@@ -6542,11 +6542,17 @@ const WATCH_MS := 5000
 var _watcher := 0  # whose looking it is (ui/table_call.gd's own number; a phone turned sideways: the new screen's before the old one's gone), 0: nobody's
 var _watch_since := 0
 var _list_open := false  # a list of tables is on screen: every second, as long as it is
-var passed := {}  # tables told Not now, left, or that said No (their id): no card for them again till the app restarts
+var passed := {}  # tables told Not now, left, or that said No: their id → when. No card for them that night
+const PASS_S := 8 * 3600.0  # …but next week's game asks again, on a tablet whose app stayed open
 # The table's own map has come since joining (the user, 2026-12-18: "a map needs to be blanked out or hidden
 # from before a player joins a table, the map may change after the table sync and join"): until then the map's
 # place is covered. A short loss of the Wi-Fi keeps it.
 var map_in := false
+
+# Whether this device may show the table's map now.
+func map_here() -> bool:
+	return role != "guest" or map_in or is_dm()
+
 var map_there = null  # the host said it has a map up (true, false; null: an older app, which doesn't say)
 var greet := false  # joined by a tap, not back by itself: let in, the dice question and the map come up
 const AWAY_COVER_S := 60.0  # away longer than this: the map may be another one by now
@@ -6570,16 +6576,19 @@ func unwatch(by: Object) -> void:
 
 # The tables to tell the player about, those passed over left out.
 func calls() -> Array:
-	return found.values().filter(func(tb): return not tb.get("test", false) and not passed.has(_pass_key(tb)))
+	return found.values().filter(func(tb): return not tb.get("test", false) and not _is_passed(tb))
 
 func passed_calls() -> Array:
-	return found.values().filter(func(tb): return not tb.get("test", false) and passed.has(_pass_key(tb)))
+	return found.values().filter(func(tb): return not tb.get("test", false) and _is_passed(tb))
+
+func _is_passed(tb: Dictionary) -> bool:
+	return Time.get_unix_time_from_system() - float(passed.get(_pass_key(tb), 0.0)) < PASS_S
 
 static func _pass_key(tb: Dictionary) -> String:
 	return str(tb.id) if str(tb.get("id", "")) != "" else "%s:%d" % [tb.ip, tb.port]
 
 func pass_over(tb: Dictionary) -> void:
-	passed[_pass_key(tb)] = true
+	passed[_pass_key(tb)] = Time.get_unix_time_from_system()
 	changed.emit()
 
 func _ask_every() -> int:
@@ -6610,6 +6619,8 @@ func join(ip: String, port := GAME_PORT) -> void:
 	_retry = {}
 	map_in = false
 	map_there = null
+	shared_file = ""  # the last table's: not this one's map, nor its distances
+	_dm = ""  # nor its DM: this one says who it is with its players
 	greet = true
 	alert = {}
 	_table_id = ""
@@ -7118,7 +7129,7 @@ func _guest_message(m: Dictionary) -> void:
 		"no":
 			status = str(m.get("why", "The host said no."))
 			if _table_id != "":
-				passed[_table_id] = true
+				passed[_table_id] = Time.get_unix_time_from_system()
 			_leave_quietly()
 		"players":
 			_guest_players = m.get("list", []) if m.get("list") is Array else []
@@ -7315,6 +7326,7 @@ func _got_map(m: Dictionary) -> void:
 	maps.push_front(mine)
 	shared_file = file
 	map_in = true
+	map_there = true
 	_saved()
 	map_changed.emit()
 
@@ -7409,6 +7421,9 @@ func _leave_quietly() -> void:
 	role = ""
 	map_in = false
 	greet = false
+	found.clear()  # as it was before joining: a table that has just ended came up again, "Join as…" (the review, 2026-12-23)
+	_watch_since = Time.get_ticks_msec()
+	_ask_at = 0
 	# Off the table: stop asking the Wi-Fi every second (Antigravity's review, 2026-12-16: after a
 	# rejoin or a lost table gave up it went on for ever). A Join panel still open asks again as it
 	# fills (ui/table_panel.gd join_list: net.look).
@@ -7471,7 +7486,7 @@ func stop() -> void:
 	if role == "guest":
 		_forget_seat()  # left by choice: not back in by itself next time
 		if _table_id != "":
-			passed[_table_id] = true  # nor asked again: the bar on the sheet has it
+			passed[_table_id] = Time.get_unix_time_from_system()  # nor asked again: the bar on the sheet has it
 	map_in = false
 	map_there = null
 	greet = false
@@ -7588,6 +7603,8 @@ static func _read(tcp, holder: Dictionary) -> Array:
 
 func _process(_d: float) -> void:
 	var now0 := Time.get_ticks_msec()
+	if as_dev == "":
+		_slept()
 	if not alert.is_empty() and int(alert.until) > 0 and now0 > int(alert.until):
 		dismiss()
 	if frozen and alert.is_empty() and role != "" and not is_dm():
@@ -7737,12 +7754,35 @@ func _process(_d: float) -> void:
 		_retry["at"] = now0
 		_connect(str(_retry.ip), int(_retry.port))
 
+# Away long enough for the table to be on another map by now: covered until it's here again.
+func _map_out() -> void:
+	if role != "guest" or not map_in:
+		return
+	map_in = false
+	map_changed.emit()  # an upright phone's open Map screen too (the review, 2026-12-23: it kept the old one)
+
+# A laptop that slept: Windows and Linux don't say so (no PAUSED), but the clock on the wall jumped.
+var _wall_at := 0.0
+
+func _slept() -> void:
+	var wall := Time.get_unix_time_from_system()
+	if _wall_at > 0.0 and wall - _wall_at > AWAY_COVER_S and role == "guest" and status.begins_with("At "):
+		_map_out()
+		if _tcp != null:
+			_tcp.disconnect_from_host()  # the host has let go of it by now: a fresh one, and the map with it
+			_tcp = null
+		_retry = {"ip": str(_join_at.get("ip", "")), "port": int(_join_at.get("port", GAME_PORT)), "at": 0}
+	_wall_at = wall
+
 # Android pauses the app with the screen off or another app in front, and its code stops: say
 # so first, so the table keeps this spot; on waking, get back in at once.
 func _notification(what: int) -> void:
 	if as_dev != "":
 		return  # a test player sleeps and wakes with the host's own device
 	if what == NOTIFICATION_APPLICATION_PAUSED:
+		if role == "" and _udp != null:
+			_udp.close()  # nobody looks for a table with the screen off: the phone's Wi-Fi can rest (_process asks again)
+			_udp = null
 		_paused_at = Time.get_ticks_msec()
 		_paused_wall = Time.get_unix_time_from_system()
 		if role == "guest" and status.begins_with("At "):
@@ -7761,9 +7801,10 @@ func _notification(what: int) -> void:
 		var gone := Time.get_unix_time_from_system() - _paused_wall if _paused_wall > 0.0 else 0.0
 		var long := _paused_at > 0 and (now - _paused_at > 5000 or gone > 5.0)
 		if gone > AWAY_COVER_S:
-			map_in = false  # the table may be on another map by now: covered until it's here again
+			_map_out()
 		_paused_at = 0
 		_paused_wall = 0.0
+		_wall_at = Time.get_unix_time_from_system()
 		_watch_since = now
 		if role == "guest":
 			_heard = now

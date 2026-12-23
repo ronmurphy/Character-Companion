@@ -86,6 +86,7 @@ func setup(character: Dictionary, theme: Dictionary) -> Control:
 func _ready() -> void:
 	K.full(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	load("res://ui/back_rule.gd").claim(self, func(): _back.call())  # the phone's Back is its own ‹: a step back, not the sheet under it
 	add_child(K.background(t))
 	var m := MarginContainer.new()
 	K.full(m)

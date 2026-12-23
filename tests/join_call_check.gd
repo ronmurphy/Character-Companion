@@ -104,6 +104,10 @@ func _do(what: String) -> void:
 	f.close()
 	DirAccess.rename_absolute(dir + "/do.tmp", dir + "/do-%d" % _said)
 
+class Strip extends Control:  # ui/turn_ui.gd's, for how much of the bottom it has
+	func covered_top(_over: Rect2) -> float:
+		return 700.0
+
 # ---------- the player ----------
 
 func _call() -> Control:
@@ -182,6 +186,12 @@ func _guest() -> void:
 	ok("…it's asking the Wi-Fi", net._udp != null and net._ask_every() == 1000)
 	net._watch_since -= 61000
 	ok("…every five seconds after a minute", net._ask_every() == 5000)
+	net.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	ok("…not with the screen off", net._udp == null)
+	net.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	await _frames(2)
+	ok("…and again when it's back on", net._udp != null and net._ask_every() == 1000)
+	net._watch_since -= 61000
 	# ---- a list a player opens: tables first, Host last, and not in gold ----
 	var list := TPanel.join_list(net, sheet.ch, sheet.t, func(): pass, func(): pass)
 	ok("…every second while a list is open", net._ask_every() == 1000)
@@ -208,6 +218,13 @@ func _guest() -> void:
 		return
 	await _frames()
 	_inside("…all of it on the screen", _btn("NotNow"))
+	var up := _card()
+	ok("…a buzz with it", Call._buzzed.size() == 1)
+	for k in net.found:
+		net.found[k].who = ["Morrow (DM)", "Sela"]
+		net.found[k].players = 2
+	await _frames(2)
+	ok("someone comes in: the same card says so (no new one, no new buzz)", _card() == up and _text(up).contains("Morrow (DM) and Sela are there."), _text(_call()))
 	# ---- Not now: the bar, above Ask, under any window ----
 	await _tap("NotNow")
 	ok("Not now: the bar in its place", _card() == null and _bar() != null and _text(_bar()).contains("Morrow's table is open"), _text(_call()))
@@ -221,6 +238,17 @@ func _guest() -> void:
 	ok("…and back", _bar() != null)
 	await create_timer(1.5).timeout
 	ok("…no card again by itself", _card() == null and _bar() != null)
+	for k in net.passed:
+		net.passed[k] -= 9 * 3600.0
+	ok("…next week it asks again, on an app that stayed open", net.calls().size() == 1 and net.passed_calls().is_empty())
+	for k in net.passed:
+		net.passed[k] += 9 * 3600.0
+	sheet._open_map_photo()
+	await _frames()
+	ok("under a map's photo too, and Back closes that", _bar() == null and load("res://ui/back_rule.gd").close_top(self))
+	await _frames()
+	ok("…and only that", _bar() != null and main.screen == sheet)
+	net._dm = net.my_id()  # they ran the last table
 	# ---- the bar joins; the dice once; let in, the map opens by itself ----
 	var c := _bar()
 	for down in [true, false]:
@@ -231,6 +259,12 @@ func _guest() -> void:
 	await _until(func(): return str(net.status).begins_with("Waiting") and _card() != null)
 	await _frames()
 	ok("asking: who lets you in, and the dice", _text(_card()).contains("Joining Morrow's table") and _text(_card()).contains("Morrow lets you in, then the map opens by itself.") and _text(_card()).contains("your dice tonight?"), _text(_call()))
+	var strip := Strip.new()  # a fight on: its strip has the bottom of the screen
+	strip.add_to_group("cc_turn_ui")
+	root.add_child(strip)
+	await _frames(2)
+	ok("…above a fight's strip", _btn("OwnDice").get_global_rect().end.y < 700 and _btn("CancelJoin").get_global_rect().end.y < 700, _btn("CancelJoin").get_global_rect())
+	strip.free()
 	await _tap("OwnDice")
 	ok("…my own dice, kept; not asked twice", RollPad.real_dice() and RollPad.chosen() and _card() != null and not _text(_card()).contains("dice"), _text(_call()))
 	_do("let in")
@@ -243,6 +277,16 @@ func _guest() -> void:
 	await _until(func(): return net.map_in)
 	await _frames()
 	ok("…the table's own when it comes", tm != null and is_instance_valid(tm._pic) and tm._pic != null and net.shared_file.contains("tonight"), net.shared_file)
+	# ---- a long sleep with the Map screen open: covered there too ----
+	net.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	net._paused_wall -= 90.0
+	net.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	ok("the Map screen after a long sleep: not the old map", not is_instance_valid(tm._pic) or tm._pic == null or tm._pic.is_queued_for_deletion(), _text(tm))
+	await _frames(1)
+	ok("…it says one's coming", net.map_in or _text(tm).contains("The table's map is on the way.") or _text(tm).contains("again") or _text(tm).contains("back"), _text(tm))
+	await _until(func(): return net.map_in)
+	await _frames()
+	ok("…and it comes", is_instance_valid(tm._pic) and tm._pic != null)
 	# ---- left on purpose: no card, the bar ----
 	net.stop()
 	await _until(func(): return _bar() != null)
@@ -265,7 +309,9 @@ func _guest() -> void:
 	table._layout()
 	ok("…and a resize doesn't show it", not table.map_view.visible)
 	await _tap("OldMap")
-	await _tap("JoinTable")
+	ok("a way to join from there", _btn("JoinTable") != null)
+	_call()._join(net.found.values()[0])
+	_call()._process(0.0)  # before the host can answer: it knows this player
 	ok("joining from there: covered", not table.map_view.visible and _text(_cover()).contains("Joining Morrow's table") and not _text(_cover()).contains("dice"), _text(_call()))
 	await _until(func(): return net.map_in)
 	await _frames()
@@ -284,6 +330,13 @@ func _guest() -> void:
 	ok("…it was", not net.map_in or table.map_view.visible)
 	await _until(func(): return net.map_in and table.map_view.visible)
 	ok("…till the table's map is here", net.map_in and table.map_view.visible, [net.status, net.map_in])
+	net._wall_at -= 90.0  # a laptop's sleep, which nothing announces
+	await process_frame
+	await process_frame
+	ok("a laptop that slept: covered too", not table.map_view.visible or net.map_in, [net.map_in, net.status])
+	ok("…it was covered", net._retry.size() > 0 or not net.map_in, net._retry)
+	await _until(func(): return net.map_in and table.map_view.visible)
+	ok("…till the map is here", net.map_in and table.map_view.visible, [net.status, net.map_in])
 	# ---- the DM is never covered ----
 	_do("dm")
 	await _until(func(): return net.is_dm())
@@ -294,17 +347,28 @@ func _guest() -> void:
 	await _until(func(): return not net.is_dm())
 	await _frames()
 	ok("…a player again, without the map: covered", not table.map_view.visible and _text(_cover()).contains("You're at Morrow's table"), _text(_call()))
+	_call()._tried = true  # Join was tapped; let in, and the table ends before it had a map
+	await _frames(2)
+	ok("let in with no map yet: nothing left to say of the joining", not net.map_in and not _call()._tried)
 	# ---- the table ends; a No ----
 	_do("stop")
-	await _until(func(): return net.role == "" and _btn("HostTable") != null)
+	await _until(func(): return net.role == "")
+	ok("the table ended: not offered again", net.found.is_empty(), net.found)
+	await _until(func(): return _btn("HostTable") != null)
 	ok("the table ended: No table open yet", _text(_cover()).contains("No table open yet") and _text(_cover()).contains("Host a table") and _text(_cover()).contains("Playing from another place?"), _text(_call()))
 	await _tap("TypeAddress")
 	ok("…the address, when asked for", _btn("Address") is LineEdit, _text(_call()))
+	_btn("Address").text = "nobody.invalid"
+	_btn("Address").text_submitted.emit("nobody.invalid")
+	await _frames()
+	ok("…an address that isn't one: said over the box, which keeps it", _text(_cover()).contains("Couldn't reach nobody.invalid") and _btn("Address").text == "nobody.invalid", _text(_call()))
+	ok("…and no asking every second for ever", not net._list_open)
 	Net.forget_known()
 	net.passed.clear()
 	# A map of their own is theirs to look at: not covered, and the bar when a table opens.
 	table.ch.maps[0].erase("table")
 	_call()._typing = false
+	_call()._tried = false
 	table.map_view.refresh()
 	root.get_viewport().gui_release_focus()
 	await _frames()
@@ -318,10 +382,19 @@ func _guest() -> void:
 	Call.looking_back = false
 	net.found["9.9.9.9:1"] = {"name": "Try's table", "device": "x", "players": 5, "ip": "9.9.9.9", "port": 1, "at": Time.get_ticks_msec(), "v": 1, "id": "zz", "test": true, "who": []}
 	ok("the DM's own try with a test party calls nobody", net.calls().is_empty() and net.passed_calls().is_empty())
+	await _frames()
+	ok("…and says what's going on", _text(_cover()).contains("Try's table is trying an adventure out."), _text(_call()))
+	net.found.clear()
 	ok("who's there, in words", [Call._who_line({"who": ["Sela", "Tamsin", "Gabe (DM)"], "players": 3}), Call._who_line({"who": ["A", "B", "C", "D", "E", "F"], "players": 8}), Call._who_line({"who": [], "device": "Laptop", "players": 1})]
 		== ["Sela, Tamsin and Gabe (DM) are there.", "A, B, C, D, E, F and 2 more are there.", "Laptop · 1 player"])
 	# ---- the character closed: no more asking ----
 	main.show_list()
 	await _frames()
 	ok("back on the list: it stops asking", net._watcher == 0 and net._udp == null, [net._watcher, net._udp])
+	# ---- opened wide with no table about: as wide as there's room for (the review: a column a letter wide) ----
+	main.open_sheet(store.get_character("holt"))
+	await _until(func(): return _btn("HostTable") != null)
+	await _frames()
+	ok("opened on a tablet: the words have their width", _btn("HostTable").size.x >= 399 * K.S, _btn("HostTable").size)
+	_inside("…all of it on the screen", _btn("TypeAddress"))
 	print("PASS reached its end")

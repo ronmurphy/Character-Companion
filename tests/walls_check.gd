@@ -480,6 +480,7 @@ func _run() -> void:
 		"tokens": [{"id": "g1", "name": "Goblin", "art": "goblin", "c": 0, "r": 0}, {"id": "g2", "name": "Goblin", "art": "goblin", "c": 11, "r": 7, "light": "torch"}, {"id": "me", "name": "Gwark", "me": true, "c": 6, "r": 5}]}]}
 	net.ch = sch
 	net.shared_file = load("res://core/map_photo.gd").map_file(sch.maps[0])
+	net.map_in = true  # the table's map has come
 	net.role = "guest"
 	var still = load("res://ui/map_still.gd").make(net, {}, mv.t)
 	eq("the phone held upright, a player: the goblin in the dark isn't there; the one with a torch is, and your own token", still.toks.map(func(x): return x.id) if still != null else [], ["g2", "me"])
@@ -679,6 +680,7 @@ func _run() -> void:
 		eq("Gwark's screen (no darkvision): the goblin by the stairs in the torchlight; the one outside black; the hobgoblin in the brazier's light past the walls not seen (line of sight)", kmv._shade.unseen.keys(), [2, 3, 5, 6])
 		# The player's Light button (ui/light_pick.gd): Gwark at the table in the dark, the torch out;
 		# a tap lists the lights in Gwark's gear; one picked, the button is lit.
+		net.map_in = true  # the table's map has come
 		net.role = "guest"
 		net.ch = kg[2]  # this device's character: its maps are the map view's
 		net.shared_file = load("res://core/map_photo.gd").map_file(krec)

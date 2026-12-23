@@ -52,6 +52,7 @@ func _sheet(ch: Dictionary) -> Node:
 	ch["maps"] = [{"map": "user://t.jpg", "table": true, "cols": 20, "rows": 20, "tokens": [{"id": "me1", "name": "Wren", "me": true, "c": 1, "r": 4, "target": "b1"},
 		{"id": "b1", "name": "Sorrel", "art": "bandit", "c": 4, "r": 4, "hp": 30}, {"id": "b2", "name": "Kenny", "art": "bandit", "c": 4, "r": 5, "hp": 30},
 		{"id": "p1", "name": "Holt", "c": 3, "r": 4, "owner": "holtdev"}, {"id": "far", "name": "Pip", "c": 18, "r": 18, "owner": "pipdev"}]}]
+	net.map_in = true  # the table's map has come
 	net.role = "guest"
 	net._dm = "dmdev"
 	net.ch = ch

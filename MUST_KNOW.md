@@ -687,10 +687,11 @@ art or code). They should replace the plain roll message while keeping the same 
   (`TableNet.watch`: each second for a minute, then every 5 s). Upright, a card asks "Join as …?",
   and after Not now a gold bar stays above Ask. With the map in view, the buttons sit on a cover over
   the map, so an old map never shows as if it were tonight's. "Not now", leaving and a No all count
-  as "not this table" until the app restarts (`passed`).
+  as "not this table" for eight hours (`passed`). With the screen off it doesn't ask.
 - **A guest's map is the table's only once it has come since joining** (`map_in`): anything that
-  shows the map to a guest asks that first. A minute away covers it again, until the host has sent
-  the map as it is now.
+  shows the map to a guest asks `map_here()` first (`ui/map_still.gd` does, for every picture of it). A
+  minute away covers it again, until the host has sent the map as it is now; a laptop's sleep, which
+  nothing announces, is seen by the clock (`_slept`).
 - **`CC_NO_WATCH=1`** switches the asking off. `tests/all.sh` sets it, so checks don't find each
   other's tables (or the owner's); only `join_call` runs without it.
 - **The host lets a device it knows straight in** for a month (`KNOWN_DAYS`).

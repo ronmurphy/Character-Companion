@@ -74,6 +74,8 @@ var _map_key := ""  # the map file and when it was written: a new map is loaded 
 # The table's map and tokens as they are now (the open Map screen follows the table, ui/table_map.gd);
 # false when the table has no map. Zoom and where it looks stay, unless the map itself changed.
 func renew(net) -> bool:
+	if not net.map_here():
+		return false  # just joined, or back from a long sleep: not last week's map, or the one before
 	var rec: Dictionary = net.host_rec()
 	var path := str(rec.get("map", ""))
 	if path == "" or not FileAccess.file_exists(path):

@@ -33,11 +33,16 @@ var _card: Control  # the upright card (its dim), or null
 var _bar: Control  # the bar after Not now; on a wide screen, the strip over an old map or one's own
 var _cover: Control  # wide: what's in the map's place
 var _body: Control  # its middle, beside the floating sheet
+var _words: Control  # …and what's in it, as wide as there's room for
+var _holder: MarginContainer  # the card's place, above the fight's strip
+var _who := {}  # a table's id → the label with who's there: kept up to date without building the card again
+var _typed := ""  # the address as last typed: a slip is put right, not typed again
 var _key := ""
 var _age := 0.0
 var _tried := false  # Join was tapped here: a No, or no answer, is said here
 var _typing := false  # the host's address is being typed
 
+static var _buzzed := {}  # a table's id → when its card buzzed: once, not for each player who comes in
 static var looking_back := false  # an old map on purpose: kept while the phone or the window turns
 
 static func on(sc: Control, character: Dictionary, is_wide: bool) -> Control:
@@ -97,7 +102,8 @@ func look() -> Dictionary:
 		return {"k": "old", "tables": all, "rec": rec}
 	if own and net.calls().is_empty() and said == "":
 		return {"k": "bar", "tables": all} if all.size() else {"k": ""}
-	return {"k": "open" if all.size() else "none", "tables": all, "rec": rec, "said": said, "own": own}
+	var trying: Array = net.found.values().filter(func(tb): return tb.get("test", false))
+	return {"k": "open" if all.size() else "none", "tables": all, "rec": rec, "said": said, "own": own, "trying": str(trying[0].name) if trying.size() else ""}
 
 func _at(net) -> Dictionary:
 	if net.is_dm():
@@ -120,6 +126,8 @@ func _process(d: float) -> void:
 	if net != null and net.role != "":
 		looking_back = false  # joined: the table's own map
 		_typing = false
+		if str(net.status).begins_with("At "):
+			_tried = false
 	var s := look()
 	if net != null and net.greet and s.k == "" and net.role == "guest" and str(net.status).begins_with("At "):
 		_come_in(net)
@@ -127,6 +135,10 @@ func _process(d: float) -> void:
 		_wide_now(s)
 	else:
 		_upright_now(s)
+	for tb in s.get("tables", []):
+		var l = _who.get(TableNet._pass_key(tb))
+		if is_instance_valid(l) and l.text != _who_line(tb):
+			l.text = _who_line(tb)
 
 # Let in: the map comes up on an upright phone, as the user asked ("they should see a larger Join table").
 func _come_in(net) -> void:
@@ -137,8 +149,8 @@ func _come_in(net) -> void:
 
 func _sig(s: Dictionary) -> String:
 	var net = TableNet.running(get_tree())
-	var tb: Array = s.get("tables", []).map(func(x): return "%s/%s/%d/%s" % [x.name, x.device, x.players, ",".join(x.who)])
-	return "|".join([s.k, str(s.get("ask", "")), str(s.get("said", "")), str(s.get("map", "")), str(s.get("own", "")), "%s" % [tb], str(_t().get("id", "")), str(_typing),
+	var tb: Array = s.get("tables", []).map(func(x): return "%s/%s" % [x.name, TableNet._pass_key(x)])
+	return "|".join([s.k, str(s.get("ask", "")), str(s.get("said", "")), str(s.get("map", "")), str(s.get("own", "")), str(s.get("trying", "")), "%s" % [tb], str(_t().get("id", "")), str(_typing),
 		("%s/%s/%s" % [net.status, net.table_name, TablePanel.players_line(net)]) if net != null and net.role == "guest" else "", MP.map_file(s.rec) if not (s.get("rec", {}) as Dictionary).is_empty() else ""])
 
 # ---------- a phone held upright ----------
@@ -161,6 +173,8 @@ func _upright_now(s: Dictionary) -> void:
 		elif bar:
 			_bar = _bar_of(s.tables)
 			add_child(_bar)
+	if is_instance_valid(_card):
+		_holder.add_theme_constant_override("margin_bottom", int(_strip_h() + 8 * K.S))
 	if is_instance_valid(_bar):
 		# Above Ask, wherever it is now (it goes down over the tab row while the page scrolls).
 		var top: float = size.y - 104 * K.S
@@ -168,6 +182,15 @@ func _upright_now(s: Dictionary) -> void:
 			top = minf(top, screen._pill_rest().y)
 		_bar.size = Vector2(minf(size.x - 16 * K.S, 520 * K.S), 0)
 		_bar.position = Vector2((size.x - _bar.size.x) / 2.0, top - _bar.size.y - 8 * K.S)
+
+# How much of the bottom the fight's strip has (joined mid-fight: it was over the dice question; the review, 2026-12-23).
+func _strip_h() -> float:
+	var area := get_global_rect()
+	var top := area.end.y
+	for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+		if tu.has_method("covered_top") and tu.is_visible_in_tree():
+			top = minf(top, tu.covered_top(area))
+	return area.end.y - top
 
 # Nothing else over the sheet: no window, question, tour or opening screen, and nobody's typing.
 func _clear() -> bool:
@@ -198,8 +221,8 @@ func _card_up(s: Dictionary) -> void:
 	holder.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	holder.add_theme_constant_override("margin_left", K.sheet_side(size.x))
 	holder.add_theme_constant_override("margin_right", K.sheet_side(size.x))
-	holder.add_theme_constant_override("margin_bottom", int(8 * K.S))
 	holder.add_child(card)
+	_holder = holder
 	dim.add_child(holder)
 	add_child(dim)
 	_card = dim
@@ -213,7 +236,11 @@ func _card_up(s: Dictionary) -> void:
 		_:
 			BackRule.hold(dim)  # asked, or a question: Cancel and the answers are on it
 	if s.k == "open":
-		load("res://core/buzz.gd").buzz(get_tree(), "next")
+		var now := Time.get_unix_time_from_system()
+		if s.tables.any(func(tb): return now - float(_buzzed.get(TableNet._pass_key(tb), 0.0)) > 1800.0):
+			load("res://core/buzz.gd").buzz(get_tree(), "next")
+		for tb in s.tables:
+			_buzzed[TableNet._pass_key(tb)] = now
 
 # ---------- the wide layout: the map's place ----------
 
@@ -248,6 +275,8 @@ func _wide_now(s: Dictionary) -> void:
 		_cover.size = mv.size
 		_body.position = Vector2(span.x + 16 * K.S, 0)
 		_body.size = Vector2(span.y - span.x - 32 * K.S, mv.size.y - K.keyboard(self))
+		# Each frame: as the screen opens, the map has no size yet (the review, 2026-12-23: a column a letter wide).
+		_words.custom_minimum_size.x = clampf(_body.size.x, 0.0, 400.0 * K.S)
 	if is_instance_valid(_bar):
 		_bar.size = Vector2(minf(span.y - span.x - 24 * K.S, 460 * K.S), 0)
 		var top := 50 * K.S
@@ -266,7 +295,7 @@ func _cover_up(s: Dictionary) -> void:
 	_body = CenterContainer.new()
 	_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var v := _said(s, HORIZONTAL_ALIGNMENT_CENTER)
-	v.custom_minimum_size.x = minf(400.0, (screen.map_view.size.x / K.S) - 40.0) * K.S
+	_words = v
 	_body.add_child(v)
 	_cover.add_child(_body)
 	add_child(_cover)
@@ -285,11 +314,15 @@ func _said(s: Dictionary, al: HorizontalAlignment) -> VBoxContainer:
 			if str(s.get("said", "")) != "":
 				v.add_child(_line(str(s.said), t.danger, al))
 			if tbs.size() == 1:
-				v.add_child(_line(_who_line(one), t.text2, al))
+				var there := _line(_who_line(one), t.text2, al)
+				_who[TableNet._pass_key(one)] = there
+				v.add_child(there)
 				v.add_child(_big("Join as %s" % TableNet.char_name(ch), "", true, _join.bind(one), "JoinTable"))
 			else:
 				for i in mini(4, tbs.size()):
-					v.add_child(_big("Join %s" % tbs[i].name, _who_line(tbs[i]), true, _join.bind(tbs[i]), "JoinTable%d" % (i + 1)))
+					var b := _big("Join %s" % tbs[i].name, _who_line(tbs[i]), true, _join.bind(tbs[i]), "JoinTable%d" % (i + 1))
+					_who[TableNet._pass_key(tbs[i])] = b.get_meta("sub")
+					v.add_child(b)
 			if not wide or s.get("own", false):
 				v.add_child(_big("Not now", "", false, _not_now, "NotNow"))
 			elif not (s.rec as Dictionary).is_empty():
@@ -306,7 +339,7 @@ func _said(s: Dictionary, al: HorizontalAlignment) -> VBoxContainer:
 			v.add_child(_head("No table open yet", null, al))
 			if str(s.said) != "":
 				v.add_child(_line(str(s.said), t.danger, al))
-			v.add_child(_line("When your DM opens one on this Wi-Fi, it shows here by itself.", t.text2, al))
+			v.add_child(_line("%s is trying an adventure out. It shows here when that's done." % s.trying if str(s.get("trying", "")) != "" else "When your DM opens one on this Wi-Fi, it shows here by itself.", t.text2, al))
 			if OS.has_feature("windows") and not _met():
 				v.add_child(_line("If Windows asks whether this app may use the network, choose Allow, or it can't find one.", t.text2, al))
 			v.add_child(K.gap(2))
@@ -375,10 +408,13 @@ func _big(words: String, sub: String, main: bool, fn: Callable, nm: String) -> C
 	var t := _t()
 	var col: Color = t.bg.fill2 if main else t.text
 	var v := K.VB(1, [K.L(words, t.fb, 18 if main else 16, col, HORIZONTAL_ALIGNMENT_CENTER, {"clip": true})])
+	var under: Label = null
 	if sub != "":
-		v.add_child(K.L(sub, t.fb, 13, Color(col, 0.8), HORIZONTAL_ALIGNMENT_CENTER, {"clip": true}))
+		under = K.L(sub, t.fb, 13, Color(col, 0.8), HORIZONTAL_ALIGNMENT_CENTER, {"clip": true})
+		v.add_child(under)
 	var p := K.P({"fill": t.accent if main else Color(t.accent, 0.07), "radius": 14, "border": t.accent if main else Color(t.accent, 0.45), "bw": 1.5}, v, [14, 11, 14, 11])
 	p.name = nm
+	p.set_meta("sub", under)
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	K.on_tap(p, fn)
@@ -464,13 +500,16 @@ func _address(al: HorizontalAlignment) -> Control:
 	var addr := K.field(LineEdit.new(), t, 14, 10)
 	addr.name = "Address"
 	addr.placeholder_text = "The host's address or name, e.g. boston"
+	addr.text = _typed
 	addr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var go := func(_x := ""):
 		var a := addr.text.strip_edges()
 		if a != "":
 			_tried = true
+			_typed = a
+			addr.release_focus()  # what it says if that fails goes over the box, which waits for this
 			var net = TableNet.get_net(get_tree())
-			net.look(ch, save)
+			_mine(net)
 			net.table_name = ""
 			net.join(a)
 	addr.text_submitted.connect(go)
@@ -479,11 +518,16 @@ func _address(al: HorizontalAlignment) -> Control:
 
 # ---------- what the buttons do ----------
 
+# Whose sheet it is. Not net.look(), a list on screen: a join that failed at once left it asking every second.
+func _mine(net) -> void:
+	net.ch = ch
+	net.save_cb = save
+
 func _join(tb: Dictionary) -> void:
 	var net = TableNet.get_net(get_tree())
 	_tried = true
 	_met(true)
-	net.look(ch, save)
+	_mine(net)
 	net.join(str(tb.ip), int(tb.port))
 
 func _not_now() -> void:
