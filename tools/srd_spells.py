@@ -360,6 +360,7 @@ FIXES = {
     # copy of these is core/srd_spells.gd SAVES, for sheets that keep another.
     ("2014", "earthquake"): {"save": "dex"},             # SRD 5.1: "must make a dexterity saving throw … knocked prone"; CON is only for a concentrating creature's concentration
     ("2014", "prismatic wall"): {"save": "dex"},         # SRD 5.1: each layer "a dexterity saving throw"; CON is against blindness near the wall
+    ("2024", "wall of thorns"): {"damage_type": "piercing"},  # SRD 5.2: "taking 7d8 Piercing damage" as it appears; the slashing is for entering it (core/srd_spells.gd SECOND)
     ("2014", "reverse gravity"): {"aoeValue": 50},       # SRD 5.1: "a 50-foot-radius, 100-foot high cylinder"
     # A save the spell doesn't have (Duet's SRD check, 2026-12-17).
     ("2014", "shapechange"): {"save": None},             # SRD 5.1: no saving throw (Open5e read "Charisma scores")
@@ -472,6 +473,21 @@ DAMAGE_WHEN = {
     ("2024", "wall of fire"): "again",       # SRD 5.2: the same, and "when it enters the wall for the first time on a turn"
     ("2014", "insect plague"): "again",      # SRD 5.1: "must also make this saving throw when it enters the spell's area for the first time on a turn or ends its turn there"
     ("2024", "insect plague"): "again",      # SRD 5.2: "also makes this save when it enters the spell's area for the first time on a turn or ends its turn there"
+    # Again, and not the cast's own damage: core/srd_spells.gd SECOND (found beside Duet's list of 2026-12-23).
+    ("2014", "acid arrow"): "again",         # SRD 5.1: "and 2d4 acid damage at the end of its next turn"
+    ("2024", "acid arrow"): "again",         # SRD 5.2: the same
+    ("2024", "ice knife"): "again",          # SRD 5.2: "Hit or miss, the shard then explodes": 2d6 cold
+    ("2024", "phantasmal killer"): "again",  # SRD 5.2: at the end of each of its turns, "On a failed save, it takes the Psychic damage again"
+    ("2024", "searing smite"): "again",      # SRD 5.2: "At the start of each of its turns until the spell ends, the target takes 1d6 Fire damage"
+    ("2014", "storm of vengeance"): "again", # SRD 5.1: rounds 2 to 10, each its own
+    ("2024", "storm of vengeance"): "again", # SRD 5.2: turns 2 to 10
+    ("2024", "tsunami"): "again",            # SRD 5.2: 5d10 as the wall moves, 1d10 less each round
+    ("2024", "vitriolic sphere"): "again",   # SRD 5.2: "another 5d4 Acid damage at the end of its next turn"
+    ("2014", "wall of ice"): "again",        # SRD 5.1: 5d6 cold (CON) for "moving through the sheet of frigid air"
+    ("2024", "wall of ice"): "again",        # SRD 5.2: the same
+    ("2014", "wall of thorns"): "again",     # SRD 5.1: 7d8 slashing when a creature "enters the wall on a turn or ends its turn there"
+    ("2024", "wall of thorns"): "again",     # SRD 5.2: the same
+    ("2024", "weird"): "again",              # SRD 5.2: 5d10 on a failed save at the end of its turn
     ("2024", "moonbeam"): "again",           # SRD 5.2: "also makes this save when the spell's area moves into its space and when it enters the spell's area or ends its turn there"
 }
 

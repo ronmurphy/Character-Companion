@@ -512,14 +512,16 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		s["mast"] = mast
 		s["by_id"] = _from_id(net, r)
 	# A natural 1 is here only for Graze: a miss whatever the total, with nothing else to decide.
-	var nat1: bool = r.get("nat1", false) == true and Mastery.graze(mast) > 0
-	var gz: Array = _defended(st, Mastery.graze(mast), typ)
+	# (Or for Acid Arrow, half of whose damage lands on a miss: core/srd_spells.gd miss_half.)
+	var splash: bool = r.get("miss_half", false) == true
+	var nat1: bool = r.get("nat1", false) == true and (Mastery.graze(mast) > 0 or splash)
+	var gz: Array = _defended(st, Mastery.graze(mast) if not splash else (n - Play.parts_sum(parts)) / 2, typ)
 	if nat1:
 		s.kind = "roll"
 		lands = false
 		s.how = "a natural 1"
 		s["short"] = s.how
-		s["options"] = [{"t": "Graze", "k": gz[0], "on": false}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
+		s["options"] = [{"t": "Graze" if not splash else "The splash", "k": gz[0], "on": false}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
 	elif r.has("roll"):
 		s.kind = "roll"
 		if ac > 0:
@@ -578,6 +580,8 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 			s.options.append({"t": "Undo", "k": 0, "on": false, "undo": true})
 	else:
 		s["options"] = [{"t": "It hits", "k": full[0], "on": true}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
+	if str(r.get("then", "")) != "":  # after the damage (Searing Smite's save, which only ends it)
+		s.how = " · ".join([str(s.how), str(r.then).substr(0, 80)].filter(func(x): return x != ""))
 	var first := 0 if lands or nat1 else 1
 	s["pick"] = first
 	# On every map (ui/fx/attack_fx.gd): it hits, misses, dodges (a DEX save made) or shrugs it off.

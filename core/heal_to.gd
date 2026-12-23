@@ -125,7 +125,7 @@ static func _feet(mine: Dictionary, tk: Dictionary, feet: int) -> int:
 # creature in the fight. Yours that came off: cured.
 static func give(net, ch: Dictionary, tg: Dictionary, n: int, what: String, dice := "", cure := []) -> Dictionary:
 	if cure.size():
-		return _give_cure(net, ch, tg, n, what, cure)
+		return _give_cure(net, ch, tg, n, what, cure, dice)
 	var me: String = net.char_name(ch) if net != null else str(ch.get("identity", {}).get("name", ""))
 	var rl: Array = [load("res://ui/combat_log.gd").roll("healing", dice)] if dice.strip_edges() != "" else []
 	var nm := str(tg.get("name", ""))
@@ -166,12 +166,14 @@ static func give(net, ch: Dictionary, tg: Dictionary, n: int, what: String, dice
 	return {"line": "You: now %d / %d HP" % [int(hp.current), int(hp.max)], "healed": got, "id": hid, "saves": saves}
 
 # give() with something it ends: the same ways, in its own words.
-static func _give_cure(net, ch: Dictionary, tg: Dictionary, n: int, what: String, cure: Array) -> Dictionary:
+static func _give_cure(net, ch: Dictionary, tg: Dictionary, n: int, what: String, cure: Array, dice := "") -> Dictionary:
 	var LH = load("res://core/lay_hands.gd")
 	var ends: String = LH.words(cure)
 	var nm := str(tg.get("name", ""))
 	var at_table: bool = net != null and str(net.role) != ""
 	var g := {"from": net.char_name(ch) if net != null else "", "to": nm, "what": what, "n": n, "cure": cure}
+	if dice.strip_edges() != "" and n > 0:
+		g["rolls"] = [load("res://ui/combat_log.gd").roll("healing", dice)]
 	var gets := ("+%d HP, " % n if n > 0 else "") + ends
 	match str(tg.get("kind", "me")):
 		"player":
@@ -192,7 +194,7 @@ static func _give_cure(net, ch: Dictionary, tg: Dictionary, n: int, what: String
 	# You: the hit points as any heal, then the conditions, on the same line of the history.
 	var out := {"line": "", "healed": 0, "id": "", "saves": []}
 	if n > 0:
-		out = give(net, ch, tg, n, what)
+		out = give(net, ch, tg, n, what, dice)
 	out["cured"] = LH.end_on(ch, cure)
 	if at_table and n <= 0:
 		out.id = net.heal_said(what, 0, 0, 0, 0)

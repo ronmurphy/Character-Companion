@@ -553,6 +553,8 @@ static func _apply_op(c: Dictionary, o) -> String:
 			var gem: Dictionary = Play.Materials.unsaid(c, U.ag(c, "spells")[i], many)
 			if not gem.is_empty(): return "unknown_worth: it needs %s, and nothing says what their %s is worth. Ask the player; they can write it in its name in Gear, like %s, or cast it from the sheet, which asks them" % [gem.words, gem.name, Play.Materials.priced(gem.name, gem.gp)]
 			if Play.cast(c, i, int(U.num(o.get("level", -1))), many) < 0: return "none_left"
+			if Play.long_cast(c.spells[i]) and Play.concentration(c) != str(c.spells[i].name):
+				Play.end_concentration(c)  # a minute's casting or more takes it (the sheet's cast says so)
 		"rest":
 			if str(o.get("kind", "")) == "long":
 				# At least 1 hit point to start a long rest (SRD 5.1; ui/sheet.gd NO_LONG_REST).

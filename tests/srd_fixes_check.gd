@@ -249,7 +249,7 @@ func _run() -> void:
 	var Srd = load("res://core/srd_spells.gd")
 	ok("2014 Branding Smite: damage later", Srd.damage_when(_pc("2014"), "Branding Smite") == "later")
 	ok("2014 Searing Smite (D&D Beyond's): damage later", Srd.damage_when(_pc("2014"), "Searing Smite") == "later")
-	ok("2024 Searing Smite: at the cast (after the hit)", Srd.damage_when(_pc("2024"), "Searing Smite") == "")
+	ok("2024 Searing Smite: at the cast (after the hit), and its burn again on each of its turns", Srd.damage_when(_pc("2024"), "Searing Smite") == "again")
 	ok("2024 Divine Smite: at the cast", Srd.damage_when(_pc("2024"), "Divine Smite") == "")
 	# --- Duet's paladin check, 2026-12-17: Reckless Attack ends at the start of your next turn ---
 	var Fight = load("res://core/fight.gd")

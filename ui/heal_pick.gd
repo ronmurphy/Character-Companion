@@ -33,6 +33,7 @@ var _quit_back := true
 # the spell reaches are greyed, still there to tick (the user, 2026-12-09: "the greyed out list for
 # those past your range is a good idea"); "Someone not on the map" is only the roll, told to the DM.
 var _harm := false
+var _living := false  # 2014's healing spells: nothing for undead and constructs (core/srd_spells.gd not_undead)
 # Mass Heal's 700 points, "divided as you choose" (Duet, 2026-12-23: it healed nobody): shared evenly
 # among those ticked; − and + on a row set its own share, the rest go round the others. Each goes back
 # with its `share`.
@@ -74,9 +75,10 @@ static func most_of(sp: Dictionary) -> int:
 	var w := m.get_string(1).to_lower()
 	return {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}.get(w, maxi(1, int(w)))
 
-static func ask(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, reach_ft: int, most := 1, harm := false, pool := 0) -> Dictionary:
+static func ask(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, reach_ft: int, most := 1, harm := false, pool := 0, living := false) -> Dictionary:
 	var p = load("res://ui/heal_pick.gd").new()
 	p._harm = harm
+	p._living = living
 	p._pool = pool
 	p.setup(tree, theme, ch, what, reach_ft, most)
 	tree.root.add_child(p)
@@ -95,6 +97,11 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, rea
 		list_t = list_t.filter(func(x): return str(x.get("kind", "")) == "token")
 		list_t.append({"kind": "other", "id": "", "name": "Someone not on the map", "ft": -1, "away": false, "tk": {}})
 	else:
+		if _living:
+			for x in list_t:
+				var ty := str(load("res://core/monsters.gd").of(x.get("tk", {})).get("type", "")).to_lower() if str(x.get("kind", "")) == "token" else ""
+				if ty.begins_with("undead") or ty.begins_with("construct"):
+					x["state"] = "undead"
 		list_t.append({"kind": "other", "id": "", "name": "Someone else", "ft": -1, "away": false, "tk": {}})
 	K.full(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -189,7 +196,7 @@ func _row(tg: Dictionary, on := false) -> Control:
 					"down", "stable":
 						sub = "at 0 HP: any healing brings them back up"
 		"token":
-			sub = "the DM keeps its HP"
+			sub = "the DM keeps its HP" if str(tg.get("state", "")) != "undead" else "no effect on undead and constructs"
 		"other":
 			sub = "only the roll: tell the DM" if _harm else "only the roll"
 	if sub != "":
@@ -214,10 +221,10 @@ func _row(tg: Dictionary, on := false) -> Control:
 	if _most > 1:
 		hb.add_child(K.center_v(K.L("✓" if on else "○", t.fb, 16, t.accent if on else t.text2)))
 	var p := K.P(_look(near, on), hb, [10, 6, 10, 6])
-	if (not near and (kind == "player" or (_harm and kind == "token" and ft >= 0))) or (not _harm and str(tg.get("state", "")) == "dead"):
+	if (not near and (kind == "player" or (_harm and kind == "token" and ft >= 0))) or (not _harm and str(tg.get("state", "")) in ["dead", "undead"]):
 		p.modulate.a = 0.5  # out of reach: still yours to pick (the app counts, it never stops anyone)
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
-	if not _harm and str(tg.get("state", "")) == "dead":
+	if not _harm and str(tg.get("state", "")) in ["dead", "undead"]:
 		p.name = "Dead_" + str(tg.get("id", ""))
 		return p  # a heal can't bring them back (core/play.gd heal_blocked): not picked, the slot kept
 	K.on_tap(p, _tap.bind(tg))

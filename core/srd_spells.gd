@@ -308,11 +308,13 @@ static func damage_when(ch: Dictionary, name: String) -> String:
 		if sp is Dictionary and str(sp.get("name", "")) == name and sp.get("damageWhen") != null and not (str(sp.get("srd", "")) in ["5.1", "5.2"]):
 			return str(sp.damageWhen)
 	var rules := Edition.of(ch)
-	var w := str(find(name, rules).get("damageWhen", ""))
+	var e := find(name, rules)
+	var w := str(e.get("damageWhen", ""))
 	# 2014's smite spells (Branding Smite, and D&D Beyond's Searing, Thunderous, Wrathful…) are cast
 	# first and add their damage to the next weapon hit; 2024's are cast after the hit (Codex's
 	# review, 2026-12-17). 2014's Divine Smite is a feature, not a spell.
-	if w == "" and rules == "2014" and name.to_lower().contains("smite") and name.to_lower() != "divine smite":
+	# (Searing Smite is in the free rules of 2024 only: find() gives that one, which isn't this one.)
+	if (w == "" or str(e.get("edition", "")) != rules) and rules == "2014" and name.to_lower().contains("smite") and name.to_lower() != "divine smite":
 		return "later"
 	return w
 
@@ -356,8 +358,93 @@ const SAVES := {"Earthquake": "dex", "Prismatic Wall": "dex", "Symbol": "con"}
 
 # A save made halves its damage: "half as much", as the spell's words have it (2024's Prismatic Wall and
 # Spray: "Half as much damage").
+# Vitriolic Sphere: "half the initial damage"; Control Water's whirlpool: "takes half damage". Not Storm of
+# Vengeance's thunder: its "half as much" is the lightning's (SECOND).
 static func half(sp: Dictionary) -> bool:
-	return str(sp.get("description", "")).to_lower().contains("half as much")
+	if str(sp.get("name", "")) == "Storm of Vengeance":
+		return false
+	var d := str(sp.get("description", "")).to_lower()
+	return ["half as much", "half the initial damage", "takes half damage"].any(func(w): return d.contains(w))
+
+# Damage that comes after the cast's and isn't the same (damageWhen "again"; found beside Duet's list of
+# 2026-12-23: only the first was rolled), by the rules year ("both": SRD 5.1 and 5.2 alike). What's left out
+# is as the cast's.
+#   dice, type; up: more dice for each slot level above the spell's; save ("": none); half: a save made halves it
+#   say: when it comes; then: what the creature does after, for the player and the DM
+#   once: over when it's rolled; now: right after the attack (Ice Knife's burst)
+#   turns: {the caster's turn, the casting's the first: what comes on it}, the last one for the turns after too
+const SECOND := {
+	"Acid Arrow": {"both": {"dice": "2d4", "up": "1d4", "save": "", "once": true, "say": "at the end of its next turn, if the arrow hit"}},
+	"Ice Knife": {"2024": {"dice": "2d6", "type": "cold", "up": "1d6", "save": "dex", "half": false, "once": true, "now": true,
+		"say": "as the shard bursts, hit or miss: the target and each creature within 5 ft of it"}},
+	"Phantasmal Killer": {"2024": {"half": false, "say": "when it fails its save at the end of its turn", "then": "a save made ends the spell"}},
+	"Searing Smite": {"2024": {"save": "", "say": "at the start of each of its turns", "then": "then a CON save: made, the fire is out"}},
+	"Storm of Vengeance": {
+		"2014": {"say": "on each of your turns, by the turn", "turns": {
+			2: {"dice": "1d6", "type": "acid", "save": ""}, 3: {"dice": "10d6", "type": "lightning", "save": "dex", "half": true, "say": "six bolts, one each"},
+			4: {"dice": "2d6", "type": "bludgeoning", "save": ""}, 5: {"dice": "1d6", "type": "cold", "save": ""}}},
+		"2024": {"say": "on each of your turns, by the turn", "turns": {
+			2: {"dice": "4d6", "type": "acid", "save": ""}, 3: {"dice": "10d6", "type": "lightning", "save": "dex", "half": true, "say": "six bolts, one each"},
+			4: {"dice": "2d6", "type": "bludgeoning", "save": ""}, 5: {"dice": "1d6", "type": "cold", "save": ""}}}},
+	"Tsunami": {"2024": {"half": false, "say": "as the wall moves on each of your turns, 1d10 less each time", "turns": {
+		2: {"dice": "5d10"}, 3: {"dice": "4d10"}, 4: {"dice": "3d10"}, 5: {"dice": "2d10"}, 6: {"dice": "1d10"}}}},
+	"Vitriolic Sphere": {"2024": {"dice": "5d4", "save": "", "once": true, "say": "at the end of its next turn, for each that failed the save"}},
+	"Wall of Ice": {"both": {"dice": "5d6", "up": "1d6", "save": "con", "say": "when a creature goes through the cold air a broken piece leaves"}},
+	"Wall of Thorns": {"both": {"dice": "7d8", "type": "slashing", "up": "1d8", "say": "when a creature enters the wall or ends its turn there"}},
+	"Weird": {"2024": {"dice": "5d10", "half": false, "say": "when it fails its save at the end of its turn", "then": "a save made ends the spell for it"}},
+}
+
+static func _second(ch: Dictionary, name: String) -> Dictionary:
+	if damage_when(ch, name) != "again":
+		return {}
+	# By the year the free rules' copy is from: a 2014 sheet's Vitriolic Sphere is only in 2024's.
+	var e := find(name, Edition.of(ch))
+	var x: Dictionary = SECOND.get(str(e.get("name", name)), {})
+	return x.get("both", x.get(str(e.get("edition", "")), {}))
+
+# Which of the caster's turns there's something for ({} when it's the same on each).
+static func turns_of(ch: Dictionary, name: String) -> Dictionary:
+	return _second(ch, name).get("turns", {})
+
+# The damage that comes after the cast's, for a slot of level lv: SECOND's, its dice worked out; {} when it's
+# the cast's own again, or none. turn: which of the caster's turns (turns_of).
+static func second_of(ch: Dictionary, name: String, lv: int, turn := 0) -> Dictionary:
+	var x := _second(ch, name).duplicate(true)
+	if x.is_empty():
+		return {}
+	var best := 0
+	for k in x.get("turns", {}):
+		if (int(k) <= turn or best == 0) and int(k) > best:
+			best = int(k)
+	if best > 0 and turn > 0:  # (0: said at the cast, before it's known which)
+		x.merge(x.turns[best], true)
+		x.erase("turns")
+	var more := lv - int(find(name, Edition.of(ch)).get("level", lv))
+	if x.has("up") and more > 0:
+		var up := RegEx.create_from_string("^(\\d+)d").search(str(x.up))
+		var m := RegEx.create_from_string("^(\\d+)d(\\d+)").search(str(x.dice))
+		x["dice"] = "%dd%s" % [int(m.get_string(1)) + more * int(up.get_string(1)), m.get_string(2)]
+	return x
+
+# An attack that misses and still deals half its damage (both years: "On a miss, the arrow splashes the target
+# with acid for half as much of the initial damage"): the DM's card has it on "It misses".
+static func miss_half(ch: Dictionary, name: String) -> bool:
+	return str(find(name, Edition.of(ch)).get("name", "")) == "Acid Arrow"
+
+# What a healing spell ends as well (SRD 5.1: "also ends blindness, deafness, and any diseases"; SRD 5.2:
+# the conditions by name), in core/lay_hands.gd's words. Mass Heal: on each creature it heals.
+const ENDS := {
+	"Heal": {"2014": ["Blinded", "Deafened", "a disease"], "2024": ["Blinded", "Deafened", "Poisoned"]},
+	"Mass Heal": {"2014": ["Blinded", "Deafened", "a disease"], "2024": ["Blinded", "Deafened", "Poisoned"]},
+	"Power Word Heal": {"2024": ["Charmed", "Frightened", "Paralyzed", "Poisoned", "Stunned"]}}
+
+static func ends_of(ch: Dictionary, name: String) -> Array:
+	var ed := Edition.of(ch)
+	return ENDS.get(str(find(name, ed).get("name", name)), {}).get(ed, [])
+
+# 2014's healing spells: "This spell has no effect on undead or constructs" (Cure Wounds to Mass Heal).
+static func not_undead(sp: Dictionary) -> bool:
+	return RegEx.create_from_string("(?i)no effect on (undead|constructs)").search(str(sp.get("description", ""))) != null
 
 # How many days a spell on the status row (start_later) lasts, by its duration: a long rest ends those
 # under a day (core/play.gd). 0: hours or less; -1: until it's dispelled or triggered (Symbol).
@@ -397,7 +484,7 @@ const GROWS := {"Delayed Blast Fireball": 6}
 static func grow_turn(ch: Dictionary, key: String, over: bool) -> bool:
 	var g = _st(ch).get("grown")
 	var spell := str(_st(ch).get("concentration")) if _st(ch).get("concentration") != null else ""
-	if over and GROWS.has(spell):
+	if over and (GROWS.has(spell) or not turns_of(ch, spell).is_empty()):  # (Storm of Vengeance: which turn it's on)
 		if not (g is Dictionary):
 			g = {}
 			ch.state["grown"] = g
@@ -468,7 +555,8 @@ static func refill(ch: Dictionary) -> int:
 # before kept the old Dissonant Whispers, with no dice for a higher slot): only that spell filled again.
 # Its damage too when it was wrong and only the numbers changed: only the old ones, so what a player or
 # the wizard put there stays (the review of 2026-12-23).
-const WAS := {"Prismatic Spray": "1d8"}
+# (By its dice, or its type: 2024 Wall of Thorns pierces as it appears.)
+const WAS := {"Prismatic Spray": ["dice", "1d8"], "Wall of Thorns": ["type", "slashing"]}
 
 static func follow(ch: Dictionary) -> bool:
 	var rules := Edition.of(ch)
@@ -482,7 +570,7 @@ static func follow(ch: Dictionary) -> bool:
 			return true
 		if e.is_empty():
 			continue
-		if WAS.has(str(sp.get("name", ""))) and str(sp.srd) == "5.2" and str(U.dg(sp, "damage").get("dice", "")) == str(WAS[str(sp.name)]):
+		if WAS.has(str(sp.get("name", ""))) and str(sp.srd) == "5.2" and str(U.orv(U.dg(sp, "damage").get(str(WAS[str(sp.name)][0])), "")).to_lower() == str(WAS[str(sp.name)][1]):
 			sp["damage"] = e.damage
 			sp.erase("damageWhen")
 			old = true

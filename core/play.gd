@@ -1868,6 +1868,12 @@ static func concentrate(ch: Dictionary, spell: String, fight_id := "", level := 
 		_state(ch).erase("concLevel")
 	return was if was != spell else ""
 
+# A casting of a minute or more, a ritual's too (10 minutes longer), takes concentration all the while (SRD
+# 5.1 and 5.2, "Longer Casting Times"), so it ends the spell held, one that needs none itself too. "1 action
+# or 8 hours" (Plant Growth) is the action.
+static func long_cast(sp: Dictionary, ritual := false) -> bool:
+	return ritual or RegEx.create_from_string("(?i)(^|\\+)\\s*\\d+\\s*(minute|hour|day)").search(str(U.orv(sp.get("castingTime"), ""))) != null
+
 # The hits whose concentration save isn't made yet, each its damage (state.concDue). Kept with the
 # character until it's answered: the question was only a pop-up on the sheet, and anything from the
 # table that redrew the sheet closed it for good (game night 2026-12-18: Charlie failed the save and
