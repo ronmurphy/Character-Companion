@@ -2215,6 +2215,8 @@ func my_feet_left(fresh := false) -> int:
 		return 0  # Grappled, Restrained, Unconscious… (core/play.gd speed_zero), in a fight or not
 	if net == null or not (net.is_my_turn() or net.pace_counts()):
 		return -1
+	if net.turn_lost():
+		return 0  # surprised, 2014's rule: no squares lit, no step
 	if fresh:
 		_computed_at = -100000
 		_reach_at = -100000
@@ -2520,9 +2522,12 @@ func _fight_pick() -> void:
 
 # The DM starts the fight: every token on the map joins, or those in ids (a fight in one room: its
 # area, and who in it the DM left out); monsters roll, players are asked.
-func _start_fight(ids: Array = [], area := {}, out: Array = []) -> void:
+# surp: who's surprised (ids).
+func _start_fight(ids: Array = [], area := {}, out: Array = [], surp: Array = []) -> void:
 	var net = TableNet.get_net(get_tree())
 	var op := {"op": "start"}
+	if not surp.is_empty():
+		op["surp"] = surp
 	if not ids.is_empty():
 		op["ids"] = ids
 		op["area"] = area
@@ -6408,7 +6413,8 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 # turn strip's Reaction tile, an opportunity attack, a reaction to a hit). It's back at its own turn.
 func _opp_reacted(net, o: Dictionary) -> bool:
 	var id := str(o.get("id", ""))
-	if Fight.entry(net.fight, id).get("reacted", false) == true:
+	var fe: Dictionary = Fight.entry(net.fight, id)
+	if fe.get("reacted", false) == true or Fight.cant_yet(fe):  # cant_yet: surprised (2014), no reaction yet
 		return true
 	return _is_monster(o) and str(_opp_used.get(id, "-")) == str(net.fight.get("round", ""))
 
@@ -6928,10 +6934,19 @@ func _house_rules(net, _row: Callable, small: Callable) -> Control:
 	var cv_words := K.VB(0, [K.L("Cover", t.fb, 15, t.text), K.L(cv_sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	var cv_chips := K.HB(6, [small.call("From the map", pick_cv.bind("map"), cv == "map"), small.call("Only when I say", pick_cv.bind("off"), cv != "map"), K.expand(K.gap(0))])
 	cv_chips.name = "CoverRule"
+	# The monsters' initiative: one roll for each kind (both years' rule), or each its own.
+	var mi: String = net.house_rule("mon_init")
+	var pick_mi := func(v: String):
+		net.set_house("mon_init", v)
+		_table_menu()
+	var mi_sub := "One roll for each kind, as the rules say: all the goblins go one after another" if mi == "group" else "Every monster rolls its own, so they're spread through the turn order"
+	var mi_words := K.VB(0, [K.L("Monsters' initiative", t.fb, 15, t.text), K.L(mi_sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	var mi_chips := K.HB(6, [small.call("One roll a kind", pick_mi.bind("group"), mi == "group"), small.call("Each its own", pick_mi.bind("each"), mi != "group"), K.expand(K.gap(0))])
+	mi_chips.name = "MonInitRule"
 	var box := func(c: Control) -> Control:
 		return K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0}, c, [10, 6, 8, 6])
 	return K.VB(4, [K.L("THE TABLE'S RULES", t.fb, 11, t.accent), box.call(K.VB(6, [ed_words, ed_chips])), box.call(K.VB(6, [words, chips])),
-		box.call(K.VB(6, [cv_words, cv_chips])), box.call(K.VB(6, [am_words, am_chips]))])
+		box.call(K.VB(6, [cv_words, cv_chips])), box.call(K.VB(6, [mi_words, mi_chips])), box.call(K.VB(6, [am_words, am_chips]))])
 
 func _table_menu() -> void:
 	var net = TableNet.get_net(get_tree())

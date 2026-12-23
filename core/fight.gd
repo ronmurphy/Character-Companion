@@ -8,7 +8,8 @@
 #     {box: [c, r, w, h]}; none: the whole map), out: [ids the DM left out]}
 # entry: {id (the token's), name, dev (the player's device, "" for a monster), art, color,
 #         init (int, or null while waiting for the player's roll), d (the d20), tie (Dex score),
-#         conds: [{n, left (rounds; -1 = until removed)}]}
+#         conds: [{n, left (rounds; -1 = until removed)}],
+#         surp ("2014" or "2024": surprised, by that year's rule), surp_over (2014: its first turn is over)}
 extends RefCounted
 
 const Monsters := preload("res://core/monsters.gd")
@@ -56,28 +57,105 @@ static func monster_dex(art: String) -> int:
 static func mod(score: int) -> int:
 	return floori((score - 10) / 2.0)
 
-# An entry for a token: a player's waits for their roll; a monster rolls at once (d20 + Dex).
-static func entry_for(tk: Dictionary, host_dev: String) -> Dictionary:
+# What a monster adds to its initiative d20. SRD 5.2 gives each creature its own ("Initiative +12
+# (22)" for an Adult Red Dragon, whose Dexterity is +0; tools/srd_monsters.py); SRD 5.1: its Dexterity.
+static func monster_init(tk: Dictionary) -> int:
+	var st := Monsters.of(tk)
+	return int(st.init) if st.has("init") else mod(monster_dex(str(tk.get("art", ""))))
+
+# An entry for a token: a player's waits for their roll; a monster rolls at once. surp: surprised, by
+# this year's rule ("": it isn't); 2024's is disadvantage on this roll. kinds: the d20s already rolled
+# for its kind (both years: "the GM makes one roll for an entire group of identical creatures"), {} at
+# first and kept by the caller; null: each its own roll.
+static func entry_for(tk: Dictionary, host_dev: String, surp := "", kinds = null) -> Dictionary:
 	var dev := str(tk.get("owner", ""))
 	if tk.get("me", false):
 		dev = host_dev
 	var e := {"id": str(tk.get("id", "")), "name": str(tk.get("name", "")), "dev": dev, "art": str(tk.get("art", "")),
 		"color": str(tk.get("color", "")), "init": null, "d": 0, "tie": 10, "conds": []}
+	if surp != "":
+		e["surp"] = surp
 	if dev == "":
-		var dex := monster_dex(str(e.art))
-		var d := randi_range(1, 20)
-		e.d = d
-		e.init = d + mod(dex)
-		e.tie = dex
+		var two := [randi_range(1, 20), randi_range(1, 20)]
+		var kind := "%s/%s" % [str(e.art), str(tk.get("ed", ""))]
+		if kinds is Dictionary and str(e.art) != "" and str(tk.get("npc", "")) == "":  # an NPC is somebody: their own roll
+			if kinds.has(kind):
+				two = kinds[kind]
+			else:
+				kinds[kind] = two
+		e.tie = monster_dex(str(e.art))
+		e.d = two[0]
+		e.init = int(e.d) + monster_init(tk)
+		e["two"] = two
+		if surp == "2024":
+			_init_lower(e, true)
 	return e
+
+# A monster's roll with 2024's surprise (on: the lower of its two d20s) or without (its first).
+static func _init_lower(e: Dictionary, on: bool) -> void:
+	if not (e.get("two") is Array) or e.get("init") == null or int(e.get("d", 0)) <= 0:
+		return  # typed by the DM: theirs stands
+	var bonus := int(e.init) - int(e.d)
+	e.d = mini(int(e.two[0]), int(e.two[1])) if on else int(e.two[0])
+	e.init = int(e.d) + bonus
+
+# ---------- Surprise (the user's go, 2026-12-22) ----------
+# SRD 5.1: "If you're surprised, you can't move or take an action on your first turn of the combat,
+# and you can't take a reaction until that turn ends." SRD 5.2: "that combatant has Disadvantage on
+# their Initiative roll", and nothing more. The DM says who (ui/fight_pick.gd for a side, the
+# conditions list for one: ui/turn_ui.gd). The marks go when round 2 begins (next).
+
+# 2014: no move, action, bonus action or reaction yet.
+static func cant_yet(e: Dictionary) -> bool:
+	return str(e.get("surp", "")) == "2014" and not e.get("surp_over", false)
+
+# Caught by surprise as this fight began, and it's still the first round (a bugbear's Surprise Attack).
+static func caught(f: Dictionary, e: Dictionary) -> bool:
+	return str(e.get("surp", "")) != "" and int(f.get("round", 0)) <= 1
+
+# The turn order's word for it: while it still changes something (2024's only before the first turn).
+static func surprised_now(f: Dictionary, e: Dictionary) -> bool:
+	return cant_yet(e) or (str(e.get("surp", "")) == "2024" and int(f.get("round", 0)) == 0)
+
+# Whether its first turn is over, or under way with on.
+static func had_turn(f: Dictionary, e: Dictionary) -> bool:
+	var r := int(f.get("round", 0))
+	return r >= 2 or e.get("surp_over", false) == true or (r == 1 and index_of(f, str(e.get("id", ""))) < index_of(f, str(f.get("cur", ""))))
+
+# Whether the DM can still say it's surprised, or not after all: before it can't change anything more.
+static func surprise_open(f: Dictionary, e: Dictionary, year: String) -> bool:
+	return not e.is_empty() and (int(f.get("round", 0)) == 0 if year == "2024" else not had_turn(f, e))
+
+# One creature surprised (year) or not after all (""). 2024: a monster's roll changes with it; a player
+# who rolled already is asked again. True when something changed.
+static func set_surprise(f: Dictionary, id: String, year: String) -> bool:
+	var e := entry(f, id)
+	if e.is_empty() or str(e.get("surp", "")) == year:
+		return false
+	var roll := "2024" in [str(e.get("surp", "")), year]
+	e.erase("surp")
+	e.erase("surp_over")
+	if year != "":
+		e["surp"] = year
+	if roll and e.get("init") != null and not e.has("ord"):  # in the party's order: nobody rolls
+		f.list.erase(e)
+		if str(e.get("dev", "")) != "":
+			e.init = null
+			e.d = 0
+		else:
+			_init_lower(e, year == "2024")
+		_insert(f, e)
+	return true
 
 # The DM starts a fight with the tokens on the map: all of them, or those in ids (a fight in one
 # room, the user as a DM, 2026-12-13: "the dm should pick the room, then roll for the player and the
 # enemies in that room"; ui/fight_pick.gd). area: that room or box, kept so whoever comes into it
 # later joins; out: those in it the DM left out (they don't join by being there). inside: whether a
 # token stands in the area (follow_tokens): those that do leave the fight when they walk out.
-static func start(tokens: Array, host_dev: String, ids: Array = [], area := {}, out: Array = [], inside := Callable()) -> Dictionary:
+# surp: who's surprised, {id: the year whose rule holds for it}; by_kind: one roll per kind of monster.
+static func start(tokens: Array, host_dev: String, ids: Array = [], area := {}, out: Array = [], inside := Callable(), surp := {}, by_kind := false) -> Dictionary:
 	var f := new_fight()
+	var kinds = {} if by_kind else null
 	var keep := {}
 	for x in ids:
 		keep[str(x)] = true
@@ -88,7 +166,7 @@ static func start(tokens: Array, host_dev: String, ids: Array = [], area := {}, 
 	for tk in tokens:
 		if tk is Dictionary and str(tk.get("id", "")) != "" and not tk.has("of"):  # a player's summoned weapon: no turn of its own
 			if keep.is_empty() or keep.has(str(tk.id)):
-				var e := entry_for(tk, host_dev)
+				var e := entry_for(tk, host_dev, str(surp.get(str(tk.id), "")), kinds)
 				if not area.is_empty() and inside.is_valid() and inside.call(tk):
 					e["inside"] = true
 				_insert(f, e)
@@ -127,14 +205,16 @@ static func in_area(area: Dictionary, rooms: Array, tk: Dictionary) -> bool:
 # still count them. Only one who stood in the room leaves: one the DM put in from next door (an
 # archer in the doorway) stays until they've been in. Monsters stay (the DM moves them: a chase).
 # left: those who walked out are added to it. busy: ids in another fight (the party split, more
-# than one fight at once): they don't join this one. True when something changed.
-static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside := Callable(), left: Array = [], busy := {}, skip: Array = []) -> bool:
+# than one fight at once): they don't join this one. by_kind: those of a kind that join together share
+# a roll. True when something changed.
+static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside := Callable(), left: Array = [], busy := {}, skip: Array = [], by_kind := false) -> bool:
 	if not f.get("on", false):
 		return false
 	var ids := {}
 	var changed := false
 	var out: Array = f.get("out", []) if f.get("out") is Array else []
 	var rooms := f.has("area") and inside.is_valid()
+	var kinds = {} if by_kind else null
 	for tk in tokens:
 		if tk is Dictionary and str(tk.get("id", "")) != "" and not tk.has("of"):
 			ids[str(tk.id)] = tk
@@ -150,7 +230,7 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside
 				if not back.is_empty():
 					_insert(f, back)
 				else:
-					var ne := entry_for(tk, host_dev)
+					var ne := entry_for(tk, host_dev, "", kinds)
 					if here:
 						ne["inside"] = true
 					_join(f, ne, as_id)
@@ -239,6 +319,9 @@ static func _join(f: Dictionary, e: Dictionary, as_id: String) -> void:
 	e.init = o.init
 	e.d = o.d
 	e.tie = o.tie
+	for k in ["surp", "surp_over", "two"]:
+		if o.has(k):
+			e[k] = o[k]  # surprised as its original is
 	e["with"] = as_id
 	var l: Array = f.list
 	var at := index_of(f, as_id) + 1
@@ -356,6 +439,7 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 		return out
 	var e := entry(f, str(f.cur))
 	if not e.is_empty():
+		turn_over(e)
 		for c in e.conds.duplicate():
 			if int(c.left) > 0:
 				c.left = int(c.left) - 1
@@ -375,8 +459,17 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 		f.round = int(f.round) + 1
 		out.new_round = true
 	f.cur = nxt
+	if int(f.round) >= 2:
+		for x in f.list:
+			for k in ["surp", "surp_over", "two"]:
+				x.erase(k)  # surprise is the first round's
 	help_end(f, nxt)
 	return out
+
+# A turn ends: 2014's surprise with it, reactions are back.
+static func turn_over(e: Dictionary) -> void:
+	if str(e.get("surp", "")) != "":
+		e["surp_over"] = true
 
 # The start of a monster's turn (e: its entry): its legendary actions come back, and each spent
 # breath rolls its d6 ("Recharge 5–6": back on a 5 or 6). Returns [{name, d, back}], the rolls.

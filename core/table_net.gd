@@ -587,8 +587,8 @@ func _heal_fix_in(id: String) -> void:
 # init: "roll" (everyone rolls at Fight!, as always) or "order" (the players go in the party's order,
 # first, then the monsters by their rolls; the user, 2026-12-21: "do we use the party order as combat
 # inititive (a DM's option in the map), or roll, my group does roll").
-const HOUSE_DEFAULT := {"potion": "bonus", "rules": "own", "ammo": "off", "init": "roll", "cover": "map"}
-const HOUSE_CHOICES := {"potion": ["bonus", "action"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"], "init": ["roll", "order"], "cover": ["map", "off"]}  # ammo: core/ammo.gd; cover: core/cover.gd, worked out from the map, or only the DM's own tap
+const HOUSE_DEFAULT := {"potion": "bonus", "rules": "own", "ammo": "off", "init": "roll", "cover": "map", "mon_init": "group"}
+const HOUSE_CHOICES := {"potion": ["bonus", "action"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"], "init": ["roll", "order"], "cover": ["map", "off"], "mon_init": ["group", "each"]}  # ammo: core/ammo.gd; cover: core/cover.gd, worked out from the map, or only the DM's own tap; mon_init: one initiative roll per kind of monster (both years' rule), or each its own
 var house := {}
 
 # This device's own saved rule (the DM's table's), with no table running: the DM's screen at home
@@ -2901,9 +2901,9 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 		var stop: String = load("res://core/play.gd").cant_act(ch)
 		if stop != "":
 			return "%s: no actions, bonus actions or reactions." % stop
-	if kind == "reaction":
-		return ""
 	var e := my_entry()
+	if kind == "reaction":
+		return "Surprised: no reaction until your first turn is over." if surprised() else ""
 	if not in_fight() or e.is_empty():
 		if kind == "move" and walk_by_rounds() and walk_mover() != device_id():
 			return outside_wait_line()
@@ -2916,13 +2916,22 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 		return "Not yet: initiative first."
 	if not is_my_turn():
 		return "Not your turn: %s is up." % cur_name()
+	# Surprised, by 2014's rule (core/fight.gd cant_yet). A bonus action goes with the action: SRD 5.1,
+	# "anything that deprives you of your ability to take actions also prevents you from taking a bonus
+	# action". A 2014 barbarian's Feral Instinct: rage first (the bonus action), then the turn is theirs.
+	if surprised():
+		var feral := feral_instinct()
+		if feral == "":
+			return "Surprised: you can't move or act on your first turn."
+		if feral == "rage" and kind != "bonus":
+			return "Surprised: rage first (Feral Instinct), then you can move and act."
 	# 2014 Haste's end (SRD 5.1): "can't move or take actions until after its next turn" (core/item_play.gd
-	# lethargy; 2024's is the Incapacitated condition, above). A bonus action and reactions aren't named,
-	# so they stay open (Duet's SRD gaps, 2026-12-20, #21).
-	if kind in ["attack", "cast", "action", "turn"] and ch is Dictionary and not ch.is_empty():
+	# lethargy; 2024's is the Incapacitated condition, above). No bonus action either (the same words);
+	# reactions aren't named, so they stay open (Duet's SRD gaps, 2026-12-20, #21).
+	if kind in ["attack", "cast", "action", "bonus", "turn"] and ch is Dictionary and not ch.is_empty():
 		var tired: String = load("res://core/item_play.gd").lethargy(ch, true)
 		if tired != "":
-			return "%s: you can't move or take actions. A bonus action and reactions are still yours." % tired
+			return "%s: you can't move or take actions or a bonus action. Reactions are still yours." % tired
 	var tu := my_turn()
 	var used := int(tu.get("attacks", 0))
 	# Haste's one attack (ui/turn_ui.gd); Flurry of Blows' two unarmed strikes, the bonus action's own
@@ -3814,7 +3823,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				held.append(fight)
 			var area := _fight_area(op.get("area"))
 			var rooms: Array = Walls.rooms_of(host_rec()) if role == "host" else []
-			fight = Fight.start(toks, device_id(), ids, area, left_out, func(tk): return Fight.in_area(area, rooms, tk))
+			var surp := _surprised_from(toks, op.get("surp"))
+			fight = Fight.start(toks, device_id(), ids, area, left_out, func(tk): return Fight.in_area(area, rooms, tk), surp.years, house_rule("mon_init") == "group")
 			_fight_undo = []
 			# Aims at one not fighting, and (another fight begun) at one now in the other fight.
 			var aims_absent := role == "host" and _clear_absent_aims()
@@ -3826,7 +3836,27 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if by_order:
 				Fight.party_first(fight, party_list(true))  # the party first, in its order: no rolls
 			_fight_log(("Another fight begins" if another else "The fight begins") + (": the party in its order, then the monsters." if by_order else ": roll for initiative!"))
+			_surprise_log(surp.cant)
 			_monster_inits(fight.get("list", []))
+		"surprise":
+			# The DM says one is surprised, or not after all (the conditions list, ui/turn_ui.gd).
+			if not dm_ok or e.is_empty():
+				return
+			var yr := _surprise_year(str(e.get("dev", "")))
+			var on_s: bool = op.get("on", true) != false
+			if not Fight.surprise_open(fight, e, yr if on_s else str(e.get("surp", ""))):
+				return
+			var cant_s := _no_surprise(str(e.get("dev", ""))) if on_s else ""
+			if cant_s != "":
+				_fight_log("%s can't be surprised (%s)." % [str(e.name), cant_s])
+				if from == device_id():
+					say("turn", "%s can't be surprised (%s)." % [str(e.name), cant_s], 5.0)
+			elif not Fight.set_surprise(fight, id, yr if on_s else ""):
+				return
+			else:
+				_fight_log("%s is %s." % [str(e.name), "surprised" if on_s else "not surprised after all"])
+				if yr == "2024" and str(e.get("dev", "")) == "":
+					_monster_inits([e])
 		"end":
 			if not dm_ok or not in_fight():
 				return
@@ -3915,6 +3945,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				return
 			_keep_undo()
 			_between_drop()  # the moves outside, cut short: from them on
+			Fight.turn_over(Fight.entry(fight, str(fight.get("cur", ""))))
 			fight.cur = id
 			fight.round = maxi(1, int(fight.get("round", 0)))
 			Fight.help_end(fight, id)  # their turn starts: their Help is over
@@ -4137,17 +4168,81 @@ static func _fight_area(a) -> Dictionary:
 func _fight_log(text: String) -> void:
 	log_put({"k": "fight", "text": text, "at": Time.get_unix_time_from_system()})
 
+# A player's sheet for a rule the host applies: the host has them all, DM or not (sheet_for answers
+# the DM only, for the screen).
+func _rules_sheet(dev: String) -> Dictionary:
+	if dev == "":
+		return {}
+	if dev == device_id():
+		return {} if is_dm_profile(ch) else ch
+	return sheets.get(dev, {})
+
+# Which year's rule of surprise holds for one: a player's sheet's, a monster's the table's.
+func _surprise_year(dev: String) -> String:
+	var sh := _rules_sheet(dev)
+	return Edition.of(sh) if not sh.is_empty() else Monsters.table_year()
+
+# What keeps this player from being surprised (core/effects.gd no_surprise), "" when nothing does.
+func _no_surprise(dev: String) -> String:
+	var sh := _rules_sheet(dev)
+	return load("res://core/effects.gd").no_surprise(sh) if not sh.is_empty() else ""
+
+# The start's list of the surprised (ids): {years: {id: year}, cant: [[name, why]]}.
+func _surprised_from(toks: Array, ids) -> Dictionary:
+	var out := {"years": {}, "cant": []}
+	if not (ids is Array):
+		return out
+	for tk in toks:
+		if not (tk is Dictionary) or not (str(tk.get("id", "")) in ids):
+			continue
+		var dev: String = device_id() if tk.get("me", false) else str(tk.get("owner", ""))
+		var why := _no_surprise(dev)
+		if why != "":
+			out.cant.append([str(tk.get("name", "?")), why])
+		else:
+			out.years[str(tk.id)] = _surprise_year(dev)
+	return out
+
+# Who's surprised as the fight starts, for everyone: the players by name, the monsters as a side.
+func _surprise_log(cant: Array) -> void:
+	var names := []
+	var mons := false
+	for e in fight.get("list", []):
+		if str(e.get("surp", "")) == "":
+			continue
+		if str(e.get("dev", "")) != "":
+			names.append(str(e.get("name", "?")))
+		else:
+			mons = true
+	if mons:
+		names.append("the monsters")
+	if names.size():
+		_fight_log("Surprised: %s." % ", ".join(names))
+	for c in cant:
+		_fight_log("%s can't be surprised (%s)." % c)
+
 # The monsters' initiative, rolled as the fight starts (core/fight.gd entry_for): one line, its dice
-# the DM's (dm_only: a player sees the turn order, not the monsters' rolls).
+# the DM's (dm_only: a player sees the turn order, not the monsters' rolls). Those that share a roll
+# (a kind of monster) are one: "Goblin × 4".
 func _monster_inits(list: Array) -> void:
 	var CL = load("res://ui/combat_log.gd")
 	var rolls := []
+	var same := {}
 	for e in list:
 		if e is Dictionary and str(e.get("dev", "")) == "" and int(e.get("d", 0)) > 0 and e.get("init") != null:
 			var b := int(e.init) - int(e.d)
-			rolls.append(CL.roll(str(e.get("name", "?")), "d20 (%d) %s %d = %d" % [int(e.d), "+" if b >= 0 else "−", absi(b), int(e.init)], "", false, true))
+			var two: Array = e.get("two", []) if e.get("two") is Array else []
+			var dice := "%d" % int(e.d) if str(e.get("surp", "")) != "2024" or two.size() < 2 else "%d and %d, surprised: the lower" % [int(two[0]), int(two[1])]
+			var said := "d20 (%s) %s %d = %d" % [dice, "+" if b >= 0 else "−", absi(b), int(e.init)]
+			var kind := "%s/%s/%s" % [str(e.get("art", "")), str(two), said]
+			if house_rule("mon_init") == "group" and str(e.get("art", "")) != "" and same.has(kind):
+				same[kind].n += 1
+				rolls[same[kind].i] = CL.roll("%s × %d" % [str(Monsters.stats(str(e.art)).get("name", e.name)), int(same[kind].n)], said, "", false, true)
+				continue
+			same[kind] = {"i": rolls.size(), "n": 1}
+			rolls.append(CL.roll(str(e.get("name", "?")), said, "", false, true))
 	if rolls.size():
-		log_put({"k": "fight", "text": "The monsters' initiative" if rolls.size() > 1 or list.size() > 1 else "%s joins the fight" % str(list[0].get("name", "?")),
+		log_put({"k": "fight", "text": "The monsters' initiative" if rolls.size() > 1 or list.size() > 1 else ("%s joins the fight" if int(fight.get("round", 0)) > 0 or str(list[0].get("surp", "")) == "" else "%s's initiative") % str(list[0].get("name", "?")),
 			"dm_only": true, "rolls": rolls, "at": Time.get_unix_time_from_system()})
 
 func _fight_send() -> void:
@@ -4239,7 +4334,7 @@ func _fight_follow() -> void:
 			var left := []
 			# Its room gone: those in it stay, and nobody walks in or out (the room can't say).
 			var inside := (func(tk): return before.has(str(tk.get("id", "")))) if Fight.area_gone(area, rooms) else (func(tk): return Fight.in_area(area, rooms, tk))
-			if Fight.follow_tokens(f, toks, device_id(), inside, left, busy, _down_ids()):
+			if Fight.follow_tokens(f, toks, device_id(), inside, left, busy, _down_ids(), house_rule("mon_init") == "group"):
 				any = true
 				for x in left:
 					lefts.append([f, x])
@@ -4460,6 +4555,25 @@ func use_reaction(on: bool) -> void:
 # Spent in this fight, since your turn (not left over from the last fight: reaction_used is only
 # cleared at your turn; the review, 2026-12-17).
 var _react_fight := ""
+# This device's player is surprised by 2014's rule, and their first turn isn't over (core/fight.gd).
+func surprised() -> bool:
+	return in_fight() and Fight.cant_yet(my_entry())
+
+# 2014's Feral Instinct (barbarian 7): "if you are surprised at the beginning of combat and aren't
+# incapacitated, you can act normally on your first turn, but only if you enter your rage before doing
+# anything else on that turn". "": not theirs; "rage": they have to rage first; "on": raging.
+func feral_instinct() -> String:
+	if not (ch is Dictionary) or ch.is_empty() or Edition.is_2024(ch):
+		return ""
+	var Fx = load("res://core/effects.gd")
+	if not (Fx.has_feature(ch, "Feral Instinct") or Fx.class_level(ch, "Barbarian") >= 7):
+		return ""
+	return "on" if Fx.is_on(ch, "Rage") else "rage"
+
+# Surprised, so this first turn only passes: not once a barbarian rages (feral_instinct).
+func turn_lost() -> bool:
+	return surprised() and is_my_turn() and feral_instinct() != "on"
+
 func reaction_spent() -> bool:
 	return reaction_used and in_fight() and _react_fight == str(fight.get("id", ""))
 

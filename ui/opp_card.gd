@@ -86,7 +86,7 @@ func _rows(tree: SceneTree) -> Array:
 				mv._sel = i
 				mv._show_token_bar()])
 		return out
-	if net.reaction_used or load("res://core/play.gd").cant_act(net.ch) != "":
+	if net.reaction_used or net.surprised() or load("res://core/play.gd").cant_act(net.ch) != "":
 		return out  # spent, or Stunned, Paralyzed, Unconscious…: no reactions
 	var sh = load("res://ui/turn_ui.gd").pick_sheet(tree, net.ch)
 	if sh == null:

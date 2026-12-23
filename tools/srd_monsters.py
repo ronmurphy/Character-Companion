@@ -6,12 +6,15 @@ Wizards of the Coast LLC, CC-BY-4.0; the project MIT). Only the SRD: nothing els
   curl -sfL -o /tmp/srd/m.json https://raw.githubusercontent.com/5e-bits/5e-database/main/src/2014/en/5e-SRD-Monsters.json
   python3 -I app/tools/srd_monsters.py /tmp/srd/m.json app/data/srd_monsters.json
   curl -sfL -o /tmp/srd/m24.json https://raw.githubusercontent.com/5e-bits/5e-database/main/src/2024/en/5e-SRD-Monsters.json
-  python3 -I app/tools/srd_monsters.py /tmp/srd/m24.json app/data/srd_monsters_2024.json 2024
+  python3 -I app/tools/srd_monsters.py /tmp/srd/m24.json app/data/srd_monsters_2024.json 2024 SRD_CC_v5.2.1.pdf
+The PDF (SRD 5.2.1 itself) gives each 2024 creature its own Initiative bonus ("init"), which 5e-bits
+doesn't have: a dragon's is +12, not its Dexterity's +0. Into a file already made, that and the FIXES:
+  python3 -I app/tools/srd_monsters.py init app/data/srd_monsters_2024.json SRD_CC_v5.2.1.pdf
 Each gets "group": creature (beasts), npc (humanoids) or monster (the rest), for the + Token chips.
 2024 adds "bonus" (bonus actions) and "gear"; its spellcasting lists its spells in the text, and
 damage that counts only sometimes ("plus 2 (1d4) if the attack roll had Advantage", "or 12 (2d8 + 3)
 if the target is Grappled") is left out of what the Roll button rolls (it stays in the text)."""
-import json, re, sys
+import json, re, subprocess, sys
 
 Y2024 = len(sys.argv) > 3 and sys.argv[3] == "2024"
 
@@ -237,6 +240,23 @@ def _sickle_necrotic(o):  # SRD 5.2 Cultist: "3 (1d4 + 1) Slashing damage plus 1
         if a.get("name") == "Ritual Sickle" and not any(x.get("type") == "necrotic" for x in a.get("dmg", [])):
             a.setdefault("dmg", []).append({"dice": "1", "type": "necrotic"})
 
+def _mule(o):  # 5e-bits gives it the Octopus's traits, attack and reaction (and has no Octopus: ADDED)
+    o["traits"] = [{"name": "Beast of Burden", "desc": "The mule counts as one size larger for the purpose of determining its carrying capacity."}]
+    o["actions"] = [{"name": "Hooves", "desc": "Melee Attack Roll: +4, reach 5 ft. Hit: 4 (1d4 + 2) Bludgeoning damage.", "hit": 4,
+        "dmg": [{"dice": "1d4+2", "type": "bludgeoning"}]}]
+    o.pop("reactions", None)
+
+# Creatures of SRD 5.2.1 that 5e-bits' 2024 file doesn't have, in the app's shape.
+ADDED = {
+    "octopus": {"name": "Octopus", "size": "Small", "type": "beast", "alignment": "unaligned", "ac": 12, "hp": 3, "hp_roll": "1d6", "speed": "5 ft., swim 30 ft.",
+        "abilities": [4, 15, 11, 3, 10, 4], "cr": 0, "xp": 10, "prof": 2, "senses": "darkvision 30 ft., passive perception 12", "languages": "None", "skills": "Perception +2, Stealth +6",
+        "traits": [{"name": "Compression", "desc": "The octopus can move through a space as narrow as 1 inch without expending extra movement to do so."},
+            {"name": "Water Breathing", "desc": "The octopus can breathe only underwater."}],
+        "actions": [{"name": "Tentacles", "desc": "Melee Attack Roll: +4, reach 5 ft. Hit: 1 Bludgeoning damage.", "hit": 4, "dmg": [{"dice": "1", "type": "bludgeoning"}]}],
+        "reactions": [{"name": "Ink Cloud", "desc": "Trigger: A creature ends its turn within 5 feet of the octopus while underwater. Response: The octopus releases ink that fills a 5-foot Cube centered on itself, and the octopus moves up to its Swim Speed. The Cube is Heavily Obscured for 1 minute or until a strong current or similar effect disperses the ink.", "usage": "1/day"}],
+        "group": "creature", "ed": "2024"},
+}
+
 FIXES = {
     "2014": {
         "cult-fanatic": {"hp": 33, "hp_roll": "6d8+6"},     # SRD 5.1: "Hit Points 33 (6d8 + 6)" (5e-bits: 22, 6d8-5)
@@ -251,17 +271,60 @@ FIXES = {
     "2024": {
         "archmage": {"xp": 8400},                          # SRD 5.2: "CR 12 (XP 8,400; PB +4)"
         "cultist": _sickle_necrotic,
+        "mule": _mule,
     },
 }
+
+# Each stat block's Initiative in SRD 5.2.1 ("AC 19   Initiative +12 (22)"), by name. The PDF has two
+# columns: each page's left half is read, then its right. 332 blocks (2026-12-22).
+def initiatives(pdf):
+    half = [subprocess.run(["pdftotext", "-r", "72", "-x", str(x), "-y", "0", "-W", "306", "-H", "792", "-layout", pdf, "-"],
+        capture_output=True, check=True).stdout.decode("utf8").split("\f") for x in (0, 306)]
+    text = re.sub(r"\n\s*\n+", "\n", "\n".join(a + "\n" + b for a, b in zip(*half)))
+    out = {}
+    for b in re.finditer(r"([^\n]+)\n\s*(?:Tiny|Small|Medium|Large|Huge|Gargantuan)\b[^\n]*(?:\n[^\n]+){0,2}?\n\s*AC \d+\s+Initiative\s+([+−-]?)(\d+)\s*\(\d+\)", text):
+        out[plain(b[1])] = int(b[3]) * (-1 if b[2] in ("−", "-") else 1)
+    return out
+
+def plain(name):
+    return re.sub(r"[^a-z]", "", name.lower())
+
+# "init" into every creature; a vampire's or a werewolf's forms ("Werewolf, Wolf Form") share one block.
+def put_init(monsters, pdf):
+    by = initiatives(pdf)
+    for k, o in monsters.items():
+        v = by.get(plain(o["name"]), by.get(plain(o["name"].split(",")[0])))
+        if v is None:
+            print("no Initiative in the SRD:", k)
+        else:
+            o["init"] = v
+
+def save(d, out):
+    with open(out, "w", encoding="utf8") as f:
+        json.dump(d, f, indent="\t", ensure_ascii=False)
+
+def fix(monsters, year):
+    for k, fx in FIXES[year].items():
+        if k in monsters:
+            fx(monsters[k]) if callable(fx) else monsters[k].update(fx)
+    if year == "2024":
+        for k, o in ADDED.items():
+            monsters.setdefault(k, o)
 
 def main(src, out):
     data = json.load(open(src))
     monsters = {m["index"]: shape(m) for m in data}
-    for k, fx in FIXES["2024" if Y2024 else "2014"].items():
-        if k in monsters:
-            fx(monsters[k]) if callable(fx) else monsters[k].update(fx)
-    json.dump({"_source": "System Reference Document %s by Wizards of the Coast LLC, CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Data shaped from the 5e-bits/5e-database project (MIT)." % ("5.2" if Y2024 else "5.1"),
-               "monsters": monsters}, open(out, "w"), indent="\t", ensure_ascii=False)
+    fix(monsters, "2024" if Y2024 else "2014")
+    if Y2024 and len(sys.argv) > 4:
+        put_init(monsters, sys.argv[4])
+    save({"_source": "System Reference Document %s by Wizards of the Coast LLC, CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Data shaped from the 5e-bits/5e-database project (MIT)." % ("5.2" if Y2024 else "5.1"),
+        "monsters": monsters}, out)
     print(len(monsters), "creatures →", out)
 
-main(sys.argv[1], sys.argv[2])
+if sys.argv[1] == "init":
+    made = json.load(open(sys.argv[2], encoding="utf8"))
+    fix(made["monsters"], "2024")
+    put_init(made["monsters"], sys.argv[3])
+    save(made, sys.argv[2])
+else:
+    main(sys.argv[1], sys.argv[2])

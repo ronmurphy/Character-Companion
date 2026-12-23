@@ -225,8 +225,18 @@ func _run() -> void:
 	ok("4. and off the map", _tok("Grey").is_empty())
 	desk.undo_plan(desk.last_plan)
 	ok("4. undone: Grey is back on its square", int(_tok("Grey").get("c", -1)) == 19)
+	_yes([{"do": "surprised", "who": "Wolf 2"}])
+	ok("4. too late to call one surprised (their first turns are over): nothing marked", not _entry("Wolf 2").has("surp") or not Fight.had_turn(net.fight, _entry("Wolf 2")), _entry("Wolf 2"))
 	said = _yes([{"do": "end_fight"}])
 	ok("4. the fight ends; no Undo for that", not net.in_fight() and desk.proposals[desk.last_plan].undo.is_empty(), said)
+
+	_yes([{"do": "start_fight", "surprised": "monsters"}])
+	ok("4. a fight with the monsters surprised", net.in_fight() and _entry("Wolf").has("surp") and _entry("Wolf 2").has("surp") and not _entry("Eri").has("surp"), net.fight.get("list"))
+	_yes([{"do": "surprised", "who": "Wolf", "on": false}, {"do": "surprised", "who": "Eri"}])
+	ok("4. not Wolf after all, but Eri", not _entry("Wolf").has("surp") and _entry("Eri").has("surp"), net.fight.get("list"))
+	desk.undo_plan(desk.last_plan)
+	ok("4. undone: as it was", _entry("Wolf").has("surp") and not _entry("Eri").has("surp"))
+	_yes([{"do": "end_fight"}])
 
 	# ---- 5. the map and the prep ----
 	var rec: Dictionary = mv.current()

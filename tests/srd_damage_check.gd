@@ -383,7 +383,8 @@ func _run() -> void:
 	fs.queue_free()
 	await _frames()
 	# 2014: your own Haste on you ends on your turn (you cast another concentration spell): no action or
-	# move through your next turn; a bonus action and reactions stay.
+	# move through your next turn, and no bonus action (SRD 5.1: "anything that deprives you of your ability to
+	# take actions also prevents you from taking a bonus action"); reactions stay.
 	var w14 := _pc("2014", "Wizard", 5)
 	var ws14 = await _table_sheet(w14)
 	_fight_on()
@@ -391,9 +392,9 @@ func _run() -> void:
 	ItemPlay.add_spell(w14, {"name": "Haste", "by": "", "from": "", "conc": "Haste", "level": 3})
 	Play.concentrate(w14, "Bless", str(ff.id), 1)
 	ItemPlay.conc_check(w14, "Bless")
-	ok("2014 Haste on yourself ends on your turn: no action, no attack, no move; a bonus action and a reaction are still yours", tired_of.call(w14).size() == 1
+	ok("2014 Haste on yourself ends on your turn: no action, no attack, no move, no bonus action; a reaction is still yours", tired_of.call(w14).size() == 1
 		and net.act_block("action").contains("Lethargy") and net.act_block("attack").contains("Lethargy") and Play.speed_zero(w14).begins_with("Lethargy")
-		and net.act_block("bonus") == "" and net.act_block("reaction") == "" and not Play.has_condition(w14, "Incapacitated"),
+		and net.act_block("bonus").contains("Lethargy") and net.act_block("reaction") == "" and not Play.has_condition(w14, "Incapacitated"),
 		[net.act_block("action"), net.act_block("bonus"), Play.speed_zero(w14), Play.conditions(w14)])
 	Fight.next(ff)
 	net._buzz_turn()

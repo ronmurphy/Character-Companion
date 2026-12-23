@@ -42,7 +42,8 @@ const STEPS := {
 	"save": ["play fight", "{who, ability: dex, dc: 13, damage?: \"8d6 fire\", half?: true, what?: \"Fireball\"} (monsters roll here at once; players are asked on their devices)"],
 	"condition": ["fight", "{who, condition, on?: true, rounds?}"],
 	"aim": ["fight", "{who, at: a name (\"\" = nobody)} (who a monster is going for)"],
-	"start_fight": ["play", "{who?: [names], room?: number} (without them, everyone on the map; monsters roll, players are asked)"],
+	"start_fight": ["play", "{who?: [names], room?: number, surprised?: \"party\" | \"monsters\" | [names]} (without who or room, everyone on the map; monsters roll, players are asked; surprised: those who didn't see it coming)"],
+	"surprised": ["fight", "{who, on?: true} (in the first round: the app applies its year's rule)"],
 	"next_turn": ["fight", "{}"],
 	"back_a_turn": ["fight", "{}"],
 	"set_turn": ["fight", "{who} (makes it their turn)"],
@@ -465,19 +466,19 @@ static func _check(c: Dictionary, x) -> Dictionary:
 	if not (k in ["note", "freeze", "give_rewards", "whose_move", "undo"]) and c.rec.is_empty() and not (k in ["damage", "heal", "temp_hp", "save"] and c.net != null):
 		return {"err": "No map is open: the DM opens one first."}
 	var who = null
-	if k in ["move", "remove", "damage", "heal", "temp_hp", "save", "condition", "aim", "set_turn", "initiative", "join_fight", "leave_fight", "whose_move"]:
+	if k in ["move", "remove", "damage", "heal", "temp_hp", "save", "condition", "aim", "set_turn", "initiative", "join_fight", "leave_fight", "whose_move", "surprised"]:
 		var side: String = {"remove": "monsters", "temp_hp": "players", "aim": "monsters", "whose_move": "players"}.get(k, "")
 		who = _who(c, x.get("who", x.get("name", x.get("token"))), side)
 		if who is String:
 			return {"err": who}
 		if k in ["move", "set_turn", "initiative", "whose_move"] and who.size() != 1:
 			return {"err": "One at a time: a step for each."}
-		if k in ["move", "remove", "condition", "aim", "set_turn", "initiative", "join_fight", "leave_fight"] and who.any(func(a): return a.tk.is_empty()):
+		if k in ["move", "remove", "condition", "aim", "set_turn", "initiative", "join_fight", "leave_fight", "surprised"] and who.any(func(a): return a.tk.is_empty()):
 			return {"err": "%s has no token on this map." % _said_who(who.filter(func(a): return a.tk.is_empty()))}
 	var on_net: bool = c.net != null
 	var fight: Dictionary = c.net.fight if on_net else (_loose_fight())
 	var fighting: bool = fight.get("on", false) == true
-	if k in ["next_turn", "back_a_turn", "set_turn", "initiative", "join_fight", "leave_fight", "end_fight", "condition"] and not fighting and not c.get("starts", false):
+	if k in ["next_turn", "back_a_turn", "set_turn", "initiative", "join_fight", "leave_fight", "end_fight", "condition", "surprised"] and not fighting and not c.get("starts", false):
 		return {"err": "No fight is on" + (": conditions are kept by the fight's turn order, so start it first." if k == "condition" else ".")}
 	var s := {"do": k, "who": who if who != null else []}
 	match k:
@@ -624,6 +625,13 @@ static func _check(c: Dictionary, x) -> Dictionary:
 				s["sub"] = _said_who(s.who) if s.who.size() else ""
 			if _tokens(c).is_empty():
 				return {"err": "Nobody is on the map."}
+			if x.has("surprised") and not (_plain(x.surprised) in ["", "nobody", "none", "no", "false"]):
+				var sw = _who(c, x.surprised)
+				if sw is String:
+					return {"err": sw}
+				s["surp"] = sw.filter(func(a): return not a.tk.is_empty())
+				if s.surp.size():
+					s["sub"] += ("; " if s.sub != "" else "") + "surprised: " + _said_who(s.surp)
 			c["starts"] = true
 		"next_turn":
 			s["line"] = "Next turn"
@@ -638,6 +646,9 @@ static func _check(c: Dictionary, x) -> Dictionary:
 			s["line"] = "%s: initiative %d" % [who[0].name, s.total]
 		"join_fight":
 			s["line"] = "Bring %s into the fight" % _said_who(who)
+		"surprised":
+			s["on"] = _on(x)
+			s["line"] = "%s %s surprised" % [_said_who(who), ("is" if who.size() == 1 else "are") + ("" if s.on else " not")]
 		"leave_fight":
 			s["line"] = "Take %s out of the fight" % _said_who(who)
 		"end_fight":
@@ -969,13 +980,13 @@ static func _act(c: Dictionary, s: Dictionary) -> Dictionary:
 				ids = _tokens(c).filter(func(tk): return not tk.has("of") and Fight.in_area(area, Walls.rooms_of(rec), tk)).map(func(tk): return str(tk.id))
 				if ids.is_empty():
 					return {"err": "nobody is in that room"}
-			m._start_fight(ids, area)
+			m._start_fight(ids, area, [], (s.get("surp", []) as Array).map(func(w): return str(w.tk.get("id", ""))))
 			var fnet = load("res://core/table_net.gd").get_net(tree)
 			return {"undo": func():
 				if fnet.in_fight():
 					fnet.fight_op({"op": "end"}, m._fight_tokens())
 					m._rebuild_bar()}
-		"next_turn", "back_a_turn", "set_turn", "initiative", "join_fight", "leave_fight", "end_fight":
+		"next_turn", "back_a_turn", "set_turn", "initiative", "join_fight", "leave_fight", "end_fight", "surprised":
 			return _turns(c, s, who, any_net)
 		"reveal_room", "hide_room":
 			var on: bool = s.do == "reveal_room"
@@ -1205,6 +1216,19 @@ static func _turns(c: Dictionary, s: Dictionary, who: Array, n) -> Dictionary:
 			return {"undo": func():
 				if was != null:
 					op.call({"op": "init", "id": id, "total": int(was), "d": d})}
+		"surprised":
+			var sids := who.map(func(w): return str(w.tk.get("id", ""))).filter(func(q): return (str(Fight.entry(n.fight, q).get("surp", "")) != "") != s.on)
+			for q in sids:
+				var e: Dictionary = Fight.entry(n.fight, q)
+				if e.is_empty():
+					return {"err": "somebody there isn't in the fight"}
+				if not Fight.surprise_open(n.fight, e, n._surprise_year(str(e.get("dev", "")))):
+					return {"err": "it's too late for %s: surprise is decided as the fight starts" % str(e.get("name", "?"))}
+			for q in sids:
+				op.call({"op": "surprise", "id": q, "on": s.on})
+			return {"undo": func():
+				for q in sids:
+					op.call({"op": "surprise", "id": q, "on": not s.on})}
 		"join_fight", "leave_fight":
 			var go: String = "join" if s.do == "join_fight" else "remove"
 			var ids := who.map(func(w): return str(w.tk.get("id", ""))).filter(func(q): return Fight.entry(n.fight, q).is_empty() == (go == "join"))

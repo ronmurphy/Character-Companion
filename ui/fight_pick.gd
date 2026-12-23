@@ -17,6 +17,7 @@ extends "res://ui/enc_place.gd"
 const Fight := preload("res://core/fight.gd")
 
 var picked := {}  # token id → true
+var surprised := ""  # who's caught by surprise: "", "party" or "monsters" (one alone: the conditions list in the turn order)
 var _area_was := ""
 
 static func open(map) -> Control:
@@ -221,6 +222,52 @@ func _who_line() -> String:
 		parts.append(nm if mons[nm] == 1 else "%s × %d" % [nm, mons[nm]])
 	return ", ".join(parts)
 
+# A token on the party's side: a player's, one that isn't a monster, an NPC the DM made friendly.
+func _party(tk: Dictionary) -> bool:
+	if str(tk.get("owner", "")) != "" or tk.get("me", false) or not mv.is_monster(str(tk.get("art", ""))):
+		return true
+	var MapPrep = load("res://core/map_prep.gd")
+	return str(tk.get("npc", "")) != "" and str(MapPrep.npc(rec, str(tk.npc)).get("mood", "")) == "friendly"
+
+# The ids of those surprised: the side the chip says, of those ticked.
+func surprised_ids() -> Array:
+	if surprised == "":
+		return []
+	return _choosable().filter(func(tk): return picked.has(str(tk.id)) and _party(tk) == (surprised == "party")).map(func(tk): return str(tk.id))
+
+# What it does, by the years of those surprised (core/fight.gd: 2014's rule, 2024's).
+func _surprise_words() -> String:
+	var net = _net()
+	var ids := surprised_ids()
+	if ids.is_empty():
+		return ""
+	if net == null:
+		net = load("res://core/table_net.gd").get_net(mv.get_tree())
+	var years := {}
+	for tk in _choosable():
+		if str(tk.id) in ids:
+			years[net._surprise_year(net.device_id() if tk.get("me", false) else str(tk.get("owner", "")))] = true
+	var w14 := "no move, action or reaction until their first turn is over"
+	var w24 := "disadvantage on their initiative"
+	if surprised == "party" and net.house_rule("init") == "order":
+		w24 = "no change, the party goes first at your table"
+	if years.size() > 1:
+		return "Surprised: by 2014's rules %s; by 2024's, %s." % [w14, w24]
+	return "Surprised: %s." % (w24 if years.has("2024") else w14)
+
+func _surprise_chip() -> Control:
+	var on := surprised != ""
+	var col: Color = load("res://ui/dm_card.gd")._amber(t)
+	var c := K.P({"fill": Color(col, 0.18) if on else Color(0, 0, 0, 0), "radius": 10, "border": col if on else t.text2, "bw": 1.5},
+		K.L("Surprised: %s" % {"": "nobody", "party": "the party", "monsters": "the monsters"}[surprised], t.fb, 15, col if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [14, 6, 14, 6])
+	c.name = "SurpriseChip"
+	c.tooltip_text = "Who didn't see the fight coming? A tap: the party, the monsters, nobody"
+	K.on_tap(c, func():
+		surprised = {"": "party", "party": "monsters", "monsters": ""}[surprised]
+		_build_bar())
+	c.mouse_filter = Control.MOUSE_FILTER_STOP
+	return c
+
 func _build_bar() -> void:
 	mv.mark_3d_dirty()  # what it shows changed (look_3d)
 	if _area_key() != _area_was:
@@ -268,6 +315,11 @@ func _build_bar() -> void:
 		if who != "":
 			v.add_child(K.L(who, t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	v.add_child(K.L(where, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var sw := _surprise_words()
+	if sw != "":
+		var sl := K.L(sw, t.fb, 13, load("res://ui/dm_card.gd")._amber(t), HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		sl.name = "SurpriseWords"
+		v.add_child(sl)
 	var btns := HFlowContainer.new()
 	btns.alignment = FlowContainer.ALIGNMENT_END
 	btns.add_theme_constant_override("h_separation", int(8 * K.S))
@@ -275,6 +327,8 @@ func _build_bar() -> void:
 	btns.add_child(_btn("Cancel", false, func(): _finish()))
 	if not (area.is_empty() and n == _choosable().size()):
 		btns.add_child(_btn("Whole map", false, func(): _whole_map()))
+	if n > 0:
+		btns.add_child(_surprise_chip())
 	btns.add_child(_btn("Roll initiative", n > 0, func():
 		if n > 0:
 			go()))
@@ -303,17 +357,18 @@ func go() -> void:
 	var all := _choosable()
 	var area := _area()
 	var map = mv
+	var surp := surprised_ids()
 	var sv := saved()
 	if not sv.is_empty() and _overlaps(sv):
 		_net().fight_drop_saved()  # the same place: No, everyone rolls anew
 	# Another room: the new fight's save pauses the saved one (core/table_net.gd _fight_save), a chip by its room.
 	_finish()
 	if area.is_empty() and picked.size() == all.size():
-		map._start_fight()
+		map._start_fight([], {}, [], surp)
 		return
 	var pool: Array = _inside() if not area.is_empty() else all
 	var out := pool.filter(func(tk): return not picked.has(str(tk.id))).map(func(tk): return str(tk.id))
-	map._start_fight(picked.keys(), area, out)
+	map._start_fight(picked.keys(), area, out, surp)
 
 # What the bar keeps clear of: the area, and every token ticked (one outside it, the tick above one
 # at its top edge).

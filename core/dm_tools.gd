@@ -115,7 +115,7 @@ static func table_text(ch: Dictionary) -> String:
 		var order := []
 		for e in f.get("list", []):
 			var b := "%s %s" % [str(e.get("name", "?")), ("(init %d)" % int(e.init)) if e.get("init") != null else "(no initiative yet)"]
-			var cs := []
+			var cs := ["surprised"] if load("res://core/fight.gd").surprised_now(f, e) else []
 			for c in e.get("conds", []):
 				cs.append(str(c.get("n", "")) + ((" %d rounds left" % int(c.left)) if int(c.get("left", -1)) >= 0 else ""))
 			if cs.size():

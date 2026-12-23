@@ -120,6 +120,9 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 	# attacks and their answer are in its row there (turn_panel; the user's pick B, 2026-12-19, and the
 	# UI audit #1 + #2's pick C, 2026-12-20): not twice.
 	var in_turn := turn_shown(mv, tk)
+	var sl := surprised_line(mv, tk) if not in_turn else null
+	if sl != null:
+		col.add_child(sl)
 	if in_turn:
 		var there := K.L("Its attacks this turn: in the turn order, under its name.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		there.name = "AttacksInTurnOrder"
@@ -192,6 +195,9 @@ static func turn_panel(mv, tk: Dictionary) -> Control:
 	var acts := _acts(st)
 	var col := K.VB(6)
 	col.name = "TurnAttacks"
+	var sl := surprised_line(mv, tk)
+	if sl != null:
+		col.add_child(sl)
 	var done: Array = mv.monster_turn.get("done", []) if mv.is_turn_of(tk) and mv.monster_turn.get("done") is Array else []
 	# The last one is the answer under the attacks while it's showing; the ones before, a line each.
 	var shown := done.size() - (1 if state.lines.size() and done.size() else 0)
@@ -819,6 +825,11 @@ static func fight_rows(mv, tk: Dictionary) -> Control:
 		chip.name = "Cond_" + n
 		chip.tooltip_text = ("Take %s off" % n) + ((" (%d rounds left)" % left) if left > 0 else "")
 		fl.add_child(chip)
+	if str(e.get("surp", "")) != "" and Fight.surprise_open(net.fight, e, str(e.surp)):
+		var sc: Control = mv._chip(K.L("Surprised  ×", t.fb, 12, _amber(t)), func(): net.fight_op({"op": "surprise", "id": id, "on": false}))
+		sc.name = "Surprised"
+		sc.tooltip_text = "Not surprised after all"
+		fl.add_child(sc)
 	if conds.is_empty() and tu == null:
 		fl.add_child(K.center_v(K.L("none", t.fb, 12, t.text2)))
 	if tu != null:
@@ -871,7 +882,7 @@ static func _fight_e(mv, tk: Dictionary) -> Dictionary:
 # What the card's counts are now, to see when the fight changed them (map_view._leg_refresh).
 static func counts_key(mv, tk: Dictionary) -> String:
 	var e := _fight_e(mv, tk)
-	return JSON.stringify([e.get("leg", 0), e.get("leg_once", []), e.get("spent", {}), e.get("rolled", {}), tk.get("lr", 0), tk.get("lair", false), mv.is_turn_of(tk)])
+	return JSON.stringify([e.get("leg", 0), e.get("leg_once", []), e.get("spent", {}), e.get("rolled", {}), tk.get("lr", 0), tk.get("lair", false), mv.is_turn_of(tk), Fight.cant_yet(e)])
 
 # A player on their turn: how many more attacks the DM gave this turn (0 or more; core/table_net.gd
 # _turn_key's key); -1 for a monster, or not their turn.
@@ -892,7 +903,17 @@ static func rows_key(mv, tk: Dictionary) -> String:
 		return ""
 	var conds: Array = (e.get("conds", []) as Array).map(func(c): return "%s:%d" % [str(c.get("n", "")), int(c.get("left", -1))]) if e.get("conds") is Array else []
 	return JSON.stringify([conds, -1 if e.get("init") == null else int(e.init), Fight.place(net.fight, str(e.id)),
-		str(net.fight.get("cur", "")) == str(e.id), more_given(net.fight, e)])
+		str(net.fight.get("cur", "")) == str(e.id), more_given(net.fight, e), str(e.get("surp", "")), Fight.cant_yet(e)])
+
+# Surprised by 2014's rule and its first turn isn't over (core/fight.gd cant_yet): said over its
+# attacks, here and in the turn order. The DM isn't stopped, only told. Null when it isn't.
+static func surprised_line(mv, tk: Dictionary) -> Control:
+	if not Fight.cant_yet(_fight_e(mv, tk)):
+		return null
+	var l := K.L("Surprised: it can't move or act on its first turn, or react until that turn is over." + (" No legendary actions till then." if Monsters.of(tk).has("legendary") else ""),
+		mv.t.fb, 13, _amber(mv.t), HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	l.name = "SurprisedLine"
+	return l
 
 # Legendary actions (the user's pick B, 2026-12-12, mockups/shots/app/legendary-options.jpg): a row
 # each with Use (what it costs); in a fight, how many are left till its turn, counted in the fight
@@ -955,6 +976,8 @@ static func _legendary(mv, tk: Dictionary, st: Dictionary, state: Dictionary) ->
 		if not e.is_empty():
 			if Monsters.leg_once(a) and str(a.name) in once:
 				why = "Used this round"
+			elif Fight.cant_yet(e):
+				why = "Surprised"  # SRD 5.1: "If surprised, it can't use them until after its first turn in the combat"
 			elif int(left[0]) < cost:
 				why = "None left" if int(left[0]) == 0 else "%d left" % int(left[0])
 		if why != "":
@@ -1667,6 +1690,14 @@ static func dmg_now(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 			out[0] = d
 		elif str(s.do) == "extra":
 			out.append(d)
+	# 2014's Surprise Attack (bugbear, doppelganger): "hits it with an attack during the first round of
+	# combat, the target takes an extra 7 (2d6) damage from the attack", of the attack's own kind.
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	if a.has("hit") and out.size() and net != null and net.in_fight() and Fight.caught(net.fight, Fight.entry(net.fight, str(tk.get("target", "")))):
+		for x in st.get("traits", []):
+			var m := RegEx.create_from_string("extra \\d+ \\((\\d+d\\d+)\\) damage").search(str(x.get("desc", ""))) if x is Dictionary and str(x.get("name", "")) == "Surprise Attack" else null
+			if m != null:
+				out.append({"dice": m.get_string(1), "type": str(out[0].type), "why": "Surprise Attack"})
 	return out
 
 const _RIDER_WHY := {"advantage": "Advantage", "bloodied": "Bloodied", "target_bloodied": "target Bloodied", "target_grappled": "target grappled", "charge": "charged"}
@@ -2167,6 +2198,13 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		# Past its normal range: disadvantage (and past the long range it can't reach at all).
 		var long_ := far * MP.feet(mv.current()) > int(rng.get_string(2))
 		ex.dis_more.append("%s is more than %s ft. away%s" % [who, rng.get_string(2) if long_ else rng.get_string(1), ": out of its range" if long_ else " (long range)"])
+	# 2014's assassin and doppelganger, and surprise (core/fight.gd caught).
+	var fe := Fight.entry(net.fight, aim) if net != null and net.in_fight() else {}
+	var has := func(n: String) -> bool: return (st.get("traits", []) as Array).any(func(x): return x is Dictionary and str(x.get("name", "")) == n)
+	if has.call("Ambusher") and Fight.caught(net.fight if net != null else {}, fe):
+		ex.adv_more.append("Ambusher: it surprised %s" % who)
+	if has.call("Assassinate") and not fe.is_empty() and mv.is_turn_of(tk) and int(net.fight.get("round", 0)) == 1 and not Fight.had_turn(net.fight, fe):
+		ex.adv_more.append("Assassinate: %s hasn't had a turn yet" % who)
 	var bench: Dictionary = mv._bench()
 	var pack: bool = (st.get("traits", []) as Array).any(func(x): return x is Dictionary and str(x.get("name", "")) == "Pack Tactics")
 	for i in toks.size():
@@ -2201,6 +2239,9 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		ex.adv_more.append(str(hlp.name))
 	var r: Dictionary = AttackMode.mode(_fight_conds(net, str(tk.get("id", ""))), tc, at, ranged, who, ex)
 	r["help"] = hlp
+	if has.call("Assassinate") and str(fe.get("surp", "")) != "" and Fight.surprised_now(net.fight, fe):
+		r["crit"] = true  # "any hit the assassin scores against a surprised creature is a critical hit"
+		r["crit_why"] = "Assassinate: a hit on a surprised creature is a critical hit."
 	r["ac_plus"] = int(worn.ac)
 	# Its cover from here (core/cover.gd). A melee attack still out of reach walks first: looked at then.
 	r["cover"] = TargetPick.cover_of(mv.get_tree(), str(tk.get("id", "")), aim) if ranged or far <= reach else {}
@@ -2303,7 +2344,7 @@ static func adv_said(am: Dictionary) -> String:
 		var why: Array = r.get("adv", []) if rm == 1 else (r.get("dis", []) if rm == -1 else [])
 		return "Your call: %s.%s" % [ADV_WORD[int(am.mode)], (" The rules say %s (%s)." % [ADV_WORD[rm], "; ".join(why)]) if rm != 0 else ""]
 	if r.get("crit", false):
-		said = (said + " " if said != "" else "") + "A hit within 5 ft. is a critical hit."
+		said = (said + " " if said != "" else "") + str(r.get("crit_why", "A hit within 5 ft. is a critical hit."))
 	return said
 
 # Above the attacks: what the rules say and Normal / Advantage / Disadvantage, set for the DM.
@@ -2914,6 +2955,8 @@ static func _block(mv, st: Dictionary) -> void:
 	# Whole numbers as such: JSON's numbers come in as floats ("19.0").
 	var n := func(x) -> String: return str(int(x)) if (x is float and x == floorf(x)) else str(x)
 	line.call("Armor Class", n.call(st.get("ac", "")))
+	if st.has("init"):  # 2024's stat blocks give it, with its score: "+12 (22)"
+		line.call("Initiative", "%s (%d)" % [signed(int(st.init)), 10 + int(st.init)])
 	line.call("Hit Points", "%s (%s)" % [n.call(st.get("hp", "")), st.get("hp_roll", "")])
 	line.call("Speed", str(st.get("speed", "")))
 	var ab: Array = st.get("abilities", [])

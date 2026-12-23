@@ -510,10 +510,30 @@ func _face(e: Dictionary, sz: float, on: bool, dim: bool, dead := false) -> Cont
 static func short_cond(n: String) -> String:
 	return {"Incapacitated": "Incap", "Unconscious": "Uncon", "Frightened": "Fright", "Restrained": "Restr", "Concentration": "Conc"}.get(n, n)
 
+# Surprised, while it still changes something (core/fight.gd surprised_now, in the fight it's in).
+func _surprised_e(e: Dictionary) -> bool:
+	return Fight.surprised_now(net.my_fight() if _waits else net.fight, e)
+
+# The conditions list's first chip while the fight is young: this one is surprised, or not after all
+# (the whole side: the Fight! picker). Null when it can't change anything any more.
+func _surprise_chip(e: Dictionary) -> Control:
+	var on := str(e.get("surp", "")) != ""
+	var y: String = str(e.surp) if on else net._surprise_year(str(e.get("dev", "")))
+	if not Fight.surprise_open(net.fight, e, y):
+		return null
+	var c := _chip("Surprised", func():
+		net.fight_op({"op": "surprise", "id": str(e.id), "on": not on})
+		_close_pop(), on, 12)
+	c.name = "Surprised"
+	c.tooltip_text = "No move, action or reaction until its first turn is over" if y == "2014" else "Disadvantage on its initiative roll"
+	return c
+
 func _cond_text(e: Dictionary) -> String:
 	var parts := []
 	for c in e.get("conds", []):
 		parts.append(short_cond(str(c.n)) + ((" %d" % int(c.left)) if int(c.get("left", -1)) > 0 else ""))
+	if _surprised_e(e):
+		parts.push_front("Surprised")
 	# The Help action on them (core/fight.gd help_add): a foe distracted, an ally's check.
 	for h in e.get("help", []) if e.get("help") is Array else []:
 		parts.append("%s's Help" % str(h.get("name", "?")))
@@ -1022,6 +1042,9 @@ func _detail(id: String) -> void:
 		var flow := HFlowContainer.new()
 		flow.add_theme_constant_override("h_separation", int(6 * K.S))
 		flow.add_theme_constant_override("v_separation", int(6 * K.S))
+		var sp := _surprise_chip(e)
+		if sp != null:
+			flow.add_child(sp)
 		for n in Play.CONDITIONS:
 			var on := have.has(n)
 			var label: String = n + ((" · %d" % have[n]) if on and int(have[n]) > 0 else "")
@@ -1128,6 +1151,9 @@ func cond_pop(id: String) -> void:
 	flow.name = "CondList"
 	flow.add_theme_constant_override("h_separation", int(6 * K.S))
 	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var sp := _surprise_chip(e)
+	if sp != null:
+		flow.add_child(sp)
 	for n in Play.CONDITIONS:
 		var on := have.has(n)
 		var label: String = n + ((" · %d" % have[n]) if on and int(have[n]) > 0 else "")
@@ -1170,7 +1196,7 @@ func order_pop(id: String) -> void:
 # bonus) is rolled again: the pad asks once more (core/play.gd lucky; the user's ok, 2026-12-22).
 func _type_init(e: Dictionary) -> void:
 	var title := "Initiative · %s" % str(e.name)
-	var r: Dictionary = await RollPad.ask(get_tree(), t, title, "total", 0, "Their d20 plus their bonus, added up.")
+	var r: Dictionary = await RollPad.ask(get_tree(), t, title, "total", 0, "Their d20 plus their bonus, added up." + (" Surprised: the lower of two d20s." if str(e.get("surp", "")) == "2024" else ""))
 	if not r.has("n"):
 		return
 	var total := int(r.n)
@@ -1264,12 +1290,20 @@ func _ask_card(me: Dictionary) -> Control:
 	var adv: bool = c.get("initiative", {}).get("advantage", false) if c.get("initiative") is Dictionary else false
 	var v := K.VB(8)
 	v.add_child(K.L("Roll for initiative!", t.fh, 19, t.accent))
-	v.add_child(K.L("%s: d20 %s %d%s" % [str(me.name), "+" if bonus >= 0 else "−", absi(bonus), " with advantage" if adv else ""], t.fb, 14, t.text))
+	# Surprised (core/fight.gd): 2024's is disadvantage on this roll; 2014's is about the first turn.
+	var surp := str(me.get("surp", ""))
+	var more := {"adv": c.get("initiative", {}).get("advFrom", []) if c.get("initiative") is Dictionary else [], "dis": ["Surprised"] if surp == "2024" else []}
+	v.add_child(K.L("%s: d20 %s %d%s" % [str(me.name), "+" if bonus >= 0 else "−", absi(bonus), " with advantage" if adv and surp != "2024" else ""], t.fb, 14, t.text))
+	if surp != "":
+		var sl := K.L("You're surprised: " + (("disadvantage on this roll, two d20s and the lower one counts." if not adv else "its disadvantage and your advantage cancel out, one d20.") if surp == "2024" \
+			else "no move, action or reaction until your first turn is over."), t.fb, 13, _amber(), HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		sl.name = "AskSurprised"
+		v.add_child(sl)
 	var real := RollPad.real_dice()
 	var app_roll := func():
 		if _init_asking or _hand.rolling():
 			return  # a held Bardic Inspiration die is being asked about (_init_inspire)
-		var r := Play.roll_d20(ch, "init", "dex", "", {"adv": c.get("initiative", {}).get("advFrom", []) if c.get("initiative") is Dictionary else []})
+		var r := Play.roll_d20(ch, "init", "dex", "", more)
 		var total := int(r.d) + bonus - int(r.minus)
 		var said := "d20 (%s) %s %d" % [", ".join(r.dice.map(func(x): return str(x))), "+" if bonus >= 0 else "−", absi(bonus)]
 		if str(r.get("luck", "")) != "":
@@ -1290,7 +1324,7 @@ func _ask_card(me: Dictionary) -> Control:
 	var pad_roll := func():
 		if _init_asking:
 			return
-		var fx: Dictionary = Play.d20_effects(ch, "init", "dex", "", {"adv": c.get("initiative", {}).get("advFrom", []) if c.get("initiative") is Dictionary else []})
+		var fx: Dictionary = Play.d20_effects(ch, "init", "dex", "", more)
 		var a: bool = fx.adv.size() > 0
 		var d: bool = fx.dis.size() > 0
 		var note := ""
@@ -1393,6 +1427,8 @@ func _turn_strip(narrow: bool) -> Control:
 			rk.name = "RecklessFolded"
 			row.insert(1, rk)
 		return _panel(K.HB(10, row), [12, 6, 8, 6])
+	if net.turn_lost():
+		return _surprised_strip(narrow, title)
 	var kit := _turn_kit()
 	var flow: Container = HFlowContainer.new() if narrow else K.HB(8)
 	flow.add_theme_constant_override("h_separation", int(8 * K.S))
@@ -1510,6 +1546,27 @@ func _player_death(e: Dictionary) -> Dictionary:
 
 # Your turn while down: unconscious, so no action, bonus action, move or reaction; a death save
 # instead. End turn is always there (the app never stops anyone).
+# Surprised, 2014's rule (core/fight.gd cant_yet): the first turn only passes. A barbarian's Feral
+# Instinct: rage first (the bonus action), then it's a turn like any other.
+func _surprised_strip(narrow: bool, title: Control) -> Control:
+	var feral: bool = net.feral_instinct() == "rage"
+	var words := K.VB(2, [K.L("Surprised", t.fh, 18, _amber()),
+		K.L("You can't move or act on this turn, or react until it's over." + (" Feral Instinct: rage first, and you can." if feral else ""), t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	var tile := K.P({"fill": Color(t.bg.fill, 0.97).lerp(Color(_amber(), 0.97), 0.1), "radius": 12, "border": _amber(), "bw": 1.5}, words, [12, 6, 12, 8])
+	tile.custom_minimum_size.x = (_area.size.x - 40 * K.S) if narrow else 340 * K.S
+	var btns := K.HB(8)
+	if feral:
+		var rg := _chip("Bonus action: Rage ›", _bonus_list, false, 15)
+		rg.name = "FeralRage"
+		btns.add_child(K.center_v(rg))
+	var end := _chip("End turn", _end_turn, true, 16)
+	end.name = "SurprisedEnd"
+	btns.add_child(K.center_v(end))
+	var flow: Container = K.VB(8, [tile, btns]) if narrow else K.HB(10, [tile, K.center_v(btns)])
+	var p := _panel(K.VB(4, [title, flow]), [10, 6, 10, 8])
+	p.name = "SurprisedStrip"
+	return p
+
 func _death_strip(narrow: bool, state: String) -> Control:
 	var tu: Dictionary = net.my_turn()
 	var ds: Dictionary = Play.death_saves(ch)

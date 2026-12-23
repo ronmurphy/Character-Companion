@@ -100,7 +100,8 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	# Your reaction spent this round already (Shield on the first of a monster's two hits): none
 	# offered on the next (the review, 2026-12-17: a second slot went).
 	var netr = tree.root.get_node_or_null("TableNet")
-	if netr != null and netr.reaction_spent():
+	var too_soon: bool = netr != null and netr.surprised() and reacts.size() > 0  # 2014: no reaction before your first turn is over
+	if netr != null and (netr.reaction_spent() or netr.surprised()):
 		reacts = []
 	if is_instance_valid(_open) and _open.get_parent() == box:
 		_open_hits.append(h)
@@ -117,6 +118,8 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	var sub := []
 	if str(h.get("attack", "")) != "":
 		sub.append(str(h.attack))
+	if too_soon:
+		sub.append("surprised: no reaction yet")
 	if int(h.get("roll", 0)) > 0:
 		sub.append(("%d vs your AC %d%s" % [int(h.roll), int(h.ac), (" (%s)" % Cover.SHORT[int(h.cover)]) if int(h.get("cover", 0)) in [2, 5] else ""]) if int(h.get("ac", 0)) > 0 else "rolled %d" % int(h.roll))
 		# Under your AC and still a hit: the DM overruled the miss (the gauntlet, 2026-12-15: "14 vs

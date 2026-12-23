@@ -46,6 +46,29 @@ static func has_feature(ch: Dictionary, name: String) -> bool:
 			return true
 	return false
 
+# What keeps this character from being surprised, by its own words ("you can't be surprised"): a
+# feature (a feat of theirs), an item at work (worn, and attuned when it has to be; the Ioun Stone's
+# words list every kind, so only Awareness), or Foresight on them (SRD 5.1). "": nothing does.
+static func no_surprise(ch: Dictionary) -> String:
+	if ch.is_empty() or load("res://core/play.gd").cant_act(ch) != "":
+		return ""  # asleep or out: they can be
+	var rx := RegEx.create_from_string("(?i)can(?:'|no)t be surprised")
+	var says := func(x) -> bool:
+		return x is Dictionary and rx.search(str(x.get("description", x.get("text", ""))).replace("’", "'").replace("&rsquo;", "'").replace("&#39;", "'")) != null
+	for f in U.ag(ch, "features"):
+		if says.call(f):
+			return str(f.get("name", ""))
+	for it in U.ag(ch, "items"):
+		var nm := str(it.get("name", "")) if it is Dictionary else ""
+		if nm == "" or not U.truthy(it.get("equipped")) or (U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned"))):
+			continue
+		if ("Awareness" in nm) if nm.begins_with("Ioun Stone") else says.call(it):
+			return nm
+	for r in load("res://core/item_play.gd").records(ch):
+		if str(r.get("name", "")) == "Foresight" and not Edition.is_2024(ch):
+			return "Foresight"
+	return ""
+
 # Aura of Protection (a Paladin's, level 6; SRD 5.1 and 5.2): [the bonus to saves, feet] it gives
 # the allies near it, or [] when there's none or it's off (2014: "you must be conscious"; 2024: off
 # while Incapacitated). The bonus is the CHA modifier, at least +1; 30 ft from level 18 (2014's Aura

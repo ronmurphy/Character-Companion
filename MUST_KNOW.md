@@ -483,6 +483,23 @@ Don't roll a d20 for a player anywhere else.
   Sacred Flame, a Wand of the War Mage) and is sent with the attack as `no_cover`.
 - The table's rule "Cover" (`house_rule("cover")`) turns the suggestions off; the chip stays.
 
+**Surprise** (`core/fight.gd`, 2026-12-22; the two years differ):
+- 2014: no move, action, bonus action or reaction until the first turn is over (`cant_yet`). 2024:
+  disadvantage on the initiative roll, nothing more. Whose year: a player's sheet's, a monster's the
+  table's (`table_net._surprise_year`).
+- The entry keeps `surp` ("2014" or "2024") and `surp_over` (its first turn ended); both go when round 2
+  begins. `caught` (all of round 1) is for a bugbear's Surprise Attack and the doppelganger's Ambusher.
+- Who: the Fight! picker's chip (nobody, the party, the monsters), or one from the conditions list while
+  it can still change something (`surprise_open`). The wizard: `start_fight`'s `surprised`, and `surprised`.
+- The host applies it, and the host isn't always the DM: read a player's sheet for a rule with
+  `_rules_sheet`; `sheet_for` answers only on the DM's device.
+- Can't be surprised: a feature's or an item's own words (`Effects.no_surprise`). A 2014 barbarian's Feral
+  Instinct: rage first, then the turn is theirs (`table_net.feral_instinct`).
+
+**The monsters' initiative**: each 2024 creature has its own bonus in the SRD ("init" in the data, read
+from the PDF by `tools/srd_monsters.py`; 106 of them aren't its Dexterity). Both years: one roll for a
+kind of monster (the table's rule `mon_init`: "group", or "each" its own). An NPC rolls their own.
+
 **A player's attack** (`rail_attack`, `ui/sheet.gd`):
 
 1. Pick a target (`ui/target_pick.gd`: nearest first, those in reach or range outlined).
@@ -694,7 +711,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 130 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 131 checks now (the `CMD[...]` lines of `tests/all.sh`).
   A script error in a check's log fails it too: it ends the function it's in, so the rest never runs
   and "0 failed" says nothing (2026-12-22).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about

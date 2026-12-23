@@ -106,7 +106,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 7
 		},
 		"air-elemental": {
 			"name": "Air Elemental",
@@ -173,7 +174,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 5
 		},
 		"animated-armor": {
 			"name": "Animated Armor",
@@ -217,7 +219,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"animated-flying-sword": {
 			"name": "Animated Flying Sword",
@@ -258,7 +261,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"animated-rug-of-smothering": {
 			"name": "Animated Rug of Smothering",
@@ -302,7 +306,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"ankheg": {
 			"name": "Ankheg",
@@ -370,7 +375,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"assassin": {
 			"name": "Assassin",
@@ -447,7 +453,8 @@
 			],
 			"gear": "Light Crossbow, Shortsword, Studded Leather Armor",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 10
 		},
 		"awakened-shrub": {
 			"name": "Awakened Shrub",
@@ -487,7 +494,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -1
 		},
 		"awakened-tree": {
 			"name": "Awakened Tree",
@@ -527,7 +535,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -2
 		},
 		"axe-beak": {
 			"name": "Axe Beak",
@@ -565,7 +574,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"azer-sentinel": {
 			"name": "Azer Sentinel",
@@ -620,7 +630,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"balor": {
 			"name": "Balor",
@@ -710,7 +721,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 14
 		},
 		"bandit": {
 			"name": "Bandit",
@@ -760,7 +772,8 @@
 			],
 			"gear": "Leather Armor, Light Crossbow, Scimitar",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"bandit-captain": {
 			"name": "Bandit Captain",
@@ -822,7 +835,8 @@
 				}
 			],
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"barbed-devil": {
 			"name": "Barbed Devil",
@@ -909,7 +923,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"basilisk": {
 			"name": "Basilisk",
@@ -963,7 +978,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -1
 		},
 		"bearded-devil": {
 			"name": "Bearded Devil",
@@ -1030,7 +1046,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"behir": {
 			"name": "Behir",
@@ -1124,7 +1141,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"berserker": {
 			"name": "Berserker",
@@ -1169,7 +1187,8 @@
 			],
 			"gear": "Greataxe, Hide Armor",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"black-dragon-wyrmling": {
 			"name": "Black Dragon Wyrmling",
@@ -1240,7 +1259,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"young-black-dragon": {
 			"name": "Young Black Dragon",
@@ -1311,7 +1331,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 5
 		},
 		"adult-black-dragon": {
 			"name": "Adult Black Dragon",
@@ -1418,7 +1439,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 12
 		},
 		"ancient-black-dragon": {
 			"name": "Ancient Black Dragon",
@@ -1525,7 +1547,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 16
 		},
 		"black-pudding": {
 			"name": "Black Pudding",
@@ -1585,7 +1608,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -3
 		},
 		"blink-dog": {
 			"name": "Blink Dog",
@@ -1632,7 +1656,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"blue-dragon-wyrmling": {
 			"name": "Blue Dragon Wyrmling",
@@ -1697,7 +1722,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"young-blue-dragon": {
 			"name": "Young Blue Dragon",
@@ -1762,7 +1788,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"adult-blue-dragon": {
 			"name": "Adult Blue Dragon",
@@ -1855,7 +1882,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 10
 		},
 		"ancient-blue-dragon": {
 			"name": "Ancient Blue Dragon",
@@ -1948,7 +1976,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 14
 		},
 		"bone-devil": {
 			"name": "Bone Devil",
@@ -2020,7 +2049,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 7
 		},
 		"brass-dragon-wyrmling": {
 			"name": "Brass Dragon Wyrmling",
@@ -2085,7 +2115,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"young-brass-dragon": {
 			"name": "Young Brass Dragon",
@@ -2154,7 +2185,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"adult-brass-dragon": {
 			"name": "Adult Brass Dragon",
@@ -2265,7 +2297,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 10
 		},
 		"ancient-brass-dragon": {
 			"name": "Ancient Brass Dragon",
@@ -2376,7 +2409,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 12
 		},
 		"bronze-dragon-wyrmling": {
 			"name": "Bronze Dragon Wyrmling",
@@ -2451,7 +2485,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"young-bronze-dragon": {
 			"name": "Young Bronze Dragon",
@@ -2526,7 +2561,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"adult-bronze-dragon": {
 			"name": "Adult Bronze Dragon",
@@ -2641,7 +2677,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 10
 		},
 		"ancient-bronze-dragon": {
 			"name": "Ancient Bronze Dragon",
@@ -2756,7 +2793,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 14
 		},
 		"bugbear-stalker": {
 			"name": "Bugbear Stalker",
@@ -2828,7 +2866,8 @@
 			],
 			"gear": "Chain Shirt, Javelins (6), Morningstar",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"bugbear-warrior": {
 			"name": "Bugbear Warrior",
@@ -2889,7 +2928,8 @@
 			],
 			"gear": "Hide Armor, Light Hammers (3)",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"bulette": {
 			"name": "Bulette",
@@ -2952,7 +2992,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"centaur-trooper": {
 			"name": "Centaur Trooper",
@@ -3025,7 +3066,8 @@
 			],
 			"gear": "Breastplate, Longbow, Pike",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"chain-devil": {
 			"name": "Chain Devil",
@@ -3109,7 +3151,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 5
 		},
 		"chimera": {
 			"name": "Chimera",
@@ -3199,7 +3242,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"chuul": {
 			"name": "Chuul",
@@ -3266,7 +3310,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"clay-golem": {
 			"name": "Clay Golem",
@@ -3341,7 +3386,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"cloaker": {
 			"name": "Cloaker",
@@ -3421,7 +3467,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 5
 		},
 		"cloud-giant": {
 			"name": "Cloud Giant",
@@ -3490,7 +3537,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"cockatrice": {
 			"name": "Cockatrice",
@@ -3533,7 +3581,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"commoner": {
 			"name": "Commoner",
@@ -3578,7 +3627,8 @@
 			],
 			"gear": "Club",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"copper-dragon-wyrmling": {
 			"name": "Copper Dragon Wyrmling",
@@ -3643,7 +3693,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"young-copper-dragon": {
 			"name": "Young Copper Dragon",
@@ -3712,7 +3763,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"adult-copper-dragon": {
 			"name": "Adult Copper Dragon",
@@ -3823,7 +3875,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 11
 		},
 		"ancient-copper-dragon": {
 			"name": "Ancient Copper Dragon",
@@ -3938,7 +3991,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 15
 		},
 		"couatl": {
 			"name": "Couatl",
@@ -4010,7 +4064,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 5
 		},
 		"swarm-of-crawling-claws": {
 			"name": "Swarm of Crawling Claws",
@@ -4066,7 +4121,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"cultist": {
 			"name": "Cultist",
@@ -4111,7 +4167,8 @@
 			],
 			"gear": "Leather Armor, Sickle",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"cultist-fanatic": {
 			"name": "Cultist Fanatic",
@@ -4167,7 +4224,8 @@
 			],
 			"gear": "Holy Symbol, Leather Armor",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"darkmantle": {
 			"name": "Darkmantle",
@@ -4215,7 +4273,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"death-dog": {
 			"name": "Death Dog",
@@ -4263,7 +4322,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"deva": {
 			"name": "Deva",
@@ -4334,7 +4394,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"djinni": {
 			"name": "Djinni",
@@ -4425,7 +4486,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"doppelganger": {
 			"name": "Doppelganger",
@@ -4489,7 +4551,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"dragon-turtle": {
 			"name": "Dragon Turtle",
@@ -4570,7 +4633,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 6
 		},
 		"dretch": {
 			"name": "Dretch",
@@ -4620,7 +4684,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"drider": {
 			"name": "Drider",
@@ -4696,7 +4761,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"druid": {
 			"name": "Druid",
@@ -4759,7 +4825,8 @@
 			],
 			"gear": "Studded Leather Armor",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"dryad": {
 			"name": "Dryad",
@@ -4833,7 +4900,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"earth-elemental": {
 			"name": "Earth Elemental",
@@ -4899,7 +4967,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -1
 		},
 		"efreeti": {
 			"name": "Efreeti",
@@ -4976,7 +5045,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"erinyes": {
 			"name": "Erinyes",
@@ -5061,7 +5131,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 7
 		},
 		"ettercap": {
 			"name": "Ettercap",
@@ -5145,7 +5216,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"ettin": {
 			"name": "Ettin",
@@ -5201,7 +5273,8 @@
 			],
 			"gear": "Battleaxe, Morningstar",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -1
 		},
 		"fire-elemental": {
 			"name": "Fire Elemental",
@@ -5264,7 +5337,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"fire-giant": {
 			"name": "Fire Giant",
@@ -5328,7 +5402,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"flesh-golem": {
 			"name": "Flesh Golem",
@@ -5398,7 +5473,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -1
 		},
 		"frost-giant": {
 			"name": "Frost Giant",
@@ -5470,7 +5546,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"shrieker-fungus": {
 			"name": "Shrieker Fungus",
@@ -5502,7 +5579,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -5
 		},
 		"violet-fungus": {
 			"name": "Violet Fungus",
@@ -5545,7 +5623,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -5
 		},
 		"gargoyle": {
 			"name": "Gargoyle",
@@ -5596,7 +5675,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"gelatinous-cube": {
 			"name": "Gelatinous Cube",
@@ -5660,7 +5740,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -4
 		},
 		"ghast": {
 			"name": "Ghast",
@@ -5727,7 +5808,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"ghost": {
 			"name": "Ghost",
@@ -5810,7 +5892,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"ghoul": {
 			"name": "Ghoul",
@@ -5873,7 +5956,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"gibbering-mouther": {
 			"name": "Gibbering Mouther",
@@ -5938,7 +6022,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -1
 		},
 		"glabrezu": {
 			"name": "Glabrezu",
@@ -6017,7 +6102,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 6
 		},
 		"gladiator": {
 			"name": "Gladiator",
@@ -6082,7 +6168,8 @@
 				}
 			],
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 5
 		},
 		"gnoll-warrior": {
 			"name": "Gnoll Warrior",
@@ -6138,7 +6225,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"goblin-minion": {
 			"name": "Goblin Minion",
@@ -6184,7 +6272,8 @@
 			],
 			"gear": "Daggers (3)",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"goblin-warrior": {
 			"name": "Goblin Warrior",
@@ -6259,7 +6348,8 @@
 			],
 			"gear": "Leather Armor, Scimitar, Shield, Shortbow",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"goblin-boss": {
 			"name": "Goblin Boss",
@@ -6344,7 +6434,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"gold-dragon-wyrmling": {
 			"name": "Gold Dragon Wyrmling",
@@ -6419,7 +6510,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"young-gold-dragon": {
 			"name": "Young Gold Dragon",
@@ -6494,7 +6586,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 6
 		},
 		"adult-gold-dragon": {
 			"name": "Adult Gold Dragon",
@@ -6609,7 +6702,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 14
 		},
 		"ancient-gold-dragon": {
 			"name": "Ancient Gold Dragon",
@@ -6724,7 +6818,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 16
 		},
 		"gorgon": {
 			"name": "Gorgon",
@@ -6790,7 +6885,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"gray-ooze": {
 			"name": "Gray Ooze",
@@ -6841,7 +6937,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -2
 		},
 		"green-dragon-wyrmling": {
 			"name": "Green Dragon Wyrmling",
@@ -6913,7 +7010,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"young-green-dragon": {
 			"name": "Young Green Dragon",
@@ -6985,7 +7083,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"adult-green-dragon": {
 			"name": "Adult Green Dragon",
@@ -7093,7 +7192,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 11
 		},
 		"ancient-green-dragon": {
 			"name": "Ancient Green Dragon",
@@ -7201,7 +7301,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 15
 		},
 		"green-hag": {
 			"name": "Green Hag",
@@ -7266,7 +7367,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"grick": {
 			"name": "Grick",
@@ -7324,7 +7426,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"griffon": {
 			"name": "Griffon",
@@ -7371,7 +7474,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"grimlock": {
 			"name": "Grimlock",
@@ -7414,7 +7518,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"guardian-naga": {
 			"name": "Guardian Naga",
@@ -7488,7 +7593,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"guard": {
 			"name": "Guard",
@@ -7528,7 +7634,8 @@
 			],
 			"gear": "Chain Shirt, Shield, Spear",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"guard-captain": {
 			"name": "Guard Captain",
@@ -7583,7 +7690,8 @@
 			],
 			"gear": "Breastplate, Javelins (6), Longsword, Shield",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"half-dragon": {
 			"name": "Half-Dragon",
@@ -7650,7 +7758,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 5
 		},
 		"harpy": {
 			"name": "Harpy",
@@ -7696,7 +7805,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"hell-hound": {
 			"name": "Hell Hound",
@@ -7766,7 +7876,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"hezrou": {
 			"name": "Hezrou",
@@ -7836,7 +7947,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 6
 		},
 		"hill-giant": {
 			"name": "Hill Giant",
@@ -7890,7 +8002,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"hippogriff": {
 			"name": "Hippogriff",
@@ -7939,7 +8052,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"hobgoblin-warrior": {
 			"name": "Hobgoblin Warrior",
@@ -7999,7 +8113,8 @@
 			],
 			"gear": "Half Plate Armor, Longbow, Longsword, Shield",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"hobgoblin-captain": {
 			"name": "Hobgoblin Captain",
@@ -8067,7 +8182,8 @@
 			],
 			"gear": "Greatsword, Half Plate Armor, Longbow",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"homunculus": {
 			"name": "Homunculus",
@@ -8118,7 +8234,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"horned-devil": {
 			"name": "Horned Devil",
@@ -8203,7 +8320,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 7
 		},
 		"hydra": {
 			"name": "Hydra",
@@ -8261,7 +8379,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"ice-devil": {
 			"name": "Ice Devil",
@@ -8342,7 +8461,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 7
 		},
 		"imp": {
 			"name": "Imp",
@@ -8402,7 +8522,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"incubus": {
 			"name": "Incubus",
@@ -8474,7 +8595,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"invisible-stalker": {
 			"name": "Invisible Stalker",
@@ -8544,7 +8666,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 7
 		},
 		"iron-golem": {
 			"name": "Iron Golem",
@@ -8633,7 +8756,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 9
 		},
 		"knight": {
 			"name": "Knight",
@@ -8703,7 +8827,8 @@
 				}
 			],
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"kobold-warrior": {
 			"name": "Kobold Warrior",
@@ -8752,7 +8877,8 @@
 			],
 			"gear": "Daggers (3)",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"kraken": {
 			"name": "Kraken",
@@ -8876,7 +9002,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 14
 		},
 		"lamia": {
 			"name": "Lamia",
@@ -8947,7 +9074,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"lemure": {
 			"name": "Lemure",
@@ -8994,7 +9122,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -3
 		},
 		"lich": {
 			"name": "Lich",
@@ -9107,7 +9236,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 17
 		},
 		"mage": {
 			"name": "Mage",
@@ -9170,7 +9300,8 @@
 				}
 			],
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"archmage": {
 			"name": "Archmage",
@@ -9241,7 +9372,8 @@
 				}
 			],
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 7
 		},
 		"magmin": {
 			"name": "Magmin",
@@ -9292,7 +9424,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"manticore": {
 			"name": "Manticore",
@@ -9345,7 +9478,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"marilith": {
 			"name": "Marilith",
@@ -9438,7 +9572,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 10
 		},
 		"medusa": {
 			"name": "Medusa",
@@ -9520,7 +9655,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 6
 		},
 		"dust-mephit": {
 			"name": "Dust Mephit",
@@ -9583,7 +9719,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"ice-mephit": {
 			"name": "Ice Mephit",
@@ -9656,7 +9793,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"magma-mephit": {
 			"name": "Magma Mephit",
@@ -9724,7 +9862,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"steam-mephit": {
 			"name": "Steam Mephit",
@@ -9795,7 +9934,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"merfolk-skirmisher": {
 			"name": "Merfolk Skirmisher",
@@ -9843,7 +9983,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"merrow": {
 			"name": "Merrow",
@@ -9913,7 +10054,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"mimic": {
 			"name": "Mimic",
@@ -9998,7 +10140,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"minotaur-of-baphomet": {
 			"name": "Minotaur of Baphomet",
@@ -10066,7 +10209,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"mummy": {
 			"name": "Mummy",
@@ -10124,7 +10268,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -1
 		},
 		"mummy-lord": {
 			"name": "Mummy Lord",
@@ -10242,7 +10387,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 10
 		},
 		"nalfeshnee": {
 			"name": "Nalfeshnee",
@@ -10330,7 +10476,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 5
 		},
 		"night-hag": {
 			"name": "Night Hag",
@@ -10404,7 +10551,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 5
 		},
 		"nightmare": {
 			"name": "Nightmare",
@@ -10461,7 +10609,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"noble": {
 			"name": "Noble",
@@ -10507,7 +10656,8 @@
 				}
 			],
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"ochre-jelly": {
 			"name": "Ochre Jelly",
@@ -10564,7 +10714,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -2
 		},
 		"ogre": {
 			"name": "Ogre",
@@ -10614,7 +10765,8 @@
 			],
 			"gear": "Greatclub, Javelins (3)",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -1
 		},
 		"oni": {
 			"name": "Oni",
@@ -10694,7 +10846,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"otyugh": {
 			"name": "Otyugh",
@@ -10770,7 +10923,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"owlbear": {
 			"name": "Owlbear",
@@ -10813,7 +10967,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"pegasus": {
 			"name": "Pegasus",
@@ -10857,7 +11012,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"phase-spider": {
 			"name": "Phase Spider",
@@ -10924,7 +11080,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"pirate": {
 			"name": "Pirate",
@@ -10976,7 +11133,8 @@
 			],
 			"gear": "Daggers (6), Leather Armor",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 5
 		},
 		"pirate-captain": {
 			"name": "Pirate Captain",
@@ -11038,7 +11196,8 @@
 				}
 			],
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 7
 		},
 		"pit-fiend": {
 			"name": "Pit Fiend",
@@ -11139,7 +11298,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 14
 		},
 		"planetar": {
 			"name": "Planetar",
@@ -11228,7 +11388,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 10
 		},
 		"priest-acolyte": {
 			"name": "Priest Acolyte",
@@ -11294,7 +11455,8 @@
 			],
 			"gear": "Chain Shirt, Holy Symbol, Mace",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"priest": {
 			"name": "Priest",
@@ -11364,7 +11526,8 @@
 			],
 			"gear": "Chain Shirt, Holy Symbol, Mace",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"pseudodragon": {
 			"name": "Pseudodragon",
@@ -11427,7 +11590,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"purple-worm": {
 			"name": "Purple Worm",
@@ -11511,7 +11675,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"quasit": {
 			"name": "Quasit",
@@ -11576,7 +11741,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"rakshasa": {
 			"name": "Rakshasa",
@@ -11655,7 +11821,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 8
 		},
 		"red-dragon-wyrmling": {
 			"name": "Red Dragon Wyrmling",
@@ -11720,7 +11887,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"young-red-dragon": {
 			"name": "Young Red Dragon",
@@ -11785,7 +11953,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"adult-red-dragon": {
 			"name": "Adult Red Dragon",
@@ -11878,7 +12047,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 12
 		},
 		"ancient-red-dragon": {
 			"name": "Ancient Red Dragon",
@@ -11971,7 +12141,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 14
 		},
 		"remorhaz": {
 			"name": "Remorhaz",
@@ -12044,7 +12215,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 5
 		},
 		"roc": {
 			"name": "Roc",
@@ -12111,7 +12283,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 8
 		},
 		"roper": {
 			"name": "Roper",
@@ -12173,7 +12346,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 5
 		},
 		"rust-monster": {
 			"name": "Rust Monster",
@@ -12239,7 +12413,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"sahuagin-warrior": {
 			"name": "Sahuagin Warrior",
@@ -12303,7 +12478,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"salamander": {
 			"name": "Salamander",
@@ -12375,7 +12551,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"satyr": {
 			"name": "Satyr",
@@ -12434,7 +12611,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"scout": {
 			"name": "Scout",
@@ -12489,7 +12667,8 @@
 			],
 			"gear": "Leather Armor, Longbow, Shortsword",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"sea-hag": {
 			"name": "Sea Hag",
@@ -12561,7 +12740,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"shadow": {
 			"name": "Shadow",
@@ -12620,7 +12800,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"shambling-mound": {
 			"name": "Shambling Mound",
@@ -12690,7 +12871,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -1
 		},
 		"shield-guardian": {
 			"name": "Shield Guardian",
@@ -12758,7 +12940,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -1
 		},
 		"silver-dragon-wyrmling": {
 			"name": "Silver Dragon Wyrmling",
@@ -12827,7 +13010,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"young-silver-dragon": {
 			"name": "Young Silver Dragon",
@@ -12896,7 +13080,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"adult-silver-dragon": {
 			"name": "Adult Silver Dragon",
@@ -13007,7 +13192,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 10
 		},
 		"ancient-silver-dragon": {
 			"name": "Ancient Silver Dragon",
@@ -13118,7 +13304,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 14
 		},
 		"skeleton": {
 			"name": "Skeleton",
@@ -13171,7 +13358,8 @@
 			],
 			"gear": "Shortbow, Shortsword",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"warhorse-skeleton": {
 			"name": "Warhorse Skeleton",
@@ -13212,7 +13400,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"minotaur-skeleton": {
 			"name": "Minotaur Skeleton",
@@ -13276,7 +13465,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"solar": {
 			"name": "Solar",
@@ -13399,7 +13589,8 @@
 				3
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 20
 		},
 		"specter": {
 			"name": "Specter",
@@ -13450,7 +13641,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"sphinx-of-wonder": {
 			"name": "Sphinx of Wonder",
@@ -13507,7 +13699,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"sphinx-of-lore": {
 			"name": "Sphinx of Lore",
@@ -13601,7 +13794,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 10
 		},
 		"sphinx-of-valor": {
 			"name": "Sphinx of Valor",
@@ -13715,7 +13909,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 12
 		},
 		"spirit-naga": {
 			"name": "Spirit Naga",
@@ -13785,7 +13980,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"sprite": {
 			"name": "Sprite",
@@ -13847,7 +14043,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"spy": {
 			"name": "Spy",
@@ -13912,7 +14109,8 @@
 			],
 			"gear": "Hand Crossbow, Shortsword, Thieves' Tools",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"stirge": {
 			"name": "Stirge",
@@ -13950,7 +14148,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"stone-giant": {
 			"name": "Stone Giant",
@@ -14023,7 +14222,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 5
 		},
 		"stone-golem": {
 			"name": "Stone Golem",
@@ -14100,7 +14300,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"storm-giant": {
 			"name": "Storm Giant",
@@ -14187,7 +14388,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 7
 		},
 		"succubus": {
 			"name": "Succubus",
@@ -14261,7 +14463,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"tarrasque": {
 			"name": "Tarrasque",
@@ -14397,7 +14600,8 @@
 				3
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 18
 		},
 		"tough": {
 			"name": "Tough",
@@ -14453,7 +14657,8 @@
 			],
 			"gear": "Heavy Crossbow, Leather Armor, Mace",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"tough-boss": {
 			"name": "Tough Boss",
@@ -14514,7 +14719,8 @@
 			],
 			"gear": "Chain Mail, Heavy Crossbow, Warhammer",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"treant": {
 			"name": "Treant",
@@ -14580,7 +14786,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"troll": {
 			"name": "Troll",
@@ -14639,7 +14846,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"troll-limb": {
 			"name": "Troll Limb",
@@ -14687,7 +14895,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"unicorn": {
 			"name": "Unicorn",
@@ -14769,7 +14978,8 @@
 				3
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 8
 		},
 		"vampire-familiar": {
 			"name": "Vampire Familiar",
@@ -14832,7 +15042,8 @@
 			],
 			"gear": "Daggers (10)",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 5
 		},
 		"vampire-spawn": {
 			"name": "Vampire Spawn",
@@ -14931,7 +15142,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"vampire-vampire": {
 			"name": "Vampire, Vampire Form",
@@ -15062,7 +15274,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 14
 		},
 		"vampire-bat": {
 			"name": "Vampire, Bat Form",
@@ -15170,7 +15383,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 14
 		},
 		"vampire-mist": {
 			"name": "Vampire, Mist Form",
@@ -15258,7 +15472,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 14
 		},
 		"vrock": {
 			"name": "Vrock",
@@ -15349,7 +15564,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"warrior-infantry": {
 			"name": "Warrior Infantry",
@@ -15394,7 +15610,8 @@
 			],
 			"gear": "Chain Shirt, Spear",
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"warrior-veteran": {
 			"name": "Warrior Veteran",
@@ -15455,7 +15672,8 @@
 				}
 			],
 			"group": "npc",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"water-elemental": {
 			"name": "Water Elemental",
@@ -15526,7 +15744,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"werebear-human": {
 			"name": "Werebear, Human Form",
@@ -15576,7 +15795,8 @@
 			],
 			"gear": "Handaxes (4)",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"werebear-hybrid": {
 			"name": "Werebear, Hybrid Form",
@@ -15652,7 +15872,8 @@
 			],
 			"gear": "Handaxes (4)",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"werebear-bear": {
 			"name": "Werebear, Bear Form",
@@ -15717,7 +15938,8 @@
 			],
 			"gear": "Handaxes (4)",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"wereboar-human": {
 			"name": "Wereboar, Human Form",
@@ -15767,7 +15989,8 @@
 			],
 			"gear": "Javelins (6)",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"wereboar-hybrid": {
 			"name": "Wereboar, Hybrid Form",
@@ -15855,7 +16078,8 @@
 			],
 			"gear": "Javelins (6)",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"wereboar-boar": {
 			"name": "Wereboar, Boar Form",
@@ -15932,7 +16156,8 @@
 			],
 			"gear": "Javelins (6)",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"wererat-human": {
 			"name": "Wererat, Human Form",
@@ -15993,7 +16218,8 @@
 			],
 			"gear": "Hand Crossbow",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"wererat-hybrid": {
 			"name": "Wererat, Hybrid Form",
@@ -16069,7 +16295,8 @@
 			],
 			"gear": "Hand Crossbow",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"wererat-rat": {
 			"name": "Wererat, Rat Form",
@@ -16134,7 +16361,8 @@
 			],
 			"gear": "Hand Crossbow",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"weretiger-human": {
 			"name": "Weretiger, Human Form",
@@ -16195,7 +16423,8 @@
 			],
 			"gear": "Longbow",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"weretiger-hybrid": {
 			"name": "Weretiger, Hybrid Form",
@@ -16275,7 +16504,8 @@
 			],
 			"gear": "Longbow",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"weretiger-tiger": {
 			"name": "Weretiger, Tiger Form",
@@ -16344,7 +16574,8 @@
 			],
 			"gear": "Longbow",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"werewolf-human": {
 			"name": "Werewolf, Human Form",
@@ -16411,7 +16642,8 @@
 			],
 			"gear": "Longbow",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"werewolf-hybrid": {
 			"name": "Werewolf, Hybrid Form",
@@ -16493,7 +16725,8 @@
 			],
 			"gear": "Longbow",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"werewolf-wolf": {
 			"name": "Werewolf, Wolf Form",
@@ -16564,7 +16797,8 @@
 			],
 			"gear": "Longbow",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"white-dragon-wyrmling": {
 			"name": "White Dragon Wyrmling",
@@ -16635,7 +16869,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"young-white-dragon": {
 			"name": "Young White Dragon",
@@ -16706,7 +16941,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"adult-white-dragon": {
 			"name": "Adult White Dragon",
@@ -16809,7 +17045,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 10
 		},
 		"ancient-white-dragon": {
 			"name": "Ancient White Dragon",
@@ -16912,7 +17149,8 @@
 				4
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 12
 		},
 		"wight": {
 			"name": "Wight",
@@ -16998,7 +17236,8 @@
 			],
 			"gear": "Studded Leather Armor",
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"will-o-wisp": {
 			"name": "Will-o’-Wisp",
@@ -17067,7 +17306,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 9
 		},
 		"winter-wolf": {
 			"name": "Winter Wolf",
@@ -17129,7 +17369,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"worg": {
 			"name": "Worg",
@@ -17168,7 +17409,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"wraith": {
 			"name": "Wraith",
@@ -17223,7 +17465,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"wyvern": {
 			"name": "Wyvern",
@@ -17281,7 +17524,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"xorn": {
 			"name": "Xorn",
@@ -17353,7 +17597,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"zombie": {
 			"name": "Zombie",
@@ -17400,7 +17645,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -2
 		},
 		"ogre-zombie": {
 			"name": "Ogre Zombie",
@@ -17447,7 +17693,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -2
 		},
 		"allosaurus": {
 			"name": "Allosaurus",
@@ -17497,7 +17744,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"ankylosaurus": {
 			"name": "Ankylosaurus",
@@ -17540,7 +17788,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"ape": {
 			"name": "Ape",
@@ -17596,7 +17845,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"archelon": {
 			"name": "Archelon",
@@ -17645,7 +17895,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"baboon": {
 			"name": "Baboon",
@@ -17689,7 +17940,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"badger": {
 			"name": "Badger",
@@ -17729,7 +17981,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"bat": {
 			"name": "Bat",
@@ -17767,7 +18020,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"black-bear": {
 			"name": "Black Bear",
@@ -17810,7 +18064,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"blood-hawk": {
 			"name": "Blood Hawk",
@@ -17864,7 +18119,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"boar": {
 			"name": "Boar",
@@ -17920,7 +18176,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"brown-bear": {
 			"name": "Brown Bear",
@@ -17974,7 +18231,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"camel": {
 			"name": "Camel",
@@ -18013,7 +18271,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -1
 		},
 		"cat": {
 			"name": "Cat",
@@ -18059,7 +18318,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"constrictor-snake": {
 			"name": "Constrictor Snake",
@@ -18112,7 +18372,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"crab": {
 			"name": "Crab",
@@ -18157,7 +18418,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"crocodile": {
 			"name": "Crocodile",
@@ -18207,7 +18469,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"deer": {
 			"name": "Deer",
@@ -18252,7 +18515,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"dire-wolf": {
 			"name": "Dire Wolf",
@@ -18297,7 +18561,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"draft-horse": {
 			"name": "Draft Horse",
@@ -18335,7 +18600,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"eagle": {
 			"name": "Eagle",
@@ -18374,7 +18640,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"elephant": {
 			"name": "Elephant",
@@ -18432,7 +18699,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -1
 		},
 		"elk": {
 			"name": "Elk",
@@ -18483,7 +18751,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"flying-snake": {
 			"name": "Flying Snake",
@@ -18527,7 +18796,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"frog": {
 			"name": "Frog",
@@ -18576,7 +18846,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"giant-ape": {
 			"name": "Giant Ape",
@@ -18641,7 +18912,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 5
 		},
 		"giant-badger": {
 			"name": "Giant Badger",
@@ -18681,7 +18953,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"giant-bat": {
 			"name": "Giant Bat",
@@ -18719,7 +18992,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"giant-boar": {
 			"name": "Giant Boar",
@@ -18776,7 +19050,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"giant-centipede": {
 			"name": "Giant Centipede",
@@ -18814,7 +19089,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"giant-constrictor-snake": {
 			"name": "Giant Constrictor Snake",
@@ -18871,7 +19147,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"giant-crab": {
 			"name": "Giant Crab",
@@ -18920,7 +19197,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"giant-crocodile": {
 			"name": "Giant Crocodile",
@@ -18984,7 +19262,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -1
 		},
 		"giant-eagle": {
 			"name": "Giant Eagle",
@@ -19032,7 +19311,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"giant-elk": {
 			"name": "Giant Elk",
@@ -19089,7 +19369,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 6
 		},
 		"giant-fire-beetle": {
 			"name": "Giant Fire Beetle",
@@ -19134,7 +19415,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"giant-frog": {
 			"name": "Giant Frog",
@@ -19197,7 +19479,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"giant-goat": {
 			"name": "Giant Goat",
@@ -19249,7 +19532,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"giant-hyena": {
 			"name": "Giant Hyena",
@@ -19295,7 +19579,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"giant-lizard": {
 			"name": "Giant Lizard",
@@ -19340,7 +19625,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"giant-octopus": {
 			"name": "Giant Octopus",
@@ -19396,7 +19682,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"giant-owl": {
 			"name": "Giant Owl",
@@ -19447,7 +19734,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"giant-rat": {
 			"name": "Giant Rat",
@@ -19493,7 +19781,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"giant-scorpion": {
 			"name": "Giant Scorpion",
@@ -19554,7 +19843,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"giant-seahorse": {
 			"name": "Giant Seahorse",
@@ -19614,7 +19904,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"giant-shark": {
 			"name": "Giant Shark",
@@ -19663,7 +19954,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"giant-spider": {
 			"name": "Giant Spider",
@@ -19726,7 +20018,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"giant-toad": {
 			"name": "Giant Toad",
@@ -19792,7 +20085,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"giant-venomous-snake": {
 			"name": "Giant Venomous Snake",
@@ -19835,7 +20129,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"giant-vulture": {
 			"name": "Giant Vulture",
@@ -19881,7 +20176,8 @@
 				}
 			],
 			"group": "monster",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"giant-wasp": {
 			"name": "Giant Wasp",
@@ -19929,7 +20225,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"giant-weasel": {
 			"name": "Giant Weasel",
@@ -19968,7 +20265,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"giant-wolf-spider": {
 			"name": "Giant Wolf Spider",
@@ -20017,7 +20315,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"goat": {
 			"name": "Goat",
@@ -20067,7 +20366,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"hawk": {
 			"name": "Hawk",
@@ -20106,7 +20406,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"hippopotamus": {
 			"name": "Hippopotamus",
@@ -20156,7 +20457,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -2
 		},
 		"hunter-shark": {
 			"name": "Hunter Shark",
@@ -20201,7 +20503,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"hyena": {
 			"name": "Hyena",
@@ -20246,7 +20549,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"jackal": {
 			"name": "Jackal",
@@ -20285,7 +20589,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"killer-whale": {
 			"name": "Killer Whale",
@@ -20330,7 +20635,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"lion": {
 			"name": "Lion",
@@ -20391,7 +20697,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"lizard": {
 			"name": "Lizard",
@@ -20435,7 +20742,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"mammoth": {
 			"name": "Mammoth",
@@ -20494,7 +20802,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"mastiff": {
 			"name": "Mastiff",
@@ -20534,7 +20843,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"mule": {
 			"name": "Mule",
@@ -20561,36 +20871,26 @@
 			"saves": "STR +4",
 			"traits": [
 				{
-					"name": "Compression",
-					"desc": "The octopus can move through a space as narrow as 1 inch without expending extra movement to do so."
-				},
-				{
-					"name": "Water Breathing",
-					"desc": "The octopus can breathe only underwater."
+					"name": "Beast of Burden",
+					"desc": "The mule counts as one size larger for the purpose of determining its carrying capacity."
 				}
 			],
 			"actions": [
 				{
-					"name": "Tentacles",
-					"desc": "Melee Attack Roll: +4, reach 5 ft. Hit: 1 Bludgeoning damage.",
+					"name": "Hooves",
+					"desc": "Melee Attack Roll: +4, reach 5 ft. Hit: 4 (1d4 + 2) Bludgeoning damage.",
 					"hit": 4,
 					"dmg": [
 						{
-							"dice": "1",
+							"dice": "1d4+2",
 							"type": "bludgeoning"
 						}
 					]
 				}
 			],
-			"reactions": [
-				{
-					"name": "Ink Cloud",
-					"desc": "Trigger: A creature ends its turn within 5 feet of the octopus while underwater. Response: The octopus releases ink that fills a 5-foot Cube centered on itself, and the octopus moves up to its Swim Speed. The Cube is Heavily Obscured for 1 minute or until a strong current or similar effect disperses the ink.",
-					"usage": "1/day"
-				}
-			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"owl": {
 			"name": "Owl",
@@ -20635,7 +20935,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"panther": {
 			"name": "Panther",
@@ -20680,7 +20981,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"piranha": {
 			"name": "Piranha",
@@ -20724,7 +21026,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"plesiosaurus": {
 			"name": "Plesiosaurus",
@@ -20769,7 +21072,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"polar-bear": {
 			"name": "Polar Bear",
@@ -20813,7 +21117,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"pony": {
 			"name": "Pony",
@@ -20852,7 +21157,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"pteranodon": {
 			"name": "Pteranodon",
@@ -20897,7 +21203,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"rat": {
 			"name": "Rat",
@@ -20942,7 +21249,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"raven": {
 			"name": "Raven",
@@ -20987,7 +21295,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"reef-shark": {
 			"name": "Reef Shark",
@@ -21036,7 +21345,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"rhinoceros": {
 			"name": "Rhinoceros",
@@ -21086,7 +21396,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -1
 		},
 		"riding-horse": {
 			"name": "Riding Horse",
@@ -21124,7 +21435,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"saber-toothed-tiger": {
 			"name": "Saber-Toothed Tiger",
@@ -21180,7 +21492,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"scorpion": {
 			"name": "Scorpion",
@@ -21218,7 +21531,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"seahorse": {
 			"name": "Seahorse",
@@ -21256,7 +21570,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"spider": {
 			"name": "Spider",
@@ -21305,7 +21620,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"swarm-of-bats": {
 			"name": "Swarm of Bats",
@@ -21360,7 +21676,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"swarm-of-insects": {
 			"name": "Swarm of Insects",
@@ -21419,7 +21736,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"swarm-of-piranhas": {
 			"name": "Swarm of Piranhas",
@@ -21478,7 +21796,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"swarm-of-rats": {
 			"name": "Swarm of Rats",
@@ -21534,7 +21853,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"swarm-of-ravens": {
 			"name": "Swarm of Ravens",
@@ -21600,7 +21920,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"swarm-of-venomous-snakes": {
 			"name": "Swarm of Venomous Snakes",
@@ -21659,7 +21980,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 4
 		},
 		"tiger": {
 			"name": "Tiger",
@@ -21704,7 +22026,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"triceratops": {
 			"name": "Triceratops",
@@ -21758,7 +22081,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": -1
 		},
 		"tyrannosaurus-rex": {
 			"name": "Tyrannosaurus Rex",
@@ -21817,7 +22141,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"venomous-snake": {
 			"name": "Venomous Snake",
@@ -21859,7 +22184,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
 		},
 		"vulture": {
 			"name": "Vulture",
@@ -21904,7 +22230,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 0
 		},
 		"warhorse": {
 			"name": "Warhorse",
@@ -21955,7 +22282,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 1
 		},
 		"weasel": {
 			"name": "Weasel",
@@ -21994,7 +22322,8 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 3
 		},
 		"wolf": {
 			"name": "Wolf",
@@ -22039,7 +22368,65 @@
 				}
 			],
 			"group": "creature",
-			"ed": "2024"
+			"ed": "2024",
+			"init": 2
+		},
+		"octopus": {
+			"name": "Octopus",
+			"size": "Small",
+			"type": "beast",
+			"alignment": "unaligned",
+			"ac": 12,
+			"hp": 3,
+			"hp_roll": "1d6",
+			"speed": "5 ft., swim 30 ft.",
+			"abilities": [
+				4,
+				15,
+				11,
+				3,
+				10,
+				4
+			],
+			"cr": 0,
+			"xp": 10,
+			"prof": 2,
+			"senses": "darkvision 30 ft., passive perception 12",
+			"languages": "None",
+			"skills": "Perception +2, Stealth +6",
+			"traits": [
+				{
+					"name": "Compression",
+					"desc": "The octopus can move through a space as narrow as 1 inch without expending extra movement to do so."
+				},
+				{
+					"name": "Water Breathing",
+					"desc": "The octopus can breathe only underwater."
+				}
+			],
+			"actions": [
+				{
+					"name": "Tentacles",
+					"desc": "Melee Attack Roll: +4, reach 5 ft. Hit: 1 Bludgeoning damage.",
+					"hit": 4,
+					"dmg": [
+						{
+							"dice": "1",
+							"type": "bludgeoning"
+						}
+					]
+				}
+			],
+			"reactions": [
+				{
+					"name": "Ink Cloud",
+					"desc": "Trigger: A creature ends its turn within 5 feet of the octopus while underwater. Response: The octopus releases ink that fills a 5-foot Cube centered on itself, and the octopus moves up to its Swim Speed. The Cube is Heavily Obscured for 1 minute or until a strong current or similar effect disperses the ink.",
+					"usage": "1/day"
+				}
+			],
+			"group": "creature",
+			"ed": "2024",
+			"init": 2
 		}
 	}
 }

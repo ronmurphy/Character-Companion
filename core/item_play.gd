@@ -114,12 +114,13 @@ const GIANTS := {"hill": 21, "frost": 23, "stone": 23, "fire": 25, "cloud": 27, 
 
 # Haste's end (Duet's SRD gaps, 2026-12-20, #21: the next turn was a normal one). SRD 5.1: "the target
 # can't move or take actions until after its next turn" (no_act: the turn lock's action, core/table_net.gd
-# act_block; a bonus action and reactions aren't named, so they stay); SRD 5.2: "the target is
+# act_block: the bonus action too, "anything that deprives you of your ability to take actions also
+# prevents you from taking a bonus action"; reactions aren't named, so they stay); SRD 5.2: "the target is
 # Incapacitated and has a Speed of 0 until the end of its next turn". Speed 0 both years (core/play.gd
 # speed_zero). 2014's Potion of Speed gives "the effect of the haste spell", its lethargy too; 2024's is
 # "without suffering the wave of lethargy" (POTIONS: no "lethargy").
 const LETHARGY := {
-	"2014": {"no_act": true, "text": "Haste is over: you can't move or take actions until after your next turn. A bonus action and reactions are still yours."},
+	"2014": {"no_act": true, "text": "Haste is over: you can't move or take actions or a bonus action until after your next turn. Reactions are still yours."},
 	"2024": {"cond": "Incapacitated", "text": "Haste is over: you're Incapacitated (no actions, bonus actions or reactions) with a Speed of 0 until the end of your next turn."},
 }
 
