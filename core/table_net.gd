@@ -2946,7 +2946,6 @@ func _fight_back_in(s: Dictionary, join: bool) -> void:
 		var more: Array = [s.fight] + (s.held as Array).filter(func(x): return _fight_ok({"fight": x})) if s.get("held") is Array else [s.fight]
 		for f in more:
 			f.erase("undo_n")
-			f.erase("undo_at")
 			held.append(f)
 		_fight_away(more)
 		_fight_log("%s joins the fights, as it stopped." % Fight.label(s.fight))
@@ -2957,7 +2956,6 @@ func _fight_back_in(s: Dictionary, join: bool) -> void:
 		return
 	fight = s.fight
 	fight.erase("undo_n")  # its Undo was for this app's memory, gone with it (a dead ‹ Undo chip else)
-	fight.erase("undo_at")
 	_fight_map = shared_file
 	held = (s.held as Array).filter(func(x): return x is Dictionary and x.get("on", false) == true) if s.get("held") is Array else []
 	walk = s.walk if s.get("walk") is Dictionary else {}
@@ -3900,19 +3898,44 @@ func _frozen_here() -> void:
 
 # Ask for a change to the fight. op: {op: start|end|next|init|cond|order|remove|sheet_conds, ...}.
 # tokens: off a table, the map's tokens (for start).
-# The fight before each of the last 3 turn changes (the DM's Undo); gone when the fight ends.
-var _fight_undo: Array = []  # [{f: the fight before, x: what wore off with that change}]
+# The fight's turn changes, for the DM's ‹ Back; gone when the fight ends.
+var _fight_undo: Array = []  # [{f: the fight before it, g: just after it, x: what wore off with it}]
+const BACK_KEPT := 80
 
+# Keep the fight as it is: a turn change comes (_kept_after when it's made).
 func _keep_undo() -> void:
 	var was: Dictionary = fight.duplicate(true)
 	was.erase("undo_n")
-	was.erase("undo_x")
-	was.erase("undo_at")
 	_fight_undo.append({"f": was, "x": []})
-	while _fight_undo.size() > 3:
+	while _fight_undo.size() > BACK_KEPT:
 		_fight_undo.pop_front()
+
+func _kept_after() -> void:
+	if not _fight_undo.is_empty():
+		_fight_undo[-1]["g"] = fight.duplicate(true)
 	fight["undo_n"] = _fight_undo.size()
-	fight["undo_at"] = int(Time.get_unix_time_from_system())  # the bar's Undo shows for a minute after
+
+# One turn back (Fight.unstep, or plainly with nothing kept). False when there's nothing before.
+func _turn_back() -> bool:
+	if _fight_undo.is_empty():
+		return Fight.back(fight, _down_ids())
+	var step: Dictionary = _fight_undo.pop_back()
+	if step.get("g") is Dictionary:
+		Fight.unstep(fight, step.f, step.g)
+	fight["undo_n"] = _fight_undo.size()
+	for x in step.get("x", []):
+		if str(x.get("dev", "")) != "":
+			_route(str(x.dev), {"t": "fight_cond", "n": str(x.n), "on": true})
+	return true
+
+# Whether the turn before this one is in the same round (one more step back, for the round's start).
+func _back_in_round() -> bool:
+	if not _fight_undo.is_empty():
+		var f: Dictionary = _fight_undo[-1].f
+		return int(f.get("round", 0)) == int(fight.get("round", 0)) and int(f.get("round", 0)) > 0
+	var i := Fight.index_of(fight, str(fight.get("cur", "")))
+	var down := _down_ids()
+	return range(i).any(func(k): return fight.list[k].get("init") != null and not (str(fight.list[k].id) in down))
 
 func fight_op(op: Dictionary, tokens: Array = []) -> void:
 	if role == "guest":
@@ -4058,7 +4081,6 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				if ids.is_empty():
 					return
 				fight.erase("undo_n")
-				fight.erase("undo_at")
 				held.append(fight)
 			var area := _fight_area(op.get("area"))
 			var rooms: Array = Walls.rooms_of(host_rec()) if role == "host" else []
@@ -4116,7 +4138,6 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var to: Dictionary = held[k]
 			held.remove_at(k)
 			fight.erase("undo_n")
-			fight.erase("undo_at")
 			held.append(fight)
 			fight = to
 			_fight_undo = []
@@ -4137,6 +4158,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			_keep_undo()
 			var r: Dictionary = Fight.next(fight, _down_ids())
 			_fight_undo[-1]["x"] = r.expired
+			_kept_after()  # (again below, once the turn has begun)
 			for x in r.expired:
 				var ex: Dictionary = Fight.entry(fight, str(x.id))
 				_fight_log("%s: %s wore off." % [str(ex.get("name", "?")), str(x.n)])
@@ -4157,26 +4179,31 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				# A monster's turn: its legendary actions back, and a d6 for each spent breath (Recharge 5–6),
 				# rolled where only the DM sees it ("DMs roll in secret").
 				_turn_start(cur)
-		"undo_next":
-			# The DM's Undo after Next: the fight back as it was before it; what wore off with that
-			# Next is back on the players' sheets.
-			if not dm_ok or not in_fight() or _fight_undo.is_empty():
+				_kept_after()
+		"undo_next", "undo_round":
+			# The DM's ‹ Back (the user's pick A, 2026-12-16, mockups/shots/app/tracker-options.jpg): a
+			# turn back, or (held) to the round's start; at its start already, the round before's. Only
+			# what the turn change did goes back, with what wore off on the players' sheets: what
+			# was put on since stays (Fight.unstep).
+			if not dm_ok or not in_fight():
 				return
-			_between_drop()  # the moves outside that Next began go with it
-			var step: Dictionary = _fight_undo.pop_back()
-			var gone: Array = step.get("x", [])
 			var was_name := str(Fight.entry(fight, str(fight.get("cur", ""))).get("name", "?"))
-			fight = step.f
-			fight["undo_n"] = _fight_undo.size()
-			fight["undo_at"] = int(Time.get_unix_time_from_system())  # the next step back stays a minute
-			for x in gone:
-				if str(x.get("dev", "")) != "":
-					_route(str(x.dev), {"t": "fight_cond", "n": str(x.n), "on": true})
+			var was_btw := walk.has("btw")
+			_between_drop()  # the moves outside that Next began go with it
+			if not _turn_back():
+				return
+			if o == "undo_round":
+				while _back_in_round() and _turn_back():
+					pass
 			var back_to := str(Fight.entry(fight, str(fight.get("cur", ""))).get("name", "?"))
-			if was_name == "?":  # the round's end, the moves outside it (walk_by_rounds): nobody's turn yet
+			if int(fight.get("round", 0)) <= 0:
+				_fight_log("The DM went back to the initiative rolls.")
+			elif o == "undo_round":
+				_fight_log("The DM went back to the start of round %d: %s's turn." % [int(fight.round), back_to])
+			elif was_name == "?" and was_btw:  # the round's end, the moves outside it (walk_by_rounds): nobody's turn yet
 				_fight_log("The DM took back the end of round %d: %s's turn again." % [int(fight.get("round", 1)), back_to])
 			else:
-				_fight_log("The DM took back the turn change: %s's turn again, not %s's." % [back_to, was_name])
+				_fight_log("The DM took back the turn change: %s's turn again%s." % [back_to, (", not %s's" % was_name) if was_name != "?" else ""])
 		"set_turn":
 			# The DM makes it someone's turn (a turn-order face's Make it their turn): from now on, the
 			# order goes on from them. Undo puts it back.
@@ -4192,6 +4219,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			e.erase("reacted")
 			_fight_log("The DM made it %s's turn." % str(e.get("name", "?")))
 			_turn_start(e)
+			_kept_after()
 		"leg":
 			# A monster's counts (ui/dm_card.gd, the user's pick B, 2026-12-12, mockups/shots/app/
 			# legendary-options.jpg), in the fight so a second DM sees them too: k "use" a legendary
@@ -4404,6 +4432,14 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 						else:
 							x["shape"] = beast
 						any = true
+					# What they concentrate on, and their exhaustion (the turn order's chips).
+					for kv in [["conc", str(op.get("conc", "")).left(40), ""], ["exh", clampi(int(op.get("exh", 0)), 0, 6), 0]]:
+						if x.get(kv[0], kv[2]) != kv[1]:
+							any = true
+							if kv[1] == kv[2]:
+								x.erase(kv[0])
+							else:
+								x[kv[0]] = kv[1]
 					# Its death saves, for everyone (ui/turn_ui.gd _player_death, map_view._player_down).
 					if JSON.stringify(x.get("ds", {})) != JSON.stringify(ds):
 						if ds.is_empty():
@@ -4677,10 +4713,13 @@ func _fight_tick() -> void:
 		ds["died"] = int(died.round)
 	var shp: Dictionary = Play.shape(ch)
 	var beast := str(shp.get("key", ""))
-	var s := JSON.stringify(names) + JSON.stringify(ds) + beast
+	# What they concentrate on and their exhaustion, for the turn order's chips.
+	var conc: String = Play.concentration(ch)
+	var exh: int = Play.exhaustion(ch)
+	var s := JSON.stringify([names, ds, beast, conc, exh])
 	if s != _conds_sent:
 		_conds_sent = s
-		fight_op({"op": "sheet_conds", "names": names, "ds": ds, "shape": beast})
+		fight_op({"op": "sheet_conds", "names": names, "ds": ds, "shape": beast, "conc": conc, "exh": exh})
 
 # Wild Shape on this device (the user, 2026-12-09: "picks the form > the effect plays > the druid's
 # token becomes that of the shape > ... loses the form > show the effect again > back to their

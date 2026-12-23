@@ -508,6 +508,77 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 	_begins(f, nxt)
 	return out
 
+# A turn back (the DM's ‹ Back, core/table_net.gd "undo_next"): only what that Next changed goes back
+# (whose turn, the round, rounds left, what wore off, surprise, a monster's legendary actions). What
+# was put on, taken off or joined since stays. was / after: the fight just before that Next and just after it.
+static func unstep(f: Dictionary, was: Dictionary, after: Dictionary) -> void:
+	_put_back(f, was, after, ["list", "undo_n"])
+	for e in f.get("list", []):
+		var a := entry(was, str(e.get("id", "")))
+		var b := entry(after, str(e.get("id", "")))
+		if a.is_empty() or b.is_empty():
+			continue  # it came since
+		_put_back(e, a, b, ["conds", "help", "help_check", "mast"])
+		for c in a.get("conds", []):
+			var cb := _cond_of(b, str(c.n))
+			var cn := _cond_of(e, str(c.n))
+			if cb.is_empty() and cn.is_empty():
+				e.conds.append(c.duplicate())  # wore off with that Next
+			elif not cb.is_empty() and not cn.is_empty() and int(cb.left) != int(c.left) and int(cn.left) == int(cb.left):
+				cn.left = int(c.left)
+		for k in ["help", "help_check", "mast"]:
+			for x in a.get(k, []) if a.get(k) is Array else []:
+				if (b.get(k) is Array and x in b[k]) or (e.get(k) is Array and x in e[k]):
+					continue
+				if not (e.get(k) is Array):
+					e[k] = []
+				e[k].append((x as Dictionary).duplicate())
+
+static func _put_back(now: Dictionary, was: Dictionary, after: Dictionary, but: Array) -> void:
+	var keys := was.keys()
+	for k in after:
+		if not (k in keys):
+			keys.append(k)
+	for k in keys:
+		if k in but or (was.has(k) == after.has(k) and was.get(k) == after.get(k)):
+			continue
+		if was.has(k):
+			now[k] = was[k].duplicate(true) if was[k] is Array or was[k] is Dictionary else was[k]
+		else:
+			now.erase(k)
+
+static func _cond_of(e: Dictionary, n: String) -> Dictionary:
+	for c in e.get("conds", []):
+		if str(c.n) == n:
+			return c
+	return {}
+
+# Back with nothing kept to go back by (the app was closed since, or the DM was with another fight):
+# the one before in the order, a round back past the first. Their rounds left go up again; what wore
+# off stays off. False at the very first turn.
+static func back(f: Dictionary, skip: Array = [], dry := false) -> bool:
+	var takers := _turn_takers(f, skip)
+	if takers.is_empty() or int(f.get("round", 0)) <= 0:
+		return false
+	var i := index_of(f, str(f.get("cur", "")))
+	var to := {}
+	for k in range(i - 1, -1, -1):
+		if f.list[k] in takers:
+			to = f.list[k]
+			break
+	if to.is_empty() and int(f.round) <= 1:
+		return false
+	if dry:
+		return true
+	if to.is_empty():
+		to = takers[-1]
+		f.round = int(f.round) - 1
+	f.cur = str(to.id)
+	for c in to.get("conds", []):
+		if int(c.get("left", -1)) > 0:
+			c.left = int(c.left) + 1
+	return true
+
 # A turn starts: their Help is over, and the Sap and Slow of their hits.
 static func _begins(f: Dictionary, id: String) -> void:
 	help_end(f, id)

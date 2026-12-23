@@ -143,7 +143,6 @@ func _initialize() -> void:
 	_reopen(net, three.call())
 	net._fight_apply(me, start_a)
 	net.fight["undo_n"] = 1
-	net.fight["undo_at"] = Time.get_ticks_msec()
 	net.log_put({"k": "fight", "text": "Eri hits the bandit", "at": Time.get_unix_time_from_system()})
 	var hit_id := str(net.combat_log[-1].id)
 	net._fight_save()
@@ -154,7 +153,7 @@ func _initialize() -> void:
 	net.fight_resume()
 	var texts: Array = net.combat_log.map(func(x): return str(x.get("text", "")))
 	ok("4. Pick it up: the saved History back, with the line that came first", net.in_fight() and texts.any(func(x): return "Eri hits" in x) and texts.any(func(x): return "Jenna rolls" in x), texts)
-	ok("4. …no ‹ Undo from before the app closed", not net.fight.has("undo_n") and not net.fight.has("undo_at"), net.fight.keys())
+	ok("4. …no ‹ Undo from before the app closed", not net.fight.has("undo_n"), net.fight.keys())
 	var hit: Dictionary = net.log_entry(hit_id)
 	ok("4. …its lines came long ago: their effects and sounds don't play again", not hit.is_empty() and net.line_age(hit) > 3600, net.line_age(hit) if not hit.is_empty() else null)
 	net._fight_apply(me, {"op": "end"})

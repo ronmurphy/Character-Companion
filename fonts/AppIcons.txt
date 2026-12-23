@@ -43,3 +43,13 @@ ranged md-bow_arrow
 ammo md-arrow_projectile
 flag md-flag
 card md-card_account_details
+Surprised md-exclamation_thick
+Help md-handshake
+Sapped md-sword_cross
+Slowed md-snail
+Vexed md-target_account
+Dodging md-run_fast
+clock md-clock_outline
+sun md-white_balance_sunny
+dawn md-weather_sunset
+night md-weather_night

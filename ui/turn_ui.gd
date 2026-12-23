@@ -30,6 +30,7 @@ const PREFS := "user://app.cfg"
 const DmDock := preload("res://ui/dm_dock.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
 const MP := preload("res://core/map_photo.gd")
+const Icons := preload("res://ui/icons.gd")
 const Grapple := preload("res://core/grapple.gd")
 const Edition := preload("res://core/edition.gd")
 const Rewards := preload("res://core/rewards.gd")
@@ -369,6 +370,7 @@ func _layout() -> void:
 			if is_instance_valid(_tracker):
 				others = _tracker.get_combined_minimum_size().x - _scroll.get_combined_minimum_size().x
 			_scroll.custom_minimum_size = Vector2(maxf(60 * K.S, minf(m.x, _area.size.x - 16 * K.S - others)), m.y)
+			_show_face.call_deferred()
 	if is_instance_valid(_tracker) and not (_on_map and list_mode()):
 		var w: float = minf(_tracker.get_combined_minimum_size().x, _area.size.x - 16 * K.S)
 		_tracker.size = Vector2(w, 0)
@@ -402,6 +404,22 @@ func _layout() -> void:
 			if tr.intersects(want):
 				want.position.x = maxf(want.position.x, tr.end.x + 12 * K.S)
 		_pill.position = want.position
+
+# More faces than fit (a phone): a new turn brings its face to the middle of the bar; else the bar
+# stays where it was scrolled to (it's built again on every change).
+func _show_face() -> void:
+	await get_tree().process_frame
+	if not is_instance_valid(_scroll) or not is_instance_valid(_cur_face) or not _scroll.is_ancestor_of(_cur_face) or (_on_map and list_mode()):
+		return
+	var key := "%s:%s:%s" % [str(net.fight.get("id", "")), str(net.fight.get("round", "")), str(net.fight.get("cur", ""))]
+	if key != _face_turn:
+		_face_turn = key
+		_face_x = int(_cur_face.position.x + _cur_face.size.x / 2.0 - _scroll.size.x / 2.0)
+	_scroll.scroll_horizontal = _face_x
+	if not _scroll.has_meta("kept"):
+		_scroll.set_meta("kept", true)
+		var sc := _scroll
+		sc.gui_input.connect(func(_ev): _face_x = sc.scroll_horizontal)
 
 # The turn order as a bar on the map: its bottom edge (global), or -1 (a list, or not on the map).
 # ui/map_view.gd _dock_top puts a floating card under it: a phone's card had its heading under the
@@ -507,9 +525,6 @@ func _face(e: Dictionary, sz: float, on: bool, dim: bool, dead := false) -> Cont
 			K.draw_glyph(c, "skull", Color(0.93, 0.9, 0.85, 0.95), 2.0 * r / K.S, 0.78, at)
 		c.draw_arc(at, r, 0, TAU, 32, t.accent if on else Color(t.text2, 0.6 * a), (3.0 if on else 1.2) * K.S, true))
 
-static func short_cond(n: String) -> String:
-	return {"Incapacitated": "Incap", "Unconscious": "Uncon", "Frightened": "Fright", "Restrained": "Restr", "Concentration": "Conc"}.get(n, n)
-
 # Surprised, while it still changes something (core/fight.gd surprised_now, in the fight it's in).
 func _surprised_e(e: Dictionary) -> bool:
 	return Fight.surprised_now(net.my_fight() if _waits else net.fight, e)
@@ -528,22 +543,111 @@ func _surprise_chip(e: Dictionary) -> Control:
 	c.tooltip_text = "No move, action or reaction until its first turn is over" if y == "2014" else "Disadvantage on its initiative roll"
 	return c
 
-func _cond_text(e: Dictionary) -> String:
-	var parts := []
-	for c in e.get("conds", []):
-		parts.append(short_cond(str(c.n)) + ((" %d" % int(c.left)) if int(c.get("left", -1)) > 0 else ""))
+# ---------- what's on them: chips (the user's pick A, 2026-12-16: "A is PERFECT",
+# mockups/shots/app/tracker-options.jpg): the sheet's own icons and colours, red stops a turn, orange
+# hinders, purple charms, blue helps, green is concentration. On the bar three small ones above each
+# face, then "+2"; in the list each with its word. Rounds left on both. ----------
+
+const RED_FIRST := {"danger": 0, "warn": 1, "charm": 2, "help": 3, "conc": 4}
+
+# [{key: its icon, n: its word, more: all of it (the tooltip), left: rounds (0: no end), tone, badge}],
+# the worst first.
+func _marks(e: Dictionary) -> Array:
+	var out := []
 	if _surprised_e(e):
-		parts.push_front("Surprised")
+		out.append({"key": "Surprised", "n": "Surprised", "tone": "danger"})
+	for c in e.get("conds", []):
+		var n := str(c.n)
+		if n == "Dodging" or n == "Invisible":
+			out.append({"key": n, "n": n, "left": int(c.get("left", -1)), "tone": "help"})
+		else:
+			out.append({"key": n if Icons.ICONS.has(n) else "effect", "n": n, "left": int(c.get("left", -1)),
+				"tone": "danger" if n in Play.INCAPACITATING else ("charm" if n == "Charmed" else "warn")})
+	if int(e.get("exh", 0)) > 0:
+		out.append({"key": "exhaustion", "n": "Exhaustion %d" % int(e.exh), "badge": str(int(e.exh)), "tone": "warn"})
+	# 2024's Weapon Mastery on it (core/fight.gd mast_put).
+	var had := []
+	for m in e.get("mast", []) if e.get("mast") is Array else []:
+		var w := Fight.mast_word(m)
+		if not (w in had):
+			had.append(w)
+			out.append({"key": w.get_slice(" ", 0), "n": w, "tone": "warn"})
 	# The Help action on them (core/fight.gd help_add): a foe distracted, an ally's check.
 	for h in e.get("help", []) if e.get("help") is Array else []:
-		parts.append("%s's Help" % str(h.get("name", "?")))
+		out.append({"key": "Help", "n": "%s's Help" % str(h.get("name", "?")), "more": "%s distracts it: the next attack on it has advantage" % str(h.get("name", "?")), "tone": "warn"})
 	if e.get("help_check") is Array and not (e.help_check as Array).is_empty():
-		parts.append("Helped")
-	# 2024's Weapon Mastery on it (core/fight.gd mast_put).
-	for m in e.get("mast", []) if e.get("mast") is Array else []:
-		if not (Fight.mast_word(m) in parts):
-			parts.append(Fight.mast_word(m))
-	return " · ".join(parts)
+		out.append({"key": "Help", "n": "Helped", "more": "Helped: advantage on their next check of that kind", "tone": "help"})
+	if str(e.get("conc", "")) != "":
+		out.append({"key": "concentration", "n": str(e.conc), "more": "Concentrating on " + str(e.conc), "tone": "conc"})
+	for k in out.size():
+		out[k]["at"] = k
+	out.sort_custom(func(a, b): return [RED_FIRST[a.tone], a.at] < [RED_FIRST[b.tone], b.at])
+	return out
+
+func _mark_col(m: Dictionary) -> Color:
+	var dark: bool = t.bg.fill.get_luminance() < 0.5
+	match str(m.tone):
+		"danger": return t.danger
+		"charm": return Color("#aa7dd2") if dark else Color("#7a48ab")
+		"help": return Color("#6496dc") if dark else Color("#2f62ab")
+		"conc": return t.success
+	return _amber()
+
+func _mark_why(m: Dictionary) -> String:
+	var n := int(m.get("left", 0))
+	return str(m.get("more", m.n)) + ((": %d round%s left" % [n, "" if n == 1 else "s"]) if n > 0 else "")
+
+# On the bar: a round chip, rounds left (or the exhaustion's level) in its corner.
+func _mark_dot(m: Dictionary, sz: float) -> Control:
+	var col := _mark_col(m)
+	var badge := str(m.get("badge", int(m.left) if int(m.get("left", 0)) > 0 else ""))
+	var c := K.drawn(Vector2(sz, sz), func(c: Control):
+		var at := c.size / 2.0
+		var r := sz * K.S / 2.0
+		c.draw_circle(at, r, Color(t.bg.fill2, 1.0))
+		c.draw_circle(at, r, Color(col, 0.2))
+		c.draw_arc(at, r - 0.6 * K.S, 0, TAU, 24, Color(col, 0.85), 1.1 * K.S, true)
+		K.draw_glyph(c, str(m.key), col, sz, 0.58, at)
+		if badge != "":
+			var br := 4.6 * K.S
+			var ba := at + Vector2(r - 2.6 * K.S, r - 2.6 * K.S)
+			c.draw_circle(ba, br, col)
+			var fs := int(8.0 * K.S)
+			var w: float = t.fb.get_string_size(badge, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			c.draw_string(t.fb, ba + Vector2(-w / 2.0, fs * 0.35), badge, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, t.bg.fill2))
+	c.tooltip_text = _mark_why(m)
+	c.mouse_filter = Control.MOUSE_FILTER_PASS
+	c.name = "Mark_" + str(m.key)
+	return c
+
+const DOT := 17.0
+
+# A face's chips on the bar, always as tall (a face with none keeps its place in the row).
+func _mark_dots(e: Dictionary) -> Control:
+	var hb := K.HB(1)
+	hb.name = "Marks"
+	hb.custom_minimum_size.y = DOT * K.S
+	hb.mouse_filter = Control.MOUSE_FILTER_PASS
+	var ms := _marks(e)
+	var n := ms.size() if ms.size() <= 3 else 3
+	for k in n:
+		hb.add_child(_mark_dot(ms[k], DOT))
+	if ms.size() > n:
+		var more := K.center_v(K.L("+%d" % (ms.size() - n), t.fb, 10, t.text2))
+		more.tooltip_text = "\n".join(ms.slice(n).map(_mark_why))
+		hb.add_child(more)
+	return hb
+
+# In the list: icon, word and rounds in a pill.
+func _mark_pill(m: Dictionary) -> Control:
+	var col := _mark_col(m)
+	var n := int(m.get("left", 0))
+	var p := K.P({"fill": Color(col, 0.16), "radius": 10, "border": Color(col, 0.6), "bw": 1.0},
+		K.HB(3, [K.center_v(K.glyph(str(m.key), col, 13, 0.8)), K.center_v(K.L(str(m.n) + ((" %d" % n) if n > 0 else ""), t.fb, 11, col))]), [6, 1, 8, 1])
+	p.tooltip_text = _mark_why(m)
+	p.mouse_filter = Control.MOUSE_FILTER_PASS
+	p.name = "Mark_" + str(m.key)
+	return p
 
 func _down(e: Dictionary) -> bool:
 	if str(e.get("dev", "")) != "":
@@ -671,29 +775,42 @@ func _outside_chip(f: Dictionary) -> Control:
 
 # ---------- A: the bar ----------
 
+var _cur_face: Control = null  # whose turn it is, on the bar: kept in view (_layout)
+var _face_x := 0  # where the bar's faces were scrolled to
+var _face_turn := ""
+
 func _bar(f: Dictionary, sheet_only: bool) -> Control:
 	var hb := K.HB(8)
-	hb.add_child(K.center_v(K.L(_round_text(f), t.fb, 12, t.text2)))
+	if net.is_dm():
+		hb.add_child(_back_btn(f, true))
+	var rt := _round_text(f)
+	if _area.size.x < 600 * K.S and rt.begins_with("Round ") and rt.count(" ") == 1:
+		# A phone: the number under the word, the room for the faces.
+		hb.add_child(K.center_v(K.VB(-2, [K.L("Round", t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_CENTER), K.L(rt.substr(6), t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_CENTER)])))
+	else:
+		hb.add_child(K.center_v(K.L(rt, t.fb, 12, t.text2)))
 	var faces := K.HB(6)
 	var cur := str(f.get("cur", ""))
 	var small := 26.0 if sheet_only else 30.0
+	_cur_face = null
 	for e in _seen_list(f):
 		var on := str(e.id) == cur
 		var waiting: bool = e.get("init") == null
 		var col := K.VB(1)
-		var conds := _cond_text(e)
 		var pd := _player_death(e)
 		if not pd.is_empty() and pd.state == "down":
 			col.add_child(K.center(DeathSaves.pips(t, int(pd.success), int(pd.fail), 7.0)))
 		elif not pd.is_empty():
 			col.add_child(K.L("Stable" if pd.state == "stable" else "Dead", t.fb, 9, t.success if pd.state == "stable" else t.danger, HORIZONTAL_ALIGNMENT_CENTER))
 		else:
-			col.add_child(K.L(conds if conds != "" else " ", t.fb, 9, _amber(), HORIZONTAL_ALIGNMENT_CENTER))
+			col.add_child(K.center(_mark_dots(e)))
 		col.add_child(K.center(_face(e, small + (8 if on else 0), on, waiting or _down(e), _dead(e))))
 		col.add_child(K.L("?" if waiting else _init_text(e), t.fn, 10, t.accent if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER))
 		col.mouse_filter = Control.MOUSE_FILTER_STOP
 		K.on_tap(col, _detail.bind(str(e.id)))
 		faces.add_child(col)
+		if on:
+			_cur_face = col
 	var sc := ScrollContainer.new()
 	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
@@ -706,9 +823,6 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 	_inner = faces
 	hb.add_child(sc)
 	if net.is_dm():
-		var un := _undo_chip(f)
-		if un != null:
-			hb.add_child(K.center_v(un))
 		hb.add_child(K.center_v(_chip(_next_text(f, "Next ›"), func(): net.fight_op({"op": "next"}), true)))
 	if not sheet_only:
 		var sw := _chip("≡", func():
@@ -805,7 +919,7 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 		var waiting: bool = e.get("init") == null
 		var info := K.VB(0)
 		info.add_child(K.L(str(e.name), t.fb, 14, t.text if not _down(e) else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
-		var sub := _cond_text(e)
+		var marks := _marks(e)
 		var hp := _hp(e)
 		var pd := _player_death(e)
 		if not pd.is_empty():
@@ -814,8 +928,19 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 			if pd.state == "down":
 				dl.add_child(K.center_v(DeathSaves.pips(t, int(pd.success), int(pd.fail), 11.0)))
 			info.add_child(dl)
-		elif sub != "" or hp != "":
-			info.add_child(K.L(" · ".join([hp, sub].filter(func(x): return x != "")), t.fb, 11, _amber() if sub != "" else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
+		elif marks.is_empty() and hp != "":
+			info.add_child(K.L(hp, t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
+		elif marks.size():
+			var flow := HFlowContainer.new()
+			flow.name = "Marks"
+			flow.add_theme_constant_override("h_separation", int(4 * K.S))
+			flow.add_theme_constant_override("v_separation", int(3 * K.S))
+			flow.mouse_filter = Control.MOUSE_FILTER_PASS
+			if hp != "":
+				flow.add_child(K.L(hp, t.fb, 11, t.text2))
+			for m2 in marks:
+				flow.add_child(_mark_pill(m2))
+			info.add_child(flow)
 		var num := K.L("?" if waiting else _init_text(e), t.fn, 15, t.accent if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER)
 		num.custom_minimum_size.x = 26 * K.S
 		var line := K.HB(8, [K.center_v(num), K.center_v(_face(e, 28, on, waiting or _down(e), _dead(e))), K.expand(info)])
@@ -850,7 +975,6 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 		v.add_child(_hurt_line(f, hurt))
 	if net.is_dm():
 		var nx := _chip(_next_text(f, "Next turn ›"), func(): net.fight_op({"op": "next"}), true, 14)
-		var un2 := _undo_chip(f, 14)
 		nx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		# The save call (the user, 2026-12-09): any players, for anything (a trap, a spell the map doesn't know).
 		var sv := _chip("Call a save", func(): load("res://ui/save_call.gd").open(get_tree(), t, net), false, 14)
@@ -860,9 +984,12 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 		var hh := _chip("Hurt / heal", func(): load("res://ui/hurt_heal.gd").open(get_tree(), t, net), false, 14)
 		hh.name = "HurtHeal"
 		hh.tooltip_text = "Damage, healing or temp HP for players: typed or rolled"
-		v.add_child(K.HB(6, [nx, sv, hh]))
-		if un2 != null:
-			v.add_child(K.HB(6, [un2, K.expand(K.gap(0))]))  # its own row: the column is narrow (dm_column check)
+		# Back on the left and Next on the right, the save call and Hurt / heal under them: the four don't
+		# fit across the narrow column (dm_column check).
+		v.add_child(K.HB(6, [_back_btn(f, false), nx]))
+		for b2 in [sv, hh]:
+			b2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_child(K.HB(6, [sv, hh]))
 		# The DM's +1 attack for a player (Haste, a magic item) is on that player's card now, by "In
 		# the order" (the UI audit's odd controls, 2026-12-20: it took a row here on every player's turn).
 	return _panel(v, [10, 8, 10, 10])
@@ -1032,7 +1159,7 @@ func _detail(id: String) -> void:
 	var have := {}
 	for c in e.get("conds", []):
 		have[str(c.n)] = int(c.get("left", -1))
-	if have.is_empty():
+	if have.is_empty() and (dm or _marks(e).is_empty()):
 		body.append(K.L("No conditions.", t.fb, 13, t.text2))
 	if dm:
 		var rr := HFlowContainer.new()
@@ -1059,8 +1186,9 @@ func _detail(id: String) -> void:
 	else:
 		var flow2 := HFlowContainer.new()
 		flow2.add_theme_constant_override("h_separation", int(6 * K.S))
-		for n in have:
-			flow2.add_child(_chip(n + ((" · %d rounds" % have[n]) if int(have[n]) > 0 else ""), func(): pass, false, 12))
+		flow2.add_theme_constant_override("v_separation", int(6 * K.S))
+		for m in _marks(e):
+			flow2.add_child(_mark_pill(m))
 		body.append(flow2)
 	var btns := []
 	if own and e.get("init") == null:
@@ -1226,21 +1354,32 @@ func _type_init(e: Dictionary, n := 1) -> void:
 			total = int(again.n) + b
 	net.fight_op({"op": "init", "id": str(e.id), "total": total, "d": 0, "pack": n > 1})
 
-# The DM's Undo for a minute after Next (or Make it their turn): the turn back as it was
-# (core/table_net.gd undo_next; Gabe at the game, 2026-12-11: a Next tapped twice skips someone).
-func _undo_chip(f: Dictionary, sz := 13) -> Control:
-	if int(f.get("undo_n", 0)) <= 0 or int(f.get("round", 0)) <= 0 or Time.get_unix_time_from_system() - float(f.get("undo_at", 0)) > 60.0:
-		return null
-	var c := _chip("‹ Undo", func(): net.fight_op({"op": "undo_next"}), false, sz)
-	c.name = "UndoNext"
-	c.tooltip_text = "Take the last turn change back"
-	if not _undo_timer_on:
-		_undo_timer_on = true
-		get_tree().create_timer(61.0).timeout.connect(func():
-			_undo_timer_on = false
-			_dirty = true)  # the minute is up: the bar without it
+# The DM's ‹ Back, on the left of the bar and of the list's Next, always there (the user, 2026-12-16:
+# "undo should be like a left hand type 'back' button area, the dm is going back a turn or a round"):
+# a tap goes back a turn, held to the round's start (core/table_net.gd undo_next, undo_round; Gabe at
+# the game, 2026-12-11: a Next tapped twice skips someone). Dim with nothing before.
+func _can_back(f: Dictionary) -> bool:
+	return int(f.get("undo_n", 0)) > 0 or Fight.back(f, net._down_ids(), true)
+
+func _back_btn(f: Dictionary, tall: bool) -> Control:
+	var can := _can_back(f)
+	var col: Color = t.text if can else Color(t.text2, 0.45)
+	var c: Control
+	if tall:
+		c = K.P({"fill": Color(t.bg.fill, 0.9), "radius": 10, "border": Color(t.accent, 0.5 if can else 0.15), "bw": 1.0},
+			K.center_v(K.VB(-3, [K.L("‹", t.fb, 22, col, HORIZONTAL_ALIGNMENT_CENTER), K.L("Back", t.fb, 10, col, HORIZONTAL_ALIGNMENT_CENTER)])), [8, 0, 8, 2])
+		c.custom_minimum_size.x = 42 * K.S
+	else:
+		c = _chip("‹ Back", func(): pass, false, 14)
+		c.modulate.a = 1.0 if can else 0.45
+	if can:
+		K.on_tap(c, func(): net.fight_op({"op": "undo_next"}))
+		K.on_hold(c, func(): net.fight_op({"op": "undo_round"}))
+	c.mouse_filter = Control.MOUSE_FILTER_STOP
+	c.name = "TurnBack"
+	c.set_meta("can", can)
+	c.tooltip_text = "Back a turn. Hold: back to the start of the round" if can else "Nothing before this turn"
 	return c
-var _undo_timer_on := false
 
 static func _nth(n: int) -> String:
 	if n <= 0:
