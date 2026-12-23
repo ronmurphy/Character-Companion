@@ -198,6 +198,7 @@ func _ui() -> void:
 	var sh = await _sheet_for(w)
 	var bar: Control = sh.find_child("XpBar", true, false)
 	ok("the bar under the class line: Level 4, 4,245 / 6,500 XP", bar != null and bar.state().level == "Level 4" and bar.state().more == "4,245 / 6,500 XP", bar.state() if bar else null)
+	ok("no room for it: the XP bar leaves \" XP\" off whole", bar.fits("6,500 / 14,000 XP", func(x): return x.length() < 16) == "6,500 / 14,000" and bar.fits("6,500 / 14,000 XP", func(_x): return true) == "6,500 / 14,000 XP")
 	ok("the class line no longer carries the XP", not _labels(sh).any(func(x): return x.contains("4,245 XP")))
 	_tap(bar)
 	await _frames()

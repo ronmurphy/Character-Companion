@@ -1556,6 +1556,12 @@ func _arts_in_hand() -> void:
 		var got: Array = arts.call(monk.call(["Longsword"]))
 		ok("arts: %s a longsword equipped: 1 + STR, no bonus strike, both say why" % y, got == [4, "2", 4, no, false, "Martial Arts is off: Longsword equipped"], got)
 		var ch: Dictionary = monk.call(["Longsword"])
+		var sh = load("res://ui/sheet.gd").new().setup(ch)
+		root.add_child(sh)
+		var card: Control = sh._attacks_card()
+		ok("arts: %s the Unarmed Strike's row says it, whole" % y, card.find_children("*", "Label", true, false).any(func(l): return l.text == "Melee · Martial Arts is off: Longsword equipped" and l.autowrap_mode != TextServer.AUTOWRAP_OFF), card.find_children("*", "Label", true, false).map(func(l): return l.text))
+		card.free()
+		sh.free()
 		ch["items"][0].equipped = false
 		got = arts.call(ch)
 		ok("arts: %s …unequipped: on again" % y, got == on, got)

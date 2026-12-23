@@ -1113,7 +1113,8 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		title = "Nothing happens to %s" % s.to
 	var col: Color = t.danger if dmg > 0 else t.text2
 	var head := K.VB(0, [K.L(title, t.fh, 20, t.text)])
-	head.add_child(K.L(" · ".join([s.what, s.how].filter(func(x): return str(x) != "")), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	# ("Hold Monster has no effect on undead" says the spell itself.)
+	head.add_child(K.L(" · ".join([s.what, s.how].filter(func(x): return str(x) != "")) if not str(s.how).begins_with(str(s.what)) else str(s.how), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var v := K.VB(6)
 	v.add_child(K.HB(12, [_face({"from": s.to, "art": s.art}, t, 46), K.expand(K.center_v(head))]))
 	var big := ("%d %s" % [dmg, s.type]).strip_edges() if dmg > 0 else ("Miss" if s.kind == "roll" and not o.get("undo", false) else "No damage")

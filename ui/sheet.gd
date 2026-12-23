@@ -1788,6 +1788,8 @@ func _attacks_card() -> Control:
 		if amw != "":
 			sub += " · " + amw
 		var sub_l: Control = K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
+		if a.kind == "unarmed" and note.begins_with("Martial Arts is off"):  # a monk's: which thing does it, whole
+			sub_l = K.L(sub + " · " + note, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		if a.has("hands") or a.has("mastTag"):
 			sub_l = K.HB(6, [sub_l])
 			if a.has("hands"):
@@ -4676,7 +4678,7 @@ func _ask_type(name: String, picks: Array, last: String, words := {}, ask := "wh
 	if last in order:
 		order.erase(last)
 		order.push_front(last)
-	var v := K.VB(10, [K.L("%s · %s" % [name, ask], t.fh, 20, t.text)])
+	var v := K.VB(10, [K.L("%s · %s" % [name, ask], t.fh, 20, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", int(8 * K.S))
 	flow.add_theme_constant_override("v_separation", int(8 * K.S))

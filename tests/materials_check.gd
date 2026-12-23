@@ -290,6 +290,7 @@ func _sheet() -> void:
 	ok("…you", await _press("You"), _labels(root).slice(-10))
 	await _frames()
 	ok("asked what it ends, nothing spent yet", "Greater Restoration · what does it end?" in _labels(root) and int(ch.spellSlots.standard[4].used) == 0 and ch.items.size() == 1, _labels(root).slice(-10))
+	ok("…its title wraps, inside a phone's width", root.find_children("*", "Label", true, false).filter(func(l): return l.text == "Greater Restoration · what does it end?")[0].autowrap_mode != TextServer.AUTOWRAP_OFF)
 	ok("…a curse", await _press("A curse"), _labels(root).slice(-10))
 	await _frames()
 	ok("cast: the slot and the dust, said", int(ch.spellSlots.standard[4].used) == 1 and ch.items.is_empty() and _labels(root).any(func(x): return x.contains("Used up: Diamond Dust (100 gp)")), [ch.items, _labels(root).slice(-8)])

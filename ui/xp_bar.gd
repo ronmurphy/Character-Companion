@@ -123,4 +123,9 @@ func _draw() -> void:
 	if st.ready or _mode() == "milestone" or st.level == "Level 20":
 		x = maxf(x, (size.x - w1 - w2) / 2.0)  # the whole line centred
 	draw_string(bold, Vector2(x, y), str(st.level), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
-	draw_string(plain, Vector2(x + w1, y), gap + str(st.more), HORIZONTAL_ALIGNMENT_LEFT, maxf(0.0, size.x - x - w1 - 6 * K.S), fs, Color(col, 0.92))
+	var room := maxf(0.0, size.x - x - w1 - 6 * K.S)
+	draw_string(plain, Vector2(x + w1, y), gap + fits(str(st.more), func(s): return plain.get_string_size(gap + s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= room), HORIZONTAL_ALIGNMENT_LEFT, room, fs, Color(col, 0.92))
+
+# "6,500 / 14,000 XP" without its " XP" where that doesn't fit (a phone beside Play together cut it to "X").
+static func fits(words: String, ok: Callable) -> String:
+	return words if ok.call(words) else words.trim_suffix(" XP")

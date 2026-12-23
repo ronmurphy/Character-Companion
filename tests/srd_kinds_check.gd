@@ -231,6 +231,7 @@ func _card() -> void:
 	_foe("Zombie")
 	s = _hit({"attack": "Hold Monster", "save_ab": "wis", "dmg": 0, "type": "", "half": false, "cond": ["Paralyzed"], "conc": true}, 1)
 	ok("2014 Hold Monster on a zombie: no effect, no condition put on", str(s.options[int(s.pick)].t) == "No effect" and s.get("cond_on", false) == false and (Fight.entry(net.fight, "g1").get("conds", []) as Array).is_empty() and str(s.words).contains("No effect"), s)
+	ok("…naming the spell once", str(s.words).count("Hold Monster") == 1, s.words)
 	ok("…the history says no effect", net.combat_log.any(func(e): return e.get("none", false) == true), net.combat_log)
 	ok("…and the DM may still say it fails", s.options.any(func(o): return str(o.t) == "It fails the save"), s.options)
 	s = _hit({"attack": "Hold Monster", "ed": "2024", "save_ab": "wis", "dmg": 0, "type": "", "half": false, "cond": ["Paralyzed"], "conc": true}, 1)
