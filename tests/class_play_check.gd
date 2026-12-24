@@ -7,14 +7,19 @@ const ClassPlay := preload("res://core/class_play.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const Effects := preload("res://core/effects.gd")
 const Play := preload("res://core/play.gd")
-const ALL_OF_THEM := 49
+const Bonus := preload("res://core/bonus.gd")
+const ALL_OF_THEM := 73
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	out = args[0] if args.size() else "/tmp"
 	_healing()
+	_tables()
 	_rage()
 	_starts()
+	_blessed()
+	_font()
+	await _song()
 	await _player_side()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
@@ -37,6 +42,7 @@ func _healing() -> void:
 	ok("without a slot: 2014 yes, 2024 no", int(HealTo.life(hero("Cleric", 3, [], "2014", {"features": feats(["Disciple of Life"])}), 1, false).add) == 3 \
 		and int(HealTo.life(hero("Cleric", 3, [], "2024", {"features": feats(["Disciple of Life"])}), 1, false).add) == 0)
 	ok("another cleric adds nothing", HealTo.life(hero("Cleric", 6), 3) == {"add": 0, "back": 0, "most": false})
+	ok("Supreme Healing is on the sheet", HealTo.life(hero("Cleric", 17, [], "2014", {"features": feats(["Supreme Healing"])}), 1).most == true)
 	ok("Supreme Healing: every die its highest", HealTo.highest("2d8 + 3") == ["2d8 (8, 8) + 3 = 19", 19] and HealTo.highest("1d4-1")[1] == 3 and HealTo.highest("70") == ["70", 70], HealTo.highest("2d8 + 3"))
 	ok("Disciple of Life in the words and the total", HealTo.with_life(["1d8 (5) + 3 = 8", 8], 3) == ["1d8 (5) + 3 + 3 (Disciple of Life) = 11", 11] and HealTo.with_life(["x = 8", 8], 0) == ["x = 8", 8], HealTo.with_life(["1d8 (5) + 3 = 8", 8], 3))
 
@@ -135,6 +141,126 @@ func _starts() -> void:
 	b.resources[0].used = 4
 	ok("…then again", left.call(b) == 4)
 	ok("2014's doesn't", left.call(_barb(15, "2014", ["Persistent Rage"], 4)) == 0)
+
+# What the maker gives by itself, beside the books.
+func _tables() -> void:
+	ok("2014 Life's domain spells (SRD 5.1 page 17)", Maker.data("2014").sub_spells.Life.at == {"1": ["Bless", "Cure Wounds"], "3": ["Lesser Restoration", "Spiritual Weapon"],
+		"5": ["Beacon of Hope", "Revivify"], "7": ["Death Ward", "Guardian of Faith"], "9": ["Mass Cure Wounds", "Raise Dead"]})
+	ok("2024 Life's (SRD 5.2 page 40)", Maker.data("2024").sub_spells["Life Domain"].at == {"3": ["Aid", "Bless", "Cure Wounds", "Lesser Restoration"],
+		"5": ["Mass Healing Word", "Revivify"], "7": ["Aura of Life", "Death Ward"], "9": ["Greater Restoration", "Mass Cure Wounds"]})
+	ok("2014 Life: heavy armor", Maker.class_mods("2014", "Cleric", "Life", 1).any(func(m): return m.type == "proficiency" and m.subType == "heavy-armor"))
+	ok("Danger Sense at 2, both years", ["2014", "2024"].all(func(y): return Maker.class_mods(y, "Barbarian", "", 2).any(func(m): return m.type == "advantage" and m.subType == "dexterity-saving-throws")))
+	var left := []
+	for y in ["2014", "2024"]:
+		for w in [["Barbarian", "Rage", 3, "long"], ["Cleric", "Channel Divinity", 3, "long" if y == "2024" else "short"]]:
+			var c := hero(w[0], 6, [], y, {"features": feats([w[1]]), "resources": [{"name": w[1], "max": w[2], "used": 3, "reset": w[3]}]})
+			Play.short_rest(c)
+			left.append(int(w[2]) - int(c.resources[0].used))
+	ok("a short rest: 2014 no Rage, every Channel Divinity; 2024 one of each", left == [0, 3, 1, 1], left)
+
+# 2024's Blessed Strikes: the maker's question at level 7, and Potent Spellcasting on cleric cantrips.
+func _blessed() -> void:
+	var made := func(order: String, pick: Array) -> Dictionary:
+		var c: Dictionary = Maker.make({"year": "2024", "class": "Cleric", "picks": {"order": [order]}})
+		for i in 6:
+			Maker.level(c, {"class": "Cleric", "picks": {"blessed": pick} if i == 5 and pick.size() else {}})
+		return c
+	var has := func(c: Dictionary, n: String) -> bool: return c.features.any(func(f): return str(f.name) == "Blessed Strikes: " + n)
+	var flame := func(c: Dictionary) -> int:
+		for x in Rules.compute(c).spells:
+			if x.name == "Sacred Flame":
+				return int(x.computed.damage.bonus)
+		return -99
+	var six: Dictionary = Maker.make({"year": "2024", "class": "Cleric"})
+	for i in 5:
+		Maker.level(six, {"class": "Cleric"})
+	ok("asked at level 7, not at 6", Maker.asks(six, 0, 7).any(func(a): return a.key == "blessed" and a.from.size() == 2) and not Maker.asks(six, 0, 6).any(func(a): return a.key == "blessed"))
+	var p: Dictionary = made.call("Protector", [])
+	var th: Dictionary = made.call("Thaumaturge", [])
+	ok("the app's: by the Divine Order", has.call(p, "Divine Strike") and has.call(th, "Potent Spellcasting") and ClassPlay.blessed(p) == "strike" and ClassPlay.blessed(th) == "potent", [p.features.map(func(f): return f.name)])
+	var q: Dictionary = made.call("Protector", ["Potent Spellcasting"])
+	ok("or the player's", has.call(q, "Potent Spellcasting") and not has.call(q, "Divine Strike"))
+	var wis := int(Rules.compute(q).abilities.wis.mod)
+	ok("Potent Spellcasting: WIS on Sacred Flame, not with Divine Strike", wis > 0 and flame.call(q) == wis and flame.call(p) == 0, [wis, flame.call(q), flame.call(p)])
+	ok("…a cleric's cantrips only", not ClassPlay.potent(q, {"name": "Fire Bolt", "level": 0, "source": "Wizard"}) and not ClassPlay.potent(q, {"name": "Guiding Bolt", "level": 1, "source": "Cleric"}) \
+		and ClassPlay.potent(q, {"name": "Sacred Flame", "level": 0, "source": "Magic Initiate"}))
+	ok("…not by a druid's Elemental Fury", ClassPlay.blessed({"rules": "2024", "features": [{"name": "Elemental Fury: Potent Spellcasting"}]}) == "")
+
+# 2024's Font of Inspiration: a slot for one use.
+func _font() -> void:
+	var bard := func(y: String, used: int, slots: Array, pact = null) -> Dictionary:
+		var c := hero("Bard", 5, [], y, {"features": feats(["Bardic Inspiration", "Font of Inspiration"]), "resources": [{"name": "Bardic Inspiration", "max": 4, "used": used, "reset": "short"}]})
+		c["spellSlots"] = {"standard": slots}
+		if pact != null:
+			c.spellSlots["pact"] = pact
+		return c
+	var b: Dictionary = bard.call("2024", 4, [{"level": 1, "max": 4, "used": 4}, {"level": 2, "max": 3, "used": 1}])
+	var row := func(c: Dictionary) -> Dictionary: return Bonus.options(c, Rules.compute(c)).filter(func(e): return e.name == "Bardic Inspiration")[0]
+	ok("Font of Inspiration: on the row, with the lowest slot left", row.call(b).btns == ["Use", "+1 for a level 2 slot"] and row.call(b).ok, row.call(b))
+	var said := ClassPlay.font_go(b)
+	ok("…the slot for one use", int(b.resources[0].used) == 3 and int(b.spellSlots.standard[1].used) == 2 and said.contains("1 use of"), [said, b.resources, b.spellSlots])
+	ok("not with every use there, no slot, or in 2014", ClassPlay.font(bard.call("2024", 0, [{"level": 1, "max": 4, "used": 0}])).is_empty() and ClassPlay.font(bard.call("2024", 2, [{"level": 1, "max": 4, "used": 4}])).is_empty() \
+		and ClassPlay.font(bard.call("2014", 2, [{"level": 1, "max": 4, "used": 0}])).is_empty() and row.call(bard.call("2014", 2, [{"level": 1, "max": 4, "used": 0}])).btns == ["Use"])
+	ok("a pact slot by its own level", ClassPlay.font(bard.call("2024", 2, [{"level": 2, "max": 3, "used": 0}], {"level": 1, "max": 1, "used": 0})).slot == "pact")
+
+# 2014's Song of Rest: the die by level, the table's best, and the short rest's window.
+func _song() -> void:
+	var bard := func(lv: int, names: Array) -> int: return ClassPlay.song(hero("Bard", lv, [], "2014", {"features": feats(names)}))
+	ok("Song of Rest: d6, d8 at 9, d10 at 13, d12 at 17", [2, 8, 9, 13, 17].map(func(lv): return bard.call(lv, ["Song of Rest (d6)"])) == [6, 6, 8, 10, 12] and bard.call(5, []) == 0)
+	var net = Net.get_net(self)
+	var me := hero("Fighter", 5, [], "2014", {"identity": {"name": "Eri", "size": "Medium"}})
+	table_of(net, me)
+	net.lock_off = true
+	net.fight = {}
+	net.role = "guest"
+	var list := [{"name": "Eri", "id": net.my_id(), "song": 12}, {"name": "Bram", "id": "d2", "song": 6}, {"name": "Lute", "id": "d3", "song": 10, "away": true}, {"name": "Odd", "id": "d4", "song": 20}]
+	net._guest_players = list
+	ok("the best of the bards at the table now", net.song_here() == {"die": 6, "from": "Bram"}, net.song_here())
+	Play.damage(me, 20)
+	var sh = load("res://ui/sheet.gd").new().setup(me)
+	root.add_child(sh)
+	await _frames()
+	var st := {"n": 1, "die": 10, "rolls": [], "hp": 0}
+	sh.roll_hit_dice_app(st)
+	ok("one die more with the Hit Dice, by its bard's name", st.get("song") is Dictionary and int(st.song.n) in range(1, 7) and st.song.from == "Bram", st)
+	var first := int(st.song.n)
+	st.song["kept"] = true
+	st.n = 1
+	sh.roll_hit_dice_app(st)
+	ok("…once a rest", st.rolls.size() == 2 and st.song.has("kept"))
+	st.rolls = st.rolls.slice(0, 1)
+	var hp0 := int(Rules.compute(me).hitPoints.current)
+	var box := VBoxContainer.new()
+	sh.add_child(box)
+	sh._hd_fill(box, st, box)
+	ok("…in the rest's total", int(st.hp) == int(st.rolls[0].hp) + first and _texts(box).any(func(x): return x.begins_with("Song of Rest (Bram): 1d6")), [st, _texts(box)])
+	sh._finish_short_rest(st)
+	ok("…and healed", int(Rules.compute(me).hitPoints.current) == hp0 + int(st.hp), [hp0, st.hp, Rules.compute(me).hitPoints.current])
+	net.role = "host"
+	net.ch = hero("Bard", 9, [], "2014", {"features": feats(["Song of Rest (d8)"]), "identity": {"name": "Lute", "size": "Medium"}})
+	net._sent_me = net._me_now()
+	net.peers = {7: {"state": "in", "char": "Bram", "name": "phone", "device": "d2", "frame": "", "ds": "", "de": -1, "out": PackedByteArray()}}
+	net._host_message(7, {"t": "me", "song": 10, "worn": []})
+	ok("the table tells everyone each bard's die", net.players().map(func(x): return int(x.get("song", 0))) == [8, 10], net.players())
+	net.peers = {}
+	net._sent_me = {}
+	net.ch = me
+	net.role = "guest"
+	net._guest_players = []
+	st = {"n": 1, "die": 10, "rolls": [], "hp": 0}
+	sh.roll_hit_dice_app(st)
+	ok("no bard: nothing", not st.has("song"))
+	sh.queue_free()
+	net.lock_off = false
+	await _frames()
+
+func _texts(n: Node) -> Array:
+	var got := []
+	if n is Label:
+		got.append(n.text)
+	for c in n.get_children():
+		got += _texts(c)
+	return got
 
 func _player_side() -> void:
 	# Divine Strike by the year, level and choice.

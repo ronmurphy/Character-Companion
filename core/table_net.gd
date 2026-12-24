@@ -6535,7 +6535,8 @@ static func _remember(device: String, who: String) -> void:
 func _me_now() -> Dictionary:
 	var pp: String = load("res://core/portraits.gd").path_for(str(ch.get("id", "")))
 	return {"frame": my_frame(ch), "pic_at": FileAccess.get_modified_time(pp) if FileAccess.file_exists(pp) else 0, "ds": my_down(), "de": _died_e() if not ch.is_empty() and not is_dm_profile(ch) else -1,
-		"aura": [] if ch.is_empty() or is_dm_profile(ch) else Eff.aura_of(ch), "worn": worn_of(ch)}
+		"aura": [] if ch.is_empty() or is_dm_profile(ch) else Eff.aura_of(ch), "worn": worn_of(ch),
+		"song": 0 if ch.is_empty() or is_dm_profile(ch) else load("res://core/class_play.gd").song(ch)}
 
 # What a character wears and holds, by name, for the night's record (core/play_history.gd; the user,
 # 2026-12-24: "we may need to know if a player changes equipment"): the comic draws them with it.
@@ -6646,9 +6647,10 @@ func _check_me() -> void:
 		return  # (not let in yet, or getting back in: told once there)
 	var pic_changed: bool = me.get("pic_at") != _sent_me.get("pic_at")
 	var worn_was = _sent_me.get("worn", [])
+	var song_was := int(_sent_me.get("song", 0))
 	_sent_me = me
 	if role == "guest" and _tcp != null and status.begins_with("At "):
-		var m := {"t": "me", "frame": me.frame, "ds": me.ds, "de": me.de, "aura": me.aura, "worn": me.worn}
+		var m := {"t": "me", "frame": me.frame, "ds": me.ds, "de": me.de, "aura": me.aura, "worn": me.worn, "song": me.song}
 		if pic_changed:
 			m["pic"] = my_pic(ch)
 		_queue(_out, m)
@@ -6667,7 +6669,7 @@ func _check_me() -> void:
 				_set_down(tk, str(me.ds), int(me.de))
 				_set_aura(tk, me.aura)
 		_send_tokens()
-		if me.worn != worn_was:
+		if me.worn != worn_was or int(me.song) != song_was:
 			_send_players()
 			changed.emit()
 		map_changed.emit()
@@ -6678,6 +6680,16 @@ static func _set_aura(tk: Dictionary, a) -> void:
 		tk["aura"] = [clampi(int(U.num(a[0])), 1, 10), 30 if int(U.num(a[1])) >= 30 else 10]
 	else:
 		tk.erase("aura")
+
+# The Song of Rest (core/class_play.gd song) this character hears on a short rest: the largest die among the
+# bards at the table now, their own too: {die, from}, {} with none. One die: "an extra 1d6" (SRD 5.1).
+func song_here() -> Dictionary:
+	var best := {}
+	for pl in players() if role != "" else []:
+		var d: int = 0 if not (pl is Dictionary) or pl.get("away", false) or str(pl.get("id", "")) == my_id() else load("res://core/class_play.gd").song_die(pl.get("song"))
+		if d > int(best.get("die", 0)):
+			best = {"die": d, "from": str(pl.get("name", "A bard")).left(40)}
+	return best
 
 # A player's portrait for their token (device id), or null.
 func pic_texture(device: String) -> Texture2D:
@@ -7134,12 +7146,14 @@ func _send_players() -> void:
 func players() -> Array:
 	if role == "guest":
 		return _guest_players
-	var list := [{"name": char_name(ch), "device": device_name(), "host": true, "id": my_id(), "worn": _sent_me.get("worn", [])}]
+	var list := [{"name": char_name(ch), "device": device_name(), "host": true, "id": my_id(), "worn": _sent_me.get("worn", []), "song": int(_sent_me.get("song", 0))}]
 	for id in peers:
 		if peers[id].state == "in":
 			list.append({"name": str(peers[id].char), "device": str(peers[id].name), "away": peers[id].get("away", false), "id": str(peers[id].device)})
 			if peers[id].has("worn"):
 				list[-1]["worn"] = peers[id].worn
+			if int(peers[id].get("song", 0)) > 0:
+				list[-1]["song"] = int(peers[id].song)
 	for d in away:
 		list.append({"name": str(away[d].char), "device": str(away[d].name), "away": true, "id": d})
 	var who := dm_device()
@@ -7387,8 +7401,10 @@ func _host_message(id: int, m: Dictionary) -> void:
 			p.ds = str(m.get("ds", "")).substr(0, 10)
 			p.de = int(U.num(m.get("de", -1)))
 			var wears := clean_worn(m.get("worn"))
-			if wears != p.get("worn", []):
+			var sings: int = load("res://core/class_play.gd").song_die(m.get("song"))
+			if wears != p.get("worn", []) or sings != int(p.get("song", 0)):
 				p["worn"] = wears
+				p["song"] = sings
 				_send_players()
 				changed.emit()
 			for tk in host_rec().get("tokens", []):

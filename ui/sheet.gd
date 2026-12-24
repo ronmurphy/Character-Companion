@@ -1780,6 +1780,8 @@ func _trackers_card() -> Control:
 		col.add_child(K.L("%d of %d%s" % [left, tr.max, (" · " + reset) if reset != "" else ""], t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
 		if tr.kind == "resource" and LayHands.is_name(str(tr.name)):
 			col.add_child(K.HB(0, [_hands_chip()]))
+		elif tr.kind == "resource" and str(tr.name) == "Bardic Inspiration" and not ClassPlay.font(ch).is_empty():
+			col.add_child(K.HB(0, [_font_chip()]))
 		g.add_child(_hl(K.expand(col), [str(tr.name)]))
 	return K.P(t.card, g, [14, 10, 10, 10])
 
@@ -1793,6 +1795,18 @@ func _hands_chip() -> Control:
 			if tu.has_method("lay_hands"):
 				tu.lay_hands()
 				return)
+	return b
+
+# 2024's Font of Inspiration, under Bardic Inspiration's circles while one is spent and a slot is left.
+func _font_chip() -> Control:
+	var b := K.P(t.roll_btn, K.L("+1 for a slot", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 5, 12, 5])
+	b.name = "FontUse"
+	b.tooltip_text = "Font of Inspiration: a level %d slot for one use" % int(ClassPlay.font(ch).level)
+	K.on_tap(b, func():
+		var said := ClassPlay.font_go(ch)
+		if said != "":
+			_changed()
+			_toast("Font of Inspiration", [[said, t.text]], ""))
 	return b
 
 # Tap a pip: tapping a filled one spends down to it, an empty one gets back up to it.
@@ -3986,6 +4000,7 @@ func _hd_fill(v: VBoxContainer, st: Dictionary, holder: Control) -> void:
 			got += Play.hit_die_hp(ch, int(x.strip_edges()))
 		st.rolls.append({"die": int(st.die), "n": int(st.n), "text": str(r.text), "hp": got})
 		st.n = 0
+		_song_roll(st)
 		_hand.then(func():
 			if is_instance_valid(holder):
 				again.call()))
@@ -4002,6 +4017,7 @@ func _hd_fill(v: VBoxContainer, st: Dictionary, holder: Control) -> void:
 			return
 		st.rolls.append({"die": int(st.die), "n": n, "text": "%dd%d (your dice: %d)" % [n, int(st.die), int(r.n)], "hp": Play.hit_dice_hp(ch, int(r.n), n)})
 		st.n = 0
+		await _song_roll(st, true)
 		if is_instance_valid(holder):
 			again.call())
 	own.name = "HdOwn"
@@ -4016,6 +4032,11 @@ func _hd_fill(v: VBoxContainer, st: Dictionary, holder: Control) -> void:
 	for r in st.rolls:
 		total += int(r.hp)
 		v.add_child(K.L("%s %s %s = %d HP" % [str(r.text), "+" if con >= 0 else "−", ("%d × %d" % [absi(con), int(r.n)]) if int(r.n) > 1 else str(absi(con)), int(r.hp)], t.fb, 14, t.success, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if st.get("song") is Dictionary:
+		total += int(st.song.n)
+		v.add_child(K.L("%s: %s HP" % [_song_name(st.song), str(st.song.text)], t.fb, 14, t.success, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	elif st.rolls.is_empty() and not _song().is_empty():
+		v.add_child(_small("%s: spend a Hit Die and you get 1d%d more." % [_song_name(_song()), int(_song().die)]))
 	st.hp = total
 	if left <= 0 and st.rolls.is_empty() and int(st.die) > 0:
 		v.add_child(_small("No Hit Dice left: a long rest brings %s of them back." % ("all" if _rules() == "2024" else "half")))
@@ -4028,6 +4049,32 @@ func _hd_fill(v: VBoxContainer, st: Dictionary, holder: Control) -> void:
 	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(go)
 
+# A 2014 bard's Song of Rest for this rest (core/class_play.gd song): this character's own, or the best at the
+# table: {die, from ("": their own)}, or {}.
+func _song() -> Dictionary:
+	var net = _table()
+	var best: Dictionary = net.song_here() if net != null else {}
+	var own := ClassPlay.song(ch)
+	return {"die": own, "from": ""} if own > 0 and own >= int(best.get("die", 0)) else best
+
+func _song_name(x: Dictionary) -> String:
+	return "Song of Rest" + (" (%s)" % str(x.from) if str(x.from) != "" else "")
+
+# Its one die, with the first Hit Dice rolled (own: they rolled real ones, so the pad asks for this one too).
+func _song_roll(st: Dictionary, own := false) -> void:
+	var x := _song()
+	if x.is_empty() or st.get("song") is Dictionary:
+		return
+	var expr := "1d%d" % int(x.die)
+	if own:
+		var got: Dictionary = await RollPad.ask(get_tree(), t, _song_name(x), expr, 0)
+		if got.has("n"):
+			st["song"] = x.merged({"n": int(got.n), "text": "%s (your die) = %d" % [expr, int(got.n)]})
+			return
+	var r: Dictionary = Play.roll(expr)  # (the pad closed: the app rolls it, so nobody misses it)
+	Play.take_dice()  # not thrown with the Hit Dice, whose sum it isn't in
+	st["song"] = x.merged({"n": int(r.total), "text": "%s = %d" % [str(r.text), int(r.total)]})
+
 # "Roll it for me" from the dice pad: the app's dice for the count picked.
 func roll_hit_dice_app(st: Dictionary) -> void:
 	var r: Dictionary = Play.roll("%dd%d" % [int(st.n), int(st.die)])
@@ -4036,6 +4083,7 @@ func roll_hit_dice_app(st: Dictionary) -> void:
 		got += Play.hit_die_hp(ch, int(x.strip_edges()))
 	st.rolls.append({"die": int(st.die), "n": int(st.n), "text": str(r.text), "hp": got})
 	st.n = 0
+	_song_roll(st)
 
 # In a fight there's no rest: a message says why (core/play.gd NO_REST). Also when the menu was
 # opened before the fight began.
@@ -4104,8 +4152,8 @@ func _finish_short_rest(st: Dictionary) -> void:
 	var lines := []
 	if int(st.hp) > 0:
 		var net = _table()
-		var g: Dictionary = HealTo.give(net, ch, {"kind": "me"}, int(st.hp), "Hit Dice (short rest)")
-		lines.append(["%d Hit %s: +%d HP" % [spent, "Die" if spent == 1 else "Dice", int(g.get("healed", st.hp))], t.success])
+		var g: Dictionary = HealTo.give(net, ch, {"kind": "me"}, int(st.hp), "Hit Dice%s (short rest)" % (" and Song of Rest" if st.get("song") is Dictionary else ""))
+		lines.append(["%d Hit %s%s: +%d HP" % [spent, "Die" if spent == 1 else "Dice", " and %s" % _song_name(st.song) if st.get("song") is Dictionary else "", int(g.get("healed", st.hp))], t.success])
 		lines.append([str(g.get("line", "")), t.text])
 	var regained: Array = Play.short_rest(ch)
 	_rest_done(false)

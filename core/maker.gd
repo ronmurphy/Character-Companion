@@ -1027,9 +1027,13 @@ const ORDERS := {
 	"Druid": {"Warden": "Trained for battle, you gain proficiency with Martial weapons and training with Medium armor.",
 		"Magician": "You know one extra cantrip from the Druid spell list. In addition, your mystical connection to nature gives you a bonus to your Intelligence (Arcana or Nature) checks. The bonus equals your Wisdom modifier (minimum bonus of +1)."}}
 const ORDER_NAME := {"Cleric": "Divine Order", "Druid": "Primal Order"}
+# SRD 5.2's Blessed Strikes (Cleric 7), one of the two; core/class_play.gd puts them in play.
+const BLESSED := {
+	"Divine Strike": "Once on each of your turns when you hit a creature with an attack roll using a weapon, you can cause the target to take an extra 1d8 Necrotic or Radiant damage (your choice). At level 14, 2d8.",
+	"Potent Spellcasting": "Add your Wisdom modifier to the damage you deal with any Cleric cantrip. At level 14, when you deal damage to a creature with one, you can also give yourself or another creature within 60 feet Temporary Hit Points equal to twice your Wisdom modifier."}
 # The keys there are. The second line's follow another's pick: a pact's or a style's spells, the cantrip an
 # invocation is for, a feat.
-const PICKS := ["expertise", "style", "order", "pact", "invocations", "metamagic", "skills", "tongues", "affinity",
+const PICKS := ["expertise", "style", "order", "blessed", "pact", "invocations", "metamagic", "skills", "tongues", "affinity",
 	"tome", "tome_rituals", "warrior", "for_agonizing", "for_spear", "for_repelling", "lessons", "lesson_skills", "feat_skills"]
 
 # What classes[ci]'s level `to` lets the player choose: [{key, title, n, from: [{id, name, text}], pick: the
@@ -1071,6 +1075,9 @@ static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Arra
 		ask.call("style", "Another fighting style" if second else "Your fighting style", 1, free.map(func(k): return {"id": k, "name": k, "text": str(all[k])}), [_second_style(ch, cn) if second else _style_pick(ch, cn)])
 	if y == "2024" and to == 1 and ORDERS.has(cn):
 		ask.call("order", "Your %s" % str(ORDER_NAME[cn]).to_lower(), 1, ORDERS[cn].keys().map(func(k): return {"id": k, "name": k, "text": ORDERS[cn][k]}), ORDERS[cn].keys())
+	if y == "2024" and cn == "Cleric" and to == 7:  # the app's: the one that goes with their Divine Order
+		var strikes: Array = ["Potent Spellcasting", "Divine Strike"] if U.ag(ch, "features").any(func(f): return str(f.name).contains("Thaumaturge")) else BLESSED.keys()
+		ask.call("blessed", "Your blessed strikes", 1, BLESSED.keys().map(func(k): return {"id": k, "name": k, "text": BLESSED[k]}), strikes)
 	if y == "2014" and cn == "Warlock" and to == 3:
 		ask.call("pact", "Your pact boon", 1, _listed(data(y).pacts, data(y).pacts.keys()), data(y).pacts.keys())
 	for o in [["Warlock", "invocations", "Eldritch invocations"], ["Sorcerer", "metamagic", "Metamagic options"]]:
@@ -1222,6 +1229,8 @@ static func _choose(ch: Dictionary, rec: Dictionary, a: Dictionary, ids: Array, 
 					_put(ch, rec, "modifiers", {"type": "proficiency", "subType": s}, id)
 				for s in {"Thaumaturge": ["arcana", "religion"], "Magician": ["arcana", "nature"]}.get(id, []):
 					_put(ch, rec, "modifiers", {"type": "bonus", "subType": s, "value": 0, "ability": "wis", "least": 1}, id)
+			"blessed":
+				_put(ch, rec, "features", {"name": "Blessed Strikes: %s" % id}, "Cleric 7", text)
 			"metamagic":
 				_put(ch, rec, "features", {"name": id, "kind": "option"}, "Metamagic", text)
 			"pact":

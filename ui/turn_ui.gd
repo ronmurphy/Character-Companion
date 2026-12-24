@@ -3066,6 +3066,12 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 		var u: Dictionary = e.get("uses", {})
 		var back: String = {"short": "a short or long rest brings", "long": "a long rest brings"}.get(str(u.get("reset", "")), "a rest brings")
 		_bonus_toast(str(e.name), "None left: %s %s back." % [back, "them" if int(u.get("max", 1)) > 1 else "it"])
+	if str(e.name) == "Bardic Inspiration" and b != "Use":  # Font of Inspiration: no action, so the list stays
+		var got: String = load("res://core/class_play.gd").font_go(ch)
+		_bonus_saved()
+		_bonus_list()
+		_bonus_toast("Font of Inspiration", got if got != "" else "No slot left, or no use to get back.")
+		return
 	match str(e.kind):
 		"spell":
 			_close_pop()

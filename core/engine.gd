@@ -10,6 +10,7 @@ const ItemRules := preload("res://core/item_rules.gd")
 const Mastery := preload("res://core/mastery.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
+const ClassPlay := preload("res://core/class_play.gd")
 
 const ABILS := ["str", "dex", "con", "int", "wis", "cha"]
 const FULL := {"str": "strength", "dex": "dexterity", "con": "constitution", "int": "intelligence", "wis": "wisdom", "cha": "charisma"}
@@ -651,6 +652,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 			var bonus := 0.0
 			for m in x.find(U.slug(s.name), "bonus-damage"):
 				bonus += x.mval(m)
+			if ClassPlay.potent(ch, s):
+				bonus += int(abilities.wis.mod)
 			# A bonus to a spell's damage of one type (Radiant Soul: radiant or fire, +CHA), written by
 			# the wizard's fill-in (core/fill_in.gd) as bonus / spell-damage-<type>.
 			# "one target" (Radiant Soul's rule): left off an area spell, whose one roll hits them all.

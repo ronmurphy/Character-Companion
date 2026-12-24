@@ -43,3 +43,9 @@ Look here before reporting or changing one of these. A choice stands until the o
   use up the turn's one.
 - **2024 goliath's gifts on a critical hit:** Fire's Burn and Frost's Chill are part of the attack's damage dice, so
   they're doubled, as Sneak Attack and Divine Smite are.
+- **2024 Blessed Strikes, on a sheet that doesn't say which:** a Thaumaturge has Potent Spellcasting, any other
+  cleric Divine Strike. The app's own level-up asks, with the same pick lit.
+- **2024 Divine Strike's type:** "Necrotic or Radiant damage (your choice)": the app rolls radiant.
+- **2024 Persistent Rage at initiative:** "you can regain all expended uses of Rage", once a long rest: the app does
+  it when no Rage is left, so it isn't spent on getting one back.
+- **2014 Song of Rest with two bards:** one extra die, the larger ("an extra 1d6").

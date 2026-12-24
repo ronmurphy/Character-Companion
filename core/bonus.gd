@@ -260,6 +260,9 @@ static func _uses(tr: Dictionary) -> Dictionary:
 		return {}
 	return {"key": str(tr.key), "max": int(tr.max), "left": maxi(0, int(tr.max) - int(tr.used)), "reset": str(tr.get("reset", ""))}
 
+# Font of Inspiration's button on Bardic Inspiration's row, with the slot's level (core/class_play.gd font).
+const FONT := "+1 for a level %d slot"
+
 # Quickened Spell's cost (SRD 5.1 and 5.2: "you can spend 2 sorcery points to change the casting time
 # to 1 bonus action for this casting").
 const QUICK_COST := 2
@@ -363,6 +366,10 @@ static func _known(ch: Dictionary, computed: Dictionary, n: String, res: Diction
 			e.ally = true
 			e.only_ally = true
 			e.reach = 60
+			var font: Dictionary = load("res://core/class_play.gd").font(ch)  # 2024: a slot for one use, no action
+			if not font.is_empty():
+				e.btns = ["Use", FONT % int(font.level)]
+				e.ok = true  # (with none left, Use says so)
 			return e
 		"Flurry of Blows", "Patient Defense", "Step of the Wind":
 			var ki := _ki(res)

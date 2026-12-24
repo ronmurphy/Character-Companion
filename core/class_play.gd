@@ -1,18 +1,22 @@
 extends RefCounted
 # What class features add to a roll in play (SRD section 3, 2026-12-24, docs/srd/03-barbarian-bard-cleric.md):
 #   Divine Strike     a cleric's, once on each of your turns: 1d8 more on a weapon's hit, 2d8 at 14.
+#   Potent Spellcasting  a cleric's cantrips deal their Wisdom modifier more (core/engine.gd compute).
 #   Frenzy            2024's Berserker: as many d6 as Rage's damage bonus, once a turn, with Reckless Attack.
 #   Indomitable Might a barbarian 18: a Strength check's total is never under the score (2024: saves too).
-# All three were only words on the sheet. The sheet rolls them (ui/sheet.gd _rider_roll, _d20). A Rage's own
+#   Song of Rest      a 2014 bard's: one die more for each who spends Hit Dice on a short rest.
+#   Font of Inspiration  a 2024 bard's: a spell slot for one use of Bardic Inspiration, no action.
+# All were only words on the sheet. The sheet rolls them (ui/sheet.gd _rider_roll, _d20). A Rage's own
 # (Mindless, Relentless, Persistent) are in core/effects.gd and core/play.gd, the healing in core/heal_to.gd.
 
 const U := preload("res://core/util.gd")
 const Edition := preload("res://core/edition.gd")
 const Effects := preload("res://core/effects.gd")
 
+# (Not a druid's Elemental Fury, which has a Potent Spellcasting too.)
 static func _named(ch: Dictionary, words: String) -> Dictionary:
 	for f in U.ag(ch, "features"):
-		if f is Dictionary and str(f.get("name", "")).contains(words):
+		if f is Dictionary and str(f.get("name", "")).contains(words) and not (str(f.name).begins_with("Elemental Fury") or str(f.get("source", "")).begins_with("Druid")):
 			return f
 	return {}
 
@@ -43,6 +47,13 @@ static func divine_strike(ch: Dictionary, a: Dictionary) -> Dictionary:
 			typ = m.get_string(1).to_lower()
 	return {"dice": "2d8" if Effects.class_level(ch, "Cleric") >= 14 else "1d8", "type": typ}
 
+# Potent Spellcasting: "Add your Wisdom modifier to the damage you deal with any Cleric cantrip" (SRD 5.2; 2014's
+# domains have the same words). Is this spell one: a cantrip of the cleric's, or on the Cleric list?
+static func potent(ch: Dictionary, sp: Dictionary) -> bool:
+	if int(U.num(sp.get("level"))) != 0 or sp.get("item") is Dictionary or blessed(ch) != "potent":
+		return false
+	return str(sp.get("source", "")) == "Cleric" or "Cleric" in U.ag(load("res://core/srd_spells.gd").find(str(sp.get("name", "")), "2024" if Edition.is_2024(ch) else "2014"), "classes")
+
 # 2024's Frenzy (SRD 5.2, Berserker 3): "If you use Reckless Attack while your Rage is active, you deal extra
 # damage to the first target you hit on your turn with a Strength-based attack": as many d6 as Rage's damage
 # bonus, of the weapon's or Unarmed Strike's type. by_str: this attack uses Strength. The dice, or "".
@@ -58,3 +69,49 @@ static func might(ch: Dictionary, kind: String, ab: String) -> int:
 	if ab != "str" or not (kind == "check" or (kind == "save" and Edition.is_2024(ch))) or not Effects.has_feature(ch, "Indomitable Might"):
 		return 0
 	return int(load("res://core/engine.gd").compute(ch).abilities.str.score)
+
+# Song of Rest (Bard 2, SRD 5.1 only): "If you or any friendly creatures who can hear your performance regain
+# hit points at the end of the short rest by spending one or more Hit Dice, each of those creatures regains an
+# extra 1d6 hit points", 1d8 at 9, 1d10 at 13, 1d12 at 17. This bard's die, 0 for anyone else. The table tells
+# everyone (core/table_net.gd song_here); the short rest rolls it (ui/sheet.gd _hd_fill).
+static func song(ch: Dictionary) -> int:
+	if not U.ag(ch, "features").any(func(f): return f is Dictionary and str(f.get("name", "")).begins_with("Song of Rest")):
+		return 0
+	var lv := Effects.class_level(ch, "Bard")
+	return 12 if lv >= 17 else (10 if lv >= 13 else (8 if lv >= 9 else (6 if lv >= 2 else 0)))
+
+# What another device said its die is: one of the four, else 0.
+static func song_die(x) -> int:
+	return int(U.num(x)) if int(U.num(x)) in [6, 8, 10, 12] else 0
+
+# 2024's Font of Inspiration (Bard 5, SRD 5.2): "you can expend a spell slot (no action required) to regain one
+# expended use of Bardic Inspiration". The slot it would take, the lowest there is (a pact slot before another of
+# its level: a short rest brings it back): {slot, level, res}, {} when no use is spent or no slot is left.
+static func font(ch: Dictionary) -> Dictionary:
+	if not Edition.is_2024(ch) or not Effects.has_feature(ch, "Font of Inspiration"):
+		return {}
+	var res := ""
+	var slot := {}
+	for tr in load("res://core/play.gd").trackers(ch):
+		if str(tr.kind) == "resource" and str(tr.name) == "Bardic Inspiration" and int(tr.used) > 0:
+			res = str(tr.key)
+		elif str(tr.kind) == "slot" and int(tr.used) < int(tr.max):
+			var lv := int(U.num(U.dg(U.dg(ch, "spellSlots"), "pact").get("level"))) if str(tr.key) == "pact" else str(tr.key).get_slice(":", 1).to_int()
+			if slot.is_empty() or lv < int(slot.level):
+				slot = {"slot": str(tr.key), "level": lv}
+	return slot.merged({"res": res}) if res != "" and not slot.is_empty() else {}
+
+# Does it: what happened, in words, "" when it can't.
+static func font_go(ch: Dictionary) -> String:
+	var f := font(ch)
+	if f.is_empty():
+		return ""
+	var Play = load("res://core/play.gd")
+	var left := 0
+	for tr in Play.trackers(ch):
+		if str(tr.key) == str(f.slot):
+			Play.set_used(ch, str(tr.key), int(tr.used) + 1)
+		elif str(tr.key) == str(f.res):
+			Play.set_used(ch, str(tr.key), int(tr.used) - 1)
+			left = int(tr.max) - int(tr.used) + 1
+	return "A level %d slot spent: %d use%s of Bardic Inspiration ready. It takes no action." % [int(f.level), left, "" if left == 1 else "s"]
