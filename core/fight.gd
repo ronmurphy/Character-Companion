@@ -14,6 +14,7 @@
 extends RefCounted
 
 const Monsters := preload("res://core/monsters.gd")
+const Bodies := preload("res://core/bodies.gd")
 const Walls := preload("res://core/walls.gd")
 const U := preload("res://core/util.gd")
 const ROUND_SECS := 6  # a round of the game clock (core/clock.gd)
@@ -200,7 +201,7 @@ static func start(tokens: Array, host_dev: String, ids: Array = [], area := {}, 
 		f["out"] = out.map(func(x): return str(x))
 	for tk in tokens:
 		if tk is Dictionary and str(tk.get("id", "")) != "" and not tk.has("of"):  # a player's summoned weapon: no turn of its own
-			if keep.is_empty() or keep.has(str(tk.id)):
+			if (keep.is_empty() or keep.has(str(tk.id))) and not Bodies.fallen(tk):  # one that fell before: its XP counted then
 				var e := entry_for(tk, host_dev, str(surp.get(str(tk.id), "")), kinds)
 				if not area.is_empty() and inside.is_valid() and inside.call(tk):
 					e["inside"] = true
@@ -264,6 +265,8 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside
 				var back := _came_back(f, str(tk.id))
 				if not back.is_empty():
 					_insert(f, back)
+				elif Bodies.fallen(tk):
+					continue  # dead since an earlier fight (its loot bag may lie in this room): not in this one
 				else:
 					var ne := entry_for(tk, host_dev, "", kinds)
 					if str(ne.get("pack", "")) == ALL:

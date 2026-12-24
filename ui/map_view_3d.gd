@@ -14,6 +14,7 @@ const AttackFx := preload("res://ui/fx/attack_fx.gd")
 const Area := preload("res://core/area.gd")
 const Walls := preload("res://core/walls.gd")
 const Monsters := preload("res://core/monsters.gd")
+const Bodies := preload("res://core/bodies.gd")
 const Fight := preload("res://core/fight.gd")
 const MapMenu := preload("res://ui/map_menu.gd")
 const DoorCard := preload("res://ui/door_card.gd")
@@ -2577,6 +2578,9 @@ func _sync_tokens(rec: Dictionary, toks: Array) -> void:
 		if i != _drag_token and not mv._swings.is_empty():
 			mid += AttackFx.offset(mv._swings, str(tk.get("id", "")))
 
+		if mv._body(i) == "bag":
+			_sync_bag(tkey, i, tk, mid, mv._unseen(i) and i != _drag_token)
+			continue
 		var is_mon: bool = mv._is_monster(tk)
 		var pdown: String = "" if is_mon else mv._player_down(tk)
 		var is_dead := (is_mon and tk.has("hp") and int(tk.hp) <= 0) or pdown == "dead"
@@ -2595,7 +2599,7 @@ func _sync_tokens(rec: Dictionary, toks: Array) -> void:
 		var col := Color(str(tk.get("color", mv.COLORS[0])))
 		if is_down:
 			col = Color(0.45, 0.45, 0.48)
-		var rim_col: Color = mv.t.accent if (is_sel or is_turn) else (col if pic != null else Color(0.95, 0.95, 0.98))
+		var rim_col: Color = mv.t.accent if (is_sel or is_turn) else mv.DEAD_RED if is_dead else (col if pic != null else Color(0.95, 0.95, 0.98))
 		var hp_ratio := _token_hp_ratio(tk, net)
 		var torch_k := Walls.token_light(tk)
 
@@ -2622,6 +2626,73 @@ func _sync_tokens(rec: Dictionary, toks: Array) -> void:
 			if is_instance_valid(_token_nodes[k].get("root")):
 				_token_nodes[k].root.queue_free()
 			_token_nodes.erase(k)
+
+# A dead enemy's loot bag (core/bodies.gd): a small sack on the floor, a gold tie round its neck.
+func _sync_bag(tkey: String, i: int, tk: Dictionary, mid: Vector2, dim: bool) -> void:
+	var picked: bool = i == mv._sel or i == _drag_token
+	var sig := ["bag", picked, dim]
+	var entry: Dictionary = _token_nodes.get(tkey, {})
+	if entry.is_empty() or not is_instance_valid(entry.get("root")) or entry.get("sig") != sig:
+		if is_instance_valid(entry.get("root")):
+			entry.root.queue_free()
+		entry = {"root": _build_bag_3d(picked, 0.58 if dim else 1.0), "sig": sig}
+		_tokens_root.add_child(entry.root)
+		_token_nodes[tkey] = entry
+	entry["idx"] = i
+	entry.root.position = Vector3(mid.x, 0.0, mid.y)
+
+func _build_bag_3d(picked: bool, fade: float) -> Node3D:
+	var root_n := Node3D.new()
+	root_n.name = "LootBag"
+	var seg := 12 if _is_mobile() else 24
+	var part := func(mesh: PrimitiveMesh, col: Color, y: float, grow: Vector3, glow := 0.0) -> void:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(col, fade)
+		m.roughness = 0.8
+		if glow > 0.0:
+			m.emission_enabled = true
+			m.emission = col * glow
+		if fade < 0.99:
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = m
+		mi.position.y = y
+		mi.scale = grow
+		if _is_mobile():
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root_n.add_child(mi)
+	var floor_m := CylinderMesh.new()  # its shadow, and a gold ring so it's found on a dark floor
+	floor_m.top_radius = 0.27
+	floor_m.bottom_radius = 0.27
+	floor_m.height = 0.01
+	floor_m.radial_segments = seg
+	part.call(floor_m, Color(0.05, 0.05, 0.06), 0.012, Vector3.ONE)
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.25
+	ring.outer_radius = 0.29 if not picked else 0.33
+	ring.rings = seg
+	ring.ring_segments = 6
+	part.call(ring, mv.t.accent if picked else mv.BAG_GOLD, 0.02, Vector3(1, 0.5, 1), 0.5)
+	var body := SphereMesh.new()
+	body.radius = 0.2
+	body.height = 0.4
+	body.radial_segments = seg
+	body.rings = seg / 2
+	part.call(body, Color(0.62, 0.45, 0.24), 0.16, Vector3(1.0, 0.82, 1.0), 0.12)
+	var top := CylinderMesh.new()
+	top.bottom_radius = 0.06
+	top.top_radius = 0.12
+	top.height = 0.1
+	top.radial_segments = seg
+	part.call(top, Color(0.68, 0.5, 0.28), 0.37, Vector3.ONE, 0.12)
+	var tie := TorusMesh.new()
+	tie.inner_radius = 0.045
+	tie.outer_radius = 0.09
+	tie.rings = seg
+	tie.ring_segments = 6
+	part.call(tie, mv.BAG_GOLD, 0.32, Vector3.ONE, 0.5)
+	return root_n
 
 func _token_is_prone(tk: Dictionary, net) -> bool:
 	if tk.get("me", false) and not TableNet.is_dm_profile(mv.ch):
@@ -3204,7 +3275,7 @@ static func _get_standee_texture(shape: String, pic: Texture2D, fill_col: Color,
 		img.blend_rect(down_img, full_rect, Vector2i.ZERO)
 	img.blend_rect(keyline_img, full_rect, Vector2i.ZERO)
 
-	var rc := rim_col.darkened(0.52) if is_down else rim_col
+	var rc := rim_col.darkened(0.52) if is_down and not is_dead else rim_col
 	var n_rim := rim_pts.size()
 	var k := 0
 	while k < n_rim:
@@ -3214,7 +3285,7 @@ static func _get_standee_texture(shape: String, pic: Texture2D, fill_col: Color,
 	if src == null:
 		_stamp_initials_on_image(img, initials, Vector2(tw * 0.5, th * 0.47), fill_col)
 	if is_dead:
-		_stamp_skull_on_image(img, Vector2(tw * 0.5, th * 0.48), tw * 0.21)
+		_stamp_skull_on_image(img, Vector2(tw * 0.5, th * 0.46), tw * 0.36)
 
 	img.generate_mipmaps()
 	var out := ImageTexture.create_from_image(img)
@@ -3257,7 +3328,7 @@ static func _get_disc_texture(pic: Texture2D, fill_col: Color, initials: String,
 	if src == null:
 		_stamp_initials_on_image(img, initials, Vector2(sz * 0.5, sz * 0.5), fill_col)
 	if is_dead:
-		_stamp_skull_on_image(img, Vector2(sz * 0.5, sz * 0.5), sz * 0.26)
+		_stamp_skull_on_image(img, Vector2(sz * 0.5, sz * 0.5), sz * 0.4)
 
 	img.generate_mipmaps()
 	var out := ImageTexture.create_from_image(img)
@@ -4294,6 +4365,8 @@ func _draw_hud() -> void:
 		if not mv._is_monster(tk) or tk.has("of") or nm == "":
 			others.append(Rect2(base_scr - Vector2(r_px, r_px), Vector2(r_px, r_px) * 2.0))
 			continue
+		if mv._body(i) == "bag":
+			continue
 		var down := tk.has("hp") and int(tk.hp) <= 0
 		if in_fight and not down and mv._opp_reacted(net, tk):
 			nm += " · reaction used"
@@ -4324,7 +4397,7 @@ func _draw_hud() -> void:
 	# 2. Turn-order badges (1, 2, 3...) above tokens in a fight.
 	if in_fight:
 		for i in toks.size():
-			if i == fps_hide or bench.has(i) or mv._fog_hides(i):
+			if i == fps_hide or bench.has(i) or mv._fog_hides(i) or mv._body(i) == "bag":
 				continue
 			var tk: Dictionary = toks[i]
 			var id := str(tk.get("id", ""))
@@ -4767,6 +4840,7 @@ func pick_token_at(screen_pos: Vector2) -> int:
 
 	var best := -1
 	var best_t := INF
+	var bag := -1  # a loot bag gives way to whoever stands on it
 	for i in range(toks.size() - 1, -1, -1):
 		if i == fps_hide or bench.has(i) or mv._fog_hides(i):
 			continue
@@ -4777,12 +4851,16 @@ func pick_token_at(screen_pos: Vector2) -> int:
 		var lift := _token_fly_lift(tk, net)
 		var h_max := lift + ((rad * 2.45) if token_style == "standees" else 0.30)
 
+		if mv._body(i) == "bag":
+			if bag < 0 and _ray_cylinder_y(ray_o, ray_d, mid, 0.36, 0.0, 0.42) > 0.0:
+				bag = i
+			continue
 		# Ray-cylinder / standee capsule intersection around (mid.x, lift..h_max, mid.y).
 		var hit_t := _ray_cylinder_y(ray_o, ray_d, Vector2(mid.x, mid.y), rad * 1.08, 0.0, h_max)
 		if hit_t > 0.0 and hit_t < best_t:
 			best_t = hit_t
 			best = i
-	return best
+	return best if best >= 0 else bag
 
 static func _ray_cylinder_y(ro: Vector3, rd: Vector3, center_xz: Vector2, rad: float, y0: float, y1: float) -> float:
 	# Check top/bottom disc caps and vertical cylinder wall!

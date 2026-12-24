@@ -40,6 +40,7 @@ const Portraits := preload("res://core/portraits.gd")
 const MP := preload("res://core/map_photo.gd")
 const Buzz := preload("res://core/buzz.gd")
 const Reminders := preload("res://core/reminders.gd")
+const Bodies := preload("res://core/bodies.gd")
 const Walls := preload("res://core/walls.gd")
 const Edition := preload("res://core/edition.gd")
 const Monsters := preload("res://core/monsters.gd")
@@ -1404,7 +1405,7 @@ func token_put(id: String, fields: Dictionary) -> void:
 	for tk in toks:
 		if tk is Dictionary and str(tk.get("id", "")) == id:
 			for k in fields:
-				if k in ["lr", "lair"]:
+				if k in ["lr", "lair", "body"]:
 					tk[k] = fields[k]
 			if role == "host":
 				_saved()
@@ -1413,6 +1414,157 @@ func token_put(id: String, fields: Dictionary) -> void:
 				dm_tokens(shared_file, toks)
 			map_changed.emit()
 			return
+
+# ---------- dead enemies (core/bodies.gd): the DM's device says when a skull becomes a loot bag ----------
+
+var _fell := {}  # token id → {key: the turn it fell on, at: when, done: said once}
+var _body_at := 0
+var _body_file := "?"  # the map it last looked at
+
+func _body_tick(now: int, every := 500) -> void:
+	if now - _body_at < every or not is_dm():
+		return
+	_body_at = now
+	# A map that has just come up: its bodies from before (an older fight, a corpse the DM put there)
+	# stay as they are; only those of the fight going on count.
+	var fresh := _body_file != shared_file
+	_body_file = shared_file
+	if fresh:
+		_fell.clear()
+	var toks := table_tokens()
+	if not toks.any(func(tk): return tk is Dictionary and (tk.has("body") or Bodies.fallen(tk))):
+		_fell.clear()
+		return
+	var key := _turn_key()
+	var want := Bodies.way()
+	var seen := Bodies.players_see()
+	var put := {}
+	for tk in toks:
+		if not (tk is Dictionary) or not Bodies.is_foe(tk) or str(tk.get("id", "")) == "":
+			continue
+		var id := str(tk.id)
+		var body := str(tk.get("body", ""))
+		if not Bodies.fallen(tk):
+			_fell.erase(id)
+		elif body == "" and not _fell.has(id):
+			_fell[id] = {"key": key, "at": now, "done": fresh and not _in_a_fight(id)}
+		var f: Dictionary = _fell.get(id, {})
+		var moved: bool = not f.is_empty() and (str(f.key) != key or (key == "" and now - int(f.at) >= Bodies.WAIT_MS))
+		if body == "" and f.get("done", false):
+			continue  # said already: a host on an older build doesn't keep it
+		var to = Bodies.next(tk, moved, want, seen, _loot_state(id) if want == "bag" and body != "" else "")
+		if to == null:
+			continue
+		put[id] = to
+		if not f.is_empty():
+			f.done = str(to) != ""
+	bodies_put(put)
+
+func _in_a_fight(id: String) -> bool:
+	return ([fight] + held).any(func(f): return f is Dictionary and not Fight.entry(f, id).is_empty())
+
+# The DM changed the setting (the map's View menu): it counts for every body on the map, old ones too.
+func bodies_again() -> void:
+	for id in _fell:
+		_fell[id].done = false
+
+# How far the rewards of the fight it fell in are: "" (none), "waiting" (not given out yet), "sharing"
+# (the players are taking turns at the loot) or "done". A few seconds' grace: the claim starts just after they're given out.
+func _loot_state(id: String) -> String:
+	if _in_a_fight(id):
+		return ""  # still going: an older fight it lived through says nothing of this one
+	var list := rewards()
+	for i in range(list.size() - 1, -1, -1):
+		var r = list[i]
+		if not (r is Dictionary) or not r.get("foes", []).any(func(fo): return str(fo.get("id", "")) == id and Rewards.left_gear(fo)):
+			continue
+		if not r.get("given", false):
+			return "waiting"
+		if (str(claim.get("rid", "")) == str(r.id) and claim.get("on", false)) or Time.get_unix_time_from_system() - float(r.get("given_at", 0)) < 5.0:
+			return "sharing"
+		return "done"
+	return ""
+
+# The DM says how these bodies are drawn, on every device: {token id: its "body" (core/bodies.gd)}.
+func bodies_put(put: Dictionary) -> void:
+	if put.is_empty() or not is_dm():
+		return
+	var toks := table_tokens()
+	for tk in toks:
+		if tk is Dictionary and put.has(str(tk.get("id", ""))):
+			tk["body"] = str(put[str(tk.id)])  # "" is kept, so a guest DM's change is sent
+	_tokens_said()
+
+# The DM takes these tokens off the table's map (enemies that fled): [[its place in the list, the token]],
+# for tokens_back (the End's Undo).
+func tokens_off(ids: Array) -> Array:
+	var out := []
+	if not is_dm() or ids.is_empty():
+		return out
+	var toks := table_tokens()
+	for i in range(toks.size() - 1, -1, -1):
+		if toks[i] is Dictionary and str(toks[i].get("id", "")) in ids and Bodies.is_foe(toks[i]):
+			out.push_front([i, toks[i]])
+			toks.remove_at(i)
+	if out.size():
+		_tokens_said()
+	return out
+
+func tokens_back(list: Array) -> void:
+	if not is_dm() or list.is_empty():
+		return
+	var toks := table_tokens()
+	for x in list:
+		if not toks.any(func(tk): return tk is Dictionary and str(tk.get("id", "")) == str(x[1].get("id", ""))):
+			toks.insert(mini(int(x[0]), toks.size()), x[1])
+	_tokens_said()
+
+# The tokens of enemies that fled, kept in the fight's rewards ("off": [place, token, map]) so the DM can
+# bring one back after the End's Undo has gone (ui/rewards_log.gd). Called when they go, and when the
+# rewards are made (a DM who isn't the host has those a moment later).
+var _fled := {}
+func fled_keep(off := []) -> void:
+	for x in off:
+		_fled[str(x[1].get("id", ""))] = [x[0], x[1], shared_file]
+	if _fled.is_empty():
+		return
+	for r in rewards_open():
+		for fo in r.get("foes", []):
+			if _fled.has(str(fo.get("id", ""))) and str(fo.get("fate", "")) == "fled":
+				fo["off"] = _fled[str(fo.id)]
+				_fled.erase(str(fo.id))
+	_saved()
+
+# One that fled can come back: the map it left is up, and it isn't there already (the End's Undo).
+func fled_here(fo: Dictionary) -> bool:
+	var off = fo.get("off")
+	return off is Array and off.size() == 3 and str(off[2]) == shared_file and table_token(str(fo.get("id", ""))).is_empty()
+
+func fled_back(fo: Dictionary) -> void:
+	if fled_here(fo):
+		tokens_back([fo.off])
+	if not table_token(str(fo.get("id", ""))).is_empty():
+		fo.erase("off")
+
+# A fight's rewards thrown away: its loot bags go too.
+func reward_drop(r: Dictionary) -> void:
+	rewards().erase(r)
+	var put := {}
+	for fo in r.get("foes", []):
+		var tk := table_token(str(fo.get("id", "")))
+		if Bodies.fallen(tk) and str(tk.get("body", "")) in ["bag", "open"]:
+			put[str(fo.id)] = "shared"
+	bodies_put(put)
+	reward_changed()
+
+# The DM's change to the table's tokens, to everyone.
+func _tokens_said() -> void:
+	if role == "host":
+		_saved()
+		_send_tokens()
+	elif role == "guest":
+		dm_tokens(shared_file, table_tokens())
+	map_changed.emit()
 
 # A token on the table's map, by id, or {}.
 func table_token(id: String) -> Dictionary:
@@ -2669,10 +2821,18 @@ func reward_changed() -> void:
 	_saved()
 	rewards_changed.emit()
 
+# The DM's device: what they said at End fight of the enemies still standing, for the rewards made when
+# the fight is over (a DM who isn't the host hears that later): the fight's id → {entry id: fate}.
+var fates := {}
+var quiet_end := false  # "End only": its rewards wait in the list, the drawer doesn't open by itself
+
 func _fight_over(was: Dictionary) -> void:
 	if role == "" or not is_dm() or ch.is_empty():
 		return
-	var r: Dictionary = Rewards.from_fight(was, combat_log, table_tokens(), Time.get_unix_time_from_system())
+	# What the DM said of those still standing (ui/turn_ui.gd _end_fight): fled, surrendered.
+	var said: Dictionary = fates.get(str(was.get("id", "")), {})
+	fates.erase(str(was.get("id", "")))
+	var r: Dictionary = Rewards.from_fight(was, combat_log, table_tokens(), Time.get_unix_time_from_system(), said)
 	# Half the arrows and javelins the monsters spent can be picked up (core/ammo.gd); counted
 	# or not, the fight's spent counts end here.
 	var picked: Dictionary = load("res://core/ammo.gd").pick_up(table_tokens())
@@ -2685,8 +2845,10 @@ func _fight_over(was: Dictionary) -> void:
 	list.append(r)
 	while list.size() > 30:
 		list.pop_front()
+	fled_keep()
 	reward_changed()
 	rewards_ready.emit(str(r.id))
+	quiet_end = false
 
 # The DM's own record of the table's map (its encounters and loot tables: core/map_prep.gd).
 func dm_prep_rec() -> Dictionary:
@@ -2706,7 +2868,7 @@ func _roll_enc_loot(r: Dictionary, rng: RandomNumberGenerator = null) -> void:
 	var done := {}
 	for fo in r.get("foes", []):
 		var en := str(fo.get("enc", ""))
-		if en == "" or done.has(en) or not fo.get("on", false):
+		if en == "" or done.has(en) or not Rewards.left_gear(fo):
 			continue
 		done[en] = true
 		var e: Dictionary = MapPrep.encounter(rec, en)
@@ -7226,6 +7388,11 @@ func _dm_tokens(list: Array, gone: Array, order: Array = []) -> void:
 				tk["lair"] = true
 			else:
 				tk.erase("lair")
+		if x.has("body"):  # a dead enemy: a loot bag, gone, or its skull again
+			if str(x.body) in Bodies.WORDS:
+				tk["body"] = str(x.body)
+			else:
+				tk.erase("body")
 	var out := gone.map(func(x): return str(x))
 	for i in range(rec.tokens.size() - 1, -1, -1):
 		var tk = rec.tokens[i]
@@ -8438,6 +8605,7 @@ func _process(_d: float) -> void:
 		_check_sheet()
 		_fight_tick()
 		_remind_tick(now0)
+		_body_tick(now0)
 		_conc_watch()
 		_shape_tick()
 		_aura_tick()

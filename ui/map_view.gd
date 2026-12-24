@@ -21,6 +21,8 @@ const Monsters := preload("res://core/monsters.gd")
 const Edition := preload("res://core/edition.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const Reminders := preload("res://core/reminders.gd")
+const Bodies := preload("res://core/bodies.gd")
+const BagCard := preload("res://ui/bag_card.gd")
 const DmDock := preload("res://ui/dm_dock.gd")
 const DmStrip := preload("res://ui/dm_strip.gd")
 const Clock := preload("res://core/clock.gd")
@@ -615,6 +617,10 @@ func _place_zoom() -> void:
 			b.mouse_filter = Control.MOUSE_FILTER_STOP
 			_zoom_box.add_child(b)
 		add_child(_zoom_box)
+		for n in DRAWERS:  # under an open drawer (they lay over the ticks in Rewards, 2026-12-24)
+			var dr := get_node_or_null(n)
+			if dr != null and dr.get_index() < _zoom_box.get_index():
+				move_child(_zoom_box, dr.get_index())
 	var on3d := is_3d() and not current().is_empty()
 	for nm in ["ZoomIn", "ZoomOut"]:
 		(_zoom_box.get_node(nm) as Control).visible = pm and not on3d
@@ -690,13 +696,18 @@ func _token_at(screen: Vector2) -> int:
 	var toks := _tokens()
 	var r: float = _grid()[1].x * _scale * 0.5
 	var bench := _bench()
+	var bag := -1  # a loot bag is under whoever stands on it
 	for i in range(toks.size() - 1, -1, -1):
 		if _fog_hides(i):
 			continue
-		var rr := _bench_r() if bench.has(i) and i != _drag_token else r * _span(toks[i])
+		var lying := _body(i) == "bag"
+		var rr := _bench_r() if bench.has(i) and i != _drag_token else (r if lying else r * _span(toks[i]))
 		if _token_pos(i, toks[i], bench).distance_to(screen) <= maxf(rr, 18 * K.S):
-			return i
-	return -1
+			if not lying:
+				return i
+			if bag < 0:
+				bag = i
+	return bag
 
 # Squares a token covers on a side (a young dragon 2, a hill giant 3), and where its middle is
 # when its top left square is sq.
@@ -879,9 +890,10 @@ func _draw_map_inner() -> void:
 		c.draw_string(f, Vector2(box.get_center().x - w / 2, top + r * 0.95), "Not here", HORIZONTAL_ALIGNMENT_LEFT, -1, fs, t.text2)
 	_mark("strip beside the map")
 	_tok_drawn.clear()
-	# A player's steed first: its rider is drawn over it (core/steed.gd).
+	# The loot bags first, under everyone's feet; then a player's steed: its rider is drawn over it (core/steed.gd).
 	var order := range(toks.size())
-	order.sort_custom(func(a, b): return int(toks[a].get("steed", false) == true) > int(toks[b].get("steed", false) == true) or (toks[a].get("steed", false) == toks[b].get("steed", false) and a < b))
+	var layer := order.map(func(i): return 0 if _body(i) == "bag" else (1 if toks[i].get("steed", false) == true else 2))
+	order.sort_custom(func(a, b): return layer[a] < layer[b] or (layer[a] == layer[b] and a < b))
 	for i in order:
 		var tk: Dictionary = toks[i]
 		if _fog_hides(i):
@@ -891,6 +903,9 @@ func _draw_map_inner() -> void:
 		var fade := 0.75 if bench.has(i) and i != _drag_token else (0.6 if _unseen(i) and i != _drag_token else 1.0)
 		if _invisible(tk):
 			fade = minf(fade, 0.35)
+		if _body(i) == "bag":
+			_draw_bag(c, at, sq.x * 0.31, i == _sel or i == _drag_token, fade)
+			continue
 		_draw_token(c, tk, at, r2, i == _sel or i == _drag_token, fade)
 		if not bench.has(i):
 			_tok_drawn.append([tk, at, r2])
@@ -1155,11 +1170,18 @@ func _draw_fog_pills(c: Control) -> void:
 # The same, by the token's id (ui/turn_ui.gd: a "?" in the fight's list).
 func fog_hides_id(id: String) -> bool:
 	var i := _token_index(id) if id != "" else -1
-	return i >= 0 and _fog_hides(i)
+	return i >= 0 and _unseen(i) and not _shade.dm  # not a dead enemy off the map: that one isn't a secret
 
 # A token the player here doesn't see (under the fog, or in the dark).
 func _fog_hides(i: int) -> bool:
-	return _unseen(i) and not _shade.dm
+	return (_unseen(i) and not _shade.dm) or _body(i) == "gone"
+
+# A dead enemy on this screen (core/bodies.gd look): "" for anyone else, "skull", "bag" or "gone".
+func _body(i: int) -> String:
+	var toks := _tokens()
+	if i < 0 or i >= toks.size() or not (toks[i] is Dictionary) or not Bodies.fallen(toks[i]):
+		return ""
+	return Bodies.look(toks[i], not is_inside_tree() or _dm_rules())
 
 func _fog_drifts() -> bool:
 	return is_instance_valid(_shade) and _shade.visible and _shade.drifts()
@@ -2485,7 +2507,7 @@ func _draw_names(c: Control, toks: Array, bench: Dictionary, sqx: float) -> void
 	var list := []  # [down, middle, radius, name]
 	var others := []  # every other token: not to be covered either
 	for i in toks.size():
-		if bench.has(i) or _fog_hides(i):
+		if bench.has(i) or _fog_hides(i) or _body(i) == "bag":
 			continue
 		var tk: Dictionary = toks[i]
 		var at := _span_center(_drag_to, _span(tk)) if i == _drag_token else _token_pos(i, tk, bench)
@@ -2527,7 +2549,7 @@ func _draw_order(c: Control, toks: Array, bench: Dictionary, sqx: float) -> void
 		return
 	var cur := str(net.fight.get("cur", ""))
 	for i in toks.size():
-		if bench.has(i) or _fog_hides(i):
+		if bench.has(i) or _fog_hides(i) or _body(i) == "bag":
 			continue
 		var tk: Dictionary = toks[i]
 		var id := str(tk.get("id", ""))
@@ -2784,6 +2806,20 @@ func aim(i: int, j: int) -> void:
 		_changed()
 	_canvas.queue_redraw()
 
+const DEAD_RED := Color(0.91, 0.2, 0.2)
+const BAG_GOLD := Color(0.87, 0.66, 0.28)
+
+# The loot bag where an enemy fell (core/bodies.gd): small, the same on every theme, picked = a ring.
+func _draw_bag(c: Control, at: Vector2, r: float, on: bool, fade := 1.0) -> void:
+	r = maxf(r, 8 * K.S)
+	c.draw_circle(at + Vector2(0, r * 0.12), r * 1.05, Color(0, 0, 0, 0.45 * fade))
+	c.draw_circle(at, r, Color(0.08, 0.08, 0.1, 0.92 * fade))
+	c.draw_arc(at, r, 0, TAU, 32, t.accent if on else Color(BAG_GOLD, 0.95 * fade), (3.0 if on else 1.6) * K.S, true)
+	var rq := _font_px(r)
+	c.draw_set_transform(at, 0.0, Vector2.ONE * (r / rq))
+	K.draw_glyph(c, "bag", Color(BAG_GOLD, fade), rq / K.S, 1.25, Vector2.ZERO)
+	c.draw_set_transform(Vector2.ZERO)
+
 func _draw_token(c: Control, tk: Dictionary, at: Vector2, r: float, on: bool, fade := 1.0) -> void:
 	r = maxf(r, 9 * K.S)
 	# In its player's frame (the user, 2026-12-06: it helps tell people apart; the DM picks one
@@ -2806,7 +2842,8 @@ func _draw_token(c: Control, tk: Dictionary, at: Vector2, r: float, on: bool, fa
 	else:
 		c.draw_colored_polygon(pts, Color(col, fade))
 		_text_mid(c, t.fb, at + Vector2(0, r * 0.9 * 0.36), _initials(str(tk.get("name", ""))), r * 0.9, Color(_ink(col), fade))
-	# A monster down at 0 HP: darkened, with a skull, so the DM sees it at a glance.
+	# A monster down at 0 HP: darkened, with a big skull and a red ring, so everyone sees it at a glance
+	# (the user: "the emoji is a bit too small, the skull"; pick D, 2026-12-24).
 	var down := _is_monster(tk) and tk.has("hp") and int(tk.hp) <= 0
 	# A player down at 0 HP (death saves): darkened, a skull once dead. Your own token, and every
 	# player's on the DM's map (it has their sheets).
@@ -2819,11 +2856,15 @@ func _draw_token(c: Control, tk: Dictionary, at: Vector2, r: float, on: bool, fa
 		c.draw_colored_polygon(pts, Color(0.05, 0.05, 0.07, 0.5 * fade))
 		var rq := _font_px(r)
 		c.draw_set_transform(at, 0.0, Vector2.ONE * (r / rq))
-		K.draw_glyph(c, "skull", Color(0.93, 0.9, 0.85, 0.95 * fade), rq / K.S, 0.78, Vector2.ZERO)
+		K.draw_glyph(c, "skull", Color(0.96, 0.93, 0.88, fade), rq / K.S, 1.5, Vector2.ZERO)
 		c.draw_set_transform(Vector2.ZERO)
-		col = Color(0.45, 0.45, 0.45)
 	var ring := pts.duplicate()
 	ring.append(pts[0])
+	if down:
+		if on:
+			c.draw_polyline(ring, t.accent, maxf(6.0 * K.S, r * 0.26), true)
+		c.draw_polyline(ring, Color(DEAD_RED, fade), maxf(3.0 * K.S, r * 0.13), true)
+		return
 	# The rim in the token's colour when it shows a portrait, so people still match the colours.
 	var rim: Color = t.accent if on else (Color(col, 0.95 * fade) if tex != null else Color(1, 1, 1, 0.9 * fade))
 	c.draw_polyline(ring, rim, (3.0 if on else (2.0 if tex != null else 1.5)) * K.S, true)
@@ -3770,6 +3811,56 @@ func _view_pop() -> void:
 		v.add_child(K.line(Color(t.text2, 0.20)))
 		v.add_child(K.VB(4, [K.L("Reminders when a turn starts", t.fb, 14, t.text), rsw,
 			K.L("Held, charmed, frightened…: a ring on the token, and a line in the turn order", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]))
+
+	# What becomes of a dead enemy (the user's pick D, 2026-12-24; core/bodies.gd).
+	if _dm_here():
+		var way := Bodies.way()
+		var btns := []
+		for w in Bodies.WAYS:
+			var wk: String = w[0]
+			var wb2 := _pick_chip(str(w[1]), way == wk, func():
+				Bodies.set_way(wk)
+				var netb = TableNet.running(get_tree())
+				if netb != null:
+					netb.bodies_again()
+				again.call())
+			wb2.name = "DeadWay_" + wk
+			wb2.mouse_filter = Control.MOUSE_FILTER_STOP
+			btns.append(wb2)
+		var dead := K.VB(4, [K.L("Dead enemies", t.fb, 14, t.text), K.HB(6, btns), K.L(str({
+			"bag": "A skull until the next turn starts, then a loot bag where it fell",
+			"stay": "The skull stays where it fell",
+			"gone": "A skull until the next turn starts, then off the map",
+		}[way]) + ". The XP and loot always count.", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+		if way == "bag":
+			var seen := Bodies.players_see()
+			var ssw := _slide_chip("When you share the loot", "Always", seen, func():
+				Bodies.set_players_see(not seen)
+				again.call())
+			ssw.name = "BagsSeenChip"
+			ssw.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			dead.add_child(K.L("Players see the bags", t.fb, 12, t.text2))
+			dead.add_child(ssw)
+		var off := Bodies.off_map(_tokens())
+		if off.size():
+			var bb := _chip(K.L("Bring back %d off the map" % off.size(), t.fb, 13, t.text), func():
+				var put := {}
+				for tk in off:
+					put[str(tk.get("id", ""))] = "stay"
+				var netb = TableNet.running(get_tree())
+				if netb != null and netb.role != "":
+					netb.bodies_put(put)
+				else:
+					for tk in off:
+						tk["body"] = "stay"
+					_changed()
+				_canvas.queue_redraw()
+				again.call())
+			bb.name = "BringBack"
+			bb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			dead.add_child(bb)
+		v.add_child(K.line(Color(t.text2, 0.20)))
+		v.add_child(dead)
 
 	# The DM: a monster's rolls as the quick message, or in 3D dice first (the user, 2026-12-21).
 	if DiceHand.wanted() and _dm_here():
@@ -5774,7 +5865,11 @@ func open_card(i: int) -> void:
 func _card_wanted() -> bool:
 	if _sel < 0 or _sel >= _tokens().size():
 		return false
+	if Bodies.cleared(_tokens()[_sel]):
+		return true  # a loot bag: its card comes at once
 	return not card_by_button() or (card_for != "" and str(_tokens()[_sel].get("id", "")) == card_for)
+
+var bag_full := ""  # the dead enemy whose whole card was asked for (ui/bag_card.gd)
 
 func _show_token_bar() -> void:
 	_sync_turn()
@@ -5798,15 +5893,29 @@ func _show_token_bar() -> void:
 	_token_bar = Control.new()
 	add_child(_token_bar)
 	if _sel < 0 or _sel >= _tokens().size():
+		bag_full = ""
 		return
 	var tk: Dictionary = _tokens()[_sel]
 	if not _runs_tokens(current()):
 		# The DM names and colours the table's tokens; a player taps someone else's to attack it.
+		if _body(_sel) == "bag":
+			_place_card(K.HB(8, [K.center_v(K.glyph("bag", BAG_GOLD, 20)), K.expand(K.center_v(K.L("%s's loot: the DM shares it out." % MonsterNames.short(str(tk.get("name", ""))), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))]))
+			return
 		if _took_pick(_sel):
 			return
 		var chip := _attack_chip(tk)
 		if chip != null:
 			_place_card(K.HB(10, [K.center_v(K.L(str(tk.get("name", "")), t.fb, 15, t.text)), chip]))
+		return
+	# A dead enemy that's a loot bag, or off the map: its own small card, until Full card is asked for.
+	if bag_full != str(tk.get("id", "")):
+		bag_full = ""
+	if Bodies.cleared(tk) and bag_full == "" and _dm_rules():
+		_place_card(BagCard.build(self, tk, _chip(K.L("×", t.fb, 15, t.text2), func():
+			_sel = -1
+			card_for = ""
+			_show_token_bar()
+			_canvas.queue_redraw())), "Loot bag")
 		return
 	if not _card_wanted():
 		return  # picked (its ring, to drag it), its card not asked for
@@ -6045,7 +6154,7 @@ func ask_who_on_map_for(what: String) -> Dictionary:
 func _can_aim(k: int) -> bool:
 	var mine := _my_token()
 	var toks := _tokens()
-	if mine < 0 or k < 0 or k >= toks.size() or k == mine or toks[k].get("me", false) or toks[k].has("of") or _bench().has(k):
+	if mine < 0 or k < 0 or k >= toks.size() or k == mine or toks[k].get("me", false) or toks[k].has("of") or _bench().has(k) or Bodies.cleared(toks[k]):
 		return false
 	var netm = TableNet.running(get_tree()) if is_inside_tree() else null
 	return not (netm != null and netm.elsewhere_ids(str(toks[mine].get("id", ""))).has(str(toks[k].get("id", ""))))
@@ -6415,6 +6524,8 @@ func _net_hook(net) -> void:
 func _rewards_ready(_id: String) -> void:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	if net == null or not net.is_dm() or not is_visible_in_tree():
+		return
+	if net.quiet_end:  # End only: they wait in the list
 		return
 	load("res://ui/rewards_log.gd").toggle(self, true)
 	if on_history.is_valid() and get_node_or_null("RewardsLog") != null:

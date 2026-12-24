@@ -36,6 +36,10 @@ const Icons := preload("res://ui/icons.gd")
 const Grapple := preload("res://core/grapple.gd")
 const Edition := preload("res://core/edition.gd")
 const Rewards := preload("res://core/rewards.gd")
+const Loot := preload("res://core/loot.gd")
+const Bodies := preload("res://core/bodies.gd")
+const Monsters := preload("res://core/monsters.gd")
+const MonsterNames := preload("res://core/monster_names.gd")
 const Reminders := preload("res://core/reminders.gd")
 
 var t: Dictionary = {}
@@ -527,7 +531,7 @@ func _face(e: Dictionary, sz: float, on: bool, dim: bool, dead := false) -> Cont
 		if dead:
 			c.draw_circle(at, r, Color(0.05, 0.05, 0.07, 0.55))
 			K.draw_glyph(c, "skull", Color(0.93, 0.9, 0.85, 0.95), 2.0 * r / K.S, 0.78, at)
-		c.draw_arc(at, r, 0, TAU, 32, t.accent if on else Color(t.text2, 0.6 * a), (3.0 if on else 1.2) * K.S, true))
+		c.draw_arc(at, r, 0, TAU, 32, t.accent if on else (Color(0.91, 0.2, 0.2) if dead else Color(t.text2, 0.6 * a)), (3.0 if on else (2.0 if dead else 1.2)) * K.S, true))
 
 # Surprised, while it still changes something (core/fight.gd surprised_now, in the fight it's in).
 func _surprised_e(e: Dictionary) -> bool:
@@ -731,9 +735,46 @@ func _hp(e: Dictionary) -> String:
 			return "%d HP" % int(tk.hp)
 	return ""
 
+# ---------- the dead (core/bodies.gd): one line for those that are a loot bag now, or off the map ----------
+
+var _dead_open := false  # their rows are shown too
+
+func _off_order(e) -> bool:
+	if not (e is Dictionary) or str(e.get("dev", "")) != "" or str(e.get("art", "")) == "" or str(e.get("id", "")) == str(net.fight.get("cur", "")):
+		return false
+	for tk in (_map._tokens() if _map != null and is_instance_valid(_map) else net.table_tokens()):
+		if tk is Dictionary and str(tk.get("id", "")) == str(e.id):
+			return Bodies.cleared(tk)
+	return false
+
+# The rows in the order's own order, without the dead while they're folded away.
+func _in_order(f: Dictionary, dead: Array) -> Array:
+	var list := _seen_list(f)
+	return list if _dead_open else list.filter(func(e): return not (e in dead))
+
+func _fold_dead() -> void:
+	_dead_open = not _dead_open
+	_dirty = true
+
+# "2 dead · 75 XP" (the XP: the DM's alone).
+func _dead_row(dead: Array) -> Control:
+	var xp := 0
+	for e in dead:
+		xp += int(Monsters.of(e).get("xp", 0))
+	var row := K.P({"fill": Color(t.text, 0.04), "radius": 10, "border": Color(t.text2, 0.3), "bw": 1.0},
+		K.HB(8, [K.center_v(K.glyph("skull", t.text2, 18)), K.expand(K.center_v(K.L("%d dead%s" % [dead.size(), " · %d XP" % xp if net.is_dm() and xp > 0 else ""], t.fb, 13, t.text2))), K.center_v(K.L("Hide" if _dead_open else "Show", t.fb, 12, t.accent))]), [8, 6, 10, 6])
+	row.name = "DeadRow"
+	row.mouse_filter = Control.MOUSE_FILTER_STOP
+	row.tooltip_text = "Hide them" if _dead_open else "Show them"
+	K.on_tap(row, _fold_dead)
+	return row
+
 func _chip(text: String, fn: Callable, main := false, size := 13.0) -> Control:
+	return _chip_of(K.L(text, t.fb, size, t.bg.fill2 if main else t.text, HORIZONTAL_ALIGNMENT_CENTER), fn, main)
+
+func _chip_of(what: Control, fn: Callable, main := false) -> Control:
 	var p := K.P({"fill": Color(t.accent, 0.92) if main else Color(t.bg.fill2, 0.95), "radius": 14,
-		"border": Color(t.accent, 0.5), "bw": 1.0}, K.L(text, t.fb, size, t.bg.fill2 if main else t.text, HORIZONTAL_ALIGNMENT_CENTER), [10, 5, 10, 5])
+		"border": Color(t.accent, 0.5), "bw": 1.0}, what, [10, 5, 10, 5])
 	K.on_tap(p, fn)
 	# After on_tap (it sets PASS): a chip inside a row that taps too (Attack ▾ on the monster's
 	# row) is the only one tapped; the row's pop-up opened with it (seen 2026-12-09).
@@ -853,7 +894,8 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 	var cur := str(f.get("cur", ""))
 	var small := 26.0 if sheet_only else 30.0
 	_cur_face = null
-	for e in _seen_list(f):
+	var dead: Array = _seen_list(f).filter(_off_order)
+	for e in _in_order(f, dead):
 		var on := str(e.id) == cur
 		var waiting: bool = e.get("init") == null
 		var col := K.VB(1)
@@ -874,6 +916,11 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 	var sc := ScrollContainer.new()
 	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	if dead.size():
+		var dc := _chip_of(K.HB(3, [K.center_v(K.glyph("skull", t.bg.fill2 if _dead_open else t.text2, 15)), K.center_v(K.L(str(dead.size()), t.fb, 13, t.bg.fill2 if _dead_open else t.text2))]), _fold_dead, _dead_open)
+		dc.name = "DeadChip"
+		dc.tooltip_text = "Hide the dead" if _dead_open else "%d dead: show them" % dead.size()
+		faces.add_child(K.center_v(dc))
 	var oc := _outside_chip(f)
 	if oc != null:
 		faces.add_child(K.center_v(oc))
@@ -984,7 +1031,11 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 	var rows := K.VB(3)
 	var cur := str(f.get("cur", ""))
 	var m := _monster_now()
-	for e in _seen_list(f):
+	var dead: Array = _seen_list(f).filter(_off_order)
+	for e in _in_order(f, dead) + ([null] if dead.size() else []):
+		if e == null:
+			rows.add_child(_dead_row(dead))
+			continue
 		var on := str(e.id) == cur
 		var waiting: bool = e.get("init") == null
 		var info := K.VB(0)
@@ -1124,8 +1175,41 @@ func _full_hp(fid: String, hurt: Array) -> void:
 		net.log_put({"k": "fight", "text": "%s back to full HP for the fight." % ", ".join(names), "at": Time.get_unix_time_from_system()})
 	_dirty = true
 
-func _end_fight(why := "") -> void:
+# What the DM picked for each enemy still standing (core/bodies.gd FATES), kept while this fight lasts:
+# "Not yet" and End again finds it as it was. {the fight's id: {entry id: "fled" | "surrendered"}}.
+var _fate_pick := {}
+
+func _end_fight(why := "", clear := false) -> void:
 	var body := [K.L(why, t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})] if why != "" else []
+	var fid := str(net.fight.get("id", ""))
+	if not _fate_pick.has(fid):
+		_fate_pick = {fid: {}}
+	var picks: Dictionary = _fate_pick[fid]
+	var clear_log := [clear]
+	# on: there's XP or loot to give out. The buttons go by it, so the card is made again when it turns.
+	var share := {"on": false, "turned": func(): _end_fight.call_deferred(why, clear_log[0])}
+	var foes := K.VB(5)
+	foes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sum := K.L("", t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	sum.name = "ToShare"
+	_fate_rows(foes, sum, picks, share)
+	if foes.get_child_count() > 0:
+		var fsc := ScrollContainer.new()
+		fsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		K.slim_scrollbar(fsc, t)
+		fsc.add_child(foes)
+		# As tall as its rows, up to 40% of the screen; they're measured once they're on the screen, so
+		# the card is put in the middle again then.
+		var fit := func():
+			if is_instance_valid(fsc) and is_instance_valid(foes):
+				fsc.custom_minimum_size.y = minf(foes.get_combined_minimum_size().y, get_viewport_rect().size.y * 0.4)
+				if is_instance_valid(_pop) and _pop.has_meta("place"):
+					_pop.get_meta("place").call_deferred()
+		fit.call()
+		foes.minimum_size_changed.connect(fit)
+		body.append(fsc)
+	if share.on:
+		body.append(sum)
 	# With another fight waiting (the party split), which one (the gauntlet, 2026-12-15).
 	var title := "End %s?" % Fight.label(net.fight) if not net.held.is_empty() else "End the fight?"
 	# The UI audit #8 (the user's pick B, 2026-12-20: mockups/shots/app/ui-audit-08-end-fight.jpg): End
@@ -1133,7 +1217,6 @@ func _end_fight(why := "") -> void:
 	# history). The targets go with it now, Undo on the banner; a tick for the history, off (kept:
 	# the players scroll back through it; History has its own Clear).
 	body.append(K.L("The targets (arrows) go too." if net.held.is_empty() else "Its targets (arrows) go too; the other fight's stay.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	var clear_log := [false]
 	var RewardsLog = load("res://ui/rewards_log.gd")
 	var box := K.HB(0)
 	var draw_tick := func():
@@ -1152,25 +1235,120 @@ func _end_fight(why := "") -> void:
 		clear_log[0] = not clear_log[0]
 		draw_tick.call())
 	body.append(K.HB(0, [tick, K.expand(K.gap(0))]))
-	_popup(title, body, [["End it", func():
+	var end := func(quiet: bool):
 		_close_pop()
-		_end_now(clear_log[0])], ["Not yet", _close_pop]])
+		net.fates[fid] = picks.duplicate()
+		net.quiet_end = quiet
+		_end_now(clear_log[0], picks.keys().filter(func(id): return picks[id] == "fled"))
+	# "End and share ›" opens Rewards, as End it did; "End only" leaves them waiting there.
+	_popup(title, body, [["End and share ›", end.bind(false)], ["End only", end.bind(true)], ["Not yet", _close_pop]] if share.on
+		else [["End it", end.bind(false)], ["Not yet", _close_pop]])
+
+# End fight's enemies (the user's pick, 2026-12-24: mockups/shots/app/dead-enemies-options.jpg): the
+# dead in one line, then each one still standing with Fled (XP, no loot), Surrendered (both) or Still
+# fighting (nothing), and what there is to share. Built again on each pick.
+func _fate_rows(v: VBoxContainer, sum: Label, picks: Dictionary, share: Dictionary) -> void:
+	for c in v.get_children():
+		v.remove_child(c)
+		c.queue_free()
+	var toks: Array = net.table_tokens()
+	if toks.is_empty() and _map != null and is_instance_valid(_map):
+		toks = _map._tokens()
+	var r: Dictionary = Rewards.from_fight(net.fight, net.combat_log, toks, Time.get_unix_time_from_system(), picks)
+	if r.who.is_empty():
+		share.on = false
+		return  # no players in it: nobody to share with
+	var dead: Array = r.foes.filter(func(fo): return not fo.get("up", false))
+	var up: Array = r.foes.filter(func(fo): return fo.get("up", false))
+	var ids := {}
+	for e in net.fight.get("list", []):
+		ids[str(e.get("id", ""))] = true
+	up = up.filter(func(fo): return ids.has(str(fo.id)))  # one that walked out of the room isn't in it now
+	if dead.size():
+		var xp := 0
+		for fo in dead:
+			xp += int(fo.xp)
+		var names: String = net._and(dead.slice(0, 4).map(func(fo): return MonsterNames.short(str(fo.name)))) if dead.size() < 5 else "%d enemies" % dead.size()
+		v.add_child(K.P({"fill": Color(t.text, 0.05), "radius": 10}, K.HB(8, [K.center_v(K.glyph("skull", t.text2, 20)), K.expand(K.VB(0, [K.L(names, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
+			K.L("Dead · %d XP" % xp, t.fb, 11, t.text2)]))]), [8, 5, 10, 5]))
+	var again := func():
+		var was: bool = share.on
+		_fate_rows(v, sum, picks, share)
+		if share.on != was:
+			share.turned.call()
+	var row := func(what: Control, name: String, now: String, pick: Callable) -> void:
+		var chips := K.HB(5)
+		for x in Bodies.FATES:
+			var k: String = x[0]
+			var c := _chip(str(x[1]), func():
+				pick.call(k)
+				again.call(), now == k, 12)
+			c.name = "Fate_%s_%s" % [name, k if k != "" else "fighting"]
+			chips.add_child(c)
+		chips.size_flags_horizontal = Control.SIZE_SHRINK_END
+		var side := get_viewport_rect().size.x >= 480 * K.S  # a phone held upright: the choices under the name
+		v.add_child(K.P({"fill": Color(t.text, 0.05), "radius": 10}, K.HB(6, [K.expand(K.center_v(what)), K.center_v(chips)]) if side else K.VB(5, [what, chips]), [8, 6, 8, 6]))
+	# The DM's NPCs last, and never in "All": one may be the party's friend.
+	var npcs := {}
+	for tk in toks:
+		if tk is Dictionary and str(tk.get("npc", "")) != "":
+			npcs[str(tk.get("id", ""))] = true
+	var mine: Array = up.filter(func(fo): return npcs.has(str(fo.id)))
+	up = up.filter(func(fo): return not npcs.has(str(fo.id)))
+	if up.size() > 2:
+		var same := str(picks.get(str(up[0].id), ""))
+		if up.any(func(fo): return str(picks.get(str(fo.id), "")) != same):
+			same = "?"
+		row.call(K.L("All %d standing" % up.size(), t.fb, 14, t.accent), "all", same, func(k: String):
+			for fo in up:
+				picks[str(fo.id)] = k)
+	for fo in up + mine:
+		var id := str(fo.id)
+		var fate := str(picks.get(id, ""))
+		var n := 0
+		for g in Loot.gear_of(Monsters.stats(str(fo.art), "")):
+			n += int(g.qty)
+		var gives: String = {"fled": "%d XP · no loot" % int(fo.xp), "surrendered": "%d XP · %s" % [int(fo.xp), _count(n, "item")]}.get(fate, "Your NPC" if npcs.has(id) else "Nothing for it")
+		row.call(K.HB(8, [K.center_v(_face(Fight.entry(net.fight, id), 28, false, false)), K.expand(K.VB(0, [K.L(str(fo.name), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
+			K.L(gives, t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})]))]), id, fate, func(k: String): picks[id] = k)
+	var items := 0
+	for g in Loot.build(r):
+		if str(g.get("kind", "")) == "gear" and g.get("on", false):
+			items += int(g.qty)
+	var xp_all := Rewards.total_xp(r)
+	share.on = xp_all > 0 or items > 0
+	sum.text = "%d XP" % xp_all + (" and %s" % _count(items, "item") if items > 0 else "") + " to share"
 
 # End it: the fight ends, its targets go (the DM's map: all of them, or only this fight's with another
 # waiting), the history too when ticked; the banner says so, with Undo for the targets.
-func _end_now(clear_history: bool) -> void:
+static func _count(n: int, word: String) -> String:
+	return "no loot" if n == 0 else "%d %s%s" % [n, word, "" if n == 1 else "s"]
+
+func _end_now(clear_history: bool, fled: Array = []) -> void:
 	var only: Dictionary = Fight.ids_in(net.fight) if not net.held.is_empty() else {}
 	net.fight_op({"op": "end"})
 	var mp = _map if _map != null and is_instance_valid(_map) and _map.has_method("clear_targets") else null
 	var was: Dictionary = mp.clear_targets(only) if mp != null else {}
+	# Those that fled leave the map; Undo puts them back with the targets.
+	var names: Array = net.table_tokens().filter(func(tk): return tk is Dictionary and str(tk.get("id", "")) in fled).map(func(tk): return MonsterNames.short(str(tk.get("name", ""))))
+	var off: Array = net.tokens_off(fled)
+	net.fled_keep(off)
+	if off.size() and mp != null:
+		mp._sel = -1
+		mp._show_token_bar()
 	if clear_history:
 		net.clear_log()
 	var said := "The fight is over." + (" Targets and history cleared." if clear_history else " Targets cleared.") if mp != null else ""
 	if said == "" and clear_history:
 		said = "The fight is over. History cleared."
+	if off.size():
+		said = (said if said != "" else "The fight is over.") + " Off the map: %s." % (net._and(names) if names.size() < 5 else "the %d that fled" % names.size())
 	if said == "":
 		return
-	net.aims_undo = (func(): mp.aims_back(was)) if mp != null and not was.is_empty() else Callable()
+	net.aims_undo = (func():
+		net.tokens_back(off)
+		if mp != null and is_instance_valid(mp):
+			mp.aims_back(was)) if off.size() or (mp != null and not was.is_empty()) else Callable()
 	net.say("fight_over", said, 12, {"undo_aims": net.aims_undo.is_valid()})
 
 # The DM: when every monster in the fight is down, "End the fight?" comes up once (the user's
@@ -1539,6 +1717,7 @@ func _popup(title: String, body: Array, btns: Array, first_main := true, side :=
 			card.size = Vector2(w, 0)
 			var h := card.get_combined_minimum_size().y
 			card.position = Vector2((vs.x - w) / 2.0, maxf(12 * K.S, vs.y - h - 10 * K.S if low else (vs.y - h) / 2.0))
+	dim.set_meta("place", place)
 	place.call_deferred()
 
 func _close_pop() -> void:

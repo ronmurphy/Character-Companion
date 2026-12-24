@@ -15,6 +15,7 @@ extends RefCounted
 
 const Monsters := preload("res://core/monsters.gd")
 const SRD := preload("res://core/srd_items.gd")
+const Rewards := preload("res://core/rewards.gd")
 const DROPS := "res://data/loot_drops.json"
 
 static var _drops := {}
@@ -106,8 +107,8 @@ static func build(r: Dictionary, rng: RandomNumberGenerator = null) -> Array:
 	var by := {}
 	var beaten := 0
 	for fo in r.get("foes", []):
-		if not (fo is Dictionary) or not fo.get("on", false):
-			continue
+		if not (fo is Dictionary) or not Rewards.left_gear(fo):
+			continue  # not beaten, or it fled with what it had
 		beaten += 1
 		var st: Dictionary = Monsters.stats(str(fo.get("art", "")), "")
 		# A Large or bigger creature's gear is made for it (a Fire Giant's Plate Armor): its own row,
@@ -136,6 +137,10 @@ static func build(r: Dictionary, rng: RandomNumberGenerator = null) -> Array:
 				pool.append(d)
 	return pool
 
+# How many the random drops count: beaten or surrendered, not those that got away.
+static func beaten_n(r: Dictionary) -> int:
+	return r.get("foes", []).filter(func(f): return f is Dictionary and Rewards.left_gear(f)).size()
+
 static func drops_for(beaten: int) -> Dictionary:
 	return {"common": beaten / 3, "uncommon": beaten / 6}
 
@@ -153,7 +158,7 @@ static func refresh(r: Dictionary, rng: RandomNumberGenerator = null) -> Array:
 		if not o.is_empty():
 			e.on = o.get("on", true)
 			e.qty = clampi(int(o.qty) + int(e.of) - int(o.get("of", e.of)), 1, int(e.of))  # more came: more in
-	var beaten: int = r.get("foes", []).filter(func(f): return f is Dictionary and f.get("on", false)).size()
+	var beaten := beaten_n(r)
 	var need := drops_for(beaten)
 	var out: Array = fresh
 	for tier in ["common", "uncommon"]:

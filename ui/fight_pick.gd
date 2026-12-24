@@ -15,6 +15,7 @@
 extends "res://ui/enc_place.gd"
 
 const Fight := preload("res://core/fight.gd")
+const Bodies := preload("res://core/bodies.gd")
 
 var picked := {}  # token id → true
 var surprised := ""  # who's caught by surprise: "", "party" or "monsters" (one alone: the conditions list in the turn order)
@@ -63,7 +64,8 @@ func _choosable() -> Array:
 	var busy: Dictionary = net._busy_ids() if net != null and net.in_fight() else {}
 	for i in toks.size():
 		var tk = toks[i]
-		if tk is Dictionary and not bench.has(i) and str(tk.get("id", "")) != "" and not tk.has("of") and tk.has("c") and not busy.has(str(tk.id)):
+		if tk is Dictionary and not bench.has(i) and str(tk.get("id", "")) != "" and not tk.has("of") and tk.has("c") and not busy.has(str(tk.id)) \
+				and not Bodies.fallen(tk):  # the dead fight nobody
 			out.append(tk)
 	return out
 

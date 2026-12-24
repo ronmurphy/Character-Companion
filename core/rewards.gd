@@ -5,7 +5,8 @@
 # changes it (ui/rewards_log.gd), and Give out sends each player their part (ui/reward_card.gd).
 #
 # A record: {id, at, title, way: "split" | "most" | "milestone", given: false,
-#   foes: [{id, name, art, xp, on, dmg: {device: damage}, enc: the encounter it came in with}], extra: [{what, xp}],
+#   foes: [{id, name, art, xp, on, dmg: {device: damage}, enc: the encounter it came in with, up: it was
+#     still standing at the end, fate: "fled" (XP, no loot) | "surrendered" (both) | "" (nothing)}], extra: [{what, xp}],
 #   who: [{dev, name, on}], loot: [{what, qty, coins: {gp: 12…}, to: device | "party"}]}
 extends RefCounted
 
@@ -42,8 +43,9 @@ static func level_for(xp: int) -> int:
 	return lv
 
 # A record from a fight that just ended: its players, its foes (ticked when down), and the damage
-# each player did to each foe, from the history's hits since the fight began.
-static func from_fight(f: Dictionary, log_: Array, tokens: Array, now: float) -> Dictionary:
+# each player did to each foe, from the history's hits since the fight began. fates: what the DM said
+# at End fight of those still standing, by their entry's id (core/bodies.gd FATES).
+static func from_fight(f: Dictionary, log_: Array, tokens: Array, now: float, fates := {}) -> Dictionary:
 	var by_id := {}
 	for tk in tokens:
 		if tk is Dictionary:
@@ -66,8 +68,12 @@ static func from_fight(f: Dictionary, log_: Array, tokens: Array, now: float) ->
 		var st: Dictionary = Monsters.of(e)
 		# Beaten: at 0 HP on the map, or it was when the DM took it off (core/fight.gd follow_tokens).
 		var down: bool = (tk.has("hp") and int(tk.hp) <= 0) if not tk.is_empty() else e.get("fell", false) == true
-		foes.append({"id": str(e.id), "name": str(e.get("name", "?")), "art": str(e.get("art", "")), "xp": int(st.get("xp", 0)),
-			"on": down, "dmg": {}, "enc": str(tk.get("enc", e.get("enc", "")))})
+		var fo := {"id": str(e.id), "name": str(e.get("name", "?")), "art": str(e.get("art", "")), "xp": int(st.get("xp", 0)),
+			"on": down, "dmg": {}, "enc": str(tk.get("enc", e.get("enc", "")))}
+		if not down:
+			fo["up"] = true
+			set_fate(fo, str(fates.get(fo.id, "")))
+		foes.append(fo)
 	foes.sort_custom(func(a, b): return str(a.name).naturalnocasecmp_to(str(b.name)) < 0)  # Goblin 2 before Goblin 10
 	var start := float(f.get("at", 0.0))
 	var names := {}
@@ -92,6 +98,15 @@ static func from_fight(f: Dictionary, log_: Array, tokens: Array, now: float) ->
 	var t := Time.get_datetime_dict_from_unix_time(int(now) + int(Time.get_time_zone_from_system().get("bias", 0)) * 60)
 	return {"id": str(f.get("id", "")) + "-" + str(int(now)), "at": now, "title": "Fight · %02d:%02d" % [int(t.hour), int(t.minute)],
 		"way": "split", "given": false, "foes": foes, "extra": [], "who": who, "loot": []}
+
+# One still standing at the end: fled, surrendered, or neither ("": nothing for it).
+static func set_fate(fo: Dictionary, fate: String) -> void:
+	fo["fate"] = fate if fate in ["fled", "surrendered"] else ""
+	fo["on"] = fo.fate != ""
+
+# Its gear is there to take: beaten or surrendered, not one that got away.
+static func left_gear(fo: Dictionary) -> bool:
+	return fo.get("on", false) == true and str(fo.get("fate", "")) != "fled"
 
 # Worth a record: something was beaten, or a player hurt something. A fight started and ended with
 # neither (a restart, a slip) leaves none (the user, 2026-12-09: "Fight · 19:00", all 0 XP, under

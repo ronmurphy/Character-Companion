@@ -154,7 +154,7 @@ func _host(net, dir: String) -> void:
 					if drawer == null:
 						return
 					await process_frame
-					_tap(drawer.find_child("Foe_g2", true, false))  # it fled: ticked anyway
+					_tap(drawer.find_child("Fate_g2_surrendered", true, false))  # it stood at the end, and surrendered
 					await process_frame
 					_tap(mv.get_node("RewardsLog").find_child("Way_most", true, false))
 					await process_frame

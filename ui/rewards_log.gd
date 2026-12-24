@@ -9,6 +9,7 @@ const K := preload("res://ui/kit.gd")
 const TableNet := preload("res://core/table_net.gd")
 const Rewards := preload("res://core/rewards.gd")
 const Loot := preload("res://core/loot.gd")
+const Bodies := preload("res://core/bodies.gd")
 const ItemRules := preload("res://core/item_rules.gd")
 const Edition := preload("res://core/edition.gd")
 
@@ -181,8 +182,7 @@ static func _one(mv, v: VBoxContainer, net, r: Dictionary) -> void:
 	var away := K.L("Throw away", t.fb, 12, t.text2)
 	away.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(away, func():
-		net.rewards().erase(r)
-		net.reward_changed()
+		net.reward_drop(r)
 		mv._rebuild_bar())
 	v.add_child(K.HB(8, [K.expand(K.L(str(r.get("title", "A fight")), t.fh, 16, t.text)), K.center_v(away)]))
 	var devs: Array = r.who.filter(func(w): return w.get("on", true)).map(func(w): return str(w.dev))
@@ -200,6 +200,10 @@ static func _one(mv, v: VBoxContainer, net, r: Dictionary) -> void:
 		var pic: Texture2D = mv.monster_pic(str(fo.get("art", "")))
 		var face: Control = K.framed(pic, 32, "circle", t) if pic != null else K.portrait(str(fo.name), 32, t, null, "")
 		var xp := K.L("%d XP" % int(fo.get("xp", 0)), t.fb, 13, t.text if fo.get("on", false) else t.text2)
+		if fo.get("up", false):
+			# Still standing at the end: Fled, Surrendered or Still fighting, as End fight asked it.
+			v.add_child(_stood(mv, r, fo, face, xp, changed))
+			continue
 		var row := _row(t, [K.center_v(face), K.expand(K.VB(0, [K.L(str(fo.name), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
 			K.L(sub, t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(xp), K.center_v(_tick(t, fo.get("on", false)))])
 		row.name = "Foe_" + str(fo.id)
@@ -315,7 +319,7 @@ static func _one(mv, v: VBoxContainer, net, r: Dictionary) -> void:
 		mv._rebuild_bar())
 	later.name = "Later"
 	v.add_child(K.gap(4))
-	v.add_child(K.HB(8, [give, later]))
+	v.add_child(_flow([give, later]))  # two lines on a phone: side by side they pushed the drawer off the screen (2026-12-24)
 	if devs.is_empty():
 		v.add_child(K.L("Nobody is ticked to get it.", t.fb, 12, t.danger))
 
@@ -383,6 +387,40 @@ static func _item_pic(t: Dictionary, art: String, sz: float, dim := false, nm :=
 		tr.modulate.a = 0.4
 	return tr
 
+# One that was still standing when the fight ended (core/bodies.gd FATES): the DM can change their mind.
+static func _stood(mv, r: Dictionary, fo: Dictionary, face: Control, xp: Control, changed: Callable) -> Control:
+	var t: Dictionary = mv.t
+	var fate := str(fo.get("fate", ""))
+	var says: String = {"fled": "got away: XP, its loot went with it", "surrendered": "XP and its loot"}.get(fate, "nothing for it")
+	var chips := K.HB(5)
+	var net = TableNet.running(mv.get_tree())
+	for x in Bodies.FATES:
+		var k: String = x[0]
+		var c: Control = mv._pick_chip(str(x[1]), fate == k, func():
+			Rewards.set_fate(fo, k)
+			# Fled: off the map. Not fled after all: back where it stood.
+			if k == "fled":
+				net.fled_keep(net.tokens_off([str(fo.id)]))
+			else:
+				net.fled_back(fo)
+			r["pool"] = Loot.refresh(r)
+			changed.call())
+		c.name = "Fate_%s_%s" % [str(fo.id), k if k != "" else "fighting"]
+		c.mouse_filter = Control.MOUSE_FILTER_STOP
+		chips.add_child(c)
+	var box := _row(t, [K.expand(K.VB(5, [K.HB(8, [K.center_v(face), K.expand(K.VB(0, [K.L(str(fo.name), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
+		K.L(says, t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(xp)]), chips]))])
+	if fate == "fled" and net.fled_here(fo):
+		var back := K.L("Put it back on the map", t.fb, 12, t.accent)
+		back.name = "FledBack_" + str(fo.id)
+		back.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(back, func():
+			net.fled_back(fo)
+			changed.call())
+		chips.get_parent().add_child(back)
+	box.name = "Foe_" + str(fo.id)
+	return box
+
 # Before Give out: what's in the claim. Ticks; how many of a stack; another random drop; more.
 static func _pool(mv, v: VBoxContainer, net, r: Dictionary, devs: Array) -> void:
 	var t: Dictionary = mv.t
@@ -391,8 +429,7 @@ static func _pool(mv, v: VBoxContainer, net, r: Dictionary, devs: Array) -> void
 		r["pool"] = Loot.build(r)  # a record from before the claim
 	var pool: Array = r.pool
 	v.add_child(K.HB(4, [K.L("LOOT CLAIM", t.fb, 11, t.accent), K.L("· players take turns", t.fb, 11, t.text2)]))
-	var beaten: int = r.get("foes", []).filter(func(f): return f.get("on", false)).size()
-	var dr := Loot.drops_for(beaten)
+	var dr := Loot.drops_for(Loot.beaten_n(r))
 	var what := "What they carried" + (", and %s" % _and_drops(dr) if int(dr.common) + int(dr.uncommon) > 0 else "") + ". Untick what isn't there."
 	if pool.is_empty():
 		what = "Nothing carried that the rules name (beasts carry nothing; 1 random common drop comes for every 3 beaten). Add some if you like."
