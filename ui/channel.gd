@@ -166,11 +166,11 @@ const Edition := preload("res://core/edition.gd")
 func _friend(tg: Dictionary) -> bool:
 	return str(tg.kind) != "token" or str(tg.tk.get("npc", "")) != ""
 
-# Who it starts on: who you're aiming at, else the first in reach.
+# Who it starts on: who you're aiming at when that's in reach, else the first that is.
 func _first_spark() -> int:
 	var aim := str(_net.my_target().get("id", "")) if _net != null and str(_net.role) != "" else ""
 	for i in _targets.size():
-		if aim != "" and str(_targets[i].id) == aim:
+		if aim != "" and str(_targets[i].id) == aim and int(_targets[i].ft) <= Channel.REACH:
 			return i
 	for i in _targets.size():
 		if int(_targets[i].ft) <= Channel.REACH and str(_targets[i].get("state", "")) != "dead":
@@ -210,9 +210,14 @@ func _fill_spark() -> void:
 			_as = a
 			_fill(), "As_" + str(a)))
 	_list.add_child(what)
-	var why := "" if _as != "heal" else ("%s is dead: healing can't bring them back." % str(_tg().name) if str(_tg().get("state", "")) == "dead" else "")
-	_list.add_child(_small(why if why != "" else ("They regain that many hit points." if _as == "heal" else "A CON save against your DC %d: half on a success." % Channel.dc(_ch)), t.accent if why != "" else null))
-	_foot.add_child(_go("%s %s" % [str(_as).capitalize(), Channel.spark(_ch).replace("+", " + ").replace("-", " − ")], why == "", {"do": Channel.SPARK, "to": _tg(), "as": _as}))
+	var why := ""
+	if int(_tg().ft) > Channel.REACH:  # (they walked off, or you did, with the window open)
+		why = "%s is %d ft away: it reaches 30 ft." % [str(_tg().name), int(_tg().ft)]
+	elif _as == "heal" and str(_tg().get("state", "")) == "dead":
+		why = "%s is dead: healing can't bring them back." % str(_tg().name)
+	var top: bool = _as == "heal" and Channel.supreme(_ch)
+	_list.add_child(_small(why if why != "" else (("Supreme Healing: the most the dice can give." if top else "They regain that many hit points.") if _as == "heal" else "A CON save against your DC %d: half on a success." % Channel.dc(_ch)), t.accent if why != "" else null))
+	_foot.add_child(_go("%s %s" % [str(_as).capitalize(), str(HealTo.highest(Channel.spark(_ch))[1]) if top else Channel.spark(_ch).replace("+", " + ").replace("-", " − ")], why == "", {"do": Channel.SPARK, "to": _tg(), "as": _as}))
 
 # ---------- Preserve Life ----------
 

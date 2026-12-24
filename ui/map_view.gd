@@ -6906,7 +6906,7 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 		return {}
 	var tu: Dictionary = net.my_turn() if tk.get("me", false) else {}
 	var mine: bool = tk.get("me", false) and net.is_my_turn() and net.jump_now().is_empty() \
-		and not load("res://core/bonus.gd").did(tu.get("did", []), "Disengage") and not net.free_walk()
+		and not load("res://core/bonus.gd").did(tu.get("did", []), "Disengage")
 	var turn := is_turn_of(tk)
 	var mon: bool = net.is_dm() and (turn or own_move) and token_jump_now().is_empty() and not (turn and monster_turn.get("disengage", false) == true)
 	if not (mine or mon):
@@ -6918,6 +6918,13 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 	while steps.is_empty() and at != to:
 		at += Vector2i(signi(to.x - at.x), signi(to.y - at.y))
 		path.append(at)
+	# Forceful Blow's free feet: what it leaves within them isn't asked; the rest of the same drag is.
+	var free := 0
+	if mine and net.free_walk():
+		var ft: int = net.free_walk_ft()
+		while free + 1 < path.size() and ft > 0:
+			free += 1
+			ft -= maxi(1, int(net.grid_feet())) * int(net.step_cost(path[free]))
 	var n := _span(tk)
 	var walls: Array = Walls.of(current())
 	var best := {}
@@ -6954,7 +6961,7 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 			continue
 		var orect := Rect2i(int(o.c), int(o.r), _span(o), _span(o))
 		var reach := _opp_reach(o)
-		for s in range(1, path.size()):
+		for s in range(1 + free, path.size()):
 			if best.has("s") and s > int(best.s):
 				break
 			if Walls.in_reach(walls, Rect2i(path[s - 1], Vector2i(n, n)), orect, reach) and not Walls.in_reach(walls, Rect2i(path[s], Vector2i(n, n)), orect, reach):

@@ -49,11 +49,12 @@ static func athletics(computed: Dictionary) -> Dictionary:
 # 2026-12-24: they never counted). A save as any other (core/save_edge.gd): Paralyzed, Petrified, Stunned and
 # Unconscious fail it, Restrained gives DEX disadvantage; it picks the better one. A check: Poisoned and
 # Frightened give disadvantage. {ab, bonus, mode: 1, -1 or 0, adv, dis: [why…], sure: -1 it fails, why}
-static func monster_side(st: Dictionary, e: Dictionary, conds: Array = []) -> Dictionary:
+# staggered: whose Staggering Blow waits for its next save (core/fight.gd staggered); a check isn't one.
+static func monster_side(st: Dictionary, e: Dictionary, conds: Array = [], staggered: Array = []) -> Dictionary:
 	if str(e.get("rules", "2014")) == "2024":
 		var pick := {}
 		for ab in ["str", "dex"]:
-			var g := SaveEdge.of(st, conds, ab, {"year": "2024", "fight": true})
+			var g := SaveEdge.of(st, conds, ab, {"year": "2024", "fight": true, "staggered": staggered})
 			var x := {"ab": ab.to_upper() + " save", "bonus": Monsters.save_bonus(st, ab), "mode": int(g.mode), "adv": g.adv, "dis": g.dis, "sure": mini(int(g.sure), 0), "why": str(g.why)}
 			# (Advantage is worth about 5, as for a passive score.)
 			if pick.is_empty() or int(x.bonus) + 5 * int(x.mode) + 99 * int(x.sure) > int(pick.bonus) + 5 * int(pick.mode) + 99 * int(pick.sure):

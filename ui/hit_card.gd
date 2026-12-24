@@ -404,6 +404,7 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 				var d2 := (d20b if d20b > 0 else randi_range(1, 20)) if int(edge.get("mode", 0)) != 0 else 0
 				var b: int = M.save_bonus(st, str(r.get("save", "")))
 				var tot := SaveEdge.best(edge, d, d2) + b
+				SaveEdge.stagger_used(net, str(r.get("target_id", "")), edge)
 				saved = tot >= dc if int(edge.get("sure", 0)) == 0 else int(edge.sure) > 0
 				rolled = "%s's %s save: %s %s = %d vs DC %d" % [str(r.get("target", "It")), str(r.get("save", "")).substr(0, 3).to_upper(), SaveEdge.dice(d, d2), ("+ %d" % b) if b >= 0 else ("− %d" % -b), tot, dc]
 				if SaveEdge.said(edge) != "":
@@ -624,6 +625,8 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 			r = r.duplicate()
 			r["roll"] = int(r.roll) + Mastery.SUNDER
 			s.rolls.append(CombatLog.roll("%s's Sundering Blow" % str(broke[0].get("name", "?")), "+5 to hit"))
+			if str(net.role) == "guest":  # here at once too: Scorching Ray's next ray comes before the host's copy does
+				Fight.mast_use(net.fight, id, "Sunder", str(broke[0].by))
 			net.fight_op({"op": "mastery_used", "id": id, "p": "Sunder", "by": str(broke[0].by)})
 		if ac > 0:
 			s["cov"] = {"n": 0, "auto": _auto_cover(tree, net, r, id), "ac": ac, "roll": int(r.roll), "crit": r.get("crit", false) == true}
@@ -792,7 +795,7 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 		if _fort(tree, t, net, s, holder, k, h0, want, tk):
 			to = 1
 		if to != now:
-			net.hurt_token(s.id, now - to, s.why, s.type, s.log_id)
+			net.hurt_token(s.id, now - to, s.why, s.type, s.log_id, s.get("unseen", false) == true)
 		s["lost"] = h0 - to
 		s["hp"] = int(tk.get("hp", to))
 		s["hp_max"] = mx
@@ -967,21 +970,30 @@ static func _topple(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 	var st: Dictionary = Monsters.of(tk)
 	var immune: bool = "Prone" in _immune_to(st)
 	if up and not immune and not m.has("d"):
-		if DiceHand.monsters():
+		# A save as any other (core/save_edge.gd): 2024's Staggering Blow counts for it, and is used up by it.
+		if not m.has("edge"):
+			m["edge"] = SaveEdge.at(net, tk, "con", {"cond": ["Prone"], "year": "2024"})
+		var two: bool = int(m.edge.mode) != 0
+		if DiceHand.monsters() and int(m.edge.sure) == 0:
 			if not m.get("asked", false):
 				m["asked"] = true
-				_monster_d20(tree, tk, "CON save", func(d: int):
+				_monster_d20(tree, tk, "CON save", func(d: int, d2 := 0):
+					m["d2"] = d2
 					m["d"] = d
-					_mast_again(tree, t, net, s, holder))
+					_mast_again(tree, t, net, s, holder), two)
 			s.mast_line = "Topple: its CON save…"
 			return
 		m["d"] = randi_range(1, 20)
+		m["d2"] = randi_range(1, 20) if two else 0
+	var edge: Dictionary = m.get("edge", {})
 	var b: int = Monsters.save_bonus(st, "con")
-	var tot := int(m.get("d", 0)) + b
+	var tot := SaveEdge.best(edge, int(m.get("d", 0)), int(m.get("d2", 0))) + b
+	var fails: bool = tot < int(m.dc) if int(edge.get("sure", 0)) == 0 else int(edge.sure) < 0
 	if m.has("d") and not m.get("logged", false):
 		m["logged"] = true
-		s.rolls.append(CombatLog.roll("CON save", "d20 (%d) %s = %d" % [int(m.d), ("+ %d" % b) if b >= 0 else ("− %d" % -b), tot], "DC %d" % int(m.dc), false, true))
-	var fell: bool = up and not immune and (m.dm if m.has("dm") else tot < int(m.dc))
+		SaveEdge.stagger_used(net, str(s.id), edge)
+		s.rolls.append(CombatLog.roll("CON save", "%s %s = %d" % [SaveEdge.dice(int(m.d), int(m.get("d2", 0))), ("+ %d" % b) if b >= 0 else ("− %d" % -b), tot], "DC %d" % int(m.dc), false, true))
+	var fell: bool = up and not immune and (m.dm if m.has("dm") else fails)
 	if fell != (m.get("fell", false) == true):
 		m["fell"] = fell
 		if net.in_fight():
@@ -997,7 +1009,7 @@ static func _topple(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 		s.mast_said = s.mast_line
 		return
 	var said := "falls prone" if fell else "stays up"
-	s.mast_line = "Topple: CON save %d vs DC %d: %s%s" % [tot, int(m.dc), said, " (your call)" if m.has("dm") else ""]
+	s.mast_line = "Topple: CON save %d vs DC %d: %s%s%s" % [tot, int(m.dc), said, " (%s)" % SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "", " (your call)" if m.has("dm") else ""]
 	s.mast_said = "Topple: " + said
 
 # A goliath's Hill's Tumble (core/gifts.gd): "you can give that target the Prone condition", "a Large or smaller
@@ -1462,8 +1474,9 @@ static func grapple_roll(net, e: Dictionary, d20 := 0, d20b := 0) -> Dictionary:
 		return {}
 	var tk: Dictionary = net.table_token(str(now.get("to_id", "")))
 	var st: Dictionary = load("res://core/monsters.gd").of(tk)
-	var side: Dictionary = G.monster_side(st, now, _conds_of(net, str(now.get("to_id", ""))))
+	var side: Dictionary = G.monster_side(st, now, _conds_of(net, str(now.get("to_id", ""))), _staggered(net, str(now.get("to_id", ""))))
 	var them: Dictionary = G.them(side, d20 if d20 > 0 else randi_range(1, 20), d20b if d20b > 0 else randi_range(1, 20))
+	SaveEdge.stagger_used(net, str(now.get("to_id", "")), side)
 	var won: bool = int(them.get("sure", 0)) < 0 or G.player_wins(now, int(them.tot))
 	var line := {"id": str(now.id), "them": them, "won": won}
 	var apart := _grapple_gap(net, now)
@@ -1478,6 +1491,9 @@ static func grapple_roll(net, e: Dictionary, d20 := 0, d20b := 0) -> Dictionary:
 # A creature's conditions in the fight.
 static func _conds_of(net, id: String) -> Array:
 	return load("res://core/fight.gd").entry(net.fight, id).get("conds", []) if net != null and net.fight is Dictionary and not net.fight.is_empty() else []
+
+static func _staggered(net, id: String) -> Array:
+	return Fight.staggered(Fight.entry(net.fight, id)) if net != null and net.in_fight() else []
 
 # How far the grappler's token is from the one they hold, in squares (1: side by side), -1 unknown.
 static func _grapple_gap(net, e: Dictionary) -> int:
@@ -1746,7 +1762,7 @@ static func dm_grapple(tree: SceneTree, t: Dictionary, e: Dictionary, net) -> vo
 	if now.is_empty():
 		return
 	var tk: Dictionary = net.table_token(str(now.get("to_id", "")))
-	var side: Dictionary = load("res://core/grapple.gd").monster_side(load("res://core/monsters.gd").of(tk), now, _conds_of(net, str(now.get("to_id", ""))))
+	var side: Dictionary = load("res://core/grapple.gd").monster_side(load("res://core/monsters.gd").of(tk), now, _conds_of(net, str(now.get("to_id", ""))), _staggered(net, str(now.get("to_id", ""))))
 	if int(side.sure) < 0:
 		_dm_grapple(tree, t, e, net, 1)  # it fails by itself: no die
 		return

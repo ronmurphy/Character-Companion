@@ -88,12 +88,13 @@ static func is_undead(tk: Dictionary) -> bool:
 const UNDEAD_WORDS := ["undead", "skeleton", "zombie", "ghoul", "ghast", "ghost", "vampire", "lich", "mummy", "wight", "wraith", "specter", "spectre",
 	"revenant", "banshee", "wisp", "poltergeist", "corpse", "bones", "death"]
 
-# Whether the name a player reads on it says what it is: a word of its stat block's name, or an undead's. (A
-# vampire on the map as "Baron Vane" isn't in the cleric's list: that would give it away.)
+# Whether the name a player reads on it says what it is: its stat block's whole name (Shadow), or a word for an
+# undead. (A vampire on the map as "Baron Vane" isn't in the cleric's list, nor an Ogre Zombie as "Ogre": that
+# would give it away.)
 static func told(tk: Dictionary) -> bool:
 	var nm := str(tk.get("name", "")).to_lower()
-	var own := Array(str(Monsters.of(tk).get("name", "")).to_lower().split(" ", false)).filter(func(w): return str(w).length() >= 4)
-	return (own + UNDEAD_WORDS).any(func(w): return nm.contains(str(w)))
+	var own := str(Monsters.of(tk).get("name", "")).to_lower().strip_edges()
+	return (own != "" and nm.contains(own)) or UNDEAD_WORDS.any(func(w): return nm.contains(str(w)))
 
 static func _up(tk: Dictionary) -> bool:
 	return int(tk.get("hp", 1)) > 0
@@ -156,6 +157,11 @@ static func spark(ch: Dictionary) -> String:
 	var lv := level(ch)
 	var w := wis(ch)
 	return "%dd8%s" % [4 if lv >= 18 else (3 if lv >= 13 else (2 if lv >= 7 else 1)), U.signed(w) if w != 0 else ""]
+
+# 2024's Supreme Healing (Life, 17): "with a spell or Channel Divinity, don't roll those dice for the healing;
+# instead use the highest number possible for each die". Healing only.
+static func supreme(ch: Dictionary) -> bool:
+	return load("res://core/heal_to.gd").life(ch, 0).most
 
 # A foe's: what the DM's device rolls the save for.
 static func spark_message(ch: Dictionary, who: String, tg: Dictionary, n: int, type: String, rolls: Array) -> Dictionary:

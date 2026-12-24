@@ -492,7 +492,7 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 				c.left = int(c.left) - 1
 				if int(c.left) == 0:
 					e.conds.erase(c)
-					out.expired.append({"id": str(e.id), "n": str(c.n), "dev": str(e.dev)})
+					out.expired.append({"id": str(e.id), "n": str(c.n), "dev": str(e.dev), "sec": c.get("sec", false) == true})
 	# The next taker after the current one, in list order (the current may have left the list).
 	var i := index_of(f, str(f.cur))
 	var nxt := ""
@@ -753,11 +753,17 @@ static func mast_off(f: Dictionary, id: String, uid: String) -> bool:
 	return uid != "" and not entry(f, id).is_empty() and _mast_drop(f, func(m): return str(m.get("uid", "")) == uid)
 
 # The roll it counted for is made: a sapped creature's attack (p Sap, by "": everyone's), or the
-# attacker's own next attack on it (Vex, by them).
+# attacker's own next attack on it (Vex, by them). Staggering Blow's save: only that is over ("saved"); "it
+# can't make Opportunity Attacks until the start of your next turn" goes on.
 static func mast_use(f: Dictionary, id: String, p: String, by := "") -> bool:
 	var e := entry(f, id)
 	if e.is_empty() or not (e.get("mast") is Array):
 		return false
+	if p == "Stagger":
+		var due: Array = (e.mast as Array).filter(func(m): return str(m.get("p", "")) == p and not m.get("saved", false) and (by == "" or str(m.get("by", "")) == by))
+		for m in due:
+			m["saved"] = true
+		return due.size() > 0
 	var n: int = e.mast.size()
 	e["mast"] = (e.mast as Array).filter(func(m): return not (str(m.get("p", "")) == p and (by == "" or str(m.get("by", "")) == by)))
 	var used: bool = e.mast.size() != n
@@ -781,6 +787,10 @@ static func mast_by(e: Dictionary, p: String, by := "") -> Array:
 			out.append(str(m.get("name", "?")))
 	return out
 
+# Those whose Staggering Blow still waits for its next save.
+static func staggered(e: Dictionary) -> Array:
+	return mast_by({"mast": (e.mast as Array).filter(func(m): return m is Dictionary and not m.get("saved", false))}, "Stagger") if e.get("mast") is Array else []
+
 # "Sapped by Eri", for the turn order and the monster's card, and what it does.
 static func mast_word(m: Dictionary) -> String:
 	return "%s by %s" % [{"Sap": "Sapped", "Slow": "Slowed", "Vex": "Vexed", "Hamstring": "Hamstrung", "Stagger": "Staggered", "Sunder": "Sundered"}.get(str(m.get("p", "")), str(m.get("p", ""))), str(m.get("name", "?"))]
@@ -792,7 +802,7 @@ static func mast_why(m: Dictionary) -> String:
 		"Slow": return "10 ft less speed until %s's turn. Tap: off" % who
 		"Vex": return "%s's next attack on it has advantage. Tap: off" % who
 		"Hamstring": return "15 ft less speed until %s's turn. Tap: off" % who
-		"Stagger": return "Disadvantage on its next save and no opportunity attacks, until %s's turn. Tap: off" % who
+		"Stagger": return ("No opportunity attacks until %s's turn (its save is made). Tap: off" if m.get("saved", false) else "Disadvantage on its next save and no opportunity attacks, until %s's turn. Tap: off") % who
 		"Sunder": return "The next attack on it by anyone but %s gets +5, until %s's turn. Tap: off" % [who, who]
 	return ""
 

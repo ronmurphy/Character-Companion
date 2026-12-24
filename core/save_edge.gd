@@ -104,6 +104,8 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 		out.adv.append("dodging")
 	if how.get("staggered") is Array and (how.staggered as Array).size():  # 2024's Staggering Blow, its next save (stagger_used)
 		out.dis.append("%s's Staggering Blow" % str(how.staggered[0]))
+	if str(how.get("defied", "")) != "":  # a ghoul near a ghast (_ghast_near)
+		out.adv.append("%s's Turn Defiance" % str(how.defied))
 	if ab == "wis" and on.any(func(c): return c.to_lower() == "beacon of hope"):  # on a creature (core/table_net.gd send_buff_token)
 		out.adv.append("Beacon of Hope")
 	if ab in ["str", "dex"] and out_of_it.size() and out.sure == 0:
@@ -228,16 +230,31 @@ static func at(net, tk: Dictionary, ab: String, how := {}) -> Dictionary:
 		var e: Dictionary = load("res://core/fight.gd").entry(net.fight, str(tk.get("id", "")))
 		conds = e.get("conds", [])
 		h["fight"] = not e.is_empty()
-		h["staggered"] = load("res://core/fight.gd").mast_by(e, "Stagger")
+		h["staggered"] = load("res://core/fight.gd").staggered(e)
+	if net != null and h.get("turns", false) == true and str(st.get("name", "")).to_lower().contains("ghoul"):
+		h["defied"] = _ghast_near(net, tk)
 	h["hp_max"] = int(tk.get("hp_max", st.get("hp", 0)))
 	h["hp"] = int(tk.get("hp", h.hp_max))
 	if str(h.get("year", "")) == "":
 		h["year"] = M.year_of(tk)
 	return of(st, conds, ab, h)
 
-# That save is made: Staggering Blow counted for it, and no more.
+# 2014's Turn Defiance: "The ghast and any ghouls within 30 ft. of it have advantage on saving throws against
+# effects that turn undead." A ghast's name near this ghoul on the map, or "".
+static func _ghast_near(net, tk: Dictionary) -> String:
+	var TP = load("res://ui/target_pick.gd")
+	for o in net.table_tokens():
+		if o is Dictionary and str(o.get("id", "")) != str(tk.get("id", "")) and int(o.get("hp", 1)) > 0 and TP.gap(o, tk) * maxi(1, int(net.grid_feet())) <= 30 \
+				and _traits(load("res://core/monsters.gd").of(o)).any(func(x): return str(x.get("desc", "")).to_lower().contains("any ghouls within 30")):
+			return str(o.get("name", "a ghast"))
+	return ""
+
+# That save is made: Staggering Blow counted for it, and no more. (On a guest's device here at once too: the next
+# save, before the host's copy comes back, doesn't have it again.)
 static func stagger_used(net, id: String, edge: Dictionary) -> void:
 	if net != null and net.in_fight() and (edge.get("dis", []) as Array).any(func(x): return str(x).ends_with("Staggering Blow")):
+		if str(net.role) == "guest":
+			load("res://core/fight.gd").mast_use(net.fight, id, "Stagger")
 		net.fight_op({"op": "mastery_used", "id": id, "p": "Stagger"})
 
 # An attack that came to the DM (core/table_net.gd send_attack), as `how`. An app older than 2026-12-23 sends

@@ -10,7 +10,7 @@ const Play := preload("res://core/play.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const History := preload("res://core/play_history.gd")
-const ALL_OF_THEM := 112
+const ALL_OF_THEM := 133
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -58,6 +58,8 @@ func _rules() -> void:
 	var l := Channel.undead(toks, me, 5, func(id): return id == "h")
 	ok("listed: undead whose name says so, up, not under the fog, with their feet", l.map(func(x): return [x.id, x.ft]) == [["s1", 10], ["s2", 45]], l)
 	ok("a vampire called Baron Vane isn't told", not Channel.told(toks[3]) and Channel.told(tok("x", "Vampire", "vampire-spawn", 0, 0)))
+	ok("nor a creature raised under its own name: an Ogre Zombie as \"Ogre\"; its whole name, or a word for undead, tells", not Channel.told(tok("o", "Ogre", "ogre-zombie", 0, 0)) and not Channel.told(tok("o", "Minotaur 2", "minotaur-skeleton", 0, 0)) \
+		and Channel.told(tok("o", "Ogre Zombie", "ogre-zombie", 0, 0)) and Channel.told(tok("o", "Shadow 2", "shadow", 0, 0)))
 	# The DM's device: one row each, those the phone couldn't name too.
 	var r := Channel.turn_message(c, "Eri", ["s1"], ["s2"], 13, [{"t": "Sear"}])
 	var recs := Channel.records(r, toks, me, 5)
@@ -169,6 +171,24 @@ func _dm_side() -> void:
 	ok("another player can't end it", conds(net, "s1").size() == 2)
 	net._fight_apply("dev1", {"op": "spell_end", "spell": "Turn Undead"})
 	ok("the cleric Incapacitated: over for all of them", conds(net, "s1").is_empty() and conds(net, "v").is_empty(), [conds(net, "s1"), conds(net, "v")])
+	# What the players weren't told stays the DM's, whatever ends it.
+	var public := func() -> Array: return net.combat_log.filter(func(l): return str(l).contains("Baron") and l.get("dm_only", false) != true).map(func(l): return str(l.get("text", l)))
+	ok("the Baron's end of it isn't in their History", public.call().is_empty() and net.combat_log.any(func(l): return str(l.get("text", "")) == "Baron Vane: Frightened off (Turn Undead ended)."), public.call())
+	turn.call(cleric(5), 0)
+	net.hurt_token("v", 2, "Mace", "bludgeoning", "hv")
+	ok("…nor when damage ends it", conds(net, "v").is_empty() and public.call().is_empty(), public.call())
+	net.hurt_token("v", -2, "Undo", "", "hv")
+	ok("…nor turned again by that hit's Undo", conds(net, "v").size() == 2 and Fight.entry(net.fight, "v").conds.all(func(c): return c.get("sec", false)) and public.call().is_empty(), [Fight.entry(net.fight, "v"), public.call()])
+	for c in Fight.entry(net.fight, "v").conds:
+		c.left = 1
+	net.fight.cur = "v"
+	net.fight_op({"op": "next"})
+	ok("…nor when its rounds are over", conds(net, "v").is_empty() and public.call().is_empty() and net.combat_log.any(func(l): return str(l.get("text", "")) == "Baron Vane: Frightened wore off."), public.call())
+	net.fight.cur = "eri"
+	net.fight_op({"op": "cond", "id": "v", "n": "Prone", "on": true, "left": -1})
+	ok("(a condition everyone saw is said as ever)", public.call() == ["Baron Vane: Prone on."], public.call())
+	Fight.entry(net.fight, "v")["conds"] = []
+	net.combat_log = net.combat_log.filter(func(l): return not str(l).contains("Baron"))
 	for i in 20:  # (a natural 1 with its −1 still fails DC 1)
 		foes[0].hp = 11
 		net.fight_op({"op": "spell_end", "spell": "Turn Undead", "dev": "dev1"})
@@ -187,7 +207,23 @@ func _dm_side() -> void:
 	ok("…said so on the card", _label("Destroyed") != null)
 	opt.call(hs[0], 1)
 	ok("…and back when the DM says it saved", int(foes[0].hp) == 20)
-	foes[0].art = "zombie"
+	foes[0].merge({"art": "ogre-zombie", "name": "Old Tom", "hp": 20}, true)  # nobody's been told what it is
+	_cards_gone()
+	var rt := Channel.turn_message(cleric(17, "2014"), "Eri", [], [])
+	rt.turning.dc = 40
+	rt["dev"] = "dev1"
+	HitCard.player_attack(self, th, rt, net)
+	ok("one the players don't know, destroyed: that it falls is the DM's to say", int(foes[0].hp) == 0 and not net.combat_log.filter(func(l): return str(l.get("k", "")) == "down" and str(l.get("who", "")) == "Old Tom").is_empty() \
+		and net.combat_log.filter(func(l): return str(l).contains("Old Tom")).all(func(l): return l.get("dm_only", false) == true), net.combat_log.filter(func(l): return str(l).contains("Old Tom")))
+	# 2014's ghast: the ghouls near it have its Turn Defiance.
+	foes[0].merge({"art": "ghoul", "name": "Ghoul", "hp": 20}, true)
+	foes[1].merge({"art": "ghast", "name": "Ghast", "hp": 36, "hp_max": 36}, true)
+	var near: Dictionary = SaveEdge.at(net, foes[0], "wis", {"turns": true, "year": "2014"})
+	var other: Dictionary = SaveEdge.at(net, foes[0], "wis", {"year": "2014"})
+	foes[1].c = 30
+	ok("a 2014 ghoul within 30 ft of a ghast: advantage against being turned, no other save; not farther off", int(near.mode) == 1 and str(near.adv) == str(["Ghast's Turn Defiance"]) and int(other.mode) == 0 and int(SaveEdge.at(net, foes[0], "wis", {"turns": true, "year": "2014"}).mode) == 0, [near, other])
+	foes[1].merge({"c": 11, "art": "vampire-spawn", "name": "Baron Vane"}, true)
+	foes[0].merge({"art": "zombie", "name": "Skeleton 1"}, true)
 	var up := 0
 	for i in 12:
 		foes[0].hp = 2  # (its Constitution save would be DC 7)
@@ -262,6 +298,18 @@ func _window_side() -> void:
 	await _frames()
 	tap(_name("Do_DivineSpark"))
 	await _frames()
+	var W: Node = root.get_node("ChannelDivinity")
+	var at: int = W._targets.map(func(x): return str(x.id)).find("g1")
+	var ft0: int = W._targets[at].ft
+	W._targets[at].ft = 100
+	ok("…when that's within 30 ft: else the first who is", str(net.my_target().get("id", "")) == "g1" and W._first_spark() != at and int(W._targets[W._first_spark()].ft) <= 30, [at, W._first_spark()])
+	W._fill()
+	tap(_name("Go"))
+	await _frames()
+	ok("one 100 ft away can't be sent", got.is_empty() and _label_with("is 100 ft away") != null)
+	W._targets[at].ft = ft0
+	W._fill()
+	await _frames()
 	ok("Divine Spark starts on who you aim at: a foe lights Radiant", _label("Radiant 2d8 + 4") != null and got.is_empty() and _name("As_heal") != null)
 	var win: Node = root.get_node("ChannelDivinity")
 	ok("…Radiant", win._as == "radiant" and str(win._tg().id) == "g1", [win._as, win._tg()])
@@ -316,6 +364,16 @@ func _turn_side() -> void:
 	ok("the fight it's for is kept, for when the cleric can't act", str(me.state.get("turning", "")) == str(net.fight.id))
 	net._turning_watch()
 	ok("up: it stays", me.state.has("turning") and not str(sent(net)).contains("spell_end"))
+	var here: Dictionary = net.fight
+	net.held = [here]
+	net.fight = here.duplicate(true).merged({"id": "other"}, true)
+	net._turning_watch()
+	ok("the party's split and the DM is with the others: kept", me.state.has("turning"))
+	net.fight = here
+	net.held = []
+	# On a player's turn order, no chip for what the DM alone knows.
+	var both := {"conds": [{"n": "Turned", "left": 10, "sec": true}, {"n": "Prone", "left": -1}]}
+	ok("no chip on the players' turn order for one the DM alone knows of", not net.is_dm() and ui._marks(both).map(func(x): return x.n) == ["Prone"], ui._marks(both))
 	Play.set_condition(me, "Stunned", true)
 	net._turning_watch()
 	var ops := sent(net)
@@ -342,6 +400,9 @@ func _turn_side() -> void:
 	ok("a heal that came with it stops at half", int(Rules.compute(me).hitPoints.current) == top and hp1 < top, [hp1, Rules.compute(me).hitPoints])
 	net._heal_in({"id": "p2", "from": "Cleo", "what": "Preserve Life", "n": 5, "to_half": true})
 	ok("…and does nothing at half", int(Rules.compute(me).hitPoints.current) == top)
+	# 2024's Supreme Healing: a Channel Divinity's healing isn't rolled.
+	var old := cleric(17, "2024", ["Supreme Healing"])
+	ok("Supreme Healing: Divine Spark's healing is the most its dice can give", Channel.supreme(old) and not Channel.supreme(cleric(16)) and int(load("res://core/heal_to.gd").highest(Channel.spark(old))[1]) == 28, Channel.spark(old))
 	ok("the table hears how far under half you are, no more", net._me_now().hurt == [0, 1], net._me_now().hurt)
 	ui.queue_free()
 	_cards_gone()
@@ -413,7 +474,31 @@ func _brutal_dm() -> void:
 	var edge := SaveEdge.at(net, big, "wis", {})
 	ok("Staggering Blow: disadvantage on its next save", int(edge.mode) == -1 and edge.dis == ["Eri's Staggering Blow"], edge)
 	HitCard.player_attack(self, th, {"who": "Eri", "dev": "dev1", "to_id": "og", "attack": "Web", "dmg": 0, "type": "", "save": true, "save_ab": "dex", "dc": 12, "cond": ["Restrained"], "nofx": true}, net)
-	ok("…that one only", Fight.mast_by(e.call(), "Stagger").is_empty() and int(SaveEdge.at(net, big, "wis", {}).mode) == 0)
+	ok("…that one only; no opportunity attacks goes on", Fight.mast_by(e.call(), "Stagger") == ["Eri"] and Fight.staggered(e.call()).is_empty() and int(SaveEdge.at(net, big, "wis", {}).mode) == 0, e.call())
+	ok("…and the DM's card says so", Fight.mast_why(e.call().mast.filter(func(m): return m.p == "Stagger")[0]).begins_with("No opportunity attacks until Eri's turn"))
+	# Every kind of save it can be: Topple's, a Grapple's, Hellish Rebuke's.
+	Fight.entry(net.fight, "og").erase("mast")
+	var again := func():
+		Fight.entry(net.fight, "og").erase("mast")
+		Fight.mast_put(net.fight, "og", {"p": "Stagger", "by": "eri", "name": "Eri", "uid": "st"})
+	again.call()
+	s = hit.call("Topple", {"mastery": {"p": "Topple", "mod": 3, "dc": 15}, "dmg": 5, "type": "bludgeoning", "attack": "Maul", "roll": 30})
+	ok("Topple's CON save: two dice, the lower, and it's used up", str(s.mast_line).contains("disadvantage: Eri's Staggering Blow") and str(s.rolls).contains("d20 (%d, %d)" % [s.mast.d, s.mast.d2]) and str(s.mast_line).contains("CON save %d " % (mini(s.mast.d, s.mast.d2) + Monsters.save_bonus(Monsters.of(big), "con"))) \
+		and Fight.staggered(e.call()).is_empty(), [s.mast_line, s.rolls, e.call()])
+	Fight.set_cond(net.fight, "og", "Prone", false)
+	again.call()
+	for ln in [["gr24", "2024", true], ["gr14", "2014", false]]:
+		again.call()
+		net.log_put({"id": ln[0], "k": "grapple", "who": "Holt", "to": "Hill Giant", "to_id": "og", "what": "Grapple", "rules": ln[1], "dc": 13, "roll": 12, "size": 1, "dev": "dev2", "at": Time.get_unix_time_from_system()})
+		HitCard.grapple_roll(net, {"id": ln[0]})
+		var g: Dictionary = net.log_entry(ln[0])
+		ok("a %s Grapple: %s" % [ln[1], "its save has it too, and uses it up" if ln[2] else "a check, not a save: still to come"], str(g.them.get("why", "")).contains("Staggering Blow") == ln[2] and Fight.staggered(e.call()).is_empty() == ln[2], [g, e.call()])
+	again.call()
+	HitCard.react(self, th, {"id": "rb", "who": "Holt", "name": "Hellish Rebuke", "effect": "rebuke", "dmg": 11, "type": "fire", "dc": 13, "save": "Dexterity", "target": "Hill Giant", "target_id": "og", "lines": []}, net, 15, 4)
+	ok("Hellish Rebuke's save uses it up", _label_with("Staggering Blow") != null and Fight.staggered(e.call()).is_empty(), e.call())
+	Fight.entry(net.fight, "og").erase("mast")
+	Fight.entry(net.fight, "og")["conds"] = []
+	big.hp = 90
 	hit.call("Sunder")
 	var swing := func(dev: String, id: String) -> Dictionary:
 		_cards_gone()
@@ -424,6 +509,16 @@ func _brutal_dm() -> void:
 	s = swing.call("dev2", "holt")
 	ok("…an ally's 9 is a 14: it hits AC 13", int(s.pick) == 0 and str(s.how).contains("14 vs AC 13") and str(s.how).contains("+5 from Eri's Sundering Blow"), s.how)
 	ok("…once", Fight.mast_by(e.call(), "Sunder").is_empty() and int(swing.call("dev2", "holt").pick) == 1)
+	# The DM as a guest at someone's table: used here before the host's copy of the fight comes back.
+	Fight.mast_put(net.fight, "og", {"p": "Sunder", "by": "eri", "name": "Eri", "uid": "su"})
+	Fight.mast_put(net.fight, "og", {"p": "Stagger", "by": "eri", "name": "Eri", "uid": "st"})
+	net.role = "guest"
+	net.fight["dm"] = net.device_id()
+	var three := [swing.call("dev2", "holt"), swing.call("dev2", "holt"), swing.call("dev2", "holt")].map(func(x): return str(x.how).contains("Sundering Blow"))
+	ok("a guest DM: Scorching Ray's first ray only", three == [true, false, false], three)
+	SaveEdge.stagger_used(net, "og", SaveEdge.at(net, big, "wis", {}))
+	ok("…and the first of two saves", Fight.staggered(e.call()).is_empty() and Fight.mast_by(e.call(), "Stagger").size() == 1, e.call())
+	net.role = "host"
 	mv.queue_free()
 	_cards_gone()
 	await _frames()
@@ -489,6 +584,15 @@ func _brutal_player() -> void:
 	ok("…leaving the goblin's reach asks nothing", not asked.call())
 	tu.moved = 15
 	ok("…until you've walked it", not net.free_walk() and asked.call())
+	# One long drag: only what it leaves in the free 15 ft isn't asked.
+	tu.moved = 0
+	var gob: Dictionary = net.table_token("g1")
+	var stood := [gob.c, gob.r]
+	gob.merge({"c": 2, "r": 6}, true)
+	var far: Dictionary = mv._opp_check(mine, Vector2i(5, 5), Vector2i(0, 5))
+	ok("…a goblin it leaves after the free feet is asked, in the same drag", net.free_walk_ft() == 15 and far.get("foes", []).size() == 1 and int(far.get("s", 0)) == 5, far)
+	gob.merge({"c": stood[0], "r": stood[1]}, true)
+	tu.moved = 15
 	for x in [["Turned", true], ["Incapacitated", true], ["Prone", false]]:
 		Fight.entry(net.fight, "g1")["conds"] = [{"n": x[0]}]
 		ok("one that's %s: %s opportunity attack" % [x[0], "no" if x[1] else "still an"], asked.call() != x[1])

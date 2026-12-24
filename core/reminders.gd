@@ -201,7 +201,7 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 		var b := by(net, e, "Turned", hide)
 		put.call("Turned", "Turned%s: it must run%s" % [(" by " + str(b.name)) if str(b.get("name", "")) != "" else "", left.call("Turned")],
 			"Turned: it spends its turn getting as far away as it can, and can't come within 30 ft by choice. Only Dash, or getting free of what holds it (Dodge with nowhere to go); no reactions. Any damage ends it%s." % left.call("Turned"))
-	if Fight.mast_by(e, "Stagger").size():
+	if Fight.staggered(e).size():
 		put.call("Stagger", "Staggered: %s next save is at disadvantage" % its, "Staggered: %s next saving throw has disadvantage, and no opportunity attacks." % its)
 	if Fight.mast_by(e, "Sap").size():
 		put.call("Sap", "Sapped: %s next attack is at disadvantage" % its, "Sapped: %s next attack roll has disadvantage." % its)

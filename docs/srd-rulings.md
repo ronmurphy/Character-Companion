@@ -51,7 +51,13 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **2014 Song of Rest with two bards:** one extra die, the larger ("an extra 1d6").
 - **Turn Undead and what the players know:** the cleric's list names only undead the players already know are there
   and undead (by name). "Each Undead within 30 ft" counts them all, so the DM's device adds the rest, in lines only
-  the DM sees.
+  the DM sees. What comes of it later is the DM's alone too: the players' turn order shows no chip for it, and
+  History doesn't say it ended or that the creature was destroyed. "By name" is the creature's whole name (Shadow)
+  or a word for an undead (skeleton, zombie); an Ogre Zombie the DM calls "Ogre" isn't listed.
+- **2024 Staggering Blow:** its two halves end apart. The next save of any kind (Topple's, a Grapple's, Hellish
+  Rebuke's) uses up the disadvantage; "it can't make Opportunity Attacks" goes on until the barbarian's next turn.
+- **2024 Forceful Blow:** only the free feet (half your Speed) go without opportunity attacks. A longer drag is
+  asked about the rest.
 - **2024 Brutal Strike on a roll with disadvantage:** "the chosen attack roll mustn't have Disadvantage": the app rolls
   it as an ordinary attack and keeps the Brutal Strike for the next one.
 - **Preserve Life at a distance:** the cleric's screen says Bloodied, not hit points. The healed one's own device

@@ -577,8 +577,11 @@ func _marks(e: Dictionary) -> Array:
 	var out := []
 	if _surprised_e(e):
 		out.append({"key": "Surprised", "n": "Surprised", "tone": "danger"})
+	var dm: bool = net == null or net.is_dm()
 	for c in e.get("conds", []):
 		var n := str(c.n)
+		if c.get("sec", false) and not dm:
+			continue  # the DM's to tell (core/table_net.gd "cond"): a chip here would say what it is
 		if n == "Dodging" or n == "Invisible":
 			out.append({"key": n, "n": n, "left": int(c.get("left", -1)), "tone": "help"})
 		elif n == "Beacon of Hope":  # on a creature (core/table_net.gd send_buff_token)
@@ -1428,7 +1431,8 @@ func _detail(id: String) -> void:
 	body.append(K.L(line, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var have := {}
 	for c in e.get("conds", []):
-		have[str(c.n)] = int(c.get("left", -1))
+		if dm or not c.get("sec", false):
+			have[str(c.n)] = int(c.get("left", -1))
 	if have.is_empty() and (dm or _marks(e).is_empty()):
 		body.append(K.L("No conditions.", t.fb, 13, t.text2))
 	if dm:
@@ -3880,7 +3884,7 @@ func channel() -> void:
 				if rolled.is_empty():
 					return  # tapped away from the dice: nothing spent
 		Channel.SPARK:
-			rolled = await _heal_roll(Channel.spark(ch), Channel.SPARK)
+			rolled = HealTo.highest(Channel.spark(ch)) if str(r["as"]) == "heal" and Channel.supreme(ch) else await _heal_roll(Channel.spark(ch), Channel.SPARK)
 			if rolled.is_empty():
 				return
 	undo.key = Channel.spend(ch)

@@ -1364,7 +1364,8 @@ static func restore_aims(toks: Array, tk: Dictionary) -> void:
 # log_id: the DM's damage card's own history line (ui/hit_card.gd _dm_log), which it keeps up to
 # date as the DM changes the call, instead of a line per change; then only "down" is logged here. That card
 # rolls a zombie's Undead Fortitude too; without a card (Hellish Rebuke, the wizard) it's rolled here.
-func hurt_token(id: String, n: int, why := "", type := "", log_id := "") -> Dictionary:
+# secret: the players weren't told of it (core/channel.gd records): that it falls is the DM's to say too.
+func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret := false) -> Dictionary:
 	if id == "" or n == 0 or not is_dm():
 		return {}
 	var toks := table_tokens()
@@ -1399,7 +1400,7 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "") -> Dict
 			log_put({"k": "fight", "text": "%s gets %d HP back (%s)" % [str(tk.get("name", "")), int(tk.hp) - was, why], "hp": int(tk.hp), "hp_max": mx, "at": now})
 		if was > 0 and int(tk.hp) == 0 and monster:
 			drop_aims(toks, tk)
-			log_put({"id": (log_id + ":down") if log_id != "" else "", "k": "down", "who": str(tk.get("name", "")), "art": str(tk.get("art", "")), "undone": false, "at": now})
+			log_put({"id": (log_id + ":down") if log_id != "" else "", "k": "down", "who": str(tk.get("name", "")), "art": str(tk.get("art", "")), "undone": false, "at": now}.merged({"dm_only": true} if secret else {}))
 		elif was <= 0 and int(tk.hp) > 0 and monster:
 			restore_aims(toks, tk)
 			if log_id != "" and not log_entry(log_id + ":down").is_empty():
@@ -1611,7 +1612,7 @@ func wake(id: String, n := 0, key := "") -> Array:
 		for c in e.get("conds", []):
 			if c.get("wake", false):
 				var by: Dictionary = bs[str(c.n)] if bs.get(str(c.n)) is Dictionary else {}
-				off.append({"n": str(c.n), "left": int(c.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", ""))})
+				off.append({"n": str(c.n), "left": int(c.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "sec": c.get("sec", false) == true})
 	if off.size():
 		_woken[id] = _woke_rec(off, _woken.get(id, {}))
 	for c in off:
@@ -1645,7 +1646,7 @@ func _asleep_again(id: String, n: int, key: String) -> void:
 		return
 	_woken.erase(id)
 	for c in _still_on(w):
-		fight_op({"op": "cond", "id": id, "n": c.n, "on": true, "left": c.left, "wake": true, "by": c.by, "spell": c.spell})
+		fight_op({"op": "cond", "id": id, "n": c.n, "on": true, "left": c.left, "wake": true, "by": c.by, "spell": c.spell, "secret": c.get("sec", false) == true})
 
 # What of it would still be on now: the same fight, rounds left, its caster still concentrating.
 func _still_on(w: Dictionary) -> Array:
@@ -5052,7 +5053,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			_kept_after()  # (again below, once the turn has begun)
 			for x in r.expired:
 				var ex: Dictionary = Fight.entry(fight, str(x.id))
-				_fight_log("%s: %s wore off." % [str(ex.get("name", "?")), str(x.n)])
+				_fight_log("%s: %s wore off." % [str(ex.get("name", "?")), str(x.n)], x.get("sec", false) == true)
 				if str(x.get("dev", "")) != "":
 					_route(str(x.dev), {"t": "fight_cond", "n": str(x.n), "on": false})
 			# A new round: the players outside the fight move first (Turns), or (Speed without Turns)
@@ -5180,12 +5181,19 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				op = op.merged({"wake": true})
 				if src is Dictionary and str(op.get("by", "")) == "":
 					op.merge({"by": str(src.get("dev", "")), "spell": str(src.get("spell", ""))}, true)
+			# secret: from something the players don't know took hold (Turn Undead on one they weren't told is undead).
+			# Kept on the condition ("sec"), so what comes of it later is the DM's alone too: its end, its chip.
+			var sec: bool = op.get("secret", false) == true or (not on and Fight._cond_of(e, n).get("sec", false) == true)
 			Fight.set_cond(fight, id, n, on, int(op.get("left", -1)), not ("Prone" in load("res://ui/hit_card.gd")._immune_to(Monsters.of(table_token(id)))), op.get("undo", false) == true)
 			var put: Dictionary = Fight._cond_of(e, n)
 			if on and op.get("wake", false) == true:
 				put["wake"] = true  # damage ends it (wake)
 			else:
 				put.erase("wake")
+			if on and sec:
+				put["sec"] = true
+			else:
+				put.erase("sec")
 			# Put on by a player's spell held by their concentration (ui/hit_card.gd _cond_apply): whose,
 			# so its end (spell_end) takes it off.
 			if not (e.get("by_spell") is Dictionary):
@@ -5196,7 +5204,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				e.by_spell.erase(n)
 			_src_put(e, n, str(op.get("who", "")) if on else "", int(op.get("gap", 0)))
 			var fell: bool = on and n == "Unconscious" and up and not Fight._cond_of(e, "Prone").is_empty()
-			_fight_log("%s: %s %s%s." % [str(e.name), n + (" and Prone" if fell else ""), "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""], op.get("secret", false) == true)
+			_fight_log("%s: %s %s%s." % [str(e.name), n + (" and Prone" if fell else ""), "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""], sec)
 			if str(e.get("dev", "")) != "" and str(e.dev) != from:
 				_route(str(e.dev), {"t": "fight_cond", "n": n, "on": on, "undo": op.get("undo", false) == true, "why": str(op.get("why", "")).substr(0, 80)})
 		"spell_end":
@@ -5215,12 +5223,12 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					if str(bs[cn].get("dev", "")) == from and str(bs[cn].get("spell", "")) == sp_n:
 						var had: Dictionary = Fight._cond_of(x, str(cn))
 						if not had.is_empty():
-							off.append({"id": str(x.id), "n": str(cn), "left": int(had.get("left", -1)), "wake": had.get("wake", false) == true, "by": (bs[cn] as Dictionary).duplicate()})
+							off.append({"id": str(x.id), "n": str(cn), "left": int(had.get("left", -1)), "wake": had.get("wake", false) == true, "sec": had.get("sec", false) == true, "by": (bs[cn] as Dictionary).duplicate()})
 						Fight.set_cond(fight, str(x.id), str(cn), false)
 						bs.erase(cn)
 						if str(x.get("dev", "")) != "":
 							_route(str(x.dev), {"t": "fight_cond", "n": str(cn), "on": false})
-						_fight_log("%s: %s off (%s ended)." % [str(x.get("name", "?")), str(cn), sp_n])
+						_fight_log("%s: %s off (%s ended)." % [str(x.get("name", "?")), str(cn), sp_n], had.get("sec", false) == true)
 		"spell_again":
 			# That concentration goes on after all (Keep it, the DM's ‹ Back): what it held is held again.
 			if not in_fight():
@@ -5238,12 +5246,14 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				Fight.set_cond(fight, str(h.id), str(h.n), true, int(h.left))
 				if h.get("wake", false):
 					Fight._cond_of(x, str(h.n))["wake"] = true
+				if h.get("sec", false):
+					Fight._cond_of(x, str(h.n))["sec"] = true
 				if not (x.get("by_spell") is Dictionary):
 					x["by_spell"] = {}
 				x.by_spell[str(h.n)] = h.by
 				if str(x.get("dev", "")) != "":
 					_route(str(x.dev), {"t": "fight_cond", "n": str(h.n), "on": true})
-				_fight_log("%s: %s on again (%s goes on)." % [str(x.get("name", "?")), str(h.n), sp_a])
+				_fight_log("%s: %s on again (%s goes on)." % [str(x.get("name", "?")), str(h.n), sp_a], h.get("sec", false) == true)
 		"order":
 			if not dm_ok:
 				return
@@ -5871,8 +5881,12 @@ func my_turn() -> Dictionary:
 # Forceful Blow's walk (2024's Brutal Strike): "move up to half your Speed straight toward the target without
 # provoking Opportunity Attacks", on top of the turn's movement (ui/turn_ui.gd move_left). True while it lasts.
 func free_walk() -> bool:
+	return free_walk_ft() > 0
+
+# How many of its feet are left.
+func free_walk_ft() -> int:
 	var tu := my_turn()
-	return int(tu.get("free_ft", 0)) > 0 and int(tu.get("moved", 0)) < int(tu.get("free_at", 0)) + int(tu.free_ft)
+	return maxi(0, int(tu.get("free_at", 0)) + int(tu.free_ft) - int(tu.get("moved", 0))) if int(tu.get("free_ft", 0)) > 0 else 0
 
 # This player's reaction spent (on) or given back by hand (the Reaction tile): here, and in the fight
 # for every map (the DM's stops striping this player's reach on a monster's turn).
@@ -6711,6 +6725,8 @@ func _turning_watch() -> void:
 		return
 	var Play = load("res://core/play.gd")
 	var now: bool = in_fight() and str(st.turning) == str(fight.get("id", ""))
+	if not now and held.any(func(f): return f is Dictionary and str(f.get("id", "")) == str(st.turning)):
+		return  # the party's split and the DM is with the others: it goes on when they're back
 	if now and Play.cant_act(ch) == "" and my_down() == "":
 		return
 	st.erase("turning")
