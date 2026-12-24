@@ -42,7 +42,7 @@ func _run() -> void:
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	net.save_cb = func(): pass
 	Sub.source_code = "extends \"res://ui/sheet.gd\"\nvar more := []\nfunc _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> String:\n\treturn \" at Sorrel\"\n" \
-		+ "func _aim_more(what: String, reach_ft: int, most: int, text: String) -> Dictionary:\n\tmore.append([what, most])\n\treturn {\"to\": []}\n" \
+		+ "func _aim_more(what: String, reach_ft: int, most: int, text: String, leap := false) -> Dictionary:\n\tmore.append([what, most])\n\treturn {\"to\": []}\n" \
 		+ "func _area_wanted() -> bool:\n\treturn false\nfunc _worth_ok(sp: Dictionary, n := 1) -> bool:\n\treturn true\n" \
 		+ "var says := []\nvar asked := []\nfunc _ask_type(name: String, picks: Array, last: String, words := {}, ask := \"\", hint := \"\") -> String:\n\tasked.append([name, picks, words, hint])\n\treturn str(says.pop_front()) if says.size() else str(picks[0])\n" \
 		+ "var said := \"\"\nfunc _toast(a, b, c = null, d = 4.0, e = null) -> void:\n\tsaid += str(a) + str(b)\n"

@@ -22,6 +22,7 @@ const Mastery := preload("res://core/mastery.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Fight := preload("res://core/fight.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
+const HpPool := preload("res://core/hp_pool.gd")
 
 const SHOW_S := 4.0
 const REACT_S := 8.0
@@ -381,7 +382,7 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 			# 2026-12-09). Its resistances count. A token with no stat block: the DM's call, as before.
 			var M = load("res://core/monsters.gd")
 			var tk: Dictionary = net.table_token(str(r.get("target_id", ""))) if net != null else {}
-			var st: Dictionary = M.of(tk)
+			var st: Dictionary = M.now(net, tk)
 			var typ := str(r.get("type", ""))
 			var n := int(r.get("dmg", 0))
 			var nh := n / 2
@@ -498,10 +499,25 @@ static func _defended(st: Dictionary, n: int, typ: String, n2 := 0, typ2 := "", 
 # The conditions a creature can't have: "Poisoned, Charmed", or a list.
 static func _immune_to(st: Dictionary) -> Array:
 	var ci = st.get("cond_immune", "")
-	return ((ci as Array) if ci is Array else Array(str(ci).split(",", false))).map(func(c): return str(c).strip_edges().capitalize())
+	return ((ci as Array) if ci is Array else Array(str(ci).split(",", false))).map(func(c): return str(c).strip_edges().capitalize()) + (["Poisoned"] if st.has("stone") else [])
+
+# 2014's Sleep and Color Spray: a pool of hit points for everyone in the area (r.ids), shared out here, the
+# lowest first (core/hp_pool.gd). A row each on one card, with the DM's own call beside it.
+static func pool_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> void:
+	var ids: Array = (r.get("ids", []) as Array).slice(0, 60) if r.get("ids") is Array else []
+	var unmoved: Array = r.get("unmoved", []) if r.get("unmoved") is Array else []
+	var them := ids.map(func(id): return HpPool.seen(net, str(id), unmoved, r.get("cond", []) if r.get("cond") is Array else []))
+	var one := r.duplicate(true)
+	for k in ["pool", "ids", "unmoved", "fx_wait"]:
+		one.erase(k)
+	for x in HpPool.share(clampi(int(r.get("pool", 0)), 0, 999), them):
+		player_attack(tree, t, one.merged({"to_id": str(x.id), "fate": {"hit": x.hit, "how": str(x.how), "hp": int(x.hp), "hp_max": int(x.get("hp_max", 0))}}, true), net)
 
 static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, d20b := 0) -> void:
 	if net == null:
+		return
+	if int(r.get("pool", 0)) > 0:
+		pool_attack(tree, t, r, net)
 		return
 	# What changes its save, or a spell on it (core/save_edge.gd): its traits, conditions and kind.
 	var edge := SaveEdge.at(net, net.table_token(str(r.get("to_id", ""))), str(r.get("save_ab", "")), SaveEdge.how_of(r))
@@ -517,7 +533,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	var M = load("res://core/monsters.gd")
 	var id := str(r.get("to_id", ""))
 	var tk: Dictionary = net.table_token(id)
-	var st: Dictionary = M.of(tk)
+	var st: Dictionary = M.now(net, tk)
 	var ac := int(tk.get("ac", st.get("ac", 0)))
 	var n := int(r.get("dmg", 0))
 	if edge.max and int(r.get("dmg_max", 0)) > n:
@@ -555,7 +571,16 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	var splash: bool = r.get("miss_half", false) == true
 	var nat1: bool = r.get("nat1", false) == true and (Mastery.graze(mast) > 0 or splash)
 	var gz: Array = _defended(st, Mastery.graze(mast) if not splash else (n - Play.parts_sum(parts)) / 2, typ)
-	if nat1:
+	if r.get("fate") is Dictionary:  # a pool of hit points: no roll of its own (pool_attack)
+		s.kind = "pool"
+		lands = r.fate.get("hit", false) == true
+		s.how = str(r.fate.get("how", ""))
+		s["short"] = s.how
+		if str(tk.get("owner", "")) != "" or tk.get("me", false):
+			s["sheet_hp"] = [int(r.fate.get("hp", 0)), int(r.fate.get("hp_max", 0))]  # a player's: their sheet's, not the token's
+		s["options"] = [{"t": "It takes hold", "k": 0, "on": true}, {"t": "It doesn't", "k": 0, "on": false}]
+		_conds_put(r, s, st, "")
+	elif nat1:
 		s.kind = "roll"
 		lands = false
 		s.how = "a natural 1"
@@ -706,7 +731,11 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 		return
 	var want := int(s.options[k].k)
 	var tk: Dictionary = {} if s.missing else net.table_token(s.id)
-	if not tk.is_empty():
+	if s.has("sheet_hp"):
+		s["was"] = int(s.sheet_hp[0])
+		s["hp"] = int(s.sheet_hp[0])
+		s["hp_max"] = int(s.sheet_hp[1])
+	elif not tk.is_empty():
 		var mx := int(tk.get("hp_max", load("res://core/monsters.gd").of(tk).get("hp", 1)))
 		var now := int(tk.get("hp", mx))
 		if not s.has("was"):
@@ -733,7 +762,7 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 			s.how = str(s.how).replace(" · Legendary Resistance", "")
 	s.applied = want
 	s.pick = k
-	_cond_apply(net, s, s.options[k].get("on", false) == true and s.kind in ["save", "roll"] and not s.options[k].get("undo", false))
+	_cond_apply(net, s, s.options[k].get("on", false) == true and s.kind in ["save", "roll", "pool"] and not s.options[k].get("undo", false))
 	_mast_apply(tree, t, net, s, holder)
 	_dm_log(net, s)
 	if is_instance_valid(holder):
@@ -795,7 +824,7 @@ static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: Strin
 		conds = [conds[0]]  # Hypnotic Pattern: Incapacitated only while Charmed by it
 	var imm_said := conds.filter(func(c): return str(c) in immune)
 	conds = conds.filter(func(c): return not (str(c) in immune))
-	if imm_said.size():
+	if imm_said.size() and when != "":
 		s.how = str(s.how) + " · immune to %s" % " and ".join(imm_said).to_lower()
 	if conds.size():
 		s["cond"] = conds.slice(0, 3)
@@ -803,7 +832,10 @@ static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: Strin
 		# A spell with no concentration to end it (2024 Color Spray): off after its own turns, else it
 		# stayed until the DM took it off (Duet's SRD gaps, 2026-12-20, #1).
 		s["cond_left"] = clampi(int(r.get("cond_left", -1)), 1, 100) if int(r.get("cond_left", -1)) > 0 else -1
-		s.how = str(s.how) + " · %s: %s" % [when, " and ".join(s.cond).to_lower()]
+		if when != "":
+			s.how = str(s.how) + " · %s: %s" % [when, " and ".join(s.cond).to_lower()]
+		if r.get("cond_wake", false) == true:
+			s["cond_wake"] = true  # Sleep: damage ends it (core/table_net.gd wake)
 		if r.get("cond_stays") is Array:
 			s["cond_stays"] = r.cond_stays
 		if str(r.get("cond_note", "")) != "":
@@ -825,7 +857,9 @@ static func _cond_apply(net, s: Dictionary, on: bool) -> void:
 		return  # no fight: no turn order to put it in (the card says so)
 	var by: Dictionary = s.get("cond_by", {}) if s.get("cond_by") is Dictionary else {}
 	for n in s.cond:
-		var op := {"op": "cond", "id": str(s.id), "n": str(n), "on": on, "left": int(s.get("cond_left", -1)) if on else -1}
+		var op := {"op": "cond", "id": str(s.id), "n": str(n), "on": on, "left": int(s.get("cond_left", -1)) if on else -1, "undo": not on, "why": str(s.get("why", ""))}
+		if on and s.get("cond_wake", false) == true:
+			op["wake"] = true
 		# (One that stays when the spell ends, Earthquake's Prone, isn't its concentration's to take off.)
 		if on and not by.is_empty() and not (s.get("cond_stays") is Array and n in s.cond_stays):
 			op["by"] = str(by.get("dev", ""))
@@ -1084,7 +1118,7 @@ static func _dm_log(net, s: Dictionary) -> void:
 		e["undone"] = true  # the rest stays: "undone · was 7 fire"
 	else:
 		e.merge({"k": "hit", "from": s.why, "to": s.to, "art": s.art, "type": s.type, "monster": true, "undone": false,
-			"taken": int(s.applied), "miss": s.kind == "roll" and not o.on, "saved": s.kind == "save" and not o.on, "none": o.get("none", false) == true,
+			"taken": int(s.applied), "miss": s.kind == "roll" and not o.on, "saved": s.kind == "save" and not o.on, "none": o.get("none", false) == true or (s.kind == "pool" and not o.on),
 			"how": s.how, "note": s.note if _note_on(s) else "",
 			"by_dev": str(s.get("dev", "")), "to_id": str(s.get("id", ""))})  # for the rewards' "most damage"
 		if s.has("mast"):
@@ -1113,6 +1147,8 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 			title = ("%s fails the save" if o.on else ("%s saves" if not o.get("undo", false) else "Undone: %s")) % s.to
 			if o.get("lr", false):
 				title = "%s succeeds instead" % s.to
+		"pool":
+			title = ("%s takes hold of %s" if o.on else "%s doesn't affect %s") % [s.what, s.to]
 		_:
 			title = ("%s hits %s" % [s.who, s.to]) if o.on else ("%s misses %s" % [s.who, s.to] if not o.get("undo", false) else "Undone: %s" % s.to)
 	if o.get("none", false):
@@ -1235,7 +1271,7 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 	var o: Dictionary = s.options[s.pick]
 	var dmg := int(s.applied)
 	var undo: bool = o.get("undo", false)
-	var big := ("%d %s" % [dmg, s.type]).strip_edges() if dmg > 0 else ("Undone" if undo else ("Miss" if s.kind == "roll" else ("Saved" if not o.on else "No damage")))
+	var big := ("%d %s" % [dmg, s.type]).strip_edges() if dmg > 0 else ("Undone" if undo else ("Miss" if s.kind == "roll" else (("No effect" if s.kind == "pool" else "Saved") if not o.on else "No damage")))
 	if s.get("cond") is Array and (s.cond as Array).size() and dmg <= 0 and s.get("cond_on", false) == true:
 		big = " and ".join(s.cond)  # Hold Person in a joined card: Paralyzed
 	elif str(s.get("fail", "")) != "" and dmg <= 0 and not undo:
@@ -1322,22 +1358,71 @@ static func _player_face(net, who: String, t: Dictionary, size: float) -> Contro
 # condition put on its token. Once only: {} when the line has its roll already, or the target has
 # no stat block (a player, a plain token: rolled out loud).
 # d20: its die, already rolled (3D dice: dm_grapple).
-static func grapple_roll(net, e: Dictionary, d20 := 0) -> Dictionary:
+static func grapple_roll(net, e: Dictionary, d20 := 0, d20b := 0) -> Dictionary:
 	var G = load("res://core/grapple.gd")
 	var now := _grapple_open(net, e)
 	if now.is_empty():
 		return {}
 	var tk: Dictionary = net.table_token(str(now.get("to_id", "")))
 	var st: Dictionary = load("res://core/monsters.gd").of(tk)
-	var side: Dictionary = G.monster_side(st, now)
-	var d := d20 if d20 > 0 else randi_range(1, 20)
-	var them := {"ab": str(side.ab), "d": d, "b": int(side.bonus), "tot": d + int(side.bonus)}
-	var won: bool = G.player_wins(now, int(them.tot))
-	net.log_put({"id": str(now.id), "them": them, "won": won})
+	var side: Dictionary = G.monster_side(st, now, _conds_of(net, str(now.get("to_id", ""))))
+	var them: Dictionary = G.them(side, d20 if d20 > 0 else randi_range(1, 20), d20b if d20b > 0 else randi_range(1, 20))
+	var won: bool = int(them.get("sure", 0)) < 0 or G.player_wins(now, int(them.tot))
+	var line := {"id": str(now.id), "them": them, "won": won}
+	var apart := _grapple_gap(net, now)
+	if apart >= 0:
+		line["gap"] = maxi(1, apart)  # its reach, for grapple_watch
+	net.log_put(line)
 	grapple_cond(net, now, won)
 	var out: Dictionary = now.duplicate(true)
 	out.merge({"them": them, "won": won, "art": str(tk.get("art", ""))}, true)
 	return out
+
+# A creature's conditions in the fight.
+static func _conds_of(net, id: String) -> Array:
+	return load("res://core/fight.gd").entry(net.fight, id).get("conds", []) if net != null and net.fight is Dictionary and not net.fight.is_empty() else []
+
+# How far the grappler's token is from the one they hold, in squares (1: side by side), -1 unknown.
+static func _grapple_gap(net, e: Dictionary) -> int:
+	var dev := str(e.get("dev", ""))
+	var by := {}
+	var it := {}
+	for x in net.table_tokens():
+		if not (x is Dictionary) or not x.has("c"):
+			continue
+		if dev != "" and (str(x.get("owner", "")) == dev or (x.get("me", false) and dev == net.device_id())):
+			by = x
+		if str(x.get("id", "")) == str(e.get("to_id", "-")):
+			it = x
+	return load("res://ui/target_pick.gd").gap(by, it) if not by.is_empty() and not it.is_empty() else -1
+
+# What ends a grapple by itself, both years (the DM's device, core/table_net.gd _process): "The condition also
+# ends if the grappler has the Incapacitated condition or if the distance ... exceeds the grapple's range"
+# (Duet's night list, 2026-12-24: only 0 hit points did). The distance is looked at when a turn ends, not
+# during it: a grappler drags the creature along, and the DM moves its token after theirs.
+static var _gr_turn := ""
+
+static func grapple_watch(net) -> void:
+	var G = load("res://core/grapple.gd")
+	var turn := "%s %d %s" % [str(net.fight.get("id", "")), int(net.fight.get("round", 0)), str(net.fight.get("cur", ""))]
+	var over := turn != _gr_turn
+	_gr_turn = turn
+	for e in net.combat_log.duplicate():
+		if not G.holding(e) or str(e.get("dev", "")) == "":
+			continue
+		var conds := []
+		for x in net.fight.get("list", []):
+			if str(x.get("dev", "")) == str(e.dev):
+				conds = x.get("conds", []).map(func(c): return str(c.get("n", "")))
+		var cant: String = Play.cant_act_of(conds)
+		var why := ""
+		if cant != "":
+			why = "%s is %s: let go" % [str(e.get("who", "they")), cant.to_lower()]
+		elif over and e.has("gap") and _grapple_gap(net, e) > int(e.gap):
+			why = "out of %s's reach: free" % str(e.get("who", "the grappler"))
+		if why != "":
+			net.log_put({"id": str(e.id), "ended": why})
+			grapple_cond(net, e, false)
 
 # The line of a grapple the target's side can still be rolled for, else {}.
 static func _grapple_open(net, e: Dictionary) -> Dictionary:
@@ -1460,24 +1545,30 @@ static func grapple_on(net, id: String) -> Dictionary:
 # auto ending"): its better Athletics or Acrobatics against the player's Athletics (2014, a contest:
 # a tie holds) or the grapple's escape DC (2024). Free: Grappled off and the line says so.
 # Returns the escape's numbers {ab, d, b, tot, vs, free}.
-static func grapple_escape(net, id: String, d20 := 0) -> Dictionary:
+static func grapple_escape(net, id: String, d20 := 0, d20b := 0) -> Dictionary:
 	var e := grapple_on(net, id)
 	if e.is_empty():
 		return {}
 	var G = load("res://core/grapple.gd")
 	var st: Dictionary = load("res://core/monsters.gd").of(net.table_token(id))
-	var side: Dictionary = G.monster_side(st, {"rules": "2014"})  # an escape is a check in both rule sets
-	var d := d20 if d20 > 0 else randi_range(1, 20)
-	var tot: int = d + int(side.bonus)
+	var side: Dictionary = G.monster_side(st, {"rules": "2014"}, _conds_of(net, id))  # an escape is a check in both rule sets
+	var them: Dictionary = G.them(side, d20 if d20 > 0 else randi_range(1, 20), d20b if d20b > 0 else randi_range(1, 20))
+	var tot: int = int(them.tot)
 	var vs := int(e.get("dc", 0))
 	var free := tot >= vs
 	if str(e.get("rules", "2014")) != "2024":
 		# The grappler's Athletics, rolled here: a halfling's 1 is rolled again (core/play.gd luck_dice).
-		var vd := randi_range(1, 20)
-		var lk: Dictionary = Play.luck_dice(net.sheet_for(str(e.get("dev", ""))), "check", [vd], "") if net.has_method("sheet_for") else {}
-		vs = (int(lk.d) if not lk.is_empty() else vd) + int(e.get("ath", 0))
+		# Their own conditions count too (Poisoned: disadvantage; Rage: advantage on Strength checks).
+		var by: Dictionary = net.sheet_for(str(e.get("dev", ""))) if net.has_method("sheet_for") else {}
+		var fx: Dictionary = Play.d20_effects(by, "check", "str") if not by.is_empty() else {"adv": [], "dis": [], "minus": 0}
+		var md := "" if fx.adv.size() > 0 and fx.dis.size() > 0 else ("adv" if fx.adv.size() else ("dis" if fx.dis.size() else ""))
+		var v2 := [randi_range(1, 20)] + ([randi_range(1, 20)] if md != "" else [])
+		var vd: int = v2.max() if md == "adv" else v2.min()
+		var lk: Dictionary = Play.luck_dice(by, "check", v2, md)
+		vs = (int(lk.d) if not lk.is_empty() else vd) + int(e.get("ath", 0)) - int(fx.minus)
 		free = tot > vs
-	var x := {"ab": str(side.ab), "d": d, "b": int(side.bonus), "tot": tot, "vs": vs, "free": free}
+	var x := them.duplicate()
+	x.merge({"vs": vs, "free": free})
 	if free:
 		net.log_put({"id": str(e.id), "escaped": x})
 		grapple_cond(net, e, false)
@@ -1500,6 +1591,8 @@ static func grapple_typed(net, e: Dictionary, d: int) -> void:
 	them["d"] = clampi(d, 1, 20)
 	them["tot"] = int(them.d) + int(them.get("b", 0))
 	them["typed"] = true
+	for k in ["d2", "why", "sure"]:
+		them.erase(k)
 	var won: bool = load("res://core/grapple.gd").player_wins(now, int(them.tot))
 	var was: bool = now.get("won", false) == true
 	net.log_put({"id": str(now.id), "them": them, "won": won, "call": false})
@@ -1512,10 +1605,15 @@ static func dm_grapple(tree: SceneTree, t: Dictionary, e: Dictionary, net) -> vo
 	var now := _grapple_open(net, e)
 	if now.is_empty():
 		return
-	_monster_d20(tree, net.table_token(str(now.get("to_id", ""))), "%s: its roll" % str(now.get("what", "Grapple")), func(d: int): _dm_grapple(tree, t, e, net, d))
+	var tk: Dictionary = net.table_token(str(now.get("to_id", "")))
+	var side: Dictionary = load("res://core/grapple.gd").monster_side(load("res://core/monsters.gd").of(tk), now, _conds_of(net, str(now.get("to_id", ""))))
+	if int(side.sure) < 0:
+		_dm_grapple(tree, t, e, net, 1)  # it fails by itself: no die
+		return
+	_monster_d20(tree, tk, "%s: its roll" % str(now.get("what", "Grapple")), func(d: int, d2 := 0): _dm_grapple(tree, t, e, net, d, d2), int(side.mode) != 0)
 
-static func _dm_grapple(tree: SceneTree, t: Dictionary, e: Dictionary, net, d20: int) -> void:
-	var s := grapple_roll(net, e, d20)
+static func _dm_grapple(tree: SceneTree, t: Dictionary, e: Dictionary, net, d20: int, d20b := 0) -> void:
+	var s := grapple_roll(net, e, d20, d20b)
 	if s.is_empty():
 		return  # taken back while its die rolled
 	var holder := K.VB(0)

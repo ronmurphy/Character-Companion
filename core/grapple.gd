@@ -7,6 +7,7 @@ extends RefCounted
 const U := preload("res://core/util.gd")
 const Edition := preload("res://core/edition.gd")
 const Monsters := preload("res://core/monsters.gd")
+const SaveEdge := preload("res://core/save_edge.gd")
 
 const SIZES := "TSMLHG"  # Tiny … Gargantuan, by their first letter
 
@@ -42,16 +43,36 @@ static func athletics(computed: Dictionary) -> Dictionary:
 
 # The target's side, a monster's from its stat block (the user, 2026-12-11: "i can't roll an
 # athletics, it isnt shown"): its better choice. 2014: Athletics or Acrobatics (the stat block's
-# skill, else STR or DEX); 2024: a STR or DEX save. {ab, bonus}
-static func monster_side(st: Dictionary, e: Dictionary) -> Dictionary:
+# skill, else STR or DEX); 2024: a STR or DEX save. conds: its conditions in the fight (Duet's night list,
+# 2026-12-24: they never counted). A save as any other (core/save_edge.gd): Paralyzed, Petrified, Stunned and
+# Unconscious fail it, Restrained gives DEX disadvantage; it picks the better one. A check: Poisoned and
+# Frightened give disadvantage. {ab, bonus, mode: 1, -1 or 0, adv, dis: [why…], sure: -1 it fails, why}
+static func monster_side(st: Dictionary, e: Dictionary, conds: Array = []) -> Dictionary:
 	if str(e.get("rules", "2014")) == "2024":
-		var s := Monsters.save_bonus(st, "str")
-		var d := Monsters.save_bonus(st, "dex")
-		return {"ab": "STR save" if s >= d else "DEX save", "bonus": maxi(s, d)}
+		var pick := {}
+		for ab in ["str", "dex"]:
+			var g := SaveEdge.of(st, conds, ab, {"year": "2024", "fight": true})
+			var x := {"ab": ab.to_upper() + " save", "bonus": Monsters.save_bonus(st, ab), "mode": int(g.mode), "adv": g.adv, "dis": g.dis, "sure": mini(int(g.sure), 0), "why": str(g.why)}
+			# (Advantage is worth about 5, as for a passive score.)
+			if pick.is_empty() or int(x.bonus) + 5 * int(x.mode) + 99 * int(x.sure) > int(pick.bonus) + 5 * int(pick.mode) + 99 * int(pick.sure):
+				pick = x
+		return pick
+	var bad: Array = SaveEdge.AttackMode.names(conds).filter(func(c): return c in ["Poisoned", "Frightened"]).map(func(c): return str(c).to_lower())
 	var Checks = load("res://core/checks.gd")
 	var a: int = Checks.monster_bonus(st, {"skill": "athletics", "ability": "str"})
 	var c: int = Checks.monster_bonus(st, {"skill": "acrobatics", "ability": "dex"})
-	return {"ab": "Athletics" if a >= c else "Acrobatics", "bonus": maxi(a, c)}
+	return {"ab": "Athletics" if a >= c else "Acrobatics", "bonus": maxi(a, c), "mode": -1 if bad.size() else 0, "adv": [], "dis": bad, "sure": 0, "why": ""}
+
+# Its roll with side (monster_side): d, and d2 when it has advantage or disadvantage. {ab, d, d2, b, tot, why, sure}
+static func them(side: Dictionary, d: int, d2 := 0) -> Dictionary:
+	var out := {"ab": str(side.ab), "d": SaveEdge.best(side, d, d2), "b": int(side.bonus), "tot": SaveEdge.best(side, d, d2) + int(side.bonus)}
+	if int(side.mode) != 0 and d2 > 0:
+		out["d2"] = d2 if int(out.d) == d else d  # the one that doesn't count
+		out["why"] = SaveEdge.said(side)
+	if int(side.sure) < 0:
+		out["sure"] = -1
+		out["why"] = str(side.why)
+	return out
 
 # Does the player win against the target's total? 2014: beat it (a tie leaves things as they were);
 # 2024: the save failed.
@@ -75,8 +96,10 @@ static func condition(e: Dictionary) -> String:
 static func them_said(e: Dictionary) -> String:
 	var th: Dictionary = e.get("them", {}) if e.get("them") is Dictionary else {}
 	var b := int(th.get("b", 0))
+	if int(th.get("sure", 0)) < 0:
+		return "%s: it fails (%s)" % [str(th.get("ab", "")), str(th.get("why", ""))]
 	var vs := ("DC %d" % int(e.get("dc", 0))) if str(e.get("rules", "2014")) == "2024" else "%s's %d" % [str(e.get("who", "?")), int(e.get("roll", 0))]
-	return "%s: d20 (%d) %s = %d vs %s" % [str(th.get("ab", "")), int(th.get("d", 0)), ("+ %d" % b) if b >= 0 else ("− %d" % -b), int(th.get("tot", 0)), vs]
+	return "%s: d20 (%d%s) %s = %d vs %s" % [str(th.get("ab", "")), int(th.get("d", 0)), (", not %d: %s" % [int(th.d2), str(th.get("why", ""))]) if int(th.get("d2", 0)) > 0 else "", ("+ %d" % b) if b >= 0 else ("− %d" % -b), int(th.get("tot", 0)), vs]
 
 # A win's result in a few words: "Prone", "Grappled", "pushed 5 ft".
 static func won_said(e: Dictionary) -> String:

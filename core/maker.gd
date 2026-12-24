@@ -36,6 +36,9 @@ const GOOD_SKILLS := ["perception", "stealth", "insight", "persuasion", "athleti
 	"deception", "nature", "history", "religion", "intimidation", "animal-handling", "sleight-of-hand", "performance"]
 const LANGUAGES := {"2014": ["elvish", "dwarvish", "goblin", "giant", "halfling", "gnomish", "orc"],
 	"2024": ["elvish", "dwarvish", "goblin", "giant", "halfling", "gnomish", "orc", "draconic", "common-sign-language"]}
+# The language tables' others: SRD 5.1's exotic ones, SRD 5.2's rare ones (a class's languages: `asks` "tongues").
+const RARE := {"2014": ["abyssal", "celestial", "draconic", "deep-speech", "infernal", "primordial", "sylvan", "undercommon"],
+	"2024": ["abyssal", "celestial", "deep-speech", "druidic", "infernal", "primordial", "sylvan", "thieves-cant", "undercommon"]}
 const COST := {8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9}  # SRD 5.2, "Point Cost": 27 to spend
 # The tools the rules name, by kind (SRD 5.1 "Tools", SRD 5.2 "Tools": 5.1 has two of the four gaming sets).
 const ARTISAN := ["alchemists-supplies", "brewers-supplies", "calligraphers-supplies", "carpenters-tools", "cartographers-tools", "cobblers-tools", "cooks-utensils",
@@ -877,6 +880,19 @@ static func class_mods(year: String, cn: String, sub: String, lv: int) -> Array:
 	if (cn == "Monk" and lv == 14):
 		for a in ABILS:
 			add.call("Disciplined Survivor" if y24 else "Diamond Soul", "proficiency", Rules.FULL[a] + "-saving-throws")
+	# What a class or its subclass speaks, and what can't hurt it (both years; Duet's night list, 2026-12-24).
+	if cn == "Druid" and lv == 1:
+		add.call("Druidic", "language", "druidic")
+	if cn == "Rogue" and lv == 1:
+		add.call("Thieves' Cant", "language", "thieves-cant")
+	if sub == "Draconic" and lv == 1:
+		add.call("Dragon Ancestor", "language", "draconic")
+	if lv == 10 and not y24 and (cn == "Monk" or sub == "Land"):  # "immune to disease and poison"
+		for s in ["poison", "poisoned", "disease"]:
+			add.call("Purity of Body" if cn == "Monk" else "Nature's Ward", "immunity", s)
+	if lv == 10 and sub == "Circle of the Land":  # the made druid's land is the temperate one (data/srd_origins.json sub_spells)
+		add.call("Nature's Ward", "immunity", "poisoned")
+		add.call("Nature's Ward", "resistance", "lightning")
 	if cn == "Bard" and lv == 2:
 		add.call("Jack of All Trades", "half-proficiency", "ability-checks")
 	if sub == "Life" and lv == 1:
@@ -965,7 +981,7 @@ const ORDERS := {
 const ORDER_NAME := {"Cleric": "Divine Order", "Druid": "Primal Order"}
 # The keys there are. The second line's follow another's pick: a pact's or a style's spells, the cantrip an
 # invocation is for, a feat.
-const PICKS := ["expertise", "style", "order", "pact", "invocations", "metamagic", "skills",
+const PICKS := ["expertise", "style", "order", "pact", "invocations", "metamagic", "skills", "tongues", "affinity",
 	"tome", "tome_rituals", "warrior", "for_agonizing", "for_spear", "for_repelling", "lessons", "lesson_skills", "feat_skills"]
 
 # What classes[ci]'s level `to` lets the player choose: [{key, title, n, from: [{id, name, text}], pick: the
@@ -1022,6 +1038,22 @@ static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Arra
 	if cn == "Bard" and sub.contains("Lore") and to == 3:
 		var had: Array = subs.call("proficiency")
 		ask.call("skills", "Three more skills", 3, skills.call(func(s): return not s in had), _pick_skills(GOOD_SKILLS, 3, [], cl.skills.best, had))
+	if cn == "Barbarian" and y == "2024" and to == 3:  # Primal Knowledge: "another skill of your choice from the skill list"
+		var had: Array = subs.call("proficiency")
+		ask.call("skills", "Primal Knowledge: one more skill", 1, skills.call(func(s): return s in cl.skills.from and not s in had), _pick_skills(cl.skills.from, 1, [], cl.skills.best, had))
+	if sub == "Draconic Sorcery" and to == 6:
+		var types := ["fire", "cold", "lightning", "acid", "poison"]
+		var got: Array = subs.call("resistance")  # (a red dragonborn resists fire already)
+		ask.call("affinity", "Elemental Affinity: you resist it", 1, types.map(func(k): return {"id": k, "name": k.capitalize(), "text": ""}), types.filter(func(k): return not k in got) + types)
+	# The languages a class brings: 2024's Thieves' Cant ("one other language") and Deft Explorer (two); 2014's
+	# Favored Enemy, "one language of your choice that is spoken by your favored enemies, if they speak one at all".
+	var tn: int = {"2024 Rogue 1": 1, "2024 Ranger 2": 2, "2014 Ranger 1": 1, "2014 Ranger 6": 1, "2014 Ranger 14": 1}.get("%s %s %d" % [y, cn, to], 0)
+	if tn > 0:
+		var known: Array = subs.call("language") + (["thieves-cant"] if cn == "Rogue" else [])
+		var l: Array = (LANGUAGES[y] + RARE[y]).filter(func(k): return not k in known).map(func(k): return {"id": k, "name": Rules.tongue(k), "text": ""})
+		if y == "2014":
+			l.append({"id": "none", "name": "None", "text": "Your favored enemies speak no language."})
+		ask.call("tongues", "A language your favored enemies speak" if y == "2014" else ("One more language" if tn == 1 else "Two more languages"), tn, l, l.map(func(e): return e.id))
 	_inside(ch, y, cn, rec, out, ask)
 	return out.filter(func(a): return int(a.n) > 0)
 
@@ -1127,7 +1159,12 @@ static func _choose(ch: Dictionary, rec: Dictionary, a: Dictionary, ids: Array, 
 			"expertise":
 				_put(ch, rec, "modifiers", {"type": "expertise", "subType": id}, "Expertise")
 			"skills":
-				_put(ch, rec, "modifiers", {"type": "proficiency", "subType": id}, "Bonus Proficiencies")
+				_put(ch, rec, "modifiers", {"type": "proficiency", "subType": id}, "Primal Knowledge" if a.cn == "Barbarian" else "Bonus Proficiencies")
+			"tongues":
+				if id != "none":
+					_put(ch, rec, "modifiers", {"type": "language", "subType": id}, {"Rogue": "Thieves' Cant", "Ranger": "Deft Explorer" if _year(ch) == "2024" else "Favored Enemy"}.get(a.cn, a.cn))
+			"affinity":
+				_put(ch, rec, "modifiers", {"type": "resistance", "subType": id}, "Elemental Affinity")
 			"style":
 				_style(ch, rec, id, text)
 			"order":

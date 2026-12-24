@@ -133,6 +133,8 @@ static func _pick(y: String, cn: String, key: String, said: String) -> String:
 			return U.slug(said)
 		var tool := U.slug(said.replace("'", "").replace("’", ""))  # Skilled's, and a 2014 rogue's Expertise
 		return tool if key != "skills" and tool in (["thieves-tools"] if key == "expertise" else Maker.tools()) else ""
+	if key in ["tongues", "affinity"]:
+		return U.slug(said.replace("'", "").replace("’", ""))  # (one the level doesn't offer is left out: core/maker.gd _picked)
 	if key in ["tome", "tome_rituals", "warrior"] or key.begins_with("for_"):
 		return str(SrdSpells.find(said, y).get("name", said))
 	var all: Array = {"style": Maker.styles_for(y, cn).keys(), "order": U.dg(Maker.ORDERS, cn).keys(), "pact": Maker.data(y).get("pacts", {}).keys(),

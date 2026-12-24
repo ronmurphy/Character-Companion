@@ -94,6 +94,37 @@ class Ctx:
 				parts.append({"label": src(m) + " (" + U.title(sub) + ")", "value": mval(m)})
 		return parts
 
+# What this character adds to every saving throw, whatever its ability: [{label, value}]. A Cloak or Ring of
+# Protection, a Stone of Good Luck, a paladin's Aura of Protection. For the death save, which has no ability
+# of its own (core/play.gd death_plus).
+static func all_saves(ch: Dictionary) -> Array:
+	var x := Ctx.new()
+	x.mods = active_modifiers(ch)
+	var level := 0
+	for c in U.ag(ch, "classes"):
+		level += int(U.num(c.get("level")))
+	x.pb = U.prof_bonus(level)
+	x.abilities = _scores(ch, x)
+	var out := []
+	for m in x.find("bonus", "saving-throws"):
+		if int(x.mval(m)) != 0:
+			out.append({"label": x.src(m), "value": int(x.mval(m))})
+	# Diamond Soul, 2024's Disciplined Survivor (Monk 14): "proficiency in all saving throws".
+	if Effects.class_level(ch, "Monk") >= 14:
+		out.append({"label": "Disciplined Survivor" if Edition.is_2024(ch) else "Diamond Soul", "value": x.pb})
+	return out
+
+# 2024's Primal Knowledge (Barbarian 3): while raging, a check with one of these can be a Strength check (SRD
+# 5.2; Duet's night list, 2026-12-24), and a Rage gives those advantage. Taken when it's the better of the two.
+const PRIMAL := ["acrobatics", "intimidation", "perception", "stealth", "survival"]
+
+static func primal_rage(ch: Dictionary) -> bool:
+	return Edition.is_2024(ch) and Effects.class_level(ch, "Barbarian") >= 3 and Effects.is_on(ch, "Rage")
+
+# A language as it's written: "thieves-cant" is Thieves' Cant.
+static func tongue(slug: String) -> String:
+	return "Thieves' Cant" if slug.replace("'", "") == "thieves-cant" else U.title(slug)
+
 # The Exhaustion level on the sheet's Status (core/play.gd exhaustion, read here without it).
 static func exhaustion_of(ch: Dictionary) -> int:
 	for c in U.ag(U.dg(ch, "state"), "conditions"):
@@ -323,15 +354,19 @@ static func compute(ch: Dictionary) -> Dictionary:
 	# 2024's Remarkable Athlete (Champion 3): "Advantage on Initiative rolls and Strength (Athletics) checks"
 	# (SRD 5.2). The maker writes it as modifiers; a sheet with only the feature's name gets it too.
 	var athlete24 := Edition.is_2024(ch) and Effects.has_feature(ch, "Remarkable Athlete")
+	var primal := primal_rage(ch)
 	for s in SKILLS:
 		var id: String = s[0]
 		var ab: String = s[1]
+		var calm := x.am(ab)
+		if primal and id in PRIMAL and x.am("str") + 3 >= calm:  # Strength's check has a Rage's advantage: about +3
+			ab = "str"
 		var prof := 0.0
 		if x.has("proficiency", id):
 			prof = 1
 		if x.has("expertise", id):
 			prof = 2
-		var parts: Array = [{"label": SHORT[ab] + " modifier", "value": x.am(ab)}]
+		var parts: Array = [{"label": SHORT[ab] + (" modifier" if ab == s[1] else " modifier (Primal Knowledge, raging)"), "value": x.am(ab)}]
 		if prof > 0:
 			parts.append({"label": "Expertise" if prof == 2 else "Proficiency", "value": pb * int(prof)})
 		else:
@@ -352,6 +387,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 			dis_from.append(untrained_now + " (not trained)")
 		skills.append({"id": id, "name": s[2], "ability": ab, "prof": prof, "total": int(total(parts)), "parts": parts,
 			"advantage": adv_from.size() > 0, "disadvantage": dis_from.size() > 0, "advFrom": adv_from, "disFrom": dis_from})
+		if ab != s[1]:
+			skills[-1]["calm"] = int(total(parts)) - x.am(ab) + calm  # its passive score: no check is made
 	# Wild Shape, both years: you also gain the beast's skill and save proficiencies, and where its stat
 	# block's bonus is higher than yours, you use its bonus (SRD 5.1; SRD 5.2: "in addition to gaining
 	# the proficiencies of the creature. If a skill or saving throw modifier in the Beast's stat block is
@@ -374,10 +411,15 @@ static func compute(ch: Dictionary) -> Dictionary:
 		skill_by[s.id] = s
 	var passives := []
 	var dis_all := _check_trouble(ch)
+	var back := int(U.num(U.dg(ch, "state").get("backMinus")))
 	for id in ["perception", "investigation", "insight"]:
-		var parts: Array = [{"label": "Base", "value": 10, "plain": true}, {"label": skill_by[id].name, "value": skill_by[id].total}]
+		var parts: Array = [{"label": "Base", "value": 10, "plain": true}, {"label": skill_by[id].name, "value": skill_by[id].get("calm", skill_by[id].total) if beast.is_empty() else skill_by[id].total}]
 		parts += x.bonus_parts(["passive-" + id])
 		parts += _passive_edge(ch, x, id, dis_all)
+		# Back from the dead (Raise Dead, Resurrection): −4 on ability checks, and 2014's passive score is "10 +
+		# all modifiers that normally apply to the check" (SRD 5.1 page 77; Duet's night list, 2026-12-24).
+		if back > 0 and not Edition.is_2024(ch):
+			parts.append({"label": "Back from the dead", "value": -back})
 		passives.append({"id": id, "name": "Passive " + skill_by[id].name, "total": int(total(parts)), "parts": parts})
 
 	# Initiative
@@ -571,8 +613,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 		if not (name in prof[bucket]):
 			prof[bucket].append(name)
 	for m in x.find("language"):
-		if not (U.title(m.subType) in prof.languages):
-			prof.languages.append(U.title(m.subType))
+		if not (tongue(str(m.subType)) in prof.languages):
+			prof.languages.append(tongue(str(m.subType)))
 	# The tools whose proficiency counts twice (2014's rogue: "…and your proficiency with thieves' tools").
 	var tool_expert: Array = x.find("expertise").map(func(m): return str(U.orv(m.get("subType"), ""))).filter(func(s): return s != "" and not s in skill_ids).map(tool_name).filter(func(n): return n in prof.tools)
 

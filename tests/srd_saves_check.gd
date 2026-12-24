@@ -93,7 +93,7 @@ func _run() -> void:
 	for y in ["2014", "2024"]:
 		ok("%s Fear: Frightened; Entangle and Web: Restrained; Banishment: Incapacitated" % y, sc.call("Fear", y) == ["Frightened"] and sc.call("Entangle", y) == ["Restrained"]
 			and sc.call("Web", y) == ["Restrained"] and sc.call("Banishment", y) == ["Incapacitated"], [sc.call("Fear", y), sc.call("Entangle", y), sc.call("Web", y), sc.call("Banishment", y)])
-	ok("Sleep and Color Spray: nothing in 2014 (a pool of hit points, no save)", InApp.save_cond_of("Sleep", "2014").is_empty() and InApp.save_cond_of("Color Spray", "2014").is_empty(),
+	ok("Sleep and Color Spray in 2014: a pool of hit points, no save", InApp.save_cond_of("Sleep", "2014").get("pool") == "5d8" and InApp.save_cond_of("Color Spray", "2014").get("pool") == "6d10",
 		[InApp.save_cond_of("Sleep", "2014"), InApp.save_cond_of("Color Spray", "2014")])
 	ok("…2024 Sleep: Incapacitated; 2024 Color Spray: Blinded for its next turn", sc.call("Sleep", "2024") == ["Incapacitated"] and sc.call("Color Spray", "2024") == ["Blinded"]
 		and int(InApp.save_cond_of("Color Spray", "2024").get("turns", 0)) == 1, [InApp.save_cond_of("Sleep", "2024"), InApp.save_cond_of("Color Spray", "2024")])

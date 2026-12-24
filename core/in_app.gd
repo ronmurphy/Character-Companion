@@ -13,7 +13,7 @@
 #     type (pick) or a form (choose); each target's own device builds it from its own rules year.
 #   steed {forms (2014: a beast's stat block), looks and block (2024: the Otherworldly Steed), types}:
 #     the caster's steed on the map beside them, to ride or send in (core/steed.gd).
-#   save_cond {cond: [conditions], choose: [the caster picks one], note, turns, up; "2014" / "2024": what
+#   save_cond {pool, pool_up, unmoved, area, wake (2014's Sleep: core/hp_pool.gd), cond: [conditions], choose: [the caster picks one], note, turns, up; "2014" / "2024": what
 #     that year says instead}: on the creature it's aimed at when it fails the spell's save (Hold
 #     Person: Paralyzed): the DM's card rolls the save and puts the condition on its turn-order entry;
 #     the caster's concentration ending takes it off, or turns: after that many of its own turns

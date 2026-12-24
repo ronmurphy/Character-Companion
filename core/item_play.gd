@@ -604,7 +604,8 @@ static func adv_for(ch: Dictionary, kind: String, ab: String, which := "adv") ->
 	var out := []
 	for r in records(ch):
 		for a in entry_of(ch, r).get(which, []):
-			if a[0] == kind and (a[1] == "" or a[1] == ab) and not (str(r.name) in out):
+			# (a death save has no ability: "death" is only that one, Beacon of Hope's)
+			if a[0] == kind and (a[1] == "" or a[1] == ab or (a[1] == "death" and ab == "")) and not (str(r.name) in out):
 				out.append(str(r.name))
 	return out
 
@@ -616,6 +617,10 @@ static func _with(ch: Dictionary, field: String) -> String:
 
 static func bless(ch: Dictionary) -> String:
 	return _with(ch, "bless")
+
+# Beacon of Hope: any healing gives the most it can (core/heal_to.gd most).
+static func max_heal(ch: Dictionary) -> String:
+	return _with(ch, "heal_max")
 
 static func haste(ch: Dictionary) -> String:
 	return _with(ch, "haste")

@@ -1,5 +1,5 @@
 {
-	"_about": "What the app does when a spell is used, beyond rolling it (the user's idea, 2026-12-09). Each spell's name, then its steps; a step's \"do\" is one of the app's own verbs (core/in_app.gd VERBS): the file names verbs and holds no code. Free rules (SRD 5.1 / 5.2) only. \"buff\" puts what a spell does to its targets on their sheets while it lasts (core/item_play.gd): who (targets), reach (feet, for a spell of range Self that reaches others: Pass without Trace), up (one more per slot level above the spell's), mods (as an item's modifiers), adv / dis, bless, haste, lethargy (Haste's when it ends), against, cond, breaks, pick (the caster picks a damage type), choose (the caster picks a form), temp_turn, hp_up, until_turn (it ends at the start of your next turn: Shield), text; \"2014\" / \"2024\" hold what that year's rules say instead. \"save_cond\" puts a condition on the creature it's aimed at when it fails the spell's save (the DM's card rolls it, core/table_net.gd; it comes off when the caster's concentration ends): cond (one or several), choose (the caster picks one), note (for the DM), turns (it comes off after that many of the creature's own turns: a spell without concentration, 2024's Color Spray), up (one more creature per slot level above the spell's: Hold Person); \"2014\" / \"2024\" hold what that year's rules say instead, and a year with no cond puts nothing on (2014's Sleep and Color Spray have no save). \"steed\" summons the caster's steed (core/steed.gd): forms (2014: a beast's stat block) or looks (2024: the Otherworldly Steed, block), types (celestial, fey or fiend).",
+	"_about": "What the app does when a spell is used, beyond rolling it (the user's idea, 2026-12-09). Each spell's name, then its steps; a step's \"do\" is one of the app's own verbs (core/in_app.gd VERBS): the file names verbs and holds no code. Free rules (SRD 5.1 / 5.2) only. \"buff\" puts what a spell does to its targets on their sheets while it lasts (core/item_play.gd): who (targets), reach (feet, for a spell of range Self that reaches others: Pass without Trace), up (one more per slot level above the spell's), mods (as an item's modifiers), adv / dis ([\"save\", \"death\"]: death saves), bless, heal_max (any healing gives the most it can: Beacon of Hope), haste, lethargy (Haste's when it ends), against, cond, breaks, pick (the caster picks a damage type), choose (the caster picks a form), temp_turn, hp_up, until_turn (it ends at the start of your next turn: Shield), text; \"2014\" / \"2024\" hold what that year's rules say instead. \"save_cond\" puts a condition on the creature it's aimed at when it fails the spell's save (the DM's card rolls it, core/table_net.gd; it comes off when the caster's concentration ends): cond (one or several), choose (the caster picks one), note (for the DM), turns (it comes off after that many of the creature's own turns: a spell without concentration, 2024's Color Spray), up (one more creature per slot level above the spell's: Hold Person); \"2014\" / \"2024\" hold what that year's rules say instead, and a year with no cond puts nothing on. pool / pool_up: no save, but dice of hit points it can affect, and more a slot level (2014's Sleep and Color Spray; core/hp_pool.gd shares them out, the lowest first), with unmoved (who it leaves alone: Undead, Charmed (immune to it), sleep (magic can't put it to sleep), sight (it can't see)) and area; wake: damage ends it. \"steed\" summons the caster's steed (core/steed.gd): forms (2014: a beast's stat block) or looks (2024: the Otherworldly Steed, block), types (celestial, fey or fiend).",
 	"spells": {
 		"Misty Step": [
 			{
@@ -20,6 +20,24 @@
 				"up": 1,
 				"bless": true,
 				"text": "Blessed: +1d4 on your attack rolls and saving throws."
+			}
+		],
+		"Beacon of Hope": [
+			{
+				"do": "buff",
+				"who": 99,
+				"adv": [
+					[
+						"save",
+						"wis"
+					],
+					[
+						"save",
+						"death"
+					]
+				],
+				"heal_max": true,
+				"text": "Beacon of Hope: advantage on Wisdom saves and death saves, and any healing gives you the most it can."
 			}
 		],
 		"Shield of Faith": [
@@ -725,7 +743,27 @@
 						"Incapacitated"
 					],
 					"pick": true,
-					"note": "Only creatures you choose. At the end of its next turn it saves again: a failure makes it Unconscious until the spell ends. It ends if it takes damage, or someone within 5 ft uses an action to wake it. Creatures that don't sleep (elves) or are immune to Exhaustion succeed."
+					"note": "Only creatures you choose. At the end of its next turn it saves again: a failure makes it Unconscious until the spell ends. It ends if it takes damage, or someone within 5 ft uses an action to wake it. Creatures that don't sleep (elves) or are immune to Exhaustion succeed.",
+					"wake": true
+				},
+				"2014": {
+					"cond": [
+						"Unconscious"
+					],
+					"pool": "5d8",
+					"pool_up": "2d8",
+					"turns": 10,
+					"wake": true,
+					"unmoved": [
+						"Undead",
+						"Charmed",
+						"sleep"
+					],
+					"area": {
+						"shape": "sphere",
+						"size": 20
+					},
+					"note": "Asleep for a minute, until it takes damage, or until someone uses an action to shake or slap it awake."
 				}
 			}
 		],
@@ -738,6 +776,18 @@
 					],
 					"turns": 1,
 					"note": "Until the end of the caster's next turn: the app takes it off when its own next turn ends."
+				},
+				"2014": {
+					"cond": [
+						"Blinded"
+					],
+					"pool": "6d10",
+					"pool_up": "2d10",
+					"turns": 1,
+					"unmoved": [
+						"sight"
+					],
+					"note": "Until the spell ends: 1 round."
 				}
 			}
 		],

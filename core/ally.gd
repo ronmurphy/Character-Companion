@@ -348,9 +348,8 @@ static func death_save(seat) -> String:
 	var ch: Dictionary = seat.ch
 	var dr := Play.roll_d20(ch, "save", "")
 	var b4 := randi_range(1, 4) if ItemPlay.bless(ch) != "" else 0
-	var au = U.dg(ch, "state").get("aura")
-	var an: int = int(au.get("n", 0)) if au is Dictionary else 0
-	var out := Play.death_save(ch, int(dr.d), int(dr.minus), str(dr.minus_why), b4 + an, "Bless" if an == 0 else ("Aura of Protection" if b4 == 0 else "Bless and Aura of Protection"))
+	var more := Play.death_plus(ch, b4)
+	var out := Play.death_save(ch, int(dr.d), int(dr.minus), str(dr.minus_why), int(more.n), str(more.why))
 	if str(dr.line) != "":
 		out["said"] = str(dr.line) + ". " + str(out.said)
 	out["real"] = false

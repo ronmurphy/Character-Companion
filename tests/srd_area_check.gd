@@ -147,6 +147,8 @@ func _run() -> void:
 		ok("the sheet stand-in reads", false)
 	_shapes()
 	await _placed()
+	await _pool()
+	await _chain()
 	await _on_the_map()
 	await _with_damage()
 	await _caught()
@@ -204,6 +206,68 @@ func _placed() -> void:
 		await _frames()
 		ok("%s Entangle around the caster: %s" % [y, "they save too" if y == "2014" else "not them"], _sent(net, "hit").size() == (1 if y == "2014" else 0), _sent(net, "hit"))
 		await _bye(ss)
+
+# ---------- 2014's Sleep and Color Spray: a pool of hit points, no save (Duet's night list, 2026-12-24) ----------
+func _pool() -> void:
+	var ch := _pc("2014", ["Sleep", "Color Spray"])
+	var ss = await _sheet(ch)
+	var r := await _cast(ss, "Sleep")
+	ok("2014 Sleep: placed, 20 ft around a point, its dice said", r.card.contains("who's in it") and r.card.contains("5d8 hit points"), r.card)
+	ok("…one message to the DM with everyone in it, the player too, and the pool", r.sent.size() == 1 and r.hits.is_empty() and r.sent[0].ids.has("b1") and r.sent[0].ids.has("b2") and r.sent[0].ids.has("p1")
+		and int(r.sent[0].pool) >= 5 and int(r.sent[0].pool) <= 40, r)
+	ok("…Unconscious for 10 rounds, ended by damage, no save", r.sent.size() == 1 and r.sent[0].cond == ["Unconscious"] and int(r.sent[0].cond_left) == 10 and r.sent[0].cond_wake == true and r.sent[0].save == false and r.sent[0].conc == false, r.sent)
+	ok("…the message says who, and the lowest first", r.said.contains("Holt") and r.said.contains("lowest hit points first"), r.said)
+	r = await _cast(ss, "Sleep", 3)
+	ok("…a 3rd-level slot: 9d8, on the card and rolled", r.card.contains("9d8 hit points") and r.said.contains("9d8 (") and r.sent.size() == 1 and int(r.sent[0].pool) >= 9, r)
+	r = await _cast(ss, "Color Spray")
+	ok("2014 Color Spray: 6d10, Blinded for a turn", r.card.contains("6d10 hit points") and r.sent.size() == 1 and r.sent[0].cond == ["Blinded"] and int(r.sent[0].cond_left) == 1 and not r.sent[0].has("cond_wake")
+		and int(r.sent[0].pool) >= 6 and int(r.sent[0].pool) <= 60, r)
+	await _bye(ss)
+
+# ---------- Chain Lightning: three more bolts from the first target, one more a slot level above the 6th ----------
+func _chain() -> void:
+	var sub2 := GDScript.new()
+	sub2.source_code = "extends \"res://ui/sheet.gd\"\nvar asked := []\nvar said := \"\"\nfunc _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> String:\n\treturn \" → Sorrel\"\n" \
+		+ "func _aim_more(what: String, reach_ft: int, most: int, text: String, leap := false) -> Dictionary:\n\tasked.append([what, reach_ft, most, leap])\n\treturn {\"to\": [{\"id\": \"b2\", \"name\": \"Kenny\"}]}\n" \
+		+ "func _toast(a, b, c = null, d = 4.0, e = null) -> void:\n\tsaid += str(a) + str(b)\n"
+	ok("the second sheet stand-in reads", sub2.reload() == OK)
+	var keep := Sub
+	Sub = sub2
+	for y in ["2014", "2024"]:
+		var ss = await _sheet(_pc(y, ["Chain Lightning", "Disintegrate"]))
+		for lv in [6, 8]:
+			ss.asked.clear()
+			net._out.clear()
+			ss._cast(_idx(ss, "Chain Lightning"), lv)
+			await _frames(20)
+			var sent := _sent(net, "attack")
+			ok("%s Chain Lightning, level %d: up to %d more, within 30 ft of the first" % [y, lv, 3 + lv - 6], ss.asked == [["Chain Lightning", 30, 4 + lv - 6, true]], ss.asked)
+			ok("%s …the same 10d8 for each, each with a DEX save for half" % y, _names(sent) == ["Kenny", "Sorrel"] and int(sent[0].dmg) >= 10 and int(sent[0].dmg) == int(sent[1].dmg)
+				and sent.all(func(x): return x.save_ab == "dex" and x.half == true), sent)
+		ss.asked.clear()
+		net._out.clear()
+		ss._cast(_idx(ss, "Disintegrate"), 6)
+		await _frames(20)
+		ok("%s Disintegrate: one creature, as before" % y, ss.asked.is_empty() and _names(_sent(net, "attack")) == ["Sorrel"], [ss.asked, _sent(net, "attack")])
+		await _bye(ss)
+	Sub = keep
+	# The picker's distances: from the first target, not from you.
+	var ch := _pc("2014", ["Chain Lightning"])
+	var ss = await _sheet(ch)
+	ch.maps[0].tokens.append({"id": "b3", "name": "Lark", "art": "bandit", "c": 14, "r": 4, "hp": 30})
+	ch.maps[0].tokens.append({"id": "b4", "name": "Moss", "art": "bandit", "c": 9, "r": 4, "hp": 30})
+	net.fight = Fight.start(ch.maps[0].tokens.map(func(tk): return tk.merged({"owner": net.device_id()}, true) if tk.get("me", false) else tk), net.device_id())
+	net.fight.round = 1
+	net.fight.cur = "me1"
+	ss._aim_more("Chain Lightning", 30, 4, "", true)
+	await _frames()
+	var p = root.get_children().filter(func(c): return c.get_script() == load("res://ui/target_pick.gd")).pop_back()
+	ok("the picker opens for the next bolt", p != null and _text(p).contains("Second target (Chain Lightning, 2 of 4)") and _text(p).contains("within 30 ft of Sorrel"), _text(p) if p != null else "none")
+	if p != null:
+		ok("…Moss, 25 ft from the first, in range; Lark, 50 ft from it, greyed", _text(p).contains("Moss\nin range") and _text(p).contains("Lark\n10 squares"), _text(p))
+		p._finish({"done": true})
+	await _frames()
+	await _bye(ss)
 
 # ---------- on a wide screen: the map's own placing bar (ui/area_place.gd) ----------
 func _on_the_map() -> void:

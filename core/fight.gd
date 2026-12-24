@@ -646,7 +646,16 @@ static func turn_start(e: Dictionary, d6 := Callable()) -> Array:
 	return out
 
 # A condition on, with rounds left (-1: until removed), or off.
-static func set_cond(f: Dictionary, id: String, n: String, on: bool, left := -1) -> bool:
+# Unconscious brings Prone with it ("falls prone", 2014; "You have the Incapacitated and Prone conditions", 2024)
+# and leaves it when it ends (Duet's night list, 2026-12-24). falls: not a creature that can't be Prone. undo:
+# taken back (the DM's Undo, "It saved"), so the Prone it brought goes too.
+static func set_cond(f: Dictionary, id: String, n: String, on: bool, left := -1, falls := true, undo := false) -> bool:
+	if n == "Unconscious":
+		var x := entry(f, id)
+		if on and falls and not x.is_empty() and _cond_of(x, n).is_empty() and _cond_of(x, "Prone").is_empty():
+			x.conds.append({"n": "Prone", "left": -1, "fell": true})
+		elif not on and undo and not x.is_empty():
+			x.conds = x.conds.filter(func(c): return not (str(c.n) == "Prone" and c.get("fell", false)))
 	var e := entry(f, id)
 	if e.is_empty():
 		return false

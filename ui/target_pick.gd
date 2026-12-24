@@ -108,15 +108,15 @@ static func ask_from(tree: SceneTree, theme: Dictionary, what: String, from_id: 
 # _aim_more; Duet's SRD gaps, 2026-12-20, #20): those picked already aren't listed, "That's all" in
 # the place of "Nobody in particular" stops early, and my token's aim stays where it is (the first).
 # picked: [{id, name}]; note: a line under who's picked (2014 Hold Person: within 30 ft of each
-# other). {id, name}, {done: true} (That's all), {cancel: true} (closed) or {skip: true}.
-static func ask_more(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, picked: Array, question: String, note := "") -> Dictionary:
+# other). from_id: the distances from that one instead of me (Chain Lightning). {id, name}, {done: true} (That's all), {cancel: true} (closed) or {skip: true}.
+static func ask_more(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, picked: Array, question: String, note := "", from_id := "") -> Dictionary:
 	if not wanted(tree):
 		return {"skip": true}
 	var p = load("res://ui/target_pick.gd").new()
 	p._question = question
 	p._picked = picked
 	p._note = note
-	if not p.setup(tree, theme, what, reach_ft):
+	if not p.setup(tree, theme, what, reach_ft, -1, from_id):
 		p.free()
 		return {"skip": true}
 	tree.root.add_child(p)
@@ -421,7 +421,7 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	sc.add_child(list)
 	var vs := tree.root.get_visible_rect().size
 	v.add_child(sc)
-	if greyed and from_id != "":
+	if greyed and from_id != "" and _picked.is_empty():
 		v.add_child(K.L("Greyed: farther than it can go and still hit (%d ft, then 5 ft). Picked anyway, it goes as far as it can." % (reach_ft - 5),
 			t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	elif greyed:

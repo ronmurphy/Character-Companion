@@ -123,7 +123,21 @@ static func _feet(mine: Dictionary, tk: Dictionary, feet: int) -> int:
 # dice: the roll's words ("2d4 (3, 1) + 2 = 6"), for the heal's History line (the roll log).
 # cure: what it ends as well, or alone with n 0 (core/lay_hands.gd): off their sheet, or off the
 # creature in the fight. Yours that came off: cured.
+# Beacon of Hope on whoever it heals: "regains the maximum number of hit points possible from any healing"
+# (both years; Duet's night list, 2026-12-24). Theirs to know (core/item_play.gd max_heal), so what's sent says
+# the most its dice could give, and their device counts that.
+static func most(dice: String, n: int) -> int:
+	var out := n
+	for m in RegEx.create_from_string("(\\d+)d(\\d+) \\((?:yours: )?([\\d, ]+)\\)").search_all(dice):
+		out += int(m.get_string(1)) * int(m.get_string(2))
+		for x in m.get_string(3).split(","):
+			out -= int(x)
+	return maxi(n, out)
+
 static func give(net, ch: Dictionary, tg: Dictionary, n: int, what: String, dice := "", cure := []) -> Dictionary:
+	if str(tg.get("kind", "me")) == "me" and n > 0 and most(dice, n) > n and load("res://core/item_play.gd").max_heal(ch) != "":
+		n = most(dice, n)
+		dice += "; Beacon of Hope: the most, %d" % n
 	if cure.size():
 		return _give_cure(net, ch, tg, n, what, cure, dice)
 	var me: String = net.char_name(ch) if net != null else str(ch.get("identity", {}).get("name", ""))
@@ -135,7 +149,7 @@ static func give(net, ch: Dictionary, tg: Dictionary, n: int, what: String, dice
 			if tg.get("away", false) or not at_table:
 				var id: String = net.heal_told(str(tg.get("id", "")), {"from": me, "to": nm, "what": what, "n": n, "rolls": rl}) if at_table else ""
 				return {"line": "%s is away from the table: tell them +%d HP (it's in the history)" % [nm, n], "id": id, "told": true}
-			return {"line": "+%d HP sent to %s" % [n, nm], "id": net.send_heal(str(tg.id), {"from": me, "to": nm, "what": what, "n": n, "rolls": rl})}
+			return {"line": "+%d HP sent to %s" % [n, nm], "id": net.send_heal(str(tg.id), {"from": me, "to": nm, "what": what, "n": n, "most": most(dice, n), "rolls": rl})}
 		"token":
 			if not at_table:
 				return {"line": "%s: +%d HP" % [nm, n], "id": ""}
@@ -171,7 +185,7 @@ static func _give_cure(net, ch: Dictionary, tg: Dictionary, n: int, what: String
 	var ends: String = LH.words(cure)
 	var nm := str(tg.get("name", ""))
 	var at_table: bool = net != null and str(net.role) != ""
-	var g := {"from": net.char_name(ch) if net != null else "", "to": nm, "what": what, "n": n, "cure": cure}
+	var g := {"from": net.char_name(ch) if net != null else "", "to": nm, "what": what, "n": n, "most": most(dice, n), "cure": cure}
 	if dice.strip_edges() != "" and n > 0:
 		g["rolls"] = [load("res://ui/combat_log.gd").roll("healing", dice)]
 	var gets := ("+%d HP, " % n if n > 0 else "") + ends

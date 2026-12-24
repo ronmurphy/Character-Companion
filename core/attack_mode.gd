@@ -7,7 +7,8 @@
 #   who: the target's name, for the reasons. ex: {exhaustion: the attacker's level, rules: "2014" or
 #   "2024", foe_near: a ranged attacker has an enemy within 5 ft. of it, adv_more: more reasons for
 #   advantage, from its traits (Pack Tactics: an ally of it next to the target), dis_more: more for
-#   disadvantage (a ranged attack past its normal range)}
+#   disadvantage (a ranged attack past its normal range), grappler: who holds it (2024's Grappled), when
+#   known, by_target: that's the target}
 # Returns {mode: 1 advantage, -1 disadvantage, 0 neither (or both, which cancel), adv: [why…],
 #   dis: [why…], crit: a hit is a critical hit (paralyzed or unconscious, within 5 ft.),
 #   minus: what exhaustion takes off the roll (2024: 2 a level)}.
@@ -36,6 +37,10 @@ static func mode(att: Array, tgt: Array, gap: int, ranged: bool, who := "the tar
 	for n in a:
 		if ATT_DIS.has(n):
 			dis.append(ATT_DIS[n])
+	# 2024: "Disadvantage on attack rolls against any target other than the grappler" (2014's Grappled only
+	# stops its speed; Duet's night list, 2026-12-24).
+	if "Grappled" in a and str(ex.get("rules", "2014")) == "2024" and ex.get("by_target", false) != true:
+		dis.append("it's grappled by %s" % str(ex.grappler) if ex.has("grappler") else "it's grappled (unless %s is the one holding it)" % who)
 	if "Invisible" in a:
 		adv.append("it's invisible")
 	for n in t:

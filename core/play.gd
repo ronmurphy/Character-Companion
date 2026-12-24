@@ -214,15 +214,25 @@ static func revive_spell(name: String) -> Dictionary:
 
 # Back to life by `spell` (a REVIVE name; another: 1 HP): awake, still lying where they fell (Prone),
 # death saves cleared, the spell's penalty on d20 tests. {} when the character isn't dead; else
-# {was: [damage, successes, fails, penalty, died] (the DM's Undo, unrevive), hp, minus}.
+# {was: [damage, successes, fails, penalty, died, exhaustion, attuned ids] (the DM's Undo, unrevive), hp, minus,
+# loose: the items that lost their attunement}.
+# Exhaustion: 2024, "it returns with 1 fewer level" (SRD 5.2, Dead). 2014 says nothing of it, but level 6 is
+# death, and the spell "returns to life": from 6 to 5, else as it was. Attunement ends when its creature dies,
+# both years (SRD 5.1, Attunement; SRD 5.2, Dead). Duet's night list, 2026-12-24.
 static func revive(ch: Dictionary, spell: String) -> Dictionary:
 	if death_state(ch) != "dead":
 		return {}
 	var r := revive_spell(spell)
 	var st := _state(ch)
 	var ds := death_saves(ch)
+	var bound: Array = U.ag(ch, "items").filter(func(i): return i is Dictionary and U.truthy(i.get("attuned")))
+	var tired := exhaustion(ch)
 	var was := [int(U.num(st.get("damage"))), int(ds.success), int(ds.fail), int(U.num(st.get("backMinus"))),
-		(st.get("died") as Dictionary).duplicate() if st.get("died") is Dictionary else {}]
+		(st.get("died") as Dictionary).duplicate() if st.get("died") is Dictionary else {}, tired, bound.map(func(i): return str(i.get("id", "")))]
+	for i in bound:
+		i["attuned"] = false
+	if tired > 0 and (_rules(ch) == "2024" or tired >= 6):
+		set_exhaustion(ch, tired - 1, false)
 	var mx := int(Rules.compute(ch).hitPoints.max)
 	st["damage"] = 0 if int(r.get("hp", 1)) < 0 else maxi(0, mx - 1)
 	st["deathSaves"] = {"success": 0, "fail": 0}
@@ -231,7 +241,8 @@ static func revive(ch: Dictionary, spell: String) -> Dictionary:
 	st.erase("died")
 	if int(r.get("minus", 0)) > 0:
 		st["backMinus"] = maxi(int(U.num(st.get("backMinus"))), int(r.minus))
-	return {"was": was, "hp": int(Rules.compute(ch).hitPoints.current), "minus": int(r.get("minus", 0))}
+	return {"was": was, "hp": int(Rules.compute(ch).hitPoints.current), "minus": int(r.get("minus", 0)),
+		"loose": bound.map(func(i): return str(i.get("name", "")))}
 
 # The DM took it back: dead again, as before (was: revive's), when they died too (Revivify's minute
 # doesn't start again; Codex's review, 2026-12-16). Hit points or a heal since are gone with it: the
@@ -240,6 +251,12 @@ static func unrevive(ch: Dictionary, was: Array) -> void:
 	if was.size() < 4:
 		return
 	var st := _state(ch)
+	if was.size() > 6 and was[6] is Array:
+		set_exhaustion(ch, int(was[5]), false)
+		for id in was[6]:
+			var it = item(ch, str(id))
+			if it is Dictionary:
+				it["attuned"] = true
 	if was.size() > 4 and was[4] is Dictionary and not (was[4] as Dictionary).is_empty():
 		st["died"] = (was[4] as Dictionary).duplicate()
 	st["damage"] = int(was[0])
@@ -487,6 +504,18 @@ static func death_save(ch: Dictionary, d: int, minus := 0, minus_why := "", plus
 	said = pre + said
 	return {"d": d, "said": said, "success": now.success, "fail": now.fail, "state": st}
 
+# What a death save adds: the character's bonuses to every saving throw (core/engine.gd all_saves: a Cloak or
+# Ring of Protection, a Stone of Good Luck, an Aura of Protection, a Monk 14's proficiency) and Bless's d4
+# (b4, rolled; 0: not blessed). It's a saving throw "aided only by spells and features that improve your
+# chances of succeeding on a saving throw" (SRD 5.1; Duet's night list, 2026-12-24). {n, why}
+static func death_plus(ch: Dictionary, b4 := 0) -> Dictionary:
+	var n := b4
+	var why := ["Bless"] if b4 > 0 else []
+	for p in Rules.all_saves(ch):
+		n += int(p.value)
+		why.append(str(p.label))
+	return {"n": n, "why": " and ".join(why) if why.size() < 3 else ", ".join(why.slice(0, -1)) + " and " + str(why[-1])}
+
 # "2 successes, 1 fail", for the history and the DM.
 static func death_count(success: int, fail: int) -> String:
 	return "%d success%s, %d fail%s" % [success, "" if success == 1 else "es", fail, "" if fail == 1 else "s"]
@@ -513,7 +542,7 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false)
 	if ty == "":
 		return [n, ""]
 	var def: Dictionary = Rules.compute(ch).get("defenses", {})
-	if ty in def.get("immunities", []):
+	if ty in def.get("immunities", []) or (ty == "Poison" and _rules(ch) != "2024" and has_condition(ch, "Petrified")):  # 2014's stone: "immune to poison"
 		return [0, "immune to " + ty.to_lower()]
 	# Damage cut by a roll first (2024's Ring of Warmth: cold 2d8 less), then resistance (the rules' order).
 	var cut := ""
@@ -857,6 +886,24 @@ static func set_used(ch: Dictionary, key: String, used: int) -> void:
 # No rest in a fight (SRD 5.1 and 5.2: a short rest is an hour of downtime, a long rest 8 hours,
 # and fighting interrupts them; the user, 2026-12-13: "a player can not long rest or short rest
 # during combat"). The sheet's Rest (ui/sheet.gd _no_rest) and the agent's (core/agent_desk.gd) say it.
+# Why this character can't start a rest now, or "" (a fight is NO_REST's). Both years: the dead don't rest (one
+# dead of Exhaustion 6 with hit points left got up after a long rest), and a long rest needs at least 1 hit point.
+# 2024: "To start a Short Rest, you must have at least 1 Hit Point". 2014 asks it only of the long one, so there a
+# character at 0 can spend Hit Dice (the user, 2026-12-24; docs/srd-rulings.md).
+const NO_LONG_REST := "At 0 hit points there's no long rest: you need at least 1 hit point to start one. Be stabilized and healed first (a stable character at 0 HP gets 1 HP back after 1d4 hours: the DM can give it)."
+const NO_SHORT_REST := "At 0 hit points there's no short rest: you need at least 1 hit point to start one. Be stabilized and healed first (a stable character at 0 HP gets 1 HP back after 1d4 hours: the DM can give it)."
+const DEAD_NO_REST := "Dead: a rest can't help. Revivify (within a minute of dying) or another spell that brings you back comes first."
+
+static func rest_blocked(ch: Dictionary, long: bool) -> String:
+	if death_state(ch) == "dead":
+		return DEAD_NO_REST
+	var hp: Dictionary = Rules.compute(ch).hitPoints
+	if int(hp.max) <= 0 or int(hp.current) > 0:  # no hit points set up yet (max 0) isn't "at 0"
+		return ""
+	if long:
+		return NO_LONG_REST
+	return NO_SHORT_REST if _rules(ch) == "2024" else ""
+
 const NO_REST := "Not during a fight. A short rest takes an hour and a long rest 8 hours, with no fighting: rest when the fight is over."
 
 # 2024's uses that come back one at a time on a short rest, all on a long rest (SRD 5.2: "You regain
@@ -1772,10 +1819,24 @@ static func has_condition(ch: Dictionary, name: String) -> bool:
 	return name in conditions(ch)
 
 # Add or end a condition. Returns the spell whose concentration it ended ("" if none).
-static func set_condition(ch: Dictionary, name: String, on: bool) -> String:
+# Unconscious brings Prone, both years ("falls prone"; "You have the Incapacitated and Prone conditions"), which
+# stays when it ends (Duet's night list, 2026-12-24: only the drop to 0 HP did, _go_down). undo: it's taken
+# back (the DM's Undo of the hit), so the Prone it brought goes too (state.fell).
+static func set_condition(ch: Dictionary, name: String, on: bool, undo := false) -> String:
 	if on and immune_to(ch, name) != "":
 		return ""  # immune (a Periapt of Proof against Poison): it doesn't take hold
 	var st := _state(ch)
+	if name == "Unconscious":
+		if on and not has_condition(ch, "Unconscious") and not has_condition(ch, "Prone"):
+			set_condition(ch, "Prone", true)
+			if has_condition(ch, "Prone"):
+				st["fell"] = true
+		elif not on and st.get("fell", false) == true:
+			st.erase("fell")
+			if undo:
+				set_condition(ch, "Prone", false)
+	elif name == "Prone":
+		st.erase("fell")  # stood up, or put on by hand: not the faint's any more
 	var list: Array = U.ag(st, "conditions").filter(func(c): return str(c.get("name")) != name)
 	if on:
 		list.append({"name": name, "level": null})
@@ -1797,6 +1858,10 @@ static func set_condition(ch: Dictionary, name: String, on: bool) -> String:
 	if on and name in INCAPACITATING:
 		return end_concentration(ch)
 	return ""
+
+# The same for this character's year: 2024's Grappled does more.
+static func condition_rule(ch: Dictionary, c: String) -> String:
+	return str(CONDITION_RULES.get(c, "")) + (" Your attacks have disadvantage against anyone but the one holding you." if c == "Grappled" and _rules(ch) == "2024" else "")
 
 # A condition another's spell holds on this character by their concentration (Entangle, Fear: a failed save
 # in core/table_net.gd take_hit): state.heldConds {condition: {spell, from: their device}}. free_held: the
@@ -1820,6 +1885,8 @@ static func free_held(ch: Dictionary, spell: String, from: String) -> Array:
 # feature's, D&D Beyond's alike), its source's name, or "".
 static func immune_to(ch: Dictionary, name: String) -> String:
 	var sub := name.to_lower()
+	if sub == "poisoned" and has_condition(ch, "Petrified"):
+		return "Petrified"  # both years
 	for m in Rules.active_modifiers(ch):
 		if str(m.get("type", "")) == "immunity" and str(m.get("subType", "")) == sub:
 			return str(U.orv(m.get("from"), U.orv(m.get("source"), "")))
@@ -2213,6 +2280,8 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", mor
 				if kind == "attack": dis.append(c)
 			"Poisoned", "Frightened":
 				if kind in ["attack", "check"]: dis.append(c)
+			"Grappled":  # 2024: against anyone but the one holding you (then "Not this time" leaves it out)
+				if kind == "attack" and _rules(ch) == "2024": dis.append(c)
 			"Restrained":
 				if kind == "attack" or (kind == "save" and ab == "dex"): dis.append(c)
 			"Invisible":

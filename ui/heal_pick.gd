@@ -114,7 +114,7 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, rea
 	K.on_tap(dim, _finish.bind({"cancel": true}))
 	# Its top drags it; kept where the attack's picker is kept (ui/kit.gd drag_keep, "pick").
 	var head := K.VB(4, [K.grip(t), K.L(what, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
-		K.L("Who takes it? Tick each one" if _harm else (("%d points: who are they for?" % _pool) if _pool > 0 else ("Who is it for?" if _most == 1 else "Who is it for? (up to %d)" % _most)), t.fh, 18, t.text)])
+		K.L("Who takes it? Tick each one" if _harm else (("%d points: who are they for?" % _pool) if _pool > 0 else ("Who is it for?" if _most == 1 else ("Who is it for? Tick each one" if _most >= 99 else "Who is it for? (up to %d)" % _most))), t.fh, 18, t.text)])
 	head.name = "Grip"
 	var v := K.VB(6, [head])
 	# No map on this screen (a phone held upright): the still picture of the table's map, as the attack's.

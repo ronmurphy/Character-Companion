@@ -87,7 +87,7 @@ func _run() -> void:
 	Play.set_condition(ch, "Unconscious", true)  # a Sleep spell's
 	Play.damage(ch, full)
 	Play.heal(ch, 5)
-	eq("a Sleep spell's Unconscious stays after a heal (only the drop's goes)", conds.call(), ["Unconscious", "Prone"])
+	eq("a Sleep spell's Unconscious stays after a heal (only the drop's goes)", conds.call(), ["Prone", "Unconscious"])  # (it fell when it fell asleep: 2026-12-24)
 	Play.set_condition(ch, "Unconscious", false)
 	Play.set_condition(ch, "Prone", false)
 	Play.heal(ch, 999)
@@ -254,7 +254,7 @@ func _run() -> void:
 	ch["meta"] = meta_hd.duplicate(true)
 	ch.meta["rules"] = "2024"
 	ch.abilities.con["override"] = 6
-	Play.damage(ch, 20)
+	Play.damage(ch, hp(ch) - 1)  # (at 0 HP 2024 has no short rest)
 	sh._changed()
 	sh._short_rest_menu()  # one die picked (the window starts at 1)
 	await frames(2)

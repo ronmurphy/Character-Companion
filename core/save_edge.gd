@@ -100,6 +100,8 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 	var out_of_it := on.filter(func(c): return c in HELPLESS)
 	if ab == "dex" and "Restrained" in on:
 		out.dis.append("restrained")
+	if ab == "dex" and "Dodging" in on and out_of_it.is_empty() and not "Incapacitated" in on:
+		out.adv.append("dodging")
 	if ab in ["str", "dex"] and out_of_it.size() and out.sure == 0:
 		out.sure = -1
 		out.why = str(out_of_it[0]).to_lower()

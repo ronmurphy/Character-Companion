@@ -382,11 +382,39 @@ static func fort_save(st: Dictionary, dmg: int, d: int) -> Dictionary:
 	var b := save_bonus(st, "con")
 	return {"up": d + b >= 5 + dmg, "dc": 5 + dmg, "tot": d + b, "dice": "d20 (%d) %s %d = %d" % [d, "+" if b >= 0 else "−", absi(b), d + b]}
 
+# A token's stat block as it is in the fight: `of`, and `stone` (the table's year) while it's Petrified.
+static func now(net, tk: Dictionary) -> Dictionary:
+	var st := of(tk)
+	if net == null or not net.in_fight():
+		return st
+	var e: Dictionary = load("res://core/fight.gd").entry(net.fight, str(tk.get("id", "")))
+	if not (e.get("conds", []) as Array).any(func(c): return c is Dictionary and str(c.get("n", "")) == "Petrified"):
+		return st
+	st = st.duplicate()
+	st["stone"] = table_year()
+	return st
+
 # Damage after the monster's immunities, resistances and vulnerabilities to its type: [n, note].
 # Bludgeoning, piercing and slashing that hang on the weapon ("from nonmagical weapons",
 # "silvered") are left to the DM: the app can't tell. (The SRD data runs the clauses together:
 # "lightning, thunder, bludgeoning, piercing, and slashing from nonmagical weapons".)
+# Petrified (now, below): "Resistance to all damage", both years, on top of its own; 2014's "immune to poison" too
+# (Duet's night list, 2026-12-24: only a character's halved).
 static func after_defences(st: Dictionary, n: int, type: String) -> Array:
+	var stone := str(st.get("stone", ""))
+	if stone != "":
+		var bare := st.duplicate()
+		bare.erase("stone")
+		var own := after_defences(bare, n, type)
+		if str(own[1]).begins_with("immune"):
+			return own
+		if stone == "2014" and type.strip_edges().to_lower() == "poison":
+			return [0, "immune to poison (petrified)"]
+		if str(own[1]).begins_with("resists"):
+			return own  # resistance counts once
+		if str(own[1]).begins_with("vulnerable"):
+			return [n / 2 * 2, "petrified: half, and " + str(own[1])]
+		return [n / 2, "petrified: resists all damage"]
 	var ty := type.strip_edges().to_lower()
 	if ty == "":
 		return [n, ""]

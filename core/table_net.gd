@@ -1056,6 +1056,7 @@ func _clock_fighting() -> bool:
 	return in_fight() and not my_any_entry().is_empty()
 
 var _clock_at := 0
+var _grapple_at := 0  # when the DM's device last looked at the grapples (_process)
 var _my_was := {}  # this player's own time at the last look (_my_time)
 
 # This player's own time (core/clock.gd). In a fight it's that fight's rounds, not the table's clock: the
@@ -1149,7 +1150,7 @@ func rest_taken(long: bool) -> void:
 			sh.rest_offered(long)
 			return
 	var Play = load("res://core/play.gd")
-	if ch.is_empty() or in_fight() or int(load("res://core/engine.gd").compute(ch).hitPoints.current) <= 0:
+	if ch.is_empty() or in_fight() or Play.rest_blocked(ch, long) != "":
 		return
 	if long:
 		Play.long_rest(ch)
@@ -1171,6 +1172,10 @@ func _heal_in(g: Dictionary) -> void:
 	var Play = load("res://core/play.gd")
 	var Rules = load("res://core/engine.gd")
 	var n := maxi(0, int(g.get("n", 0)))
+	# Beacon of Hope on this character: the most its dice could give (core/heal_to.gd most).
+	var beacon: bool = int(g.get("most", 0)) > n and n > 0 and load("res://core/item_play.gd").max_heal(ch) != ""
+	if beacon:
+		n = clampi(int(g.most), n, 999)
 	# Dead: a heal does nothing (core/play.gd heal_blocked); the history and the healer see why.
 	var LH = load("res://core/lay_hands.gd")
 	var cure: Array = LH.clean(g.get("cure"))  # what it ends (Lay on Hands)
@@ -1219,9 +1224,12 @@ func _heal_in(g: Dictionary) -> void:
 		var e := {"id": str(g.get("id", "")), "k": "heal", "got": hp1 - hp0, "hp": hp1, "hp_max": int(c.hitPoints.max), "up": hp0 <= 0 and hp1 > 0}
 		if hp0 <= 0:
 			e["saves"] = [int(ds.success), int(ds.fail)]
+		if beacon:
+			e["n"] = n
+			e["text"] = "Beacon of Hope: the most it can give"
 		log_put(e)
-		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s's %s: now %d / %d HP%s" % [who, what, hp1, int(c.hitPoints.max),
-			" · you're back up" if hp0 <= 0 and hp1 > 0 else ""] + ends, "+%d HP" % (hp1 - hp0))
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s's %s: now %d / %d HP%s%s" % [who, what, hp1, int(c.hitPoints.max),
+			" · you're back up" if hp0 <= 0 and hp1 > 0 else "", " · the most it can give (Beacon of Hope)" if beacon else ""] + ends, "+%d HP" % (hp1 - hp0))
 	elif cure.size():
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s's %s %s." % [who, what, LH.words(cure)])
 	elif int(g.get("die", 0)) > 0:
@@ -1344,6 +1352,10 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "") -> Dict
 		var was := int(tk.get("hp", mx))
 		tk["hp"] = clampi(was - n, 0, mx)
 		var monster: bool = not tk.get("me", false) and str(tk.get("owner", "")) == ""
+		if n > 0 and why != "Undo":
+			wake(id, log_id)
+		elif log_id != "":
+			_asleep_again(id, log_id)
 		var now := Time.get_unix_time_from_system()
 		var M = load("res://core/monsters.gd")
 		var fort := {}
@@ -1402,6 +1414,45 @@ func table_token(id: String) -> Dictionary:
 		if tk is Dictionary and id != "" and str(tk.get("id", "")) == id:
 			return tk
 	return {}
+
+# Damage ends Sleep on whoever takes it (SRD 5.1 and 5.2; Duet's night list, 2026-12-24): the conditions a
+# spell put on it that say so (data/in_app.json "wake") come off. key: the hit's line, so that taking the
+# hit back ("It misses", Undo) puts them on again.
+var _woken := {}  # "hit|creature" → [{n, left}]
+
+func wake(id: String, key := "") -> Array:
+	var off := []
+	if in_fight():
+		for c in (load("res://core/fight.gd").entry(fight, id).get("conds", []) as Array).duplicate():
+			if c.get("wake", false):
+				off.append({"n": str(c.n), "left": int(c.get("left", -1))})
+	if key != "" and off.size():
+		_woken[key + "|" + id] = off
+	for c in off:
+		fight_op({"op": "cond", "id": id, "n": c.n, "on": false})
+	return off
+
+# This device's own character took damage: their Sleep ends, on their sheet too. At 0 HP they stay unconscious,
+# for that and no longer for the spell.
+func wake_me() -> void:
+	var e := my_entry()
+	if e.is_empty() or ch.is_empty():
+		return
+	var Play = load("res://core/play.gd")
+	var up: bool = int(load("res://core/engine.gd").compute(ch).hitPoints.current) > 0
+	for c in (e.get("conds", []) as Array).duplicate():
+		if not c.get("wake", false):
+			continue
+		if up or str(c.n) != "Unconscious":
+			Play.set_condition(ch, str(c.n), false)
+			fight_op({"op": "cond", "id": str(e.id), "n": str(c.n), "on": false})
+		else:
+			fight_op({"op": "cond", "id": str(e.id), "n": str(c.n), "on": true, "left": -1})
+
+func _asleep_again(id: String, key: String) -> void:
+	for c in _woken.get(key + "|" + id, []):
+		fight_op({"op": "cond", "id": id, "n": c.n, "on": true, "left": c.left, "wake": true})
+	_woken.erase(key + "|" + id)
 
 # This device's player's token's target, when it's a monster or NPC: the token, or {}.
 func my_target() -> Dictionary:
@@ -1719,7 +1770,8 @@ func _revive_in(by: String, spell: String, from := "") -> void:
 	if is_inside_tree():
 		_tell_sheets(0)
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s: you're back with %d HP. Awake, still lying where you fell (Prone).%s" % [how if by != "The DM" else "The DM brought you back", hp,
-			(" −%d on attack rolls, saves and checks, one less each long rest." % int(r.minus)) if int(r.minus) > 0 else ""], "+%d HP" % hp, false)
+			((" −%d on attack rolls, saves and checks, one less each long rest." % int(r.minus)) if int(r.minus) > 0 else "")
+			+ ((" You're no longer attuned to %s: a short rest with it brings that back." % ", ".join(r.loose)) if (r.loose as Array).size() else "")], "+%d HP" % hp, false)
 	turn_changed.emit()
 
 # The latest bringing back of the player on this device, its history id ("" none): only it can be undone.
@@ -1967,7 +2019,7 @@ func _combat_in(from: String, m: Dictionary) -> void:
 		"fight_cond":
 			# From the DM, or from the host that keeps the fight (it passes them on in its own name).
 			if from == dm_device() or from == my_id() or (host_device != "" and from == host_device):
-				_fight_cond_in(str(m.get("n", "")), m.get("on", false) == true)
+				_fight_cond_in(str(m.get("n", "")), m.get("on", false) == true, m.get("undo", false) == true, str(m.get("why", "")).substr(0, 80))
 		"hit_fix":
 			if from == dm_device():
 				_fix(str(m.get("id", "")), int(m.get("back", -1)), str(m.get("why", "")))
@@ -2241,6 +2293,7 @@ func take_hit(h: Dictionary) -> void:
 		Play.damage(ch, dmg, h.get("crit", false) == true)
 		if dmg > 0:
 			st["displacedOff"] = true  # a Cloak of Displacement stops until the start of your next turn (my_turn)
+			wake_me()
 	# If … then … (core/effects.gd): Relentless Endurance at 0 HP, not killed outright (by what got
 	# past the temporary HP, as core/play.gd damage counts it; a review, 2026-12-22).
 	var Effects = load("res://core/effects.gd")
@@ -2316,7 +2369,7 @@ func _fix(id: String, back: int, why: String) -> void:
 	var cond_off: bool = back < 0 and conds_on.size() > 0
 	if cond_off:
 		for c in conds_on:
-			Play.set_condition(ch, c, false)  # the fight hears of it as any condition does (_fight_tick)
+			Play.set_condition(ch, c, false, true)  # the fight hears of it as any condition does (_fight_tick)
 		rec.cond = ""
 		if n <= 0:
 			_saved()
@@ -4686,7 +4739,13 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				return
 			var n := str(op.get("n", ""))
 			var on: bool = op.get("on", false) == true
-			Fight.set_cond(fight, id, n, on, int(op.get("left", -1)))
+			var up: bool = Fight._cond_of(e, "Prone").is_empty()
+			Fight.set_cond(fight, id, n, on, int(op.get("left", -1)), not ("Prone" in load("res://ui/hit_card.gd")._immune_to(Monsters.of(table_token(id)))), op.get("undo", false) == true)
+			var put: Dictionary = Fight._cond_of(e, n)
+			if on and op.get("wake", false) == true:
+				put["wake"] = true  # damage ends it (wake)
+			else:
+				put.erase("wake")
 			# Put on by a player's spell held by their concentration (ui/hit_card.gd _cond_apply): whose,
 			# so its end (spell_end) takes it off.
 			if not (e.get("by_spell") is Dictionary):
@@ -4695,9 +4754,10 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				e.by_spell[n] = {"dev": str(op.by).substr(0, 40), "spell": str(op.get("spell", "")).substr(0, 60)}
 			else:
 				e.by_spell.erase(n)
-			_fight_log("%s: %s %s%s." % [str(e.name), n, "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""])
+			var fell: bool = on and n == "Unconscious" and up and not Fight._cond_of(e, "Prone").is_empty()
+			_fight_log("%s: %s %s%s." % [str(e.name), n + (" and Prone" if fell else ""), "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""])
 			if str(e.get("dev", "")) != "" and str(e.dev) != from:
-				_route(str(e.dev), {"t": "fight_cond", "n": n, "on": on})
+				_route(str(e.dev), {"t": "fight_cond", "n": n, "on": on, "undo": op.get("undo", false) == true, "why": str(op.get("why", "")).substr(0, 80)})
 		"spell_end":
 			# A player's concentration ended: the conditions their spell put on creatures come off
 			# (only theirs: by_spell names the device).
@@ -5438,7 +5498,7 @@ func end_my_turn(summary: String) -> void:
 		fight_op({"op": "next", "said": summary})
 
 # The DM (or a condition wearing off) changed this player's condition: on their sheet too.
-func _fight_cond_in(n: String, on: bool) -> void:
+func _fight_cond_in(n: String, on: bool, undo := false, why := "") -> void:
 	if ch.is_empty() or is_dm_profile(ch) or n == "":
 		return
 	var Play = load("res://core/play.gd")
@@ -5450,12 +5510,12 @@ func _fight_cond_in(n: String, on: bool) -> void:
 		say("cond", "The DM put %s on you: you're immune (%s)." % [n, imm], 6)
 		return
 	var raged: bool = Eff.is_on(ch, "Rage")
-	Play.set_condition(ch, n, on)
+	Play.set_condition(ch, n, on, undo)
 	_conds_at = 0  # the next tick says it in its own format (not an echo a second later)
 	_saved()
 	_tell_sheets(0)
 	var rage_off := " Your Rage ends." if raged and not Eff.is_on(ch, "Rage") else ""
-	say("cond", (("The DM put %s on you." % n) if on else ("%s is off now." % n)) + rage_off, 4 if rage_off == "" else 8)
+	say("cond", ((("%s: you're %s." % [why, n]) if why != "" else "The DM put %s on you." % n) if on else ("%s is off now." % n)) + rage_off, 4 if rage_off == "" else 8)
 
 # A token's id on a table, so the DM's changes find the same token on the host.
 static func new_id() -> String:
@@ -8125,6 +8185,9 @@ func _process(_d: float) -> void:
 		_summon_tick()
 		if now0 - _clock_at > 2000:
 			_clock_tick()
+		if now0 - _grapple_at > 500 and is_dm() and as_dev == "" and in_fight():
+			_grapple_at = now0
+			load("res://ui/hit_card.gd").grapple_watch(self)
 	var ping := now0 - _ping_at > PING_MS
 	if ping:
 		_ping_at = now0

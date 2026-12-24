@@ -1101,18 +1101,26 @@ static func _escape_row(mv, tk: Dictionary) -> Control:
 		var st := _state(mv, tk)
 		if st.get("rolling") != null and st.rolling.rolling():
 			return  # tapped again while its die rolls: one try
+		var cant := Play.cant_act_of(_fight_conds(net, str(tk.get("id", ""))))
+		if cant != "":  # escaping is its action
+			st.lines = [["%s can't try: it's %s." % [str(tk.get("name", "It")), cant.to_lower()], 13, t.text2]]
+			mv._show_token_bar()
+			return
 		var d := randi_range(1, 20)
+		var d2 := randi_range(1, 20)
 		var hand := DiceHand.new()
 		hand.add(20, d)
+		if int(load("res://core/grapple.gd").monster_side(Monsters.of(tk), {"rules": "2014"}, _fight_conds(net, str(tk.get("id", "")))).mode) != 0:
+			hand.add(20, d2)  # Poisoned, Frightened: two, and the lower counts
 		_dice(mv, st, hand)
 		hand.then(func():
 			if not is_instance_valid(mv) or not mv.is_inside_tree():
 				return
-			var x: Dictionary = HitCard.grapple_escape(net, str(tk.get("id", "")), d)
+			var x: Dictionary = HitCard.grapple_escape(net, str(tk.get("id", "")), d, d2)
 			if x.is_empty():
 				return
 			st.lines = [["%s tries to escape" % str(tk.get("name", "It")), 13, t.text2],
-				["%s: d20 (%d) %s = %d vs %d: %s" % [x.ab, int(x.d), ("+ %d" % int(x.b)) if int(x.b) >= 0 else ("− %d" % -int(x.b)), int(x.tot), int(x.vs), "free" if x.free else "still grappled"], 16, t.success if x.free else t.text]]
+				["%s: d20 (%d%s) %s = %d vs %d: %s" % [x.ab, int(x.d), (", not %d: %s" % [int(x.d2), str(x.why)]) if x.has("d2") else "", ("+ %d" % int(x.b)) if int(x.b) >= 0 else ("− %d" % -int(x.b)), int(x.tot), int(x.vs), "free" if x.free else "still grappled"], 16, t.success if x.free else t.text]]
 			st.erase("send")
 			st.typing = -1
 			mv._show_token_bar()), true)
@@ -1939,7 +1947,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 			row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 13, t.text), func():
 				net.fix_hit(str(state.sent), -1, "Undo")
 				if str(state.get("cond_on", "")) != "":
-					net.fight_op({"op": "cond", "id": str(state.get("cond_id", "")), "n": str(state.cond_on), "on": false})
+					net.fight_op({"op": "cond", "id": str(state.get("cond_id", "")), "n": str(state.cond_on), "on": false, "undo": true})
 					state.erase("cond_on")
 				mv._show_token_bar())))
 		return row
@@ -2273,6 +2281,12 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	var sap: Array = Fight.mast_by(Fight.entry(net.fight, str(tk.get("id", ""))), "Sap") if net != null and net.in_fight() else []
 	if sap.size():
 		ex.dis_more.append("sapped by %s" % " and ".join(sap))
+	# 2024's Grappled: disadvantage against anyone but its grappler (the player whose grapple holds it).
+	ex["rules"] = Monsters.table_year()
+	var held: Dictionary = load("res://ui/hit_card.gd").grapple_on(net, str(tk.get("id", ""))) if net != null and ex.rules == "2024" else {}
+	if not held.is_empty():
+		ex["grappler"] = str(held.get("who", "someone"))
+		ex["by_target"] = dev != "" and str(held.get("dev", "")) == dev
 	var r: Dictionary = AttackMode.mode(_fight_conds(net, str(tk.get("id", ""))), tc, at, ranged, who, ex)
 	r["help"] = hlp
 	r["sapped"] = sap.size() > 0

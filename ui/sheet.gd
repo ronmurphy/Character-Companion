@@ -57,6 +57,7 @@ const Mastery := preload("res://core/mastery.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const Clock := preload("res://core/clock.gd")
 const HpPad := preload("res://ui/hp_pad.gd")
+const HpPool := preload("res://core/hp_pool.gd")
 const WildShape := preload("res://ui/wild_shape.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const DiceHand := preload("res://ui/dice_hand.gd")
@@ -770,8 +771,8 @@ func _just_switch(title: String, fn: Callable, word := "Just switch it") -> void
 	_info_sheet(title, FX_COL, "Without using your turn: for a fix-up (the DM says you did, or the app missed it). A tap uses your turn in a fight, as the strip does.", [[word, t.text, fn], ["Not now", t.text2, func(): pass]])
 
 func _cond_info(c: String) -> void:
-	var eg: String = {"Frightened": " (the source of your fear is out of sight, say)", "Invisible": " (the target can see you, say)"}.get(c, "")
-	_info_sheet(c, t.danger, str(Play.CONDITION_RULES.get(c, "")) + "\n\nNot this time leaves it out of your next d20 roll only%s." % eg,
+	var eg: String = {"Grappled": " (you attack the one holding you, say)", "Frightened": " (the source of your fear is out of sight, say)", "Invisible": " (the target can see you, say)"}.get(c, "")
+	_info_sheet(c, t.danger, Play.condition_rule(ch, c) + "\n\nNot this time leaves it out of your next d20 roll only%s." % eg,
 		[["Not this time", t.text, func():
 			Play.skip_once(ch, c)
 			_status_saved()], ["Remove effect", t.text, _status_set.bind("cond:" + c, false)]])
@@ -1549,6 +1550,7 @@ func _hp_pad_done(r: Dictionary) -> void:
 			var temp0 := int(Rules.compute(ch).hitPoints.temp)
 			var fails0 := int(Play.death_saves(ch).fail)
 			Play.damage(ch, taken)
+			_wake_me(taken)
 			# Relentless Endurance and the like at 0 HP, as for the DM's hits (core/table_net.gd take_hit).
 			# Killed outright counts only what got past the temporary HP (core/play.gd damage).
 			if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and taken - temp0 - hp0 < mx:
@@ -1605,6 +1607,7 @@ func _hp_step(d: int) -> void:
 		var same: bool = not _minus_burst.is_empty() and now - int(_minus_burst.at) < 8000
 		var ds0 := Play.death_saves(ch)
 		Play.damage(ch, -d)
+		_wake_me(-d)
 		if same:
 			Play.set_death_saves(ch, int(ds0.success), int(ds0.fail))
 		_minus_burst = {"at": now}
@@ -2830,6 +2833,14 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 				h["cover"] = cov
 		hits.append({"dev": dev, "h": h})
 		names.append(str(tk.get("name", "")))
+	# A pool of hit points (2014's Sleep): one message with everyone in it, the players too, for the DM's
+	# device to share out (core/hp_pool.gd).
+	if int(how.get("pool", 0)) > 0:
+		var all: Array = (place.monsters as Array) + (place.allies as Array)
+		names = all.map(func(tk): return str(tk.get("name", "")))
+		hits = []
+		attacks = [{"who": who, "attack": str(sp.name), "to_id": "", "dmg": 0, "type": "", "crit": false, "save": false, "magic": true, "ed": _rules(),
+			"lv": int(_lv_of.get(str(sp.name), 0)), "nofx": true, "ids": all.map(func(tk): return str(tk.get("id", "")))}.merged(how)] if all.size() else []
 	# The effect plays on every screen first (ui/map_view.gd _area_landed); the damage after it.
 	# Its look (ui/fx/spell_fx.gd) in the area's shape, coloured by the damage type (dt).
 	var a: Dictionary = place.get("area", {})
@@ -2870,6 +2881,12 @@ func _fight_round() -> int:
 	var net = _table()
 	var f: Dictionary = net.my_fight() if net != null else {}
 	return int(f.get("round", 0)) if not f.is_empty() else -1
+
+# Damage put in by hand ends a Sleep on you too (core/table_net.gd wake_me).
+func _wake_me(n: int) -> void:
+	var net = _table()
+	if n > 0 and net != null and net.role != "":
+		net.wake_me()
 
 # Move the mark of the spell you concentrate on (Hunter's Mark, Hex): pick again; on your turn in a
 # fight it takes your bonus action. From the concentration line, the opened spell, the Status card.
@@ -3686,20 +3703,27 @@ func _rest_menu() -> void:
 	var v := K.VB(10)
 	var holder: Control
 	v.add_child(K.L("Take a rest", t.fh, 20, t.text))
-	v.add_child(K.L("Short rest: %s come back.\nLong rest: all hit points, slots and uses, and half your hit dice." % _short_back().to_lower(), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	if _at_zero():
-		v.add_child(K.L(NO_LONG_REST, t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	v.add_child(K.L("Short rest: %s come back.\nLong rest: all hit points, slots and uses, and %s your hit dice." % [_short_back().to_lower(), "all" if _rules() == "2024" else "half"], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var no_long: String = Play.rest_blocked(ch, true)
+	var no_short: String = Play.rest_blocked(ch, false)
+	if no_long != "":
+		v.add_child(K.L(no_long if no_short in ["", no_long] else "At 0 hit points there's no rest: you need at least 1 hit point to start one. Be stabilized and healed first (a stable character gets 1 HP back after 1d4 hours: the DM can give it).", t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	elif _rest_soon() >= 0:
 		v.add_child(K.L(_soon_text(), t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var row := K.HB(10)
 	v.add_child(row)
 	holder = _sheet(v)
-	row.add_child(_button("Short rest", t.roll_btn, t.text, func():
-		holder.queue_free()
-		_short_rest_menu()))
+	var short_b := _button("Short rest", t.roll_btn, t.text, func():
+		if Play.rest_blocked(ch, false) == "":
+			holder.queue_free()
+		_short_rest_menu())
+	short_b.name = "ShortRestGo"
+	if no_short != "":
+		short_b.modulate.a = 0.45  # a tap says why
+	row.add_child(short_b)
 	var long_b := _button("Long rest" if _rest_soon() < 0 else "Rest anyway", t.roll_btn, t.text, _do_rest.bind(true, holder, true))
 	long_b.name = "LongRest"
-	if _at_zero():
+	if no_long != "":
 		long_b.modulate.a = 0.45  # a tap says why (_do_rest)
 	row.add_child(long_b)
 
@@ -3708,6 +3732,8 @@ func _rest_menu() -> void:
 # adds up the hit points and then does the short rest (pact slots, short-rest uses).
 func _short_rest_menu() -> void:
 	if _no_rest():  # its menu opened before the fight began (Antigravity's review, 2026-12-13)
+		return
+	if _rest_stopped(false):
 		return
 	var v := K.VB(10)
 	var st := {"n": 0, "die": 0, "rolls": [], "hp": 0}  # rolls: [{die, n, text, hp}]
@@ -3812,7 +3838,7 @@ func _hd_fill(v: VBoxContainer, st: Dictionary, holder: Control) -> void:
 		v.add_child(K.L("%s %s %s = %d HP" % [str(r.text), "+" if con >= 0 else "−", ("%d × %d" % [absi(con), int(r.n)]) if int(r.n) > 1 else str(absi(con)), int(r.hp)], t.fb, 14, t.success, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	st.hp = total
 	if left <= 0 and st.rolls.is_empty() and int(st.die) > 0:
-		v.add_child(_small("No Hit Dice left: a long rest brings half of them back."))
+		v.add_child(_small("No Hit Dice left: a long rest brings %s of them back." % ("all" if _rules() == "2024" else "half")))
 	v.add_child(_small("Then %s come back, as before." % _short_back().to_lower()))
 	var to := mini(int(hp.max), maxi(0, int(hp.current)) + total)
 	var go := _button("Rest: HP %d / %d" % [to, int(hp.max)] if total > 0 else "Rest", t.roll_btn, t.accent, func():
@@ -3853,9 +3879,13 @@ func _no_rest() -> bool:
 func _short_back() -> String:
 	return "Pact slots and short-rest uses" if Play.trackers(ch).any(func(x): return str(x.key) == "pact") else "Short-rest uses"
 
-# No long rest at 0 hit points (SRD 5.1: a character must have at least 1 hit point at the start
-# of a long rest to gain its benefits; the gauntlet, 2026-12-15: Eri, dying, rested to full).
-const NO_LONG_REST := "At 0 hit points there's no long rest: you need at least 1 hit point to start one. Be stabilized and healed first (a stable character at 0 HP gets 1 HP back after 1d4 hours: the DM can give it)."
+# No rest for the dead, nor (a long one; 2024: either) at 0 hit points: a message says why (core/play.gd
+# rest_blocked; the gauntlet, 2026-12-15: Eri, dying, rested to full).
+func _rest_stopped(long: bool) -> bool:
+	var why: String = Play.rest_blocked(ch, long)
+	if why != "":
+		_toast("Long rest" if long else "Short rest", why, "")
+	return why != ""
 
 # One long rest a day (core/clock.gd rest_soon), known while the DM uses the game clock: hours since the
 # last one ended when it's too soon, else -1. The DM may still allow it ("Rest anyway").
@@ -3885,12 +3915,8 @@ func _rest_done(long: bool) -> void:
 		Clock.rested(ch, net.the_clock())
 	net.rest_told(long)
 
-func _at_zero() -> bool:
-	var hp: Dictionary = Rules.compute(ch).hitPoints
-	return int(hp.max) > 0 and int(hp.current) <= 0  # no HP set up yet (max 0) isn't "at 0"
-
 func _finish_short_rest(st: Dictionary) -> void:
-	if _no_rest():
+	if _no_rest() or _rest_stopped(false):
 		return
 	var spent := 0
 	for r in st.rolls:
@@ -3910,8 +3936,7 @@ func _finish_short_rest(st: Dictionary) -> void:
 	_toast("Short rest", lines, "")
 
 func _do_rest(long: bool, holder: Control, anyway := false) -> void:
-	if long and _at_zero():
-		_toast("Long rest", NO_LONG_REST, "")
+	if _rest_stopped(long):
 		return
 	if holder != null:
 		holder.queue_free()
@@ -5070,11 +5095,15 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	# With the damage of the cast itself (Sunburst's Blinded; found 2026-12-23: only the damage went): on the
 	# same failed save, or on its hit (2024 Ray of Sickness).
 	var sc_dmg: bool = not sc.is_empty() and sp.computed.damage != null and when in ["", "again"] and sc.get("later", false) != true
+	# 2014's Sleep and Color Spray: no save, but dice of hit points it can affect (core/hp_pool.gd; Duet, 2026-12-24).
+	var pool_on := str(sc.get("pool", "")) != ""
 	# Not one about you or on what you touch (Fire Shield, Glyph of Warding, Symbol): nothing to place.
-	if (sc_on or sp.computed.damage != null) and when != "special" and not (when == "later" and HealPick.reach_of(sp) <= 5 and not sc_on) and sc.get("one", false) != true and _area_wanted() and Play.can_cast(ch, i, at_level):
+	if (sc_on or pool_on or sp.computed.damage != null) and when != "special" and not (when == "later" and HealPick.reach_of(sp) <= 5 and not sc_on) and sc.get("one", false) != true and _area_wanted() and Play.can_cast(ch, i, at_level):
 		var area := Area.of_spell(sp)
+		if pool_on and sc.get("area") is Dictionary:  # Sleep: "creatures within 20 feet of a point you choose"
+			area = (sc.area as Dictionary).merged({"range": int(U.num(U.dg(sp, "range").get("feet"))), "from_self": false})
 		if not area.is_empty():
-			area["title"] = _area_title(sp) + (" · damage later" if when == "later" else "")
+			area["title"] = _area_title(sp) + (" · %s hit points" % HpPool.dice(str(sc.pool), str(sc.get("pool_up", "")), _cast_level(i, at_level) - int(sp.level)) if pool_on else "") + (" · damage later" if when == "later" else "")
 			await _bring_map()
 			if (sc_on or sc_dmg) and sc.get("pick", false) == true:
 				area["pick"] = true  # "each creature of your choice" (2024 Sleep)
@@ -5159,6 +5188,17 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 				sc_more = more.get("to", [])
 				if sc_more.size():
 					at += ", " + ", ".join(sc_more.map(func(x): return str(x.name)))
+	# Chain Lightning (both years; Duet, 2026-12-24: its three other bolts were left out): the bolt leaps to up to
+	# three more within 30 ft of the first, one more for each slot level above the 6th.
+	var leap_to := []
+	if SrdSpells.called(str(sp.name)) == "Chain Lightning" and at != "" and Play.can_cast(ch, i, at_level):
+		var lv_c := _cast_level(i, at_level)
+		var more_c := await _aim_more(str(sp.name), 30, 1 + SrdSpells.CHAIN + maxi(0, lv_c - 6), "", true)
+		if more_c.has("cancel"):
+			return
+		leap_to = more_c.get("to", [])
+		if leap_to.size():
+			at += ", " + ", ".join(leap_to.map(func(x): return str(x.name)))
 	i = _spell_again(i, sp)  # the slot or charge spent is this spell's, not one that moved into its place
 	if i < 0:
 		return
@@ -5415,6 +5455,16 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			if hx == "all":
 				gl = gl.replace("+999 HP", "all their hit points")  # Power Word Heal: not a number
 			lines.append([gl, heal_col() if str(tg.kind) == "me" else t.text])
+	var pool_n := 0
+	var pool_rolls := []
+	if pool_on:
+		var pr: Array = await _roll_text_real(HpPool.dice(str(sc.pool), str(sc.get("pool_up", "")), maxi(got, int(sp.level)) - int(sp.level)), "%s: the hit points it can affect" % sp.name)
+		pool_n = int(pr[1])
+		pool_rolls.append(CombatLog.roll("hit points", str(pr[0])))
+		lines.append(["Hit points it can affect: %s" % pr[0], dmg_col()])
+		var in_it: Array = (place.get("monsters", []) + place.get("allies", [])).filter(func(tk): return tk is Dictionary)
+		lines.append([("The DM's card shares them out over %s, the lowest hit points first" % ", ".join(in_it.map(func(tk): return "you" if tk.get("me", false) else str(tk.get("name", ""))))) if in_it.size() \
+			else ("Nobody is in it" if place.has("origin") else "Lowest current hit points first: each creature with no more than what's left is %s, and its hit points come off the total" % " and ".join(sc.cond).to_lower()), t.text2])
 	if ends_one != "":
 		var gr: Dictionary = HealTo.give(_table(), ch, ends_to if not ends_to.is_empty() else {"kind": "me"}, 0, str(sp.name), "", [ends_one])
 		if _table() != null:
@@ -5582,7 +5632,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 				how["miss_half"] = true  # the DM's card: half of it on "It misses"
 				if spell_nat1:
 					how["nat1"] = true
-			_send_attack(str(sp.name), int(hit_total) if hit_total != null else null, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how)
+			for tk in [{}] + leap_to:  # Chain Lightning: the same roll for each, each with a save of its own
+				_send_attack(str(sp.name), int(hit_total) if hit_total != null else null, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how.merged({"aim": tk}))
+	if pool_n > 0 and place.has("origin"):
+		_send_area(sp, place, 0, "", _sc_how(sp, sc, sc.cond).merged({"save_only": true, "pool": pool_n, "unmoved": sc.get("unmoved", []), "rolls": pool_rolls}))
 	if sc_send:
 		var sc_x := _sc_how(sp, sc, sc_conds)
 		if place.has("origin"):
@@ -5689,6 +5742,8 @@ func _sc_how(sp: Dictionary, sc: Dictionary, conds: Array) -> Dictionary:
 	for k in ["not_me", "at_turn", "cond_all"]:
 		if sc.get(k, false) == true:
 			x[k] = true
+	if sc.get("wake", false) == true:
+		x["cond_wake"] = true  # Sleep: damage ends it (core/table_net.gd wake)
 	return x
 
 # Who a spell's condition on a failed save goes to (_cast, data/in_app.json "save_cond"): the
@@ -5724,7 +5779,8 @@ const ORDINALS := ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seve
 # early (ui/target_pick.gd ask_more). Each gets its own save on the DM's card (_cast). {to: [{id, name}]
 # after the first} or {cancel: true} (a picker closed: nothing cast). No picker (out of a fight, not
 # your turn): the first only, as before.
-func _aim_more(what: String, reach_ft: int, most: int, text: String) -> Dictionary:
+# leap: the distances from the first one, not from you (Chain Lightning's bolts).
+func _aim_more(what: String, reach_ft: int, most: int, text: String, leap := false) -> Dictionary:
 	var net = _table()
 	var first: Dictionary = net.my_target() if net != null else {}
 	if first.is_empty():
@@ -5734,10 +5790,12 @@ func _aim_more(what: String, reach_ft: int, most: int, text: String) -> Dictiona
 	# Hold Monster has "o f").
 	var m := RegEx.create_from_string("within (\\d+) feet o ?f each other").search(text)
 	var note := ("They must be within %s ft of each other." % m.get_string(1)) if m != null else ""
+	if leap:
+		note = "The others must be within %d ft of %s." % [reach_ft, picked[0].name]
 	while picked.size() < most:
 		var k := picked.size()
 		var r: Dictionary = await TargetPick.ask_more(get_tree(), t, what, reach_ft, picked,
-			"%s target (%s, %d of %d)" % [ORDINALS[k] if k < ORDINALS.size() else "Next", what, k + 1, most], note)
+			"%s target (%s, %d of %d)" % [ORDINALS[k] if k < ORDINALS.size() else "Next", what, k + 1, most], note, picked[0].id if leap else "")
 		if r.has("cancel"):
 			return {"cancel": true}
 		if str(r.get("id", "")) == "":

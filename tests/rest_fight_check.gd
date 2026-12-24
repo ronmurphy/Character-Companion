@@ -122,7 +122,7 @@ func _init() -> void:
 	# No hit points set up yet (max 0, e.g. no class): that isn't "at 0", so a long rest isn't refused.
 	var bare := {"name": "Kai", "identity": {"name": "Kai"}}
 	sh.ch = bare
-	ok("no HP set up (max 0): not 'at 0' for the rest card", not sh._at_zero())
+	ok("no HP set up (max 0): not 'at 0' for the rest card", load("res://core/play.gd").rest_blocked(bare, true) == "")
 	sh.ch = ch
 	desk.ch = bare
 	r = Tools.run(desk, "propose_change", {"ops": [{"op": "rest", "kind": "long"}]})

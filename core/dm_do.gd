@@ -646,7 +646,7 @@ static func _check(c: Dictionary, x) -> Dictionary:
 			if k == "damage" and s.type != "":
 				for w in who:
 					if not w.player:
-						var d: Array = Monsters.after_defences(Monsters.of(w.tk), s.n, s.type)
+						var d: Array = Monsters.after_defences(Monsters.now(c.net, w.tk), s.n, s.type)
 						if int(d[0]) != s.n:
 							sub.append("%s: %s" % [w.name, str(d[1])])
 			s["sub"] = " · ".join(sub)
@@ -1107,7 +1107,7 @@ static func _act(c: Dictionary, s: Dictionary) -> Dictionary:
 				any_net.fight_op({"op": "cond", "id": w[0], "n": s.n, "on": s.on, "left": s.left if s.left > 0 else -1}, m._fight_tokens())
 			return {"undo": func():
 				for w in was:
-					any_net.fight_op({"op": "cond", "id": w[0], "n": s.n, "on": w[1], "left": w[2]}, m._fight_tokens())}
+					any_net.fight_op({"op": "cond", "id": w[0], "n": s.n, "on": w[1], "left": w[2], "undo": not w[1]}, m._fight_tokens())}
 		"aim":
 			var was := []
 			var to: Dictionary = _live(c, s.at.tk) if s.at is Dictionary else {}
@@ -1287,7 +1287,7 @@ static func _hp(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 			said.append("%s: %s%d%s" % [w.name, "−" if s.do == "damage" else "+", s.n, " temporary" if s.do == "temp_hp" else ""])
 			continue
 		# Its resistances, immunities and vulnerabilities count, as its plan said (the review, 2026-12-23).
-		var got: Array = Monsters.after_defences(Monsters.of(w.tk), s.n, s.type) if s.do == "damage" else [-s.n, ""]
+		var got: Array = Monsters.after_defences(Monsters.now(c.net, w.tk), s.n, s.type) if s.do == "damage" else [-s.n, ""]
 		var r := _monster_hp(c, w.tk, int(got[0]), s.why if s.why != "" else "The DM", s.type)
 		back.append(r.back)
 		said.append("%s: %d to %d hit points%s%s%s" % [w.name, r.was, r.now, ", down" if r.now <= 0 and r.was > 0 else "", " (%s)" % str(got[1]) if str(got[1]) != "" else "", " (%s)" % r.fort if r.fort != "" else ""])
@@ -1347,7 +1347,7 @@ static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 			if edge.evade:  # an Assassin's Evasion
 				take = 0 if ok else floori(dmg / 2.0)
 			if take > 0 and type != "":
-				take = int(Monsters.after_defences(Monsters.of(w.tk), take, type)[0])
+				take = int(Monsters.after_defences(Monsters.now(c.net, w.tk), take, type)[0])
 		if take > 0:
 			var r := _monster_hp(c, w.tk, take, s.why if s.why != "" else "The DM", type)
 			back.append(r.back)

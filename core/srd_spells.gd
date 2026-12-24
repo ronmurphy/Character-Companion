@@ -463,6 +463,10 @@ static func restores_of(ch: Dictionary, name: String) -> Array:
 	var ed := Edition.of(ch)
 	return RESTORES.get(str(find(name, ed).get("name", name)), {}).get(ed, [])
 
+# Chain Lightning, both years: "Three bolts then leap from that target to as many as three other targets", one
+# more for each slot level above the 6th (ui/sheet.gd _cast).
+const CHAIN := 3
+
 # 2014's healing spells: "This spell has no effect on undead or constructs" (Cure Wounds to Mass Heal).
 static func not_undead(sp: Dictionary) -> bool:
 	return RegEx.create_from_string("(?i)no effect on (undead|constructs)").search(str(sp.get("description", ""))) != null

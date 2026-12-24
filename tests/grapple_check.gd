@@ -20,6 +20,9 @@ func eq(what: String, got, want) -> void:
 		fails += 1
 		print("FAIL ", what, ": got ", got, ", want ", want)
 
+static func _ab(side: Dictionary) -> Dictionary:
+	return {"ab": side.ab, "bonus": side.bonus}
+
 func _initialize() -> void:
 	# A level 5 fighter (Proficiency Bonus 3), STR 16 (+3), proficient in Athletics.
 	var eri := {"identity": {"name": "Eri", "size": "Medium"}, "meta": {"rules": "2014"},
@@ -73,9 +76,9 @@ func _initialize() -> void:
 	var M = load("res://core/monsters.gd")
 	var armor: Dictionary = M.stats("animated-armor")
 	var cap: Dictionary = M.stats("bandit-captain")
-	eq("2014, Animated Armor: STR +2 beats DEX +0", Grapple.monster_side(armor, {"rules": "2014"}), {"ab": "Athletics", "bonus": 2})
-	eq("2014, Bandit Captain: its Athletics +4 (DEX +3)", Grapple.monster_side(cap, {"rules": "2014"}), {"ab": "Athletics", "bonus": 4})
-	eq("2024, Bandit Captain: its DEX save +5 (STR +4)", Grapple.monster_side(cap, {"rules": "2024"}), {"ab": "DEX save", "bonus": 5})
+	eq("2014, Animated Armor: STR +2 beats DEX +0", _ab(Grapple.monster_side(armor, {"rules": "2014"})), {"ab": "Athletics", "bonus": 2})
+	eq("2014, Bandit Captain: its Athletics +4 (DEX +3)", _ab(Grapple.monster_side(cap, {"rules": "2014"})), {"ab": "Athletics", "bonus": 4})
+	eq("2024, Bandit Captain: its DEX save +5 (STR +4)", _ab(Grapple.monster_side(cap, {"rules": "2024"})), {"ab": "DEX save", "bonus": 5})
 	eq("2014: beat it; a tie holds", [Grapple.player_wins({"rules": "2014", "roll": 17}, 16), Grapple.player_wins({"rules": "2014", "roll": 17}, 17)], [true, false])
 	eq("2024: under the DC fails the save", [Grapple.player_wins({"rules": "2024", "dc": 13}, 12), Grapple.player_wins({"rules": "2024", "dc": 13}, 13)], [true, false])
 	eq("what a win puts on", [Grapple.condition({"what": "Grapple"}), Grapple.condition({"what": "Shove", "how": "prone"}), Grapple.condition({"what": "Shove", "how": "push"})], ["Grappled", "Prone", ""])

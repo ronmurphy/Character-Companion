@@ -322,7 +322,7 @@ static func status_text(ch: Dictionary) -> String:
 	var L := []
 	var conds := Play.conditions(ch)
 	for c in conds:
-		L.append("%s (%s)" % [c, Play.CONDITION_RULES.get(c, "")])
+		L.append("%s (%s)" % [c, Play.condition_rule(ch, c)])
 	var ex := Play.exhaustion(ch)
 	if ex > 0:
 		L.append("Exhaustion %d (%s)" % [ex, Play.exhaustion_rule(ch, ex)])

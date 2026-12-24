@@ -178,6 +178,7 @@ static func player_bonus(ch: Dictionary, c: Dictionary) -> Dictionary:
 		bonus = ab_mod + int(d.get("profBonus", 2)) + check_extra(plain)
 		label = tool
 	return {"bonus": bonus, "adv": ("%s and %s" % [skill_name(sk_id), tool]) if tooled and skilled else "", "label": label, "how": "%s %s" % [label, U.signed(bonus)],
+		"ab": str(sk.get("ability", ab)),  # (Strength for 2024's Primal Knowledge while raging)
 		"more": {"adv": sk.get("advFrom", []), "dis": sk.get("disFrom", [])}}
 
 # What adds to an ability's checks on the sheet besides its modifier and a half proficiency (a Stone of
@@ -229,7 +230,7 @@ static func roll_player(ch: Dictionary, c: Dictionary, dc_n: int, d20 := -1, hel
 	# The skill's own advantage and disadvantage reach the roll (an item, loud armour, 2024's Remarkable
 	# Athlete on Athletics: forcing a door), as the sheet's skill buttons do.
 	var more := {"adv": (pb.more.adv as Array) + ([help] if help != "" else []), "dis": (pb.more.dis as Array).duplicate()}
-	var r := Play.roll_d20(ch, "check", str(c.get("ability", "")), "adv" if str(pb.adv) != "" else "", more)
+	var r := Play.roll_d20(ch, "check", str(pb.ab), "adv" if str(pb.adv) != "" else "", more)
 	if str(pb.adv) != "":
 		r.line = str(r.line).replace("this roll's own", str(pb.adv))
 	if d20 >= 1:

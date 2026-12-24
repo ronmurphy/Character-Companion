@@ -10,6 +10,10 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **2014 Feral Instinct:** a surprised barbarian who is already raging acts normally
   (`core/table_net.gd feral_instinct`).
 
+- **2014, a short rest at 0 hit points is allowed** (the owner, 2026-12-24: "it allows the char to use hit
+  dice to regain some hp"). SRD 5.1 asks for 1 hit point only for a long rest. 2024 asks for it for both
+  (`core/play.gd rest_blocked`). The dead can't rest in either.
+
 ## Changed at the owner's word (2026-12-23)
 
 - **Multiclassing's 13s** count only the character's own scores: no worn items, no Wild Shape beast.
@@ -20,3 +24,10 @@ Look here before reporting or changing one of these. A choice stands until the o
 ## Our own reading, not the owner's choice yet
 
 - **Undead Fortitude:** a hit with any radiant damage in it counts as radiant.
+- **2014, back from the dead of Exhaustion 6:** the creature comes back with 5 levels. SRD 5.1 says nothing about
+  Exhaustion there, but level 6 is death and the spell "returns to life". 2024 says it: 1 level fewer.
+- **2014 Sleep and Color Spray:** a creature the spell leaves alone (undead, one that magic can't put to sleep, one
+  that can't see) takes nothing off the pool of hit points.
+- **2024 Primal Knowledge:** while raging, the five skills are Strength checks when that's the better of the two
+  (a Rage gives Strength checks advantage, counted as +3). Passive Perception stays as it was.
+- **2024 Circle of the Land:** a druid made in the app has the temperate land, so Nature's Ward resists lightning.
