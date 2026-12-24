@@ -35,6 +35,7 @@ const Icons := preload("res://ui/icons.gd")
 const Grapple := preload("res://core/grapple.gd")
 const Edition := preload("res://core/edition.gd")
 const Rewards := preload("res://core/rewards.gd")
+const Reminders := preload("res://core/reminders.gd")
 
 var t: Dictionary = {}
 var ch: Dictionary = {}  # the open character ({} for the DM's screen)
@@ -339,6 +340,7 @@ func _build() -> void:
 		add_child(_pill)
 	_layout.call_deferred()
 	get_tree().process_frame.connect(_layout, CONNECT_ONE_SHOT)
+	_flash_turn()
 	if _on_map and list_mode():
 		_scroll_after(keep_scroll)
 	if _map != null and is_instance_valid(_map._canvas):
@@ -588,13 +590,67 @@ func _marks(e: Dictionary) -> Array:
 	return out
 
 func _mark_col(m: Dictionary) -> Color:
-	var dark: bool = t.bg.fill.get_luminance() < 0.5
-	match str(m.tone):
-		"danger": return t.danger
+	return tone_col(t, str(m.tone))
+
+static func tone_col(th: Dictionary, tone: String) -> Color:
+	var dark: bool = th.bg.fill.get_luminance() < 0.5
+	match tone:
+		"danger": return th.danger
 		"charm": return Color("#aa7dd2") if dark else Color("#7a48ab")
 		"help": return Color("#6496dc") if dark else Color("#2f62ab")
-		"conc": return t.success
-	return _amber()
+		"conc": return th.success
+	return Color("#e0a050") if dark else Color("#9a5a14")  # _amber
+
+# ---------- reminders as a turn starts (core/reminders.gd; the user's picks, 2026-12-24: D for the DM,
+# both for the players, mockups/shots/app/reminders-options-dm.jpg) ----------
+
+# The one whose turn it is: what to remember, with its colour. Down, waiting or switched off: nothing.
+func _turn_reminders(e: Dictionary) -> Array:
+	if e.is_empty() or _waits or not Reminders.on() or int(net.fight.get("round", 0)) <= 0 or str(net.fight.get("cur", "")) != str(e.get("id", "-")) or _down(e):
+		return []
+	var out: Array = Reminders.of(net, e, not net.is_dm(), {} if net.is_dm() else _hidden_now())
+	for r in out:
+		r["col"] = tone_col(t, str(r.tone))
+	return out
+
+# The lines that stay all turn, or null.
+func _reminder_lines(e: Dictionary) -> Control:
+	var rs := _turn_reminders(e)
+	if rs.is_empty():
+		return null
+	var v := K.VB(3)
+	v.name = "Reminders"
+	for r in rs:
+		v.add_child(K.P({"fill": Color(r.col, 0.16), "radius": 9, "border": Color(r.col, 0.85), "bw": 1.5},
+			K.HB(7, [K.center_v(K.glyph(str(r.key), r.col, 17, 0.85)), K.expand(K.L(str(r.long), t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))]), [8, 4, 8, 5]))
+	return v
+
+var _flashed := ""  # the turn last flashed
+
+# As a turn starts: the ring on its token (the DM's map), or the glow round this player's name (the
+# sheet; their token when the map covers it). Once a turn; one that isn't on screen yet waits.
+func _flash_turn() -> void:
+	if _waits or int(net.fight.get("round", 0)) <= 0:
+		return
+	var key := "%s:%s:%s" % [str(net.fight.get("id", "")), str(net.fight.round), str(net.fight.get("cur", ""))]
+	if key == _flashed:
+		return
+	var e := Fight.entry(net.fight, str(net.fight.get("cur", "")))
+	var on_map: bool = _on_map and _map != null and is_instance_valid(_map) and _map.has_method("turn_flash")
+	if net.is_dm():
+		if on_map:
+			_flashed = key
+			_map.turn_flash(str(e.get("id", "")), _turn_reminders(e))
+		return
+	_flashed = key
+	var rs := _turn_reminders(e) if net.is_my_turn() else []
+	if rs.is_empty():
+		return
+	var sh = _sheet()
+	if sh != null and sh.has_method("remind") and sh.remind(rs):
+		return
+	if on_map:
+		_map.turn_flash(str(e.id), rs)
 
 func _mark_why(m: Dictionary) -> String:
 	var n := int(m.get("left", 0))
@@ -836,6 +892,12 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 	if net.is_dm():
 		hb.add_child(K.center_v(_chip("End", _end_fight)))
 	var hurt := [] if sheet_only else _hurt_start(f)
+	# A phone's DM: the reminder under the faces.
+	var rem: Control = _reminder_lines(Fight.entry(f, cur)) if net.is_dm() and hurt.is_empty() else null
+	if rem != null:
+		rem.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		rem.custom_minimum_size.x = minf(340 * K.S, _area.size.x - 40 * K.S)
+		return _panel(K.VB(6, [hb, rem]))
 	if not hurt.is_empty():
 		var line := _hurt_line(f, hurt)
 		line.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -882,13 +944,17 @@ func _turn_panel(m: Dictionary) -> Control:
 	var DmCard = load("res://ui/dm_card.gd")
 	var me: Dictionary = m.tk
 	var cnt: Array = DmCard.attack_count(_map, me)
-	var v := K.VB(6, [K.HB(6, [K.expand(K.center_v(K.L("Attacking", t.fb, 12, t.accent))), DmCard.attack_counter(t, int(cnt[0]), int(cnt[1]))])])
+	var v := K.VB(6)
+	var rem := _reminder_lines(m.e)
+	if rem != null:
+		v.add_child(rem)
+	v.add_child(K.HB(6, [K.expand(K.center_v(K.L("Attacking", t.fb, 12, t.accent))), DmCard.attack_counter(t, int(cnt[0]), int(cnt[1]))]))
 	# Who, then its move (the UI audit #1 + #2, the user's pick C, 2026-12-20: the whole turn here,
 	# the card only its stat block), then its attacks.
 	var again := func(): _dirty = true
 	v.add_child(DmCard.target_chips(_map, me, again))
 	var mvl: Control = DmCard.move_line(_map, me, again)
-	if mvl != null:
+	if mvl != null and (rem == null or _map.held_by(me) == ""):  # held: the reminder has said so
 		v.add_child(mvl)
 	v.add_child(DmCard.turn_panel(_map, me))
 	var p := K.P({"fill": Color(t.accent, 0.07), "radius": 10, "border": Color(t.accent, 0.55), "bw": 1.0}, v, [8, 6, 8, 8])
@@ -961,6 +1027,10 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 			_turn_box = _turn_panel(m)
 			_turn_box.set_meta("row", row)
 			rows.add_child(_turn_box)
+		elif on and net.is_dm():
+			var rem := _reminder_lines(e)  # a player's turn: what the DM should have in mind
+			if rem != null:
+				rows.add_child(rem)
 	var orow := _outside_row(f)
 	if orow != null:
 		rows.add_child(orow)
@@ -1173,6 +1243,9 @@ func _detail(id: String) -> void:
 				_rounds = n
 				_detail(id), _rounds == n, 12))
 		body.append(rr)
+		var frm := _from_row(e, _detail.bind(id))
+		if frm != null:
+			body.append(frm)
 		var flow := HFlowContainer.new()
 		flow.add_theme_constant_override("h_separation", int(6 * K.S))
 		flow.add_theme_constant_override("v_separation", int(6 * K.S))
@@ -1183,7 +1256,8 @@ func _detail(id: String) -> void:
 			var on := have.has(n)
 			var label: String = n + ((" · %d" % have[n]) if on and int(have[n]) > 0 else "")
 			flow.add_child(_chip(label, func():
-				net.fight_op({"op": "cond", "id": id, "n": n, "on": not on, "left": _rounds})
+				net.fight_op({"op": "cond", "id": id, "n": n, "on": not on, "left": _rounds, "who": _from_now(e)})
+				_from.erase(id)
 				_close_pop(), on, 12))
 		body.append(flow)
 	else:
@@ -1280,6 +1354,7 @@ func cond_pop(id: String) -> void:
 		rr.add_child(_chip("until removed" if n < 0 else str(n), func():
 			_rounds = n
 			cond_pop(id), _rounds == n, 12))
+	var frm := _from_row(e, cond_pop.bind(id))
 	var flow := HFlowContainer.new()
 	flow.name = "CondList"
 	flow.add_theme_constant_override("h_separation", int(6 * K.S))
@@ -1291,11 +1366,40 @@ func cond_pop(id: String) -> void:
 		var on := have.has(n)
 		var label: String = n + ((" · %d" % have[n]) if on and int(have[n]) > 0 else "")
 		var c := _chip(label, func():
-			net.fight_op({"op": "cond", "id": id, "n": n, "on": not on, "left": _rounds})
+			net.fight_op({"op": "cond", "id": id, "n": n, "on": not on, "left": _rounds, "who": _from_now(e)})
+			_from.erase(id)
 			_close_pop(), on, 12)
 		c.name = "Cond_" + n
 		flow.add_child(c)
-	_popup("Conditions · %s" % str(e.name), [rr, flow], [])
+	_popup("Conditions · %s" % str(e.name), [rr, flow] if frm == null else [rr, frm, flow], [])
+
+# Who the next Grappled, Restrained, Frightened or Charmed comes from, so the reminders can say "Held by
+# Kenny": the one whose turn it is, when it's on the other side, else whoever the DM taps; "" nobody.
+var _from := {}  # the entry it's for → who was tapped
+
+func _from_now(e: Dictionary) -> String:
+	if _from.has(str(e.id)):
+		return str(_from[str(e.id)])
+	var cur := Fight.entry(net.fight, str(net.fight.get("cur", "")))
+	return str(cur.id) if not cur.is_empty() and int(net.fight.get("round", 0)) > 0 and (str(cur.get("dev", "")) == "") != (str(e.get("dev", "")) == "") else ""
+
+func _from_row(e: Dictionary, again: Callable) -> Control:
+	var others: Array = net.fight.get("list", []).filter(func(x): return (str(x.get("dev", "")) == "") != (str(e.get("dev", "")) == "") and not _dead(x))
+	if others.is_empty() or not Reminders.on():
+		return null
+	var row := HFlowContainer.new()
+	row.name = "FromRow"
+	row.add_theme_constant_override("h_separation", int(6 * K.S))
+	row.add_theme_constant_override("v_separation", int(4 * K.S))
+	var lab := K.L("From:", t.fb, 12, t.text2)
+	lab.tooltip_text = "Who holds, charms or scares it: the reminders say so when its turn starts"
+	row.add_child(K.center_v(lab))
+	var now := _from_now(e)
+	for o in [["", "nobody"]] + others.map(func(x): return [str(x.id), Reminders.short_name(str(x.name))]):
+		row.add_child(_chip(str(o[1]), func():
+			_from[str(e.id)] = str(o[0])
+			again.call(), now == str(o[0]), 12))
+	return row
 
 # The card's Turn order › (ui/dm_card.gd fight_rows): its initiative and place, Make it their turn
 # (Gabe at the game, 2026-12-11: "click on a enemy and then set it as their turn"), Earlier, Later,
@@ -1585,7 +1689,8 @@ func _turn_strip(narrow: bool) -> Control:
 				_dirty = true)
 			rk.name = "RecklessFolded"
 			row.insert(1, rk)
-		return _panel(K.HB(10, row), [12, 6, 8, 6])
+		var rf := _reminder_lines(net.my_entry())
+		return _panel(K.HB(10, row) if rf == null else K.VB(6, [K.HB(10, row), rf]), [12, 6, 8, 6])
 	if net.turn_lost():
 		return _surprised_strip(narrow, title)
 	var kit := _turn_kit()
@@ -1662,6 +1767,11 @@ func _turn_strip(narrow: bool) -> Control:
 		rl.name = "RecklessAsk"
 		v.add_child(rl)
 		v.move_child(rl, 1)
+	# Held, charmed, frightened…: right under the title, all turn.
+	var rl2 := _reminder_lines(net.my_entry())
+	if rl2 != null:
+		v.add_child(rl2)
+		v.move_child(rl2, 1)
 	if narrow:
 		flow.custom_minimum_size.x = _area.size.x - 40 * K.S
 	return _panel(v, [10, 6, 10, 8])

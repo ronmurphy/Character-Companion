@@ -351,6 +351,11 @@ func _gear_menu() -> void:
 	var buzz_flip := func():
 		Buzz.set_on(not buzz_on)
 		_gear_menu()
+	var Rem = load("res://core/reminders.gd")
+	var rem_on: bool = Rem.on()
+	var rem_flip := func():
+		Rem.set_on(not rem_on)
+		_gear_menu()
 	var Sfx = load("res://core/sfx.gd")
 	var sfx_on: bool = Sfx.on()
 	var sfx_flip := func():
@@ -372,10 +377,12 @@ func _gear_menu() -> void:
 		dice3d.append(["star", "Dice tells: %s" % ("on" if tell else "off"), ("A die glows as it rolls when it may be a 20. Tap to turn the glow off." if tell else "Tap to have a die glow as it rolls when it may be a 20."), tell_flip])
 	for x in [["d20", "Dice: %s" % ("I roll real dice" if real else "the app rolls"), ("A number pad asks what your dice showed, for every roll. Tap for the app's dice." if real else "Tap if you roll your own dice: a number pad asks what they showed."), dice_flip]] + dice3d + [
 			["buzz", "Buzz: %s" % ("on" if buzz_on else "off"), ("Two long: your turn. A tap: you're next. One: you're hit. Three quick: roll a save. While the app is open. Tap to turn it off." if buzz_on else "Tap to have the phone buzz on your turn, when you're next, when you're hit and when you're asked for a save."), buzz_flip],
+			["Grappled", "Turn reminders: %s" % ("on" if rem_on else "off"), ("Held, charmed, frightened and the like: your name glows as your turn starts, and your turn's bar says what it means. Tap to turn them off." if rem_on else "Tap to be reminded as your turn starts when you're held, charmed, frightened and the like."), rem_flip],
 			["sound", "Sounds: %s" % ("on" if sfx_on else "off"), ("Swords, arrows, spells, a natural 20 or 1, critical hits and your turn, on the device of whoever acted. Tap to turn them off." if sfx_on else "Tap to hear swords, arrows, spells, a natural 20 or 1, critical hits and your turn."), sfx_flip],
 			["book", "Show me around", "A short tour of the app, for a player or the DM", func(): load("res://ui/tour.gd").welcome(get_tree(), t)],
 			["gear", "Agent and API key", AgentPrefs.summary(), show_agent_setup], ["file", "Report a problem", "Send the app's log to the host, or save it to email", func(): report_requested.emit()]] + _copies_row() + _old_book_row():
-		var row := K.HB(12, [K.center_v(K.icon(x[0], t.accent, 18)), K.expand(K.VB(0, [K.L(x[1], t.fb, 16, t.text), K.L(x[2], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(K.icon("chevron", t.text2, 14))])
+		var ic: Control = K.glyph(x[0], t.accent, 18) if load("res://ui/icons.gd").ICONS.has(x[0]) else K.icon(x[0], t.accent, 18)
+		var row := K.HB(12, [K.center_v(ic), K.expand(K.VB(0, [K.L(x[1], t.fb, 16, t.text), K.L(x[2], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(K.icon("chevron", t.text2, 14))])
 		var rp := K.P(t.chip, row, [12, 10, 12, 10])
 		var fn: Callable = x[3]
 		K.on_tap(rp, func():

@@ -829,6 +829,7 @@ static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: Strin
 		s.how = str(s.how) + " · immune to %s" % " and ".join(imm_said).to_lower()
 	if conds.size():
 		s["cond"] = conds.slice(0, 3)
+		s["cond_dev"] = str(r.get("dev", ""))
 		s["cond_by"] = {"dev": str(r.get("dev", "")), "spell": str(r.get("attack", "")).substr(0, 60)} if r.get("conc", false) == true else {}
 		# A spell with no concentration to end it (2024 Color Spray): off after its own turns, else it
 		# stayed until the DM took it off (Duet's SRD gaps, 2026-12-20, #1).
@@ -865,6 +866,8 @@ static func _cond_apply(net, s: Dictionary, on: bool) -> void:
 		if on and not by.is_empty() and not (s.get("cond_stays") is Array and n in s.cond_stays):
 			op["by"] = str(by.get("dev", ""))
 			op["spell"] = str(by.get("spell", ""))
+		if on and str(s.get("cond_dev", "")) != "":
+			op["who"] = load("res://core/reminders.gd").id_of_dev(net, str(s.cond_dev))  # "Charmed by Mira", concentrating or not
 		net.fight_op(op)
 
 # ---------- 2024's Weapon Mastery (core/mastery.gd) ----------

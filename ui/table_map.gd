@@ -372,9 +372,9 @@ func _start(net, zoom: bool) -> void:
 		_free = false
 		var tu: Dictionary = net.my_turn()
 		var ml: Array = load("res://ui/turn_ui.gd").move_left(tu, Fight.turn_kit(net.ch, Rules.compute(net.ch)), net.ch)
-		var n := int(ml[0]) / maxi(1, MP.feet(rec))
+		var n: int = int(ml[0]) / net.step_cost() / maxi(1, MP.feet(rec))
 		var mode := str(tu.get("mode", "walk"))
-		text = "%s · %d ft left · tap a lit square" % [mode.capitalize(), int(ml[0])] if n > 0 else "No movement left this turn"
+		text = "%s · %d ft left · tap a lit square" % ["Crawl" if net.step_cost() > 1 else mode.capitalize(), int(ml[0])] if n > 0 else "No movement left this turn"
 		var walls: Array = Walls.of(rec)  # round the walls and closed doors (core/walls.gd)
 		var gw: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
 		var can: Dictionary = Walls.reach(walls, from, n, int(gw.get("across", 0)), int(gw.get("down", 0))) if walls.size() else {}

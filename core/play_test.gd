@@ -507,7 +507,7 @@ func feet_left(key: String) -> int:
 	if Play.speed_zero(seat.ch) != "":
 		return 0
 	var tu: Dictionary = seat.my_turn()
-	return maxi(0, int(Fight.turn_kit(seat.ch, sheet(key)).walk) * (1 + int(tu.get("dash", 0))) - int(tu.get("moved", 0)))
+	return maxi(0, int(Fight.turn_kit(seat.ch, sheet(key)).walk) * (1 + int(tu.get("dash", 0))) - int(tu.get("moved", 0))) / seat.step_cost()  # crawling: two feet for each
 
 func set_auto(key: String, on: bool) -> void:
 	auto[key] = on
@@ -861,7 +861,7 @@ func _stand_up(who: String) -> void:
 	if not Play.has_condition(seat.ch, "Prone") or feet_left(who) <= 0:
 		return
 	var half := int(Fight.turn_kit(seat.ch, sheet(who)).walk) / 2
-	if feet_left(who) < half:
+	if feet_left(who) * seat.step_cost() < half:
 		return
 	Play.set_condition(seat.ch, "Prone", false)
 	net.fight_op({"op": "cond", "id": str(token(who).get("id", "")), "n": "Prone", "on": false})
@@ -1440,6 +1440,9 @@ func _foe_acts(id: String, key: String) -> void:
 	var st: Dictionary = Monsters.of(net.table_token(id))
 	if await _breathe(id, st, key) or not _still("", key):
 		return
+	var tk0: Dictionary = net.table_token(id)
+	if mv.is_turn_of(tk0) and mv.is_prone(tk0):
+		mv.stand_up(tk0)  # for half its speed
 	var melee := Brain.turn_attacks(st, "melee")
 	var ranged := Brain.turn_attacks(st, "ranged")
 	var how := melee

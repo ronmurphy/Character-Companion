@@ -2785,11 +2785,22 @@ static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 		fl.add_child(K.center_v(no))
 		return fl
 	var left: int = mv.squares_left(tk)
-	var feet := K.L("%d of %d ft left" % [left * ft, mv.allowed_squares(tk) * ft], t.fb, 12, t.text2)
+	var spare: int = mv.spare_squares(tk)
+	var feet := K.L("%d of %d ft left" % [spare * ft, mv.allowed_squares(tk) * ft], t.fb, 12, t.text2)
 	feet.name = "FeetLeft"
 	fl.add_child(K.center_v(feet))
 	if mv.slowed_ft(tk) > 0:
 		fl.add_child(K.center_v(K.L("Slowed: −%d ft" % mv.slowed_ft(tk), t.fb, 12, t.accent)))
+	# Prone: up for half its speed (both years), before it goes anywhere; a tap again takes it back.
+	if mv.is_prone(tk) or turn.has("stood"):
+		var up: bool = turn.has("stood") and not mv.is_prone(tk)
+		var can: bool = up or spare >= mv.stand_squares(tk)
+		var su: Control = mv._chip(K.L("Stood up ✓" if up else "Stand up · %d ft" % mv.stand_feet(tk), t.fb, 12, t.bg.fill2 if can and not up else (t.accent if can else t.text2)), func():
+			mv.stand_up(tk, up)
+			redraw.call(), can and not up)
+		su.name = "StandUp"
+		su.tooltip_text = "Take it back" if up else ("Standing up takes half its speed; crawling costs double" if can else "Not enough movement left to stand up")
+		fl.add_child(su)
 	var at := str(tk.get("target", ""))
 	var j: int = mv._token_index(at)
 	if j >= 0 and left > 0 and not mv._bench().has(j) and not mv.reaches(tk, mv._tokens()[j], reach_squares(Monsters.of(tk))):
@@ -2798,7 +2809,7 @@ static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 			await walk_to(mv, id, at)
 			redraw.call(), true)
 		go.name = "Move"
-		go.tooltip_text = "Walk next to %s, round the walls (%d ft left)" % [who, left * ft]
+		go.tooltip_text = "%s next to %s, round the walls (%d ft left)" % ["Crawl" if mv.step_cost(tk) > 1 else "Walk", who, left * ft]
 		fl.add_child(go)
 	var dash: Control = mv._chip(K.L("Dashed ✓" if dashed else "Dash", t.fb, 12, t.bg.fill2 if dashed else t.accent), func():
 		turn["dash"] = 0 if dashed else 1

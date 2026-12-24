@@ -155,7 +155,7 @@ func rebuild() -> void:
 	# Keep the background (the costliest part) unless the theme changed, and a picture's download
 	# from D&D Beyond under way (_picture_from_ddb).
 	for c in get_children():
-		if (c != _bg or _bg_theme != t.id) and c != ddb_fetch:
+		if (c != _bg or _bg_theme != t.id) and c != ddb_fetch and not c.has_meta("reminder"):  # (a reminder goes by itself)
 			c.queue_free()
 	# The level-up pop-up's check (_level_check), each second; made again with each rebuild.
 	var lt := Timer.new()
@@ -282,6 +282,25 @@ func _level_check() -> void:
 	if storage != null:
 		storage.save(ch)
 	LevelUpUI.open_level(self, -1)
+
+# A reminder as this player's turn starts (ui/turn_ui.gd _flash_turn; the user's pick, 2026-12-24): their
+# name glows with a few words under it, 5 seconds. False when the name isn't on screen (the map covers it).
+func remind(rs: Array) -> bool:
+	var who = find_child("WhoLine", true, false)
+	if who == null or not is_visible_in_tree() or not (who as Control).is_visible_in_tree():
+		return false
+	for f in get_children():
+		if f.has_meta("reminder"):
+			f.queue_free()
+	# Found again each time: the header is built anew when the sheet changes.
+	var fl: Control = load("res://ui/turn_flash.gd").put(self, t, func() -> Dictionary:
+		var w = find_child("WhoLine", true, false)
+		if w == null or not (w as Control).is_visible_in_tree():
+			return {}
+		var g: Rect2 = (w.get_parent() as Control).get_global_rect()
+		return {"rect": Rect2(g.position - global_position, g.size)}, rs)
+	fl.z_index = 1  # over the sheet, when it's built again under it
+	return true
 
 func _header() -> Control:
 	var id := U.dg(ch, "identity")

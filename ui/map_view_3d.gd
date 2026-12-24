@@ -2321,7 +2321,7 @@ func _compute_active_reach(rec: Dictionary, toks: Array) -> Dictionary:
 	var at := Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0)))
 	var label := ""
 	if n <= 0:
-		if mt >= 0:
+		if mt >= 0 and not mv.flashing(str(tk.get("id", ""))):
 			label = mv.no_move_text(tk)
 		return {"idx": i, "at": at, "inside": {}, "col": col, "label": label, "edge": Color(MONSTER_AREA, 0.85), "ink": MONSTER_INK}
 	var gr: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
@@ -2352,7 +2352,7 @@ func _compute_active_reach(rec: Dictionary, toks: Array) -> Dictionary:
 		label = "%s · %d ft left" % [whose, tester_ft]
 	elif mt >= 0:
 		var ft := MP.feet(rec)
-		label = "%s · %d of %d ft left" % [str(tk.get("name", "It")), n * ft, mv.allowed_squares(tk) * ft]
+		label = mv.reach_words(tk)
 		edge_col = Color(MONSTER_AREA, 0.85)
 		ink_col = MONSTER_INK
 	return {"idx": i, "at": at, "inside": inside, "col": col, "label": label, "edge": edge_col, "ink": ink_col}
@@ -2630,7 +2630,7 @@ func _token_is_prone(tk: Dictionary, net) -> bool:
 	if net != null and net.in_fight():
 		var e: Dictionary = Fight.entry(net.fight, str(tk.get("id", "")))
 		for c in e.get("conds", []):
-			if str(c).to_lower().begins_with("prone"):
+			if str(c.get("n", "")) == "Prone":
 				return true
 	return false
 

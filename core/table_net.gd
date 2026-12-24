@@ -39,6 +39,7 @@ const CFG := "user://table.cfg"
 const Portraits := preload("res://core/portraits.gd")
 const MP := preload("res://core/map_photo.gd")
 const Buzz := preload("res://core/buzz.gd")
+const Reminders := preload("res://core/reminders.gd")
 const Walls := preload("res://core/walls.gd")
 const Edition := preload("res://core/edition.gd")
 const Monsters := preload("res://core/monsters.gd")
@@ -1450,6 +1451,21 @@ func wake(id: String, n := 0, key := "") -> Array:
 		_woken[id].hits[key] = int(_woken[id].hits.get(key, 0)) + n
 	return off
 
+# The DM's map: whoever holds a creature moved off without it, said on its token at once, with Bring along
+# (ui/map_view.gd drag_flash; the user, 2026-12-24).
+func _grapple_tick(now: int) -> void:
+	if now - _grapple_at <= 500 or not is_dm() or as_dev != "" or not in_fight():
+		return
+	_grapple_at = now
+	load("res://ui/hit_card.gd").grapple_watch(self)
+	_drag_watch()
+
+func _drag_watch() -> void:
+	var all: Array = Reminders.dragging(self) if Reminders.on() else []
+	for m in get_tree().get_nodes_in_group("cc_maps"):
+		if m.has_method("drag_flash") and m.is_visible_in_tree():
+			m.drag_flash(all)
+
 # n of a hit's damage taken back off a creature: asleep again when none is left of any.
 func _asleep_again(id: String, n: int, key: String) -> void:
 	var w: Dictionary = _woken.get(id, {})
@@ -2345,6 +2361,11 @@ func take_hit(h: Dictionary) -> void:
 			else:
 				var raged: bool = Eff.is_on(ch, "Rage")
 				Play.set_condition(ch, cf, true)  # the fight hears of it as any condition does (_fight_tick)
+				var who := str(h.get("from_id", ""))
+				if who == "":
+					who = Reminders.id_of_dev(self, str(h.get("from_dev", "")))
+				if cf in Reminders.FROM and who != "":
+					_cond_src[cf] = who  # "Frightened of Kenny" (core/reminders.gd)
 				h["cond_put"] = (str(h.cond_put) + ", " if h.has("cond_put") else "") + cf
 				# Another player's spell: off when their concentration ends (buff_end), or after so many of this
 				# player's turns (2024 Color Spray); one that stays (Earthquake's Prone) is theirs to end.
@@ -4859,6 +4880,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				e.by_spell[n] = {"dev": str(op.by).substr(0, 40), "spell": str(op.get("spell", "")).substr(0, 60)}
 			else:
 				e.by_spell.erase(n)
+			_src_put(e, n, str(op.get("who", "")) if on else "")
 			var fell: bool = on and n == "Unconscious" and up and not Fight._cond_of(e, "Prone").is_empty()
 			_fight_log("%s: %s %s%s." % [str(e.name), n + (" and Prone" if fell else ""), "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""])
 			if str(e.get("dev", "")) != "" and str(e.dev) != from:
@@ -5028,6 +5050,13 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			for x in fight.get("list", []):
 				if str(x.get("dev", "")) == from and from != "":
 					any = Fight.sheet_conds(fight, str(x.id), names.map(func(q): return str(q))) or any
+					# Whose they are, when the save said so (take_hit), and none for the ones that are gone.
+					var from_who: Dictionary = op.get("src", {}) if op.get("src") is Dictionary else {}
+					for n in Reminders.FROM:
+						if not (n in names):
+							_src_put(x, n, "")
+						elif str(from_who.get(n, "")) != "":
+							any = _src_put(x, n, str(from_who[n])) or any
 					# Wild Shape: the beast's picture on their token, on every screen (shape_of).
 					if str(x.get("shape", "")) != beast:
 						if beast == "":
@@ -5325,10 +5354,36 @@ func _fight_tick() -> void:
 	# What they concentrate on and their exhaustion, for the turn order's chips.
 	var conc: String = Play.concentration(ch)
 	var exh: int = Play.exhaustion(ch)
-	var s := JSON.stringify([names, ds, beast, conc, exh])
+	for n in _cond_src.keys():
+		if not (n in names):
+			_cond_src.erase(n)
+	var s := JSON.stringify([names, ds, beast, conc, exh, _cond_src])
 	if s != _conds_sent:
 		_conds_sent = s
-		fight_op({"op": "sheet_conds", "names": names, "ds": ds, "shape": beast, "conc": conc, "exh": exh})
+		fight_op({"op": "sheet_conds", "names": names, "ds": ds, "shape": beast, "conc": conc, "exh": exh, "src": _cond_src.duplicate()})
+
+# Who put a condition on this player, from the save they failed: the condition → their entry's id.
+var _cond_src := {}
+
+# Whose a condition is (core/reminders.gd by): e.src[n] = {id, gap: how far apart they were, for a
+# grapple}. who "": nobody's any more, or nobody said. Whether it changed.
+func _src_put(e: Dictionary, n: String, who: String) -> bool:
+	var src: Dictionary = e.src if e.get("src") is Dictionary else {}
+	if not (n in Reminders.FROM) or who == "" or who == str(e.get("id", "")) or Fight.entry(fight, who).is_empty():
+		var had := src.erase(n)
+		if src.is_empty():
+			e.erase("src")
+		return had
+	if src.get(n) is Dictionary and str(src[n].get("id", "")) == who:
+		return false
+	src[n] = {"id": who}
+	if n == "Grappled":
+		var a := table_token(who)
+		var b := table_token(str(e.get("id", "")))
+		if a.has("c") and b.has("c"):
+			src[n]["gap"] = maxi(1, load("res://ui/target_pick.gd").gap(a, b))
+	e["src"] = src
+	return true
 
 # Wild Shape on this device (the user, 2026-12-09: "picks the form > the effect plays > the druid's
 # token becomes that of the shape > ... loses the form > show the effect again > back to their
@@ -5583,11 +5638,15 @@ func spell_cast(info: Dictionary) -> void:
 		tu["spells"] = []
 	tu.spells.append(info)
 
+# (Prone, each square costs two: crawling, both years.)
+func step_cost() -> int:
+	return 2 if not ch.is_empty() and load("res://core/play.gd").has_condition(ch, "Prone") else 1
+
 func turn_moved(squares: int, feet: int) -> void:
 	var tu := my_turn()
 	if tu.is_empty():
 		return
-	tu.moved = int(tu.moved) + squares * feet
+	tu.moved = int(tu.moved) + squares * feet * step_cost()
 	turn_changed.emit()
 
 # My token's square on the shared map now, [c, r], or [] (no map: a sheet-only player).
@@ -8292,9 +8351,7 @@ func _process(_d: float) -> void:
 		_summon_tick()
 		if now0 - _clock_at > 2000:
 			_clock_tick()
-		if now0 - _grapple_at > 500 and is_dm() and as_dev == "" and in_fight():
-			_grapple_at = now0
-			load("res://ui/hit_card.gd").grapple_watch(self)
+		_grapple_tick(now0)
 	var ping := now0 - _ping_at > PING_MS
 	if ping:
 		_ping_at = now0

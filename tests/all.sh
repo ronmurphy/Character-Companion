@@ -102,6 +102,7 @@ CMD[pickers]="CC_TABLE_PORTS=-19170 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/pic
 CMD[fight_end]="CC_TABLE_PORTS=-19160 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/fight_end_check.gd -- $SAMPLE \$D"
 CMD[walls]="CC_TABLE_PORTS=-19140 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/walls_check.gd -- \$D"
 CMD[move]="CC_TABLE_PORTS=-19130 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/move_check.gd -- \$D"
+CMD[reminders]="CC_TABLE_PORTS=-19420 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/reminders_check.gd -- \$D"
 CMD[hp_rest]="CC_TABLE_PORTS=-19150 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/hp_rest_check.gd -- $SAMPLE \$D"
 CMD[pdf]="$G -s res://tests/pdf_check.gd -- ../samples"
 CMD[pdf_text]="$G -s res://tests/pdf_text_check.gd -- ../samples"
