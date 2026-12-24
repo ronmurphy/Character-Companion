@@ -587,6 +587,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	s["note"] = full[1]
 	if r.get("unseen", false) == true:
 		s["unseen"] = true  # the players don't know it's there, or what it is: its lines are the DM's alone
+		s["seen"] = r.get("seen", false) == true  # but its chip may show (core/table_net.gd "cond")
 	# The dice behind it, for History (ui/combat_log.gd roll_lines): the player's, and here its AC.
 	s["rolls"] = CombatLog.clean_rolls(r.get("rolls", []))
 	var lands := true
@@ -837,16 +838,21 @@ static func _fort(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 				f["asked"] = true
 				var hid := holder.get_instance_id() if is_instance_valid(holder) else 0
 				_monster_d20(tree, tk, "CON save", func(d: int):
-					f["d"] = d
+					var kept := SaveEdge.staggered_d20(net, str(s.id), d)
+					f["d"] = kept[0]
+					f["why"] = kept[1]
 					if is_instance_valid(net):
 						_dm_apply(tree, t, net, s, instance_from_id(hid) as Control if hid != 0 else null, int(s.pick), true))
 			return true
-		f["d"] = randi_range(1, 20)
+		var got_d := SaveEdge.staggered_d20(net, str(s.id), randi_range(1, 20))
+		f["d"] = got_d[0]
+		f["why"] = got_d[1]
 	var got := Monsters.fort_save(st, dmg, int(f.d))
 	f["up"] = f.dm if f.has("dm") else got.up
-	f["roll"] = CombatLog.roll("Undead Fortitude, CON save", str(got.dice), "DC %d" % int(got.dc), false, true)
+	var dis := (", " + str(f.why)) if str(f.get("why", "")) != "" else ""  # Staggering Blow
+	f["roll"] = CombatLog.roll("Undead Fortitude, CON save", str(got.dice) + dis, "DC %d" % int(got.dc), false, true)
 	s.rolls.append(f.roll)
-	s.fort_line = "Undead Fortitude: CON save %d vs DC %d: %s%s" % [int(got.tot), int(got.dc), "it stays up at 1 HP" if f.up else "it goes down", " (your call)" if f.has("dm") else ""]
+	s.fort_line = "Undead Fortitude: CON save %d%s vs DC %d: %s%s" % [int(got.tot), dis, int(got.dc), "it stays up at 1 HP" if f.up else "it goes down", " (your call)" if f.has("dm") else ""]
 	s.fort_said = "Undead Fortitude: it stays up" if f.up else "Undead Fortitude fails"
 	return f.up
 
@@ -915,6 +921,7 @@ static func _cond_apply(net, s: Dictionary, on: bool) -> void:
 		var op := {"op": "cond", "id": str(s.id), "n": str(n), "on": on, "left": int(s.get("cond_left", -1)) if on else -1, "undo": not on, "why": str(s.get("why", ""))}
 		if s.get("unseen", false) == true:
 			op["secret"] = true
+			op["seen"] = s.get("seen", false) == true
 		if on and s.get("cond_wake", false) == true:
 			op["wake"] = true
 		# (One that stays when the spell ends, Earthquake's Prone, isn't its concentration's to take off.)

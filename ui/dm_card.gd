@@ -1199,12 +1199,20 @@ static func _dice(mv, state: Dictionary, hand) -> void:
 static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: int) -> void:
 	var t: Dictionary = mv.t
 	var d := randi_range(1, 20)  # a plain d20 (the card's Roll with is for its attacks)
+	var why := ""
+	if what.ends_with(" save"):  # but for Staggering Blow, on its next save of any kind
+		var kept: Array = load("res://core/save_edge.gd").staggered_d20(TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null, str(tk.get("id", "")), d)
+		d = int(kept[0])
+		why = str(kept[1])
 	var hand := DiceHand.new()
 	hand.add_d20({"d": d, "dice": [d]})
 	_dice(mv, state, hand)
 	var said := "d20 (%d) %s" % [d, ("+ %d" % b) if b >= 0 else ("− %d" % -b)]
 	var name := str(tk.get("name", "It"))
 	state.lines = [["%s · %s" % [name, what], 13, t.text2], ["%s = %d" % [said, d + b], 20, t.text]]
+	if why != "":
+		state.lines.append([why.substr(0, 1).to_upper() + why.substr(1), 12, t.text2])
+		said += ", " + why
 	if what.ends_with(" save"):
 		state["lr_ask"] = state.lines  # a failed one may succeed instead (_lr_row), while these lines show
 	state.erase("send")

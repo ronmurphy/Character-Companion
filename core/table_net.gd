@@ -1385,9 +1385,10 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 		var M = load("res://core/monsters.gd")
 		var fort := {}
 		if log_id == "" and n > 0 and M.fort_rolls(M.of(tk), was, n, type, false):
-			var got: Dictionary = M.fort_save(M.of(tk), n, randi_range(1, 20))
+			var kept: Array = load("res://core/save_edge.gd").staggered_d20(self, id, randi_range(1, 20))
+			var got: Dictionary = M.fort_save(M.of(tk), n, int(kept[0]))
 			fort = {"fort": "Undead Fortitude: it stays up" if got.up else "Undead Fortitude fails",
-				"rolls": [load("res://ui/combat_log.gd").roll("Undead Fortitude, CON save", str(got.dice), "DC %d" % int(got.dc), false, true)]}
+				"rolls": [load("res://ui/combat_log.gd").roll("Undead Fortitude, CON save", str(got.dice) + ((", " + str(kept[1])) if str(kept[1]) != "" else ""), "DC %d" % int(got.dc), false, true)]}
 			if got.up:
 				tk["hp"] = 1
 		if log_id != "":
@@ -1612,7 +1613,7 @@ func wake(id: String, n := 0, key := "") -> Array:
 		for c in e.get("conds", []):
 			if c.get("wake", false):
 				var by: Dictionary = bs[str(c.n)] if bs.get(str(c.n)) is Dictionary else {}
-				off.append({"n": str(c.n), "left": int(c.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "sec": c.get("sec", false) == true})
+				off.append({"n": str(c.n), "left": int(c.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true})
 	if off.size():
 		_woken[id] = _woke_rec(off, _woken.get(id, {}))
 	for c in off:
@@ -1646,7 +1647,7 @@ func _asleep_again(id: String, n: int, key: String) -> void:
 		return
 	_woken.erase(id)
 	for c in _still_on(w):
-		fight_op({"op": "cond", "id": id, "n": c.n, "on": true, "left": c.left, "wake": true, "by": c.by, "spell": c.spell, "secret": c.get("sec", false) == true})
+		fight_op({"op": "cond", "id": id, "n": c.n, "on": true, "left": c.left, "wake": true, "by": c.by, "spell": c.spell, "secret": c.get("sec", false) == true, "seen": c.get("seen", false) == true})
 
 # What of it would still be on now: the same fight, rounds left, its caster still concentrating.
 func _still_on(w: Dictionary) -> Array:
@@ -1792,7 +1793,8 @@ func _log_merge(e: Dictionary) -> void:
 	if have.is_empty():
 		combat_log.append(e.duplicate(true))
 		_came[str(e.id)] = Time.get_unix_time_from_system()
-		if as_dev == "" and Time.get_unix_time_from_system() - float(e.get("at", 0)) < 120:  # not the whole history sent at joining
+		# (Not the whole history sent at joining, nor on a player's device a line that's the DM's alone.)
+		if as_dev == "" and Time.get_unix_time_from_system() - float(e.get("at", 0)) < 120 and (is_dm() or e.get("dm_only", false) != true):
 			TrailLog.add("history: " + _trail_line(e))
 		if combat_log.size() > LOG_MAX:
 			combat_log = combat_log.slice(combat_log.size() - LOG_MAX)
@@ -5198,17 +5200,23 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					op.merge({"by": str(src.get("dev", "")), "spell": str(src.get("spell", ""))}, true)
 			# secret: from something the players don't know took hold (Turn Undead on one they weren't told is undead).
 			# Kept on the condition ("sec"), so what comes of it later is the DM's alone too: its end, its chip.
-			var sec: bool = op.get("secret", false) == true or (not on and Fight._cond_of(e, n).get("sec", false) == true)
+			# seen: the players may see the chip all the same: a Skeleton that only the fog hid (its name says what it
+			# is), or a Frightened they saw before this one (taking its chip away would tell them).
+			var was_c: Dictionary = Fight._cond_of(e, n)
+			var sec: bool = op.get("secret", false) == true or (not on and was_c.get("sec", false) == true)
+			var seen: bool = op.get("seen", false) == true or (not was_c.is_empty() and (was_c.get("sec", false) != true or was_c.get("seen", false) == true))
 			Fight.set_cond(fight, id, n, on, int(op.get("left", -1)), not ("Prone" in load("res://ui/hit_card.gd")._immune_to(Monsters.of(table_token(id)))), op.get("undo", false) == true)
 			var put: Dictionary = Fight._cond_of(e, n)
 			if on and op.get("wake", false) == true:
 				put["wake"] = true  # damage ends it (wake)
 			else:
 				put.erase("wake")
+			for k in ["sec", "seen"]:
+				put.erase(k)
 			if on and sec:
 				put["sec"] = true
-			else:
-				put.erase("sec")
+				if seen:
+					put["seen"] = true
 			# Put on by a player's spell held by their concentration (ui/hit_card.gd _cond_apply): whose,
 			# so its end (spell_end) takes it off.
 			if not (e.get("by_spell") is Dictionary):
@@ -5238,7 +5246,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					if str(bs[cn].get("dev", "")) == from and str(bs[cn].get("spell", "")) == sp_n:
 						var had: Dictionary = Fight._cond_of(x, str(cn))
 						if not had.is_empty():
-							off.append({"id": str(x.id), "n": str(cn), "left": int(had.get("left", -1)), "wake": had.get("wake", false) == true, "sec": had.get("sec", false) == true, "by": (bs[cn] as Dictionary).duplicate()})
+							off.append({"id": str(x.id), "n": str(cn), "left": int(had.get("left", -1)), "wake": had.get("wake", false) == true, "sec": had.get("sec", false) == true, "seen": had.get("seen", false) == true, "by": (bs[cn] as Dictionary).duplicate()})
 						Fight.set_cond(fight, str(x.id), str(cn), false)
 						bs.erase(cn)
 						if str(x.get("dev", "")) != "":
@@ -5261,8 +5269,9 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				Fight.set_cond(fight, str(h.id), str(h.n), true, int(h.left))
 				if h.get("wake", false):
 					Fight._cond_of(x, str(h.n))["wake"] = true
-				if h.get("sec", false):
-					Fight._cond_of(x, str(h.n))["sec"] = true
+				for k in ["sec", "seen"]:
+					if h.get(k, false):
+						Fight._cond_of(x, str(h.n))[k] = true
 				if not (x.get("by_spell") is Dictionary):
 					x["by_spell"] = {}
 				x.by_spell[str(h.n)] = h.by
@@ -6742,6 +6751,8 @@ func _turning_watch() -> void:
 	var st = ch.get("state")
 	if not (st is Dictionary) or not st.has("turning"):
 		return
+	if not in_fight() and role == "guest" and fight.is_empty():
+		return  # just back at the table (Android closed the app): its fight comes in a moment
 	var Play = load("res://core/play.gd")
 	var now: bool = in_fight() and str(st.turning) == str(fight.get("id", ""))
 	if not now and held.any(func(f): return f is Dictionary and str(f.get("id", "")) == str(st.turning)):

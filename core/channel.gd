@@ -94,7 +94,8 @@ const UNDEAD_WORDS := ["undead", "skeleton", "zombie", "ghoul", "ghast", "ghost"
 static func told(tk: Dictionary) -> bool:
 	var nm := str(tk.get("name", "")).to_lower()
 	var own := str(Monsters.of(tk).get("name", "")).to_lower().strip_edges()
-	return (own != "" and nm.contains(own)) or UNDEAD_WORDS.any(func(w): return nm.contains(str(w)))
+	# (From a word's start: a vampire called "Dwight" isn't told by the "wight" in it, nor lichen by "lich".)
+	return (own != "" and nm.contains(own)) or RegEx.create_from_string("\\b(?:%s|lich(?:es)?\\b|mummies)" % "|".join(UNDEAD_WORDS.filter(func(w): return w != "lich"))).search(nm) != null
 
 static func _up(tk: Dictionary) -> bool:
 	return int(tk.get("hp", 1)) > 0
@@ -126,7 +127,7 @@ static func records(r: Dictionary, toks: Array, mine: Dictionary, feet: int) -> 
 	var y24: bool = str(r.get("ed", "")) == "2024"
 	var cr := destroys(clampi(int(U.num(m.get("lv"))), 1, 20)) if not y24 else -1.0
 	var one := r.duplicate(true)
-	for k in ["turning", "fx_wait"]:
+	for k in ["turning", "fx_wait", "seen", "defied"]:
 		one.erase(k)
 	one.merge({"save": true, "save_ab": "wis", "dc": clampi(int(U.num(m.get("dc"))), 1, 30), "half": false, "turns": true, "dmg": 0, "cond_left": ROUNDS, "cond_wake": true,
 		"cond": ["Frightened", "Incapacitated"] if y24 else [TURNED]}, true)
@@ -146,6 +147,11 @@ static func records(r: Dictionary, toks: Array, mine: Dictionary, feet: int) -> 
 		var x: Dictionary = one.duplicate(true).merged({"to": str(tk.get("name", "")), "to_id": id}, true)
 		if more:
 			x["unseen"] = true
+			if told(tk):  # only the fog hid it from the cleric: its chip shows like the others'
+				x["seen"] = true
+		# 2014's Turn Defiance: the saves are made together, so a ghast that fails first still helps the ghouls.
+		if str(Monsters.of(tk).get("name", "")).to_lower().contains("ghoul"):
+			x["defied"] = load("res://core/save_edge.gd").ghast_by(toks, tk, feet)
 		if cr >= 0.0 and float(Monsters.of(tk).get("cr", 99)) <= cr:
 			x["destroy"] = "CR %s or lower" % cr_word(cr)
 		out.append(x)

@@ -10,7 +10,7 @@ const Play := preload("res://core/play.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const History := preload("res://core/play_history.gd")
-const ALL_OF_THEM := 133
+const ALL_OF_THEM := 150
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -58,6 +58,8 @@ func _rules() -> void:
 	var l := Channel.undead(toks, me, 5, func(id): return id == "h")
 	ok("listed: undead whose name says so, up, not under the fog, with their feet", l.map(func(x): return [x.id, x.ft]) == [["s1", 10], ["s2", 45]], l)
 	ok("a vampire called Baron Vane isn't told", not Channel.told(toks[3]) and Channel.told(tok("x", "Vampire", "vampire-spawn", 0, 0)))
+	ok("nor one called Dwight, or lichen on a wall: a word for undead counts from its start", not Channel.told(tok("x", "Dwight", "vampire-spawn", 0, 0)) and not Channel.told(tok("x", "Lichen Heap", "zombie", 0, 0)) \
+		and Channel.told(tok("x", "Old Lich", "zombie", 0, 0)) and Channel.told(tok("x", "Two Zombies", "ghoul", 0, 0)))
 	ok("nor a creature raised under its own name: an Ogre Zombie as \"Ogre\"; its whole name, or a word for undead, tells", not Channel.told(tok("o", "Ogre", "ogre-zombie", 0, 0)) and not Channel.told(tok("o", "Minotaur 2", "minotaur-skeleton", 0, 0)) \
 		and Channel.told(tok("o", "Ogre Zombie", "ogre-zombie", 0, 0)) and Channel.told(tok("o", "Shadow 2", "shadow", 0, 0)))
 	# The DM's device: one row each, those the phone couldn't name too.
@@ -75,6 +77,8 @@ func _rules() -> void:
 	# Resisting it.
 	var lich := Monsters.stats("lich", "2014")
 	var adv := func(more: Dictionary) -> int: return int(SaveEdge.of(lich, [], "wis", {"magic": false}.merged(more)).mode)
+	ok("Turn Defiance only where a turning says so", not SaveEdge.how_of({"attack": "Fireball"}).has("defied") and not SaveEdge.how_of({"attack": "Fireball", "defied": "Ghast"}).has("defied") \
+		and SaveEdge.how_of({"turns": true, "defied": "Ghast"}).defied == "Ghast")
 	ok("a 2014 lich has advantage against being turned, not on any other WIS save", adv.call({"turns": true}) == 1 and adv.call({}) == 0)
 
 func _shares() -> void:
@@ -187,6 +191,33 @@ func _dm_side() -> void:
 	net.fight.cur = "eri"
 	net.fight_op({"op": "cond", "id": "v", "n": "Prone", "on": true, "left": -1})
 	ok("(a condition everyone saw is said as ever)", public.call() == ["Baron Vane: Prone on."], public.call())
+	# Only the fog hid the skeleton: its name says what it is, so its chip shows once it's seen; the Baron's never.
+	var flags := func(id: String) -> Array: return (Fight.entry(net.fight, id).get("conds", []) as Array).map(func(c): return [str(c.n), c.get("sec", false), c.get("seen", false)])
+	var fogged := func():
+		_cards_gone()
+		for id in ["s1", "v"]:
+			Fight.entry(net.fight, id)["conds"] = []
+		foes[0].hp = 20
+		var r := Channel.turn_message(cleric(5), "Eri", [], [])
+		r.turning.dc = 40
+		r["dev"] = "dev1"
+		HitCard.player_attack(self, th, r, net)
+	var all_seen := [["Frightened", true, true], ["Incapacitated", true, true]]
+	fogged.call()
+	ok("a Skeleton the fog hid from the cleric: the players may see its chip, not the Baron's", flags.call("s1") == all_seen and flags.call("v") == [["Frightened", true, false], ["Incapacitated", true, false]], [flags.call("s1"), flags.call("v")])
+	net.hurt_token("s1", 2, "Mace", "bludgeoning", "hs")
+	net.hurt_token("s1", -2, "Undo", "", "hs")
+	ok("…and after a hit undone", flags.call("s1") == all_seen, flags.call("s1"))
+	for op in ["spell_end", "spell_again"]:
+		net._fight_apply("dev1", {"op": op, "spell": "Turn Undead"})
+	ok("…and when the turning goes on after all", flags.call("s1") == all_seen, flags.call("s1"))
+	Fight.entry(net.fight, "v")["conds"] = [{"n": "Frightened", "left": 3}]
+	net.combat_log = []
+	net.fight_op({"op": "cond", "id": "v", "n": "Frightened", "on": true, "left": 10, "secret": true})
+	ok("a Frightened everyone had seen keeps its chip; its line is the DM's", flags.call("v") == [["Frightened", true, true]] and public.call().is_empty() and net.combat_log.size() == 1, [flags.call("v"), public.call()])
+	net.fight_op({"op": "cond", "id": "v", "n": "Frightened", "on": true, "left": 10, "secret": true})
+	ok("…a second time too", flags.call("v") == [["Frightened", true, true]], flags.call("v"))
+	foes[0].hp = 11
 	Fight.entry(net.fight, "v")["conds"] = []
 	net.combat_log = net.combat_log.filter(func(l): return not str(l).contains("Baron"))
 	for i in 20:  # (a natural 1 with its −1 still fails DC 1)
@@ -222,7 +253,18 @@ func _dm_side() -> void:
 	var other: Dictionary = SaveEdge.at(net, foes[0], "wis", {"year": "2014"})
 	foes[1].c = 30
 	ok("a 2014 ghoul within 30 ft of a ghast: advantage against being turned, no other save; not farther off", int(near.mode) == 1 and str(near.adv) == str(["Ghast's Turn Defiance"]) and int(other.mode) == 0 and int(SaveEdge.at(net, foes[0], "wis", {"turns": true, "year": "2014"}).mode) == 0, [near, other])
-	foes[1].merge({"c": 11, "art": "vampire-spawn", "name": "Baron Vane"}, true)
+	# Destroyed first, it still helped the ghoul: they save at the same time.
+	foes[0].merge({"art": "ghast", "name": "Ghast", "hp": 36, "hp_max": 36}, true)
+	foes[1].merge({"c": 11, "art": "ghoul", "name": "Ghoul", "hp": 22, "hp_max": 22}, true)
+	_cards_gone()
+	rt = Channel.turn_message(cleric(17, "2014"), "Eri", ["s1", "v"], [])
+	rt.turning.dc = 40
+	rt["dev"] = "dev1"
+	HitCard.player_attack(self, th, rt, net)
+	hs = _hits()
+	ok("…a ghast destroyed by the same turning still helps the ghoul", int(foes[0].hp) == 0 and str(hs[1].to) == "Ghoul" and str(hs[1].how).contains("Ghast's Turn Defiance"), [foes[0].hp, hs.map(func(s): return s.how)])
+	foes[0].hp_max = 20
+	foes[1].merge({"art": "vampire-spawn", "name": "Baron Vane", "hp": 60, "hp_max": 60}, true)
 	foes[0].merge({"art": "zombie", "name": "Skeleton 1"}, true)
 	var up := 0
 	for i in 12:
@@ -369,10 +411,39 @@ func _turn_side() -> void:
 	net.fight = here.duplicate(true).merged({"id": "other"}, true)
 	net._turning_watch()
 	ok("the party's split and the DM is with the others: kept", me.state.has("turning"))
-	net.fight = here
 	net.held = []
+	net.fight = {}
+	net._turning_watch()
+	ok("the app closed and opened again, back at the table before its fight comes: kept", net.role == "guest" and me.state.has("turning"))
+	net.fight = here.duplicate(true).merged({"id": "other"}, true)
+	var kept_turning = me.state.turning
+	net._turning_watch()
+	ok("…another fight altogether: over", not me.state.has("turning"))
+	me.state["turning"] = kept_turning
+	net.fight = here
+	sent(net)
 	# On a player's turn order, no chip for what the DM alone knows.
+	for only in [true, false]:
+		net._log_merge({"id": "dmo%s" % only, "k": "fight", "text": "Trail %s" % only, "dm_only": only, "at": Time.get_unix_time_from_system()})
+	var crumbs := str(load("res://core/trail.gd")._crumbs)
+	ok("the DM's own lines aren't written to a player's log", crumbs.contains("Trail false") and not crumbs.contains("Trail true"), crumbs)
+	net.combat_log = net.combat_log.filter(func(l): return not str(l.get("id", "")).begins_with("dmo"))
 	var both := {"conds": [{"n": "Turned", "left": 10, "sec": true}, {"n": "Prone", "left": -1}]}
+	var fog := {"conds": [{"n": "Turned", "left": 10, "sec": true, "seen": true}]}
+	ok("…but one the fog alone hid has it", ui._marks(fog).map(func(x): return x.n) == ["Turned"], ui._marks(fog))
+	var on_it := func(cs: Array) -> Array:
+		Fight.entry(net.fight, "g1")["conds"] = cs
+		ui._detail("g1")
+		await _frames()
+		var l := ["Turned", "Prone", "No conditions."].filter(func(n): return is_instance_valid(ui._pop) and ui._pop.find_children("*", "Label", true, false).any(func(x): return x.text.contains(n)))
+		ui._close_pop()
+		await _frames()
+		return l
+	var d1: Array = await on_it.call(both.conds)
+	var d2: Array = await on_it.call(fog.conds)
+	var d3: Array = await on_it.call([{"n": "Turned", "left": 10, "sec": true}])
+	Fight.entry(net.fight, "g1")["conds"] = []
+	ok("…the same on its own window, which says none when that's all it has", d1 == ["Prone"] and d2 == ["Turned"] and d3 == ["No conditions."], [d1, d2, d3])
 	ok("no chip on the players' turn order for one the DM alone knows of", not net.is_dm() and ui._marks(both).map(func(x): return x.n) == ["Prone"], ui._marks(both))
 	Play.set_condition(me, "Stunned", true)
 	net._turning_watch()
@@ -509,6 +580,32 @@ func _brutal_dm() -> void:
 	s = swing.call("dev2", "holt")
 	ok("…an ally's 9 is a 14: it hits AC 13", int(s.pick) == 0 and str(s.how).contains("14 vs AC 13") and str(s.how).contains("+5 from Eri's Sundering Blow"), s.how)
 	ok("…once", Fight.mast_by(e.call(), "Sunder").is_empty() and int(swing.call("dev2", "holt").pick) == 1)
+	# The saves rolled as one plain d20: Undead Fortitude's, and the DM card's Save chips.
+	again.call()
+	big.merge({"art": "zombie", "name": "Zombie", "hp": 5}, true)
+	_cards_gone()
+	HitCard.player_attack(self, th, {"who": "Holt", "dev": "dev2", "to_id": "og", "attack": "Mace", "dmg": 9, "type": "bludgeoning", "roll": 30, "nofx": true}, net)
+	s = _hits()[0]
+	ok("Undead Fortitude's save has Staggering Blow's disadvantage, and uses it up", str(s.fort_line).contains("disadvantage: Eri's Staggering Blow") and Fight.staggered(e.call()).is_empty(), [s.fort_line, e.call()])
+	again.call()
+	big.hp = 5
+	net.combat_log = []
+	net.hurt_token("og", 9, "Fire", "fire")
+	ok("…damage the DM gives it too", str(net.combat_log).contains("disadvantage: Eri") and str(net.combat_log).contains("Staggering Blow") and Fight.staggered(e.call()).is_empty(), net.combat_log)
+	again.call()
+	var card := {}
+	var DmCard = load("res://ui/dm_card.gd")
+	DmCard._check_roll(mv, big, card, "WIS check", 0)
+	var after_check: bool = not Fight.staggered(e.call()).is_empty()
+	DmCard._check_roll(mv, big, card, "WIS save", 0)
+	ok("…and a Save chip on the DM's card, not a check", after_check and Fight.staggered(e.call()).is_empty() and str(card.lines[-1][0]) == "Disadvantage: Eri's Staggering Blow", [after_check, card.get("lines")])
+	var low := 0
+	for i in 200:
+		again.call()
+		low += int(SaveEdge.staggered_d20(net, "og", 20)[0])
+	Fight.entry(net.fight, "og").erase("mast")
+	ok("…the lower of two dice; without it the die as rolled", low < 3200 and SaveEdge.staggered_d20(net, "og", 20) == [20, ""], low)
+	big.merge({"art": "hill-giant", "name": "Hill Giant", "hp": 90}, true)
 	# The DM as a guest at someone's table: used here before the host's copy of the fight comes back.
 	Fight.mast_put(net.fight, "og", {"p": "Sunder", "by": "eri", "name": "Eri", "uid": "su"})
 	Fight.mast_put(net.fight, "og", {"p": "Stagger", "by": "eri", "name": "Eri", "uid": "st"})

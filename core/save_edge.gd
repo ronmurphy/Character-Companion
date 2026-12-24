@@ -232,7 +232,8 @@ static func at(net, tk: Dictionary, ab: String, how := {}) -> Dictionary:
 		h["fight"] = not e.is_empty()
 		h["staggered"] = load("res://core/fight.gd").staggered(e)
 	if net != null and h.get("turns", false) == true and str(st.get("name", "")).to_lower().contains("ghoul"):
-		h["defied"] = _ghast_near(net, tk)
+		if not h.get("defied") is String:
+			h["defied"] = ghast_by(net.table_tokens(), tk, maxi(1, int(net.grid_feet())))
 	h["hp_max"] = int(tk.get("hp_max", st.get("hp", 0)))
 	h["hp"] = int(tk.get("hp", h.hp_max))
 	if str(h.get("year", "")) == "":
@@ -241,10 +242,10 @@ static func at(net, tk: Dictionary, ab: String, how := {}) -> Dictionary:
 
 # 2014's Turn Defiance: "The ghast and any ghouls within 30 ft. of it have advantage on saving throws against
 # effects that turn undead." A ghast's name near this ghoul on the map, or "".
-static func _ghast_near(net, tk: Dictionary) -> String:
+static func ghast_by(toks: Array, tk: Dictionary, feet: int) -> String:
 	var TP = load("res://ui/target_pick.gd")
-	for o in net.table_tokens():
-		if o is Dictionary and str(o.get("id", "")) != str(tk.get("id", "")) and int(o.get("hp", 1)) > 0 and TP.gap(o, tk) * maxi(1, int(net.grid_feet())) <= 30 \
+	for o in toks:
+		if o is Dictionary and str(o.get("id", "")) != str(tk.get("id", "")) and int(o.get("hp", 1)) > 0 and TP.gap(o, tk) * feet <= 30 \
 				and _traits(load("res://core/monsters.gd").of(o)).any(func(x): return str(x.get("desc", "")).to_lower().contains("any ghouls within 30")):
 			return str(o.get("name", "a ghast"))
 	return ""
@@ -257,9 +258,21 @@ static func stagger_used(net, id: String, edge: Dictionary) -> void:
 			load("res://core/fight.gd").mast_use(net.fight, id, "Stagger")
 		net.fight_op({"op": "mastery_used", "id": id, "p": "Stagger"})
 
+# A creature's save rolled as one plain d20 (Undead Fortitude, the DM card's Save chips): Staggering Blow's
+# disadvantage counts there too ("the next saving throw it makes"), once. [the die to keep, why ("" for none)].
+static func staggered_d20(net, id: String, d: int) -> Array:
+	if not is_instance_valid(net) or not net.in_fight():
+		return [d, ""]
+	var who: Array = load("res://core/fight.gd").staggered(load("res://core/fight.gd").entry(net.fight, id))
+	if who.is_empty():
+		return [d, ""]
+	var edge := {"mode": -1, "dis": ["%s's Staggering Blow" % str(who[0])]}
+	stagger_used(net, id, edge)
+	return [best(edge, d, randi_range(1, 20)), said(edge)]
+
 # An attack that came to the DM (core/table_net.gd send_attack), as `how`. An app older than 2026-12-23 sends
 # no "ed": the creature's own year then.
 static func how_of(r: Dictionary) -> Dictionary:
 	var magic: bool = r.get("magic", false) == true or r.get("spell", false) == true
 	return {"magic": magic, "spell": str(r.get("attack", "")) if magic else "", "year": str(r.get("ed", "")), "cond": r.get("cond", []), "lv": int(r.get("lv", 0)) if r.get("lv") is int or r.get("lv") is float else 0,
-		"half": r.get("half", true) == true, "type": str(r.get("type", "")), "turns": r.get("turns", false) == true}
+		"half": r.get("half", true) == true, "type": str(r.get("type", "")), "turns": r.get("turns", false) == true}.merged({"defied": r.defied} if r.get("turns", false) == true and r.get("defied") is String else {})

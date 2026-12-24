@@ -580,7 +580,7 @@ func _marks(e: Dictionary) -> Array:
 	var dm: bool = net == null or net.is_dm()
 	for c in e.get("conds", []):
 		var n := str(c.n)
-		if c.get("sec", false) and not dm:
+		if c.get("sec", false) and not c.get("seen", false) and not dm:
 			continue  # the DM's to tell (core/table_net.gd "cond"): a chip here would say what it is
 		if n == "Dodging" or n == "Invisible":
 			out.append({"key": n, "n": n, "left": int(c.get("left", -1)), "tone": "help"})
@@ -1429,11 +1429,10 @@ func _detail(id: String) -> void:
 	var body := []
 	var line := "Waiting for their initiative roll" if e.get("init") == null else "Initiative %d%s · %s in the order" % [int(e.init), (" (d20 %d)" % int(e.d)) if int(e.get("d", 0)) > 0 else "", _nth(Fight.place(shown, id))]
 	body.append(K.L(line, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	var have := {}
+	var have := {}  # the DM's chips; a player's are _marks, which leaves out what only the DM knows
 	for c in e.get("conds", []):
-		if dm or not c.get("sec", false):
-			have[str(c.n)] = int(c.get("left", -1))
-	if have.is_empty() and (dm or _marks(e).is_empty()):
+		have[str(c.n)] = int(c.get("left", -1))
+	if have.is_empty() if dm else _marks(e).is_empty():
 		body.append(K.L("No conditions.", t.fb, 13, t.text2))
 	if dm:
 		var rr := HFlowContainer.new()
