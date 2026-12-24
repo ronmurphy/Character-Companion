@@ -102,7 +102,8 @@ static func drop_takes(ch: Dictionary, name: String) -> void:
 # Relentless Endurance and the like: dropped to 0 HP, not killed outright, "you drop to 1 HP
 # instead", so the drop never happened: not Unconscious nor Prone, and a Rage the drop ended goes on,
 # with no use spent (Duet's night list, 2026-12-18: it stayed off). Then 1 HP.
-static func never_down(ch: Dictionary) -> void:
+# hp: 2024's Relentless Rage gives more than 1.
+static func never_down(ch: Dictionary, hp := 1) -> void:
 	var st := _state(ch)
 	undo_down(ch)
 	if st.get("downRage", false) == true:
@@ -110,12 +111,98 @@ static func never_down(ch: Dictionary) -> void:
 		if not ("Rage" in on):
 			on.append("Rage")
 		st["effects"] = on
+		rage_mind(ch, true)
 	st.erase("downRage")
 	if st.get("downShape") is Dictionary and shape(ch).is_empty():
 		st["shape"] = st.downShape  # still a wolf, at 1 HP
 		st.erase("shapeEnded")
 	st.erase("downShape")
-	heal(ch, 1)
+	heal(ch, maxi(1, hp))
+
+# Dropped to 0 HP by damage and not killed outright: what catches them, done here (the DM's hits, core/table_net.gd
+# take_hit, and the sheet's own damage). {fired: its name, for the DM's Undo (core/effects.gd unfire), "" none;
+# said: in words, up: they're not down}. A barbarian 11's Relentless Rage first: "If you drop to 0 hit points
+# while you're raging and don't die outright, you can make a DC 10 Constitution saving throw. If you succeed, you
+# drop to 1 hit point instead. Each time you use this feature after the first, the DC increases by 5" (SRD 5.1);
+# 2024: "your Hit Points instead change to a number equal to twice your Barbarian level". The app rolls it. Then
+# Relentless Endurance, once a long rest.
+static func zero_hp(ch: Dictionary) -> Dictionary:
+	var out := {"fired": "", "said": "", "up": false}
+	var st := _state(ch)
+	if st.get("downRage", false) == true and Effects.has_feature(ch, "Relentless Rage"):
+		var dc := 10 + 5 * int(U.num(st.get("relentless")))
+		st["relentless"] = int(U.num(st.get("relentless"))) + 1
+		var r := roll_d20(ch, "save", "con")
+		var b := int(Rules.compute(ch).saves.con.total) - int(r.minus)
+		var b4 := randi_range(1, 4) if ItemPlay.bless(ch) != "" else 0
+		var total := int(r.d) + b + b4
+		out.fired = "Relentless Rage"
+		out.said = "Relentless Rage: CON save %d (%d %s %d%s) vs DC %d" % [total, int(r.d), "+" if b >= 0 else "−", absi(b), " + %d Bless" % b4 if b4 > 0 else "", dc]
+		if total >= dc:
+			var hp := 2 * Effects.class_level(ch, "Barbarian") if _rules(ch) == "2024" else 1
+			never_down(ch, hp)
+			out.said += ": %d HP instead of 0" % int(Rules.compute(ch).hitPoints.current)
+			out.up = true
+			return out
+		out.said += ": failed"
+	var saved := Effects.fire(ch, "zero_hp")
+	if saved != "":
+		never_down(ch)  # not Unconscious nor Prone, still raging; 1 HP
+		out.fired = saved if out.fired == "" else "%s and %s" % [out.fired, saved]
+		out.said = ("%s; " % out.said if out.said != "" else "") + saved + ": 1 HP instead of 0"
+		out.up = true
+	return out
+
+# Mindless Rage (Berserker 6) as a Rage starts or ends, a condition already there: "If you are charmed or
+# frightened when you enter your rage, the effect is suspended for the duration of the rage" (SRD 5.1), so it's
+# kept (state.rageMind) and comes back; 2024: "the condition ends on you" (SRD 5.2). In words, or "".
+static func rage_mind(ch: Dictionary, on: bool) -> String:
+	var st := _state(ch)
+	if not on:
+		var kept: Array = st.get("rageMind") if st.get("rageMind") is Array else []
+		st.erase("rageMind")
+		for e in kept:
+			if not has_condition(ch, str(e.n)):
+				set_condition(ch, str(e.n), true)
+				if e.get("held") is Dictionary and has_condition(ch, str(e.n)):
+					hold_cond(ch, str(e.n), str(e.held.get("spell", "")), str(e.held.get("from", "")))
+		return "%s again: Mindless Rage only held it off." % " and ".join(kept.map(func(e): return str(e.n))) if kept.size() else ""
+	if not Effects.has_feature(ch, "Mindless Rage"):
+		return ""
+	var off := []
+	for n in ["Charmed", "Frightened"]:
+		if has_condition(ch, n):
+			var held = st.heldConds.get(n) if st.get("heldConds") is Dictionary else null
+			off.append({"n": n, "held": (held as Dictionary).duplicate() if held is Dictionary else null})
+			set_condition(ch, n, false)
+	if off.is_empty():
+		return ""
+	var names := " and ".join(off.map(func(e): return str(e.n).to_lower()))
+	if _rules(ch) == "2024":
+		return "Mindless Rage: you're not %s any more." % names
+	st["rageMind"] = off
+	return "Mindless Rage: you're not %s while you rage." % names
+
+# This player rolled initiative (core/table_net.gd _init_turns: once a fight). 2014's Superior Inspiration (Bard
+# 20): "when you roll initiative and have no uses of Bardic Inspiration left, you regain one use"; 2024's (18):
+# "you regain expended uses of Bardic Inspiration until you have two if you have fewer than that". 2024's
+# Persistent Rage (Barbarian 15): "you can regain all expended uses of Rage", once a long rest: done when none is
+# left, so it isn't spent on one. What came back, in words.
+static func at_initiative(ch: Dictionary) -> Array:
+	var said := []
+	var y24 := _rules(ch) == "2024"
+	for tr in trackers(ch):
+		var left := int(tr.max) - int(tr.used)
+		if str(tr.name) == "Bardic Inspiration" and Effects.has_feature(ch, "Superior Inspiration"):
+			var want := mini(int(tr.max), 2 if y24 else 1)
+			if left < want:
+				set_used(ch, str(tr.key), int(tr.max) - want)
+				said.append("Superior Inspiration: %s" % ("two uses of Bardic Inspiration ready" if want == 2 else "one use of Bardic Inspiration back"))
+		elif str(tr.name) == "Rage" and y24 and Effects.persistent(ch) and left <= 0 and int(tr.max) > 0 and _state(ch).get("rageBack", false) != true:
+			set_used(ch, str(tr.key), 0)
+			_state(ch)["rageBack"] = true
+			said.append("Persistent Rage: all your Rages are back (once a long rest)")
+	return said
 
 # Up from 0 HP: the Unconscious the drop gave goes; Prone stays (both years: you get up on your
 # turn, with half your movement), still marked as the drop's, so a long rest or an Undo of the
@@ -1903,7 +1990,10 @@ static func hold_cond(ch: Dictionary, name: String, spell: String, from: String)
 static func free_held(ch: Dictionary, spell: String, from: String) -> Array:
 	var held = _state(ch).get("heldConds")
 	if not (held is Dictionary):
-		return []
+		held = {}
+	var kept = _state(ch).get("rageMind")
+	if kept is Array:  # held off by Mindless Rage: it won't come back
+		_state(ch)["rageMind"] = (kept as Array).filter(func(e): return not (e.get("held") is Dictionary and str(e.held.get("spell", "")) == spell and str(e.held.get("from", "")) == from))
 	var gone: Array = (held as Dictionary).keys().filter(func(n): return held[n] is Dictionary and str(held[n].get("spell", "")) == spell and str(held[n].get("from", "")) == from)
 	for n in gone:
 		set_condition(ch, str(n), false)
@@ -1915,6 +2005,8 @@ static func immune_to(ch: Dictionary, name: String) -> String:
 	var sub := name.to_lower()
 	if sub == "poisoned" and has_condition(ch, "Petrified"):
 		return "Petrified"  # both years
+	if sub in ["charmed", "frightened"] and Effects.is_on(ch, "Rage") and Effects.has_feature(ch, "Mindless Rage"):
+		return "Mindless Rage"  # both years: "can't be charmed or frightened while raging"
 	for m in Rules.active_modifiers(ch):
 		if str(m.get("type", "")) == "immunity" and str(m.get("subType", "")) == sub:
 			return str(U.orv(m.get("from"), U.orv(m.get("source"), "")))

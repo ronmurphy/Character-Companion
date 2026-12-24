@@ -310,9 +310,15 @@ static func heal(seat, i: int, dev: String, name: String, slot := -1) -> Diction
 	for x in Rules.compute(ch).get("spells", []):
 		if str(x.get("name", "")) == str(sp.get("name", "")):
 			sp = x
-	var got := Play.roll(HealTo.spell_expr(ch, sp, lv))
+	var life := HealTo.life(ch, lv, str(Play.last_spent.get("key", "")) != "")  # Rose's Life domain
+	var hx := HealTo.spell_expr(ch, sp, lv)
+	var got := Play.roll(hx)
+	var r := HealTo.with_life(HealTo.highest(hx) if life.most else ["%s = %d" % [str(got.text), int(got.total)], int(got.total)], int(life.add))
+	got.total = int(r[1])
 	var tg := {"kind": "me", "id": "", "name": "You"} if dev == "" or dev == seat.my_id() else {"kind": "player", "id": dev, "name": name, "away": false}
-	HealTo.give(seat, ch, tg, int(got.total), str(sp.name), "%s = %d" % [str(got.text), int(got.total)])
+	HealTo.give(seat, ch, tg, int(r[1]), str(sp.name), str(r[0]))
+	if int(life.back) > 0 and tg.kind != "me":
+		HealTo.give(seat, ch, {"kind": "me", "id": "", "name": "You"}, int(life.back), "Blessed Healer")
 	seat._saved()
 	return {"n": int(got.total), "line": "%s on %s: +%d HP" % [str(sp.name), "herself" if tg.kind == "me" else name, int(got.total)]}
 

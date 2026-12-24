@@ -2605,7 +2605,8 @@ func take_hit(h: Dictionary) -> void:
 		# A held Bardic Inspiration die the player added on the save card (ui/save_ask.gd _inspire).
 		var bi := maxi(0, int(h.get("save_insp", 0)))
 		var cov := save_cover(h)
-		var made := d + b - mn + b4 + bi + cov >= int(h.dc)
+		var might: int = load("res://core/class_play.gd").might(ch, "save", sab)  # 2024's Indomitable Might
+		var made := maxi(might, d + b - mn + b4 + bi + cov) >= int(h.dc)
 		var auto := str(fx.fail)  # Unconscious, Paralyzed, Petrified, Stunned: STR and DEX saves fail
 		if auto != "":
 			made = false
@@ -2620,7 +2621,7 @@ func take_hit(h: Dictionary) -> void:
 			h["save_said"] = "%s save: %s (%d%s) %s%s%s%s%s = %d%s%s" % [sab.to_upper(), "their d20" if own else "d20", d, (", " + how) if how != "" else "",
 				("+ %d" % b) if b >= 0 else ("− %d" % -b), (" − %d %s" % [mn, str(fx.minus_why)]) if mn > 0 else "", (" + %d Bless" % b4) if b4 > 0 else "",
 				(" + %d Bardic Inspiration" % bi) if bi > 0 else "", (" + %d cover" % cov) if cov > 0 else "", d + b - mn + b4 + bi + cov,
-				"" if h.get("hide_dc", false) else " vs DC %d" % int(h.dc), ": made it" if made else ": failed"]
+				(" (Indomitable Might: %d)" % might if might > d + b - mn + b4 + bi + cov else "") + ("" if h.get("hide_dc", false) else " vs DC %d" % int(h.dc)), ": made it" if made else ": failed"]
 		h["save_made"] = made
 		# The DM's call put a condition on a failed save (ui/save_call.gd "On a fail, also").
 		# Two of them from two rays (Prismatic Spray's 8): "Restrained, Blinded".
@@ -2694,11 +2695,10 @@ func take_hit(h: Dictionary) -> void:
 	var Effects = load("res://core/effects.gd")
 	var fired := ""  # the passive it set off, for the DM's Undo (_fix)
 	if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and dmg - temp0 - hp0 < int(c.hitPoints.max):
-		var saved: String = Effects.fire(ch, "zero_hp")
-		fired = saved
-		if saved != "":
-			Play.never_down(ch)  # not Unconscious nor Prone, still raging; 1 HP
-			note = (note + "; " if note != "" else "") + saved + ": 1 HP instead of 0"
+		var z: Dictionary = Play.zero_hp(ch)
+		fired = str(z.fired)
+		if fired != "":
+			note = (note + "; " if note != "" else "") + str(z.said)
 	if h.has("save_said"):
 		note = str(h.save_said) + (("; " + note) if note != "" else "")
 	var c2: Dictionary = Rules.compute(ch)
@@ -6036,6 +6036,7 @@ var _buzzed := ""
 
 func _buzz_turn() -> void:
 	_dm_turn_told()
+	_init_turns()
 	_rage_turns()
 	_leth_turns()
 	_grow_turns()
@@ -6096,6 +6097,23 @@ func _turn_past(key: String) -> bool:
 	if rnd != was:
 		return rnd > was
 	return F.index_of(fight, str(fight.get("cur", ""))) > F.index_of(fight, key.get_slice("/", 2))
+
+# What comes back as this player rolls initiative (core/play.gd at_initiative), once a fight.
+func _init_turns() -> void:
+	if not (ch is Dictionary) or ch.is_empty() or is_dm_profile(ch) or not in_fight() or my_entry().get("init") == null:
+		return
+	var Play = load("res://core/play.gd")
+	var st: Dictionary = Play._state(ch)
+	var id := str(fight.get("id", ""))
+	if str(st.get("initFor", "")) == id:
+		return
+	st["initFor"] = id
+	var said: Array = Play.at_initiative(ch)
+	_saved()
+	if said.size():
+		if is_inside_tree():
+			_tell_sheets(0)
+		say("init_back", ". ".join(said), 12)
 
 func _rage_turns() -> void:
 	if not (ch is Dictionary) or ch.is_empty() or is_dm_profile(ch) or not Eff.has_feature(ch, "Rage"):

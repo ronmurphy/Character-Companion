@@ -47,6 +47,41 @@ static func spell_expr(ch: Dictionary, sp: Dictionary, slot_lv := -1, abilities 
 			dice += U.signed(int(abl[ab].mod))
 	return dice
 
+# What the Life domain adds to a healing spell cast at level lv (0: a cantrip, none of it); by_slot: a slot
+# was spent. {add: Disciple of Life, for each one healed; back: Blessed Healer, for the cleric when somebody
+# else was healed; most: Supreme Healing, no dice}. SRD 5.1 page 17: "a spell of 1st level or higher", 2 + the
+# spell's level; SRD 5.2 page 40: "a spell you cast with a spell slot", 2 + the slot's level. (SRD section 3,
+# 2026-12-24: all three were only words on the sheet.)
+static func life(ch: Dictionary, lv: int, by_slot := true) -> Dictionary:
+	var Fx = load("res://core/effects.gd")
+	var out := {"add": 0, "back": 0, "most": Fx.has_feature(ch, "Supreme Healing")}
+	if lv < 1 or (not by_slot and load("res://core/edition.gd").is_2024(ch)):
+		return out
+	if Fx.has_feature(ch, "Disciple of Life"):
+		out.add = 2 + lv
+	if Fx.has_feature(ch, "Blessed Healer"):
+		out.back = 2 + lv
+	return out
+
+# A roll without rolling, every die its highest (Supreme Healing): ["2d8 (8, 8) + 3 = 19", 19].
+static func highest(expr: String) -> Array:
+	var m := RegEx.create_from_string("(\\d+)d(\\d+)\\s*([+-]\\s*\\d+)?").search(expr)
+	if m == null:
+		return [expr, expr.to_int()]
+	var plus := int(m.get_string(3).replace(" ", "")) if m.get_string(3) != "" else 0
+	var faces := []
+	for i in int(m.get_string(1)):
+		faces.append(m.get_string(2))
+	var n := int(m.get_string(1)) * int(m.get_string(2)) + plus
+	return ["%sd%s (%s)%s = %d" % [m.get_string(1), m.get_string(2), ", ".join(faces), (" %s %d" % ["+" if plus > 0 else "−", absi(plus)]) if plus != 0 else "", n], n]
+
+# A heal's roll [words, total] with Disciple of Life's points in it: "1d8 (5) + 3 + 3 (Disciple of Life) = 11".
+static func with_life(r: Array, add: int) -> Array:
+	if add <= 0:
+		return r
+	var n := int(r[1]) + add
+	return ["%s + %d (Disciple of Life) = %d" % [str(r[0]).trim_suffix(" = %d" % int(r[1])), add, n], n]
+
 # Hit points the caster divides among those healed (Mass Heal, both years: "up to 700 hit points, divided
 # as you choose among any number of creatures"); 0: each gets the whole roll.
 static func pool_of(sp: Dictionary) -> int:

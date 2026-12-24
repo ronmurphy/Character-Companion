@@ -55,6 +55,7 @@ const LayHands := preload("res://core/lay_hands.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const Mastery := preload("res://core/mastery.gd")
 const Gifts := preload("res://core/gifts.gd")
+const ClassPlay := preload("res://core/class_play.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const Clock := preload("res://core/clock.gd")
 const HpPad := preload("res://ui/hp_pad.gd")
@@ -1587,10 +1588,9 @@ func _hp_pad_done(r: Dictionary) -> void:
 			# Relentless Endurance and the like at 0 HP, as for the DM's hits (core/table_net.gd take_hit).
 			# Killed outright counts only what got past the temporary HP (core/play.gd damage).
 			if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and taken - temp0 - hp0 < mx:
-				var saved: String = Effects.fire(ch, "zero_hp")
-				if saved != "":
-					Play.never_down(ch)  # not Unconscious nor Prone, still raging; 1 HP
-					lines.append(["%s: 1 HP instead of 0" % saved, t.accent])
+				var z: Dictionary = Play.zero_hp(ch)
+				if str(z.said) != "":
+					lines.append([str(z.said), t.accent if z.up else t.danger])
 			if str(a[1]) != "":
 				lines.append(["%s%s: %d taken" % [str(a[1]).substr(0, 1).to_upper(), str(a[1]).substr(1), taken], t.text])
 			var hp: Dictionary = Rules.compute(ch).hitPoints
@@ -2436,6 +2436,10 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 		total += bi
 		txt += " + %d Bardic Inspiration" % bi
 	txt += " = %d%s" % [total, "  natural 20!" if d == 20 else ("  natural 1" if d == 1 else "")]
+	var might := ClassPlay.might(ch, kind, ab)
+	if total < might:
+		total = might
+		txt += "; Indomitable Might: %d, your Strength score" % might
 	# Attacking ends a Potion of Invisibility (and 2014's Ring of Invisibility).
 	if kind == "attack":
 		var seen := ItemPlay.broken_by(ch, "attack")
@@ -3047,6 +3051,9 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?") -> Dictionary:
 	var net = _table()
 	var aim: Dictionary = net.my_target() if net != null and net.role != "" else {}
 	await _sneak_roll(a, crit, mode, out, net, aim)
+	if mode != "miss":
+		await _turn_rider(a, crit, out, net, "Divine Strike", ClassPlay.divine_strike(ch, a), own)
+		await _turn_rider(a, crit, out, net, "Frenzy", {"dice": ClassPlay.frenzy(ch, a, _reckless_ab(a) != ""), "type": own}, own)
 	for rd in SrdSpells.riders_now(ch, _fight_id(), _fight_round()):
 		if spell_atk and not (str(rd.name) == "Hex" or (str(rd.name) == "Hunter's Mark" and Edition.of(ch) == "2024")):
 			continue
@@ -3164,6 +3171,32 @@ func _sneak_roll(a: Dictionary, crit: bool, mode: String, out: Dictionary, net, 
 	out.add += int(r[1])
 	if turn != "":
 		_sneak = {"turn": turn, "from": "%s (%s)" % [str(a.name), str(U.dg(ch, "identity").get("name", ""))], "seen": _smite_seen(net)}
+
+# A class feature's dice "once on each of your turns" on a hit (core/class_play.gd: Divine Strike, 2024's
+# Frenzy), doubled on a critical hit: d {dice, type}. In a fight on this player's own turn only (not on an
+# opportunity attack), and once: when the DM's device hasn't said how the last swing went, rolled "if that
+# one missed" and not counted. Outside a fight there are no turns to count.
+var _rider_used := {}  # name: as _sneak
+
+func _turn_rider(a: Dictionary, crit: bool, out: Dictionary, net, name: String, d: Dictionary, own: String) -> void:
+	var turn := _any_turn_key(net)
+	if str(d.get("dice", "")) == "" or (turn != "" and not net.is_my_turn()):
+		return
+	var used := _once_used(_rider_used.get(name, {}), turn, net)
+	if used == "yes":
+		return
+	var r: Array = await _roll_text_real(crit_dice(str(d.dice)) if crit else str(d.dice), "%s (%s)" % [name, a.name])
+	if r.is_empty():
+		return
+	var said := "%s: %s%s" % [name, r[0], (" " + str(d.type)) if str(d.type) != "" else ""]
+	if used == "ask":
+		out.lines.append([said + ", if your last attack missed (once a turn)", t.text2])
+		out.maybe += int(r[1])
+		return
+	out.lines.append([said, t.accent])
+	_rider_add(out, int(r[1]), str(d.type), own)
+	if turn != "":
+		_rider_used[name] = {"turn": turn, "from": "%s (%s)" % [str(a.name), str(U.dg(ch, "identity").get("name", ""))], "seen": _smite_seen(net)}
 
 # The Sneak Attack last sent with a hit: {turn, from, seen (the history's hit lines there were)}.
 var _sneak := {}
@@ -5583,8 +5616,14 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		var hx := HealTo.spell_expr(ch, sp, got, s.abilities)
 		# Power Word Heal (2024): "all its Hit Points" (data/srd_spells.json healing "all"): no
 		# roll, more than anyone's maximum (a heal stops at the maximum).
-		var r: Array = ["all their hit points", 999] if hx == "all" else await _roll_text_real(hx, "%s healing" % sp.name)
+		# The Life domain (core/heal_to.gd life): Supreme Healing rolls nothing, Disciple of Life adds to each.
+		var life := HealTo.life(ch, maxi(got, int(U.num(sp.get("level")))) if int(U.num(sp.get("level"))) > 0 else 0, str(spent.get("key", "")) != "")
+		var r: Array = ["all their hit points", 999] if hx == "all" else (HealTo.highest(hx) if life.most else await _roll_text_real(hx, "%s healing" % sp.name))
+		if hx != "all" and HealTo.pool_of(sp) <= 0:
+			r = HealTo.with_life(r, int(life.add))
 		lines.append(["Heals " + r[0] + (", divided" if HealTo.pool_of(sp) > 0 else ""), heal_col()])
+		if life.most and hx.contains("d"):
+			lines.append(["Supreme Healing: the most the dice can give", t.text2])
 		dmg_total = r[1] if hx != "all" else null
 		# To whoever it's for: you at once, a player's device, the DM's for a creature (core/heal_to.gd).
 		var neth = _table()
@@ -5593,6 +5632,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			var share := int(tg.get("share", r[1]))  # Mass Heal's points, divided
 			if share <= 0:
 				continue
+			if tg.has("share") and int(life.add) > 0:
+				share += int(life.add)
+				lines.append(["%d with Disciple of Life" % share, t.text2])
 			var gv: Dictionary = HealTo.give(neth, ch, tg, share, str(sp.name), "" if hx == "all" else (str(share) if tg.has("share") else str(r[0])),
 				ends if str(tg.kind) != "me" else ends.filter(func(c): return Play.has_condition(ch, str(c))))
 			var gl := str(gv.line)
@@ -5603,6 +5645,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			if hx == "all":
 				gl = gl.replace("+999 HP", "all their hit points")  # Power Word Heal: not a number
 			lines.append([gl, heal_col() if str(tg.kind) == "me" else t.text])
+		if int(life.back) > 0 and heal_to.any(func(x): return str(x.get("kind", "me")) != "me" and int(x.get("share", 1)) > 0):
+			lines.append(["Blessed Healer: " + str(HealTo.give(neth, ch, {"kind": "me"}, int(life.back), "Blessed Healer").line), heal_col()])
 	var pool_n := 0
 	var pool_rolls := []
 	if pool_on:

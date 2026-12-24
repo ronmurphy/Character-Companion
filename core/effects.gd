@@ -130,7 +130,8 @@ static func is_on(ch: Dictionary, name: String) -> bool:
 static func set_on(ch: Dictionary, name: String, on: bool, fight_id := "", round := -1) -> String:
 	var list := active(ch).filter(func(x): return x != name)
 	var said := ""
-	if name == "Rage" and on != is_on(ch, "Rage"):
+	var turned: bool = name == "Rage" and on != is_on(ch, "Rage")
+	if turned:
 		_state(ch).erase("rageClock")  # a new Rage's clock starts with it (rage_turn_start)
 	if on:
 		var e: Dictionary = TOGGLES.get(name, {})
@@ -139,7 +140,7 @@ static func set_on(ch: Dictionary, name: String, on: bool, fight_id := "", round
 			return "No rage in heavy armour: take off your %s first (Gear)." % heavy
 		if heavy != "":
 			said = "In your %s (heavy armour), Rage gives none of its benefits." % heavy
-		if e.has("uses"):
+		if e.has("uses") and not (name == "Rage" and endless_rage(ch)):
 			for r in U.ag(ch, "resources"):
 				if str(r.get("name", "")) == str(e.uses) and U.num(r.get("max")) > 0:
 					if int(U.num(r.get("used"))) >= int(U.num(r.max)):
@@ -161,7 +162,22 @@ static func set_on(ch: Dictionary, name: String, on: bool, fight_id := "", round
 		if on:
 			at[name] = {"fight": fight_id, "round": maxi(0, round)}
 		_state(ch)["fxAt"] = at
+	if turned:
+		var mind: String = load("res://core/play.gd").rage_mind(ch, on)
+		if mind != "":
+			said = ((said + " ") if said != "" else "") + mind
 	return said
+
+# A 2014 barbarian 20: "Unlimited" rages (SRD 5.1's table; 2024 has 6 at 20, SRD 5.2).
+static func endless_rage(ch: Dictionary) -> bool:
+	return class_level(ch, "Barbarian") >= 20 and not Edition.is_2024(ch)
+
+# Persistent Rage (Barbarian 15): "your rage is so fierce that it ends early only if you fall unconscious or if
+# you choose to end it" (SRD 5.1); "your Rage now lasts for 10 minutes without you needing to do anything to
+# extend it from round to round. Your Rage ends early if you have the Unconscious condition (not just the
+# Incapacitated condition)" (SRD 5.2).
+static func persistent(ch: Dictionary) -> bool:
+	return has_feature(ch, "Persistent Rage")
 
 # Sorcery Incarnate (SRD 5.2, Sorcerer 7): "If you have no uses of Innate Sorcery left, you can use it if
 # you spend 2 Sorcery Points". The Sorcery Points tracker, {} for one who can't.
@@ -350,7 +366,7 @@ static func rage_turn_end(ch: Dictionary, key: String) -> String:
 	var started_now := str(c.get("start", "")) != key  # off when this turn started
 	st["rageLast"] = {"key": key, "kept": kept, "clock": c.duplicate()}
 	st["rageClock"] = c
-	if kept != "" or (Edition.is_2024(ch) and started_now):
+	if kept != "" or persistent(ch) or (Edition.is_2024(ch) and started_now):
 		return ""  # kept going; 2024: one started this turn lasts until the end of your next turn
 	set_on(ch, "Rage", false)
 	st.rageLast["off"] = true
@@ -373,6 +389,7 @@ static func rage_back(ch: Dictionary, clock = null) -> bool:
 	var on := active(ch)
 	on.append("Rage")
 	st["effects"] = on
+	load("res://core/play.gd").rage_mind(ch, true)
 	if clock is Dictionary:
 		st["rageClock"] = (clock as Dictionary).duplicate()
 	if last is Dictionary:
@@ -384,7 +401,7 @@ static func rage_back(ch: Dictionary, clock = null) -> bool:
 static func rage_cond(ch: Dictionary, cond: String, incapacitating: bool) -> bool:
 	if not is_on(ch, "Rage"):
 		return false
-	if cond == "Unconscious" or (incapacitating and Edition.is_2024(ch)):
+	if cond == "Unconscious" or (incapacitating and Edition.is_2024(ch) and not persistent(ch)):
 		set_on(ch, "Rage", false)
 		_state(ch).erase("rageClock")
 		return true
@@ -393,9 +410,12 @@ static func rage_cond(ch: Dictionary, cond: String, incapacitating: bool) -> boo
 # Rests end what's on; a long rest gives the once-per-rest passives back.
 static func rest(ch: Dictionary, long: bool) -> void:
 	_state(ch)["effects"] = []
+	load("res://core/play.gd").rage_mind(ch, false)
+	_state(ch).erase("relentless")  # Relentless Rage's DC is 10 again ("a short or long rest", both years)
 	_state(ch).erase("displacedOff")  # a Cloak of Displacement hit before the rest works again
 	if long:
 		_state(ch)["effectsUsed"] = {}
+		_state(ch).erase("rageBack")  # 2024's Persistent Rage gives the Rages back again (core/play.gd at_initiative)
 
 static func class_level(ch: Dictionary, cls: String) -> int:
 	for c in U.ag(ch, "classes"):
@@ -464,6 +484,13 @@ static func fire(ch: Dictionary, when: String) -> String:
 # The DM's Undo of the hit that set one off (core/table_net.gd _fix): unused again, and its own
 # counter on the sheet one back, as fire spent them.
 static func unfire(ch: Dictionary, n: String) -> void:
+	if n.contains(" and "):  # Relentless Rage's save failed, and Relentless Endurance after it
+		for x in n.split(" and "):
+			unfire(ch, x)
+		return
+	if n == "Relentless Rage":
+		_state(ch)["relentless"] = maxi(0, int(U.num(_state(ch).get("relentless"))) - 1)
+		return
 	var used = _state(ch).get("effectsUsed")
 	if used is Dictionary:
 		(used as Dictionary).erase(n)
