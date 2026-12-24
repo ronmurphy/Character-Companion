@@ -870,6 +870,10 @@ func _skills_win() -> void:
 	if n > 0:
 		groups.append({"cap": "AS A %s: PICK %d" % [str(f.species).to_upper(), n], "n": n,
 			"from": (pick.skill_from if pick.has("skill_from") else Rules.SKILLS.map(func(x): return x[0])).filter(func(s): return not s in fixed), "on": f.free_skills.slice(0, n)})
+	var twice := Maker.twice(f)
+	if twice.size():  # 2014: "a different proficiency of the same kind"
+		groups.append({"cap": "%s CAME TWICE: PICK %s INSTEAD" % [" AND ".join(twice.map(func(x): return _title(x).to_upper())), "ANOTHER" if twice.size() == 1 else str(twice.size())], "n": twice.size(),
+			"from": Rules.SKILLS.map(func(x): return x[0]).filter(func(s): return not s in fixed), "on": f.free_skills.slice(n)})
 	if Maker.skilled(f) > 0:
 		var had := Maker.tools_of(f)
 		groups.append({"cap": "SKILLED: PICK %d SKILLS OR TOOLS" % (3 * Maker.skilled(f)), "n": 3 * Maker.skilled(f), "from": Rules.SKILLS.map(func(x): return x[0]).filter(func(s): return not s in fixed),
@@ -896,7 +900,7 @@ func _tools_win() -> void:
 		var other: Array = (Maker.tools_of(f) + f.free_skills).filter(func(x): return not x in own)
 		var from: Array = a.from.filter(func(x): return not x in other)
 		var parts := Maker.tool_parts(from)
-		groups.append({"key": a.key, "cap": "AS A %s: PICK %d" % [str(a.of).to_upper(), int(a.n)], "n": int(a.n), "from": from if parts.size() < 2 else [], "parts": parts if parts.size() > 1 else [], "on": own.duplicate()})
+		groups.append({"key": a.key, "cap": ("AS A %s: PICK %d" % [str(a.of).to_upper(), int(a.n)]) if not a.has("twice") else "%s CAME TWICE: PICK %s INSTEAD" % [" AND ".join(a.twice.map(func(x): return Rules.tool_name(x).to_upper())), "ANOTHER" if int(a.n) == 1 else str(int(a.n))], "n": int(a.n), "from": from if parts.size() < 2 else [], "parts": parts if parts.size() > 1 else [], "on": own.duplicate()})
 	if f.has("carries"):
 		groups.append({"key": "carries", "cap": "THE ONE IN YOUR PACK", "n": 1, "from": [], "among": groups.size() - 1, "on": [f.carries]})
 	_pick_some("Tools and instruments", groups, func(g: Array):

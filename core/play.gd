@@ -978,6 +978,9 @@ static func long_rest(ch: Dictionary) -> Array:
 		st["backMinus"] = back_minus(ch) - 1
 	else:
 		st.erase("backMinus")
+	# A 2024 human's Resourceful: "You gain Heroic Inspiration whenever you finish a Long Rest" (SRD 5.2, page 86).
+	if Effects.has_feature(ch, "Resourceful"):
+		set_inspiration(ch, true)
 	var classes := U.ag(ch, "classes").duplicate()
 	var total := 0
 	for c in classes:

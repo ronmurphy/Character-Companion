@@ -274,6 +274,21 @@ func _creator() -> void:
 		await tap("Playing Card Set")
 		await tap("Done")
 		ok(at + ": cook's utensils and cards, both in the pack", _tools(mq.hero) == ["Cook's Utensils", "Playing Card Set"] and _has(mq.hero, "Cook's Utensils") and _has(mq.hero, "Playing Card Set"), _tools(mq.hero))
+	# 2014: a skill and a tool that came twice (SRD 5.1, page 60).
+	var lock := {"name": "Lock Child", "line": "", "skills": ["perception", "stealth"], "tools": ["thieves-tools"], "languages": 0, "items": [], "gold": 0, "book": true}
+	await _open_make(Vector2i(412, 915), {"year": "2014", "class": "Rogue", "species": "Elf", "own_background": lock, "background": "Lock Child", "name": "Ada", "level": 1})
+	await tap("GOOD AT")
+	ok("an elf's Perception and the background's: another skill", texts(mq._win).contains("PERCEPTION CAME TWICE: PICK ANOTHER INSTEAD"), texts(mq._win))
+	_fits(mq, "a skill that came twice")
+	await _press(mq._win.find_children("*", "Control", true, false).filter(func(x): return x.has_meta("say") and str(x.get_meta("say")) == "Religion" and not x.is_queued_for_deletion())[-1], "Religion")
+	await tap("Done")
+	ok("…theirs", mq.hero.made.free_skills == ["religion"], mq.hero.made.free_skills)
+	await tap("TOOLS")
+	ok("a rogue's thieves' tools and the background's: another tool", texts(mq._win).contains("THIEVES' TOOLS CAME TWICE: PICK ANOTHER INSTEAD"), texts(mq._win))
+	_fits(mq, "a tool that came twice")
+	await tap("Cook's Utensils")
+	await tap("Done")
+	ok("…theirs", _tools(mq.hero) == ["Thieves' Tools", "Cook's Utensils"], _tools(mq.hero))
 	# A 2024 human's skill, and Skilled's three beside it.
 	await _open_make(Vector2i(412, 915), {"year": "2024", "class": "Fighter", "species": "Human", "background": "Criminal", "feat": "Skilled", "name": "Ada", "level": 1})
 	await tap("GOOD AT")

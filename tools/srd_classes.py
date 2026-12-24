@@ -143,6 +143,12 @@ def text_of(f):
         t += "\n\nIn the free rules: " + ", ".join(names) + "."
     return t
 
+# The source says "one ability score of your choice" for every Epic Boon; SRD 5.2.1's own PDF (page 88)
+# names the scores for two of them (read 2026-12-24).
+BOON = "Increase one ability score of your choice by 1, to a maximum of 30."
+FEAT_FIX = {"Boon of Irresistible Offense": (BOON, "Increase your Strength or Dexterity score by 1, to a maximum of 30."),
+            "Boon of Spell Recall": (BOON, "Increase your Intelligence, Wisdom, or Charisma score by 1, to a maximum of 30.")}
+
 def feat_asi(text):
     m = re.search(r"Increase your (\w+)(?:,? (?:or )?(\w+))?(?:,? or (\w+))? score by 1(?:, to a maximum of (\d+))?", text)
     if m:
@@ -194,6 +200,7 @@ def build(y):
     feat_list = []
     for f in json.load(open(f"{SRC}/{y}-Feats.json")):
         t = str(f.get("description") or "\n\n".join(f.get("desc", []))).strip()
+        t = t.replace(*FEAT_FIX.get(f["name"], ("", "")))
         pre = f.get("prerequisites")
         lvl = pre.get("minimum_level", 0) if isinstance(pre, dict) else 0
         feat_list.append({"name": f["name"], "type": f.get("type", "general"), "text": t, "asi": feat_asi(t),

@@ -142,10 +142,7 @@ static func fill(choices: Dictionary) -> Dictionary:
 	var want: Array = U.ag(c, "skills").filter(func(s): return not s in fixed)
 	c["skills"] = _pick_skills(cl.skills.from, int(cl.skills.n), want, cl.skills.best, fixed)
 	var had: Array = fixed + c.skills
-	c["free_skills"] = []
-	if int(pick.get("skill", 0)) > 0:
-		var from: Array = pick.skill_from if pick.has("skill_from") else GOOD_SKILLS
-		c.free_skills = _pick_skills(from, int(pick.skill), U.ag(choices, "free_skills"), cl.skills.best, had)
+	c["free_skills"] = _free_skills(c, U.ag(choices, "free_skills"), had)
 	_tools(c, choices)
 	# Skilled: "any combination of three skills or tools of your choice" (SRD 5.2). The app's own picks are skills.
 	if skilled(c) > 0:
@@ -163,6 +160,31 @@ static func fixed_skills(c: Dictionary) -> Array:
 		if Rules.SKILLS.any(func(s): return s[0] == x) and not x in out:
 			out.append(x)
 	return out
+
+# The skills this species leaves to the player (a half-elf's two), then one for each that came twice.
+static func _free_skills(c: Dictionary, want: Array, had: Array) -> Array:
+	var pick := U.dg(species_of(c), "pick")
+	var best: Array = classes(c.year)[c["class"]].skills.best
+	var out := _pick_skills(pick.skill_from if pick.has("skill_from") else GOOD_SKILLS, int(pick.get("skill", 0)), want, best, had)
+	return out + _pick_skills(GOOD_SKILLS, twice(c).size(), want.filter(func(s): return not s in out), best, had + out)
+
+# The species' skills that the background or the class gives too: an elf's Perception and a guard's. SRD
+# 5.1 (page 60): "If a character would gain the same proficiency from two different sources, he or she can
+# choose a different proficiency of the same kind (skill or tool) instead." SRD 5.2 has no such rule.
+static func twice(c: Dictionary) -> Array:
+	if c.year == "2024":
+		return []
+	var had: Array = background_of(c).get("skills", []) + U.ag(c, "skills")
+	return _species_trains(c).filter(func(x): return x in had and Rules.SKILLS.any(func(s): return s[0] == x))
+
+# The same for the tools that come by themselves: [the background's that the class gives too, the species'
+# that either gives] (a rogue's thieves' tools with a book's background that has them).
+static func tools_twice(c: Dictionary) -> Array:
+	if c.year == "2024":
+		return [[], []]
+	var cl := _fixed_tools(c, "class")
+	var bg := _fixed_tools(c, "background")
+	return [bg.filter(func(x): return x in cl), _fixed_tools(c, "species").filter(func(x): return x in cl + bg)]
 
 static func _pick_skills(from: Array, n: int, want: Array, best: Array, had: Array) -> Array:
 	var out := []
@@ -201,6 +223,10 @@ static func tool_asks(c: Dictionary) -> Array:
 	var cn: String = c["class"]
 	if cn in ["Bard", "Monk"]:
 		out.append({"key": "class", "of": cn, "n": 3 if cn == "Bard" else 1, "from": Multi.INSTRUMENTS if cn == "Bard" else ARTISAN + Multi.INSTRUMENTS, "best": classes(c.year)[cn].tools, "kind": ""})
+	var again := tools_twice(c)
+	for i in 2:
+		if again[i].size():
+			out.append({"key": ["again", "species_again"][i], "of": str([bg, species_of(c)][i].name), "n": again[i].size(), "from": tools(), "best": OTHER_TOOLS + ARTISAN, "kind": "", "twice": again[i]})
 	return out
 
 # A book's "one kind of": the tools of that kind ("artisans-tools-or-musical-instrument": of either). [] for
@@ -488,7 +514,7 @@ static func _begin(choices: Dictionary) -> Dictionary:
 	# The class's start.
 	_give(ch, "proficiency", cl.saves.map(func(a): return Rules.FULL[a] + "-saving-throws"), cn)
 	_give(ch, "proficiency", cl.armor + cl.weapons + _fixed_tools(c, "class") + U.ag(c.tools, "class"), cn)
-	_give(ch, "proficiency", bg.skills + _fixed_tools(c, "background") + U.ag(c.tools, "background") + U.ag(c.tools, "background2") + U.ag(c.tools, "background3"), str(bg.name))
+	_give(ch, "proficiency", bg.skills + _fixed_tools(c, "background") + U.ag(c.tools, "background") + U.ag(c.tools, "background2") + U.ag(c.tools, "background3") + U.ag(c.tools, "again"), str(bg.name))
 	_species(ch, c, sp, sname)
 	_give(ch, "proficiency", c.skills, cn)
 	_give(ch, "proficiency", c.free_skills, sname)
@@ -612,7 +638,7 @@ static func _species(ch: Dictionary, c: Dictionary, sp: Dictionary, sname: Strin
 		var d: Array = pick.dragon[c.dragon]
 		_feature(ch, "Draconic Ancestry: %s" % c.dragon, sname, "species", "%s damage. Breath: %s, %s save." % [str(d[0]).capitalize(), d[1], Rules.FULL[d[2]].capitalize()])
 		ch.modifiers.append(_mod({"type": "resistance", "subType": d[0]}, "Damage Resistance"))
-	_give(ch, "proficiency", U.ag(U.dg(c, "tools"), "species"), sname)
+	_give(ch, "proficiency", U.ag(U.dg(c, "tools"), "species") + U.ag(U.dg(c, "tools"), "species_again"), sname)
 	if pick.has("cantrip"):
 		var have := {}
 		for n in classes(c.year)[pick.cantrip].cantrips:
@@ -1569,7 +1595,7 @@ static func change_species(ch: Dictionary, to: Dictionary) -> void:
 	c = fill(c)
 	c["skills"] = was.get("skills", [])  # the class's stay as they were picked
 	for k in U.dg(was, "tools"):
-		if k != "species":
+		if not str(k).begins_with("species"):
 			c.tools[k] = was.tools[k]
 	if was.has("carries"):
 		c["carries"] = was.carries
@@ -1577,6 +1603,8 @@ static func change_species(ch: Dictionary, to: Dictionary) -> void:
 	var sp := species_of(c)
 	if c.tools.has("species"):
 		c.tools.species = _pick_skills(sp.pick.tool, 1, U.ag(U.dg(to, "tools"), "species"), sp.pick.tool, _trained(ch, {}))
+	if c.year != "2024":  # a skill the new species brings that they had: another one (twice, above)
+		c["free_skills"] = _free_skills(c, U.ag(to, "free_skills"), fixed_skills(c) + c.skills + _trained(ch, {}))
 	var sname := species_name(c)
 	ch.identity.species = sname
 	ch.identity.size = c.size

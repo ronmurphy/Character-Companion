@@ -151,6 +151,7 @@ CMD[play_test_keep]="CC_TABLE_PORTS=-19890 CC_TABLE_CFG=\$D/t.cfg $G -s res://te
 CMD[adventure]="CC_TABLE_PORTS=-19880 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/adventure_check.gd -- \$D"
 CMD[multiclass]="$G -s res://tests/multiclass_check.gd"
 CMD[srd_making]="$G -s res://tests/srd_making_check.gd"
+CMD[srd_origins]="$G -s res://tests/srd_origins_check.gd"
 CMD[build_plan]="$G -s res://tests/build_plan_check.gd"
 CMD[build_level]="$G -s res://tests/build_level_check.gd"
 CMD[invocations]="$G -s res://tests/invocations_check.gd"

@@ -1024,6 +1024,14 @@ static func counted_weight(ch: Dictionary, it: Dictionary) -> float:
 
 const COIN_VALUE := {"pp": 1000, "gp": 100, "ep": 50, "sp": 10, "cp": 1}
 
+const SIZES := ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan"]
+
+# A goliath's Powerful Build (SRD 5.2, page 86: "You also count as one size larger when determining your
+# carrying capacity"), and the same words on any sheet (a firbolg's from the player's own book).
+static func powerful_build(ch: Dictionary) -> bool:
+	return U.ag(ch, "features").any(func(f): return f is Dictionary and (str(f.get("name", "")) == "Powerful Build" \
+		or str(f.get("description", "")).contains("count as one size larger when determining your carrying")))
+
 # Carried weight and the limits. Coins weigh 50 to a pound when the character counts them
 # (D&D Beyond's setting, or the player's own switch in state.coinWeight). Carrying capacity
 # is 15 x Strength (doubled per size above Medium, halved for Tiny). The variant rule adds
@@ -1041,7 +1049,10 @@ static func carrying(ch: Dictionary, strength: int) -> Dictionary:
 	var count_coins: bool = Edition.weigh == "on" or st.get("coinWeight", gr.get("coinWeight", false)) == true
 	var coin_w := coins / 50.0 if count_coins else 0.0
 	var mult := 1.0
-	match str(U.dg(ch, "identity").get("size", "Medium")):
+	var size := str(U.dg(ch, "identity").get("size", "Medium"))
+	if powerful_build(ch) and size in SIZES:
+		size = SIZES[mini(SIZES.find(size) + 1, SIZES.size() - 1)]
+	match size:
 		"Tiny": mult = 0.5
 		"Large": mult = 2.0
 		"Huge": mult = 4.0
