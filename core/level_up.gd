@@ -244,6 +244,7 @@ static func _caster(ch: Dictionary, c: Dictionary, srd: Dictionary) -> bool:
 # The hit point maximum with classes[ci] one level up and `die` on its hit die (exact: the engine
 # adds CON and anything per level, Dwarven Toughness, say). mods: this level's own (an ASI's +2 CON).
 static func max_after(ch: Dictionary, ci: int, die: int, mods: Array = []) -> Array:
+	die = counted(ch, die)
 	var a := ch.duplicate(true)
 	if a.get("hp") is Dictionary:
 		a.hp.erase("override")
@@ -260,6 +261,12 @@ static func max_after(ch: Dictionary, ci: int, die: int, mods: Array = []) -> Ar
 	var was := int(Rules.compute(ch).hitPoints.max)
 	var add := int(Rules.compute(b).hitPoints.max) - int(Rules.compute(a).hitPoints.max)
 	return [was, was + add, add]
+
+# What the hit die counts as: 2024's level gives 1 hit point at least, after CON ("add the total (minimum
+# of 1) to your Hit Point maximum", SRD 5.2 page 23), so a 1 with CON −2 counts as 3. SRD 5.1 (page 56)
+# has no such least.
+static func counted(ch: Dictionary, die: int) -> int:
+	return maxi(die, 1 - int(Rules.compute(ch).hitPoints.con)) if die > 0 and year(ch) == "2024" else die
 
 static func average(die: int) -> int:
 	return die / 2 + 1
@@ -431,7 +438,8 @@ static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 	var to := int(p.to)
 	var id := "lu-%d-%d" % [int(p.total_to), Time.get_ticks_msec()]
 	var hp: Array = max_after(ch, ci, int(choice.get("die", 0)))
-	var rec := {"id": id, "class": p["class"], "from": int(p.from), "to": to, "total": int(p.total_to), "die": int(choice.get("die", 0)),
+	var counts := counted(ch, int(choice.get("die", 0)))  # before this level's own CON
+	var rec := {"id": id, "class": p["class"], "from": int(p.from), "to": to, "total": int(p.total_to), "die": counts,
 		"how": str(choice.get("how", "")), "text": str(choice.get("text", "")), "hp_add": int(hp[2]), "mods": [], "features": [],
 		"slots_before": U.dg(ch, "spellSlots").duplicate(true), "slots_after": p.slots_after, "at": Time.get_datetime_string_from_system(true), "spells": [], "new_res": []}
 	var why := str(choice.get("why", "Level %d: Ability Score Improvement" % int(p.total_to)))
@@ -476,7 +484,7 @@ static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 		load("res://core/maker.gd").grow(ch, rec)
 	# With this level's scores in: an ASI's +2 CON gives one more a level, all levels (both years;
 	# Duet's six-area check, 2026-12-17: a hand-set maximum missed it, and the toast said less).
-	rec["hp_add"] = int(max_after(ch, ci, int(choice.get("die", 0)), rec.mods)[2])
+	rec["hp_add"] = int(max_after(ch, ci, counts, rec.mods)[2])
 	do_record(ch, rec)
 	mark_asked(ch, int(p.total_to))
 	return rec

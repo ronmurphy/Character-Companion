@@ -403,9 +403,9 @@ func _by_plan() -> void:
 	if str(p.asi) != "" and (feat != "" or step.has("up")):
 		st.pick = "asi" if feat == "" else (feat if not _feat(p, feat).is_empty() else "other")
 		st.other = feat if st.pick == "other" else ""
-		var ab: Dictionary = Rules.compute(ch).abilities
+		var own := Rules.own_scores(ch)
 		for a in U.dg(step, "up"):
-			var n := mini(int(U.num(step.up[a])), LevelUp.feat_cap(ch, feat) - int(ab[a].score))
+			var n := mini(int(U.num(step.up[a])), LevelUp.feat_cap(ch, feat) - int(own[a]))
 			if n > 0:
 				st.up[Rules.FULL[a]] = n
 
@@ -566,7 +566,7 @@ func _hp_part(p: Dictionary) -> void:
 		var roll: Control = s._toggle("Roll", false, t.accent, func():
 			_roll_hp(die))
 		var own: Control = s._toggle("I rolled", false, t.accent, func():
-			var con: int = int(Rules.compute(ch).abilities.con.mod)
+			var con: int = int(Rules.compute(ch).hitPoints.con)
 			var r: Dictionary = await RollPad.ask(s.get_tree(), t, "Hit points · %s %d" % [p["class"], int(p.to)], "1d%d" % die, con)
 			if r.has("n"):
 				var said := "Your d%d showed %d" % [die, clampi(int(r.n), 1, die)]
@@ -593,8 +593,10 @@ func _hp_part(p: Dictionary) -> void:
 		var res := K.L("%s: %d more hit points, %d → %d" % [str(st.text), int(hp[2]), int(hp[0]), int(hp[1])], t.fn, 15, t.success, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		res.name = "HpResult"
 		v.add_child(res)
-		var con: int = int(Rules.compute(ch).abilities.con.mod)
-		v.add_child(_small("The d%d's %d, %s CON%s." % [die, int(st.die), U.signed(con), " and what adds per level" if int(hp[2]) != int(st.die) + con else ""]))
+		var con: int = int(Rules.compute(ch).hitPoints.con)
+		var counts := LevelUp.counted(_who(), int(st.die))
+		v.add_child(_small("The d%d's %d, %s CON%s%s." % [die, int(st.die), U.signed(con), ": a level gives 1 at least" if counts != int(st.die) else "",
+			" and what adds per level" if int(hp[2]) != counts + con else ""]))
 
 # Whether Max is offered: the table's house rule (core/table_net.gd max_hp) while at one; away from a
 # table the player knows their own.
@@ -670,7 +672,7 @@ func _asi_part(p: Dictionary) -> void:
 		le.text_changed.connect(func(x: String):
 			st.other = x
 			for k in st.up.keys():  # a boon's 21 isn't another feat's
-				if int(Rules.compute(ch).abilities[Rules.ABILS[Rules.ABILS.find(str(k).substr(0, 3))]].score) + int(st.up[k]) > LevelUp.feat_cap(ch, x):
+				if int(Rules.own_scores(ch)[str(k).substr(0, 3)]) + int(st.up[k]) > LevelUp.feat_cap(ch, x):
 					st.up.erase(k)
 			_dim_go(p))
 		v.add_child(le)
@@ -695,19 +697,24 @@ func _asi_part(p: Dictionary) -> void:
 			from = f.asi.get("from", "any")
 			v.add_child(_small("And +1 to %s (%d at most):" % ["one score" if str(from) == "any" else " or ".join((from as Array).map(func(a): return str(a).capitalize())), cap]))
 	if limit > 0:
-		var comp := Rules.compute(ch)
+		# The character's own scores: what's worn (Gauntlets of Ogre Power's 19) or a Wild Shape beast's isn't
+		# what a level raises.
+		var own := Rules.own_scores(ch)
+		var shown: Dictionary = Rules.compute(ch).abilities
 		var chips2 := []
 		for a in Rules.ABILS:
 			var full: String = Rules.FULL[a]
 			if from is Array and not (full in from):
 				continue
-			var score := int(comp.abilities[a].score)
+			var score := int(own[a])
 			var inc := int(st.up.get(full, 0))
 			var label := "%s %d" % [Rules.SHORT[a], score] + ((" → %d" % (score + inc)) if inc > 0 else "")
 			var up: Control = s._toggle(label, inc > 0, t.accent, _bump.bind(full, score, cap, limit, p))
 			up.name = "Up_" + a
 			chips2.append(up)
 		v.add_child(s._chip_flow(chips2))
+		if Rules.ABILS.any(func(a): return int(shown[a].score) != int(own[a])):
+			v.add_child(_small("These are your own scores: items and Wild Shape don't count here."))
 
 func _feat(p: Dictionary, name: String) -> Dictionary:
 	for f in LevelUp.feats(ch, str(p.asi), int(p.total_to)):
@@ -846,10 +853,10 @@ func _ready(p: Dictionary) -> bool:
 
 # How many more points the scores can take (each up to cap).
 func _room(cap: int) -> int:
-	var comp := Rules.compute(ch)
+	var own := Rules.own_scores(ch)
 	var n := 0
 	for a in Rules.ABILS:
-		n += maxi(0, cap - int(comp.abilities[a].score) - int(st.up.get(Rules.FULL[a], 0)))
+		n += maxi(0, cap - int(own[a]) - int(st.up.get(Rules.FULL[a], 0)))
 	return n
 
 func _dim_go(p: Dictionary) -> void:

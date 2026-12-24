@@ -22,6 +22,7 @@ const SKILLS := [
 	["performance", "cha", "Performance"], ["persuasion", "cha", "Persuasion"], ["religion", "int", "Religion"],
 	["sleight-of-hand", "dex", "Sleight of Hand"], ["stealth", "dex", "Stealth"], ["survival", "wis", "Survival"]]
 const SENSES := ["darkvision", "blindsight", "tremorsense", "truesight"]
+const PDF_FROM := "D&D Beyond's PDF"  # core/import_pdf.gd FROM
 const WEAPONS := ["club", "dagger", "greatclub", "handaxe", "javelin", "light-hammer", "mace", "quarterstaff", "sickle", "spear",
 	"crossbow-light", "light-crossbow", "dart", "shortbow", "sling", "battleaxe", "flail", "glaive", "greataxe", "greatsword",
 	"halberd", "lance", "longsword", "maul", "morningstar", "pike", "rapier", "scimitar", "shortsword", "trident", "war-pick",
@@ -241,6 +242,35 @@ static func own_scores(ch: Dictionary) -> Dictionary:
 		out[a] = int(ab[a].score)
 	return out
 
+# What gives disadvantage on every ability check, for the passive scores: Poisoned, and 2014's Exhaustion
+# (level 1 and up). Frightened doesn't: only while its source is in sight.
+static func _check_trouble(ch: Dictionary) -> String:
+	if not Edition.is_2024(ch) and exhaustion_of(ch) >= 1:
+		return "Exhaustion %d" % exhaustion_of(ch)
+	return "Poisoned" if U.ag(U.dg(ch, "state"), "conditions").any(func(c): return c is Dictionary and str(c.get("name")) == "Poisoned") else ""
+
+# A passive score's 5 more with advantage on the check, 5 less with disadvantage, neither with both (SRD
+# 5.1 page 78, "Passive Checks"; SRD 5.2 page 186, "Passive Perception"). An advantage that's only for some
+# checks (Eyes of the Eagle: "relying on sight") is said, not counted: the DM knows if it's by sight.
+static func _passive_edge(ch: Dictionary, x: Ctx, id: String, trouble: String) -> Array:
+	var some := func(m) -> bool: return str(U.orv(m.get("restriction"), "")) != ""
+	var adv := x.find("advantage", id)
+	var dis: Array = x.find("disadvantage", id).filter(func(m): return not some.call(m)).map(func(m): return x.src(m))
+	if trouble != "":
+		dis.append(trouble)
+	var out := []
+	for m in adv.filter(some):
+		out.append({"label": "%s: 5 more %s" % [x.src(m), str(m.restriction)], "value": 0})
+	var all: Array = adv.filter(func(m): return not some.call(m)).map(func(m): return x.src(m))
+	# (A PDF read before this had the same 5 as its own correction, core/import_pdf.gd.)
+	if x.find("bonus", "passive-" + id).any(func(m): return int(U.num(m.get("value"))) == 5 and str(m.get("from", "")) == PDF_FROM):
+		all = []
+	if all.size() and dis.is_empty():
+		out.append({"label": "Advantage (%s)" % all[0], "value": 5})
+	elif dis.size() and all.is_empty():
+		out.append({"label": "Disadvantage (%s)" % dis[0], "value": -5})
+	return out
+
 static func compute(ch: Dictionary) -> Dictionary:
 	var x := Ctx.new()
 	x.mods = active_modifiers(ch)
@@ -343,9 +373,11 @@ static func compute(ch: Dictionary) -> Dictionary:
 	for s in skills:
 		skill_by[s.id] = s
 	var passives := []
+	var dis_all := _check_trouble(ch)
 	for id in ["perception", "investigation", "insight"]:
 		var parts: Array = [{"label": "Base", "value": 10, "plain": true}, {"label": skill_by[id].name, "value": skill_by[id].total}]
 		parts += x.bonus_parts(["passive-" + id])
+		parts += _passive_edge(ch, x, id, dis_all)
 		passives.append({"id": id, "name": "Passive " + skill_by[id].name, "total": int(total(parts)), "parts": parts})
 
 	# Initiative
@@ -397,7 +429,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var cut := hp_max - floorf(hp_max / 2.0)
 		hp_parts.append({"label": "Exhaustion %d: halved" % exhaustion_of(ch), "value": -cut})
 		hp_max -= cut
-	var hit_points := {"max": int(hp_max), "current": int(maxf(0, hp_max - U.num(st.get("damage")))), "temp": int(U.num(st.get("tempHp"))), "parts": hp_parts}
+	var hit_points := {"max": int(hp_max), "current": int(maxf(0, hp_max - U.num(st.get("damage")))), "temp": int(U.num(st.get("tempHp"))), "parts": hp_parts,
+		"con": own_con}  # the CON a level's hit points go by: not a Wild Shape beast's
 
 	# Armor class
 	var items := U.ag(ch, "items")

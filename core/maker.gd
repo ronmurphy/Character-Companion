@@ -1379,10 +1379,10 @@ static func choice_of(ch: Dictionary, p: Dictionary, step: Dictionary) -> Dictio
 		if up.is_empty() and feat == "":
 			out["up"] = improve(ch, classes(_year(ch)).get(str(p["class"]), classes(_year(ch))[str(ch.classes[0].name)]))
 		else:
-			var ab: Dictionary = Rules.compute(ch).abilities
+			var own := Rules.own_scores(ch)
 			out["up"] = {}
 			for a in up:  # 20 at most, by an Epic Boon 30
-				var n := mini(int(up[a]), LevelUp.feat_cap(ch, feat) - int(ab[a].score))
+				var n := mini(int(up[a]), LevelUp.feat_cap(ch, feat) - int(own[a]))
 				if n > 0:
 					out.up[Rules.FULL[a]] = n
 		if feat != "":
@@ -1395,15 +1395,15 @@ static func choice_of(ch: Dictionary, p: Dictionary, step: Dictionary) -> Dictio
 
 # +2 where this class needs it most: its best ability up to 20, then the next (odd scores: +1 and +1).
 static func improve(ch: Dictionary, cl: Dictionary) -> Dictionary:
-	var ab: Dictionary = Rules.compute(ch).abilities
+	var ab := Rules.own_scores(ch)
 	var up := {}
 	var left := 2
 	for a in by_use(cl):
-		var room := 20 - int(ab[a].score)
+		var room := 20 - int(ab[a])
 		if left > 0 and room > 0:
-			if left == 2 and int(ab[a].score) % 2 == 1:
+			if left == 2 and int(ab[a]) % 2 == 1:
 				for b in by_use(cl).slice(0, 3):
-					if b != a and int(ab[b].score) % 2 == 1 and int(ab[b].score) < 20:
+					if b != a and int(ab[b]) % 2 == 1 and int(ab[b]) < 20:
 						return {Rules.FULL[a]: 1, Rules.FULL[b]: 1}
 			var n := mini(left, room)
 			up[Rules.FULL[a]] = n

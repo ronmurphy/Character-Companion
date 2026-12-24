@@ -289,6 +289,25 @@ func _ui() -> void:
 	res = _win().find_child("HpResult", true, false)
 	ok("…the 7 it showed, plus CON", res != null and str(res.text).begins_with("Your d10 showed 7: 9 more hit points"), res.text if res else null)
 	sf.queue_free()
+	# Gauntlets of Ogre Power show STR 19: a level raises the fighter's own 16 (SRD section 1, 2026-12-24:
+	# the window went by the 19, so only one more could be picked).
+	var g := fighter()
+	g["items"] = [{"id": "g", "name": "Gauntlets of Ogre Power", "quantity": 1, "equipped": true, "attuned": true, "requiresAttunement": true,
+		"modifiers": [{"type": "set", "subType": "strength-score", "value": 19}]}]
+	ok("the gauntlets show STR 19", int(Rules.compute(g).abilities.str.score) == 19, Rules.compute(g).abilities.str)
+	var sg = await _sheet_for(g)
+	LevelUpUI.open_level(sg, 0)
+	await _frames()
+	_tap(_win().find_child("HpAvg", true, false))
+	await _frames()
+	for i in 2:
+		_tap(_win().find_child("Up_str", true, false))
+		await _frames()
+	ok("the window raises their own: STR 16 → 18, and says why it isn't 19", "STR 16 → 18" in _labels(_win()) and _labels(_win()).any(func(x): return x.begins_with("These are your own scores")), _labels(_win()))
+	_tap(_win().find_child("LevelUpDo", true, false))
+	await _frames()
+	ok("…and the level has it: 18 of their own, 19 with the gauntlets", int(Rules.own_scores(g).str) == 18 and int(Rules.compute(g).abilities.str.score) == 19, Rules.own_scores(g))
+	sg.queue_free()
 	var f3 := fighter()
 	f3.classes[0].level = 2
 	f3.classes[0].subclass = null
