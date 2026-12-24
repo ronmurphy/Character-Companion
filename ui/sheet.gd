@@ -8011,6 +8011,7 @@ func _ask_pill() -> void:
 	_pill.gui_input.connect(_pill_input)
 	K.tour(_pill, "ask")
 	add_child(_pill)
+	add_to_group("cc_ask_pill")  # the turn order tells it when it moved (ui/turn_ui.gd _layout)
 	_tuck_timer = Timer.new()
 	_tuck_timer.one_shot = true
 	_tuck_timer.wait_time = 0.6
@@ -8037,7 +8038,15 @@ func _pill_rest(low := false) -> Vector2:
 		nav_top = size.y / K.S - nav_h
 	var y := nav_top + (nav_h - PILL.y) / 2.0 if low else nav_top - PILL.y - 10.0
 	var x := w - PILL.x - 12.0 if _pill_side == "right" else 12.0
-	return Vector2(x, y) * K.S
+	var at := Vector2(x, y) * K.S
+	# The turn order along the bottom on somebody else's turn, wide enough to reach it: just above it
+	# (half of it was under the bar, 2026-12-24). On your own turn the strip has the bottom to itself.
+	if not low and is_inside_tree():
+		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+			var bar: Rect2 = tu.order_at_foot()
+			if bar.has_area() and bar.grow(4 * K.S).intersects(Rect2(global_position + at, PILL * K.S)):
+				at.y = bar.position.y - global_position.y - (PILL.y + 8.0) * K.S
+	return at
 
 func _pill_resized() -> void:
 	_pill_place.call_deferred()

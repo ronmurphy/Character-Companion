@@ -87,6 +87,12 @@ func covered_top(over: Rect2) -> float:
 				top = minf(top, r.position.y)
 	return top
 
+# The turn order's bar along the bottom of a sheet, with no strip of yours under it (global; else empty).
+func order_at_foot() -> Rect2:
+	if _on_map or not is_instance_valid(_tracker) or is_instance_valid(_strip) or not _tracker.is_visible_in_tree():
+		return Rect2()
+	return _tracker.get_global_rect()
+
 # The lowest edge of the turn bar or the strip where they sit across the top of the screen and
 # overlap `over` sideways (-INF when nothing does): pop-ups start below it (the user, 2026-12-07:
 # the target picker and the round counter overlapped). A list down the side doesn't count.
@@ -251,6 +257,8 @@ func _clear() -> void:
 	_pill = null
 	_ask = null
 	_pop = null
+	if is_inside_tree():
+		get_tree().call_group("cc_ask_pill", "_pill_place")  # nothing over the bottom now
 
 # The DM typing a roll into the monster's row (I rolled): the list waits, so the boxes stay.
 func _typing_here() -> bool:
@@ -387,6 +395,8 @@ func _layout() -> void:
 		if not _on_map and is_instance_valid(_strip):
 			y = _area.end.y - _strip.get_combined_minimum_size().y - _tracker.get_combined_minimum_size().y - 12 * K.S
 		_tracker.position = Vector2(_area.position.x + (_area.size.x - w) / 2.0, y)
+		if not _on_map and is_inside_tree():
+			get_tree().call_group("cc_ask_pill", "_pill_place")
 		# Its bottom moved (it came, or grew a row): the map's floating card goes under it again.
 		var bb := bar_bottom()
 		if bb != _bar_bottom_was:

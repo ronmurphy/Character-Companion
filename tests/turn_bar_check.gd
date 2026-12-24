@@ -120,6 +120,30 @@ func _run() -> void:
 	# The heart: in the title's row, at its right end.
 	var h: Control = tu._strip.find_child("Heart", true, false)
 	ok("the heart is in the title's row, not in a row of its own", h != null and h.get_global_rect().end.y <= tile("Action").get_global_rect().position.y, h.get_global_rect() if h != null else null)
+	# The Ask button on a sheet, with the turn order's bar along its foot: above the bar when the bar
+	# reaches it, back down when it doesn't, and when the fight ends.
+	var sh = load("res://ui/sheet.gd").new().setup(ch)
+	root.add_child(sh)
+	sh.size = Vector2(412, 780)
+	for k in 6:
+		await process_frame
+	var rest: float = sh._pill_rest().y
+	var many := []
+	for i in 6:
+		many.append({"id": "b%d" % i, "name": "Bandit %d" % i, "init": 8 - i})
+	net.fight.list.append_array(many)
+	net.fight.cur = "g1"
+	tu._area = Rect2(0, 0, 412, 730)
+	await build()
+	var bar: Rect2 = tu._tracker.get_global_rect()
+	ok("somebody else's turn, a long order: Ask is above it, not under", sh._pill.get_global_rect().end.y <= bar.position.y and sh._pill.position.y < rest, [sh._pill.get_global_rect(), bar])
+	tu._clear()
+	await process_frame
+	ok("no fight: Ask is back at the foot", absf(sh._pill.position.y - rest) < 1.0, [sh._pill.position.y, rest])
+	sh.queue_free()
+	net.fight.list = net.fight.list.slice(0, 2)
+	net.fight.cur = "p1"
+	tu._tracker = null
 	# Wider: one row, the dots beside the word there too.
 	net.fight.round += 1
 	tu._area = Rect2(0, 0, 1000, 700)
