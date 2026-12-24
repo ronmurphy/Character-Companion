@@ -146,6 +146,7 @@ func _fuller(net, ch: Dictionary, dir: String) -> void:
 func _players_copy(net, ch: Dictionary, dir: String) -> void:
 	var Walls = load("res://core/walls.gd")
 	ch.maps[0]["tokens"] = [{"name": "Goblin", "art": "goblin", "c": 6, "r": 5, "id": "gob1", "hp": 7, "hp_max": 7, "roster": "x"},
+		{"name": "Goblin", "art": "goblin", "c": 0, "r": 5, "id": "gob2", "hp": 7, "hp_max": 7},
 		{"name": "Lurker", "art": "ghoul", "c": 1, "r": 1, "id": "lurk1", "hp": 22, "hp_max": 22},
 		{"name": "Tamsin Vale", "c": 3, "r": 3, "id": "tam1", "owner": net.my_id(), "hp": 9, "npc": "np9"}]
 	ch.maps[0]["npcs"] = [{"id": "np9", "name": "Really a Spy", "who": "the baron's spy", "key": "commoner"}]  # an NPC a player was given to play: still the DM's words
@@ -181,8 +182,10 @@ func _players_copy(net, ch: Dictionary, dir: String) -> void:
 	# The house rule off: a player isn't told how hurt a creature is, only how they are themselves.
 	net.house = {"use": "on", "hurt": "off"}
 	net.log_put({"id": "h4", "k": "hit", "from": "Longsword (Tamsin Vale)", "to": "Goblin", "to_id": "gob1", "taken": 1, "type": "slashing", "monster": true, "hp": 1, "hp_max": 7, "at": 2.0})
-	net.log_put({"id": "h5", "k": "hit", "from": "Goblin", "to": "Tamsin Vale", "to_dev": "x", "taken": 3, "type": "piercing", "hp": 2, "hp_max": 31, "at": 3.0})
+	net.log_put({"id": "h5", "k": "hit", "from": "Goblin", "from_id": "gob1", "to": "Tamsin Vale", "to_dev": "x", "taken": 3, "type": "piercing", "hp": 2, "hp_max": 31, "at": 3.0})
 	net.house = {}
+	net.log_put({"id": "ar", "k": "area", "who": "Eri", "name": "Burning Hands", "in": ["Goblin"], "in_ids": ["gob1"], "at": 3.5})
+	net.log_put({"id": "ht", "k": "heal", "who": "Eri", "to": "Goblin", "tok": "gob1", "n": 2, "at": 3.6})
 	net.log_put({"id": "mk", "k": "mark", "by": "Eri", "dev": "dev-eri", "of": "h4", "about": "Longsword (Tamsin Vale) → Goblin", "text": "take that", "at": 4.0})
 	await _wait(0.3)
 	net.stop()
@@ -205,6 +208,7 @@ func _players_copy(net, ch: Dictionary, dir: String) -> void:
 	eq("and none of its other fields", hit.size() == 1 and not hit[0].e.has("hp") and not hit[0].e.has("how") and not hit[0].e.has("new_secret"), hit)
 	var gob: Array = ev.filter(func(e): return e.k == "tok" and e.tk.id == "gob1")
 	eq("the creature it names, and its square", gob.size() == 1 and int(gob[0].tk.c) == 6 and int(gob[0].tk.r) == 5 and not gob[0].tk.has("hp") and not gob[0].tk.has("roster"), gob)
+	eq("the other Goblin, that no line is about, isn't in it", not FileAccess.get_file_as_string(file).contains("gob2"))
 	eq("it hasn't gone because it wasn't looked at", not ev.any(func(e): return e.k == "gone"))
 	# A player at someone else's table: only when they asked for it.
 	var Dock = load("res://ui/dm_dock.gd")
@@ -218,6 +222,42 @@ func _players_copy(net, ch: Dictionary, dir: String) -> void:
 	eq("until its player asks for a copy", net.history._wanted())
 	net.status = "Looking for the table"
 	eq("and only while at the table", not net.history._wanted())
+	# The screen off, or the Wi-Fi gone for a moment: the same file goes on when they're back (the
+	# review, 2026-12-24: every screen-off began another).
+	net.process_mode = Node.PROCESS_MODE_DISABLED  # nothing to reach: only the recorder looks
+	net.history.process_mode = Node.PROCESS_MODE_ALWAYS
+	var look := func(status: String, retry: Dictionary) -> String:
+		net.status = status
+		net._retry = retry
+		net.changed.emit()
+		net.combat_changed.emit()
+		net.fight_changed.emit()
+		await _wait(0.7)
+		return net.history.path
+	var x1 := {"id": "x1", "k": "check", "who": "Eri", "what": "Stealth", "total": 12, "at": 1.0}
+	net.table_name = "Gabe's table"
+	net.combat_log = [x1]
+	var one: String = await look.call("At Gabe's table", {})
+	eq("a copy is on its way", one != "" and FileAccess.file_exists(one), one)
+	var away := {"ip": "", "port": 0, "at": Time.get_ticks_msec() + 1000000}
+	eq("the table lost: the file waits", await look.call("Lost Gabe's table, trying again…", away) == one, net.history.path)
+	net.combat_log = []
+	eq("…and while the host has to let them in", await look.call("Waiting for Gabe's table to let you in…", away) == one, net.history.path)
+	net.combat_log = [x1, x1.merged({"id": "x2", "at": 2.0}, true)]
+	eq("back: it goes on", await look.call("At Gabe's table", {}) == one, net.history.path)
+	var kinds := PH.read(one).filter(func(e): return e.k in ["start", "end", "log", "log_clear"]).map(func(e): return e.k if e.k != "log" else e.e.id)
+	eq("one night, each line once, nothing cleared", kinds == ["start", "x1", "x2"], kinds)
+	PH.set_night(false)
+	eq("the switch turned off while away: it ends", await look.call("Lost Gabe's table, trying again…", away) == "", net.history.path)
+	PH.set_night(true)
+	eq("…and nothing begins till they're back", await look.call("Lost Gabe's table, trying again…", away) == "", net.history.path)
+	var two: String = await look.call("At Gabe's table", {})
+	eq("back: a file of its own", two != "" and two != one, two)
+	eq("another table: that one's over", await look.call("Asking to join…", {}) == "", net.history.path)
+	net.history.process_mode = Node.PROCESS_MODE_INHERIT
+	net.process_mode = Node.PROCESS_MODE_INHERIT
+	net.table_name = ""
+	net.combat_log = []
 	net.role = ""
 	net.status = ""
 	net._dm = ""

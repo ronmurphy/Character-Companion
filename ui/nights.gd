@@ -18,6 +18,8 @@ var t: Dictionary
 var net
 var ch: Dictionary
 var _list: VBoxContainer
+var _all = null  # the nights as read when it opened: reading a dozen takes most of a second, and a sending refreshes the words often
+var _skipped := []
 var _seen := ""
 
 static func open(tree: SceneTree, theme: Dictionary, table, who: Dictionary) -> Control:
@@ -95,21 +97,28 @@ func _fill() -> void:
 		c.name = "Gone%d" % c.get_instance_id()
 		c.queue_free()
 	_list.add_child(_keep_row())
-	var skipped := []
-	var all := PlayHistory.nights(MOST, _now(), skipped)
+	if _all == null:
+		_skipped = []
+		_all = PlayHistory.nights(MOST, _now(), _skipped)
+	var all: Array = _all
+	var skipped: Array = _skipped
 	if all.is_empty():
 		_list.add_child(_words("No nights yet. A copy starts by itself at the next table%s." % ("" if _keeps() else ", once the switch is on")))
 	for n in all:
 		_list.add_child(_night(n))
 	var foot := []
 	if all.size():
-		foot.append("They're in %s." % PlayHistory.shown(str(all[0].file)).get_base_dir().trim_suffix(":"))
+		foot.append("They're in %s." % folder(str(all[0].file)))
 	if skipped.size():
 		foot.append("%d shorter than 2 minutes %s listed." % [skipped.size(), "isn't" if skipped.size() == 1 else "aren't"])
 	if foot.size():
 		_list.add_child(_words(" ".join(foot)))
 	if all.size() and not OS.has_feature("mobile"):
 		_list.add_child(K.HB(8, [_btn("Open the folder", false, func(): OS.shell_open(str(all[0].file).get_base_dir()), "OpenNights"), K.expand(K.gap(0))]))
+
+# "Documents/Companion", or on an Android that keeps no files of the app's in Documents "the app's history folder".
+static func folder(file: String) -> String:
+	return "the app's history folder" if file.begins_with(PlayHistory.own_dir()) else PlayHistory.shown(file).get_base_dir()
 
 func _words(text: String) -> Label:
 	return K.L(text, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
@@ -127,6 +136,7 @@ func _keep_row() -> Control:
 	if not by_itself:
 		K.on_tap(p, func():
 			PlayHistory.set_night(not on)
+			_all = null  # this table's own may begin or end
 			_fill())
 		p.mouse_filter = Control.MOUSE_FILTER_STOP
 	return p
@@ -187,6 +197,8 @@ static func can_send() -> bool:
 static var link_for := func(who: Dictionary, tree: SceneTree):
 	return load("res://core/agent_link.gd").for_desk(load("res://core/agent_desk.gd").for_character(who), tree)
 
+static var wait_ms := 180000  # one file's time to get there
+
 # One night to Nights/ in the character's folder on the computer: the pictures first, the night last.
 # Sending it again writes over the last copy.
 static func send(tree: SceneTree, table, who: Dictionary, file: String) -> void:
@@ -217,10 +229,10 @@ static func send(tree: SceneTree, table, who: Dictionary, file: String) -> void:
 		var res := []
 		link.put_file(FOLDER + "/" + str(files[i]).get_file(), bytes, func(e: String): res.append(e))
 		var t1 := Time.get_ticks_msec()
-		while res.is_empty() and is_instance_valid(link) and link.state in ["ready", "busy"] and Time.get_ticks_msec() - t1 < 180000:
+		while res.is_empty() and is_instance_valid(link) and link.state in ["ready", "busy"] and Time.get_ticks_msec() - t1 < wait_ms:
 			await tree.process_frame
 		if res.is_empty():
-			err = "The link to your computer closed."
+			err = "Your computer took too long. Try again?" if is_instance_valid(link) and link.state in ["ready", "busy"] else "The link to your computer closed."
 		elif str(res[0]) != "":
 			err = str(res[0])
 	said[file] = "On your computer, in the character's folder, in %s." % FOLDER if err == "" else "Not sent. " + err

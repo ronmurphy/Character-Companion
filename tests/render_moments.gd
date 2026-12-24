@@ -155,13 +155,21 @@ func _run() -> void:
 			CL.toggle(mv)
 			mv._rebuild_bar()
 		"menu": mv._table_menu()
-		"card", "some":
+		"card", "some", "typing":
 			var c: Control = load("res://ui/moments.gd").open(self, t, net)
 			c.reparent(vp)
 			c.size = Vector2(vp.size)
 			c._center.get_child(0).custom_minimum_size.x = minf(vp.size.x - 24 * K.S, 440 * K.S)
-			if what == "card":
+			if what != "some":
 				c._text.text = "right through the soup pot"
+			if what == "typing":  # a phone's keyboard up, half of a sideways screen
+				c._text.grab_focus()
+				K.keyboard_fake = maxf(215.0, vp.size.y / K.S * 0.33) * K.S
+				var kb := ColorRect.new()
+				kb.color = Color(0.2, 0.2, 0.22)
+				kb.position = Vector2(0, vp.size.y - K.keyboard_fake)
+				kb.size = Vector2(vp.size.x, K.keyboard_fake)
+				vp.add_child(kb)
 	for i in 24:
 		await process_frame
 	await RenderingServer.frame_post_draw

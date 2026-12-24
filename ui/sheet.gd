@@ -2818,6 +2818,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	how.erase("each")
 	var who := str(U.dg(ch, "identity").get("name", ""))
 	var names := []
+	var ids := []  # and which tokens: two creatures can have one name (core/play_history.gd _show_named)
 	var attacks := []
 	# Cover comes from where it lands (a Fireball's middle), or from the caster when it starts there (a
 	# cone, a line, Thunderwave): core/cover.gd, on DEX saves.
@@ -2838,6 +2839,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 			r["no_cover"] = nc
 		attacks.append(r)
 		names.append(str(tk.get("name", "")))
+		ids.append(str(tk.get("id", "")))
 	var kept := []
 	var hits := []
 	for tk in (place.allies if not later or only else []):
@@ -2865,19 +2867,21 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 				h["cover"] = cov
 		hits.append({"dev": dev, "h": h})
 		names.append(str(tk.get("name", "")))
+		ids.append(str(tk.get("id", "")))
 	# A pool of hit points (2014's Sleep): one message with everyone in it, the players too, for the DM's
 	# device to share out (core/hp_pool.gd).
 	if int(how.get("pool", 0)) > 0:
 		var all: Array = (place.monsters as Array) + (place.allies as Array)
 		names = all.map(func(tk): return str(tk.get("name", "")))
+		ids = all.map(func(tk): return str(tk.get("id", "")))
 		hits = []
 		attacks = [{"who": who, "attack": str(sp.name), "to_id": "", "dmg": 0, "type": "", "crit": false, "save": false, "magic": true, "ed": _rules(),
-			"lv": int(_lv_of.get(str(sp.name), 0)), "nofx": true, "ids": all.map(func(tk): return str(tk.get("id", "")))}.merged(how)] if all.size() else []
+			"lv": int(_lv_of.get(str(sp.name), 0)), "nofx": true, "ids": ids.duplicate()}.merged(how)] if all.size() else []
 	# The effect plays on every screen first (ui/map_view.gd _area_landed); the damage after it.
 	# Its look (ui/fx/spell_fx.gd) in the area's shape, coloured by the damage type (dt).
 	var a: Dictionary = place.get("area", {})
 	var fx := SpellFx.pick(str(sp.name), type, str(a.get("shape", "sphere")))
-	var e := {"k": "area", "who": who, "name": str(sp.name), "in": names, "safe": kept, "fx": fx, "dt": SpellFx.tint(str(sp.name), type), "at": Time.get_unix_time_from_system(),
+	var e := {"k": "area", "who": who, "name": str(sp.name), "in": names, "in_ids": ids, "safe": kept, "fx": fx, "dt": SpellFx.tint(str(sp.name), type), "at": Time.get_unix_time_from_system(),
 		"dev": net.my_id()}  # its sound plays here (core/sfx.gd)
 	e.merge(Area.to_entry(a) if not a.is_empty() else {"shape": "sphere", "feet": int(place.feet), "c": float(place.origin.x), "r": float(place.origin.y)})
 	if how.get("rolls") is Array and how.rolls.size():

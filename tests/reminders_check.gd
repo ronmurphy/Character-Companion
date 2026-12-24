@@ -214,6 +214,17 @@ func _run() -> void:
 	dm.maps[0].erase("walls")
 	net._drag_watch()
 	await frames(2)
+	# The fight ends with them still apart: the words go with it (the review, 2026-12-24: they stayed).
+	var f_on: Dictionary = net.fight
+	ok("dragged again: said again", flash(mv, "drag") != null)
+	net.fight = {}
+	net.fight_changed.emit()
+	await frames(2)
+	ok("the fight over: no more words of it", flash(mv, "drag") == null)
+	net.fight = f_on
+	net.fight_changed.emit()
+	net._drag_watch()
+	await frames(2)
 	fl = flash(mv, "drag")
 	if fl != null:
 		press(fl.find_child("Letgo", true, false))

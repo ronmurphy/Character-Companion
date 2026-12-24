@@ -104,7 +104,14 @@ func _wanted() -> bool:
 	var net = _net()
 	if OS.get_environment("CC_TABLE_PORTS") != "" and OS.get_environment("CC_HISTORY_DIR") == "":
 		return false
-	return net != null and (net.role == "host" or (net.role == "guest" and (net.is_dm() or night_on()) and str(net.status).begins_with("At ")))
+	return net != null and (net.role == "host" or (net.role == "guest" and (net.is_dm() or night_on()) and (str(net.status).begins_with("At ") or _held())))
+
+# On the way back to the table this file is of (the screen was off, the Wi-Fi dropped, the host has to
+# let this device in again): the file stays open and waits, so an evening is one file (the review,
+# 2026-12-24: each time the screen went off began another).
+func _held() -> bool:
+	var net = _net()
+	return path != "" and net.role == "guest" and not net._retry.is_empty()
 
 func _ready() -> void:
 	var net = _net()
@@ -125,6 +132,8 @@ func _process(d: float) -> void:
 	if not _wanted() or _full != _net().is_dm():
 		_stop()  # (somebody else is the DM now: a file of its own, from the next look)
 		return
+	if _held():
+		return
 	_check_faces()
 	_check_map()
 	_check_walls()
@@ -135,7 +144,7 @@ func _on_changed() -> void:
 		_start()
 	elif path != "" and (not _wanted() or _full != _net().is_dm()):
 		_stop()
-	if path != "":
+	if path != "" and not _held():
 		_check_players()
 
 func _start() -> void:
@@ -273,9 +282,15 @@ func _show_named(e: Dictionary) -> void:
 	var ids := []
 	for k in ["from_id", "to_id", "tid", "tok"]:
 		ids.append(str(e.get(k, "")))
-	var names := (e["in"] as Array).duplicate() if e.get("in") is Array else []
-	for k in ["from", "to", "who"]:
-		names.append(str(e.get(k, "")))
+	var names := []
+	if e.get("in_ids") is Array:
+		ids.append_array(e.in_ids)
+	elif e.get("in") is Array:
+		names.append_array(e["in"])  # an older app's
+	# By its name only where the line has no id: of two Goblins, the one still hidden isn't the one hit.
+	for side in [["from", "from_id"], ["to", "tok" if e.has("tok") else "to_id"], ["who", "tid"]]:
+		if str(e.get(side[1], "")) == "":
+			names.append(str(e.get(side[0], "")))
 	for tk in _net().table_tokens():
 		if not (tk is Dictionary) or str(tk.get("id", "")) == "" or not (str(tk.id) in ids or (str(tk.get("name", "")) != "" and str(tk.name) in names)):
 			continue
@@ -338,7 +353,7 @@ static func _only_moved(a: Dictionary, b: Dictionary) -> bool:
 	return JSON.stringify(a2) == JSON.stringify(b2)
 
 func _check_fight() -> void:
-	if path == "":
+	if path == "" or _held():
 		return
 	var f: Dictionary = _net().fight
 	if not _full:  # (the list has the monsters' initiative dice, and those still hidden)
@@ -349,7 +364,7 @@ func _check_fight() -> void:
 		_put({"k": "fight", "f": f})
 
 func _check_log() -> void:
-	if path == "":
+	if path == "" or _held():
 		return
 	var entries: Array = _net().combat_log
 	if entries.is_empty() and not _logs.is_empty():

@@ -278,7 +278,7 @@ static func send_burst(seat, sp: Dictionary, area: Dictionary, at: Vector2, on: 
 		hits.append(r)
 	var place := {"shape": "sphere", "size": int(area.size), "at": at}
 	var fxn: String = SpellFx.pick(str(sp.name), type, "sphere")
-	var e := {"k": "area", "who": name_of(seat.ch), "name": str(sp.name), "in": on.map(func(tk): return str(tk.get("name", ""))), "safe": [], "fx": fxn, "dt": type,
+	var e := {"k": "area", "who": name_of(seat.ch), "name": str(sp.name), "in": on.map(func(tk): return str(tk.get("name", ""))), "in_ids": on.map(func(tk): return str(tk.get("id", ""))), "safe": [], "fx": fxn, "dt": type,
 		"at": Time.get_unix_time_from_system(), "dev": seat.my_id(), "rolls": rolls, "mx": at.x, "my": at.y, "fc": int(me.get("c", 0)) + 0.5, "fr": int(me.get("r", 0)) + 0.5}
 	e.merge(Area.to_entry(place))
 	seat.log_put(e)

@@ -23,10 +23,13 @@ var _of := ""
 var _at := 0.0
 var _text: LineEdit
 var _typed := false
+var _title: Control
+var _scroll: ScrollContainer
 var _pick: VBoxContainer
 var _who: Label
 var _go: HBoxContainer
 var _center: CenterContainer
+var _card: Control
 
 # The lines to choose from, newest first: what somebody did, as this device's History shows it.
 static func latest(table, n := LATEST) -> Array:
@@ -78,6 +81,8 @@ static func put(table, of: String, text: String, secs := 0.0, own := "") -> Stri
 	return str(m.id)
 
 static func take_off(table, id: String) -> void:
+	if table.log_entry(id).is_empty():
+		return  # the DM cleared the History meanwhile: nothing to take off, and no empty line in it
 	table.log_put({"id": id, "undone": true})
 
 # The heart for a bar or a line: filled, or an outline (nobody's yet).
@@ -131,9 +136,15 @@ func _ready() -> void:
 	K.on_tap(dim, close)
 	load("res://ui/back_rule.gd").claim(self, close)  # the phone's Back too
 	var v := K.VB(10)
-	v.add_child(K.HB(8, [K.center_v(K.glyph("hp", COL, 22, 0.86)), K.expand(K.center_v(K.L("A moment to remember", t.fh, 20, t.accent)))]))
+	_title = K.HB(8, [K.center_v(K.glyph("hp", COL, 22, 0.86)), K.expand(K.center_v(K.L("A moment to remember", t.fh, 20, t.accent)))])
+	v.add_child(_title)
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(_scroll, t)
 	_pick = K.VB(6)
-	v.add_child(_pick)
+	_pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(_pick)
+	v.add_child(_scroll)
 	_text = LineEdit.new()
 	_text.name = "Words"
 	_text.max_length = TEXT_MAX
@@ -154,11 +165,52 @@ func _ready() -> void:
 	_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_center.add_child(card)
 	add_child(_center)
+	_card = card
 	_fill()
 
 func _process(_d: float) -> void:
 	if _center != null:
 		_center.offset_bottom = -K.keyboard(self)  # over the phone's keyboard
+		_fit()
+
+# In the room there is: a phone held sideways has less than half of its height left over its keyboard
+# (the review, 2026-12-24: the words were typed blind under it). The lines to choose from scroll, and
+# when that isn't enough the title and the note under the words go too, so the words and Save stay.
+func _fit() -> void:
+	if _pick.get_children().any(func(c): return c.is_queued_for_deletion()):
+		return  # just filled again: the old rows are still in it until this frame ends
+	var room := get_viewport_rect().size.y + _center.offset_bottom - 12 * K.S
+	var all := _pick.get_combined_minimum_size().y
+	var rest := _card.get_combined_minimum_size().y - _scroll.custom_minimum_size.y
+	var more := 0.0 if _title.visible else _extra
+	var one := (_pick.get_child(0) as Control).get_combined_minimum_size().y if _pick.get_child_count() else 0.0
+	var bare := rest + more + minf(all, one) > room
+	if bare == _title.visible:
+		if bare:
+			_extra = 0.0
+			for c in [_title, _who]:
+				_extra += c.get_combined_minimum_size().y + 10 * K.S
+		_title.visible = not bare
+		_who.visible = not bare
+		return  # its new height on the next frame
+	var h := clampf(room - rest, 0.0, all)
+	if h < minf(all, one) * 0.8:
+		h = 0.0  # no room for one line: not a sliver of it
+	if absf(h - _scroll.custom_minimum_size.y) > 0.5:
+		_scroll.custom_minimum_size.y = h
+		_show = 2
+	elif _show > 0:
+		_show -= 1  # the list has its new height from the next frame on
+		if _show == 0:
+			_show_picked()
+
+var _extra := 0.0  # what the title and the note take, while they're away
+var _show := 0
+
+func _show_picked() -> void:
+	for r in _pick.get_children():
+		if r.get_meta("on", false) and is_instance_valid(_scroll):
+			_scroll.ensure_control_visible(r)
 
 func _fill() -> void:
 	for box in [_pick, _go]:
@@ -192,11 +244,12 @@ func _row(nm: String, id: String, title: String, sub: String) -> Control:
 	var row := K.HB(8, [K.center_v(K.glyph("hp" if on else "heart_o", COL if on else t.text2, 17, 0.86)), K.expand(v)])
 	var p := K.P({"fill": Color(COL, 0.13) if on else Color(t.text, 0.04), "radius": 11, "border": Color(COL, 0.75) if on else Color(t.accent, 0.25), "bw": 1.0}, row, [10, 6, 10, 6])
 	p.name = nm
+	p.set_meta("on", on)
 	if _only == "":
 		K.on_tap(p, func():
 			_of = id
 			_fill())
-	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	p.mouse_filter = Control.MOUSE_FILTER_PASS  # a drag scrolls the list
 	return p
 
 func _btn(text: String, main: bool, fn: Callable, nm: String) -> Control:

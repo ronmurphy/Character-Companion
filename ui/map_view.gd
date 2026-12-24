@@ -6564,6 +6564,8 @@ func _net_fight_changed() -> void:
 	mark_3d_dirty()
 	var net = TableNet.running(get_tree())
 	var on: bool = net != null and net.in_fight()
+	if not on and _drags.size():
+		drag_flash([])  # "Eri is dragging Kenny" goes with the fight (core/table_net.gd _grapple_tick looks only during one)
 	if on != _fight_chip_on:
 		_rebuild_bar()
 	elif net != null:

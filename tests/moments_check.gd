@@ -146,6 +146,32 @@ func _run() -> void:
 	K.keyboard_fake = 300.0
 	await frames()
 	ok("over the phone's keyboard", c._center.get_global_rect().end.y <= root.get_visible_rect().size.y - 299.0, c._center.get_global_rect())
+	# A phone held sideways: less than half of its height is left over the keyboard (the review, 2026-12-24).
+	var was := [root.size, root.content_scale_size]
+	root.size = Vector2i(915, 412)
+	root.content_scale_size = root.size  # as main.gd does when it's turned
+	for kb in [0.0, 200.0, 215.0, 230.0]:
+		K.keyboard_fake = kb
+		await frames(8)
+		var over: float = root.get_visible_rect().size.y - kb
+		var seen := func(n: Control) -> bool: return n.is_visible_in_tree() and n.get_global_rect().position.y >= 0.0 and n.get_global_rect().end.y <= over
+		ok("sideways, a keyboard %d high: the words and Save over it" % int(kb), seen.call(c._text) and seen.call(c.find_child("SaveMoment", true, false)), [c._text.get_global_rect(), c.find_child("SaveMoment", true, false).get_global_rect(), over])
+		if kb > 215.0:
+			continue  # no room for a line as well
+		var pickd: Control = c.find_child("Line2", true, false)
+		var box: Rect2 = c._scroll.get_global_rect()
+		ok("…and the line it's about", seen.call(pickd) and box.grow(1.0).encloses(pickd.get_global_rect()), [pickd.get_global_rect(), box, c._scroll.scroll_vertical])
+	K.keyboard_fake = 262.0
+	await frames(8)
+	ok("no room for a line: the words and Save alone, no title", not c._title.is_visible_in_tree() and not c._who.is_visible_in_tree() and c._scroll.size.y < 1.0 and c._card.get_global_rect().position.y >= 0.0 and c._card.get_global_rect().end.y <= 150.0,
+		[c._title.is_visible_in_tree(), c._scroll.size, c._card.get_global_rect(), root.get_visible_rect()])
+	root.size = Vector2i(412, 915)
+	root.content_scale_size = root.size
+	K.keyboard_fake = 300.0
+	await frames(8)
+	ok("upright: the title, every line and the note, over the keyboard", c._title.is_visible_in_tree() and c._who.is_visible_in_tree() and c._scroll.size.y >= c._pick.size.y - 1.0 and c._card.get_global_rect().end.y <= 616.0, [c._card.get_global_rect(), c._scroll.size, c._pick.size])
+	root.size = was[0]
+	root.content_scale_size = was[1]
 	K.keyboard_fake = -1.0
 	press(c.find_child("SaveMoment", true, false))
 	await frames()
@@ -157,6 +183,9 @@ func _run() -> void:
 	press(c.find_child("HeartOff", true, false))
 	await frames()
 	eq("taken off from the card", Moments.mine(net, "a"), {})
+	var many: int = net.combat_log.size()
+	Moments.take_off(net, "cleared-away")
+	eq("a heart the DM cleared away meanwhile: no empty line in its place", net.combat_log.size(), many)
 	n1 = Moments.put(net, "", "a joke")
 	Moments.open(self, t, net, "", n1)
 	await frames()

@@ -75,6 +75,31 @@ func _run() -> void:
 	net.ch = {}
 	net._sent_me = {}
 	net.role = "guest"
+	# Dead enemies (core/bodies.gd), as on the map sideways (the review, 2026-12-24: this one still drew them alive).
+	var pic := out.path_join("still-map.png")
+	Image.create(400, 240, false, Image.FORMAT_RGB8).save_png(pic)
+	var gob := func(id: String, c: int, body: String, hp := 0) -> Dictionary: return {"id": id, "name": id, "art": "goblin", "c": c, "r": 2, "hp": hp, "hp_max": 7, "body": body}
+	net.ch = {"id": "holt", "identity": {"name": "Holt"}, "maps": [{"map": pic, "table": true, "named": true, "grid": {"x": 0.0, "y": 0.0, "w": 0.1, "h": 1.0 / 6, "across": 10, "down": 6, "feet": 5},
+		"tokens": [{"id": "me", "name": "Holt", "me": true, "c": 5, "r": 2}, gob.call("up", 0, "", 7), gob.call("fell", 1, ""), gob.call("bag", 2, "bag"), gob.call("taken", 3, "shared"), gob.call("open", 5, "open")]}]}
+	net.status = "At Gabe's table"
+	net.map_in = true
+	net.shared_file = load("res://core/map_photo.gd").map_file(net.ch.maps[0])
+	p.t = {"accent": Color.GOLD}
+	p.size = Vector2(400, 240)
+	ok("the picture has the table's map", p.renew(net))
+	var ids := func() -> Array: return p.toks.map(func(tk): return tk.id)
+	ok("a player: no bag of the DM's, nor one whose loot is gone", ids.call() == ["me", "up", "fell", "open"], ids.call())
+	var drawn := func() -> Array: return p._bags_first().map(func(i): return p.toks[i].id)
+	ok("the bag is drawn first, under who stands on it", drawn.call() == ["open", "me", "up", "fell"], drawn.call())
+	var there := func(c: int) -> String: return str(p.token_at(p._off + (p.g0 + Vector2(c + 0.5, 2.5) * p.sq) * p._scale).get("id", ""))
+	ok("a tap there is on them, not the bag", there.call(5) == "me", there.call(5))
+	ok("…and where one lies whose loot is gone: nobody", there.call(3) == "", there.call(3))
+	net._dm = net.my_id()
+	ok("the DM's phone: the bag too", p.renew(net) and ids.call() == ["me", "up", "fell", "bag", "open"], ids.call())
+	net._dm = ""
+	net.ch = {}
+	net.status = ""
+	net.shared_file = ""
 	p.free()
 	net.role = ""
 	net.pics = {}

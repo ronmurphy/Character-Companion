@@ -309,6 +309,8 @@ func _two_conds() -> void:
 	ss._send_area(ss.s.spells[0], place, 0, "", {"save_ab": "dex", "dc": 17, "half": true, "each": {"p1": {"dmg": 0, "type": "", "cond": ["Restrained", "Blinded"], "rolls": []}}})
 	await _frames()
 	var raw := str(net._out.map(func(b): return (b as PackedByteArray).get_string_from_utf8() if b is PackedByteArray else JSON.stringify(b)))
+	var line: Array = net.combat_log.filter(func(e): return e.get("k", "") == "area")
+	ok("11: the History's line has who's in it by id too", line.size() > 0 and line[-1].get("in_ids", []) == ["p1"] and line[-1].get("in", []) == ["p1"], line)
 	ok("11: indigo and violet on a player: both go", raw.contains("Restrained, Blinded"), raw.left(900))
 	net.take_hit({"id": "z1", "from": "Wren's Prismatic Spray", "to": "Wren", "dmg": 0, "type": "", "save_ab": "dex", "dc": 40, "save_d": 2, "save_only": true, "cond_fail": "Restrained, Blinded"})
 	ok("11: …the failed save puts both on", Play.has_condition(ch, "Restrained") and Play.has_condition(ch, "Blinded"), Play.conditions(ch))

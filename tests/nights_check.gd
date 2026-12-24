@@ -18,6 +18,7 @@ class Computer extends Node:
 	var got := []
 	var refuse := ""  # what it answers the second file
 	var dead := false
+	var asleep := false  # takes the file and never says so
 	func start() -> void:
 		state = "connecting"
 		await get_tree().process_frame
@@ -25,6 +26,8 @@ class Computer extends Node:
 		error = "Couldn't reach the computer." if dead else ""
 	func put_file(name: String, bytes: PackedByteArray, done: Callable) -> void:
 		await get_tree().process_frame
+		if asleep:
+			return
 		if refuse != "" and got.size() == 1:
 			done.call(refuse)
 			return
@@ -135,6 +138,7 @@ func _run() -> void:
 	var pc := Computer.new()
 	root.add_child(pc)
 	Nights.link_for = func(_who, _tree): return pc
+	var read_once = c._all
 	press(c.find_child("SendNight", true, false))
 	Nights.send(self, net, ch, all[1].file)  # one at a time: not sent
 	for i in 30:
@@ -143,6 +147,9 @@ func _run() -> void:
 		["Nights/2026-12-25 19-30 Morrow's table.jsonl", FileAccess.get_file_as_bytes(long).size()]])
 	ok("…and the card says so", labels(c).any(func(x): return x.begins_with("On your computer")), labels(c))
 	eq("…with Send back on each", labels(c).count("Send"), 3)
+	ok("the nights are read once, not again at each file sent", is_same(read_once, c._all))
+	ok("where they are: the folder's name", labels(c).any(func(x): return x.contains("They're in ") and not x.contains("They're in .")), labels(c))
+	eq("…an Android that keeps them in the app", Nights.folder(PH.own_dir().path_join("2026-12-25 19-30 A table.jsonl")), "the app's history folder")
 	pc.got = []
 	pc.refuse = "The disk is full"
 	c.close()  # sending goes on without the card
@@ -150,6 +157,11 @@ func _run() -> void:
 	for i in 30:
 		await process_frame
 	eq("refused: it stops there, so the night itself isn't there half", [pc.got.size(), Nights.said.get(long), Nights.sending], [1, "Not sent. The disk is full", ""])
+	pc.refuse = ""
+	pc.asleep = true
+	Nights.wait_ms = 60
+	await Nights.send(self, net, ch, long)
+	eq("no answer while still connected: too long, not closed", Nights.said.get(long), "Not sent. Your computer took too long. Try again?")
 	pc.state = "off"
 	pc.dead = true
 	await Nights.send(self, net, ch, long)

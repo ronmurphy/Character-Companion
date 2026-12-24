@@ -20,6 +20,9 @@ const MapShade := preload("res://ui/fx/map_shade.gd")
 const NameTags := preload("res://ui/name_tags.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
 const Fight := preload("res://core/fight.gd")
+const Bodies := preload("res://core/bodies.gd")
+const DEAD_RED := Color(0.91, 0.2, 0.2)  # as the map sideways (ui/map_view.gd)
+const BAG_GOLD := Color(0.87, 0.66, 0.28)
 
 signal done(r: Dictionary)
 signal tapped(at: Vector2i, tk: Dictionary)  # a tap (not a drag): the square, and the token there ({} for none)
@@ -94,9 +97,10 @@ func renew(net) -> bool:
 	if float(g.get("w", 0)) > 0:
 		g0 = Vector2(float(g.get("x", 0)) * ts.x, float(g.get("y", 0)) * ts.y)
 		sq = Vector2(float(g.w) * ts.x, float(g.get("h", g.w)) * ts.y)
-	toks = (rec.get("tokens", []) as Array).duplicate(true)
-	walls = MapShade.Walls.of(rec)
 	dm_here = net.is_dm()
+	# A dead enemy that's off this screen's map isn't drawn, named or tapped here either (core/bodies.gd).
+	toks = (rec.get("tokens", []) as Array).filter(func(tk): return not (tk is Dictionary) or Bodies.look(tk, dm_here) != "gone").duplicate(true)
+	walls = MapShade.Walls.of(rec)
 	sq_feet = MP.feet(rec)
 	_shade_renew(net, rec)
 	if _fit_for == Vector2.ZERO and size.x > 0:
@@ -516,14 +520,15 @@ func _draw() -> void:
 	var names := []  # [token's middle, its radius, name, its colour, picked]
 	var rings := _rings()
 	var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
-	var i := -1
-	for tk in toks:
-		i += 1
-		if not (tk is Dictionary and tk.has("c")):
-			continue
+	for i in _bags_first():
+		var tk: Dictionary = toks[i]
 		var at: Vector2 = _off + _at(tk) * _scale
 		var r: float = maxf(sq.x * _scale * 0.42 * _span(tk), 8 * K.S)
 		var on := picked.has(str(tk.get("id", "")))
+		var body := Bodies.look(tk, dm_here)
+		if body == "bag":
+			_draw_bag(at, maxf(sq.x * _scale * 0.31, 8 * K.S))
+			continue
 		var pts := PackedVector2Array()
 		var uvs := PackedVector2Array()
 		for k in 28:
@@ -549,11 +554,12 @@ func _draw() -> void:
 		var pd := _player_down(tk, net)
 		if pd != "":
 			draw_colored_polygon(pts, Color(0.05, 0.05, 0.07, 0.55))
-			if pd == "dead":
-				K.draw_glyph(self, "skull", Color(0.93, 0.9, 0.85, 0.95), r / K.S, 0.78, at)  # as big as the map sideways draws it
+		var dead := body == "skull" or pd == "dead"
+		if dead:
+			K.draw_glyph(self, "skull", Color(0.96, 0.93, 0.88, fa), r / K.S, 1.5, at)  # as big as the map sideways draws it
 		var ring := pts.duplicate()
 		ring.append(pts[0])
-		var rc: Color = Color(rings[i], fa)
+		var rc: Color = Color(DEAD_RED if dead else rings[i], fa)
 		if not on:
 			draw_polyline(ring, Color(0, 0, 0, 0.7), 5.0 * K.S, true)  # dark edge: the colour shows on any map
 			draw_polyline(ring, rc, 3.0 * K.S, true)
@@ -590,6 +596,22 @@ func _draw() -> void:
 		draw_string(f, Vector2(box.position.x + 6 * K.S, box.position.y + th * 0.72), str(n[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, fg)
 	_draw_swings()
 	_draw_banner()
+
+# The tokens on the map in the order they're drawn: the loot bags under everyone's feet, as sideways.
+func _bags_first() -> Array:
+	var bags := []
+	var rest := []
+	for i in toks.size():
+		if toks[i] is Dictionary and toks[i].has("c"):
+			(bags if Bodies.look(toks[i], dm_here) == "bag" else rest).append(i)
+	return bags + rest
+
+# Where an enemy fell (core/bodies.gd): a small loot bag, no name.
+func _draw_bag(at: Vector2, r: float) -> void:
+	draw_circle(at + Vector2(0, r * 0.12), r * 1.05, Color(0, 0, 0, 0.45))
+	draw_circle(at, r, Color(0.08, 0.08, 0.1, 0.92))
+	draw_arc(at, r, 0, TAU, 32, Color(BAG_GOLD, 0.95), 1.6 * K.S, true)
+	K.draw_glyph(self, "bag", BAG_GOLD, r / K.S, 1.25, at)
 
 # The attacks playing (ui/fx/attack_fx.gd), over the tokens and their names.
 func _draw_swings() -> void:
@@ -716,9 +738,10 @@ func trail_where(p: Vector2) -> String:
 func token_at(p: Vector2) -> Dictionary:
 	var best := {}
 	var bd := INF
-	for tk in toks:
-		if not (tk is Dictionary and tk.has("c")):
-			continue
+	for i in _bags_first():
+		var tk: Dictionary = toks[i]
+		if not best.is_empty() and Bodies.look(best, dm_here) == "bag" and Bodies.look(tk, dm_here) != "bag":
+			bd = INF  # whoever stands on a bag, before the bag
 		var d := (_off + _at(tk) * _scale).distance_to(p)
 		var r: float = maxf(sq.x * _scale * 0.5 * _span(tk), 14 * K.S)  # a finger's room on a small token
 		if d <= r and d < bd:
