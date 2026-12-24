@@ -31,7 +31,7 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Wild Companion: Find Familiar for a slot or a Wild Shape | | p. 43 | The words only | | **missing** |
 | Wild Resurgence: a slot for a Wild Shape; a Wild Shape for a level 1 slot | | p. 43 | The words only | | **missing** |
 | Elemental Fury, asked at 7 | | p. 43 | `core/maker.gd FURY` | druid_fighter_monk | **fixed** |
-| Primal Strike: 1d8 once a turn, a weapon's hit or a beast's; 2d8 at 15 | | p. 43 | `core/class_play.gd primal_strike`, `ui/sheet.gd _turn_rider` | druid_fighter_monk | **fixed** |
+| Primal Strike: 1d8 once a turn, a weapon's hit or a beast's, its type asked; 2d8 at 15 | | p. 43 | `core/class_play.gd primal_strike`, `ui/sheet.gd _turn_rider` | druid_fighter_monk | **fixed** |
 | Potent Spellcasting: WIS on a druid cantrip; 300 ft farther at 15 | | p. 43 | `core/class_play.gd potent`, `far` | druid_fighter_monk | **fixed** |
 | Beast Spells at 18 | p. 21 | p. 43 | `core/effects.gd _beast_spell` | srd_fixes | right |
 | Archdruid: 2014 endless Wild Shape, no V, S or cheap M | p. 21 | | `core/play.gd wild_left`, `core/materials.gd` | srd_druid, materials | right |

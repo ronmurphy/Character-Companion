@@ -78,7 +78,7 @@ made from the books by `tools/srd_classes.py`.
 | Sear Undead: WIS d8s radiant to those who fail | | p. 37 | Built 2026-12-24: one roll, for each that fails; it doesn't end the turning | channel | **fixed** |
 | Divine Spark: 1d8 + WIS (2, 3, 4 dice at 7, 13, 18), heal or a CON save | | p. 37 | Built 2026-12-24: an ally or a foe, half on a made save | channel | **fixed** |
 | Blessed Strikes: Divine Strike or Potent Spellcasting | | p. 38 | `core/maker.gd BLESSED`, asked at 7 | class_play | **fixed** |
-| Divine Strike: 1d8 once a turn, 2d8 at 14 | p. 17 (Life, 8) | p. 38 | `core/class_play.gd divine_strike`, `ui/sheet.gd _turn_rider` | class_play | **fixed** |
+| Divine Strike: 1d8 once a turn, 2d8 at 14; 2024 radiant or necrotic, asked | p. 17 (Life, 8) | p. 38 | `core/class_play.gd divine_strike`, `ui/sheet.gd _turn_rider` | class_play | **fixed** |
 | Potent Spellcasting: WIS on a cleric cantrip's damage | | p. 38 | `core/class_play.gd potent`, `core/engine.gd` | class_play | **fixed** |
 | Improved: temporary HP, twice WIS, to someone within 60 ft | | p. 38 | The words only; the DM's Hurt or heal gives them | | **missing** |
 | Divine Intervention: d100 under the level (2024: a spell of level 5 or lower, free) | p. 17 | p. 38 | The words and the use | | **missing** |

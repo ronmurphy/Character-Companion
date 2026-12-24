@@ -10,7 +10,7 @@ const Bonus := preload("res://core/bonus.gd")
 const Channel := preload("res://core/channel.gd")
 const U := preload("res://core/util.gd")
 const BuildPlan := preload("res://core/build_plan.gd")
-const ALL_OF_THEM := 48
+const ALL_OF_THEM := 58
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -20,6 +20,7 @@ func _run() -> void:
 	_fury()
 	_counters()
 	_beast()
+	await _strike_asks()
 	await _at_the_table()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
@@ -95,7 +96,7 @@ func _fury() -> void:
 		return Rules.compute(c).spells[0].computed
 	ok("Potent Spellcasting: WIS on Produce Flame, not with Primal Strike", wis > 0 and int(get.call(q).damage.bonus) == wis and int(get.call(w).damage.bonus) == 0, [wis, get.call(q).damage, get.call(w).damage])
 	var sword := {"name": "Scimitar", "kind": "weapon"}
-	ok("Primal Strike: 1d8 thunder on a weapon's hit, not a spell's or a fist's", ClassPlay.primal_strike(w, sword) == {"dice": "1d8", "type": "thunder"} and ClassPlay.primal_strike(w, {"kind": "spell"}) == {} and ClassPlay.primal_strike(w, {"kind": "unarmed"}) == {})
+	ok("Primal Strike: 1d8 thunder on a weapon's hit, not a spell's or a fist's", ClassPlay.primal_strike(w, sword) == {"dice": "1d8", "type": "thunder", "picks": ["thunder", "cold", "fire", "lightning"]} and ClassPlay.primal_strike(w, {"kind": "spell"}) == {} and ClassPlay.primal_strike(w, {"kind": "unarmed"}) == {})
 	ok("…not with Potent Spellcasting", ClassPlay.primal_strike(q, sword) == {})
 	var w15 := hero("Druid", 15, [], "2024", {"features": feats(["Elemental Fury", "Primal Order: Warden"])})
 	var m15 := hero("Druid", 15, [], "2024", {"features": feats(["Elemental Fury", "Primal Order: Magician"])})
@@ -141,6 +142,66 @@ func _beast() -> void:
 	ok("a hurt druid, a fresh bear: not hurt", own[0] > 0 and Channel.hurt_of(d) == [0, 0], [own, Channel.hurt_of(d)])
 	d.state["tempHp"] = 10
 	ok("the bear at 10 of 34: 7 more to its half", Channel.hurt_of(d) == [7, 1], Channel.hurt_of(d))
+
+# "Choose when you hit": the type is asked, the last pick lit; closed, the strike waits for a later hit.
+func _strike_asks() -> void:
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	var c := hero("Druid", 8, [], "2024", {"features": feats(["Elemental Fury: Primal Strike"])})
+	table_of(net, c)
+	net.lock_off = true
+	var sh = load("res://ui/sheet.gd").new().setup(c)
+	root.add_child(sh)
+	await _frames()
+	var staff := {"name": "Quarterstaff", "kind": "weapon", "toHit": 5, "damage": "1d8+3 Bludgeoning"}
+	var got := []
+	var hit := func(crit := false):
+		got.clear()
+		got.append(await sh._rider_roll(staff, crit, ""))
+	var chips := func() -> Array: return ["Thunder", "Cold", "Fire", "Lightning"].filter(func(n): return _label(n) != null)
+	hit.call()
+	await _frames()
+	ok("Primal Strike asks which type, before anything is rolled", _label("Primal Strike · which type?") != null and chips.call().size() == 4 and got.is_empty(), chips.call())
+	tap(_up(_label("Fire")))
+	await _frames(12)
+	ok("…Fire: the DM gets it as fire", got.size() == 1 and str(got[0].lines).contains("Primal Strike: 1d8") and str(got[0].lines).contains(" fire") and got[0].parts.size() == 1 and got[0].parts[0].type == "fire" and int(got[0].add) == int(got[0].parts[0].n), got)
+	hit.call()
+	await _frames(12)
+	ok("the next, before the DM's word: not asked again, fire if that one missed", _label("Primal Strike · which type?") == null and int(got[0].add) == 0 and str(got[0].lines).contains(" fire, if your last attack missed"), got)
+	net._log_merge({"id": "ps1", "k": "hit", "from": "Quarterstaff (Eri)", "to": "Goblin", "by_dev": net.device_id(), "miss": false, "down": false, "undone": false, "taken": 6, "dmg": 6})
+	hit.call()
+	await _frames(12)
+	ok("…it hit: neither asked nor rolled again this turn", _label("Primal Strike · which type?") == null and not str(got[0].lines).contains("Primal Strike"), got)
+	net.fight.round = 7
+	hit.call(true)
+	await _frames()
+	var lit = _up(_label("Fire"))
+	ok("the next turn: the last pick first", lit != null and lit.get_index() == 0 and _label_with("2d8 more") != null, lit)
+	var asked := _label("Primal Strike · which type?")
+	while asked.get_parent() != null and not asked.is_in_group("cc_popup"):
+		asked = asked.get_parent()
+	asked.queue_free()
+	await _frames(12)
+	ok("…closed: kept for a later hit, nothing rolled", got.size() == 1 and int(got[0].add) == 0 and str(got[0].lines).contains("Primal Strike: kept for a later hit"), got)
+	hit.call()
+	await _frames()
+	ok("…and that one asks", _label("Primal Strike · which type?") != null)
+	tap(_up(_label("Cold")))
+	await _frames(12)
+	ok("…Cold this time", got[0].parts.size() == 1 and got[0].parts[0].type == "cold" and str(c.state.strikeLast["Primal Strike"]) == "cold", got)
+	# A cleric's Divine Strike: 2024 radiant or necrotic; 2014 only when the domain offers a choice.
+	var ds := func(y: String, words: String) -> Dictionary:
+		var f: Array = [{"name": "Divine Strike", "kind": "class", "description": words}] if y == "2014" else feats(["Blessed Strikes: Divine Strike"])
+		return ClassPlay.divine_strike(hero("Cleric", 8, [], y, {"features": f}), staff)
+	ok("2024 Divine Strike: radiant or necrotic", ds.call("2024", "").get("picks") == ["radiant", "necrotic"])
+	ok("2014: Life's radiant isn't a choice; a domain with three types is", not ds.call("2014", "an extra 1d8 radiant damage to the target.").has("picks") \
+		and ds.call("2014", "an extra 1d8 cold, fire, or lightning damage (your choice) to the target. At 14th, 2d8 radiant.").get("picks") == ["cold", "fire", "lightning"], ds.call("2014", "an extra 1d8 cold, fire, or lightning damage (your choice) to the target."))
+	net.lock_off = false
+	net.fight = {}
+	net.role = ""
+	net.combat_log = []
+	sh.queue_free()
+	await _frames()
 
 func _at_the_table() -> void:
 	var net: Node = load("res://core/table_net.gd").new()

@@ -3214,6 +3214,9 @@ func _sneak_roll(a: Dictionary, crit: bool, mode: String, out: Dictionary, net, 
 # Frenzy), doubled on a critical hit: d {dice, type}. In a fight on this player's own turn only (not on an
 # opportunity attack), and once: when the DM's device hasn't said how the last swing went, rolled "if that
 # one missed" and not counted. Outside a fight there are no turns to count.
+# d.picks: a choice of type ("choose when you hit"), asked as Chromatic Orb's is, the last pick lit
+# (state.strikeLast, by the feature's name). Closed: kept for a later hit this turn. Not asked again for one
+# that may not count.
 var _rider_used := {}  # name: as _sneak
 
 func _turn_rider(a: Dictionary, crit: bool, out: Dictionary, net, name: String, d: Dictionary, own: String) -> void:
@@ -3223,16 +3226,30 @@ func _turn_rider(a: Dictionary, crit: bool, out: Dictionary, net, name: String, 
 	var used := _once_used(_rider_used.get(name, {}), turn, net)
 	if used == "yes":
 		return
+	var typ := str(d.type)
+	if d.get("picks") is Array:
+		var st: Dictionary = Play._state(ch)
+		var kept: Dictionary = st.strikeLast if st.get("strikeLast") is Dictionary else {}
+		if str(kept.get(name, "")) in d.picks:
+			typ = str(kept[name])
+		if used != "ask":
+			typ = await _ask_type(name, d.picks, typ, {}, "which type?", "%s more, once on your turn. Close this to keep it for a later hit." % (crit_dice(str(d.dice)) if crit else str(d.dice)))
+			if typ == "":
+				out.lines.append(["%s: kept for a later hit" % name, t.text2])
+				return
+			kept[name] = typ
+			Play._state(ch)["strikeLast"] = kept
+			_changed_quiet()
 	var r: Array = await _roll_text_real(crit_dice(str(d.dice)) if crit else str(d.dice), "%s (%s)" % [name, a.name])
 	if r.is_empty():
 		return
-	var said := "%s: %s%s" % [name, r[0], (" " + str(d.type)) if str(d.type) != "" else ""]
+	var said := "%s: %s%s" % [name, r[0], (" " + typ) if typ != "" else ""]
 	if used == "ask":
 		out.lines.append([said + ", if your last attack missed (once a turn)", t.text2])
 		out.maybe += int(r[1])
 		return
 	out.lines.append([said, t.accent])
-	_rider_add(out, int(r[1]), str(d.type), own)
+	_rider_add(out, int(r[1]), typ, own)
 	if turn != "":
 		_rider_used[name] = {"turn": turn, "from": "%s (%s)" % [str(a.name), str(U.dg(ch, "identity").get("name", ""))], "seen": _smite_seen(net)}
 

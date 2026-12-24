@@ -37,28 +37,31 @@ static func blessed(ch: Dictionary) -> String:
 		return "potent" if not _named(ch, "Thaumaturge").is_empty() else "strike"
 	return ""
 
-# Divine Strike on this attack's hit: {dice, type}, or {}. 2014 "when you hit a creature with a weapon attack"
+# Divine Strike on this attack's hit: {dice, type, picks (the types to choose from, when there's a choice)}, or {}. 2014 "when you hit a creature with a weapon attack"
 # (an unarmed strike is one); 2024 "with an attack roll using a weapon". Its type: the feature's own words
-# (another domain's, from an import), else radiant; 2024 lets you choose necrotic, the app rolls radiant.
+# (another domain's, from an import), else radiant; 2024 "Necrotic or Radiant damage (your choice)".
 static func divine_strike(ch: Dictionary, a: Dictionary) -> Dictionary:
 	var kind := str(a.get("kind", ""))
 	if ch.is_empty() or not (kind == "weapon" or (kind == "unarmed" and not Edition.is_2024(ch))) or blessed(ch) != "strike":
 		return {}
-	var typ := "radiant"
+	var types := ["radiant", "necrotic"]
 	if not Edition.is_2024(ch):
-		typ = _strike_type(str(_named(ch, "Divine Strike").get("description", "")), str(U.orv(a.get("type"), "")))
-	return {"dice": "2d8" if Effects.class_level(ch, "Cleric") >= 14 else "1d8", "type": typ}
+		types = _strike_types(str(_named(ch, "Divine Strike").get("description", "")), str(U.orv(a.get("type"), "")))
+	return {"dice": "2d8" if Effects.class_level(ch, "Cleric") >= 14 else "1d8", "type": types[0]}.merged({"picks": types} if types.size() > 1 else {})
 
-# The type in the feature's own words, from "1d8" to the end of that sentence: the first one named (some domains
+# The types in the feature's own words, from "1d8" to the end of that sentence: each one named (some domains
 # offer a choice), or the weapon's own when it's "the same type". Life's is radiant.
-static func _strike_type(words: String, own: String) -> String:
+static func _strike_types(words: String, own: String) -> Array:
 	var m := RegEx.create_from_string("(?i)1d8([^.]*)").search(words)
 	var said := m.get_string(1).to_lower() if m != null else ""
 	if said.contains("same type"):
 		var w := RegEx.create_from_string("[a-z]+").search(own.to_lower())
-		return w.get_string() if w != null else "radiant"
-	var found := RegEx.create_from_string("\\b(%s)\\b" % "|".join(load("res://core/fill_in.gd").DAMAGE)).search(said)
-	return found.get_string(1) if found != null else "radiant"
+		return [w.get_string() if w != null else "radiant"]
+	var named := []
+	for f in RegEx.create_from_string("\\b(%s)\\b" % "|".join(load("res://core/fill_in.gd").DAMAGE)).search_all(said):
+		if not f.get_string(1) in named:
+			named.append(f.get_string(1))
+	return named if named.size() else ["radiant"]
 
 # Potent Spellcasting: "Add your Wisdom modifier to the damage you deal with any Cleric cantrip" (SRD 5.2; 2014's
 # domains have the same words), "any Druid cantrip" for a 2024 druid's. Is this spell one: a cantrip of that
@@ -94,12 +97,12 @@ static func fury(ch: Dictionary) -> String:
 
 # Primal Strike: "Once on each of your turns when you hit a creature with an attack roll using a weapon or a Beast
 # form's attack in Wild Shape, you can cause the target to take an extra 1d8 Cold, Fire, Lightning, or Thunder
-# damage (choose when you hit)", 2d8 at 15. The app rolls thunder: the fewest monsters resist it (6 of SRD 5.2's
-# 342; lightning 30, cold 47, fire 56). {dice, type}, or {}.
+# damage (choose when you hit)", 2d8 at 15. Asked on the hit (ui/sheet.gd _turn_rider), thunder lit the first
+# time: the fewest monsters resist it (6 of SRD 5.2's 342; lightning 30, cold 47, fire 56). As divine_strike, or {}.
 static func primal_strike(ch: Dictionary, a: Dictionary) -> Dictionary:
 	if ch.is_empty() or str(a.get("kind", "")) != "weapon" or fury(ch) != "strike":
 		return {}
-	return {"dice": "2d8" if Effects.class_level(ch, "Druid") >= 15 else "1d8", "type": "thunder"}
+	return {"dice": "2d8" if Effects.class_level(ch, "Druid") >= 15 else "1d8", "type": "thunder", "picks": ["thunder", "cold", "fire", "lightning"]}
 
 # Improved Elemental Fury (15), Potent Spellcasting: "When you cast a Druid cantrip with a range of 10 feet or
 # greater, the spell's range increases by 300 feet." The feet more.
