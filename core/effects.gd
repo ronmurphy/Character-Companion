@@ -26,6 +26,11 @@ const TOGGLES := {
 	# 2024's Sorcerer (SRD 5.2): the DC and the advantage are core/engine.gd's (sorcerer_spell).
 	"Innate Sorcery": {"uses": "Innate Sorcery", "rounds": 10, "icon": "effect",
 		"text": "Your Sorcerer spells: +1 to their save DC, and advantage on their attack rolls. Lasts 1 minute: in a fight the app ends it after 10 rounds; outside one, switch it off yourself."},
+	# A 2024 goliath's and dragonborn's, from character level 5 (SRD 5.2): the speeds are core/engine.gd's.
+	"Large Form": {"uses": "Large Form", "adv": [["check", "str"]], "rounds": 100, "icon": "effect",
+		"text": "You're Large: advantage on Strength checks, and 10 ft more speed. Lasts 10 minutes: in a fight the app ends it after 100 rounds; outside one, switch it off yourself."},
+	"Draconic Flight": {"uses": "Draconic Flight", "rounds": 100, "icon": "effect",
+		"text": "Spectral wings: a fly speed equal to your speed. Lasts 10 minutes, or until you're Incapacitated: in a fight the app ends it after 100 rounds; outside one, switch it off yourself."},
 }
 # Passives: if … then … by themselves. once: "long" (once per long rest).
 const PASSIVES := {
@@ -185,6 +190,9 @@ static func prune(ch: Dictionary, fight_id: String, round: int, my_turn := false
 			at[n] = {"fight": fight_id, "round": round}
 			continue
 		var lasts := int(TOGGLES.get(n, {}).get("rounds", 0)) + (0 if my_turn else 1)
+		if str(c.fight) != fight_id and lasts > 11:
+			at[n] = {"fight": fight_id, "round": round}  # 10 minutes outlast a fight: into this one with it (core/clock.gd ends it)
+			continue
 		if str(c.fight) != fight_id or round - int(U.num(c.get("round"))) >= lasts:
 			gone.append(n)
 	for n in gone:

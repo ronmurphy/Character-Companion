@@ -414,6 +414,14 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 				v.add_child(said)
 			v.move_child(row, -1)
 			var why := "%s (%s)" % [str(r.name), str(r.get("who", ""))]
+			if dc <= 0 and str(r.get("save", "")) == "":  # no save: a goliath's Storm's Thunder
+				row.add_child(_button(t, "It takes %d" % n, "", t.danger, func():
+					if net != null:
+						net.hurt_token(str(r.get("target_id", "")), n, why, typ)
+					done.call("%s takes %d %s" % [str(r.get("target", "")), n, typ])))
+				row.add_child(_button(t, "Not this time", "", t.text2, func(): done.call("Not allowed this time")))
+				_react_show(t, v, holder)
+				return
 			var dm_call := func(is_saved: bool) -> String:
 				return "" if saved == null or saved == is_saved else " (the DM's call: it rolled %s)" % ("a save" if saved else "a fail")
 			row.add_child(_button(t, "Failed: %d" % n, "", t.danger, func():
@@ -440,6 +448,9 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 			row.add_child(_button(t, "Not this time", "", t.text2, func(): done.call("Not allowed this time")))
 		_:
 			row.add_child(_button(t, "Got it", "", t.accent, func(): done.call("Seen by the DM")))
+	_react_show(t, v, holder)
+
+static func _react_show(t: Dictionary, v: Control, holder: Control) -> void:
 	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": t.accent, "bw": 2.0, "shadow": true}, v, [14, 12, 14, 12])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	holder.add_child(card)
@@ -903,6 +914,8 @@ static func _mast_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, hold
 			_topple(tree, t, net, s, holder, m, up)
 		"Push":
 			_mast_push(net, s, m, up)
+		"Tumble":
+			_tumble(net, s, m, up)
 
 # Topple: the creature's CON save, rolled once for this hit on the DM's device, and Prone on a failed one
 # (it's left alone if it was Prone already).
@@ -943,6 +956,24 @@ static func _topple(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 	var said := "falls prone" if fell else "stays up"
 	s.mast_line = "Topple: CON save %d vs DC %d: %s%s" % [tot, int(m.dc), said, " (your call)" if m.has("dm") else ""]
 	s.mast_said = "Topple: " + said
+
+# A goliath's Hill's Tumble (core/gifts.gd): "you can give that target the Prone condition", "a Large or smaller
+# creature", no save (SRD 5.2). Off again when the DM undoes it, unless it was Prone already.
+static func _tumble(net, s: Dictionary, m: Dictionary, up: bool) -> void:
+	var tk: Dictionary = net.table_token(str(s.id))
+	var big: bool = not tk.is_empty() and Monsters.squares(Monsters.token_size(tk)) > 2
+	var immune: bool = "Prone" in _immune_to(Monsters.of(tk))
+	var fell: bool = up and not big and not immune
+	if fell != (m.get("fell", false) == true):
+		m["fell"] = fell
+		if net.in_fight():
+			if fell:
+				m["put"] = not (Fight.entry(net.fight, str(s.id)).get("conds", []) as Array).any(func(c): return c is Dictionary and str(c.get("n", "")) == "Prone")
+			if m.get("put", false):
+				net.fight_op({"op": "cond", "id": str(s.id), "n": "Prone", "on": fell, "left": -1})
+	if up:
+		s.mast_line = "It falls prone" if fell else ("It's too big to knock over (Large or smaller)" if big else "It can't be knocked prone")
+		s.mast_said = s.mast_line
 
 # Push: up to 10 ft straight away from the attacker, on every map; back where it stood when the DM
 # changes the call.

@@ -97,6 +97,12 @@ func _boons() -> void:
 			ok("%s raises %s" % [f.name, " or ".join(own.get(f.name, ["any score"]))], str(f.asi["from"]) == str(own.get(f.name, "any")) and int(f.asi.max) == 30, f.asi)
 			ok("…and says so", str(f.text).contains("one ability score of your choice") != own.has(f.name))
 
+	var seer := _make("2024", "Fighter", {"level": 19})
+	var far := func() -> Array: return Rules.compute(seer).senses.filter(func(x): return x.name == "Truesight").map(func(x): return int(x.value))
+	ok("no Truesight without its boon", far.call() == [], far.call())
+	seer.features.append({"name": "Boon of Truesight", "kind": "feat"})
+	ok("the Boon of Truesight: 60 feet", far.call() == [60], far.call())
+
 # 2024, page 86: "You gain Heroic Inspiration whenever you finish a Long Rest."
 func _resourceful() -> void:
 	var h := _make("2024", "Fighter", {"species": "Human", "background": "Soldier"})

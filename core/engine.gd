@@ -550,6 +550,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 			for m in x.find("bonus", "speed") + x.find("bonus", "speed-walking"):
 				if _speed_on(ch, m, armor, shield):
 					v += x.mval(m)
+			if Effects.is_on(ch, "Large Form"):  # a 2024 goliath's: "your Speed increases by 10 feet"
+				v += 10.0
 		for m in x.find("set", "innate-speed-" + SPEED_SET[k]):
 			v = maxf(v, walk if str(m.get("value")) == "walk" else U.num(m.get("value")))  # "walk": your walking speed
 		if k == "walk":
@@ -559,6 +561,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 			if x.has("multiply", "speed-walking"):  # Boots of Speed, Haste: doubled (once, however many)
 				v *= 2.0
 			walk = v
+		elif k == "fly" and Effects.is_on(ch, "Draconic Flight"):  # a 2024 dragonborn's: "a Fly Speed equal to your Speed"
+			v = maxf(v, walk)
 		v = _exhausted(ch, v)
 		# What you carry (Duet's night list, 2026-12-20: shown on the Gear tab, never applied). The
 		# variant rule (2014's, or D&D Beyond's setting): encumbered −10 ft, heavily −20 ft. Over your
@@ -579,6 +583,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 				adds.append(U.num(m.get("value")))
 			else:
 				v = maxf(v, U.num(m.get("value")))
+		if s == "truesight" and Effects.has_feature(ch, "Boon of Truesight"):
+			v = maxf(v, 60.0)  # 2024's epic boon (SRD 5.2, page 88)
 		for a in adds:  # Goggles of Night: darkvision 60 ft, or 60 ft more if you have it
 			v = v + a if v > 0 else a
 		if v != 0:
@@ -1050,6 +1056,8 @@ static func carrying(ch: Dictionary, strength: int) -> Dictionary:
 	var coin_w := coins / 50.0 if count_coins else 0.0
 	var mult := 1.0
 	var size := str(U.dg(ch, "identity").get("size", "Medium"))
+	if Effects.is_on(ch, "Large Form"):
+		size = "Large"
 	if powerful_build(ch) and size in SIZES:
 		size = SIZES[mini(SIZES.find(size) + 1, SIZES.size() - 1)]
 	match size:

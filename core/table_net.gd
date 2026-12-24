@@ -6055,7 +6055,7 @@ func _buzz_turn() -> void:
 		# Innate Sorcery's minute is up (core/effects.gd prune).
 		var over: Array = Eff.prune(ch, str(fight.get("id", "")), int(fight.get("round", 0)), true)
 		if over.size():
-			say("buff", "%s ends: its minute is up." % " and ".join(over), 6.0)
+			say("buff", "%s ends: its time is up." % " and ".join(over), 6.0)
 		if (tt > 0 and load("res://core/play.gd").give_temp(ch, tt)) or ended.size() or over.size():
 			_saved()
 			if is_inside_tree():

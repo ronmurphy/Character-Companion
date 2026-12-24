@@ -279,6 +279,32 @@ func _run() -> void:
 	ui._bonus_undo()
 	eq("Not used after all: the Dash back", net.my_turn().dash, 0)
 
+	# A 2024 orc's Adrenaline Rush (SRD 5.2): Dash, and temporary hit points equal to the proficiency bonus.
+	var orc: Dictionary = kh.duplicate(true)
+	orc.features = [{"name": "Adrenaline Rush", "description": "You can take the Dash action as a Bonus Action."}]
+	orc.resources = [{"name": "Adrenaline Rush", "max": 3, "used": 0, "reset": "short", "activation": "1 bonus action"}]
+	orc.state["tempHp"] = 0
+	var pb: int = load("res://core/engine.gd").compute(orc).profBonus
+	s = await setup(orc)
+	net = s[0]
+	ui = s[1]
+	await ui._bonus_do(opt(orc, "move"), "Dash")
+	eq("Adrenaline Rush: Dash, its temporary HP, one use", [net.my_turn().dash, int(orc.state.tempHp), Bonus.left_of(orc, "res:0")], [1, pb, 2])
+	ui._bonus_undo()
+	eq("Not used after all: all three back", [net.my_turn().dash, int(orc.state.tempHp), Bonus.left_of(orc, "res:0")], [0, 0, 3])
+
+	# A 2024 goliath's Large Form, from the row: on, one use, and back.
+	var gol: Dictionary = kh.duplicate(true)
+	gol.features = [{"name": "Large Form", "description": "x"}]
+	gol.resources = [{"name": "Large Form", "max": 1, "used": 0, "reset": "long", "activation": "1 bonus action"}]
+	s = await setup(gol)
+	net = s[0]
+	ui = s[1]
+	await ui._bonus_do(opt(gol, "form"), "Start")
+	eq("Large Form: on, its use spent, the bonus action marked", [Effects.is_on(gol, "Large Form"), Bonus.left_of(gol, "res:0"), net.my_turn().bonus], [true, 0, true])
+	ui._bonus_undo()
+	eq("Not used after all: off, its use back", [Effects.is_on(gol, "Large Form"), Bonus.left_of(gol, "res:0")], [false, 1])
+
 	# The off-hand attack (2026-12-11): Attack first, then pick the other light weapon; its roll is the
 	# bonus action, not one more attack of the Action.
 	var tw: Dictionary = kh.duplicate(true)

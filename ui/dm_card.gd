@@ -2247,6 +2247,9 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		ex.adv_more.append("Ambusher: it surprised %s" % who)
 	if has.call("Assassinate") and not fe.is_empty() and mv.is_turn_of(tk) and int(net.fight.get("round", 0)) == 1 and not Fight.had_turn(net.fight, fe):
 		ex.adv_more.append("Assassinate: %s hasn't had a turn yet" % who)
+	# 2014's mimic: "advantage on attack rolls against any creature grappled by it".
+	if has.call("Grappler") and not fe.is_empty() and str(load("res://core/reminders.gd").grip(net, fe).get("by_id", "")) == str(tk.get("id", "-")):
+		ex.adv_more.append("Grappler: it's holding %s" % who)
 	var bench: Dictionary = mv._bench()
 	var pack: bool = (st.get("traits", []) as Array).any(func(x): return x is Dictionary and str(x.get("name", "")) == "Pack Tactics")
 	for i in toks.size():

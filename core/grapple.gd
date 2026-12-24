@@ -20,6 +20,8 @@ static func size_rank(s: String) -> int:
 # (the sheet doesn't say, or no target), so the player is told to check.
 static func size_ok(ch: Dictionary, tk: Dictionary) -> int:
 	var mine := size_rank(str(U.dg(ch, "identity").get("size", "")))
+	if "Large Form" in U.ag(U.dg(ch, "state"), "effects"):
+		mine = 3  # a 2024 goliath's (core/effects.gd): Large while it's on
 	if mine < 0 or tk.is_empty():
 		return -1
 	var theirs := size_rank(Monsters.token_size(tk))

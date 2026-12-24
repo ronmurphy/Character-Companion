@@ -10,6 +10,7 @@ extends RefCounted
 const Fight := preload("res://core/fight.gd")
 const Play := preload("res://core/play.gd")
 const Grapple := preload("res://core/grapple.gd")
+const Gifts := preload("res://core/gifts.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Walls := preload("res://core/walls.gd")
 const PREFS := "user://app.cfg"
@@ -91,7 +92,10 @@ static func holds(net, e: Dictionary, hide := {}) -> Array:
 		var mine := Grapple.size_rank(Monsters.token_size(net.table_token(str(e.id)))) if not net.table_token(str(e.id)).is_empty() else -1
 		var its := Grapple.size_rank(Monsters.token_size(net.table_token(id))) if not net.table_token(id).is_empty() else -1
 		var tiny: bool = its == 0 and year_of(net, e) == "2024"
-		out.append({"id": id, "name": "something" if hide.has(id) else short_name(str(x.get("name", "?"))), "light": tiny or (mine >= 0 and its >= 0 and mine - its >= 2),
+		# 2024's Grappler, Fast Wrestler: "You don't have to spend extra movement to move a creature Grappled by
+		# you if the creature is your size or smaller" (SRD 5.2).
+		var fast: bool = mine >= 0 and its >= 0 and its <= mine and str(e.get("dev", "")) != "" and year_of(net, e) == "2024" and Gifts.grappler(net._rules_sheet(str(e.dev)))
+		out.append({"id": id, "name": "something" if hide.has(id) else short_name(str(x.get("name", "?"))), "light": tiny or fast or (mine >= 0 and its >= 0 and mine - its >= 2),
 			"by": short_name(str(e.get("name", "?")))}.merged(g))
 	return out
 

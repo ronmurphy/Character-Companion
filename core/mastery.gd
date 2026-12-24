@@ -159,8 +159,8 @@ static func sent(ch: Dictionary, a: Dictionary) -> Dictionary:
 
 # The same from a message: only what it may be.
 static func clean(m) -> Dictionary:
-	if not (m is Dictionary) or not (str(m.get("p", "")) in ["Graze", "Push", "Sap", "Slow", "Topple", "Vex"]):
-		return {}
+	if not (m is Dictionary) or not (str(m.get("p", "")) in ["Graze", "Push", "Sap", "Slow", "Topple", "Vex", "Tumble"]):
+		return {}  # (Tumble: a goliath's Hill's Tumble, core/gifts.gd)
 	return {"p": str(m.p), "mod": clampi(int(U.num(m.get("mod"))), -5, 10), "dc": clampi(int(U.num(m.get("dc"))), 1, 30)}
 
 # Graze's damage on a miss, 0 for none.

@@ -77,6 +77,7 @@ static func _go_down(ch: Dictionary) -> void:
 		st["downRage"] = true
 	else:
 		st.erase("downRage")
+	Effects.set_on(ch, "Draconic Flight", false)  # a 2024 dragonborn's wings, with Incapacitated
 	# Wild Shape ends too (2014 "drop to 0 hit points", 2024 Unconscious: _shape_ends), kept as this
 	# drop's for never_down, as Rage is.
 	var sh := _shape_ends(ch, "Unconscious")
@@ -1880,6 +1881,8 @@ static func set_condition(ch: Dictionary, name: String, on: bool, undo := false)
 	if on:
 		Effects.rage_cond(ch, name, name in INCAPACITATING)  # 2014 Unconscious, 2024 Incapacitated: Rage ends
 		_shape_ends(ch, name)  # and Wild Shape, by the same steps
+		if name in INCAPACITATING:
+			Effects.set_on(ch, "Draconic Flight", false)  # "or have the Incapacitated condition" (SRD 5.2)
 	if on and name in INCAPACITATING:
 		return end_concentration(ch)
 	return ""

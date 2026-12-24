@@ -36,3 +36,10 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **2024 Primal Knowledge:** while raging, the five skills are Strength checks when that's the better of the two
   (a Rage gives Strength checks advantage, counted as +3). Passive Perception stays as it was.
 - **2024 Circle of the Land:** a druid made in the app has the temperate land, so Nature's Ward resists lightning.
+- **A feat that needs a score, both years:** the score as it stands now counts, worn items too, for taking the feat
+  and for using it. 2014 page 75 says it for losing it: with Strength brought under 13, "you can't benefit from the
+  Grappler feat until your Strength is restored". (Multiclassing is the other way: a character's own scores only.)
+- **2024 Savage Attacker:** "use either roll": the app keeps the better one. A swing that turns out to miss doesn't
+  use up the turn's one.
+- **2024 goliath's gifts on a critical hit:** Fire's Burn and Frost's Chill are part of the attack's damage dice, so
+  they're doubled, as Sneak Attack and Divine Smite are.

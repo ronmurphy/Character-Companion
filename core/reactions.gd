@@ -35,6 +35,9 @@ const KNOWN := {
 	"Defensive Duelist": {"effect": "tell", "why": "proficiency bonus to AC against this attack"},
 	"Slow Fall": {"effect": "skip"},
 	"Stone's Endurance": {"effect": "reduce", "roll": "1d12", "plus": "con"},
+	# A goliath's (SRD 5.2): "When you take damage from a creature within 60 feet of you, you can take a
+	# Reaction to deal 1d8 Thunder damage to that creature": no save.
+	"Storm's Thunder": {"effect": "rebuke", "dice": "1d8", "type": "thunder", "save": ""},
 }
 # Reactions that aren't about being hit: never on the hit card (the DM's call for a roll and
 # Reactions button cover them, the user, 2026-12-07).
@@ -129,7 +132,7 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 		if name == "Deflect Attacks" and U.ag(ch, "features").any(func(x): return x is Dictionary and str(x.get("name", "")) == "Deflect Energy"):
 			k = k.duplicate()
 			k.erase("types")  # Deflect Energy: any damage type
-		if k.get("effect", "") in ["skip", "rebuke"] and name != "Wrath of the Storm" or not _type_ok(k, dmg_type):
+		if k.get("effect", "") in ["skip", "rebuke"] and not (name in ["Wrath of the Storm", "Storm's Thunder"]) or not _type_ok(k, dmg_type):
 			continue
 		# A ranged weapon attack only (2014 Deflect Missiles): not a melee one. Unknown kind: offered.
 		if k.get("ranged", false) and str(h.get("kind", "")) == "melee":
@@ -211,8 +214,12 @@ static func use(ch: Dictionary, r: Dictionary, hit: Dictionary) -> Dictionary:
 					dc = maxi(dc, int(U.num(sc.get("dc"))))
 			if dc <= 0:
 				dc = 13  # no spellcasting class (a feature): the DM can correct it
+			if str(r.save) == "":
+				dc = 0  # it just lands (Storm's Thunder)
 			out.merge({"dmg": int(roll.total), "type": r.type, "dc": dc, "save": r.save, "dice": str(roll.text), "target": str(hit.get("from", "")), "target_id": str(hit.get("from_id", ""))})
 			out.lines = ["→ %s · DC %d %s save" % [hit.get("from", "the attacker"), dc, r.save], "%d %s · %s · half on a save" % [int(roll.total), r.type, roll.text]]
+			if dc == 0:
+				out.lines = ["→ %s · no save" % hit.get("from", "the attacker"), "%d %s · %s" % [int(roll.total), r.type, roll.text]]
 		"shield":
 			var ac := int(c.armorClass.total) - (5 if ItemPlay.shielded(ch) else 0)  # one up already: its +5 isn't the base
 			var roll := int(hit.get("roll", 0))
