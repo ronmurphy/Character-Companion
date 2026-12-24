@@ -27,6 +27,8 @@ const ItemPlay := preload("res://core/item_play.gd")
 const ItemSpells := preload("res://core/item_spells.gd")
 const Effects := preload("res://core/effects.gd")
 const HealTo := preload("res://core/heal_to.gd")
+const Channel := preload("res://core/channel.gd")
+const ClassPlay := preload("res://core/class_play.gd")
 const Clock := preload("res://core/clock.gd")
 const PREFS := "user://app.cfg"
 const DmDock := preload("res://ui/dm_dock.gd")
@@ -582,7 +584,7 @@ func _marks(e: Dictionary) -> Array:
 		elif n == "Beacon of Hope":  # on a creature (core/table_net.gd send_buff_token)
 			out.append({"key": "effect", "n": n, "more": "Beacon of Hope: advantage on Wisdom saves, and any healing gives the most it can", "left": int(c.get("left", -1)), "tone": "help"})
 		else:
-			out.append({"key": n if Icons.ICONS.has(n) else "effect", "n": n, "left": int(c.get("left", -1)),
+			out.append({"key": n if Icons.ICONS.has(n) else ("Frightened" if n == Channel.TURNED else "effect"), "n": n, "left": int(c.get("left", -1)),
 				"tone": "danger" if n in Play.INCAPACITATING else ("charm" if n == "Charmed" else "warn")})
 	if int(e.get("exh", 0)) > 0:
 		out.append({"key": "exhaustion", "n": "Exhaustion %d" % int(e.exh), "badge": str(int(e.exh)), "tone": "warn"})
@@ -592,7 +594,8 @@ func _marks(e: Dictionary) -> Array:
 		var w := Fight.mast_word(m)
 		if not (w in had):
 			had.append(w)
-			out.append({"key": w.get_slice(" ", 0), "n": w, "tone": "warn"})
+			var k := w.get_slice(" ", 0)  # (Brutal Strike's three: the mastery's mark that means nearly the same)
+			out.append({"key": {"Hamstrung": "Slowed", "Staggered": "Sapped", "Sundered": "Vexed"}.get(k, k), "n": w, "tone": "warn"})
 	# The Help action on them (core/fight.gd help_add): a foe distracted, an ally's check.
 	for h in e.get("help", []) if e.get("help") is Array else []:
 		out.append({"key": "Help", "n": "%s's Help" % str(h.get("name", "?")), "more": "%s distracts it: the next attack on it has advantage" % str(h.get("name", "?")), "tone": "warn"})
@@ -1838,6 +1841,25 @@ func _turn_kit() -> Dictionary:
 		_kit_for = id
 	return _kit
 
+# Brutal Strike on the turn's bar while Reckless Attack is on (core/class_play.gd brutal_now): a tap makes the
+# next Strength attack the brutal one (ui/sheet.gd _hit_roll), another takes it back. It glows until this
+# turn's first attack, so it isn't forgotten. null when it isn't offered.
+func _brutal_chip(tu: Dictionary, short := false) -> Control:
+	var now := ClassPlay.brutal_now(ch, tu)
+	if now == "" or Play.cant_act(ch) != "":
+		return null
+	var on: bool = now == "on"
+	var c := _chip(("Brutal ✓" if on else "Brutal?") if short else ("Brutal Strike: next attack ✓" if on else "Brutal Strike"), func():
+		tu["brutal"] = "" if on else "on"
+		_dirty = true, on, 12.0 if short else 14.0)
+	c.name = "BrutalChip"
+	if not on and int(tu.get("attacks", 0)) == 0:
+		c.ready.connect(func():
+			var tw := c.create_tween().set_loops()
+			tw.tween_property(c, "self_modulate", Color(1.9, 1.7, 1.2), 0.7).set_trans(Tween.TRANS_SINE)
+			tw.tween_property(c, "self_modulate", Color.WHITE, 0.7).set_trans(Tween.TRANS_SINE))
+	return c
+
 # How far the player may still move this turn, in feet, in the mode chosen (walk or fly).
 static func move_left(tu: Dictionary, kit: Dictionary, ch := {}) -> Array:
 	if not ch.is_empty() and Play.speed_zero(ch) != "":
@@ -1845,7 +1867,7 @@ static func move_left(tu: Dictionary, kit: Dictionary, ch := {}) -> Array:
 	var speed := int(kit.get(str(tu.get("mode", "walk")), 0))
 	if speed <= 0:
 		speed = int(kit.get("walk", 30))
-	var allowed := speed * (1 + int(tu.get("dash", 0)))
+	var allowed := speed * (1 + int(tu.get("dash", 0))) + int(tu.get("free_ft", 0))  # (Forceful Blow's: core/table_net.gd free_walk)
 	return [maxi(0, allowed - int(tu.get("moved", 0))), allowed]
 
 var _folded := false  # a phone with the sheet only: the strip folded to one line (tap its title)
@@ -1886,6 +1908,11 @@ func _turn_strip(narrow: bool) -> Control:
 			row.insert(1, rk)
 		for lg in _let_go_chips():
 			row.insert(1, lg)
+		var bf := _brutal_chip(tu, true)
+		if bf != null:
+			row.insert(1, bf)
+		if row.size() > 3:  # a chip more: the name goes, or it lay over the sheet's Ask button
+			title.text = "▴ open"
 		var rf := _reminder_lines(net.my_entry())
 		return _panel(K.HB(10, row) if rf == null else K.VB(6, [K.HB(10, row), rf]), [12, 6, 8, 6])
 	if net.turn_lost():
@@ -1992,6 +2019,13 @@ func _turn_strip(narrow: bool) -> Control:
 		rl.name = "RecklessAsk"
 		v.add_child(rl)
 		v.move_child(rl, 1)
+	# 2024's Brutal Strike (the user's pick A, 2026-12-24, mockups/shots/app/srd-3-options-brutal-strike.jpg).
+	var bc := _brutal_chip(tu)
+	if bc != null:
+		var say := "Your next Strength attack: no advantage, +%s if it hits. Tap again to take it back." if str(tu.get("brutal", "")) == "on" else "Give up advantage on one Strength attack: +%s and an effect if it hits."
+		var bl := K.HB(8, [K.center_v(bc), K.expand(K.center_v(K.L(say % str(ClassPlay.brutal(ch).dice), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))])
+		bl.name = "BrutalRow"
+		v.add_child(bl)
 	# Held, charmed, frightened…: right under the title, all turn.
 	var rl2 := _reminder_lines(net.my_entry())
 	if rl2 != null:
@@ -2322,6 +2356,10 @@ func _action_list() -> void:
 		var hc := _dim("Lay on Hands · %d ›" % LH.left(ch), lay_hands, "action")
 		hc.name = "HandsChip"
 		flow.add_child(hc)
+	if not Channel.pool(ch).is_empty():  # Turn Undead, Divine Spark, Preserve Life: an action, both years
+		var cc := _dim("Channel Divinity · %d ›" % Channel.left(ch), channel, "action")
+		cc.name = "ChannelChip"
+		flow.add_child(cc)
 	flow.add_child(_chip("Use an object ›", _gear_list, false, 14))  # the pack's gear (core/gear_use.gd)
 	# Find Steed's steed (core/steed.gd): its card, to ride it or send it in.
 	if not load("res://core/steed.gd").of(ch).is_empty() and _sheet() != null:
@@ -3817,6 +3855,92 @@ func lay_hands() -> void:
 			"spent_id": str(g.get("id", "")), "log": str(g.get("id", "")) if str(r.to.get("kind", "me")) == "me" else ""})
 	_bonus_saved()
 	_bonus_toast("Lay on Hands", "%s · %d left" % [str(g.line), LH.left(ch)])
+
+# Channel Divinity (core/channel.gd): its window, from the Action list or the sheet (ui/sheet.gd), as Lay on
+# Hands' is. The use is spent once the window's answer goes, and its dice have landed.
+func channel() -> void:
+	var fighting: bool = net != null and net.in_fight() and not net.my_entry().is_empty()
+	if fighting and _blocked("action"):
+		return
+	_close_pop()
+	if Channel.left(ch) <= 0:
+		_bonus_toast("Channel Divinity", "None left: a short rest brings %s back." % ("it" if Bonus.rules(ch) == "2014" else "one use"))
+		return
+	var r: Dictionary = await load("res://ui/channel.gd").ask(get_tree(), t, ch)
+	if r.get("cancel", false) or not is_inside_tree() or (fighting and _blocked("action")):
+		return
+	var at_table: bool = net != null and str(net.role) != ""
+	var who := str(U.dg(ch, "identity").get("name", ""))
+	var rolled := []
+	var undo := {"turn": "action", "n": 1, "ally": ""}
+	match str(r.do):
+		Channel.TURN:
+			if Channel.sear(ch) != "":
+				rolled = await _heal_roll(Channel.sear(ch), "Sear Undead")
+				if rolled.is_empty():
+					return  # tapped away from the dice: nothing spent
+		Channel.SPARK:
+			rolled = await _heal_roll(Channel.spark(ch), Channel.SPARK)
+			if rolled.is_empty():
+				return
+	undo.key = Channel.spend(ch)
+	if str(undo.key) == "":
+		_bonus_toast("Channel Divinity", "Not used: none left.")
+		return
+	var what := str(r.do)
+	var line := ""
+	match what:
+		Channel.TURN:
+			var dice: Array = [load("res://ui/combat_log.gd").roll("Sear Undead", str(rolled[0]))] if rolled.size() else []
+			if at_table and net.dm_here():
+				net.send_attack(Channel.turn_message(ch, who, r.ids, r.out, int(rolled[1]) if rolled.size() else 0, dice))
+				if fighting and Bonus.rules(ch) == "2024":
+					Play._state(ch)["turning"] = str(net.fight.get("id", ""))  # over if you're Incapacitated (core/table_net.gd _turning_watch)
+				line = "The DM's screen rolls each one's WIS save (DC %d)." % Channel.dc(ch)
+				undo.ally = "The DM"
+			else:
+				line = "Each undead within 30 ft: a WIS save, DC %d." % Channel.dc(ch)
+			if rolled.size():
+				line = "Sear Undead: %s radiant to each that fails. %s" % [str(rolled[0]), line]
+		Channel.SPARK:
+			var to: Dictionary = r.to
+			var n := maxi(0, int(rolled[1]))
+			if str(to.kind) != "other":
+				what += " on " + str(to.name) if str(r["as"]) != "heal" else " to " + str(to.name)
+			if str(r["as"]) == "heal":
+				var g: Dictionary = HealTo.give(net, ch, to, n, Channel.SPARK, str(rolled[0]))
+				if at_table and str(g.get("id", "")) != "":
+					net.heal_spent_keep(str(g.id), what, {"pool": str(undo.key), "n": 1}, "action")
+					undo.spent_id = str(g.id)
+				undo.ally = str(to.name)
+				line = "%s · %s" % [str(rolled[0]), str(g.line)]
+			else:
+				line = "%s %s · a CON save, DC %d, for half" % [str(rolled[0]), str(r["as"]), Channel.dc(ch)]
+				if at_table and str(to.kind) == "token" and net.dm_here():
+					net.send_attack(Channel.spark_message(ch, who, to, n, str(r["as"]), [load("res://ui/combat_log.gd").roll("damage", str(rolled[0]))]))
+					undo.ally = "The DM"
+		Channel.LIFE:
+			var said := []
+			for x in r.give:
+				var tg: Dictionary = (x[0] as Dictionary).merged({"to_half": true})
+				var g: Dictionary = HealTo.give(net, ch, tg, int(x[1]), Channel.LIFE)
+				if str(tg.kind) == "me":
+					undo.healed = int(g.get("healed", 0))
+					undo.saves = g.get("saves", [])
+					undo.log = str(g.get("id", ""))
+				else:
+					undo.ally = str(tg.name) if undo.ally == "" else "Everyone else"
+				if (r.give as Array).size() == 1 and at_table and str(g.get("id", "")) != "":
+					net.heal_spent_keep(str(g.id), what, {"pool": str(undo.key), "n": 1}, "action")
+					undo.spent_id = str(g.id)
+				said.append("%s +%d" % [str(tg.name), int(x[1])])
+			line = ", ".join(said) + " HP"
+	undo.what = what
+	if fighting:
+		_bonus_mark("action", what)
+		_bonus_undo_keep(undo)
+	_bonus_saved()
+	_bonus_toast(str(r.do), "%s · %d left" % [line.trim_suffix("."), Channel.left(ch)])
 
 # What the last bonus action spent, for "Not used after all": the uses, the potion, your own
 # healing, Rage. Healing that went to another player stays theirs (the DM can fix it).

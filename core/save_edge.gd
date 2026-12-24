@@ -102,6 +102,8 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 		out.dis.append("restrained")
 	if ab == "dex" and "Dodging" in on and out_of_it.is_empty() and not "Incapacitated" in on:
 		out.adv.append("dodging")
+	if how.get("staggered") is Array and (how.staggered as Array).size():  # 2024's Staggering Blow, its next save (stagger_used)
+		out.dis.append("%s's Staggering Blow" % str(how.staggered[0]))
 	if ab == "wis" and on.any(func(c): return c.to_lower() == "beacon of hope"):  # on a creature (core/table_net.gd send_buff_token)
 		out.adv.append("Beacon of Hope")
 	if ab in ["str", "dex"] and out_of_it.size() and out.sure == 0:
@@ -183,8 +185,8 @@ static func _by_traits(out: Dictionary, st: Dictionary, ab: String, how: Diction
 				# Bloodied Frenzy, and a vampire's mist while it's that. Others hang on more than the app knows.
 				hits = (s.contains("while bloodied") and int(how.get("hp_max", 0)) > 0 and int(how.get("hp", 0)) * 2 <= int(how.hp_max)) \
 					or (only.size() > 0 and str(st.get("name", "")).to_lower().contains("mist form"))
-			elif ag.contains("turn") and ag.contains("undead"):
-				continue
+			elif ag.contains("turn") and ag.contains("undead"):  # a lich's Turn Resistance, a ghast's Turn Defiance
+				hits = how.get("turns", false) == true
 			elif magic and RegEx.create_from_string("\\b(spells|magic)\\b").search(ag) != null:
 				hits = true
 			elif ag.contains("poison") and not ag.contains("poisoned") and (str(how.get("type", "")).to_lower().contains("poison") or "poisoned" in cond):
@@ -226,15 +228,21 @@ static func at(net, tk: Dictionary, ab: String, how := {}) -> Dictionary:
 		var e: Dictionary = load("res://core/fight.gd").entry(net.fight, str(tk.get("id", "")))
 		conds = e.get("conds", [])
 		h["fight"] = not e.is_empty()
+		h["staggered"] = load("res://core/fight.gd").mast_by(e, "Stagger")
 	h["hp_max"] = int(tk.get("hp_max", st.get("hp", 0)))
 	h["hp"] = int(tk.get("hp", h.hp_max))
 	if str(h.get("year", "")) == "":
 		h["year"] = M.year_of(tk)
 	return of(st, conds, ab, h)
 
+# That save is made: Staggering Blow counted for it, and no more.
+static func stagger_used(net, id: String, edge: Dictionary) -> void:
+	if net != null and net.in_fight() and (edge.get("dis", []) as Array).any(func(x): return str(x).ends_with("Staggering Blow")):
+		net.fight_op({"op": "mastery_used", "id": id, "p": "Stagger"})
+
 # An attack that came to the DM (core/table_net.gd send_attack), as `how`. An app older than 2026-12-23 sends
 # no "ed": the creature's own year then.
 static func how_of(r: Dictionary) -> Dictionary:
 	var magic: bool = r.get("magic", false) == true or r.get("spell", false) == true
 	return {"magic": magic, "spell": str(r.get("attack", "")) if magic else "", "year": str(r.get("ed", "")), "cond": r.get("cond", []), "lv": int(r.get("lv", 0)) if r.get("lv") is int or r.get("lv") is float else 0,
-		"half": r.get("half", true) == true, "type": str(r.get("type", ""))}
+		"half": r.get("half", true) == true, "type": str(r.get("type", "")), "turns": r.get("turns", false) == true}

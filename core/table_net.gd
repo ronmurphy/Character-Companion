@@ -23,6 +23,8 @@
 # Nothing here goes off the Wi-Fi.
 extends Node
 
+const Channel := preload("res://core/channel.gd")
+
 # Tests move every port by CC_TABLE_PORTS (tests/all.sh: about 20000 down, below the ports Linux lends
 # to outgoing connections), so they never find a real table on the laptop (2026-12-06: a test joined
 # the user's live table).
@@ -1192,6 +1194,12 @@ func _heal_in(g: Dictionary) -> void:
 	var beacon: bool = int(g.get("most", 0)) > n and n > 0 and load("res://core/item_play.gd").max_heal(ch) != ""
 	if beacon:
 		n = clampi(int(g.most), n, 999)
+	if g.get("to_half", false) == true:  # Preserve Life: never above half, whatever happened since it was sent
+		n = mini(n, int(Channel.hurt_of(ch)[0]))
+		if n <= 0 and Play.heal_blocked(ch) == "":
+			log_put({"id": str(g.get("id", "")), "k": "heal", "got": 0})
+			load("res://ui/hit_card.gd").note(get_tree(), ch, "%s's Preserve Life: you're at half your hit points already, so it gives nothing." % str(g.get("from", "Someone")))
+			return
 	# Dead: a heal does nothing (core/play.gd heal_blocked); the history and the healer see why.
 	var LH = load("res://core/lay_hands.gd")
 	var cure: Array = LH.clean(g.get("cure"))  # what it ends (Lay on Hands)
@@ -1650,7 +1658,7 @@ func _still_on(w: Dictionary) -> Array:
 			left -= maxi(0, int(fight.get("round", 0)) - int(w.round))
 			if left <= 0:
 				continue
-		var sh: Dictionary = sheet_for(str(c.by)) if str(c.spell) != "" else {}
+		var sh: Dictionary = sheet_for(str(c.by)) if not str(c.spell) in ["", Channel.TURN] else {}  # (turning isn't concentrated on)
 		if sh.is_empty() or load("res://core/play.gd").concentration(sh) == str(c.spell):
 			out.append((c as Dictionary).merged({"left": left}, true))
 	return out
@@ -5188,7 +5196,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				e.by_spell.erase(n)
 			_src_put(e, n, str(op.get("who", "")) if on else "", int(op.get("gap", 0)))
 			var fell: bool = on and n == "Unconscious" and up and not Fight._cond_of(e, "Prone").is_empty()
-			_fight_log("%s: %s %s%s." % [str(e.name), n + (" and Prone" if fell else ""), "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""])
+			_fight_log("%s: %s %s%s." % [str(e.name), n + (" and Prone" if fell else ""), "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""], op.get("secret", false) == true)
 			if str(e.get("dev", "")) != "" and str(e.dev) != from:
 				_route(str(e.dev), {"t": "fight_cond", "n": n, "on": on, "undo": op.get("undo", false) == true, "why": str(op.get("why", "")).substr(0, 80)})
 		"spell_end":
@@ -5415,8 +5423,8 @@ static func _fight_area(a) -> Dictionary:
 	var rid := str(a.get("room", "")).left(40)
 	return {"room": rid} if rid != "" else {}
 
-func _fight_log(text: String) -> void:
-	log_put({"k": "fight", "text": text, "at": Time.get_unix_time_from_system()})
+func _fight_log(text: String, dm_only := false) -> void:
+	log_put({"k": "fight", "text": text, "at": Time.get_unix_time_from_system()}.merged({"dm_only": true} if dm_only else {}))
 
 # A player's sheet for a rule the host applies: the host has them all, DM or not (sheet_for answers
 # the DM only, for the screen).
@@ -5859,6 +5867,12 @@ func my_turn() -> Dictionary:
 			turn["reckless_ask"] = true
 			_saved()
 	return turn
+
+# Forceful Blow's walk (2024's Brutal Strike): "move up to half your Speed straight toward the target without
+# provoking Opportunity Attacks", on top of the turn's movement (ui/turn_ui.gd move_left). True while it lasts.
+func free_walk() -> bool:
+	var tu := my_turn()
+	return int(tu.get("free_ft", 0)) > 0 and int(tu.get("moved", 0)) < int(tu.get("free_at", 0)) + int(tu.free_ft)
 
 # This player's reaction spent (on) or given back by hand (the Reaction tile): here, and in the fight
 # for every map (the DM's stops striping this player's reach on a monster's turn).
@@ -6590,7 +6604,8 @@ func _me_now() -> Dictionary:
 	var pp: String = load("res://core/portraits.gd").path_for(str(ch.get("id", "")))
 	return {"frame": my_frame(ch), "pic_at": FileAccess.get_modified_time(pp) if FileAccess.file_exists(pp) else 0, "ds": my_down(), "de": _died_e() if not ch.is_empty() and not is_dm_profile(ch) else -1,
 		"aura": [] if ch.is_empty() or is_dm_profile(ch) else Eff.aura_of(ch), "worn": worn_of(ch),
-		"song": 0 if ch.is_empty() or is_dm_profile(ch) else load("res://core/class_play.gd").song(ch)}
+		"song": 0 if ch.is_empty() or is_dm_profile(ch) else load("res://core/class_play.gd").song(ch),
+		"hurt": [] if ch.is_empty() or is_dm_profile(ch) else load("res://core/channel.gd").hurt_of(ch)}  # for a cleric's Preserve Life
 
 # What a character wears and holds, by name, for the night's record (core/play_history.gd; the user,
 # 2026-12-24: "we may need to know if a player changes equipment"): the comic draws them with it.
@@ -6688,6 +6703,21 @@ func down_of(dev: String, tk := {}) -> String:
 	var ds := str(tk.get("ds", ""))
 	return ds if ds in DOWN_STATES else ""
 
+# 2024's Turn Undead ends for all of them "if you have the Incapacitated condition, or if you die". state.turning:
+# the fight this cleric turned some in (ui/turn_ui.gd channel).
+func _turning_watch() -> void:
+	var st = ch.get("state")
+	if not (st is Dictionary) or not st.has("turning"):
+		return
+	var Play = load("res://core/play.gd")
+	var now: bool = in_fight() and str(st.turning) == str(fight.get("id", ""))
+	if now and Play.cant_act(ch) == "" and my_down() == "":
+		return
+	st.erase("turning")
+	_saved()
+	if now:
+		fight_op({"op": "spell_end", "spell": Channel.TURN})
+
 # The player changed their frame or portrait: the table sees it (the user, 2026-12-06).
 func _check_me() -> void:
 	var now := Time.get_ticks_msec()
@@ -6695,6 +6725,7 @@ func _check_me() -> void:
 		return
 	_me_check_at = now
 	_died_watch(my_down())
+	_turning_watch()
 	var me := _me_now()
 	_aura_check()
 	if me == _sent_me or (role == "guest" and not status.begins_with("At ")):
@@ -6702,9 +6733,10 @@ func _check_me() -> void:
 	var pic_changed: bool = me.get("pic_at") != _sent_me.get("pic_at")
 	var worn_was = _sent_me.get("worn", [])
 	var song_was := int(_sent_me.get("song", 0))
+	var hurt_was = _sent_me.get("hurt")
 	_sent_me = me
 	if role == "guest" and _tcp != null and status.begins_with("At "):
-		var m := {"t": "me", "frame": me.frame, "ds": me.ds, "de": me.de, "aura": me.aura, "worn": me.worn, "song": me.song}
+		var m := {"t": "me", "frame": me.frame, "ds": me.ds, "de": me.de, "aura": me.aura, "worn": me.worn, "song": me.song, "hurt": me.hurt}
 		if pic_changed:
 			m["pic"] = my_pic(ch)
 		_queue(_out, m)
@@ -6726,6 +6758,8 @@ func _check_me() -> void:
 		if me.worn != worn_was or int(me.song) != song_was:
 			_send_players()
 			changed.emit()
+		elif me.hurt != hurt_was:
+			_send_players()
 		map_changed.emit()
 
 # A paladin's aura on their token ([bonus, feet]: a bonus of 1 to 10, 10 or 30 ft), or none.
@@ -7200,7 +7234,7 @@ func _send_players() -> void:
 func players() -> Array:
 	if role == "guest":
 		return _guest_players
-	var list := [{"name": char_name(ch), "device": device_name(), "host": true, "id": my_id(), "worn": _sent_me.get("worn", []), "song": int(_sent_me.get("song", 0))}]
+	var list := [{"name": char_name(ch), "device": device_name(), "host": true, "id": my_id(), "worn": _sent_me.get("worn", []), "song": int(_sent_me.get("song", 0)), "hurt": _sent_me.get("hurt", [])}]
 	for id in peers:
 		if peers[id].state == "in":
 			list.append({"name": str(peers[id].char), "device": str(peers[id].name), "away": peers[id].get("away", false), "id": str(peers[id].device)})
@@ -7208,6 +7242,8 @@ func players() -> Array:
 				list[-1]["worn"] = peers[id].worn
 			if int(peers[id].get("song", 0)) > 0:
 				list[-1]["song"] = int(peers[id].song)
+			if peers[id].has("hurt"):
+				list[-1]["hurt"] = Channel.clean_hurt(peers[id].hurt)
 	for d in away:
 		list.append({"name": str(away[d].char), "device": str(away[d].name), "away": true, "id": d})
 	var who := dm_device()
@@ -7459,8 +7495,12 @@ func _host_message(id: int, m: Dictionary) -> void:
 			if wears != p.get("worn", []) or sings != int(p.get("song", 0)):
 				p["worn"] = wears
 				p["song"] = sings
+				p["hurt"] = m.get("hurt")
 				_send_players()
 				changed.emit()
+			elif Channel.clean_hurt(m.get("hurt")) != Channel.clean_hurt(p.get("hurt")):
+				p["hurt"] = m.get("hurt")
+				_send_players()
 			for tk in host_rec().get("tokens", []):
 				if str(tk.get("owner", "")) == str(p.device):
 					tk["frame"] = p.frame

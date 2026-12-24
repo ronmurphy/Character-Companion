@@ -1337,6 +1337,7 @@ static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 		# What changes it (core/save_edge.gd): its conditions and traits; against magic when s.why is a spell's name.
 		var sp_name := str(SrdSpells.find(str(s.why), Monsters.table_year()).get("name", ""))
 		var edge := SaveEdge.at(c.net, w.tk, s.ab, {"magic": sp_name != "", "spell": sp_name, "half": s.half, "type": type, "year": Monsters.table_year()})
+		SaveEdge.stagger_used(c.net, str(w.tk.get("id", "")), edge)
 		if edge.none:
 			said.append("%s: nothing happens (%s)" % [w.name, edge.why])
 			continue

@@ -23,6 +23,7 @@ const Monsters := preload("res://core/monsters.gd")
 const Fight := preload("res://core/fight.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const HpPool := preload("res://core/hp_pool.gd")
+const Channel := preload("res://core/channel.gd")
 
 const SHOW_S := 4.0
 const REACT_S := 8.0
@@ -524,8 +525,22 @@ static func pool_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> v
 	for x in HpPool.share(clampi(int(r.get("pool", 0)), 0, 999), them):
 		player_attack(tree, t, one.merged({"to_id": str(x.id), "fate": {"hit": x.hit, "how": str(x.how), "hp": int(x.hp), "hp_max": int(x.get("hp_max", 0)), "of": int(r.pool)}}, true), net)
 
+# Turn Undead (core/channel.gd): one message for one use, a row here for each undead, those only the DM knows
+# about too.
+static func turn_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> void:
+	var toks: Array = net.table_tokens()
+	var mine: Dictionary = net.table_token(_from_id(net, r))
+	var all: Array = Channel.records(r, toks, mine, maxi(1, int(net.grid_feet())))
+	if all.is_empty():
+		note(tree, net.ch, "%s's Turn Undead: no undead within 30 ft of them on the map." % str(r.get("who", "A cleric")))
+	for x in all:
+		player_attack(tree, t, x, net)
+
 static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, d20b := 0) -> void:
 	if net == null:
+		return
+	if r.get("turning") is Dictionary:
+		turn_attack(tree, t, r, net)
 		return
 	if int(r.get("pool", 0)) > 0:
 		pool_attack(tree, t, r, net)
@@ -569,6 +584,8 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		"critical": r.get("crit", false) == true or r.get("critical", false) == true}  # critical: by a wider range, or on a paralyzed one, if it hits
 	var full: Array = _defended(st, n, typ, n2, typ2, parts)
 	s["note"] = full[1]
+	if r.get("unseen", false) == true:
+		s["unseen"] = true  # the players don't know it's there, or what it is: its lines are the DM's alone
 	# The dice behind it, for History (ui/combat_log.gd roll_lines): the player's, and here its AC.
 	s["rolls"] = CombatLog.clean_rolls(r.get("rolls", []))
 	var lands := true
@@ -600,12 +617,22 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		s["options"] = [{"t": "Graze" if not splash else "The splash", "k": gz[0], "on": false}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
 	elif r.has("roll"):
 		s.kind = "roll"
+		# 2024's Sundering Blow: the next attack roll on it by another creature than the one who did it: +5.
+		var by_id := _from_id(net, r)
+		var broke: Array = (Fight.entry(net.fight, id).get("mast", []) as Array).filter(func(m): return str(m.get("p", "")) == "Sunder" and str(m.get("by", "")) != by_id) if net.in_fight() and Fight.entry(net.fight, id).get("mast") is Array else []
+		if broke.size():
+			r = r.duplicate()
+			r["roll"] = int(r.roll) + Mastery.SUNDER
+			s.rolls.append(CombatLog.roll("%s's Sundering Blow" % str(broke[0].get("name", "?")), "+5 to hit"))
+			net.fight_op({"op": "mastery_used", "id": id, "p": "Sunder", "by": str(broke[0].by)})
 		if ac > 0:
 			s["cov"] = {"n": 0, "auto": _auto_cover(tree, net, r, id), "ac": ac, "roll": int(r.roll), "crit": r.get("crit", false) == true}
 			lands = _cover_put(s, int(s.cov.auto.get("n", 0)))
 		else:
 			s.how = "rolled %d" % int(r.roll)
 			s["short"] = s.how
+		if broke.size():
+			s.how += " · with +5 from %s's Sundering Blow" % str(broke[0].get("name", "?"))
 		if edge.miss and lands:
 			lands = false
 			s.how = "%s · %s: a spell's attack misses it" % [s.how, edge.why]
@@ -618,6 +645,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		if ab != "" and dc > 0:
 			var d := d20 if d20 > 0 else randi_range(1, 20)
 			var d2 := (d20b if d20b > 0 else randi_range(1, 20)) if int(edge.mode) != 0 else 0
+			SaveEdge.stagger_used(net, id, edge)
 			var b: int = M.save_bonus(st, ab)
 			# Its save: the monster's own dice (its bonus is the DM's to tell).
 			s.rolls.append(CombatLog.roll("%s save" % ab.substr(0, 3).to_upper(), "", "DC %d" % dc, false, true))
@@ -634,8 +662,13 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 			s.how = str(s.how) + " · Evasion"
 		if edge.max:
 			s.how = str(s.how) + " · a plant: the most it can do"
+		if str(r.get("destroy", "")) != "":  # 2014's Destroy Undead: gone, no damage to resist (nor Undead Fortitude)
+			full = [maxi(1, int(tk.get("hp", st.get("hp", 1)))), ""]
+			s["gone"] = true
+			s.how = str(s.how) + " · if it fails: destroyed (%s)" % str(r.destroy).left(30)
 		s["options"] = [{"t": "It fails the save", "k": full[0], "on": true}, {"t": "It saved", "k": half[0], "on": false}]
-		_conds_put(r, s, st, "if it fails")
+		if not s.has("gone"):
+			_conds_put(r, s, st, "if it fails")
 		# A legendary monster may succeed instead (the user's pick B, 2026-12-12): one of its Legendary
 		# Resistance a day, counted on its token.
 		var lr: Array = M.lr_left(st, int(tk.get("lr", 0)), tk.get("lair", false) == true)
@@ -790,7 +823,7 @@ static func _fort(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 	s.rolls.erase(f.get("roll"))
 	f["wait"] = false
 	var st: Dictionary = Monsters.of(tk)
-	if not Monsters.fort_rolls(st, hp, dmg, str(s.type), s.get("critical", false) == true):
+	if s.get("gone", false) == true or not Monsters.fort_rolls(st, hp, dmg, str(s.type), s.get("critical", false) == true):
 		return false
 	s["fort"] = f
 	if not f.has("d"):
@@ -826,11 +859,15 @@ static func _dm_fort(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 
 # What a spell puts on the creature beside its damage, or with none, read into the card's state (s). when:
 # "if it fails", or "if it hits" for one with an attack.
+# What a failed save put on it, as a card says it: Turn Undead's two conditions are one word.
+static func _cond_words(s: Dictionary) -> String:
+	return "Turned" if s.get("turned", false) == true else " and ".join(s.cond)
+
 static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: String) -> void:
 	# A condition on a failed save (data/in_app.json "save_cond": Hold Person): on its turn-order entry
 	# while "It fails the save" is picked (or "It hits": 2024 Ray of Sickness); held by the caster's
 	# concentration (core/table_net.gd spell_end takes it off).
-	var conds: Array = (r.get("cond", []) as Array).filter(func(c): return str(c) in load("res://core/play.gd").CONDITIONS) if r.get("cond") is Array else []
+	var conds: Array = (r.get("cond", []) as Array).filter(func(c): return str(c) in load("res://core/play.gd").CONDITIONS or str(c) == Channel.TURNED) if r.get("cond") is Array else []
 	var immune := _immune_to(st)
 	if r.get("cond_all", false) == true and conds.size() and str(conds[0]) in immune:
 		conds = [conds[0]]  # Hypnotic Pattern: Incapacitated only while Charmed by it
@@ -840,8 +877,10 @@ static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: Strin
 		s.how = str(s.how) + " · immune to %s" % " and ".join(imm_said).to_lower()
 	if conds.size():
 		s["cond"] = conds.slice(0, 3)
+		if r.get("turns", false) == true:
+			s["turned"] = true  # (a card's word for it, _cond_words)
 		s["cond_dev"] = str(r.get("dev", ""))
-		s["cond_by"] = {"dev": str(r.get("dev", "")), "spell": str(r.get("attack", "")).substr(0, 60)} if r.get("conc", false) == true else {}
+		s["cond_by"] = {"dev": str(r.get("dev", "")), "spell": str(r.get("attack", "")).substr(0, 60)} if r.get("conc", false) == true or (r.get("turns", false) == true and str(r.get("ed", "")) == "2024") else {}
 		# A spell with no concentration to end it (2024 Color Spray): off after its own turns, else it
 		# stayed until the DM took it off (Duet's SRD gaps, 2026-12-20, #1).
 		s["cond_left"] = clampi(int(r.get("cond_left", -1)), 1, 100) if int(r.get("cond_left", -1)) > 0 else -1
@@ -871,6 +910,8 @@ static func _cond_apply(net, s: Dictionary, on: bool) -> void:
 	var by: Dictionary = s.get("cond_by", {}) if s.get("cond_by") is Dictionary else {}
 	for n in s.cond:
 		var op := {"op": "cond", "id": str(s.id), "n": str(n), "on": on, "left": int(s.get("cond_left", -1)) if on else -1, "undo": not on, "why": str(s.get("why", ""))}
+		if s.get("unseen", false) == true:
+			op["secret"] = true
 		if on and s.get("cond_wake", false) == true:
 			op["wake"] = true
 		# (One that stays when the spell ends, Earthquake's Prone, isn't its concentration's to take off.)
@@ -901,18 +942,20 @@ static func _mast_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, hold
 			if not hit and not o.get("undo", false) and int(s.applied) > 0:
 				s.mast_line = "Graze: a miss still deals %d" % int(s.applied)
 				s.mast_said = "Graze"
-		"Sap", "Slow", "Vex":
-			var on: bool = up and (str(m.p) == "Sap" or int(s.applied) > 0) and str(s.get("by_id", "")) != "" and net.in_fight()
+		"Sap", "Slow", "Vex", "Hamstring", "Stagger", "Sunder":
+			var on: bool = up and (not str(m.p) in ["Slow", "Vex"] or int(s.applied) > 0) and str(s.get("by_id", "")) != "" and net.in_fight()
 			if on != (s.get("mast_on", false) == true):
 				s["mast_on"] = on
 				net.fight_op({"op": "mastery", "id": str(s.id), "p": str(m.p), "by": str(s.by_id), "name": who, "uid": str(s.log_id), "on": on})
 			if on:
 				s.mast_line = {"Sap": "Sap: disadvantage on its next attack, until %s's turn" % who, "Slow": "Slow: 10 ft less speed until %s's turn" % who,
-					"Vex": "Vex: %s's next attack on it has advantage" % who}[str(m.p)]
+					"Vex": "Vex: %s's next attack on it has advantage" % who, "Hamstring": "Hamstring Blow: 15 ft less speed until %s's turn" % who,
+					"Stagger": "Staggering Blow: disadvantage on its next save, no opportunity attacks, until %s's turn" % who,
+					"Sunder": "Sundering Blow: +5 on the next attack on it by anyone but %s" % who}[str(m.p)]
 				s.mast_said = s.mast_line
 		"Topple":
 			_topple(tree, t, net, s, holder, m, up)
-		"Push":
+		"Push", "Forceful":
 			_mast_push(net, s, m, up)
 		"Tumble":
 			_tumble(net, s, m, up)
@@ -981,7 +1024,9 @@ static func _mast_push(net, s: Dictionary, m: Dictionary, up: bool) -> void:
 	var tk: Dictionary = net.table_token(str(s.id))
 	if tk.is_empty():
 		return
-	if Monsters.squares(Monsters.token_size(tk)) > 2:
+	var force: bool = str(m.p) == "Forceful"  # Brutal Strike's: 15 ft, and any size
+	var name := "Forceful Blow" if force else "Push"
+	if not force and Monsters.squares(Monsters.token_size(tk)) > 2:
 		s.mast_line = "Push: it's too big to push" if up else ""
 		s.mast_said = s.mast_line
 		return
@@ -992,17 +1037,17 @@ static func _mast_push(net, s: Dictionary, m: Dictionary, up: bool) -> void:
 			m.erase("from")
 			m.erase("n")
 		if up:
-			s.mast_line = "Push: not moved (your call)"
+			s.mast_line = "%s: not moved (your call)" % name
 			s.mast_said = "not pushed"
 		return
 	var ft := maxi(1, int(net.grid_feet()))
-	var want := Mastery.PUSH_FT / ft
+	var want := (Mastery.FORCE_FT if force else Mastery.PUSH_FT) / ft
 	if not m.has("n"):
 		var at := [int(tk.get("c", 0)), int(tk.get("r", 0))]
 		m["n"] = _shove_away(net, net.table_token(str(s.get("by_id", ""))), tk, want)
 		if int(m.n) > 0:
 			m["from"] = at
-	s.mast_line = "Push: no room behind it" if int(m.n) <= 0 else ("Push: %d ft back%s" % [int(m.n) * ft, "" if int(m.n) >= want else ", then something's in the way"])
+	s.mast_line = "%s: no room behind it" % name if int(m.n) <= 0 else ("%s: %d ft back%s" % [name, int(m.n) * ft, "" if int(m.n) >= want else ", then something's in the way"])
 	s.mast_said = s.mast_line
 
 # The DM's own call on the card: it stays up after all, it isn't pushed.
@@ -1025,7 +1070,7 @@ static func _mast_word(s: Dictionary) -> String:
 		return ""
 	if str(m.p) == "Topple" and m.has("d"):
 		return "It stays up" if m.get("fell", false) else "It falls prone"
-	if str(m.p) == "Push" and m.has("n") or (str(m.p) == "Push" and m.get("dm", true) == false):
+	if str(m.p) in ["Push", "Forceful"] and (m.has("n") or m.get("dm", true) == false):
 		return ("Don't push it" if int(m.get("n", 0)) > 0 else "") if m.get("dm", true) == true else "Push it"
 	return ""
 
@@ -1156,6 +1201,8 @@ static func _dm_log(net, s: Dictionary) -> void:
 			"taken": int(s.applied), "miss": s.kind == "roll" and not o.on, "saved": s.kind == "save" and not o.on, "none": o.get("none", false) == true or (s.kind == "pool" and not o.on),
 			"how": s.how, "note": s.note if _note_on(s) else "",
 			"by_dev": str(s.get("dev", "")), "to_id": str(s.get("id", ""))})  # for the rewards' "most damage"
+		if s.get("unseen", false) == true:
+			e["dm_only"] = true
 		if s.has("mast"):
 			e["mast"] = str(s.get("mast_said", ""))
 		if s.has("fort"):
@@ -1194,10 +1241,10 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 	head.add_child(K.L(" · ".join([s.what, s.how].filter(func(x): return str(x) != "")) if not str(s.how).begins_with(str(s.what)) else str(s.how), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var v := K.VB(6)
 	v.add_child(K.HB(12, [_face({"from": s.to, "art": s.art}, t, 46), K.expand(K.center_v(head))]))
-	var big := ("%d %s" % [dmg, s.type]).strip_edges() if dmg > 0 else ("Miss" if s.kind == "roll" and not o.get("undo", false) else "No damage")
+	var big := ("%d %s" % [dmg, s.type]).strip_edges() if dmg > 0 and not s.get("gone", false) else ("Destroyed" if dmg > 0 else "Miss" if s.kind == "roll" and not o.get("undo", false) else "No damage")
 	if s.get("cond") is Array and (s.cond as Array).size() and dmg <= 0:
 		# A save spell's condition (Hold Person): what it is now, in words you can't miss.
-		big = " and ".join(s.cond) if s.get("cond_on", false) == true else "Not %s" % " or ".join(s.cond).to_lower()
+		big = _cond_words(s) if s.get("cond_on", false) == true else "Not %s" % " or ".join(s.cond).to_lower()
 		col = t.accent if s.get("cond_on", false) == true else t.text2
 		if s.get("cond_on", false) == true and net != null and not net.in_fight():
 			big += " (no fight: not in a turn order)"
@@ -1205,7 +1252,7 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		big = "It failed" if o.on else "It saved"  # Phantasmal Force: no damage yet, no condition of the rules
 		col = t.accent if o.on else t.text2
 	elif s.get("cond") is Array and (s.cond as Array).size() and s.get("cond_on", false) == true:
-		big += " · " + " and ".join(s.cond)  # both (Prismatic Spray's two rays)
+		big += " · " + _cond_words(s)  # both (Prismatic Spray's two rays)
 	if o.get("none", false):
 		big = "No effect"
 		col = t.text2
@@ -1280,7 +1327,13 @@ static func _dm_group(tree: SceneTree, t: Dictionary, net, hits: Array, holder: 
 			types[str(x.type)] = true
 	var title := ("%s · %s%s" % [first.who, first.what, (" ×%d" % hits.size()) if hits.size() > 1 else ""]) if same and str(first.what) != "" else "%s · %d attacks" % [first.who, hits.size()]
 	var total := "No damage" if all <= 0 else (("%d %s in all" % [all, types.keys()[0]]).replace("  ", " ") if types.size() == 1 else "%d damage in all" % all)
-	if hits.all(func(x): return x.get("only", false)):
+	if same and str(first.what) == Channel.TURN:
+		var gone := hits.filter(func(x): return x.get("gone", false) == true and int(x.applied) > 0).size()
+		var turned := hits.filter(func(x): return x.get("cond_on", false) == true and (int(x.applied) <= 0 or int(x.hp) > 0)).size()
+		var fell := hits.filter(func(x): return int(x.applied) > 0 and int(x.hp) <= 0).size() - gone  # to Sear Undead
+		var said := (["%d destroyed" % gone] if gone else []) + (["%d down" % fell] if fell > 0 else []) + (["%d turned" % turned] if turned else []) + ([total] if gone == 0 and all > 0 else [])
+		total = " · ".join(said) if said.size() else "None turned"
+	elif hits.all(func(x): return x.get("only", false)):
 		total = "%s save, DC %d" % [str(first.get("ab", "")).to_upper(), int(first.get("dc", 0))]  # the DM's call for a save, nothing to take
 	elif same and int(first.get("pool_of", 0)) > 0:
 		total = "%d hit points in all, the lowest first" % int(first.pool_of)  # 2014 Sleep, Color Spray
@@ -1308,16 +1361,20 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 	var o: Dictionary = s.options[s.pick]
 	var dmg := int(s.applied)
 	var undo: bool = o.get("undo", false)
-	var big := ("%d %s" % [dmg, s.type]).strip_edges() if dmg > 0 else ("Undone" if undo else ("Miss" if s.kind == "roll" else (("No effect" if s.kind == "pool" else "Saved") if not o.on else "No damage")))
+	var big := ("%d %s" % [dmg, s.type]).strip_edges() if dmg > 0 and not s.get("gone", false) else ("Destroyed" if dmg > 0 else ("Undone" if undo else ("Miss" if s.kind == "roll" else (("No effect" if s.kind == "pool" else "Saved") if not o.on else "No damage"))))
+	var under := ""  # a condition that came with the damage: under it (beside it they ran off a phone)
 	if s.get("cond") is Array and (s.cond as Array).size() and dmg <= 0 and s.get("cond_on", false) == true:
-		big = " and ".join(s.cond)  # Hold Person in a joined card: Paralyzed
+		big = _cond_words(s)  # Hold Person in a joined card: Paralyzed
 	elif str(s.get("fail", "")) != "" and dmg <= 0 and not undo:
 		big = "Failed" if o.on else "Saved"
 	elif s.get("cond") is Array and (s.cond as Array).size() and s.get("cond_on", false) == true:
-		big += " · " + " and ".join(s.cond)
+		under = _cond_words(s)
 	if o.get("none", false):
 		big = "No effect"
+		under = ""
 	var bits := []
+	if s.get("unseen", false) == true:
+		bits.append("The players don't know")
 	if say_what and str(s.what) != "":
 		bits.append(str(s.what))
 	if str(s.get("short", "")) != "" and not undo:
@@ -1329,6 +1386,7 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 		bits.append("HP %d → %d" % [int(s.was), int(s.hp)])
 		down = int(s.hp) <= 0
 		if down:
+			under = ""
 			bits.append("down")
 	elif int(s.hp_max) > 0:
 		bits.append("HP %d / %d" % [int(s.hp), int(s.hp_max)])
@@ -1340,8 +1398,10 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 		bits.append(str(s.fort_line))
 	var words := K.VB(0, [K.L(str(s.to), t.fb, 15, t.text), K.L(" · ".join(bits), t.fb, 12, t.danger if down else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var row := K.HB(10, [K.center_v(_face({"from": s.to, "art": s.art}, t, 40)), words,
-		K.center_v(K.L(big, t.fh, 20, t.danger if dmg > 0 else t.text2))])
+	var call: Control = K.L(big, t.fh, 20, t.danger if dmg > 0 else t.text2)
+	if under != "":
+		call = K.VB(0, [call, K.L(under, t.fb, 13, t.text)])
+	var row := K.HB(10, [K.center_v(_face({"from": s.to, "art": s.art}, t, 40)), words, K.center_v(call)])
 	if not s.missing:
 		var btns := K.VB(4)
 		for k in s.options.size():

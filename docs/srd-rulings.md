@@ -49,3 +49,10 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **2024 Persistent Rage at initiative:** "you can regain all expended uses of Rage", once a long rest: the app does
   it when no Rage is left, so it isn't spent on getting one back.
 - **2014 Song of Rest with two bards:** one extra die, the larger ("an extra 1d6").
+- **Turn Undead and what the players know:** the cleric's list names only undead the players already know are there
+  and undead (by name). "Each Undead within 30 ft" counts them all, so the DM's device adds the rest, in lines only
+  the DM sees.
+- **2024 Brutal Strike on a roll with disadvantage:** "the chosen attack roll mustn't have Disadvantage": the app rolls
+  it as an ordinary attack and keeps the Brutal Strike for the next one.
+- **Preserve Life at a distance:** the cleric's screen says Bloodied, not hit points. The healed one's own device
+  stops at half, whatever happened since it was sent.

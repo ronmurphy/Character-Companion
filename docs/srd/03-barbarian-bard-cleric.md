@@ -34,7 +34,7 @@ made from the books by `tools/srd_classes.py`.
 | Feral Instinct: advantage on initiative; 2014 acts when surprised by raging | p. 9 | p. 29 | `core/maker.gd class_mods`, `core/table_net.gd feral_instinct` | surprise | right |
 | Instinctive Pounce: half your Speed with the Rage's bonus action | | p. 29 | The words only | | **missing** |
 | Brutal Critical: 1, 2, 3 more dice at 9, 13, 17 | p. 9 | (gone) | `core/play.gd crit_more` | srd_fixes | right |
-| Brutal Strike: no advantage, +1d10 and an effect; 2d10 and two effects at 17 | | p. 29–30 | The words only | | **missing** |
+| Brutal Strike: no advantage, +1d10 and an effect; 2d10 and two effects at 17 | | p. 29–30 | Built 2026-12-24: a button on the turn's bar, the effect asked after the hit (core/class_play.gd brutal; ui/sheet.gd _brutal_verdict) | channel | **fixed** |
 | Relentless Rage: a CON save at 0 HP, DC 10 and 5 more each time | p. 9 | p. 30 | `core/play.gd zero_hp`; the app rolls it | class_play | **fixed** |
 | Persistent Rage: doesn't end early | p. 9 | p. 30 | `core/effects.gd persistent` | class_play | **fixed** |
 | Persistent Rage: all Rages back at initiative, once a long rest | | p. 30 | `core/play.gd at_initiative`, when none is left | class_play | **fixed** |
@@ -73,10 +73,10 @@ made from the books by `tools/srd_classes.py`.
 | Spellcasting: prepared, WIS + level (2024: the table) | p. 15 | p. 36 | `core/spell_list.gd` | spell_add | right |
 | Divine Order: Protector or Thaumaturge | | p. 37 | `core/maker.gd ORDERS`, `core/spell_list.gd _extra_cantrip` | build_plan | right |
 | Channel Divinity: uses, and what brings them back | p. 16 | p. 37 | `core/maker.gd class_uses`, `core/play.gd short_rest` | srd_fixes, class_play | right |
-| Turn Undead: a WIS save, turned a minute (2024: Frightened and Incapacitated) | p. 16 | p. 37 | The words and the use | | **missing** |
-| Destroy Undead: CR 1/2, 1, 2, 3, 4 at 5, 8, 11, 14, 17 | p. 17 | (gone) | The words and the table | | **missing** |
-| Sear Undead: WIS d8s radiant to those who fail | | p. 37 | The words only | | **missing** |
-| Divine Spark: 1d8 + WIS (2, 3, 4 dice at 7, 13, 18), heal or a CON save | | p. 37 | The words only | | **missing** |
+| Turn Undead: a WIS save, turned a minute (2024: Frightened and Incapacitated) | p. 16 | p. 37 | Built 2026-12-24: one window; the DM's device rolls, and adds the undead the players don't know about (core/channel.gd, ui/channel.gd) | channel | **fixed** |
+| Destroy Undead: CR 1/2, 1, 2, 3, 4 at 5, 8, 11, 14, 17 | p. 17 | (gone) | Built 2026-12-24, by the stat block's CR (core/channel.gd records) | channel | **fixed** |
+| Sear Undead: WIS d8s radiant to those who fail | | p. 37 | Built 2026-12-24: one roll, for each that fails; it doesn't end the turning | channel | **fixed** |
+| Divine Spark: 1d8 + WIS (2, 3, 4 dice at 7, 13, 18), heal or a CON save | | p. 37 | Built 2026-12-24: an ally or a foe, half on a made save | channel | **fixed** |
 | Blessed Strikes: Divine Strike or Potent Spellcasting | | p. 38 | `core/maker.gd BLESSED`, asked at 7 | class_play | **fixed** |
 | Divine Strike: 1d8 once a turn, 2d8 at 14 | p. 17 (Life, 8) | p. 38 | `core/class_play.gd divine_strike`, `ui/sheet.gd _turn_rider` | class_play | **fixed** |
 | Potent Spellcasting: WIS on a cleric cantrip's damage | | p. 38 | `core/class_play.gd potent`, `core/engine.gd` | class_play | **fixed** |
@@ -85,4 +85,4 @@ made from the books by `tools/srd_classes.py`.
 | Life, domain spells | p. 17 | p. 40 | `data/srd_origins.json` sub_spells | class_play | right |
 | Life, heavy armor | p. 17 | (Protector) | `core/maker.gd class_mods` | class_play | right |
 | Life, Disciple of Life, Blessed Healer, Supreme Healing | p. 17 | p. 40 | `core/heal_to.gd life`, `ui/sheet.gd _cast`, `core/ally.gd heal` | class_play | **fixed** |
-| Life, Preserve Life: 5 × level among the hurt within 30 ft, none above half | p. 17 | p. 40 | The words only | | **missing** |
+| Life, Preserve Life: 5 × level among the hurt within 30 ft, none above half | p. 17 | p. 40 | Built 2026-12-24: shared out, the worst hurt first; it stops at half on the healed one's own device | channel | **fixed** |

@@ -370,6 +370,8 @@ static func place_card(host: Control, card: Control, sc: Control, list: Control,
 		return
 	var s := host.get_viewport_rect().size
 	var top := maxf(12 * S, load("res://ui/turn_ui.gd").top_clear(host.get_tree(), Rect2(Vector2((s.x - w) / 2.0, 0), Vector2(w, s.y))) + 10 * S)
+	if top > s.y * 0.35:
+		top = 12 * S  # a phone on its side, the turn order near the middle: over it, or a row was all that showed
 	sc.custom_minimum_size.y = 0
 	var rest := card.get_combined_minimum_size().y
 	sc.custom_minimum_size.y = clampf(list.get_combined_minimum_size().y + 4 * S, 60 * S, maxf(60 * S, minf(s.y * 0.6, s.y - top - 12 * S - rest)))

@@ -2525,9 +2525,14 @@ static func roll_d20(ch: Dictionary, kind: String, ab := "", extra := "", more :
 	_state(ch).erase("skipOnce")
 	var d1 := randi_range(1, 20)
 	var d2 := randi_range(1, 20)
+	# more.no_adv: 2024's Brutal Strike gives up any advantage on this roll, which "mustn't have Disadvantage": with
+	# one it isn't a Brutal Strike (out.brutal says which) and rolls as it would have.
+	var gives_up: bool = str(more.get("no_adv", "")) != "" and fx.dis.is_empty()
+	if gives_up:
+		fx.adv = []
 	var a: bool = fx.adv.size() > 0
 	var b: bool = fx.dis.size() > 0
-	var out := {"d": d1, "dice": [d1], "mode": "", "why": "", "minus": fx.minus, "minus_why": fx.minus_why, "fail": fx.fail, "line": "",
+	var out := {"brutal": gives_up, "d": d1, "dice": [d1], "mode": "", "why": "", "minus": fx.minus, "minus_why": fx.minus_why, "fail": fx.fail, "line": "",
 		"skipped": ", ".join(fx.skipped), "next_was": next_mode, "skip_was": skip_was}
 	if a and b:
 		out.why = _why(fx.adv + fx.dis, next_mode)

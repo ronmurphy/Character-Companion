@@ -6811,7 +6811,8 @@ func slowed_ft(tk: Dictionary) -> int:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	if net == null or not net.in_fight():
 		return 0
-	return load("res://core/mastery.gd").SLOW_FT if Fight.mast_by(Fight.entry(net.fight, str(tk.get("id", ""))), "Slow").size() else 0
+	var e := Fight.entry(net.fight, str(tk.get("id", "")))
+	return (load("res://core/mastery.gd").SLOW_FT if Fight.mast_by(e, "Slow").size() else 0) + (load("res://core/mastery.gd").HAMSTRING_FT if Fight.mast_by(e, "Hamstring").size() else 0)
 
 static func speed_feet(sp: String) -> int:
 	var all := RegEx.create_from_string("(\\d+)").search_all(sp)
@@ -6905,7 +6906,7 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 		return {}
 	var tu: Dictionary = net.my_turn() if tk.get("me", false) else {}
 	var mine: bool = tk.get("me", false) and net.is_my_turn() and net.jump_now().is_empty() \
-		and not load("res://core/bonus.gd").did(tu.get("did", []), "Disengage")
+		and not load("res://core/bonus.gd").did(tu.get("did", []), "Disengage") and not net.free_walk()
 	var turn := is_turn_of(tk)
 	var mon: bool = net.is_dm() and (turn or own_move) and token_jump_now().is_empty() and not (turn and monster_turn.get("disengage", false) == true)
 	if not (mine or mon):
@@ -6940,7 +6941,9 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 			continue
 		if k == me_i or _bench().has(k) or o.has("of") or (o.has("hp") and int(o.hp) <= 0) or _opp_reacted(net, o) or away.has(str(o.get("id", ""))):
 			continue
-		if "Blinded" in DmCard._fight_conds(net, str(o.get("id", ""))):
+		var oc := DmCard._fight_conds(net, str(o.get("id", "")))
+		# (Turned, 2014: "it also can't take reactions"; Incapacitated: none either; 2024's Staggering Blow.)
+		if "Blinded" in oc or oc.any(func(c): return c == "Turned" or c in load("res://core/play.gd").INCAPACITATING) or Fight.mast_by(Fight.entry(net.fight, str(o.get("id", ""))), "Stagger").size():
 			continue
 		if done.has(str(o.get("id", ""))):
 			continue  # let go (or attacked) as it left from this very square: on it goes

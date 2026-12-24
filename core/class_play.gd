@@ -71,6 +71,28 @@ static func frenzy(ch: Dictionary, a: Dictionary, by_str: bool) -> String:
 		return ""
 	return "%dd6" % Effects.rage_bonus(ch) if Effects.is_on(ch, "Rage") and Effects.is_on(ch, "Reckless Attack") else ""
 
+# 2024's Brutal Strike (Barbarian 9, SRD 5.2): "If you use Reckless Attack, you can forgo any Advantage on one
+# Strength-based attack roll of your choice on your turn. The chosen attack roll mustn't have Disadvantage." A
+# hit: 1d10 more of the attack's type and one of its effects; at 13 two more to pick from; at 17 2d10 and two
+# different ones. {dice, picks, effects}, or {}. The turn's bar arms it (net.turn.brutal: "on", then "used").
+const BRUTAL := {
+	"Forceful Blow": {"p": "Forceful", "short": "Push it 15 ft", "does": "pushed 15 ft straight away; then you may move up to half your speed straight toward it, with no opportunity attacks"},
+	"Hamstring Blow": {"p": "Hamstring", "short": "15 ft less speed", "does": "15 ft less speed until your next turn"},
+	"Staggering Blow": {"p": "Stagger", "short": "Worse next save", "does": "disadvantage on its next saving throw, and no opportunity attacks, until your next turn"},
+	"Sundering Blow": {"p": "Sunder", "short": "+5 for an ally", "does": "the next attack roll by somebody else on it gets +5, before your next turn"}}
+
+static func brutal(ch: Dictionary) -> Dictionary:
+	var lv := Effects.class_level(ch, "Barbarian") if not ch.is_empty() else 0
+	if lv < 9 or not Edition.is_2024(ch) or not Effects.has_feature(ch, "Brutal Strike"):
+		return {}
+	return {"dice": "2d10" if lv >= 17 else "1d10", "picks": 2 if lv >= 17 else 1, "effects": BRUTAL.keys().slice(0, 4 if lv >= 13 else 2)}
+
+# Whether the turn's bar offers it: Reckless Attack on, and not used this turn. "" (no), "ready" or "on".
+static func brutal_now(ch: Dictionary, tu: Dictionary) -> String:
+	if tu.is_empty() or str(tu.get("brutal", "")) == "used" or not Effects.is_on(ch, "Reckless Attack") or brutal(ch).is_empty():
+		return ""
+	return "on" if str(tu.get("brutal", "")) == "on" else "ready"
+
 # Indomitable Might (Barbarian 18): "If your total for a Strength check is less than your Strength score, you
 # can use that score in place of the total" (SRD 5.1); 2024's for a Strength saving throw too. The score it
 # can't go under, or 0.

@@ -197,6 +197,12 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 			put.call(n, "%s: attacks at disadvantage%s" % [n, left.call(n)], ("Blinded: %s can't see, and %s attacks have disadvantage%s." % [it, its, left.call(n)]) if n == "Blinded" else ("Poisoned: disadvantage on %s attacks and ability checks%s." % [its, left.call(n)]))
 	if not cond.call("Prone").is_empty() and not held:
 		put.call("Prone", "Prone: standing up takes half %s speed" % its, "Prone: standing up takes half %s speed, crawling costs double. Attacks from the ground have disadvantage." % its)
+	if not cond.call("Turned").is_empty():
+		var b := by(net, e, "Turned", hide)
+		put.call("Turned", "Turned%s: it must run%s" % [(" by " + str(b.name)) if str(b.get("name", "")) != "" else "", left.call("Turned")],
+			"Turned: it spends its turn getting as far away as it can, and can't come within 30 ft by choice. Only Dash, or getting free of what holds it (Dodge with nowhere to go); no reactions. Any damage ends it%s." % left.call("Turned"))
+	if Fight.mast_by(e, "Stagger").size():
+		put.call("Stagger", "Staggered: %s next save is at disadvantage" % its, "Staggered: %s next saving throw has disadvantage, and no opportunity attacks." % its)
 	if Fight.mast_by(e, "Sap").size():
 		put.call("Sap", "Sapped: %s next attack is at disadvantage" % its, "Sapped: %s next attack roll has disadvantage." % its)
 	# Who holds someone, last: "Don't forget Grapple".

@@ -618,7 +618,7 @@ static func back(f: Dictionary, skip: Array = [], dry := false) -> bool:
 # A turn starts: their Help is over, and the Sap and Slow of their hits.
 static func _begins(f: Dictionary, id: String) -> void:
 	help_end(f, id)
-	_mast_drop(f, func(m): return str(m.get("by", "")) == id and str(m.get("p", "")) in ["Sap", "Slow"])
+	_mast_drop(f, func(m): return str(m.get("by", "")) == id and str(m.get("p", "")) in ["Sap", "Slow", "Hamstring", "Stagger", "Sunder"])
 
 # A turn ends: 2014's surprise with it, reactions are back.
 static func turn_over(e: Dictionary) -> void:
@@ -725,10 +725,12 @@ static func help_end(f: Dictionary, by: String) -> bool:
 static func mast_put(f: Dictionary, id: String, rec: Dictionary) -> bool:
 	var e := entry(f, id)
 	var by := str(rec.get("by", ""))
-	if e.is_empty() or by == "" or not (str(rec.get("p", "")) in ["Sap", "Slow", "Vex"]):
+	if e.is_empty() or by == "" or not (str(rec.get("p", "")) in load("res://core/mastery.gd").KEPT):
 		return false
 	mast_off(f, id, str(rec.get("uid", "")))
 	var l: Array = e.get("mast", []) if e.get("mast") is Array else []
+	if str(rec.p) == "Hamstring":  # "can be affected by only one Hamstring Blow at a time—the most recent one"
+		l = l.filter(func(m): return m is Dictionary and str(m.get("p", "")) != "Hamstring")
 	l.append({"p": str(rec.p), "by": by, "name": str(entry(f, by).get("name", rec.get("name", "?"))), "uid": str(rec.get("uid", "")),
 		"ends": 2 if str(f.get("cur", "")) == by else 1})
 	e["mast"] = l
@@ -781,7 +783,7 @@ static func mast_by(e: Dictionary, p: String, by := "") -> Array:
 
 # "Sapped by Eri", for the turn order and the monster's card, and what it does.
 static func mast_word(m: Dictionary) -> String:
-	return "%s by %s" % [{"Sap": "Sapped", "Slow": "Slowed", "Vex": "Vexed"}.get(str(m.get("p", "")), str(m.get("p", ""))), str(m.get("name", "?"))]
+	return "%s by %s" % [{"Sap": "Sapped", "Slow": "Slowed", "Vex": "Vexed", "Hamstring": "Hamstrung", "Stagger": "Staggered", "Sunder": "Sundered"}.get(str(m.get("p", "")), str(m.get("p", ""))), str(m.get("name", "?"))]
 
 static func mast_why(m: Dictionary) -> String:
 	var who := str(m.get("name", "?"))
@@ -789,6 +791,9 @@ static func mast_why(m: Dictionary) -> String:
 		"Sap": return "Disadvantage on its next attack roll, until %s's turn. Tap: off" % who
 		"Slow": return "10 ft less speed until %s's turn. Tap: off" % who
 		"Vex": return "%s's next attack on it has advantage. Tap: off" % who
+		"Hamstring": return "15 ft less speed until %s's turn. Tap: off" % who
+		"Stagger": return "Disadvantage on its next save and no opportunity attacks, until %s's turn. Tap: off" % who
+		"Sunder": return "The next attack on it by anyone but %s gets +5, until %s's turn. Tap: off" % [who, who]
 	return ""
 
 # Whether a helper's Help is still waiting somewhere in the fight (not used yet, not over).

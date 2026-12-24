@@ -52,6 +52,7 @@ const Cover := preload("res://core/cover.gd")
 const Ammo := preload("res://core/ammo.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
 const LayHands := preload("res://core/lay_hands.gd")
+const Channel := preload("res://core/channel.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const Mastery := preload("res://core/mastery.gd")
 const Gifts := preload("res://core/gifts.gd")
@@ -1780,6 +1781,8 @@ func _trackers_card() -> Control:
 		col.add_child(K.L("%d of %d%s" % [left, tr.max, (" · " + reset) if reset != "" else ""], t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
 		if tr.kind == "resource" and LayHands.is_name(str(tr.name)):
 			col.add_child(K.HB(0, [_hands_chip()]))
+		elif tr.kind == "resource" and str(Channel.pool(ch).get("key", "")) == str(tr.key):
+			col.add_child(K.HB(0, [_hands_chip("channel", "ChannelUse")]))
 		elif tr.kind == "resource" and str(tr.name) == "Bardic Inspiration" and not ClassPlay.font(ch).is_empty():
 			col.add_child(K.HB(0, [_font_chip()]))
 		g.add_child(_hl(K.expand(col), [str(tr.name)]))
@@ -1787,13 +1790,14 @@ func _trackers_card() -> Control:
 
 # Lay on Hands' way in from the sheet (ui/turn_ui.gd lay_hands: in a fight it goes through the turn).
 # Its counter could only be counted down (the user's list, 2026-12-22).
-func _hands_chip() -> Control:
+# fn: the turn bar's (Channel Divinity's is "channel").
+func _hands_chip(fn := "lay_hands", nm := "HandsUse") -> Control:
 	var b := K.P(t.roll_btn, K.L("Use ›", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 5, 12, 5])
-	b.name = "HandsUse"
+	b.name = nm
 	K.on_tap(b, func():
 		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
-			if tu.has_method("lay_hands"):
-				tu.lay_hands()
+			if tu.has_method(fn):
+				tu.call(fn)
 				return)
 	return b
 
@@ -2178,7 +2182,7 @@ func _roll_attack(a: Dictionary) -> void:
 	_loading_used(a)
 	_last_hit = {"name": str(a.name), "roll": int(h[1]), "crit": h[2] == 20, "auto": h[2] != 20 and h[2] != 1 and (_target_fx(a).get("crit", false) == true or int(h[2]) >= int(Play.crit_range(ch, a).min)),
 		"miss": h[2] == 1, "ms": Time.get_ticks_msec(), "turn": _my_turn_key(), "mode": str(h[4]) if h.size() > 4 else "?",
-		"rolls": _hit_rolls(h)}
+		"rolls": _hit_rolls(h), "brutal": _brutal == str(a.name)}
 	_toast("%s to hit%s" % [a.name, at], h[3] + [[h[0], hit_col()]] + am, [[str(h[1]), hit_col()]])
 	if h[2] == 1:
 		_nat1_said(str(a.name), h)  # its damage won't be sent: the miss is its line
@@ -2205,9 +2209,22 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 	if a.get("advFrom") is Array:  # Innate Sorcery, on a Sorcerer spell (core/engine.gd)
 		fx = fx.duplicate()
 		fx["adv"] = (fx.get("adv", []) as Array) + a.advFrom
+	var brutal: bool = net != null and net.is_my_turn() and _reckless_ab(a) != "" and ClassPlay.brutal_now(ch, net.turn) == "on"
+	if brutal:
+		fx = fx.duplicate()
+		fx["no_adv"] = "Brutal Strike"
+	_brutal = ""
 	var r: Array = await _d20("attack", _reckless_ab(a), bonus, title, "", fx)
 	if r.is_empty():
 		return []
+	if brutal:
+		if _gave_up:
+			net.turn["brutal"] = "used"
+			net.turn_changed.emit()
+			_brutal = str(a.get("name", ""))
+			(r[3] as Array).append(["Brutal Strike: no advantage on this one", t.accent])
+		else:
+			(r[3] as Array).append(["Not a Brutal Strike: this roll has disadvantage. It waits for your next attack", t.text2])
 	_help_spent(fx.get("help", {}))
 	_vex_spent(fx.get("vex", {}))
 	if unasked:
@@ -2402,6 +2419,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 		more["adv"] = (more.get("adv", []) as Array) + [str(hc.name)]
 	var had := Play.next_roll(ch) != ""
 	var r := Play.roll_d20(ch, kind, ab, extra, more)
+	_gave_up = r.get("brutal", false) == true
 	if RollPad.real_dice():
 		var note := ""
 		if r.mode != "":
@@ -2598,7 +2616,10 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	var by_range: bool = h[2] != 20 and int(h[2]) >= int(cr.min)
 	var auto: bool = h[2] != 20 and (_target_fx(a).get("crit", false) == true or by_range)
 	var dm: Array = await _damage_roll(a, h[2] == 20 or auto)
+	var brutal: bool = _brutal != "" and _brutal == str(a.name)
 	var rr: Dictionary = await _rider_roll(a, h[2] == 20 or auto, str(h[4]) if h.size() > 4 else "?")
+	if brutal:
+		await _brutal_dice(a, h[2] == 20 or auto, rr)
 	# Divine Smite: at a table it waits for the DM's device to say it hit (_smite_verdict); the user's
 	# test, 2026-12-16: this one-tap attack never asked.
 	await _smite(a, h[2] == 20 or auto, true, rr)
@@ -2668,6 +2689,8 @@ func _roll_damage(a: Dictionary) -> void:
 	var dm: Array = await _damage_roll(a, recent and (lh.get("crit", false) or lh.get("auto", false)))
 	var rr: Dictionary = await _rider_roll(a, recent and (lh.get("crit", false) or lh.get("auto", false)),
 		"?" if not recent else ("miss" if lh.get("miss", false) else str(lh.get("mode", "?"))))
+	if recent and lh.get("brutal", false) and not lh.get("miss", false):
+		await _brutal_dice(a, lh.get("crit", false) or lh.get("auto", false), rr)
 	await _smite(a, recent and (lh.get("crit", false) or lh.get("auto", false)), recent and not lh.get("miss", false), rr)
 	await _gift(a, recent and (lh.get("crit", false) or lh.get("auto", false)), recent and not lh.get("miss", false), rr)
 	_toast("%s damage" % a.name, [[dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])), [[str(dm[1]) if dm.size() < 3 else "—", dmg_col()]] + _rider_right(rr))
@@ -2756,7 +2779,7 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 	var net = _table()
 	if extra.get("mastery") is Dictionary and (extra.mastery as Dictionary).is_empty():
 		extra.erase("mastery")
-	if net == null or net.role == "" or net.is_dm() or (dmg <= 0 and not extra.has("cond") and not extra.get("nat1", false) and str(U.dg(extra, "mastery").get("p", "")) != "Tumble"):
+	if net == null or net.role == "" or net.is_dm() or (dmg <= 0 and not extra.has("cond") and not extra.get("nat1", false) and not str(U.dg(extra, "mastery").get("p", "")) in Mastery.NO_DAMAGE):
 		return  # (a condition on a failed save goes with no damage: Hold Person; Graze's natural 1 too)
 	var tg: Dictionary = aim if not aim.is_empty() else net.my_target()
 	if tg.is_empty():
@@ -3309,6 +3332,72 @@ func _smite_verdict() -> void:
 	_send_attack("Divine Smite", null, false, int(got.add), "radiant", false, {"rolls": _said_rolls(got.lines), "aim": w.get("tg", {})})
 
 var _smiting := false  # its question is up: Cleave's waits behind it
+
+# ---------- 2024's Brutal Strike (core/class_play.gd brutal; armed on the turn's bar) ----------
+# Its dice go with the attack's damage, of the same type; its effect is asked once the DM's device says it hit, as
+# a Divine Smite is, and goes to the DM's device as a hit with no damage (ui/hit_card.gd _mast_apply).
+var _gave_up := false  # the last d20 gave up its advantage for one (core/play.gd roll_d20)
+var _brutal := ""  # the attack just rolled as one
+var _brutal_wait := {}  # as _smite_wait
+
+func _brutal_dice(a: Dictionary, crit: bool, rr: Dictionary) -> void:
+	_brutal = ""
+	var b := ClassPlay.brutal(ch)
+	if b.is_empty():
+		return
+	var own := _dmg_type(a)
+	var r: Array = await _roll_text_real(crit_dice(str(b.dice)) if crit else str(b.dice), "Brutal Strike (%s)" % a.name)
+	if not r.is_empty():
+		rr.lines.append(["Brutal Strike: %s%s" % [r[0], (" " + own) if own != "" else ""], t.accent])
+		_rider_add(rr, int(r[1]), own, own)
+	var net = _table()
+	if net == null or net.role == "" or net.my_target().is_empty():
+		rr.lines.append(["If it hits: " + " or ".join((b.effects as Array).map(func(x): return str(x))), t.text2])
+		return
+	_brutal_wait = {"name": str(a.name), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()}
+	if not net.combat_changed.is_connected(_brutal_verdict):
+		net.combat_changed.connect(_brutal_verdict)
+
+func _brutal_verdict() -> void:
+	if _brutal_wait.is_empty():
+		return
+	var net = _table()
+	if net == null or net.role == "" or Time.get_ticks_msec() - int(_brutal_wait.ms) > 60000:
+		_brutal_wait = {}
+		return
+	var e := _hit_line(net, _brutal_wait)
+	if e.is_empty():
+		return
+	var w := _brutal_wait
+	_brutal_wait = {}
+	if e.get("miss", false) or e.get("down", false) or e.get("undone", false):
+		return
+	await get_tree().process_frame
+	while _smiting:
+		await get_tree().process_frame
+	_smiting = true
+	var b := ClassPlay.brutal(ch)
+	var from: Array = (b.get("effects", []) as Array).duplicate()
+	var got := []
+	for i in mini(int(b.get("picks", 0)), from.size()):
+		var words := {}
+		for x in from:
+			words[x] = "%s · %s" % [x, ClassPlay.BRUTAL[x].short]
+		var one := await _ask_type("Brutal Strike", from, "", words, "what does it do to %s?" % str(w.tg.get("name", "it")),
+			"Pick one." if int(b.picks) == 1 else ("Pick two, one at a time." if i == 0 else "And the second one."))
+		if one == "":
+			break
+		got.append(one)
+		from.erase(one)
+	_smiting = false
+	for x in got:
+		if x == "Forceful Blow" and net.is_my_turn():
+			net.turn["free_at"] = int(net.turn.get("moved", 0))
+			net.turn["free_ft"] = int(load("res://core/fight.gd").turn_kit(ch, Rules.compute(ch)).walk) / 2
+			net.turn_changed.emit()
+		_send_attack("Brutal Strike", null, false, 0, "", false, {"aim": w.get("tg", {}), "mastery": {"p": ClassPlay.BRUTAL[x].p}})
+	if got.size():
+		_toast("Brutal Strike", got.map(func(x): return ["%s: %s" % [x, ClassPlay.BRUTAL[x].does], t.accent]), "")
 
 # ---------- a 2024 goliath's gift on a hit (core/gifts.gd ON_HIT) ----------
 # "When you hit a target with an attack roll and deal damage to it, you can also…" (SRD 5.2): any attack
@@ -7005,7 +7094,10 @@ func _feat_uses(f: Dictionary) -> Control:
 		if tr.kind == "resource" and tr.name == str(f.name):
 			var p := K.pips(tr.max, tr.max - tr.used, t.success, t.success, 6.0, "circle")
 			p.gui_input.connect(_pip_input.bind(p, tr, 6.0))
-			return K.HB(6, [K.center_v(p), K.center_v(K.L("%d/%d %s" % [tr.max - tr.used, tr.max, tr.reset], t.fn, 12, t.text2))])
+			var uses := K.HB(6, [K.center_v(p), K.center_v(K.L("%d/%d %s" % [tr.max - tr.used, tr.max, tr.reset], t.fn, 12, t.text2))])
+			if str(Channel.pool(ch).get("key", "")) == str(tr.key):
+				uses.add_child(K.center_v(_hands_chip("channel", "ChannelUse")))
+			return uses
 	return null
 
 # ---------- Gear (the user's pick, D): a compact table grouped by where things are ----------

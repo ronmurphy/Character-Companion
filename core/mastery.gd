@@ -28,6 +28,11 @@ const COUNT := {"Barbarian": [[1, 2], [4, 3], [10, 4]], "Fighter": [[1, 3], [4, 
 const RANGED := ["Blowgun", "Dart", "Hand Crossbow", "Heavy Crossbow", "Light Crossbow", "Longbow", "Musket", "Pistol", "Shortbow", "Sling"]
 const SWAPS := ["Push", "Sap", "Slow"]  # a level 9 Fighter's Tactical Master, in place of the weapon's own
 const MAY := ["Push", "Topple"]  # "you can": the player may leave it off
+const NO_DAMAGE := ["Tumble", "Forceful", "Hamstring", "Stagger", "Sunder"]  # sent alone after a hit: a goliath's Hill's Tumble (core/gifts.gd), Brutal Strike's (core/class_play.gd BRUTAL)
+const KEPT := ["Sap", "Slow", "Vex", "Hamstring", "Stagger", "Sunder"]  # on the creature's fight entry (core/fight.gd mast_put)
+const HAMSTRING_FT := 15
+const FORCE_FT := 15
+const SUNDER := 5
 const PUSH_FT := 10
 const SLOW_FT := 10
 const WORDS := {
@@ -159,8 +164,8 @@ static func sent(ch: Dictionary, a: Dictionary) -> Dictionary:
 
 # The same from a message: only what it may be.
 static func clean(m) -> Dictionary:
-	if not (m is Dictionary) or not (str(m.get("p", "")) in ["Graze", "Push", "Sap", "Slow", "Topple", "Vex", "Tumble"]):
-		return {}  # (Tumble: a goliath's Hill's Tumble, core/gifts.gd)
+	if not (m is Dictionary) or not (str(m.get("p", "")) in ["Graze", "Push", "Sap", "Slow", "Topple", "Vex"] + NO_DAMAGE):
+		return {}
 	return {"p": str(m.p), "mod": clampi(int(U.num(m.get("mod"))), -5, 10), "dc": clampi(int(U.num(m.get("dc"))), 1, 30)}
 
 # Graze's damage on a miss, 0 for none.
