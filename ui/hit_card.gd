@@ -511,7 +511,7 @@ static func pool_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> v
 	for k in ["pool", "ids", "unmoved", "fx_wait"]:
 		one.erase(k)
 	for x in HpPool.share(clampi(int(r.get("pool", 0)), 0, 999), them):
-		player_attack(tree, t, one.merged({"to_id": str(x.id), "fate": {"hit": x.hit, "how": str(x.how), "hp": int(x.hp), "hp_max": int(x.get("hp_max", 0))}}, true), net)
+		player_attack(tree, t, one.merged({"to_id": str(x.id), "fate": {"hit": x.hit, "how": str(x.how), "hp": int(x.hp), "hp_max": int(x.get("hp_max", 0)), "of": int(r.pool)}}, true), net)
 
 static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, d20b := 0) -> void:
 	if net == null:
@@ -576,6 +576,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		lands = r.fate.get("hit", false) == true
 		s.how = str(r.fate.get("how", ""))
 		s["short"] = s.how
+		s["pool_of"] = int(r.fate.get("of", 0))
 		if str(tk.get("owner", "")) != "" or tk.get("me", false):
 			s["sheet_hp"] = [int(r.fate.get("hp", 0)), int(r.fate.get("hp_max", 0))]  # a player's: their sheet's, not the token's
 		s["options"] = [{"t": "It takes hold", "k": 0, "on": true}, {"t": "It doesn't", "k": 0, "on": false}]
@@ -1127,7 +1128,7 @@ static func _dm_log(net, s: Dictionary) -> void:
 			e["fort"] = str(s.get("fort_said", ""))
 		if s.get("rolls", []).size():
 			e["rolls"] = s.rolls
-		if not s.missing:
+		if not s.missing and not (s.has("sheet_hp") and int(s.hp_max) <= 0):  # (a player whose sheet isn't here: not "down")
 			e.merge({"hp": int(s.hp), "hp_max": int(s.hp_max), "down": int(s.hp) <= 0})
 		if not s.has("logged"):
 			e["at"] = Time.get_unix_time_from_system()
@@ -1180,7 +1181,7 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 	elif dmg > 0:
 		hp_txt = "HP %d → %d" % [int(s.was), int(s.hp)]
 	else:
-		hp_txt = "HP %d / %d" % [int(s.hp), int(s.hp_max)]
+		hp_txt = "HP %d / %d" % [int(s.hp), int(s.hp_max)] if int(s.hp_max) > 0 else ""
 	v.add_child(K.HB(14, [K.L(big, t.fh, 28, col), K.center_v(K.L(hp_txt, t.fb, 15, t.text))]))
 	if str(s.note) != "" and _note_on(s):
 		v.add_child(K.L("%s: %s" % [s.to, s.note], t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
@@ -1247,6 +1248,8 @@ static func _dm_group(tree: SceneTree, t: Dictionary, net, hits: Array, holder: 
 	var total := "No damage" if all <= 0 else (("%d %s in all" % [all, types.keys()[0]]).replace("  ", " ") if types.size() == 1 else "%d damage in all" % all)
 	if hits.all(func(x): return x.get("only", false)):
 		total = "%s save, DC %d" % [str(first.get("ab", "")).to_upper(), int(first.get("dc", 0))]  # the DM's call for a save, nothing to take
+	elif same and int(first.get("pool_of", 0)) > 0:
+		total = "%d hit points in all, the lowest first" % int(first.pool_of)  # 2014 Sleep, Color Spray
 	var head := K.VB(0, [K.L(title, t.fh, 20, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(total, t.fb, 13, t.text2)])
 	var v := K.VB(6, [K.HB(12, [_player_face(net, str(first.who), t, 46), K.expand(K.center_v(head))])])
 	var waiting := false
@@ -1293,7 +1296,7 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 		down = int(s.hp) <= 0
 		if down:
 			bits.append("down")
-	else:
+	elif int(s.hp_max) > 0:
 		bits.append("HP %d / %d" % [int(s.hp), int(s.hp_max)])
 	if str(s.note) != "" and _note_on(s):
 		bits.append(str(s.note))
@@ -1399,8 +1402,10 @@ static func _grapple_gap(net, e: Dictionary) -> int:
 # What ends a grapple by itself, both years (the DM's device, core/table_net.gd _process): "The condition also
 # ends if the grappler has the Incapacitated condition or if the distance ... exceeds the grapple's range"
 # (Duet's night list, 2026-12-24: only 0 hit points did). The distance is looked at when a turn ends, not
-# during it: a grappler drags the creature along, and the DM moves its token after theirs.
+# during it: a grappler drags the creature along, and the DM moves its token after theirs, often once the
+# player has tapped End turn. So it's over when they're still apart a turn later (the review, 2026-12-24).
 static var _gr_turn := ""
+static var _gr_apart := {}  # a grapple's line → apart as the last turn ended
 
 static func grapple_watch(net) -> void:
 	var G = load("res://core/grapple.gd")
@@ -1419,7 +1424,11 @@ static func grapple_watch(net) -> void:
 		if cant != "":
 			why = "%s is %s: let go" % [str(e.get("who", "they")), cant.to_lower()]
 		elif over and e.has("gap") and _grapple_gap(net, e) > int(e.gap):
-			why = "out of %s's reach: free" % str(e.get("who", "the grappler"))
+			if _gr_apart.has(str(e.id)):
+				why = "out of %s's reach: free" % str(e.get("who", "the grappler"))
+			_gr_apart[str(e.id)] = true
+		elif over:
+			_gr_apart.erase(str(e.id))
 		if why != "":
 			net.log_put({"id": str(e.id), "ended": why})
 			grapple_cond(net, e, false)
@@ -1524,8 +1533,15 @@ static func grapple_flip(net, e: Dictionary) -> void:
 	var now: Dictionary = net.log_entry(str(e.get("id", "")))
 	if now.is_empty() or not now.has("them") or now.get("undone", false):
 		return  # taken back by the player meanwhile ("Not used after all")
-	var won: bool = not now.get("won", false)
-	net.log_put({"id": str(now.id), "won": won, "call": not now.get("call", false)})
+	var over: bool = now.get("won", false) == true and str(now.get("ended", "")) != ""  # it ended by itself: this holds it again
+	var won: bool = over or not now.get("won", false)
+	var line := {"id": str(now.id), "won": won, "call": now.get("call", false) if over else not now.get("call", false)}
+	if won and str(now.get("ended", "")) != "":  # from where they are now
+		line["ended"] = ""
+		_gr_apart.erase(str(now.id))
+		if now.has("gap"):
+			line["gap"] = maxi(int(now.gap), _grapple_gap(net, now))
+	net.log_put(line)
 	grapple_cond(net, now, won)
 
 # The grapple holding this token (core/grapple.gd holding), the newest; {} when none.

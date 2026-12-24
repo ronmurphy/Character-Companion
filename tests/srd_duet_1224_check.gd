@@ -229,6 +229,23 @@ func _classes() -> void:
 	eq("2024 Draconic Sorcerer 6: a resistance of its choice", [has.call(sorc, "resistance").size(), Maker.asks(sorc, 0, 6).filter(func(a): return a.key == "affinity").map(func(a): return [a.from.size(), a.pick[0] in has.call(sorc, "resistance")])], [1, [[5, false]]])
 	var six: Array = has.call(Maker.make({"class": "Sorcerer", "year": "2024", "species": "Dragonborn", "level": 6}), "resistance")
 	eq("…taken, not the one a dragonborn has already", [six.size(), six[0] != six[-1]], [2, true])
+	# One made before the app knew these: they come as it's opened (ui/sheet.gd setup), once, and go with their level.
+	var LevelUp = load("res://core/level_up.gd")
+	var old := Maker.make({"class": "Monk", "year": "2014", "level": 9})
+	LevelUp.apply(old, 0, {"die": 5})
+	eq("a monk levelled up to 10", [int(old.classes[0].level), has.call(old, "immunity").size()], [10, 3])
+	for box in [old, old.levelUps[-1]]:
+		var k: String = "modifiers" if box == old else "mods"
+		box[k] = box[k].filter(func(m): return m.type != "immunity")
+	eq("…as an older build made it", has.call(old, "immunity"), [])
+	var sheet = load("res://ui/sheet.gd").new().setup(old)
+	eq("…opened: immune now", has.call(old, "immunity"), ["disease", "poison", "poisoned"])
+	eq("…opened again: once only", [Maker.catch_up(old), has.call(old, "immunity").size()], [0, 3])
+	LevelUp.undo(old, 0)
+	eq("…the level undone: gone with it", [int(old.classes[0].level), has.call(old, "immunity")], [9, []])
+	sheet.free()
+	var ddb := _pc("2014", "Monk", 10)
+	eq("one from D&D Beyond is left as it is", [Maker.catch_up(ddb), has.call(ddb, "immunity")], [0, []])
 	for y in YEARS:
 		eq("15 %s Druid: Druidic; Rogue: Thieves' Cant; a Fighter neither" % y, [speaks.call(Maker.make({"class": "Druid", "year": y}), "Druidic"), speaks.call(Maker.make({"class": "Rogue", "year": y}), "Thieves' Cant"),
 			speaks.call(Maker.make({"class": "Fighter", "year": y}), "Druidic") or speaks.call(Maker.make({"class": "Fighter", "year": y}), "Thieves' Cant")], [true, true, false])
@@ -274,6 +291,7 @@ func _sleep() -> void:
 		"pool": 12 + hp_man, "unmoved": SLEEP, "cond": ["Unconscious"], "cond_left": 10, "cond_wake": true, "conc": false, "dev": "wrendev"}, net)
 	await process_frame
 	eq("the DM's device: the two goblins and the man sleep (and fall), not the ogre, the zombie or the elf", ids.map(func(id): return "Unconscious" in conds.call(id)), [true, true, false, false, false, true])
+	ok("…the card says how many hit points the spell takes", _words(root).contains("%d hit points in all" % (12 + hp_man)), _words(root))
 	eq("…for 10 rounds, Prone with it", [Fight._cond_of(Fight.entry(net.fight, "g1"), "Unconscious").left, "Prone" in conds.call("g1")], [10, true])
 	net.hurt_token("g1", 0, "Bow")
 	eq("nothing taken: asleep still", "Unconscious" in conds.call("g1"), true)
@@ -282,6 +300,51 @@ func _sleep() -> void:
 	net.hurt_token("g1", -2, "Bow", "piercing", "bow1")
 	eq("…the hit taken back: asleep again", "Unconscious" in conds.call("g1"), true)
 	eq("…the other one never woke", "Unconscious" in conds.call("g2"), true)
+	# A hit made smaller, or one of two taken back, leaves it awake; all of it: asleep, for the rounds left.
+	var sleep := func(id: String, more := {}) -> void:
+		net.fight_op({"op": "cond", "id": id, "n": "Unconscious", "on": true, "left": 10, "wake": true}.merged(more, true))
+	var og := func(): return "Unconscious" in conds.call("og")
+	sleep.call("og", {"by": "wrendev", "spell": "Sleep"})
+	net.hurt_token("og", 20, "Fireball", "fire", "f1")
+	net.hurt_token("og", -10, "Fireball", "fire", "f1")
+	eq("it saved after all, 10 of the 20 stay: awake", og.call(), false)
+	net.hurt_token("og", 7, "Ray", "fire", "f2")
+	net.hurt_token("og", -10, "Fireball", "fire", "f1")
+	eq("…one of two hits taken back: awake", og.call(), false)
+	net.fight.round = 3
+	net.hurt_token("og", -7, "Ray", "fire", "f2")
+	var oge: Dictionary = Fight.entry(net.fight, "og")
+	eq("…both: asleep, 2 rounds later, still that caster's spell", [og.call(), Fight._cond_of(oge, "Unconscious").get("left"), Fight._cond_of(oge, "Unconscious").get("wake"), oge.by_spell.get("Unconscious")], [true, 8, true, {"dev": "wrendev", "spell": "Sleep"}])
+	net._fight_apply("wrendev", {"op": "spell_end", "spell": "Sleep"})
+	eq("…its caster stops concentrating: awake", og.call(), false)
+	net._fight_apply("wrendev", {"op": "spell_again", "spell": "Sleep"})
+	eq("…Keep it: asleep, and damage still ends it", [og.call(), Fight._cond_of(oge, "Unconscious").get("wake")], [true, true])
+	var DmCard = load("res://ui/dm_card.gd")
+	var stand := GDScript.new()
+	stand.source_code = "extends Node\nfunc _is_monster(_tk): return true\nfunc _tokens(): return []\n"
+	stand.reload()
+	var mv = stand.new()
+	root.add_child(mv)
+	net.role = "host"  # (a table: ui/dm_card.gd finds it)
+	DmCard.set_hp(mv, net.table_token("og"), int(net.table_token("og").hp) + 5)
+	eq("the DM's + by hand: asleep", og.call(), true)
+	DmCard.set_hp(mv, net.table_token("og"), int(net.table_token("og").hp) - 5)
+	eq("…their −: awake", og.call(), false)
+	net.role = ""
+	mv.free()
+	# 2024's: Incapacitated, then Unconscious on the second failed save, put on by the DM.
+	net.fight_op({"op": "cond", "id": "og", "n": "Incapacitated", "on": true, "wake": true, "by": "wrendev", "spell": "Sleep"})
+	net.fight_op({"op": "cond", "id": "og", "n": "Unconscious", "on": true, "left": -1})
+	eq("2024's second save: the spell's too", [Fight._cond_of(oge, "Unconscious").get("wake", false), oge.by_spell.get("Unconscious")], [true, {"dev": "wrendev", "spell": "Sleep"}])
+	net.hurt_token("og", 1, "Dart", "piercing", "d1")
+	eq("…damage ends both", conds.call("og"), ["Prone"])
+	# History: a player whose sheet isn't here has no hit points to show, so they aren't "down".
+	net.sheets = {}
+	load("res://ui/hit_card.gd").player_attack(self, t, {"id": "s2", "who": "Wren", "attack": "Sleep", "to_id": "", "dmg": 0, "type": "", "save": false, "magic": true, "ed": "2014", "ids": ["pm"],
+		"pool": 30, "unmoved": SLEEP, "cond": ["Unconscious"], "cond_left": 10, "cond_wake": true, "conc": false, "dev": "wrendev"}, net)
+	await process_frame
+	var said: Array = net.combat_log.filter(func(e): return str(e.get("to_id", "")) == "pm" and e.get("k") == "hit")
+	eq("no sheet: not down in History", [said.size() > 0, said.any(func(e): return e.get("down", false))], [true, false])
 	# A player asleep who is hurt wakes, on their own sheet too.
 	net.fight = Fight.start([{"id": "me", "name": "Wren", "me": true, "c": 1, "r": 1}], net.device_id())
 	var me := _pc("2014")
@@ -290,6 +353,24 @@ func _sleep() -> void:
 	Play.set_condition(me, "Unconscious", true)
 	net.take_hit({"id": "th1", "from": "Ogre", "dmg": 5, "type": "bludgeoning"})
 	eq("a player asleep takes damage: awake, on the sheet and in the turn order", [Play.has_condition(me, "Unconscious"), "Unconscious" in conds.call("me")], [false, false])
+	net._fix("th1", 2, "Shield")
+	eq("…3 of the 5 stay: awake", Play.has_condition(me, "Unconscious"), false)
+	net._fix("th1", -1, "Undo")
+	eq("…the hit undone: asleep again, for the rounds it had, until damage", [Play.has_condition(me, "Unconscious"), Fight._cond_of(net.my_entry(), "Unconscious").get("left"), Fight._cond_of(net.my_entry(), "Unconscious").get("wake")], [true, 10, true])
+	net.take_hit({"id": "th2", "from": "Ogre", "dmg": int(Rules.compute(me).hitPoints.max), "type": "bludgeoning"})
+	eq("a hit to 0 HP: unconscious, for that now", [int(Rules.compute(me).hitPoints.current), Play.has_condition(me, "Unconscious"), Fight._cond_of(net.my_entry(), "Unconscious").get("wake", false)], [0, true, false])
+	Play.heal(me, 8)
+	eq("…healed: awake, still lying there", [Play.has_condition(me, "Unconscious"), Play.has_condition(me, "Prone")], [false, true])
+	# 2024's on a player: their own failed save, then the second; its caster's end takes both off.
+	var me4 := _pc("2024")
+	net.ch = me4
+	net.fight = Fight.start([{"id": "me", "name": "Wren", "me": true, "c": 1, "r": 1}], net.device_id())
+	net.take_hit({"id": "th3", "from": "Moss", "from_dev": "mossdev", "attack": "Sleep", "dmg": 0, "type": "", "save_ab": "wis", "dc": 99, "save_only": true, "cond_fail": "Incapacitated", "cond_wake": true, "conc": true, "save_made": false, "_d": 1})
+	eq("2024's Sleep on a player: Incapacitated, until damage", [Play.has_condition(me4, "Incapacitated"), Fight._cond_of(net.my_entry(), "Incapacitated").get("wake", false)], [true, true])
+	Play.set_condition(me4, "Unconscious", true)
+	Fight.sheet_conds(net.fight, "me", Play.conditions(me4))
+	eq("…the second failed save too", [Fight._cond_of(net.my_entry(), "Unconscious").get("wake", false), Play._state(me4).heldConds.keys()], [true, ["Incapacitated", "Unconscious"]])
+	eq("…the caster's concentration ends: both off", [Play.free_held(me4, "Sleep", "mossdev").size(), Play.has_condition(me4, "Unconscious")], [2, false])
 	net.fight = {}
 	await process_frame
 
@@ -327,8 +408,20 @@ func _table() -> void:
 	eq("the grappler walks on, the same turn: it still holds (the creature is dragged after)", Grapple.holding(net.log_entry("g1")), true)
 	net.fight.cur = "gn"
 	HitCard.grapple_watch(net)
-	eq("the turn ends with them apart: over", [Grapple.holding(net.log_entry("g1")), "Grappled" in conds.call("og")], [false, false])
+	eq("the turn ends with them apart: still, the DM may move the creature after", [Grapple.holding(net.log_entry("g1")), "Grappled" in conds.call("og")], [true, true])
+	net.fight.cur = "og"
+	HitCard.grapple_watch(net)
+	eq("…apart a turn later: over", [Grapple.holding(net.log_entry("g1")), "Grappled" in conds.call("og")], [false, false])
+	HitCard.grapple_flip(net, net.log_entry("g1"))
+	eq("…the DM says it holds: Grappled, and it can try to escape", [Grapple.holding(net.log_entry("g1")), "Grappled" in conds.call("og"), HitCard.grapple_on(net, "og").get("id", "")], [true, true, "g1"])
+	for who in ["pc", "gn", "og"]:
+		net.fight.cur = who
+		HitCard.grapple_watch(net)
+	eq("…and goes on, from there", Grapple.holding(net.log_entry("g1")), true)
 	net.table_token("pc").c = 5
+	HitCard.grapple_watch(net)
+	net.fight.cur = "pc"
+	net.log_put({"id": "g1", "undone": true})
 	grab.call("g2", 1)
 	eq("held again", "Grappled" in conds.call("og"), true)
 	Fight.set_cond(net.fight, "pc", "Paralyzed", true)
@@ -341,3 +434,6 @@ func _table() -> void:
 	eq("5 at the table: a petrified ogre takes half", Monsters.after_defences(Monsters.now(net, net.table_token("og")), 21, "slashing")[0], 10)
 	net.fight = {}
 	await process_frame
+
+static func _words(n: Node) -> String:
+	return (n.text + "\n" if n is Label else "") + "".join(n.get_children().map(func(c): return _words(c)))

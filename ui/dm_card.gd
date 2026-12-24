@@ -1584,6 +1584,8 @@ static func player(mv, tk: Dictionary, field: LineEdit, look: Control, close: Co
 static func set_hp(mv, tk: Dictionary, hp: int) -> void:
 	var was := int(tk.get("hp", tk.get("hp_max", 1)))
 	tk["hp"] = clampi(hp, 0, int(tk.get("hp_max", hp)))
+	if int(tk.hp) < was and mv.is_inside_tree() and TableNet.running(mv.get_tree()) != null:
+		TableNet.running(mv.get_tree()).wake(str(tk.get("id", "")), was - int(tk.hp))  # Sleep ends with damage
 	if was <= 0 and int(tk.hp) > 0 and mv._is_monster(tk):
 		TableNet.restore_aims(mv._tokens(), tk)  # healed (or a mistake fixed): its arrows come back
 	if was > 0 and int(tk.hp) == 0 and mv._is_monster(tk):

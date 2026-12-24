@@ -98,6 +98,9 @@ func setup(character: Dictionary, store = null) -> Control:
 	# Spells with no text (a PDF imported before the app had the free rules' spells): filled now;
 	# and those filled from the other edition's free rules (left at a DM's table): refilled.
 	var moved := SrdSpells.follow(ch)
+	# Made before the app knew its class's languages and immunities: they come now (core/maker.gd).
+	if (ch.get("made") is Dictionary or U.ag(ch, "classes").any(func(c): return c is Dictionary and c.get("joined", false))) and load("res://core/maker.gd").catch_up(ch) > 0:
+		moved = true
 	ItemSpells.clean(ch)  # a spell from an item left by a cast that didn't finish
 	if (SrdSpells.fill(ch) > 0 or moved) and storage != null:
 		storage.save(ch)
@@ -2886,7 +2889,7 @@ func _fight_round() -> int:
 func _wake_me(n: int) -> void:
 	var net = _table()
 	if n > 0 and net != null and net.role != "":
-		net.wake_me()
+		net.wake_me(n)
 
 # Move the mark of the spell you concentrate on (Hunter's Mark, Hex): pick again; on your turn in a
 # fight it takes your bonus action. From the concentration line, the opened spell, the Status card.
@@ -8120,6 +8123,7 @@ func ask_applied() -> void:
 	# Damage the agent applied: the concentration save, as after tapping −.
 	var dd: int = desk().last_damage
 	desk().last_damage = 0
+	_wake_me(dd)
 	if dd > 0:
 		_conc_hit(dd)
 	play_changed.emit()

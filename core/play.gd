@@ -85,6 +85,19 @@ static func _go_down(ch: Dictionary) -> void:
 	else:
 		st["downShape"] = sh
 
+# The hit that dropped them ended the spell that had them asleep (core/table_net.gd wake_me): Unconscious is
+# the drop's now, so a heal ends it and that spell's end doesn't (the review, 2026-12-24).
+static func drop_takes(ch: Dictionary, name: String) -> void:
+	var st := _state(ch)
+	var mine: Array = (st.get("downConds") as Array).duplicate() if st.get("downConds") is Array else []
+	if not (name in mine):
+		mine.append(name)
+	st["downConds"] = mine
+	if st.get("heldConds") is Dictionary:
+		st.heldConds.erase(name)
+		if st.heldConds.is_empty():
+			st.erase("heldConds")
+
 # Relentless Endurance and the like: dropped to 0 HP, not killed outright, "you drop to 1 HP
 # instead", so the drop never happened: not Unconscious nor Prone, and a Rage the drop ended goes on,
 # with no use spent (Duet's night list, 2026-12-18: it stayed off). Then 1 HP.
@@ -1852,6 +1865,8 @@ static func set_condition(ch: Dictionary, name: String, on: bool, undo := false)
 			st.erase("downConds")
 		else:
 			st["downConds"] = left
+	if on and name == "Unconscious" and st.get("heldConds") is Dictionary and st.heldConds.get("Incapacitated") is Dictionary and str(st.heldConds.Incapacitated.get("spell", "")) == "Sleep":
+		st.heldConds["Unconscious"] = (st.heldConds.Incapacitated as Dictionary).duplicate()  # 2024's second failed save
 	if on:
 		Effects.rage_cond(ch, name, name in INCAPACITATING)  # 2014 Unconscious, 2024 Incapacitated: Rage ends
 		_shape_ends(ch, name)  # and Wild Shape, by the same steps

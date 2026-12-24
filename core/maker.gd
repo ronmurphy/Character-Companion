@@ -905,6 +905,28 @@ static func class_mods(year: String, cn: String, sub: String, lv: int) -> Array:
 		add.call("Remarkable Athlete", "advantage", "athletics")
 	return out
 
+# A character made in the app before `class_mods` knew a class's languages, immunities and resistances
+# (2026-12-24) gets them the next time it's opened: how many came. Undoing the level they belong to takes
+# them along. (One from D&D Beyond has them from there.)
+static func catch_up(ch: Dictionary) -> int:
+	var n := 0
+	for cls in U.ag(ch, "classes"):
+		if not (cls is Dictionary) or not (ch.get("made") is Dictionary or cls.get("joined", false)):
+			continue
+		for lv in range(1, int(U.num(cls.get("level"))) + 1):
+			for m in class_mods(_year(ch), str(cls.get("name", "")), _sub_of(cls), lv):
+				if not (m.type in ["language", "immunity", "resistance"]) or U.ag(ch, "modifiers").any(func(x): return x is Dictionary and str(x.get("type", "")) == m.type and str(x.get("subType", "")) == m.subType):
+					continue
+				var e := _mod(m, str(m.from))
+				for rec in U.ag(ch, "levelUps"):
+					if str(rec.get("class", "")) == str(cls.name) and int(U.num(rec.get("to"))) == lv:
+						e["levelUp"] = str(rec.id)
+						rec["mods"] = U.ag(rec, "mods") + [e.duplicate(true)]
+						break
+				ch["modifiers"] = U.ag(ch, "modifiers") + [e]
+				n += 1
+	return n
+
 # How many skills a class doubles at exactly this level (Expertise).
 static func expertise_at(year: String, cn: String, lv: int) -> int:
 	if cn == "Rogue":

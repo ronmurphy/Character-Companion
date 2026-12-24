@@ -1353,9 +1353,9 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "") -> Dict
 		tk["hp"] = clampi(was - n, 0, mx)
 		var monster: bool = not tk.get("me", false) and str(tk.get("owner", "")) == ""
 		if n > 0 and why != "Undo":
-			wake(id, log_id)
-		elif log_id != "":
-			_asleep_again(id, log_id)
+			wake(id, n, log_id)
+		elif n < 0 and (log_id != "" or why == "Undo"):
+			_asleep_again(id, -n, log_id)
 		var now := Time.get_unix_time_from_system()
 		var M = load("res://core/monsters.gd")
 		var fort := {}
@@ -1416,43 +1416,111 @@ func table_token(id: String) -> Dictionary:
 	return {}
 
 # Damage ends Sleep on whoever takes it (SRD 5.1 and 5.2; Duet's night list, 2026-12-24): the conditions a
-# spell put on it that say so (data/in_app.json "wake") come off. key: the hit's line, so that taking the
-# hit back ("It misses", Undo) puts them on again.
-var _woken := {}  # "hit|creature" → [{n, left}]
+# spell put on it that say so (data/in_app.json "wake") come off. Kept with the damage that did it, hit by hit,
+# so that taking it all back ("It misses", Undo) puts them on again, and a hit made smaller, or one of two
+# taken back, doesn't (the review, 2026-12-24).
+var _woken := {}  # creature → {conds: [{n, left, by, spell}], hits: {hit's line: damage still on it}, fight, round, at}
+var _my_woke := {}  # the same for this device's own character
 
-func wake(id: String, key := "") -> Array:
+func _woke_rec(conds: Array, before: Dictionary) -> Dictionary:
+	var now := Time.get_ticks_msec()
+	# (A guest DM's fight says they're asleep until the host's answer comes: a second hit in that moment.)
+	var hits: Dictionary = before.hits if not before.is_empty() and now - int(before.at) < 2000 else {}
+	return {"conds": conds, "hits": hits, "fight": str(fight.get("id", "")), "round": int(fight.get("round", 0)), "at": now}
+
+func wake(id: String, n := 0, key := "") -> Array:
 	var off := []
 	if in_fight():
-		for c in (load("res://core/fight.gd").entry(fight, id).get("conds", []) as Array).duplicate():
+		var e: Dictionary = load("res://core/fight.gd").entry(fight, id)
+		var bs: Dictionary = e.by_spell if e.get("by_spell") is Dictionary else {}
+		for c in e.get("conds", []):
 			if c.get("wake", false):
-				off.append({"n": str(c.n), "left": int(c.get("left", -1))})
-	if key != "" and off.size():
-		_woken[key + "|" + id] = off
+				var by: Dictionary = bs[str(c.n)] if bs.get(str(c.n)) is Dictionary else {}
+				off.append({"n": str(c.n), "left": int(c.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", ""))})
+	if off.size():
+		_woken[id] = _woke_rec(off, _woken.get(id, {}))
 	for c in off:
 		fight_op({"op": "cond", "id": id, "n": c.n, "on": false})
+	if _woken.has(id):
+		_woken[id].hits[key] = int(_woken[id].hits.get(key, 0)) + n
 	return off
 
-# This device's own character took damage: their Sleep ends, on their sheet too. At 0 HP they stay unconscious,
-# for that and no longer for the spell.
-func wake_me() -> void:
+# n of a hit's damage taken back off a creature: asleep again when none is left of any.
+func _asleep_again(id: String, n: int, key: String) -> void:
+	var w: Dictionary = _woken.get(id, {})
+	if w.is_empty() or not w.hits.has(key):
+		return
+	w.hits[key] = maxi(0, int(w.hits[key]) - n)
+	if w.hits.values().any(func(x): return int(x) > 0):
+		return
+	_woken.erase(id)
+	for c in _still_on(w):
+		fight_op({"op": "cond", "id": id, "n": c.n, "on": true, "left": c.left, "wake": true, "by": c.by, "spell": c.spell})
+
+# What of it would still be on now: the same fight, rounds left, its caster still concentrating.
+func _still_on(w: Dictionary) -> Array:
+	if not in_fight() or str(fight.get("id", "")) != str(w.fight):
+		return []
+	var out := []
+	for c in w.conds:
+		var left := int(c.left)
+		if left > 0:
+			left -= maxi(0, int(fight.get("round", 0)) - int(w.round))
+			if left <= 0:
+				continue
+		var sh: Dictionary = sheet_for(str(c.by)) if str(c.spell) != "" else {}
+		if sh.is_empty() or load("res://core/play.gd").concentration(sh) == str(c.spell):
+			out.append((c as Dictionary).merged({"left": left}, true))
+	return out
+
+# This device's own character took n damage (key: the DM's hit): their Sleep ends, on their sheet too. At 0 HP
+# they stay unconscious, for that and no longer for the spell.
+func wake_me(n := 0, key := "") -> void:
 	var e := my_entry()
 	if e.is_empty() or ch.is_empty():
 		return
 	var Play = load("res://core/play.gd")
 	var up: bool = int(load("res://core/engine.gd").compute(ch).hitPoints.current) > 0
-	for c in (e.get("conds", []) as Array).duplicate():
-		if not c.get("wake", false):
-			continue
-		if up or str(c.n) != "Unconscious":
-			Play.set_condition(ch, str(c.n), false)
-			fight_op({"op": "cond", "id": str(e.id), "n": str(c.n), "on": false})
+	var held = Play._state(ch).get("heldConds")
+	var off := []
+	for c in e.get("conds", []):
+		if c.get("wake", false) and Play.has_condition(ch, str(c.n)):
+			var by: Dictionary = held[str(c.n)] if held is Dictionary and held.get(str(c.n)) is Dictionary else {}
+			off.append({"n": str(c.n), "left": int(c.get("left", -1)), "by": str(by.get("from", "")), "spell": str(by.get("spell", ""))})
+	if off.size():
+		_my_woke = _woke_rec(off, _my_woke)
+	for c in off:
+		if up or c.n != "Unconscious":
+			Play.set_condition(ch, c.n, false)
+			fight_op({"op": "cond", "id": str(e.id), "n": c.n, "on": false})
 		else:
-			fight_op({"op": "cond", "id": str(e.id), "n": str(c.n), "on": true, "left": -1})
+			Play.drop_takes(ch, c.n)
+			fight_op({"op": "cond", "id": str(e.id), "n": c.n, "on": true, "left": -1})
+	if not _my_woke.is_empty():
+		_my_woke.hits[key] = int(_my_woke.hits.get(key, 0)) + n
 
-func _asleep_again(id: String, key: String) -> void:
-	for c in _woken.get(key + "|" + id, []):
-		fight_op({"op": "cond", "id": id, "n": c.n, "on": true, "left": c.left, "wake": true})
-	_woken.erase(key + "|" + id)
+# The DM gave a hit back, all of it or some (_fix_hp): asleep again when none is left of any.
+func _fix(id: String, back: int, why: String) -> void:
+	_fix_hp(id, back, why)
+	var rec: Dictionary = _hits.get(id, {})
+	if rec.is_empty() or _my_woke.is_empty() or not _my_woke.hits.has(id):
+		return
+	_my_woke.hits[id] = 0 if back < 0 else int(rec.hp_lost) + int(rec.temp_lost)
+	if _my_woke.hits.values().any(func(x): return int(x) > 0):
+		return
+	var Play = load("res://core/play.gd")
+	var on := _still_on(_my_woke)
+	_my_woke = {}
+	for c in on:
+		Play.set_condition(ch, c.n, true)
+		if c.spell != "":
+			Play.hold_cond(ch, c.n, c.spell, c.by)
+		fight_op({"op": "cond", "id": str(my_entry().get("id", "")), "n": c.n, "on": true, "left": c.left, "wake": true})
+	if on.size():
+		_saved()
+		_tell_sheets(0)
+		turn_changed.emit()
+		say("cond", "The DM undid the hit that woke you: you're %s again." % _and(on.map(func(c): return c.n)).to_lower(), 6.0)
 
 # This device's player's token's target, when it's a monster or NPC: the token, or {}.
 func my_target() -> Dictionary:
@@ -1969,6 +2037,8 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			var sp_e := str(m.get("spell", "")).substr(0, 60)
 			_turn_saves = _turn_saves.filter(func(h): return not (str(h.get("attack", "")) == sp_e and str(h.get("from_dev", "")) == from))
 			var free: Array = load("res://core/play.gd").free_held(ch, sp_e, from) if not ch.is_empty() else []  # its condition on this player (Entangle)
+			if not _my_woke.is_empty():
+				_my_woke.conds = _my_woke.conds.filter(func(c): return not (c.spell == sp_e and c.by == from))
 			if free.size():
 				_saved()
 				_conds_at = 0
@@ -2252,8 +2322,9 @@ func take_hit(h: Dictionary) -> void:
 				# player's turns (2024 Color Spray); one that stays (Earthquake's Prone) is theirs to end.
 				if h.get("conc", false) == true and not (h.get("cond_stays") is Array and cf in h.cond_stays):
 					Play.hold_cond(ch, cf, str(h.get("attack", "")).substr(0, 60), str(h.get("from_dev", "")))
-				if int(h.get("cond_left", -1)) > 0 and in_fight() and not my_entry().is_empty():
-					fight_op({"op": "cond", "id": str(my_entry().id), "n": cf, "on": true, "left": clampi(int(h.cond_left), 1, 100)})
+				var naps: bool = h.get("cond_wake", false) == true  # 2024 Sleep: damage ends it (wake_me)
+				if (int(h.get("cond_left", -1)) > 0 or naps) and in_fight() and not my_entry().is_empty():
+					fight_op({"op": "cond", "id": str(my_entry().id), "n": cf, "on": true, "left": clampi(int(h.cond_left), 1, 100) if int(h.get("cond_left", -1)) > 0 else -1, "wake": naps})
 				h["save_said"] = str(h.save_said) + " (now %s%s)" % [cf.to_lower(), "; your Rage ends" if raged and not Eff.is_on(ch, "Rage") else ""]
 		# Evasion on a DEX save for half (core/play.gd evasion): none on a success, half on a fail.
 		var ev: String = Play.evasion(ch, sab, h.get("half", true) == true)
@@ -2293,7 +2364,7 @@ func take_hit(h: Dictionary) -> void:
 		Play.damage(ch, dmg, h.get("crit", false) == true)
 		if dmg > 0:
 			st["displacedOff"] = true  # a Cloak of Displacement stops until the start of your next turn (my_turn)
-			wake_me()
+			wake_me(dmg, str(h.get("id", "")))
 	# If … then … (core/effects.gd): Relentless Endurance at 0 HP, not killed outright (by what got
 	# past the temporary HP, as core/play.gd damage counts it; a review, 2026-12-22).
 	var Effects = load("res://core/effects.gd")
@@ -2347,7 +2418,7 @@ func take_hit(h: Dictionary) -> void:
 		load("res://ui/hit_card.gd").hit(get_tree(), ch, h)
 
 # The DM gave some (or all) of a hit back: hit points first, then the temporary ones it soaked.
-func _fix(id: String, back: int, why: String) -> void:
+func _fix_hp(id: String, back: int, why: String) -> void:
 	var rec: Dictionary = _hits.get(id, {})
 	if rec.is_empty():
 		return
@@ -4403,7 +4474,7 @@ func fight_op(op: Dictionary, tokens: Array = []) -> void:
 const HELD_OPS := ["init", "sheet_conds", "cond", "remove", "spell_end", "spell_again", "mastery", "mastery_used"]
 const SPELL_OPS := ["spell_end", "spell_again"]  # every fight's
 var _held_quiet := false
-var _spell_off := {}  # what a player's spell held when it ended, for "spell_again": "device|spell|fight" → [{id, n, left, by}]
+var _spell_off := {}  # what a player's spell held when it ended, for "spell_again": "device|spell|fight" → [{id, n, left, wake, by}]
 
 func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 	var o := str(op.get("op", ""))
@@ -4740,6 +4811,12 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var n := str(op.get("n", ""))
 			var on: bool = op.get("on", false) == true
 			var up: bool = Fight._cond_of(e, "Prone").is_empty()
+			# 2024's Sleep, the second failed save: Unconscious is the spell's as the first one's Incapacitated was.
+			if on and Fight.sleeps_on(e, n) and not op.has("wake"):
+				var src = (e.by_spell as Dictionary).get("Incapacitated") if e.get("by_spell") is Dictionary else null
+				op = op.merged({"wake": true})
+				if src is Dictionary and str(op.get("by", "")) == "":
+					op.merge({"by": str(src.get("dev", "")), "spell": str(src.get("spell", ""))}, true)
 			Fight.set_cond(fight, id, n, on, int(op.get("left", -1)), not ("Prone" in load("res://ui/hit_card.gd")._immune_to(Monsters.of(table_token(id)))), op.get("undo", false) == true)
 			var put: Dictionary = Fight._cond_of(e, n)
 			if on and op.get("wake", false) == true:
@@ -4774,7 +4851,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					if str(bs[cn].get("dev", "")) == from and str(bs[cn].get("spell", "")) == sp_n:
 						var had: Dictionary = Fight._cond_of(x, str(cn))
 						if not had.is_empty():
-							off.append({"id": str(x.id), "n": str(cn), "left": int(had.get("left", -1)), "by": (bs[cn] as Dictionary).duplicate()})
+							off.append({"id": str(x.id), "n": str(cn), "left": int(had.get("left", -1)), "wake": had.get("wake", false) == true, "by": (bs[cn] as Dictionary).duplicate()})
 						Fight.set_cond(fight, str(x.id), str(cn), false)
 						bs.erase(cn)
 						if str(x.get("dev", "")) != "":
@@ -4795,6 +4872,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				if x.is_empty() or not Fight._cond_of(x, str(h.n)).is_empty():
 					continue  # gone, or it has it from something else by now
 				Fight.set_cond(fight, str(h.id), str(h.n), true, int(h.left))
+				if h.get("wake", false):
+					Fight._cond_of(x, str(h.n))["wake"] = true
 				if not (x.get("by_spell") is Dictionary):
 					x["by_spell"] = {}
 				x.by_spell[str(h.n)] = h.by

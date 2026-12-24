@@ -645,6 +645,10 @@ static func turn_start(e: Dictionary, d6 := Callable()) -> Array:
 		e.erase("spent")
 	return out
 
+# 2024's Sleep: Incapacitated first (its "wake": damage ends it), Unconscious on the second failed save.
+static func sleeps_on(e: Dictionary, n: String) -> bool:
+	return n == "Unconscious" and _cond_of(e, n).is_empty() and _cond_of(e, "Incapacitated").get("wake", false) == true
+
 # A condition on, with rounds left (-1: until removed), or off.
 # Unconscious brings Prone with it ("falls prone", 2014; "You have the Incapacitated and Prone conditions", 2024)
 # and leaves it when it ends (Duet's night list, 2026-12-24). falls: not a creature that can't be Prone. undo:
@@ -851,6 +855,8 @@ static func sheet_conds(f: Dictionary, id: String, names: Array) -> bool:
 	for n in names:
 		if not keep.any(func(c): return str(c.n) == str(n)):
 			keep.append({"n": str(n), "left": -1})
+			if sleeps_on(e, str(n)):
+				keep[-1]["wake"] = true
 	e.conds = keep
 	return JSON.stringify(keep) != before
 

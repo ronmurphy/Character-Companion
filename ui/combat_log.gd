@@ -425,7 +425,7 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 			if not load("res://core/monsters.gd").stats(str(net.table_token(str(e.to_id)).get("art", ""))).is_empty():
 				row.add_child(K.center_v(mv._chip(K.L("Roll its side", t.fb, 12, t.text), func(): HitCard.dm_grapple(mv.get_tree(), t, e, net))))
 		else:
-			var flip: String = "It resists" if e.get("won", false) else ("It's " + str(G.won_said(e)))
+			var flip: String = "It resists" if e.get("won", false) and str(e.get("ended", "")) == "" else ("It's " + str(G.won_said(e)))
 			row.add_child(K.center_v(mv._chip(K.L(flip, t.fb, 12, t.text), func(): HitCard.grapple_flip(net, e))))
 	# The player's backup (the user, 2026-12-11: "it's a good back up option incase it's missed for
 	# the players"): a save the DM asked of this device that was never rolled (its card closed with
