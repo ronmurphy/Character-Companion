@@ -1,0 +1,181 @@
+# What the Druid's, Fighter's and Monk's features do in play (core/class_play.gd, core/play.gd at_initiative and
+# defies_death, core/bonus.gd, core/maker.gd; SRD section 4, docs/srd/04-druid-fighter-monk.md).
+# With tests/mastery_check.gd's table and helpers. Through tests/all.sh (druid_fighter_monk): its own settings. -- OUT_DIR
+extends "res://tests/mastery_check.gd"
+
+const ClassPlay := preload("res://core/class_play.gd")
+const Effects := preload("res://core/effects.gd")
+const Play := preload("res://core/play.gd")
+const Bonus := preload("res://core/bonus.gd")
+const Channel := preload("res://core/channel.gd")
+const U := preload("res://core/util.gd")
+const BuildPlan := preload("res://core/build_plan.gd")
+const ALL_OF_THEM := 48
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	out = args[0] if args.size() else "/tmp"
+	_starts()
+	_survivor()
+	_fury()
+	_counters()
+	_beast()
+	await _at_the_table()
+	if ran != ALL_OF_THEM:
+		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
+		failed += 1
+	print("druid_fighter_monk: %d failed" % failed)
+	quit(1 if failed else 0)
+
+static func feats(names: Array) -> Array:
+	return names.map(func(n): return {"name": n, "kind": "class"})
+
+# One with a counter: names on the sheet, the counter's name, its most and how many are used.
+func _with(cls: String, lv: int, year: String, names: Array, res: String, most: int, used: int) -> Dictionary:
+	return hero(cls, lv, [], year, {"features": feats(names), "resources": [{"name": res, "max": most, "used": used, "reset": "short"}]})
+
+func _starts() -> void:
+	var left := func(c: Dictionary) -> int:
+		Play.at_initiative(c)
+		return int(c.resources[0].max) - int(c.resources[0].used)
+	ok("Perfect Self: no ki left, 4 back; with one left, none", left.call(_with("Monk", 20, "2014", ["Perfect Self"], "Ki Points", 20, 20)) == 4 and left.call(_with("Monk", 20, "2014", ["Perfect Self"], "Ki Points", 20, 19)) == 1)
+	ok("…by D&D Beyond's name, Ki", left.call(_with("Monk", 20, "2014", ["Perfect Self"], "Ki", 20, 20)) == 4)
+	ok("Perfect Focus: 3 or fewer become 4; 5 stay 5", left.call(_with("Monk", 15, "2024", ["Perfect Focus"], "Focus Points", 15, 12)) == 4 and left.call(_with("Monk", 15, "2024", ["Perfect Focus"], "Focus Points", 15, 10)) == 5)
+	ok("a monk of 14: nothing comes back", left.call(_with("Monk", 14, "2024", [], "Focus Points", 14, 14)) == 0)
+	ok("2024's Archdruid: one Wild Shape back with none left, else none", left.call(_with("Druid", 20, "2024", ["Archdruid"], "Wild Shape", 4, 4)) == 1 and left.call(_with("Druid", 20, "2024", ["Archdruid"], "Wild Shape", 4, 2)) == 2)
+	ok("…said in words", Play.at_initiative(_with("Druid", 20, "2024", ["Archdruid"], "Wild Shape", 4, 4)) == ["Archdruid: one use of Wild Shape back"])
+
+func _survivor() -> void:
+	for y in ["2014", "2024"]:
+		var c := hero("Fighter", 18, [], y, {"features": feats(["Survivor"])})
+		var hp: Dictionary = Rules.compute(c).hitPoints
+		var n := 5 + int(Rules.compute(c).abilities.con.mod)
+		c.state["damage"] = int(hp.max) - int(hp.max) / 2
+		var at := int(Rules.compute(c).hitPoints.current)
+		var said := ClassPlay.turn_start(c, "f/1/eri")
+		ok(y + " Survivor: 5 + CON back at half", int(Rules.compute(c).hitPoints.current) == at + n and said == ["Survivor: %d hit points back" % n], said)
+		c.state["damage"] = int(hp.max) - 1
+		ok(y + "…once a turn", ClassPlay.turn_start(c, "f/1/eri") == [] and int(Rules.compute(c).hitPoints.current) == 1)
+		c.state["damage"] = int(hp.max) - int(hp.max) / 2 - 1
+		ok(y + "…not above half", ClassPlay.turn_start(c, "f/2/eri") == [])
+		c.state["damage"] = int(hp.max)
+		ok(y + "…not at 0", ClassPlay.turn_start(c, "f/3/eri") == [] and int(Rules.compute(c).hitPoints.current) == 0)
+		# Defy Death is 2024's only.
+		ok(y + (" Defy Death: advantage on death saves" if y == "2024" else ": no Defy Death"), ("Defy Death" in Play.d20_effects(c, "save", "").adv) == (y == "2024"), Play.d20_effects(c, "save", ""))
+		var up := Play.death_save(c, 18)
+		ok(y + ("…an 18 gets them up" if y == "2024" else "…an 18 is a success"), int(Rules.compute(c).hitPoints.current) == (1 if y == "2024" else 0) and int(up.success) == (0 if y == "2024" else 1), up)
+	ok("not on other saves", not ("Defy Death" in Play.d20_effects(hero("Fighter", 18, [], "2024", {"features": feats(["Survivor"])}), "save", "con").adv))
+	var plain := hero("Fighter", 17, [], "2024")
+	plain.state["damage"] = 999
+	Play.death_save(plain, 19)
+	ok("a 19 without it: a success, still down", int(Rules.compute(plain).hitPoints.current) == 0)
+	var h := hero("Fighter", 10, [], "2024", {"features": feats(["Heroic Warrior"])})
+	ok("Heroic Warrior: Heroic Inspiration as the turn starts", ClassPlay.turn_start(h, "f/1/eri") == ["Heroic Warrior: you have Heroic Inspiration"] and Play.inspiration(h))
+	ok("…nothing said when they have it", ClassPlay.turn_start(h, "f/2/eri") == [])
+
+func _fury() -> void:
+	var made := func(order: String, pick: Array, to := 7) -> Dictionary:
+		var c: Dictionary = Maker.make({"year": "2024", "class": "Druid", "picks": {"order": [order]}})
+		for i in to - 1:
+			Maker.level(c, {"class": "Druid", "picks": {"blessed": pick} if i == 5 and pick.size() else {}})
+		return c
+	var six: Dictionary = made.call("Warden", [], 6)
+	ok("asked at level 7, not at 6", Maker.asks(six, 0, 7).any(func(a): return a.key == "blessed" and a.from.size() == 2 and a.from[0].name == "Primal Strike") and not Maker.asks(six, 0, 6).any(func(a): return a.key == "blessed"))
+	var w: Dictionary = made.call("Warden", [])
+	var m: Dictionary = made.call("Magician", [])
+	var q: Dictionary = made.call("Warden", ["Potent Spellcasting"])
+	ok("the app's: by the Primal Order", ClassPlay.fury(w) == "strike" and ClassPlay.fury(m) == "potent" and ClassPlay.fury(six) == "", [ClassPlay.fury(w), ClassPlay.fury(m)])
+	ok("or the player's", ClassPlay.fury(q) == "potent", q.features.map(func(f): return f.name))
+	ok("a druid's isn't a cleric's", ClassPlay.blessed(q) == "" and ClassPlay.blessed(w) == "" and not q.features.any(func(f): return str(f.name).begins_with("Blessed Strikes")))
+	ok("a build's own words find it", BuildPlan._pick("2024", "Druid", "blessed", "primal strike") == "Primal Strike" and BuildPlan._pick("2024", "Cleric", "blessed", "divine strike") == "Divine Strike")
+	var wis := int(Rules.compute(q).abilities.wis.mod)
+	var flame := {"name": "Produce Flame", "level": 0, "source": "Druid", "ability": "wis", "damage": {"dice": "2d8", "type": "fire"}, "range": {"origin": "Ranged", "feet": 60}}
+	var get := func(c: Dictionary) -> Dictionary:
+		c["spells"] = [flame.duplicate(true)]
+		return Rules.compute(c).spells[0].computed
+	ok("Potent Spellcasting: WIS on Produce Flame, not with Primal Strike", wis > 0 and int(get.call(q).damage.bonus) == wis and int(get.call(w).damage.bonus) == 0, [wis, get.call(q).damage, get.call(w).damage])
+	var sword := {"name": "Scimitar", "kind": "weapon"}
+	ok("Primal Strike: 1d8 thunder on a weapon's hit, not a spell's or a fist's", ClassPlay.primal_strike(w, sword) == {"dice": "1d8", "type": "thunder"} and ClassPlay.primal_strike(w, {"kind": "spell"}) == {} and ClassPlay.primal_strike(w, {"kind": "unarmed"}) == {})
+	ok("…not with Potent Spellcasting", ClassPlay.primal_strike(q, sword) == {})
+	var w15 := hero("Druid", 15, [], "2024", {"features": feats(["Elemental Fury", "Primal Order: Warden"])})
+	var m15 := hero("Druid", 15, [], "2024", {"features": feats(["Elemental Fury", "Primal Order: Magician"])})
+	ok("at 15: 2d8", ClassPlay.primal_strike(w15, sword).dice == "2d8")
+	ok("…or a cantrip 300 ft farther", int(get.call(m15).range.feet) == 360 and int(get.call(w15).range.feet) == 60 and int(get.call(q).range.feet) == 60, [get.call(m15).range, get.call(w15).range])
+	flame.range.feet = 5
+	ok("…not one of under 10 ft", int(get.call(m15).range.feet) == 5, get.call(m15).range)
+	# A beast's bite is one: "a Beast form's attack in Wild Shape".
+	var wolf := hero("Druid", 8, [], "2024", {"features": feats(["Elemental Fury: Primal Strike"]), "resources": [{"name": "Wild Shape", "max": 3, "used": 0, "reset": "long"}]})
+	Play.take_shape(wolf, "wolf", "Wolf", 11)
+	var bite: Dictionary = atk(wolf, "Bite")
+	ok("a wolf's Bite gets Primal Strike", not bite.is_empty() and ClassPlay.primal_strike(wolf, bite).get("dice", "") == "1d8", Rules.compute(wolf).attacks)
+
+func _counters() -> void:
+	var made := func(y: String, cn: String, sub: String, to: int) -> Dictionary:
+		var c: Dictionary = Maker.make({"year": y, "class": cn})
+		for i in to - 1:
+			Maker.level(c, {"class": cn, "sub": sub})
+		return c
+	var res := func(c: Dictionary, n: String) -> Dictionary:
+		for r in c.resources:
+			if r.name == n:
+				return r
+		return {}
+	ok("a made Land druid's Natural Recovery: 2014 from 2, 2024 from 6", not res.call(made.call("2014", "Druid", "Land", 2), "Natural Recovery").is_empty()
+		and res.call(made.call("2024", "Druid", "Circle of the Land", 5), "Natural Recovery").is_empty() and not res.call(made.call("2024", "Druid", "Circle of the Land", 6), "Natural Recovery").is_empty())
+	for y in ["2014", "2024"]:
+		var c: Dictionary = made.call(y, "Monk", "Open Hand" if y == "2014" else "Warrior of the Open Hand", 6)
+		var e := {}
+		for x in Bonus.options(c, Rules.compute(c)):
+			if x.name == "Wholeness of Body":
+				e = x
+		var wis := int(Rules.compute(c).abilities.wis.mod)
+		ok(y + " Wholeness of Body: " + ("18, the Action, once" if y == "2014" else "the die + WIS, a bonus action, WIS times"),
+			str(e.get("roll", "")) == ("18" if y == "2014" else "1d8+%d" % wis) and str(e.get("turn", "")) == ("action" if y == "2014" else "bonus") and int(U.dg(e, "uses").get("max", 0)) == (1 if y == "2014" else maxi(1, wis)), e)
+
+# 2014: in a beast's shape the hit points are the beast's (Preserve Life heals to half of those).
+func _beast() -> void:
+	var d := hero("Druid", 8, [], "2014", {"features": feats(["Wild Shape"]), "resources": [{"name": "Wild Shape", "max": 2, "used": 0, "reset": "short"}]})
+	d.state["damage"] = int(Rules.compute(d).hitPoints.max) - 5  # badly hurt before the shape
+	var own: Array = Channel.hurt_of(d)
+	Play.take_shape(d, "brown-bear", "Brown Bear", 34)
+	ok("a hurt druid, a fresh bear: not hurt", own[0] > 0 and Channel.hurt_of(d) == [0, 0], [own, Channel.hurt_of(d)])
+	d.state["tempHp"] = 10
+	ok("the bear at 10 of 34: 7 more to its half", Channel.hurt_of(d) == [7, 1], Channel.hurt_of(d))
+
+func _at_the_table() -> void:
+	var net: Node = load("res://core/table_net.gd").new()
+	root.add_child(net)
+	await _frames()
+	var c := hero("Fighter", 18, [], "2024", {"features": feats(["Survivor", "Heroic Warrior", "Action Surge"])})
+	c.state["damage"] = int(Rules.compute(c).hitPoints.max) - 3
+	table_of(net, c)
+	net.fight["on"] = true
+	net.fight["round"] = 2
+	net.fight["cur"] = "g1"
+	net._buzz_turn()
+	ok("on another's turn nothing comes", int(Rules.compute(c).hitPoints.current) == 3 and not Play.inspiration(c))
+	net.fight["cur"] = net.my_entry().id
+	net._buzz_turn()
+	ok("your turn: Survivor and Heroic Warrior", int(Rules.compute(c).hitPoints.current) == 3 + 5 + int(Rules.compute(c).abilities.con.mod) and Play.inspiration(c), [Rules.compute(c).hitPoints, net.my_entry(), net.is_my_turn()])
+	# 2024's Action Surge: not for a second Magic action. 2014's may be.
+	var ray := {"name": "Fire Bolt", "kind": "spell", "toHit": 5, "damage": "1d10 fire"}
+	var sword := {"name": "Longsword", "kind": "weapon", "toHit": 7, "damage": "1d8+4 slashing"}
+	var rnd := 10
+	for y in ["2024", "2014"]:
+		c.meta.rules = y
+		rnd += 1
+		net.fight["round"] = rnd
+		net.turn = {}
+		net.my_turn()["surge"] = true
+		ok(y + ", surging: the first cantrip is fine", net.act_block("attack", 0, ray) == "", net.act_block("attack", 0, ray))
+		net.cantrip_used(ray, 1)
+		ok(y + ": a second one " + ("isn't" if y == "2024" else "is"), (net.act_block("attack", 0, ray) == net.SURGE_MAGIC) == (y == "2024") and (net.act_block("attack", 0, ray) == "") == (y == "2014"), net.act_block("attack", 0, ray))
+		ok(y + ": the sword is", net.act_block("attack", 0, sword) == "", net.act_block("attack", 0, sword))
+	c.meta.rules = "2024"
+	net.fight["round"] = 20
+	net.turn = {}
+	net.my_turn()["surge"] = true
+	net.turn_use("action", "Hold Person")
+	net.spell_cast({"lv": 2, "slot": true, "ct": "action"})
+	ok("2024, a spell cast: no cantrip with the surge, by either button", net.act_block("cast", 0, {"spell": {"name": "Light", "level": 0, "castingTime": "1 action"}}) == net.SURGE_MAGIC and net.act_block("attack", 0, ray) == net.SURGE_MAGIC, net.act_block("cast", 0, {"spell": {"name": "Light", "level": 0, "castingTime": "1 action"}}))
+	net.queue_free()

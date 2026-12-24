@@ -245,7 +245,22 @@ static func at_initiative(ch: Dictionary) -> Array:
 			set_used(ch, str(tr.key), 0)
 			_state(ch)["rageBack"] = true
 			said.append("Persistent Rage: all your Rages are back (once a long rest)")
+		# The monk's and the druid's (SRD section 4, 2026-12-24). 2014's Perfect Self (20): "when you roll for
+		# initiative and have no ki points remaining, you regain 4 ki points". 2024's Perfect Focus (15): "you
+		# regain expended Focus Points until you have 4 if you have 3 or fewer". 2024's Archdruid (20), Evergreen
+		# Wild Shape: with "no uses of Wild Shape left, you regain one".
+		elif _is_ki(str(tr.name)) and int(tr.max) > 0 and ((not y24 and left <= 0 and Effects.has_feature(ch, "Perfect Self")) or (y24 and left <= 3 and Effects.has_feature(ch, "Perfect Focus"))):
+			set_used(ch, str(tr.key), maxi(0, int(tr.max) - 4))
+			said.append("%s: %d %s ready" % ["Perfect Focus" if y24 else "Perfect Self", mini(4, int(tr.max)), "focus points" if y24 else "ki points"])
+		elif str(tr.name).begins_with("Wild Shape") and y24 and left <= 0 and int(tr.max) > 0 and Effects.has_feature(ch, "Archdruid"):
+			set_used(ch, str(tr.key), int(tr.max) - 1)
+			said.append("Archdruid: one use of Wild Shape back")
 	return said
+
+# A monk's points by the counter's name: "Ki Points", "Ki", "Focus Points", "Monk's Focus" (as core/bonus.gd _ki).
+static func _is_ki(n: String) -> bool:
+	var l := n.to_lower().replace("’", "'")
+	return l == "ki" or l.begins_with("ki ") or l.contains("focus point") or l.begins_with("monk's focus")
 
 # Up from 0 HP: the Unconscious the drop gave goes; Prone stays (both years: you get up on your
 # turn, with half your movement), still marked as the drop's, so a long rest or an Undo of the
@@ -626,7 +641,11 @@ static func death_save(ch: Dictionary, d: int, minus := 0, minus_why := "", plus
 		pre = "%d made a 10 by the Periapt of Wound Closure: " % tot
 		d = 10
 		tot = 10
-	if d >= 20:
+	if d >= 18 and d < 20 and defies_death(ch):
+		heal(ch, 1)
+		pre = ""
+		said = "up with 1 HP (Defy Death: %d counts as 20)" % d
+	elif d >= 20:
 		heal(ch, 1)
 		said = "up with 1 HP"
 	elif d <= 1:
@@ -647,6 +666,11 @@ static func death_save(ch: Dictionary, d: int, minus := 0, minus_why := "", plus
 		said += ": dead"
 	said = pre + said
 	return {"d": d, "said": said, "success": now.success, "fail": now.fail, "state": st}
+
+# 2024's Champion 18, Survivor (SRD 5.2): "Defy Death. You have Advantage on Death Saving Throws. Moreover, when
+# you roll 18-20 on a Death Saving Throw, you gain the benefit of rolling a 20 on it" (the advantage: d20_effects).
+static func defies_death(ch: Dictionary) -> bool:
+	return _rules(ch) == "2024" and Effects.has_feature(ch, "Survivor")
 
 # What a death save adds: the character's bonuses to every saving throw (core/engine.gd all_saves: a Cloak or
 # Ring of Protection, a Stone of Good Luck, an Aura of Protection, a Monk 14's proficiency) and Bless's d4
@@ -2440,6 +2464,8 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", mor
 					break
 	adv.append_array(Effects.adv_for(ch, kind, ab))  # Rage: STR checks and saves
 	adv.append_array(ItemPlay.adv_for(ch, kind, ab))  # items in play: Haste's DEX saves, Growth's Strength
+	if kind == "save" and ab == "" and defies_death(ch):  # a death save: the one with no ability
+		adv.append("Defy Death")
 	dis.append_array(ItemPlay.adv_for(ch, kind, ab, "dis"))  # Diminution's Strength
 	for c in conds:
 		match c:

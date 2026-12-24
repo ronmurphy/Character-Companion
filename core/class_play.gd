@@ -6,6 +6,10 @@ extends RefCounted
 #   Indomitable Might a barbarian 18: a Strength check's total is never under the score (2024: saves too).
 #   Song of Rest      a 2014 bard's: one die more for each who spends Hit Dice on a short rest.
 #   Font of Inspiration  a 2024 bard's: a spell slot for one use of Bardic Inspiration, no action.
+# And from section 4 (docs/srd/04-druid-fighter-monk.md):
+#   Elemental Fury    a 2024 druid's (7): Primal Strike, 1d8 more once a turn (2d8 at 15), or Potent Spellcasting.
+#   Survivor          a Champion's (18): hit points at the start of a turn, at half or less.
+#   Heroic Warrior    a 2024 Champion's (10): Heroic Inspiration at the start of a turn without it.
 # All were only words on the sheet. The sheet rolls them (ui/sheet.gd _rider_roll, _d20). A Rage's own
 # (Mindless, Relentless, Persistent) are in core/effects.gd and core/play.gd, the healing in core/heal_to.gd.
 
@@ -57,11 +61,79 @@ static func _strike_type(words: String, own: String) -> String:
 	return found.get_string(1) if found != null else "radiant"
 
 # Potent Spellcasting: "Add your Wisdom modifier to the damage you deal with any Cleric cantrip" (SRD 5.2; 2014's
-# domains have the same words). Is this spell one: a cantrip of the cleric's, or on the Cleric list?
+# domains have the same words), "any Druid cantrip" for a 2024 druid's. Is this spell one: a cantrip of that
+# class's, or on its list?
 static func potent(ch: Dictionary, sp: Dictionary) -> bool:
-	if int(U.num(sp.get("level"))) != 0 or sp.get("item") is Dictionary or blessed(ch) != "potent":
+	return (blessed(ch) == "potent" and _cantrip_of(ch, sp, "Cleric")) or (fury(ch) == "potent" and _cantrip_of(ch, sp, "Druid"))
+
+static func _cantrip_of(ch: Dictionary, sp: Dictionary, cn: String) -> bool:
+	if int(U.num(sp.get("level"))) != 0 or sp.get("item") is Dictionary:
 		return false
-	return str(sp.get("source", "")) == "Cleric" or "Cleric" in U.ag(load("res://core/srd_spells.gd").find(str(sp.get("name", "")), "2024" if Edition.is_2024(ch) else "2014"), "classes")
+	return str(sp.get("source", "")) == cn or cn in U.ag(load("res://core/srd_spells.gd").find(str(sp.get("name", "")), "2024" if Edition.is_2024(ch) else "2014"), "classes")
+
+# 2024's Elemental Fury (Druid 7, SRD 5.2): "strike" (Primal Strike), "potent" (Potent Spellcasting) or "". Written
+# "Elemental Fury: Primal Strike" by the app's own maker, or just the option's name by an import. A sheet that
+# only says "Elemental Fury": the one that goes with its Primal Order, as a cleric's (docs/srd-rulings.md).
+static func fury(ch: Dictionary) -> String:
+	if not Edition.is_2024(ch) or Effects.class_level(ch, "Druid") < 7:
+		return ""
+	var plain := false
+	var magic := false
+	for f in U.ag(ch, "features"):
+		if not (f is Dictionary):
+			continue
+		var n := str(f.get("name", ""))
+		var ours := n.contains("Elemental Fury") or str(f.get("source", "")).begins_with("Druid")
+		if n.contains("Primal Strike"):
+			return "strike"
+		if ours and n.contains("Potent Spellcasting"):
+			return "potent"
+		plain = plain or n.contains("Elemental Fury")
+		magic = magic or n.contains("Magician")
+	return ("potent" if magic else "strike") if plain else ""
+
+# Primal Strike: "Once on each of your turns when you hit a creature with an attack roll using a weapon or a Beast
+# form's attack in Wild Shape, you can cause the target to take an extra 1d8 Cold, Fire, Lightning, or Thunder
+# damage (choose when you hit)", 2d8 at 15. The app rolls thunder: the fewest monsters resist it (6 of SRD 5.2's
+# 342; lightning 30, cold 47, fire 56). {dice, type}, or {}.
+static func primal_strike(ch: Dictionary, a: Dictionary) -> Dictionary:
+	if ch.is_empty() or str(a.get("kind", "")) != "weapon" or fury(ch) != "strike":
+		return {}
+	return {"dice": "2d8" if Effects.class_level(ch, "Druid") >= 15 else "1d8", "type": "thunder"}
+
+# Improved Elemental Fury (15), Potent Spellcasting: "When you cast a Druid cantrip with a range of 10 feet or
+# greater, the spell's range increases by 300 feet." The feet more.
+static func far(ch: Dictionary, sp: Dictionary) -> int:
+	if Effects.class_level(ch, "Druid") < 15 or int(U.num(U.dg(sp, "range").get("feet"))) < 10:
+		return 0
+	return 300 if fury(ch) == "potent" and _cantrip_of(ch, sp, "Druid") else 0
+
+# What a turn's start brings (core/table_net.gd _buzz_turn), once for each turn (key: "fight/round/whose"): what
+# happened, in words. A Champion's Survivor (18): "At the start of each of your turns, you regain hit points
+# equal to 5 + your Constitution modifier if you have no more than half of your hit points left. You don't gain
+# this benefit if you have 0 hit points" (SRD 5.1); 2024's Heroic Rally says the same (Bloodied, at least 1). A
+# 2024 Champion's Heroic Warrior (10): "During combat, you can give yourself Heroic Inspiration whenever you
+# start your turn without it" (always wanted, so the app does it).
+static func turn_start(ch: Dictionary, key: String) -> Array:
+	var said := []
+	if ch.is_empty() or key == "" or not Effects.has_feature(ch, "Survivor") and not Effects.has_feature(ch, "Heroic Warrior"):
+		return said
+	var Play = load("res://core/play.gd")
+	var st: Dictionary = Play._state(ch)
+	if str(st.get("turnGot", "")) == key:
+		return said
+	st["turnGot"] = key
+	if Effects.has_feature(ch, "Survivor") and Play.heal_blocked(ch) == "":
+		var c: Dictionary = load("res://core/engine.gd").compute(ch)
+		var now := int(c.hitPoints.current)
+		var n := 5 + int(c.abilities.con.mod)
+		if now > 0 and now * 2 <= int(c.hitPoints.max) and n > 0:
+			Play.heal(ch, n)
+			said.append("Survivor: %d hit points back" % (int(load("res://core/engine.gd").compute(ch).hitPoints.current) - now))
+	if Edition.is_2024(ch) and Effects.has_feature(ch, "Heroic Warrior") and not Play.inspiration(ch):
+		Play.set_inspiration(ch, true)
+		said.append("Heroic Warrior: you have Heroic Inspiration")
+	return said
 
 # 2024's Frenzy (SRD 5.2, Berserker 3): "If you use Reckless Attack while your Rage is active, you deal extra
 # damage to the first target you hit on your turn with a Strength-based attack": as many d6 as Rage's damage

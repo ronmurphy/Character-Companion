@@ -871,6 +871,17 @@ static func class_uses(year: String, cn: String, lv: int) -> Array:
 			out.append({"name": "Arcane Recovery", "max": 1, "reset": "long", "activation": "special"})
 	return out.filter(func(r): return r.has("maxFrom") or int(r.max) > 0)
 
+# The uses the free rules' subclasses have (SRD section 4, 2026-12-24): a Land druid's Natural Recovery (2014
+# from 2, 2024 from 6), an Open Hand monk's Wholeness of Body (6; 2024: WIS times).
+static func sub_uses(year: String, sub: String, lv: int) -> Array:
+	var y24 := year == "2024"
+	if sub in ["Land", "Circle of the Land"] and lv >= (6 if y24 else 2):
+		return [{"name": "Natural Recovery", "max": 1, "reset": "long", "activation": "special"}]
+	if sub.ends_with("Open Hand") and lv >= 6:
+		return [{"name": "Wholeness of Body", "maxFrom": "wis", "reset": "long", "activation": "1 bonus action"} if y24
+			else {"name": "Wholeness of Body", "max": 1, "reset": "long", "activation": "1 action"}]
+	return []
+
 # The bonuses that come with class features at exactly this level: [{type, subType, …, from}].
 static func class_mods(year: String, cn: String, sub: String, lv: int) -> Array:
 	var y24 := year == "2024"
@@ -977,7 +988,7 @@ static func _class_grown(ch: Dictionary, rec: Dictionary, ci: int) -> void:
 		if not (twice and m.from == "Unarmored Defense"):
 			_put(ch, rec, "modifiers", m, str(m.from))
 	# Uses: new ones; a bigger number of one that's there goes in the record's `res` (from → to).
-	for r in _uses_here(ch, y, cn, lv):
+	for r in _uses_here(ch, y, cn, lv, sub):
 		var x: Dictionary = r.duplicate()
 		if r.get("plus", 0) > 0:  # Divine Sense: 1 + CHA
 			x.erase("maxFrom")
@@ -1031,6 +1042,10 @@ const ORDER_NAME := {"Cleric": "Divine Order", "Druid": "Primal Order"}
 const BLESSED := {
 	"Divine Strike": "Once on each of your turns when you hit a creature with an attack roll using a weapon, you can cause the target to take an extra 1d8 Necrotic or Radiant damage (your choice). At level 14, 2d8.",
 	"Potent Spellcasting": "Add your Wisdom modifier to the damage you deal with any Cleric cantrip. At level 14, when you deal damage to a creature with one, you can also give yourself or another creature within 60 feet Temporary Hit Points equal to twice your Wisdom modifier."}
+# A 2024 druid's Elemental Fury (level 7), asked the same way (the key "blessed" too).
+const FURY := {
+	"Primal Strike": "Once on each of your turns when you hit a creature with an attack roll using a weapon or a Beast form's attack in Wild Shape, you can cause the target to take an extra 1d8 Cold, Fire, Lightning, or Thunder damage (choose when you hit). At level 15, 2d8.",
+	"Potent Spellcasting": "Add your Wisdom modifier to the damage you deal with any Druid cantrip. At level 15, a Druid cantrip with a range of 10 feet or greater reaches 300 feet farther."}
 # The keys there are. The second line's follow another's pick: a pact's or a style's spells, the cantrip an
 # invocation is for, a feat.
 const PICKS := ["expertise", "style", "order", "blessed", "pact", "invocations", "metamagic", "skills", "tongues", "affinity",
@@ -1078,6 +1093,9 @@ static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Arra
 	if y == "2024" and cn == "Cleric" and to == 7:  # the app's: the one that goes with their Divine Order
 		var strikes: Array = ["Potent Spellcasting", "Divine Strike"] if U.ag(ch, "features").any(func(f): return str(f.name).contains("Thaumaturge")) else BLESSED.keys()
 		ask.call("blessed", "Your blessed strikes", 1, BLESSED.keys().map(func(k): return {"id": k, "name": k, "text": BLESSED[k]}), strikes)
+	if y == "2024" and cn == "Druid" and to == 7:  # with their Primal Order, the same way
+		var furies: Array = ["Potent Spellcasting", "Primal Strike"] if U.ag(ch, "features").any(func(f): return str(f.name).contains("Magician")) else FURY.keys()
+		ask.call("blessed", "Your elemental fury", 1, FURY.keys().map(func(k): return {"id": k, "name": k, "text": FURY[k]}), furies)
 	if y == "2014" and cn == "Warlock" and to == 3:
 		ask.call("pact", "Your pact boon", 1, _listed(data(y).pacts, data(y).pacts.keys()), data(y).pacts.keys())
 	for o in [["Warlock", "invocations", "Eldritch invocations"], ["Sorcerer", "metamagic", "Metamagic options"]]:
@@ -1230,7 +1248,8 @@ static func _choose(ch: Dictionary, rec: Dictionary, a: Dictionary, ids: Array, 
 				for s in {"Thaumaturge": ["arcana", "religion"], "Magician": ["arcana", "nature"]}.get(id, []):
 					_put(ch, rec, "modifiers", {"type": "bonus", "subType": s, "value": 0, "ability": "wis", "least": 1}, id)
 			"blessed":
-				_put(ch, rec, "features", {"name": "Blessed Strikes: %s" % id}, "Cleric 7", text)
+				var druid: bool = str(a.from[0].name) == "Primal Strike"  # both classes have a Potent Spellcasting
+				_put(ch, rec, "features", {"name": "%s: %s" % ["Elemental Fury" if druid else "Blessed Strikes", id]}, "Druid 7" if druid else "Cleric 7", text)
 			"metamagic":
 				_put(ch, rec, "features", {"name": id, "kind": "option"}, "Metamagic", text)
 			"pact":
@@ -1266,8 +1285,9 @@ static func _choose(ch: Dictionary, rec: Dictionary, a: Dictionary, ids: Array, 
 # A class's uses as this character's counters. Channel Divinity from two classes: 2014, one counter,
 # the larger number ("getting the feature again doesn't give you an additional use of it", SRD 5.1);
 # 2024, "this class's Channel Divinity" is a counter of its own (SRD 5.2).
-static func _uses_here(ch: Dictionary, y: String, cn: String, lv: int) -> Array:
-	var out := class_uses(y, cn, lv)
+# sub: its subclass, the one just picked too.
+static func _uses_here(ch: Dictionary, y: String, cn: String, lv: int, sub: String) -> Array:
+	var out := class_uses(y, cn, lv) + sub_uses(y, sub, lv)
 	for r in out:
 		if r.name != "Channel Divinity":
 			continue

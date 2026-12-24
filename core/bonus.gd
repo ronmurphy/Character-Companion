@@ -28,7 +28,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 # Celestial warlock's Healing Light, the Friday table's).
 const KNOWN := ["Second Wind", "Rage", "Cunning Action", "Healing Light", "Bardic Inspiration",
 	"Flurry of Blows", "Patient Defense", "Step of the Wind", "Innate Sorcery",
-	"Adrenaline Rush", "Large Form", "Draconic Flight"]
+	"Adrenaline Rush", "Large Form", "Draconic Flight", "Wholeness of Body"]
 
 # Words in a feature's text that make it a bonus action ("As a bonus action, you can…").
 const SNIFF := "(?i)\\b(?:as a|use a|use your|take a|spend a) bonus action\\b"
@@ -302,6 +302,20 @@ static func _known(ch: Dictionary, computed: Dictionary, n: String, res: Diction
 			var lv := maxi(1, Effects.class_level(ch, "Fighter"))
 			var e := _entry(n, "Features", "Heal yourself 1d10 + %d" % lv, "heal", _uses(tr))
 			e.roll = "1d10+%d" % lv
+			return e
+		# An Open Hand monk's (6). 2014: "As an action, you can regain hit points equal to three times your monk
+		# level", once a long rest. 2024: a bonus action, "roll your Martial Arts die. You regain a number of Hit
+		# Points equal to the number rolled plus your Wisdom modifier (minimum of 1)".
+		"Wholeness of Body":
+			var y24 := rules(ch) == "2024"
+			var wis := int(computed.get("abilities", {}).get("wis", {}).get("mod", 0)) if computed.get("abilities") is Dictionary else 0
+			var roll := ("1d%d%+d" % [load("res://core/engine.gd").martial_arts_die(ch), wis]) if y24 else str(3 * Effects.class_level(ch, "Monk"))
+			var e := _entry(n, "Features", "Heal yourself " + roll.replace("+", " + ").replace("-", " − "), "heal", _uses(tr))
+			e.roll = roll
+			e.least = 1
+			if not y24:
+				e.turn = "action"
+				e.note = "2014 rules: it takes your Action"
 			return e
 		"Rage":
 			var b := Effects.rage_bonus(ch)

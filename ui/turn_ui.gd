@@ -3207,12 +3207,12 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 		"heal":
 			Bonus.spend(ch, e)
 			var r: Array = await _heal_roll(str(e.roll), str(e.name))
-			var g: Dictionary = HealTo.give(net, ch, {"kind": "me", "name": "You"}, int(r[1]), str(e.name), str(r[0]))
+			var g: Dictionary = HealTo.give(net, ch, {"kind": "me", "name": "You"}, maxi(int(e.get("least", 0)), int(r[1])), str(e.name), str(r[0]))
 			undo.healed = int(g.get("healed", 0))
 			undo.saves = g.get("saves", [])
 			undo.log = str(g.get("id", ""))
 			said = "%s · %s" % [str(r[0]), str(g.line)]
-			_bonus_mark("bonus", str(e.name))
+			_bonus_mark(str(e.get("turn", "bonus")), str(e.name))
 		"move":
 			if pays:
 				Bonus.spend(ch, e)

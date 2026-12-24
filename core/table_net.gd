@@ -4085,10 +4085,23 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 					var lw := "%d attack%s left" % [left, "" if left == 1 else "s"]
 					return (("Both your actions are taken: the Attack action has %s." % lw) if surge else "Your action is the Attack action: %s." % lw) + still
 				return ("Your actions are used." if surge else "Your action is used.") + still
+			if kind == "cast" and _magic_twice(tu):
+				return SURGE_MAGIC
 		"bonus":
 			if tu.get("bonus", false):
 				return "Your bonus action is used."
 	return sb
+
+# 2024's Action Surge (SRD 5.2, Fighter 2): "you can take one additional action, except the Magic action": one
+# action's worth of spells in the turn (a cantrip in place of an attack is the Attack action's). 2014's may be
+# any action. Whether this turn's Magic action is taken already.
+const SURGE_MAGIC := "Action Surge's extra action can't be for a spell (2024 rules): your other action was one."
+
+func _magic_twice(tu: Dictionary) -> bool:
+	if not tu.get("surge", false) or not (ch is Dictionary) or ch.is_empty() or not Edition.is_2024(ch):
+		return false
+	var cast: bool = tu.get("spells") is Array and tu.spells.any(func(s): return s is Dictionary and str(s.get("ct", "")) == "action" and not s.get("quick", false))
+	return cast or (int(tu.get("cantrip_casts", 0)) > 0 and not load("res://core/play.gd").cantrip_swings(ch))
 
 const CANTRIP_WHOLE := "A cantrip takes your whole action, so it can't be one of the Attack action's swings."
 
@@ -4121,6 +4134,8 @@ func _cantrip_block(tu: Dictionary, used: int, more: int, a: Dictionary) -> Stri
 			if int(tu.get("cantrip_casts", 0)) >= acts:
 				return "One cantrip in place of an attack, each Attack action: %s was it." % cn
 			return "ok" if main < k * acts else ("Your attacks are used." if surge else "Your action is used.")
+		if _magic_twice(tu):
+			return SURGE_MAGIC
 		if ceili(float(main) / k) * k + k <= k * acts:
 			return "ok"
 		if surge:
@@ -6139,7 +6154,11 @@ func _buzz_turn() -> void:
 		var over: Array = Eff.prune(ch, str(fight.get("id", "")), int(fight.get("round", 0)), true)
 		if over.size():
 			say("buff", "%s ends: its time is up." % " and ".join(over), 6.0)
-		if (tt > 0 and load("res://core/play.gd").give_temp(ch, tt)) or ended.size() or over.size():
+		# A Champion's Survivor and Heroic Warrior (core/class_play.gd turn_start).
+		var got: Array = load("res://core/class_play.gd").turn_start(ch, _turn_key()) if ch is Dictionary else []
+		if got.size():
+			say("turn_start", ". ".join(got) + ".", 6.0)
+		if (tt > 0 and load("res://core/play.gd").give_temp(ch, tt)) or ended.size() or over.size() or got.size():
 			_saved()
 			if is_inside_tree():
 				_tell_sheets(0)

@@ -1,0 +1,98 @@
+# 4. Druid, Fighter, Monk
+
+SRD 5.1 (2014) pages 19–29; SRD 5.2.1 (2024) pages 41–52. Read 2026-12-24, both years side by side.
+How a section is read, and what the states mean: [srd-reading.md](../srd-reading.md). Checks are the names
+`tests/all.sh` takes; `druid_fighter_monk` is this section's own. The class spell lists go with the spells (by
+level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts dice) are in `data/srd_classes.json`.
+
+## All three
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| The class tables, levels 1–20 | p. 19, 24, 26 | p. 41, 47, 50 | `data/srd_classes.json` | maker, level_up | right |
+| Hit Die, saves, armor, weapons, skills, starting gear | p. 19, 24, 26 | p. 41, 47, 49 | `data/srd_origins.json`, `core/maker.gd` | maker | right |
+| What a second class trains you in | (p. 57) | p. 41, 47, 49 | `core/multiclass.gd` | multiclass | right |
+| Extra Attack (a fighter's 2 at 11, 3 at 20) | p. 25, 27 | p. 48, 51 | `core/fight.gd turn_kit` | turn_lock | right |
+
+## Druid
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Druidic; 2024: Speak with Animals always prepared | p. 19 | p. 42 | `core/maker.gd class_mods`, `data/srd_origins.json` class_spells | srd_duet_1224 | right |
+| Spellcasting: prepared, WIS + level (2024: the table), ritual, focus | p. 19–20 | p. 42 | `core/spell_list.gd`, `core/materials.gd` | spell_add, materials | right |
+| Primal Order: Magician or Warden | | p. 42 | `core/maker.gd ORDERS` | build_plan | right |
+| Wild Shape: 2014 an action, twice a rest; 2024 a bonus action, one back on a short rest | p. 20 | p. 42 | `core/play.gd take_shape`, `core/bonus.gd` | srd_druid, hp_rest | right |
+| Which beasts: CR 1/4, 1/2, 1; swimming and flying | p. 20 | p. 42 | `core/play.gd wild_limits` | srd_druid | right |
+| 2024's four, six, eight known forms | | p. 42 | Every beast allowed is listed; the ones you know aren't kept | | **partly** |
+| In the shape: its numbers, your mind, the higher skill and save, its senses, no spells | p. 20–21 | p. 43 | `core/engine.gd`, `core/effects.gd no_casting` | srd_druid | right |
+| Hit points: 2014 the beast's, the rest carries over; 2024 temporary, your level | p. 20 | p. 43 | `core/play.gd wild_temp`, `leave_shape` | srd_druid, hp_rest | right |
+| 2014: Preserve Life heals to half of the beast's hit points while in its shape | p. 20 (17) | | `core/channel.gd hurt_of` | druid_fighter_monk | **fixed** |
+| What ends it: 0 HP or unconscious (2014), Incapacitated (2024) | p. 20 | p. 42 | `core/play.gd _shape_ends` | srd_druid | right |
+| Wild Companion: Find Familiar for a slot or a Wild Shape | | p. 43 | The words only | | **missing** |
+| Wild Resurgence: a slot for a Wild Shape; a Wild Shape for a level 1 slot | | p. 43 | The words only | | **missing** |
+| Elemental Fury, asked at 7 | | p. 43 | `core/maker.gd FURY` | druid_fighter_monk | **fixed** |
+| Primal Strike: 1d8 once a turn, a weapon's hit or a beast's; 2d8 at 15 | | p. 43 | `core/class_play.gd primal_strike`, `ui/sheet.gd _turn_rider` | druid_fighter_monk | **fixed** |
+| Potent Spellcasting: WIS on a druid cantrip; 300 ft farther at 15 | | p. 43 | `core/class_play.gd potent`, `far` | druid_fighter_monk | **fixed** |
+| Beast Spells at 18 | p. 21 | p. 43 | `core/effects.gd _beast_spell` | srd_fixes | right |
+| Archdruid: 2014 endless Wild Shape, no V, S or cheap M | p. 21 | | `core/play.gd wild_left`, `core/materials.gd` | srd_druid, materials | right |
+| Archdruid: one Wild Shape back at initiative with none left | | p. 43 | `core/play.gd at_initiative` | druid_fighter_monk | **fixed** |
+| Archdruid, Nature Magician: Wild Shapes into a slot | | p. 43 | The words only | | **missing** |
+| Timeless Body, Longevity | p. 21 | p. 43 | | | at the table |
+| Land, a bonus cantrip | p. 21 | | `core/spell_list.gd` | spell_add | right |
+| Land, Natural Recovery: slots back on a short rest, half your level | p. 21 | p. 46 | Its counter now (`core/maker.gd sub_uses`); the slots are ticked by hand | druid_fighter_monk | **partly** |
+| Land, the circle's spells | p. 21–22 | p. 46 | `data/srd_origins.json` sub_spells: 2014 forest, 2024 temperate; no other land to pick | spell_add | **partly** |
+| Land's Aid: 2d6 to those you choose in 10 ft, 2d6 back to one | | p. 46 | The words only | | **missing** |
+| Land's Stride: no extra cost, advantage against magic plants | p. 22 | | The words only | | **missing** |
+| Nature's Ward: 2014 poison and disease; 2024 Poisoned, and the land's damage | p. 22 | p. 46 | `core/maker.gd class_mods` | srd_duet_1224 | right; 2014's "not charmed or frightened by elementals or fey" is words |
+| Nature's Sanctuary | p. 22 | p. 46 | The words only | | at the table |
+
+## Fighter
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Fighting styles (2024: feats) | p. 24 | p. 47 | `core/engine.gd`, `core/play.gd gwf_die` | srd_fixes, srd_duet_1223 | right |
+| Second Wind: 1d10 + level; 2024 two to four uses, one back on a short rest | p. 24 | p. 48 | `core/bonus.gd`, `core/play.gd short_rest` | bonus | right |
+| Weapon Mastery: 3 kinds, to 6; Tactical Master | | p. 47–48 | `core/mastery.gd` | mastery | right |
+| Action Surge: one more action, twice at 17 | p. 25 | p. 48 | `core/table_net.gd attack_acts` | turn_lock | right |
+| Action Surge, 2024: "except the Magic action" | | p. 48 | `core/table_net.gd _magic_twice` | druid_fighter_monk | **fixed** |
+| Tactical Mind: a Second Wind's d10 on a failed check | | p. 48 | The words only | | **missing** |
+| Tactical Shift: half your Speed with Second Wind, no opportunity attacks | | p. 48 | The words only | | **missing** |
+| Indomitable: a failed save again (2024: + your level) | p. 25 | p. 48 | Its counter; the roll again by hand | | **partly** |
+| Studied Attacks: advantage after a miss | | p. 48 | The words only | | **missing** |
+| Champion, critical on 19, on 18 at 15 | p. 25 | p. 49 | `core/play.gd` | srd_fixes | right; 2014's Unarmed Strike waits for the owner |
+| Champion, Remarkable Athlete: 2014 half your bonus; 2024 advantage | p. 25 | p. 49 | `core/engine.gd _half_prof`, `core/maker.gd class_mods` | srd_fixes | right |
+| Champion, 2024: half your Speed after a critical hit | | p. 49 | The words only | | **missing** |
+| Champion, a second style | p. 25 | p. 49 | `core/maker.gd asks` | build_plan | right |
+| Champion, Heroic Warrior: Heroic Inspiration as your turn starts | | p. 49 | `core/class_play.gd turn_start` | druid_fighter_monk | **fixed** |
+| Champion, Survivor: 5 + CON hit points as your turn starts, at half or less | p. 25 | p. 49 | `core/class_play.gd turn_start` | druid_fighter_monk | **fixed** |
+| Champion, Defy Death: advantage on death saves, 18–20 is a 20 | | p. 49 | `core/play.gd defies_death` | druid_fighter_monk | **fixed** |
+
+## Monk
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Unarmored Defense, Unarmored Movement | p. 26–27 | p. 50–51 | `core/engine.gd` | maker | right |
+| Martial Arts: the die, Dexterity, a strike as a bonus action | p. 26–27 | p. 50 | `core/engine.gd arts_block`, `core/bonus.gd` | srd_fixes | right |
+| Ki and Focus Points; Flurry of Blows, Patient Defense, Step of the Wind | p. 27 | p. 50–51 | `core/bonus.gd _focus` | bonus, srd_fixes | right |
+| Heightened Focus | | p. 51–52 | `core/bonus.gd` | srd_fixes | right |
+| Uncanny Metabolism: all points back at initiative, and hit points | | p. 51 | Its counter; the rest by hand | | **partly** |
+| Deflect Missiles / Attacks: 1d10 + DEX + level off; Deflect Energy | p. 27 | p. 51–52 | `core/reactions.gd` | srd_fixes | right |
+| …throwing it back for a point | p. 27 | p. 51 | The words only | | **missing** |
+| Slow Fall | p. 27 | p. 51 | | | at the table |
+| Stunning Strike: a CON save or Stunned | p. 28 | p. 51 | The words only | | **missing** |
+| Ki-Empowered / Empowered Strikes: magical (2014), Force if you like (2024) | p. 28 | p. 51 | The DM decides about "nonmagical" by hand | | **partly** |
+| Evasion | p. 28 | p. 51 | `core/play.gd evasion` | srd_fixes | right |
+| Stillness of Mind; Self-Restoration | p. 28 | p. 52 | A tap on the condition takes it off | | at the table |
+| Acrobatic Movement: up walls, over water | p. 27 | p. 51 | | | at the table |
+| Purity of Body | p. 28 | | `core/maker.gd class_mods` | srd_duet_1224 | right |
+| Diamond Soul, Disciplined Survivor: every save | p. 28 | p. 52 | `core/engine.gd` | srd_fixes | right |
+| …a failed save again for a point | p. 28 | p. 52 | The words only | | **missing** |
+| Empty Body; Superior Defense: resistance to all but Force for a minute | p. 28 | p. 52 | The words only | | **missing** |
+| Perfect Self (2014, 20), Perfect Focus (2024, 15): 4 points at initiative | p. 28 | p. 52 | `core/play.gd at_initiative` | druid_fighter_monk | **fixed** |
+| Body and Mind: DEX and WIS +4, to 25 | | p. 52 | `core/maker.gd class_mods` | srd_review2 | right |
+| Tongue of the Sun and Moon, Timeless Body | p. 28 | | | | at the table |
+| Open Hand Technique: prone, pushed 15 ft, or no reactions | p. 28 | p. 52 | The words only | | **missing** |
+| Wholeness of Body: 3 × level (2024: the die + WIS) | p. 28 | p. 52 | `core/bonus.gd`, its counter `core/maker.gd sub_uses` | druid_fighter_monk | **fixed** |
+| Tranquility | p. 29 | | | | at the table |
+| Fleet Step: Step of the Wind after another bonus action | | p. 52 | The words only | | **missing** |
+| Quivering Palm | p. 29 | p. 52 | The words only | | **missing** |

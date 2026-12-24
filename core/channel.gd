@@ -180,8 +180,11 @@ static func hurt(cur: int, most: int) -> Array:
 	var bad: int = 3 if cur <= 0 else {Hurt.BARELY: 2, Hurt.BLOODIED: 1}.get(Hurt.word(cur, most), 0)
 	return [maxi(0, most / 2 - maxi(0, cur)) if bad > 0 else 0, bad]
 
+# (2014's Wild Shape: "you assume the beast's hit points", and a heal goes to them, so half is the beast's half.)
 static func hurt_of(ch: Dictionary) -> Array:
 	var h: Dictionary = Rules.compute(ch).hitPoints
+	if Play.in_beast(ch):
+		return hurt(int(h.temp), int(Play.shape(ch).get("temp", 0)))
 	return hurt(int(h.current), int(h.max))
 
 static func clean_hurt(x) -> Array:

@@ -3090,6 +3090,7 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?") -> Dictionary:
 	await _sneak_roll(a, crit, mode, out, net, aim)
 	if mode != "miss":
 		await _turn_rider(a, crit, out, net, "Divine Strike", ClassPlay.divine_strike(ch, a), own)
+		await _turn_rider(a, crit, out, net, "Primal Strike", ClassPlay.primal_strike(ch, a), own)
 		await _turn_rider(a, crit, out, net, "Frenzy", {"dice": ClassPlay.frenzy(ch, a, _reckless_ab(a) != ""), "type": own}, own)
 	for rd in SrdSpells.riders_now(ch, _fight_id(), _fight_round()):
 		if spell_atk and not (str(rd.name) == "Hex" or (str(rd.name) == "Hunter's Mark" and Edition.of(ch) == "2024")):

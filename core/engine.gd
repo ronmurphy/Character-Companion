@@ -683,6 +683,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var range_bonus := 0.0
 		for m in x.find(U.slug(s.name), "bonus-range"):
 			range_bonus += U.num(m.get("value")) * _levels_of(ch, m)
+		range_bonus += ClassPlay.far(ch, s)  # a 2024 druid's Improved Elemental Fury
 		var rng = null
 		if s.get("range") is Dictionary:
 			rng = s.range.duplicate()
