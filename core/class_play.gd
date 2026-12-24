@@ -42,10 +42,19 @@ static func divine_strike(ch: Dictionary, a: Dictionary) -> Dictionary:
 		return {}
 	var typ := "radiant"
 	if not Edition.is_2024(ch):
-		var m := RegEx.create_from_string("(?i)extra 1d8 (\\w+) damage").search(str(_named(ch, "Divine Strike").get("description", "")))
-		if m != null:
-			typ = m.get_string(1).to_lower()
+		typ = _strike_type(str(_named(ch, "Divine Strike").get("description", "")), str(U.orv(a.get("type"), "")))
 	return {"dice": "2d8" if Effects.class_level(ch, "Cleric") >= 14 else "1d8", "type": typ}
+
+# The type in the feature's own words, from "1d8" to the end of that sentence: the first one named (some domains
+# offer a choice), or the weapon's own when it's "the same type". Life's is radiant.
+static func _strike_type(words: String, own: String) -> String:
+	var m := RegEx.create_from_string("(?i)1d8([^.]*)").search(words)
+	var said := m.get_string(1).to_lower() if m != null else ""
+	if said.contains("same type"):
+		var w := RegEx.create_from_string("[a-z]+").search(own.to_lower())
+		return w.get_string() if w != null else "radiant"
+	var found := RegEx.create_from_string("\\b(%s)\\b" % "|".join(load("res://core/fill_in.gd").DAMAGE)).search(said)
+	return found.get_string(1) if found != null else "radiant"
 
 # Potent Spellcasting: "Add your Wisdom modifier to the damage you deal with any Cleric cantrip" (SRD 5.2; 2014's
 # domains have the same words). Is this spell one: a cantrip of the cleric's, or on the Cleric list?

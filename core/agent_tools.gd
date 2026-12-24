@@ -285,9 +285,13 @@ static func check(desk, what: String, mode: String, with_damage: bool) -> Dictio
 	var r: Dictionary = Play.roll_d20(ch, kind, ab, {"advantage": "adv", "disadvantage": "dis"}.get(mode, ""))
 	var d: int = r.d
 	var total: int = d + bonus - int(r.minus)
+	var might: int = load("res://core/class_play.gd").might(ch, kind, ab)
 	var dice := "d20 (%s)" % (str(d) if r.dice.size() == 1 else "%d, %d" % [r.dice[0], r.dice[1]])
 	var extra := ", natural 20!" if d == 20 else (", natural 1" if d == 1 else "")
 	var line := "%s: %s %s %d%s = %d%s" % [title, dice, "+" if bonus >= 0 else "−", absi(bonus), " − %d %s" % [r.minus, str(r.get("minus_why", "exhaustion"))] if r.minus > 0 else "", total, extra]
+	if total < might:
+		total = might
+		line += ", so %d (Indomitable Might: the Strength score)" % might
 	if r.line != "":
 		line += " (" + r.line + ")"
 	if r.fail != "":

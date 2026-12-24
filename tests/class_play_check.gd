@@ -8,7 +8,7 @@ const HealTo := preload("res://core/heal_to.gd")
 const Effects := preload("res://core/effects.gd")
 const Play := preload("res://core/play.gd")
 const Bonus := preload("res://core/bonus.gd")
-const ALL_OF_THEM := 73
+const ALL_OF_THEM := 87
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -21,6 +21,7 @@ func _run() -> void:
 	_font()
 	await _song()
 	await _player_side()
+	await _review()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -319,4 +320,103 @@ func _player_side() -> void:
 	ok("Indomitable Might: a Strength check never under the score", low >= int(Rules.compute(b).abilities.str.score), low)
 	sh.queue_free()
 	net.lock_off = false
+	await _frames()
+
+# The evening review of 2026-12-24: a Rage that ends with the fight or by the clock, the DM's Undo of Relentless
+# Rage and of Life's healing, a door, a PDF's cantrip, another domain's Divine Strike.
+func _review() -> void:
+	var net = Net.get_net(self)
+	var mindful := func(y: String) -> Dictionary:
+		var x := _barb(6, y, ["Mindless Rage"])
+		x["identity"] = {"name": "Eri", "size": "Medium"}
+		for n in ["Charmed", "Frightened"]:
+			Play.set_condition(x, n, true)
+			Play.hold_cond(x, n, "Spell of " + n, "dev9")
+		Effects.set_on(x, "Rage", true)
+		return x
+	var b: Dictionary = mindful.call("2014")
+	var r := Play.end_of_fight(b, "f1")
+	ok("2014: the fight ends the Rage: Charmed is back, Frightened over with the fight", Play.conditions(b) == ["Charmed"] and not b.state.has("rageMind") and not Effects.is_on(b, "Rage") and str(r.said).contains("Charmed again"), [Play.conditions(b), r])
+	ok("…Charmed still its spell's", str(b.state.get("heldConds", {}).get("Charmed", {}).get("spell", "")) == "Spell of Charmed", b.state.get("heldConds"))
+	Play.undo_end_of_fight(b, r.undo)
+	ok("…Undo: raging, both held off", Effects.is_on(b, "Rage") and Play.conditions(b).is_empty() and (b.state.get("rageMind", []) as Array).size() == 2, b.state)
+	Effects.set_on(b, "Rage", false)
+	ok("…and both back when it ends by hand", Play.has_condition(b, "Charmed") and Play.has_condition(b, "Frightened"))
+	b = mindful.call("2014")
+	var u := Play.time_up(b, [{"what": "fx", "key": "Rage"}])
+	ok("the clock ends the Rage: both are back", Play.has_condition(b, "Charmed") and Play.has_condition(b, "Frightened") and not b.state.has("rageMind"), b.state)
+	Play.time_up_back(b, u)
+	ok("…and held off again with the Undo", Effects.is_on(b, "Rage") and Play.conditions(b).is_empty() and (b.state.get("rageMind", []) as Array).size() == 2, b.state)
+	# The rounds a condition had go on while the Rage holds it off.
+	var timed := func(later: int) -> Dictionary:
+		var x := _barb(6, "2014", ["Mindless Rage"])
+		x["identity"] = {"name": "Eri", "size": "Medium"}
+		table_of(net, x)
+		var e: Dictionary = net.my_entry()
+		Play.set_condition(x, "Frightened", true)
+		e.conds = [{"n": "Frightened", "left": 3}]
+		Effects.set_on(x, "Rage", true)
+		net._mind_rounds()
+		e.conds = []
+		net.fight.round = int(net.fight.round) + later
+		net._mind_rounds()
+		var held: int = (x.state.get("rageMind", []) as Array).size()
+		Effects.set_on(x, "Rage", false)
+		var lefts: Dictionary = net._mind_rounds()
+		return {"left": lefts, "on": Play.has_condition(x, "Frightened"), "e": e, "held": held}
+	var t2: Dictionary = timed.call(2)
+	ok("Frightened for 3 rounds, 2 of them raging: 1 left", t2.left == {"Frightened": 1} and t2.on, t2)
+	Fight.sheet_conds(net.fight, str(t2.e.id), ["Frightened"], t2.left)
+	ok("…in the turn order too", t2.e.conds == [{"n": "Frightened", "left": 1}], t2.e.conds)
+	var t3: Dictionary = timed.call(3)
+	ok("…all 3 raging: over, it doesn't come back", t3.left.is_empty() and not t3.on and t3.held == 0 and t2.held == 1, t3)
+	# 2024's Relentless Rage, and the DM's Undo of that hit.
+	var strong := _barb(11, "2024", ["Relentless Rage"])
+	strong["identity"] = {"name": "Eri", "size": "Medium"}
+	table_of(net, strong)
+	var up := false
+	for i in 60:
+		strong.state["damage"] = int(Rules.compute(strong).hitPoints.max) - 10
+		strong.state.erase("relentless")
+		if not Effects.is_on(strong, "Rage"):
+			Effects.set_on(strong, "Rage", true)
+			strong.resources[0].used = 0
+		seed(i)
+		net.take_hit({"id": "rr%d" % i, "dmg": 10, "type": "force", "from": "Goblin", "attack": "Bolt"})
+		if int(Rules.compute(strong).hitPoints.current) == 22:
+			up = true
+			net._fix_hp("rr%d" % i, -1, "")
+			break
+		Play.undo_down(strong)
+	ok("the DM's Undo of a hit Relentless Rage survived: the 10 HP from before, not 22", up and int(Rules.compute(strong).hitPoints.current) == 10 and int(strong.state.get("relentless", 0)) == 0, [up, Rules.compute(strong).hitPoints.current])
+	# Indomitable Might on a door.
+	var might := _barb(18, "2014", ["Indomitable Might"])
+	var least := 99
+	var Checks = load("res://core/checks.gd")
+	for i in 30:
+		seed(i)
+		least = mini(least, int(Checks.roll_player(might, {"name": "Force it", "skill": "Athletics", "ability": "str"}, 15).total))
+	ok("Indomitable Might on a door", least >= int(Rules.compute(might).abilities.str.score), least)
+	# A PDF's cantrip has its whole bonus; WIS isn't added to it again.
+	var flame := {"name": "Sacred Flame", "level": 0, "source": "Cleric", "ability": "wis", "damage": {"dice": "2d8", "type": "radiant"}}
+	var cl := hero("Cleric", 8, [], "2024", {"features": feats(["Blessed Strikes: Potent Spellcasting"]), "spells": [flame]})
+	cl.abilities["wis"] = {"base": 18}
+	var once := int(Rules.compute(cl).spells[0].computed.damage.bonus)
+	cl["modifiers"] = [load("res://core/import_pdf.gd")._mod("sacred-flame", "bonus-damage", 4)]
+	ok("Potent Spellcasting: WIS once", once > 0 and int(Rules.compute(cl).spells[0].computed.damage.bonus) == 4, [once, Rules.compute(cl).spells[0].computed.damage])
+	# Divine Strike in another domain's words (made up here).
+	var sort := func(words: String) -> String:
+		return str(ClassPlay.divine_strike(hero("Cleric", 8, [], "2014", {"features": [{"name": "Divine Strike", "description": words}]}), {"kind": "weapon", "type": "Slashing"}).type)
+	ok("Divine Strike's type: named, a choice's first, the weapon's own", [sort.call("It deals an extra 1d8 cold damage."), sort.call("It deals an extra 1d8 fire, cold or lightning damage. Later 2d8 thunder."), sort.call("An extra 1d8 damage of the same type as the blow."), sort.call("")] == ["cold", "fire", "slashing", "radiant"])
+	# Life's Blessed Healer goes with the DM's Undo of the heal.
+	var life := hero("Cleric", 6, [], "2014", {"features": feats(["Blessed Healer"]), "identity": {"name": "Eri", "size": "Medium"}})
+	table_of(net, life)
+	life.state["damage"] = 10
+	var hp0 := int(Rules.compute(life).hitPoints.current)
+	var bh: Dictionary = HealTo.give(net, life, {"kind": "me"}, 3, "Blessed Healer")
+	net.heal_spent_keep("h1", "Cure Wounds", {}, "")
+	net.heal_spent_also("h1", str(bh.id))
+	var hp1 := int(Rules.compute(life).hitPoints.current)
+	net._heal_back_in("h1")
+	ok("Blessed Healer's own HP go with the Undo of the heal", hp1 == hp0 + 3 and int(Rules.compute(life).hitPoints.current) == hp0, [hp0, hp1, Rules.compute(life).hitPoints.current])
 	await _frames()

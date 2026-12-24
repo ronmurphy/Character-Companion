@@ -161,27 +161,70 @@ static func rage_mind(ch: Dictionary, on: bool) -> String:
 	if not on:
 		var kept: Array = st.get("rageMind") if st.get("rageMind") is Array else []
 		st.erase("rageMind")
-		for e in kept:
-			if not has_condition(ch, str(e.n)):
-				set_condition(ch, str(e.n), true)
-				if e.get("held") is Dictionary and has_condition(ch, str(e.n)):
-					hold_cond(ch, str(e.n), str(e.held.get("spell", "")), str(e.held.get("from", "")))
+		mind_on(ch, kept)
 		return "%s again: Mindless Rage only held it off." % " and ".join(kept.map(func(e): return str(e.n))) if kept.size() else ""
 	if not Effects.has_feature(ch, "Mindless Rage"):
 		return ""
-	var off := []
-	for n in ["Charmed", "Frightened"]:
-		if has_condition(ch, n):
-			var held = st.heldConds.get(n) if st.get("heldConds") is Dictionary else null
-			off.append({"n": n, "held": (held as Dictionary).duplicate() if held is Dictionary else null})
-			set_condition(ch, n, false)
+	var off := mind_conds(ch)
 	if off.is_empty():
 		return ""
+	for e in off:
+		set_condition(ch, str(e.n), false)
 	var names := " and ".join(off.map(func(e): return str(e.n).to_lower()))
 	if _rules(ch) == "2024":
 		return "Mindless Rage: you're not %s any more." % names
 	st["rageMind"] = off
 	return "Mindless Rage: you're not %s while you rage." % names
+
+# The conditions Mindless Rage is about, as they are on this character now: {n, held: the spell that holds it}.
+static func mind_conds(ch: Dictionary) -> Array:
+	var st := _state(ch)
+	var out := []
+	for n in ["Charmed", "Frightened"]:
+		if has_condition(ch, n):
+			var held = st.heldConds.get(n) if st.get("heldConds") is Dictionary else null
+			out.append({"n": n, "held": (held as Dictionary).duplicate() if held is Dictionary else null})
+	return out
+
+# Those on again, still that spell's. In a fight, with the rounds they had (left, round, fight:
+# core/table_net.gd _mind_rounds, which takes state.rageLeft from here to the turn order).
+static func mind_on(ch: Dictionary, list: Array) -> void:
+	for e in list:
+		var n := str(e.get("n", ""))
+		if n == "" or has_condition(ch, n):
+			continue
+		set_condition(ch, n, true)
+		if not has_condition(ch, n):
+			continue
+		if e.get("held") is Dictionary:
+			hold_cond(ch, n, str(e.held.get("spell", "")), str(e.held.get("from", "")))
+		if e.has("round"):
+			var st := _state(ch)
+			if not (st.get("rageLeft") is Dictionary):
+				st["rageLeft"] = {}
+			st.rageLeft[n] = {"left": int(U.num(e.get("left"))), "round": int(U.num(e.round)), "fight": str(e.get("fight", ""))}
+
+# A Rage that ends with the fight or by the clock (already off state.effects): what Mindless Rage held off
+# is back, but not a condition that ends with the fight anyway (over). undo: rage_kept_back's. In words, or "".
+static func _rage_over(ch: Dictionary, undo: Dictionary, over: bool) -> String:
+	var kept = _state(ch).get("rageMind")
+	if not (kept is Array) or (kept as Array).is_empty():
+		return ""
+	undo["rageMind"] = (kept as Array).duplicate(true)
+	if over:
+		_state(ch)["rageMind"] = (kept as Array).filter(func(e): return not (str(e.n) in FIGHT_CONDITIONS))
+	return rage_mind(ch, false)
+
+# That Rage is on again (Undo): held off again, but for one the player took off meanwhile.
+static func _rage_kept_back(ch: Dictionary, undo: Dictionary) -> void:
+	if not (undo.get("rageMind") is Array) or not Effects.is_on(ch, "Rage"):
+		return
+	var again: Array = (undo.rageMind as Array).filter(func(e): return has_condition(ch, str(e.n)) or str(e.n) in FIGHT_CONDITIONS)
+	for e in again:
+		set_condition(ch, str(e.n), false)
+	if again.size():
+		_state(ch)["rageMind"] = again.duplicate(true)
+	_state(ch).erase("rageLeft")
 
 # This player rolled initiative (core/table_net.gd _init_turns: once a fight). 2014's Superior Inspiration (Bard
 # 20): "when you roll initiative and have no uses of Bardic Inspiration left, you regain one use"; 2024's (18):
@@ -2199,6 +2242,8 @@ static func time_up(ch: Dictionary, due: Array) -> Dictionary:
 			"fx":
 				undo["effects"] = undo.get("effects", []) + [r.key]
 				st["effects"] = U.ag(st, "effects").filter(func(x): return str(x) != str(r.key))
+				if str(r.key) == "Rage":
+					_rage_over(ch, undo, false)
 			"shape":
 				undo["shape"] = shape(ch).duplicate()
 				undo["shapeTemp"] = leave_shape(ch)
@@ -2228,7 +2273,7 @@ static func time_up_back(ch: Dictionary, undo: Dictionary) -> void:
 # - the conditions a fight puts on you that stop with it (FIGHT_CONDITIONS). Poisoned, Blinded,
 #   Charmed and the like can last longer: they stay, for the player or the DM to end;
 # - Rage and Reckless Attack.
-# Returns {ended: [names, for the message], undo: what undo_end_of_fight puts back}.
+# Returns {ended: [names, for the message], said: what came back with it, undo: what undo_end_of_fight puts back}.
 # A feature that lets a cantrip take the place of one of the Attack action's attacks: the
 # Bladesinger's Extra Attack ("cast one of your cantrips in place of one of those attacks"), 2024's
 # War Magic ("replace one of the attacks with a casting of one of your Wizard cantrips"). Without
@@ -2287,6 +2332,7 @@ static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -
 		st["effects"] = U.ag(st, "effects").filter(func(x): return not (x in fx))
 		undo["effects"] = fx
 		ended.append_array(fx.map(func(x): return str(x)))
+	var said := _rage_over(ch, undo, true) if "Rage" in fx else ""
 	# A summoned weapon cast in this fight (2014's Spiritual Weapon lasts a minute, no concentration),
 	# or held by the concentration that just ended: gone (its token too, core/table_net.gd _summon_tick).
 	if st.get("summons") is Dictionary:
@@ -2308,7 +2354,7 @@ static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -
 		for r in items:
 			if not (str(r.name) in ended):
 				ended.append(str(r.name))
-	return {"ended": ended, "undo": undo}
+	return {"ended": ended, "said": said, "undo": undo}
 
 # Undo on the fight's-end message: all of it back (the conditions first: an incapacitating one
 # would end the concentration again).
@@ -2334,6 +2380,7 @@ static func undo_end_of_fight(ch: Dictionary, undo: Dictionary) -> void:
 		if not (x in fx):
 			fx.append(x)
 	st["effects"] = fx
+	_rage_kept_back(ch, undo)
 	if undo.get("summons") is Dictionary and not undo.summons.is_empty():
 		if not (st.get("summons") is Dictionary):
 			st["summons"] = {}

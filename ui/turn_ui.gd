@@ -3135,6 +3135,13 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 				said = "Still raging, until the end of your next turn."
 				_bonus_mark("bonus", "Keep raging")
 			else:
+				# 2024's Mindless Rage ends Charmed and Frightened: back with "Not used after all", rounds and all.
+				var mind: Array = Play.mind_conds(ch) if Effects.has_feature(ch, "Mindless Rage") and Edition.is_2024(ch) else []
+				for x in mind:
+					for c in net.my_entry().get("conds", []):
+						if str(c.n) == str(x.n) and int(c.get("left", -1)) > 0:
+							x.merge({"left": int(c.left), "round": int(net.fight.get("round", 0)), "fight": str(net.fight.get("id", ""))})
+				undo.mind = mind
 				r = Effects.set_on(ch, "Rage", true)
 			if r.begins_with("No "):
 				_bonus_toast("Rage", r)
@@ -3860,6 +3867,9 @@ func _bonus_undo() -> String:
 	if u.get("rage", false):
 		Effects.set_on(ch, "Rage", false)
 		back.append("Rage is off")
+		if u.get("mind") is Array and (u.mind as Array).size():
+			Play.mind_on(ch, u.mind)
+			back.append(" and ".join((u.mind as Array).map(func(x): return str(x.n))) + " (on again)")
 	if str(u.get("fx", "")) != "":
 		Effects.set_on(ch, str(u.fx), false)
 		back.append("%s is off" % str(u.fx))

@@ -5676,6 +5676,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		# To whoever it's for: you at once, a player's device, the DM's for a creature (core/heal_to.gd).
 		var neth = _table()
 		var ends: Array = SrdSpells.ends_of(ch, str(sp.name))  # Heal: Blinded, Deafened, 2024 Poisoned
+		var heal_id := ""
 		for tg in heal_to:
 			var share := int(tg.get("share", r[1]))  # Mass Heal's points, divided
 			if share <= 0:
@@ -5689,12 +5690,16 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			# One other player or creature: the DM's Undo of it gives back the slot and the action
 			# (core/table_net.gd heal_back). Several (Mass Cure Wounds): one slot for all, kept spent.
 			if neth != null and heal_to.size() == 1 and str(tg.get("kind", "")) in ["player", "token", "me", "other"]:
-				neth.heal_spent_keep(str(gv.get("id", "")), did_as, spent, "bonus" if ct.contains("bonus") else ("" if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") else "action"))
+				heal_id = str(gv.get("id", ""))
+				neth.heal_spent_keep(heal_id, did_as, spent, "bonus" if ct.contains("bonus") else ("" if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") else "action"))
 			if hx == "all":
 				gl = gl.replace("+999 HP", "all their hit points")  # Power Word Heal: not a number
 			lines.append([gl, heal_col() if str(tg.kind) == "me" else t.text])
 		if int(life.back) > 0 and heal_to.any(func(x): return str(x.get("kind", "me")) != "me" and int(x.get("share", 1)) > 0):
-			lines.append(["Blessed Healer: " + str(HealTo.give(neth, ch, {"kind": "me"}, int(life.back), "Blessed Healer").line), heal_col()])
+			var bh: Dictionary = HealTo.give(neth, ch, {"kind": "me"}, int(life.back), "Blessed Healer")
+			lines.append(["Blessed Healer: " + str(bh.line), heal_col()])
+			if neth != null:
+				neth.heal_spent_also(heal_id, str(bh.get("id", "")))  # the DM's Undo of the heal takes this one too
 	var pool_n := 0
 	var pool_rolls := []
 	if pool_on:

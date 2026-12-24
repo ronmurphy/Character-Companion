@@ -11,7 +11,7 @@ const Reactions := preload("res://core/reactions.gd")
 const Reminders := preload("res://core/reminders.gd")
 const Grapple := preload("res://core/grapple.gd")
 const Bonus := preload("res://core/bonus.gd")
-const ALL_OF_THEM := 48
+const ALL_OF_THEM := 53
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -87,6 +87,14 @@ func _sheet() -> void:
 	ok("Storm's Thunder answers a hit", rs.size() == 1 and str(rs[0].cost).contains("3 left"), rs)
 	var u: Dictionary = Reactions.use(s, rs[0], h) if rs.size() else {}
 	ok("…1d8 thunder, no save, one use", int(u.get("dmg", 0)) in range(1, 9) and int(u.get("dc", -1)) == 0 and str(u.type) == "thunder" and str(u.lines).contains("no save") and not str(u.lines).contains("half") and _left(s, "Storm's Thunder") == 2, u)
+	for own in [{"name": "Giant Ancestry", "max": 3, "used": 2, "reset": "long"}, {"name": "Storm’s Thunder (Storm Giant)", "max": 3, "used": 2, "reset": "long"}]:
+		var imp := hero("Fighter", 5, [], "2024", {"features": [{"name": "Giant Ancestry", "description": "When you are hit you can use your reaction."}, {"name": "Storm’s Thunder (Storm Giant)"}], "resources": [own]})
+		var got := Reactions.for_hit(imp, "slashing", h)
+		ok("Storm's Thunder by D&D Beyond's names, %s's counter" % str(own.name), got.size() == 1 and got[0].name == "Storm's Thunder" and got[0].effect == "rebuke" and str(got[0].cost).contains("1 left"), got)
+		var iu: Dictionary = Reactions.use(imp, got[0], h) if got.size() else {}
+		ok("…1d8, its use spent, then not offered", int(iu.get("dmg", 0)) in range(1, 9) and int(imp.resources[0].used) == 3 and Reactions.for_hit(imp, "slashing", h).is_empty(), [iu, imp.resources])
+	var stone := hero("Fighter", 5, [], "2024", {"features": [{"name": "Stone’s Endurance (Stone Giant)"}], "resources": [{"name": "Giant Ancestry", "max": 3, "used": 0, "reset": "long"}]})
+	ok("Stone's Endurance too", Reactions.for_hit(stone, "slashing", h).map(func(x): return [x.name, x.effect]) == [["Stone's Endurance", "reduce"]], Reactions.for_hit(stone, "slashing", h))
 	ok("…a fall has nobody to answer", Reactions.for_hit(s, "bludgeoning", {"attack": "", "roll": 0, "ask": true, "hp_was": 30, "hp": 25}).filter(func(x): return x.name == "Storm's Thunder").is_empty())
 
 # ---------- the DM's device ----------

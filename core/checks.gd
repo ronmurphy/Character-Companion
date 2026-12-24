@@ -238,6 +238,10 @@ static func roll_player(ch: Dictionary, c: Dictionary, dc_n: int, d20 := -1, hel
 		r.dice = [d20]
 		r.line = ""
 	var total: int = int(r.d) + int(pb.bonus) - int(r.minus)
+	var might: int = load("res://core/class_play.gd").might(ch, "check", str(pb.ab))  # a barbarian 18's, on a door too
+	if total < might:
+		total = might
+		r.line = (str(r.line) + "; " if str(r.line) != "" else "") + "Indomitable Might: your Strength score, %d" % might
 	return {"d": int(r.d), "dice": r.dice, "bonus": int(pb.bonus), "minus": int(r.minus), "total": total, "dc": dc_n, "ok": total >= dc_n,
 		"line": str(r.line), "how": str(pb.how), "label": str(pb.label), "adv": str(pb.adv), "mode": str(r.mode)}
 

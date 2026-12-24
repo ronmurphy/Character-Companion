@@ -650,9 +650,11 @@ static func compute(ch: Dictionary) -> Dictionary:
 					if level >= U.num(step.level):
 						dice = step.dice
 			var bonus := 0.0
-			for m in x.find(U.slug(s.name), "bonus-damage"):
+			var own_bonus: Array = x.find(U.slug(s.name), "bonus-damage")
+			for m in own_bonus:
 				bonus += x.mval(m)
-			if ClassPlay.potent(ch, s):
+			# (A PDF's cantrip comes with its whole "+4" as such a bonus, core/import_pdf.gd: WIS is in it.)
+			if own_bonus.is_empty() and ClassPlay.potent(ch, s):
 				bonus += int(abilities.wis.mod)
 			# A bonus to a spell's damage of one type (Radiant Soul: radiant or fire, +CHA), written by
 			# the wizard's fill-in (core/fill_in.gd) as bonus / spell-damage-<type>.

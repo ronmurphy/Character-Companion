@@ -11,6 +11,7 @@ const Rules := preload("res://core/engine.gd")
 const Effects := preload("res://core/effects.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const ItemRules := preload("res://core/item_rules.gd")
+const Gifts := preload("res://core/gifts.gd")
 
 # What each known reaction does. effect:
 #   rebuke: damage back at the attacker, a save for half (dice: at the lowest level; up: per level above)
@@ -123,8 +124,8 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 		out.append(e)
 		seen[name] = true
 	for f in U.ag(ch, "features"):
-		var name := str(f.get("name", ""))
-		if seen.has(name) or name in NOT_HIT:
+		var name: String = Gifts.name_of(str(f.get("name", "")))  # D&D Beyond's "Storm’s Thunder (Storm Giant)" too
+		if seen.has(name) or name in NOT_HIT or (name.begins_with("Giant Ancestry") and Gifts.has_gift(ch)):
 			continue
 		var k: Dictionary = KNOWN.get(name, {})
 		if k.is_empty() and not _hit_words(str(f.get("description", ""))):
@@ -168,6 +169,10 @@ static func _resource(ch: Dictionary, name: String) -> Dictionary:
 	for r in U.ag(ch, "resources"):
 		if str(r.get("name", "")) == name and U.num(r.get("max")) > 0:
 			return r
+	# A goliath's gift under D&D Beyond's names, or on the counter all of them share.
+	var key := str(Gifts.counter(ch, name).get("key", "")) if name in Gifts.GIANT else ""
+	if key.begins_with("res:"):
+		return U.ag(ch, "resources")[key.trim_prefix("res:").to_int()]
 	return {}
 
 static func _spell_cost(ch: Dictionary, i: int, lv: int) -> String:

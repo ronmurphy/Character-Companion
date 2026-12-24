@@ -533,6 +533,12 @@ func heal_spent_keep(id: String, what: String, spent: Dictionary, with_turn: Str
 		hs.erase(hs.keys()[0])
 	_saved()
 
+# A heal that came with that one, on the caster themself (Life's Blessed Healer): the DM's Undo takes both.
+func heal_spent_also(id: String, also: String) -> void:
+	if id != "" and also != "" and heal_spent().get(id) is Dictionary:
+		heal_spent()[id]["also"] = also
+		_saved()
+
 # The DM took back a heal this player cast: its slot (or use) back, and the action or bonus action
 # too while it's still the turn it was cast in. Out of the turn lock's rolls as well, so the spell can
 # be cast again, at someone else or rolled again, as the DM says.
@@ -542,6 +548,8 @@ func _heal_back_in(id: String) -> void:
 	hs.erase(id)
 	if r.is_empty() or ch.is_empty():
 		return
+	if str(r.get("also", "")) != "":
+		_heal_fix_in(str(r.also))
 	var back := []
 	var slot: String = load("res://core/play.gd").unspend(ch, r.get("spent", {}))
 	if slot != "":
@@ -2748,7 +2756,15 @@ func _fix_hp(id: String, back: int, why: String) -> void:
 		return
 	var Play = load("res://core/play.gd")
 	var Rules = load("res://core/engine.gd")
-	var all := int(rec.hp_lost) + int(rec.temp_lost)
+	# 2024's Relentless Rage left them with more than they had before the hit: an Undo takes that off again
+	# (the evening review, 2026-12-24: 10 HP, hit to 0, up at 22, and still 22 after the Undo).
+	var over := maxi(0, -int(rec.hp_lost)) if back < 0 else 0
+	if over > 0:
+		var so: Dictionary = Play._state(ch)
+		so["damage"] = int(U.num(so.get("damage"))) + mini(over, int(Rules.compute(ch).hitPoints.current))
+		Play.back_down(ch)
+		rec.hp_lost = 0
+	var all := maxi(0, int(rec.hp_lost)) + int(rec.temp_lost)
 	var n := all if back < 0 else mini(back, all)
 	# An Undo of the hit that set off Relentless Endurance ("1 HP instead of 0"): unused again, its
 	# counter back (a helper's look at Duet's SRD gaps, 2026-12-20: core/effects.gd fire spends both,
@@ -2789,10 +2805,12 @@ func _fix_hp(id: String, back: int, why: String) -> void:
 		if re_back != "":  # at 1 HP before the hit too: only that to give back
 			_saved()
 			_tell_sheets(0)
-			log_put({"id": id, "k": "hit", "undone": true, "why": why})
-			load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid the hit: %s is yours again" % re_back, "")
+			turn_changed.emit()
+			var hp_now := int(Rules.compute(ch).hitPoints.current)
+			log_put({"id": id, "k": "hit", "undone": true, "why": why, "hp": hp_now})
+			load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid the hit: %s is yours again" % re_back, ("HP %d" % hp_now) if over > 0 else "")
 		return
-	var hp_back := mini(n, int(rec.hp_lost))
+	var hp_back := clampi(n, 0, maxi(0, int(rec.hp_lost)))
 	# Up from 0 HP by an Undo: the hit never happened, so the drop's Unconscious and Prone both go (a
 	# heal keeps Prone: Play.heal). The review, 2026-12-15: an Undo left them up but Prone. Healed
 	# before the Undo, still lying from this hit's drop: its Prone goes too (Codex's review).
@@ -2964,7 +2982,7 @@ func _my_fight_over(was: Dictionary) -> void:
 	var back := []
 	for k in got:
 		back.append("%d of the %d %s you shot" % [int(got[k][0]), int(got[k][1]), k])
-	if (r.ended as Array).is_empty():
+	if (r.ended as Array).is_empty():  # (a Rage that ended is in it)
 		if not back.is_empty():
 			_saved()
 			if is_inside_tree():
@@ -2978,7 +2996,8 @@ func _my_fight_over(was: Dictionary) -> void:
 	if is_inside_tree():
 		_tell_sheets(0)
 	turn_changed.emit()
-	say("fight_over", "The fight is over. Ended with it: %s.%s" % [_and(r.ended), (" You pick up %s." % _and(back)) if not back.is_empty() else ""], 12, {"undo_fx": true})
+	say("fight_over", "The fight is over. Ended with it: %s.%s%s" % [_and(r.ended), (" " + str(r.said)) if str(r.said) != "" else "",
+		(" You pick up %s." % _and(back)) if not back.is_empty() else ""], 12, {"undo_fx": true})
 
 # What ended with the last fight, for 10 minutes after it (the sheet's status row: Keep them;
 # the banner's Undo goes after 12 seconds). [] when nothing, kept or forgotten.
@@ -5338,7 +5357,11 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var beast := str(op.get("shape", ""))
 			for x in fight.get("list", []):
 				if str(x.get("dev", "")) == from and from != "":
-					any = Fight.sheet_conds(fight, str(x.id), names.map(func(q): return str(q))) or any
+					var lefts := {}
+					if op.get("left") is Dictionary:
+						for n in op.left:
+							lefts[str(n)] = int(U.num(op.left[n]))
+					any = Fight.sheet_conds(fight, str(x.id), names.map(func(q): return str(q)), lefts) or any
 					# Whose they are, when the save said so (take_hit), and none for the ones that are gone.
 					var from_who: Dictionary = op.get("src", {}) if op.get("src") is Dictionary else {}
 					for n in Reminders.FROM:
@@ -5622,6 +5645,7 @@ func _fight_tick() -> void:
 		return
 	_conds_at = now
 	var Play = load("res://core/play.gd")
+	var lefts := _mind_rounds()
 	var names: Array = Play.conditions(ch).duplicate()
 	# Dodge: attacks against you have disadvantage until your next turn (the DM's card reads it,
 	# core/attack_mode.gd).
@@ -5650,7 +5674,37 @@ func _fight_tick() -> void:
 	var s := JSON.stringify([names, ds, beast, conc, exh, _cond_src])
 	if s != _conds_sent:
 		_conds_sent = s
-		fight_op({"op": "sheet_conds", "names": names, "ds": ds, "shape": beast, "conc": conc, "exh": exh, "src": _cond_src.duplicate()})
+		fight_op({"op": "sheet_conds", "names": names, "ds": ds, "shape": beast, "conc": conc, "exh": exh, "src": _cond_src.duplicate()}.merged({"left": lefts} if lefts.size() else {}))
+
+# A timed Charmed or Frightened that a 2014 Rage holds off (core/play.gd rage_mind, state.rageMind) runs on
+# meanwhile (SRD 5.1: only "suspended"). The turn order had its rounds: kept as the Rage takes it off there, and
+# gone when they're over. Back with the Rage's end (state.rageLeft): the rounds left, {name: rounds}.
+func _mind_rounds() -> Dictionary:
+	var Play = load("res://core/play.gd")
+	var st: Dictionary = Play._state(ch)
+	var fid := str(fight.get("id", ""))
+	var now_r := int(fight.get("round", 0))
+	var rest := func(x) -> int: return int(U.num(x.get("left"))) - maxi(0, now_r - int(U.num(x.get("round"))))
+	if st.get("rageMind") is Array:
+		for e in (st.rageMind as Array).duplicate():
+			if not e.has("round"):
+				for c in my_any_entry().get("conds", []):
+					if str(c.n) == str(e.n) and int(c.get("left", -1)) > 0:
+						e.merge({"left": int(c.left), "round": now_r, "fight": fid})
+			elif str(e.get("fight", "")) == fid and rest.call(e) <= 0:
+				st.rageMind.erase(e)
+	var out := {}
+	if st.get("rageLeft") is Dictionary:
+		for n in st.rageLeft:
+			var x: Dictionary = st.rageLeft[n]
+			if str(x.get("fight", "")) != fid or not Play.has_condition(ch, str(n)):
+				continue
+			if rest.call(x) > 0:
+				out[str(n)] = rest.call(x)
+			else:
+				Play.set_condition(ch, str(n), false)
+		st.erase("rageLeft")
+	return out
 
 # Who put a condition on this player, from the save they failed: the condition → their entry's id.
 var _cond_src := {}

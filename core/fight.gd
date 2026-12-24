@@ -851,8 +851,9 @@ static func _key(s: String) -> String:
 			out += c
 	return out
 
-# A player's sheet says which conditions they have: rounds kept for those already there.
-static func sheet_conds(f: Dictionary, id: String, names: Array) -> bool:
+# A player's sheet says which conditions they have: rounds kept for those already there. left: {name: rounds}
+# for one that's back (a 2014 Rage held it off, core/table_net.gd _mind_rounds).
+static func sheet_conds(f: Dictionary, id: String, names: Array, left := {}) -> bool:
 	var e := entry(f, id)
 	if e.is_empty():
 		return false
@@ -860,7 +861,7 @@ static func sheet_conds(f: Dictionary, id: String, names: Array) -> bool:
 	var keep: Array = e.conds.filter(func(c): return str(c.n) in names)
 	for n in names:
 		if not keep.any(func(c): return str(c.n) == str(n)):
-			keep.append({"n": str(n), "left": -1})
+			keep.append({"n": str(n), "left": clampi(int(left.get(n, -1)), -1, 100) if int(left.get(n, -1)) != 0 else -1})
 			if sleeps_on(e, str(n)):
 				keep[-1]["wake"] = true
 	e.conds = keep

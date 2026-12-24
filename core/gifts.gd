@@ -20,6 +20,19 @@ const ON_HIT := {
 	"Hill's Tumble": {"mast": "Tumble", "does": "it falls prone (Large or smaller)"},
 }
 
+# Every goliath's gift by its giant (SRD 5.2, Giant Ancestry; 2014's goliaths have Stone's Endurance).
+const GIANT := ["Cloud's Jaunt", "Fire's Burn", "Frost's Chill", "Hill's Tumble", "Stone's Endurance", "Storm's Thunder"]
+
+# A gift's own name in a sheet's ("Storm’s Thunder (Storm Giant)"); any other name as it is.
+static func name_of(n: String) -> String:
+	for g in GIANT:
+		if g in _plain(n):
+			return g
+	return n
+
+static func has_gift(ch: Dictionary) -> bool:
+	return U.ag(ch, "features").any(func(f): return f is Dictionary and name_of(str(f.get("name", ""))) in GIANT)
+
 static func _plain(n: String) -> String:
 	return n.replace("’", "'")
 
