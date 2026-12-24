@@ -6264,7 +6264,10 @@ func _buff_cast(i: int, sp: Dictionary, got: int, ans := {}) -> Array:
 					net.send_buff(str(tg.get("id", "")), rec)
 					others.append(str(tg.get("name", "")))
 			_:
-				out.append(["%s: the DM counts it (not a player's sheet)" % str(tg.get("name", "")), t.text2])
+				if fx.get("heal_max", false) and str(tg.get("kind", "")) == "token" and net != null and str(net.role) != "" and net.send_buff_token(str(tg.get("id", "")), str(sp.name), rounds):
+					out.append(["On %s: the DM's screen counts it" % str(tg.get("name", "")), t.success])
+				else:
+					out.append(["%s: the DM counts it (not a player's sheet)" % str(tg.get("name", "")), t.text2])
 	if others.size():
 		out.append(["Sent to %s's sheet%s" % [" and ".join(others), "s" if others.size() > 1 else ""], t.success])
 	_buff_fx(net, str(sp.name), targets)

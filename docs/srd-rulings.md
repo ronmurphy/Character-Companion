@@ -25,7 +25,12 @@ Look here before reporting or changing one of these. A choice stands until the o
 
 - **Undead Fortitude:** a hit with any radiant damage in it counts as radiant.
 - **2014, back from the dead of Exhaustion 6:** the creature comes back with 5 levels. SRD 5.1 says nothing about
-  Exhaustion there, but level 6 is death and the spell "returns to life". 2024 says it: 1 level fewer.
+  Exhaustion there, but level 6 is death and the spell "returns to life". 2024 says it: 1 level fewer. (The owner,
+  2026-12-24: "my group does not use Exhaustion rules, so. I'll leave that at your choice".)
+- **Beacon of Hope, both years:** "the maximum number of hit points possible from any healing" makes the *dice* of
+  any healing their most: spells, potions, a class feature's. A fixed amount (Lay on Hands) or a part of damage
+  already dealt (Vampiric Touch) has no dice, so it stays. It works on any creature, an NPC's token too. No
+  official answer was found (looked up 2026-12-24); this is the usual reading on the forums.
 - **2014 Sleep and Color Spray:** a creature the spell leaves alone (undead, one that magic can't put to sleep, one
   that can't see) takes nothing off the pool of hit points.
 - **2024 Primal Knowledge:** while raging, the five skills are Strength checks when that's the better of the two

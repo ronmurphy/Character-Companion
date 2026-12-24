@@ -460,7 +460,12 @@ func _heal_tok_in(g: Dictionary) -> void:
 			cured.append(c)
 	if cured.size():
 		log_put({"id": str(g.get("id", "")), "k": "heal", "cured": cured})
-	var r := hurt_token(str(g.get("tok", "")), -maxi(0, int(g.get("n", 0))), "%s's %s" % [str(g.get("from", "")), str(g.get("what", ""))], "", str(g.get("id", "")))
+	var n := maxi(0, int(g.get("n", 0)))
+	# Beacon of Hope on it (send_buff_token): the most the dice could give, as a player's (_heal_in).
+	if n > 0 and int(g.get("most", 0)) > n and in_fight() and not Fight._cond_of(Fight.entry(fight, str(g.get("tok", ""))), "Beacon of Hope").is_empty():
+		n = clampi(int(g.most), n, 999)
+		log_put({"id": str(g.get("id", "")), "k": "heal", "n": n, "text": "Beacon of Hope: the most it can give"})
+	var r := hurt_token(str(g.get("tok", "")), -n, "%s's %s" % [str(g.get("from", "")), str(g.get("what", ""))], "", str(g.get("id", "")))
 	if r.is_empty():
 		return
 	log_put({"id": str(g.get("id", "")), "k": "heal", "got": int(r.hp) - int(r.was), "hp": int(r.hp), "hp_max": int(r.hp_max), "up": int(r.was) <= 0 and int(r.hp) > 0})
@@ -1686,6 +1691,25 @@ func send_buff(to_dev: String, rec: Dictionary) -> void:
 		_held_keep()
 	_route(to_dev, {"t": "buff", "rec": rec})
 
+# Beacon of Hope on a creature ("any number of creatures", both years): an NPC or an ally's token has no sheet, so
+# the DM's device keeps the spell's name on it in the fight, as it keeps Hold Person's Paralyzed: off after its
+# minute, or when the caster's concentration ends (spell_end). Its Wisdom saves (core/save_edge.gd) and the heals it
+# gets (_heal_tok_in) read it there. False when nothing keeps it (no fight, or the DM away): the DM counts it.
+func send_buff_token(tok_id: String, spell: String, left: int) -> bool:
+	if not in_fight() or not dm_here() or Fight.entry(fight, tok_id).is_empty():
+		return false
+	var b := {"tok": tok_id, "spell": spell, "left": left}
+	if dm_device() == my_id():
+		_buff_tok_in(b, my_id())
+	else:
+		_route(dm_device(), {"t": "buff_tok", "b": b})
+	return true
+
+func _buff_tok_in(b: Dictionary, from: String) -> void:
+	var spell := str(b.get("spell", "")).substr(0, 60)
+	if load("res://core/in_app.gd").buff_of(spell, "2014").get("heal_max", false):
+		fight_op({"op": "cond", "id": str(b.get("tok", "")), "n": spell, "on": true, "left": clampi(int(b.get("left", 10)), 1, 100), "by": from, "spell": spell})
+
 # A player caught in my concentration spell's area (Entangle; ui/sheet.gd _send_area): their failed save may
 # have put its condition on them, so their device hears when it ends (buff_end), as a friend's with my Haste does.
 func hold_on(to_dev: String, spell: String) -> void:
@@ -2061,6 +2085,10 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			# Another player's Healing Light, potion or Bardic Inspiration (send_heal).
 			if m.get("g") is Dictionary:
 				_heal_in(m.g)
+		"buff_tok":
+			# The DM: a player's Beacon of Hope on a creature (send_buff_token).
+			if is_dm() and m.get("b") is Dictionary:
+				_buff_tok_in(m.b, from)
 		"heal_tok":
 			# The DM: a player healed a creature on the map (send_heal_token).
 			if is_dm() and m.get("g") is Dictionary:

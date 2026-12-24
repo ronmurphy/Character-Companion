@@ -154,7 +154,7 @@ static func give(net, ch: Dictionary, tg: Dictionary, n: int, what: String, dice
 			if not at_table:
 				return {"line": "%s: +%d HP" % [nm, n], "id": ""}
 			var here: bool = net.dm_here()
-			var id: String = net.send_heal_token(str(tg.id), {"from": me, "to": nm, "what": what, "n": n, "rolls": rl})
+			var id: String = net.send_heal_token(str(tg.id), {"from": me, "to": nm, "what": what, "n": n, "most": most(dice, n), "rolls": rl})
 			if not here:
 				return {"line": "The DM is away: tell them %s gets +%d HP (it's in the history)" % [nm, n], "id": id, "told": true}
 			return {"line": ("%s: +%d HP" if net.is_dm() else "+%d HP for %s: the DM's screen has it") % ([nm, n] if net.is_dm() else [n, nm]), "id": id}

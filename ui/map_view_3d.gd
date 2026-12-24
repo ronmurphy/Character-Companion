@@ -2322,7 +2322,7 @@ func _compute_active_reach(rec: Dictionary, toks: Array) -> Dictionary:
 	var label := ""
 	if n <= 0:
 		if mt >= 0:
-			label = "%s · no movement left" % str(tk.get("name", "It"))
+			label = mv.no_move_text(tk)
 		return {"idx": i, "at": at, "inside": {}, "col": col, "label": label, "edge": Color(MONSTER_AREA, 0.85), "ink": MONSTER_INK}
 	var gr: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
 	var across := int(gr.get("across", 0))

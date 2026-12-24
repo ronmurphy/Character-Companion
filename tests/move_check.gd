@@ -219,6 +219,41 @@ func _run() -> void:
 	mv.monster_turn.erase("dash")
 	mv.monster_turn.moved = 0
 
+	# Held: a monster's speed is 0 too, as a player's (found drawing the reminders' options, 2026-12-24:
+	# a grappled bandit still had "30 of 30 ft left").
+	var ed0 = gob.get("ed")
+	var cond := func(n: String, on: bool): net.fight_op({"op": "cond", "id": "g1", "n": n, "on": on, "left": -1})
+	var spot := Vector2i(int(gob.c), int(gob.r))
+	for n in ["Grappled", "Restrained", "Paralyzed", "Petrified", "Unconscious"]:
+		for y in ["2014", "2024"]:
+			gob["ed"] = y
+			cond.call(n, true)
+			mv.monster_turn["dash"] = 1
+			eq("%s, %s: a monster has no squares, with a Dash neither" % [n, y], [mv.held_by(gob), mv.squares_left(gob)], [n, 0])
+			mv.monster_turn.erase("dash")
+			cond.call(n, false)
+			if n == "Unconscious":
+				cond.call("Prone", false)
+	for y in ["2014", "2024"]:
+		gob["ed"] = y
+		cond.call("Stunned", true)
+		eq("Stunned stops it moving in 2014 only: %s" % y, mv.squares_left(gob), 0 if y == "2014" else 6)
+		cond.call("Stunned", false)
+	cond.call("Grappled", true)
+	mv._drop(gob, spot + Vector2i(1, 0))
+	eq("held, on its turn: a drop goes back", Vector2i(int(gob.c), int(gob.r)), spot)
+	eq("…and the map says why", mv.no_move_text(gob).ends_with("· Grappled: can't move"), true)
+	var hrow: Control = load("res://ui/dm_card.gd").move_line(mv, gob)
+	eq("…and its card, with no Dash to tap", [hrow.find_child("CantMove", true, false) != null, hrow.find_child("Dash", true, false) != null], [true, false])
+	hrow.queue_free()
+	cond.call("Grappled", false)
+	eq("let go: its 30 ft are back", [mv.held_by(gob), mv.squares_left(gob)], ["", 6])
+	if ed0 == null:
+		gob.erase("ed")
+	else:
+		gob["ed"] = ed0
+	mv.monster_turn.moved = 0
+
 	# Opportunity attacks (the user's pick A, 2026-12-11): the bandit runs past Eri on its turn.
 	var oeri: Dictionary = mv._tokens()[mv._token_index("p1")]
 	var oeri_was := [int(oeri.c), int(oeri.r)]

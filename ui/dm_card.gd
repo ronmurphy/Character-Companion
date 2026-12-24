@@ -2778,6 +2778,12 @@ static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 	fl.name = "MoveLine"
 	fl.add_theme_constant_override("h_separation", int(6 * K.S))
 	fl.add_theme_constant_override("v_separation", int(4 * K.S))
+	var held: String = mv.held_by(tk)
+	if held != "":
+		var no := K.L("%s: it can't move" % held, t.fb, 12, t.accent)
+		no.name = "CantMove"
+		fl.add_child(K.center_v(no))
+		return fl
 	var left: int = mv.squares_left(tk)
 	var feet := K.L("%d of %d ft left" % [left * ft, mv.allowed_squares(tk) * ft], t.fb, 12, t.text2)
 	feet.name = "FeetLeft"

@@ -561,6 +561,8 @@ func _marks(e: Dictionary) -> Array:
 		var n := str(c.n)
 		if n == "Dodging" or n == "Invisible":
 			out.append({"key": n, "n": n, "left": int(c.get("left", -1)), "tone": "help"})
+		elif n == "Beacon of Hope":  # on a creature (core/table_net.gd send_buff_token)
+			out.append({"key": "effect", "n": n, "more": "Beacon of Hope: advantage on Wisdom saves, and any healing gives the most it can", "left": int(c.get("left", -1)), "tone": "help"})
 		else:
 			out.append({"key": n if Icons.ICONS.has(n) else "effect", "n": n, "left": int(c.get("left", -1)),
 				"tone": "danger" if n in Play.INCAPACITATING else ("charm" if n == "Charmed" else "warn")})

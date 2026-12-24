@@ -49,6 +49,7 @@ func _run() -> void:
 	_rests()
 	_back()
 	_beacon()
+	_beacon_token()
 	_primal()
 	_classes()
 	await _table()
@@ -191,6 +192,34 @@ func _beacon() -> void:
 		hp = int(Rules.compute(ch).hitPoints.current)
 		net._heal_in({"id": "bh" + y, "from": "Holt", "what": "Cure Wounds", "n": 8, "most": 20})
 		eq("%s …another player's heal too" % y, int(Rules.compute(ch).hitPoints.current) - hp, 20)
+
+# …on a creature too ("any number of creatures"): an NPC's token, through the DM's device.
+func _beacon_token() -> void:
+	var HealTo = load("res://core/heal_to.gd")
+	var SaveEdge = load("res://core/save_edge.gd")
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.role = ""
+	net.shared_file = "s.jpg"
+	net.ch = {"maps": [{"map": "user://s.jpg", "table": true, "tokens": [{"id": "og", "name": "Ogre", "art": "ogre", "c": 3, "r": 3, "hp": 5, "hp_max": 59}]}]}
+	var tk := func() -> Dictionary: return net.table_token("og")
+	var heal := func() -> int:
+		var was := int(tk.call().hp)
+		net._heal_tok_in({"id": "bt%d" % was, "tok": "og", "from": "Holt", "what": "Cure Wounds", "n": 8, "most": HealTo.most("2d8 (3, 1) + 4 = 8", 8)})
+		return int(tk.call().hp) - was
+	net.fight = {}
+	eq("no fight running: nothing keeps it, the DM counts it", net.send_buff_token("og", "Beacon of Hope", 10), false)
+	net.fight = Fight.start(net.ch.maps[0].tokens, net.device_id())
+	net.fight.round = 1
+	net.fight.cur = "og"
+	eq("a creature without it: the roll", [heal.call(), SaveEdge.at(net, tk.call(), "wis").adv], [8, []])
+	eq("Beacon of Hope on a creature: kept in the fight for its minute", [net.send_buff_token("og", "Beacon of Hope", 10), Fight._cond_of(Fight.entry(net.fight, "og"), "Beacon of Hope").get("left")], [true, 10])
+	eq("…the most the dice could give", heal.call(), 20)
+	eq("…advantage on its Wisdom saves, not its Constitution ones", [SaveEdge.at(net, tk.call(), "wis").adv, SaveEdge.at(net, tk.call(), "con").adv], [["Beacon of Hope"], []])
+	net._buff_tok_in({"tok": "og", "spell": "Bless", "left": 10}, "x")
+	eq("…only a spell like it is kept there", Fight._cond_of(Fight.entry(net.fight, "og"), "Bless").is_empty(), true)
+	net.fight_op({"op": "spell_end", "spell": "Beacon of Hope"})
+	eq("…off with the caster's concentration: the roll again", [heal.call(), SaveEdge.at(net, tk.call(), "wis").adv], [8, []])
+	net.fight = {}
 
 # 13. Primal Knowledge (SRD 5.2, Barbarian 3): one more skill from the class's list, and Strength for five skills
 # while raging.

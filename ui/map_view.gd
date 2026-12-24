@@ -2163,7 +2163,7 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 	var tk: Dictionary = toks[i]
 	if n <= 0:
 		if mt >= 0:
-			_reach_label(c, "%s · no movement left" % str(tk.get("name", "It")), _square_center(Vector2i(int(tk.c), int(tk.r))), _square_center(Vector2i(int(tk.c), int(tk.r))).y - _grid()[1].y * _scale / 2.0, _grid()[1].y * _scale, Color(MONSTER_AREA, 0.8), MONSTER_INK)
+			_reach_label(c, no_move_text(tk), _square_center(Vector2i(int(tk.c), int(tk.r))), _square_center(Vector2i(int(tk.c), int(tk.r))).y - _grid()[1].y * _scale / 2.0, _grid()[1].y * _scale + 14 * K.S, Color(MONSTER_AREA, 0.8), MONSTER_INK, true)
 		return
 	var at := Vector2i(int(tk.c), int(tk.r))
 	var g := _grid()
@@ -2226,7 +2226,8 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 
 # A label over a token's squares (centred on `mid`, just above `top`; below them, `tall` down, when
 # the turn order's bar is there).
-func _reach_label(c: Control, txt: String, mid: Vector2, top: float, tall: float, edge: Color, ink: Color) -> void:
+# under: always below (a creature that can't move: above, the label went behind whoever holds it).
+func _reach_label(c: Control, txt: String, mid: Vector2, top: float, tall: float, edge: Color, ink: Color, under := false) -> void:
 	var fs := int(15 * K.S)
 	var f: Font = t.fb
 	var w := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
@@ -2237,7 +2238,7 @@ func _reach_label(c: Control, txt: String, mid: Vector2, top: float, tall: float
 	var box := Rect2(lp - Vector2(10 * K.S, fs), Vector2(w + 20 * K.S, fs * 1.6))
 	var want := Rect2(c.get_global_transform() * box.position, box.size)
 	# Under the turn order's bar or the map's own along the top: below the squares instead.
-	if load("res://ui/turn_ui.gd").avoid(get_tree(), want) != want or (is_instance_valid(_bar) and _bar.is_visible_in_tree() and _bar.get_global_rect().intersects(want)):
+	if under or load("res://ui/turn_ui.gd").avoid(get_tree(), want) != want or (is_instance_valid(_bar) and _bar.is_visible_in_tree() and _bar.get_global_rect().intersects(want)):
 		lp.y = clampf(top + tall + fs + 10 * K.S, fs + 8 * K.S, maxf(fs + 8 * K.S, c.size.y - 8 * K.S))
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.08, 0.08, 0.1, 0.9)
@@ -3232,6 +3233,11 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 			tk.r = was.y
 			var ft := MP.feet(current())
 			var who := str(tk.get("name", "It"))
+			var why := held_by(tk)
+			if why != "":
+				map_note("%s is %s: it can't move." % [who, why.to_lower()], Callable(), 3.5)
+				_canvas.queue_redraw()
+				return
 			map_note(("That's %d ft away: %s has %d ft left this turn (Dash on its card for more)." % [steps * ft, who, left * ft]) if left > 0 else "%s has no movement left this turn." % who, Callable(), 3.5)
 			_canvas.queue_redraw()
 			return
@@ -6505,11 +6511,32 @@ func _sync_turn() -> void:
 # Under 10 ft. on foot ("0 ft., fly 40 ft.": a ghost, a specter, a swarm of bats), its best speed
 # (the monster sweep, 2026-12-17: they moved a square a turn).
 func speed_squares(tk: Dictionary) -> int:
+	if held_by(tk) != "":
+		return 0
 	var ft := speed_feet(str(Monsters.of(tk).get("speed", "30")))
 	var slow := slowed_ft(tk)
 	if slow > 0:
 		return maxi(0, ft - slow) / maxi(1, MP.feet(current()))
 	return maxi(1, ft / maxi(1, MP.feet(current())))
+
+# What stops it moving: Grappled, Restrained, Paralyzed, Petrified, Unconscious (speed 0, both years) or a
+# 2014 monster's Stunned, as a player's (core/play.gd speed_zero). The condition's name, or "". Only its own
+# movement: the DM still drags it off its turn (a shove, or whoever holds it takes it along).
+func held_by(tk: Dictionary) -> String:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or not net.in_fight():
+		return ""
+	var have: Array = DmCard._fight_conds(net, str(tk.get("id", "")))
+	var Play = load("res://core/play.gd")
+	for n in Play.SPEED_ZERO + ([] if str(tk.get("ed", Monsters.table_year())) == "2024" else ["Stunned"]):
+		if n in have:
+			return n
+	return ""
+
+# Under its token with no squares left: "Kenny · Grappled: can't move", or "… · no movement left".
+func no_move_text(tk: Dictionary) -> String:
+	var why := held_by(tk)
+	return "%s · %s" % [str(tk.get("name", "It")).get_slice(" (", 0), "no movement left" if why == "" else why + ": can't move"]
 
 # Feet a player's Slow takes off it now (2024's Weapon Mastery, core/fight.gd mast_put): 10, however
 # many hits, or 0.

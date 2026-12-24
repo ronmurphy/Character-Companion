@@ -102,6 +102,8 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 		out.dis.append("restrained")
 	if ab == "dex" and "Dodging" in on and out_of_it.is_empty() and not "Incapacitated" in on:
 		out.adv.append("dodging")
+	if ab == "wis" and on.any(func(c): return c.to_lower() == "beacon of hope"):  # on a creature (core/table_net.gd send_buff_token)
+		out.adv.append("Beacon of Hope")
 	if ab in ["str", "dex"] and out_of_it.size() and out.sure == 0:
 		out.sure = -1
 		out.why = str(out_of_it[0]).to_lower()
