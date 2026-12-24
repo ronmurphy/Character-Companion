@@ -43,6 +43,8 @@ func _run() -> void:
 	root.add_child(mp)
 	mp.size = Vector2(412, 900)
 	await _frames()
+	await create_timer(0.3).timeout
+	ok("a check doesn't open this computer's camera", not CameraServer.monitoring_feeds and mp._feed == null, [CameraServer.monitoring_feeds, mp._feed])
 	var img := Image.create(400, 300, false, Image.FORMAT_RGB8)
 	img.fill(Color(0.4, 0.5, 0.4))
 

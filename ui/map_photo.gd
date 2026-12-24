@@ -181,6 +181,11 @@ func _say(text: String) -> void:
 		l.text = text
 
 func _start_camera() -> void:
+	# A check or a render never opens this computer's own camera (its first picture, cut short, was an
+	# error in a check's log now and then: 2026-12-23 and 24).
+	if load("res://core/play_history.gd").testing():
+		_say("No camera here. Choose a photo you already have.")
+		return
 	if OS.get_name() == "Android" and not OS.request_permission("android.permission.CAMERA"):
 		_say("Allow the camera to take a photo of the map, or choose a photo you already have.")
 		if not get_tree().on_request_permissions_result.is_connected(_on_permission):
