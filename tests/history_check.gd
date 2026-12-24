@@ -91,5 +91,90 @@ func _run() -> void:
 	f.store_string("{\"k\": \"move\", \"id\": \"gob")
 	f.close()
 	eq("a line cut short is skipped", PH.read(file).size() == ev.size())
+	await _fuller(net, ch, dir)
+	await _players_copy(net, ch, dir)
 	print("%d failed" % fails)
 	quit(1 if fails else 0)
+
+# The weekly comic's record (the user, 2026-12-24): the walls and a door that opens, the game clock, and
+# the History's lines in words.
+func _fuller(net, ch: Dictionary, _dir: String) -> void:
+	var Walls = load("res://core/walls.gd")
+	ch.maps[0]["tokens"] = [{"name": "Goblin", "art": "goblin", "c": 6, "r": 5, "id": "gob1", "hp": 7, "hp_max": 7}]
+	ch.maps[0]["walls"] = [Walls.make(Vector2(2, 0), Vector2(2, 3)), Walls.make(Vector2(2, 3), Vector2(2, 4), "door")]
+	net.combat_log = []
+	net.host(ch, func(): pass)
+	net.share(ch.maps[0])
+	await _wait(1.2)
+	var file: String = net.history.path
+	net.host_rec().walls[1]["open"] = true
+	net.clock_op({"op": "add", "s": 3600})
+	net.log_put({"id": "h2", "k": "hit", "from": "Longsword (Tamsin Vale)", "to": "Goblin", "to_id": "gob1", "taken": 5, "type": "slashing", "monster": true, "hp": 2, "hp_max": 7, "at": 1.0,
+		"rolls": [{"t": "to hit d20 (12) + 6 = 18", "vs": "AC 15"}]})
+	await _wait(0.8)
+	net.stop()
+	await _wait(0.7)
+	var ev := PH.read(file)
+	eq("the DM's own copy says so", ev[0].get("eyes", "") == "dm", ev[0])
+	var ws := ev.filter(func(e): return e.k == "walls")
+	eq("the walls once, and again when a door opens", ws.size() == 2 and ws[0].walls.size() == 2 and not ws[0].walls[1].get("open", false) and ws[1].walls[1].get("open", false) == true, ws)
+	var cl := ev.filter(func(e): return e.k == "clock")
+	eq("the game clock, before and after an hour", cl.size() == 2 and int(cl[1].s) - int(cl[0].s) == 3600 and str(cl[1].w).begins_with("Day "), cl)
+	var hit: Dictionary = ev.filter(func(e): return e.k == "log" and e.e.id == "h2")[0]
+	eq("a hit in the History's words, the DM's with its HP", hit.get("w", []) == ["Longsword (Tamsin Vale) → Goblin", "5 slashing · HP 2/7"], hit.get("w"))
+	var end := PH.state_at(ev)
+	eq("read back: the open door, the clock", end.walls.walls[1].get("open", false) == true and end.clock == str(cl[1].w), [end.walls, end.clock])
+
+# A device that isn't the DM's writes only what its player may know: a player who hosts, and one who
+# asked for a copy at someone else's table.
+func _players_copy(net, ch: Dictionary, dir: String) -> void:
+	var Walls = load("res://core/walls.gd")
+	ch.maps[0]["tokens"] = [{"name": "Goblin", "art": "goblin", "c": 6, "r": 5, "id": "gob1", "hp": 7, "hp_max": 7, "roster": "x"},
+		{"name": "Lurker", "art": "ghoul", "c": 1, "r": 1, "id": "lurk1", "hp": 22, "hp_max": 22},
+		{"name": "Tamsin Vale", "c": 3, "r": 3, "id": "tam1", "owner": net.my_id(), "hp": 9}]
+	ch.maps[0]["walls"] = [Walls.make(Vector2(2, 0), Vector2(2, 3), "secret")]
+	net.combat_log = []
+	net.host(ch, func(): pass)
+	net.dm = "gabes-laptop"  # somebody else runs the game
+	net.share(ch.maps[0])
+	await _wait(1.2)
+	var file: String = net.history.path
+	net.fight = {"id": "f2", "round": 1, "cur": "lurk1", "list": [{"id": "lurk1", "name": "Lurker", "init": 19}]}
+	net.fight_changed.emit()
+	net.log_put({"id": "s1", "k": "check", "who": "Lurker", "what": "Stealth", "total": 21, "dm_only": true, "at": 1.0})
+	await _wait(0.8)
+	var before := FileAccess.get_file_as_string(file)
+	eq("a player who hosts: the copy says so", before.contains("\"eyes\":\"player\""), before.left(300))
+	eq("nothing of a creature the History hasn't named, nor its secret check", not before.contains("Lurker") and not before.contains("lurk1") and not before.contains("Goblin"), before)
+	eq("the players' own tokens, without hit points", before.contains("tam1") and not before.contains("\"hp\""), before)
+	eq("no walls: a secret door would be among them", not before.contains("\"walls\"") and not before.contains("secret"))
+	eq("the round, not the list", before.contains("\"round\":1") and not before.contains("\"init\""))
+	net.log_put({"id": "h3", "k": "hit", "from": "Longsword (Tamsin Vale)", "to": "Goblin", "to_id": "gob1", "taken": 5, "type": "slashing", "monster": true, "hp": 2, "hp_max": 7, "how": "18 vs AC 15", "at": 1.0, "new_secret": 3,
+		"rolls": [{"t": "to hit d20 (12) + 6 = 18", "vs": "AC 15"}, {"t": "its save d20 (3) + 1 = 4", "dm": true}]})
+	await _wait(0.8)
+	net.stop()
+	await _wait(0.7)
+	var ev := PH.read(file)
+	var hit: Array = ev.filter(func(e): return e.k == "log" and e.e.id == "h3")
+	eq("a hit in the words the player reads: no HP", hit.size() == 1 and hit[0].w == ["Longsword (Tamsin Vale) → Goblin", "5 slashing"], hit)
+	eq("its dice without the AC, not the DM's own", hit.size() == 1 and hit[0].e.get("rolls", []) == [{"t": "to hit d20 (12) + 6 = 18"}], hit)
+	eq("and none of its other fields", hit.size() == 1 and not hit[0].e.has("hp") and not hit[0].e.has("how") and not hit[0].e.has("new_secret"), hit)
+	var gob: Array = ev.filter(func(e): return e.k == "tok" and e.tk.id == "gob1")
+	eq("the creature it names, and its square", gob.size() == 1 and int(gob[0].tk.c) == 6 and int(gob[0].tk.r) == 5 and not gob[0].tk.has("hp") and not gob[0].tk.has("roster"), gob)
+	eq("it hasn't gone because it wasn't looked at", not ev.any(func(e): return e.k == "gone"))
+	# A player at someone else's table: only when they asked for it.
+	var Dock = load("res://ui/dm_dock.gd")
+	var prefs: String = Dock.PREFS
+	Dock.PREFS = dir.path_join("night.cfg")
+	net.role = "guest"
+	net.status = "At Gabe's table"
+	net._dm = "gabes-laptop"
+	eq("a player's device keeps nothing by itself", not net.history._wanted())
+	PH.set_night(true)
+	eq("until its player asks for a copy", net.history._wanted())
+	net.status = "Looking for the table"
+	eq("and only while at the table", not net.history._wanted())
+	net.role = ""
+	net.status = ""
+	net._dm = ""
+	Dock.PREFS = prefs

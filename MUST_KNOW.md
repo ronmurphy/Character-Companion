@@ -389,7 +389,11 @@ later damage asks for, whatever the sheet's copy says: `engine.gd` puts it on). 
 - **History of a table:** one `.jsonl` file per session, one event per line, saved as it happens
   (`core/play_history.gd`). It's written on the **host's** device (and on a DM's device at someone
   else's table), in `Documents/Companion/`, named like `2026-12-11 19-30 Morrow's table.jsonl`.
-  File names have no `:`, because Windows forbids it.
+  File names have no `:`, because Windows forbids it. On Android: `Documents/CharacterCompanion/History`.
+  The group's weekly comic is drawn from it. The DM's device writes everything; any other writes only what
+  its player may know (`for_player`, `_show_named`): every device gets all the tokens, those under the fog
+  too, so a new event or field must not give them away. A player's device keeps a copy only when asked
+  (`NIGHT_KEY`).
 - **The players' faces** (`core/faces.gd`): every device at a table keeps the others' pictures, one JPEG by
   character name, in `Documents/CharacterCompanion/Players`; the session file has them too (`face`). They stay
   on the device: never sent on, never in the repo. A check writes none without `CC_FACES_DIR`.

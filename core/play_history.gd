@@ -2,18 +2,30 @@
 # date-time file name in the user's Documents, in a Companion folder"; old ones opened on demand; the
 # user's "recap player" plays one back fast). One file a session, one event a line (JSON Lines), so a
 # crash loses nothing and a replay reads it in order:
-#   Documents/Companion/2026-12-11 19-30 Morrow's table.jsonl   (Android: the app's own history folder)
-# with each map put up beside it (… .map-1.jpg). Recorded on the host's device, and on a DM's at
-# someone else's table. Events ({"k": kind, "t": seconds from the start, …}):
-#   start {v, table, at, by, dev}  players {list: [names]}     map {n, file, grid, name}
+#   Documents/Companion/2026-12-11 19-30 Morrow's table.jsonl   (Android: Documents/CharacterCompanion/History)
+# with each map put up beside it (… .map-1.jpg). Recorded on the host's device, on a DM's at someone
+# else's table, and on a player's who asked for it (NIGHT_KEY): the group's weekly comic is drawn from it
+# (the user, 2026-12-24: "a detailed enough history log ... would make the comic accurate").
+# The DM's device writes everything. Any other writes what its player may know ("eyes": "player"): the
+# History's lines in the words that player reads, no creature's hit points, no secret rolls, no walls or
+# rooms, and a creature's square only when a line names it: every device gets all the tokens, those under
+# the fog too (only the drawing hides them), so the file must not give them away.
+# Events ({"k": kind, "t": seconds from the start, …}):
+#   start {v, table, at, by, dev, eyes}  players {list: [names], who: {device: name}}  map {n, file, grid, name}
+#   walls {walls, rooms, lights, light, fog} (the DM's: doors opened, rooms revealed)  clock {s, w} (the game clock)
 #   face {id, jpg} (a player's picture, base64: id is their device, a token's owner; dev: this device's own)
 #   tok {tk} (a token new or changed)  move {id, c, r}  gone {id}
-#   fight {f} (the turn order: round, whose turn)   log {e} (an entry, new or changed: same id = changed)
+#   fight {f} (the turn order: round, whose turn)
+#   log {e, w: [title, the line under it]} (an entry, new or changed: same id = changed; w: as the History says it)
 #   log_clear (the DM ended the fight)              end
 # PlayHistory.read(path) → the events; state_at(events, t) → the table as it stood then.
 extends Node
 
-const VERSION := 1
+const VERSION := 2  # 2: walls, the clock, the History's words, a player's own copy (2026-12-24)
+const CombatLog := preload("res://ui/combat_log.gd")
+const Walls := preload("res://core/walls.gd")
+const Clock := preload("res://core/clock.gd")
+const NIGHT_KEY := "keep_the_night"  # user://app.cfg: a player's device keeps a copy too ("1")
 const CHECK_EVERY := 0.5  # tokens and maps are compared this often; the rest comes by signal
 
 var path := ""  # the file being written, "" when not recording
@@ -27,6 +39,9 @@ var _players := ""
 var _faces := {}  # device → its picture's hash, as last written
 var _logs := {}  # entry id → the entry as last written (JSON)
 var _wait := 0.0
+var _full := true  # the DM's device: everything; else only what its player may know
+var _walls := 0  # the walls, rooms and lights as last written (their hash)
+var _clock := ""
 
 static func dir() -> String:
 	if OS.get_environment("CC_HISTORY_DIR") != "":
@@ -36,8 +51,12 @@ static func dir() -> String:
 	if testing():
 		return OS.get_cache_dir().path_join("cc-test-history")
 	if OS.has_feature("mobile"):
-		return ProjectSettings.globalize_path("user://history")
+		return OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS).path_join("CharacterCompanion").path_join("History")
 	return OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS).path_join("Companion")
+
+# Where Android keeps it when Documents won't take it (as the maps and the faces do).
+static func own_dir() -> String:
+	return ProjectSettings.globalize_path("user://history")
 
 static func testing() -> bool:
 	var args := OS.get_cmdline_args()
@@ -46,7 +65,7 @@ static func testing() -> bool:
 
 # Where it is, as a player reads it: "Documents/Companion/2026-12-11 19-30 Morrow's table.jsonl".
 static func shown(file: String) -> String:
-	if OS.has_feature("mobile"):
+	if file.begins_with(own_dir()):
 		return "the app's history folder: " + file.get_file()
 	var docs := OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
 	return ("Documents/" + file.trim_prefix(docs).trim_prefix("/")) if docs != "" and file.begins_with(docs) else file
@@ -63,13 +82,19 @@ static func safe(s: String) -> String:
 func _net():
 	return get_parent()
 
-# Recording: hosting, or the DM at someone else's table. Test runs (their own ports) only with a
+static func night_on() -> bool:
+	return load("res://ui/dm_dock.gd").pref(NIGHT_KEY, "0") == "1"
+
+static func set_night(on: bool) -> void:
+	load("res://ui/dm_dock.gd").set_pref(NIGHT_KEY, "1" if on else "0")
+
+# Recording: hosting, the DM at someone else's table, or a player who keeps a copy. Test runs (their own ports) only with a
 # folder of their own, never into the user's Documents.
 func _wanted() -> bool:
 	var net = _net()
 	if OS.get_environment("CC_TABLE_PORTS") != "" and OS.get_environment("CC_HISTORY_DIR") == "":
 		return false
-	return net != null and (net.role == "host" or (net.role == "guest" and net.is_dm() and str(net.status).begins_with("At ")))
+	return net != null and (net.role == "host" or (net.role == "guest" and (net.is_dm() or night_on()) and str(net.status).begins_with("At ")))
 
 func _ready() -> void:
 	var net = _net()
@@ -87,34 +112,40 @@ func _process(d: float) -> void:
 		if _wanted():
 			_start()
 		return
-	if not _wanted():
-		_stop()
+	if not _wanted() or _full != _net().is_dm():
+		_stop()  # (somebody else is the DM now: a file of its own, from the next look)
 		return
 	_check_faces()
 	_check_map()
+	_check_walls()
+	_check_clock()
 
 func _on_changed() -> void:
 	if path == "" and _wanted():
 		_start()
-	elif path != "" and not _wanted():
+	elif path != "" and (not _wanted() or _full != _net().is_dm()):
 		_stop()
 	if path != "":
 		_check_players()
 
 func _start() -> void:
 	var net = _net()
-	DirAccess.make_dir_recursive_absolute(dir())
 	var stamp := Time.get_datetime_string_from_system().replace("T", " ").left(16).replace(":", "-")
-	var base := dir().path_join("%s %s" % [stamp, safe(str(net.table_name) if str(net.table_name) != "" else "table")])
-	path = base + ".jsonl"
-	var k := 2
-	while FileAccess.file_exists(path):
-		path = "%s (%d).jsonl" % [base, k]
-		k += 1
-	_f = FileAccess.open(path, FileAccess.WRITE)
+	for at in [dir()] + ([own_dir()] if OS.has_feature("mobile") else []):
+		DirAccess.make_dir_recursive_absolute(at)
+		var base: String = str(at).path_join("%s %s" % [stamp, safe(str(net.table_name) if str(net.table_name) != "" else "table")])
+		path = base + ".jsonl"
+		var k := 2
+		while FileAccess.file_exists(path):
+			path = "%s (%d).jsonl" % [base, k]
+			k += 1
+		_f = FileAccess.open(path, FileAccess.WRITE)
+		if _f != null:
+			break
 	if _f == null:
 		path = ""
 		return
+	_full = net.is_dm()
 	_t0 = Time.get_ticks_msec()
 	_maps = 0
 	_map_key = ""
@@ -123,10 +154,14 @@ func _start() -> void:
 	_players = ""
 	_faces = {}
 	_logs = {}
-	_put({"k": "start", "v": VERSION, "table": str(net.table_name), "at": Time.get_datetime_string_from_system(), "by": str(net.device_name()), "dev": str(net.my_id())})
+	_walls = 0
+	_clock = ""
+	_put({"k": "start", "v": VERSION, "table": str(net.table_name), "at": Time.get_datetime_string_from_system(), "by": str(net.device_name()), "dev": str(net.my_id()), "eyes": "dm" if _full else "player"})
 	_check_players()
 	_check_faces()
 	_check_map()
+	_check_walls()
+	_check_clock()
 	_check_fight()
 	_check_log()
 
@@ -149,10 +184,13 @@ func _put(e: Dictionary) -> void:
 
 func _check_players() -> void:
 	var names: Array = _net().players().map(func(p): return str(p.get("name", "?")) + (" (DM)" if p.get("dm", false) else ""))
-	var key := JSON.stringify(names)
+	var who := {}
+	for p in _net().players():
+		who[str(p.get("id", ""))] = str(p.get("name", "?"))
+	var key := JSON.stringify([names, who])
 	if key != _players:
 		_players = key
-		_put({"k": "players", "list": names})
+		_put({"k": "players", "list": names, "who": who})
 
 # The players' pictures, so a replay has their faces (the test party's are the app's own).
 func _check_faces() -> void:
@@ -181,8 +219,9 @@ func _check_map() -> void:
 			continue
 		var id := str(tk.id)
 		seen[id] = true
-		var x: Dictionary = tk.duplicate()
-		x.erase("me")  # this device's own mark, not the table's
+		if not _full and str(tk.get("owner", "")) == "" and not tk.get("me", false):
+			continue  # a creature: only when the History names it (_show_named)
+		var x := _tok(tk)
 		var now := JSON.stringify(x)
 		if _toks.has(id) and JSON.stringify(_toks[id]) == now:
 			continue
@@ -197,6 +236,53 @@ func _check_map() -> void:
 			_toks.erase(id)
 			_put({"k": "gone", "id": id})
 
+# A token as it's written: all of it on the DM's device; for a player, who and where.
+const SHOWN := ["id", "name", "art", "size", "color", "c", "r", "owner", "frame", "away", "shape"]
+
+func _tok(tk: Dictionary) -> Dictionary:
+	var x := {}
+	for k in (tk.keys() if _full else SHOWN):
+		if tk.has(k) and k != "me":  # (this device's own mark, not the table's)
+			x[k] = tk[k]
+	return x
+
+# A player's copy: the creatures a line of the History names, where they stand now.
+func _show_named(e: Dictionary) -> void:
+	var ids := []
+	for k in ["from_id", "to_id", "tid", "tok"]:
+		ids.append(str(e.get(k, "")))
+	var names := (e["in"] as Array).duplicate() if e.get("in") is Array else []
+	for k in ["from", "to", "who"]:
+		names.append(str(e.get(k, "")))
+	for tk in _net().table_tokens():
+		if not (tk is Dictionary) or str(tk.get("id", "")) == "" or not (str(tk.id) in ids or (str(tk.get("name", "")) != "" and str(tk.name) in names)):
+			continue
+		var x := _tok(tk)
+		if JSON.stringify(_toks.get(str(tk.id), {})) != JSON.stringify(x):
+			_toks[str(tk.id)] = x
+			_put({"k": "tok", "tk": x})
+
+# The DM's: walls and doors, rooms and what's lifted, the lights. By hash: a big map has hundreds.
+func _check_walls() -> void:
+	var rec: Dictionary = _net().host_rec()
+	if not _full or rec.is_empty():
+		return
+	var now := {"walls": Walls.of(rec), "rooms": Walls.rooms_of(rec), "lights": Walls.lights_of(rec), "light": Walls.place(rec), "fog": Walls.fog_on(rec)}
+	var h := hash([_map_key, now])
+	if h != _walls:
+		_walls = h
+		_put({"k": "walls"}.merged(now))
+
+# The game clock, when the minute it shows changes, once the DM has used it.
+func _check_clock() -> void:
+	var c: Dictionary = _net().the_clock()
+	if c.is_empty() or (c.get("on", false) != true and not _full):
+		return
+	var w: String = Clock.words(c)
+	if w != _clock:
+		_clock = w
+		_put({"k": "clock", "s": Clock.secs(c), "w": w})
+
 static func _only_moved(a: Dictionary, b: Dictionary) -> bool:
 	var a2 := a.duplicate()
 	var b2 := b.duplicate()
@@ -209,6 +295,8 @@ func _check_fight() -> void:
 	if path == "":
 		return
 	var f: Dictionary = _net().fight
+	if not _full:  # (the list has the monsters' initiative dice, and those still hidden)
+		f = {"id": f.get("id", ""), "round": f.get("round", 0)} if not f.is_empty() else {}
 	var key := JSON.stringify(f)
 	if key != _fight:
 		_fight = key
@@ -227,7 +315,39 @@ func _check_log() -> void:
 		var now := JSON.stringify(e)
 		if id != "" and _logs.get(id, "") != now:
 			_logs[id] = now
-			_put({"k": "log", "e": e})
+			var x: Dictionary = e if _full else for_player(e)
+			if x.is_empty():
+				continue
+			if not _full:
+				_show_named(e)
+			var line := {"k": "log", "e": x}
+			if str(e.get("k", "")) != "fx":
+				line["w"] = CombatLog.words(e, PLAIN, _full).slice(0, 2)
+			_put(line)
+
+const PLAIN := {"danger": Color.WHITE, "success": Color.WHITE, "accent": Color.WHITE, "text": Color.WHITE, "text2": Color.WHITE}
+# What a player's copy keeps of a line, besides its words and its open dice: who, what and where it's
+# drawn. Named one by one, so that a new field of the DM's never gets in by itself.
+const LINE := ["id", "k", "at", "from", "to", "who", "dev", "by_dev", "to_dev", "from_id", "to_id", "tid", "name", "what", "attack", "spell", "type", "dt",
+	"fx", "taken", "crit", "nat1", "miss", "saved", "down", "dead", "undone", "in", "shape", "feet", "c", "r", "fc", "fr", "mx", "my", "ax", "ay", "dx", "dy", "w",
+	"art", "glow", "auras", "total", "d", "got", "temp", "up"]
+
+# A line as a player's copy has it, {} for one the player's History doesn't show (ui/combat_log.gd).
+static func for_player(e: Dictionary) -> Dictionary:
+	if e.get("dm_only", false) == true or (str(e.get("k", "")) == "hit" and e.get("area", false) and not e.has("taken")):
+		return {}
+	var x := {}
+	for k in LINE:
+		if e.has(k):
+			x[k] = e[k]
+	if str(e.get("k", "")) == "fx":  # an effect's: hit or miss (a hit's "how" says the AC), the shape before
+		for k in ["how", "was"]:
+			if e.has(k):
+				x[k] = e[k]
+	var rolls := CombatLog.roll_lines(e, false)
+	if rolls.size():
+		x["rolls"] = rolls.map(func(l): return {"t": l})
+	return x
 
 # ---------- reading one back (the recap player builds on this) ----------
 
@@ -249,9 +369,10 @@ static func duration(events: Array) -> float:
 	return float(events[-1].get("t", 0.0)) if events.size() else 0.0
 
 # The table as it stood at `t` seconds: {map: {n, file, grid, name}, tokens: {id: token}, order: [ids],
-# fight, log: [entries], players: [names], faces: {device: base64 JPEG}, ended}.
+# fight, log: [entries], players: [names], faces: {device: base64 JPEG}, walls: {walls, rooms, lights, …},
+# clock: "Day 2 · 9:40 am", ended}.
 static func state_at(events: Array, t := INF) -> Dictionary:
-	var s := {"map": {}, "tokens": {}, "order": [], "fight": {}, "log": [], "players": [], "faces": {}, "ended": false}
+	var s := {"map": {}, "tokens": {}, "order": [], "fight": {}, "log": [], "players": [], "faces": {}, "walls": {}, "clock": "", "ended": false}
 	for e in events:
 		if float(e.get("t", 0.0)) > t:
 			break
@@ -266,6 +387,9 @@ static func apply(s: Dictionary, e: Dictionary) -> void:
 			s.map = {"n": e.get("n"), "file": e.get("file"), "grid": e.get("grid", {}), "name": e.get("name", "")}
 			s.tokens = {}
 			s.order = []
+			s.walls = {}
+		"walls": s.walls = e
+		"clock": s.clock = str(e.get("w", ""))
 		"tok":
 			var tk: Dictionary = e.get("tk", {})
 			var id := str(tk.get("id", ""))
