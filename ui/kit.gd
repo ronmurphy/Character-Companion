@@ -380,15 +380,15 @@ static func place_card(host: Control, card: Control, sc: Control, list: Control,
 
 # ---------- small drawings ----------
 
-static func pips(total: int, filled: int, on: Color, off: Color, r := 6.0, kind := "circle") -> Control:
-	var c := drawn(Vector2(total * (r * 2 + 6), r * 2 + 2), _draw_pips.bind(total, filled, on, off, r, kind))
+static func pips(total: int, filled: int, on: Color, off: Color, r := 6.0, kind := "circle", gap := 6.0) -> Control:
+	var c := drawn(Vector2(total * (r * 2 + gap), r * 2 + 2), _draw_pips.bind(total, filled, on, off, r, kind, gap))
 	c.set_meta("pips", kind)  # what it draws, for the checks (one shape per kind: the UI audit's #22)
 	c.set_meta("filled", filled)  # how many are full, for the checks (the turn strip's Action dots)
 	return c
 
-static func _draw_pips(c: Control, total: int, filled: int, on: Color, off: Color, r: float, kind: String) -> void:
+static func _draw_pips(c: Control, total: int, filled: int, on: Color, off: Color, r: float, kind: String, gap := 6.0) -> void:
 	for i in total:
-		var ctr := Vector2((i * (r * 2 + 6) + r + 1) * S, (r + 1) * S)
+		var ctr := Vector2((i * (r * 2 + gap) + r + 1) * S, (r + 1) * S)
 		if kind == "diamond":
 			var pts := PackedVector2Array([ctr + Vector2(0, -r * S), ctr + Vector2(r * S, 0), ctr + Vector2(0, r * S), ctr + Vector2(-r * S, 0)])
 			if i < filled:

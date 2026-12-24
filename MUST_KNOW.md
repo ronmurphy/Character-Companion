@@ -393,7 +393,7 @@ later damage asks for, whatever the sheet's copy says: `engine.gd` puts it on). 
   The group's weekly comic is drawn from it. The DM's device writes everything; any other writes only what
   its player may know (`for_player`, `_show_named`): every device gets all the tokens, those under the fog
   too, so a new event or field must not give them away. A player's device keeps a copy only when asked
-  (`NIGHT_KEY`).
+  (`NIGHT_KEY`). `ui/nights.gd` lists them ("Saved nights") and sends one to the player's own computer.
 - **The players' faces** (`core/faces.gd`): every device at a table keeps the others' pictures, one JPEG by
   character name, in `Documents/CharacterCompanion/Players`; the session file has them too (`face`). They stay
   on the device: never sent on, never in the repo. A check writes none without `CC_FACES_DIR`.

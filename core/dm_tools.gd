@@ -147,8 +147,8 @@ static func table_text(ch: Dictionary) -> String:
 		var CL = load("res://ui/combat_log.gd")
 		var th: Dictionary = load("res://ui/themes.gd").get_theme("obsidian")
 		var lines := []
-		for e in log.filter(func(x): return str(x.get("k", "")) != "fx").slice(-15):
-			var w: Array = CL.words(e, th, true)
+		for e in log.filter(func(x): return str(x.get("k", "")) != "fx" and not (str(x.get("k", "")) == "mark" and x.get("undone", false))).slice(-15):
+			var w: Array = CL.words(e, th, true, load("res://core/hurt.gd").on(net))
 			var rl: Array = CL.roll_lines(e, true)  # the dice behind it, as the DM's History shows them
 			lines.append((("%s: %s" % [w[0], w[1]]) if str(w[1]) != "" else str(w[0])) + ((" (rolls: %s)" % "; ".join(rl)) if rl.size() else ""))
 		L.append("Combat history (oldest first):\n- " + "\n- ".join(lines))

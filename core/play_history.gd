@@ -14,9 +14,13 @@
 #   start {v, table, at, by, dev, eyes}  players {list: [names], who: {device: name}}  map {n, file, grid, name}
 #   walls {walls, rooms, lights, light, fog} (the DM's: doors opened, rooms revealed)  clock {s, w} (the game clock)
 #   face {id, jpg} (a player's picture, base64: id is their device, a token's owner; dev: this device's own)
+#   gear {id, who, worn: [names]} (what a player's character wears and holds, and when that changes)
+#   npc {id, name, who, art, mood} (the DM's: an NPC whose token is on the map; never the DM's notes on them)
+#   art {key, file} (a creature's picture that isn't the app's own, put beside the file)
 #   tok {tk} (a token new or changed)  move {id, c, r}  gone {id}
 #   fight {f} (the turn order: round, whose turn)
-#   log {e, w: [title, the line under it]} (an entry, new or changed: same id = changed; w: as the History says it)
+#   log {e, w: [title, the line under it], hurt, hard} (an entry, new or changed: same id = changed; w: as the History
+#     says it; hurt: "Bloodied" or "Barely standing" after it; hard: light, solid, heavy or huge for the target's size)
 #   log_clear (the DM ended the fight)              end
 # PlayHistory.read(path) → the events; state_at(events, t) → the table as it stood then.
 extends Node
@@ -25,6 +29,9 @@ const VERSION := 2  # 2: walls, the clock, the History's words, a player's own c
 const CombatLog := preload("res://ui/combat_log.gd")
 const Walls := preload("res://core/walls.gd")
 const Clock := preload("res://core/clock.gd")
+const Hurt := preload("res://core/hurt.gd")
+const MapPrep := preload("res://core/map_prep.gd")
+const Monsters := preload("res://core/monsters.gd")
 const NIGHT_KEY := "keep_the_night"  # user://app.cfg: a player's device keeps a copy too ("1")
 const CHECK_EVERY := 0.5  # tokens and maps are compared this often; the rest comes by signal
 
@@ -37,6 +44,9 @@ var _toks := {}  # id → the token as last written
 var _fight := ""
 var _players := ""
 var _faces := {}  # device → its picture's hash, as last written
+var _worn := {}  # device → what they wear, as last written
+var _npcs := {}  # NPC id → as last written
+var _art := {}  # a creature's key → true once its own picture is beside the file
 var _logs := {}  # entry id → the entry as last written (JSON)
 var _wait := 0.0
 var _full := true  # the DM's device: everything; else only what its player may know
@@ -154,6 +164,9 @@ func _start() -> void:
 	_players = ""
 	_faces = {}
 	_logs = {}
+	_worn = {}
+	_npcs = {}
+	_art = {}
 	_walls = 0
 	_clock = ""
 	_put({"k": "start", "v": VERSION, "table": str(net.table_name), "at": Time.get_datetime_string_from_system(), "by": str(net.device_name()), "dev": str(net.my_id()), "eyes": "dm" if _full else "player"})
@@ -191,6 +204,13 @@ func _check_players() -> void:
 	if key != _players:
 		_players = key
 		_put({"k": "players", "list": names, "who": who})
+	for p in _net().players():
+		if not (p.get("worn") is Array):
+			continue  # away, just back, or an older app: not told
+		var worn: Array = p.worn
+		if worn != _worn.get(str(p.get("id", "")), []):
+			_worn[str(p.id)] = worn
+			_put({"k": "gear", "id": str(p.id), "who": str(p.get("name", "?")), "worn": worn})
 
 # The players' pictures, so a replay has their faces (the test party's are the app's own).
 func _check_faces() -> void:
@@ -221,6 +241,7 @@ func _check_map() -> void:
 		seen[id] = true
 		if not _full and str(tk.get("owner", "")) == "" and not tk.get("me", false):
 			continue  # a creature: only when the History names it (_show_named)
+		_put_npc(rec, str(tk.get("npc", "")))
 		var x := _tok(tk)
 		var now := JSON.stringify(x)
 		if _toks.has(id) and JSON.stringify(_toks[id]) == now:
@@ -231,6 +252,7 @@ func _check_map() -> void:
 			_put({"k": "move", "id": id, "c": int(x.get("c", 0)), "r": int(x.get("r", 0))})
 		else:
 			_put({"k": "tok", "tk": x})
+			_put_art(x)
 	for id in _toks.keys():
 		if not seen.has(id):
 			_toks.erase(id)
@@ -261,6 +283,30 @@ func _show_named(e: Dictionary) -> void:
 		if JSON.stringify(_toks.get(str(tk.id), {})) != JSON.stringify(x):
 			_toks[str(tk.id)] = x
 			_put({"k": "tok", "tk": x})
+			_put_art(x)
+
+# A creature's own picture (the DM's folder of monsters, not the app's), once, beside the file.
+func _put_art(tk: Dictionary) -> void:
+	var key := str(tk.get("art", ""))
+	if key == "" or _art.has(key):
+		return
+	_art[key] = true
+	var from: String = Monsters.my_pic_file(key)
+	if from == "":
+		return
+	var copy := path.trim_suffix(".jsonl") + ".art-%s.%s" % [safe(key), from.get_extension().to_lower()]
+	if DirAccess.copy_absolute(from, copy) == OK:
+		_put({"k": "art", "key": key, "file": copy.get_file()})
+
+# The DM's own copy: who an NPC on the map is. Not the notes: those are the story still to come.
+func _put_npc(rec: Dictionary, id: String) -> void:
+	var n: Dictionary = MapPrep.npc(rec, id) if _full and id != "" else {}
+	if n.is_empty():
+		return
+	var x := {"id": id, "name": n.name, "who": n.who, "art": n.key, "mood": n.mood}
+	if _npcs.get(id, {}) != x:
+		_npcs[id] = x
+		_put({"k": "npc"}.merged(x))
 
 # The DM's: walls and doors, rooms and what's lifted, the lights. By hash: a big map has hundreds.
 func _check_walls() -> void:
@@ -322,7 +368,13 @@ func _check_log() -> void:
 				_show_named(e)
 			var line := {"k": "log", "e": x}
 			if str(e.get("k", "")) != "fx":
-				line["w"] = CombatLog.words(e, PLAIN, _full).slice(0, 2)
+				line["w"] = CombatLog.words(e, PLAIN, _full, Hurt.on(_net())).slice(0, 2)
+				# How hurt they are after it, and how hard it was, for the comic's poses: a creature's
+				# in a player's copy only while the table tells its players.
+				if _full or Hurt.on(_net()) or not CombatLog._creature(e):
+					for x2 in [["hurt", Hurt.of_line(e)], ["hard", Hurt.hard_of(e)]]:
+						if x2[1] != "":
+							line[x2[0]] = x2[1]
 			_put(line)
 
 const PLAIN := {"danger": Color.WHITE, "success": Color.WHITE, "accent": Color.WHITE, "text": Color.WHITE, "text2": Color.WHITE}
@@ -331,13 +383,14 @@ const PLAIN := {"danger": Color.WHITE, "success": Color.WHITE, "accent": Color.W
 const LINE := ["id", "k", "at", "from", "to", "who", "dev", "by_dev", "to_dev", "from_id", "to_id", "tid", "name", "what", "attack", "spell", "type", "dt",
 	"fx", "taken", "crit", "nat1", "miss", "saved", "down", "dead", "undone", "in", "shape", "feet", "c", "r", "fc", "fr", "mx", "my", "ax", "ay", "dx", "dy", "w",
 	"art", "glow", "auras", "total", "d", "got", "temp", "up"]
+const MARK := ["id", "k", "at", "by", "dev", "of", "about", "text", "late", "undone"]  # a heart's (ui/moments.gd)
 
 # A line as a player's copy has it, {} for one the player's History doesn't show (ui/combat_log.gd).
 static func for_player(e: Dictionary) -> Dictionary:
 	if e.get("dm_only", false) == true or (str(e.get("k", "")) == "hit" and e.get("area", false) and not e.has("taken")):
 		return {}
 	var x := {}
-	for k in LINE:
+	for k in (MARK if str(e.get("k", "")) == "mark" else LINE):
 		if e.has(k):
 			x[k] = e[k]
 	if str(e.get("k", "")) == "fx":  # an effect's: hit or miss (a hit's "how" says the AC), the shape before
@@ -348,6 +401,70 @@ static func for_player(e: Dictionary) -> Dictionary:
 	if rolls.size():
 		x["rolls"] = rolls.map(func(l): return {"t": l})
 	return x
+
+# ---------- the saved nights (ui/nights.gd) ----------
+
+const NIGHT_SHORT := 120.0  # a night shorter than this with no heart in it isn't listed (a try, a table opened by mistake)
+
+# The saved nights, newest first, at most `most`: [about(file)]. skipped, when given, gets how many
+# short ones were left out.
+static func nights(most := 12, now := "", skipped := []) -> Array:
+	var files := []
+	for at in [dir()] + ([own_dir()] if OS.has_feature("mobile") else []):
+		if DirAccess.dir_exists_absolute(at):
+			for f in DirAccess.get_files_at(at):
+				if f.ends_with(".jsonl"):
+					files.append(str(at).path_join(f))
+	files.sort_custom(func(a, b): return a.get_file() > b.get_file())  # each name starts with its date and time
+	var out := []
+	for f in files.slice(0, most * 4):
+		if out.size() >= most:
+			break
+		var n := about(f)
+		if n.is_empty() or (f != now and float(n.secs) < NIGHT_SHORT and int(n.hearts) == 0):
+			skipped.append(f)
+			continue
+		out.append(n)
+	return out
+
+# What a night is, without reading all of it: {file, table, at, eyes, secs, hearts, bytes (its pictures
+# too)}, or {} (not one of ours).
+static func about(file: String) -> Dictionary:
+	var f := FileAccess.open(file, FileAccess.READ)
+	if f == null:
+		return {}
+	var first = JSON.parse_string(f.get_line())
+	if not (first is Dictionary) or str(first.get("k", "")) != "start":
+		return {}
+	var marks := {}
+	var last := ["", ""]
+	while not f.eof_reached():
+		var line := f.get_line()
+		if line == "":
+			continue
+		last = [last[1], line]
+		if line.contains("\"k\":\"mark\""):
+			var e = JSON.parse_string(line)
+			if e is Dictionary and e.get("e") is Dictionary and str(e.e.get("k", "")) == "mark":
+				marks[str(e.e.get("id", ""))] = not bool(e.e.get("undone", false))
+	var secs := 0.0
+	for line in last:  # the last may be cut short by a crash: then the one before it
+		var e = JSON.new()
+		if line != "" and e.parse(line) == OK and e.data is Dictionary:
+			secs = maxf(secs, float(e.data.get("t", 0.0)))
+	return {"file": file, "table": str(first.get("table", "")), "at": str(first.get("at", "")), "eyes": str(first.get("eyes", "dm")), "secs": secs,
+		"hearts": marks.values().count(true), "bytes": parts(file).reduce(func(n, x): return n + FileAccess.get_size(x), 0)}
+
+# A night's files: its maps and creature pictures first, the night itself last (so once it's there, all is).
+static func parts(file: String) -> Array:
+	var at := file.get_base_dir()
+	var base := file.get_file().trim_suffix(".jsonl")
+	var out := []
+	for f in DirAccess.get_files_at(at):
+		if f.begins_with(base + ".map-") or f.begins_with(base + ".art-"):
+			out.append(at.path_join(f))
+	out.sort()
+	return out + [file]
 
 # ---------- reading one back (the recap player builds on this) ----------
 
@@ -370,9 +487,9 @@ static func duration(events: Array) -> float:
 
 # The table as it stood at `t` seconds: {map: {n, file, grid, name}, tokens: {id: token}, order: [ids],
 # fight, log: [entries], players: [names], faces: {device: base64 JPEG}, walls: {walls, rooms, lights, …},
-# clock: "Day 2 · 9:40 am", ended}.
+# clock: "Day 2 · 9:40 am", worn: {device: [names]}, npcs: {id: {name, who, art, mood}}, ended}.
 static func state_at(events: Array, t := INF) -> Dictionary:
-	var s := {"map": {}, "tokens": {}, "order": [], "fight": {}, "log": [], "players": [], "faces": {}, "walls": {}, "clock": "", "ended": false}
+	var s := {"map": {}, "tokens": {}, "order": [], "fight": {}, "log": [], "players": [], "faces": {}, "walls": {}, "clock": "", "worn": {}, "npcs": {}, "ended": false}
 	for e in events:
 		if float(e.get("t", 0.0)) > t:
 			break
@@ -390,6 +507,8 @@ static func apply(s: Dictionary, e: Dictionary) -> void:
 			s.walls = {}
 		"walls": s.walls = e
 		"clock": s.clock = str(e.get("w", ""))
+		"gear": s.worn[str(e.get("id", ""))] = e.get("worn", [])
+		"npc": s.npcs[str(e.get("id", ""))] = e
 		"tok":
 			var tk: Dictionary = e.get("tk", {})
 			var id := str(tk.get("id", ""))

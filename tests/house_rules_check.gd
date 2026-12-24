@@ -94,7 +94,7 @@ func _initialize() -> void:
 	net.set_house("init", "roll")
 	net.set_house("rules", "own")
 	net.set_house("cover", "map")
-	ok("the menu's line", House.line(net) == "Enemies' initiative: one d20 for all, Potions as a bonus action, Endless ammunition, Carrying weight: each sheet's own, Spell materials: not needed, Max hit points at level-up", House.line(net))
+	ok("the menu's line", House.line(net) == "Enemies' initiative: one d20 for all, Potions as a bonus action, Endless ammunition, Carrying weight: each sheet's own, Spell materials: not needed, Max hit points at level-up, How hurt they look", House.line(net))
 
 	# ---------- each DM's own ----------
 	net.peers = {1: {"tcp": null, "out": [], "device": "devG", "name": "Gabe's PC", "char": "Gabe", "state": "in"}}
@@ -193,7 +193,7 @@ func _initialize() -> void:
 	tap(named(mv, "HouseRulesRow"))
 	await frames()
 	var w = root.get_node_or_null("HouseRules")
-	ok("the table menu's House rules opens the window: the edition, the main switch, six rules, cover", w != null and ["EditionRule", "UseRule", "Rule_mon_init", "Rule_init", "Rule_potion", "Rule_ammo", "Rule_weight", "Rule_max_hp", "CoverRule"].all(func(n): return named(w, n) != null))
+	ok("the table menu's House rules opens the window: the edition, the main switch, eight rules, cover", w != null and ["EditionRule", "UseRule", "Rule_mon_init", "Rule_init", "Rule_potion", "Rule_ammo", "Rule_weight", "Rule_materials", "Rule_max_hp", "Rule_hurt", "CoverRule"].all(func(n): return named(w, n) != null))
 	ok("one roll a kind is the free rules: its switch is off", named(w, "Rule_mon_init").get_meta("on") == false and named(w, "Rule_potion").get_meta("on") == true)
 	tap(named(w, "Rule_mon_init"))
 	await frames()
@@ -279,7 +279,7 @@ func _initialize() -> void:
 	var home = DmHome.new().setup(null)
 	root.add_child(home)
 	await frames()
-	ok("a row on the DM's screen: how many are on", named(home, "HomeHouseRules") != null and House.short(net) == "6 of 7 on, the rest by the free rules", House.short(net))
+	ok("a row on the DM's screen: how many are on", named(home, "HomeHouseRules") != null and House.short(net) == "7 of 8 on, the rest by the free rules", House.short(net))
 	tap(named(home, "HomeHouseRules"))
 	await frames()
 	w = root.get_node_or_null("HouseRules")
@@ -289,7 +289,7 @@ func _initialize() -> void:
 	ok("…it opens there and sets this DM's own", TableNet.saved_house_rule("ammo") == "on" and TableNet.saved_house_rule("max_hp") == "off", net.house)
 	w.close()
 	await frames(6)
-	ok("…closed: the row says so", named(home, "HomeHouseRules").find_children("*", "Label", true, false).any(func(l): return l.text == "4 of 7 on, the rest by the free rules"), House.short(net))
+	ok("…closed: the row says so", named(home, "HomeHouseRules").find_children("*", "Label", true, false).any(func(l): return l.text == "5 of 8 on, the rest by the free rules"), House.short(net))
 	home.queue_free()
 	await frames()
 	# Then at a table on another device, as its DM: their rules from home go along, once.

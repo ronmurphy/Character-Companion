@@ -6,6 +6,8 @@ extends RefCounted
 
 const K := preload("res://ui/kit.gd")
 const TableNet := preload("res://core/table_net.gd")
+const Moments := preload("res://ui/moments.gd")
+const Hurt := preload("res://core/hurt.gd")
 
 static func toggle(mv) -> void:
 	var have = mv.get_node_or_null("CombatLog")
@@ -81,24 +83,40 @@ static func _fill(mv, v: VBoxContainer, net) -> void:
 		_fill(mv, v, net))
 	v.add_child(K.HB(12, [K.expand(K.L("Combat history", t.fh, 19, t.accent)), K.center_v(sw), close]))
 	var dm: bool = net.is_dm()
+	# Something worth remembering with no line of its own, or any of the latest (ui/moments.gd).
+	var now := K.P({"fill": Color(Moments.COL, 0.1), "radius": 11, "border": Color(Moments.COL, 0.55), "bw": 1.0},
+		K.HB(8, [K.center_v(K.glyph("hp", Moments.COL, 16, 0.86)), K.expand(K.L("Mark this moment", t.fb, 14, t.text))]), [10, 6, 10, 6])
+	now.name = "MarkNow"
+	K.on_tap(now, func(): Moments.open(mv.get_tree(), t, net))
+	now.mouse_filter = Control.MOUSE_FILTER_STOP
+	v.add_child(now)
 	if net.combat_log.is_empty():
 		v.add_child(K.L("Nothing yet. Hits the DM sends, reactions and monsters going down show here.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var list: Array = net.combat_log.duplicate()
 	list.reverse()
+	var ids := {}
 	for e in list:
-		if str(e.get("k", "")) == "fx":
-			continue  # an effect for the map (a teleport's), not a line
-		if e.get("dm_only", false) and not dm:
-			continue  # a monster's save or check from the DM's card: the DM rolls in secret
-		if str(e.get("k", "")) == "down" and e.get("undone", false):
-			continue  # an Undo brought it back up
-		if str(e.get("k", "")) == "hit" and e.get("area", false) and not e.has("taken"):
-			continue  # an area spell still burning on their screen: the line comes when they take it
+		if shown(e, dm):
+			ids[str(e.get("id", ""))] = true
+	for e in list:
+		if not shown(e, dm) or (str(e.get("k", "")) == "mark" and ids.has(str(e.get("of", "")))):
+			continue  # (a heart is on its line)
 		v.add_child(_row(mv, e, net, dm))
 	if dm and net.combat_log.size():
 		var clear: Control = mv._chip(K.L("Clear the history (a new fight)", t.fb, 12, t.text2), func(): net.clear_log())
 		v.add_child(K.gap(6))
 		v.add_child(K.HB(0, [clear, K.expand(K.gap(0))]))
+
+# Whether this device's History has a line for it.
+static func shown(e: Dictionary, dm: bool) -> bool:
+	if str(e.get("k", "")) == "fx":
+		return false  # an effect for the map (a teleport's), not a line
+	if e.get("dm_only", false) and not dm:
+		return false  # a monster's save or check from the DM's card: the DM rolls in secret
+	if str(e.get("k", "")) in ["down", "mark"] and e.get("undone", false):
+		return false  # an Undo brought it back up; a heart taken off
+	# An area spell still burning on their screen: the line comes when they take it.
+	return not (str(e.get("k", "")) == "hit" and e.get("area", false) and not e.has("taken"))
 
 const DICE_COL := Color("#8fb0dc")
 const ROLLS_KEY := "history_rolls"
@@ -173,7 +191,8 @@ static func _switch(t: Dictionary, on: bool) -> Control:
 # the same words (core/dm_tools.gd table_text).
 # dm: the DM's screen (a check's DC shows only there, and a creature's hit points: the user on game
 # night, 2026-12-18, "these values should not be player visible").
-static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
+# hurt: the house rule: Bloodied and Barely standing, for everyone (core/hurt.gd).
+static func words(e: Dictionary, t: Dictionary, dm := false, hurt := false) -> Array:
 	var title := ""
 	var sub := ""
 	var col: Color = t.danger
@@ -214,6 +233,8 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 				sub += " · " + str(e.fort)  # a zombie's Undead Fortitude (ui/hit_card.gd _fort)
 			if e.has("hp") and e.has("hp_max") and (dm or not _creature(e)):
 				sub += " · HP %d/%d" % [int(e.hp), int(e.hp_max)]
+			if hurt and Hurt.of_line(e) != "":
+				sub += " · " + Hurt.of_line(e)
 			if not e.has("taken") and not e.get("miss", false):
 				sub += " · sent"
 			if e.get("dead", false):
@@ -253,6 +274,8 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 				elif e.has("hp") and e.has("hp_max"):
 					if dm or not _creature(e):
 						sub += " · HP %d/%d" % [int(e.hp), int(e.hp_max)]
+					if hurt and Hurt.of_line(e) != "":
+						sub += " · " + Hurt.of_line(e)
 				elif to != "" and to != who:
 					sub += " · sent"
 				if e.get("up", false):
@@ -333,6 +356,11 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 			title = load("res://ui/dice_moment.gd").said(e)  # a dice skin (core/dice_feats.gd)
 			sub = str(e.get("how", ""))
 			col = t.accent
+		"mark":
+			# A heart on a moment (ui/moments.gd).
+			title = "%s marked %s" % [str(e.get("by", "?")), str(e.get("about", "")) if str(e.get("about", "")) != "" else "a moment"]
+			sub = str(e.get("text", ""))
+			col = t.text2
 		"down":
 			title = "%s is down" % str(e.get("who", "?"))
 			sub = "0 HP"
@@ -381,7 +409,7 @@ static func later_sub(e: Dictionary) -> String:
 static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 	var t: Dictionary = mv.t
 	var face: Texture2D = mv.monster_pic(str(e.get("art", "")))
-	var w := words(e, t, dm)
+	var w := words(e, t, dm, Hurt.on(net))
 	var title: String = w[0]
 	var sub: String = w[1]
 	var col: Color = w[2]
@@ -392,7 +420,16 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 			var lb := K.L(ln, t.fb, 12, DICE_COL, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 			lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			wbox.add_child(K.HB(5, [K.center_v(K.icon("d20", Color(DICE_COL, 0.8), 11)), lb]))
+	# Its hearts, with their words; the heart at its end adds one, or changes this player's own.
+	var is_mark := str(e.get("k", "")) == "mark"
+	var hearts: Array = [] if is_mark else Moments.marks(net, str(e.get("id", ""))).filter(func(m): return shown(m, dm))
+	for m in hearts:
+		var said := K.L("%s%s" % [str(m.get("by", "?")), (": " + str(m.text)) if str(m.get("text", "")) != "" else ""], t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		wbox.add_child(K.HB(5, [K.center_v(K.glyph("hp", Moments.COL, 12, 0.9)), said]))
 	var row := K.HB(8)
+	if is_mark:
+		row.add_child(K.center_v(K.glyph("hp", Moments.COL, 20, 0.86)))
 	if face != null:
 		row.add_child(K.center_v(K.portrait(title, 30, t, face)))
 	row.add_child(wbox)
@@ -439,6 +476,10 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 	# the app, the phone asleep): Roll my save, as the card would have.
 	if not dm and net.save_missed(e):
 		row.add_child(K.center_v(mv._chip(K.L("Roll my save", t.fb, 12, t.text), func(): net.roll_missed(str(e.id)))))
+	if not is_mark and str(e.get("id", "")) != "" and not (str(e.get("k", "")) == "fight" and str(e.get("text", "")).begins_with("Round ")):
+		row.add_child(K.center_v(Moments.heart(t, func(): Moments.open(mv.get_tree(), t, net, str(e.id)), hearts.size() > 0, 17.0, [9, 6, 9, 6])))
+	elif is_mark and str(e.get("dev", "")) == net.my_id():
+		row.add_child(K.center_v(mv._chip(K.L("Change", t.fb, 12, t.text), func(): Moments.open(mv.get_tree(), t, net, "", str(e.id)))))
 	return row
 
 # The DM's Undo on a door's line: the door as it was, on every screen, and the line marked.

@@ -91,7 +91,7 @@ static func players_line(net) -> String:
 
 # A question over `parent` from the bottom, as the sheet's cards: a title, a line, and two buttons
 # (the second does it; red when it ends something). A tap outside is the first.
-static func ask(parent: Control, t: Dictionary, title: String, sub: String, no_text: String, yes_text: String, fn: Callable, red := false) -> Control:
+static func ask(parent: Control, t: Dictionary, title: String, sub: String, no_text: String, yes_text: String, fn: Callable, red := false, rows := []) -> Control:
 	var dim := ColorRect.new()
 	dim.color = Color(0.02, 0.03, 0.05, 0.55)
 	K.full(dim)
@@ -107,7 +107,7 @@ static func ask(parent: Control, t: Dictionary, title: String, sub: String, no_t
 		dim.queue_free()
 		fn.call()
 	var v := K.VB(10, [K.L(title, t.fh, 20, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
-		K.L(sub, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
+		K.L(sub, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})] + rows + [
 		K.HB(10, [big.call(no_text, false, dim.queue_free), big.call(yes_text, true, go)])])
 	var card := K.P(t.sheet, v, [20, 16, 20, 18])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP

@@ -636,12 +636,13 @@ func _heal_fix_in(id: String) -> void:
 # the user, 2026-12-22: "carrying weight, counting ammo is definitely a house rules, on or off thing").
 # materials: what a spell needs in the gear (core/materials.gd): nothing, what has a cost or is used up
 # (Revivify's diamond), or by the rules (a pouch or a focus for the rest too).
+# hurt: the History says Bloodied and Barely standing to everyone (core/hurt.gd; the user, 2026-12-24).
 # use: the House rules window's main switch (ui/house_rules.gd; the user, 2026-12-22: "use house rules is
 # the main slide toggle, if this is off, then the game runs by the srd rules always"). Off sets every
 # rule in HOUSE_SRD to the free rules' way, and house.kept holds the DM's own for when it's on again.
-const HOUSE_DEFAULT := {"use": "on", "potion": "bonus", "rules": "own", "ammo": "off", "init": "roll", "cover": "map", "mon_init": "group", "max_hp": "on", "weight": "own", "materials": "off"}
-const HOUSE_CHOICES := {"use": ["on", "off"], "potion": ["bonus", "action", "srd"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"], "init": ["roll", "order"], "cover": ["map", "off"], "mon_init": ["group", "all", "each"], "max_hp": ["on", "off"], "weight": ["own", "off", "on"], "materials": ["off", "costly", "all"]}
-const HOUSE_SRD := {"potion": "srd", "ammo": "on", "init": "roll", "mon_init": "group", "max_hp": "off", "weight": "on", "materials": "all"}
+const HOUSE_DEFAULT := {"use": "on", "potion": "bonus", "rules": "own", "ammo": "off", "init": "roll", "cover": "map", "mon_init": "group", "max_hp": "on", "weight": "own", "materials": "off", "hurt": "on"}
+const HOUSE_CHOICES := {"use": ["on", "off"], "potion": ["bonus", "action", "srd"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"], "init": ["roll", "order"], "cover": ["map", "off"], "mon_init": ["group", "all", "each"], "max_hp": ["on", "off"], "weight": ["own", "off", "on"], "materials": ["off", "costly", "all"], "hurt": ["on", "off"]}
+const HOUSE_SRD := {"potion": "srd", "ammo": "on", "init": "roll", "mon_init": "group", "max_hp": "off", "weight": "on", "materials": "all", "hurt": "off"}
 var house := {}
 
 # The rules saved on this device: each DM's own ("house_of", by their device: the group takes turns, and
@@ -6516,7 +6517,19 @@ static func _remember(device: String, who: String) -> void:
 func _me_now() -> Dictionary:
 	var pp: String = load("res://core/portraits.gd").path_for(str(ch.get("id", "")))
 	return {"frame": my_frame(ch), "pic_at": FileAccess.get_modified_time(pp) if FileAccess.file_exists(pp) else 0, "ds": my_down(), "de": _died_e() if not ch.is_empty() and not is_dm_profile(ch) else -1,
-		"aura": [] if ch.is_empty() or is_dm_profile(ch) else Eff.aura_of(ch)}
+		"aura": [] if ch.is_empty() or is_dm_profile(ch) else Eff.aura_of(ch), "worn": worn_of(ch)}
+
+# What a character wears and holds, by name, for the night's record (core/play_history.gd; the user,
+# 2026-12-24: "we may need to know if a player changes equipment"): the comic draws them with it.
+const WORN_MOST := 16
+
+static func worn_of(c: Dictionary) -> Array:
+	if c.is_empty() or is_dm_profile(c):
+		return []
+	return clean_worn((c.get("items", []) as Array).filter(func(it): return it is Dictionary and U.truthy(it.get("equipped")) and U.num(it.get("quantity", 1)) > 0).map(func(it): return it.get("name", "")) if c.get("items") is Array else [])
+
+static func clean_worn(a) -> Array:
+	return (a as Array).map(func(x): return str(x).strip_edges().left(48)).filter(func(x): return x != "").slice(0, WORN_MOST) if a is Array else []
 
 # ---------- Aura of Protection (Duet's night list, 2026-12-19) ----------
 # A paladin's device puts its aura ([bonus, feet], core/effects.gd aura_of) on its token with the
@@ -6614,9 +6627,10 @@ func _check_me() -> void:
 	if me == _sent_me or (role == "guest" and not status.begins_with("At ")):
 		return  # (not let in yet, or getting back in: told once there)
 	var pic_changed: bool = me.get("pic_at") != _sent_me.get("pic_at")
+	var worn_was = _sent_me.get("worn", [])
 	_sent_me = me
 	if role == "guest" and _tcp != null and status.begins_with("At "):
-		var m := {"t": "me", "frame": me.frame, "ds": me.ds, "de": me.de, "aura": me.aura}
+		var m := {"t": "me", "frame": me.frame, "ds": me.ds, "de": me.de, "aura": me.aura, "worn": me.worn}
 		if pic_changed:
 			m["pic"] = my_pic(ch)
 		_queue(_out, m)
@@ -6635,6 +6649,9 @@ func _check_me() -> void:
 				_set_down(tk, str(me.ds), int(me.de))
 				_set_aura(tk, me.aura)
 		_send_tokens()
+		if me.worn != worn_was:
+			_send_players()
+			changed.emit()
 		map_changed.emit()
 
 # A paladin's aura on their token ([bonus, feet]: a bonus of 1 to 10, 10 or 30 ft), or none.
@@ -7099,10 +7116,12 @@ func _send_players() -> void:
 func players() -> Array:
 	if role == "guest":
 		return _guest_players
-	var list := [{"name": char_name(ch), "device": device_name(), "host": true, "id": my_id()}]
+	var list := [{"name": char_name(ch), "device": device_name(), "host": true, "id": my_id(), "worn": _sent_me.get("worn", [])}]
 	for id in peers:
 		if peers[id].state == "in":
 			list.append({"name": str(peers[id].char), "device": str(peers[id].name), "away": peers[id].get("away", false), "id": str(peers[id].device)})
+			if peers[id].has("worn"):
+				list[-1]["worn"] = peers[id].worn
 	for d in away:
 		list.append({"name": str(away[d].char), "device": str(away[d].name), "away": true, "id": d})
 	var who := dm_device()
@@ -7349,6 +7368,11 @@ func _host_message(id: int, m: Dictionary) -> void:
 			p.frame = fr2 if fr2 in load("res://ui/kit.gd").FRAMES else ""
 			p.ds = str(m.get("ds", "")).substr(0, 10)
 			p.de = int(U.num(m.get("de", -1)))
+			var wears := clean_worn(m.get("worn"))
+			if wears != p.get("worn", []):
+				p["worn"] = wears
+				_send_players()
+				changed.emit()
 			for tk in host_rec().get("tokens", []):
 				if str(tk.get("owner", "")) == str(p.device):
 					tk["frame"] = p.frame
@@ -8742,7 +8766,7 @@ func _process(_d: float) -> void:
 			if not _join_at.get("sent", false):
 				_join_at.sent = true
 				_sent_me = _me_now()
-				_sent_me.erase("de")  # not in the hello (nor the aura): told once let in (_check_me)
+				_sent_me.erase("de")  # not in the hello (nor the aura, nor the gear): told once let in (_check_me)
 				_queue(_out, {"t": "hello", "v": VERSION, "device": my_id(), "name": device_name(), "char": char_name(ch), "frame": my_frame(ch), "pic": my_pic(ch), "dm": is_dm_profile(ch), "ds": _sent_me.get("ds", ""),
 					"dv": 0 if is_dm_profile(ch) else load("res://ui/fx/map_shade.gd").darkvision(ch)})
 			var holder := {"buf": _buf}

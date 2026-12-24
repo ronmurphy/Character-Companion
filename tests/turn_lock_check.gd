@@ -17,15 +17,20 @@ func ok(what: String, cond: bool, got = null) -> void:
 		fails += 1
 		print("FAIL ", what, "  got: ", got)
 
-# The turn strip's Action tile: [its words ("2 attacks"), its dots still full] (K.pips' "filled").
-func _dots(tui) -> Array:
-	var strip: Control = tui._turn_strip(false)
+# The turn strip's Action tile: [its words ("1 attack left"), its dots still full] (K.pips' "filled"),
+# the dots beside the word "Action" (ui/turn_ui.gd _attack_dots). [words] when it has no dots.
+func _dots(tui, narrow := false) -> Array:
+	var strip: Control = tui._turn_strip(narrow)
 	var got := []
 	for l in strip.find_children("*", "Label", true, false):
-		if RegEx.create_from_string("^\\d+ attacks?$").search(str(l.text)) != null:
-			for c in l.get_parent().get_children():
-				if c.has_meta("filled"):
-					got = [str(l.text), int(c.get_meta("filled"))]
+		if str(l.text) == "Action":
+			var box: Node = l
+			while not box is VBoxContainer:
+				box = box.get_parent()
+			got = [str(box.get_child(1).text)]
+			var dots = box.find_child("ActionDots", true, false)
+			if dots != null:
+				got.append(dots.get_children().reduce(func(n, c): return n + int(c.get_meta("filled")), 0))
 	strip.free()
 	return got
 
@@ -285,15 +290,16 @@ func _initialize() -> void:
 	net.fight.round = 18
 	net.turn_use("attack")
 	ok("Extra Attack alone, one swing: the Attack action's 1 left, nothing more", net.act_block("cast") == "Your action is the Attack action: 1 attack left.", net.act_block("cast"))
-	ok("…the strip's Action: 2 attacks, one dot left", _dots(tui) == ["2 attacks", 1], _dots(tui))
+	ok("…the strip's Action: 1 attack left, one dot left", _dots(tui) == ["1 attack left", 1], _dots(tui))
 	me_e["more"] = {"key": net._turn_key(), "n": 1}
 	ok("…the DM's +1: said too", net.act_block("cast") == "Your action is the Attack action: 1 attack left. The DM's extra attack is still yours."
 		and net.act_block("action") == net.act_block("cast"), [net.act_block("cast"), net.act_block("action")])
 	net.turn_use("attack")
 	ok("…both swings made, the DM's left: \"Your action is used.\" and the DM's", net.act_block("attack") == ""
 		and net.act_block("cast") == "Your action is used. The DM's extra attack is still yours.", [net.act_block("attack"), net.act_block("cast")])
-	ok("…the strip: no dot left", _dots(tui) == ["2 attacks", 0], _dots(tui))
+	ok("…the strip: +1 attack, no dot left", _dots(tui) == ["+1 attack", 0], _dots(tui))
 	net.turn_use("attack")
+	ok("…the DM's made too, the strip: Used, no dot left", _dots(tui) == ["Used", 0], _dots(tui))
 	ok("…the DM's made too: used, nothing more", net.act_block("attack") != "" and net.act_block("cast") == "Your action is used.", net.act_block("cast"))
 	net.fight.round = 19
 	me_e["more"] = {"key": net._turn_key(), "n": 2}
@@ -316,7 +322,7 @@ func _initialize() -> void:
 	net.my_turn()["hasteAtk"] = true
 	net.turn_use("attack")
 	ok("…Haste's attack made: the Attack action's 1 left, Haste's not said", net.act_block("cast") == "Your action is the Attack action: 1 attack left.", net.act_block("cast"))
-	ok("…the strip: still one dot left (Haste's attack isn't the Attack action's)", _dots(tui) == ["2 attacks", 1], _dots(tui))
+	ok("…the strip: still one dot left (Haste's attack isn't the Attack action's)", _dots(tui) == ["1 attack left", 1], _dots(tui))
 	net.fight.round = 22
 	net.my_turn()["haste"] = true  # Haste's action taken as Dash
 	net.turn_use("attack")
@@ -371,7 +377,7 @@ func _initialize() -> void:
 	ok("a swing, then Flurry of Blows: its 2 strikes said", net.act_block("cast") == "Your action is the Attack action: 1 attack left. Flurry of Blows' 2 strikes are still yours.", net.act_block("cast"))
 	net.turn_use("attack")
 	ok("…a strike made: its last said", net.act_block("cast") == "Your action is the Attack action: 1 attack left. Flurry of Blows' last strike is still yours.", net.act_block("cast"))
-	ok("…the strip: still one dot left (the strike isn't the Attack action's)", _dots(tui) == ["2 attacks", 1], _dots(tui))
+	ok("…the strip: still one dot left (the strike isn't the Attack action's)", _dots(tui) == ["1 attack left", 1], _dots(tui))
 	# A swing, then Haste's attack picked in Haste's list (ui/turn_ui.gd _haste_list): that swing is the
 	# Attack action's, not Haste's (haste_at), so still no spell with the action.
 	net.ch = fighter

@@ -133,6 +133,11 @@ static func keys(bundled: Array, year := "") -> Array:
 static var _my_files = null  # file name → true
 
 static func my_pic(key: String) -> Texture2D:
+	var p := my_pic_file(key)
+	var img := Image.load_from_file(p) if p != "" else null
+	return ImageTexture.create_from_image(img) if img != null and not img.is_empty() else null
+
+static func my_pic_file(key: String) -> String:
 	if _my_files == null:
 		_my_files = {}
 		# No folder yet (Christmas's log, 2026-12-21: an error each run): no pictures, said quietly.
@@ -141,10 +146,8 @@ static func my_pic(key: String) -> Texture2D:
 	for ext in ["png", "jpg", "jpeg", "webp"]:
 		var p := my_dir().path_join("%s.%s" % [key, ext])
 		if _my_files.has(p.get_file().to_lower()):
-			var img := Image.load_from_file(p)
-			if img != null and not img.is_empty():
-				return ImageTexture.create_from_image(img)
-	return null
+			return p
+	return ""
 
 # Read the files again at the next ask. Not reload(): that name is Godot's own Script.reload(),
 # which recompiled the script instead (found 2026-12-09).

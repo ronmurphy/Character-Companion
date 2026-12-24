@@ -13,6 +13,7 @@ extends MarginContainer
 const K := preload("res://ui/kit.gd")
 const TableNet := preload("res://core/table_net.gd")
 const TablePanel := preload("res://ui/table_panel.gd")
+const Nights := preload("res://ui/nights.gd")
 const TableMap := preload("res://ui/table_map.gd")
 
 var t: Dictionary
@@ -168,6 +169,10 @@ func _fill_join() -> void:
 		_join_box.add_child(K.HB(8, [TablePanel.chip(t, "Cancel", func(): net.stop(), false), K.expand(K.gap(0))]))
 		return
 	var list := TablePanel.join_list(net, ch, t, save, func(): pass)
+	list.add_child(Nights.row(t, net, ch, func():
+		if is_instance_valid(_join):
+			_join.queue_free()
+		Nights.open(get_tree(), t, net, ch)))
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_join_box.add_child(list)
 	if typed != "":

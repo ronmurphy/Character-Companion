@@ -15,6 +15,8 @@ const K := preload("res://ui/kit.gd")
 const TableNet := preload("res://core/table_net.gd")
 const Walls := preload("res://core/walls.gd")
 const TablePanel := preload("res://ui/table_panel.gd")
+const Nights := preload("res://ui/nights.gd")
+const Moments := preload("res://ui/moments.gd")
 const BackRule := preload("res://ui/back_rule.gd")
 const MapStill := preload("res://ui/map_still.gd")
 const MP := preload("res://core/map_photo.gd")
@@ -609,9 +611,20 @@ func table_card() -> void:
 	var line := ("At the table: " + who) if who != "" else str(net.status)
 	line += "\n" + ("Stop hosting lets everyone go. Your map and tokens stay on this device." if host
 		else "Leaving keeps your map and tokens on this device. Join again any time.")
+	var over := {}  # the card, for its rows to close
+	var shut := func():
+		if is_instance_valid(over.get("dim")):
+			over.dim.queue_free()
+	var rows := [Moments.row(t, func():
+			shut.call()
+			Moments.open(get_tree(), t, net)),
+		Nights.row(t, net, net.ch, func():
+			shut.call()
+			Nights.open(get_tree(), t, net, net.ch))]
 	var dim: Control = TablePanel.ask(pops(), t, name, line, "Back to the map", "Stop hosting" if host else "Leave the table", func():
 		var n = TableNet.running(get_tree()) if is_inside_tree() else null
 		if n != null:
-			n.stop(), true)
+			n.stop(), true, rows)
+	over["dim"] = dim
 	dim.name = "TableCard"
 	dim.add_to_group("cc_popup")

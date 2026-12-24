@@ -41,6 +41,7 @@ const Bodies := preload("res://core/bodies.gd")
 const Monsters := preload("res://core/monsters.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
 const Reminders := preload("res://core/reminders.gd")
+const Moments := preload("res://ui/moments.gd")
 
 var t: Dictionary = {}
 var ch: Dictionary = {}  # the open character ({} for the DM's screen)
@@ -937,6 +938,8 @@ func _bar(f: Dictionary, sheet_only: bool) -> Control:
 			_dirty = true)
 		sw.tooltip_text = "Show the turn order as a list"
 		hb.add_child(K.center_v(sw))
+	if not net.is_dm() and not net.is_my_turn():
+		hb.add_child(K.center_v(_heart()))
 	if net.is_dm():
 		hb.add_child(K.center_v(_chip("End", _end_fight)))
 	var hurt := [] if sheet_only else _hurt_start(f)
@@ -1027,6 +1030,8 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 		head.add_child(sw)
 	if net.is_dm():
 		head.add_child(_chip("End", _end_fight))
+	elif not net.is_my_turn():
+		head.add_child(_heart())
 	v.add_child(head)
 	var rows := K.VB(3)
 	var cur := str(f.get("cur", ""))
@@ -1861,7 +1866,7 @@ func _turn_strip(narrow: bool) -> Control:
 			_dirty = true)
 	if _folded and not _on_map:
 		var e2 := _chip("End turn", _end_turn, true, 14)
-		var row := [K.expand(K.center_v(title)), e2]
+		var row := [K.expand(K.center_v(title)), _heart(16.0), e2]
 		# Reckless Attack's question (below) folded too: a chip that opens the bar on it.
 		if tu.get("reckless_ask", false) and int(tu.get("attacks", 0)) == 0:
 			var rk := _chip("Reckless?", func():
@@ -1876,36 +1881,54 @@ func _turn_strip(narrow: bool) -> Control:
 	if net.turn_lost():
 		return _surprised_strip(narrow, title)
 	var kit := _turn_kit()
-	var flow: Container = HFlowContainer.new() if narrow else K.HB(8)
-	flow.add_theme_constant_override("h_separation", int(8 * K.S))
-	flow.add_theme_constant_override("v_separation", int(8 * K.S))
-	# Action: a dot per attack (Extra Attack: two); another action done shows its name.
+	# A phone held upright: two rows of three equal columns (the user's pick B, 2026-12-24,
+	# mockups/shots/app/turn-bar-phone-options.jpg): what you use once a turn on top, then Move over two
+	# columns with End turn under the thumb; the heart is in the title's corner. Wider: one row.
+	var flow: Container = K.VB(8) if narrow else K.HB(8)
+	var top: Container = K.HB(8) if narrow else flow
+	var low: Container = K.HB(8) if narrow else flow
+	if narrow:
+		flow.add_child(top)
+		flow.add_child(low)
+	var third := _third()
+	# Action: a dot per attack (Extra Attack: two) beside the word (the user, 2026-12-24: a fighter's
+	# grow in number, so they have the box's width); another action done shows its name.
 	var attacks: int = int(kit.attacks) * net.attack_acts(tu)  # Action Surge's two actions, less one taken by Dash or a spell
 	var used := int(tu.get("attacks", 0))
 	var others: Array = tu.get("did", []).filter(func(x): return x != "" and not x.begins_with("Bonus:"))
 	var act_sub: Control
+	var act_dots: Control = null
+	var extra: int = net.more_attacks() + net.own_more() + (1 if tu.get("hasteAtk", false) else 0) + int(tu.get("flurry", 0))
 	# A cantrip took the whole action (core/table_net.gd _cantrip_block): its name, used.
 	var by_cantrip: bool = str(tu.get("cantrip", "")) != "" and net.act_block("attack") != ""
 	if by_cantrip:
-		act_sub = K.L(str(tu.cantrip), t.fb, 15, t.text2)
-	elif used == 0 and tu.get("action", false):
-		act_sub = K.L(", ".join(others) if others.size() else "Used", t.fb, 15, t.text2)
+		act_sub = _tile_words(str(tu.cantrip), t.text2)
+	elif attacks == 0 or (used == 0 and tu.get("action", false)):
+		act_sub = _tile_words(", ".join(others) if others.size() else "Used", t.text2)
 	else:
 		# The dots are the Attack action's swings (core/table_net.gd main_swings): Haste's attack and a
 		# bonus action's strikes aren't, so they take none (they emptied a dot the turn lock still
 		# called "1 attack left"; the user's report on those words, 2026-12-20).
-		act_sub = K.HB(6, [K.L("%d attack%s" % [attacks, "" if attacks == 1 else "s"], t.fb, 15, t.text), K.center_v(K.pips(attacks, attacks - mini(net.main_swings(tu), attacks), t.accent, Color(t.text2, 0.5), 5.0))])
+		var left: int = attacks - mini(net.main_swings(tu), attacks)
+		act_dots = _attack_dots(attacks, left, int(kit.attacks))
+		var more: int = attacks + extra - used  # none of the action's own left: Haste's, the DM's +1…
+		if left > 0:
+			act_sub = _tile_words("%d attack%s%s" % [left, "" if left == 1 else "s", "" if left == attacks else " left"], t.text)
+		elif more > 0:
+			act_sub = _tile_words("+%d attack%s" % [more, "" if more == 1 else "s"], t.text)
+		else:
+			act_sub = _tile_words("Used", t.text2)
 	# Used up: no swing left (Haste's and the DM's extra ones count; Antigravity's review, 2026-12-16)
 	# or the turn's actions all taken by something else.
-	var extra: int = net.more_attacks() + net.own_more() + (1 if tu.get("hasteAtk", false) else 0) + int(tu.get("flurry", 0))
 	var all_used: bool = by_cantrip or (used >= attacks + extra) or (net.attack_acts(tu) == 0 and used >= extra)
 	# Incapacitated, or Stunned, Paralyzed, Petrified, Unconscious (core/play.gd cant_act): no
 	# action, bonus action or reaction; each tile says why. Moving is the Move tile's own rule.
 	var stop: String = Play.cant_act(ch) if not ch.is_empty() else ""
 	var why := func(): net.say("turn", "%s: no actions, bonus actions or reactions." % stop, 3.0)
 	if stop != "":
-		act_sub = K.L(stop, t.fb, 15, t.text2)
-	flow.add_child(_tile("Action", act_sub, t.accent, all_used or stop != "", _action_list if stop == "" else why))
+		act_sub = _tile_words(stop, t.text2)
+		act_dots = null
+	top.add_child(_tile("Action", act_sub, t.accent, all_used or stop != "", _action_list if stop == "" else why, act_dots))
 	# The Bonus action tile: the one thing to do, "N ready", "Used: X", or "None" (nothing on the
 	# sheet gives one; it still opens the list).
 	var bonus_used: bool = tu.get("bonus", false)
@@ -1913,19 +1936,29 @@ func _turn_strip(narrow: bool) -> Control:
 	var bn := "Used: " + bonus_by(tu) if bonus_used else ("None" if bopts.is_empty() else (str(bopts[0].name).split(" ×")[0] if bopts.size() == 1 else "%d ready" % bopts.size()))
 	if stop != "":
 		bn = stop
-	flow.add_child(_tile("Bonus action", K.L(bn, t.fb, 15, t.text if not bonus_used and bopts.size() and stop == "" else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), BONUS_COL, bonus_used or bopts.is_empty() or stop != "", _bonus_list if stop == "" else why))
-	flow.add_child(_move_tile(tu, kit))
+	top.add_child(_tile("Bonus action", _tile_words(bn, t.text if not bonus_used and bopts.size() and stop == "" else t.text2, true), BONUS_COL, bonus_used or bopts.is_empty() or stop != "", _bonus_list if stop == "" else why))
+	low.add_child(_move_tile(tu, kit))
 	var ru: bool = net.reaction_used
 	if stop != "":
-		flow.add_child(_tile("Reaction", K.L(stop, t.fb, 15, t.text2), Color("#6cc08a"), true, why))
+		top.add_child(_tile("Reaction", _tile_words(stop, t.text2), Color("#6cc08a"), true, why))
 	else:
-		flow.add_child(_tile("Reaction", K.L("Used" if ru else "Ready", t.fb, 15, t.text if not ru else t.text2), Color("#6cc08a"), ru, func():
+		top.add_child(_tile("Reaction", _tile_words("Used" if ru else "Ready", t.text if not ru else t.text2), Color("#6cc08a"), ru, func():
 			net.use_reaction(not net.reaction_used)))
-	var end := K.P({"fill": t.accent, "radius": 12, "top_hi": Color(1, 1, 1, 0.2)}, K.L("End turn", t.fb, 16, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [16, 10, 16, 10])
+	var end := K.P({"fill": t.accent, "radius": 12, "top_hi": Color(1, 1, 1, 0.2)}, K.L("End turn", t.fb, 16, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [8, 10, 8, 10] if narrow else [16, 10, 16, 10])
 	end.mouse_filter = Control.MOUSE_FILTER_STOP
+	end.name = "EndTurn"
 	K.on_tap(end, _end_turn)
-	flow.add_child(K.center_v(end) if not narrow else end)
-	var v := K.VB(4, [title, flow])
+	low.add_child(K.center_v(end) if not narrow else end)
+	var head: Control = title
+	if narrow:
+		for x in top.get_children():
+			x.custom_minimum_size.x = third
+		low.get_child(0).custom_minimum_size.x = 2 * third + 8 * K.S
+		end.custom_minimum_size.x = third
+		head = K.HB(8, [K.expand(K.center_v(title)), _heart(16.0, [16, 6, 16, 6])])
+	else:
+		flow.add_child(K.center_v(_heart(20.0, [12, 10, 12, 10])))
+	var v := K.VB(6 if narrow else 4, [head, flow])
 	# Concentrating: the line under the title (the user, 2026-12-08), with Drop and Move the mark.
 	var shc = _sheet()
 	if shc != null and shc.has_method("conc_line_ui"):
@@ -1954,8 +1987,6 @@ func _turn_strip(narrow: bool) -> Control:
 	if rl2 != null:
 		v.add_child(rl2)
 		v.move_child(rl2, 1)
-	if narrow:
-		flow.custom_minimum_size.x = _area.size.x - 40 * K.S
 	return _panel(v, [10, 6, 10, 8])
 
 # ---------- down at 0 HP: death saves (the user's pick, 2026-12-07: A with C's Hit Points card,
@@ -2013,6 +2044,7 @@ func _surprised_strip(narrow: bool, title: Control) -> Control:
 	var end := _chip("End turn", _end_turn, true, 16)
 	end.name = "SurprisedEnd"
 	btns.add_child(K.center_v(end))
+	btns.add_child(K.center_v(_heart(18.0)))
 	var flow: Container = K.VB(8, [tile, btns]) if narrow else K.HB(10, [tile, K.center_v(btns)])
 	var p := _panel(K.VB(4, [title, flow]), [10, 6, 10, 8])
 	p.name = "SurprisedStrip"
@@ -2048,10 +2080,19 @@ func _death_strip(narrow: bool, state: String) -> Control:
 		K.L("End turn", t.fb, 16, t.bg.fill2 if ready else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [16, 10, 16, 10])
 	end.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(end, _end_turn)
-	var flow: Container = K.VB(8, [tile, end]) if narrow else K.HB(10, [tile, K.center_v(end)])
+	var hrt := _heart(20.0, [12, 10, 12, 10])
+	var flow: Container = K.VB(8, [tile, K.HB(8, [K.expand(end), hrt])]) if narrow else K.HB(10, [tile, K.center_v(end), K.center_v(hrt)])
 	if narrow:
 		tile.custom_minimum_size.x = _area.size.x - 40 * K.S
 	return _panel(K.VB(4, [title, flow]), [10, 6, 10, 8])
+
+# The heart (the user, 2026-12-24: "a simple heart button" on the player's bar, for the action just
+# done "either previous or current", with a few words): ui/moments.gd. On the strip on your turn, at
+# the end of the turn order on the others'.
+func _heart(sz := 16.0, pad := [10, 5, 10, 5]) -> Control:
+	var h: Control = Moments.heart(t, func(): Moments.open(get_tree(), t, net), true, sz, pad)
+	h.tooltip_text = "Mark a moment to remember"
+	return h
 
 func _red_btn(text: String, fn: Callable, main: bool) -> Control:
 	var p := K.P({"fill": t.danger if main else Color(t.danger, 0.12), "radius": 10, "border": t.danger, "bw": 1.5},
@@ -2083,10 +2124,39 @@ static func _no_mouse(c: Control) -> void:
 		if k is Control:
 			_no_mouse(k)
 
-func _tile(title: String, sub: Control, col: Color, done: bool, fn: Callable) -> Control:
-	var v := K.VB(2, [K.L(title, t.fb, 11, t.text2), sub])
+# The words in a tile, as big as fits: 15, or down to 12 in an upright phone's thirds, then cut with "…".
+func _tile_words(text: String, col: Color, clip := false) -> Control:
+	var sz := 15.0
+	if _narrow:
+		var room := _third() - 23 * K.S
+		while sz > 12.0 and t.fb.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(sz * K.S)).x > room:
+			sz -= 1.0
+	return K.L(text, t.fb, sz, col, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true} if _narrow or clip else {})
+
+# How wide each of an upright phone's three columns is: the panel's edges, its padding and two gaps off.
+func _third() -> float:
+	return floorf((_area.size.x - 56 * K.S) / 3.0)
+
+# The Action's dots, beside its word: full ones are attacks still to make. One row up to four; more
+# (Action Surge with three or four attacks an action) go in two, a row for each action.
+func _attack_dots(total: int, left: int, per: int) -> Control:
+	var each := total if total <= 4 else maxi(per, ceili(total / 2.0))
+	var r := 4.5 if each == total else 3.0
+	if _narrow:  # beside "Action" in a third
+		var room: float = _third() / K.S - 23.0 - t.fb.get_string_size("Action", HORIZONTAL_ALIGNMENT_LEFT, -1, int(11 * K.S)).x / K.S - 7.0
+		r = clampf((room / each - 3.0) / 2.0, 2.0, r)
+	var v := K.VB(1)
+	v.name = "ActionDots"
+	for i in ceili(total / float(each)):
+		var n := mini(each, total - i * each)
+		v.add_child(K.pips(n, clampi(left - i * each, 0, n), t.accent, Color(t.text2, 0.6), r, "circle", 3.0))
+	return v
+
+func _tile(title: String, sub: Control, col: Color, done: bool, fn: Callable, by: Control = null) -> Control:
+	var tl := K.L(title, t.fb, 11, t.text2)
+	var v := K.VB(2, [tl if by == null else K.HB(7, [K.center_v(tl), K.center_v(by)]), sub])
 	var p := K.P({"fill": Color(t.bg.fill, 0.9), "radius": 12, "border": Color(col, 0.35) if done else col, "bw": 1.5}, v, [10, 5, 10, 6])
-	p.custom_minimum_size.x = (104 if _narrow else 118) * K.S
+	p.custom_minimum_size.x = 118 * K.S  # an upright phone's three are set by _turn_strip
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(p, fn)
 	return p
@@ -2106,13 +2176,17 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 				net.turn_changed.emit())
 			head.add_child(l)
 	var bar := K.bar(float(left) / maxf(1.0, allowed), Color(t.text2, 0.22), Color("#5a96e6"), 14.0)
-	bar.custom_minimum_size.x = (96 if _narrow else 150) * K.S
+	bar.custom_minimum_size.x = 0.0 if _narrow else 150 * K.S
 	var txt := K.L("%d of %d ft left" % [left, allowed], t.fb, 12, t.text)
 	var reset := K.L("↺ Reset", t.fb, 12, t.accent if int(tu.get("moved", 0)) > 0 else Color(t.text2, 0.5))
 	reset.mouse_filter = Control.MOUSE_FILTER_STOP
 	reset.tooltip_text = "Back to where your turn started, with all your movement"
 	K.on_tap(reset, _reset_move)
 	var v := K.VB(3, [head, bar, K.HB(8, [K.expand(txt), reset])])
+	# Beside each other in the wide tile of an upright phone, so End turn beside it stays a button's height.
+	var extras: Container = HFlowContainer.new() if _narrow else K.VB(3)
+	extras.add_theme_constant_override("h_separation", int(6 * K.S))
+	extras.add_theme_constant_override("v_separation", int(4 * K.S))
 	# Prone: "Stand up · 15 ft" on the tile; it takes half your speed (the user's pick A, 2026-12-09).
 	if not ch.is_empty() and Play.has_condition(ch, "Prone"):
 		var half := int(kit.get("walk", 30)) / 2
@@ -2124,9 +2198,13 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 		K.on_tap(su, func():
 			if left >= half:
 				_stand_up(half))
-		v.add_child(su)
+		extras.add_child(su)
 	for lg in _let_go_chips():
-		v.add_child(lg)
+		extras.add_child(lg)
+	if extras.get_child_count():
+		v.add_child(extras)
+	else:
+		extras.free()
 	var p := K.P({"fill": Color(t.bg.fill, 0.9), "radius": 12, "border": Color("#5a96e6"), "bw": 1.5}, v, [10, 5, 10, 6])
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	# No map on screen (the sheet only): a tap brings the map up to walk your token, which counts the

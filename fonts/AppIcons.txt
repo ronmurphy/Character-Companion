@@ -37,6 +37,7 @@ sort_most md-sort_variant
 sort_rare md-sort_reverse_variant
 back md-arrow_left
 hp md-heart
+heart_o md-heart_outline
 eye md-eye
 melee md-sword
 ranged md-bow_arrow

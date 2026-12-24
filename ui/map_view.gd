@@ -46,6 +46,8 @@ const WalkBar := preload("res://ui/walk_bar.gd")
 const NameTags := preload("res://ui/name_tags.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
 const DiceHand := preload("res://ui/dice_hand.gd")
+const Nights := preload("res://ui/nights.gd")
+const Moments := preload("res://ui/moments.gd")
 
 const COLORS := ["#d94f4f", "#4f8fd9", "#4fb36b", "#d9a84f", "#9b5fd0", "#e07bb5", "#5fc9c9", "#e0e0e0"]
 
@@ -7476,6 +7478,18 @@ func _house_rules(net) -> Control:
 		_open_house())
 	return p
 
+# A heart for a moment with no fight on (the player's bar only shows in one), and the saved nights, at a
+# table and after it.
+func _moment_row(net) -> Control:
+	return Moments.row(t, func():
+		_close_table()
+		Moments.open(get_tree(), t, net))
+
+func _nights_row(net) -> Control:
+	return Nights.row(t, net, ch, func():
+		_close_table()
+		Nights.open(get_tree(), t, net, ch))
+
 func _table_menu() -> void:
 	var net = TableNet.get_net(get_tree())
 	_net_hook(net)
@@ -7512,10 +7526,9 @@ func _table_menu() -> void:
 						tag.tooltip_text = "DM last time"
 				v.add_child(K.HB(8, [who, K.center_v(tag)]))
 			v.add_child(K.L("The DM adds monsters and moves any token; the others move their own. Not on the list? This device is %s." % (TableNet.my_address() if TableNet.my_address() != "" else "not on a Wi-Fi"), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-			if net.history != null and str(net.history.path) != "":
-				# Where the play history goes (the Friday DM's ask, 2026-12-08), as it happens.
-				v.add_child(K.L("The play history is saved as you play, in %s" % net.history.shown(str(net.history.path)), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 			v.add_child(_house_rules(net))
+			v.add_child(_moment_row(net))
+			v.add_child(_nights_row(net))
 			v.add_child(K.HB(8, [small.call("Stop hosting", func():
 				net.stop()
 				_close_table()
@@ -7532,6 +7545,8 @@ func _table_menu() -> void:
 				for pl in net.players():
 					v.add_child(K.L("● %s%s%s%s%s" % [pl.name, (" · %s" % pl.device) if str(pl.device) != "" else "", " · DM" if pl.get("dm", false) else "", " · host" if pl.get("host", false) else "", " · away" if pl.get("away", false) else ""], t.fb, 14, t.text))
 			v.add_child(_house_rules(net))
+			v.add_child(_moment_row(net))
+			v.add_child(_nights_row(net))
 			v.add_child(small.call("Leave the table", func():
 				net.stop()
 				_close_table()
@@ -7541,6 +7556,7 @@ func _table_menu() -> void:
 			v = TablePanel.join_list(net, ch, t, _save_for_net, func():
 				refresh()
 				_table_menu())
+			v.add_child(_nights_row(net))
 	_pop(v, Vector2(12, 52), 720.0)
 	_table_open = true
 	var node := _pop_node

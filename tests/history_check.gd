@@ -98,10 +98,17 @@ func _run() -> void:
 
 # The weekly comic's record (the user, 2026-12-24): the walls and a door that opens, the game clock, and
 # the History's lines in words.
-func _fuller(net, ch: Dictionary, _dir: String) -> void:
+func _fuller(net, ch: Dictionary, dir: String) -> void:
+	var Monsters = load("res://core/monsters.gd")
 	var Walls = load("res://core/walls.gd")
-	ch.maps[0]["tokens"] = [{"name": "Goblin", "art": "goblin", "c": 6, "r": 5, "id": "gob1", "hp": 7, "hp_max": 7}]
+	ch.maps[0]["tokens"] = [{"name": "Goblin", "art": "goblin", "c": 6, "r": 5, "id": "gob1", "hp": 7, "hp_max": 7}, {"name": "The innkeeper", "art": "commoner", "c": 1, "r": 1, "id": "inn1", "npc": "np1"}]
+	ch.maps[0]["npcs"] = [{"id": "np1", "name": "Tamas Rook", "who": "an innkeeper with a limp", "key": "commoner", "shown": "The innkeeper", "notes": "the murderer"}, {"id": "np2", "name": "Nobody Yet", "key": "commoner"}]
 	ch.maps[0]["walls"] = [Walls.make(Vector2(2, 0), Vector2(2, 3)), Walls.make(Vector2(2, 3), Vector2(2, 4), "door")]
+	# The DM's own picture of a goblin (the app's commoner has none of theirs).
+	Monsters.dir = dir.path_join("my-monsters")
+	Monsters._my_files = null
+	DirAccess.make_dir_recursive_absolute(Monsters.my_dir())
+	Image.create(8, 8, false, Image.FORMAT_RGB8).save_png(Monsters.my_dir().path_join("goblin.png"))
 	net.combat_log = []
 	net.host(ch, func(): pass)
 	net.share(ch.maps[0])
@@ -121,9 +128,18 @@ func _fuller(net, ch: Dictionary, _dir: String) -> void:
 	var cl := ev.filter(func(e): return e.k == "clock")
 	eq("the game clock, before and after an hour", cl.size() == 2 and int(cl[1].s) - int(cl[0].s) == 3600 and str(cl[1].w).begins_with("Day "), cl)
 	var hit: Dictionary = ev.filter(func(e): return e.k == "log" and e.e.id == "h2")[0]
-	eq("a hit in the History's words, the DM's with its HP", hit.get("w", []) == ["Longsword (Tamsin Vale) → Goblin", "5 slashing · HP 2/7"], hit.get("w"))
+	eq("a hit in the History's words, the DM's with its HP", hit.get("w", []) == ["Longsword (Tamsin Vale) → Goblin", "5 slashing · HP 2/7 · Bloodied"], hit.get("w"))
+	eq("how hurt, and how hard for its size", [hit.get("hurt"), hit.get("hard")] == ["Bloodied", "huge"], hit)
+	var npcs := ev.filter(func(e): return e.k == "npc")
+	eq("the NPC on the map: who they are, once; not one who isn't on it", npcs.size() == 1 and [npcs[0].name, npcs[0].who, npcs[0].art] == ["Tamas Rook", "an innkeeper with a limp", "commoner"], npcs)
+	eq("never the DM's notes", not FileAccess.get_file_as_string(file).contains("murderer"))
+	var arts := ev.filter(func(e): return e.k == "art")
+	eq("the DM's own picture beside the file, not the app's", arts.size() == 1 and arts[0].key == "goblin" and FileAccess.file_exists(file.get_base_dir().path_join(str(arts[0].file))), arts)
+	Monsters.dir = ""
+	Monsters._my_files = null
 	var end := PH.state_at(ev)
-	eq("read back: the open door, the clock", end.walls.walls[1].get("open", false) == true and end.clock == str(cl[1].w), [end.walls, end.clock])
+	eq("read back: the open door, the clock, the NPC", end.walls.walls[1].get("open", false) == true and end.clock == str(cl[1].w) and end.npcs.np1.name == "Tamas Rook", [end.walls, end.clock, end.npcs])
+	ch.maps[0].erase("npcs")
 
 # A device that isn't the DM's writes only what its player may know: a player who hosts, and one who
 # asked for a copy at someone else's table.
@@ -131,7 +147,8 @@ func _players_copy(net, ch: Dictionary, dir: String) -> void:
 	var Walls = load("res://core/walls.gd")
 	ch.maps[0]["tokens"] = [{"name": "Goblin", "art": "goblin", "c": 6, "r": 5, "id": "gob1", "hp": 7, "hp_max": 7, "roster": "x"},
 		{"name": "Lurker", "art": "ghoul", "c": 1, "r": 1, "id": "lurk1", "hp": 22, "hp_max": 22},
-		{"name": "Tamsin Vale", "c": 3, "r": 3, "id": "tam1", "owner": net.my_id(), "hp": 9}]
+		{"name": "Tamsin Vale", "c": 3, "r": 3, "id": "tam1", "owner": net.my_id(), "hp": 9, "npc": "np9"}]
+	ch.maps[0]["npcs"] = [{"id": "np9", "name": "Really a Spy", "who": "the baron's spy", "key": "commoner"}]  # an NPC a player was given to play: still the DM's words
 	ch.maps[0]["walls"] = [Walls.make(Vector2(2, 0), Vector2(2, 3), "secret")]
 	net.combat_log = []
 	net.host(ch, func(): pass)
@@ -152,11 +169,38 @@ func _players_copy(net, ch: Dictionary, dir: String) -> void:
 	net.log_put({"id": "h3", "k": "hit", "from": "Longsword (Tamsin Vale)", "to": "Goblin", "to_id": "gob1", "taken": 5, "type": "slashing", "monster": true, "hp": 2, "hp_max": 7, "how": "18 vs AC 15", "at": 1.0, "new_secret": 3,
 		"rolls": [{"t": "to hit d20 (12) + 6 = 18", "vs": "AC 15"}, {"t": "its save d20 (3) + 1 = 4", "dm": true}]})
 	await _wait(0.8)
+	# What a player wears and holds: told by their device, written when it changes.
+	net.peers[90] = {"tcp": null, "state": "in", "device": "dev-eri", "name": "Phone", "char": "Eri", "out": []}
+	net._host_message(90, {"t": "me", "frame": "", "ds": "", "worn": ["Chain Mail", "Shield", "  ", "Mace"]})
+	net._host_message(90, {"t": "me", "frame": "", "ds": "down", "worn": ["Chain Mail", "Shield", "Mace"]})
+	net._host_message(90, {"t": "me", "frame": "", "ds": "", "worn": ["Chain Mail", "Warhammer"]})
+	net.changed.emit()  # something else at the table: her gear isn't written again
+	net.peers[90].erase("worn")  # just back on a new connection
+	net.changed.emit()
+	net.peers.erase(90)
+	# The house rule off: a player isn't told how hurt a creature is, only how they are themselves.
+	net.house = {"use": "on", "hurt": "off"}
+	net.log_put({"id": "h4", "k": "hit", "from": "Longsword (Tamsin Vale)", "to": "Goblin", "to_id": "gob1", "taken": 1, "type": "slashing", "monster": true, "hp": 1, "hp_max": 7, "at": 2.0})
+	net.log_put({"id": "h5", "k": "hit", "from": "Goblin", "to": "Tamsin Vale", "to_dev": "x", "taken": 3, "type": "piercing", "hp": 2, "hp_max": 31, "at": 3.0})
+	net.house = {}
+	net.log_put({"id": "mk", "k": "mark", "by": "Eri", "dev": "dev-eri", "of": "h4", "about": "Longsword (Tamsin Vale) → Goblin", "text": "take that", "at": 4.0})
+	await _wait(0.3)
 	net.stop()
 	await _wait(0.7)
 	var ev := PH.read(file)
 	var hit: Array = ev.filter(func(e): return e.k == "log" and e.e.id == "h3")
-	eq("a hit in the words the player reads: no HP", hit.size() == 1 and hit[0].w == ["Longsword (Tamsin Vale) → Goblin", "5 slashing"], hit)
+	eq("a hit in the words the player reads: no HP", hit.size() == 1 and hit[0].w == ["Longsword (Tamsin Vale) → Goblin", "5 slashing · Bloodied"] and hit[0].get("hurt") == "Bloodied", hit)
+	eq("this device's own character's gear too", ev.any(func(e): return e.k == "gear" and e.id == net.my_id() and "Mace" in e.worn))
+	var gear := ev.filter(func(e): return e.k == "gear" and e.who == "Eri")
+	eq("what Eri wears, and when it changes; not her coming back", gear.map(func(e): return [e.who, e.worn]) == [["Eri", ["Chain Mail", "Shield", "Mace"]], ["Eri", ["Chain Mail", "Warhammer"]]], gear)
+	eq("read back: what she wears at the end", PH.state_at(ev).worn.get("dev-eri") == ["Chain Mail", "Warhammer"])
+	var line := func(id: String) -> Dictionary: return ev.filter(func(e): return e.k == "log" and e.e.id == id)[0]
+	eq("the house rule off: nothing on how hurt a creature is", not line.call("h4").has("hurt") and not line.call("h4").has("hard") and line.call("h4").w[1] == "1 slashing", line.call("h4"))
+	eq("…a player's own, still in the file", [line.call("h5").get("hurt"), line.call("h5").get("hard")] == ["Barely standing", "light"], line.call("h5"))
+	eq("a heart, with its words and its line", [line.call("mk").e.get("text"), line.call("mk").e.get("of"), line.call("mk").w[0]] == ["take that", "h4", "Eri marked Longsword (Tamsin Vale) → Goblin"], line.call("mk"))
+	eq("no NPCs of the DM's", not ev.any(func(e): return e.k == "npc") and not FileAccess.get_file_as_string(file).contains("spy"))
+	eq("only what's equipped", net.worn_of({"items": [{"name": "Shield", "equipped": true}, {"name": "Rope"}, {"name": "Torch", "equipped": false}, {"name": "Dart", "equipped": true, "quantity": 0}]}) == ["Shield"])
+	ch.maps[0].erase("npcs")
 	eq("its dice without the AC, not the DM's own", hit.size() == 1 and hit[0].e.get("rolls", []) == [{"t": "to hit d20 (12) + 6 = 18"}], hit)
 	eq("and none of its other fields", hit.size() == 1 and not hit[0].e.has("hp") and not hit[0].e.has("how") and not hit[0].e.has("new_secret"), hit)
 	var gob: Array = ev.filter(func(e): return e.k == "tok" and e.tk.id == "gob1")

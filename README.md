@@ -132,6 +132,8 @@ Each file is named once, under what it is mostly for. Each line comes from the f
 **The table and the network**
 - `core/table_net.gd` (6,124 lines): play together in the room: one device hosts a table on the Wi-Fi, the others find it and join. The host is the authority. No internet, no accounts.
 - `core/play_history.gd`: the play history saved as it happens: one file a session, one JSON event a line.
+- `core/hurt.gd`: how hurt somebody looks (Bloodied, Barely standing), and how hard a hit was for their size.
+- `ui/moments.gd`: a heart on a moment, with a few words; `ui/nights.gd`: the saved nights, and Send to your own computer.
 - `core/sfx.gd`: sounds at the table (a natural 20 or 1, your turn, swings, hits, spells).
 - `core/buzz.gd`: the phone's buzz: your turn, you're next, you got hit, roll a save.
 - `ui/table.gd`: the table view for tablets in landscape and wide windows: a big area, and the sheet in a panel (floating, docked left or right, or folded to a rail).

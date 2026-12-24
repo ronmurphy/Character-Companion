@@ -22,6 +22,8 @@ const RULES := [
 			["costly", "Costly ones only", "Only what has a cost, like Revivify's 300 gp diamond, must be in the caster's Gear. Nobody needs a pouch or a focus"]]},
 	{"k": "max_hp", "name": "Max hit points at level-up", "srd": "A new level's hit points are rolled, or the average",
 		"ways": [["on", "On", "Players may take the most their hit die can give, instead of a roll or the average"]]},
+	{"k": "hurt", "name": "How hurt they look", "srd": "Only the DM knows how hurt an enemy is",
+		"ways": [["on", "On", "The History tells everyone: Bloodied at half their hit points or fewer, Barely standing at a tenth or fewer, or with one left. Never an enemy's numbers"]]},
 ]
 
 static func way(r: Dictionary, v: String) -> Array:
