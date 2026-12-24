@@ -24,6 +24,7 @@ var _cure := []
 var _sent := false
 var _card: Control
 var _list: VBoxContainer
+var _foot: VBoxContainer  # the buttons, under the list: in sight on a phone held sideways too
 var _sc: ScrollContainer
 var _w := 0.0
 var _quit_back := true
@@ -78,13 +79,14 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary) -> void:
 		K.center_v(K.L("%d of %d left" % [LayHands.left(ch), int(LayHands.pool(ch).get("max", 0))], t.fn, 13, t.text2))])])
 	head.name = "Grip"
 	_list = K.VB(9)
+	_foot = K.VB(0)
 	_fill()
 	_sc = ScrollContainer.new()
 	_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	K.slim_scrollbar(_sc, t)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sc.add_child(_list)
-	_card = K.P(t.sheet, K.VB(8, [head, _sc]), [16, 12, 16, 14])
+	_card = K.P(t.sheet, K.VB(8, [head, _sc, _foot]), [16, 12, 16, 14])
 	_card.name = "Card"
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	_w = K.pick_width(tree.root.get_visible_rect().size)
@@ -130,9 +132,10 @@ func _offers() -> Array:
 	return LayHands.cures(_ch).filter(func(c): return c in ["Poisoned", LayHands.DISEASE] or k == null or c in k)
 
 func _fill() -> void:
-	for c in _list.get_children():
-		_list.remove_child(c)
-		c.queue_free()
+	for box in [_list, _foot]:
+		for c in box.get_children():
+			box.remove_child(c)
+			c.queue_free()
 	var left := LayHands.left(_ch)
 	_list.add_child(_head("WHO YOU TOUCH"))
 	var who := _flow()
@@ -165,7 +168,7 @@ func _fill() -> void:
 	var why := LayHands.why_not(_ch, _tg())
 	if why != "":
 		_list.add_child(_small(why, t.accent))
-		_list.add_child(_buttons(false, ""))
+		_foot.add_child(_buttons(false, ""))
 		_place.call_deferred()
 		return
 	_list.add_child(_head("HIT POINTS"))
@@ -190,7 +193,7 @@ func _fill() -> void:
 	if str(_tg().kind) == "me" and _n > _missing():
 		line += " You're only missing %d." % _missing()
 	_list.add_child(_small(line))
-	_list.add_child(_buttons(takes > 0, _go_word()))
+	_foot.add_child(_buttons(takes > 0, _go_word()))
 	_place.call_deferred()
 
 func _go_word() -> String:

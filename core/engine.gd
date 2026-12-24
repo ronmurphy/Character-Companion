@@ -303,6 +303,19 @@ static func _passive_edge(ch: Dictionary, x: Ctx, id: String, trouble: String) -
 		out.append({"label": "Disadvantage (%s)" % dis[0], "value": -5})
 	return out
 
+# "Range (20/60)" for a weapon that's shot or thrown; the app aims by it (ui/target_pick.gd attack_reach).
+# One saved without its range (typed in, from a PDF): its kind's own in the free rules, else 20/60, the
+# rule for throwing something not made for it (SRD 5.1 and 5.2, improvised weapons).
+static func range_note(w: Dictionary, year := "2014") -> String:
+	var r := int(U.num(w.get("range")))
+	var far := int(U.num(w.get("longRange")))
+	if r <= 0:
+		var b = load("res://core/srd_items.gd").find(str(w.get("baseType", "")), year).get("weapon")
+		r = int(U.num(b.get("range"))) if b is Dictionary else 0
+		far = int(U.num(b.get("longRange"))) if r > 0 else 60
+		r = r if r > 0 else 20
+	return "Range (%d/%d)" % [r, far] if far > r else "Range (%d)" % r
+
 static func compute(ch: Dictionary) -> Dictionary:
 	var x := Ctx.new()
 	x.mods = active_modifiers(ch)
@@ -778,7 +791,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 		if gwf:
 			notes.append("Great Weapon Fighting (%s)" % ("1s and 2s count as 3" if Edition.is_2024(ch) else "1s and 2s rolled again"))
 		if (U.truthy(w.get("range")) and w.get("attack") == "ranged") or "Thrown" in props:
-			notes.append("Range (%s/%s)" % [U.ns(w.get("range")), U.ns(w.get("longRange"))])
+			notes.append(range_note(w, "2024" if Edition.is_2024(ch) else "2014"))
 		if hands == 2:
 			notes.append("Versatile: two hands (%s; %s in one)" % [w.versatile, str(U.orv(w.get("damage"), ""))])
 		elif hands == 1:

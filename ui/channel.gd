@@ -59,13 +59,14 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary) -> void:
 		K.center_v(K.L("%d of %d left" % [Channel.left(ch), int(Channel.pool(ch).get("max", 0))], t.fn, 13, t.text2))])])
 	head.name = "Grip"
 	_list = K.VB(9)
+	_foot = K.VB(0)
 	_fill()
 	_sc = ScrollContainer.new()
 	_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	K.slim_scrollbar(_sc, t)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sc.add_child(_list)
-	_card = K.P(t.sheet, K.VB(8, [head, _sc]), [16, 12, 16, 14])
+	_card = K.P(t.sheet, K.VB(8, [head, _sc, _foot]), [16, 12, 16, 14])
 	_card.name = "Card"
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	_w = K.pick_width(tree.root.get_visible_rect().size)
@@ -82,9 +83,10 @@ func _place() -> void:
 		K.place_card(self, _card, _sc, _list, _w, "channel")
 
 func _fill() -> void:
-	for c in _list.get_children():
-		_list.remove_child(c)
-		c.queue_free()
+	for box in [_list, _foot]:
+		for c in box.get_children():
+			box.remove_child(c)
+			c.queue_free()
 	var opts := Channel.options(_ch)
 	if opts.size() > 1:
 		var what := _flow()
@@ -154,7 +156,7 @@ func _fill_turn() -> void:
 	if at_table:
 		_list.add_child(_small("If there's one you can't see, or don't know is undead, the DM's screen adds it."))
 	var ids := near.filter(func(x): return not _out.has(x.id)).map(func(x): return x.id)
-	_list.add_child(_go("Turn %d undead" % ids.size() if ids.size() else "Turn undead", true,
+	_foot.add_child(_go("Turn %d undead" % ids.size() if ids.size() else "Turn undead", true,
 		{"do": Channel.TURN, "ids": ids, "out": _out.keys() + far.map(func(x): return x.id)}))
 
 const Edition := preload("res://core/edition.gd")
@@ -210,7 +212,7 @@ func _fill_spark() -> void:
 	_list.add_child(what)
 	var why := "" if _as != "heal" else ("%s is dead: healing can't bring them back." % str(_tg().name) if str(_tg().get("state", "")) == "dead" else "")
 	_list.add_child(_small(why if why != "" else ("They regain that many hit points." if _as == "heal" else "A CON save against your DC %d: half on a success." % Channel.dc(_ch)), t.accent if why != "" else null))
-	_list.add_child(_go("Roll %s" % Channel.spark(_ch).replace("+", " + ").replace("-", " − "), why == "", {"do": Channel.SPARK, "to": _tg(), "as": _as}))
+	_foot.add_child(_go("%s %s" % [str(_as).capitalize(), Channel.spark(_ch).replace("+", " + ").replace("-", " − ")], why == "", {"do": Channel.SPARK, "to": _tg(), "as": _as}))
 
 # ---------- Preserve Life ----------
 
@@ -252,7 +254,7 @@ func _fill_life() -> void:
 			_fill(), "Even")
 		b.add_child(ev)
 		b.move_child(ev, 1)
-	_list.add_child(b)
+	_foot.add_child(b)
 
 func _bump(i: int, d: int, can: bool) -> Control:
 	var c := _chip("+" if d > 0 else "−", false, func():

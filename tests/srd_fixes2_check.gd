@@ -256,6 +256,12 @@ const SH := {"id": "sh1", "name": "Shield", "equipped": true, "armor": {"type": 
 
 func _versatile() -> void:
 	for y in ["2014", "2024"]:
+		# Thrown, and saved without its range (typed in, from a PDF): its kind's own, or an improvised one's.
+		var bare := func(n: String, more := {}): return {"id": "b1", "name": n, "equipped": true, "weapon": {"category": "simple", "attack": "melee", "damage": "1d6", "damageType": "piercing", "properties": ["Thrown"], "baseType": n, "range": null, "longRange": null}.merged(more, true)}
+		for x in [["Javelin", {}, "Range (30/120)", [30, 120]], ["Moon Disc", {}, "Range (20/60)", [20, 60]], ["Moon Disc", {"range": 40.0}, "Range (40)", [40, 40]], ["Spear", {"range": 20, "longRange": 60}, "Range (20/60)", [20, 60]]]:
+			var thr := _attack(_pc(y, "Fighter", 1, {"items": [bare.call(x[0], x[1])]}), x[0])
+			var TP = load("res://ui/target_pick.gd")
+			ok("%s %s %s: %s, and the app aims that far" % [y, x[0], x[1], x[2]], str(thr.notes).contains(x[2]) and not str(thr.notes).contains("null") and [TP.attack_reach(thr), TP.attack_reach_max(thr)] == x[3], thr.notes)
 		var g := _pc(y, "Fighter", 1, {"features": [{"name": "Great Weapon Fighting"}], "items": [LS.duplicate(true), SP.duplicate(true)]})
 		var a := _attack(g, "Longsword")
 		ok("%s GWF, nothing in the other hand: Longsword in two hands, 1d10+3, Great Weapon Fighting" % y,

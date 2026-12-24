@@ -20,6 +20,7 @@ var _sent := false
 var _card: Control
 var _count: Label
 var _list: VBoxContainer
+var _foot: VBoxContainer  # Done, under the list: in sight on a phone held sideways too
 var _sc: ScrollContainer
 var _w := 0.0
 var _quit_back := true
@@ -70,13 +71,14 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, kind: String) -> 
 	var head := K.VB(4, [K.grip(t), K.HB(8, [K.expand(K.L("Weapon Mastery", t.fh, 20, t.accent)), K.center_v(_count)])])
 	head.name = "Grip"
 	_list = K.VB(9)
+	_foot = K.VB(0)
 	_fill()
 	_sc = ScrollContainer.new()
 	_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	K.slim_scrollbar(_sc, t)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sc.add_child(_list)
-	_card = K.P(t.sheet, K.VB(8, [head, _sc]), [16, 12, 16, 14])
+	_card = K.P(t.sheet, K.VB(8, [head, _sc, _foot]), [16, 12, 16, 14])
 	_card.name = "Card"
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	_w = K.pick_width(tree.root.get_visible_rect().size)
@@ -93,9 +95,10 @@ func _place() -> void:
 		K.place_card(self, _card, _sc, _list, _w, "mastery")
 
 func _fill() -> void:
-	for c in _list.get_children():
-		_list.remove_child(c)
-		c.queue_free()
+	for box in [_list, _foot]:
+		for c in box.get_children():
+			box.remove_child(c)
+			c.queue_free()
 	var mine := Mastery.kinds(_ch)
 	var most := Mastery.count(_ch)
 	_count.text = "%d of %d kinds" % [mine.size(), most]
@@ -137,7 +140,7 @@ func _fill() -> void:
 	_list.add_child(_small(said, t.accent if _full else null))
 	var fb := _flow()
 	fb.add_child(_chip("Done", true, _finish, "Done"))
-	_list.add_child(fb)
+	_foot.add_child(fb)
 	_place.call_deferred()
 
 func _touched() -> void:

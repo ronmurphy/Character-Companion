@@ -10,7 +10,7 @@ const Play := preload("res://core/play.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const History := preload("res://core/play_history.gd")
-const ALL_OF_THEM := 108
+const ALL_OF_THEM := 112
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -217,6 +217,15 @@ func _open(ch: Dictionary) -> Array:
 	run.call()
 	return got
 
+# On a phone held sideways the window's own buttons are in sight, whatever the list is scrolled to.
+func _sideways(card: Control, btn: Control) -> bool:
+	var up: Node = btn.get_parent() if btn != null else null
+	while up != null and up != card:
+		if up is ScrollContainer:
+			return false
+		up = up.get_parent()
+	return up == card and card != null and card.get_global_rect().encloses(btn.get_global_rect()) and root.get_visible_rect().encloses(card.get_global_rect())
+
 func _window_side() -> void:
 	var net = Net.get_net(self)
 	var me := cleric(7, "2024", ["Preserve Life"])
@@ -232,6 +241,17 @@ func _window_side() -> void:
 	await _frames()
 	ok("Turn Undead first: the two known undead, not the Baron", _name("Undead_g1") != null and _name("Undead_g3") != null and _name("Undead_g2") == null and _label("Turn 2 undead") != null)
 	ok("…and nothing on the window names him", _label_with("Baron") == null)
+	var was := [root.size, root.content_scale_size]
+	root.size = Vector2i(915, 412)
+	root.content_scale_size = Vector2i(915, 412)
+	for d in ["Do_DivineSpark", "Do_PreserveLife", "Do_TurnUndead"]:
+		tap(_name(d))
+		await _frames()
+		ok("a phone held sideways: %s keeps its buttons in sight" % d, _sideways(_name("Card"), _name("Go")) and _sideways(_name("Card"), _name("Cancel")), [_name("Card").get_global_rect(), _name("Go").get_global_rect()])
+	ok("…and only one pair of them", root.find_children("Go", "", true, false).size() == 1)
+	root.size = was[0]
+	root.content_scale_size = was[1]
+	await _frames()
 	tap(_name("Undead_g3"))
 	await _frames()
 	ok("a tap leaves one out", _label("Turn 1 undead") != null)
@@ -242,7 +262,7 @@ func _window_side() -> void:
 	await _frames()
 	tap(_name("Do_DivineSpark"))
 	await _frames()
-	ok("Divine Spark starts on who you aim at: a foe lights Radiant", _label("Roll 2d8 + 4") != null and got.is_empty() and _name("As_heal") != null)
+	ok("Divine Spark starts on who you aim at: a foe lights Radiant", _label("Radiant 2d8 + 4") != null and got.is_empty() and _name("As_heal") != null)
 	var win: Node = root.get_node("ChannelDivinity")
 	ok("…Radiant", win._as == "radiant" and str(win._tg().id) == "g1", [win._as, win._tg()])
 	tap(_name("Who_0"))

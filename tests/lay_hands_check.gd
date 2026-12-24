@@ -12,7 +12,7 @@ const Bonus := preload("res://core/bonus.gd")
 const Maker := preload("res://core/maker.gd")
 const CombatLog := preload("res://ui/combat_log.gd")
 
-const CHECKS := 63  # all of them: a crash half way isn't "0 failed"
+const CHECKS := 64  # all of them: a crash half way isn't "0 failed"
 const ME := {"kind": "me", "name": "You"}
 
 var failed := 0
@@ -181,6 +181,15 @@ func _tap(host: Node, nm: String) -> bool:
 		c.gui_input.emit(ev)
 	return true
 
+# On a phone held sideways the window's own buttons are in sight, whatever the list is scrolled to.
+func _sideways(card: Control, btn: Control) -> bool:
+	var up: Node = btn.get_parent() if btn != null else null
+	while up != null and up != card:
+		if up is ScrollContainer:
+			return false
+		up = up.get_parent()
+	return up == card and card != null and card.get_global_rect().encloses(btn.get_global_rect()) and root.get_visible_rect().encloses(card.get_global_rect())
+
 func _window() -> void:
 	var net = Net.get_net(self)
 	net.role = ""
@@ -194,6 +203,14 @@ func _window() -> void:
 	var w = root.get_node("LayHands")
 	ok("opens on you, with what you're missing", w._n == 9 and _texts(w).has("Heal 9") and _texts(w).has("25 of 25 left"), _texts(w))
 	ok("Poisoned is offered, a level 5's others aren't", w.find_child("End_Poisoned", true, false) != null and w.find_child("End_Blinded", true, false) == null)
+	var was := [root.size, root.content_scale_size]
+	root.size = Vector2i(915, 412)
+	root.content_scale_size = Vector2i(915, 412)
+	w._fill()
+	await _frames()
+	ok("a phone held sideways: its buttons stay in sight", _sideways(w._card, w.find_child("Go", true, false)) and _sideways(w._card, w.find_child("Cancel", true, false)), w._card.get_global_rect())
+	root.size = was[0]
+	root.content_scale_size = was[1]
 	_tap(w, "End_Poisoned")
 	await _frames()
 	ok("both: 14 points", _texts(w).has("Heal 9, end Poisoned") and _texts(w).has("Takes 14 points: 11 left after."), _texts(w))

@@ -15,7 +15,7 @@ const Themes := preload("res://ui/themes.gd")
 const CombatLog := preload("res://ui/combat_log.gd")
 const HitCard := preload("res://ui/hit_card.gd")
 
-const CHECKS := 92  # all of them: a crash half way isn't "0 failed"
+const CHECKS := 93  # all of them: a crash half way isn't "0 failed"
 
 var failed := 0
 var ran := 0
@@ -466,6 +466,15 @@ func _nick() -> void:
 
 # ---------- its window ----------
 
+# On a phone held sideways the window's own buttons are in sight, whatever the list is scrolled to.
+func _sideways(card: Control, btn: Control) -> bool:
+	var up: Node = btn.get_parent() if btn != null else null
+	while up != null and up != card:
+		if up is ScrollContainer:
+			return false
+		up = up.get_parent()
+	return up == card and card != null and card.get_global_rect().encloses(btn.get_global_rect()) and root.get_visible_rect().encloses(card.get_global_rect())
+
 func _window() -> void:
 	var me := hero("Fighter", 9, [weapon("Longsword", "1d8", "Slashing"), weapon("Maul", "2d6", "Bludgeoning", ["Heavy", "Two-Handed"])])
 	var got := []
@@ -482,6 +491,14 @@ func _window() -> void:
 	ok("swapped for Slow", atk(me, "Maul").mastery == "Slow")
 	tap(w.find_child("More", true, false))
 	await _frames()
+	var was := [root.size, root.content_scale_size]
+	root.size = Vector2i(915, 412)
+	root.content_scale_size = Vector2i(915, 412)
+	w._fill()
+	await _frames()
+	ok("a phone held sideways: Done stays in sight", _sideways(w._card, w.find_child("Done", true, false)), w._card.get_global_rect())
+	root.size = was[0]
+	root.content_scale_size = was[1]
 	for k in ["Rapier", "Whip"]:
 		tap(w.find_child("Kind_" + k, true, false))
 		await _frames()
