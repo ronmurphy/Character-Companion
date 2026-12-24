@@ -2801,6 +2801,15 @@ static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 		su.name = "StandUp"
 		su.tooltip_text = "Take it back" if up else ("Standing up takes half its speed; crawling costs double" if can else "Not enough movement left to stand up")
 		fl.add_child(su)
+	# Whoever it holds comes along, at more feet for each: Let go first, to walk off alone.
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	for h in load("res://core/reminders.gd").holds(net, Fight.entry(net.fight, id)) if net != null and net.in_fight() else []:
+		var lg: Control = mv._chip(K.L("Let go of %s" % str(h.name), t.fb, 12, t.accent), func():
+			mv.let_go(h)
+			redraw.call(), false)
+		lg.name = "LetGo"
+		lg.tooltip_text = "No action. While it holds %s, walking off drags them along%s" % [str(h.name), "" if h.light else ", and each foot costs more"]
+		fl.add_child(lg)
 	var at := str(tk.get("target", ""))
 	var j: int = mv._token_index(at)
 	if j >= 0 and left > 0 and not mv._bench().has(j) and not mv.reaches(tk, mv._tokens()[j], reach_squares(Monsters.of(tk))):
@@ -2809,7 +2818,7 @@ static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 			await walk_to(mv, id, at)
 			redraw.call(), true)
 		go.name = "Move"
-		go.tooltip_text = "%s next to %s, round the walls (%d ft left)" % ["Crawl" if mv.step_cost(tk) > 1 else "Walk", who, left * ft]
+		go.tooltip_text = "%s next to %s, round the walls (%d ft left)" % ["Crawl" if mv.is_prone(tk) else "Walk", who, left * ft]
 		fl.add_child(go)
 	var dash: Control = mv._chip(K.L("Dashed ✓" if dashed else "Dash", t.fb, 12, t.bg.fill2 if dashed else t.accent), func():
 		turn["dash"] = 0 if dashed else 1

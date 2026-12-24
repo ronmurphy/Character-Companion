@@ -2289,7 +2289,7 @@ var _reach_at := -100000
 # On your turn in a fight: the feet you can still move (walking or flying, Dash counted: the
 # turn strip's own count, ui/turn_ui.gd move_left); -1 when it isn't your turn. fresh: the sheet
 # read again now (a move about to be capped), else at most a second old.
-func my_feet_left(fresh := false) -> int:
+func my_feet_left(fresh := false, at := Vector2i(-1, -1)) -> int:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	if net != null and net.role != "" and not net.is_dm() and not net.is_dm_profile(ch) and load("res://core/play.gd").speed_zero(ch) != "":
 		return 0  # Grappled, Restrained, Unconscious… (core/play.gd speed_zero), in a fight or not
@@ -2305,8 +2305,9 @@ func my_feet_left(fresh := false) -> int:
 		_reach_at = Time.get_ticks_msec()
 	if not net.is_my_turn():
 		return net.free_left(_reach_kit)  # the DM's Speed outside a fight (core/table_net.gd pace)
-	# (Prone: as far as it can crawl, two feet for each; core/table_net.gd turn_moved counts them.)
-	return int(load("res://ui/turn_ui.gd").move_left(net.my_turn(), _reach_kit, ch)[0]) / net.step_cost()
+	# (Prone, or dragging someone: as far as it gets at two feet or more for each; core/table_net.gd
+	# turn_moved counts them. at: the square it goes to, for one it can hold on to from there.)
+	return int(load("res://ui/turn_ui.gd").move_left(net.my_turn(), _reach_kit, ch)[0]) / net.step_cost(at)
 
 # The sheet worked out (its speeds and senses), again once a second at most: Fly, Wild Shape or
 # winged boots change it while the map is open (Antigravity's review, 2026-12-14: kept forever, the
@@ -3202,14 +3203,24 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 		# Never past the feet left (the user, 2026-12-10: "i put her 1 block past where i should have
 		# been able to"): the blue squares were only a guide, so a drop farther goes back.
 		var steps := _walk(tk, was, to)
-		var left := my_feet_left(true)
+		var left := my_feet_left(true, to)
 		if steps * MP.feet(current()) > left:
 			tk.c = was.x
 			tk.r = was.y
+			var along: Array = Reminders.drags(netm, netm.my_entry(), to)
+			for h in along:
+				if fog_hides_id(str(h.id)):
+					h.name = "something"
+			if along.size() and steps * MP.feet(current()) <= left * netm.step_cost(to):
+				map_note("That's %d ft away: dragging %s, you can go %d ft." % [steps * MP.feet(current()), Reminders.names(along), left], func():
+					for h in along:
+						Reminders.let_go(netm, h), 6.0, "Let go")
+				_canvas.queue_redraw()
+				return
 			map_note(("That's %d ft away: you can crawl %d ft, or stand up first." % [steps * MP.feet(current()), left]) if left > 0 and netm.step_cost() > 1 else ("That's %d ft away: you have %d ft left this turn." % [steps * MP.feet(current()), left]) if left > 0 else "No movement left this turn.", Callable(), 3.5)
 			_canvas.queue_redraw()
 			return
-		netm.turn_moved(steps, MP.feet(current()))
+		netm.turn_moved(steps, MP.feet(current()), to)
 	elif tk.get("me", false) and netm != null and netm.pace_counts():
 		# The DM's Speed outside a fight (the user, 2026-12-13): never past the feet left, as on a turn.
 		var steps := _walk(tk, was, to)
@@ -3227,7 +3238,7 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 	elif is_turn_of(tk):
 		var w := _walk(tk, was, to)  # around the walls, as its squares count them
 		var steps := w if w >= 0 else Fight.squares_between(was, to)
-		var left := squares_left(tk)
+		var left := squares_left(tk, to)
 		if steps > left:
 			# Never past its blue squares on its turn, as a player's (the user, 2026-12-11: "the dm
 			# can't drag past it"); off its turn the DM moves it freely (a shove, a push, a fix).
@@ -3240,15 +3251,21 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 				map_note("%s is %s: it can't move." % [who, why.to_lower()], Callable(), 3.5)
 				_canvas.queue_redraw()
 				return
-			if step_cost(tk) > 1 and spare_squares(tk) > 0:
+			var along := dragged(tk, to)
+			if along.size() and steps <= spare_squares(tk):
+				map_note("That's %d ft away: dragging %s, %s can go %d ft." % [steps * ft, Reminders.names(along), who, left * ft], func():
+					for h in along:
+						let_go(h), 6.0, "Let go")
+				_canvas.queue_redraw()
+				return
+			if is_prone(tk) and spare_squares(tk) > 0:
 				map_note("That's %d ft away: %s is Prone and can crawl %d ft. Stand up is on its move line." % [steps * ft, who, left * ft], Callable(), 3.5)
 				_canvas.queue_redraw()
 				return
 			map_note(("That's %d ft away: %s has %d ft left this turn (Dash on its card for more)." % [steps * ft, who, left * ft]) if left > 0 else "%s has no movement left this turn." % who, Callable(), 3.5)
 			_canvas.queue_redraw()
 			return
-		monster_turn["extra"] = int(monster_turn.get("extra", 0)) + steps * (step_cost(tk) - 1)
-		monster_turn.moved = int(monster_turn.moved) + steps
+		_walked(tk, steps, to)
 		trail_add(tk)
 	if not on_it.is_empty() and opp.is_empty():
 		map_note("%s and %s are on the same square." % [str(tk.get("name", "It")), str(on_it.get("name", "someone"))], Callable(), 3.0)
@@ -6560,10 +6577,12 @@ func no_move_text(tk: Dictionary) -> String:
 	var why := held_by(tk)
 	return "%s · %s" % [str(tk.get("name", "It")).get_slice(" (", 0), "no movement left" if why == "" else why + ": can't move"]
 
-# Over its squares on its turn: "Kenny · 20 of 30 ft left", "… · crawling" while it's Prone.
+# Over its squares on its turn: "Kenny · 20 of 30 ft left", "… · crawling" while it's Prone, "… · dragging
+# Eri" while it holds her (each costs more: the squares lit are how far it gets).
 func reach_words(tk: Dictionary) -> String:
 	var ft := MP.feet(current())
-	return "%s · %d of %d ft left%s" % [str(tk.get("name", "It")), spare_squares(tk) * ft, allowed_squares(tk) * ft, " · crawling" if step_cost(tk) > 1 else ""]
+	var along := dragged(tk)
+	return "%s · %d of %d ft left%s%s" % [str(tk.get("name", "It")), spare_squares(tk) * ft, allowed_squares(tk) * ft, " · crawling" if is_prone(tk) else "", " · dragging " + Reminders.names(along) if along.size() else ""]
 
 # ---------- reminders (core/reminders.gd; the user's pick D, 2026-12-24) ----------
 
@@ -6612,6 +6631,10 @@ func drag_flash(all: Array) -> void:
 	var now := {}
 	for d in all:
 		now[str(d.id)] = d
+	if monster_turn.has("drag") and not all.any(func(d): return str(d.by_id) == str(monster_turn.get("id", ""))):
+		monster_turn.erase("drag")  # together again: those feet are spent (let_go gives back the ones since)
+	if not Reminders.on():
+		now = {}
 	for id in _drags.keys():
 		if not now.has(id) or not is_instance_valid(_drags[id]):
 			if is_instance_valid(_drags[id]):
@@ -6635,13 +6658,37 @@ func drag_flash(all: Array) -> void:
 					var tk: Dictionary = net.table_token(id)
 					if not tk.is_empty():
 						load("res://ui/hit_card.gd")._put_token(net, tk, was.x, was.y), 6.0)
-		var free := func():
-			Reminders.let_go(net, d)
-			drag_flash(Reminders.dragging(net))
+		var free := func(): let_go(d)
 		var f: Control = load("res://ui/turn_flash.gd").put(self, t, token_spot.bind(id), [{"key": "Grappled", "short": "%s is dragging %s" % [str(d.by), str(d.name)], "col": col}],
 			[["Bring along ›", bring, true], ["Let go", free, false]], func(): return _drags.has(id))
 		f.id = id
 		_drags[id] = f
+
+# Whom it holds and would drag along on its turn (core/reminders.gd drags).
+func dragged(tk: Dictionary, at := Vector2i(-1, -1)) -> Array:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	return Reminders.drags(net, Fight.entry(net.fight, str(tk.get("id", ""))), at) if net != null and net.in_fight() else []
+
+# The DM's Let go (d: core/reminders.gd holds or dragging), with Undo. A monster that has walked off without
+# the one it held gets the feet of dragging it back.
+func let_go(d: Dictionary) -> void:
+	var net = TableNet.running(get_tree())
+	if net == null:
+		return
+	var back := 0
+	if str(monster_turn.get("id", "")) == str(d.by_id) and Reminders.dragging(net).any(func(x): return str(x.id) == str(d.id)):
+		back = int(monster_turn.get("drag", 0))
+	Reminders.let_go(net, d)
+	monster_turn["extra"] = int(monster_turn.get("extra", 0)) - back
+	drag_flash(Reminders.dragging(net))
+	var key = monster_turn.get("key")
+	map_note("%s let go of %s." % [str(d.by), str(d.name)], func():
+		Reminders.hold_again(net, d)
+		if monster_turn.get("key") == key:
+			monster_turn["extra"] = int(monster_turn.get("extra", 0)) + back
+		if is_instance_valid(_canvas):
+			_canvas.queue_redraw(), 6.0)
+	_canvas.queue_redraw()
 
 # Feet a player's Slow takes off it now (2024's Weapon Mastery, core/fight.gd mast_put): 10, however
 # many hits, or 0.
@@ -6661,11 +6708,12 @@ static func speed_feet(sp: String) -> int:
 			ft = maxi(ft, int(m.get_string(1)))
 	return ft
 
-func squares_left(tk: Dictionary) -> int:
-	return spare_squares(tk) / step_cost(tk)
+# at: the square it goes to (step_cost).
+func squares_left(tk: Dictionary, at := Vector2i(-1, -1)) -> int:
+	return spare_squares(tk) / step_cost(tk, at)
 
-# The same as its feet count them: crawling spends two for each square (step_cost), standing up half its
-# speed (stand_up); both are in monster_turn.extra, over the squares it walked (moved).
+# The same as its feet count them: crawling and dragging spend more for each square (step_cost), standing up
+# half its speed (stand_up); all are in monster_turn.extra, over the squares it walked (moved).
 func spare_squares(tk: Dictionary) -> int:
 	return maxi(0, allowed_squares(tk) - (int(monster_turn.get("moved", 0)) + int(monster_turn.get("extra", 0)) if is_turn_of(tk) else 0))
 
@@ -6674,10 +6722,22 @@ func is_prone(tk: Dictionary) -> bool:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	return net != null and net.in_fight() and "Prone" in DmCard._fight_conds(net, str(tk.get("id", "")))
 
-# What a square costs it on its turn: 2 while it crawls ("Every foot of movement while crawling costs 1
-# extra foot", both years).
-func step_cost(tk: Dictionary) -> int:
-	return 2 if is_turn_of(tk) and is_prone(tk) else 1
+# What a square costs it on its turn: more while it crawls or drags someone along (core/reminders.gd
+# step_cost).
+func step_cost(tk: Dictionary, at := Vector2i(-1, -1)) -> int:
+	if not is_turn_of(tk):
+		return 1
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	return Reminders.step_cost(net, Fight.entry(net.fight, str(tk.id)), is_prone(tk), at) if net != null else 1
+
+# It walked that many squares, to at. drag: the squares that dragging cost since they were last together.
+func _walked(tk: Dictionary, steps: int, at: Vector2i) -> void:
+	var cost := step_cost(tk, at)
+	monster_turn["extra"] = int(monster_turn.get("extra", 0)) + steps * (cost - 1)
+	monster_turn.moved = int(monster_turn.moved) + steps
+	var more := steps * (cost - (2 if is_prone(tk) else 1))
+	if more > 0:
+		monster_turn["drag"] = int(monster_turn.get("drag", 0)) + more
 
 # Standing up: half its speed, in feet (rounded down, both years) and in the squares it takes off the turn.
 func stand_feet(tk: Dictionary) -> int:
@@ -6757,8 +6817,12 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 	# Both years: "a creature that you can see": not an invisible one leaving, nor from a blinded one.
 	if "Invisible" in DmCard._fight_conds(net, str(tk.get("id", ""))):
 		return {}
+	# Whoever it holds comes along: they never leave each other's reach (Let go first, to walk off alone).
+	var held: Array = Reminders.holds(net, Fight.entry(net.fight, str(tk.get("id", "")))).map(func(h): return str(h.id))
 	for k in toks.size():
 		var o: Dictionary = toks[k]
+		if str(o.get("id", "")) in held:
+			continue
 		if k == me_i or _bench().has(k) or o.has("of") or (o.has("hp") and int(o.hp) <= 0) or _opp_reacted(net, o) or away.has(str(o.get("id", ""))):
 			continue
 		if "Blinded" in DmCard._fight_conds(net, str(o.get("id", ""))):
@@ -6976,8 +7040,7 @@ func walk_into_reach(i: int, j: int, reach: int, budget := -1) -> Dictionary:
 		tk.r = path[k].y
 		went = k + 1
 		if is_turn_of(tk):
-			monster_turn["extra"] = int(monster_turn.get("extra", 0)) + step_cost(tk) - 1
-			monster_turn.moved = int(monster_turn.moved) + 1  # a step at a time: right while the DM picks at a door
+			_walked(tk, 1, path[k])  # a step at a time: right while the DM picks at a door
 			trail_add(tk)
 		_canvas.queue_redraw()
 		await get_tree().create_timer(0.14).timeout

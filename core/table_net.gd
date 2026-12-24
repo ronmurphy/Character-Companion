@@ -1461,7 +1461,7 @@ func _grapple_tick(now: int) -> void:
 	_drag_watch()
 
 func _drag_watch() -> void:
-	var all: Array = Reminders.dragging(self) if Reminders.on() else []
+	var all: Array = Reminders.dragging(self)
 	for m in get_tree().get_nodes_in_group("cc_maps"):
 		if m.has_method("drag_flash") and m.is_visible_in_tree():
 			m.drag_flash(all)
@@ -4855,10 +4855,12 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					it["rolls"] = [load("res://ui/combat_log.gd").roll("initiative", "d20 (%d) %s %d = %d" % [int(op.d), "+" if b >= 0 else "−", absi(b), int(op.get("total", 0))])]
 				log_put(it)
 		"cond":
-			if e.is_empty() or not (dm_ok or own):
-				return
 			var n := str(op.get("n", ""))
 			var on: bool = op.get("on", false) == true
+			# A player lets go of whoever they hold (core/reminders.gd let_go).
+			var frees: bool = not on and n == "Grappled" and from != "" and str(Fight.entry(fight, str(Reminders.grip(self, e).get("by_id", ""))).get("dev", "")) == from
+			if e.is_empty() or not (dm_ok or own or frees):
+				return
 			var up: bool = Fight._cond_of(e, "Prone").is_empty()
 			# 2024's Sleep, the second failed save: Unconscious is the spell's as the first one's Incapacitated was.
 			if on and Fight.sleeps_on(e, n) and not op.has("wake"):
@@ -4880,7 +4882,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				e.by_spell[n] = {"dev": str(op.by).substr(0, 40), "spell": str(op.get("spell", "")).substr(0, 60)}
 			else:
 				e.by_spell.erase(n)
-			_src_put(e, n, str(op.get("who", "")) if on else "")
+			_src_put(e, n, str(op.get("who", "")) if on else "", int(op.get("gap", 0)))
 			var fell: bool = on and n == "Unconscious" and up and not Fight._cond_of(e, "Prone").is_empty()
 			_fight_log("%s: %s %s%s." % [str(e.name), n + (" and Prone" if fell else ""), "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""])
 			if str(e.get("dev", "")) != "" and str(e.dev) != from:
@@ -5367,7 +5369,7 @@ var _cond_src := {}
 
 # Whose a condition is (core/reminders.gd by): e.src[n] = {id, gap: how far apart they were, for a
 # grapple}. who "": nobody's any more, or nobody said. Whether it changed.
-func _src_put(e: Dictionary, n: String, who: String) -> bool:
+func _src_put(e: Dictionary, n: String, who: String, gap := 0) -> bool:
 	var src: Dictionary = e.src if e.get("src") is Dictionary else {}
 	if not (n in Reminders.FROM) or who == "" or who == str(e.get("id", "")) or Fight.entry(fight, who).is_empty():
 		var had := src.erase(n)
@@ -5381,7 +5383,7 @@ func _src_put(e: Dictionary, n: String, who: String) -> bool:
 		var a := table_token(who)
 		var b := table_token(str(e.get("id", "")))
 		if a.has("c") and b.has("c"):
-			src[n]["gap"] = maxi(1, load("res://ui/target_pick.gd").gap(a, b))
+			src[n]["gap"] = gap if gap > 0 else maxi(1, load("res://ui/target_pick.gd").gap(a, b))
 	e["src"] = src
 	return true
 
@@ -5638,15 +5640,16 @@ func spell_cast(info: Dictionary) -> void:
 		tu["spells"] = []
 	tu.spells.append(info)
 
-# (Prone, each square costs two: crawling, both years.)
-func step_cost() -> int:
-	return 2 if not ch.is_empty() and load("res://core/play.gd").has_condition(ch, "Prone") else 1
+# What a square costs this player: crawling while Prone, and whoever they drag along (core/reminders.gd
+# step_cost). at: the square they go to.
+func step_cost(at := Vector2i(-1, -1)) -> int:
+	return Reminders.step_cost(self, my_entry(), not ch.is_empty() and load("res://core/play.gd").has_condition(ch, "Prone"), at)
 
-func turn_moved(squares: int, feet: int) -> void:
+func turn_moved(squares: int, feet: int, at := Vector2i(-1, -1)) -> void:
 	var tu := my_turn()
 	if tu.is_empty():
 		return
-	tu.moved = int(tu.moved) + squares * feet * step_cost()
+	tu.moved = int(tu.moved) + squares * feet * step_cost(at)
 	turn_changed.emit()
 
 # My token's square on the shared map now, [c, r], or [] (no map: a sheet-only player).

@@ -374,7 +374,9 @@ func _start(net, zoom: bool) -> void:
 		var ml: Array = load("res://ui/turn_ui.gd").move_left(tu, Fight.turn_kit(net.ch, Rules.compute(net.ch)), net.ch)
 		var n: int = int(ml[0]) / net.step_cost() / maxi(1, MP.feet(rec))
 		var mode := str(tu.get("mode", "walk"))
-		text = "%s · %d ft left · tap a lit square" % ["Crawl" if net.step_cost() > 1 else mode.capitalize(), int(ml[0])] if n > 0 else "No movement left this turn"
+		var along: Array = load("res://core/reminders.gd").drags(net, net.my_entry(), Vector2i(-1, -1), load("res://ui/fx/map_shade.gd").hidden_ids(rec, false, load("res://ui/fx/map_shade.gd").darkvision(net.ch)) if net.role != "" and not net.is_dm() else {})
+		var how: String = "Dragging " + load("res://core/reminders.gd").names(along) if along.size() else ("Crawl" if net.step_cost() > 1 else mode.capitalize())
+		text = "%s · %d ft left · tap a lit square" % [how, int(ml[0])] if n > 0 else "No movement left this turn"
 		var walls: Array = Walls.of(rec)  # round the walls and closed doors (core/walls.gd)
 		var gw: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
 		var can: Dictionary = Walls.reach(walls, from, n, int(gw.get("across", 0)), int(gw.get("down", 0))) if walls.size() else {}
@@ -485,7 +487,7 @@ func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 		var gw: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
 		var steps: int = Walls.walk_steps(Walls.of(rec), was, at, int(gw.get("across", 0)), int(gw.get("down", 0)))
 		if net.is_my_turn():
-			net.turn_moved(steps if steps >= 0 else Fight.squares_between(was, at), MP.feet(rec))
+			net.turn_moved(steps if steps >= 0 else Fight.squares_between(was, at), MP.feet(rec), at)
 		else:
 			net.free_moved(steps if steps >= 0 else Fight.squares_between(was, at), MP.feet(rec))  # the DM's Speed
 	net.map_changed.emit()  # this picture and the sheet's map

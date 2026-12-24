@@ -1689,6 +1689,8 @@ func _turn_strip(narrow: bool) -> Control:
 				_dirty = true)
 			rk.name = "RecklessFolded"
 			row.insert(1, rk)
+		for lg in _let_go_chips():
+			row.insert(1, lg)
 		var rf := _reminder_lines(net.my_entry())
 		return _panel(K.HB(10, row) if rf == null else K.VB(6, [K.HB(10, row), rf]), [12, 6, 8, 6])
 	if net.turn_lost():
@@ -1943,6 +1945,8 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 			if left >= half:
 				_stand_up(half))
 		v.add_child(su)
+	for lg in _let_go_chips():
+		v.add_child(lg)
 	var p := K.P({"fill": Color(t.bg.fill, 0.9), "radius": 12, "border": Color("#5a96e6"), "bw": 1.5}, v, [10, 5, 10, 6])
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	# No map on screen (the sheet only): a tap brings the map up to walk your token, which counts the
@@ -1956,6 +1960,20 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 			tu.moved = 0 if int(tu.get("moved", 0)) > 0 else allowed
 			net.turn_changed.emit())
 	return p
+
+# "Let go of Kenny": whoever this player holds, before walking off without them (dragging costs double;
+# core/reminders.gd step_cost). Letting go takes no action.
+func _let_go_chips() -> Array:
+	var out := []
+	for h in Reminders.holds(net, net.my_entry(), _hidden_now()) if net.in_fight() else []:
+		var lg := _chip("Let go of %s" % str(h.name), func():
+			Reminders.let_go(net, h)
+			net.say("cond", "You let go of %s." % str(h.name), 4)
+			_dirty = true, false, 12)
+		lg.name = "LetGo"
+		lg.tooltip_text = "No action. While you hold %s, walking off drags them along%s" % [str(h.name), "" if h.light else ", and each foot costs more"]
+		out.append(lg)
+	return out
 
 # The map, to walk your token on: beside the sheet (a tablet showing Spells) or the pegboard
 # (ui/table_map.gd). False when there's no sheet to open it from.

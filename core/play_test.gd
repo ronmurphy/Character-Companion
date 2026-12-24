@@ -507,7 +507,7 @@ func feet_left(key: String) -> int:
 	if Play.speed_zero(seat.ch) != "":
 		return 0
 	var tu: Dictionary = seat.my_turn()
-	return maxi(0, int(Fight.turn_kit(seat.ch, sheet(key)).walk) * (1 + int(tu.get("dash", 0))) - int(tu.get("moved", 0))) / seat.step_cost()  # crawling: two feet for each
+	return maxi(0, int(Fight.turn_kit(seat.ch, sheet(key)).walk) * (1 + int(tu.get("dash", 0))) - int(tu.get("moved", 0))) / seat.step_cost()  # crawling, or dragging someone: two feet or more for each
 
 func set_auto(key: String, on: bool) -> void:
 	auto[key] = on
@@ -866,7 +866,8 @@ func _stand_up(who: String) -> void:
 	Play.set_condition(seat.ch, "Prone", false)
 	net.fight_op({"op": "cond", "id": str(token(who).get("id", "")), "n": "Prone", "on": false})
 	seat.my_turn().did.append("stood up")
-	seat.turn_moved(1, half)
+	seat.my_turn().moved = int(seat.my_turn().moved) + half  # (not turn_moved: whoever she holds isn't dragged by it)
+	seat.turn_changed.emit()
 	seat._saved()
 
 func _fighter(who: String, key: String) -> void:
@@ -1339,7 +1340,7 @@ func _walk(who: String, path: Array, key: String) -> bool:
 		tk.c = p.x
 		tk.r = p.y
 		went = true
-		seat.turn_moved(1, _feet())
+		seat.turn_moved(1, _feet(), p)
 		mv._canvas.queue_redraw()
 		if not await _wait(STEP, who, key):
 			mv._changed()

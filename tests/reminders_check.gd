@@ -65,7 +65,7 @@ func _run() -> void:
 	var dir: String = OS.get_cmdline_user_args()[0]
 	OS.low_processor_usage_mode = false
 	K.S = 1.0
-	create_timer(100.0).timeout.connect(func():
+	create_timer(45.0).timeout.connect(func():
 		print("FAIL timed out (a script error stopped the check)")
 		quit(2))
 	var img := Image.create(800, 480, false, Image.FORMAT_RGB8)
@@ -269,6 +269,118 @@ func _run() -> void:
 	cond("g1", "Grappled", false)
 	cond("g1", "Prone", false)
 
+	# ---------- 5b. What dragging costs ----------
+	# SRD 5.1: "your speed is halved, unless the creature is two or more sizes smaller than you". SRD 5.2: "every
+	# foot of movement costs it 1 extra foot unless you are Tiny or two or more sizes smaller than it".
+	var mira: Dictionary = net.table_token("p2")
+	net.table_token("p1").merge({"c": 18, "r": 1}, true)
+	mira.merge({"c": 6, "r": 9}, true)
+	gob.merge({"c": 5, "r": 9}, true)
+	var again := func():
+		gob.merge({"c": 5, "r": 9}, true)
+		mira.merge({"c": 6, "r": 9}, true)
+		turn("p2")
+		turn("g1")
+		await frames(2)
+	cond("p2", "Grappled", true, -1, {"who": "g1"})
+	for y in ["2014", "2024"]:
+		gob["ed"] = y
+		await again.call()
+		eq("%s: 30 ft drags her 15" % y, [mv.spare_squares(gob), mv.squares_left(gob)], [6, 3])
+		cond("g1", "Prone")
+		eq("%s: crawling too" % y, mv.step_cost(gob), 4 if y == "2014" else 3)
+		cond("g1", "Prone", false)
+	gob["ed"] = "2014"
+	ok("its label says whom", mv.reach_words(gob).ends_with("30 of 30 ft left · dragging Mira"), mv.reach_words(gob))
+	mira["size"] = "Tiny"
+	eq("two sizes smaller: no extra", mv.squares_left(gob), 6)
+	gob["size"] = "Small"
+	eq("2014, one size smaller: Tiny or not, it costs", mv.squares_left(gob), 3)
+	gob["ed"] = "2024"
+	eq("2024: a Tiny one never does", mv.squares_left(gob), 6)
+	gob["ed"] = "2014"
+	gob.erase("size")
+	mira.erase("size")
+	await again.call()
+	mv._drop(gob, Vector2i(6, 10))
+	eq("round her, still in reach: a plain step", [int(gob.r), mv.spare_squares(gob)], [10, 5])
+	mv._drop(gob, Vector2i(2, 10))
+	eq("dragging 20 ft with 25 left: back", [int(gob.c), mv.spare_squares(gob)], [6, 5])
+	ok("…and why, with Let go", "dragging Mira, Kenny (Bandit) can go 10 ft" in labels(mv._note_node) and "Let go" in labels(mv._note_node), labels(mv._note_node))
+	mv._drop(gob, Vector2i(4, 10))
+	eq("10 ft takes 20, and she gets no opportunity attack: she comes along", [int(gob.c), mv.spare_squares(gob), mv._opp_wait], [4, 1, {}])
+	eq("…she isn't beside it yet", Reminders.dragging(net).size(), 1)
+	var ln: Control = load("res://ui/dm_card.gd").move_line(mv, gob)
+	root.add_child(ln)
+	await frames(1)
+	var lg = ln.find_child("LetGo", true, false)
+	ok("Let go is on its move line", lg != null and "Let go of Mira" in labels(lg), labels(ln))
+	if lg != null:
+		press(lg)
+	ln.queue_free()
+	eq("let go: it walked alone, the extra feet are back", [Fight._cond_of(Fight.entry(net.fight, "p2"), "Grappled").is_empty(), mv.spare_squares(gob), mv.squares_left(gob)], [true, 3, 3])
+	var un = mv._note_node.find_child("NoteUndo", true, false)
+	ok("…with an Undo", un != null)
+	if un != null:
+		press(un)
+	eq("Undo: held as before", [Reminders.grip(net, Fight.entry(net.fight, "p2")), mv.spare_squares(gob)], [{"by_id": "g1", "gap": 1, "log": ""}, 1])
+	net._drag_watch()
+	Reminders.bring(net, Reminders.dragging(net)[0])
+	net._drag_watch()
+	mv.monster_turn["dash"] = 1
+	mv._drop(gob, Vector2i(2, 10))
+	eq("she's brought along; a Dash, and 10 ft more take 20", [int(gob.c), mv.spare_squares(gob)], [2, 3])
+	mv.let_go(Reminders.holds(net, Fight.entry(net.fight, "g1"))[0])
+	eq("let go now: only the feet since she was brought are back", mv.spare_squares(gob), 5)
+	# It walks by itself (Move).
+	net.table_token("p1").merge({"c": 12, "r": 9}, true)
+	await again.call()
+	cond("p2", "Grappled", true, -1, {"who": "g1"})
+	await mv.walk_into_reach(mv._token_index("g1"), mv._token_index("p1"), 1)
+	# (The first step is still beside her: a plain one.)
+	eq("Move: dragging her, 15 ft and no more", [maxi(absi(int(gob.c) - 5), absi(int(gob.r) - 9)), mv.spare_squares(gob)], [3, 1])
+	net.table_token("p1").merge({"c": 18, "r": 1}, true)
+
+	# What ends a monster's hold by itself (both years): it can't act, it's down, or out of reach a turn later.
+	var Hit = load("res://ui/hit_card.gd")
+	var held := func() -> bool: return not Fight._cond_of(Fight.entry(net.fight, "p2"), "Grappled").is_empty()
+	await again.call()
+	Hit.grapple_watch(net)
+	ok("beside her: it holds", held.call())
+	cond("g1", "Stunned")
+	Hit.grapple_watch(net)
+	ok("the holder Stunned: she's free", not held.call())
+	cond("g1", "Stunned", false)
+	cond("p2", "Grappled", true, -1, {"who": "g1"})
+	gob["hp"] = 0
+	Hit.grapple_watch(net)
+	ok("the holder down: free", not held.call())
+	gob["hp"] = 11
+	cond("p2", "Grappled", true, -1, {"who": "g1"})
+	gob["c"] = 1
+	turn("p2")
+	Hit.grapple_watch(net)
+	ok("out of reach as the turn ends: the DM may still bring her", held.call())
+	turn("p1")
+	Hit.grapple_watch(net)
+	ok("…a turn later: free", not held.call())
+
+	# A player lets go of a monster from their own device: only the one who holds it may.
+	gob.merge({"c": 5, "r": 9}, true)
+	cond("g1", "Grappled")
+	net.log_put({"id": "gr2", "k": "grapple", "what": "Grapple", "who": "Mira", "dev": "dev-mira", "to": "Kenny (Bandit)", "to_id": "g1", "won": true, "gap": 1, "rules": "2014", "at": 1.0})
+	net._fight_apply_one("dev-eri", {"op": "cond", "id": "g1", "n": "Grappled", "on": false, "left": -1})
+	ok("Eri can't let go for Mira", not Fight._cond_of(Fight.entry(net.fight, "g1"), "Grappled").is_empty())
+	net._fight_apply_one("dev-mira", {"op": "cond", "id": "g1", "n": "Prone", "on": true, "left": -1})
+	ok("…and Mira can't put anything else on it", Fight._cond_of(Fight.entry(net.fight, "g1"), "Prone").is_empty())
+	net._fight_apply_one("dev-mira", {"op": "cond", "id": "g1", "n": "Grappled", "on": false, "left": -1})
+	ok("Mira lets go", Fight._cond_of(Fight.entry(net.fight, "g1"), "Grappled").is_empty())
+	net.log_put({"id": "gr2", "ended": "Mira let go"})
+	# A spell's hand holds, not its caster.
+	cond("g1", "Grappled", true, -1, {"by": "dev-mira", "spell": "Arcane Hand"})
+	eq("a spell's hold costs its caster nothing", Reminders.holds(net, Fight.entry(net.fight, "p2")), [])
+	cond("g1", "Grappled", false)
+
 	# ---------- 6. The switch ----------
 	Reminders.set_on(false)
 	cond("g1", "Poisoned")
@@ -323,6 +435,28 @@ func _run() -> void:
 	Play.set_condition(ch, "Prone", false)
 	net.turn_moved(1, 5)
 	eq("…up: a foot is a foot", int(net.my_turn().moved), 25)
+	# Holding Kenny: the turn strip's Let go, and what a step costs.
+	net.combat_log = [{"id": "gr3", "k": "grapple", "what": "Grapple", "who": "Holt", "dev": net.my_id(), "to": "Kenny (Bandit)", "to_id": "k", "won": true, "gap": 1, "rules": "2014", "at": 1.0}]
+	net.fight.list[1].conds.append({"n": "Grappled", "left": -1})
+	net.my_turn()["moved"] = 0
+	net.turn_moved(1, 5)
+	eq("dragging Kenny: 5 ft takes 10", int(net.my_turn().moved), 10)
+	pt._folded = false
+	pt.mark_dirty()
+	await frames(4)
+	var plg = pt.find_child("LetGo", true, false)
+	ok("Let go is on the Move tile", plg != null and "Let go of Kenny" in labels(plg), labels(plg))
+	pt._folded = true
+	pt.mark_dirty()
+	await frames(4)
+	plg = pt.find_child("LetGo", true, false)
+	ok("…and on the folded strip", plg != null)
+	net._out = []
+	if plg != null:
+		press(plg)
+	eq("Let go: told to the table, the condition first", net._out.map(func(b): return JSON.parse_string(b.get_string_from_utf8())).map(func(m): return [m.t, m.get("op", {}).get("n", ""), m.get("e", {}).get("ended", "")]), [["fight_op", "Grappled", ""], ["log", "", "Holt let go"]])
+	net.turn_moved(1, 5)
+	eq("…then a foot is a foot again", int(net.my_turn().moved), 15)
 
 	net.role = ""
 	net.fight = {}

@@ -1435,6 +1435,36 @@ static func grapple_watch(net) -> void:
 		if why != "":
 			net.log_put({"id": str(e.id), "ended": why})
 			grapple_cond(net, e, false)
+	# A hold with no line of its own (a monster's, by the DM's word or a failed save) ends the same ways, and
+	# when the monster goes down.
+	var Rem = load("res://core/reminders.gd")
+	var off: Array = Rem.dragging(net).map(func(d): return str(d.id)) if over else []
+	for x in net.fight.get("list", []).duplicate():
+		var g: Dictionary = Rem.grip(net, x)
+		if g.is_empty() or str(g.log) != "":
+			continue
+		var by: Dictionary = Fight.entry(net.fight, str(g.by_id))
+		var tk: Dictionary = net.table_token(str(g.by_id))
+		var who: String = Rem.short_name(str(by.get("name", "whoever held on")))
+		var cant: String = Play.cant_act_of(by.get("conds", []).map(func(c): return str(c.get("n", ""))))
+		var key := "%s<%s" % [str(x.id), str(g.by_id)]
+		var why := ""
+		if by.is_empty():
+			why = "%s is gone" % who
+		elif str(by.get("dev", "")) == "" and tk.has("hp") and int(tk.hp) <= 0:
+			why = "%s is down" % who
+		elif cant != "":
+			why = "%s is %s" % [who, cant.to_lower()]
+		elif over and str(x.id) in off:
+			if _gr_apart.has(key):
+				why = "Out of %s's reach" % who
+			_gr_apart[key] = true
+		elif over:
+			_gr_apart.erase(key)
+		if why != "":
+			_gr_apart.erase(key)
+			net.fight_op({"op": "cond", "id": str(x.id), "n": "Grappled", "on": false, "left": -1})
+			net.say("cond", "%s: %s is free." % [why, Rem.short_name(str(x.get("name", "it")))], 5)
 
 # The line of a grapple the target's side can still be rolled for, else {}.
 static func _grapple_open(net, e: Dictionary) -> Dictionary:
