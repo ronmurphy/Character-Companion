@@ -924,10 +924,16 @@ const NO_REST := "Not during a fight. A short rest takes an hour and a long rest
 # Divinity, Wild Shape, Second Wind, Rage; Duet's paladin and classes checks, 2026-12-17).
 const ONE_ON_SHORT_2024 := ["Channel Divinity", "Wild Shape", "Second Wind", "Rage"]
 
+# Help on a check, given or got outside a fight (core/help_out.gd): that task is long over.
+static func _help_rest(ch: Dictionary) -> void:
+	_state(ch).erase("helped")
+	_state(ch).erase("helping")
+
 # Short rest: pact slots and short-rest uses come back. Returns what items regained.
 static func short_rest(ch: Dictionary) -> Array:
 	_state(ch).erase("healSpent")  # a DM's Undo of a heal from before gives nothing back (core/table_net.gd heal_spent)
 	drop_inspired(ch)  # a bard's die lasts 10 minutes (2014) or an hour (2024): a rest is longer
+	_help_rest(ch)
 	Effects.rest(ch, false)
 	ItemPlay.rest(ch, false)  # what lasts an hour or less, and the switches
 	_rest_conc(ch, false)
@@ -947,6 +953,7 @@ static func short_rest(ch: Dictionary) -> Array:
 static func long_rest(ch: Dictionary) -> Array:
 	_state(ch).erase("healSpent")
 	drop_inspired(ch)  # a bard's die (inspired)
+	_help_rest(ch)
 	Effects.rest(ch, true)
 	ItemPlay.rest(ch, true)
 	ItemSpells.rest(ch)  # once a dawn: back
@@ -2446,9 +2453,13 @@ static func unroll(ch: Dictionary, r: Dictionary) -> void:
 # disadvantage isn't mistaken for the one-roll one (the user, 2026-12-06).
 static func _why(list: Array, mode: String) -> String:
 	var parts := []
-	var lasting := list.filter(func(x): return not x in ["next roll", "asked for"])
+	# An ally's Help and 2024's Vex count for one roll, as the one-roll mode does (they said "while on").
+	var once := list.filter(func(x): return str(x).ends_with("'s Help") or str(x).begins_with("Vex, from"))
+	var lasting := list.filter(func(x): return not x in ["next roll", "asked for"] and not x in once)
 	if lasting.size():
 		parts.append(", ".join(lasting) + " (while on)")
+	if once.size():
+		parts.append(", ".join(once) + " (used up now)")
 	if "asked for" in list:
 		parts.append("this roll's own")
 	if "next roll" in list:

@@ -1980,6 +1980,88 @@ func help_tell(devs: Array, text: String) -> void:
 		if str(d) != "" and str(d) != my_id():
 			_route(str(d), {"t": "helped", "text": text.substr(0, 200)})
 
+# Help on a check outside a fight (core/help_out.gd): this player helps to_dev's. Their device keeps it
+# until a check uses it; one at a time, so the last one helped loses it. rec: {skill, ab, knows}.
+func help_out(to_dev: String, to_name: String, rec: Dictionary) -> void:
+	var HO = load("res://core/help_out.gd")
+	if to_dev == "" or to_dev == my_id() or not HO.at_ease(self):
+		return
+	var was: Dictionary = HO.helping(self, ch)
+	if not was.is_empty() and str(was.dev) != to_dev:
+		_route(str(was.dev), {"t": "help_end"})
+	HO.set_helping(ch, to_dev, to_name.left(40), str(rec.get("skill", "")), str(rec.get("ab", "")))
+	_route(to_dev, {"t": "helped", "text": "", "rec": rec})
+	log_put({"k": "fight", "text": "%s helps %s: advantage on their next %s check." % [char_name(ch), to_name.left(40), HO.what(rec)], "at": Time.get_unix_time_from_system()})
+	_help_seen()
+
+# The helper: not helping after all.
+func help_out_stop() -> void:
+	var HO = load("res://core/help_out.gd")
+	var was: Dictionary = HO.helping(self, ch)
+	HO.stop(ch)
+	if not was.is_empty():
+		_route(str(was.dev), {"t": "help_end"})
+		log_put({"k": "fight", "text": "%s isn't helping %s after all." % [char_name(ch), str(was.name)], "at": Time.get_unix_time_from_system()})
+	_help_seen()
+
+# The one helped: these helpers' Help is used by a check, or not wanted (used false).
+func help_out_done(bys: Array, used := true) -> void:
+	var HO = load("res://core/help_out.gd")
+	for by in bys:
+		if HO.off(ch, str(by)):
+			_route(str(by), {"t": "help_done", "used": used, "name": char_name(ch)})
+	_help_seen()
+
+# This player is in a fight now: Help from before it is over (there it takes the Help action).
+func _help_fight() -> void:
+	if not ch.is_empty() and not my_fight().is_empty() and load("res://core/help_out.gd").clear(ch):
+		_help_seen()
+
+func _help_seen() -> void:
+	_saved()
+	if is_inside_tree():
+		for sh in get_tree().get_nodes_in_group("cc_sheets"):
+			if is_same(sh.ch, ch) if as_dev != "" else sh.ch.get("tester", false) != true:
+				sh.help_seen()
+	changed.emit()
+
+# Another player's Help comes, ends, or was used. Both ends keep it on their own character.
+func _help_out_in(from: String, m: Dictionary) -> void:
+	var HO = load("res://core/help_out.gd")
+	if ch.is_empty() or is_dm_profile(ch) or from == "" or from == my_id():
+		return
+	match str(m.t):
+		"helped":
+			if not HO.at_ease(self):
+				return  # in a fight by now: there it takes the Help action
+			var r: Dictionary = m.rec
+			var who := "An ally"
+			for pl in players():
+				if str(pl.get("id", "")) == from:
+					who = str(pl.get("name", who)).left(40)
+			var rec := {"by": from, "name": who, "skill": str(r.get("skill", "")).left(30)}
+			if str(r.get("ab", "")) in AB_WORD:
+				rec["ab"] = str(r.ab)
+			if r.get("knows") is Array:
+				rec["knows"] = (r.knows as Array).slice(0, 30).map(func(k): return str(k).left(30))
+			if HO.what(rec) == "":
+				return
+			HO.add(ch, rec)
+			say("help", "%s helps you: advantage on your next %s check." % [who, HO.what(rec)], 10.0)
+		"help_end":
+			var had: Array = HO.on_me(self, ch).filter(func(x): return str(x.by) == from)
+			if not HO.off(ch, from):
+				return
+			if had.size():
+				say("help", "%s isn't helping you now." % str(had[0].get("name", "An ally")), 5.0)
+		"help_done":
+			var h: Dictionary = HO.helping(self, ch)
+			if str(h.get("dev", "")) != from:
+				return
+			HO.stop(ch)
+			say("help", ("%s rolled with your Help." if m.get("used", true) == true else "%s doesn't need your Help now.") % str(h.get("name", "Your ally")), 5.0)
+	_help_seen()
+
 func opp_ask(to_dev: String, q: Dictionary) -> void:
 	_route(to_dev, {"t": "opp_ask", "q": q})
 
@@ -2013,7 +2095,7 @@ func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 	var out := {"t": "relayed", "from": from, "m": m}
 	# Hits, heals, the DM's Undo of a hit, a fight's conditions and Help wait too (the review,
 	# 2026-12-17: a phone asleep past 15 s never got the goblin's 7, though the DM's card said Sent).
-	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "buff", "buff_end", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer"]
+	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "help_end", "help_done", "buff", "buff_end", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer"]
 	for id in peers:
 		if peers[id].state == "in" and str(peers[id].device) == to:
 			if waits and peers[id].get("away", false):
@@ -2070,9 +2152,13 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			if from == dm_device():
 				_revive_fix_in(str(m.get("id", "")))
 		"helped":
-			# Another player's Help for this one (help_tell).
-			if in_fight() and not ch.is_empty() and not is_dm_profile(ch):
+			# Another player's Help for this one (help_tell); rec: outside a fight (help_out).
+			if m.get("rec") is Dictionary:
+				_help_out_in(from, m)
+			elif in_fight() and not ch.is_empty() and not is_dm_profile(ch):
 				say("help", str(m.get("text", "")).substr(0, 200), 10.0)
+		"help_end", "help_done":
+			_help_out_in(from, m)
 		"buff_end":
 			var sp_e := str(m.get("spell", "")).substr(0, 60)
 			_turn_saves = _turn_saves.filter(func(h): return not (str(h.get("attack", "")) == sp_e and str(h.get("from_dev", "")) == from))
@@ -4949,6 +5035,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				rec["skill"] = str(op.get("skill", "")).substr(0, 30)
 				if str(op.get("ab", "")) in AB_WORD:
 					rec["ab"] = str(op.ab)  # 2014: a plain ability check for the task
+				if op.get("knows") is Array:
+					rec["knows"] = (op.knows as Array).slice(0, 30).map(func(k): return str(k).left(30))
 			else:
 				rec["for"] = str(op.get("for", "")).left(40)
 			Fight.help_add(fight, id, "help_check" if check else "help", rec)
@@ -5193,6 +5281,7 @@ func _fight_send() -> void:
 		held = []  # no fight runs: none waits
 		_spell_off = {}
 	_free_fight_check()
+	_help_fight()
 	if role == "host":
 		for pid in peers:
 			if peers[pid].state == "in":
@@ -7981,6 +8070,7 @@ func _guest_message(m: Dictionary) -> void:
 			fight = m.get("f", {}) if m.get("f") is Dictionary else {}
 			held = (m.get("held", []) as Array).filter(func(x): return x is Dictionary).slice(0, 500) if m.get("held") is Array and in_fight() else []
 			_free_fight_check()
+			_help_fight()
 			_conds_sent = ""
 			fight_changed.emit()
 			_wait_note()

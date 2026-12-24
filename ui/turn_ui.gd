@@ -17,6 +17,7 @@ const Rules := preload("res://core/engine.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const DiceHand := preload("res://ui/dice_hand.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
+const HelpOut := preload("res://ui/help_out.gd")
 const Themes := preload("res://ui/themes.gd")
 const Portraits := preload("res://core/portraits.gd")
 const DeathSaves := preload("res://ui/death_saves.gd")
@@ -2191,8 +2192,10 @@ func _help_task(al: Dictionary) -> void:
 	abs_.add_theme_constant_override("v_separation", int(6 * K.S))
 	for ab in ["str", "dex", "con", "int", "wis", "cha"]:
 		abs_.add_child(_chip(str(Rules.FULL[ab]).capitalize(), _help_send.bind("check", al, {}, "", ab), false, 14))
+	var sh = _sheet()
+	var lock := HelpOut.lock_line(sh.s if sh != null else {})
 	_popup("Which check is the task?", [K.L("%s's next check for it has advantage: the one the DM calls for." % str(al.get("name", "Their")), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow,
-		K.L("Or a plain ability check (a lock with thieves' tools is Dexterity):", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), abs_], [], false)
+		K.L(lock, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), abs_], [], false)
 
 # Stabilize (both years' free rules; my pick A of mockups/shots/app/stabilize-options.jpg,
 # 2026-12-15): a DC 10 Wisdom (Medicine) check from your sheet with your action (2024: the Help
@@ -2510,7 +2513,7 @@ func _help_send(kind: String, tgt: Dictionary, ally: Dictionary, skill := "", ab
 	if me.is_empty() or not net.in_fight():
 		return
 	var mine := str(me.get("name", "?"))
-	net.fight_op({"op": "help", "kind": kind, "id": str(tgt.get("id", "")), "by": str(me.get("id", "")), "for": str(ally.get("id", "")), "skill": skill, "ab": ab})
+	net.fight_op({"op": "help", "kind": kind, "id": str(tgt.get("id", "")), "by": str(me.get("id", "")), "for": str(ally.get("id", "")), "skill": skill, "ab": ab}.merged(HelpOut.knows(_sheet(), kind == "check" and Bonus.rules(ch) == "2014")))
 	var devs := []
 	var told := ""
 	var said := ""

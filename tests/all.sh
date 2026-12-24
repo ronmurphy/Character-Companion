@@ -72,6 +72,7 @@ CMD[dm_do]="CC_TABLE_PORTS=-19210 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dm_do
 CMD[npc]="$G -s res://tests/npc_check.gd -- \$D"
 CMD[heal_back]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/heal_back_check.gd"
 CMD[help]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/help_check.gd"
+CMD[help_out]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/help_out_check.gd"
 CMD[map_notes]="$G -s res://tests/map_notes_check.gd -- \$D"
 CMD[map_colours]="$G -s res://tests/map_colours_check.gd -- \$D"
 CMD[links]="$G -s res://tests/links_check.gd"

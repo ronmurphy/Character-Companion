@@ -682,7 +682,8 @@ static func set_cond(f: Dictionary, id: String, n: String, on: bool, left := -1,
 # On the ally's entry, "help_check": [{by, name, skill, ab}]: their next check of that kind has
 # advantage. 2024: skill is one of the helper's skill or tool proficiencies; 2014: the task's skill,
 # or ab its ability ("str") for a plain ability check. Neither: no check counts (Codex's review,
-# 2026-12-15: it was any check).
+# 2026-12-15: it was any check). 2014 also knows: the helper's tools, as they can only help with what
+# they could try alone ("trying to open a lock requires proficiency with thieves' tools").
 static func help_add(f: Dictionary, id: String, field: String, rec: Dictionary) -> bool:
 	var e := entry(f, id)
 	if e.is_empty() or not (field in ["help", "help_check"]):
@@ -820,6 +821,8 @@ static func help_checks(e: Dictionary, skill: String, ab := "", tool := "", task
 	for x in e.get("help_check", []) if e.get("help_check") is Array else []:
 		if not (x is Dictionary):
 			continue
+		if tool != "" and x.get("knows") is Array and not (x.knows as Array).any(func(k): return _key(str(k)) == _key(tool)):
+			continue  # 2014: a task with a tool the helper can't use
 		var sk := _key(str(x.get("skill", "")))
 		if (sk != "" and (sk == _key(skill) or sk == _key(tool))) or (str(x.get("ab", "")) != "" and str(x.ab) == ab and (skill == "" or task)):
 			out.append(x)

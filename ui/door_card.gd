@@ -243,9 +243,8 @@ static func act(mv, a, b, c: Dictionary) -> void:
 		var luck := ""  # a halfling's 1 typed and rolled again: what to say
 		# Allies' Help on my next check (core/fight.gd help_checks): one for this check's skill, its
 		# tool, or (2014) its ability: a door is a task.
-		var me_e: Dictionary = net.my_entry() if net != null and net.in_fight() else {}
-		var F = load("res://core/fight.gd")
-		var hc: Dictionary = F.help_got(F.help_checks(me_e, Checks.skill_name(str(c.get("skill", ""))), str(c.get("ability", "")), str(c.get("tool", "")), true), str(me_e.get("id", "")), "check") if not me_e.is_empty() else {}
+		# In a fight or out of one (core/help_out.gd).
+		var hc: Dictionary = load("res://core/help_out.gd").got(net, ch, Checks.skill_name(str(c.get("skill", ""))), str(c.get("ability", "")), str(c.get("tool", "")), true)
 		if RollPad.real_dice():
 			var pb := Checks.player_bonus(ch, c)
 			var adv_why := ", ".join(([str(pb.adv)] if str(pb.adv) != "" else []) + ([str(hc.name)] if not hc.is_empty() else []) + (pb.more.adv as Array).map(func(x): return str(x)))
@@ -261,8 +260,11 @@ static func act(mv, a, b, c: Dictionary) -> void:
 		r = Checks.roll_player(ch, c, dcn, d20, str(hc.get("name", "")))
 		if luck != "":
 			r.line = luck
-		for by in hc.get("bys", []):
-			net.fight_op({"op": "help_used", "id": str(me_e.get("id", "")), "kind": "check", "by": str(by)})
+		if hc.get("out", false) == true:
+			net.help_out_done(hc.bys)
+		else:
+			for by in hc.get("bys", []):
+				net.fight_op({"op": "help_used", "id": str(hc.id), "kind": "check", "by": str(by)})
 		if not r.ok:
 			does = ""
 	var fight: bool = net != null and net.is_my_turn() and Checks.cost_said(c) != ""

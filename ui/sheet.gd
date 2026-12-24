@@ -60,6 +60,7 @@ const HpPad := preload("res://ui/hp_pad.gd")
 const HpPool := preload("res://core/hp_pool.gd")
 const WildShape := preload("res://ui/wild_shape.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
+const HelpOut := preload("res://ui/help_out.gd")
 const DiceHand := preload("res://ui/dice_hand.gd")
 const DicePic := preload("res://ui/dice_pic.gd")
 const DiceLooks := preload("res://core/dice_looks.gd")
@@ -419,6 +420,9 @@ func status_list() -> Array:
 	var sd := Steed.of(ch)
 	if not sd.is_empty():
 		out.append({"key": "effect", "name": "Your steed: %s%s" % [str(sd.get("name", "")), " (riding)" if Steed.riding(ch) else ""], "col": hit_col(), "info": steed_info})
+	# Another player's Help on my next check, out of a fight (core/help_out.gd).
+	for h in HelpOut.Core.on_me(_table(), ch):
+		out.append({"key": "Help", "name": "%s's Help: %s" % [str(h.get("name", "?")), HelpOut.Core.what(h)], "col": COND_BLUE, "info": HelpOut.info.bind(self, h)})
 	# Dodge: until your next turn (core/table_net.gd dodging; the DM's card rolls with disadvantage).
 	var netd = _table()
 	if netd != null and netd.dodging():
@@ -540,6 +544,12 @@ func _status_saved() -> void:
 		_fill_status(_status_flow)
 	_redraw_rings()
 	play_changed.emit()
+
+# Help on a check came, ended or was used (core/table_net.gd _help_seen): the Status row follows, and
+# nothing open on the sheet closes, as a sheet made again would.
+func help_seen() -> void:
+	if is_inside_tree():
+		_status_saved()
 
 # A one-roll advantage or disadvantage was used up by a roll.
 func _roll_spent() -> void:
@@ -2189,29 +2199,29 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 		(r[3] as Array).append(["Reckless Attack: off this turn (not kept on the turn bar)", t.text2])
 	return ["To hit: " + r[0], r[1], r[2], r[3], r[4]]
 
-# Allies' Help on my next check, {bys, name, id, kind} or {}: in a fight, on my entry; a skill's
+# Allies' Help on my next check, {bys, name, id, kind} or {}: in a fight, on my entry; out of one, on
+# my character (core/help_out.gd); a skill's
 # Help counts for that skill's check only, which its title starts with ("Athletics check",
 # "Athletics: shove", "Stealth"); 2014's ability Help for a check of that ability (ab).
 func _help_check(kind: String, title: String, ab := "") -> Dictionary:
 	if kind != "check" or not is_inside_tree():
 		return {}
 	var net = _table()
-	if net == null or not net.in_fight():
-		return {}
-	var me: Dictionary = net.my_entry()
-	if me.is_empty():
+	if net == null:
 		return {}
 	var skill := ""
 	for sk in s.get("skills", []):
 		if sk is Dictionary and title.begins_with(str(sk.get("name", "-"))):
 			skill = str(sk.name)
-	var F = load("res://core/fight.gd")
-	return F.help_got(F.help_checks(me, skill, ab), str(me.get("id", "")), "check")
+	return load("res://core/help_out.gd").got(net, ch, skill, ab)
 
 # Allies' Help, used by the roll it counted for: gone for everyone (core/table_net.gd help_used).
 func _help_spent(h: Dictionary) -> void:
 	var net = _table()
 	if h.is_empty() or net == null:
+		return
+	if h.get("out", false) == true:
+		net.help_out_done(h.bys)
 		return
 	var field := "help_check" if str(h.get("kind", "")) == "check" else "help"
 	for by in h.get("bys", []):
@@ -6670,6 +6680,7 @@ func _roll_text(expr: String) -> Array:
 # columns. Every number is a d20 button that rolls the check; the name shows the breakdown.
 func _page_skills(page: VBoxContainer) -> void:
 	page.add_child(_passive_chips())
+	page.add_child(HelpOut.new().setup(self))  # Help someone, or who helps me (at a table, no fight)
 	var pro := []
 	var rest := []
 	for sk in s.skills:
