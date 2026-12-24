@@ -47,7 +47,9 @@ func _look() -> void:
 	var mine: Array = Core.on_me(net, sh.ch)
 	var to: Dictionary = Core.helping(net, sh.ch)
 	var can: bool = not to.is_empty() or (net != null and not net.is_dm_profile(sh.ch) and others(net).size() > 0)
-	var now := JSON.stringify([mine, to, can])
+	# Their device answers within a moment. One that doesn't (asleep, or an older build) hasn't got it.
+	var late: bool = not to.is_empty() and to.get("got", false) != true and Time.get_unix_time_from_system() - float(to.get("at", 0)) > 6.0
+	var now := JSON.stringify([mine, to, can, late])
 	if now == _was:
 		return
 	_was = now
@@ -65,8 +67,10 @@ func _look() -> void:
 	if not to.is_empty():
 		var stop: Control = sh._small_btn("Stop", func(): sh._table().help_out_stop())
 		stop.name = "HelpStop"
+		if to.get("got", false) != true and not late:
+			get_tree().create_timer(6.5).timeout.connect(_look)
 		add_child(K.P(t.chip, K.HB(8, [K.center_v(K.glyph("Help", t.accent, 20)),
-			K.expand(K.L("You're helping %s: %s." % [str(to.get("name", "?")), Core.what(to)], t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})), K.center_v(stop)]), [12, 6, 8, 6]))
+			K.expand(K.L("You're helping %s: %s." % [str(to.get("name", "?")), Core.what(to)] + (" Their app hasn't answered: tell them." if late else ""), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})), K.center_v(stop)]), [12, 6, 8, 6]))
 	elif can:
 		var b: Control = sh._toggle("Help someone ›", false, t.accent, who.bind(sh), "Help")
 		b.name = "HelpSomeone"

@@ -2143,7 +2143,8 @@ func help_out(to_dev: String, to_name: String, rec: Dictionary) -> void:
 		_route(str(was.dev), {"t": "help_end"})
 	HO.set_helping(ch, to_dev, to_name.left(40), str(rec.get("skill", "")), str(rec.get("ab", "")))
 	_route(to_dev, {"t": "helped", "text": "", "rec": rec})
-	log_put({"k": "fight", "text": "%s helps %s: advantage on their next %s check." % [char_name(ch), to_name.left(40), HO.what(rec)], "at": Time.get_unix_time_from_system()})
+	_help_over(my_id())
+	log_put({"k": "fight", "text": "%s helps %s: advantage on their next %s check." % [char_name(ch), to_name.left(40), HO.what(rec)], "at": Time.get_unix_time_from_system(), "help": {"by": my_id(), "to": to_dev}})
 	_help_seen()
 
 # The helper: not helping after all.
@@ -2153,6 +2154,7 @@ func help_out_stop() -> void:
 	HO.stop(ch)
 	if not was.is_empty():
 		_route(str(was.dev), {"t": "help_end"})
+		_help_over(my_id())
 		log_put({"k": "fight", "text": "%s isn't helping %s after all." % [char_name(ch), str(was.name)], "at": Time.get_unix_time_from_system()})
 	_help_seen()
 
@@ -2162,7 +2164,26 @@ func help_out_done(bys: Array, used := true) -> void:
 	for by in bys:
 		if HO.off(ch, str(by)):
 			_route(str(by), {"t": "help_done", "used": used, "name": char_name(ch)})
+			_help_over(str(by))
 	_help_seen()
+
+# Its line in the History has no Undo from now on: used, stopped, or the helper helps someone else.
+func _help_over(by: String) -> void:
+	for i in range(combat_log.size() - 1, -1, -1):
+		var e = combat_log[i]
+		if e is Dictionary and e.get("help") is Dictionary and str(e.help.get("by", "")) == by:
+			if e.get("help_over", false) != true:
+				log_put({"id": str(e.id), "help_over": true})
+			return
+
+# The DM: no Help on this one (their Undo on its line in the History). Both players hear it.
+func help_out_refuse(id: String) -> void:
+	var e := log_entry(id)
+	if not is_dm() or not (e.get("help") is Dictionary) or e.get("undone", false):
+		return
+	_route(str(e.help.get("to", "")), {"t": "help_end", "by": str(e.help.get("by", ""))})
+	_route(str(e.help.get("by", "")), {"t": "help_done", "used": false, "to": str(e.help.get("to", ""))})
+	log_put({"id": id, "undone": true, "help_over": true})
 
 # This player is in a fight now: Help from before it is over (there it takes the Help action).
 func _help_fight() -> void:
@@ -2199,15 +2220,30 @@ func _help_out_in(from: String, m: Dictionary) -> void:
 			if HO.what(rec) == "":
 				return
 			HO.add(ch, rec)
+			_route(from, {"t": "help_got"})
 			say("help", "%s helps you: advantage on your next %s check." % [who, HO.what(rec)], 10.0)
+		"help_got":
+			# Their device has it (an older build never says so: the helper's row tells them).
+			var hg: Dictionary = HO.helping(self, ch)
+			if str(hg.get("dev", "")) != from:
+				return
+			hg["got"] = true
 		"help_end":
-			var had: Array = HO.on_me(self, ch).filter(func(x): return str(x.by) == from)
-			if not HO.off(ch, from):
+			# by: the DM says so of that helper.
+			var says_dm: bool = from == dm_device() and str(m.get("by", "")) != ""
+			var helper: String = str(m.by) if says_dm else from
+			var had: Array = HO.on_me(self, ch).filter(func(x): return str(x.by) == helper)
+			if not HO.off(ch, helper):
 				return
 			if had.size():
-				say("help", "%s isn't helping you now." % str(had[0].get("name", "An ally")), 5.0)
+				say("help", ("The DM says %s can't help you with this one." if says_dm else "%s isn't helping you now.") % str(had[0].get("name", "An ally")), 5.0)
 		"help_done":
 			var h: Dictionary = HO.helping(self, ch)
+			if from == dm_device() and str(m.get("to", "")) != "" and str(h.get("dev", "")) == str(m.to):
+				HO.stop(ch)
+				say("help", "The DM says you can't help %s with this one." % str(h.get("name", "them")), 8.0)
+				_help_seen()
+				return
 			if str(h.get("dev", "")) != from:
 				return
 			HO.stop(ch)
@@ -2247,7 +2283,7 @@ func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 	var out := {"t": "relayed", "from": from, "m": m}
 	# Hits, heals, the DM's Undo of a hit, a fight's conditions and Help wait too (the review,
 	# 2026-12-17: a phone asleep past 15 s never got the goblin's 7, though the DM's card said Sent).
-	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "help_end", "help_done", "buff", "buff_end", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer"]
+	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "help_end", "help_done", "help_got", "buff", "buff_end", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer"]
 	for id in peers:
 		if peers[id].state == "in" and str(peers[id].device) == to:
 			if waits and peers[id].get("away", false):
@@ -2309,7 +2345,7 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				_help_out_in(from, m)
 			elif in_fight() and not ch.is_empty() and not is_dm_profile(ch):
 				say("help", str(m.get("text", "")).substr(0, 200), 10.0)
-		"help_end", "help_done":
+		"help_end", "help_done", "help_got":
 			_help_out_in(from, m)
 		"buff_end":
 			var sp_e := str(m.get("spell", "")).substr(0, 60)

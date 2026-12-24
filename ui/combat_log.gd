@@ -281,6 +281,8 @@ static func words(e: Dictionary, t: Dictionary, dm := false) -> Array:
 			if dm and e.has("hp") and e.has("hp_max"):
 				title += ": HP %d/%d" % [int(e.hp), int(e.hp_max)]
 			sub = "the fight · undone by the DM" if e.get("undone", false) else "the fight"
+			if e.get("help") is Dictionary:
+				sub = "Help · the DM said no" if e.get("undone", false) else "Help, outside a fight"
 			col = t.text2
 		"later":
 			# A spell whose damage isn't rolled at the cast (ui/sheet.gd _cast), or that damage rolled
@@ -412,6 +414,11 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 	# A player brought back from the dead (core/table_net.gd fix_revive): the DM can take it back.
 	elif dm and e.get("revive", false) and str(e.get("to_dev", "")) != "" and not e.get("undone", false) and net.last_revive(str(e.to_dev)) == str(e.id):
 		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): net.fix_revive(str(e.id)))))
+	# Help on a check outside a fight, not used yet: the DM can say no (core/table_net.gd help_out_refuse).
+	elif dm and e.get("help") is Dictionary and e.get("help_over", false) != true and Time.get_unix_time_from_system() - float(e.get("at", 0)) < 3600.0:
+		var no: Control = mv._chip(K.L("No Help", t.fb, 12, t.text), func(): net.help_out_refuse(str(e.id)))
+		no.name = "NoHelp"
+		row.add_child(K.center_v(no))
 	# A door a check (or a lock) changed: the DM puts it back as it was (their final say).
 	elif dm and str(e.get("k", "")) == "check" and e.get("was") is Dictionary and not e.get("undone", false):
 		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): undo_door(mv, net, e))))

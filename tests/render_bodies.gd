@@ -1,7 +1,7 @@
 # Pictures of dead enemies (core/bodies.gd): the skull, the loot bag and its card, the turn order's line,
 # End fight, the View menu, Rewards; flat or in 3D.
 # godot-offscreen.sh 1465x915 env HOME=/tmp/x … CC_TABLE_PORTS=-19320 CC_TABLE_CFG=/tmp/x/t.cfg CC_AGENT_FILES=/tmp/x/af godot --path . -s res://tests/render_bodies.gd -- OUT_DIR WHAT[,WHAT…] [theme] [WxH] [2d|iso|orbit] [phone]
-# WHAT: skull, bag, card, end, view, rewards, player (a phone's map)
+# WHAT: skull, bag, card, end, view, rewards, history (Help's line)
 extends SceneTree
 
 const Check := preload("res://tests/bodies_check.gd")
@@ -51,6 +51,9 @@ func _run() -> void:
 				tu._end_fight()
 			"view":
 				mv._view_pop()
+			"history":  # Help outside a fight, with the DM's No Help
+				net.log_put({"k": "fight", "text": "Holt helps Mira: advantage on their next Stealth check.", "at": Time.get_unix_time_from_system(), "help": {"by": "dev-ho", "to": "dev-mi"}})
+				load("res://ui/combat_log.gd").toggle(mv)
 			"rewards":
 				tu._fate_pick = {str(net.fight.get("id", "")): {"bc": "fled"}}
 				tu._end_fight()

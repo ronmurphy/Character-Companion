@@ -18,9 +18,20 @@ class Dev extends "res://core/table_net.gd":
 	func players() -> Array:
 		return [{"id": "dev-holt", "name": "Holt"}, {"id": "dev-eri", "name": "Eri"}, {"id": "dev-kas", "name": "Kas"}, {"id": "dev-dm", "name": "Gabe", "dm": true}]
 
+# As much of the map as a line of the History needs.
+class MapStub extends Control:
+	var t := {}
+	func _chip(l: Control, fn: Callable, _on := false) -> Control:
+		var p := PanelContainer.new()
+		p.add_child(l)
+		K.on_tap(p, fn)
+		return p
+	func monster_pic(_art: String) -> Texture2D:
+		return null
+
 var failed := 0
 var ran := 0
-const RUNS := 56
+const RUNS := 65
 
 func ok(name: String, cond: bool, got = null) -> void:
 	ran += 1
@@ -124,6 +135,48 @@ func _devices() -> void:
 	kas.help_out_done(["dev-holt"], false)
 	pass_on(kas, [holt])
 	ok("2. Drop it: the helper hears", HO.helping(holt, holt.ch).is_empty() and str(holt.alert.get("text", "")) == "Kas doesn't need your Help now.", holt.alert)
+	# Eri's device answers that it has it; an older build doesn't, and the helper's row says so.
+	holt.help_out("dev-eri", "Eri", {"skill": "Athletics", "ab": ""})
+	ok("2b. not answered yet", HO.helping(holt, holt.ch).get("got", false) == false)
+	pass_on(holt, [eri])
+	pass_on(eri, [holt])
+	ok("2b. Eri's device has it, and Holt's knows", HO.helping(holt, holt.ch).get("got", false) == true, holt.ch.state)
+	# The DM says no, from the line in their History.
+	var gabe := dev("dev-dm", {"id": "dm", "kind": "dm", "state": {}})
+	for d in [holt, eri, kas, gabe]:
+		d._dm = "dev-dm"
+	var line: Dictionary = holt.combat_log.filter(func(e): return e.has("help"))[-1]
+	gabe.log_put(line.duplicate(true))
+	kas.combat_log.append(line.duplicate(true))
+	kas.help_out_refuse(str(line.id))
+	kas._combat_in("dev-holt", {"t": "help_end", "by": "dev-eri"})
+	eri._combat_in("dev-kas", {"t": "help_end", "by": "dev-holt"})
+	holt._combat_in("dev-kas", {"t": "help_done", "used": false, "to": "dev-eri"})
+	ok("2b. another player can't say it for the DM", kas.sent.is_empty() and HO.on_me(eri, eri.ch).size() == 1 and not HO.helping(holt, holt.ch).is_empty(), [kas.sent, eri.ch.state, holt.ch.state])
+	var stub := MapStub.new()
+	stub.t = load("res://ui/themes.gd").get_theme("obsidian")
+	root.add_child(stub)
+	var CombatLog = load("res://ui/combat_log.gd")
+	var has := func(e: Dictionary, dm: bool) -> bool:
+		var rw: Control = CombatLog._row(stub, e, gabe, dm)
+		var got: bool = rw.find_child("NoHelp", true, false) != null
+		rw.free()
+		return got
+	ok("2b. No Help on its line: the DM's History only, while it's unused and fresh", has.call(line, true) and not has.call(line, false) and not has.call(line.merged({"help_over": true}), true) and not has.call(line.merged({"at": 1.0}, true), true))
+	stub.queue_free()
+	gabe.help_out_refuse(str(line.id))
+	pass_on(gabe, [holt, eri])
+	ok("2b. No Help: gone from both", HO.on_me(eri, eri.ch).is_empty() and HO.helping(holt, holt.ch).is_empty(), [eri.ch.state, holt.ch.state])
+	ok("2b. …and both are told who said so", str(eri.alert.get("text", "")) == "The DM says Holt can't help you with this one." and str(holt.alert.get("text", "")) == "The DM says you can't help Eri with this one.", [eri.alert, holt.alert])
+	ok("2b. …the line says it, once", gabe.log_entry(str(line.id)).get("undone", false) and gabe.log_entry(str(line.id)).get("help_over", false), gabe.log_entry(str(line.id)))
+	# Used: nothing left for the DM to refuse.
+	eri.combat_log.clear()
+	holt.help_out("dev-eri", "Eri", {"skill": "Stealth", "ab": ""})
+	eri.log_put((holt.combat_log[-1] as Dictionary).duplicate(true))
+	pass_on(holt, [eri])
+	eri.help_out_done(["dev-holt"])
+	ok("2b. used: the line's button goes", eri.combat_log[-1].get("help_over", false) == true, eri.combat_log[-1])
+	pass_on(eri, [holt])
 	# What another device sends is checked.
 	eri._combat_in("dev-holt", {"t": "helped", "text": "", "rec": {"skill": "", "ab": "luck"}})
 	ok("3. a Help for nothing isn't kept", HO.on_me(eri, eri.ch).is_empty(), eri.ch.state)
@@ -132,6 +185,7 @@ func _devices() -> void:
 	kas._combat_in("dev-eri", {"t": "help_done"})
 	eri._combat_in("dev-kas", {"t": "help_end"})
 	ok("3. someone else's end doesn't take Holt's", HO.on_me(eri, eri.ch).size() == 1)
+	eri.sent = []
 	eri.help_out("dev-eri", "Eri", {"skill": "Stealth", "ab": ""})
 	ok("3. nobody helps themselves", HO.helping(eri, eri.ch).is_empty() and eri.sent.is_empty())
 	eri.ch.state.erase("helped")
@@ -230,6 +284,10 @@ func _screen() -> void:
 	await frames(6)
 	ok("7. it goes to Eri", net.sent.size() == 1 and net.sent[0][0] == "dev-eri" and net.sent[0][1].rec == {"skill": "Athletics", "ab": ""}, net.sent)
 	ok("7. the row says who I'm helping", words(sh).contains("You're helping Eri: Athletics.") and sh.find_child("HelpSomeone", true, false) == null, words(sh))
+	ch.state.helping["at"] = Time.get_unix_time_from_system() - 10.0
+	net.changed.emit()
+	await frames()
+	ok("7. …no answer in a few seconds: it says so", words(sh).contains("Their app hasn't answered: tell them."), words(sh))
 	press(sh, "HelpStop")
 	await frames(6)
 	ok("7. Stop: Help someone is back", sh.find_child("HelpSomeone", true, false) != null and net.sent.size() == 2 and str(net.sent[1][1].t) == "help_end", net.sent)
@@ -265,7 +323,7 @@ func _screen() -> void:
 	var b: Array = await sh._d20("check", "dex", 5, "Stealth check")
 	ok("8. the Stealth check has it, by name", str(b[4]) == "adv" and str(b[3][0][0]).ends_with("From Eri's Help (used up now)"), b)
 	await frames()
-	ok("8. …used: gone here, and Eri hears", HO.on_me(net, ch).is_empty() and net.sent.size() == 1 and net.sent[0][0] == "dev-eri" and str(net.sent[0][1].t) == "help_done" and not words(sh).contains("Eri helps you"), [net.sent, words(sh)])
+	ok("8. …used: gone here, and Eri hears", HO.on_me(net, ch).is_empty() and net.sent.size() == 2 and str(net.sent[0][1].t) == "help_got" and net.sent[1][0] == "dev-eri" and str(net.sent[1][1].t) == "help_done" and not words(sh).contains("Eri helps you"), [net.sent, words(sh)])
 	var c: Array = await sh._d20("check", "dex", 5, "Stealth check")
 	ok("8. the next one is plain", str(c[4]) == "", c)
 	# Its card: on the next roll, whatever it is (a tool's check the sheet has no button for).
