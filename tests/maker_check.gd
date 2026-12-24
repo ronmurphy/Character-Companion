@@ -1,6 +1,8 @@
 # Our own character creator without a screen (core/maker.gd): every class with every species, both years,
 # makes a whole character; the numbers of some against the free rules, worked out by hand; the four
 # example characters; levels up and back down. godot --headless --path . -s res://tests/maker_check.gd
+# All of it takes minutes, so tests/all.sh runs it as eight parts side by side: "-- K N" does every Nth of
+# the long lists, from the Kth; the first also does what is only there once. With no numbers: everything.
 extends SceneTree
 const U := preload("res://core/util.gd")
 const Maker := preload("res://core/maker.gd")
@@ -12,6 +14,14 @@ const Bonus := preload("res://core/bonus.gd")
 const Play := preload("res://core/play.gd")
 
 var fails := 0
+var part := 0
+var parts := 1
+var _nth := 0  # how far down the long list being done
+
+# The next of a long list: whether it's this part's.
+func _mine() -> bool:
+	_nth += 1
+	return (_nth - 1) % parts == part
 
 func ok(what: String, good: bool, got = null) -> void:
 	if not good:
@@ -47,7 +57,29 @@ func _wearing(ch: Dictionary, armor: String, shield: bool, strength: int) -> Dic
 	return ch
 
 func _initialize() -> void:
-	# --- everyone with everything: whole, nothing unknown, no place left open at level 1 ---
+	var a := OS.get_cmdline_user_args()
+	if a.size() == 2:
+		part = int(a[0])
+		parts = int(a[1])
+	ok("a part there is", part >= 0 and part < parts, a)
+	var every := "for k in %s; do CMD[maker_$k]=" % " ".join(range(parts).map(func(i): return str(i)))
+	ok("tests/all.sh runs every part", parts == 1 or FileAccess.get_file_as_string("res://tests/all.sh").contains(every), every)
+	_everyone()
+	if part == 0:
+		_by_hand()
+		_choices()
+	_every_level()
+	_back_down()
+	print("maker: ", "all passed" if fails == 0 else "%d failed" % fails)
+	quit(1 if fails else 0)
+
+# How many of `all` things are this part's.
+func _share(all: int) -> int:
+	return range(all).filter(func(i): return i % parts == part).size()
+
+# --- everyone with everything: whole, nothing unknown, no place left open at level 1 ---
+func _everyone() -> void:
+	_nth = 0
 	var n := 0
 	for y in ["2014", "2024"]:
 		ok(y + ": 12 classes, 9 species", Maker.classes(y).size() == 12 and Maker.species(y).size() == 9)
@@ -57,6 +89,8 @@ func _initialize() -> void:
 					var nm: String = it[0] if it is Array else it
 					ok("%s %s: %s is an item the app has" % [y, cn, nm], not Items.find(nm, y).is_empty())
 			for sp in Maker.species(y):
+				if not _mine():
+					continue
 				var ch: Dictionary = JSON.parse_string(JSON.stringify(Maker.make({"year": y, "class": cn, "species": sp.name})))
 				var s := Rules.compute(ch)
 				var who := "%s %s %s" % [y, sp.name, cn]
@@ -77,9 +111,10 @@ func _initialize() -> void:
 				var langs: Array = s.proficiencies.languages
 				ok(who + ": languages", langs.size() >= 2 and "Common" in langs, langs)
 				ok(who + ": every feature has its words", ch.features.all(func(f): return str(f.description).strip_edges() != ""), ch.features.filter(func(f): return str(f.description).strip_edges() == "").map(func(f): return f.name))
-	ok("216 characters made", n == 216, n)
+	ok("216 characters made, over all the parts", _nth == 216 and n == _share(216), [_nth, n])
 
-	# --- the numbers, by hand ---
+# --- the numbers, by hand ---
+func _by_hand() -> void:
 	# 2014 Half-Orc Barbarian: 15+2 STR, 13 DEX, 14+1 CON (the standard array where SRD 5.2 puts it).
 	var ch := Maker.make({"class": "Barbarian", "species": "Half-Orc", "name": "Brakka"})
 	var s := Rules.compute(ch)
@@ -166,11 +201,17 @@ func _initialize() -> void:
 	ch = Maker.make({"year": "2024", "class": "Cleric", "level": 3})
 	ok("2024 life cleric 3: Bless and Cure Wounds always ready, places filled again", ["Bless", "Cure Wounds"].all(func(sn): return ch.spells.any(func(x): return x.name == sn and x.alwaysPrepared)) and SpellList.open(ch, Rules.compute(ch)).is_empty(), SpellList.open(ch, Rules.compute(ch)))
 
-	# --- no spell place left open at any level (2026-12-22: the picks stopped at 3rd-level spells, so a
-	# 2014 cleric was a spell short from level 2 and a wizard 27 short at 20) ---
+# --- no spell place left open at any level (2026-12-22: the picks stopped at 3rd-level spells, so a
+# 2014 cleric was a spell short from level 2 and a wizard 27 short at 20) ---
+func _every_level() -> void:
+	_nth = 0
+	var n := 0
 	for y in ["2014", "2024"]:
 		for cn in Maker.classes(y):
 			for lv in range(1, 21):
+				if not _mine():
+					continue
+				n += 1
 				var h := Maker.make({"year": y, "class": cn, "level": lv})
 				var left := SpellList.open(h, Rules.compute(h))
 				ok("%s %s %d: every spell place filled" % [y, cn, lv], left.is_empty(), left)
@@ -178,8 +219,13 @@ func _initialize() -> void:
 				for x in h.spells:
 					ok("%s %s %d: %s once" % [y, cn, lv, x.name], not once.has(x.name))
 					once[x.name] = true
+	ok("480 characters, over all the parts", _nth == 480 and n == _share(480), [_nth, n])
+
+# --- what comes with the levels, some worked out by hand ---
+func _choices() -> void:
+	var s: Dictionary
 	# A feat's Magic Missile isn't picked again: a Sage sorcerer still gets its 10 at level 6.
-	ch = Maker.make({"year": "2024", "class": "Sorcerer", "species": "Tiefling", "background": "Sage", "level": 6})
+	var ch := Maker.make({"year": "2024", "class": "Sorcerer", "species": "Tiefling", "background": "Sage", "level": 6})
 	ok("2024 Sage sorcerer 6: 10 prepared", SpellList.caster(ch, "Sorcerer").spells == [10, 10], SpellList.caster(ch, "Sorcerer").spells)
 
 	# --- the spells a class gives by itself (SRD 5.2), always ready ---
@@ -273,9 +319,15 @@ func _initialize() -> void:
 	s = Rules.compute(Maker.make({"year": "2024", "class": "Rogue"}))
 	ok("Thieves' Tools, with its apostrophe", "Thieves' Tools" in s.proficiencies.tools, s.proficiencies.tools)
 
-	# --- every class to 20 and back to 1 ---
+# --- every class to 20 and back to 1 ---
+func _back_down() -> void:
+	_nth = 0
+	var n := 0
 	for y in ["2014", "2024"]:
 		for cn in Maker.classes(y):
+			if not _mine():
+				continue
+			n += 1
 			var one := Maker.make({"year": y, "class": cn, "id": "x"})
 			var top := Maker.make({"year": y, "class": cn, "level": 20, "id": "x"})
 			var ts := Rules.compute(top)
@@ -292,5 +344,4 @@ func _initialize() -> void:
 				[a.hitPoints.max, b.hitPoints.max, a.armorClass.total, b.armorClass.total, a.speeds, b.speeds])
 			ok("%s %s: back at 1, the same uses and features" % [y, cn], _names(one.resources) == _names(top.resources) and one.resources.map(func(r): return [int(r.max), r.reset]) == top.resources.map(func(r): return [int(r.max), r.reset]) and _names(one.features) == _names(top.features),
 				[one.resources.map(func(r): return [r.name, r.max, r.reset]), top.resources.map(func(r): return [r.name, r.max, r.reset])])
-	print("maker: ", "all passed" if fails == 0 else "%d failed" % fails)
-	quit(1 if fails else 0)
+	ok("24 classes, over all the parts", _nth == 24 and n == _share(24), [_nth, n])

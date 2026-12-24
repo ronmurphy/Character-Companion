@@ -130,7 +130,7 @@ CMD[revive]="$G -s res://tests/revive_check.gd -- \$D"
 CMD[smite]="$G -s res://tests/smite_check.gd"
 CMD[conc]="CC_TABLE_PORTS=-19230 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/conc_check.gd -- \$D"
 CMD[srd_fixes]="$G -s res://tests/srd_fixes_check.gd"
-CMD[maker]="$G -s res://tests/maker_check.gd"
+for k in 0 1 2 3 4 5 6 7; do CMD[maker_$k]="$G -s res://tests/maker_check.gd -- $k 8"; done  # all of them: every class at every level
 CMD[steer]="$G -s res://tests/steer_check.gd"
 CMD[make_quick]="$G -s res://tests/make_quick_check.gd"
 CMD[tool_picks]="$G -s res://tests/tool_picks_check.gd"
@@ -208,6 +208,14 @@ pick=()
 for k in "${!CMD[@]}"; do
 	if [ $# -eq 0 ]; then pick+=("$k"); else for w in "$@"; do [[ "$k" == *"$w"* ]] && pick+=("$k") && break; done; fi
 done
+
+# The longest first, so that none of them is left running alone at the end.
+first=()
+rest=()
+for k in "${pick[@]}"; do
+	case "$k" in two_device|make_book|species_op|multiclass|maker_*) first+=("$k") ;; *) rest+=("$k") ;; esac
+done
+pick=("${first[@]}" "${rest[@]}")
 
 # Why a check can't run here, or "".
 why_skip() {

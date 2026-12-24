@@ -856,7 +856,9 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 136 checks now (the `CMD[...]` lines of `tests/all.sh`).
+  status (section 12). There are 165 checks now (the `CMD[...]` lines of `tests/all.sh`;
+  `maker` is eight of them, parts of one long check: a new part goes in its `for` line), and a run takes
+  under two minutes on the owner's laptop. The longest start first: a slow new one goes in that list.
   A script error in a check's log fails it too: it ends the function it's in, so the rest never runs
   and "0 failed" says nothing (2026-12-22).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about
@@ -872,7 +874,7 @@ art or code). They should replace the plain roll message while keeping the same 
   `~/.local/share/godot/app_userdata/Character Companion/characters/`) or D&D Beyond's JSON.
   `tests/test_char.gd` reads either. With it, all but 9 of the checks run. The other 9 test the
   owner's character's own features and numbers, or D&D Beyond's PDFs, and say "skip" with the
-  reason. Without any character, 73 run. (Counted from the `NEED` lists in `all.sh`.)
+  reason. Without any character, 140 run. (Counted from the `NEED` lists in `all.sh`.)
 - **What you need:** `godot` (4.8) on the PATH, and bash (Linux, macOS, or Git Bash or WSL on
   Windows). In a fresh copy, run `godot --headless --path . --import` once first, so the fonts
   and pictures are imported.
