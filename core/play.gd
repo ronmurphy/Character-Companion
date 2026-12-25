@@ -1915,6 +1915,31 @@ static func roll(expr: String) -> Dictionary:
 # Use an item: spends `charges` charges (items with charges) or one of it (consumables), and
 # rolls what it does. heal_me: a healing roll is added to the character's hit points.
 # Returns {ok, title, text, total} for the roll message; ok false when nothing was left.
+# One of a Healer's Kit's ten uses (one that came without a count gets it). Two in one row: when the one in hand is
+# empty, the next, whole. The uses left in the one in hand; -1 with none left at all.
+static func kit_spend(it: Dictionary, n := 1) -> int:
+	if not (it.get("charges") is Dictionary) or int(U.num(it.charges.get("max"))) <= 0:
+		it["charges"] = {"max": SRDItems.KIT_USES, "used": 0, "reset": "other"}
+	var c: Dictionary = it.charges
+	var most := int(U.num(c.max))
+	var used := int(U.num(c.get("used")))
+	var more := int(U.num(it.get("quantity", 1))) - 1
+	if used >= most:
+		if more < 1:
+			return -1
+		used = 0
+		more -= 1
+	used = mini(most, used + n)
+	if used >= most and more > 0:
+		used = 0
+		more -= 1
+	c["used"] = used
+	it["quantity"] = more + 1
+	return most - used
+
+static func is_kit(it: Dictionary) -> bool:
+	return str(it.get("name", "")).strip_edges().to_lower().begins_with("healer's kit")
+
 static func use_item(ch: Dictionary, id: String, charges := 1, heal_me := false) -> Dictionary:
 	var it = item(ch, id)
 	if not (it is Dictionary):
@@ -1926,10 +1951,13 @@ static func use_item(ch: Dictionary, id: String, charges := 1, heal_me := false)
 		return {"ok": false, "title": nm, "text": heal_blocked(ch)}
 	if c is Dictionary and U.num(c.get("max")) > 0:
 		var left := int(U.num(c.max)) - int(U.num(c.get("used")))
-		charges = clampi(charges, 1, left)
-		if left <= 0:
+		if left <= 0 and not (is_kit(it) and int(U.num(it.get("quantity", 1))) > 1):
 			return {"ok": false, "title": nm, "text": "No charges left."}
-		c["used"] = int(U.num(c.get("used"))) + charges
+		charges = clampi(charges, 1, maxi(1, left))
+		if is_kit(it):
+			kit_spend(it, charges)
+		else:
+			c["used"] = int(U.num(c.get("used"))) + charges
 	else:
 		if int(U.num(it.get("quantity"))) <= 0:
 			return {"ok": false, "title": nm, "text": "None left."}
@@ -2154,6 +2182,28 @@ static func hold_also(ch: Dictionary, name: String, spell: String, from: String)
 	var l: Array = [h] + (h.get("more", []) if h.get("more") is Array else [])
 	if not l.any(func(x): return str(x.get("spell", "")) == spell and str(x.get("from", "")) == from):
 		h["more"] = (l.slice(1) + [{"spell": spell, "from": from}]).slice(0, 8)
+
+# What holds a condition this character has: [{spell, from}], spell "" when no spell does.
+static func holds(ch: Dictionary, name: String) -> Array:
+	var held = _state(ch).get("heldConds")
+	if not (held is Dictionary) or not (held.get(name) is Dictionary):
+		return [{"spell": "", "from": ""}]
+	var h: Dictionary = held[name]
+	return [{"spell": h.get("spell", ""), "from": h.get("from", "")}] + (h.more if h.get("more") is Array else [])
+
+# These hold it now (an Undo took one away: core/table_net.gd _cond_less): one with no spell keeps it on
+# whatever the spells do.
+static func holds_put(ch: Dictionary, name: String, l: Array) -> void:
+	var st := _state(ch)
+	if st.get("heldConds") is Dictionary:
+		st.heldConds.erase(name)
+		if st.heldConds.is_empty():
+			st.erase("heldConds")
+	if l.is_empty() or l.any(func(x): return str(x.spell) == ""):
+		return
+	hold_cond(ch, name, str(l[0].spell), str(l[0].from))
+	for x in l.slice(1):
+		hold_also(ch, name, str(x.spell), str(x.from))
 
 static func free_held(ch: Dictionary, spell: String, from: String) -> Array:
 	var held = _state(ch).get("heldConds")

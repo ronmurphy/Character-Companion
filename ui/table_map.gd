@@ -335,7 +335,7 @@ func _on_tap(at: Vector2i, tk: Dictionary) -> void:
 		net.say("walls", "A wall or a closed door is in the way.", 3)
 	if not go:
 		return
-	if net.act_block("move") != "":
+	if net.move_why(from, at, MP.feet(net.host_rec())) != "":
 		# Someone else's turn, or the DM's Freeze: no move, the banner says why (the turn lock, the
 		# user's pick A, 2026-12-12; it was "Move anyway?").
 		net.say("turn", net.act_block("move"), 3.0)
@@ -484,7 +484,7 @@ func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 		net.move_mine(file, at.x, at.y)
 	var jp: Dictionary = net.jump_now()
 	if not jp.is_empty() and Fight.squares_between(was, at) * MP.feet(rec) <= int(jp.ft):
-		net.jump_done()  # a teleport: no feet spent
+		net.jump_done(true)  # a teleport: no feet spent
 	elif net.is_my_turn() or net.pace_counts():
 		var gw: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
 		var steps: int = Walls.walk_steps(Walls.of(rec), was, at, int(gw.get("across", 0)), int(gw.get("down", 0)))

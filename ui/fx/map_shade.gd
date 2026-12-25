@@ -268,6 +268,30 @@ static func door_seen(shade, w: Dictionary) -> bool:
 	var m := (a + b) / 2.0
 	return shade.sees(m + nrm * 0.35) or shade.sees(m - nrm * 0.35)
 
+static func _cut(w: Dictionary, a: Vector2, b: Vector2) -> Dictionary:
+	return w.merged({"a": [a.x, a.y], "b": [b.x, b.y]}, true)
+
+# The parts of these walls a player sees a side of, for an area being placed (core/area.gd walled): one drawn cut off
+# by a wall under the fog or in the dark gave a hidden room away (a review, 2026-12-25). shade null, the DM's, or a map
+# with nothing hidden: the walls as they are.
+static func seen_part(walls: Array, shade) -> Array:
+	if shade == null or shade.dm or not shade.visible:
+		return walls
+	var out := []
+	for w in walls:
+		var a: Vector2 = Walls.a_of(w)
+		var b: Vector2 = Walls.b_of(w)
+		var n := maxi(1, ceili(a.distance_to(b) * 2.0))
+		var from_n := -1
+		for i in n + 1:
+			var seen: bool = i < n and door_seen(shade, _cut(w, a.lerp(b, float(i) / n), a.lerp(b, float(i + 1) / n)))
+			if seen and from_n < 0:
+				from_n = i
+			elif not seen and from_n >= 0:
+				out.append(w if from_n == 0 and i == n else _cut(w, a.lerp(b, float(from_n) / n), a.lerp(b, float(i) / n)))
+				from_n = -1
+	return out
+
 static func draw_doors(c: CanvasItem, walls: Array, px: Callable, gold: Color, shade = null) -> void:
 	var lw := maxf(1.5, 2.0 * K.S)
 	for w in walls:

@@ -106,3 +106,7 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **Holy Water on a creature that's neither fiend nor undead:** it does nothing. The DM's card says why, the players read
   only "no effect". A creature the DM gave no type takes the damage.
 - **Equipment packs:** a pack comes as its container and its things, and weighs in all what the book gives the pack.
+- **A readied spell, both years:** "you cast it as normal but hold its energy", so it counts as cast on the turn you readied it: the
+  one-spell rules look at that turn, not at the one it goes off in.
+- **An area placed near a wall the player can't see:** the shape is drawn as if the wall weren't there, so it doesn't give a hidden room
+  away. Who's in it still goes by the real walls.

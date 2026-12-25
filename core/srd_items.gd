@@ -203,7 +203,7 @@ const GEAR := [
 	["Saddle, riding", 25, "10 gp", ""], ["String (10 feet)", 0, "1 sp", ""], ["Map", 0, "1 gp", "+5 to Survival to find your way there"],
 ]
 
-# The poisons (SRD 5.1; SRD 5.2 has only the basic one): [name, cost, how it's taken, the rules' text].
+# 2014's poisons (SRD 5.1, pages 204-205): [name, cost, how it's taken, the rules' text].
 const POISONS := [
 	["Assassin's Blood", "150 gp", "ingested", "A creature subjected to this poison must make a DC 10 Constitution saving throw. On a failed save, it takes 6 (1d12) poison damage and is poisoned for 24 hours. On a successful save, the creature takes half damage and isn't poisoned.\n\nIngested. A creature must swallow an entire dose of ingested poison to suffer its effects. The dose can be delivered in food or a liquid. You may decide that a partial dose has a reduced effect, such as allowing advantage on the saving throw or dealing only half damage on a failed save."],
 	["Burnt Othur Fumes", "500 gp", "inhaled", "A creature subjected to this poison must succeed on a DC 13 Constitution saving throw or take 10 (3d6) poison damage, and must repeat the saving throw at the start of each of its turns. On each successive failed save, the character takes 3 (1d6) poison damage. After three successful saves, the poison ends.\n\nInhaled. These poisons are powders or gases that take effect when inhaled. Blowing the powder or releasing the gas subjects creatures in a 5-foot cube to its effect. The resulting cloud dissipates immediately afterward. Holding one's breath is ineffective against inhaled poisons, as they affect nasal membranes, tear ducts, and other parts of the body."],
@@ -219,6 +219,31 @@ const POISONS := [
 	["Torpor", "600 gp", "ingested", "A creature subjected to this poison must succeed on a DC 15 Constitution saving throw or become poisoned for 4d6 hours. The poisoned creature is incapacitated.\n\nIngested. A creature must swallow an entire dose of ingested poison to suffer its effects. The dose can be delivered in food or a liquid. You may decide that a partial dose has a reduced effect, such as allowing advantage on the saving throw or dealing only half damage on a failed save."],
 	["Truth Serum", "150 gp", "ingested", "A creature subjected to this poison must succeed on a DC 11 Constitution saving throw or become poisoned for 1 hour. The poisoned creature can't knowingly speak a lie, as if under the effect of a zone of truth spell.\n\nIngested. A creature must swallow an entire dose of ingested poison to suffer its effects. The dose can be delivered in food or a liquid. You may decide that a partial dose has a reduced effect, such as allowing advantage on the saving throw or dealing only half damage on a failed save."],
 	["Wyvern Poison", "1,200 gp", "injury", "This poison must be harvested from a dead or incapacitated wyvern. A creature subjected to this poison must make a DC 15 Constitution saving throw, taking 24 (7d6) poison damage on a failed save, or half as much damage on a successful one.\n\nInjury. Injury poison can be applied to weapons, ammunition, trap components, and other objects that deal piercing or slashing damage and remains potent until delivered through a wound or washed off. A creature that takes piercing or slashing damage from an object coated with the poison is exposed to its effects."],
+]
+
+# 2024's poisons (SRD 5.2.1, pages 197-198): its own numbers, and Spider's Sting for Drow Poison. How each
+# kind is taken goes under its text.
+const POISON_HOW_2024 := {
+	"contact": "Contact. Contact poison can be smeared on an object and remains potent until it is touched or washed off. A creature that touches contact poison with exposed skin suffers its effects.",
+	"ingested": "Ingested. A creature must swallow an entire dose of ingested poison to suffer its effects. The dose can be delivered in food or a liquid. You may decide that a partial dose has a reduced effect, such as allowing Advantage on the saving throw or dealing only half as much damage on a failed save.",
+	"inhaled": "Inhaled. Poisonous powders and gases take effect when inhaled. Blowing the powder or releasing the gas subjects creatures in a 5-foot Cube to its effect. The resulting cloud dissipates immediately afterward. Holding one's breath is ineffective against inhaled poisons, as they affect nasal membranes, tear ducts, and other parts of the body.",
+	"injury": "Injury. Injury poison can be applied as a Bonus Action to a weapon, a piece of ammunition, or similar object. The poison remains potent until delivered through a wound or washed off. A creature that takes Piercing or Slashing damage from an object coated with the poison is exposed to its effects.",
+}
+const POISONS_2024 := [
+	["Assassin's Blood", "150 gp", "ingested", "A creature subjected to Assassin's Blood makes a DC 10 Constitution saving throw. On a failed save, the creature takes 6 (1d12) Poison damage and has the Poisoned condition for 24 hours. On a successful save, the creature takes half as much damage only."],
+	["Burnt Othur Fumes", "500 gp", "inhaled", "A creature subjected to Burnt Othur Fumes must succeed on a DC 13 Constitution saving throw or take 10 (3d6) Poison damage, and it must repeat the save at the start of each of its turns. On each successive failed save, the creature takes 3 (1d6) Poison damage. After three successful saves, the poison ends."],
+	["Crawler Mucus", "200 gp", "contact", "A creature subjected to Crawler Mucus must succeed on a DC 13 Constitution saving throw or have the Poisoned condition for 1 minute. The creature also has the Paralyzed condition while Poisoned in this way. The creature repeats the save at the end of each of its turns, ending the effect on itself on a success."],
+	["Essence of Ether", "300 gp", "inhaled", "A creature subjected to Essence of Ether must succeed on a DC 15 Constitution saving throw or have the Poisoned condition for 8 hours. The creature also has the Unconscious condition while Poisoned in this way. The creature wakes up if it takes damage or if another creature takes an action to shake it awake."],
+	["Malice", "250 gp", "inhaled", "A creature subjected to Malice must succeed on a DC 15 Constitution saving throw or have the Poisoned condition for 1 hour. The creature also has the Blinded condition while Poisoned in this way."],
+	["Midnight Tears", "1,500 gp", "ingested", "A creature that ingests Midnight Tears suffers no effect until the stroke of midnight. Any effect that ends the Poisoned condition neutralizes this poison. If the poison hasn't been neutralized before midnight, the creature makes a DC 17 Constitution saving throw, taking 31 (9d6) Poison damage on a failed save or half as much damage on a successful one."],
+	["Oil of Taggit", "400 gp", "contact", "A creature subjected to Oil of Taggit must succeed on a DC 13 Constitution saving throw or have the Poisoned condition for 24 hours. The creature also has the Unconscious condition while Poisoned in this way. It wakes up if it takes damage."],
+	["Pale Tincture", "250 gp", "ingested", "A creature subjected to Pale Tincture must succeed on a DC 16 Constitution saving throw or take 3 (1d6) Poison damage and have the Poisoned condition. The Poisoned creature repeats the save every 24 hours, taking 3 (1d6) Poison damage on a failed save. The damage the poison deals can't be healed by any means while the creature remains Poisoned. After seven successful saves against the poison, the creature is no longer Poisoned."],
+	["Purple Worm Poison", "2,000 gp", "injury", "A creature subjected to Purple Worm Poison makes a DC 21 Constitution saving throw, taking 35 (10d6) Poison damage on a failed save or half as much damage on a successful one."],
+	["Serpent Venom", "200 gp", "injury", "A creature subjected to Serpent Venom must succeed on a DC 11 Constitution saving throw, taking 10 (3d6) Poison damage on a failed save or half as much damage on a successful one."],
+	["Spider's Sting", "200 gp", "injury", "A creature subjected to Spider's Sting must succeed on a DC 13 Constitution saving throw or have the Poisoned condition for 1 hour. If the creature fails the save by 5 or more, the creature also has the Unconscious condition while Poisoned in this way. The creature wakes up if it takes damage or if another creature takes an action to shake it awake."],
+	["Torpor", "600 gp", "ingested", "A creature subjected to Torpor poison must succeed on a DC 15 Constitution saving throw or have the Poisoned condition for 4d6 hours. The creature's Speed is halved while the creature is Poisoned in this way."],
+	["Truth Serum", "150 gp", "ingested", "A creature subjected to Truth Serum must succeed on a DC 11 Constitution saving throw or have the Poisoned condition for 1 hour. The Poisoned creature can't knowingly communicate a lie."],
+	["Wyvern Poison", "1,200 gp", "injury", "A creature subjected to Wyvern Poison makes a DC 14 Constitution saving throw, taking 24 (7d6) Poison damage on a failed save or half as much damage on a successful one."],
 ]
 
 # The equipment packs, as one item with what's in it in its text (as D&D Beyond has them), each
@@ -425,8 +450,9 @@ static func all(year := "2014") -> Array:
 		out.append({"name": g[0], "weight": float(g[1]), "type": "Gear", "line": " · ".join(bits), "isContainer": box, "contentsWeight": 1.0})
 		if g[0] == "Healer's Kit":  # its ten uses, counted; no rest brings them back
 			out[-1].merge({"charges": KIT_USES, "reset": "other"})
-	for pz in POISONS if year == "2014" else []:
-		out.append({"name": pz[0], "weight": 0.0, "type": "Poison", "line": "poison (%s) · %s" % [pz[2], pz[1]], "description": str(pz[3])})
+	for pz in POISONS if year == "2014" else POISONS_2024:
+		out.append({"name": pz[0], "weight": 0.0, "type": "Poison", "line": "poison (%s) · %s" % [pz[2], pz[1]],
+			"description": str(pz[3]) + ("\n\n" + str(POISON_HOW_2024[pz[2]]) if year == "2024" else "")})
 	for pk in PACKS:
 		var row: Array = PACKS[pk].get(year, PACKS[pk]["2014"])
 		out.append({"name": pk, "weight": float(row[1]), "type": "Gear", "line": "equipment pack · %s lb · %s" % [_lb(row[1]), row[0]],

@@ -626,7 +626,7 @@ func _draw_swings() -> void:
 
 # The area spell's shape, as the map sideways draws it (ui/area_place.gd draw_on): orange, see-through.
 func _draw_area() -> void:
-	var a := _walled()
+	var a := _walled(MapShade.seen_part.bind(_shade))  # drawn by the walls this player sees; area_ids has them all
 	if a.is_empty():
 		return
 	var to := func(q: Vector2) -> Vector2: return _off + (g0 + q * sq) * _scale
@@ -691,8 +691,8 @@ func area_now() -> Dictionary:
 	return {"shape": "sphere", "size": size, "at": aim}
 
 # The same, stopped by the map's walls (as ui/area_place.gd _walled): who's in it, and what's coloured.
-func _walled() -> Dictionary:
-	return Area.walled(area_now(), _stops, sq_feet, null if me_tok.is_empty() else _mid_of(me_tok), area_spec.get("from_self", false) == true, area_spec.get("round", false) == true)
+func _walled(known := Callable()) -> Dictionary:
+	return Area.walled(area_now(), _stops, sq_feet, null if me_tok.is_empty() else _mid_of(me_tok), area_spec.get("from_self", false) == true, area_spec.get("round", false) == true, known)
 
 # How far the area is from you, in feet (-1: no area, or no token of yours).
 func area_away_ft() -> int:

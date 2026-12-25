@@ -381,8 +381,8 @@ func _initialize() -> void:
 	Play.set_attuned(ch, hid, true)
 	eq("SRD magic: Amulet of Health makes CON 19 once attuned", int(Rules.compute(ch).abilities.con.score), 19)
 	Play.remove_item(ch, hid)
-	eq("SRD: a sheet sees only its own year's (no Musket for 2014, no Malice for 2024)", "%s %s %s %s" % [SRDItems.find("Musket", "2014").is_empty(),
-		SRDItems.find("Musket", "2024").is_empty(), SRDItems.find("Malice", "2024").is_empty(), SRDItems.find("Malice", "2014").is_empty()], "true false true false")
+	eq("SRD: a sheet sees only its own year's (no Musket for 2014, no Drow Poison for 2024)", "%s %s %s %s" % [SRDItems.find("Musket", "2014").is_empty(),
+		SRDItems.find("Musket", "2024").is_empty(), SRDItems.find("Drow Poison", "2024").is_empty(), SRDItems.find("Drow Poison", "2014").is_empty()], "true false true false")
 	eq("SRD magic: 2014's Shield, +2 (+2 AC); a variant weapon's likeliest first; 2024 masteries", "%s %s %s %s" % [int(SRDItems.find("Shield, +2").modifiers[0].value),
 		SRDItems.search("defender", 1)[0].name, SRDItems.mastery_of({"baseType": "Crossbow, Hand"}), SRDItems.find("Longsword", "2024").line.contains("mastery Sap")],
 		"2 Defender (Longsword) Vex true")

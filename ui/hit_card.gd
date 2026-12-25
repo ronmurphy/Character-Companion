@@ -694,7 +694,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	else:
 		s["options"] = [{"t": "It hits", "k": full[0], "on": true}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
 	# A defence that hangs on the weapon: the other call is a button too.
-	var other: Dictionary = M.weapon_call(st, typ) if n > 0 and s.kind == "roll" and not nat1 else {}
+	var other: Dictionary = M.weapon_call(st, typ) if n > 0 and s.kind in ["roll", "plain"] and not nat1 else {}
 	if not other.is_empty():
 		var o: Array = _defended(st.merged({"wm": other.wm}, true), n, typ, n2, typ2, parts)
 		s.options.append({"t": other.t, "k": o[0], "on": true, "note": o[1]})
@@ -788,7 +788,9 @@ static func _cover_put(s: Dictionary, n: int) -> bool:
 # The DM's tap on the card's cover: counted again, and the roll decides again.
 static func _dm_cover(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control, n: int) -> void:
 	s.cov["dm"] = true
-	_dm_apply(tree, t, net, s, holder, 0 if _cover_put(s, n) else 1)
+	if s.options[s.pick].on:
+		s["on_pick"] = int(s.pick)  # "A magic weapon" stays picked while it still hits (a review, 2026-12-25)
+	_dm_apply(tree, t, net, s, holder, int(s.get("on_pick", 0)) if _cover_put(s, n) else 1)
 
 # Whether a card's cover can matter: an attack roll, or a DEX save. (Not for a spell that does nothing to
 # it, or whose attacks miss it: a tap on the cover turned "No effect" into a save; the review, 2026-12-23.)
@@ -922,11 +924,16 @@ static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: Strin
 		if r.get("cond_stays") is Array:
 			s["cond_stays"] = r.cond_stays
 		if str(r.get("cond_note", "")) != "":
-			s.note = " · ".join([str(s.get("note", "")), str(r.cond_note).substr(0, 300)].filter(func(x): return x != ""))  # after what its resistances did
+			_note_add(s, str(r.cond_note).substr(0, 300))  # after what its resistances did
 	elif str(r.get("fail", "")) != "":  # what a failed save does, in words (2024 Phantasmal Force)
 		s["fail"] = str(r.fail).substr(0, 60)
 		s.how = str(s.how) + " · %s, %s" % [when, s.fail]
-		s.note = " · ".join([str(s.get("note", "")), str(r.get("cond_note", "")).substr(0, 300)].filter(func(x): return x != ""))
+		_note_add(s, str(r.get("cond_note", "")).substr(0, 300))
+
+# More to a card's note, on each option with a note of its own too ("A magic weapon"): theirs hid it.
+static func _note_add(s: Dictionary, more: String) -> void:
+	for x in [s] + (s.get("options", []) as Array).filter(func(o): return o.has("note")):
+		x["note"] = " · ".join([str(x.get("note", "")), more].filter(func(w): return w != ""))
 
 # A save spell's condition (s.cond) on its creature's fight entry, or off again when the DM picks
 # "It saved" or Undo. Only in a fight (conditions live in it).

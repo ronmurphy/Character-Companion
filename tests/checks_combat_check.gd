@@ -11,7 +11,7 @@ const MapShade := preload("res://ui/fx/map_shade.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 101
+const ALL_OF_THEM := 112
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -355,7 +355,10 @@ func _weapons() -> void:
 		for x in (root.get_node("HitCards/Box").get_children() if root.has_node("HitCards/Box") else []):
 			x.free()
 		tk.hp = 60
-		HitCard.player_attack(self, th, {"who": "Eri", "dev": "dev1", "to_id": "g1", "attack": "Longsword", "dmg": 9, "type": "slashing", "roll": 18, "nofx": true}.merged(more, true), net)
+		var r := {"who": "Eri", "dev": "dev1", "to_id": "g1", "attack": "Longsword", "dmg": 9, "type": "slashing", "roll": 18, "nofx": true}.merged(more, true)
+		if r.roll == null:
+			r.erase("roll")
+		HitCard.player_attack(self, th, r, net)
 		return root.get_node("HitCards/Box").get_child(-1).get_meta("s")
 	var holder := func() -> Node: return root.get_node("HitCards/Box").get_child(-1)
 	var words := func() -> String: return " | ".join(_labels(holder.call()).map(func(l): return str(l.text)))
@@ -370,6 +373,18 @@ func _weapons() -> void:
 	ok("a magic one: all of it, no button", int(tk.hp) == 51 and s.options.size() == 2, s.options)
 	s = hit.call({})
 	ok("a device with an older app: all of it, and the DM may say it's not magic", int(tk.hp) == 51 and str(s.options[-1].t) == "Not a magic weapon" and int(s.options[-1].k) == 0, s.options)
+	s = hit.call({"wm": "plain"})
+	HitCard._dm_apply(self, th, net, s, holder.call(), s.options.size() - 1)
+	HitCard._dm_cover(self, th, net, s, holder.call(), 2)
+	ok("…called magic, then half cover it still beats: it stays magic", int(tk.hp) == 51 and s.options[s.pick].t == "A magic weapon", [tk.hp, s.options[s.pick]])
+	HitCard._dm_cover(self, th, net, s, holder.call(), 5)
+	HitCard._dm_cover(self, th, net, s, holder.call(), 2)
+	ok("…cover that makes it a miss, and back: magic still", int(tk.hp) == 51 and s.options[s.pick].t == "A magic weapon", [tk.hp, s.options[s.pick]])
+	s = hit.call({"wm": "plain", "roll": null})
+	ok("a hit with no roll sent: the other call's button too", s.kind == "plain" and int(tk.hp) == 60 and str(s.options[-1].t) == "A magic weapon", s.options)
+	s = {"note": "", "options": [{"k": 0}, {"k": 9, "note": ""}, {"k": 4, "note": "half: resistant"}]}
+	HitCard._note_add(s, "CON save each turn")
+	ok("a condition's note joins the other call's too", s.note == "CON save each turn" and not s.options[0].has("note") and s.options[1].note == "CON save each turn" and s.options[2].note == "half: resistant · CON save each turn", s)
 	s = hit.call({"spell": true, "attack": "Ice Knife"})
 	ok("a spell's slashing: all of it, no button", int(tk.hp) == 51 and s.options.size() == 2, s.options)
 	for x in root.get_node("HitCards/Box").get_children():
@@ -384,9 +399,11 @@ func _weapons() -> void:
 	await _frames()
 	sh._send_attack("Silvered Dagger", 15, false, 5, "piercing", false)
 	sh._send_attack("Hooves", 15, false, 5, "bludgeoning", false, {"steed": true})
+	sh._send_attack("Silvered Dagger (off-hand)", 15, false, 5, "piercing", false)
+	sh._send_attack("Moon Blade (Cleave)", 15, false, 5, "slashing", false)
 	await _frames(8)
 	var got := attacks_in(sent(net))
-	ok("the sheet says what it's made of", got.map(func(r): return r.get("wm")) == ["silvered", "plain"], got)
+	ok("the sheet says what it's made of, the off hand and Cleave too", got.map(func(r): return r.get("wm")) == ["silvered", "plain", "silvered", "magic"], got)
 	sh.queue_free()
 	net.fight = {}
 	net.role = ""
@@ -465,6 +482,16 @@ func _two_effects() -> void:
 	on.call("Unconscious", "b")
 	net.wake("g1", 3, "h")
 	ok("damage ends the Sleep, not the other", left.call("Unconscious") == -1 and Fight.holds_of(e.call(), "Unconscious").size() == 1 and not e.call().conds[0].get("wake", false), e.call())
+	net._asleep_again("g1", 3, "h")
+	ok("…that damage undone: asleep again", Fight.holds_of(e.call(), "Unconscious").size() == 2, e.call())
+	off.call("Unconscious", "a", {"undo": true})
+	ok("…and \"It saved\" on the Sleep's card still takes it off", Fight.holds_of(e.call(), "Unconscious").map(func(h): return str(h.get("uid", ""))) == ["b"], e.call())
+	fresh.call()
+	on.call("Restrained", "a", {"by": "dev2", "spell": "Web"})
+	net._fight_apply("dev2", {"op": "spell_end", "spell": "Web"})
+	net._fight_apply("dev2", {"op": "spell_again", "spell": "Web"})
+	off.call("Restrained", "a", {"undo": true})
+	ok("a Web that ended and went on: \"It saved\" still frees it", left.call("Restrained") == null, e.call())
 	# A player: two spells of others, or a spell and something with no end of its own.
 	var me := hero()
 	Play.set_condition(me, "Restrained", true)
@@ -479,5 +506,17 @@ func _two_effects() -> void:
 	Play.hold_also(me, "Frightened", "", "")
 	Play.free_held(me, "Fear", "d1")
 	ok("Fear, and a dragon's too: the spell's end leaves them Frightened", Play.has_condition(me, "Frightened"), me.state)
+	# …and the DM's Undo of one of the two hits.
+	net.fight = {}
+	for order in [["w", "e"], ["e", "w"]]:
+		me = hero()
+		_me(net, me)
+		for h in [["w", "Web", "d1"], ["e", "Entangle", "d2"]]:
+			net.take_hit({"id": h[0], "from": "Someone", "from_dev": h[2], "attack": h[1], "dmg": 0, "save_ab": "str", "dc": 40, "save_d": 5, "save_only": true, "cond_fail": "Restrained", "conc": true})
+		net._fix_hp(order[0], -1, "")
+		var last: Array = {"w": ["Web", "d1"], "e": ["Entangle", "d2"]}[order[1]]
+		ok("two spells hold a player, %s's hit undone: the other holds them still" % order[0], Play.has_condition(me, "Restrained") and Play.holds(me, "Restrained") == [{"spell": last[0], "from": last[1]}], me.state)
+		net._fix_hp(order[1], -1, "")
+		ok("…both undone: free", not Play.has_condition(me, "Restrained") and not me.state.has("heldConds"), me.state)
 	net.fight = {}
 	net.role = ""

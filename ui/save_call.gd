@@ -11,7 +11,9 @@ const Play := preload("res://core/play.gd")
 const DmDock := preload("res://ui/dm_dock.gd")
 const ABS := ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
 # What a failed save can put on them (the call's "On a fail"), the common ones from traps and spells.
-const CONDS := ["Prone", "Poisoned", "Restrained", "Frightened", "Blinded", "Charmed", "Stunned", "Paralyzed"]
+# (SRD 5.1 pages 195-205, 5.2.1 pages 192-203: poisons that put to sleep, cold and heat that tire), one or more
+# (a crawler's mucus: Poisoned and Paralyzed). Exhaustion is a level more (core/table_net.gd take_hit).
+const CONDS := ["Prone", "Poisoned", "Restrained", "Frightened", "Blinded", "Charmed", "Stunned", "Paralyzed", "Incapacitated", "Unconscious", "Exhaustion"]
 
 var t: Dictionary
 var net
@@ -20,7 +22,7 @@ var _dc := 15
 var _half := true
 var _hide := false  # the DC kept from the players (remembered: DmDock pref "save_hide_dc")
 var _cover := 0  # half (2) or three-quarters (5) cover, on a DEX save (core/cover.gd): theirs, all of them
-var _cond := ""  # put on with a failed save
+var _conds := []  # put on with a failed save
 var _who := {}  # device → ticked
 var _names := {}  # device → name
 var _what: LineEdit
@@ -49,13 +51,25 @@ static func open(tree: SceneTree, theme: Dictionary, table) -> Control:
 static func hides_dc() -> bool:
 	return DmDock.pref("save_hide_dc", "0") == "1"
 
-# "2d6 fire", "d8 + 2 cold", "10", "" → {dmg, type, text}; {} when it can't be read.
+# "2d6 fire", "d8 + 2 cold", "10", "" → {dmg, type, text}; {} when it can't be read, or its type isn't a kind
+# of damage ("10 fier": no resistance would count). Two kinds, "1d6 bludgeoning plus 2d8 piercing" (a spiked
+# pit): dmg is both together, and parts has the second, [{n, type}] (core/play.gd hit_parts).
 static func parse_dmg(text: String) -> Dictionary:
 	var s := text.strip_edges().to_lower()
 	if s == "":
 		return {"dmg": 0, "type": "", "text": ""}
+	var two := RegEx.create_from_string("^(.*[a-z])\\s*(?:\\bplus\\b|\\band\\b|\\+|,)\\s*(.+)$").search(s)
+	if two != null and RegEx.create_from_string("\\d").search(two.get_string(1)) != null:
+		var a := parse_dmg(two.get_string(1))
+		var b := parse_dmg(two.get_string(2))
+		if a.is_empty() or b.is_empty() or a.has("parts") or b.has("parts") or str(a.type) == "" or str(b.type) == "":
+			return {}
+		var both := {"dmg": int(a.dmg) + int(b.dmg), "type": str(a.type), "text": "%s %s, %s %s" % [a.text, a.type, b.text, b.type]}
+		if str(a.type) != str(b.type) and int(b.dmg) > 0:
+			both["parts"] = [{"n": int(b.dmg), "type": str(b.type)}]
+		return both
 	var m := RegEx.create_from_string("^(\\d*d\\d+(?:\\s*[+-]\\s*\\d+)?|\\d+)\\s*([a-z]*)(?:\\s+damage)?$").search(s)
-	if m == null:
+	if m == null or (m.get_string(2) != "" and not m.get_string(2).capitalize() in Play.DAMAGE_TYPES):
 		return {}
 	var expr := m.get_string(1).replace(" ", "")
 	if expr.begins_with("d"):
@@ -176,8 +190,13 @@ func _fill() -> void:
 			_fill()))
 	for cn in [""] + CONDS:
 		var c: String = cn
-		_cond_flow.add_child(_chip(c if c != "" else "Nothing", _cond == c, func():
-			_cond = c
+		_cond_flow.add_child(_chip(c if c != "" else "Nothing", _conds.is_empty() if c == "" else c in _conds, func():
+			if c == "":
+				_conds.clear()
+			elif c in _conds:
+				_conds.erase(c)
+			else:
+				_conds.append(c)
 			_fill(), "Cond_" + (c if c != "" else "None")))
 	if _who.is_empty():
 		_who_flow.add_child(K.L("Nobody at the table yet.", t.fb, 13, t.text2))
@@ -202,7 +221,7 @@ func _half_shown() -> void:
 func _send() -> void:
 	var d := parse_dmg(_dmg.text)
 	if d.is_empty():
-		_err.text = "The damage: dice and a type, like 2d6 fire, or a number."
+		_err.text = "The damage: dice and a type, like 2d6 fire, or a number. Two kinds: 1d6 bludgeoning plus 2d8 piercing."
 		_err.visible = true
 		return
 	var devs := []
@@ -213,7 +232,8 @@ func _send() -> void:
 		return
 	var what := _what.text.strip_edges()
 	net.call_save(devs, {"what": what if what != "" else "The DM", "ab": _ab, "dc": _dc, "dmg": int(d.dmg), "type": str(d.type), "half": _half,
-		"hide_dc": _hide, "cond": _cond, "cover": _cover if _ab == "DEX" else 0})
+		"parts": d.get("parts", []), "hide_dc": _hide, "cond": ", ".join(CONDS.filter(func(c): return c in _conds and c != "Exhaustion")),
+		"tire": 1 if "Exhaustion" in _conds else 0, "cover": _cover if _ab == "DEX" else 0})
 	if str(d.text) != "":
 		net.say("info", "%s save, DC %d: %s damage (%s) on a fail" % [_ab, _dc, str(d.dmg), str(d.text)], 5)
 	close()

@@ -13,6 +13,7 @@ const K := preload("res://ui/kit.gd")
 const Area := preload("res://core/area.gd")
 const MP := preload("res://core/map_photo.gd")
 const Walls := preload("res://core/walls.gd")
+const MapShade := preload("res://ui/fx/map_shade.gd")
 
 var mv  # the map (ui/map_view.gd)
 var t: Dictionary
@@ -136,8 +137,12 @@ func _area() -> Dictionary:
 	return {"shape": "sphere", "size": int(spec.size), "at": origin}
 
 # The same, stopped by the map's walls (core/area.gd walled): who's in it, and what's coloured.
-func _walled() -> Dictionary:
-	return Area.walled(_area(), Walls.sight_walls(mv.current()), _feet(), null if _caster().is_empty() else _caster_mid(), _from_self(), spec.get("round", false) == true)
+func _walled(known := Callable()) -> Dictionary:
+	return Area.walled(_area(), Walls.sight_walls(mv.current()), _feet(), null if _caster().is_empty() else _caster_mid(), _from_self(), spec.get("round", false) == true, known)
+
+# As it's drawn: only the walls this player sees cut it, so it doesn't give away a hidden room (_inside has them all).
+func _shown() -> Dictionary:
+	return _walled(MapShade.seen_part.bind(mv._shade if is_instance_valid(mv._shade) else null))
 
 func _feet() -> int:
 	return MP.feet(mv.current())
@@ -153,6 +158,10 @@ func _inside() -> Array:
 		var tk: Dictionary = toks[i]
 		out.append([i, tk, mv._is_monster(tk) or (str(tk.get("owner", "")) == "" and not tk.get("me", false))])
 	return out
+
+# The ones this player sees: named and marked. The others are in it all the same.
+func _inside_seen() -> Array:
+	return _inside().filter(func(x): return not mv._fog_hides(x[0]))
 
 func _caster() -> Dictionary:
 	var net = load("res://core/table_net.gd").at(get_tree())
@@ -178,7 +187,7 @@ func draw_on(c: Control) -> void:
 		var mid := _to_screen(Vector2(float(me.c) + 0.5, float(me.r) + 0.5))
 		var rr := float(spec.range) / _feet() * _sq_px()
 		c.draw_arc(mid, rr, 0, TAU, 96, Color(0.5, 0.7, 1.0, 0.55), 2.0 * K.S, true)
-	var a := _walled()
+	var a := _shown()
 	var far := _far()
 	var edge := Color(0.6, 0.6, 0.6, 0.9) if far else Color(1.0, 0.6, 0.2, 0.95)
 	var sqs = Area.squares(a, _feet())
@@ -199,7 +208,7 @@ func draw_on(c: Control) -> void:
 		pts.append(pts[0])
 		c.draw_polyline(pts, edge, 3.0 * K.S, true)
 	var bench: Dictionary = mv._bench()
-	for x in _inside():
+	for x in _inside_seen():
 		var tk: Dictionary = x[1]
 		var col := Color("eb5046") if x[2] else (Color(0.55, 0.75, 1.0, 0.6) if safe.has(str(tk.get("id", ""))) else Color(0.45, 0.75, 1.0))
 		var p: Vector2 = mv._token_pos(x[0], tk, bench)
@@ -274,7 +283,7 @@ func _build_bar() -> void:
 	var v := K.VB(2, [K.L(title if cut < 0 else title.substr(0, cut), t.fh, 17, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	if cut >= 0:
 		v.add_child(K.L(title.substr(cut + 3), t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	var names := mons.map(func(x): return str(x[1].get("name", "?")))
+	var names := mons.filter(func(x): return not mv._fog_hides(x[0])).map(func(x): return str(x[1].get("name", "?")))
 	v.add_child(K.L(("In it: " + ", ".join(names)) if names.size() else "Tap where it lands; drag it to move it.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if pick:
 		for x in allies:

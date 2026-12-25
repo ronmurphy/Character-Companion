@@ -58,8 +58,8 @@ static func options(ch: Dictionary) -> Array:
 			var n := str(it.get("name", "")).strip_edges().to_lower()
 			if not n.begins_with(str(g.key)) or n.begins_with("oil of") or int(U.num(it.get("quantity", 1))) <= 0:
 				continue
-			if str(g.kind) == "kit" and ItemSpells.charges(it)[1] > 0 and ItemSpells.charges(it)[0] <= 0:
-				continue  # its ten uses are gone
+			if str(g.kind) == "kit" and ItemSpells.charges(it)[1] > 0 and ItemSpells.charges(it)[0] <= 0 and int(U.num(it.get("quantity", 1))) < 2:
+				continue  # its ten uses are gone, and there's no other in the row
 			var text := str(g[ed])
 			out.append({"gear": g, "id": str(it.get("id", "")), "name": str(it.get("name", "")), "qty": int(U.num(it.get("quantity", 1))),
 				"text": text % dc if text.contains("%d") else text, "dc": dc})
@@ -119,7 +119,7 @@ static func turn_of(ch: Dictionary, it: Dictionary, potion := "") -> String:
 			if ct.contains("reaction"):
 				return "reaction"
 		return "action"
-	if n.begins_with("poison, basic") or n.begins_with("basic poison"):
+	if n.begins_with("poison, basic") or n.begins_with("basic poison") or (ed == "2024" and str(it.get("type", "")) == "Poison" and str(it.get("description", "")).contains("applied as a Bonus Action")):
 		return "bonus" if ed == "2024" else "action"
 	var txt := RegEx.create_from_string("<[^>]+>").sub(str(it.get("description", "")), " ", true)
 	if RegEx.create_from_string(ACT_WORDS).search(txt) != null:

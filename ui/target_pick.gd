@@ -70,7 +70,7 @@ static func spell_reach(sp: Dictionary) -> int:
 # Whether to ask at all: this device's player is in a fight at a table, on their own turn (or with what they readied).
 static func wanted(tree: SceneTree) -> bool:
 	var net = load("res://core/table_net.gd").at(tree)
-	return net != null and net.role != "" and (net.is_my_turn() or net.readied()) and not net.is_dm()
+	return net != null and net.role != "" and (net.is_my_turn() or net.ready_aims()) and not net.is_dm()
 
 # max_ft: how far it reaches at all (a bow's long range); your target further than that gets the
 # out-of-reach row. why: a line under the question (an enemy beside you: threat_near). {id, name},

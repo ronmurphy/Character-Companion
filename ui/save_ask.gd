@@ -87,11 +87,15 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	# Evasion (core/play.gd evasion; core/table_net.gd take_hit does it): half on a fail, none on a success.
 	var ev: String = load("res://core/play.gd").evasion(ch, ab, h.get("half", true) == true) if not ch.is_empty() and dmg > 0 else ""
 	if dmg > 0:
-		fail.append(("%s%d %s" % ["half of " if ev != "" else "", dmg, str(h.get("type", ""))]).strip_edges())
+		var pts: Array = load("res://core/play.gd").hit_parts(h)
+		var kinds: Array = [load("res://core/play.gd").own_type(h, pts)] + pts.map(func(p): return str(p.type))
+		fail.append(("%s%d %s" % ["half of " if ev != "" else "", dmg, " and ".join(kinds)]).strip_edges())
 	if cf != "":
 		fail.append(cf.to_lower().replace(", ", " and "))
 	elif str(h.get("fail", "")) != "":  # Slow, Faerie Fire: what it does, in words
 		fail.append(str(h.fail).substr(0, 60))
+	if int(h.get("tire", 0)) > 0:
+		fail.append("a level of Exhaustion")
 	if fail.size():
 		var win := ("nothing (%s)" % ev) if ev != "" else ("half" if h.get("half", true) else "nothing")
 		v.add_child(K.L("On a fail: %s.%s" % [" and ".join(fail), (" On a success: %s." % win) if dmg > 0 else ""],

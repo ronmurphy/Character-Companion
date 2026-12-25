@@ -13,7 +13,9 @@ const HealPick := preload("res://ui/heal_pick.gd")
 const MapStill := preload("res://ui/map_still.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
-const ALL_OF_THEM := 110
+const MapShade := preload("res://ui/fx/map_shade.gd")
+const TargetPick := preload("res://ui/target_pick.gd")
+const ALL_OF_THEM := 129
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -192,6 +194,27 @@ func _place() -> void:
 	p.spec = spec
 	net.ch.maps[0].walls = []
 	ok("…no walls: all of them, as before", ids.call().size() == 6, ids.call())
+	# A room under the fog, with a wall in it: the shape a player sees doesn't stop there, nor name who's in it.
+	var rec: Dictionary = net.ch.maps[0]
+	rec.merge({"fog": true, "rooms": [{"pts": [[8, 0], [30, 0], [30, 8], [8, 8]], "shown": false}],
+		"grid": {"x": 0.0, "y": 0.0, "w": 1.0 / 30, "h": 1.0 / 30, "across": 30, "down": 30}}, true)
+	rec.walls = [wall(9, 0, 9, 30)]
+	mv._fog_update(mv._tokens())
+	p.origin = Vector2(7, 5)
+	ok("(the far goblin is under the fog)", mv.fog_hides_id("g3") and not mv.fog_hides_id("g2"))
+	ok("a wall under the fog cuts who's in it, not what's drawn", not Area.open_to(p._walled(), 10, 4) and Area.open_to(p._shown(), 10, 4) and not Area.open_to(p._shown(), 10, 12), p._shown())
+	ok("…who's hidden there is in it, and not named", ids.call().has("g3") and not p._inside_seen().any(func(x): return str(x[1].id) == "g3"), ids.call())
+	p._build_bar()
+	await _frames()
+	ok("…nor in the bar", _label_with("In it: Goblin, Grik") != null and _label_with("Far one") == null, _labels(root).map(func(l): return l.text))
+	var seen: Array = MapShade.seen_part(rec.walls, mv._shade)
+	ok("…of a wall half under it, the part they see", seen.size() == 1 and absf(float(seen[0].a[1]) - 8.0) <= 0.5 and float(seen[0].b[1]) == 30.0, seen)
+	rec.rooms[0].shown = true
+	mv._fog_update(mv._tokens())
+	ok("…the room shown: the wall counts", p._shown().has("walls") and MapShade.seen_part(rec.walls, mv._shade) == rec.walls)
+	rec.fog = false
+	mv._fog_update(mv._tokens())
+	p.origin = Vector2(6, 5)
 	net.ch.maps[0].walls = [wall(7, 0, 7, 30)]
 	mv._canvas.queue_redraw()
 	await _frames()
@@ -375,6 +398,11 @@ func _heals() -> void:
 
 # ---------- the Ready action: one attack or one spell off your turn, with your reaction (SRD 5.1 p. 93) ----------
 
+# A sheet whose every d20 is a 1.
+class FailSheet extends "res://ui/sheet.gd":
+	func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more := {}) -> Array:
+		return ["d20 (1) = 1", 1, 1, [], ""]
+
 func _readied() -> void:
 	var net = Net.get_net(self)
 	net.lock_off = false
@@ -411,6 +439,41 @@ func _readied() -> void:
 		Play.set_condition(m, "Stunned", true)
 		ok("…nor while Stunned", net.act_block("attack") != "")
 		Play.set_condition(m, "Stunned", false)
+		# It counts as cast on the turn it was readied in, for the one-spell rules (a review, 2026-12-25).
+		after.call(true)
+		net.turn["spells"] = [{"lv": 2, "slot": true, "ct": "bonus"}]
+		var two: String = net.act_block("cast", 0, {"spell": m.spells[1]})
+		ok("…Misty Step on your turn: no readied Guiding Bolt, a cantrip is fine", two.contains("on the turn you readied it") and net.act_block("cast", 0, {"spell": m.spells[0]}) == "", two)
+		# A teleport you readied: there, off your turn; nowhere else, and not in the DM's Freeze.
+		after.call(true)
+		net.start_jump("Dimension Door", 20)
+		var at := Vector2i(5, 5)
+		ok("…a readied teleport moves you, only as far as it goes", net.move_why(at, Vector2i(9, 5), 5) == "" and net.move_why(at, Vector2i(10, 5), 5) != "" and net.act_block("move") != "")
+		net._tcp = StreamPeerTCP.new()
+		sent(net)
+		net.move_mine("t.jpg", 9, 5)
+		net.jump_done(true)
+		net.move_mine("t.jpg", 9, 5)  # (the map sideways says it once the token has landed)
+		var told: Array = sent(net).filter(func(x): return x.t == "move").map(func(x): return x.get("jump", false))
+		net._tcp = null
+		ok("…the host is told it's one", told == [true, true], told)
+		net.frozen = true
+		net.start_jump("Dimension Door", 20)
+		ok("…not while the DM's Freeze is on", net.move_why(at, Vector2i(9, 5), 5) != "" and not net._may_jump("dev2"))
+		net.frozen = false
+		net.jump_done()
+		ok("…the host lets a teleport through off its turn, not a walk", net._may_jump("dev2") and not net._may_walk("dev2") and not net._may_jump("nobody"))
+		# A scroll above your slots, readied, and its check failed: gone, and the reaction with it.
+		m["items"] = [{"id": "sc", "name": "Spell Scroll (Fireball)", "quantity": 1}]
+		var fs = FailSheet.new().setup(m)
+		root.add_child(fs)
+		await _frames()
+		after.call(true)
+		await fs.cast_from_item(load("res://core/item_spells.gd").options(m)[0], 0)
+		ok("…a readied scroll whose check fails: used up, and your reaction", int(m.items[0].quantity) == 0 and net.reaction_used, [m.items, net.turn])
+		m["items"] = []
+		fs.queue_free()
+		await _frames()
 		var sh = load("res://ui/sheet.gd").new().setup(m)
 		root.add_child(sh)
 		await _frames()
@@ -451,9 +514,10 @@ func _readied() -> void:
 	net.fight.cur = "g1"
 	var eb := {"name": "Eldritch Blast"}
 	net.ready_use(eb, 2)
-	ok("Eldritch Blast: the second beam is still to come", net.reaction_used and net.act_block("attack", 2, eb) == "" and net.act_block("attack") != "")
+	ok("Eldritch Blast: its second beam asks for a target too", TargetPick.wanted(self))
+	ok("…and is still to come", net.reaction_used and net.act_block("attack", 2, eb) == "" and net.act_block("attack") != "")
 	net.ready_use(eb, 2)
-	ok("…and no third", net.act_block("attack", 2, eb) != "")
+	ok("…and no third", net.act_block("attack", 2, eb) != "" and not TargetPick.wanted(self))
 	net.ready_back()
 	ok("…a beam not rolled after all: that one again", net.act_block("attack", 2, eb) == "" and net.reaction_used)
 	net.ready_back()

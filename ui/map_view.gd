@@ -3224,7 +3224,7 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 		token_jump = {}  # the DM's monster teleported: no feet counted
 	elif not jp.is_empty() and Fight.squares_between(was, to) * MP.feet(current()) <= int(jp.ft):
 		_jump_said(tk, was, to, str(jp.get("what", "")))
-		netm.jump_done()  # a teleport (Misty Step): no feet spent
+		netm.jump_done(true)  # a teleport (Misty Step): no feet spent
 	elif tk.get("me", false) and netm != null and my_feet_left() == 0 and load("res://core/play.gd").speed_zero(ch) != "":
 		# Grappled, Restrained, Unconscious… (core/play.gd speed_zero): back where it was.
 		tk.c = was.x
@@ -3362,7 +3362,7 @@ func _up(p: Vector2) -> void:
 		if Vector2i(int(tk.c), int(tk.r)) != _drag_to:
 			var netm = TableNet.running(get_tree())
 			var to := _drag_to
-			if tk.get("me", false) and netm != null and netm.act_block("move") != "":
+			if tk.get("me", false) and netm != null and netm.move_why(Vector2i(int(tk.c), int(tk.r)), to, MP.feet(current())) != "":
 				# Your own token on someone else's turn, or the DM's Freeze: it stays on its square, and the
 				# banner says why (the turn lock, the user's pick A, 2026-12-12; it was "Move anyway?").
 				netm.say("turn", netm.act_block("move"), 3.0)

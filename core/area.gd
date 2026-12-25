@@ -178,7 +178,8 @@ static func goes_round(sp: Dictionary) -> bool:
 # The area a with the walls near it: a.walls, a.eye (where its lines start) and a.round (the squares a spell that
 # goes round corners gets to). No wall near: a as it is, and all as without walls.
 # mid: the caster's middle, in squares (null: not on the map). from_self: a cube that starts at the caster.
-static func walled(a: Dictionary, walls: Array, sq_feet: int, mid = null, from_self := false, round := false) -> Dictionary:
+# known: the parts of those walls to count, for what a player is shown (ui/fx/map_shade.gd seen_part).
+static func walled(a: Dictionary, walls: Array, sq_feet: int, mid = null, from_self := false, round := false, known := Callable()) -> Dictionary:
 	if walls.is_empty() or a.is_empty():
 		return a
 	var reach := float(a.size) / sq_feet
@@ -196,6 +197,8 @@ static func walled(a: Dictionary, walls: Array, sq_feet: int, mid = null, from_s
 	eye += (to - eye).limit_length(0.1)
 	box = box.expand(eye).grow(0.01)
 	var near := walls.filter(func(w): return w is Dictionary and Walls.stops_light(w) and box.intersects(Rect2(Walls.a_of(w), Vector2.ZERO).expand(Walls.b_of(w)).grow(0.01)))
+	if known.is_valid():
+		near = known.call(near)
 	if near.is_empty():
 		return a
 	return a.merged({"walls": near, "eye": eye, "round": Walls.reach(near, Vector2i(eye.floor()), ceili(reach)) if round else {}})

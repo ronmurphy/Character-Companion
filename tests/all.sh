@@ -50,6 +50,8 @@ CMD[hit]="$G -s res://tests/hit_check.gd -- $SAMPLE"
 CMD[layer]="$G -s res://tests/layer_check.gd -- \$D"
 CMD[cover]="$G -s res://tests/cover_check.gd -- \$D"
 CMD[surprise]="$G -s res://tests/surprise_check.gd -- \$D"
+CMD[monster_book]="$G -s res://tests/monster_book_check.gd"
+CMD[dm_part]="CC_TABLE_PORTS=-19152 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dm_part_check.gd"
 CMD[house_rules]="$G -s res://tests/house_rules_check.gd -- \$D"
 CMD[materials]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/materials_check.gd"
 CMD[map_roster]="$G -s res://tests/map_roster_check.gd -- \$D"
@@ -202,24 +204,28 @@ CMD[grapple]="$G -s res://tests/grapple_check.gd"
 CMD[update]="$G -s res://tests/update_check.gd"
 CMD[dm_profile]="CC_TABLE_PORTS=-19800 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/table_dm_profile_check.gd -- \$D"
 CMD[two_device]="(CC_FACES_DIR=\$D/faces-host CC_REPORT_DIR=\$D/reports CC_TABLE_PORTS=-19900 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/table_net_check.gd -- host \$D > \$D/host.txt 2>&1 &
-	sleep 2; CC_FACES_DIR=\$D/faces-guest CC_TABLE_PORTS=-19900 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/table_net_check.gd -- guest \$D; r=\$?; wait; exit \$r)"
+	sleep 2; CC_FACES_DIR=\$D/faces-guest CC_TABLE_PORTS=-19900 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/table_net_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL|SCRIPT ERROR)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
 CMD[notes]="(CC_TABLE_PORTS=-19200 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/notes_check.gd -- host \$D > \$D/host.txt 2>&1 &
-	sleep 2; CC_TABLE_PORTS=-19200 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/notes_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
+	sleep 2; CC_TABLE_PORTS=-19200 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/notes_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL|SCRIPT ERROR)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
 CMD[rewards_unit]="$G -s res://tests/rewards_check.gd -- unit"
 CMD[loot_unit]="$G -s res://tests/loot_check.gd -- unit"
 CMD[turn_lock]="CC_TABLE_PORTS=-19100 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/turn_lock_check.gd"
 CMD[rewards]="(CC_TABLE_PORTS=-19190 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/rewards_check.gd -- host \$D > \$D/host.txt 2>&1 &
-	sleep 2; CC_TABLE_PORTS=-19190 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/rewards_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
+	sleep 2; CC_TABLE_PORTS=-19190 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/rewards_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL|SCRIPT ERROR)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
 CMD[loot]="(CC_TABLE_PORTS=-19110 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/loot_check.gd -- host \$D > \$D/host.txt 2>&1 &
-	sleep 2; CC_TABLE_PORTS=-19110 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/loot_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
+	sleep 2; CC_TABLE_PORTS=-19110 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/loot_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL|SCRIPT ERROR)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
 CMD[save_call_unit]="$G -s res://tests/save_call_check.gd -- unit"
 CMD[save_call]="(CC_TABLE_PORTS=-19180 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/save_call_check.gd -- host \$D > \$D/host.txt 2>&1 &
-	sleep 2; CC_TABLE_PORTS=-19180 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/save_call_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
+	sleep 2; CC_TABLE_PORTS=-19180 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/save_call_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL|SCRIPT ERROR)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
 CMD[phone_table]="(CC_TABLE_PORTS=-19700 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/table_phone_check.gd -- host \$D > \$D/host.txt 2>&1 &
-	sleep 2; CC_TABLE_PORTS=-19700 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=cccc $G -s res://tests/table_phone_check.gd -- guest \$D; r=\$?; wait; exit \$r)"
+	sleep 2; CC_TABLE_PORTS=-19700 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=cccc $G -s res://tests/table_phone_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL|SCRIPT ERROR)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
 CMD[join_call]="(CC_TABLE_PORTS=-19050 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/join_call_check.gd -- host \$D > \$D/host.txt 2>&1 &
-	sleep 1; CC_TABLE_PORTS=-19050 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=cccc ${G/CC_NO_WATCH=1/} -s res://tests/join_call_check.gd -- guest \$D; r=\$?; wait; exit \$r)"
+	sleep 1; CC_TABLE_PORTS=-19050 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=cccc ${G/CC_NO_WATCH=1/} -s res://tests/join_call_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL|SCRIPT ERROR)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
 
+# A name that fits no check stops it before it starts: beside a good one it was never missed.
+for w in "$@"; do
+	printf '%s\n' "${!CMD[@]}" | grep -qF -- "$w" || { echo "No check has a name like: $w"; rm -rf "$TMP"; exit 2; }
+done
 pick=()
 for k in "${!CMD[@]}"; do
 	if [ $# -eq 0 ]; then pick+=("$k"); else for w in "$@"; do [[ "$k" == *"$w"* ]] && pick+=("$k") && break; done; fi
@@ -268,7 +274,9 @@ for k in $(printf '%s\n' "${pick[@]}" | sort); do
 		printf "skip  %-11s       %s\n" "$k" "$w"
 		continue
 	fi
-	read -r r secs < "$TMP/$k.result"
+	r="none: it never finished"  # (its shell was killed, or the disk is full: the one before it isn't its answer)
+	secs="?"
+	[ -s "$TMP/$k.result" ] && read -r r secs < "$TMP/$k.result"
 	summary=$(grep -E "passed|[0-9]+ failed" "$TMP/$k.log" | tail -1)
 	[ -z "$summary" ] && summary="$(grep -c '^PASS' "$TMP/$k.log") passed"
 	# A script error ends the function it's in: the checks after it never run, and "0 failed" is no pass.
@@ -287,5 +295,5 @@ done
 ran=$(( ${#pick[@]} - skipped ))
 echo "$(( ran - bad )) of $ran checks ok in $((SECONDS - start)) s ($JOBS at a time)$([ $skipped -gt 0 ] && echo ", $skipped skipped")"
 rm -rf "$TMP"
-[ ${#pick[@]} -gt 0 ] || { echo "No check has a name like: $*"; exit 2; }
+[ "$ran" -gt 0 ] || { echo "Nothing ran: every check was skipped."; exit 2; }
 [ "$bad" = 0 ]

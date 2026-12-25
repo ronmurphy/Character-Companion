@@ -63,6 +63,27 @@ func _initialize() -> void:
 	net._heal_back_in("h2")
 	ok("2. Healing Word: the bonus action and the slot back", net.my_turn().bonus == false and int(ch.spellSlots.standard[0].used) == 0 and not ("Bonus: Healing Word" in net.turn.did), net.turn)
 
+	# Readied, and cast on someone else's turn: the reaction back (a review, 2026-12-25).
+	net.turn_use("action", "Ready")
+	net.fight.cur = "t-gob"
+	Play.cast(ch, 0)
+	spent = Play.last_spent.duplicate()
+	net.ready_use()
+	ok("2. a readied heal: the reaction spent", net.reaction_used and not net.readied())
+	net.heal_spent_keep("h4", "Cure Wounds", spent, "ready")
+	net._heal_back_in("h4")
+	ok("2. …undone: the reaction and the slot back, still readied", not net.reaction_used and net.readied() and int(ch.spellSlots.standard[0].used) == 0, [net.turn, ch.spellSlots])
+	net.heal_spent_keep("h5", "Cure Wounds", {}, "ready")
+	net.fight.cur = "t-holt"
+	net.turn = {}
+	net.fight["round"] = 2
+	net.my_turn()
+	net.reaction_used = true
+	net._heal_back_in("h5")
+	ok("2. …on your next turn: that turn's reaction is left alone", net.reaction_used)
+	net.reaction_used = false
+	net.turn = {}
+
 	# ---- 3. the turn has passed: the slot back, the old turn left alone ----
 	Play.cast(ch, 0)
 	spent = Play.last_spent.duplicate()

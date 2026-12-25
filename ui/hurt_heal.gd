@@ -40,7 +40,7 @@ static func parse(text: String) -> Dictionary:
 	var d: Dictionary = SaveCall.parse_dmg(text)
 	if d.is_empty() or (str(d.type) != "" and not str(d.type).capitalize() in Play.DAMAGE_TYPES):
 		return {}
-	return {"n": int(d.dmg), "type": str(d.type), "text": str(d.text)}
+	return {"n": int(d.dmg), "type": str(d.type), "text": str(d.text)}.merged({"parts": d.parts} if d.has("parts") else {})
 
 func _ready() -> void:
 	K.full(self)
@@ -154,7 +154,7 @@ func _send() -> void:
 	for dev in devs:
 		match _mode:
 			"damage":
-				net.send_hit(str(dev), {"from": what if what != "" else "The DM", "to": str(_names[dev]), "attack": "", "dmg": n, "type": str(d.type), "dice": str(d.text)})
+				net.send_hit(str(dev), {"from": what if what != "" else "The DM", "to": str(_names[dev]), "attack": "", "dmg": n, "type": str(d.type), "dice": str(d.text)}.merged({"parts": d.parts} if d.has("parts") else {}))
 			"heal":
 				net.send_heal(str(dev), {"from": "The DM", "to": str(_names[dev]), "what": what if what != "" else "healing", "n": n})
 			"temp":

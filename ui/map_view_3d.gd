@@ -3667,7 +3667,7 @@ func _build_ruler_3d(a: Vector2, b: Vector2) -> Node3D:
 
 func _build_area_place_3d(rec: Dictionary, ap, bench: Dictionary) -> void:
 	var sq_ft := maxi(1, MP.feet(rec))
-	var area: Dictionary = ap._walled()
+	var area: Dictionary = ap._shown()
 	var far: bool = ap._far()
 	var edge := Color(0.62, 0.62, 0.65, 0.9) if far else Color(1.0, 0.60, 0.20, 0.95)
 	var caster: Dictionary = ap._caster()
@@ -3745,7 +3745,7 @@ func _build_area_place_3d(rec: Dictionary, ap, bench: Dictionary) -> void:
 		_targets_root.add_child(lmi)
 
 	# Highlight tokens caught inside the spell area (monsters red, allies blue, sculpted soft blue).
-	for x in ap._inside():
+	for x in ap._inside_seen():
 		var ti_in: int = x[0]
 		if bench.has(ti_in):
 			continue
@@ -5369,7 +5369,7 @@ func _commit_token_move(idx: int, to: Vector2i) -> void:
 	if Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0))) == to:
 		return
 	var netm = TableNet.running(get_tree())
-	if tk.get("me", false) and netm != null and netm.act_block("move") != "":
+	if tk.get("me", false) and netm != null and netm.move_why(Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0))), to, MP.feet(mv.current())) != "":
 		netm.say("turn", netm.act_block("move"), 3.0)
 	else:
 		mv._drop(tk, to)

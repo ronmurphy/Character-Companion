@@ -2983,8 +2983,9 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 		r["ed"] = _rules()  # what the spell does to a creature's kind is by the caster's rules (core/save_edge.gd)
 		r["lv"] = int(_lv_of.get(what, 0))
 	else:
+		# (The off hand's and Cleave's own names: ui/turn_ui.gd _offhand_list, _cleave_ask. A review, 2026-12-25.)
 		for a in s.attacks:
-			if str(a.get("name", "")) == what:
+			if str(a.get("name", "")) == what.trim_suffix(" (off-hand)").trim_suffix(" (Cleave)"):
 				r["wm"] = Play.weapon_stuff(ch, a)
 				break
 		if steed:
@@ -6330,7 +6331,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			# (core/table_net.gd heal_back). Several (Mass Cure Wounds): one slot for all, kept spent.
 			if neth != null and heal_to.size() == 1 and str(tg.get("kind", "")) in ["player", "token", "me", "other"]:
 				heal_id = str(gv.get("id", ""))
-				neth.heal_spent_keep(heal_id, did_as, spent, "bonus" if ct.contains("bonus") else ("" if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") else "action"))
+				neth.heal_spent_keep(heal_id, did_as, spent, "ready" if rd else "bonus" if ct.contains("bonus") else ("" if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") else "action"))
 			if hx == "all":
 				gl = gl.replace("+999 HP", "all their hit points")  # Power Word Heal: not a number
 			lines.append([gl, heal_col() if str(tg.kind) == "me" else t.text])
@@ -6352,7 +6353,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	if ends_one != "":
 		var gr: Dictionary = HealTo.give(_table(), ch, ends_to if not ends_to.is_empty() else {"kind": "me"}, 0, str(sp.name), "", [ends_one])
 		if _table() != null:
-			_table().heal_spent_keep(str(gr.get("id", "")), did_as, spent, "" if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") else ("bonus" if ct.contains("bonus") else "action"))
+			_table().heal_spent_keep(str(gr.get("id", "")), did_as, spent, "ready" if rd else "" if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") else ("bonus" if ct.contains("bonus") else "action"))
 		lines.append([str(gr.line), heal_col()])
 	if multi and sp.get("attack") != null:
 		Play.set_next_roll(ch, "")
@@ -7326,7 +7327,10 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 			if nett != null and nett.role != "":
 				var kind := _cast_kind(o.sp)  # a bonus-action or reaction spell's scroll spends that
 				kind = kind if kind in ["bonus", "reaction"] else "action"
-				nett.turn_use(kind, ("Bonus: " if kind == "bonus" else "") + "%s (the scroll failed)" % str(o.spell))
+				if kind == "action" and nett.readied():
+					nett.ready_use()  # readied: the reaction goes with it
+				else:
+					nett.turn_use(kind, ("Bonus: " if kind == "bonus" else "") + "%s (the scroll failed)" % str(o.spell))
 			_changed()
 			_toast(str(o.item), r[3] + [[r[0], t.text], ["Under DC %d: the spell fades from the scroll, and the scroll crumbles." % dc, t.danger]], [[str(r[1]), t.danger]])
 			return

@@ -154,7 +154,7 @@ func _host(net, dir: String) -> void:
 	pop._dmg.text = ""
 	pop._dmg.text_changed.emit("")
 	ok("the call: Old Snag ticked, Ask 1 to roll, the DC hidden, Prone on a fail", "Ask 1 to roll ›" in _labels(pop) and "17" in _labels(pop)
-		and "DC hidden from them" in _labels(pop) and load("res://ui/save_call.gd").hides_dc() and pop._cond == "Prone", _labels(pop))
+		and "DC hidden from them" in _labels(pop) and load("res://ui/save_call.gd").hides_dc() and pop._conds == ["Prone"], _labels(pop))
 	_tap(pop.find_child("SendCall", true, false))
 	await _wait(func(): return false, 200)
 	ok("the call closes", root.get_node_or_null("SaveCall") == null)

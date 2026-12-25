@@ -3586,6 +3586,7 @@ func _gear_do(e: Dictionary) -> void:
 			if sh == null or _blocked("attack" if ed == "2024" else "action") or not Bonus.take_item(ch, str(e.id)):
 				return
 			var tu: Dictionary = net.my_turn()
+			var rd: bool = not net.lock_off and net.readied()  # off your turn, with your reaction (core/table_net.gd turn_use)
 			var had: int = int(tu.get("attacks", 0)) + net.other_acts(tu)
 			var a := GearUse.attack_of(ch, e)
 			var none := false  # tapped away (the target, the roll's pad): not thrown, nothing used
@@ -3593,7 +3594,7 @@ func _gear_do(e: Dictionary) -> void:
 				await sh.rail_attack(a, "", false, "Throw")  # the sheet's attack: target, roll, damage to the DM
 			else:
 				var at: String = await sh._aim_first(str(g.name), int(g.ft) if ed == "2024" else TargetPick.attack_reach(a), int(g.ft))
-				none = at == "-"
+				none = at == "-" or (rd and sh._ready_gone(str(g.name)))
 				if not none:
 					var dmg := str(g.get("dmg24", g.dmg)) if ed == "2024" else ""
 					if ed != "2024":  # oil, a net: the attack roll; what a hit does is in the history
@@ -3619,7 +3620,7 @@ func _gear_do(e: Dictionary) -> void:
 						_bonus_toast(str(g.name) + at, said)
 			if none or (not tu.is_empty() and int(tu.get("attacks", 0)) + net.other_acts(tu) == had):
 				Play.item(ch, str(e.id))["quantity"] = int(Play.item(ch, str(e.id)).get("quantity", 0)) + 1  # not thrown after all
-			else:
+			elif not rd:
 				_bonus_undo_keep({"item": str(e.id), "turn": "action"})  # "Not used after all" gives it back
 			_bonus_saved()
 
@@ -3629,13 +3630,7 @@ func _kit_use(who: Dictionary, id: String) -> void:
 	if _blocked("action") or not (it is Dictionary):
 		return
 	_close_pop()
-	if ItemSpells.charges(it)[1] <= 0:
-		it["charges"] = {"max": Play.SRDItems.KIT_USES, "used": 0, "reset": "other"}
-	it.charges["used"] = int(U.num(it.charges.get("used"))) + 1
-	var left := int(ItemSpells.charges(it)[0])
-	if left <= 0 and int(U.num(it.get("quantity"))) > 1:  # two kits in one row: the next one, whole
-		it["quantity"] = int(U.num(it.quantity)) - 1
-		it.charges["used"] = 0
+	var left := Play.kit_spend(it)
 	net.turn_use("action", "Use an object: Healer's Kit")
 	net.turn["rolls"] = int(net.turn.get("rolls", 0)) + 1  # sent to them: no undo, as the check's
 	_bonus_saved()

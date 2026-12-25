@@ -9,7 +9,7 @@ const GearUse := preload("res://core/gear_use.gd")
 const Bonus := preload("res://core/bonus.gd")
 const Pdf := preload("res://core/import_pdf.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 67
+const ALL_OF_THEM := 72
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -194,6 +194,13 @@ func _kit() -> void:
 	net.turn = {}
 	ui._kit_use(net.fight.list[2], "hk")
 	ok("…two kits: the second one is whole", int(c.items[0].quantity) == 1 and int(c.items[0].charges.used) == 0 and GearUse.options(c).size() == 1, c.items[0])
+	c.items[0].merge({"quantity": 2, "charges": {"max": 10, "used": 9, "reset": "other"}}, true)
+	var r: Dictionary = Play.use_item(c, "hk")
+	ok("…used from Gear out of a fight: the second one is whole too", r.ok and int(c.items[0].quantity) == 1 and int(c.items[0].charges.used) == 0 and str(r.text).contains("10 "), [r, c.items[0]])
+	c.items[0].merge({"quantity": 2, "charges": {"max": 10, "used": 10, "reset": "other"}}, true)  # saved so before the fix
+	ok("…a row of two whose first was empty already: the second is offered", GearUse.options(c).size() == 1 and Play.use_item(c, "hk").ok and int(c.items[0].quantity) == 1 and int(c.items[0].charges.used) == 1, c.items[0])
+	c.items[0].charges.used = 10
+	ok("…the last one empty: nothing left", not Play.use_item(c, "hk").ok and GearUse.options(c).is_empty(), c.items[0])
 	await _leave(net, s)
 
 func _throws(y: String) -> void:
@@ -220,6 +227,20 @@ func _throws(y: String) -> void:
 	await ui._gear_do(op["Oil"])
 	var used: bool = int(Play.item(c, "oi").quantity) == 7
 	ok("%s: after one swing, a flask is %s" % [y, "the second attack" if y == "2024" else "too late, and not used up"], used == (y == "2024"), net.my_turn())
+	if y == "2024":
+		# Readied: off your turn, with your reaction (a review, 2026-12-25: it cost nothing).
+		net.turn = {}
+		net.reaction_used = false
+		net.my_turn()
+		net.turn_use("action", "Ready")
+		net.fight.cur = "g1"
+		var had := int(Play.item(c, "ac").quantity)
+		await ui._gear_do(op["Acid"])
+		ok("2024: a flask thrown on the goblin's turn, readied: your reaction", net.reaction_used and int(Play.item(c, "ac").quantity) == had - 1 and int(net.turn.get("attacks", 0)) == 0 and why.call() != "", [net.turn, net.reaction_used])
+		await ui._gear_do(op["Acid"])
+		ok("…and only the one", int(Play.item(c, "ac").quantity) == had - 1)
+		net.fight.cur = "eri"
+		net.reaction_used = false
 	if y == "2014":
 		var fx: Dictionary = s[0]._target_fx(GearUse.attack_of(c, op["Acid"]))
 		ok("2014: a flask with a goblin beside you: disadvantage", fx.get("dis", []).any(func(w): return str(w).contains("within 5 ft of you")), fx)
