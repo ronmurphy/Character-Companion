@@ -24,7 +24,9 @@ static func offer(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary,
 	q["plus"] = q.get("plus", [])
 	var owed := []  # used and not spent yet: "if it still fails, it isn't expended"
 	while true:
-		var opts: Array = Again.options(ch, q)
+		var net = load("res://core/table_net.gd").at(tree)
+		var spent: bool = net != null and net.in_fight() and net.reaction_used
+		var opts: Array = Again.options(ch, q).filter(func(o): return not (o.has("item") and spent))  # (an item's takes the reaction)
 		if opts.is_empty():
 			break
 		var i: int = await _ask(tree, func(pick: Callable): return card(t, q, opts, pick), up, down, q)
@@ -43,6 +45,8 @@ static func offer(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary,
 			owed.append(o)
 		else:
 			Again.spend(ch, o)  # (before its dice fly: another question may be up)
+			if o.has("item") and net != null:
+				net.use_reaction(true)
 		if fly.is_valid():
 			await fly.call()
 		if owed.size() and q.get("missed", false):
@@ -197,6 +201,10 @@ static func _take(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary,
 		"hit":
 			q["sure"] = true
 			q.notes.append("%s: the miss is a hit" % o.name)
+			return true
+		"made":
+			q["made"] = true
+			q.notes.append("%s: the failed save succeeds" % o.name)
 			return true
 		"add":
 			var die := int(o.die)

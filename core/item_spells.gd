@@ -24,7 +24,10 @@ const SrdSpells := preload("res://core/srd_spells.gd")
 #   more: level (cast at that level) · up (each extra charge, one level higher) · max (most charges
 #     at once) · per_level (charges per spell level) · max_level · self (only on you) · dawn (once a
 #     dawn) · times (that many a dawn) · bonus (cast as a bonus action, whatever the spell takes) · gem (the
-#     Helm of Brilliance's, one each: GEMS) · tear (again before dawn: 20% more each time that it tears) · note.
+#     Helm of Brilliance's, one each: GEMS) · tear (again before dawn: 20% more each time that it tears) · note
+#     · each (each extra charge, its dice again: the Ring of the Ram) · ft (it reaches only so far) · uncast (not
+#     cast: a bead thrown while raging) · bursts (20 in 100 that it explodes: dice and type, on you, the item gone).
+# A row whose name is in POWERS is a power of the item's own, not a spell.
 const SPELLS := {
 	# 2014 + 2024 checked: same spells, costs and DC (2014 also has a non-spell Assisted Escape)
 	"Wand of Binding": {
@@ -42,12 +45,12 @@ const SPELLS := {
 	# 2014 + 2024 checked: DIFFERENT. 2014 Command is only 'as with the command spell' and its Cone of Fear is not a named spell; 2024 lists Command and Fear as spells
 	"Wand of Fear": {
 		"2014": {
-			"power": [2, 2, "action"],
 			"dc": 15,
 			"regain": "1d6 + 1 at dawn",
 			"note": "last charge spent: roll a d20, on a 1 the wand crumbles into ashes and is destroyed. Cone of Fear (2 charges) is not a spell in 2014",
 			"spells": [
 				["Command", 1, {"note": "As with Command: only \"flee\" or \"grovel\""}],
+				["Cone of Fear", 2],
 			],
 		},
 		"2024": {
@@ -857,17 +860,35 @@ const SPELLS := {
 			],
 		},
 	},
+	# Powers of their own that aren't spells (POWERS), each against both years' text (2026-12-25).
+	"Mace of Terror": {"all": {"dc": 15, "spells": [["Wave of Terror", 1]]}},
+	"Pipes of Haunting": {"all": {"dc": 15, "spells": [["Haunting Tune", 1]]},
+		"2014": {"dc": 15, "spells": [["Haunting Tune", 1, {"note": "only if you're proficient with wind instruments"}]]}},
+	"Horn of Blasting": {"2014": {"dc": 15, "spells": [["Thunderous Blast", 0, {"bursts": ["10d6", "fire"], "note": "each time, 20 in 100 that the horn explodes: 10d6 fire to you, and it's gone"}]]},
+		"2024": {"dc": 15, "spells": [["Thunderous Blast", 0, {"bursts": ["10d6", "force"], "note": "each time, 20 in 100 that the horn explodes: 10d6 force to you, and it's gone"}]]}},
+	"Wand of Paralysis": {"all": {"dc": 15, "note": "last charge spent: roll a d20, on a 1 the wand crumbles into ashes and is destroyed", "spells": [["Paralyzing Ray", 1]]}},
+	"Ring of the Ram": {"all": {"atk": 7, "spells": [["Ram's Head", 1, {"each": true, "max": 3}]]}},
+	"Javelin of Lightning": {"2014": {"dc": 13, "spells": [["Bolt of Lightning", 0, {"dawn": true, "note": "for those in the line but your target; then throw it at your target: 4d6 lightning more if it hits"}]]},
+		"2024": {"dc": 13, "spells": [["Bolt of Lightning", 0, {"dawn": true, "note": "in place of an attack: your target and all in the line, up to 120 ft"}]]}},
+	# "They detonate as a level 3 Fireball": thrown, not cast. Each more bead a level more (2024: 1d6 more, 12d6 at most).
+	"Necklace of Fireballs": {"2014": {"dice": [6, 3], "dc": 15, "spells": [["Fireball", 1, {"up": true, "ft": 60, "uncast": true, "note": "a bead each; each more, a level higher"}]]},
+		"2024": {"dice": [6, 3], "dc": 15, "spells": [["Fireball", 1, {"up": true, "max": 5, "ft": 60, "uncast": true, "note": "a bead each; each more, 1d6 more"}]]}},
+	"Talisman of Pure Good": {"2014": {"dc": 20, "note": "last charge spent: the talisman is destroyed", "spells": [["Flaming Fissure", 1, {"note": "only if it's evil"}]]},
+		"2024": {"dc": 20, "note": "last charge spent: the talisman is destroyed", "spells": [["Pure Rebuke", 1]]}},
+	"Talisman of Ultimate Evil": {"2014": {"dc": 20, "note": "last charge spent: the talisman is destroyed", "spells": [["Flaming Fissure", 1, {"note": "only if it's good"}]]},
+		"2024": {"dc": 20, "note": "last charge spent: the talisman is destroyed", "spells": [["Ultimate End", 1]]}},
+	"Rod of Lordly Might": {"all": {"dc": 17, "spells": [["Terrify", 0, {"dawn": true}]]}},
+	"Rod of Rulership": {"all": {"dc": 15, "spells": [["Command Obedience", 0, {"dawn": true}]]}},
+	"Pearl of Power": {"all": {"spells": [["Regain a Slot", 0, {"dawn": true}]]}},
+	"Rope of Entanglement": {"all": {"dc": 15, "spells": [["Entangle with the Rope", 0]]}},
 }
 # Left out on purpose: the Wand of Wonder (its spell is random: the DM rolls on its table), the
-# Potion of Animal Friendship (cast after drinking it), the Necklace of Fireballs (its beads aren't
-# counted yet). What else the check of every item's text left out, and why:
+# Potion of Animal Friendship (cast after drinking it). What else the check of every item's text left out, and why:
 # ---- Checked and LEFT OUT (not a named spell cast by the user), for the record:
-# Wand of Paralysis (ray), Wand of Fear 2014 Cone of Fear, Staff of Thunder and Lightning (Lightning Strike/Thunderclap),
+# Staff of Thunder and Lightning (Lightning Strike/Thunderclap),
 # Staff of Swarming Insects Insect Cloud, Ring of Shooting Stars Ball Lightning/Lightning Spheres and Shooting Stars,
-# Ring of the Ram (ranged spell attack, no named spell), Javelin of Lightning, Talismans of Pure Good/Ultimate Evil,
 # Ring of Djinni Summoning, Ring of Invisibility, Staff of Charming reflect enchantment, Chime of Opening 2014 (no spell named).
-# Named spell but not cast by the user: Necklace of Fireballs (bead "detonates as a 3rd-level fireball", DC 15, 2014 +1 level per extra bead,
-# 2024 +1d6 per extra bead max 12d6), Elemental Gem and Bowl/Brazier/Censer/Stone of Commanding Elementals (2014: "as if you had cast conjure elemental"),
+# Named spell but not cast by the user: Elemental Gem and Bowl/Brazier/Censer/Stone of Commanding Elementals (2014: "as if you had cast conjure elemental"),
 # Plate Armor of Etherealness and Half Plate Armor of Etherealness ("gain the effect of the etherealness spell"), Oil of Etherealness,
 # Oil of Slipperiness, Potions of Speed/Heroism/Mind Reading/Clairvoyance/Gaseous Form/Growth/Diminution (gain the effect of a spell),
 # Efreeti Bottle (the efreeti casts Wish), Deck of Many Things 2014 / Mysterious Deck 2024 (a card grants Wish 1d3 times).
@@ -877,6 +898,52 @@ const SPELLS := {
 # Casts from items under way (ui/sheet.gd cast_from_item): their spells aren't swept away meanwhile,
 # by this sheet or another of the same character (the table view has two).
 static var casting := 0
+
+const _RUNS := "It moves away from you as far as it can on each of its turns, and never willingly to within 30 ft. No reactions; its action is only Dash, or getting free. It repeats the save at the end of each of its turns."
+const _RUNS_24 := "It moves away from you as far as it can on each of its turns. No opportunity attacks; its action is only Dash, or getting free. It repeats the save at the end of each of its turns."
+const _AGAIN := "It repeats the save at the end of each of its turns."
+const _GONE := "it falls into the fissure and is destroyed"
+# An item's own power with a save or an attack roll, written as the free rules' spells are (data/srd_spells.json), so the
+# sheet aims or places it, rolls it and sends it to the DM the same way (SPELLS says what it takes, power_of fills in the
+# rest). sc: what a failed save does beside the damage, or a hit's, as data/in_app.json's save_cond (core/in_app.gd). turns 10: a minute.
+const POWERS := {
+	"Regain a Slot": {"all": {"range": {"origin": "Self"}}},  # ui/sheet.gd cast_from_item
+	"Wave of Terror": {"all": {"save": "wis", "range": {"origin": "Self", "feet": 0, "aoeType": "Sphere", "aoeValue": 30}},
+		"2014": {"sc": {"cond": ["Frightened"], "turns": 10, "pick": true, "not_me": true, "note": _RUNS}},
+		"2024": {"sc": {"cond": ["Frightened"], "turns": 10, "pick": true, "not_me": true, "note": _RUNS_24}}},
+	"Haunting Tune": {"all": {"save": "wis", "range": {"origin": "Self", "feet": 0, "aoeType": "Sphere", "aoeValue": 30},
+		"sc": {"cond": ["Frightened"], "turns": 10, "pick": true, "not_me": true, "note": _AGAIN + " One that saves is immune to these pipes for 24 hours."}}},
+	"Thunderous Blast": {"all": {"save": "con", "range": {"origin": "Self", "feet": 0, "aoeType": "Cone", "aoeValue": 30}, "description": "Half as much damage on a success.",
+			"damage": {"dice": "5d6", "type": "thunder"}, "sc": {"cond": ["Deafened"], "turns": 10, "note": "Made of glass or crystal: disadvantage, and 10d6."}},
+		"2024": {"damage": {"dice": "5d8", "type": "thunder"}, "sc": {"cond": ["Deafened"], "turns": 10}}},
+	"Cone of Fear": {"2014": {"save": "wis", "range": {"origin": "Self", "feet": 0, "aoeType": "Cone", "aoeValue": 60}, "sc": {"cond": ["Frightened"], "turns": 10, "note": _RUNS}}},
+	"Paralyzing Ray": {"all": {"save": "con", "range": {"origin": "Ranged", "feet": 60}, "sc": {"cond": ["Paralyzed"], "turns": 10, "note": _AGAIN}}},
+	"Ram's Head": {"all": {"attack": "ranged", "range": {"origin": "Ranged", "feet": 60}, "damage": {"dice": "2d10", "type": "force"},
+		"sc": {"fail": "pushed %d ft away from you"}}},
+	"Bolt of Lightning": {"2014": {"castingTime": "with an attack", "spare": true, "save": "dex", "range": {"origin": "Self", "feet": 0, "aoeType": "Line", "aoeValue": 120}, "damage": {"dice": "4d6", "type": "lightning"},
+			"description": "Half as much damage on a success. A line 5 feet wide."},
+		"2024": {"castingTime": "1 attack", "save": "dex", "range": {"origin": "Self", "feet": 0, "aoeType": "Line", "aoeValue": 120}, "damage": {"dice": "4d6", "type": "lightning"},
+			"description": "Half as much damage on a success. A line 5 feet wide."}},
+	"Flaming Fissure": {"2014": {"save": "dex", "range": {"origin": "Ranged", "feet": 120}, "sc": {"fail": _GONE}}},
+	"Pure Rebuke": {"2024": {"save": "dex", "range": {"origin": "Ranged", "feet": 120}, "sc": {"fail": _GONE, "note": "On a success: 4d6 psychic instead."}}},
+	"Ultimate End": {"2024": {"save": "dex", "range": {"origin": "Ranged", "feet": 120}, "sc": {"fail": _GONE, "note": "On a success: 4d6 psychic instead."}}},
+	"Terrify": {"all": {"save": "wis", "range": {"origin": "Self", "feet": 0, "aoeType": "Sphere", "aoeValue": 30}, "sc": {"cond": ["Frightened"], "turns": 10, "not_me": true, "note": _AGAIN}}},
+	"Command Obedience": {"all": {"save": "wis", "range": {"origin": "Self", "feet": 0, "aoeType": "Sphere", "aoeValue": 120},
+		"sc": {"cond": ["Charmed"], "pick": true, "not_me": true, "note": "For 8 hours. Over if you or your friends harm it, or it's told to do something against its nature."}}},
+	"Entangle with the Rope": {"all": {"save": "dex", "range": {"origin": "Ranged", "feet": 20},
+		"sc": {"cond": ["Restrained"], "note": "Until it gets free (an action, a DC 15 Strength or Dexterity check) or you let it go (a bonus action)."}}},
+}
+
+# One of POWERS as a spell's entry, for a year ({} for a name that isn't one, or not that year's).
+static func power_of(name: String, year: String) -> Dictionary:
+	var e: Dictionary = POWERS.get(name, {})
+	if not (e.has("all") or e.has(year)):
+		return {}
+	var out := {"name": name, "level": 0, "castingTime": "1 action", "components": "", "duration": "", "concentration": false, "ritual": false, "healing": null,
+		"attack": null, "save": null, "damage": null, "description": "", "sc": {}, "power": true}
+	out.merge((e.get("all", {}) as Dictionary).duplicate(true), true)
+	out.merge((e.get(year, {}) as Dictionary).duplicate(true), true)
+	return out
 
 # Spell scrolls: the spell's save DC and attack bonus by its level (SRD 5.1's table; SRD 5.2 gives
 # Cantrip and Level 1, 13 and +5, the same).
@@ -1000,7 +1067,9 @@ static func options(ch: Dictionary) -> Array:
 			ch2 = charges(it)
 		var plane := plane_of(name)
 		for row in e.get("spells", []):
-			var sp := SrdSpells.find(str(row[0]), y)
+			var sp := power_of(str(row[0]), y)
+			if sp.is_empty():
+				sp = SrdSpells.find(str(row[0]), y)
 			if sp.is_empty():
 				continue
 			var more: Dictionary = (row[2] as Dictionary).duplicate() if row.size() > 2 else {}
@@ -1012,6 +1081,10 @@ static func options(ch: Dictionary) -> Array:
 				more["item_note"] = str(e.note)
 			if more.get("bonus", false):
 				sp = sp.merged({"castingTime": "1 bonus action"}, true)
+			if more.has("ft"):
+				sp = sp.merged({"range": U.dg(sp, "range").merged({"feet": int(more.ft)}, true)}, true)
+			if more.get("uncast", false):
+				sp = sp.merged({"power": true}, true)
 			if more.has("gem"):
 				more["gems"] = int(gems(it).get(more.gem, 0))
 			if more.get("tear", false):
@@ -1034,7 +1107,7 @@ static func level_for(o: Dictionary, n: int) -> int:
 static func most(o: Dictionary) -> int:
 	var more: Dictionary = o.more
 	var top := int(o.left) if int(o.max) > 0 else int(o.cost)
-	if more.get("up", false):
+	if more.get("up", false) or more.get("each", false):
 		if more.has("max"):
 			top = mini(top, int(more.max))
 		if more.has("max_level"):
@@ -1079,6 +1152,9 @@ static func spell_entry(ch: Dictionary, o: Dictionary, n: int) -> Dictionary:
 	e["source"] = "item"
 	if o.more.get("self", false):
 		e["range"] = {"origin": "Self"}  # only on you (Boots of Levitation): nothing to aim at
+	if o.more.get("each", false):  # each charge, its dice again, and 5 ft further (the Ring of the Ram)
+		e.damage["dice"] = "%dd%s" % [int(str(e.damage.dice).get_slice("d", 0)) * n, str(e.damage.dice).get_slice("d", 1)]
+		e.sc["fail"] = str(e.sc.fail) % (5 * n)
 	e["item"] = {"id": str(o.id), "key": str(o.key), "name": str(o.item), "n": n, "level": level_for(o, n), "scroll": o.scroll,
 		"dawn": o.more.get("dawn", false) or o.more.get("tear", false) or int(o.more.get("times", 0)) > 0,
 		"times": 99 if o.more.get("tear", false) else maxi(1, int(o.more.get("times", 1))), "gem": str(o.more.get("gem", "")),

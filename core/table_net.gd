@@ -2748,6 +2748,8 @@ func _hit_in(h: Dictionary) -> void:
 				h["save_insp"] = int(r.insp)
 			if r.get("plus") is Array:
 				h["save_plus"] = r.plus
+			if r.get("made", false):
+				h["save_sure"] = true
 		elif r.get("fail", false) == true:
 			h["save_give"] = true
 	take_hit(h)
@@ -2860,7 +2862,7 @@ func take_hit(h: Dictionary) -> void:
 			more_said += " + %d %s" % [int(p[0]), str(p[1])]
 		var cov := save_cover(h)
 		var might: int = load("res://core/class_play.gd").might(ch, "save", sab)  # 2024's Indomitable Might
-		var made := maxi(might, d + b - mn + b4 + bi + more_n + cov) >= int(h.dc)
+		var made: bool = h.get("save_sure", false) == true or maxi(might, d + b - mn + b4 + bi + more_n + cov) >= int(h.dc)
 		var auto := "By choice" if h.get("save_give", false) == true else str(fx.fail)  # Unconscious, Paralyzed, Petrified, Stunned: STR and DEX saves fail
 		if auto != "":
 			made = false
@@ -2945,15 +2947,17 @@ func take_hit(h: Dictionary) -> void:
 		note = "Brooch of Shielding: no damage from Magic Missile"
 	# Immunity, a cut by a roll (2024's Ring of Warmth), resistance (2014's Armor of Invulnerability
 	# against a hit that isn't magic), vulnerability: core/play.gd after_defenses, as the HP pad has it.
+	# A Shield of Missile Attraction (both years): resistance to a ranged weapon attack's damage, all of it.
+	var shot: bool = str(h.get("kind", "")) == "ranged" and ty in ["Bludgeoning", "Piercing", "Slashing"] and not load("res://core/item_rules.gd").wearing(ch, "Shield of Missile Attraction").is_empty()
 	var less: int = Play.resisted(ch, dmg, ty, self) if not only else 0
-	var ad: Array = Play.after_defenses(ch, dmg - less, ty, h.get("magic", false) == true)
+	var ad: Array = Play.after_defenses(ch, dmg - less, ty, h.get("magic", false) == true, shot)
 	dmg = int(ad[0])
 	if str(ad[1]) != "" and note == "":
 		note = str(ad[1])
 	for pt in ([[dmg2, ty2]] if dmg2 > 0 else []) + parts.filter(func(p): return int(p.n) > 0).map(func(p): return [int(p.n), str(p.type).capitalize()]):
 		var less2: int = Play.resisted(ch, int(pt[0]), str(pt[1]), self) if not only else 0
 		less += less2
-		var ad2: Array = Play.after_defenses(ch, int(pt[0]) - less2, str(pt[1]), h.get("magic", false) == true)
+		var ad2: Array = Play.after_defenses(ch, int(pt[0]) - less2, str(pt[1]), h.get("magic", false) == true, shot)
 		dmg += int(ad2[0])
 		if str(ad2[1]) != "":
 			note = (note + "; " if note != "" else "") + str(ad2[1])

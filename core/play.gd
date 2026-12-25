@@ -718,7 +718,7 @@ static func give_temp(ch: Dictionary, amount: int, from := "") -> bool:
 # or "".
 # magic: the hit is magical (a spell, a monster's Magic Weapons); 2014's Armor of Invulnerability
 # halves only damage that isn't ("Nonmagical Damage" among the resistances).
-static func after_defenses(ch: Dictionary, n: int, type: String, magic := false) -> Array:
+static func after_defenses(ch: Dictionary, n: int, type: String, magic := false, shot := false) -> Array:  # shot: resistant to this attack's damage, whatever its type
 	var ty := type.strip_edges().capitalize()
 	if ty == "":
 		return [n / 2, "resistant to all damage (Petrified)"] if has_condition(ch, "Petrified") else [n, ""]
@@ -736,7 +736,7 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false)
 	# then vulnerability are applied after all other modifiers"; Codex's SRD check, 2026-12-17: a
 	# resistance stopped the vulnerability). Each counts once, however many give it.
 	var said := [cut] if cut != "" else []
-	if ty in def.get("resistances", []) or has_condition(ch, "Petrified"):
+	if ty in def.get("resistances", []) or has_condition(ch, "Petrified") or shot:
 		n = n / 2
 		said.append("resistant to " + ty.to_lower())
 	elif not magic and "Nonmagical Damage" in def.get("resistances", []):
@@ -2109,7 +2109,7 @@ static func use_item(ch: Dictionary, id: String, charges := 1, heal_me := false)
 	# How much more than one plain use this was (extra darts, extra charges), for how long
 	# the roll message stays up.
 	var extra := count - int(u.get("count", 1)) if u.has("each") else charges - 1
-	return {"ok": true, "title": title, "text": text, "total": total, "extra": maxi(0, extra)}
+	return {"ok": true, "title": title, "text": text, "total": total, "extra": maxi(0, extra), "kind": str(u.kind)}
 
 # ---------- the rail's quick actions (tablet, sheet folded) ----------
 # Keys: "a:<attack name>" for a weapon or unarmed attack, "s:<spell name>" for a spell.

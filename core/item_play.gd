@@ -39,6 +39,9 @@ const Clock := preload("res://core/clock.gd")
 #   action · lethargy: Haste's wave of lethargy when it ends (LETHARGY) · against: disadvantage on
 #   attacks against you · opp_dis: on opportunity attacks
 #   fire: the weapon's own extra damage (core/item_rules.gd RIDERS) counts only while it's on
+#   stays: a rest doesn't end it (until its hours are over)
+#   forms: {weapon: its button's words}: which one it becomes
+#   dawn: once a dawn (state.itemDawn, as an item's spells) · hidden: listed only while on: something else puts it on
 #   weapon_dice: more damage on weapon hits (Growth's 1d4) · pick: a damage type (Resistance)
 #   score: Strength set by the giant in the name · text: what it does, in short
 const SWITCHES := {
@@ -76,6 +79,20 @@ const SWITCHES := {
 		"text": "Truesight out to 120 ft for 10 minutes, while you peer through the gem (1 charge)."}},
 	"Robe of Scintillating Colors": {"all": {"on": "action", "off": "free", "verbs": ["Dazzle", "Stop"], "state": "dazzling", "charge": 1, "rounds": 1, "turn_end": true, "against": true,
 		"text": "Until the end of your next turn: bright light 30 ft (dim 30 ft more), and creatures that can see you have disadvantage on attacks against you. Those in the bright light who see it start: DC 15 Wisdom save or stunned until it ends (the DM rolls)."}},
+	# Both years: "The poison remains for 1 minute or until an attack using this weapon hits a creature" (its RIDERS row).
+	"Dagger of Venom": {"all": {"on": "action", "off": "free", "verbs": ["Coat the blade", "Wipe it off"], "state": "poisoned", "rounds": 10, "dawn": true, "fire": true,
+			"text": "Black poison on the blade for 1 minute, or until it hits: that creature makes a DC 15 Constitution save, or takes 2d10 poison and is Poisoned for 1 minute. Once a dawn."},
+		"2024": {"on": "bonus"}},
+	# 2014: "On a hit, the target takes damage from the javelin plus 4d6 lightning damage", with the bolt (core/item_spells.gd POWERS).
+	"Javelin of Lightning": {"2014": {"on": "free", "off": "free", "verbs": ["Hurl it", "Put it away"], "state": "a bolt of lightning", "hidden": true, "rounds": 1, "fire": true,
+		"text": "The javelin is a bolt of lightning: throw it at your target now, 4d6 lightning more if it hits."},
+		"2024": {"on": "free", "off": "free", "verbs": ["Lightning", "Piercing"], "state": "lightning", "stays": true, "text": "Its hits deal lightning damage instead of piercing."}},
+	# Its buttons 1 to 3 (both years; the record's form: the weapon it is, asked by ui/sheet.gd item_switch).
+	"Rod of Lordly Might": {"all": {"on": "bonus", "off": "bonus", "verbs": ["Press a button", "Back to a mace"], "state": "another weapon", "stays": true, "fire": true,
+		"forms": {"Longsword": "Flaming longsword", "Shortsword": "Flaming shortsword", "Battleaxe": "Battleaxe", "Spear": "Spear"},
+		"text": "A fiery blade (2d6 fire more, without the +3), a +3 battleaxe or a +3 spear, until you press again."}},
+	"Oathbow": {"all": {"on": "free", "off": "free", "verbs": ["Swear an enemy", "It's dead"], "state": "sworn enemy", "fire": true, "hours": 168, "stays": true,
+		"text": "The one you aim at is your sworn enemy until it dies or for 7 days: with this bow advantage on it, no cover but total, no disadvantage at long range, 3d6 piercing more. Disadvantage with your other weapons while it lives."}},
 	"Ring of X-ray Vision": {"all": {"on": "action", "off": "free", "verbs": ["See through walls", "Stop"], "state": "x-ray", "rounds": 10,
 		"text": "X-ray vision out to 30 ft for 1 minute. Using it again before a long rest: a DC 15 Constitution save or 1 level of exhaustion."}},
 }
@@ -122,6 +139,8 @@ const POTIONS := {
 	"Potion of Giant Strength": {"all": {"hours": 1, "score": true, "text": "Strength %d for 1 hour (no change if yours is that or higher)."}},
 	"Potion of Mind Reading": {"2014": {"rounds": 10, "text": "Detect Thoughts (save DC 13), as the spell: 1 minute."},
 		"2024": {"hours": 0.17, "text": "Detect Thoughts (save DC 13) for 10 minutes (no Concentration)."}},
+	"Oil of Sharpness": {"all": {"hours": 1, "weapon": true, "text": "The weapon is magical and has +3 to attack and damage rolls for 1 hour (applying it takes 1 minute)."},
+		"2024": {"hours": 0, "for_good": true, "text": "A nonmagical melee weapon that deals slashing or piercing damage becomes a +3 weapon (applying it takes 1 minute)."}},
 	"Oil of Slipperiness": {"all": {"hours": 8, "text": "Freedom of Movement for 8 hours (applying it takes 10 minutes)."}},
 	"Oil of Etherealness": {"all": {"hours": 1, "text": "Etherealness for 1 hour (applying it takes 10 minutes)."}},
 }
@@ -358,6 +377,8 @@ static func switches(ch: Dictionary) -> Array:
 			continue
 		if not U.truthy(it.get("equipped")) and not e.get("carried", false):
 			continue
+		if e.get("hidden", false) and not is_on(ch, str(it.get("id", ""))):
+			continue
 		out.append({"id": str(it.get("id", "")), "name": str(it.get("name", "")), "fam": fam, "e": e, "on": is_on(ch, str(it.get("id", "")))})
 	return out
 
@@ -372,7 +393,7 @@ static func switch_waits(ch: Dictionary) -> Array:
 		if fam == "" or int(U.num(it.get("quantity", 1))) <= 0:
 			continue
 		var e := switch_entry(fam, y)
-		if e.is_empty():
+		if e.is_empty() or e.get("hidden", false):
 			continue
 		var why := ""
 		if U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
@@ -385,6 +406,24 @@ static func switch_waits(ch: Dictionary) -> Array:
 
 static func is_on(ch: Dictionary, id: String) -> bool:
 	return records(ch).any(func(r): return str(r.get("kind", "")) == "switch" and str(r.get("id", "")) == id)
+
+# The weapon a Rod of Lordly Might is now, "" for its mace.
+static func form(ch: Dictionary, id: String) -> String:
+	for r in records(ch):
+		if str(r.get("id", "")) == id and str(r.get("fam", "")) == "Rod of Lordly Might":
+			return str(r.get("form", "Longsword"))
+	return ""
+
+# An Oil of Sharpness is on this weapon (2014's hour).
+static func oiled(ch: Dictionary, id: String) -> bool:
+	return records(ch).any(func(r): return str(r.get("blade", "")) == id)
+
+# An Oathbow's sworn enemy, once named (its switch): the record, with who, its token's id. Else {}.
+static func sworn(ch: Dictionary) -> Dictionary:
+	for r in records(ch):
+		if str(r.get("fam", "")) == "Oathbow":
+			return r
+	return {}
 
 # Switch an item on or off. Returns what the player should hear ("" if nothing): no charges left,
 # the condition it gave or took away.
@@ -400,6 +439,12 @@ static func set_switch(ch: Dictionary, it: Dictionary, on: bool, fight_id := "",
 		return _conds_after(ch, gone)
 	if is_on(ch, id):
 		return ""
+	if e.get("dawn", false):
+		var used := U.dg(_st(ch), "itemDawn")
+		if int(U.num(used.get("sw:" + id))) > 0:
+			return "No charges left: once a dawn (a long rest brings it back)."
+		used["sw:" + id] = 1
+		_st(ch)["itemDawn"] = used
 	if int(e.get("charge", 0)) > 0:
 		var c = it.get("charges")
 		if c is Dictionary and U.num(c.get("max")) > 0:
@@ -660,7 +705,7 @@ static func undo_end(ch: Dictionary, back: Array) -> void:
 # A rest: a long one (8 hours) ends everything but what lasts longer (24 hours of water breathing: the second one
 # ends that); a short one (an hour) what lasts an hour or less, and the switches (a flame put out, boots stopped).
 static func rest(ch: Dictionary, long: bool) -> void:
-	var gone := all_on(ch).filter(func(r): return str(r.get("kind", "")) == "switch" or float(r.get("hours", 0)) <= (8.0 if long else 1.0) or (long and r.get("slept", false)))
+	var gone := all_on(ch).filter(func(r): return (str(r.get("kind", "")) == "switch" and not entry_of(ch, r).get("stays", false)) or float(r.get("hours", 0)) <= (8.0 if long else 1.0) or (long and r.get("slept", false)))
 	gone = gone.filter(func(r): return str(r.get("kind", "")) != "light" and not (str(r.get("kind", "")) == "coat" and int(r.get("rounds", 0)) == 0))  # an injury poison stays on its weapon till it's delivered, a torch burns by the clock (core/gear_use.gd)
 	if long:
 		for r in all_on(ch):

@@ -140,7 +140,7 @@ func spell_table(y: String) -> void:
 	for fam in ItemSpells.SPELLS:
 		for row in ItemSpells.entry(fam, y).get("spells", []):
 			var sp: Dictionary = SrdSpells.find(str(row[0]), y)
-			if sp.is_empty() or str(sp.get("edition", "")) != y:
+			if (sp.is_empty() or str(sp.get("edition", "")) != y) and ItemSpells.power_of(str(row[0]), y).is_empty():  # (or a power of its own)
 				missing.append("%s: %s" % [fam, row[0]])
 	ok(y + " every item spell is in that year's free rules", missing.is_empty(), missing)
 	ok(y + " Crystal Ball of Mind Reading is its own family", ItemSpells.family("Crystal Ball of Mind Reading") == "Crystal Ball of Mind Reading")

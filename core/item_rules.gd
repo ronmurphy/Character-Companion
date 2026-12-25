@@ -260,6 +260,11 @@ static func wearing(ch: Dictionary, fam: String) -> Dictionary:
 #   instead: other dice on a creature type (Dwarven Thrower: 2d8 on a giant).
 #   temp: you gain as many temporary hit points (Life Stealing).
 #   note: a line for the DM with it (a save the target makes); a row with no dice is only its note.
+#   save: {save_ab, dc, half, cond, cond_left}: damage of its own once the DM's device says it hit, all of it on
+#     that save (ui/sheet.gd _strike_wait), not doubled by a critical hit: the save deals it.
+#   sworn: once the bow's switch says who the enemy is, only on that one.
+#   once: then the item's switch is off (core/item_play.gd).
+# On a "fire" switch, a row with no if is nothing at all while it's off.
 const RIDERS := {
 	"Flame Tongue": {"all": [["2d6", "fire", {"if": "it's ablaze (a bonus action to light it)"}]]},
 	"Frost Brand": {"all": [["1d6", "cold"]]},
@@ -281,9 +286,12 @@ const RIDERS := {
 			"note": "A construct at 25 HP or fewer now is destroyed"}]],
 		"2024": [["2", "", {"vs": ["construct"]}], ["7", "bludgeoning", {"crit": true, "nat": true, "instead": {"construct": "14"},
 			"note": "A construct at 25 HP or fewer now is destroyed"}]]},
+	"Dagger of Venom": {"all": [["2d10", "poison", {"save": {"save_ab": "con", "dc": 15, "half": false, "cond": ["Poisoned"], "cond_left": 10}, "once": true}]]},
+	"Javelin of Lightning": {"2014": [["4d6", "lightning", {"once": true}]]},
+	"Rod of Lordly Might": {"all": [["2d6", "fire"]]},  # its fiery blade
 	"Dwarven Thrower": {"2014": [["1d8", "", {"if": "thrown", "instead": {"giant": "2d8"}}]],
 		"2024": [["1d8", "force", {"if": "thrown", "instead": {"giant": "2d8"}}]]},
-	"Oathbow": {"all": [["3d6", "piercing", {"if": "it's your sworn enemy"}]]},
+	"Oathbow": {"all": [["3d6", "piercing", {"if": "it's your sworn enemy", "sworn": true}]]},
 	"Vorpal": {"2014": [["", "", {"crit": true, "nat": true, "note": "Off with a head, if it has one: it dies if it can't live without it"}],
 			["6d8", "slashing", {"crit": true, "nat": true, "if": "its head can't come off (none, immune to slashing, legendary actions, or too big)"}]],
 		"2024": [["", "", {"crit": true, "nat": true, "note": "Off with a head, if it has one: it dies if it can't live without it"}],
@@ -297,7 +305,7 @@ const RIDERS := {
 static func rider_family(name: String) -> String:
 	var n := name.strip_edges()
 	for f in ["Flame Tongue", "Frost Brand", "Holy Avenger", "Mace of Disruption", "Dragon Slayer", "Giant Slayer", "Sun Blade",
-			"Mace of Smiting", "Dwarven Thrower", "Oathbow", "Nine Lives Stealer", "Thunderous Greatclub", "Energy Bow", "Quarterstaff of the Acrobat"]:
+			"Mace of Smiting", "Dagger of Venom", "Javelin of Lightning", "Rod of Lordly Might", "Dwarven Thrower", "Oathbow", "Nine Lives Stealer", "Thunderous Greatclub", "Energy Bow", "Quarterstaff of the Acrobat"]:
 		if n.begins_with(f):
 			return f
 	if n.begins_with("Vicious "):
@@ -317,7 +325,7 @@ static func riders(it: Dictionary, year: String) -> Array:
 	var e: Dictionary = RIDERS.get(rider_family(str(it.get("name", ""))), {})
 	var out := []
 	for row in e.get("all", []) + e.get("2024" if year == "2024" else "2014", []):
-		var r := {"name": str(it.get("name", "")), "dice": str(row[0]), "type": str(row[1])}
+		var r := {"name": str(it.get("name", "")), "id": str(it.get("id", "")), "dice": str(row[0]), "type": str(row[1])}
 		if row.size() > 2:
 			r.merge(row[2])
 		out.append(r)

@@ -69,6 +69,27 @@ static func _put(ch: Dictionary, level: int) -> bool:
 	st.slotsMade[str(level)] = int(U.num(st.slotsMade.get(str(level)))) + 1
 	return true
 
+# A Pearl of Power: the highest spent slot of level 3 or lower back. 2014: "If the expended slot was of 4th level or
+# higher, the new slot is 3rd level". What it did, "" when no slot is spent.
+static func pearl(ch: Dictionary) -> String:
+	var best := {}
+	for tr in Play.trackers(ch):
+		if str(tr.kind) != "slot" or int(tr.used) <= 0:
+			continue
+		var lv := int(U.num(U.dg(U.dg(ch, "spellSlots"), "pact").get("level"))) if str(tr.key) == "pact" else str(tr.key).get_slice(":", 1).to_int()
+		if lv > 3 and Edition.is_2024(ch):
+			continue
+		var e := {"lv": mini(lv, 3), "own": lv <= 3, "key": str(tr.key), "used": int(tr.used)}
+		if best.is_empty() or e.lv > best.lv or (e.lv == best.lv and e.own and not best.own):
+			best = e
+	if best.is_empty():
+		return ""
+	if best.own:
+		Play.set_used(ch, best.key, best.used - 1)
+	else:
+		_put(ch, 3)
+	return "A level %d slot is back. The pearl works again after the next dawn." % best.lv
+
 # ---------- Arcane Recovery, Natural Recovery ----------
 # {name, most: the levels it gives in all, rows: [{level, max, used}]}, {} when there's nothing to get back.
 static func recovery(ch: Dictionary, name: String) -> Dictionary:

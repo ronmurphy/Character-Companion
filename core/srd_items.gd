@@ -448,6 +448,13 @@ static func _fixed(list: Array, year: String, texts: Dictionary) -> Array:
 				m["charges"] = ch_fix[0]
 				if ch_fix[1] != "":
 					m["reset"] = ch_fix[1]
+		# "can also be used as a magic quarterstaff" (2014, these two); 2024: "Unless its description notes otherwise, a
+		# staff can be used as a nonmagical Quarterstaff". The rod: "a magic mace that grants a +3 bonus" (both).
+		if not m.has("base") and (n in ["Staff of Charming", "Staff of Withering"] or (year == "2024" and m.get("type") == "Staff")):
+			m["base"] = "Quarterstaff"
+		elif n == "Rod of Lordly Might":
+			m["base"] = "Mace"
+			m["mods"] = [["bonus", "magic", 3]]
 		if RARITY_FIX[year].has(n):
 			m["rarity"] = RARITY_FIX[year][n]
 		if year == "2014":
@@ -755,7 +762,7 @@ static func search(q: String, limit := 4, year := "2014") -> Array:
 		out += keyed.map(func(k): return k[1])
 	return out.slice(0, limit).map(func(e): return e.duplicate(true))
 
-# What using an item rolls (SRD 5.1). kind: "heal" (hit points regained) or "damage".
+# What using an item rolls (SRD 5.1). kind: "heal" (hit points regained), "damage", or "harm" (damage to you).
 # "each": the roll is per dart/missile; "count" of them for the first charge, +1 per extra charge.
 const USES := {
 	"potion of healing": {"kind": "heal", "roll": "2d4+2"},
@@ -771,6 +778,8 @@ const USES := {
 	"alchemist's fire (flask)": {"kind": "damage", "roll": "1d4", "type": "fire", "note": "at the start of each of its turns"},
 	"holy water (flask)": {"kind": "damage", "roll": "2d6", "roll24": "2d8", "type": "radiant", "note": "fiends and undead"},
 	"goodberry": {"kind": "heal", "roll": "1"},  # the spell's (ui/sheet.gd _cast)
+	"potion of poison": {"kind": "harm", "roll": "3d6", "roll24": "4d6", "type": "poison", "note": "to you; and a DC 13 CON save or Poisoned, and 3d6 again at the start of each of your turns, 1d6 less for each save made at a turn's end",
+		"note24": "to you; and a DC 13 CON save or Poisoned for 1 hour"},
 	"restorative ointment": {"kind": "heal", "roll": "2d8+2"},  # 2014: "one dose … regains 2d8 + 2 hit points" (not a potion: by name)
 }
 
@@ -794,7 +803,7 @@ static func use_of(it: Dictionary, year := "2014") -> Dictionary:
 	if USES.has(n):
 		if USES[n].get("charged", false) and not (it.get("charges") is Dictionary):
 			return {}  # 2014's Periapt of Health heals nothing
-		return USES[n] if year != "2024" or not USES[n].has("roll24") else USES[n].merged({"roll": USES[n].roll24}, true)
+		return USES[n] if year != "2024" or not USES[n].has("roll24") else USES[n].merged({"roll": USES[n].roll24, "note": USES[n].get("note24", USES[n].get("note"))}, true)
 	if not is_potion(it) and not _dose(it):
 		return {}
 	var m := RegEx.create_from_string("regains?\\s+(\\d+d\\d+(?:\\s*\\+\\s*\\d+)?)\\s+hit points").search(str(it.get("description", "")))

@@ -40,6 +40,8 @@ func _notification(what: int) -> void:
 
 # Feet an attack reaches: a weapon's notes say "Range (80/320)" or "Reach"; melee is 5 ft.
 static func attack_reach(a: Dictionary) -> int:
+	if a.has("flies"):
+		return int(a.flies)  # a Dancing Sword in the air (core/bonus.gd)
 	var m := RegEx.create_from_string("Range \\((\\d+)").search(str(a.get("notes", "")))
 	if m != null:
 		return int(m.get_string(1))

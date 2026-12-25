@@ -427,6 +427,8 @@ static func after_defences(st: Dictionary, n: int, type: String) -> Array:
 	var made := str(st.get("wm", ""))
 	for pair in [["immune", "immune to %s", 0], ["resist", "resists %s", 1], ["vulnerable", "vulnerable to %s", 2]]:
 		var said := str(st.get(pair[0], "")).to_lower()
+		if pair[0] == "resist" and ty == str(st.get("past", "-")):
+			continue  # a Vorpal Sword "ignores resistance to slashing damage" (both years)
 		if made == "spell" and said.contains("damage from spells"):  # 2014's Archmage
 			return [n / 2, "resists damage from spells"]
 		var by_it: bool = weapon and _by_weapon(said)

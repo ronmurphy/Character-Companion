@@ -1071,6 +1071,12 @@ func item_switch(id: String, on: bool) -> String:
 	if not (it is Dictionary):
 		return ""
 	var said := ItemPlay.set_switch(ch, it, on, _fight_id(), maxi(0, _fight_round()))
+	var oath := ItemPlay.sworn(ch)
+	if on and str(oath.get("id", "")) == id and _to_dm():  # the one aimed at
+		oath["who"] = str(_table().my_target().get("id", ""))
+		said = "%s is your sworn enemy." % str(_table().my_target().get("name", "It"))
+	if on and ItemPlay.form(ch, id) != "":
+		_rod_form(id)
 	_status_saved()
 	_changed()
 	if said.begins_with("No charges"):
@@ -1079,6 +1085,15 @@ func item_switch(id: String, on: bool) -> String:
 	var e := ItemPlay.switch_entry(ItemPlay.switch_fam(str(it.name)), ItemPlay.year_of(ch))
 	_toast(str(it.name), [[str(e.get("text", "")) if on else "Off.", t.text]] + ([[said, t.text2]] if said != "" else []), "")
 	return said
+
+# A Rod of Lordly Might's button: which weapon it becomes (the fiery longsword until that's said).
+func _rod_form(id: String) -> void:
+	var forms: Dictionary = ItemPlay.switch_entry("Rod of Lordly Might", ItemPlay.year_of(ch)).forms
+	var pick := await _ask_type("Rod of Lordly Might", forms.keys(), "", forms, "which button?", "")
+	for r in ItemPlay.records(ch):
+		if pick != "" and str(r.get("id", "")) == id:
+			r["form"] = pick
+	_changed()
 
 # Drink a potion that lasts (the item card, or the turn's Bonus or Action list): one is used up and
 # its effect is in play (core/item_play.gd). Resistance asks for the type first: the DM's choice.
@@ -1098,8 +1113,31 @@ func drink_item(id: String) -> bool:
 			return false
 		if pick == "roll":
 			pick = ItemRules.PICK_TYPES[randi_range(0, 9)]
+	var blade = null  # an Oil of Sharpness: the weapon it goes on
+	if e.get("weapon", false):
+		var called := {}
+		for x in U.ag(ch, "items"):
+			if x.get("weapon") is Dictionary and str(x.weapon.get("damageType", "")) in ["Slashing", "Piercing"] \
+					and (not e.get("for_good", false) or (str(x.weapon.get("attack", "")) != "ranged" and not U.truthy(x.get("magic")))):
+				called[str(x.id)] = str(x.name)
+		var on := await _ask_type(str(it.name), called.keys(), "", called, "which weapon?", str(e.text))
+		blade = Play.item(ch, on) if on != "" else null
+		if not (blade is Dictionary):
+			return false
 	it["quantity"] = int(U.num(it.get("quantity", 1))) - 1
+	if e.get("for_good", false):  # 2024: "turning the coated weapon into a +3 Weapon"
+		if int(U.num(blade.get("quantity", 1))) > 1:  # one of a stack
+			blade["quantity"] = int(blade.quantity) - 1
+			blade = Play.item(ch, Play.add_item(ch, blade.duplicate(true).merged({"quantity": 1}, true)))
+		blade["name"] = str(blade.name) + ", +3"
+		blade["magic"] = true
+		blade["modifiers"] = U.ag(blade, "modifiers") + [{"type": "bonus", "subType": "magic", "value": 3}]
+		_changed()
+		_toast(str(it.name), "It's a %s now, for good." % str(blade.name), "", 6.0)
+		return true
 	var r: Dictionary = ItemPlay.drink(ch, it, pick, _fight_id(), maxi(0, _fight_round()))
+	if blade is Dictionary:
+		r.rec["blade"] = str(blade.id)
 	var lines := [[ItemPlay.text_of(ch, r.rec), t.text]]
 	if int(r.temp) > 0:
 		lines.append(["You gain %d temporary HP" % int(r.temp) if Play.give_temp(ch, int(r.temp), str(r.rec.key)) else "Your temporary HP are already %d or more: they stay" % int(r.temp), t.accent])
@@ -2335,6 +2373,8 @@ func _blocked(kind: String, n := 0, a := {}) -> bool:
 # or more) only the turn.
 func _cast_kind(sp: Dictionary) -> String:
 	var ct := str(sp.get("castingTime", "")).to_lower().get_slice(" or ", 0)  # (Plant Growth: "1 action or 8 hours")
+	if ct.contains("attack"):
+		return "attack"  # in place of one, or with it (a Javelin of Lightning's bolt)
 	return "bonus" if ct.contains("bonus") else ("reaction" if ct.contains("reaction") else ("turn" if ct.contains("minute") or ct.contains("hour") else "cast"))
 
 # Loading (both years): one shot from it per action, whatever Extra Attack gives (not with Crossbow
@@ -2576,6 +2616,8 @@ func _target_fx(a := {}) -> Dictionary:
 		conds = conds.filter(func(c): return str(c.get("n", "") if c is Dictionary else c) != "Invisible")  # Faerie Fire, Starry Wisp: it "can't benefit" from it
 	var f := TargetPick.table_toks(get_tree())
 	var gap := TargetPick.gap(f.toks[f.mine], tg) if f.mine >= 0 else 1
+	if a.has("flies"):
+		gap = 1  # a Dancing Sword is beside it, wherever you stand
 	if opp and a.get("ranged", false) != true:  # "right before the creature leaves your reach": its token may have moved on already (a caught missile thrown back isn't one)
 		gap = clampi(gap, 1, maxi(1, (10 if str(a.get("notes", "")).contains("Reach") else 5) / maxi(1, int(net.grid_feet()))))
 	var r: Dictionary = load("res://core/attack_mode.gd").mode([], conds, gap, false, str(tg.get("name", "the target")))
@@ -2608,6 +2650,14 @@ func _target_fx(a := {}) -> Dictionary:
 		adv.append("Precise Hunter: %s has your mark" % str(tg.get("name", "it")))
 	var sq := maxi(1, int(net.grid_feet()))
 	var reach := TargetPick.attack_reach(a) if not a.is_empty() else 5
+	# An Oathbow's sworn enemy: advantage on it, however far; disadvantage with every other weapon while it lives.
+	var oath: Dictionary = ItemPlay.sworn(ch)
+	var swears: bool = not oath.is_empty() and str(a.get("item", "-")) == str(oath.id)
+	if swears and str(oath.get("who", "")) in ["", str(tg.get("id", ""))]:
+		adv.append("Oathbow: %s is your sworn enemy" % str(tg.get("name", "it")))
+		reach = TargetPick.attack_reach_max(a)
+	elif not swears and str(a.get("kind", "")) == "weapon" and not f.toks.any(func(tk): return str(tk.get("id", "")) == str(oath.get("who", "-")) and int(tk.get("hp", 1)) <= 0) and not oath.is_empty():
+		dis.append("Your Oathbow's sworn enemy lives, and this isn't the bow")
 	var ranged: bool = a.get("ranged", false) == true or (str(a.get("kind", "")) == "weapon" and str(a.get("notes", "")).contains("Thrown") and gap * sq > (10 if str(a.get("notes", "")).contains("Reach") else 5))
 	if a.get("lance", false) and f.mine >= 0 and gap * sq <= 5:
 		dis.append("a Lance, and %s is within 5 ft" % str(tg.get("name", "the target")))
@@ -3382,6 +3432,8 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 		for a in s.attacks:
 			if str(a.get("name", "")) == what.trim_suffix(" (off-hand)").trim_suffix(" (Cleave)"):
 				r["wm"] = Play.weapon_stuff(ch, a)
+				if what.begins_with("Vorpal"):
+					r["past"] = "slashing"  # a resistance it ignores (core/monsters.gd after_defences)
 				break
 		if steed:
 			r["wm"] = "plain"
@@ -3422,6 +3474,8 @@ func _no_cover(what: String, save: bool) -> int:
 		return Cover.spell_ignores(s.spells[i]) if save else Cover.ignores(ch, "spell")
 	for a in s.get("attacks", []):
 		if a is Dictionary and str(a.get("name", "")) == what:
+			if str(ItemPlay.sworn(ch).get("id", "-")) == str(a.get("item", "")) and str(ItemPlay.sworn(ch).get("who", "")) in ["", str(_table().my_target().get("id", ""))]:
+				return 5  # an Oathbow at its sworn enemy
 			return Cover.ignores(ch, "ranged" if str(a.get("notes", "")).contains("Range (") else "melee")
 	return 0
 
@@ -4064,11 +4118,24 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?", nat := true) -> Diction
 	# undead (the aimed-at creature's stat block says which it is; unknown: rolled "if it's …").
 	var ctype := _aim_type()
 	for rd in a.get("riders", []):
+		if str(rd.get("if", "")) == "thrown" and _thrown_far(a):
+			rd = rd.merged({"if": ""}, true)  # a Dwarven Thrower past its reach: thrown, no need to ask
 		var now: Dictionary = ItemRules.rider_now(rd, crit, ctype, nat)
-		if now.go == "":
+		if now.go == "" or (rd.get("sworn", false) and not str(ItemPlay.sworn(ch).get("who", "")) in ["", str(aim.get("id", ""))]):
 			continue
 		var label := ItemRules.rider_family(str(rd.name)).trim_suffix(" Weapon")
 		label = str(rd.name) if label == "" else label  # True Strike's
+		if rd.get("save") is Dictionary:  # its own save: once the DM's device says it hit
+			var sv: Dictionary = rd.save
+			var does := "a %s save, DC %d, or %s %s and %s" % [str(sv.save_ab).to_upper(), int(sv.dc), now.dice, rd.type, " and ".join(sv.cond).to_lower()]
+			if _to_dm():
+				_strike_wait.append({"strike": label, "name": str(a.name), "d": {"dice": now.dice, "type": rd.type, "save": sv, "item": rd.id}, "crit": false, "turn": "", "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
+				_hear(net, _strike_verdict)
+			out.lines.append(["%s: %s" % [label, does if not _to_dm() else "once it hits, " + does], t.accent])
+			continue
+		if rd.get("once", false):
+			ItemPlay.end(ch, "sw:" + str(rd.id))
+			_changed_quiet()
 		if str(now.dice) != "":
 			var m := RegEx.create_from_string("^(\\d+)d(\\d+)").search(str(now.dice))
 			var dice := ("%dd%s" % [int(m.get_string(1)) * 2, m.get_string(2)]) if crit and not rd.get("crit", false) and m != null else str(now.dice)
@@ -4318,6 +4385,8 @@ func _strike_pays(d: Dictionary) -> bool:
 
 # Its question: the type picked, kept as the next one's first; "" when closed.
 func _strike_type(name: String, d: Dictionary, crit: bool, to := "") -> String:
+	if d.has("save"):  # an item's: nothing to ask
+		return str(d.type)
 	if d.has("words"):  # yes or no: it costs something
 		var got := await _ask_type(name, ["yes", "no"], "", {"yes": str(d.words) % (crit_dice(str(d.dice)) if crit else str(d.dice)), "no": "Not now"}, str(d.ask),
 			str(d.hint) if d.has("hint") else "Once a turn%s. %d pact slot%s left." % [(", on " + to) if to != "" else "", int(d.left), "" if int(d.left) == 1 else "s"])
@@ -4375,7 +4444,11 @@ func _strike_ask(w: Dictionary) -> void:
 	if str(w.d.get("then", "")) != "":
 		lines.append([_cap(str(w.d.then)), t.text2])
 		more["then"] = str(w.d.then)  # on the DM's card
-	_send_attack(str(w.strike), null, false, int(r[1]), typ, w.d.has("how"), more.merged(w.d.get("how", {})))
+	if w.d.has("save"):  # a Dagger of Venom's poison: used up by the hit, and all of it on its save
+		more.merge(w.d.save)
+		ItemPlay.end(ch, "sw:" + str(w.d.item))
+		_changed_quiet()
+	_send_attack(str(w.strike), null, false, int(r[1]), typ, w.d.has("save") or w.d.has("how"), more.merged(w.d.get("how", {})))
 	if w.d.get("heals", false):
 		await _drink_heals()
 
@@ -7312,9 +7385,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	if int(sp.level) > 0 and not sp.prepared:
 		_toast(sp.name, "Not prepared. Prepare it in the spellbook first.", "")
 		return
-	if _blocked("bonus" if quick else _cast_kind(sp), 0, {"spell": sp, "quick": quick} if not out else {}):  # the one-spell rules too (core/fight.gd spell_block)
+	var pw: bool = sp.get("power", false) == true  # an item's own power (core/item_spells.gd POWERS): aimed and sent as a spell, but none is cast
+	if _blocked("bonus" if quick else _cast_kind(sp), 0, {"spell": sp, "quick": quick} if not pw and not out else {}):  # the one-spell rules too (core/fight.gd spell_block)
 		return
-	if not out and _no_casting(str(sp.name), sp, again, quick):
+	if not pw and not out and _no_casting(str(sp.name), sp, again, quick):
 		return
 	# Readied (the Ready action): cast off your turn, with your reaction.
 	var rd: bool = out or not quick and _cast_kind(sp) == "cast" and _table() != null and not _table().lock_off and _table().readied()
@@ -7367,7 +7441,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# spell's damage comes later (Web's burning webs; Duet's SRD gaps, 2026-12-20, #1). One with no damage
 	# at all is placed too (Entangle, Fear), so everyone in it saves, the players as well (found 2026-12-23:
 	# it went to the one creature aimed at); not one creature's with a size of its own (Phantasmal Force: "one").
-	var sc := InApp.save_cond_of(str(sp.name), _rules())
+	var sc: Dictionary = sp.sc if sp.get("sc") is Dictionary else InApp.save_cond_of(str(sp.name), _rules())
 	var sc_on: bool = not sc.is_empty() and str(U.orv(sp.get("save"), "")) != "" and (sp.computed.damage == null or when in ["later", "special"]) and sc.get("later", false) != true
 	# With the damage of the cast itself (Sunburst's Blinded; found 2026-12-23: only the damage went): on the
 	# same failed save, or on its hit (2024 Ray of Sickness).
@@ -7398,6 +7472,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				place = await MapStill.ask_area(get_tree(), t, ch, a2)
 			if place.has("cancel"):
 				return
+			if sp.get("spare", false) == true and place.has("origin") and _table() != null:  # 2014's javelin: its target is attacked, not in the line
+				var hurled := str(_table().my_target().get("id", ""))
+				place["monsters"] = (place.get("monsters", []) as Array).filter(func(tk): return str(tk.get("id", "")) != hurled)
 	# A healing spell: who it's for first (ui/heal_pick.gd: you, a player, a creature on the map);
 	# tapping away casts nothing (the user, 2026-12-08).
 	var heal_to := []
@@ -7571,8 +7648,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
 			if tu.has_method("revive") and tu.revive(str(sp.name)):
 				break
-	var spoke := _spoke(sp)
-	var unseen := ItemPlay.broken_by(ch, "cast")  # casting ends a Potion of Invisibility (and 2014's ring)
+	var spoke := not pw and _spoke(sp)
+	var unseen := ItemPlay.broken_by(ch, "cast") if not pw else []  # casting ends a Potion of Invisibility (and 2014's ring)
 	# The turn strip: a bonus-action spell uses the bonus action, a reaction one the reaction, else the action.
 	# Quickened: the bonus action, and the action stays free (#15).
 	var ct := "1 bonus action" if quick else str(sp.get("castingTime", "")).to_lower().get_slice(" or ", 0)
@@ -7586,11 +7663,14 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		elif rd:
 			netc.ready_use()
 			sp = sp.merged({"readied": true})  # its attack roll: at your target, as on your turn (_target_fx)
+		elif ct.contains("attack"):  # a javelin's bolt: 2024 in place of an attack, 2014 with the one still to come
+			if ct == "1 attack":
+				netc.turn_use("attack", str(sp.name))
 		else:
 			netc.turn_use("action", str(sp.name))
 			if not netc.turn.is_empty():
 				netc.turn["rolls"] = int(netc.turn.get("rolls", 0)) + 1
-		if netc.is_my_turn():
+		if netc.is_my_turn() and not pw:
 			netc.spell_cast(cast_info)  # the one-spell rules (core/fight.gd spell_block)
 			ClassPlay.smite_aura(ch, str(sp.name), _fight_id())
 	# Damage of a type you pick (Chromatic Orb, Dragon's Breath): asked first, your last pick first
@@ -8008,7 +8088,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	_toast(head, lines, total, 9.0 if later_dice != "" else 4.0)  # longer: it's a thing to remember
 	if jump_go:
 		_start_jump(str(sp.name), jump_ft)
-	_lv_of[str(sp.name)] = maxi(got, int(sp.level))
+	_lv_of[str(sp.name)] = maxi(got, int(sp.level)) if not pw or int(sp.level) > 0 else 9  # (a power is no low-level spell for a rakshasa to shrug off)
 	if later_dice != "":
 		# In the table's history too, for the player and the DM (the user, 2026-12-09: "a notification
 		# showed and logged"): on the area's line when it was placed, else a line of its own.
@@ -8049,7 +8129,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		elif multi and sp.get("attack") != null:
 			for ray in rays:  # Scorching Ray: a row each on the DM's card, each with its own roll
 				_send_attack(str(sp.name), int(ray.roll), ray.crit, int(ray.dmg), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), false, {"rolls": ray.rolls, "parts": ray.parts, "critical": ray.critical})
-		else:
+		elif not sp.get("spare", false):
 			how["critical"] = spell_crit or spell_auto
 			how["mastery"] = Mastery.of_spell(str(sp.name), _rules())  # what a cantrip leaves on it (Ray of Frost)
 			if miss_half:
@@ -9019,6 +9099,17 @@ func steed_attack(a: Dictionary) -> void:
 # rolled, sent to the DM), and leaves again. n: the charges spent. A scroll of a higher level than
 # you can cast asks for the spellcasting check first (both years; a failure loses the scroll).
 func cast_from_item(o: Dictionary, n: int) -> void:
+	if str(o.spell) == "Regain a Slot":  # a Pearl of Power: nothing to aim or roll
+		if _blocked("cast"):
+			return
+		var got := SlotsBack.pearl(ch)
+		if got != "":
+			ItemSpells.spend(ch, ItemSpells.spell_entry(ch, o, n).item)
+			if _table() != null:
+				_table().turn_use("action", str(o.item))
+			_changed()
+		_toast(str(o.item), got if got != "" else "No spent slot it can bring back.", "")
+		return
 	var why := ItemSpells.why_not(ch, o)
 	if why != "":
 		_toast(str(o.item), why, "")
@@ -9027,7 +9118,7 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 	if e.is_empty():
 		return
 	# Raging or in a beast's shape: said before the scroll's check, which could lose it (Duet, 2026-12-23).
-	var cant := Effects.no_casting(ch, str(e.name))
+	var cant := Effects.no_casting(ch, str(e.name)) if e.get("power", false) != true else ""
 	if cant != "":
 		_toast(str(o.item), cant, "")
 		return
@@ -9075,12 +9166,49 @@ func _cast_entry(e: Dictionary) -> void:
 	ch.spells.append(e)
 	s = Rules.compute(ch)
 	ItemSpells.casting += 1
+	Play.last_spent = {}
 	await _cast(ch.spells.size() - 1, int(e.item.level))
 	ItemSpells.casting = maxi(0, ItemSpells.casting - 1)
+	var went: bool = str(U.dg(Play.last_spent, "item").get("key", "")) == str(o.key)
 	# Held while it lasts (a Wall of Fire concentrated on, a spell whose damage comes later, a
 	# Spiritual Weapon on the map): its Damage or its turn needs it. _item_spells_sweep lets it go after.
 	if not ItemSpells.lasting(ch, str(e.name)):
 		ch.spells.erase(e)
+	if went and e.get("spare", false) == true:  # 2014's javelin, hurled: its own hit has 4d6 more (core/item_play.gd SWITCHES)
+		ItemPlay.set_switch(ch, Play.item(ch, str(o.id)), true, _fight_id(), maxi(0, _fight_round()))
+	_changed()
+	if went and o.more.get("bursts") is Array:
+		await _bursts(o)
+
+# A Horn of Blasting: "Each use of the horn's magic has a 20 percent chance of causing the horn to explode" (both
+# years): to the one who blew it, and the horn is gone.
+func _bursts(o: Dictionary) -> void:
+	var r: Array = await _roll_text_real("1d100", "%s: it explodes on 20 or less" % str(o.item))
+	if r.is_empty():
+		return
+	if int(r[1]) > 20:
+		_toast(str(o.item), [["d100: %s. It holds (it explodes on 20 or less)." % r[0], t.text]], [[str(r[1]), t.success]])
+		return
+	var it = Play.item(ch, str(o.id))
+	if it is Dictionary:
+		it["quantity"] = maxi(0, int(U.num(it.get("quantity", 1))) - 1)
+	var d: Array = await _roll_text_real(str(o.more.bursts[0]), "%s explodes: damage to you" % str(o.item))
+	if d.is_empty():
+		d = _roll_text(str(o.more.bursts[0]))
+	_changed()
+	_toast(str(o.item), [["d100: %s. It explodes, and it's gone." % r[0], t.danger], ["%s %s to you" % [d[0], str(o.more.bursts[1])], dmg_col()]], [[str(d[1]), dmg_col()]])
+	_harm_me(str(o.item), int(d[1]), str(o.more.bursts[1]))
+
+# Damage an item of yours does to you (a horn that explodes, a Potion of Poison), and the save that goes with it, asked
+# as another player's area is: your resistances, the DM's Undo and concentration as with any hit. save: {save_ab, dc, cond_fail, cond_left}.
+func _harm_me(what: String, n: int, typ: String, save := {}) -> void:
+	var net = _table()
+	var me := str(U.dg(ch, "identity").get("name", ""))
+	if net != null and net.role != "" and not net.is_dm():
+		for h in [{"dmg": n, "type": typ}] + ([save.merged({"dmg": 0, "type": "", "save_only": true, "half": false})] if not save.is_empty() else []):
+			net.send_area_hit(net.my_id(), h.merged({"from": what, "attack": what, "to": me, "magic": true}))
+		return
+	Play.damage(ch, int(Play.after_defenses(ch, n, typ.capitalize(), true)[0]))
 	_changed()
 
 # A cast from an item that failed: the item is lost, and the turn's action (or what it takes) with it.
@@ -10251,7 +10379,7 @@ func _item_build(v: VBoxContainer) -> void:
 		if hi > lo:
 			row.add_child(_step_btn("+", func(): _item_spend = mini(hi, n + step); _pop_redraw()))
 		if why == "":
-			row.add_child(_small_btn("Cast", func():
+			row.add_child(_small_btn("Use" if o.sp.get("power", false) else "Cast", func():
 				_close_pop()
 				cast_from_item(o, n)))
 		v.add_child(row)
@@ -10346,6 +10474,8 @@ func _use_item(heal_me: bool) -> void:
 	_close_pop()
 	rebuild()
 	_toast(str(r.title), str(r.text), str(r.total), 4.0 + int(r.get("extra", 0)))
+	if str(r.get("kind", "")) == "harm":  # a Potion of Poison: its damage whatever the save, and the save for Poisoned
+		_harm_me(str(r.title), int(r.total), "poison", {"save_ab": "con", "dc": 13, "cond_fail": "Poisoned"})
 
 func _move_to(where: String) -> void:
 	if where == "eq":
