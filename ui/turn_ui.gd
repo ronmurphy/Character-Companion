@@ -2364,6 +2364,11 @@ func _action_list() -> void:
 		if a == "Help" and net.in_fight() and not net.my_entry().is_empty():
 			flow.add_child(_dim("Help ›", _help_list, "action"))  # an ally's advantage
 			continue
+		if a == "Hide" and _sheet() != null:
+			flow.add_child(_dim(a, func():
+				_close_pop()
+				_sheet().hide_go(["action", ""]), "action"))  # the Stealth roll (core/hide.gd), and the action with it
+			continue
 		flow.add_child(_dim(a, mark.bind("action", a), "action"))
 	if net.in_fight() and not _downed().is_empty():
 		flow.add_child(_dim("Stabilize ›", _stable_list, "action"))  # someone's down
@@ -2894,7 +2899,13 @@ func _haste_list() -> void:
 			_attack_list(true)
 	flow.add_child(_chip("One attack ›" if y24 else "One weapon attack ›", go.bind("attack"), true, 14))
 	for a in ["Dash", "Disengage", "Hide", "Utilize" if y24 else "Use an Object"]:
-		flow.add_child(_chip(a, go.bind(a), false, 14))
+		var fn := go.bind(a)
+		if a == "Hide" and _sheet() != null:
+			fn = func():
+				_close_pop()
+				if await _sheet().hide_go(["", ""]):
+					go.call("Hide")
+		flow.add_child(_chip(a, fn, false, 14))
 	_popup("Haste: one more action", [K.L("From %s. One %sattack only (not a spell), or one of these." % [ItemPlay.haste(ch), "" if y24 else "weapon "], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow],
 		[["Back", _action_list]], false, "haste", true)
 
@@ -3277,13 +3288,17 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 				said = "%s: you keep the %d temporary HP you have." % [str(r[0]), was]
 			_bonus_mark(str(e.get("turn", "bonus")), str(e.name))
 		"move":
+			if b == "Hide" and sh != null:
+				# Hide is a Stealth check: the sheet rolls it, marks the bonus action and says what came of it (core/hide.gd).
+				_close_pop()
+				if await sh.hide_go(["bonus", str(e.name)]):
+					tu_set_by("%s: %s" % [str(e.name), b])
+					undo.hide = true
+					_bonus_undo_keep(undo)
+					_bonus_saved()
+				return
 			if pays:
 				Bonus.spend(ch, e)
-			if b == "Hide" and sh != null:
-				# Hide is a Stealth check: the sheet rolls it (advantage and all), for the DM.
-				var sk: Array = Rules.compute(ch).get("skills", []).filter(func(x): return str(x.get("name", "")) == "Stealth")
-				if sk.size():
-					sh._roll_check("Stealth", int(sk[0].get("total", sk[0].get("bonus", 0))), "check", "dex", {"adv": sk[0].get("advFrom", []), "dis": sk[0].get("disFrom", []), "prof": U.num(sk[0].get("prof")) >= 1})
 			var does := b.split(" + ")  # a 2024 monk's point buys two at once
 			if "Dash" in does:
 				undo.dash = true
@@ -3308,11 +3323,6 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 					said = "%s temporary HP. %s" % [str(r[0]), said]
 				else:
 					said = "%s: you keep the %d temporary HP you have. %s" % [str(r[0]), was, said]
-			if b == "Hide":
-				_close_pop()
-				_bonus_undo_keep(undo)
-				_bonus_saved()
-				return  # the Stealth roll's own message shows
 		_:
 			Bonus.spend(ch, e)
 			_bonus_mark("bonus", str(e.name))
@@ -4192,6 +4202,9 @@ func _bonus_undo(of := "bonus_undo") -> String:
 		back.append("the temporary HP")
 	if str(u.get("log", "")) != "":
 		net.log_put({"id": str(u.log), "undone": true})  # the history says so too
+	if u.get("hide", false) and load("res://core/hide.gd").total(ch) > 0:
+		net.hide_me(0)
+		back.append("you're not hidden")
 	if u.get("rage", false):
 		Effects.set_on(ch, "Rage", false)
 		back.append("Rage is off")

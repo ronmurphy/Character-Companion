@@ -301,6 +301,10 @@ static func roll_monster(tk: Dictionary, c: Dictionary, dc_n: int, d20 := -1, co
 static func monster_bad(conds: Array) -> Array:
 	return load("res://core/attack_mode.gd").names(conds).filter(func(n): return n in ["Poisoned", "Frightened"]).map(func(n): return str(n).to_lower())
 
+# "It finds Eri" from "It finds them." (a check on a player, by name).
+static func on_name(words: String, who: String) -> String:
+	return words.trim_suffix(".").replace("them", who)
+
 # "12 + 4 = 16", the roll in words ("12 + 4 + 6 Tactical Mind = 22": ui/door_card.gd _again).
 static func sum_said(r: Dictionary) -> String:
 	var b := int(r.get("bonus", 0)) - int(r.get("minus", 0))

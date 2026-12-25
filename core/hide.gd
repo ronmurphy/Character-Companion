@@ -1,0 +1,130 @@
+# Hiding: the Hide action, on the sheet, on the map and in attacks (the user's picks D + 2, 2026-12-10:
+# mockups/shots/app/stealth-options.jpg).
+#   2024 (SRD 5.2 page 183): a DC 15 Stealth check, out of every enemy's sight; hidden, you have the Invisible
+#     condition, and the total is the DC to find you.
+#   2014 (SRD 5.1 pages 80, 81 and 94): no DC and no condition: the total against each creature's passive
+#     Perception. One that doesn't notice you gives your attacks advantage, and has disadvantage on its own.
+# Both end with an attack roll (hit or miss), a spell with a spoken part (ui/sheet.gd _spoke), being found, or the player's
+# own word.
+# Kept with what's in play (core/item_play.gd), kind "hide", with its own "e", so an older build of the app still
+# ends it with an attack. The others see it by the token's "hid", the total (core/table_net.gd _hid_tick).
+# Whether they can hide there at all is the DM's and the player's to say: seen_by only names who seems to see them.
+extends RefCounted
+
+const U := preload("res://core/util.gd")
+const Checks := preload("res://core/checks.gd")
+const Monsters := preload("res://core/monsters.gd")
+const Edition := preload("res://core/edition.gd")
+const Walls := preload("res://core/walls.gd")
+
+static func rec(ch: Dictionary) -> Dictionary:
+	for r in load("res://core/item_play.gd").records(ch):
+		if str(r.get("kind", "")) == "hide":
+			return r
+	return {}
+
+# The Stealth total they're hidden with, 0 when they aren't.
+static func total(ch: Dictionary) -> int:
+	return int(U.num(rec(ch).get("n", 0)))
+
+# Does this total hide them: 2024's DC 15; 2014 has none (each creature's passive Perception is).
+static func made(ch: Dictionary, n: int) -> bool:
+	return n >= (int(Checks.of("hide").dc) if Edition.is_2024(ch) else 1)
+
+static func start(ch: Dictionary, n: int) -> void:
+	stop(ch)
+	var ItemPlay = load("res://core/item_play.gd")
+	var Play = load("res://core/play.gd")
+	var y24 := Edition.is_2024(ch)
+	var e := {"breaks": ["attack"], "text": ("Invisible while hidden: your attacks have advantage, attacks against you have disadvantage. A creature finds you with a Perception check of %d or more." if y24
+		else "A creature whose passive Perception is under %d doesn't notice you: your attack on it has advantage, its attacks on you have disadvantage.") % n
+		+ " It ends when you attack (hit or miss), cast a spell with a spoken part, make a noise, or are found."}
+	if y24:
+		e["cond"] = "Invisible"
+	var r := {"key": "hide", "kind": "hide", "name": "Hidden", "fam": "Hide", "n": n, "at": int(Time.get_unix_time_from_system()), "rounds": 0, "hours": 0.0,
+		"e": e, "had": y24 and Play.has_condition(ch, "Invisible")}  # (had: invisible already, from something else: that stays)
+	ItemPlay._put(ch, ItemPlay.all_on(ch) + [r])
+	if y24:
+		Play.set_condition(ch, "Invisible", true)
+
+static func stop(ch: Dictionary) -> void:
+	if not rec(ch).is_empty():
+		load("res://core/item_play.gd").end(ch, "hide")
+
+# 2014: hidden with no condition for it, so an attack roll asks here.
+static func plain(ch: Dictionary) -> bool:
+	return total(ch) > 0 and not U.dg(rec(ch), "e").has("cond")
+
+# Is Invisible only from hiding: a creature that finds them sees them then (not so with the spell or a potion).
+static func only(ch: Dictionary) -> bool:
+	var r := rec(ch)
+	var ItemPlay = load("res://core/item_play.gd")
+	return not r.is_empty() and not r.get("had", false) and not ItemPlay.records(ch).any(func(x): return str(x.get("kind", "")) != "hide" and str(ItemPlay.entry_of(ch, x).get("cond", "")) == "Invisible")
+
+# The total on a player's token: this device's own from its sheet, another's from the map ("hid"), and for the DM at
+# an older host's table from their sheet.
+static func on_token(tk: Dictionary, net, my_ch: Dictionary) -> int:
+	var owner := str(tk.get("owner", ""))
+	if tk.get("me", false) or (net != null and owner != "" and owner == str(net.device_id())):
+		return total(my_ch) if not my_ch.is_empty() else 0
+	if owner == "":
+		return 0
+	if tk.has("hid"):
+		return int(U.num(tk.hid))
+	return total(net.sheet_for(owner)) if net != null else 0
+
+# A creature's passive Perception: its stat block's; 5 less while its checks have disadvantage (both years).
+static func passive(tk: Dictionary, conds: Array = []) -> int:
+	var st := Monsters.of(tk)
+	var m := RegEx.create_from_string("(?i)passive perception (\\d+)").search(str(st.get("senses", "")))
+	var n := int(m.get_string(1)) if m != null else 10 + Checks.monster_bonus(st, Checks.of("search"))
+	return n - (5 if Checks.monster_bad(conds).size() else 0)
+
+# Hidden from this creature with total n.
+static func from(n: int, tk: Dictionary, conds: Array = []) -> bool:
+	return n > 0 and passive(tk, conds) < n
+
+static func voiced(sp: Dictionary) -> bool:
+	# A spell with a spoken part. From an item it has none, but a scroll is read aloud. One that doesn't say: it has.
+	if sp.get("item") is Dictionary and not str(sp.item.get("name", "")).contains("Scroll"):
+		return false
+	var c := str(sp.get("components", "")).get_slice("(", 0)
+	return c.strip_edges() == "" or c.contains("V")
+
+# The creatures on the map this player knows of that seem to see them there: no wall between, not three-quarters
+# cover, not in the dark. Only a word on the roll: the map doesn't know every crate and curtain.
+static func seen_by(tree: SceneTree) -> Array:
+	var TP = load("res://ui/target_pick.gd")
+	var f: Dictionary = TP.table_toks(tree)
+	if f.net == null or f.mine < 0:
+		return []
+	var me: Dictionary = f.toks[f.mine]
+	var rec_: Dictionary = f.map.current() if f.map != null else f.net.host_rec()
+	if in_dark(rec_, f.toks, me):
+		return []
+	var walls: Array = TP.walls_of(f)
+	var hides: Callable = TP.hides_of(f)
+	var out := []
+	for tk in f.toks:
+		if not (tk is Dictionary) or not TP._monster(tk) or str(tk.get("npc", "")) != "" or (tk.has("hp") and int(tk.hp) <= 0) or TP._veiled(f, tk) or (hides.is_valid() and hides.call(str(tk.get("id", "")))):
+			continue
+		if TP.walled(walls, tk, me, true) or int(TP.cover_of(tree, str(tk.get("id", "")), str(me.get("id", ""))).get("n", 0)) >= 5:
+			continue
+		out.append(str(tk.get("name", "It")))
+	return out
+
+# In the dark: a dark place, and no light's reach (walls aren't looked at, so near one it may say lit).
+static func in_dark(rec_: Dictionary, toks: Array, me: Dictionary) -> bool:
+	if Walls.place(rec_) != "dark":
+		return false
+	var Shade = load("res://ui/fx/map_shade.gd")
+	var feet := maxf(1.0, float(load("res://core/table_net.gd").MP.feet(rec_)))
+	var at: Vector2 = Shade.mid(me)
+	return not Shade.light_list(rec_, toks, feet).any(func(l): return at.distance_to(l.at) <= maxf(float(l.bright), float(l.dim)))
+
+# "Bandit can see you there, by the map" ("" when nobody seems to).
+static func seen_said(names: Array) -> String:
+	if names.is_empty():
+		return ""
+	var who := str(names[0]) if names.size() == 1 else ("%s and %s" % [names[0], names[1]] if names.size() == 2 else "%s and %d more" % [names[0], names.size() - 1])
+	return "By the map, %s can see you there: the DM decides" % who
