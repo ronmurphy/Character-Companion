@@ -115,13 +115,15 @@ static func ask_from(tree: SceneTree, theme: Dictionary, what: String, from_id: 
 # the place of "Nobody in particular" stops early, and my token's aim stays where it is (the first).
 # picked: [{id, name}]; note: a line under who's picked (2014 Hold Person: within 30 ft of each
 # other). from_id: the distances from that one instead of me (Chain Lightning). {id, name}, {done: true} (That's all), {cancel: true} (closed) or {skip: true}.
-static func ask_more(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, picked: Array, question: String, note := "", from_id := "") -> Dictionary:
+# again: one picked already may be picked again (Scorching Ray's next ray), and the last line is "The rest at …".
+static func ask_more(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, picked: Array, question: String, note := "", from_id := "", again := false) -> Dictionary:
 	if not wanted(tree):
 		return {"skip": true}
 	var p = load("res://ui/target_pick.gd").new()
 	p._question = question
 	p._picked = picked
 	p._note = note
+	p._again = again
 	if not p.setup(tree, theme, what, reach_ft, -1, from_id):
 		p.free()
 		return {"skip": true}
@@ -133,6 +135,7 @@ var _from := ""  # a summoned weapon's token id: distances from it, and it's its
 var _why := ""  # a line under the question (ask's why)
 var _question := ""  # its own question (Help: "Which foe are you distracting?"), else who you're attacking
 var _picked := []  # ask_more: the creatures picked already, not listed again
+var _again := false  # ask_more: those picked are listed too
 var _note := ""  # ask_more: a line under who's picked
 
 # The table's tokens: the map's on screen when there is one, else the net's copy.
@@ -398,11 +401,13 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 			continue
 		if hides.is_valid() and hides.call(str(tk.id)):
 			continue  # not drawn on my map (under the fog, or in the dark): not in the list either
-		if _picked.any(func(x): return str(x.get("id", "")) == str(tk.id)):
+		if not _again and _picked.any(func(x): return str(x.get("id", "")) == str(tk.id)):
 			continue  # ask_more: picked already
 		rows.append({"tk": tk, "i": i, "far": gap(me, tk), "walled": from_id == "" and walled(walls, me, tk, reach_ft > 10),
 			# Cover, as the DM's card will count it: not for a melee swing you'd walk up for first.
 			"cover": int(cover_of(tree, str(me.get("id", "")), str(tk.id)).get("n", 0)) if from_id == "" and (reach_ft > 10 or gap(me, tk) <= reach) else 0})
+	if _again and rows.size() < 2:
+		return false  # nobody else it could go at
 	# The one you're already attacking first, then the nearest.
 	rows.sort_custom(func(x, y):
 		var xa: bool = str(x.tk.id) == now
@@ -464,7 +469,7 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 		# Past its reach, greyed (the user, 2026-12-09); still there to pick: the app never stops anyone.
 		v.add_child(K.L("Greyed: farther than %s reaches (%s)." % [what if what != "" else "it", reach_words(max_ft if max_ft > 0 else reach_ft)],
 			t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	var none := K.L("That's all" if _picked.size() else "Nobody in particular", t.fb, 14, t.accent)
+	var none := K.L(("The rest at %s" % str(_picked[-1].get("name", "it"))) if _again else ("That's all" if _picked.size() else "Nobody in particular"), t.fb, 14, t.accent)
 	none.custom_minimum_size.y = 34 * K.S
 	none.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(none, _finish.bind({"done": true}) if _picked.size() else _pick.bind(""))

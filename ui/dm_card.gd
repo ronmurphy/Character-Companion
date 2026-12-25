@@ -2196,7 +2196,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": to_name,
 			"attack": str(send.attack), "dmg": int(d.dmg), "type": str(d.type), "parts": d.parts, "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
 			"rolls": send.get("rolls", []), "id": str(state.get("log_id", "")), "magic": send.get("magic", false),  # a miss line becomes this hit
-			"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk), "cover": int(send.get("cover", 0))}  # for its reactions (core/reactions.gd for_hit)
+			"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk), "sees": sees_true(mv, tk), "cover": int(send.get("cover", 0))}  # for its reactions (core/reactions.gd for_hit)
 		if send.get("dc", false) and not send.has("roll"):
 			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
 		state["sent"] = net.send_hit(to_dev, h)
@@ -2415,6 +2415,12 @@ static func unseen(mv, tk: Dictionary) -> bool:
 	var net = TableNet.running(mv.get_tree()) if mv != null and mv.is_inside_tree() else null
 	return "Invisible" in AttackMode.names(_fight_conds(net, str(tk.get("id", ""))))
 
+# A creature Mirror Image doesn't fool (both years): Blinded, or with blindsight or truesight.
+static func sees_true(mv, tk: Dictionary) -> bool:
+	var net = TableNet.running(mv.get_tree()) if mv != null and mv.is_inside_tree() else null
+	var senses := str(Monsters.of(tk).get("senses", "")).to_lower()
+	return senses.contains("blindsight") or senses.contains("truesight") or "Blinded" in _fight_conds(net, str(tk.get("id", "")))
+
 static func _fight_conds(net, id: String) -> Array:
 	if net == null or not net.in_fight():
 		return []
@@ -2597,7 +2603,10 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	if not held.is_empty():
 		ex["grappler"] = str(held.get("who", "someone"))
 		ex["by_target"] = dev != "" and str(held.get("dev", "")) == dev
-	var r: Dictionary = AttackMode.mode(_fight_conds(net, str(tk.get("id", ""))), tc, at, ranged, who, ex)
+	var its: Array = _fight_conds(net, str(tk.get("id", "")))
+	if not sh.is_empty() and load("res://core/item_play.gd").sees_invisible(sh):  # See Invisibility: no advantage from being invisible
+		its = its.filter(func(c): return c != "Invisible")
+	var r: Dictionary = AttackMode.mode(its, tc, at, ranged, who, ex)
 	CP.elusive(sh, r, who)
 	r["help"] = hlp
 	r["sapped"] = sap.size() > 0

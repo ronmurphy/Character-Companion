@@ -70,7 +70,7 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 	# Down already, or Incapacitated (Stunned, Paralyzed…): no reactions (seen on the Lenovo,
 	# 2026-12-15: Shield offered to Eri at 0 HP). Unconscious only from this hit (it took them from
 	# above 0 to 0) still counts as able: the reaction comes before the damage.
-	if h.has("hp_was") and int(h.hp_was) <= 0:
+	if (h.has("hp_was") and int(h.hp_was) <= 0) or h.get("image", false) == true:  # (Mirror Image: a duplicate was hit)
 		return out
 	var cant := Play.cant_act(ch)
 	if cant != "" and not (cant == "Unconscious" and int(h.get("hp_was", 0)) > 0 and int(h.get("hp", 1)) <= 0):

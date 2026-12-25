@@ -188,7 +188,7 @@ static func give(net, ch: Dictionary, tg: Dictionary, n: int, what: String, dice
 			if tg.get("away", false) or not at_table:
 				var id: String = net.heal_told(str(tg.get("id", "")), {"from": me, "to": nm, "what": what, "n": n, "rolls": rl}) if at_table else ""
 				return {"line": "%s is away from the table: tell them +%d HP (it's in the history)" % [nm, n], "id": id, "told": true}
-			return {"line": "+%d HP sent to %s" % [n, nm], "id": net.send_heal(str(tg.id), {"from": me, "to": nm, "what": what, "n": n, "most": most(dice, n), "rolls": rl}.merged({"to_half": true} if tg.get("to_half", false) else {}))}
+			return {"line": "+%d HP sent to %s" % [n, nm], "id": net.send_heal(str(tg.id), {"from": me, "to": nm, "what": what, "n": n, "most": most(dice, n), "rolls": rl}.merged({"to_half": true} if tg.get("to_half", false) else {}).merged({"rest": true} if tg.get("rest", false) else {}))}
 		"token":
 			if not at_table:
 				return {"line": "%s: +%d HP" % [nm, n], "id": ""}
@@ -202,6 +202,8 @@ static func give(net, ch: Dictionary, tg: Dictionary, n: int, what: String, dice
 			return {"line": "Someone else: +%d HP, nothing changed here" % n, "id": id, "told": true}
 	if Play.heal_blocked(ch) != "":
 		return {"line": Play.heal_blocked(ch), "healed": 0, "id": ""}
+	if tg.get("rest", false) and not Play.prayed(ch):  # 2024's Prayer of Healing
+		return {"line": "You: nothing, you had it since your last long rest", "healed": 0, "id": ""}
 	var hp0 := int(Rules.compute(ch).hitPoints.current)
 	# Down at 0 HP: the heal clears your death saves; kept, so an Undo gives them back.
 	var ds: Dictionary = Play.death_saves(ch)

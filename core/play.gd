@@ -729,8 +729,9 @@ static func give_temp(ch: Dictionary, amount: int, from := "") -> bool:
 # halves only damage that isn't ("Nonmagical Damage" among the resistances).
 static func after_defenses(ch: Dictionary, n: int, type: String, magic := false, shot := false) -> Array:  # shot: resistant to this attack's damage, whatever its type
 	var ty := type.strip_edges().capitalize()
+	var all: String = "Petrified" if has_condition(ch, "Petrified") else ItemPlay.resist_all(ch)
 	if ty == "":
-		return [n / 2, "resistant to all damage (Petrified)"] if has_condition(ch, "Petrified") else [n, ""]
+		return [n / 2, "resistant to all damage (%s)" % all] if all != "" else [n, ""]
 	var def: Dictionary = Rules.compute(ch).get("defenses", {})
 	if ty in def.get("immunities", []) or (ty == "Poison" and _rules(ch) != "2024" and has_condition(ch, "Petrified")):  # 2014's stone: "immune to poison"
 		return [0, "immune to " + ty.to_lower()]
@@ -745,7 +746,7 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false,
 	# then vulnerability are applied after all other modifiers"; Codex's SRD check, 2026-12-17: a
 	# resistance stopped the vulnerability). Each counts once, however many give it.
 	var said := [cut] if cut != "" else []
-	if ty in def.get("resistances", []) or has_condition(ch, "Petrified") or shot:
+	if ty in def.get("resistances", []) or all != "" or shot:
 		n = n / 2
 		said.append("resistant to " + ty.to_lower())
 	elif not magic and "Nonmagical Damage" in def.get("resistances", []):
@@ -778,7 +779,8 @@ static func resisted(ch: Dictionary, n: int, type: String, net = null) -> int:
 static func weapon_stuff(ch: Dictionary, a: Dictionary) -> String:
 	if str(a.get("kind", "")) == "spell":
 		return "spell"
-	if str(a.get("kind", "")) == "weapon" and not a.has("beast") and concentration(ch) in ["Magic Weapon", "Elemental Weapon"]:
+	# (Magic Weapon: the one it's on says so itself, core/engine.gd; every one when the app doesn't know which.)
+	if str(a.get("kind", "")) == "weapon" and not a.has("beast") and (concentration(ch) == "Elemental Weapon" or (concentration(ch) == "Magic Weapon" and not ItemPlay.placed(ch, "Magic Weapon"))):
 		return "magic"
 	return str(a.get("stuff", ""))
 
@@ -1185,6 +1187,19 @@ static func short_rest(ch: Dictionary) -> Array:
 	Effects.rest(ch, false)
 	ItemPlay.rest(ch, false)  # what lasts an hour or less, and the switches
 	_rest_conc(ch, false)
+	return short_benefits(ch)
+
+# 2024's Prayer of Healing on this character: "the benefits of a Short Rest", once until a Long Rest (its Hit Dice
+# are asked on the sheet: ui/sheet.gd hit_dice_now). False: had already, so it does nothing.
+static func prayed(ch: Dictionary) -> bool:
+	if _state(ch).get("prayed", false) == true:
+		return false
+	_state(ch)["prayed"] = true
+	short_benefits(ch)
+	return true
+
+# What a short rest brings back, without its hour.
+static func short_benefits(ch: Dictionary) -> Array:
 	var y24 := _rules(ch) == "2024"
 	# A 2024 ranger 10's Tireless: "Whenever you finish a Short Rest, your Exhaustion level, if any, decreases by 1."
 	if y24 and Effects.has_feature(ch, "Tireless") and exhaustion(ch) > 0:
@@ -1227,6 +1242,7 @@ static func long_rest(ch: Dictionary) -> Array:
 		set_condition(ch, "Incapacitated", false)
 	load("res://core/srd_spells.gd").later_rest(ch)  # Fire Shield: over by now; Geas stays for its days
 	st.erase("summons")  # Spiritual Weapon: gone (its token too: core/table_net.gd _summon_tick)
+	st.erase("prayed")  # 2024's Prayer of Healing can help again
 	st.erase("smiteFree")  # 2024's Paladin's Smite: its free Divine Smite back
 	st["deathSaves"] = {"success": 0, "fail": 0}
 	# A long rest removes one level of exhaustion (both editions).

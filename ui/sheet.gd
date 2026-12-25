@@ -1737,6 +1737,8 @@ func _hp_pad_done(r: Dictionary) -> void:
 			var fails0 := int(Play.death_saves(ch).fail)
 			Play.damage(ch, taken)
 			_wake_me(taken)
+			if _table() != null:
+				_table().bond_hurt(taken)  # Warding Bond's caster takes it too
 			# Relentless Endurance and the like at 0 HP, as for the DM's hits (core/table_net.gd take_hit).
 			# Killed outright counts only what got past the temporary HP (core/play.gd damage).
 			if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and taken - temp0 - hp0 < mx:
@@ -1793,6 +1795,8 @@ func _hp_step(d: int) -> void:
 		var ds0 := Play.death_saves(ch)
 		Play.damage(ch, -d)
 		_wake_me(-d)
+		if _table() != null:
+			_table().bond_hurt(-d)
 		if same:
 			Play.set_death_saves(ch, int(ds0.success), int(ds0.fail))
 		_minus_burst = {"at": now}
@@ -2611,13 +2615,15 @@ func _target_fx(a := {}) -> Dictionary:
 			off["adv"] = off.get("adv", []) + [vo.why]
 			off["vex"] = vo
 		return off
-	var tg: Dictionary = net.my_target()
+	var tg: Dictionary = _aimed(net)
 	if tg.is_empty():
 		return {"dis": own} if own.size() else {}
 	var Fight = load("res://core/fight.gd")
 	var conds: Array = Fight.entry(net.fight, str(tg.get("id", ""))).get("conds", [])
 	if Fight.lit(Fight.entry(net.fight, str(tg.get("id", "")))):
 		conds = conds.filter(func(c): return str(c.get("n", "") if c is Dictionary else c) != "Invisible")  # Faerie Fire, Starry Wisp: it "can't benefit" from it
+	if ItemPlay.sees_invisible(ch):
+		conds = conds.filter(func(c): return (str(c.get("n", "")) if c is Dictionary else str(c)) != "Invisible")
 	var f := TargetPick.table_toks(get_tree())
 	var gap := TargetPick.gap(f.toks[f.mine], tg) if f.mine >= 0 else 1
 	if a.has("flies"):
@@ -2697,12 +2703,18 @@ func _target_fx(a := {}) -> Dictionary:
 		out["strike"] = true
 	return out
 
+# Who this roll is at: my target, or the creature a ray of Scorching Ray goes at (_cast).
+var _ray_at := {}
+
+func _aimed(net) -> Dictionary:
+	return net.my_target() if _ray_at.is_empty() else _ray_at
+
 # 2024's Vex: a hit of mine on my target gives my next attack roll on it advantage; anyone's does on one that saved
 # against Stunning Strike (core/fight.gd next_adv): {why, id (its entry), uses: [{p, by}]}, {} without.
 func _vex_fx(net) -> Dictionary:
 	if net == null or not (net.fight is Dictionary) or net.fight.is_empty() or net.is_dm():
 		return {}
-	var tg := str(net.my_target().get("id", ""))
+	var tg := str(_aimed(net).get("id", ""))
 	var me := str(net.my_entry().get("id", ""))
 	if tg == "" or me == "":
 		return {}
@@ -2725,7 +2737,7 @@ func _vex_spent(v: Dictionary) -> void:
 func _help_fx(net) -> Dictionary:
 	if net == null or not (net.fight is Dictionary) or net.fight.is_empty() or net.is_dm():
 		return {}
-	var tg: Dictionary = net.my_target()
+	var tg: Dictionary = _aimed(net)
 	if tg.is_empty():
 		return {}
 	var F = load("res://core/fight.gd")
@@ -3116,6 +3128,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	var dm: Array = await _damage_roll(a, h[2] == 20 or auto)
 	var brutal: bool = _brutal != "" and _brutal == str(a.name)
 	var rr: Dictionary = await _rider_roll(a, h[2] == 20 or auto, str(h[4]) if h.size() > 4 else "?", h[2] == 20)
+	_reduced(dm, rr)
 	if brutal:
 		await _brutal_dice(a, h[2] == 20 or auto, rr)
 	# Divine Smite: at a table it waits for the DM's device to say it hit (_smite_verdict); the user's
@@ -3331,6 +3344,7 @@ func _roll_damage(a: Dictionary) -> void:
 	var dm: Array = await _damage_roll(a, recent and (lh.get("crit", false) or lh.get("auto", false)))
 	var rr: Dictionary = await _rider_roll(a, recent and (lh.get("crit", false) or lh.get("auto", false)),
 		"?" if not recent else ("miss" if lh.get("miss", false) else str(lh.get("mode", "?"))), lh.get("crit", false) == true)
+	_reduced(dm, rr)
 	if recent and lh.get("brutal", false) and not lh.get("miss", false):
 		await _brutal_dice(a, lh.get("crit", false) or lh.get("auto", false), rr)
 	await _smite(a, recent and (lh.get("crit", false) or lh.get("auto", false)), recent and not lh.get("miss", false), rr)
@@ -4064,7 +4078,7 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?", nat := true) -> Diction
 	if not (str(a.get("kind", "")) in ["weapon", "unarmed"] or spell_atk):
 		return out
 	var net = _table()
-	var aim: Dictionary = net.my_target() if net != null and net.role != "" else {}
+	var aim: Dictionary = _aimed(net) if net != null and net.role != "" else {}
 	await _sneak_roll(a, crit, mode, out, net, aim)
 	if mode != "miss":
 		await _turn_rider(a, crit, out, net, "Divine Strike", ClassPlay.divine_strike(ch, a), own)
@@ -4119,7 +4133,12 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?", nat := true) -> Diction
 		else:
 			out.more += int(r[1])
 	# Enlarged by a Potion of Growth (core/item_play.gd): +1d4 with weapons (doubled on a critical hit).
-	for wd in ItemPlay.weapon_dice(ch) if str(a.get("kind", "")) == "weapon" else []:
+	# (2024: "or Unarmed Strikes". Reduced: 1d4 less, which isn't one of the attack's damage dice; _reduced.)
+	for wd in ItemPlay.weapon_dice(ch) if str(a.get("kind", "")) == "weapon" or (str(a.get("kind", "")) == "unarmed" and Edition.is_2024(ch)) else []:
+		if str(wd.dice).begins_with("-"):
+			var rl: Array = await _roll_text_real(str(wd.dice).trim_prefix("-"), "Reduced (%s)" % a.name)
+			out["less"] = int(out.get("less", 0)) + (int(rl[1]) if not rl.is_empty() else 0)
+			continue
 		var dice := "2d4" if crit else str(wd.dice)
 		var r: Array = await _roll_text_real(dice, "Enlarged (%s)" % a.name)
 		if not r.is_empty():
@@ -4177,6 +4196,13 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?", nat := true) -> Diction
 		if str(rd.get("note", "")) != "":
 			out.lines.append(["%s: %s" % [label, rd.note], t.text2])
 	return out
+
+# The weapon's own damage with Reduce's 1d4 off it: "this can't reduce the damage below 1".
+static func _reduced(dm: Array, rr: Dictionary) -> void:
+	var less := mini(int(rr.get("less", 0)), int(dm[1]) - 1)
+	if less > 0:
+		dm[1] = int(dm[1]) - less
+		dm[0] = "%s, %d less (Reduced): %d" % [dm[0], less, dm[1]]
 
 # Sure rider damage, n of typ, into _rider_roll's out: add (what's sent), and when typ isn't the attack's
 # own (Hex's necrotic on a sword's slashing), parts too: [{n, type}], a breakdown of that add, so the
@@ -5531,6 +5557,14 @@ func _melee_reach() -> int:
 			return 10
 	return 5
 
+# How far your weapons reach, a bow's long range too: 2014's Branding Smite goes with any weapon attack.
+func _weapon_reach() -> int:
+	var far := 5
+	for a in s.get("attacks", []):
+		if a is Dictionary and str(a.get("kind", "")) == "weapon":
+			far = maxi(far, TargetPick.attack_reach_max(a))
+	return far
+
 # The aimed-at creature's type from its stat block ("" with nobody aimed at, or unknown).
 func _aim_type() -> String:
 	var net = _table()
@@ -5951,13 +5985,15 @@ func _rest_menu() -> void:
 # A short rest with Hit Dice (the user's pick A, 2026-12-09: mockups/shots/app/batch-turns-options.png):
 # pick how many, roll them (the app's dice or your own), as often as you like; Rest spends them,
 # adds up the hit points and then does the short rest (pact slots, short-rest uses).
-func _short_rest_menu() -> void:
+func _short_rest_menu(title := "") -> void:
 	if _no_rest():  # its menu opened before the fight began (Antigravity's review, 2026-12-13)
 		return
 	if _rest_stopped(false):
 		return
 	var v := K.VB(10)
 	var st := {"n": 0, "die": 0, "rolls": [], "hp": 0}  # rolls: [{die, n, text, hp}]
+	if title != "":
+		st["title"] = title
 	var holder := _sheet(v)
 	holder.name = "ShortRest"
 	var dice := Play.hit_dice(ch)
@@ -5971,6 +6007,12 @@ func _short_rest_menu() -> void:
 	if int(hp.current) < int(hp.max):
 		st.n = 1 if _hd_left(st) > 0 else 0
 	_hd_fill(v, st, holder)
+
+# 2024's Prayer of Healing on you: the Hit Dice of a short rest, now (its uses are back already: core/play.gd
+# prayed). Nothing to ask at full hit points or with none left.
+func hit_dice_now(what: String) -> void:
+	if int(s.hitPoints.current) < int(s.hitPoints.max) and Play.hit_dice(ch).any(func(d): return int(d.left) > 0):
+		_short_rest_menu(what)
 
 func _hd_left(st: Dictionary) -> int:
 	for d in Play.hit_dice(ch):
@@ -5988,7 +6030,7 @@ func _hd_fill(v: VBoxContainer, st: Dictionary, holder: Control) -> void:
 		c.queue_free()
 	var con: int = int(s.abilities.get("con", {}).get("mod", 0))
 	var hp: Dictionary = s.hitPoints
-	v.add_child(K.L("Short rest", t.fh, 20, t.accent))
+	v.add_child(K.L(str(st.get("title", "Short rest")), t.fh, 20, t.accent))
 	var hd_txt := Play.hit_dice_text(ch)
 	v.add_child(K.L("HP %d / %d · Hit Dice %s · CON %s" % [int(hp.current), int(hp.max), hd_txt if hd_txt != "" else "none", U.signed(con)], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var again := _hd_fill.bind(v, st, holder)
@@ -6067,9 +6109,9 @@ func _hd_fill(v: VBoxContainer, st: Dictionary, holder: Control) -> void:
 	st.hp = total
 	if left <= 0 and st.rolls.is_empty() and int(st.die) > 0:
 		v.add_child(_small("No Hit Dice left: a long rest brings %s of them back." % ("all" if _rules() == "2024" else "half")))
-	v.add_child(_small("Then %s come back, as before." % _short_back().to_lower()))
+	v.add_child(_small("Then %s come back, as before." % _short_back().to_lower() if not st.has("title") else "A short rest's benefits, with no hour of rest. %s are back." % _short_back()))
 	var to := mini(int(hp.max), maxi(0, int(hp.current)) + total)
-	var go := _button("Rest: HP %d / %d" % [to, int(hp.max)] if total > 0 else "Rest", t.roll_btn, t.accent, func():
+	var go := _button("Rest: HP %d / %d" % [to, int(hp.max)] if total > 0 else "Rest" if not st.has("title") else "Done", t.roll_btn, t.accent, func():
 		holder.queue_free()
 		_finish_short_rest(st))
 	go.name = "HdRest"
@@ -6179,9 +6221,14 @@ func _finish_short_rest(st: Dictionary) -> void:
 	var lines := []
 	if int(st.hp) > 0:
 		var net = _table()
-		var g: Dictionary = HealTo.give(net, ch, {"kind": "me"}, int(st.hp), "Hit Dice%s (short rest)" % (" and Song of Rest" if st.get("song") is Dictionary else ""))
+		var g: Dictionary = HealTo.give(net, ch, {"kind": "me"}, int(st.hp), "Hit Dice%s (%s)" % [" and Song of Rest" if st.get("song") is Dictionary else "", str(st.get("title", "short rest"))])
 		lines.append(["%d Hit %s%s: +%d HP" % [spent, "Die" if spent == 1 else "Dice", " and %s" % _song_name(st.song) if st.get("song") is Dictionary else "", int(g.get("healed", st.hp))], t.success])
 		lines.append([str(g.get("line", "")), t.text])
+	if st.has("title"):  # Prayer of Healing: no hour of rest, and what it brings back is back
+		if lines.size():
+			_changed()
+			_toast(str(st.title), lines, "")
+		return
 	var regained: Array = Play.short_rest(ch)
 	_rest_done(false)
 	lines.append([_short_back() + " are back", t.text2])
@@ -7479,8 +7526,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# at all is placed too (Entangle, Fear), so everyone in it saves, the players as well (found 2026-12-23:
 	# it went to the one creature aimed at); not one creature's with a size of its own (Phantasmal Force: "one").
 	var sc: Dictionary = sp.sc if sp.get("sc") is Dictionary else InApp.save_cond_of(str(sp.name), _rules())
+	# (With an attack, no damage and no save of its own at the cast, it comes on the hit: 2014 Ray of Enfeeblement.)
+	var sc_hit: bool = not sc.is_empty() and sp.get("attack") != null and sp.computed.damage == null
 	# no_save: words with a creature to go to and no save at the cast (Power Word Stun, 2014 Irresistible Dance).
-	var sc_on: bool = not sc.is_empty() and (str(U.orv(sp.get("save"), "")) != "" or sc.get("no_save", false) == true) and (sp.computed.damage == null or when in ["later", "special"]) and sc.get("later", false) != true
+	var sc_on: bool = not sc.is_empty() and not sc_hit and (str(U.orv(sp.get("save"), "")) != "" or sc.get("no_save", false) == true) and (sp.computed.damage == null or when in ["later", "special"]) and sc.get("later", false) != true
 	# With the damage of the cast itself (Sunburst's Blinded; found 2026-12-23: only the damage went): on the
 	# same failed save, or on its hit (2024 Ray of Sickness).
 	var sc_dmg: bool = not sc.is_empty() and sp.computed.damage != null and when in ["", "again"] and sc.get("later", false) != true
@@ -7571,7 +7620,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# A spell on friends (Bless, Haste: data/in_app.json "buff"): who it's for first, as healing; tapping
 	# away casts nothing (the review, 2026-12-17).
 	var buff_ans := {}
-	if Play.can_cast(ch, i, at_level) and is_inside_tree():
+	if ends_one != "" and not InApp.buff_of(str(sp.name), _rules()).is_empty():  # Protection from Poison: on the same one
+		buff_ans = {"targets": [ends_to if not ends_to.is_empty() else {"kind": "me", "name": "You"}]}
+	elif Play.can_cast(ch, i, at_level) and is_inside_tree():
 		buff_ans = await _buff_ask(i, sp, at_level)
 		if buff_ans.has("cancel"):
 			return
@@ -7639,6 +7690,16 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		lit = await _ask_type(str(sp.name), ["me", "spot"], "", {"me": "On something I hold", "spot": "At a spot: the DM's to light"}, "where does it shine from?", "60 ft of bright light, 60 ft more of dim.")
 		if lit == "":
 			return
+	# Magic Missile's darts and Scorching Ray's rays: "at one target or several" (both years; the SRD read,
+	# 2026-12-25: all went at the first).
+	var ray_to := []
+	if MULTI.has(str(sp.name)) and at != "" and Play.can_cast(ch, i, at_level):
+		var rt := await _aim_rays(sp, darts(sp, _cast_level(i, at_level)))
+		if rt.has("cancel"):
+			return
+		ray_to = rt.to
+		if ray_to.size():
+			at = _rays_words(ray_to)
 	# Chain Lightning (both years; Duet, 2026-12-24: its three other bolts were left out): the bolt leaps to up to
 	# three more within 30 ft of the first, one more for each slot level above the 6th.
 	var leap_to := []
@@ -7774,6 +7835,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	i = _spell_again(i, sp)
 	if i >= 0:
 		ch.spells[i].erase("onceUsed")  # a new casting: its one damage roll with Elemental Affinity is still to come
+		ch.spells[i].erase("hitUsed")  # (and Branding Smite's one hit)
 	# Each line [text, colour]: the to-hit in the hit colour, damage in the damage colour.
 	var lines := []
 	var hit_total = null
@@ -7794,7 +7856,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	var spell_auto := smite_spell(sp) and when in ["", "again"] and _hit_was_crit()  # (a smite's dice are the hit's: doubled with it)
 	var potent := ClassPlay.potent_cantrip(ch, sp, "miss")  # an evoker's cantrips, 2024
 	var miss_half := SrdSpells.miss_half(ch, str(sp.name)) or potent  # Acid Arrow: half of it on a miss, a natural 1 too
-	if sp.get("attack") != null and not multi:
+	if sp.get("attack") != null and not multi and when != "later":  # (Flame Blade: the attack is your action, after)
 		var h: Array = await _hit_roll(int(sp.computed.toHit), "%s to hit" % sp.name, _spell_aim(sp))
 		if h.is_empty():
 			_cast_undo(sp, spent, ct)  # the pad closed with no number: not cast, as a weapon's attack
@@ -7815,6 +7877,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				_nat1_said(str(sp.name), h)
 	if out and (heal_to.size() or ends_one != ""):
 		spent = U.dg(netc.turn, "ready_spent")  # the DM's Undo of the heal gives its slot back, as any heal's
+	var prays := false  # 2024's Prayer of Healing on you, and it helps
+	var dart_to := {}  # Magic Missile at several creatures: {id: {name, dmg, each (its darts), line}}
 	var rays := []  # Scorching Ray: each ray to the DM on its own, {roll, crit, dmg, rolls}
 	var spray := {}  # Prismatic Spray: each creature's own ray (_prismatic)
 	if str(sp.name) == "Prismatic Spray" and sp.computed.damage != null:
@@ -7840,18 +7904,28 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var pre_said := false
 		var riders := []
 		for k in n:
+			var to: Dictionary = ray_to[k] if k < ray_to.size() else {}
 			if sp.get("attack") == null:
 				var r0: Array = _roll_text(dice)
 				if once > 0 and k == 0:
 					r0[1] = int(r0[1]) + once
 				each.append(str(r0[1]))
 				sum += int(r0[1])
+				if not to.is_empty():
+					var x: Dictionary = dart_to.get_or_add(to.id, {"name": to.name, "dmg": 0, "each": []})
+					x.dmg += int(r0[1])
+					x.each.append(str(r0[1]))
 				continue
 			# Each ray is its own attack; a one-roll advantage counts for all of them.
 			var keep := Play.next_roll(ch)
-			var h: Array = await _hit_roll(int(sp.computed.toHit), "%s, attack %d" % [sp.name, k + 1], _spell_aim(sp))
+			_ray_at = to  # its conditions, Help and distance count, not your target's
+			for tk in _table().table_tokens() if not to.is_empty() else []:
+				if tk is Dictionary and str(tk.get("id", "")) == str(to.id):
+					_ray_at = tk
+			var h: Array = await _hit_roll(int(sp.computed.toHit), "%s, attack %d%s" % [sp.name, k + 1, (" → " + str(to.name)) if not to.is_empty() else ""], _spell_aim(sp))
 			Play.set_next_roll(ch, keep)
 			if h.is_empty() and k == 0:
+				_ray_at = {}
 				_cast_undo(sp, spent, ct)  # the first ray's pad closed: not cast
 				return
 			if h.is_empty():
@@ -7862,7 +7936,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			if h[3].size() and not pre_said:
 				lines.append_array(h[3])
 				pre_said = true
-			hits.append("%d%s" % [h[1], " (nat 20)" if d == 20 else (" (nat 1)" if d == 1 else "")])
+			hits.append("%s%d%s" % [(str(to.name) + " ") if not to.is_empty() else "", h[1], " (nat 20)" if d == 20 else (" (nat 1)" if d == 1 else "")])
 			if d == 1:
 				each.append("miss")
 				_nat1_said(str(sp.name), h)
@@ -7873,10 +7947,11 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			riders.append_array(rr.lines)
 			each.append(str(r[1]) + (" (critical)" if d == 20 else (" (critical if it hits)" if auto else "")))
 			sum += int(r[1]) + int(rr.add)
-			rays.append({"roll": int(h[1]), "crit": d == 20, "critical": d == 20 or auto, "dmg": int(r[1]) + int(rr.add), "parts": rr.parts,
+			rays.append({"aim": to, "roll": int(h[1]), "crit": d == 20, "critical": d == 20 or auto, "dmg": int(r[1]) + int(rr.add), "parts": rr.parts,
 				"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [str(r[0]), typ])] + _said_rolls(rr.lines)})
+		_ray_at = {}
 		if once > 0 and rays.size():
-			# All at one creature: the ray with the best roll hits if any does.
+			# The ray with the best roll: at one creature it hits if any does.
 			var best: Dictionary = rays[0]
 			for ray in rays:
 				if int(ray.roll) > int(best.roll) or (ray.crit and not best.crit):
@@ -7892,6 +7967,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			lines.append(["Damage: %d %s, %s each: %s = %d %s" % [n, word, dice, " + ".join(each), sum, typ], dmg_col()])
 		if sp.get("attack") == null:
 			spell_rolls.append_array(_said_rolls(lines.slice(-1)))  # (each ray's go with it)
+			for x in dart_to.values():
+				x["line"] = ["%s: %s = %d %s" % [x.name, " + ".join(x.each), x.dmg, typ], dmg_col()]
+				lines.append(x.line)
 		if once > 0 and sum > 0:
 			lines.append(["+%d on one of them: %s" % [once, str(sp.computed.damage.onceWhy)], t.text2])
 		dmg_total = sum
@@ -7905,7 +7983,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			lines.append(["Your %s save, DC %d, now." % [str(sp.save).to_upper(), int(sp.computed.dc)], t.text2])
 		else:
 			later_dice = ("%s %s" % [_dice_at(sp, maxi(got, int(sp.level))), str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]).strip_edges()
-			lines.append([later_words(sp, later_dice, when), dmg_col() if when == "later" else t.text2])
+			lines.append([later_words(sp, later_dice, when, SrdSpells.again_cost(ch, str(sp.name))), dmg_col() if when == "later" else t.text2])
 		if SrdSpells.GROWS.has(str(sp.name)):
 			lines.append(["1d6 more at the end of each of your turns, counted in a fight. It goes off when you roll it, or when your concentration ends.", t.text2])
 	elif sp.computed.damage != null and spell_nat1 and not miss_half:
@@ -7974,6 +8052,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var neth = _table()
 		var ends: Array = SrdSpells.ends_of(ch, str(sp.name))  # Heal: Blinded, Deafened, 2024 Poisoned
 		var heal_id := ""
+		if SrdSpells.called(str(sp.name)) == "Prayer of Healing" and _rules() == "2024":  # and a short rest's benefits, each
+			prays = heal_to.any(func(x): return str(x.get("kind", "me")) == "me") and U.dg(ch, "state").get("prayed", false) != true
+			heal_to = heal_to.map(func(x): return (x as Dictionary).merged({"rest": true}))
 		for tg in heal_to:
 			var share := int(tg.get("share", r[1]))  # Mass Heal's points, divided
 			if share <= 0:
@@ -7997,6 +8078,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			lines.append(["Blessed Healer: " + str(bh.line), heal_col()])
 			if neth != null:
 				neth.heal_spent_also(heal_id, str(bh.get("id", "")))  # the DM's Undo of the heal takes this one too
+	if prays:
+		lines.append(["A short rest's benefits too: %s are back. Once until a long rest." % _short_back().to_lower(), t.success])
 	var pool_n := 0
 	var pool_rolls := []
 	if pool_on:
@@ -8138,7 +8221,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			and not (sc.get("not_me", false) == true and tk.get("me", false))).map(func(tk): return "you" if tk.get("me", false) else str(tk.get("name", "")))
 		if caught.size():
 			lines.append(["In it too, each with a save of their own: %s" % ", ".join(caught), t.danger])
-	if sc_dmg:
+	if sc_dmg or sc_hit:
 		var sc_w := " and ".join(sc.get("cond", [])).to_lower() if not (sc.get("cond", []) as Array).is_empty() else str(sc.get("fail", ""))
 		lines.append([("If it hits, also: %s" % sc_w) if sp.get("attack") != null else ("On a failed %s save, also: %s" % [str(sp.save).to_upper(), sc_w]), t.text2])
 	var sc_send: bool = sc_conds.size() > 0 or (sc_on and str(sc.get("fail", "")) != "")
@@ -8147,6 +8230,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		lines.append(["Its light is on your token on the map; your Light button puts it out.", t.success])
 	if str(sp.name) in ["Counterspell", "Dispel Magic"]:
 		lines.append_array(_stops_words(sp, foe, maxi(got, int(sp.level))))
+	if sp.computed.damage != null and SrdSpells.then_of(ch, str(sp.name), int(U.orv(sp.computed.get("dc"), 0))) != "":
+		lines.append([_cap(SrdSpells.then_of(ch, str(sp.name), int(U.orv(sp.computed.get("dc"), 0)))), t.text2])
 	if lines.is_empty():
 		lines.append(["Cast." if int(sp.level) == 0 else "Slot spent.", t.text])
 	if spoke:
@@ -8168,6 +8253,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	_toast(head, lines, total, 9.0 if later_dice != "" else 4.0)  # longer: it's a thing to remember
 	if jump_go:
 		_start_jump(str(sp.name), jump_ft)
+	if prays:
+		hit_dice_now(str(sp.name))
 	_lv_of[str(sp.name)] = maxi(got, int(sp.level)) if not pw or int(sp.level) > 0 else 9  # (a power is no low-level spell for a rakshasa to shrug off)
 	if later_dice != "":
 		# In the table's history too, for the player and the DM (the user, 2026-12-09: "a notification
@@ -8202,6 +8289,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			how.merge({"dmg2": dmg2, "type2": type2})  # each monster's row on the DM's card, each player caught in it (take_hit)
 		if not rider_parts.is_empty():
 			how["parts"] = rider_parts
+		var then := SrdSpells.then_of(ch, str(sp.name), int(U.orv(sp.computed.get("dc"), 0)))
+		if then != "":
+			how["then"] = then  # on the DM's card (Heat Metal's save to keep hold of it)
 		if sc_dmg:
 			how.merge(_sc_how(sp, sc, sc.get("cond", [])))  # its half on a save stays as it is
 		if place.has("origin"):
@@ -8211,7 +8301,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				_send_area(sp, p2, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how)
 		elif multi and sp.get("attack") != null:
 			for ray in rays:  # Scorching Ray: a row each on the DM's card, each with its own roll
-				_send_attack(str(sp.name), int(ray.roll), ray.crit, int(ray.dmg), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), false, {"rolls": ray.rolls, "parts": ray.parts, "critical": ray.critical})
+				_send_attack(str(sp.name), int(ray.roll), ray.crit, int(ray.dmg), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), false, {"aim": ray.aim, "rolls": ray.rolls, "parts": ray.parts, "critical": ray.critical})
+		elif not dart_to.is_empty():  # Magic Missile at several: each with its own darts
+			for id in dart_to:
+				_send_attack(str(sp.name), null, false, int(dart_to[id].dmg), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how.merged({"aim": {"id": id, "name": dart_to[id].name}, "rolls": _said_rolls([dart_to[id].line])}, true))
 		elif not sp.get("spare", false):
 			how["critical"] = spell_crit or spell_auto
 			how["mastery"] = Mastery.of_spell(str(sp.name), _rules())  # what a cantrip leaves on it (Ray of Frost)
@@ -8221,6 +8314,11 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 					how["nat1"] = true
 			for tk in ticked if tick_on else [{}] + leap_to:  # Chain Lightning: the same roll for each, each with a save of its own
 				_send_attack(str(sp.name), int(hit_total) if hit_total != null else null, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how.merged({"aim": tk}))
+	if sc_hit and hit_total != null and not spell_nat1:
+		var sc_h := _sc_how(sp, sc, sc.get("cond", []))
+		sc_h.erase("save_ab")  # no save at the cast: the card compares the roll with its AC
+		sc_h.erase("dc")
+		_send_attack(str(sp.name), int(hit_total), spell_crit, 0, "", false, sc_h.merged({"rolls": spell_rolls}))
 	if pool_n > 0 and place.has("origin"):
 		_send_area(sp, place, 0, "", _sc_how(sp, sc, sc.cond).merged({"save_only": true, "pool": pool_n, "unmoved": sc.get("unmoved", []), "rolls": pool_rolls}))
 	if sc_send:
@@ -8638,6 +8736,35 @@ func _aim_more(what: String, reach_ft: int, most: int, text: String, leap := fal
 		picked.append({"id": str(r.id), "name": str(r.get("name", ""))})
 	return {"to": picked.slice(1)}
 
+# Who each dart or ray goes at, one entry each: [{id, name}…], [] when they're all at the first (nobody else
+# in the fight, or no picker), as {to}, or {cancel: true}.
+func _aim_rays(sp: Dictionary, n: int) -> Dictionary:
+	var net = _table()
+	var first: Dictionary = net.my_target() if net != null else {}
+	if first.is_empty():
+		return {"to": []}
+	var word: String = str(MULTI[sp.name][1]).trim_suffix("s")
+	var picked := [{"id": str(first.get("id", "")), "name": str(first.get("name", ""))}]
+	while picked.size() < n:
+		var k := picked.size()
+		var r: Dictionary = await TargetPick.ask_more(get_tree(), t, str(sp.name), TargetPick.spell_reach(sp), picked,
+			"%s %s (%d of %d)" % [ORDINALS[k] if k < ORDINALS.size() else "Next", word, k + 1, n], "", "", true)
+		if r.has("cancel"):
+			return {"cancel": true}
+		if str(r.get("id", "")) == "":  # "The rest at …", or nobody else to go at
+			while picked.size() < n:
+				picked.append(picked[k - 1])
+			break
+		picked.append({"id": str(r.id), "name": str(r.get("name", ""))})
+	return {"to": picked if picked.any(func(x): return x.id != picked[0].id) else []}
+
+# " → Goblin ×2, Orc"
+static func _rays_words(to: Array) -> String:
+	var by := {}
+	for x in to:
+		by[x.id] = [x.name, int(by[x.id][1]) + 1 if by.has(x.id) else 1]
+	return " → " + ", ".join(by.values().map(func(x): return str(x[0]) + (" ×%d" % x[1] if x[1] > 1 else "")))
+
 # A spell attack's to-hit pad closed with no number: not cast, as a weapon's attack isn't made. The
 # slot or use back, and the action or bonus action it marked (Codex's review, 2026-12-17: its damage
 # went to the DM as a hit with no roll, which the DM's card takes as a hit).
@@ -8702,6 +8829,8 @@ func _summon_info(n: String) -> void:
 # Off a table, or its token not on the map: the roll only, to tell the DM.
 # form: the Arcane Hand's other ways (_hand_form), "" its fist and every weapon's attack.
 func summon_turn(n: String, form := "") -> void:
+	if _blocked("bonus"):  # its attack is the bonus action, on your turn (the cast's own was one already)
+		return
 	var i := _spell_at(n)
 	var rec := {}
 	for x in SrdSpells.summons_on(ch):
@@ -8817,6 +8946,21 @@ func roll_later(i: int, first := false) -> void:
 	# 2026-12-20, #5): what that takes of your turn (SrdSpells.again_cost), asked of the turn lock first and
 	# spent once it's rolled; one with an attack (Vampiric Touch, Flame Blade) rolls to hit, as the cast.
 	var cost := SrdSpells.again_cost(ch, str(sp.name))
+	# "The next time you hit": one hit for each casting (2014 Branding Smite).
+	if sp.name == "Branding Smite" and ch.spells[i].get("hitUsed", false) == true:
+		_toast(sp.name, "Its extra damage was dealt already: one hit for each casting.", "")
+		return
+	# On your turn, yours or a creature's doing: Dragon's Breath is whoever you touched's action, Flaming
+	# Sphere burns by itself unless you ram it into someone. Off your turn it's never yours.
+	var asks: Dictionary = SrdSpells.WHOSE.get(str(sp.name), {})
+	if not asks.is_empty() and _table() != null and _table().is_my_turn():
+		var whose := await _ask_type(str(sp.name), ["you", "other"], "", asks, str(asks.ask), str(asks.hint))
+		if whose == "":
+			return
+		cost = str(asks.cost) if whose == "you" else ""
+		i = _spell_again(i, sp)
+		if i < 0:
+			return
 	if cost != "" and _blocked(cost):
 		return
 	if cost != "" and sp.get("attack") != null:
@@ -8866,7 +9010,7 @@ func roll_later(i: int, first := false) -> void:
 	var to := []
 	var net = _table()
 	if net != null and net.role != "" and not net.is_dm():
-		var r: Dictionary = await HealPick.ask(get_tree(), t, ch, ("%s · %s" if not first else "The %s you hold goes off first · %s") % [sp.name, dice], harm_reach(sp), 99, true, 0, false, true, HealPick.reach_of(sp) > 0)
+		var r: Dictionary = await HealPick.ask(get_tree(), t, ch, ("%s · %s" if not first else "The %s you hold goes off first · %s") % [sp.name, dice], harm_reach(sp) if not smite_spell(sp) else _weapon_reach(), 99, true, 0, false, true, HealPick.reach_of(sp) > 0)
 		if r.has("cancel"):
 			return
 		to = r.get("to", [])
@@ -8896,6 +9040,9 @@ func roll_later(i: int, first := false) -> void:
 	var rr: Array = await _roll_text_real(dice, "%s damage" % sp.name, true)
 	if not sec.has("dice"):
 		_once_used_up(i, sp)
+	if sp.name == "Branding Smite" and i >= 0:
+		ch.spells[i]["hitUsed"] = true
+		_changed_quiet()
 	if sec.get("once", false):  # Acid Arrow's, Vitriolic Sphere's: that was all of it
 		SrdSpells.end_later(ch, str(sp.name))
 		_changed()
@@ -8943,6 +9090,8 @@ func roll_later(i: int, first := false) -> void:
 			a.merge(_sc_how(sp, sc, sc.get("cond", [])))  # the same save again (Sunbeam, Black Tentacles)
 		if str(sec.get("then", "")) != "":
 			a["then"] = str(sec.then)  # on the DM's card: Searing Smite's CON save, after its burn
+		elif SrdSpells.then_of(ch, str(sp.name), int(U.orv(sp.computed.get("dc"), 0))) != "":
+			a["then"] = SrdSpells.then_of(ch, str(sp.name), int(U.orv(sp.computed.get("dc"), 0)))
 		if int(rr[1]) > 0:
 			_hand.then(net.send_attack.bind(a))
 
@@ -9010,7 +9159,9 @@ func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
 # What the player is told (and the table's history keeps, ui/combat_log.gd) when a spell's damage
 # isn't rolled at the cast (the user, 2026-12-09: "if something is supposed to do damage and we don't
 # do it, there needs to be a notification showed and logged"). dice: "3d8 radiant".
-static func later_words(sp: Dictionary, dice: String, when: String) -> String:
+static func later_words(sp: Dictionary, dice: String, when: String, cost := "") -> String:
+	if when == "later" and sp.get("attack") != null:  # Flame Blade
+		return "No attack at the cast. Attack with it (%s, this turn or later): Damage on the concentration line (%s)." % ["your bonus action" if cost == "bonus" else "your action", dice]
 	if when == "later":
 		return "Not rolled now: its damage (%s) comes later. When it's needed, roll it with Damage %s and report it to the DM." % [dice,
 			"on the concentration line" if sp.get("concentration") else "on the spell"]
@@ -9045,8 +9196,9 @@ static func harm_reach(sp: Dictionary) -> int:
 	var c = sp.get("computed")
 	var rg = c.get("range") if c is Dictionary and c.get("range") is Dictionary else sp.get("range")
 	var origin := str(rg.get("origin", "")) if rg is Dictionary else ""
-	if origin == "Touch":
-		return 5
+	if origin == "Touch":  # Dragon's Breath: its cone from whoever you touched
+		var cone := Area.of_spell(sp)
+		return int(cone.size) if str(cone.get("shape", "")) == "cone" else 5
 	if origin != "Self":
 		return int(float(rg.feet)) if rg is Dictionary and rg.get("feet") != null and float(rg.feet) > 0 else 60
 	var a := Area.of_spell(sp)
@@ -9136,6 +9288,20 @@ func _buff_ask(i: int, sp: Dictionary, lv: int) -> Dictionary:
 		if hr.has("cancel"):
 			return {"cancel": true}
 		targets = hr.get("to", [])
+	if fx.get("not_me", false) and targets.any(func(x): return str(x.get("kind", "")) == "me"):
+		_toast(str(sp.name), "It goes on another creature, not on you. Not cast.", "")
+		return {"cancel": true}
+	# Magic Weapon on you with more than one it can go on: which. (A friend's: their own device knows their gear.)
+	var weapon := ""
+	if fx.has("weapon_plus") and targets.any(func(x): return str(x.get("kind", "")) == "me"):
+		var can := ItemPlay.plain_weapons(ch).filter(func(it): return str(it.get("id", "")) != "")
+		var names := {}
+		for it in can:
+			names[str(it.id)] = str(it.get("name", "Weapon"))
+		if can.size() > 1:
+			weapon = await _ask_type(str(sp.name), names.keys(), "", names, "which weapon?", "One that isn't magical, equipped.")
+			if weapon == "":
+				return {"cancel": true}
 	var pick := ""
 	if fx.get("pick") is Array:
 		i = _spell_again(i, sp)
@@ -9155,12 +9321,12 @@ func _buff_ask(i: int, sp: Dictionary, lv: int) -> Dictionary:
 		if i >= 0:
 			ch.spells[i]["lastType"] = choose
 	if fx.get("choose") is Dictionary:
-		choose = await _ask_type(str(sp.name), (fx.choose as Dictionary).keys(), "", {}, str(fx.get("ask", "which?")), str(fx.get("hint", "Enlarge for a friend, Reduce for a foe.")))
+		choose = await _ask_type(str(sp.name), (fx.choose as Dictionary).keys(), "", {}, str(fx.get("ask", "which?")), str(fx.get("hint", "Your pick: it lasts as long as the spell.")))
 		if choose == "":
 			return {"cancel": true}
 		if fx.choose[choose] == null:  # (Thaumaturgy's other wonders)
 			targets = []
-	return {"targets": targets, "pick": pick, "choose": choose}
+	return {"targets": targets, "pick": pick, "choose": choose, "weapon": weapon}
 
 # ans: _buff_ask's answers (asked before the cast); none given, they're asked now.
 func _buff_cast(i: int, sp: Dictionary, got: int, ans := {}) -> Array:
@@ -9180,7 +9346,7 @@ func _buff_cast(i: int, sp: Dictionary, got: int, ans := {}) -> Array:
 	var ab := str(sp.get("computed", {}).get("ability", "")) if sp.get("computed") is Dictionary else ""
 	var net = _table()
 	var rec := {"name": str(sp.name), "level": lv, "by": str(U.dg(ch, "identity").get("name", "")), "pick": pick, "choose": choose,
-		"mod": int(s.abilities[ab].mod) if s.abilities.has(ab) else 0, "conc": str(sp.name) if sp.get("concentration") else "",
+		"mod": int(s.abilities[ab].mod) if s.abilities.has(ab) else 0, "conc": str(sp.name) if sp.get("concentration") or fx.get("bond", false) else "",
 		"at": int(Time.get_unix_time_from_system()), "fight": _fight_id(), "round": maxi(0, _fight_round()),
 		"rounds": rounds if rounds <= 10 else 0, "hours": float(rounds) / 600.0 if rounds > 10 else 0.0}
 	if int(fx.get("hp_up", 0)) > 0:
@@ -9189,14 +9355,23 @@ func _buff_cast(i: int, sp: Dictionary, got: int, ans := {}) -> Array:
 		rec.merge({"hours": float(fx.hours), "rounds": 0}, true)
 	var out := []
 	var others := []
+	if fx.get("bond", false) and net != null:
+		net.bond_over()  # cast again: the last one ends
+	var form: Dictionary = U.dg(U.dg(fx, "choose"), choose)
 	for tg in targets:
 		if fx.has("hp_dice"):  # each their own roll (Heroes' Feast's 2d10)
 			var rh: Array = await _roll_text_real(str(fx.hp_dice), "%s: your hit points" % sp.name) if str(tg.get("kind", "")) == "me" else _roll_text(str(fx.hp_dice))
 			rec = rec.merged({"hp": int(rh[1])}, true)
 			out.append(["%s: %s hit points" % [str(tg.get("name", "")), rh[0]], heal_col()])
+		if str(form.get("temp_dice", "")) != "":  # Bear's Endurance
+			var tr: Array = await _roll_text_real(str(form.temp_dice), "%s: temporary hit points" % choose)
+			rec["temp"] = int(tr[1])
+			out.append(["Temporary hit points: %s" % tr[0], heal_col()])
 		match str(tg.get("kind", "")):
 			"me":
 				var mine: Dictionary = rec.duplicate()
+				if str(ans.get("weapon", "")) != "":
+					mine["weapon"] = str(ans.weapon)
 				mine["from"] = ""
 				mine["by"] = ""
 				if fx.get("temp") is Array:  # False Life: rolled now; 2014's go with its hour, 2024's stay (instant)
@@ -9218,6 +9393,11 @@ func _buff_cast(i: int, sp: Dictionary, got: int, ans := {}) -> Array:
 			_:
 				if fx.get("heal_max", false) and str(tg.get("kind", "")) == "token" and net != null and str(net.role) != "" and net.send_buff_token(str(tg.get("id", "")), str(sp.name), rounds):
 					out.append(["On %s: the DM's screen counts it" % str(tg.get("name", "")), t.success])
+				elif form.has("foe") and str(tg.get("kind", "")) == "token" and str(U.dg(tg, "tk").get("npc", "")) == "":
+					# An unwilling creature: its CON save on the DM's card. (An NPC's token is taken as a friend's.)
+					var what := choose.to_lower() + "d"
+					_send_attack(str(sp.name), null, false, 0, "", true, _sc_how(sp, {"fail": what, "note": str(form.foe)}, []).merged({"aim": {"id": str(tg.get("id", "")), "name": str(tg.get("name", ""))}}))
+					out.append(["%s: on a failed CON save, %s (the DM's card rolls it)" % [str(tg.get("name", "")), what], t.text2])
 				else:
 					out.append(["%s: the DM counts it (not a player's sheet)" % str(tg.get("name", "")), t.text2])
 	if others.size():

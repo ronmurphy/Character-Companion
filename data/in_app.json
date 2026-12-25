@@ -1,5 +1,5 @@
 {
-	"_about": "What the app does when a spell is used, beyond rolling it (the user's idea, 2026-12-09). Each spell's name, then its steps; a step's \"do\" is one of the app's own verbs (core/in_app.gd VERBS): the file names verbs and holds no code. Free rules (SRD 5.1 / 5.2) only. \"buff\" puts what a spell does to its targets on their sheets while it lasts (core/item_play.gd): who (targets), reach (feet, for a spell of range Self that reaches others: Pass without Trace), up (one more per slot level above the spell's), mods (as an item's modifiers), adv / dis ([\"save\", \"death\"]: death saves), bless, heal_max (any healing gives the most it can: Beacon of Hope), haste, lethargy (Haste's when it ends), against, cond, breaks, pick (the caster picks a damage type), choose (the caster picks a form), temp_turn, hp_up, until_turn (it ends at the start of your next turn: Shield), text; \"2014\" / \"2024\" hold what that year's rules say instead. \"save_cond\" puts a condition on the creature it's aimed at when it fails the spell's save (the DM's card rolls it, core/table_net.gd; it comes off when the caster's concentration ends): cond (one or several), choose (the caster picks one), note (for the DM), turns (it comes off after that many of the creature's own turns: a spell without concentration, 2024's Color Spray), up (one more creature per slot level above the spell's: Hold Person); \"2014\" / \"2024\" hold what that year's rules say instead, and a year with no cond puts nothing on. pool / pool_up: no save, but dice of hit points it can affect, and more a slot level (2014's Sleep and Color Spray; core/hp_pool.gd shares them out, the lowest first), with unmoved (who it leaves alone: Undead, Charmed (immune to it), sleep (magic can't put it to sleep), sight (it can't see)) and area; wake: damage ends it. \"steed\" summons the caster's steed (core/steed.gd): forms (2014: a beast's stat block) or looks (2024: the Otherworldly Steed, block), types (celestial, fey or fiend).",
+	"_about": "What the app does when a spell is used, beyond rolling it (the user's idea, 2026-12-09). Each spell's name, then its steps; a step's \"do\" is one of the app's own verbs (core/in_app.gd VERBS): the file names verbs and holds no code. Free rules (SRD 5.1 / 5.2) only. \"buff\" puts what a spell does to its targets on their sheets while it lasts (core/item_play.gd): who (targets), reach (feet, for a spell of range Self that reaches others: Pass without Trace), up (one more per slot level above the spell's), mods (as an item's modifiers), adv / dis ([\"save\", \"death\"]: death saves), bless, heal_max (any healing gives the most it can: Beacon of Hope), haste, lethargy (Haste's when it ends), against, cond, breaks, pick (the caster picks a damage type), choose (the caster picks a form), temp_turn, hp_up, until_turn (it ends at the start of your next turn: Shield), weapon_dice (more damage on weapon hits, \"-1d4\" less), weapon_plus (Magic Weapon's bonus, from which slot level), temp_dice (temporary hit points, lost when it ends), resist_all, bond (the caster takes the same damage), not_me (not the caster), see_invisible, hint (a line under the forms), foe (a form's words on the DM's card when a creature fails the save), text; \"2014\" / \"2024\" hold what that year's rules say instead. \"save_cond\" puts a condition on the creature it's aimed at when it fails the spell's save (the DM's card rolls it, core/table_net.gd; it comes off when the caster's concentration ends): cond (one or several), choose (the caster picks one), note (for the DM), turns (it comes off after that many of the creature's own turns: a spell without concentration, 2024's Color Spray), up (one more creature per slot level above the spell's: Hold Person); \"2014\" / \"2024\" hold what that year's rules say instead, and a year with no cond puts nothing on. pool / pool_up: no save, but dice of hit points it can affect, and more a slot level (2014's Sleep and Color Spray; core/hp_pool.gd shares them out, the lowest first), with unmoved (who it leaves alone: Undead, Charmed (immune to it), sleep (magic can't put it to sleep), sight (it can't see)) and area; wake: damage ends it. \"steed\" summons the caster's steed (core/steed.gd): forms (2014: a beast's stat block) or looks (2024: the Otherworldly Steed, block), types (celestial, fey or fiend).",
 	"spells": {
 		"Misty Step": [
 			{
@@ -497,6 +497,7 @@
 			{
 				"do": "buff",
 				"who": 1,
+				"hint": "Enlarge for a friend, Reduce for a foe.",
 				"choose": {
 					"Enlarge": {
 						"adv": [
@@ -510,6 +511,7 @@
 							]
 						],
 						"weapon_dice": "1d4",
+						"foe": "Advantage on Strength checks and saves; its weapon attacks deal 1d4 more damage (2024: its Unarmed Strikes too).",
 						"text": "Enlarged: one size larger, advantage on Strength checks and saves, +1d4 damage with your weapons."
 					},
 					"Reduce": {
@@ -523,8 +525,220 @@
 								"str"
 							]
 						],
+						"weapon_dice": "-1d4",
+						"foe": "Disadvantage on Strength checks and saves; its weapon attacks deal 1d4 less damage, at least 1 (2024: its Unarmed Strikes too).",
 						"text": "Reduced: one size smaller, disadvantage on Strength checks and saves, 1d4 less damage with your weapons (at least 1)."
 					}
+				}
+			}
+		],
+		"Magic Weapon": [
+			{
+				"do": "buff",
+				"who": 1,
+				"text": "+%d to attack and damage rolls with one nonmagical weapon, and it counts as magical.",
+				"2014": {
+					"weapon_plus": {
+						"2": 1,
+						"4": 2,
+						"6": 3
+					}
+				},
+				"2024": {
+					"weapon_plus": {
+						"2": 1,
+						"3": 2,
+						"6": 3
+					}
+				}
+			}
+		],
+		"Mirror Image": [
+			{
+				"do": "buff",
+				"who": 0,
+				"images": true,
+				"text": "Mirror Image: %d duplicates left. When an attack hits you, the app rolls whether it hits one of them instead. Dismissing them takes your action.",
+				"2024": {
+					"text": "Mirror Image: %d duplicates left. When an attack hits you, the app rolls whether it hits one of them instead."
+				}
+			}
+		],
+		"Warding Bond": [
+			{
+				"do": "buff",
+				"who": 1,
+				"not_me": true,
+				"mods": [
+					[
+						"bonus",
+						"armor-class",
+						1
+					],
+					[
+						"bonus",
+						"saving-throws",
+						1
+					]
+				],
+				"resist_all": true,
+				"bond": true,
+				"text": "Warding Bond: +1 AC and saving throws, and resistance to all damage, within 60 ft of the caster, who takes the same damage each time you do. It ends if you're farther apart than that, or if the caster drops to 0 hit points."
+			}
+		],
+		"Enhance Ability": [
+			{
+				"do": "buff",
+				"who": 1,
+				"2014": {
+					"choose": {
+						"Bear's Endurance": {
+							"adv": [
+								[
+									"check",
+									"con"
+								]
+							],
+							"text": "Bear's Endurance: advantage on Constitution checks, and 2d6 temporary hit points, lost when the spell ends.",
+							"temp_dice": "2d6"
+						},
+						"Bull's Strength": {
+							"adv": [
+								[
+									"check",
+									"str"
+								]
+							],
+							"text": "Bull's Strength: advantage on Strength checks, and you can carry twice as much."
+						},
+						"Cat's Grace": {
+							"adv": [
+								[
+									"check",
+									"dex"
+								]
+							],
+							"text": "Cat's Grace: advantage on Dexterity checks, and no damage from a fall of 20 ft or less (unless you're incapacitated)."
+						},
+						"Eagle's Splendor": {
+							"adv": [
+								[
+									"check",
+									"cha"
+								]
+							],
+							"text": "Eagle's Splendor: advantage on Charisma checks."
+						},
+						"Fox's Cunning": {
+							"adv": [
+								[
+									"check",
+									"int"
+								]
+							],
+							"text": "Fox's Cunning: advantage on Intelligence checks."
+						},
+						"Owl's Wisdom": {
+							"adv": [
+								[
+									"check",
+									"wis"
+								]
+							],
+							"text": "Owl's Wisdom: advantage on Wisdom checks."
+						}
+					}
+				},
+				"2024": {
+					"choose": {
+						"Strength": {
+							"adv": [
+								[
+									"check",
+									"str"
+								]
+							],
+							"text": "Enhance Ability: advantage on Strength checks."
+						},
+						"Dexterity": {
+							"adv": [
+								[
+									"check",
+									"dex"
+								]
+							],
+							"text": "Enhance Ability: advantage on Dexterity checks."
+						},
+						"Intelligence": {
+							"adv": [
+								[
+									"check",
+									"int"
+								]
+							],
+							"text": "Enhance Ability: advantage on Intelligence checks."
+						},
+						"Wisdom": {
+							"adv": [
+								[
+									"check",
+									"wis"
+								]
+							],
+							"text": "Enhance Ability: advantage on Wisdom checks."
+						},
+						"Charisma": {
+							"adv": [
+								[
+									"check",
+									"cha"
+								]
+							],
+							"text": "Enhance Ability: advantage on Charisma checks."
+						}
+					}
+				}
+			}
+		],
+		"Protection from Poison": [
+			{
+				"do": "buff",
+				"who": 1,
+				"2014": {
+					"mods": [
+						[
+							"resistance",
+							"poison",
+							null
+						],
+						[
+							"advantage",
+							"saving-throws",
+							null,
+							{
+								"restriction": "against being poisoned"
+							}
+						]
+					],
+					"text": "Resistance to poison damage, and advantage on saving throws against being poisoned."
+				},
+				"2024": {
+					"mods": [
+						[
+							"resistance",
+							"poison",
+							null
+						],
+						[
+							"advantage",
+							"saving-throws",
+							null,
+							{
+								"restriction": "to avoid or end Poisoned"
+							}
+						]
+					],
+					"text": "Resistance to Poison damage, and Advantage on saving throws to avoid or end the Poisoned condition."
 				}
 			}
 		],
@@ -532,6 +746,7 @@
 			{
 				"do": "buff",
 				"who": 0,
+				"see_invisible": true,
 				"text": "You see invisible creatures and objects, and into the Ethereal Plane."
 			}
 		],
@@ -1252,6 +1467,11 @@
 		"Ray of Enfeeblement": [
 			{
 				"do": "save_cond",
+				"2014": {
+					"one": true,
+					"fail": "weakened",
+					"note": "Half damage with weapon attacks that use Strength, until the spell ends. A CON save against your spell save DC at the end of each of its turns ends it."
+				},
 				"2024": {
 					"one": true,
 					"fail": "weakened",

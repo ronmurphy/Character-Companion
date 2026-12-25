@@ -1269,6 +1269,8 @@ func _heal_in(g: Dictionary) -> void:
 	var ds: Dictionary = Play.death_saves(ch)  # before the heal clears them (an Undo gives them back)
 	var beast: bool = Play.in_beast(ch)  # a 2014 Wild Shape: the beast's hit points heal (Play.heal)
 	var pool0: int = Play.heal_pool(ch)
+	if g.get("rest", false) == true and not rested_by(str(g.get("what", "")), str(g.get("from", "Someone")), str(g.get("id", ""))):
+		return
 	if n > 0:
 		Play.heal(ch, n)
 	var cured: Array = LH.end_on(ch, cure)
@@ -1312,6 +1314,19 @@ func _heal_in(g: Dictionary) -> void:
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s gives you %s: %s. It's on your Status: after a d20 roll, + d%d Inspiration adds it." % [who, what, str(g.get("text", "")), int(g.die)], "d%d" % int(g.die))
 	else:
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s gives you %s: %s" % [who, what, str(g.get("text", ""))])
+
+# 2024's Prayer of Healing on this character (core/play.gd prayed), the Hit Dice asked after the heal.
+func rested_by(what: String, from: String, id: String) -> bool:
+	var Play = load("res://core/play.gd")
+	if not Play.prayed(ch):
+		log_put({"id": id, "k": "heal", "got": 0})
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s's %s does nothing: you had it since your last long rest." % [from, what])
+		return false
+	for sh in get_tree().get_nodes_in_group("cc_sheets") if is_inside_tree() else []:
+		if is_same(sh.ch, ch):
+			sh.hit_dice_now.call_deferred(what)
+			break
+	return true
 
 # A player: a reaction to a hit, for the DM to resolve (core/reactions.gd use()).
 func send_react(r: Dictionary) -> void:
@@ -2246,7 +2261,7 @@ func _held_back(now: String) -> void:
 	if not (held_on is Dictionary) or not _buff_sent.is_empty() or not (role == "host" or status.begins_with("At ")):
 		return
 	for spell in held_on:
-		if str(spell) == now:
+		if str(spell) == now or str(spell) == "Warding Bond":  # (no concentration: bond_over)
 			_buff_sent[spell] = held_on[spell]
 		elif held_on[spell] is Dictionary:
 			for dev in held_on[spell]:
@@ -2296,6 +2311,8 @@ func _buff_in(from: String, r) -> void:
 		"hours": clampf(float(r.get("hours", 0)), 0.0, 24.0)}
 	if r.has("hp"):
 		rec["hp"] = clampi(int(r.hp), 0, 50)
+	if r.has("temp"):
+		rec["temp"] = clampi(int(r.temp), 0, 50)
 	if int(rec.rounds) > 0 and str(rec.fight) != "" and not _busy_fight_ids().has(str(rec.fight)):
 		return  # a minute's spell from a fight that's over (it waited while their phone was away)
 	var said: String = IP.add_spell(ch, rec)
@@ -2698,7 +2715,7 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				var tired: String = load("res://core/item_play.gd").lethargy(ch)
 				if load("res://core/item_play.gd").records(ch).any(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("name", "")) == str(gone[0])):
 					return  # another caster's is still on (two clerics' Bless)
-				say("buff", "%s ended: its caster stopped concentrating.%s" % [str(gone[0]), (" %s: you can't move or act until your next turn is over." % tired) if tired != "" else ""], 8.0 if tired != "" else 6.0)
+				say("buff", "%s ended%s.%s" % [str(gone[0]), "" if str(gone[0]) == "Warding Bond" else ": its caster stopped concentrating", (" %s: you can't move or act until your next turn is over." % tired) if tired != "" else ""], 8.0 if tired != "" else 6.0)
 		"hit":
 			# From the DM; or a player's area spell that caught this one (ui/area_place.gd), whose
 			# save this device rolls (take_hit).
@@ -3052,6 +3069,11 @@ func take_hit(h: Dictionary) -> void:
 			dmg2 = dmg2 / 2 if h.get("half", true) else 0
 			for p in parts:
 				p.n = int(p.n) / 2 if h.get("half", true) else 0
+	# Mirror Image: a hit with an attack roll may be on a duplicate (not one from a creature that sees through it:
+	# ui/dm_card.gd "sees"). The hit is settled here, on this device; the DM's Undo brings the duplicate back.
+	var image: Dictionary = load("res://core/item_play.gd").image_hit(ch, h) if int(h.get("roll", 0)) > 0 and h.get("sees", false) != true else {}
+	if image.get("gone", false):
+		h["image"] = true
 	# Shield up (cast as a reaction, until your next turn): no damage from Magic Missile (both years).
 	if dmg > 0 and load("res://core/reactions.gd").magic_missile(h) and load("res://core/item_play.gd").shielded(ch):
 		dmg = 0
@@ -3078,9 +3100,11 @@ func take_hit(h: Dictionary) -> void:
 	if less > 0:
 		note = "Resistance: %d less" % less + ("; " + note if note != "" else "")
 	var ds0: Dictionary = Play.death_saves(ch)
-	if only:
+	if image.size():
+		note = "Mirror Image: %s" % image.said + ("; " + note if note != "" and not image.gone else "")
+	if only or image.get("gone", false):
 		dmg = 0
-		note = ""
+		note = "" if only else note
 	else:
 		Play.damage(ch, dmg, h.get("crit", false) == true)
 		if dmg > 0:
@@ -3113,6 +3137,7 @@ func take_hit(h: Dictionary) -> void:
 	# A hit while down: its failed saves (an Undo takes them back, _fix).
 	var fails := int(ds1.fail) - int(ds0.fail) if hp0 <= 0 else 0
 	_hits[str(h.get("id", ""))] = {"conc": dmg, "hp_lost": hp0 - hp1, "temp_lost": temp0 - temp1, "fails": maxi(0, fails), "cond": str(h.get("cond_put", "")), "cond_also": str(h.get("cond_also", "")), "tired": tired,
+		"image": image.r if image.get("gone", false) and not image.get("missed", false) else {},
 		"downed": hp0 > 0 and hp1 <= 0, "fired": fired}  # this hit dropped them (an Undo takes the drop's Prone back, _fix)
 	h["taken"] = dmg
 	h["note"] = note
@@ -3140,10 +3165,30 @@ func take_hit(h: Dictionary) -> void:
 				"+" if sb >= 0 else "−", absi(sb), (" + %d Bless" % s4) if s4 > 0 else "", ((" + %d Bardic Inspiration" % si) if si > 0 else "") + str(h.get("_more_said", "")),
 				(" + %d cover" % save_cover(h)) if save_cover(h) > 0 else "", sd + sb + s4 + si + int(h.get("_more", 0)) + save_cover(h)], "DC %d" % int(h.get("dc", 0)), not h.get("hide_dc", false))
 	log_put(e)
+	bond_hurt(0 if h.get("bond", false) == true else dmg)
 	if only:
 		load("res://ui/hit_card.gd").save_card(get_tree(), ch, h)
 	else:
 		load("res://ui/hit_card.gd").hit(get_tree(), ch, h)
+
+# Warding Bond on this character (both years): "each time it takes damage, you take the same amount of damage". The
+# caster's own device takes it as a hit (as an area spell's, so an older app does too). The DM's Undo of the hit
+# gives back this character's hit points only: the caster's hit is a line of its own in History, to undo there.
+func bond_hurt(n: int) -> void:
+	if _buff_sent.has("Warding Bond") and int(load("res://core/engine.gd").compute(ch).hitPoints.current) <= 0:
+		bond_over()  # this character is its caster, down now
+	if n <= 0 or role == "":
+		return
+	for r in load("res://core/item_play.gd").bonds(ch):
+		var h := {"id": new_id(), "area": true, "bond": true, "from": "Warding Bond on %s" % str(ch.identity.get("name", "a friend") if ch.get("identity") is Dictionary else "a friend"), "to": str(r.get("by", "")), "attack": "Warding Bond", "dmg": n, "type": "", "magic": true}
+		log_put({"id": h.id, "k": "hit", "from": h.from, "to": h.to, "to_dev": str(r.from), "attack": "Warding Bond", "dmg": n, "type": "", "at": Time.get_unix_time_from_system()})
+		_route(str(r.from), {"t": "hit", "h": h})
+
+# "The spell ends if you drop to 0 hit points", and when it's cast again: this character's own Warding Bond, on a
+# friend. (Sent with the spell's name as what holds it, so their device ends it as it does a concentration spell.)
+func bond_over() -> void:
+	if _buff_sent.has("Warding Bond"):
+		conc_recast("Warding Bond")
 
 # Which effects have this character in a condition: condition → [{id: the hit, spell, from}], spell "" for one
 # that no spell's end takes off. core/play.gd's heldConds knows only the spells; an Undo of one hit has to know
@@ -3182,6 +3227,9 @@ func _fix_hp(id: String, back: int, why: String) -> void:
 		return
 	var Play = load("res://core/play.gd")
 	var Rules = load("res://core/engine.gd")
+	if back < 0 and not U.dg(rec, "image").is_empty():  # Mirror Image's duplicate it took
+		load("res://core/item_play.gd").images_put(ch, rec.image, int(rec.image.get("left", 0)) + 1)
+		rec.image = {}
 	# 2024's Relentless Rage left them with more than they had before the hit: an Undo takes that off again
 	# (the evening review, 2026-12-24: 10 HP, hit to 0, up at 22, and still 22 after the Undo).
 	var over := maxi(0, -int(rec.hp_lost)) if back < 0 else 0
