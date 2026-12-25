@@ -14,8 +14,10 @@ const Walls := preload("res://core/walls.gd")
 const Net := preload("res://core/table_net.gd")
 const Themes := preload("res://ui/themes.gd")
 const K := preload("res://ui/kit.gd")
+const Fight := preload("res://core/fight.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
 
-const ALL_OF_THEM := 39
+const ALL_OF_THEM := 74
 var ran := 0
 var failed := 0
 
@@ -247,6 +249,8 @@ func _run() -> void:
 	ok("shown again", not prec.tokens[1].has("hide"), prec.tokens[1])
 	net._dm_tokens([{"id": "p1", "c": 3, "r": 3, "hide": true}], [])
 	ok("never a player's token", not MapShade.veiled(prec.tokens[0]))
+	await _player_secrets(net, rec, th)
+	await _dm_side(net, rec, th)
 	net.role = ""
 	net.fight = {}
 	if ran != ALL_OF_THEM:
@@ -254,3 +258,220 @@ func _run() -> void:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 	print("map_eye: %d failed" % failed)
 	quit(1 if failed else 0)
+
+# What a guest's net sent: each message of kind t, to whichever device.
+static func sent(net, kind: String) -> Array:
+	var all: Array = net._out.map(func(b): return JSON.parse_string((b as PackedByteArray).get_string_from_utf8()) if b is PackedByteArray else b)
+	return all.map(func(m): return m.m if m is Dictionary and m.get("m") is Dictionary else m).filter(func(m): return m is Dictionary and str(m.get("t", "")) == kind)
+
+# ---- what a player's screen may not tell (the review of 280f08a, 2026-12-25): Grik is hidden, right beside Eri; Snag
+# isn't, two squares off; Moss, an NPC, is hidden too ----
+func _player_secrets(net, rec: Dictionary, th: Dictionary) -> void:
+	var r2: Dictionary = rec.duplicate(true)
+	r2["light"] = "day"
+	r2["tokens"] = [{"id": "p1", "name": "Eri", "me": true, "c": 3, "r": 3, "color": "#c86fd6", "target": "g1"},
+		{"id": "g1", "name": "Grik (Goblin)", "art": "goblin", "c": 4, "r": 3, "hp": 7, "hp_max": 7, "hide": true},
+		{"id": "g2", "name": "Snag (Goblin)", "art": "goblin", "c": 5, "r": 3, "hp": 7, "hp_max": 7},
+		{"id": "n1", "name": "Moss", "npc": "moss", "c": 3, "r": 5, "hide": true}]
+	var toks: Array = r2.tokens
+	var pc := {"id": "eri", "meta": {"rules": "2014"}, "identity": {"name": "Eri"}, "classes": [{"name": "Wizard", "level": 17, "hitDie": 6, "hitDiceUsed": 0}], "maps": [r2],
+		"abilities": {"str": {"base": 10}, "dex": {"base": 12}, "con": {"base": 14}, "int": {"base": 16}, "wis": {"base": 10}, "cha": {"base": 10}},
+		"items": [], "features": [], "modifiers": [], "resources": [], "hp": {"base": 60}, "speeds": {"walk": 30}, "state": {}, "spellSlots": {"standard": []},
+		"spells": ["Fireball", "Sleep", "Prismatic Spray"].map(func(n): return SrdSpells.find(n, "2014").duplicate(true).merged({"source": "Wizard", "prepared": true}, true))}
+	net.role = "guest"
+	net._dm = "dmdev"
+	net._guest_players = [{"id": "dmdev", "name": "Gabe", "dm": true}, {"id": net.device_id(), "name": "Eri"}]
+	net.save_cb = func(): pass
+	net.ch = pc
+	net.map_in = true
+	net.lock_off = true
+	net.shared_file = load("res://core/map_photo.gd").map_file(r2)
+	net.fight = {"on": true, "id": "f2", "round": 1, "cur": "p1", "list": [{"id": "p1", "name": "Eri", "dev": net.device_id(), "init": 15, "conds": []}, {"id": "g1", "name": "Grik (Goblin)", "art": "goblin", "dev": "", "init": 9, "conds": []},
+		{"id": "g2", "name": "Snag (Goblin)", "art": "goblin", "dev": "", "init": 4, "conds": []}, {"id": "n1", "name": "Moss", "dev": "", "init": 2, "conds": []}]}
+	var mp = MapView.new().setup(pc, th)
+	root.add_child(mp)
+	mp.size = Vector2(1000, 640)
+	var ss = load("res://ui/sheet.gd").new().setup(pc)
+	root.add_child(ss)
+	await frames(4)
+	var log_of := func() -> String: return JSON.stringify(sent(net, "log"))
+
+	# The map: aiming, the card, the banner, effects.
+	eq("nobody aims at a hidden one by a tap; at the other goblin, yes", [mp._can_aim(1), mp._can_aim(2)], [false, true])
+	eq("aimed at before it was hidden: no target now, so nothing names it", net.my_target(), {})
+	toks[1]["hide"] = false
+	eq("…shown again: still the target", str(net.my_target().get("id", "")), "g1")
+	mp._sel = 1
+	mp._show_token_bar()
+	ok("(seen: a tap opens its row)", mp._sel == 1 and words(mp).has("Grik (Goblin)"), words(mp))
+	toks[1]["hide"] = true
+	mp._show_token_bar()
+	await frames()
+	ok("its row on the map goes when the DM hides it", mp._sel == -1 and not words(mp).any(func(w): return w.contains("Grik")), [mp._sel, words(mp)])
+	mp._bursts.clear()
+	var swirl := {"k": "fx", "fx": "teleport_swirl", "what": "Misty Step", "tid": "g1", "c": 4, "r": 3, "c2": 8, "r2": 3}
+	swirl.fx = load("res://ui/fx/spell_fx.gd").pick("Misty Step", "teleport")
+	mp._one_landed(swirl, net)
+	var hid_n: int = mp._bursts.size()
+	mp._one_landed(swirl.merged({"tid": "g2"}, true), net)
+	ok("an effect on a hidden one doesn't play; on the other it does", hid_n == 0 and mp._bursts.size() == 2, [hid_n, mp._bursts.size()])
+	mp._bursts.clear()
+
+	# Leaving its reach: the DM is asked, the player neither stopped nor told.
+	net._out.clear()
+	toks[2]["c"] = 12
+	mp._drop(toks[0], Vector2i(3, 7))
+	await frames()
+	var asks := sent(net, "opp_ask")
+	eq("leaving a hidden one's reach: the move goes on, not a word", [toks[0].r, mp._opp_wait, words(mp).filter(func(w): return w.contains("reach"))], [7, {}, []])
+	ok("…and the DM is asked, told that the player doesn't know", asks.size() == 1 and str(asks[0].q.foe_id) == "g1" and asks[0].q.get("quiet") == true, asks)
+	toks[0]["r"] = 3
+	toks[2]["c"] = 4
+	toks[2]["r"] = 4
+	net._out.clear()
+	mp._drop(toks[0], Vector2i(3, 7))
+	await frames()
+	asks = sent(net, "opp_ask")
+	ok("one you see beside it: stopped and told of that one only", mp._opp_wait.get("asks", {}).size() == 1 and asks.filter(func(m): return m.q.get("quiet", false) != true).map(func(m): return m.q.foe_id) == ["g2"]
+		and words(mp).any(func(w): return w.contains("Snag")) and not words(mp).any(func(w): return w.contains("Grik")), [asks, words(mp)])
+	mp._opp_wait = {}
+	toks[0].merge({"c": 3, "r": 3}, true)
+	toks[2].merge({"c": 5, "r": 3}, true)
+
+	# The sheet: a spell's area, Sleep's pool, Prismatic Spray, a bow, Cleave, who a heal or Help is for.
+	var idx := func(n: String) -> Dictionary: return ss.s.spells.filter(func(x): return str(x.name) == n)[0]
+	var place := {"origin": Vector2(4, 3), "mid": Vector2(4, 3), "feet": 20, "area": {"shape": "sphere", "size": 20, "at": Vector2(4, 3)}, "monsters": [toks[1], toks[2]], "allies": [], "safe": {}, "from": null}
+	net._out.clear()
+	ss._send_area(idx.call("Fireball"), place, 24, "fire", {"save_ab": "dex", "dc": 17, "half": true})
+	await frames()
+	var at_dm := sent(net, "attack").map(func(m): return [m.r.to_id, m.r.get("unseen", false), m.r.get("seen", false)])
+	eq("a Fireball: both go to the DM, the hidden one as unseen", at_dm, [["g1", true, false], ["g2", false, false]])
+	var line: Dictionary = sent(net, "log").map(func(m): return m.e).filter(func(e): return str(e.get("k", "")) == "area")[0]
+	eq("…its line names only the one you see", [line["in"], line.in_ids], [["Snag (Goblin)"], ["g2"]])
+	net._out.clear()
+	ss._send_area(idx.call("Sleep"), place, 0, "", {"cond": ["Unconscious"], "save_only": true, "pool": 20, "unmoved": []})
+	await frames()
+	var pool: Dictionary = sent(net, "attack")[0].r
+	ok("Sleep: the DM's device gets both, the hidden one marked", pool.ids == ["g1", "g2"] and pool.marks.keys() == ["g1"] and pool.marks.g1.unseen == true and not log_of.call().contains("Grik"), [pool, log_of.call()])
+	var rays: Dictionary = await ss._prismatic(idx.call("Prismatic Spray"), place)
+	ok("Prismatic Spray: a ray for each, and nothing said of the hidden one", rays.each.keys().size() == 2 and rays.each.has("g1") and str(rays.lines).contains("Snag") and not str(rays.lines).contains("Grik"), rays)
+	toks[0]["target"] = "g2"
+	var bow := {"name": "Shortbow", "kind": "weapon", "ranged": true, "notes": "Range 80/320"}
+	toks[2]["c"] = 7
+	ok("a bow with a hidden one beside you: no hint", not str(ss._target_fx(bow)).contains("within 5 ft"), ss._target_fx(bow))
+	toks[1].erase("hide")
+	ok("…(shown, there is)", str(ss._target_fx(bow)).contains("Grik (Goblin) is within 5 ft"), ss._target_fx(bow))
+	toks[2]["c"] = 5
+	var axe := {"name": "Greataxe", "kind": "weapon", "notes": "Heavy"}
+	toks[2]["c"] = 4
+	toks[2]["r"] = 4
+	eq("Cleave: the goblin beside the first", ss._cleave_foes(net, toks[2], axe).map(func(x): return x.id), ["g1"])
+	toks[1]["hide"] = true
+	eq("…not when it's hidden", ss._cleave_foes(net, toks[2], axe), [])
+	var ids := func() -> Array: return load("res://core/heal_to.gd").targets(net, pc, 60).filter(func(x): return x.kind == "token").map(func(x): return x.id)
+	eq("who a heal can go to: not the hidden ones", ids.call(), ["g2"])
+	var tu = load("res://ui/turn_ui.gd").new()
+	root.add_child(tu)
+	tu.set_character(pc, "obsidian")
+	tu.net = net
+	tu._map = mp
+	eq("who Help can go to: not a hidden NPC", tu._help_npcs("g2"), [])
+	toks[3]["hide"] = false
+	eq("…shown, yes", tu._help_npcs("g2").map(func(e): return e.name), ["Moss"])
+	toks[3]["hide"] = true
+	tu.queue_free()
+	net.fight.cur = "g1"
+	ok("a saved fight doesn't say whose turn it was", Net.fight_at_text({"fight": net.fight}) == "Round 1, a hidden creature's turn", Net.fight_at_text({"fight": net.fight}))
+	net.fight.cur = "p1"
+
+	# The phone held upright: an area holds it, unsaid; its square stays lit, a tap there says someone's there.
+	var still_of := load("res://ui/map_still.gd")
+	var pic: Control = still_of.make(net, pc, th, {})
+	pic.size = Vector2(400, 300)
+	var q = still_of.new()
+	q.t = th
+	var spec := {"shape": "sphere", "size": 20, "range": 150, "title": "Fireball · 8d6 fire"}
+	var ticked := {}
+	q._ask_area(self, net, pic, ticked, spec)
+	root.add_child(q)
+	await frames(2)
+	pic.tapped.emit(Vector2i(4, 3), {})
+	await frames()
+	ok("upright: a Fireball over both ticks and lists only the one you see", not ticked.has("g1") and ticked.has("g2") and not words(q).any(func(w): return w.contains("Grik")), [ticked, words(q)])
+	eq("…and holds the hidden ones too", q._result({"g2": true}, pic.me_tok, spec, pic.area_now()).monsters.map(func(x): return x.id), ["g2", "g1", "n1"])
+	q.queue_free()
+	var tm = load("res://ui/table_map.gd").new()
+	tm._pic = still_of.make(net, pc, th, {})
+	tm.t = th
+	eq("upright: its square is lit like any; the goblin you see has its own", [tm._can_stand(net, Vector2i(4, 3), toks[0]), tm._can_stand(net, Vector2i(4, 4), toks[0])], [true, false])
+	root.add_child(tm)
+	tm._pic = still_of.make(net, pc, th, {})
+	tm._moving = true
+	tm._reach = {Vector2i(4, 3): true}
+	tm._on_tap(Vector2i(4, 3), {})
+	eq("…a tap there: someone's there, and you stay", [toks[0].c, str(net.alert.get("text", ""))], [3, "Someone's there already: you can't stop on the same square."])
+	tm.queue_free()
+	ss.queue_free()
+	mp.queue_free()
+	await frames()
+
+# ---- the DM's side: the eye among its neighbours, Undo with new copies, its own lines ----
+func _dm_side(net, rec: Dictionary, th: Dictionary) -> void:
+	var small := [[0, Vector2(200, 200), 8.0 * K.S]]
+	var eye: Vector2 = MapEye.spot(small[0][1], small[0][2]).at
+	var near := Vector2(200, 200) + Vector2(20, -20) * K.S  # the square up and to the right, on a map of small squares
+	eq("small squares: a tap on the neighbour is the neighbour's, on the eye the eye's", [MapEye.under(near, small, [Vector2(200, 200), near]), MapEye.under(eye, small, [Vector2(200, 200), near])], [-1, 0])
+	var r3: Dictionary = rec.duplicate(true)
+	r3["tokens"] = [{"id": "p1", "name": "Eri", "owner": "d1", "c": 3, "r": 3}, {"id": "g1", "name": "Grik (Goblin)", "art": "goblin", "c": 6, "r": 3, "hp": 7, "hp_max": 7, "hide": true}]
+	var dm := {"kind": "dm", "identity": {"name": "DM"}, "maps": [r3]}
+	net.role = "host"
+	net.ch = dm
+	net.peers = {}
+	net.shared_file = load("res://core/map_photo.gd").map_file(r3)
+	var mv = MapView.new().setup(dm, th)
+	root.add_child(mv)
+	mv.size = Vector2(1000, 640)
+	await frames(4)
+	ok("(the DM here, the goblin hidden)", net.is_dm() and mv._eye_mids().size() == 1, [net.is_dm(), mv._eye_mids()])
+	# In 2D and 3D the taps go through the same rule, with every token's middle.
+	var g: Dictionary = mv._tokens()[1]
+	MapEye.show(mv, g)
+	await frames()
+	r3.tokens = r3.tokens.duplicate(true)  # the host's list came again
+	tap(mv._note_node.find_child("NoteUndo", true, false))
+	ok("Undo after the table's list came anew: hidden on the map there is now", mv._tokens()[1].get("hide") == true, mv._tokens()[1])
+	net.combat_log.clear()
+	mv._jump_said(mv._tokens()[1], Vector2i(6, 3), Vector2i(9, 3), "Misty Step")
+	eq("a hidden one teleports: no line, no swirl", net.combat_log.size(), 0)
+	mv._jump_said(mv._tokens()[0], Vector2i(3, 3), Vector2i(5, 3), "Misty Step")
+	eq("…a player: there is", net.combat_log.size(), 1)
+	net.fight = {"on": true, "id": "f3", "round": 1, "cur": "p1", "list": [{"id": "p1", "name": "Eri", "dev": "d1", "init": 15, "conds": []}, {"id": "g1", "name": "Grik (Goblin)", "art": "goblin", "dev": "", "init": 9, "conds": []}]}
+	net.away = {"d1": {"char": "Eri", "name": "phone"}}  # (at the table, so her token isn't on the bench)
+	var leaves := func() -> int: return mv._opp_check(mv._tokens()[1], Vector2i(4, 3), Vector2i(8, 3), [], true).get("foes", []).size()
+	var unasked: int = leaves.call()
+	mv._tokens()[1]["hide"] = false
+	eq("a hidden one leaving a player's reach: nobody is asked; seen, she is", [unasked, leaves.call()], [0, 1])
+	mv._tokens()[1]["hide"] = true
+	net.away = {}
+	net.combat_log.clear()
+	net.fight_op({"op": "cond", "id": "g1", "n": "Prone", "on": true, "secret": true})
+	net.fight_op({"op": "cond", "id": "g1", "n": "Poisoned", "on": true})
+	eq("a line for the DM alone has its name; one for everybody doesn't", net.combat_log.map(func(e): return [e.text.get_slice(":", 0), e.get("dm_only", false)]), [["Grik (Goblin)", true], ["A hidden creature", false]])
+	# The question about a hidden one: it says the player wasn't told, and what's said of it is the DM's.
+	var card = load("res://ui/opp_card.gd").open(self, net, {"id": "o1", "mover": "Eri", "mover_id": "p1", "foe": "Grik (Goblin)", "foe_id": "g1", "from_dev": "d1", "quiet": true})
+	await frames()
+	ok("the DM's question says the player wasn't told", card != null and words(card).any(func(w): return w.contains("they weren't told")), words(card))
+	net.combat_log.clear()
+	if card != null:
+		card._answer(false)
+	ok("…and its line is the DM's alone", net.combat_log.size() == 1 and net.combat_log[0].get("dm_only") == true, net.combat_log)
+	# Sleep's pool on the DM's card: the marked one unseen.
+	net.combat_log.clear()
+	load("res://ui/hit_card.gd").pool_attack(self, th, {"who": "Eri", "attack": "Sleep", "to_id": "", "dmg": 0, "type": "", "pool": 30, "ids": ["g1"], "marks": {"g1": {"unseen": true, "seen": false}}, "cond": ["Unconscious"], "nofx": true, "dev": "d1", "magic": true}, net)
+	await frames()
+	ok("Sleep's pool: the hidden one's lines are the DM's alone", net.combat_log.size() > 0 and net.combat_log.all(func(e): return e.get("dm_only", false) == true), net.combat_log)
+	for n in root.get_children():
+		if n.name.begins_with("HitCards") or n.name.begins_with("OppCard"):
+			n.queue_free()
+	mv.queue_free()
+	await frames()

@@ -330,6 +330,10 @@ func _on_tap(at: Vector2i, tk: Dictionary) -> void:
 	var walled: bool = go and _free and not _reach.has(at) and not _walk_ok(net, from, at, me)
 	if walled:
 		go = false
+	var taken: bool = go and not Fight.in_the_way(net.table_tokens(), me, at).is_empty()  # by one you don't see (_can_stand)
+	if taken:
+		go = false
+		net.say("walls", "Someone's there already: you can't stop on the same square.", 3)
 	_stop()  # a tap anywhere else (yourself too) stops
 	if walled:
 		net.say("walls", "A wall or a closed door is in the way.", 3)
@@ -464,7 +468,9 @@ func _can_stand(net, q: Vector2i, me: Dictionary) -> bool:
 	var g: Dictionary = net.host_rec().get("grid", {}) if net.host_rec().get("grid") is Dictionary else {}
 	if q.x < 0 or q.y < 0 or (int(g.get("across", 0)) > 0 and q.x >= int(g.across)) or (int(g.get("down", 0)) > 0 and q.y >= int(g.down)):
 		return false
-	return Fight.in_the_way(net.table_tokens(), me, q).is_empty()
+	# One this player doesn't see leaves its square lit, or the gap would tell (_on_tap says someone's there).
+	var hid: Array = _pic._hid.map(func(tk): return str(tk.get("id", ""))) if is_instance_valid(_pic) else []
+	return Fight.in_the_way(net.table_tokens().filter(func(tk): return not (tk is Dictionary and str(tk.get("id", "")) in hid)) if hid.size() else net.table_tokens(), me, q).is_empty()
 
 # The move, as the map sideways makes it: this device's map, the turn's feet, and the table told.
 func _move_to(net, me: Dictionary, at: Vector2i) -> void:

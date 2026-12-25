@@ -271,7 +271,9 @@ using it. Reliability matters more than new features: a bad night can lose the t
   menu, or an encounter that waits hidden). Whether a player sees a token is asked in one place, for the fog, the
   dark and this: `ui/fx/map_shade.gd` `hides()` (`veiled()` for this alone), `ui/map_view.gd` `_fog_hides`. Every
   device still gets the token, so a new hint, line or light must ask first (`turn_name` in `core/table_net.gd`
-  names the creature in the turn lines).
+  names the creature in the turn lines, `line_name` when the line is the DM's alone; `_sightless` in `ui/sheet.gd` for
+  what a spell or an attack says). Rules still hold for it: a spell's area sends it to the DM as `"unseen"`, and
+  leaving its reach asks the DM quietly (`ui/map_view.gd` `_opp_hush`).
 - **Cards over every screen:** `ui/hit_card.gd`, `ui/target_pick.gd`, `ui/heal_pick.gd`,
   `ui/opp_card.gd`, `ui/save_ask.gd`, `ui/save_call.gd`, `ui/door_card.gd`,
   `ui/familiar_note.gd`.

@@ -2022,6 +2022,17 @@ var _lock_timer: Timer = null
 func _table():
 	return load("res://core/table_net.gd").at(get_tree(), ch) if is_inside_tree() else null
 
+# Whether this player doesn't see a token: under the fog, in the dark, hidden by the DM (ui/map_eye.gd). A spell's area
+# holds it all the same; what's said here doesn't name it, and its record goes to the DM as "unseen".
+func _sightless() -> Callable:
+	var h := TargetPick.hides_of(TargetPick.table_toks(get_tree())) if is_inside_tree() else Callable()
+	return func(tk) -> bool: return h.is_valid() and tk is Dictionary and h.call(str(tk.get("id", ""))) == true
+
+# How its record goes to the DM's card (ui/hit_card.gd): its lines are the DM's alone; its chip too, when it was the DM
+# who hid it and not only the fog.
+static func _unseen_mark(tk: Dictionary) -> Dictionary:
+	return {"unseen": true, "seen": tk.get("hide", false) != true}
+
 func _lockable(c: Control, kind: String, icon: Control = null, n := 0, a := {}) -> void:
 	var lk: Control = null
 	if icon != null:
@@ -2421,12 +2432,12 @@ func _target_fx(a := {}) -> Dictionary:
 		for tk in f.toks:
 			if "Invisible" in Play.conditions(ch):
 				break  # "who can see you"
-			if not (tk is Dictionary) or not TargetPick._monster(tk) or (tk.has("hp") and int(tk.hp) <= 0) or TargetPick.gap(me, tk) > 1 or TargetPick.walled(walls, me, tk):
+			if not (tk is Dictionary) or not TargetPick._monster(tk) or (tk.has("hp") and int(tk.hp) <= 0) or TargetPick.gap(me, tk) > 1 or TargetPick.walled(walls, me, tk) or TargetPick._veiled(f, tk):
 				continue
 			var tc: Array = Fight.entry(net.fight, str(tk.get("id", ""))).get("conds", []).map(func(c): return str(c.get("n", "")) if c is Dictionary else str(c))
 			if tc.any(func(c): return c in Play.INCAPACITATING or c == "Blinded"):
 				continue
-			dis.append("%s is within 5 ft of you (a ranged attack)" % str(tk.get("name", "an enemy")))
+			dis.append("%s is within 5 ft of you (a ranged attack)" % (str(tk.get("name", "an enemy")) if not _sightless().call(tk) else "A creature you can't see"))
 			break
 	if adv.is_empty() and dis.is_empty() and not r.crit:
 		return {}
@@ -3078,6 +3089,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	if not (str(pa.get("shape", "sphere")) in ["cone", "line"]) and place.get("from") is Vector2:
 		at = pa.at if pa.get("at") is Vector2 else (place.mid if place.get("mid") is Vector2 else null)
 	var nc := Cover.spell_ignores(sp)
+	var hid := _sightless()
 	for tk in (place.monsters if not later or only else []):
 		var r := {"who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "to_id": str(tk.get("id", "")), "dmg": dmg, "type": hit_type, "crit": false, "save": how.has("save_ab"),
 			"magic": true, "ed": _rules(), "lv": int(_lv_of.get(str(sp.name), 0)),  # core/save_edge.gd
@@ -3089,6 +3101,9 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 		if nc > 0:
 			r["no_cover"] = nc
 		attacks.append(r)
+		if hid.call(tk):
+			r.merge(_unseen_mark(tk), true)
+			continue
 		names.append(str(tk.get("name", "")))
 		ids.append(str(tk.get("id", "")))
 	var kept := []
@@ -3123,11 +3138,16 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	# device to share out (core/hp_pool.gd).
 	if int(how.get("pool", 0)) > 0:
 		var all: Array = (place.monsters as Array) + (place.allies as Array)
-		names = all.map(func(tk): return str(tk.get("name", "")))
-		ids = all.map(func(tk): return str(tk.get("id", "")))
+		var shown := all.filter(func(tk): return not hid.call(tk))
+		names = shown.map(func(tk): return str(tk.get("name", "")))
+		ids = shown.map(func(tk): return str(tk.get("id", "")))
+		var marks := {}
+		for tk in all:
+			if hid.call(tk):
+				marks[str(tk.get("id", ""))] = _unseen_mark(tk)
 		hits = []
 		attacks = [{"who": who, "attack": str(sp.name), "to_id": "", "dmg": 0, "type": "", "crit": false, "save": false, "magic": true, "ed": _rules(),
-			"lv": int(_lv_of.get(str(sp.name), 0)), "nofx": true, "ids": ids.duplicate()}.merged(how)] if all.size() else []
+			"lv": int(_lv_of.get(str(sp.name), 0)), "nofx": true, "ids": all.map(func(tk): return str(tk.get("id", ""))), "marks": marks}.merged(how)] if all.size() else []
 	# The effect plays on every screen first (ui/map_view.gd _area_landed); the damage after it.
 	# Its look (ui/fx/spell_fx.gd) in the area's shape, coloured by the damage type (dt).
 	var a: Dictionary = place.get("area", {})
@@ -3967,7 +3987,8 @@ func _cleave_foes(net, first: Dictionary, a: Dictionary) -> Array:
 	var sq := maxi(1, int(net.grid_feet()))
 	var walls := TargetPick.walls_of(f)
 	var mates: Dictionary = net.fight_mates(str(me.get("id", "")))
-	return f.toks.filter(func(x): return x is Dictionary and TargetPick._monster(x) and str(x.get("id", "")) != str(first.get("id", "")) \
+	var hid := _sightless()
+	return f.toks.filter(func(x): return x is Dictionary and TargetPick._monster(x) and not hid.call(x) and str(x.get("id", "")) != str(first.get("id", "")) \
 		and not (x.has("hp") and int(x.hp) <= 0) and (mates.is_empty() or mates.has(str(x.get("id", "")))) \
 		and TargetPick.gap(first, x) <= 1 and TargetPick.gap(me, x) * sq <= TargetPick.attack_reach(a) and not TargetPick.walled(walls, me, x))
 
@@ -6349,9 +6370,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		pool_n = int(pr[1])
 		pool_rolls.append(CombatLog.roll("hit points", str(pr[0])))
 		lines.append(["Hit points it can affect: %s" % pr[0], dmg_col()])
-		var in_it: Array = (place.get("monsters", []) + place.get("allies", [])).filter(func(tk): return tk is Dictionary)
+		var pool_hid := _sightless()
+		var in_it: Array = (place.get("monsters", []) + place.get("allies", [])).filter(func(tk): return tk is Dictionary and not pool_hid.call(tk))
 		lines.append([("The DM's card shares them out over %s, the lowest hit points first" % ", ".join(in_it.map(func(tk): return "you" if tk.get("me", false) else str(tk.get("name", ""))))) if in_it.size() \
-			else ("Nobody is in it" if place.has("origin") else "Lowest current hit points first: each creature with no more than what's left is %s, and its hit points come off the total" % " and ".join(sc.cond).to_lower()), t.text2])
+			else ("Nobody you can see is in it" if place.has("origin") else "Lowest current hit points first: each creature with no more than what's left is %s, and its hit points come off the total" % " and ".join(sc.cond).to_lower()), t.text2])
 	if ends_one != "":
 		var gr: Dictionary = HealTo.give(_table(), ch, ends_to if not ends_to.is_empty() else {"kind": "me"}, 0, str(sp.name), "", [ends_one])
 		if _table() != null:
@@ -6439,7 +6461,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		if sc.get("choose") is Array:
 			var pk := await _ask_type(str(sp.name), sc.choose, "", {}, "which?", "Your pick: it has that condition if it fails the save.")
 			sc_conds = [pk] if pk != "" else []
-		var sc_names: Array = (_save_cond_to(place) + sc_more).map(func(tk): return str(tk.get("name", "")))
+		var sc_hid := _sightless()
+		var sc_names: Array = (_save_cond_to(place) + sc_more).filter(func(tk): return not sc_hid.call(tk)).map(func(tk): return str(tk.get("name", "")))
 		if sc_conds.size() and sc_names.size():
 			lines.append(["%s: on a failed %s save, %s (the DM's card rolls it)" % [", ".join(sc_names), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
 		elif sc_conds.size():
@@ -6544,12 +6567,14 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 # rolled once for all it hits. Off the map: the one aimed at, or as many as the player says.
 # {lines, each: {token's id: {dmg, type, dmg2, type2, cond, cond_note, rolls}}}; {} when that's closed.
 func _prismatic(sp: Dictionary, place: Dictionary) -> Dictionary:
-	var to := []  # [id, name]
+	var to := []  # [id, name; "" for one you don't see: rolled last, and nothing said of it]
 	var net = _table()
 	if place.has("origin"):
+		var hid := _sightless()
 		for tk in place.get("monsters", []) + place.get("allies", []):
 			if tk is Dictionary and not (place.get("safe") is Dictionary and place.safe.has(str(tk.get("id", "")))):
-				to.append([str(tk.get("id", "")), str(tk.get("name", "?"))])
+				to.append([str(tk.get("id", "")), str(tk.get("name", "?")) if not hid.call(tk) else ""])
+		to = to.filter(func(x): return x[1] != "") + to.filter(func(x): return x[1] == "")
 	elif net != null and net.role != "" and not net.my_target().is_empty():
 		to.append([str(net.my_target().get("id", "")), str(net.my_target().get("name", "?"))])
 	else:
@@ -6583,8 +6608,11 @@ func _prismatic(sp: Dictionary, place: Dictionary) -> Dictionary:
 				continue
 			var key := str(ray[1]) + ("+" if h.type == str(ray[1]) else "")  # the same ray twice on one creature
 			if not rolled.has(key):
-				rolled[key] = await _roll_text_real(dice, "%s, %s: %s damage" % [sp.name, str(ray[0]).to_lower(), ray[1]])
-				out.lines.append(["%s: %s %s" % [ray[0], rolled[key][0], ray[1]], dmg_col()])
+				if x[1] == "":
+					rolled[key] = _roll_text(dice)
+				else:
+					rolled[key] = await _roll_text_real(dice, "%s, %s: %s damage" % [sp.name, str(ray[0]).to_lower(), ray[1]])
+					out.lines.append(["%s: %s %s" % [ray[0], rolled[key][0], ray[1]], dmg_col()])
 			var hurt := int(rolled[key][1])
 			if h.type == "":
 				h.merge({"dmg": hurt, "type": str(ray[1])}, true)
@@ -6595,11 +6623,14 @@ func _prismatic(sp: Dictionary, place: Dictionary) -> Dictionary:
 		if h.type == "" and h.has("dmg2"):
 			h.erase("dmg2")
 		out.each[x[0]] = h
-		out.lines.append(["%s: %s" % [x[1], " and ".join(words)], t.text])
+		if x[1] != "":
+			out.lines.append(["%s: %s" % [x[1], " and ".join(words)], t.text])
 	out.lines.append(["Each makes one %s save: half the damage, and no condition, on a success" % str(U.orv(sp.get("save"), "dex")).to_upper(), t.text2])
 	return out
 
 func _ray_die(who: String) -> int:
+	if who == "":
+		return clampi(int(_roll_text("1d8")[1]), 1, 8)
 	var r: Array = await _roll_text_real("1d8", "Prismatic Spray: which ray hits %s?" % who)
 	return clampi(int(r[1]), 1, 8)
 

@@ -113,6 +113,8 @@ func renew(net) -> bool:
 # The fog and the dark, as on the map sideways (the review, 2026-12-10: the phone held upright
 # showed the hidden rooms and the monsters in them): a monster a player doesn't see isn't drawn,
 # named or listed here.
+var _hid: Array = []  # those: an area spell holds them all the same (area_hid), and nobody stops on their square
+
 func _shade_renew(net, rec: Dictionary) -> void:
 	if _shade == null:
 		_shade = MapShade.new()
@@ -123,6 +125,7 @@ func _shade_renew(net, rec: Dictionary) -> void:
 	for tk in toks:
 		if tk is Dictionary and tk.get("me", false):
 			me = tk
+	_hid = []
 	if _vision < 0:
 		_vision = MapShade.darkvision(ch)
 	_shade.renew(rec, toks, tex, -g0 / sq, (Vector2(tex.get_size()) - g0) / sq, dm, me, _vision if not dm else 0)
@@ -130,8 +133,7 @@ func _shade_renew(net, rec: Dictionary) -> void:
 	if not dm and not _shade.unseen.is_empty():  # (one the DM hides by hand too, on a map with no fog)
 		var keep := []
 		for i in toks.size():
-			if not _shade.unseen.has(i):
-				keep.append(toks[i])
+			(_hid if _shade.unseen.has(i) else keep).append(toks[i])
 		toks = keep
 
 func _ready() -> void:
@@ -571,7 +573,7 @@ func _draw() -> void:
 		if MapShade.Walls.token_light(tk) != "":
 			MapShade.flame(self, at + Vector2(r * 0.74, r * 0.74), maxf(r * 0.36, 6 * K.S))  # it carries a light
 		if hid:
-			load("res://ui/map_eye.gd").draw(self, t, at, r)
+			load("res://ui/map_eye.gd").draw(self, t, at, r, true, true)  # (a mark: no tap shows it here)
 		names.append([at, r, MonsterNames.short(str(tk.get("name", "?"))), rc, on])  # "Kenny (Bandit)" → "Kenny"
 	# The names last, over every token, each where it meets no other name (top ones first; placed by
 	# ui/name_tags.gd, which the map sideways shares).
@@ -719,6 +721,14 @@ func area_ids() -> Array:
 	for i in Area.in_area(toks, a, sq_feet, func(tk): return _span_of(tk), skip):
 		out.append(str(toks[i].get("id", "")))
 	return out
+
+# The tokens the area covers that this player doesn't see, as on the map sideways (ui/area_place.gd _inside): not
+# marked, listed or counted here; the DM's device gets them as "unseen" (ui/sheet.gd _send_area).
+func area_hid() -> Array:
+	var a := _walled()
+	if a.is_empty():
+		return []
+	return Area.in_area(_hid, a, sq_feet, func(tk): return _span_of(tk), -1).map(func(i): return _hid[i]).filter(func(tk): return not (tk.has("hp") and int(tk.hp) <= 0))
 
 # The line at the top while moving ("Walk · 20 ft left · tap a lit square").
 func _draw_banner() -> void:
@@ -1120,6 +1130,8 @@ func _result(chosen: Dictionary, me: Dictionary, spec: Dictionary, a := {}) -> D
 			(allies if row.ally else mons).append(row.tk)
 			mid += Vector2(float(row.tk.get("c", 0)) + 0.5, float(row.tk.get("r", 0)) + 0.5)
 	mid /= maxf(1.0, float(mons.size() + allies.size()))
+	if not _later and is_instance_valid(_pic):
+		mons.append_array(_pic.area_hid())
 	var from = null
 	if not me.is_empty() and not spec.get("from_self", false) and not (str(spec.get("shape", "")) in ["cone", "line"]):
 		from = Vector2(float(me.get("c", 0)) + 0.5, float(me.get("r", 0)) + 0.5)

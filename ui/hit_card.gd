@@ -527,10 +527,12 @@ static func pool_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> v
 	var unmoved: Array = r.get("unmoved", []) if r.get("unmoved") is Array else []
 	var them := ids.map(func(id): return HpPool.seen(net, str(id), unmoved, r.get("cond", []) if r.get("cond") is Array else []))
 	var one := r.duplicate(true)
-	for k in ["pool", "ids", "unmoved", "fx_wait"]:
+	for k in ["pool", "ids", "unmoved", "fx_wait", "marks"]:
 		one.erase(k)
+	var marks: Dictionary = r.get("marks", {}) if r.get("marks") is Dictionary else {}  # those the caster doesn't see (ui/sheet.gd _unseen_mark)
 	for x in HpPool.share(clampi(int(r.get("pool", 0)), 0, 999), them):
-		player_attack(tree, t, one.merged({"to_id": str(x.id), "fate": {"hit": x.hit, "how": str(x.how), "hp": int(x.hp), "hp_max": int(x.get("hp_max", 0)), "of": int(r.pool)}}, true), net)
+		var mark: Dictionary = marks.get(str(x.id), {}) if marks.get(str(x.id)) is Dictionary else {}
+		player_attack(tree, t, one.merged({"unseen": mark.get("unseen", false) == true, "seen": mark.get("seen", false) == true, "to_id": str(x.id), "fate": {"hit": x.hit, "how": str(x.how), "hp": int(x.hp), "hp_max": int(x.get("hp_max", 0)), "of": int(r.pool)}}, true), net)
 
 # Turn Undead (core/channel.gd): one message for one use, a row here for each undead, those only the DM knows
 # about too.

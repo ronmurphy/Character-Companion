@@ -2785,8 +2785,10 @@ func _help_allies() -> Array:
 # Help can be for one (Codex's review, 2026-12-15); the DM's card rolls its attack and uses it.
 func _help_npcs(foe: String) -> Array:
 	var npc := {}
-	for tk in TargetPick.table_toks(get_tree()).get("toks", []):
-		if tk is Dictionary and str(tk.get("npc", "")) != "":
+	var f := TargetPick.table_toks(get_tree())
+	var hides := TargetPick.hides_of(f)
+	for tk in f.toks:
+		if tk is Dictionary and str(tk.get("npc", "")) != "" and not (hides.is_valid() and hides.call(str(tk.get("id", "")))):
 			npc[str(tk.get("id", ""))] = true
 	return net.fight.get("list", []).filter(func(e): return e is Dictionary and str(e.get("dev", "")) == "" and npc.has(str(e.get("id", ""))) and str(e.get("id", "")) != foe)
 

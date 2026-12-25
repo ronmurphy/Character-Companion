@@ -198,7 +198,7 @@ static func _rounds_row(net, t: Dictionary, narrow: bool, put_back: Callable) ->
 			sub = "%s %s when the fight's round is over." % [who, "moves" if net.walk_order().size() == 1 else "move"]
 		else:
 			said = "Waiting: round %d of %s" % [maxi(1, r), Fight.label(net.fight)]
-			var cur := str(Fight.entry(net.fight, str(net.fight.get("cur", ""))).get("name", ""))
+			var cur: String = net.turn_name(Fight.entry(net.fight, str(net.fight.get("cur", ""))), true, "")
 			sub = ("%s's turn. " % cur if cur != "" else "") + "Your move comes after the round."
 	var names := HFlowContainer.new()
 	names.add_theme_constant_override("h_separation", int(6 * K.S))

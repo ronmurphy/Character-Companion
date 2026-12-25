@@ -7,7 +7,9 @@
 #   the DM's: "Eri is leaving Goblin 2's reach", its melee attacks (a tap: its card opens aimed at
 #     her with that attack rolled: Hit + Send as always).
 # Let it go, or an attack: the answer goes back to the mover's device, whose move waits (ui/map_view.gd).
-#   q = {id, mover, mover_id, foe, foe_id, foe_art, from_dev}
+#   q = {id, mover, mover_id, foe, foe_id, foe_art, from_dev, quiet}
+# quiet: a foe the mover doesn't see (the fog, the dark, hidden by the DM's hand): only the DM is asked, the move goes on,
+# and what History says of it is the DM's alone.
 extends Control
 
 const K := preload("res://ui/kit.gd")
@@ -139,6 +141,8 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 		(foe if dm else mover).left(1).to_upper(), Color(0.85, 0.35, 0.3))
 	v.add_child(K.HB(12, [K.center_v(face), K.expand(K.VB(2, [K.L("Opportunity attack?", t.fh, 22, t.accent),
 		K.L(("%s is leaving %s's reach" % [mover, foe]) if dm else ("%s is leaving your reach" % mover), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]))]))
+	if dm and q.get("quiet", false) == true:
+		v.add_child(K.L("They can't see it, so they weren't told, and their move went on.", t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	v.add_child(K.L(("Its reaction. Attack %s with:" % mover) if dm else "Uses your reaction. Attack with:", t.fb, 14, t.text2))
 	# The attacks scroll when there are more than the screen has room for (a phone on its side
 	# fits two or three): Let it go stays in sight (_fit).
@@ -205,7 +209,7 @@ func _answer(yes: bool, told := true) -> void:
 		net.opp_answer(q, yes)
 		if told:
 			net.log_put({"k": "fight", "text": ("%s makes an opportunity attack on %s." if yes else "%s lets %s go: no opportunity attack.") % [str(q.get("foe", "?")), str(q.get("mover", "?"))],
-				"at": Time.get_unix_time_from_system()})
+				"at": Time.get_unix_time_from_system()}.merged({"dm_only": true} if q.get("quiet", false) == true else {}))
 		if later.size() and is_inside_tree():
 			_next(get_tree(), net, later)
 	queue_free()

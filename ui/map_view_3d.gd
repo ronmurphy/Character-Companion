@@ -4358,15 +4358,27 @@ func _sq_px_3d() -> float:
 func _eye_mids(sq_px: float) -> Array:
 	var out := []
 	for m in mv._eye_mids():
-		var i: int = m[0]
-		var tk: Dictionary = mv._tokens()[i]
-		var sp: int = mv._span(tk)
-		var sq_pos := _drag_to if i == _drag_token else Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0)))
-		var at := Vector2(sq_pos) + Vector2(sp, sp) * 0.5
-		var up := Vector3(at.x, (0.62 * float(sp)) if token_style == "standees" else 0.2, at.y)
+		var tk: Dictionary = mv._tokens()[m[0]]
+		var up := _mid_up(m[0])
 		if not _cam.is_position_behind(up):
-			out.append([i, world_to_screen(up), clampf(sq_px * 0.36 * float(sp), 10.0 * K.S, 54.0 * K.S)])
+			out.append([m[0], world_to_screen(up), clampf(sq_px * 0.36 * float(mv._span(tk)), 10.0 * K.S, 54.0 * K.S)])
 	return out
+
+# A token's middle, as high as it's drawn.
+func _mid_up(i: int) -> Vector3:
+	var tk: Dictionary = mv._tokens()[i]
+	var sp: int = mv._span(tk)
+	var sq_pos := _drag_to if i == _drag_token else Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0)))
+	var at := Vector2(sq_pos) + Vector2(sp, sp) * 0.5
+	return Vector3(at.x, (0.62 * float(sp)) if token_style == "standees" else 0.2, at.y)
+
+# The eye under p on this screen: that token's index, -1 for none (as mv._eye_at).
+func _eye_at(p: Vector2) -> int:
+	var mids := _eye_mids(_sq_px_3d())
+	if mids.is_empty():
+		return -1
+	var bench: Dictionary = mv._bench()
+	return MapEye.under(p, mids, range(mv._tokens().size()).filter(func(i): return not bench.has(i) and not mv._fog_hides(i) and not _cam.is_position_behind(_mid_up(i))).map(func(i): return world_to_screen(_mid_up(i))))
 
 func _draw_hud() -> void:
 	if mv == null or mv._tex == null or not is_instance_valid(_cam):
@@ -5353,7 +5365,7 @@ func _pointer_up(p: Vector2) -> void:
 		mark_dirty()
 		return
 
-	var eye := MapEye.under(p, _eye_mids(_sq_px_3d()))
+	var eye := _eye_at(p)
 	if eye >= 0:
 		mv._sel = -1
 		MapEye.show(mv, mv._tokens()[eye])

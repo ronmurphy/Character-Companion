@@ -137,9 +137,10 @@ static func targets(net, ch: Dictionary, reach := 9999, players_only := false) -
 		pls.append(x)
 	var crs := []
 	if not players_only:
+		var hides := TargetPick.hides_of({"map": null, "net": net})
 		for tk in toks:
-			if not (tk is Dictionary) or not TargetPick._monster(tk) or str(tk.get("id", "")) == "":
-				continue
+			if not (tk is Dictionary) or not TargetPick._monster(tk) or str(tk.get("id", "")) == "" or (hides.is_valid() and hides.call(str(tk.id))):
+				continue  # (or one this player doesn't see: under the fog, in the dark, hidden by the DM)
 			var ft := _feet(mine, tk, feet)
 			if ft > reach:
 				continue  # out of reach: a creature isn't listed (a player is, greyed: they may come closer)

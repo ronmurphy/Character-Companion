@@ -21,7 +21,8 @@ static func group(toks: Array, tk: Dictionary) -> Array:
 # Hide or show these tokens on every player's map.
 static func put(mv, list: Array, on: bool) -> void:
 	for tk in list:
-		tk["hide"] = on  # false is kept: a DM who isn't the host sends the change (core/table_net.gd _dm_tokens)
+		# (As it is on the map now: at someone else's table each change brings the DM new copies, and an Undo held the old one.)
+		mv._fresh(tk)["hide"] = on  # false is kept: a DM who isn't the host sends the change (core/table_net.gd _dm_tokens)
 	mv._changed()
 	mv._canvas.queue_redraw()
 
@@ -58,24 +59,27 @@ static func spot(mid: Vector2, tok_r: float) -> Dictionary:
 	var r := clampf(tok_r * 0.4, 9 * K.S, 16 * K.S)
 	return {"at": mid + Vector2(1, -1).normalized() * maxf(tok_r, 16 * K.S), "r": r}
 
-# The hidden token whose eye is under p (screen), -1 for none. mids: [[index, middle, radius]].
-static func under(p: Vector2, mids: Array) -> int:
+# The hidden token whose eye is under p (screen), -1 for none. mids: [[index, middle, radius]]; others: every token's
+# middle, since on small squares an eye lies over the neighbour, and a tap nearer the neighbour's middle is for it.
+static func under(p: Vector2, mids: Array, others := []) -> int:
 	var best := -1
 	var best_d := INF
 	for m in mids:
 		var s := spot(m[1], m[2])
 		var d := p.distance_to(s.at)
-		if d <= float(s.r) + 7 * K.S and d < best_d and d < p.distance_to(m[1]):
+		if d <= float(s.r) + 7 * K.S and d < best_d and d < p.distance_to(m[1]) and not others.any(func(o): return p.distance_to(o) < d):
 			best = int(m[0])
 			best_d = d
 	return best
 
-static func draw(c: Control, t: Dictionary, mid: Vector2, tok_r: float, ring := true) -> void:
+# mark: only a mark, where a tap doesn't show it (the phone held upright): the eye's colours the other way round.
+static func draw(c: Control, t: Dictionary, mid: Vector2, tok_r: float, ring := true, mark := false) -> void:
 	for k in 14 if ring else 0:  # a dashed ring: here for you, not for them
 		c.draw_arc(mid, tok_r + 1.5 * K.S, k * TAU / 14.0, (k + 0.6) * TAU / 14.0, 6, t.accent, 2.2 * K.S, true)
 	var s := spot(mid, tok_r)
 	var r: float = s.r
 	c.draw_circle(s.at, r + 1.5 * K.S, Color(0, 0, 0, 0.7), true, -1, true)
-	c.draw_circle(s.at, r, t.accent, true, -1, true)
-	K.draw_glyph(c, "eye", t.bg.fill2, r * 1.7 / K.S, 0.78, s.at)
-	c.draw_line(s.at + Vector2(-r, r) * 0.52, s.at + Vector2(r, -r) * 0.52, t.bg.fill2, r * 0.14, true)
+	var ink: Color = t.accent if mark else t.bg.fill2
+	c.draw_circle(s.at, r, t.bg.fill2 if mark else t.accent, true, -1, true)
+	K.draw_glyph(c, "eye", ink, r * 1.7 / K.S, 0.78, s.at)
+	c.draw_line(s.at + Vector2(-r, r) * 0.52, s.at + Vector2(r, -r) * 0.52, ink, r * 0.14, true)

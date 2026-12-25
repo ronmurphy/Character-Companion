@@ -1186,6 +1186,15 @@ func _eye_mids() -> Array:
 			out.append([i, at, _token_r(toks[i], sqx)])
 	return out
 
+# The eye under p: that token's index, -1 for none.
+func _eye_at(p: Vector2) -> int:
+	var mids := _eye_mids()
+	if mids.is_empty():
+		return -1
+	var bench := _bench()
+	var toks := _tokens()
+	return MapEye.under(p, mids, range(toks.size()).filter(func(i): return not bench.has(i) and _body(i) != "gone").map(func(i): return _token_pos(i, toks[i], bench)))
+
 # The same, by the token's id (ui/turn_ui.gd: a "?" in the fight's list).
 func fog_hides_id(id: String) -> bool:
 	var i := _token_index(id) if id != "" else -1
@@ -1573,6 +1582,8 @@ func _one_landed(e: Dictionary, net) -> void:
 		_attack_landed(e)
 		return
 	for x in SpellFx.token_effects(e, _tokens(), str(net.device_id())):
+		if MapShade.veiled(x.tk) and not _dm_here():
+			continue
 		var b := _tok_burst(x.tk, x.fx, "", float(x.delay), bool(x.arriving), x.sq)
 		if x.has("shape_from") and not b.is_empty():
 			# Wild Shape: the token keeps its old picture until the swirl is at its brightest (_shape_hold).
@@ -1641,8 +1652,8 @@ func _shape_hold(tk: Dictionary):
 func _jump_said(tk: Dictionary, was: Vector2i, to: Vector2i, what: String) -> void:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	var fx := SpellFx.pick(what, "teleport")
-	if net == null or SpellFx.shader(fx) == null:
-		return
+	if net == null or SpellFx.shader(fx) == null or MapShade.veiled(tk):
+		return  # (one the DM hides: no swirl, no line)
 	net.log_put({"k": "fx", "fx": fx, "what": what, "who": str(tk.get("name", "")), "tid": str(tk.get("id", "")),
 		"c": was.x, "r": was.y, "c2": to.x, "r2": to.y, "at": Time.get_unix_time_from_system()})
 
@@ -2745,12 +2756,12 @@ func _aim_banner(c: Control, toks: Array, shown: String) -> void:
 		for tk in toks:
 			if str(tk.get("id", "")) == shown:
 				me = tk
-		if me.is_empty():
+		if me.is_empty() or fog_hides_id(shown):
 			return
 		col = aim_color(me)
 		var target := ""
 		for tk in toks:
-			if str(tk.get("id", "")) != "" and str(tk.id) == str(me.get("target", "")):
+			if str(tk.get("id", "")) != "" and str(tk.id) == str(me.get("target", "")) and not fog_hides_id(str(tk.id)):
 				target = str(tk.get("name", ""))
 		text = "%s is attacking %s" % [me.get("name", ""), target] if target != "" else "%s isn't attacking anyone" % me.get("name", "")
 	var f: Font = t.fb
@@ -3336,8 +3347,10 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 		map_note("%s and %s are on the same square." % [str(tk.get("name", "It")), str(on_it.get("name", "someone"))], Callable(), 3.0)
 	_changed()
 	_canvas.queue_redraw()
-	if not opp.is_empty() and Vector2i(int(tk.c), int(tk.r)) == to:
-		_opp_send(tk, opp)
+	if Vector2i(int(tk.c), int(tk.r)) == to:
+		_opp_hush(tk)
+		if not opp.is_empty():
+			_opp_send(tk, opp)
 
 func _up(p: Vector2) -> void:
 	_hold_stop()
@@ -3396,9 +3409,9 @@ func _up(p: Vector2) -> void:
 				_drop(tk, to)
 		# A drag only moves: the card opens on a deliberate tap (the user, 2026-12-07).
 		_sel = _drag_token if _sel == _drag_token else -1
-	elif not _moved and not _drawing() and MapEye.under(p, _eye_mids()) >= 0:
+	elif not _moved and not _drawing() and _eye_at(p) >= 0:
 		_sel = -1
-		MapEye.show(self, _tokens()[MapEye.under(p, _eye_mids())])  # one tap: the ambush
+		MapEye.show(self, _tokens()[_eye_at(p)])  # one tap: the ambush
 	elif not _moved and _token_at(p) < 0 and _dm_here() and FightChips.at(self, p) != "":
 		_sel = -1
 		FightChips.tap(self, FightChips.at(self, p))  # the party split: go to that fight
@@ -5901,6 +5914,8 @@ var bag_full := ""  # the dead enemy whose whole card was asked for (ui/bag_card
 
 func _show_token_bar() -> void:
 	_sync_turn()
+	if _sel >= 0 and _unseen(_sel) and not _dm_here():
+		_sel = -1  # out of this player's sight since (the DM hid it): its card goes too
 	if is_inside_tree():
 		# The turn order follows: the column's split, a phone's bar while a card is open.
 		get_tree().call_group("cc_turn_ui", "mark_dirty")
@@ -6182,7 +6197,7 @@ func ask_who_on_map_for(what: String) -> Dictionary:
 func _can_aim(k: int) -> bool:
 	var mine := _my_token()
 	var toks := _tokens()
-	if mine < 0 or k < 0 or k >= toks.size() or k == mine or toks[k].get("me", false) or toks[k].has("of") or _bench().has(k) or Bodies.cleared(toks[k]):
+	if mine < 0 or k < 0 or k >= toks.size() or k == mine or toks[k].get("me", false) or toks[k].has("of") or _bench().has(k) or Bodies.cleared(toks[k]) or _fog_hides(k):
 		return false
 	var netm = TableNet.running(get_tree()) if is_inside_tree() else null
 	return not (netm != null and netm.elsewhere_ids(str(toks[mine].get("id", ""))).has(str(toks[k].get("id", ""))))
@@ -6940,6 +6955,7 @@ func slips_by(tk: Dictionary) -> bool:
 # first. own_move: a monster's move off its turn that is still its own (a legendary Pounce's "moves
 # up to half its Speed"), which draws opportunity attacks as on its turn.
 func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], own_move := false) -> Dictionary:
+	_opp_quiet = []
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	var me_i := _token_index(str(tk.get("id", "")))
 	if net == null or not net.in_fight() or was == to or me_i < 0 or _bench().has(me_i):
@@ -6978,7 +6994,7 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 		if not npc.is_empty() and str(npc.get("mood", "indifferent")) != "hostile":
 			return {}
 	# Both years: "a creature that you can see": not an invisible one leaving, nor from a blinded one.
-	if "Invisible" in DmCard._fight_conds(net, str(tk.get("id", ""))):
+	if "Invisible" in DmCard._fight_conds(net, str(tk.get("id", ""))) or MapShade.veiled(tk):
 		return {}
 	if mon and slips_by(tk):
 		return {}
@@ -7003,16 +7019,33 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 			continue
 		var orect := Rect2i(int(o.c), int(o.r), _span(o), _span(o))
 		var reach := _opp_reach(o)
+		var hid: bool = mine and _fog_hides(k)
 		for s in range(1 + free, path.size()):
 			if best.has("s") and s > int(best.s):
 				break
 			if Walls.in_reach(walls, Rect2i(path[s - 1], Vector2i(n, n)), orect, reach) and not Walls.in_reach(walls, Rect2i(path[s], Vector2i(n, n)), orect, reach):
-				if best.has("s") and s == int(best.s):
+				if hid:
+					_opp_quiet.append({"s": s, "foe": o, "dev": dev})
+				elif best.has("s") and s == int(best.s):
 					best.foes.append({"foe": o, "dev": dev})
 				else:
 					best = {"s": s, "at": path[s - 1], "foes": [{"foe": o, "dev": dev}]}
 				break
+	if best.has("s"):  # stopped before it left that one's: asked when they go on
+		_opp_quiet = _opp_quiet.filter(func(x): return int(x.s) < int(best.s))
 	return best
+
+# The foes whose reach my token just left without my seeing them (the fog, the dark, hidden by the DM): the DM is asked
+# as ever, but my move isn't stopped and nothing here says so (a review, 2026-12-25: "You're leaving Grik's reach").
+var _opp_quiet := []  # [{s, foe, dev}]
+
+func _opp_hush(tk: Dictionary) -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	for f in _opp_quiet if net != null else []:
+		if str(f.dev) != "" and net.device_here(str(f.dev)):
+			net.opp_ask(str(f.dev), {"id": "opp%d-%s" % [Time.get_ticks_msec(), str(f.foe.get("id", ""))], "mover": str(tk.get("name", "?")), "mover_id": str(tk.get("id", "")),
+				"mover_art": str(tk.get("art", "")), "foe": str(f.foe.get("name", "?")), "foe_id": str(f.foe.get("id", "")), "foe_art": str(f.foe.get("art", "")), "quiet": true})
+	_opp_quiet = []
 
 # A reaction already spent: marked in the fight (core/table_net.gd "reacted", for every device), a
 # monster's by the DM's card or heard here first, a player's by their own device (use_reaction: the
