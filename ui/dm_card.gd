@@ -2713,6 +2713,7 @@ static func _close_in(mv, tk: Dictionary, a: Dictionary, state: Dictionary, move
 		var where := ("%s is behind a wall" % who) if far0 <= reach else ("%s is %d squares away" % [who, far0])
 		out.lines.append(["%s: it doesn't move, %s." % [where, why], 13, t.accent])
 		return out
+	var was := Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0)))
 	var r: Dictionary = await mv.walk_into_reach(i, j, reach, move)
 	if r.has("waiting"):
 		# Stopped as it left someone's reach (below, last time): their answer first. Not "blocked":
@@ -2726,6 +2727,10 @@ static func _close_in(mv, tk: Dictionary, a: Dictionary, state: Dictionary, move
 		out.lines.append([load("res://ui/door_card.gd").bash_said(r.bash), 13, t.success if r.bash.get("ok") == true else t.danger])
 	if int(r.moved) > 0:
 		out.lines.append(["Moves %d ft to %s." % [int(r.moved) * ft, who] if r.reached else "Moves %d ft toward %s." % [int(r.moved) * ft, who], 13, t.text2])
+		var netf = TableNet.running(mv.get_tree())
+		var fear: String = Reminders.fear_said(netf, netf.table_token(str(tk.get("id", ""))), was, false, Callable()) if netf != null and netf.in_fight() else ""
+		if fear != "":
+			out.lines.append([fear, 13, t.accent])
 	if r.has("opp"):
 		# It stopped on the last square in their reach, and they're asked (map_view _opp_send).
 		out.ok = false

@@ -6,7 +6,7 @@ extends "res://tests/mastery_check.gd"
 const Play := preload("res://core/play.gd")
 const Grapple := preload("res://core/grapple.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 88
+const ALL_OF_THEM := 89
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -375,8 +375,11 @@ func _charm(net) -> void:
 	g1.c = 15
 	mv._drop(g1, Vector2i(13, 10))
 	ok("a goblin Frightened of Eri walks nearer: it says so, and goes", int(g1.c) == 13 and _label_with("Frightened of Eri: it can't willingly go closer") != null, g1)
+	var near: Dictionary = await DmCard._close_in(mv, g1, Monsters.of(g1).actions[0], {})
+	ok("…its attack's own walk up to her says it too", near.ok and int(g1.c) == 11 and near.lines.any(func(l): return str(l[0]).contains("Frightened of Eri")), [near, g1])
 	net.fight.cur = "eri"
 	mv._note_node.free()
+	g1.c = 13
 	mv._drop(g1, Vector2i(12, 10))
 	ok("…pushed off its turn: nothing said", int(g1.c) == 12 and _label_with("can't willingly go closer") == null, g1)
 	mv.queue_free()
