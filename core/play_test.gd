@@ -18,6 +18,7 @@ const Fight := preload("res://core/fight.gd")
 const Brain := preload("res://core/brain.gd")
 const Ally := preload("res://core/ally.gd")
 const Walls := preload("res://core/walls.gd")
+const Area := preload("res://core/area.gd")
 const Monsters := preload("res://core/monsters.gd")
 const MP := preload("res://core/map_photo.gd")
 const Style := preload("res://core/party_style.gd")
@@ -930,11 +931,11 @@ func _wizard(who: String, key: String) -> void:
 	var bu := Ally.burst(seat.ch, sh)
 	if not bu.is_empty() and seat.act_block("cast", 0, {"spell": seat.ch.spells[bu.i]}) == "":
 		var friends := _party().filter(func(tk): return str(tk.get("owner", "")) != "test:" + who).map(func(tk): return _rect(tk))
-		var at := Brain.burst(me, foes.map(func(m): return {"at": _rect(m)}), friends, int(bu.area.size), int(bu.area.range), _feet(), int(style().ball), Walls.of(mv.current()))
+		var at := Brain.burst(me, foes.map(func(m): return {"at": _rect(m)}), friends, int(bu.area.size), int(bu.area.range), _feet(), int(style().ball), Walls.sight_walls(mv.current()), Area.goes_round(bu.sp))
 		if at.is_empty():
 			_why(who, "no place for %s with %d of them and no friend in it" % [str(bu.sp.name), int(style().ball)])
 		else:
-			var on := foes.filter(func(m): return _ball(m, at.at, int(bu.area.size)))
+			var on := foes.filter(func(m): return _ball(m, at.area))
 			var lv := Ally.cast(seat, int(bu.i))
 			if lv > 0:
 				_why(who, "%s at the corner %s, on %s" % [str(bu.sp.name), _sq(Vector2i(at.at)), ", ".join(on.map(func(m): return str(m.name)))])
@@ -951,13 +952,8 @@ func _wizard(who: String, key: String) -> void:
 		return
 	await _swing(who, key, "ranged")
 
-func _ball(m: Dictionary, at: Vector2, feet: int) -> bool:
-	var r := _rect(m)
-	for x in r.size.x:
-		for y in r.size.y:
-			if load("res://core/area.gd").square_in_sphere(r.position.x + x, r.position.y + y, at, feet, _feet()):
-				return true
-	return false
+func _ball(m: Dictionary, area: Dictionary) -> bool:
+	return Area.in_area([m], area, _feet(), func(tk): return _rect(tk).size.x).size() > 0
 
 # Magic Missile, every dart at one foe. false: not hers now.
 func _missiles(who: String, foe: Dictionary) -> bool:
@@ -1765,11 +1761,11 @@ func _act(who: String, id: String, key: String) -> void:
 			var bu := Ally.burst(seat.ch, sheet(who))
 			var friends := _party().filter(func(tk): return str(tk.get("owner", "")) != "test:" + who).map(func(tk): return _rect(tk))
 			var foes := _foes()
-			var at := Brain.burst(_rect(token(who)), foes.map(func(f): return {"at": _rect(f)}), friends, int(bu.area.size), int(bu.area.range), _feet(), 1, Walls.of(mv.current()))
+			var at := Brain.burst(_rect(token(who)), foes.map(func(f): return {"at": _rect(f)}), friends, int(bu.area.size), int(bu.area.range), _feet(), 1, Walls.sight_walls(mv.current()), Area.goes_round(bu.sp))
 			if at.is_empty():
 				_say(who, "%s: nowhere to put it without a friend in it" % str(bu.sp.name))
 				return
-			var on := foes.filter(func(f): return _ball(f, at.at, int(bu.area.size)))
+			var on := foes.filter(func(f): return _ball(f, at.area))
 			var lv := Ally.cast(seat, int(bu.i))
 			if lv > 0:
 				_sent += on.size()

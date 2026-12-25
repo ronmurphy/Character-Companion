@@ -2426,6 +2426,8 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				if is_inside_tree():
 					_tell_sheets(0)
 				var tired: String = load("res://core/item_play.gd").lethargy(ch)
+				if load("res://core/item_play.gd").records(ch).any(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("name", "")) == str(gone[0])):
+					return  # another caster's is still on (two clerics' Bless)
 				say("buff", "%s ended: its caster stopped concentrating.%s" % [str(gone[0]), (" %s: you can't move or act until your next turn is over." % tired) if tired != "" else ""], 8.0 if tired != "" else 6.0)
 		"hit":
 			# From the DM; or a player's area spell that caught this one (ui/area_place.gd), whose
@@ -4057,13 +4059,13 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 		return "Your fight waits: the DM is with the others."
 	# Incapacitated, Stunned, Paralyzed, Petrified, Unconscious: no actions, bonus actions or
 	# reactions, in a fight or not (the sheet's buttons too; the review, 2026-12-15).
-	if kind in ["attack", "cast", "action", "bonus", "reaction"] and ch is Dictionary and not ch.is_empty():
+	if (kind in ["attack", "cast", "action", "bonus", "reaction"] or a.get("spell") is Dictionary) and ch is Dictionary and not ch.is_empty():
 		var stop: String = load("res://core/play.gd").cant_act(ch)
 		if stop != "":
 			return "%s: no actions, bonus actions or reactions." % stop
 	var e := my_entry()
 	if kind == "reaction":
-		return "Surprised: no reaction until your first turn is over." if surprised() else ""
+		return "Surprised: no reaction until your first turn is over." if surprised() else spell_why(a)
 	if not in_fight() or e.is_empty():
 		if kind == "move" and walk_by_rounds() and walk_mover() != my_id():
 			return outside_wait_line()
@@ -4100,10 +4102,7 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 	var acts := attack_acts(tu)
 	var allowed := attacks_allowed() if n <= 0 else n * acts + more
 	var surge: bool = tu.get("surge", false)
-	# The spells already cast this turn (core/fight.gd spell_block): the spell tapped comes as a.spell.
-	var sb := ""
-	if kind in ["cast", "bonus", "turn"] and a.get("spell") is Dictionary:
-		sb = Fight.spell_block(Edition.of(ch) if ch is Dictionary else "2014", tu.get("spells", []) if tu.get("spells") is Array else [], Fight.spell_info(a.spell, ch if ch is Dictionary else {}, a.get("quick", false) == true))
+	var sb := spell_why(a) if kind in ["cast", "bonus", "turn"] else ""
 	match kind:
 		"attack":
 			var cw := _cantrip_block(tu, used, more, a)
@@ -4141,6 +4140,15 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 			if tu.get("bonus", false):
 				return "Your bonus action is used."
 	return sb
+
+# The spells already cast on this turn of yours (core/fight.gd spell_block) and the one tapped, a.spell: why it
+# can't be cast now, or "". A reaction spell too: "on a turn" (2024), "during the same turn" (2014), so Shield
+# against an opportunity attack on your own turn; on anyone else's turn it's free.
+func spell_why(a: Dictionary) -> String:
+	var done = my_turn().get("spells")
+	if not (a.get("spell") is Dictionary) or not (done is Array):
+		return ""
+	return Fight.spell_block(Edition.of(ch) if ch is Dictionary else "2014", done, Fight.spell_info(a.spell, ch if ch is Dictionary else {}, a.get("quick", false) == true))
 
 # 2024's Action Surge (SRD 5.2, Fighter 2): "you can take one additional action, except the Magic action": one
 # action's worth of spells in the turn (a cantrip in place of an attack is the Attack action's). 2014's may be

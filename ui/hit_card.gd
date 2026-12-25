@@ -111,6 +111,8 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	var too_soon: bool = netr != null and netr.surprised() and reacts.size() > 0  # 2014: no reaction before your first turn is over
 	if netr != null and (netr.reaction_spent() or netr.surprised()):
 		reacts = []
+	elif netr != null and not netr.lock_off:  # on your own turn, the one-spell rules
+		reacts = reacts.filter(func(r): return str(r.kind) != "spell" or netr.spell_why({"spell": ch.spells[int(r.i)]}) == "")
 	if is_instance_valid(_open) and _open.get_parent() == box:
 		_open_hits.append(h)
 		_open.queue_free()
@@ -232,6 +234,7 @@ static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: 
 	for r in reacts:
 		var b := _button(t, str(r.name), str(r.cost), t.accent, func():
 			Play.take_dice()
+			var cast: Dictionary = load("res://core/fight.gd").spell_info(ch.spells[int(r.i)]) if str(r.kind) == "spell" else {}  # before it spends its use
 			var msg := Reactions.use(ch, r, h)
 			var hand = load("res://ui/dice_hand.gd").new()  # its dice (Hellish Rebuke's, Deflect Missiles')
 			hand.add_all(Play.take_dice())
@@ -239,6 +242,8 @@ static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: 
 			var net = TableNet.running(tree)
 			if net != null:
 				net._saved()
+				if not cast.is_empty():  # on your own turn it counts as the turn's spell (core/fight.gd spell_block)
+					net.spell_cast(cast.merged({"slot": str(Play.last_spent.get("key", "")) != ""}, true))
 				net.send_react(msg)
 			tree.call_group("cc_sheets", "outside_hit", 0)
 			for c in v.get_children():
@@ -700,11 +705,12 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	# any creature, and the players only ever see "no effect", never its kind.
 	if lands and str(r.get("attack", "")) == "Holy Water" and str(st.get("type", "")) != "" and not SaveEdge._is(st, "fiend") and not SaveEdge._is(st, "undead"):
 		edge.none = true
+		edge["seen"] = true  # (a made save is what a spell's wrong target reads as, not a flask's)
 		edge.why = "Holy Water hurts only fiends and undead"
 	if edge.none:  # Hold Monster on a zombie: nothing happens to it; the DM's tap may still say it does
 		s.options = s.options.filter(func(o): return not o.get("undo", false))
 		first = s.options.size()
-		s.options.append({"t": "No effect", "k": 0, "on": false, "none": true})
+		s.options.append({"t": "No effect", "k": 0, "on": false, "none": true, "seen": edge.get("seen", false) or s.options.any(func(o): return not o.on and int(o.k) > 0)})
 		s.how = edge.why
 		s["short"] = edge.why
 		lands = false
@@ -1226,7 +1232,7 @@ static func _dm_log(net, s: Dictionary) -> void:
 		e["undone"] = true  # the rest stays: "undone · was 7 fire"
 	else:
 		e.merge({"k": "hit", "from": s.why, "to": s.to, "art": s.art, "type": s.type, "monster": true, "undone": false,
-			"taken": int(s.applied), "miss": s.kind == "roll" and not o.on and not o.get("none", false), "saved": s.kind == "save" and not o.on, "none": o.get("none", false) == true or (s.kind == "pool" and not o.on),
+			"taken": int(s.applied), "miss": s.kind == "roll" and not o.on and not o.get("none", false), "saved": s.kind == "save" and not o.on and not o.get("seen", false), "none": o.get("none", false) == true or (s.kind == "pool" and not o.on),
 			"how": s.how, "note": _note_of(s) if _note_on(s) else "",
 			"by_dev": str(s.get("dev", "")), "to_id": str(s.get("id", ""))})  # for the rewards' "most damage"
 		if s.get("unseen", false) == true:

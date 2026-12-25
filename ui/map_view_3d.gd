@@ -3667,7 +3667,7 @@ func _build_ruler_3d(a: Vector2, b: Vector2) -> Node3D:
 
 func _build_area_place_3d(rec: Dictionary, ap, bench: Dictionary) -> void:
 	var sq_ft := maxi(1, MP.feet(rec))
-	var area: Dictionary = ap._area()
+	var area: Dictionary = ap._walled()
 	var far: bool = ap._far()
 	var edge := Color(0.62, 0.62, 0.65, 0.9) if far else Color(1.0, 0.60, 0.20, 0.95)
 	var caster: Dictionary = ap._caster()
@@ -3690,7 +3690,15 @@ func _build_area_place_3d(rec: Dictionary, ap, bench: Dictionary) -> void:
 		_targets_root.add_child(rmi)
 
 	var pts2 := PackedVector2Array()
-	if str(area.get("shape", "sphere")) == "sphere":
+	var sqs = Area.squares(area, sq_ft)  # walls cut it: the squares it gets to (else null)
+	var tris := PackedVector2Array()
+	var ln := PackedVector2Array()
+	if sqs != null:
+		for q in sqs:
+			var p := Vector2(q)
+			tris.append_array([p, p + Vector2.RIGHT, p + Vector2.ONE, p, p + Vector2.ONE, p + Vector2.DOWN])
+		ln = Area.edges(sqs)
+	elif str(area.get("shape", "sphere")) == "sphere":
 		var rad := float(ap.spec.size) / float(sq_ft)
 		var at: Vector2 = area.at
 		for k in 48:
@@ -3701,12 +3709,15 @@ func _build_area_place_3d(rec: Dictionary, ap, bench: Dictionary) -> void:
 			pts2.append(q)
 
 	if pts2.size() >= 3:
-		var idx_tri := Geometry2D.triangulate_polygon(pts2)
-		if idx_tri.size() >= 3:
+		for ti in Geometry2D.triangulate_polygon(pts2):
+			tris.append(pts2[ti])
+		for k in pts2.size():
+			ln.append_array([pts2[k], pts2[(k + 1) % pts2.size()]])
+	if ln.size():
+		if tris.size() >= 3:
 			var st := SurfaceTool.new()
 			st.begin(Mesh.PRIMITIVE_TRIANGLES)
-			for ti in idx_tri:
-				var p: Vector2 = pts2[ti]
+			for p in tris:
 				st.add_vertex(Vector3(p.x, 0.028, p.y))
 			var fmat := StandardMaterial3D.new()
 			fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -3720,9 +3731,9 @@ func _build_area_place_3d(rec: Dictionary, ap, bench: Dictionary) -> void:
 
 		var st_l := SurfaceTool.new()
 		st_l.begin(Mesh.PRIMITIVE_LINES)
-		for k in pts2.size():
-			var p0: Vector2 = pts2[k]
-			var p1: Vector2 = pts2[(k + 1) % pts2.size()]
+		for k in range(0, ln.size(), 2):
+			var p0 := ln[k]
+			var p1 := ln[k + 1]
 			_add_thick_line_3d(st_l, Vector3(p0.x, 0.034, p0.y), Vector3(p1.x, 0.034, p1.y))
 		var lmat := StandardMaterial3D.new()
 		lmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

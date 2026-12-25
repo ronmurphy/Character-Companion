@@ -5,6 +5,7 @@
 extends RefCounted
 
 const U := preload("res://core/util.gd")
+const Walls := preload("res://core/walls.gd")
 
 # {shape: "sphere" | "cone" | "cube" | "line", size: feet (a sphere's radius, a cone's or line's
 # length, a cube's side), width: a line's width, range: feet from the caster (0: from the caster,
@@ -160,10 +161,86 @@ static func in_area(toks: Array, a: Dictionary, sq_feet: int, span: Callable, sk
 		var hit := false
 		for dx in n:
 			for dy in n:
-				if covers(a, int(tk.c) + dx, int(tk.r) + dy, sq_feet):
+				if covers(a, int(tk.c) + dx, int(tk.r) + dy, sq_feet) and open_to(a, int(tk.c) + dx, int(tk.r) + dy):
 					hit = true
 		if hit:
 			out.append(i)
+	return out
+
+# ---------- walls (both years: "If no unblocked straight line extends from the point of origin to a location within the
+# area of effect, that location isn't included"; 2024 the same in its glossary) ----------
+# What stops a line is what gives total cover (core/cover.gd): a wall or a shut door, not a window or a grate.
+
+# 2014's Fireball, fogs and the like: "spreads around corners". 2024's words haven't got it, so they go straight.
+static func goes_round(sp: Dictionary) -> bool:
+	return str(U.orv(sp.get("description"), "")).to_lower().contains("spreads around corners")
+
+# The area a with the walls near it: a.walls, a.eye (where its lines start) and a.round (the squares a spell that
+# goes round corners gets to). No wall near: a as it is, and all as without walls.
+# mid: the caster's middle, in squares (null: not on the map). from_self: a cube that starts at the caster.
+static func walled(a: Dictionary, walls: Array, sq_feet: int, mid = null, from_self := false, round := false) -> Dictionary:
+	if walls.is_empty() or a.is_empty():
+		return a
+	var reach := float(a.size) / sq_feet
+	var box := Rect2(a.box) if str(a.shape) == "cube" else Rect2(a.at, Vector2.ZERO).grow(reach + 1.0)
+	# Its point of origin often lies on a grid line, so on a wall: a little to the caster's side of it ("comes into
+	# being on the near side"). A cube's is on a face (feet_from): one placed from afar goes from there inward.
+	var eye: Vector2 = a.get("at", Vector2.ZERO)
+	var to: Vector2 = mid if mid is Vector2 else eye
+	if str(a.shape) == "cube":
+		if not (mid is Vector2):
+			to = box.get_center()
+		eye = Vector2(clampf(to.x, box.position.x, box.end.x), clampf(to.y, box.position.y, box.end.y))
+		if not from_self:
+			to = box.get_center()
+	eye += (to - eye).limit_length(0.1)
+	box = box.expand(eye).grow(0.01)
+	var near := walls.filter(func(w): return w is Dictionary and Walls.stops_light(w) and box.intersects(Rect2(Walls.a_of(w), Vector2.ZERO).expand(Walls.b_of(w)).grow(0.01)))
+	if near.is_empty():
+		return a
+	return a.merged({"walls": near, "eye": eye, "round": Walls.reach(near, Vector2i(eye.floor()), ceili(reach)) if round else {}})
+
+# Whether an area gets to a square past the walls: a line from its origin to the square's middle or a corner, as
+# Walls.sees has them (someone just round a corner is in it, with cover).
+static func open_to(a: Dictionary, c: int, r: int) -> bool:
+	if not a.has("walls") or (a.round as Dictionary).has(Vector2i(c, r)):
+		return true
+	for q in Walls._look_pts(Rect2i(c, r, 1, 1)):
+		if not Walls.line_blocked(a.walls, a.eye, q):
+			return true
+	return false
+
+# The squares to colour when walls stop part of an area; null when they don't (the whole shape is drawn). Not for
+# one past DRAW_MOST feet (Storm of Vengeance): thousands of squares at each move of the finger.
+const DRAW_MOST := 120
+
+static func squares(a: Dictionary, sq_feet: int) -> Variant:
+	if not a.has("walls") or int(a.size) > DRAW_MOST:
+		return null
+	var n := ceili(float(a.size) / sq_feet) + 1
+	var box := Rect2i(a.box) if str(a.shape) == "cube" else Rect2i(Vector2i((a.at as Vector2).floor()), Vector2i.ONE).grow(n)
+	var out := []
+	var cut := false
+	for r in range(box.position.y, box.end.y):
+		for c in range(box.position.x, box.end.x):
+			if covers(a, c, r, sq_feet):
+				if open_to(a, c, r):
+					out.append(Vector2i(c, r))
+				else:
+					cut = true
+	return out if cut else null
+
+# The line round those squares, as pairs of points: each side with no coloured square across it.
+static func edges(sqs: Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var on := {}
+	for q in sqs:
+		on[q] = true
+	for q in sqs:
+		var p := Vector2(q)
+		for s in [[Vector2i.UP, p, p + Vector2.RIGHT], [Vector2i.DOWN, p + Vector2.DOWN, p + Vector2.ONE], [Vector2i.LEFT, p, p + Vector2.DOWN], [Vector2i.RIGHT, p + Vector2.RIGHT, p + Vector2.ONE]]:
+			if not on.has(q + s[0]):
+				out.append_array([s[1], s[2]])
 	return out
 
 # A cube that starts from the caster (Thunderwave): n × n squares touching the caster's token

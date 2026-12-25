@@ -5425,7 +5425,7 @@ func _spell_open(i: int) -> Control:
 				mx = tr.max
 		bv.add_child(K.center(K.pips(mx, o.left, t.accent, Color(t.accent if can else t.text2, 0.6), 4.0, "diamond")))
 		var b := K.P(t.roll_btn if can else t.chip, bv, [10, 5, 10, 5])
-		K.on_tap(b, _cast.bind(i, o.level))
+		K.on_tap(b, _cast.bind(i, o.level, false, false, o.pact))
 		hb.add_child(b)
 	if Play.can_ritual(ch, i):
 		var rb := K.P(t.roll_btn, K.VB(0, [K.L("Ritual", t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_CENTER),
@@ -5807,18 +5807,19 @@ static func _spell_key(x) -> String:
 # quick: with Quickened Spell (Metamagic; Duet's SRD gaps, 2026-12-20, #15; the owner's design, from the
 # turn's Bonus list, ui/turn_ui.gd): an action spell cast as the bonus action for 2 sorcery points,
 # spent with its slot (and given back with it, Play.unspend), the action left free.
-func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
+# pact: with the Pact Magic slot of that level (Play.cast).
+func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false) -> void:
 	if i < 0 or i >= s.spells.size():
 		return
 	var sp: Dictionary = s.spells[i]
 	var again := func():  # after a question about its materials
 		var j := _spell_again(i, sp)
 		if j >= 0:
-			await _cast(j, at_level, ritual, quick)
+			await _cast(j, at_level, ritual, quick, pact)
 	if ritual:
 		# A ritual is a casting too: not while raging or in a beast's shape, and its material's needed (Find
-		# Familiar's incense).
-		if _no_casting(str(sp.name), sp, again) or not await _worth_ok(sp):
+		# Familiar's incense), nor while Stunned or down, nor on someone else's turn.
+		if _blocked("cast") or _no_casting(str(sp.name), sp, again) or not await _worth_ok(sp):
 			return
 		i = _spell_again(i, sp)
 		if i < 0:
@@ -5913,6 +5914,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			area = (sc.area as Dictionary).merged({"range": int(U.num(U.dg(sp, "range").get("feet"))), "from_self": false})
 		if not area.is_empty():
 			area["title"] = _area_title(sp) + (" · %s hit points" % HpPool.dice(str(sc.pool), str(sc.get("pool_up", "")), _cast_level(i, at_level) - int(sp.level)) if pool_on else "") + (" · damage later" if when == "later" else "")
+			area["round"] = Area.goes_round(sp)  # Fireball, 2014: round a corner, where walls stop the others
 			await _bring_map()
 			if (sc_on or sc_dmg) and sc.get("pick", false) == true:
 				area["pick"] = true  # "each creature of your choice" (2024 Sleep)
@@ -5936,7 +5938,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	if i < 0:
 		return
 	if HealTo.spell_expr(ch, sp, -1, s.abilities) != "" and Play.can_cast(ch, i, at_level) and is_inside_tree():
-		var hr: Dictionary = await HealPick.ask(get_tree(), t, ch, str(sp.name), HealPick.reach_of(sp), HealPick.most_of(sp), false, HealTo.pool_of(sp), SrdSpells.not_undead(sp))
+		var hr: Dictionary = await HealPick.ask(get_tree(), t, ch, str(sp.name), HealPick.reach_of(sp), HealPick.most_of(sp), false, HealTo.pool_of(sp), SrdSpells.not_undead(sp), true, str(sp.get("description", "")).contains("centered on that point"))
 		if hr.has("cancel"):
 			return
 		heal_to = hr.get("to", [])
@@ -6031,7 +6033,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 					return
 				break
 	var cast_info: Dictionary = load("res://core/fight.gd").spell_info(ch.spells[i], {}, quick)  # before the cast spends its use (core/fight.gd)
-	var got := Play.cast(ch, i, at_level, many)
+	var got := Play.cast(ch, i, at_level, many, pact)
 	var spent: Dictionary = Play.last_spent.duplicate()  # given back if the DM takes the heal back
 	cast_info["slot"] = str(spent.get("key", "")) != ""  # a slot was spent (2024: one a turn)
 	if got < 0:
@@ -6815,7 +6817,7 @@ func roll_later(i: int, first := false) -> void:
 	var to := []
 	var net = _table()
 	if net != null and net.role != "" and not net.is_dm():
-		var r: Dictionary = await HealPick.ask(get_tree(), t, ch, ("%s · %s" if not first else "The %s you hold goes off first · %s") % [sp.name, dice], harm_reach(sp), 99, true)
+		var r: Dictionary = await HealPick.ask(get_tree(), t, ch, ("%s · %s" if not first else "The %s you hold goes off first · %s") % [sp.name, dice], harm_reach(sp), 99, true, 0, false, true, HealPick.reach_of(sp) > 0)
 		if r.has("cancel"):
 			return
 		to = r.get("to", [])
@@ -7026,7 +7028,7 @@ func _higher_slot_ask(i: int, from_rail: bool, quick := false) -> void:
 		btns.append([("Pact slot, level %d (%d left)" if o.pact else "Level %d slot (%d left)") % [o.level, o.left], t.accent, func():
 			var j := _spell_again(i, sp0)
 			if j >= 0:
-				_cast(j, lv_o, false, quick)])
+				_cast(j, lv_o, false, quick, o.pact)])
 	btns.append(["Not now", t.text, func(): pass])
 	var ask := _info_sheet.bind(s.spells[i].name, t.accent, "No level %d slots left. Cast it with a higher slot?" % int(s.spells[i].level), btns)
 	if from_rail:

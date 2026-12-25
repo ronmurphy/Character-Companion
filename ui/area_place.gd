@@ -12,6 +12,7 @@ signal done(r: Dictionary)
 const K := preload("res://ui/kit.gd")
 const Area := preload("res://core/area.gd")
 const MP := preload("res://core/map_photo.gd")
+const Walls := preload("res://core/walls.gd")
 
 var mv  # the map (ui/map_view.gd)
 var t: Dictionary
@@ -134,6 +135,10 @@ func _area() -> Dictionary:
 		return {"shape": "sphere", "size": int(spec.size), "at": _caster_mid()}
 	return {"shape": "sphere", "size": int(spec.size), "at": origin}
 
+# The same, stopped by the map's walls (core/area.gd walled): who's in it, and what's coloured.
+func _walled() -> Dictionary:
+	return Area.walled(_area(), Walls.sight_walls(mv.current()), _feet(), null if _caster().is_empty() else _caster_mid(), _from_self(), spec.get("round", false) == true)
+
 func _feet() -> int:
 	return MP.feet(mv.current())
 
@@ -144,7 +149,7 @@ func _radius_px() -> float:
 func _inside() -> Array:
 	var toks: Array = mv._tokens()
 	var out := []
-	for i in Area.in_area(toks, _area(), _feet(), func(tk): return mv._span(tk), _caster_index() if _from_self() else -1):
+	for i in Area.in_area(toks, _walled(), _feet(), func(tk): return mv._span(tk), _caster_index() if _from_self() else -1):
 		var tk: Dictionary = toks[i]
 		out.append([i, tk, mv._is_monster(tk) or (str(tk.get("owner", "")) == "" and not tk.get("me", false))])
 	return out
@@ -173,10 +178,15 @@ func draw_on(c: Control) -> void:
 		var mid := _to_screen(Vector2(float(me.c) + 0.5, float(me.r) + 0.5))
 		var rr := float(spec.range) / _feet() * _sq_px()
 		c.draw_arc(mid, rr, 0, TAU, 96, Color(0.5, 0.7, 1.0, 0.55), 2.0 * K.S, true)
-	var a := _area()
+	var a := _walled()
 	var far := _far()
 	var edge := Color(0.6, 0.6, 0.6, 0.9) if far else Color(1.0, 0.6, 0.2, 0.95)
-	if a.shape == "sphere":
+	var sqs = Area.squares(a, _feet())
+	if sqs != null:
+		draw_squares(c, sqs, _to_screen, edge)
+		if a.has("at"):
+			c.draw_circle(_to_screen(a.at), 5 * K.S, Color(1.0, 0.8, 0.5))
+	elif a.shape == "sphere":
 		var at := _to_screen(a.at)
 		c.draw_circle(at, _radius_px(), Color(edge, 0.2))
 		c.draw_arc(at, _radius_px(), 0, TAU, 96, edge, 3.0 * K.S, true)
@@ -195,6 +205,15 @@ func draw_on(c: Control) -> void:
 		var p: Vector2 = mv._token_pos(x[0], tk, bench)
 		var r: float = mv._token_r(tk, _sq_px()) + 4 * K.S
 		c.draw_arc(p, r, 0, TAU, 48, col, 4.0 * K.S, true)
+
+# An area that walls cut: the squares it gets to (here and on ui/map_still.gd). to: squares to screen.
+static func draw_squares(c: CanvasItem, sqs: Array, to: Callable, edge: Color) -> void:
+	for q in sqs:
+		var p: Vector2 = to.call(Vector2(q))
+		c.draw_rect(Rect2(p, to.call(Vector2(q) + Vector2.ONE) - p), Color(edge, 0.2))
+	var ln := Area.edges(sqs)
+	for i in range(0, ln.size(), 2):
+		c.draw_line(to.call(ln[i]), to.call(ln[i + 1]), edge, 3.0 * K.S, true)
 
 func _far() -> bool:
 	return int(spec.get("range", 0)) > 0 and not _from_self() and _away_ft() > int(spec.range)

@@ -103,7 +103,7 @@ static func running(ch: Dictionary, fighting := false) -> Array:
 	var ItemPlay = load("res://core/item_play.gd")
 	var st: Dictionary = ch.get("state", {}) if ch.get("state") is Dictionary else {}
 	var out := []
-	for r in ItemPlay.records(ch):
+	for r in ItemPlay.all_on(ch):
 		var s := item_secs(r)
 		if s > 0:
 			out.append({"k": "item:" + str(r.get("key", "")), "name": str(r.get("name", "?")), "s": s, "what": "item", "key": str(r.get("key", ""))})

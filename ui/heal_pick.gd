@@ -34,6 +34,7 @@ var _quit_back := true
 # those past your range is a good idea"); "Someone not on the map" is only the roll, told to the DM.
 var _harm := false
 var _rolls := true  # false: it heals nobody (a Restoration ends something)
+var _aside := false  # not from you but round a point you pick (Mass Cure Wounds): a wall between you two may not matter
 var _living := false  # 2014's healing spells: nothing for undead and constructs (core/srd_spells.gd not_undead)
 # Mass Heal's 700 points, "divided as you choose" (Duet, 2026-12-23: it healed nobody): shared evenly
 # among those ticked; − and + on a row set its own share, the rest go round the others. Each goes back
@@ -76,11 +77,12 @@ static func most_of(sp: Dictionary) -> int:
 	var w := m.get_string(1).to_lower()
 	return {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}.get(w, maxi(1, int(w)))
 
-static func ask(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, reach_ft: int, most := 1, harm := false, pool := 0, living := false, rolls := true) -> Dictionary:
+static func ask(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, reach_ft: int, most := 1, harm := false, pool := 0, living := false, rolls := true, aside := false) -> Dictionary:
 	var p = load("res://ui/heal_pick.gd").new()
 	p._harm = harm
 	p._living = living
 	p._rolls = rolls
+	p._aside = aside
 	p._pool = pool
 	p.setup(tree, theme, ch, what, reach_ft, most)
 	tree.root.add_child(p)
@@ -180,7 +182,9 @@ func _fill() -> void:
 func _row(tg: Dictionary, on := false) -> Control:
 	var kind := str(tg.kind)
 	var ft := int(tg.get("ft", -1))
-	var near: bool = kind == "me" or (ft >= 0 and ft <= _reach)
+	# "A clear path to the target" (both years).
+	var walled: bool = tg.get("walled", false) == true and not _aside
+	var near: bool = kind == "me" or (ft >= 0 and ft <= _reach and not walled)
 	var tk0: Dictionary = tg.get("tk", {}) if tg.get("tk") is Dictionary else {}
 	var face: Control = TargetPick.token_face(tk0, "?" if kind == "other" else (_mine if kind == "me" else str(tg.name).left(1).to_upper()),
 		TargetPick.ring_color(_pic, tk0) if not tk0.is_empty() else Color(1, 1, 1, 0.5))
@@ -205,7 +209,7 @@ func _row(tg: Dictionary, on := false) -> Control:
 		mid.add_child(K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
 	var where := ""
 	if kind in ["player", "token"] and ft >= 0:
-		where = ("in reach" if _reach <= 5 else "in range") if near else "%d ft" % ft
+		where = ("in reach" if _reach <= 5 else "in range") if near else ("behind a wall" if walled else "%d ft" % ft)
 	var hb := K.HB(10, [K.center_v(face), K.expand(K.center_v(mid))])
 	if where != "" and not (_pool > 0 and on):  # (its share takes the room, so the name stays whole)
 		hb.add_child(K.center_v(K.L(where, t.fb, 12, t.accent if near else t.text2, HORIZONTAL_ALIGNMENT_RIGHT)))
@@ -223,7 +227,7 @@ func _row(tg: Dictionary, on := false) -> Control:
 	if _most > 1:
 		hb.add_child(K.center_v(K.L("✓" if on else "○", t.fb, 16, t.accent if on else t.text2)))
 	var p := K.P(_look(near, on), hb, [10, 6, 10, 6])
-	if (not near and (kind == "player" or (_harm and kind == "token" and ft >= 0))) or (not _harm and str(tg.get("state", "")) in ["dead", "undead"]):
+	if (not near and (kind == "player" or walled or (_harm and kind == "token" and ft >= 0))) or (not _harm and str(tg.get("state", "")) in ["dead", "undead"]):
 		p.modulate.a = 0.5  # out of reach: still yours to pick (the app counts, it never stops anyone)
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	if not _harm and str(tg.get("state", "")) in ["dead", "undead"]:

@@ -9,7 +9,7 @@ const GearUse := preload("res://core/gear_use.gd")
 const Bonus := preload("res://core/bonus.gd")
 const Pdf := preload("res://core/import_pdf.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 66
+const ALL_OF_THEM := 67
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -292,6 +292,8 @@ func _holy() -> void:
 	ok("…a miss is a miss: nothing about its kind", CombatLog.words(net.log_entry(str(s.log_id)), th, false)[1].begins_with("missed") and not str(s.how).contains("undead"), s.how)
 	s = hit.call("g1", fails)
 	ok("…2024's failed save: no effect either", hp.call(1) == 30 and str(s.options[s.pick].t) == "No effect", s.options[s.pick])
+	seen = CombatLog.words(net.log_entry(str(s.log_id)), th, false)[1]
+	ok("…and the players read that, not \"saved\" (that's for a spell's wrong target)", seen == "no effect", seen)
 	hit.call("g2", {"roll": 18})
 	hit.call("g3", fails)
 	ok("…a skeleton and an imp take it", hp.call(2) == 21 and hp.call(3) == 21, [hp.call(2), hp.call(3)])

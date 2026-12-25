@@ -106,7 +106,7 @@ static func _plain(html) -> String:
 
 # [{kind: "me" | "player" | "token" | "other", id (a device or a token; "" for you), name, ft (feet
 # away on the table's map; -1: not both on it), away, hp and hp_max (yours only: a creature's are
-# the DM's), tk (its token, for its face)}]. You first, then the players nearest first, then the
+# the DM's), tk (its token, for its face), walled (a wall or a shut door between: no clear path)}]. You first, then the players nearest first, then the
 # creatures within reach (all of them when your token isn't on the map), nearest first.
 # players_only: Bardic Inspiration (another player, not you, not a creature).
 static func targets(net, ch: Dictionary, reach := 9999, players_only := false) -> Array:
@@ -144,6 +144,9 @@ static func targets(net, ch: Dictionary, reach := 9999, players_only := false) -
 			if ft > reach:
 				continue  # out of reach: a creature isn't listed (a player is, greyed: they may come closer)
 			crs.append({"kind": "token", "id": str(tk.id), "name": str(tk.get("name", "?")), "ft": ft, "away": false, "tk": tk})
+	var walls: Array = load("res://core/walls.gd").sight_walls(net.host_rec())
+	for x in pls + crs:
+		x["walled"] = not mine.is_empty() and not (x.tk as Dictionary).is_empty() and TargetPick.walled(walls, mine, x.tk, reach > 10)
 	var near := func(a, b): return (a.ft if a.ft >= 0 else 99999) < (b.ft if b.ft >= 0 else 99999)
 	pls.sort_custom(near)
 	crs.sort_custom(near)

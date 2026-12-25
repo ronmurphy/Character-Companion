@@ -9,7 +9,8 @@
 # data/srd_magic_items.json.
 #
 # Stored in state.itemsOn: [{key, kind ("switch" | "potion"), id (the item's), name, fam, at (the
-# clock), fight, round, rounds (a minute or less: ends with the fight), hours, pick, score}].
+# clock), fight, round, rounds (a minute or less: ends with the fight), hours, pick, score}]. A second casting
+# of the same spell that doesn't count for now: state.itemsWait (_put).
 # When Haste (or 2014's Potion of Speed) ends, its lethargy is one more: {kind "spell", tired, made
 # (the turn of yours it began in), armed (the turn of yours it ends with)}: LETHARGY.
 extends RefCounted
@@ -193,8 +194,32 @@ static func _no_giant(name: String) -> String:
 static func records(ch: Dictionary) -> Array:
 	return U.ag(_st(ch), "itemsOn").filter(func(r): return r is Dictionary)
 
+# With the castings of a spell that wait behind another one of it (state.itemsWait).
+static func all_on(ch: Dictionary) -> Array:
+	return U.ag(_st(ch), "itemsWait").filter(func(r): return r is Dictionary) + records(ch)
+
+# The same spell cast twice: "the most potent effect from those castings applies while their durations overlap"
+# (both years), the latest one when they're equal (2024). The others wait (under) and count once it's gone: a
+# level 2 Aid after a level 5 one, a second cleric's Bless. They're kept apart from what's on, so a device with
+# an older build counts only the one that is.
 static func _put(ch: Dictionary, list: Array) -> void:
-	_st(ch)["itemsOn"] = list
+	var best := {}
+	for r in list:
+		if str(r.get("kind", "")) == "spell" and (not best.has(str(r.name)) or _power(r) >= _power(best[str(r.name)])):
+			best[str(r.name)] = r
+	var wait := list.filter(func(r): return str(r.get("kind", "")) == "spell" and not is_same(r, best[str(r.name)]))
+	for r in wait:
+		r["under"] = true
+	for r in best.values():
+		r.erase("under")
+	_st(ch)["itemsOn"] = list.filter(func(r): return not r.get("under", false))
+	_st(ch)["itemsWait"] = wait
+	if wait.is_empty():
+		_st(ch).erase("itemsWait")
+
+# How strong a casting is, against another of the same spell: Aid's hit points, Heroism's temporary ones.
+static func _power(r: Dictionary) -> int:
+	return int(r.get("hp", 0)) + (int(r.get("mod", 0)) if spell_fx(r).has("temp_turn") else 0)
 
 static func entry_of(ch: Dictionary, r: Dictionary) -> Dictionary:
 	if r.get("e") is Dictionary:
@@ -223,8 +248,8 @@ static func spell_fx(r: Dictionary) -> Dictionary:
 		e.merge(ch_[str(r.choose)], true)
 	return e
 
-# Put a spell's effect on (one of a kind at a time: cast again, it starts over). Returns what's said
-# about a condition it gave.
+# Put a spell's effect on (one of a kind counts at a time, _put; the same caster's again starts over, unless the
+# last one is stronger). Returns what's said about a condition it gave.
 static func add_spell(ch: Dictionary, r: Dictionary) -> String:
 	r["kind"] = "spell"
 	r["fam"] = str(r.get("name", ""))
@@ -243,8 +268,10 @@ static func add_spell(ch: Dictionary, r: Dictionary) -> String:
 	if hp_up and P.heal_blocked(ch) != "":
 		return P.heal_blocked(ch)
 	var old := records(ch).filter(func(x): return str(x.get("kind", "")) == "spell" and str(x.get("name", "")) == str(r.name))
-	_put(ch, records(ch).filter(func(x): return not (x in old)) + [r])
-	_conds_after(ch, old, false)  # on you again at once: no lethargy between
+	_put(ch, all_on(ch).filter(func(x): return not (str(x.get("kind", "")) == "spell" and str(x.get("name", "")) == str(r.name) and str(x.get("from", "")) == str(r.get("from", "")) and _power(x) <= _power(r))) + [r])
+	if r.get("under", false):
+		return "The stronger one on you counts until it ends."
+	_conds_after(ch, old, false, true)  # on you again at once: no lethargy between
 	if was0:
 		P.set_death_saves(ch, 0, 0)  # Aid at 0 HP: up again, the saves cleared
 		P.undo_down(ch, false)  # no longer Unconscious (still Prone), as a heal's (Duet)
@@ -253,29 +280,29 @@ static func add_spell(ch: Dictionary, r: Dictionary) -> String:
 # A caster's concentration on it ended (their device says, or this one's own): it ends here.
 # from: the caster's device ("" this one). Names ended.
 static func end_spell(ch: Dictionary, name: String, from: String) -> Array:
-	var gone := records(ch).filter(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("conc", "")) == name and str(r.get("from", "")) == from)
+	var gone := all_on(ch).filter(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("conc", "")) == name and str(r.get("from", "")) == from)
 	if gone.is_empty():
 		return []
-	_put(ch, records(ch).filter(func(r): return not (r in gone)))
+	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
 	_conds_after(ch, gone)
 	return gone.map(func(r): return str(r.name))
 
 # This character's own concentration moved on: what it held on them ends.
 static func conc_check(ch: Dictionary, conc_now: String) -> Array:
-	var gone := records(ch).filter(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("conc", "")) != "" and str(r.get("from", "")) == "" and str(r.conc) != conc_now)
+	var gone := all_on(ch).filter(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("conc", "")) != "" and str(r.get("from", "")) == "" and str(r.conc) != conc_now)
 	if gone.is_empty():
 		return []
-	_put(ch, records(ch).filter(func(r): return not (r in gone)))
+	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
 	_conds_after(ch, gone)
 	return gone.map(func(r): return str(r.name))
 
 # Your turn starts: what lasts "until the start of your next turn" ends (Shield's +5 AC; Duet's night
 # list, 2026-12-19: it counted for the one hit only). core/table_net.gd _buzz_turn. Names ended.
 static func turn_start(ch: Dictionary) -> Array:
-	var gone := records(ch).filter(func(r): return str(r.get("kind", "")) == "spell" and spell_fx(r).get("until_turn", false))
+	var gone := all_on(ch).filter(func(r): return str(r.get("kind", "")) == "spell" and spell_fx(r).get("until_turn", false))
 	if gone.is_empty():
 		return []
-	_put(ch, records(ch).filter(func(r): return not (r in gone)))
+	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
 	_conds_after(ch, gone)
 	return gone.map(func(r): return str(r.name))
 
@@ -341,7 +368,7 @@ static func set_switch(ch: Dictionary, it: Dictionary, on: bool, fight_id := "",
 		return ""
 	if not on:
 		var gone := records(ch).filter(func(r): return str(r.get("kind", "")) == "switch" and str(r.get("id", "")) == id)
-		_put(ch, records(ch).filter(func(r): return not (r in gone)))
+		_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
 		return _conds_after(ch, gone)
 	if is_on(ch, id):
 		return ""
@@ -353,7 +380,7 @@ static func set_switch(ch: Dictionary, it: Dictionary, on: bool, fight_id := "",
 			c["used"] = int(U.num(c.get("used"))) + int(e.charge)
 	var r := {"key": "sw:" + id, "kind": "switch", "id": id, "name": str(it.get("name", "")), "fam": fam, "year": year_of(ch),
 		"at": int(Time.get_unix_time_from_system()), "fight": fight_id, "round": round, "rounds": int(e.get("rounds", 0)), "hours": float(e.get("hours", 0))}
-	_put(ch, records(ch) + [r])
+	_put(ch, all_on(ch) + [r])
 	return _cond_on(ch, e)
 
 # Drink a potion that lasts (one is used up by the caller): in play from now. pick: the damage type
@@ -374,7 +401,7 @@ static func drink(ch: Dictionary, it: Dictionary, pick := "", fight_id := "", ro
 		r["score"] = giant_score(name)
 	var out := {"said": _cond_on(ch, e), "temp": 0, "hours": r.hours, "rec": r}
 	# One of a kind at a time: drinking the same potion again starts it over.
-	_put(ch, records(ch).filter(func(x): return not (str(x.get("kind", "")) == "potion" and str(x.get("fam", "")) == fam)) + [r])
+	_put(ch, all_on(ch).filter(func(x): return not (str(x.get("kind", "")) == "potion" and str(x.get("fam", "")) == fam)) + [r])
 	if int(e.get("temp", 0)) > 0:
 		out.temp = int(e.temp)
 	return out
@@ -392,12 +419,19 @@ static func _cond_on(ch: Dictionary, e: Dictionary) -> String:
 # extra hit points (Aid): the most comes down, the hit points you have stay, up to it (both years;
 # the damage taken is counted down by as many, so the drop isn't taken as damage). Haste among them:
 # its lethargy begins (LETHARGY), unless tired is false (a rest, the fight's end, cast on you again).
-static func _conds_after(ch: Dictionary, gone: Array, tired := true) -> String:
+# again: a new casting of the same spell took over: all its hit points are new after the same caster's, only the
+# difference after one that waits now. Else, when one that waited counts now, only the difference goes; one that
+# waited itself gave nothing.
+static func _conds_after(ch: Dictionary, gone: Array, tired := true, again := false) -> String:
 	var Play = load("res://core/play.gd")
+	var now_on := {}
+	for r in records(ch):
+		if str(r.get("kind", "")) == "spell" and not again:
+			now_on[str(r.get("name", ""))] = int(r.get("hp", 0))
 	for r in gone:
-		var hp := 0
+		var hp := -int(now_on.get(str(r.get("name", "")), 0))
 		for row in entry_of(ch, r).get("mods", []):
-			if row is Array and row.size() > 2 and str(row[1]) == "hit-points":
+			if row is Array and row.size() > 2 and str(row[1]) == "hit-points" and not r.get("under", false):
 				hp += int(r.get("hp", row[2]))
 		if hp > 0 and ch.get("state") is Dictionary:
 			var dmg := int(U.num(ch.state.get("damage", 0)))
@@ -416,7 +450,7 @@ static func _conds_after(ch: Dictionary, gone: Array, tired := true) -> String:
 			Play.set_condition(ch, c, false)
 			said.append("You're no longer %s." % c.to_lower())
 	for r in gone:
-		if tired and entry_of(ch, r).get("lethargy", false):
+		if tired and entry_of(ch, r).get("lethargy", false) and not now_on.has(str(r.get("name", ""))):
 			said.append(_lethargy_on(ch, str(r.get("name", "Haste"))))
 			break
 	return " ".join(said.filter(func(x): return str(x) != ""))
@@ -429,7 +463,7 @@ static func _lethargy_on(ch: Dictionary, from: String) -> String:
 	var c := str(e.get("cond", ""))
 	var r := {"key": "sp:lethargy:%d" % Time.get_ticks_usec(), "kind": "spell", "name": "Lethargy (%s ended)" % from, "fam": "Lethargy", "year": y, "tired": true,
 		"made": my_turn, "at": int(Time.get_unix_time_from_system()), "fight": "", "round": 0, "rounds": 1, "hours": 0.0, "had": c != "" and c in Play.conditions(ch)}
-	_put(ch, records(ch).filter(func(x): return not x.get("tired", false)) + [r])
+	_put(ch, all_on(ch).filter(func(x): return not x.get("tired", false)) + [r])
 	var ended := _cond_on(ch, e)  # 2024's Incapacitated: the concentration it ends
 	return str(e.text) + ((" %s ends." % ended) if ended != "" else "")
 
@@ -463,14 +497,14 @@ static func lethargy_turn_end(ch: Dictionary, key: String) -> Array:
 static func _lethargy_off(ch: Dictionary, gone: Array) -> Array:
 	if gone.is_empty():
 		return []
-	_put(ch, records(ch).filter(func(r): return not (r in gone)))
+	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
 	_conds_after(ch, gone)
 	return gone.map(func(r): return str(r.name))
 
 # End one (End on its card). Returns what's said about a condition it took away.
 static func end(ch: Dictionary, key: String) -> String:
-	var gone := records(ch).filter(func(r): return str(r.get("key", "")) == key)
-	_put(ch, records(ch).filter(func(r): return str(r.get("key", "")) != key))
+	var gone := all_on(ch).filter(func(r): return str(r.get("key", "")) == key)
+	_put(ch, all_on(ch).filter(func(r): return str(r.get("key", "")) != key))
 	return _conds_after(ch, gone)
 
 # What has run out: a minute or less, by the fight's rounds, or (out of a fight) by the clock.
@@ -481,11 +515,11 @@ static func prune(ch: Dictionary, fight_id: String, round := -1) -> Array:
 	# and counts its rounds from now, not the clock (Duet, 2026-12-17: gone after a real minute,
 	# usually still round 1). Cast more than 10 minutes ago: the clock's, gone below.
 	if fight_id != "" and round >= 0:
-		for r in records(ch):
+		for r in all_on(ch):
 			if int(r.get("rounds", 0)) > 0 and str(r.get("fight", "")) == "" and now - int(r.get("at", now)) < 600:
 				r["fight"] = fight_id
 				r["round"] = round
-	var gone := records(ch).filter(func(r):
+	var gone := all_on(ch).filter(func(r):
 		var n := int(r.get("rounds", 0))
 		if n <= 0:
 			return false
@@ -517,7 +551,7 @@ static func prune(ch: Dictionary, fight_id: String, round := -1) -> Array:
 	gone.append_array(records(ch).filter(func(r): return str(r.get("kind", "")) == "switch" and not usable.has(str(r.get("id", ""))) and not (r in gone)))
 	if gone.is_empty():
 		return []
-	_put(ch, records(ch).filter(func(r): return not (r in gone)))
+	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
 	# Ended with a fight that's over: no lethargy after it (as end_of_fight).
 	var over := gone.filter(func(r): return str(r.get("fight", "")) != "" and str(r.fight) != fight_id)
 	_conds_after(ch, gone.filter(func(r): return not (r in over)))
@@ -528,47 +562,46 @@ static func prune(ch: Dictionary, fight_id: String, round := -1) -> Array:
 static func end_of_fight(ch: Dictionary, fight_id: String, conc_ended := "") -> Array:
 	# conc_ended: the concentration the fight's end took (core/play.gd): what it held on you goes
 	# with it, in the undo (Keep them puts it back).
-	var gone := records(ch).filter(func(r):
+	var gone := all_on(ch).filter(func(r):
 		var timed: bool = int(r.get("rounds", 0)) > 0 and fight_id != "" and str(r.get("fight", "")) == fight_id
 		var held: bool = conc_ended != "" and str(r.get("kind", "")) == "spell" and str(r.get("from", "")) == "" and str(r.get("conc", "")) == conc_ended
 		return timed or held)
 	if gone.size():
-		_put(ch, records(ch).filter(func(r): return not (r in gone)))
+		_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
 		_conds_after(ch, gone, false)  # out of the fight: no turns for a lethargy to last
 	return gone
 
 # These are over (the game clock, core/clock.gd): in a fight Haste's lethargy begins.
 static func end_these(ch: Dictionary, gone: Array) -> String:
-	_put(ch, records(ch).filter(func(r): return not (r in gone)))
+	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
 	return _conds_after(ch, gone, my_turn != "")
 
 # An Undo of an end. What's on again by now (cast or drunk since) stays the new one. The lethargy a Haste's
 # end brought goes with it.
 static func undo_end(ch: Dictionary, back: Array) -> void:
-	back = back.filter(func(r): return not records(ch).any(func(x): return str(x.get("key", "")) == str(r.get("key", "")) or (str(x.get("kind", "")) == str(r.get("kind", "")) and str(r.get("kind", "")) != "switch" and str(x.get("fam", x.get("name", ""))) == str(r.get("fam", r.get("name", ""))))))
-	for r in back:
+	back = back.filter(func(r): return not all_on(ch).any(func(x): return str(x.get("key", "")) == str(r.get("key", "")) or (str(x.get("kind", "")) == str(r.get("kind", "")) and str(r.get("kind", "")) != "switch" and str(x.get("fam", x.get("name", ""))) == str(r.get("fam", r.get("name", ""))) and str(x.get("from", "")) == str(r.get("from", "")))))
+	var tired := records(ch).filter(func(x): return x.get("tired", false) and back.any(func(r): return str(x.name) == "Lethargy (%s ended)" % str(r.get("name", ""))))
+	_put(ch, all_on(ch).filter(func(x): return not (x in tired)) + back)
+	_conds_after(ch, tired, false)
+	for r in back.filter(func(x): return not x.get("under", false)):
 		if int(r.get("cut", 0)) > 0:
 			ch.state["damage"] = int(U.num(ch.state.get("damage", 0))) + int(r.cut)
-			r.erase("cut")
-	var tired := records(ch).filter(func(x): return x.get("tired", false) and back.any(func(r): return str(x.name) == "Lethargy (%s ended)" % str(r.get("name", ""))))
-	_put(ch, records(ch).filter(func(x): return not (x in tired)) + back)
-	_conds_after(ch, tired, false)
-	for r in back:
+		r.erase("cut")
 		_cond_on(ch, entry_of(ch, r))
 
 # A rest: a long one ends everything; a short one (an hour) what lasts an hour or less, and the
 # switches (a flame put out, boots stopped).
 static func rest(ch: Dictionary, long: bool) -> void:
-	var gone := records(ch).filter(func(r): return long or str(r.get("kind", "")) == "switch" or float(r.get("hours", 0)) <= 1.0)
-	_put(ch, records(ch).filter(func(r): return not (r in gone)))
+	var gone := all_on(ch).filter(func(r): return long or str(r.get("kind", "")) == "switch" or float(r.get("hours", 0)) <= 1.0)
+	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
 	_conds_after(ch, gone, false)  # an hour of rest: its lethargy long over
 
 # You attacked, cast a spell or dealt damage: Invisibility that ends on it ends. Names ended.
 static func broken_by(ch: Dictionary, what: String) -> Array:
-	var gone := records(ch).filter(func(r): return what in (entry_of(ch, r).get("breaks", []) as Array))
+	var gone := all_on(ch).filter(func(r): return what in (entry_of(ch, r).get("breaks", []) as Array))
 	if gone.is_empty():
 		return []
-	_put(ch, records(ch).filter(func(r): return not (r in gone)))
+	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
 	_conds_after(ch, gone)
 	return gone.map(func(r): return str(r.name))
 

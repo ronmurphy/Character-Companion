@@ -219,7 +219,9 @@ static func words(e: Dictionary, t: Dictionary, dm := false, hurt := false) -> A
 				# Its roll vs the target's AC: the DM's (a monster's AC is theirs to tell), and only
 				# when the line has no dice of its own (a device with an older app sent it).
 				sub = "missed" + ((" · " + sub) if n > 0 else "") + ((" · " + str(e.how)) if str(e.get("how", "")) != "" and dm and not e.has("rolls") else "")
-			elif e.get("none", false):
+			elif e.get("none", false) and (dm or not e.get("saved", false)):
+				# (a player reads a save: "giving no hint that the creature is an invalid target", 2024. Not when a save
+				# would leave half the damage: then they see it did nothing.)
 				sub = "no effect"
 			elif e.get("saved", false):
 				sub = ("saved · " + sub) if n > 0 else "saved: no damage"

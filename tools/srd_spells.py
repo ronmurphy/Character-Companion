@@ -279,6 +279,11 @@ FIXES = {
     ("2014", "legend lore"): {                           # Open5e: "incense worth 250 inches that fate consumes and four sticks of ivory"
         "components": "V, S, M (incense worth at least 250 gp, which the spell consumes, and four ivory strips worth at least 50 gp each)",
     },
+    # A first paragraph Open5e hasn't got ("first").
+    ("2024", "moonbeam"): {                              # SRD 5.2 p. 151: with it, its area is read (core/area.gd)
+        "first": "A silvery beam of pale light shines down in a 5-foot-radius, 40-foot-high Cylinder centered on a point within range. Until the spell ends, Dim Light fills the Cylinder, and you can take a Magic action on later turns to move the Cylinder up to 60 feet.",
+    },
+    ("2024", "greater invisibility"): {"first": "A creature you touch has the Invisible condition until the spell ends."},  # SRD 5.2 p. 137 (it had no text)
     # Wrong damage type / area / bogus leaked fields in Open5e.
     ("2024", "wall of ice"): {                           # SRD 5.2: "10d6 Cold damage" (Open5e listed fire first); "The damage the wall deals when it appears increases by 2d6" (Open5e's 1d6 is the frigid air's)
         "damage": {"dice": "10d6", "type": "cold", "scaling": "slot-level", "steps": [{"level": 1, "dice": "2d6"}]},
@@ -515,6 +520,10 @@ def apply_fixes(rules, key, sp):
                 line = "<p><strong>%s</strong> %s</p>" % ("At Higher Levels." if rules == "2014" else "Using a Higher-Level Spell Slot.", html.escape(v, quote=False))
                 if not sp["description"].endswith(line):
                     sp["description"] += line
+            elif k == "first":  # the first paragraph, when Open5e has none
+                line = "<p>%s</p>" % html.escape(v, quote=False)
+                if not sp["description"].startswith(line):
+                    sp["description"] = line + sp["description"]
             else:
                 sp[k] = v
     when = DAMAGE_WHEN.get((rules, key))
@@ -523,6 +532,8 @@ def apply_fixes(rules, key, sp):
     else:
         sp.pop("damageWhen", None)
     sp["description"] = re.sub(r"\bo f\b", "of", sp["description"])  # the PDF's lines broke "of" in two (Hold Monster)
+    # SRD 5.1's hyphens came as "-", a soft hyphen and "--": "10-foot-radius" wasn't read as an area (Shatter).
+    sp["description"] = re.sub("-*\u00ad-*", "-", sp["description"])
     return sp
 
 

@@ -1373,16 +1373,17 @@ static func cast_options(ch: Dictionary, i: int) -> Array:
 # takes the lowest slot with one left; otherwise a slot of exactly that level. Returns the level
 # cast at, 0 for a cantrip, or -1 when nothing is left.
 # What the spell uses up of the gear goes too, when the table asks for it (core/materials.gd); many: for
-# how many creatures (Astral Projection's jacinth and silver bar each).
-static func cast(ch: Dictionary, i: int, at_level := -1, many := 1) -> int:
+# how many creatures (Astral Projection's jacinth and silver bar each). pact: the player tapped the Pact Magic
+# slot, where an ordinary one has the same level (both years let a multiclass spend either).
+static func cast(ch: Dictionary, i: int, at_level := -1, many := 1, pact := false) -> int:
 	var sp: Dictionary = U.ag(ch, "spells")[i]
-	var got := _cast_spend(ch, i, at_level)
+	var got := _cast_spend(ch, i, at_level, pact)
 	var took: Array = Materials.take(ch, sp, many) if got >= 0 else []
 	if took.size():
 		last_spent["mats"] = took
 	return got
 
-static func _cast_spend(ch: Dictionary, i: int, at_level: int) -> int:
+static func _cast_spend(ch: Dictionary, i: int, at_level: int, pact := false) -> int:
 	last_spent = {}
 	var sp: Dictionary = U.ag(ch, "spells")[i]
 	var lv := int(U.num(sp.get("level")))
@@ -1406,7 +1407,7 @@ static func _cast_spend(ch: Dictionary, i: int, at_level: int) -> int:
 	if lv == 0 or (sp.get("usesSlot") == false and not _slots_now(ch, sp)):
 		return 0
 	for o in cast_options(ch, i):
-		if o.left > 0 and (at_level < 0 or o.level == at_level):
+		if o.left > 0 and (at_level < 0 or o.level == at_level) and (not pact or o.pact):
 			set_used(ch, o.key, int(U.num(_target(ch, o.key).get("used"))) + 1)
 			last_spent = {"key": str(o.key), "level": int(o.level)}
 			if u is Dictionary and u.has("with"):
@@ -1514,8 +1515,9 @@ static func quick_level(ch: Dictionary, i: int) -> int:
 # Can spell i be cast as a ritual (no slot, 10 minutes longer)? A wizard can from the
 # spellbook even when it isn't prepared; other classes need it prepared. 2014: only the classes
 # with Ritual Casting (Bard, Cleric, Druid, Wizard; SRD 5.1), so not a sorcerer's, paladin's, ranger's
-# or warlock's; 2024: any spell with the Ritual tag you have prepared (SRD 5.2). (Duet's SRD check, 2026-12-17.)
-const NO_RITUALS_2014 := ["Sorcerer", "Paladin", "Ranger", "Warlock"]
+# or warlock's, nor what a fighter's or rogue's subclass knows; 2024: any spell with the Ritual tag you have prepared
+# (SRD 5.2). (Duet's SRD check, 2026-12-17.)
+const NO_RITUALS_2014 := ["Sorcerer", "Paladin", "Ranger", "Warlock", "Fighter", "Rogue"]
 static func can_ritual(ch: Dictionary, i: int) -> bool:
 	var sp: Dictionary = U.ag(ch, "spells")[i]
 	if not sp.get("ritual") or int(U.num(sp.get("level"))) == 0:
@@ -2372,10 +2374,10 @@ static func time_up(ch: Dictionary, due: Array) -> Dictionary:
 				if st.get("summons") is Dictionary and st.summons.get(conc) is Dictionary:
 					undo["summons"] = {conc: (st.summons[conc] as Dictionary).duplicate()}
 					st.summons.erase(conc)
-				items.append_array(ItemPlay.records(ch).filter(func(x): return str(x.get("conc", "")) == conc and str(x.get("from", "")) == "" and not (x in items)))
+				items.append_array(ItemPlay.all_on(ch).filter(func(x): return str(x.get("conc", "")) == conc and str(x.get("from", "")) == "" and not (x in items)))
 				end_concentration(ch)
 			"item":
-				items.append_array(ItemPlay.records(ch).filter(func(x): return str(x.get("key", "")) == str(r.key) and not (x in items)))
+				items.append_array(ItemPlay.all_on(ch).filter(func(x): return str(x.get("key", "")) == str(r.key) and not (x in items)))
 			"bard":
 				undo["bard"] = (st.inspired as Dictionary).duplicate()
 				drop_inspired(ch)

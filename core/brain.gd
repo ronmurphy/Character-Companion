@@ -331,14 +331,15 @@ static func hurt(party: Array, share := HEAL_AT) -> int:
 # ---------- areas ----------
 
 # Where a round area does most: {at (a grid corner), foes: n} over the most foes with no friend in it, or {}
-# under `least` foes. feet: its radius; range_ft from `me`; sq_ft: a square's feet.
-static func burst(me: Rect2i, foes: Array, friends: Array, feet: int, range_ft: int, sq_ft: int, least := 3, walls: Array = []) -> Dictionary:
+# under `least` foes. feet: its radius; range_ft from `me`; sq_ft: a square's feet. The walls stop it as a player's
+# (round: it goes round corners); area: it as core/area.gd has it, for who's in it.
+static func burst(me: Rect2i, foes: Array, friends: Array, feet: int, range_ft: int, sq_ft: int, least := 3, walls: Array = [], round := false) -> Dictionary:
 	var best := {}
 	var tried := {}
-	var in_it := func(at: Vector2, r: Rect2i) -> bool:
+	var in_it := func(at: Vector2, r: Rect2i, a := {}) -> bool:
 		for x in r.size.x:
 			for y in r.size.y:
-				if Area.square_in_sphere(r.position.x + x, r.position.y + y, at, feet, sq_ft):
+				if Area.square_in_sphere(r.position.x + x, r.position.y + y, at, feet, sq_ft) and Area.open_to(a, r.position.x + x, r.position.y + y):
 					return true
 		return false
 	var rad := maxi(1, feet / maxi(1, sq_ft))
@@ -359,7 +360,11 @@ static func burst(me: Rect2i, foes: Array, friends: Array, feet: int, range_ft: 
 					continue
 				if not Walls.sees(walls, me, Rect2i(c, Vector2i.ONE), true):
 					continue
-				best = {"at": at, "foes": n}
+				var a := Area.walled({"shape": "sphere", "size": feet, "at": at}, walls, sq_ft, Vector2(me.position) + Vector2(me.size) / 2.0, false, round)
+				n = foes.filter(func(x): return in_it.call(at, x.at, a)).size()
+				if n < least or n <= int(best.get("foes", 0)):
+					continue
+				best = {"at": at, "foes": n, "area": a}
 	return best
 
 # ---------- a stat block's turn ----------

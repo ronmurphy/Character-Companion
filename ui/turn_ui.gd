@@ -3774,6 +3774,10 @@ func _bonus_step(e: Dictionary) -> void:
 		var tk := str(tg.kind)
 		var ft := int(tg.get("ft", -1))
 		var label := "You %d/%d" % [int(tg.hp), int(tg.hp_max)] if tk == "me" else str(tg.name) + (" · %d ft" % ft if ft >= 0 else "") + (" (away)" if tg.get("away", false) else "")
+		# A wall between: no clear path (a die of Bardic Inspiration only needs to hear you).
+		var walled: bool = kind != "give" and tg.get("walled", false) == true
+		if walled:
+			label += " · behind a wall"
 		var key := _tg_key(tg)
 		var c := _pick_chip(label, str(_bsel.to) == key, func():
 			_bsel.to = key
@@ -3783,6 +3787,8 @@ func _bonus_step(e: Dictionary) -> void:
 		if tk == "player" and (ft > int(e.get("reach", 9999)) or tg.get("away", false)):
 			c.modulate.a = 0.5  # out of reach, or not connected: still yours to pick
 			far = far or ft > int(e.get("reach", 9999))
+		if walled:
+			c.modulate.a = 0.5
 		who.add_child(c)
 	body.append(who)
 	if others == 0:

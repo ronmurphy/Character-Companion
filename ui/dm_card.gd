@@ -2187,9 +2187,14 @@ static func _asked_rows(mv, tk: Dictionary, state: Dictionary, net) -> Control:
 		flow.add_child(K.center_v(K.L("Also ask:", t.fb, 12, t.text2)))
 		for pl in others:
 			var dev := str(pl.get("id", ""))
-			var ocov := int(save_cover(mv, tk, state, send, _token_of(mv, dev)).n)
-			var chip: Control = mv._chip(K.L(str(pl.get("name", "")) + ((" · " + str(Cover.SHORT[ocov])) if ocov > 0 else ""), t.fb, 13, t.accent), func(): _ask(mv, tk, state, dev))
+			var on_map := _token_of(mv, dev)
+			var ocov := int(save_cover(mv, tk, state, send, on_map).n)
+			# A breath stops at a wall (core/area.gd walled): greyed, still the DM's to ask.
+			var shut_off: bool = send.get("from_it", false) and mv._tokens().any(func(x): return x is Dictionary and on_map != "" and str(x.get("id", "")) == on_map and TargetPick.walled(Walls.sight_walls(mv.current()), tk, x, true))
+			var chip: Control = mv._chip(K.L(str(pl.get("name", "")) + (" · behind a wall" if shut_off else (" · " + str(Cover.SHORT[ocov])) if ocov > 0 else ""), t.fb, 13, t.accent), func(): _ask(mv, tk, state, dev))
 			chip.name = "AlsoAsk_" + dev.validate_node_name()
+			if shut_off:
+				chip.modulate.a = 0.5
 			flow.add_child(chip)
 		col.add_child(flow)
 	return col

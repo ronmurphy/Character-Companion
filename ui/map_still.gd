@@ -30,6 +30,7 @@ signal tapped(at: Vector2i, tk: Dictionary)  # a tap (not a drag): the square, a
 var t: Dictionary
 var tex: Texture2D
 var walls: Array = []  # the map's walls: its doors drawn for a player (MapShade.draw_doors)
+var _stops: Array = []  # the same, its grates known, for an area spell (core/area.gd walled)
 var dm_here := false
 var g0 := Vector2.ZERO  # the grid's corner on the picture, px
 var sq := Vector2(64, 64)  # a square on the picture, px
@@ -101,6 +102,7 @@ func renew(net) -> bool:
 	# A dead enemy that's off this screen's map isn't drawn, named or tapped here either (core/bodies.gd).
 	toks = (rec.get("tokens", []) as Array).filter(func(tk): return not (tk is Dictionary) or Bodies.look(tk, dm_here) != "gone").duplicate(true)
 	walls = MapShade.Walls.of(rec)
+	_stops = MapShade.Walls.sight_walls(rec)
 	sq_feet = MP.feet(rec)
 	_shade_renew(net, rec)
 	if _fit_for == Vector2.ZERO and size.x > 0:
@@ -624,7 +626,7 @@ func _draw_swings() -> void:
 
 # The area spell's shape, as the map sideways draws it (ui/area_place.gd draw_on): orange, see-through.
 func _draw_area() -> void:
-	var a := area_now()
+	var a := _walled()
 	if a.is_empty():
 		return
 	var to := func(q: Vector2) -> Vector2: return _off + (g0 + q * sq) * _scale
@@ -634,6 +636,12 @@ func _draw_area() -> void:
 	if rng > 0 and not me_tok.is_empty() and not area_spec.get("from_self", false):
 		draw_arc(to.call(_mid_of(me_tok)), float(rng) / sq_feet * sq.x * _scale, 0, TAU, 96, Color(0.5, 0.7, 1.0, 0.6), 2.0 * K.S, true)
 	var edge := Color(0.6, 0.6, 0.6, 0.9) if area_far() else Color(1.0, 0.6, 0.2, 0.95)
+	var sqs = Area.squares(a, sq_feet)
+	if sqs != null:
+		load("res://ui/area_place.gd").draw_squares(self, sqs, to, edge)
+		if a.has("at"):
+			draw_circle(to.call(a.at), 4 * K.S, Color(1.0, 0.8, 0.5))
+		return
 	if str(a.shape) == "sphere":
 		var at: Vector2 = to.call(a.at)
 		var rad := float(a.size) / sq_feet * sq.x * _scale
@@ -682,6 +690,10 @@ func area_now() -> Dictionary:
 		return {"shape": "sphere", "size": size, "at": _mid_of(me_tok)}
 	return {"shape": "sphere", "size": size, "at": aim}
 
+# The same, stopped by the map's walls (as ui/area_place.gd _walled): who's in it, and what's coloured.
+func _walled() -> Dictionary:
+	return Area.walled(area_now(), _stops, sq_feet, null if me_tok.is_empty() else _mid_of(me_tok), area_spec.get("from_self", false) == true, area_spec.get("round", false) == true)
+
 # How far the area is from you, in feet (-1: no area, or no token of yours).
 func area_away_ft() -> int:
 	var a := area_now()
@@ -696,7 +708,7 @@ func area_far() -> bool:
 
 # The tokens' ids the area covers now (not you, for a cone, line or cube from yourself).
 func area_ids() -> Array:
-	var a := area_now()
+	var a := _walled()
 	if a.is_empty():
 		return []
 	var skip := toks.find(me_tok) if area_spec.get("from_self", false) == true or str(a.shape) in ["cone", "line"] else -1

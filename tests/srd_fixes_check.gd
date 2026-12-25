@@ -86,6 +86,7 @@ func _run() -> void:
 	var dm := {"name": "Detect Magic", "level": 1, "ritual": true, "prepared": true}
 	var so14 := _pc("2014", "Sorcerer", 3, {"spells": [dm.merged({"source": "Sorcerer"})]})
 	ok("2014 sorcerer: no ritual casting", not Play.can_ritual(so14, 0))
+	ok("2014 fighter or rogue with a wizard's spells: none either", ["Fighter", "Rogue"].all(func(c): return not Play.can_ritual(_pc("2014", c, 3, {"spells": [dm.merged({"source": c})]}), 0)))
 	var cl14 := _pc("2014", "Cleric", 3, {"spells": [dm.merged({"source": "Cleric"})]})
 	ok("2014 cleric, prepared: a ritual", Play.can_ritual(cl14, 0))
 	var so24 := _pc("2024", "Sorcerer", 3, {"spells": [dm.merged({"source": "Sorcerer"})]})
