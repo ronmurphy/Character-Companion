@@ -1445,7 +1445,7 @@ func token_put(id: String, fields: Dictionary) -> void:
 	for tk in toks:
 		if tk is Dictionary and str(tk.get("id", "")) == id:
 			for k in fields:
-				if k in ["lr", "lair", "body"]:
+				if k in ["lr", "lair", "body", "hp_max"]:
 					tk[k] = fields[k]
 			if role == "host":
 				_saved()

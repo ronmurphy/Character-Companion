@@ -6,7 +6,8 @@ and srd-2024 (System Reference Document 5.2), by Wizards of the Coast LLC, CC-BY
   python3 -I app/tools/srd_spells.py fetch /tmp/srd          # raw-srd-2014.json, raw-srd-2024.json
   python3 -I app/tools/srd_spells.py build /tmp/srd app/data/srd_spells.json
   python3 -I app/tools/srd_spells.py classes app/data/srd_spells.json   # only the class lists, in place
-  python3 -I app/tools/srd_spells.py fix app/data/srd_spells.json       # only FIXES and DAMAGE_WHEN again, in place
+  python3 -I app/tools/srd_spells.py fix app/data/srd_spells.json       # only FIXES, HEADS and DAMAGE_WHEN again, in place
+  python3 -I app/tools/srd_spells.py heads app/data/srd_spells.json SRD_CC_v5.1.pdf SRD_CC_v5.2.1.pdf   # each spell's level, casting time, range, components and duration beside the books' (needs pdftotext): prints what differs
 Each spell: name, level, school, castingTime, range {origin, feet, aoeType, aoeValue}, components,
 duration, concentration, ritual, attack ("ranged"/"melee"/null), save ("dex"…/null), damage
 {dice, type, scaling ("slot-level"/"character-level"/null), steps [{level, dice}], slots {"5": dice}
@@ -378,6 +379,12 @@ FIXES = {
     ("2014", "beacon of hope"): {"save": None},          # SRD 5.1: "advantage on Wisdom saving throws and death saving throws"
     ("2024", "beacon of hope"): {"save": None},          # SRD 5.2: the same
     ("2014", "irresistible dance"): {"save": None},      # SRD 5.1: no save at the cast; a dancing creature's action makes a WIS save
+    ("2014", "heroes' feast"): {"save": None},           # SRD 5.1: "makes all wisdom saving throws with advantage": its good, not a save against it
+    ("2024", "heroes' feast"): {"damage": None},         # SRD 5.2: the 2d10 is the hit point maximum's, not damage
+    ("2024", "conjure celestial"): {                     # SRD 5.2: Searing Light, "6d12 Radiant damage … or half as much"; "The healing and damage increase by 1d12"
+        "save": "dex", "damage": {"dice": "6d12", "type": "radiant", "scaling": "slot-level", "steps": [{"level": 1, "dice": "1d12"}]},
+        "aoeType": "Cylinder", "aoeValue": 10,
+    },
     ("2014", "magic circle"): {"save": None},            # SRD 5.1: only one that tries to pass by teleport saves
     ("2024", "magic circle"): {"save": None},            # SRD 5.2: the same
     # A second damage part of another type, rolled with the first (Duet's SRD gaps, 2026-12-20, #7:
@@ -440,7 +447,6 @@ DAMAGE_WHEN = {
     ("2024", "bestow curse"): "special",     # SRD 5.2: 1d8 necrotic is only curse option 4 (extra damage on your attacks/spells)
     ("2014", "dimension door"): "special",   # SRD 5.1: 4d6 force only if arriving in an occupied space
     ("2024", "dimension door"): "special",   # SRD 5.2: 4d6 force only if arriving in an occupied space
-    ("2024", "heroes' feast"): "special",    # SRD 5.2: 2d10 in Open5e is the max-HP gain, not cast damage
     ("2014", "meld into stone"): "special",  # SRD 5.1: 6d6 bludgeoning only if the stone is partially destroyed/expelled
     ("2024", "meld into stone"): "special",  # SRD 5.2: 6d6 force only if the stone is partially destroyed/expelled
     ("2014", "teleport"): "special",         # SRD 5.1: 3d10 force only on a teleport mishap
@@ -504,8 +510,112 @@ DAMAGE_WHEN = {
     ("2014", "wall of thorns"): "again",     # SRD 5.1: 7d8 slashing when a creature "enters the wall on a turn or ends its turn there"
     ("2024", "wall of thorns"): "again",     # SRD 5.2: the same
     ("2024", "weird"): "again",              # SRD 5.2: 5d10 on a failed save at the end of its turn
+    ("2024", "conjure celestial"): "again",  # SRD 5.2: when the light moves over a creature, or it "enters the Cylinder or ends its turn there"
+    ("2024", "conjure fey"): "again",        # SRD 5.2: "As a Bonus Action on your later turns, you can teleport the spirit … and make the attack against a creature within 5 feet of it"
     ("2024", "moonbeam"): "again",           # SRD 5.2: "also makes this save when the spell's area moves into its space and when it enters the spell's area or ends its turn there"
 }
+
+
+# The lines over a spell's text where Open5e has them wrong, as the two books print them (every spell of both
+# read by the "heads" command, 2026-12-25). Open5e's 2024 "10 minutes" came as "1 minute", its 8, 12 and 24 hours as "1 hour".
+HEADS = {
+    ("2024", "awaken"): {"castingTime": "8 hours"},
+    ("2024", "clairvoyance"): {"castingTime": "10 minutes"},
+    ("2024", "contingency"): {"castingTime": "10 minutes"},
+    ("2024", "control weather"): {"castingTime": "10 minutes"},
+    ("2024", "fabricate"): {"castingTime": "10 minutes"},
+    ("2024", "hallow"): {"castingTime": "24 hours"},
+    ("2024", "hallucinatory terrain"): {"castingTime": "10 minutes"},
+    ("2024", "heroes' feast"): {"castingTime": "10 minutes"},
+    ("2024", "legend lore"): {"castingTime": "10 minutes"},
+    ("2024", "mirage arcane"): {"castingTime": "10 minutes"},
+    ("2024", "planar ally"): {"castingTime": "10 minutes"},
+    ("2024", "plant growth"): {"castingTime": "1 action"},  # "Action (Overgrowth) or 8 hours (Enrichment)": the action, as 2014's (a turn goes by it)
+    ("2024", "private sanctum"): {"castingTime": "10 minutes"},
+    ("2024", "scrying"): {"castingTime": "10 minutes"},
+    ("2024", "simulacrum"): {"castingTime": "12 hours"},
+    ("2014", "etherealness"): {"duration": "Up to 8 hours"},
+    ("2024", "etherealness"): {"duration": "Up to 8 hours"},
+    ("2014", "prestidigitation"): {"duration": "Up to 1 hour"},
+    ("2024", "prestidigitation"): {"duration": "Up to 1 hour"},
+    ("2014", "thaumaturgy"): {"duration": "Up to 1 minute"},
+    ("2024", "thaumaturgy"): {"duration": "Up to 1 minute"},
+    ("2014", "confusion"): {"components": "V, S, M (three nut shells)"},
+    ("2014", "detect thoughts"): {"components": "V, S, M (a copper piece)"},
+    ("2014", "enlarge/reduce"): {"components": "V, S, M (a pinch of powdered iron)"},
+    ("2014", "feather fall"): {"components": "V, M (a small feather or piece of down)"},
+    ("2014", "fire shield"): {"components": "V, S, M (a bit of phosphorus or a firefly)"},
+    ("2014", "hold monster"): {"components": "V, S, M (a small, straight piece of iron)"},
+    ("2014", "illusory script"): {"components": "S, M (a lead-based ink worth at least 10 gp, which the spell consumes)"},
+    ("2014", "see invisibility"): {"components": "V, S, M (a pinch of talc and a small sprinkling of powdered silver)"},
+    ("2014", "shatter"): {"components": "V, S, M (a chip of mica)"},
+    ("2014", "spike growth"): {"components": "V, S, M (seven sharp thorns or seven small twigs, each sharpened to a point)"},
+    ("2014", "stone shape"): {"components": "V, S, M (soft clay, which must be worked into roughly the desired shape of the stone object)"},
+    ("2014", "water breathing"): {"components": "V, S, M (a short reed or piece of straw)"},
+    ("2014", "water walk"): {"components": "V, S, M (a piece of cork)"},
+    ("2024", "jump"): {"components": "V, S, M (a grasshopper's hind leg)"},
+}
+
+# Lines Open5e lost from a spell's text, or got wrong: [as it has them, as the book does], levels 6 to 9.
+WORDS = {
+    ("2024", "chain lightning"): [["half as much damage on a successful one.</p>", "half as much damage on a successful one.</p><p><strong>Using a Higher-Level Spell Slot.</strong> One additional bolt leaps from the first target to another target for each spell slot level above 6.</p>"]],
+    ("2024", "conjure celestial"): [["shines on it: Until the spell ends", "shines on it:</p><p><strong>Healing Light.</strong> The target regains Hit Points equal to 4d12 plus your spellcasting ability modifier.</p>"
+        "<p><strong>Searing Light.</strong> The target makes a Dexterity saving throw, taking 6d12 Radiant damage on a failed save or half as much damage on a successful one.</p><p>Until the spell ends"]],
+    ("2024", "antimagic field"): [["counts against its duration.</p>", "counts against its duration.</p><p><em>Dispel Magic</em> has no effect on the aura, and the auras created by different <em>Antimagic Field</em> spells don't nullify each other.</p>"]],
+    ("2024", "tsunami"): [[" ### U-Z Spells", ""]],
+    ("2014", "animate objects"): [["### Animated Object Statistics", "Animated Object Statistics"]],
+    ("2014", "weird"): [["At the start of each of the frightened creature's turns", "At the end of each of the frightened creature's turns"]],
+    ("2014", "divine word"): [["50hp or less:", "50 hit points or fewer:"], ["40 hp or less:", "40 hit points or fewer:"], ["30 hp or less: blinded, deafened and dazed", "30 hit points or fewer: blinded, deafened, and stunned"],
+        ["20 hp or less:", "20 hit points or fewer:"]],
+    ("2014", "control weather"): [["you can change its direction.</p>", "you can change its direction.</p>"
+        "<p><strong>Precipitation.</strong> Stage 1: clear. 2: light clouds. 3: overcast or ground fog. 4: rain, hail, or snow. 5: torrential rain, driving hail, or blizzard.</p>"
+        "<p><strong>Temperature.</strong> Stage 1: unbearable heat. 2: hot. 3: warm. 4: cool. 5: cold. 6: arctic cold.</p>"
+        "<p><strong>Wind.</strong> Stage 1: calm. 2: moderate wind. 3: strong wind. 4: gale. 5: storm.</p>"]],
+    ("2014", "teleport"): [["<p><strong>Familiarity.</strong>",
+        "<p><strong>Permanent circle or associated object:</strong> on target 01-100.<br><strong>Very familiar:</strong> mishap 01-05, similar area 06-13, off target 14-24, on target 25-100."
+        "<br><strong>Seen casually:</strong> mishap 01-33, similar area 34-43, off target 44-53, on target 54-100."
+        "<br><strong>Viewed once, or description:</strong> mishap 01-43, similar area 44-53, off target 54-73, on target 74-100."
+        "<br><strong>False destination:</strong> mishap 01-50, similar area 51-100.</p><p><strong>Familiarity.</strong>"]],
+}
+
+
+def heads(data_path, pdfs):
+    """Each spell's lines over its text beside the book's own: what differs, printed. Not differences: 2014's
+    "1 action or 8 hours" (Plant Growth: the action), a Self area's words, "one minute" for "1 minute"."""
+    import subprocess
+    data = json.load(open(data_path))
+    plain = lambda v: re.sub(r"[^a-z0-9+]", "", v.lower())
+    n = 0
+    for rules, pdf, first, last in (("2014", pdfs[0], 114, 194), ("2024", pdfs[1], 107, 175)):
+        t = ""
+        for page in range(first, last + 1):
+            for x in (0, 306):  # one column at a time: pdftotext's own order mixes them
+                t += subprocess.run(["pdftotext", "-f", str(page), "-l", str(page), "-x", str(x), "-y", "0", "-W", "306", "-H", "792", pdf, "-"], capture_output=True, text=True, check=True).stdout
+        for a, b in (("\u00ad", ""), ("\u2010", "-"), ("\u2011", "-"), ("\u2019", "'"), ("\f", " ")):
+            t = t.replace(a, b)
+        t = re.sub(r"\s+", " ", re.sub(r"(\d+\s+)?System\s+Reference\s+Document\s+5[.\d]*(\s+\d+)?", " ", t))
+        for key, sp in sorted(data[rules].items()):
+            sch = sp["school"]
+            top = {"2014": r"%d\w\w[- ]*level %s" % (sp["level"], sch) if sp["level"] else "%s cantrip" % sch, "2024": r"Level %d %s \(" % (sp["level"], sch) if sp["level"] else r"%s Cantrip \(" % sch}[rules]
+            m = re.search(r"%s %s(.{0,80}?)(?:Casting Time: (.*?) )?Range: (.*?) Components?: (.*?) Duration: (.{90})" % (re.escape(sp["name"]).replace("/", " ?/ ?"), top), t, re.I)
+            if not m:
+                print(rules, key, "not found in the book, or its level or school differ:", sp["level"], sch)
+                n += 1
+                continue
+            ct, r, comp, dur = (v or "" for v in m.groups()[1:])
+            far = sp["range"]["feet"]
+            mr = re.match(r"([\d,]+) (feet|foot|mile)", r)
+            for what, book, ours, same in (
+                    ("casting time", ct, sp["castingTime"], ct == "" or plain(re.sub("(?i)^(action|bonus|reaction)", r"1 \1", ct.replace("Ritual", "").replace("ritual", ""))).startswith(plain(sp["castingTime"]))),
+                    ("range", r, sp["range"], far == int(mr.group(1).replace(",", "")) * (5280 if mr.group(2) == "mile" else 1) if mr else plain(r).startswith(plain(sp["range"]["origin"]))),
+                    ("components", comp, sp["components"], plain(comp) == plain(sp["components"])),
+                    ("duration", dur, sp["duration"], plain(dur.replace("one minute", "1 minute").replace("1 day", "24 hours")).startswith(plain(sp["duration"].replace("1 day", "24 hours")))),
+                    ("ritual", m.group(1) + ct, sp["ritual"], ("ritual" in (m.group(1) + ct).lower()) == sp["ritual"])):
+                if not same:
+                    print("%s %s, %s: the book %r, the data %r" % (rules, key, what, book, ours))
+                    n += 1
+    print(n, "differ")
+    return n
 
 
 def apply_fixes(rules, key, sp):
@@ -526,6 +636,10 @@ def apply_fixes(rules, key, sp):
                     sp["description"] = line + sp["description"]
             else:
                 sp[k] = v
+    sp.update(HEADS.get((rules, key), {}))
+    for was, book in WORDS.get((rules, key), []):
+        if book not in sp["description"] or book == "":
+            sp["description"] = sp["description"].replace(was, book)
     when = DAMAGE_WHEN.get((rules, key))
     if when:
         sp["damageWhen"] = when
@@ -587,7 +701,7 @@ def add_classes(data, lists):
 def fix_only(out_path):
     """FIXES and DAMAGE_WHEN on the file as it is, without fetching the spells again."""
     data = json.load(open(out_path))
-    for rules, key in list(FIXES) + list(DAMAGE_WHEN):
+    for rules, key in list(FIXES) + list(HEADS) + list(WORDS) + list(DAMAGE_WHEN):
         if key not in data[rules]:
             sys.exit("no such spell: %s %s" % (rules, key))
     for rules in ("2014", "2024"):
@@ -626,6 +740,8 @@ if __name__ == "__main__":
         build(sys.argv[2], sys.argv[3])
     elif sys.argv[1:2] == ["fix"]:
         fix_only(sys.argv[2])
+    elif sys.argv[1:2] == ["heads"]:
+        sys.exit(1 if heads(sys.argv[2], sys.argv[3:5]) else 0)
     elif sys.argv[1:2] == ["classes"]:
         classes_only(sys.argv[2])
     else:
