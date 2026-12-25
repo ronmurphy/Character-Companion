@@ -582,6 +582,10 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 		var hl := K.L("Rolls with " + ADV_WORD[how] + ((": " + "; ".join(why_row)) if why_row.size() else ""), t.fb, 11, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		hl.name = "RollsWith"
 		names.add_child(hl)
+	if (am_row.get("rules", {}) as Dictionary).has("past"):
+		var pl := K.L(str(am_row.rules.past), t.fb, 11, Color("e0a03c"), HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		pl.name = "PastRange"
+		names.add_child(pl)
 	var cov_row := cover_said(int(am_row.get("cover", 0)), (am_row.get("rules", {}) as Dictionary).get("cover", {}), am_row.get("cover_dm", false) == true)
 	if cov_row != "" and (under or int(am_row.get("cover", 0)) > 0):  # why, in the turn list; on its card the box above says why
 		var cvl := K.L(cov_row if under else Cover.chip_words(int(am_row.get("cover", 0))), t.fb, 11, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
@@ -1350,6 +1354,37 @@ static func charge_rider(st: Dictionary, a: Dictionary) -> Dictionary:
 			return s
 	return {}
 
+# 2014's Martial Advantage (hobgoblin) and Sneak Attack (spy, assassin), as a charge is: extra dice once a turn, of the
+# attack's own kind, when its words hold now. {} when they don't, or this turn's went with an earlier hit.
+static func trait_rider(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Dictionary, mode: int) -> Dictionary:
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	if net == null or not str(a.get("desc", "")).contains("Weapon Attack") or (a.get("dmg", []) as Array).is_empty() \
+			or (net.in_fight() and str(state.get("once", "")) == net._turn_key()):
+		return {}
+	for n in ["Martial Advantage", "Sneak Attack (1/Turn)"]:
+		var m := RegEx.create_from_string("extra \\d+ \\((\\d+d\\d+)\\) damage").search(_trait(st, n))
+		if m == null:
+			continue
+		var i: int = mv._token_index(str(tk.get("target", "")))
+		var ally := _ally_by(mv, net, tk, mv._tokens()[i]) if i >= 0 else ""
+		var sneak: bool = n.begins_with("Sneak")
+		var why := "advantage" if sneak and mode == 1 else ("%s is next to %s" % [ally, str(mv._tokens()[i].get("name", "it"))] if ally != "" and (mode >= 0 or not sneak) else "")
+		if why != "":
+			return {"do": "extra", "dice": m.get_string(1), "type": str(a.dmg[0].get("type", "")), "name": n.get_slice(" (", 0), "why": why}
+	return {}
+
+# An ally of tk within 5 ft of tgt, "that isn't incapacitated": its name, "" for none.
+static func _ally_by(mv, net, tk: Dictionary, tgt: Dictionary) -> String:
+	var side := _side(mv, tk)
+	var bench: Dictionary = mv._bench()
+	var toks: Array = mv._tokens()
+	for i in toks.size():
+		var x: Dictionary = toks[i]
+		if side != "none" and not is_same(x, tk) and not is_same(x, tgt) and not bench.has(i) and side == _side(mv, x) and int(x.get("hp", x.get("hp_max", 1))) > 0 and not _down(mv, net, x) and gap(x, tgt, mv) <= 1 \
+				and not _fight_conds(net, str(x.get("id", ""))).any(func(n): return n in Play.INCAPACITATING):
+			return str(x.get("name", "an ally"))
+	return ""
+
 # "moved 30 ft straight" when its trail since its last attack was a charge at its target: at least
 # the rider's feet, straight (no more squares walked than the line takes, every square near it),
 # ending nearer the target by about as much; the target no bigger than the rider says (a player:
@@ -1393,13 +1428,24 @@ static func charge_read(mv, tk: Dictionary, s: Dictionary) -> String:
 static func _charge_after(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Dictionary, die := 0) -> void:
 	state.erase("charge")
 	var s := charge_rider(st, a)
+	var auto := charge_read(mv, tk, s) if not s.is_empty() else ""
+	if s.is_empty():
+		s = trait_rider(mv, tk, st, a, state, int(state.get("mode", 0)))
+		auto = str(s.get("why", ""))
 	var send: Dictionary = state.get("send", {})
 	if not s.is_empty() and not send.is_empty() and not send.get("miss", false):
-		state["charge"] = {"s": s, "on": false, "auto": charge_read(mv, tk, s), "die": die}
+		state["charge"] = {"s": s, "on": false, "auto": auto, "die": die}
 		if str(state.charge.auto) != "":
 			_charge_set(state, true)
+			_once_put(mv, state)
 	if a.has("hit") or a.has("dmg"):
 		mv.trail_reset(tk)
+
+# A trait's once a turn: used while its dice are in a hit, free again when the DM takes them off or calls a miss.
+static func _once_put(mv, state: Dictionary) -> void:
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	if net != null and net.in_fight() and (state.get("charge", {}) as Dictionary).get("s", {}).has("name"):
+		state["once"] = net._turn_key() if state.charge.on and str(state.get("send", {}).get("dm_call", "")) != "miss" else ""
 
 # The charge on or off: its dice rolled (twice as many on a critical hit), the damage to send changed
 # by it, its condition sent with the hit.
@@ -1432,14 +1478,14 @@ static func _charge_set(state: Dictionary, on: bool) -> void:
 		if str(s.get("cond", "")) != "":
 			send["cond"] = str(s.cond)
 		if send.get("rolls") is Array:
-			send.rolls.append(CombatLog.roll("charge", c.text, "", false, true))
+			send.rolls.append(CombatLog.roll(str(s.get("name", "charge")), c.text, "", false, true))
 	else:
 		send.dmg = maxi(0, int(send.dmg) - int(c.get("delta", 0)))
 		send.type = str(c.get("type_was", send.get("type", "")))
 		send["by"] = c.get("by_was", {})
 		send.erase("cond")
 		if send.get("rolls") is Array:
-			send.rolls = (send.rolls as Array).filter(func(x): return not (x is Dictionary and str(x.get("t", "")).begins_with("charge ")))
+			send.rolls = (send.rolls as Array).filter(func(x): return not (x is Dictionary and str(x.get("t", "")).begins_with(str(s.get("name", "charge")) + " ")))
 	c.on = on
 
 # Under the roll: the charge's dice and the condition, and its chip (× takes it off; + puts it on).
@@ -1453,7 +1499,7 @@ static func _charge_rows(mv, state: Dictionary) -> Control:
 	var who := str(state.get("target", ""))
 	var v := K.VB(4)
 	if c.on:
-		var said := "Charge%s: %s" % [" (in place of the first damage)" if str(s.do) == "instead" else "", str(c.get("text", ""))]
+		var said := "%s%s: %s" % [str(s.get("name", "Charge")), " (in place of the first damage)" if str(s.do) == "instead" else "", str(c.get("text", ""))]
 		v.add_child(K.L(said, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		v.add_child(K.L("Total %d" % int(send.dmg), t.fb, 15, t.text))
 		if str(s.get("cond", "")) != "":
@@ -1462,16 +1508,20 @@ static func _charge_rows(mv, state: Dictionary) -> Control:
 		return v if v.get_child_count() else null  # sent: what it was, nothing to change now
 	var words := ""
 	var col: Color = t.accent
-	if c.on:
+	if s.has("name"):  # a trait's
+		words = "%s: %s  ×" % [s.name, s.why] if c.on else "+ %s: %s %s" % [s.name, s.dice, s.type]
+		col = t.success if c.on else t.accent
+	elif c.on:
 		words = ("It charged: %s  ×" % str(c.auto)) if str(c.auto) != "" else "Charged  ×"
 		col = t.success
 	else:
 		words = "+ Charged: %s %s%s" % [str(s.get("dice", "")), str(s.get("type", "")), (", " + str(s.cond)) if str(s.get("cond", "")) != "" else ""]
 	var chip: Control = mv._chip(K.L(words, t.fb, 12, col), func():
 		_charge_set(state, not c.on)
+		_once_put(mv, state)
 		mv._show_token_bar())
 	chip.name = "Charge"
-	chip.tooltip_text = "Takes the charge off again" if c.on else "It moved %d+ ft straight at %s just before the hit" % [int(s.get("ft", 20)), who if who != "" else "the target"]
+	chip.tooltip_text = "Once a turn: %s" % s.why if s.has("name") else "Takes the charge off again" if c.on else "It moved %d+ ft straight at %s just before the hit" % [int(s.get("ft", 20)), who if who != "" else "the target"]
 	v.add_child(K.HB(0, [chip, K.expand(K.gap(0))]))
 	return v
 
@@ -1874,6 +1924,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		var am := adv_for(mv, tk, st, a, state) if not tk.is_empty() else {"mode": 0}
 		ti = _ac_for(ti, am)
 		mode = int(am.mode)
+		state["mode"] = mode
 		_roll_used(mv, tk, am)
 		var d1 := randi_range(1, 20)
 		var d2 := randi_range(1, 20)
@@ -2040,6 +2091,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		var miss: bool = str(send.get("dm_call", "miss" if rolled_miss else "hit")) == "miss"
 		col.add_child(switch(t, [["Miss", t.danger, "missed"], ["Hit", t.success, "concentration"]], 0 if miss else 1, func(i: int):
 			send["dm_call"] = "miss" if i == 0 else "hit"
+			_once_put(mv, state)
 			if i == 0:
 				miss_line(mv, tk, state, str(send.attack), send.get("rolls", []))
 			state.erase("fx_later")
@@ -2363,9 +2415,22 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	for x in st.get("traits", []):
 		if x is Dictionary and str(x.get("name", "")) in ["Bloodied Fury", "Bloodied Frenzy"] and _bloodied(tk, st) and not (ranged and str(x.get("desc", "")).contains("melee")):
 			ex.adv_more.append("%s: it's Bloodied" % str(x.name))
+	# Blood Frenzy (2014: melee), and 2024's sharks and piranhas in the attack itself: a target that's hurt.
+	var hurt := _target_hp(mv, tk, {"target_dev": dev, "target": who})
+	if hurt[0] < hurt[1] and ((has.call("Blood Frenzy") and (not ranged or not _trait(st, "Blood Frenzy").contains("melee"))) or desc.replace("’", "'").contains("if the target doesn't have all its Hit Points")):
+		ex.adv_more.append("%s is hurt%s" % [who, " (Blood Frenzy)" if has.call("Blood Frenzy") else ""])
+	# 2014's Reckless, on this turn (move_line's chip): "advantage on all melee weapon attack rolls during that turn".
+	if not ranged and desc.contains("Weapon Attack") and mv.is_turn_of(tk) and "Reckless" in _fight_conds(net, str(tk.get("id", ""))):
+		ex.adv_more.append("Reckless")
+	var captain: String = load("res://core/save_edge.gd").authority_by(net, tk) if net != null else ""
+	if captain != "":
+		ex.adv_more.append("Aura of Authority (%s)" % captain)
+	if Monsters.blurred(tgt, tc):
+		ex.dis_more.append("%s is blurred" % who)
 	var bench: Dictionary = mv._bench()
-	var pack: bool = has.call("Pack Tactics")  # "the ally isn't incapacitated" (both years)
-	var side := _side(mv, tk)
+	var ally := _ally_by(mv, net, tk, tgt) if has.call("Pack Tactics") and ex.adv_more.is_empty() else ""  # (both years)
+	if ally != "":
+		ex.adv_more.append("Pack Tactics: %s is next to %s" % [ally, who])
 	# "a hostile creature who can see you and who isn't incapacitated" (SRD 5.1 and 5.2): not a stunned or blinded one,
 	# not while it's invisible.
 	var hid: bool = "Invisible" in _fight_conds(net, str(tk.get("id", "")))
@@ -2378,11 +2443,6 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		if player and ranged and not ex.foe_near and gap(tk, x, mv) <= 1 and not _down(mv, net, x) and not unseen_by.call(_fight_conds(net, str(x.get("id", "")))) \
 				and not TargetPick.walled(Walls.of(mv.current()), tk, x):
 			ex.foe_near = true  # a ranged attack with a player next to it (the target too), one who isn't down
-		if is_same(x, tgt):
-			continue
-		if pack and side != "none" and side == _side(mv, x) and int(x.get("hp", x.get("hp_max", 1))) > 0 and not _down(mv, net, x) and gap(x, tgt, mv) <= 1 and ex.adv_more.is_empty() \
-				and not _fight_conds(net, str(x.get("id", ""))).any(func(n): return n in Play.INCAPACITATING):
-			ex.adv_more.append("Pack Tactics: %s is next to %s" % [str(x.get("name", "an ally")), who])
 	# The target's worn items (core/item_rules.gd against_you): a Cloak of Displacement's
 	# disadvantage, an Arrow-Catching Shield's +2 AC against ranged attacks, Adamantine armour.
 	var worn: Dictionary = ItemRules.against_you(sh, ranged, tc, who, desc.contains("Spell Attack")) if not sh.is_empty() else {"dis": [], "ac": 0, "no_crit": ""}
@@ -2428,6 +2488,10 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	r["who"] = who
 	r["far"] = far
 	r["ranged"] = ranged
+	# One range alone ("range 120 ft."): nothing past it can be attacked. A word on the row, the roll is the DM's.
+	var one := RegEx.create_from_string("range (\\d+) ft").search(desc)
+	if ranged and one != null and far * MP.feet(mv.current()) > int(one.get_string(1)):
+		r["past"] = "%s is %d ft away: past its range of %s ft" % [who, far * MP.feet(mv.current()), one.get_string(1)]
 	r["conds"] = tc
 	return r
 
@@ -2444,6 +2508,26 @@ static func _side(mv, x: Dictionary) -> String:
 # The one it aims at (e: its entry in the fight) is Grappled by this very monster.
 static func _holds_it(net, tk: Dictionary, e: Dictionary) -> bool:
 	return net != null and not e.is_empty() and str(load("res://core/reminders.gd").grip(net, e).get("by_id", "")) == str(tk.get("id", "-"))
+
+# A trait's words, "" without it.
+static func _trait(st: Dictionary, n: String) -> String:
+	for x in st.get("traits", []):
+		if x is Dictionary and str(x.get("name", "")) == n:
+			return str(x.get("desc", ""))
+	return ""
+
+# Sunlight Sensitivity and its kin: the map doesn't say whether its daylight is the sun's, so it's a word by the DM's
+# switch, and none on a map the DM made dim or dark.
+static func sun_word(mv, st: Dictionary) -> String:
+	if Walls.place(mv.current()) != "day":
+		return ""
+	for x in st.get("traits", []):
+		var d := str(x.get("desc", "")).to_lower() if x is Dictionary else ""
+		if d.contains("in sunlight") and d.contains("disadvantage on") and d.contains("attack rolls") or d.contains("in sunlight") and d.contains("d20 tests"):
+			return "In sunlight, its attacks have disadvantage (%s): your tap." % str(x.name)
+		if d.contains("while in bright light") and d.contains("disadvantage on attack rolls"):
+			return "In bright light, its attacks have disadvantage (%s): your tap." % str(x.name)
+	return ""
 
 # At half its hit points or fewer.
 static func _bloodied(tk: Dictionary, st: Dictionary) -> bool:
@@ -2633,7 +2717,14 @@ static func _adv_box(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dic
 			mv._show_token_bar())
 		back.mouse_filter = Control.MOUSE_FILTER_STOP
 		v.add_child(back)
+	var sun := sun_word(mv, st)
+	if sun != "":
+		var sl := K.L(sun, t.fb, 12, t.accent if any else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		sl.name = "SunWord"
+		v.add_child(sl)
 	if not any and dm == NO_PICK:
+		if sun != "":
+			return v
 		v.remove_child(chips)
 		v.free()
 		return chips  # nothing to say: only the switch, plain
@@ -2931,6 +3022,7 @@ static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 		var no := K.L("%s: it can't move" % held, t.fb, 12, t.accent)
 		no.name = "CantMove"
 		fl.add_child(K.center_v(no))
+		_stance(mv, tk, fl, "Reckless", redraw)
 		return fl
 	var left: int = mv.squares_left(tk)
 	var spare: int = mv.spare_squares(tk)
@@ -2980,7 +3072,25 @@ static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 	dg.tooltip_text = "No opportunity attacks against it this turn" if not dis else "Take the Disengage back"
 	fl.add_child(dash)
 	fl.add_child(dg)
+	_stance(mv, tk, fl, "Dodging", redraw)
+	_stance(mv, tk, fl, "Reckless", redraw)
 	return fl
+
+# A chip that lasts till its next turn starts (core/fight.gd _begins). Dodge: attacks on it have disadvantage and its
+# DEX saves advantage (core/attack_mode.gd, core/save_edge.gd). 2014's Reckless, for one with the trait: its melee
+# attacks this turn, and every attack on it.
+static func _stance(mv, tk: Dictionary, fl: Control, n: String, redraw: Callable) -> void:
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	if net == null or (n == "Reckless" and not Monsters.has_trait(Monsters.of(tk), "Reckless")):
+		return
+	var on: bool = n in _fight_conds(net, str(tk.get("id", "")))
+	var word := "Dodge" if n == "Dodging" else n
+	var c: Control = mv._chip(K.L((n + " ✓") if on else word, mv.t.fb, 12, mv.t.bg.fill2 if on else mv.t.accent), func():
+		net.fight_op({"op": "cond", "id": str(tk.get("id", "")), "n": n, "on": not on, "left": -1})
+		redraw.call(), on)
+	c.name = word
+	c.tooltip_text = "Take it back" if on else ("Attacks on it have disadvantage and its DEX saves advantage, until its next turn" if n == "Dodging" else "Advantage on its melee attacks this turn; attacks on it have advantage until its next turn")
+	fl.add_child(c)
 
 # After its roll, on its turn, on its card: "Missed." and Drag it while it has movement left (the
 # user, 2026-12-07, "move or end?": the card closes so the DM can drag it; Next › ends the turn).
@@ -3075,12 +3185,15 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 	# A charge (the 2024 boar's Gore): a box for its die too, used if it charged (_charge_set); left
 	# empty, the app rolls it.
 	var ch := charge_rider(st, a)
+	if ch.is_empty():
+		state["mode"] = int(am.mode)
+		ch = trait_rider(mv, tk, st, a, state, int(am.mode))
 	var ch_box: LineEdit = null
 	if not ch.is_empty() and split(str(ch.get("dice", "")))[0] > 0:
 		var csp := split(str(ch.dice))
 		ch_box = box.call("%dd%d" % [csp[0], csp[1]])
 		ch_box.name = "ChargeDie"
-		v.add_child(K.HB(8, [K.center_v(K.L("%dd%d if it charged" % [csp[0], csp[1]], t.fb, 14, t.text)), ch_box]))
+		v.add_child(K.HB(8, [K.center_v(K.L(("%dd%d (" + str(ch.name) + ")" if ch.has("name") else "%dd%d if it charged") % [csp[0], csp[1]], t.fb, 14, t.text)), ch_box]))
 	v.add_child(crit_hint)
 	# Done: the typed roll becomes the result, with Send for a player (the same as Roll).
 	v.add_child(K.HB(0, [mv._chip(K.L("Done ›", t.fb, 13, t.bg.fill2), func():

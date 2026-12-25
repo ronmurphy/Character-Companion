@@ -1432,12 +1432,30 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 		map_changed.emit()
 		if bare:
 			conc_hurt(id, n)
+			if averse_to(M.of(tk), type):
+				averse(id, true)
 		return {"name": str(tk.get("name", "")), "art": str(tk.get("art", "")), "was": was, "hp": int(tk.hp), "hp_max": mx, "fort": str(fort.get("fort", ""))}
 	return {}
 
 # An NPC the DM made friendly: no "hostile creature", no "enemy" (Dark One's Blessing).
 func _friend(tk: Dictionary) -> bool:
-	return str(tk.get("npc", "")) != "" and str(load("res://core/map_prep.gd").npc(host_rec(), str(tk.npc)).get("mood", "")) == "friendly"
+	return mood_of(tk) == "friendly"
+
+# A monster is hostile, an NPC as the DM made them.
+func mood_of(tk: Dictionary) -> String:
+	return str(load("res://core/map_prep.gd").npc(host_rec(), str(tk.npc)).get("mood", "hostile")) if str(tk.get("npc", "")) != "" else "hostile"
+
+# A flesh golem's Aversion to Fire (both years): "If the golem takes fire damage, it has disadvantage on attack rolls
+# and ability checks until the end of its next turn." On its fight entry, for the DM (core/attack_mode.gd reads it).
+const AVERSE := "Aversion to Fire"
+
+func averse(id: String, on: bool, uid := "") -> void:
+	if in_fight() and not Fight.entry(fight, id).is_empty():
+		fight_op({"op": "cond", "id": id, "n": AVERSE, "on": on, "left": (2 if str(fight.get("cur", "")) == id else 1) if on else -1, "secret": true, "uid": uid})
+
+# (2014 calls it "Aversion of Fire".)
+static func averse_to(st: Dictionary, type: String) -> bool:
+	return type.to_lower().contains("fire") and ["Aversion of Fire", AVERSE].any(func(n): return load("res://core/monsters.gd").has_trait(st, n))
 
 # The DM sets a monster's own counts on the table's map (lr: Legendary Resistance used today; lair:
 # in its lair), for every device. 0 and false are kept as such here, so a guest DM's change is sent.

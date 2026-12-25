@@ -905,6 +905,10 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 	s.applied = want
 	s.pick = k
 	_conc(tree, t, net, s, holder, tk)
+	var burns: bool = want > 0 and net.averse_to(Monsters.of(tk), str(s.type))
+	if burns != (s.get("averse", false) == true):
+		s["averse"] = burns
+		net.averse(str(s.id), burns, str(s.log_id))
 	_cond_apply(net, s, s.options[k].get("on", false) == true and s.kind in ["save", "roll", "pool"] and not s.options[k].get("undo", false))
 	_mast_apply(tree, t, net, s, holder)
 	_dm_log(net, s)

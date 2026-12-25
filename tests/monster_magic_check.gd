@@ -7,7 +7,7 @@ extends "res://tests/mastery_check.gd"
 const Play := preload("res://core/play.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 48
+const ALL_OF_THEM := 105
 
 var net
 var mv
@@ -20,7 +20,11 @@ func _run() -> void:
 	out = args[0] if args.size() else "/tmp"
 	await _table()
 	await _concentration()
+	await _edges()
+	await _extra()
 	mv.queue_free()
+	await _frames()
+	await _player_side()
 	net.fight = {}
 	net.role = ""
 	await _frames()
@@ -249,4 +253,227 @@ func _pops(tu) -> void:
 	ok("…sent with it", net._mconc_ask.size() == 1, net._mconc_ask)
 	net._mconc_ask.clear()
 	tu.queue_free()
+	await _frames()
+
+# ---------- 2. advantage and disadvantage by itself; 5. Dodge ----------
+
+func why(a: Dictionary, side := "adv") -> Array:
+	return DmCard.adv_rules(mv, gob, Monsters.of(gob), a).get(side, [])
+
+func chips(tk: Dictionary) -> Control:
+	return DmCard.move_line(mv, tk)
+
+func _edges() -> void:
+	net.combat_log = []
+	net.fight = fight3()
+	net.fight.cur = "g1"
+	mv._sync_turn()
+	for x in [["hunter-shark", "2014", "Bite"], ["sahuagin", "2014", "Bite"], ["sahuagin-warrior", "2024", "Claw"], ["piranha", "2024", "Bite"]]:
+		be(x[0], x[1])
+		net.sheets["dev1"].state = {}
+		ok("%s %s: a target at full hit points, nothing" % [x[1], x[0]], why(act(x[0], x[1], x[2])).is_empty(), why(act(x[0], x[1], x[2])))
+		net.sheets["dev1"].state = {"damage": 3}
+		ok("…a hurt one: advantage", has_word(why(act(x[0], x[1], x[2])), "Eri is hurt"), [why(act(x[0], x[1], x[2])), Rules.compute(net.sheets.dev1).hitPoints])
+	be("sahuagin")
+	eri["c"] = 13
+	ok("2014's Blood Frenzy is for melee: not its thrown spear", why(act("sahuagin", "2014", "Spear")).is_empty(), why(act("sahuagin", "2014", "Spear")))
+	eri["c"] = 10
+	net.sheets["dev1"].state = {}
+
+	# Reckless: its chip, its turn, attacks on it.
+	be("goblin")
+	ok("a goblin has no Reckless", chips(gob).find_child("Reckless", true, false) == null)
+	be("berserker")
+	var axe := act("berserker", "2014", "Greataxe")
+	ok("a berserker's axe, plain", why(axe).is_empty())
+	tap(chips(gob).find_child("Reckless", true, false))
+	ok("Reckless: advantage", why(axe) == ["Reckless"], why(axe))
+	var on_it := func() -> Dictionary: return load("res://core/attack_mode.gd").mode([], Fight.entry(net.fight, "g1").conds, 1, false, "Vex")
+	ok("…and attacks on it", on_it.call().mode == 1 and has_word(on_it.call().adv, "attacks recklessly"), on_it.call())
+	Fight.set_cond(net.fight, "g1", "Grappled", true)
+	ok("…its chip while it's held too, Dodge isn't", chips(gob).find_child("Reckless", true, false) != null and chips(gob).find_child("Dodge", true, false) == null)
+	Fight.set_cond(net.fight, "g1", "Grappled", false)
+	net.fight_op({"op": "next"})
+	mv._sync_turn()
+	ok("…off its turn only theirs", why(axe).is_empty() and on_it.call().mode == 1, why(axe))
+	while str(net.fight.cur) != "g1":
+		net.fight_op({"op": "next"})
+	mv._sync_turn()
+	ok("…over as its next turn starts", on_it.call().mode == 0)
+
+	# Dodge.
+	tap(chips(gob).find_child("Dodge", true, false))
+	ok("Dodge: attacks on it at disadvantage", on_it.call().mode == -1, on_it.call())
+	var dex := func() -> Dictionary: return load("res://core/save_edge.gd").at(net, gob, "dex")
+	ok("…its DEX saves at advantage", dex.call().mode == 1, dex.call())
+	Fight.set_cond(net.fight, "g1", "Grappled", true)
+	ok("…not at Speed 0", on_it.call().mode == 0 and dex.call().mode == 0)
+	Fight.set_cond(net.fight, "g1", "Grappled", false)
+	tap(chips(gob).find_child("Dodge", true, false))
+	ok("…a tap takes it back", on_it.call().mode == 0)
+	tap(chips(gob).find_child("Dodge", true, false))
+	net.fight_op({"op": "next"})
+	ok("…it lasts through Eri's turn", on_it.call().mode == -1)
+	while str(net.fight.cur) != "g1":
+		net.fight_op({"op": "next"})
+	mv._sync_turn()
+	ok("…to its next", on_it.call().mode == 0)
+
+	# Sunlight: a word, on a map that's bright.
+	var box := func() -> Array:
+		var b: Control = DmCard._adv_box(mv, gob, Monsters.of(gob), DmCard._acts(Monsters.of(gob)), DmCard._state(mv, gob))
+		var w := words(b)
+		b.free()
+		return w
+	for x in [["kobold", "2014", "In sunlight"], ["shadow", "2024", "In sunlight"], ["cloaker", "2024", "In bright light"]]:
+		be(x[0], x[1])
+		ok("%s %s: a word by the switch" % [x[1], x[0]], has_word(box.call(), x[2]), box.call())
+	net.ch.maps[0]["light"] = "dark"
+	ok("…none on a dark map", not has_word(box.call(), "light"), box.call())
+	net.ch.maps[0].erase("light")
+	be("wolf")
+	ok("…nor a wolf", not has_word(box.call(), "light"), box.call())
+
+	# Aura of Authority, attacks and saves.
+	be("hobgoblin-warrior", "2024")
+	pal.merge({"art": "hobgoblin-captain", "ed": "2024", "hp": 58, "hp_max": 58, "c": 13}, true)
+	var sword := act("hobgoblin-warrior", "2024", "Longsword")
+	ok("a captain within 10 ft: advantage", has_word(why(sword), "Aura of Authority (Grik)"), why(sword))
+	ok("…saves too", has_word(dex.call().adv, "Aura of Authority"), dex.call())
+	pal["c"] = 14
+	ok("…not at 15 ft", why(sword).is_empty() and dex.call().adv.is_empty(), why(sword))
+	pal["c"] = 13
+	Fight.set_cond(net.fight, "g2", "Stunned", true)
+	ok("…nor from a Stunned one", why(sword).is_empty())
+	Fight.set_cond(net.fight, "g2", "Stunned", false)
+	be("hobgoblin-captain", "2024")
+	pal["c"] = 30
+	ok("…itself too", has_word(why(act("hobgoblin-captain", "2024", "Greatsword")), "Aura of Authority (Vex)"), why(act("hobgoblin-captain", "2024", "Greatsword")))
+
+	# Aversion to Fire, till the end of its next turn; the DM's to know.
+	be("flesh-golem", "2014", 93)
+	var slam := act("flesh-golem", "2014", "Slam")
+	HitCard.player_attack(self, Themes.get_theme("obsidian"), {"who": "Eri", "attack": "Fire Bolt", "to": "Vex", "to_id": "g1", "dmg": 9, "type": "fire", "spell": true, "ed": "2014", "dev": "dev1", "roll": 40}, net, 15)
+	await _frames()
+	ok("fire on a flesh golem: its attacks at disadvantage", has_word(why(slam, "dis"), "Aversion to Fire"), why(slam, "dis"))
+	ok("…its checks too", load("res://core/checks.gd").monster_bad(Fight.entry(net.fight, "g1").conds).size() == 1)
+	ok("…said to the DM only", Fight._cond_of(Fight.entry(net.fight, "g1"), "Aversion to Fire").get("sec", false) and not net.combat_log.any(func(e): return str(e.get("text", "")).contains("Aversion") and not e.get("dm_only", false)), net.combat_log)
+	tap(_up(_label("It misses")))
+	await _frames()
+	ok("…\"It misses\": gone", why(slam, "dis").is_empty(), why(slam, "dis"))
+	wipe(root.get_node_or_null("HitCards/Box"))
+	net.hurt_token("g1", 5, "Hellish Rebuke", "fire")
+	net.fight_op({"op": "next"})
+	ok("on its own turn: the next one's end is a round away", has_word(why(slam, "dis"), "Aversion"))
+	while str(net.fight.cur) != "g1":
+		net.fight_op({"op": "next"})
+	mv._sync_turn()
+	ok("…it counts all that turn", has_word(why(slam, "dis"), "Aversion"))
+	net.fight_op({"op": "next"})
+	ok("…and no longer", why(slam, "dis").is_empty(), why(slam, "dis"))
+	while str(net.fight.cur) != "g1":
+		net.fight_op({"op": "next"})
+	mv._sync_turn()
+
+	# Blurred Form, for a monster's attack and a player's.
+	pal.merge({"art": "steam-mephit", "ed": "2024", "c": 12}, true)
+	gob["target"] = "g2"
+	be("wolf", "2024")
+	ok("a steam mephit is blurred", has_word(why(act("wolf", "2024", "Bite"), "dis"), "is blurred"), why(act("wolf", "2024", "Bite"), "dis"))
+	ok("…not Incapacitated", not Monsters.blurred(pal, ["Stunned"]) and Monsters.blurred(pal, ["Prone"]) and not Monsters.blurred(pal.merged({"ed": "2014"}, true), []))
+	gob["target"] = "eri"
+	pal.merge({"art": "goblin", "ed": "2014", "hp": 7, "hp_max": 7, "c": 15}, true)
+
+# ---------- 3. extra dice once a turn; a single range ----------
+
+# Rolled till it hits (Eri's AC is known): the state after.
+func hits(a: Dictionary) -> Dictionary:
+	var state := DmCard._state(mv, gob)
+	for i in 200:
+		var once := str(state.get("once", ""))
+		state.lines = DmCard._roll(Monsters.of(gob), a, mv, state, gob)
+		DmCard._charge_after(mv, gob, Monsters.of(gob), a, state)
+		if not state.get("send", {}).get("miss", true):
+			return state
+		ok("a miss uses nothing", str(state.get("once", "")) == once) if str(state.get("once", "")) != once else null
+	return state
+
+func charge_row(state: Dictionary) -> Control:
+	return DmCard._charge_rows(mv, state)
+
+func _extra() -> void:
+	mv.card_state.clear()
+	be("hobgoblin")
+	pal["c"] = 9
+	var sword := act("hobgoblin", "2014", "Longsword")
+	var state := hits(sword)
+	var row := charge_row(state)
+	ok("Martial Advantage, an ally beside Eri: its 2d6 in the hit", state.get("charge", {}).get("on", false) and has_word(words(row), "Martial Advantage: Grik is next to Eri") and int(state.send.dmg) == int(state.first_dmg) + int(state.charge.delta), [state.get("charge"), words(row)])
+	ok("…slashing, as the sword", str(state.send.type) == "slashing" and state.send.by == {"slashing": int(state.send.dmg)}, state.send)
+	row.free()
+	state = hits(sword)
+	ok("…once a turn", not state.has("charge"), state.get("charge"))
+	net.fight.round = 5
+	state = hits(sword)
+	row = charge_row(state)
+	tap(row.find_child("Charge", true, false))
+	ok("…the next turn again; × takes it off", not state.charge.on and int(state.send.dmg) == int(state.first_dmg), state.charge)
+	row.free()
+	state = hits(sword)
+	ok("…and it's there for the next hit", state.has("charge") and state.charge.on)
+	net.fight.round = 6
+	Fight.set_cond(net.fight, "g2", "Stunned", true)
+	ok("…not with a Stunned ally", not hits(sword).has("charge"))
+	Fight.set_cond(net.fight, "g2", "Stunned", false)
+	pal["c"] = 15
+	ok("…nor nobody near", not hits(sword).has("charge"))
+
+	be("spy")
+	sword = act("spy", "2014", "Shortsword")
+	ok("a spy's Sneak Attack: nobody near, no advantage: none", not hits(sword).has("charge"))
+	Fight.set_cond(net.fight, "eri", "Restrained", true)
+	state = hits(sword)
+	ok("…with advantage: 2d6", state.get("charge", {}).get("on", false) and str(state.charge.s.dice) == "2d6" and str(state.charge.auto) == "advantage", state.get("charge"))
+	net.fight.round = 7
+	Fight.set_cond(net.fight, "eri", "Restrained", false)
+	Fight.set_cond(net.fight, "g1", "Poisoned", true)
+	pal["c"] = 9
+	ok("…not at disadvantage, an ally or no", not hits(sword).has("charge"))
+	Fight.set_cond(net.fight, "g1", "Poisoned", false)
+	var typed: Control = DmCard._typed(mv, Monsters.of(gob), sword, DmCard._state(mv, gob), gob)
+	ok("the DM's own dice: a box for them", has_word(words(typed), "2d6 (Sneak Attack)"), words(typed))
+	typed.free()
+	pal["c"] = 15
+
+	# A single range.
+	be("mage", "2024")
+	gob["c"] = 0
+	eri["c"] = 25
+	var burst := act("mage", "2024", "Arcane Burst")
+	ok("a mage's 120 ft, Eri at 125: a word", str(DmCard.adv_rules(mv, gob, Monsters.of(gob), burst).get("past", "")) == "Eri is 125 ft away: past its range of 120 ft", DmCard.adv_rules(mv, gob, Monsters.of(gob), burst))
+	var r: Control = DmCard._attack_row(mv, gob, Monsters.of(gob), burst, 0, DmCard._state(mv, gob))
+	ok("…on its row", has_word(words(r), "past its range of 120 ft"), words(r))
+	r.free()
+	eri["c"] = 24
+	ok("…none at 120", not DmCard.adv_rules(mv, gob, Monsters.of(gob), burst).has("past"))
+	gob["c"] = 11
+	eri["c"] = 10
+	await _frames()
+
+# A player's own roll at a blurred mephit (ui/sheet.gd _target_fx): the player's device, the same map.
+func _player_side() -> void:
+	var c := hero("Fighter", 5, [weapon("Longsword", "1d8", "Slashing")], "2024")
+	c["maps"] = [{"map": out.path_join("mm.png"), "table": true, "grid": {"across": 40, "down": 40}, "tokens": [{"id": "eri", "name": "Eri", "me": true, "target": "g1", "c": 10, "r": 10}, {"id": "g1", "name": "Puff", "art": "steam-mephit", "ed": "2024", "c": 11, "r": 10}]}]
+	net.ch = c
+	net.fight = fight3()
+	net.fight.cur = "eri"
+	net.fight.list[0].dev = Net.device_id()
+	var sh = load("res://ui/sheet.gd").new().setup(c)
+	root.add_child(sh)
+	await _frames()
+	var a := atk(c, "Longsword").merged({"opp": true})
+	ok("a player's roll at a steam mephit: disadvantage", sh._target_fx(a).get("dis", []) == ["Puff is blurred"], sh._target_fx(a))
+	Fight.set_cond(net.fight, "g1", "Incapacitated", true)
+	ok("…not while it's Incapacitated", sh._target_fx(a).get("dis", []).is_empty(), sh._target_fx(a))
+	sh.queue_free()
 	await _frames()

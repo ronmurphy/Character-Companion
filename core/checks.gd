@@ -296,10 +296,11 @@ static func roll_monster(tk: Dictionary, c: Dictionary, dc_n: int, d20 := -1, co
 		d = dice.min()
 	return {"d": d, "dice": dice, "bonus": b, "total": d + b, "dc": dc_n, "ok": d + b >= dc_n}
 
-# What gives a creature disadvantage on ability checks: Poisoned, and Frightened (while it can see what scares it).
+# What gives a creature disadvantage on ability checks: Poisoned, and Frightened (while it can see what scares it);
+# a flesh golem that took fire damage.
 # Both years.
 static func monster_bad(conds: Array) -> Array:
-	return load("res://core/attack_mode.gd").names(conds).filter(func(n): return n in ["Poisoned", "Frightened"]).map(func(n): return str(n).to_lower())
+	return load("res://core/attack_mode.gd").names(conds).filter(func(n): return n in ["Poisoned", "Frightened", "Aversion To Fire"]).map(func(n): return str(n).to_lower())
 
 # "12 + 4 = 16", the roll in words ("12 + 4 + 6 Tactical Mind = 22": ui/door_card.gd _again).
 static func sum_said(r: Dictionary) -> String:

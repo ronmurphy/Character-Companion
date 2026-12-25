@@ -207,7 +207,7 @@ func _run() -> void:
 	var tchips = tu._turn_box.find_child("TargetChips", true, false)
 	var mline = tu._turn_box.find_child("MoveLine", true, false)
 	ok("UI audit #2: the list's move line under the chips: 30 of 30 ft left, Dash, Disengage (no Move: Mira's in reach)",
-		mline != null and tchips != null and _labels(mline) == ["30 of 30 ft left", "Dash", "Disengage"] and mline.get_parent() == tchips.get_parent().get_parent(), _labels(mline) if mline != null else null)
+		mline != null and tchips != null and _labels(mline) == ["30 of 30 ft left", "Dash", "Disengage", "Dodge"] and mline.get_parent() == tchips.get_parent().get_parent(), _labels(mline) if mline != null else null)
 	ok("UI audit #1 + #2: the card in the list's time: no move line, no name chips, no Target: chip",
 		mv._card_node.find_child("MoveLine", true, false) == null and mv._card_node.find_child("TargetChips", true, false) == null
 		and not _labels(mv._card_node).any(func(x): return x.begins_with("Target:") or x.begins_with("Move: ")), _labels(mv._card_node))
@@ -269,7 +269,7 @@ func _run() -> void:
 	var tline = tu._turn_box.find_child("TargetLine", true, false)
 	ok("under the chips: Holt and how far", tline != null and _labels(tline).any(func(x): return x.begins_with("Holt") and x.ends_with("sq away")) and _panel_of(tline, "Move") == null, _labels(tline))
 	mline = tu._turn_box.find_child("MoveLine", true, false)
-	ok("UI audit #2: one Move, on the move line: 30 of 30 ft left, Move, Dash, Disengage", mline != null and _labels(mline) == ["30 of 30 ft left", "Move", "Dash", "Disengage"]
+	ok("UI audit #2: one Move, on the move line: 30 of 30 ft left, Move, Dash, Disengage, Dodge", mline != null and _labels(mline) == ["30 of 30 ft left", "Move", "Dash", "Disengage", "Dodge"]
 		and tu._turn_box.find_children("Move", "", true, false).size() == 1, _labels(mline) if mline != null else null)
 	ok("the Shortsword says Move first (no Roll that walks, no Move of its own), and Roll anyway", _labels(_row(tu._turn_box, "Shortsword")).any(func(x): return x.begins_with("Holt is ") and x.ends_with(" sq away: Move first"))
 		and _chip_in_row(tu._turn_box, "Shortsword", "Move") == null and _chip_in_row(tu._turn_box, "Shortsword", "Roll anyway") != null and _chip_in_row(tu._turn_box, "Shortsword", "Roll") == null,

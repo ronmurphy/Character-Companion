@@ -245,6 +245,13 @@ static func token_size(tk: Dictionary) -> String:
 		return art[art.length() - 1].to_upper()
 	return str(of(tk).get("size", "Medium"))
 
+static func has_trait(st: Dictionary, n: String) -> bool:
+	return st.get("traits") is Array and (st.traits as Array).any(func(x): return x is Dictionary and str(x.get("name", "")) == n)
+
+# 2024's steam mephit, Blurred Form: attack rolls against it have Disadvantage, unless it's Incapacitated. conds: names.
+static func blurred(tk: Dictionary, conds: Array) -> bool:
+	return has_trait(of(tk), "Blurred Form") and not conds.any(func(c): return str(c) in load("res://core/play.gd").INCAPACITATING)
+
 # How many legendary actions it gets between its turns: [3] or [3, 4] (4 in its lair). The 2024
 # data carries it (SRD 5.2: every one says 3, "4 in Lair" for those with a lair); the 2014 SRD's
 # all take 3 (their lair actions are separate). A DM's own block may say "leg_uses": [2].
