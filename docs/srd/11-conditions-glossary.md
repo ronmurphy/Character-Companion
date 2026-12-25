@@ -60,7 +60,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Dodge ends with Incapacitated or speed 0 | p. 93 | p. 181 | `core/table_net.gd dodging` | srd_fixes | right |
 | Dodge, a monster's | p. 93 | p. 181 | No chip on its card | | **missing** |
 | Help: a check; an attack within 5 ft; until your next turn | p. 93 | p. 182–183 | `core/fight.gd help_add`, `core/help_out.gd` | help, help_out | right |
-| Hide: a Stealth check; 2024 DC 15, then Invisible; what ends it | p. 93 | p. 183 | As an action it's only marked, no roll; as a bonus action Stealth is rolled for the DM to compare. No DC 15, no Invisible, nothing ends it | | **missing** |
+| Hide: a Stealth check; 2024 DC 15, then Invisible; what ends it | p. 93 | p. 183 | `core/hide.gd`, `ui/sheet.gd hide_go`; an attack, a spoken spell or being found ends it | hide | **fixed** |
 | Influence, and Friendly, Indifferent, Hostile | | p. 182–184 | An NPC's mood (`ui/npc_page.gd`); not in the Action list, no check with its DC | | **missing** |
 | Magic: a casting of a minute or more holds concentration | | p. 185 | `core/play.gd long_cast` | srd_second | right |
 | Ready: a trigger, then the reaction; a spell held by concentration | p. 93 | p. 186–187 | Off your turn one attack or one spell, with the reaction (`core/table_net.gd readied`, section 9); a readied move is locked | spellcasting | **partly** |
@@ -133,7 +133,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 
 ## What's left, the ones a table meets most often first
 
-1. **Hide, and a readied move**, as sections 8 and 9 say.
+1. **A readied move**, as section 9 says.
 2. **A player's way out of a grapple**: a check against its DC. Monsters have theirs.
 3. **A monster's concentration**: a save when it's hit; what it held ends with it.
 4. **Charmed and Frightened**: aiming at the charmer, or walking nearer the one feared, says nothing.

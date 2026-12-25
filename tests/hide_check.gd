@@ -5,11 +5,12 @@
 extends "res://tests/channel_check.gd"
 
 const Hide := preload("res://core/hide.gd")
+const Materials := preload("res://core/materials.gd")
 const MapMenu := preload("res://ui/map_menu.gd")
 const DoorCard := preload("res://ui/door_card.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
-const ALL := 83
+const ALL := 95
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -172,16 +173,32 @@ func _turn_hides() -> void:
 	ok("\"Not used after all\": not hidden", Hide.total(me) == 0)
 	net.turn = {}
 	ok("their Hide goes by it: the bonus action first, then the action", sh.hide_cost() == ["bonus", "Cunning Action"])
+	_stealth(sh, 30)
+	await sh._roll_check("Stealth check", 30, "check", "dex", {"hide": "skill"})
+	await _frames(6)
+	var by_bonus: bool = net.my_turn().bonus == true and Hide.total(me) > 30
+	tap(_name("ToastUndo"))
+	ok("the Skills tab's takes it too, and its Undo gives it back", by_bonus and not net.my_turn().bonus and Hide.total(me) == 0, net.my_turn())
 	net.my_turn().bonus = true
 	ok("…", sh.hide_cost() == ["action", ""])
+	ui._haste_list()
+	await _frames()
+	tap(_up(_label("Hide")))
+	await _frames(8)
+	ok("Haste's Hide rolls it as well, and the action stays", Hide.total(me) > 30 and net.my_turn().haste == true and not net.my_turn().action and net.my_turn().did == ["Haste: Hide"], net.my_turn())
 	ui.queue_free()
 
 func _skills_tab() -> void:
 	var net = Net.get_net(self)
 	var me := sneak("2024")
 	var sh = await _sheet_of(me)
-	await sh._roll_check("Stealth check", 30, "check", "dex", {"hide": "skill"})
-	await _frames(6)
+	var sk: Dictionary = sh.s.skills.filter(func(x): return str(x.id) == "stealth")[0]
+	sk.total = 30
+	var btn: Control = sh._skill_btn(sk)
+	root.add_child(btn)
+	tap(btn)
+	await _frames(12)
+	btn.queue_free()
 	ok("the Skills tab's Stealth, 15 or more: hidden, with the action", Hide.total(me) > 30 and net.my_turn().action == true, net.my_turn())
 	sent(net)
 	tap(_name("ToastUndo"))
@@ -229,9 +246,18 @@ func _ends() -> void:
 		await sh._cast(at.call("Minor Illusion"), 0)
 		await _frames()
 		ok("%s: a spell with no spoken part doesn't" % y, Hide.total(me) == 20)
+		sh._status_menu()
+		await _frames()
+		ok("…Status has it, with the total", _label_with("Hidden · 20") != null)
+		var dm: Dictionary = me.spells[at.call("Detect Magic")]
+		Materials.subtle = Materials.key(dm)
+		ok("…nor a Subtle one", not sh._spoke(dm) and Hide.total(me) == 20)
+		Materials.subtle = ""
 		await sh._cast(at.call("Detect Magic"), 1)
 		await _frames(6)
 		ok("%s: a spoken one does" % y, Hide.total(me) == 0)
+		sh._unspoke()
+		ok("…and a cast taken back: hidden as before", Hide.total(me) == 20 and Play.has_condition(me, "Invisible") == (y == "2024"))
 	# The DM: found, and taken back.
 	var c := sneak("2024")
 	await _sheet_of(c)
@@ -271,6 +297,18 @@ func _attacks() -> void:
 	ok("hidden from the goblin beside you: no disadvantage with the bow", sh._target_fx(atk(o, "Shortbow")).get("dis", []).is_empty(), sh._target_fx(atk(o, "Shortbow")))
 	Hide.start(o, 9)
 	ok("…but from one that notices you, yes", str(sh._target_fx(atk(o, "Shortbow")).get("dis", [])).contains("within 5 ft"))
+	# Leaving its reach: an opportunity attack only at one it can see.
+	Image.create(300, 300, false, Image.FORMAT_RGB8).save_jpg("user://t.jpg")
+	var mv = load("res://ui/map_view.gd").new().setup(o, Themes.get_theme("obsidian"))
+	root.add_child(mv)
+	await _frames(8)
+	var mine: Dictionary = mv._tokens()[0]
+	var at := Vector2i(int(mine.c), int(mine.r))
+	var leaves := func() -> Array: return mv._opp_check(mine, at, at + Vector2i(0, 8)).get("foes", []).map(func(x): return str(x.foe.id))
+	ok("leaving the reach of the goblin that notices you: it may attack", "g1" in leaves.call(), [leaves.call(), at])
+	Hide.start(o, 10)
+	ok("…not when you're hidden from it", not "g1" in leaves.call(), leaves.call())
+	mv.queue_free()
 
 func _their_menu() -> void:
 	var net = Net.get_net(self)
@@ -295,6 +333,11 @@ func _their_menu() -> void:
 	tap(_name("Menu_Stophiding"))
 	await _frames()
 	ok("Stop hiding", Hide.total(me) == 0 and mv._hid_n(mv._tokens()[0]) == 0 and not mv._invisible(mv._tokens()[0]))
+	Hide.start(me, 12)
+	var sig: String = mv._signature()
+	Hide.start(me, 13)
+	ok("the map's drawn again when it changes", mv._signature() != sig)
+	Hide.stop(me)
 	mv._tokens().append({"id": "holt", "name": "Holt", "owner": "dev2", "c": 8, "r": 8, "hid": 17})
 	ok("a friend who's hidden: faded here too, with their total", mv._invisible(mv._tokens()[-1]) and mv._hid_n(mv._tokens()[-1]) == 17)
 	mv.queue_free()
@@ -316,6 +359,9 @@ func _host_side() -> void:
 	net.sheets["dev1"] = _hid("2024", 21)
 	eri.erase("hid")
 	ok("at an older host's table the DM has it from their sheet", Hide.on_token(eri, net, {}) == 21)
+	net.found_hid("dev9", "Bandit")
+	ok("found while their phone's asleep: it waits for them", net._note_wait.get("dev9", []).map(func(x): return x.m.t) == ["found"], net._note_wait)
+	net._note_wait.clear()
 	net.peers.clear()
 
 func _dm_picks() -> void:
@@ -337,7 +383,7 @@ func _dm_picks() -> void:
 	var chips := func() -> Control: return DmCard.target_chips(mv, b, Callable())
 	var c: Control = chips.call()
 	root.add_child(c)
-	ok("who it's attacking: one it can't find is marked, and why", c.find_child("Target_Eri", true, false).get_meta("lost") == true and c.find_child("Target_Eri", true, false).tooltip_text.contains("hidden 17: it can't find them (Perception 10)"))
+	ok("who it's attacking: one it can't find is greyed, and why", c.find_child("Target_Eri", true, false).get_meta("dim") == true and c.find_child("Target_Eri", true, false).tooltip_text.contains("hidden 17: it can't find them (Perception 10)"))
 	ok("…a tap still picks them: the line says it", DmCard.target_line_text(mv, b).contains("hidden 17 · its Perception 10"), DmCard.target_line_text(mv, b))
 	ok("Search for Eri, its action", c.find_child("Search_Eri", true, false) != null and _label("its action · +0 vs 17") != null, [c.find_children("Search*", "", true, false), _label_with("its action")])
 	var a: Dictionary = st.actions[0]
@@ -345,7 +391,7 @@ func _dm_picks() -> void:
 	eri["hid"] = 10
 	ok("…not when its Perception reaches the total", int(DmCard.adv_rules(mv, b, st, a).mode) == 0, DmCard.adv_rules(mv, b, st, a))
 	var c2: Control = chips.call()
-	ok("…it's a plain face then, no Search", c2.find_child("Target_Eri", true, false).get_meta("lost") == false and c2.find_child("Search_Eri", true, false) == null)
+	ok("…it's a plain face then, no Search", c2.find_child("Target_Eri", true, false).get_meta("dim") == false and c2.find_child("Search_Eri", true, false) == null)
 	c2.free()
 	ok("…and one invisible by a spell too it still can't see", _spell_too(net) and int(DmCard.adv_rules(mv, b, st, a).mode) == -1)
 	net.sheets["dev1"] = _hid("2014", 17)
@@ -387,7 +433,6 @@ func _dm_picks() -> void:
 	MapMenu.open(mv, mv._token_pos(1, eri, {}))
 	await _frames()
 	ok("not hidden: no Found", _name("Menu_Found") == null or _name("Menu_Found").is_queued_for_deletion())
-	# An opportunity attack: only at one it can see.
 	eri["hid"] = 17
 	ok("the token faded on the DM's map too", mv._invisible(eri) and mv._hid_n(eri) == 17)
 	net.peers.clear()

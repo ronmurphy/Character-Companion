@@ -43,7 +43,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 | Dodge, for a monster | p. 93 | glossary | No button on its card | | **missing** |
 | Help | p. 93 | glossary | `core/fight.gd help_add` | help | right |
 | Ready: a trigger, then the reaction; a held spell needs concentration | p. 93 | glossary | `core/table_net.gd readied`: off your turn one attack or one spell with the reaction (`ui/sheet.gd rail_attack`, `_cast`); the slot is spent, and the spell held ended, as it's let go; not a readied move | spellcasting | **partly** |
-| Hide, unseen attackers and targets | p. 94 | p. 14 | Invisible and Blinded count; hidden and darkness don't | unit | **partly** |
+| Hide, unseen attackers and targets | p. 94 | p. 14 | Invisible and Blinded count, and hidden (`core/hide.gd`: 2014's by passive Perception, 2024's as Invisible); darkness doesn't | unit, hide | **partly** |
 
 ## Attacks
 
@@ -89,7 +89,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 
 1. **Moving through others**, both ways, and difficult terrain (another creature's space is some). Pictures first.
 2. **Ready**: a readied move, and a readied spell's slot and concentration from the moment you ready it (now: as it's let go).
-3. **Hidden and darkness** in attacks; Hide itself is [section 8](08-checks-exploring-resting.md)'s.
+3. **Darkness** in attacks: who can't see whom by the map's light.
 4. **Knocking a creature out** instead of killing it. The DM's "Stays up at 1" is the nearest.
 5. A Dodge button for monsters.
 6. A monster's single range ("range 120 ft."): no word when the target is past it.

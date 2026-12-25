@@ -2906,7 +2906,7 @@ static func target_chips(mv, me: Dictionary, after: Callable) -> Control:
 			chip.tooltip_text = "%s · %s" % [str(tk.get("name", "")), "in reach" if near else ("not on the map" if out else ("behind a wall" if r.far >= 0 and r.far <= reach else "%d squares away" % r.far))]
 			if hid.n > 0:
 				chip.tooltip_text += (" · hidden %d: it can't find them (Perception %d)" if hid.lost else " · hidden %d: it notices them (Perception %d)") % [hid.n, hid.pp]
-			chip.set_meta("lost", hid.lost)
+			chip.set_meta("dim", dim)
 			var at := str(tk.get("id", ""))
 			K.on_tap(chip, func(): aim_at(mv, id, at, after))
 			K.on_hold(chip, func(): face_tip(chip, t))
