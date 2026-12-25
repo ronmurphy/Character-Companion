@@ -7,8 +7,9 @@ const Play := preload("res://core/play.gd")
 const InApp := preload("res://core/in_app.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
+const Bonus := preload("res://core/bonus.gd")
 const DmCard := preload("res://ui/dm_card.gd")
-const ALL_OF_THEM := 31
+const ALL_OF_THEM := 65
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -108,6 +109,9 @@ func _dm_side() -> void:
 	HitCard._dm_apply(self, th, net, s, root.get_node("HitCards/Box").get_child(-1), 1)
 	ok("…\"It misses\" takes it off", not e.has("mast"), e)
 	HitCard._dm_apply(self, th, net, s, root.get_node("HitCards/Box").get_child(-1), 0)
+	net._fight_apply("dev1", {"op": "mastery_used", "id": "g1", "p": "Guiding", "by": "eri"})
+	ok("a player's roll uses it up", not e.has("mast"), e)
+	Fight.mast_put(net.fight, "g1", {"p": "Guiding", "by": "eri", "uid": "again", "till": "end"})
 	# A creature of the DM's attacking it uses it up.
 	var swing := {"name": "Scimitar", "desc": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target.", "hit": 4, "dmg": [{"dice": "1d6+2", "type": "slashing"}]}
 	var am := DmCard.adv_rules(mv, grik, Monsters.of(grik), swing)
@@ -146,6 +150,18 @@ func _dm_side() -> void:
 	s = send.call("Ray of Sickness", {"roll": 18})
 	HitCard._dm_apply(self, th, net, s, root.get_node("HitCards/Box").get_child(-1), 1)
 	ok("…a miss after all: neither the condition nor its clock", not sick.call() and not e.has("mast"), e)
+	# Sleep: the second save, said on its turn.
+	send.call("Sleep", {"save": true, "save_ab": "wis", "dc": 40, "dmg": 0, "conc": true, "cond_wake": true, "cond_again": "WIS save, DC 40"})
+	var tips := str(load("res://core/reminders.gd").of(net, e))
+	ok("2024's Sleep: its turn says the save as it ends", tips.contains("WIS save, DC 40") and tips.contains("Unconscious"), [tips, e])
+	Fight.set_cond(net.fight, "g1", "Incapacitated", false)
+	# Protection from Evil and Good.
+	var skel := {"id": "g1", "name": "Bones", "art": "skeleton", "ed": "2024", "target": "eri"}
+	var on := func(tk: Dictionary) -> bool: return str(DmCard.adv_rules(mv, tk, Monsters.of(tk), swing).get("dis", [])).contains("Protection from Evil and Good")
+	gob.target = "eri"
+	ok("nothing without the spell", not on.call(skel))
+	ItemPlay.add_spell(net.sheets["dev1"], {"name": "Protection from Evil and Good", "from": "dev2"})
+	ok("Protection from Evil and Good: a skeleton has disadvantage, a bandit hasn't", on.call(skel) and not on.call(gob.merged({"art": "bandit"}, true)), DmCard.adv_rules(mv, skel, Monsters.of(skel), swing))
 	mv.queue_free()
 	net.fight = {}
 	net.role = ""
@@ -168,5 +184,129 @@ func _casts() -> void:
 	var sh = await _shown(net, c)
 	Fight.mast_put(net.fight, "g1", {"p": "Guiding", "by": "holt", "uid": "x", "till": "end"})
 	ok("a player's attack reads another's Guiding Bolt", str(sh._target_fx({"kind": "weapon", "name": "Mace"}).get("adv", [])).contains("Guiding Bolt"), sh._target_fx({"kind": "weapon"}))
+	Fight.entry(net.fight, "g1").erase("mast")
+	Fight.mast_put(net.fight, "g1", {"p": "Outlined", "by": "holt", "uid": "y", "spell": "Faerie Fire", "dev": "dev2"})
+	Fight.set_cond(net.fight, "g1", "Invisible", true)
+	var fx: Dictionary = sh._target_fx({"kind": "weapon", "name": "Mace"})
+	ok("…and Faerie Fire's outline, which an invisible one can't get out of", str(fx.get("adv", [])).contains("outlined by Holt") and (fx.get("dis", []) as Array).is_empty(), fx)
+	sh.queue_free()
+	await _frames()
+	# Sanctuary: who it's for, not who it's aimed at.
+	for y in ["2014", "2024"]:
+		c = caster(y, [spell("Sanctuary", y)])
+		sh = await _shown(net, c)
+		sh._cast(0, 1)
+		await _frames(6)
+		ok("%s: Sanctuary asks who it's for" % y, _label_with("Sanctuary · Warded") != null, _labels(root).map(func(l): return l.text).slice(-14))
+		tap(_up(_label("You")))
+		await _frames(3)
+		tap(_up(_label("Cast it")))
+		await _frames(8)
+		ok("…the ward is on them, no enemy named", ItemPlay.records(c).map(func(r): return r.name) == ["Sanctuary"] and _label_with("Sanctuary → Goblin") == null and attacks_in(sent(net)).is_empty(), ItemPlay.records(c))
+		ok("…casting a spell %s" % ("ends it" if y == "2024" else "on a friend doesn't end it"), ItemPlay.broken_by(c, "cast") == (["Sanctuary"] if y == "2024" else []))
+		ItemPlay.add_spell(c, {"name": "Sanctuary", "from": ""})
+		ok("…an attack does", ItemPlay.broken_by(c, "attack") == ["Sanctuary"])
+		sh.queue_free()
+		await _frames()
+	# Divine Favor's d4 is for attacks with weapons in 2024.
+	for y in ["2014", "2024"]:
+		c = caster(y, [spell("Divine Favor", y, "Paladin", "cha")], "Paladin")
+		sh = await _shown(net, c)
+		if y == "2014":
+			c.state["concentration"] = "Divine Favor"
+		else:
+			SrdSpells.start_lasting(c, "Divine Favor", str(net.fight.get("id", "")), 2, 10)
+		var fist: Dictionary = await sh._rider_roll({"kind": "unarmed", "name": "Unarmed Strike", "damage": "4 Bludgeoning"}, false)
+		var mace: Dictionary = await sh._rider_roll({"kind": "weapon", "name": "Mace", "damage": "1d6+3 Bludgeoning"}, false)
+		ok("%s: Divine Favor on a mace%s" % [y, ", not on a fist" if y == "2024" else " and a fist"], int(mace.add) > 0 and (int(fist.add) > 0) == (y == "2014"), [mace, fist])
+		sh.queue_free()
+		await _frames()
+	# A smite cast on a critical hit: its dice twice.
+	for n in ["Searing Smite", "Divine Smite", "Shining Smite"]:
+		c = caster("2024", [spell(n, "2024", "Paladin", "cha")], "Paladin")
+		sh = await _shown(net, c)
+		var lv := int(c.spells[0].level)
+		for crit in [true, false]:
+			net.turn = {}
+			net._out.clear()
+			sh._smite({"kind": "weapon", "name": "Mace", "damage": "1d6+3 Bludgeoning"}, crit, true, {"lines": [], "add": 0, "maybe": 0, "parts": []})
+			await sh._cast(0, lv)
+			await _frames(3)
+			var l: Array = attacks_in(sent(net))
+			var want: String = {"Searing Smite": ["1d6", "2d6"], "Divine Smite": ["2d8", "4d8"], "Shining Smite": ["2d6", "4d6"]}[n][1 if crit else 0]
+			ok("%s on a%s hit: %s" % [n, " critical" if crit else "", want], l.size() == 1 and str(l[0].rolls).contains(want + " (") and l[0].get("critical", false) == crit, l)
+		sh.queue_free()
+		await _frames()
+	# 1d8 more on an undead.
+	c = caster("2024", [spell("Divine Smite", "2024", "Paladin", "cha")], "Paladin")
+	sh = await _shown(net, c)
+	for tk in c.maps[0].tokens:
+		if str(tk.id) == "g1":
+			tk["art"] = "zombie"
+	net._out.clear()
+	await sh._cast(0, 1)
+	await _frames(3)
+	var u: Array = attacks_in(sent(net))
+	ok("Divine Smite from the spell list on a zombie: 3d8", u.size() == 1 and str(u[0].rolls).contains("3d8 ("), u)
+	sh.queue_free()
+	await _frames()
+	# 2014's Branding Smite waits for its hit.
+	c = caster("2014", [spell("Branding Smite", "2014", "Paladin", "cha")], "Paladin")
+	sh = await _shown(net, c)
+	net.role = ""
+	net.fight = {}
+	sh._smite({"kind": "weapon", "name": "Mace", "damage": "1d6+3 Bludgeoning"}, true, true, {"lines": [], "add": 0, "maybe": 0, "parts": []})
+	await _frames()
+	sh.roll_later(0)
+	await _frames(4)
+	ok("2014's Branding Smite on a critical hit: 4d6", _label_with("4d6 (") != null, _labels(root).map(func(l): return l.text).slice(-8))
+	sh.queue_free()
+	await _frames()
+	# False Life.
+	for y in ["2014", "2024"]:
+		c = caster(y, [spell("False Life", y, "Wizard", "int")], "Wizard")
+		sh = await _shown(net, c)
+		await sh._cast(0, 2)
+		await _frames(3)
+		var tmp := int(c.state.get("tempHp", 0))
+		var lo := 10 if y == "2014" else 11
+		ok("%s: False Life with a level 2 slot: %s and 5 more" % [y, "1d4 + 4" if y == "2014" else "2d4 + 4"], tmp >= lo and tmp <= (13 if y == "2014" else 17), c.state)
+		ok("…%s" % ("for an hour: gone with it" if y == "2014" else "nothing to run out"), ItemPlay.records(c).size() == (1 if y == "2014" else 0))
+		if y == "2014":
+			ItemPlay.end(c, str(ItemPlay.records(c)[0].key))
+			ok("…then none are left", int(c.state.get("tempHp", 0)) == 0, c.state)
+		sh.queue_free()
+		await _frames()
+	# Expeditious Retreat, Goodberry.
+	for y in ["2014", "2024"]:
+		c = caster(y, [spell("Expeditious Retreat", y, "Wizard", "int"), spell("Goodberry", y, "Druid")], "Wizard")
+		sh = await _shown(net, c)
+		var dash := func() -> bool: return Bonus.options(c, Rules.compute(c)).any(func(e): return str(e.name) == "Dash (Expeditious Retreat)" and e.btns == ["Dash"])
+		var before: bool = dash.call()
+		await sh._cast(0, 1)
+		await _frames(3)
+		ok("%s: Expeditious Retreat is a Dash, and one more from the bonus actions while it lasts" % y, not before and int(net.my_turn().get("dash", 0)) == 1 and dash.call(), net.my_turn())
+		await sh._cast(1, 1)
+		await _frames(3)
+		var bag: Array = c.items.filter(func(it): return str(it.name) == "Goodberry")
+		var row: Array = Bonus.options(c, Rules.compute(c)).filter(func(e): return str(e.name).begins_with("Goodberry"))
+		ok("%s: Goodberry: ten to eat, 1 hit point each, with %s" % [y, "an action" if y == "2014" else "a bonus action"], bag.size() == 1 and int(bag[0].quantity) == 10 and row.size() == 1 and str(row[0].roll) == "1" and (str(row[0].turn) == "action") == (y == "2014"), [bag, row])
+		sh.queue_free()
+		await _frames()
+	# Hex: which ability.
+	c = caster("2024", [spell("Hex", "2024", "Warlock", "cha")], "Warlock")
+	sh = await _shown(net, c)
+	sh._cast(0, 1)
+	await _frames(5)
+	tap(_up(_label_with("Goblin")))
+	await _frames(5)
+	tap(_up(_label("Wisdom")))
+	await _frames(6)
+	ok("Hex asks which ability, and says it to the table", net.combat_log.any(func(e): return str(e.get("text", "")) == "Eri's Hex on Goblin: disadvantage on its Wisdom checks."), net.combat_log.map(func(e): return e.get("text", "")))
+	# Sleep's second save goes along.
+	var sl := spell("Sleep", "2024", "Wizard", "int")
+	sl["computed"] = {"dc": 15}
+	var how: Dictionary = sh._sc_how(sl, InApp.save_cond_of("Sleep", "2024"), ["Incapacitated"])
+	ok("2024's Sleep: the second save is sent with it", str(how.get("cond_again", "")) == "WIS save, DC 15" and not sh._sc_how(sl, InApp.save_cond_of("Sleep", "2014"), ["Unconscious"]).has("cond_again"), how)
 	sh.queue_free()
 	await _frames()

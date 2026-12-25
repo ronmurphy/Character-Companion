@@ -422,7 +422,15 @@
 			{
 				"do": "buff",
 				"who": 1,
-				"text": "Aberrations, celestials, elementals, fey, fiends and undead have disadvantage attacking you, and can't charm, frighten or possess you."
+				"text": "Aberrations, celestials, elementals, fey, fiends and undead have disadvantage attacking you, and can't charm, frighten or possess you.",
+				"kinds": [
+					"aberration",
+					"celestial",
+					"elemental",
+					"fey",
+					"fiend",
+					"undead"
+				]
 			}
 		],
 		"Ensnaring Strike": [
@@ -752,7 +760,8 @@
 					],
 					"pick": true,
 					"note": "Only creatures you choose. At the end of its next turn it saves again: a failure makes it Unconscious until the spell ends. It ends if it takes damage, or someone within 5 ft uses an action to wake it. Creatures that don't sleep (elves) or are immune to Exhaustion succeed.",
-					"wake": true
+					"wake": true,
+					"resave": true
 				},
 				"2014": {
 					"cond": [
@@ -1140,6 +1149,25 @@
 				"do": "save_cond",
 				"fail": "the next attack on it has advantage",
 				"mark": "Guiding"
+			}
+		],
+		"False Life": [
+			{
+				"do": "buff",
+				"who": 1,
+				"text": "Temporary hit points for an hour.",
+				"temp": [
+					"1d4",
+					4
+				],
+				"temp_up": 5,
+				"2024": {
+					"temp": [
+						"2d4",
+						4
+					],
+					"instant": true
+				}
 			}
 		]
 	}

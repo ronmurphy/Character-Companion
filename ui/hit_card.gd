@@ -996,6 +996,8 @@ static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: Strin
 			s.how = str(s.how) + " · %s: %s" % [when, " and ".join(s.cond).to_lower()]
 		if r.get("cond_wake", false) == true:
 			s["cond_wake"] = true  # Sleep: damage ends it (core/table_net.gd wake)
+		if str(r.get("cond_again", "")) != "":
+			s["cond_again"] = str(r.cond_again).left(24)  # 2024's Sleep: it saves again as its turn ends
 		if r.get("cond_only", false) == true:
 			s["cond_only"] = true  # Abjure Foes: one of move, an action, a bonus action
 		if r.get("cond_stays") is Array:
@@ -1036,6 +1038,8 @@ static func _cond_apply(net, s: Dictionary, on: bool) -> void:
 			op["wake"] = true
 		if on and s.get("cond_only", false) == true:
 			op["only"] = true
+		if on and s.has("cond_again"):
+			op["again"] = s.cond_again
 		# (One that stays when the spell ends, Earthquake's Prone, isn't its concentration's to take off.)
 		if on and not by.is_empty() and not (s.get("cond_stays") is Array and n in s.cond_stays):
 			op["by"] = str(by.get("dev", ""))

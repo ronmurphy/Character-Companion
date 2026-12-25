@@ -175,7 +175,7 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 		var c: Dictionary = cond.call(n)
 		if stop == "" and not c.is_empty():
 			stop = n
-			put.call(n, "%s: no actions%s" % [n, left.call(n)], "%s: no actions, bonus actions or reactions%s.%s" % [n, left.call(n), " Damage ends it." if c.get("wake", false) == true else ""], "danger")
+			put.call(n, "%s: no actions%s" % [n, left.call(n) if str(c.get("again", "")) == "" else ". %s as it ends" % c.again], "%s: no actions, bonus actions or reactions%s.%s" % [n, left.call(n), " Damage ends it." if c.get("wake", false) == true else ""] + ((" %s as the turn ends: failed, it's Unconscious." % c.again) if str(c.get("again", "")) != "" else ""), "danger")
 	if stop == "" and Fight.mast_by(e, "Dazed").size():
 		put.call("Dazed", "Dazed: move, or an action, or a bonus action", "Dazed: on this turn %s can only move, or take an action, or take a bonus action. One of the three." % it)
 	var held := false

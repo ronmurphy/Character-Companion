@@ -198,6 +198,11 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 		e.spell_src = str(s.get("source", ""))  # with its name: found again at the tap (sheet._spell_again)
 		e.ok = Play.can_cast(ch, i) if i < U.ag(ch, "spells").size() else true
 		out.append(e)
+	# Expeditious Retreat while it lasts, both years: Dash as a bonus action on each of your turns.
+	if load("res://core/srd_spells.gd").called(Play.concentration(ch)) == "Expeditious Retreat":
+		var e := _entry("Dash (Expeditious Retreat)", "Spells", "Dash", "move", {})
+		e.btns = ["Dash"]
+		out.append(e)
 	# Healing potions (and anything else that "regains XdY hit points").
 	var r24 := rules(ch) == "2024"
 	for it in U.ag(ch, "items"):
