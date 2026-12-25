@@ -2221,6 +2221,8 @@ static func set_condition(ch: Dictionary, name: String, on: bool, undo := false)
 			st.erase("downConds")
 		else:
 			st["downConds"] = left
+	if name == "Invisible" and not on:
+		load("res://core/hide.gd").stop(ch)  # (2024's Hide gave it: no longer hidden either)
 	if on and name == "Unconscious" and st.get("heldConds") is Dictionary and st.heldConds.get("Incapacitated") is Dictionary and str(st.heldConds.Incapacitated.get("spell", "")) == "Sleep":
 		st.heldConds["Unconscious"] = (st.heldConds.Incapacitated as Dictionary).duplicate()  # 2024's second failed save
 	if on:
@@ -2792,6 +2794,10 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", mor
 	var untrained := ItemRules.untrained(ch, [], true)
 	if untrained != "" and (kind == "attack" or (kind in ["check", "save"] and ab in ["str", "dex"])):
 		dis.append(untrained + " (not trained)")
+	# 2014, hidden (core/hide.gd): "when a creature can't see you, you have advantage on attack rolls against it"
+	# (2024's is Invisible, above). noticed: this target's passive Perception finds them (ui/sheet.gd _hit_roll).
+	if kind == "attack" and not more.get("noticed", false) and load("res://core/hide.gd").plain(ch):
+		adv.append("Hidden")
 	for w in more.get("adv", []):
 		if not (w in adv):
 			adv.append(w)

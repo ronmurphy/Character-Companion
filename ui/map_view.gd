@@ -311,6 +311,7 @@ func refresh_if_changed() -> void:
 func _signature() -> String:
 	# Invisible or not too: your token fades the moment you drink the potion (Antigravity's read).
 	var inv := "i" if not ch.is_empty() and load("res://core/play.gd").has_condition(ch, "Invisible") else ""
+	inv += str(load("res://core/hide.gd").total(ch)) if not ch.is_empty() else ""
 	return str(hash(JSON.stringify(ch.get("maps", [])))) + _which + inv
 
 func _fit(force := true) -> void:
@@ -931,6 +932,10 @@ func _draw_map_inner() -> void:
 	_draw_knobs(c)
 	for m in _eye_mids():
 		MapEye.draw(c, t, m[1], m[2])
+	for d in _tok_drawn:
+		var hn := _hid_n(d[0])
+		if hn > 0:
+			MapEye.draw_hid(c, t, d[1], d[2], hn)
 	_draw_order(c, toks, bench, sq.x)
 	_mark("targets and turn order")
 	_draw_ruler(c)
@@ -1113,6 +1118,10 @@ func _darkvision() -> int:
 # own token from its sheet; the others' from the fight's conditions.
 func _invisible(tk: Dictionary) -> bool:
 	return Fight.invisible(tk, TableNet.running(get_tree()) if is_inside_tree() else null, ch)
+
+# A hidden player's Stealth total (core/hide.gd), 0 when not.
+func _hid_n(tk: Dictionary) -> int:
+	return load("res://core/hide.gd").on_token(tk, TableNet.running(get_tree()) if is_inside_tree() else null, ch)
 
 func _unseen(i: int) -> bool:
 	if is_instance_valid(_shade) and _shade.visible and _shade.unseen.has(i):
@@ -7019,10 +7028,13 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 		return {}
 	# Whoever it holds comes along: they never leave each other's reach (Let go first, to walk off alone).
 	var held: Array = Reminders.holds(net, Fight.entry(net.fight, str(tk.get("id", "")))).map(func(h): return str(h.id))
+	var hidn := _hid_n(tk) if not mon else 0
 	for k in toks.size():
 		var o: Dictionary = toks[k]
 		if str(o.get("id", "")) in held:
 			continue
+		if hidn > 0 and _is_monster(o) and load("res://core/hide.gd").from(hidn, o, DmCard._fight_conds(net, str(o.get("id", "")))):
+			continue  # 2014, hidden from this one (2024's is Invisible, above)
 		if k == me_i or _bench().has(k) or o.has("of") or (o.has("hp") and int(o.hp) <= 0) or _opp_reacted(net, o) or away.has(str(o.get("id", ""))):
 			continue
 		var oc := DmCard._fight_conds(net, str(o.get("id", "")))

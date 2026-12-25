@@ -5,7 +5,8 @@
 #     pain"), Hide from players (Show to players; ui/map_eye.gd), Measure from here, Raise / Lower, Remove.
 #   The DM, a square: Add a token here, Measure from
 #     here, Point here; on a door's knob, Lock the door (or Unlock it).
-#   A player: Measure from here and Point here (aiming is the token tap's chip); by a door they
+#     On a hidden player's: Found (core/hide.gd).
+#   A player: Hide on their own token (or Stop hiding), Measure from here and Point here (aiming is the token tap's chip); by a door they
 #     see, The door… (its card: a token standing in the doorway takes a tap on the door's outline).
 # The Ruler left the bar for it: the bar shows it only while measuring, to stop.
 extends RefCounted
@@ -20,6 +21,7 @@ const Walls := preload("res://core/walls.gd")
 const MapEye := preload("res://ui/map_eye.gd")
 const DoorCard := preload("res://ui/door_card.gd")
 const Fight := preload("res://core/fight.gd")
+const Hide := preload("res://core/hide.gd")
 const Textures3D := preload("res://ui/textures_3d.gd")
 
 const COPIES := [1, 2, 3, 5]
@@ -61,6 +63,22 @@ static func open(mv, p: Vector2) -> void:
 			else:
 				v.add_child(row(mv, "Hide from players", func(): MapEye.hide(mv, tk), t.accent, "only you see it"))
 		var mine: bool = tk.get("me", false)
+		var net_h = TableNet.running(mv.get_tree())
+		var hid: int = Hide.on_token(tk, net_h, mv.ch) if at_table and net_h != null else 0
+		if dm and hid > 0 and not mine:
+			var dev := str(tk.get("owner", ""))
+			var who := str(tk.get("name", "They"))
+			v.add_child(row(mv, "Found", func():
+				net_h.found_hid(dev, "")
+				mv.map_note("%s isn't hidden any more." % who, func(): net_h.found_hid(dev, "", true)), t.accent, "hidden %d · they're told" % hid))
+		elif mine and at_table and not mv.ch.is_empty() and not dm:
+			var sh = load("res://ui/turn_ui.gd").pick_sheet(mv.get_tree(), mv.ch)
+			if hid > 0:
+				v.add_child(row(mv, "Stop hiding", func(): net_h.hide_me(0), t.accent, "hidden %d" % hid))
+			elif sh != null:
+				var cost: Array = sh.hide_cost()
+				var st: Array = sh.s.get("skills", []).filter(func(x): return str(x.get("id", "")) == "stealth")
+				v.add_child(row(mv, "Hide", func(): sh.hide_go(cost), t.accent, "Stealth %s%s" % [U.signed(int(st[0].total)) if st.size() else "", {"": "", "action": " · action", "bonus": " · bonus action"}[str(cost[0])]]))
 		if near_door >= 0:
 			v.add_child(_door_row(mv, near_door))
 		# A player's aim at someone else's token: its tap's chip (Attack it ›, Target it, Stop

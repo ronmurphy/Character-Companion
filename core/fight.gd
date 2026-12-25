@@ -27,6 +27,8 @@ static func new_fight() -> Dictionary:
 # table sees it (the user's test, 2026-12-13). This device's own token from its sheet (my_ch); a
 # player's from the fight's conditions, or outside a fight from the sheets the DM's device has.
 static func invisible(tk: Dictionary, n, my_ch: Dictionary) -> bool:
+	if load("res://core/hide.gd").on_token(tk, n, my_ch) > 0:
+		return true  # hidden (the Hide action): faded too
 	var Play = load("res://core/play.gd")
 	var owner := str(tk.get("owner", ""))
 	if tk.get("me", false) or (n != null and owner != "" and owner == str(n.device_id())):

@@ -574,6 +574,9 @@ func _draw() -> void:
 			MapShade.flame(self, at + Vector2(r * 0.74, r * 0.74), maxf(r * 0.36, 6 * K.S))  # it carries a light
 		if hid:
 			load("res://ui/map_eye.gd").draw(self, t, at, r, true, true)  # (a mark: no tap shows it here)
+		var hn: int = load("res://core/hide.gd").on_token(tk, net, ch)
+		if hn > 0:
+			load("res://ui/map_eye.gd").draw_hid(self, t, at, r, hn)
 		names.append([at, r, MonsterNames.short(str(tk.get("name", "?"))), rc, on])  # "Kenny (Bandit)" → "Kenny"
 	# The names last, over every token, each where it meets no other name (top ones first; placed by
 	# ui/name_tags.gd, which the map sideways shares).

@@ -2369,7 +2369,7 @@ func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 	var out := {"t": "relayed", "from": from, "m": m}
 	# Hits, heals, the DM's Undo of a hit, a fight's conditions and Help wait too (the review,
 	# 2026-12-17: a phone asleep past 15 s never got the goblin's 7, though the DM's card said Sent).
-	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "help_end", "help_done", "help_got", "buff", "buff_end", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer"]
+	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "help_end", "help_done", "help_got", "buff", "buff_end", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer", "found"]
 	for id in peers:
 		if peers[id].state == "in" and str(peers[id].device) == to:
 			if waits and peers[id].get("away", false):
@@ -2460,6 +2460,10 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			# save this device rolls (take_hit).
 			if m.get("h") is Dictionary and (from == dm_device() or m.h.get("area", false) == true) and not ch.is_empty() and not is_dm_profile(ch):
 				_hit_in(m.h)
+		"found":
+			# The DM: a creature found this player, who was hidden (core/hide.gd).
+			if from == dm_device() and not ch.is_empty() and not is_dm_profile(ch):
+				_found_in(str(m.get("by", "")).left(40), m.get("back", false) == true)
 		"heal":
 			# Another player's Healing Light, potion or Bardic Inspiration (send_heal).
 			if m.get("g") is Dictionary:
@@ -6032,6 +6036,69 @@ func _mine_in(list) -> bool:
 func _walked_out_note() -> void:
 	say("fight_left", "You walked out of the fight's room, so you're out of the fight. Walk back in to join it again.", 8.0)
 
+# ---------- hiding (core/hide.gd) ----------
+# Hidden with this Stealth total, 0: not any more. The sheets and the maps follow.
+func hide_me(n: int) -> void:
+	var Hide = load("res://core/hide.gd")
+	if n > 0:
+		Hide.start(ch, n)
+	else:
+		Hide.stop(ch)
+	_saved()
+	get_tree().call_group("cc_sheets", "help_seen")
+	_conds_at = 0
+	_hid_at = 0
+	_hid_tick()
+	map_changed.emit()
+
+# This device's player is hidden or not any more: on their token, for every screen ("hid", the total to beat). A
+# guest asks the host. Looked at again whenever the token comes back without it (another map, a new token), a few
+# times only: an older host never puts it there.
+var _hid_at := 0
+var _hid_tries := [0, 0]  # the total asked for, how often
+
+func _hid_tick() -> void:
+	if role == "" or ch.is_empty() or is_dm_profile(ch) or Time.get_ticks_msec() < _hid_at:
+		return
+	_hid_at = Time.get_ticks_msec() + 1000
+	var n: int = load("res://core/hide.gd").total(ch)
+	var stale := table_tokens().filter(func(tk): return tk is Dictionary and (tk.get("me", false) or str(tk.get("owner", "")) == my_id()) and int(U.num(tk.get("hid", 0))) != n)
+	if stale.is_empty():
+		return
+	for tk in stale:
+		tk["hid"] = n
+	if role == "host":
+		var rec := host_rec()
+		MP.touch(rec)
+		_saved()
+		_send_tokens()
+		map_changed.emit()
+		return
+	_hid_tries = [n, int(_hid_tries[1]) + 1 if int(_hid_tries[0]) == n else 1]
+	if int(_hid_tries[1]) <= 5:
+		_queue(_out, {"t": "hid", "file": shared_file, "n": n})
+
+# The DM: a creature found this player (its Search, or "Found" in their token's menu). back: Undo.
+func found_hid(dev: String, by: String, back := false) -> void:
+	_route(dev, {"t": "found", "by": by.left(40), "back": back})
+
+var _found_was := {}  # what they were hidden with, for the DM's Undo
+
+func _found_in(by: String, back: bool) -> void:
+	var Hide = load("res://core/hide.gd")
+	if back:
+		if _found_was.is_empty() or Hide.total(ch) > 0:
+			return
+		hide_me(int(_found_was.n))
+		say("found", "The DM took it back: you're still hidden (%d)." % int(_found_was.n), 5.0)
+		_found_was = {}
+		return
+	if Hide.total(ch) <= 0:
+		return
+	_found_was = Hide.rec(ch).duplicate()
+	hide_me(0)
+	say("found", "%s: you're not hidden any more." % ("%s found you" % by if by != "" else "You've been found"), 6.0)
+
 # This device's conditions, from its sheet, to the fight (once a second at most, when they change).
 func _fight_tick() -> void:
 	if not in_fight() or ch.is_empty() or is_dm_profile(ch) or my_any_entry().is_empty():
@@ -7843,6 +7910,18 @@ func _host_message(id: int, m: Dictionary) -> void:
 			_saved()
 			_send_tokens()
 			map_changed.emit()
+		"hid":
+			# A player hid, or isn't hidden any more (_hid_tick): on their token.
+			if p.state != "in" or str(m.get("file", "")) != shared_file:
+				return
+			var rec := host_rec()
+			for tk in rec.get("tokens", []):
+				if str(tk.get("owner", "")) == str(p.device):
+					tk["hid"] = clampi(int(U.num(m.get("n", 0))), 0, 99)
+			MP.touch(rec)
+			_saved()
+			_send_tokens()
+			map_changed.emit()
 		"aim":
 			# A player's target (the user, 2026-12-07: "this pink ring player is targeting this
 			# monster"): the id of the token they're attacking, "" for nobody.
@@ -9306,6 +9385,7 @@ func _process(_d: float) -> void:
 	if role != "":
 		_check_me()
 		_check_sheet()
+		_hid_tick()
 		_fight_tick()
 		_remind_tick(now0)
 		_body_tick(now0)

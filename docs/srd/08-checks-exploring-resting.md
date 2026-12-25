@@ -55,8 +55,8 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 | Dodge: attacks have disadvantage | | p. 10 | `core/table_net.gd dodging` | hp_rest | right |
 | Dodge: DEX saves with advantage | | p. 10 | `core/table_net.gd save_more`: a called save and the sheet's own; a monster's counts | checks_combat | **fixed** |
 | Help: a check, an attack, first aid | | p. 10 | `ui/turn_ui.gd _help_list`, `_stable_list` | help | right |
-| Hide: a Stealth check | p. 80 | p. 10, 183 | Cunning Action's rolls it; the Action list's only marks the action | bonus_ui | **partly** |
-| Hide: DC 15, then Invisible until found, an attack, a spoken spell | | p. 183 | The words "the DM's to compare" only | | **missing** |
+| Hide: a Stealth check | p. 80 | p. 10, 183 | `ui/sheet.gd hide_go`: the Action list, Cunning Action, the token's menu on the map, and the Skills tab's Stealth; 2014 has no DC, the total is against each creature's passive Perception (`core/hide.gd`) | hide | **fixed** |
+| Hide: DC 15, then Invisible until found, an attack, a spoken spell | | p. 183 | `core/hide.gd`, shown on the token; the DM's Search or Found ends it (`ui/dm_card.gd search_for`) | hide | **fixed** |
 | Influence, Study, Magic, Utilize | | p. 10 | Influence, Study and "Utilize: use an object" in 2024's Action list; Magic is Cast a spell | turn_ways | **fixed** |
 | An NPC's attitude: Friendly, Indifferent, Hostile | | p. 10 | `ui/npc_page.gd`; its advantage or disadvantage is said by nobody | npc | **partly** |
 
@@ -108,9 +108,8 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 
 ## What's left, the ones a table meets most often first
 
-1. **Hide as an action**: Stealth, 2024's DC 15 and Invisible, what ends it. Picks made (the to-do list).
-2. **Difficult terrain**, climbing and swimming at half speed. Pictures first.
-3. What an NPC's mood does to 2024's Influence.
-4. **The DM calls a check**, not only a save, and a group check. Pictures first.
-5. A skill with another ability; tools to tap.
-6. Dim light and Perception; jump distances; travel pace.
+1. **Difficult terrain**, climbing and swimming at half speed. Pictures first.
+2. What an NPC's mood does to 2024's Influence.
+3. **The DM calls a check**, not only a save, and a group check. Pictures first.
+4. A skill with another ability; tools to tap.
+5. Dim light and Perception; jump distances; travel pace.

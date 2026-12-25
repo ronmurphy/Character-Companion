@@ -60,7 +60,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Dodge ends with Incapacitated or speed 0 | p. 93 | p. 181 | `core/table_net.gd dodging` | srd_fixes | right |
 | Dodge, a monster's | p. 93 | p. 181 | No chip on its card | | **missing** |
 | Help: a check; an attack within 5 ft; until your next turn | p. 93 | p. 182–183 | `core/fight.gd help_add`, `core/help_out.gd` | help, help_out | right |
-| Hide: a Stealth check; 2024 DC 15, then Invisible; what ends it | p. 93 | p. 183 | As an action it's only marked, no roll; as a bonus action Stealth is rolled for the DM to compare. No DC 15, no Invisible, nothing ends it | | **missing** |
+| Hide: a Stealth check; 2024 DC 15, then Invisible; what ends it | p. 93 | p. 183 | `core/hide.gd`, `ui/sheet.gd hide_go`; an attack, a spoken spell or being found ends it | hide | **fixed** |
 | Influence, and Friendly, Indifferent, Hostile | | p. 182–184 | Influence is in 2024's Action list. An NPC's mood (`ui/npc_page.gd`) gives no check its DC | turn_ways | **partly** |
 | Magic: a casting of a minute or more holds concentration | | p. 185 | `core/play.gd long_cast` | srd_second | right |
 | Ready: a trigger, then the reaction; a spell held by concentration | p. 93 | p. 186–187 | `ui/turn_ui.gd _ready_list`, `ui/sheet.gd ready_spell`, `core/table_net.gd ready_walk` ([section 9](09-combat.md)) | spellcasting, turn_ways | **fixed** |
@@ -133,6 +133,5 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 
 ## What's left, the ones a table meets most often first
 
-1. **Hide**, as section 8 says.
-2. **A monster's concentration**: a save when it's hit; what it held ends with it.
-3. Burning (2024), falling damage, exhaustion on a monster.
+1. **A monster's concentration**: a save when it's hit; what it held ends with it.
+2. Burning (2024), falling damage, exhaustion on a monster.

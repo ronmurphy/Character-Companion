@@ -15,6 +15,8 @@ const CombatLog := preload("res://ui/combat_log.gd")
 const Rules := preload("res://core/engine.gd")
 const Play := preload("res://core/play.gd")
 const Materials := preload("res://core/materials.gd")
+const Hide := preload("res://core/hide.gd")
+const Checks := preload("res://core/checks.gd")
 const Effects := preload("res://core/effects.gd")
 const Sfx := preload("res://core/sfx.gd")
 const U := preload("res://core/util.gd")
@@ -700,12 +702,15 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 		var turned := fx.filter(func(n): return FX_TURN.has(n))
 		v.add_child(_small("While on, the app counts it: resistances when the DM's damage comes, advantage on rolls, extra damage, a higher save DC." + ((" In a fight, %s from here uses your bonus action, as the strip does (hold it to just switch it)." % " or ".join(turned)) if turned.size() else "") + " A rest ends it."))
 	# A paladin's Sacred Weapon and Divine Sense (core/oath.gd): started in Channel Divinity's window, ended here.
-	var feats := ItemPlay.records(ch).filter(func(r): return str(r.kind) == "feature")
+	# Hidden (core/hide.gd) is here too, with the total to beat.
+	var feats := ItemPlay.records(ch).filter(func(r): return str(r.kind) in ["feature", "hide"])
 	if feats.size():
 		if fx.is_empty():
 			v.add_child(K.L("ABILITIES IN PLAY", t.fb, 11, t.text2))
 		v.add_child(_chip_flow(feats.map(func(r):
 			var tl := ItemPlay.time_line(ch, r, _fight_id(), _fight_round())
+			if str(r.kind) == "hide":
+				tl = str(int(U.num(r.get("n"))))
 			return _toggle(str(r.name) + ((" · " + tl) if tl != "" else ""), true, FX_COL, _item_on_info.bind(str(r.key)), "effect"))))
 	# Items in play (core/item_play.gd; the user's pick A, 2026-12-13): the items this character can
 	# switch on, and the potions drunk that still last.
@@ -2416,9 +2421,16 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 		fx = fx.duplicate()
 		fx["no_adv"] = "Brutal Strike"
 	_brutal = ""
+	# 2014, hidden: no advantage on one whose passive Perception finds you.
+	if Hide.plain(ch) and net != null and not net.my_target().is_empty() and TargetPick._monster(net.my_target()) \
+			and not Hide.from(Hide.total(ch), net.my_target(), load("res://ui/dm_card.gd")._fight_conds(net, str(net.my_target().get("id", "")))):
+		fx = fx.duplicate()
+		fx["noticed"] = true
 	var r: Array = await _d20("attack", _reckless_ab(a), bonus, title, "", fx)
 	if r.is_empty():
 		return []
+	if fx.get("noticed", false):
+		(r[3] as Array).append(["It notices you there: no advantage for hiding", t.text2])
 	if aimed:
 		net.turn["aim"] = "used"
 	if brutal:
@@ -2531,6 +2543,8 @@ func _target_fx(a := {}) -> Dictionary:
 		for tk in f.toks:
 			if "Invisible" in Play.conditions(ch):
 				break  # "who can see you"
+			if Hide.from(Hide.total(ch), tk):
+				continue  # hidden from this one (2014)
 			if not (tk is Dictionary) or not TargetPick._monster(tk) or (tk.has("hp") and int(tk.hp) <= 0) or TargetPick.gap(me, tk) > 1 or TargetPick.walled(walls, me, tk) or TargetPick._veiled(f, tk):
 				continue
 			var tc: Array = Fight.entry(net.fight, str(tk.get("id", ""))).get("conds", []).map(func(c): return str(c.get("n", "")) if c is Dictionary else str(c))
@@ -2782,7 +2796,12 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 		txt += "; Indomitable Might: %d, your Strength score" % total
 	# Attacking ends a Potion of Invisibility (and 2014's Ring of Invisibility).
 	if kind == "attack":
-		var seen := ItemPlay.broken_by(ch, "attack")
+		# …and hiding, hit or miss (both years: core/hide.gd). A Thief's Stealth Attack may keep it (_sneak_leave).
+		_hid_was = Hide.rec(ch)
+		var seen := ItemPlay.broken_by(ch, "attack").filter(func(n): return n != "Hidden")
+		if _hid_was.size():
+			pre.append(["Attacking gives you away: you're not hidden any more", t.text2])
+			_status_saved.call_deferred()
 		if seen.size():
 			pre.append(["Attacking ends your %s" % " and ".join(seen) + (": you're visible" if seen != ["Sanctuary"] else ""), t.text2])
 			_status_saved.call_deferred()  # the Invisible chip goes now, not at the next rebuild
@@ -2886,8 +2905,12 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 		if _ready_gone(str(a.name), a):
 			return
 		_table().ready_use(a, _beams(a))
+	var si := _spell_at(str(a.name)) if str(a.get("kind", "")) == "spell" and Hide.total(ch) > 0 else -1
+	var spoke := si >= 0 and _spoke(s.spells[si])
 	var h: Array = await _hit_roll(int(a.toHit) + _hit_vs(a), a.name, a)
 	if h.is_empty():
+		if spoke:
+			_unspoke()
 		if opp and free == "" and _table() != null:
 			_table().use_reaction(false)  # tapped away from its to-hit: no attack, the reaction kept (the review, 2026-12-17)
 		elif rd:
@@ -2895,6 +2918,9 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 		return
 	if rd and str(a.get("kind", "")) == "spell":
 		h[3].append_array(_ready_held())
+	if spoke:
+		h[3].append(["Its words give you away: you're not hidden any more", t.text2])
+		_status_saved.call_deferred()
 	Play.count_use(ch, "a:" + str(a.name))
 	Effects.rage_kept(ch, "attack", _table() != null and _table().is_my_turn())  # an attack keeps Rage going
 	var am: Array = _ammo_used(a)
@@ -2998,32 +3024,135 @@ func _half_on_miss(a: Dictionary) -> bool:
 
 # A d20 check, save or attack (a skill, an ability, initiative, the spell attack): d20 + bonus,
 # with advantage or disadvantage when something gives it.
-func _roll_check(title: String, bonus: int, kind := "check", ab := "", more := {}) -> void:
+# more.hide: it's a Hide (core/hide.gd): [what it takes, by what] (hide_cost), or "skill", the Skills tab's Stealth.
+# False: the dice pad was closed, nothing rolled.
+func _roll_check(title: String, bonus: int, kind := "check", ab := "", more := {}) -> bool:
 	# During the intro tour (ui/tour.gd: "Tap any number to roll it") a roll is practice: shown, but
 	# not in the table's History.
 	var practice: bool = is_inside_tree() and load("res://ui/tour.gd").running(get_tree()) != null
 	_log_id = ""
 	var r: Array = await _d20(kind, ab, bonus, title, "", more.merged({"logs": kind != "init"}))
 	if r.is_empty():
-		return
+		return false
+	var hid := _hide_done(int(r[1]), more.hide) if more.has("hide") and not practice and _table() != null and _table().role != "" else {}
 	if practice:
 		pass
 	elif kind == "init":
 		_initiative_rolled(r)  # its History line comes with the turn order's (core/table_net.gd "init")
 	else:
-		_check_said(title, r)
+		_check_said(title, r, hid.get("e", {}))
 	var col: Color = hit_col() if kind == "attack" else t.text
-	_toast(("Practice · " if practice else "") + title, r[3] + [[r[0], col]], [[str(r[1]), t.accent]])
+	if hid.has("undo"):
+		_dice_go()
+		_hand.then(_toast_now.bind(title, r[3] + [[r[0], col]] + hid.lines, [[str(r[1]), t.accent]], 8.0, hid.undo))
+	else:
+		_toast(("Practice · " if practice else "") + title, r[3] + [[r[0], col]] + hid.get("lines", []), [[str(r[1]), t.accent]], 7.0 if hid.size() else 4.0)
+	return true
+
+# ---------- hiding (core/hide.gd; the user's pick D, 2026-12-10: mockups/shots/app/stealth-options.jpg) ----------
+
+# What hiding takes now: ["", ""] with no fight, ["bonus", "Cunning Action"] (Vanish too) while the bonus action is
+# there, else ["action", ""].
+func hide_cost() -> Array:
+	var net = _table()
+	if net == null or not net.in_fight() or net.my_entry().is_empty():
+		return ["", ""]
+	for e in load("res://core/bonus.gd").options(ch, s):
+		if "Hide" in e.get("btns", []) and net.act_block("bonus") == "":
+			return ["bonus", str(e.name)]
+	return ["action", ""]
+
+# The Hide action: the turn's lists (ui/turn_ui.gd), the token's menu (ui/map_menu.gd). False: not rolled.
+func hide_go(cost := hide_cost()) -> bool:
+	if str(cost[0]) != "" and _blocked(str(cost[0])):
+		return false
+	for sk in s.get("skills", []):
+		if str(sk.get("id", "")) == "stealth":
+			return await _roll_check("Stealth: hide", int(sk.total), "check", str(sk.get("ability", "dex")), {"adv": sk.get("advFrom", []), "dis": sk.get("disFrom", []), "prof": U.num(sk.get("prof")) >= 1, "hide": cost})
+	return false
+
+# A Stealth roll came to n: hidden or not, what the turn paid, and what's said: {lines, e: for its History line,
+# undo: the Skills tab's, for a roll that was for something else}.
+func _hide_done(n: int, how) -> Dictionary:
+	var net = _table()
+	var skill: bool = how is String
+	var cost: Array = hide_cost() if skill else how
+	if skill and str(cost[0]) != "" and net.act_block(str(cost[0])) != "":
+		return {"lines": [["Just the roll: in a fight, hiding takes your action, on your turn", t.text2]]}
+	var what := "Hide" if str(cost[0]) != "bonus" else "Bonus: %s: Hide" % str(cost[1])
+	if str(cost[0]) != "":
+		net.turn_use(str(cost[0]), what)
+		if not skill and str(cost[0]) == "action" and not net.my_turn().is_empty():
+			net.my_turn()["rolls"] = int(net.my_turn().get("rolls", 0)) + 1  # rolled: no "Not used after all" and another try
+	var ok := Hide.made(ch, n)
+	var c := Checks.of("hide")
+	var y24 := Edition.is_2024(ch)
+	var lines := [[("Hidden. It takes a Perception check of %d to find you" if y24 else "Hidden from those with a passive Perception under %d") % n, t.accent] if ok else ["%s It takes %d" % [str(c.fail), int(c.dc)], t.danger]]
+	var why := Hide.seen_said(Hide.seen_by(get_tree())) if ok and not Play.has_condition(ch, "Invisible") else ""
+	if why != "":
+		lines.append([why, t.text2])
+	if str(cost[0]) != "":
+		lines.append(["Your action" if str(cost[0]) == "action" else "Your bonus action (%s)" % str(cost[1]), t.text2])
+	var was := Hide.total(ch)
+	if ok:
+		_hand.then(net.hide_me.bind(n))
+	var out := {"lines": lines, "e": {"said": str(c.ok if ok else c.fail).trim_suffix(".").to_lower(), "note": why, "cost": {"": "", "action": "action", "bonus": "bonus action"}[str(cost[0])]}}
+	if skill:
+		if _log_id == "":
+			_log_id = net.new_id()
+		out["undo"] = _hide_undo.bind(was, str(cost[0]), what, _log_id)
+	return out
+
+func _hide_undo(was: int, cost: String, what: String, log_id: String) -> void:
+	var net = _table()
+	if net == null or net.role == "":
+		return
+	net.hide_me(was)
+	net.log_put({"id": log_id, "undone": true})
+	var tu: Dictionary = net.my_turn()
+	var j: int = (tu.get("did", []) as Array).rfind(what)
+	if cost == "" or j < 0:
+		return  # nothing paid, or the turn's over
+	tu.did.remove_at(j)
+	if cost == "bonus":
+		tu.bonus = false
+		tu.erase("bonus_by")
+	else:
+		tu["acts"] = maxi(0, net.other_acts(tu) - 1)
+		tu["action"] = int(tu.acts) > 0
+	net.turn_changed.emit()
+
+var _hid_was := {}  # what the last attack roll ended (_d20)
+var _heard := {}  # and the last spell cast (_spoke), for a cast taken back
+
+# A spell with a spoken part ends hiding, before its own attack roll (2024: "a spell with a Verbal component"; 2014:
+# "you give away your position if you make noise"). Not a Subtle one. True when it did.
+func _spoke(sp: Dictionary) -> bool:
+	_heard = {}
+	if Hide.total(ch) <= 0 or not Hide.voiced(sp) or Materials.subtle == Materials.key(sp):
+		return false
+	_heard = Hide.rec(ch)
+	Hide.stop(ch)
+	return true
+
+func _unspoke() -> void:
+	if not _heard.is_empty():
+		ItemPlay.undo_end(ch, [_heard])
+		_heard = {}
 
 # A check or save rolled on the sheet at a table goes in History with its dice (the roll log; the
 # user, 2026-12-11: "for each roll ... all honestly"): "Kheldar: Athletics check · 17".
-func _check_said(title: String, r: Array) -> void:
+# more: what came of it (_hide_done): said, cost, and a note among its rolls.
+func _check_said(title: String, r: Array, more := {}) -> void:
 	var net = _table()
 	if net == null or net.role == "":
 		return
 	_dice_go()
 	var e := {"k": "check", "who": str(U.dg(ch, "identity").get("name", "")), "what": title, "total": int(r[1]), "dev": net.my_id(),
-		"rolls": _said_rolls(r[3]) + [CombatLog.roll("", str(r[0]))], "at": Time.get_unix_time_from_system()}
+		"rolls": _said_rolls(r[3] + ([[more.note]] if str(more.get("note", "")) != "" else [])) + [CombatLog.roll("", str(r[0]))], "at": Time.get_unix_time_from_system()}
+	for k in ["said", "cost"]:
+		if str(more.get(k, "")) != "":
+			e[k] = str(more[k])
 	if _log_id != "":
 		e["id"] = _log_id
 	_hand.then(net.log_put.bind(e))
@@ -3034,7 +3163,7 @@ func _skill_btn(sk: Dictionary, size := 15.0) -> Control:
 	var b := K.P(t.roll_btn, K.HB(4, [K.center_v(K.icon("d20", t.accent, 13)), K.L(U.signed(sk.total), t.fn, size, t.accent if pr else t.text)]), [8, 4, 8, 4])
 	b.custom_minimum_size.x = 64 * K.S
 	# Rolled with what the sheet says gives it advantage or disadvantage (an item, loud armour).
-	K.on_tap(b, _roll_check.bind(sk.name + " check", int(sk.total), "check", str(sk.get("ability", "")), {"adv": sk.get("advFrom", []), "dis": sk.get("disFrom", []), "prof": pr}))
+	K.on_tap(b, _roll_check.bind(sk.name + " check", int(sk.total), "check", str(sk.get("ability", "")), {"adv": sk.get("advFrom", []), "dis": sk.get("disFrom", []), "prof": pr}.merged({"hide": "skill"} if str(sk.get("id", "")) == "stealth" else {})))
 	K.on_hold(b, _breakdown.bind(sk.name, U.signed(sk.total), sk.parts))
 	return K.center_v(b)
 
@@ -3731,6 +3860,8 @@ func _sneak_leave(picks: Array) -> void:
 	for o in picks:
 		if str(o.p) == "Withdraw":
 			_free_feet(int(o.ft))
+		elif str(o.p) == "Stealth" and not _hid_was.is_empty() and Hide.total(ch) <= 0 and _table() != null:
+			_table().hide_me(int(_hid_was.n))  # "this attack doesn't end that condition on you" (core/cunning.gd says where they must end)
 
 # Feet to walk now on top of the turn's own, with no opportunity attacks (core/table_net.gd free_walk).
 func _free_feet(ft: int) -> void:
@@ -4935,7 +5066,7 @@ func _toast(title: String, detail, total, seconds := 4.0) -> void:
 	_dice_go()
 	_hand.then(_toast_now.bind(title, detail, total, seconds))
 
-func _toast_now(title: String, detail, total, seconds := 4.0) -> void:
+func _toast_now(title: String, detail, total, seconds := 4.0, undo := Callable()) -> void:
 	if is_instance_valid(_toast_node):
 		_toast_node.queue_free()
 	var words := K.VB(2, [K.L(title, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
@@ -4945,6 +5076,14 @@ func _toast_now(title: String, detail, total, seconds := 4.0) -> void:
 	else:
 		words.add_child(K.L(str(detail), t.fn, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if undo.is_valid():
+		var ub := _small_btn("Undo", func():
+			if is_instance_valid(_toast_node):
+				_toast_node.queue_free()
+			undo.call())
+		ub.name = "ToastUndo"
+		ub.mouse_filter = Control.MOUSE_FILTER_STOP
+		words.add_child(K.HB(8, [ub, K.expand(K.center_v(K.L("not hiding", t.fb, 12, t.text2)))]))
 	var big := K.HB(0)
 	if total is Array:
 		for part in total:
@@ -6772,6 +6911,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
 			if tu.has_method("revive") and tu.revive(str(sp.name)):
 				break
+	var spoke := _spoke(sp)
 	var unseen := ItemPlay.broken_by(ch, "cast")  # casting ends a Potion of Invisibility (and 2014's ring)
 	# The turn strip: a bonus-action spell uses the bonus action, a reaction one the reaction, else the action.
 	# Quickened: the bonus action, and the action stays free (#15).
@@ -7174,9 +7314,11 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	var sc_send: bool = sc_conds.size() > 0 or (sc_on and str(sc.get("fail", "")) != "")
 	if lines.is_empty():
 		lines.append(["Cast." if int(sp.level) == 0 else "Slot spent.", t.text])
+	if spoke:
+		lines.append(["Its words give you away: you're not hidden any more", t.text2])
 	if unseen.size():
 		lines.append(["Casting ends your %s" % " and ".join(unseen) + (": you're visible" if unseen != ["Sanctuary"] else ""), t.text2])
-	if int(sp.level) > 0 or sp.get("concentration") or later_dice != "" or unseen.size() or held != "":  # (Mending: a cantrip of a minute)
+	if int(sp.level) > 0 or sp.get("concentration") or later_dice != "" or unseen.size() or spoke or held != "":  # (Mending: a cantrip of a minute)
 		_changed()
 	else:
 		_changed_quiet()
@@ -7429,6 +7571,7 @@ func _aim_more(what: String, reach_ft: int, most: int, text: String, leap := fal
 # went to the DM as a hit with no roll, which the DM's card takes as a hit).
 func _cast_undo(sp: Dictionary, spent: Dictionary, ct: String, why := "the to-hit roll was closed without a number") -> void:
 	var back := Play.unspend(ch, spent)
+	_unspoke()
 	var net = _table()
 	var tu: Dictionary = net.my_turn() if net != null and net.role != "" else {}
 	if sp.get("readied", false) and net != null:

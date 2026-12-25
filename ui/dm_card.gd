@@ -28,6 +28,7 @@ const Ammo := preload("res://core/ammo.gd")
 const Cover := preload("res://core/cover.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const Checks := preload("res://core/checks.gd")
+const Hide := preload("res://core/hide.gd")
 
 static func mod(score) -> String:
 	var m := floori((int(score) - 10) / 2.0)
@@ -2363,6 +2364,11 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 					tc.append(n)
 			if int(Rules.compute(sh).hitPoints.current) <= 0 and not "Unconscious" in tc:
 				tc.append("Unconscious")  # down at 0 HP
+	# Hidden (core/hide.gd): one it doesn't notice, it attacks at disadvantage (2024's is Invisible, there already); one
+	# its passive Perception reaches it sees.
+	var hdn := hidden_from(mv, tk, tgt)
+	if hdn.n > 0 and not hdn.lost and Hide.only(sh):
+		tc.erase("Invisible")
 	var far := gap(tk, tgt, mv)
 	var desc := str(a.get("desc", ""))
 	var m := RegEx.create_from_string("reach (\\d+) ft").search(desc)
@@ -2372,6 +2378,8 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	if not ranged:
 		at = mini(far, reach)  # a melee attack walks into reach first (_close_in)
 	var ex := {"adv_more": [], "dis_more": [], "foe_near": false}
+	if hdn.lost and not "Invisible" in tc:
+		ex.dis_more.append("%s is hidden" % who)
 	var rng := RegEx.create_from_string("range (\\d+)/(\\d+) ft").search(desc)
 	if ranged and rng != null and far * MP.feet(mv.current()) > int(rng.get_string(1)):
 		# Past its normal range: disadvantage (and past the long range it can't reach at all).
@@ -2844,9 +2852,47 @@ static func target_line_text(mv, me: Dictionary) -> String:
 		if not info.is_empty():
 			bits.append("AC %d" % int(info.ac))
 			bits.append("HP %d/%d" % [int(info.hp), int(info.hp_max)])
+		var hid := hidden_from(mv, me, tk)
+		if hid.n > 0:
+			bits.append(("hidden %d · its Perception %d" if hid.lost else "hidden %d, but its Perception is %d") % [hid.n, hid.pp])
 		bits.append("in reach" if near else ("not on the map" if r.out else ("behind a wall" if r.far >= 0 and r.far <= reach else "%d sq away" % int(r.far))))
 		return " · ".join(bits)
 	return ""
+
+# A player who's hidden (core/hide.gd), for this monster: {n: their total (0: not hidden), pp: its passive Perception,
+# lost: it doesn't reach them}.
+static func hidden_from(mv, me: Dictionary, tk: Dictionary) -> Dictionary:
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	var n: int = Hide.on_token(tk, net, mv.ch)
+	var conds := _fight_conds(net, str(me.get("id", "")))
+	return {"n": n, "pp": Hide.passive(me, conds), "lost": Hide.from(n, me, conds)}
+
+# Search, its action: its Perception against the player's Stealth total; the DM picks what comes of it, the dice's
+# answer ticked, as for a door it bashes. Found: their device ends the hiding.
+static func search_for(mv, id: String, at: String, after := Callable()) -> void:
+	var i: int = mv._token_index(id)
+	var j: int = mv._token_index(at)
+	if i < 0 or j < 0:
+		return
+	var me: Dictionary = mv._tokens()[i]
+	var tk: Dictionary = mv._tokens()[j]
+	var net = TableNet.running(mv.get_tree())
+	var who := str(tk.get("name", "them"))
+	var by := str(me.get("name", "It"))
+	var dev := str(net.my_id()) if tk.get("me", false) else str(tk.get("owner", ""))
+	var c := Checks.of("search")
+	var r := Checks.roll_monster(me, c, Hide.on_token(tk, net, mv.ch), -1, _fight_conds(net, id))
+	var ok: bool = await load("res://ui/door_card.gd").dm_search(mv, me, who, r, (mv._token_pos(i, me, {}) + Vector2(24, -30) * K.S) / K.S)
+	if not is_instance_valid(mv) or not is_instance_valid(net):
+		return
+	var said := Checks.on_name(str(c.ok if ok else c.fail), who)
+	net.log_put({"k": "check", "who": by, "art": str(me.get("art", "")), "what": "Search for %s" % who, "total": int(r.total), "dc": int(r.dc), "ok": r.ok == true, "call": ok, "said": said,
+		"cost": "action", "dm_only": true, "at": Time.get_unix_time_from_system(), "rolls": [load("res://ui/combat_log.gd").d20("Perception", int(r.d), int(r.total), "DC %d" % int(r.dc), false, true)]})
+	if ok:
+		net.found_hid(dev, by)
+	mv.map_note("%s (%d vs %d). Its action is used." % [said.replace("It ", by + " "), int(r.total), int(r.dc)], (func(): net.found_hid(dev, by, true)) if ok else Callable(), 8.0)
+	if after.is_valid():
+		after.call()
 
 # A hold on a face in who it's attacking says whose it is, for two seconds, above it (its tooltip
 # on a laptop; a phone has no hover).
@@ -2886,6 +2932,7 @@ static func target_chips(mv, me: Dictionary, after: Callable) -> Control:
 	flow.add_theme_constant_override("h_separation", int(6 * K.S))
 	flow.add_theme_constant_override("v_separation", int(6 * K.S))
 	var none_at := -1
+	var lost := []  # those it can't find: [id, name, their total]
 	for pass_out in [false, true]:
 		for r in rows:
 			if r.out != pass_out:
@@ -2900,6 +2947,10 @@ static func target_chips(mv, me: Dictionary, after: Callable) -> Control:
 			# thin gold ring, one not on the map faded. The line under them names the one picked; a
 			# hover (its tooltip) or a hold names any of them.
 			var out: bool = r.out
+			var hid := hidden_from(mv, me, tk)  # hidden, and its passive Perception doesn't reach them: greyed; a tap is the DM's call
+			var dim: bool = out or hid.lost
+			if hid.lost and not out:
+				lost.append([str(tk.get("id", "")), str(tk.get("name", "them")), hid.n])
 			var chip := K.drawn(Vector2(32, 32), func(c: Control):
 				var mid := c.size / 2.0
 				var rad := 12.0 * K.S
@@ -2908,11 +2959,14 @@ static func target_chips(mv, me: Dictionary, after: Callable) -> Control:
 					c.draw_arc(mid, rad + 3 * K.S, 0, TAU, 40, t.accent, 2.5 * K.S, true)
 				else:
 					c.draw_arc(mid, rad + 2.5 * K.S, 0, TAU, 40, t.accent if near else Color(t.text2, 0.35), (1.5 if near else 1.0) * K.S, true)
-				mv._draw_token(c, tk, mid, rad, false, 0.4 if out else 1.0))
+				mv._draw_token(c, tk, mid, rad, false, 0.4 if dim else 1.0))
 			chip.name = "Target_" + str(tk.get("name", ""))
 			chip.set_meta("near", near)
 			chip.set_meta("cur", cur)
 			chip.tooltip_text = "%s · %s" % [str(tk.get("name", "")), "in reach" if near else ("not on the map" if out else ("behind a wall" if r.far >= 0 and r.far <= reach else "%d squares away" % r.far))]
+			if hid.n > 0:
+				chip.tooltip_text += (" · hidden %d: it can't find them (Perception %d)" if hid.lost else " · hidden %d: it notices them (Perception %d)") % [hid.n, hid.pp]
+			chip.set_meta("dim", dim)
 			var at := str(tk.get("id", ""))
 			K.on_tap(chip, func(): aim_at(mv, id, at, after))
 			K.on_hold(chip, func(): face_tip(chip, t))
@@ -2945,6 +2999,14 @@ static func target_chips(mv, me: Dictionary, after: Callable) -> Control:
 		line.name = "TargetLine"
 		v.add_child(line)
 		v.set_meta("line", lbl)
+	for x in lost:
+		var b := Checks.monster_bonus(Monsters.of(me), Checks.of("search"))
+		var go := K.P({"fill": Color(t.accent, 0.08), "radius": 8, "border": Color(t.accent, 0.5), "bw": 1.0},
+			K.HB(8, [K.expand(K.L("Search for %s" % x[1], t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})), K.center_v(K.L("its action · %s vs %d" % [signed(b), int(x[2])], t.fb, 12, t.text2))]), [10, 6, 10, 6])
+		go.name = "Search_" + str(x[1])
+		K.on_tap(go, func(): search_for(mv, id, x[0], after))
+		go.mouse_filter = Control.MOUSE_FILTER_STOP
+		v.add_child(go)
 	return v
 
 # On its turn, under who it's attacking: its feet left; Move while the one it's attacking is out of
