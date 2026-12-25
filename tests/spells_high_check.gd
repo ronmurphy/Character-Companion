@@ -11,7 +11,7 @@ const Checks := preload("res://core/checks.gd")
 const CombatLog := preload("res://ui/combat_log.gd")
 const PlayHistory := preload("res://core/play_history.gd")
 const HitCard := preload("res://ui/hit_card.gd")
-const CHECKS := 90
+const CHECKS := 91
 
 var ran := 0
 var th: Dictionary
@@ -225,12 +225,14 @@ func _wall() -> void:
 		await _bye(ss)
 
 # The map on this screen, for ui/area_place.gd.
+var keeps := 0  # how many of its own the last one asked could keep safe
 func _placer(what: Dictionary) -> String:
 	for i in 40:
 		await process_frame
 		for p in root.find_children("*", "", true, false):
 			if p.get_script() == load("res://ui/area_place.gd") and not p.is_queued_for_deletion():
 				var title := str(p.spec.title)
+				keeps = p.sculpt
 				p._finish(what)
 				await _frames()
 				return title
@@ -250,19 +252,22 @@ static func _spot(monsters: Array, allies := [], safe := {}) -> Dictionary:
 	return {"origin": Vector2(3, 3), "mid": Vector2(3, 3), "from": null, "monsters": monsters, "allies": allies, "safe": safe, "feet": 40, "shape": "sphere", "area": {}}
 
 func _swarm() -> void:
-	var ss = await _sheet(_pc("2024", "Wizard", 17, ["Meteor Swarm"]))
+	var ss = await _sheet(_pc("2024", "Wizard", 17, ["Meteor Swarm"], {"features": [{"name": "Sculpt Spells"}]}))
 	var mv = await _map(ss)
 	var b1 := {"id": "b1", "name": "Sorrel"}
 	var b2 := {"id": "b2", "name": "Moss"}
 	net._out.clear()
 	ss._cast(0, 9)
-	var t1 := await _placer(_spot([b1]))
+	var t1 := await _placer(_spot([b1], [{"id": "me1", "name": "Wren", "me": true}], {"me1": true}))
+	var kept := [keeps]
 	var t2 := await _placer(_spot([b1, b2]))
+	kept.append(keeps)
 	await _placer({"cancel": true})
 	await _frames(20)
 	ok("Meteor Swarm asks for its points", t1.contains("point 1 of 4") and t2.contains("point 2 of 4"), [t1, t2])
 	var areas: Array = net.combat_log.filter(func(e): return str(e.get("k", "")) == "area" and str(e.get("name", "")) == "Meteor Swarm")
 	ok("…a creature in two of them is hit once", areas.map(func(e): return e.in_ids) == [["b1"], ["b2"]], areas)
+	ok("…an evoker's Sculpt Spells counts over all of them", kept == [10, 9], kept)
 	ok("…one roll, said once", ss.rolled.filter(func(d): return str(d).begins_with("20d6")).size() == 2 and areas.filter(func(e): return e.has("rolls")).size() == 1, [ss.rolled, areas])
 	mv.queue_free()
 	await _bye(ss)

@@ -6570,11 +6570,13 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				return
 			if nm == "Meteor Swarm" and place.has("origin") and not place.has("picked"):
 				var hit_ids: Array = (place.monsters + place.allies).map(func(tk): return str(tk.get("id", "")))
+				var keeps: int = Area.sculpt_max(ch, sp, at_level) - U.dg(place, "safe").size()  # (Sculpt Spells: so many in all)
 				for k in 3:
 					area["title"] = "%s · point %d of 4 (Cancel: no more points)" % [sp.name, k + 2]
-					var p2: Dictionary = await AreaPlace.ask(get_tree(), t, area, 0)
+					var p2: Dictionary = await AreaPlace.ask(get_tree(), t, area, maxi(0, keeps))
 					if not p2.has("origin"):
 						break
+					keeps -= U.dg(p2, "safe").size()
 					for side in ["monsters", "allies"]:
 						p2[side] = p2[side].filter(func(tk): return not (str(tk.get("id", "")) in hit_ids))
 						hit_ids.append_array(p2[side].map(func(tk): return str(tk.get("id", ""))))
