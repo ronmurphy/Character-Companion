@@ -119,3 +119,28 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **Lifting an item's curse** ends the attunement too. Taking the item off doesn't lift it.
 - **"When you roll a 20"** (a Vorpal Sword, a Sword of Sharpness) means the d20 shows 20, not any critical hit.
 - **A Helm of Brilliance's gems and a Luck Blade's Wishes** are rolled once by the app, the same on every device.
+- **Hiding, both years** (`core/hide.gd`): a passive Perception equal to the Stealth total notices you. One finder ends it for everyone. In
+  2024 a monster that notices you attacks without disadvantage, and you keep your advantage until it finds you. A spell with spoken words
+  ends it before its own attack roll; a Subtle one and an item's don't, a scroll's does.
+- **Hiding from the Skills tab:** on your own turn in a fight it costs the action (or the bonus action a feature gives); on another's it's a roll only.
+- **A readied spell** takes the lowest slot that fits, spent even when it's never let go.
+- **Frightened and moving closer:** said, never stopped. The app can't know what they can see.
+- **Knocking out** is offered for an attack roll from within 10 ft; a longer reach or a spell attack is the DM's eye.
+- **A door** opened or shut on your turn is the free object, a second object takes the action.
+- **Poison on a weapon:** one kind a weapon. 2024's Basic Poison is damage of the hit, so a critical hit doubles it.
+- **Torches, candles and lamps** burn down by the DM's clock only.
+- **2014's Haste** doubles the walking speed; a flying speed stays as it is. The text reads either way.
+- **2014's Color Spray, "1 round":** till the caster's next turn ends, as Guiding Bolt's.
+- **A smite cast after the hit** has its dice doubled when that hit was critical.
+- **Shillelagh** goes on the first club or quarterstaff in hand. Studded leather isn't metal (Shocking Grasp).
+- **2024's Resistance** comes off before resistance halves.
+- **Reduce's 1d4 less** isn't doubled on a critical hit. A friend's Magic Weapon goes on their first nonmagical weapon.
+- **2024's Prayer of Healing** gives a Short Rest's good without its hour, so what's in play stays.
+- **Death Ward** comes before Relentless Rage and Relentless Endurance. Anyone's damage from the party's side ends Charm Monster.
+- **2024's Harm** can bring it to 0 hit points; its maximum never goes under 1. Power Word Kill ignores resistances and Undead Fortitude.
+- **Enhance Ability on several:** one pick for all of them.
+- **Hurl Through Hell's damage** isn't doubled on a critical hit. Repelling Blast always pushes, in 2014 whatever the size.
+- **2014's Divine Intervention, "7 days":** seven long rests.
+- **2014's Oil of Sharpness** adds to a magic weapon's own bonus.
+- **A monster's concentration** is what the DM says it's on; a hit rolls its CON save, and what it held ends with it. Sunlight is the DM's switch.
+- **A rest on the DM's clock** out of a fight rests the monsters on the map being shown too, their uses a day with them.

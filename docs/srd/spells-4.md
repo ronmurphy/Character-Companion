@@ -15,7 +15,7 @@ The states are those of [srd-reading.md](../srd-reading.md).
 | Charm Monster | – | p. 115; WIS, advantage in a fight, ends when you or allies damage it | Charmed, one more a slot level; damage ends it (`wake`), anyone's | srd_kinds, spells_mid | **fixed** |
 | Compulsion | p. 126; those who can't be charmed succeed | p. 117; Charmed | in_app save_cond, up to 12 picked | srd_kinds | right |
 | Confusion | p. 127; 10 ft radius, 5 more a slot level; no reactions | p. 117; no bonus actions either | Placed on the map, always 10 ft; the note leaves out 2024's bonus actions | srd_review2 | **partly** |
-| Conjure Minor Elementals | p. 128; a minute, elementals of CR 2 or less, more at 6 and 8 | p. 118; 15 ft: 2d8 of a picked type on any attack, 1d8 a slot level | 2024: a rider on weapon hits only, always 2d8, the weapon's type, at any distance. 2014: the words | | **wrong** (2024) |
+| Conjure Minor Elementals | p. 128; a minute, elementals of CR 2 or less, more at 6 and 8 | p. 118; 15 ft: 2d8 of a picked type on any attack, 1d8 a slot level | 2024: on any attack at a creature in its 15 ft, the type picked each time, 1d8 more a slot level (`core/srd_spells.gd rider_of`). 2014: the words | spells_high | **fixed** |
 | Conjure Woodland Beings | p. 129; fey of CR 2 or less | p. 118; 10 ft: WIS, 5d8 force, half; Disengage as a bonus action | 2024: damage from the concentration line; Disengage in the bonus action's list (`core/bonus.gd`). 2014: the words | srd_duet_1223, spells_mid | **fixed** (2024) |
 | Control Water | p. 130; whirlpool 2d8, STR, half | p. 119; as a turn ends there | Damage later | | right, no check |
 | Death Ward | p. 133; 1 HP instead of 0, 8 hours | p. 122; the same | `core/play.gd zero_hp`: 1 HP instead of 0, and the spell over; the DM's Undo of the hit gives both back. An instant death: words | item_play, spells_mid | **fixed** |
@@ -29,12 +29,12 @@ The states are those of [srd-reading.md](../srd-reading.md).
 | Giant Insect | p. 149; insects made giant | p. 135–136; one, with its own stat block | The words; 2024's stat block is nowhere in the app | | **missing** |
 | Greater Invisibility | p. 150 | p. 137 | in_app buff: Invisible, attacks don't end it | item_play | right |
 | Guardian of Faith | p. 151; as it moves within 10 ft | p. 137; as it starts a turn there too | 20 radiant later, DEX, half, both years; gone from the status row at 60 dealt, by the hits the DM's device settled (`GONE_AT`) | fight_end, spells_mid | **fixed** |
-| Hallucinatory Terrain | p. 152; 10 minutes | p. 139; 10 minutes | 2024 says 1 minute | | **wrong** (data) |
+| Hallucinatory Terrain | p. 152; 10 minutes | p. 139; 10 minutes | The data has the book's time in both years | spells_high | **fixed** |
 | Ice Storm | p. 155; 2d8 and 4d6 cold | p. 141; 2d10 and 4d6 cold | Placed, both parts, the higher slot right; the hail's difficult terrain is the words only | srd_damage | right |
 | Locate Creature | p. 159 | p. 145 | Concentration, the words | | at the table |
 | Phantasmal Killer | p. 167; Frightened, a save at the END of its turns | p. 152; damage at once, disadvantage, saves at the end | 2014's text and note say the END of its turns | srd_area, srd_second, spells_mid | **fixed** |
 | Polymorph | p. 169; the beast's HP, ends at 0; nothing to a shapechanger or one at 0 HP | p. 153; keeps its HP, gains temporary ones, ends when they're gone | The save; each year's own end in the note; 2014 does nothing to a shapechanger (`core/save_edge.gd`). No beast for a player who isn't a druid | srd_kinds, spells_mid | **fixed** (words), **partly** (the beast) |
-| Private Sanctum | p. 172; 10 minutes | p. 156; 10 minutes | 2024 says 1 minute | | **wrong** (data) |
+| Private Sanctum | p. 172; 10 minutes | p. 156; 10 minutes | The data has the book's time in both years | spells_high | **fixed** |
 | Resilient Sphere | p. 175; DEX | p. 158; the same | save_cond "fail", in words | srd_kinds | right |
 | Secret Chest | p. 177 | p. 160 | The words, the materials | | at the table |
 | Stone Shape | p. 183 | p. 165 | The words | | at the table |

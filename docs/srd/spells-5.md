@@ -8,7 +8,7 @@ Class lists: right in both years. 2024 by a script against the spell headers; 20
 | Animate Objects | p. 116: up to 10 objects by size, table of stats; +2 objects a level | p. 108: as many as the spell modifier; stat block; slam grows a level | Concentration only; no tokens, no attacks; 2024 text on the card lacks the stat block |  | **missing** |
 | Antilife Shell | p. 116: 10 ft, undead and constructs pass | p. 109: the same, an Emanation | Concentration and the words; no ring on the map |  | **missing** |
 | Arcane Hand | p. 118: 4d8 force, +2d8 a level; pushes by a contest, 2d6 crush | p. 110: 5d8; pushes and grapples by a save, 4d6 crush | `core/srd_spells.gd SUMMONS`, `ui/sheet.gd summon_turn`: moves 60 ft, fist; Push, Grapple and Crush on its card (`_hand_form`), AC 20 and its hit points in words. The token itself can't be hit; the cover: words | fight_end, srd_spells, spells_mid | **fixed** (its ways), **partly** (being hurt) |
-| Awaken | p. 120: 8 hours | p. 111: 8 hours | 2024 data says 1 hour |  | **wrong** (2024) |
+| Awaken | p. 120: 8 hours | p. 111: 8 hours | The data has the book's time in both years | spells_high | **fixed** |
 | Cloudkill | p. 125: 5d8 poison, CON half, on entering or starting a turn there | p. 116: also at the cast; on entering, ending a turn or when it moves over you | 2024 deals its 5d8 at the cast too. Moving 10 ft a turn and Heavily Obscured: words only | spells_mid | **fixed** |
 | Commune | p. 126: 3 questions, 25% a further cast | p. 116: the same | The words |  | at the table |
 | Commune With Nature | p. 126: 3 facts | p. 116: the same, another list | The words |  | at the table |
@@ -26,7 +26,7 @@ Class lists: right in both years. 2024 by a script against the spell headers; 20
 | Hallow | p. 152: 24 hours; ward and one effect | p. 138: 24 hours; ward and one effect, Resistance among them | 2024: Resistance in the words. The data still says 1 hour to cast | spells_mid | **fixed** (words), **wrong** (2024's casting time) |
 | Hold Monster | p. 154: WIS or Paralyzed, not undead, +1 a level, saves at the end of its turns | p. 140: the same, undead too | Each year's own note and text | srd_kinds, srd_inspire, spells_mid | **fixed** |
 | Insect Plague | p. 157: 4d10 piercing, 20 ft, CON half, +1d10, again | p. 143: the same | `damageWhen` again. Difficult terrain: words | srd_damage | right |
-| Legend Lore | p. 158: 10 minutes | p. 144: 10 minutes | 2024 data says 1 minute | materials | **wrong** (2024) |
+| Legend Lore | p. 158: 10 minutes | p. 144: 10 minutes | The data has the book's time in both years | spells_high | **fixed** |
 | Mass Cure Wounds | p. 162: 3d8 + modifier, six in 30 ft, +1d8, no undead or constructs | p. 147: 5d8 + modifier | `ui/heal_pick.gd most_of`, `core/heal_to.gd` | spellcasting, srd_review2 | right |
 | Mislead | p. 165: invisible till you attack or cast; a double | p. 150: the same, or deal damage | Invisible until you attack or cast (2024: or deal damage); the double stays while you concentrate, with no token | spells_mid | **fixed** |
 | Modify Memory | p. 166: WIS, Charmed and Incapacitated | p. 150: the same | `data/in_app.json`, `core/save_edge.gd` | srd_kinds | right |
@@ -34,7 +34,7 @@ Class lists: right in both years. 2024 by a script against the spell headers; 20
 | Planar Binding | p. 168: CHA; 24 hours, longer by slot | p. 153: the same | The words; no save goes to the DM |  | at the table |
 | Raise Dead | p. 173: 10 days, 1 HP, -4 less 1 a long rest | p. 157: the same | `core/play.gd REVIVE`, `ui/turn_ui.gd revive` | revive, srd_duet_1224 | right |
 | Reincarnate | p. 174: a new body | p. 158: another table | Known already |  | known |
-| Scrying | p. 176: 10 minutes; WIS with a modifier | p. 160: 10 minutes | 2024 data says 1 minute |  | **wrong** (2024) |
+| Scrying | p. 176: 10 minutes; WIS with a modifier | p. 160: 10 minutes | The data has the book's time in both years | spells_high | **fixed** |
 | Seeming | p. 177: CHA if unwilling | p. 160: the same | The words |  | at the table |
 | Summon Dragon | - | p. 166: a Draconic Spirit, AC 14 + level, 50 HP + 10 | Concentration only; no token, no stat block on the card |  | **missing** |
 | Telekinesis | p. 185: a contest; Restrained till the end of your next turn; again each turn | p. 167: STR save, the same | 2024: a STR save on the DM's card, Restrained for a turn. 2014: your check rolled, the creature's is the DM's. Again on the concentration line: your action, no slot (`ui/sheet.gd _grip_again`) | spells_mid | **fixed** (2024), **partly** (2014) |

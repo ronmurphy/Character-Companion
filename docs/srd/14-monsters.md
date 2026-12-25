@@ -109,7 +109,8 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Swarm: half its dice at half its hit points | p. 389 | p. 361 | Both years | layer, monsters_play | **fixed** |
 | Swarm: no healing, no temporary hit points | p. 389 | p. 361 | `core/monsters.gd no_heal`: a heal does nothing and the history says why. No monster can be given temporary hit points in the app. The DM's own + on its hit points still works | monster_magic | **fixed** |
 | Swarm: can't be grappled, prone and so on | p. 389 | p. 361 | Its condition immunities | srd_kinds | right |
-| Heated Body, Barbed Hide, Corrosive Form, Fire Form: hurts who hits it | p. 265, 274 | p. 262 | The words only | | **missing** |
+| Heated Body, Corrosive Form, Fire Form: hurts who touches or hits it | p. 265, 274 | p. 262 | The words only | | **missing** |
+| Barbed Hide: hurts whoever holds the devil (or is held by it, 2024), at the start of its own turn | p. 274 | p. 262 | The words only | | **missing** |
 | Rust Metal, Corrode Metal | p. 343 | p. 265 | The words only | | **missing** |
 | Damage Transfer, 2024's Attach | p. 264, 268 | p. 279 | The words only | | **missing** |
 | Split (puddings, ochre jelly) | p. 337 | p. 265 | The words only | | **missing** |
@@ -156,7 +157,7 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 1. **A hit's own save, asked on the phone** (91 attacks: wolf, ghoul, giant spider): the DM reads it and calls it by hand. Pictures first.
 2. **Saves with no damage** (Frightful Presence, Web, gazes, 2014's metallic breaths) and what a failed save puts on: a row with "Ask". The same pictures.
 3. **At its turn's start:** Regeneration, a troll that isn't dead yet, Stench and the fire auras, Swallow's and a stirge's damage: a reminder each.
-4. **Reactions:** Parry offered on a hit; Heated Body and Barbed Hide for whoever hits it.
+4. **Reactions:** Parry offered on a hit; Heated Body for whoever hits it (Barbed Hide is at the turn's start, for whoever holds it).
 5. **When it drops:** Death Burst; Relentless.
 6. A Recharge X–Y action with no damage dice (2014's metallic breaths, Web 2024): no row, so never spent and no d6.
 7. A shape changed with its hit points kept.
