@@ -8,7 +8,7 @@ const AfterHit := preload("res://core/after_hit.gd")
 const AfterUi := preload("res://ui/after_hit.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const RP := preload("res://ui/roll_pad.gd")
-const ALL := 86
+const ALL := 95
 const FIST := {"kind": "unarmed", "name": "Unarmed Strike"}
 
 func _run() -> void:
@@ -123,6 +123,28 @@ func _until() -> void:
 	var after := f.duplicate(true)
 	Fight.unstep(f, was, after)
 	ok("the DM's Back over that turn: Stunned again, and its end with it", stunned.call(f) and Fight.entry(f, "g1").get("mast", []).size() == 1, Fight.entry(f, "g1"))
+	# 2014's, over the monk's own Next: the count goes back on the same record (the review, 2026-12-25).
+	f = fight3()
+	_stun_on(f, "end")
+	Fight.mast_put(f, "g2", {"p": "Vex", "by": "eri", "uid": "v"})
+	was = f.duplicate(true)
+	Fight.next(f)
+	after = f.duplicate(true)
+	Fight.unstep(f, was, after)
+	ok("Next and Back on the monk's own turn: one record each, as before", Fight.entry(f, "g1").mast == Fight.entry(was, "g1").mast and Fight.entry(f, "g2").mast == Fight.entry(was, "g2").mast, [Fight.entry(f, "g1"), Fight.entry(f, "g2")])
+	for i in 4:
+		Fight.next(f)
+	there = stunned.call(f) and Fight.mast_by(Fight.entry(f, "g2"), "Vex").size() == 1
+	Fight.next(f)
+	ok("…and Next again: Stunned to the end of the monk's next turn, not of this one", there and not stunned.call(f) and not Fight.entry(f, "g2").has("mast"), [there, f.list])
+	f = fight3()
+	_stun_on(f, "end")
+	was = f.duplicate(true)
+	Fight.next(f)
+	after = f.duplicate(true)
+	Fight.mast_off(f, "g1", "h1")
+	Fight.unstep(f, was, after)
+	ok("…taken off by the DM before the Back: it stays off", not stunned.call(f) and not Fight.entry(f, "g1").has("mast"), Fight.entry(f, "g1"))
 	f = fight3()
 	Fight.mast_put(f, "g1", {"p": "Addle", "by": "eri", "uid": "a", "till": "its"})
 	Fight.mast_put(f, "g2", {"p": "NoReact", "by": "eri", "uid": "n", "till": "end"})
@@ -276,8 +298,10 @@ func _ask_side() -> void:
 	var a := atk(me, "Unarmed Strike")
 	var tu: Dictionary = net.my_turn()
 	var swing := func() -> Dictionary:
-		for i in 40:  # (a natural 1 sends nothing)
+		var n0 := int(tu.get("attacks", 0))
+		for i in 40:  # (a natural 1 sends nothing, and counts as one of the turn's attacks)
 			sent(net)
+			tu["attacks"] = n0
 			await sh.rail_attack(a)
 			var got := attacks_in(sent(net))
 			if got.size():
@@ -328,6 +352,25 @@ func _ask_side() -> void:
 	net.combat_changed.emit()
 	await _frames(6)
 	ok("what came of it is said on the player's screen", _label_with("Stunned until Eri's next turn starts") != null and sh._after_told.size() == 1, sh._after_told)
+	# The DM's "It misses" on their card, after the picks went, and before.
+	await said.call(str(two.log), {"miss": true})
+	ok("the DM calls that hit a miss: the point is back, and this turn may stun still", int(me.resources[0].used) == 0 and sh._stunned == "" and _label_with("missed after all: your point is back") != null, [me.resources, sh._stunned])
+	await said.call(str(two.log), {"miss": true})
+	ok("…once", int(me.resources[0].used) == 0)
+	await said.call(str(two.log))
+	ok("…a hit again: spent again", int(me.resources[0].used) == 1 and sh._stunned != "", [me.resources, sh._stunned])
+	sh._after_spent.clear()
+	sh._stunned = ""
+	tu["attacks"] = int(tu.flurry_at)
+	r = await swing.call()
+	await said.call(str(r.log))
+	var up := _name("AfterHit") != null
+	await said.call(str(r.log), {"miss": true})
+	ok("a miss while the card is up: it goes, nothing sent", up and _name("AfterHit") == null and attacks_in(sent(net)).is_empty() and int(me.resources[0].used) == 1 and sh._asks.is_empty(), [up, sh._asks.size(), me.resources])
+	await said.call(str(r.log))
+	ok("…a hit after all: the card again", _name("AfterHit") != null and sh._asks.size() == 1)
+	tap(_name("OnlyDamage"))
+	await _frames(8)
 	# A phone turned with the card up.
 	sh._stunned = ""
 	tu["attacks"] = int(tu.flurry_at)
@@ -400,6 +443,21 @@ func _deflect() -> void:
 	await _frames(12)
 	var got := attacks_in(sent(net))
 	ok("thrown at the one picked: a DEX save, no damage on a success; the point spent", done.size() == 1 and got.size() == 1 and str(got[0].to_id) == "g2" and got[0].save and got[0].save_ab == "dex" and int(got[0].dc) == 14 and got[0].half == false and int(got[0].dmg) >= 6 and str(got[0].type) == "slashing" and int(m.resources[0].used) == 1, got)
+	row.queue_free()
+	# A phone turned while it's asked: the new sheet throws it.
+	done.clear()
+	row = AfterUi.throw_row(self, m, "Deflect Attacks", h, 5, th, func(): done.append(1))
+	root.add_child(row)
+	var old_sh = sh
+	sh = load("res://ui/sheet.gd").new().setup(m)
+	root.add_child(sh)
+	old_sh.queue_free()
+	await _frames()
+	tap(row.find_child("Throw", true, false))
+	await _frames(12)
+	got = attacks_in(sent(net))
+	ok("a phone turned while it's asked: thrown all the same, for one point", done.size() == 1 and got.size() == 1 and str(got[0].to_id) == "g1" and int(m.resources[0].used) == 2, [done, got, m.resources])
+	Play.set_used(m, "res:0", 1)
 	row.queue_free()
 	ok("nobody near enough: not asked", AfterUi.throw_row(self, m, "Deflect Attacks", h.merged({"taken": 9}, true), 5, th, func(): pass) == null)
 	# On the player's own hit card.

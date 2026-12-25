@@ -350,19 +350,23 @@ static func throw_row(tree: SceneTree, ch: Dictionary, name: String, h: Dictiona
 	var b := AfterHit.throw_back(ch, name, h, back)
 	if b.is_empty():
 		return null
-	var sheet = null
-	for x in tree.get_nodes_in_group("cc_sheets"):
-		if is_same(x.ch, ch) and not x.is_queued_for_deletion():
-			sheet = x
 	var at := throw_at(tree, b, h)
-	if at.is_empty() or sheet == null:
+	if at.is_empty() or _sheet_of(tree, ch) == null:
 		return null
 	var v := K.VB(8)
 	v.name = "ThrowBack"
-	_throw_fill(ch, v, b, at, 0, t, sheet, done)
+	_throw_fill(tree, ch, v, b, at, 0, t, done)
 	return v
 
-static func _throw_fill(ch: Dictionary, v: Control, b: Dictionary, at: Array, k: int, t: Dictionary, sheet, done: Callable) -> void:
+# This character's sheet as it is now: a phone turned makes another.
+static func _sheet_of(tree: SceneTree, ch: Dictionary):
+	var out = null
+	for x in tree.get_nodes_in_group("cc_sheets"):
+		if is_same(x.ch, ch) and not x.is_queued_for_deletion() and (out == null or not x.area):
+			out = x
+	return out
+
+static func _throw_fill(tree: SceneTree, ch: Dictionary, v: Control, b: Dictionary, at: Array, k: int, t: Dictionary, done: Callable) -> void:
 	for c in v.get_children():
 		v.remove_child(c)
 		c.queue_free()
@@ -370,11 +374,12 @@ static func _throw_fill(ch: Dictionary, v: Control, b: Dictionary, at: Array, k:
 	if at.size() > 1:
 		var who := _flow()
 		for i in at.size():
-			who.add_child(_pill(t, str(at[i].name), t.accent, i == k, func(): _throw_fill(ch, v, b, at, i, t, sheet, done)))
+			who.add_child(_pill(t, str(at[i].name), t.accent, i == k, func(): _throw_fill(tree, ch, v, b, at, i, t, done)))
 		v.add_child(who)
 	var row := _flow()
 	var go := _pill(t, "Throw it back · 1 %s" % ("point" if b.y24 else "ki"), t.accent, true, func():
-		if AfterHit.spend(ch):
+		var sheet = _sheet_of(tree, ch)
+		if sheet != null and AfterHit.spend(ch):
 			sheet.throw_back(b, at[k])
 		done.call())
 	go.name = "Throw"

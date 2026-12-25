@@ -16,7 +16,7 @@ extends RefCounted
 # A roll (q): {kind "save", "check", "init" or "attack"; d, the d20 that counts; bonus and minus; plus [[n, name]…],
 # what else is in it; might, the least its total can be (Indomitable Might); dc, 0 when the app doesn't know it or
 # mustn't tell; missed: an attack the DM's device called a miss; nat: a 1 fails whatever is added (a death save);
-# contest: against another's roll; used [ids], what went on it already; sure: a miss made a hit; was: the roll's words
+# contest: against another's roll; held: a Callable, {counter's key: uses another roll may still spend}; used [ids], what went on it already; sure: a miss made a hit; was: the roll's words
 # as they were said (a missed attack's, from its message)}.
 
 const U := preload("res://core/util.gd")
@@ -48,11 +48,12 @@ static func bard_die(ch: Dictionary) -> int:
 	var lv := Effects.class_level(ch, "Bard")
 	return 12 if lv >= 15 else (10 if lv >= 10 else (8 if lv >= 5 else 6))
 
-# The counter whose name starts with this, with a use left; {} when none.
-static func _counter(ch: Dictionary, name: String) -> Dictionary:
+# The counter whose name starts with this, with a use left; {} when none. held: {key: n}, not free just now.
+static func _counter(ch: Dictionary, name: String, held := {}) -> Dictionary:
 	for tr in Play.trackers(ch):
 		var n := str(tr.name).replace("’", "'")
-		if str(tr.kind) == "resource" and (n == name or n.begins_with(name + " (")) and int(tr.max) > int(tr.used):
+		if str(tr.kind) == "resource" and (n == name or n.begins_with(name + " (")) and int(tr.max) > int(tr.used) + int(held.get(tr.key, 0)):
+			tr["used"] = int(tr.used) + int(held.get(tr.key, 0))
 			return tr
 	return {}
 
@@ -71,7 +72,7 @@ static func _until(tr: Dictionary) -> String:
 # Everything this character has for this roll, whether or not it can still help: [{id, name, how ("again", "twenty" or
 # "add"), die (add), plus (again), key (the counter), failed (only after a fail), keeps (not spent if it still fails),
 # btn, note}].
-static func has(ch: Dictionary, kind: String) -> Array:
+static func has(ch: Dictionary, kind: String, busy := {}) -> Array:
 	var out := []
 	if ch.is_empty():
 		return out
@@ -101,7 +102,7 @@ static func has(ch: Dictionary, kind: String) -> Array:
 			out.append({"id": "tactical", "name": "Tactical Mind", "how": "add", "die": 10, "key": str(sw.key), "failed": true, "keeps": true,
 				"btn": "Tactical Mind: + 1d10", "note": "Tactical Mind: %d Second Wind left. If it still fails with the d10, none is spent." % _left(sw)})
 	if Effects.has_feature(ch, "Peerless Skill") and (kind == "check" or (kind == "init" and not y24) or (kind == "attack" and y24)):
-		var bi := _counter(ch, "Bardic Inspiration")
+		var bi := _counter(ch, "Bardic Inspiration", busy)
 		if not bi.is_empty():
 			var die := bard_die(ch)
 			out.append({"id": "peerless", "name": "Peerless Skill", "how": "add", "die": die, "key": str(bi.key), "failed": y24, "keeps": y24,
@@ -126,7 +127,7 @@ static func options(ch: Dictionary, q: Dictionary) -> Array:
 	var used: Array = q.get("used", [])
 	if str(q.get("fail", "")) != "" or q.get("sure", false):  # fails on its own (Paralyzed: a STR or DEX save): nothing helps
 		return []
-	var out := has(ch, kind).filter(func(o): return not o.id in used)
+	var out := has(ch, kind, q.held.call() if q.has("held") else {}).filter(func(o): return not o.id in used)
 	if q.get("contest", false):  # against another's roll, not made yet: whether it failed isn't known
 		out = out.filter(func(o): return not o.failed)
 	if d == 20:

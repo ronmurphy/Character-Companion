@@ -543,9 +543,24 @@ static func unstep(f: Dictionary, was: Dictionary, after: Dictionary) -> void:
 			for x in a.get(k, []) if a.get(k) is Array else []:
 				if (b.get(k) is Array and x in b[k]) or (e.get(k) is Array and x in e[k]):
 					continue
+				if k == "mast" and _mast_back(e, b, x):
+					continue
 				if not (e.get(k) is Array):
 					e[k] = []
 				e[k].append((x as Dictionary).duplicate())
+
+# A mastery's record that Next only counted down (Vex, 2014's Stunning Strike): its count goes back, on the same record.
+# False when it wore off with that Next. (The review, 2026-12-25: a second one was put beside it, and the first one's end
+# took the Stunned off a round early.)
+static func _mast_back(e: Dictionary, after: Dictionary, x: Dictionary) -> bool:
+	var same := func(m): return m is Dictionary and ["p", "by", "uid"].all(func(k): return str(m.get(k, "")) == str(x.get(k, "")))
+	var then: Array = (after.mast as Array).filter(same) if after.get("mast") is Array else []
+	if then.is_empty():
+		return false
+	for m in (e.mast as Array).filter(same) if e.get("mast") is Array else []:
+		if int(m.get("ends", 1)) == int(then[0].get("ends", 1)):
+			m["ends"] = int(x.get("ends", 1))
+	return true
 
 # Whether someone is up, or the fight hasn't begun: a turn back can stop here (the one whose turn it was
 # may be out of the fight since: a goblin killed and cleared off the map).

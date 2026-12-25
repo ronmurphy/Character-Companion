@@ -46,12 +46,14 @@ static func dc(ch: Dictionary) -> int:
 static func kit(ch: Dictionary) -> bool:
 	return U.ag(ch, "items").any(func(it): return it is Dictionary and str(it.get("name", "")).to_lower().replace("’", "'").contains("poisoner's kit") and int(U.num(it.get("quantity", 1))) > 0)
 
-# Half your Speed, in feet.
+# Half your Speed, in feet: none while it's 0 (Grappled, Restrained…).
 static func half(ch: Dictionary) -> int:
+	if Play.speed_zero(ch) != "":
+		return 0
 	return int(load("res://core/fight.gd").turn_kit(ch, Rules.compute(ch)).walk) / 2
 
 # What this rogue can add: [{p, t (its button), cost, save, dc, y24, ft (Withdraw's), no (why it can't be, "": it can)}].
-# at: {big: it's Huge or larger, off: not their own turn, in a fight}. Only what their dice can pay for.
+# at: {big: it's Huge or larger, off: not their own turn, in a fight, still: Steady Aim, Speed 0 until the turn ends}. Only what their dice can pay for.
 static func options(ch: Dictionary, at := {}) -> Array:
 	var out := []
 	if not on(ch):
@@ -69,7 +71,7 @@ static func options(ch: Dictionary, at := {}) -> Array:
 				if at.get("big", false) == true:
 					o.no = "It's too big to trip."
 			"Withdraw":
-				o["ft"] = half(ch)
+				o["ft"] = half(ch) if not at.get("still", false) else 0
 				if at.get("off", false) == true:
 					o.no = "Withdraw is for your own turn here. Your DM can move you half your Speed."
 				elif int(o.ft) <= 0:

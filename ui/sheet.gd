@@ -48,6 +48,7 @@ const ItemLook := preload("res://core/item_look.gd")
 const InApp := preload("res://core/in_app.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
+const HoldTurn := preload("res://ui/hold_turn.gd")
 const Cover := preload("res://core/cover.gd")
 const Ammo := preload("res://core/ammo.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
@@ -1191,6 +1192,8 @@ func _conc_roll(hits: Array, bonus: int) -> void:
 	for k in list.size():
 		var dc := int(list[k])
 		var r: Array = await _d20("save", "con", bonus, "Concentration save" + ("" if list.size() == 1 else " %d of %d" % [k + 1, list.size()]), "", {"adv": Play.concentration_adv(ch), "dc": dc})
+		if not is_inside_tree():
+			return  # still owed: the next sheet asks for it
 		if r.is_empty():
 			_conc_rolling = false
 			if k > 0:
@@ -2693,6 +2696,8 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	# What can still help it (core/again.gd: a bard's die, Indomitable, Tactical Mind…): asked on this roll's result
 	# before it goes on (sent to the DM, compared with a DC).
 	await _again(q)
+	if not is_inside_tree():
+		return []  # the sheet was left meanwhile: nothing follows from the roll
 	d = int(q.d)
 	for n in q.get("notes", []):
 		pre.append([n, t.accent])
@@ -2733,6 +2738,11 @@ func _again(q: Dictionary) -> void:
 	var opts: Array = Again.options(ch, q)
 	if opts.is_empty() or not is_inside_tree() or load("res://ui/tour.gd").running(get_tree()) != null:
 		return
+	var hold: Node = HoldTurn.start(self)
+	await _again_ask(q, opts)
+	HoldTurn.let_go(hold)
+
+func _again_ask(q: Dictionary, opts: Array) -> void:
 	await _dice_wait()  # the roll seen before the question
 	if not is_inside_tree():
 		return
@@ -3569,18 +3579,20 @@ func _sneak_ask(w: Dictionary) -> void:
 	var picks = await _sneak_away(w, to) if down else await _sneak_pick("%s hits" % str(w.name), ("if " if w.iff else "") + str(w.why), w)
 	if not is_inside_tree():
 		return  # asked again on the new sheet (_carry)
-	_ask_done(w)
-	if picks == null or (down and picks.is_empty()):
+	if _missed_now("_sneak_wait", w) or picks == null or (down and picks.is_empty()):
+		_ask_done(w)
 		return
 	if not down and _fell(w):  # someone else dropped it while this was asked
+		_ask_done(w)
 		_toast("Sneak Attack", "%s is down already" % to, "")
 		return
 	var r: Array = ["", 0]
 	var dice := Cunning.dice(int(w.n) - Cunning.cost(picks), w.crit)
 	if not down and dice != "":
 		r = await _roll_text_real(dice, "Sneak Attack (%s)" % w.name)
-		if r.is_empty():
-			return
+	_ask_done(w)  # (after its dice: with two swings that hit, the second one's card came up over your own dice's pad)
+	if r.is_empty():
+		return
 	if str(w.turn) != "":
 		_sneak = {"turn": w.turn, "from": "%s (%s)" % [w.name, str(U.dg(ch, "identity").get("name", ""))], "seen": w.seen, "line": str(w.get("line", ""))}
 	_sneak_leave(picks)
@@ -3603,13 +3615,17 @@ func _sneak_pick(title: String, right: String, w: Dictionary):
 	var id := str(U.dg(w, "tg").get("id", ""))
 	var M = load("res://core/monsters.gd")
 	var big: bool = id != "" and net.table_tokens().any(func(tk): return tk is Dictionary and str(tk.get("id", "")) == id and M.squares(M.token_size(tk)) > 2)
-	var at := {"n": int(w.n), "crit": w.crit, "most": Cunning.most(ch), "opts": Cunning.options(ch, {"big": big, "off": w.get("off", false)}), "iff": right if w.get("iff", false) else ""}
-	return await _card_ask(func(done: Callable): return CunningUi.card(t, title, right, at, done), null if at.iff != "" else [])
+	var at := {"n": int(w.n), "crit": w.crit, "most": Cunning.most(ch), "opts": Cunning.options(ch, {"big": big, "off": w.get("off", false), "still": _aiming(net)}), "iff": right if w.get("iff", false) else ""}
+	return await _card_ask(func(done: Callable): return CunningUi.card(t, title, right, at, done), null if at.iff != "" else [], _called_off.bind(w))
+
+# Steady Aim this turn: "your Speed is 0 until the end of the current turn".
+func _aiming(net) -> bool:
+	return net != null and net.role != "" and str(net.my_turn().get("aim", "")) != ""
 
 # The swing dropped it on its own. Sneak Attack's dice would have been part of it, so Withdraw is still the rogue's to
 # take, asked only with another foe within 10 ft.
 func _sneak_away(w: Dictionary, to: String) -> Array:
-	var o: Array = Cunning.options(ch, {"off": w.off}).filter(func(x): return x.p == "Withdraw" and x.no == "")
+	var o: Array = Cunning.options(ch, {"off": w.off, "still": _aiming(_table())}).filter(func(x): return x.p == "Withdraw" and x.no == "")
 	var f := TargetPick.table_toks(get_tree())
 	if o.is_empty() or w.iff or str(w.turn) == "" or f.mine < 0:
 		return []
@@ -3731,13 +3747,15 @@ func _strike_ask(w: Dictionary) -> void:
 		_ask_done(w)
 		return  # another swing this turn had it
 	var typ := await _strike_type(str(w.strike), w.d, w.crit, str(w.tg.get("name", "it")))
-	_ask_done(w)
 	if typ == "":
+		_ask_done(w)
 		return
 	if _fell(w):  # someone else dropped it while this was asked
+		_ask_done(w)
 		_toast(str(w.strike), "%s is down already%s" % [str(w.tg.get("name", "it")), ": no slot spent" if w.d.has("slot") else ""], "")
 		return
 	var r: Array = await _roll_text_real(crit_dice(str(w.d.dice)) if w.crit else str(w.d.dice), "%s (%s)" % [w.strike, w.name])
+	_ask_done(w)  # (after its dice: the next swing's question looks at what this one used)
 	if r.is_empty() or not _strike_pays(w.d):
 		return
 	if str(w.turn) != "":
@@ -3826,10 +3844,23 @@ func _ask_turn(key: String, w: Dictionary) -> bool:
 	await get_tree().process_frame
 	while is_inside_tree() and not is_same(_asks[0].w, w):
 		await get_tree().process_frame
-	if is_inside_tree() and not key in ["_cleave_wait", "_sneak_wait"] and _fell(w):  # (the question before this one's dice dropped it)
+	if is_inside_tree() and (_missed_now(key, w) or (not key in ["_cleave_wait", "_sneak_wait"] and _fell(w))):  # (the question before this one's dice dropped it)
 		_ask_done(w)
 		return false
 	return is_inside_tree()
+
+# The DM called w's hit a miss after all ("It misses", or Undo on their card).
+func _called_off(w: Dictionary) -> bool:
+	var net = _table()
+	var e: Dictionary = net.log_entry(str(w.get("line", ""))) if net != null and net.role != "" and str(w.get("line", "")) != "" else {}
+	return e.get("miss", false) == true or e.get("undone", false) == true
+
+# …while its question waited or was up: not asked now, but again if they call it a hit once more (_missed_verdict).
+func _missed_now(key: String, w: Dictionary) -> bool:
+	if key == "_turn_wait" or not _called_off(w):
+		return false
+	_line_says(key, w, _table().log_entry(str(w.line)))
+	return true
 
 # The one a swing hit is down by now: nothing more is asked, or spent, for it.
 func _fell(w: Dictionary) -> bool:
@@ -3851,7 +3882,7 @@ func _owed(attack: String) -> bool:
 
 # Turning a phone or unfolding one makes the sheet anew (main.gd _on_resize): what a hit still waits for or asks,
 # and what's used this turn, goes over to the new one.
-const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_after_told", "_stunned", "_missed", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit"]
+const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_after_told", "_after_spent", "_stunned", "_missed", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit"]
 
 func _hear(net, verdict: Callable) -> void:
 	if not net.combat_changed.is_connected(verdict):
@@ -3893,6 +3924,8 @@ func _carried(over: Dictionary) -> void:
 		call(OWED[k][0])
 	if _after_told.size():
 		_hear(net, _after_heard)
+	if _after_spent.size():
+		_hear(net, _after_back)
 
 # ---------- a miss that can still be turned (core/again.gd: Stroke of Luck, 2024's Peerless Skill) ----------
 # Only the DM's device knows an attack missed. The attack goes with the id its History line is to have (r.log), so
@@ -3946,10 +3979,30 @@ func _turn_verdict() -> void:
 func _turn_ask(w: Dictionary) -> void:
 	if not await _ask_turn("_turn_wait", w):
 		return
+	var hold: Node = HoldTurn.start(self)
+	await _turn_asked(w)
+	HoldTurn.let_go(hold)
+
+# The uses put on a miss that the DM's device hasn't answered yet: spent if it hits.
+func _turn_held() -> Dictionary:
+	var out := {}
+	for w in _turn_wait:
+		for o in w.get("owed", []):
+			out[o.key] = int(out.get(o.key, 0)) + 1
+	return out
+
+func _turn_asked(w: Dictionary) -> void:
+	# Peerless Skill's die on the miss before this one: whether it was spent is a moment away.
+	var since := Time.get_ticks_msec()
+	while not _turn_held().is_empty() and Time.get_ticks_msec() - since < 6000:
+		await get_tree().process_frame
 	var net = _table()
+	if net == null or net.role == "":
+		_ask_done(w)
+		return
 	var r: Dictionary = (w.r as Dictionary).duplicate(true)
 	var th := _to_hit_in(r.rolls)
-	var q := {"kind": "attack", "title": str(r.attack), "what": str(w.tg.name), "d": int(w.d), "bonus": int(r.roll) - int(w.d), "missed": true, "real": RollPad.real_dice(),
+	var q := {"kind": "attack", "title": str(r.attack), "what": str(w.tg.name), "d": int(w.d), "bonus": int(r.roll) - int(w.d), "missed": true, "real": RollPad.real_dice(), "held": _turn_held,
 		"was": str(th.t).trim_prefix("to hit ").get_slice(" = ", 0)}
 	var up := {}
 	var shut := func():
@@ -4328,13 +4381,18 @@ func _after_ask(w: Dictionary) -> void:
 	var groups := AfterHit.groups(ch, w.a, (w.at as Dictionary).merged({"stunned": str(w.turn) != "" and _stunned == str(w.turn)}, true))
 	var picks := []
 	if groups.size():
-		picks = await _after_pick("%s hits" % str(w.name), str(w.get("said", "")), groups, str(w.tg.get("name", "it")))
+		picks = await _after_pick("%s hits" % str(w.name), str(w.get("said", "")), groups, str(w.tg.get("name", "it")), _called_off.bind(w))
 		if not is_inside_tree():
 			return  # asked again on the new sheet (_carry)
 	_ask_done(w)
+	if _missed_now("_after_wait", w):
+		return
 	picks = _after_paid(picks, str(w.turn))
 	if picks.is_empty():
 		return
+	if picks.any(func(o): return str(o.p) == "Stun"):
+		_after_spent.append({"line": str(w.log), "turn": str(w.turn), "name": str(w.name), "off": false, "ms": Time.get_ticks_msec()})
+		_hear(_table(), _after_back)
 	var names := " and ".join(picks.map(func(o): return str(o.t)))
 	_after_told.append({"log": str(w.log), "ms": Time.get_ticks_msec(), "to": str(w.tg.get("name", "it"))})
 	_hear(_table(), _after_heard)
@@ -4349,17 +4407,48 @@ func _after_paid(picks: Array, turn: String) -> Array:
 		_changed_quiet()
 	return out
 
-func _after_pick(title: String, right: String, groups: Array, to: String) -> Array:
+# The DM calls that hit a miss within a minute: no Stunning Strike was used, so its point comes back and this turn may
+# still have one. Called a hit again, the DM's device puts it back on: spent again.
+var _after_spent := []  # [{line, turn, name, off, ms}]
+
+func _after_back() -> void:
+	var net = _table()
+	for w in _after_spent.duplicate():
+		if net == null or net.role == "" or Time.get_ticks_msec() - int(w.ms) > 60000 or net.log_entry(str(w.line)).is_empty():
+			_after_spent.erase(w)
+			continue
+		var off := _called_off(w)
+		if off == w.off:
+			continue
+		w["off"] = off
+		w["ms"] = Time.get_ticks_msec()
+		if off:
+			AfterHit.unspend(ch)
+			if _stunned == str(w.turn):
+				_stunned = ""
+		else:
+			AfterHit.spend(ch)
+			_stunned = str(w.turn)
+		_changed_quiet()
+		_toast("Stunning Strike", [["%s missed after all: your point is back" % str(w.name) if off else "%s hits after all: 1 point" % str(w.name), t.accent]], "")
+
+func _after_pick(title: String, right: String, groups: Array, to: String, off := Callable()) -> Array:
 	var st: Dictionary = ch.get("state", {}) if ch.get("state") is Dictionary else {}
-	var picks: Array = await _card_ask(func(done: Callable): return AfterUi.card(t, title, right, groups, to, str(st.get("handLast", "")), done), [])
+	var picks: Array = await _card_ask(func(done: Callable): return AfterUi.card(t, title, right, groups, to, str(st.get("handLast", "")), done), [], off)
 	for o in picks:
 		if str(o.p) != "Stun" and ch.get("state") is Dictionary:
 			ch.state["handLast"] = str(o.p)
 	return picks
 
 # A card's answer once the dice are down (build(done) makes it), or none when it's tapped away. Closed by nobody (its
-# layer went): up again.
-func _card_ask(build: Callable, none):
+# layer went): up again. off(): whether there's nothing to ask any more (the DM called it a miss): then it goes, none.
+func _card_ask(build: Callable, none, off := Callable()):
+	var hold: Node = HoldTurn.start(self)
+	var got = await _card_asked(build, none, off)
+	HoldTurn.let_go(hold)
+	return got
+
+func _card_asked(build: Callable, none, off: Callable):
 	await _dice_wait()
 	var got := {"v": none, "again": true}
 	while got.again and is_inside_tree():
@@ -4371,7 +4460,15 @@ func _card_ask(build: Callable, none):
 				up.h.queue_free()))
 		var h: Control = up.h
 		h.tree_exiting.connect(func(): got.again = not h.is_queued_for_deletion())
+		var net = _table()
+		var told := func():
+			if off.is_valid() and off.call():
+				h.queue_free()
+		if net != null:
+			net.combat_changed.connect(told)
 		await h.tree_exited
+		if is_instance_valid(net):
+			net.combat_changed.disconnect(told)
 		if got.again and is_inside_tree():
 			await get_tree().process_frame
 	return got.v
@@ -6018,6 +6115,12 @@ func _ask_ends(name: String, picks: Array, to: Dictionary) -> String:
 # "Chromatic Orb · which type?": a chip each, the last one first; a tap answers ("" when closed). A redraw of the
 # sheet (a hit, a heal, an aura from the table) takes its pop-ups away: this one comes back.
 func _ask_type(name: String, picks: Array, last: String, words := {}, ask := "which type?", hint := "Your last pick first. A tap rolls it.") -> String:
+	var hold: Node = HoldTurn.start(self)  # (an attack or a spell waits on it)
+	var got := await _ask_type_up(name, picks, last, words, ask, hint)
+	HoldTurn.let_go(hold)
+	return got
+
+func _ask_type_up(name: String, picks: Array, last: String, words: Dictionary, ask: String, hint: String) -> String:
 	await _dice_wait()  # (Divine Smite's question: the hit seen first)
 	var got := {"t": "", "again": true}
 	while got.again:

@@ -7,7 +7,8 @@ extends "res://tests/channel_check.gd"
 const Cunning := preload("res://core/cunning.gd")
 const AfterHit := preload("res://core/after_hit.gd")
 const Reminders := preload("res://core/reminders.gd")
-const ALL := 63
+const RP := preload("res://ui/roll_pad.gd")
+const ALL := 70
 const KIT := {"id": "pk", "name": "Poisoner's Kit", "quantity": 1}
 
 func _run() -> void:
@@ -41,6 +42,10 @@ func _who_can() -> void:
 	ok("not in 2014, nor before level 5", not Cunning.on(rogue(5, "2014")) and not Cunning.on(rogue(4)) and Cunning.options(rogue(4)).is_empty())
 	ok("no Poisoner's Kit, or none left: no Poison, and why", Cunning.options(rogue(5, "2024", []))[0].no.contains("Poisoner's Kit") and Cunning.options(rogue(5, "2024", [KIT.merged({"quantity": 0}, true)]))[0].no != "")
 	ok("a Huge one: no Trip; not your turn: no Withdraw", Cunning.options(r, {"big": true})[1].no != "" and Cunning.options(r, {"off": true})[2].no != "")
+	ok("Steady Aim, Speed 0 this turn: no Withdraw, and why", Cunning.options(r, {"still": true})[2].no == "You can't move, so no Withdraw.")
+	var held := rogue()
+	Play.set_condition(held, "Grappled", true)
+	ok("…Grappled, the same", Cunning.options(held)[2].no == "You can't move, so no Withdraw.", Cunning.options(held)[2])
 	ok("level 11: two at once", Cunning.most(rogue(11)) == 2)
 	o = Cunning.options(rogue(14))
 	ok("level 14: Daze 2d6, Knock Out 6d6, Obscure 3d6 too", _ps(o) == ["Poison", "Trip", "Withdraw", "Dazed", "Knock", "Obscure"] and o.slice(3).map(func(x): return x.cost) == [2, 6, 3] and o.slice(3).map(func(x): return x.save) == ["con", "con", "dex"], o)
@@ -133,6 +138,18 @@ func _dm_card() -> void:
 	ok("…that hit taken back: out again, with its save", c.get("wake", false) and c.get("again") == "CON save, DC 30", c)
 	s = hit.call(["Knock"], 30, 7)
 	ok("Knock Out after its own damage: that doesn't wake it", "Unconscious" in conds(net, "og") and int(big.hp) == 83, conds(net, "og"))
+	# The DM changes that same hit's damage ("A magic weapon"): not a new hurt.
+	s.options.append({"t": "14", "k": 14, "on": true})
+	pick.call(s, s.options.size() - 1)
+	ok("…its damage counted again, 14 for 7: still out", "Unconscious" in conds(net, "og") and int(big.hp) == 76 and s.after["do"][0].res == "Unconscious", [conds(net, "og"), big.hp])
+	net.hurt_token("og", 5, "Longsword (Holt)", "slashing", "x2")
+	ok("…another hit wakes it", not "Unconscious" in conds(net, "og"), conds(net, "og"))
+	# The rapier's own hit, from before the Knock Out: counted again, it doesn't wake it either.
+	s = hit.call([], 30, 7)
+	net.fight_op({"op": "cond", "id": "og", "n": "Unconscious", "on": true, "left": 10, "wake": true, "uid": "sn999k"})
+	s.options.append({"t": "14", "k": 14, "on": true})
+	pick.call(s, s.options.size() - 1)
+	ok("a hit from before it, counted again: still out", "Unconscious" in conds(net, "og") and int(big.hp) == 76, [conds(net, "og"), big.hp])
 	s = hit.call(["Poison", "Trip"], 30, 500)
 	ok("the dice drop it: nothing more is put on", conds(net, "og").filter(func(x): return x in ["Poisoned", "Prone"]).is_empty() and int(big.hp) == 0, conds(net, "og"))
 	big.merge({"art": "skeleton", "name": "Skeleton"}, true)
@@ -248,6 +265,24 @@ func _player_side() -> void:
 	await _frames(12)
 	got = attacks_in(sent(net))
 	ok("…and its 6d6 go", got.size() == 1 and int(got[0].dmg) >= 6, got)
+	# Your own dice, two swings that both hit: the second isn't asked while the first one's dice are typed.
+	net.fight.round = 9
+	sh._sneak_wait.clear()
+	for i in 2:
+		await sh._sneak_roll(a, false, "adv", {"lines": [], "add": 0, "maybe": 0, "parts": []}, net, net.my_target())
+	RP.set_real_dice(true)
+	await said.call("h8a")
+	await said.call("h8b")
+	tap(_name("All"))
+	await _frames(12)
+	var pads: Array = root.get_children().filter(func(x): return x.get_script() == RP)
+	ok("your own dice, two swings that hit: the pad, and no second card over it", pads.size() == 1 and _name("Cunning") == null, [pads.size(), sh._asks.size()])
+	for x in pads:
+		x._finish({"n": 9, "total": 9})
+	await _frames(12)
+	RP.set_real_dice(false)
+	got = attacks_in(sent(net))
+	ok("…one Sneak Attack a turn", got.size() == 1 and int(got[0].dmg) == 9 and _name("Cunning") == null and sh._asks.is_empty(), [got, sh._asks.size()])
 	# One the app can't tell: a to-hit not rolled in the app, and nobody beside it.
 	net.fight.round = 8
 	net.table_token("holt")["c"] = 15

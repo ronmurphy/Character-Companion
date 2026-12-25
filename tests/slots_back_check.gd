@@ -8,7 +8,7 @@ const S := preload("res://core/slots_back.gd")
 const Play := preload("res://core/play.gd")
 const Bonus := preload("res://core/bonus.gd")
 const Refresh := preload("res://core/refresh.gd")
-const ALL_OF_THEM := 79
+const ALL_OF_THEM := 82
 
 func _run() -> void:
 	_recovery()
@@ -115,7 +115,18 @@ func _made() -> void:
 	ok("…all five can be spent", left(s)[0] == 0 and int(s.spellSlots.standard[0].used) == 5)
 	var fresh := sorcerer(7, "2014", [[4, 0], [3, 0], [3, 0], [1, 0]])
 	var after: Dictionary = Refresh.merge(JSON.parse_string(JSON.stringify(s)), fresh)
-	ok("…through a save and a refresh: still 5, none left", Play.std_slots(after)[0].max == 5, Play.std_slots(after))
+	ok("…through a save and a refresh: still 5, none left", Play.std_slots(after)[0].max == 5 and left(after)[0] == 0, Play.std_slots(after))
+	var six := sorcerer(6, "2014", [[4, 0], [3, 0], [3, 0]])
+	S.make_slot(six, 4)
+	Play.set_used(six, "slot:4", 1)
+	after = Refresh.merge(JSON.parse_string(JSON.stringify(six)), sorcerer(6, "2014", [[4, 0], [3, 0], [3, 0]]))
+	ok("…a made slot of a level with none of its own, cast: still gone after a refresh", left(after) == [4, 3, 3, 0], Play.std_slots(after))
+	var up: Dictionary = JSON.parse_string(JSON.stringify(six))
+	load("res://core/level_up.gd")._set_slots(up, {"pact": null, "standard": [{"level": 1, "max": 4}, {"level": 2, "max": 3}, {"level": 3, "max": 3}, {"level": 4, "max": 1}]})
+	ok("…level 7 brings a level 4 slot of its own: that one's there, the made one still spent", left(up) == [4, 3, 3, 1], Play.std_slots(up))
+	up = JSON.parse_string(JSON.stringify(s))
+	load("res://core/level_up.gd")._set_slots(up, {"pact": null, "standard": [{"level": 1, "max": 4}, {"level": 2, "max": 3}, {"level": 3, "max": 3}, {"level": 4, "max": 2}]})
+	ok("…five of five spent: a level-up gives none back", left(up)[0] == 0, Play.std_slots(up))
 	Play.short_rest(s)
 	ok("a short rest leaves it", int(Play.std_slots(s)[0].max) == 5)
 	Play.long_rest(s)

@@ -94,6 +94,7 @@ func setup(theme: Dictionary, title: String, dice: String, add: int, note := "",
 	lo = rg.x
 	hi = rg.y
 	K.full(self)
+	load("res://ui/hold_turn.gd").by(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var dim := ColorRect.new()
 	dim.color = Color(0.02, 0.03, 0.05, 0.55)

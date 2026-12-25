@@ -17,6 +17,7 @@ const TableCall := preload("res://ui/table_call.gd")
 const Monsters := preload("res://core/monsters.gd")
 const TableNetScript := preload("res://core/table_net.gd")
 const BackRule := preload("res://ui/back_rule.gd")
+const HoldTurn := preload("res://ui/hold_turn.gd")
 const TextSize := preload("res://core/text_size.gd")
 const Trail := preload("res://core/trail.gd")
 
@@ -158,9 +159,28 @@ func _on_resize() -> void:
 	TextSize.apply(get_window())  # as far as the new size has room for
 	var w := _is_wide()
 	if w != _wide:
+		if current_ch != null and HoldTurn.on(get_tree()):
+			_turn_later()
+			return
 		_wide = w
 		if current_ch != null:
 			_show_character(current_ch)
+
+# A question or a roll is up (ui/hold_turn.gd): the sheet it answers to stays until it's done, with a moment for
+# what comes next (the damage after the hit).
+var _turn_waits := false
+
+func _turn_later() -> void:
+	if _turn_waits:
+		return
+	_turn_waits = true
+	var since := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - since < 300:
+		await get_tree().process_frame
+		if HoldTurn.on(get_tree()):
+			since = Time.get_ticks_msec()
+	_turn_waits = false
+	_on_resize()
 
 # Ctrl + / Ctrl − / Ctrl 0 on a computer: the text size a step up, down, or back to Normal
 # (core/text_size.gd), as in a web browser. Before the screens, so a text box with the focus

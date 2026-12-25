@@ -636,12 +636,9 @@ static func _set_slots(ch: Dictionary, s: Dictionary) -> void:
 			used = int(U.num(old.pact.get("used")))
 		out.pact = {"level": int(s.pact.level), "max": int(s.pact.max), "used": mini(used, int(s.pact.max))}
 	for x in U.ag(s, "standard"):
-		var used := 0
-		for o in U.ag(old, "standard"):
-			if int(U.num(o.get("level"))) == int(x.level):
-				used = int(U.num(o.get("used")))
-		out.standard.append({"level": int(x.level), "max": int(x.max), "used": mini(used, int(x.max))})
+		out.standard.append({"level": int(x.level), "max": int(x.max), "used": 0})
 	ch["spellSlots"] = out
+	load("res://core/play.gd").keep_spent(ch, U.ag(old, "standard"))
 
 # The last level-up of classes[ci] made in the app (the one − takes back), or {}.
 static func last_of(ch: Dictionary, ci: int) -> Dictionary:

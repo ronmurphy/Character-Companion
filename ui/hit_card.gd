@@ -886,8 +886,10 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 		var to := clampi(h0 - want, 0, mx)
 		if _fort(tree, t, net, s, holder, k, h0, want, tk):
 			to = 1
+		if not s.has("naps"):
+			s["naps"] = net.naps(str(s.id))  # asleep before this hit: only then its damage wakes it, now or counted again
 		if to != now:
-			net.hurt_token(s.id, now - to, s.why, s.type, s.log_id, s.get("unseen", false) == true)
+			net.hurt_token(s.id, now - to, s.why, s.type, s.log_id, s.get("unseen", false) == true, "", s.naps)
 		s["lost"] = h0 - to
 		s["hp"] = int(tk.get("hp", to))
 		s["hp_max"] = mx

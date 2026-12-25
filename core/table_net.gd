@@ -1377,7 +1377,8 @@ static func restore_aims(toks: Array, tk: Dictionary) -> void:
 # date as the DM changes the call, instead of a line per change; then only "down" is logged here. That card
 # rolls a zombie's Undead Fortitude too; without a card (Hellish Rebuke, the wizard) it's rolled here.
 # secret: the players weren't told of it (core/channel.gd records): that it falls is the DM's to say too.
-func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret := false, by := "") -> Dictionary:
+# wakes: false when that hit is older than its sleep (the DM changed the damage of a hit from before it).
+func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret := false, by := "", wakes := true) -> Dictionary:
 	if id == "" or n == 0 or not is_dm():
 		return {}
 	var toks := table_tokens()
@@ -1389,7 +1390,7 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 		var was := int(tk.get("hp", mx))
 		tk["hp"] = clampi(was - n, 0, mx)
 		var monster: bool = not tk.get("me", false) and str(tk.get("owner", "")) == ""
-		if n > 0 and why != "Undo":
+		if n > 0 and why != "Undo" and wakes:
 			wake(id, n, log_id)
 		elif n < 0 and (log_id != "" or why == "Undo"):
 			_asleep_again(id, -n, log_id)
@@ -1625,12 +1626,17 @@ func _woke_rec(conds: Array, before: Dictionary) -> Dictionary:
 	var hits: Dictionary = before.hits if not before.is_empty() and now - int(before.at) < 2000 else {}
 	return {"conds": conds, "hits": hits, "fight": str(fight.get("id", "")), "round": int(fight.get("round", 0)), "at": now}
 
+# Whether damage would end something on it now.
+func naps(id: String) -> bool:
+	var e: Dictionary = Fight.entry(fight, id) if in_fight() else {}
+	return e.get("conds", []).any(func(c): return Fight.holds_of(e, str(c.n)).any(func(x): return x.get("wake", false) == true))
+
 func wake(id: String, n := 0, key := "") -> Array:
 	var off := []
 	if in_fight():
 		var e: Dictionary = load("res://core/fight.gd").entry(fight, id)
 		for c in e.get("conds", []):
-			for h in Fight.holds_of(e, str(c.n)).filter(func(x): return x.get("wake", false) == true).slice(0, 1):
+			for h in Fight.holds_of(e, str(c.n)).filter(func(x): return x.get("wake", false) == true and (key == "" or str(x.get("uid", "")) != key + "k")).slice(0, 1):  # (not what this same hit put on: Knock Out, ui/after_hit.gd _turn)
 				var by: Dictionary = h.by if h.get("by") is Dictionary else {}
 				off.append({"n": str(c.n), "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(h.get("again", "")), "only": h.get("only", false) == true})
 	if off.size():

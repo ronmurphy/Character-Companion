@@ -835,6 +835,10 @@ art or code). They should replace the plain roll message while keeping the same 
     question vanished and Shield of Faith stayed on). A chip question (`ui/sheet.gd _ask_type`) comes
     back after a redraw; what a hit still asks goes over to a turned phone's new sheet (`_carry`: a
     new `_…_wait` belongs in `CARRY`). Send the swing first and ask after: a question before it can lose it.
+  - **A question or a roll that a function waits on holds the turn** (`ui/hold_turn.gd`, 2026-12-25): turning the
+    phone frees the sheet, and what it was awaiting went with it (a save counted as Keep, a point spent for nothing, an
+    attack never sent). `HoldTurn.by(window)` for a window of its own, `HoldTurn.start(self)` … `let_go` round a longer
+    wait: `main.gd _turn_later` makes the new screen once they are gone. A new awaited window needs one of the two.
   - **Counting:** an area spell's range uses the table's count (a diagonal step is one square,
     `core/area.gd feet_from`); a Large body takes each square's step round walls; a dragged token
     stays on the grid.

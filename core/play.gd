@@ -1039,6 +1039,23 @@ static func std_slots(ch: Dictionary) -> Array:
 	out.sort_custom(func(a, b): return int(a.level) < int(b.level))
 	return out
 
+# New slot numbers (a refresh from D&D Beyond, a level-up): what was spent of the old ones (spellSlots.standard)
+# stays spent, up to the new maximum and the slots made on top; so does a made slot of a level with none of its own.
+# (The review, 2026-12-25: a made slot already cast came back.)
+static func keep_spent(ch: Dictionary, old: Array) -> void:
+	var made := U.dg(U.dg(ch, "state"), "slotsMade")
+	for o in old:
+		var lv := int(U.num(o.get("level")))
+		var more := int(U.num(made.get(str(lv))))
+		var s = null
+		for x in U.ag(U.dg(ch, "spellSlots"), "standard"):
+			if int(U.num(x.get("level"))) == lv:
+				s = x
+		if s == null and more > 0:
+			s = _target(ch, "slot:%d" % lv)
+		if s != null:
+			s["used"] = mini(int(U.num(o.get("used"))), int(U.num(s.get("max"))) + more)
+
 # Every tracker with uses, in the order the sheet shows them. Each entry:
 # {key, name, sub, max, used, reset, kind}. `key` finds it again for set_used().
 static func trackers(ch: Dictionary) -> Array:

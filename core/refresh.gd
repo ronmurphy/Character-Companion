@@ -49,10 +49,7 @@ static func merge(old: Dictionary, new: Dictionary) -> Dictionary:
 	load("res://core/spell_list.gd").carry(old, out)
 	# Slots: by level; the pact slots as one.
 	var old_slots := U.dg(old, "spellSlots")
-	for sl in U.ag(U.dg(out, "spellSlots"), "standard"):
-		for o in U.ag(old_slots, "standard"):
-			if int(U.num(o.level)) == int(U.num(sl.level)):
-				sl["used"] = mini(int(U.num(o.get("used"))), int(U.num(sl.get("max"))))
+	load("res://core/play.gd").keep_spent(out, U.ag(old_slots, "standard"))
 	var np = U.dg(out, "spellSlots").get("pact")
 	var op = old_slots.get("pact")
 	if np is Dictionary and op is Dictionary:

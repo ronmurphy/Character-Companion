@@ -89,6 +89,7 @@ func _run() -> void:
 	await _others()
 	await _attacks()
 	await _real()
+	await _turned()
 	print("again: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 
@@ -237,6 +238,26 @@ func _saves() -> void:
 	await _frames()
 	ok("Dark One's Own Luck: its d10 makes a 14 against DC 15", h5.get("save_made", false) == true and str(h5.save_said).contains("Dark One's Own Luck = ") and _used(w, "Dark One's Own Luck") == 1, h5.get("save_said"))
 
+	# Two saves at once (two traps, two spells): one Indomitable helps one of them.
+	var two := _pc("2024", "Fighter", 9, ["Indomitable"], {"Indomitable": [1, 0, "long"]})
+	await _table(two)
+	var ha := _hit("ag6", {"dc": 28})
+	var hb := _hit("ag7", {"dc": 28, "attack": "Fear"})
+	for x in [ha, hb]:
+		net._hit_in(x)
+	await _frames()
+	for id in ["ag6", "ag7"]:
+		net._save_pads[id]._finish({"n": 8, "app": true})
+	await _frames()
+	var offered := _labels(root).count("Indomitable: roll again, +9")
+	tap_text("Indomitable: roll again, +9")
+	await _frames()
+	tap_text("Indomitable: roll again, +9")
+	await _frames()
+	var help := [ha, hb].map(func(x): return str(x.get("save_said", "")).contains("+ 9 Indomitable"))
+	ok("two saves asked at once, one Indomitable: it rolls one of them again, the other says it's used", offered == 2 and help.count(true) == 1 and _used(two, "Indomitable") == 1
+		and [ha, hb].any(func(x): return str(x.get("save_said", "")).contains("used on another roll already")), [offered, ha.get("save_said"), hb.get("save_said"), two.resources])
+
 # ---------- the sheet's own rolls ----------
 func _checks() -> void:
 	var f := _pc("2024", "Fighter", 5, ["Tactical Mind"], {"Second Wind": [3, 0, "short"]})
@@ -323,10 +344,26 @@ func _others() -> void:
 		done.append(1)
 	go.call()
 	await _frames()
-	ok("a door that held by 1: its card offers Tactical Mind", _labels(root).has("Force it open: failed") and _labels(root).has("DC 12"), _labels(root))
+	ok("a door that held by 1: its card offers Tactical Mind", _labels(root).has("Force it open: failed") and _labels(root).has("Tactical Mind: + 1d10"), _labels(root))
+	ok("…its DC stays the DM's", _labels(root).has("DC hidden") and not _labels(root).any(func(l): return l.contains("DC 12")), _labels(root))
 	tap_text("Tactical Mind: + 1d10")
 	await _frames()
 	ok("…with the d10 it opens, and the sum says why", done.size() == 1 and ro.ok and int(ro.total) >= 12 and Checks.sum_said(ro).contains("Tactical Mind = %d" % int(ro.total)) and _used(f, "Second Wind") == 1, ro)
+	# The map goes while it's asked (the table closed): the question goes too, nothing spent.
+	var map := Control.new()
+	root.add_child(map)
+	f.resources[0].used = 0
+	var gone := []
+	var ro2 := {"d": 5, "dice": [5], "bonus": 6, "minus": 0, "total": 11, "dc": 12, "ok": false, "line": "", "label": "Athletics"}
+	var go2 := func():
+		await Door._again(map, sheet.t, f, c, ro2, false)
+		gone.append(1)
+	go2.call()
+	await _frames()
+	var up := _label(root, "Tactical Mind: + 1d10") != null
+	map.queue_free()
+	await _frames()
+	ok("a door's map gone while it's asked: the question goes, no Second Wind spent", up and gone.size() == 1 and _label(root, "Tactical Mind: + 1d10") == null and _used(f, "Second Wind") == 0 and not ro2.ok, [up, gone, f.resources])
 	# A death save failed, rolled again with Indomitable.
 	var d := _pc("2024", "Fighter", 9, ["Indomitable"], {"Indomitable": [1, 0, "long"]})
 	await _table(d)
@@ -518,6 +555,25 @@ func _attacks() -> void:
 	await _frames()
 	e = await _dm(_sent(net, "attack")[-1])
 	ok("…still a miss against AC 30: none spent, and it says so", e.miss and int(foe.hp) == 200 and _used(bard, "Bardic Inspiration") == 1 and _labels(root).any(func(l): return l.contains("it still misses")) and _label(root, "YOU CAN STILL") == null, [e, _labels(root)])
+	# Two misses with one Bardic Inspiration left: the second waits for the first one's answer.
+	for ac in [18, 30]:
+		var lore := _pc("2024", "Bard", 14, ["Peerless Skill"], {"Bardic Inspiration": [3, 2, "short"]})
+		await _at_table(lore, ac)
+		var a1: Dictionary = await _swing(9, 7, dice.slice(0, 1))
+		var a2: Dictionary = await _swing(9, 7, dice.slice(0, 1))
+		await _dm(a1)
+		await _dm(a2)
+		net._out.clear()
+		tap_text("Peerless Skill: + 1d10")
+		await _frames(8)
+		var waits := _label(root, "Peerless Skill: + 1d10") == null
+		await _dm(_sent(net, "attack")[-1])
+		await _frames(6)
+		var more := _label(root, "Peerless Skill: + 1d10") != null
+		ok("two misses, one Bardic Inspiration: %s" % ("the first one's die hit, so the second isn't asked about" if ac == 18 else "the first still missed and it's not spent, so the second is asked"),
+			waits and more == (ac == 30) and _used(lore, "Bardic Inspiration") == (3 if ac == 18 else 2), [waits, more, lore.resources])
+		tap_text("Keep the miss")
+		await _frames()
 	# Graze's damage on the miss is given back; the DM's cover stays.
 	r14.resources[0].used = 0
 	foe = await _at_table(r14, 25)
@@ -595,4 +651,103 @@ func _real() -> void:
 	ok("…a missed attack made a critical hit: its d8 once more is asked, 7 + 6", asked and sent.size() == 1 and int(sent[0].dmg) == 13 and sent[0].crit, sent)
 	RollPad.set_real_dice(false)
 	sheet.queue_free()
+	await _frames()
+
+# ---------- the phone turned while something's asked (main.gd _turn_later, ui/hold_turn.gd) ----------
+# The app's own main screen: the sheet it makes anew on a turn waits for the answer.
+func _until(done: Callable) -> bool:
+	var since := Time.get_ticks_msec()
+	while not done.call() and Time.get_ticks_msec() - since < 3000:
+		await process_frame
+	return done.call()
+
+func _turned() -> void:
+	const TALL := Vector2i(412, 915)
+	const WIDE := Vector2i(915, 412)
+	net.role = ""
+	root.size = TALL
+	var main = load("res://main.gd").new()
+	load("res://ui/kit.gd").full(main)
+	root.add_child(main)
+	await _frames(6)
+	var f := _pc("2024", "Fighter", 9, ["Indomitable"], {"Indomitable": [1, 0, "long"]})
+	main.open_sheet(f)
+	await _frames(6)
+	var was = main.screen
+	root.size = WIDE
+	await _frames()
+	ok("turned with nothing asked: the wide screen at once", main._wide and main.screen != was)
+	root.size = TALL
+	await _frames()
+	# A concentration save that failed (DC 30), Indomitable asked.
+	was = main.screen
+	was._status_set("conc", "Bless")
+	was._conc_roll([60], 2)
+	await _frames()
+	var asked := _label(root, "Indomitable: roll again, +9") != null
+	root.size = WIDE
+	await _frames(20)
+	ok("turned while Indomitable is asked: the question stays, and the sheet it's for", asked and _label(root, "Indomitable: roll again, +9") != null and main.screen == was and not main._wide, _labels(root).slice(-12))
+	ok("…the save isn't decided", Play.concentration(f) == "Bless" and _used(f, "Indomitable") == 0, f.state)
+	tap_text("Indomitable: roll again, +9")
+	var came: bool = await _until(func(): return main._wide)
+	await _frames(6)
+	ok("…answered: rolled again, then the wide screen", came and main.screen != was and _used(f, "Indomitable") == 1 and Play.conc_due(f).is_empty(), [came, f.resources, f.state])
+	ok("…and nothing more asked about a save that's made or lost", _label(root, "Roll CON save", true) == null, _labels(root))
+	# Turned and turned back before the answer: the same sheet.
+	root.size = TALL
+	await _until(func(): return not main._wide)
+	await _frames()
+	was = main.screen
+	f.resources[0].used = 0
+	var got := []
+	var roll := func(): got.append(await was._d20("save", "wis", 1, "WIS save", "", {"dc": 30}))
+	roll.call()
+	await _frames()
+	root.size = WIDE
+	await _frames(6)
+	root.size = TALL
+	await _frames(6)
+	tap_text("Keep the ", true)
+	await _until(func(): return not main._turn_waits)
+	ok("turned and turned back: the same sheet, its roll done", got.size() == 1 and main.screen == was and not main._wide, got)
+	# The player's own dice: the pad's number goes to the sheet that asked.
+	RollPad.set_real_dice(true)
+	got.clear()
+	roll.call()
+	await _frames()
+	root.size = WIDE
+	await _frames(6)
+	await _type(20)
+	came = await _until(func(): return main._wide)
+	ok("turned with the roll pad up: its 20 counts", came and got.size() == 1 and int(got[0][2]) == 20, got)
+	RollPad.set_real_dice(false)
+	# Arcane Recovery's window: its slot comes back.
+	root.size = TALL
+	await _until(func(): return not main._wide)
+	var z := _pc("2024", "Wizard", 2, ["Arcane Recovery"], {"Arcane Recovery": [1, 0, "long"]})
+	z["spellSlots"] = {"pact": null, "standard": [{"level": 1, "max": 3, "used": 2}]}
+	main.open_sheet(z)
+	await _frames(6)
+	main.screen._slots_back("Arcane Recovery")
+	await _frames()
+	root.size = WIDE
+	await _frames(6)
+	var pressed := tap_text("Get 1 slot back")
+	came = await _until(func(): return main._wide)
+	ok("turned with Arcane Recovery's window up: the slot comes back", pressed and came and int(z.spellSlots.standard[0].used) == 1 and _used(z, "Arcane Recovery") == 1, [pressed, z.spellSlots, z.resources])
+	# The list left with a question up: nothing's decided on a sheet that's gone.
+	root.size = TALL
+	await _until(func(): return not main._wide)
+	main.open_sheet(f)
+	await _frames(6)
+	was = main.screen
+	f.resources[0].used = 0
+	was._status_set("conc", "Bless")
+	was._conc_roll([60], 2)
+	await _frames()
+	main.show_list()
+	await _frames(6)
+	ok("the sheet left while it's asked: the save is still owed, the spell still on", Play.concentration(f) == "Bless" and Play.conc_due(f).size() == 1 and _used(f, "Indomitable") == 0, f.state)
+	main.queue_free()
 	await _frames()

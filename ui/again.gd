@@ -12,9 +12,12 @@ const RollPad := preload("res://ui/roll_pad.gd")
 
 # Asks about the roll q (core/again.gd), rolls what's picked and spends it; q is changed: d, dice, plus, notes
 # ([String], what happened, for the roll's message and History). q also has title ("WIS save"), what ("Hold
-# Person"), mode and dice (advantage), real (the player's own dice), hidden (a DC not to be told).
+# Person"), mode and dice (advantage), real (the player's own dice), hidden (a DC not to be told: a door's too,
+# which the app knows and only the DM sees).
 # up(box) puts the card's words on screen and down() takes them off; the box gone any other way is Keep.
 # hand, fly: the 3D dice and what throws them and waits (none: only numbers).
+# q.host: the screen it's for (a door's map); gone meanwhile, the question goes too and nothing more is spent.
+# q.held: a Callable, the uses another roll has on it and may still spend ({counter: n}, core/again.gd).
 static func offer(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary, up := Callable(), down := Callable(), hand = null, fly := Callable()) -> void:
 	q["used"] = q.get("used", [])
 	q["notes"] = q.get("notes", [])
@@ -24,25 +27,30 @@ static func offer(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary,
 		var opts: Array = Again.options(ch, q)
 		if opts.is_empty():
 			break
-		var i: int = await _ask(tree, func(pick: Callable): return card(t, q, opts, pick), up, down)
+		var i: int = await _ask(tree, func(pick: Callable): return card(t, q, opts, pick), up, down, q)
 		if i < 0:
 			break
 		var o: Dictionary = opts[i]
+		if not Again.options(ch, q).any(func(x): return x.id == o.id):  # another roll's question had its last one meanwhile
+			q.notes.append("%s: used on another roll already" % o.name)
+			continue
 		if not await _take(tree, t, ch, q, o, hand):
 			break  # the roll pad closed: not used
-		if fly.is_valid():
-			await fly.call()
+		if q.has("host") and not _there(q):
+			break
 		(q.used as Array).append(o.id)
 		if o.get("keeps", false):
 			owed.append(o)
 		else:
-			Again.spend(ch, o)
+			Again.spend(ch, o)  # (before its dice fly: another question may be up)
+		if fly.is_valid():
+			await fly.call()
 		if owed.size() and q.get("missed", false):
 			q["owed"] = owed  # the DM's device says whether it made it, and only then it's spent (ui/sheet.gd _turn_verdict)
 			return
 		if owed.size() and int(q.get("dc", 0)) <= 0:
 			q["still"] = false
-			if await _ask(tree, func(pick: Callable): return made_card(t, q, owed, pick), up, down) == 1:
+			if await _ask(tree, func(pick: Callable): return made_card(t, q, owed, pick), up, down, q) == 1:
 				continue  # still failed: what's left may help
 			break
 	for o in owed:
@@ -51,8 +59,13 @@ static func offer(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary,
 		else:
 			Again.spend(ch, o)
 
+static func _there(q: Dictionary) -> bool:
+	return is_instance_valid(q.host) and q.host.is_inside_tree() and not q.host.is_queued_for_deletion()
+
 # The number the card was answered with; -1 when it went another way (tapped away).
-static func _ask(tree: SceneTree, make: Callable, up: Callable, down: Callable) -> int:
+static func _ask(tree: SceneTree, make: Callable, up: Callable, down: Callable, q := {}) -> int:
+	if q.has("host") and not _there(q):
+		return -1
 	var got := {"i": -1}
 	var host := {}
 	var box: Control = make.call(func(i: int):
@@ -65,6 +78,8 @@ static func _ask(tree: SceneTree, make: Callable, up: Callable, down: Callable) 
 		up.call(box)
 	else:
 		host["n"] = _float(tree, box)
+		if q.has("host"):
+			q.host.tree_exiting.connect(host.n.queue_free)
 	if box.is_inside_tree():
 		await box.tree_exited
 	return got.i
@@ -74,6 +89,7 @@ static func _float(tree: SceneTree, box: Control) -> Control:
 	var t: Dictionary = box.get_meta("t")
 	var dim := ColorRect.new()
 	dim.name = "AgainAsk"
+	load("res://ui/hold_turn.gd").by(dim)
 	dim.color = Color(0.02, 0.03, 0.05, 0.5)
 	K.full(dim)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -113,7 +129,7 @@ static func card(t: Dictionary, q: Dictionary, opts: Array, pick: Callable) -> C
 	var missed: bool = q.get("missed", false)
 	var known: bool = dc > 0 or missed or q.get("still", false)  # that it failed
 	var failed: bool = opts.any(func(o): return o.failed)
-	v.add_child(_head(t, "%s: %s" % [str(q.title), "failed" if dc > 0 else ("missed" if missed else str(n))], ("DC %d" % dc) if dc > 0 else ("DC hidden" if q.get("hidden", false) else "")))
+	v.add_child(_head(t, "%s: %s" % [str(q.title), "failed" if dc > 0 else ("missed" if missed else str(n))], "DC hidden" if q.get("hidden", false) else (("DC %d" % dc) if dc > 0 else "")))
 	v.add_child(K.L(Again.said(q) + (" = %d" % n if dc > 0 or missed else "") + (" · " + str(q.what) if str(q.get("what", "")) != "" else ""), t.fb, 17, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	v.add_child(K.L("YOU CAN STILL" if known else ("DID IT FAIL?" if failed else "YOU CAN ADD"), t.fb, 12, t.text2))
 	var row := _flow()
