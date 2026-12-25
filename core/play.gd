@@ -717,8 +717,9 @@ static func give_temp(ch: Dictionary, amount: int, from := "") -> bool:
 # halves only damage that isn't ("Nonmagical Damage" among the resistances).
 static func after_defenses(ch: Dictionary, n: int, type: String, magic := false) -> Array:
 	var ty := type.strip_edges().capitalize()
+	var all: String = "Petrified" if has_condition(ch, "Petrified") else ItemPlay.resist_all(ch)
 	if ty == "":
-		return [n / 2, "resistant to all damage (Petrified)"] if has_condition(ch, "Petrified") else [n, ""]
+		return [n / 2, "resistant to all damage (%s)" % all] if all != "" else [n, ""]
 	var def: Dictionary = Rules.compute(ch).get("defenses", {})
 	if ty in def.get("immunities", []) or (ty == "Poison" and _rules(ch) != "2024" and has_condition(ch, "Petrified")):  # 2014's stone: "immune to poison"
 		return [0, "immune to " + ty.to_lower()]
@@ -733,7 +734,7 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false)
 	# then vulnerability are applied after all other modifiers"; Codex's SRD check, 2026-12-17: a
 	# resistance stopped the vulnerability). Each counts once, however many give it.
 	var said := [cut] if cut != "" else []
-	if ty in def.get("resistances", []) or has_condition(ch, "Petrified"):
+	if ty in def.get("resistances", []) or all != "":
 		n = n / 2
 		said.append("resistant to " + ty.to_lower())
 	elif not magic and "Nonmagical Damage" in def.get("resistances", []):
@@ -752,7 +753,8 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false)
 static func weapon_stuff(ch: Dictionary, a: Dictionary) -> String:
 	if str(a.get("kind", "")) == "spell":
 		return "spell"
-	if str(a.get("kind", "")) == "weapon" and not a.has("beast") and concentration(ch) in ["Magic Weapon", "Elemental Weapon"]:
+	# (Magic Weapon: the one it's on says so itself, core/engine.gd; every one when the app doesn't know which.)
+	if str(a.get("kind", "")) == "weapon" and not a.has("beast") and (concentration(ch) == "Elemental Weapon" or (concentration(ch) == "Magic Weapon" and not ItemPlay.placed(ch, "Magic Weapon"))):
 		return "magic"
 	return str(a.get("stuff", ""))
 

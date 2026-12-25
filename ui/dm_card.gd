@@ -2401,7 +2401,10 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	if not held.is_empty():
 		ex["grappler"] = str(held.get("who", "someone"))
 		ex["by_target"] = dev != "" and str(held.get("dev", "")) == dev
-	var r: Dictionary = AttackMode.mode(_fight_conds(net, str(tk.get("id", ""))), tc, at, ranged, who, ex)
+	var its: Array = _fight_conds(net, str(tk.get("id", "")))
+	if not sh.is_empty() and load("res://core/item_play.gd").sees_invisible(sh):  # See Invisibility: no advantage from being invisible
+		its = its.filter(func(c): return c != "Invisible")
+	var r: Dictionary = AttackMode.mode(its, tc, at, ranged, who, ex)
 	load("res://core/class_play.gd").elusive(sh, r, who)
 	r["help"] = hlp
 	r["sapped"] = sap.size() > 0

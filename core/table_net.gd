@@ -1995,7 +1995,7 @@ func _held_back(now: String) -> void:
 	if not (held_on is Dictionary) or not _buff_sent.is_empty() or not (role == "host" or status.begins_with("At ")):
 		return
 	for spell in held_on:
-		if str(spell) == now:
+		if str(spell) == now or str(spell) == "Warding Bond":  # (no concentration: bond_over)
 			_buff_sent[spell] = held_on[spell]
 		elif held_on[spell] is Dictionary:
 			for dev in held_on[spell]:
@@ -2041,6 +2041,8 @@ func _buff_in(from: String, r) -> void:
 		"hours": clampf(float(r.get("hours", 0)), 0.0, 24.0)}
 	if r.has("hp"):
 		rec["hp"] = clampi(int(r.hp), 0, 50)
+	if r.has("temp"):
+		rec["temp"] = clampi(int(r.temp), 0, 50)
 	if int(rec.rounds) > 0 and str(rec.fight) != "" and not _busy_fight_ids().has(str(rec.fight)):
 		return  # a minute's spell from a fight that's over (it waited while their phone was away)
 	var said: String = IP.add_spell(ch, rec)
@@ -2443,7 +2445,7 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				var tired: String = load("res://core/item_play.gd").lethargy(ch)
 				if load("res://core/item_play.gd").records(ch).any(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("name", "")) == str(gone[0])):
 					return  # another caster's is still on (two clerics' Bless)
-				say("buff", "%s ended: its caster stopped concentrating.%s" % [str(gone[0]), (" %s: you can't move or act until your next turn is over." % tired) if tired != "" else ""], 8.0 if tired != "" else 6.0)
+				say("buff", "%s ended%s.%s" % [str(gone[0]), "" if str(gone[0]) == "Warding Bond" else ": its caster stopped concentrating", (" %s: you can't move or act until your next turn is over." % tired) if tired != "" else ""], 8.0 if tired != "" else 6.0)
 		"hit":
 			# From the DM; or a player's area spell that caught this one (ui/area_place.gd), whose
 			# save this device rolls (take_hit).
@@ -2842,10 +2844,30 @@ func take_hit(h: Dictionary) -> void:
 				"+" if sb >= 0 else "−", absi(sb), (" + %d Bless" % s4) if s4 > 0 else "", ((" + %d Bardic Inspiration" % si) if si > 0 else "") + str(h.get("_more_said", "")),
 				(" + %d cover" % save_cover(h)) if save_cover(h) > 0 else "", sd + sb + s4 + si + int(h.get("_more", 0)) + save_cover(h)], "DC %d" % int(h.get("dc", 0)), not h.get("hide_dc", false))
 	log_put(e)
+	bond_hurt(0 if h.get("bond", false) == true else dmg)
 	if only:
 		load("res://ui/hit_card.gd").save_card(get_tree(), ch, h)
 	else:
 		load("res://ui/hit_card.gd").hit(get_tree(), ch, h)
+
+# Warding Bond on this character (both years): "each time it takes damage, you take the same amount of damage". The
+# caster's own device takes it as a hit (as an area spell's, so an older app does too). The DM's Undo of the hit
+# gives back this character's hit points only: the caster's hit is a line of its own in History, to undo there.
+func bond_hurt(n: int) -> void:
+	if _buff_sent.has("Warding Bond") and int(load("res://core/engine.gd").compute(ch).hitPoints.current) <= 0:
+		bond_over()  # this character is its caster, down now
+	if n <= 0 or role == "":
+		return
+	for r in load("res://core/item_play.gd").bonds(ch):
+		var h := {"id": new_id(), "area": true, "bond": true, "from": "Warding Bond on %s" % str(ch.identity.get("name", "a friend") if ch.get("identity") is Dictionary else "a friend"), "to": str(r.get("by", "")), "attack": "Warding Bond", "dmg": n, "type": "", "magic": true}
+		log_put({"id": h.id, "k": "hit", "from": h.from, "to": h.to, "to_dev": str(r.from), "attack": "Warding Bond", "dmg": n, "type": "", "at": Time.get_unix_time_from_system()})
+		_route(str(r.from), {"t": "hit", "h": h})
+
+# "The spell ends if you drop to 0 hit points", and when it's cast again: this character's own Warding Bond, on a
+# friend. (Sent with the spell's name as what holds it, so their device ends it as it does a concentration spell.)
+func bond_over() -> void:
+	if _buff_sent.has("Warding Bond"):
+		conc_recast("Warding Bond")
 
 # Which effects have this character in a condition: condition → [{id: the hit, spell, from}], spell "" for one
 # that no spell's end takes off. core/play.gd's heldConds knows only the spells; an Undo of one hit has to know

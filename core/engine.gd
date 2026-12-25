@@ -789,7 +789,10 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var lit: Dictionary = ItemPlay.lit(ch, it)  # a paladin's Sacred Weapon: CHA on its attack rolls, at least +1
 		if not lit.is_empty():
 			parts.append({"label": "Sacred Weapon", "value": maxf(1.0, x.am("cha"))})
-		var dmg_bonus: float = x.am(ab) + magic
+		var mw: int = ItemPlay.weapon_plus(ch, it)  # the spell Magic Weapon
+		if mw > 0:
+			parts.append({"label": "Magic Weapon", "value": mw})
+		var dmg_bonus: float = x.am(ab) + magic + mw
 		for m in x.find("bonus", "weapon-damage"):  # Bracers of Archery: +2 with longbows and shortbows
 			if str(U.orv(w.get("baseType"), "")).to_lower() in (m.get("weapons", []) as Array).map(func(n): return str(n).to_lower()):
 				dmg_bonus += x.mval(m)
@@ -882,7 +885,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 		# What it's made of, for 2014's "from nonmagical weapons" (core/play.gd weapon_stuff). "": the app can't
 		# tell (a club that Shillelagh may be on): the DM's call. 2014's Sacred Weapon makes one magical while it's on.
 		var made := str(it.name).to_lower()
-		if U.truthy(it.get("magic")) or magic != 0 or pact or (not lit.is_empty() and not Edition.is_2024(ch)):
+		if U.truthy(it.get("magic")) or magic != 0 or mw > 0 or pact or (not lit.is_empty() and not Edition.is_2024(ch)):
 			atk["stuff"] = "magic"
 		elif made.contains("silver"):
 			atk["stuff"] = "silvered"

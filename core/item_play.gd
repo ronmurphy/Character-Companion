@@ -39,7 +39,7 @@ const Clock := preload("res://core/clock.gd")
 #   action · lethargy: Haste's wave of lethargy when it ends (LETHARGY) · against: disadvantage on
 #   attacks against you · opp_dis: on opportunity attacks
 #   fire: the weapon's own extra damage (core/item_rules.gd RIDERS) counts only while it's on
-#   weapon_dice: more damage on weapon hits (Growth's 1d4) · pick: a damage type (Resistance)
+#   weapon_dice: more damage on weapon hits (Growth's 1d4; "-1d4" less) · pick: a damage type (Resistance)
 #   score: Strength set by the giant in the name · text: what it does, in short
 const SWITCHES := {
 	"Flame Tongue": {"all": {"on": "bonus", "off": "bonus", "verbs": ["Light", "Put out"], "state": "ablaze", "fire": true,
@@ -100,7 +100,7 @@ const POTIONS := {
 			"text": "Enlarged for %s (no concentration): one size larger, advantage on Strength checks and saves, +1d4 damage with your weapons."},
 		"2024": {"hours": 0.17, "adv": [["check", "str"], ["save", "str"]], "weapon_dice": "1d4",
 			"text": "Enlarged for 10 minutes (no concentration): one size larger, Advantage on Strength checks and saves, +1d4 damage with your weapons."}},
-	"Potion of Diminution": {"all": {"hours_dice": "1d4", "dis": [["check", "str"], ["save", "str"]],
+	"Potion of Diminution": {"all": {"hours_dice": "1d4", "dis": [["check", "str"], ["save", "str"]], "weapon_dice": "-1d4",
 		"text": "Reduced for %s (no concentration): one size smaller, disadvantage on Strength checks and saves, and your weapons deal 1d4 less damage (at least 1)."}},
 	"Potion of Water Breathing": {"2014": {"hours": 1, "text": "You can breathe underwater for 1 hour."},
 		"2024": {"hours": 24, "text": "You can breathe underwater for 24 hours."}},
@@ -283,6 +283,8 @@ static func add_spell(ch: Dictionary, r: Dictionary) -> String:
 	if r.get("under", false):
 		return "The stronger one on you counts until it ends."
 	_conds_after(ch, old, false, true)  # on you again at once: no lethargy between
+	if int(r.get("temp", 0)) > 0:
+		P.give_temp(ch, int(r.temp), str(r.key))  # Bear's Endurance: "lost when the spell ends"
 	if was0:
 		P.set_death_saves(ch, 0, 0)  # Aid at 0 HP: up again, the saves cleared
 		P.undo_down(ch, false)  # no longer Unconscious (still Prone), as a heal's (Duet)
@@ -707,6 +709,48 @@ static func weapon_dice(ch: Dictionary) -> Array:
 			out.append({"name": str(r.name), "dice": d})
 	return out
 
+# Equipped weapons that aren't magical: what Magic Weapon can go on.
+static func plain_weapons(ch: Dictionary) -> Array:
+	return U.ag(ch, "items").filter(func(it): return it is Dictionary and it.get("weapon") is Dictionary and U.truthy(it.get("equipped")) and not U.truthy(it.get("magic")) \
+		and not U.ag(it, "modifiers").any(func(m): return m is Dictionary and m.get("type") == "bonus" and m.get("subType") == "magic"))
+
+# Magic Weapon on this weapon now: its bonus, 0 without. Another player's says no weapon (they don't know your
+# gear), nor does one since unequipped: the first it can go on.
+static func weapon_plus(ch: Dictionary, it: Dictionary) -> int:
+	var best := 0
+	for r in records(ch):
+		var by = entry_of(ch, r).get("weapon_plus")
+		var w := magic_weapon(ch, r) if by is Dictionary else {}
+		if w.is_empty() or not (is_same(w, it) or (str(w.get("id", "")) != "" and str(w.id) == str(it.get("id", "")))):
+			continue
+		for lv in by:
+			if int(r.get("level", 0)) >= int(lv):
+				best = maxi(best, int(by[lv]))
+	return best
+
+static func magic_weapon(ch: Dictionary, r: Dictionary) -> Dictionary:
+	var can := plain_weapons(ch)
+	for it in can:
+		if str(it.get("id", "")) != "" and str(it.id) == str(r.get("weapon", "")):
+			return it
+	return can[0] if can.size() else {}
+
+# Whether this character's own casting of it is known to be somewhere: on them, or on a friend.
+static func placed(ch: Dictionary, spell: String) -> bool:
+	return U.dg(_st(ch), "heldOn").has(spell) or records(ch).any(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("name", "")) == spell)
+
+# Resistance to all damage, of no type too (Warding Bond): what gives it, "" without.
+static func resist_all(ch: Dictionary) -> String:
+	return _with(ch, "resist_all")
+
+# See Invisibility: an invisible creature is no harder to hit, and its attacks no better.
+static func sees_invisible(ch: Dictionary) -> bool:
+	return _with(ch, "see_invisible") != ""
+
+# The devices of those who take the damage you take (Warding Bond).
+static func bonds(ch: Dictionary) -> Array:
+	return records(ch).filter(func(r): return entry_of(ch, r).get("bond", false) and str(r.get("from", "")) != "")
+
 # A paladin's Sacred Weapon on this weapon now: its record, {} when it isn't.
 static func lit(ch: Dictionary, it: Dictionary) -> Dictionary:
 	for r in records(ch):
@@ -738,6 +782,10 @@ static func text_of(ch: Dictionary, r: Dictionary) -> String:
 	var e := entry_of(ch, r)
 	var t := str(e.get("text", ""))
 	if str(r.get("kind", "")) == "spell":
+		if e.has("weapon_plus"):
+			var w := magic_weapon(ch, r)
+			t = ("Your %s: %+d to its attack and damage rolls, and it counts as magical." % [str(w.get("name", "weapon")), weapon_plus(ch, w)]) if not w.is_empty() \
+				else "On a nonmagical weapon you have equipped: none now."
 		if t.contains("%s"):
 			t = t % (str(r.get("pick", "")).to_lower() if str(r.get("pick", "")) != "" else "one damage type")
 		elif t.contains("%d"):
