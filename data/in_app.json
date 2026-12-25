@@ -421,6 +421,17 @@
 				}
 			}
 		],
+		"Mirror Image": [
+			{
+				"do": "buff",
+				"who": 0,
+				"images": true,
+				"text": "Mirror Image: %d duplicates left. When an attack hits you, the app rolls whether it hits one of them instead. Dismissing them takes your action.",
+				"2024": {
+					"text": "Mirror Image: %d duplicates left. When an attack hits you, the app rolls whether it hits one of them instead."
+				}
+			}
+		],
 		"Warding Bond": [
 			{
 				"do": "buff",
@@ -1112,6 +1123,11 @@
 		"Ray of Enfeeblement": [
 			{
 				"do": "save_cond",
+				"2014": {
+					"one": true,
+					"fail": "weakened",
+					"note": "Half damage with weapon attacks that use Strength, until the spell ends. A CON save against your spell save DC at the end of each of its turns ends it."
+				},
 				"2024": {
 					"one": true,
 					"fail": "weakened",

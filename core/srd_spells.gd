@@ -331,6 +331,23 @@ const AGAIN_COST := {"Call Lightning": "action", "Heat Metal": "bonus", "Vampiri
 static func again_cost(ch: Dictionary, name: String) -> String:
 	return str(AGAIN_COST.get(name, "")) if damage_when(ch, name) in ["later", "again"] else ""
 
+# Damage that may be your doing or not, asked on your own turn (ui/sheet.gd roll_later): who it is and what it
+# takes of your turn. Dragon's Breath: "the target can take a Magic action" (SRD 5.2); Flaming Sphere: your bonus
+# action moves it into someone, or a creature ended its turn within 5 ft of it (both years).
+const WHOSE := {
+	"Dragon's Breath": {"ask": "who breathes?", "you": "You", "other": "Another creature", "cost": "action", "hint": "It takes a Magic action of the one who breathes."},
+	"Flaming Sphere": {"ask": "what happened?", "you": "You rammed it", "other": "It ended its turn beside it", "cost": "bonus", "hint": "Moving the sphere takes your bonus action."}}
+
+# What follows a spell's damage, for the player and the DM's card, 80 letters at most (ui/hit_card.gd); dc: the
+# caster's. "" for most. SRD 5.1 and 5.2: Heat Metal; SRD 5.2: Shining Smite.
+static func then_of(ch: Dictionary, name: String, dc: int) -> String:
+	match called(name):
+		"Heat Metal":
+			return "DC %d CON save or drop it; if held: disadvantage (attacks, checks) for a round" % dc
+		"Shining Smite":
+			return "attacks on it have advantage, and being Invisible doesn't help it" if Edition.of(ch) == "2024" else ""
+	return ""
+
 # Spells a higher slot frees from concentration, and how long they last then: [[from slot, how long], …]
 # (Duet's night list, 2026-12-23; Major Image found beside it). SRD 5.1 and 5.2.
 const NO_CONC := {

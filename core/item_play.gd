@@ -747,6 +747,41 @@ static func resist_all(ch: Dictionary) -> String:
 static func sees_invisible(ch: Dictionary) -> bool:
 	return _with(ch, "see_invisible") != ""
 
+# Mirror Image, as an attack hits you: a duplicate is hit instead, or it's you: {gone, said, r}; {} without the
+# spell. 2014: a d20, 6 and up with three of them, 8 with two, 11 with one, and the roll has to reach a duplicate's
+# AC, 10 + DEX (SRD 5.1); 2024: a d6 for each that's left, a 3 or higher on any (SRD 5.2).
+static func image_hit(ch: Dictionary, h: Dictionary) -> Dictionary:
+	for r in records(ch):
+		if not entry_of(ch, r).get("images", false):
+			continue
+		var left := clampi(int(r.get("left", 3)), 1, 3)
+		var out := {"gone": false, "r": r}
+		if str(r.get("year", "")) == "2024":
+			var dice := range(left).map(func(_k): return randi_range(1, 6))
+			out.gone = dice.max() >= 3
+			out["said"] = "%dd6 (%s)" % [left, ", ".join(dice.map(func(d): return str(d)))]
+		else:
+			var d := randi_range(1, 20)
+			var need: int = [11, 8, 6][left - 1]
+			out.gone = d >= need
+			out["said"] = "d20 %d, %d or higher" % [d, need]
+			var ac := 10 + int(load("res://core/engine.gd").compute(ch).abilities.dex.mod)
+			if out.gone and h.get("crit", false) != true and int(h.get("roll", 0)) < ac:
+				out["said"] = "%s: at a duplicate, and it misses its AC of %d" % [out.said, ac]
+				return out.merged({"gone": true, "missed": true}, true)
+		if out.gone:
+			images_put(ch, r, left - 1)
+			out.said += ": a duplicate is hit instead, %s" % ("%d left" % (left - 1) if left > 1 else "the last one")
+		else:
+			out.said += ": it's you"
+		return out
+	return {}
+
+# Its duplicates left: none, and the spell is over; back again with the DM's Undo.
+static func images_put(ch: Dictionary, r: Dictionary, left: int) -> void:
+	r["left"] = left
+	_put(ch, all_on(ch).filter(func(x): return str(x.get("key", "")) != str(r.key)) + ([r] if left > 0 else []))
+
 # The devices of those who take the damage you take (Warding Bond).
 static func bonds(ch: Dictionary) -> Array:
 	return records(ch).filter(func(r): return entry_of(ch, r).get("bond", false) and str(r.get("from", "")) != "")
@@ -786,7 +821,9 @@ static func text_of(ch: Dictionary, r: Dictionary) -> String:
 			var w := magic_weapon(ch, r)
 			t = ("Your %s: %+d to its attack and damage rolls, and it counts as magical." % [str(w.get("name", "weapon")), weapon_plus(ch, w)]) if not w.is_empty() \
 				else "On a nonmagical weapon you have equipped: none now."
-		if t.contains("%s"):
+		if e.get("images", false):
+			t = t % int(r.get("left", 3))
+		elif t.contains("%s"):
 			t = t % (str(r.get("pick", "")).to_lower() if str(r.get("pick", "")) != "" else "one damage type")
 		elif t.contains("%d"):
 			t = t % (int(r.get("hp", 5)) if r.has("hp") else int(r.get("mod", 0)))

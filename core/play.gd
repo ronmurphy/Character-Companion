@@ -1161,6 +1161,19 @@ static func short_rest(ch: Dictionary) -> Array:
 	Effects.rest(ch, false)
 	ItemPlay.rest(ch, false)  # what lasts an hour or less, and the switches
 	_rest_conc(ch, false)
+	return short_benefits(ch)
+
+# 2024's Prayer of Healing on this character: "the benefits of a Short Rest", once until a Long Rest (its Hit Dice
+# are asked on the sheet: ui/sheet.gd hit_dice_now). False: had already, so it does nothing.
+static func prayed(ch: Dictionary) -> bool:
+	if _state(ch).get("prayed", false) == true:
+		return false
+	_state(ch)["prayed"] = true
+	short_benefits(ch)
+	return true
+
+# What a short rest brings back, without its hour.
+static func short_benefits(ch: Dictionary) -> Array:
 	var y24 := _rules(ch) == "2024"
 	# A 2024 ranger 10's Tireless: "Whenever you finish a Short Rest, your Exhaustion level, if any, decreases by 1."
 	if y24 and Effects.has_feature(ch, "Tireless") and exhaustion(ch) > 0:
@@ -1199,6 +1212,7 @@ static func long_rest(ch: Dictionary) -> Array:
 	st.erase("shape")  # Wild Shape: back in your own shape
 	load("res://core/srd_spells.gd").later_rest(ch)  # Fire Shield: over by now; Geas stays for its days
 	st.erase("summons")  # Spiritual Weapon: gone (its token too: core/table_net.gd _summon_tick)
+	st.erase("prayed")  # 2024's Prayer of Healing can help again
 	st.erase("smiteFree")  # 2024's Paladin's Smite: its free Divine Smite back
 	st["deathSaves"] = {"success": 0, "fail": 0}
 	# A long rest removes one level of exhaustion (both editions).

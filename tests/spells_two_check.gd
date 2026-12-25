@@ -8,7 +8,7 @@ const SrdSpells := preload("res://core/srd_spells.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const InApp := preload("res://core/in_app.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 109
+const ALL_OF_THEM := 178
 
 var sh: Node = null
 
@@ -19,6 +19,11 @@ func _run() -> void:
 	await _buffs()
 	await _size()
 	await _see()
+	await _words()
+	await _whose()
+	await _branding()
+	await _images()
+	await _prayer()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -296,3 +301,202 @@ func _see() -> void:
 	ok("an invisible goblin: disadvantage", str(sh._target_fx(a).get("dis", [])).contains("invisible"))
 	await cast("See Invisibility")
 	ok("…with See Invisibility: none", not str(sh._target_fx(a).get("dis", [])).contains("invisible"), sh._target_fx(a))
+
+# ---------- what goes on the DM's card: Ray of Enfeeblement, Heat Metal, Shining Smite ----------
+
+func _words() -> void:
+	await at_table("2014", ["Ray of Enfeeblement"])
+	var hit := []
+	var nat1 := false
+	for i in 60:
+		if hit.size() and nat1:
+			break
+		next_turn()
+		Net.get_net(self).ch.spellSlots.standard[1].used = 0
+		seed(i)
+		var l := await cast("Ray of Enfeeblement")
+		if l.is_empty():
+			nat1 = true
+		else:
+			hit = l
+	ok("2014 Ray of Enfeeblement: its roll to the DM's card, no save, what a hit does", hit.size() == 1 and int(hit[0].roll) > 0 and hit[0].save == false and not hit[0].has("save_ab") and str(hit[0].fail) == "weakened"
+		and str(hit[0].cond_note).contains("Half damage") and str(hit[0].cond_note).contains("DC 16"), hit)
+	ok("…a natural 1 sends nothing", nat1)
+	await at_table("2024", ["Ray of Enfeeblement"])
+	hit = await cast("Ray of Enfeeblement")
+	ok("2024's: a save, no roll, as before", hit.size() == 1 and hit[0].save == true and not hit[0].has("roll") and str(hit[0].save_ab) == "con", hit)
+	for y in ["2014", "2024"]:
+		await at_table(y, ["Heat Metal"])
+		var l := await cast("Heat Metal")
+		ok("%s Heat Metal: the save to keep hold of it on the DM's card, the damage whole" % y, l.size() == 1 and str(l[0].then).begins_with("DC 16 CON save or drop it") and str(l[0].then).length() <= 80 and l[0].save == false, l)
+		next_turn()
+		Net.get_net(self)._out.clear()
+		sh.roll_later(at("Heat Metal"))
+		await _frames(6)
+		pick_list()._finish({"to": [{"kind": "token", "id": "g1", "name": "Goblin"}]})
+		l = await answered([])
+		ok("…again on a later turn", l.size() == 1 and str(l[0].get("then", "")).begins_with("DC 16 CON save") and turn_of().bonus == true, l)
+	await at_table("2024", ["Shining Smite"])
+	hit = await cast("Shining Smite")
+	ok("2024 Shining Smite: advantage on it, and Invisible no help, on the DM's card", hit.size() == 1 and str(hit[0].get("then", "")).contains("have advantage") and str(hit[0].then).contains("Invisible"), hit)
+
+# ---------- Dragon's Breath and Flaming Sphere: your action or not ----------
+
+func _whose() -> void:
+	var net = Net.get_net(self)
+	for x in [["2024", "Dragon's Breath", "Another creature", "You", "action", ["Fire"]], ["2014", "Flaming Sphere", "It ended its turn beside it", "You rammed it", "bonus", []], ["2024", "Flaming Sphere", "It ended its turn beside it", "You rammed it", "bonus", []]]:
+		await at_table(x[0], [x[1]])
+		await cast(x[1], 2, x[5])
+		for mine in [false, true]:
+			next_turn()
+			net._out.clear()
+			sh.roll_later(at(x[1]))
+			await answered([x[3] if mine else x[2]])
+			var p := pick_list()
+			ok("%s %s, %s: who's in it" % [x[0], x[1], x[3] if mine else x[2]], p != null)
+			if p != null:
+				p._finish({"to": [{"kind": "token", "id": "g1", "name": "Goblin"}]})
+			var l := await answered([])
+			ok("…%s" % ("your " + x[4] if mine else "nothing of yours"), l.size() == 1 and l[0].save == true and (turn_of()[x[4]] == true) == mine, [l, turn_of()])
+		sh.roll_later(at(x[1]))
+		await answered([x[3]])
+		ok("…once a turn", pick_list() == null)
+		Fight.next(net.fight)
+		sh.roll_later(at(x[1]))
+		await _frames(6)
+		ok("…off your turn: never yours, so not asked", pick_list() != null and _label(x[3]) == null)
+		pick_list()._finish({"cancel": true})
+		await _frames()
+	ok("Dragon's Breath: its 15-ft cone, not Touch's 5", sh.harm_reach(Rules.compute({"identity": {}, "rules": "2024", "spells": [spell("Dragon's Breath", "2024")]}).spells[0]) == 15)
+
+# ---------- Branding Smite, 2014: any weapon attack, one hit ----------
+
+func _branding() -> void:
+	await at_table("2014", ["Branding Smite"], {"items": [weapon("Longbow", "1d8", "Piercing", ["Two-Handed"], {"attack": "ranged", "range": 150, "longRange": 600})]})
+	await cast("Branding Smite")
+	for k in 2:
+		Net.get_net(self)._out.clear()
+		sh.roll_later(at("Branding Smite"))
+		await _frames(6)
+		var p := pick_list()
+		if k == 1:
+			ok("…its damage once a casting", p == null and _label_with("one hit for each casting") != null)
+			break
+		ok("2014 Branding Smite: as far as your bow", p != null and int(p.get("_reach")) == sh._weapon_reach() and sh._weapon_reach() == 600, [sh._weapon_reach()])
+		if p != null:
+			p._finish({"to": [{"kind": "token", "id": "g3", "name": "Far one"}]})
+		ok("…sent", (await answered([])).size() == 1)
+	next_turn()
+	await cast("Branding Smite")
+	sh.roll_later(at("Branding Smite"))
+	await _frames(6)
+	ok("…a new casting: again", pick_list() != null)
+	if pick_list() != null:
+		pick_list()._finish({"cancel": true})
+	await _frames()
+
+# ---------- Mirror Image: hits on a duplicate ----------
+
+func _images() -> void:
+	var net = Net.get_net(self)
+	for y in ["2014", "2024"]:
+		await at_table(y, ["Mirror Image"])
+		await cast("Mirror Image")
+		var me: Dictionary = net.ch
+		var hp := func() -> int: return int(Rules.compute(net.ch).hitPoints.current)
+		ok("%s Mirror Image: on Status, three of them" % y, ItemPlay.records(me).size() == 1 and ItemPlay.text_of(me, ItemPlay.records(me)[0]).begins_with("Mirror Image: 3 duplicates"), ItemPlay.records(me))
+		var full: int = hp.call()
+		var hit := {"from": "Ogre", "attack": "Greatclub", "dmg": 1, "type": "bludgeoning", "roll": 25, "ac": 12}
+		net.take_hit(hit.merged({"id": "s" + y, "sees": true}))
+		net.take_hit({"id": "f" + y, "from": "Fire", "dmg": 1, "type": "fire"})
+		ok("…not with blindsight, nor from what isn't an attack", hp.call() == full - 2 and not ItemPlay.records(me)[0].has("left"), hp.call())
+		seed(4)
+		var need := {3: 6, 2: 8, 1: 11}
+		var good := true
+		var on := {3: 0, 2: 0, 1: 0}
+		for i in 400:
+			ItemPlay.add_spell(me, {"name": "Mirror Image", "from": "", "conc": "", "left": 1 + i % 3})
+			var x: Dictionary = ItemPlay.image_hit(me, hit)
+			var dice := RegEx.create_from_string("(?:d20 |d6 \\()([0-9, ]+)").search(x.said).get_string(1).split(", ", false)
+			if y == "2014":
+				dice = dice.slice(0, 1)  # (the other is what it needs)
+			var top := 0
+			for d in dice:
+				top = maxi(top, int(d))
+			on[1 + i % 3] += 1 if x.gone else 0
+			good = good and x.gone == (top >= (3 if y == "2024" else need[1 + i % 3])) and (y == "2014" or dice.size() == 1 + i % 3) \
+				and (int(ItemPlay.records(me)[0].left) if ItemPlay.records(me).size() else 0) == 1 + i % 3 - (1 if x.gone else 0)
+		ok("…%s: each hit by its dice, one duplicate gone each time" % ("a d20, 6, 8 or 11 and up" if y == "2014" else "a d6 for each left, 3 or higher"), good and on[3] > on[2] and on[2] > on[1], on)
+		ItemPlay.add_spell(me, {"name": "Mirror Image", "from": "", "conc": "", "left": 1})
+		var last := {}
+		var missed := {}
+		for i in 20:
+			me.state.damage = 0
+			last = hit.merged({"id": "z" + y})
+			net.take_hit(last)
+			if ItemPlay.records(me).is_empty():
+				break
+			missed = last
+		ok("…the last one gone, no damage: the spell is over", ItemPlay.records(me).is_empty() and hp.call() == full and int(last.taken) == 0)
+		ok("…its words in the note, and no Shield for it", str(last.note).contains("a duplicate is hit instead, the last one") and load("res://core/reactions.gd").for_hit(me, "", last).is_empty(), last)
+		ok("…a hit on you says so", missed.is_empty() or (int(missed.taken) == 1 and str(missed.note).ends_with("it's you")), missed)
+		net._fix("z" + y, -1, "Undo")
+		ok("…the DM's Undo brings it back", ItemPlay.records(me).size() == 1 and int(ItemPlay.records(me)[0].left) == 1, ItemPlay.records(me))
+		if y == "2014":
+			var low := false
+			for i in 20:
+				ItemPlay.add_spell(me, {"name": "Mirror Image", "from": "", "conc": "", "left": 3})
+				me.state.damage = 0
+				var h: Dictionary = hit.merged({"id": "l%d" % i, "roll": 11}, true)
+				net.take_hit(h)
+				if h.get("image", false):
+					low = hp.call() == full and int(ItemPlay.records(me)[0].left) == 3 and str(h.note).contains("misses its AC of 12")
+					break
+			ok("…a roll under the duplicate's AC (10 + DEX): it stays, and you aren't hit", low)
+	var DmCard = load("res://ui/dm_card.gd")
+	ok("a creature with blindsight or truesight sees through it", DmCard.sees_true(null, {"art": "bat"}) and DmCard.sees_true(null, {"art": "couatl"}) and not DmCard.sees_true(null, {"art": "ogre"}))
+
+# ---------- Prayer of Healing, 2024: a short rest's benefits, once until a long rest ----------
+
+func _prayer() -> void:
+	var net = Net.get_net(self)
+	var more := {"resources": [{"id": "r1", "name": "Odd Trick", "max": 2, "used": 2, "reset": "short"}], "classes": [{"name": "Wizard", "level": 9, "hitDie": 6}]}
+	for y in ["2014", "2024"]:
+		await at_table(y, ["Prayer of Healing"], more)
+		net.fight = {}
+		var me: Dictionary = net.ch
+		me.state["damage"] = 40
+		sh._changed()
+		await _frames()
+		var l := await cast_on("Prayer of Healing", 2, ME)
+		ok("%s Prayer of Healing on you: healed%s" % [y, ", your short-rest uses back" if y == "2024" else " only"], int(me.state.damage) < 40 and (int(me.resources[0].used) == 0) == (y == "2024"), [me.state, me.resources])
+		ok("…%s" % ("the Hit Dice asked" if y == "2024" else "no Hit Dice asked"), (_label("Done") != null) == (y == "2024"))
+		if y == "2024":
+			tap(_up(_label("Roll")))
+			await _frames(20)
+			var was := int(me.state.damage)
+			for lb in _labels(root):
+				if str(lb.text).begins_with("Rest: HP") and lb.is_visible_in_tree():
+					tap(_up(lb))
+					break
+			await _frames(6)
+			ok("…spent and healed, with no hour of rest", int(me.state.damage) < was and int(me.classes[0].get("hitDiceUsed", 0)) == 1, [was, me.state, me.classes])
+			me.resources[0].used = 2
+			was = int(me.state.damage)
+			await cast_on("Prayer of Healing", 2, ME)
+			ok("…a second one does nothing", int(me.state.damage) == was and int(me.resources[0].used) == 2 and _label_with("since your last long rest") != null, me.state)
+			sh._cast(at("Prayer of Healing"), 2)
+			await _frames(6)
+			net._out.clear()
+			pick_list()._finish({"to": [{"kind": "player", "id": "dev2", "name": "Holt"}]})
+			await _frames(6)
+			var to_holt := sent(net).filter(func(m): return str(m).contains("Prayer of Healing") and str(m).contains("\"rest\": true"))
+			ok("…Holt's device is told of the rest", to_holt.size() == 1, sent(net))
+			Play.long_rest(me)
+			me.state["damage"] = 30
+			me.resources[0].used = 2
+			net._heal_in({"id": "p1", "from": "Holt", "what": "Prayer of Healing", "n": 9, "rest": true})
+			await _frames(6)
+			ok("…from another after a long rest: healed, uses back, the Hit Dice asked", int(me.state.damage) == 21 and int(me.resources[0].used) == 0 and _label("Done") != null, [me.state, me.resources])
+			net._heal_in({"id": "p2", "from": "Holt", "what": "Prayer of Healing", "n": 9, "rest": true})
+			ok("…and only once", int(me.state.damage) == 21)
