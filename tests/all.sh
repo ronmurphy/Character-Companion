@@ -171,6 +171,7 @@ CMD[cantrips]="CC_TABLE_PORTS=-18960 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/ca
 CMD[checks_combat]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/checks_combat_check.gd -- \$D"
 CMD[turn_ways]="CC_TABLE_PORTS=-19030 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/turn_ways_check.gd -- \$D"
 CMD[monsters_play]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/monsters_play_check.gd -- \$D"
+CMD[monster_magic]="CC_TABLE_PORTS=-19040 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/monster_magic_check.gd -- \$D"
 CMD[magic_items]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/magic_items_check.gd -- \$D"
 CMD[item_powers]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/item_powers_check.gd -- \$D"
 CMD[equipment]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/equipment_check.gd -- \$D"

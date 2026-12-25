@@ -102,12 +102,14 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 	var out_of_it := on.filter(func(c): return c in HELPLESS)
 	if ab == "dex" and "Restrained" in on:
 		out.dis.append("restrained")
-	if ab == "dex" and "Dodging" in on and out_of_it.is_empty() and not "Incapacitated" in on:
+	if ab == "dex" and "Dodging" in on and not on.any(func(c): return c in AttackMode.STILL):
 		out.adv.append("dodging")
 	if how.get("staggered") is Array and (how.staggered as Array).size():  # 2024's Staggering Blow, its next save (stagger_used)
 		out.dis.append("%s's Staggering Blow" % str(how.staggered[0]))
 	if str(how.get("defied", "")) != "":  # a ghoul near a ghast (_ghast_near)
 		out.adv.append("%s's Turn Defiance" % str(how.defied))
+	if str(how.get("aura", "")) != "":
+		out.adv.append("Aura of Authority (%s)" % str(how.aura))
 	if ab == "wis" and on.any(func(c): return c.to_lower() == "beacon of hope"):  # on a creature (core/table_net.gd send_buff_token)
 		out.adv.append("Beacon of Hope")
 	if ab in ["str", "dex"] and out_of_it.size() and out.sure == 0:
@@ -236,11 +238,28 @@ static func at(net, tk: Dictionary, ab: String, how := {}) -> Dictionary:
 	if net != null and h.get("turns", false) == true and str(st.get("name", "")).to_lower().contains("ghoul"):
 		if not h.get("defied") is String:
 			h["defied"] = ghast_by(net.table_tokens(), tk, maxi(1, int(net.grid_feet())))
+	if net != null:
+		h["aura"] = authority_by(net, tk)
 	h["hp_max"] = int(tk.get("hp_max", st.get("hp", 0)))
 	h["hp"] = int(tk.get("hp", h.hp_max))
 	if str(h.get("year", "")) == "":
 		h["year"] = M.year_of(tk)
 	return of(st, conds, ab, h)
+
+# 2024's hobgoblin captain, Aura of Authority: "While in a 10-foot Emanation originating from the hobgoblin, the
+# hobgoblin and its allies have Advantage on attack rolls and saving throws, provided the hobgoblin doesn't have
+# the Incapacitated condition." The captain's name, or "". Its allies: the monsters, and NPCs of the same mood.
+static func authority_by(net, tk: Dictionary) -> String:
+	var M = load("res://core/monsters.gd")
+	var F = load("res://core/fight.gd")
+	var TP = load("res://ui/target_pick.gd")
+	if not TP._monster(tk):
+		return ""
+	for o in net.table_tokens():
+		if o is Dictionary and TP._monster(o) and int(o.get("hp", 1)) > 0 and M.has_trait(M.of(o), "Aura of Authority") and TP.gap(o, tk) * maxi(1, int(net.grid_feet())) <= 10 \
+				and net.mood_of(o) == net.mood_of(tk) and not (net.in_fight() and (F.entry(net.fight, str(o.get("id", ""))).get("conds", []) as Array).any(func(c): return str(c.n) in HELPLESS + ["Incapacitated"])):
+			return str(o.get("name", "the captain"))
+	return ""
 
 # 2014's Turn Defiance: "The ghast and any ghouls within 30 ft. of it have advantage on saving throws against
 # effects that turn undead." A ghast's name near this ghoul on the map, or "".

@@ -2626,6 +2626,8 @@ func _target_fx(a := {}) -> Dictionary:
 		gap = clampi(gap, 1, maxi(1, (10 if str(a.get("notes", "")).contains("Reach") else 5) / maxi(1, int(net.grid_feet()))))
 	var r: Dictionary = load("res://core/attack_mode.gd").mode([], conds, gap, false, str(tg.get("name", "the target")))
 	var dis: Array = own + r.dis
+	if load("res://core/monsters.gd").blurred(tg, conds.map(func(c): return str(c.n))):
+		dis.append("%s is blurred" % str(tg.get("name", "the target")))
 	# An ally's Help on it (core/fight.gd help_for): advantage on my first attack on it.
 	var adv: Array = (r.adv as Array).duplicate()
 	var hf := _help_fx(net)

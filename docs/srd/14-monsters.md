@@ -28,10 +28,10 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | An opportunity attack is a single melee attack | p. 259 | | `ui/opp_card.gd` | checks_combat | right |
 | Ammunition: 2d4 thrown, 2d10 shots; 2024 what it needs | p. 259 | p. 255 | `core/ammo.gd`: off unless the DM counts; then 10, 20 or 40 | ammo | at the table |
 | Reactions, as printed | p. 259 | p. 257 | The words only (below) | | **missing** |
-| X/Day: spent, back on a long rest | p. 259 | p. 257 | Said on the row (`usage`); never counted, but for Legendary Resistance | | **missing** |
+| X/Day: spent, back on a long rest | p. 259 | p. 257 | `core/monsters.gd day_uses`, `ui/dm_card.gd _day_uses`: a chip each on its card with what's left ("Healing Touch 2/3"), its spells a day too; an attack with dice counts itself. Back with "New day", or when the DM moves the clock on for a long rest | monster_magic | **fixed** |
 | Recharge X–Y: a d6 at the start of its turn | p. 259 | p. 257 | `core/fight.gd turn_start`, for the DM only | dm_column | right |
 | Recharge, for an action with no damage dice | p. 259 | p. 257 | No row, so it's never spent and no d6 (2014 metallic breaths, Web 2024, Petrifying Breath) | | **missing** |
-| Recharge after a rest | p. 259 | p. 257 | Said on the row; not counted | | **missing** |
+| Recharge after a rest | p. 259 | p. 257 | The same chips; back with a short rest on the clock too (`core/monsters.gd rested`) | monster_magic | **fixed** |
 | Grapple on a hit: no check, its escape DC (else 10 + Athletics) | p. 259 |  | "Escape DC 12 (grappled)" under the roll, 2014's too where its words give one. The app doesn't put Grappled on | monsters_play | **partly** |
 | Escaping it, a player's action | p. 259 | p. 182 | No button (section 11 has it too) | | **missing** |
 | Legendary actions: how many; back at its turn's start; what each costs | p. 260 | p. 257 | `core/monsters.gd leg_left, leg_cost`, `core/table_net.gd "leg"` | dm_column | right |
@@ -73,21 +73,21 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Pack Tactics: the ally isn't Incapacitated | p. 393 | p. 302 | An ally on its feet, on its own side: not a friendly or indifferent NPC | monsters_play | **fixed** |
 | Charge (14 · 14 as a rider) | p. 373 | p. 346 | 2024: `charge_read`, dice and Prone by themselves. 2014: the words only | dm_column | **partly** |
 | Pounce (6), Trampling Charge (5 · 1): STR save or Prone, then a bonus attack | p. 383, 318 | p. 272 | 2014: the words only. 2024 centaur: its row, but no Prone, and half on a save | | **partly** |
-| Martial Advantage: 2d6 once a turn | p. 322 | | The words only | | **missing** |
-| Sneak Attack (spy, assassin) | p. 402 | | The words only | | **missing** |
-| Blood Frenzy; 2024 "(with Advantage if the target doesn't have all its Hit Points)" | p. 343 | p. 321, 356 | Nothing, with a hurt target (tried) | | **missing** |
+| Martial Advantage: 2d6 once a turn | p. 322 | | `ui/dm_card.gd trait_rider`: in the hit when an ally of its that can act is within 5 ft of the target, once a turn; a tap takes it off | monster_magic | **fixed** |
+| Sneak Attack (spy, assassin) | p. 402 | | The same: with advantage, or such an ally and no disadvantage | monster_magic | **fixed** |
+| Blood Frenzy; 2024 "(with Advantage if the target doesn't have all its Hit Points)" | p. 343 | p. 321, 356 | `ui/dm_card.gd adv_rules`: advantage at a target that has lost hit points | monster_magic | **fixed** |
 | Bloodied Fury (boars), Bloodied Frenzy (berserker) on attacks |  | p. 346, 263 | Advantage, and why | monsters_play | **fixed** |
-| Aura of Authority: it and allies, attacks and saves | | p. 299 | The words only | | **missing** |
-| Reckless (berserker, minotaur), both ways | p. 397, 333 | | The words only | | **missing** |
+| Aura of Authority: it and allies, attacks and saves | | p. 299 | `ui/dm_card.gd adv_rules`, `core/save_edge.gd authority_by`: within 10 ft of one that isn't Incapacitated | monster_magic | **fixed** |
+| Reckless (berserker, minotaur), both ways | p. 397, 333 | | A "Reckless" chip on its turn, till its next: advantage on its melee attacks, and on attacks against it | monster_magic | **fixed** |
 | Grappler, "with Advantage if Grappled by it" (mimic, ankheg, bugbears) | p. 333 | p. 309, 271 | Its own hold, both years | checks_combat, monsters_play | **fixed** |
 | 2024 mimic's bite, 2d8 on one it grapples |  | p. 309 | 2d8 on one it holds itself (or when nobody noted whose hold it is) | monsters_play | **fixed** |
-| Sunlight Sensitivity (7 · 5), Sunlight, Light Sensitivity | p. 324 | p. 302 | The words only; the DM's Disadvantage switch | | **missing** |
+| Sunlight Sensitivity (7 · 5), Sunlight, Light Sensitivity | p. 324 | p. 302 | A word above its attacks (`ui/dm_card.gd sun_word`): the app doesn't know where the sun shines, so it's the DM's Disadvantage switch | monster_magic | **partly** |
 | Surprise Attack, Ambusher, Assassinate | p. 266, 280, 396 | | `dmg_now`, `adv_rules` | surprise | right |
 | Magic Weapons (12): past nonmagical resistance | p. 269 | | `ui/dm_card.gd magic_hits` | | right, no check |
 | Angelic Weapons (3), Hellish Weapons: "weapon attacks are magical" | p. 262, 276 |  | `ui/dm_card.gd magic_hits` reads the words | monsters_play | **fixed** |
 | Brute, Heated Weapons, Angelic's 4d8: "included in the attack" | p. 266, 265 | | In the dice | monster_book | right |
-| Aversion to Fire: disadvantage after fire | p. 316 | p. 285 | The words only | | **missing** |
-| Blurred Form: attacks on it at disadvantage | | p. 308 | A player's roll isn't told | | **missing** |
+| Aversion to Fire: disadvantage after fire | p. 316 | p. 285 | `core/table_net.gd averse`: disadvantage till the end of its next turn, after fire damage | monster_magic | **fixed** |
+| Blurred Form: attacks on it at disadvantage | | p. 308 | `ui/sheet.gd _target_fx`: disadvantage, unless it's Incapacitated | monster_magic | **fixed** |
 | Steadfast, Dark Devotion, Brave (frightened) | p. 274 | | The saves, yes; Steadfast the words only | srd_kinds | **partly** |
 
 ## Traits when it's hit, or makes a save
@@ -104,10 +104,10 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Relentless (boars, wereboars): at 1 instead | p. 373 | | The words only; "Stays up at 1" by the DM | | **missing** |
 | Regeneration (7 · 4): hit points at its turn's start, not after acid or fire | p. 351 | p. 333 | Nothing at its turn's start, no reminder (tried) | | **missing** |
 | A troll dies only if it starts its turn at 0 and doesn't regenerate | p. 351 | p. 333 | At 0 it's down and its turns are skipped (`core/table_net.gd _down_ids`) | | **missing** |
-| Lightning, Fire, Acid Absorption: healed | p. 316 | p. 285 | No damage, and the DM's card says to heal it by as much (the players read only "immune to fire"); the healing is the DM's tap | monsters_play | **partly** |
+| Lightning, Fire, Acid Absorption: healed | p. 316 | p. 285 | `core/monsters.gd absorbed`: a hit gives it that much back by itself, the DM's other call too (the players read only "immune to fire"); the DM's own damage step as well | monsters_play, monster_magic | **fixed** |
 | Swarm: shares a space | p. 389 | p. 361 | `core/fight.gd` | walls | right |
 | Swarm: half its dice at half its hit points | p. 389 | p. 361 | Both years | layer, monsters_play | **fixed** |
-| Swarm: no healing, no temporary hit points | p. 389 | p. 361 | Not stopped | | **missing** |
+| Swarm: no healing, no temporary hit points | p. 389 | p. 361 | `core/monsters.gd no_heal`: a heal does nothing and the history says why. No monster can be given temporary hit points in the app. The DM's own + on its hit points still works | monster_magic | **fixed** |
 | Swarm: can't be grappled, prone and so on | p. 389 | p. 361 | Its condition immunities | srd_kinds | right |
 | Heated Body, Barbed Hide, Corrosive Form, Fire Form: hurts who hits it | p. 265, 274 | p. 262 | The words only | | **missing** |
 | Rust Metal, Corrode Metal | p. 343 | p. 265 | The words only | | **missing** |
@@ -130,7 +130,7 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Flyby (3 · 7), Agile (2): no opportunity attack | p. 385 | p. 286, 347 | No opportunity attack asked, no red stripes, unless a flier is Prone. (A druid as an owl is still asked) | monsters_play | **fixed** |
+| Flyby (3 · 7), Agile (2): no opportunity attack | p. 385 | p. 286, 347 | No opportunity attack asked, no red stripes, unless a flier is Prone; a druid in an owl's shape too (`ui/map_view.gd slips_by`) | monsters_play, monster_magic | **fixed** |
 | Nimble Escape (1 · 6), Cunning Action: Disengage or Hide as a bonus action | p. 315, 402 | p. 290 | The Disengage chip works and takes no action away; Hide isn't there | move | **partly** |
 | Aggressive, Rampage, 2024 Charge, Leap: a move as a bonus action | p. 339, 315 | p. 289 | Dash gives the feet; the words only | | **partly** |
 | Spider Climb, Web Walker, Ice Walk, Earth Glide, Standing Leap, Hold Breath, Amphibious, Water Breathing, Sure-Footed | p. 304 | p. 281 | The words only | | at the table |
@@ -141,8 +141,8 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack | p. 258 | p. 257 | The words only, no uses counted (section 10) | | **missing** |
-| Its concentration | p. 258 | p. 257 | Nothing (section 10, 11) | | **missing** |
+| Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack | p. 258 | p. 257 | Its spells a day are counted (above); 2014's slots, and the casting itself, are the words only | monster_magic | **partly** |
+| Its concentration | p. 258 | p. 257 | The DM says on what ("Concentrating ›" on its card); a hit rolls its CON save, and what it held ends with it (`core/table_net.gd conc_put`, `ui/hit_card.gd _conc`) | monster_magic | **fixed** |
 | Divine Eminence, Divine Aid | p. 401 | p. 278 | The words only | | **missing** |
 | Shapechanger, Shape-Shift (23 · 22) | p. 326 | p. 285 | A form is a block of its own; no way to change to it and keep the hit points. As a kind (Moonbeam, Polymorph): right | srd_kinds | **partly** |
 | Keen senses: advantage on Perception | p. 393 | | "Save or check ›" rolls one d20 | | **missing** |
@@ -158,6 +158,6 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 3. **At its turn's start:** Regeneration, a troll that isn't dead yet, Stench and the fire auras, Swallow's and a stirge's damage: a reminder each.
 4. **Reactions:** Parry offered on a hit; Heated Body and Barbed Hide for whoever hits it.
 5. **When it drops:** Death Burst; Relentless.
-6. More advantage: Blood Frenzy, Reckless, Sunlight Sensitivity, Aura of Authority, Aversion to Fire, Blurred Form.
-7. Martial Advantage and Sneak Attack dice. Uses a day counted. A shape changed with its hit points kept.
-8. A swarm can't be healed; Absorption heals by itself; a druid's own Flyby.
+6. A Recharge X–Y action with no damage dice (2014's metallic breaths, Web 2024): no row, so never spent and no d6.
+7. A shape changed with its hit points kept.
+8. 2014 spell slots, not counted. Sunlight is a word: the map doesn't know where the sun shines.

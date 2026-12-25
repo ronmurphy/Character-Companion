@@ -63,7 +63,7 @@ one by one are Duet's; here they are only examples.
 | Incapacitated or dead ends it | p. 102 | p. 179 | `core/play.gd set_condition`, `ui/sheet.gd _conc_ask` | unit, conc | right |
 | When it ends, what it did to others ends too | p. 102 | p. 179 | `core/table_net.gd _conc_watch` | conc | right |
 | The DM's DC 10 save for a wave or the like | p. 102 | | | | at the table |
-| A monster's concentration: all of the above | p. 102 | p. 179 | Nothing: no line, no save after a hit, its spells' conditions stay | | **missing** |
+| A monster's concentration: all of the above | p. 102 | p. 179 | The DM says on what, on its card; a hit rolls its CON save, and its spells' conditions end with it (`core/table_net.gd conc_put`, `core/monsters.gd conc_save`) | monster_magic | **fixed** |
 
 ## Targets and areas
 
@@ -101,14 +101,13 @@ one by one are Duet's; here they are only examples.
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Their spells, slots, uses a day | p. 100 | p. 104 | The stat block's words; only a teleport is played (`core/in_app.gd`) | | **missing** |
+| Their spells, slots, uses a day | p. 100 | p. 104 | Uses a day are counted, a chip each on its card (`core/monsters.gd day_uses`); 2014's slots aren't, and only a teleport is played (`core/in_app.gd`) | monster_magic | **partly** |
 
 ## What's left, the ones a table meets most often first
 
-1. **A monster's concentration**: no line, no save after a hit, and its spells' conditions stay when it ends.
-2. **Monsters' spells**, their slots and uses a day: only the stat block's words, and a teleport.
-3. **A casting of a minute or more, and a ritual, in a fight**: they work at one tap, no action each turn, the slot at
+1. **Monsters' spells**: casting them, and 2014's slots: only the stat block's words, and a teleport.
+2. **A casting of a minute or more, and a ritual, in a fight**: they work at one tap, no action each turn, the slot at
    once. A picture first.
-4. A point picked out of sight behind a wall (2014: it lands on the near side).
-5. An Emanation (2024) is measured from the caster's middle. Only an imported spell is placed that way.
-6. 2024 Heroes' Feast has "2d10 poison" as its damage in the data: to look at with the spells.
+3. A point picked out of sight behind a wall (2014: it lands on the near side).
+4. An Emanation (2024) is measured from the caster's middle. Only an imported spell is placed that way.
+5. 2024 Heroes' Feast has "2d10 poison" as its damage in the data: to look at with the spells.

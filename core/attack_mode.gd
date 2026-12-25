@@ -16,10 +16,13 @@ extends RefCounted
 
 # The attacker's own conditions that give it disadvantage.
 const ATT_DIS := {"Blinded": "it can't see", "Frightened": "it's frightened (while it can see what scares it)",
-	"Poisoned": "it's poisoned", "Prone": "it's prone", "Restrained": "it's restrained"}
+	"Aversion To Fire": "it took fire damage (Aversion to Fire)", "Poisoned": "it's poisoned", "Prone": "it's prone", "Restrained": "it's restrained"}
 # The target's conditions that give attacks against it advantage (Prone is by distance, below).
 const TGT_ADV := {"Blinded": "%s can't see", "Paralyzed": "%s is paralyzed", "Petrified": "%s is petrified",
-	"Restrained": "%s is restrained", "Stunned": "%s is stunned", "Unconscious": "%s is unconscious"}
+	"Restrained": "%s is restrained", "Stunned": "%s is stunned", "Reckless": "%s attacks recklessly", "Unconscious": "%s is unconscious"}
+
+# These end what Dodge does: Incapacitated, or a Speed of 0.
+const STILL := ["Incapacitated", "Stunned", "Paralyzed", "Petrified", "Unconscious", "Grappled", "Restrained"]
 
 static func names(conds: Array) -> Array:
 	var out := []
@@ -55,8 +58,8 @@ static func mode(att: Array, tgt: Array, gap: int, ranged: bool, who := "the tar
 			dis.append("%s is prone, more than 5 ft. away" % who)
 	if "Invisible" in t:
 		dis.append("%s is invisible" % who)
-	# Dodge: "if you can see the attacker" (both years).
-	if "Dodging" in t and not ("Invisible" in a or "Blinded" in t):
+	# Dodge: "if you can see the attacker", and lost while Incapacitated or at Speed 0 (both years).
+	if "Dodging" in t and not ("Invisible" in a or "Blinded" in t) and not t.any(func(n): return n in STILL):
 		dis.append("%s is dodging" % who)
 	for why in ex.get("adv_more", []):
 		adv.append(str(why))

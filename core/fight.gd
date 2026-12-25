@@ -644,6 +644,10 @@ static func back(f: Dictionary, skip: Array = [], dry := false) -> bool:
 # A turn starts: their Help is over, and the Sap and Slow of their hits. over: what wore off with it, as next's expired.
 static func _begins(f: Dictionary, id: String, over := []) -> void:
 	help_end(f, id)
+	# A monster's Dodge, and 2014's Reckless: "until the start of its next turn" (a player's come from their sheet).
+	var me := entry(f, id)
+	if not me.is_empty() and str(me.get("dev", "")) == "":
+		me.conds = (me.conds as Array).filter(func(c): return not str(c.n) in ["Dodging", "Reckless"])
 	_mast_drop(f, func(e, m): return (str(m.get("by", "")) == id and (str(m.get("p", "")) in ["Sap", "Slow", "Hamstring", "Stagger", "Sunder"] and str(m.get("till", "")) == "" or str(m.get("till", "")) == "start")) \
 		or (str(e.get("id", "")) == id and str(m.get("till", "")) == "its"), over)
 

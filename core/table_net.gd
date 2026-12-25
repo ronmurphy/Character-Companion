@@ -480,6 +480,12 @@ func _heal_tok_in(g: Dictionary) -> void:
 	if n > 0 and int(g.get("most", 0)) > n and in_fight() and not Fight._cond_of(Fight.entry(fight, str(g.get("tok", ""))), "Beacon of Hope").is_empty():
 		n = clampi(int(g.most), n, 999)
 		log_put({"id": str(g.get("id", "")), "k": "heal", "n": n, "text": "Beacon of Hope: the most it can give"})
+	# A swarm can't: the healer reads why in the history.
+	var tk := table_token(str(g.get("tok", "")))
+	var no: String = load("res://core/monsters.gd").no_heal(load("res://core/monsters.gd").of(tk)) if n > 0 and not tk.is_empty() else ""
+	if no != "":
+		log_put({"id": str(g.get("id", "")), "k": "heal", "got": 0, "no": no})
+		return
 	var cold: Array = Fight.mast_by(Fight.entry(fight, str(g.get("tok", ""))), "NoHeal") if n > 0 and in_fight() else []
 	if cold.size():
 		n = 0
@@ -1186,6 +1192,10 @@ func _rested_in(m: Dictionary) -> void:
 func rest_time(long: bool) -> void:
 	dismiss()
 	clock_op({"op": "add", "s": Clock.REST if long else 3600})
+	# The monsters on the map rested as long: what they do so many times a day is back.
+	var toks := table_tokens()
+	if not in_fight() and toks.map(func(tk): return tk is Dictionary and load("res://core/monsters.gd").rested(tk, long)).has(true):
+		_tokens_put(toks)
 
 # The DM's "Offer everyone a long rest" (ui/clock_card.gd).
 func offer_rest(long: bool) -> void:
@@ -1485,6 +1495,7 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 		var now := Time.get_unix_time_from_system()
 		var M = load("res://core/monsters.gd")
 		var fort := {}
+		var bare := log_id == "" and n > 0 and why != "Undo"
 		if log_id == "" and n > 0 and M.fort_rolls(M.of(tk), was, n, type, false):
 			var kept: Array = load("res://core/save_edge.gd").staggered_d20(self, id, randi_range(1, 20))
 			var got: Dictionary = M.fort_save(M.of(tk), n, int(kept[0]))
@@ -1503,7 +1514,7 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 				log_id = str(e.id)
 			log_put(e)
 		else:
-			log_put({"k": "fight", "text": "%s gets %d HP back (%s)" % [str(tk.get("name", "")), int(tk.hp) - was, why], "hp": int(tk.hp), "hp_max": mx, "at": now})
+			log_put({"k": "fight", "text": "%s gets %d HP back (%s)" % [str(tk.get("name", "")), int(tk.hp) - was, why], "hp": int(tk.hp), "hp_max": mx, "at": now}.merged({"dm_only": true} if secret else {}))
 		if was > 0 and int(tk.hp) == 0 and monster:
 			drop_aims(toks, tk)
 			log_put({"id": (log_id + ":down") if log_id != "" else "", "k": "down", "who": str(tk.get("name", "")), "art": str(tk.get("art", "")), "undone": false, "at": now}.merged({"dm_only": true} if secret else {"tid": id}).merged({"friend": true} if _friend(tk) else {}))
@@ -1517,12 +1528,32 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 		elif role == "guest":
 			dm_tokens(shared_file, toks)
 		map_changed.emit()
+		if bare:
+			conc_hurt(id, n)
+			if averse_to(M.of(tk), type):
+				averse(id, true)
 		return {"name": str(tk.get("name", "")), "art": str(tk.get("art", "")), "was": was, "hp": int(tk.hp), "hp_max": mx, "fort": str(fort.get("fort", ""))}
 	return {}
 
 # An NPC the DM made friendly: no "hostile creature", no "enemy" (Dark One's Blessing).
 func _friend(tk: Dictionary) -> bool:
-	return str(tk.get("npc", "")) != "" and str(load("res://core/map_prep.gd").npc(host_rec(), str(tk.npc)).get("mood", "")) == "friendly"
+	return mood_of(tk) == "friendly"
+
+# A monster is hostile, an NPC as the DM made them.
+func mood_of(tk: Dictionary) -> String:
+	return str(load("res://core/map_prep.gd").npc(host_rec(), str(tk.npc)).get("mood", "hostile")) if str(tk.get("npc", "")) != "" else "hostile"
+
+# A flesh golem's Aversion to Fire (both years): "If the golem takes fire damage, it has disadvantage on attack rolls
+# and ability checks until the end of its next turn." On its fight entry, for the DM (core/attack_mode.gd reads it).
+const AVERSE := "Aversion to Fire"
+
+func averse(id: String, on: bool, uid := "") -> void:
+	if in_fight() and not Fight.entry(fight, id).is_empty():
+		fight_op({"op": "cond", "id": id, "n": AVERSE, "on": on, "left": (2 if str(fight.get("cur", "")) == id else 1) if on else -1, "secret": true, "uid": uid})
+
+# (2014 calls it "Aversion of Fire".)
+static func averse_to(st: Dictionary, type: String) -> bool:
+	return type.to_lower().contains("fire") and ["Aversion of Fire", AVERSE].any(func(n): return load("res://core/monsters.gd").has_trait(st, n))
 
 # The DM sets a monster's own counts on the table's map (lr: Legendary Resistance used today; lair:
 # in its lair), for every device. 0 and false are kept as such here, so a guest DM's change is sent.
@@ -1535,13 +1566,16 @@ func token_put(id: String, fields: Dictionary) -> void:
 			for k in fields:
 				if k in ["lr", "lair", "body", "hp_max"]:
 					tk[k] = fields[k]
-			if role == "host":
-				_saved()
-				_send_tokens()
-			elif role == "guest":
-				dm_tokens(shared_file, toks)
-			map_changed.emit()
+			_tokens_put(toks)
 			return
+
+func _tokens_put(toks: Array) -> void:
+	if role == "host":
+		_saved()
+		_send_tokens()
+	elif role == "guest":
+		dm_tokens(shared_file, toks)
+	map_changed.emit()
 
 # ---------- dead enemies (core/bodies.gd): the DM's device says when a skull becomes a loot bag ----------
 
@@ -1751,6 +1785,84 @@ func _drag_watch() -> void:
 		if m.has_method("drag_flash") and m.is_visible_in_tree():
 			m.drag_flash(all)
 
+# ---------- a monster's concentration (both years; the DM says on what: ui/turn_ui.gd conc_pop) ----------
+
+var _mconc_at := 0
+var _mconc_off := {}  # a monster → {spell, key: the turn it ended on, down: by dropping, or being Incapacitated}
+var _mconc_ask := {}  # a save the DM called for it: the hit's id → {id, spell, conds}
+
+func conc_of(id: String) -> String:
+	return str(Fight.entry(fight, id).get("mconc", "")) if in_fight() else ""
+
+func conc_put(id: String, spell: String, down := false) -> void:
+	var was := conc_of(id)
+	if not is_dm() or was == spell:
+		return
+	var off: Dictionary = _mconc_off.get(id, {})
+	_mconc_off.erase(id)
+	if was != "":
+		_mconc_off[id] = {"spell": was, "key": _turn_key(), "down": down}
+	# The same one again on the turn it ended: a tap or a hit taken back, so what it held is held again.
+	fight_op({"op": "conc", "id": id, "spell": spell, "again": spell != "" and str(off.get("spell", "")) == spell and str(off.get("key", "")) == _turn_key()})
+
+# Damage with no card of its own (the DM's −, a reaction): its save, rolled here, and what came of it.
+func conc_hurt(id: String, n: int) -> void:
+	var spell := conc_of(id)
+	var tk := table_token(id)
+	if spell == "" or n <= 0 or not is_dm() or int(tk.get("hp", 1)) <= 0:
+		return  # (dropped: _mconc_tick)
+	var M = load("res://core/monsters.gd")
+	var d: Array = load("res://core/save_edge.gd").staggered_d20(self, id, randi_range(1, 20))
+	var got: Dictionary = M.conc_save(M.of(tk), n, int(d[0]), str(tk.get("ed", M.table_year())))
+	var said: String = M.conc_said(spell, got, got.up, str(d[1]))
+	_fight_log("%s: %s" % [str(tk.get("name", "")), said], true)
+	say("mconc", "%s: %s" % [str(tk.get("name", "")), said], 7.0)
+	if not got.up:
+		conc_put(id, "")
+
+# The DM called for a save against what it holds (ui/save_call.gd): the ones who fail are held by it.
+func conc_asked(hits: Array, id: String, conds: Array) -> void:
+	for i in hits.size():
+		var p := id_of_dev(str(log_entry(str(hits[i])).get("to_dev", "")))
+		var had: Array = Fight.entry(fight, p).get("conds", []).map(func(c): return str(c.n))
+		var mine := conds.filter(func(n): return not (n in had) and n != "Prone")
+		if p != "" and mine.size() and conc_of(id) != "":
+			_mconc_ask[str(hits[i])] = {"id": id, "spell": conc_of(id), "conds": mine, "to": p}
+
+func id_of_dev(dev: String) -> String:
+	return Reminders.id_of_dev(self, dev)
+
+# It ends when the monster drops, is Incapacitated or leaves; and goes on when that was undone on the same turn.
+func _mconc_tick(now: int) -> void:
+	if now - _mconc_at <= 500 or not is_dm() or not in_fight():
+		return
+	_mconc_at = now
+	for e in fight.get("list", []).duplicate():
+		var id := str(e.get("id", ""))
+		var off: Dictionary = _mconc_off.get(id, {})
+		if str(e.get("dev", "")) != "" or (str(e.get("mconc", "")) == "" and not off.get("down", false)):
+			continue
+		var tk := table_token(id)
+		var gone: bool = tk.is_empty() or (tk.has("hp") and int(tk.hp) <= 0) or (e.get("conds", []) as Array).any(func(c): return str(c.n) in load("res://core/play.gd").INCAPACITATING)
+		if gone and str(e.get("mconc", "")) != "":
+			conc_put(id, "", true)
+		elif not gone and str(e.get("mconc", "")) == "" and str(off.key) == _turn_key():
+			conc_put(id, str(off.spell))
+	for hid in _mconc_ask.keys():
+		var q: Dictionary = _mconc_ask[hid]
+		var l := log_entry(hid)
+		if not l.has("saved") and not l.is_empty() and l.get("undone", false) != true:
+			continue  # their save isn't in yet
+		var pe: Dictionary = Fight.entry(fight, str(q.to))
+		q.conds = (q.conds as Array).filter(func(n):
+			var c: Dictionary = Fight._cond_of(pe, n)
+			if not c.is_empty() and conc_of(str(q.id)) == str(q.spell):
+				fight_op({"op": "cond", "id": str(q.to), "n": n, "on": true, "left": int(c.get("left", -1)), "by": "m:" + str(q.id), "spell": str(q.spell), "who": str(q.id)})
+			return c.is_empty())
+		q["n"] = int(q.get("n", 0)) + 1
+		if l.get("saved", true) != false or (q.conds as Array).is_empty() or int(q.n) > 20:  # (their sheet's word is a moment behind their save)
+			_mconc_ask.erase(hid)
+
 # n of a hit's damage taken back off a creature: asleep again when none is left of any.
 func _asleep_again(id: String, n: int, key: String) -> void:
 	var w: Dictionary = _woken.get(id, {})
@@ -1774,6 +1886,8 @@ func _still_on(w: Dictionary) -> Array:
 			left -= maxi(0, int(fight.get("round", 0)) - int(w.round))
 			if left <= 0:
 				continue
+		if str(c.by).begins_with("m:") and conc_of(str(c.by).substr(2)) != str(c.spell):
+			continue  # a monster's, and it has stopped
 		var sh: Dictionary = sheet_for(str(c.by)) if not str(c.spell) in ["", Channel.TURN] else {}  # (turning isn't concentrated on)
 		if sh.is_empty() or load("res://core/play.gd").concentration(sh) == str(c.spell):
 			out.append((c as Dictionary).merged({"left": left}, true))
@@ -5325,7 +5439,7 @@ func fight_op(op: Dictionary, tokens: Array = []) -> void:
 
 # A player's roll, their sheet's conditions, a condition, a spell ending, the DM's Out of the fight:
 # to a waiting fight when it has them (it's swapped in while the op runs, quietly).
-const HELD_OPS := ["init", "sheet_conds", "cond", "remove", "spell_end", "spell_again", "mastery", "mastery_used"]
+const HELD_OPS := ["init", "sheet_conds", "cond", "conc", "remove", "spell_end", "spell_again", "mastery", "mastery_used"]
 const SPELL_OPS := ["spell_end", "spell_again"]  # every fight's
 var _held_quiet := false
 var _spell_off := {}  # what a player's spell held when it ended, for "spell_again": "device|spell|fight" → [{id, n, left, wake, by}]
@@ -5797,6 +5911,22 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				if str(x.get("dev", "")) != "":
 					_route(str(x.dev), {"t": "fight_cond", "n": str(h.n), "on": true})
 				_fight_log("%s: %s on again (%s goes on)." % [line_name(x, h.get("sec", false) == true), str(h.n), sp_a], h.get("sec", false) == true)
+		"conc":
+			# What a monster concentrates on, the DM's word ("" nothing): what the last one held ends with it, as a
+			# player's does. Held by "m:" + its id. again: the same one goes on after all.
+			var on_now := str(op.get("spell", "")).left(60)
+			var on_was := str(e.get("mconc", ""))
+			if not dm_ok or e.is_empty() or str(e.get("dev", "")) != "" or on_now == on_was:
+				return
+			if on_was != "":
+				_fight_apply_one("m:" + id, {"op": "spell_end", "spell": on_was})
+			if on_now == "":
+				e.erase("mconc")
+			else:
+				e["mconc"] = on_now
+				if op.get("again", false) == true:
+					_fight_apply_one("m:" + id, {"op": "spell_again", "spell": on_now})
+			_fight_log("%s: %s." % [str(e.get("name", "?")), ("concentrating on " + on_now) if on_now != "" else "no longer concentrating on " + on_was], true)
 		"order":
 			if not dm_ok:
 				return
@@ -8432,6 +8562,15 @@ func _dm_tokens(list: Array, gone: Array, order: Array = []) -> void:
 				tk["lr"] = clampi(int(x.lr), 0, 9)
 			else:
 				tk.erase("lr")
+		# What it did today of what it can do so many times (core/monsters.gd day_uses); {} clears it.
+		if x.has("day"):
+			var day := {}
+			for nm in (x.day as Dictionary).keys().slice(0, 40) if x.day is Dictionary else []:
+				if int(x.day[nm]) > 0:
+					day[str(nm).left(60)] = clampi(int(x.day[nm]), 1, 20)
+			tk["day"] = day
+			if day.is_empty():
+				tk.erase("day")
 		if x.has("hide"):  # the DM hides it from the players by hand (ui/map_eye.gd)
 			if x.hide == true:
 				tk["hide"] = true
@@ -9692,6 +9831,7 @@ func _process(_d: float) -> void:
 		if now0 - _clock_at > 2000:
 			_clock_tick()
 		_grapple_tick(now0)
+		_mconc_tick(now0)
 	var ping := now0 - _ping_at > PING_MS
 	if ping:
 		_ping_at = now0

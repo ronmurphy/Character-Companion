@@ -40,7 +40,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 | Dash, Disengage | p. 93 | p. 15 | `ui/turn_ui.gd` | move | right |
 | Dodge: attacks have disadvantage if you can see the attacker | p. 93 | glossary | `core/attack_mode.gd`: not against an attacker the dodger can't see (Invisible, or the dodger Blinded) | checks_combat | **fixed** |
 | Dodge: DEX saves; lost when Incapacitated or at speed 0 | p. 93 | glossary | `core/save_edge.gd`, `core/table_net.gd save_more` | unit, checks_combat | right |
-| Dodge, for a monster | p. 93 | glossary | No button on its card | | **missing** |
+| Dodge, for a monster | p. 93 | glossary | A "Dodge" chip on its turn (`ui/dm_card.gd _stance`), till its next; lost while Incapacitated or at Speed 0 | monster_magic | **fixed** |
 | Help | p. 93 | glossary | `core/fight.gd help_add` | help | right |
 | Ready: a trigger, then the reaction; a held spell needs concentration | p. 93 | glossary | Ready › asks what: an attack, a spell, a move, another action. A spell is cast as it's readied: its slot and the concentration go then (`ui/sheet.gd ready_spell`, `core/play.gd held_spell`), and it goes off with the reaction. A move, up to the Speed, round walls and past opportunity attacks (`core/table_net.gd ready_walk`) | turn_ways, spellcasting, turn_lock | **fixed** |
 | Hide, unseen attackers and targets | p. 94 | p. 14 | Invisible and Blinded count, and hidden (`core/hide.gd`: 2014's by passive Perception, 2024's as Invisible); darkness doesn't | unit, hide | **partly** |
@@ -51,7 +51,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 |---|---|---|---|---|---|
 | Natural 20 hits and is critical, natural 1 misses | p. 94 | p. 16 | `core/attack_mode.gd` | unit | right |
 | Long range: disadvantage; past it, no attack | p. 95 | p. 15 | `core/attack_mode.gd`, `ui/dm_card.gd adv_rules` | unit | right |
-| A monster's single range ("range 120 ft."): no attack past it | p. 95 | p. 15 | No word on it: only "a/b" ranges are read | | **missing** |
+| A monster's single range ("range 120 ft."): no attack past it | p. 95 | p. 15 | A word on the attack's row when the target is past it (`ui/dm_card.gd adv_rules`); Roll still works, the DM decides | monster_magic | **fixed** |
 | Ranged with an enemy within 5 ft that sees you and isn't Incapacitated: disadvantage | p. 95 | p. 15 | `ui/dm_card.gd adv_rules`, `ui/sheet.gd _target_fx`: not one that is Stunned, Blinded or otherwise can't see or act | checks_combat | **fixed** |
 | Opportunity attacks: what sets one off (leaving reach, seen, not Disengage, teleport or forced) | p. 95 | p. 15 | `ui/map_view.gd` | move | right |
 | A monster's opportunity attack: advantage, cover, effects | p. 95 | p. 15 | `ui/opp_card.gd`: worked out from the monster's own token | checks_combat | **fixed** |
@@ -90,7 +90,5 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 1. **Moving through others**, both ways, and difficult terrain (another creature's space is some). Pictures first.
 2. **Darkness** in attacks: who can't see whom by the map's light.
 3. A player knocked out by a monster (they drop to 0, and the DM makes them stable).
-4. A Dodge button for monsters.
-5. A monster's single range ("range 120 ft."): no word when the target is past it.
-6. A player's tie in initiative counts as Dexterity 10; the DM can move entries.
-7. A flyer knocked Prone falls; mounts other than a steed; underwater; squeezing (2014).
+4. A player's tie in initiative counts as Dexterity 10; the DM can move entries.
+5. A flyer knocked Prone falls; mounts other than a steed; underwater; squeezing (2014).

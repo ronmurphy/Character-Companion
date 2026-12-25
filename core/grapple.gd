@@ -60,8 +60,8 @@ static func monster_side(st: Dictionary, e: Dictionary, conds: Array = [], stagg
 			if pick.is_empty() or int(x.bonus) + 5 * int(x.mode) + 99 * int(x.sure) > int(pick.bonus) + 5 * int(pick.mode) + 99 * int(pick.sure):
 				pick = x
 		return pick
-	var bad: Array = SaveEdge.AttackMode.names(conds).filter(func(c): return c in ["Poisoned", "Frightened"]).map(func(c): return str(c).to_lower())
 	var Checks = load("res://core/checks.gd")
+	var bad: Array = Checks.monster_bad(conds)
 	var a: int = Checks.monster_bonus(st, {"skill": "athletics", "ability": "str"})
 	var c: int = Checks.monster_bonus(st, {"skill": "acrobatics", "ability": "dex"})
 	return {"ab": "Athletics" if a >= c else "Acrobatics", "bonus": maxi(a, c), "mode": -1 if bad.size() else 0, "adv": [], "dis": bad, "sure": 0, "why": ""}

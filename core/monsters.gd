@@ -245,6 +245,13 @@ static func token_size(tk: Dictionary) -> String:
 		return art[art.length() - 1].to_upper()
 	return str(of(tk).get("size", "Medium"))
 
+static func has_trait(st: Dictionary, n: String) -> bool:
+	return st.get("traits") is Array and (st.traits as Array).any(func(x): return x is Dictionary and str(x.get("name", "")) == n)
+
+# 2024's steam mephit, Blurred Form: attack rolls against it have Disadvantage, unless it's Incapacitated. conds: names.
+static func blurred(tk: Dictionary, conds: Array) -> bool:
+	return has_trait(of(tk), "Blurred Form") and not conds.any(func(c): return str(c) in load("res://core/play.gd").INCAPACITATING)
+
 # How many legendary actions it gets between its turns: [3] or [3, 4] (4 in its lair). The 2024
 # data carries it (SRD 5.2: every one says 3, "4 in Lair" for those with a lair); the 2014 SRD's
 # all take 3 (their lair actions are separate). A DM's own block may say "leg_uses": [2].
@@ -357,6 +364,49 @@ static func lr_left(st: Dictionary, used: int, lair: bool) -> Array:
 	var of_ := int(u[1]) if lair and u.size() > 1 else int(u[0])
 	return [maxi(0, of_ - used), of_]
 
+# What it can do a number of times a day, or once till it rests: [{name, n, rest}]. Its "usage" or its name
+# says so ("3/day", "recharge after rest"), and its spells' words ("1/day each: darkness, faerie fire").
+# Used: the token's "day", {name: times}. Legendary Resistance has a count of its own (lr_per_day).
+static func day_uses(st: Dictionary) -> Array:
+	var out := []
+	var put := func(nm: String, n: int, rest: bool) -> void:
+		if nm != "" and n > 0 and not out.any(func(x): return x.name == _title(nm)):
+			out.append({"name": _title(nm).left(60), "n": n, "rest": rest})
+	var a_day := RegEx.create_from_string("(?i)(\\d+)\\s*/\\s*day")
+	var spells := RegEx.create_from_string("(?i)(\\d+)/day(?: each)?: ([^\\n]+?)(?=\\.? \\d+/day|\\.? at will:|\\.?\\s*(?:\\n|$))")
+	for part in ["traits", "actions", "bonus", "reactions"]:
+		for a in st.get(part, []) if st.get(part) is Array else []:
+			if not (a is Dictionary) or str(a.get("name", "")).to_lower().begins_with("legendary resistance"):
+				continue
+			var said := (str(a.get("usage", "")) + " " + str(a.get("name", ""))).to_lower()
+			var nm := str(a.get("name", "")).get_slice(" (", 0).strip_edges()
+			var m := a_day.search(said)
+			if m != null:
+				put.call(nm, int(m.get_string(1)), false)
+			elif said.contains("recharge") and said.contains(" rest"):
+				put.call(nm, 1, true)
+			if nm.to_lower().contains("spellcasting"):
+				for sm in spells.search_all(str(a.get("desc", ""))):
+					for sp in RegEx.create_from_string("\\s*\\([^)]*\\)").sub(sm.get_string(2), "", true).split(","):
+						put.call(sp.strip_edges().trim_suffix("."), int(sm.get_string(1)), false)
+	return out
+
+# The token after a rest: a long one brings back everything it does a number of times a day, a short one what
+# "recharges after a short or long rest". True when something came back.
+static func rested(tk: Dictionary, long: bool) -> bool:
+	var had := JSON.stringify([tk.get("day", {}), tk.get("lr", 0)])
+	if long:
+		for k in [["lr", 0], ["day", {}]]:  # (kept as such, not erased: a guest DM's change is sent)
+			if tk.has(k[0]):
+				tk[k[0]] = k[1]
+	elif tk.get("day") is Dictionary:
+		var day: Dictionary = tk.day.duplicate()  # (a new one: a guest DM sends what differs)
+		for x in day_uses(of(tk)):
+			if x.rest:
+				day.erase(x.name)
+		tk["day"] = day
+	return JSON.stringify([tk.get("day", {}), tk.get("lr", 0)]) != had
+
 # A monster's saving throw bonus for an ability ("dex"): its stat block's "saves" ("DEX +5, WIS +3")
 # when it lists that one, else the ability's modifier.
 static func save_bonus(st: Dictionary, ab: String) -> int:
@@ -384,6 +434,41 @@ static func fort_rolls(st: Dictionary, hp: int, dmg: int, type: String, crit: bo
 static func fort_save(st: Dictionary, dmg: int, d: int) -> Dictionary:
 	var b := save_bonus(st, "con")
 	return {"up": d + b >= 5 + dmg, "dc": 5 + dmg, "tot": d + b, "dice": "d20 (%d) %s %d = %d" % [d, "+" if b >= 0 else "−", absi(b), d + b]}
+
+# What it can concentrate on: the concentration spells its Spellcasting names (that year's), and an action of its
+# own that says so (an imp's Invisibility, "as if concentrating on a spell"; 2024's Luring Song). Not one it
+# keeps up without (2024's Shapechange, "no Concentration … required to maintain the spell").
+static func conc_spells(st: Dictionary, year: String) -> Array:
+	var out := []
+	var spells: Dictionary = load("res://core/srd_spells.gd").data().get(year, {})
+	for sec in ["traits", "actions", "bonus", "reactions"]:
+		for x in st.get(sec, []) if st.get(sec) is Array else []:
+			if not (x is Dictionary):
+				continue
+			var d := str(x.get("desc", "")).replace("’", "'").to_lower()
+			if str(x.get("name", "")).to_lower().contains("spellcasting"):
+				d = RegEx.create_from_string("[\\w' ]+\\([^)]*no concentration[^)]*\\)|\\([^)]*\\)").sub(d, "", true)
+				for w in RegEx.create_from_string("[,:.\n]").sub(d, "|", true).split("|"):
+					var n := w.lstrip(" -*").rstrip(" *")
+					if spells.has(n) and spells[n].get("concentration", false) == true:
+						out.append(_title(n))
+			elif RegEx.create_from_string("concentrating on a spell|maintains concentration|until [^.]{0,60}concentration (on it )?ends").search(d) != null:
+				out.append(str(x.get("name", "")))
+	out.sort()
+	return out
+
+# "hold person" as the sheets write it: "Hold Person", "Protection from Evil and Good".
+static func _title(n: String) -> String:
+	return " ".join(Array(n.split(" ")).map(func(w): return w if w in ["of", "and", "from", "the", "without"] else w.left(1).to_upper() + w.substr(1)))
+
+# Its Constitution save to keep concentrating, d on its d20: "DC 10 or half the damage, whichever is higher", 2024's
+# no more than 30. {up, dc, tot, dice}, as fort_save.
+static func conc_save(st: Dictionary, dmg: int, d: int, year: String) -> Dictionary:
+	var dc := maxi(10, dmg / 2)
+	return fort_save(st, (mini(dc, 30) if year == "2024" else dc) - 5, d)
+
+static func conc_said(spell: String, got: Dictionary, up: bool, why := "") -> String:
+	return "Concentration on %s: CON save %d%s vs DC %d: %s" % [spell, int(got.tot), (", " + why) if why != "" else "", int(got.dc), "it holds" if up else "it ends"]
 
 # A token's stat block as it is in the fight: `of`, and `stone` (the table's year) while it's Petrified.
 static func now(net, tk: Dictionary) -> Dictionary:
@@ -440,13 +525,13 @@ static func after_defences(st: Dictionary, n: int, type: String) -> Array:
 	return [n, ""]
 
 # A golem's Fire, Acid or Lightning Absorption: it "regains a number of hit points equal to the damage dealt".
-# The DM's words for it ("" for none), never the players'. types: "fire", "piercing and fire".
-static func absorbs(st: Dictionary, types: String) -> String:
-	for x in st.get("traits", []):
-		var n := str(x.get("name", "")) if x is Dictionary else ""
-		if n.ends_with(" Absorption") and n.get_slice(" ", 0).to_lower() in types.to_lower().split(" and "):
-			return "%s: heal it by the %s damage instead" % [n, n.get_slice(" ", 0).to_lower()]
-	return ""
+# How many of n damage of a type it gets back so, 0 without it. The DM's to see, never the players'.
+static func absorbed(st: Dictionary, n: int, type: String) -> int:
+	return maxi(0, n) if type != "" and has_trait(st, "%s Absorption" % type.strip_edges().capitalize()) else 0
+
+# A swarm "can't regain hit points or gain temporary hit points" (both years): "" or why, for a heal.
+static func no_heal(st: Dictionary) -> String:
+	return "a swarm can't regain hit points" if has_trait(st, "Swarm") else ""
 
 # A defence whose words hang on the weapon, for its bludgeoning, piercing and slashing.
 static func _by_weapon(said: String) -> bool:
