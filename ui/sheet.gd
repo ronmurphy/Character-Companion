@@ -33,6 +33,7 @@ const MapPhoto := preload("res://ui/map_photo.gd")
 const MapCore := preload("res://core/map_photo.gd")
 const MapView := preload("res://ui/map_view.gd")
 const Area := preload("res://core/area.gd")
+const Breath := preload("res://core/breath.gd")
 const AreaPlace := preload("res://ui/area_place.gd")
 const MapStill := preload("res://ui/map_still.gd")
 const TableButton := preload("res://ui/table_button.gd")
@@ -1905,6 +1906,11 @@ func _hands_chip(fn := "lay_hands", nm := "HandsUse", word := "Use ›", what :=
 # The way into ui/slots_back.gd by a counter or a feature (core/slots_back.gd): Arcane or Natural Recovery with a
 # spent slot to get back, a sorcerer's points, a 2024 druid's Wild Shape with something to trade. null for others.
 func _slots_chip(name: String, key := "") -> Control:
+	if Breath.is_name(name) and not Breath.of(ch, s).is_empty():
+		var bb := K.P(t.roll_btn, K.L("Use ›", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 5, 12, 5])
+		bb.name = "BreathUse"
+		K.on_tap(bb, breathe)
+		return bb
 	if SlotsBack.RECOVER.has(name):
 		if SlotsBack.recovery(ch, name).is_empty():
 			return null
@@ -2085,6 +2091,8 @@ func _sacred_tag(a: Dictionary) -> Control:
 # pick first. The attack is rolled by then, so a closed question is the weapon's own type, not "no attack".
 func _sacred_hit(a: Dictionary) -> Dictionary:
 	var own := _dmg_type(a)
+	if a.get("pact", false) == true and _rules() == "2024" and own != "":
+		return await _pact_hit(a, own)
 	if not a.has("sacred") or _rules() != "2024" or own in ["", "radiant"]:
 		return a
 	var st := Play._state(ch)
@@ -2093,6 +2101,17 @@ func _sacred_hit(a: Dictionary) -> Dictionary:
 		st["sacredLast"] = typ
 		_changed_quiet()
 	return a.merged({"damage": "%s Radiant" % str(a.damage).get_slice(" ", 0)}, true) if typ == "radiant" else a
+
+# A 2024 warlock's pact weapon: "you can cause the weapon to deal Necrotic, Psychic, or Radiant damage or its normal
+# damage type", asked as Sacred Weapon's is.
+func _pact_hit(a: Dictionary, own: String) -> Dictionary:
+	var st := Play._state(ch)
+	var typ := await _ask_type(str(a.name), [own] + ["necrotic", "psychic", "radiant"].filter(func(x): return x != own), str(st.get("pactLast", "")), {}, "which damage, if it hits?",
+		"Pact of the Blade: one of these, or the weapon's own. Close this for its own.")
+	if typ != "":
+		st["pactLast"] = typ
+		_changed_quiet()
+	return a if typ in ["", own] else a.merged({"damage": "%s %s" % [str(a.damage).get_slice(" ", 0), typ.capitalize()]}, true)
 
 func mast_info(kind := "") -> void:
 	if await load("res://ui/mastery.gd").ask(get_tree(), t, ch, kind):
@@ -2410,6 +2429,10 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 	if aimed:
 		fx = fx.duplicate()
 		fx["adv"] = (fx.get("adv", []) as Array) + ["Steady Aim"]
+	var studied := _studies(net)
+	if studied:
+		fx = fx.duplicate()
+		fx["adv"] = (fx.get("adv", []) as Array) + ["Studied Attacks, after your last miss on it"]
 	var brutal: bool = net != null and net.is_my_turn() and _reckless_ab(a) != "" and ClassPlay.brutal_now(ch, net.turn) == "on"
 	if brutal:
 		fx = fx.duplicate()
@@ -2420,6 +2443,8 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 		return []
 	if aimed:
 		net.turn["aim"] = "used"
+	if studied:
+		_studied.erase(str(net.my_target().get("id", "")))
 	if brutal:
 		if _gave_up:
 			net.turn["brutal"] = "used"
@@ -3015,6 +3040,7 @@ func _nat1_said(what: String, h: Array) -> void:
 	var tg: Dictionary = net.my_target()
 	if tg.is_empty():
 		return
+	_studied_miss(net, {"to_id": str(tg.get("id", "")), "nat1": true})
 	_dice_go()
 	_hand.then(net.log_put.bind({"k": "hit", "from": "%s (%s)" % [what, str(U.dg(ch, "identity").get("name", ""))], "to": str(tg.get("name", "")), "art": str(tg.get("art", "")),
 		"monster": true, "miss": true, "undone": false, "rolls": _hit_rolls(h), "at": Time.get_unix_time_from_system()}))
@@ -3070,7 +3096,7 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 	var net = _table()
 	if extra.get("mastery") is Dictionary and (extra.mastery as Dictionary).is_empty():
 		extra.erase("mastery")
-	if net == null or net.role == "" or net.is_dm() or (dmg <= 0 and not _owed(what) and not extra.has("cond") and not extra.get("nat1", false) and not extra.has("after") and not str(U.dg(extra, "mastery").get("p", "")) in Mastery.NO_DAMAGE):
+	if net == null or net.role == "" or net.is_dm() or (dmg <= 0 and not _owed(what) and not extra.has("cond") and not extra.get("nat1", false) and not extra.has("after") and not extra.has("then") and not str(U.dg(extra, "mastery").get("p", "")) in Mastery.NO_DAMAGE):
 		return  # (a condition on a failed save goes with no damage: Hold Person; Graze's natural 1; a swing something waits on)
 	var tg: Dictionary = aim if not aim.is_empty() else net.my_target()
 	if tg.is_empty():
@@ -3102,6 +3128,10 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 				w["said"] = ("%d %s" % [dmg, type]).strip_edges()
 				r["log"] = w.log
 				break
+		if not r.has("mastery") and not r.get("nat1", false) and ClassPlay.repels(ch, what):
+			r["mastery"] = {"p": "Push", "mod": 0, "dc": 10}.merged({} if _rules() == "2024" else {"any": true})  # Repelling Blast: the DM's device moves it
+		_studied_miss(net, r)
+		_walk_watch(net, r)
 		_turn_watch(net, r)
 	_dice_go()
 	_hand.then(net.send_attack.bind(r))
@@ -3187,6 +3217,8 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 			"magic": true, "ed": _rules(), "lv": int(_lv_of.get(str(sp.name), 0)),  # core/save_edge.gd
 			"nofx": true}  # the area's own effect plays (Lightning Bolt's bolts down the line), not a shot at one of them
 		r.merge(how)
+		if how.has("magic"):
+			r["magic"] = how.magic  # a dragonborn's breath: no spell
 		r.merge(each.get(str(tk.get("id", "")), {}), true)
 		if at is Vector2:
 			r["origin"] = [at.x, at.y]
@@ -3209,6 +3241,8 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 		var dev: String = str(net.my_id()) if tk.get("me", false) else str(tk.get("owner", ""))
 		var h := {"from": "%s's %s" % [who, sp.name], "who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "dmg": dmg, "type": hit_type, "magic": true}  # a spell
 		h.merge(how)
+		if how.has("magic"):
+			h["magic"] = how.magic
 		var mine: Dictionary = each.get(str(tk.get("id", "")), {})
 		h.merge(mine, true)
 		if h.get("cond") is Array:
@@ -3247,6 +3281,8 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	var e := {"k": "area", "who": who, "name": str(sp.name), "in": names, "in_ids": ids, "safe": kept, "fx": fx, "dt": SpellFx.tint(str(sp.name), type), "at": Time.get_unix_time_from_system(),
 		"dev": net.my_id()}  # its sound plays here (core/sfx.gd)
 	e.merge(Area.to_entry(a) if not a.is_empty() else {"shape": "sphere", "feet": int(place.feet), "c": float(place.origin.x), "r": float(place.origin.y)})
+	if how.get("magic", true) == false:
+		e["uses"] = true  # "Eri uses Breath Weapon", not "casts"
 	if how.get("rolls") is Array and how.rolls.size():
 		e["rolls"] = how.rolls  # its damage dice, in the cast's History line (the roll log)
 	if place.get("mid") is Vector2:
@@ -3262,6 +3298,55 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	_hand.then(net.log_put.bind(e))
 	if not later or only:
 		_hand.then(net.area_after.bind(SpellFx.delay(fx, place.get("from") is Vector2), attacks, hits))
+
+# A dragonborn's Breath Weapon (core/breath.gd), from its counter or the turn's Action list: 2024's shape asked, the
+# area placed as a spell's is, the dice, then a save each. Closed on the way: nothing spent.
+func breathe() -> void:
+	var b := Breath.of(ch, s)
+	var nm: String = Breath.NAME
+	if b.is_empty():
+		return
+	var net = _table()
+	var fighting: bool = net != null and net.in_fight() and not net.my_entry().is_empty() and not net.lock_off
+	# 2024: "when you take the Attack action on your turn", so not readied, nor with Haste's or Flurry's own attacks.
+	if _blocked("action" if fighting and not net.is_my_turn() else str(b.turn)):
+		return
+	if fighting and str(b.turn) == "attack" and net.main_swings(net.my_turn()) >= net.per_action() * net.attack_acts(net.my_turn()):
+		net.say("turn", "It takes the place of one of your Attack action's attacks: they're used.", 3.0)
+		return
+	if int(b.left) <= 0:
+		_toast(nm, "None left: a %s rest brings it back." % ("long" if str(b.turn) == "attack" else "short or long"), "")
+		return
+	var shape: String = b.shapes.keys()[0]
+	if b.shapes.size() > 1:
+		shape = await _ask_type(nm, b.shapes.keys(), str(U.dg(ch, "state").get("breathAs", "")), {"15-ft cone": "15-ft cone", "30-ft line": "30-ft line"}, "which shape?", "Your last pick first.")
+		if shape == "":
+			return
+		Play._state(ch)["breathAs"] = shape
+	var place := {}
+	if _area_wanted():
+		var area: Dictionary = (b.shapes[shape] as Dictionary).merged({"title": "%s · %s %s · %s DC %d, half on a save" % [nm, b.dice, b.type, str(b.save).to_upper(), int(b.dc)]})
+		await _bring_map()
+		place = await AreaPlace.ask(get_tree(), t, area, 0)
+		if place.has("skip"):
+			place = await MapStill.ask_area(get_tree(), t, ch, area)
+		if place.has("cancel") or not is_inside_tree():
+			return
+	if _blocked(str(b.turn)) or not Breath.spend(ch, b):  # (asked again: the turn may have gone on)
+		return
+	_turn_used("whole" if str(b.turn) == "action" else "attack", {"name": nm, "kind": "breath"})
+	if fighting and str(b.turn) == "attack":
+		net.my_turn().did.append(nm)
+		net.turn_changed.emit()
+	var r: Array = await _roll_text_real(str(b.dice), nm + " damage", true)
+	var words := "%s %s" % [r[0], b.type]
+	var how := {"save_ab": str(b.save), "dc": int(b.dc), "half": true, "magic": false, "rolls": [CombatLog.roll("damage", words)]}
+	_changed()
+	_toast(nm, [["Damage: " + words, dmg_col()], ["Each creature in the %s: a %s save, DC %d, for half" % [shape, str(b.save).to_upper(), int(b.dc)], t.text2]], str(r[1]))
+	if place.has("origin"):
+		_send_area({"name": nm}, place, int(r[1]), str(b.type), how)
+	else:
+		_send_attack(nm, null, false, int(r[1]), str(b.type), true, how)
 
 # My token's id on the table's map, "" when it isn't there.
 func _my_token_id(net) -> String:
@@ -3416,6 +3501,7 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?", nat := true) -> Diction
 		else:
 			await _turn_rider(a, crit, out, net, "Lifedrinker", drink, own)
 		await _turn_rider(a, crit, out, net, "Eldritch Smite", ClassPlay.eldritch_smite(ch, a), own)
+		await _turn_rider(a, false, out, net, "Hurl Through Hell", ClassPlay.hurl(ch, _aim_type()), own)  # (its damage isn't the attack's: never doubled)
 	for rd in SrdSpells.riders_now(ch, _fight_id(), _fight_round()):
 		if spell_atk and not (str(rd.name) == "Hex" or (str(rd.name) == "Hunter's Mark" and Edition.of(ch) == "2024")):
 			continue
@@ -3649,8 +3735,10 @@ func _free_feet(ft: int) -> void:
 	var net = _table()
 	if net == null or not net.is_my_turn():
 		return
+	var left: int = net.free_walk_ft()  # (a second one in a turn: what the first gave stays, walked or not)
+	net.turn["free_more"] = int(net.turn.get("free_more", 0)) + int(net.turn.get("free_ft", 0)) - left
 	net.turn["free_at"] = int(net.turn.get("moved", 0))
-	net.turn["free_ft"] = ft
+	net.turn["free_ft"] = left + ft
 	net.turn_changed.emit()
 
 # A class feature's dice "once on each of your turns" on a hit (core/class_play.gd: Divine Strike, 2024's
@@ -3700,6 +3788,10 @@ func _turn_rider(a: Dictionary, crit: bool, out: Dictionary, net, name: String, 
 
 # What a strike costs, spent once its dice are rolled (Eldritch Smite's pact slot). False when it's gone.
 func _strike_pays(d: Dictionary) -> bool:
+	if d.has("res"):
+		var paid := ClassPlay.spend_one(ch, str(d.res))
+		_changed_quiet()
+		return paid
 	if not d.has("slot"):
 		return true
 	if not Play.smite_spend(ch, str(d.slot)):
@@ -3711,7 +3803,7 @@ func _strike_pays(d: Dictionary) -> bool:
 func _strike_type(name: String, d: Dictionary, crit: bool, to := "") -> String:
 	if d.has("words"):  # yes or no: it costs something
 		var got := await _ask_type(name, ["yes", "no"], "", {"yes": str(d.words) % (crit_dice(str(d.dice)) if crit else str(d.dice)), "no": "Not now"}, str(d.ask),
-			"Once a turn%s. %d pact slot%s left." % [(", on " + to) if to != "" else "", int(d.left), "" if int(d.left) == 1 else "s"])
+			str(d.hint) if d.has("hint") else "Once a turn%s. %d pact slot%s left." % [(", on " + to) if to != "" else "", int(d.left), "" if int(d.left) == 1 else "s"])
 		return str(d.type) if got == "yes" else ""
 	var st: Dictionary = Play._state(ch)
 	var kept: Dictionary = st.strikeLast if st.get("strikeLast") is Dictionary else {}
@@ -3766,7 +3858,7 @@ func _strike_ask(w: Dictionary) -> void:
 	if str(w.d.get("then", "")) != "":
 		lines.append([_cap(str(w.d.then)), t.text2])
 		more["then"] = str(w.d.then)  # on the DM's card
-	_send_attack(str(w.strike), null, false, int(r[1]), typ, false, more)
+	_send_attack(str(w.strike), null, false, int(r[1]), typ, w.d.has("how"), more.merged(w.d.get("how", {})))
 	if w.d.get("heals", false):
 		await _drink_heals()
 
@@ -3797,7 +3889,7 @@ func _drink_heals() -> void:
 # with a type to pick), and the question each asks then, one at a time.
 const OWED := {"_smite_wait": ["_smite_verdict", "_smite_ask"], "_brutal_wait": ["_brutal_verdict", "_brutal_ask"], "_gift_wait": ["_gift_verdict", "_gift_ask"],
 	"_cleave_wait": ["_cleave_verdict", "_cleave_ask"], "_strike_wait": ["_strike_verdict", "_strike_ask"], "_turn_wait": ["_turn_verdict", "_turn_ask"],
-	"_after_wait": ["_after_verdict", "_after_ask"], "_sneak_wait": ["_sneak_verdict", "_sneak_ask"]}
+	"_after_wait": ["_after_verdict", "_after_ask"], "_sneak_wait": ["_sneak_verdict", "_sneak_ask"], "_walk_wait": ["_walk_verdict", "_walk_ask"]}
 var _missed := []  # the swings the DM's device called a miss: [{key, w}], for a minute more
 var _asks := []  # the questions on hits: [{key, w}], the first one up, the others behind it
 
@@ -3821,7 +3913,7 @@ func _line_says(key: String, w: Dictionary, e: Dictionary) -> String:
 		_hear(_table(), _missed_verdict)
 		return "no"
 	w["down"] = e.get("down", false) == true
-	if w.down and not key in ["_cleave_wait", "_sneak_wait"]:
+	if w.down and not key in ["_cleave_wait", "_sneak_wait", "_walk_wait"]:
 		return "no"
 	if key == "_gift_wait" and int(e.get("taken", 1)) <= 0:
 		return "no"  # ("and deal damage to it")
@@ -3882,7 +3974,7 @@ func _owed(attack: String) -> bool:
 
 # Turning a phone or unfolding one makes the sheet anew (main.gd _on_resize): what a hit still waits for or asks,
 # and what's used this turn, goes over to the new one.
-const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_after_told", "_after_spent", "_stunned", "_missed", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit"]
+const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_after_told", "_after_spent", "_stunned", "_missed", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit", "_walk_wait", "_studied"]
 
 func _hear(net, verdict: Callable) -> void:
 	if not net.combat_changed.is_connected(verdict):
@@ -4195,6 +4287,56 @@ func _smite_ask(w: Dictionary) -> void:
 		return  # (no bonus action left: not said after every hit)
 	_toast("Divine Smite", got.lines, [[str(got.add), dmg_col()]])
 	_send_attack("Divine Smite", null, false, int(got.add), "radiant", false, {"rolls": _said_rolls(got.lines), "aim": w.get("tg", {})})
+
+# ---------- a 2024 fighter's Studied Attacks (13), a 2024 Champion's walk after a critical hit ----------
+# "If you make an attack roll against a creature and miss, you have Advantage on your next attack roll against that
+# creature before the end of your next turn." The last attack on each creature, by its token: {log (its History line,
+# where the DM's device says it missed), nat1, fight, till (the round my next turn is in)}. The next roll on it takes it off.
+var _studied := {}
+
+func _studied_miss(net, r: Dictionary) -> void:
+	if not net.in_fight() or not ClassPlay.studies(ch) or str(r.get("to_id", "")) == "":
+		return
+	if not r.get("nat1", false) and str(r.get("log", "")) == "":
+		r["log"] = net.new_id()
+	var F = load("res://core/fight.gd")
+	var come: bool = F.turn_come(net.fight, str(net.my_entry().get("id", "")))
+	_studied[str(r.to_id)] = {"log": str(r.get("log", "")), "nat1": r.get("nat1", false) == true, "fight": _fight_id(), "till": int(net.fight.get("round", 0)) + (1 if come else 0)}
+
+# Whether my next attack on my target has it.
+func _studies(net) -> bool:
+	if net == null or not net.in_fight() or _studied.is_empty():
+		return false
+	var w: Dictionary = _studied.get(str(net.my_target().get("id", "")), {})
+	if w.is_empty() or str(w.fight) != _fight_id() or not (w.nat1 or net.log_entry(str(w.log)).get("miss", false) == true):
+		return false
+	var now := int(net.fight.get("round", 0))
+	return now < int(w.till) or (now == int(w.till) and (net.is_my_turn() or not load("res://core/fight.gd").turn_come(net.fight, str(net.my_entry().get("id", "")))))
+
+# 2024's Remarkable Athlete: "immediately after you score a Critical Hit, you can move up to half your Speed without
+# provoking Opportunity Attacks": once the DM's device says it hit (a 19 may miss), on my own turn.
+var _walk_wait := {}  # as _smite_wait
+
+func _walk_watch(net, r: Dictionary) -> void:
+	if (r.get("crit", false) or r.get("critical", false)) and net.is_my_turn() and Edition.is_2024(ch) and Effects.has_feature(ch, "Remarkable Athlete"):
+		_walk_wait = {"name": str(r.attack), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": {"id": r.to_id, "name": r.to}}
+		_hear(net, _walk_verdict)
+
+func _walk_verdict() -> void:
+	var w := _walk_wait
+	var word := _word("_walk_wait", w) if not w.is_empty() else ""
+	if word == "":
+		return
+	_walk_wait = {}
+	if word == "hit":
+		_walk_ask(w)
+
+func _walk_ask(_w: Dictionary) -> void:
+	var net = _table()
+	if net == null or not net.is_my_turn() or Cunning.half(ch) <= 0:
+		return
+	_free_feet(Cunning.half(ch))
+	net.say("turn", "Remarkable Athlete: a critical hit, so you can move %d ft more now, with no opportunity attacks." % Cunning.half(ch), 5.0)
 
 # ---------- 2024's Brutal Strike (core/class_play.gd brutal; armed on the turn's bar) ----------
 # Its dice go with the attack's damage, of the same type; its effect is asked once the DM's device says it hit, as

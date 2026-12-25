@@ -29,6 +29,7 @@ const Effects := preload("res://core/effects.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const Channel := preload("res://core/channel.gd")
 const Oath := preload("res://core/oath.gd")
+const Breath := preload("res://core/breath.gd")
 const ClassPlay := preload("res://core/class_play.gd")
 const Again := preload("res://core/again.gd")
 const SlotsBack := preload("res://core/slots_back.gd")
@@ -1884,7 +1885,7 @@ static func move_left(tu: Dictionary, kit: Dictionary, ch := {}) -> Array:
 	var speed := int(kit.get(str(tu.get("mode", "walk")), 0))
 	if speed <= 0:
 		speed = int(kit.get("walk", 30))
-	var allowed := speed * (1 + int(tu.get("dash", 0))) + int(tu.get("free_ft", 0))  # (Forceful Blow's: core/table_net.gd free_walk)
+	var allowed := speed * (1 + int(tu.get("dash", 0))) + int(tu.get("free_ft", 0)) + int(tu.get("free_more", 0))  # (Forceful Blow's: core/table_net.gd free_walk)
 	return [maxi(0, allowed - int(tu.get("moved", 0))), allowed]
 
 var _folded := false  # a phone with the sheet only: the strip folded to one line (tap its title)
@@ -2387,6 +2388,13 @@ func _action_list() -> void:
 		var sc := _dim("Divine Sense · %d ›" % Channel.left_of(ch, Oath.SENSE), channel.bind(Oath.SENSE), "action")
 		sc.name = "SenseChip"
 		flow.add_child(sc)
+	var bw := Breath.of(ch)
+	if not bw.is_empty() and _sheet() != null:  # a dragonborn's: 2024's in place of one attack
+		var bc := _dim("%s · %d ›" % [Breath.NAME, int(bw.left)], func():
+			_close_pop()
+			_sheet().breathe(), str(bw.turn))
+		bc.name = "BreathChip"
+		flow.add_child(bc)
 	flow.add_child(_chip("Use an object ›", _gear_list, false, 14))  # the pack's gear (core/gear_use.gd)
 	# Find Steed's steed (core/steed.gd): its card, to ride it or send it in.
 	if not load("res://core/steed.gd").of(ch).is_empty() and _sheet() != null:
@@ -3253,6 +3261,12 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 			undo.log = str(g.get("id", ""))
 			said = "%s · %s" % [str(r[0]), str(g.line)]
 			_bonus_mark(str(e.get("turn", "bonus")), str(e.name))
+			# 2024's Tactical Shift (Fighter 5): "you can move up to half your Speed without provoking Opportunity Attacks".
+			var half: int = load("res://core/cunning.gd").half(ch) if str(e.name) == "Second Wind" and Edition.is_2024(ch) and Effects.has_feature(ch, "Tactical Shift") else 0
+			if half > 0 and sh != null and net.is_my_turn():
+				undo.feet = ["free_at", "free_ft", "free_more"].map(func(k): return int(net.my_turn().get(k, 0)))
+				sh._free_feet(half)
+				said += " · Tactical Shift: %d ft more to move now, with no opportunity attacks" % half
 		"aim":  # Steady Aim (core/class_play.gd): on the turn, for the next attack (ui/sheet.gd _hit_roll) and move_left
 			var no := ClassPlay.aim_no(net.my_turn())
 			if no != "":
@@ -4203,6 +4217,9 @@ func _bonus_undo(of := "bonus_undo") -> String:
 			back.append("the attack you aimed keeps its advantage")  # (so no aiming again, and still no moving)
 		else:
 			tu.erase("aim")
+	if u.get("feet") is Array:  # Tactical Shift's
+		for i in 3:
+			tu[["free_at", "free_ft", "free_more"][i]] = int(u.feet[i])
 	if str(u.get("fx", "")) != "":
 		Effects.set_on(ch, str(u.fx), false)
 		back.append("%s is off" % str(u.fx))

@@ -427,3 +427,59 @@ static func cunning_go(ch: Dictionary) -> String:
 	Play.set_used(ch, str(c.res), int(c.at) + 1)
 	Play.set_used(ch, "pact", int(c.used) - int(c.n))
 	return "%d pact slot%s back. It takes a minute, and comes back with a long rest." % [int(c.n), "" if int(c.n) == 1 else "s"]
+
+# Repelling Blast on this attack's hit: 2014 Eldritch Blast's ("push the creature up to 10 feet away from you in a
+# straight line"), 2024 the cantrip picked for it, a Large or smaller creature. As the Push mastery (ui/hit_card.gd _mast_push).
+static func repels(ch: Dictionary, attack: String) -> bool:
+	for f in U.ag(ch, "features"):
+		if f is Dictionary and str(f.get("name", "")).get_slice(" (", 0) == "Repelling Blast" and attack == (str(f.get("of", "")) if str(f.get("of", "")) != "" else "Eldritch Blast"):
+			return true
+	return false
+
+# A Fiend warlock's Hurl Through Hell (14), on a hit with any attack roll, once a long rest: the target is gone until
+# the end of your next turn. 2014: 10d10 psychic, no save. 2024: "once per turn", a CHA save against your spell save DC
+# or 8d10 psychic and Incapacitated; a pact slot gives a used one back (no action). Neither hurts a fiend (type: the
+# target's, "" when the app doesn't know). As _turn_rider takes it, {} with none left.
+static func hurl(ch: Dictionary, type := "") -> Dictionary:
+	if ch.is_empty() or not Effects.has_feature(ch, "Hurl Through Hell"):
+		return {}
+	var y24 := Edition.is_2024(ch)
+	var once := _once(ch, "Hurl Through Hell")
+	var pact := U.dg(U.dg(ch, "spellSlots"), "pact")
+	var out := {"type": "psychic", "picks": ["psychic"], "any": true, "dice": "8d10" if y24 else "10d10", "ask": "through the lower planes?", "words": "Hurl it · %s psychic"}
+	if once.is_empty() or int(once.used) < int(once.max):
+		out["res"] = str(once.get("key", ""))
+		out["hint"] = "Once a long rest."
+	elif y24 and int(U.num(pact.get("used"))) < int(U.num(pact.get("max"))):
+		out["slot"] = "pact"
+		out["hint"] = "Used already: a pact slot brings it back (%d left)." % (int(U.num(pact.max)) - int(U.num(pact.get("used"))))
+	else:
+		return {}
+	if type.to_lower().contains("fiend"):
+		out["dice"] = "0 (a fiend)"
+	var back := "gone until the warlock's next turn ends" + ("" if type != "" else "; a fiend takes no damage")
+	if y24:
+		var c: Dictionary = load("res://core/engine.gd").compute(ch)
+		var dc := 8 + int(c.profBonus) + int(c.abilities.cha.mod)
+		for x in c.get("casting", []):
+			if x is Dictionary and str(x.get("className", "")).begins_with("Warlock"):
+				dc = int(x.dc)
+		out["how"] = {"save_ab": "cha", "dc": dc, "half": false, "cond": ["Incapacitated"], "cond_left": 1, "cond_note": back}
+	else:
+		out["then"] = back
+	return out
+
+# One use of a counter spent; true too without a counter (""), false with none left.
+static func spend_one(ch: Dictionary, key: String) -> bool:
+	if key == "":
+		return true
+	var Play = load("res://core/play.gd")
+	for tr in Play.trackers(ch):
+		if str(tr.key) == key and int(tr.used) < int(tr.max):
+			Play.set_used(ch, key, int(tr.used) + 1)
+			return true
+	return false
+
+# 2024's Studied Attacks (Fighter 13): ui/sheet.gd _studied.
+static func studies(ch: Dictionary) -> bool:
+	return Edition.is_2024(ch) and Effects.has_feature(ch, "Studied Attacks")

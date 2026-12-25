@@ -43,11 +43,11 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 |---|---|---|---|---|---|
 | Pact Magic: its slots, back on a short rest | p. 46 | p. 71–72 | `core/play.gd short_rest` | hp_rest | right |
 | Eldritch Invocations: which, their prerequisites, what they do | p. 48–50 | p. 71–74 | `core/invocations.gd` | invocations | right |
-| Repelling Blast: 10 ft away | p. 49 | p. 74 | The words only; the DM moves it | | **missing** |
+| Repelling Blast: 10 ft away | p. 49 | p. 74 | `core/class_play.gd repels`: the DM's device moves it, as the Push mastery; 2014 any size | class_leftovers | **fixed** |
 | Lifedrinker: 2014 CHA necrotic on each hit; 2024 1d6 once a turn, a type picked | p. 49 | p. 73 | `core/class_play.gd lifedrinker`; 2024 also asks for a Hit Die to heal (`ui/sheet.gd _drink_heals`) | sorcerer_warlock_wizard | **fixed** |
 | Eldritch Smite: a pact slot, 1d8 and 1d8 a slot level, Prone | | p. 72 | `core/class_play.gd eldritch_smite`; Prone is said on the DM's card and set by the DM | sorcerer_warlock_wizard | **fixed** |
 | Pact of the Blade: proficient with the pact weapon; 2024 CHA to attack with it | p. 47 | p. 73 | `core/class_play.gd pact_item` | sorcerer_warlock_wizard | **fixed** |
-| Pact of the Blade: 2014 a magic weapon; 2024 a damage type of your choice | p. 47 | p. 73 | The words only | | **missing** |
+| Pact of the Blade: 2014 a magic weapon; 2024 a damage type of your choice | p. 47 | p. 73 | 2014's counts as magic (`core/engine.gd`); 2024's asks as Sacred Weapon does (`ui/sheet.gd _pact_hit`) | class_leftovers | **fixed** |
 | Pact of the Chain, Pact of the Tome | p. 47–48 | p. 73–74 | `core/invocations.gd`, `core/maker.gd` | invocations | right |
 | Magical Cunning: half the pact slots back, a minute | | p. 72 | `core/class_play.gd cunning`, under its circle on the sheet | sorcerer_warlock_wizard | **fixed** |
 | Contact Patron | | p. 72 | `data/srd_origins.json` class_spells | maker | right |
@@ -58,7 +58,7 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Fiend, Dark One's Blessing: temporary hit points when a creature falls; 2024 within 10 ft of you too | p. 50 | p. 76 | `core/table_net.gd _blessed_by` | sorcerer_warlock_wizard | **fixed** |
 | Fiend, Dark One's Own Luck: a d10 on a check or save | p. 50 | p. 76 | `core/again.gd`, on the roll's card; initiative too | sorcerer_warlock_wizard, again | **fixed** |
 | Fiend, Fiendish Resilience: a resistance picked after a rest | p. 51 | p. 76 | `core/effects.gd resilience`, asked as a rest ends | sorcerer_warlock_wizard | **fixed** |
-| Fiend, Hurl Through Hell | p. 51 | p. 76 | Its counter now; the rest by hand | sorcerer_warlock_wizard | **partly** |
+| Fiend, Hurl Through Hell | p. 51 | p. 76 | `core/class_play.gd hurl`: asked once it hit; 2024's save is the DM's device's. The creature stays on the map while it's gone | sorcerer_warlock_wizard, class_leftovers | **fixed** |
 
 ## Wizard
 
@@ -81,6 +81,5 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 ## What's left, the ones a table meets most often first
 
 1. **The other Metamagic options**, asked as the spell is cast. Pictures first.
-2. Repelling Blast's push; the 2024 pact weapon's damage types; Hurl Through Hell.
-3. High levels: Overchannel, Spell Mastery, Signature Spells, Draconic Presence, Dragon Companion, Arcane Apotheosis,
+2. High levels: Overchannel, Spell Mastery, Signature Spells, Draconic Presence, Dragon Companion, Arcane Apotheosis,
    2014's Elemental Affinity resistance for a point.

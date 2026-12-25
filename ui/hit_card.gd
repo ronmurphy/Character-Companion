@@ -1137,14 +1137,14 @@ static func _tumble(net, s: Dictionary, m: Dictionary, up: bool) -> void:
 		s.mast_said = s.mast_line
 
 # Push: up to 10 ft straight away from the attacker, on every map; back where it stood when the DM
-# changes the call.
+# changes the call. (A warlock's Repelling Blast is a Push too: 2014's any size, m.any.)
 static func _mast_push(net, s: Dictionary, m: Dictionary, up: bool) -> void:
 	var tk: Dictionary = net.table_token(str(s.id))
 	if tk.is_empty():
 		return
 	var force: bool = str(m.p) == "Forceful"  # Brutal Strike's: 15 ft, and any size
 	var name := "Forceful Blow" if force else "Push"
-	if not force and Monsters.squares(Monsters.token_size(tk)) > 2:
+	if not force and not m.get("any", false) and Monsters.squares(Monsters.token_size(tk)) > 2:
 		s.mast_line = "Push: it's too big to push" if up else ""
 		s.mast_said = s.mast_line
 		return

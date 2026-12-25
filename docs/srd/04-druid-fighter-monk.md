@@ -56,12 +56,12 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Action Surge: one more action, twice at 17 | p. 25 | p. 48 | `core/table_net.gd attack_acts` | turn_lock | right |
 | Action Surge, 2024: "except the Magic action" | | p. 48 | `core/table_net.gd _magic_twice` | druid_fighter_monk | **fixed** |
 | Tactical Mind: a Second Wind's d10 on a failed check | | p. 48 | `core/again.gd`: "Did it fail?" on the roll's card | again | **fixed** |
-| Tactical Shift: half your Speed with Second Wind, no opportunity attacks | | p. 48 | The words only | | **missing** |
+| Tactical Shift: half your Speed with Second Wind, no opportunity attacks | | p. 48 | `ui/turn_ui.gd _bonus_do`, `ui/sheet.gd _free_feet` | class_leftovers | **fixed** |
 | Indomitable: a failed save again (2024: + your level) | p. 25 | p. 48 | `core/again.gd`: on the failed save's card, death saves too; once a save | again | **fixed** |
-| Studied Attacks: advantage after a miss | | p. 48 | The words only | | **missing** |
+| Studied Attacks: advantage after a miss | | p. 48 | `ui/sheet.gd _studies`, once the DM's device says it missed | class_leftovers | **fixed** |
 | Champion, critical on 19, on 18 at 15 | p. 25 | p. 49 | `core/play.gd` | srd_fixes | right; 2014's Unarmed Strike waits for the owner |
 | Champion, Remarkable Athlete: 2014 half your bonus; 2024 advantage | p. 25 | p. 49 | `core/engine.gd _half_prof`, `core/maker.gd class_mods` | srd_fixes | right |
-| Champion, 2024: half your Speed after a critical hit | | p. 49 | The words only | | **missing** |
+| Champion, 2024: half your Speed after a critical hit | | p. 49 | `ui/sheet.gd _walk_watch`, once the DM's device says it hit | class_leftovers | **fixed** |
 | Champion, a second style | p. 25 | p. 49 | `core/maker.gd asks` | build_plan | right |
 | Champion, Heroic Warrior: Heroic Inspiration as your turn starts | | p. 49 | `core/class_play.gd turn_start` | druid_fighter_monk | **fixed** |
 | Champion, Survivor: 5 + CON hit points as your turn starts, at half or less | p. 25 | p. 49 | `core/class_play.gd turn_start` | druid_fighter_monk | **fixed** |
