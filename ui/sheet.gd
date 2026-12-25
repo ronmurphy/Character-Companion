@@ -9042,6 +9042,7 @@ func _do_add() -> void:
 
 var _item_id := ""
 var _confirm_remove := false
+var _confirm_sell := false
 
 var _item_spend := 1  # charges to spend on the next use
 
@@ -9049,6 +9050,7 @@ func _item_pop(id: String) -> void:
 	_item_id = id
 	_item_spend = 1
 	_confirm_remove = false
+	_confirm_sell = false
 	_gear_pop(_item_build)
 
 func _item_build(v: VBoxContainer) -> void:
@@ -9228,14 +9230,22 @@ func _item_build(v: VBoxContainer) -> void:
 		sc.add_child(lab)
 		v.add_child(sc)
 	var own: bool = str(it.id).begins_with("own-")
+	var price: Array = Play.coins_of(SRD.sells_for(it, _rules())) if int(U.num(it.get("quantity"))) > 0 else []
 	if _confirm_remove:
 		v.add_child(K.L("Remove %s from %s's gear?" % [it.name, U.dg(ch, "identity").get("name", "the character")], t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		v.add_child(K.HB(8, [_small_btn("Remove", func(): Play.remove_item(ch, _item_id); _gear_save(); _close_pop(), t.danger),
 			_small_btn("Keep it", func(): _confirm_remove = false; _pop_redraw()), K.expand(K.gap(0))]))
+	elif _confirm_sell:
+		v.add_child(K.L("Sell one %s for %s, if someone here is buying?" % [it.name, " ".join(price.map(func(x): return "%d %s" % x))], t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		v.add_child(K.HB(8, [_small_btn("Sell", func(): Play.sell_one(ch, _item_id); _gear_save(); _close_pop()),
+			_small_btn("Keep it", func(): _confirm_sell = false; _pop_redraw()), K.expand(K.gap(0))]))
 	else:
 		var rm := K.L("Remove", t.fb, 14, t.danger)
-		var rmp := K.P({"fill": Color(0, 0, 0, 0)}, rm, [0, 6, 12, 6])
+		var rmp: Control = K.P({"fill": Color(0, 0, 0, 0)}, rm, [0, 6, 12, 6])
 		K.on_tap(rmp, func(): _confirm_remove = true; _pop_redraw())
+		if price.size():
+			rmp = K.HB(8, [rmp, K.P({"fill": Color(0, 0, 0, 0)}, K.L("Sell one", t.fb, 14, t.accent), [12, 6, 12, 6])])
+			K.on_tap(rmp.get_child(1), func(): _confirm_sell = true; _pop_redraw())
 		v.add_child(K.HB(8, [rmp, K.expand(K.gap(0)), K.center_v(K.L("your own item" if own else "from D&D Beyond", t.fb, 11, t.text2))]))
 
 # Gear's Use one (or Use 1) (the user's test, 2026-12-20: Rations used in a fight showed nothing in the

@@ -50,6 +50,8 @@ const WEAPONS := [
 	["Net", "martial", "ranged", "", "", 3, "1 gp", ["Special", "Thrown"], "", 5, 15],
 	["Musket", "martial", "ranged", "1d12", "Piercing", 10, "500 gp", ["Ammunition", "Loading", "Two-Handed"], "", 40, 120],
 	["Pistol", "martial", "ranged", "1d10", "Piercing", 3, "250 gp", ["Ammunition", "Loading"], "", 30, 90],
+	# Whatever is at hand, "1d4 damage", thrown 20/60, no proficiency (both years); its damage type is the DM's.
+	["Improvised Weapon", "improvised", "melee", "1d4", "Bludgeoning", 0, "whatever is at hand; the DM picks the damage type", ["Thrown"], "", 20, 60],
 ]
 
 # The four whose numbers 2024 changed (SRD 5.2, page 91), in place of their rows above.
@@ -643,6 +645,17 @@ static func find(name: String, year := "2014") -> Dictionary:
 	if (n.begins_with("rope, ") and year == "2024") or (n == "rope" and year == "2014"):
 		return find("Rope" if year == "2024" else "Rope, hempen (50 feet)", year).merged({"name": name}, true)
 	return {}
+
+# What one of these sells for, in cp: half its price, a gem or another valuable ("Pearl (100 gp)") all of it (SRD 5.1
+# page 62, 5.2.1 page 89). 0 for none: a magic item, ammunition (kept by the piece, priced by the bundle), one the
+# rules have no price for.
+static func sells_for(it: Dictionary, year := "2014") -> int:
+	var n := str(it.get("name", ""))
+	var m := RegEx.create_from_string("([\\d,]+) (pp|gp|ep|sp|cp)$").search(str(find(n, year).get("line", ""))) if not it.get("magic", false) else null
+	if m == null or ["arrow", "crossbow bolt", "sling bullet", "firearm bullet", "blowgun needle"].any(func(a): return n.to_lower().begins_with(a)):
+		return 0
+	var cp := m.get_string(1).replace(",", "").to_int() * int({"pp": 1000, "gp": 100, "ep": 50, "sp": 10, "cp": 1}[m.get_string(2)])
+	return cp if RegEx.create_from_string("\\([\\d,]+ gp\\)$").search(n) != null else cp / 2
 
 # The app's own name for what a DM typed, or "": "long sword" is Longsword, "potions of healing" Potion
 # of Healing, "acid" Acid (vial). Spaces, case, hyphens and a plural s don't count (the user, 2026-12-14:

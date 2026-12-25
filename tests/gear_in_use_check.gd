@@ -11,7 +11,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 const Steed := preload("res://core/steed.gd")
 const U := preload("res://core/util.gd")
 const Walls := preload("res://core/walls.gd")
-const ALL_OF_THEM := 136
+const ALL_OF_THEM := 144
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -29,6 +29,7 @@ func _run() -> void:
 		await _light(y)
 	await _call_lasts()
 	await _trap()
+	await _small_ones()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -239,7 +240,7 @@ func _on_them() -> void:
 		if str(net.fight.cur) == "eri":
 			n += 1
 		Fight.next(net.fight)
-	ok("…it dries after ten turns of the thrower's", n == 10, n)
+	ok("…it dries after ten turns of the thrower's", n == 10, [n, net.fight])
 	await _dm_leave(net, t[0])
 
 # ---------- against poison, and poison on a weapon ----------
@@ -367,7 +368,7 @@ func _injury() -> void:
 func _light(y: String) -> void:
 	var net = Net.get_net(self)
 	var c := hero("Fighter", 5, [{"id": "to", "name": "Torch", "quantity": 2}, {"id": "hl", "name": "Lantern, Hooded", "quantity": 1}, {"id": "oz", "name": "Oil of Slipperiness", "quantity": 1}, {"id": "oi", "name": "Oil (flask)", "quantity": 1}], y)
-	await _dm_table(net, [])
+	var table: Array = await _dm_table(net, [])
 	net.fight = {}
 	net.ch.maps[0].light = "dark"
 	c["maps"] = net.ch.maps
@@ -422,9 +423,7 @@ func _light(y: String) -> void:
 	await _frames()
 	ok("…no oil: it says so and doesn't light", str(me.light) == "", me)
 	pick.queue_free()
-	net.fight = {}
-	net.role = ""
-	await _frames()
+	await _dm_leave(net, table[0])
 
 func _light_card(net, c: Dictionary, me: Dictionary) -> Control:
 	load("res://ui/light_pick.gd").tap(root.get_child(0), Themes.get_theme("obsidian"), c, net, Rect2(20, 20, 100, 30), str(me.get("light", "")))
@@ -435,7 +434,7 @@ func _light_card(net, c: Dictionary, me: Dictionary) -> Control:
 
 func _call_lasts() -> void:
 	var net = Net.get_net(self)
-	await _dm_table(net, [])
+	var table: Array = await _dm_table(net, [])
 	net.fight = {}
 	var sc = load("res://ui/save_call.gd").open(self, Themes.get_theme("obsidian"), net)
 	await _frames()
@@ -497,13 +496,11 @@ func _call_lasts() -> void:
 	await _frames()
 	ok("…and Status says how long", _label_with("Blinded · 10 rounds left") != null, _labels(root).map(func(l): return l.text).filter(func(x): return x.contains("Blind")))
 	sh.queue_free()
-	net.fight = {}
-	net.role = ""
-	await _frames()
+	await _dm_leave(net, table[0])
 
 func _trap() -> void:
 	var net = Net.get_net(self)
-	await _dm_table(net, [])
+	var table: Array = await _dm_table(net, [])
 	net.fight = {}
 	net.sheets["p1"] = hero("Fighter", 5, [], "2014")
 	var ac := int(load("res://core/engine.gd").compute(net.sheets.p1).armorClass.total)
@@ -530,5 +527,36 @@ func _trap() -> void:
 		if hits == (e.get("miss", false) == true) or (hits and int(e.dmg) != (2 if d == 20 else 1)) or str(e.from) != "Poison Darts":
 			bad.append(e)
 	ok("…a d20 against their AC, a line for each: a 1 misses, a 20 hits with twice the dice", bad.is_empty() and seen.has(1) and seen.has(20) and seen.size() > 10, [bad.slice(0, 2), seen.size(), net.combat_log.size()])
-	net.role = ""
+	await _dm_leave(net, table[0])
+
+# ---------- an improvised weapon, selling ----------
+
+func _small_ones() -> void:
+	for y in ["2014", "2024"]:
+		var im: Dictionary = SRD.find("Improvised Weapon", y)
+		im["equipped"] = true
+		var c := hero("Fighter", 5, [im], y)
+		var a := atk(c, "Improvised Weapon")
+		ok("%s: an Improvised Weapon from Add an item: 1d4, thrown 20/60, no proficiency" % y, str(a.get("damage", "")).begins_with("1d4") and a.get("proficient") == false and str(a.notes).contains("20/60") and int(a.toHit) == int(a.parts[0].value), a)
+		ok("…a Longsword (15 gp) sells for 7 gp 5 sp, a pearl for all of it, a +1 one for nothing", Play.coins_of(SRD.sells_for({"name": "Longsword"}, y)) == [[7, "gp"], [5, "sp"]] and SRD.sells_for({"name": "Pearl (100 gp)"}, y) == 10000
+			and SRD.sells_for({"name": "Longsword", "magic": true}, y) == 0 and SRD.sells_for({"name": "Arrows (20)"}, y) == 0 and SRD.sells_for({"name": "Longsword, +1"}, y) == 0)
+	var net = Net.get_net(self)
+	var c := hero("Fighter", 5, [{"id": "own-ls", "name": "Longsword", "quantity": 2}, {"id": "own-x", "name": "Grandfather's Pipe", "quantity": 1}], "2014")
+	var s: Array = await _seat(net, c)
+	var sh = s[0]
+	net.fight = {}
+	sh._item_pop("own-x")
 	await _frames()
+	ok("Gear: no price, no Sell", _label("Sell one") == null and _label("Remove") != null)
+	sh._close_pop()
+	for i in 2:
+		await _frames()
+		sh._item_pop("own-ls")
+		await _frames()
+		tap(_up(_label("Sell one")))
+		await _frames()
+		ok("…it asks first", _label_with("7 gp 5 sp") != null and Play.item(c, "own-ls") is Dictionary)
+		tap(_up(_label("Sell")))
+		await _frames()
+	ok("…two sold: 15 gp, none left", Play.coins_cp(c) == 1500 and Play.item(c, "own-ls") == null, [c.get("currency"), Play.item(c, "own-ls")])
+	await _leave(net, s)

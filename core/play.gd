@@ -1899,6 +1899,24 @@ static func set_coin(ch: Dictionary, k: String, n: int) -> void:
 static func receive(ch: Dictionary, n: int, k: String) -> void:
 	set_coin(ch, k, int(U.num(U.dg(ch, "currency").get(k))) + maxi(0, n))
 
+# "7 gp 5 sp" of so many cp, and as coins: [[7, "gp"], [5, "sp"]].
+static func coins_of(cp: int) -> Array:
+	return [[cp / 100, "gp"], [cp % 100 / 10, "sp"], [cp % 10, "cp"]].filter(func(x): return x[0] > 0)
+
+# One sold for half its price (core/srd_items.gd sells_for): the coins it brought, [] when nobody pays for it.
+static func sell_one(ch: Dictionary, id: String) -> Array:
+	var it = item(ch, id)
+	var got: Array = coins_of(SRDItems.sells_for(it, _rules(ch))) if it is Dictionary and int(U.num(it.get("quantity", 1))) > 0 else []
+	if got.is_empty():
+		return []
+	for x in got:
+		receive(ch, int(x[0]), str(x[1]))
+	if int(U.num(it.get("quantity", 1))) > 1:
+		set_quantity(ch, id, int(U.num(it.quantity)) - 1)
+	else:
+		remove_item(ch, id)
+	return got
+
 # Pay n coins of kind k. Two ways, as players like:
 # "exact": only coins of that kind (false if there aren't enough of them);
 # "change": that kind first, then the smallest larger coin that covers the rest (change comes
