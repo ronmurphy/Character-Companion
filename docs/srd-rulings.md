@@ -13,6 +13,8 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **2014, a short rest at 0 hit points is allowed** (the owner, 2026-12-24: "it allows the char to use hit
   dice to regain some hp"). SRD 5.1 asks for 1 hit point only for a long rest. 2024 asks for it for both
   (`core/play.gd rest_blocked`). The dead can't rest in either.
+- **2024 dragons' Pounce, "moves up to half its Speed":** on foot, by the walking Speed (the owner, 2026-12-25: "I consider
+  that on foot"). An adult red dragon goes 20 feet, not the 40 its flying would give (`ui/dm_card.gd`).
 
 ## Changed at the owner's word (2026-12-23)
 
