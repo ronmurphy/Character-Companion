@@ -301,7 +301,8 @@ func _weapons(y: String) -> void:
 		HitCard.player_attack(self, Themes.get_theme("obsidian"), {"who": "Eri", "dev": "dev1", "to_id": "g1", "attack": vs, "dmg": 10, "type": "slashing", "roll": 30, "nofx": true, "wm": "magic", "past": past}, net)
 		await _frames()
 		for x in root.get_node("HitCards/Box").get_children():
-			cards.append(int(x.get_meta("s").applied))
+			if x.has_meta("s"):  # (another kind of card may be up too)
+				cards.append(int(x.get_meta("s").applied))
 			x.free()
 	ok("…on the DM's card: all 10 of it, where another sword does 5", cards == [5, 10], cards)
 	net.role = "guest"
