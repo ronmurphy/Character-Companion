@@ -3,12 +3,17 @@
 # (ui/familiars.gd), drops the note, and it opens as parchment with a wax seal, signed by the sender,
 # with Reply, Keep (onto the sheet's Notes, My notes) and Close. One at a time, the rest in line; the
 # DM's note to everyone opens at once, ahead of any other. A tap while it flies opens it at once.
+# A letter the DM hands out (core/handouts.gd) comes the same way: n.handout is it, n.opts how it was
+# opened (ui/handout_view.gd open). It has a title of its own and only Close: it's in the Notes tab's
+# list already. Looked at again from there, or by the DM beforehand, it opens with no flight.
 extends Control
 
 const K := preload("res://ui/kit.gd")
 const U := preload("res://core/util.gd")
 const Themes := preload("res://ui/themes.gd")
 const Fam := preload("res://ui/familiars.gd")
+const HandoutView := preload("res://ui/handout_view.gd")
+const Handouts := preload("res://core/handouts.gd")
 
 const INK := Color(0.243, 0.165, 0.094)
 const INK2 := Color(0.47, 0.35, 0.22)
@@ -69,7 +74,13 @@ func _ready() -> void:
 	K.full(self)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var c: Dictionary = net.ch if net != null and net.ch is Dictionary else {}
+	if n.get("look") is Dictionary:
+		c = n.look
 	t = Themes.get_theme(str(U.dg(c, "display").get("theme", "obsidian")))
+	if n.has("handout"):
+		load("res://ui/back_rule.gd").claim(self, close)
+		if not n.opts.get("came", false):
+			_time = FLY + 1.0
 	_dim = ColorRect.new()
 	_dim.color = Color(0.03, 0.02, 0.01, 0.0)
 	K.full(_dim)
@@ -135,6 +146,8 @@ func _unfold() -> void:
 	_card.scale = Vector2(0.55, 0.08)
 	_hush(false)
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	if n.has("handout"):
+		HandoutView.opened(n.handout, n.opts)
 	var tw := create_tween().set_parallel(true)
 	tw.tween_property(_card, "modulate:a", 1.0, 0.18)
 	tw.tween_property(_card, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -188,15 +201,28 @@ func _build_card() -> Control:
 	card.add_child(bg)
 	var v := K.VB(10)
 	var seal := K.drawn(Vector2(52, 52) * z, func(c: Control): _seal(c, who.substr(0, 1).to_upper()))
-	var title := K.L("A note from %s" % who, t.fh, 22 * z, INK, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	var hand: bool = n.has("handout")
+	var title := K.L("A note from %s" % who if not hand else (Handouts.name_of(n.handout) if str(n.handout.get("title", "")) != "" else "A letter"), t.fh, 22 * z, INK, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	var to := str(n.get("to", ""))
 	var sub := "%sbrought by %s · %s" % ["to everyone · " if to == "all" else "", Fam.a(kind), clock(float(n.get("at", 0)))]
-	v.add_child(K.HB(12, [K.center_v(seal), K.expand(K.center_v(K.VB(2, [title, K.L(sub, t.fb, 13 * z, INK2)])))]))
+	if hand:
+		sub = HandoutView.from_line(n.handout, n.opts)
+	v.add_child(K.HB(12, [K.center_v(seal), K.expand(K.center_v(K.VB(2, [title, K.L(sub, t.fb, 13 * z, INK2)] if sub != "" else [title])))]))
 	var rule := K.drawn(Vector2(0, 2), func(c: Control): c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(PARCH_D, 0.9)))
 	v.add_child(rule)
 	var lora: Font = load("res://fonts/Lora.ttf")
 	var msg := K.L(str(n.get("text", "")), lora, 19 * z, INK, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	msg.name = "Text"
+	if hand:
+		# Longer than a note can be: it scrolls when it doesn't fit, and Close stays in sight.
+		v.add_child(HandoutView.scrolled(msg, func(): return maxf(60 * K.S, get_viewport_rect().size.y - 230 * z * K.S), t))
+		var row := K.HB(10, [_btn("Close", true, close, z)])
+		var rm = n.opts.get("remove", Callable())
+		if rm is Callable and rm.is_valid():
+			row.add_child(_btn("Remove", false, _remove, z))
+		v.add_child(row)
+		v.add_child(K.L(HandoutView.foot(n.opts), t.fb, 12 * z, INK2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		return _on_parchment(card, v, z)
 	v.add_child(msg)
 	v.add_child(K.L("— %s" % who, lora, 18 * z, INK, HORIZONTAL_ALIGNMENT_RIGHT))
 	var reply := _btn("Reply", true, _reply, z)
@@ -204,6 +230,9 @@ func _build_card() -> Control:
 	keep.tooltip_text = "Onto your sheet's Notes (My notes)"
 	var shut := _btn("Close", false, close, z)
 	v.add_child(K.HB(10, [reply, keep, shut]))
+	return _on_parchment(card, v, z)
+
+func _on_parchment(card: Control, v: Control, z: float) -> Control:
 	var m := MarginContainer.new()
 	for side in ["left", "right"]:
 		m.add_theme_constant_override("margin_" + side, int(26 * z * K.S))
@@ -273,6 +302,17 @@ func _seal(c: Control, letter: String) -> void:
 	c.draw_string(f, at + Vector2(-tw.x / 2, fs * 0.36), letter, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.95, 0.8, 0.68))
 
 # ---------- the buttons ----------
+
+# A handout off the player's list: asked once more on the button itself.
+var _sure := false
+
+func _remove() -> void:
+	if not _sure:
+		_sure = true
+		(find_child("Remove", true, false).find_children("*", "Label", true, false)[0] as Label).text = "Tap again to remove it"
+		return
+	(n.opts.remove as Callable).call()
+	close()
 
 func _reply() -> void:
 	var back := str(n.get("from_dev", ""))

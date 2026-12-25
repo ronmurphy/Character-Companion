@@ -210,6 +210,10 @@ CMD[two_device]="(CC_FACES_DIR=\$D/faces-host CC_REPORT_DIR=\$D/reports CC_TABLE
 	sleep 2; CC_FACES_DIR=\$D/faces-guest CC_TABLE_PORTS=-19900 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/table_net_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL|SCRIPT ERROR)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
 CMD[notes]="(CC_TABLE_PORTS=-19200 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/notes_check.gd -- host \$D > \$D/host.txt 2>&1 &
 	sleep 2; CC_TABLE_PORTS=-19200 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/notes_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL|SCRIPT ERROR)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
+CMD[handouts_unit]="CC_TABLE_PORTS=-19320 CC_TABLE_CFG=\$D/t.cfg CC_HANDOUTS_DIR=\$D/ho $G -s res://tests/handouts_check.gd -- unit \$D"
+CMD[handouts_home]="CC_TABLE_PORTS=-19330 CC_TABLE_CFG=\$D/t.cfg CC_HANDOUTS_DIR=\$D/ho $G -s res://tests/handouts_check.gd -- home \$D"
+CMD[handouts]="(CC_HANDOUTS_DIR=\$D/ho-h CC_TABLE_PORTS=-19240 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/handouts_check.gd -- host \$D > \$D/host.txt 2>&1 &
+	sleep 2; CC_HANDOUTS_DIR=\$D/ho-g CC_TABLE_PORTS=-19240 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/handouts_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL|SCRIPT ERROR)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
 CMD[rewards_unit]="$G -s res://tests/rewards_check.gd -- unit"
 CMD[loot_unit]="$G -s res://tests/loot_check.gd -- unit"
 CMD[turn_lock]="CC_TABLE_PORTS=-19100 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/turn_lock_check.gd"

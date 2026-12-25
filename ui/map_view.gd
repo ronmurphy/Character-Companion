@@ -4269,10 +4269,11 @@ func _top_bar(rec: Dictionary) -> Control:
 		env.name = "Envelope"
 		env.tooltip_text = "Send a note (a familiar carries it)"
 		_item(items, env, "Send a note", "a familiar carries it", send)
-	if netb != null and netb.role != "" and netb.is_dm():
-		# Notes passed by familiar (ui/notes_log.gd): the DM's count of the ones not read yet.
+	if netb.is_dm() if netb != null and netb.role != "" else TableNet.is_dm_profile(ch):
+		# Notes passed by familiar (ui/notes_log.gd): the DM's count of the ones not read yet. Off a
+		# table too, for the handouts a DM makes ready at home (ui/handout_list.gd).
 		var open_notes := get_node_or_null("NotesLog") != null
-		var unread: int = netb.notes_unread()
+		var unread: int = netb.notes_unread() if netb != null and netb.role != "" else 0
 		_notes_seen = unread
 		var nts := func():
 			load("res://ui/notes_log.gd").toggle(self)
@@ -4288,11 +4289,12 @@ func _top_bar(rec: Dictionary) -> Control:
 			K.L("Notes" + (" · %d" % unread if unread else ""), t.fb, 13, n_col)])
 		var nc := _chip(nl, nts, open_notes)
 		nc.name = "NotesChip"
-		_item(items, nc, "Notes", "notes passed by familiar; write one from there", nts, open_notes)
+		_item(items, nc, "Notes", "handouts, and notes passed by familiar", nts, open_notes)
 		# Rewards after a fight (ui/rewards_log.gd): shown while one waits to be given out.
-		var waiting: int = netb.rewards_open().size()
+		var at_one: bool = netb != null and netb.role != ""
+		var waiting: int = netb.rewards_open().size() if at_one else 0
 		var open_rw := get_node_or_null("RewardsLog") != null
-		if waiting > 0 or open_rw or netb.rewards_given().size() > 0:  # given out tonight: Take back is there
+		if waiting > 0 or open_rw or (at_one and netb.rewards_given().size() > 0):  # given out tonight: Take back is there
 			var rws := func():
 				load("res://ui/rewards_log.gd").toggle(self)
 				if get_node_or_null("RewardsLog") != null and on_history.is_valid():

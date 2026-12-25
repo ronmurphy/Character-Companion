@@ -280,6 +280,7 @@ func _area_tabs() -> Control:
 
 const PORTRAIT := 78.0  # as tall as the name, the class line and the XP bar
 const XpBar := preload("res://ui/xp_bar.gd")
+const HandoutList := preload("res://ui/handout_list.gd")
 const LevelUpUI := preload("res://ui/level_up.gd")
 const LevelUp := preload("res://core/level_up.gd")
 
@@ -8634,6 +8635,13 @@ func note_text(k: String) -> String:
 	return plain(U.dg(ch, "text").get(k))
 
 func _page_notes(page: VBoxContainer) -> void:
+	# What the DM has shown them (ui/handout_list.gd), over the pages.
+	var hand: Control = HandoutList.player_section(ch, t, get_tree(), _handouts_saved, _handouts_again)
+	if hand != null:
+		page.add_child(hand)
+	var net = HandoutList.TableNet.running(get_tree())
+	if net != null and not net.handouts_changed.is_connected(_handouts_again):
+		net.handouts_changed.connect(_handouts_again)
 	if note_tab == "":
 		note_tab = "mine" if note_text("mine") != "" else "backstory"
 	var flow := HFlowContainer.new()
@@ -8665,6 +8673,19 @@ func _page_notes(page: VBoxContainer) -> void:
 	page.add_child(K.P(t.card, K.VB(8, [head, te]), [14, 12, 14, 12]))
 	if note_tab != "mine" and U.dg(U.dg(ch, "state"), "notes").has(note_tab) and plain(U.dg(ch, "text").get(note_tab)) != note_text(note_tab):
 		page.add_child(K.L("Edited here. A refresh from D&D Beyond keeps your version.", t.fb, 12, t.text2))
+
+func _handouts_saved() -> void:
+	if storage != null:
+		storage.save(ch)
+
+# One came in, was opened or taken away: the Notes tab again, unless they're writing there (it shows
+# the next time the page is drawn).
+func _handouts_again() -> void:
+	if not is_inside_tree() or tab != "Notes":
+		return
+	var f := get_viewport().gui_get_focus_owner()
+	if not (f is TextEdit and is_ancestor_of(f)):
+		rebuild.call_deferred()
 
 func _style_text(te: TextEdit) -> void:
 	var sb := StyleBoxFlat.new()

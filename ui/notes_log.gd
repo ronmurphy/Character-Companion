@@ -2,7 +2,9 @@
 # notes are being passed, and then it's a click from them to read them, but often the DM won't").
 # Down the right edge, where History opens (one of them at a time). Newest first: who to whom, when,
 # by which familiar; a player's note to someone else stays hidden until the DM taps it. Write a
-# note from here, to everyone (it opens at once on every screen) or to one player.
+# note from here, to everyone (it opens at once on every screen) or to one player. On top of them the
+# DM's handouts (ui/handout_list.gd; the user's pick B, 2026-12-25), which are made ready at home too:
+# off a table the drawer opens with only those.
 extends RefCounted
 
 const K := preload("res://ui/kit.gd")
@@ -15,9 +17,7 @@ static func toggle(mv) -> void:
 		have.name = "NotesLogClosing"
 		have.queue_free()
 		return
-	var net = TableNet.running(mv.get_tree())
-	if net == null:
-		return
+	var net = TableNet.get_net(mv.get_tree())
 	if mv.get_node_or_null("RewardsLog") != null:
 		load("res://ui/rewards_log.gd").toggle(mv)  # one drawer at a time
 	if mv.get_node_or_null("LootPage") != null:
@@ -54,11 +54,21 @@ static func toggle(mv) -> void:
 		if is_instance_valid(inner):
 			_fill(mv, inner, net)
 	fill.call()
+	dim.set_meta("fill", fill)  # ui/handout_list.gd redraw
 	net.notes_changed.connect(fill)
+	net.handouts_changed.connect(fill)
+	var was := [str(net.role)]
+	var role := func():  # a table opened or ended under it: the notes part comes or goes
+		if str(net.role) != was[0]:
+			was[0] = str(net.role)
+			fill.call()
+	net.changed.connect(role)
 	mv.resized.connect(place)
 	dim.tree_exiting.connect(func():
 		if is_instance_valid(net) and net.notes_changed.is_connected(fill):
 			net.notes_changed.disconnect(fill)
+			net.handouts_changed.disconnect(fill)
+			net.changed.disconnect(role)
 		if mv.resized.is_connected(place):
 			mv.resized.disconnect(place))
 
@@ -71,7 +81,13 @@ static func _fill(mv, v: VBoxContainer, net) -> void:
 		toggle(mv)
 		mv._rebuild_bar())
 	close.mouse_filter = Control.MOUSE_FILTER_STOP
-	v.add_child(K.HB(8, [K.expand(K.L("Notes passed tonight", t.fh, 19, t.accent)), close]))
+	var table: bool = net.role != ""
+	v.add_child(K.HB(8, [K.expand(K.L("Notes", t.fh, 19, t.accent)), close]))
+	load("res://ui/handout_list.gd").dm_section(mv, v, net)
+	if not table:
+		return  # at home: nobody to pass a note to
+	v.add_child(K.gap(4))
+	v.add_child(K.L("Notes passed tonight", t.fh, 17, t.accent))
 	var write := func(to: String):
 		load("res://ui/note_write.gd").open(mv.get_tree(), net, to)
 	var all: Control = mv._chip(K.L("To everyone", t.fb, 13, t.bg.fill2), write.bind("all"), true)

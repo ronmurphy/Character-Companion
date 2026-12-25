@@ -145,7 +145,8 @@ Each file is named once, under what it is mostly for. Each line comes from the f
 - `ui/table_call.gd`: the table finds the player: the "Join as …?" card, the gold bar, and the cover over the map until the table's own map has come.
 - `ui/table_panel.gd`: the lists: the tables on this Wi-Fi to join, and who asks to come in.
 - `ui/familiars.gd`, `ui/familiar_note.gd`, `ui/note_write.gd`: notes passed at the table, carried by a familiar (raven, owl, bat, cat, rat, frog).
-- `ui/notes_log.gd`: the DM's list of the notes passed.
+- `ui/notes_log.gd`: the DM's list of the notes passed, under the handouts.
+- `core/handouts.gd`, `ui/handout_list.gd`, `ui/handout_edit.gd`, `ui/handout_view.gd`: handouts: a letter or a picture the DM makes ready and shows to everyone or one player; they stay on the player's Notes tab.
 
 **The DM's map and tools**
 - `ui/map_view.gd` (5,718 lines): the battle map: a saved map with tokens that snap to its squares, pan and zoom, and the DM's bar.

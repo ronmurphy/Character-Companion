@@ -276,7 +276,11 @@ using it. Reliability matters more than new features: a bad night can lose the t
   leaving its reach asks the DM quietly (`ui/map_view.gd` `_opp_hush`).
 - **Cards over every screen:** `ui/hit_card.gd`, `ui/target_pick.gd`, `ui/heal_pick.gd`,
   `ui/opp_card.gd`, `ui/save_ask.gd`, `ui/save_call.gd`, `ui/door_card.gd`,
-  `ui/familiar_note.gd`.
+  `ui/familiar_note.gd`, `ui/handout_view.gd`.
+- **Handouts** (a letter or a picture the DM shows): `core/handouts.gd` (both lists, the picture
+  files, what may come off the wire), `ui/handout_list.gd` (the DM's list in Notes, the player's on
+  the Notes tab), `ui/handout_edit.gd` (making and showing one), `ui/handout_view.gd` (the player's
+  screen); on the wire, `show_handout` in `core/table_net.gd`.
 - **The DM's side:** `ui/dm_rail.gd` (the rail), `core/map_prep.gd` (a map's roster, encounters,
   loot tables, NPCs, notes) with its pages `ui/enc_place.gd`, `ui/loot_page.gd`, `ui/npc_page.gd`,
   `ui/map_notes.gd`; `ui/fight_pick.gd` and `ui/fight_chips.gd` (where a fight is, the party
@@ -321,6 +325,9 @@ rename) and keep a `.bak`. The top level:
   `fog_areas`, and the DM's own lists (`core/map_prep.gd`): `roster`, `encounters`, `loot`, `npcs`,
   `dm_notes`: those five are `MP.DM_ONLY` (section 2). The DM's profile keeps its maps the same
   way, in `user://dm.json`.
+- `handouts` (what the DM showed this player) and `handouts_dm` (what a DM made ready, with who was
+  shown it and who opened it). Each picture is a file of its own in Documents/CharacterCompanion/Handouts,
+  one per copy, deleted with its entry; neither list goes to the table with the sheet (`SHEET_SKIP`).
 - `ddbBase`: the last download's gear, so Refresh can tell the player's changes from D&D Beyond's
 
 **Data files** (`data/`): `srd_monsters.json`, `srd_monsters_2024.json`, `srd_spells.json`,
@@ -750,7 +757,7 @@ art or code). They should replace the plain roll message while keeping the same 
   (each minute, and as it goes to the background): if the app restarts within the hour, opening
   that character goes back to the table by itself, for a minute at most. Leaving forgets it.
 - **What waits for a sleeping phone.** A device that said "away" (or went quiet past 15 s) gets
-  these when it's back, in order: notes, buffs, hits, heals and their Undo, a fight's conditions,
+  these when it's back, in order: notes, handouts (of one shown twice, the last), buffs, hits, heals and their Undo, a fight's conditions,
   Help, stabilize and revive (`_relay_or_wait`). A new message that changes a player's sheet must
   wait there too, or the DM's card says Sent and the sheet never knew (2026-12-17: a phone asleep
   past 15 s lost a goblin's 7).

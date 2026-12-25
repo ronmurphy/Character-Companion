@@ -138,7 +138,7 @@ var _me_check_at := 0
 var sheets := {}  # device → the player's character, without its maps (on the host, and on the DM)
 var _sheet_sent := {}  # this device's sheet as last sent: key → hash
 var _sheet_check_at := 0
-const SHEET_SKIP := ["maps", "maps_removed", "meta", "ddbBase", "dice"]  # (dice: counted at each roll, core/dice_feats.gd)
+const SHEET_SKIP := ["maps", "maps_removed", "meta", "ddbBase", "dice", "handouts", "handouts_dm"]  # (dice: counted at each roll, core/dice_feats.gd)
 
 static func sheet_of(c: Dictionary) -> Dictionary:
 	var out := {}
@@ -3660,6 +3660,108 @@ func _note_in(n: Dictionary, copy: bool) -> void:
 	notes_changed.emit()
 	if not copy and is_inside_tree():
 		load("res://ui/familiar_note.gd").came(get_tree(), x, self)
+
+# ---------- handouts: a letter or a picture from the DM (core/handouts.gd) ----------
+# The user's picks, 2026-12-25 (docs/DECISIONS.md). The DM's device sends one to the host with the
+# devices it's for, the host passes it on as it does notes (one away gets it when they're back), and
+# each player's device says when it was opened, for the DM's "2 of 3 opened it". Only the DM shows
+# one, and never to the test players. An app from before this doesn't know it: it counts as not opened.
+const Handouts := preload("res://core/handouts.gd")
+signal handouts_changed  # one was shown, opened or came in: the DM's list, the player's Notes tab
+
+# The devices it would go to: every player but the DM, or the one named.
+func handout_devs(to: String) -> Array:
+	var out := []
+	for pl in players():
+		var id := str(pl.get("id", ""))
+		if id != "" and id != dm_device() and not is_tester(id) and (to == "all" or to == id):
+			out.append(id)
+	return out
+
+# The DM shows it: to "all" or a player's device. How many it went to (0: nobody there, or its
+# picture is gone from this device).
+func show_handout(h: Dictionary, to: String) -> int:
+	if role == "" or not is_dm():
+		return 0
+	var devs := handout_devs(to)
+	var sid := Handouts.new_id()
+	var m: Dictionary = Handouts.pack(h, sid) if devs.size() else {}
+	if m.is_empty():
+		return 0
+	Handouts.mark_shown(h, sid, to, note_to_name(to), devs)
+	_saved()
+	if role == "guest":
+		_queue(_out, {"t": "handout", "devs": devs, "h": m})
+	else:
+		_handout_host(m, devs, char_name(ch))
+	handouts_changed.emit()
+	return devs.size()
+
+func _handout_host(h, devs, from: String) -> void:
+	var c: Dictionary = Handouts.clean(h)
+	if c.is_empty() or not (devs is Array):
+		return
+	var m := {"t": "handout_in", "h": c, "from": from.left(60), "at": Time.get_unix_time_from_system()}
+	for d in handout_devs("all"):
+		if d in devs:
+			_handout_to(d, m)
+
+func _handout_to(device: String, m: Dictionary) -> void:
+	if device == my_id():
+		if str(m.t) == "handout_in":
+			_handout_in(m)
+		elif is_dm():
+			_handout_opened_by(str(m.dev), str(m.id), str(m.sid))
+		return
+	for id in peers:
+		if peers[id].state == "in" and str(peers[id].device) == device:
+			_send_to(peers[id], m)
+			return
+	if not _note_wait.has(device):
+		_note_wait[device] = []
+	if str(m.t) == "handout_in":  # shown again while they're away: only the last one waits (a picture is big)
+		_note_wait[device] = _note_wait[device].filter(func(x): return not (str(x.get("t", "")) == "handout_in" and str(x.h.id) == str(m.h.id)))
+	_note_wait[device].append(m)
+
+func _handout_in(m: Dictionary) -> void:
+	var c: Dictionary = Handouts.clean(m.get("h"))
+	if c.is_empty() or ch.is_empty() or as_dev != "":
+		return
+	if str(Handouts.get_one(ch, str(c.id)).get("sid", "")) == str(c.sid):
+		return  # twice (back after a drop): once
+	var h: Dictionary = Handouts.take(ch, c, str(m.get("from", "The DM")), float(m.get("at", Time.get_unix_time_from_system())))
+	if h.is_empty():
+		say("handout", "The DM showed you a picture, but this device couldn't save it.", 8)
+		return
+	_saved()
+	handouts_changed.emit()
+	if is_inside_tree():
+		load("res://ui/handout_view.gd").came(get_tree(), h, self)
+
+# This player opened it (ui/handout_view.gd): the DM's row counts it. Opened with no table (at home,
+# before the word got out): said the next time it's opened at one.
+func handout_opened(h: Dictionary) -> void:
+	var tell: bool = role != "" and as_dev == "" and h.get("told", false) != true
+	if h.get("seen", false) == true and not tell:
+		return
+	h["seen"] = true
+	if tell:
+		h["told"] = true
+		if role == "guest":
+			_queue(_out, {"t": "handout_seen", "id": str(h.get("id", "")), "sid": str(h.get("sid", ""))})
+		else:
+			_handout_seen(my_id(), str(h.get("id", "")), str(h.get("sid", "")))
+	_saved()
+	handouts_changed.emit()
+
+# The host: a player opened one; the DM hears of it.
+func _handout_seen(dev: String, id: String, sid: String) -> void:
+	_handout_to(dm_device(), {"t": "handout_seen_in", "dev": dev, "id": id, "sid": sid})
+
+func _handout_opened_by(dev: String, id: String, sid: String) -> void:
+	if Handouts.mark_seen(ch, id, sid, dev):
+		_saved()
+		handouts_changed.emit()
 
 # ---------- the fight: turn order, initiative, conditions (core/fight.gd) ----------
 # The user, 2026-12-07: the DM starts it, everyone rolls initiative (the app's dice or their own),
@@ -7659,6 +7761,13 @@ func _host_message(id: int, m: Dictionary) -> void:
 			# A player's (or the DM's) note by familiar: on to whoever it's for (send_note).
 			if p.state == "in" and m.get("n") is Dictionary:
 				_note_host(str(p.device), m.n)
+		"handout":
+			# The DM shows a letter or a picture (show_handout): on to the players it's for.
+			if p.state == "in" and str(p.device) == dm_device():
+				_handout_host(m.get("h"), m.get("devs"), str(p.char))
+		"handout_seen":
+			if p.state == "in":
+				_handout_seen(str(p.device), str(m.get("id", "")).left(40), str(m.get("sid", "")).left(40))
 		"reward":
 			# The DM gives out a player's XP and loot (give_reward); it waits for a player who's away.
 			if p.state == "in" and str(p.device) == dm_device() and m.get("r") is Dictionary:
@@ -8555,7 +8664,7 @@ func dm_share(rec: Dictionary) -> bool:
 	return true
 
 func _guest_message(m: Dictionary) -> void:
-	if as_dev != "" and str(m.get("t", "")) in ["reward_in", "reward_back_in", "claim", "note_in", "dice", "pics"]:
+	if as_dev != "" and str(m.get("t", "")) in ["reward_in", "reward_back_in", "claim", "note_in", "handout_in", "dice", "pics"]:
 		return  # a test player: no loot, no notes, nothing to show
 	match str(m.get("t", "")):
 		"wait":
@@ -8691,6 +8800,11 @@ func _guest_message(m: Dictionary) -> void:
 		"note_in":
 			if m.get("n") is Dictionary:
 				_note_in(m.n, m.get("copy", false) == true)
+		"handout_in":
+			_handout_in(m)
+		"handout_seen_in":
+			if is_dm():
+				_handout_opened_by(str(m.get("dev", "")), str(m.get("id", "")), str(m.get("sid", "")))
 		"reward_in":
 			if m.get("r") is Dictionary:
 				_reward_in(m.r)

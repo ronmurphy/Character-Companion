@@ -21,7 +21,8 @@ static func merge(old: Dictionary, new: Dictionary) -> Dictionary:
 	if old.get("state") is Dictionary:
 		out["state"] = old.state.duplicate(true)
 	# Maps from a photo (core/map_photo.gd) live on the character, not on D&D Beyond (Duet, 2026-12-17).
-	for k in ["maps", "maps_removed"]:
+	# So do the handouts: what the DM showed them, and a DM's own (core/handouts.gd).
+	for k in ["maps", "maps_removed", "handouts", "handouts_dm"]:
 		if old.get(k) is Array:
 			out[k] = (old[k] as Array).duplicate(true)
 	if old.get("build") is Dictionary:  # the plan it follows (core/build_plan.gd)

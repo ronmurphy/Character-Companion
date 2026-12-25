@@ -166,6 +166,9 @@ func _send() -> void:
 	queue_free()
 
 func _style(te: TextEdit) -> void:
+	style_box(te, t)
+
+static func style_box(te: TextEdit, t: Dictionary) -> void:  # a handout's too (ui/handout_edit.gd)
 	var f: Dictionary = t.get("field", {"fill": Color(0, 0, 0, 0.3), "border": Color(1, 1, 1, 0.2), "bw": 1.0, "radius": 10})
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = f.fill
