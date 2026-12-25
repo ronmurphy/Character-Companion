@@ -684,7 +684,87 @@
 					"Incapacitated"
 				],
 				"cond_all": true,
+				"wake": true,
 				"note": "Only one that can see the pattern. Its speed is 0 while charmed. It ends for it if it takes any damage, or someone uses an action to shake it out of its stupor."
+			}
+		],
+		"Bestow Curse": [
+			{
+				"do": "save_cond",
+				"one": true,
+				"fail": "cursed",
+				"fails": [
+					"Disadvantage with one ability",
+					"Disadvantage on attacks against you",
+					"It may lose its action",
+					"1d8 more from your hits"
+				],
+				"note": "Until the spell ends, one of: disadvantage on one ability's checks and saves (the caster names it); disadvantage on its attacks against the caster; a WIS save as each of its turns starts, or it wastes its action; 1d8 more necrotic from the caster's attacks and spells.",
+				"2024": {
+					"fails": [
+						"Disadvantage with one ability",
+						"Disadvantage on attacks against you",
+						"It may have to Dodge",
+						"1d8 more from your hits"
+					],
+					"note": "Until the spell ends, one of: Disadvantage on one ability's checks and saves (the caster names it); Disadvantage on its attacks against the caster; a WIS save as each of its turns starts, or it must take the Dodge action; 1d8 more Necrotic from the caster's attack rolls and spells."
+				}
+			}
+		],
+		"Gaseous Form": [
+			{
+				"do": "buff",
+				"who": 1,
+				"adv": [
+					[
+						"save",
+						"str"
+					],
+					[
+						"save",
+						"dex"
+					],
+					[
+						"save",
+						"con"
+					]
+				],
+				"2014": {
+					"mods": [
+						[
+							"resistance",
+							"nonmagical-damage",
+							null
+						]
+					],
+					"text": "A misty cloud: your only speed is flying 10 ft; resistance to nonmagical damage; advantage on Strength, Dexterity and Constitution saves; you can't talk, attack, cast spells or handle objects. It ends at 0 hit points."
+				},
+				"2024": {
+					"up": 1,
+					"mods": [
+						[
+							"resistance",
+							"bludgeoning",
+							null
+						],
+						[
+							"resistance",
+							"piercing",
+							null
+						],
+						[
+							"resistance",
+							"slashing",
+							null
+						],
+						[
+							"immunity",
+							"prone",
+							null
+						]
+					],
+					"text": "A misty cloud: a Fly Speed of 10 ft (you hover) and no other; Resistance to Bludgeoning, Piercing and Slashing damage; immune to Prone; Advantage on Strength, Dexterity and Constitution saves; you can't talk, attack, cast spells or handle objects. It ends at 0 Hit Points, or with a Magic action of yours."
+				}
 			}
 		],
 		"Fear": [
@@ -1032,6 +1112,11 @@
 		"Stinking Cloud": [
 			{
 				"do": "save_cond",
+				"2014": {
+					"fail": "it spends its action retching",
+					"at_turn": true,
+					"note": "Each creature that starts its turn wholly in the cloud saves: on a failure it spends that turn's action retching and reeling. One that doesn't need to breathe, or is immune to poison, succeeds."
+				},
 				"2024": {
 					"cond": [
 						"Poisoned"

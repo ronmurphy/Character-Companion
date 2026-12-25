@@ -4381,7 +4381,7 @@ func _spells(kind: String) -> Array:
 		var sp: Dictionary = list[i]
 		if sp.get("item") is Dictionary:
 			continue  # from an item, held while it lasts: FROM YOUR ITEMS casts it again
-		var ct := str(sp.get("castingTime", "")).to_lower()
+		var ct := str(sp.get("castingTime", "")).to_lower().get_slice(" or ", 0)
 		var bonus := ct.contains("bonus")
 		if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") or bonus != (kind == "bonus"):
 			continue

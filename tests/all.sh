@@ -170,6 +170,7 @@ CMD[monsters_play]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/monsters_play_check
 CMD[magic_items]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/magic_items_check.gd -- \$D"
 CMD[equipment]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/equipment_check.gd -- \$D"
 CMD[spellcasting]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/spellcasting_check.gd -- \$D"
+CMD[spells_three]="CC_TABLE_PORTS=-18930 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/spells_three_check.gd -- \$D"
 CMD[channel]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/channel_check.gd -- \$D"
 CMD[build_plan]="$G -s res://tests/build_plan_check.gd"
 CMD[build_level]="$G -s res://tests/build_level_check.gd"

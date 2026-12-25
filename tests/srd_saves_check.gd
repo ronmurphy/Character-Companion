@@ -97,7 +97,7 @@ func _run() -> void:
 		[InApp.save_cond_of("Sleep", "2014"), InApp.save_cond_of("Color Spray", "2014")])
 	ok("…2024 Sleep: Incapacitated; 2024 Color Spray: Blinded for its next turn", sc.call("Sleep", "2024") == ["Incapacitated"] and sc.call("Color Spray", "2024") == ["Blinded"]
 		and int(InApp.save_cond_of("Color Spray", "2024").get("turns", 0)) == 1, [InApp.save_cond_of("Sleep", "2024"), InApp.save_cond_of("Color Spray", "2024")])
-	ok("Stinking Cloud: 2024 only (Poisoned); 2014's takes the action, no condition", InApp.save_cond_of("Stinking Cloud", "2014").is_empty() and sc.call("Stinking Cloud", "2024") == ["Poisoned"],
+	ok("Stinking Cloud: Poisoned in 2024; 2014's takes the action, no condition", InApp.save_cond_of("Stinking Cloud", "2014").has("fail") and not InApp.save_cond_of("Stinking Cloud", "2014").has("cond") and sc.call("Stinking Cloud", "2024") == ["Poisoned"],
 		[InApp.save_cond_of("Stinking Cloud", "2014"), InApp.save_cond_of("Stinking Cloud", "2024")])
 	ok("Hold Person keeps its Paralyzed in both years", sc.call("Hold Person", "2014") == ["Paralyzed"] and sc.call("Hold Person", "2024") == ["Paralyzed"])
 	ok("a 2024 note over the 2014 one (Entangle: Strength (Athletics))", str(InApp.save_cond_of("Entangle", "2024").get("note", "")).contains("Athletics")
@@ -118,7 +118,7 @@ func _run() -> void:
 			and ss.aims.any(func(a): return a[0] == "Web"), [got["Web"], ss.aims])
 		ok("%s Entangle: Restrained; Banishment: Incapacitated" % y, cond_of.call("Entangle") == ["Restrained"] and cond_of.call("Banishment") == ["Incapacitated"], [got["Entangle"], got["Banishment"]])
 		if y == "2014":
-			ok("2014 Sleep, Color Spray, Stinking Cloud: no save sent", got["Sleep"].is_empty() and got["Color Spray"].is_empty() and got["Stinking Cloud"].is_empty(),
+			ok("2014 Sleep, Color Spray: no save sent; Stinking Cloud: a CON save, no condition (SRD 5.1 p. 182)", got["Sleep"].is_empty() and got["Color Spray"].is_empty() and str(got["Stinking Cloud"].get("save_ab", "")) == "con" and cond_of.call("Stinking Cloud").is_empty(),
 				[got["Sleep"], got["Color Spray"], got["Stinking Cloud"]])
 		else:
 			ok("2024 Sleep: Incapacitated on a failed WIS save", cond_of.call("Sleep") == ["Incapacitated"] and str(got["Sleep"].get("save_ab", "")) == "wis", got["Sleep"])

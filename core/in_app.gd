@@ -21,7 +21,7 @@
 #     the spell's (Hold Person with a 4th-level slot: three), each picked and saving on its own
 #     (ui/sheet.gd _aim_more). many: that many at the spell's own level (Bane: three). stays: of its conditions, those that don't end with the spell (Earthquake's
 #     Prone: it gets up on its turn). fail: what a failed save does in words, when it's no condition of
-#     the rules (2024 Phantasmal Force), on the DM's card. An area's spell is placed on the map and goes to
+#     the rules (2024 Phantasmal Force), on the DM's card; fails: the caster picks one of these (Bestow Curse). An area's spell is placed on the map and goes to
 #     each creature in it, a player's save on their own device (ui/sheet.gd _send_area). one: one creature's,
 #     whatever size it names. pick: "of your choice" (2024 Sleep): allies start left out. not_me: not the
 #     caster (2024 Entangle). at_turn: it's for one who starts their turn there (Web), so a player is asked

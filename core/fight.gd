@@ -1040,7 +1040,7 @@ static func place(f: Dictionary, id: String) -> int:
 # play.gd spends_slot; Duet's SRD gaps, 2026-12-20, #23). quick: cast with Quickened Spell (#15): a
 # bonus-action spell this time, kept as quick for 2024's rule (spell_block).
 static func spell_info(sp: Dictionary, ch := {}, quick := false) -> Dictionary:
-	var ct := str(sp.get("castingTime", "")).to_lower()
+	var ct := str(sp.get("castingTime", "")).to_lower().get_slice(" or ", 0)
 	var lv := int(U.num(sp.get("level", 0)))
 	var u = sp.get("uses")
 	var own_use: bool = u is Dictionary and int(U.num(u.get("max"))) > int(U.num(u.get("used"))) and not u.has("with")
