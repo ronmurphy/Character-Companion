@@ -59,9 +59,11 @@ static func spell_reach(sp: Dictionary) -> int:
 	var c: Dictionary = sp.get("computed", {}) if sp.get("computed") is Dictionary else {}
 	var r = c.get("range")
 	var origin := str(r.get("origin", "")) if r is Dictionary else ""
-	if origin == "Self" or sp.get("healing") != null:
+	if origin == "Self" or sp.get("healing") != null or str(sp.get("name", "")) == "Light":  # (2014 Light's save is a foe's whose thing you touch)
 		return -1
-	if sp.get("attack") == null and c.get("damage") == null and sp.get("save") == null and not str(sp.get("description", "")).contains("saving throw"):
+	# (A save it makes, in words only; not one it helps with: Resistance, Bless, Haste.)
+	if sp.get("attack") == null and c.get("damage") == null and sp.get("save") == null \
+			and RegEx.create_from_string("(?i)\\b(?:makes?|succeeds? on) an? (?:[\\w-]+ ){0,3}saving throw").search(str(sp.get("description", ""))) == null:
 		return -1  # nothing aimed at anyone (Mage Armor, Light, Detect Magic)
 	if origin == "Touch":
 		return 5

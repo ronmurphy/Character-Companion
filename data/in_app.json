@@ -40,6 +40,22 @@
 				"text": "Beacon of Hope: advantage on Wisdom saves and death saves, and any healing gives you the most it can."
 			}
 		],
+		"Shillelagh": [
+			{
+				"do": "buff",
+				"who": 0,
+				"2014": {"text": "Your club or quarterstaff attacks with your spellcasting ability when that's better, deals a d8, and is magical."},
+				"2024": {"text": "Your club or quarterstaff attacks with your spellcasting ability when that's better, with a bigger damage die, and may deal force damage."}
+			}
+		],
+		"Produce Flame": [
+			{
+				"do": "buff",
+				"who": 0,
+				"2014": {"breaks": ["hurl"], "text": "A flame in your hand: bright light for 10 ft, dim for 10 more. Hurl it from Attacks (your action, 30 ft): that ends it."},
+				"2024": {"text": "A flame in your hand: bright light for 20 ft, dim for 20 more. Your action hurls fire from it, from Attacks (60 ft), as often as you like."}
+			}
+		],
 		"Shield of Faith": [
 			{
 				"do": "buff",

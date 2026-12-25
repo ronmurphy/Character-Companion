@@ -319,7 +319,7 @@ static func turn_start(ch: Dictionary) -> Array:
 
 # Shield is up on you: no damage from Magic Missile (both years).
 static func shielded(ch: Dictionary) -> bool:
-	return records(ch).any(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("name", "")) == "Shield")
+	return has_spell(ch, "Shield")
 
 # Temporary hit points at the start of your turn (Heroism: the caster's spellcasting modifier).
 static func turn_temp(ch: Dictionary) -> int:
@@ -674,6 +674,10 @@ static func adv_for(ch: Dictionary, kind: String, ab: String, which := "adv") ->
 			if a[0] == kind and (a[1] == "" or a[1] == ab or (a[1] == "death" and ab == "")) and not (str(r.name) in out):
 				out.append(str(r.name))
 	return out
+
+# A spell's effect is on this character (Shillelagh, Produce Flame's flame).
+static func has_spell(ch: Dictionary, name: String) -> bool:
+	return records(ch).any(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("name", "")) == name)
 
 static func _with(ch: Dictionary, field: String) -> String:
 	for r in records(ch):
