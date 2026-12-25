@@ -15,6 +15,13 @@ extends RefCounted
 #   Precise Hunter    a 2024 ranger's (17): advantage on the creature their Hunter's Mark is on.
 #   Steady Aim        a 2024 rogue's (3): a bonus action, advantage on the next attack this turn, no moving.
 #   Elusive           a rogue's (18): no attack roll has advantage against them.
+# And from section 6 (docs/srd/06-sorcerer-warlock-wizard.md):
+#   Elemental Affinity  a draconic sorcerer's (6): Charisma on one damage roll of a spell of their dragon's type.
+#   Empowered Evocation an evoker's (10): Intelligence on one damage roll of a wizard's evocation spell.
+#   Potent Cantrip    an evoker's (2014 6, 2024 3): half a cantrip's damage on a save made; 2024 on a miss too.
+#   Pact of the Blade a warlock's pact weapon: proficient with it; 2024 Charisma to attack with it. Lifedrinker on it.
+#   Dark One's Blessing a Fiend warlock's: temporary hit points when a creature falls.
+#   Sorcerous Restoration, Magical Cunning, Eldritch Master: points and pact slots back.
 # All were only words on the sheet. The sheet rolls them (ui/sheet.gd _rider_roll, _d20). A Rage's own
 # (Mindless, Relentless, Persistent) are in core/effects.gd and core/play.gd, the healing in core/heal_to.gd.
 
@@ -263,3 +270,159 @@ static func font_go(ch: Dictionary) -> String:
 			Play.set_used(ch, str(tr.key), int(tr.used) - 1)
 			left = int(tr.max) - int(tr.used) + 1
 	return "A level %d slot spent: %d use%s of Bardic Inspiration ready. It takes no action." % [int(f.level), left, "" if left == 1 else "s"]
+
+# ---------- section 6: the sorcerer, the warlock and the wizard ----------
+
+# The dragons and what their magic deals (SRD 5.1, Draconic Ancestry).
+const DRAGONS := {"Black": "acid", "Blue": "lightning", "Brass": "fire", "Bronze": "lightning", "Copper": "acid", "Gold": "fire",
+	"Green": "poison", "Red": "fire", "Silver": "cold", "White": "cold"}
+
+# The damage type of a draconic sorcerer's Elemental Affinity (6), "" for anyone else. 2024: the one picked, which
+# they resist (core/maker.gd "affinity"). 2014: their Dragon Ancestor's, "Dragon Ancestor: Red" by the app's own
+# maker, or an import's option of the Sorcerer's that names a dragon or a type (never a dragonborn's own ancestry).
+static func affinity(ch: Dictionary) -> String:
+	if ch.is_empty() or not Effects.has_feature(ch, "Elemental Affinity"):
+		return ""
+	for m in U.ag(ch, "modifiers"):
+		if m is Dictionary and str(m.get("type", "")) == "resistance" and str(U.orv(m.get("source"), m.get("from", ""))).begins_with("Elemental Affinity"):
+			return str(m.get("subType", "")).to_lower()
+	for f in U.ag(ch, "features"):
+		if not (f is Dictionary):
+			continue
+		var n := str(f.get("name", ""))
+		var src := str(f.get("source", ""))
+		if not (n.begins_with("Dragon Ancestor") or n.begins_with("Elemental Affinity") or src.contains("Dragon Ancestor") or src.contains("Elemental Affinity")):
+			continue
+		for d in DRAGONS:
+			if RegEx.create_from_string("\\b(%s|%s)\\b" % [d, str(DRAGONS[d]).capitalize()]).search(n) != null:
+				return DRAGONS[d]
+	return ""
+
+# What a class adds to ONE damage roll of a spell, its damage being of type `typ`: {n, why}, {} for nothing.
+# Elemental Affinity (both years): "when you cast a spell that deals damage of the type associated with your
+# draconic ancestry, you can add your Charisma modifier to one damage roll of that spell". Empowered Evocation (both
+# years): "you can add your Intelligence modifier to one damage roll of any wizard evocation spell you cast".
+static func spell_more(ch: Dictionary, sp: Dictionary, typ: String, abilities: Dictionary) -> Dictionary:
+	if sp.get("item") is Dictionary:
+		return {}
+	var n := 0
+	var why := []
+	if typ != "" and typ.to_lower() == affinity(ch):
+		n += maxi(0, int(abilities.cha.mod))
+		why.append("Elemental Affinity")
+	if str(sp.get("source", "")) == "Wizard" and str(sp.get("school", "")).to_lower() == "evocation" and Effects.has_feature(ch, "Empowered Evocation"):
+		n += maxi(0, int(abilities.int.mod))
+		why.append("Empowered Evocation")
+	return {"n": n, "why": " and ".join(why)} if n > 0 else {}
+
+# Potent Cantrip: 2014 "when a creature succeeds on a saving throw against your cantrip, the creature takes half
+# the cantrip's damage (if any)"; 2024 "when you cast a cantrip at a creature and you miss with the attack roll or
+# the target succeeds on a saving throw". on: "save" or "miss".
+static func potent_cantrip(ch: Dictionary, sp: Dictionary, on: String) -> bool:
+	return int(U.num(sp.get("level"))) == 0 and not (sp.get("item") is Dictionary) and Effects.has_feature(ch, "Potent Cantrip") and (on == "save" or Edition.is_2024(ch))
+
+# A warlock's pact weapon (Pact of the Blade): the first melee weapon they have equipped, {} for none. The sheet doesn't
+# say which one it is, and there's one bond at a time (docs/srd-rulings.md). 2014: "You are proficient with it";
+# 2024 the same, and "you can use your Charisma modifier for the attack and damage rolls instead of using
+# Strength or Dexterity".
+static func pact_item(ch: Dictionary, equipped: Array) -> Dictionary:
+	if not Effects.has_feature(ch, "Pact of the Blade"):
+		return {}
+	for it in equipped:
+		if it is Dictionary and it.get("weapon") is Dictionary and str(it.weapon.get("attack", "")) != "ranged":
+			return it
+	return {}
+
+# Lifedrinker, on a hit with the pact weapon (a.pact). 2014 (12): "the creature takes extra necrotic damage equal to
+# your Charisma modifier (minimum 1)": {n, type}. 2024 (9): "Once per turn ... an extra 1d6 Necrotic, Psychic, or
+# Radiant damage (your choice)": {dice, type, picks, any (anyone's turn)}, as _turn_rider takes them. {} for neither.
+static func lifedrinker(ch: Dictionary, a: Dictionary) -> Dictionary:
+	if ch.is_empty() or a.get("pact", false) != true or not Effects.has_feature(ch, "Lifedrinker"):
+		return {}
+	if Edition.is_2024(ch):
+		return {"dice": "1d6", "type": "necrotic", "picks": ["necrotic", "psychic", "radiant"], "any": true}
+	return {"n": maxi(1, int(load("res://core/engine.gd").compute(ch).abilities.cha.mod)), "type": "necrotic"}
+
+# 2024's Eldritch Smite (5), on a hit with the pact weapon: "Once per turn when you hit a creature with your pact
+# weapon, you can expend a Pact Magic spell slot to deal an extra 1d8 Force damage to the target, plus another 1d8 per
+# level of the spell slot, and you can give the target the Prone condition if it is Huge or smaller". As _turn_rider
+# takes it, with the slot it spends; {} with none left.
+static func eldritch_smite(ch: Dictionary, a: Dictionary) -> Dictionary:
+	if ch.is_empty() or a.get("pact", false) != true or not Edition.is_2024(ch) or not Effects.has_feature(ch, "Eldritch Smite"):
+		return {}
+	var pact := U.dg(U.dg(ch, "spellSlots"), "pact")
+	var left := int(U.num(pact.get("max"))) - int(U.num(pact.get("used")))
+	var lv := int(U.num(pact.get("level")))
+	if left <= 0 or lv <= 0:
+		return {}
+	return {"dice": "%dd8" % (1 + lv), "type": "force", "picks": ["force"], "any": true, "slot": "pact",
+		"words": "Spend a pact slot · %s force", "ask": "on this hit?", "left": left,
+		"then": "it falls Prone, if the warlock wants it and it's Huge or smaller"}
+
+# A Fiend warlock's Dark One's Blessing: "when you reduce a hostile creature to 0 hit points, you gain temporary hit
+# points equal to your Charisma modifier + your warlock level (minimum of 1)" (SRD 5.1); 2024 "also ... if someone
+# else reduces an enemy within 10 feet of you to 0 Hit Points". mine: they did it; near: it was within 10 ft. How
+# many they got, 0 for none (temporary hit points don't add up: the higher stays).
+static func blessing(ch: Dictionary, mine: bool, near: bool) -> int:
+	if ch.is_empty() or not Effects.has_feature(ch, "Dark One's Blessing") or not (mine or (near and Edition.is_2024(ch))):
+		return 0
+	var Play = load("res://core/play.gd")
+	if Play.death_state(ch) != "":
+		return 0
+	var n := maxi(1, int(load("res://core/engine.gd").compute(ch).abilities.cha.mod) + Effects.class_level(ch, "Warlock"))
+	return n if Play.give_temp(ch, n) else 0
+
+# Sorcerous Restoration, on a short rest: what it gave, in words, "" for nothing. 2014 (20): "you regain 4 expended
+# sorcery points whenever you finish a short rest". 2024 (5): "you can regain expended Sorcery Points, but no more
+# than a number equal to half your Sorcerer level (round down)", once a long rest: used when that many are spent,
+# else kept for a later rest (docs/srd-rulings.md).
+static func restoration(ch: Dictionary) -> String:
+	var pts: Dictionary = load("res://core/bonus.gd").sorcery(ch)
+	if pts.is_empty() or not Effects.has_feature(ch, "Sorcerous Restoration"):
+		return ""
+	var Play = load("res://core/play.gd")
+	var spent := int(pts.used)
+	var n := 4
+	if Edition.is_2024(ch):
+		n = Effects.class_level(ch, "Sorcerer") / 2
+		if n <= 0 or spent < n:
+			return ""
+		var once := _once(ch, "Sorcerous Restoration")
+		if once.is_empty() or int(once.used) >= int(once.max):
+			return ""
+		Play.set_used(ch, str(once.key), int(once.used) + 1)
+	n = mini(n, spent)
+	if n <= 0:
+		return ""
+	Play.set_used(ch, str(pts.key), spent - n)
+	return "Sorcerous Restoration: %d sorcery point%s back" % [n, "" if n == 1 else "s"]
+
+static func _once(ch: Dictionary, name: String) -> Dictionary:
+	for tr in load("res://core/play.gd").trackers(ch):
+		if str(tr.kind) == "resource" and str(tr.name) == name and int(tr.max) > 0:
+			return tr
+	return {}
+
+# A minute's rite for a warlock's pact slots, once a long rest. 2024's Magical Cunning (2): "you regain expended
+# Pact Magic spell slots but no more than a number equal to half your maximum (round up)", at 20 (Eldritch Master)
+# all of them. 2014's Eldritch Master (20): "regain all your expended spell slots from your Pact Magic feature".
+# {res, name, n (how many now), used (the pact slots spent)}, {} when it's used, or no slot is spent.
+static func cunning(ch: Dictionary) -> Dictionary:
+	var y24 := Edition.is_2024(ch)
+	var once := _once(ch, "Magical Cunning" if y24 else "Eldritch Master")
+	var pact := U.dg(U.dg(ch, "spellSlots"), "pact")
+	var most := int(U.num(pact.get("max")))
+	var spent := int(U.num(pact.get("used")))
+	if once.is_empty() or int(once.used) >= int(once.max) or most <= 0 or spent <= 0:
+		return {}
+	var n := most if not y24 or Effects.has_feature(ch, "Eldritch Master") else (most + 1) / 2
+	return {"res": str(once.key), "name": str(once.name), "n": mini(n, spent), "used": spent, "at": int(once.used)}
+
+static func cunning_go(ch: Dictionary) -> String:
+	var c := cunning(ch)
+	if c.is_empty():
+		return ""
+	var Play = load("res://core/play.gd")
+	Play.set_used(ch, str(c.res), int(c.at) + 1)
+	Play.set_used(ch, "pact", int(c.used) - int(c.n))
+	return "%d pact slot%s back. It takes a minute, and comes back with a long rest." % [int(c.n), "" if int(c.n) == 1 else "s"]

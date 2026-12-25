@@ -25,6 +25,10 @@ const ABILITY := {"Bard": "cha", "Cleric": "wis", "Druid": "wis", "Paladin": "ch
 const KNOWS_2014 := ["Bard", "Ranger", "Sorcerer", "Warlock"]
 const COPY_GP := 50  # per spell level, and 2 hours (SRD 5.1 and 5.2: "Copying a Spell into the Book")
 const COPY_HOURS := 2
+# The Fiend's Expanded Spell List (SRD 5.1): "added to the warlock spell list for you", so learned as any other.
+# (2024's Fiend Spells are always prepared: core/maker.gd _sub_spells.)
+const FIEND_2014 := ["Burning Hands", "Command", "Blindness/Deafness", "Scorching Ray", "Fireball", "Stinking Cloud",
+	"Fire Shield", "Wall of Fire", "Flame Strike", "Hallow"]
 
 # The rules in play: the sheet's own, or the DM's table's when it set one (as the sheet's prepare
 # limits and spell texts follow it; Antigravity's read, 2026-12-13).
@@ -81,9 +85,15 @@ static func casters(ch: Dictionary, computed := {}) -> Array:
 		if ab == "":
 			ab = str(ABILITY.get(name, "int"))
 		var smax := 0
+		var savant := 0
 		match kind:
 			"book":
 				smax = 6 + 2 * (lv - 1)
+				# 2024's Evocation Savant (3): two evocation spells of level 2 or lower "for free", and one more "whenever
+				# you gain access to a new level of spell slots in this class".
+				if y == "2024" and lv >= 3 and RegEx.create_from_string("(?i)\\bevo(ker|cation)\\b").search(str(c.get("subclass", ""))) != null:
+					savant = 2 + maxi(0, top - 2)
+					smax += savant
 			"knows":
 				smax = int(row.get("known", 0))
 			_:
@@ -139,6 +149,8 @@ static func casters(ch: Dictionary, computed := {}) -> Array:
 			have_c -= over
 			free_left -= over
 		out.append({"name": name, "level": lv, "kind": kind, "ability": ab, "max_level": top, "arcanum": arc, "secrets": secrets, "secret_cantrips": secret_cantrips,
+			"savant": savant,  # of its places, those for evocation spells
+			"extra": FIEND_2014 if y == "2014" and name == "Warlock" and str(c.get("subclass", "")).to_lower().contains("fiend") else [],
 			"cantrips": [have_c, cmax], "spells": [have_s, smax] if top > 0 else [0, 0], "free": [free_secrets - free_left, free_secrets],
 			"what": {"book": "in your book", "knows": "known", "prepares": "prepared"}[kind]})
 	return out
@@ -202,7 +214,7 @@ static func choices(ch: Dictionary, name: String, level := -1, query := "", secr
 	for k in book:
 		var e: Dictionary = book[k]
 		var lv := int(e.get("level", 0))
-		var own: bool = c.name in e.get("classes", [])
+		var own: bool = on_list(c, e)
 		if not own:
 			var sec: Array = c.get("secrets", [])
 			if not secrets or sec.is_empty() or (lv == 0 and not c.get("secret_cantrips", false)) or not ("*" in sec or (e.get("classes", []) as Array).any(func(x): return x in sec)):
@@ -217,9 +229,20 @@ static func choices(ch: Dictionary, name: String, level := -1, query := "", secr
 	out.sort_custom(func(a, b): return a.name < b.name if a.level == b.level else a.level < b.level)
 	return out
 
-# What copying a spell into a wizard's book costs: {gp, hours}.
-static func copy_cost(level: int) -> Dictionary:
-	return {"gp": COPY_GP * maxi(1, level), "hours": COPY_HOURS * maxi(1, level)}
+# Is a spell of the free rules on this class's list for them: the class's own, or their patron's beside it.
+static func on_list(c: Dictionary, e: Dictionary) -> bool:
+	if e.is_empty():
+		return false
+	return c.name in e.get("classes", []) or str(e.get("name", "")) in c.get("extra", [])
+
+# What copying a spell into a wizard's book costs: {gp, hours}. half: 2014's Evocation Savant (copy_half).
+static func copy_cost(level: int, half := false) -> Dictionary:
+	return {"gp": COPY_GP * maxi(1, level) / (2 if half else 1), "hours": COPY_HOURS * maxi(1, level) / (2 if half else 1)}
+
+# 2014's Evocation Savant: "the gold and time you must spend to copy an evocation spell into your spellbook is halved".
+static func copy_half(ch: Dictionary, spell: String) -> bool:
+	return rules(ch) == "2014" and str(SrdSpells.find(spell, "2014").get("school", "")).to_lower() == "evocation" \
+		and U.ag(ch, "features").any(func(f): return f is Dictionary and str(f.get("name", "")).begins_with("Evocation Savant"))
 
 # Add spell `spell` to class `name`'s spells. how: "free" (a level-up pick, or a new spell known or
 # prepared) or "copied" (a wizard's, paid: the gold comes off the coins). Prepared at once when
@@ -233,7 +256,7 @@ static func add(ch: Dictionary, name: String, spell: String, how := "free", comp
 		return {"ok": false, "error": "have"}
 	var lv := int(e.get("level", 0))
 	if how == "copied" and lv > 0:
-		if not Play.pay(ch, int(copy_cost(lv).gp), "gp"):
+		if not Play.pay(ch, int(copy_cost(lv, copy_half(ch, str(e.name))).gp), "gp"):
 			return {"ok": false, "error": "gold"}
 	var sp := e.duplicate(true)
 	sp.erase("classes")
@@ -251,7 +274,7 @@ static func add(ch: Dictionary, name: String, spell: String, how := "free", comp
 		prep = c.kind == "prepares" or int(_prep_room(ch, c.name, computed)) > 0
 	sp["prepared"] = prep
 	sp["added"] = {"how": how, "on": Time.get_date_string_from_system()}
-	if not (c.name in e.get("classes", [])):
+	if not on_list(c, e):
 		sp.added["secret"] = true  # Magical Secrets: another class's list
 		# A Lore bard's Magical Discoveries (SRD 5.2: "You always have the chosen spells prepared"): asked to
 		# unprepare two spells, a player would have lost them (the third review, 2026-12-23).

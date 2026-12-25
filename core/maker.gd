@@ -28,6 +28,7 @@ const FillIn := preload("res://core/fill_in.gd")
 const Multi := preload("res://core/multiclass.gd")
 const Book := preload("res://core/my_book.gd")
 const Invoke := preload("res://core/invocations.gd")
+const ClassPlay := preload("res://core/class_play.gd")
 
 const ABILS := ["str", "dex", "con", "int", "wis", "cha"]
 const FILE := "res://data/srd_origins.json"
@@ -873,15 +874,21 @@ static func class_uses(year: String, cn: String, lv: int) -> Array:
 				out.append({"name": "Innate Sorcery", "max": 2, "reset": "long", "activation": "1 bonus action"})
 			if lv >= 2:
 				out.append({"name": "Sorcery Points", "max": n.call("Sorcery points"), "reset": "long"})
+			if y24 and lv >= 5:
+				out.append({"name": "Sorcerous Restoration", "max": 1, "reset": "long", "activation": "special"})
 		"Warlock":
 			if y24 and lv >= 2:
 				out.append({"name": "Magical Cunning", "max": 1, "reset": "long", "activation": "1 minute"})
+			if lv >= 20 and not y24:
+				out.append({"name": "Eldritch Master", "max": 1, "reset": "long", "activation": "1 minute"})
 		"Wizard":
 			out.append({"name": "Arcane Recovery", "max": 1, "reset": "long", "activation": "special"})
 	return out.filter(func(r): return r.has("maxFrom") or int(r.max) > 0)
 
 # The uses the free rules' subclasses have (SRD section 4, 2026-12-24): a Land druid's Natural Recovery (2014
-# from 2, 2024 from 6), an Open Hand monk's Wholeness of Body (6; 2024: WIS times).
+# from 2, 2024 from 6), an Open Hand monk's Wholeness of Body (6; 2024: WIS times). Section 6: a Fiend warlock's
+# Dark One's Own Luck (6; 2024: CHA times a long rest) and Hurl Through Hell (14), a 2024 draconic sorcerer's
+# Dragon Wings (14; 2014's have no count).
 static func sub_uses(year: String, sub: String, lv: int) -> Array:
 	var y24 := year == "2024"
 	if sub in ["Land", "Circle of the Land"] and lv >= (6 if y24 else 2):
@@ -889,6 +896,12 @@ static func sub_uses(year: String, sub: String, lv: int) -> Array:
 	if sub.ends_with("Open Hand") and lv >= 6:
 		return [{"name": "Wholeness of Body", "maxFrom": "wis", "reset": "long", "activation": "1 bonus action"} if y24
 			else {"name": "Wholeness of Body", "max": 1, "reset": "long", "activation": "1 action"}]
+	if sub in ["Fiend", "Fiend Patron"] and lv >= 6:
+		var out := [{"name": "Dark One's Own Luck", "maxFrom": "cha", "reset": "long", "activation": "special"} if y24
+			else {"name": "Dark One's Own Luck", "max": 1, "reset": "short", "activation": "special"}]
+		return out + ([{"name": "Hurl Through Hell", "max": 1, "reset": "long", "activation": "special"}] if lv >= 14 else [])
+	if sub == "Draconic Sorcery" and lv >= 14:
+		return [{"name": "Dragon Wings", "max": 1, "reset": "long", "activation": "1 bonus action"}]
 	return []
 
 # The bonuses that come with class features at exactly this level: [{type, subType, …, from}].
@@ -985,15 +998,17 @@ static func catch_up(ch: Dictionary) -> int:
 		n += _late_uses(ch, cls)
 	return n
 
-# The uses `class_uses` learned to count on 2026-12-24, for one made before: with the level each comes at.
-const LATE_USES := {"Tireless": 10, "Nature's Veil": 14, "Cleansing Touch": 14, "Stroke of Luck": 20}
+# The uses `class_uses` and `sub_uses` learned to count from 2026-12-24 on, for one made before: with the level each comes at.
+const LATE_USES := {"Tireless": 10, "Nature's Veil": 14, "Cleansing Touch": 14, "Stroke of Luck": 20,
+	"Sorcerous Restoration": 5, "Eldritch Master": 20, "Dark One's Own Luck": 6, "Hurl Through Hell": 14, "Dragon Wings": 14}
 
 static func _late_uses(ch: Dictionary, cls: Dictionary) -> int:
 	var cn := str(cls.get("name", ""))
 	if not classes(_year(ch)).has(cn):
 		return 0
 	var n := 0
-	for r in class_uses(_year(ch), cn, clampi(int(U.num(cls.get("level"))), 1, 20)):
+	var at := clampi(int(U.num(cls.get("level"))), 1, 20)
+	for r in class_uses(_year(ch), cn, at) + sub_uses(_year(ch), _sub_of(cls), at):
 		if not LATE_USES.has(r.name) or U.ag(ch, "resources").any(func(x): return x is Dictionary and str(x.get("name", "")) == r.name):
 			continue
 		var text := ""
@@ -1024,14 +1039,21 @@ static func _late(ch: Dictionary, cn: String, lv: int, got: Dictionary) -> void:
 			var on: String = {"mods": "modifiers", "features": "features", "new_res": "resources"}[k]
 			ch[on] = U.ag(ch, on) + [e]
 
-# A Hunter made before the app asked their choices (2026-12-24): those still to make, [{ci, lv, name, from:
-# [{id, name, text}]}]. The sheet asks them (ui/sheet.gd _hunter_ask).
+# A 2014 draconic sorcerer's Dragon Ancestor (1), the one that fits what their Elemental Affinity deals.
+static func _dragons() -> Array:
+	return ClassPlay.DRAGONS.keys().map(func(k): return {"id": k, "name": "%s (%s)" % [k, ClassPlay.DRAGONS[k]], "text": "%s damage." % str(ClassPlay.DRAGONS[k]).capitalize()})
+
+# A Hunter made before the app asked their choices (2026-12-24), or a 2014 draconic sorcerer (2026-12-25): those
+# still to make, [{ci, lv, name, key, cn, from: [{id, name, text}]}]. The sheet asks them (ui/sheet.gd _hunter_ask).
 static func hunter_due(ch: Dictionary) -> Array:
 	var out := []
 	var y := _year(ch)
 	var list := U.ag(ch, "classes")
 	for ci in list.size():
 		var cls = list[ci]
+		if y == "2014" and cls is Dictionary and (ch.get("made") is Dictionary or cls.get("joined", false)) and str(cls.get("name", "")) == "Sorcerer" and _sub_of(cls) == "Draconic" \
+				and not U.ag(ch, "features").any(func(f): return str(f.get("name", "")).begins_with("Dragon Ancestor: ")):
+			out.append({"ci": ci, "lv": 1, "name": "Dragon Ancestor", "key": "dragon", "cn": "Sorcerer", "from": _dragons()})
 		if not (cls is Dictionary) or not (ch.get("made") is Dictionary or cls.get("joined", false)) or str(cls.get("name", "")) != "Ranger" or _sub_of(cls) != "Hunter":
 			continue
 		for lv in HUNTER.get(y, {}):
@@ -1039,18 +1061,18 @@ static func hunter_due(ch: Dictionary) -> Array:
 			# (Evasion and Uncanny Dodge are a rogue's too, and Evasion a monk's.)
 			if int(U.num(cls.get("level"))) < lv or U.ag(ch, "features").any(func(f): return can.has(str(f.get("name", ""))) and not str(f.get("source", "")).get_slice(" ", 0) in ["Rogue", "Monk"]):
 				continue
-			out.append({"ci": ci, "lv": lv, "name": HUNTER_OF[lv], "from": can.keys().map(func(k): return {"id": k, "name": k, "text": can[k]})})
+			out.append({"ci": ci, "lv": lv, "name": HUNTER_OF[lv], "key": "hunter", "cn": "Ranger", "from": can.keys().map(func(k): return {"id": k, "name": k, "text": can[k]})})
 	return out
 
 static func hunter_take(ch: Dictionary, due: Dictionary, id: String) -> void:
 	var got := {"id": ""}
-	_choose(ch, got, {"key": "hunter", "cn": "Ranger", "from": due.from}, [id])
-	_late(ch, "Ranger", int(due.lv), got)
+	_choose(ch, got, {"key": due.key, "cn": due.cn, "from": due.from}, [id])
+	_late(ch, str(due.cn), int(due.lv), got)
 	for r in U.ag(ch, "levelUps"):
-		if str(r.get("class", "")) == "Ranger" and int(U.num(r.get("to"))) == int(due.lv):
+		if str(r.get("class", "")) == str(due.cn) and int(U.num(r.get("to"))) == int(due.lv):
 			if not (r.get("picks") is Dictionary):
 				r["picks"] = {}
-			r.picks["hunter"] = [id]
+			r.picks[due.key] = [id]
 
 # How many skills a class doubles at exactly this level (Expertise).
 static func expertise_at(year: String, cn: String, lv: int) -> int:
@@ -1165,7 +1187,7 @@ static func hunter_names(y: String) -> Array:
 		out += HUNTER[y][lv].keys()
 	return out
 
-const PICKS := ["expertise", "style", "order", "blessed", "hunter", "pact", "invocations", "metamagic", "skills", "tongues", "affinity",
+const PICKS := ["expertise", "style", "order", "blessed", "hunter", "dragon", "pact", "invocations", "metamagic", "skills", "tongues", "affinity",
 	"tome", "tome_rituals", "warrior", "for_agonizing", "for_spear", "for_repelling", "lessons", "lesson_skills", "feat_skills"]
 
 # What classes[ci]'s level `to` lets the player choose: [{key, title, n, from: [{id, name, text}], pick: the
@@ -1216,6 +1238,8 @@ static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Arra
 	if cn == "Ranger" and sub == "Hunter" and HUNTER[y].has(to):
 		var can: Dictionary = HUNTER[y][to]
 		ask.call("hunter", "Your %s" % str(HUNTER_OF[to]).to_lower(), 1, can.keys().map(func(k): return {"id": k, "name": k, "text": can[k]}), can.keys())
+	if y == "2014" and sub == "Draconic" and to == 1:
+		ask.call("dragon", "Your dragon ancestor", 1, _dragons(), ["Red"])
 	if y == "2014" and cn == "Warlock" and to == 3:
 		ask.call("pact", "Your pact boon", 1, _listed(data(y).pacts, data(y).pacts.keys()), data(y).pacts.keys())
 	for o in [["Warlock", "invocations", "Eldritch invocations"], ["Sorcerer", "metamagic", "Metamagic options"]]:
@@ -1376,6 +1400,8 @@ static func _choose(ch: Dictionary, rec: Dictionary, a: Dictionary, ids: Array, 
 				_put(ch, rec, "features", {"name": id, "kind": "option"}, "Hunter", text)
 				if id == "Steel Will":
 					_put(ch, rec, "modifiers", {"type": "advantage", "subType": "saving-throws", "restriction": "against being frightened"}, id)
+			"dragon":  # core/class_play.gd affinity reads it
+				_put(ch, rec, "features", {"name": "Dragon Ancestor: %s" % id, "kind": "option"}, "Dragon Ancestor", text)
 			"pact":
 				_put(ch, rec, "features", {"name": id, "kind": "option"}, "Pact Boon", text)
 				_invoked(ch, rec, id, "")
@@ -1548,8 +1574,11 @@ static func _fill_one(ch: Dictionary, o: Dictionary, now: Dictionary) -> bool:
 	var y := _year(ch)
 	var cn: String = o.name
 	var cl: Dictionary = classes(y).get(cn, {})
-	var top := int(SpellList.caster(ch, cn, now).max_level)
+	var who := SpellList.caster(ch, cn, now)
+	var top := int(who.max_level)
 	var mine := SpellList.have(ch, cn)
+	# 2024's Evocation Savant: its places are for evocation spells, so that many of the book's are.
+	var evo: bool = int(who.savant) > U.ag(ch, "spells").filter(func(x): return str(x.get("source", "")) == cn and int(U.num(x.get("level"))) > 0 and str(x.get("school", "")).to_lower() == "evocation").size()
 	if int(o.cantrips) + int(o.spells) == 0:  # a Lore bard's two of any class
 		for n in U.ag(U.dg(ch, "made"), "spells") + SECRETS:
 			var e2 := SrdSpells.find(str(n), y)
@@ -1563,7 +1592,9 @@ static func _fill_one(ch: Dictionary, o: Dictionary, now: Dictionary) -> bool:
 		for n in list:
 			var e := SrdSpells.find(str(n), y)
 			var lv := int(e.get("level", 0))
-			if e.is_empty() or mine.has(str(e.name).to_lower()) or not cn in e.get("classes", []) or lv > top or (kind == "cantrips") != (lv == 0):
+			if e.is_empty() or mine.has(str(e.name).to_lower()) or not SpellList.on_list(who, e) or lv > top or (kind == "cantrips") != (lv == 0):
+				continue
+			if evo and lv > 0 and str(e.get("school", "")).to_lower() != "evocation":
 				continue
 			if ch.spells.any(func(x): return x.name == e.name):  # a species' or feat's own, or another class's
 				continue

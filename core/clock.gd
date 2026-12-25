@@ -122,7 +122,7 @@ static func running(ch: Dictionary, fighting := false) -> Array:
 				out.append({"k": "later:%s:%d" % [n, int(U.num(st.later[n].get("at", 0))) if st.later[n] is Dictionary else 0], "name": str(n), "s": s, "what": "later", "key": str(n)})
 	if not fighting:
 		var y: String = Play._rules(ch)
-		for fx in [["Rage", 600 if y == "2024" else 60], ["Innate Sorcery", 60], ["Large Form", 600], ["Draconic Flight", 600]]:
+		for fx in [["Rage", 600 if y == "2024" else 60], ["Innate Sorcery", 60], ["Large Form", 600], ["Draconic Flight", 600]] + ([["Dragon Wings", 3600]] if y == "2024" else []):
 			if fx[0] in U.ag(st, "effects"):
 				out.append({"k": "fx:" + fx[0], "name": fx[0], "s": fx[1], "what": "fx", "key": fx[0]})
 	var sh: Dictionary = Play.shape(ch)

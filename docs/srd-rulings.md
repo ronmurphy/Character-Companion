@@ -74,3 +74,11 @@ Look here before reporting or changing one of these. A choice stands until the o
   it as an ordinary attack and keeps the Brutal Strike for the next one.
 - **Preserve Life at a distance:** the cleric's screen says Bloodied, not hit points. The healed one's own device
   stops at half, whatever happened since it was sent.
+- **A warlock's pact weapon, both years:** the sheet doesn't say which weapon is bound, so it's the first melee weapon
+  equipped. To change it, unequip the others. (A weapon made with Pact of the Blade is a weapon added to Gear.)
+- **2024 Sorcerous Restoration:** used by itself on a short rest, once at least half the sorcerer's level in points is
+  spent; with less spent it's kept for a later rest, since it comes back only with a long one.
+- **Elemental Affinity and Empowered Evocation, "one damage roll of that spell":** with Scorching Ray it goes on the ray
+  with the best roll to hit; with Magic Missile, on one dart. A spell that deals damage again later has it only once.
+- **Dark One's Blessing, both years:** a monster of the DM's that falls counts as hostile. When the DM takes the hit back,
+  the temporary hit points stay: the player lowers them.

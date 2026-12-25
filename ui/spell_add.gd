@@ -156,6 +156,8 @@ func _note(c: Dictionary) -> String:
 		"book":
 			if ns > 0:
 				bits.append("%d free %s left (%s %d)" % [ns, "pick" if ns == 1 else "picks", cls, int(c.level)])
+				if int(c.get("savant", 0)) > 0:
+					bits.append("%d of the book's are Evocation Savant's: evocation spells" % int(c.savant))
 			else:
 				var cost := SpellList.copy_cost(1)
 				bits.append("From a scroll or book: %d gp and %d hours a spell level" % [int(cost.gp), int(cost.hours)])
@@ -286,11 +288,12 @@ func _do_add(name: String, how: String) -> void:
 # A wizard with no free picks left: copy it (gold and time) or free (a scroll the DM gave, a level-up
 # the app didn't see).
 func _ask_copy(name: String, lv: int) -> void:
-	var cost := SpellList.copy_cost(lv)
+	var half := SpellList.copy_half(h.ch, name)
+	var cost := SpellList.copy_cost(lv, half)
 	var have_gp := int(load("res://core/play.gd").coins_cp(h.ch)) / 100
 	var can := have_gp >= int(cost.gp)
 	h._info_sheet("Copy %s into your book?" % name, h.t.accent,
-		"Copying a level %d spell from a scroll or another wizard's book takes %d hours and %d gp of inks (the free rules). You have %d gp.%s\n\nA level-up pick the app didn't see, or one the DM gives you: Free." % [lv, int(cost.hours), int(cost.gp), have_gp, "" if can else " Not enough for this one."],
+		"Copying a level %d spell from a scroll or another wizard's book takes %d hours and %d gp of inks (the free rules%s). You have %d gp.%s\n\nA level-up pick the app didn't see, or one the DM gives you: Free." % [lv, int(cost.hours), int(cost.gp), ", halved by Evocation Savant" if half else "", have_gp, "" if can else " Not enough for this one."],
 		[["Copy it · %d gp" % int(cost.gp), h.t.accent if can else h.t.text2, func():
 			if can:
 				_do_add(name, "copied")], ["Free", h.t.text, _do_add.bind(name, "free")], ["Cancel", h.t.text2, func(): pass]])

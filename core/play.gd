@@ -14,6 +14,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 const ItemSpells := preload("res://core/item_spells.gd")
 const Materials := preload("res://core/materials.gd")
 const Clock := preload("res://core/clock.gd")
+const ClassPlay := preload("res://core/class_play.gd")
 
 # Damage: temporary HP soaks it first; current HP stops at 0. Down at 0 HP, damage is a failed
 # death save (a critical hit two); damage of your hit point maximum or more, left over once you're
@@ -1084,7 +1085,7 @@ static func _help_rest(ch: Dictionary) -> void:
 	_state(ch).erase("helped")
 	_state(ch).erase("helping")
 
-# Short rest: pact slots and short-rest uses come back. Returns what items regained.
+# Short rest: pact slots and short-rest uses come back. Returns what items regained, and Sorcerous Restoration's words.
 static func short_rest(ch: Dictionary) -> Array:
 	_state(ch).erase("healSpent")  # a DM's Undo of a heal from before gives nothing back (core/table_net.gd heal_spent)
 	drop_inspired(ch)  # a bard's die lasts 10 minutes (2014) or an hour (2024): a rest is longer
@@ -1104,7 +1105,9 @@ static func short_rest(ch: Dictionary) -> Array:
 			# Marked a long-rest use (a PDF's Rage: "Long Rest"), still one back on a short rest in 2024
 			# (Duet's night list, 2026-12-19).
 			set_used(ch, t.key, int(t.used) - 1)
-	return recharge_items(ch, false)
+	# A sorcerer's Sorcerous Restoration (its words come back with the items').
+	var points: String = ClassPlay.restoration(ch)
+	return recharge_items(ch, false) + ([points] if points != "" else [])
 
 # Long rest: all hit points, every slot and use (dawn ones too), and half the hit dice
 # (at least one), largest dice first. Temporary HP and death saves are cleared.

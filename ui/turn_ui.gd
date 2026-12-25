@@ -3200,14 +3200,14 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 				undo.rage = true
 				_bonus_mark("bonus", "Rage")
 		"innate", "form":
-			var pts := Effects.incarnate(ch) if int(undo.n) == 0 and str(e.kind) == "innate" else {}
+			var pts := Effects.points_for(ch, str(e.name)) if int(undo.n) == 0 else {}  # (no use left: sorcery points)
 			var r := Effects.set_on(ch, str(e.name), true, str(net.fight.get("id", "")) if net.in_fight() else "", int(net.fight.get("round", 0)) if net.in_fight() else -1)
 			if r.begins_with("No "):
 				_bonus_toast(str(e.name), r)
 				return
 			if not pts.is_empty():
 				undo.key = str(pts.key)
-				undo.n = Effects.INCARNATE_COST
+				undo.n = int(Effects.POINTS[str(e.name)])
 			said = ("For a minute your Sorcerer spells have +1 to their save DC and advantage on their attack rolls." if str(e.kind) == "innate" else str(e.line) + ".") + ((" " + r) if r != "" else "")
 			undo.fx = str(e.name)
 			_bonus_mark("bonus", str(e.name))
@@ -3296,7 +3296,7 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 # row now, as the strip's Bonus ›, Use an object and potion chips do: the bonus action or the action
 # marked, and the turn lock says no when it isn't your turn. True when the turn took it (or said no);
 # false to do it on the sheet, free: no fight, not in it, ending one, or a switch that takes no action.
-#   what: "rage", "innate" (Innate Sorcery), "form" (id: Large Form, Draconic Flight), "item" (id, on: what the tap does), "shape", "leave" (the shape), "potion" (id),
+#   what: "rage", "innate" (Innate Sorcery), "form" (id: Large Form, Draconic Flight, Dragon Wings), "item" (id, on: what the tap does), "shape", "leave" (the shape), "potion" (id),
 #   "use" (id: Gear's Use one; false after the turn is marked too, for the sheet to spend it)
 func through_turn(what: String, id := "", on := true) -> bool:
 	if net == null or ch.is_empty() or not net.in_fight() or net.my_entry().is_empty():

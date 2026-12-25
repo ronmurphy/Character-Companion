@@ -553,7 +553,7 @@ func _status_set(what: String, val, quiet := false) -> void:
 		_toast("Wild Shape", shape_said, "")
 
 # The switches that take the bonus action in a fight: their through_turn words (ui/turn_ui.gd).
-const FX_TURN := {"Rage": "rage", "Innate Sorcery": "innate", "Large Form": "form", "Draconic Flight": "form"}
+const FX_TURN := {"Rage": "rage", "Innate Sorcery": "innate", "Large Form": "form", "Draconic Flight": "form", "Dragon Wings": "form"}
 
 # A switch of core/effects.gd on or off, free (_status_set, the Status card), and the sheet made again:
 # its numbers follow (Rage's damage, Innate Sorcery's DC; outside a fight Rage's +2 waited for the next
@@ -1812,6 +1812,8 @@ func _trackers_card() -> Control:
 			col.add_child(K.HB(0, [_hands_chip("channel", "ChannelUse")]))
 		elif tr.kind == "resource" and str(tr.name) == "Bardic Inspiration" and not ClassPlay.font(ch).is_empty():
 			col.add_child(K.HB(0, [_font_chip()]))
+		elif tr.kind == "resource" and str(ClassPlay.cunning(ch).get("res", "")) == str(tr.key):
+			col.add_child(K.HB(0, [_cunning_chip()]))
 		g.add_child(_hl(K.expand(col), [str(tr.name)]))
 	return K.P(t.card, g, [14, 10, 10, 10])
 
@@ -1838,6 +1840,24 @@ func _font_chip() -> Control:
 		if said != "":
 			_changed()
 			_toast("Font of Inspiration", [[said, t.text]], ""))
+	return b
+
+# A warlock's Magical Cunning (2024) or Eldritch Master (2014), under its circle while a pact slot is spent: a
+# minute's rite, so not in a fight.
+func _cunning_chip() -> Control:
+	var n := int(ClassPlay.cunning(ch).n)
+	var b := K.P(t.roll_btn, K.L("%d slot%s back" % [n, "" if n == 1 else "s"], t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 5, 12, 5])
+	b.name = "CunningUse"
+	K.on_tap(b, func():
+		var c := ClassPlay.cunning(ch)
+		var net = _table()
+		if net != null and net.role != "" and net.in_fight():
+			_toast(str(c.get("name", "Magical Cunning")), "It takes a minute: not during a fight.", "")
+			return
+		var said := ClassPlay.cunning_go(ch)
+		if said != "":
+			_changed()
+			_toast(str(c.name), [[said, t.text]], ""))
 	return b
 
 # Tap a pip: tapping a filled one spends down to it, an empty one gets back up to it.
@@ -2635,6 +2655,14 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 		_turn_used("attack", a)
 		_loading_used(a)
 	var mast := Mastery.sent(ch, a)
+	var half := _half_on_miss(a)
+	if h[2] == 1 and half and _to_dm():
+		var hd: Array = await _damage_roll(a, false)
+		_toast(a.name + at, h[3] + [[h[0], hit_col()], ["A natural 1: it misses, and deals half of it (Potent Cantrip)", t.danger], ["Damage: " + hd[0], dmg_col()]] + am,
+			[[str(h[1]), hit_col()], [" / ", t.text2], [str(int(hd[1]) / 2), dmg_col()]])
+		_send_attack(str(a.name), int(h[1]), false, int(hd[1]), _dmg_type(a), false,
+			{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(hd[0]))], "nat1": true, "miss_half": true})
+		return
 	if h[2] == 1:
 		var gz := Mastery.graze(mast)
 		_toast(a.name + at, h[3] + [[h[0], hit_col()], ["A miss, no damage." if gz <= 0 else "A miss. Graze: %d %s all the same" % [gz, _dmg_type(a)], t.text2]] + am,
@@ -2664,7 +2692,9 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	if free == "":
 		_cleave_watch(a)
 	_send_attack(str(a.name), int(h[1]), h[2] == 20, int(dm[1]) + int(rr.add), _dmg_type(a), false,
-		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": mast, "critical": h[2] == 20 or auto})
+		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": mast, "critical": h[2] == 20 or auto}.merged({"miss_half": true} if half else {}))
+	if half:
+		h[3].append(["On a miss, half of it all the same (Potent Cantrip)", t.text2])
 	var ml := Mastery.if_line(ch, a)
 	if ml != "":
 		h[3].append([ml, t.accent])
@@ -2674,6 +2704,15 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 		h[3].append(["A critical hit if it hits: it can't move and you're within 5 ft (its dice doubled)", t.accent])
 	_toast(a.name + at, h[3] + [[h[0], hit_col()], ["Damage: " + dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])) + am,
 		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dm[1]) if dm.size() < 3 else "—", dmg_col()]] + _rider_right(rr))
+
+# A cantrip on the rail whose miss still deals half its damage: a 2024 evoker's (core/class_play.gd potent_cantrip).
+func _half_on_miss(a: Dictionary) -> bool:
+	if str(a.get("kind", "")) != "spell":
+		return false
+	for x in U.ag(ch, "spells"):
+		if x is Dictionary and str(x.get("name", "")) == str(a.name) and int(U.num(x.get("level"))) == 0:
+			return ClassPlay.potent_cantrip(ch, x, "miss")
+	return false
 
 # A d20 check, save or attack (a skill, an ability, initiative, the spell attack): d20 + bonus,
 # with advantage or disadvantage when something gives it.
@@ -2734,7 +2773,7 @@ func _roll_damage(a: Dictionary) -> void:
 	if not (recent and lh.get("miss", false)):
 		_send_attack(str(a.name), int(lh.roll) if recent else null, recent and lh.get("crit", false), int(dm[1]) + int(rr.add), _dmg_type(a), false,
 			{"rolls": (lh.get("rolls", []) if recent else []) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": Mastery.sent(ch, a),
-				"critical": recent and (lh.get("crit", false) or lh.get("auto", false))})
+				"critical": recent and (lh.get("crit", false) or lh.get("auto", false))}.merged({"miss_half": true} if recent and _half_on_miss(a) else {}))
 	_last_hit = {}
 
 var _last_hit := {}  # the last attack roll from the sheet: its damage, tapped next, goes with it
@@ -3130,6 +3169,14 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?") -> Dictionary:
 		await _turn_rider(a, crit, out, net, "Primal Strike", ClassPlay.primal_strike(ch, a), own)
 		await _colossus(a, crit, out, net, own)
 		await _turn_rider(a, crit, out, net, "Frenzy", {"dice": ClassPlay.frenzy(ch, a, _reckless_ab(a) != ""), "type": own}, own)
+		# A warlock's, on their pact weapon: 2014's Lifedrinker on every hit, 2024's and Eldritch Smite once a turn.
+		var drink := ClassPlay.lifedrinker(ch, a)
+		if drink.has("n"):
+			out.lines.append(["Lifedrinker: %d %s" % [int(drink.n), drink.type], t.accent])
+			_rider_add(out, int(drink.n), str(drink.type), own)
+		else:
+			await _turn_rider(a, crit, out, net, "Lifedrinker", drink, own)
+		await _turn_rider(a, crit, out, net, "Eldritch Smite", ClassPlay.eldritch_smite(ch, a), own)
 	for rd in SrdSpells.riders_now(ch, _fight_id(), _fight_round()):
 		if spell_atk and not (str(rd.name) == "Hex" or (str(rd.name) == "Hunter's Mark" and Edition.of(ch) == "2024")):
 			continue
@@ -3261,10 +3308,10 @@ var _rider_used := {}  # name: as _sneak
 
 func _turn_rider(a: Dictionary, crit: bool, out: Dictionary, net, name: String, d: Dictionary, own: String) -> void:
 	var turn := _any_turn_key(net)
-	if str(d.get("dice", "")) == "" or (turn != "" and not net.is_my_turn()):
+	if str(d.get("dice", "")) == "" or (turn != "" and not net.is_my_turn() and not d.get("any", false)):
 		return
 	var used := _once_used(_rider_used.get(name, {}), turn, net)
-	if used == "yes":
+	if used == "yes" or (used == "ask" and d.has("slot") and not _to_dm()):  # (no slot spent on an "if")
 		return
 	var typ := str(d.type)
 	if d.get("picks") is Array:
@@ -3277,9 +3324,11 @@ func _turn_rider(a: Dictionary, crit: bool, out: Dictionary, net, name: String, 
 			out.lines.append(["%s: kept for a later hit" % name, t.text2])
 			return
 	var r: Array = await _roll_text_real(crit_dice(str(d.dice)) if crit else str(d.dice), "%s (%s)" % [name, a.name])
-	if r.is_empty():
+	if r.is_empty() or not _strike_pays(d):
 		return
 	var said := "%s: %s%s" % [name, r[0], (" " + typ) if typ != "" else ""]
+	if str(d.get("then", "")) != "":
+		said += " · " + str(d.then)
 	if used == "ask":
 		out.lines.append([said + ", if your last attack missed (once a turn)", t.text2])
 		out.maybe += int(r[1])
@@ -3289,12 +3338,25 @@ func _turn_rider(a: Dictionary, crit: bool, out: Dictionary, net, name: String, 
 	if turn != "":
 		_rider_used[name] = {"turn": turn, "from": "%s (%s)" % [str(a.name), str(U.dg(ch, "identity").get("name", ""))], "seen": _smite_seen(net)}
 
+# What a strike costs, spent once its dice are rolled (Eldritch Smite's pact slot). False when it's gone.
+func _strike_pays(d: Dictionary) -> bool:
+	if not d.has("slot"):
+		return true
+	if not Play.smite_spend(ch, str(d.slot)):
+		return false
+	_changed_quiet()
+	return true
+
 # Its question: the type picked, kept as the next one's first; "" when closed.
 func _strike_type(name: String, d: Dictionary, crit: bool, to := "") -> String:
+	if d.has("words"):  # yes or no: it costs something
+		var got := await _ask_type(name, ["yes", "no"], "", {"yes": str(d.words) % (crit_dice(str(d.dice)) if crit else str(d.dice)), "no": "Not now"}, str(d.ask),
+			"Once a turn%s. %d pact slot%s left." % [(", on " + to) if to != "" else "", int(d.left), "" if int(d.left) == 1 else "s"])
+		return str(d.type) if got == "yes" else ""
 	var st: Dictionary = Play._state(ch)
 	var kept: Dictionary = st.strikeLast if st.get("strikeLast") is Dictionary else {}
 	var last := str(kept[name]) if str(kept.get(name, "")) in d.picks else str(d.type)
-	var typ := await _ask_type(name, d.picks, last, {}, "which type?", "%s more%s, once on your turn. Close this to keep it for a later hit." % [crit_dice(str(d.dice)) if crit else str(d.dice), (" on " + to) if to != "" else ""])
+	var typ := await _ask_type(name, d.picks, last, {}, "which type?", "%s more%s, once %s turn. Close this to keep it for a later hit." % [crit_dice(str(d.dice)) if crit else str(d.dice), (" on " + to) if to != "" else "", "a" if d.get("any", false) else "on your"])
 	if typ != "":
 		kept[name] = typ
 		Play._state(ch)["strikeLast"] = kept
@@ -3312,7 +3374,8 @@ func _strike_verdict() -> void:
 			continue
 		_strike_wait.erase(w)
 		for o in _strike_wait:  # that line is this swing's, not the next one's with the same weapon
-			(o.seen as Array).append(str(w.get("line", "")))
+			if str(o.strike) == str(w.strike):  # (another strike of this same swing waits on it too: Lifedrinker, Eldritch Smite)
+				(o.seen as Array).append(str(w.get("line", "")))
 		if word == "hit":
 			_strike_ask(w)
 
@@ -3328,13 +3391,17 @@ func _strike_ask(w: Dictionary) -> void:
 	if typ == "":
 		return
 	var r: Array = await _roll_text_real(crit_dice(str(w.d.dice)) if w.crit else str(w.d.dice), "%s (%s)" % [w.strike, w.name])
-	if r.is_empty():
+	if r.is_empty() or not _strike_pays(w.d):
 		return
 	if str(w.turn) != "":
 		_rider_used[w.strike] = {"turn": w.turn, "from": "%s (%s)" % [w.name, str(U.dg(ch, "identity").get("name", ""))], "seen": w.seen, "line": str(w.get("line", ""))}
 	var lines := [["%s: %s %s" % [w.strike, r[0], typ], t.accent]]
 	_toast(str(w.strike), lines, [[str(r[1]), dmg_col()]])
-	_send_attack(str(w.strike), null, false, int(r[1]), typ, false, {"rolls": _said_rolls(lines), "aim": w.tg})
+	var more := {"rolls": _said_rolls(lines), "aim": w.tg}
+	if str(w.d.get("then", "")) != "":
+		lines.append([_cap(str(w.d.then)), t.text2])
+		more["then"] = str(w.d.then)  # on the DM's card
+	_send_attack(str(w.strike), null, false, int(r[1]), typ, false, more)
 
 # ---------- what a hit still owes ----------
 # What waits for the DM's device to say a swing hit (Divine Smite, Brutal Strike, a goliath's gift, Cleave, a strike
@@ -4471,10 +4538,18 @@ func _finish_short_rest(st: Dictionary) -> void:
 	var regained: Array = Play.short_rest(ch)
 	_rest_done(false)
 	lines.append([_short_back() + " are back", t.text2])
+	for x in regained.filter(_class_got):
+		lines.append([str(x), t.success])
+	regained = regained.filter(func(x): return not _class_got(x))
 	if regained.size():
 		lines.append(["Items regained charges: " + ", ".join(regained), t.text2])
 	_changed()
 	_toast("Short rest", lines, "")
+	_resilience_ask()
+
+# What a rest brought by a class feature (core/play.gd short_rest), not an item's charges.
+static func _class_got(x) -> bool:
+	return str(x).begins_with("Sorcerous Restoration")
 
 func _do_rest(long: bool, holder: Control, anyway := false) -> void:
 	if _rest_stopped(long):
@@ -4489,8 +4564,25 @@ func _do_rest(long: bool, holder: Control, anyway := false) -> void:
 	var regained: Array = Play.long_rest(ch) if long else Play.short_rest(ch)
 	_rest_done(long)
 	_changed()
-	if regained.size():
-		_toast("Long rest" if long else "Short rest", "Items regained charges:\n" + "\n".join(regained), "")
+	var own := regained.filter(_class_got)
+	regained = regained.filter(func(x): return not _class_got(x))
+	if regained.size() or own.size():
+		_toast("Long rest" if long else "Short rest", "\n".join(own + (["Items regained charges:"] + regained if regained.size() else [])), "")
+	_resilience_ask()
+
+# A Fiend warlock's Fiendish Resilience (10, both years): the damage type chosen as a rest ends (core/effects.gd
+# resilience), the last one first. Closed: it stays.
+func _resilience_ask() -> void:
+	if not Effects.has_feature(ch, "Fiendish Resilience") or not is_inside_tree():
+		return
+	var y24 := Edition.is_2024(ch)
+	var now := Effects.resilience(ch)
+	var got := await _ask_type("Fiendish Resilience", Effects.DAMAGE.filter(func(k): return not y24 or k != "force"), now, {}, "which damage do you resist?",
+		("Now: %s. Close this to keep it." % now if now != "" else "You resist it until you choose another after a rest.") + ("" if y24 else " A magical or silvered weapon's damage ignores it: tell the DM."))
+	if got == "" or got == now:
+		return
+	Play._state(ch)["resilience"] = got
+	_changed()
 
 # Tap the name: the character's art theme.
 func _menu() -> void:
@@ -5217,7 +5309,7 @@ func _spell_open(i: int) -> Control:
 		# Lightning): only while you hold it.
 		var lv := maxi(int(ch.spells[i].get("castAt", 0)), int(sp.level))
 		var db := K.P(t.roll_btn, K.VB(0, [K.L("Damage", t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_CENTER),
-			K.L(str(SrdSpells.second_of(ch, str(sp.name), lv, SrdSpells.grown(ch) + 1).get("dice", _dice_at(sp, lv))), t.fn, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), [10, 5, 10, 5])
+			K.L(str(SrdSpells.second_of(ch, str(sp.name), lv, SrdSpells.grown(ch) + 1).get("dice", _dice_at(sp, lv, _once_left(i)))), t.fn, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), [10, 5, 10, 5])
 		K.on_tap(db, roll_later.bind(i))
 		hb.add_child(db)
 	var more := K.P({"fill": Color(0, 0, 0, 0), "radius": 10}, K.L("More", t.fb, 14, t.accent), [8, 10, 8, 10])
@@ -5336,7 +5428,7 @@ func _later_info(n: String) -> void:
 	var dice := ""
 	if i >= 0 and s.spells[i].computed.damage != null:
 		var lv := maxi(int(ch.spells[i].get("castAt", 0)), int(s.spells[i].level))
-		dice = ("%s %s" % [SrdSpells.grown_dice(n, _dice_at(s.spells[i], lv), _grown_turns(n)), str(U.orv(s.spells[i].computed.damage.get("type"), "")).to_lower()]).strip_edges()
+		dice = ("%s %s" % [SrdSpells.grown_dice(n, _dice_at(s.spells[i], lv, _once_left(i)), _grown_turns(n)), str(U.orv(s.spells[i].computed.damage.get("type"), "")).to_lower()]).strip_edges()
 	var sec := SrdSpells.second_of(ch, n, int(ch.spells[i].get("castAt", 0))) if i >= 0 else {}
 	if not sec.is_empty():
 		dice = _second_dice(s.spells[i], sec)
@@ -5504,14 +5596,32 @@ func _upcast_known(sp: Dictionary, lv: int) -> bool:
 	var sl = U.dg(sp, "damage").get("slots")
 	return lv <= int(sp.level) or str(U.dg(sp, "damage").get("scaling", "")) != "slot-level" or not U.ag(U.dg(sp, "damage"), "steps").is_empty() or (sl is Dictionary and sl.has(str(lv)))
 
-func _dice_at(sp: Dictionary, lv: int) -> String:
+# once: with what's added to one damage roll of the spell (core/class_play.gd spell_more), unless this roll isn't it.
+func _dice_at(sp: Dictionary, lv: int, once := true) -> String:
 	var dm: Dictionary = sp.computed.damage
 	var add := int(dm.bonus)
 	# "1d8 + your spellcasting ability modifier" (Spiritual Weapon): the modifier, when the sheet
 	# hasn't already added it.
 	if add == 0 and SrdSpells.adds_mod(sp):
 		add = int(s.abilities.get(str(sp.computed.get("ability", "")), {}).get("mod", 0))
+	if once:
+		add += int(dm.get("once", 0))
 	return dice_at(sp, str(dm.dice) + (U.signed(add) if add else ""), lv)
+
+# The type is this one now (Chromatic Orb's pick): Elemental Affinity goes with it or not.
+func _once_for(sp: Dictionary, typ: String) -> void:
+	var more := ClassPlay.spell_more(ch, sp, typ, s.abilities)
+	sp.computed.damage["once"] = int(more.get("n", 0))
+	sp.computed.damage["onceWhy"] = str(more.get("why", ""))
+
+# That one damage roll is made: the same casting's later ones go without (roll_later). A new casting starts again.
+func _once_used_up(i: int, sp: Dictionary) -> void:
+	i = _spell_again(i, sp)
+	if i >= 0 and int(sp.computed.damage.get("once", 0)) > 0:
+		ch.spells[i]["onceUsed"] = true
+
+func _once_left(i: int) -> bool:
+	return i < 0 or i >= ch.spells.size() or ch.spells[i].get("onceUsed", false) != true
 
 # Concentrating on a spell just cast with a slot of level lv: the line that says so, "" when it needs none.
 # One that needs none but takes a minute or more to cast (a ritual too) still ends the spell held.
@@ -5836,6 +5946,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		if typ != "":
 			if sp.computed.damage != null:
 				sp.computed.damage["type"] = typ
+				_once_for(sp, typ)
 			i = _spell_again(i, sp)
 			if i >= 0:
 				ch.spells[i]["lastType"] = typ
@@ -5844,6 +5955,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	# row all the same, so its ring shows until It's over or a long rest.
 	if aura.has("pick") and sp.computed.damage == null and not sp.get("concentration"):
 		SrdSpells.start_later(ch, str(sp.name))
+	i = _spell_again(i, sp)
+	if i >= 0:
+		ch.spells[i].erase("onceUsed")  # a new casting: its one damage roll with Elemental Affinity is still to come
 	# Each line [text, colour]: the to-hit in the hit colour, damage in the damage colour.
 	var lines := []
 	var hit_total = null
@@ -5862,7 +5976,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	# (_target_fx; both years. Duet's night list, 2026-12-18: only a natural 20 doubled a spell's dice).
 	# Its dice doubled; the DM's card still compares the roll with the AC (crit stays the natural 20).
 	var spell_auto := false
-	var miss_half := SrdSpells.miss_half(ch, str(sp.name))  # Acid Arrow: half of it on a miss, a natural 1 too
+	var potent := ClassPlay.potent_cantrip(ch, sp, "miss")  # an evoker's cantrips, 2024
+	var miss_half := SrdSpells.miss_half(ch, str(sp.name)) or potent  # Acid Arrow: half of it on a miss, a natural 1 too
 	if sp.get("attack") != null and not multi:
 		var h: Array = await _hit_roll(int(sp.computed.toHit), "%s to hit" % sp.name, _spell_aim(sp))
 		if h.is_empty():
@@ -5879,7 +5994,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		if spell_auto:
 			lines.append(["A critical hit if it hits: it can't move and you're within 5 ft (its dice doubled)", t.accent])
 		if spell_nat1:
-			lines.append(["A natural 1: it misses" + (", and splashes for half of it" if miss_half else ""), t.danger])
+			lines.append(["A natural 1: it misses" + (", and deals half of it (Potent Cantrip)" if potent else ", and splashes for half of it" if miss_half else ""), t.danger])
 			if not miss_half:
 				_nat1_said(str(sp.name), h)
 	var rays := []  # Scorching Ray: each ray to the DM on its own, {roll, crit, dmg, rolls}
@@ -5898,7 +6013,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		# (Codex's review, 2026-12-17: all three rays went as one hit with no roll).
 		var n := darts(sp, maxi(got, int(sp.level)))
 		var word: String = MULTI[sp.name][1]
-		var dice := _dice_at(sp, int(sp.level))
+		var dice := _dice_at(sp, int(sp.level), false)
+		var once := int(sp.computed.damage.get("once", 0))  # Empowered Evocation: on one of them
 		var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
 		var each := []
 		var hits := []
@@ -5908,6 +6024,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		for k in n:
 			if sp.get("attack") == null:
 				var r0: Array = _roll_text(dice)
+				if once > 0 and k == 0:
+					r0[1] = int(r0[1]) + once
 				each.append(str(r0[1]))
 				sum += int(r0[1])
 				continue
@@ -5939,6 +6057,15 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			sum += int(r[1]) + int(rr.add)
 			rays.append({"roll": int(h[1]), "crit": d == 20, "critical": d == 20 or auto, "dmg": int(r[1]) + int(rr.add), "parts": rr.parts,
 				"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [str(r[0]), typ])] + _said_rolls(rr.lines)})
+		if once > 0 and rays.size():
+			# All at one creature: the ray with the best roll hits if any does.
+			var best: Dictionary = rays[0]
+			for ray in rays:
+				if int(ray.roll) > int(best.roll) or (ray.crit and not best.crit):
+					best = ray
+			best.dmg = int(best.dmg) + once
+			best.rolls = best.rolls + [CombatLog.roll("damage", "+%d %s" % [once, str(sp.computed.damage.onceWhy)])]
+			sum += once
 		if sp.get("attack") != null:
 			lines.append(["To hit: " + ", ".join(hits), hit_col()])
 			lines.append(["Damage: %s each: %s %s, for the rays that hit" % [dice, " + ".join(each), typ], dmg_col()])
@@ -5947,6 +6074,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 			lines.append(["Damage: %d %s, %s each: %s = %d %s" % [n, word, dice, " + ".join(each), sum, typ], dmg_col()])
 		if sp.get("attack") == null:
 			spell_rolls.append_array(_said_rolls(lines.slice(-1)))  # (each ray's go with it)
+		if once > 0 and sum > 0:
+			lines.append(["+%d on one of them: %s" % [once, str(sp.computed.damage.onceWhy)], t.text2])
 		dmg_total = sum
 	elif sp.computed.damage != null and when != "" and when != "again":
 		i = _spell_again(i, sp)
@@ -5963,6 +6092,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 	elif sp.computed.damage != null:
 		var dx := _dice_at(sp, maxi(got, int(sp.level)))
 		var r: Array = await _roll_text_real(crit_dice(dx) if spell_crit or spell_auto else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if spell_crit or spell_auto else ""], true)
+		_once_used_up(i, sp)
 		if spell_crit:
 			r[0] = str(r[0]) + "  critical!"
 		lines.append(["Damage: %s %s" % [r[0], str(U.orv(sp.computed.damage.get("type"), "")).to_lower()], dmg_col()])
@@ -5973,6 +6103,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		var pl := SrdSpells.plus_of(ch, sp)
 		if not pl.is_empty():
 			var px := plus_dice(sp, pl, maxi(got, int(sp.level)))
+			if int(sp.computed.damage.get("once", 0)) == 0:  # (Elemental Affinity with this part's type)
+				var more := ClassPlay.spell_more(ch, sp, str(pl.get("type", "")), s.abilities)
+				px += U.signed(more.n) if not more.is_empty() else ""
 			var r2: Array = await _roll_text_real(crit_dice(px) if spell_crit or spell_auto else px, "%s damage, %s" % [sp.name, str(pl.get("type", "")).to_lower()])
 			type2 = str(pl.get("type", "")).to_lower()
 			dmg2 = int(r2[1])
@@ -6181,7 +6314,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false) -> void:
 		var how := {}
 		if saves:
 			# The DM's device rolls the monster's save against this DC; half on a save when the spell says so.
-			how = {"save_ab": str(U.orv(sp.get("save"), "")), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": SrdSpells.half(sp)}
+			how = {"save_ab": str(U.orv(sp.get("save"), "")), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": SrdSpells.half(sp) or ClassPlay.potent_cantrip(ch, sp, "save")}
 		if spell_rolls.size():
 			how["rolls"] = spell_rolls
 		if not SaveEdge.kind(str(sp.name), _rules()).get("max", []).is_empty():
@@ -6509,7 +6642,7 @@ func roll_later(i: int, first := false) -> void:
 	# Delayed Blast Fireball: 1d6 more for each of your turns that ended while it waited, and it's over once
 	# it goes off (core/srd_spells.gd GROWS; Duet, 2026-12-23). Counted in a fight; elsewhere it asks.
 	var grows: bool = SrdSpells.GROWS.has(str(sp.name))
-	var dice := _dice_at(sp, lv)
+	var dice := _dice_at(sp, lv, _once_left(i))
 	# One that comes back as something else (core/srd_spells.gd SECOND: Wall of Ice's cold air, Acid Arrow's
 	# second splash), or by the turn (Storm of Vengeance), counted in a fight; elsewhere it asks.
 	var by_turn := SrdSpells.turns_of(ch, str(sp.name))
@@ -6560,6 +6693,8 @@ func roll_later(i: int, first := false) -> void:
 		typ = last
 	typ = str(sec.get("type", typ))
 	var rr: Array = await _roll_text_real(dice, "%s damage" % sp.name, true)
+	if not sec.has("dice"):
+		_once_used_up(i, sp)
 	if sec.get("once", false):  # Acid Arrow's, Vitriolic Sphere's: that was all of it
 		SrdSpells.end_later(ch, str(sp.name))
 		_changed()
@@ -6646,7 +6781,8 @@ func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
 		return
 	var crit := int(h[2]) == 20
 	var auto: bool = not crit and _target_fx(_spell_aim(sp)).get("crit", false) == true  # within 5 ft of a paralyzed one
-	var dx := _dice_at(sp, lv)
+	var dx := _dice_at(sp, lv, _once_left(i))
+	_once_used_up(i, sp)
 	var r: Array = await _roll_text_real(crit_dice(dx) if crit or auto else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if crit or auto else ""], true)
 	var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto)  # Hex
 	await _gift({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto, true, rr)

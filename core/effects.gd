@@ -31,6 +31,10 @@ const TOGGLES := {
 		"text": "You're Large: advantage on Strength checks, and 10 ft more speed. Lasts 10 minutes: in a fight the app ends it after 100 rounds; outside one, switch it off yourself."},
 	"Draconic Flight": {"uses": "Draconic Flight", "rounds": 100, "icon": "effect",
 		"text": "Spectral wings: a fly speed equal to your speed. Lasts 10 minutes, or until you're Incapacitated: in a fight the app ends it after 100 rounds; outside one, switch it off yourself."},
+	# A draconic sorcerer's (14, both years). 2014: no uses, until dismissed ("a flying speed equal to your current
+	# speed"); 2024: an hour, once a long rest, or 3 Sorcery Points for another.
+	"Dragon Wings": {"uses": "Dragon Wings", "rounds": 600, "icon": "effect",
+		"text": "Wings from your back, and a fly speed: 60 ft for an hour (2024), or your own speed until you put them away (2014, not in armour that isn't made for them)."},
 }
 # Passives: if … then … by themselves. once: "long" (once per long rest).
 const PASSIVES := {
@@ -150,10 +154,10 @@ static func set_on(ch: Dictionary, name: String, on: bool, fight_id := "", round
 			for r in U.ag(ch, "resources"):
 				if str(r.get("name", "")) == str(e.uses) and U.num(r.get("max")) > 0:
 					if int(U.num(r.get("used"))) >= int(U.num(r.max)):
-						var pts := incarnate(ch) if name == "Innate Sorcery" else {}
-						if int(pts.get("max", 0)) - int(pts.get("used", 0)) >= INCARNATE_COST:
-							load("res://core/play.gd").set_used(ch, str(pts.key), int(pts.used) + INCARNATE_COST)
-							said = "It took %d sorcery points: none of its uses were left." % INCARNATE_COST
+						var pts := points_for(ch, name)
+						if int(pts.get("max", 0)) - int(pts.get("used", 0)) >= int(POINTS.get(name, 99)):
+							load("res://core/play.gd").set_used(ch, str(pts.key), int(pts.used) + int(POINTS[name]))
+							said = "It took %d sorcery points: none of its uses were left." % int(POINTS[name])
 							break
 						return "No %s left: a long rest brings them back." % str(e.uses).to_lower()
 					r["used"] = int(U.num(r.get("used"))) + 1
@@ -193,6 +197,14 @@ static func incarnate(ch: Dictionary) -> Dictionary:
 		return {}
 	return load("res://core/bonus.gd").sorcery(ch)
 
+# What sorcery points pay for once no use is left: Innate Sorcery (above) and 2024's Dragon Wings ("unless you spend 3
+# Sorcery Points (no action required) to restore your use of it"). The points' tracker, {} for one who can't.
+const POINTS := {"Innate Sorcery": INCARNATE_COST, "Dragon Wings": 3}
+static func points_for(ch: Dictionary, name: String) -> Dictionary:
+	if name == "Dragon Wings":
+		return load("res://core/bonus.gd").sorcery(ch) if Edition.is_2024(ch) else {}
+	return incarnate(ch) if name == "Innate Sorcery" else {}
+
 # What lasted its rounds and is over now (Innate Sorcery's minute): off, their names returned. One
 # switched on before the fight joins it, its rounds counted from now; one from a fight that's gone
 # is over. my_turn: at the start of this player's turn, when its last round is up; else a round later,
@@ -208,6 +220,8 @@ static func prune(ch: Dictionary, fight_id: String, round: int, my_turn := false
 		if not (c is Dictionary) or not is_on(ch, n):
 			at.erase(n)
 			continue
+		if n == "Dragon Wings" and not Edition.is_2024(ch):
+			continue  # 2014's last until dismissed
 		if str(c.get("fight", "")) == "":
 			at[n] = {"fight": fight_id, "round": round}
 			continue
@@ -441,7 +455,18 @@ static func resists(ch: Dictionary) -> Array:
 		for r in TOGGLES.get(n, {}).get("resist", []):
 			if not (r in out):
 				out.append(r)
+	var one := resilience(ch)
+	if one != "" and not one.capitalize() in out:
+		out.append(one.capitalize())
 	return out
+
+# A Fiend warlock's Fiendish Resilience (10): "choose one damage type when you finish a short or long rest. You gain
+# resistance to that damage type until you choose a different one" (2024: "other than Force"). The one chosen, ""
+# for none yet; asked after a rest (ui/sheet.gd _resilience_ask).
+const DAMAGE := ["acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"]
+
+static func resilience(ch: Dictionary) -> String:
+	return str(U.dg(ch, "state").get("resilience", "")) if has_feature(ch, "Fiendish Resilience") else ""
 
 static func melee_bonus(ch: Dictionary) -> int:
 	var n := 0

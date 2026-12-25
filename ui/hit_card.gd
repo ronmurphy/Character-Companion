@@ -597,7 +597,8 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		s["mast"] = mast
 		s["by_id"] = _from_id(net, r)
 	# A natural 1 is here only for Graze: a miss whatever the total, with nothing else to decide.
-	# (Or for Acid Arrow, half of whose damage lands on a miss: core/srd_spells.gd miss_half.)
+	# (Or for Acid Arrow, half of whose damage lands on a miss: core/srd_spells.gd miss_half; an evoker's
+	# cantrips in 2024 too: core/class_play.gd potent_cantrip.)
 	var splash: bool = r.get("miss_half", false) == true
 	var nat1: bool = r.get("nat1", false) == true and (Mastery.graze(mast) > 0 or splash)
 	var gz: Array = _defended(st, Mastery.graze(mast) if not splash else (n - Play.parts_sum(parts)) / 2, typ)
@@ -616,7 +617,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		lands = false
 		s.how = "a natural 1"
 		s["short"] = s.how
-		s["options"] = [{"t": "Graze" if not splash else "The splash", "k": gz[0], "on": false}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
+		s["options"] = [{"t": "Graze" if not splash else ("The splash" if str(r.get("attack", "")) == "Acid Arrow" else "Half of it"), "k": gz[0], "on": false}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
 	elif r.has("roll"):
 		s.kind = "roll"
 		# 2024's Sundering Blow: the next attack roll on it by another creature than the one who did it: +5.

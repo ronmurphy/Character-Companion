@@ -577,6 +577,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 			walk = v
 		elif k == "fly" and Effects.is_on(ch, "Draconic Flight"):  # a 2024 dragonborn's: "a Fly Speed equal to your Speed"
 			v = maxf(v, walk)
+		elif k == "fly" and Effects.is_on(ch, "Dragon Wings"):  # a sorcerer 14's: 2014 "equal to your current speed", 2024 60 ft
+			v = maxf(v, 60.0 if Edition.is_2024(ch) else walk)
 		v = _exhausted(ch, v)
 		# What you carry (Duet's night list, 2026-12-20: shown on the Gear tab, never applied). The
 		# variant rule (2014's, or D&D Beyond's setting): encumbered −10 ft, heavily −20 ft. Over your
@@ -678,8 +680,14 @@ static func compute(ch: Dictionary) -> Dictionary:
 				for m in x.find("bonus", "spell-damage-" + dty):
 					if not (area and str(m.get("restriction", "")) == "one target"):
 						bonus += x.mval(m)
+			# On one damage roll of the spell only (Elemental Affinity, Empowered Evocation): kept apart, so a spell
+			# with more rolls (Scorching Ray's rays, a later turn's) adds it once (ui/sheet.gd _dice_at).
+			var once: Dictionary = ClassPlay.spell_more(ch, s, dty, abilities)
 			dmg = {"dice": dice, "bonus": int(bonus), "type": s.damage.get("type"),
-				"text": str(dice) + (U.signed(bonus) if bonus != 0 else "") + " " + U.title(s.damage.get("type"))}
+				"text": str(dice) + (U.signed(bonus + int(once.get("n", 0))) if bonus + int(once.get("n", 0)) != 0 else "") + " " + U.title(s.damage.get("type"))}
+			if not once.is_empty():
+				dmg["once"] = int(once.n)
+				dmg["onceWhy"] = str(once.why)
 		var range_bonus := 0.0
 		for m in x.find(U.slug(s.name), "bonus-range"):
 			range_bonus += U.num(m.get("value")) * _levels_of(ch, m)
@@ -725,6 +733,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 	var arts_no := arts_block(ch) if monk_die > 0 else {}
 	var arts := monk_die if arts_no.is_empty() else 0
 	var mast_kinds: Array = Mastery.kinds(ch)
+	var pact_it: Dictionary = ClassPlay.pact_item(ch, equipped)
 	for it in equipped:
 		if not (it.get("weapon") is Dictionary):
 			continue
@@ -734,6 +743,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var monk: bool = arts > 0 and monk_weapon(w, Edition.is_2024(ch), ch)
 		if ("Finesse" in props or monk) and x.am("dex") > x.am("str"):
 			ab = "dex"
+		var pact: bool = not pact_it.is_empty() and is_same(it, pact_it)
+		if pact and Edition.is_2024(ch) and x.am("cha") > x.am(ab):
+			ab = "cha"
 		var magic := 0.0
 		# A weapon that needs attunement: its +N only once attuned (the item sweep, 2026-12-17: a worn
 		# Defender kept its +3 unattuned).
@@ -741,7 +753,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 		for m in U.ag(it, "modifiers"):
 			if m.get("type") == "bonus" and m.get("subType") == "magic" and not unattuned:
 				magic += U.num(m.get("value"))
-		var is_prof := _weapon_proficient(x, it)
+		var is_prof := _weapon_proficient(x, it) or pact
 		var parts: Array = [{"label": SHORT[ab] + " modifier", "value": x.am(ab)}]
 		if is_prof:
 			parts.append({"label": "Proficiency", "value": pb})
@@ -832,6 +844,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 				if str(ms.p) == "Cleave" and melee:  # the second creature's: without the modifier, unless it's negative
 					var cb: float = dmg_bonus - maxi(0, am)
 					atk["cleave"] = die + (U.signed(cb) if cb != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
+		if pact:
+			atk["pact"] = true  # a warlock's (Lifedrinker: ui/sheet.gd _rider_roll)
+			atk.notes += (", " if str(atk.notes) != "" else "") + "Pact weapon"
 		atk["ab"] = ab  # the ability it attacks with (Reckless Attack: Strength; ui/sheet.gd _hit_roll)
 		if monk_die > 0 and monk_weapon(w, Edition.is_2024(ch), ch):
 			atk["monk"] = true  # an attack with it opens 2014's bonus strike (core/table_net.gd swung)

@@ -29,7 +29,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 # Celestial warlock's Healing Light, the Friday table's).
 const KNOWN := ["Second Wind", "Rage", "Cunning Action", "Healing Light", "Bardic Inspiration",
 	"Flurry of Blows", "Patient Defense", "Step of the Wind", "Innate Sorcery",
-	"Adrenaline Rush", "Large Form", "Draconic Flight", "Wholeness of Body", "Steady Aim", "Vanish", "Tireless"]
+	"Adrenaline Rush", "Large Form", "Draconic Flight", "Dragon Wings", "Wholeness of Body", "Steady Aim", "Vanish", "Tireless"]
 
 # Words in a feature's text that make it a bonus action ("As a bonus action, you can…").
 const SNIFF := "(?i)\\b(?:as a|use a|use your|take a|spend a) bonus action\\b"
@@ -264,6 +264,15 @@ static func _uses(tr: Dictionary) -> Dictionary:
 # Font of Inspiration's button on Bardic Inspiration's row, with the slot's level (core/class_play.gd font).
 const FONT := "+1 for a level %d slot"
 
+# No use left of what sorcery points can pay for (core/effects.gd POINTS): the row says so, and works with enough.
+static func _for_points(ch: Dictionary, e: Dictionary, n: String) -> void:
+	var pts := Effects.points_for(ch, n)
+	if pts.is_empty():
+		return
+	var left := maxi(0, int(pts.max) - int(pts.used))
+	e.ok = left >= int(Effects.POINTS[n])
+	e.note = "No uses left: it takes %d sorcery points (%d left)" % [int(Effects.POINTS[n]), left]
+
 # Quickened Spell's cost (SRD 5.1 and 5.2: "you can spend 2 sorcery points to change the casting time
 # to 1 bonus action for this casting").
 const QUICK_COST := 2
@@ -339,11 +348,17 @@ static func _known(ch: Dictionary, computed: Dictionary, n: String, res: Diction
 				e.note = "On now"
 				e.ok = false
 			elif not e.ok:
-				var pts := Effects.incarnate(ch)  # level 7: 2 sorcery points when no use is left
-				if not pts.is_empty():
-					var left := maxi(0, int(pts.max) - int(pts.used))
-					e.ok = left >= Effects.INCARNATE_COST
-					e.note = "No uses left: it takes %d sorcery points (%d left)" % [Effects.INCARNATE_COST, left]
+				_for_points(ch, e, n)  # level 7: 2 sorcery points when no use is left
+			return e
+		"Dragon Wings":
+			var y24: bool = rules(ch) == "2024"
+			var e := _entry(n, "Features", "For an hour: a fly speed of 60 ft" if y24 else "A fly speed equal to your speed, until you put them away", "form", _uses(tr) if y24 else {})
+			e.btns = ["Start"]
+			if Effects.is_on(ch, n):
+				e.note = "On now"
+				e.ok = false
+			elif not e.ok:
+				_for_points(ch, e, n)
 			return e
 		# 2024's orc, goliath and dragonborn (SRD section 2, 2026-12-24: each was a plain row that spent a use
 		# and did nothing).

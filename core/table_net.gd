@@ -1401,7 +1401,7 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 			log_put({"k": "fight", "text": "%s gets %d HP back (%s)" % [str(tk.get("name", "")), int(tk.hp) - was, why], "hp": int(tk.hp), "hp_max": mx, "at": now})
 		if was > 0 and int(tk.hp) == 0 and monster:
 			drop_aims(toks, tk)
-			log_put({"id": (log_id + ":down") if log_id != "" else "", "k": "down", "who": str(tk.get("name", "")), "art": str(tk.get("art", "")), "undone": false, "at": now}.merged({"dm_only": true} if secret else {}))
+			log_put({"id": (log_id + ":down") if log_id != "" else "", "k": "down", "who": str(tk.get("name", "")), "art": str(tk.get("art", "")), "undone": false, "at": now}.merged({"dm_only": true} if secret else {"tid": id}))
 		elif was <= 0 and int(tk.hp) > 0 and monster:
 			restore_aims(toks, tk)
 			if log_id != "" and not log_entry(log_id + ":down").is_empty():
@@ -1842,7 +1842,37 @@ func _log_merge(e: Dictionary) -> void:
 			load("res://ui/hit_card.gd").note(get_tree(), ch, ("%s: " % g_said if g_said != "" else "") + G.them_said(have), big, not have.get("won", false))
 	if as_dev == "":
 		load("res://ui/dice_moment.gd").line(self, log_entry(str(e.id)))  # this player's last blow, for the skins
+	_blessed_by(str(e.id))
 	combat_changed.emit()
+
+# Dark One's Blessing (core/class_play.gd blessing), when a creature falls: its "down" line comes first and the hit's
+# own, which says who did it, right after, so either may be the one that settles it. Once for each fall; one the DM
+# takes back leaves the points (they can be lowered on the sheet).
+var _blessings := {}
+
+func _blessed_by(id: String) -> void:
+	if ch.is_empty() or is_dm_profile(ch) or not is_inside_tree():
+		return
+	var hit := id.trim_suffix(":down")
+	var fell := log_entry(hit + ":down") if id.ends_with(":down") or not log_entry(hit + ":down").is_empty() else log_entry(id)
+	if str(fell.get("k", "")) != "down" or fell.get("undone", false) == true or fell.get("dm_only", false) == true or _blessings.has(str(fell.id)):
+		return
+	var by := str(log_entry(hit).get("by_dev", ""))
+	var near := false
+	var TM = load("res://ui/table_map.gd")
+	var me: Dictionary = TM.my_token(self)
+	for tk in table_tokens():
+		if tk is Dictionary and not me.is_empty() and str(fell.get("tid", "")) != "" and str(tk.get("id", "")) == str(fell.tid):
+			near = load("res://ui/target_pick.gd").gap(me, tk) <= 2  # 10 ft
+	var n: int = load("res://core/class_play.gd").blessing(ch, by == my_id(), near)
+	if n > 0 or by == my_id():
+		_blessings[str(fell.id)] = true
+	if n <= 0:
+		return
+	_saved()
+	_tell_sheets(0)
+	turn_changed.emit()
+	load("res://ui/hit_card.gd").note(get_tree(), ch, "Dark One's Blessing: %s fell. Temporary hit points:" % str(fell.get("who", "it")), str(n))
 
 # The DM ends the fight: the history starts again.
 func clear_log() -> void:

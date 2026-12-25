@@ -22,6 +22,7 @@ const Maker := preload("res://core/maker.gd")
 const Multi := preload("res://core/multiclass.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const SpellList := preload("res://core/spell_list.gd")
+const ClassPlay := preload("res://core/class_play.gd")
 
 const POINTS := 27  # SRD 5.2, "Point Cost"
 # Species a build names that the free rules have under another: the nearest one, said as such.
@@ -137,6 +138,11 @@ static func _pick(y: String, cn: String, key: String, said: String) -> String:
 		return U.slug(said.replace("'", "").replace("’", ""))  # (one the level doesn't offer is left out: core/maker.gd _picked)
 	if key in ["tome", "tome_rituals", "warrior"] or key.begins_with("for_"):
 		return str(SrdSpells.find(said, y).get("name", said))
+	if key == "dragon":  # "a red dragon"
+		for d in ClassPlay.DRAGONS:
+			if RegEx.create_from_string("(?i)\\b%s\\b" % d).search(said) != null:
+				return d
+		return ""
 	var all: Array = {"style": Maker.styles_for(y, cn).keys(), "order": U.dg(Maker.ORDERS, cn).keys(), "blessed": (Maker.FURY if cn == "Druid" else Maker.BLESSED).keys(), "hunter": Maker.hunter_names(y), "pact": Maker.data(y).get("pacts", {}).keys(),
 		"invocations": Maker.data(y).get("invocations", {}).keys(), "metamagic": Maker.data(y).get("metamagic", {}).keys()}.get(key, [])
 	for x in all:
@@ -252,9 +258,9 @@ static func brings(y: String, cn: String, to: int, step := {}) -> Array:
 			add.call(str(picks.blessed[0]) if U.ag(picks, "blessed").size() else n)
 		elif not QUIET.any(func(q): return n.replace("’", "'").begins_with(q)):
 			add.call(str(PLAIN.get(n, n)))
-	for k in ["hunter", "pact", "invocations", "metamagic"]:
+	for k in ["hunter", "dragon", "pact", "invocations", "metamagic"]:
 		for x in U.ag(picks, k):
-			add.call(str(x))
+			add.call(str(x) if k != "dragon" else "%s dragon ancestor" % x)
 	var top := _top_slot(srd, to)
 	if top > 1 and top > _top_slot(srd, to - 1):
 		add.call("level %d spells" % top)
@@ -670,7 +676,8 @@ static func learn(ch: Dictionary, rec: Dictionary) -> Array:
 		var now := Rules.compute(ch)
 		var got := ""
 		for o in SpellList.open(ch, now):
-			var top := int(SpellList.caster(ch, o.name, now).max_level)
+			var who := SpellList.caster(ch, o.name, now)
+			var top := int(who.max_level)
 			var mine := SpellList.have(ch, o.name)
 			var best := {}
 			for n in want:
@@ -679,7 +686,7 @@ static func learn(ch: Dictionary, rec: Dictionary) -> Array:
 				if e.is_empty() or lv > top or mine.has(str(e.name).to_lower()):
 					continue
 				# Its own list's while there's a place, or one of a Lore bard's two of any class.
-				if not (o.name in e.get("classes", []) and int(o.cantrips if lv == 0 else o.spells) > 0) and not (int(o.secret) > 0 and SpellList.secret_ok(e, o.secrets, top)):
+				if not (SpellList.on_list(who, e) and int(o.cantrips if lv == 0 else o.spells) > 0) and not (int(o.secret) > 0 and SpellList.secret_ok(e, o.secrets, top)):
 					continue
 				if ch.spells.any(func(x): return x.name == e.name):  # another class's or a species' own
 					continue
