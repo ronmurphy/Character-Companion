@@ -6,7 +6,7 @@ extends "res://tests/mastery_check.gd"
 const Play := preload("res://core/play.gd")
 const Grapple := preload("res://core/grapple.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 89
+const ALL_OF_THEM := 90
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -334,9 +334,16 @@ func _charm(net) -> void:
 	Play._state(me).erase("aura")
 	# An opportunity attack is aimed already: asked too.
 	net.fight.cur = "g2"
+	net.use_reaction(true)  # as the opportunity attack's card does
 	sh.rail_attack(Rules.compute(me).attacks.filter(func(a): return str(a.name) == "Longsword")[0], "", true)
 	await _frames(6)
 	ok("…an opportunity attack on it: asked", _label_with("you're Charmed by Goblin") != null, _labels(root).map(func(x): return x.text).slice(-10))
+	var up: Node = _label_with("you're Charmed by Goblin")
+	while up != null and not up.is_in_group("cc_popup"):
+		up = up.get_parent()
+	up.queue_free()
+	await _frames(6)
+	ok("…closed: no attack, and the reaction is still there", not net.reaction_used, net.reaction_used)
 	st[0].queue_free()
 	st[1].queue_free()
 	await _frames()

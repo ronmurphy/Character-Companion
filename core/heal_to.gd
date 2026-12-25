@@ -216,6 +216,8 @@ static func give(net, ch: Dictionary, tg: Dictionary, n: int, what: String, dice
 	var hid := ""
 	if net != null:
 		hid = net.heal_said(what, n, int(hp.current), int(hp.max), got, saves, beast, rl)
+		if tg.get("rest", false) and hid != "":
+			net.log_put({"id": hid, "rested": true})  # (the DM's Undo lets the next one help)
 	if beast:
 		return {"line": "The %s: now %d / %d HP (yours stay %d)" % [str(Play.shape(ch).name), int(hp.temp), int(Play.shape(ch).temp), int(hp.current)], "healed": got, "id": hid, "saves": saves}
 	return {"line": "You: now %d / %d HP" % [int(hp.current), int(hp.max)], "healed": got, "id": hid, "saves": saves}

@@ -11,7 +11,7 @@ const Bonus := preload("res://core/bonus.gd")
 const Effects := preload("res://core/effects.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 168
+const ALL_OF_THEM := 170
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -637,6 +637,12 @@ func _monk() -> void:
 	Effects.set_on(m, "Empty Body", true, "f1", 1)
 	Play.end_of_fight(m, "f1")
 	ok("…or the fight", not Play.has_condition(m, "Invisible") and not Effects.is_on(m, "Empty Body"), m.state)
+	Effects.set_on(m, "Empty Body", true)
+	var undo := Play.time_up(m, [{"what": "fx", "key": "Empty Body"}])
+	ok("…or the DM's clock", not Play.has_condition(m, "Invisible") and not Effects.is_on(m, "Empty Body"), m.state)
+	Play.time_up_back(m, undo)
+	ok("…and back with the time taken back", Play.has_condition(m, "Invisible") and Effects.is_on(m, "Empty Body"), m.state)
+	Effects.set_on(m, "Empty Body", false)
 	await _bye(ui)
 
 func _ranger() -> void:

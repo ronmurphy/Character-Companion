@@ -2603,6 +2603,10 @@ static func time_up(ch: Dictionary, due: Array) -> Dictionary:
 			"fx":
 				undo["effects"] = undo.get("effects", []) + [r.key]
 				st["effects"] = U.ag(st, "effects").filter(func(x): return str(x) != str(r.key))
+				var its := str(Effects.TOGGLES.get(str(r.key), {}).get("cond", ""))  # Empty Body's Invisible
+				if its != "" and has_condition(ch, its):
+					set_condition(ch, its, false)
+					undo["conds"] = undo.get("conds", []) + [its]
 				if str(r.key) == "Rage":
 					_rage_over(ch, undo, false)
 			"stable":

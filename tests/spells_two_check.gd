@@ -8,7 +8,7 @@ const SrdSpells := preload("res://core/srd_spells.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const InApp := preload("res://core/in_app.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 178
+const ALL_OF_THEM := 179
 
 var sh: Node = null
 
@@ -500,3 +500,6 @@ func _prayer() -> void:
 			ok("…from another after a long rest: healed, uses back, the Hit Dice asked", int(me.state.damage) == 21 and int(me.resources[0].used) == 0 and _label("Done") != null, [me.state, me.resources])
 			net._heal_in({"id": "p2", "from": "Holt", "what": "Prayer of Healing", "n": 9, "rest": true})
 			ok("…and only once", int(me.state.damage) == 21)
+			net._heal_fix_in("p1")
+			net._heal_in({"id": "p3", "from": "Holt", "what": "Prayer of Healing", "n": 9, "rest": true})
+			ok("…taken back by the DM, the next one helps", int(me.state.damage) == 21 and net.log_entry("p3").get("got", 0) == 9, [me.state, net.log_entry("p1"), net.log_entry("p3")])

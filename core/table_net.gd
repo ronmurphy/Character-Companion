@@ -608,6 +608,8 @@ func _heal_fix_in(id: String) -> void:
 		return
 	var Play = load("res://core/play.gd")
 	var Rules = load("res://core/engine.gd")
+	if e.get("rested", false):  # 2024's Prayer of Healing, not had after all
+		Play._state(ch).erase("prayed")
 	# Temporary HP the DM gave (ui/hurt_heal.gd): back to what they had, if these still stand.
 	if int(e.get("temp", 0)) > 0:
 		var now := int(Rules.compute(ch).hitPoints.temp)
@@ -1322,6 +1324,7 @@ func rested_by(what: String, from: String, id: String) -> bool:
 		log_put({"id": id, "k": "heal", "got": 0})
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s's %s does nothing: you had it since your last long rest." % [from, what])
 		return false
+	log_put({"id": id, "k": "heal", "rested": true})  # (the DM's Undo lets the next one help: _heal_fix_in)
 	for sh in get_tree().get_nodes_in_group("cc_sheets") if is_inside_tree() else []:
 		if is_same(sh.ch, ch):
 			sh.hit_dice_now.call_deferred(what)
@@ -2630,7 +2633,7 @@ func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 	var out := {"t": "relayed", "from": from, "m": m}
 	# Hits, heals, the DM's Undo of a hit, a fight's conditions and Help wait too (the review,
 	# 2026-12-17: a phone asleep past 15 s never got the goblin's 7, though the DM's card said Sent).
-	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "help_end", "help_done", "help_got", "buff", "buff_end", "dispel", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer", "found"]
+	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "help_end", "help_done", "help_got", "buff", "buff_end", "buff_used", "dispel", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer", "found"]
 	for id in peers:
 		if peers[id].state == "in" and str(peers[id].device) == to:
 			if waits and peers[id].get("away", false):

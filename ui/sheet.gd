@@ -3047,6 +3047,8 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	if aimed:
 		at = await _charm_stop(str(a.name), at, str(tg0.get("id", "")))
 	if at == "-":
+		if opp and _table() != null:
+			_table().use_reaction(false)  # (the card had spent it)
 		return
 	a = await _typed(a)
 	if a.is_empty():
@@ -3703,21 +3705,26 @@ func _prey_verdict() -> void:
 		_prey_ask(w)
 
 func _prey_ask(w: Dictionary) -> void:
+	if not await _ask_turn("_prey_wait", w):
+		return
 	var net = _table()
 	var f := TargetPick.table_toks(get_tree())
 	var hid := _sightless()
 	var first: Array = f.toks.filter(func(x): return x is Dictionary and str(x.get("id", "")) == str(w.tg.id))
 	if first.is_empty() or (_preyed != "" and _preyed == str(w.turn)):
+		_ask_done(w)
 		return
 	var words := {}
 	for x in f.toks:
 		if x is Dictionary and TargetPick._monster(x) and not hid.call(x) and str(x.get("id", "")) != str(w.tg.id) and not (x.has("hp") and int(x.hp) <= 0) and TargetPick.gap(first[0], x) * int(net.grid_feet()) <= 30:
 			words[str(x.id)] = str(x.get("name", "?"))
 	if words.is_empty():
+		_ask_done(w)
 		return
 	words["no"] = "Nobody"
 	var nm := "Superior Hunter's Prey"
 	var got := await _ask_type(nm, words.keys(), "", words, "who else does the mark hurt?", "%s force to another creature within 30 ft of %s, once a turn." % [str(w.dice), str(w.tg.name)])
+	_ask_done(w)
 	if got in ["", "no"]:
 		return
 	_preyed = str(w.turn)
@@ -3862,6 +3869,8 @@ func _vital_verdict() -> void:
 		_vital_ask(w)
 
 func _vital_ask(w: Dictionary) -> void:
+	if not await _ask_turn("_vital_wait", w):
+		return
 	var net = _table()
 	var words := {"me": "You"}
 	for pl in net.players() if net != null else []:
@@ -3870,6 +3879,7 @@ func _vital_ask(w: Dictionary) -> void:
 	words["no"] = "Nobody"
 	var nm := "Potent Spellcasting"
 	var got := await _ask_type(nm, words.keys(), str(U.dg(ch, "state").get("vitalLast", "")), words, "who gets %d temporary hit points?" % int(w.n), "Someone within 60 ft of you. Your last pick first.")
+	_ask_done(w)
 	if got == "" or got == "no":
 		return
 	Play._state(ch)["vitalLast"] = got
@@ -4572,7 +4582,7 @@ func _ask_turn(key: String, w: Dictionary) -> bool:
 	await get_tree().process_frame
 	while is_inside_tree() and not is_same(_asks[0].w, w):
 		await get_tree().process_frame
-	if is_inside_tree() and (_missed_now(key, w) or (not key in ["_cleave_wait", "_sneak_wait", "_drain_wait"] and _fell(w))):  # (the question before this one's dice dropped it)
+	if is_inside_tree() and (_missed_now(key, w) or (not key in ["_cleave_wait", "_sneak_wait", "_drain_wait", "_vital_wait", "_prey_wait"] and _fell(w))):  # (the question before this one's dice dropped it)
 		_ask_done(w)
 		return false
 	return is_inside_tree()
@@ -5457,9 +5467,9 @@ func _cleave_ask(w: Dictionary) -> void:
 	_ask_done(w)
 	if got in ["", "no"]:
 		return
-	_cleaved = _turn_now(net)
 	var was := str(net.my_target().get("id", ""))
 	var x: Dictionary = w.a.duplicate()
+	x["spent"] = func(): _cleaved = _turn_now(net)  # with its roll: closed before that, it's still there this turn
 	x.name = str(w.a.name) + " (Cleave)"
 	x.damage = str(w.a.cleave)
 	for k in ["mastery", "cleave", "thrownDamage"]:
@@ -7640,7 +7650,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	var sc_more := []  # the creatures after the first (a higher slot's: _aim_more)
 	if tick_on:
 		at = " → " + ", ".join(ticked.map(func(x): return str(x.name))) if ticked.size() else ""
-	elif Play.can_cast(ch, i, at_level) and not place.has("origin") and not buff_ans.has("targets") and (when in ["", "again"] or sc_on):  # (Sanctuary's ward: who it's for is picked already)
+	elif Play.can_cast(ch, i, at_level) and not place.has("origin") and (hurled or not buff_ans.has("targets")) and (when in ["", "again"] or sc_on):  # (Sanctuary's ward: who it's for is picked already; a hurled flame's "on you" is its light)
 		var reach := TargetPick.spell_reach(sp)
 		if reach <= 0 and smite_spell(sp):
 			reach = _melee_reach()
@@ -8415,10 +8425,10 @@ func _true_strike(sp: Dictionary, quick: bool, rd: bool, pts: Dictionary) -> voi
 	var words := {}
 	for n in names:
 		words[n] = n
-	var with: String = names[0] if words.size() == 1 else await _ask_type(str(sp.name), words.keys(), str(st.get("strikeLast", "")), words, "with which weapon?", "Your last pick first. A tap attacks with it.")
+	var with: String = names[0] if words.size() == 1 else await _ask_type(str(sp.name), words.keys(), str(st.get("trueStrikeLast", "")), words, "with which weapon?", "Your last pick first. A tap attacks with it.")
 	if with == "":
 		return
-	st["strikeLast"] = with
+	st["trueStrikeLast"] = with
 	var c: Dictionary = Rules.compute(ch.merged({"strike": with}, true))
 	var a: Dictionary = c.attacks.filter(func(x): return str(x.name) == with and str(x.notes).contains("True Strike"))[0]
 	var lv := int(c.level)
@@ -8436,6 +8446,8 @@ func _true_strike(sp: Dictionary, quick: bool, rd: bool, pts: Dictionary) -> voi
 			return
 		if rd:
 			net.ready_use()
+			if Play.held_spell(ch) == str(sp.name):
+				Play.end_concentration(ch)  # let go: not held any more
 			return
 		net.turn_use("bonus" if quick else "action", ("Bonus: Quickened " if quick else "") + str(sp.name))
 		if not quick and not net.turn.is_empty():

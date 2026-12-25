@@ -11,7 +11,7 @@ const RollPad := preload("res://ui/roll_pad.gd")
 const Again := preload("res://core/again.gd")
 const Walls := preload("res://core/walls.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 120
+const ALL_OF_THEM := 121
 
 const WISE := {"str": {"base": 8}, "dex": {"base": 14}, "con": {"base": 12}, "int": {"base": 10}, "wis": {"base": 18}, "cha": {"base": 18}}
 
@@ -173,6 +173,17 @@ func _flame() -> void:
 				go.call()
 				await tap_word("Hurl it"))
 			ok("…or hurled as it's cast: no flame left", str(r.get("attack", "")) == "Produce Flame" and not ItemPlay.has_spell(c, "Produce Flame"), r)
+			# With nobody aimed at: asked who first, nothing rolled or spent till then (the review of the joined fixes, 2026-12-25).
+			fresh(net)
+			var mine: Dictionary = net.table_tokens().filter(func(x): return str(x.get("owner", "")) == "dev1" or x.get("me", false))[0]
+			var was: String = str(mine.get("target", ""))
+			mine["target"] = ""
+			var go2 := func(): sh._cast(0, -1)
+			go2.call()
+			await tap_word("Hurl it")
+			await _frames(6)
+			ok("…with no target: asked who, nothing spent", net.my_turn().get("action", false) != true and attacks_in(sent(net)).is_empty(), [net.my_turn(), net.my_target()])
+			mine["target"] = was
 		sh.queue_free()
 		await _frames()
 
