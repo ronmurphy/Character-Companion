@@ -9,7 +9,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const Bonus := preload("res://core/bonus.gd")
 const DmCard := preload("res://ui/dm_card.gd")
-const ALL_OF_THEM := 65
+const ALL_OF_THEM := 67
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -150,6 +150,14 @@ func _dm_side() -> void:
 	s = send.call("Ray of Sickness", {"roll": 18})
 	HitCard._dm_apply(self, th, net, s, root.get_node("HitCards/Box").get_child(-1), 1)
 	ok("…a miss after all: neither the condition nor its clock", not sick.call() and not e.has("mast"), e)
+	# 2014's Color Spray, a pool of hit points: the same clock.
+	net.fight.cur = "eri"
+	var cs := InApp.save_cond_of("Color Spray", "2014")
+	HitCard.player_attack(self, th, {"who": "Eri", "dev": "dev1", "to_id": "", "attack": "Color Spray", "dmg": 0, "type": "", "nofx": true, "spell": true, "ed": "2014", "pool": 500, "ids": ["g1"], "marks": {},
+		"cond": cs.cond, "cond_note": str(cs.note), "till": cs.till, "cond_left": 1}, net)
+	ok("2014's Color Spray: Blinded until the caster's next turn ends", not Fight._cond_of(e, "Blinded").is_empty() and int(Fight._cond_of(e, "Blinded").left) == -1 and e.mast.any(func(m): return m.p == "Held" and m.cond == "Blinded" and m.till == "end"), e)
+	e.conds = []
+	e.erase("mast")
 	# Sleep: the second save, said on its turn.
 	send.call("Sleep", {"save": true, "save_ab": "wis", "dc": 40, "dmg": 0, "conc": true, "cond_wake": true, "cond_again": "WIS save, DC 40"})
 	var tips := str(load("res://core/reminders.gd").of(net, e))
@@ -162,6 +170,9 @@ func _dm_side() -> void:
 	ok("nothing without the spell", not on.call(skel))
 	ItemPlay.add_spell(net.sheets["dev1"], {"name": "Protection from Evil and Good", "from": "dev2"})
 	ok("Protection from Evil and Good: a skeleton has disadvantage, a bandit hasn't", on.call(skel) and not on.call(gob.merged({"art": "bandit"}, true)), DmCard.adv_rules(mv, skel, Monsters.of(skel), swing))
+	ItemPlay.add_spell(net.sheets["dev1"], {"name": "Sanctuary", "from": "dev2"})
+	var war := DmCard.adv_rules(mv, gob, Monsters.of(gob), swing)
+	ok("Sanctuary: said to the DM as a goblin aims at the warded one", DmCard.adv_said({"rules": war, "mode": 0}).contains("WIS save"), war)
 	mv.queue_free()
 	net.fight = {}
 	net.role = ""

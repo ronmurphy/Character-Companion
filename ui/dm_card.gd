@@ -2416,6 +2416,8 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	load("res://core/class_play.gd").elusive(sh, r, who)
 	r["help"] = hlp
 	r["sapped"] = sap.size() > 0
+	if not sh.is_empty() and load("res://core/item_play.gd").records(sh).any(func(x): return str(x.get("name", "")) == "Sanctuary"):
+		r["ward"] = "%s has Sanctuary: a WIS save against its caster's DC first, or another target" % who
 	r["next"] = {"id": aim, "uses": nx.get("uses", [])}
 	if has.call("Assassinate") and str(fe.get("surp", "")) != "" and Fight.surprised_now(net.fight, fe):
 		r["crit"] = true  # "any hit the assassin scores against a surprised creature is a critical hit"
@@ -2537,6 +2539,8 @@ static func adv_said(am: Dictionary) -> String:
 	var said := AttackMode.said(r) if not r.is_empty() else ""
 	if str(r.get("elusive", "")) != "":  # a rogue 18's (core/class_play.gd)
 		said = (str(r.elusive) + ". " + said).strip_edges()
+	if str(r.get("ward", "")) != "":
+		said = (str(r.ward) + ". " + said).strip_edges()
 	if am.get("dm", false):
 		if int(am.mode) == int(r.get("mode", 0)):
 			return said
