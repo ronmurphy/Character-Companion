@@ -20,7 +20,7 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Innate Sorcery: a minute of advantage and + 1 to the DC, twice a long rest | | p. 66 | `core/effects.gd`, `core/engine.gd` | sneak_innate | right |
 | Sorcery Incarnate: again for 2 points; two Metamagic options at once | | p. 66 | The points, yes; the two options wait for Metamagic | sneak_innate | **partly** |
 | Font of Magic: the points | p. 43 | p. 66 | `core/maker.gd class_uses` | maker | right |
-| Font of Magic: slots into points, points into slots | p. 43 | p. 66 | Both ticked by hand | | **missing** |
+| Font of Magic: slots into points, points into slots | p. 43 | p. 66 | `core/slots_back.gd magic`: 2024 asks a sorcerer level for each slot, and a slot into points is free; under the points on the sheet, and in the bonus actions | slots_back | **fixed** |
 | Metamagic: which options, how many | p. 44 | p. 66–67 | `core/maker.gd asks` | maker | right |
 | Metamagic, Quickened Spell | p. 44 | p. 67 | `core/bonus.gd`, `ui/sheet.gd _cast` | srd_fixes | right |
 | Metamagic, Subtle Spell | p. 44 | p. 67 | `core/materials.gd`: past what stops a casting | materials | right |
@@ -66,7 +66,7 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 |---|---|---|---|---|---|
 | Rituals from the book, not prepared | p. 53 | p. 78 | `core/play.gd can_ritual` | run_tests | right |
 | The spellbook: six spells and two a level; copying one, 50 gp and 2 hours a level | p. 53–54 | p. 77–78 | `core/spell_list.gd` | spell_add | right |
-| Arcane Recovery: slots back, half the level in all | p. 53 | p. 78 | Its counter; the slots by hand | | **partly** |
+| Arcane Recovery: slots back, half the level in all | p. 53 | p. 78 | `core/slots_back.gd recovery`: asked as a short rest ends, or from its counter | slots_back | **fixed** |
 | Scholar: an Expertise | | p. 78 | `core/maker.gd expertise_at` | maker | right |
 | Memorize Spell: one prepared spell changed on a short rest | | p. 79 | The Book's diamonds, by hand | | at the table |
 | Spell Mastery | p. 53 | p. 79 | The words only | | **missing** |
@@ -80,8 +80,7 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 
 ## What's left, the ones a table meets most often first
 
-1. **Font of Magic** (slots into points and back), in one window with Arcane Recovery's slots. Pictures first.
-2. **The other Metamagic options**, asked as the spell is cast. Pictures first.
-3. Repelling Blast's push; the 2024 pact weapon's damage types; Hurl Through Hell.
-4. High levels: Overchannel, Spell Mastery, Signature Spells, Draconic Presence, Dragon Companion, Arcane Apotheosis,
+1. **The other Metamagic options**, asked as the spell is cast. Pictures first.
+2. Repelling Blast's push; the 2024 pact weapon's damage types; Hurl Through Hell.
+3. High levels: Overchannel, Spell Mastery, Signature Spells, Draconic Presence, Dragon Companion, Arcane Apotheosis,
    2014's Elemental Affinity resistance for a point.

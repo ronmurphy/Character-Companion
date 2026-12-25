@@ -30,6 +30,7 @@ const HealTo := preload("res://core/heal_to.gd")
 const Channel := preload("res://core/channel.gd")
 const ClassPlay := preload("res://core/class_play.gd")
 const Again := preload("res://core/again.gd")
+const SlotsBack := preload("res://core/slots_back.gd")
 const Clock := preload("res://core/clock.gd")
 const PREFS := "user://app.cfg"
 const DmDock := preload("res://ui/dm_dock.gd")
@@ -3125,7 +3126,19 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 		_bonus_list()
 		_bonus_toast("Font of Inspiration", got if got != "" else "No slot left, or no use to get back.")
 		return
+	if str(e.name) == "Wild Shape" and b != "Choose ›":  # Wild Resurgence, the same
+		var why := _wild_why()
+		var got: String = SlotsBack.wild_use(ch) if why == "" else ""
+		if got != "":
+			_wild_used()
+			_bonus_saved()
+		_bonus_list()
+		_bonus_toast("Wild Resurgence", why if why != "" else (got if got != "" else "No slot left, or a Wild Shape is still there."))
+		return
 	match str(e.kind):
+		"magic":
+			font_magic()
+			return
 		"spell":
 			_close_pop()
 			if sh != null:
@@ -4008,6 +4021,68 @@ func channel() -> void:
 	_bonus_saved()
 	_bonus_toast(str(r.do), "%s · %d left" % [line.trim_suffix("."), Channel.left(ch)])
 
+# Font of Magic (core/slots_back.gd): its window, from the Bonus list or the sheet. In a fight, points into a slot
+# take the bonus action (2014: a slot into points too), the turn lock first, and "Not used after all" takes it back.
+func font_magic() -> void:
+	var fighting: bool = net != null and net.in_fight() and not net.my_entry().is_empty()
+	var m := SlotsBack.magic(ch)
+	if m.is_empty():
+		return
+	if fighting and not m.free and _blocked("bonus"):
+		return
+	_close_pop()
+	var r: Dictionary = await load("res://ui/slots_back.gd").ask(get_tree(), t, ch, "Font of Magic", {"no_bonus": net.act_block("bonus") if fighting else ""})
+	if r.get("cancel", false) or not is_inside_tree():
+		return
+	var bonus: bool = r.has("make") or not m.free
+	if fighting and bonus and _blocked("bonus"):
+		return
+	var u := SlotsBack.make_slot(ch, int(r.make)) if r.has("make") else SlotsBack.to_points(ch, str(r.give))
+	if u.is_empty():
+		_bonus_toast("Font of Magic", "Not done: your points or slots have changed. Try again.")
+		return
+	if fighting and bonus:
+		_bonus_mark("bonus", "Font of Magic")
+		_bonus_undo_keep({"what": "Font of Magic", "turn": "bonus", "ally": "", "slots": u})
+	_bonus_saved()
+	var left := int(SlotsBack.magic(ch).left)
+	_bonus_toast("Font of Magic", ("A level %d slot, until a long rest · %d point%s left" % [int(u.level), left, "" if left == 1 else "s"]) if r.has("make")
+		else "+%d point%s for a level %d slot · %d now" % [int(u.got), "" if int(u.got) == 1 else "s", int(u.level), left])
+
+# Why a slot can't become a Wild Shape now ("Once on each of your turns"), "" when it can. Outside a fight there are no turns.
+func _wild_why() -> String:
+	if net == null or not net.in_fight() or net.my_entry().is_empty() or net.lock_off:
+		return ""
+	if not net.is_my_turn():
+		return "A slot into a Wild Shape: on your turn."
+	return "A slot into a Wild Shape: once on each of your turns." if net.my_turn().get("wild_back", false) else ""
+
+func _wild_used() -> void:
+	var tu: Dictionary = net.my_turn() if net != null else {}
+	if not tu.is_empty():
+		tu["wild_back"] = true
+
+# A 2024 druid's Wild Resurgence and Nature Magician (core/slots_back.gd): their window, from the sheet. No action.
+func wild_trade() -> void:
+	var fighting: bool = net != null and net.in_fight() and not net.my_entry().is_empty()
+	_close_pop()
+	var r: Dictionary = await load("res://ui/slots_back.gd").ask(get_tree(), t, ch, "Wild Shape", {"no_use": _wild_why(), "fight": fighting})
+	if r.get("cancel", false) or not is_inside_tree():
+		return
+	var said := ""
+	match str(r.wild):
+		"use":
+			said = SlotsBack.wild_use(ch) if _wild_why() == "" else ""
+			if said != "":
+				_wild_used()
+		"slot":
+			said = SlotsBack.wild_slot(ch)
+		"mage":
+			said = SlotsBack.mage(ch, int(r.n))
+	if said != "":
+		_bonus_saved()
+	_bonus_toast("Nature Magician" if str(r.wild) == "mage" else "Wild Resurgence", said if said != "" else "Not done: your Wild Shapes, slots or turn have changed. Try again.")
+
 # What the last bonus action spent, for "Not used after all": the uses, the potion, your own
 # healing, Rage. Healing that went to another player stays theirs (the DM can fix it).
 # The Action's (undo.turn "action": Tireless, a potion with it) is kept apart from the bonus action's: a turn has both.
@@ -4030,6 +4105,11 @@ func _bonus_undo(of := "bonus_undo") -> String:
 				Play.set_used(ch, str(u.key), maxi(0, int(tr.used) - int(u.n)))
 				var pts: bool = load("res://core/lay_hands.gd").is_name(str(tr.name))
 				back.append(("%d point%s" % [int(u.n), "" if int(u.n) == 1 else "s"]) if pts else ("the use" if int(u.n) == 1 else "%d uses" % int(u.n)))
+	if u.get("slots") is Dictionary:  # Font of Magic
+		var was: String = SlotsBack.undo(ch, u.slots)
+		if was == "":
+			return "The turn has its bonus action back. What it gave is spent already, so your slots and points stay."
+		back.append(was)
 	if str(u.get("spent_id", "")) != "":
 		net.heal_spent().erase(str(u.spent_id))  # given back here: the DM's Undo of it doesn't again
 	if str(u.get("item", "")) != "":

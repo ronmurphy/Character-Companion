@@ -29,17 +29,17 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | 2014: Preserve Life heals to half of the beast's hit points while in its shape | p. 20 (17) | | `core/channel.gd hurt_of` | druid_fighter_monk | **fixed** |
 | What ends it: 0 HP or unconscious (2014), Incapacitated (2024) | p. 20 | p. 42 | `core/play.gd _shape_ends` | srd_druid | right |
 | Wild Companion: Find Familiar for a slot or a Wild Shape | | p. 43 | The words only | | **missing** |
-| Wild Resurgence: a slot for a Wild Shape; a Wild Shape for a level 1 slot | | p. 43 | The words only | | **missing** |
+| Wild Resurgence: a slot for a Wild Shape; a Wild Shape for a level 1 slot | | p. 43 | `core/slots_back.gd wild_use`, `wild_slot`; under Wild Shape on the sheet, and its row in the bonus actions | slots_back | **fixed** |
 | Elemental Fury, asked at 7 | | p. 43 | `core/maker.gd FURY` | druid_fighter_monk | **fixed** |
 | Primal Strike: 1d8 once a turn, a weapon's hit or a beast's, its type asked; 2d8 at 15 | | p. 43 | `core/class_play.gd primal_strike`, `ui/sheet.gd _turn_rider` | druid_fighter_monk | **fixed** |
 | Potent Spellcasting: WIS on a druid cantrip; 300 ft farther at 15 | | p. 43 | `core/class_play.gd potent`, `far` | druid_fighter_monk | **fixed** |
 | Beast Spells at 18 | p. 21 | p. 43 | `core/effects.gd _beast_spell` | srd_fixes | right |
 | Archdruid: 2014 endless Wild Shape, no V, S or cheap M | p. 21 | | `core/play.gd wild_left`, `core/materials.gd` | srd_druid, materials | right |
 | Archdruid: one Wild Shape back at initiative with none left | | p. 43 | `core/play.gd at_initiative` | druid_fighter_monk | **fixed** |
-| Archdruid, Nature Magician: Wild Shapes into a slot | | p. 43 | The words only | | **missing** |
+| Archdruid, Nature Magician: Wild Shapes into a slot | | p. 43 | `core/slots_back.gd mage`, in the same window | slots_back | **fixed** |
 | Timeless Body, Longevity | p. 21 | p. 43 | | | at the table |
 | Land, a bonus cantrip | p. 21 | | `core/spell_list.gd` | spell_add | right |
-| Land, Natural Recovery: slots back on a short rest, half your level | p. 21 | p. 46 | Its counter now (`core/maker.gd sub_uses`); the slots are ticked by hand | druid_fighter_monk | **partly** |
+| Land, Natural Recovery: slots back on a short rest, half your level | p. 21 | p. 46 | `core/slots_back.gd recovery`: asked as a short rest ends, or from its counter | slots_back | **fixed** |
 | Land, the circle's spells | p. 21–22 | p. 46 | `data/srd_origins.json` sub_spells: 2014 forest, 2024 temperate; no other land to pick | spell_add | **partly** |
 | Land's Aid: 2d6 to those you choose in 10 ft, 2d6 back to one | | p. 46 | The words only | | **missing** |
 | Land's Stride: no extra cost, advantage against magic plants | p. 22 | | The words only | | **missing** |

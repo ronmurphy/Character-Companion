@@ -380,9 +380,8 @@ static func end_turn(seat) -> void:
 # Slots and uses left, in a few words, for the report: "2 of 4 level 1 slots", "Second Wind used".
 static func left(ch: Dictionary) -> Array:
 	var out := []
-	for sl in U.ag(U.dg(ch, "spellSlots"), "standard"):
-		if int(U.num(sl.get("max"))) > 0:
-			out.append({"k": "slot", "level": int(U.num(sl.level)), "left": int(U.num(sl.max)) - int(U.num(sl.get("used"))), "max": int(U.num(sl.max))})
+	for sl in Play.std_slots(ch):
+		out.append({"k": "slot", "level": int(sl.level), "left": int(sl.max) - int(sl.used), "max": int(sl.max)})
 	for tr in Play.trackers(ch):
 		if str(tr.kind) == "resource":
 			out.append({"k": "use", "name": str(tr.name), "left": int(tr.max) - int(tr.used), "max": int(tr.max)})

@@ -514,10 +514,9 @@ static func crit_more(ch: Dictionary, a: Dictionary, melee: bool) -> Dictionary:
 static func smite_slots(ch: Dictionary) -> Array:
 	var out := []
 	var slots := U.dg(ch, "spellSlots")
-	for sl in U.ag(slots, "standard"):
-		var left := int(U.num(sl.get("max"))) - int(U.num(sl.get("used")))
-		if int(U.num(sl.get("level"))) >= 1 and left > 0:
-			out.append({"level": int(U.num(sl.level)), "left": left, "key": "slot:%d" % int(U.num(sl.level)), "pact": false})
+	for sl in std_slots(ch):
+		if int(sl.level) >= 1 and int(sl.max) > int(sl.used):
+			out.append({"level": int(sl.level), "left": int(sl.max) - int(sl.used), "key": "slot:%d" % int(sl.level), "pact": false})
 	var pact = slots.get("pact")
 	if pact is Dictionary and int(U.num(pact.get("max"))) - int(U.num(pact.get("used"))) > 0 and int(U.num(pact.get("level"))) >= 1:
 		out.append({"level": int(U.num(pact.level)), "left": int(U.num(pact.max)) - int(U.num(pact.get("used"))), "key": "pact", "pact": true})
@@ -1015,6 +1014,25 @@ static func _shape_ends(ch: Dictionary, by: String) -> Dictionary:
 	_state(ch)["shapeEnded"] = {"name": str(sh.get("name", "")), "by": by}
 	return sh
 
+# The ordinary spell slots by level, with the ones made on top of a full level (core/slots_back.gd: a sorcerer's
+# points, a 2024 druid's Wild Shapes; state.slotsMade {"3": 1}), gone after a long rest. ch.spellSlots keeps the
+# character's own numbers, so a level-up and a refresh never count them. [{level, max, used, made}], those with any.
+static func std_slots(ch: Dictionary) -> Array:
+	var made := U.dg(U.dg(ch, "state"), "slotsMade")
+	var by := {}
+	for s in U.ag(U.dg(ch, "spellSlots"), "standard"):
+		by[int(U.num(s.get("level")))] = [int(U.num(s.get("max"))), int(U.num(s.get("used")))]
+	for k in made:
+		if not by.has(int(str(k))):
+			by[int(str(k))] = [0, 0]
+	var out := []
+	for lv in by:
+		var more := int(U.num(made.get(str(lv))))
+		if int(by[lv][0]) + more > 0:
+			out.append({"level": lv, "max": int(by[lv][0]) + more, "used": int(by[lv][1]), "made": more})
+	out.sort_custom(func(a, b): return int(a.level) < int(b.level))
+	return out
+
 # Every tracker with uses, in the order the sheet shows them. Each entry:
 # {key, name, sub, max, used, reset, kind}. `key` finds it again for set_used().
 static func trackers(ch: Dictionary) -> Array:
@@ -1024,10 +1042,8 @@ static func trackers(ch: Dictionary) -> Array:
 	if pact is Dictionary and U.num(pact.get("max")) > 0:
 		out.append({"key": "pact", "name": "Pact slots · lv %d" % int(U.num(pact.level)), "max": int(U.num(pact.max)),
 			"used": int(U.num(pact.get("used"))), "reset": "short", "kind": "slot"})
-	for s in U.ag(slots, "standard"):
-		if U.num(s.get("max")) > 0:
-			out.append({"key": "slot:%d" % int(U.num(s.level)), "name": "Level %d slots" % int(U.num(s.level)), "max": int(U.num(s.max)),
-				"used": int(U.num(s.get("used"))), "reset": "long", "kind": "slot"})
+	for s in std_slots(ch):
+		out.append({"key": "slot:%d" % int(s.level), "name": "Level %d slots" % int(s.level), "max": int(s.max), "used": int(s.used), "reset": "long", "kind": "slot"})
 	var res := U.ag(ch, "resources")
 	var abil = null  # worked out once, for a counter that follows an ability (the wizard's fill-ins)
 	for i in res.size():
@@ -1062,6 +1078,11 @@ static func _target(ch: Dictionary, key: String):
 			for s in U.ag(U.dg(ch, "spellSlots"), "standard"):
 				if int(U.num(s.level)) == int(parts[1]):
 					return s
+			if int(U.num(U.dg(U.dg(ch, "state"), "slotsMade").get(parts[1]))) > 0:  # a level with none of its own: a slot made
+				if not (ch.get("spellSlots") is Dictionary):
+					ch["spellSlots"] = {"pact": null, "standard": []}
+				ch.spellSlots.get_or_add("standard", []).append({"level": int(parts[1]), "max": 0, "used": 0})
+				return ch.spellSlots.standard.back()
 		"res":
 			return U.ag(ch, "resources")[int(parts[1])]
 		"spell":
@@ -1071,7 +1092,8 @@ static func _target(ch: Dictionary, key: String):
 static func set_used(ch: Dictionary, key: String, used: int) -> void:
 	var t = _target(ch, key)
 	if t is Dictionary:
-		t["used"] = clampi(used, 0, int(U.num(t.get("max"))))
+		var made := int(U.num(U.dg(U.dg(ch, "state"), "slotsMade").get(key.trim_prefix("slot:")))) if key.begins_with("slot:") else 0
+		t["used"] = clampi(used, 0, int(U.num(t.get("max"))) + made)
 
 # No rest in a fight (SRD 5.1 and 5.2: a short rest is an hour of downtime, a long rest 8 hours,
 # and fighting interrupts them; the user, 2026-12-13: "a player can not long rest or short rest
@@ -1142,6 +1164,8 @@ static func long_rest(ch: Dictionary) -> Array:
 	_rest_conc(ch, true)
 	for t in trackers(ch):
 		set_used(ch, t.key, 0)
+	_state(ch).erase("slotsMade")  # slots made with points or Wild Shapes: gone (core/slots_back.gd)
+	_state(ch).erase("slotsOnce")
 	var regained := recharge_items(ch, true)
 	var st := _state(ch)
 	st["damage"] = 0
@@ -1364,9 +1388,9 @@ static func cast_options(ch: Dictionary, i: int) -> Array:
 		return []
 	var out := []
 	var slots := U.dg(ch, "spellSlots")
-	for sl in U.ag(slots, "standard") if U.dg(sp, "uses").get("with", "") != "pact" else []:
-		if int(U.num(sl.level)) >= lv and U.num(sl.get("max")) > 0:
-			out.append({"level": int(U.num(sl.level)), "left": int(U.num(sl.max)) - int(U.num(sl.get("used"))), "key": "slot:%d" % int(U.num(sl.level)), "pact": false})
+	for sl in std_slots(ch) if U.dg(sp, "uses").get("with", "") != "pact" else []:
+		if int(sl.level) >= lv:
+			out.append({"level": int(sl.level), "left": int(sl.max) - int(sl.used), "key": "slot:%d" % int(sl.level), "pact": false})
 	var pact = slots.get("pact")
 	if pact is Dictionary and U.num(pact.get("max")) > 0 and int(U.num(pact.level)) >= lv:
 		out.append({"level": int(U.num(pact.level)), "left": int(U.num(pact.max)) - int(U.num(pact.get("used"))), "key": "pact", "pact": true})

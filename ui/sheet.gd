@@ -58,6 +58,7 @@ const Mastery := preload("res://core/mastery.gd")
 const Gifts := preload("res://core/gifts.gd")
 const ClassPlay := preload("res://core/class_play.gd")
 const Again := preload("res://core/again.gd")
+const SlotsBack := preload("res://core/slots_back.gd")
 const AgainUi := preload("res://ui/again.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const Clock := preload("res://core/clock.gd")
@@ -1860,14 +1861,18 @@ func _trackers_card() -> Control:
 			col.add_child(K.HB(0, [_font_chip()]))
 		elif tr.kind == "resource" and str(ClassPlay.cunning(ch).get("res", "")) == str(tr.key):
 			col.add_child(K.HB(0, [_cunning_chip()]))
+		elif tr.kind == "resource":
+			var trade := _slots_chip(str(tr.name), str(tr.key))
+			if trade != null:
+				col.add_child(K.HB(0, [trade]))
 		g.add_child(_hl(K.expand(col), [str(tr.name)]))
 	return K.P(t.card, g, [14, 10, 10, 10])
 
 # Lay on Hands' way in from the sheet (ui/turn_ui.gd lay_hands: in a fight it goes through the turn).
 # Its counter could only be counted down (the user's list, 2026-12-22).
 # fn: the turn bar's (Channel Divinity's is "channel").
-func _hands_chip(fn := "lay_hands", nm := "HandsUse") -> Control:
-	var b := K.P(t.roll_btn, K.L("Use ›", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 5, 12, 5])
+func _hands_chip(fn := "lay_hands", nm := "HandsUse", word := "Use ›") -> Control:
+	var b := K.P(t.roll_btn, K.L(word, t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 5, 12, 5])
 	b.name = nm
 	K.on_tap(b, func():
 		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
@@ -1875,6 +1880,44 @@ func _hands_chip(fn := "lay_hands", nm := "HandsUse") -> Control:
 				tu.call(fn)
 				return)
 	return b
+
+# The way into ui/slots_back.gd by a counter or a feature (core/slots_back.gd): Arcane or Natural Recovery with a
+# spent slot to get back, a sorcerer's points, a 2024 druid's Wild Shape with something to trade. null for others.
+func _slots_chip(name: String, key := "") -> Control:
+	if SlotsBack.RECOVER.has(name):
+		if SlotsBack.recovery(ch, name).is_empty():
+			return null
+		var b := K.P(t.roll_btn, K.L("Slots back ›", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 5, 12, 5])
+		b.name = "SlotsBackUse"
+		K.on_tap(b, func(): _slots_back(name))
+		return b
+	var font := name.begins_with("Font of Magic") or name.begins_with("Flexible Casting")
+	if font or (key != "" and str(SlotsBack.Bonus.sorcery(ch).get("key", "")) == key):
+		return _hands_chip("font_magic", "FontMagicUse", "Trade ›") if not SlotsBack.magic(ch).is_empty() else null
+	if (name in ["Wild Resurgence", "Archdruid"] or (key != "" and Play.wild_key(ch) == key)) and SlotsBack.wild_any(ch):
+		return _hands_chip("wild_trade", "WildTradeUse", "Trade ›")
+	return null
+
+# Arcane Recovery or Natural Recovery: which slots come back.
+func _slots_back(name: String) -> void:
+	var net = _table()
+	if net != null and net.role != "" and net.in_fight():
+		_toast(name, "It comes as you finish a short rest: not during a fight.", "")
+		return
+	var r: Dictionary = await load("res://ui/slots_back.gd").ask(get_tree(), t, ch, name)
+	if r.get("cancel", false) or not is_inside_tree():
+		return
+	var said := SlotsBack.recover(ch, name, r.picked)
+	if said != "":
+		_changed()
+	_toast(name, [[said if said != "" else "Not done: your slots have changed. Try again.", t.text]], "")
+
+# What a rest leaves to ask, one after the other: a Fiend warlock's damage type, then the slots a short one brings.
+func _rest_asks(long: bool) -> void:
+	await _resilience_ask()
+	for n in SlotsBack.RECOVER if not long else {}:
+		if is_inside_tree() and not SlotsBack.recovery(ch, n).is_empty():
+			await _slots_back(n)
 
 # 2024's Font of Inspiration, under Bardic Inspiration's circles while one is spent and a slot is left.
 func _font_chip() -> Control:
@@ -4836,7 +4879,7 @@ func _finish_short_rest(st: Dictionary) -> void:
 		lines.append(["Items regained charges: " + ", ".join(regained), t.text2])
 	_changed()
 	_toast("Short rest", lines, "")
-	_resilience_ask()
+	_rest_asks(false)
 
 # What a rest brought by a class feature (core/play.gd short_rest), not an item's charges.
 static func _class_got(x) -> bool:
@@ -4859,7 +4902,7 @@ func _do_rest(long: bool, holder: Control, anyway := false) -> void:
 	regained = regained.filter(func(x): return not _class_got(x))
 	if regained.size() or own.size():
 		_toast("Long rest" if long else "Short rest", "\n".join(own + (["Items regained charges:"] + regained if regained.size() else [])), "")
-	_resilience_ask()
+	_rest_asks(long)
 
 # A Fiend warlock's Fiendish Resilience (10, both years): the damage type chosen as a rest ends (core/effects.gd
 # resilience), the last one first. Closed: it stays.
@@ -7513,9 +7556,8 @@ func _item_spells_sweep() -> void:
 func _top_slot() -> int:
 	var top := 0
 	var slots := U.dg(ch, "spellSlots")
-	for sl in U.ag(slots, "standard"):
-		if U.num(sl.get("max")) > 0:
-			top = maxi(top, int(U.num(sl.level)))
+	for sl in Play.std_slots(ch):
+		top = maxi(top, int(sl.level))
 	var pact = slots.get("pact")
 	if pact is Dictionary and U.num(pact.get("max")) > 0:
 		top = maxi(top, int(U.num(pact.get("level"))))
@@ -7767,7 +7809,9 @@ func _page_features(page: VBoxContainer) -> void:
 	for g in _feat_groups():
 		var rows := []
 		for f in g[1]:
-			if _feat_uses(f):
+			var counted := _feat_uses(f)
+			if counted:
+				counted.free()  # (it's in the card on top already)
 				continue
 			var d := plain(f.get("description")).replace("\n", " ")
 			var v := K.VB(2, [K.L(str(f.name), t.fb, 15, t.text)])
@@ -7781,6 +7825,10 @@ func _page_features(page: VBoxContainer) -> void:
 				v.add_child(K.L("No text yet: from a book, kept by its name.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 				v.add_child(K.HB(0, [_fill_pill("feat" if str(f.get("kind", "")) == "feat" else "feature", str(f.name), str(f.get("source", ""))), K.expand(Control.new())]))
 			K.on_tap(v, _text_sheet.bind(str(f.name), plain(f.get("description"))))
+			var trade := _slots_chip(str(f.name))  # Font of Magic, Wild Resurgence: their counters go by other names
+			if trade != null:
+				trade.mouse_filter = Control.MOUSE_FILTER_STOP  # (not the row's tap too)
+				v.add_child(K.HB(0, [trade]))
 			rows.append(v)
 		if rows.size():
 			page.add_child(_card(g[0], rows))
@@ -7817,6 +7865,9 @@ func _feat_uses(f: Dictionary) -> Control:
 			var uses := K.HB(6, [K.center_v(p), K.center_v(K.L("%d/%d %s" % [tr.max - tr.used, tr.max, tr.reset], t.fn, 12, t.text2))])
 			if str(Channel.pool(ch).get("key", "")) == str(tr.key):
 				uses.add_child(K.center_v(_hands_chip("channel", "ChannelUse")))
+			var trade := _slots_chip(str(tr.name), str(tr.key))
+			if trade != null:
+				uses.add_child(K.center_v(trade))
 			return uses
 	return null
 

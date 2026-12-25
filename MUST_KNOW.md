@@ -702,6 +702,11 @@ says "no damage dice on the sheet for <weapon>", and a flat number (a Blowgun's 
   attacks, initiative), `save_ask.gd`, `door_card.gd` and `death_saves.gd`; a new kind of roll asks there
   too. With the DC known, only on a fail it can still turn; unknown or hidden, always, "Did it fail?".
   A missed attack is asked when the DM's device says "miss" (`sheet.gd _turn_watch`).
+- **Spell slots got back or made** (Arcane and Natural Recovery, Font of Magic, Wild Resurgence, Nature Magician;
+  the owner's pick A of `mockups/shots/app/srd-4-6-options-slots-back.jpg`): the rules in `core/slots_back.gd`,
+  one window in `ui/slots_back.gd`. A slot made while none of its level is spent is one more than the level has,
+  until a long rest (`state.slotsMade`): read the slots with `Play.std_slots(ch)` or `Play.trackers(ch)`, never
+  `ch.spellSlots.standard` (the character's own numbers, for a level-up and a refresh).
 - **Initiative:** 2014 Jack of All Trades adds half proficiency (a 2014 Champion's Remarkable Athlete
   half rounded up instead, on STR, DEX and CON checks too: `engine.gd _half_prof`; 2024's is advantage); 2024 Incapacitated gives
   disadvantage; real dice take the same minus and advantage as the app's roll.

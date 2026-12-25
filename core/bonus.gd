@@ -96,6 +96,19 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 		out.append(e)
 		seen[quick] = true
 		seen["Quickened Spell"] = true
+	# Font of Magic (core/slots_back.gd): points into a slot takes the bonus action, and by the 2014 rules a slot into
+	# points does too. D&D Beyond's own rows for it ("Flexible Casting: …") only counted.
+	var magic: Dictionary = load("res://core/slots_back.gd").magic(ch)
+	if not magic.is_empty():
+		var e := _entry("Font of Magic", "Features", "Sorcery points into a spell slot, or a slot into points", "magic", _uses(sorc))
+		e.btns = ["Choose ›"]
+		e.ok = magic.make.any(func(x): return x.ok) or magic.give.any(func(x): return int(x.gain) > 0)
+		if magic.free:
+			e.note = "A slot into points takes no action"
+		out.append(e)
+		for n in feats.keys() + res.keys():
+			if str(n).begins_with("Font of Magic") or str(n).begins_with("Flexible Casting"):
+				seen[n] = true
 	# Wild Shape (the user, 2026-12-09: the Friday druid "always uses the shape shift just for the
 	# animal temp HP boost"): a bonus action in 2024, and for a Moon druid in 2014 (Combat Wild Shape);
 	# otherwise it takes the Action (ui/turn_ui.gd has it there too). Its button opens the beasts
@@ -111,6 +124,10 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 		var sh: Dictionary = Play.shape(ch)
 		var e := _entry("Wild Shape", "Features", ("You're a %s: leave the shape, or take another" % str(sh.name)) if not sh.is_empty() else "Become a beast: its temporary hit points, its picture on your token", "shape", _uses(wtr))
 		e.btns = ["Choose ›"]
+		var wild: Dictionary = load("res://core/slots_back.gd").wild(ch).get("slot", {})  # none left: Wild Resurgence, no action
+		if not wild.is_empty():
+			e.btns.append(FONT % int(wild.level))
+			e.ok = true  # (Choose says there's none)
 		if not (rules(ch) == "2024" or Play.moon_druid(ch)):
 			e.turn = "action"
 			e.note = "2014 rules: Wild Shape takes your Action (a Moon druid's is a bonus action)"
