@@ -8221,7 +8221,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			and not (sc.get("not_me", false) == true and tk.get("me", false))).map(func(tk): return "you" if tk.get("me", false) else str(tk.get("name", "")))
 		if caught.size():
 			lines.append(["In it too, each with a save of their own: %s" % ", ".join(caught), t.danger])
-	if sc_dmg or sc_hit:
+	if sc_dmg or (sc_hit and not sc.get("choose") is Dictionary):
 		var sc_w := " and ".join(sc.get("cond", [])).to_lower() if not (sc.get("cond", []) as Array).is_empty() else str(sc.get("fail", ""))
 		lines.append([("If it hits, also: %s" % sc_w) if sp.get("attack") != null else ("On a failed %s save, also: %s" % [str(sp.save).to_upper(), sc_w]), t.text2])
 	var sc_send: bool = sc_conds.size() > 0 or (sc_on and str(sc.get("fail", "")) != "")
@@ -8314,7 +8314,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 					how["nat1"] = true
 			for tk in ticked if tick_on else [{}] + leap_to:  # Chain Lightning: the same roll for each, each with a save of its own
 				_send_attack(str(sp.name), int(hit_total) if hit_total != null else null, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how.merged({"aim": tk}))
-	if sc_hit and hit_total != null and not spell_nat1:
+	if sc_hit and hit_total != null and not spell_nat1 and not sc.get("choose") is Dictionary:  # (2014 Contagion asks which first, below)
 		var sc_h := _sc_how(sp, sc, sc.get("cond", []))
 		sc_h.erase("save_ab")  # no save at the cast: the card compares the roll with its AC
 		sc_h.erase("dc")
