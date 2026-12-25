@@ -14,6 +14,8 @@ const Handouts := preload("res://core/handouts.gd")
 const Note := preload("res://ui/familiar_note.gd")
 const View := preload("res://ui/handout_view.gd")
 const Edit := preload("res://ui/handout_edit.gd")
+const List := preload("res://ui/handout_list.gd")
+const Back := preload("res://ui/back_rule.gd")
 const Themes := preload("res://ui/themes.gd")
 
 var _fails := 0
@@ -157,6 +159,46 @@ func _unit(_dir: String) -> void:
 	ok("not to the test player", not _sent(net.peers[9]).any(func(m): return m.t == "handout_in"))
 	ok("the host opens it: the DM hears", await _wait(func(): return _sent(net.peers[7]).any(func(m): return m.t == "handout_seen_in" and m.dev == net.my_id() and m.id == "a1"), 6000), _sent(net.peers[7]))
 
+	# Another is the DM by the time it's opened: the one who showed it hears.
+	net.peers[7].out = []
+	net.peers[8].out = []
+	net.dm = "eeee"
+	net._handout_seen(net.my_id(), "a1", "s1")
+	ok("the DM changed: the one who showed it hears it was opened", _sent(net.peers[7]).any(func(m): return m.t == "handout_seen_in") and not _sent(net.peers[8]).any(func(m): return m.t == "handout_seen_in"), [_sent(net.peers[7]), _sent(net.peers[8])])
+	net.dm = "dddd"
+	# Eri's screen goes off: her connection stays for some seconds, and swallows what goes into it.
+	net.peers[7].out = []
+	net._host_message(8, {"t": "away"})
+	net.peers[8].out = []
+	net._host_message(7, {"t": "handout", "h": good.merged({"id": "a2", "sid": "s2"}, true), "devs": ["eeee"]})
+	net._host_message(7, {"t": "note", "n": {"id": "n1", "to": "eeee", "from": "Morrow", "text": "Wake up."}})
+	net._host_message(7, {"t": "reward", "to": "eeee", "r": {"id": "r1", "xp": 50}})
+	var kinds := func(list: Array) -> Array: return list.map(func(m): return m.t).filter(func(k): return k in ["handout_in", "note_in", "reward_in"])
+	ok("asleep: a handout, a note and a reward wait, none goes into the sleeping phone", kinds.call(_sent(net.peers[8])) == [] and kinds.call(net._note_wait.get("eeee", [])) == ["handout_in", "note_in", "reward_in"], [_sent(net.peers[8]), net._note_wait])
+	net._host_message(8, {"t": "here"})
+	ok("awake: they come, in order", kinds.call(_sent(net.peers[8])) == ["handout_in", "note_in", "reward_in"] and not net._note_wait.has("eeee"), _sent(net.peers[8]))
+
+	# A guest whose connection is lost: nothing is said to be done.
+	net.role = "guest"
+	net.status = "Lost the table, trying again…"
+	net._dm = net.my_id()
+	net._guest_players = [{"id": net.my_id(), "name": "Morrow", "dm": true}, {"id": "eeee", "name": "Eri"}]
+	net._out = []
+	var before: int = x.shown.size()
+	ok("the DM's connection is lost: not shown, and the row doesn't say it was", net.show_handout(x, "all") == 0 and x.shown.size() == before and net._out.is_empty(), x.shown)
+	net.status = "At the table"
+	ok("back at it: shown", net.show_handout(x, "all") == 1 and x.shown.size() == before + 1)
+	net.status = "Lost the table, trying again…"
+	net._out = []
+	net.ch.handouts[0].seen = false
+	net.handout_opened(net.ch.handouts[0])
+	ok("a player opens one meanwhile: opened, nothing sent into nothing", net.ch.handouts[0].seen == true and net._out.is_empty())
+	net._guest_message({"t": "welcome", "table": "Morrow's table", "host": "hhhh"})
+	ok("back at the table: said then", _sent({"out": net._out}).any(func(m): return m.t == "handout_seen" and m.sid == net.ch.handouts[0].sid), _sent({"out": net._out}))
+	# A picture that's there but can't be read isn't sent as an empty one.
+	var file: String = Handouts.keep_bytes(PackedByteArray(), "jpg")
+	ok("a picture that can't be read isn't shown", net.show_handout({"id": "e1", "kind": "picture", "title": "T", "file": file}, "all") == 0)
+
 func _peer(dev: String, who: String) -> Dictionary:
 	return {"tcp": StreamPeerTCP.new(), "buf": PackedByteArray(), "out": [], "device": dev, "name": "Phone", "char": who, "state": "in", "at": 0}
 
@@ -245,6 +287,85 @@ func _home() -> void:
 	mv.free()
 	_tap(_find(w, "Save"))
 	ok("the map gone meanwhile: the letter is still kept", Handouts.dm_list(dm).size() == 2 and w.is_queued_for_deletion(), dm.handouts_dm)
+	await _windows(dm)
+
+
+# What the review found in the windows (2026-12-25): Back, a turned phone, more than one at once.
+func _windows(dm: Dictionary) -> void:
+	var net = Net.get_net(self)
+	net.ch = dm
+	await _wait(func(): return Note.showing(self) == null, 3000)
+	# A note came earlier in the evening: "FamiliarNotes" is before the window's layer in the tree.
+	root.get_node("HandoutEdit").free()
+	var w: Control
+	var holder := FakeMap.new()
+	holder.ch = dm
+	holder.t = Themes.get_theme("obsidian")
+	root.add_child(holder)
+	w = Edit.open(holder, net, {}, "letter", func(): pass)
+	await process_frame
+	w.field.text = "Half a letter"
+	_tap(_find(w, "Seeit"))
+	await _wait(func(): return Note.showing(self) != null and Note.showing(self)._open, 3000)
+	ok("Back on See it closes the preview, not the window with the words", Back.top(self) == Note.showing(self), Back.top(self))
+	Note.came(self, {"id": "n9", "from": "Eri", "from_dev": "eeee", "to": "dm", "text": "Psst.", "fam": "owl", "at": 0}, net)
+	Back.close_top(self)
+	await _wait(func(): return Note.showing(self) != null and Note.showing(self).n.id == "n9", 3000)
+	ok("the window is still there, and a note that came meanwhile has its table (Reply, Keep)", is_instance_valid(w) and not w.is_queued_for_deletion() and Note.showing(self) != null and Note.showing(self).net == net)
+	Note.showing(self).close()
+	await _wait(func(): return Note.showing(self) == null, 3000)
+	w.queue_free()
+
+	# Three that waited for a sleeping phone, in one go: only the one on screen was opened.
+	var got := []
+	for k in 3:
+		got.append({"id": "w%d" % k, "sid": "s", "kind": "picture", "title": "P%d" % k, "file": "", "from": "Morrow", "at": 0, "seen": false})
+		View.open(self, got[k], dm, {})
+	ok("a picture isn't opened before it's been on screen", not got[2].seen)
+	await _wait(func(): return got[2].seen, 3000)
+	ok("three at once: only the last was seen", got.map(func(g): return g.seen) == [false, false, true], got)
+	View.showing(self).close()
+	# A fight starts while a picture is up.
+	net.role = "host"
+	net.set_process(false)
+	View.open(self, got[0], dm, {"net": net})
+	net.fight = {"on": true, "list": [], "round": 1}
+	net.fight_changed.emit()
+	await process_frame
+	ok("a fight starts under a picture: the small card in its place", View.showing(self) == null and View.card(self) != null)
+	View._drop(View.card(self))
+	net.fight = {}
+	net.role = ""
+
+	# The phone turned with a letter open: it fits the narrower screen.
+	root.size = Vector2i(1830, 824)
+	await process_frame
+	View.open(self, {"id": "l1", "kind": "letter", "title": "Long", "text": "Do not trust the ferryman. ".repeat(20), "from": "Morrow", "at": 0}, dm, {})
+	await _wait(func(): return Note.showing(self) != null and Note.showing(self)._open, 3000)
+	root.size = Vector2i(824, 1830)
+	await _wait(func(): return false, 500)
+	var v: Control = Note.showing(self)
+	ok("the phone turned: the letter fits", v._card.size.x <= v.size.x, [v._card.size, v.size])
+	v.close()
+	root.size = Vector2i(800, 1200)
+
+	# The sheet that opened a window is built again when the phone turns: what it changes is saved all the same.
+	var DmHome = load("res://ui/dm_home.gd")
+	DmHome.PATH = OS.get_cmdline_user_args()[1].path_join("dm.json")
+	var gone := FakeMap.new()
+	var cb := gone.save
+	gone.free()
+	List.keep(dm, cb)
+	ok("the DM's, with its screen gone: on the disk", FileAccess.get_file_as_string(DmHome.PATH).contains("Written while the tablet turned."))
+	var pc := {"id": "snag", "format": "dndv-character", "identity": {"name": "Old Snag"}, "handouts": [{"id": "z1", "title": "Zed"}]}
+	List.keep(pc, cb)
+	ok("a player's too", FileAccess.get_file_as_string(load("res://core/storage.gd").new().path_for("snag")).contains("Zed"))
+
+class FakeMap extends Control:
+	var ch := {}
+	var t := {}
+	func save() -> void:
+		pass
 
 func _more(mv: Control, what: String) -> bool:
 	return mv.find_children("*", "Control", true, false).any(func(c): return str(c.tooltip_text).begins_with("More: ") and what in str(c.tooltip_text))

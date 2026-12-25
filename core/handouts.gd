@@ -236,7 +236,10 @@ static func pack(h: Dictionary, sid: String) -> Dictionary:
 		var p := path_of(h)
 		if p == "":
 			return {}
-		m["data"] = Marshalls.raw_to_base64(FileAccess.get_file_as_bytes(p))
+		var b := FileAccess.get_file_as_bytes(p)
+		if b.is_empty():
+			return {}  # there, but this app can't read it (made by one that was uninstalled)
+		m["data"] = Marshalls.raw_to_base64(b)
 	return m
 
 # One that came in, only what a handout has and no longer than it may be; {} when it isn't one.

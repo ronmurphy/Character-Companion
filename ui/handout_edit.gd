@@ -28,7 +28,7 @@ static func _open(mv_, net_, h_: Dictionary, done_: Callable) -> Control:
 	if cl == null:
 		cl = CanvasLayer.new()
 		cl.name = "HandoutEdit"
-		cl.layer = 68  # under the letter and the picture See it opens
+		cl.layer = 56  # under the letter and the picture See it opens
 		tree.root.add_child(cl)
 	for old in cl.get_children():
 		old.queue_free()
@@ -172,13 +172,20 @@ func _tell(text: String, bad := true) -> void:
 func _ready_picture(b: PackedByteArray) -> void:
 	_busy = true
 	_tell("Making the picture ready…", false)
+	_shrink(b, weakref(self))
+
+# Static: the thread is seen to its end when the window is shut meanwhile.
+static func _shrink(b: PackedByteArray, win: WeakRef) -> void:
 	var th := Thread.new()
 	th.start(func(): return Handouts.shrink(b))
 	while th.is_alive():
 		await Engine.get_main_loop().process_frame
-	var out = th.wait_to_finish()
-	if not is_inside_tree():
-		return  # shut meanwhile
+	var out: PackedByteArray = th.wait_to_finish()
+	var v = win.get_ref()
+	if v != null and not v.is_queued_for_deletion():
+		v._picture_ready(out)
+
+func _picture_ready(out: PackedByteArray) -> void:
 	_busy = false
 	bytes = out
 	if bytes.is_empty():
@@ -292,8 +299,11 @@ func _see_shown() -> void:
 	View.open(get_tree(), h.merged({"from": net.char_name(ch) if net != null else "The DM"}), ch, {"preview": true})
 
 func _go() -> void:
+	if not net.linked():
+		_tell("The table can't be reached just now. Try again when you're back at it.")
+		return
 	if net.show_handout(h, to) == 0:
-		_tell("Its picture isn't on this device any more: delete it, and add it again." if str(h.get("kind", "")) == "picture" and Handouts.path_of(h) == "" else "They've left the table. Try again when they're back.")
+		_tell("Its picture isn't on this device any more: delete it, and add it again." if str(h.get("kind", "")) == "picture" and net.handout_devs(to).size() else "They've left the table. Try again when they're back.")
 		return
 	net.say("handout", "Shown to %s: %s." % [net.note_to_name(to), Handouts.name_of(h)], 3)
 	done.call()

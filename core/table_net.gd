@@ -3256,14 +3256,7 @@ func _reward_back_to(device: String, mid: String) -> void:
 	if device == my_id():
 		_reward_back_in(mid)
 		return
-	var out := {"t": "reward_back_in", "id": mid}
-	for id in peers:
-		if peers[id].state == "in" and str(peers[id].device) == device:
-			_send_to(peers[id], out)
-			return
-	if not _note_wait.has(device):
-		_note_wait[device] = []
-	_note_wait[device].append(out)  # away: it waits for them
+	_send_or_wait(device, {"t": "reward_back_in", "id": mid})
 
 # A player: what that reward put on the sheet comes off (coins and items as far as they're still
 # there), once; a card says so. One that never came is marked, so it doesn't come late.
@@ -3352,13 +3345,7 @@ func _reward_to(device: String, r: Dictionary) -> void:
 		_reward_in(r)
 		return
 	var m := {"t": "reward_in", "r": r}
-	for id in peers:
-		if peers[id].state == "in" and str(peers[id].device) == device:
-			_send_to(peers[id], m)
-			return
-	if not _note_wait.has(device):
-		_note_wait[device] = []
-	_note_wait[device].append(m)  # away: it waits for them, like a note
+	_send_or_wait(device, m)
 
 # A player: their XP, coins and items onto the sheet, once; then the card.
 func _reward_in(r: Dictionary) -> void:
@@ -3641,13 +3628,19 @@ func _note_to(device: String, n: Dictionary, copy: bool) -> void:
 		_note_in(n, copy)
 		return
 	var m := {"t": "note_in", "n": n, "copy": copy}
+	_send_or_wait(device, m)
+
+# The host: to a player's device now, or when it's back: one that said "away" (its screen off) keeps
+# its connection for up to 15 s, and what goes into it then is lost (the review, 2026-12-25: a note,
+# a reward or a handout sent in those seconds never came).
+func _send_or_wait(device: String, m: Dictionary) -> void:
 	for id in peers:
-		if peers[id].state == "in" and str(peers[id].device) == device:
+		if peers[id].state == "in" and str(peers[id].device) == device and not peers[id].get("away", false):
 			_send_to(peers[id], m)
 			return
 	if not _note_wait.has(device):
 		_note_wait[device] = []
-	_note_wait[device].append(m)  # away: it waits for them
+	_note_wait[device].append(m)
 
 func _note_in(n: Dictionary, copy: bool) -> void:
 	for x in notes:
@@ -3678,10 +3671,15 @@ func handout_devs(to: String) -> Array:
 			out.append(id)
 	return out
 
-# The DM shows it: to "all" or a player's device. How many it went to (0: nobody there, or its
-# picture is gone from this device).
+# Whether what this device sends gets there: a guest whose connection is lost or not yet made sends
+# into nothing (_connect empties what waited to go).
+func linked() -> bool:
+	return role == "host" or (role == "guest" and status.begins_with("At "))
+
+# The DM shows it: to "all" or a player's device. How many it went to (0: nobody there, the table
+# isn't reached just now, or its picture is gone from this device).
 func show_handout(h: Dictionary, to: String) -> int:
-	if role == "" or not is_dm():
+	if not linked() or not is_dm():
 		return 0
 	var devs := handout_devs(to)
 	var sid := Handouts.new_id()
@@ -3693,14 +3691,15 @@ func show_handout(h: Dictionary, to: String) -> int:
 	if role == "guest":
 		_queue(_out, {"t": "handout", "devs": devs, "h": m})
 	else:
-		_handout_host(m, devs, char_name(ch))
+		_handout_host(m, devs, char_name(ch), my_id())
 	handouts_changed.emit()
 	return devs.size()
 
-func _handout_host(h, devs, from: String) -> void:
+func _handout_host(h, devs, from: String, by: String) -> void:
 	var c: Dictionary = Handouts.clean(h)
 	if c.is_empty() or not (devs is Array):
 		return
+	_handout_by[str(c.sid)] = by
 	var m := {"t": "handout_in", "h": c, "from": from.left(60), "at": Time.get_unix_time_from_system()}
 	for d in handout_devs("all"):
 		if d in devs:
@@ -3710,18 +3709,12 @@ func _handout_to(device: String, m: Dictionary) -> void:
 	if device == my_id():
 		if str(m.t) == "handout_in":
 			_handout_in(m)
-		elif is_dm():
+		else:
 			_handout_opened_by(str(m.dev), str(m.id), str(m.sid))
 		return
-	for id in peers:
-		if peers[id].state == "in" and str(peers[id].device) == device:
-			_send_to(peers[id], m)
-			return
-	if not _note_wait.has(device):
-		_note_wait[device] = []
-	if str(m.t) == "handout_in":  # shown again while they're away: only the last one waits (a picture is big)
+	if str(m.t) == "handout_in" and _note_wait.has(device):  # shown again while they're away: only the last one waits (a picture is big)
 		_note_wait[device] = _note_wait[device].filter(func(x): return not (str(x.get("t", "")) == "handout_in" and str(x.h.id) == str(m.h.id)))
-	_note_wait[device].append(m)
+	_send_or_wait(device, m)
 
 func _handout_in(m: Dictionary) -> void:
 	var c: Dictionary = Handouts.clean(m.get("h"))
@@ -3738,25 +3731,35 @@ func _handout_in(m: Dictionary) -> void:
 	if is_inside_tree():
 		load("res://ui/handout_view.gd").came(get_tree(), h, self)
 
-# This player opened it (ui/handout_view.gd): the DM's row counts it. Opened with no table (at home,
-# before the word got out): said the next time it's opened at one.
+# This player opened it (ui/handout_view.gd): the DM's row counts it.
 func handout_opened(h: Dictionary) -> void:
-	var tell: bool = role != "" and as_dev == "" and h.get("told", false) != true
-	if h.get("seen", false) == true and not tell:
+	_tell_opened(h)
+	if h.get("seen", false) == true:
 		return
 	h["seen"] = true
-	if tell:
-		h["told"] = true
-		if role == "guest":
-			_queue(_out, {"t": "handout_seen", "id": str(h.get("id", "")), "sid": str(h.get("sid", ""))})
-		else:
-			_handout_seen(my_id(), str(h.get("id", "")), str(h.get("sid", "")))
 	_saved()
 	handouts_changed.emit()
 
-# The host: a player opened one; the DM hears of it.
+func _tell_opened(h: Dictionary) -> void:
+	if as_dev != "" or not linked():
+		return
+	if role == "guest":
+		_queue(_out, {"t": "handout_seen", "id": str(h.get("id", "")), "sid": str(h.get("sid", ""))})
+	else:
+		_handout_seen(my_id(), str(h.get("id", "")), str(h.get("sid", "")))
+
+# In at a table (again): what was opened meanwhile, at home or with the connection lost, is said once
+# more. The DM's device counts each player once.
+func _tell_opened_again() -> void:
+	for h in Handouts.list(ch).slice(0, 10):
+		if h is Dictionary and h.get("seen", false) == true:
+			_tell_opened(h)
+
+# The host: a player opened one; the DM who showed it hears of it (another may be the DM by now).
+var _handout_by := {}  # a show's id → the device that showed it
+
 func _handout_seen(dev: String, id: String, sid: String) -> void:
-	_handout_to(dm_device(), {"t": "handout_seen_in", "dev": dev, "id": id, "sid": sid})
+	_handout_to(str(_handout_by.get(sid, dm_device())), {"t": "handout_seen_in", "dev": dev, "id": id, "sid": sid})
 
 func _handout_opened_by(dev: String, id: String, sid: String) -> void:
 	if Handouts.mark_seen(ch, id, sid, dev):
@@ -7764,7 +7767,7 @@ func _host_message(id: int, m: Dictionary) -> void:
 		"handout":
 			# The DM shows a letter or a picture (show_handout): on to the players it's for.
 			if p.state == "in" and str(p.device) == dm_device():
-				_handout_host(m.get("h"), m.get("devs"), str(p.char))
+				_handout_host(m.get("h"), m.get("devs"), str(p.char), str(p.device))
 		"handout_seen":
 			if p.state == "in":
 				_handout_seen(str(p.device), str(m.get("id", "")).left(40), str(m.get("sid", "")).left(40))
@@ -8697,6 +8700,7 @@ func _guest_message(m: Dictionary) -> void:
 				alert = {}
 			_retry = {}
 			_save_seat()
+			_tell_opened_again()
 		"no":
 			status = str(m.get("why", "The host said no."))
 			if _table_id != "":
@@ -8803,8 +8807,7 @@ func _guest_message(m: Dictionary) -> void:
 		"handout_in":
 			_handout_in(m)
 		"handout_seen_in":
-			if is_dm():
-				_handout_opened_by(str(m.get("dev", "")), str(m.get("id", "")), str(m.get("sid", "")))
+			_handout_opened_by(str(m.get("dev", "")), str(m.get("id", "")), str(m.get("sid", "")))
 		"reward_in":
 			if m.get("r") is Dictionary:
 				_reward_in(m.r)
@@ -9124,7 +9127,12 @@ func _saved() -> void:
 	var oid := save_cb.get_object_id() if save_cb.is_valid() else 0
 	if save_cb.is_valid() and (oid == 0 or is_instance_id_valid(oid)):
 		save_cb.call()
-	elif is_dm_profile(ch):
+	else:
+		keep_char(ch)
+
+# A character, or the DM's profile, written straight to the device: for a window whose screen has gone.
+static func keep_char(ch: Dictionary) -> void:
+	if is_dm_profile(ch):
 		var path: String = load("res://ui/dm_home.gd").PATH
 		var f := FileAccess.open(path, FileAccess.WRITE)
 		if f != null:

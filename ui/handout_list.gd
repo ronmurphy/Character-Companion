@@ -26,9 +26,7 @@ static func thumb(h: Dictionary, sz: Vector2) -> Control:
 		# Read once it's in the tree, each a moment after the last: a long list opens at once.
 		if Handouts.path_of(h) != "":
 			tr.ready.connect(func():
-				tr.get_tree().create_timer(0.03 * (tr.get_instance_id() % 7)).timeout.connect(func():
-					if is_instance_valid(tr):
-						tr.texture = Handouts.texture(h, 256)))
+				tr.create_tween().tween_callback(func(): tr.texture = Handouts.texture(h, 256)).set_delay(0.01 + 0.03 * (tr.get_instance_id() % 7)))
 	else:
 		var words := str(h.get("text", "")).left(80)
 		var lora: Font = load("res://fonts/Lora.ttf")
@@ -52,10 +50,17 @@ static func pill(t: Dictionary, text: String, fn: Callable, filled := false) -> 
 
 # The windows that change the list (ui/handout_edit.gd) can outlast the map under them (the tablet
 # turned, the DM went back): saved all the same, and the drawer drawn again if it's still there.
-static func kept(map: WeakRef, on_save: Callable) -> void:
-	if on_save.is_valid():
-		on_save.call()
+static func kept(map: WeakRef, on_save: Callable, c: Dictionary) -> void:
+	keep(c, on_save)
 	redraw(map)
+
+# The screen that opened it saves; when that screen is gone (a turned phone builds the sheet again),
+# the character is written straight to the device (the review, 2026-12-25).
+static func keep(c: Dictionary, saved: Callable) -> void:
+	if saved.is_valid():
+		saved.call()
+	else:
+		TableNet.keep_char(c)
 
 static func redraw(map: WeakRef) -> void:
 	var mv = map.get_ref()
@@ -66,7 +71,7 @@ static func redraw(map: WeakRef) -> void:
 # On top of the Notes drawer.
 static func dm_section(mv, v: Control, net) -> void:
 	var t: Dictionary = mv.t
-	var save := kept.bind(weakref(mv), mv.on_save)
+	var save := kept.bind(weakref(mv), mv.on_save, mv.ch)
 	var edit := func(h: Dictionary, kind: String):
 		load("res://ui/handout_edit.gd").open(mv, net, h, kind, save)
 	var pic := pill(t, "+ Picture", func(): load("res://ui/handout_edit.gd").pick(mv, net, save))
@@ -116,12 +121,15 @@ static func player_section(c: Dictionary, t: Dictionary, tree: SceneTree, saved:
 		row.name = "Handout " + str(h.get("id", ""))
 		K.on_tap(row, func():
 			var net = TableNet.running(tree)
-			var keep := func():
-				saved.call()
-				again.call()
-			View.open(tree, h, c, {"net": net if net != null and net.role != "" and is_same(net.ch, c) else null, "saved": keep, "remove": func():
+			var kept_ := func():
+				keep(c, saved)
+				if again.is_valid():
+					again.call()
+				elif net != null:
+					net.handouts_changed.emit()  # the sheet built since
+			View.open(tree, h, c, {"net": net if net != null and net.role != "" and is_same(net.ch, c) else null, "saved": kept_, "remove": func():
 				Handouts.remove(c, str(h.get("id", "")))
-				keep.call()}))
+				kept_.call()}))
 		v.add_child(row)
 	var box := K.P(t.card, v, [14, 12, 14, 12])
 	box.name = "Handouts"

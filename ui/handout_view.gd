@@ -28,7 +28,7 @@ static func _layer(tree: SceneTree) -> CanvasLayer:
 	if cl == null:
 		cl = CanvasLayer.new()
 		cl.name = "Handouts"
-		cl.layer = 69  # over the fight's cards, under a note by familiar
+		cl.layer = 57  # over the sheet and the map; a hit, a save to roll and the dice (58 up) come over it
 		tree.root.add_child(cl)
 	return cl
 
@@ -58,7 +58,8 @@ static func open(tree: SceneTree, handout: Dictionary, c: Dictionary, o := {}) -
 	if str(handout.get("kind", "")) == "letter":
 		var note := {"id": str(handout.get("id", "")), "from": str(handout.get("from", "")), "to": "", "fam": "raven", "at": float(handout.get("at", 0)),
 			"text": str(handout.get("text", "")), "handout": handout, "opts": o, "look": c}
-		load("res://ui/familiar_note.gd").came(tree, note, o.get("net"))
+		# With the table that runs, even for a preview: the next note in line takes it over.
+		load("res://ui/familiar_note.gd").came(tree, note, tree.root.get_node_or_null("TableNet"))
 		return
 	_drop(showing(tree))  # the newest is the one to look at; the other is in the list
 	var v = load("res://ui/handout_view.gd").new()
@@ -165,9 +166,29 @@ func _ready() -> void:
 	add_child(m)
 	modulate.a = 0.0
 	create_tween().tween_property(self, "modulate:a", 1.0, 0.2)
-	opened(h, opts)
+	# Opened once it has been on screen for a moment: of three that waited for a sleeping phone, only
+	# the last is seen, and the others stay New in the list (the review, 2026-12-25).
+	create_tween().tween_callback(_mark).set_delay(0.5)
+	# A fight that starts while it's up: the small card in its place, so it never covers a turn.
+	var net = opts.get("net")
+	if net != null and is_instance_valid(net) and not net.in_fight():
+		net.fight_changed.connect(_fight_on)
+
+func _fight_on() -> void:
+	var net = opts.net
+	if net.in_fight() and not is_queued_for_deletion():
+		_drop(self)
+		_card(get_tree(), h, net)
+
+var _marked := false
+
+func _mark() -> void:
+	if not _marked:
+		_marked = true
+		opened(h, opts)
 
 func close() -> void:
+	_mark()
 	_drop(self)
 
 var _sure := false

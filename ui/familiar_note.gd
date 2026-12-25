@@ -102,6 +102,7 @@ func _ready() -> void:
 	_hush(true)  # unseen while the familiar flies: a tap goes to _dim (open it now), not a hidden button
 	center.add_child(_card)
 	add_child(center)
+	resized.connect(func(): _card.custom_minimum_size.x = _wide())  # the phone turned
 	create_tween().tween_property(_dim, "color:a", 0.6, 0.3)
 
 func _process(d: float) -> void:
@@ -186,15 +187,16 @@ static func clock(at: float) -> String:
 	var d := Time.get_datetime_dict_from_unix_time(int(at) + int(Time.get_time_zone_from_system().get("bias", 0)) * 60)
 	return "%02d:%02d" % [int(d.hour), int(d.minute)]
 
+func _wide() -> float:
+	return minf((size.x if size.x > 0 else get_viewport_rect().size.x) - 32 * K.S, 520 * _z() * K.S)
+
 func _build_card() -> Control:
 	var who := str(n.get("from", "Someone"))
 	var kind := str(n.get("fam", "raven"))
 	var z := _z()
-	var w := minf(size.x if size.x > 0 else get_viewport_rect().size.x, 9999.0) - 32 * K.S
-	w = minf(w, 520 * z * K.S)
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	card.custom_minimum_size.x = w
+	card.custom_minimum_size.x = _wide()
 	var seed_ := hash(str(n.get("id", "")))
 	var bg := K.drawn(Vector2.ZERO, func(c: Control): _parchment(c, seed_))
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
