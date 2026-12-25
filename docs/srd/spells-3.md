@@ -58,6 +58,6 @@ Aura of Vitality isn't in either SRD.
 3. An area that hurts or holds at a turn's start (Web, Stinking Cloud, Sleet Storm): placed with nobody in it, nobody is asked
    later; and the DM's app closed in between forgets it.
 4. Wind Wall's and Plant Growth's ground on the map; a player in the wall; Daylight at a spot, its hour, the darkness it ends.
-5. Dispel Magic on a spell nobody's app knows: the DM ends it by hand.
+5. Dispel Magic on a spell nobody's app knows: the DM ends it by hand. When it ends a buff on somebody, the caster isn't told and keeps concentrating until they end it.
 6. Vampiric Touch's healing stays when the DM takes the hit back. Glyph of Warding's list greys by the caster's distance.
 7. Clairvoyance's 2024 casting time: with the other casting times.
