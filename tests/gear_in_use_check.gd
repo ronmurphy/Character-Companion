@@ -11,7 +11,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 const Steed := preload("res://core/steed.gd")
 const U := preload("res://core/util.gd")
 const Walls := preload("res://core/walls.gd")
-const ALL_OF_THEM := 144
+const ALL_OF_THEM := 146
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -540,6 +540,7 @@ func _small_ones() -> void:
 		ok("%s: an Improvised Weapon from Add an item: 1d4, thrown 20/60, no proficiency" % y, str(a.get("damage", "")).begins_with("1d4") and a.get("proficient") == false and str(a.notes).contains("20/60") and int(a.toHit) == int(a.parts[0].value), a)
 		ok("…a Longsword (15 gp) sells for 7 gp 5 sp, a pearl for all of it, a +1 one for nothing", Play.coins_of(SRD.sells_for({"name": "Longsword"}, y)) == [[7, "gp"], [5, "sp"]] and SRD.sells_for({"name": "Pearl (100 gp)"}, y) == 10000
 			and SRD.sells_for({"name": "Longsword", "magic": true}, y) == 0 and SRD.sells_for({"name": "Arrows (20)"}, y) == 0 and SRD.sells_for({"name": "Longsword, +1"}, y) == 0)
+		ok("…a Potion of Healing (50 gp in both years' gear table) for 25 gp, a Greater one for nothing", SRD.sells_for({"name": "Potion of Healing", "magic": true}, y) == 2500 and SRD.sells_for({"name": "Potion of Greater Healing", "magic": true}, y) == 0)
 	var net = Net.get_net(self)
 	var c := hero("Fighter", 5, [{"id": "own-ls", "name": "Longsword", "quantity": 2}, {"id": "own-x", "name": "Grandfather's Pipe", "quantity": 1}], "2014")
 	var s: Array = await _seat(net, c)

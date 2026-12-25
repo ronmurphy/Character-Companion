@@ -182,13 +182,15 @@ static func _cross(p0: Vector2, q0: Vector2, a: Vector2, b: Vector2) -> bool:
 	var v := q0 - p0
 	var d1 := v.cross(a - p)
 	var d2 := v.cross(b - p)
+	var near := 0.004 * 0.004 * v.length_squared()
+	if d1 * d1 <= near and d2 * d2 <= near:
+		return false  # it runs along the wall, whose pieces join on the way: a passage as wide as the body
 	if (d1 >= 0.0) != (d2 >= 0.0):
 		var n := b - a
 		if (n.cross(p - a) >= 0.0) != (n.cross(p + v - a) >= 0.0):
 			return true
 	# Touching: an end of the wall on the step (a corner it can't slip past). Not one where the step starts or ends:
 	# a door's frame, or a room's corner, in the middle of a square would shut that square.
-	var near := 0.004 * 0.004 * v.length_squared()
 	return (d1 * d1 <= near and _on(p, v, a)) or (d2 * d2 <= near and _on(p, v, b))
 
 static func _on(p: Vector2, v: Vector2, x: Vector2) -> bool:
@@ -1665,6 +1667,7 @@ static func lift(rec: Dictionary, seers: Array, lights: Array) -> bool:
 		var los := PackedByteArray()
 		los.resize(w * h)
 		los.fill(0)
+		at = eye(walls, at)
 		los = _fill(los, w, h, [_poly_kept(walls, wk, at, reach)], from, k, 255)
 		var near := PackedByteArray()
 		near.resize(w * h)
@@ -1809,7 +1812,7 @@ static func fog_cut(img: Image, rec: Dictionary, at: Vector2, from: Vector2, to:
 	var near := PackedByteArray()
 	near.resize(p.w * p.h)
 	near.fill(0)
-	near = _fill(near, p.w, p.h, [_poly_kept(walls, walls.hash(), at, fog_see_squares(rec))], from, p.k, 255)
+	near = _fill(near, p.w, p.h, [_poly_kept(walls, walls.hash(), eye(walls, at), fog_see_squares(rec))], from, p.k, 255)
 	var day := place(rec) == "day"
 	var d := img.get_data()
 	for i in d.size():
@@ -1977,14 +1980,36 @@ static func sight_walls(rec: Dictionary) -> Array:
 static func stops_light(w: Dictionary, def_door_tex := "") -> bool:
 	return str(w.get("k", "wall")) != "window" and not is_grate_door(w, def_door_tex) and shut(w)
 
-# Where light (or a look) from `at` reaches, out to `radius` squares: a ray cast against the walls
+# Where somebody at `at` (a space's middle) looks from, for sight_poly: on a wall's line, in their own room only
+# (HAIR). In a doorway whose frame ends there, a little into the opening: a hair from its end, the frame hid a wide
+# piece of the room. A torch they carry shines from there too; one put down on a wall lights both sides of it.
+static func eye(walls: Array, at: Vector2) -> Vector2:
+	var here := at + HAIR
+	var go := Vector2.ZERO
+	for w in walls:
+		if not (w is Dictionary) or not stops_light(w):
+			continue
+		var a := a_of(w)
+		var b := b_of(w)
+		for p in [[a, b], [b, a]]:
+			var way: Vector2 = (p[0] - p[1]).normalized()
+			if at.distance_to(p[0]) < 0.01 and way.dot(HAIR) > 0.0:
+				go += way
+	if go == Vector2.ZERO:
+		return here
+	var to := here + go.limit_length(1.0) * 0.1
+	for w in walls:  # (not out of a round room, past the next piece of its wall)
+		if w is Dictionary and stops_light(w) and Geometry2D.segment_intersects_segment(here, to, a_of(w), b_of(w)) != null:
+			return here
+	return to
+
+# Where light (or a look, from eye) from `at` reaches, out to `radius` squares: a ray cast against the walls
 # that stop it, as a polygon (star-shaped round `at`). Rays evenly round the circle, and two either
 # side of each wall end, so a shadow's edge is sharp.
 static func sight_poly(walls: Array, at: Vector2, radius: float, n := 128) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	if radius <= 0.0 or not at.is_finite():
 		return out
-	at += HAIR  # from the middle of a square on a wall's line: into its own room only
 	var segs := []
 	var angles := PackedFloat32Array()
 	for k in n:
@@ -2021,7 +2046,7 @@ static func sight_poly(walls: Array, at: Vector2, radius: float, n := 128) -> Pa
 
 # The light as a picture over the squares from..to, k pixels a square (as fog_image): DARK, DIM
 # or BRIGHT. base: the place's light ("day", "dim" or "dark"). lights: [{"at": Vector2, "bright":
-# squares, "dim": squares (the whole reach)}]. Daylight: null (all bright, nothing to draw).
+# squares, "dim": squares (the whole reach), "held": by somebody}]. Daylight: null (all bright, nothing to draw).
 static func light_image(walls: Array, base: String, lights: Array, from: Vector2, to: Vector2, k := 8) -> Image:
 	if base != "dim" and base != "dark":
 		return null
@@ -2032,11 +2057,12 @@ static func light_image(walls: Array, base: String, lights: Array, from: Vector2
 	# Dim first, then bright, each polygon on its own (the fill is even-odd: two overlapping in one
 	# go would cancel), so where lights overlap the brighter wins.
 	var wk := walls.hash()
+	var ats := lights.map(func(l): return eye(walls, l.at) if l.get("held", false) else l.at)
 	if base == "dark":
-		for l in lights:
-			data = _fill(data, p.w, p.h, [_poly_kept(walls, wk, l.at, float(l.dim))], from, p.k, DIM)
-	for l in lights:
-		data = _fill(data, p.w, p.h, [_poly_kept(walls, wk, l.at, float(l.bright))], from, p.k, BRIGHT)
+		for i in lights.size():
+			data = _fill(data, p.w, p.h, [_poly_kept(walls, wk, ats[i], float(lights[i].dim))], from, p.k, DIM)
+	for i in lights.size():
+		data = _fill(data, p.w, p.h, [_poly_kept(walls, wk, ats[i], float(lights[i].bright))], from, p.k, BRIGHT)
 	return Image.create_from_data(p.w, p.h, false, Image.FORMAT_L8, data)
 
 # A light's polygon, kept while the walls and the light stay where they are: a torch carried
@@ -2056,7 +2082,7 @@ static func _poly_kept(walls: Array, wk: int, at: Vector2, r: float) -> PackedVe
 
 # Darkvision on this screen (a player's own token: "a player that does not have dark vision (humans)
 # won't have this, it will be black"): 255 where it sees, round each seer out to its range and up to
-# the walls. seers: [{"at": Vector2, "range": squares}]. None: null.
+# the walls. seers: [{"at": Vector2, "range": squares, "lamp": round a light put down, not a look}]. None: null.
 static func sight_image(walls: Array, seers: Array, from: Vector2, to: Vector2, k := 8) -> Image:
 	if seers.is_empty():
 		return null
@@ -2066,7 +2092,7 @@ static func sight_image(walls: Array, seers: Array, from: Vector2, to: Vector2, 
 	data.fill(0)
 	var wk := walls.hash()
 	for s in seers:
-		data = _fill(data, p.w, p.h, [_poly_kept(walls, wk, s.at, float(s.range))], from, p.k, 255)
+		data = _fill(data, p.w, p.h, [_poly_kept(walls, wk, s.at if s.get("lamp", false) else eye(walls, s.at), float(s.range))], from, p.k, 255)
 	return Image.create_from_data(p.w, p.h, false, Image.FORMAT_L8, data)
 
 # How darkvision shows on the player's own screen (the map's "dv"; the user, 2026-12-10: "10 feet

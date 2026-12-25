@@ -655,9 +655,11 @@ static func find(name: String, year := "2014") -> Dictionary:
 
 # What one of these sells for, in cp: half its price, a gem or another valuable ("Pearl (100 gp)") all of it (SRD 5.1
 # page 62, 5.2.1 page 89). 0 for none: a magic item, ammunition (kept by the piece, priced by the bundle), one the
-# rules have no price for.
+# rules have no price for. The one magic item in both years' gear table is the Potion of Healing, 50 gp.
 static func sells_for(it: Dictionary, year := "2014") -> int:
 	var n := str(it.get("name", ""))
+	if n.to_lower() == "potion of healing":
+		return 2500
 	var m := RegEx.create_from_string("([\\d,]+) (pp|gp|ep|sp|cp)$").search(str(find(n, year).get("line", ""))) if not it.get("magic", false) else null
 	if m == null or ["arrow", "crossbow bolt", "sling bullet", "firearm bullet", "blowgun needle"].any(func(a): return n.to_lower().begins_with(a)):
 		return 0

@@ -87,7 +87,7 @@ static func light_list(rec: Dictionary, toks: Array, feet: float, dm := false) -
 	for tk in toks:
 		if tk is Dictionary and tk.has("c") and Walls.token_light(tk) != "" and (dm or not veiled(tk)):
 			var sz: Array = Walls.LIGHTS[Walls.token_light(tk)]
-			out.append({"at": mid(tk), "bright": sz[0] / feet, "dim": sz[1] / feet})
+			out.append({"at": mid(tk), "bright": sz[0] / feet, "dim": sz[1] / feet, "held": true})
 	return out
 
 # rec: the map; toks: its tokens; pic: its picture; from, to: the picture's corners in squares;
@@ -231,7 +231,7 @@ static func seers_for(mode: String, lights: Array, me: Dictionary, vision: int, 
 		return [{"at": mid(me), "range": vision / feet}]
 	var out := [{"at": mid(me), "range": Walls.DV_NEAR / feet}]
 	for l in lights:
-		out.append({"at": l.at, "range": float(l.dim) + Walls.DV_NEAR / feet})
+		out.append({"at": l.at, "range": float(l.dim) + Walls.DV_NEAR / feet, "lamp": not l.get("held", false)})
 	return out
 
 # The sight picture for those (ui/fx/light.gdshader's grey); "rules" fades past 10 ft; night eyes
@@ -325,7 +325,7 @@ static func hides(fog: Image, light: Image, sight: Image, from_: Vector2, to_: V
 		return false
 	if veiled(tk):
 		return true
-	var p := mid(tk)
+	var p := mid(tk) + Walls.HAIR  # on a wall's line: in the room it stands in, not the next one
 	return (fog != null and not Walls.fog_seen(fog, from_, to_, p)) or (light != null and (Walls.light_at(light, from_, to_, p, sight) == Walls.DARK or not Walls.in_view(los, from_, to_, p)))
 
 # Hidden by the DM's own hand (ui/map_eye.gd), wherever it stands. Never a player's token.

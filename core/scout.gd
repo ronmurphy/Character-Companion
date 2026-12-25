@@ -110,7 +110,7 @@ func look(at: Vector2i, sight: Array, far: float) -> void:
 		return
 	_looked[at] = _hash
 	var mid := Vector2(at) + Vector2(0.5, 0.5)
-	var poly := Walls.sight_poly(sight, mid, far, 96)
+	var poly := Walls.sight_poly(sight, Walls.eye(sight, mid), far, 96)
 	if poly.size() >= 3:
 		for y in range(maxi(0, floori(mid.y - far)), mini(rows, ceili(mid.y + far))):
 			for x in range(maxi(0, floori(mid.x - far)), mini(cols, ceili(mid.x + far))):

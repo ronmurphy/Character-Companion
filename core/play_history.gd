@@ -396,7 +396,7 @@ const PLAIN := {"danger": Color.WHITE, "success": Color.WHITE, "accent": Color.W
 # What a player's copy keeps of a line, besides its words and its open dice: who, what and where it's
 # drawn. Named one by one, so that a new field of the DM's never gets in by itself.
 const LINE := ["id", "k", "at", "from", "to", "who", "dev", "by_dev", "to_dev", "from_id", "to_id", "tid", "name", "what", "attack", "spell", "type", "dt",
-	"fx", "taken", "crit", "nat1", "miss", "saved", "down", "dead", "undone", "in", "shape", "feet", "c", "r", "fc", "fr", "mx", "my", "ax", "ay", "dx", "dy", "w",
+	"fx", "taken", "crit", "nat1", "miss", "saved", "down", "dead", "undone", "in", "shape", "feet", "c", "r", "fc", "fr", "mx", "my", "ax", "ay", "dx", "dy", "w", "bx", "by", "bn",
 	"art", "glow", "auras", "total", "d", "got", "temp", "up", "dies"]
 const MARK := ["id", "k", "at", "by", "dev", "of", "about", "text", "late", "undone"]  # a heart's (ui/moments.gd)
 

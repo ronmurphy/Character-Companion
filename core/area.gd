@@ -92,7 +92,12 @@ static func _range_feet(sp: Dictionary) -> int:
 # corner), radius `feet`? The square counts when its middle is inside (the grid's usual rule).
 static func square_in_sphere(c: int, r: int, origin: Vector2, feet: int, sq_feet: int) -> bool:
 	var mid := Vector2(c + 0.5, r + 0.5)
-	return mid.distance_to(origin) * sq_feet <= float(feet) + 0.01
+	return mid.distance_to(_corner(origin)) * sq_feet <= float(feet) + 0.01
+
+# A sphere's point a little off a wall on the grid's line (placed): its squares are counted from the grid's corner still,
+# or it got to one more on the caster's side.
+static func _corner(at: Vector2) -> Vector2:
+	return at.round() if at.distance_to(at.round()) < 0.15 else at
 
 # The tokens a sphere covers (any of a big token's squares counts): their indexes in `toks`.
 # span: a Callable giving a token's squares on a side.
@@ -115,14 +120,14 @@ static func in_sphere(toks: Array, origin: Vector2, feet: int, sq_feet: int, spa
 # ---------- every shape (the user's pick A, 2026-12-08: cone, cube and line too) ----------
 # An area on the grid, in squares: {shape, size (feet), width (a line's, feet), at (a sphere's
 # middle on a grid corner; where a cone or line starts), dir (a cone's or line's way, a unit
-# vector), box (a cube: Rect2 in squares)}. A square counts when its middle is inside, close to
+# vector), box (a cube: Rect2 in squares), from (a cube's point of origin, when not the nearest)}. A square counts when its middle is inside, close to
 # the rules' "at least half of the square"; a line's also when it crosses a quarter (LINE_SHARE).
 static func covers(a: Dictionary, c: int, r: int, sq_feet: int) -> bool:
 	var mid := Vector2(c + 0.5, r + 0.5)
 	var reach := float(a.get("size", 0)) / sq_feet
 	match str(a.get("shape", "")):
 		"sphere":
-			return mid.distance_to(a.at) <= reach + 0.001
+			return mid.distance_to(_corner(a.at)) <= reach + 0.001
 		"cube":
 			return (a.box as Rect2).has_point(mid)
 		"cone", "line":
@@ -196,7 +201,7 @@ static func walled(a: Dictionary, walls: Array, sq_feet: int, mid = null, from_s
 	if str(a.shape) == "cube":
 		if not (mid is Vector2):
 			to = box.get_center()
-		eye = Vector2(clampf(to.x, box.position.x, box.end.x), clampf(to.y, box.position.y, box.end.y))
+		eye = a.from if a.get("from") is Vector2 else to.clamp(box.position, box.end)
 		if not from_self:
 			to = box.get_center()
 		eye += (to - eye).limit_length(0.1)
@@ -208,7 +213,7 @@ static func walled(a: Dictionary, walls: Array, sq_feet: int, mid = null, from_s
 		near = known.call(near)
 	if near.is_empty():
 		return a
-	if str(a.shape) != "cube" and mid is Vector2:
+	if mid is Vector2:
 		eye = Walls._off(Walls.look_ends(near, true), mid, eye)
 	if from_self and mid is Vector2:
 		if Walls.line_blocked(near, mid, eye):
@@ -246,7 +251,8 @@ static func placed(a: Dictionary, walls: Array, r: Rect2i, known := Callable()) 
 		return a
 	return a.merged({"at": at}, true) if at.distance_to(a.at) < 0.3 else a.merged({"at": at, "short": true}, true)
 
-# A cube, a square at a time nearer until the side it starts from is in a clear line.
+# A cube, a square at a time nearer until the side it starts from is in a clear line. Where it's aimed, a corner of it
+# will do (from): its point of origin is anywhere on a face, and through a door she may see only the far end of one.
 static func _cube_placed(a: Dictionary, walls: Array, r: Rect2i) -> Dictionary:
 	var box: Rect2 = a.box
 	var mid := Vector2(r.position) + Vector2(r.size) / 2.0
@@ -258,6 +264,12 @@ static func _cube_placed(a: Dictionary, walls: Array, r: Rect2i) -> Dictionary:
 		var face := mid.clamp(b.position, b.end)
 		if Walls.sees_spot(ends, r, face + (b.get_center() - face).limit_length(0.1)):
 			return a if k == 0 else a.merged({"box": b, "short": true}, true)
+		if k == 0:
+			var ps := [b.position, Vector2(b.end.x, b.position.y), b.end, Vector2(b.position.x, b.end.y)]
+			ps.sort_custom(func(p, q): return p.distance_squared_to(mid) < q.distance_squared_to(mid))
+			for p: Vector2 in ps:
+				if Walls.sees_spot(ends, r, p + (b.get_center() - p).limit_length(0.1)):
+					return a.merged({"from": p}, true)
 	return a
 
 # Whether an area gets to a square past the walls: a line from its origin to the square's middle or a corner, as
@@ -357,6 +369,8 @@ static func to_entry(a: Dictionary) -> Dictionary:
 			e.merge({"ax": a.at.x, "ay": a.at.y, "dx": a.dir.x, "dy": a.dir.y, "w": int(a.get("width", 5))})
 		"cube":
 			e.merge({"bx": a.box.position.x, "by": a.box.position.y, "bn": a.box.size.x})
+			if a.get("from") is Vector2:
+				e.merge({"ax": a.from.x, "ay": a.from.y})
 		_:
 			e.merge({"c": a.at.x, "r": a.at.y})
 	return e
@@ -368,6 +382,8 @@ static func from_entry(e: Dictionary) -> Dictionary:
 			a.merge({"at": Vector2(float(e.ax), float(e.ay)), "dir": Vector2(float(e.dx), float(e.dy)), "width": int(e.get("w", 5))})
 		"cube":
 			a["box"] = Rect2(Vector2(float(e.bx), float(e.by)), Vector2(float(e.bn), float(e.bn)))
+			if e.has("ax") and e.has("ay"):
+				a["from"] = Vector2(float(e.ax), float(e.ay))
 		_:
 			a["shape"] = "sphere"
 			a["at"] = Vector2(float(e.get("c", 0)), float(e.get("r", 0)))
