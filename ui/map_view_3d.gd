@@ -2329,7 +2329,7 @@ func _compute_active_reach(rec: Dictionary, toks: Array) -> Dictionary:
 	var gr: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
 	var across := int(gr.get("across", 0))
 	var down := int(gr.get("down", 0))
-	var walls: Array = Walls.of(rec) if jp.is_empty() else []
+	var walls: Array = Walls.of(rec) if jp.is_empty() or jp.get("walk", false) else []
 	var nogo: Dictionary = Walls.nogo_of(rec) if mt >= 0 else {}
 	var can := {}
 	var round_any := walls.size() > 0 or nogo.size() > 0

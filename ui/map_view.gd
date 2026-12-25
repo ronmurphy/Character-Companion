@@ -2226,7 +2226,7 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 	var down := int(gr.get("down", 0))
 	# Around the walls (core/walls.gd); a teleport goes over them. A monster's also round the
 	# DM's no-go squares (a river).
-	var walls: Array = Walls.of(current()) if jp.is_empty() else []
+	var walls: Array = Walls.of(current()) if jp.is_empty() or jp.get("walk", false) else []
 	var nogo: Dictionary = Walls.nogo_of(current()) if mt >= 0 else {}
 	var can := {}
 	var round_any: bool = walls.size() > 0 or nogo.size() > 0
@@ -3253,7 +3253,7 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 	if not tj.is_empty() and str(tk.get("id", "-")) == str(tj.id) and Fight.squares_between(was, to) * MP.feet(current()) <= int(tj.ft):
 		_jump_said(tk, was, to, str(tj.get("what", "")))
 		token_jump = {}  # the DM's monster teleported: no feet counted
-	elif not jp.is_empty() and Fight.squares_between(was, to) * MP.feet(current()) <= int(jp.ft):
+	elif not jp.is_empty() and not jp.get("walk", false) and Fight.squares_between(was, to) * MP.feet(current()) <= int(jp.ft):
 		_jump_said(tk, was, to, str(jp.get("what", "")))
 		netm.jump_done(true)  # a teleport (Misty Step): no feet spent
 	elif tk.get("me", false) and netm != null and my_feet_left() == 0 and load("res://core/play.gd").speed_zero(ch) != "":
@@ -3270,6 +3270,14 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 		map_note("A wall or a closed door is in the way.", Callable(), 3.0)
 		_canvas.queue_redraw()
 		return
+	elif jp.get("walk", false):  # a readied move
+		var steps := _walk(tk, was, to)
+		if not netm.ready_walk((steps if steps >= 0 else Fight.squares_between(was, to)) * MP.feet(current()), to):
+			tk.c = was.x
+			tk.r = was.y
+			map_note("That's %d ft away: your readied move is %d ft." % [steps * MP.feet(current()), int(jp.ft)], Callable(), 3.5)
+			_canvas.queue_redraw()
+			return
 	elif tk.get("me", false) and netm != null and netm.is_my_turn():
 		# Never past the feet left (the user, 2026-12-10: "i put her 1 block past where i should have
 		# been able to"): the blue squares were only a guide, so a drop farther goes back.
@@ -6969,7 +6977,7 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 	if net == null or not net.in_fight() or was == to or me_i < 0 or _bench().has(me_i):
 		return {}
 	var tu: Dictionary = net.my_turn() if tk.get("me", false) else {}
-	var mine: bool = tk.get("me", false) and net.is_my_turn() and net.jump_now().is_empty() \
+	var mine: bool = tk.get("me", false) and (net.jump_now().is_empty() if net.is_my_turn() else net.jump_now().get("walk", false)) \
 		and not load("res://core/bonus.gd").did(tu.get("did", []), "Disengage")
 	var turn := is_turn_of(tk)
 	var mon: bool = net.is_dm() and (turn or own_move) and token_jump_now().is_empty() and not (turn and monster_turn.get("disengage", false) == true)

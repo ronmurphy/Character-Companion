@@ -4197,12 +4197,15 @@ func start_jump(what: String, ft: int) -> void:
 func jump_now() -> Dictionary:
 	if not jump.is_empty() and (Time.get_ticks_msec() - int(jump.at) > 300000 or str(jump.when) != _turn_key()):
 		jump = {}
+	if jump.is_empty() and ready_walk_ft() > 0:
+		return {"what": "The move you readied", "ft": ready_walk_ft() / step_cost(), "walk": true}  # round the walls, and it can draw opportunity attacks
 	return jump
 
 # Why your token can't go from was to to (squares; feet: a square's), or "". A teleport goes there off your turn too
 # (a Dimension Door you readied: a review, 2026-12-25), only not while the DM's Freeze is on.
 func move_why(was: Vector2i, to: Vector2i, feet: int) -> String:
-	if not frozen and not jump_now().is_empty() and Fight.squares_between(was, to) * feet <= int(jump.ft):
+	var jp := jump_now()
+	if not frozen and not jp.is_empty() and Fight.squares_between(was, to) * feet <= int(jp.ft):
 		return ""
 	return act_block("move")
 
@@ -6214,6 +6217,13 @@ func my_turn() -> Dictionary:
 			_saved()
 		turn = {"key": key, "attacks": 0, "action": false, "bonus": false, "moved": 0, "dash": 0, "surge": false, "from": _my_square(), "mode": "walk", "did": []}
 		reaction_used = false
+		# A readied spell that wasn't used: held "up to the start of your next turn".
+		var P = load("res://core/play.gd")
+		var unused: String = P.held_spell(ch)
+		if unused != "":
+			P.end_concentration(ch)
+			_saved()
+			say("turn", "%s, readied, wasn't used: it's gone." % unused, 5.0)
 		if ch.get("state") is Dictionary and ch.state.has("displacedOff"):
 			ch.state.erase("displacedOff")  # your turn: a Cloak of Displacement works again
 			_saved()
@@ -6278,13 +6288,38 @@ func reaction_spent() -> bool:
 # turn". Off your turn with Ready in your last one and the reaction unspent: one attack ("Extra Attack" is for your
 # own turn, both years) or one spell cast with an action (act_block, ui/sheet.gd rail_attack and _cast). a: the attack
 # tapped: a readied Eldritch Blast's other beams come after its first one spent the reaction (turn.ready_more).
+# turn.ready: what for (ui/turn_ui.gd _ready_list): "attack", "spell" (held already: ui/sheet.gd ready_spell), "move"
+# (ready_walk_ft) or "other".
 func readied(a := {}) -> bool:
+	return _ready_open() and str(turn.get("ready", "")) != "move" and (not reaction_used or _ready_beam(a))
+
+# Ready in your last turn, and your next one hasn't started.
+func _ready_open() -> bool:
 	if not in_fight() or is_my_turn() or my_entry().is_empty() or not (turn.get("did") is Array) or "Ready" not in turn.did:
 		return false
 	var key := str(turn.get("key", "")).rsplit(":", true, 1)
-	if key.size() < 2 or key[0] != str(fight.get("id", "")) or int(fight.get("round", 0)) - int(key[1]) not in [0, 1]:
+	return key.size() >= 2 and key[0] == str(fight.get("id", "")) and int(fight.get("round", 0)) - int(key[1]) in [0, 1]
+
+# "you choose to move up to your speed in response": the feet of a readied move that are left (turn.ready_ft). Its
+# first step is the reaction.
+func ready_walk_ft() -> int:
+	if str(turn.get("ready", "")) != "move" or not _ready_open() or (reaction_used and turn.get("ready_went", false) != true) or not (ch is Dictionary) or ch.is_empty():
+		return 0
+	var P = load("res://core/play.gd")
+	return 0 if P.speed_zero(ch) != "" or P.cant_act(ch) != "" else int(turn.get("ready_ft", 0))
+
+# It walks ft feet of it to that square; false: more than is left.
+func ready_walk(ft: int, at: Vector2i) -> bool:
+	var cost := ft * step_cost(at)
+	if cost > ready_walk_ft():
 		return false
-	return not reaction_used or _ready_beam(a)
+	turn["ready_ft"] = ready_walk_ft() - cost
+	_jumped_until = Time.get_ticks_msec() + 2000  # off your turn: the host lets it through, as a teleport (move_mine)
+	if turn.get("ready_went", false) != true:
+		turn["ready_went"] = true
+		use_reaction(true)
+	turn_changed.emit()
+	return true
 
 # Something readied to aim: not taken yet, or a beam of it still to come.
 func ready_aims() -> bool:

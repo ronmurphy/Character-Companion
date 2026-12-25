@@ -2630,8 +2630,79 @@ func _ready_gone(what: String, a := {}) -> bool:
 	_toast(what, "Too late for what you readied: your reaction is spent, or your next turn has come. Nothing was rolled.", "")
 	return true
 
+# Readying a spell, on your turn: its slot is spent and its concentration begins now (core/play.gd held_spell). It goes
+# off with your reaction: "Cast it now" on the concentration line, or its own Cast (_cast).
+func ready_spell(i: int, at_level := 0, pact := false) -> void:
+	var sp: Dictionary = s.spells[i]
+	if at_level == 0:
+		at_level = Play.quick_level(ch, i)
+		if at_level < 0:
+			_higher_slot_ask(i, true, false, ready_spell)
+			return
+	at_level = at_level if at_level > 0 and ch.spells[i].get("uses") == null else -1
+	var again := func():
+		var j := _spell_again(i, sp)
+		if j >= 0:
+			await ready_spell(j, maxi(at_level, 0), pact)
+	if _blocked("cast", 0, {"spell": sp}) or _no_casting(str(sp.name), sp, again):
+		return
+	var many := await _how_many(i, sp, at_level)
+	if many <= 0 or not await _worth_ok(sp, many):
+		return
+	i = _spell_again(i, sp)
+	if i < 0 or _blocked("cast", 0, {"spell": sp}):
+		return
+	var info: Dictionary = load("res://core/fight.gd").spell_info(ch.spells[i])  # before the cast spends its use
+	var got := Play.cast(ch, i, at_level, many, pact)
+	if got < 0:
+		_toast(sp.name, "No slots left. A rest brings them back.", "")
+		return
+	info["slot"] = str(Play.last_spent.get("key", "")) != ""
+	var spent: Dictionary = Play.last_spent.duplicate()
+	var net = _table()
+	net.turn_use("action", "Ready")
+	net.turn["rolls"] = int(net.turn.get("rolls", 0)) + 1  # cast: the turn lock, as any spell
+	net.turn["ready"] = "spell"
+	net.turn["ready_spent"] = spent
+	net.spell_cast(info)
+	ItemPlay.broken_by(ch, "cast")
+	var was := Play.concentrate(ch, str(sp.name) + Play.HELD, _fight_id(), got)
+	var lines := [["Held until your next turn starts, by concentration. When what you wait for happens: Cast it now, with your reaction.", t.text]]
+	if info.slot:
+		lines.append(["Its level %d slot is spent, used or not." % got, t.text2])
+	if was != "":
+		lines.append(["%s ends: holding a readied spell takes your concentration" % was, t.text2])
+	_changed()
+	_toast("Ready: " + str(sp.name), lines, "", 7.0)
+
+# This is the spell you readied, and it's time: it goes off with no slot (core/play.gd held_out).
+func _ready_out(sp: Dictionary) -> bool:
+	var net = _table()
+	if net == null or sp.get("item") is Dictionary or Play.held_spell(ch) != str(sp.get("name", "")) or not net.readied():
+		return false
+	ch.state["heldOut"] = true
+	return true
+
+# Something else than what you readied (said, nothing done). A Ready with no word of what it's for (an item's
+# spell, a lever: "Another action") is the table's to judge, but a spell of your own is held from the moment you ready it.
+func _ready_wrong(what: String, spell: bool, item := false) -> bool:
+	var net = _table()
+	if net == null or net.lock_off or not net.readied() or net.reaction_used:
+		return false
+	var r := str(net.turn.get("ready", ""))
+	if r == "" or (r == "attack" and not spell) or (r == "other" and (not spell or item)) or (spell and not item and Play.held_spell(ch) == what):
+		return false
+	if r == "spell":
+		_toast(what, "You readied %s." % Play.held_spell(ch) if Play.held_spell(ch) != "" else "The spell you readied is gone: your concentration on it ended.", "")
+	else:
+		_toast(what, "A readied spell is picked on your turn (Ready ›, A spell): its slot is spent then. You readied %s." % ("an attack" if r == "attack" else "another action"), "")
+	return true
+
 # "Holding onto the spell's magic requires concentration" (both years): a readied spell ends the one you hold.
 func _ready_held() -> Array:
+	if Play.held_spell(ch) != "":
+		Play.end_concentration(ch)  # it's the one that goes off
+		return []
 	var was: String = Play.end_concentration(ch) if Play.concentration(ch) != "" else ""
 	return [["%s ends: holding a readied spell takes your concentration" % was, t.text2]] if was != "" else []
 
@@ -2780,6 +2851,8 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	if opp:
 		a = a.merged({"opp": true})  # off my turn, at the one leaving my reach: its conditions count (_target_fx)
 	var rd: bool = not opp and bonus == "" and free == "" and _table() != null and not _table().lock_off and _table().readied(a)
+	if rd and _ready_wrong(str(a.name), str(a.get("kind", "")) == "spell"):
+		return
 	if rd:
 		a = a.merged({"readied": true})  # with my reaction, at my target (_target_fx)
 	# 2014's Net: its one attack is the whole action too, unless it's Haste's.
@@ -3332,6 +3405,14 @@ func conc_line_ui(size := 13.0, after := Callable()) -> Control:
 		row.add_child(chip.call("Move the mark" if cl.down else "Mark someone", func():
 			await move_mark()
 			then.call(), true))
+	if Play.held_spell(ch) != "" and net != null and net.readied():
+		var go: Control = chip.call("Cast it now", func():
+			var hi := _spell_at(Play.held_spell(ch))
+			if hi >= 0:
+				await rail_cast(hi)
+			then.call(), true)
+		go.name = "ReadyGo"
+		row.add_child(go)
 	var si := _spell_at(str(cl.spell))
 	if si >= 0 and s.spells[si].computed.damage != null and SrdSpells.damage_when(ch, str(cl.spell)) in ["later", "again"]:
 		row.add_child(chip.call("Damage", func():
@@ -5954,6 +6035,9 @@ func _spell_button(i: int) -> Control:
 # it opened the spell to find a higher level there (casting Magic Missile had kept taking level 2
 # and 3 slots by itself: a higher slot is still picked on purpose).
 func _quick_cast(i: int) -> void:
+	if _ready_out(s.spells[i]):
+		_cast(i, -1)
+		return
 	var lv := Play.quick_level(ch, i)
 	if not s.spells[i].prepared or lv >= 0:
 		_cast(i, lv if lv > 0 and ch.spells[i].get("uses") == null else -1)
@@ -6452,6 +6536,11 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			_changed()  # saved, then the sheet drawn again: before the message, which it would take away
 		_toast(sp.name + " · ritual", " ".join(rl), "")
 		return
+	if not quick and _cast_kind(sp) == "cast" and _ready_wrong(str(sp.name), true, sp.get("item") is Dictionary):
+		return
+	var out: bool = not quick and _ready_out(sp)  # what you readied goes off: its slot is spent already
+	if out:
+		at_level = int(U.num(ch.state.get("concLevel", 0))) if int(U.num(ch.state.get("concLevel", 0))) > 0 else -1
 	var Bn = load("res://core/bonus.gd")
 	var qpts: Dictionary = Bn.sorcery(ch) if quick else {}
 	if quick:
@@ -6476,12 +6565,12 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	if int(sp.level) > 0 and not sp.prepared:
 		_toast(sp.name, "Not prepared. Prepare it in the spellbook first.", "")
 		return
-	if _blocked("bonus" if quick else _cast_kind(sp), 0, {"spell": sp, "quick": quick}):  # the one-spell rules too (core/fight.gd spell_block)
+	if _blocked("bonus" if quick else _cast_kind(sp), 0, {"spell": sp, "quick": quick} if not out else {}):  # the one-spell rules too (core/fight.gd spell_block)
 		return
-	if _no_casting(str(sp.name), sp, again, quick):
+	if not out and _no_casting(str(sp.name), sp, again, quick):
 		return
 	# Readied (the Ready action): cast off your turn, with your reaction.
-	var rd: bool = not quick and _cast_kind(sp) == "cast" and _table() != null and not _table().lock_off and _table().readied()
+	var rd: bool = out or not quick and _cast_kind(sp) == "cast" and _table() != null and not _table().lock_off and _table().readied()
 	# A bead still held, or one that waits to be rolled: it goes off as this casting ends the last one's
 	# concentration (both years), so it's rolled first, at its own slot and turns (the review of 2026-12-23:
 	# the second casting took its place). Closed: nothing cast.
@@ -6492,8 +6581,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		i = _spell_again(i, sp)
 		if i < 0:
 			return
-	var many := await _how_many(i, sp, at_level)
-	if many <= 0 or not await _worth_ok(sp, many):
+	var many := 1 if out else await _how_many(i, sp, at_level)
+	if many <= 0 or not (out or await _worth_ok(sp, many)):
 		return
 	i = _spell_again(i, sp)
 	if i < 0:
@@ -6760,6 +6849,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			lines.append(["A natural 1: it misses" + (", and deals half of it (Potent Cantrip)" if potent else ", and splashes for half of it" if miss_half else ""), t.danger])
 			if not miss_half:
 				_nat1_said(str(sp.name), h)
+	if out and (heal_to.size() or ends_one != ""):
+		spent = U.dg(netc.turn, "ready_spent")  # the DM's Undo of the heal gives its slot back, as any heal's
 	var rays := []  # Scorching Ray: each ray to the DM on its own, {roll, crit, dmg, rolls}
 	var spray := {}  # Prismatic Spray: each creature's own ray (_prismatic)
 	if str(sp.name) == "Prismatic Spray" and sp.computed.damage != null:
@@ -6959,6 +7050,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				SrdSpells.start_later(ch, str(sp.name))  # on the status row: no concentration line to hold it
 			if not sec.get("now", false):
 				lines.append([second_words(sec, _second_dice(sp, sec), sp.get("concentration") == true), t.text2])
+	if out:
+		Play.end_concentration(ch)  # not held any more; what it concentrates on itself begins now
 	var held := _concentrate_on(sp, maxi(got, int(U.num(sp.get("level")))))
 	if rd and not sp.get("concentration"):
 		lines.append_array(_ready_held())
@@ -7634,6 +7727,9 @@ func show_from_rail(fn: Callable) -> void:
 	fn.call()
 
 func rail_cast(i: int, quick := false) -> void:  # quick: Quickened Spell (_cast)
+	if not quick and _ready_out(s.spells[i]):
+		_cast(i, -1)
+		return
 	var lv := Play.quick_level(ch, i)
 	if s.spells[i].prepared or int(s.spells[i].level) == 0:
 		if lv < 0:
@@ -7644,7 +7740,7 @@ func rail_cast(i: int, quick := false) -> void:  # quick: Quickened Spell (_cast
 # Its own level is spent: the lowest higher slots left, two at most (the user, 2026-12-06), or "No
 # slots left". from_rail: from the tablet's or sideways rail (show_from_rail: the folded sheet
 # slides out); else the Spells tab's Cast (_quick_cast, the UI audit #10).
-func _higher_slot_ask(i: int, from_rail: bool, quick := false) -> void:
+func _higher_slot_ask(i: int, from_rail: bool, quick := false, then := Callable()) -> void:  # then: ready_spell
 	var higher := Play.cast_options(ch, i).filter(func(o): return o.level > int(s.spells[i].level) and o.left > 0)
 	if higher.is_empty():
 		_toast(s.spells[i].name, "No slots left. A rest brings them back.", "")
@@ -7657,7 +7753,9 @@ func _higher_slot_ask(i: int, from_rail: bool, quick := false) -> void:
 		var lv_o: int = o.level
 		btns.append([("Pact slot, level %d (%d left)" if o.pact else "Level %d slot (%d left)") % [o.level, o.left], t.accent, func():
 			var j := _spell_again(i, sp0)
-			if j >= 0:
+			if j >= 0 and then.is_valid():
+				then.call(j, lv_o, o.pact)
+			elif j >= 0:
 				_cast(j, lv_o, false, quick, o.pact)])
 	btns.append(["Not now", t.text, func(): pass])
 	var ask := _info_sheet.bind(s.spells[i].name, t.accent, "No level %d slots left. Cast it with a higher slot?" % int(s.spells[i].level), btns)

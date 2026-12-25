@@ -1428,6 +1428,9 @@ static func cast_options(ch: Dictionary, i: int) -> Array:
 # slot, where an ordinary one has the same level (both years let a multiclass spend either).
 static func cast(ch: Dictionary, i: int, at_level := -1, many := 1, pact := false) -> int:
 	var sp: Dictionary = U.ag(ch, "spells")[i]
+	if held_out(ch, sp):
+		last_spent = {}
+		return int(U.num(_state(ch).get("concLevel", 0)))
 	var got := _cast_spend(ch, i, at_level, pact)
 	var took: Array = Materials.take(ch, sp, many) if got >= 0 else []
 	if took.size():
@@ -1534,6 +1537,8 @@ static func can_cast(ch: Dictionary, i: int, at_level := -1) -> bool:
 	var sp: Dictionary = U.ag(ch, "spells")[i]
 	if sp.get("item") is Dictionary:
 		return ItemSpells.can(ch, sp.item)
+	if held_out(ch, sp):
+		return true
 	if Materials.why_not(ch, sp) != "":
 		return false
 	if not _free_now(ch, sp, at_level).is_empty():
@@ -2415,11 +2420,25 @@ static func concentrate(ch: Dictionary, spell: String, fight_id := "", level := 
 	_state(ch)["concentration"] = spell
 	_state(ch)["concFight"] = fight_id
 	_state(ch)["concAt"] = int(Time.get_unix_time_from_system())  # this casting, for the game clock (core/clock.gd)
+	_state(ch).erase("heldOut")
 	if level > 0:
 		_state(ch)["concLevel"] = level
 	else:
 		_state(ch).erase("concLevel")
 	return was if was != spell else ""
+
+# A readied spell, both years: "you cast it as normal but hold its energy", and "holding onto the spell's magic
+# requires concentration": its slot is spent as it's readied (ui/sheet.gd ready_spell), and what's concentrated on is
+# "Fireball, readied" until it goes off, the concentration breaks or the next turn starts (core/table_net.gd my_turn).
+const HELD := ", readied"
+
+static func held_spell(ch: Dictionary) -> String:
+	var c := concentration(ch)
+	return c.trim_suffix(HELD) if c.ends_with(HELD) else ""
+
+# It's going off (ui/sheet.gd _ready_out): cast now with the slot spent already.
+static func held_out(ch: Dictionary, sp: Dictionary) -> bool:
+	return _state(ch).get("heldOut", false) == true and held_spell(ch) == str(sp.get("name", "")) and not (sp.get("item") is Dictionary)
 
 # A casting of a minute or more, a ritual's too (10 minutes longer), takes concentration all the while (SRD
 # 5.1 and 5.2, "Longer Casting Times"), so it ends the spell held, one that needs none itself too. "1 action
@@ -2471,6 +2490,7 @@ static func end_concentration(ch: Dictionary) -> String:
 	_goes_off(ch, was)
 	_state(ch).erase("grown")
 	_state(ch).erase("concDue")
+	_state(ch).erase("heldOut")
 	_state(ch)["concentration"] = ""
 	_state(ch).erase("concFight")
 	_state(ch).erase("concLevel")
@@ -2567,7 +2587,7 @@ static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -
 	# go on (Duet's SRD gaps, 2026-12-20, #4). A mark on a creature that's down or gone comes off it,
 	# its concentration kept: Mark someone moves it (the user, 2026-12-09: Gwark's Hunter's Mark
 	# stayed on a dead goblin).
-	var short := conc != "" and spell_rounds(ch, conc, int(st.get("concLevel", 0))) <= 10
+	var short := conc != "" and (held_spell(ch) != "" or spell_rounds(ch, conc, int(st.get("concLevel", 0))) <= 10)
 	if conc != "" and ((fight_id != "" and str(st.get("concFight", "")) == fight_id and short) or (mark_gone and short)):
 		undo["conc"] = conc
 		undo["concFight"] = str(st.get("concFight", ""))

@@ -366,10 +366,12 @@ func _start(net, zoom: bool) -> void:
 		text = "%s · tap a lit square, up to %d ft" % [str(jp.what), int(jp.ft)]
 		var g: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
 		var hi := Vector2i(int(g.get("across", 0)) - 1, int(g.get("down", 0)) - 1)
+		var walls: Array = Walls.of(rec) if jp.get("walk", false) else []  # a readied move goes round them
+		var can: Dictionary = Walls.reach(walls, from, n, hi.x + 1, hi.y + 1) if walls.size() else {}
 		for x in range(maxi(0, from.x - n), (mini(hi.x, from.x + n) if hi.x >= 0 else from.x + n) + 1):
 			for y in range(maxi(0, from.y - n), (mini(hi.y, from.y + n) if hi.y >= 0 else from.y + n) + 1):
 				var q := Vector2i(x, y)
-				if q != from and _can_stand(net, q, me):
+				if q != from and _can_stand(net, q, me) and (walls.is_empty() or can.has(q)):
 					_reach[q] = true
 		if zoom and n > 0:
 			_pic.show_squares(from - Vector2i(n, n), from + Vector2i(n, n))
@@ -489,7 +491,11 @@ func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 	else:
 		net.move_mine(file, at.x, at.y)
 	var jp: Dictionary = net.jump_now()
-	if not jp.is_empty() and Fight.squares_between(was, at) * MP.feet(rec) <= int(jp.ft):
+	if jp.get("walk", false):  # a readied move
+		var gr: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
+		var st: int = Walls.walk_steps(Walls.of(rec), was, at, int(gr.get("across", 0)), int(gr.get("down", 0)))
+		net.ready_walk((st if st >= 0 else Fight.squares_between(was, at)) * MP.feet(rec), at)
+	elif not jp.is_empty() and Fight.squares_between(was, at) * MP.feet(rec) <= int(jp.ft):
 		net.jump_done(true)  # a teleport: no feet spent
 	elif net.is_my_turn() or net.pace_counts():
 		var gw: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}

@@ -2355,14 +2355,15 @@ func _action_list() -> void:
 		_close_pop()
 		if what == "Dodge":
 			get_tree().call_group("cc_sheets", "outside_hit", 0)  # its chip on the sheet's status row
-		if what == "Ready":
-			_bonus_toast("Ready", READY)
 	flow.add_child(_dim("Attack ›", _attack_from_strip, "attack", true))
 	flow.add_child(_dim("Cast a spell ›", _spell_list.bind("action"), "cast", true))
 	_grapple_chips(flow)
 	for a in ["Dash", "Disengage", "Dodge", "Help", "Hide", "Ready", "Search"]:
 		if a == "Help" and net.in_fight() and not net.my_entry().is_empty():
 			flow.add_child(_dim("Help ›", _help_list, "action"))  # an ally's advantage
+			continue
+		if a == "Ready":
+			flow.add_child(_dim("Ready ›", _ready_list, "action"))
 			continue
 		flow.add_child(_dim(a, mark.bind("action", a), "action"))
 	if net.in_fight() and Play.has_condition(ch, "Grappled") and _sheet() != null:
@@ -2448,6 +2449,7 @@ func _action_list() -> void:
 		tu.erase("known_swings")  # nor the swings seen (core/table_net.gd swung)
 		tu.erase("light_swung")
 		tu.erase("monk_swung")
+		tu.erase("ready")
 		tu.action = false
 		tu.acts = 0  # every action of the turn (core/table_net.gd attack_acts)
 		tu.did = tu.did.filter(func(x): return x.begins_with("Bonus:") or x == "Stood up")
@@ -4436,10 +4438,11 @@ func _spell_index(n: String) -> int:
 func _spell_list(kind: String) -> void:
 	var sh = _sheet()
 	var quick := kind == "quick"
+	var held := kind == "ready"  # to hold until it's time (_ready_list)
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", int(6 * K.S))
 	flow.add_theme_constant_override("v_separation", int(6 * K.S))
-	for x in _spells("action" if quick else kind):
+	for x in _spells("action" if quick or held else kind):
 		var sp: Dictionary = x[1]
 		if quick and (not Bonus.quick_ok(sp) or not sh._beam_attack(sp).is_empty()):
 			continue  # (Eldritch Blast's beams: the Attack's path, cast with the action)
@@ -4447,7 +4450,9 @@ func _spell_list(kind: String) -> void:
 		var go := func(i: int, spd: Dictionary):
 			_close_pop()
 			var j: int = sh._spell_again(i, spd)  # the list may have changed since the chips were made
-			if j >= 0:
+			if j >= 0 and held:
+				sh.ready_spell(j)
+			elif j >= 0:
 				sh.rail_cast(j, quick)
 		var c := _chip(str(sp.name) + ("" if lv == 0 else "  · " + _nth(lv)), go.bind(int(x[0]), sp), false, 14)
 		if lv > 0 and Play.quick_level(ch, int(x[0])) < 0 and Play.cast_options(ch, int(x[0])).filter(func(o): return o.left > 0).is_empty():
@@ -4463,6 +4468,10 @@ func _spell_list(kind: String) -> void:
 		body.push_front(K.L("Cast one as your bonus action: %d sorcery points (%d left). Your action stays free." % [Bonus.QUICK_COST, maxi(0, int(qn.get("max", 0)) - int(qn.get("used", 0)))],
 			t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		_popup("Quickened Spell", body, [["Back", _bonus_list]], false, "bonus action", true)
+		return
+	if held:
+		body.push_front(K.L("Its slot is spent now, and holding it takes your concentration until your next turn starts.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		_popup("Ready a spell", body, [["Back", _ready_list]], false)
 		return
 	# From your items (the user's pick A, 2026-12-13; core/item_spells.gd): wands, staffs, scrolls.
 	var rows := _item_spell_rows(kind)
@@ -4575,8 +4584,33 @@ func _end_turn() -> void:
 	var who := str(net.my_entry().get("name", "?"))
 	net.end_my_turn("%s ends their turn%s." % [who, (": " + ", ".join(parts)) if parts.size() else ""])
 
-# Ready marked: what it lets you do (core/table_net.gd readied).
-const READY := "Tell the DM what you wait for. When it happens, before your next turn: one attack or one spell from your sheet, with your reaction."
+# Ready: what for (core/table_net.gd readied). A spell is cast now and held (ui/sheet.gd ready_spell).
+const READY := {"attack": "When it happens, before your next turn: one attack from your sheet, with your reaction.",
+	"move": "When it happens, before your next turn: move your token, up to %d ft, with your reaction.",
+	"other": "When it happens, before your next turn: tell the DM, and tap your Reaction."}
+
+func _ready_list() -> void:
+	if _blocked("action"):
+		return
+	var kit := _turn_kit()
+	var ft := int(kit.get(str(net.my_turn().get("mode", "walk")), 0))
+	ft = ft if ft > 0 else int(kit.get("walk", 30))
+	ft = 0 if Play.speed_zero(ch) != "" else ft
+	var pick := func(what: String):
+		if _blocked("action"):
+			return
+		net.turn_use("action", "Ready")
+		net.turn["ready"] = what
+		net.turn["ready_ft"] = ft
+		_close_pop()
+		_bonus_toast("Ready", READY[what] % ft if what == "move" else READY[what])
+	var btns := [["An attack", pick.bind("attack")]]
+	if _sheet() != null and not _spells("action").is_empty():
+		btns.append(["A spell ›", _spell_list.bind("ready")])
+	if ft > 0:
+		btns.append(["A move, up to %d ft" % ft, pick.bind("move")])
+	btns.append(["Another action", pick.bind("other")])
+	_popup("Ready what?", [K.L("Tell the DM what you wait for. It takes your action now, and your reaction when it happens.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})], btns, false)
 
 # The turn lock (core/table_net.gd act_block): blocked now says why on the banner and does nothing.
 # Up long enough to read (read_secs: the lock's words can be two sentences).

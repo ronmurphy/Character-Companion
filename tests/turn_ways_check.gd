@@ -1,12 +1,12 @@
 # A turn's ways that the SRD read found missing (docs/srd/09-combat.md, 11-conditions-glossary.md, 2026-12-25): a
-# held player's action to get free, knocking a creature out.
+# held player's action to get free, knocking a creature out, a readied spell and a readied move.
 # With tests/mastery_check.gd's table and helpers. Through tests/all.sh (turn_ways): its own settings. -- OUT_DIR
 extends "res://tests/mastery_check.gd"
 
 const Play := preload("res://core/play.gd")
 const Grapple := preload("res://core/grapple.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 24
+const ALL_OF_THEM := 53
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -16,6 +16,8 @@ func _run() -> void:
 	net.save_cb = func(): pass
 	await _escape(net)
 	await _knock(net)
+	await _ready_spell(net)
+	await _ready_move(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -155,4 +157,134 @@ func _knock(net) -> void:
 	ok("the token's card has it too, by the table's year", HitCard.knocked(net, "g1") and int(g.hp) == (1 if Monsters.table_year() == "2024" else 0), [g.hp, _conds(net, "g1")])
 	sw.queue_free()
 	mv.queue_free()
+	await _frames()
+
+# ---------- a readied spell and a readied move ----------
+
+# The player's strip and sheet at the table, their turn in round 2.
+func _strip(net, me: Dictionary) -> Array:
+	table_of(net, me)
+	net.fight.cur = "eri"
+	net.reaction_used = false
+	net.lock_off = false
+	net.my_turn()
+	var sh = load("res://ui/sheet.gd").new().setup(me)
+	root.add_child(sh)
+	var tu = load("res://ui/turn_ui.gd").new()
+	root.add_child(tu)
+	tu.set_character(me)
+	tu.net = net
+	tu.active = true
+	await _frames()
+	return [sh, tu]
+
+func _ready_spell(net) -> void:
+	var ball := {"name": "Fireball", "level": 3, "castingTime": "1 Action", "prepared": true, "source": "Wizard", "save": "dex", "range": {"origin": "Ranged", "feet": 150, "aoeType": "Sphere", "aoeValue": 20}, "damage": {"dice": "8d6", "type": "fire"}, "description": "A bright streak."}
+	var hold := {"name": "Hold Person", "level": 2, "castingTime": "1 Action", "prepared": true, "concentration": true, "source": "Wizard", "save": "wis", "range": {"origin": "Ranged", "feet": 60}, "description": "Choose a humanoid."}
+	var bolt := {"name": "Fire Bolt", "level": 0, "castingTime": "1 Action", "prepared": true, "source": "Wizard", "attack": "ranged", "range": {"origin": "Ranged", "feet": 120}, "damage": {"dice": "1d10", "type": "fire"}, "description": "A mote of fire."}
+	for y in ["2014", "2024"]:
+		var me: Dictionary = hero("Wizard", 5, [], y, {"spells": [ball, hold, bolt].duplicate(true), "spellSlots": {"standard": [{"level": 1, "max": 4, "used": 0}, {"level": 2, "max": 3, "used": 0}, {"level": 3, "max": 2, "used": 1}]}})
+		var st: Array = await _strip(net, me)
+		var sh = st[0]
+		var tu = st[1]
+		var used := func(lv: int) -> int: return int(me.spellSlots.standard[lv - 1].used)
+		Play.concentrate(me, "Hold Person", str(net.fight.id), 2)
+		tu._ready_list()
+		await _frames()
+		tap(_up(_label("A spell ›")))
+		await _frames()
+		tap(_up(_label_with("Fireball  ·")))
+		await _frames(6)
+		ok("%s: Fireball readied: its slot is spent now, the action used" % y, used.call(3) == 2 and net.turn.action == true and "Ready" in net.turn.did, [me.spellSlots, net.turn])
+		ok("…and it's what you concentrate on: Hold Person ended", Play.concentration(me) == "Fireball, readied" and Play.held_spell(me) == "Fireball" and _label_with("Hold Person ends") != null, Play.concentration(me))
+		ok("…a hit asks its concentration save, as any", Play.conc_due(me).is_empty() and Play.concentration_dc(me, 10) == 10 and net.act_block("cast") != "")
+		net.fight.cur = "g1"
+		await sh._cast(1, 2)
+		await _frames()
+		ok("…another spell when it's time: no", used.call(2) == 0 and not net.reaction_used and _label_with("You readied Fireball") != null, me.spellSlots)
+		await sh.rail_attack(atk(me, "Unarmed Strike"))
+		await _frames()
+		ok("…nor an attack", not net.reaction_used)
+		var line: Control = sh.conc_line_ui()
+		root.add_child(line)
+		await _frames(1)
+		var go := line.find_children("ReadyGo", "", true, false)
+		ok("…\"Cast it now\" is on its line", go.size() == 1)
+		net.lock_off = true
+		sh.rail_cast(0)  # (as that button does)
+		await _frames(8)
+		for k in 6:  # its place, when it asks for one: it's at the one aimed at
+			if net.reaction_used:
+				break
+			await _frames(4)
+		net.lock_off = false
+		ok("…it goes off with the reaction, and no slot more", net.reaction_used and used.call(3) == 2 and Play.concentration(me) == "", [net.reaction_used, me.spellSlots, Play.concentration(me)])
+		line.queue_free()
+		# Not used by the next turn: gone. A concentration spell held becomes itself.
+		net.fight.round = 3
+		net.fight.cur = "eri"
+		net.my_turn()
+		await sh.ready_spell(1)
+		await _frames()
+		ok("…Hold Person readied, a level 2 slot", used.call(2) == 1 and Play.concentration(me) == "Hold Person, readied")
+		net.fight.cur = "g1"
+		await sh.rail_cast(1)
+		await _frames(8)
+		ok("…let go: now it's Hold Person itself, no slot more", used.call(2) == 1 and Play.concentration(me) == "Hold Person" and net.reaction_used, [me.spellSlots, Play.concentration(me)])
+		net.fight.round = 4
+		net.fight.cur = "eri"
+		net.my_turn()
+		await sh.ready_spell(1)
+		net.fight.round = 5
+		net.fight.cur = "eri"
+		net.my_turn()
+		ok("…your next turn starts: a readied spell not used is gone, its slot too", used.call(2) == 2 and Play.concentration(me) == "" and str(net.alert.text).contains("wasn't used"), [me.spellSlots, net.alert])
+		await sh.ready_spell(1)
+		Play.end_concentration(me)  # a failed save
+		net.fight.cur = "g1"
+		await sh._cast(1, 2)
+		await _frames()
+		ok("…the concentration broken: it's lost, no other slot", used.call(2) == 3 and not net.reaction_used and _label_with("is gone: your concentration") != null, me.spellSlots)
+		tu.queue_free()
+		sh.queue_free()
+		await _frames()
+	net.fight = {}
+
+func _ready_move(net) -> void:
+	var me := hero("Fighter", 5, [weapon("Longsword", "1d8", "Slashing")], "2014", {"speeds": {"walk": 30}})
+	var st: Array = await _strip(net, me)
+	var tu = st[1]
+	tu._ready_list()
+	await _frames()
+	tap(_up(_label("A move, up to 30 ft")))
+	await _frames()
+	var at := Vector2i(5, 5)
+	ok("a readied move: not on your own turn", net.turn.ready == "move" and net.jump_now().is_empty())
+	me.maps[0].map = out.path_join("m.png")
+	net.shared_file = "m.png"
+	net.fight.cur = "g1"
+	ok("…when it's time, up to your Speed", net.move_why(at, Vector2i(11, 5), 5) == "" and net.move_why(at, Vector2i(12, 5), 5) != "" and not net.readied() and net.act_block("attack") != "", net.jump_now())
+	var mv = load("res://ui/map_view.gd").new().setup(me, Themes.get_theme("obsidian"))
+	root.add_child(mv)
+	await _frames()
+	var tk: Dictionary = me.maps[0].tokens[0]
+	ok("…it can draw an opportunity attack, as any walk", not mv._opp_check(tk, at, Vector2i(1, 5)).is_empty())
+	for g in me.maps[0].tokens.slice(1):
+		g.c = 25
+	mv._drop(tk, Vector2i(9, 5))
+	ok("…moved 20 ft: the reaction is spent, 10 ft left", int(tk.c) == 9 and net.reaction_used and net.ready_walk_ft() == 10, [tk, net.turn])
+	mv._drop(tk, Vector2i(12, 5))
+	ok("…no farther than that", int(tk.c) == 9 and net.ready_walk_ft() == 10, tk)
+	Play.set_condition(me, "Grappled", true)
+	ok("…nor while Grappled", net.ready_walk_ft() == 0)
+	Play.set_condition(me, "Grappled", false)
+	net.fight.round = 3
+	net.fight.cur = "eri"
+	net.my_turn()
+	net.fight.cur = "g1"
+	ok("…and it's over once your next turn has begun", net.jump_now().is_empty() and net.move_why(Vector2i(9, 5), Vector2i(10, 5), 5) != "")
+	mv.queue_free()
+	st[0].queue_free()
+	tu.queue_free()
+	net.fight = {}
 	await _frames()
