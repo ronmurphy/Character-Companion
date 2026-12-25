@@ -166,6 +166,7 @@ CMD[druid_fighter_monk]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/druid_fighter_
 CMD[paladin_ranger_rogue]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/paladin_ranger_rogue_check.gd -- \$D"
 CMD[sorcerer_warlock_wizard]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/sorcerer_warlock_wizard_check.gd -- \$D"
 CMD[spells_low]="CC_TABLE_PORTS=-18990 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/spells_low_check.gd -- \$D"
+CMD[cantrips]="CC_TABLE_PORTS=-18960 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/cantrips_check.gd -- \$D"
 CMD[checks_combat]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/checks_combat_check.gd -- \$D"
 CMD[turn_ways]="CC_TABLE_PORTS=-19030 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/turn_ways_check.gd -- \$D"
 CMD[monsters_play]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/monsters_play_check.gd -- \$D"

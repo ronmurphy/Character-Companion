@@ -1883,6 +1883,8 @@ static func gear_lights(ch: Dictionary) -> Array:
 	for r in st.get("itemsOn", []) if st is Dictionary and st.get("itemsOn") is Array else []:
 		if r is Dictionary and str(r.get("kind", "")) == "feature" and str(r.get("name", "")) == "Sacred Weapon":
 			out.append({"k": "spell", "name": "Sacred Weapon (%s)" % str(r.get("weapon", "")), "n": 0})
+		elif r is Dictionary and str(r.get("kind", "")) == "spell" and str(r.get("name", "")) == "Produce Flame":  # 2014: 10 ft and 10 more; 2024: 20 and 20
+			out.append({"k": "spell" if str(r.get("year", "")) == "2024" else "brazier", "name": "Produce Flame", "n": 0})
 	return out
 
 # A token's light ("" none), as kept: only a LIGHTS kind.

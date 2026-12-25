@@ -29,8 +29,20 @@ const RANGED := ["Blowgun", "Dart", "Hand Crossbow", "Heavy Crossbow", "Light Cr
 const SWAPS := ["Push", "Sap", "Slow"]  # a level 9 Fighter's Tactical Master, in place of the weapon's own
 const MAY := ["Push", "Topple"]  # "you can": the player may leave it off
 const NO_DAMAGE := ["Tumble", "Forceful", "Hamstring", "Stagger", "Sunder", "Oil"]  # sent alone after a hit: a goliath's Hill's Tumble (core/gifts.gd), Brutal Strike's (core/class_play.gd BRUTAL), a flask of oil (core/gear_use.gd on_hit)
-const KEPT := ["Sap", "Slow", "Vex", "Hamstring", "Stagger", "Sunder", "Stun", "Daze", "Addle", "NoReact", "Dazed", "Oil",  # on the creature's fight entry (core/fight.gd mast_put); the five before Oil: core/after_hit.gd ("Daze" is Stunning Strike's half Speed, "Dazed" Cunning Strike's)
+const KEPT := ["Sap", "Slow", "Vex", "Hamstring", "Stagger", "Sunder", "Stun", "Daze", "Addle", "NoReact", "Dazed", "Oil", "NoHeal", "Grave", "Lit",  # on the creature's fight entry (core/fight.gd mast_put); NoHeal, Grave and Lit: OF_SPELL's; the five before Oil: core/after_hit.gd ("Daze" is Stunning Strike's half Speed, "Dazed" Cunning Strike's)
 	"Guiding", "Outlined", "Baned", "Held"]  # a spell's (data/in_app.json save_cond "mark", "till"): Guiding Bolt, Faerie Fire, Bane, and a condition timed by the caster's turn
+# What a cantrip's hit, or a failed save against it, leaves on the creature: [one of KEPT, when it ends (core/fight.gd mast_put's
+# till)], and what the DM's card says of it. A device with an older build knows Sap and Slow, and leaves out the rest.
+#   Vicious Mockery, both: "disadvantage on the next attack roll it makes before the end of its next turn".
+#   Ray of Frost, both: "its speed is reduced by 10 feet until the start of your next turn".
+#   Shocking Grasp: 2014 "can't take reactions", 2024 "can't make Opportunity Attacks", "until the start of its next turn".
+#   Chill Touch: "can't regain hit points until the start of your next turn"; 2024: "until the end of" it. 2014, an undead:
+#     "disadvantage on attack rolls against you until the end of your next turn" (Grave: ui/hit_card.gd _mast_apply).
+#   Starry Wisp, 2024: "until the end of your next turn, it emits Dim Light in a 10-foot radius and can't benefit from the
+#     Invisible condition".
+const OF_SPELL := {
+	"2014": {"Vicious Mockery": ["Sap", "own"], "Ray of Frost": ["Slow", "start"], "Shocking Grasp": ["NoReact", "its"], "Chill Touch": ["NoHeal", "start"]},
+	"2024": {"Vicious Mockery": ["Sap", "own"], "Ray of Frost": ["Slow", "start"], "Shocking Grasp": ["Addle", "its"], "Chill Touch": ["NoHeal", "end"], "Starry Wisp": ["Lit", "end"]}}
 const HAMSTRING_FT := 15
 const FORCE_FT := 15
 const SUNDER := 5
@@ -158,13 +170,22 @@ static func of_weapon(ch: Dictionary, it: Dictionary, prof: bool, mine: Array) -
 # What goes to the DM's device with an attack: {p, mod, dc}, {} for none (Cleave and Nick are attacks of
 # their own; Push or Topple left off).
 static func sent(ch: Dictionary, a: Dictionary) -> Dictionary:
+	if str(a.get("kind", "")) == "spell":
+		return of_spell(str(a.get("name", "")), "2024" if Edition.is_2024(ch) else "2014")
 	var p := str(a.get("mastery", ""))
 	if p == "" or p in ["Cleave", "Nick"] or is_off(ch, p):
 		return {}
 	return {"p": p, "mod": int(a.get("mastMod", 0)), "dc": int(a.get("mastDc", 10))}
 
+# A cantrip's own (OF_SPELL): {p, till, spell}, {} for none. The DM's device looks it up again by its name and year.
+static func of_spell(name: String, year: String) -> Dictionary:
+	var x: Array = OF_SPELL.get(year, {}).get(name, [])
+	return {"p": x[0], "till": x[1], "spell": name, "ed": year} if x.size() else {}
+
 # The same from a message: only what it may be.
 static func clean(m) -> Dictionary:
+	if m is Dictionary and m.has("spell"):
+		return of_spell(str(m.spell), str(m.get("ed", "")))
 	if not (m is Dictionary) or not (str(m.get("p", "")) in ["Graze", "Push", "Sap", "Slow", "Topple", "Vex"] + NO_DAMAGE):
 		return {}
 	return {"p": str(m.p), "mod": clampi(int(U.num(m.get("mod"))), -5, 10), "dc": clampi(int(U.num(m.get("dc"))), 1, 30)}

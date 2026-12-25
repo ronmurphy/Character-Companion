@@ -1158,12 +1158,20 @@ static func _mast_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, hold
 			if not hit and not o.get("undo", false) and int(s.applied) > 0:
 				s.mast_line = "Graze: a miss still deals %d" % int(s.applied)
 				s.mast_said = "Graze"
-		"Sap", "Slow", "Vex", "Hamstring", "Stagger", "Sunder", "Oil":
-			var on: bool = up and (not str(m.p) in ["Slow", "Vex"] or int(s.applied) > 0) and str(s.get("by_id", "")) != "" and net.in_fight()
+		"Sap", "Slow", "Vex", "Hamstring", "Stagger", "Sunder", "Oil", "NoReact", "Addle", "NoHeal", "Lit":
+			var on: bool = up and (not str(m.p) in ["Slow", "Vex"] or int(s.applied) > 0 or m.has("spell")) and str(s.get("by_id", "")) != "" and net.in_fight()
 			if on != (s.get("mast_on", false) == true):
 				s["mast_on"] = on
-				net.fight_op({"op": "mastery", "id": str(s.id), "p": str(m.p), "by": str(s.by_id), "name": who, "uid": str(s.log_id), "on": on})
-			if on:
+				var op := {"op": "mastery", "id": str(s.id), "p": str(m.p), "by": str(s.by_id), "name": who, "uid": str(s.log_id), "on": on}
+				if m.has("spell"):
+					op.merge({"till": m.till, "spell": m.spell})
+				net.fight_op(op)
+				if str(m.p) == "NoHeal" and str(m.ed) == "2014" and SaveEdge._is(Monsters.of(net.table_token(str(s.id))), "undead"):
+					net.fight_op(op.merged({"p": "Grave", "uid": str(s.log_id) + "g", "till": "end"}, true))
+			if on and m.has("spell"):
+				s.mast_line = "%s: %s" % [m.spell, Fight.spell_said(m, who)]
+				s.mast_said = s.mast_line
+			elif on:
 				s.mast_line = {"Sap": "Sap: disadvantage on its next attack, until %s's turn" % who, "Slow": "Slow: 10 ft less speed until %s's turn" % who,
 					"Vex": "Vex: %s's next attack on it has advantage" % who, "Hamstring": "Hamstring Blow: 15 ft less speed until %s's turn" % who,
 					"Stagger": "Staggering Blow: disadvantage on its next save, no opportunity attacks, until %s's turn" % who,

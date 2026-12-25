@@ -252,7 +252,7 @@ def shape(s):
     desc = to_html(s.get("desc"))
     hl = (s.get("higher_level") or "").strip()
     if hl:
-        desc += "<p><strong>%s</strong> %s</p>" % ("At Higher Levels." if s["document"]["key"] == "srd-2014" else "Using a Higher-Level Spell Slot.", html.escape(hl, quote=False))
+        desc += "<p><strong>%s</strong> %s</p>" % ("At Higher Levels." if s["document"]["key"] == "srd-2014" else "Using a Higher-Level Spell Slot.", html.escape(hl, quote=False))  # (a cantrip's: apply_fixes)
     rd = rider(s)
     dm = damage(s)
     if rd and dm and dm["dice"] == rd["dice"]:
@@ -539,6 +539,8 @@ def apply_fixes(rules, key, sp):
         sp["damageWhen"] = when
     else:
         sp.pop("damageWhen", None)
+    if rules == "2024" and sp["level"] == 0:  # SRD 5.2's heading for a cantrip: no slot makes it grow
+        sp["description"] = sp["description"].replace("<strong>Using a Higher-Level Spell Slot.</strong>", "<strong>Cantrip Upgrade.</strong>")
     sp["description"] = re.sub(r"\bo f\b", "of", sp["description"])  # the PDF's lines broke "of" in two (Hold Monster)
     # SRD 5.1's hyphens came as "-", a soft hyphen and "--": "10-foot-radius" wasn't read as an area (Shatter).
     sp["description"] = re.sub("-*\u00ad-*", "-", sp["description"])

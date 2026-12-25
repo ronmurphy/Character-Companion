@@ -718,6 +718,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var rng = null
 		if s.get("range") is Dictionary:
 			rng = s.range.duplicate()
+			if str(s.get("name", "")) == "Spare the Dying" and U.num(rng.get("feet")) == 15:
+				rng.feet = ClassPlay.spare_ft(int(level))
 			if U.truthy(rng.get("feet")):
 				rng.feet = U.num(rng.feet) + range_bonus
 		var out: Dictionary = s.duplicate()
@@ -759,6 +761,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 	var arts := monk_die if arts_no.is_empty() else 0
 	var mast_kinds: Array = Mastery.kinds(ch)
 	var pact_it: Dictionary = ClassPlay.pact_item(ch, equipped)
+	var by_spell := _spell_weapons(ch, equipped, spells, level)
 	for it in equipped:
 		if not (it.get("weapon") is Dictionary):
 			continue
@@ -773,6 +776,10 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var pact: bool = not pact_it.is_empty() and is_same(it, pact_it)
 		if pact and Edition.is_2024(ch) and x.am("cha") > x.am(ab):
 			ab = "cha"
+		var sw: Array = by_spell.filter(func(b): return is_same(b.it, it))  # Shillelagh, 2024's True Strike
+		for b in sw:
+			if b.must or x.am(b.ab) > x.am(ab):
+				ab = b.ab
 		var magic := 0.0
 		# A weapon that needs attunement: its +N only once attuned (the item sweep, 2026-12-17: a worn
 		# Defender kept its +3 unattuned).
@@ -847,6 +854,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 		if ms.get("on", false):
 			notes.append("Mastery: " + str(ms.p))
 		var die := str(w.versatile) if hands == 2 else str(U.orv(w.get("damage"), ""))
+		for b in sw:
+			die = b.die if b.die != "" else die
+			notes.append(b.name)
 		if monk and die.begins_with("1d") and die.substr(2).to_int() < arts:
 			die = "1d%d" % arts
 			notes.append("Martial Arts d%d" % arts)
@@ -895,7 +905,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 		# What it's made of, for 2014's "from nonmagical weapons" (core/play.gd weapon_stuff). "": the app can't
 		# tell (a club that Shillelagh may be on): the DM's call. 2014's Sacred Weapon makes one magical while it's on.
 		var made := str(it.name).to_lower()
-		if U.truthy(it.get("magic")) or magic != 0 or pact or (not lit.is_empty() and not Edition.is_2024(ch)):
+		if sw.size():
+			atk["either"] = sw.map(func(b): return b.type).filter(func(ty): return ty != "")  # its damage's type, your choice (ui/sheet.gd _sacred_hit)
+		if U.truthy(it.get("magic")) or magic != 0 or pact or sw.any(func(b): return b.name == "Shillelagh") or (not lit.is_empty() and not Edition.is_2024(ch)):
 			atk["stuff"] = "magic"
 		elif made.contains("silver"):
 			atk["stuff"] = "silvered"
@@ -973,10 +985,12 @@ static func compute(ch: Dictionary) -> Dictionary:
 		if U.num(s.get("level")) == 0 and U.truthy(s.get("attack")) and s.computed.damage != null:
 			attacks.append({"name": s.name, "kind": "spell", "toHit": s.computed.toHit,
 				"parts": [{"label": "Proficiency", "value": pb}, {"label": str(SHORT.get(s.computed.ability, "No spellcasting")) + " modifier", "value": x.am(s.computed.ability)}],
-				"proficient": true, "damage": s.computed.damage.text, "notes": s.computed.rangeText,
+				"proficient": true, "damage": s.computed.damage.text, "notes": s.computed.rangeText if str(s.name) != "Produce Flame" else "%d ft" % SrdSpells.hurl_ft(ch),
 				"ranged": str(s.get("attack", "")) == "ranged"})  # Fire Bolt: a ranged attack (an enemy within 5 ft: disadvantage)
 			if s.computed.has("advFrom"):
 				attacks[-1]["advFrom"] = s.computed.advFrom
+			if str(s.name) == "Produce Flame" and Edition.is_2024(ch) and not ItemPlay.has_spell(ch, "Produce Flame"):
+				attacks[-1]["off"] = "No flame in your hand yet: cast Produce Flame first (a bonus action). Then your action hurls fire from it."
 
 	# Wild Shape (core/play.gd take_shape): the beast's AC, speeds and attacks, 2014 and 2024 alike (its
 	# statistics replace yours, all but your mind; the review, 2026-12-09: the sheet kept the druid's).
@@ -1050,6 +1064,32 @@ static func compute(ch: Dictionary) -> Dictionary:
 		"defenses": defenses, "proficiencies": prof, "toolExpertise": tool_expert, "casting": casting, "spells": spells, "attacks": attacks,
 		"weight": weight,
 	}
+
+# Spells on a weapon in hand, in the order they count: [{it, name, ab, must (that ability, not only when it's better), die,
+# type (its damage may be this too)}].
+# Shillelagh (state.itemsOn, core/item_play.gd), on the first club or quarterstaff. Both years: "you can use your spellcasting
+# ability instead of Strength … and the weapon's damage die becomes a d8"; 2024: d10, d12, 2d6 at 5, 11, 17, and Force if you like.
+# 2024's True Strike, for its one attack (ch.strike: the weapon's name; ui/sheet.gd _true_strike).
+static func _spell_weapons(ch: Dictionary, equipped: Array, spells: Array, level: int) -> Array:
+	var out := []
+	var ab := func(n: String) -> String:
+		for sp in spells:
+			if str(sp.get("name", "")) == n:
+				return str(sp.computed.ability)
+		return "wis"
+	if ItemPlay.has_spell(ch, "Shillelagh"):
+		for it in equipped:
+			if it.get("weapon") is Dictionary and str(U.orv(it.weapon.get("baseType"), it.get("name", ""))).to_lower() in ["club", "quarterstaff"]:
+				var y24 := Edition.is_2024(ch)
+				out.append({"it": it, "name": "Shillelagh", "ab": ab.call("Shillelagh"), "must": false, "type": "force" if y24 else "",
+					"die": "1d8" if not y24 or level < 5 else ("1d10" if level < 11 else ("1d12" if level < 17 else "2d6"))})
+				break
+	if str(ch.get("strike", "")) != "":
+		for it in equipped:
+			if it.get("weapon") is Dictionary and str(it.get("name", "")) == str(ch.strike):
+				out.append({"it": it, "name": "True Strike", "ab": ab.call("True Strike"), "must": true, "type": "radiant", "die": ""})
+				break
+	return out
 
 # A monk's Martial Arts die by level (the class table's column; 0: no monk).
 static func martial_arts_die(ch: Dictionary) -> int:

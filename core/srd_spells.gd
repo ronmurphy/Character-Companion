@@ -469,6 +469,10 @@ static func restores_of(ch: Dictionary, name: String) -> Array:
 # more for each slot level above the 6th (ui/sheet.gd _cast).
 const CHAIN := 3
 
+# How far Produce Flame's fire is hurled (its range is Self: the flame's in your hand).
+static func hurl_ft(ch: Dictionary) -> int:
+	return 60 if Edition.is_2024(ch) else 30
+
 # 2014's healing spells: "This spell has no effect on undead or constructs" (Cure Wounds to Mass Heal).
 static func not_undead(sp: Dictionary) -> bool:
 	return RegEx.create_from_string("(?i)no effect on (undead|constructs)").search(str(sp.get("description", ""))) != null

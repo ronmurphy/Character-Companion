@@ -324,7 +324,7 @@ static func turn_start(ch: Dictionary) -> Array:
 
 # Shield is up on you: no damage from Magic Missile (both years).
 static func shielded(ch: Dictionary) -> bool:
-	return records(ch).any(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("name", "")) == "Shield")
+	return has_spell(ch, "Shield")
 
 # Temporary hit points at the start of your turn (Heroism: the caster's spellcasting modifier).
 static func turn_temp(ch: Dictionary) -> int:
@@ -702,6 +702,10 @@ static func adv_for(ch: Dictionary, kind: String, ab: String, which := "adv") ->
 				out.append(str(r.name))
 	return out
 
+# A spell's effect is on this character (Shillelagh, Produce Flame's flame).
+static func has_spell(ch: Dictionary, name: String) -> bool:
+	return records(ch).any(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("name", "")) == name)
+
 static func _with(ch: Dictionary, field: String) -> String:
 	for r in records(ch):
 		if entry_of(ch, r).get(field, false):
@@ -710,6 +714,27 @@ static func _with(ch: Dictionary, field: String) -> String:
 
 static func bless(ch: Dictionary) -> String:
 	return _with(ch, "bless")
+
+# 2024's Guidance or Resistance on this character, for a check with its skill ("Stealth check") or damage of its
+# type: the record, {} when none is.
+static func chosen(ch: Dictionary, name: String, what: String) -> Dictionary:
+	for r in records(ch):
+		if str(r.get("name", "")) == name and entry_of(ch, r).has("of") and str(r.get("choose", "")) != "" and what.to_lower().begins_with(str(r.choose).to_lower()):
+			return r
+	return {}
+
+# 2014's Guidance or Resistance was used: "the spell then ends" (another caster's, waiting behind it, counts next). A
+# friend's cast: their device is told, for their concentration (core/table_net.gd _conc_watch).
+static var used_from := []  # [[their device, the spell]…], not told yet
+static func spell_used(ch: Dictionary, name: String) -> void:
+	var gone := records(ch).filter(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("name", "")) == name)
+	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
+	for r in gone:
+		if str(r.get("from", "")) != "":
+			used_from.append([str(r.from), name])
+	var P = load("res://core/play.gd")
+	if gone.any(func(r): return str(r.get("from", "")) == "") and P.concentration(ch) == name:
+		P.end_concentration(ch)
 
 # Beacon of Hope: any healing gives the most it can (core/heal_to.gd most).
 static func max_heal(ch: Dictionary) -> String:
@@ -766,7 +791,7 @@ static func text_of(ch: Dictionary, r: Dictionary) -> String:
 	var t := str(e.get("text", ""))
 	if str(r.get("kind", "")) == "spell":
 		if t.contains("%s"):
-			t = t % (str(r.get("pick", "")).to_lower() if str(r.get("pick", "")) != "" else "one damage type")
+			t = t % ((str(r.choose) if str(r.get("choose", "")) != "" else "none") if e.has("of") else (str(r.get("pick", "")).to_lower() if str(r.get("pick", "")) != "" else "one damage type"))
 		elif t.contains("%d"):
 			t = t % (int(r.get("hp", 5)) if r.has("hp") else int(r.get("mod", 0)))
 		return t + ((" (from %s)" % str(r.by)) if str(r.get("by", "")) != "" else "")

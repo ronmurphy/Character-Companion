@@ -604,7 +604,7 @@ func _marks(e: Dictionary) -> Array:
 		if w != "" and not (w in had):
 			had.append(w)
 			var k := w.get_slice(" ", 0)  # (Brutal Strike's three: the mastery's mark that means nearly the same)
-			out.append({"key": {"Oiled": "effect", "Hamstrung": "Slowed", "Staggered": "Sapped", "Sundered": "Vexed", "Half": "Slowed", "Addled": "Sapped", "No": "Sapped", "Guiding": "Vexed", "Outlined": "Vexed", "Baned": "Sapped"}.get(k, k), "n": w, "tone": "warn"})
+			out.append({"key": {"Oiled": "effect", "Hamstrung": "Slowed", "Staggered": "Sapped", "Sundered": "Vexed", "Half": "Slowed", "Addled": "Sapped", "No": "Sapped", "Guiding": "Vexed", "Outlined": "Vexed", "Baned": "Sapped"}.get(k, k) if not Fight.cantrip(m) else {"Slow": "Slowed", "Lit": "Vexed"}.get(str(m.p), "Sapped"), "n": w, "more": (w + ": " + Fight.spell_said(m, str(m.get("name", "?")))) if Fight.cantrip(m) else w, "tone": "warn"})
 	# The Help action on them (core/fight.gd help_add): a foe distracted, an ally's check.
 	for h in e.get("help", []) if e.get("help") is Array else []:
 		out.append({"key": "Help", "n": "%s's Help" % str(h.get("name", "?")), "more": "%s distracts it: the next attack on it has advantage" % str(h.get("name", "?")), "tone": "warn"})
@@ -2785,8 +2785,11 @@ func _spare_send(dev: String) -> void:
 func _spare_reach() -> int:
 	if Bonus.rules(ch) == "2014":
 		return 5
-	var lv := Rewards.level_of(ch)
-	return 120 if lv >= 17 else (60 if lv >= 11 else (30 if lv >= 5 else 15))
+	var ft := ClassPlay.spare_ft(Rewards.level_of(ch))
+	for sp in U.ag(ch, "spells"):  # a druid 15's cantrips reach 300 ft more
+		if sp is Dictionary and str(sp.get("name", "")) == "Spare the Dying":
+			return ft + ClassPlay.far(ch, sp)
+	return ft
 
 # Before the cantrip is cast (ui/sheet.gd _cast): why it would do nothing in this fight (nobody's
 # down, or nobody who is within its reach), "" when someone can be picked, or out of a fight.

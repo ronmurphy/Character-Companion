@@ -59,9 +59,11 @@ static func spell_reach(sp: Dictionary) -> int:
 	var c: Dictionary = sp.get("computed", {}) if sp.get("computed") is Dictionary else {}
 	var r = c.get("range")
 	var origin := str(r.get("origin", "")) if r is Dictionary else ""
-	if origin == "Self" or sp.get("healing") != null:
+	if origin == "Self" or sp.get("healing") != null or str(sp.get("name", "")) == "Light":  # (2014 Light's save is a foe's whose thing you touch)
 		return -1
-	if sp.get("attack") == null and c.get("damage") == null and sp.get("save") == null and not str(sp.get("description", "")).contains("saving throw"):
+	# (A save it makes, in words only; not one it helps with: Resistance, Bless, Haste.)
+	if sp.get("attack") == null and c.get("damage") == null and sp.get("save") == null \
+			and RegEx.create_from_string("(?i)\\b(?:makes?|succeeds? on) an? (?:[\\w-]+ ){0,3}saving throw").search(str(sp.get("description", ""))) == null:
 		return -1  # nothing aimed at anyone (Mage Armor, Light, Detect Magic)
 	if origin == "Touch":
 		return 5
@@ -227,6 +229,14 @@ static func _lies(net, id: String) -> bool:
 				if (str(c.get("n", "")) if c is Dictionary else str(c)) in ["Prone", "Unconscious"]:
 					return true
 	return false
+
+# Whether a foe I can see is within 5 ft of this one (2014's Acid Splash, its second creature).
+static func foe_beside(tree: SceneTree, id: String) -> bool:
+	var f := table_toks(tree)
+	var tg: Array = f.toks.filter(func(tk): return tk is Dictionary and str(tk.get("id", "")) == id)
+	var hides := hides_of(f)
+	return tg.size() > 0 and f.net != null and f.toks.any(func(tk): return tk is Dictionary and str(tk.get("id", "")) != id and _monster(tk) and not (tk.has("hp") and int(tk.hp) <= 0) \
+		and gap(tg[0], tk) * maxi(1, int(f.net.grid_feet())) <= 5 and not _veiled(f, tk) and not (hides.is_valid() and hides.call(str(tk.get("id", "")))))
 
 # Whether my token reaches the token with this id; true when either isn't on the map, so a missing
 # token never holds an attack back.

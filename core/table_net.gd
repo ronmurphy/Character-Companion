@@ -480,6 +480,10 @@ func _heal_tok_in(g: Dictionary) -> void:
 	if n > 0 and int(g.get("most", 0)) > n and in_fight() and not Fight._cond_of(Fight.entry(fight, str(g.get("tok", ""))), "Beacon of Hope").is_empty():
 		n = clampi(int(g.most), n, 999)
 		log_put({"id": str(g.get("id", "")), "k": "heal", "n": n, "text": "Beacon of Hope: the most it can give"})
+	var cold: Array = Fight.mast_by(Fight.entry(fight, str(g.get("tok", ""))), "NoHeal") if n > 0 and in_fight() else []
+	if cold.size():
+		n = 0
+		log_put({"id": str(g.get("id", "")), "k": "heal", "n": 0, "text": "%s's Chill Touch: it can't regain hit points" % " and ".join(cold)})
 	var r := hurt_token(str(g.get("tok", "")), -n, "%s's %s" % [str(g.get("from", "")), str(g.get("what", ""))], "", str(g.get("id", "")))
 	if r.is_empty():
 		return
@@ -2033,6 +2037,10 @@ func _held_back(now: String) -> void:
 func _conc_watch() -> void:
 	if ch.is_empty() or is_dm_profile(ch):
 		return
+	var IP = load("res://core/item_play.gd")
+	for u in IP.used_from:  # a friend's Guidance, used up here
+		_route(u[0], {"t": "buff_used", "spell": u[1]})
+	IP.used_from = []
 	var now := str(load("res://core/play.gd").concentration(ch))
 	if _buff_sent.is_empty():
 		_held_back(now)
@@ -2485,6 +2493,15 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			# Another player's Healing Light, potion or Bardic Inspiration (send_heal).
 			if m.get("g") is Dictionary:
 				_heal_in(m.g)
+		"buff_used":
+			# The one I cast it on used it up (2014's Guidance, Resistance): "the spell then ends".
+			var sp_u := str(m.get("spell", "")).substr(0, 60)
+			if _buff_sent.get(sp_u) is Dictionary and _buff_sent[sp_u].has(from) and load("res://core/play.gd").concentration(ch) == sp_u:
+				load("res://core/play.gd").end_concentration(ch)
+				_saved()
+				if is_inside_tree():
+					_tell_sheets(0)
+				say("buff", "Your %s was used, so it's over." % sp_u, 6.0)
 		"buff_tok":
 			# The DM: a player's Beacon of Hope on a creature (send_buff_token).
 			if is_dm() and m.get("b") is Dictionary:
@@ -2811,15 +2828,20 @@ func take_hit(h: Dictionary) -> void:
 		note = "Brooch of Shielding: no damage from Magic Missile"
 	# Immunity, a cut by a roll (2024's Ring of Warmth), resistance (2014's Armor of Invulnerability
 	# against a hit that isn't magic), vulnerability: core/play.gd after_defenses, as the HP pad has it.
-	var ad: Array = Play.after_defenses(ch, dmg, ty, h.get("magic", false) == true)
+	var less: int = Play.resisted(ch, dmg, ty, self) if not only else 0
+	var ad: Array = Play.after_defenses(ch, dmg - less, ty, h.get("magic", false) == true)
 	dmg = int(ad[0])
 	if str(ad[1]) != "" and note == "":
 		note = str(ad[1])
 	for pt in ([[dmg2, ty2]] if dmg2 > 0 else []) + parts.filter(func(p): return int(p.n) > 0).map(func(p): return [int(p.n), str(p.type).capitalize()]):
-		var ad2: Array = Play.after_defenses(ch, int(pt[0]), str(pt[1]), h.get("magic", false) == true)
+		var less2: int = Play.resisted(ch, int(pt[0]), str(pt[1]), self) if not only else 0
+		less += less2
+		var ad2: Array = Play.after_defenses(ch, int(pt[0]) - less2, str(pt[1]), h.get("magic", false) == true)
 		dmg += int(ad2[0])
 		if str(ad2[1]) != "":
 			note = (note + "; " if note != "" else "") + str(ad2[1])
+	if less > 0:
+		note = "Resistance: %d less" % less + ("; " + note if note != "" else "")
 	var ds0: Dictionary = Play.death_saves(ch)
 	if only:
 		dmg = 0

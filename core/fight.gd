@@ -39,7 +39,7 @@ static func invisible(tk: Dictionary, n, my_ch: Dictionary) -> bool:
 		var sh: Dictionary = n.sheet_for(owner) if owner != "" else {}
 		return not sh.is_empty() and Play.has_condition(sh, "Invisible")
 	var e: Dictionary = entry(n.fight, str(tk.get("id", "")))
-	return not e.is_empty() and (e.get("conds", []) as Array).any(func(c): return c is Dictionary and str(c.get("n", "")) == "Invisible")
+	return not e.is_empty() and not lit(e) and (e.get("conds", []) as Array).any(func(c): return c is Dictionary and str(c.get("n", "")) == "Invisible")
 
 static func entry(f: Dictionary, id: String) -> Dictionary:
 	for e in f.get("list", []):
@@ -644,7 +644,7 @@ static func back(f: Dictionary, skip: Array = [], dry := false) -> bool:
 # A turn starts: their Help is over, and the Sap and Slow of their hits. over: what wore off with it, as next's expired.
 static func _begins(f: Dictionary, id: String, over := []) -> void:
 	help_end(f, id)
-	_mast_drop(f, func(e, m): return (str(m.get("by", "")) == id and (str(m.get("p", "")) in ["Sap", "Slow", "Hamstring", "Stagger", "Sunder"] or str(m.get("till", "")) == "start")) \
+	_mast_drop(f, func(e, m): return (str(m.get("by", "")) == id and (str(m.get("p", "")) in ["Sap", "Slow", "Hamstring", "Stagger", "Sunder"] and str(m.get("till", "")) == "" or str(m.get("till", "")) == "start")) \
 		or (str(e.get("id", "")) == id and str(m.get("till", "")) == "its"), over)
 
 # A turn ends: 2014's surprise with it, reactions are back.
@@ -929,6 +929,25 @@ static func staggered(e: Dictionary) -> Array:
 static func no_opp(e: Dictionary) -> bool:
 	return ["Stagger", "Addle", "NoReact"].any(func(p): return mast_by(e, p).size() > 0)
 
+# 2024's Starry Wisp: it "can't benefit from the Invisible condition".
+static func lit(e: Dictionary) -> bool:
+	return mast_by(e, "Lit").size() > 0 or mast_by(e, "Outlined").size() > 0
+
+# A mark a cantrip left (core/mastery.gd OF_SPELL), told by the cantrip's name. The other spells' marks name theirs only for
+# the concentration they end with, and have words of their own.
+static func cantrip(m: Dictionary) -> bool:
+	return m.has("spell") and not str(m.get("p", "")) in ["Guiding", "Outlined", "Baned", "Held"]
+
+# Why its next attack has disadvantage: "sapped by Eri", "Eri's Vicious Mockery".
+static func sap_why(e: Dictionary) -> Array:
+	var out := []
+	for m in e.get("mast", []) if e.get("mast") is Array else []:
+		if m is Dictionary and str(m.get("p", "")) == "Sap":
+			var w := "%s's %s" % [str(m.get("name", "?")), str(m.spell)] if m.has("spell") else "sapped by %s" % str(m.get("name", "?"))
+			if not w in out:
+				out.append(w)
+	return out
+
 # What gives my next attack roll on it (me: my entry's id) advantage, once: my own Vex, and anybody's 2024 Stunning
 # Strike it saved against. {why: [...], uses: [{p, by}]}, {} for none. own: how my Vex is told.
 # A spell's marks too, anybody's: Guiding Bolt's one attack, and Faerie Fire's outline, which no attack uses up (sees:
@@ -950,14 +969,19 @@ static func next_adv(e: Dictionary, me: String, own := "Vex, from your last hit 
 	return out if out.why.size() else {}
 
 # "Sapped by Eri", for the turn order and the monster's card, and what it does. "": nothing to say (a Stun's Stunned
-# has a chip of its own).
+# has a chip of its own). A cantrip's goes by its name: "Ray of Frost by Eri".
 static func mast_word(m: Dictionary) -> String:
 	if str(m.get("p", "")) in ["Stun", "Held"]:
 		return ""
+	if cantrip(m):
+		return ("%s by %s" if str(m.get("p", "")) != "Grave" else "%s: worse against %s") % [str(m.spell), str(m.get("name", "?"))]
 	return "%s by %s" % [{"Sap": "Sapped", "Slow": "Slowed", "Vex": "Vexed", "Hamstring": "Hamstrung", "Stagger": "Staggered", "Sunder": "Sundered", "Daze": "Half speed", "Addle": "Addled", "NoReact": "No reactions", "Dazed": "Dazed", "Guiding": "Guiding Bolt", "Oil": "Oiled"}.get(str(m.get("p", "")), str(m.get("p", ""))), str(m.get("name", "?"))]
 
 static func mast_why(m: Dictionary) -> String:
 	var who := str(m.get("name", "?"))
+	if cantrip(m):
+		var w := spell_said(m, who)
+		return "%s. Tap: off" % (w.left(1).to_upper() + w.substr(1))
 	match str(m.get("p", "")):
 		"Sap": return "Disadvantage on its next attack roll, until %s's turn. Tap: off" % who
 		"Slow": return "10 ft less speed until %s's turn. Tap: off" % who
@@ -974,6 +998,12 @@ static func mast_why(m: Dictionary) -> String:
 		"Baned": return "1d4 off each of its attack rolls and saves while %s concentrates. Tap: off" % who
 		"Dazed": return "On its next turn it only moves, or takes an action, or a bonus action. Tap: off"
 	return ""
+
+# What a cantrip left on it does, and till when (core/mastery.gd OF_SPELL).
+static func spell_said(m: Dictionary, who: String) -> String:
+	var what: String = {"Sap": "disadvantage on its next attack", "Slow": "10 ft less speed", "NoReact": "no reactions", "Addle": "no opportunity attacks",
+		"NoHeal": "it can't regain hit points", "Grave": "disadvantage on its attacks against %s" % who, "Lit": "it can't be invisible, and sheds dim light for 10 ft"}.get(str(m.get("p", "")), "")
+	return "%s, until %s" % [what, {"its": "its own turn starts", "own": "its own next turn ends", "end": "%s's next turn ends" % who}.get(str(m.get("till", "")), "%s's next turn starts" % who)]
 
 # Whether a helper's Help is still waiting somewhere in the fight (not used yet, not over).
 static func help_by(f: Dictionary, by: String) -> bool:
