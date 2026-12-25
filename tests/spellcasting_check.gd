@@ -401,7 +401,7 @@ func _heals() -> void:
 # A sheet whose every d20 is a 1.
 class FailSheet extends "res://ui/sheet.gd":
 	func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more := {}) -> Array:
-		return ["d20 (1) = 1", 1, 1, [], ""]
+		return ["d20 (1) = 1", 1, 1, [], "", false]
 
 func _readied() -> void:
 	var net = Net.get_net(self)

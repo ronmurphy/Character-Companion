@@ -693,8 +693,15 @@ says "no damage dice on the sheet for <weapon>", and a flat number (a Blowgun's 
   Whether a turn has a Dodge or a Disengage in it: `Bonus.did`, not the end of the words.
 - **Bardic Inspiration** is held on the ally's sheet (`Play.inspired`: the die, the bard, the bard's
   year; one at a time; 10 minutes in 2014, an hour in 2024, by the clock; a rest ends it). After their
-  next attack, check, save or initiative roll, "+ d8 Inspiration" is asked before the roll goes on
-  (`sheet.gd _inspire_offer`, the DM's save card `save_ask.gd _inspire`, the turn order's initiative).
+  next attack, check, save or initiative roll, "+ d8 Inspiration" is asked before the roll goes on, on
+  the card of the next rule.
+- **What can still help a failed roll** (Indomitable, Stroke of Luck, a monk's point, Tactical Mind, Dark
+  One's Own Luck, Peerless Skill, a bard's die; the owner's pick A of
+  `mockups/shots/app/srd-4-6-options-roll-again.jpg`) is one row on that roll's own card. `core/again.gd`
+  has the rules, `ui/again.gd offer` the card and its dice. Asked by `sheet.gd _again` (checks, saves,
+  attacks, initiative), `save_ask.gd`, `door_card.gd` and `death_saves.gd`; a new kind of roll asks there
+  too. With the DC known, only on a fail it can still turn; unknown or hidden, always, "Did it fail?".
+  A missed attack is asked when the DM's device says "miss" (`sheet.gd _turn_watch`).
 - **Initiative:** 2014 Jack of All Trades adds half proficiency (a 2014 Champion's Remarkable Athlete
   half rounded up instead, on STR, DEX and CON checks too: `engine.gd _half_prof`; 2024's is advantage); 2024 Incapacitated gives
   disadvantage; real dice take the same minus and advantage as the app's roll.

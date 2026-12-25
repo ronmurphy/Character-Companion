@@ -7,6 +7,9 @@ extends SceneTree
 const Play := preload("res://core/play.gd")
 const Again := preload("res://core/again.gd")
 const Rules := preload("res://core/engine.gd")
+const RollPad := preload("res://ui/roll_pad.gd")
+const HitCard := preload("res://ui/hit_card.gd")
+const Themes := preload("res://ui/themes.gd")
 
 var fails := 0
 
@@ -84,6 +87,8 @@ func _run() -> void:
 	await _saves()
 	await _checks()
 	await _others()
+	await _attacks()
+	await _real()
 	print("again: ", "all passed" if fails == 0 else "%d failed" % fails)
 	quit(1 if fails else 0)
 
@@ -122,6 +127,16 @@ func _rules() -> void:
 	Play.set_inspired(f24, 8, "Lyra", "2024")
 	ok("a bard's die and Tactical Mind that only make it together: both offered", _ids(f24, check.merged({"dc": 29})) == ["tactical", "bard"] and _ids(f24, check.merged({"dc": 30})).is_empty(), _ids(f24, check.merged({"dc": 29})))
 	var death := {"kind": "save", "d": 1, "dc": 10, "nat": true}
+	var miss := {"kind": "attack", "d": 6, "missed": true}
+	ok("a missed attack: Stroke of Luck, a hit in 2014 and a 20 in 2024; 2024's Peerless Skill, not 2014's", Again.options(r14, miss).map(func(x): return x.btn) == ["Stroke of Luck: a hit"]
+		and Again.options(r24, miss).map(func(x): return x.btn) == ["Stroke of Luck: a 20"] and _ids(b24, miss) == ["peerless"] and _ids(b14, miss).is_empty())
+	ok("…a 1 on the d20: no die turns it; not known to have missed, or a hit made of it: nothing asked", _ids(b24, miss.merged({"d": 1}, true)).is_empty() and _ids(r14, miss.merged({"d": 1}, true)) == ["stroke"]
+		and _ids(r24, {"kind": "attack", "d": 6}).is_empty() and _ids(r14, miss.merged({"sure": true})).is_empty())
+	var might := {"kind": "save", "d": 2, "bonus": 1, "might": 16}
+	Play.set_inspired(r14, 8, "Lyra", "2014")
+	ok("Indomitable Might's 16: a DC 16 is made, nothing asked; a DC 17 the d8 can't reach from 3, neither; from 9 it can", _ids(r14, might.merged({"dc": 16})).is_empty()
+		and _ids(r14, might.merged({"dc": 17})).is_empty() and _ids(r14, might.merged({"dc": 17, "d": 8}, true)) == ["bard"], [_ids(r14, might.merged({"dc": 17})), _ids(r14, might.merged({"dc": 17, "d": 8}, true))])
+	Play.drop_inspired(r14)
 	ok("a death save's 1: a new roll, not a die added to it", _ids(f24, death) == ["indomitable"], _ids(f24, death))
 
 # ---------- the DM's save card ----------
@@ -199,6 +214,16 @@ func _saves() -> void:
 	tap_text("No, keep it")
 	await _frames()
 	ok("…No, keep it: goes on", h4.get("save_made", false) == true and _used(f, "Indomitable") == 0, h4.get("save_said"))
+	# Indomitable Might makes the save by itself: a bard's die isn't asked about.
+	var bb := _pc("2024", "Barbarian", 18, ["Indomitable Might"])
+	await _table(bb)
+	Play.set_inspired(bb, 8, "Lyra", "2024")
+	var hm := _hit("ag4m", {"save_ab": "str"})
+	net._hit_in(hm)
+	await _frames()
+	_card()._finish({"n": 2, "app": true})
+	await _frames()
+	ok("Indomitable Might's 16 makes a DC 15 on a 2: no question, the bard's die still held", _card() == null and hm.get("save_made", false) == true and not Play.inspired(bb).is_empty(), [hm.get("save_said"), _labels(root)])
 	# Dark One's Own Luck on a save.
 	var w := _pc("2024", "Warlock", 6, ["Dark One's Own Luck"], {"Dark One's Own Luck": [3, 0, "long"]})
 	await _table(w)
@@ -322,5 +347,252 @@ func _others() -> void:
 			break
 	if not asked:
 		ok("a failed death save asked", false, [_labels(root), Play.death_state(d)])
+	sheet.queue_free()
+	await _frames()
+
+# ---------- an attack that missed ----------
+# The player's sheet and the DM's card in one: what the sheet sends is put through the DM's side of it (ui/hit_card.gd).
+const RAPIER := {"name": "Rapier", "kind": "weapon", "ab": "dex", "toHit": 8, "damage": "1d8+3 Piercing", "notes": "Finesse", "range": 5}
+
+func _at_table(ch: Dictionary, ac: int, more := {}) -> Dictionary:
+	ch["maps"] = [{"map": "user://t.jpg", "table": true, "tokens": [{"id": "me1", "name": "Wren", "me": true, "c": 1, "r": 1, "target": "b1"},
+		{"id": "b1", "name": "Sorrel", "art": "bandit", "c": 2, "r": 1, "hp": 200, "hp_max": 200, "ac": ac}.merged(more, true)]}]
+	net.shared_file = "t.jpg"
+	net.combat_log.clear()
+	net._out.clear()
+	HitCard._judged.clear()
+	if root.has_node("HitCards/Box"):
+		for c in root.get_node("HitCards/Box").get_children():
+			c.free()
+	await _table(ch)
+	return ch.maps[0].tokens[1]
+
+func _dm(r: Dictionary) -> Dictionary:
+	net.role = "host"
+	HitCard.player_attack(self, Themes.get_theme("obsidian"), r, net)
+	net.role = "guest"
+	net.combat_changed.emit()
+	await _frames()
+	return net.log_entry(str(r.get("log", "")))
+
+func _rows() -> Array:
+	return root.get_node("HitCards/Box").get_children().map(func(h): return h.get_meta("hits").size())
+
+# An attack as rail_attack sends it, with this d20.
+func _swing(d: int, dmg: int, rolls: Array, more := {}) -> Dictionary:
+	net._out.clear()
+	sheet._send_attack("Rapier", d + 8, false, dmg, "piercing", false, {"rolls": sheet._hit_rolls(["To hit: d20 (%d) + 8 = %d" % [d, d + 8], d + 8, d, [], ""]) + rolls, "critical": false}.merged(more, true))
+	await _frames()
+	return _sent(net, "attack")[-1]
+
+func _attacks() -> void:
+	var dice := [{"t": "damage 1d8 (4) + 3 = 7 piercing"}, {"t": "Sneak Attack: 10d6 (3, 3, 3, 3, 3, 3, 3, 3, 3, 3) = 30 piercing (advantage)"}, {"t": "Hex: 1d6 (5) = 5 necrotic"},
+		{"t": "Colossus Slayer: 1d8 (8) = 8 piercing, if it was hurt before this hit"}]
+	# 2014: the miss is a hit.
+	var r14 := _pc("2014", "Rogue", 20, ["Stroke of Luck"], {"Stroke of Luck": [1, 0, "short"]})
+	var foe: Dictionary = await _at_table(r14, 25)
+	var a: Dictionary = await _swing(9, 37, dice.slice(0, 2))
+	ok("the attack goes with its History line's id; nothing asked before the DM's device says it missed", str(a.get("log", "")) != "" and _label(root, "YOU CAN STILL") == null, a)
+	var e: Dictionary = await _dm(a)
+	var seen := _labels(root)
+	ok("17 against AC 25: \"Rapier: missed\", a hit or keep the miss, and no AC told", e.get("miss", false) and seen.has("Rapier: missed") and seen.has("Stroke of Luck: a hit") and seen.has("Keep the miss") and seen.has("d20 (9) + 8 = 17 · Sorrel"), [e, seen])
+	net._out.clear()
+	tap_text("Stroke of Luck: a hit")
+	await _frames()
+	var b: Dictionary = _sent(net, "attack")[-1]
+	ok("Stroke of Luck, 2014: the same attack once more, sure to hit, not a critical hit; spent", b.log == a.log and b.again and b.sure and not b.crit and int(b.dmg) == 37 and int(b.roll) == 17 and _used(r14, "Stroke of Luck") == 1, b)
+	e = await _dm(b)
+	ok("…the same History line, now a hit for 37, and one row on the DM's card", not e.miss and int(e.taken) == 37 and int(foe.hp) == 163 and net.combat_log.filter(func(x): return x.get("k") == "hit").size() == 1 and _rows() == [1], [e, foe.hp, _rows()])
+	ok("…both say why", str(e.how).contains("17, Stroke of Luck, vs AC 25") and str(e.rolls).contains("the miss is a hit"), e)
+	await _dm(b)
+	ok("sent twice: it hits once", int(foe.hp) == 163, foe.hp)
+	a = await _swing(9, 7, dice.slice(0, 1))
+	e = await _dm(a if a.has("log") else a.merged({"log": "x1"}))
+	ok("none left: nothing asked", not a.has("log") and _label(root, "YOU CAN STILL") == null, a)
+	# 2024: a 20, a critical hit: only its dice once more.
+	var r24 := _pc("2024", "Rogue", 20, ["Stroke of Luck"], {"Stroke of Luck": [1, 0, "short"]})
+	foe = await _at_table(r24, 25)
+	a = await _swing(9, 42, dice, {"parts": [{"n": 5, "type": "necrotic"}]})
+	await _dm(a)
+	net._out.clear()
+	tap_text("Stroke of Luck: a 20")
+	await _frames()
+	b = _sent(net, "attack")[-1]
+	var again: Array = (b.rolls as Array).map(func(x): return str(x.t)).filter(func(x): return x.begins_with("Critical, its dice again: "))
+	var sum := 0
+	for x in again:
+		sum += int(x.get_slice(" = ", 1).get_slice(" ", 0))
+	ok("Stroke of Luck, 2024: a 28, a critical hit; the dice once more, not the 3 nor an \"if\"", b.crit and int(b.roll) == 28 and again.size() == 3 and again[0].begins_with("Critical, its dice again: 1d8 (") and not again[0].contains(" + ")
+		and again[1].contains("10d6 (") and int(b.dmg) == 42 + sum, b)
+	ok("…each type its own", int(b.parts[0].n) == 5 + int(again[2].get_slice(" = ", 1).get_slice(" ", 0)), [b.parts, again])
+	e = await _dm(b)
+	ok("…it hits on that line", not e.miss and int(e.taken) == int(b.dmg) and int(foe.hp) == 200 - int(b.dmg), [e, foe.hp])
+	# A critical hit already if it hits (a creature that can't move): its dice were doubled.
+	r24.resources[0].used = 0
+	a = await _swing(9, 7, dice.slice(0, 1), {"critical": true})
+	await _dm(a)
+	net._out.clear()
+	tap_text("Stroke of Luck: a 20")
+	await _frames()
+	b = _sent(net, "attack")[-1]
+	ok("dice doubled already: not again", b.crit and int(b.dmg) == 7, b)
+	await _dm(b)
+	# Kept; a hit; the DM calling it a hit with the question up.
+	r24.resources[0].used = 0
+	a = await _swing(9, 7, dice.slice(0, 1))
+	await _dm(a)
+	net._out.clear()
+	tap_text("Keep the miss")
+	await _frames()
+	ok("Keep the miss: nothing sent, nothing spent", _sent(net, "attack").is_empty() and _used(r24, "Stroke of Luck") == 0 and sheet._asks.is_empty(), [_sent(net, "attack"), sheet._asks])
+	a = await _swing(18, 7, dice.slice(0, 1))
+	await _dm(a)
+	ok("a hit: nothing asked", _label(root, "YOU CAN STILL") == null)
+	a = await _swing(9, 7, dice.slice(0, 1))
+	await _dm(a)
+	var up := _label(root, "YOU CAN STILL") != null
+	net._log_merge({"id": a.log, "miss": false})
+	net.combat_changed.emit()
+	await _frames()
+	ok("the DM calls it a hit meanwhile: the question goes, nothing spent", up and _label(root, "YOU CAN STILL") == null and _used(r24, "Stroke of Luck") == 0 and sheet._asks.is_empty(), [up, _labels(root)])
+	e = await _dm(a.merged({"again": true, "crit": true}))
+	ok("…and once more from the player then: not taken", not e.has("again"), e)
+	# The sheet made anew (a phone turned) with the question up.
+	a = await _swing(9, 7, dice.slice(0, 1))
+	await _dm(a)
+	var was := sheet
+	sheet = load("res://ui/sheet.gd").new().setup(r24)
+	root.add_child(sheet)
+	was.queue_free()
+	await _frames(8)
+	ok("a phone turned with it open: asked again on the new sheet", _label(root, "Stroke of Luck: a 20") != null and sheet._asks.size() == 1, [_labels(root), sheet._asks.size()])
+	tap_text("Keep the miss")
+	await _frames()
+	# A natural 1, known here to miss.
+	var got := []
+	var roll := func(): got.append(await sheet._hit_roll(8, "Rapier", RAPIER))
+	for i in 200:
+		seed(i)
+		got.clear()
+		roll.call()
+		await _frames(2)
+		if _label(root, "Stroke of Luck: a 20") != null:
+			break
+	var one := _labels(root).has("Rapier: missed")
+	tap_text("Stroke of Luck: a 20")
+	await _frames()
+	ok("a natural 1 is asked at once: a 20 in 2024", one and got.size() == 1 and int(got[0][2]) == 20 and int(got[0][1]) == 28 and _used(r24, "Stroke of Luck") == 1, got)
+	r14.resources[0].used = 0
+	await _at_table(r14, 25)
+	for i in 200:
+		seed(i)
+		got.clear()
+		roll.call()
+		await _frames(2)
+		if tap_text("Stroke of Luck: a hit"):
+			break
+	await _frames()
+	ok("…2014: a hit whatever its total, not read as a 1, nor a critical hit", got.size() == 1 and int(got[0][2]) == 2 and int(got[0][1]) == 9 and got[0][5] == true, got)
+	net._out.clear()
+	sheet._send_attack("Rapier", 9, false, 7, "piercing", false, {"rolls": sheet._hit_rolls(got[0]) + dice.slice(0, 1)})
+	await _frames()
+	b = _sent(net, "attack")[-1]
+	ok("…sent as sure to hit", b.get("sure", false) and not b.has("log"), b)
+	# Peerless Skill: the DM's device says whether the die made it.
+	var bard := _pc("2024", "Bard", 14, ["Peerless Skill"], {"Bardic Inspiration": [3, 0, "short"]})
+	foe = await _at_table(bard, 18)
+	a = await _swing(9, 7, dice.slice(0, 1))
+	await _dm(a)
+	net._out.clear()
+	tap_text("Peerless Skill: + 1d10")
+	await _frames()
+	b = _sent(net, "attack")[-1]
+	ok("Peerless Skill: its d10 on the 17, sent again, not spent yet", int(b.roll) > 17 and int(b.roll) <= 27 and b.again and _used(bard, "Bardic Inspiration") == 0 and _label(root, "DID IT MAKE IT?") == null, b)
+	e = await _dm(b)
+	ok("…18 or more hits AC 18: one Bardic Inspiration spent", not e.miss and int(foe.hp) == 193 and _used(bard, "Bardic Inspiration") == 1, [e, bard.resources])
+	foe = await _at_table(bard, 30)
+	a = await _swing(9, 7, dice.slice(0, 1))
+	await _dm(a)
+	net._out.clear()
+	tap_text("Peerless Skill: + 1d10")
+	await _frames()
+	e = await _dm(_sent(net, "attack")[-1])
+	ok("…still a miss against AC 30: none spent, and it says so", e.miss and int(foe.hp) == 200 and _used(bard, "Bardic Inspiration") == 1 and _labels(root).any(func(l): return l.contains("it still misses")) and _label(root, "YOU CAN STILL") == null, [e, _labels(root)])
+	# Graze's damage on the miss is given back; the DM's cover stays.
+	r14.resources[0].used = 0
+	foe = await _at_table(r14, 25)
+	a = await _swing(9, 7, dice.slice(0, 1), {"mastery": {"p": "Graze", "mod": 3, "dc": 13}})
+	await _dm(a)
+	var grazed := int(foe.hp)
+	var holder: Node = root.get_node("HitCards/Box").get_child(-1)
+	net.role = "host"
+	HitCard._dm_cover(self, Themes.get_theme("obsidian"), net, holder.get_meta("s"), holder, 2)
+	net.role = "guest"
+	net._out.clear()
+	tap_text("Stroke of Luck: a hit")
+	await _frames()
+	e = await _dm(_sent(net, "attack")[-1])
+	ok("a miss that grazed for 3, turned: 7 in all, the DM's cover kept", grazed == 197 and int(foe.hp) == 193 and str(e.how).contains("AC 27"), [grazed, foe.hp, e])
+
+# ---------- the player's own dice ----------
+func _pad() -> Node:
+	for n in root.get_children():
+		if n.get_script() == RollPad and not n.is_queued_for_deletion():
+			return n
+	return null
+
+func _type(n: int) -> bool:
+	var p := _pad()
+	if p == null:
+		return false
+	p._finish({"n": n, "total": n + p.bonus})
+	await _frames()
+	return true
+
+func _real() -> void:
+	RollPad.set_real_dice(true)
+	var f := _pc("2024", "Fighter", 9, ["Indomitable", "Tactical Mind"], {"Indomitable": [1, 0, "long"], "Second Wind": [3, 0, "short"]})
+	await _table(f)
+	var got := []
+	var save := func(): got.append(await sheet._d20("save", "wis", 1, "WIS save", "", {"dc": 15}))
+	save.call()
+	await _frames()
+	await _type(6)
+	tap_text("Indomitable: roll again, +9")
+	await _frames()
+	var asked := _pad() != null and got.is_empty()
+	await _type(8)
+	ok("real dice: Indomitable asks what the new d20 showed, and it counts, + 9", asked and got.size() == 1 and int(got[0][1]) == 18 and int(got[0][2]) == 8 and _used(f, "Indomitable") == 1, got)
+	f.resources[0].used = 0
+	got.clear()
+	save.call()
+	await _frames()
+	await _type(6)
+	tap_text("Indomitable: roll again, +9")
+	await _frames()
+	_pad()._finish({"cancel": true})
+	await _frames()
+	ok("…its pad closed: not used, the 7 stays", got.size() == 1 and int(got[0][1]) == 7 and _used(f, "Indomitable") == 0, [got, f.resources])
+	got.clear()
+	var check := func(): got.append(await sheet._d20("check", "str", 7, "Athletics check", "", {"dc": 15}))
+	check.call()
+	await _frames()
+	await _type(4)
+	tap_text("Tactical Mind: + 1d10")
+	await _frames()
+	await _type(5)
+	ok("…Tactical Mind's d10, typed: 16 makes DC 15, one spent", got.size() == 1 and int(got[0][1]) == 16 and _used(f, "Second Wind") == 1, [got, f.resources])
+	var r := _pc("2024", "Rogue", 20, ["Stroke of Luck"], {"Stroke of Luck": [1, 0, "short"]})
+	await _at_table(r, 25)
+	var a: Dictionary = await _swing(9, 7, [{"t": "damage 1d8 (yours: 4) + 3 = 7 piercing"}])
+	await _dm(a)
+	net._out.clear()
+	tap_text("Stroke of Luck: a 20")
+	await _frames()
+	asked = _pad() != null and _sent(net, "attack").is_empty()
+	await _type(6)
+	var sent: Array = _sent(net, "attack")
+	ok("…a missed attack made a critical hit: its d8 once more is asked, 7 + 6", asked and sent.size() == 1 and int(sent[0].dmg) == 13 and sent[0].crit, sent)
+	RollPad.set_real_dice(false)
 	sheet.queue_free()
 	await _frames()

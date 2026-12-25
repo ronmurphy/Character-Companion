@@ -37,6 +37,9 @@ static func offer(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary,
 			owed.append(o)
 		else:
 			Again.spend(ch, o)
+		if owed.size() and q.get("missed", false):
+			q["owed"] = owed  # the DM's device says whether it made it, and only then it's spent (ui/sheet.gd _turn_verdict)
+			return
 		if owed.size() and int(q.get("dc", 0)) <= 0:
 			q["still"] = false
 			if await _ask(tree, func(pick: Callable): return made_card(t, q, owed, pick), up, down) == 1:
@@ -107,10 +110,11 @@ static func card(t: Dictionary, q: Dictionary, opts: Array, pick: Callable) -> C
 	var v := K.VB(8)
 	v.name = "AgainCard"
 	v.set_meta("t", t)
-	var known: bool = dc > 0 or q.get("still", false)  # that it failed
+	var missed: bool = q.get("missed", false)
+	var known: bool = dc > 0 or missed or q.get("still", false)  # that it failed
 	var failed: bool = opts.any(func(o): return o.failed)
-	v.add_child(_head(t, "%s: %s" % [str(q.title), "failed" if dc > 0 else str(n)], ("DC %d" % dc) if dc > 0 else ("DC hidden" if q.get("hidden", false) else "")))
-	v.add_child(K.L(Again.said(q) + (" = %d" % n if dc > 0 else "") + (" · " + str(q.what) if str(q.get("what", "")) != "" else ""), t.fb, 17, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	v.add_child(_head(t, "%s: %s" % [str(q.title), "failed" if dc > 0 else ("missed" if missed else str(n))], ("DC %d" % dc) if dc > 0 else ("DC hidden" if q.get("hidden", false) else "")))
+	v.add_child(K.L(Again.said(q) + (" = %d" % n if dc > 0 or missed else "") + (" · " + str(q.what) if str(q.get("what", "")) != "" else ""), t.fb, 17, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	v.add_child(K.L("YOU CAN STILL" if known else ("DID IT FAIL?" if failed else "YOU CAN ADD"), t.fb, 12, t.text2))
 	var row := _flow()
 	for i in opts.size():
@@ -119,7 +123,7 @@ static func card(t: Dictionary, q: Dictionary, opts: Array, pick: Callable) -> C
 		row.add_child(b)
 	v.add_child(row)
 	v.add_child(K.L(" ".join(opts.map(func(o): return str(o.note))), t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	var keep := _btn(t, "Keep the %d" % n if known or not failed else "No, keep it", "keep", pick.bind(-1))
+	var keep := _btn(t, "Keep the miss" if missed else ("Keep the %d" % n if known or not failed else "No, keep it"), "keep", pick.bind(-1))
 	keep.name = "AgainKeep"
 	var kr := _flow()
 	kr.add_child(keep)
@@ -173,6 +177,10 @@ static func _take(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary,
 			q.d = 20
 			q["dice"] = [20]
 			q.notes.append("%s: the %d counts as a 20" % [o.name, was])
+			return true
+		"hit":
+			q["sure"] = true
+			q.notes.append("%s: the miss is a hit" % o.name)
 			return true
 		"add":
 			var die := int(o.die)

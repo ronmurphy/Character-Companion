@@ -545,8 +545,19 @@ static func turn_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> v
 	for x in all:
 		player_attack(tree, t, x, net)
 
+# The players' attacks that may come once more (r.log: ui/sheet.gd _turn_watch), each as its card has it: {log id: s}.
+static var _judged := {}
+
 static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, d20b := 0) -> void:
 	if net == null:
+		return
+	# A miss its player turned (Stroke of Luck, 2024's Peerless Skill): the same attack again, on the same line, while
+	# the DM's call is still a miss.
+	var log_id := str(r.get("log", "")).left(16) if r.has("roll") else ""
+	var line: Dictionary = net.log_entry(log_id) if log_id != "" else {}
+	var again: bool = r.get("again", false) == true
+	var old: Dictionary = _judged.get(log_id, {}) if again else {}
+	if again and (line.is_empty() or not line.get("miss", false) or str(line.get("by_dev", "")) != str(r.get("dev", ""))):
 		return
 	if r.get("turning") is Dictionary:
 		turn_attack(tree, t, r, net)
@@ -593,8 +604,18 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		types.append(typ2)
 	var s := {"who": str(r.get("who", "A player")), "to": str(tk.get("name", r.get("to", "it"))), "art": str(tk.get("art", "")),
 		"what": str(r.get("attack", "")), "type": " and ".join(types), "id": id, "why": "%s (%s)" % [str(r.get("attack", "")), str(r.get("who", ""))],
-		"missing": tk.is_empty(), "applied": 0, "kind": "plain", "how": "", "log_id": TableNet.new_id(), "dev": str(r.get("dev", "")),
+		"missing": tk.is_empty(), "applied": 0, "kind": "plain", "how": "", "log_id": log_id if log_id != "" and (again or line.is_empty()) else TableNet.new_id(), "dev": str(r.get("dev", "")),
 		"critical": r.get("crit", false) == true or r.get("critical", false) == true}  # critical: by a wider range, or on a paralyzed one, if it hits
+	if again:
+		s["again"] = true
+		s["logged"] = true
+	for k in ["was", "lost"]:  # what its miss did (Graze, half a cantrip) is this call's to give back
+		if old.has(k):
+			s[k] = old[k]
+	if log_id != "" and s.log_id == log_id:
+		_judged[log_id] = s
+		if _judged.size() > 20:
+			_judged.erase(_judged.keys()[0])
 	var full: Array = _defended(st, n, typ, n2, typ2, parts)
 	s["note"] = full[1]
 	s["absorbs"] = M.absorbs(st, str(s.type))
@@ -636,16 +657,24 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		# 2024's Sundering Blow: the next attack roll on it by another creature than the one who did it: +5.
 		var by_id := _from_id(net, r)
 		var broke: Array = (Fight.entry(net.fight, id).get("mast", []) as Array).filter(func(m): return str(m.get("p", "")) == "Sunder" and str(m.get("by", "")) != by_id) if net.in_fight() and Fight.entry(net.fight, id).get("mast") is Array else []
+		if not old.is_empty():
+			broke = [old.sunder] if old.has("sunder") else []  # its +5 was this roll's
 		if broke.size():
+			s["sunder"] = broke[0]
 			r = r.duplicate()
 			r["roll"] = int(r.roll) + Mastery.SUNDER
 			s.rolls.append(CombatLog.roll("%s's Sundering Blow" % str(broke[0].get("name", "?")), "+5 to hit"))
+		if broke.size() and not old.has("sunder"):
 			if str(net.role) == "guest":  # here at once too: Scorching Ray's next ray comes before the host's copy does
 				Fight.mast_use(net.fight, id, "Sunder", str(broke[0].by))
 			net.fight_op({"op": "mastery_used", "id": id, "p": "Sunder", "by": str(broke[0].by)})
 		if ac > 0:
-			s["cov"] = {"n": 0, "auto": _auto_cover(tree, net, r, id), "ac": ac, "roll": int(r.roll), "crit": r.get("crit", false) == true}
-			lands = _cover_put(s, int(s.cov.auto.get("n", 0)))
+			s["cov"] = {"n": 0, "auto": _auto_cover(tree, net, r, id), "ac": ac, "roll": int(r.roll), "crit": r.get("crit", false) == true, "sure": r.get("sure", false) == true}
+			var cov0: Dictionary = old.get("cov", {})  # the cover it had, the DM's own call on it too
+			if not cov0.is_empty():
+				s.cov.auto = cov0.auto
+				s.cov["dm"] = cov0.get("dm", false)
+			lands = _cover_put(s, int(cov0.get("n", s.cov.auto.get("n", 0))))
 		else:
 			s.how = "rolled %d" % int(r.roll)
 			s["short"] = s.how
@@ -738,7 +767,12 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		holder.set_meta("hits", [])
 		holder.visible = not TableNet.is_tester(str(s.dev))  # a play test's strip says it: the map stays in sight
 		box.add_child(holder)
-	holder.get_meta("hits").append(s)
+	var hits: Array = holder.get_meta("hits")
+	var at := hits.find_custom(func(x): return is_same(x, old)) if not old.is_empty() else -1
+	if at >= 0:
+		hits[at] = s
+	else:
+		hits.append(s)
 	holder.set_meta("s", s)
 	_dm_apply(tree, t, net, s, holder, first)
 
@@ -763,9 +797,10 @@ static func _cover_put(s: Dictionary, n: int) -> bool:
 	var lands := true
 	if c.has("roll"):
 		var ac := int(c.ac) + n
-		lands = c.crit or int(c.roll) >= ac
-		c["head"] = "%d%s vs AC %d%s" % [int(c.roll), " (natural 20)" if c.crit else "", ac, with]
-		s["short"] = "%d%s vs AC %d%s" % [int(c.roll), " (20)" if c.crit else "", ac, with]
+		var sure: bool = c.get("sure", false) and not c.crit  # 2014's Stroke of Luck: the miss is a hit
+		lands = c.crit or sure or int(c.roll) >= ac
+		c["head"] = "%d%s vs AC %d%s" % [int(c.roll), " (natural 20)" if c.crit else (", Stroke of Luck," if sure else ""), ac, with]
+		s["short"] = "%d%s vs AC %d%s" % [int(c.roll), " (20)" if c.crit else (" (Luck)" if sure else ""), ac, with]
 		CombatLog.set_vs(s.rolls, "to hit", "AC %d%s" % [ac, with])
 	else:
 		var b := int(c.b)
@@ -1255,6 +1290,8 @@ static func _dm_log(net, s: Dictionary) -> void:
 			e["rolls"] = s.rolls
 		if not s.missing and not (s.has("sheet_hp") and int(s.hp_max) <= 0):  # (a player whose sheet isn't here: not "down")
 			e.merge({"hp": int(s.hp), "hp_max": int(s.hp_max), "down": int(s.hp) <= 0})
+		if s.has("again"):
+			e["again"] = true  # its player waits to hear (ui/sheet.gd _turn_verdict)
 		if not s.has("logged"):
 			e["at"] = Time.get_unix_time_from_system()
 	s["logged"] = true

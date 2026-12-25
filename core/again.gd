@@ -16,7 +16,8 @@ extends RefCounted
 # A roll (q): {kind "save", "check", "init" or "attack"; d, the d20 that counts; bonus and minus; plus [[n, name]…],
 # what else is in it; might, the least its total can be (Indomitable Might); dc, 0 when the app doesn't know it or
 # mustn't tell; missed: an attack the DM's device called a miss; nat: a 1 fails whatever is added (a death save);
-# contest: against another's roll; used [ids], what went on it already}.
+# contest: against another's roll; used [ids], what went on it already; sure: a miss made a hit; was: the roll's words
+# as they were said (a missed attack's, from its message)}.
 
 const U := preload("res://core/util.gd")
 const Play := preload("res://core/play.gd")
@@ -33,6 +34,8 @@ static func total(q: Dictionary) -> int:
 static func said(q: Dictionary) -> String:
 	var b := int(q.get("bonus", 0))
 	var dice: Array = q.get("dice", [])
+	if q.has("was"):
+		return str(q.was) + "".join(q.get("plus", []).map(func(p): return " + %d %s" % [int(p[0]), str(p[1])]))
 	var s := "%s (%s) %s %d" % ["your d20" if q.get("real", false) else "d20", str(int(q.d)) if dice.size() < 2 else "%d, %d" % [int(dice[0]), int(dice[1])], "+" if b >= 0 else "−", absi(b)]
 	if int(q.get("minus", 0)) > 0:
 		s += " − %d %s" % [int(q.minus), str(q.get("minus_why", "exhaustion"))]
@@ -91,7 +94,7 @@ static func has(ch: Dictionary, kind: String) -> Array:
 		if not luck.is_empty():
 			var hit: bool = kind == "attack" and not y24
 			out.append({"id": "stroke", "name": "Stroke of Luck", "how": "hit" if hit else "twenty", "key": str(luck.key), "failed": true,
-				"btn": "Stroke of Luck: " + ("a hit" if hit else "a 20"), "note": "Stroke of Luck: %s. Once until a short or long rest." % ("the miss is a hit" if hit else "the d20 counts as a 20")})
+				"btn": "Stroke of Luck: " + ("a hit" if hit else "a 20"), "note": "Stroke of Luck: %s. Once until a short or long rest." % ("the miss is a hit" if hit else ("the d20 counts as a 20, a critical hit" if kind == "attack" else "the d20 counts as a 20"))})
 	if kind == "check" and Effects.has_feature(ch, "Tactical Mind"):
 		var sw := _counter(ch, "Second Wind")
 		if not sw.is_empty():
@@ -121,7 +124,7 @@ static func options(ch: Dictionary, q: Dictionary) -> Array:
 	var kind := str(q.get("kind", ""))
 	var d := int(q.d)
 	var used: Array = q.get("used", [])
-	if str(q.get("fail", "")) != "":  # fails on its own (Paralyzed: a STR or DEX save): nothing helps
+	if str(q.get("fail", "")) != "" or q.get("sure", false):  # fails on its own (Paralyzed: a STR or DEX save): nothing helps
 		return []
 	var out := has(ch, kind).filter(func(o): return not o.id in used)
 	if q.get("contest", false):  # against another's roll, not made yet: whether it failed isn't known
@@ -141,10 +144,8 @@ static func options(ch: Dictionary, q: Dictionary) -> Array:
 	var ones: bool = q.get("nat", false) and d == 1
 	if now >= dc and not ones:
 		return []
-	var most := now
-	for o in out:
-		if o.how == "add":
-			most += int(o.die)
+	var dice := out.filter(func(o): return o.how == "add").map(func(o): return [int(o.die), ""])
+	var most := total(q.merged({"plus": (q.get("plus", []) as Array) + dice}, true))  # (they go on the roll, not on Indomitable Might's least)
 	var top := total(q.merged({"d": 20}, true))  # the best a new d20 can give
 	return out.filter(func(o): return most >= dc if o.how == "add" else top + int(o.get("plus", 0)) >= dc)
 

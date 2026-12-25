@@ -64,7 +64,7 @@ made from the books by `tools/srd_classes.py`.
 | Lore, three skills | p. 13 | p. 35 | `core/maker.gd asks` | build_plan | right |
 | Lore, Cutting Words: a reaction, the die off an attack, check or damage roll | p. 13 | p. 35 | The words only: count the use and tell the DM | | **missing** |
 | Lore, Additional Magical Secrets / Magical Discoveries at 6 | p. 13 | p. 35 | `core/spell_list.gd` | spell_add | right |
-| Lore, Peerless Skill: the die on your own check (2024: an attack too, kept on a failure) | p. 14 | p. 35 | `core/again.gd`, on the roll's card; 2024's attack not yet | again | **partly** |
+| Lore, Peerless Skill: the die on your own check (2024: an attack too, kept on a failure) | p. 14 | p. 35 | `core/again.gd`, on the roll's card; 2024's missed attack once the DM's device says it missed | again | **fixed** |
 
 ## Cleric
 

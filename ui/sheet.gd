@@ -2340,7 +2340,7 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 	_vex_spent(fx.get("vex", {}))
 	if unasked:
 		(r[3] as Array).append(["Reckless Attack: off this turn (not kept on the turn bar)", t.text2])
-	return ["To hit: " + r[0], r[1], r[2], r[3], r[4]]
+	return ["To hit: " + r[0], r[1], r[2], r[3], r[4], r[5]]
 
 # Allies' Help on my next check, {bys, name, id, kind} or {}: in a fight, on my entry; out of one, on
 # my character (core/help_out.gd); a skill's
@@ -2590,7 +2590,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	# The roll and all that's in it (core/again.gd's words for one).
 	var q := {"kind": kind, "ab": ab, "title": title if title != "" else kind.capitalize(), "d": d, "dice": r.dice, "mode": str(r.mode), "bonus": bonus,
 		"minus": int(r.minus), "minus_why": str(r.get("minus_why", "exhaustion")), "plus": [], "real": r.get("real", false) == true, "fail": str(r.fail),
-		"might": ClassPlay.might(ch, kind, ab), "dc": int(more.get("dc", 0)), "contest": more.get("contest", false) == true, "logs": more.get("logs", false) == true}
+		"might": ClassPlay.might(ch, kind, ab), "dc": int(more.get("dc", 0)), "contest": more.get("contest", false) == true, "logs": more.get("logs", false) == true, "missed": kind == "attack" and d == 1}  # (a 1 misses whatever its total)
 	# Bless from a Potion of Heroism (core/item_play.gd): a d4 on attack rolls and saving throws.
 	var blessed := ItemPlay.bless(ch) if kind in ["attack", "save"] else ""
 	if blessed != "":
@@ -2629,7 +2629,8 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 			Sfx.natural_later(get_tree(), d)
 		else:
 			Sfx.natural(get_tree(), d)
-	return [txt, total, d, pre, str(r.mode)]
+	# Stroke of Luck, 2014: a 1 it made a hit doesn't miss, and isn't a critical one either: a 2 to whoever asks.
+	return [txt, total, 2 if q.get("sure", false) and d == 1 else d, pre, str(r.mode), q.get("sure", false) == true]
 
 # What can still help this roll (core/again.gd; ui/again.gd has the card and its dice), asked before it goes on. With
 # no DC known the player says whether it failed: the roll is in History first (q.logs), so the DM can answer. Not
@@ -2895,8 +2896,9 @@ static func hit_goes_with(lh: Dictionary, attack: String, now_ms: int, turn_key:
 
 # The roll log (ui/combat_log.gd roll_lines): a to-hit's lines for History, what came before it
 # (advantage: both d20s and why) and the roll itself. The DM's device adds "vs AC 15".
+# (d, the d20 that counts, and sure, a miss made a hit, go no further than this device: _turn_watch, _send_attack.)
 static func _hit_rolls(h: Array) -> Array:
-	return _said_rolls(h[3]) + [CombatLog.roll("to hit", str(h[0]))]
+	return _said_rolls(h[3]) + [CombatLog.roll("to hit", str(h[0])).merged({"d": int(h[2]), "sure": h.size() > 5 and h[5] == true})]
 
 # A natural 1 never reaches the DM (a miss the player's own dice settle): its History line from here,
 # "Scimitar (Sela) → Goblin 1 · missed", with the d20.
@@ -2988,6 +2990,8 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 	var nc := _no_cover(what, save)
 	if nc > 0:
 		r["no_cover"] = nc
+	if roll != null and not steed:
+		_turn_watch(net, r)
 	_dice_go()
 	_hand.then(net.send_attack.bind(r))
 
@@ -3560,7 +3564,7 @@ func _drink_heals() -> void:
 # What waits for the DM's device to say a swing hit (Divine Smite, Brutal Strike, a goliath's gift, Cleave, a strike
 # with a type to pick), and the question each asks then, one at a time.
 const OWED := {"_smite_wait": ["_smite_verdict", "_smite_ask"], "_brutal_wait": ["_brutal_verdict", "_brutal_ask"], "_gift_wait": ["_gift_verdict", "_gift_ask"],
-	"_cleave_wait": ["_cleave_verdict", "_cleave_ask"], "_strike_wait": ["_strike_verdict", "_strike_ask"]}
+	"_cleave_wait": ["_cleave_verdict", "_cleave_ask"], "_strike_wait": ["_strike_verdict", "_strike_ask"], "_turn_wait": ["_turn_verdict", "_turn_ask"]}
 var _missed := []  # the swings the DM's device called a miss: [{key, w}], for a minute more
 var _asks := []  # the questions on hits: [{key, w}], the first one up, the others behind it
 
@@ -3631,7 +3635,7 @@ func _owed(attack: String) -> bool:
 
 # Turning a phone or unfolding one makes the sheet anew (main.gd _on_resize): what a hit still waits for or asks,
 # and what's used this turn, goes over to the new one.
-const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_missed", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit"]
+const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_missed", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit"]
 
 func _hear(net, verdict: Callable) -> void:
 	if not net.combat_changed.is_connected(verdict):
@@ -3671,6 +3675,130 @@ func _carried(over: Dictionary) -> void:
 			one["ms"] = Time.get_ticks_msec()
 		_hear(net, Callable(self, OWED[k][0]))
 		call(OWED[k][0])
+
+# ---------- a miss that can still be turned (core/again.gd: Stroke of Luck, 2024's Peerless Skill) ----------
+# Only the DM's device knows an attack missed. The attack goes with the id its History line is to have (r.log), so
+# its miss is known for its own; then the question, and the same attack once more on that line (r.again,
+# ui/hit_card.gd player_attack). A DM's app from before 2026-12-25 writes a line of its own: nothing's asked.
+var _turn_wait := []  # [{name, r (what was sent), d (its d20), tg, ms}], and once Peerless Skill's die is on it: owed
+
+static func _to_hit_in(rolls) -> Dictionary:
+	for x in rolls if rolls is Array else []:
+		if x is Dictionary and x.has("d"):
+			return x
+	return {}
+
+func _turn_watch(net, r: Dictionary) -> void:
+	var th := _to_hit_in(r.get("rolls"))
+	if th.is_empty() or r.get("nat1", false):
+		return
+	if th.get("sure", false):
+		r["sure"] = true  # (a natural 1 turned already: _d20)
+		return
+	if Again.options(ch, {"kind": "attack", "d": int(th.d), "missed": true}).is_empty():
+		return
+	r["log"] = net.new_id()
+	_turn_wait.append({"name": str(r.attack), "r": r.duplicate(true), "d": int(th.d), "ms": Time.get_ticks_msec(), "tg": {"id": r.to_id, "name": r.to}})
+	_hear(net, _turn_verdict)
+
+func _turn_verdict() -> void:
+	var net = _table()
+	for w in _turn_wait.duplicate():
+		if net == null or net.role == "" or Time.get_ticks_msec() - int(w.ms) > 60000:
+			_turn_wait.erase(w)
+			continue
+		var e: Dictionary = net.log_entry(str(w.r.log))
+		if w.has("owed"):
+			if not e.get("again", false):
+				continue  # (the miss from before the die)
+			_turn_wait.erase(w)
+			var hit: bool = not e.get("miss", false) and not e.get("undone", false)
+			for o in w.owed:
+				if hit:
+					Again.spend(ch, o)
+			if hit:
+				_status_saved()
+			var name := " and ".join((w.owed as Array).map(func(o): return str(o.name)))
+			_toast(name, [["%s: it hits %s" % [name, str(w.tg.name)] if hit else "%s: it still misses, so the use isn't spent" % name, t.success if hit else t.text2]], "")
+		elif e.get("miss", false) and not e.get("undone", false):  # (one the DM calls a miss after all, too)
+			_turn_wait.erase(w)
+			_turn_ask(w)
+
+func _turn_ask(w: Dictionary) -> void:
+	if not await _ask_turn("_turn_wait", w):
+		return
+	var net = _table()
+	var r: Dictionary = (w.r as Dictionary).duplicate(true)
+	var th := _to_hit_in(r.rolls)
+	var q := {"kind": "attack", "title": str(r.attack), "what": str(w.tg.name), "d": int(w.d), "bonus": int(r.roll) - int(w.d), "missed": true, "real": RollPad.real_dice(),
+		"was": str(th.t).trim_prefix("to hit ").get_slice(" = ", 0)}
+	var up := {}
+	var shut := func():
+		if is_instance_valid(up.get("h")):
+			up.h.queue_free()
+	var told := func():  # the DM called it a hit meanwhile
+		if not net.log_entry(str(r.log)).get("miss", false):
+			shut.call()
+	net.combat_changed.connect(told)
+	await AgainUi.offer(get_tree(), t, ch, q, func(box: Control): up["h"] = _sheet(box), shut, _hand, func(): await _dice_wait())
+	net.combat_changed.disconnect(told)
+	if not is_inside_tree() or is_queued_for_deletion():
+		return  # asked again on the new sheet (_carry)
+	_ask_done(w)
+	if (q.used as Array).is_empty():
+		return
+	_status_saved()
+	r["again"] = true
+	if int(q.d) == 20:  # 2024's Stroke of Luck: a 20 is a critical hit
+		r["roll"] = int(r.roll) - int(w.d) + 20
+		r["crit"] = true
+		await _turn_crit(r)
+		if not is_inside_tree():
+			return
+		for m in _missed:  # what else waits on this swing doubles its dice too
+			if str(m.w.get("line", "")) == str(r.log):
+				m.w["crit"] = true
+	else:
+		r["roll"] = Again.total(q)
+		if q.get("sure", false):
+			r["sure"] = true
+	th["t"] = "to hit %s = %d" % [Again.said(q) if int(q.d) != 20 else "d20 (20) %s %d" % ["+" if int(q.bonus) >= 0 else "−", absi(int(q.bonus))], int(r.roll)]
+	r.rolls = _said_rolls(q.notes) + r.rolls
+	if q.has("owed"):
+		_turn_wait.append(w.merged({"r": r, "owed": q.owed, "ms": Time.get_ticks_msec()}, true))
+	var new_ones := (r.rolls as Array).filter(func(x): return x.has("d") or str(x.t).begins_with(CRIT_AGAIN))  # (its damage was said with the swing)
+	var said := (q.notes as Array).map(func(n): return [str(n), t.accent]) + new_ones.map(func(x): return [str(x.t).substr(0, 1).to_upper() + str(x.t).substr(1), hit_col() if x.has("d") else dmg_col()])
+	if new_ones.size() > 1:
+		said.append(["With the %d from before: %d" % [int(w.r.dmg), int(r.dmg)], t.text2])
+	_toast("%s → %s" % [str(r.attack), str(w.tg.name)], said, [[str(r.roll), hit_col()], [" / ", t.text2], [str(r.dmg), dmg_col()]])
+	_dice_go()
+	_hand.then(net.send_attack.bind(r))
+
+# A swing that's a critical hit after all: the damage it rolled stays, and its dice are rolled once more on top (not
+# those of an "if"). What each was is in its words: "Sneak Attack: 10d6 (…) = 34 piercing".
+const CRIT_AGAIN := "Critical, its dice again: "
+
+func _turn_crit(r: Dictionary) -> void:
+	var had: bool = r.get("critical", false) == true  # doubled already (a creature that can't move)
+	r["critical"] = true
+	if had:
+		return
+	var re := RegEx.create_from_string("(\\d+d\\d+) \\(.*?\\) ?.*?= \\d+ ?([a-z]*)")
+	var past := false
+	for x in (r.rolls as Array).duplicate():
+		var m := re.search(str(x.t)) if past and not str(x.t).contains(", if ") else null
+		past = past or x.has("d")
+		if m == null:
+			continue
+		var got: Array = await _roll_text_real(m.get_string(1), "%s, a critical hit" % str(r.attack))
+		if got.is_empty():
+			continue
+		r["dmg"] = int(r.dmg) + int(got[1])
+		var typ := m.get_string(2)
+		for p in r.get("parts", []):
+			if str(p.type) == typ:
+				p.n = int(p.n) + int(got[1])
+		r.rolls.append(CombatLog.roll("", CRIT_AGAIN + "%s%s" % [got[0], (" " + typ) if typ != "" else ""]))
 
 # A Hunter's Colossus Slayer (core/class_play.gd colossus): once a turn, anyone's (an opportunity attack on another's
 # counts anew). Whether the creature is hurt is the DM's to know: sent when History has a hit on it with damage;
