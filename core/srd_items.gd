@@ -345,7 +345,7 @@ const IOUN_ABSORPTION := "Absorption (Very Rare). While this pale lavender ellip
 const RARITY_FIX := {"2014": {"Ioun Stone (Agility)": "very rare", "Staff of Swarming Insects": "rare", "Staff of the Python": "uncommon"}, "2024": {"Potion of Healing": "common"}}
 const ARMOR_2024 := {"+1": "rare", "+2": "very rare", "+3": "legendary"}
 const NO_ATTUNE := ["Figurine of Wondrous Power (Ebony Fly)", "Horn of Valhalla (silver)"]
-const ANY_SWORD := ["Flame Tongue", "Frost Brand", "Holy Avenger", "Luck Blade", "Nine Lives Stealer", "Dragon Slayer", "Giant Slayer", "Sword of Life Stealing", "Sword of Wounding"]
+const ANY_SWORD := ["Flame Tongue", "Frost Brand", "Holy Avenger", "Luck Blade", "Nine Lives Stealer", "Dragon Slayer", "Giant Slayer", "Sword of Life Stealing", "Sword of Wounding", "Defender", "Dancing Sword"]
 const SCROLL_2014 := "A spell scroll bears the words of a single spell, written in a mystical cipher. If the spell is on your class's spell list, you can read the scroll and cast its spell without providing any material components. Otherwise, the scroll is unintelligible. Casting the spell by reading the scroll requires the spell's normal casting time. Once the spell is cast, the words on the scroll fade, and it crumbles to dust. If the casting is interrupted, the scroll is not lost."
 const SCROLL_2024 := "A Spell Scroll bears the words of a single spell, written in a mystical cipher. If the spell is on your spell list, you can read the scroll and cast its spell without Material components. Otherwise, the scroll is unintelligible. Casting the spell by reading the scroll requires the spell's normal casting time. Once the spell is cast, the scroll crumbles to dust. If the casting is interrupted, the scroll isn't lost.\n\nIf the spell is on your spell list but of a higher level than you can normally cast, you make an ability check using your spellcasting ability to determine whether you cast the spell. The DC equals 10 plus the spell's level. On a failed check, the spell disappears from the scroll with no other effect.\n\nThe level of the spell on the scroll determines the spell's saving throw DC and attack bonus, as well as the scroll's rarity, as shown in the following table.\n\nSpell Level · Rarity · Save DC · Attack Bonus\nCantrip · Common · 13 · +5\n1 · Common · 13 · +5\n2 · Uncommon · 13 · +5\n3 · Uncommon · 15 · +7\n4 · Rare · 15 · +7\n5 · Rare · 17 · +9\n6 · Very Rare · 17 · +9\n7 · Very Rare · 18 · +10\n8 · Very Rare · 18 · +10\n9 · Legendary · 19 · +11\n\nCopying a Scroll into a Spellbook. A Wizard spell on a Spell Scroll can be copied into a spellbook. When a spell is copied in this way, the copier must succeed on an Intelligence (Arcana) check with a DC equal to 10 plus the spell's level. On a successful check, the spell is copied. Whether the check succeeds or fails, the Spell Scroll is destroyed."
 const DONJON := "Donjon. You disappear and become entombed in a state of suspended animation in an extradimensional sphere. Everything you're wearing and carrying disappears with you except for Artifacts, which stay behind in the space you occupied when you disappeared. You remain imprisoned until you are found and removed from the sphere. You can't be located by any Divination magic, but a Wish spell can reveal the location of your prison. You draw no more cards."
@@ -399,8 +399,11 @@ const IOUNS_2024 := [
 const IOUN_MODS := {"Agility": "dexterity-score", "Fortitude": "constitution-score", "Insight": "wisdom-score", "Intellect": "intelligence-score",
 	"Leadership": "charisma-score", "Strength": "strength-score"}
 
+# _gone: what it takes off the list, for loot an older app or a DM saved under that name (find).
+static var _gone := {}  # year: [the entries]
 static func _fixed(list: Array, year: String, texts: Dictionary) -> Array:
 	var out := []
+	_gone[year] = []
 	var more: Array = MISSING[year]
 	if year == "2024":
 		more = more + IOUNS_2024.map(func(x): return {"name": "Ioun Stone (%s)" % x[0], "type": "Wondrous Item", "rarity": x[1], "attune": true, "weight": 1,
@@ -450,6 +453,7 @@ static func _fixed(list: Array, year: String, texts: Dictionary) -> Array:
 				m.erase("attune")
 			# "any sword": the Scimitar too; "any sword that deals slashing damage": not the Shortsword.
 			if n in ["Sword of Sharpness (Shortsword)", "Vorpal Sword (Shortsword)"]:
+				_gone[year].append(m)
 				continue
 			if n.ends_with(" (Shortsword)") and n.trim_suffix(" (Shortsword)") in ANY_SWORD:
 				out.append(m.merged({"name": n.replace("Shortsword", "Scimitar"), "base": "Scimitar"}, true))
@@ -461,11 +465,13 @@ static func _fixed(list: Array, year: String, texts: Dictionary) -> Array:
 				m["rarity"] = ARMOR_2024[n.right(2)]
 			# "Any melee weapon": no bow, sling, blowgun, firearm or Dart.
 			if (n.begins_with("Defender (") or n.begins_with("Flame Tongue ")) and WEAPONS.any(func(w): return w[0] == m.get("base") and w[2] == "ranged"):
+				_gone[year].append(m)
 				continue
 			if n == "Dragon Slayer":  # "any simple or martial" weapon, +1 to hit and damage: a row for each, as the others
 				for w in WEAPONS:
 					if not w[0] in ONLY_2014:
 						out.append(m.merged({"name": "Dragon Slayer (%s)" % w[0], "base": w[0], "mods": [["bonus", "magic", 1]]}, true))
+				_gone[year].append(m)
 				continue
 			if n == "Spell Scroll":
 				m["words"] = SCROLL_2024
@@ -564,6 +570,7 @@ static func all(year := "2014") -> Array:
 	for m in _fixed(md.get(year, []), year, md.get("texts", {})):  # only the character's own year (the user, 2026-12-12)
 		if str(m.get("name", "")) != "":
 			out.append(_magic_entry(m, year, md.get("texts", {}), bases))
+	_gone[year] = _gone[year].map(func(m): return _magic_entry(m, year, md.get("texts", {}), bases))
 	_lists[year] = out
 	return out
 
@@ -624,6 +631,12 @@ static func _lb(x) -> String:
 static func find(name: String, year := "2014") -> Dictionary:
 	var n := name.strip_edges().to_lower()
 	for e in all(year):
+		if str(e.name).to_lower() == n:
+			return e.duplicate(true)
+	# Under a name the list had before (section 13): an old loot row, still with its text and numbers.
+	if n.ends_with("(obsidian stead)"):
+		return find(n.replace("stead", "steed"), year)
+	for e in _gone.get(year, []):
 		if str(e.name).to_lower() == n:
 			return e.duplicate(true)
 	# The other year's rope, from the DM's loot or an older app: this year's numbers under its own name.

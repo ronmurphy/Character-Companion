@@ -13,7 +13,7 @@ const GearUse := preload("res://core/gear_use.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const Effects := preload("res://core/effects.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 138
+const ALL_OF_THEM := 170
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -27,7 +27,9 @@ func _run() -> void:
 	_uses()
 	_time()
 	_worn()
+	_review()
 	await _table()
+	await _review_table()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -365,7 +367,7 @@ func _table() -> void:
 	ok("Armor of Vulnerability: Curse lifted on its card", _label("Curse lifted") != null)
 	sh._close_pop()
 	ok("what the powers take: an action, 2014 Binding's reaction, Power's part of the hit", [ring, fear].map(func(i): return GearUse.turn_of(me, Play.item(me, i))) == ["action", "action"]
-		and GearUse.turn_of(me, SRD.find("Wand of Binding", "2014")) == "reaction" and GearUse.turn_of(me, SRD.find("Staff of Power", "2014")) == "")
+		and GearUse.turn_of(me, SRD.find("Wand of Binding", "2014")) == "reaction" and GearUse.turn_of(me, SRD.find("Staff of Power", "2014")) == "hit")
 	# A fan used five times before dawn tears for sure.
 	add(me, "Wind Fan")
 	me.state["itemDawn"] = {opt(me, "Gust of Wind").key: 5}
@@ -417,6 +419,133 @@ func _table() -> void:
 	net.role = ""
 	net.fight = {}
 	ItemPlay.my_turn = ""
+
+# What the review of these fixes found (2026-12-25).
+func _review() -> void:
+	# The other year's potion or cloak, from D&D Beyond: no Drink or switch that does nothing.
+	var pot: Dictionary = SRD.find("Potion of Invulnerability", "2024")
+	ok("2024's Potion of Invulnerability lasts in 2024 only", ItemPlay.lasts(pot, "2024") and not ItemPlay.lasts(pot, "2014"))
+	for y in ["2014", "2024"]:
+		var c := hero("Fighter", 5, [], y)
+		var d: Dictionary = SRD.find("Cloak of Invisibility", "2024")
+		d["equipped"] = true
+		var id := Play.add_item(c, d)
+		ok(y + ": a cloak not attuned yet %s" % ("waits" if y == "2024" else "is nothing to switch"), ItemPlay.switch_waits(c).size() == (1 if y == "2024" else 0))
+		Play.set_attuned(c, id, true)
+		ok("…attuned: %s" % ("a switch" if y == "2024" else "none"), ItemPlay.switches(c).size() == (1 if y == "2024" else 0))
+	# Defender and Dancing Sword: "any sword".
+	for n in ["Defender (Scimitar)", "Dancing Sword (Scimitar)", "Defender (Shortsword)"]:
+		ok("2014 %s" % n, str(SRD.find(n, "2014").get("weapon", {}).get("damageType", "")) != "", SRD.find(n, "2014"))
+	# Off the list, but an old loot row still finds it.
+	for x in [["Vorpal Sword (Shortsword)", "2014"], ["Dragon Slayer", "2024"], ["Flame Tongue Dart", "2024"], ["Figurine of Wondrous Power (Obsidian Stead)", "2024"]]:
+		var listed := SRD.all(x[1]).any(func(e): return str(e.name) == x[0])
+		ok("%s %s: not on the list, found by name with its text" % [x[1], x[0]], not listed and str(SRD.find(x[0], x[1]).get("description", "")).length() > 40, SRD.find(x[0], x[1]))
+	# Ending an attunement that never was: no curse.
+	var a := hero("Fighter", 5, [], "2014")
+	var av := add(a, "Armor of Vulnerability", false)
+	Play.set_attuned(a, av, false)
+	ok("Armor of Vulnerability never attuned: no curse", not Play.item(a, av).has("cursed"))
+	Play.set_attuned(a, av, true)
+	Play.set_attuned(a, av, false)
+	ok("…attuned once: cursed", Play.item(a, av).get("cursed", false) == true)
+	Play.lift_curse(a, av)
+	ok("…lifted: no curse", not Play.item(a, av).has("cursed"))
+	Play.set_attuned(a, av, true)
+	Play.lift_curse(a, av)
+	ok("…lifted while attuned: that ends too", not Play.item(a, av).attuned)
+	# A refresh from D&D Beyond keeps what only the app knows.
+	var Refresh = load("res://core/refresh.gd")
+	var Imp = load("res://core/import_ddb.gd")
+	var o := hero("Wizard", 5, [], "2024")
+	for n in ["Luck Blade (Longsword)", "Helm of Brilliance", "Armor of Vulnerability"]:
+		var it: Dictionary = SRD.find(n, "2024")
+		if it.is_empty():
+			it = SRD.all("2024").filter(func(e): return str(e.name).begins_with(n.get_slice(" (", 0)))[0].duplicate(true)
+		it.merge({"id": "d%d" % o.items.size(), "equipped": true, "attuned": true, "quantity": 1}, true)
+		o.items.append(it)
+	var base := {}
+	for it in o.items:
+		base[str(it.id)] = Imp.item_base(it)
+	o["ddbBase"] = {"items": base, "currency": {}}
+	var fresh: Dictionary = o.duplicate(true)
+	ItemSpells.options(o)
+	o.items[0].charges["used"] = 1
+	var gem: Dictionary = ItemSpells.gems(o.items[1]).duplicate()
+	gem.opal = int(gem.opal) - 2
+	o.items[1]["gems"] = gem
+	o.items[2]["cursed"] = true
+	Refresh._merge_gear(o, fresh)
+	ok("a refresh keeps a Luck Blade's spent Wish", fresh.items[0].get("charges") is Dictionary and int(fresh.items[0].charges.used) == 1, fresh.items[0].get("charges"))
+	ok("…a helm's gems", ItemSpells.gems(fresh.items[1]) == gem, [ItemSpells.gems(fresh.items[1]), gem])
+	ok("…a curse", fresh.items[2].get("cursed", false) == true)
+	# Heroism again while all ten are left: they end with the second one.
+	for y in ["2014", "2024"]:
+		var c := hero("Fighter", 5, [], y)
+		var one: Dictionary = ItemPlay.drink(c, SRD.find("Potion of Heroism", y))
+		Play.give_temp(c, int(one.temp), str(one.rec.key))
+		var two: Dictionary = ItemPlay.drink(c, SRD.find("Potion of Heroism", y))
+		Play.give_temp(c, int(two.temp), str(two.rec.key))
+		ItemPlay.end(c, str(two.rec.key))
+		ok(y + " a second Potion of Heroism: its hit points end with it", int(c.state.tempHp) == 0, c.state)
+
+func _review_table() -> void:
+	var net = Net.get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	for y in ["2014", "2024"]:
+		var c := hero("Fighter", 5, [], y)
+		add(c, "Brooch of Shielding")
+		table_of(net, c)
+		net.lock_off = true
+		var h := {"id": "mb" + y, "from": "Mage", "attack": "Magic Missile", "dmg": 14, "type": "force", "sure": true, "magic": true}
+		net.take_hit(h)
+		ok(y + " Brooch of Shielding: it says why", str(h.get("note", "")).contains("no damage from Magic Missile"), h.get("note"))
+		# The DM undoes a hit on a Potion of Heroism's ten: they still end with it.
+		var r: Dictionary = ItemPlay.drink(c, SRD.find("Potion of Heroism", y))
+		Play.give_temp(c, int(r.temp), str(r.rec.key))
+		net.take_hit({"id": "hb" + y, "from": "Orc", "attack": "Axe", "dmg": 5, "type": "slashing", "roll": 30})
+		var after := int(c.state.tempHp)
+		net._fix_hp("hb" + y, -1, "Undo")
+		ok(y + " a hit on Heroism's temporary hit points, undone", [after, int(c.state.tempHp)] == [5, 10], [after, c.state.tempHp])
+		ItemPlay.end(c, str(r.rec.key))
+		ok("…and they end with the potion", int(c.state.tempHp) == 0, c.state.tempHp)
+	var me := hero("Wizard", 5, [], "2014")
+	var staff := add(me, "Staff of Power")
+	var fear := add(me, "Wand of Fear")
+	var d: Dictionary = SRD.find("Potion of Invulnerability", "2024")
+	d["quantity"] = 2
+	var pot := Play.add_item(me, d)
+	table_of(net, me)
+	net.turn = {"obj": "a door", "action": true}
+	var sh = load("res://ui/sheet.gd").new().setup(me)
+	root.add_child(sh)
+	await _frames()
+	var strip = load("res://ui/turn_ui.gd").new()
+	root.add_child(strip)
+	strip.set_character(me, "obsidian")
+	strip.active = true
+	strip.net = net
+	await _frames()
+	ok("a Staff of Power's Power: part of the hit, whatever the turn has spent", not strip._gear_used(staff) and net.combat_log.is_empty(), net.combat_log)
+	net.lock_off = false
+	var cur = net.fight.get("cur")
+	net.fight["cur"] = "g1"
+	ok("…on an opportunity attack too, on the goblin's turn", not net.is_my_turn() and net.act_block("action") != "" and not strip._gear_used(staff), net.act_block("action"))
+	net.fight["cur"] = cur
+	net.lock_off = true
+	strip.queue_free()
+	ok("a 2014 sheet can't lose 2024's potion to a Drink that does nothing", not await sh.drink_item(pot) and int(Play.item(me, pot).quantity) == 2)
+	var hero_p := Play.add_item(me, SRD.find("Potion of Heroism", "2014"))
+	var drunk: bool = await sh.drink_item(hero_p)
+	ok("Gear's Drink, a Potion of Heroism: its ten are the potion's, and end with it", drunk and int(me.state.tempHp) == 10 and ItemPlay.all_on(me).any(func(x): return str(x.key) == str(me.state.get("tempFrom", ""))), me.state.get("tempFrom"))
+	Play.set_charges_used(me, fear, 6)
+	sh._item_pop(fear)
+	await _frames()
+	ok("2014 Wand of Fear with 1 charge: not enough, not none", _label("Not enough charges: it takes 2") != null and _label("No charges left") == null)
+	sh._close_pop()
+	sh.queue_free()
+	await _frames()
+	net.role = ""
+	net.fight = {}
 
 func _shown(text: String) -> bool:
 	var l := _label(text)

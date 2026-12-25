@@ -19,7 +19,7 @@ const SrdSpells := preload("res://core/srd_spells.gd")
 #     charge, its gems).
 #   charges: for the spell's lowest level; 0 = no charge (at will, or once a dawn).
 #   power: [fewest, most, what it takes] charges for a power of its own that isn't a spell: the item card's Use
-#     (ui/sheet.gd _item_build); what it takes: "action", "reaction", or "" (part of the attack that hit).
+#     (ui/sheet.gd _item_build); what it takes: "action", "reaction", or "hit" (part of the attack that hit).
 #   dice: [sides, more] of a d for charges that never come back (a Luck Blade's), rolled once (_rolled).
 #   more: level (cast at that level) · up (each extra charge, one level higher) · max (most charges
 #     at once) · per_level (charges per spell level) · max_level · self (only on you) · dawn (once a
@@ -222,7 +222,7 @@ const SPELLS := {
 	# 2014 + 2024 checked: same spells and costs; 2014 says spell save DC AND spell attack bonus, 2024 only the spell save DC
 	"Staff of Power": {
 		"2014": {
-			"power": [1, 1, ""],
+			"power": [1, 1, "hit"],
 			"dc": "yours",
 			"atk": "yours",
 			"regain": "2d8 + 4 at dawn",
@@ -934,6 +934,7 @@ static func is_scroll(it: Dictionary) -> bool:
 
 # d dice of so many sides, rolled once for an item: by its id, so every device and both sheets of the character
 # get the same ones, with nothing to save.
+const NEVER := "they never come back"  # the charges it rolled for an item (options; core/refresh.gd keeps them)
 static func _rolled(it: Dictionary, what: String, d: int, sides: int, more := 0) -> int:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(str(it.get("id", "")) + what)
@@ -995,7 +996,7 @@ static func options(ch: Dictionary) -> Array:
 			it["charges"] = {"max": int(e.charges), "used": 0, "resetText": str(e.get("regain", "")), "reset": "dawn" if str(e.get("regain", "")) != "" else "other"}
 			ch2 = charges(it)
 		elif e.has("dice") and not (it.get("charges") is Dictionary):
-			it["charges"] = {"max": _rolled(it, "charges", 1, int(e.dice[0]), int(e.dice[1])), "used": 0, "resetText": "they never come back", "reset": "other"}
+			it["charges"] = {"max": _rolled(it, "charges", 1, int(e.dice[0]), int(e.dice[1])), "used": 0, "resetText": NEVER, "reset": "other"}
 			ch2 = charges(it)
 		var plane := plane_of(name)
 		for row in e.get("spells", []):

@@ -3370,6 +3370,8 @@ func _gear_used(id: String) -> bool:
 	var cost := GearUse.turn_of(ch, it, str(net.house_rule("potion")))
 	if cost == "ammo":
 		return false  # part of the attack: free, and no line for each arrow
+	if cost == "hit":
+		return false  # part of the attack that hit (2014's Staff of Power), on an opportunity attack too
 	if cost == "gear":
 		for e in GearUse.options(ch):
 			if str(e.id) == id:

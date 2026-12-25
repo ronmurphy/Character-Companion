@@ -1666,8 +1666,9 @@ static func set_attuned(ch: Dictionary, id: String, on: bool) -> bool:
 		return false
 	if on and not U.truthy(it.get("attuned")) and attuned_count(ch) >= attune_max(ch):
 		return false
+	var was: bool = U.truthy(it.get("attuned"))
 	it["attuned"] = on
-	if ItemRules.curses(it):
+	if ItemRules.curses(it) and (on or was):
 		it["cursed"] = true  # it stays when the armor's off or the attunement ends (lift_curse)
 	return true
 

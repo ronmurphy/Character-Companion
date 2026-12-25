@@ -6,6 +6,7 @@ extends RefCounted
 const U := preload("res://core/util.gd")
 const Rules := preload("res://core/engine.gd")
 const LevelUp := preload("res://core/level_up.gd")
+const ItemSpells := preload("res://core/item_spells.gd")
 
 # Can this character be refreshed: it came from D&D Beyond by its id, and isn't the sample.
 static func can_refresh(ch: Dictionary) -> bool:
@@ -113,6 +114,13 @@ static func _merge_gear(old: Dictionary, out: Dictionary) -> void:
 							it.charges["used"] = mini(int(mine.used), int(U.num(it.charges.get("max"))))
 					else:
 						it[f] = mine[f]
+			# What only the app knows of it: a helm's gems left, a curse, a Luck Blade's Wishes (charges the app gave it).
+			for f in ["gems", "cursed"]:
+				if old_items[id].has(f):
+					it[f] = old_items[id][f]
+			var had = old_items[id].get("charges")
+			if had is Dictionary and str(had.get("resetText", "")) == ItemSpells.NEVER and not (it.get("charges") is Dictionary):
+				it["charges"] = had.duplicate(true)
 		items.append(it)
 	# The player's own items, and own items' containers that still exist.
 	var ids := {}

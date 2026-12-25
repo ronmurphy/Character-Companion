@@ -178,9 +178,10 @@ static func switch_entry(fam: String, year: String) -> Dictionary:
 static func potion_entry(fam: String, year: String) -> Dictionary:
 	return _entry(POTIONS, fam, year)
 
-# Is it a potion or oil that lasts (Drink puts it in play)?
-static func lasts(it: Dictionary) -> bool:
-	return potion_fam(str(it.get("name", ""))) != ""
+# Is it a potion or oil that lasts (Drink puts it in play), by this character's rules? (2024's Potion of
+# Invulnerability on a 2014 sheet, from D&D Beyond: no, it's used one at a time.)
+static func lasts(it: Dictionary, year: String) -> bool:
+	return not potion_entry(potion_fam(str(it.get("name", ""))), year).is_empty()
 
 # Strength from a giant's potion by the giant in its name; hill when the name doesn't say.
 static func giant_score(name: String) -> int:
@@ -335,6 +336,8 @@ static func switches(ch: Dictionary) -> Array:
 		if fam == "" or int(U.num(it.get("quantity", 1))) <= 0:
 			continue
 		var e := switch_entry(fam, y)
+		if e.is_empty():  # the other year's (2024's Cloak of Invisibility)
+			continue
 		if U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
 			continue
 		if not U.truthy(it.get("equipped")) and not e.get("carried", false):
@@ -353,6 +356,8 @@ static func switch_waits(ch: Dictionary) -> Array:
 		if fam == "" or int(U.num(it.get("quantity", 1))) <= 0:
 			continue
 		var e := switch_entry(fam, y)
+		if e.is_empty():
+			continue
 		var why := ""
 		if U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
 			why = "attune"
@@ -409,7 +414,10 @@ static func drink(ch: Dictionary, it: Dictionary, pick := "", fight_id := "", ro
 	if e.get("score", false):
 		r["score"] = giant_score(name)
 	var out := {"said": _cond_on(ch, e), "temp": 0, "hours": r.hours, "rec": r}
-	# One of a kind at a time: drinking the same potion again starts it over.
+	# One of a kind at a time: drinking the same potion again starts it over, and what's left of its temporary hit
+	# points goes with the new one.
+	if all_on(ch).any(func(x): return str(x.get("kind", "")) == "potion" and str(x.get("fam", "")) == fam and str(x.get("key", "")) == str(_st(ch).get("tempFrom", "-"))):
+		ch.state["tempFrom"] = r.key
 	_put(ch, all_on(ch).filter(func(x): return not (str(x.get("kind", "")) == "potion" and str(x.get("fam", "")) == fam)) + [r])
 	if int(e.get("temp", 0)) > 0:
 		out.temp = int(e.temp)

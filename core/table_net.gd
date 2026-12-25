@@ -2756,7 +2756,7 @@ func take_hit(h: Dictionary) -> void:
 	# against a hit that isn't magic), vulnerability: core/play.gd after_defenses, as the HP pad has it.
 	var ad: Array = Play.after_defenses(ch, dmg, ty, h.get("magic", false) == true)
 	dmg = int(ad[0])
-	if str(ad[1]) != "":
+	if str(ad[1]) != "" and note == "":
 		note = str(ad[1])
 	for pt in ([[dmg2, ty2]] if dmg2 > 0 else []) + parts.filter(func(p): return int(p.n) > 0).map(func(p): return [int(p.n), str(p.type).capitalize()]):
 		var ad2: Array = Play.after_defenses(ch, int(pt[0]), str(pt[1]), h.get("magic", false) == true)
@@ -2947,7 +2947,10 @@ func _fix_hp(id: String, back: int, why: String) -> void:
 	var temp_back := mini(n - hp_back, int(rec.temp_lost))
 	if temp_back > 0:
 		var st: Dictionary = Play._state(ch)
+		var from := str(st.get("tempFrom", ""))
 		Play.set_temp(ch, int(st.get("tempHp", 0) if st.get("tempHp") != null else 0) + temp_back)
+		if from != "":
+			st["tempFrom"] = from  # still a Potion of Heroism's: they end with it
 	rec.hp_lost = int(rec.hp_lost) - hp_back
 	rec.temp_lost = int(rec.temp_lost) - temp_back
 	# Its concentration save, if it isn't made yet: for what's left of it.
@@ -6509,7 +6512,7 @@ func _leth_turns() -> void:
 		_saved()
 		if is_inside_tree():
 			_tell_sheets(0)
-		say("buff", ("%s is over: you can move and act again." if str(over[0]).begins_with("Lethargy") else "%s ends: its time is up.") % str(over[0]).get_slice(" (", 0), 6.0)
+		say("buff", " ".join(over.map(func(o): return ("%s is over: you can move and act again." if str(o).begins_with("Lethargy") else "%s ends: its time is up.") % str(o).get_slice(" (", 0))), 6.0)
 
 # The banner's Undo: the Rage the end of the turn took is back (the app didn't see the hit or the
 # attack that kept it going: the DM's word goes).

@@ -1053,6 +1053,8 @@ func drink_item(id: String) -> bool:
 	if not (it is Dictionary) or int(U.num(it.get("quantity", 1))) <= 0:
 		return false
 	var e := ItemPlay.potion_entry(ItemPlay.potion_fam(str(it.name)), ItemPlay.year_of(ch))
+	if e.is_empty():
+		return false
 	var pick := ""
 	if e.get("pick", false) and ItemRules.picked(it) == "":
 		pick = await _ask_type(str(it.name), ItemRules.PICK_TYPES + ["roll"], "", {"roll": "Roll d10"}, "which type?",
@@ -8415,7 +8417,7 @@ func _item_build(v: VBoxContainer) -> void:
 		if left > 0 and (pw.is_empty() or left >= int(pw[0])):
 			row.add_child(_use_btn("Use %d" % _item_spend, str(it.name), use.get("kind", "") == "heal"))  # a charge that heals heals you
 		else:
-			row.add_child(K.center_v(K.L("No charges left", t.fb, 13, t.danger)))
+			row.add_child(K.center_v(K.L("No charges left" if left <= 0 else "Not enough charges: it takes %d" % int(pw[0]), t.fb, 13, t.danger)))
 		v.add_child(row)
 	elif SRD.is_consumable(it):
 		var row := K.HB(8)
@@ -8440,7 +8442,7 @@ func _item_build(v: VBoxContainer) -> void:
 					_use_item(true))
 				K.on_hold(dk, _just_switch.bind(str(it.name), _use_item.bind(true), "Just use it" if salve else "Just drink it"))
 				row.add_child(dk)
-			elif ItemPlay.lasts(it):  # its effect lasts: in play on Status (core/item_play.gd)
+			elif ItemPlay.lasts(it, ItemPlay.year_of(ch)):  # its effect lasts: in play on Status (core/item_play.gd)
 				var oil := str(it.name).begins_with("Oil")
 				var drink_free := func():
 					_close_pop()
@@ -8456,7 +8458,7 @@ func _item_build(v: VBoxContainer) -> void:
 				row.add_child(dl)
 			# Beside Drink or Apply, "Use one" (spend one, no roll) wasn't explained (the UI audit's odd
 			# controls, 2026-12-20: ui-audit-odd-controls.jpg, row 9). Alone (a ration), it says enough.
-			var beside: bool = use.get("kind", "") == "heal" or ItemPlay.lasts(it)
+			var beside: bool = use.get("kind", "") == "heal" or ItemPlay.lasts(it, ItemPlay.year_of(ch))
 			# Mark one used is a count kept (no roll, no use in the fight); Use one goes through the turn.
 			row.add_child(_small_btn("Mark one used", _use_item.bind(false)) if beside else _use_btn("Use one", str(it.name), false))
 			if beside:

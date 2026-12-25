@@ -119,12 +119,12 @@ static func tags(it: Dictionary, year: String, most := 3) -> Array:
 		out.append(("Casts " + sn) if sn != "" else "Its spell: name it")
 	# A switch (Flame Tongue, Boots of Speed): what turns it on.
 	var sw := ItemPlay.switch_fam(str(it.get("name", "")))
-	if sw != "":
+	if sw != "" and not ItemPlay.switch_entry(sw, year).is_empty():
 		var e := ItemPlay.switch_entry(sw, year)
 		var verbs: Array = e.get("verbs", ["Switch on"])
 		out.append("%s: %s" % [{"bonus": "Bonus action", "action": "Action"}.get(str(e.get("on", "")), "Free"), str(verbs[0])])
 	# A potion that lasts: what it does, in short.
-	if ItemPlay.lasts(it):
+	if ItemPlay.lasts(it, year):
 		out.append(_short(ItemPlay.preview({"meta": {"rules": year}}, it), 30, true))
 	# Its extra damage on a hit (riders).
 	var att := it.duplicate()
