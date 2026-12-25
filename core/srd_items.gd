@@ -757,6 +757,7 @@ const USES := {
 	"acid (vial)": {"kind": "damage", "roll": "2d6", "type": "acid", "note": "ranged attack, 20 ft"},
 	"alchemist's fire (flask)": {"kind": "damage", "roll": "1d4", "type": "fire", "note": "at the start of each of its turns"},
 	"holy water (flask)": {"kind": "damage", "roll": "2d6", "roll24": "2d8", "type": "radiant", "note": "fiends and undead"},
+	"goodberry": {"kind": "heal", "roll": "1"},  # the spell's (ui/sheet.gd _cast)
 	"restorative ointment": {"kind": "heal", "roll": "2d8+2"},  # 2014: "one dose … regains 2d8 + 2 hit points" (not a potion: by name)
 }
 

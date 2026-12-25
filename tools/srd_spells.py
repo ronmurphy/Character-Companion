@@ -279,6 +279,14 @@ FIXES = {
     ("2014", "legend lore"): {                           # Open5e: "incense worth 250 inches that fate consumes and four sticks of ivory"
         "components": "V, S, M (incense worth at least 250 gp, which the spell consumes, and four ivory strips worth at least 50 gp each)",
     },
+    # SRD 5.1 p. 154; and two texts with a line lost on the way.
+    ("2014", "heroism"): {"higher": "When you cast this spell using a spell slot of 2nd level or higher, you can target one additional creature for each slot level above 1st."},
+    ("2024", "command"): {                               # SRD 5.2 p. 116: Approach
+        "description": "<p>You speak a one-word command to a creature you can see within range. The target must succeed on a Wisdom saving throw or follow the command on its next turn. Choose the command from these options:</p><p>- <strong>Approach.</strong> The target moves toward you by the shortest and most direct route, ending its turn if it moves within 5 feet of you.<br>- <strong>Drop.</strong> The target drops whatever it is holding and then ends its turn.<br>- <strong>Flee.</strong> The target spends its turn moving away from you by the fastest available means.<br>- <strong>Grovel.</strong> The target has the Prone condition and then ends its turn.<br>- <strong>Halt.</strong> On its turn, the target doesn't move and takes no action or Bonus Action.</p><p><strong>Using a Higher-Level Spell Slot.</strong> You can affect one additional creature for each spell slot level above 1.</p>",
+    },
+    ("2014", "create or destroy water"): {               # SRD 5.1 p. 132: "extinguishing exposed flames in the area"
+        "description": "<p>You either create or destroy water.</p><p><strong>Create Water.</strong> You create up to 10 gallons of clean water within range in an open container. Alternatively, the water falls as rain in a 30-foot cube within range, extinguishing exposed flames in the area.</p><p><strong>Destroy Water.</strong> You destroy up to 10 gallons of water in an open container within range. Alternatively, you destroy fog in a 30-foot cube within range.</p><p><strong>At Higher Levels.</strong> When you cast this spell using a spell slot of 2nd level or higher, you create or destroy 10 additional gallons of water, or the size of the cube increases by 5 feet, for each slot level above 1st.</p>",
+    },
     # A first paragraph Open5e hasn't got ("first").
     ("2024", "moonbeam"): {                              # SRD 5.2 p. 151: with it, its area is read (core/area.gd)
         "first": "A silvery beam of pale light shines down in a 5-foot-radius, 40-foot-high Cylinder centered on a point within range. Until the spell ends, Dim Light fills the Cylinder, and you can take a Magic action on later turns to move the Cylinder up to 60 feet.",

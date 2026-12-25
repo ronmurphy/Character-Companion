@@ -5,7 +5,7 @@
 #   teleport {ft}: your token to a square within ft on the map, no movement spent (Misty Step: 30).
 #     The sheet's cast starts it (ui/sheet.gd _cast, TableNet.start_jump); the map lights the
 #     squares (ui/map_view.gd _draw_reach, ui/table_map.gd _start).
-#   buff {who, up, mods, adv, dis, bless, haste, lethargy, against, cond, breaks, pick, choose, temp_turn,
+#   buff {who, up, mods, adv, dis, bless, haste, lethargy, against, cond, breaks, pick, choose, temp_turn, temp_ends, temp, temp_up, instant, kinds,
 #     hp_up, until_turn, text; "2014" / "2024": what that year says instead}: what the spell does to its targets,
 #     on their sheets while it lasts (core/item_play.gd, the Status card's SPELLS ON YOU; the user,
 #     2026-12-13: "the in app tag system works for items and such having its effects applied").
@@ -26,7 +26,9 @@
 #     whatever size it names. pick: "of your choice" (2024 Sleep): allies start left out. not_me: not the
 #     caster (2024 Entangle). at_turn: it's for one who starts their turn there (Web), so a player is asked
 #     then. later: only with the damage that comes later (2014 Black Tentacles); again: with it as well as
-#     at the cast (Sunbeam). A spell with an attack: on its hit (2024 Ray of Sickness). cond_all: immune to the first of its conditions, none of them (Hypnotic Pattern).
+#     at the cast (Sunbeam). mark: what the rolls after it read on the creature (Guiding Bolt "Guiding", Faerie Fire
+#     "Outlined", Bane "Baned": core/fight.gd mast_put). till: "end", a condition that lasts until the end of the
+#     caster's next turn (2024 Ray of Sickness); an older app goes by its turns. A spell with an attack: on its hit (2024 Ray of Sickness). cond_all: immune to the first of its conditions, none of them (Hypnotic Pattern).
 # Read once, at the first ask (Reload on the DM's monsters reads it again). A name matches in any case.
 # The app's own file is built in; the DM's or player's own, in_app.json beside their monsters.json
 # (the user, 2026-12-09: "we already have a outside file that is read in, the monsters.json, we

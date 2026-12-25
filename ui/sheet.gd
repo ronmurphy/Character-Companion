@@ -2498,6 +2498,8 @@ func _target_fx(a := {}) -> Dictionary:
 		return {"dis": own} if own.size() else {}
 	var Fight = load("res://core/fight.gd")
 	var conds: Array = Fight.entry(net.fight, str(tg.get("id", ""))).get("conds", [])
+	if Fight.mast_by(Fight.entry(net.fight, str(tg.get("id", ""))), "Outlined").size():
+		conds = conds.filter(func(c): return str(c.get("n", "")) != "Invisible")  # Faerie Fire: it "can't benefit" from it
 	var f := TargetPick.table_toks(get_tree())
 	var gap := TargetPick.gap(f.toks[f.mine], tg) if f.mine >= 0 else 1
 	if opp and a.get("ranged", false) != true:  # "right before the creature leaves your reach": its token may have moved on already (a caught missile thrown back isn't one)
@@ -2557,7 +2559,7 @@ func _vex_fx(net) -> Dictionary:
 	if tg == "" or me == "":
 		return {}
 	var Fight = load("res://core/fight.gd")
-	var x: Dictionary = Fight.next_adv(Fight.entry(net.fight, tg), me)
+	var x: Dictionary = Fight.next_adv(Fight.entry(net.fight, tg), me, "Vex, from your last hit on it", not "Blinded" in Play.conditions(ch))
 	return {} if x.is_empty() else {"why": " and ".join(x.why), "id": tg, "uses": x.uses}
 
 # That roll is made: gone for everyone, and here at once (as _help_spent).
@@ -2782,7 +2784,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	if kind == "attack":
 		var seen := ItemPlay.broken_by(ch, "attack")
 		if seen.size():
-			pre.append(["Attacking ends your %s: you're visible" % " and ".join(seen), t.text2])
+			pre.append(["Attacking ends your %s" % " and ".join(seen) + (": you're visible" if seen != ["Sanctuary"] else ""), t.text2])
 			_status_saved.call_deferred()  # the Invisible chip goes now, not at the next rebuild
 	if r.fail != "":
 		pre.append(["Fails on its own (%s)" % r.fail, t.danger])
@@ -3503,6 +3505,8 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?", nat := true) -> Diction
 	for rd in SrdSpells.riders_now(ch, _fight_id(), _fight_round()):
 		if spell_atk and not (str(rd.name) == "Hex" or (str(rd.name) == "Hunter's Mark" and Edition.of(ch) == "2024")):
 			continue
+		if str(rd.name) == "Divine Favor" and str(a.get("kind", "")) == "unarmed" and Edition.is_2024(ch):
+			continue  # "your attacks with weapons", and an Unarmed Strike isn't one (SRD 5.2 p. 190)
 		var sure := true
 		if rd.mark:
 			var mk := SrdSpells.mark_of(ch, str(rd.name))
@@ -4235,6 +4239,7 @@ func _savage_note(attack: String) -> void:
 # user's test, 2026-12-16: Bee's swing missed AC 12, and a slot picked before that would have been
 # spent on the miss).
 func _smite(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
+	_hit_crit = {"name": str(a.get("name", "")), "crit": crit, "miss": not hit, "ms": Time.get_ticks_msec(), "turn": _my_turn_key()}
 	var yr := Play.smite_rules(ch)
 	var kind := str(a.get("kind", ""))
 	if yr == "" or not hit or a.get("ranged", false) == true or _thrown_far(a) or not (kind == "weapon" or (yr == "2024" and kind == "unarmed")):
@@ -4737,6 +4742,14 @@ func _smite_roll(a: Dictionary, crit: bool, net) -> Dictionary:
 static func smite_spell(sp: Dictionary) -> bool:
 	var c: Dictionary = sp.get("computed", {}) if sp.get("computed") is Dictionary else {}
 	return str(sp.get("name", "")).to_lower().contains("smite") and (c.get("damage") != null or sp.get("damage") != null)
+
+# The last hit from the sheet was a critical one (a natural 20, or on one that can't move), on this turn of yours or
+# within a minute and a half: a smite cast on it doubles its dice too (both years: the attack's damage dice twice).
+var _hit_crit := {}  # as _last_hit, once its damage is rolled
+
+func _hit_was_crit() -> bool:
+	var lh: Dictionary = _last_hit if not _last_hit.is_empty() else _hit_crit
+	return hit_goes_with(lh, str(lh.get("name", "")), Time.get_ticks_msec(), _my_turn_key()) and not lh.get("miss", false) and (lh.get("crit", false) or lh.get("auto", false))
 
 # Your melee reach: 5 ft, 10 with a Reach weapon (a glaive, a whip).
 func _melee_reach() -> int:
@@ -6681,7 +6694,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# you (Fear's 30-ft cone: that far), so the condition goes to the one picked now, not the last one
 	# aimed at. Placed on the map (Web): those in it.
 	var sc_more := []  # the creatures after the first (a higher slot's: _aim_more)
-	if Play.can_cast(ch, i, at_level) and not place.has("origin") and (when in ["", "again"] or sc_on):
+	if Play.can_cast(ch, i, at_level) and not place.has("origin") and not buff_ans.has("targets") and (when in ["", "again"] or sc_on):  # (Sanctuary's ward: who it's for is picked already)
 		var reach := TargetPick.spell_reach(sp)
 		if reach <= 0 and smite_spell(sp):
 			reach = _melee_reach()
@@ -6830,7 +6843,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# Paralyzed or unconscious and you're within 5 ft: a hit is a critical hit, a spell's as a weapon's
 	# (_target_fx; both years. Duet's night list, 2026-12-18: only a natural 20 doubled a spell's dice).
 	# Its dice doubled; the DM's card still compares the roll with the AC (crit stays the natural 20).
-	var spell_auto := false
+	var spell_auto := smite_spell(sp) and when in ["", "again"] and _hit_was_crit()  # (a smite's dice are the hit's: doubled with it)
 	var potent := ClassPlay.potent_cantrip(ch, sp, "miss")  # an evoker's cantrips, 2024
 	var miss_half := SrdSpells.miss_half(ch, str(sp.name)) or potent  # Acid Arrow: half of it on a miss, a natural 1 too
 	if sp.get("attack") != null and not multi:
@@ -6948,6 +6961,13 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		pass  # missed: no damage rolled or sent
 	elif sp.computed.damage != null:
 		var dx := _dice_at(sp, maxi(got, int(sp.level)))
+		if str(sp.name) == "Divine Smite":  # "The damage increases by 1d8 if the target is a Fiend or an Undead"
+			var kind := _aim_type().to_lower()
+			if kind.contains("undead") or kind.contains("fiend"):
+				dx = "%dd8" % Play.smite_d8(ch, maxi(got, 1), true)
+				lines.append(["+1d8: %s" % ("an undead" if kind.contains("undead") else "a fiend"), t.accent])
+			elif kind == "":
+				lines.append(["%dd8 more if it's an undead or a fiend: roll it and tell the DM" % (2 if spell_auto else 1), t.text2])
 		var r: Array = await _roll_text_real(crit_dice(dx) if spell_crit or spell_auto else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if spell_crit or spell_auto else ""], true)
 		_once_used_up(i, sp)
 		if spell_crit:
@@ -7064,6 +7084,19 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var how_long := SrdSpells.no_conc(ch, str(sp.name), maxi(got, int(U.num(sp.get("level")))))
 		lines.append(["No concentration with this slot: it lasts %s" % how_long, t.success])
 	lines.append_array(await _buff_cast(_spell_again(i, sp), sp, got, buff_ans))  # what it does to its targets (data/in_app.json "buff")
+	if SrdSpells.called(str(sp.name)) == "Goodberry":
+		var had = U.ag(ch, "items").filter(func(it): return it is Dictionary and str(it.get("name", "")) == "Goodberry")
+		if had.size():
+			had[0]["quantity"] = int(U.num(had[0].get("quantity"))) + 10
+		else:
+			Play.add_item(ch, {"name": "Goodberry", "quantity": 10, "magic": true, "type": "Adventuring Gear",
+				"description": "%s, eat one: it restores 1 hit point and feeds you for a day. They lose their magic 24 hours after the spell was cast." % ("As a Bonus Action" if _rules() == "2024" else "As an action")})
+		lines.append(["Ten berries in your Gear: each heals 1 hit point", t.success])
+	if SrdSpells.called(str(sp.name)) == "Expeditious Retreat" and netc != null and not netc.my_turn().is_empty():
+		netc.my_turn()["dash"] = int(netc.my_turn().get("dash", 0)) + 1  # it's the Dash action too; again from the bonus actions (core/bonus.gd)
+		netc.my_turn()["bonus_undo"] = {"dash": true}  # "Not used after all" takes it back
+		netc.turn_changed.emit()
+		lines.append(["You Dash: your movement this turn doubles", t.accent])
 	if not InApp.steed_of(str(sp.name), _rules()).is_empty():
 		lines.append_array(await _steed_cast(maxi(got, int(sp.level))))  # Find Steed (core/steed.gd)
 	# inApp tags (the user's idea, 2026-12-08): a mark asks who it's on (its dice only on that one);
@@ -7073,6 +7106,12 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var who := await _pick_mark(str(sp.name), TargetPick.spell_reach(sp))
 		if who != "":
 			lines.append(["Marked: " + who, t.accent])
+		if who != "" and SrdSpells.called(str(sp.name)) == "Hex":
+			var ab_h := await _ask_type(str(sp.name), ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"], "", {}, "disadvantage on which checks?", "%s has disadvantage on ability checks with it." % who)
+			if ab_h != "":
+				lines.append(["Its %s checks have disadvantage" % ab_h, t.accent])
+				if netc != null and netc.role != "":
+					netc.log_put({"k": "fight", "text": "%s's Hex on %s: disadvantage on its %s checks." % [str(U.dg(ch, "identity").get("name", "")), who, ab_h], "at": Time.get_unix_time_from_system()})
 	if "lasts" in tg:
 		var rounds := SrdSpells.rounds_of(str(sp.get("duration", "")))
 		SrdSpells.start_lasting(ch, str(sp.name), _fight_id(), maxi(0, _fight_round()), rounds)
@@ -7136,7 +7175,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	if lines.is_empty():
 		lines.append(["Cast." if int(sp.level) == 0 else "Slot spent.", t.text])
 	if unseen.size():
-		lines.append(["Casting ends your %s: you're visible" % " and ".join(unseen), t.text2])
+		lines.append(["Casting ends your %s" % " and ".join(unseen) + (": you're visible" if unseen != ["Sanctuary"] else ""), t.text2])
 	if int(sp.level) > 0 or sp.get("concentration") or later_dice != "" or unseen.size() or held != "":  # (Mending: a cantrip of a minute)
 		_changed()
 	else:
@@ -7314,9 +7353,14 @@ func _sc_how(sp: Dictionary, sc: Dictionary, conds: Array) -> Dictionary:
 		x["cond_stays"] = sc.stays  # Earthquake's Prone: it lies there when the spell ends too
 	if int(sc.get("turns", 0)) > 0:
 		x["cond_left"] = int(sc.turns)  # 2024 Color Spray: no concentration to end it, so its turns
+	for k in ["mark", "till"]:  # Guiding Bolt's advantage; until the end of your next turn (2024 Ray of Sickness)
+		if sc.has(k):
+			x[k] = str(sc[k])
 	for k in ["not_me", "at_turn", "cond_all"]:
 		if sc.get(k, false) == true:
 			x[k] = true
+	if sc.get("resave", false) == true:
+		x["cond_again"] = "%s save, DC %d" % [str(sp.save).to_upper(), dc]
 	if sc.get("wake", false) == true:
 		x["cond_wake"] = true  # Sleep: damage ends it (core/table_net.gd wake)
 	return x
@@ -7549,6 +7593,8 @@ func roll_later(i: int, first := false) -> void:
 		if r.has("cancel"):
 			return
 		to = r.get("to", [])
+	if smite_spell(sp) and sec.is_empty() and _hit_was_crit():
+		dice = crit_dice(dice)  # 2014's Branding Smite, on the hit it waited for
 	var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
 	i = _spell_again(i, sp)  # (after the wait for who it hits)
 	if SrdSpells.AURAS.get(str(sp.name), {}).has("pick") and i >= 0 and str(ch.spells[i].get("lastType", "")) != "":
@@ -7845,6 +7891,16 @@ func _buff_cast(i: int, sp: Dictionary, got: int, ans := {}) -> Array:
 				var mine: Dictionary = rec.duplicate()
 				mine["from"] = ""
 				mine["by"] = ""
+				if fx.get("temp") is Array:  # False Life: rolled now; 2014's go with its hour, 2024's stay (instant)
+					var tr: Array = await _roll_text_real("%s + %d" % [fx.temp[0], int(fx.temp[1]) + int(fx.get("temp_up", 0)) * maxi(0, lv - base)], "%s: temporary hit points" % sp.name)
+					if int(tr[1]) <= int(U.num(Play._state(ch).get("tempHp"))):
+						out.append(["%s: you keep the %d temporary HP you have" % [tr[0], int(U.num(ch.state.tempHp))], t.text2])
+						continue
+					if not fx.get("instant", false):
+						ItemPlay.add_spell(ch, mine)
+					Play.give_temp(ch, int(tr[1]), str(mine.get("key", "")))
+					out.append(["%s temporary HP%s" % [tr[0], "" if fx.get("instant", false) else ", for an hour"], heal_col()])
+					continue
 				var said := ItemPlay.add_spell(ch, mine)
 				out.append(["On you: " + ItemPlay.text_of(ch, mine) + ((" " + said) if said != "" else ""), t.success])
 			"player":

@@ -2301,7 +2301,7 @@ static func _fight_conds(net, id: String) -> Array:
 		return []
 	for x in net.fight.get("list", []):
 		if str(x.get("id", "")) == id:
-			return (x.get("conds", []) as Array).map(func(c): return str(c.get("n", "")))
+			return (x.get("conds", []) as Array).map(func(c): return str(c.get("n", ""))).filter(func(n): return n != "Invisible" or Fight.mast_by(x, "Outlined").is_empty())  # (Faerie Fire)
 	return []
 
 # The players' Help that a DM token's attack on aim uses (core/fight.gd help_got's), {} when none.
@@ -2329,6 +2329,10 @@ static func _roll_used(mv, tk: Dictionary, am: Dictionary) -> void:
 		if here:
 			Fight.help_use(net.fight, str(hlp.id), "help", str(by))
 		net.fight_op({"op": "help_used", "id": str(hlp.id), "kind": "attack", "by": str(by)})
+	for u in rules.get("next", {}).get("uses", []):
+		if here:
+			Fight.mast_use(net.fight, str(rules.next.id), str(u.p), str(u.by))
+		net.fight_op({"op": "mastery_used", "id": str(rules.next.id), "p": str(u.p), "by": str(u.by)})
 	if rules.get("sapped", false):
 		if here:
 			Fight.mast_use(net.fight, str(tk.get("id", "")), "Sap")
@@ -2413,6 +2417,10 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	# disadvantage, an Arrow-Catching Shield's +2 AC against ranged attacks, Adamantine armour.
 	var worn: Dictionary = ItemRules.against_you(sh, ranged, tc, who, desc.contains("Spell Attack")) if not sh.is_empty() else {"dis": [], "ac": 0, "no_crit": ""}
 	ex.dis_more.append_array(worn.dis)
+	# Protection from Evil and Good, both years: disadvantage for a creature of its kinds.
+	for x in load("res://core/item_play.gd").records(sh) if not sh.is_empty() else []:
+		if (load("res://core/item_play.gd").entry_of(sh, x).get("kinds", []) as Array).any(func(k): return load("res://core/save_edge.gd")._is(st, str(k))):
+			ex.dis_more.append("%s has %s" % [who, str(x.name)])
 	# Reckless Attack on (core/effects.gd): attacks against them have advantage until their next turn
 	# (both years; Duet's SRD check, 2026-12-17: the toggle's "against" was never read).
 	if not sh.is_empty() and load("res://core/effects.gd").is_on(sh, "Reckless Attack"):
@@ -2430,6 +2438,9 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	var hlp := help_on(mv, net, tk, aim)
 	if not hlp.is_empty():
 		ex.adv_more.append(str(hlp.name))
+	# A Guiding Bolt or a Faerie Fire on its target, a Stunning Strike it saved against: anyone's attack has it.
+	var nx: Dictionary = Fight.next_adv(Fight.entry(net.fight, aim), "", "", not "Blinded" in _fight_conds(net, str(tk.get("id", "")))) if net != null and net.in_fight() else {}
+	ex.adv_more.append_array(nx.get("why", []))
 	# 2024's Sap from a player's hit: disadvantage on this one roll.
 	var sap: Array = Fight.mast_by(Fight.entry(net.fight, str(tk.get("id", ""))), "Sap") if net != null and net.in_fight() else []
 	if sap.size():
@@ -2444,6 +2455,9 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	load("res://core/class_play.gd").elusive(sh, r, who)
 	r["help"] = hlp
 	r["sapped"] = sap.size() > 0
+	if not sh.is_empty() and load("res://core/item_play.gd").records(sh).any(func(x): return str(x.get("name", "")) == "Sanctuary"):
+		r["ward"] = "%s has Sanctuary: a WIS save against its caster's DC first, or another target" % who
+	r["next"] = {"id": aim, "uses": nx.get("uses", [])}
 	if has.call("Assassinate") and str(fe.get("surp", "")) != "" and Fight.surprised_now(net.fight, fe):
 		r["crit"] = true  # "any hit the assassin scores against a surprised creature is a critical hit"
 		r["crit_why"] = "Assassinate: a hit on a surprised creature is a critical hit."
@@ -2564,6 +2578,8 @@ static func adv_said(am: Dictionary) -> String:
 	var said := AttackMode.said(r) if not r.is_empty() else ""
 	if str(r.get("elusive", "")) != "":  # a rogue 18's (core/class_play.gd)
 		said = (str(r.elusive) + ". " + said).strip_edges()
+	if str(r.get("ward", "")) != "":
+		said = (str(r.ward) + ". " + said).strip_edges()
 	if am.get("dm", false):
 		if int(am.mode) == int(r.get("mode", 0)):
 			return said

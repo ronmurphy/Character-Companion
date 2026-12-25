@@ -5506,8 +5506,15 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var frees: bool = not on and n == "Grappled" and from != "" and str(Fight.entry(fight, str(Reminders.grip(self, e).get("by_id", ""))).get("dev", "")) == from
 			if e.is_empty() or not (dm_ok or own or frees):
 				return
-			# One effect's end or undo, where another holds the same condition (core/fight.gd hold_two): it stays on.
 			var uid := str(op.get("uid", "")).left(40)
+			# Until the end of the caster's next turn (2024 Ray of Sickness): their turn ends it, not its own (core/fight.gd
+			# "Held"). A host older than that goes by "left", the rounds sent with it.
+			var till: bool = on and uid != "" and str(op.get("till", "")) in ["start", "end"] and not Fight.entry(fight, str(op.get("till_by", ""))).is_empty() and Fight.mast_put(fight, id, {"p": "Held", "cond": n, "by": str(op.get("till_by", "")).left(40), "name": "", "uid": uid, "till": str(op.till)})
+			if till:
+				op = op.merged({"left": -1}, true)
+			elif not on and uid != "" and Fight.mast_by(e, "Held").size():
+				Fight.mast_off(fight, id, uid)
+			# One effect's end or undo, where another holds the same condition (core/fight.gd hold_two): it stays on.
 			if not on and (uid != "" or op.get("wake", false) == true) and not Fight._cond_of(e, n).is_empty():
 				if Fight.hold_off(e, n, (func(h): return str(h.get("uid", "")) == uid) if uid != "" else (func(h): return h.get("wake", false) == true)):
 					return
@@ -5573,7 +5580,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if not in_fight():
 				return
 			var sp_n := str(op.get("spell", ""))
-			var off := []
+			var off: Array = Fight.mast_spell_end(fight, from, sp_n)  # its marks (Faerie Fire's outline, Bane)
 			_spell_off["%s|%s|%s" % [from, sp_n, str(fight.get("id", ""))]] = off
 			for x in fight.get("list", []):
 				var its := func(h): return h.get("by") is Dictionary and str(h.by.get("dev", "")) == from and str(h.by.get("spell", "")) == sp_n
@@ -5603,6 +5610,9 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				var x: Dictionary = Fight.entry(fight, str(h.id))
 				if x.is_empty():
 					continue  # gone
+				if h.has("m"):  # a mark
+					x["mast"] = (x.mast if x.get("mast") is Array else []) + [h.m]
+					continue
 				var others: Array = Fight.holds_of(x, str(h.n))
 				if others.size():  # it has it from something else too
 					Fight._hold_show(x, str(h.n), others + [{"left": int(h.left), "by": h.by}.merged({"wake": true} if h.get("wake", false) else {}).merged({"uid": h.uid} if str(h.get("uid", "")) != "" else {})])
@@ -5663,7 +5673,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if not dm_ok or e.is_empty():
 				return
 			if op.get("on", false) == true:
-				if not Fight.mast_put(fight, id, {"p": str(op.get("p", "")), "by": str(op.get("by", "")).left(40), "name": str(op.get("name", "?")).left(40), "uid": str(op.get("uid", "")).left(40), "till": str(op.get("till", ""))}):
+				if not Fight.mast_put(fight, id, {"p": str(op.get("p", "")), "by": str(op.get("by", "")).left(40), "name": str(op.get("name", "?")).left(40), "uid": str(op.get("uid", "")).left(40), "till": str(op.get("till", "")),
+						"spell": str(op.get("spell", "")).left(60), "dev": str(op.get("dev", "")).left(40)}):
 					return
 			elif not Fight.mast_off(fight, id, str(op.get("uid", ""))):
 				return
@@ -5671,7 +5682,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			# The attack roll it counted for: a sapped monster's (the DM), or a player's next attack on the
 			# one they vexed (their own device), or anyone's on one that saved against 2024's Stunning Strike.
 			var mb := str(op.get("by", "")).left(40)
-			if e.is_empty() or not (dm_ok or (str(op.get("p", "")) == "Vex" and mb != "" and from != "" and str(Fight.entry(fight, mb).get("dev", "")) == from) or (str(op.get("p", "")) == "Daze" and _dev_in(fight, from))):
+			if e.is_empty() or not (dm_ok or (str(op.get("p", "")) == "Vex" and mb != "" and from != "" and str(Fight.entry(fight, mb).get("dev", "")) == from) or (str(op.get("p", "")) in ["Daze", "Guiding"] and _dev_in(fight, from))):
 				return
 			if not Fight.mast_use(fight, id, str(op.get("p", "")), mb):
 				return
@@ -6578,6 +6589,7 @@ func _buzz_turn() -> void:
 		_turn_ms = Time.get_ticks_msec()
 		# Heroism on you: temporary hit points at the start of your turn (core/item_play.gd).
 		var tt: int = load("res://core/item_play.gd").turn_temp(ch)
+		var tt_from: String = load("res://core/item_play.gd").turn_temp_from(ch)
 		# Shield's +5 AC ends as your turn starts (core/item_play.gd turn_start).
 		var ended: Array = load("res://core/item_play.gd").turn_start(ch)
 		# Innate Sorcery's minute is up (core/effects.gd prune).
@@ -6588,7 +6600,7 @@ func _buzz_turn() -> void:
 		var got: Array = load("res://core/class_play.gd").turn_start(ch, _turn_key()) if ch is Dictionary else []
 		if got.size():
 			say("turn_start", ". ".join(got) + ".", 6.0)
-		if (tt > 0 and load("res://core/play.gd").give_temp(ch, tt)) or ended.size() or over.size() or got.size():
+		if (tt > 0 and load("res://core/play.gd").give_temp(ch, tt, tt_from)) or ended.size() or over.size() or got.size():
 			_saved()
 			if is_inside_tree():
 				_tell_sheets(0)
