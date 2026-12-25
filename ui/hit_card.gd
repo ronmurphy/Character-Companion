@@ -595,6 +595,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		"critical": r.get("crit", false) == true or r.get("critical", false) == true}  # critical: by a wider range, or on a paralyzed one, if it hits
 	var full: Array = _defended(st, n, typ, n2, typ2, parts)
 	s["note"] = full[1]
+	s["absorbs"] = M.absorbs(st, str(s.type))
 	if r.get("unseen", false) == true:
 		s["unseen"] = true  # the players don't know it's there, or what it is: its lines are the DM's alone
 		s["seen"] = r.get("seen", false) == true  # but its chip may show (core/table_net.gd "cond")
@@ -1261,9 +1262,15 @@ static func _dm_log(net, s: Dictionary) -> void:
 static func _note_on(s: Dictionary) -> bool:
 	return int(s.applied) > 0 or s.get("cond_on", false) == true or (str(s.get("fail", "")) != "" and s.options[s.pick].get("on", false) == true) or _immune_hit(s)
 
-# A hit that does nothing (a plain sword on a werewolf): not a miss, and its immunity is why.
+# A hit that does nothing (a plain sword on a werewolf): not a miss, and its immunity is why. A failed save
+# too (a Fireball on an iron golem).
 static func _immune_hit(s: Dictionary) -> bool:
-	return str(s.kind) == "roll" and int(s.applied) <= 0 and s.options[s.pick].get("on", false) == true and _note_of(s).contains("immune to")
+	return str(s.kind) in ["roll", "save"] and int(s.applied) <= 0 and s.options[s.pick].get("on", false) == true and _note_of(s).contains("immune to")
+
+# A golem's Absorption, for the DM's card only (core/monsters.gd absorbs): not once undone, nor on a miss.
+static func _absorbs(s: Dictionary) -> String:
+	var o: Dictionary = s.options[s.pick]
+	return "" if o.get("undo", false) or (str(s.kind) == "roll" and not o.get("on", false)) else str(s.get("absorbs", ""))
 
 # What its defences did: the option's own words when it has some (the DM's other call on the weapon).
 static func _note_of(s: Dictionary) -> String:
@@ -1315,6 +1322,10 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 	v.add_child(K.HB(14, [K.L(big, t.fh, 28, col), K.center_v(K.L(hp_txt, t.fb, 15, t.text))]))
 	if _note_of(s) != "" and _note_on(s):
 		v.add_child(K.L("%s: %s" % [s.to, _note_of(s)], t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if _absorbs(s) != "":
+		var al := K.L(_absorbs(s), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		al.name = "AbsorbLine"
+		v.add_child(al)
 	if str(s.get("mast_line", "")) != "":
 		var ml := K.L(str(s.mast_line), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		ml.name = "MastLine"
@@ -1441,6 +1452,8 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 		bits.append("HP %d / %d" % [int(s.hp), int(s.hp_max)])
 	if _note_of(s) != "" and _note_on(s):
 		bits.append(_note_of(s))
+	if _absorbs(s) != "":
+		bits.append(_absorbs(s))
 	if str(s.get("mast_line", "")) != "":
 		bits.append(str(s.mast_line))
 	if str(s.get("fort_line", "")) != "":

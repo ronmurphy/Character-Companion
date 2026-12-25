@@ -434,12 +434,17 @@ static func after_defences(st: Dictionary, n: int, type: String) -> Array:
 			continue
 		if RegEx.create_from_string("\\b%s\\b" % ty).search(said) != null:
 			var k: int = [0, n / 2, n * 2][pair[2]]
-			# A golem's Fire, Acid or Lightning Absorption: it "regains a number of hit points equal to the damage".
-			var eats := "%s Absorption" % ty.capitalize()
-			if pair[2] == 0 and (st.get("traits", []) as Array).any(func(x): return x is Dictionary and str(x.get("name", "")) == eats):
-				return [0, "immune to %s (%s: heal it by the damage instead)" % [ty, eats]]
 			return [k, pair[1] % (("nonmagical " if by_it and pair[0] != "vulnerable" else "") + ty)]
 	return [n, ""]
+
+# A golem's Fire, Acid or Lightning Absorption: it "regains a number of hit points equal to the damage dealt".
+# The DM's words for it ("" for none), never the players'. types: "fire", "piercing and fire".
+static func absorbs(st: Dictionary, types: String) -> String:
+	for x in st.get("traits", []):
+		var n := str(x.get("name", "")) if x is Dictionary else ""
+		if n.ends_with(" Absorption") and n.get_slice(" ", 0).to_lower() in types.to_lower().split(" and "):
+			return "%s: heal it by the %s damage instead" % [n, n.get_slice(" ", 0).to_lower()]
+	return ""
 
 # A defence whose words hang on the weapon, for its bludgeoning, piercing and slashing.
 static func _by_weapon(said: String) -> bool:

@@ -56,6 +56,8 @@ static func dc_line(a: Dictionary) -> String:
 	var sv := RegEx.create_from_string("DC (\\d+) (Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) saving throw").search(desc)
 	if esc != null:
 		return "Escape DC %s (grappled)" % esc.get_string(1)
+	if sv != null and desc.left(sv.get_start()).contains("creature inside it"):
+		sv = null  # the kraken's own save, for who it swallowed
 	if sv == null and not a.has("dc"):
 		return ""
 	var dc := [int(sv.get_string(1)), sv.get_string(2).left(3).to_upper()] if sv != null else [int(a.dc.n), str(a.dc.ab)]
@@ -70,7 +72,8 @@ static func dc_line(a: Dictionary) -> String:
 # is no half damage), 2024's Constrict, Life Drain, Sting. One with no words (a DM's own): half, as before.
 static func saves_half(a: Dictionary) -> bool:
 	var desc := str(a.get("desc", "")).strip_edges()
-	return desc == "" or RegEx.create_from_string("(?i)\\bhalf (as much|damage|the damage|that damage|of the damage)").search(desc) != null
+	# (A DM's own words follow no pattern: "DC 15 Dexterity save for half", "save halves", "halved on a success".)
+	return desc == "" or RegEx.create_from_string("(?i)\\bhalf\\b(?! (?:its|their|your)\\b)(?! the \\S+ (?:\\w+ )?speed)|\\bhalves\\b|\\bhalved on\\b").search(desc) != null
 
 static func cr_text(cr) -> String:
 	var f := float(cr)
@@ -922,7 +925,11 @@ static func _fight_e(mv, tk: Dictionary) -> Dictionary:
 # What the card's counts are now, to see when the fight changed them (map_view._leg_refresh).
 static func counts_key(mv, tk: Dictionary) -> String:
 	var e := _fight_e(mv, tk)
-	return JSON.stringify([e.get("leg", 0), e.get("leg_once", []), e.get("spent", {}), e.get("rolled", {}), tk.get("lr", 0), tk.get("lair", false), mv.is_turn_of(tk), Fight.cant_yet(e)])
+	return JSON.stringify([e.get("leg", 0), e.get("leg_once", []), e.get("spent", {}), e.get("rolled", {}), tk.get("lr", 0), tk.get("lair", false), mv.is_turn_of(tk), Fight.cant_yet(e), _no_legs(mv, tk)])
+
+# None while it's Incapacitated (both years).
+static func _no_legs(mv, tk: Dictionary) -> bool:
+	return _fight_conds(TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null, str(tk.get("id", ""))).any(func(n): return n in Play.INCAPACITATING)
 
 # A player on their turn: how many more attacks the DM gave this turn (0 or more; core/table_net.gd
 # _turn_key's key); -1 for a monster, or not their turn.
@@ -1018,8 +1025,8 @@ static func _legendary(mv, tk: Dictionary, st: Dictionary, state: Dictionary) ->
 				why = "Used this round"
 			elif Fight.cant_yet(e):
 				why = "Surprised"  # SRD 5.1: "If surprised, it can't use them until after its first turn in the combat"
-			elif _fight_conds(TableNet.running(mv.get_tree()), str(tk.get("id", ""))).any(func(n): return n in Play.INCAPACITATING):
-				why = "Can't: it's incapacitated"  # both years: none while Incapacitated
+			elif _no_legs(mv, tk):
+				why = "Can't: it's incapacitated"
 			elif mv.is_turn_of(tk):
 				why = "After another's turn"  # "only at the end of another creature's turn"
 			elif int(left[0]) < cost:
@@ -1085,7 +1092,7 @@ static func leg_use(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 			lines.append([leg_short(st, a), 13, t.text2])
 		# "moves up to half its Speed, and it makes one Rend attack": it walks that far first.
 		var mm := RegEx.create_from_string("(?i)moves up to (half )?its speed").search(str(a.get("desc", ""))) if att != a else null
-		var move: int = (mv.speed_squares(tk) / (2 if mm.get_string(1) != "" else 1)) if mm != null else -1
+		var move: int = (mv.speed_squares(tk, false, true) / (2 if mm.get_string(1) != "" else 1)) if mm != null else -1
 		var near: Dictionary = await _attack_near(mv, tk, att, state, move)
 		state.lines = lines + near.lines + (_roll(st, att, mv, state, tk) if near.ok else [])
 		if not near.ok:
@@ -1100,7 +1107,7 @@ static func leg_use(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 		if atts.size() > 1:
 			# "one Claw or Tail attack": those rows above light up; either roll is it (_attack_row).
 			var mm2 := RegEx.create_from_string("(?i)moves up to (half )?its speed").search(str(a.get("desc", "")))
-			var move2: int = (mv.speed_squares(tk) / (2 if mm2.get_string(1) != "" else 1)) if mm2 != null else -1
+			var move2: int = (mv.speed_squares(tk, false, true) / (2 if mm2.get_string(1) != "" else 1)) if mm2 != null else -1
 			mv._sync_turn()  # a turn change not yet seen here would clear the lights just set
 			state["lit"] = {"names": atts.map(func(x): return str(x.name)), "from": str(a.name), "move": move2}
 			var how_far := (" It walks up to %d ft first." % (move2 * MP.feet(mv.current()))) if move2 > 0 else ""
@@ -2079,6 +2086,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 			row.add_child(mv._chip(K.L("Saved: nothing", t.fb, 13, t.accent), func():
 				state.erase("send")
 				state.lines.append(["%s saved: no damage." % to_name, 13, t.text2])
+				net.log_put({"k": "fight", "text": "%s saves against %s's %s: no damage" % [to_name, str(tk.get("name", "it")), str(send.attack)], "at": Time.get_unix_time_from_system()})
 				mv._show_token_bar()))
 	else:
 		row.add_child(mv._chip(K.L("Send %d to %s ›" % [int(send.dmg), to_name], t.fb, 13, t.bg.fill2), go.bind(hit_dmg(send)), true))
@@ -2190,9 +2198,10 @@ static func _asked_rows(mv, tk: Dictionary, state: Dictionary, net) -> Control:
 				var ab := str(send.get("dc_ab", "")).substr(0, 3).to_lower()
 				var b := int(Rules.compute(sh).get("saves", {}).get(ab, {}).get("total", 0)) if not sh.is_empty() else 0
 				b += int(xx.get("cover", 0))
-				# Evasion's words on a DEX save, a halfling's 1 (ui/hit_card.gd save_pad_note; the card asks for half).
+				# Evasion's words on a DEX save, a halfling's 1 (ui/hit_card.gd save_pad_note).
+				var half: bool = send.get("half", true)
 				var rr: Dictionary = await RollPad.ask(mv.get_tree(), t, "%s's %s save" % [str(xx.to), ab.to_upper()], "d20", b,
-					load("res://ui/hit_card.gd").save_pad_note(int(send.get("dc_n", 0)), false, true, Play.evasion(sh, ab, true) if not sh.is_empty() else "",
+					load("res://ui/hit_card.gd").save_pad_note(int(send.get("dc_n", 0)), false, half, Play.evasion(sh, ab, half) if not sh.is_empty() else "",
 					Play.lucky(sh) if not sh.is_empty() else ""), str(xx.to))
 				if not sh.is_empty():
 					rr = await RollPad.lucky_again(mv.get_tree(), t, "%s's %s save" % [str(xx.to), ab.to_upper()], b, rr, Play.lucky(sh), "", str(xx.to))
@@ -3097,6 +3106,8 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 				monster_fx(mv, tk, a, "miss" if miss else "hit", crit, n == 1)
 			if adv_said(am) != "":
 				lines.append([adv_said(am), 12, t.text2])
+		if a.has("hit") and tot > 0 and not miss and dc_line(a) != "":
+			lines.append([dc_line(a), 13, t.text])
 		var total := 0
 		var by := {}
 		for b in dmg_boxes:
@@ -3115,6 +3126,8 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		if total > 0:
 			state["send"] = {"attack": str(a.name), "dmg": total, "type": " and ".join(types), "by": by, "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
 				"magic": magic_hits(st), "kind": attack_kind(a)}
+			if a.has("dc"):
+				state.send["half"] = saves_half(a)
 			if tot > 0:
 				state.send["roll"] = tot
 				state.send["miss"] = miss

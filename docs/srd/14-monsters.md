@@ -16,7 +16,7 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Hit points: the average, or rolled; not both | p. 255–256 | p. 255 | The average; the DM may type another | layer | right |
 | Initiative: a modifier of its own, or its score | | p. 254 | `core/fight.gd`; the score only in the block's words | unit | right |
 | Walking speed counted on its turn | p. 256 | p. 255 | `ui/map_view.gd squares_left`; a farther drag goes back | move | right |
-| Fly: "all or part of its movement to fly"; swim, burrow | p. 256 | p. 255 | `ui/map_view.gd speed_feet`: the better of walking and flying, once more for each Dash. The DM's drag may use its swimming, climbing or burrowing speed, and says so (the app doesn't know the water) | monsters_play | **fixed** |
+| Fly: "all or part of its movement to fly"; swim, burrow | p. 256 | p. 255 | `ui/map_view.gd speed_feet`: the better of walking and flying, once more for each Dash. The DM's drag may use its swimming, climbing or burrowing speed, and says so (the app doesn't know the water). Prone, it crawls and stands up by its walking speed | monsters_play | **fixed** |
 | Saving throws: the listed bonus, else the ability's | p. 256 | p. 254 | `core/monsters.gd save_bonus` | srd_kinds | right |
 | Skills: the listed bonus | p. 256 | p. 255 | `core/checks.gd monster_bonus` | checks_combat | right |
 | Damage vulnerabilities, resistances, immunities | p. 257 | p. 255 | `core/monsters.gd after_defences` | srd_kinds | right |
@@ -32,7 +32,7 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Recharge X–Y: a d6 at the start of its turn | p. 259 | p. 257 | `core/fight.gd turn_start`, for the DM only | dm_column | right |
 | Recharge, for an action with no damage dice | p. 259 | p. 257 | No row, so it's never spent and no d6 (2014 metallic breaths, Web 2024, Petrifying Breath) | | **missing** |
 | Recharge after a rest | p. 259 | p. 257 | Said on the row; not counted | | **missing** |
-| Grapple on a hit: no check, its escape DC (else 10 + Athletics) | p. 259 | | 2024: "Escape DC 12 (grappled)" under the roll. 2014: nothing. Neither puts Grappled on. 28 attacks · 28 | | **partly** |
+| Grapple on a hit: no check, its escape DC (else 10 + Athletics) | p. 259 |  | "Escape DC 12 (grappled)" under the roll, 2014's too where its words give one. The app doesn't put Grappled on | monsters_play | **partly** |
 | Escaping it, a player's action | p. 259 | p. 182 | No button (section 11 has it too) | | **missing** |
 | Legendary actions: how many; back at its turn's start; what each costs | p. 260 | p. 257 | `core/monsters.gd leg_left, leg_cost`, `core/table_net.gd "leg"` | dm_column | right |
 | Legendary actions: 2024's "4 in lair", once a round ones | | p. 257 | The card's tick box; `leg_once` | dm_column | right |
@@ -104,7 +104,7 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Relentless (boars, wereboars): at 1 instead | p. 373 | | The words only; "Stays up at 1" by the DM | | **missing** |
 | Regeneration (7 · 4): hit points at its turn's start, not after acid or fire | p. 351 | p. 333 | Nothing at its turn's start, no reminder (tried) | | **missing** |
 | A troll dies only if it starts its turn at 0 and doesn't regenerate | p. 351 | p. 333 | At 0 it's down and its turns are skipped (`core/table_net.gd _down_ids`) | | **missing** |
-| Lightning, Fire, Acid Absorption: healed | p. 316 | p. 285 | No damage, and the note says to heal it by the damage; the healing is the DM's tap | monsters_play | **partly** |
+| Lightning, Fire, Acid Absorption: healed | p. 316 | p. 285 | No damage, and the DM's card says to heal it by as much (the players read only "immune to fire"); the healing is the DM's tap | monsters_play | **partly** |
 | Swarm: shares a space | p. 389 | p. 361 | `core/fight.gd` | walls | right |
 | Swarm: half its dice at half its hit points | p. 389 | p. 361 | Both years | layer, monsters_play | **fixed** |
 | Swarm: no healing, no temporary hit points | p. 389 | p. 361 | Not stopped | | **missing** |
@@ -130,7 +130,7 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Flyby (3 · 7), Agile (2): no opportunity attack | p. 385 | p. 286, 347 | No opportunity attack asked, unless a flier is Prone. (A druid as an owl is still asked) | monsters_play | **fixed** |
+| Flyby (3 · 7), Agile (2): no opportunity attack | p. 385 | p. 286, 347 | No opportunity attack asked, no red stripes, unless a flier is Prone. (A druid as an owl is still asked) | monsters_play | **fixed** |
 | Nimble Escape (1 · 6), Cunning Action: Disengage or Hide as a bonus action | p. 315, 402 | p. 290 | The Disengage chip works and takes no action away; Hide isn't there | move | **partly** |
 | Aggressive, Rampage, 2024 Charge, Leap: a move as a bonus action | p. 339, 315 | p. 289 | Dash gives the feet; the words only | | **partly** |
 | Spider Climb, Web Walker, Ice Walk, Earth Glide, Standing Leap, Hold Breath, Amphibious, Water Breathing, Sure-Footed | p. 304 | p. 281 | The words only | | at the table |

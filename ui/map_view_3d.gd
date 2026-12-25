@@ -2333,7 +2333,13 @@ func _compute_active_reach(rec: Dictionary, toks: Array) -> Dictionary:
 	var can := {}
 	var round_any := walls.size() > 0 or nogo.size() > 0
 	if round_any:
-		can = Walls.reach(walls, at, n, across, down, mv._span(tk), nogo)
+		# Kept until something in it changes, as the flat map does: a flier's 16 squares take a third of a second,
+		# and this runs on each square a drag crosses.
+		var key := [at, n, across, down, mv._span(tk), walls.hash(), nogo.hash()]
+		if _can_key != key:
+			_can_key = key
+			_can = Walls.reach(walls, at, n, across, down, mv._span(tk), nogo)
+		can = _can
 	var inside := {at: true}
 	var hi_x := (mini(across - 1, at.x + n) if across > 0 else at.x + n)
 	var hi_y := (mini(down - 1, at.y + n) if down > 0 else at.y + n)
@@ -2359,6 +2365,8 @@ func _compute_active_reach(rec: Dictionary, toks: Array) -> Dictionary:
 	return {"idx": i, "at": at, "inside": inside, "col": col, "label": label, "edge": edge_col, "ink": ink_col}
 
 var _last_reach_info := {}
+var _can_key := []  # what _can was worked out for (_compute_active_reach)
+var _can := {}
 
 func _sync_reach_and_risk(rec: Dictionary, toks: Array) -> void:
 	_last_reach_info = _compute_active_reach(rec, toks)

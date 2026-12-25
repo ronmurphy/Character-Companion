@@ -6,7 +6,7 @@ extends "res://tests/mastery_check.gd"
 const Play := preload("res://core/play.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 57
+const ALL_OF_THEM := 94
 
 var net
 var mv
@@ -26,6 +26,8 @@ func _run() -> void:
 	_grapplers()
 	await _saves()
 	_legendary()
+	_in_play()
+	await _golem()
 	mv.queue_free()
 	net.fight = {}
 	net.role = ""
@@ -56,6 +58,12 @@ func _words() -> void:
 	ok("…not 2014's Wing Attack (\"half its flying speed\")", not DmCard.saves_half(act("adult-red-dragon", "2014", "Wing Attack")))
 	ok("…nor Whelm, Constrict, Life Drain", not DmCard.saves_half(act("water-elemental", "2014", "Whelm")) and not DmCard.saves_half(act("couatl", "2024", "Constrict")) and not DmCard.saves_half(act("wight", "2024", "Life Drain")))
 	ok("…one with no words: half", DmCard.saves_half({"name": "Blast"}))
+	for w in ["DC 15 Dexterity save for half", "half on a save", "or half on a success", "save halves", "halved on a successful save", "or half of that damage"]:
+		ok("…a DM's own \"%s\": half" % w, DmCard.saves_half({"name": "Blast", "desc": w}))
+	for w in ["it flies up to half its Speed", "then it moves half the dragon's flying speed", "DC 15 or 2d6 fire"]:
+		ok("…\"%s\": nothing" % w, not DmCard.saves_half({"name": "Blast", "desc": w}))
+	ok("the kraken's own save isn't its target's", DmCard.dc_line(act("kraken", "2014", "Bite")) == "", DmCard.dc_line(act("kraken", "2014", "Bite")))
+	ok("a bear hug's escape", DmCard.dc_line({"hit": 5, "desc": "Hit: 9 damage, and the target is grappled (escape DC 14)."}) == "Escape DC 14 (grappled)")
 	ok("a giant spider's bite says its save", DmCard.dc_line(act("giant-spider", "2014", "Bite")) == "On a hit: DC 11 CON save, or 2d8 poison damage; half on a success (see the stat block)", DmCard.dc_line(act("giant-spider", "2014", "Bite")))
 	ok("a spider's: nothing on a success", DmCard.dc_line(act("spider", "2014", "Bite")) == "On a hit: DC 9 CON save, or 1d4 poison damage (see the stat block)", DmCard.dc_line(act("spider", "2014", "Bite")))
 	ok("a wolf's: its effect", DmCard.dc_line(act("wolf", "2014", "Bite")) == "On a hit: DC 11 STR save against its effect (see the stat block)", DmCard.dc_line(act("wolf", "2014", "Bite")))
@@ -67,8 +75,9 @@ func _words() -> void:
 		ok("a %s's weapon hits are magical" % k, DmCard.magic_hits(Monsters.stats(k, "2014")))
 	ok("a priest's aren't", not DmCard.magic_hits(Monsters.stats("priest", "2014")) and not DmCard.magic_hits(Monsters.stats("goblin", "2014")))
 	var fire: Array = Monsters.after_defences(Monsters.stats("iron-golem", "2014"), 20, "fire")
-	ok("fire on an iron golem: none, and it says to heal it", int(fire[0]) == 0 and str(fire[1]).contains("Fire Absorption"), fire)
-	ok("…poison: only immune", Monsters.after_defences(Monsters.stats("iron-golem", "2014"), 20, "poison") == [0, "immune to poison"])
+	ok("fire on an iron golem: none, and nothing of healing where the players read it", fire == [0, "immune to fire"], fire)
+	ok("…the DM's words", Monsters.absorbs(Monsters.stats("iron-golem", "2014"), "piercing and fire") == "Fire Absorption: heal it by the fire damage instead")
+	ok("…none for poison, nor a goblin", Monsters.absorbs(Monsters.stats("iron-golem", "2014"), "poison") == "" and Monsters.absorbs(Monsters.stats("goblin", "2014"), "fire") == "")
 
 # ---------- at the table ----------
 
@@ -119,7 +128,31 @@ func _speeds() -> void:
 	gob.merge({"c": 11, "r": 10}, true)
 	mv.monster_turn["moved"] = 0
 
+	# Prone: it crawls and stands up on foot, then flies on with what's left.
+	for x in [["giant-eagle", 1, 5, 15], ["adult-red-dragon", 4, 20, 12]]:
+		be(x[0])
+		Fight.set_cond(net.fight, "g1", "Prone", true)
+		ok("a Prone %s crawls on foot" % x[0], mv.squares_left(gob) == x[1] and mv.allowed_squares(gob, true) <= 8, [mv.squares_left(gob), mv.allowed_squares(gob, true)])
+		ok("…standing costs half its walking speed", mv.stand_feet(gob) == x[2], mv.stand_feet(gob))
+		Fight.set_cond(net.fight, "g1", "Prone", false)
+		mv.monster_turn["extra"] = mv.stand_squares(gob)
+		ok("…up, it has the rest of its flying speed", mv.squares_left(gob) == x[3], mv.squares_left(gob))
+		mv.monster_turn.erase("extra")
+	ok("\"moves up to half its Speed\": on foot", mv.speed_squares(gob, false, true) == 8 and mv.speed_squares(gob) == 16)
+
 func _flyby() -> void:
+	var toks: Array = mv._tokens()
+	be("wolf")
+	ok("a wolf's turn: Eri's reach is striped", mv.risk_zones(toks, {}).size() == 1, mv.risk_zones(toks, {}).size())
+	be("owl")
+	ok("an owl's: no stripes", mv.risk_zones(toks, {}).is_empty())
+	net.fight.cur = "eri"
+	mv._sync_turn()
+	ok("…nor asked on a move of its own off its turn", mv._opp_check(gob, Vector2i(11, 10), Vector2i(16, 10), [], true).is_empty())
+	be("wolf")
+	ok("…a wolf is", not mv._opp_check(gob, Vector2i(11, 10), Vector2i(16, 10), [], true).is_empty())
+	net.fight.cur = "g1"
+	mv._sync_turn()
 	var asked := func() -> bool: return not mv._opp_check(gob, Vector2i(11, 10), Vector2i(16, 10)).is_empty()
 	for y in ["2014", "2024"]:
 		be("wolf", y)
@@ -148,9 +181,20 @@ func _allies() -> void:
 		Fight.set_cond(net.fight, "g2", c, false)
 	pal["npc"] = "np1"
 	ok("…nor a friendly NPC", not has_word(adv(bite), "Pack Tactics"), adv(bite))
+	net.ch.maps[0].npcs[0].mood = "indifferent"
+	ok("…nor an indifferent one", not has_word(adv(bite), "Pack Tactics"), adv(bite))
 	net.ch.maps[0].npcs[0].mood = "hostile"
 	ok("…a hostile one, yes", has_word(adv(bite), "Pack Tactics"), adv(bite))
+	# A friendly wolf beside the party: a player is its ally, while they're up.
 	pal.erase("npc")
+	net.ch.maps[0].npcs[0].mood = "friendly"
+	gob.merge({"npc": "np1", "target": "g2"}, true)
+	ok("a friendly wolf, Eri beside its goblin: Pack Tactics", has_word(adv(bite), "Pack Tactics"), adv(bite))
+	net.sheets["dev1"].state["damage"] = 500
+	ok("…not with Eri down", not has_word(adv(bite), "Pack Tactics"), adv(bite))
+	net.sheets["dev1"].state.erase("damage")
+	gob.erase("npc")
+	gob["target"] = "eri"
 
 func _bloodied() -> void:
 	be("giant-boar", "2024")
@@ -159,6 +203,7 @@ func _bloodied() -> void:
 	ok("a giant boar unhurt: no Bloodied Fury", not has_word(adv(gore), "Bloodied"), adv(gore))
 	gob["hp"] = 21
 	ok("…at half: advantage", has_word(adv(gore), "Bloodied Fury"), adv(gore))
+	ok("…not on a ranged attack", not has_word(adv({"name": "Spit", "hit": 5, "desc": "Ranged Attack Roll: +5, range 30/60 ft. Hit: 3 Acid damage."}), "Bloodied"))
 	be("berserker", "2024")
 	ok("a berserker's Bloodied Frenzy", has_word(adv(act("berserker", "2024", "Greataxe")), "Bloodied Frenzy"))
 	var st := be("swarm-of-rats")
@@ -227,7 +272,64 @@ func _legendary() -> void:
 	ok("a dragon on its own turn: no legendary actions", words.call().begins_with("0 uses") and words.call().contains("After another's turn"), words.call())
 	net.fight.cur = "eri"
 	mv._sync_turn()
+	var key := DmCard.counts_key(mv, gob)
 	ok("…on Eri's: Use", not words.call().begins_with("0 uses"), words.call())
 	Fight.set_cond(net.fight, "g1", "Stunned", true)
+	ok("…an open card hears of it", DmCard.counts_key(mv, gob) != key)
 	ok("…Stunned: none", words.call().begins_with("0 uses") and words.call().contains("incapacitated"), words.call())
 	Fight.set_cond(net.fight, "g1", "Stunned", false)
+
+# The save under a hit, rolled by the app and typed by the DM; typed damage for a save with no half.
+func _in_play() -> void:
+	var st := be("giant-spider")
+	var bite := act("giant-spider", "2014", "Bite")
+	var state := DmCard._state(mv, gob)
+	var hits := 0
+	var said := 0
+	var wrong := 0
+	for i in 60:
+		state.lines = DmCard._roll(st, bite, mv, state, gob)
+		var line := has_word(state.lines.map(func(l): return l[0]), "DC 11 CON save")
+		if state.get("send", {}).get("miss", true):
+			wrong += 1 if line else 0
+		else:
+			hits += 1
+			said += 1 if line else 0
+	ok("a spider's hits say their save, its misses don't", hits > 0 and said == hits and wrong == 0, [hits, said, wrong])
+	_type(st, bite, state, ["18", "4"])
+	ok("…the DM's own dice too", has_word(state.lines.map(func(l): return l[0]), "DC 11 CON save"), state.lines)
+	_type(st, bite, state, ["1", "4"])
+	ok("…not on their miss", not has_word(state.lines.map(func(l): return l[0]), "DC 11 CON save"), state.lines)
+	st = be("adult-red-dragon")
+	_type(st, act("adult-red-dragon", "2014", "Wing Attack"), state, ["16"])
+	ok("Wing Attack typed: Saved: nothing", _card().has("Saved: nothing"), _card())
+	_type(st, act("adult-red-dragon", "2014", "Fire Breath"), state, ["60"])
+	ok("a breath typed: Saved: send 30", _card().has("Saved: send 30 ›"), _card())
+
+func _type(st: Dictionary, a: Dictionary, state: Dictionary, nums: Array) -> void:
+	var v: Control = DmCard._typed(mv, st, a, state, gob)
+	root.add_child(v)
+	var boxes := v.find_children("", "LineEdit", true, false)
+	for i in nums.size():
+		boxes[i].text = nums[i]
+	tap(_up(_label("Done ›")))
+	v.free()
+
+# Fire on an iron golem: the DM's card says to heal it, the players' History doesn't.
+func _golem() -> void:
+	be("iron-golem")
+	gob.merge({"hp": 100, "hp_max": 210}, true)
+	var th := Themes.get_theme("obsidian")
+	for x in [["a Fireball it fails its save on", {"save": true, "save_ab": "dex", "dc": 40, "half": true}, 1], ["a Fire Bolt that hits", {"roll": 40}, 15]]:
+		net.combat_log = []
+		HitCard.player_attack(self, th, {"who": "Eri", "attack": "Fire", "to": "Golem", "to_id": "g1", "dmg": 20, "type": "fire", "spell": true, "magic": true, "ed": "2014", "dev": "dev1"}.merged(x[1]), net, x[2])
+		await _frames()
+		var box := root.get_node_or_null("HitCards/Box")
+		var words := box.find_children("*", "Label", true, false).map(func(l): return str(l.text)) if box != null else []
+		ok("%s: the DM's card says to heal it" % x[0], has_word(words, "Fire Absorption: heal it"), words)
+		var notes: Array = net.combat_log.map(func(e): return str(e.get("note", "")))
+		ok("…History: immune to fire, no more", notes.has("immune to fire") and not has_word(notes, "heal"), notes)
+		if box != null:
+			for c in box.get_children():
+				c.free()
+	gob.merge({"hp": 11, "hp_max": 11}, true)

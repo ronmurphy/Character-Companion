@@ -2407,7 +2407,7 @@ func risk_zones(toks: Array, bench: Dictionary) -> Array:
 			return []
 	elif net.is_dm():
 		me_i = _turn_monster_index(net)
-		if me_i < 0 or not token_jump_now().is_empty() or monster_turn.get("disengage", false) == true:
+		if me_i < 0 or not token_jump_now().is_empty() or monster_turn.get("disengage", false) == true or slips_by(toks[me_i]):
 			return []
 		players = true
 	else:
@@ -6667,11 +6667,12 @@ func _sync_turn() -> void:
 # A monster's speed in squares (its stat block's walking speed, 30 ft. by default), and what's left this turn.
 # Under 10 ft. on foot ("0 ft., fly 40 ft.": a ghost, a specter, a swarm of bats), its best speed
 # (the monster sweep, 2026-12-17: they moved a square a turn).
-# best: with its swimming, climbing or burrowing speed when that's more (speed_feet).
-func speed_squares(tk: Dictionary, best := false) -> int:
+# best: with its swimming, climbing or burrowing speed when that's more (speed_feet). walk: on foot, for a
+# legendary action's "moves up to half its Speed". Prone, it only crawls: on foot too.
+func speed_squares(tk: Dictionary, best := false, walk := false) -> int:
 	if held_by(tk) != "":
 		return 0
-	var ft := speed_feet(str(Monsters.of(tk).get("speed", "30")), best)
+	var ft := speed_feet(str(Monsters.of(tk).get("speed", "30")), best, walk or is_prone(tk))
 	var slow := slowed_ft(tk)
 	if slow > 0:
 		return maxi(0, ft - slow) / maxi(1, MP.feet(current()))
@@ -6821,14 +6822,15 @@ func slowed_ft(tk: Dictionary) -> int:
 # The better of its walking and flying speed: a flier may fly on its turn (SRD 5.1 and 5.2: "all or part of
 # its movement"), so an adult red dragon ("40 ft., climb 40 ft., fly 80 ft.") has 80, a stirge ("10 ft., fly
 # 40 ft.") 40 (the SRD read, 2026-12-25: 200 blocks were held to their feet). best: swimming, climbing and
-# burrowing too, for the DM's drag through water.
-static func speed_feet(sp: String, best := false) -> int:
+# burrowing too, for the DM's drag through water. walk: only on foot (crawling, standing up).
+static func speed_feet(sp: String, best := false, walk := false) -> int:
 	var all := RegEx.create_from_string("(\\d+)").search_all(sp)
 	if all.is_empty():
 		return 30
 	var ft := int(all[0].get_string(1))
-	for m in RegEx.create_from_string("(?i)\\b(?:%s) (\\d+)" % ("fly|swim|climb|burrow" if best else "fly")).search_all(sp):
-		ft = maxi(ft, int(m.get_string(1)))
+	if not walk:
+		for m in RegEx.create_from_string("(?i)\\b(?:%s) (\\d+)" % ("fly|swim|climb|burrow" if best else "fly")).search_all(sp):
+			ft = maxi(ft, int(m.get_string(1)))
 	if ft < 10:
 		for m in all:
 			ft = maxi(ft, int(m.get_string(1)))
@@ -6865,9 +6867,10 @@ func _walked(tk: Dictionary, steps: int, at: Vector2i) -> void:
 	if more > 0:
 		monster_turn["drag"] = int(monster_turn.get("drag", 0)) + more
 
-# Standing up: half its speed, in feet (rounded down, both years) and in the squares it takes off the turn.
+# Standing up: half its walking speed, in feet (rounded down, both years) and in the squares it takes off the
+# turn. Up again, a dragon has the rest of its flying speed.
 func stand_feet(tk: Dictionary) -> int:
-	return maxi(0, speed_feet(str(Monsters.of(tk).get("speed", "30"))) - slowed_ft(tk)) / 2
+	return maxi(0, speed_feet(str(Monsters.of(tk).get("speed", "30")), false, true) - slowed_ft(tk)) / 2
 
 func stand_squares(tk: Dictionary) -> int:
 	return ceili(float(stand_feet(tk)) / maxi(1, MP.feet(current())))
@@ -6903,6 +6906,10 @@ const OPP_WAIT_MS := 90000
 var _opp_wait := {}  # {mover_id, mover, me, at, sq, asks: {id: {foe_id, foe}}}: the answers still to come
 var _opp_used := {}  # foe id → the round its reaction went (as this device heard it first; till its turn)
 var _opp_done := {}  # {mover_id, at, foes}: answered (or not asked); leaving from there again isn't asked
+
+# Flyby ("when it flies out of an enemy's reach": not while it's Prone) and 2024's Agile: no opportunity attack.
+func slips_by(tk: Dictionary) -> bool:
+	return (Monsters.of(tk).get("traits", []) as Array).any(func(x): return x is Dictionary and (str(x.get("name", "")) == "Agile" or (str(x.get("name", "")) == "Flyby" and not is_prone(tk))))
 
 # Every enemy whose reach it leaves at the earliest step: {s, at (the last square in reach), foes:
 # [{foe, dev}]} (two goblins either side: both are asked), or {}. s counts the steps from was.
@@ -6950,8 +6957,7 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 	# Both years: "a creature that you can see": not an invisible one leaving, nor from a blinded one.
 	if "Invisible" in DmCard._fight_conds(net, str(tk.get("id", ""))):
 		return {}
-	# Flyby ("when it flies out of an enemy's reach": not while it's Prone) and 2024's Agile: none.
-	if mon and (Monsters.of(tk).get("traits", []) as Array).any(func(x): return x is Dictionary and (str(x.get("name", "")) == "Agile" or (str(x.get("name", "")) == "Flyby" and not is_prone(tk)))):
+	if mon and slips_by(tk):
 		return {}
 	# Whoever it holds comes along: they never leave each other's reach (Let go first, to walk off alone).
 	var held: Array = Reminders.holds(net, Fight.entry(net.fight, str(tk.get("id", "")))).map(func(h): return str(h.id))
