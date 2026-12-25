@@ -7473,8 +7473,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			if place.has("cancel"):
 				return
 			if sp.get("spare", false) == true and place.has("origin") and _table() != null:  # 2014's javelin: its target is attacked, not in the line
-				var hurled := str(_table().my_target().get("id", ""))
-				place["monsters"] = (place.get("monsters", []) as Array).filter(func(tk): return str(tk.get("id", "")) != hurled)
+				var struck := str(_table().my_target().get("id", ""))
+				place["monsters"] = (place.get("monsters", []) as Array).filter(func(tk): return str(tk.get("id", "")) != struck)
 	# A healing spell: who it's for first (ui/heal_pick.gd: you, a player, a creature on the map);
 	# tapping away casts nothing (the user, 2026-12-08).
 	var heal_to := []
@@ -9148,7 +9148,12 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 			_item_failed(o, "the fan tore")
 			_toast(str(o.item), [[r[0], t.text], ["%d or less: it doesn't work, and tears into useless tatters." % int(o.more.torn), t.danger]], [[str(r[1]), t.danger]])
 			return
-	await _cast_entry(e)
+	var went: bool = await _cast_entry(e)
+	if went and e.get("spare", false) == true:  # 2014's javelin, hurled: its own hit has 4d6 more (core/item_play.gd SWITCHES)
+		ItemPlay.set_switch(ch, Play.item(ch, str(o.id)), true, _fight_id(), maxi(0, _fight_round()))
+		_changed()
+	if went and o.more.get("bursts") is Array:
+		await _bursts(o)
 
 # A spell that isn't on the sheet, cast by a class feature: the feature's use (key: its counter's, or a slot's) for a
 # slot, no materials, in one action. As an item's is, on the sheet for the cast only.
@@ -9160,7 +9165,8 @@ func cast_by(feature: String, cls: String, spell: String, key: String) -> void:
 		"item": {"id": "", "key": "by:" + feature, "name": feature, "n": 1, "level": int(e.level), "scroll": false, "dc": null, "atk": null, "res": key}}, true)
 	await _cast_entry(e)
 
-func _cast_entry(e: Dictionary) -> void:
+# Whether it was cast (its use spent).
+func _cast_entry(e: Dictionary) -> bool:
 	if not (ch.get("spells") is Array):
 		ch["spells"] = []
 	ch.spells.append(e)
@@ -9169,16 +9175,13 @@ func _cast_entry(e: Dictionary) -> void:
 	Play.last_spent = {}
 	await _cast(ch.spells.size() - 1, int(e.item.level))
 	ItemSpells.casting = maxi(0, ItemSpells.casting - 1)
-	var went: bool = str(U.dg(Play.last_spent, "item").get("key", "")) == str(o.key)
+	var went: bool = str(U.dg(Play.last_spent, "item").get("key", "")) == str(e.item.key)
 	# Held while it lasts (a Wall of Fire concentrated on, a spell whose damage comes later, a
 	# Spiritual Weapon on the map): its Damage or its turn needs it. _item_spells_sweep lets it go after.
 	if not ItemSpells.lasting(ch, str(e.name)):
 		ch.spells.erase(e)
-	if went and e.get("spare", false) == true:  # 2014's javelin, hurled: its own hit has 4d6 more (core/item_play.gd SWITCHES)
-		ItemPlay.set_switch(ch, Play.item(ch, str(o.id)), true, _fight_id(), maxi(0, _fight_round()))
 	_changed()
-	if went and o.more.get("bursts") is Array:
-		await _bursts(o)
+	return went
 
 # A Horn of Blasting: "Each use of the horn's magic has a 20 percent chance of causing the horn to explode" (both
 # years): to the one who blew it, and the horn is gone.
