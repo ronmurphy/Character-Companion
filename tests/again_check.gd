@@ -661,11 +661,16 @@ func _until(done: Callable) -> bool:
 		await process_frame
 	return done.call()
 
+# The screen turned, as main.gd _fit_phone has it on a phone.
+func _turn(to: Vector2i) -> void:
+	root.content_scale_size = to
+	root.size = to
+
 func _turned() -> void:
 	const TALL := Vector2i(412, 915)
 	const WIDE := Vector2i(915, 412)
 	net.role = ""
-	root.size = TALL
+	_turn(TALL)
 	var main = load("res://main.gd").new()
 	load("res://ui/kit.gd").full(main)
 	root.add_child(main)
@@ -674,10 +679,10 @@ func _turned() -> void:
 	main.open_sheet(f)
 	await _frames(6)
 	var was = main.screen
-	root.size = WIDE
+	_turn(WIDE)
 	await _frames()
 	ok("turned with nothing asked: the wide screen at once", main._wide and main.screen != was)
-	root.size = TALL
+	_turn(TALL)
 	await _frames()
 	# A concentration save that failed (DC 30), Indomitable asked.
 	was = main.screen
@@ -685,7 +690,7 @@ func _turned() -> void:
 	was._conc_roll([60], 2)
 	await _frames()
 	var asked := _label(root, "Indomitable: roll again, +9") != null
-	root.size = WIDE
+	_turn(WIDE)
 	await _frames(20)
 	ok("turned while Indomitable is asked: the question stays, and the sheet it's for", asked and _label(root, "Indomitable: roll again, +9") != null and main.screen == was and not main._wide, _labels(root).slice(-12))
 	ok("…the save isn't decided", Play.concentration(f) == "Bless" and _used(f, "Indomitable") == 0, f.state)
@@ -695,7 +700,7 @@ func _turned() -> void:
 	ok("…answered: rolled again, then the wide screen", came and main.screen != was and _used(f, "Indomitable") == 1 and Play.conc_due(f).is_empty(), [came, f.resources, f.state])
 	ok("…and nothing more asked about a save that's made or lost", _label(root, "Roll CON save", true) == null, _labels(root))
 	# Turned and turned back before the answer: the same sheet.
-	root.size = TALL
+	_turn(TALL)
 	await _until(func(): return not main._wide)
 	await _frames()
 	was = main.screen
@@ -704,9 +709,9 @@ func _turned() -> void:
 	var roll := func(): got.append(await was._d20("save", "wis", 1, "WIS save", "", {"dc": 30}))
 	roll.call()
 	await _frames()
-	root.size = WIDE
+	_turn(WIDE)
 	await _frames(6)
-	root.size = TALL
+	_turn(TALL)
 	await _frames(6)
 	tap_text("Keep the ", true)
 	await _until(func(): return not main._turn_waits)
@@ -716,14 +721,16 @@ func _turned() -> void:
 	got.clear()
 	roll.call()
 	await _frames()
-	root.size = WIDE
+	_turn(WIDE)
 	await _frames(6)
+	var pad_at: Rect2 = _pad()._lift.get_child(0).get_global_rect() if _pad() != null else Rect2()
+	ok("turned with the roll pad up: all of it on the screen, the keys beside the words", pad_at.has_area() and root.get_visible_rect().encloses(pad_at) and not _pad()._body.vertical, [pad_at, root.get_visible_rect()])
 	await _type(20)
 	came = await _until(func(): return main._wide)
-	ok("turned with the roll pad up: its 20 counts", came and got.size() == 1 and int(got[0][2]) == 20, got)
+	ok("…its 20 counts", came and got.size() == 1 and int(got[0][2]) == 20, got)
 	RollPad.set_real_dice(false)
 	# Arcane Recovery's window: its slot comes back.
-	root.size = TALL
+	_turn(TALL)
 	await _until(func(): return not main._wide)
 	var z := _pc("2024", "Wizard", 2, ["Arcane Recovery"], {"Arcane Recovery": [1, 0, "long"]})
 	z["spellSlots"] = {"pact": null, "standard": [{"level": 1, "max": 3, "used": 2}]}
@@ -731,13 +738,13 @@ func _turned() -> void:
 	await _frames(6)
 	main.screen._slots_back("Arcane Recovery")
 	await _frames()
-	root.size = WIDE
+	_turn(WIDE)
 	await _frames(6)
 	var pressed := tap_text("Get 1 slot back")
 	came = await _until(func(): return main._wide)
 	ok("turned with Arcane Recovery's window up: the slot comes back", pressed and came and int(z.spellSlots.standard[0].used) == 1 and _used(z, "Arcane Recovery") == 1, [pressed, z.spellSlots, z.resources])
 	# The list left with a question up: nothing's decided on a sheet that's gone.
-	root.size = TALL
+	_turn(TALL)
 	await _until(func(): return not main._wide)
 	main.open_sheet(f)
 	await _frames(6)

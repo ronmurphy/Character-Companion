@@ -23,6 +23,9 @@ var _shown: Label
 var _sum: Label
 var _ok: Control
 var _lift: MarginContainer
+var _body: BoxContainer  # the words, then the keys: under them, or beside them (_lay)
+var _words: VBoxContainer
+var _link: Label
 var _sent := false
 
 # Whether this device rolls real dice (Settings → Dice). Saved.
@@ -105,6 +108,8 @@ func setup(theme: Dictionary, title: String, dice: String, add: int, note := "",
 	load("res://ui/back_rule.gd").claim(self, _close)
 	K.on_tap(dim, _close)
 	var v := K.VB(10)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_words = v
 	v.add_child(K.L(title, t.fb, 14, t.text2))
 	v.add_child(K.L("What's the total?" if dice == "total" else ("What did %s %s show?" % ["your" if whose == "" else whose + "'s", dice] if dice.begins_with("d") else "What did the dice show? (%s)" % dice), t.fh, 21, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if note != "":
@@ -123,15 +128,20 @@ func setup(theme: Dictionary, title: String, dice: String, add: int, note := "",
 		grid.add_child(key)
 		if k == "OK":
 			_ok = key
-	v.add_child(grid)
+	_body = BoxContainer.new()
+	_body.vertical = true
+	_body.add_theme_constant_override("separation", int(10 * K.S))
+	_body.add_child(v)
+	_body.add_child(grid)
 	# The DM typing a player's number (whose), or a total: nothing for the app to roll (the review,
 	# 2026-12-17: the link closed the pad and did nothing).
 	if whose == "" and dice != "total":
 		var link := K.L("Roll it for me instead", t.fb, 15, t.accent, HORIZONTAL_ALIGNMENT_CENTER)
 		link.custom_minimum_size.y = 36 * K.S
 		K.on_tap(link, _finish.bind({"app": true}))
-		v.add_child(link)
-	var card := K.P(t.sheet, v, [20, 16, 20, 14])
+		_body.add_child(link)
+		_link = link
+	var card := K.P(t.sheet, _body, [20, 16, 20, 14])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	_lift = MarginContainer.new()
 	_lift.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -139,12 +149,22 @@ func setup(theme: Dictionary, title: String, dice: String, add: int, note := "",
 	_lift.add_theme_constant_override("margin_bottom", int(8 * K.S))
 	_lift.add_child(card)
 	add_child(_lift)
-	resized.connect(func():
-		var side := maxf(K.sheet_side(size.x), (size.x - 440 * K.S) / 2.0)
-		for s in ["left", "right"]:
-			_lift.add_theme_constant_override("margin_" + s, int(side)))
+	resized.connect(_lay)
 	_show()
 	return self
+
+# On a phone held sideways the words and the keys don't fit one above the other (the title went off the top, and
+# "roll two d20s and keep the higher" with it): the keys beside the words there.
+func _lay() -> void:
+	var flat: bool = size.y < 520 * K.S and size.x >= 640 * K.S
+	if flat == _body.vertical:
+		_body.vertical = not flat
+		_body.add_theme_constant_override("separation", int((24 if flat else 10) * K.S))
+		if _link != null:
+			_link.reparent(_words if flat else _body)
+	var side := maxf(8 * K.S, (size.x - 720 * K.S) / 2.0) if flat else maxf(K.sheet_side(size.x), (size.x - 440 * K.S) / 2.0)
+	for s in ["left", "right"]:
+		_lift.add_theme_constant_override("margin_" + s, int(side))
 
 func _key(k: String) -> Control:
 	# OK is Send: the messenger's icon and the word (the user's idea and my pick B, 2026-12-17:

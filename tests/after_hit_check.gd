@@ -245,7 +245,7 @@ func _dm_card() -> void:
 	s = hit.call(["Topple"])
 	ok("a golem isn't immune to Prone, nor to Stunned", not "Prone" in golem and conds(net, "og") == ["Prone"], golem)
 	var proof := ""
-	for a in ["ghost", "specter", "swarm-of-bats", "swarm-of-rats", "air-elemental"]:
+	for a in ["ghost", "specter", "swarm-of-bats", "air-elemental"]:  # (not the rats: CON −1, a rolled 1 fails even DC 1)
 		if "Stunned" in HitCard._immune_to(Monsters.stats(a, "2024")):
 			proof = a
 	big.merge({"art": proof, "name": "Swarm"}, true)

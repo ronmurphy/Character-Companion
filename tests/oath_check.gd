@@ -167,9 +167,14 @@ func _the_dm() -> void:
 	net.fight_op({"op": "cond", "id": "g", "n": "Frightened", "on": true, "left": 3})
 	ok("Frightened by something else: nothing of it", Fight._cond_of(Fight.entry(net.fight, "g"), "Frightened").get("only", false) == false, Fight.entry(net.fight, "g"))
 	net.fight_op({"op": "cond", "id": "g", "n": "Frightened", "on": false})
-	_cards_gone()
-	abjure.call("g", 1)
-	abjure.call("s", 1)
+	for i in 20:  # (both have −1: a rolled 1 fails even DC 1)
+		_cards_gone()
+		abjure.call("g", 1)
+		abjure.call("s", 1)
+		if conds(net, "g").is_empty() and conds(net, "s").is_empty():
+			break
+		for id in ["g", "s"]:
+			net.fight_op({"op": "cond", "id": id, "n": "Frightened", "on": false})
 	await _frames()
 	ok("a save made: not frightened", conds(net, "g").is_empty() and _label_with("None frightened") != null)
 	# Turn the Unholy.
