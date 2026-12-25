@@ -385,6 +385,41 @@ static func fort_save(st: Dictionary, dmg: int, d: int) -> Dictionary:
 	var b := save_bonus(st, "con")
 	return {"up": d + b >= 5 + dmg, "dc": 5 + dmg, "tot": d + b, "dice": "d20 (%d) %s %d = %d" % [d, "+" if b >= 0 else "−", absi(b), d + b]}
 
+# What it can concentrate on: the concentration spells its Spellcasting names (that year's), and an action of its
+# own that says so (an imp's Invisibility, "as if concentrating on a spell"; 2024's Luring Song). Not one it
+# keeps up without (2024's Shapechange, "no Concentration … required to maintain the spell").
+static func conc_spells(st: Dictionary, year: String) -> Array:
+	var out := []
+	var spells: Dictionary = load("res://core/srd_spells.gd").data().get(year, {})
+	for sec in ["traits", "actions", "bonus", "reactions"]:
+		for x in st.get(sec, []) if st.get(sec) is Array else []:
+			if not (x is Dictionary):
+				continue
+			var d := str(x.get("desc", "")).replace("’", "'").to_lower()
+			if str(x.get("name", "")).to_lower().contains("spellcasting"):
+				d = RegEx.create_from_string("[\\w' ]+\\([^)]*no concentration[^)]*\\)|\\([^)]*\\)").sub(d, "", true)
+				for w in RegEx.create_from_string("[,:.\n]").sub(d, "|", true).split("|"):
+					var n := w.lstrip(" -*").rstrip(" *")
+					if spells.has(n) and spells[n].get("concentration", false) == true:
+						out.append(_title(n))
+			elif RegEx.create_from_string("concentrating on a spell|maintains concentration|until [^.]{0,60}concentration (on it )?ends").search(d) != null:
+				out.append(str(x.get("name", "")))
+	out.sort()
+	return out
+
+# "hold person" as the sheets write it: "Hold Person", "Protection from Evil and Good".
+static func _title(n: String) -> String:
+	return " ".join(Array(n.split(" ")).map(func(w): return w if w in ["of", "and", "from", "the", "without"] else w.left(1).to_upper() + w.substr(1)))
+
+# Its Constitution save to keep concentrating, d on its d20: "DC 10 or half the damage, whichever is higher", 2024's
+# no more than 30. {up, dc, tot, dice}, as fort_save.
+static func conc_save(st: Dictionary, dmg: int, d: int, year: String) -> Dictionary:
+	var dc := maxi(10, dmg / 2)
+	return fort_save(st, (mini(dc, 30) if year == "2024" else dc) - 5, d)
+
+static func conc_said(spell: String, got: Dictionary, up: bool, why := "") -> String:
+	return "Concentration on %s: CON save %d%s vs DC %d: %s" % [spell, int(got.tot), (", " + why) if why != "" else "", int(got.dc), "it holds" if up else "it ends"]
+
 # A token's stat block as it is in the fight: `of`, and `stone` (the table's year) while it's Petrified.
 static func now(net, tk: Dictionary) -> Dictionary:
 	var st := of(tk)

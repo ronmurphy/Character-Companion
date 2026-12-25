@@ -33,6 +33,7 @@ var _half_box: HFlowContainer
 var _who_flow: HFlowContainer
 var _cond_flow: HFlowContainer
 var _go: Control
+var _held := "?"  # the monster whose concentration holds the condition, "" nobody's; "?": the one whose turn it is
 var _err: Label
 
 static func open(tree: SceneTree, theme: Dictionary, table) -> Control:
@@ -198,6 +199,14 @@ func _fill() -> void:
 			else:
 				_conds.append(c)
 			_fill(), "Cond_" + (c if c != "" else "None")))
+	# A monster's spell holds it: it goes when that one stops concentrating (core/table_net.gd conc_asked).
+	for x in net.fight.get("list", []) if net.in_fight() and _conds.size() else []:
+		if str(x.get("mconc", "")) != "":
+			var hid := str(x.id)
+			var lit := _held_by() == hid
+			_cond_flow.add_child(_chip("Held by %s's %s" % [str(x.name).get_slice(" (", 0), str(x.mconc)], lit, func():
+				_held = "" if lit else hid
+				_fill(), "Held_" + hid.validate_node_name()))
 	if _who.is_empty():
 		_who_flow.add_child(K.L("Nobody at the table yet.", t.fb, 13, t.text2))
 	for dev in _who:
@@ -211,6 +220,10 @@ func _fill() -> void:
 	var send := _chip("Ask %d to roll ›" % n, n > 0, _send, "SendCall")
 	_go.add_child(send)
 	_go.add_child(_chip("Cancel", false, close, "CancelCall"))
+
+func _held_by() -> String:
+	var cur := str(net.fight.get("cur", "")) if net.in_fight() else ""
+	return _held if _held != "?" else (cur if net.conc_of(cur) != "" else "")
 
 # "Half on a success" only once there's damage to halve (found 2026-12-09: it showed for a poison cloud).
 func _half_shown() -> void:
@@ -231,9 +244,11 @@ func _send() -> void:
 	if devs.is_empty():
 		return
 	var what := _what.text.strip_edges()
-	net.call_save(devs, {"what": what if what != "" else "The DM", "ab": _ab, "dc": _dc, "dmg": int(d.dmg), "type": str(d.type), "half": _half,
+	var hits: Array = net.call_save(devs, {"what": what if what != "" else "The DM", "ab": _ab, "dc": _dc, "dmg": int(d.dmg), "type": str(d.type), "half": _half,
 		"parts": d.get("parts", []), "hide_dc": _hide, "cond": ", ".join(CONDS.filter(func(c): return c in _conds and c != "Exhaustion")),
 		"tire": 1 if "Exhaustion" in _conds else 0, "cover": _cover if _ab == "DEX" else 0})
+	if _held_by() != "" and _conds.size():
+		net.conc_asked(hits, _held_by(), _conds)
 	if str(d.text) != "":
 		net.say("info", "%s save, DC %d: %s damage (%s) on a fail" % [_ab, _dc, str(d.dmg), str(d.text)], 5)
 	close()

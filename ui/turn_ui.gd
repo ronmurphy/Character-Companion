@@ -612,6 +612,8 @@ func _marks(e: Dictionary) -> Array:
 		out.append({"key": "Help", "n": "Helped", "more": "Helped: advantage on their next check of that kind", "tone": "help"})
 	if str(e.get("conc", "")) != "":
 		out.append({"key": "concentration", "n": str(e.conc), "more": "Concentrating on " + str(e.conc), "tone": "conc"})
+	if dm and str(e.get("mconc", "")) != "":  # a monster's: the DM's to know
+		out.append({"key": "concentration", "n": str(e.mconc), "more": "Concentrating on " + str(e.mconc), "tone": "conc"})
 	for k in out.size():
 		out[k]["at"] = k
 	out.sort_custom(func(a, b): return [RED_FIRST[a.tone], a.at] < [RED_FIRST[b.tone], b.at])
@@ -1575,12 +1577,58 @@ func cond_pop(id: String) -> void:
 		var on := have.has(n)
 		var label: String = n + ((" · %d" % have[n]) if on and int(have[n]) > 0 else "")
 		var c := _chip(label, func():
-			net.fight_op({"op": "cond", "id": id, "n": n, "on": not on, "left": _rounds, "who": _from_now(e)})
+			var op := {"op": "cond", "id": id, "n": n, "on": not on, "left": _rounds, "who": _from_now(e)}
+			var by := _held_now(id)
+			if by != "" and (n != "Prone" or _held.has(id)):  # (knocked down is no spell's to hold)
+				op.merge({"by": "m:" + by, "spell": net.conc_of(by)})
+			net.fight_op(op)
+			_held.erase(id)
 			_from.erase(id)
 			_close_pop(), on, 12)
 		c.name = "Cond_" + n
 		flow.add_child(c)
-	_popup("Conditions · %s" % str(e.name), [rr, flow] if frm == null else [rr, frm, flow], [])
+	_popup("Conditions · %s" % str(e.name), [rr, frm, _held_row(id), flow].filter(func(x): return x != null), [])
+
+# What a monster can concentrate on (core/monsters.gd conc_spells): a tap and it does.
+func conc_pop(id: String) -> void:
+	var tk: Dictionary = net.table_token(id)
+	var flow := HFlowContainer.new()
+	flow.name = "ConcList"
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	for sp in Monsters.conc_spells(Monsters.of(tk), str(tk.get("ed", Monsters.table_year()))):
+		flow.add_child(_chip(sp, func():
+			net.conc_put(id, sp)
+			_close_pop(), sp == net.conc_of(id), 12))
+	_popup("Concentrating · %s" % str(tk.get("name", "")), [flow], [])
+
+# A condition that goes when a monster stops concentrating: whose spell holds the next one, the DM's tap. The one
+# whose turn it is, when its spell is one that puts a condition on. {} nobody's.
+var _held := {}  # the entry it's for → the monster tapped, "" nobody
+
+func _held_now(id: String) -> String:
+	if _held.has(id):
+		return str(_held[id])
+	var cur := str(net.fight.get("cur", ""))
+	var sp: String = net.conc_of(cur)
+	return cur if sp != "" and (sp.contains("nvisib") or not load("res://core/in_app.gd").save_cond_of(sp, Monsters.table_year()).is_empty()) else ""
+
+func _held_row(id: String) -> Control:
+	var on: Array = net.fight.get("list", []).filter(func(x): return str(x.get("mconc", "")) != "")
+	if on.is_empty():
+		return null
+	var row := HFlowContainer.new()
+	row.name = "HeldRow"
+	row.add_theme_constant_override("h_separation", int(6 * K.S))
+	row.add_theme_constant_override("v_separation", int(4 * K.S))
+	var lab := K.L("Ends with:", t.fb, 12, t.text2)
+	lab.tooltip_text = "The spell that holds it: when the caster stops concentrating, the condition goes"
+	row.add_child(K.center_v(lab))
+	for o in [["", "no spell"]] + on.map(func(x): return [str(x.id), "%s's %s" % [Reminders.short_name(str(x.name)), str(x.mconc)]]):
+		row.add_child(_chip(str(o[1]), func():
+			_held[id] = str(o[0])
+			cond_pop(id), _held_now(id) == str(o[0]), 12))
+	return row
 
 # Who the next Grappled, Restrained, Frightened or Charmed comes from, so the reminders can say "Held by
 # Kenny": the one whose turn it is, when it's on the other side, else whoever the DM taps; "" nobody.

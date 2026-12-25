@@ -904,6 +904,7 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 			s.how = str(s.how).replace(" · Legendary Resistance", "")
 	s.applied = want
 	s.pick = k
+	_conc(tree, t, net, s, holder, tk)
 	_cond_apply(net, s, s.options[k].get("on", false) == true and s.kind in ["save", "roll", "pool"] and not s.options[k].get("undo", false))
 	_mast_apply(tree, t, net, s, holder)
 	_dm_log(net, s)
@@ -957,6 +958,62 @@ static func _fort_word(s: Dictionary) -> String:
 
 static func _dm_fort(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> void:
 	s.fort["dm"] = not s.fort.up
+	_dm_apply(tree, t, net, s, holder, int(s.pick))
+
+# A monster that concentrates (core/table_net.gd "conc") and takes this damage: its CON save, one for each hit, rolled
+# once and counted again when the DM changes the call. The DM's alone: conc_line on the card, a History line of its own.
+static func _conc(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control, tk: Dictionary) -> void:
+	var c: Dictionary = s.get("mconc", {})
+	s["conc_line"] = ""
+	c["wait"] = false
+	if not c.has("spell"):
+		c["spell"] = net.conc_of(str(s.id))
+	if tk.is_empty() or str(c.spell) == "":
+		return
+	s["mconc"] = c
+	var up := true
+	if int(s.applied) > 0 and int(s.get("hp", 0)) > 0:  # (at 0 it ends without a save: core/table_net.gd _mconc_tick)
+		if not c.has("d"):
+			var rolled := func(d: int):
+				var kept := SaveEdge.staggered_d20(net, str(s.id), d)
+				c["d"] = kept[0]
+				c["why"] = kept[1]
+			if DiceHand.monsters():
+				c["wait"] = true
+				s.conc_line = "Concentration on %s: its CON save…" % str(c.spell)
+				if not c.get("asked", false):
+					c["asked"] = true
+					var hid := holder.get_instance_id() if is_instance_valid(holder) else 0
+					_monster_d20(tree, tk, "CON save", func(d: int):
+						rolled.call(d)
+						if is_instance_valid(net):
+							_dm_apply(tree, t, net, s, instance_from_id(hid) as Control if hid != 0 else null, int(s.pick), true))
+				return
+			rolled.call(randi_range(1, 20))
+		var got := Monsters.conc_save(Monsters.of(tk), int(s.applied), int(c.d), str(tk.get("ed", Monsters.table_year())))
+		up = c.dm if c.has("dm") else got.up
+		c["up"] = up
+		s.conc_line = Monsters.conc_said(str(c.spell), got, up, str(c.get("why", ""))) + (" (your call)" if c.has("dm") else "")
+	if up == (c.get("ended", false) == true):  # it changed
+		if up and net.conc_of(str(s.id)) == "":
+			net.conc_put(str(s.id), str(c.spell))
+			c["ended"] = false
+		elif not up and net.conc_of(str(s.id)) == str(c.spell):
+			net.conc_put(str(s.id), "")
+			c["ended"] = true
+	if s.conc_line != "" or c.has("logged"):
+		c["logged"] = true
+		net.log_put({"id": str(s.log_id) + ":conc", "k": "fight", "dm_only": true, "at": Time.get_unix_time_from_system(),
+			"text": "%s: %s" % [str(tk.get("name", "")), str(s.conc_line) if s.conc_line != "" else "Concentration on %s: no save, that hit did nothing" % str(c.spell)]})
+
+# The DM's own call on it, "" for none, and its button.
+static func _conc_word(s: Dictionary) -> String:
+	if str(s.get("conc_line", "")) == "" or s.mconc.get("wait", false):
+		return ""
+	return "It stops concentrating" if s.mconc.up else "It keeps concentrating"
+
+static func _dm_conc(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> void:
+	s.mconc["dm"] = not s.mconc.up
 	_dm_apply(tree, t, net, s, holder, int(s.pick))
 
 # What a spell puts on the creature beside its damage, or with none, read into the card's state (s). when:
@@ -1417,6 +1474,10 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		var fl := K.L(str(s.fort_line), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		fl.name = "FortLine"
 		v.add_child(fl)
+	if str(s.get("conc_line", "")) != "":
+		var cl := K.L(str(s.conc_line), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		cl.name = "ConcLine"
+		v.add_child(cl)
 	if not s.missing and dmg > 0 and int(s.hp) <= 0:
 		v.add_child(K.L("%s is down." % s.to, t.fb, 14, t.danger))
 	var row := HFlowContainer.new()
@@ -1441,6 +1502,11 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		fb.name = "FortCall"
 		fb.size_flags_horizontal = Control.SIZE_FILL
 		row.add_child(fb)
+	if _conc_word(s) != "":
+		var cb := _button(t, _conc_word(s), "", t.accent, func(): _dm_conc(tree, t, net, s, holder))
+		cb.name = "ConcCall"
+		cb.size_flags_horizontal = Control.SIZE_FILL
+		row.add_child(cb)
 	if _cover_fits(s):
 		var DmCard = load("res://ui/dm_card.gd")
 		var why: String = DmCard.cover_said(int(s.cov.n), s.cov.auto, s.cov.get("dm", false) == true, "AC" if s.cov.has("roll") else "on the save")
@@ -1544,6 +1610,8 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 		bits.append(str(s.mast_line))
 	if str(s.get("fort_line", "")) != "":
 		bits.append(str(s.fort_line))
+	if str(s.get("conc_line", "")) != "":
+		bits.append(str(s.conc_line))
 	var words := K.VB(0, [K.L(str(s.to), t.fb, 15, t.text), K.L(" · ".join(bits), t.fb, 12, t.danger if down else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var call: Control = K.L(big, t.fh, 20, t.danger if dmg > 0 else t.text2)
@@ -1563,6 +1631,8 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 			btns.add_child(_chip(t, _mast_word(s), t.accent, func(): _dm_mast(tree, t, net, s, holder)))
 		if _fort_word(s) != "":
 			btns.add_child(_chip(t, _fort_word(s), t.accent, func(): _dm_fort(tree, t, net, s, holder)))
+		if _conc_word(s) != "":
+			btns.add_child(_chip(t, _conc_word(s), t.accent, func(): _dm_conc(tree, t, net, s, holder)))
 		# Its cover: always on an attack's row; on a save's only when there is some (a Fireball's rows are many).
 		if _cover_fits(s) and (s.cov.has("roll") or int(s.cov.auto.get("n", 0)) > 0 or int(s.cov.n) > 0):
 			btns.add_child(load("res://ui/dm_card.gd").cover_chip(t, int(s.cov.n), func(n: int): _dm_cover(tree, t, net, s, holder, n), true))

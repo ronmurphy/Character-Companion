@@ -877,6 +877,18 @@ static func fight_rows(mv, tk: Dictionary) -> Control:
 		fl.add_child(sc)
 	if conds.is_empty() and tu == null:
 		fl.add_child(K.center_v(K.L("none", t.fb, 12, t.text2)))
+	# What it concentrates on: a tap picks it, or takes it off (core/table_net.gd "conc").
+	var on_spell := str(e.get("mconc", ""))
+	if on_spell != "":
+		var cc: Control = mv._chip(K.L("Concentrating: %s  ×" % on_spell, t.fb, 12, t.success), func(): net.conc_put(id, ""))
+		cc.name = "Concentrating"
+		cc.tooltip_text = "It stops concentrating: what the spell holds ends with it"
+		fl.add_child(cc)
+	elif tu != null and str(e.get("dev", "")) == "" and Monsters.conc_spells(Monsters.of(tk), str(tk.get("ed", Monsters.table_year()))).size():
+		var cp: Control = mv._chip(K.L("Concentrating ›", t.fb, 12, t.success), func(): tu.conc_pop(id))
+		cp.name = "ConcPick"
+		cp.tooltip_text = "It cast a spell it concentrates on: a hit asks for its CON save"
+		fl.add_child(cp)
 	if tu != null:
 		var add: Control = mv._chip(K.L("+ Add", t.fb, 12, t.accent), func(): tu.cond_pop(id))
 		add.name = "CondAdd"
@@ -952,7 +964,7 @@ static func rows_key(mv, tk: Dictionary) -> String:
 		return ""
 	var conds: Array = (e.get("conds", []) as Array).map(func(c): return "%s:%d" % [str(c.get("n", "")), int(c.get("left", -1))]) if e.get("conds") is Array else []
 	return JSON.stringify([conds, -1 if e.get("init") == null else int(e.init), Fight.place(net.fight, str(e.id)),
-		str(net.fight.get("cur", "")) == str(e.id), more_given(net.fight, e), str(e.get("surp", "")), Fight.cant_yet(e), e.get("mast", [])])
+		str(net.fight.get("cur", "")) == str(e.id), more_given(net.fight, e), str(e.get("surp", "")), Fight.cant_yet(e), e.get("mast", []), e.get("mconc", "")])
 
 # Surprised by 2014's rule and its first turn isn't over (core/fight.gd cant_yet): said over its
 # attacks, here and in the turn order. The DM isn't stopped, only told. Null when it isn't.
@@ -1650,6 +1662,7 @@ static func set_hp(mv, tk: Dictionary, hp: int) -> void:
 	tk["hp"] = clampi(hp, 0, int(tk.get("hp_max", hp)))
 	if int(tk.hp) < was and mv.is_inside_tree() and TableNet.running(mv.get_tree()) != null:
 		TableNet.running(mv.get_tree()).wake(str(tk.get("id", "")), was - int(tk.hp))  # Sleep ends with damage
+		TableNet.running(mv.get_tree()).conc_hurt(str(tk.get("id", "")), was - int(tk.hp))
 	if was <= 0 and int(tk.hp) > 0 and mv._is_monster(tk):
 		TableNet.restore_aims(mv._tokens(), tk)  # healed (or a mistake fixed): its arrows come back
 	if was > 0 and int(tk.hp) == 0 and mv._is_monster(tk):
