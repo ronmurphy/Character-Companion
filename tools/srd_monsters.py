@@ -10,6 +10,7 @@ Wizards of the Coast LLC, CC-BY-4.0; the project MIT). Only the SRD: nothing els
 The PDF (SRD 5.2.1 itself) gives each 2024 creature its own Initiative bonus ("init"), which 5e-bits
 doesn't have: a dragon's is +12, not its Dexterity's +0. Into a file already made, that and the FIXES:
   python3 -I app/tools/srd_monsters.py init app/data/srd_monsters_2024.json SRD_CC_v5.2.1.pdf
+Only the FIXES, for either year:  python3 -I app/tools/srd_monsters.py fix app/data/srd_monsters.json 2014
 Each gets "group": creature (beasts), npc (humanoids) or monster (the rest), for the + Token chips.
 2024 adds "bonus" (bonus actions) and "gear"; its spellcasting lists its spells in the text, and
 damage that counts only sometimes ("plus 2 (1d4) if the attack roll had Advantage", "or 12 (2d8 + 3)
@@ -257,6 +258,98 @@ ADDED = {
         "group": "creature", "ed": "2024"},
 }
 
+
+# What SRD 5.2.1 says beside a monster's spell ("Fireball (level 5 version)"), which 5e-bits leaves out
+# (read from the PDF, 2026-12-25). Written into the text of its Spellcasting.
+SHAPE = "Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell"
+NOTES24 = {
+    "adult-black-dragon": {"Acid Arrow": "level 3 version"},
+    "ancient-black-dragon": {"Acid Arrow": "level 4 version", "Vitriolic Sphere": "level 5 version"},
+    "ancient-blue-dragon": {"Shatter": "level 3 version"},
+    "adult-brass-dragon": {"Shapechange": SHAPE},
+    "ancient-brass-dragon": {"Scorching Ray": "level 3 version", "Shapechange": SHAPE},
+    "adult-bronze-dragon": {"Guiding Bolt": "level 2 version", "Shapechange": SHAPE},
+    "ancient-bronze-dragon": {"Guiding Bolt": "level 2 version", "Shapechange": SHAPE},
+    "adult-copper-dragon": {"Mind Spike": "level 4 version", "Shapechange": SHAPE},
+    "ancient-copper-dragon": {"Mind Spike": "level 5 version", "Shapechange": SHAPE},
+    "couatl": {"Shapechange": SHAPE},
+    "deva": {"Shapechange": SHAPE},
+    "djinni": {"Create Food and Water": "can create wine instead of water"},
+    "dryad": {"Charm Monster": "lasts 24 hours; ends early if the dryad casts the spell again"},
+    "efreeti": {"Wall of Fire": "level 7 version"},
+    "adult-gold-dragon": {"Guiding Bolt": "level 2 version", "Shapechange": SHAPE},
+    "ancient-gold-dragon": {"Guiding Bolt": "level 4 version", "Shapechange": SHAPE, "Flame Strike": "level 6 version"},
+    "adult-green-dragon": {"Mind Spike": "level 3 version"},
+    "ancient-green-dragon": {"Mind Spike": "level 5 version"},
+    "green-hag": {"Disguise Self": "24-hour duration", "Invisibility": "self only, and the hag leaves no tracks while Invisible", "Ray of Sickness": "level 3 version"},
+    "guardian-naga": {"Cure Wounds": "level 6 version", "Flame Strike": "level 6 version"},
+    "lamia": {"Disguise Self": "can appear as a Large or Medium biped"},
+    "lich": {"Fireball": "level 5 version", "Lightning Bolt": "level 5 version"},
+    "mage": {"Mage Armor": "included in AC", "Fireball": "level 4 version"},
+    "archmage": {"Mage Armor": "included in AC", "Lightning Bolt": "level 7 version", "Cone of Cold": "level 9 version", "Mind Blank": "cast before combat"},
+    "mummy-lord": {"Insect Plague": "level 7 version"},
+    "night-hag": {"Magic Missile": "level 4 version", "Plane Shift": "self only"},
+    "oni": {"Charm Person": "level 2 version"},
+    "adult-red-dragon": {"Command": "level 2 version"},
+    "ancient-red-dragon": {"Command": "level 2 version", "Scorching Ray": "level 3 version", "Fireball": "level 6 version"},
+    "adult-silver-dragon": {"Shapechange": SHAPE, "Ice Storm": "level 5 version"},
+    "ancient-silver-dragon": {"Ice Knife": "level 2 version", "Shapechange": SHAPE, "Ice Storm": "level 7 version"},
+    "spirit-naga": {"Hold Person": "level 3 version", "Lightning Bolt": "level 4 version"},
+}
+
+def _notes(monsters):
+    for k, by in NOTES24.items():
+        for a in monsters.get(k, {}).get("actions", []):
+            if a["name"] == "Spellcasting":
+                at = re.search(r"At will:|\d/day", a["desc"], re.I).start()
+                for spell, note in by.items():
+                    a["desc"] = a["desc"][:at] + re.sub(re.escape(spell) + r"(?=[,.])", lambda m: "%s (%s)" % (m[0], note), a["desc"][at:], count=1)
+
+# A part of one creature's text, and what goes with it: every place in it with this name.
+def _entry(name, old="", new="", drop=(), **put):
+    def go(o):
+        for sec in ("traits", "actions", "bonus", "reactions", "legendary"):
+            for a in o.get(sec, []):
+                if a["name"] == name:
+                    if old:
+                        a["desc"] = a["desc"].replace(old, new)
+                    a.update(put)
+                    for d in drop:
+                        a.pop(d, None)
+    return go
+
+def _all(*fx):
+    def go(o):
+        for f in fx:
+            f(o) if callable(f) else o.update(f)
+    return go
+
+# An "attack" of +0 that is no attack: 5e-bits gives some a bonus of 0 (a Vampire's Move, an Octopus's Ink
+# Cloud), and the app would offer to roll it.
+def _no_false_hits(monsters):
+    for o in monsters.values():
+        for sec in ("traits", "actions", "bonus", "reactions", "legendary"):
+            for a in o.get(sec, []):
+                if a.get("hit") == 0 and "to hit" not in a["desc"] and "Attack Roll" not in a["desc"]:
+                    a.pop("hit")
+
+_CHANGE = {"name": "Change Shape", "desc": "The dragon magically polymorphs into a humanoid or beast that has a challenge rating no higher than its own, or back into its true form. It reverts to its true form if it dies. Any equipment it is wearing or carrying is absorbed or borne by the new form (the dragon's choice).\nIn a new form, the dragon retains its alignment, hit points, Hit Dice, ability to speak, proficiencies, Legendary Resistance, lair actions, and Intelligence, Wisdom, and Charisma scores, as well as this action. Its statistics and capabilities are otherwise replaced by those of the new form, except any class features or legendary actions of that form."}
+
+def _change_shape(o):  # SRD 5.1 has it for the adult ones too; 5e-bits only for the ancient
+    if not any(a["name"] == "Change Shape" for a in o["actions"]):
+        o["actions"].append(dict(_CHANGE))
+
+def _mind_jolt(o):  # 5e-bits broke one legendary action in two ("Spike (level 5 version)")
+    o["legendary"] = [a for a in o["legendary"] if not a["name"].startswith("Spike")]
+    _entry("Mind Jolt", "level 4 version", "level 5 version")(o)
+
+def _captains_charm(o):
+    o["bonus"] = [{"name": "Captain\u2019s Charm", "desc": "Wisdom Saving Throw: DC 14, one creature the pirate can see within 30 feet. Failure: The target has the Charmed condition until the start of the pirate\u2019s next turn.", "dc": {"n": 14, "ab": "WIS"}}]
+
+def _mephit(o):
+    _entry("Innate Spellcasting", usage="1/day")(o)
+
+# The PDFs beside the data, every number (~/.config/plasmallm/tools/cc-srd-monsters.py, 2026-12-25).
 FIXES = {
     "2014": {
         "cult-fanatic": {"hp": 33, "hp_roll": "6d8+6"},     # SRD 5.1: "Hit Points 33 (6d8 + 6)" (5e-bits: 22, 6d8-5)
@@ -267,9 +360,49 @@ FIXES = {
         "deep-gnome-svirfneblin": {"xp": 100},             # "Challenge 1/2 (100 XP)"
         "dretch": {"xp": 50},                              # "Challenge 1/4 (50 XP)"
         "riding-horse": {"xp": 50},                        # "Challenge 1/4 (50 XP)"
+        "adult-brass-dragon": {"speed": "40 ft., burrow 30 ft., fly 80 ft."},
+        "adult-bronze-dragon": _change_shape,
+        "adult-gold-dragon": _change_shape,
+        "adult-silver-dragon": _all(_change_shape, _entry("Wing Attack (Costs 2 Actions)", "DC 22", "DC 21", dc={"n": 21, "ab": "DEX"})),
+        "assassin": _entry("Sneak Attack (1/Turn)", "extra 13 (4d6)", "extra 14 (4d6)"),
+        "black-bear": {"skills": "Perception +3"},
+        "black-pudding": {"cond_immune": "Blinded, Charmed, Deafened, Exhaustion, Frightened, Prone"},
+        "blink-dog": {"senses": "passive perception 13"},
+        "crocodile": {"speed": "20 ft., swim 30 ft."},
+        "doppelganger": {"alignment": "neutral"},
+        "dust-mephit": _mephit,
+        "efreeti": _entry("Elemental Demise", "djinni", "efreeti"),
+        "ettercap": _entry("Web", "is vulnerable to fire damage and immune to bludgeoning damage", "has vulnerability to fire damage and immunity to bludgeoning, poison, and psychic damage"),
+        "flying-sword": {"cond_immune": "Blinded, Charmed, Deafened, Frightened, Paralyzed, Petrified, Poisoned"},
+        "giant-wasp": {"speed": "10 ft., fly 50 ft."},
+        "gynosphinx": _entry("Claw", "+9 to hit", "+8 to hit", hit=8),
+        "half-red-dragon-veteran": {"skills": "Athletics +5, Perception +2"},
+        "hunter-shark": {"senses": "blindsight 30 ft., passive perception 12"},
+        "ice-devil": _all({"immune": "cold, fire, poison"}, _entry("Wall of Ice", usage="Recharge 6", recharge=6)),
+        "ice-mephit": _mephit,
+        "iron-golem": _entry("Poison Breath", usage="Recharge 6", recharge=6),
+        "kraken": _all(_entry("Bite", "Attack: +7", "Attack: +17", hit=17), _entry("Tentacle", "Attack: +7", "Attack: +17", hit=17)),
+        "magma-mephit": _mephit,
+        "manticore": {"languages": "Common"},
+        "ochre-jelly": {"cond_immune": "Blinded, Charmed, Deafened, Exhaustion, Frightened, Prone"},
+        "rug-of-smothering": {"cond_immune": "Blinded, Charmed, Deafened, Frightened, Paralyzed, Petrified, Poisoned"},
+        "shambling-mound": {"cond_immune": "Blinded, Deafened, Exhaustion"},
+        "shrieker": {"cond_immune": "Blinded, Deafened, Frightened"},
+        "solar": _entry("Slaying Longbow", "190 hit points", "100 hit points"),
+        "spider": {"senses": "darkvision 30 ft., passive perception 10"},
+        "spy": {"skills": "Deception +5, Insight +4, Investigation +5, Perception +6, Persuasion +5, Sleight of Hand +4, Stealth +4"},
+        "steam-mephit": _mephit,
+        "swarm-of-ravens": {"skills": "Perception +5"},
+        "violet-fungus": {"cond_immune": "Blinded, Deafened, Frightened"},
+        "werewolf-human": {"skills": "Perception +4, Stealth +3"},
+        "werewolf-hybrid": {"skills": "Perception +4, Stealth +3"},
+        "werewolf-wolf": {"skills": "Perception +4, Stealth +3"},
     },
     "2024": {
-        "archmage": {"xp": 8400},                          # SRD 5.2: "CR 12 (XP 8,400; PB +4)"
+        "archmage": {"xp": 8400},                          # the XP table's for CR 12 (the PDF's own block says 8,000, a slip)
+        "ancient-copper-dragon": _mind_jolt,
+        "pirate-captain": _captains_charm,
+        "swarm-of-insects": {"speed": "20 ft., climb or fly 20 ft. (GM\u2019s choice)"},
         "cultist": _sickle_necrotic,
         "mule": _mule,
     },
@@ -307,7 +440,9 @@ def fix(monsters, year):
     for k, fx in FIXES[year].items():
         if k in monsters:
             fx(monsters[k]) if callable(fx) else monsters[k].update(fx)
+    _no_false_hits(monsters)
     if year == "2024":
+        _notes(monsters)
         for k, o in ADDED.items():
             monsters.setdefault(k, o)
 
@@ -321,7 +456,11 @@ def main(src, out):
         "monsters": monsters}, out)
     print(len(monsters), "creatures →", out)
 
-if sys.argv[1] == "init":
+if sys.argv[1] == "fix":  # fix FILE 2014|2024: the FIXES into a file already made
+    made = json.load(open(sys.argv[2], encoding="utf8"))
+    fix(made["monsters"], sys.argv[3])
+    save(made, sys.argv[2])
+elif sys.argv[1] == "init":
     made = json.load(open(sys.argv[2], encoding="utf8"))
     fix(made["monsters"], "2024")
     put_init(made["monsters"], sys.argv[3])

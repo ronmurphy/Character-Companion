@@ -410,7 +410,7 @@
 			"ac": 18,
 			"hp": 172,
 			"hp_roll": "15d12+75",
-			"speed": "40 ft., burrow 40 ft., fly 80 ft.",
+			"speed": "40 ft., burrow 30 ft., fly 80 ft.",
 			"abilities": [
 				23,
 				10,
@@ -598,6 +598,10 @@
 					"desc": "The dragon uses one of the following breath weapons.\nLightning Breath. The dragon exhales lightning in a 90-foot line that is 5 feet wide. Each creature in that line must make a DC 19 Dexterity saving throw, taking 66 (12d10) lightning damage on a failed save, or half as much damage on a successful one.\nRepulsion Breath. The dragon exhales repulsion energy in a 30-foot cone. Each creature in that area must succeed on a DC 19 Strength saving throw. On a failed save, the creature is pushed 60 feet away from the dragon.",
 					"usage": "Recharge 5–6",
 					"recharge": 5
+				},
+				{
+					"name": "Change Shape",
+					"desc": "The dragon magically polymorphs into a humanoid or beast that has a challenge rating no higher than its own, or back into its true form. It reverts to its true form if it dies. Any equipment it is wearing or carrying is absorbed or borne by the new form (the dragon's choice).\nIn a new form, the dragon retains its alignment, hit points, Hit Dice, ability to speak, proficiencies, Legendary Resistance, lair actions, and Intelligence, Wisdom, and Charisma scores, as well as this action. Its statistics and capabilities are otherwise replaced by those of the new form, except any class features or legendary actions of that form."
 				}
 			],
 			"legendary": [
@@ -822,6 +826,10 @@
 					"desc": "The dragon uses one of the following breath weapons.\nFire Breath. The dragon exhales fire in a 60-foot cone. Each creature in that area must make a DC 21 Dexterity saving throw, taking 66 (12d10) fire damage on a failed save, or half as much damage on a successful one.\nWeakening Breath. The dragon exhales gas in a 60-foot cone. Each creature in that area must succeed on a DC 21 Strength saving throw or have disadvantage on Strength-based attack rolls, Strength checks, and Strength saving throws for 1 minute. A creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success.",
 					"usage": "Recharge 5–6",
 					"recharge": 5
+				},
+				{
+					"name": "Change Shape",
+					"desc": "The dragon magically polymorphs into a humanoid or beast that has a challenge rating no higher than its own, or back into its true form. It reverts to its true form if it dies. Any equipment it is wearing or carrying is absorbed or borne by the new form (the dragon's choice).\nIn a new form, the dragon retains its alignment, hit points, Hit Dice, ability to speak, proficiencies, Legendary Resistance, lair actions, and Intelligence, Wisdom, and Charisma scores, as well as this action. Its statistics and capabilities are otherwise replaced by those of the new form, except any class features or legendary actions of that form."
 				}
 			],
 			"legendary": [
@@ -1185,6 +1193,10 @@
 					"desc": "The dragon uses one of the following breath weapons.\nCold Breath. The dragon exhales an icy blast in a 60-foot cone. Each creature in that area must make a DC 20 Constitution saving throw, taking 58 (13d8) cold damage on a failed save, or half as much damage on a successful one.\nParalyzing Breath. The dragon exhales paralyzing gas in a 60-foot cone. Each creature in that area must succeed on a DC 20 Constitution saving throw or be paralyzed for 1 minute. A creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success.",
 					"usage": "Recharge 5–6",
 					"recharge": 5
+				},
+				{
+					"name": "Change Shape",
+					"desc": "The dragon magically polymorphs into a humanoid or beast that has a challenge rating no higher than its own, or back into its true form. It reverts to its true form if it dies. Any equipment it is wearing or carrying is absorbed or borne by the new form (the dragon's choice).\nIn a new form, the dragon retains its alignment, hit points, Hit Dice, ability to speak, proficiencies, Legendary Resistance, lair actions, and Intelligence, Wisdom, and Charisma scores, as well as this action. Its statistics and capabilities are otherwise replaced by those of the new form, except any class features or legendary actions of that form."
 				}
 			],
 			"legendary": [
@@ -1198,7 +1210,7 @@
 				},
 				{
 					"name": "Wing Attack (Costs 2 Actions)",
-					"desc": "The dragon beats its wings. Each creature within 10 ft. of the dragon must succeed on a DC 22 Dexterity saving throw or take 15 (2d6 + 8) bludgeoning damage and be knocked prone. The dragon can then fly up to half its flying speed.",
+					"desc": "The dragon beats its wings. Each creature within 10 ft. of the dragon must succeed on a DC 21 Dexterity saving throw or take 15 (2d6 + 8) bludgeoning damage and be knocked prone. The dragon can then fly up to half its flying speed.",
 					"dmg": [
 						{
 							"dice": "2d6+8",
@@ -1206,7 +1218,7 @@
 						}
 					],
 					"dc": {
-						"n": 22,
+						"n": 21,
 						"ab": "DEX"
 					}
 				}
@@ -2938,7 +2950,7 @@
 				},
 				{
 					"name": "Sneak Attack (1/Turn)",
-					"desc": "The assassin deals an extra 13 (4d6) damage when it hits a target with a weapon attack and has advantage on the attack roll, or when the target is within 5 ft. of an ally of the assassin that isn't incapacitated and the assassin doesn't have disadvantage on the attack roll."
+					"desc": "The assassin deals an extra 14 (4d6) damage when it hits a target with a weapon attack and has advantage on the attack roll, or when the target is within 5 ft. of an ally of the assassin that isn't incapacitated and the assassin doesn't have disadvantage on the attack roll."
 				}
 			],
 			"actions": [
@@ -3885,7 +3897,8 @@
 					]
 				}
 			],
-			"group": "creature"
+			"group": "creature",
+			"skills": "Perception +3"
 		},
 		"black-dragon-wyrmling": {
 			"name": "Black Dragon Wyrmling",
@@ -3976,7 +3989,7 @@
 			"senses": "blindsight 60 ft. (blind beyond this radius), passive perception 8",
 			"languages": "",
 			"immune": "acid, cold, lightning, slashing",
-			"cond_immune": "Blinded, Charmed, Exhaustion, Frightened, Prone",
+			"cond_immune": "Blinded, Charmed, Deafened, Exhaustion, Frightened, Prone",
 			"traits": [
 				{
 					"name": "Amorphous",
@@ -4036,7 +4049,7 @@
 			"cr": 0.25,
 			"xp": 50,
 			"prof": 2,
-			"senses": "passive perception 10",
+			"senses": "passive perception 13",
 			"languages": "Blink Dog, understands Sylvan but can't speak it",
 			"skills": "Perception +3, Stealth +5",
 			"traits": [
@@ -5423,7 +5436,7 @@
 			"ac": 12,
 			"hp": 19,
 			"hp_roll": "3d10+3",
-			"speed": "20 ft., swim 20 ft.",
+			"speed": "20 ft., swim 30 ft.",
 			"abilities": [
 				15,
 				10,
@@ -5954,7 +5967,7 @@
 			"name": "Doppelganger",
 			"size": "Medium",
 			"type": "monstrosity",
-			"alignment": "unaligned",
+			"alignment": "neutral",
 			"ac": 14,
 			"hp": 52,
 			"hp_roll": "8d8+16",
@@ -6573,7 +6586,8 @@
 				},
 				{
 					"name": "Innate Spellcasting",
-					"desc": "The mephit can innately cast sleep, requiring no material components. Its innate spellcasting ability is Charisma."
+					"desc": "The mephit can innately cast sleep, requiring no material components. Its innate spellcasting ability is Charisma.",
+					"usage": "1/day"
 				}
 			],
 			"actions": [
@@ -6727,7 +6741,7 @@
 			"traits": [
 				{
 					"name": "Elemental Demise",
-					"desc": "If the efreeti dies, its body disintegrates in a flash of fire and puff of smoke, leaving behind only equipment the djinni was wearing or carrying."
+					"desc": "If the efreeti dies, its body disintegrates in a flash of fire and puff of smoke, leaving behind only equipment the efreeti was wearing or carrying."
 				},
 				{
 					"name": "Innate Spellcasting",
@@ -7029,7 +7043,7 @@
 				},
 				{
 					"name": "Web",
-					"desc": "Ranged Weapon Attack: +4 to hit, range 30/60 ft., one Large or smaller creature. Hit: The creature is restrained by webbing. As an action, the restrained creature can make a DC 11 Strength check, escaping from the webbing on a success. The effect ends if the webbing is destroyed. The webbing has AC 10, 5 hit points, is vulnerable to fire damage and immune to bludgeoning damage.",
+					"desc": "Ranged Weapon Attack: +4 to hit, range 30/60 ft., one Large or smaller creature. Hit: The creature is restrained by webbing. As an action, the restrained creature can make a DC 11 Strength check, escaping from the webbing on a success. The effect ends if the webbing is destroyed. The webbing has AC 10, 5 hit points, has vulnerability to fire damage and immunity to bludgeoning, poison, and psychic damage.",
 					"hit": 4,
 					"usage": "Recharge 5–6",
 					"recharge": 5
@@ -7355,7 +7369,7 @@
 			"senses": "blindsight 60 ft. (blind beyond this radius), passive perception 7",
 			"languages": "",
 			"immune": "poison, psychic",
-			"cond_immune": "Blinded, Charmed, Blinded, Frightened, Paralyzed, Petrified, Poisoned",
+			"cond_immune": "Blinded, Charmed, Deafened, Frightened, Paralyzed, Petrified, Poisoned",
 			"saves": "DEX +4",
 			"traits": [
 				{
@@ -9078,7 +9092,7 @@
 			"ac": 12,
 			"hp": 13,
 			"hp_roll": "3d8",
-			"speed": "10 ft., fly 50 ft., swim 50 ft.",
+			"speed": "10 ft., fly 50 ft.",
 			"abilities": [
 				10,
 				14,
@@ -10202,8 +10216,8 @@
 				},
 				{
 					"name": "Claw",
-					"desc": "Melee Weapon Attack: +9 to hit, reach 5 ft., one target. Hit: 13 (2d8 + 4) slashing damage.",
-					"hit": 9,
+					"desc": "Melee Weapon Attack: +8 to hit, reach 5 ft., one target. Hit: 13 (2d8 + 4) slashing damage.",
+					"hit": 8,
 					"dmg": [
 						{
 							"dice": "2d8+4",
@@ -10309,7 +10323,8 @@
 					"recharge": 5
 				}
 			],
-			"group": "npc"
+			"group": "npc",
+			"skills": "Athletics +5, Perception +2"
 		},
 		"harpy": {
 			"name": "Harpy",
@@ -10858,7 +10873,7 @@
 			"cr": 2,
 			"xp": 450,
 			"prof": 2,
-			"senses": "darkvision 30 ft., passive perception 12",
+			"senses": "blindsight 30 ft., passive perception 12",
 			"languages": "",
 			"skills": "Perception +2",
 			"traits": [
@@ -11013,7 +11028,7 @@
 			"senses": "blindsight 60 ft., darkvision 120 ft., passive perception 12",
 			"languages": "Infernal, telepathy 120 ft.",
 			"resist": "bludgeoning, piercing, and slashing from nonmagical weapons that aren't silvered",
-			"immune": "fire, poison",
+			"immune": "cold, fire, poison",
 			"cond_immune": "Poisoned",
 			"saves": "DEX +7, CON +9, WIS +7, CHA +9",
 			"traits": [
@@ -11078,7 +11093,9 @@
 				},
 				{
 					"name": "Wall of Ice",
-					"desc": "The devil magically forms an opaque wall of ice on a solid surface it can see within 60 feet of it. The wall is 1 foot thick and up to 30 feet long and 10 feet high, or it's a hemispherical dome up to 20 feet in diameter.\nWhen the wall appears, each creature in its space is pushed out of it by the shortest route. The creature chooses which side of the wall to end up on, unless the creature is incapacitated. The creature then makes a DC 17 Dexterity saving throw, taking 35 (10d6) cold damage on a failed save, or half as much damage on a successful one.\nThe wall lasts for 1 minute or until the devil is incapacitated or dies. The wall can be damaged and breached; each 10-foot section has AC 5, 30 hit points, vulnerability to fire damage, and immunity to acid, cold, necrotic, poison, and psychic damage. If a section is destroyed, it leaves behind a sheet of frigid air in the space the wall occupied. Whenever a creature finishes moving through the frigid air on a turn, willingly or otherwise, the creature must make a DC 17 Constitution saving throw, taking 17 (5d6) cold damage on a failed save, or half as much damage on a successful one. The frigid air dissipates when the rest of the wall vanishes."
+					"desc": "The devil magically forms an opaque wall of ice on a solid surface it can see within 60 feet of it. The wall is 1 foot thick and up to 30 feet long and 10 feet high, or it's a hemispherical dome up to 20 feet in diameter.\nWhen the wall appears, each creature in its space is pushed out of it by the shortest route. The creature chooses which side of the wall to end up on, unless the creature is incapacitated. The creature then makes a DC 17 Dexterity saving throw, taking 35 (10d6) cold damage on a failed save, or half as much damage on a successful one.\nThe wall lasts for 1 minute or until the devil is incapacitated or dies. The wall can be damaged and breached; each 10-foot section has AC 5, 30 hit points, vulnerability to fire damage, and immunity to acid, cold, necrotic, poison, and psychic damage. If a section is destroyed, it leaves behind a sheet of frigid air in the space the wall occupied. Whenever a creature finishes moving through the frigid air on a turn, willingly or otherwise, the creature must make a DC 17 Constitution saving throw, taking 17 (5d6) cold damage on a failed save, or half as much damage on a successful one. The frigid air dissipates when the rest of the wall vanishes.",
+					"usage": "Recharge 6",
+					"recharge": 6
 				}
 			],
 			"group": "monster"
@@ -11120,7 +11137,8 @@
 				},
 				{
 					"name": "Innate Spellcasting",
-					"desc": "The mephit can innately cast fog cloud, requiring no material components. Its innate spellcasting ability is Charisma."
+					"desc": "The mephit can innately cast fog cloud, requiring no material components. Its innate spellcasting ability is Charisma.",
+					"usage": "1/day"
 				}
 			],
 			"actions": [
@@ -11354,8 +11372,8 @@
 						"n": 19,
 						"ab": "CON"
 					},
-					"usage": "Recharge 5–6",
-					"recharge": 5
+					"usage": "Recharge 6",
+					"recharge": 6
 				}
 			],
 			"group": "monster"
@@ -11637,8 +11655,8 @@
 				},
 				{
 					"name": "Bite",
-					"desc": "Melee Weapon Attack: +7 to hit, reach 5 ft., one target. Hit: 23 (3d8 + 10) piercing damage. If the target is a Large or smaller creature grappled by the kraken, that creature is swallowed, and the grapple ends. While swallowed, the creature is blinded and restrained, it has total cover against attacks and other effects outside the kraken, and it takes 42 (12d6) acid damage at the start of each of the kraken's turns. If the kraken takes 50 damage or more on a single turn from a creature inside it, the kraken must succeed on a DC 25 Constitution saving throw at the end of that turn or regurgitate all swallowed creatures, which fall prone in a space within 10 feet of the kraken. If the kraken dies, a swallowed creature is no longer restrained by it and can escape from the corpse using 15 feet of movement, exiting prone.",
-					"hit": 7,
+					"desc": "Melee Weapon Attack: +17 to hit, reach 5 ft., one target. Hit: 23 (3d8 + 10) piercing damage. If the target is a Large or smaller creature grappled by the kraken, that creature is swallowed, and the grapple ends. While swallowed, the creature is blinded and restrained, it has total cover against attacks and other effects outside the kraken, and it takes 42 (12d6) acid damage at the start of each of the kraken's turns. If the kraken takes 50 damage or more on a single turn from a creature inside it, the kraken must succeed on a DC 25 Constitution saving throw at the end of that turn or regurgitate all swallowed creatures, which fall prone in a space within 10 feet of the kraken. If the kraken dies, a swallowed creature is no longer restrained by it and can escape from the corpse using 15 feet of movement, exiting prone.",
+					"hit": 17,
 					"dmg": [
 						{
 							"dice": "3d8+10",
@@ -11648,8 +11666,8 @@
 				},
 				{
 					"name": "Tentacle",
-					"desc": "Melee Weapon Attack: +7 to hit, reach 30 ft., one target. Hit: 20 (3d6 + 10) bludgeoning damage, and the target is grappled (escape DC 18). Until this grapple ends, the target is restrained. The kraken has ten tentacles, each of which can grapple one target.",
-					"hit": 7,
+					"desc": "Melee Weapon Attack: +17 to hit, reach 30 ft., one target. Hit: 20 (3d6 + 10) bludgeoning damage, and the target is grappled (escape DC 18). Until this grapple ends, the target is restrained. The kraken has ten tentacles, each of which can grapple one target.",
+					"hit": 17,
 					"dmg": [
 						{
 							"dice": "3d6+10",
@@ -11679,13 +11697,11 @@
 			"legendary": [
 				{
 					"name": "Tentacle Attack or Fling",
-					"desc": "The kraken makes one tentacle attack or uses its Fling.",
-					"hit": 0
+					"desc": "The kraken makes one tentacle attack or uses its Fling."
 				},
 				{
 					"name": "Lightning Storm (Costs 2 Actions)",
-					"desc": "The kraken uses Lightning Storm.",
-					"hit": 0
+					"desc": "The kraken uses Lightning Storm."
 				},
 				{
 					"name": "Ink Cloud (Costs 3 Actions)",
@@ -12180,7 +12196,8 @@
 				},
 				{
 					"name": "Innate Spellcasting",
-					"desc": "The mephit can innately cast heat metal (spell save DC 10), requiring no material components. Its innate spellcasting ability is Charisma."
+					"desc": "The mephit can innately cast heat metal (spell save DC 10), requiring no material components. Its innate spellcasting ability is Charisma.",
+					"usage": "1/day"
 				}
 			],
 			"actions": [
@@ -12342,7 +12359,7 @@
 			"xp": 700,
 			"prof": 2,
 			"senses": "darkvision 60 ft., passive perception 11",
-			"languages": "",
+			"languages": "Common",
 			"traits": [
 				{
 					"name": "Tail Spike Regrowth",
@@ -13375,7 +13392,7 @@
 			"languages": "",
 			"resist": "acid",
 			"immune": "lightning, slashing",
-			"cond_immune": "Blinded, Charmed, Blinded, Exhaustion, Frightened, Prone",
+			"cond_immune": "Blinded, Charmed, Deafened, Exhaustion, Frightened, Prone",
 			"traits": [
 				{
 					"name": "Amorphous",
@@ -13463,7 +13480,6 @@
 				{
 					"name": "Ink Cloud",
 					"desc": "A 5-foot-radius cloud of ink extends all around the octopus if it is underwater. The area is heavily obscured for 1 minute, although a significant current can disperse the ink. After releasing the ink, the octopus can use the Dash action as a bonus action.",
-					"hit": 0,
 					"usage": "recharge after rest"
 				}
 			],
@@ -15185,7 +15201,7 @@
 			"senses": "blindsight 60 ft. (blind beyond this radius), passive perception 6",
 			"languages": "",
 			"immune": "poison, psychic",
-			"cond_immune": "Blinded, Charmed, Blinded, Frightened, Paralyzed, Petrified, Poisoned",
+			"cond_immune": "Blinded, Charmed, Deafened, Frightened, Paralyzed, Petrified, Poisoned",
 			"traits": [
 				{
 					"name": "Antimagic Susceptibility",
@@ -15807,7 +15823,7 @@
 			"languages": "",
 			"resist": "cold, fire",
 			"immune": "lightning",
-			"cond_immune": "Blinded, Blinded, Exhaustion",
+			"cond_immune": "Blinded, Deafened, Exhaustion",
 			"skills": "Stealth +2",
 			"traits": [
 				{
@@ -15923,7 +15939,7 @@
 			"prof": 2,
 			"senses": "blindsight 30 ft. (blind beyond this radius), passive perception 6",
 			"languages": "",
-			"cond_immune": "Blinded, Blinded, Frightened",
+			"cond_immune": "Blinded, Deafened, Frightened",
 			"traits": [
 				{
 					"name": "False Appearance",
@@ -16102,7 +16118,7 @@
 				},
 				{
 					"name": "Slaying Longbow",
-					"desc": "Ranged Weapon Attack: +13 to hit, range 150/600 ft., one target. Hit: 15 (2d8 + 6) piercing damage plus 27 (6d8) radiant damage. If the target is a creature that has 190 hit points or fewer, it must succeed on a DC 15 Constitution saving throw or die.",
+					"desc": "Ranged Weapon Attack: +13 to hit, range 150/600 ft., one target. Hit: 15 (2d8 + 6) piercing damage plus 27 (6d8) radiant damage. If the target is a creature that has 100 hit points or fewer, it must succeed on a DC 15 Constitution saving throw or die.",
 					"hit": 13,
 					"dmg": [
 						{
@@ -16229,7 +16245,7 @@
 			"cr": 0,
 			"xp": 10,
 			"prof": 2,
-			"senses": "darkvision 30 ft., passive perception 12",
+			"senses": "darkvision 30 ft., passive perception 10",
 			"languages": "",
 			"skills": "Stealth +4",
 			"traits": [
@@ -16397,7 +16413,7 @@
 			"prof": 2,
 			"senses": "passive perception 16",
 			"languages": "any two languages",
-			"skills": "Deception +5, Insight +4, Investigation +5, Perception +6, Persuasion +5, Stealth +4",
+			"skills": "Deception +5, Insight +4, Investigation +5, Perception +6, Persuasion +5, Sleight of Hand +4, Stealth +4",
 			"traits": [
 				{
 					"name": "Cunning Action",
@@ -16469,7 +16485,8 @@
 				},
 				{
 					"name": "Innate Spellcasting",
-					"desc": "The mephit can innately cast blur, requiring no material components. Its innate spellcasting ability is Charisma."
+					"desc": "The mephit can innately cast blur, requiring no material components. Its innate spellcasting ability is Charisma.",
+					"usage": "1/day"
 				}
 			],
 			"actions": [
@@ -17211,7 +17228,8 @@
 					]
 				}
 			],
-			"group": "creature"
+			"group": "creature",
+			"skills": "Perception +5"
 		},
 		"swarm-of-spiders": {
 			"name": "Swarm of Spiders",
@@ -18037,18 +18055,15 @@
 			"legendary": [
 				{
 					"name": "Move",
-					"desc": "The vampire moves up to its speed without provoking opportunity attacks.",
-					"hit": 0
+					"desc": "The vampire moves up to its speed without provoking opportunity attacks."
 				},
 				{
 					"name": "Unarmed Strike",
-					"desc": "The vampire makes one unarmed strike.",
-					"hit": 0
+					"desc": "The vampire makes one unarmed strike."
 				},
 				{
 					"name": "Bite (Costs 2 Actions)",
-					"desc": "The vampire makes one bite attack.",
-					"hit": 0
+					"desc": "The vampire makes one bite attack."
 				}
 			],
 			"group": "monster"
@@ -18137,18 +18152,15 @@
 			"legendary": [
 				{
 					"name": "Move",
-					"desc": "The vampire moves up to its speed without provoking opportunity attacks.",
-					"hit": 0
+					"desc": "The vampire moves up to its speed without provoking opportunity attacks."
 				},
 				{
 					"name": "Unarmed Strike",
-					"desc": "The vampire makes one unarmed strike.",
-					"hit": 0
+					"desc": "The vampire makes one unarmed strike."
 				},
 				{
 					"name": "Bite (Costs 2 Actions)",
-					"desc": "The vampire makes one bite attack.",
-					"hit": 0
+					"desc": "The vampire makes one bite attack."
 				}
 			],
 			"group": "monster"
@@ -18207,18 +18219,15 @@
 			"legendary": [
 				{
 					"name": "Move",
-					"desc": "The vampire moves up to its speed without provoking opportunity attacks.",
-					"hit": 0
+					"desc": "The vampire moves up to its speed without provoking opportunity attacks."
 				},
 				{
 					"name": "Unarmed Strike",
-					"desc": "The vampire makes one unarmed strike.",
-					"hit": 0
+					"desc": "The vampire makes one unarmed strike."
 				},
 				{
 					"name": "Bite (Costs 2 Actions)",
-					"desc": "The vampire makes one bite attack.",
-					"hit": 0
+					"desc": "The vampire makes one bite attack."
 				}
 			],
 			"group": "monster"
@@ -18385,7 +18394,7 @@
 			"prof": 2,
 			"senses": "blindsight 30 ft. (blind beyond this radius), passive perception 6",
 			"languages": "",
-			"cond_immune": "Blinded, Blinded, Frightened",
+			"cond_immune": "Blinded, Deafened, Frightened",
 			"traits": [
 				{
 					"name": "False Appearance",
@@ -19532,7 +19541,7 @@
 			"senses": "passive perception 14",
 			"languages": "Common",
 			"immune": "bludgeoning, piercing, and slashing from nonmagical weapons that aren't silvered",
-			"skills": "Perception +4",
+			"skills": "Perception +4, Stealth +3",
 			"traits": [
 				{
 					"name": "Shapechanger",
@@ -19585,7 +19594,7 @@
 			"senses": "passive perception 14",
 			"languages": "Common",
 			"immune": "bludgeoning, piercing, and slashing from nonmagical weapons that aren't silvered",
-			"skills": "Perception +4",
+			"skills": "Perception +4, Stealth +3",
 			"traits": [
 				{
 					"name": "Shapechanger",
@@ -19649,7 +19658,7 @@
 			"senses": "passive perception 14",
 			"languages": "",
 			"immune": "bludgeoning, piercing, and slashing from nonmagical weapons that aren't silvered",
-			"skills": "Perception +4",
+			"skills": "Perception +4, Stealth +3",
 			"traits": [
 				{
 					"name": "Shapechanger",

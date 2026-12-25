@@ -1407,7 +1407,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 17, +9 to hit with spell attacks): At will: Acid Arrow, Detect Magic, Fear. 1/day each: Speak with Dead, Vitriolic Sphere."
+					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 17, +9 to hit with spell attacks): At will: Acid Arrow (level 3 version), Detect Magic, Fear. 1/day each: Speak with Dead, Vitriolic Sphere."
 				}
 			],
 			"legendary": [
@@ -1515,7 +1515,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 21, +13 to hit with spell attacks): At will: Acid Arrow, Detect Magic, Fear. 1/day each: Create Undead, Speak with Dead, Vitriolic Sphere."
+					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 21, +13 to hit with spell attacks): At will: Acid Arrow (level 4 version), Detect Magic, Fear. 1/day each: Create Undead, Speak with Dead, Vitriolic Sphere (level 5 version)."
 				}
 			],
 			"legendary": [
@@ -1954,7 +1954,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 22): At will: Detect Magic, Invisibility, Mage Hand, Shatter. 1/day each: Scrying, Sending."
+					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 22): At will: Detect Magic, Invisibility, Mage Hand, Shatter (level 3 version). 1/day each: Scrying, Sending."
 				}
 			],
 			"legendary": [
@@ -2265,7 +2265,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 16): At will: Detect Magic, Minor Illusion, Scorching Ray, Shapechange, Speak with Animals. 1/day each: Detect Thoughts, Control Weather."
+					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 16): At will: Detect Magic, Minor Illusion, Scorching Ray, Shapechange (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell), Speak with Animals. 1/day each: Detect Thoughts, Control Weather."
 				}
 			],
 			"legendary": [
@@ -2377,7 +2377,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 20): At will: Detect Magic, Minor Illusion, Scorching Ray, Shapechange, Speak with Animals. 1/day each: Control Weather, Detect Thoughts."
+					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 20): At will: Detect Magic, Minor Illusion, Scorching Ray (level 3 version), Shapechange (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell), Speak with Animals. 1/day each: Control Weather, Detect Thoughts."
 				}
 			],
 			"legendary": [
@@ -2645,7 +2645,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 17, +10 to hit with spell attacks): At will: Detect Magic, Guiding Bolt, Shapechange, Speak with Animals, Thaumaturgy. 1/day each: Detect Thoughts, Water Breathing."
+					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 17, +10 to hit with spell attacks): At will: Detect Magic, Guiding Bolt (level 2 version), Shapechange (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell), Speak with Animals, Thaumaturgy. 1/day each: Detect Thoughts, Water Breathing."
 				}
 			],
 			"legendary": [
@@ -2761,7 +2761,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 22, +14 to hit with spell attacks): At will: Detect Magic, Guiding Bolt, Shapechange, Speak with Animals, Thaumaturgy. 1/day each: Detect Thoughts, Control Water, Scrying, Water Breathing."
+					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 22, +14 to hit with spell attacks): At will: Detect Magic, Guiding Bolt (level 2 version), Shapechange (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell), Speak with Animals, Thaumaturgy. 1/day each: Detect Thoughts, Control Water, Scrying, Water Breathing."
 				}
 			],
 			"legendary": [
@@ -3843,7 +3843,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 17): At will: Detect Magic, Mind Spike, Minor Illusion, Shapechange. 1/day each: Greater Restoration, Major Image."
+					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 17): At will: Detect Magic, Mind Spike (level 4 version), Minor Illusion, Shapechange (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell). 1/day each: Greater Restoration, Major Image."
 				}
 			],
 			"legendary": [
@@ -3955,7 +3955,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 21): At will: Detect Magic, Mind Spike, Minor Illusion, Shapechange. 1/day each: Greater Restoration, Major Image, Project Image."
+					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 21): At will: Detect Magic, Mind Spike (level 5 version), Minor Illusion, Shapechange (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell). 1/day each: Greater Restoration, Major Image, Project Image."
 				}
 			],
 			"legendary": [
@@ -3975,11 +3975,7 @@
 				},
 				{
 					"name": "Mind Jolt",
-					"desc": "The dragon uses Spellcasting to cast Mind Spike (level 4 version). The dragon can’t take this action again until the start of its next turn."
-				},
-				{
-					"name": "Spike (level 5 version)",
-					"desc": "The dragon can’t take this action again until the start of its next turn."
+					"desc": "The dragon uses Spellcasting to cast Mind Spike (level 5 version). The dragon can’t take this action again until the start of its next turn."
 				},
 				{
 					"name": "Pounce",
@@ -4053,7 +4049,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The couatl casts one of the following spells, requiring no spell components and using Wisdom as the spellcasting ability (spell save DC 15): At will: Detect Evil and Good, Detect Magic, Detect Thoughts, Shapechange. 1/day each: Create Food and Water, Dream, Greater Restoration, Scrying, Sleep."
+					"desc": "The couatl casts one of the following spells, requiring no spell components and using Wisdom as the spellcasting ability (spell save DC 15): At will: Detect Evil and Good, Detect Magic, Detect Thoughts, Shapechange (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell). 1/day each: Create Food and Water, Dream, Greater Restoration, Scrying, Sleep."
 				}
 			],
 			"bonus": [
@@ -4383,7 +4379,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The deva casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 17): At will: Detect Evil and Good, Shapechange. 1/day each: Commune, Raise Dead."
+					"desc": "The deva casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 17): At will: Detect Evil and Good, Shapechange (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell). 1/day each: Commune, Raise Dead."
 				}
 			],
 			"bonus": [
@@ -4482,7 +4478,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The djinni casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 17): At will: Detect Evil and Good, Detect Magic. 2/day each: Create Food and Water, Tongues, Wind Walk. 1/day each: Creation, Gaseous Form, Invisibility, Major Image, Plane Shift."
+					"desc": "The djinni casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 17): At will: Detect Evil and Good, Detect Magic. 2/day each: Create Food and Water (can create wine instead of water), Tongues, Wind Walk. 1/day each: Creation, Gaseous Form, Invisibility, Major Image, Plane Shift."
 				}
 			],
 			"group": "monster",
@@ -4890,7 +4886,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dryad casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 14): At will: Animal Friendship, Charm Monster, Druidcraft. 1/day each: Entangle, Pass without Trace."
+					"desc": "The dryad casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 14): At will: Animal Friendship, Charm Monster (lasts 24 hours; ends early if the dryad casts the spell again), Druidcraft. 1/day each: Entangle, Pass without Trace."
 				}
 			],
 			"bonus": [
@@ -5041,7 +5037,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The efreeti casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 16): At will: Detect Magic, Elementalism. 1/day each: Gaseous Form, Invisibility, Major Image, Plane Shift, Tongues, Wall of Fire."
+					"desc": "The efreeti casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 16): At will: Detect Magic, Elementalism. 1/day each: Gaseous Form, Invisibility, Major Image, Plane Shift, Tongues, Wall of Fire (level 7 version)."
 				}
 			],
 			"group": "monster",
@@ -6662,7 +6658,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 21, +13 to hit with spell attacks): At will: Detect Magic, Guiding Bolt, Shapechange. 1/day each: Flame Strike, Zone of Truth."
+					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 21, +13 to hit with spell attacks): At will: Detect Magic, Guiding Bolt (level 2 version), Shapechange (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell). 1/day each: Flame Strike, Zone of Truth."
 				},
 				{
 					"name": "Weakening Breath",
@@ -6778,7 +6774,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 24, +16 to hit with spell attacks): At will: Detect Magic, Guiding Bolt, Shapechange. 1/day each: Flame Strike, Word of Recall, Zone of Truth."
+					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 24, +16 to hit with spell attacks): At will: Detect Magic, Guiding Bolt (level 4 version), Shapechange (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell). 1/day each: Flame Strike (level 6 version), Word of Recall, Zone of Truth."
 				},
 				{
 					"name": "Weakening Breath",
@@ -7160,7 +7156,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 17): At will: Detect Magic, Mind Spike. 1/day each: Geas."
+					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 17): At will: Detect Magic, Mind Spike (level 3 version). 1/day each: Geas."
 				}
 			],
 			"legendary": [
@@ -7269,7 +7265,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 21): At will: Detect Magic, Mind Spike. 1/day each: Geas, Modify Memory."
+					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 21): At will: Detect Magic, Mind Spike (level 5 version). 1/day each: Geas, Modify Memory."
 				}
 			],
 			"legendary": [
@@ -7363,7 +7359,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The hag casts one of the following spells, requiring no Material components and using Wisdom as the spellcasting ability (spell save DC 12, +4 to hit with spell attacks): At will: Dancing Lights, Disguise Self, Invisibility, Minor Illusion, Ray of Sickness."
+					"desc": "The hag casts one of the following spells, requiring no Material components and using Wisdom as the spellcasting ability (spell save DC 12, +4 to hit with spell attacks): At will: Dancing Lights, Disguise Self (24-hour duration), Invisibility (self only, and the hag leaves no tracks while Invisible), Minor Illusion, Ray of Sickness (level 3 version)."
 				}
 			],
 			"group": "monster",
@@ -7589,7 +7585,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The naga casts one of the following spells, requiring no Somatic or Material components and using Wisdom as the spellcasting ability (spell save DC 16): At will: Thaumaturgy. 1/day each: Clairvoyance, Cure Wounds, Flame Strike, Geas, True Seeing."
+					"desc": "The naga casts one of the following spells, requiring no Somatic or Material components and using Wisdom as the spellcasting ability (spell save DC 16): At will: Thaumaturgy. 1/day each: Clairvoyance, Cure Wounds (level 6 version), Flame Strike (level 6 version), Geas, True Seeing."
 				}
 			],
 			"group": "monster",
@@ -9064,7 +9060,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The lamia casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 13): At will: Disguise Self, Minor Illusion. 1/day each: Geas, Major Image, Scrying."
+					"desc": "The lamia casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 13): At will: Disguise Self (can appear as a Large or Medium biped), Minor Illusion. 1/day each: Geas, Major Image, Scrying."
 				}
 			],
 			"bonus": [
@@ -9191,7 +9187,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The lich casts one of the following spells, using Intelligence as the spellcasting ability (spell save DC 20): At will: Detect Magic, Detect Thoughts, Dispel Magic, Fireball, Invisibility, Lightning Bolt, Mage Hand, Prestidigitation. 2/day each: Animate Dead, Dimension Door, Plane Shift. 1/day each: Chain Lightning, Finger of Death, Power Word Kill, Scrying."
+					"desc": "The lich casts one of the following spells, using Intelligence as the spellcasting ability (spell save DC 20): At will: Detect Magic, Detect Thoughts, Dispel Magic, Fireball (level 5 version), Invisibility, Lightning Bolt (level 5 version), Mage Hand, Prestidigitation. 2/day each: Animate Dead, Dimension Door, Plane Shift. 1/day each: Chain Lightning, Finger of Death, Power Word Kill, Scrying."
 				}
 			],
 			"gear": "Component Pouch",
@@ -9281,7 +9277,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The mage casts one of the following spells, using Intelligence as the spellcasting ability (spell save DC 14): At will: Detect Magic, Light, Mage Armor, Mage Hand, Prestidigitation. 2/day each: Fireball, Invisibility. 1/day each: Cone of Cold, Fly."
+					"desc": "The mage casts one of the following spells, using Intelligence as the spellcasting ability (spell save DC 14): At will: Detect Magic, Light, Mage Armor (included in AC), Mage Hand, Prestidigitation. 2/day each: Fireball (level 4 version), Invisibility. 1/day each: Cone of Cold, Fly."
 				}
 			],
 			"bonus": [
@@ -9353,7 +9349,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The archmage casts one of the following spells, using Intelligence as the spellcasting ability (spell save DC 17): At will: Detect Magic, Detect Thoughts, Disguise Self, Invisibility, Light, Mage Armor, Mage Hand, Prestidigitation. 2/day each: Fly, Lightning Bolt. 1/day each: Cone of Cold, Mind Blank, Scrying, Teleport."
+					"desc": "The archmage casts one of the following spells, using Intelligence as the spellcasting ability (spell save DC 17): At will: Detect Magic, Detect Thoughts, Disguise Self, Invisibility, Light, Mage Armor (included in AC), Mage Hand, Prestidigitation. 2/day each: Fly, Lightning Bolt (level 7 version). 1/day each: Cone of Cold (level 9 version), Mind Blank (cast before combat), Scrying, Teleport."
 				}
 			],
 			"bonus": [
@@ -10359,7 +10355,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The mummy casts one of the following spells, requiring no Material components and using Wisdom as the spellcasting ability (spell save DC 17, +9 to hit with spell attacks): At will: Dispel Magic, Thaumaturgy. 1/day each: Animate Dead, Harm, Insect Plague."
+					"desc": "The mummy casts one of the following spells, requiring no Material components and using Wisdom as the spellcasting ability (spell save DC 17, +9 to hit with spell attacks): At will: Dispel Magic, Thaumaturgy. 1/day each: Animate Dead, Harm, Insect Plague (level 7 version)."
 				}
 			],
 			"reactions": [
@@ -10541,7 +10537,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The hag casts one of the following spells, requiring no Material components and using Intelligence as the spellcasting ability (spell save DC 14): At will: Detect Magic, Etherealness, Magic Missile. 2/day each: Phantasmal Killer, Plane Shift."
+					"desc": "The hag casts one of the following spells, requiring no Material components and using Intelligence as the spellcasting ability (spell save DC 14): At will: Detect Magic, Etherealness, Magic Missile (level 4 version). 2/day each: Phantasmal Killer, Plane Shift (self only)."
 				}
 			],
 			"bonus": [
@@ -10836,7 +10832,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The oni casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 13): 1/day each: Charm Person, Darkness, Gaseous Form, Sleep."
+					"desc": "The oni casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 13): 1/day each: Charm Person (level 2 version), Darkness, Gaseous Form, Sleep."
 				}
 			],
 			"bonus": [
@@ -11197,7 +11193,17 @@
 			],
 			"group": "npc",
 			"ed": "2024",
-			"init": 7
+			"init": 7,
+			"bonus": [
+				{
+					"name": "Captain’s Charm",
+					"desc": "Wisdom Saving Throw: DC 14, one creature the pirate can see within 30 feet. Failure: The target has the Charmed condition until the start of the pirate’s next turn.",
+					"dc": {
+						"n": 14,
+						"ab": "WIS"
+					}
+				}
+			]
 		},
 		"pit-fiend": {
 			"name": "Pit Fiend",
@@ -12025,7 +12031,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 20, +12 to hit with spell attacks): At will: Command, Detect Magic, Scorching Ray. 1/day each: Fireball."
+					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 20, +12 to hit with spell attacks): At will: Command (level 2 version), Detect Magic, Scorching Ray. 1/day each: Fireball."
 				}
 			],
 			"legendary": [
@@ -12119,7 +12125,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 23, +15 to hit with spell attacks): At will: Command, Detect Magic, Scorching Ray. 1/day each: Fireball, Scrying."
+					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 23, +15 to hit with spell attacks): At will: Command (level 2 version), Detect Magic, Scorching Ray (level 3 version). 1/day each: Fireball (level 6 version), Scrying."
 				}
 			],
 			"legendary": [
@@ -13160,7 +13166,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 19, +11 to hit with spell attacks): At will: Detect Magic, Hold Monster, Ice Knife, Shapechange. 1/day each: Ice Storm, Zone of Truth."
+					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 19, +11 to hit with spell attacks): At will: Detect Magic, Hold Monster, Ice Knife, Shapechange (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell). 1/day each: Ice Storm (level 5 version), Zone of Truth."
 				}
 			],
 			"legendary": [
@@ -13272,7 +13278,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 23, +15 to hit with spell attacks): At will: Detect Magic, Hold Monster, Ice Knife, Shapechange. 1/day each: Control Weather, Ice Storm, Teleport, Zone of Truth."
+					"desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 23, +15 to hit with spell attacks): At will: Detect Magic, Hold Monster, Ice Knife (level 2 version), Shapechange (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell). 1/day each: Control Weather, Ice Storm (level 7 version), Teleport, Zone of Truth."
 				}
 			],
 			"legendary": [
@@ -13976,7 +13982,7 @@
 				},
 				{
 					"name": "Spellcasting",
-					"desc": "The naga casts one of the following spells, requiring no Somatic or Material components and using Intelligence as the spellcasting ability (spell save DC 14): At will: Detect Magic, Mage Hand, Minor Illusion, Water Breathing. 2/day each: Detect Thoughts, Dimension Door, Hold Person, Lightning Bolt."
+					"desc": "The naga casts one of the following spells, requiring no Somatic or Material components and using Intelligence as the spellcasting ability (spell save DC 14): At will: Detect Magic, Mage Hand, Minor Illusion, Water Breathing. 2/day each: Detect Thoughts, Dimension Door, Hold Person (level 3 version), Lightning Bolt (level 4 version)."
 				}
 			],
 			"group": "monster",
@@ -21687,7 +21693,7 @@
 			"ac": 11,
 			"hp": 19,
 			"hp_roll": "3d8+6",
-			"speed": "20 ft.",
+			"speed": "20 ft., climb or fly 20 ft. (GM’s choice)",
 			"abilities": [
 				3,
 				13,
