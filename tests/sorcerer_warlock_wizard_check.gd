@@ -245,6 +245,8 @@ func _casts() -> void:
 	var red := {"modifiers": [{"type": "resistance", "subType": "fire", "source": "Elemental Affinity"}]}
 	var c := caster("Sorcerer", 6, "2024", ["Elemental Affinity"], [spell("Scorching Ray", "2024", "Sorcerer")], red)
 	var sh = await _shown(net, c)
+	for k in [2, 3]:
+		net.ch.maps[0].tokens[k].hp = 0  # one foe up, so nobody's asked where each ray goes (spells_two has that)
 	var worst := 0
 	var four := 0
 	for i in 12:
