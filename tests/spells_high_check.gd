@@ -11,7 +11,7 @@ const Checks := preload("res://core/checks.gd")
 const CombatLog := preload("res://ui/combat_log.gd")
 const PlayHistory := preload("res://core/play_history.gd")
 const HitCard := preload("res://ui/hit_card.gd")
-const CHECKS := 89
+const CHECKS := 90
 
 var ran := 0
 var th: Dictionary
@@ -199,12 +199,16 @@ func _harm() -> void:
 # ---------- the caster's side ----------
 
 func _words() -> void:
-	var ss = await _sheet(_pc("2014", "Wizard", 17, ["Power Word Kill", "Irresistible Dance"]))
+	var ss = await _sheet(_pc("2014", "Wizard", 17, ["Power Word Kill", "Irresistible Dance", "Power Word Stun"]))
 	var a := await _cast(ss, "Power Word Kill", 9)
 	ok("2014 Power Word Kill goes to the DM, with no save", a.size() == 1 and a[0].save == false and a[0].has("fate") and not a[0].has("save_ab"), a)
 	ok("…the caster hears the rule, no hit points", _said(ss).contains("100 hit points or fewer") and not _said(ss).contains("30"), _said(ss))
 	a = await _cast(ss, "Irresistible Dance", 6)
 	ok("2014 Irresistible Dance: no save, it dances", a.size() == 1 and a[0].save == false and str(a[0].fail).contains("dances"), a)
+	ss.ch.spells[2]["save"] = "con"  # as an import may have it: the save that ends it, not one at the cast
+	ss._changed()
+	a = await _cast(ss, "Power Word Stun", 8)
+	ok("Power Word Stun: no save at the cast", a.size() == 1 and a[0].save == false and not a[0].has("save_ab") and a[0].cond == ["Stunned"], a)
 	await _bye(ss)
 
 func _wall() -> void:
