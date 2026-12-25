@@ -47,7 +47,8 @@ static func _id(key: String, ed: String) -> String:
 # of mockups/shots/app/encounter-options.jpg) ----------
 # encounters: [{"id": "en…", "name": "Ambush", "who": [{"key", "ed", "n"}], "room": a room's id
 #   (core/walls.gd) or "", "box": [c, r, w, h] in squares or [], "in": true once brought in,
-#   "loot": a loot table's id or "" (its creatures beaten: rolled into the fight's loot claim)}]
+#   "loot": a loot table's id or "" (its creatures beaten: rolled into the fight's loot claim),
+#   "hide": true when they come in hidden from the players (ui/map_eye.gd)}]
 # The area is the room when it's still there, else the box. Kept with the map; never sent.
 const ENC_MOST := 40  # encounters on one map
 const ENC_N_MOST := 20  # of one creature in one encounter
@@ -69,7 +70,7 @@ static func encounters(rec: Dictionary) -> Array:
 			if box[2] <= 0 or box[3] <= 0:
 				box = []
 		out.append({"id": str(e.id), "name": str(e.get("name", "")).left(40), "who": who, "room": str(e.get("room", "")),
-			"box": box, "in": e.get("in", false) == true, "loot": str(e.get("loot", ""))})
+			"box": box, "in": e.get("in", false) == true, "loot": str(e.get("loot", "")), "hide": e.get("hide", false) == true})
 		if out.size() >= ENC_MOST:
 			break
 	return out
@@ -85,7 +86,7 @@ static func new_encounter(rec: Dictionary) -> Dictionary:
 	var names := encounters(rec).map(func(e): return e.name)
 	while names.has("Encounter %d" % n):
 		n += 1
-	return {"id": "en%d%03d" % [Time.get_unix_time_from_system(), randi() % 1000], "name": "Encounter %d" % n, "who": [], "room": "", "box": [], "in": false, "loot": ""}
+	return {"id": "en%d%03d" % [Time.get_unix_time_from_system(), randi() % 1000], "name": "Encounter %d" % n, "who": [], "room": "", "box": [], "in": false, "loot": "", "hide": false}
 
 # Saves it (in its place, or added at the end).
 static func put_encounter(rec: Dictionary, e: Dictionary) -> void:

@@ -2,7 +2,7 @@
 # traditional, and the pc or laptop users will most likley try to right-click right off the bat on the
 # map"): hold a token or a square, or right-click it, for a short list beside it, in words.
 #   The DM, a token: Copy at full HP ×1 ×2 ×3 ×5 (a DM's request: adding them one at a time "can be a
-#     pain"), Measure from here, Raise / Lower, Remove.
+#     pain"), Hide from players (Show to players; ui/map_eye.gd), Measure from here, Raise / Lower, Remove.
 #   The DM, a square: Add a token here, Measure from
 #     here, Point here; on a door's knob, Lock the door (or Unlock it).
 #   A player: Measure from here and Point here (aiming is the token tap's chip); by a door they
@@ -17,6 +17,7 @@ const TokenCopy := preload("res://core/token_copy.gd")
 const InApp := preload("res://core/in_app.gd")
 const U := preload("res://core/util.gd")
 const Walls := preload("res://core/walls.gd")
+const MapEye := preload("res://ui/map_eye.gd")
 const DoorCard := preload("res://ui/door_card.gd")
 const Fight := preload("res://core/fight.gd")
 const Textures3D := preload("res://ui/textures_3d.gd")
@@ -51,6 +52,14 @@ static func open(mv, p: Vector2) -> void:
 		v.add_child(_title(t, tk))
 		if dm and TokenCopy.can_copy(tk):
 			v.add_child(_copy_row(mv, i))
+		if mv._dm_here() and MapEye.can_hide(tk):
+			if MapEye.MapShade.veiled(tk):
+				v.add_child(row(mv, "Show to players", func(): MapEye.show(mv, tk), t.accent, "only you see it now"))
+				var n: int = MapEye.group(mv._tokens(), tk).size()
+				if n > 1:
+					v.add_child(row(mv, "Show all %d" % n, func(): MapEye.show_all(mv, tk), t.accent, "every one that waits with it"))
+			else:
+				v.add_child(row(mv, "Hide from players", func(): MapEye.hide(mv, tk), t.accent, "only you see it"))
 		var mine: bool = tk.get("me", false)
 		if near_door >= 0:
 			v.add_child(_door_row(mv, near_door))

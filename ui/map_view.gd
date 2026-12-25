@@ -929,6 +929,8 @@ func _draw_map_inner() -> void:
 	_mark("names")
 	_draw_targets(c, toks, bench, sq.x)
 	_draw_knobs(c)
+	for m in _eye_mids():
+		MapEye.draw(c, t, m[1], m[2])
 	_draw_order(c, toks, bench, sq.x)
 	_mark("targets and turn order")
 	_draw_ruler(c)
@@ -955,6 +957,7 @@ func _draw_map_inner() -> void:
 # walls and the tokens.
 const MapShade := preload("res://ui/fx/map_shade.gd")
 const LightPick := preload("res://ui/light_pick.gd")
+const MapEye := preload("res://ui/map_eye.gd")
 var _shade: Control  # MapShade
 
 func _fog_update(toks: Array) -> void:
@@ -1112,7 +1115,10 @@ func _invisible(tk: Dictionary) -> bool:
 	return Fight.invisible(tk, TableNet.running(get_tree()) if is_inside_tree() else null, ch)
 
 func _unseen(i: int) -> bool:
-	return is_instance_valid(_shade) and _shade.visible and _shade.unseen.has(i)
+	if is_instance_valid(_shade) and _shade.visible and _shade.unseen.has(i):
+		return true
+	var toks := _tokens()
+	return i >= 0 and i < toks.size() and MapShade.veiled(toks[i])
 
 # The fog areas in the Fog tool (Explore; Gabe's grove): a pale blue dashed edge, no walls; and a
 # Shape being drawn for one, its corners joined so far (it has no walls to show it).
@@ -1166,14 +1172,28 @@ func _draw_fog_pills(c: Control) -> void:
 		var tw := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		c.draw_string(f, Vector2(r.get_center().x - tw / 2.0, r.get_center().y + fs * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, t.text if pl[2] else t.bg.fill2)
 
+# The tokens the DM hid by hand, on the DM's own map: [[index, middle on screen, radius]] (ui/map_eye.gd).
+func _eye_mids() -> Array:
+	var out := []
+	var toks := _tokens()
+	if not toks.any(MapShade.veiled) or not _dm_here():
+		return out
+	var bench := _bench()
+	var sqx: float = _grid()[1].x * _scale
+	for i in toks.size():
+		if MapShade.veiled(toks[i]) and not bench.has(i) and _body(i) == "":
+			var at := _span_center(_drag_to, _span(toks[i])) if i == _drag_token else _token_pos(i, toks[i], bench)
+			out.append([i, at, _token_r(toks[i], sqx)])
+	return out
+
 # The same, by the token's id (ui/turn_ui.gd: a "?" in the fight's list).
 func fog_hides_id(id: String) -> bool:
 	var i := _token_index(id) if id != "" else -1
-	return i >= 0 and _unseen(i) and not _shade.dm  # not a dead enemy off the map: that one isn't a secret
+	return i >= 0 and _unseen(i) and not _dm_here()  # not a dead enemy off the map: that one isn't a secret
 
-# A token the player here doesn't see (under the fog, or in the dark).
+# A token the player here doesn't see (under the fog, in the dark, or hidden by the DM: ui/map_eye.gd).
 func _fog_hides(i: int) -> bool:
-	return (_unseen(i) and not _shade.dm) or _body(i) == "gone"
+	return (_unseen(i) and not _dm_here()) or _body(i) == "gone"
 
 # A dead enemy on this screen (core/bodies.gd look): "" for anyone else, "skull", "bag" or "gone".
 func _body(i: int) -> String:
@@ -3376,6 +3396,9 @@ func _up(p: Vector2) -> void:
 				_drop(tk, to)
 		# A drag only moves: the card opens on a deliberate tap (the user, 2026-12-07).
 		_sel = _drag_token if _sel == _drag_token else -1
+	elif not _moved and not _drawing() and MapEye.under(p, _eye_mids()) >= 0:
+		_sel = -1
+		MapEye.show(self, _tokens()[MapEye.under(p, _eye_mids())])  # one tap: the ambush
 	elif not _moved and _token_at(p) < 0 and _dm_here() and FightChips.at(self, p) != "":
 		_sel = -1
 		FightChips.tap(self, FightChips.at(self, p))  # the party split: go to that fight

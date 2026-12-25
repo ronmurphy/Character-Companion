@@ -17,6 +17,7 @@ const Monsters := preload("res://core/monsters.gd")
 const Bodies := preload("res://core/bodies.gd")
 const Fight := preload("res://core/fight.gd")
 const MapMenu := preload("res://ui/map_menu.gd")
+const MapEye := preload("res://ui/map_eye.gd")
 const DoorCard := preload("res://ui/door_card.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
 const NameTags := preload("res://ui/name_tags.gd")
@@ -4347,6 +4348,26 @@ func _build_hud() -> void:
 	add_child(_hud)
 	_rebuild_overlays()
 
+# Approximate projected pixel size of 1 grid square around focus for readable badge sizing.
+func _sq_px_3d() -> float:
+	var p_c := world_to_screen(cam_focus)
+	var p_r := world_to_screen(cam_focus + Vector3(cos(cam_yaw), 0.0, -sin(cam_yaw)))
+	return clampf(p_c.distance_to(p_r), 14.0 * K.S, 96.0 * K.S)
+
+# The tokens the DM hid by hand, where they stand on this screen (as mv._eye_mids): the DM's own view.
+func _eye_mids(sq_px: float) -> Array:
+	var out := []
+	for m in mv._eye_mids():
+		var i: int = m[0]
+		var tk: Dictionary = mv._tokens()[i]
+		var sp: int = mv._span(tk)
+		var sq_pos := _drag_to if i == _drag_token else Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0)))
+		var at := Vector2(sq_pos) + Vector2(sp, sp) * 0.5
+		var up := Vector3(at.x, (0.62 * float(sp)) if token_style == "standees" else 0.2, at.y)
+		if not _cam.is_position_behind(up):
+			out.append([i, world_to_screen(up), clampf(sq_px * 0.36 * float(sp), 10.0 * K.S, 54.0 * K.S)])
+	return out
+
 func _draw_hud() -> void:
 	if mv == null or mv._tex == null or not is_instance_valid(_cam):
 		return
@@ -4359,10 +4380,7 @@ func _draw_hud() -> void:
 	var f_bold: Font = mv.t.fb
 	var f_num: Font = mv.t.fn
 
-	# Approximate projected pixel size of 1 grid square around focus for readable badge sizing.
-	var p_c := world_to_screen(cam_focus)
-	var p_r := world_to_screen(cam_focus + Vector3(cos(cam_yaw), 0.0, -sin(cam_yaw)))
-	var sq_px := clampf(p_c.distance_to(p_r), 14.0 * K.S, 96.0 * K.S)
+	var sq_px := _sq_px_3d()
 	var fs := clampf(sq_px * 0.24, 9.0 * K.S, 14.0 * K.S)
 	var fps_hide := _fps_eye_token_index() if view_mode == "fps" else -1
 
@@ -4412,6 +4430,9 @@ func _draw_hud() -> void:
 			_hud_tag_sb.border_color = Color(MONSTER_AREA, 0.85 * a_tag)
 			_hud.draw_style_box(_hud_tag_sb, box)
 			mv._text_mid(_hud, f_bold, Vector2(box.get_center().x, box.position.y + th * 0.7), str(x[3]), fs, Color(MONSTER_INK, a_tag))
+
+	for m in _eye_mids(sq_px):  # the DM's hidden ones: the eye that shows them (ui/map_eye.gd)
+		MapEye.draw(_hud, mv.t, m[1], m[2], false)
 
 	# 2. Turn-order badges (1, 2, 3...) above tokens in a fight.
 	if in_fight:
@@ -5332,6 +5353,13 @@ func _pointer_up(p: Vector2) -> void:
 		mark_dirty()
 		return
 
+	var eye := MapEye.under(p, _eye_mids(_sq_px_3d()))
+	if eye >= 0:
+		mv._sel = -1
+		MapEye.show(mv, mv._tokens()[eye])
+		mv._show_token_bar()
+		mark_dirty()
+		return
 	# Deliberate tap (no drag): check 3D doors & 3D tokens, or tap-to-walk in First-Person!
 	var door_k := pick_door_at(p)
 	var tok_i := pick_token_at(p)

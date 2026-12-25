@@ -267,6 +267,11 @@ using it. Reliability matters more than new features: a bad night can lose the t
   lifts it where the players' tokens see, past walls, in the dark only by a light or their
   darkvision. What was seen stays (`rec.seen`) in grey, with no monsters. Fog areas limit it to where
   the DM draws them.
+  **Hidden by hand** (`ui/map_eye.gd`, 2026-12-25): a token's own `"hide": true` ("Hide from players" in the hold
+  menu, or an encounter that waits hidden). Whether a player sees a token is asked in one place, for the fog, the
+  dark and this: `ui/fx/map_shade.gd` `hides()` (`veiled()` for this alone), `ui/map_view.gd` `_fog_hides`. Every
+  device still gets the token, so a new hint, line or light must ask first (`turn_name` in `core/table_net.gd`
+  names the creature in the turn lines).
 - **Cards over every screen:** `ui/hit_card.gd`, `ui/target_pick.gd`, `ui/heal_pick.gd`,
   `ui/opp_card.gd`, `ui/save_ask.gd`, `ui/save_call.gd`, `ui/door_card.gd`,
   `ui/familiar_note.gd`.

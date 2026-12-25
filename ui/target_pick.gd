@@ -209,7 +209,7 @@ static func cover_of(tree: SceneTree, from_id: String, to_id: String, at = null)
 			a = tk
 		if id != "" and id == to_id:
 			b = tk
-		if (f.net.role == "host" and not f.net.present(tk)) or (f.map != null and f.map.has_method("fog_hides_id") and f.map.fog_hides_id(id)):
+		if (f.net.role == "host" and not f.net.present(tk)) or (f.map != null and f.map.has_method("fog_hides_id") and f.map.fog_hides_id(id)) or _veiled(f, tk):
 			continue
 		toks.append(tk)
 		var dev: String = str(f.net.my_id()) if tk.get("me", false) else str(tk.get("owner", ""))
@@ -257,6 +257,10 @@ static func _mates(tree: SceneTree, me: Dictionary) -> Dictionary:
 static func _left_out(mates: Dictionary, id: String) -> bool:
 	return not mates.is_empty() and not mates.has(id)
 
+# Hidden from this player by the DM's hand (ui/map_eye.gd): no hint may tell of it.
+static func _veiled(f: Dictionary, tk: Dictionary) -> bool:
+	return load("res://ui/fx/map_shade.gd").veiled(tk) and not (f.net != null and f.net.is_dm())
+
 static func threat_near(tree: SceneTree, target_id: String) -> Dictionary:
 	var f := table_toks(tree)
 	if f.mine < 0 or target_id == "":
@@ -269,7 +273,7 @@ static func threat_near(tree: SceneTree, target_id: String) -> Dictionary:
 	for tk in f.toks:
 		if not (tk is Dictionary) or not _monster(tk) or str(tk.get("id", "")) == "" or _left_out(mates, str(tk.get("id", ""))):
 			continue
-		if tk.has("hp") and int(tk.hp) <= 0:
+		if (tk.has("hp") and int(tk.hp) <= 0) or _veiled(f, tk):
 			continue
 		var d := gap(me, tk)
 		if d <= 1 and walled(walls, me, tk):
@@ -295,7 +299,7 @@ static func beside_count(tree: SceneTree) -> int:
 	var n := 0
 	for tk in f.toks:
 		if tk is Dictionary and _monster(tk) and str(tk.get("id", "")) != "" and not _left_out(mates, str(tk.get("id", ""))) and not (tk.has("hp") and int(tk.hp) <= 0) \
-				and gap(me, tk) <= 1 and not walled(walls, me, tk):
+				and gap(me, tk) <= 1 and not walled(walls, me, tk) and not _veiled(f, tk):
 			n += 1
 	return n
 

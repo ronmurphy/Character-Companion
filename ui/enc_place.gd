@@ -119,8 +119,25 @@ static func edit(map, id: String) -> void:
 		v.add_child(row)
 	show_total.call()
 	v.add_child(total)
+	var pick := {"loot": str(en.get("loot", "")), "hide": en.get("hide", false) == true}
+	# Seen at once, or waiting hidden (the user's pick D, 2026-12-25; ui/map_eye.gd).
+	var hf := K.VB(4)
+	hf.name = "EncHide"
+	var hide_fill := {}
+	hide_fill["f"] = func():
+		for c in hf.get_children():
+			hf.remove_child(c)
+			c.queue_free()
+		hf.add_child(load("res://ui/dm_card.gd").switch(t, [["Seen at once", t.success, "eye"], ["Hidden at first", t.accent, "eye"]], 1 if pick.hide else 0, func(k: int):
+			pick.hide = k == 1
+			await map.get_tree().process_frame  # not while the tap is still in it
+			hide_fill.f.call()
+			await map.get_tree().process_frame
+			map._pop_refit(v)))  # its words may be a line longer: Save stays in sight
+		hf.add_child(K.L("They wait unseen. Tap an eye to show one, then Show all for the rest." if pick.hide else "The players see them as soon as you bring them in.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	hide_fill.f.call()
+	v.add_child(hf)
 	# Its loot (core/map_prep.gd loot tables): beaten, the table is rolled into the fight's claim.
-	var pick := {"loot": str(en.get("loot", ""))}
 	var tables := MapPrep.loot_tables(mrec)
 	if tables.is_empty():
 		v.add_child(K.L("Its loot: none. Loot (on Prep's rail, or in •••) makes a table for this map.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
@@ -178,12 +195,13 @@ static func edit(map, id: String) -> void:
 				who.append({"key": str(x.key), "ed": str(x.ed), "n": n})
 		en.who = who
 		en["loot"] = pick.loot
+		en["hide"] = pick.hide
 		MapPrep.put_encounter(mrec, en)
 		map._changed()
 		map._close_pop()
 		start(map, str(en.id))))
 	v.add_child(row_b)
-	map._pop(v, Vector2(12, 52))
+	map._pop(v, Vector2(12, 52), 560.0)
 
 # ---------- the grid ----------
 
@@ -505,6 +523,8 @@ func bring(rng: RandomNumberGenerator = null) -> Array:
 	var put := []
 	for s in at:
 		var tk: Dictionary = mv.add_monster(str(s.key), str(s.ed), Vector2i(int(s.c), int(s.r)))
+		if e.get("hide", false):
+			tk["hide"] = true  # they wait unseen (ui/map_eye.gd)
 		tk["enc"] = str(e.id)  # beaten, its encounter's loot table is rolled (core/table_net.gd _fight_over)
 		put.append(tk)
 	if put.is_empty():
@@ -516,7 +536,7 @@ func bring(rng: RandomNumberGenerator = null) -> Array:
 	e.in = true
 	_save()
 	var short := MapPrep.count(e) - at.size()
-	var said := "%s: %d brought in." % [str(e.name), put.size()]
+	var said := "%s: %d brought in%s" % [str(e.name), put.size(), ", hidden. Tap an eye to show one, then Show all for the rest." if e.get("hide", false) else "."]
 	if short > 0:
 		said += " %d didn't fit in its area (no free squares left)." % short
 	# Undo: they go again, and the encounter waits as it was.

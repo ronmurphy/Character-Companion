@@ -127,7 +127,7 @@ func _shade_renew(net, rec: Dictionary) -> void:
 		_vision = MapShade.darkvision(ch)
 	_shade.renew(rec, toks, tex, -g0 / sq, (Vector2(tex.get_size()) - g0) / sq, dm, me, _vision if not dm else 0)
 	_shade.visible = _shade.fog_img != null or _shade.light_img != null
-	if not dm and _shade.visible and not _shade.unseen.is_empty():
+	if not dm and not _shade.unseen.is_empty():  # (one the DM hides by hand too, on a map with no fog)
 		var keep := []
 		for i in toks.size():
 			if not _shade.unseen.has(i):
@@ -537,7 +537,8 @@ func _draw() -> void:
 			var a := TAU * k / 28.0
 			pts.append(at + Vector2(cos(a), sin(a)) * r)
 			uvs.append(Vector2(0.5, 0.45) + Vector2(cos(a), sin(a)) * 0.5)
-		var fa := 0.35 if Fight.invisible(tk, net, ch) else 1.0  # invisible: faded, as on the big map
+		var hid: bool = dm_here and MapShade.veiled(tk)  # the DM hides it from the players: dimmed here, with its eye
+		var fa := 0.35 if Fight.invisible(tk, net, ch) else (0.6 if hid else 1.0)  # invisible: faded, as on the big map
 		draw_colored_polygon(pts, Color(0, 0, 0, 0.4 * fa))
 		var pic: Texture2D = _pic_of(tk, net)
 		var col := Color(str(tk.get("color", "#9a9aa6")))
@@ -569,6 +570,8 @@ func _draw() -> void:
 			draw_polyline(ring, t.accent, 3.0 * K.S, true)
 		if MapShade.Walls.token_light(tk) != "":
 			MapShade.flame(self, at + Vector2(r * 0.74, r * 0.74), maxf(r * 0.36, 6 * K.S))  # it carries a light
+		if hid:
+			load("res://ui/map_eye.gd").draw(self, t, at, r)
 		names.append([at, r, MonsterNames.short(str(tk.get("name", "?"))), rc, on])  # "Kenny (Bandit)" → "Kenny"
 	# The names last, over every token, each where it meets no other name (top ones first; placed by
 	# ui/name_tags.gd, which the map sideways shares).

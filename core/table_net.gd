@@ -4441,8 +4441,16 @@ func _still_yours(tu: Dictionary) -> String:
 func cur_name() -> String:
 	for e in fight.get("list", []):
 		if str(e.get("id", "")) == str(fight.get("cur", "")):
-			return str(e.get("name", "?"))
+			return turn_name(e)
 	return "someone else"
+
+# A creature in the fight as every player may read it: one the DM hides by hand (ui/map_eye.gd) isn't named.
+# start: at the start of a sentence.
+func turn_name(e: Dictionary, start := false, none := "?") -> String:
+	var id := str(e.get("id", ""))
+	if id != "" and table_tokens().any(func(tk): return tk is Dictionary and tk.get("hide", false) == true and str(tk.get("id", "")) == id):
+		return "A hidden creature" if start else "a hidden creature"
+	return str(e.get("name", none))
 
 # The DM pauses every player (on) or lets them go on.
 func set_frozen(on: bool) -> void:
@@ -4675,7 +4683,7 @@ func _between_end() -> void:
 		var cur := Fight.entry(fight, str(fight.get("cur", "")))
 		if not cur.is_empty():
 			cur.erase("reacted")
-			_fight_log("Round %d. %s's turn." % [int(fight.round), str(cur.get("name", "?"))])
+			_fight_log("Round %d. %s's turn." % [int(fight.round), turn_name(cur, true)])
 			_turn_start(cur)
 		_fight_send()
 	_send_players()
@@ -4692,7 +4700,7 @@ func outside_wait_line() -> String:
 			return "Round %d is over: the DM is asking the table about your moves." % (int(walk.btw.get("r", 1)) - 1)
 		var now := walk_mover()
 		return "" if now == my_id() or now == "" else "Not your move: %s is up." % walk_name(now)
-	var cur := str(Fight.entry(fight, str(fight.get("cur", ""))).get("name", ""))
+	var cur := turn_name(Fight.entry(fight, str(fight.get("cur", ""))), false, "")
 	return "Waiting: round %d of %s%s. Your move comes after the round." % [maxi(1, int(fight.get("round", 1))), Fight.label(fight), (" (%s's turn)" % cur) if cur != "" else ""]
 
 # The step left behind without its round (the DM's Undo, Make it their turn, a swap, the fight's end):
@@ -5169,7 +5177,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			elif not Fight.set_surprise(fight, id, yr if on_s else ""):
 				return
 			else:
-				_fight_log("%s is %s." % [str(e.name), "surprised" if on_s else "not surprised after all"])
+				_fight_log("%s is %s." % [turn_name(e, true), "surprised" if on_s else "not surprised after all"])
 				if yr == "2024" and str(e.get("dev", "")) == "":
 					_monster_inits([e])
 		"end":
@@ -5217,7 +5225,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			_kept_after()  # (again below, once the turn has begun)
 			for x in r.expired:
 				var ex: Dictionary = Fight.entry(fight, str(x.id))
-				_fight_log("%s: %s wore off." % [str(ex.get("name", "?")), str(x.n)], x.get("sec", false) == true)
+				_fight_log("%s: %s wore off." % [turn_name(ex, true), str(x.n)], x.get("sec", false) == true)
 				if str(x.get("dev", "")) != "":
 					_route(str(x.dev), {"t": "fight_cond", "n": str(x.n), "on": false})
 			# A new round: the players outside the fight move first (Turns), or (Speed without Turns)
@@ -5231,7 +5239,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					_walk_here()
 				var cur: Dictionary = Fight.entry(fight, str(fight.cur))
 				cur.erase("reacted")  # its turn: its reaction is back
-				_fight_log(("Round %d. " % int(fight.round) if r.new_round else "") + "%s's turn." % str(cur.get("name", "?")))
+				_fight_log(("Round %d. " % int(fight.round) if r.new_round else "") + "%s's turn." % turn_name(cur, true))
 				# A monster's turn: its legendary actions back, and a d6 for each spent breath (Recharge 5–6),
 				# rolled where only the DM sees it ("DMs roll in secret").
 				_turn_start(cur)
@@ -5243,7 +5251,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			# was put on since stays (Fight.unstep).
 			if not dm_ok or not in_fight():
 				return
-			var was_name := str(Fight.entry(fight, str(fight.get("cur", ""))).get("name", "?"))
+			var was_name := turn_name(Fight.entry(fight, str(fight.get("cur", ""))))
 			var was_btw := walk.has("btw")
 			_between_drop()  # the moves outside that Next began go with it
 			if not _turn_back():
@@ -5251,7 +5259,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if o == "undo_round":
 				while _back_in_round() and _turn_back():
 					pass
-			var back_to := str(Fight.entry(fight, str(fight.get("cur", ""))).get("name", "?"))
+			var back_to := turn_name(Fight.entry(fight, str(fight.get("cur", ""))))
 			if int(fight.get("round", 0)) <= 0:
 				_fight_log("The DM went back to the initiative rolls.")
 			elif o == "undo_round":
@@ -5274,7 +5282,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			_fight_undo[-1]["sec"] = _clock_round()  # (round 1, when it hadn't begun)
 			Fight._begins(fight, id)
 			e.erase("reacted")
-			_fight_log("The DM made it %s's turn." % str(e.get("name", "?")))
+			_fight_log("The DM made it %s's turn." % turn_name(e))
 			_turn_start(e)
 			_kept_after()
 		"leg":
@@ -5294,7 +5302,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 						if not (nm in e.leg_once):
 							e.leg_once.append(nm)
 					if int(op.get("n", 1)) > 0 and nm != "":
-						_fight_log("%s: %s (a legendary action)." % [str(e.get("name", "?")), nm])
+						_fight_log("%s: %s (a legendary action)." % [turn_name(e, true), nm])
 				"spend":
 					if nm != "":
 						if not (e.get("spent") is Dictionary):
@@ -5388,7 +5396,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				elif uid == "":
 					put.erase("more")  # the DM's own word on it
 			var fell: bool = on and n == "Unconscious" and up and not Fight._cond_of(e, "Prone").is_empty()
-			_fight_log("%s: %s %s%s." % [str(e.name), n + (" and Prone" if fell else ""), "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""], sec)
+			_fight_log("%s: %s %s%s." % [turn_name(e, true), n + (" and Prone" if fell else ""), "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""], sec)
 			if str(e.get("dev", "")) != "" and str(e.dev) != from:
 				_route(str(e.dev), {"t": "fight_cond", "n": n, "on": on, "undo": op.get("undo", false) == true, "why": str(op.get("why", "")).substr(0, 80)})
 		"spell_end":
@@ -5412,7 +5420,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 							x.by_spell.erase(cn)
 						if str(x.get("dev", "")) != "":
 							_route(str(x.dev), {"t": "fight_cond", "n": str(cn), "on": false})
-						_fight_log("%s: %s off (%s ended)." % [str(x.get("name", "?")), str(cn), sp_n], had.get("sec", false) == true)
+						_fight_log("%s: %s off (%s ended)." % [turn_name(x, true), str(cn), sp_n], had.get("sec", false) == true)
 		"spell_again":
 			# That concentration goes on after all (Keep it, the DM's ‹ Back): what it held is held again.
 			if not in_fight():
@@ -5444,7 +5452,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				x.by_spell[str(h.n)] = h.by
 				if str(x.get("dev", "")) != "":
 					_route(str(x.dev), {"t": "fight_cond", "n": str(h.n), "on": true})
-				_fight_log("%s: %s on again (%s goes on)." % [str(x.get("name", "?")), str(h.n), sp_a], h.get("sec", false) == true)
+				_fight_log("%s: %s on again (%s goes on)." % [turn_name(x, true), str(h.n), sp_a], h.get("sec", false) == true)
 		"order":
 			if not dm_ok:
 				return
@@ -5765,7 +5773,7 @@ func _over_line(f: Dictionary) -> String:
 
 # "The DM went to Bram's fight: round 2, the Wolf's turn."
 func _on_to_line(f: Dictionary, how: String) -> String:
-	var cur := str(Fight.entry(f, str(f.get("cur", ""))).get("name", ""))
+	var cur := turn_name(Fight.entry(f, str(f.get("cur", ""))), false, "")
 	if int(f.get("round", 0)) <= 0:
 		return "%s %s: initiative." % [how, Fight.label(f)]
 	return "%s %s: round %d%s." % [how, Fight.label(f), int(f.round), (", %s's turn" % cur) if cur != "" else ""]
@@ -5829,7 +5837,7 @@ func _fight_follow() -> void:
 		var cur: Dictionary = Fight.entry(fight, str(fight.get("cur", "")))
 		if int(fight.get("round", 0)) > 0 and cur_was != "" and str(fight.get("cur", "")) != cur_was and not cur.is_empty():
 			cur.erase("reacted")
-			_fight_log("%s's turn." % str(cur.get("name", "?")))
+			_fight_log("%s's turn." % turn_name(cur, true))
 			_turn_start(cur)
 		_clock_alone(id_was, rd_was)
 	if split:
@@ -7841,6 +7849,11 @@ func _dm_tokens(list: Array, gone: Array, order: Array = []) -> void:
 				tk["lr"] = clampi(int(x.lr), 0, 9)
 			else:
 				tk.erase("lr")
+		if x.has("hide"):  # the DM hides it from the players by hand (ui/map_eye.gd)
+			if x.hide == true:
+				tk["hide"] = true
+			else:
+				tk.erase("hide")
 		if x.has("lair"):
 			if x.lair == true:
 				tk["lair"] = true

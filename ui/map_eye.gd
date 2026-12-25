@@ -1,0 +1,81 @@
+# A monster the DM hides by hand (the user's picks A, B and D, 2026-12-25: mockups/shots/app/hide-monster-options.jpg):
+# "Hide from players" in the map's hold menu (ui/map_menu.gd), a dimmed token with a crossed eye on the DM's map (one
+# tap on the eye shows it: the ambush), and an encounter that waits hidden (ui/enc_place.gd).
+# The token's own "hide": true, so it travels and is saved with the map. What the players don't get is decided where
+# the fog's is: ui/fx/map_shade.gd hides() and veiled(), ui/map_view.gd _fog_hides. In a fight it's their "?".
+extends RefCounted
+
+const K := preload("res://ui/kit.gd")
+const TokenCopy := preload("res://core/token_copy.gd")
+const MapShade := preload("res://ui/fx/map_shade.gd")
+const MonsterNames := preload("res://core/monster_names.gd")
+
+# Can the DM hide it: a monster, an NPC or a plain token, never a player's (nor what they summoned).
+static func can_hide(tk: Dictionary) -> bool:
+	return TokenCopy.can_copy(tk) and not tk.has("of")
+
+# The hidden ones that came with it: its encounter's, else those hidden one by one.
+static func group(toks: Array, tk: Dictionary) -> Array:
+	return toks.filter(func(x): return MapShade.veiled(x) and str(x.get("enc", "")) == str(tk.get("enc", "")))
+
+# Hide or show these tokens on every player's map.
+static func put(mv, list: Array, on: bool) -> void:
+	for tk in list:
+		tk["hide"] = on  # false is kept: a DM who isn't the host sends the change (core/table_net.gd _dm_tokens)
+	mv._changed()
+	mv._canvas.queue_redraw()
+
+static func hide(mv, tk: Dictionary) -> void:
+	put(mv, [tk], true)
+	mv.map_note("%s is hidden. Tap the eye to show it. Until then the players' maps don't have it." % _name(tk), func(): put(mv, [tk], false))
+
+# Shown: the note offers the others that waited with it, else Undo.
+static func show(mv, tk: Dictionary) -> void:
+	put(mv, [tk], false)
+	var rest := group(mv._tokens(), tk)
+	if rest.is_empty():
+		mv.map_note("The players see %s now." % _name(tk), func(): put(mv, [tk], true))
+	else:
+		mv.map_note("The players see %s now. %s." % [_name(tk), "1 more is hidden" if rest.size() == 1 else "%d more are hidden" % rest.size()], show_all.bind(mv, tk), 10.0,
+			"Show it" if rest.size() == 1 else "Show all")
+
+static func show_all(mv, tk: Dictionary) -> void:
+	var list := group(mv._tokens(), tk)
+	if list.is_empty():
+		return
+	put(mv, list, false)
+	mv.map_note("The players see %s now." % (_name(list[0]) if list.size() == 1 else "all %d of them" % list.size()), func(): put(mv, list, true))
+
+static func _name(tk: Dictionary) -> String:
+	var n := MonsterNames.short(str(tk.get("name", "")))
+	return n if n != "" else "It"
+
+# ---------- the eye ----------
+
+# Where a token's eye sits, {at, r}: on its upper right edge, and past it when the token is small, so
+# there's room left to tap the token.
+static func spot(mid: Vector2, tok_r: float) -> Dictionary:
+	var r := clampf(tok_r * 0.4, 9 * K.S, 16 * K.S)
+	return {"at": mid + Vector2(1, -1).normalized() * maxf(tok_r, 16 * K.S), "r": r}
+
+# The hidden token whose eye is under p (screen), -1 for none. mids: [[index, middle, radius]].
+static func under(p: Vector2, mids: Array) -> int:
+	var best := -1
+	var best_d := INF
+	for m in mids:
+		var s := spot(m[1], m[2])
+		var d := p.distance_to(s.at)
+		if d <= float(s.r) + 7 * K.S and d < best_d and d < p.distance_to(m[1]):
+			best = int(m[0])
+			best_d = d
+	return best
+
+static func draw(c: Control, t: Dictionary, mid: Vector2, tok_r: float, ring := true) -> void:
+	for k in 14 if ring else 0:  # a dashed ring: here for you, not for them
+		c.draw_arc(mid, tok_r + 1.5 * K.S, k * TAU / 14.0, (k + 0.6) * TAU / 14.0, 6, t.accent, 2.2 * K.S, true)
+	var s := spot(mid, tok_r)
+	var r: float = s.r
+	c.draw_circle(s.at, r + 1.5 * K.S, Color(0, 0, 0, 0.7), true, -1, true)
+	c.draw_circle(s.at, r, t.accent, true, -1, true)
+	K.draw_glyph(c, "eye", t.bg.fill2, r * 1.7 / K.S, 0.78, s.at)
+	c.draw_line(s.at + Vector2(-r, r) * 0.52, s.at + Vector2(r, -r) * 0.52, t.bg.fill2, r * 0.14, true)

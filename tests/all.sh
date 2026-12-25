@@ -193,6 +193,7 @@ CMD[riders]="CC_MY_SPELLS=\$D/my_spells.json CC_TABLE_CFG=\$D/t.cfg $G -s res://
 CMD[dm_ask]="CC_TABLE_PORTS=-19500 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dm_ask_check.gd -- \$D"
 CMD[map_bar]="CC_TABLE_PORTS=-19120 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/map_bar_check.gd -- \$D"
 CMD[map_3d]="CC_TABLE_PORTS=-19090 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/map_3d_check.gd -- \$D"
+CMD[map_eye]="CC_TABLE_PORTS=-19190 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/map_eye_check.gd -- \$D"
 CMD[dm_column]="CC_TABLE_PORTS=-19300 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dm_column_check.gd -- \$D"
 CMD[turn_back]="$G -s res://tests/turn_back_check.gd -- \$D"
 CMD[clock]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/clock_check.gd -- \$D"

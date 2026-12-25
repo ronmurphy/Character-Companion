@@ -76,14 +76,16 @@ static func mid(tk: Dictionary) -> Vector2:
 	return Vector2(float(tk.get("c", 0)), float(tk.get("r", 0))) + Vector2(n, n) / 2.0
 
 # Every light on the map, for Walls.light_image: the ones put down, and the tokens carrying one.
-static func light_list(rec: Dictionary, toks: Array, feet: float) -> Array:
+# dm: the DM's map; elsewhere a monster the DM hides (veiled) gives no light either: a torch in an empty square
+# would tell of it.
+static func light_list(rec: Dictionary, toks: Array, feet: float, dm := false) -> Array:
 	var out := []
 	for l in Walls.lights_of(rec):
 		if l is Dictionary and Walls.LIGHTS.has(str(l.get("k", ""))) and l.get("at") is Array:
 			var sz: Array = Walls.LIGHTS[str(l.k)]
 			out.append({"at": Vector2(float(l.at[0]), float(l.at[1])), "bright": sz[0] / feet, "dim": sz[1] / feet})
 	for tk in toks:
-		if tk is Dictionary and tk.has("c") and Walls.token_light(tk) != "":
+		if tk is Dictionary and tk.has("c") and Walls.token_light(tk) != "" and (dm or not veiled(tk)):
 			var sz: Array = Walls.LIGHTS[Walls.token_light(tk)]
 			out.append({"at": mid(tk), "bright": sz[0] / feet, "dim": sz[1] / feet})
 	return out
@@ -144,7 +146,7 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 			_sight_key = []
 			_mat(_light).set_shader_parameter("has_sight", 0.0)
 		else:
-			var lights := light_list(rec, toks, feet)
+			var lights := light_list(rec, toks, feet, dm)
 			var key := [walls.hash(), base, lights.hash(), from, to]
 			if key != _light_key:
 				_light_key = key
@@ -321,8 +323,14 @@ static func draw_doors(c: CanvasItem, walls: Array, px: Callable, gold: Color, s
 static func hides(fog: Image, light: Image, sight: Image, from_: Vector2, to_: Vector2, tk, los: Image = null) -> bool:
 	if not (tk is Dictionary) or tk.get("me", false) or str(tk.get("owner", "")) != "":
 		return false
+	if veiled(tk):
+		return true
 	var p := mid(tk)
 	return (fog != null and not Walls.fog_seen(fog, from_, to_, p)) or (light != null and (Walls.light_at(light, from_, to_, p, sight) == Walls.DARK or not Walls.in_view(los, from_, to_, p)))
+
+# Hidden by the DM's own hand (ui/map_eye.gd), wherever it stands. Never a player's token.
+static func veiled(tk) -> bool:
+	return tk is Dictionary and tk.get("hide", false) == true and not tk.get("me", false) and str(tk.get("owner", "")) == ""
 
 # How far this player sees in the dark, in feet, from their sheet (0 none): darkvision, or blindsight ("can perceive
 # its surroundings without relying on sight") or truesight ("see in normal and magical darkness") when that reaches
@@ -372,8 +380,6 @@ static func hidden_ids(rec: Dictionary, dm: bool, vision := 0) -> Dictionary:
 				var mode := Walls.dv_mode(rec)
 				sight = sight_for(walls, mode, seers_for(mode, lights, tk, vision, feet), tk, vision, feet, Vector2.ZERO, to_, 4)
 				los = los_for(walls, tk, Vector2.ZERO, to_, 4, rec)
-	if fog == null and light == null:
-		return out
 	for tk in toks:
 		if hides(fog, light, sight, Vector2.ZERO, to_, tk, los):
 			out[str(tk.get("id", ""))] = true
