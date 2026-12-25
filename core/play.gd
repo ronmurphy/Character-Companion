@@ -2834,7 +2834,17 @@ static func roll_d20(ch: Dictionary, kind: String, ab := "", extra := "", more :
 		out.line = (str(out.line) + ". " if str(out.line) != "" else "") + str(lk.said)
 	if kind == "check" and more.get("prof", false) == true:
 		reliable(ch, out)
+	if kind == "check":
+		least(ch, ab, out)
 	return out
+
+# Glibness (both years): "When you make a Charisma check, you can replace the number you roll with a 15". r: as reliable's.
+static func least(ch: Dictionary, ab: String, r: Dictionary) -> void:
+	for x in load("res://core/item_play.gd").records(ch):
+		var l = load("res://core/item_play.gd").entry_of(ch, x).get("least")
+		if l is Array and str(l[0]) == ab and int(r.d) < int(l[1]):
+			r.line = (str(r.line) + ". " if str(r.line) != "" else "") + "%s: the %d counts as %d" % [str(x.name), int(r.d), int(l[1])]
+			r.d = int(l[1])
 
 # A rogue's Reliable Talent (2014 from 11, 2024 from 7): "Whenever you make an ability check that lets you add your
 # proficiency bonus, you can treat a d20 roll of 9 or lower as a 10" (SRD 5.1); 2024: "that uses one of your

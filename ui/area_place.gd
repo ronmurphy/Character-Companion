@@ -299,7 +299,7 @@ func _build_bar() -> void:
 			var tk: Dictionary = x[1]
 			var id := str(tk.get("id", ""))
 			var kept := safe.has(id)
-			var label := "%s: %s" % [str(tk.get("name", "?")), ("left out" if pick else "kept safe") if kept else ("in it" if pick else "takes it")]
+			var label := "%s: %s" % [str(tk.get("name", "?")), (str(spec.get("kept", "left out")) if pick else "kept safe") if kept else ("in it" if pick else "takes it")]
 			var ch := K.P({"fill": Color(0.45, 0.75, 1.0, 0.18 if kept else 0.06), "radius": 10, "border": Color(0.45, 0.75, 1.0), "bw": 1.5},
 				K.L(label, t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_CENTER), [10, 3, 10, 3])
 			if sculpt > 0 and (pick or not tk.get("me", false)):

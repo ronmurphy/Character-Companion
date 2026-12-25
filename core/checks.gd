@@ -252,6 +252,7 @@ static func roll_player(ch: Dictionary, c: Dictionary, dc_n: int, d20 := -1, hel
 		r.line = ""
 		if pb.more.prof:
 			Play.reliable(ch, r)
+		Play.least(ch, str(pb.ab), r)
 	var total: int = int(r.d) + int(pb.bonus) - int(r.minus)
 	var might: int = load("res://core/class_play.gd").might(ch, "check", str(pb.ab))  # a barbarian 18's, on a door too
 	if total < might:

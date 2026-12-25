@@ -379,6 +379,8 @@ FIXES = {
     ("2014", "beacon of hope"): {"save": None},          # SRD 5.1: "advantage on Wisdom saving throws and death saving throws"
     ("2024", "beacon of hope"): {"save": None},          # SRD 5.2: the same
     ("2014", "irresistible dance"): {"save": None},      # SRD 5.1: no save at the cast; a dancing creature's action makes a WIS save
+    ("2014", "gaseous form"): {"save": None},            # both years: its good is advantage on STR, DEX and CON saves
+    ("2024", "gaseous form"): {"save": None},
     ("2014", "heroes' feast"): {"save": None},           # SRD 5.1: "makes all wisdom saving throws with advantage": its good, not a save against it
     ("2024", "heroes' feast"): {"damage": None},         # SRD 5.2: the 2d10 is the hit point maximum's, not damage
     ("2024", "conjure celestial"): {                     # SRD 5.2: Searing Light, "6d12 Radiant damage … or half as much"; "The healing and damage increase by 1d12"
@@ -564,6 +566,7 @@ WORDS = {
     ("2024", "antimagic field"): [["counts against its duration.</p>", "counts against its duration.</p><p><em>Dispel Magic</em> has no effect on the aura, and the auras created by different <em>Antimagic Field</em> spells don't nullify each other.</p>"]],
     ("2024", "tsunami"): [[" ### U-Z Spells", ""]],
     ("2014", "animate objects"): [["### Animated Object Statistics", "Animated Object Statistics"]],
+    ("2014", "phantasmal killer"): [["At the start of each of the target's turns", "At the end of each of the target's turns"]],
     ("2014", "weird"): [["At the start of each of the frightened creature's turns", "At the end of each of the frightened creature's turns"]],
     ("2014", "divine word"): [["50hp or less:", "50 hit points or fewer:"], ["40 hp or less:", "40 hit points or fewer:"], ["30 hp or less: blinded, deafened and dazed", "30 hit points or fewer: blinded, deafened, and stunned"],
         ["20 hp or less:", "20 hit points or fewer:"]],

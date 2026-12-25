@@ -923,6 +923,8 @@ func _heroic_reroll() -> void:
 	var rt := {"d": fell, "line": ""}
 	if was.get("prof", false):
 		Play.reliable(ch, rt)  # still that check: a rogue's 9 or lower counts as a 10
+	if str(was.get("kind", "check")) == "check":
+		Play.least(ch, str(was.get("ab", "")), rt)
 	var nd := int(rt.d)
 	var total: int = nd + int(was.bonus) - int(was.minus)
 	var txt := "d20 (%s) %s %d" % [str(nd) if dice.size() == 1 else "%d, %d" % [int(dice[0]), int(dice[1])], "+" if was.bonus >= 0 else "−", absi(was.bonus)]
@@ -2670,6 +2672,8 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 				r.line = (str(r.line) + ". " if str(r.line) != "" else "") + str(got.luck)
 			if kind == "check" and more.get("prof", false) == true:
 				Play.reliable(ch, r)
+			if kind == "check":
+				Play.least(ch, ab, r)
 			r["real"] = true
 	if not hc.is_empty():
 		_help_spent(hc)
@@ -3417,8 +3421,15 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?", nat := true) -> Diction
 			await _turn_rider(a, crit, out, net, "Lifedrinker", drink, own)
 		await _turn_rider(a, crit, out, net, "Eldritch Smite", ClassPlay.eldritch_smite(ch, a), own)
 	for rd in SrdSpells.riders_now(ch, _fight_id(), _fight_round()):
-		if spell_atk and not (str(rd.name) == "Hex" or (str(rd.name) == "Hunter's Mark" and Edition.of(ch) == "2024")):
+		if spell_atk and not (str(rd.name) == "Hex" or (str(rd.name) == "Hunter's Mark" and Edition.of(ch) == "2024") or str(rd.name) == "Conjure Minor Elementals"):
 			continue
+		if str(rd.name) == "Conjure Minor Elementals":  # on a creature in its 15-foot Emanation, and the type's picked at each attack
+			var f := TargetPick.table_toks(get_tree()) if not aim.is_empty() else {"mine": -1}
+			if int(f.mine) >= 0 and TargetPick.gap(f.toks[f.mine], aim) * int(net.grid_feet()) > 15:
+				out.lines.append(["%s: only within 15 ft of you" % rd.name, t.text2])
+				continue
+			var typ := await _ask_type(str(rd.name), ["acid", "cold", "fire", "lightning"], "", {}, "which type?", "")
+			rd = rd.merged({"type": typ if typ != "" else "fire"}, true)
 		var sure := true
 		if rd.mark:
 			var mk := SrdSpells.mark_of(ch, str(rd.name))
@@ -6512,15 +6523,26 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# at all is placed too (Entangle, Fear), so everyone in it saves, the players as well (found 2026-12-23:
 	# it went to the one creature aimed at); not one creature's with a size of its own (Phantasmal Force: "one").
 	var sc := InApp.save_cond_of(str(sp.name), _rules())
-	var sc_on: bool = not sc.is_empty() and str(U.orv(sp.get("save"), "")) != "" and (sp.computed.damage == null or when == "later") and sc.get("later", false) != true
+	# no_save: words with a creature to go to and no save at the cast (Power Word Stun, 2014 Irresistible Dance).
+	var sc_on: bool = not sc.is_empty() and (str(U.orv(sp.get("save"), "")) != "" or sc.get("no_save", false) == true) and (sp.computed.damage == null or when == "later") and sc.get("later", false) != true
 	# With the damage of the cast itself (Sunburst's Blinded; found 2026-12-23: only the damage went): on the
 	# same failed save, or on its hit (2024 Ray of Sickness).
 	var sc_dmg: bool = not sc.is_empty() and sp.computed.damage != null and when in ["", "again"] and sc.get("later", false) != true
 	# 2014's Sleep and Color Spray: no save, but dice of hit points it can affect (core/hp_pool.gd; Duet, 2026-12-24).
 	var pool_on := str(sc.get("pool", "")) != ""
+	var nm := SrdSpells.called(str(sp.name))
+	# Ten cubes or a wall: no shape to place, so who's in it is ticked (SrdSpells.TICKED), one roll for all.
+	var tick_on: bool = nm in SrdSpells.TICKED and sp.computed.damage != null and when in ["", "again"] and _area_wanted() and Play.can_cast(ch, i, at_level)
+	var ticked := []
+	if tick_on:
+		var kr: Dictionary = await HealPick.ask(get_tree(), t, ch, str(sp.name), HealPick.reach_of(sp), 99, true, 0, false, true, true)
+		if kr.has("cancel"):
+			return
+		ticked = (kr.get("to", []) as Array).filter(func(x): return str(x.get("kind", "")) == "token")
+	var swarm := []  # Meteor Swarm's other points: the creatures no earlier one has (both years: "affected only once")
 	# Not one about you or on what you touch (Fire Shield, Glyph of Warding, Symbol): nothing to place.
-	if (sc_on or pool_on or sp.computed.damage != null) and when != "special" and not (when == "later" and HealPick.reach_of(sp) <= 5 and not sc_on) and sc.get("one", false) != true and _area_wanted() and Play.can_cast(ch, i, at_level):
-		var area := Area.of_spell(sp)
+	if not tick_on and (sc_on or pool_on or sp.computed.damage != null) and when != "special" and not (when == "later" and HealPick.reach_of(sp) <= 5 and not sc_on) and sc.get("one", false) != true and _area_wanted() and Play.can_cast(ch, i, at_level):
+		var area := Area.of_spell(sp, _cast_level(i, at_level))
 		if pool_on and sc.get("area") is Dictionary:  # Sleep: "creatures within 20 feet of a point you choose"
 			area = (sc.area as Dictionary).merged({"range": int(U.num(U.dg(sp, "range").get("feet"))), "from_self": false})
 		if not area.is_empty():
@@ -6529,6 +6551,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			await _bring_map()
 			if (sc_on or sc_dmg) and sc.get("pick", false) == true:
 				area["pick"] = true  # "each creature of your choice" (2024 Sleep)
+			if nm == "Conjure Celestial":  # a light for each: Searing, or Healing for those left out of it
+				area.merge({"pick": true, "kept": "Healing Light"})
+			if nm == "Meteor Swarm":
+				area["title"] = "%s · point 1 of 4" % sp.name
 			place = await AreaPlace.ask(get_tree(), t, area, Area.sculpt_max(ch, sp, at_level))
 			if place.has("skip"):
 				# No map on this screen (a phone held upright): who's in it, from a still picture of
@@ -6542,13 +6568,24 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				place = await MapStill.ask_area(get_tree(), t, ch, a2)
 			if place.has("cancel"):
 				return
+			if nm == "Meteor Swarm" and place.has("origin") and not place.has("picked"):
+				var hit_ids: Array = (place.monsters + place.allies).map(func(tk): return str(tk.get("id", "")))
+				for k in 3:
+					area["title"] = "%s · point %d of 4 (Cancel: no more points)" % [sp.name, k + 2]
+					var p2: Dictionary = await AreaPlace.ask(get_tree(), t, area, 0)
+					if not p2.has("origin"):
+						break
+					for side in ["monsters", "allies"]:
+						p2[side] = p2[side].filter(func(tk): return not (str(tk.get("id", "")) in hit_ids))
+						hit_ids.append_array(p2[side].map(func(tk): return str(tk.get("id", ""))))
+					swarm.append(p2)
 	# A healing spell: who it's for first (ui/heal_pick.gd: you, a player, a creature on the map);
 	# tapping away casts nothing (the user, 2026-12-08).
 	var heal_to := []
 	i = _spell_again(i, sp)  # (after each wait: the list may have changed; _spell_again)
 	if i < 0:
 		return
-	if HealTo.spell_expr(ch, sp, -1, s.abilities) != "" and Play.can_cast(ch, i, at_level) and is_inside_tree():
+	if nm != "Conjure Celestial" and HealTo.spell_expr(ch, sp, -1, s.abilities) != "" and Play.can_cast(ch, i, at_level) and is_inside_tree():  # (its light: _healing_light)
 		var hr: Dictionary = await HealPick.ask(get_tree(), t, ch, str(sp.name), HealPick.reach_of(sp), HealPick.most_of(sp), false, HealTo.pool_of(sp), SrdSpells.not_undead(sp), true, str(sp.get("description", "")).contains("centered on that point"))
 		if hr.has("cancel"):
 			return
@@ -6589,7 +6626,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# you (Fear's 30-ft cone: that far), so the condition goes to the one picked now, not the last one
 	# aimed at. Placed on the map (Web): those in it.
 	var sc_more := []  # the creatures after the first (a higher slot's: _aim_more)
-	if Play.can_cast(ch, i, at_level) and not place.has("origin") and (when in ["", "again"] or sc_on):
+	if tick_on:
+		at = " → " + ", ".join(ticked.map(func(x): return str(x.name))) if ticked.size() else ""
+	elif Play.can_cast(ch, i, at_level) and not place.has("origin") and (when in ["", "again"] or sc_on):
 		var reach := TargetPick.spell_reach(sp)
 		if reach <= 0 and smite_spell(sp):
 			reach = _melee_reach()
@@ -6854,6 +6893,13 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		pass  # missed: no damage rolled or sent
 	elif sp.computed.damage != null:
 		var dx := _dice_at(sp, maxi(got, int(sp.level)))
+		var pl := SrdSpells.plus_of(ch, sp)
+		# 2014's Flame Strike: "the fire damage or the radiant damage (your choice) increases".
+		if nm == "Flame Strike" and _rules() == "2014" and got > int(sp.level) and not pl.is_empty():
+			var ty1 := str(sp.computed.damage.get("type", "")).to_lower()
+			if await _ask_type(str(sp.name), [ty1, str(pl.type)], "", {}, "which damage grows with the slot?", "") == str(pl.type):
+				dx = _dice_at(sp, int(sp.level))
+				pl = pl.merged({"scaling": "slot-level", "steps": [{"dice": "1d6", "level": 1}]}, true)
 		var r: Array = await _roll_text_real(crit_dice(dx) if spell_crit or spell_auto else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if spell_crit or spell_auto else ""], true)
 		_once_used_up(i, sp)
 		if spell_crit:
@@ -6863,7 +6909,6 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		dmg_total = r[1]
 		# Its second part of another type (Ice Storm's 4d6 cold), rolled on its own: the DM's card takes each
 		# through the creature's resistances and halves each on a save (Duet's SRD gaps, 2026-12-20, #7).
-		var pl := SrdSpells.plus_of(ch, sp)
 		if not pl.is_empty():
 			var px := plus_dice(sp, pl, maxi(got, int(sp.level)))
 			if int(sp.computed.damage.get("once", 0)) == 0:  # (Elemental Affinity with this part's type)
@@ -6874,6 +6919,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			dmg2 = int(r2[1])
 			lines.append(["Damage: %s %s" % [r2[0], type2], dmg_col()])
 			spell_rolls.append(CombatLog.roll("damage", "%s %s" % [r2[0], type2]))
+		if nm == "Conjure Celestial":
+			lines.append_array(await _healing_light(sp, maxi(got, int(sp.level)), (place.get("allies", []) as Array).filter(func(tk): return U.dg(place, "safe").has(str(tk.get("id", "")))) if place.has("origin") and not place.has("picked") else null))
 		if sp.get("attack") != null and not spell_nat1:
 			# Hex on its marked creature (2024's Hunter's Mark too): its dice with the spell's.
 			var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": str(U.orv(sp.computed.damage.get("type"), "")).to_lower()}, spell_crit or spell_auto)
@@ -7022,7 +7069,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			sc_conds = [pk] if pk != "" else []
 		var sc_hid := _sightless()
 		var sc_names: Array = (_save_cond_to(place) + sc_more).filter(func(tk): return not sc_hid.call(tk)).map(func(tk): return str(tk.get("name", "")))
-		if sc_conds.size() and sc_names.size():
+		if sc.get("no_save", false) == true:
+			lines.append(["%s%s (no save: the DM's card has it)" % [", ".join(sc_names) + ": " if sc_names.size() else "", " and ".join(sc_conds).to_lower() if sc_conds.size() else str(sc.get("fail", ""))], t.text2])
+		elif sc_conds.size() and sc_names.size():
 			lines.append(["%s: on a failed %s save, %s (the DM's card rolls it)" % [", ".join(sc_names), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
 		elif sc_conds.size():
 			lines.append(["On a failed %s save: %s" % [str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
@@ -7094,6 +7143,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			how.merge(_sc_how(sp, sc, sc.get("cond", [])))  # its half on a save stays as it is
 		if place.has("origin"):
 			_send_area(sp, place, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how)  # how: its save, if any, and its dice
+			how.erase("rolls")  # (said once, on the first)
+			for p2 in swarm:
+				_send_area(sp, p2, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how)
 		elif multi and sp.get("attack") != null:
 			for ray in rays:  # Scorching Ray: a row each on the DM's card, each with its own roll
 				_send_attack(str(sp.name), int(ray.roll), ray.crit, int(ray.dmg), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), false, {"rolls": ray.rolls, "parts": ray.parts, "critical": ray.critical})
@@ -7103,7 +7155,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				how["miss_half"] = true  # the DM's card: half of it on "It misses"
 				if spell_nat1:
 					how["nat1"] = true
-			for tk in [{}] + leap_to:  # Chain Lightning: the same roll for each, each with a save of its own
+			for tk in ticked if tick_on else [{}] + leap_to:  # Chain Lightning: the same roll for each, each with a save of its own
 				_send_attack(str(sp.name), int(hit_total) if hit_total != null else null, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how.merged({"aim": tk}))
 	if pool_n > 0 and place.has("origin"):
 		_send_area(sp, place, 0, "", _sc_how(sp, sc, sc.cond).merged({"save_only": true, "pool": pool_n, "unmoved": sc.get("unmoved", []), "rolls": pool_rolls}))
@@ -7112,7 +7164,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		if place.has("origin"):
 			_send_area(sp, place, 0, str(U.orv(U.dg(sp.computed, "damage").get("type"), "")).to_lower(), sc_x.merged({"save_only": true}), when == "later", later_dice)
 		for tk in (_save_cond_to(place) if not place.has("origin") else []) + sc_more:
-			_send_attack(str(sp.name), null, false, 0, "", true, sc_x.merged({"aim": tk}))  # a row each on the DM's card
+			_send_attack(str(sp.name), null, false, 0, "", sc_x.has("save_ab"), sc_x.merged({"aim": tk}))  # a row each on the DM's card
 	if sec.get("now", false) and burst_table:  # Ice Knife's burst: who's within 5 ft of it, asked now
 		await roll_later(_spell_again(i, sp))
 	# A weapon it summons (Spiritual Weapon): on the map beside its target, then sent each turn.
@@ -7120,6 +7172,28 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		i = _spell_again(i, sp)
 		if i >= 0:
 			_summon_start(i, maxi(got, int(sp.level)))
+
+# Conjure Celestial's Healing Light (SRD 5.2), for those in the Cylinder who don't get the Searing one. to: their
+# tokens; null: asked, and closed is nobody.
+func _healing_light(sp: Dictionary, lv: int, to = null) -> Array:
+	var ab := str(sp.computed.get("ability", ""))
+	var mod := int(s.abilities[ab].mod) if s.abilities.has(ab) else 0
+	var dice := "%dd12%s" % [4 + maxi(0, lv - 7), U.signed(mod) if mod else ""]
+	var net = _table()
+	var who := []
+	if to == null:
+		who = (await HealPick.ask(get_tree(), t, ch, "%s · Healing Light %s · tap away for nobody" % [sp.name, dice], HealPick.reach_of(sp), 99)).get("to", [])
+	else:
+		for tk in to:
+			var own := str(tk.get("owner", ""))
+			who.append({"kind": "me" if tk.get("me", false) or (net != null and own == net.my_id()) else "player" if own != "" else "token",
+				"id": own if own != "" else str(tk.get("id", "")), "name": str(tk.get("name", ""))})
+	if who.is_empty():
+		return []
+	var life := HealTo.life(ch, lv)
+	var r: Array = HealTo.highest(dice) if life.most else await _roll_text_real(dice, "Healing Light")
+	r = HealTo.with_life(r, int(life.add))
+	return [["Healing Light: " + str(r[0]), heal_col()]] + who.map(func(tg): return [str(HealTo.give(net, ch, tg, int(r[1]), str(sp.name), str(r[0])).line), heal_col()])
 
 # Prismatic Spray (SRD 5.1 and 5.2; Duet, 2026-12-23: one ray for everyone, 2014, or nothing sent, 2024):
 # a d8 for each creature in the cone picks its ray, an 8 two of them (8s rolled again); a colour's damage is
@@ -7209,7 +7283,9 @@ func _spell_saves(sp: Dictionary) -> bool:
 # pick), as it goes to the DM's card and to a player caught in its area (_send_area).
 func _sc_how(sp: Dictionary, sc: Dictionary, conds: Array) -> Dictionary:
 	var dc := int(U.orv(sp.computed.get("dc"), 0))
-	var x := {"save_ab": str(sp.save), "dc": dc, "half": false} if sp.get("save") != null else {}  # (none: on its hit)
+	var x := {"save_ab": str(sp.save), "dc": dc, "half": false} if sp.get("save") != null and sc.get("no_save", false) != true else {}  # (none: on its hit)
+	if sc.get("no_save", false) == true:
+		x["fate"] = {"hit": true, "how": ""}  # the DM's card settles it (ui/hit_card.gd _by_hp)
 	x.merge({"cond": conds, "conc": sp.get("concentration") == true,
 		"cond_note": str(sc.get("note", "")).replace("your spell save DC", "DC %d" % dc)})
 	if str(sc.get("fail", "")) != "":
@@ -7443,6 +7519,15 @@ func roll_later(i: int, first := false) -> void:
 				return
 			turns = int(said)
 		dice = SrdSpells.grown_dice(str(sp.name), dice, turns)
+	if str(sp.name) == "Conjure Celestial":
+		var light := await _ask_type(str(sp.name), ["Searing Light", "Healing Light"], "", {}, "which light?", "")
+		if light == "Healing Light":
+			var hl := await _healing_light(sp, lv)
+			if hl.size():
+				_changed()
+				_toast(str(sp.name), hl, "")
+		if light != "Searing Light":
+			return
 	# At a table: tick each creature it hits (several walk into Spirit Guardians at once), one roll.
 	var to := []
 	var net = _table()
@@ -7552,6 +7637,7 @@ func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
 	if h.is_empty():
 		return
 	_again_spent(sp, cost)
+	var sc := InApp.save_cond_of(str(sp.name), _rules())  # what its hit does beside the damage (2024 Conjure Fey's Frightened)
 	var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
 	var head := str(sp.name) + at
 	if int(h[2]) == 1:
@@ -7569,7 +7655,8 @@ func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
 	var dmg := int(r[1]) + int(rr.add)
 	_toast(head, h[3] + [[h[0], hit_col()], ["Damage: %s %s%s" % [r[0], typ, "  critical!" if crit else ""], dmg_col()]] + rr.lines,
 		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dmg), dmg_col()]])
-	_send_attack(str(sp.name), int(h[1]), crit, dmg, typ, false, {"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [r[0], typ])] + _said_rolls(rr.lines), "parts": rr.parts, "critical": crit or auto})
+	_send_attack(str(sp.name), int(h[1]), crit, dmg, typ, false, {"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [r[0], typ])] + _said_rolls(rr.lines), "parts": rr.parts, "critical": crit or auto}.merged(
+		_sc_how(sp, sc, sc.get("cond", [])) if sc.get("again", false) == true else {}))
 
 # What the player is told (and the table's history keeps, ui/combat_log.gd) when a spell's damage
 # isn't rolled at the cast (the user, 2026-12-09: "if something is supposed to do damage and we don't
@@ -7706,7 +7793,7 @@ func _buff_ask(i: int, sp: Dictionary, lv: int) -> Dictionary:
 			ch.spells[i]["lastType"] = pick
 	var choose := ""
 	if fx.get("choose") is Dictionary:
-		choose = await _ask_type(str(sp.name), (fx.choose as Dictionary).keys(), "", {}, "which?", "Enlarge for a friend, Reduce for a foe.")
+		choose = await _ask_type(str(sp.name), (fx.choose as Dictionary).keys(), "", {}, "which?", "Enlarge for a friend, Reduce for a foe." if str(sp.name) == "Enlarge/Reduce" else "")
 		if choose == "":
 			return {"cancel": true}
 	return {"targets": targets, "pick": pick, "choose": choose}
@@ -7734,9 +7821,15 @@ func _buff_cast(i: int, sp: Dictionary, got: int, ans := {}) -> Array:
 		"rounds": rounds if rounds <= 10 else 0, "hours": float(rounds) / 600.0 if rounds > 10 else 0.0}
 	if int(fx.get("hp_up", 0)) > 0:
 		rec["hp"] = 5 + int(fx.hp_up) * maxi(0, lv - base)
+	if fx.has("hours"):  # its good outlasts the casting (Heroes' Feast: a day)
+		rec.merge({"hours": float(fx.hours), "rounds": 0}, true)
 	var out := []
 	var others := []
 	for tg in targets:
+		if fx.has("hp_dice"):  # each their own roll (Heroes' Feast's 2d10)
+			var rh: Array = await _roll_text_real(str(fx.hp_dice), "%s: your hit points" % sp.name) if str(tg.get("kind", "")) == "me" else _roll_text(str(fx.hp_dice))
+			rec = rec.merged({"hp": int(rh[1])}, true)
+			out.append(["%s: %s hit points" % [str(tg.get("name", "")), rh[0]], heal_col()])
 		match str(tg.get("kind", "")):
 			"me":
 				var mine: Dictionary = rec.duplicate()

@@ -1338,6 +1338,188 @@
 					}
 				}
 			}
+		],
+		"Enhance Ability": [
+			{
+				"do": "buff",
+				"who": 1,
+				"up": 1,
+				"text": "Advantage on one ability's checks.",
+				"2014": {
+					"choose": {
+						"Bear's Endurance": {
+							"adv": [
+								[
+									"check",
+									"con"
+								]
+							],
+							"text": "Advantage on Constitution checks, and 2d6 temporary hit points as it's cast (roll them)."
+						},
+						"Bull's Strength": {
+							"adv": [
+								[
+									"check",
+									"str"
+								]
+							],
+							"text": "Advantage on Strength checks, and you carry twice as much."
+						},
+						"Cat's Grace": {
+							"adv": [
+								[
+									"check",
+									"dex"
+								]
+							],
+							"text": "Advantage on Dexterity checks, and no damage from a fall of 20 ft or less."
+						},
+						"Eagle's Splendor": {
+							"adv": [
+								[
+									"check",
+									"cha"
+								]
+							],
+							"text": "Advantage on Charisma checks."
+						},
+						"Fox's Cunning": {
+							"adv": [
+								[
+									"check",
+									"int"
+								]
+							],
+							"text": "Advantage on Intelligence checks."
+						},
+						"Owl's Wisdom": {
+							"adv": [
+								[
+									"check",
+									"wis"
+								]
+							],
+							"text": "Advantage on Wisdom checks."
+						}
+					}
+				},
+				"2024": {
+					"choose": {
+						"Strength": {
+							"adv": [
+								[
+									"check",
+									"str"
+								]
+							],
+							"text": "Advantage on Strength checks."
+						},
+						"Dexterity": {
+							"adv": [
+								[
+									"check",
+									"dex"
+								]
+							],
+							"text": "Advantage on Dexterity checks."
+						},
+						"Intelligence": {
+							"adv": [
+								[
+									"check",
+									"int"
+								]
+							],
+							"text": "Advantage on Intelligence checks."
+						},
+						"Wisdom": {
+							"adv": [
+								[
+									"check",
+									"wis"
+								]
+							],
+							"text": "Advantage on Wisdom checks."
+						},
+						"Charisma": {
+							"adv": [
+								[
+									"check",
+									"cha"
+								]
+							],
+							"text": "Advantage on Charisma checks."
+						}
+					}
+				}
+			}
+		],
+		"Jump": [
+			{
+				"do": "buff",
+				"who": 1,
+				"text": "Your jump distance is tripled.",
+				"2024": {
+					"up": 1,
+					"text": "Once on each of your turns you can jump up to 30 ft for 10 ft of movement."
+				}
+			}
+		],
+		"Gaseous Form": [
+			{
+				"do": "buff",
+				"who": 1,
+				"adv": [
+					[
+						"save",
+						"str"
+					],
+					[
+						"save",
+						"dex"
+					],
+					[
+						"save",
+						"con"
+					]
+				],
+				"2014": {
+					"mods": [
+						[
+							"resistance",
+							"nonmagical-damage",
+							null
+						]
+					],
+					"text": "A misty cloud: your only speed is flying 10 ft, resistance to nonmagical damage, advantage on Strength, Dexterity and Constitution saves. You can't talk, attack, cast spells or handle objects."
+				},
+				"2024": {
+					"up": 1,
+					"mods": [
+						[
+							"resistance",
+							"bludgeoning",
+							null
+						],
+						[
+							"resistance",
+							"piercing",
+							null
+						],
+						[
+							"resistance",
+							"slashing",
+							null
+						],
+						[
+							"immunity",
+							"prone",
+							null
+						]
+					],
+					"text": "A misty cloud: a Fly Speed of 10 ft (you hover) and no other, Resistance to Bludgeoning, Piercing and Slashing damage, immune to Prone, Advantage on Strength, Dexterity and Constitution saves. You can't talk, attack, cast spells or handle objects."
+				}
+			}
 		]
 	}
 }

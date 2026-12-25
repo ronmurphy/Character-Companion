@@ -14,7 +14,8 @@ const Walls := preload("res://core/walls.gd")
 # cloud's 60 feet, which D&D Beyond's data and the words' first radius both give (Duet, 2026-12-23).
 const BY_NAME := {"Call Lightning": {"shape": "sphere", "size": 5}}
 
-static func of_spell(sp: Dictionary) -> Dictionary:
+# lv: the level it's cast at, for a radius that grows with it (Confusion, Fog Cloud).
+static func of_spell(sp: Dictionary, lv := 0) -> Dictionary:
 	if BY_NAME.has(str(sp.get("name", ""))):
 		var own: Dictionary = BY_NAME[str(sp.name)].duplicate()
 		own.merge({"range": _range_feet(sp), "from_self": false})
@@ -41,6 +42,10 @@ static func of_spell(sp: Dictionary) -> Dictionary:
 			out["from_self"] = out.shape in ["cone", "line"] and out.range <= 0
 	if out.is_empty():
 		return {}
+	if out.shape == "sphere" and lv > 0:
+		var up := RegEx.create_from_string("(?i)radius[^.]*increases by (\\d+) feet for each (?:spell )?slot level above (\\d+)").search(desc)
+		if up != null:
+			out.size = int(out.size) + int(up.get_string(1)) * maxi(0, lv - int(up.get_string(2)))
 	if out.shape == "line":
 		var w := RegEx.create_from_string("(\\d+)(?: feet|-foot)[- ]wide").search(desc)
 		out["width"] = int(w.get_string(1)) if w != null else 5
