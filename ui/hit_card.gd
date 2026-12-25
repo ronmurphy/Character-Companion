@@ -886,10 +886,16 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 		var to := clampi(h0 - want, 0, mx)
 		if _fort(tree, t, net, s, holder, k, h0, want, tk):
 			to = 1
+		var out: bool = s.get("ko", false) == true and h0 > 0 and to <= 0
+		if out and ko_year(net, s) == "2024":
+			to = 1
 		if not s.has("naps"):
 			s["naps"] = net.naps(str(s.id))  # asleep before this hit: only then its damage wakes it, now or counted again
 		if to != now:
 			net.hurt_token(s.id, now - to, s.why, s.type, s.log_id, s.get("unseen", false) == true, "", s.naps)
+		if out != (s.get("ko_on", false) == true):
+			s["ko_on"] = out
+			knocked_put(net, str(s.id), to if out else -1)
 		s["lost"] = h0 - to
 		s["hp"] = int(tk.get("hp", to))
 		s["hp_max"] = mx
@@ -948,6 +954,49 @@ static func _fort(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 	s.fort_line = "Undead Fortitude: CON save %d%s vs DC %d: %s%s" % [int(got.tot), dis, int(got.dc), "it stays up at 1 HP" if f.up else "it goes down", " (your call)" if f.has("dm") else ""]
 	s.fort_said = "Undead Fortitude: it stays up" if f.up else "Undead Fortitude fails"
 	return f.up
+
+# Knocking a creature out (the attacker's choice "the instant the damage is dealt", with a melee attack): 2014 it
+# stays at 0, unconscious and stable; 2024 at 1 hit point, Unconscious. Kept as the condition's uid, "ko0" or "ko1":
+# the hit points it was left with, and more than those wake it (knocked_watch).
+const KO := ["ko0", "ko1"]
+
+static func ko_year(net, s: Dictionary) -> String:
+	return net._surprise_year(str(s.get("dev", ""))) if str(s.get("dev", "")) != "" else Monsters.table_year()
+
+static func knocked(net, id: String) -> bool:
+	return net != null and net.in_fight() and Fight.holds_of(Fight.entry(net.fight, id), "Unconscious").any(func(h): return str(h.get("uid", "")) in KO)
+
+# hp: what it was left with; -1: it isn't knocked out after all.
+static func knocked_put(net, id: String, hp: int) -> void:
+	if not net.in_fight() or Fight.entry(net.fight, id).is_empty():
+		return  # no fight: no turn order to put the condition in
+	for uid in KO if hp < 0 else ["ko%d" % clampi(hp, 0, 1)]:
+		if hp >= 0 or Fight.holds_of(Fight.entry(net.fight, id), "Unconscious").any(func(h): return str(h.get("uid", "")) == uid):
+			net.fight_op({"op": "cond", "id": id, "n": "Unconscious", "on": hp >= 0, "left": -1, "uid": uid, "undo": hp < 0})
+
+# "until it regains any Hit Points" (the DM's device, with grapple_watch). A DC 10 Medicine check or the end of a
+# Short Rest: the DM takes it off.
+static func knocked_watch(net) -> void:
+	for x in net.fight.get("list", []).duplicate():
+		for h in Fight.holds_of(x, "Unconscious"):
+			var uid := str(h.get("uid", ""))
+			if uid in KO and int(net.table_token(str(x.id)).get("hp", 0)) > int(uid.right(1)):
+				net.fight_op({"op": "cond", "id": str(x.id), "n": "Unconscious", "on": false, "left": -1, "uid": uid})
+
+# The card's button for it: a melee attack that brought a monster to 0 (within 10 ft, as far as the map knows).
+static func _ko_word(net, s: Dictionary) -> String:
+	if s.kind != "roll" or s.missing or s.has("sheet_hp") or s.get("fort", {}).get("wait", false):
+		return ""
+	if s.get("ko_on", false) == true:
+		return "It dies"
+	if int(s.get("hp", 1)) > 0 or int(s.applied) <= 0 or str(net.table_token(str(s.id)).get("owner", "")) != "":
+		return ""
+	var by: Dictionary = net.table_token(_from_id(net, {"dev": s.get("dev", "")}))
+	return "" if by.has("c") and load("res://ui/target_pick.gd").gap(by, net.table_token(str(s.id))) > 2 else "Knock it out"
+
+static func _dm_ko(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> void:
+	s["ko"] = s.get("ko_on", false) != true
+	_dm_apply(tree, t, net, s, holder, int(s.pick))
 
 # The DM's own call on it, "" for none, and its button.
 static func _fort_word(s: Dictionary) -> String:
@@ -1325,8 +1374,8 @@ static func _dm_log(net, s: Dictionary) -> void:
 			e["mast"] = " · ".join([str(s.get("mast_said", "")), str(s.get("after_said", ""))].filter(func(x): return x != ""))
 		if s.has("after") and not s.get("after_wait", false):
 			e["after"] = str(s.get("after_said", ""))  # its player hears it (ui/sheet.gd _after_heard)
-		if s.has("fort"):
-			e["fort"] = str(s.get("fort_said", ""))
+		if s.has("fort") or s.has("ko"):
+			e["fort"] = " · ".join([str(s.get("fort_said", "")), "knocked out, not dead" if s.get("ko_on", false) == true else ""].filter(func(x): return x != ""))
 		if s.get("rolls", []).size():
 			e["rolls"] = s.rolls
 		if not s.missing and not (s.has("sheet_hp") and int(s.hp_max) <= 0):  # (a player whose sheet isn't here: not "down")
@@ -1417,7 +1466,9 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		var fl := K.L(str(s.fort_line), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		fl.name = "FortLine"
 		v.add_child(fl)
-	if not s.missing and dmg > 0 and int(s.hp) <= 0:
+	if s.get("ko_on", false) == true:
+		v.add_child(K.L("%s is knocked out%s." % [s.to, ": unconscious and stable" if int(s.hp) <= 0 else ", at 1 hit point"], t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	elif not s.missing and dmg > 0 and int(s.hp) <= 0:
 		v.add_child(K.L("%s is down." % s.to, t.fb, 14, t.danger))
 	var row := HFlowContainer.new()
 	row.add_theme_constant_override("h_separation", int(8 * K.S))
@@ -1441,6 +1492,11 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		fb.name = "FortCall"
 		fb.size_flags_horizontal = Control.SIZE_FILL
 		row.add_child(fb)
+	if _ko_word(net, s) != "":
+		var kb := _button(t, _ko_word(net, s), "", t.accent, func(): _dm_ko(tree, t, net, s, holder))
+		kb.name = "KoCall"
+		kb.size_flags_horizontal = Control.SIZE_FILL
+		row.add_child(kb)
 	if _cover_fits(s):
 		var DmCard = load("res://ui/dm_card.gd")
 		var why: String = DmCard.cover_said(int(s.cov.n), s.cov.auto, s.cov.get("dm", false) == true, "AC" if s.cov.has("roll") else "on the save")
@@ -1563,6 +1619,8 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 			btns.add_child(_chip(t, _mast_word(s), t.accent, func(): _dm_mast(tree, t, net, s, holder)))
 		if _fort_word(s) != "":
 			btns.add_child(_chip(t, _fort_word(s), t.accent, func(): _dm_fort(tree, t, net, s, holder)))
+		if _ko_word(net, s) != "":
+			btns.add_child(_chip(t, _ko_word(net, s), t.accent, func(): _dm_ko(tree, t, net, s, holder)))
 		# Its cover: always on an attack's row; on a save's only when there is some (a Fireball's rows are many).
 		if _cover_fits(s) and (s.cov.has("roll") or int(s.cov.auto.get("n", 0)) > 0 or int(s.cov.n) > 0):
 			btns.add_child(load("res://ui/dm_card.gd").cover_chip(t, int(s.cov.n), func(n: int): _dm_cover(tree, t, net, s, holder, n), true))

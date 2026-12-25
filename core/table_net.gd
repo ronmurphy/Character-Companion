@@ -1654,6 +1654,7 @@ func _grapple_tick(now: int) -> void:
 		return
 	_grapple_at = now
 	load("res://ui/hit_card.gd").grapple_watch(self)
+	load("res://ui/hit_card.gd").knocked_watch(self)
 	_drag_watch()
 
 func _drag_watch() -> void:

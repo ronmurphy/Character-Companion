@@ -1,12 +1,12 @@
 # A turn's ways that the SRD read found missing (docs/srd/09-combat.md, 11-conditions-glossary.md, 2026-12-25): a
-# held player's action to get free.
+# held player's action to get free, knocking a creature out.
 # With tests/mastery_check.gd's table and helpers. Through tests/all.sh (turn_ways): its own settings. -- OUT_DIR
 extends "res://tests/mastery_check.gd"
 
 const Play := preload("res://core/play.gd")
 const Grapple := preload("res://core/grapple.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 14
+const ALL_OF_THEM := 24
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -15,6 +15,7 @@ func _run() -> void:
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	net.save_cb = func(): pass
 	await _escape(net)
+	await _knock(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -106,4 +107,52 @@ func _escape(net) -> void:
 	tu.queue_free()
 	sh.queue_free()
 	Play.set_condition(me, "Grappled", false)
+	await _frames()
+
+# ---------- knocking a creature out ----------
+
+func _knock(net) -> void:
+	var th: Dictionary = Themes.get_theme("obsidian")
+	for y in ["2014", "2024"]:
+		var g1 := _dm_table(net, hero("Fighter", 5, [], y))
+		g1.hp = 4
+		var hit := func(more := {}) -> Dictionary:
+			for c in (root.get_node("HitCards/Box").get_children() if root.has_node("HitCards/Box") else []):
+				c.free()
+			HitCard.player_attack(self, th, {"who": "Eri", "dev": "dev1", "to_id": "g1", "attack": "Longsword", "dmg": 9, "type": "slashing", "roll": 30, "nofx": true}.merged(more, true), net)
+			return root.get_node("HitCards/Box").get_child(-1).get_meta("s")
+		var btn := func() -> Array: return root.get_node("HitCards").find_children("KoCall", "", true, false).filter(func(n): return not n.is_queued_for_deletion())
+		var s: Dictionary = hit.call()
+		ok("%s: a goblin brought to 0 in melee: the card offers it" % y, int(g1.hp) == 0 and btn.call().size() == 1 and _conds(net, "g1").is_empty(), [g1, btn.call()])
+		tap(btn.call()[0])
+		ok("…knocked out: %s, Unconscious, and History says so" % ("at 0" if y == "2014" else "at 1 hit point"), int(g1.hp) == (0 if y == "2014" else 1) and "Unconscious" in _conds(net, "g1") and str(net.log_entry(str(s.log_id)).fort).contains("knocked out"), [g1.hp, _conds(net, "g1"), net.log_entry(str(s.log_id))])
+		await _frames()
+		tap(btn.call()[0])
+		ok("…\"It dies\" after all", int(g1.hp) == 0 and _conds(net, "g1").is_empty() and str(net.log_entry(str(s.log_id)).fort) == "", [g1.hp, _conds(net, "g1")])
+		await _frames()
+		tap(btn.call()[0])
+		HitCard.knocked_watch(net)
+		var still := "Unconscious" in _conds(net, "g1")
+		g1.hp = 5
+		HitCard.knocked_watch(net)
+		ok("…it stays out until it regains hit points", still and not "Unconscious" in _conds(net, "g1"), [still, _conds(net, "g1")])
+	# From afar: no such choice.
+	var g := _dm_table(net)
+	g.hp = 4
+	g.c = 20
+	HitCard.player_attack(self, th, {"who": "Eri", "dev": "dev1", "to_id": "g1", "attack": "Longbow", "dmg": 9, "type": "piercing", "roll": 30, "nofx": true}, net)
+	ok("an arrow from 50 ft kills it", int(g.hp) == 0 and HitCard._ko_word(net, root.get_node("HitCards/Box").get_child(-1).get_meta("s")) == "")
+	# The token's own card, for damage taken off by hand.
+	g = _dm_table(net)
+	g.hp = 0
+	var mv = load("res://ui/map_view.gd").new().setup(net.ch, th)
+	root.add_child(mv)
+	await _frames()
+	var sw: Control = load("res://ui/dm_card.gd")._down_switch(mv, g)
+	root.add_child(sw)
+	await _frames(1)
+	tap(_up(_label("Knocked out, not dead")))
+	ok("the token's card has it too, by the table's year", HitCard.knocked(net, "g1") and int(g.hp) == (1 if Monsters.table_year() == "2024" else 0), [g.hp, _conds(net, "g1")])
+	sw.queue_free()
+	mv.queue_free()
 	await _frames()

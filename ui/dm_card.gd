@@ -487,6 +487,26 @@ static func _down_switch(mv, tk: Dictionary) -> Control:
 		mv._changed()
 		mv._show_token_bar()
 		mv._canvas.queue_redraw())
+	# Knocked out instead of killed (ui/hit_card.gd knocked_put), by the table's year: here no app knows who hit it.
+	var HitCard = load("res://ui/hit_card.gd")
+	var kn = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	var ko: Control
+	if HitCard.knocked(kn, str(tk.get("id", ""))):
+		ko = K.L("Knocked out: unconscious and stable.", mv.t.fb, 13, mv.t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	else:
+		ko = K.HB(0, [mv._chip(K.L("Knocked out, not dead", mv.t.fb, 13, mv.t.accent), func():
+			var y := Monsters.table_year()
+			if y == "2024":
+				tk["hp"] = 1
+			if kn != null:
+				HitCard.knocked_put(kn, str(tk.get("id", "")), int(tk.hp))
+				if kn.role != "":
+					kn.log_put({"k": "fight", "text": "%s is knocked out: %s." % [str(tk.get("name", "")), "1 hit point, unconscious until it regains any, a DC 10 Medicine check or a short rest" if y == "2024" else "unconscious and stable at 0"], "at": Time.get_unix_time_from_system()})
+			mv._changed()
+			mv._show_token_bar()
+			mv._canvas.queue_redraw()), K.expand(K.gap(0))])
+	ko.name = "KnockedOut"
+	sw = K.VB(6, [sw, ko])
 	# Its hit points taken off by hand: the app doesn't know the damage or its type, so the save is the DM's.
 	var st := Monsters.of(tk)
 	if not Monsters.fort_rolls(st, 1, 1, "", false):

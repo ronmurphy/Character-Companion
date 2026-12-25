@@ -1400,7 +1400,7 @@ func _all_down_key(f: Dictionary) -> String:
 			if x is Dictionary and str(x.get("id", "")) == str(e.id):
 				tk = x
 				break
-		if tk.is_empty() or not tk.has("hp") or int(tk.hp) > 0:
+		if tk.is_empty() or not tk.has("hp") or (int(tk.hp) > 0 and not load("res://ui/hit_card.gd").knocked(net, str(e.id))):
 			return ""
 		ids.append(str(e.id))
 	return str(f.get("id", "")) + ":" + ",".join(ids)
