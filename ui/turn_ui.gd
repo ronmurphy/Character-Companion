@@ -2774,8 +2774,11 @@ func _spare_send(dev: String) -> void:
 func _spare_reach() -> int:
 	if Bonus.rules(ch) == "2014":
 		return 5
-	var lv := Rewards.level_of(ch)
-	return 120 if lv >= 17 else (60 if lv >= 11 else (30 if lv >= 5 else 15))
+	var ft := ClassPlay.spare_ft(Rewards.level_of(ch))
+	for sp in U.ag(ch, "spells"):  # a druid 15's cantrips reach 300 ft more
+		if sp is Dictionary and str(sp.get("name", "")) == "Spare the Dying":
+			return ft + ClassPlay.far(ch, sp)
+	return ft
 
 # Before the cantrip is cast (ui/sheet.gd _cast): why it would do nothing in this fight (nobody's
 # down, or nobody who is within its reach), "" when someone can be picked, or out of a fight.

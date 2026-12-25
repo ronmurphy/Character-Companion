@@ -2774,15 +2774,20 @@ func take_hit(h: Dictionary) -> void:
 		note = "Brooch of Shielding: no damage from Magic Missile"
 	# Immunity, a cut by a roll (2024's Ring of Warmth), resistance (2014's Armor of Invulnerability
 	# against a hit that isn't magic), vulnerability: core/play.gd after_defenses, as the HP pad has it.
-	var ad: Array = Play.after_defenses(ch, dmg, ty, h.get("magic", false) == true)
+	var less: int = Play.resisted(ch, dmg, ty, self) if not only else 0
+	var ad: Array = Play.after_defenses(ch, dmg - less, ty, h.get("magic", false) == true)
 	dmg = int(ad[0])
 	if str(ad[1]) != "" and note == "":
 		note = str(ad[1])
 	for pt in ([[dmg2, ty2]] if dmg2 > 0 else []) + parts.filter(func(p): return int(p.n) > 0).map(func(p): return [int(p.n), str(p.type).capitalize()]):
-		var ad2: Array = Play.after_defenses(ch, int(pt[0]), str(pt[1]), h.get("magic", false) == true)
+		var less2: int = Play.resisted(ch, int(pt[0]), str(pt[1]), self) if not only else 0
+		less += less2
+		var ad2: Array = Play.after_defenses(ch, int(pt[0]) - less2, str(pt[1]), h.get("magic", false) == true)
 		dmg += int(ad2[0])
 		if str(ad2[1]) != "":
 			note = (note + "; " if note != "" else "") + str(ad2[1])
+	if less > 0:
+		note = "Resistance: %d less" % less + ("; " + note if note != "" else "")
 	var ds0: Dictionary = Play.death_saves(ch)
 	if only:
 		dmg = 0

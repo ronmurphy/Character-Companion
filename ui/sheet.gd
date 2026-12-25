@@ -1673,7 +1673,10 @@ func _hp_pad_done(r: Dictionary) -> void:
 	match str(r.get("mode", "")):
 		"damage":
 			var ty := str(r.get("type", ""))
-			var a: Array = Play.after_defenses(ch, n, ty)
+			var less := Play.resisted(ch, n, ty, _table())
+			var a: Array = Play.after_defenses(ch, n - less, ty)
+			if less > 0:
+				a[1] = "Resistance: %d less" % less + ("; " + str(a[1]) if str(a[1]) != "" else "")
 			var taken := int(a[0])
 			var hp0 := int(Rules.compute(ch).hitPoints.current)
 			var mx := int(Rules.compute(ch).hitPoints.max)
@@ -2435,6 +2438,9 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 			(r[3] as Array).append(["Not a Brutal Strike: this roll has disadvantage. It waits for your next attack", t.text2])
 	_help_spent(fx.get("help", {}))
 	_vex_spent(fx.get("vex", {}))
+	if fx.get("strike", false):  # 2014's True Strike: that was the one, nothing's left to concentrate on
+		Play.end_concentration(ch)
+		_status_saved()
 	if unasked:
 		(r[3] as Array).append(["Reckless Attack: off this turn (not kept on the turn bar)", t.text2])
 	return ["To hit: " + r[0], r[1], r[2], r[3], r[4], r[5]]
@@ -2518,6 +2524,18 @@ func _target_fx(a := {}) -> Dictionary:
 	var vx := _vex_fx(net)
 	if not vx.is_empty():
 		adv.append(vx.why)
+	# 2014's True Strike: "on your next turn, you gain advantage on your first attack roll against the target".
+	var ts := U.dg(Play._state(ch), "strikeAt")
+	var struck: bool = Play.concentration(ch) == "True Strike" and not opp and net.is_my_turn() and not ts.is_empty() and str(ts.get("id", "")) == str(tg.get("id", "")) \
+		and str(ts.get("fight", "")) == str(net.fight.get("id", "")) and int(ts.get("round", 0)) + 1 == int(net.fight.get("round", 0))
+	if struck:
+		adv.append("True Strike: your first attack on %s" % str(tg.get("name", "it")))
+	# 2014's Shocking Grasp: "advantage on the attack roll if the target is wearing armor made of metal", as its stat
+	# block has it (rivets on leather aren't that).
+	if str(a.get("name", "")) == "Shocking Grasp" and _rules() == "2014":
+		for ar in U.ag(load("res://core/monsters.gd").of(tg), "armor"):
+			if RegEx.create_from_string("(?i)chain|scale|plate|splint|ring mail").search(str(ar)) != null:
+				adv.append("Shocking Grasp: %s wears metal (%s)" % [str(tg.get("name", "it")), str(ar)])
 	# The Grappler feat: advantage against a creature I hold (both years; core/gifts.gd grappler).
 	var grip: Dictionary = load("res://core/reminders.gd").grip(net, Fight.entry(net.fight, str(tg.get("id", ""))))
 	if str(grip.get("by_id", "")) != "" and str(grip.by_id) == str(net.my_entry().get("id", "-")) and Gifts.grappler(ch):
@@ -2551,6 +2569,8 @@ func _target_fx(a := {}) -> Dictionary:
 		out["help"] = hf.help
 	if not vx.is_empty():
 		out["vex"] = vx
+	if struck:
+		out["strike"] = true
 	return out
 
 # 2024's Vex: a hit of mine on my target gives my next attack roll on it advantage; anyone's does on one that saved
@@ -2699,6 +2719,10 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 		var b4: Array = await _roll_text_real("1d4", "Bless")
 		if not b4.is_empty():
 			q.plus.append([int(b4[1]), "Bless"])
+	if kind == "check" and not ItemPlay.chosen(ch, "Guidance", title).is_empty():  # 2024's: the picked skill's checks
+		var g4: Array = await _roll_text_real("1d4", "Guidance")
+		if not g4.is_empty():
+			q.plus.append([int(g4[1]), "Guidance"])
 	_dice_said = _said_for(kind, title, Again.total(q))
 	# What can still help it (core/again.gd: a bard's die, Indomitable, Tactical Mind…): asked on this roll's result
 	# before it goes on (sent to the DM, compared with a DC).
@@ -4741,7 +4765,7 @@ func _damage_roll(a: Dictionary, crit: bool) -> Array:
 		_savage_note(str(a.name))
 	if real.size():
 		_feat_typed(n, die, int(real[1]) - bonus, own)
-		return ["%s%s%s" % [real[0], " " + typ if typ != "" else "", crit_said], real[1]]
+		return await _burst(str(a.name), ["%s%s%s" % [real[0], " " + typ if typ != "" else "", crit_said], real[1]])
 	_feat_start(own)
 	var sets := []  # [[the dice as they count], [as they're said], their sum]; two with Savage Attacker
 	for k in 2 if savage else 1:
@@ -4762,7 +4786,37 @@ func _damage_roll(a: Dictionary, crit: bool) -> Array:
 		txt += " %s %d" % ["+" if bonus > 0 else "−", absi(bonus)]
 	if savage:
 		crit_said += " (Savage Attacker: kept over %s)" % ", ".join(sets[1][1])
-	return ["%s = %d%s%s" % [txt, sum, " " + typ if typ != "" else "", crit_said], sum]
+	return await _burst(str(a.name), ["%s = %d%s%s" % [txt, sum, " " + typ if typ != "" else "", crit_said], sum])
+
+# 2024's Sorcerous Burst: "if you roll an 8 on a d8 for this spell, you can roll another d8, and add it", at most the
+# casting modifier of them. r: its damage as rolled, [words, total]; any other spell's comes back as it is. With their
+# own dice the pad knows only the total: asked for each 8 there may be in it.
+func _burst(name: String, r: Array) -> Array:
+	var i := _spell_at(name) if name == "Sorcerous Burst" else -1
+	var m := RegEx.create_from_string("(\\d+)d8 \\((yours: )?([\\d, ]+)\\)").search(str(r[0]))
+	if i < 0 or m == null:
+		return r
+	var most := int(U.dg(s.abilities, str(s.spells[i].computed.get("ability", ""))).get("mod", 0))
+	var real := m.get_string(2) != ""
+	var eights := (int(m.get_string(3)) - int(m.get_string(1))) / 7 if real else Array(m.get_string(3).split(", ")).count("8")
+	var more := []
+	while eights > 0 and more.size() < most:
+		var x := randi_range(1, 8)
+		if real:
+			var got: Array = await _real_dice("1d8", 0, name + ": one more d8", "Only for an 8 you rolled, %d more at most. No 8? Close this." % (most - more.size()))
+			if got.is_empty():
+				break
+			x = int(got[1])
+		else:
+			_hand.add(8, x)
+		more.append(x)
+		eights += 0 if x == 8 else -1
+	if more.is_empty():
+		return r
+	var sum: int = int(r[1]) + more.reduce(func(a, b): return a + b, 0)
+	if not real:
+		_dice_rolled(sum)
+	return ["%s, and for an 8 %dd8 more (%s) = %d" % [r[0], more.size(), ", ".join(more.map(func(x): return str(x))), sum], sum]
 
 # ---------- the 3D dice (ui/dice_hand.gd) ----------
 # Every roll the app makes here puts its dice in _hand; those of one breath (the to-hit and its
@@ -6653,6 +6707,15 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		leap_to = more_c.get("to", [])
 		if leap_to.size():
 			at += ", " + ", ".join(leap_to.map(func(x): return str(x.name)))
+	# 2014's Acid Splash: "one creature within range, or two within range that are within 5 feet of each other". Asked
+	# only with another foe that near on the map.
+	if str(sp.name) == "Acid Splash" and _rules() == "2014" and at != "" and TargetPick.foe_beside(get_tree(), str(_table().my_target().get("id", ""))):
+		var more_a := await _aim_more(str(sp.name), 5, 2, "", true)
+		if more_a.has("cancel"):
+			return
+		leap_to = more_a.get("to", [])
+		if leap_to.size():
+			at += ", " + str(leap_to[0].name)
 	i = _spell_again(i, sp)  # the slot or charge spent is this spell's, not one that moved into its place
 	if i < 0:
 		return
@@ -6689,6 +6752,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		Play.set_used(ch, str(qpts.key), int(U.num(Play._target(ch, str(qpts.key)).get("used"))) + int(Bn.QUICK_COST))
 		spent["quick"] = {"key": str(qpts.key), "n": int(Bn.QUICK_COST)}
 	Play.count_use(ch, "s:" + str(sp.name))
+	if str(sp.name) == "True Strike" and _table() != null and _table().is_my_turn():  # 2014's (2024's went to _true_strike): who it's at, till your next turn (_target_fx)
+		Play._state(ch)["strikeAt"] = {"id": str(_table().my_target().get("id", "")), "fight": _fight_id(), "round": _fight_round()}
 	# Spare the Dying (both years): who's down, from the turn panel's list (ui/turn_ui.gd).
 	if str(sp.name) == "Spare the Dying" and is_inside_tree():
 		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
@@ -6887,6 +6952,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	elif sp.computed.damage != null:
 		var dx := _dice_at(sp, maxi(got, int(sp.level)))
 		var r: Array = await _roll_text_real(crit_dice(dx) if spell_crit or spell_auto else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if spell_crit or spell_auto else ""], true)
+		r = await _burst(str(sp.name), r)
 		_once_used_up(i, sp)
 		if spell_crit:
 			r[0] = str(r[0]) + "  critical!"
@@ -7782,6 +7848,14 @@ func _buff_ask(i: int, sp: Dictionary, lv: int) -> Dictionary:
 		if i >= 0:
 			ch.spells[i]["lastType"] = pick
 	var choose := ""
+	if fx.get("of") is Array:  # 2024's Guidance (a skill) and Resistance (a damage type)
+		i = _spell_again(i, sp)
+		choose = await _ask_type(str(sp.name), fx.of, str(ch.spells[i].get("lastType", "")) if i >= 0 else "", {}, str(fx.ask), str(fx.hint))
+		if choose == "":
+			return {"cancel": true}
+		i = _spell_again(i, sp)
+		if i >= 0:
+			ch.spells[i]["lastType"] = choose
 	if fx.get("choose") is Dictionary:
 		choose = await _ask_type(str(sp.name), (fx.choose as Dictionary).keys(), "", {}, "which?", "Enlarge for a friend, Reduce for a foe.")
 		if choose == "":

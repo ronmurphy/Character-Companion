@@ -56,6 +56,32 @@
 				"2024": {"text": "A flame in your hand: bright light for 20 ft, dim for 20 more. Your action hurls fire from it, from Attacks (60 ft), as often as you like."}
 			}
 		],
+		"Guidance": [
+			{
+				"do": "buff",
+				"who": 1,
+				"2014": {"d4": ["check", "init"], "text": "Once: +1d4 on an ability check. The app asks on the roll, and using it ends the spell."},
+				"2024": {
+					"of": ["Acrobatics", "Animal Handling", "Arcana", "Athletics", "Deception", "History", "Insight", "Intimidation", "Investigation", "Medicine", "Nature", "Perception", "Performance", "Persuasion", "Religion", "Sleight of Hand", "Stealth", "Survival"],
+					"ask": "which skill?",
+					"hint": "Every check with that skill gets 1d4 while the spell lasts.",
+					"text": "+1d4 on checks with the chosen skill: %s."
+				}
+			}
+		],
+		"Resistance": [
+			{
+				"do": "buff",
+				"who": 1,
+				"2014": {"d4": ["save"], "text": "Once: +1d4 on a saving throw. The app asks on the roll, and using it ends the spell."},
+				"2024": {
+					"of": ["Acid", "Bludgeoning", "Cold", "Fire", "Lightning", "Necrotic", "Piercing", "Poison", "Radiant", "Slashing", "Thunder"],
+					"ask": "which type?",
+					"hint": "Damage of that type is 1d4 less, once a turn, while the spell lasts.",
+					"text": "1d4 less damage of the chosen type, once a turn: %s."
+				}
+			}
+		],
 		"Shield of Faith": [
 			{
 				"do": "buff",

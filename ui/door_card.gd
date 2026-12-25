@@ -311,9 +311,11 @@ static func _again(mv, t: Dictionary, ch: Dictionary, c: Dictionary, r: Dictiona
 	var hold: Node = Hold.start(mv)
 	var q := {"kind": "check", "host": mv, "hidden": true, "title": str(c.name), "what": str(r.get("label", "")), "d": int(r.d), "dice": r.dice, "bonus": int(r.bonus), "minus": int(r.minus),
 		"might": load("res://core/class_play.gd").might(ch, "check", str(Checks.player_bonus(ch, c).ab)), "dc": int(r.dc), "real": own}
+	if not load("res://core/item_play.gd").chosen(ch, "Guidance", Checks.skill_name(str(c.get("skill", "")))).is_empty():  # 2024's, on its skill
+		q["plus"] = [[load("res://core/play.gd").roll("1d4").total, "Guidance"]]
 	await load("res://ui/again.gd").offer(tree, t, ch, q)
 	Hold.let_go(hold)
-	if (q.used as Array).is_empty():
+	if (q.used as Array).is_empty() and (q.plus as Array).is_empty():
 		return
 	r.d = int(q.d)
 	r["plus"] = q.plus

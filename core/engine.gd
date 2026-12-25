@@ -717,6 +717,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var rng = null
 		if s.get("range") is Dictionary:
 			rng = s.range.duplicate()
+			if str(s.get("name", "")) == "Spare the Dying" and U.num(rng.get("feet")) == 15:
+				rng.feet = ClassPlay.spare_ft(int(level))
 			if U.truthy(rng.get("feet")):
 				rng.feet = U.num(rng.feet) + range_bonus
 		var out: Dictionary = s.duplicate()

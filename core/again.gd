@@ -10,6 +10,7 @@ extends RefCounted
 #   Dark One's Own Luck  a Fiend warlock's (6): 1d10 on a check or a save; it needn't have failed.
 #   Peerless Skill       a Lore bard's (14): a Bardic Inspiration die on their own check, 2014 before the DM
 #                        says how it went; 2024 on a failed check or attack, kept if it still fails.
+#   Guidance, Resistance (2014)  1d4 on a check, or on a save, once: "before or after" the roll (data/in_app.json "d4").
 #   Bardic Inspiration   the die a bard gave this character (core/play.gd inspired).
 # ui/again.gd asks and rolls; this only knows the rules.
 #
@@ -23,6 +24,7 @@ const U := preload("res://core/util.gd")
 const Play := preload("res://core/play.gd")
 const Edition := preload("res://core/edition.gd")
 const Effects := preload("res://core/effects.gd")
+const ItemPlay := preload("res://core/item_play.gd")
 
 static func total(q: Dictionary) -> int:
 	var n := int(q.d) + int(q.get("bonus", 0)) - int(q.get("minus", 0))
@@ -112,6 +114,10 @@ static func has(ch: Dictionary, kind: String, busy := {}) -> Array:
 		if not dk.is_empty():
 			out.append({"id": "dark", "name": "Dark One's Own Luck", "how": "add", "die": 10, "key": str(dk.key), "failed": false,
 				"btn": "Dark One's Own Luck: + 1d10", "note": "Dark One's Own Luck: %s." % _until(dk)})
+	for r in ItemPlay.records(ch):
+		if kind in (ItemPlay.entry_of(ch, r).get("d4", []) as Array):
+			out.append({"id": str(r.name), "name": str(r.name), "how": "add", "die": 4, "key": "", "failed": false, "spell": true,
+				"btn": "%s: + 1d4" % r.name, "note": "%s: once, and the spell ends." % r.name})
 	var held := Play.inspired(ch)
 	if not held.is_empty():
 		var hd := int(held.die)
@@ -154,6 +160,9 @@ static func options(ch: Dictionary, q: Dictionary) -> Array:
 static func spend(ch: Dictionary, o: Dictionary) -> void:
 	if o.get("bard", false):
 		Play.drop_inspired(ch)
+		return
+	if o.get("spell", false):
+		ItemPlay.spell_used(ch, str(o.name))
 		return
 	for tr in Play.trackers(ch):
 		if str(tr.key) == str(o.key):

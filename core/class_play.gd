@@ -123,6 +123,10 @@ static func far(ch: Dictionary, sp: Dictionary) -> int:
 		return 0
 	return 300 if fury(ch) == "potent" and _cantrip_of(ch, sp, "Druid") else 0
 
+# 2024's Spare the Dying: 15 feet, "the range doubles when you reach levels 5 (30 feet), 11 (60 feet), and 17 (120 feet)".
+static func spare_ft(lv: int) -> int:
+	return 120 if lv >= 17 else (60 if lv >= 11 else (30 if lv >= 5 else 15))
+
 # What a turn's start brings (core/table_net.gd _buzz_turn), once for each turn (key: "fight/round/whose"): what
 # happened, in words. A Champion's Survivor (18): "At the start of each of your turns, you regain hit points
 # equal to 5 + your Constitution modifier if you have no more than half of your hit points left. You don't gain

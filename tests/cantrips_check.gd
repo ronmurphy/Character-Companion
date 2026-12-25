@@ -7,9 +7,10 @@ const Play := preload("res://core/play.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
+const Again := preload("res://core/again.gd")
 const Walls := preload("res://core/walls.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 62
+const ALL_OF_THEM := 102
 
 const WISE := {"str": {"base": 8}, "dex": {"base": 14}, "con": {"base": 12}, "int": {"base": 10}, "wis": {"base": 18}, "cha": {"base": 18}}
 
@@ -20,6 +21,8 @@ func _run() -> void:
 	_staff()
 	await _strike()
 	await _flame()
+	await _guided()
+	await _sorcery()
 	_marks()
 	await _on_it()
 	if ran != ALL_OF_THEM:
@@ -169,6 +172,135 @@ func _flame() -> void:
 			ok("…or hurled as it's cast: no flame left", str(r.get("attack", "")) == "Produce Flame" and not ItemPlay.has_spell(c, "Produce Flame"), r)
 		sh.queue_free()
 		await _frames()
+
+# ---------- Guidance and Resistance ----------
+
+func _guided() -> void:
+	var net = Net.get_net(self)
+	for y in ["2014", "2024"]:
+		var c := caster("Druid", 5, y, ["Guidance", "Resistance"])
+		var sh = await shown(net, c)
+		for w in [["Guidance", "Stealth"], ["Resistance", "Fire"]]:
+			fresh(net)
+			var go := func(): sh._cast(0 if w[0] == "Guidance" else 1, -1)
+			go.call()
+			await _frames(6)
+			tap(_up(asked("You")))
+			if y == "2024":
+				await tap_word(w[1])
+			await _frames(6)
+			ok("%s: %s is on its caster" % [y, w[0]], ItemPlay.has_spell(c, w[0]) and Play.concentration(c) == w[0], [ItemPlay.records(c), _labels(root).filter(func(x): return x.is_visible_in_tree()).map(func(x): return x.text).slice(-12)])
+			if y == "2014":
+				var kind := "check" if w[0] == "Guidance" else "save"
+				var o: Array = Again.options(c, {"kind": kind, "d": 9, "bonus": 1, "dc": 13})
+				ok("…1d4 offered on a %s it can turn" % kind, o.size() == 1 and int(o[0].die) == 4 and str(o[0].btn) == w[0] + ": + 1d4", o)
+				ok("…not one it can't, nor on the other kind", Again.options(c, {"kind": kind, "d": 5, "bonus": 1, "dc": 13}).is_empty() and Again.has(c, "save" if kind == "check" else "check").is_empty())
+				Again.spend(c, o[0])
+				ok("…used: the spell and its concentration end", not ItemPlay.has_spell(c, w[0]) and Play.concentration(c) == "", ItemPlay.records(c))
+			elif w[0] == "Guidance":
+				ok("2024: nothing to ask on the roll", Again.has(c, "check").is_empty())
+				ok("…the words name the skill", ItemPlay.text_of(c, ItemPlay.records(c)[0]).ends_with("chosen skill: Stealth."), ItemPlay.text_of(c, ItemPlay.records(c)[0]))
+				var a: Array = await sh._d20("check", "dex", 2, "Stealth check")
+				var b: Array = await sh._d20("check", "dex", 2, "Acrobatics check")
+				ok("…a Stealth check has its 1d4", str(a[0]).contains(" Guidance") and int(a[1]) - int(a[2]) in [3, 4, 5, 6], a)
+				ok("…an Acrobatics check hasn't", not str(b[0]).contains("Guidance"), b)
+			else:
+				var hp := func() -> int: return int(Rules.compute(c).hitPoints.current)
+				ok("2024: 1d4 less, not half", not "Fire" in Rules.compute(c).defenses.resistances)
+				var h0: int = hp.call()
+				net.take_hit({"id": "f1", "dmg": 8, "type": "fire", "from": "Goblin", "attack": "Torch"})
+				var took: int = h0 - int(hp.call())
+				ok("…a fire hit is 1 to 4 less", took >= 4 and took <= 7, took)
+				net.take_hit({"id": "f2", "dmg": 2, "type": "cold", "from": "Goblin", "attack": "Ice"})
+				net.take_hit({"id": "f3", "dmg": 6, "type": "fire", "from": "Goblin", "attack": "Torch"})
+				ok("…not cold, and only once a turn", h0 - int(hp.call()) == took + 8, h0 - int(hp.call()))
+				net.fight.cur = "g2" if str(net.fight.cur) != "g2" else "g1"
+				net.take_hit({"id": "f4", "dmg": 5, "type": "cold", "dmg2": 4, "type2": "fire", "from": "Goblin", "attack": "Torch"})
+				ok("…the next turn again, a hit's second damage too", h0 - int(hp.call()) < took + 17, h0 - int(hp.call()))
+		sh.queue_free()
+		await _frames()
+
+# ---------- the sorcerer's and wizard's: Sorcerous Burst, Shocking Grasp, True Strike and Acid Splash of 2014; Spare the Dying's range ----------
+
+func _sorcery() -> void:
+	var net = Net.get_net(self)
+	var c := caster("Sorcerer", 5, "2024", ["Sorcerous Burst"])  # Charisma 18
+	var sh = await shown(net, c)
+	c.spells[0]["lastType"] = "fire"
+	var n := []
+	for i in 40:
+		seed(i)
+		n.append(await sh._burst("Sorcerous Burst", ["2d8 (8, 8, 8, 8, 8) = 40 fire", 40]))
+	ok("Sorcerous Burst: an 8 rolls one more, four at most with Charisma 18", n.all(func(r): return str(r[0]).contains("for an 8 4d8 more") and int(r[1]) >= 44 and int(r[1]) <= 72), n[0])
+	ok("…one 8, one more (and more for an 8 on that)", (await sh._burst("Sorcerous Burst", ["2d8 (8, 3) + 4 = 15 fire", 15]))[1] >= 16)
+	ok("…none without an 8, nor for another spell", (await sh._burst("Sorcerous Burst", ["2d8 (7, 3) = 10 fire", 10])) == ["2d8 (7, 3) = 10 fire", 10] and (await sh._burst("Fire Bolt", ["2d8 (8, 3) = 11 fire", 11]))[1] == 11)
+	for how in ["rail", "cast"]:
+		var got := {}
+		for i in 80:
+			seed(i)
+			fresh(net)
+			var go := func():
+				if how == "rail":
+					sh.rail_attack(atk(c, "Sorcerous Burst"))
+				else:
+					sh._cast(0, -1)
+			go.call()
+			await tap_word("Fire")
+			await _frames(3)
+			var l := attacks_in(sent(net))
+			if l.size() and str(l[0].get("rolls", "")).contains("for an 8"):
+				got = l[0]
+				break
+		ok("…from the %s: in what goes to the DM" % how, not got.is_empty() and str(got.rolls).contains(" = %d" % int(got.dmg)), got)
+	sh.queue_free()
+	await _frames()
+	for y in ["2014", "2024"]:
+		c = caster("Sorcerer", 5, y, ["Shocking Grasp", "True Strike", "Acid Splash"])
+		sh = await shown(net, c)
+		fresh(net)
+		var adv := func(sp: String) -> String: return str(sh._target_fx({"kind": "spell", "name": sp}).get("adv", []))
+		var gob: Dictionary = c.maps[0].tokens[1]
+		ok(y + " Shocking Grasp: a goblin wears leather", adv.call("Shocking Grasp") == "[]", adv.call("Shocking Grasp"))
+		gob["art"] = "hobgoblin"
+		gob["ed"] = "2014"
+		ok("…a hobgoblin's chain mail %s" % ("gives advantage" if y == "2014" else "gives nothing"), adv.call("Shocking Grasp").contains("wears metal (Chain Mail)") == (y == "2014") and adv.call("Fire Bolt") == "[]", adv.call("Shocking Grasp"))
+		gob["art"] = "goblin"
+		if y == "2024":
+			sh.queue_free()
+			await _frames()
+			continue
+		await sh._cast(1, -1)
+		await _frames(3)
+		ok("2014 True Strike: concentration, nothing this turn", Play.concentration(c) == "True Strike" and adv.call("Fire Bolt") == "[]" and attacks_in(sent(net)).is_empty(), [adv.call("Fire Bolt"), Play.concentration(c)])
+		net.fight.round = int(net.fight.round) + 1
+		c.maps[0].tokens[0].target = "g2"
+		ok("…next turn, not against another", adv.call("Fire Bolt") == "[]", adv.call("Fire Bolt"))
+		c.maps[0].tokens[0].target = "g1"
+		ok("…advantage against its target", adv.call("Fire Bolt").contains("True Strike"), adv.call("Fire Bolt"))
+		net.fight.round = int(net.fight.round) + 1
+		ok("…not the turn after that", adv.call("Fire Bolt") == "[]")
+		net.fight.round = int(net.fight.round) - 1
+		var h: Array = await sh._hit_roll(5, "Shocking Grasp to hit", {"kind": "spell", "name": "Shocking Grasp"})
+		ok("…two d20s for the first attack, and it's over", str(h[3]).contains("True Strike") and adv.call("Fire Bolt") == "[]" and Play.concentration(c) == "", h)
+		# Acid Splash: a second creature within 5 ft of the first.
+		fresh(net)
+		var go := func(): sh._cast(2, -1)
+		go.call()
+		await _frames(4)
+		var q := _labels(root).filter(func(x): return x.is_visible_in_tree() and str(x.text).contains("Acid Splash, 2 of 2"))
+		ok("2014 Acid Splash asks for a second one", q.size() == 1, _labels(root).filter(func(x): return x.is_visible_in_tree()).map(func(x): return x.text).slice(-14))
+		tap(_up(asked("Grik")))
+		await _frames(8)
+		var l := attacks_in(sent(net))
+		ok("…both get the damage, each its own save", l.size() == 2 and l[0].dmg == l[1].dmg and l.all(func(r): return r.save_ab == "dex") and str(l[0].get("to", "")) != str(l[1].get("to", "")), l)
+		for tk in c.maps[0].tokens.slice(2):
+			tk.c = 15
+		ok("…nobody near it: not asked", not TargetPick.foe_beside(self, "g1"))
+		sh.queue_free()
+		await _frames()
+	for x in [["2014", 5, "Touch"], ["2024", 4, "15 ft."], ["2024", 5, "30 ft."], ["2024", 11, "60 ft."], ["2024", 17, "120 ft."]]:
+		var sp: Dictionary = Rules.compute(caster("Druid", x[1], x[0], ["Spare the Dying"])).spells[0]
+		ok("Spare the Dying, %s level %d: %s on the card" % x, str(sp.computed.rangeText) == x[2], sp.computed.rangeText)
 
 # ---------- what a cantrip leaves on a creature ----------
 

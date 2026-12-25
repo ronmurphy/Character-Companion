@@ -747,6 +747,20 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false)
 		said.append("vulnerable to " + ty.to_lower())
 	return [n, "; ".join(said)]
 
+# 2024's Resistance on them: what it takes off damage of its type, rolled, "only once per turn" (in a fight; net is
+# the table). 0: nothing. Before resistance halves it, as every other cut. Not in after_defenses: the HP pad asks
+# that one while a number is typed.
+static func resisted(ch: Dictionary, n: int, type: String, net = null) -> int:
+	var r: Dictionary = ItemPlay.chosen(ch, "Resistance", type) if n > 0 and type != "" else {}
+	if r.is_empty():
+		return 0
+	if net != null and not net.fight.is_empty():
+		var now := "%s:%d:%s" % [str(net.fight.get("id", "")), int(net.fight.get("round", 0)), str(net.fight.get("cur", ""))]
+		if str(r.get("cut", "")) == now:
+			return 0
+		r["cut"] = now
+	return mini(n, int(roll("1d4").total))
+
 # What an attack of this character's is made of, sent with it (r.wm; core/monsters.gd after_defences): "spell",
 # "magic", "silvered", "adamantine", "plain", or "" when the app can't tell.
 static func weapon_stuff(ch: Dictionary, a: Dictionary) -> String:
