@@ -52,10 +52,6 @@
 						{
 							"dice": "2d6+5",
 							"type": "bludgeoning"
-						},
-						{
-							"dice": "1d12",
-							"type": "acid"
 						}
 					],
 					"dc": {
@@ -2966,10 +2962,6 @@
 						{
 							"dice": "1d6+3",
 							"type": "piercing"
-						},
-						{
-							"dice": "7d6",
-							"type": "poison"
 						}
 					]
 				},
@@ -2981,10 +2973,6 @@
 						{
 							"dice": "1d8+3",
 							"type": "piercing"
-						},
-						{
-							"dice": "7d6",
-							"type": "poison"
 						}
 					]
 				}
@@ -16898,6 +16886,15 @@
 							"dice": "2d4",
 							"type": "piercing"
 						}
+					],
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "1d4",
+							"type": "piercing",
+							"if": "bloodied",
+							"said": "if the swarm has half of its hit points or fewer"
+						}
 					]
 				}
 			],
@@ -16942,6 +16939,15 @@
 						{
 							"dice": "4d4",
 							"type": "piercing"
+						}
+					],
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "2d4",
+							"type": "piercing",
+							"if": "bloodied",
+							"said": "if the swarm has half of its hit points or fewer"
 						}
 					]
 				}
@@ -16988,6 +16994,15 @@
 							"dice": "4d4",
 							"type": "piercing"
 						}
+					],
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "2d4",
+							"type": "piercing",
+							"if": "bloodied",
+							"said": "if the swarm has half of its hit points or fewer"
+						}
 					]
 				}
 			],
@@ -17033,6 +17048,15 @@
 							"dice": "4d4",
 							"type": "piercing"
 						}
+					],
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "2d4",
+							"type": "piercing",
+							"if": "bloodied",
+							"said": "if the swarm has half of its hit points or fewer"
+						}
 					]
 				}
 			],
@@ -17077,6 +17101,15 @@
 						{
 							"dice": "2d6",
 							"type": "piercing"
+						}
+					],
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "1d6",
+							"type": "piercing",
+							"if": "bloodied",
+							"said": "if the swarm has half of its hit points or fewer"
 						}
 					]
 				}
@@ -17131,6 +17164,15 @@
 							"dice": "4d6",
 							"type": "piercing"
 						}
+					],
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "2d6",
+							"type": "piercing",
+							"if": "bloodied",
+							"said": "if the swarm has half of its hit points or fewer"
+						}
 					]
 				}
 			],
@@ -17180,6 +17222,15 @@
 							"dice": "2d6",
 							"type": "piercing"
 						}
+					],
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "1d6",
+							"type": "piercing",
+							"if": "bloodied",
+							"said": "if the swarm has half of its hit points or fewer"
+						}
 					]
 				}
 			],
@@ -17224,6 +17275,15 @@
 						{
 							"dice": "2d6",
 							"type": "piercing"
+						}
+					],
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "1d6",
+							"type": "piercing",
+							"if": "bloodied",
+							"said": "if the swarm has half of its hit points or fewer"
 						}
 					]
 				}
@@ -17283,6 +17343,15 @@
 							"dice": "4d4",
 							"type": "piercing"
 						}
+					],
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "2d4",
+							"type": "piercing",
+							"if": "bloodied",
+							"said": "if the swarm has half of its hit points or fewer"
+						}
 					]
 				}
 			],
@@ -17327,6 +17396,15 @@
 						{
 							"dice": "4d4",
 							"type": "piercing"
+						}
+					],
+					"in_app": [
+						{
+							"do": "instead",
+							"dice": "2d4",
+							"type": "piercing",
+							"if": "bloodied",
+							"said": "if the swarm has half of its hit points or fewer"
 						}
 					]
 				}

@@ -364,7 +364,11 @@ FIXES = {
         "adult-bronze-dragon": _change_shape,
         "adult-gold-dragon": _change_shape,
         "adult-silver-dragon": _all(_change_shape, _entry("Wing Attack (Costs 2 Actions)", "DC 22", "DC 21", dc={"n": 21, "ab": "DEX"})),
-        "assassin": _entry("Sneak Attack (1/Turn)", "extra 13 (4d6)", "extra 14 (4d6)"),
+        # its tentacle's acid is the disease's ("6 (1d12) acid damage every 10 minutes"), not the hit's
+        "aboleth": _entry("Tentacle", dmg=[{"dice": "2d6+5", "type": "bludgeoning"}]),
+        # the poison has a save of its own (DC 15, half on a success), so it isn't in what a hit sends
+        "assassin": _all(_entry("Sneak Attack (1/Turn)", "extra 13 (4d6)", "extra 14 (4d6)"), _entry("Shortsword", dmg=[{"dice": "1d6+3", "type": "piercing"}]),
+            _entry("Light Crossbow", dmg=[{"dice": "1d8+3", "type": "piercing"}])),
         "black-bear": {"skills": "Perception +3"},
         "black-pudding": {"cond_immune": "Blinded, Charmed, Deafened, Exhaustion, Frightened, Prone"},
         "blink-dog": {"senses": "passive perception 13"},
@@ -436,11 +440,22 @@ def save(d, out):
     with open(out, "w", encoding="utf8") as f:
         json.dump(d, f, indent="\t", ensure_ascii=False)
 
+# 2014's swarms: "or 5 (2d4) piercing damage if the swarm has half of its hit points or fewer", as 2024's
+# "if the swarm is Bloodied" has it (riders).
+def _half_swarms(monsters):
+    for o in monsters.values():
+        for a in o.get("actions", []):
+            m = re.search(r"or \d+ \((\d+d\d+)\) (\w+) damage (if the swarm has half of its hit points or fewer)", a["desc"])
+            if m:
+                a["in_app"] = [{"do": "instead", "dice": m[1], "type": m[2], "if": "bloodied", "said": m[3]}]
+
 def fix(monsters, year):
     for k, fx in FIXES[year].items():
         if k in monsters:
             fx(monsters[k]) if callable(fx) else monsters[k].update(fx)
     _no_false_hits(monsters)
+    if year == "2014":
+        _half_swarms(monsters)
     if year == "2024":
         _notes(monsters)
         for k, o in ADDED.items():

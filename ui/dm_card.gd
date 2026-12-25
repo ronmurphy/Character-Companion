@@ -45,12 +45,32 @@ static func split(dice: String) -> Array:
 # The DC line under a roll. On an attack (a hit roll) it isn't a save for half: a grapple's escape
 # DC (2024's Grab) or what a hit makes the target save against (a ghoul's paralysis). The monster
 # sweep, 2026-12-17: "DC 12 STR saving throw" and "Half on a save" showed on the bugbear's Grab.
+# 2014's have theirs in the words only ("the target must make a DC 11 Constitution saving throw, taking 9
+# (2d8) poison damage on a failed save, or half as much": 73 attacks had no word of it; the SRD read,
+# 2026-12-25). "" when it has none.
 static func dc_line(a: Dictionary) -> String:
 	if not a.has("hit"):
-		return "DC %d %s saving throw" % [int(a.dc.n), str(a.dc.ab)]
-	if str(a.get("desc", "")).to_lower().contains("escape dc"):
-		return "Escape DC %d (grappled)" % int(a.dc.n)
-	return "On a hit: DC %d %s save against its effect (see the stat block)" % [int(a.dc.n), str(a.dc.ab)]
+		return "DC %d %s saving throw" % [int(a.dc.n), str(a.dc.ab)] if a.has("dc") else ""
+	var desc := str(a.get("desc", ""))
+	var esc := RegEx.create_from_string("(?i)escape dc (\\d+)").search(desc)
+	var sv := RegEx.create_from_string("DC (\\d+) (Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) saving throw").search(desc)
+	if esc != null:
+		return "Escape DC %s (grappled)" % esc.get_string(1)
+	if sv == null and not a.has("dc"):
+		return ""
+	var dc := [int(sv.get_string(1)), sv.get_string(2).left(3).to_upper()] if sv != null else [int(a.dc.n), str(a.dc.ab)]
+	var hurt := RegEx.create_from_string("(?:taking|or take) (?:\\d+ \\(([^)]+)\\)|(\\d+)) (\\w+) damage").search(desc, sv.get_end()) if sv != null else null
+	if hurt == null:
+		return "On a hit: DC %d %s save against its effect (see the stat block)" % dc
+	return "On a hit: DC %d %s save, or %s %s damage%s (see the stat block)" % (dc + [hurt.get_string(1) if hurt.get_string(1) != "" else hurt.get_string(2),
+		hurt.get_string(3), "; half on a success" if saves_half(a) else ""])
+
+# Whether a made save still takes half: only where the words say so ("or half as much damage", "Success: Half
+# damage"). Nothing on a success is the rule otherwise: 2014's Wing Attack ("fly up to half its flying speed"
+# is no half damage), 2024's Constrict, Life Drain, Sting. One with no words (a DM's own): half, as before.
+static func saves_half(a: Dictionary) -> bool:
+	var desc := str(a.get("desc", "")).strip_edges()
+	return desc == "" or RegEx.create_from_string("(?i)\\bhalf (as much|damage|the damage|that damage|of the damage)").search(desc) != null
 
 static func cr_text(cr) -> String:
 	var f := float(cr)
@@ -998,6 +1018,10 @@ static func _legendary(mv, tk: Dictionary, st: Dictionary, state: Dictionary) ->
 				why = "Used this round"
 			elif Fight.cant_yet(e):
 				why = "Surprised"  # SRD 5.1: "If surprised, it can't use them until after its first turn in the combat"
+			elif _fight_conds(TableNet.running(mv.get_tree()), str(tk.get("id", ""))).any(func(n): return n in Play.INCAPACITATING):
+				why = "Can't: it's incapacitated"  # both years: none while Incapacitated
+			elif mv.is_turn_of(tk):
+				why = "After another's turn"  # "only at the end of another creature's turn"
 			elif int(left[0]) < cost:
 				why = "None left" if int(left[0]) == 0 else "%d left" % int(left[0])
 		if why != "":
@@ -1767,14 +1791,15 @@ static func _rider_holds(mv, tk: Dictionary, st: Dictionary, s: Dictionary, stat
 		"advantage":
 			return mode == 1
 		"bloodied":
-			var mx := int(tk.get("hp_max", st.get("hp", 0)))
-			return mx > 0 and int(tk.get("hp", mx)) * 2 <= mx
+			return _bloodied(tk, st)
 		"target_bloodied":
 			var hp := _target_hp(mv, tk, state)
 			return hp[1] > 0 and hp[0] * 2 <= hp[1]
 		"target_grappled":
 			var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
-			return str(tk.get("target", "")) != "" and "Grappled" in _fight_conds(net, str(tk.target))
+			# "if the target is Grappled by the mimic": its own hold; one whose holder nobody noted counts too.
+			var e := Fight.entry(net.fight, str(tk.get("target", ""))) if net != null and net.in_fight() and str(tk.get("target", "")) != "" else {}
+			return "Grappled" in _fight_conds(net, str(tk.get("target", ""))) and (_holds_it(net, tk, e) or load("res://core/reminders.gd").grip(net, e).is_empty())
 	return false
 
 # The target's hit points [now, max]: a monster token's own, a player's from their sheet; [0, 0] unknown.
@@ -1865,8 +1890,8 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		var why := adv_said(am)
 		if why != "":
 			out.append([why, 12, t.text2])
-	if a.has("dc"):
-		out.append([dc_line(a), 15, t.text])
+	if a.has("dc") or (a.has("hit") and not miss and dc_line(a) != ""):
+		out.append([dc_line(a), 15 if a.has("dc") else 13, t.text])
 	var total := 0
 	var parts := []
 	var by := {}  # the damage of each type, the attack's own first (hit_dmg)
@@ -1888,7 +1913,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		if parts.size() > 1:
 			out.append(["Total %d" % total, 15, t.text])
 		if a.has("dc") and not a.has("hit"):  # an attack's DC is an escape or its rider's, not half its damage
-			out.append(["Half on a save: %d" % int(hit_dmg({"dmg": total, "by": by}, true).dmg), 13, t.text2])
+			out.append(["Half on a save: %d" % int(hit_dmg({"dmg": total, "by": by}, true).dmg) if saves_half(a) else "Nothing on a save", 13, t.text2])
 	# What Send takes to the player (a known miss sends nothing).
 	state.erase("sent")
 	state.erase("send")
@@ -1899,6 +1924,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		if a.has("dc"):
 			send["dc_n"] = int(a.dc.n)
 			send["dc_ab"] = str(a.dc.ab)
+			send["half"] = saves_half(a)
 			send["from_it"] = _from_it(a)
 		if a.has("hit"):
 			send["roll"] = tot
@@ -2047,7 +2073,13 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 				col.move_child(cv, ask_row.get_index())
 			row.add_child(K.center_v(K.L("or", t.fb, 12, t.text2)))
 		row.add_child(mv._chip(K.L("Failed: send %d ›" % int(send.dmg), t.fb, 13, t.bg.fill2 if not send.has("dc_n") else t.text), go.bind(hit_dmg(send)), not send.has("dc_n")))
-		row.add_child(mv._chip(K.L("Saved: send %d ›" % int(hit_dmg(send, true).dmg), t.fb, 13, t.accent), go.bind(hit_dmg(send, true))))
+		if send.get("half", true):
+			row.add_child(mv._chip(K.L("Saved: send %d ›" % int(hit_dmg(send, true).dmg), t.fb, 13, t.accent), go.bind(hit_dmg(send, true))))
+		else:
+			row.add_child(mv._chip(K.L("Saved: nothing", t.fb, 13, t.accent), func():
+				state.erase("send")
+				state.lines.append(["%s saved: no damage." % to_name, 13, t.text2])
+				mv._show_token_bar()))
 	else:
 		row.add_child(mv._chip(K.L("Send %d to %s ›" % [int(send.dmg), to_name], t.fb, 13, t.bg.fill2), go.bind(hit_dmg(send)), true))
 	return col
@@ -2116,7 +2148,7 @@ static func _ask(mv, tk: Dictionary, state: Dictionary, dev: String) -> void:
 		return
 	var cov := int(save_cover(mv, tk, state, send, _token_of(mv, dev)).n)
 	var ids: Array = net.call_save([dev], {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")),
-		"what": str(send.attack), "ab": str(send.dc_ab), "dc": int(send.dc_n), "dmg": int(send.dmg), "type": str(send.type), "parts": hit_dmg(send).parts, "half": true, "cover": cov,
+		"what": str(send.attack), "ab": str(send.dc_ab), "dc": int(send.dc_n), "dmg": int(send.dmg), "type": str(send.type), "parts": hit_dmg(send).parts, "half": send.get("half", true), "cover": cov,
 		"hide_dc": load("res://ui/save_call.gd").hides_dc(), "from_card": true})
 	if not state.has("asked"):
 		state["asked"] = []
@@ -2299,10 +2331,17 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	if has.call("Assassinate") and not fe.is_empty() and mv.is_turn_of(tk) and int(net.fight.get("round", 0)) == 1 and not Fight.had_turn(net.fight, fe):
 		ex.adv_more.append("Assassinate: %s hasn't had a turn yet" % who)
 	# 2014's mimic: "advantage on attack rolls against any creature grappled by it".
-	if has.call("Grappler") and not fe.is_empty() and str(load("res://core/reminders.gd").grip(net, fe).get("by_id", "")) == str(tk.get("id", "-")):
+	# 2024's in the attack itself: "+5 (with Advantage if the target is Grappled by the ankheg)".
+	if (has.call("Grappler") or desc.contains("with Advantage if the target is Grappled by")) and _holds_it(net, tk, fe):
 		ex.adv_more.append("Grappler: it's holding %s" % who)
+	# 2024's boars and berserker: "While Bloodied, the boar has Advantage on attack rolls" (the giant boar's:
+	# melee ones only).
+	for x in st.get("traits", []):
+		if x is Dictionary and str(x.get("name", "")) in ["Bloodied Fury", "Bloodied Frenzy"] and _bloodied(tk, st) and not (ranged and str(x.get("desc", "")).contains("melee")):
+			ex.adv_more.append("%s: it's Bloodied" % str(x.name))
 	var bench: Dictionary = mv._bench()
-	var pack: bool = (st.get("traits", []) as Array).any(func(x): return x is Dictionary and str(x.get("name", "")) == "Pack Tactics")
+	var pack: bool = has.call("Pack Tactics")  # "the ally isn't incapacitated" (both years)
+	var side := _side(mv, tk)
 	# "a hostile creature who can see you and who isn't incapacitated" (SRD 5.1 and 5.2): not a stunned or blinded one,
 	# not while it's invisible.
 	var hid: bool = "Invisible" in _fight_conds(net, str(tk.get("id", "")))
@@ -2317,7 +2356,8 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 			ex.foe_near = true  # a ranged attack with a player next to it (the target too), one who isn't down
 		if is_same(x, tgt):
 			continue
-		if pack and not player and mv._is_monster(x) and int(x.get("hp", x.get("hp_max", 1))) > 0 and gap(x, tgt, mv) <= 1 and ex.adv_more.is_empty():
+		if pack and side != "none" and side == _side(mv, x) and int(x.get("hp", x.get("hp_max", 1))) > 0 and not _down(mv, net, x) and gap(x, tgt, mv) <= 1 and ex.adv_more.is_empty() \
+				and not _fight_conds(net, str(x.get("id", ""))).any(func(n): return n in Play.INCAPACITATING):
 			ex.adv_more.append("Pack Tactics: %s is next to %s" % [str(x.get("name", "an ally")), who])
 	# The target's worn items (core/item_rules.gd against_you): a Cloak of Displacement's
 	# disadvantage, an Arrow-Catching Shield's +2 AC against ranged attacks, Adamantine armour.
@@ -2367,6 +2407,25 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	r["conds"] = tc
 	return r
 
+# Whose side it fights on: "party" (a player, or an NPC the DM marked Friendly), "none" (an Indifferent NPC)
+# or "foes". For Pack Tactics' "one of the wolf's allies": a friendly guard beside Eri is no ally of the wolf.
+static func _side(mv, x: Dictionary) -> String:
+	if x.get("me", false) or str(x.get("owner", "")) != "":
+		return "party"
+	if str(x.get("npc", "")) == "":
+		return "foes" if mv._is_monster(x) else "none"
+	var mood := str(load("res://core/map_prep.gd").npc(mv.current(), str(x.npc)).get("mood", "hostile"))
+	return {"friendly": "party", "hostile": "foes"}.get(mood, "none")
+
+# The one it aims at (e: its entry in the fight) is Grappled by this very monster.
+static func _holds_it(net, tk: Dictionary, e: Dictionary) -> bool:
+	return net != null and not e.is_empty() and str(load("res://core/reminders.gd").grip(net, e).get("by_id", "")) == str(tk.get("id", "-"))
+
+# At half its hit points or fewer.
+static func _bloodied(tk: Dictionary, st: Dictionary) -> bool:
+	var mx := int(tk.get("hp_max", st.get("hp", 0)))
+	return mx > 0 and int(tk.get("hp", mx)) * 2 <= mx
+
 # A player's token whose sheet says 0 HP (unconscious: no threat to an archer next to it).
 static func _down(mv, net, x: Dictionary) -> bool:
 	var dev := TableNet.device_id() if x.get("me", false) else str(x.get("owner", ""))
@@ -2389,10 +2448,11 @@ static func adv_for(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 		"ac_plus": int(r.get("ac_plus", 0)) + cover_n(mv, tk, state, r), "no_crit": str(r.get("no_crit", "")),
 		"cover": cover_n(mv, tk, state, r), "cover_dm": _cover_dm(mv, tk, state) >= 0}
 
-# A creature whose weapon attacks are magical (2014's "Magic Weapons" trait: a balor, a golem): its
-# hits get past resistance to nonmagical damage (2014's Armor of Invulnerability).
+# A creature whose weapon attacks are magical (2014's "Magic Weapons" trait: a balor, a golem; a deva's
+# Angelic Weapons and an erinyes's Hellish Weapons say it too): its hits get past resistance to nonmagical
+# damage (2014's Armor of Invulnerability).
 static func magic_hits(st: Dictionary) -> bool:
-	return (st.get("traits", []) as Array).any(func(x): return x is Dictionary and str(x.get("name", "")) == "Magic Weapons")
+	return (st.get("traits", []) as Array).any(func(x): return x is Dictionary and (str(x.get("name", "")) == "Magic Weapons" or str(x.get("desc", "")).contains("weapon attacks are magical")))
 
 # ---------- cover (core/cover.gd: half +2, three-quarters +5 to AC and DEX saves) ----------
 # The app's own (the table's rule "cover") or the DM's tap, which holds while the target is the same

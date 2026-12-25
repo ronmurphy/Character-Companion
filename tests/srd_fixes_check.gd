@@ -1275,7 +1275,7 @@ func _run() -> void:
 	var grab := {"name": "Grab", "hit": 4, "dc": {"n": 12, "ab": "STR"}, "desc": "Melee Attack Roll: +4, reach 10 ft. Hit: 9 (2d6 + 2) Bludgeoning damage, and the target has the Grappled condition (escape DC 12)."}
 	ok("an attack's escape DC isn't a saving throw for half", DMC.dc_line(grab) == "Escape DC 12 (grappled)" and DMC.dc_line({"dc": {"n": 13, "ab": "DEX"}}) == "DC 13 DEX saving throw", DMC.dc_line(grab))
 	var MV = load("res://ui/map_view.gd")
-	ok("a ghost's speed \"0 ft., fly 40 ft.\": 40; a giant eagle's \"10 ft., fly 80 ft.\": 10 on foot", MV.speed_feet("0 ft., fly 40 ft. (hover)") == 40 and MV.speed_feet("10 ft., fly 80 ft.") == 10, [MV.speed_feet("0 ft., fly 40 ft. (hover)"), MV.speed_feet("10 ft., fly 80 ft.")])
+	ok("a ghost's speed \"0 ft., fly 40 ft.\": 40; a giant eagle's \"10 ft., fly 80 ft.\": 80, a crocodile's \"20 ft., swim 30 ft.\": 20", MV.speed_feet("0 ft., fly 40 ft. (hover)") == 40 and MV.speed_feet("10 ft., fly 80 ft.") == 80 and MV.speed_feet("20 ft., swim 30 ft.") == 20, [MV.speed_feet("0 ft., fly 40 ft. (hover)"), MV.speed_feet("10 ft., fly 80 ft.")])
 	# The item sweep (2026-12-17).
 	var SI = load("res://core/srd_items.gd")
 	var Lo = load("res://core/loot.gd")

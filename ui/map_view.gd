@@ -3279,7 +3279,12 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 		var w := _walk(tk, was, to)  # around the walls, as its squares count them
 		var steps := w if w >= 0 else Fight.squares_between(was, to)
 		var left := squares_left(tk, to)
-		if steps > left:
+		var swim := (allowed_squares(tk, true) - int(monster_turn.get("moved", 0)) - int(monster_turn.get("extra", 0))) / step_cost(tk, to)
+		if steps > left and steps <= swim:
+			# Past its blue squares, inside its swimming speed (a crocodile's 30 in the water, 20 on land):
+			# the app doesn't know the water, so the DM's drag stands, and it says so.
+			map_note("%s: %d ft at its best speed (%s)." % [str(tk.get("name", "It")), allowed_squares(tk, true) * MP.feet(current()), str(Monsters.of(tk).get("speed", ""))], Callable(), 3.5)
+		elif steps > left:
 			# Never past its blue squares on its turn, as a player's (the user, 2026-12-11: "the dm
 			# can't drag past it"); off its turn the DM moves it freely (a shove, a push, a fix).
 			tk.c = was.x
@@ -6662,10 +6667,11 @@ func _sync_turn() -> void:
 # A monster's speed in squares (its stat block's walking speed, 30 ft. by default), and what's left this turn.
 # Under 10 ft. on foot ("0 ft., fly 40 ft.": a ghost, a specter, a swarm of bats), its best speed
 # (the monster sweep, 2026-12-17: they moved a square a turn).
-func speed_squares(tk: Dictionary) -> int:
+# best: with its swimming, climbing or burrowing speed when that's more (speed_feet).
+func speed_squares(tk: Dictionary, best := false) -> int:
 	if held_by(tk) != "":
 		return 0
-	var ft := speed_feet(str(Monsters.of(tk).get("speed", "30")))
+	var ft := speed_feet(str(Monsters.of(tk).get("speed", "30")), best)
 	var slow := slowed_ft(tk)
 	if slow > 0:
 		return maxi(0, ft - slow) / maxi(1, MP.feet(current()))
@@ -6812,11 +6818,17 @@ func slowed_ft(tk: Dictionary) -> int:
 	var e := Fight.entry(net.fight, str(tk.get("id", "")))
 	return (load("res://core/mastery.gd").SLOW_FT if Fight.mast_by(e, "Slow").size() else 0) + (load("res://core/mastery.gd").HAMSTRING_FT if Fight.mast_by(e, "Hamstring").size() else 0)
 
-static func speed_feet(sp: String) -> int:
+# The better of its walking and flying speed: a flier may fly on its turn (SRD 5.1 and 5.2: "all or part of
+# its movement"), so an adult red dragon ("40 ft., climb 40 ft., fly 80 ft.") has 80, a stirge ("10 ft., fly
+# 40 ft.") 40 (the SRD read, 2026-12-25: 200 blocks were held to their feet). best: swimming, climbing and
+# burrowing too, for the DM's drag through water.
+static func speed_feet(sp: String, best := false) -> int:
 	var all := RegEx.create_from_string("(\\d+)").search_all(sp)
 	if all.is_empty():
 		return 30
 	var ft := int(all[0].get_string(1))
+	for m in RegEx.create_from_string("(?i)\\b(?:%s) (\\d+)" % ("fly|swim|climb|burrow" if best else "fly")).search_all(sp):
+		ft = maxi(ft, int(m.get_string(1)))
 	if ft < 10:
 		for m in all:
 			ft = maxi(ft, int(m.get_string(1)))
@@ -6937,6 +6949,9 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 			return {}
 	# Both years: "a creature that you can see": not an invisible one leaving, nor from a blinded one.
 	if "Invisible" in DmCard._fight_conds(net, str(tk.get("id", ""))):
+		return {}
+	# Flyby ("when it flies out of an enemy's reach": not while it's Prone) and 2024's Agile: none.
+	if mon and (Monsters.of(tk).get("traits", []) as Array).any(func(x): return x is Dictionary and (str(x.get("name", "")) == "Agile" or (str(x.get("name", "")) == "Flyby" and not is_prone(tk)))):
 		return {}
 	# Whoever it holds comes along: they never leave each other's reach (Let go first, to walk off alone).
 	var held: Array = Reminders.holds(net, Fight.entry(net.fight, str(tk.get("id", "")))).map(func(h): return str(h.id))
@@ -7086,8 +7101,8 @@ func _opp_answered(a: Dictionary) -> void:
 		map_note(said + " Still waiting for %s." % _opp_waiting_for(), _opp_go_on if not _opp_wait.me else Callable(), OPP_WAIT_MS / 1000.0, "Go on")
 
 # Its squares this turn: its speed, once more for each Dash on its card (ui/dm_card.gd move_line).
-func allowed_squares(tk: Dictionary) -> int:
-	return speed_squares(tk) * (1 + (int(monster_turn.get("dash", 0)) if is_turn_of(tk) else 0))
+func allowed_squares(tk: Dictionary, best := false) -> int:
+	return speed_squares(tk, best) * (1 + (int(monster_turn.get("dash", 0)) if is_turn_of(tk) else 0))
 
 # The monster at index i walks into reach of token j (core/fight.gd approach), a square at a
 # time so everyone can follow it. {moved (squares), reached, far (squares left between them)}.
