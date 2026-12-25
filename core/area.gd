@@ -208,13 +208,23 @@ static func walled(a: Dictionary, walls: Array, sq_feet: int, mid = null, from_s
 		return a
 	return a.merged({"walls": near, "eye": eye, "round": Walls.reach(near, Vector2i(eye.floor()), ceili(reach)) if round else {}})
 
+# A sphere aimed from the caster's space r at a point past a wall: it goes off on the near side of it (both years).
+# a as it is when there's a clear line. known: as walled, for what a player is shown.
+static func placed(a: Dictionary, walls: Array, r: Rect2i, known := Callable()) -> Dictionary:
+	if str(a.get("shape", "")) != "sphere" or walls.is_empty():
+		return a
+	var at := Walls.near_side(known.call(walls) if known.is_valid() else walls, r, a.at, true)
+	return a if at == a.at else a.merged({"at": at, "short": true}, true)
+
 # Whether an area gets to a square past the walls: a line from its origin to the square's middle or a corner, as
 # Walls.sees has them (someone just round a corner is in it, with cover).
 static func open_to(a: Dictionary, c: int, r: int) -> bool:
 	if not a.has("walls") or (a.round as Dictionary).has(Vector2i(c, r)):
 		return true
-	for q in Walls._look_pts(Rect2i(c, r, 1, 1)):
-		if not Walls.line_blocked(a.walls, a.eye, q):
+	var pts := Walls._look_pts(Rect2i(c, r, 1, 1))
+	for i in pts.size():
+		# (A corner past a wall that cuts the square is in the next room: it's no part of who stands here.)
+		if not Walls.line_blocked(a.walls, a.eye, pts[i]) and (i == 0 or not Walls.line_blocked(a.walls, pts[0], pts[i])):
 			return true
 	return false
 

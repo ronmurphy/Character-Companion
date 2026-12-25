@@ -171,14 +171,20 @@ static func line_blocked(walls: Array, p: Vector2, q: Vector2, edges := false) -
 			return true
 	return false
 
+# A point lying right on a wall's line counts as on one side of it, always the same one (left of an upright wall,
+# below a level one), however the wall was drawn. Walls through the middle of the squares have every middle beside
+# them on their line: a step onto it, then one off the other side, crossed neither time, so everybody walked
+# through and shot into both rooms from there (the user, 2026-12-25: "flat out ignore walls").
 static func _cross(p: Vector2, q: Vector2, a: Vector2, b: Vector2) -> bool:
 	var d1 := (q - p).cross(a - p)
 	var d2 := (q - p).cross(b - p)
-	var d3 := (b - a).cross(p - a)
-	var d4 := (b - a).cross(q - a)
 	var e := 0.0001
-	if ((d1 > e and d2 < -e) or (d1 < -e and d2 > e)) and ((d3 > e and d4 < -e) or (d3 < -e and d4 > e)):
-		return true
+	if (d1 > e and d2 < -e) or (d1 < -e and d2 > e):
+		var n := b - a
+		if n.x < -e or (absf(n.x) <= e and n.y < 0.0):
+			n = -n
+		if (n.cross(p - a) >= -e) != (n.cross(q - a) >= -e):
+			return true
 	# Touching: an end of the wall on the step (a corner it can't slip past).
 	return (absf(d1) <= e and _on(p, q, a)) or (absf(d2) <= e and _on(p, q, b))
 
@@ -295,16 +301,56 @@ static func sees_past(ends: PackedVector2Array, a: Rect2i, b: Rect2i) -> bool:
 		near.append(wb)
 	if near.is_empty():
 		return true
-	for p in _look_pts(a):
-		for q in _look_pts(b):
-			var cut := false
-			for i in range(0, near.size(), 2):
-				if _cross(p, q, near[i], near[i + 1]):
-					cut = true
-					break
-			if not cut:
+	var qs := _own(near, b)
+	for p in _own(near, a):
+		for q in qs:
+			if not _cut(near, p, q):
 				return true
 	return false
+
+static func _cut(ends: PackedVector2Array, p: Vector2, q: Vector2) -> bool:
+	for i in range(0, ends.size(), 2):
+		if _cross(p, q, ends[i], ends[i + 1]):
+			return true
+	return false
+
+# The points of a space on its middle's side of the walls: a wall through a square leaves the rest of it in the
+# next room, and nobody looks out of there, or is hit there.
+static func _own(ends: PackedVector2Array, r: Rect2i) -> PackedVector2Array:
+	var pts := _look_pts(r)
+	var out := PackedVector2Array([pts[0]])
+	for i in range(1, pts.size()):
+		if not _cut(ends, pts[0], pts[i]):
+			out.append(pts[i])
+	return out
+
+# Whether a spell can start at a point (a corner of the grid) from a's space: a clear line to it, "a clear path to the
+# target" in both years. A point on a wall is on the near side of it. windows: as sees.
+static func sees_point(walls: Array, a: Rect2i, at: Vector2, windows := false) -> bool:
+	var ends := look_ends(walls, windows)
+	var to := near_point(a, at)
+	for p in _own(ends, a):
+		if not _cut(ends, p, to):
+			return true
+	return false
+
+# A point, a little to the side of the one in a (core/area.gd walled has the same).
+static func near_point(a: Rect2i, at: Vector2) -> Vector2:
+	return at + (Vector2(a.position) + Vector2(a.size) / 2.0 - at).limit_length(0.1)
+
+# Where a spell aimed at `at` from a's space starts: there, or "on the near side of that obstruction" (both years)
+# when a wall stops every line to it.
+static func near_side(walls: Array, a: Rect2i, at: Vector2, windows := false) -> Vector2:
+	if walls.is_empty() or sees_point(walls, a, at, windows):
+		return at
+	var ends := look_ends(walls, windows)
+	var mid := Vector2(a.position) + Vector2(a.size) / 2.0
+	var best := at
+	for i in range(0, ends.size(), 2):
+		var x = Geometry2D.segment_intersects_segment(mid, at, ends[i], ends[i + 1])
+		if x is Vector2 and (x as Vector2).distance_to(mid) < best.distance_to(mid):
+			best = x
+	return best + (mid - best).limit_length(0.1)
 
 static func _look_pts(r: Rect2i) -> PackedVector2Array:
 	var lo := Vector2(r.position) + Vector2.ONE * 0.1

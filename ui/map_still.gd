@@ -675,7 +675,7 @@ func _mid_of(tk: Dictionary) -> Vector2:
 # The area as it's aimed now, in squares (core/area.gd covers), as ui/area_place.gd _area works it
 # out: a cone or line from your token toward the aim, a cube beside you (from yourself) or on the
 # aim, a sphere on you (from yourself) or on the aim. {} with no area or no aim.
-func area_now() -> Dictionary:
+func area_now(known := Callable()) -> Dictionary:
 	if area_spec.is_empty() or aim == null:
 		return {}
 	var shape := str(area_spec.get("shape", "sphere"))
@@ -696,11 +696,16 @@ func area_now() -> Dictionary:
 			return {"shape": "cube", "size": size, "box": Rect2(Vector2(roundf(want.x), roundf(want.y)), Vector2(n, n))}
 	if from_self and not me_tok.is_empty():
 		return {"shape": "sphere", "size": size, "at": _mid_of(me_tok)}
-	return {"shape": "sphere", "size": size, "at": aim}
+	var ball := {"shape": "sphere", "size": size, "at": aim}
+	return ball if me_tok.is_empty() else Area.placed(ball, _stops, Rect2i(int(me_tok.c), int(me_tok.r), _span_of(me_tok), _span_of(me_tok)), known)
+
+# It stops short at a wall this player sees (ui/area_place.gd says it too).
+func area_short() -> bool:
+	return area_now(MapShade.seen_part.bind(_shade)).get("short", false)
 
 # The same, stopped by the map's walls (as ui/area_place.gd _walled): who's in it, and what's coloured.
 func _walled(known := Callable()) -> Dictionary:
-	return Area.walled(area_now(), _stops, sq_feet, null if me_tok.is_empty() else _mid_of(me_tok), area_spec.get("from_self", false) == true, area_spec.get("round", false) == true, known)
+	return Area.walled(area_now(known), _stops, sq_feet, null if me_tok.is_empty() else _mid_of(me_tok), area_spec.get("from_self", false) == true, area_spec.get("round", false) == true, known)
 
 # How far the area is from you, in feet (-1: no area, or no token of yours).
 func area_away_ft() -> int:
@@ -1082,7 +1087,10 @@ func _count(chosen: Dictionary) -> void:
 	# Out of range (the circle on the picture): it says how far, and Cast waits for a nearer aim.
 	var far: bool = is_instance_valid(_pic) and _pic.area_far()
 	if is_instance_valid(_far_l):
-		_far_l.visible = far
+		var short: bool = not far and is_instance_valid(_pic) and _pic.area_short()
+		_far_l.visible = far or short
+		if short:
+			_far_l.text = load("res://ui/area_place.gd").WALL_WORDS
 		if far:
 			_far_l.text = "Out of range: %d ft away (range %d ft). Tap nearer to aim it." % [_pic.area_away_ft(), int(_pic.area_spec.get("range", 0))]
 	if is_instance_valid(_cast_l):

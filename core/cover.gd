@@ -117,9 +117,13 @@ static func _walls(walls: Array, views: Array, rb: Rect2i) -> int:
 			panes.append(w)
 	if solid.is_empty() and bars.is_empty() and panes.is_empty():
 		return 0
-	var spots := _spots(rb)
+	# Only what's on their own side of a wall that cuts their square (core/walls.gd _own).
+	var mb := Vector2(rb.position) + Vector2(rb.size) / 2.0
+	var spots := _spots(rb).filter(func(q): return not Walls.line_blocked(solid, mb, q))
 	var best := 5
 	for v in views:
+		if v != views[0] and Walls.line_blocked(solid, views[0], v):
+			continue
 		var hard := 0
 		var some := 0
 		for q in spots:

@@ -18,6 +18,7 @@ const MapShade := preload("res://ui/fx/map_shade.gd")
 var mv  # the map (ui/map_view.gd)
 var t: Dictionary
 var spec: Dictionary  # core/area.gd of_spell, and title (the bar's first line)
+const WALL_WORDS := "A wall is in the way: it goes off on your side of it."
 var origin := Vector2(-1, -1)  # a sphere's middle, in squares, on a grid corner
 var aim := Vector2(-1, -1)  # where the finger points, in squares (a cone, a line, a cube)
 var safe := {}  # token id → true: kept safe (Sculpt Spells)
@@ -117,7 +118,7 @@ func _caster_mid() -> Vector2:
 	return Vector2(float(me.c), float(me.r)) + Vector2.ONE * mv._span(me) * 0.5
 
 # The area now, in squares (core/area.gd covers).
-func _area() -> Dictionary:
+func _area(known := Callable()) -> Dictionary:
 	var me := _caster()
 	match _shape():
 		"cone", "line":
@@ -134,11 +135,12 @@ func _area() -> Dictionary:
 			return {"shape": "cube", "size": int(spec.size), "box": Rect2(Vector2(roundf(want.x), roundf(want.y)), Vector2(n, n))}
 	if spec.get("from_self", false) and not me.is_empty():
 		return {"shape": "sphere", "size": int(spec.size), "at": _caster_mid()}
-	return {"shape": "sphere", "size": int(spec.size), "at": origin}
+	var ball := {"shape": "sphere", "size": int(spec.size), "at": origin}
+	return ball if me.is_empty() else Area.placed(ball, Walls.sight_walls(mv.current()), Rect2i(int(me.c), int(me.r), mv._span(me), mv._span(me)), known)
 
 # The same, stopped by the map's walls (core/area.gd walled): who's in it, and what's coloured.
 func _walled(known := Callable()) -> Dictionary:
-	return Area.walled(_area(), Walls.sight_walls(mv.current()), _feet(), null if _caster().is_empty() else _caster_mid(), _from_self(), spec.get("round", false) == true, known)
+	return Area.walled(_area(known), Walls.sight_walls(mv.current()), _feet(), null if _caster().is_empty() else _caster_mid(), _from_self(), spec.get("round", false) == true, known)
 
 # As it's drawn: only the walls this player sees cut it, so it doesn't give away a hidden room (_inside has them all).
 func _shown() -> Dictionary:
@@ -317,11 +319,13 @@ func _build_bar() -> void:
 	var far := _far()
 	if far:
 		v.add_child(K.L("Out of range: %d ft away (%d ft)" % [_away_ft(), int(spec.range)], t.fb, 13, t.danger))
+	elif _shown().get("short", false):
+		v.add_child(K.L(WALL_WORDS, t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var cancel := _btn("Cancel", false, func(): _finish({"cancel": true}))
 	var cast := _btn("Cast here", not far, func():
 		if far:
 			return
-		_finish({"origin": origin, "monsters": mons.map(func(x): return x[1]), "allies": allies.map(func(x): return x[1]),
+		_finish({"origin": _area().get("at", origin), "monsters": mons.map(func(x): return x[1]), "allies": allies.map(func(x): return x[1]),
 			"safe": safe.duplicate(), "feet": int(spec.size), "shape": str(spec.shape), "area": _area(),
 			"mid": Area.middle(_area(), _feet()), "from": null if _from_self() else _from()}))
 	var btns := K.HB(8, [cancel, cast])
