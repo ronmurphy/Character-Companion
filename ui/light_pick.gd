@@ -23,7 +23,7 @@ const Clock := preload("res://core/clock.gd")
 const U := preload("res://core/util.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
 
-const NAMES := {"torch": "Torch", "lantern": "Lantern", "candle": "Candle", "lamp": "Lamp", "brazier": "Brazier", "spell": "Light spell", "hood": "Hood down"}
+const NAMES := {"torch": "Torch", "lantern": "Lantern", "candle": "Candle", "lamp": "Lamp", "brazier": "Brazier", "spell": "Light spell", "hood": "Hood down", "daylight": "Daylight"}
 
 var t: Dictionary
 var _quit_back := true

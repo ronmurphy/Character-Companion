@@ -385,6 +385,11 @@ FIXES = {
     ("2024", "haste"): {"save": None},                   # SRD 5.2: "it has Advantage on Dexterity saving throws"
     ("2014", "beacon of hope"): {"save": None},          # SRD 5.1: "advantage on Wisdom saving throws and death saving throws"
     ("2024", "beacon of hope"): {"save": None},          # SRD 5.2: the same
+    ("2014", "gaseous form"): {"save": None},            # SRD 5.1: "a willing creature you touch"; it has advantage on CON saves
+    ("2024", "gaseous form"): {"save": None},            # SRD 5.2: the same
+    ("2014", "plant growth"): {"castingTime": "1 action or 8 hours"},  # SRD 5.1's own header
+    ("2024", "plant growth"): {"castingTime": "1 action or 8 hours"},  # SRD 5.2: "Action (Overgrowth) or 8 hours (Enrichment)"
+    ("2014", "water walk"): {"components": "V, S, M (a piece of cork)"},  # SRD 5.1
     ("2014", "irresistible dance"): {"save": None},      # SRD 5.1: no save at the cast; a dancing creature's action makes a WIS save
     ("2014", "magic circle"): {"save": None},            # SRD 5.1: only one that tries to pass by teleport saves
     ("2024", "magic circle"): {"save": None},            # SRD 5.2: the same

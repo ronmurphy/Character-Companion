@@ -356,7 +356,8 @@ const LAYERS := {"Prismatic Wall": ["fire", "acid", "lightning", "poison", "cold
 # The save a spell's damage or fall asks for, where a sheet's own copy may name another of its saves
 # (both years, SRD 5.1 and 5.2; the review of 2026-12-23): Earthquake's CON is for concentration only,
 # Prismatic Wall's for being near it, Symbol's INT for its Insanity. Put on by core/engine.gd.
-const SAVES := {"Earthquake": "dex", "Prismatic Wall": "dex", "Symbol": "con"}
+# Gaseous Form has none: "a willing creature" (its CON is a save the cloud has advantage on).
+const SAVES := {"Earthquake": "dex", "Prismatic Wall": "dex", "Symbol": "con", "Gaseous Form": null}
 
 # A save made halves its damage: "half as much", as the spell's words have it (2024's Prismatic Wall and
 # Spray: "Half as much damage").

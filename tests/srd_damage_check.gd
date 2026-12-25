@@ -132,7 +132,7 @@ func _run() -> void:
 	net = load("res://core/table_net.gd").get_net(self)
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	net.save_cb = func(): pass
-	Sub.source_code = "extends \"res://ui/sheet.gd\"\nvar aims := []\nfunc _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> String:\n\taims.append([what, reach_ft])\n\treturn \"\"\n" \
+	Sub.source_code = "extends \"res://ui/sheet.gd\"\nfunc _ask_type(n: String, l: Array, last: String, w := {}, q := \"which type?\", h := \"\") -> String:\n\treturn \"no\" if n == \"Call Lightning\" else await super(n, l, last, w, q, h)\nvar aims := []\nfunc _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> String:\n\taims.append([what, reach_ft])\n\treturn \"\"\n" \
 		+ "func _area_wanted() -> bool:\n\treturn false\n" \
 		+ "var rolled := []\nvar d20s := []\nfunc _hit_roll(bonus: int, title := \"Attack\", a := {}) -> Array:\n\trolled.append(title)\n\tif d20s.is_empty():\n\t\treturn []\n\tvar d: int = d20s.pop_front()\n\treturn [\"To hit: d20 (%d) + %d = %d\" % [d, bonus, d + bonus], d + bonus, d, []]\n" \
 		+ "var toasts := []\nfunc _toast(title: String, detail, total, seconds := 4.0) -> void:\n\ttoasts.append([title, str(detail)])\n"

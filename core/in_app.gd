@@ -24,11 +24,11 @@
 #     the spell's (Hold Person with a 4th-level slot: three), each picked and saving on its own
 #     (ui/sheet.gd _aim_more). many: that many at the spell's own level (Bane: three). stays: of its conditions, those that don't end with the spell (Earthquake's
 #     Prone: it gets up on its turn). fail: what a failed save does in words, when it's no condition of
-#     the rules (2024 Phantasmal Force), on the DM's card. An area's spell is placed on the map and goes to
+#     the rules (2024 Phantasmal Force), on the DM's card; fails: the caster picks one of these (Bestow Curse). An area's spell is placed on the map and goes to
 #     each creature in it, a player's save on their own device (ui/sheet.gd _send_area). one: one creature's,
 #     whatever size it names. pick: "of your choice" (2024 Sleep): allies start left out. not_me: not the
 #     caster (2024 Entangle). at_turn: it's for one who starts their turn there (Web), so a player is asked
-#     then. later: only with the damage that comes later (2014 Black Tentacles); again: with it as well as
+#     then, and a creature's on the DM's device (core/table_net.gd _zones). later: only with the damage that comes later (2014 Black Tentacles); again: with it as well as
 #     at the cast (Sunbeam). mark: what the rolls after it read on the creature (Guiding Bolt "Guiding", Faerie Fire
 #     "Outlined", Bane "Baned": core/fight.gd mast_put). till: "end", a condition that lasts until the end of the
 #     caster's next turn (2024 Ray of Sickness); an older app goes by its turns. A spell with an attack: on its hit (2024 Ray of Sickness). cond_all: immune to the first of its conditions, none of them (Hypnotic Pattern).

@@ -1821,7 +1821,7 @@ const BRIGHT := 255
 # The lights a token can carry or the DM can put down, [bright, dim (the whole reach)] in feet:
 # the free rules' (a torch: 20 ft bright and 20 ft more dim; a lamp 15 and 30 more; the Light
 # cantrip, "spell", as a torch); a brazier is ours. "hood": a Hooded Lantern with its hood down.
-const LIGHTS := {"torch": [20, 40], "lantern": [30, 60], "candle": [5, 10], "brazier": [10, 20], "lamp": [15, 45], "spell": [20, 40], "hood": [0, 5]}
+const LIGHTS := {"torch": [20, 40], "lantern": [30, 60], "candle": [5, 10], "brazier": [10, 20], "lamp": [15, 45], "spell": [20, 40], "hood": [0, 5], "daylight": [60, 120]}
 const PLACES := ["day", "dim", "dark"]  # the place's own light (rec.light): daylight, dim, dark
 
 static func place(rec: Dictionary) -> String:
@@ -1877,6 +1877,10 @@ static func gear_lights(ch: Dictionary) -> Array:
 	for sp in ch.get("spells", []) if ch.get("spells") is Array else []:
 		if sp is Dictionary and str(sp.get("name", "")).strip_edges().to_lower() == "light":
 			out.append({"k": "spell", "name": "Light (cantrip)", "n": 0})
+			break
+	for sp in ch.get("spells", []) if ch.get("spells") is Array else []:
+		if sp is Dictionary and str(sp.get("name", "")).strip_edges().to_lower() == "daylight":
+			out.append({"k": "daylight", "name": "Daylight (cast)", "n": 0})
 			break
 	# A paladin's Sacred Weapon while it's on: bright 20 ft, dim 20 ft more, as the cantrip's.
 	var st = ch.get("state")

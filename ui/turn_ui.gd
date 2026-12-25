@@ -2680,8 +2680,9 @@ func revive(spell: String) -> bool:
 			sub = " · died %s ago" % Clock.passed(int(e.ago))
 		elif r.has("rounds"):
 			unsure.append(str(e.get("name", "?")))
-		var b := _chip(str(e.get("name", "?")) + sub, _revive_send.bind(str(e.get("dev", "")), str(r.get("name", spell))), true, 14)
-		b.name = "Revive_" + str(e.get("dev", ""))
+		var npc: bool = str(e.get("dev", "")) == ""
+		var b := _chip(str(e.get("name", "?")) + sub, _revive_npc.bind(e, str(r.get("name", spell))) if npc else _revive_send.bind(str(e.get("dev", "")), str(r.get("name", spell))), true, 14)
+		b.name = "Revive_" + str(e.id if npc else e.get("dev", ""))
 		flow.add_child(b)
 	var back := "all their hit points" if int(r.get("hp", 1)) < 0 else "1 hit point"
 	var took: Array = Play.last_spent.get("mats", [])  # this table asks for the diamond: which one went
@@ -2746,7 +2747,7 @@ func revive_why_not(spell := "") -> String:
 		why.append("Out of reach (a touch): %s." % ", ".join(who.far))
 	return " ".join(why)
 
-# The other players who are dead: those in this fight ({id, dev, name, died: the round, 0 unknown,
+# The dead: the other players in this fight ({id, dev, name, died: the round, 0 unknown,
 # ago: seconds since by the game clock, -1 unknown}),
 # then the others at the table, as their devices last told it (core/table_net.gd down_of).
 func dead_players() -> Array:
@@ -2772,11 +2773,20 @@ func dead_players() -> Array:
 				tk = x
 		if net.down_of(dev, tk) == "dead":
 			out.append({"id": str(tk.get("id", "")), "dev": dev, "name": str(pl.get("name", "?")), "died": 0, "ago": net.died_ago(int(tk.get("de", -1)))})
+	# And the DM's NPCs at 0 hit points: the DM's device keeps those (_revive_npc).
+	var hides := TargetPick.hides_of(TargetPick.table_toks(get_tree()))
+	for tk in toks:
+		if tk is Dictionary and str(tk.get("npc", "")) != "" and TargetPick._monster(tk) and tk.has("hp") and int(tk.hp) <= 0 and not (hides.is_valid() and hides.call(str(tk.get("id", "")))):
+			out.append({"id": str(tk.id), "dev": "", "name": str(tk.get("name", "?")), "died": 0, "ago": -1, "hp_max": int(tk.get("hp_max", 999))})
 	return out
 
 func _revive_send(dev: String, spell: String) -> void:
 	_close_pop()
 	net.send_revive(dev, net.char_name(ch), spell)
+
+func _revive_npc(e: Dictionary, spell: String) -> void:
+	_close_pop()
+	HealTo.give(net, ch, {"kind": "token", "id": str(e.id), "name": str(e.name)}, int(e.hp_max) if int(Play.revive_spell(spell).get("hp", 1)) < 0 else 1, spell)
 
 func _spare_send(dev: String) -> void:
 	_close_pop()
@@ -4439,7 +4449,7 @@ func _spells(kind: String) -> Array:
 		var sp: Dictionary = list[i]
 		if sp.get("item") is Dictionary:
 			continue  # from an item, held while it lasts: FROM YOUR ITEMS casts it again
-		var ct := str(sp.get("castingTime", "")).to_lower()
+		var ct := str(sp.get("castingTime", "")).to_lower().get_slice(" or ", 0)
 		var bonus := ct.contains("bonus")
 		if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") or bonus != (kind == "bonus"):
 			continue

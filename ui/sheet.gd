@@ -2305,7 +2305,7 @@ func _blocked(kind: String, n := 0, a := {}) -> bool:
 # What casting it takes, for the turn lock: the bonus action, the reaction, the action, or (a minute
 # or more) only the turn.
 func _cast_kind(sp: Dictionary) -> String:
-	var ct := str(sp.get("castingTime", "")).to_lower()
+	var ct := str(sp.get("castingTime", "")).to_lower().get_slice(" or ", 0)  # (Plant Growth: "1 action or 8 hours")
 	return "bonus" if ct.contains("bonus") else ("reaction" if ct.contains("reaction") else ("turn" if ct.contains("minute") or ct.contains("hour") else "cast"))
 
 # Loading (both years): one shot from it per action, whatever Extra Attack gives (not with Crossbow
@@ -4071,7 +4071,7 @@ func _drink_heals() -> void:
 # with a type to pick), and the question each asks then, one at a time.
 const OWED := {"_smite_wait": ["_smite_verdict", "_smite_ask"], "_brutal_wait": ["_brutal_verdict", "_brutal_ask"], "_gift_wait": ["_gift_verdict", "_gift_ask"],
 	"_cleave_wait": ["_cleave_verdict", "_cleave_ask"], "_strike_wait": ["_strike_verdict", "_strike_ask"], "_turn_wait": ["_turn_verdict", "_turn_ask"],
-	"_after_wait": ["_after_verdict", "_after_ask"], "_coat_wait": ["_coat_verdict", "_coat_go"], "_sneak_wait": ["_sneak_verdict", "_sneak_ask"]}
+	"_after_wait": ["_after_verdict", "_after_ask"], "_coat_wait": ["_coat_verdict", "_coat_go"], "_sneak_wait": ["_sneak_verdict", "_sneak_ask"], "_drain_wait": ["_drain_verdict", "_drain_ask"]}
 var _missed := []  # the swings the DM's device called a miss: [{key, w}], for a minute more
 var _asks := []  # the questions on hits: [{key, w}], the first one up, the others behind it
 
@@ -4095,7 +4095,7 @@ func _line_says(key: String, w: Dictionary, e: Dictionary) -> String:
 		_hear(_table(), _missed_verdict)
 		return "no"
 	w["down"] = e.get("down", false) == true
-	if w.down and not key in ["_cleave_wait", "_sneak_wait"]:
+	if w.down and not key in ["_cleave_wait", "_sneak_wait", "_drain_wait"]:
 		return "no"
 	if (key == "_gift_wait" or (key == "_coat_wait" and w.coat.p.once)) and int(e.get("taken", 1)) <= 0:
 		return "no"  # ("and deal damage to it"; a poison that needs a wound)
@@ -4118,7 +4118,7 @@ func _ask_turn(key: String, w: Dictionary) -> bool:
 	await get_tree().process_frame
 	while is_inside_tree() and not is_same(_asks[0].w, w):
 		await get_tree().process_frame
-	if is_inside_tree() and (_missed_now(key, w) or (not key in ["_cleave_wait", "_sneak_wait"] and _fell(w))):  # (the question before this one's dice dropped it)
+	if is_inside_tree() and (_missed_now(key, w) or (not key in ["_cleave_wait", "_sneak_wait", "_drain_wait"] and _fell(w))):  # (the question before this one's dice dropped it)
 		_ask_done(w)
 		return false
 	return is_inside_tree()
@@ -4156,7 +4156,7 @@ func _owed(attack: String) -> bool:
 
 # Turning a phone or unfolding one makes the sheet anew (main.gd _on_resize): what a hit still waits for or asks,
 # and what's used this turn, goes over to the new one.
-const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_coat_wait", "_after_told", "_after_spent", "_stunned", "_missed", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit"]
+const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_coat_wait", "_after_told", "_after_spent", "_stunned", "_missed", "_drain_wait", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit"]
 
 func _hear(net, verdict: Callable) -> void:
 	if not net.combat_changed.is_connected(verdict):
@@ -4571,6 +4571,43 @@ func _gift_ask(w: Dictionary) -> void:
 	_toast(str(got.name), got.lines, [[str(got.add), dmg_col()]] if int(got.add) > 0 else "")
 	_send_attack(str(got.name), null, false, int(got.add), str(got.type), false,
 		{"rolls": _said_rolls(got.lines) if int(got.add) > 0 else [], "aim": w.get("tg", {}), "mastery": {"p": str(got.mast)} if str(got.mast) != "" else {}})
+
+# ---------- Vampiric Touch ----------
+# "On a hit, the target takes 3d6 necrotic damage, and you regain hit points equal to half the amount of necrotic
+# damage dealt" (both years): once the DM's device says it hit, by what it took after its resistances. own: the
+# spell's own damage; rr's (Hex) isn't the spell's, so its share of what was taken is left out.
+var _drain_wait := {}  # as _smite_wait, with own and all (the whole hit)
+
+func _drain(sp: Dictionary, own: int, rr: Dictionary) -> void:
+	if SrdSpells.called(str(sp.name)) != "Vampiric Touch":
+		return
+	var net = _table()
+	if not _to_dm():
+		rr.lines.append(["If it hits, you regain %d hit points: half its damage" % (own / 2), heal_col()])
+		return
+	_drain_wait = {"name": str(sp.name), "own": own, "all": own + int(rr.add), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()}
+	_hear(net, _drain_verdict)
+
+func _drain_verdict() -> void:
+	var w := _drain_wait
+	var word := _word("_drain_wait", w) if not w.is_empty() else ""
+	if word == "":
+		return
+	_drain_wait = {}
+	if word == "hit":
+		_drain_ask(w)
+
+func _drain_ask(w: Dictionary) -> void:
+	if not await _ask_turn("_drain_wait", w):
+		return
+	_ask_done(w)
+	var e: Dictionary = _table().log_entry(str(w.line))
+	var back := int(e.get("taken", 0)) * int(w.own) / maxi(1, int(w.all)) / 2
+	if back <= 0 or Play.heal_blocked(ch) != "":
+		return
+	Play.heal(ch, back)
+	_changed()
+	_toast(str(w.name), [["You regain %d hit points: half the damage it dealt" % back, heal_col()]], [["+%d" % back, heal_col()]])
 
 # The question, its dice and its use: {name, lines, add, type, mast}; {} when left for another hit.
 func _gift_roll(attack: String, crit: bool, tg := {}) -> Dictionary:
@@ -6746,6 +6783,8 @@ func _dice_at(sp: Dictionary, lv: int, once := true) -> String:
 		add = int(s.abilities.get(str(sp.computed.get("ability", "")), {}).get("mod", 0))
 	if once:
 		add += int(dm.get("once", 0))
+	if str(sp.name) == "Call Lightning" and ch.spells.any(func(x): return str(x.get("name", "")) == "Call Lightning" and x.get("storm", false)):
+		lv += 1  # in a storm: 1d10 more, as a slot level adds
 	return dice_at(sp, str(dm.dice) + (U.signed(add) if add else ""), lv)
 
 # The type is this one now (Chromatic Orb's pick): Elemental Affinity goes with it or not.
@@ -6932,7 +6971,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# at all is placed too (Entangle, Fear), so everyone in it saves, the players as well (found 2026-12-23:
 	# it went to the one creature aimed at); not one creature's with a size of its own (Phantasmal Force: "one").
 	var sc := InApp.save_cond_of(str(sp.name), _rules())
-	var sc_on: bool = not sc.is_empty() and str(U.orv(sp.get("save"), "")) != "" and (sp.computed.damage == null or when == "later") and sc.get("later", false) != true
+	var sc_on: bool = not sc.is_empty() and str(U.orv(sp.get("save"), "")) != "" and (sp.computed.damage == null or when in ["later", "special"]) and sc.get("later", false) != true
 	# With the damage of the cast itself (Sunburst's Blinded; found 2026-12-23: only the damage went): on the
 	# same failed save, or on its hit (2024 Ray of Sickness).
 	var sc_dmg: bool = not sc.is_empty() and sp.computed.damage != null and when in ["", "again"] and sc.get("later", false) != true
@@ -7013,6 +7052,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var reach := TargetPick.spell_reach(sp)
 		if reach <= 0 and smite_spell(sp):
 			reach = _melee_reach()
+		if reach <= 0 and sp.get("attack") == "melee":
+			reach = _melee_reach()  # Vampiric Touch: range Self, "a creature within your reach"
+		if str(sp.name) == "Magic Circle":
+			reach = 0  # a circle on the ground: its save is for one that tries to teleport through
 		if reach <= 0 and sc_on:
 			reach = int(U.num(U.dg(sp.computed, "range").get("aoeValue")))
 		if reach > 0:
@@ -7030,6 +7073,31 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				sc_more = more.get("to", [])
 				if sc_more.size():
 					at += ", " + ", ".join(sc_more.map(func(x): return str(x.name)))
+	# Counterspell: whose spell it is; Dispel Magic: what it's cast on. Tapped away: not cast.
+	var foe := {}
+	if str(sp.name) in ["Counterspell", "Dispel Magic"] and Play.can_cast(ch, i, at_level) and is_inside_tree():
+		if str(sp.name) == "Counterspell":
+			var netq = _table()
+			foe = await TargetPick.ask_from(get_tree(), t, "Counterspell", _my_token_id(netq) if netq != null and netq.role != "" else "", 55, "Who's casting?")
+		else:
+			var dq: Dictionary = await HealPick.ask(get_tree(), t, ch, "Dispel Magic", HealPick.reach_of(sp), 1, false, 0, false, false)
+			foe = dq if dq.has("cancel") else (dq.get("to", [{}]) as Array)[0]
+		if foe.has("cancel"):
+			return
+		at = " → " + str(foe.name) if str(foe.get("name", "")) != "" else ""
+	# Call Lightning (both years): "outdoors in stormy conditions" you control that storm, 1d10 more with every bolt.
+	if str(sp.name) == "Call Lightning" and Play.can_cast(ch, i, at_level) and is_inside_tree():
+		var storm := await _ask_type(str(sp.name), ["no", "yes"], "", {"no": "No: its own cloud", "yes": "Yes: 1d10 more"}, "are you outdoors in a storm?", "Every bolt of this casting counts it.")
+		i = _spell_again(i, sp)
+		if storm == "" or i < 0:
+			return
+		ch.spells[i]["storm"] = storm == "yes"
+	# Daylight on a dim or dark map: on something you hold, its light is your token's (as the Light cantrip's).
+	var lit := ""
+	if str(sp.name) == "Daylight" and Play.can_cast(ch, i, at_level) and _table() != null and _table().role != "" and _my_token_id(_table()) != "" and load("res://core/walls.gd").place(_table().host_rec()) != "day":
+		lit = await _ask_type(str(sp.name), ["me", "spot"], "", {"me": "On something I hold", "spot": "At a spot: the DM's to light"}, "where does it shine from?", "60 ft of bright light, 60 ft more of dim.")
+		if lit == "":
+			return
 	# Chain Lightning (both years; Duet, 2026-12-24: its three other bolts were left out): the bolt leaps to up to
 	# three more within 30 ft of the first, one more for each slot level above the 6th.
 	var leap_to := []
@@ -7050,6 +7118,14 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		leap_to = more_a.get("to", [])
 		if leap_to.size():
 			at += ", " + str(leap_to[0].name)
+	# Wind Wall (both years): "each creature within its area", wherever the wall runs: the others asked for too.
+	if str(sp.name) == "Wind Wall" and at != "" and Play.can_cast(ch, i, at_level):
+		var more_w := await _aim_more(str(sp.name), TargetPick.spell_reach(sp), 12, "")
+		if more_w.has("cancel"):
+			return
+		leap_to = more_w.get("to", [])
+		if leap_to.size():
+			at += ", " + ", ".join(leap_to.map(func(x): return str(x.name)))
 	i = _spell_again(i, sp)  # the slot or charge spent is this spell's, not one that moved into its place
 	if i < 0:
 		return
@@ -7102,7 +7178,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	var unseen := ItemPlay.broken_by(ch, "cast")  # casting ends a Potion of Invisibility (and 2014's ring)
 	# The turn strip: a bonus-action spell uses the bonus action, a reaction one the reaction, else the action.
 	# Quickened: the bonus action, and the action stays free (#15).
-	var ct := "1 bonus action" if quick else str(sp.get("castingTime", "")).to_lower()
+	var ct := "1 bonus action" if quick else str(sp.get("castingTime", "")).to_lower().get_slice(" or ", 0)
 	var did_as := ("Quickened " if quick else "") + str(sp.name)  # its line in the turn (and what an Undo takes off)
 	var netc = _table()
 	if netc != null and not ct.contains("minute") and not ct.contains("hour"):
@@ -7320,6 +7396,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			# Hex on its marked creature (2024's Hunter's Mark too): its dice with the spell's.
 			var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": str(U.orv(sp.computed.damage.get("type"), "")).to_lower()}, spell_crit or spell_auto)
 			await _gift({"kind": "spell", "name": str(sp.name), "type": str(U.orv(sp.computed.damage.get("type"), "")).to_lower()}, spell_crit or spell_auto, true, rr)
+			_drain(sp, int(r[1]), rr)
 			lines.append_array(rr.lines)
 			spell_rolls.append_array(_said_rolls(rr.lines))
 			dmg_total = int(dmg_total) + int(rr.add)
@@ -7483,13 +7560,17 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	var sc_conds := []
 	if sc_on:
 		sc_conds = (sc.get("cond", []) as Array).duplicate()
+		if sc.get("fails") is Array:  # Bestow Curse: which one, in words on the DM's card
+			var fp := await _ask_type(str(sp.name), sc.fails, "", {}, "which curse?", "Your pick: it has that curse if it fails the save.")
+			if fp != "":
+				sc["fail"] = fp
 		if sc.get("choose") is Array:
 			var pk := await _ask_type(str(sp.name), sc.choose, "", {}, "which?", "Your pick: it has that condition if it fails the save.")
 			sc_conds = [pk] if pk != "" else []
 		var sc_hid := _sightless()
 		var sc_names: Array = (_save_cond_to(place) + sc_more).filter(func(tk): return not sc_hid.call(tk)).map(func(tk): return str(tk.get("name", "")))
 		if sc_conds.size() and sc_names.size():
-			lines.append(["%s: on a failed %s save, %s (the DM's card rolls it)" % [", ".join(sc_names), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
+			lines.append(["%s: on a failed %s save, %s (the DM's card rolls it)" % [", ".join(sc_names), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()] if not (sc.get("at_turn", false) and _fight_id() != "") else "%s: a %s save as its turn starts there, or %s (the DM's card rolls it then)" % [", ".join(sc_names), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
 		elif sc_conds.size():
 			lines.append(["On a failed %s save: %s" % [str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
 		elif str(sc.get("fail", "")) != "":  # no condition of the rules: in words (2024 Phantasmal Force)
@@ -7503,6 +7584,11 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var sc_w := " and ".join(sc.get("cond", [])).to_lower() if not (sc.get("cond", []) as Array).is_empty() else str(sc.get("fail", ""))
 		lines.append([("If it hits, also: %s" % sc_w) if sp.get("attack") != null else ("On a failed %s save, also: %s" % [str(sp.save).to_upper(), sc_w]), t.text2])
 	var sc_send: bool = sc_conds.size() > 0 or (sc_on and str(sc.get("fail", "")) != "")
+	if lit == "me" and _table() != null:
+		_table().light_my_token("daylight")
+		lines.append(["Its light is on your token on the map; your Light button puts it out.", t.success])
+	if str(sp.name) in ["Counterspell", "Dispel Magic"]:
+		lines.append_array(_stops_words(sp, foe, maxi(got, int(sp.level))))
 	if lines.is_empty():
 		lines.append(["Cast." if int(sp.level) == 0 else "Slot spent.", t.text])
 	if spoke:
@@ -7572,7 +7658,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				how["miss_half"] = true  # the DM's card: half of it on "It misses"
 				if spell_nat1:
 					how["nat1"] = true
-			for tk in [{}] + leap_to:  # Chain Lightning: the same roll for each, each with a save of its own
+			for tk in [{}] + leap_to:  # Chain Lightning, Wind Wall: the same roll for each, each with a save of its own
 				_send_attack(str(sp.name), int(hit_total) if hit_total != null else null, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how.merged({"aim": tk}))
 	if pool_n > 0 and place.has("origin"):
 		_send_area(sp, place, 0, "", _sc_how(sp, sc, sc.cond).merged({"save_only": true, "pool": pool_n, "unmoved": sc.get("unmoved", []), "rolls": pool_rolls}))
@@ -7584,6 +7670,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			_send_attack(str(sp.name), null, false, 0, "", true, sc_x.merged({"aim": tk}))  # a row each on the DM's card
 	if sec.get("now", false) and burst_table:  # Ice Knife's burst: who's within 5 ft of it, asked now
 		await roll_later(_spell_again(i, sp))
+	if str(sp.name) in ["Counterspell", "Dispel Magic"]:
+		await _stops(sp, foe, maxi(got, int(sp.level)))
 	# A weapon it summons (Spiritual Weapon): on the map beside its target, then sent each turn.
 	if SrdSpells.SUMMONS.has(SrdSpells.called(str(sp.name))):
 		i = _spell_again(i, sp)
@@ -7630,6 +7718,105 @@ func _true_strike(sp: Dictionary, quick: bool, rd: bool, pts: Dictionary) -> voi
 		if net.is_my_turn():
 			net.spell_cast(info)
 	await rail_attack(a, "", false, "True Strike")
+
+# ---------- Counterspell and Dispel Magic ----------
+# Both years' Dispel Magic, and 2014's Counterspell: a spell of the slot's level or lower ends (fails) outright; a
+# higher one on an ability check with your spellcasting ability, DC 10 + its level. 2024's Counterspell: its caster's CON
+# save instead. The app knows the buffs on the players' sheets and the conditions held by a player's spell; of any other
+# spell the DM knows the level, so it's asked.
+func _stops_words(sp: Dictionary, foe: Dictionary, lv: int) -> Array:
+	var who := str(foe.get("name", ""))
+	if str(sp.name) == "Counterspell" and _rules() == "2024":
+		return [["%s a CON save, DC %d: on a failure the spell is wasted, with the action it took; its slot isn't.%s" % [(who + " makes") if who != "" else "Its caster makes", int(U.orv(sp.computed.get("dc"), 0)),
+			" The DM's card rolls it." if str(foe.get("id", "")) != "" else ""], t.text2]]
+	return [["%s of level %d or lower %s. A higher one: your check, DC 10 + its level." % ["Its spell" if str(sp.name) == "Counterspell" else "Each spell on it", lv, "fails" if str(sp.name) == "Counterspell" else "ends"], t.text2]]
+
+func _stops(sp: Dictionary, foe: Dictionary, lv: int) -> void:
+	var net = _table()
+	var on := str(foe.get("name", ""))
+	if str(sp.name) == "Counterspell":
+		if _rules() != "2024":
+			await _spell_level(sp, on, lv)
+		elif str(foe.get("id", "")) != "":
+			_send_attack(str(sp.name), null, false, 0, "", true, {"aim": foe, "save_ab": "con", "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": false, "cond": [], "fail": "its spell is wasted",
+				"cond_note": "The action, bonus action or reaction it took is gone too; a spell slot isn't spent."})
+		return
+	match str(foe.get("kind", "")):
+		"me":
+			var d := ItemPlay.dispel(ch, lv)
+			if d.ended.size():
+				_changed()
+				_toast(str(sp.name), [["Ended on you: %s" % ", ".join(d.ended), t.success]], "")
+			for x in d.left:
+				if await _stop_check(str(sp.name), str(x.name), int(x.level), str(sp.computed.get("ability", "int"))):
+					ItemPlay.dispel(ch, lv, [str(x.key)])
+					_changed()
+			if d.ended.size() or d.left.size():
+				return
+		"player":
+			if net != null and net.role != "" and not foe.get("away", false):
+				net.send_dispel(str(foe.id), {"lv": lv, "ab": str(sp.computed.get("ability", "int")), "ask": true})
+				return
+		"token":
+			if net != null and net.role != "":
+				net.send_dispel_token(str(foe.id), {"lv": lv})
+	await _spell_level(sp, on, lv)
+
+# The level only the DM knows, then the check: closed, or nothing above the slot's level, no roll.
+func _spell_level(sp: Dictionary, on: String, lv: int) -> void:
+	var words := {"low": "Level %d or lower" % lv}
+	for k in range(lv + 1, 10):
+		words[str(k)] = "Level %d · DC %d" % [k, 10 + k]
+	var said := await _ask_type(str(sp.name), words.keys(), "", words, "what level is the spell?", "Ask the DM. Up to level %d it %s; above, a tap rolls your check." % [lv, "fails" if str(sp.name) == "Counterspell" else "ends"]) if lv < 9 else "low"
+	if said == "":
+		return
+	if said == "low":
+		var net = _table()
+		if net != null and net.role != "":
+			net.log_put({"k": "fight", "text": "%s's %s%s: a spell of level %d or lower %s." % [net.char_name(ch), sp.name, (" on " + on) if on != "" else "", lv, "fails" if str(sp.name) == "Counterspell" else "ends"], "at": Time.get_unix_time_from_system()})
+		return
+	await _stop_check(str(sp.name), on, int(said), str(sp.computed.get("ability", "int")))
+
+# The check itself, said to the table: whether the spell of that level is stopped. on: that spell, or whose it is.
+func _stop_check(what: String, on: String, level: int, ab: String) -> bool:
+	var dc := 10 + level
+	var r: Array = await _d20("check", ab, int(U.dg(s.checks, ab).get("total", 0)), "%s%s: DC %d" % [what, (" on " + on) if on != "" else "", dc], "", {"dc": dc})
+	if r.is_empty():
+		return false
+	var won := int(r[1]) >= dc
+	var end := ("the spell fails" if what == "Counterspell" else "the spell ends") if won else "the spell goes on"
+	_toast(what, r[3] + [[r[0], t.text], ["DC %d: %s." % [dc, end], t.success if won else t.danger]], [[str(r[1]), t.success if won else t.danger]])
+	var net = _table()
+	if net != null and net.role != "":
+		net.log_put({"k": "fight", "text": "%s's %s%s: %d against DC %d, %s." % [net.char_name(ch), what, (" on " + on) if on != "" else "", int(r[1]), dc, end], "at": Time.get_unix_time_from_system()})
+	return won
+
+# Blink, as your turn ends (core/table_net.gd _blink_turn): a d20, gone on 11 or higher; 2024 a d6, on 4 to 6.
+func blink_roll() -> void:
+	var y24 := _rules() == "2024"
+	var r: Array = await _roll_text_real("1d6" if y24 else "1d20", "Blink")
+	var on := ItemPlay.records(ch).filter(func(x): return str(x.get("name", "")) == "Blink")
+	if r.is_empty() or on.is_empty():
+		return
+	var gone := int(r[1]) >= (4 if y24 else 11)
+	on[0]["gone"] = gone
+	_changed()
+	_toast("Blink", [["In the Ethereal Plane until your next turn starts." if gone else "You stay where you are.", t.success if gone else t.text]], [[str(r[1]), t.success if gone else t.text]])
+	var net = _table()
+	if net != null and net.role != "":
+		net.log_put({"k": "fight", "text": "%s's Blink: %d, %s." % [net.char_name(ch), int(r[1]), "in the Ethereal Plane until their next turn starts" if gone else "still here"], "at": Time.get_unix_time_from_system()})
+
+# A player's device answers a Dispel Magic (core/table_net.gd _dispel_in): those above the slot's level, a check each;
+# none it knows of (an enemy's Hold Person): the DM says the level.
+func dispel_left(dev: String, d: Dictionary) -> void:
+	if d.get("none", false) == true:
+		await _spell_level({"name": "Dispel Magic", "computed": {"ability": str(d.get("ab", "int"))}}, str(d.get("name", "")).left(40), clampi(int(d.get("lv", 3)), 3, 9))
+	var won := []
+	for x in d.get("left", []):
+		if x is Dictionary and await _stop_check("Dispel Magic", str(x.get("name", "")), clampi(int(x.get("level", 0)), 0, 9), str(d.get("ab", "int"))):
+			won.append(str(x.get("key", "")))
+	if won.size() and _table() != null:
+		_table().send_dispel(dev, {"lv": 0, "keys": won})
 
 # Prismatic Spray (SRD 5.1 and 5.2; Duet, 2026-12-23: one ray for everyone, 2014, or nothing sent, 2024):
 # a d8 for each creature in the cone picks its ray, an 8 two of them (8s rolled again); a colour's damage is
@@ -7711,7 +7898,8 @@ func _spell_saves(sp: Dictionary) -> bool:
 	var nm := str(sp.get("name", ""))
 	# Nor 2024 Ensnaring Strike's, Phantasmal Force's or Geas's, whose save was the cast's own.
 	# Web's fire asks for none (both years: "to any creature that starts its turn in the fire").
-	if nm in ["Heat Metal", "Geas", "Web"] or (nm in ["Searing Smite", "Ensnaring Strike", "Phantasmal Force"] and _rules() == "2024"):
+	# Bestow Curse's extra 1d8 is the curse's: its save was the cast's (both years).
+	if nm in ["Heat Metal", "Geas", "Web", "Bestow Curse"] or (nm in ["Searing Smite", "Ensnaring Strike", "Phantasmal Force"] and _rules() == "2024"):
 		return false
 	return sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))
 
@@ -8086,6 +8274,7 @@ func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
 	var r: Array = await _roll_text_real(crit_dice(dx) if crit or auto else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if crit or auto else ""], true)
 	var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto)  # Hex
 	await _gift({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto, true, rr)
+	_drain(sp, int(r[1]), rr)
 	var dmg := int(r[1]) + int(rr.add)
 	_toast(head, h[3] + [[h[0], hit_col()], ["Damage: %s %s%s" % [r[0], typ, "  critical!" if crit else ""], dmg_col()]] + rr.lines,
 		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dmg), dmg_col()]])

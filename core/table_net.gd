@@ -1332,10 +1332,73 @@ func _attack_ui(r: Dictionary) -> void:
 	await _fx_wait(r)
 	if not is_inside_tree():
 		return
+	# Web, Stinking Cloud, Sleet Storm: a creature saves as its turn starts there, as a player does (_hit_in).
+	if r.get("at_turn", false) == true and in_fight() and not Fight.entry(fight, str(r.get("to_id", ""))).is_empty():
+		_zone_add(r)
+		return
 	attack_came.emit(r)
 	if is_inside_tree():
 		var t: Dictionary = load("res://ui/themes.gd").get_theme(str(ch.get("display", {}).get("theme", "obsidian")) if ch.get("display") is Dictionary else "obsidian")
 		load("res://ui/hit_card.gd").player_attack(get_tree(), t, r, self)
+
+# ---------- "each creature that starts its turn there" (data/in_app.json at_turn) ----------
+# On the DM's device: the saves of an area that stays, asked as each creature's turn starts in it, turn after turn,
+# while its caster holds the spell (their fight entry's conc). Placed on the map, whoever stands in it then counts;
+# else the one it was aimed at, once. Kept while the app runs.
+var _zones := []  # [{dev, spell, line (the area's in History), area ({}: none), of: {token's id: its message}, conc, held}]
+
+func _zone_add(r: Dictionary) -> void:
+	r.erase("at_turn")
+	r.erase("fx_wait")
+	var dev := str(r.get("dev", ""))
+	var spell := str(r.get("attack", ""))
+	var e := {}
+	for x in combat_log:
+		if x is Dictionary and str(x.get("k", "")) == "area" and str(x.get("name", "")) == spell and str(x.get("dev", "")) == dev:
+			e = x
+	_zones = _zones.filter(func(z): return z.dev != dev or z.spell != spell or z.line == str(e.get("id", "")))  # cast again: the new one
+	var at := _zones.filter(func(z): return z.dev == dev and z.spell == spell)
+	if at.is_empty():
+		var a := {}
+		if not e.is_empty():
+			var Area = load("res://core/area.gd")
+			a = Area.walled(Area.from_entry(e), Walls.of(host_rec()), grid_feet(), null, false, Area.goes_round(load("res://core/srd_spells.gd").find(spell, str(r.get("ed", "2014")))))
+		at = [{"dev": dev, "spell": spell, "line": str(e.get("id", "")), "area": a, "of": {}, "conc": r.get("conc", false) == true, "held": _conc_of(dev) == spell.left(40)}]
+		_zones.append(at[0])
+	at[0].of[str(r.get("to_id", ""))] = r
+	say("save", "%s: %s saves as its turn starts, if it's still in it." % [spell, ", ".join(at[0].of.values().map(func(x): return str(x.get("to", ""))))], 6.0)
+
+func _conc_of(dev: String) -> String:
+	for x in fight.get("list", []):
+		if str(x.get("dev", "")) == dev:
+			return str(x.get("conc", ""))
+	return ""
+
+# A creature's turn starts: its save against each that lies where it stands.
+func _zones_turn(id: String) -> void:
+	for z in _zones.duplicate():
+		var now := _conc_of(z.dev)
+		if now == str(z.spell).left(40):
+			z.held = true
+		elif z.held or (z.conc and now != ""):
+			_zones.erase(z)  # their concentration ended
+			continue
+		var tk := table_token(id)
+		var r: Dictionary = z.of.get(id, {})
+		if (z.area as Dictionary).is_empty():
+			z.of.erase(id)
+		elif not tk.is_empty() and load("res://core/area.gd").in_area([tk], z.area, grid_feet(), func(x): return Monsters.squares(Monsters.token_size(x))).is_empty():
+			continue
+		elif r.is_empty():  # come in since
+			r = (z.of.values()[0] as Dictionary).merged({"to_id": id, "to": str(tk.get("name", ""))}, true)
+			r.erase("seen")
+			r["unseen"] = tk.get("hide", false) == true
+		if r.is_empty() or tk.is_empty() or (tk.has("hp") and int(tk.hp) <= 0):
+			continue
+		var on: Array = Fight.entry(fight, id).get("conds", []).map(func(c): return str(c.n))
+		if r.get("cond") is Array and r.cond.size() and r.cond.all(func(c): return c in on):
+			continue  # caught in it already (Web)
+		_attack_ui(r.merged({"id": new_id()}, true))
 
 # The DM: a token on the table's map loses n hit points (n < 0 gives them back), whatever screen is
 # open (the review, 2026-12-07: a player's damage was lost when the DM's map wasn't showing). The
@@ -1985,6 +2048,48 @@ func _buff_tok_in(b: Dictionary, from: String) -> void:
 	if load("res://core/in_app.gd").buff_of(spell, "2014").get("heal_max", false):
 		fight_op({"op": "cond", "id": str(b.get("tok", "")), "n": spell, "on": true, "left": clampi(int(b.get("left", 10)), 1, 100), "by": from, "spell": spell})
 
+# Dispel Magic on another player: their own device ends what the slot's level ends (d.lv), and answers with the higher
+# ones, for the caster's checks; then those it made (d.keys). On a creature: the DM's device takes off the conditions a
+# player's spell of that level holds on it, and tells the DM the rest. An older app hears nothing: the DM's word.
+func send_dispel(dev: String, d: Dictionary) -> void:
+	_route(dev, {"t": "dispel", "d": d.merged({"by": char_name(ch).substr(0, 40)})})
+
+func send_dispel_token(tok_id: String, d: Dictionary) -> void:
+	d = d.merged({"tok": tok_id, "by": char_name(ch).substr(0, 40)})
+	if dm_device() == my_id():
+		_dispel_tok_in(d)
+	elif dm_device() != "":
+		_route(dm_device(), {"t": "dispel_tok", "d": d})
+
+func _dispel_in(d: Dictionary, from: String) -> void:
+	if ch.is_empty() or is_dm_profile(ch):
+		return
+	var IP = load("res://core/item_play.gd")
+	var got: Dictionary = IP.dispel(ch, clampi(int(d.get("lv", 0)), 0, 9), d.keys if d.get("keys") is Array else [])
+	if got.ended.size():
+		_saved()
+		if is_inside_tree():
+			_tell_sheets(0)
+		log_put({"k": "fight", "text": "%s's Dispel Magic on %s: %s ended." % [str(d.get("by", "")).left(40), char_name(ch), _and(got.ended)], "at": Time.get_unix_time_from_system()})
+		say("buff", "%s's Dispel Magic: %s ended." % [str(d.get("by", "")).left(40), _and(got.ended)], 8.0)
+	if d.get("ask", false) == true:
+		_route(from, {"t": "dispel_left", "d": {"left": got.left, "none": got.ended.is_empty() and got.left.is_empty(), "name": char_name(ch).substr(0, 40), "ab": str(d.get("ab", "int")).left(3), "lv": int(d.get("lv", 0))}})
+
+func _dispel_tok_in(d: Dictionary) -> void:
+	var lv := clampi(int(d.get("lv", 0)), 0, 9)
+	var id := str(d.get("tok", ""))
+	var e: Dictionary = Fight.entry(fight, id) if in_fight() else {}
+	var ended := []
+	for c in (e.get("conds", []) as Array).duplicate():
+		for h in Fight.holds_of(e, str(c.n)):
+			var spell := str(U.dg(h, "by").get("spell", ""))
+			var own: Dictionary = load("res://core/srd_spells.gd").find(spell, "2024") if spell != "" else {}
+			if not own.is_empty() and int(own.level) <= lv and Fight.holds_of(e, str(c.n)).size() == 1:
+				fight_op({"op": "cond", "id": id, "n": str(c.n), "on": false})
+				if not spell in ended:
+					ended.append(spell)
+	say("buff", "%s's Dispel Magic on %s: %s any spell of level %d or lower on it ends. A higher one: their check." % [str(d.get("by", "")).left(40), str(table_token(id).get("name", "it")), (_and(ended) + " ended;") if ended.size() else "", lv], 10.0)
+
 # A player caught in my concentration spell's area (Entangle; ui/sheet.gd _send_area): their failed save may
 # have put its condition on them, so their device hears when it ends (buff_end), as a friend's with my Haste does.
 func hold_on(to_dev: String, spell: String) -> void:
@@ -2394,7 +2499,7 @@ func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 	var out := {"t": "relayed", "from": from, "m": m}
 	# Hits, heals, the DM's Undo of a hit, a fight's conditions and Help wait too (the review,
 	# 2026-12-17: a phone asleep past 15 s never got the goblin's 7, though the DM's card said Sent).
-	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "help_end", "help_done", "help_got", "buff", "buff_end", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer", "found"]
+	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "help_end", "help_done", "help_got", "buff", "buff_end", "dispel", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer", "found"]
 	for id in peers:
 		if peers[id].state == "in" and str(peers[id].device) == to:
 			if waits and peers[id].get("away", false):
@@ -2506,6 +2611,18 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			# The DM: a player's Beacon of Hope on a creature (send_buff_token).
 			if is_dm() and m.get("b") is Dictionary:
 				_buff_tok_in(m.b, from)
+		"dispel":
+			if m.get("d") is Dictionary:
+				_dispel_in(m.d, from)
+		"dispel_left":
+			if m.get("d") is Dictionary and is_inside_tree():
+				for sh in get_tree().get_nodes_in_group("cc_sheets"):
+					if is_same(sh.ch, ch) and not sh.area:
+						sh.dispel_left(from, m.d)
+						break
+		"dispel_tok":
+			if is_dm() and m.get("d") is Dictionary:
+				_dispel_tok_in(m.d)
 		"heal_tok":
 			# The DM: a player healed a creature on the map (send_heal_token).
 			if is_dm() and m.get("g") is Dictionary:
@@ -6687,10 +6804,13 @@ func _buzz_turn() -> void:
 	_rage_turns()
 	_leth_turns()
 	_grow_turns()
+	_spirit_turns()
 	_clock_tick()  # this player's turn: a minute that's up ends as it starts
 	var me := my_entry()
 	if not in_fight() and _turn_saves.size():
 		_turn_saves = []  # the fight ended before their turn came
+	if not in_fight() and _zones.size():
+		_zones = []
 	if not in_fight() or is_dm() or me.is_empty() or int(fight.get("round", 0)) <= 0 or _turn_key() == _buzzed:
 		return
 	if is_my_turn():
@@ -6811,7 +6931,10 @@ func _grow_turns() -> void:
 		return  # another fight runs now: yours waits, your turn with it
 	var Sp = load("res://core/srd_spells.gd")
 	# (Back to an earlier turn, the DM's Undo of a Next: this one hasn't ended.)
-	var changed: bool = wf == "here" and _turn_past(_grow_key) and Sp.grow_turn(ch, _grow_key, true)
+	var over: bool = wf == "here" and _turn_past(_grow_key)
+	var changed: bool = over and Sp.grow_turn(ch, _grow_key, true)
+	if over or mine != "":
+		_blink_turn(over)
 	_grow_key = mine
 	if mine != "" and Sp.grow_turn(ch, mine, false):
 		changed = true  # the DM's Undo of a Next: the same turn again
@@ -6819,6 +6942,59 @@ func _grow_turns() -> void:
 		_saved()
 		if is_inside_tree():
 			_tell_sheets(0)
+
+# Blink: a roll as each of the caster's turns ends (ui/sheet.gd blink_roll), and back as the next one starts.
+func _blink_turn(over: bool) -> void:
+	var on: Array = load("res://core/item_play.gd").records(ch).filter(func(r): return str(r.get("name", "")) == "Blink")
+	if on.is_empty() or not is_inside_tree():
+		return
+	if over:
+		for sh in get_tree().get_nodes_in_group("cc_sheets"):
+			if is_same(sh.ch, ch) and not sh.area:
+				sh.blink_roll()
+				break
+	elif on[0].get("gone", false) == true:
+		on[0].erase("gone")
+		_saved()
+		log_put({"k": "fight", "text": "%s is back from the Ethereal Plane, within 10 ft of where they were." % char_name(ch), "at": Time.get_unix_time_from_system()})
+		say("buff", "Blink: you're back, in a free space you pick within 10 ft of where you were.", 6.0)
+
+# Spirit Guardians, on its caster's device: a creature starts its turn in it (2014), or ends it there (2024): a word to
+# roll its damage. One that walks in is the player's to see.
+var _spirit_key := ""
+
+func _spirit_turns() -> void:
+	var now := _turn_key()
+	var was := _spirit_key
+	if now == was:
+		return
+	_spirit_key = now
+	if now == "" or not (ch is Dictionary) or ch.is_empty() or is_dm_profile(ch) or not is_inside_tree():
+		return
+	var y24 := Edition.is_2024(ch)
+	if y24 and (was == "" or _turn_fight(was) != "here" or not _turn_past(was)):
+		return
+	var tk := table_token((was if y24 else now).get_slice("/", 2))
+	var Pick = load("res://ui/target_pick.gd")
+	if tk.is_empty() or not Pick._monster(tk) or (tk.has("hp") and int(tk.hp) <= 0) or not my_id() in spirits_on(tk):
+		return
+	var hides: Callable = Pick.hides_of({"map": null, "net": self})
+	if hides.is_valid() and hides.call(str(tk.id)):
+		return
+	say("buff", "%s %s its turn in your Spirit Guardians: roll its damage." % [str(tk.get("name", "It")), "ends" if y24 else "starts"], 8.0)
+
+# The players whose Spirit Guardians a creature stands in (their devices): its speed is halved there.
+func spirits_on(tk: Dictionary) -> Array:
+	var Pick = load("res://ui/target_pick.gd")
+	var out := []
+	for x in table_tokens():
+		if not (x is Dictionary) or (str(x.get("owner", "")) == "" and not x.get("me", false)):
+			continue
+		var dev := my_id() if x.get("me", false) else str(x.owner)
+		for a in auras_of(dev):
+			if a is Dictionary and str(a.get("name", "")) == "Spirit Guardians" and Pick.gap(x, tk) * grid_feet() <= int(a.get("feet", 15)):
+				out.append(dev)
+	return out
 
 func _leth_turns() -> void:
 	if not (ch is Dictionary) or ch.is_empty() or is_dm_profile(ch):
@@ -6897,6 +7073,8 @@ func _dm_turn_told() -> void:
 		_sound("turn")
 	_last_key = key
 	_last_dev = dev
+	if dev == "" and _zones.size():
+		_zones_turn(str(cur.get("id", "")))
 
 static func get_net(tree: SceneTree) -> Node:
 	var n = tree.root.get_node_or_null("TableNet")
