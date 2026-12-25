@@ -10,7 +10,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 const Walls := preload("res://core/walls.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const SLOTS := [{"level": 1, "max": 9, "used": 0}, {"level": 2, "max": 9, "used": 0}, {"level": 3, "max": 9, "used": 0}, {"level": 4, "max": 9, "used": 0}, {"level": 5, "max": 9, "used": 0}]
-const ALL_OF_THEM := 116
+const ALL_OF_THEM := 118
 
 var net
 var Sub := GDScript.new()
@@ -28,6 +28,7 @@ func _run() -> void:
 		+ "func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> String:\n\taims.append([what, reach_ft])\n\treturn \" → Goblin\"\n" \
 		+ "func _toast(a, b, c = null, d = 4.0, e = null) -> void:\n\tsaid += str(a) + str(b)\n" \
 		+ "func _ask_type(what: String, list: Array, last: String, words := {}, q := \"which type?\", note := \"\") -> String:\n\tasked.append([what, list, q])\n\treturn str(answers.get(what, \"\"))\n" \
+		+ "var blinks := 0\nfunc _roll_text_real(dice: String, title := \"\", a = false) -> Array:\n\treturn await super(dice, title, a) if blinks == 0 else [\"d\", blinks]\n" \
 		+ "var dcs := []\nvar total := 1\n" \
 		+ "func _d20(kind: String, ab: String, bonus: int, title := \"\", extra := \"\", more := {}) -> Array:\n\tif not more.has(\"dc\"):\n\t\treturn await super(kind, ab, bonus, title, extra, more)\n\tdcs.append([kind, ab, bonus, more.dc])\n\treturn [\"d20\", total, false, []]\n"
 	ok("the sheet stand-in reads", Sub.reload() == OK)
@@ -239,6 +240,7 @@ func _turns() -> void:
 	net.fight.round = 5
 	await turn_of("eri")
 	await turn_of("g2")
+	Fight.entry(net.fight, "g2").conds = []
 	net.fight.round = 6
 	await turn_of("eri")
 	await turn_of("g2")
@@ -412,7 +414,12 @@ func _small() -> void:
 		var line: Array = net.combat_log.filter(func(e): return str(e.get("text", "")).contains("Eri's Blink: "))
 		var n := int(str(line[0].text).get_slice("Blink: ", 1)) if line.size() else 0
 		ok("…it ends: a roll, gone on %s" % ("11 or higher" if y == "2014" else "4 to 6"), line.size() == 1 and str(line[0].text).contains("Ethereal") == (n >= (11 if y == "2014" else 4)) and n >= 1 and n <= (20 if y == "2014" else 6), net.combat_log)
-		ItemPlay.records(c)[0]["gone"] = true
+		var gone := []
+		for k in ([10, 11] if y == "2014" else [3, 4]):
+			sh.blinks = k
+			await sh.blink_roll()
+			gone.append(ItemPlay.records(c)[0].get("gone"))
+		ok("…%s" % ("10 stays, 11 goes" if y == "2014" else "3 stays, 4 goes"), gone == [false, true], gone)
 		net.fight.round += 1
 		net.fight.cur = "eri"
 		net._buzz_turn()
@@ -430,7 +437,7 @@ func _small() -> void:
 			net.alert = {}
 			net._buzz_turn()
 			said.append(str(net.alert.get("text", "")))
-		ok("%s Spirit Guardians: a creature that %s its turn within 15 ft, and no other" % [y, "starts" if y == "2014" else "ends"], said.filter(func(x): return x.contains("Spirit Guardians")) == ["Goblin %s its turn in your Spirit Guardians: roll its damage." % ("starts" if y == "2014" else "ends")], said)
+		ok("%s Spirit Guardians: a creature that %s its turn within 15 ft, and no other" % [y, "starts" if y == "2014" else "ends"], said.map(func(x): return x.contains("Spirit Guardians")) == [y == "2014", y == "2024", false, false] and str(said).contains("Goblin %s its turn in your Spirit Guardians: roll its damage." % ("starts" if y == "2014" else "ends")), said)
 		await bye(sh)
 	# On the DM's map: half its speed.
 	at_dm([{"id": "g1", "name": "Goblin", "art": "goblin", "speed": "30 ft.", "hp": 30, "c": 5, "r": 10}, {"id": "g2", "name": "Grik", "art": "goblin", "hp": 30, "c": 6, "r": 10}, {"id": "eri", "name": "Eri", "owner": "dev1", "c": 2, "r": 10}])
