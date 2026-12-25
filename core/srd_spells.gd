@@ -358,6 +358,17 @@ const LAYERS := {"Prismatic Wall": ["fire", "acid", "lightning", "poison", "cold
 # Prismatic Wall's for being near it, Symbol's INT for its Insanity. Put on by core/engine.gd.
 const SAVES := {"Earthquake": "dex", "Prismatic Wall": "dex", "Symbol": "con"}
 
+# A save DC the spell says itself (both years: "make a DC 15 Intelligence saving throw", the caster's own save).
+const DCS := {"Contact Other Plane": 15}
+
+# No attack roll at the cast, whatever the sheet's own copy says: 2014's Dispel Evil and Good has one in Dismissal,
+# a later action.
+const NO_ATTACK := ["Dispel Evil and Good"]
+
+# Later damage with an attack roll in place of a save, by the rules year (ui/sheet.gd roll_later): 2014's Faithful
+# Hound, "The hound's attack bonus is equal to your spellcasting ability modifier + your proficiency bonus".
+const BITES := {"Faithful Hound": "2014"}
+
 # A save made halves its damage: "half as much", as the spell's words have it (2024's Prismatic Wall and
 # Spray: "Half as much damage").
 # Vitriolic Sphere: "half the initial damage"; Control Water's whirlpool: "takes half damage". Not Storm of
@@ -391,6 +402,9 @@ const SECOND := {
 	"Tsunami": {"2024": {"half": false, "say": "as the wall moves on each of your turns, 1d10 less each time", "turns": {
 		2: {"dice": "5d10"}, 3: {"dice": "4d10"}, 4: {"dice": "3d10"}, 5: {"dice": "2d10"}, 6: {"dice": "1d10"}}}},
 	"Vitriolic Sphere": {"2024": {"dice": "5d4", "save": "", "once": true, "say": "at the end of its next turn, for each that failed the save"}},
+	# Its one save is as it appears; after that "deals 5d8 fire damage to each creature that ends its turn within 10 feet
+	# of that side or inside the wall" (both years; the read of 2026-12-25: it asked a save for half each time).
+	"Wall of Fire": {"both": {"save": "", "say": "to one that ends its turn in the wall or within 10 ft of the side you picked, or enters the wall"}},
 	"Wall of Ice": {"both": {"dice": "5d6", "up": "1d6", "save": "con", "say": "when a creature goes through the cold air a broken piece leaves"}},
 	"Wall of Thorns": {"both": {"dice": "7d8", "type": "slashing", "up": "1d8", "say": "when a creature enters the wall or ends its turn there"}},
 	"Weird": {"2024": {"dice": "5d10", "half": false, "say": "when it fails its save at the end of its turn", "then": "a save made ends the spell for it"}},

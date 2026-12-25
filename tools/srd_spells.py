@@ -364,6 +364,25 @@ FIXES = {
                        "<p>One side of the wall, selected by you when you cast this spell, deals 5d8 fire damage to each creature that ends its turn within 10 feet of that side or inside the wall. A creature takes the same damage when it enters the wall for the first time on a turn or ends its turn there. The other side of the wall deals no damage.</p>"
                        "<p><strong>At Higher Levels.</strong> When you cast this spell using a spell slot of 5th level or higher, the damage increases by 1d8 for each slot level above 4th.</p>",
     },
+    # Levels 4 and 5, read beside both books (2026-12-25).
+    ("2024", "guardian of faith"): {                     # SRD 5.2 p. 137: "taking 20 Radiant damage on a failed save or half as much damage" (Open5e has none)
+        "damage": {"dice": "20", "type": "radiant", "scaling": None, "steps": []},
+    },
+    ("2014", "phantasmal killer"): {"words": [("At the start of each of the target's turns", "At the end of each of the target's turns")]},  # SRD 5.1 p. 167
+    ("2014", "weird"): {"words": [("At the start of each of the frightened creature's turns", "At the end of each of the frightened creature's turns")]},  # SRD 5.1 p. 192
+    ("2014", "polymorph"): {"words": [("A shapechanger automatically succeeds on this saving throw.", "The spell has no effect on a shapechanger or a creature with 0 hit points.")]},  # SRD 5.1 p. 169
+    ("2014", "fabricate"): {"aoeValue": 10},             # SRD 5.1 p. 141: "contained within a 10-foot cube" (5 is for metal and stone)
+    ("2014", "fire shield"): {                           # SRD 5.1's own words, p. 144 (Open5e's were a rewording: "depending on the model")
+        "description": "<p>Thin and wispy flames wreathe your body for the duration, shedding bright light in a 10-foot radius and dim light for an additional 10 feet. You can end the spell early by using an action to dismiss it.</p>"
+                       "<p>The flames provide you with a warm shield or a chill shield, as you choose. The warm shield grants you resistance to cold damage, and the chill shield grants you resistance to fire damage.</p>"
+                       "<p>In addition, whenever a creature within 5 feet of you hits you with a melee attack, the shield erupts with flame. The attacker takes 2d8 fire damage from a warm shield, or 2d8 cold damage from a cold shield.</p>",
+    },
+    ("2014", "hold monster"): {                          # SRD 5.1's own words, p. 154 (Open5e's: "At the end of each round", "a level 6 or higher location")
+        "description": "<p>Choose a creature that you can see within range. The target must succeed on a Wisdom saving throw or be paralyzed for the duration. This spell has no effect on undead. At the end of each of its turns, the target can make another Wisdom saving throw. On a success, the spell ends on the target.</p>"
+                       "<p><strong>At Higher Levels.</strong> When you cast this spell using a spell slot of 6th level or higher, you can target one additional creature for each slot level above 5th. The creatures must be within 30 feet of each other when you target them.</p>",
+    },
+    ("2014", "dispel evil and good"): {"attack": None},  # SRD 5.1 p. 136: the melee spell attack is Dismissal's, a later action; the cast has none
+    ("2024", "hallow"): {"words": [("- <strong><em>Silence.</em></strong>", "- <strong><em>Resistance.</em></strong> Creatures of any types you choose have Resistance to one damage type of your choice while in the area.<br>- <strong><em>Silence.</em></strong>")]},  # SRD 5.2 p. 138 (Open5e left it out)
     # The save its damage asks for, not the spell's first one (the review of 2026-12-23): the app's own
     # copy of these is core/srd_spells.gd SAVES, for sheets that keep another.
     ("2014", "earthquake"): {"save": "dex"},             # SRD 5.1: "must make a dexterity saving throw … knocked prone"; CON is only for a concentrating creature's concentration
@@ -412,7 +431,6 @@ DAMAGE_WHEN = {
     # Later turn / area trigger / summoned attack / stored glyph.
     ("2014", "black tentacles"): "later",    # SRD 5.1: 3d6 when a creature enters or starts its turn there (2024 hits on cast)
     ("2014", "cloudkill"): "later",          # SRD 5.1: 5d8 when a creature enters or starts its turn in the cloud
-    ("2024", "cloudkill"): "later",          # SRD 5.2: 5d8 when a creature enters or ends its turn in the cloud
     ("2024", "conjure animals"): "later",    # SRD 5.2: 3d10 when a creature enters/ends its turn within 10 ft of the pack
     ("2024", "conjure elemental"): "later",  # SRD 5.2: 8d8 when a creature enters/ends its turn within 5 ft of the spirit
     ("2024", "dragon's breath"): "later",    # SRD 5.2: 3d6 rolled later by the touched creature as a Magic action
@@ -424,6 +442,7 @@ DAMAGE_WHEN = {
     ("2024", "flaming sphere"): "later",     # SRD 5.2: 2d6 when a creature ends its turn within 5 ft or is rammed
     ("2014", "glyph of warding"): "later",   # SRD 5.1: 5d8 when the stored Explosive Runes glyph triggers
     ("2014", "guardian of faith"): "later",  # SRD 5.1: 20 radiant when a hostile creature moves within 10 ft
+    ("2024", "guardian of faith"): "later",  # SRD 5.2: the same, or starts its turn there
     ("2014", "moonbeam"): "later",           # SRD 5.1: 2d10 when a creature enters or starts its turn in the beam (2024 hits on cast)
     ("2014", "phantasmal killer"): "later",  # SRD 5.1: 4d10 at the end of the target's turns (2024 hits on cast)
     ("2014", "spike growth"): "later",       # SRD 5.1: 2d4 piercing per 5 ft moved through the area
@@ -487,6 +506,7 @@ DAMAGE_WHEN = {
     ("2024", "sunbeam"): "again",            # SRD 5.2: "you can take a Magic action to create a new Line of radiance"
     ("2014", "wall of fire"): "again",       # SRD 5.1: 5d8 "to each creature that ends its turn within 10 feet of that side or inside the wall"
     ("2024", "wall of fire"): "again",       # SRD 5.2: the same, and "when it enters the wall for the first time on a turn"
+    ("2024", "cloudkill"): "again",          # SRD 5.2 p. 116: "Each creature in the Sphere makes a Constitution saving throw"; and "when the Sphere moves into its space and when it enters the Sphere or ends its turn there"
     ("2014", "insect plague"): "again",      # SRD 5.1: "must also make this saving throw when it enters the spell's area for the first time on a turn or ends its turn there"
     ("2024", "insect plague"): "again",      # SRD 5.2: "also makes this save when it enters the spell's area for the first time on a turn or ends its turn there"
     # Again, and not the cast's own damage: core/srd_spells.gd SECOND (found beside Duet's list of 2026-12-23).
@@ -520,6 +540,10 @@ def apply_fixes(rules, key, sp):
                 line = "<p><strong>%s</strong> %s</p>" % ("At Higher Levels." if rules == "2014" else "Using a Higher-Level Spell Slot.", html.escape(v, quote=False))
                 if not sp["description"].endswith(line):
                     sp["description"] += line
+            elif k == "words":  # a sentence of Open5e's that isn't the book's
+                for was, now in v:
+                    if now not in sp["description"]:
+                        sp["description"] = sp["description"].replace(was, now)
             elif k == "first":  # the first paragraph, when Open5e has none
                 line = "<p>%s</p>" % html.escape(v, quote=False)
                 if not sp["description"].startswith(line):

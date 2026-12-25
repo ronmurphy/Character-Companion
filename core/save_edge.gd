@@ -40,7 +40,7 @@ const KINDS := {
 	"Mass Suggestion": {"2014": {"none": ["charm-proof"]}},
 	"Hideous Laughter": {"2014": {"dull": 4}},
 	"Moonbeam": {"2014": {"dis": ["shapechanger"]}},
-	"Polymorph": {"2014": {"ok": ["shapechanger"]}},
+	"Polymorph": {"2014": {"none": ["shapechanger"]}},
 	"Shatter": {"2014": {"dis": ["inorganic"]}, "2024": {"dis": ["construct"]}},
 	"Sleep": {"2024": {"ok": ["tireless", "elf"]}},
 	"Stinking Cloud": {"2014": {"ok": ["poison-proof"]}},

@@ -6451,6 +6451,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		if used_up.size() or held != "" or rlater:
 			_changed()  # saved, then the sheet drawn again: before the message, which it would take away
 		_toast(sp.name + " · ritual", " ".join(rl), "")
+		if SrdSpells.DCS.has(str(sp.name)):
+			await _own_save(sp)
 		return
 	var Bn = load("res://core/bonus.gd")
 	var qpts: Dictionary = Bn.sorcery(ch) if quick else {}
@@ -6846,8 +6848,11 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			ch.spells[i]["castAt"] = maxi(got, int(sp.level))  # its dice when the damage comes (roll_later)
 		if when == "later" and not sp.get("concentration"):
 			SrdSpells.start_later(ch, str(sp.name))  # on the status row: no concentration line to hold it
-		later_dice = ("%s %s" % [_dice_at(sp, maxi(got, int(sp.level))), str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]).strip_edges()
-		lines.append([later_words(sp, later_dice, when), dmg_col() if when == "later" else t.text2])
+		if SrdSpells.DCS.has(str(sp.name)):  # Contact Other Plane: your own save, asked at once (_own_save)
+			lines.append(["Your %s save, DC %d, now." % [str(sp.save).to_upper(), int(sp.computed.dc)], t.text2])
+		else:
+			later_dice = ("%s %s" % [_dice_at(sp, maxi(got, int(sp.level))), str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]).strip_edges()
+			lines.append([later_words(sp, later_dice, when), dmg_col() if when == "later" else t.text2])
 		if SrdSpells.GROWS.has(str(sp.name)):
 			lines.append(["1d6 more at the end of each of your turns, counted in a fight. It goes off when you roll it, or when your concentration ends.", t.text2])
 	elif sp.computed.damage != null and spell_nat1 and not miss_half:
@@ -7120,6 +7125,33 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		i = _spell_again(i, sp)
 		if i >= 0:
 			_summon_start(i, maxi(got, int(sp.level)))
+	if SrdSpells.DCS.has(str(sp.name)):
+		await _own_save(sp)
+
+# Contact Other Plane, both years: the caster's own save, DC 15 whatever theirs is. Failed: 6d6 psychic, and until
+# a long rest 2024's Incapacitated (off with that rest: core/play.gd) or 2014's insanity, which is no condition of
+# the rules and stays in words (the read of 2026-12-25: no save was asked, and the damage "a rare case").
+func _own_save(sp: Dictionary) -> void:
+	var dc := int(sp.computed.dc)
+	var ab := str(sp.save)
+	var r: Array = await _d20("save", ab, int(s.saves[ab].total), "%s: %s save, DC %d" % [sp.name, ab.to_upper(), dc], "", {"dc": dc, "logs": true})
+	if r.is_empty():
+		return
+	await _dice_wait()
+	_check_said("%s: %s save" % [sp.name, ab.to_upper()], r)
+	var made: bool = int(r[1]) >= dc
+	var col: Color = t.success if made else t.danger
+	_toast(str(sp.name), r[3] + [[r[0], t.text], ["DC %d: %s" % [dc, "made. Up to five questions." if made else "failed."], col]], [[str(r[1]), col]])
+	if made:
+		return
+	var y24 := _rules() == "2024"
+	var d: Array = await _roll_text_real(str(sp.computed.damage.dice), "%s damage" % sp.name, true)
+	if y24:
+		Play.set_condition(ch, "Incapacitated", true)
+		Play._state(ch)["otherPlane"] = true
+	_hp_pad_done({"mode": "damage", "n": int(d[1]), "type": "Psychic", "text": str(d[0])})
+	_info_sheet(str(sp.name), t.danger, "Until you finish a long rest, or a Greater Restoration ends it: " + ("you're Incapacitated." if y24
+		else "you're insane. You can't take actions, understand what others say or read, and you speak only in gibberish."), [["OK", t.text, func(): pass]])
 
 # Prismatic Spray (SRD 5.1 and 5.2; Duet, 2026-12-23: one ray for everyone, 2014, or nothing sent, 2024):
 # a d8 for each creature in the cone picks its ray, an 8 two of them (8s rolled again); a colour's damage is
@@ -7416,6 +7448,10 @@ func roll_later(i: int, first := false) -> void:
 	if cost != "" and sp.get("attack") != null:
 		await _again_attack(i, sp, lv, cost)
 		return
+	if str(SrdSpells.BITES.get(SrdSpells.called(str(sp.name)), "")) == _rules():
+		var my := str(sp.computed.get("ability", ""))
+		await _again_attack(i, sp.merged({"computed": sp.computed.merged({"toHit": int(s.profBonus) + (int(s.abilities[my].mod) if s.abilities.has(my) else 0)}, true)}, true), lv, "")
+		return
 	# Delayed Blast Fireball: 1d6 more for each of your turns that ended while it waited, and it's over once
 	# it goes off (core/srd_spells.gd GROWS; Duet, 2026-12-23). Counted in a fight; elsewhere it asks.
 	var grows: bool = SrdSpells.GROWS.has(str(sp.name))
@@ -7541,17 +7577,20 @@ func _again_spent(sp: Dictionary, cost: String) -> void:
 # Vampiric Touch's or Flame Blade's attack again on a later turn (roll_later): who it's at, its own
 # to-hit roll and then the turn's action, as a cantrip's from the rail (a natural 1 misses and sends
 # nothing; a natural 20 doubles its dice). A pad closed spends nothing.
+# cost "": the hound's bite (SrdSpells.BITES), nothing of your turn, and not your own attack: no Hex with it.
 func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
-	var reach := TargetPick.spell_reach(sp)
+	var bite := cost == ""
+	var reach := TargetPick.spell_reach(sp) if not bite else 105  # within 5 ft of the hound, which stays within 100 ft of you
 	if reach <= 0:
 		reach = _melee_reach()  # a touch or a blade in your hand (range Self)
 	var at := await _aim_first(str(sp.name), reach)
 	if at == "-":
 		return
-	var h: Array = await _hit_roll(int(U.orv(sp.computed.toHit, 0)), "%s to hit" % sp.name, _spell_aim(sp))
+	var h: Array = await _hit_roll(int(U.orv(sp.computed.toHit, 0)), "%s to hit" % sp.name, _spell_aim(sp) if not bite else {})
 	if h.is_empty():
 		return
-	_again_spent(sp, cost)
+	if not bite:
+		_again_spent(sp, cost)
 	var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
 	var head := str(sp.name) + at
 	if int(h[2]) == 1:
@@ -7560,12 +7599,14 @@ func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
 		_nat1_said(str(sp.name), h)
 		return
 	var crit := int(h[2]) == 20
-	var auto: bool = not crit and _target_fx(_spell_aim(sp)).get("crit", false) == true  # within 5 ft of a paralyzed one
+	var auto: bool = not crit and not bite and _target_fx(_spell_aim(sp)).get("crit", false) == true  # within 5 ft of a paralyzed one
 	var dx := _dice_at(sp, lv, _once_left(i))
 	_once_used_up(i, sp)
 	var r: Array = await _roll_text_real(crit_dice(dx) if crit or auto else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if crit or auto else ""], true)
-	var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto)  # Hex
-	await _gift({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto, true, rr)
+	var rr := {"lines": [], "add": 0, "parts": []}
+	if not bite:
+		rr = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto)  # Hex
+		await _gift({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto, true, rr)
 	var dmg := int(r[1]) + int(rr.add)
 	_toast(head, h[3] + [[h[0], hit_col()], ["Damage: %s %s%s" % [r[0], typ, "  critical!" if crit else ""], dmg_col()]] + rr.lines,
 		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dmg), dmg_col()]])

@@ -131,7 +131,7 @@ func _kinds() -> void:
 		ok("%s 2014: undead and oozes; 2024 has no such rule" % s, k.call("Zombie", "2014", s, "2014").mode == -1 and k.call("Black Pudding", "2014", s, "2014").mode == -1 and k.call("Zombie", "2014", s, "2024").mode == 0)
 	ok("Moonbeam 2014: a shapechanger, of either year's blocks", k.call("Werewolf, Wolf Form", "2014", "Moonbeam", "2014").mode == -1 and k.call("Doppelganger", "2024", "Moonbeam", "2014").mode == -1
 		and k.call("Wolf", "2014", "Moonbeam", "2014").mode == 0 and k.call("Doppelganger", "2024", "Moonbeam", "2024").mode == 0)
-	ok("Polymorph 2014: a shapechanger succeeds", k.call("Doppelganger", "2014", "Polymorph", "2014", "wis").sure == 1)
+	ok("Polymorph 2014: no effect on a shapechanger", k.call("Doppelganger", "2014", "Polymorph", "2014", "wis").none)
 	ok("Hold Monster: not on undead in 2014, in 2024 it is", k.call("Zombie", "2014", "Hold Monster", "2014", "wis").none and not k.call("Zombie", "2024", "Hold Monster", "2024", "wis").none)
 	ok("Hold Person, Charm Person, Dominate Person: a humanoid", k.call("Ogre", "2014", "Hold Person", "2014", "wis").none and not k.call("Bandit", "2024", "Hold Person", "2024", "wis").none
 		and k.call("Wolf", "2024", "Charm Person", "2024", "wis").none and k.call("Ogre", "2024", "Dominate Person", "2024", "wis").none)

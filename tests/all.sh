@@ -188,6 +188,7 @@ CMD[srd_duet_1224]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/srd_duet_1224_check
 CMD[review5]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/review5_check.gd"
 CMD[srd_second]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/srd_second_check.gd"
 CMD[srd_area]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/srd_area_check.gd"
+CMD[spells_mid]="CC_TABLE_PORTS=-18940 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/spells_mid_check.gd"
 CMD[srd_kinds]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/srd_kinds_check.gd"
 CMD[srd_review2]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/srd_review2_check.gd"
 CMD[srd_damage]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/srd_damage_check.gd"

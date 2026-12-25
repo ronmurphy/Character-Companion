@@ -1195,6 +1195,9 @@ static func long_rest(ch: Dictionary) -> Array:
 	undo_down(ch)  # a long rest: up, and on their feet
 	st["tempHp"] = 0
 	st.erase("shape")  # Wild Shape: back in your own shape
+	if st.has("otherPlane"):  # 2024's Contact Other Plane: Incapacitated "until you finish a Long Rest"
+		st.erase("otherPlane")
+		set_condition(ch, "Incapacitated", false)
 	load("res://core/srd_spells.gd").later_rest(ch)  # Fire Shield: over by now; Geas stays for its days
 	st.erase("summons")  # Spiritual Weapon: gone (its token too: core/table_net.gd _summon_tick)
 	st.erase("smiteFree")  # 2024's Paladin's Smite: its free Divine Smite back

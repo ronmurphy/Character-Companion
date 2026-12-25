@@ -532,7 +532,7 @@
 					"cond": [
 						"Frightened"
 					],
-					"note": "It saves (WIS) at the start of each of its turns: 4d10 psychic on a failure (Damage on the concentration line), the spell ends on a success."
+					"note": "It saves (WIS) at the end of each of its turns: 4d10 psychic on a failure (Damage on the concentration line), the spell ends on a success."
 				},
 				"2024": {
 					"cond": [],
@@ -548,7 +548,7 @@
 					"Frightened"
 				],
 				"2014": {
-					"note": "It saves (WIS) at the start of each of its turns: 4d10 psychic on a failure (Damage on the concentration line), the spell ends for it on a success."
+					"note": "It saves (WIS) at the end of each of its turns: 4d10 psychic on a failure (Damage on the concentration line), the spell ends for it on a success."
 				},
 				"2024": {
 					"pick": true,
@@ -608,7 +608,10 @@
 				"cond": [
 					"Paralyzed"
 				],
-				"note": "Not on undead. It repeats the save at the end of each of its turns."
+				"2014": {
+					"note": "Not on undead. It repeats the save at the end of each of its turns."
+				},
+				"note": "It repeats the save at the end of each of its turns."
 			}
 		],
 		"Hideous Laughter": [
@@ -875,7 +878,12 @@
 				"do": "save_cond",
 				"one": true,
 				"fail": "it becomes the beast the caster names",
-				"note": "A beast of its own challenge rating or lower. The form ends when the spell does, or at 0 hit points."
+				"2014": {
+					"note": "A beast of its own challenge rating or lower, with the beast's hit points. The form ends when the spell does, or at 0 hit points."
+				},
+				"2024": {
+					"note": "A beast of its own challenge rating or lower. It keeps its own hit points and gains the beast's as temporary ones: the form ends when the spell does, or when those are gone."
+				}
 			}
 		],
 		"Resilient Sphere": [
