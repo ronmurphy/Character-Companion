@@ -6713,7 +6713,7 @@ func speed_squares(tk: Dictionary, best := false, walk := false) -> int:
 	if held_by(tk) != "":
 		return 0
 	var ft := speed_feet(str(Monsters.of(tk).get("speed", "30")), best, walk or is_prone(tk))
-	var slow := slowed_ft(tk)
+	var slow := slowed_ft(tk, ft)
 	if slow > 0:
 		return maxi(0, ft - slow) / maxi(1, MP.feet(current()))
 	return maxi(1, ft / maxi(1, MP.feet(current())))
@@ -6851,13 +6851,18 @@ func let_go(d: Dictionary) -> void:
 	_canvas.queue_redraw()
 
 # Feet a player's Slow takes off it now (2024's Weapon Mastery, core/fight.gd mast_put): 10, however
-# many hits, or 0.
-func slowed_ft(tk: Dictionary) -> int:
+# many hits, or 0; Brutal Strike's 15; and half of ft (its best speed without one) for 2024's Stunning Strike
+# it saved against.
+func slowed_ft(tk: Dictionary, ft := -1) -> int:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	if net == null or not net.in_fight():
 		return 0
 	var e := Fight.entry(net.fight, str(tk.get("id", "")))
-	return (load("res://core/mastery.gd").SLOW_FT if Fight.mast_by(e, "Slow").size() else 0) + (load("res://core/mastery.gd").HAMSTRING_FT if Fight.mast_by(e, "Hamstring").size() else 0)
+	var half := 0
+	if Fight.mast_by(e, "Daze").size():
+		var all := ft if ft >= 0 else speed_feet(str(Monsters.of(tk).get("speed", "30")), false, is_prone(tk))
+		half = all - all / 2
+	return half + (load("res://core/mastery.gd").SLOW_FT if Fight.mast_by(e, "Slow").size() else 0) + (load("res://core/mastery.gd").HAMSTRING_FT if Fight.mast_by(e, "Hamstring").size() else 0)
 
 # The better of its walking and flying speed: a flier may fly on its turn (SRD 5.1 and 5.2: "all or part of
 # its movement"), so an adult red dragon ("40 ft., climb 40 ft., fly 80 ft.") has 80, a stirge ("10 ft., fly
@@ -6910,7 +6915,8 @@ func _walked(tk: Dictionary, steps: int, at: Vector2i) -> void:
 # Standing up: half its walking speed, in feet (rounded down, both years) and in the squares it takes off the
 # turn. Up again, a dragon has the rest of its flying speed.
 func stand_feet(tk: Dictionary) -> int:
-	return maxi(0, speed_feet(str(Monsters.of(tk).get("speed", "30")), false, true) - slowed_ft(tk)) / 2
+	var ft := speed_feet(str(Monsters.of(tk).get("speed", "30")), false, true)
+	return maxi(0, ft - slowed_ft(tk, ft)) / 2
 
 func stand_squares(tk: Dictionary) -> int:
 	return ceili(float(stand_feet(tk)) / maxi(1, MP.feet(current())))
@@ -7009,8 +7015,8 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 		if k == me_i or _bench().has(k) or o.has("of") or (o.has("hp") and int(o.hp) <= 0) or _opp_reacted(net, o) or away.has(str(o.get("id", ""))):
 			continue
 		var oc := DmCard._fight_conds(net, str(o.get("id", "")))
-		# (Turned, 2014: "it also can't take reactions"; Incapacitated: none either; 2024's Staggering Blow.)
-		if "Blinded" in oc or oc.any(func(c): return c == "Turned" or c in load("res://core/play.gd").INCAPACITATING) or Fight.mast_by(Fight.entry(net.fight, str(o.get("id", ""))), "Stagger").size():
+		# (Turned, 2014: "it also can't take reactions"; Incapacitated: none either; 2024's Staggering Blow and Open Hand.)
+		if "Blinded" in oc or oc.any(func(c): return c == "Turned" or c in load("res://core/play.gd").INCAPACITATING) or Fight.no_opp(Fight.entry(net.fight, str(o.get("id", "")))):
 			continue
 		if done.has(str(o.get("id", ""))):
 			continue  # let go (or attacked) as it left from this very square: on it goes

@@ -59,6 +59,8 @@ const Gifts := preload("res://core/gifts.gd")
 const ClassPlay := preload("res://core/class_play.gd")
 const Again := preload("res://core/again.gd")
 const SlotsBack := preload("res://core/slots_back.gd")
+const AfterHit := preload("res://core/after_hit.gd")
+const AfterUi := preload("res://ui/after_hit.gd")
 const AgainUi := preload("res://ui/again.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const Clock := preload("res://core/clock.gd")
@@ -2450,7 +2452,7 @@ func _target_fx(a := {}) -> Dictionary:
 	var conds: Array = Fight.entry(net.fight, str(tg.get("id", ""))).get("conds", [])
 	var f := TargetPick.table_toks(get_tree())
 	var gap := TargetPick.gap(f.toks[f.mine], tg) if f.mine >= 0 else 1
-	if opp:  # "right before the creature leaves your reach": its token may have moved on already
+	if opp and a.get("ranged", false) != true:  # "right before the creature leaves your reach": its token may have moved on already (a caught missile thrown back isn't one)
 		gap = clampi(gap, 1, maxi(1, (10 if str(a.get("notes", "")).contains("Reach") else 5) / maxi(1, int(net.grid_feet()))))
 	var r: Dictionary = load("res://core/attack_mode.gd").mode([], conds, gap, false, str(tg.get("name", "the target")))
 	var dis: Array = own + r.dis
@@ -2497,25 +2499,28 @@ func _target_fx(a := {}) -> Dictionary:
 		out["vex"] = vx
 	return out
 
-# 2024's Vex: a hit of mine on my target gives my next attack roll on it advantage (core/fight.gd
-# mast_put): {why, id (its entry), by (mine)}, {} without.
+# 2024's Vex: a hit of mine on my target gives my next attack roll on it advantage; anyone's does on one that saved
+# against Stunning Strike (core/fight.gd next_adv): {why, id (its entry), uses: [{p, by}]}, {} without.
 func _vex_fx(net) -> Dictionary:
 	if net == null or not (net.fight is Dictionary) or net.fight.is_empty() or net.is_dm():
 		return {}
 	var tg := str(net.my_target().get("id", ""))
 	var me := str(net.my_entry().get("id", ""))
-	if tg == "" or me == "" or load("res://core/fight.gd").mast_by(load("res://core/fight.gd").entry(net.fight, tg), "Vex", me).is_empty():
+	if tg == "" or me == "":
 		return {}
-	return {"why": "Vex, from your last hit on it", "id": tg, "by": me}
+	var Fight = load("res://core/fight.gd")
+	var x: Dictionary = Fight.next_adv(Fight.entry(net.fight, tg), me)
+	return {} if x.is_empty() else {"why": " and ".join(x.why), "id": tg, "uses": x.uses}
 
 # That roll is made: gone for everyone, and here at once (as _help_spent).
 func _vex_spent(v: Dictionary) -> void:
 	var net = _table()
 	if v.is_empty() or net == null:
 		return
-	if net.role == "guest" and net.fight is Dictionary:
-		load("res://core/fight.gd").mast_use(net.fight, str(v.id), "Vex", str(v.by))
-	net.fight_op({"op": "mastery_used", "id": str(v.id), "p": "Vex", "by": str(v.by)})
+	for u in v.uses:
+		if net.role == "guest" and net.fight is Dictionary:
+			load("res://core/fight.gd").mast_use(net.fight, str(v.id), str(u.p), str(u.by))
+		net.fight_op({"op": "mastery_used", "id": str(v.id), "p": str(u.p), "by": str(u.by)})
 
 # Allies' Help on my target (core/fight.gd help_all): {why: "Holt's Help", help: core/fight.gd help_got's}, {}
 # when none.
@@ -2751,7 +2756,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 		_table().ready_use(a, _beams(a))
 	var h: Array = await _hit_roll(int(a.toHit) + _hit_vs(a), a.name, a)
 	if h.is_empty():
-		if opp and _table() != null:
+		if opp and free == "" and _table() != null:
 			_table().use_reaction(false)  # tapped away from its to-hit: no attack, the reaction kept (the review, 2026-12-17)
 		elif rd:
 			_table().ready_back()
@@ -2812,6 +2817,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	# test, 2026-12-16: this one-tap attack never asked.
 	await _smite(a, h[2] == 20 or auto, true, rr)
 	await _gift(a, h[2] == 20 or auto, true, rr)
+	await _after(a, true, int(h[1]), int(dm[1]) + int(rr.add), rr)
 	if free == "":
 		_cleave_watch(a)
 	_send_attack(str(a.name), int(h[1]), h[2] == 20, int(dm[1]) + int(rr.add), _dmg_type(a), false,
@@ -2919,6 +2925,7 @@ func _roll_damage(a: Dictionary) -> void:
 		await _brutal_dice(a, lh.get("crit", false) or lh.get("auto", false), rr)
 	await _smite(a, recent and (lh.get("crit", false) or lh.get("auto", false)), recent and not lh.get("miss", false), rr)
 	await _gift(a, recent and (lh.get("crit", false) or lh.get("auto", false)), recent and not lh.get("miss", false), rr)
+	await _after(a, recent and not lh.get("miss", false), int(lh.get("roll", 0)), int(dm[1]) + int(rr.add), rr)
 	_toast("%s damage" % a.name, [[dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])), [[str(dm[1]) if dm.size() < 3 else "—", dmg_col()]] + _rider_right(rr))
 	if not (recent and lh.get("miss", false)):
 		_send_attack(str(a.name), int(lh.roll) if recent else null, recent and lh.get("crit", false), int(dm[1]) + int(rr.add), _dmg_type(a), false,
@@ -3007,7 +3014,7 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 	var net = _table()
 	if extra.get("mastery") is Dictionary and (extra.mastery as Dictionary).is_empty():
 		extra.erase("mastery")
-	if net == null or net.role == "" or net.is_dm() or (dmg <= 0 and not _owed(what) and not extra.has("cond") and not extra.get("nat1", false) and not str(U.dg(extra, "mastery").get("p", "")) in Mastery.NO_DAMAGE):
+	if net == null or net.role == "" or net.is_dm() or (dmg <= 0 and not _owed(what) and not extra.has("cond") and not extra.get("nat1", false) and not extra.has("after") and not str(U.dg(extra, "mastery").get("p", "")) in Mastery.NO_DAMAGE):
 		return  # (a condition on a failed save goes with no damage: Hold Person; Graze's natural 1; a swing something waits on)
 	var tg: Dictionary = aim if not aim.is_empty() else net.my_target()
 	if tg.is_empty():
@@ -3034,6 +3041,11 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 	if nc > 0:
 		r["no_cover"] = nc
 	if roll != null and not steed:
+		for w in _after_wait:
+			if str(w.name) == what and not w.has("said"):  # its own line in History, by the id it was given
+				w["said"] = ("%d %s" % [dmg, type]).strip_edges()
+				r["log"] = w.log
+				break
 		_turn_watch(net, r)
 	_dice_go()
 	_hand.then(net.send_attack.bind(r))
@@ -3607,7 +3619,8 @@ func _drink_heals() -> void:
 # What waits for the DM's device to say a swing hit (Divine Smite, Brutal Strike, a goliath's gift, Cleave, a strike
 # with a type to pick), and the question each asks then, one at a time.
 const OWED := {"_smite_wait": ["_smite_verdict", "_smite_ask"], "_brutal_wait": ["_brutal_verdict", "_brutal_ask"], "_gift_wait": ["_gift_verdict", "_gift_ask"],
-	"_cleave_wait": ["_cleave_verdict", "_cleave_ask"], "_strike_wait": ["_strike_verdict", "_strike_ask"], "_turn_wait": ["_turn_verdict", "_turn_ask"]}
+	"_cleave_wait": ["_cleave_verdict", "_cleave_ask"], "_strike_wait": ["_strike_verdict", "_strike_ask"], "_turn_wait": ["_turn_verdict", "_turn_ask"],
+	"_after_wait": ["_after_verdict", "_after_ask"]}
 var _missed := []  # the swings the DM's device called a miss: [{key, w}], for a minute more
 var _asks := []  # the questions on hits: [{key, w}], the first one up, the others behind it
 
@@ -3678,7 +3691,7 @@ func _owed(attack: String) -> bool:
 
 # Turning a phone or unfolding one makes the sheet anew (main.gd _on_resize): what a hit still waits for or asks,
 # and what's used this turn, goes over to the new one.
-const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_missed", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit"]
+const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_after_told", "_stunned", "_missed", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit"]
 
 func _hear(net, verdict: Callable) -> void:
 	if not net.combat_changed.is_connected(verdict):
@@ -3718,6 +3731,8 @@ func _carried(over: Dictionary) -> void:
 			one["ms"] = Time.get_ticks_msec()
 		_hear(net, Callable(self, OWED[k][0]))
 		call(OWED[k][0])
+	if _after_told.size():
+		_hear(net, _after_heard)
 
 # ---------- a miss that can still be turned (core/again.gd: Stroke of Luck, 2024's Peerless Skill) ----------
 # Only the DM's device knows an attack missed. The attack goes with the id its History line is to have (r.log), so
@@ -3740,7 +3755,8 @@ func _turn_watch(net, r: Dictionary) -> void:
 		return
 	if Again.options(ch, {"kind": "attack", "d": int(th.d), "missed": true}).is_empty():
 		return
-	r["log"] = net.new_id()
+	if str(r.get("log", "")) == "":
+		r["log"] = net.new_id()
 	_turn_wait.append({"name": str(r.attack), "r": r.duplicate(true), "d": int(th.d), "ms": Time.get_ticks_msec(), "tg": {"id": r.to_id, "name": r.to}})
 	_hear(net, _turn_verdict)
 
@@ -4100,12 +4116,140 @@ func _gift_roll(attack: String, crit: bool, tg := {}) -> Dictionary:
 # The DM's device's line in the history for an attack w waits on ({name, seen, tg}), {} while there's none: the same
 # weapon's swing at someone else isn't it.
 func _hit_line(net, w: Dictionary) -> Dictionary:
+	if w.has("log"):  # it was sent with its line's id (_after)
+		return net.log_entry(str(w.log))
 	var from := "%s (%s)" % [str(w.name), str(U.dg(ch, "identity").get("name", ""))]
 	for e in net.combat_log:
 		if e is Dictionary and str(e.get("k", "")) == "hit" and str(e.get("from", "")) == from and str(e.get("by_dev", "")) == net.my_id() \
 				and not (w.seen as Array).has(str(e.get("id", ""))) and str(e.get("to_id", "")) in ["", str(U.dg(w, "tg").get("id", ""))]:
 			return e
 	return {}
+
+# ---------- what else a hit can do (core/after_hit.gd: Stunning Strike, Open Hand) ----------
+# One card for all of it (ui/after_hit.gd). At a table, aimed at someone, it waits for the DM's device to say it hit, as
+# Divine Smite does, but by the id its History line is to have (r.log, as _turn_watch's): Flurry of Blows' strikes
+# come close together under one name. What's picked goes on that hit's own card there. A DM's app from before
+# 2026-12-25 writes a line of its own: nothing's asked. With no table: at once, "if it hits".
+var _after_wait := []  # [{name, a, at (core/after_hit.gd groups), turn, ms, tg, log, said (its damage, once it's sent)}]
+var _after_told := []  # what the DM's device was asked for: [{log, ms, to}], until it says what came of it
+var _stunned := ""  # the turn 2024's Stunning Strike was used in (anyone's: an opportunity attack can stun too)
+
+func _after(a: Dictionary, hit: bool, total: int, dmg: int, rr: Dictionary) -> void:
+	if not hit:
+		return
+	var net = _table()
+	var turn := _any_turn_key(net)
+	var tu: Dictionary = net.my_turn() if net != null and net.role != "" and net.is_my_turn() else {}
+	var nth := int(tu.get("attacks", 0)) - int(tu.get("flurry_at", 0))  # (this swing counted already)
+	var at := {"far": _thrown_far(a), "turns": turn != "", "stunned": turn != "" and _stunned == turn,
+		"flurry": str(tu.get("bonus_by", "")).begins_with("Flurry of Blows") and nth >= 1 and nth <= int(tu.get("flurry", 0))}
+	var groups := AfterHit.groups(ch, a, at)
+	if groups.is_empty():
+		return
+	if net != null and net.role != "" and not net.is_dm() and not net.my_target().is_empty():
+		_after_wait.append({"name": str(a.name), "a": a.duplicate(), "at": at, "turn": turn, "ms": Time.get_ticks_msec(), "seen": [], "tg": net.my_target().duplicate(), "log": net.new_id()})
+		_hear(net, _after_verdict)
+		return
+	var picks := await _after_pick("%s: if it hits" % str(a.name), "%d to hit · %s" % [total, ("%d %s" % [dmg, _dmg_type(a)]).strip_edges()], groups, "the target")
+	for o in _after_paid(picks, turn):
+		rr.lines.append(["%s: %s" % [str(o.t), AfterHit.sentence("the target", [o])], t.accent])
+
+func _after_verdict() -> void:
+	for w in _after_wait.duplicate():
+		var word := _word("_after_wait", w)
+		if word == "":
+			continue
+		_after_wait.erase(w)
+		if word == "hit":
+			_after_ask(w)
+
+func _after_ask(w: Dictionary) -> void:
+	if not await _ask_turn("_after_wait", w):
+		return
+	# As it is now: the last point or this turn's Stunning Strike may have gone to the question before it.
+	var groups := AfterHit.groups(ch, w.a, (w.at as Dictionary).merged({"stunned": str(w.turn) != "" and _stunned == str(w.turn)}, true))
+	var picks := []
+	if groups.size():
+		picks = await _after_pick("%s hits" % str(w.name), str(w.get("said", "")), groups, str(w.tg.get("name", "it")))
+		if not is_inside_tree():
+			return  # asked again on the new sheet (_carry)
+	_ask_done(w)
+	picks = _after_paid(picks, str(w.turn))
+	if picks.is_empty():
+		return
+	var names := " and ".join(picks.map(func(o): return str(o.t)))
+	_after_told.append({"log": str(w.log), "ms": Time.get_ticks_msec(), "to": str(w.tg.get("name", "it"))})
+	_hear(_table(), _after_heard)
+	_send_attack(names, null, false, 0, "", false, {"aim": w.tg, "nofx": true, "after": {"on": str(w.log), "do": picks.map(func(o): return {"p": o.p, "dc": o.dc, "y24": o.y24})}})
+
+# What was picked, its point spent; without what there's no point for.
+func _after_paid(picks: Array, turn: String) -> Array:
+	var out := picks.filter(func(o): return str(o.p) != "Stun" or AfterHit.spend(ch))
+	if out.any(func(o): return str(o.p) == "Stun"):
+		_stunned = turn
+	if picks.size():
+		_changed_quiet()
+	return out
+
+func _after_pick(title: String, right: String, groups: Array, to: String) -> Array:
+	await _dice_wait()
+	var st: Dictionary = ch.get("state", {}) if ch.get("state") is Dictionary else {}
+	var got := {"picks": [], "again": true}
+	while got.again and is_inside_tree():
+		got.again = false
+		var up := {}
+		up["h"] = _sheet(AfterUi.card(t, title, right, groups, to, str(st.get("handLast", "")), func(p: Array):
+			got.picks = p
+			if is_instance_valid(up.h):
+				up.h.queue_free()))
+		var h: Control = up.h
+		h.tree_exiting.connect(func(): got.again = not h.is_queued_for_deletion())  # closed by nobody: its layer went
+		await h.tree_exited
+		if got.again and is_inside_tree():
+			await get_tree().process_frame
+	for o in got.picks:
+		if str(o.p) != "Stun" and ch.get("state") is Dictionary:
+			ch.state["handLast"] = str(o.p)
+	return got.picks
+
+# The DM's device has settled it: said once, here too ("Bandit Captain: Stunned until Eri's next turn starts").
+func _after_heard() -> void:
+	var net = _table()
+	for w in _after_told.duplicate():
+		var e: Dictionary = net.log_entry(str(w.log)) if net != null and net.role != "" else {}
+		if str(e.get("after", "")) != "":
+			_after_told.erase(w)
+			_toast(str(w.to), [[str(e.after), t.accent]], "")
+		elif Time.get_ticks_msec() - int(w.ms) > 60000:
+			_after_told.erase(w)
+
+# A deflected attack thrown back at to {id, name}, its point spent (ui/after_hit.gd throw_row; b: core/after_hit.gd
+# throw_back). 2024: a DEX save or the damage, rolled here and settled on the DM's device. 2014: an attack roll with
+# what was caught, part of the reaction taken already.
+func throw_back(b: Dictionary, to: Dictionary) -> void:
+	_changed_quiet()
+	var net = _table()
+	if net == null:
+		return
+	if not b.y24:
+		var was := str(net.my_target().get("id", ""))
+		var made := func() -> int: return int(U.num(U.dg(U.dg(ch, "state"), "railUses").get("a:Caught missile")))
+		var n0: int = made.call()
+		net.aim_my_token(str(to.id))
+		await rail_attack(AfterHit.missile(b), "", true, "Throw back")
+		net.aim_my_token(was)
+		if made.call() == n0:  # tapped away from its to-hit: nothing thrown, the point kept
+			AfterHit.unspend(ch)
+			_changed_quiet()
+		return
+	var dice := "2d%d%s" % [int(b.die), U.signed(int(b.dex)) if int(b.dex) != 0 else ""]
+	var r: Array = await _roll_text_real(dice, "Deflect Attacks, thrown back")
+	if r.is_empty():
+		return
+	var n := maxi(0, int(r[1]))
+	_toast("Deflect Attacks", [["At %s: DEX save, DC %d, or %s %s" % [str(to.name), int(b.dc), str(r[0]), str(b.type)], t.accent]], [[str(n), dmg_col()]])
+	_send_attack("Deflect Attacks", null, false, n, str(b.type), true, {"save_ab": "dex", "dc": int(b.dc), "half": false, "aim": {"id": str(to.id), "name": str(to.name)},
+		"rolls": [CombatLog.roll("damage", str(r[0]))]})
 
 # ---------- 2024's Cleave (core/mastery.gd) ----------
 # "If you hit a creature with a melee attack roll using this weapon, you can make a melee attack roll with

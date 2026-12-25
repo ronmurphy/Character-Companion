@@ -24,6 +24,8 @@ const Fight := preload("res://core/fight.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const HpPool := preload("res://core/hp_pool.gd")
 const Channel := preload("res://core/channel.gd")
+const AfterHit := preload("res://core/after_hit.gd")
+const AfterUi := preload("res://ui/after_hit.gd")
 
 const SHOW_S := 4.0
 const REACT_S := 8.0
@@ -255,10 +257,17 @@ static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: 
 			var tw = holder.get_meta("tween", null)
 			if tw is Tween and tw.is_valid():
 				tw.kill()
-			var tw2 := holder.create_tween()
-			tw2.tween_interval(3.0)
-			tw2.tween_property(holder, "modulate:a", 0.0, 0.35)
-			tw2.tween_callback(holder.queue_free))
+			var gone := func():
+				var tw2 := holder.create_tween()
+				tw2.tween_interval(3.0)
+				tw2.tween_property(holder, "modulate:a", 0.0, 0.35)
+				tw2.tween_callback(holder.queue_free)
+			# All of it deflected: thrown back, for a point (core/after_hit.gd). The cards wait for the answer.
+			var th: Control = AfterUi.throw_row(tree, ch, str(r.name), h, int(msg.get("back", 0)), t, holder.queue_free)
+			if th != null:
+				v.add_child(th)
+			else:
+				gone.call())
 		b.size_flags_horizontal = Control.SIZE_FILL
 		b.custom_minimum_size.x = 150 * K.S
 		row.add_child(b)
@@ -322,6 +331,7 @@ static var _breath := {}  # the monsters' d20s about to fly together: {hand, tid
 # DM's pick: ui/dice_hand.gd monsters). An area spell's targets come one after the other: those of
 # one breath fly as one throw. No 20's or 1's moment: a save has none in the rules.
 # two: advantage or disadvantage, fn(d, d2) then.
+# (Two saves of one creature's, Stunning Strike's and a push's: one throw too, both named.)
 static func _monster_d20(tree: SceneTree, tk: Dictionary, what: String, fn: Callable, two := false) -> void:
 	var d := randi_range(1, 20)
 	var d2 := randi_range(1, 20)
@@ -332,10 +342,13 @@ static func _monster_d20(tree: SceneTree, tk: Dictionary, what: String, fn: Call
 	if _breath.is_empty():
 		_breath = {"hand": DiceHand.new(), "tids": [], "who": str(tk.get("name", "It")), "what": what, "then": []}
 		tree.create_timer(0.12).timeout.connect(_breath_fly.bind(tree))
+	elif not str(_breath.what).contains(what):
+		_breath.what = "%s, %s" % [_breath.what, what]
 	_breath.hand.add(20, d)
 	if two:
 		_breath.hand.add(20, d2)
-	_breath.tids.append(str(tk.get("id", "")))
+	if not str(tk.get("id", "")) in _breath.tids or str(tk.get("id", "")) == "":
+		_breath.tids.append(str(tk.get("id", "")))
 	_breath.then.append(got)
 
 static func _breath_fly(tree: SceneTree) -> void:
@@ -562,6 +575,8 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	if r.get("turning") is Dictionary:
 		turn_attack(tree, t, r, net)
 		return
+	if r.has("after") and AfterUi.came(tree, t, r, net):  # what else a hit does, on that hit's own card
+		return
 	if int(r.get("pool", 0)) > 0:
 		pool_attack(tree, t, r, net)
 		return
@@ -630,6 +645,13 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	if not mast.is_empty():
 		s["mast"] = mast
 		s["by_id"] = _from_id(net, r)
+	var after := AfterHit.clean(r.get("after"))
+	if not after.is_empty():
+		s["after"] = after
+		s["by_id"] = _from_id(net, r)
+	elif old.has("after"):  # (a hit called a miss, then turned)
+		s["after"] = old.after
+		s["by_id"] = old.get("by_id", "")
 	# A natural 1 is here only for Graze: a miss whatever the total, with nothing else to decide.
 	# (Or for Acid Arrow, half of whose damage lands on a miss: core/srd_spells.gd miss_half; an evoker's
 	# cantrips in 2024 too: core/class_play.gd potent_cantrip.)
@@ -751,10 +773,23 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	s["pick"] = first
 	# On every map (ui/fx/attack_fx.gd): it hits, misses, dodges (a DEX save made) or shrugs it off.
 	attack_fx_line(net, r, id, "hit" if lands else ("miss" if s.kind == "roll" and not edge.none else ("save" if str(r.get("save_ab", "")).to_lower().begins_with("dex") else "resist")))
+	var holder := _dm_holder(tree, s)
+	if s.kind == "roll":
+		AfterUi.keep(s)
+	var hits: Array = holder.get_meta("hits")
+	var at := hits.find_custom(func(x): return is_same(x, old)) if not old.is_empty() else -1
+	if at >= 0:
+		hits[at] = s
+	else:
+		hits.append(s)
+	holder.set_meta("s", s)
+	_dm_apply(tree, t, net, s, holder, first)
+
+# The card this hit goes on. The same player's hits close together (Scorching Ray, Extra Attack, Magic Missile at
+# three) join the card still up: one card, a row for each hit (the user's pick, 2026-12-07: A in
+# mockups/shots/app/dm-join-cards-options.png).
+static func _dm_holder(tree: SceneTree, s: Dictionary) -> Control:
 	var box := _layer(tree)
-	# The same player's hits close together (Scorching Ray, Extra Attack, Magic Missile at three)
-	# join the card still up: one card, a row for each hit (the user's pick, 2026-12-07: A in
-	# mockups/shots/app/dm-join-cards-options.png).
 	var holder: Control = null
 	for c in box.get_children():
 		if str(c.get_meta("kind", "")) == "dm_hit" and str(c.get_meta("who", "")) == s.who and not c.is_queued_for_deletion():
@@ -767,14 +802,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		holder.set_meta("hits", [])
 		holder.visible = not TableNet.is_tester(str(s.dev))  # a play test's strip says it: the map stays in sight
 		box.add_child(holder)
-	var hits: Array = holder.get_meta("hits")
-	var at := hits.find_custom(func(x): return is_same(x, old)) if not old.is_empty() else -1
-	if at >= 0:
-		hits[at] = s
-	else:
-		hits.append(s)
-	holder.set_meta("s", s)
-	_dm_apply(tree, t, net, s, holder, first)
+	return holder
 
 # ---------- cover (core/cover.gd: half +2, three-quarters +5 to AC and DEX saves) ----------
 
@@ -1006,11 +1034,15 @@ static func _cond_apply(net, s: Dictionary, on: bool) -> void:
 # DM's to tell). m.dm: the DM's own word on Topple (it fell) or Push (pushed).
 static func _mast_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> void:
 	var m: Dictionary = s.get("mast", {}) if s.get("mast") is Dictionary else {}
-	if m.is_empty() or s.get("missing", false) or net == null:
+	if (m.is_empty() and not s.has("after")) or s.get("missing", false) or net == null:
 		return
 	var o: Dictionary = s.options[s.pick]
 	var hit: bool = o.get("on", false) == true and not o.get("undo", false)
 	var up: bool = hit and int(s.get("hp", 1)) > 0 and not s.get("fort", {}).get("wait", false)  # nothing more happens to one that's down
+	if s.has("after"):
+		AfterUi.apply(tree, t, net, s, holder, up)
+	if m.is_empty():
+		return
 	s["mast_line"] = ""
 	s["mast_said"] = ""
 	var who := str(s.who)
@@ -1282,8 +1314,10 @@ static func _dm_log(net, s: Dictionary) -> void:
 			"by_dev": str(s.get("dev", "")), "to_id": str(s.get("id", ""))})  # for the rewards' "most damage"
 		if s.get("unseen", false) == true:
 			e["dm_only"] = true
-		if s.has("mast"):
-			e["mast"] = str(s.get("mast_said", ""))
+		if s.has("mast") or s.has("after"):
+			e["mast"] = " · ".join([str(s.get("mast_said", "")), str(s.get("after_said", ""))].filter(func(x): return x != ""))
+		if s.has("after") and not s.get("after_wait", false):
+			e["after"] = str(s.get("after_said", ""))  # its player hears it (ui/sheet.gd _after_heard)
 		if s.has("fort"):
 			e["fort"] = str(s.get("fort_said", ""))
 		if s.get("rolls", []).size():
@@ -1369,6 +1403,9 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		var ml := K.L(str(s.mast_line), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		ml.name = "MastLine"
 		v.add_child(ml)
+	var more := AfterUi.rows(tree, t, net, s, holder)
+	if more != null:
+		v.add_child(more)
 	if str(s.get("fort_line", "")) != "":
 		var fl := K.L(str(s.fort_line), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		fl.name = "FortLine"
@@ -1520,7 +1557,8 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 		if _cover_fits(s) and (s.cov.has("roll") or int(s.cov.auto.get("n", 0)) > 0 or int(s.cov.n) > 0):
 			btns.add_child(load("res://ui/dm_card.gd").cover_chip(t, int(s.cov.n), func(n: int): _dm_cover(tree, t, net, s, holder, n), true))
 		row.add_child(K.center_v(btns))
-	return row
+	var more := AfterUi.rows(tree, t, net, s, holder)
+	return row if more == null else K.VB(6, [row, more])
 
 # A row's small button.
 static func _chip(t: Dictionary, text: String, col: Color, fn: Callable) -> Control:

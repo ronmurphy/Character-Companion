@@ -5178,6 +5178,14 @@ func _held_index(op: Dictionary, from: String) -> int:
 			return k
 	return -1
 
+# What a turn's change ended (core/fight.gd next's expired): said, and off a player's own sheet.
+func _wore_off(list: Array) -> void:
+	for x in list:
+		var ex: Dictionary = Fight.entry(fight, str(x.id))
+		_fight_log("%s: %s wore off." % [line_name(ex, x.get("sec", false) == true), str(x.n)], x.get("sec", false) == true)
+		if str(x.get("dev", "")) != "":
+			_route(str(x.dev), {"t": "fight_cond", "n": str(x.n), "on": false})
+
 static func _dev_in(f: Dictionary, dev: String) -> bool:
 	return dev != "" and f.get("list", []).any(func(x): return x is Dictionary and str(x.get("dev", "")) == dev)
 
@@ -5344,11 +5352,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if r.new_round:
 				_fight_undo[-1]["sec"] = _clock_round()
 			_kept_after()  # (again below, once the turn has begun)
-			for x in r.expired:
-				var ex: Dictionary = Fight.entry(fight, str(x.id))
-				_fight_log("%s: %s wore off." % [line_name(ex, x.get("sec", false) == true), str(x.n)], x.get("sec", false) == true)
-				if str(x.get("dev", "")) != "":
-					_route(str(x.dev), {"t": "fight_cond", "n": str(x.n), "on": false})
+			_wore_off(r.expired)
 			# A new round: the players outside the fight move first (Turns), or (Speed without Turns)
 			# have their whole speed again.
 			if r.new_round and _between_start():
@@ -5397,11 +5401,13 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			_keep_undo()
 			_between_drop()  # the moves outside, cut short: from them on
 			Fight.turn_over(Fight.entry(fight, str(fight.get("cur", ""))))
-			Fight.mast_end(fight, str(fight.get("cur", "")))
+			var over := []
+			Fight.mast_end(fight, str(fight.get("cur", "")), over)
 			fight.cur = id
 			fight.round = maxi(1, int(fight.get("round", 0)))
 			_fight_undo[-1]["sec"] = _clock_round()  # (round 1, when it hadn't begun)
-			Fight._begins(fight, id)
+			Fight._begins(fight, id, over)
+			_wore_off(over)
 			e.erase("reacted")
 			_fight_log("The DM made it %s's turn." % turn_name(e))
 			_turn_start(e)
@@ -5616,15 +5622,15 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if not dm_ok or e.is_empty():
 				return
 			if op.get("on", false) == true:
-				if not Fight.mast_put(fight, id, {"p": str(op.get("p", "")), "by": str(op.get("by", "")).left(40), "name": str(op.get("name", "?")).left(40), "uid": str(op.get("uid", "")).left(40)}):
+				if not Fight.mast_put(fight, id, {"p": str(op.get("p", "")), "by": str(op.get("by", "")).left(40), "name": str(op.get("name", "?")).left(40), "uid": str(op.get("uid", "")).left(40), "till": str(op.get("till", ""))}):
 					return
 			elif not Fight.mast_off(fight, id, str(op.get("uid", ""))):
 				return
 		"mastery_used":
 			# The attack roll it counted for: a sapped monster's (the DM), or a player's next attack on the
-			# one they vexed (their own device).
+			# one they vexed (their own device), or anyone's on one that saved against 2024's Stunning Strike.
 			var mb := str(op.get("by", "")).left(40)
-			if e.is_empty() or not (dm_ok or (str(op.get("p", "")) == "Vex" and mb != "" and from != "" and str(Fight.entry(fight, mb).get("dev", "")) == from)):
+			if e.is_empty() or not (dm_ok or (str(op.get("p", "")) == "Vex" and mb != "" and from != "" and str(Fight.entry(fight, mb).get("dev", "")) == from) or (str(op.get("p", "")) == "Daze" and _dev_in(fight, from))):
 				return
 			if not Fight.mast_use(fight, id, str(op.get("p", "")), mb):
 				return

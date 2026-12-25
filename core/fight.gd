@@ -465,7 +465,7 @@ static func remove(f: Dictionary, id: String, keep_out := false, skip: Array = [
 		_begins(f, nxt)
 	f.list.remove_at(i)
 	help_end(f, id)  # out of the fight: their Help with it
-	_mast_drop(f, func(m): return str(m.get("by", "")) == id)
+	_mast_drop(f, func(_e, m): return str(m.get("by", "")) == id)
 
 # Who takes turns: rolled, and not a monster that's down (skip: ids of tokens at 0 HP).
 static func _turn_takers(f: Dictionary, skip: Array) -> Array:
@@ -486,7 +486,7 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 	var e := entry(f, str(f.cur))
 	if not e.is_empty():
 		turn_over(e)
-		mast_end(f, str(e.id))
+		mast_end(f, str(e.id), out.expired)
 		for c in e.conds.duplicate():
 			if c.get("more") is Array:  # the same one from other effects, each with its own rounds (hold_two)
 				for h in c.more:
@@ -514,7 +514,7 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 		for x in f.list:
 			for k in ["surp", "surp_over", "two"]:
 				x.erase(k)  # surprise is the first round's
-	_begins(f, nxt)
+	_begins(f, nxt, out.expired)
 	return out
 
 # A turn back (the DM's ‹ Back, core/table_net.gd "undo_next"): only what that Next changed goes back
@@ -624,10 +624,11 @@ static func back(f: Dictionary, skip: Array = [], dry := false) -> bool:
 				h.left = int(h.left) + 1
 	return true
 
-# A turn starts: their Help is over, and the Sap and Slow of their hits.
-static func _begins(f: Dictionary, id: String) -> void:
+# A turn starts: their Help is over, and the Sap and Slow of their hits. over: what wore off with it, as next's expired.
+static func _begins(f: Dictionary, id: String, over := []) -> void:
 	help_end(f, id)
-	_mast_drop(f, func(m): return str(m.get("by", "")) == id and str(m.get("p", "")) in ["Sap", "Slow", "Hamstring", "Stagger", "Sunder"])
+	_mast_drop(f, func(e, m): return (str(m.get("by", "")) == id and (str(m.get("p", "")) in ["Sap", "Slow", "Hamstring", "Stagger", "Sunder"] or str(m.get("till", "")) == "start")) \
+		or (str(e.get("id", "")) == id and str(m.get("till", "")) == "its"), over)
 
 # A turn ends: 2014's surprise with it, reactions are back.
 static func turn_over(e: Dictionary) -> void:
@@ -798,6 +799,9 @@ static func help_end(f: Dictionary, by: String) -> bool:
 # hit's), ends}]. Sap and Slow go at the start of the attacker's next turn (_begins); Vex at the end of
 # their next turn: ends counts the ends of their turns left, two when the hit was on their own turn. The
 # DM's device puts them on and off with the hit (ui/hit_card.gd _mast_apply).
+# What a hit's card asked for (core/after_hit.gd) is kept here too, with till: the "start" or the "end" of the
+# attacker's next turn, or the start of its own ("its"). Stun has the condition with it, under the same uid, and
+# takes it off when it ends.
 static func mast_put(f: Dictionary, id: String, rec: Dictionary) -> bool:
 	var e := entry(f, id)
 	var by := str(rec.get("by", ""))
@@ -807,18 +811,25 @@ static func mast_put(f: Dictionary, id: String, rec: Dictionary) -> bool:
 	var l: Array = e.get("mast", []) if e.get("mast") is Array else []
 	if str(rec.p) == "Hamstring":  # "can be affected by only one Hamstring Blow at a time—the most recent one"
 		l = l.filter(func(m): return m is Dictionary and str(m.get("p", "")) != "Hamstring")
-	l.append({"p": str(rec.p), "by": by, "name": str(entry(f, by).get("name", rec.get("name", "?"))), "uid": str(rec.get("uid", "")),
-		"ends": 2 if str(f.get("cur", "")) == by else 1})
+	var m := {"p": str(rec.p), "by": by, "name": str(entry(f, by).get("name", rec.get("name", "?"))), "uid": str(rec.get("uid", "")),
+		"ends": 2 if str(f.get("cur", "")) == by else 1}
+	if str(rec.get("till", "")) in ["start", "end", "its"]:
+		m["till"] = str(rec.till)
+	l.append(m)
 	e["mast"] = l
 	return true
 
-# Every record of these gone, in the whole fight.
-static func _mast_drop(f: Dictionary, gone: Callable) -> bool:
+# Every record of these gone, in the whole fight. gone: (the entry, the record) -> bool. over: as _begins'.
+static func _mast_drop(f: Dictionary, gone: Callable, over := []) -> bool:
 	var any := false
 	for e in f.get("list", []):
 		if e is Dictionary and e.get("mast") is Array:
 			var n: int = e.mast.size()
-			e["mast"] = (e.mast as Array).filter(func(m): return m is Dictionary and not gone.call(m))
+			var off := (e.mast as Array).filter(func(m): return not (m is Dictionary) or gone.call(e, m))
+			e["mast"] = (e.mast as Array).filter(func(m): return m is Dictionary and not off.any(func(o): return is_same(o, m)))
+			for m in off:
+				if m is Dictionary and str(m.get("p", "")) == "Stun":
+					_stun_over(f, e, str(m.get("uid", "")), over)
 			any = any or e.mast.size() != n
 			if (e.mast as Array).is_empty():
 				e.erase("mast")
@@ -826,16 +837,28 @@ static func _mast_drop(f: Dictionary, gone: Callable) -> bool:
 
 # One hit's, taken back (the DM: "It misses").
 static func mast_off(f: Dictionary, id: String, uid: String) -> bool:
-	return uid != "" and not entry(f, id).is_empty() and _mast_drop(f, func(m): return str(m.get("uid", "")) == uid)
+	return uid != "" and not entry(f, id).is_empty() and _mast_drop(f, func(_e, m): return str(m.get("uid", "")) == uid)
+
+# A Stunning Strike's end: its Stunned goes, unless something else stuns it still, or the DM took it off already.
+static func _stun_over(f: Dictionary, e: Dictionary, uid: String, over: Array) -> void:
+	var its := func(h): return uid != "" and str(h.get("uid", "")) == uid
+	if not holds_of(e, "Stunned").any(its):
+		return
+	var sec: bool = _cond_of(e, "Stunned").get("sec", false) == true
+	if hold_off(e, "Stunned", its):
+		return
+	set_cond(f, str(e.id), "Stunned", false)
+	over.append({"id": str(e.id), "n": "Stunned", "dev": str(e.get("dev", "")), "sec": sec})
 
 # The roll it counted for is made: a sapped creature's attack (p Sap, by "": everyone's), or the
 # attacker's own next attack on it (Vex, by them). Staggering Blow's save: only that is over ("saved"); "it
-# can't make Opportunity Attacks until the start of your next turn" goes on.
+# can't make Opportunity Attacks until the start of your next turn" goes on. 2024's Stunning Strike, saved against:
+# the next attack's advantage is over, its Speed stays halved.
 static func mast_use(f: Dictionary, id: String, p: String, by := "") -> bool:
 	var e := entry(f, id)
 	if e.is_empty() or not (e.get("mast") is Array):
 		return false
-	if p == "Stagger":
+	if p in ["Stagger", "Daze"]:
 		var due: Array = (e.mast as Array).filter(func(m): return str(m.get("p", "")) == p and not m.get("saved", false) and (by == "" or str(m.get("by", "")) == by))
 		for m in due:
 			m["saved"] = true
@@ -847,13 +870,13 @@ static func mast_use(f: Dictionary, id: String, p: String, by := "") -> bool:
 		e.erase("mast")
 	return used
 
-# An attacker's turn ends: their Vex counts down.
-static func mast_end(f: Dictionary, by: String) -> void:
+# An attacker's turn ends: their Vex counts down, and what lasts until the end of their next turn.
+static func mast_end(f: Dictionary, by: String, over := []) -> void:
 	for e in f.get("list", []):
 		for m in e.get("mast", []) if e is Dictionary and e.get("mast") is Array else []:
 			if str(m.get("by", "")) == by:
 				m["ends"] = int(m.get("ends", 1)) - 1
-	_mast_drop(f, func(m): return str(m.get("p", "")) == "Vex" and int(m.get("ends", 1)) <= 0)
+	_mast_drop(f, func(_e, m): return (str(m.get("p", "")) == "Vex" or str(m.get("till", "")) == "end") and int(m.get("ends", 1)) <= 0, over)
 
 # The names of those whose p is on this entry, each once (by: only theirs); [] for none.
 static func mast_by(e: Dictionary, p: String, by := "") -> Array:
@@ -867,9 +890,29 @@ static func mast_by(e: Dictionary, p: String, by := "") -> Array:
 static func staggered(e: Dictionary) -> Array:
 	return mast_by({"mast": (e.mast as Array).filter(func(m): return m is Dictionary and not m.get("saved", false))}, "Stagger") if e.get("mast") is Array else []
 
-# "Sapped by Eri", for the turn order and the monster's card, and what it does.
+# It can't take the opportunity attack: 2024's Staggering Blow and Addle, 2014's Open Hand (no reactions at all).
+static func no_opp(e: Dictionary) -> bool:
+	return ["Stagger", "Addle", "NoReact"].any(func(p): return mast_by(e, p).size() > 0)
+
+# What gives my next attack roll on it (me: my entry's id) advantage, once: my own Vex, and anybody's 2024 Stunning
+# Strike it saved against. {why: [...], uses: [{p, by}]}, {} for none. own: how my Vex is told.
+static func next_adv(e: Dictionary, me: String, own := "Vex, from your last hit on it") -> Dictionary:
+	var out := {"why": [], "uses": []}
+	if me != "" and not mast_by(e, "Vex", me).is_empty():
+		out.why.append(own)
+		out.uses.append({"p": "Vex", "by": me})
+	for m in e.get("mast", []) if e.get("mast") is Array else []:
+		if m is Dictionary and str(m.get("p", "")) == "Daze" and not m.get("saved", false):
+			out.why.append("%s's Stunning Strike" % str(m.get("name", "?")))
+			out.uses.append({"p": "Daze", "by": str(m.get("by", ""))})
+	return out if out.uses.size() else {}
+
+# "Sapped by Eri", for the turn order and the monster's card, and what it does. "": nothing to say (a Stun's Stunned
+# has a chip of its own).
 static func mast_word(m: Dictionary) -> String:
-	return "%s by %s" % [{"Sap": "Sapped", "Slow": "Slowed", "Vex": "Vexed", "Hamstring": "Hamstrung", "Stagger": "Staggered", "Sunder": "Sundered"}.get(str(m.get("p", "")), str(m.get("p", ""))), str(m.get("name", "?"))]
+	if str(m.get("p", "")) == "Stun":
+		return ""
+	return "%s by %s" % [{"Sap": "Sapped", "Slow": "Slowed", "Vex": "Vexed", "Hamstring": "Hamstrung", "Stagger": "Staggered", "Sunder": "Sundered", "Daze": "Half speed", "Addle": "Addled", "NoReact": "No reactions"}.get(str(m.get("p", "")), str(m.get("p", ""))), str(m.get("name", "?"))]
 
 static func mast_why(m: Dictionary) -> String:
 	var who := str(m.get("name", "?"))
@@ -880,6 +923,9 @@ static func mast_why(m: Dictionary) -> String:
 		"Hamstring": return "15 ft less speed until %s's turn. Tap: off" % who
 		"Stagger": return ("No opportunity attacks until %s's turn (its save is made). Tap: off" if m.get("saved", false) else "Disadvantage on its next save and no opportunity attacks, until %s's turn. Tap: off") % who
 		"Sunder": return "The next attack on it by anyone but %s gets +5, until %s's turn. Tap: off" % [who, who]
+		"Daze": return ("Half its speed until %s's turn. Tap: off" if m.get("saved", false) else "Half its speed, and the next attack on it has advantage, until %s's turn. Tap: off") % who
+		"Addle": return "No opportunity attacks until its own turn starts. Tap: off"
+		"NoReact": return "No reactions until %s's next turn ends. Tap: off" % who
 	return ""
 
 # Whether a helper's Help is still waiting somewhere in the fight (not used yet, not over).

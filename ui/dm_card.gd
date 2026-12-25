@@ -504,7 +504,7 @@ static func _numbers(mv, st: Dictionary, tk := {}) -> Control:
 	if sm != null:
 		pp = sm.get_string(1)
 	var sp := str(st.get("speed", "")).split(",")[0].replace(" ft.", "")
-	var slow: int = mv.slowed_ft(tk) if not tk.is_empty() else 0
+	var slow: int = mv.slowed_ft(tk, sp.to_int() if sp.is_valid_int() else -1) if not tk.is_empty() else 0
 	if slow > 0 and sp.is_valid_int():
 		sp = "%d ▾" % maxi(0, sp.to_int() - slow)  # 2024's Slow (its line below says who)
 	return boxes(mv.t, [["AC", str(int(st.get("ac", 0)))], ["SPEED", sp], ["PASSIVE", pp],
@@ -863,6 +863,8 @@ static func fight_rows(mv, tk: Dictionary) -> Control:
 		fl.add_child(chip)
 	# 2024's Weapon Mastery on it (core/fight.gd mast_put): what a player's hit left there; a tap takes it off.
 	for m in e.get("mast", []) if e.get("mast") is Array else []:
+		if Fight.mast_word(m) == "":
+			continue
 		var mc: Control = mv._chip(K.L(Fight.mast_word(m) + "  ×", t.fb, 12, t.accent), func():
 			net.fight_op({"op": "mastery", "id": id, "uid": str(m.get("uid", "")), "on": false}))
 		mc.name = "Mast_" + str(m.get("p", ""))

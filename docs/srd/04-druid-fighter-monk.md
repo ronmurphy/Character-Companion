@@ -77,21 +77,20 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Heightened Focus | | p. 51–52 | `core/bonus.gd` | srd_fixes | right |
 | Uncanny Metabolism: all points back at initiative, and hit points | | p. 51 | Its counter; the rest by hand | | **partly** |
 | Deflect Missiles / Attacks: 1d10 + DEX + level off; Deflect Energy | p. 27 | p. 51–52 | `core/reactions.gd` | srd_fixes | right |
-| …throwing it back for a point | p. 27 | p. 51 | The words only | | **missing** |
+| …throwing it back for a point, once nothing gets through | p. 27 | p. 51 | `core/after_hit.gd throw_back`, on the hit's own card. 2014: a ranged attack, 20/60 ft; 2024: a DEX save, 5 ft for a melee attack, 60 ft for a ranged one | after_hit | **fixed** |
 | Slow Fall | p. 27 | p. 51 | | | at the table |
-| Stunning Strike: a CON save or Stunned | p. 28 | p. 51 | The words only | | **missing** |
+| Stunning Strike: a CON save or Stunned (2024: once a turn; a save made: half its Speed, advantage on the next attack) | p. 28 | p. 51 | `core/after_hit.gd`: asked once it hits, saved on the DM's device | after_hit | **fixed** |
 | Ki-Empowered / Empowered Strikes: magical (2014), Force if you like (2024) | p. 28 | p. 51 | The DM decides about "nonmagical" by hand | | **partly** |
 | Evasion | p. 28 | p. 51 | `core/play.gd evasion` | srd_fixes | right |
 | Stillness of Mind; Self-Restoration | p. 28 | p. 52 | A tap on the condition takes it off | | at the table |
 | Acrobatic Movement: up walls, over water | p. 27 | p. 51 | | | at the table |
 | Purity of Body | p. 28 | | `core/maker.gd class_mods` | srd_duet_1224 | right |
 | Diamond Soul, Disciplined Survivor: every save | p. 28 | p. 52 | `core/engine.gd`; a point for a failed one again: `core/again.gd` | srd_fixes, again | **fixed** |
-| …a failed save again for a point | p. 28 | p. 52 | The words only | | **missing** |
 | Empty Body; Superior Defense: resistance to all but Force for a minute | p. 28 | p. 52 | The words only | | **missing** |
 | Perfect Self (2014, 20), Perfect Focus (2024, 15): 4 points at initiative | p. 28 | p. 52 | `core/play.gd at_initiative` | druid_fighter_monk | **fixed** |
 | Body and Mind: DEX and WIS +4, to 25 | | p. 52 | `core/maker.gd class_mods` | srd_review2 | right |
 | Tongue of the Sun and Moon, Timeless Body | p. 28 | | | | at the table |
-| Open Hand Technique: prone, pushed 15 ft, or no reactions | p. 28 | p. 52 | The words only | | **missing** |
+| Open Hand Technique: prone, pushed 15 ft, or no reactions (2024: no opportunity attacks) | p. 28 | p. 52 | `core/after_hit.gd`: on the same card, for a Flurry of Blows hit | after_hit | **fixed** |
 | Wholeness of Body: 3 × level (2024: the die + WIS) | p. 28 | p. 52 | `core/bonus.gd`, its counter `core/maker.gd sub_uses` | druid_fighter_monk | **fixed** |
 | Tranquility | p. 29 | | | | at the table |
 | Fleet Step: Step of the Wind after another bonus action | | p. 52 | The words only | | **missing** |

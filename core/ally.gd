@@ -97,9 +97,10 @@ static func fx(seat, x: Dictionary, me: Dictionary, foe: Dictionary, foes: Array
 	if not h.is_empty():
 		adv.append(str(h.name))
 		out["help"] = h
-	if mine != "" and not Fight.mast_by(fe, "Vex", mine).is_empty():
-		adv.append("Vex, from her last hit on it")
-		out["vex"] = {"id": id, "by": mine}
+	var once: Dictionary = Fight.next_adv(fe, mine, "Vex, from her last hit on it")
+	if not once.is_empty():
+		adv.append_array(once.why)
+		out["vex"] = {"id": id, "uses": once.uses}
 	var far: bool = x.ranged and (not x.melee or gap * sq > int(x.reach))
 	if far:
 		if str(a.get("kind", "")) == "weapon" and gap * sq > int(x.range):
@@ -132,8 +133,9 @@ static func roll(seat, x: Dictionary, me: Dictionary, foe: Dictionary, foes: Arr
 	var f := fx(seat, x, me, foe, foes, walls)
 	# Used by this roll: gone here at once too, before the host's copy comes back (Extra Attack's second).
 	if f.has("vex"):
-		Fight.mast_use(seat.fight, str(f.vex.id), "Vex", str(f.vex.by))
-		seat.fight_op({"op": "mastery_used", "id": str(f.vex.id), "p": "Vex", "by": str(f.vex.by)})
+		for u in f.vex.uses:
+			Fight.mast_use(seat.fight, str(f.vex.id), str(u.p), str(u.by))
+			seat.fight_op({"op": "mastery_used", "id": str(f.vex.id), "p": str(u.p), "by": str(u.by)})
 	if f.has("help"):
 		for by in f.help.bys:
 			Fight.help_use(seat.fight, str(f.help.id), "help", str(by))
