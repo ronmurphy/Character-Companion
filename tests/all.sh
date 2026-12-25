@@ -13,6 +13,12 @@
 # The test character (tests/test_char.gd): CC_SAMPLE=<file> for one of your own (the app's
 # <id>.dndv.json, or a D&D Beyond JSON), made absolute before the cd.
 [ -n "$CC_SAMPLE" ] && CC_SAMPLE=$(realpath -- "$CC_SAMPLE") && export CC_SAMPLE
+# In a network of its own (only this run's loopback), so two runs at once, or a run beside a real table, never meet.
+# Where Linux doesn't allow it, as before. CC_OWN_NET: set once inside (or by you, to stay out of it).
+if [ -z "$CC_OWN_NET" ] && unshare -rn sh -c 'ip link set lo up' 2> /dev/null; then
+	export CC_OWN_NET=1
+	exec unshare -rn sh -c 'ip link set lo up; exec bash "$@"' sh "$0" "$@"
+fi
 cd "$(dirname "$0")/.." || exit 1
 JOBS=$(( $(nproc) - 2 )); [ "$JOBS" -lt 1 ] && JOBS=1
 TMP=$(mktemp -d /tmp/cc-tests.XXXXXX)
@@ -281,4 +287,5 @@ done
 ran=$(( ${#pick[@]} - skipped ))
 echo "$(( ran - bad )) of $ran checks ok in $((SECONDS - start)) s ($JOBS at a time)$([ $skipped -gt 0 ] && echo ", $skipped skipped")"
 rm -rf "$TMP"
+[ ${#pick[@]} -gt 0 ] || { echo "No check has a name like: $*"; exit 2; }
 [ "$bad" = 0 ]
