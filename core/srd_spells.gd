@@ -326,9 +326,10 @@ static func damage_when(ch: Dictionary, name: String) -> String:
 # off (its move, its turn's end), nothing of yours.
 const AGAIN_COST := {"Call Lightning": "action", "Heat Metal": "bonus", "Vampiric Touch": "action", "Flame Blade": "action", "Sunbeam": "action"}
 
-# "action", "bonus" or "" (nothing, or not a spell whose damage comes again).
+# "action", "bonus" or "" (nothing, or not a spell whose damage comes again). Flame Blade's comes only so: its
+# cast makes the blade, and each attack with it is an action.
 static func again_cost(ch: Dictionary, name: String) -> String:
-	return str(AGAIN_COST.get(name, "")) if damage_when(ch, name) == "again" else ""
+	return str(AGAIN_COST.get(name, "")) if damage_when(ch, name) in ["later", "again"] else ""
 
 # Spells a higher slot frees from concentration, and how long they last then: [[from slot, how long], …]
 # (Duet's night list, 2026-12-23; Major Image found beside it). SRD 5.1 and 5.2.

@@ -2492,7 +2492,7 @@ func _target_fx(a := {}) -> Dictionary:
 			off["adv"] = off.get("adv", []) + [vo.why]
 			off["vex"] = vo
 		return off
-	var tg: Dictionary = net.my_target()
+	var tg: Dictionary = _aimed(net)
 	if tg.is_empty():
 		return {"dis": own} if own.size() else {}
 	var Fight = load("res://core/fight.gd")
@@ -2546,12 +2546,18 @@ func _target_fx(a := {}) -> Dictionary:
 		out["vex"] = vx
 	return out
 
+# Who this roll is at: my target, or the creature a ray of Scorching Ray goes at (_cast).
+var _ray_at := {}
+
+func _aimed(net) -> Dictionary:
+	return net.my_target() if _ray_at.is_empty() else _ray_at
+
 # 2024's Vex: a hit of mine on my target gives my next attack roll on it advantage; anyone's does on one that saved
 # against Stunning Strike (core/fight.gd next_adv): {why, id (its entry), uses: [{p, by}]}, {} without.
 func _vex_fx(net) -> Dictionary:
 	if net == null or not (net.fight is Dictionary) or net.fight.is_empty() or net.is_dm():
 		return {}
-	var tg := str(net.my_target().get("id", ""))
+	var tg := str(_aimed(net).get("id", ""))
 	var me := str(net.my_entry().get("id", ""))
 	if tg == "" or me == "":
 		return {}
@@ -2574,7 +2580,7 @@ func _vex_spent(v: Dictionary) -> void:
 func _help_fx(net) -> Dictionary:
 	if net == null or not (net.fight is Dictionary) or net.fight.is_empty() or net.is_dm():
 		return {}
-	var tg: Dictionary = net.my_target()
+	var tg: Dictionary = _aimed(net)
 	if tg.is_empty():
 		return {}
 	var F = load("res://core/fight.gd")
@@ -3401,7 +3407,7 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?", nat := true) -> Diction
 	if not (str(a.get("kind", "")) in ["weapon", "unarmed"] or spell_atk):
 		return out
 	var net = _table()
-	var aim: Dictionary = net.my_target() if net != null and net.role != "" else {}
+	var aim: Dictionary = _aimed(net) if net != null and net.role != "" else {}
 	await _sneak_roll(a, crit, mode, out, net, aim)
 	if mode != "miss":
 		await _turn_rider(a, crit, out, net, "Divine Strike", ClassPlay.divine_strike(ch, a), own)
@@ -6610,6 +6616,16 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				sc_more = more.get("to", [])
 				if sc_more.size():
 					at += ", " + ", ".join(sc_more.map(func(x): return str(x.name)))
+	# Magic Missile's darts and Scorching Ray's rays: "at one target or several" (both years; the SRD read,
+	# 2026-12-25: all went at the first).
+	var ray_to := []
+	if MULTI.has(str(sp.name)) and at != "" and Play.can_cast(ch, i, at_level):
+		var rt := await _aim_rays(sp, darts(sp, _cast_level(i, at_level)))
+		if rt.has("cancel"):
+			return
+		ray_to = rt.to
+		if ray_to.size():
+			at = _rays_words(ray_to)
 	# Chain Lightning (both years; Duet, 2026-12-24: its three other bolts were left out): the bolt leaps to up to
 	# three more within 30 ft of the first, one more for each slot level above the 6th.
 	var leap_to := []
@@ -6741,7 +6757,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	var spell_auto := false
 	var potent := ClassPlay.potent_cantrip(ch, sp, "miss")  # an evoker's cantrips, 2024
 	var miss_half := SrdSpells.miss_half(ch, str(sp.name)) or potent  # Acid Arrow: half of it on a miss, a natural 1 too
-	if sp.get("attack") != null and not multi:
+	if sp.get("attack") != null and not multi and when != "later":  # (Flame Blade: the attack is your action, after)
 		var h: Array = await _hit_roll(int(sp.computed.toHit), "%s to hit" % sp.name, _spell_aim(sp))
 		if h.is_empty():
 			_cast_undo(sp, spent, ct)  # the pad closed with no number: not cast, as a weapon's attack
@@ -6760,6 +6776,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			lines.append(["A natural 1: it misses" + (", and deals half of it (Potent Cantrip)" if potent else ", and splashes for half of it" if miss_half else ""), t.danger])
 			if not miss_half:
 				_nat1_said(str(sp.name), h)
+	var dart_to := {}  # Magic Missile at several creatures: {id: {name, dmg, each (its darts), line}}
 	var rays := []  # Scorching Ray: each ray to the DM on its own, {roll, crit, dmg, rolls}
 	var spray := {}  # Prismatic Spray: each creature's own ray (_prismatic)
 	if str(sp.name) == "Prismatic Spray" and sp.computed.damage != null:
@@ -6785,18 +6802,28 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var pre_said := false
 		var riders := []
 		for k in n:
+			var to: Dictionary = ray_to[k] if k < ray_to.size() else {}
 			if sp.get("attack") == null:
 				var r0: Array = _roll_text(dice)
 				if once > 0 and k == 0:
 					r0[1] = int(r0[1]) + once
 				each.append(str(r0[1]))
 				sum += int(r0[1])
+				if not to.is_empty():
+					var x: Dictionary = dart_to.get_or_add(to.id, {"name": to.name, "dmg": 0, "each": []})
+					x.dmg += int(r0[1])
+					x.each.append(str(r0[1]))
 				continue
 			# Each ray is its own attack; a one-roll advantage counts for all of them.
 			var keep := Play.next_roll(ch)
-			var h: Array = await _hit_roll(int(sp.computed.toHit), "%s, attack %d" % [sp.name, k + 1], _spell_aim(sp))
+			_ray_at = to  # its conditions, Help and distance count, not your target's
+			for tk in _table().table_tokens() if not to.is_empty() else []:
+				if tk is Dictionary and str(tk.get("id", "")) == str(to.id):
+					_ray_at = tk
+			var h: Array = await _hit_roll(int(sp.computed.toHit), "%s, attack %d%s" % [sp.name, k + 1, (" → " + str(to.name)) if not to.is_empty() else ""], _spell_aim(sp))
 			Play.set_next_roll(ch, keep)
 			if h.is_empty() and k == 0:
+				_ray_at = {}
 				_cast_undo(sp, spent, ct)  # the first ray's pad closed: not cast
 				return
 			if h.is_empty():
@@ -6807,7 +6834,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			if h[3].size() and not pre_said:
 				lines.append_array(h[3])
 				pre_said = true
-			hits.append("%d%s" % [h[1], " (nat 20)" if d == 20 else (" (nat 1)" if d == 1 else "")])
+			hits.append("%s%d%s" % [(str(to.name) + " ") if not to.is_empty() else "", h[1], " (nat 20)" if d == 20 else (" (nat 1)" if d == 1 else "")])
 			if d == 1:
 				each.append("miss")
 				_nat1_said(str(sp.name), h)
@@ -6818,10 +6845,11 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			riders.append_array(rr.lines)
 			each.append(str(r[1]) + (" (critical)" if d == 20 else (" (critical if it hits)" if auto else "")))
 			sum += int(r[1]) + int(rr.add)
-			rays.append({"roll": int(h[1]), "crit": d == 20, "critical": d == 20 or auto, "dmg": int(r[1]) + int(rr.add), "parts": rr.parts,
+			rays.append({"aim": to, "roll": int(h[1]), "crit": d == 20, "critical": d == 20 or auto, "dmg": int(r[1]) + int(rr.add), "parts": rr.parts,
 				"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [str(r[0]), typ])] + _said_rolls(rr.lines)})
+		_ray_at = {}
 		if once > 0 and rays.size():
-			# All at one creature: the ray with the best roll hits if any does.
+			# The ray with the best roll: at one creature it hits if any does.
 			var best: Dictionary = rays[0]
 			for ray in rays:
 				if int(ray.roll) > int(best.roll) or (ray.crit and not best.crit):
@@ -6837,6 +6865,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			lines.append(["Damage: %d %s, %s each: %s = %d %s" % [n, word, dice, " + ".join(each), sum, typ], dmg_col()])
 		if sp.get("attack") == null:
 			spell_rolls.append_array(_said_rolls(lines.slice(-1)))  # (each ray's go with it)
+			for x in dart_to.values():
+				x["line"] = ["%s: %s = %d %s" % [x.name, " + ".join(x.each), x.dmg, typ], dmg_col()]
+				lines.append(x.line)
 		if once > 0 and sum > 0:
 			lines.append(["+%d on one of them: %s" % [once, str(sp.computed.damage.onceWhy)], t.text2])
 		dmg_total = sum
@@ -6847,7 +6878,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		if when == "later" and not sp.get("concentration"):
 			SrdSpells.start_later(ch, str(sp.name))  # on the status row: no concentration line to hold it
 		later_dice = ("%s %s" % [_dice_at(sp, maxi(got, int(sp.level))), str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]).strip_edges()
-		lines.append([later_words(sp, later_dice, when), dmg_col() if when == "later" else t.text2])
+		lines.append([later_words(sp, later_dice, when, SrdSpells.again_cost(ch, str(sp.name))), dmg_col() if when == "later" else t.text2])
 		if SrdSpells.GROWS.has(str(sp.name)):
 			lines.append(["1d6 more at the end of each of your turns, counted in a fight. It goes off when you roll it, or when your concentration ends.", t.text2])
 	elif sp.computed.damage != null and spell_nat1 and not miss_half:
@@ -7096,7 +7127,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			_send_area(sp, place, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how)  # how: its save, if any, and its dice
 		elif multi and sp.get("attack") != null:
 			for ray in rays:  # Scorching Ray: a row each on the DM's card, each with its own roll
-				_send_attack(str(sp.name), int(ray.roll), ray.crit, int(ray.dmg), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), false, {"rolls": ray.rolls, "parts": ray.parts, "critical": ray.critical})
+				_send_attack(str(sp.name), int(ray.roll), ray.crit, int(ray.dmg), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), false, {"aim": ray.aim, "rolls": ray.rolls, "parts": ray.parts, "critical": ray.critical})
+		elif not dart_to.is_empty():  # Magic Missile at several: each with its own darts
+			for id in dart_to:
+				_send_attack(str(sp.name), null, false, int(dart_to[id].dmg), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how.merged({"aim": {"id": id, "name": dart_to[id].name}, "rolls": _said_rolls([dart_to[id].line])}, true))
 		else:
 			how["critical"] = spell_crit or spell_auto
 			if miss_half:
@@ -7282,6 +7316,35 @@ func _aim_more(what: String, reach_ft: int, most: int, text: String, leap := fal
 		picked.append({"id": str(r.id), "name": str(r.get("name", ""))})
 	return {"to": picked.slice(1)}
 
+# Who each dart or ray goes at, one entry each: [{id, name}…], [] when they're all at the first (nobody else
+# in the fight, or no picker), as {to}, or {cancel: true}.
+func _aim_rays(sp: Dictionary, n: int) -> Dictionary:
+	var net = _table()
+	var first: Dictionary = net.my_target() if net != null else {}
+	if first.is_empty():
+		return {"to": []}
+	var word: String = str(MULTI[sp.name][1]).trim_suffix("s")
+	var picked := [{"id": str(first.get("id", "")), "name": str(first.get("name", ""))}]
+	while picked.size() < n:
+		var k := picked.size()
+		var r: Dictionary = await TargetPick.ask_more(get_tree(), t, str(sp.name), TargetPick.spell_reach(sp), picked,
+			"%s %s (%d of %d)" % [ORDINALS[k] if k < ORDINALS.size() else "Next", word, k + 1, n], "", "", true)
+		if r.has("cancel"):
+			return {"cancel": true}
+		if str(r.get("id", "")) == "":  # "The rest at …", or nobody else to go at
+			while picked.size() < n:
+				picked.append(picked[k - 1])
+			break
+		picked.append({"id": str(r.id), "name": str(r.get("name", ""))})
+	return {"to": picked if picked.any(func(x): return x.id != picked[0].id) else []}
+
+# " → Goblin ×2, Orc"
+static func _rays_words(to: Array) -> String:
+	var by := {}
+	for x in to:
+		by[x.id] = [x.name, int(by[x.id][1]) + 1 if by.has(x.id) else 1]
+	return " → " + ", ".join(by.values().map(func(x): return str(x[0]) + (" ×%d" % x[1] if x[1] > 1 else "")))
+
 # A spell attack's to-hit pad closed with no number: not cast, as a weapon's attack isn't made. The
 # slot or use back, and the action or bonus action it marked (Codex's review, 2026-12-17: its damage
 # went to the DM as a hit with no roll, which the DM's card takes as a hit).
@@ -7342,6 +7405,8 @@ func _summon_info(n: String) -> void:
 # the monsters' pathfinding (core/table_net.gd summon_path), and attacks when it got within 5 ft.
 # Off a table, or its token not on the map: the roll only, to tell the DM.
 func summon_turn(n: String) -> void:
+	if _blocked("bonus"):  # its attack is the bonus action, on your turn (the cast's own was one already)
+		return
 	var i := _spell_at(n)
 	var rec := {}
 	for x in SrdSpells.summons_on(ch):
@@ -7574,7 +7639,9 @@ func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
 # What the player is told (and the table's history keeps, ui/combat_log.gd) when a spell's damage
 # isn't rolled at the cast (the user, 2026-12-09: "if something is supposed to do damage and we don't
 # do it, there needs to be a notification showed and logged"). dice: "3d8 radiant".
-static func later_words(sp: Dictionary, dice: String, when: String) -> String:
+static func later_words(sp: Dictionary, dice: String, when: String, cost := "") -> String:
+	if when == "later" and sp.get("attack") != null:  # Flame Blade
+		return "No attack at the cast. Attack with it (%s, this turn or later): Damage on the concentration line (%s)." % ["your bonus action" if cost == "bonus" else "your action", dice]
 	if when == "later":
 		return "Not rolled now: its damage (%s) comes later. When it's needed, roll it with Damage %s and report it to the DM." % [dice,
 			"on the concentration line" if sp.get("concentration") else "on the spell"]

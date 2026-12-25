@@ -259,12 +259,12 @@ func _run() -> void:
 	await _frames()
 
 	# --- #5: a concentration spell's damage again on later turns, with no new slot (SRD 5.1 / 5.2 Call
-	# Lightning, Heat Metal, Vampiric Touch, Flame Blade, Sunbeam: on your turn, with what its text says;
+	# Lightning, Heat Metal, Vampiric Touch, Sunbeam: on your turn, with what its text says;
 	# Wall of Fire, Insect Plague, 2024 Moonbeam: when a creature sets it off) ---
 	for y in ["2014", "2024"]:
 		var dc := _pc(y)
-		var whens := ["Call Lightning", "Heat Metal", "Vampiric Touch", "Flame Blade", "Sunbeam", "Wall of Fire", "Insect Plague"].map(func(n): return SrdSpells.damage_when(dc, n))
-		ok("%s: Call Lightning, Heat Metal, Vampiric Touch, Flame Blade, Sunbeam, Wall of Fire, Insect Plague come again" % y, whens.all(func(w): return w == "again"), whens)
+		var whens := ["Call Lightning", "Heat Metal", "Vampiric Touch", "Sunbeam", "Wall of Fire", "Insect Plague"].map(func(n): return SrdSpells.damage_when(dc, n))
+		ok("%s: Call Lightning, Heat Metal, Vampiric Touch, Sunbeam, Wall of Fire, Insect Plague come again" % y, whens.all(func(w): return w == "again"), whens)
 		ok("%s: Heat Metal again takes a bonus action, Call Lightning and Vampiric Touch the action, Wall of Fire nothing of yours" % y,
 			SrdSpells.again_cost(dc, "Heat Metal") == "bonus" and SrdSpells.again_cost(dc, "Call Lightning") == "action" and SrdSpells.again_cost(dc, "Vampiric Touch") == "action"
 			and SrdSpells.again_cost(dc, "Wall of Fire") == "", [SrdSpells.again_cost(dc, "Heat Metal"), SrdSpells.again_cost(dc, "Call Lightning")])
