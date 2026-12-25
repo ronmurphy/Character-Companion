@@ -219,6 +219,8 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 		put.call("Stagger", "Staggered: %s next save is at disadvantage" % its, "Staggered: %s next saving throw has disadvantage, and no opportunity attacks." % its)
 	if Fight.mast_by(e, "Sap").size():
 		put.call("Sap", "Sapped: %s next attack is at disadvantage" % its, "Sapped: %s next attack roll has disadvantage." % its)
+	if Fight.mast_by(e, "Baned").size():
+		put.call("Baned", "Bane: 1d4 off %s attacks and saves" % its, "Bane: roll a d4 and take it off each of %s attack rolls and saves." % its)
 	# Who holds someone, last: "Don't forget Grapple".
 	var heavy := holds(net, e, hide).filter(func(h): return not h.light)
 	if heavy.size() and not held:

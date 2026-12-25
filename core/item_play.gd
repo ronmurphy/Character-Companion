@@ -329,6 +329,14 @@ static func turn_temp(ch: Dictionary) -> int:
 			n = maxi(n, int(r.get("mod", 0)))
 	return n
 
+# The casting those come from when they go with it (2014's Heroism: "the target loses any remaining temporary hit
+# points from this spell"; core/play.gd give_temp), else "".
+static func turn_temp_from(ch: Dictionary) -> String:
+	for r in records(ch):
+		if str(r.get("kind", "")) == "spell" and spell_fx(r).get("temp_ends", false) and int(r.get("mod", 0)) == turn_temp(ch):
+			return str(r.get("key", ""))
+	return ""
+
 # The switches this character has, usable now (equipped, or carried for the broom and the gem;
 # attuned when it needs it): [{id, name, fam, e, on}], in the gear's order.
 static func switches(ch: Dictionary) -> Array:

@@ -2262,7 +2262,7 @@ static func _fight_conds(net, id: String) -> Array:
 		return []
 	for x in net.fight.get("list", []):
 		if str(x.get("id", "")) == id:
-			return (x.get("conds", []) as Array).map(func(c): return str(c.get("n", "")))
+			return (x.get("conds", []) as Array).map(func(c): return str(c.get("n", ""))).filter(func(n): return n != "Invisible" or Fight.mast_by(x, "Outlined").is_empty())  # (Faerie Fire)
 	return []
 
 # The players' Help that a DM token's attack on aim uses (core/fight.gd help_got's), {} when none.
@@ -2290,6 +2290,10 @@ static func _roll_used(mv, tk: Dictionary, am: Dictionary) -> void:
 		if here:
 			Fight.help_use(net.fight, str(hlp.id), "help", str(by))
 		net.fight_op({"op": "help_used", "id": str(hlp.id), "kind": "attack", "by": str(by)})
+	for u in rules.get("next", {}).get("uses", []):
+		if here:
+			Fight.mast_use(net.fight, str(rules.next.id), str(u.p), str(u.by))
+		net.fight_op({"op": "mastery_used", "id": str(rules.next.id), "p": str(u.p), "by": str(u.by)})
 	if rules.get("sapped", false):
 		if here:
 			Fight.mast_use(net.fight, str(tk.get("id", "")), "Sap")
@@ -2391,6 +2395,9 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	var hlp := help_on(mv, net, tk, aim)
 	if not hlp.is_empty():
 		ex.adv_more.append(str(hlp.name))
+	# A Guiding Bolt or a Faerie Fire on its target, a Stunning Strike it saved against: anyone's attack has it.
+	var nx: Dictionary = Fight.next_adv(Fight.entry(net.fight, aim), "", "", not "Blinded" in _fight_conds(net, str(tk.get("id", "")))) if net != null and net.in_fight() else {}
+	ex.adv_more.append_array(nx.get("why", []))
 	# 2024's Sap from a player's hit: disadvantage on this one roll.
 	var sap: Array = Fight.mast_by(Fight.entry(net.fight, str(tk.get("id", ""))), "Sap") if net != null and net.in_fight() else []
 	if sap.size():
@@ -2405,6 +2412,7 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	load("res://core/class_play.gd").elusive(sh, r, who)
 	r["help"] = hlp
 	r["sapped"] = sap.size() > 0
+	r["next"] = {"id": aim, "uses": nx.get("uses", [])}
 	if has.call("Assassinate") and str(fe.get("surp", "")) != "" and Fight.surprised_now(net.fight, fe):
 		r["crit"] = true  # "any hit the assassin scores against a surprised creature is a critical hit"
 		r["crit_why"] = "Assassinate: a hit on a surprised creature is a critical hit."

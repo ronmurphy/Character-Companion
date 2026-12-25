@@ -966,6 +966,10 @@ static func _cond_words(s: Dictionary) -> String:
 	return "Turned" if s.get("turned", false) == true else " and ".join(s.cond)
 
 static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: String) -> void:
+	# What it leaves on the creature for the rolls after it (Guiding Bolt, Faerie Fire, Bane: core/fight.gd mast_put).
+	if str(r.get("mark", "")) in ["Guiding", "Outlined", "Baned"]:
+		s["mark"] = str(r.mark)
+		s["mark_by"] = {"dev": str(r.get("dev", "")), "spell": str(r.get("attack", "")).left(60) if r.get("conc", false) == true else ""}
 	# A condition on a failed save (data/in_app.json "save_cond": Hold Person): on its turn-order entry
 	# while "It fails the save" is picked (or "It hits": 2024 Ray of Sickness); held by the caster's
 	# concentration (core/table_net.gd spell_end takes it off).
@@ -986,6 +990,8 @@ static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: Strin
 		# A spell with no concentration to end it (2024 Color Spray): off after its own turns, else it
 		# stayed until the DM took it off (Duet's SRD gaps, 2026-12-20, #1).
 		s["cond_left"] = clampi(int(r.get("cond_left", -1)), 1, 100) if int(r.get("cond_left", -1)) > 0 else -1
+		if str(r.get("till", "")) in ["start", "end"]:
+			s["cond_till"] = str(r.till)  # of the caster's next turn (2024 Ray of Sickness)
 		if when != "":
 			s.how = str(s.how) + " · %s: %s" % [when, " and ".join(s.cond).to_lower()]
 		if r.get("cond_wake", false) == true:
@@ -1009,6 +1015,10 @@ static func _note_add(s: Dictionary, more: String) -> void:
 # A save spell's condition (s.cond) on its creature's fight entry, or off again when the DM picks
 # "It saved" or Undo. Only in a fight (conditions live in it).
 static func _cond_apply(net, s: Dictionary, on: bool) -> void:
+	if s.has("mark") and net != null and net.in_fight() and not s.get("missing", false) and (s.get("mark_on", false) == true) != on:
+		s["mark_on"] = on
+		net.fight_op({"op": "mastery", "id": str(s.id), "p": str(s.mark), "by": _from_id(net, s.mark_by), "name": str(s.who), "uid": str(s.log_id), "on": on,
+			"till": "end" if s.mark == "Guiding" else "", "spell": str(s.mark_by.spell), "dev": str(s.mark_by.dev)})
 	if not (s.get("cond") is Array) or (s.cond as Array).is_empty() or net == null or s.get("missing", false):
 		return
 	if (s.get("cond_on", false) == true) == on:
@@ -1030,6 +1040,8 @@ static func _cond_apply(net, s: Dictionary, on: bool) -> void:
 		if on and not by.is_empty() and not (s.get("cond_stays") is Array and n in s.cond_stays):
 			op["by"] = str(by.get("dev", ""))
 			op["spell"] = str(by.get("spell", ""))
+		if on and s.has("cond_till"):
+			op.merge({"till": s.cond_till, "till_by": _from_id(net, {"dev": str(s.get("cond_dev", ""))}), "left": maxi(1, int(op.left)) + 1}, true)
 		if on and str(s.get("cond_dev", "")) != "":
 			op["who"] = load("res://core/reminders.gd").id_of_dev(net, str(s.cond_dev))  # "Charmed by Mira", concentrating or not
 		net.fight_op(op)

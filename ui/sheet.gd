@@ -2497,6 +2497,8 @@ func _target_fx(a := {}) -> Dictionary:
 		return {"dis": own} if own.size() else {}
 	var Fight = load("res://core/fight.gd")
 	var conds: Array = Fight.entry(net.fight, str(tg.get("id", ""))).get("conds", [])
+	if Fight.mast_by(Fight.entry(net.fight, str(tg.get("id", ""))), "Outlined").size():
+		conds = conds.filter(func(c): return str(c.get("n", "")) != "Invisible")  # Faerie Fire: it "can't benefit" from it
 	var f := TargetPick.table_toks(get_tree())
 	var gap := TargetPick.gap(f.toks[f.mine], tg) if f.mine >= 0 else 1
 	if opp and a.get("ranged", false) != true:  # "right before the creature leaves your reach": its token may have moved on already (a caught missile thrown back isn't one)
@@ -2556,7 +2558,7 @@ func _vex_fx(net) -> Dictionary:
 	if tg == "" or me == "":
 		return {}
 	var Fight = load("res://core/fight.gd")
-	var x: Dictionary = Fight.next_adv(Fight.entry(net.fight, tg), me)
+	var x: Dictionary = Fight.next_adv(Fight.entry(net.fight, tg), me, "Vex, from your last hit on it", not "Blinded" in Play.conditions(ch))
 	return {} if x.is_empty() else {"why": " and ".join(x.why), "id": tg, "uses": x.uses}
 
 # That roll is made: gone for everyone, and here at once (as _help_spent).
@@ -2710,7 +2712,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	if kind == "attack":
 		var seen := ItemPlay.broken_by(ch, "attack")
 		if seen.size():
-			pre.append(["Attacking ends your %s: you're visible" % " and ".join(seen), t.text2])
+			pre.append(["Attacking ends your %s" % " and ".join(seen) + (": you're visible" if seen != ["Sanctuary"] else ""), t.text2])
 			_status_saved.call_deferred()  # the Invisible chip goes now, not at the next rebuild
 	if r.fail != "":
 		pre.append(["Fails on its own (%s)" % r.fail, t.danger])
@@ -3419,6 +3421,8 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?", nat := true) -> Diction
 	for rd in SrdSpells.riders_now(ch, _fight_id(), _fight_round()):
 		if spell_atk and not (str(rd.name) == "Hex" or (str(rd.name) == "Hunter's Mark" and Edition.of(ch) == "2024")):
 			continue
+		if str(rd.name) == "Divine Favor" and str(a.get("kind", "")) == "unarmed" and Edition.is_2024(ch):
+			continue  # "your attacks with weapons", and an Unarmed Strike isn't one (SRD 5.2 p. 190)
 		var sure := true
 		if rd.mark:
 			var mk := SrdSpells.mark_of(ch, str(rd.name))
@@ -6589,7 +6593,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# you (Fear's 30-ft cone: that far), so the condition goes to the one picked now, not the last one
 	# aimed at. Placed on the map (Web): those in it.
 	var sc_more := []  # the creatures after the first (a higher slot's: _aim_more)
-	if Play.can_cast(ch, i, at_level) and not place.has("origin") and (when in ["", "again"] or sc_on):
+	if Play.can_cast(ch, i, at_level) and not place.has("origin") and not buff_ans.has("targets") and (when in ["", "again"] or sc_on):  # (Sanctuary's ward: who it's for is picked already)
 		var reach := TargetPick.spell_reach(sp)
 		if reach <= 0 and smite_spell(sp):
 			reach = _melee_reach()
@@ -7040,7 +7044,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	if lines.is_empty():
 		lines.append(["Cast." if int(sp.level) == 0 else "Slot spent.", t.text])
 	if unseen.size():
-		lines.append(["Casting ends your %s: you're visible" % " and ".join(unseen), t.text2])
+		lines.append(["Casting ends your %s" % " and ".join(unseen) + (": you're visible" if unseen != ["Sanctuary"] else ""), t.text2])
 	if int(sp.level) > 0 or sp.get("concentration") or later_dice != "" or unseen.size() or held != "":  # (Mending: a cantrip of a minute)
 		_changed()
 	else:
@@ -7218,6 +7222,9 @@ func _sc_how(sp: Dictionary, sc: Dictionary, conds: Array) -> Dictionary:
 		x["cond_stays"] = sc.stays  # Earthquake's Prone: it lies there when the spell ends too
 	if int(sc.get("turns", 0)) > 0:
 		x["cond_left"] = int(sc.turns)  # 2024 Color Spray: no concentration to end it, so its turns
+	for k in ["mark", "till"]:  # Guiding Bolt's advantage; until the end of your next turn (2024 Ray of Sickness)
+		if sc.has(k):
+			x[k] = str(sc[k])
 	for k in ["not_me", "at_turn", "cond_all"]:
 		if sc.get(k, false) == true:
 			x[k] = true

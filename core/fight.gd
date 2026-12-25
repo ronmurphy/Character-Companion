@@ -828,6 +828,9 @@ static func mast_put(f: Dictionary, id: String, rec: Dictionary) -> bool:
 		l = l.filter(func(m): return m is Dictionary and str(m.get("p", "")) != "Hamstring")
 	var m := {"p": str(rec.p), "by": by, "name": str(entry(f, by).get("name", rec.get("name", "?"))), "uid": str(rec.get("uid", "")),
 		"ends": 2 if str(f.get("cur", "")) == by else 1}
+	for k in ["cond", "spell", "dev"]:  # a spell's: the condition it times (Held), the concentration it ends with, whose
+		if str(rec.get(k, "")) != "":
+			m[k] = str(rec[k])
 	if str(rec.get("till", "")) in ["start", "end", "its", "own"]:
 		m["till"] = str(rec.till)
 	if str(rec.get("till", "")) == "own":
@@ -845,8 +848,8 @@ static func _mast_drop(f: Dictionary, gone: Callable, over := []) -> bool:
 			var off := (e.mast as Array).filter(func(m): return not (m is Dictionary) or gone.call(e, m))
 			e["mast"] = (e.mast as Array).filter(func(m): return m is Dictionary and not off.any(func(o): return is_same(o, m)))
 			for m in off:
-				if m is Dictionary and str(m.get("p", "")) == "Stun":
-					_stun_over(f, e, str(m.get("uid", "")), over)
+				if m is Dictionary and str(m.get("p", "")) in ["Stun", "Held"]:
+					_stun_over(f, e, str(m.get("uid", "")), over, str(m.get("cond", "Stunned")))
 			any = any or e.mast.size() != n
 			if (e.mast as Array).is_empty():
 				e.erase("mast")
@@ -857,15 +860,16 @@ static func mast_off(f: Dictionary, id: String, uid: String) -> bool:
 	return uid != "" and not entry(f, id).is_empty() and _mast_drop(f, func(_e, m): return str(m.get("uid", "")) == uid)
 
 # A Stunning Strike's end: its Stunned goes, unless something else stuns it still, or the DM took it off already.
-static func _stun_over(f: Dictionary, e: Dictionary, uid: String, over: Array) -> void:
+# So does a spell's condition that lasts until the caster's next turn ("Held": Ray of Sickness's Poisoned).
+static func _stun_over(f: Dictionary, e: Dictionary, uid: String, over: Array, n := "Stunned") -> void:
 	var its := func(h): return uid != "" and str(h.get("uid", "")) == uid
-	if not holds_of(e, "Stunned").any(its):
+	if not holds_of(e, n).any(its):
 		return
-	var sec: bool = _cond_of(e, "Stunned").get("sec", false) == true
-	if hold_off(e, "Stunned", its):
+	var sec: bool = _cond_of(e, n).get("sec", false) == true
+	if hold_off(e, n, its):
 		return
-	set_cond(f, str(e.id), "Stunned", false)
-	over.append({"id": str(e.id), "n": "Stunned", "dev": str(e.get("dev", "")), "sec": sec})
+	set_cond(f, str(e.id), n, false)
+	over.append({"id": str(e.id), "n": n, "dev": str(e.get("dev", "")), "sec": sec})
 
 # The roll it counted for is made: a sapped creature's attack (p Sap, by "": everyone's), or the
 # attacker's own next attack on it (Vex, by them). Staggering Blow's save: only that is over ("saved"); "it
@@ -895,6 +899,16 @@ static func mast_end(f: Dictionary, by: String, over := []) -> void:
 				m["ends"] = int(m.get("ends", 1)) - 1
 	_mast_drop(f, func(_e, m): return (str(m.get("p", "")) == "Vex" or str(m.get("till", "")) in ["end", "own"]) and int(m.get("ends", 1)) <= 0, over)
 
+# A spell's concentration is over (dev: the caster's): its marks go. Returns them, [{id, m}], for "it goes on after all".
+static func mast_spell_end(f: Dictionary, dev: String, spell: String) -> Array:
+	var off := []
+	_mast_drop(f, func(e, m):
+		var its: bool = str(m.get("spell", "")) == spell and spell != "" and str(m.get("dev", "")) == dev
+		if its:
+			off.append({"id": str(e.get("id", "")), "m": m})
+		return its)
+	return off
+
 # The names of those whose p is on this entry, each once (by: only theirs); [] for none.
 static func mast_by(e: Dictionary, p: String, by := "") -> Array:
 	var out := []
@@ -913,7 +927,9 @@ static func no_opp(e: Dictionary) -> bool:
 
 # What gives my next attack roll on it (me: my entry's id) advantage, once: my own Vex, and anybody's 2024 Stunning
 # Strike it saved against. {why: [...], uses: [{p, by}]}, {} for none. own: how my Vex is told.
-static func next_adv(e: Dictionary, me: String, own := "Vex, from your last hit on it") -> Dictionary:
+# A spell's marks too, anybody's: Guiding Bolt's one attack, and Faerie Fire's outline, which no attack uses up (sees:
+# the attacker can see it).
+static func next_adv(e: Dictionary, me: String, own := "Vex, from your last hit on it", sees := true) -> Dictionary:
 	var out := {"why": [], "uses": []}
 	if me != "" and not mast_by(e, "Vex", me).is_empty():
 		out.why.append(own)
@@ -922,14 +938,19 @@ static func next_adv(e: Dictionary, me: String, own := "Vex, from your last hit 
 		if m is Dictionary and str(m.get("p", "")) == "Daze" and not m.get("saved", false):
 			out.why.append("%s's Stunning Strike" % str(m.get("name", "?")))
 			out.uses.append({"p": "Daze", "by": str(m.get("by", ""))})
-	return out if out.uses.size() else {}
+		elif m is Dictionary and str(m.get("p", "")) == "Guiding":
+			out.why.append("%s's Guiding Bolt" % str(m.get("name", "?")))
+			out.uses.append({"p": "Guiding", "by": str(m.get("by", ""))})
+		elif m is Dictionary and str(m.get("p", "")) == "Outlined" and sees:
+			out.why.append("outlined by %s" % str(m.get("name", "?")))
+	return out if out.why.size() else {}
 
 # "Sapped by Eri", for the turn order and the monster's card, and what it does. "": nothing to say (a Stun's Stunned
 # has a chip of its own).
 static func mast_word(m: Dictionary) -> String:
-	if str(m.get("p", "")) == "Stun":
+	if str(m.get("p", "")) in ["Stun", "Held"]:
 		return ""
-	return "%s by %s" % [{"Sap": "Sapped", "Slow": "Slowed", "Vex": "Vexed", "Hamstring": "Hamstrung", "Stagger": "Staggered", "Sunder": "Sundered", "Daze": "Half speed", "Addle": "Addled", "NoReact": "No reactions", "Dazed": "Dazed"}.get(str(m.get("p", "")), str(m.get("p", ""))), str(m.get("name", "?"))]
+	return "%s by %s" % [{"Sap": "Sapped", "Slow": "Slowed", "Vex": "Vexed", "Hamstring": "Hamstrung", "Stagger": "Staggered", "Sunder": "Sundered", "Daze": "Half speed", "Addle": "Addled", "NoReact": "No reactions", "Dazed": "Dazed", "Guiding": "Guiding Bolt"}.get(str(m.get("p", "")), str(m.get("p", ""))), str(m.get("name", "?"))]
 
 static func mast_why(m: Dictionary) -> String:
 	var who := str(m.get("name", "?"))
@@ -943,6 +964,9 @@ static func mast_why(m: Dictionary) -> String:
 		"Daze": return ("Half its speed until %s's turn. Tap: off" if m.get("saved", false) else "Half its speed, and the next attack on it has advantage, until %s's turn. Tap: off") % who
 		"Addle": return "No opportunity attacks until its own turn starts. Tap: off"
 		"NoReact": return "No reactions until %s's next turn ends. Tap: off" % who
+		"Guiding": return "The next attack roll on it has advantage, until %s's next turn ends. Tap: off" % who
+		"Outlined": return "Attacks on it have advantage if the attacker can see it, and it can't be invisible, while %s concentrates. Tap: off" % who
+		"Baned": return "1d4 off each of its attack rolls and saves while %s concentrates. Tap: off" % who
 		"Dazed": return "On its next turn it only moves, or takes an action, or a bonus action. Tap: off"
 	return ""
 

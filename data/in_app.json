@@ -175,6 +175,7 @@
 			{
 				"do": "buff",
 				"who": 1,
+				"up": 1,
 				"mods": [
 					[
 						"immunity",
@@ -184,8 +185,8 @@
 				],
 				"temp_turn": "mod",
 				"text": "Immune to being frightened, and temporary hit points (%d) at the start of each of your turns.",
-				"2024": {
-					"up": 1
+				"2014": {
+					"temp_ends": true
 				}
 			}
 		],
@@ -575,7 +576,8 @@
 						"Poisoned"
 					],
 					"turns": 1,
-					"note": "Until the end of the caster's next turn: the app takes it off when its own next turn ends."
+					"note": "Until the end of the caster's next turn.",
+					"till": "end"
 				}
 			}
 		],
@@ -624,7 +626,8 @@
 				],
 				"2024": {
 					"stays": [],
-					"up": 1
+					"up": 1,
+					"note": "It repeats the save at the end of each of its turns, and when it takes damage (with advantage). It can't stand up until the spell ends."
 				}
 			}
 		],
@@ -635,7 +638,12 @@
 				"cond": [
 					"Charmed"
 				],
-				"note": "A humanoid; advantage on the save if you or your companions are fighting it."
+				"2014": {
+					"note": "A humanoid; advantage on the save if you or your companions are fighting it. It ends if any of you does anything harmful to it."
+				},
+				"2024": {
+					"note": "A humanoid; advantage on the save if you or your companions are fighting it. It ends if any of you damages it."
+				}
 			}
 		],
 		"Blindness/Deafness": [
@@ -775,7 +783,8 @@
 						"Blinded"
 					],
 					"turns": 1,
-					"note": "Until the end of the caster's next turn: the app takes it off when its own next turn ends."
+					"note": "Until the end of the caster's next turn.",
+					"till": "end"
 				},
 				"2014": {
 					"cond": [
@@ -787,7 +796,8 @@
 					"unmoved": [
 						"sight"
 					],
-					"note": "Until the spell ends: 1 round."
+					"note": "For 1 round: until the end of the caster's next turn.",
+					"till": "end"
 				}
 			}
 		],
@@ -830,7 +840,8 @@
 				"many": 3,
 				"up": 1,
 				"fail": "1d4 less on its attacks and saves",
-				"note": "Until the spell ends: roll a d4 and take it off each of its attack rolls and saving throws."
+				"note": "Until the spell ends: roll a d4 and take it off each of its attack rolls and saving throws.",
+				"mark": "Baned"
 			}
 		],
 		"Slow": [
@@ -852,7 +863,8 @@
 			{
 				"do": "save_cond",
 				"fail": "outlined: attacks on it have advantage",
-				"note": "Until the spell ends attacks on it have advantage if the attacker can see it, and it can't be invisible."
+				"note": "Until the spell ends attacks on it have advantage if the attacker can see it, and it can't be invisible.",
+				"mark": "Outlined"
 			}
 		],
 		"Calm Emotions": [
@@ -1086,6 +1098,48 @@
 						"trait": "Life Bond: when you regain hit points from a level 1+ spell, it regains as many if you're within 5 ft of it."
 					}
 				}
+			}
+		],
+		"Sanctuary": [
+			{
+				"do": "buff",
+				"who": 1,
+				"2014": {
+					"breaks": [
+						"attack"
+					],
+					"text": "Warded: whoever aims an attack or a harmful spell at you makes a WIS save against the caster's DC first, or must pick another target. Not against areas. It ends if you attack, or cast a spell on an enemy."
+				},
+				"2024": {
+					"breaks": [
+						"attack",
+						"cast",
+						"damage"
+					],
+					"text": "Warded: whoever aims an attack roll or a damaging spell at you makes a WIS save against the caster's DC first, or must pick another target. Not against areas. It ends if you make an attack roll, cast a spell or deal damage."
+				}
+			}
+		],
+		"Thunderwave": [
+			{
+				"do": "save_cond",
+				"fail": "pushed 10 ft away from the caster"
+			}
+		],
+		"Dissonant Whispers": [
+			{
+				"do": "save_cond",
+				"2024": {
+					"fail": "it runs from the caster with its reaction",
+					"note": "If it still has its reaction: as far away as it can, by the safest route."
+				}
+			}
+		],
+		"Guiding Bolt": [
+			{
+				"do": "save_cond",
+				"fail": "the next attack on it has advantage",
+				"mark": "Guiding"
 			}
 		]
 	}

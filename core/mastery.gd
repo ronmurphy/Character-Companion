@@ -29,7 +29,8 @@ const RANGED := ["Blowgun", "Dart", "Hand Crossbow", "Heavy Crossbow", "Light Cr
 const SWAPS := ["Push", "Sap", "Slow"]  # a level 9 Fighter's Tactical Master, in place of the weapon's own
 const MAY := ["Push", "Topple"]  # "you can": the player may leave it off
 const NO_DAMAGE := ["Tumble", "Forceful", "Hamstring", "Stagger", "Sunder"]  # sent alone after a hit: a goliath's Hill's Tumble (core/gifts.gd), Brutal Strike's (core/class_play.gd BRUTAL)
-const KEPT := ["Sap", "Slow", "Vex", "Hamstring", "Stagger", "Sunder", "Stun", "Daze", "Addle", "NoReact", "Dazed"]  # on the creature's fight entry (core/fight.gd mast_put); the last five: core/after_hit.gd ("Daze" is Stunning Strike's half Speed, "Dazed" Cunning Strike's)
+const KEPT := ["Sap", "Slow", "Vex", "Hamstring", "Stagger", "Sunder", "Stun", "Daze", "Addle", "NoReact", "Dazed",  # on the creature's fight entry (core/fight.gd mast_put); the last five: core/after_hit.gd ("Daze" is Stunning Strike's half Speed, "Dazed" Cunning Strike's)
+	"Guiding", "Outlined", "Baned", "Held"]  # a spell's (data/in_app.json save_cond "mark", "till"): Guiding Bolt, Faerie Fire, Bane, and a condition timed by the caster's turn
 const HAMSTRING_FT := 15
 const FORCE_FT := 15
 const SUNDER := 5
