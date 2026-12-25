@@ -2173,6 +2173,7 @@ func _cast_kind(sp: Dictionary) -> String:
 
 # Loading (both years): one shot from it per action, whatever Extra Attack gives (not with Crossbow
 # Expert, 2014's or 2024's). In a fight on your turn: one for the Attack action, two with Action Surge.
+# "Only one piece of ammunition from it": each weapon has its own shot, two of a kind two.
 func _loading_block(a: Dictionary) -> bool:
 	if not str(a.get("notes", "")).contains("Loading") or Effects.has_feature(ch, "Crossbow Expert"):
 		return false
@@ -2180,7 +2181,7 @@ func _loading_block(a: Dictionary) -> bool:
 	if net == null or net.lock_off or net.is_dm() or not net.is_my_turn():
 		return false
 	var tu: Dictionary = net.my_turn()
-	if int(tu.get("loading", 0)) >= (2 if tu.get("surge", false) else 1):
+	if int(U.dg(tu, "loading").get(str(a.name), 0)) >= int(a.get("qty", 1)) * (2 if tu.get("surge", false) else 1):
 		net.say("turn", "%s has Loading: one shot per action, even with more attacks." % str(a.name), 3.0)
 		return true
 	return false
@@ -2189,7 +2190,7 @@ func _loading_used(a: Dictionary) -> void:
 	var net = _table()
 	if str(a.get("notes", "")).contains("Loading") and net != null and net.is_my_turn():
 		var tu: Dictionary = net.my_turn()
-		tu["loading"] = int(tu.get("loading", 0)) + 1
+		tu["loading"] = U.dg(tu, "loading").merged({str(a.name): int(U.dg(tu, "loading").get(str(a.name), 0)) + 1}, true)
 
 # Ammunition, when the DM counts it (core/ammo.gd, the table's rule; the user, 2026-12-19: "needs
 # to also count for the players if the DM has the option enabled"). Before the shot: with none of
@@ -2664,7 +2665,8 @@ var _last_d20 := {}  # the last d20 roll, for 2024's Heroic Inspiration reroll
 # reaction (not the turn's Attack).
 # free: 2024's Weapon Mastery (core/mastery.gd), an attack that takes neither an attack of the Action nor
 # the bonus action: "Nick" (the off-hand attack as part of the Attack action), "Cleave" (at a second
-# creature beside the one just hit, aimed at already: _cleave_verdict).
+# creature beside the one just hit, aimed at already: _cleave_verdict). And "Throw", a flask of 2014's: the whole
+# action (ui/turn_ui.gd _gear_do asked for it already).
 func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	if a.has("off"):  # a Sun Blade with no blade out (core/engine.gd)
 		_toast(str(a.name), str(a.off), "")
@@ -2673,8 +2675,11 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 		return
 	if opp:
 		a = a.merged({"opp": true})  # off my turn, at the one leaving my reach: its conditions count (_target_fx)
+	# 2014's Net: its one attack is the whole action too, unless it's Haste's.
+	var tu0: Dictionary = _table().my_turn() if _table() != null else {}
+	var whole: bool = free == "Throw" or (a.get("whole", false) == true and not opp and bonus == "" and (not tu0.get("hasteAtk", false) or _table().haste_made(tu0)))
 	if free == "":
-		if _blocked("reaction" if opp else ("bonus" if bonus != "" else "attack"), 0 if opp or bonus != "" else _beams(a), {} if opp or bonus != "" else a):
+		if _blocked("reaction" if opp else ("bonus" if bonus != "" else ("action" if whole else "attack")), 0 if opp or bonus != "" else _beams(a), {} if opp or bonus != "" else a):
 			return
 		if not opp and bonus == "" and _loading_block(a):
 			return
@@ -2703,6 +2708,8 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	_changed_quiet()
 	if opp:
 		pass  # the reaction (ui/opp_card.gd marked it)
+	elif whole:
+		_turn_used("whole", a)
 	elif free != "":
 		if free == "Nick" and _table() != null and not _table().my_turn().is_empty():
 			_table().my_turn()["nicked"] = true
@@ -7420,10 +7427,13 @@ func _turn_used(kind: String, a := {}) -> void:
 		if kind == "attack" and str(a.get("kind", "")) == "spell":
 			net.cantrip_used(a, _beams(a))  # a cantrip: a whole action (core/table_net.gd _cantrip_block)
 		else:
-			if kind == "attack" and not a.is_empty():
+			if kind in ["attack", "whole"] and not a.is_empty():
 				net.swung(a)  # with a light weapon or not: the off-hand attack's reminder
-			net.turn_use(kind)
-		if kind == "attack" and not net.turn.is_empty():
+			if kind == "whole":  # one attack that takes the whole action (2014's thrown flasks and Net)
+				net.turn_use("action", str(a.name))
+			else:
+				net.turn_use(kind)
+		if kind in ["attack", "whole"] and not net.turn.is_empty():
 			net.turn["rolls"] = int(net.turn.get("rolls", 0)) + 1  # rolled, not marked: no undo (ui/turn_ui.gd)
 
 # Initiative from the sheet answers the DM's call (sheet-only players too): r = _d20's.
@@ -8317,7 +8327,7 @@ func _item_build(v: VBoxContainer) -> void:
 				_pop_redraw()))
 		v.add_child(_chip_flow(chips))
 	var c = it.get("charges")
-	var use: Dictionary = SRD.use_of(it)
+	var use: Dictionary = SRD.use_of(it, Edition.of(ch))
 	if c is Dictionary and U.num(c.get("max")) > 0:
 		var mx := int(U.num(c.max))
 		var left := mx - int(U.num(c.get("used")))
@@ -8392,6 +8402,12 @@ func _item_build(v: VBoxContainer) -> void:
 				line.name = "ItemLine"
 				v.add_child(line)
 		v.add_child(row)
+	if SRD.pack_of(it) != "" and int(U.num(it.get("quantity"))) > 0:  # one item (from before, or D&D Beyond's): its things can't be used
+		v.add_child(K.HB(8, [K.expand(K.center_v(K.L("Unpacked, each thing in it is a row of its own.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))),
+			_small_btn("Unpack", func():
+				Play.unpack(ch, _item_id)
+				_gear_save()
+				_close_pop())]))
 	# Its spells (core/item_spells.gd): cast from here outside a fight too (in one, the turn's Cast a
 	# spell and Use an object list them).
 	for o in ItemSpells.options(ch).filter(func(x): return str(x.id) == _item_id):

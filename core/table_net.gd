@@ -3244,7 +3244,10 @@ func _reward_back_in(mid: String) -> void:
 			if x is Dictionary and str(x.get("name", "")).to_lower() == name.to_lower() and not x.get("isContainer", false):
 				have = x
 		if have.is_empty():
-			short.append(name)
+			var gone = Play.take_pack(ch, name, q)  # an equipment pack came as its things
+			short.append_array([name] if gone == null else gone)
+			if gone != null:
+				said.append(name if q == 1 else "%d × %s" % [q, name])
 			continue
 		var left := int(float(have.get("quantity", 1))) - q
 		if left > 0:

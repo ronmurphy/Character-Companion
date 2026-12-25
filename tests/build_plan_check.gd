@@ -55,6 +55,7 @@ func _same(a: Dictionary, b: Dictionary) -> bool:  # two characters, but for the
 				e.erase("id")
 				e.erase("levelUp")
 				e.erase("readyBy")
+				e.erase("containerId")  # (a pack's things: in its backpack, by its id)
 		return JSON.stringify(x)
 	return bare.call(a) == bare.call(b)
 

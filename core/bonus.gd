@@ -143,7 +143,7 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 			e.ok = false
 		out.append(e)
 	# The off-hand attack (two-weapon fighting; the user, 2026-12-11: "build out bonus actions a bit"):
-	# with two light melee weapons, after the Attack action, the other one, its damage without the
+	# with two light weapons (2014: melee), after the Attack action, the other one, its damage without the
 	# ability modifier (core/engine.gd "offhand"). Its button picks which (ui/turn_ui.gd).
 	var light := []
 	var held := 0  # a stack (Dagger × 2) counts as two

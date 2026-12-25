@@ -435,6 +435,7 @@ func _run() -> void:
 	var nopt: Array = GearUse.options(gu).filter(func(x): return str(x.gear.name) == "Net")
 	var RP = load("res://ui/roll_pad.gd")
 	RP.set_real_dice(true)
+	net.turn = {}  # (the action is caltrops' by now, and 2014's Net takes the whole action)
 	var att0 := int(net.my_turn().get("attacks", 0))
 	var pend := [true]
 	var go := func():
@@ -448,7 +449,7 @@ func _run() -> void:
 			pd._finish({"cancel": true})
 	for k in 4:
 		await process_frame
-	eq("a net's to-hit pad closed: still in the pack, no attack used", [nopt.size(), not pend[0], int(gu.items[-1].quantity), int(net.my_turn().get("attacks", 0))], [1, true, 1, att0])
+	eq("a net's to-hit pad closed: still in the pack, no attack used", [nopt.size(), not pend[0], int(gu.items[-1].quantity), int(net.my_turn().get("attacks", 0)), net.my_turn().action], [1, true, 1, att0, false])
 	RP.set_real_dice(false)
 	# Grapple and Shove (core/grapple.gd, Antigravity's, merged 2026-12-11): chips in the Action list;
 	# each takes one attack, goes in the history, and "Not used after all" marks its line undone.

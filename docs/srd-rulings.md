@@ -95,3 +95,14 @@ Look here before reporting or changing one of these. A choice stands until the o
   Sacred Weapon, count in full until the DM says otherwise.
 - **The same condition from two effects:** each has its own duration, and the longest is shown. The DM's or the player's own tap takes it
   off altogether, whatever holds it.
+- **Areas and walls, both years:** what gives total cover stops an area too: a wall or a shut door, not a window or a
+  grate. 2014's spells that say "spreads around corners" (Fireball, the fogs) go round a wall's end; 2024's text hasn't
+  got the words, so they go straight. A point put on a wall is on the caster's side of it.
+- **The same spell from two castings:** the more potent is the one that gives more hit points (Aid) or temporary ones
+  (Heroism); else they're equal, and the latest counts. The other waits, and counts again if it outlasts the first.
+- **2014 rituals:** a Fighter's or Rogue's subclass spells can't be cast as rituals: only a feature that says so allows it.
+- **2014's thrown flasks and Net:** a flask is "as an action", and a Net is one attack whatever Extra Attack gives, so
+  either is the whole action. In 2024 each takes the place of one attack.
+- **Holy Water on a creature that's neither fiend nor undead:** it does nothing. The DM's card says why, the players read
+  only "no effect". A creature the DM gave no type takes the damage.
+- **Equipment packs:** a pack comes as its container and its things, and weighs in all what the book gives the pack.

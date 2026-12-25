@@ -374,10 +374,10 @@ static func _read_spells(pg: Dictionary) -> Dictionary:
 
 # ---------- building the character ----------
 
-static func _srd_entry(name: String) -> Dictionary:
+static func _srd_entry(name: String, year := "2014") -> Dictionary:
 	var n := name.to_lower()
 	var best := {}
-	for e in SRD.all():
+	for e in SRD.all(year):
 		var en := str(e.name).to_lower()
 		if en == n:
 			return e.duplicate(true)
@@ -395,9 +395,9 @@ static func _plus(name: String) -> Array:
 		return [m.get_string(2).strip_edges(), int(m.get_string(1))]
 	return [name, 0]
 
-static func _item(row: Dictionary, idx: int, attack: Dictionary) -> Dictionary:
+static func _item(row: Dictionary, idx: int, attack: Dictionary, year := "2014") -> Dictionary:
 	var p := _plus(row.name)
-	var e := _srd_entry(p[0])
+	var e := _srd_entry(p[0], year)
 	var q: int = maxi(1, row.qty)
 	var it := {"id": "pdf-%s-%d" % [U.slug(row.name), idx], "name": row.name, "quantity": q, "weight": row.weight / q,
 		"equipped": false, "attuned": row.attuned, "requiresAttunement": row.attuned or U.truthy(e.get("requiresAttunement")),
@@ -405,7 +405,7 @@ static func _item(row: Dictionary, idx: int, attack: Dictionary) -> Dictionary:
 		"isContainer": U.truthy(e.get("isContainer")), "contentsWeight": U.num(e.get("contentsWeight", 1.0)),
 		"type": str(e.get("type", "Gear")), "description": "", "charges": null, "modifiers": (e.get("modifiers", []) as Array).duplicate(true)}
 	if U.num(e.get("charges")) > 0:
-		it.charges = {"max": int(e.charges), "used": 0, "reset": "dawn", "resetText": str(e.get("resetText", ""))}
+		it.charges = {"max": int(e.charges), "used": 0, "reset": str(e.get("reset", "dawn")), "resetText": str(e.get("resetText", ""))}
 	if e.get("weapon") is Dictionary:
 		it.weapon = (e.weapon as Dictionary).duplicate(true)
 	elif attack.size():
@@ -617,6 +617,12 @@ static func convert(pages: Array, opts := {}) -> Dictionary:
 			elif o.name == "Defense":
 				mods.append(_mod("bonus", "armored-armor-class", 1, null, null, "Defense"))
 
+	var rules := "2014"
+	for f in fr.features:
+		for c in [f.cite] + f.options.map(func(o): return o.cite):
+			if str(c).contains("2024") or str(c).begins_with("XPHB"):
+				rules = "2024"
+
 	# Gear; weapons in the attacks table are the ones in hand.
 	var items := []
 	var by_name := {}
@@ -626,7 +632,7 @@ static func convert(pages: Array, opts := {}) -> Dictionary:
 	for i in U.ag(gear, "items").size():
 		var row: Dictionary = gear.items[i]
 		var atk: Dictionary = by_name.get(row.name, {}) if not used_attack.has(row.name) else {}
-		var it := _item(row, i, atk)
+		var it := _item(row, i, atk, rules)
 		if atk.size() and it.has("weapon"):
 			it.equipped = true
 			used_attack[row.name] = true
@@ -674,11 +680,6 @@ static func convert(pages: Array, opts := {}) -> Dictionary:
 		if k != "":
 			speeds[k] = int(m.get_string(1))
 	var xp = _int(str(s.xp))
-	var rules := "2014"
-	for f in fr.features:
-		for c in [f.cite] + f.options.map(func(o): return o.cite):
-			if str(c).contains("2024") or str(c).begins_with("XPHB"):
-				rules = "2024"
 	var coins: Dictionary = gear.get("coins", {"cp": 0, "sp": 0, "ep": 0, "gp": 0, "pp": 0})
 	var id := str(opts.get("id", ""))
 	var ch := {

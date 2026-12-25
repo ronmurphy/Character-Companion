@@ -58,6 +58,8 @@ static func options(ch: Dictionary) -> Array:
 			var n := str(it.get("name", "")).strip_edges().to_lower()
 			if not n.begins_with(str(g.key)) or n.begins_with("oil of") or int(U.num(it.get("quantity", 1))) <= 0:
 				continue
+			if str(g.kind) == "kit" and ItemSpells.charges(it)[1] > 0 and ItemSpells.charges(it)[0] <= 0:
+				continue  # its ten uses are gone
 			var text := str(g[ed])
 			out.append({"gear": g, "id": str(it.get("id", "")), "name": str(it.get("name", "")), "qty": int(U.num(it.get("quantity", 1))),
 				"text": text % dc if text.contains("%d") else text, "dc": dc})
@@ -129,11 +131,13 @@ static func turn_of(ch: Dictionary, it: Dictionary, potion := "") -> String:
 	return ""
 
 # A 2014 throw as an attack row for the sheet's own attack roll (ui/sheet.gd rail_attack): DEX, no
-# proficiency (an improvised weapon), or the sheet's Net row when it has one.
+# proficiency (an improvised weapon), or the sheet's Net row when it has one. Ranged: an enemy beside you
+# gives disadvantage, as with a bow; so does a Net past its 5 ft.
 static func attack_of(ch: Dictionary, e: Dictionary) -> Dictionary:
 	var c: Dictionary = Rules.compute(ch)
 	var hit := int(c.abilities.dex.mod)
 	for a in c.get("attacks", []):
 		if str(e.gear.key) == "net" and str(a.get("name", "")).to_lower() == "net":
 			hit = int(a.toHit)
-	return {"name": str(e.gear.name), "kind": "weapon", "toHit": hit, "damage": str(e.gear.dmg), "notes": "Range (%d)" % int(e.gear.ft)}
+	return {"name": str(e.gear.name), "kind": "weapon", "toHit": hit, "damage": str(e.gear.dmg), "ranged": true, "ab": "dex",
+		"notes": "Range (5/15)" if str(e.gear.key) == "net" else "Range (%d)" % int(e.gear.ft)}

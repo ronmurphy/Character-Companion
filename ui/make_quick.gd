@@ -607,7 +607,8 @@ func _meet_page(col: Control, v: Control, foot: Control) -> void:
 	row.call("SPEAKS", ", ".join(f.languages.map(func(x): return _title(x))), _languages_win)
 	if s.proficiencies.tools.size():
 		row.call("TOOLS", ", ".join(s.proficiencies.tools), _tools_win if Maker.tool_asks(f).size() else (_skills_win if Maker.skilled(f) > 0 else null))
-	row.call("CARRIES", ", ".join(hero["items"].map(func(i): return str(i.name) + (" × %d" % int(i.quantity) if int(i.quantity) > 1 else ""))) + ", %d gp" % int(hero.currency.gp), null)
+	# (A pack by its name, not the dozen things in it: core/play.gd add_pack.)
+	row.call("CARRIES", ", ".join(hero["items"].filter(func(i): return i.get("containerId") == null).map(func(i): return str(i.get("pack", i.name)) + (" × %d" % int(i.quantity) if int(i.quantity) > 1 else ""))) + ", %d gp" % int(hero.currency.gp), null)
 	var body := K.VB(3)
 	for i in rows.size():
 		if i > 0:

@@ -1702,6 +1702,9 @@ static func remove_item(ch: Dictionary, id: String) -> void:
 # Add the player's own item: {name, quantity, weight, containerId, magic, requiresAttunement,
 # charges (max, 0 for none), description, equipped}. Returns its id.
 static func add_item(ch: Dictionary, d: Dictionary) -> String:
+	var inside := SRDItems.pack_items(d, _rules(ch))
+	if inside.size():
+		return add_pack(ch, d, inside)
 	var id := "own-%d-%d" % [Time.get_unix_time_from_system(), randi() % 100000]
 	var mx := int(U.num(d.get("charges")))
 	var it := {"id": id, "name": str(d.get("name", "Item")), "quantity": maxi(1, int(U.num(U.orv(d.get("quantity"), 1)))),
@@ -1718,6 +1721,57 @@ static func add_item(ch: Dictionary, d: Dictionary) -> String:
 	if not ch.get("items") is Array:
 		ch["items"] = [it]
 	return id
+
+# An equipment pack (d) as what's in it (core/srd_items.gd pack_items), so its torches light and its oil can be
+# thrown: the container, then each thing in there, a row of its own. In all they weigh what the pack did.
+static func add_pack(ch: Dictionary, d: Dictionary, inside: Array) -> String:
+	var lb := U.num(d.get("weight"))
+	var rest := 0.0
+	for e in inside.slice(1):
+		rest += float(e.weight) * int(e.quantity)
+	var box := ""
+	for e in inside:
+		e["containerId"] = d.get("containerId") if box == "" else box
+		e["equipped"] = box == "" and U.truthy(d.get("equipped"))
+		e["weight"] = maxf(0.0, lb - rest) if box == "" else float(e.weight) * minf(1.0, lb / rest)
+		e["quantity"] = int(e.quantity) * maxi(1, int(U.num(U.orv(d.get("quantity"), 1))))
+		var id := "%s-%d" % [add_item(ch, e), ch["items"].size()]  # (made in one second: the row's number keeps them apart)
+		ch["items"][-1]["id"] = id
+		if box == "":
+			box = id
+			ch["items"][-1]["pack"] = SRDItems.pack_of(d)  # for a take back (take_pack)
+	return box
+
+# A pack that's one item on the sheet (from before, or D&D Beyond's), unpacked. False when it isn't one.
+static func unpack(ch: Dictionary, id: String) -> bool:
+	var it = item(ch, id)
+	var inside: Array = SRDItems.pack_items(it, _rules(ch)) if it is Dictionary and int(U.num(it.get("quantity", 1))) > 0 else []
+	if inside.is_empty():
+		return false
+	add_pack(ch, it, inside)
+	remove_item(ch, id)
+	return true
+
+# q of a pack that came as its things, taken back by the DM: what was gone already, or null when there's none.
+static func take_pack(ch: Dictionary, name: String, q: int):
+	var boxes := U.ag(ch, "items").filter(func(x): return str(x.get("pack", "")).to_lower() == name.to_lower() and name != "")
+	if boxes.is_empty():
+		return null
+	var box: Dictionary = boxes[-1]
+	var gone := []
+	var inside := SRDItems.pack_items({"name": name}, _rules(ch))
+	inside.reverse()  # the container last: what else is in it stays with the character
+	for e in inside:
+		var n := int(e.quantity) * q
+		var had := U.ag(ch, "items").filter(func(x): return is_same(x, box) if is_same(e, inside[-1]) else (str(x.get("containerId")) == str(box.id) and str(x.name) == str(e.name)))
+		var left := (int(U.num(had[0].get("quantity", 1))) if had.size() else 0) - n
+		if left < 0:
+			gone.append("%d %s" % [-left, str(e.name)])
+		if had.size() and left > 0:
+			set_quantity(ch, str(had[0].id), left)
+		elif had.size():
+			remove_item(ch, str(had[0].id))
+	return gone
 
 # Item charges back on a rest: short-rest ones on any rest; long-rest and dawn ones on a long
 # rest. A dawn item whose text says how many ("regains 1d6 + 1") rolls that; else all of them.
@@ -1879,7 +1933,7 @@ static func use_item(ch: Dictionary, id: String, charges := 1, heal_me := false)
 			return {"ok": false, "title": nm, "text": "None left."}
 		it["quantity"] = int(U.num(it.get("quantity"))) - 1
 		charges = 1
-	var u: Dictionary = SRDItems.use_of(it)
+	var u: Dictionary = SRDItems.use_of(it, _rules(ch))
 	var title := nm + (" · %d charge%s" % [charges, "s" if charges > 1 else ""] if c is Dictionary else "")
 	if u.is_empty():
 		var rest := "%d charges left" % (int(U.num(c.max)) - int(U.num(c.used))) if c is Dictionary else "%d left" % int(U.num(it.quantity))

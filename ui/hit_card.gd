@@ -696,6 +696,11 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	if str(r.get("then", "")) != "":  # after the damage (Searing Smite's save, which only ends it)
 		s.how = " · ".join([str(s.how), str(r.then).substr(0, 80)].filter(func(x): return x != ""))
 	var first := 0 if lands or nat1 else 1
+	# Holy water hurts only a fiend or an undead (both years). Said once it lands: a miss or a made save reads as on
+	# any creature, and the players only ever see "no effect", never its kind.
+	if lands and str(r.get("attack", "")) == "Holy Water" and str(st.get("type", "")) != "" and not SaveEdge._is(st, "fiend") and not SaveEdge._is(st, "undead"):
+		edge.none = true
+		edge.why = "Holy Water hurts only fiends and undead"
 	if edge.none:  # Hold Monster on a zombie: nothing happens to it; the DM's tap may still say it does
 		s.options = s.options.filter(func(o): return not o.get("undo", false))
 		first = s.options.size()
@@ -707,7 +712,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		s.cov["off"] = true
 	s["pick"] = first
 	# On every map (ui/fx/attack_fx.gd): it hits, misses, dodges (a DEX save made) or shrugs it off.
-	attack_fx_line(net, r, id, "hit" if lands else ("miss" if s.kind == "roll" else ("save" if str(r.get("save_ab", "")).to_lower().begins_with("dex") else "resist")))
+	attack_fx_line(net, r, id, "hit" if lands else ("miss" if s.kind == "roll" and not edge.none else ("save" if str(r.get("save_ab", "")).to_lower().begins_with("dex") else "resist")))
 	var box := _layer(tree)
 	# The same player's hits close together (Scorching Ray, Extra Attack, Magic Missile at three)
 	# join the card still up: one card, a row for each hit (the user's pick, 2026-12-07: A in
@@ -1221,7 +1226,7 @@ static func _dm_log(net, s: Dictionary) -> void:
 		e["undone"] = true  # the rest stays: "undone · was 7 fire"
 	else:
 		e.merge({"k": "hit", "from": s.why, "to": s.to, "art": s.art, "type": s.type, "monster": true, "undone": false,
-			"taken": int(s.applied), "miss": s.kind == "roll" and not o.on, "saved": s.kind == "save" and not o.on, "none": o.get("none", false) == true or (s.kind == "pool" and not o.on),
+			"taken": int(s.applied), "miss": s.kind == "roll" and not o.on and not o.get("none", false), "saved": s.kind == "save" and not o.on, "none": o.get("none", false) == true or (s.kind == "pool" and not o.on),
 			"how": s.how, "note": _note_of(s) if _note_on(s) else "",
 			"by_dev": str(s.get("dev", "")), "to_id": str(s.get("id", ""))})  # for the rewards' "most damage"
 		if s.get("unseen", false) == true:

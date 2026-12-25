@@ -757,6 +757,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var monk: bool = arts > 0 and monk_weapon(w, Edition.is_2024(ch), ch)
 		if ("Finesse" in props or monk) and x.am("dex") > x.am("str"):
 			ab = "dex"
+		elif "Finesse" in props and x.am("str") > x.am("dex"):
+			ab = "str"  # a Dart, ranged and Finesse: your choice too
 		var pact: bool = not pact_it.is_empty() and is_same(it, pact_it)
 		if pact and Edition.is_2024(ch) and x.am("cha") > x.am(ab):
 			ab = "cha"
@@ -780,7 +782,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 				dmg_bonus += x.mval(m)
 		# Raging. 2014's is "a melee weapon attack using Strength" (SRD 5.1), so a Thrown weapon thrown
 		# (a ranged attack) gets none: its thrown line below. 2024's is "an attack using Strength", thrown too.
-		var rage: int = Effects.melee_bonus(ch) if ab == "str" and w.get("attack") != "ranged" else 0
+		var rage: int = Effects.melee_bonus(ch) if ab == "str" and (w.get("attack") != "ranged" or Edition.is_2024(ch)) else 0
 		dmg_bonus += rage
 		var rage_off: int = 0 if Edition.is_2024(ch) else rage
 		# Fighting styles (both years; Duet's night list, 2026-12-19: neither counted). Dueling: +2 damage
@@ -833,8 +835,10 @@ static func compute(ch: Dictionary) -> Dictionary:
 			die = "1d%d" % arts
 			notes.append("Martial Arts d%d" % arts)
 		var atk := {"name": it.name, "kind": "weapon", "toHit": int(total(parts)), "parts": parts, "proficient": is_prof,
-			"damage": die + (U.signed(dmg_bonus) if dmg_bonus != 0 else "") + " " + str(U.orv(w.get("damageType"), "")),
-			"notes": ", ".join(notes)}
+			"damage": (die + (U.signed(dmg_bonus) if dmg_bonus != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))) if die != "" else "—",  # (a Net deals none)
+			"notes": ", ".join(notes), "qty": maxi(1, int(U.num(it.get("quantity"))))}  # two daggers in one entry are two weapons
+		if str(U.orv(w.get("baseType"), it.name)).to_lower() == "net" and not Edition.is_2024(ch):
+			atk["whole"] = true  # "only one attack regardless of the number of attacks you can normally make" (ui/sheet.gd rail_attack)
 		if hands:
 			# The sheet's tag (ui/sheet.gd _hands_tag): which, and whether it can change.
 			atk["hands"] = hands
@@ -906,15 +910,14 @@ static func compute(ch: Dictionary) -> Dictionary:
 		# too), 2014's two-weapon fighting with a light melee one (core/table_net.gd light_weapon).
 		if "Light" in props:
 			atk["light"] = true
-		# A light melee weapon's off-hand attack (two-weapon fighting, 2014 and 2024's Light property;
-		# core/bonus.gd): its damage without the ability modifier, unless that's negative or the
-		# Two-Weapon Fighting style adds it.
-		if "Light" in props and w.get("attack") != "ranged":
+		# A light weapon's off-hand attack (two-weapon fighting: a melee one in 2014, any Light one in 2024, a
+		# Hand Crossbow too; core/bonus.gd): its damage without the ability modifier, unless that's negative or
+		# the Two-Weapon Fighting style adds it.
+		if "Light" in props and (melee or Edition.is_2024(ch)):
 			var off: float = dmg_bonus - duel - (x.am(ab) if x.am(ab) > 0 and not Effects.has_feature(ch, "Two-Weapon Fighting") else 0)
 			atk["offhand"] = str(U.orv(w.get("damage"), "")) + (U.signed(off) if off != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
 			if atk.has("thrownDamage"):  # thrown off-hand (ui/turn_ui.gd _offhand_list): without 2014's Rage too
 				atk["offhandThrown"] = str(U.orv(w.get("damage"), "")) + (U.signed(off - rage_off) if off - rage_off != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
-			atk["qty"] = maxi(1, int(U.num(it.get("quantity"))))  # two daggers in one entry are two weapons
 		attacks.append(atk)
 	var u_ab := "dex" if arts > 0 and x.am("dex") > x.am("str") else "str"
 	var u_parts: Array = [{"label": SHORT[u_ab] + " modifier", "value": x.am(u_ab)}, {"label": "Proficiency", "value": pb}]
@@ -1183,7 +1186,10 @@ static func _weapon_proficient(x: Ctx, it: Dictionary) -> bool:
 		return true
 	if ItemRules.rider_family(str(it.get("name", ""))) == "Sun Blade" and x.has("proficiency", "shortsword"):
 		return true  # proficient with shortswords or longswords (both years)
-	return x.has("proficiency", U.slug(U.orv(w.get("baseType"), it.get("name"))))
+	var kind := U.slug(U.orv(w.get("baseType"), it.get("name")))
+	var turned := Array(kind.split("-"))  # "crossbow-hand" and "hand-crossbow" (WEAPONS has both) are one weapon
+	turned.reverse()
+	return x.has("proficiency", kind) or x.has("proficiency", "-".join(turned))
 
 static func range_text(r, with_area := true) -> String:
 	if not (r is Dictionary):

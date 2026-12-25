@@ -52,9 +52,20 @@ const WEAPONS := [
 	["Pistol", "martial", "ranged", "1d10", "Piercing", 3, "250 gp", ["Ammunition", "Loading"], "", 30, 90],
 ]
 
+# The four whose numbers 2024 changed (SRD 5.2, page 91), in place of their rows above.
+const WEAPONS_2024 := {
+	"Lance": ["Lance", "martial", "melee", "1d10", "Piercing", 6, "10 gp", ["Heavy", "Reach", "Two-Handed"], "", 0, 0],
+	"Trident": ["Trident", "martial", "melee", "1d8", "Piercing", 4, "5 gp", ["Thrown", "Versatile"], "1d10", 20, 60],
+	"War Pick": ["War Pick", "martial", "melee", "1d8", "Piercing", 2, "5 gp", ["Versatile"], "1d10", 0, 0],
+	"Warhammer": ["Warhammer", "martial", "melee", "1d8", "Bludgeoning", 5, "15 gp", ["Versatile"], "1d10", 0, 0],
+}
+
 # In the 2024 rules only (SRD 5.2): a 2014 sheet doesn't see them (the user, 2026-12-12: "a 2014 char
 # only sees 2014 everything, even if the DM plays a 2024").
 const ONLY_2024 := ["Musket", "Pistol", "Firearm Bullets (10)"]
+# And in 2014's only: 2024 has one Rope, and its Net is gear, not a weapon (GEAR_2024).
+const ONLY_2014 := ["Net", "Rope, hempen (50 feet)", "Rope, silk (50 feet)"]
+const GEAR_2024 := [["Net", 3, "1 gp", ""], ["Rope", 5, "1 gp", ""]]
 
 # Each weapon's mastery in the 2024 rules (SRD 5.2): what a character with Weapon Mastery can use it for.
 const MASTERY := {"Battleaxe": "Topple", "Blowgun": "Vex", "Club": "Slow", "Dagger": "Nick", "Dart": "Vex", "Flail": "Sap",
@@ -105,6 +116,8 @@ const ARMOR := [
 	["Plate Armor", "heavy", 18, 65, "1,500 gp", 15, true],
 	["Shield", "shield", 2, 6, "10 gp", 0, false],
 ]
+
+const KIT_USES := 10  # a Healer's Kit's, both years
 
 # [name, lb, cost, note]; a container's note starts "holds".
 const GEAR := [
@@ -229,6 +242,59 @@ const PACKS := {
 		"2024": ["40 gp", 22, "a Backpack, a Book, Ink, an Ink Pen, a Lamp, 10 flasks of Oil, 10 sheets of Parchment and a Tinderbox"]},
 }
 
+# The same things as rows of Gear, by the names above (a third number: the weight, for one the rules give no row).
+# The container first; the rest go in it (core/play.gd add_pack).
+const PACK_ITEMS := {
+	"Burglar's Pack": {"2014": [["Backpack", 1], ["Ball Bearings (bag of 1,000)", 1], ["String (10 feet)", 1], ["Bell", 1], ["Candle", 5], ["Crowbar", 1], ["Hammer", 1], ["Piton", 10],
+			["Lantern, hooded", 1], ["Oil (flask)", 2], ["Rations (1 day)", 5], ["Tinderbox", 1], ["Waterskin", 1], ["Rope, hempen (50 feet)", 1]],
+		"2024": [["Backpack", 1], ["Ball Bearings (bag of 1,000)", 1], ["Bell", 1], ["Candle", 10], ["Crowbar", 1], ["Lantern, hooded", 1], ["Oil (flask)", 7], ["Rations (1 day)", 5],
+			["Rope", 1], ["Tinderbox", 1], ["Waterskin", 1]]},
+	"Diplomat's Pack": {"2014": [["Chest", 1], ["Case, map or scroll", 2], ["Clothes, fine", 1], ["Ink (1 ounce bottle)", 1], ["Ink Pen", 1], ["Lamp", 1], ["Oil (flask)", 2],
+			["Paper (one sheet)", 5], ["Perfume (vial)", 1], ["Sealing Wax", 1], ["Soap", 1]],
+		"2024": [["Chest", 1], ["Clothes, fine", 1], ["Ink (1 ounce bottle)", 1], ["Ink Pen", 5], ["Lamp", 1], ["Case, map or scroll", 2], ["Oil (flask)", 4], ["Paper (one sheet)", 5],
+			["Parchment (one sheet)", 5], ["Perfume (vial)", 1], ["Tinderbox", 1]]},
+	"Dungeoneer's Pack": {"2014": [["Backpack", 1], ["Crowbar", 1], ["Hammer", 1], ["Piton", 10], ["Torch", 10], ["Tinderbox", 1], ["Rations (1 day)", 10], ["Waterskin", 1],
+			["Rope, hempen (50 feet)", 1]],
+		"2024": [["Backpack", 1], ["Caltrops (bag of 20)", 1], ["Crowbar", 1], ["Oil (flask)", 2], ["Rations (1 day)", 10], ["Rope", 1], ["Tinderbox", 1], ["Torch", 10], ["Waterskin", 1]]},
+	"Entertainer's Pack": {"2014": [["Backpack", 1], ["Bedroll", 1], ["Clothes, costume", 2], ["Candle", 5], ["Rations (1 day)", 5], ["Waterskin", 1], ["Disguise Kit", 1]],
+		"2024": [["Backpack", 1], ["Bedroll", 1], ["Bell", 1], ["Lantern, bullseye", 1], ["Clothes, costume", 3], ["Mirror, steel", 1], ["Oil (flask)", 8], ["Rations (1 day)", 9],
+			["Tinderbox", 1], ["Waterskin", 1]]},
+	"Explorer's Pack": {"2014": [["Backpack", 1], ["Bedroll", 1], ["Mess Kit", 1], ["Tinderbox", 1], ["Torch", 10], ["Rations (1 day)", 10], ["Waterskin", 1], ["Rope, hempen (50 feet)", 1]],
+		"2024": [["Backpack", 1], ["Bedroll", 1], ["Oil (flask)", 2], ["Rations (1 day)", 10], ["Rope", 1], ["Tinderbox", 1], ["Torch", 10], ["Waterskin", 1]]},
+	"Priest's Pack": {"2014": [["Backpack", 1], ["Blanket", 1], ["Candle", 10], ["Tinderbox", 1], ["Alms Box", 1, 1], ["Block of Incense", 2, 0.5], ["Censer", 1, 1], ["Vestments", 1, 3],
+			["Rations (1 day)", 2], ["Waterskin", 1]],
+		"2024": [["Backpack", 1], ["Blanket", 1], ["Holy Water (flask)", 1], ["Lamp", 1], ["Rations (1 day)", 7], ["Robes", 1], ["Tinderbox", 1]]},
+	"Scholar's Pack": {"2014": [["Backpack", 1], ["Book", 1], ["Ink (1 ounce bottle)", 1], ["Ink Pen", 1], ["Parchment (one sheet)", 10], ["Little Bag of Sand", 1, 1], ["Small Knife", 1, 1]],
+		"2024": [["Backpack", 1], ["Book", 1], ["Ink (1 ounce bottle)", 1], ["Ink Pen", 1], ["Lamp", 1], ["Oil (flask)", 10], ["Parchment (one sheet)", 10], ["Tinderbox", 1]]},
+}
+
+# The pack an item is ("Explorer's Pack"), "" for anything else, or a bag of that name with things in it already.
+static func pack_of(it: Dictionary) -> String:
+	var n := str(it.get("name", "")).strip_edges().replace("’", "'").to_lower()
+	for pk in PACK_ITEMS:
+		if pk.to_lower() == n and it.get("isContainer", false) != true:
+			return pk
+	return ""
+
+# What's in that pack, as entries with their quantity, the container first; by its own text's year when it has it
+# (a 2024 sheet at a 2014 table keeps its own). Whatever else its text says (a player's notes) is the container's.
+static func pack_items(it: Dictionary, year := "2014") -> Array:
+	var pk := pack_of(it)
+	if pk == "":
+		return []
+	var text: String = it.description if it.get("description") is String else ""
+	for y in ["2014", "2024"]:
+		var own := "Has %s." % PACKS[pk][y][2]
+		if text.contains(own):
+			year = y
+			text = text.replace(own, "").strip_edges()
+	var out: Array = PACK_ITEMS[pk][year].map(func(x):
+		var e := find(x[0], year) if x.size() < 3 else {"name": x[0], "weight": float(x[2]), "type": "Gear"}
+		e["quantity"] = int(x[1])
+		return e)
+	out[0]["description"] = text
+	return out
+
 # Magic items' weights the SRD doesn't give (D&D Beyond's), and a container's contents weight
 # (0: what's inside doesn't count): name -> [lb, contents weight (-1: not a container)].
 const MAGIC_LB := {
@@ -331,11 +397,12 @@ static func all(year := "2014") -> Array:
 		return _lists[year]
 	var out := []
 	var bases := {}
-	for w in WEAPONS:
+	for w0 in WEAPONS:
+		var w: Array = WEAPONS_2024.get(w0[0], w0) if year == "2024" else w0
 		var d := "%s %s" % [w[3], str(w[4]).to_lower()] if w[3] != "" else "no damage"
 		if w[8] != "":
 			d += " (%s two-handed)" % w[8]
-		if year == "2014" and w[0] in ONLY_2024:
+		if w[0] in (ONLY_2024 if year == "2014" else ONLY_2014):
 			continue
 		if year == "2024" and MASTERY.has(w[0]):
 			d += " · mastery " + str(MASTERY[w[0]])
@@ -350,14 +417,14 @@ static func all(year := "2014") -> Array:
 			"armor": {"type": a[1], "ac": a[2], "strength": a[5], "stealthDisadvantage": a[6]}}
 		out.append(e)
 		bases[a[0]] = e
-	for g in GEAR:
-		if year == "2014" and g[0] in ONLY_2024:
-			continue
+	for g in GEAR.filter(func(x): return not x[0] in (ONLY_2024 if year == "2014" else ONLY_2014)) + (GEAR_2024 if year == "2024" else []):
 		var box: bool = str(g[3]).begins_with("holds")
 		var bits := ["%s lb" % _lb(g[1]), g[2]]
 		if g[3] != "":
 			bits.insert(0, g[3])
 		out.append({"name": g[0], "weight": float(g[1]), "type": "Gear", "line": " · ".join(bits), "isContainer": box, "contentsWeight": 1.0})
+		if g[0] == "Healer's Kit":  # its ten uses, counted; no rest brings them back
+			out[-1].merge({"charges": KIT_USES, "reset": "other"})
 	for pz in POISONS if year == "2014" else []:
 		out.append({"name": pz[0], "weight": 0.0, "type": "Poison", "line": "poison (%s) · %s" % [pz[2], pz[1]], "description": str(pz[3])})
 	for pk in PACKS:
@@ -436,6 +503,9 @@ static func find(name: String, year := "2014") -> Dictionary:
 	for e in all(year):
 		if str(e.name).to_lower() == n:
 			return e.duplicate(true)
+	# The other year's rope, from the DM's loot or an older app: this year's numbers under its own name.
+	if (n.begins_with("rope, ") and year == "2024") or (n == "rope" and year == "2014"):
+		return find("Rope" if year == "2024" else "Rope, hempen (50 feet)", year).merged({"name": name}, true)
 	return {}
 
 # The app's own name for what a DM typed, or "": "long sword" is Longsword, "potions of healing" Potion
@@ -550,7 +620,7 @@ const USES := {
 	"periapt of health": {"kind": "heal", "roll": "2d4+2", "charged": true},  # 2024's: once a dawn
 	"acid (vial)": {"kind": "damage", "roll": "2d6", "type": "acid", "note": "ranged attack, 20 ft"},
 	"alchemist's fire (flask)": {"kind": "damage", "roll": "1d4", "type": "fire", "note": "at the start of each of its turns"},
-	"holy water (flask)": {"kind": "damage", "roll": "2d6", "type": "radiant", "note": "fiends and undead"},
+	"holy water (flask)": {"kind": "damage", "roll": "2d6", "roll24": "2d8", "type": "radiant", "note": "fiends and undead"},
 	"restorative ointment": {"kind": "heal", "roll": "2d8+2"},  # 2014: "one dose … regains 2d8 + 2 hit points" (not a potion: by name)
 }
 
@@ -568,12 +638,13 @@ const CONSUMABLE := ["potion", "scroll", "rations", "torch", "candle", "oil (fla
 # got a Drink button and was used up (a review, 2026-12-22). Another item heals by its text too when the
 # free rules don't have it (a homebrew salve; the user's ok, 2026-12-22) and it's one dose, not something
 # worn or that goes on healing: _dose.
-static func use_of(it: Dictionary) -> Dictionary:
+# year: the character's, for the one whose dice 2024 changed (Holy Water).
+static func use_of(it: Dictionary, year := "2014") -> Dictionary:
 	var n := str(it.get("name", "")).to_lower()
 	if USES.has(n):
 		if USES[n].get("charged", false) and not (it.get("charges") is Dictionary):
 			return {}  # 2014's Periapt of Health heals nothing
-		return USES[n]
+		return USES[n] if year != "2024" or not USES[n].has("roll24") else USES[n].merged({"roll": USES[n].roll24}, true)
 	if not is_potion(it) and not _dose(it):
 		return {}
 	var m := RegEx.create_from_string("regains?\\s+(\\d+d\\d+(?:\\s*\\+\\s*\\d+)?)\\s+hit points").search(str(it.get("description", "")))

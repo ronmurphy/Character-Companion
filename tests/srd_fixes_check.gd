@@ -742,19 +742,20 @@ func _run() -> void:
 		tu.get("bonus", false) and (tu.did as Array).has("Bonus: Basic Poison") and int(Play.item(b10, "bp10").quantity) == 1 and gl.size() == n10 + 4
 		and str(gl[-1].get("said", "")) == "it takes the bonus action", [gl.slice(n10), tu])
 	b10.meta["rules"] = "2014"
-	# A Healer's Kit that counts its 10 uses: the turn's own row, and one use spent (SRD 5.1 "As an action,
-	# you can expend one use of the kit").
+	# A Healer's Kit: the turn's own row, which asks who (SRD 5.1 "expend one use of the kit to stabilize a
+	# creature that has 0 hit points"). Nobody is down here, so nothing is spent (it was, until the SRD read of
+	# section 7, 2026-12-25; tests/equipment_check.gd has someone down).
 	rnet.turn = {}
 	await use10.call("hk10", "Use 1")
 	tu = rnet.my_turn()
 	gl = lines10.call()
-	ok("A Healer's Kit from Gear (Use 1): the action (Use an object), one of its 10 uses spent, its line",
-		tu.get("action", false) and (tu.did as Array).has("Use an object: Healer's Kit") and int(Play.item(b10, "hk10").charges.used) == 1 and gl.size() == n10 + 5
-		and str(gl[-1].get("name", "")) == "Healer's Kit", [gl.slice(n10), tu, Play.item(b10, "hk10")])
+	ok("A Healer's Kit from Gear (Use 1), nobody down: said so, no action, none of its 10 uses spent, no line",
+		not tu.get("action", false) and int(Play.item(b10, "hk10").charges.used) == 0 and gl.size() == n10 + 4
+		and str(rnet.alert.get("text", "")) == "Nobody in this fight is down.", [gl.slice(n10), tu, Play.item(b10, "hk10"), rnet.alert])
 	# Not my turn: the turn lock says no, a ration too (the free object is on your turn).
 	f10.cur = "g10"
 	await use10.call("ra10")
-	ok("Not my turn: Gear's Rations not eaten (the turn lock says why), no line", int(Play.item(b10, "ra10").quantity) == 2 and lines10.call().size() == n10 + 5
+	ok("Not my turn: Gear's Rations not eaten (the turn lock says why), no line", int(Play.item(b10, "ra10").quantity) == 2 and lines10.call().size() == n10 + 4
 		and str(rnet.alert.get("text", "")).begins_with("Not your turn"), [rnet.alert, Play.item(b10, "ra10")])
 	# A hold (a right-click): Just use it, free, no line (a fix-up).
 	sh10b._item_pop("ra10")
@@ -774,12 +775,12 @@ func _run() -> void:
 	ok("…a hold on Use one: Just use it", ub != null and _labels(root).any(func(l): return str(l.text) == "Just use it"))
 	_tap_text(root, "Just use it")
 	await _frames(4)
-	ok("…Just use it: eaten, no turn, no line", int(Play.item(b10, "ra10").quantity) == 1 and lines10.call().size() == n10 + 5, Play.item(b10, "ra10"))
+	ok("…Just use it: eaten, no turn, no line", int(Play.item(b10, "ra10").quantity) == 1 and lines10.call().size() == n10 + 4, Play.item(b10, "ra10"))
 	# Out of a fight: free, as before, no line.
 	rnet.fight = {}
 	await _frames(2)
 	await use10.call("to10")
-	ok("Out of a fight: Gear's Use one, free as before, no line", int(Play.item(b10, "to10").quantity) == 4 and lines10.call().size() == n10 + 5, Play.item(b10, "to10"))
+	ok("Out of a fight: Gear's Use one, free as before, no line", int(Play.item(b10, "to10").quantity) == 4 and lines10.call().size() == n10 + 4, Play.item(b10, "to10"))
 	tu10.queue_free()
 	sh10b.queue_free()
 	rnet.ch = keep10[0]

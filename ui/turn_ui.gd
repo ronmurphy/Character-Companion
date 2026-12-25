@@ -3560,15 +3560,14 @@ func _gear_do(e: Dictionary) -> void:
 	var said := str(e.text)
 	_close_pop()
 	match str(g.kind):
-		"area", "kit":
+		"area":
 			net.turn_use("action", "Use an object: " + str(g.name))
-			# A kit that counts its uses (D&D Beyond's 10) spends one (SRD 5.1 "expend one use of the kit"),
-			# as Gear's Use 1 does out of a fight (_gear_used sends it here in one).
-			if str(g.kind) == "kit" and ItemSpells.charges(Play.item(ch, str(e.id)) if Play.item(ch, str(e.id)) is Dictionary else {})[0] > 0:
-				Play.use_item(ch, str(e.id), 1)
-				_bonus_saved()
 			_gear_log(g, "", said)
 			_bonus_toast(str(g.name), said)
+		"kit":
+			# Who (as Stabilize asks), then one of its ten uses: Stable, no check (both years: "expend one
+			# of its uses to stabilize ... without needing to make a ... (Medicine) check").
+			_stable_pick("Healer's Kit: who?", "They become Stable, no roll: one use of the kit, with your action, beside them.", _kit_use.bind(str(e.id)), 5, false)
 		"drink":
 			if not Bonus.take_item(ch, str(e.id)):
 				return
@@ -3580,26 +3579,29 @@ func _gear_do(e: Dictionary) -> void:
 			_bonus_toast(str(g.name), said)
 		"throw":
 			var sh = _sheet()
-			if sh == null or not Bonus.take_item(ch, str(e.id)):
+			# 2014: "As an action" (a flask), one attack whatever Extra Attack gives (a Net): the whole action.
+			# 2024: "When you take the Attack action, you can replace one of your attacks".
+			if sh == null or _blocked("attack" if ed == "2024" else "action") or not Bonus.take_item(ch, str(e.id)):
 				return
 			var tu: Dictionary = net.my_turn()
-			var had := int(tu.get("attacks", 0))
+			var had: int = int(tu.get("attacks", 0)) + net.other_acts(tu)
+			var a := GearUse.attack_of(ch, e)
 			var none := false  # tapped away (the target, the roll's pad): not thrown, nothing used
 			if ed != "2024" and str(g.dmg) != "":
-				await sh.rail_attack(GearUse.attack_of(ch, e))  # the sheet's attack: target, roll, damage to the DM
+				await sh.rail_attack(a, "", false, "Throw")  # the sheet's attack: target, roll, damage to the DM
 			else:
-				var at: String = await sh._aim_first(str(g.name), int(g.ft))
+				var at: String = await sh._aim_first(str(g.name), int(g.ft) if ed == "2024" else TargetPick.attack_reach(a), int(g.ft))
 				none = at == "-"
 				if not none:
 					var dmg := str(g.get("dmg24", g.dmg)) if ed == "2024" else ""
 					if ed != "2024":  # oil, a net: the attack roll; what a hit does is in the history
 						# The attack counted only once rolled (the sweep, 2026-12-17: a closed pad kept the
 						# flask thrown and the attack used).
-						var r: Array = await sh._d20("attack", "dex", int(GearUse.attack_of(ch, e).toHit), str(g.name))
+						var r: Array = await sh._hit_roll(int(a.toHit), str(g.name), a)
 						none = r.is_empty()
 						if not none:
-							net.swung({"name": str(g.name)})  # a flask, not a light weapon
-							net.turn_use("attack", str(g.name))
+							Effects.rage_kept(ch, "attack", true)
+							sh._turn_used("whole", a)
 							sh._toast(str(g.name) + at, r[3] + [[r[0], sh.hit_col()]], [[str(r[1]), t.accent]])
 							_gear_log(g, at, "Attack %d. %s" % [int(r[1]), said])
 					elif dmg != "":
@@ -3613,11 +3615,30 @@ func _gear_do(e: Dictionary) -> void:
 						net.turn_use("attack", str(g.name))
 						_gear_log(g, at, said)
 						_bonus_toast(str(g.name) + at, said)
-			if none or (not tu.is_empty() and int(tu.get("attacks", 0)) == had):
+			if none or (not tu.is_empty() and int(tu.get("attacks", 0)) + net.other_acts(tu) == had):
 				Play.item(ch, str(e.id))["quantity"] = int(Play.item(ch, str(e.id)).get("quantity", 0)) + 1  # not thrown after all
 			else:
 				_bonus_undo_keep({"item": str(e.id), "turn": "action"})  # "Not used after all" gives it back
 			_bonus_saved()
+
+# A Healer's Kit used on someone down (who): one of its uses, ten for a kit that came without a count.
+func _kit_use(who: Dictionary, id: String) -> void:
+	var it = Play.item(ch, id)
+	if _blocked("action") or not (it is Dictionary):
+		return
+	_close_pop()
+	if ItemSpells.charges(it)[1] <= 0:
+		it["charges"] = {"max": Play.SRDItems.KIT_USES, "used": 0, "reset": "other"}
+	it.charges["used"] = int(U.num(it.charges.get("used"))) + 1
+	var left := int(ItemSpells.charges(it)[0])
+	if left <= 0 and int(U.num(it.get("quantity"))) > 1:  # two kits in one row: the next one, whole
+		it["quantity"] = int(U.num(it.quantity)) - 1
+		it.charges["used"] = 0
+	net.turn_use("action", "Use an object: Healer's Kit")
+	net.turn["rolls"] = int(net.turn.get("rolls", 0)) + 1  # sent to them: no undo, as the check's
+	_bonus_saved()
+	net.send_stable(str(who.get("dev", "")), net.char_name(ch), "Healer's Kit")  # their device writes the line
+	_bonus_toast("Healer's Kit", "%s is stable: no more death saves. %d use%s left in the kit." % [str(who.get("name", "They")), left, "" if left == 1 else "s"])
 
 # The magic items' rows in "Use an object": items switched on or off with an action (2014) or a
 # Magic action (2024) (core/item_play.gd), each with what it does and its button.
