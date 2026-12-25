@@ -76,8 +76,8 @@ func _words() -> void:
 	ok("a priest's aren't", not DmCard.magic_hits(Monsters.stats("priest", "2014")) and not DmCard.magic_hits(Monsters.stats("goblin", "2014")))
 	var fire: Array = Monsters.after_defences(Monsters.stats("iron-golem", "2014"), 20, "fire")
 	ok("fire on an iron golem: none, and nothing of healing where the players read it", fire == [0, "immune to fire"], fire)
-	ok("…the DM's words", Monsters.absorbs(Monsters.stats("iron-golem", "2014"), "piercing and fire") == "Fire Absorption: heal it by the fire damage instead")
-	ok("…none for poison, nor a goblin", Monsters.absorbs(Monsters.stats("iron-golem", "2014"), "poison") == "" and Monsters.absorbs(Monsters.stats("goblin", "2014"), "fire") == "")
+	ok("…it gets them back instead", Monsters.absorbed(Monsters.stats("iron-golem", "2014"), 20, "fire") == 20)
+	ok("…none for poison, nor a goblin", Monsters.absorbed(Monsters.stats("iron-golem", "2014"), 20, "poison") == 0 and Monsters.absorbed(Monsters.stats("goblin", "2014"), 20, "fire") == 0)
 
 # ---------- at the table ----------
 
@@ -335,7 +335,7 @@ func _golem() -> void:
 		await _frames()
 		var box := root.get_node_or_null("HitCards/Box")
 		var words := box.find_children("*", "Label", true, false).map(func(l): return str(l.text)) if box != null else []
-		ok("%s: the DM's card says to heal it" % x[0], has_word(words, "Fire Absorption: heal it"), words)
+		ok("%s: the DM's card says it healed" % x[0], has_word(words, "Absorption: it gets 20 HP back"), words)
 		var notes: Array = net.combat_log.map(func(e): return str(e.get("note", "")))
 		ok("…History: immune to fire, no more", notes.has("immune to fire") and not has_word(notes, "heal"), notes)
 		if box != null:

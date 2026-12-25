@@ -178,6 +178,9 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 	var leg := _legendary(mv, tk, st, state)
 	if leg != null:
 		col.add_child(leg)
+	var day := _day_uses(mv, tk, st)
+	if day != null:
+		col.add_child(day)
 	col.add_child(_checks_row(mv, tk, st, state))
 	if not in_turn:
 		var result := _result(mv, tk, st, acts, state)
@@ -532,7 +535,10 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 	var rc := Monsters.recharge_of(a)
 	var fe := _fight_e(mv, tk)
 	var spent: bool = rc > 0 and fe.get("spent") is Dictionary and fe.spent.has(str(a.name))
-	if a.has("usage") and not spent:  # spent: its "Used · 5–6" chip says it
+	var day_n: Array = Monsters.day_uses(st).filter(func(x): return x.name == Monsters._title(str(a.name).get_slice(" (", 0)))
+	if day_n.size():
+		info.append("%d of %d left" % [maxi(0, int(day_n[0].n) - _day_used(tk, day_n[0].name)), int(day_n[0].n)] + (" till it rests" if day_n[0].rest else " today"))
+	elif a.has("usage") and not spent:  # spent: its "Used · 5–6" chip says it
 		info.append(str(a.usage))
 	# Its d6 at the start of this turn (core/fight.gd turn_start): "Back · d6: 5" or "d6: 3, not yet",
 	# on its own turn only (after it, the row's Used chip, or none, says it).
@@ -624,6 +630,8 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 		var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
 		if rc > 0 and net != null and not _fight_e(mv, tk).is_empty():
 			net.fight_op({"op": "leg", "id": str(tk.get("id", "")), "k": "spend", "name": str(a.name), "n": rc})
+		if day_n.size() and _day_used(tk, day_n[0].name) < int(day_n[0].n):
+			_day_put(mv, tk, day_n[0].name, _day_used(tk, day_n[0].name) + 1)
 		if ak != "" and (not Ammo.is_thrown(ak) or _thrown_now(mv, tk, a)):
 			Ammo.spend(tk, st, ak)  # one arrow; a javelin only when thrown (out of its reach)
 			mv._changed()
@@ -943,7 +951,7 @@ static func _fight_e(mv, tk: Dictionary) -> Dictionary:
 # What the card's counts are now, to see when the fight changed them (map_view._leg_refresh).
 static func counts_key(mv, tk: Dictionary) -> String:
 	var e := _fight_e(mv, tk)
-	return JSON.stringify([e.get("leg", 0), e.get("leg_once", []), e.get("spent", {}), e.get("rolled", {}), tk.get("lr", 0), tk.get("lair", false), mv.is_turn_of(tk), Fight.cant_yet(e), _no_legs(mv, tk)])
+	return JSON.stringify([e.get("leg", 0), e.get("leg_once", []), e.get("spent", {}), e.get("rolled", {}), tk.get("lr", 0), tk.get("day", {}), tk.get("lair", false), mv.is_turn_of(tk), Fight.cant_yet(e), _no_legs(mv, tk)])
 
 # None while it's Incapacitated (both years).
 static func _no_legs(mv, tk: Dictionary) -> bool:
@@ -1063,13 +1071,53 @@ static func _legendary(mv, tk: Dictionary, st: Dictionary, state: Dictionary) ->
 		var lrow := K.HB(8, [K.expand(ll)])
 		if int(tk.get("lr", 0)) > 0:
 			var nd: Control = mv._chip(K.L("New day", t.fb, 11, t.text2), func():
-				tk["lr"] = 0
+				Monsters.rested(tk, true)
 				mv._changed()
 				mv._show_token_bar())
 			nd.tooltip_text = "All its Legendary Resistance back (after a long rest, a new day)"
 			lrow.add_child(K.center_v(nd))
 		v.add_child(lrow)
 	return v
+
+# What it can do so many times a day, or once till it rests, a chip each with what's left (Healing Touch 2/3):
+# a tap uses one, a tap on a used-up one brings it back (a slip). New day: all of it, Legendary Resistance too.
+static func _day_uses(mv, tk: Dictionary, st: Dictionary) -> Control:
+	var t: Dictionary = mv.t
+	var uses := Monsters.day_uses(st)
+	if uses.is_empty():
+		return null
+	var fl := HFlowContainer.new()
+	fl.name = "DayUses"
+	fl.add_theme_constant_override("h_separation", int(6 * K.S))
+	fl.add_theme_constant_override("v_separation", int(4 * K.S))
+	fl.add_child(K.center_v(K.L("Uses left today", t.fb, 12, t.text2)))
+	for x in uses:
+		var used := _day_used(tk, x.name)
+		var left := maxi(0, int(x.n) - used)
+		var c: Control = mv._chip(K.L("%s %d/%d" % [x.name, left, int(x.n)], t.fb, 12, t.accent if left > 0 else t.text2),
+			func():
+				_day_put(mv, tk, x.name, used + 1 if left > 0 else 0)
+				mv._show_token_bar())
+		c.set_meta("use", x.name)
+		c.tooltip_text = ("Back after a short or long rest. " if x.rest else "Back after a long rest. ") + ("Tap: it used one" if left > 0 else "Tap: not used after all")
+		fl.add_child(c)
+	if uses.any(func(x): return _day_used(tk, x.name) > 0):
+		var nd: Control = mv._chip(K.L("New day", t.fb, 11, t.text2), func():
+			Monsters.rested(tk, true)
+			mv._changed()
+			mv._show_token_bar())
+		nd.name = "DayNew"
+		nd.tooltip_text = "All of them back (after a long rest, a new day)"
+		fl.add_child(nd)
+	return fl
+
+static func _day_used(tk: Dictionary, nm: String) -> int:
+	return int(tk.day.get(nm, 0)) if tk.get("day") is Dictionary else 0
+
+static func _day_put(mv, tk: Dictionary, nm: String, n: int) -> void:
+	# (A new one, never changed in place: a guest DM sends what differs from the copy it sent last.)
+	tk["day"] = (tk.day if tk.get("day") is Dictionary else {}).merged({nm: n}, true)
+	mv._changed()
 
 # A legendary action's line on the card: "Moves up to half its Speed, and it makes one Rend attack."
 # from "The dragon moves up to half its Speed, …" (its first sentence, the name taken off).

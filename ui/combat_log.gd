@@ -265,6 +265,8 @@ static func words(e: Dictionary, t: Dictionary, dm := false, hurt := false) -> A
 				sub = "%d temp HP" % int(e.temp) + (" · they had %d: the higher stays" % int(e.get("temp_was", 0)) if e.get("kept", false) else "")
 			elif e.get("dead", false):
 				sub = "no effect: %s is dead (healing can't bring them back)" % (to if to != "" else "they")
+			elif str(e.get("no", "")) != "":
+				sub = "no effect: %s" % str(e.no)
 			elif n > 0 or int(e.get("n", 0)) > 0:
 				sub = "+%d HP" % n
 				if e.get("dm_away", false):

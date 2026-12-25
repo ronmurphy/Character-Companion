@@ -406,7 +406,13 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 			var typ := str(r.get("type", ""))
 			var n := int(r.get("dmg", 0))
 			var nh := n / 2
+			var up := 0  # a golem's Absorption: what it gets back of it, failed or saved
+			var uph := 0
 			if not st.is_empty():
+				up = M.absorbed(st, n, typ)
+				uph = M.absorbed(st, nh, typ)
+				if up > 0:
+					v.add_child(K.L("Absorption: it gets that many HP back", t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 				var full: Array = M.after_defences(st, n, typ)
 				n = int(full[0])
 				nh = int(M.after_defences(st, nh, typ)[0])
@@ -438,7 +444,7 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 			if dc <= 0 and str(r.get("save", "")) == "":  # no save: a goliath's Storm's Thunder
 				row.add_child(_button(t, "It takes %d" % n, "", t.danger, func():
 					if net != null:
-						net.hurt_token(str(r.get("target_id", "")), n, why, typ, "", false, str(r.get("dev", "")))
+						net.hurt_token(str(r.get("target_id", "")), n - up, why, typ, "", false, str(r.get("dev", "")))
 					done.call("%s takes %d %s" % [str(r.get("target", "")), n, typ])))
 				row.add_child(_button(t, "Not this time", "", t.text2, func(): done.call("Not allowed this time")))
 				_react_show(t, v, holder)
@@ -447,11 +453,11 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 				return "" if saved == null or saved == is_saved else " (the DM's call: it rolled %s)" % ("a save" if saved else "a fail")
 			row.add_child(_button(t, "Failed: %d" % n, "", t.danger, func():
 				if net != null:
-					net.hurt_token(str(r.get("target_id", "")), n, why, typ, "", false, str(r.get("dev", "")))
+					net.hurt_token(str(r.get("target_id", "")), n - up, why, typ, "", false, str(r.get("dev", "")))
 				done.call("%s failed the save: %d %s%s" % [str(r.get("target", "")), n, typ, dm_call.call(false)]), saved == false))
 			row.add_child(_button(t, "Saved: %d" % nh, "", t.accent, func():
 				if net != null:
-					net.hurt_token(str(r.get("target_id", "")), nh, why, typ, "", false, str(r.get("dev", "")))
+					net.hurt_token(str(r.get("target_id", "")), nh - uph, why, typ, "", false, str(r.get("dev", "")))
 				done.call("%s saved: %d %s%s" % [str(r.get("target", "")), nh, typ, dm_call.call(true)]), saved == true))
 		"shield":
 			if r.get("misses", false):
@@ -518,15 +524,17 @@ static func _defended(st: Dictionary, n: int, typ: String, n2 := 0, typ2 := "", 
 	var a: Array = M.after_defences(st, maxi(0, n - Play.parts_sum(parts)), typ)
 	var got := int(a[0])
 	var said := [str(a[1])]
+	var up: int = M.absorbed(st, n - Play.parts_sum(parts), typ) + M.absorbed(st, n2, typ2)
 	for p in parts:
 		var x: Array = M.after_defences(st, int(p.n), str(p.type))
 		got += int(x[0])
+		up += M.absorbed(st, int(p.n), str(p.type))
 		said.append(str(x[1]))
 	if n2 > 0:
 		var b: Array = M.after_defences(st, n2, typ2)
 		got += int(b[0])
 		said.append(str(b[1]))
-	return [got, "; ".join(said.filter(func(x): return x != ""))]
+	return [got, "; ".join(said.filter(func(x): return x != "")), up]
 
 # The conditions a creature can't have: "Poisoned, Charmed", or a list.
 static func _immune_to(st: Dictionary) -> Array:
@@ -634,7 +642,6 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 			_judged.erase(_judged.keys()[0])
 	var full: Array = _defended(st, n, typ, n2, typ2, parts)
 	s["note"] = full[1]
-	s["absorbs"] = M.absorbs(st, str(s.type))
 	if r.get("unseen", false) == true:
 		s["unseen"] = true  # the players don't know it's there, or what it is: its lines are the DM's alone
 		s["seen"] = r.get("seen", false) == true  # but its chip may show (core/table_net.gd "cond")
@@ -674,7 +681,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		lands = false
 		s.how = "a natural 1"
 		s["short"] = s.how
-		s["options"] = [{"t": "Graze" if not splash else ("The splash" if str(r.get("attack", "")) == "Acid Arrow" else "Half of it"), "k": gz[0], "on": false}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
+		s["options"] = [{"t": "Graze" if not splash else ("The splash" if str(r.get("attack", "")) == "Acid Arrow" else "Half of it"), "k": gz[0], "up": gz[2], "on": false}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
 	elif r.has("roll"):
 		s.kind = "roll"
 		# 2024's Sundering Blow: the next attack roll on it by another creature than the one who did it: +5.
@@ -706,7 +713,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		if edge.miss and lands:
 			lands = false
 			s.how = "%s · %s: a spell's attack misses it" % [s.how, edge.why]
-		s["options"] = [{"t": "It hits", "k": full[0], "on": true}, {"t": "It misses", "k": gz[0], "on": false}]
+		s["options"] = [{"t": "It hits", "k": full[0], "up": full[2], "on": true}, {"t": "It misses", "k": gz[0], "up": gz[2], "on": false}]
 		_conds_put(r, s, st, "if it hits")
 	elif r.get("save", false):
 		s.kind = "save"
@@ -728,31 +735,31 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		var half: Array = _defended(st, ((n - Play.parts_sum(parts)) / 2 if r.get("half", true) else 0) + Play.parts_sum(hp), typ, n2 / 2 if r.get("half", true) else 0, typ2, hp)
 		if edge.evade:  # an Assassin's Evasion: half on a fail, none on a success
 			full = half
-			half = [0, ""]
+			half = [0, "", 0]
 			s.how = str(s.how) + " · Evasion"
 		if edge.max:
 			s.how = str(s.how) + " · a plant: the most it can do"
 		if str(r.get("destroy", "")) != "":  # 2014's Destroy Undead: gone, no damage to resist (nor Undead Fortitude)
-			full = [maxi(1, int(tk.get("hp", st.get("hp", 1)))), ""]
+			full = [maxi(1, int(tk.get("hp", st.get("hp", 1)))), "", 0]
 			s["gone"] = true
 			s.how = str(s.how) + " · if it fails: destroyed (%s)" % str(r.destroy).left(30)
-		s["options"] = [{"t": "It fails the save", "k": full[0], "on": true}, {"t": "It saved", "k": half[0], "on": false}]
+		s["options"] = [{"t": "It fails the save", "k": full[0], "up": full[2], "on": true}, {"t": "It saved", "k": half[0], "up": half[2], "on": false}]
 		if not s.has("gone"):
 			_conds_put(r, s, st, "if it fails")
 		# A legendary monster may succeed instead (the user's pick B, 2026-12-12): one of its Legendary
 		# Resistance a day, counted on its token.
 		var lr: Array = M.lr_left(st, int(tk.get("lr", 0)), tk.get("lair", false) == true)
 		if lr.size() and int(lr[0]) > 0:
-			s.options.append({"t": "Legendary Resistance (%d left)" % int(lr[0]), "k": half[0], "on": false, "lr": true})
-		if half[0] > 0:
+			s.options.append({"t": "Legendary Resistance (%d left)" % int(lr[0]), "k": half[0], "up": half[2], "on": false, "lr": true})
+		if half[0] > 0 or half[2] > 0:
 			s.options.append({"t": "Undo", "k": 0, "on": false, "undo": true})
 	else:
-		s["options"] = [{"t": "It hits", "k": full[0], "on": true}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
+		s["options"] = [{"t": "It hits", "k": full[0], "up": full[2], "on": true}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
 	# A defence that hangs on the weapon: the other call is a button too.
 	var other: Dictionary = M.weapon_call(st, typ) if n > 0 and s.kind in ["roll", "plain"] and not nat1 else {}
 	if not other.is_empty():
 		var o: Array = _defended(st.merged({"wm": other.wm}, true), n, typ, n2, typ2, parts)
-		s.options.append({"t": other.t, "k": o[0], "on": true, "note": o[1]})
+		s.options.append({"t": other.t, "k": o[0], "up": o[2], "on": true, "note": o[1]})
 	if str(r.get("then", "")) != "":  # after the damage (Searing Smite's save, which only ends it)
 		s.how = " · ".join([str(s.how), str(r.then).substr(0, 80)].filter(func(x): return x != ""))
 	var first := 0 if lands or nat1 else 1
@@ -883,7 +890,9 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 		# What it would have without this card (other hits since stay), less this call's damage:
 		# a 7 on a goblin at 3 took 3, so "It misses" gives 3 back, not 7.
 		var h0 := now + int(s.get("lost", 0))
-		var to := clampi(h0 - want, 0, mx)
+		var up := int(s.options[k].get("up", 0)) if h0 > 0 else 0  # a golem's Absorption: back, not off
+		var to := clampi(h0 - want + up, 0, mx)
+		s["healed"] = to - clampi(h0 - want, 0, mx)
 		if _fort(tree, t, net, s, holder, k, h0, want, tk):
 			to = 1
 		if not s.has("naps"):
@@ -1408,10 +1417,11 @@ static func _note_on(s: Dictionary) -> bool:
 static func _immune_hit(s: Dictionary) -> bool:
 	return str(s.kind) in ["roll", "save"] and int(s.applied) <= 0 and s.options[s.pick].get("on", false) == true and _note_of(s).contains("immune to")
 
-# A golem's Absorption, for the DM's card only (core/monsters.gd absorbs): not once undone, nor on a miss.
+# A golem's Absorption (core/monsters.gd absorbed), for the DM's card only: what this call gave it back.
 static func _absorbs(s: Dictionary) -> String:
-	var o: Dictionary = s.options[s.pick]
-	return "" if o.get("undo", false) or (str(s.kind) == "roll" and not o.get("on", false)) else str(s.get("absorbs", ""))
+	if int(s.options[s.pick].get("up", 0)) <= 0 or not s.has("healed"):
+		return ""
+	return "Absorption: it gets %d HP back" % int(s.healed) if int(s.healed) > 0 else "Absorption: it has all its hit points"
 
 # What its defences did: the option's own words when it has some (the DM's other call on the weapon).
 static func _note_of(s: Dictionary) -> String:

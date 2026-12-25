@@ -6,8 +6,10 @@ extends "res://tests/mastery_check.gd"
 
 const Play := preload("res://core/play.gd")
 const DmCard := preload("res://ui/dm_card.gd")
+const K := preload("res://ui/kit.gd")
+const DmDo := preload("res://core/dm_do.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 105
+const ALL_OF_THEM := 157
 
 var net
 var mv
@@ -22,6 +24,8 @@ func _run() -> void:
 	await _concentration()
 	await _edges()
 	await _extra()
+	await _uses()
+	await _heals()
 	mv.queue_free()
 	await _frames()
 	await _player_side()
@@ -460,6 +464,172 @@ func _extra() -> void:
 	eri["c"] = 10
 	await _frames()
 
+# ---------- uses a day, and what recharges after a rest ----------
+
+func use_chip(row: Node, n: String) -> Control:
+	for c in row.find_children("*", "Control", true, false):
+		if str(c.get_meta("use", "")) == n:
+			return c
+	return null
+
+func left(n: String) -> String:
+	var row: Control = DmCard._day_uses(mv, gob, Monsters.of(gob))
+	var c := use_chip(row, n)
+	var said: String = words(c)[0] if c != null else ""
+	row.free()
+	return said
+
+func use(n: String) -> void:
+	var row: Control = DmCard._day_uses(mv, gob, Monsters.of(gob))
+	tap(use_chip(row, n))
+	row.free()
+
+func _uses() -> void:
+	var of_ := func(k: String, y: String) -> Array: return Monsters.day_uses(Monsters.stats(k, y)).map(func(x): return "%s %d%s" % [x.name, x.n, " rest" if x.rest else ""])
+	ok("a drow's spells a day, 2014", of_.call("drow", "2014") == ["Darkness 1", "Faerie Fire 1"], of_.call("drow", "2014"))
+	ok("a mage's, 2024: spells, Misty Step, Protective Magic", of_.call("mage", "2024") == ["Fireball 2", "Invisibility 2", "Cone of Cold 1", "Fly 1", "Misty Step 3", "Protective Magic 3"], of_.call("mage", "2024"))
+	ok("a chain devil's chains: after a rest", of_.call("chain-devil", "2014") == ["Animate Chains 1 rest"], of_.call("chain-devil", "2014"))
+	ok("a troll's Loathsome Limbs (4/day)", of_.call("troll", "2024") == ["Loathsome Limbs 4"], of_.call("troll", "2024"))
+	ok("a dragon's Legendary Resistance isn't one of these, nor its breath", of_.call("adult-red-dragon", "2014") == [], of_.call("adult-red-dragon", "2014"))
+	ok("a DM's own \"(Recharges after a Short or Long Rest)\"", Monsters.day_uses({"actions": [{"name": "Roar (Recharges after a Short or Long Rest)"}]}) == [{"name": "Roar", "n": 1, "rest": true}])
+
+	be("deva")
+	ok("a deva: 3 of 3 Healing Touches", left("Healing Touch") == "Healing Touch 3/3", left("Healing Touch"))
+	var before = gob.get("day")
+	use("Healing Touch")
+	var once = gob.day
+	use("Healing Touch")
+	ok("…two used", left("Healing Touch") == "Healing Touch 1/3" and left("Commune") == "Commune 1/1", gob.day)
+	ok("…a new dictionary each time (a guest DM sends what differs)", once == {"Healing Touch": 1} and before != once, once)
+	use("Healing Touch")
+	use("Healing Touch")
+	ok("…a tap on a used-up one brings it back", left("Healing Touch") == "Healing Touch 3/3", gob.day)
+	use("Commune")
+	gob["lr"] = 2
+	var row: Control = DmCard._day_uses(mv, gob, Monsters.of(gob))
+	tap(row.find_child("DayNew", true, false))
+	row.free()
+	ok("…New day: all of it, Legendary Resistance too", left("Commune") == "Commune 1/1" and int(gob.lr) == 0, [gob.day, gob.lr])
+	row = DmCard._day_uses(mv, gob, Monsters.of(gob))
+	ok("…and no New day with nothing used", row.find_child("DayNew", true, false) == null)
+	row.free()
+	be("couatl")
+	row = DmCard._day_uses(mv, gob, Monsters.of(gob))
+	ok("…a couatl's ten wrap: no wider than a phone's card", row.get_combined_minimum_size().x <= 300 * K.S, row.get_combined_minimum_size().x / K.S)
+	row.free()
+	be("goblin")
+	ok("a goblin has no such row", DmCard._day_uses(mv, gob, Monsters.of(gob)) == null)
+	be("deva")
+	var key := DmCard.counts_key(mv, gob)
+	use("Commune")
+	ok("the card is built again when a second DM uses one", DmCard.counts_key(mv, gob) != key)
+
+	# An attack with dice counts itself (a vrock's Stunning Screech).
+	be("vrock", "2024")
+	gob["day"] = {}
+	var screech := act("vrock", "2024", "Stunning Screech")
+	var ar: Control = DmCard._attack_row(mv, gob, Monsters.of(gob), screech, 0, DmCard._state(mv, gob))
+	ok("a vrock's screech: 1 of 1 left today, on its row", has_word(words(ar), "1 of 1 left today"), words(ar))
+	mv.add_child(ar)
+	for l in ar.find_children("*", "Label", true, false):
+		if l.text in ["Roll", "Roll anyway"]:
+			tap(_up(l))
+	await _frames()
+	ok("…rolled: used", gob.day == {"Stunning Screech": 1}, gob.day)
+	ar.queue_free()
+
+	# The rests: only out of a fight.
+	be("chain-devil")
+	gob["day"] = {"Animate Chains": 1}
+	pal["art"] = "deva"
+	pal["day"] = {"Commune": 1}
+	pal["lr"] = 1
+	net.rest_time(false)
+	ok("an hour gone in a fight gives nothing back", gob.day == {"Animate Chains": 1}, gob.day)
+	var f: Dictionary = net.fight
+	net.fight = {}
+	net.rest_time(false)
+	ok("a short rest: the chains", gob.get("day", {}) == {} and pal.day == {"Commune": 1}, [gob.get("day"), pal.get("day")])
+	net.rest_time(true)
+	ok("a long one: the deva's Commune, and Legendary Resistance", pal.get("day", {}) == {} and int(pal.get("lr", 0)) == 0, pal)
+	pal["art"] = "goblin"
+
+	# A guest DM's token, as the host takes it.
+	net._dm_tokens([{"id": "g1", "day": {"Commune": 1, "Odd": 0, "Many": 99}}], [])
+	ok("a guest DM's count, kept in its bounds", gob.get("day") == {"Commune": 1, "Many": 20}, gob.get("day"))
+	net._dm_tokens([{"id": "g1", "day": {}}], [])
+	ok("…{} clears it", not gob.has("day"), gob.get("day"))
+	net._dm_tokens([{"id": "g1", "day": "odd"}], [])
+	ok("…anything else is nothing", not gob.has("day"))
+	net.fight = f
+	await _frames()
+
+# ---------- hit points back: Absorption, and a swarm's none ----------
+
+func golem_hit(x: Dictionary, d := 0) -> Dictionary:
+	wipe(root.get_node_or_null("HitCards/Box"))
+	HitCard.player_attack(self, Themes.get_theme("obsidian"), {"who": "Eri", "attack": "Fire", "to": "Golem", "to_id": "g1", "dmg": 21, "type": "fire", "spell": true, "magic": true, "ed": "2014", "dev": "dev1"}.merged(x, true), net, d)
+	return root.get_node("HitCards/Box").get_child(0).get_meta("s")
+
+func pick(s: Dictionary, k: int) -> void:
+	HitCard._dm_apply(self, Themes.get_theme("obsidian"), net, s, root.get_node("HitCards/Box").get_child(0), k)
+
+func _heals() -> void:
+	for y in ["2014", "2024"]:
+		be("iron-golem", y)
+		gob["hp"] = 100
+		var s := golem_hit({"roll": 40})
+		ok("%s: 21 fire on an iron golem at 100: 121" % y, int(gob.hp) == 121, gob.hp)
+		pick(s, 1)
+		ok("…called a miss: 100 again", int(gob.hp) == 100, gob.hp)
+		pick(s, 0)
+		ok("…a hit after all: 121, once", int(gob.hp) == 121, gob.hp)
+	gob["hp"] = 100
+	var s := golem_hit({"save": true, "save_ab": "dex", "dc": 40, "half": true}, 1)
+	ok("a Fireball it fails its save on: 21", int(gob.hp) == 121, gob.hp)
+	pick(s, 1)
+	ok("…saved: half, 10", int(gob.hp) == 110, gob.hp)
+	gob["hp"] = int(gob.hp_max) - 5
+	golem_hit({"roll": 40})
+	ok("…never above its most", int(gob.hp) == int(gob.hp_max) and has_word(words(root.get_node("HitCards/Box")), "Absorption: it gets 5 HP back"), [gob.hp, words(root.get_node("HitCards/Box"))])
+	gob["hp"] = 0
+	golem_hit({"roll": 40})
+	ok("…a destroyed one gets none", int(gob.hp) == 0, gob.hp)
+	gob["hp"] = 100
+	golem_hit({"roll": 40, "dmg": 30, "type": "slashing", "parts": [{"n": 10, "type": "fire"}]})
+	ok("20 slashing by magic and 10 fire: 90", int(gob.hp) == 90, gob.hp)
+	gob["hp"] = 100
+	golem_hit({"roll": 40, "type": "cold"})
+	ok("…cold only hurts", int(gob.hp) == 79, gob.hp)
+	gob["hp"] = 100
+	# The DM's own "damage" step.
+	var c := {"net": net, "m": mv, "rec": mv.current()}
+	var who := [{"name": "Golem", "player": false, "tk": gob}]
+	var r: Dictionary = DmDo._hp(c, {"do": "damage", "n": 12, "type": "fire", "why": ""}, who)
+	ok("the DM's 12 fire: 112", int(gob.hp) == 112, [gob.hp, r.said])
+	r.undo.call()
+	ok("…undone: 100", int(gob.hp) == 100, gob.hp)
+	r = DmDo._save(c, {"do": "save", "ab": "dex", "dc": 40, "half": true, "why": "", "dmg": {"n": 12, "type": "fire", "text": "12"}}, who)
+	ok("…with a save it fails: 112", int(gob.hp) == 112, [gob.hp, r.said])
+
+	for y in ["2014", "2024"]:
+		be("swarm-of-bats", y)
+		gob["hp"] = 5
+		net.combat_log = []
+		net.send_heal_token("g1", {"from": "Eri", "to": "Bats", "what": "Cure Wounds", "n": 8})
+		ok("%s: a swarm isn't healed" % y, int(gob.hp) == 5, gob.hp)
+		var line: Dictionary = net.combat_log.filter(func(e): return str(e.get("k", "")) == "heal")[-1]
+		ok("…the history says why", str(line.get("no", "")) == "a swarm can't regain hit points", line)
+		r = DmDo._hp(c, {"do": "heal", "n": 8, "type": "", "why": ""}, who)
+		ok("…nor by the DM's heal step", int(gob.hp) == 5 and str(r.said).contains("can't regain"), r.said)
+	net.send_heal_token("g2", {"from": "Eri", "to": "Grik", "what": "Cure Wounds", "n": 8})
+	pal["hp"] = 1
+	net.send_heal_token("g2", {"from": "Eri", "to": "Grik", "what": "Cure Wounds", "n": 3})
+	ok("a goblin is", int(pal.hp) == 4, pal.hp)
+	wipe(root.get_node_or_null("HitCards/Box"))
+	be("goblin")
+	await _frames()
+
 # A player's own roll at a blurred mephit (ui/sheet.gd _target_fx): the player's device, the same map.
 func _player_side() -> void:
 	var c := hero("Fighter", 5, [weapon("Longsword", "1d8", "Slashing")], "2024")
@@ -476,4 +646,28 @@ func _player_side() -> void:
 	Fight.set_cond(net.fight, "g1", "Incapacitated", true)
 	ok("…not while it's Incapacitated", sh._target_fx(a).get("dis", []).is_empty(), sh._target_fx(a))
 	sh.queue_free()
+	await _frames()
+
+	# A druid as an owl flies out of its reach: Flyby is the shape's own.
+	var m = MapView.new().setup(c, Themes.get_theme("obsidian"))
+	root.add_child(m)
+	await _frames()
+	var foe: Dictionary = c.maps[0].tokens[1]
+	foe.merge({"art": "goblin", "ed": "2014"}, true)
+	Fight.set_cond(net.fight, "g1", "Incapacitated", false)
+	var me: Dictionary = c.maps[0].tokens[0]
+	var asked := func() -> bool: return not m._opp_check(me, Vector2i(10, 10), Vector2i(4, 10)).is_empty()
+	ok("walking off from a goblin: asked", asked.call())
+	for y in ["2014", "2024"]:
+		c["state"]["shape"] = {"key": "owl", "name": "Owl", "temp": 1, "rules": y}
+		ok("%s: not as an owl" % y, not asked.call())
+	ok("…no red stripes either", m.risk_zones(m._tokens(), {}).is_empty())
+	c.state["conditions"] = [{"name": "Prone"}]
+	ok("…but Prone, asked", asked.call())
+	c.state["conditions"] = []
+	c.state.shape = {"key": "wolf", "name": "Wolf", "temp": 1, "rules": "2014"}
+	ok("…and as a wolf", asked.call())
+	m._risk_turn = ""
+	ok("…with its stripes", not m.risk_zones(m._tokens(), {}).is_empty())
+	m.queue_free()
 	await _frames()

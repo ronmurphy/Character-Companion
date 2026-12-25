@@ -477,6 +477,12 @@ func _heal_tok_in(g: Dictionary) -> void:
 	if n > 0 and int(g.get("most", 0)) > n and in_fight() and not Fight._cond_of(Fight.entry(fight, str(g.get("tok", ""))), "Beacon of Hope").is_empty():
 		n = clampi(int(g.most), n, 999)
 		log_put({"id": str(g.get("id", "")), "k": "heal", "n": n, "text": "Beacon of Hope: the most it can give"})
+	# A swarm can't: the healer reads why in the history.
+	var tk := table_token(str(g.get("tok", "")))
+	var no: String = load("res://core/monsters.gd").no_heal(load("res://core/monsters.gd").of(tk)) if n > 0 and not tk.is_empty() else ""
+	if no != "":
+		log_put({"id": str(g.get("id", "")), "k": "heal", "got": 0, "no": no})
+		return
 	var r := hurt_token(str(g.get("tok", "")), -n, "%s's %s" % [str(g.get("from", "")), str(g.get("what", ""))], "", str(g.get("id", "")))
 	if r.is_empty():
 		return
@@ -1161,6 +1167,10 @@ func _rested_in(m: Dictionary) -> void:
 func rest_time(long: bool) -> void:
 	dismiss()
 	clock_op({"op": "add", "s": Clock.REST if long else 3600})
+	# The monsters on the map rested as long: what they do so many times a day is back.
+	var toks := table_tokens()
+	if not in_fight() and toks.map(func(tk): return tk is Dictionary and load("res://core/monsters.gd").rested(tk, long)).has(true):
+		_tokens_put(toks)
 
 # The DM's "Offer everyone a long rest" (ui/clock_card.gd).
 func offer_rest(long: bool) -> void:
@@ -1468,13 +1478,16 @@ func token_put(id: String, fields: Dictionary) -> void:
 			for k in fields:
 				if k in ["lr", "lair", "body"]:
 					tk[k] = fields[k]
-			if role == "host":
-				_saved()
-				_send_tokens()
-			elif role == "guest":
-				dm_tokens(shared_file, toks)
-			map_changed.emit()
+			_tokens_put(toks)
 			return
+
+func _tokens_put(toks: Array) -> void:
+	if role == "host":
+		_saved()
+		_send_tokens()
+	elif role == "guest":
+		dm_tokens(shared_file, toks)
+	map_changed.emit()
 
 # ---------- dead enemies (core/bodies.gd): the DM's device says when a skull becomes a loot bag ----------
 
@@ -8117,6 +8130,15 @@ func _dm_tokens(list: Array, gone: Array, order: Array = []) -> void:
 				tk["lr"] = clampi(int(x.lr), 0, 9)
 			else:
 				tk.erase("lr")
+		# What it did today of what it can do so many times (core/monsters.gd day_uses); {} clears it.
+		if x.has("day"):
+			var day := {}
+			for nm in (x.day as Dictionary).keys().slice(0, 40) if x.day is Dictionary else []:
+				if int(x.day[nm]) > 0:
+					day[str(nm).left(60)] = clampi(int(x.day[nm]), 1, 20)
+			tk["day"] = day
+			if day.is_empty():
+				tk.erase("day")
 		if x.has("hide"):  # the DM hides it from the players by hand (ui/map_eye.gd)
 			if x.hide == true:
 				tk["hide"] = true

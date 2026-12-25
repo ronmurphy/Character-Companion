@@ -2434,7 +2434,7 @@ func risk_zones(toks: Array, bench: Dictionary) -> Array:
 	if net.is_my_turn():
 		var tu: Dictionary = net.my_turn()
 		me_i = _my_token()
-		if me_i < 0 or not net.jump_now().is_empty() or load("res://core/bonus.gd").did(tu.get("did", []), "Disengage"):
+		if me_i < 0 or not net.jump_now().is_empty() or load("res://core/bonus.gd").did(tu.get("did", []), "Disengage") or slips_by(toks[me_i]):
 			return []
 	elif net.is_dm():
 		me_i = _turn_monster_index(net)
@@ -6955,7 +6955,15 @@ var _opp_done := {}  # {mover_id, at, foes}: answered (or not asked); leaving fr
 
 # Flyby ("when it flies out of an enemy's reach": not while it's Prone) and 2024's Agile: no opportunity attack.
 func slips_by(tk: Dictionary) -> bool:
-	return (Monsters.of(tk).get("traits", []) as Array).any(func(x): return x is Dictionary and (str(x.get("name", "")) == "Agile" or (str(x.get("name", "")) == "Flyby" and not is_prone(tk))))
+	var st := Monsters.of(tk)
+	var down := is_prone(tk)
+	if tk.get("me", false):  # a druid as an owl: the shape's own (a shape keeps the beast's traits, both years)
+		var net = TableNet.running(get_tree()) if is_inside_tree() else null
+		var Play = load("res://core/play.gd")
+		var sh: Dictionary = Play.shape(net.ch) if net != null else {}
+		st = Monsters.stats(str(sh.get("key", "")), "2024" if Play.shape_rules(net.ch) == "2024" else "2014") if not sh.is_empty() else {}
+		down = down or (net != null and Play.has_condition(net.ch, "Prone"))
+	return Monsters.has_trait(st, "Agile") or (Monsters.has_trait(st, "Flyby") and not down)
 
 # Every enemy whose reach it leaves at the earliest step: {s, at (the last square in reach), foes:
 # [{foe, dev}]} (two goblins either side: both are asked), or {}. s counts the steps from was.
@@ -7004,7 +7012,7 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 	# Both years: "a creature that you can see": not an invisible one leaving, nor from a blinded one.
 	if "Invisible" in DmCard._fight_conds(net, str(tk.get("id", ""))) or MapShade.veiled(tk):
 		return {}
-	if mon and slips_by(tk):
+	if slips_by(tk):
 		return {}
 	# Whoever it holds comes along: they never leave each other's reach (Let go first, to walk off alone).
 	var held: Array = Reminders.holds(net, Fight.entry(net.fight, str(tk.get("id", "")))).map(func(h): return str(h.id))
