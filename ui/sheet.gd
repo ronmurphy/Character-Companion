@@ -6998,6 +6998,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		lines.append(["Ten berries in your Gear: each heals 1 hit point", t.success])
 	if SrdSpells.called(str(sp.name)) == "Expeditious Retreat" and netc != null and not netc.my_turn().is_empty():
 		netc.my_turn()["dash"] = int(netc.my_turn().get("dash", 0)) + 1  # it's the Dash action too; again from the bonus actions (core/bonus.gd)
+		netc.my_turn()["bonus_undo"] = {"dash": true}  # "Not used after all" takes it back
 		netc.turn_changed.emit()
 		lines.append(["You Dash: your movement this turn doubles", t.accent])
 	if not InApp.steed_of(str(sp.name), _rules()).is_empty():

@@ -46,7 +46,7 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 | Ice Knife | — | p. 141 | 1d10 piercing, then the burst: DEX, 2d6 cold, +1d6, hit or miss | srd_second | right |
 | Identify | p. 155 | p. 142 | Its pearl, as a ritual; the words | materials | at the table |
 | Illusory Script | p. 156 | p. 142 | Its ink; the words |  | at the table |
-| Inflict Wounds | p. 157: melee attack, 3d10 | p. 143: CON save, 2d10, half | Each year its own, +1d10 |  | right, no check |
+| Inflict Wounds | p. 157: melee attack, 3d10 | p. 143: CON save, 2d10, half | Each year its own, +1d10 | spells_low | right |
 | Jump | p. 158: three times as far | p. 143: 30 ft for 10 ft, a Bonus Action | The words; the app has no jump distance |  | **missing** |
 | Longstrider | p. 160 | p. 145 | in_app buff: +10 ft, one more a slot level | item_play | right |
 | Mage Armor | p. 160 | p. 145 | in_app buff: 13 + DEX with no armor on | item_play | right |

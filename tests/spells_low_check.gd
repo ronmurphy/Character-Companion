@@ -9,7 +9,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const Bonus := preload("res://core/bonus.gd")
 const DmCard := preload("res://ui/dm_card.gd")
-const ALL_OF_THEM := 67
+const ALL_OF_THEM := 69
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -296,12 +296,32 @@ func _casts() -> void:
 		var before: bool = dash.call()
 		await sh._cast(0, 1)
 		await _frames(3)
-		ok("%s: Expeditious Retreat is a Dash, and one more from the bonus actions while it lasts" % y, not before and int(net.my_turn().get("dash", 0)) == 1 and dash.call(), net.my_turn())
+		ok("%s: Expeditious Retreat is a Dash, and one more from the bonus actions while it lasts" % y, not before and int(net.my_turn().get("dash", 0)) == 1 and net.my_turn().get("bonus_undo", {}).get("dash", false) and dash.call(), net.my_turn())
 		await sh._cast(1, 1)
 		await _frames(3)
 		var bag: Array = c.items.filter(func(it): return str(it.name) == "Goodberry")
 		var row: Array = Bonus.options(c, Rules.compute(c)).filter(func(e): return str(e.name).begins_with("Goodberry"))
 		ok("%s: Goodberry: ten to eat, 1 hit point each, with %s" % [y, "an action" if y == "2014" else "a bonus action"], bag.size() == 1 and int(bag[0].quantity) == 10 and row.size() == 1 and str(row[0].roll) == "1" and (str(row[0].turn) == "action") == (y == "2014"), [bag, row])
+		sh.queue_free()
+		await _frames()
+	# Inflict Wounds: an attack in 2014, a save in 2024.
+	for y in ["2014", "2024"]:
+		c = caster(y, [spell("Inflict Wounds", y)])
+		sh = await _shown(net, c)
+		var iw := {}
+		for i in 20:
+			seed(i)
+			net.turn = {}
+			net._out.clear()
+			c.spellSlots.standard[1].used = 0
+			await sh._cast(0, 2)
+			await _frames(2)
+			var l: Array = attacks_in(sent(net))
+			if l.size() and not l[0].get("nat1", false) and not l[0].get("crit", false):
+				iw = l[0]
+				break
+		ok("%s: Inflict Wounds with a level 2 slot: %s" % [y, "an attack, 4d10" if y == "2014" else "a CON save, 3d10, half"], str(iw.get("rolls", "")).contains("4d10 (" if y == "2014" else "3d10 (")
+			and (iw.has("roll") and not iw.save if y == "2014" else not iw.has("roll") and iw.save_ab == "con" and iw.half), iw)
 		sh.queue_free()
 		await _frames()
 	# Hex: which ability.
