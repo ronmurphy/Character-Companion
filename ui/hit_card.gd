@@ -444,7 +444,7 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 			if dc <= 0 and str(r.get("save", "")) == "":  # no save: a goliath's Storm's Thunder
 				row.add_child(_button(t, "It takes %d" % n, "", t.danger, func():
 					if net != null:
-						net.hurt_token(str(r.get("target_id", "")), n - up, why, typ, "", false, str(r.get("dev", "")))
+						net.hurt_token(str(r.get("target_id", "")), n - up, why, typ, "", up > 0, str(r.get("dev", "")))
 					done.call("%s takes %d %s" % [str(r.get("target", "")), n, typ])))
 				row.add_child(_button(t, "Not this time", "", t.text2, func(): done.call("Not allowed this time")))
 				_react_show(t, v, holder)
@@ -453,11 +453,11 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 				return "" if saved == null or saved == is_saved else " (the DM's call: it rolled %s)" % ("a save" if saved else "a fail")
 			row.add_child(_button(t, "Failed: %d" % n, "", t.danger, func():
 				if net != null:
-					net.hurt_token(str(r.get("target_id", "")), n - up, why, typ, "", false, str(r.get("dev", "")))
+					net.hurt_token(str(r.get("target_id", "")), n - up, why, typ, "", up > 0, str(r.get("dev", "")))
 				done.call("%s failed the save: %d %s%s" % [str(r.get("target", "")), n, typ, dm_call.call(false)]), saved == false))
 			row.add_child(_button(t, "Saved: %d" % nh, "", t.accent, func():
 				if net != null:
-					net.hurt_token(str(r.get("target_id", "")), nh - uph, why, typ, "", false, str(r.get("dev", "")))
+					net.hurt_token(str(r.get("target_id", "")), nh - uph, why, typ, "", uph > 0, str(r.get("dev", "")))
 				done.call("%s saved: %d %s%s" % [str(r.get("target", "")), nh, typ, dm_call.call(true)]), saved == true))
 		"shield":
 			if r.get("misses", false):

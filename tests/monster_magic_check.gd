@@ -9,7 +9,7 @@ const DmCard := preload("res://ui/dm_card.gd")
 const K := preload("res://ui/kit.gd")
 const DmDo := preload("res://core/dm_do.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 157
+const ALL_OF_THEM := 160
 
 var net
 var mv
@@ -602,6 +602,17 @@ func _heals() -> void:
 	golem_hit({"roll": 40, "type": "cold"})
 	ok("…cold only hurts", int(gob.hp) == 79, gob.hp)
 	gob["hp"] = 100
+	# Hellish Rebuke: the DM's tap on "Failed".
+	net.combat_log = []
+	HitCard.react(self, Themes.get_theme("obsidian"), {"id": "rb", "who": "Eri", "name": "Hellish Rebuke", "effect": "rebuke", "target": "Golem", "target_id": "g1", "dmg": 20, "type": "fire", "save": "dex", "dc": 40, "dev": "dev1"}, net, 1)
+	await _frames()
+	for l in root.find_children("*", "Label", true, false):
+		if str(l.text).begins_with("Failed:"):
+			tap(_up(l))
+	ok("a Hellish Rebuke it fails: 120", int(gob.hp) == 120, gob.hp)
+	var up_line: Array = net.combat_log.filter(func(e): return str(e.get("text", "")).contains("HP back"))
+	ok("…that it heals is the DM's to see, not the players'", up_line.size() == 1 and up_line[0].get("dm_only", false) == true, up_line)
+	gob["hp"] = 100
 	# The DM's own "damage" step.
 	var c := {"net": net, "m": mv, "rec": mv.current()}
 	var who := [{"name": "Golem", "player": false, "tk": gob}]
@@ -611,6 +622,10 @@ func _heals() -> void:
 	ok("…undone: 100", int(gob.hp) == 100, gob.hp)
 	r = DmDo._save(c, {"do": "save", "ab": "dex", "dc": 40, "half": true, "why": "", "dmg": {"n": 12, "type": "fire", "text": "12"}}, who)
 	ok("…with a save it fails: 112", int(gob.hp) == 112, [gob.hp, r.said])
+
+	gob["hp"] = 0
+	DmDo._hp(c, {"do": "damage", "n": 12, "type": "fire", "why": ""}, who)
+	ok("…a destroyed one stays so", int(gob.hp) == 0, gob.hp)
 
 	for y in ["2014", "2024"]:
 		be("swarm-of-bats", y)

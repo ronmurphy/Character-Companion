@@ -1426,7 +1426,7 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 				log_id = str(e.id)
 			log_put(e)
 		else:
-			log_put({"k": "fight", "text": "%s gets %d HP back (%s)" % [str(tk.get("name", "")), int(tk.hp) - was, why], "hp": int(tk.hp), "hp_max": mx, "at": now})
+			log_put({"k": "fight", "text": "%s gets %d HP back (%s)" % [str(tk.get("name", "")), int(tk.hp) - was, why], "hp": int(tk.hp), "hp_max": mx, "at": now}.merged({"dm_only": true} if secret else {}))
 		if was > 0 and int(tk.hp) == 0 and monster:
 			drop_aims(toks, tk)
 			log_put({"id": (log_id + ":down") if log_id != "" else "", "k": "down", "who": str(tk.get("name", "")), "art": str(tk.get("art", "")), "undone": false, "at": now}.merged({"dm_only": true} if secret else {"tid": id}).merged({"friend": true} if _friend(tk) else {}))

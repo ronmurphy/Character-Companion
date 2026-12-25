@@ -200,7 +200,7 @@ func _run() -> void:
 	var mrow: Control = load("res://ui/dm_card.gd").move_line(mv, gob)
 	vp.add_child(mrow)
 	var mlabs: Array = mrow.find_children("*", "Label", true, false).map(func(l): return l.text)
-	eq("its move line: the feet left, Dash, Disengage", [mlabs[0] if mlabs.size() else "", mlabs.slice(-2)], ["10 of 30 ft left", ["Dash", "Disengage"]])
+	eq("its move line: the feet left, Dash, Disengage, Dodge", [mlabs[0] if mlabs.size() else "", mlabs.slice(-3)], ["10 of 30 ft left", ["Dash", "Disengage", "Dodge"]])
 	for c in mrow.find_children("*", "", true, false):
 		if c is Label and c.text == "Dash":
 			var chip: Node = c

@@ -396,8 +396,9 @@ static func day_uses(st: Dictionary) -> Array:
 static func rested(tk: Dictionary, long: bool) -> bool:
 	var had := JSON.stringify([tk.get("day", {}), tk.get("lr", 0)])
 	if long:
-		tk["lr"] = 0
-		tk["day"] = {}
+		for k in [["lr", 0], ["day", {}]]:  # (kept as such, not erased: a guest DM's change is sent)
+			if tk.has(k[0]):
+				tk[k[0]] = k[1]
 	elif tk.get("day") is Dictionary:
 		var day: Dictionary = tk.day.duplicate()  # (a new one: a guest DM sends what differs)
 		for x in day_uses(of(tk)):

@@ -1294,7 +1294,8 @@ static func _hp(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 			said.append("%s: %s" % [w.name, Monsters.no_heal(its)])
 			continue
 		var got: Array = Monsters.after_defences(its, s.n, s.type) if s.do == "damage" else [-s.n, ""]
-		var r := _monster_hp(c, w.tk, int(got[0]) - (Monsters.absorbed(its, s.n, s.type) if s.do == "damage" else 0), s.why if s.why != "" else "The DM", s.type)
+		var up := Monsters.absorbed(its, s.n, s.type) if s.do == "damage" and int(w.tk.get("hp", 1)) > 0 else 0  # a golem's: back, not off
+		var r := _monster_hp(c, w.tk, int(got[0]) - up, s.why if s.why != "" else "The DM", s.type)
 		back.append(r.back)
 		said.append("%s: %d to %d hit points%s%s%s" % [w.name, r.was, r.now, ", down" if r.now <= 0 and r.was > 0 else "", " (%s)" % str(got[1]) if str(got[1]) != "" else "", " (%s)" % r.fort if r.fort != "" else ""])
 	return {"said": "; ".join(said), "undo": func():
@@ -1311,7 +1312,7 @@ static func _monster_hp(c: Dictionary, tk: Dictionary, n: int, why: String, type
 	var fort := [""]  # a zombie's Undead Fortitude, in words
 	var put := func(by: int, w: String, ty: String):
 		if on_table:
-			fort[0] = str(c.net.hurt_token(id, by, w, ty).get("fort", ""))
+			fort[0] = str(c.net.hurt_token(id, by, w, ty, "", by < 0 and ty != "").get("fort", ""))
 		else:
 			var i := _i_of(m, id)
 			if i >= 0:
@@ -1355,7 +1356,7 @@ static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 				take = 0 if ok else floori(dmg / 2.0)
 			if take > 0 and type != "":
 				var its := Monsters.now(c.net, w.tk)
-				var up := Monsters.absorbed(its, take, type)  # a golem's: back, not off
+				var up := Monsters.absorbed(its, take, type) if int(w.tk.get("hp", 1)) > 0 else 0
 				take = int(Monsters.after_defences(its, take, type)[0])
 				if up > 0:
 					back.append(_monster_hp(c, w.tk, take - up, s.why if s.why != "" else "The DM", type).back)
