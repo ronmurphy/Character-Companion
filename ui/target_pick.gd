@@ -217,7 +217,13 @@ static func cover_of(tree: SceneTree, from_id: String, to_id: String, at = null)
 			low.append(id)
 	if b.is_empty() or (a.is_empty() and not (at is Vector2)):
 		return {}
-	return Cover.from_point(rec, toks, at, b, low) if at is Vector2 else Cover.between(rec, toks, a, b, low)
+	var got: Dictionary = Cover.from_point(rec, toks, at, b, low) if at is Vector2 else Cover.between(rec, toks, a, b, low)
+	# 2024's Smite of Protection: Half Cover for the players in that paladin's aura (core/class_play.gd smite_aura).
+	if int(got.get("n", 0)) < 2 and not _monster(b) and not b.has("of"):
+		for x in toks:
+			if x.get("aura") is Array and x.aura.size() > 3 and x.aura[3] and gap(x, b) * f.net.grid_feet() <= int(x.aura[1]):
+				return {"n": 2, "why": "%s's Smite of Protection" % str(x.get("name", "a paladin")), "by": "aura"}
+	return got
 
 # Lying down in its fight: Prone or Unconscious.
 static func _lies(net, id: String) -> bool:

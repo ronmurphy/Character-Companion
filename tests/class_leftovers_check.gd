@@ -8,8 +8,10 @@ const Play := preload("res://core/play.gd")
 const Breath := preload("res://core/breath.gd")
 const ClassPlay := preload("res://core/class_play.gd")
 const Bonus := preload("res://core/bonus.gd")
+const Effects := preload("res://core/effects.gd")
+const TargetPick := preload("res://ui/target_pick.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 53
+const ALL_OF_THEM := 86
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -20,6 +22,7 @@ func _run() -> void:
 	await _fighter()
 	await _warlock()
 	await _pushed()
+	await _paladin()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -284,3 +287,113 @@ func _pushed() -> void:
 		HitCard.player_attack(self, th, {"who": "Eri", "dev": "dev1", "to_id": "g1", "attack": "Eldritch Blast", "dmg": 5, "type": "force", "roll": 18, "nofx": true, "mastery": {"p": "Push", "mod": 0, "dc": 10}.merged({"any": true} if any else {})}, net)
 		await _frames(2)
 		ok("a huge giant: %s" % ("2014's Repelling Blast moves it 10 ft" if any else "too big for 2024's"), ([giant.c, giant.r] != [11, 10]) == any, [giant.c, giant.r])
+
+# ---------- the Devotion paladin ----------
+
+func _pal(y: String, lv: int, names: Array, more := {}) -> Dictionary:
+	return hero("Paladin", lv, [], y, {"features": (["Aura of Protection", "Aura Expansion"] + names).map(func(n): return {"name": n}), "speeds": {"walk": 30},
+		"abilities": {"cha": {"base": 18}}, "spellSlots": {"pact": null, "standard": [{"level": 5, "max": 2, "used": 0}]},
+		"resources": [{"name": "Holy Nimbus", "max": 1, "used": 0, "reset": "long"}] if "Holy Nimbus" in names else []}.merged(more, true))
+
+func _paladin() -> void:
+	var net = Net.get_net(self)
+	# Smite of Protection.
+	var c := _pal("2024", 15, ["Smite of Protection"])
+	var cha := int(Rules.compute(c).abilities.cha.mod)
+	ClassPlay.smite_aura(c, "Bless", "f")
+	ClassPlay.smite_aura(c, "Divine Smite", "")
+	ok("another spell, or no fight: no cover in the aura", Effects.aura_of(c).size() == 2, Effects.aura_of(c))
+	ClassPlay.smite_aura(c, "Divine Smite", "f")
+	ok("Divine Smite cast: Half Cover in the aura", Effects.aura_of(c) == [maxi(1, cha), 30, [], true], Effects.aura_of(c))
+	var c14 := _pal("2014", 15, ["Smite of Protection"])
+	ClassPlay.smite_aura(c14, "Divine Smite", "f")
+	ok("…2024's only", Effects.aura_of(c14).size() == 2)
+	var tk := {}
+	Net._set_aura(tk, Effects.aura_of(c))
+	ok("…on the token as told", tk.aura == [maxi(1, cha), 30, [], true], tk)
+	Net._set_aura(tk, [3, 10])
+	ok("…and an older device's aura as before", tk.aura == [3, 10], tk)
+	table_of(net, c)
+	var toks: Array = c.maps[0].tokens
+	toks.append({"id": "holt", "name": "Holt", "owner": "dev2", "c": 5, "r": 11})
+	var cov := func(from: String, to: String) -> int: return int(TargetPick.cover_of(self, from, to).get("n", 0))
+	ok("(no cover without it)", cov.call("g3", "holt") == 0, TargetPick.cover_of(self, "g3", "holt"))
+	Net._set_aura(toks[0], Effects.aura_of(c))
+	ok("an ally in the aura has Half Cover", cov.call("g3", "holt") == 2, TargetPick.cover_of(self, "g3", "holt"))
+	ok("…against an area's save too", int(TargetPick.cover_of(self, "", "holt", Vector2(5.5, 14)).get("n", 0)) == 2)
+	ok("…the paladin too, an enemy in it not", cov.call("g2", "eri") == 2 and cov.call("eri", "g1") == 0)
+	toks[-1].r = 12
+	ok("…not 35 ft away", cov.call("g3", "holt") == 0)
+	net.lock_off = false
+	net.fight.round = 2
+	net.fight.cur = "eri"
+	net.turn = {}
+	net.my_turn()
+	ok("…until the start of the next turn", Effects.aura_of(c).size() == 2)
+	# Holy Nimbus.
+	for y in ["2024", "2014"]:
+		var p := _pal(y, 20, ["Holy Nimbus"])
+		var k: Dictionary = Rules.compute(p)
+		var dmg := int(k.abilities.cha.mod) + int(k.profBonus) if y == "2024" else 10
+		ok("%s: off, no light" % y, Effects.nimbus(p).is_empty())
+		table_of(net, p)
+		net.lock_off = false
+		net.fight.round = 2
+		net.fight.cur = "eri"
+		var ui = load("res://ui/turn_ui.gd").new()
+		root.add_child(ui)
+		ui.net = net
+		ui.active = true
+		ui.set_character(p, "obsidian")
+		await _frames()
+		var e: Dictionary = Bonus.options(p, Rules.compute(p)).filter(func(x): return x.name == "Holy Nimbus")[0]
+		await ui._bonus_do(e, "Start")
+		await _frames(3)
+		ok("%s: on, its use and its %s" % [y, "bonus action" if y == "2024" else "action"], Effects.nimbus(p) == [dmg, 30] and _left(p, "Holy Nimbus") == 0 and net.my_turn().bonus == (y == "2024") and net.my_turn().action == (y == "2014"), [Effects.nimbus(p), net.my_turn()])
+		ok("%s: the save card's reminder" % y, str(Rules.compute(p).defenses.advantages).contains("Holy Nimbus"), Rules.compute(p).defenses.advantages)
+		var burns := func(cur: String, round: int) -> Array:
+			sent(net)
+			net.fight.cur = cur
+			net.fight.round = round
+			net._nimbus_turn()
+			net._nimbus_turn()
+			return attacks_in(sent(net))
+		var b: Array = burns.call("g1", 2)
+		ok("%s: an enemy starts its turn in it: once, %d radiant" % [y, dmg], b.size() == 1 and int(b[0].dmg) == dmg and str(b[0].type) == "radiant" and str(b[0].to_id) == "g1" and b[0].save == false, b)
+		ok("%s: …again a round later" % y, (burns.call("g1", 3) as Array).size() == 1)
+		ok("%s: …not at the paladin's own turn" % y, (burns.call("eri", 4) as Array).is_empty())
+		p.maps[0].tokens[1].c = 12
+		ok("%s: …nor 35 ft away" % y, (burns.call("g1", 5) as Array).is_empty())
+		p.maps[0].tokens[1].c = 6
+		p.state["fxAt"] = {"Holy Nimbus": {"fight": "f1", "round": 1}}
+		var last := 101 if y == "2024" else 11
+		ok("%s: its time" % y, Effects.prune(p, "f1", last - 1, true).is_empty() and Effects.prune(p, "f1", last, true) == ["Holy Nimbus"])
+		var again := Effects.set_on(p, "Holy Nimbus", true)
+		if y == "2024":
+			ok("2024: once more for a level 5 slot", again.contains("a level 5 spell slot") and Effects.is_on(p, "Holy Nimbus") and int(p.spellSlots.standard[0].used) == 1, again)
+			Play._state(p)["conditions"] = [{"name": "Incapacitated"}]
+			ok("2024: …none while the aura is off", Effects.nimbus(p).is_empty())
+		else:
+			ok("2014: once a long rest", again.begins_with("No ") and not Effects.is_on(p, "Holy Nimbus"), again)
+		await _bye(ui)
+	ok("one made in the app has its use", Maker.sub_uses("2014", "Oath of Devotion", 20)[0].name == "Holy Nimbus" and Maker.sub_uses("2024", "Oath of Devotion", 19).is_empty())
+	# Purity of Spirit, 2014's.
+	var th: Dictionary = Themes.get_theme("obsidian")
+	Image.create(400, 400, false, Image.FORMAT_RGB8).save_png(out.path_join("m.png"))
+	var foe := {"id": "g1", "name": "Bones", "art": "skeleton", "ed": "2014", "hp": 13, "hp_max": 13, "target": "eri", "c": 11, "r": 10}
+	net.ch = {"id": "dm", "identity": {"name": "DM"}, "maps": [{"map": out.path_join("m.png"), "table": true, "grid": {"across": 40, "down": 40}, "tokens": [foe, {"id": "eri", "name": "Eri", "owner": "dev1", "c": 10, "r": 10}]}]}
+	net.shared_file = "m.png"
+	net.role = "host"
+	net.fight = fight3()
+	var mv = load("res://ui/map_view.gd").new().setup(net.ch, th)
+	root.add_child(mv)
+	await _frames()
+	var dis := func(who: Dictionary, art: String) -> bool:
+		net.sheets["dev1"] = who
+		foe.art = art
+		var st: Dictionary = Monsters.of(foe)
+		var hit: Dictionary = st.actions.filter(func(x): return x.has("hit"))[0]
+		return str(load("res://ui/dm_card.gd").adv_rules(mv, foe, st, hit)).contains("Purity of Spirit")
+	ok("Purity of Spirit: an undead has disadvantage", dis.call(_pal("2014", 15, ["Purity of Spirit"]), "skeleton"))
+	ok("…a goblin hasn't, nor on anyone else", not dis.call(_pal("2014", 15, ["Purity of Spirit"]), "goblin") and not dis.call(_pal("2014", 15, []), "skeleton"))
+	await _bye(mv)

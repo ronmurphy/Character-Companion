@@ -6210,6 +6210,9 @@ func my_turn() -> Dictionary:
 		if ch.get("state") is Dictionary and ch.state.has("displacedOff"):
 			ch.state.erase("displacedOff")  # your turn: a Cloak of Displacement works again
 			_saved()
+		if ch.get("state") is Dictionary and ch.state.has("smiteAura"):
+			ch.state.erase("smiteAura")  # Smite of Protection, "until the start of your next turn"
+			_saved()
 		# Reckless Attack lasts until the start of your next turn (both years; Duet's paladin check,
 		# 2026-12-17: it stayed on all fight). Switched on before your first turn of the fight: kept.
 		# Off now, and the turn bar asks whether again this turn (ui/turn_ui.gd; the user's idea: "Continue
@@ -6509,6 +6512,7 @@ func _buzz_turn() -> void:
 	_dm_turn_told()
 	_init_turns()
 	_rage_turns()
+	_nimbus_turn()
 	_leth_turns()
 	_grow_turns()
 	_clock_tick()  # this player's turn: a minute that's up ends as it starts
@@ -6613,6 +6617,35 @@ func _rage_turns() -> void:
 			_tell_sheets(0)
 		var last = ch.state.get("rageLast") if ch.get("state") is Dictionary else null
 		say("rage_over", said, 12, {"undo_rage": last is Dictionary and last.get("off", false) == true})
+
+# Holy Nimbus (core/effects.gd nimbus): this paladin's device sends its damage to the DM as an enemy starts its turn in
+# the light, once for each turn. One behind a wall is out of it; one this device can't see, the DM does.
+var _nimbus_did := []
+
+func _nimbus_turn() -> void:
+	if not in_fight() or int(fight.get("round", 0)) <= 0 or ch.is_empty() or is_dm_profile(ch):
+		_nimbus_did = []
+		if not in_fight() and ch.get("state") is Dictionary:
+			ch.state.erase("smiteAura")  # (the fight ended before their next turn)
+		return
+	var key := _turn_key()
+	if key in _nimbus_did:
+		return
+	_nimbus_did.append(key)
+	var em: Array = Eff.nimbus(ch) if not is_my_turn() else []
+	if em.is_empty():
+		return
+	var TP = load("res://ui/target_pick.gd")
+	var mine := {}
+	var foe := {}
+	for tk in table_tokens():
+		if tk is Dictionary and (tk.get("me", false) or (str(tk.get("owner", "")) != "" and str(tk.owner) == my_id())):
+			mine = tk
+		elif tk is Dictionary and str(tk.get("id", "")) == str(fight.get("cur", "")) and TP._monster(tk):
+			foe = tk
+	if mine.is_empty() or foe.is_empty() or int(foe.get("hp", 1)) <= 0 or TP.gap(mine, foe) * grid_feet() > int(em[1]) or TP.walled(TP.walls_of({"map": null, "net": self}), mine, foe):
+		return
+	send_attack({"who": char_name(ch), "attack": "Holy Nimbus", "to": str(foe.get("name", "")), "to_id": str(foe.id), "dmg": int(em[0]), "type": "radiant", "crit": false, "save": false, "nofx": true})
 
 # Haste's lethargy (core/item_play.gd lethargy_turn_start, lethargy_turn_end; Duet's SRD gaps,
 # 2026-12-20, #21), told as this player's turns start and end, as Rage's clock is: it's over when the
@@ -7188,6 +7221,8 @@ static func _set_aura(tk: Dictionary, a) -> void:
 		var no: Array = Eff.AURA_NO.values().filter(func(c): return a.size() > 2 and a[2] is Array and c in a[2])
 		if no.size():
 			tk.aura.append(no)
+		if a.size() > 3 and a[3] is bool and a[3]:  # Smite of Protection's Half Cover
+			tk.aura = [tk.aura[0], tk.aura[1], no, true]
 	else:
 		tk.erase("aura")
 

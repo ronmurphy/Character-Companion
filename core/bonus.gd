@@ -29,7 +29,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 # Celestial warlock's Healing Light, the Friday table's).
 const KNOWN := ["Second Wind", "Rage", "Cunning Action", "Healing Light", "Bardic Inspiration",
 	"Flurry of Blows", "Patient Defense", "Step of the Wind", "Innate Sorcery",
-	"Adrenaline Rush", "Large Form", "Draconic Flight", "Dragon Wings", "Wholeness of Body", "Steady Aim", "Vanish", "Tireless"]
+	"Adrenaline Rush", "Large Form", "Draconic Flight", "Dragon Wings", "Holy Nimbus", "Wholeness of Body", "Steady Aim", "Vanish", "Tireless"]
 
 # Words in a feature's text that make it a bonus action ("As a bonus action, you can…").
 const SNIFF := "(?i)\\b(?:as a|use a|use your|take a|spend a) bonus action\\b"
@@ -297,7 +297,7 @@ static func _for_points(ch: Dictionary, e: Dictionary, n: String) -> void:
 		return
 	var left := maxi(0, int(pts.max) - int(pts.used))
 	e.ok = left >= int(Effects.POINTS[n])
-	e.note = "No uses left: it takes %d sorcery points (%d left)" % [int(Effects.POINTS[n]), left]
+	e.note = "No uses left: it takes %s (%d left)" % [Effects.points_word(n), left]
 
 # Quickened Spell's cost (SRD 5.1 and 5.2: "you can spend 2 sorcery points to change the casting time
 # to 1 bonus action for this casting").
@@ -380,6 +380,19 @@ static func _known(ch: Dictionary, computed: Dictionary, n: String, res: Diction
 			var y24: bool = rules(ch) == "2024"
 			var e := _entry(n, "Features", "For an hour: a fly speed of 60 ft" if y24 else "A fly speed equal to your speed, until you put them away", "form", _uses(tr) if y24 else {})
 			e.btns = ["Start"]
+			if Effects.is_on(ch, n):
+				e.note = "On now"
+				e.ok = false
+			elif not e.ok:
+				_for_points(ch, e, n)
+			return e
+		"Holy Nimbus":  # 2014 an action, 2024 a bonus action
+			var y24: bool = rules(ch) == "2024"
+			var e := _entry(n, "Features", "For %s: radiant damage to each enemy that starts its turn in your %s" % (["10 minutes", "Aura of Protection"] if y24 else ["a minute", "light, 30 ft"]), "form", _uses(tr))
+			e.btns = ["Start"]
+			if not y24:
+				e.turn = "action"
+				e.note = "It takes your Action"
 			if Effects.is_on(ch, n):
 				e.note = "On now"
 				e.ok = false

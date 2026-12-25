@@ -2378,6 +2378,13 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	# (both years; Duet's SRD check, 2026-12-17: the toggle's "against" was never read).
 	if not sh.is_empty() and load("res://core/effects.gd").is_on(sh, "Reckless Attack"):
 		ex.adv_more.append("%s attacks recklessly" % who)
+	# 2014's Purity of Spirit (Devotion, 15): always Protection from Evil and Good, "creatures of those types have
+	# disadvantage on attack rolls against the target" (SRD 5.1).
+	if not sh.is_empty() and not load("res://core/edition.gd").is_2024(sh) and load("res://core/effects.gd").has_feature(sh, "Purity of Spirit"):
+		for k in ["aberration", "celestial", "elemental", "fey", "fiend", "undead"]:
+			if load("res://core/save_edge.gd")._is(st, k):
+				ex.dis_more.append("%s's Purity of Spirit" % who)
+				break
 	# Boots of Speed clicked on (core/item_play.gd): an opportunity attack, one made in a fight when
 	# it isn't the monster's turn, has disadvantage.
 	if not sh.is_empty() and net != null and net.in_fight() and not mv.is_turn_of(tk) and not ranged:

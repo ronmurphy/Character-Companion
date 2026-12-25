@@ -3211,7 +3211,7 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 		return
 	var said := ""
 	var undo := {"what": str(e.name), "key": key, "n": 1 if key != "" and pays and Bonus.left_of(ch, key) > 0 else 0}
-	if str(e.kind) in ["heal", "temp"] and str(e.get("turn", "bonus")) == "action":  # Tireless, 2014's Wholeness of Body
+	if str(e.kind) in ["heal", "temp", "form"] and str(e.get("turn", "bonus")) == "action":  # Tireless, 2014's Wholeness of Body and Holy Nimbus
 		if _blocked("action"):
 			return
 		undo["turn"] = "action"  # its undo is the Action's "Not used after all" (_bonus_undo)
@@ -3251,7 +3251,7 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 				undo.n = int(Effects.POINTS[str(e.name)])
 			said = ("For a minute your Sorcerer spells have +1 to their save DC and advantage on their attack rolls." if str(e.kind) == "innate" else str(e.line) + ".") + ((" " + r) if r != "" else "")
 			undo.fx = str(e.name)
-			_bonus_mark("bonus", str(e.name))
+			_bonus_mark(str(e.get("turn", "bonus")), str(e.name))
 		"heal":
 			Bonus.spend(ch, e)
 			var r: Array = await _heal_roll(str(e.roll), str(e.name))
@@ -3354,7 +3354,7 @@ func through_turn(what: String, id := "", on := true) -> bool:
 				return false  # ending it: no action
 			for e in _bonus_opts():
 				if str(e.kind) == what and (what != "form" or str(e.name) == id):
-					if _blocked("bonus"):
+					if _blocked(str(e.turn)):  # (2014's Holy Nimbus: the action)
 						return true
 					_bonus_do(e, "Rage" if what == "rage" else "Start")
 					return true

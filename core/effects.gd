@@ -35,6 +35,9 @@ const TOGGLES := {
 	# speed"); 2024: an hour, once a long rest, or 3 Sorcery Points for another.
 	"Dragon Wings": {"uses": "Dragon Wings", "rounds": 600, "icon": "effect",
 		"text": "Wings from your back, and a fly speed: 60 ft for an hour (2024), or your own speed until you put them away (2014, not in armour that isn't made for them)."},
+	# A Devotion paladin's (20): its damage is core/table_net.gd's (_nimbus_turn).
+	"Holy Nimbus": {"uses": "Holy Nimbus", "rounds": 100, "rounds14": 10, "icon": "effect",
+		"text": "An enemy that starts its turn in your light takes radiant damage: the app sends it to the DM. Lasts 10 minutes (2024) or 1 minute (2014): in a fight the app ends it; outside one, switch it off yourself."},
 }
 # Passives: if … then … by themselves. once: "long" (once per long rest).
 const PASSIVES := {
@@ -100,7 +103,20 @@ static func aura_of(ch: Dictionary) -> Array:
 	for w in AURA_NO:
 		if has_feature(ch, w):
 			no.append(AURA_NO[w])
-	return [maxi(1, cha), 30 if far else 10] + ([no] if no.size() else [])
+	var smite := str(_state(ch).get("smiteAura", "")) != ""  # Half Cover in it too (core/class_play.gd smite_aura)
+	return [maxi(1, cha), 30 if far else 10] + ([no] if no.size() or smite else []) + ([true] if smite else [])
+
+# Holy Nimbus on (a Devotion paladin's, 20): [the radiant damage, feet], [] when it isn't. SRD 5.1: "Whenever an
+# enemy creature starts its turn in the bright light, the creature takes 10 radiant damage", 30 ft; SRD 5.2: in the
+# Aura of Protection, "equal to your Charisma modifier plus your Proficiency Bonus".
+static func nimbus(ch: Dictionary) -> Array:
+	if not is_on(ch, "Holy Nimbus"):
+		return []
+	if not Edition.is_2024(ch):
+		return [10, 30]
+	var au := aura_of(ch)
+	var c: Dictionary = load("res://core/engine.gd").compute(ch) if au.size() else {}
+	return [maxi(0, int(c.abilities.cha.mod) + int(c.profBonus)), int(au[1])] if au.size() else []
 
 # The paladin's conditions turn the aura off, theirs too (core/engine.gd active_modifiers): 2014
 # Unconscious (0 HP sets it: core/play.gd _go_down), 2024 Incapacitated or a condition with it. By the
@@ -157,7 +173,7 @@ static func set_on(ch: Dictionary, name: String, on: bool, fight_id := "", round
 						var pts := points_for(ch, name)
 						if int(pts.get("max", 0)) - int(pts.get("used", 0)) >= int(POINTS.get(name, 99)):
 							load("res://core/play.gd").set_used(ch, str(pts.key), int(pts.used) + int(POINTS[name]))
-							said = "It took %d sorcery points: none of its uses were left." % int(POINTS[name])
+							said = "It took %s: none of its uses were left." % points_word(name)
 							break
 						return "No %s left: a long rest brings them back." % str(e.uses).to_lower()
 					r["used"] = int(U.num(r.get("used"))) + 1
@@ -199,8 +215,15 @@ static func incarnate(ch: Dictionary) -> Dictionary:
 
 # What sorcery points pay for once no use is left: Innate Sorcery (above) and 2024's Dragon Wings ("unless you spend 3
 # Sorcery Points (no action required) to restore your use of it"). The points' tracker, {} for one who can't.
-const POINTS := {"Innate Sorcery": INCARNATE_COST, "Dragon Wings": 3}
+# 2024's Holy Nimbus: "You can also restore your use of it by expending a level 5 spell slot": that level's slots.
+const POINTS := {"Innate Sorcery": INCARNATE_COST, "Dragon Wings": 3, "Holy Nimbus": 1}
+static func points_word(name: String) -> String:
+	return "a level 5 spell slot" if name == "Holy Nimbus" else "%d sorcery points" % int(POINTS[name])
+
 static func points_for(ch: Dictionary, name: String) -> Dictionary:
+	if name == "Holy Nimbus":
+		var five: Array = load("res://core/play.gd").std_slots(ch).filter(func(s): return int(s.level) == 5) if Edition.is_2024(ch) else []
+		return {"key": "slot:5", "max": int(five[0].max), "used": int(five[0].used)} if five.size() else {}
 	if name == "Dragon Wings":
 		return load("res://core/bonus.gd").sorcery(ch) if Edition.is_2024(ch) else {}
 	return incarnate(ch) if name == "Innate Sorcery" else {}
@@ -225,7 +248,8 @@ static func prune(ch: Dictionary, fight_id: String, round: int, my_turn := false
 		if str(c.get("fight", "")) == "":
 			at[n] = {"fight": fight_id, "round": round}
 			continue
-		var lasts := int(TOGGLES.get(n, {}).get("rounds", 0)) + (0 if my_turn else 1)
+		var tg: Dictionary = TOGGLES.get(n, {})
+		var lasts := int(tg.get("rounds14" if not Edition.is_2024(ch) and tg.has("rounds14") else "rounds", 0)) + (0 if my_turn else 1)
 		if str(c.fight) != fight_id and lasts > 11:
 			at[n] = {"fight": fight_id, "round": round}  # 10 minutes outlast a fight: into this one with it (core/clock.gd ends it)
 			continue

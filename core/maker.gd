@@ -888,7 +888,7 @@ static func class_uses(year: String, cn: String, lv: int) -> Array:
 # The uses the free rules' subclasses have (SRD section 4, 2026-12-24): a Land druid's Natural Recovery (2014
 # from 2, 2024 from 6), an Open Hand monk's Wholeness of Body (6; 2024: WIS times). Section 6: a Fiend warlock's
 # Dark One's Own Luck (6; 2024: CHA times a long rest) and Hurl Through Hell (14), a 2024 draconic sorcerer's
-# Dragon Wings (14; 2014's have no count).
+# Dragon Wings (14; 2014's have no count). Section 5: a Devotion paladin's Holy Nimbus (20).
 static func sub_uses(year: String, sub: String, lv: int) -> Array:
 	var y24 := year == "2024"
 	if sub in ["Land", "Circle of the Land"] and lv >= (6 if y24 else 2):
@@ -900,6 +900,8 @@ static func sub_uses(year: String, sub: String, lv: int) -> Array:
 		var out := [{"name": "Dark One's Own Luck", "maxFrom": "cha", "reset": "long", "activation": "special"} if y24
 			else {"name": "Dark One's Own Luck", "max": 1, "reset": "short", "activation": "special"}]
 		return out + ([{"name": "Hurl Through Hell", "max": 1, "reset": "long", "activation": "special"}] if lv >= 14 else [])
+	if sub.ends_with("Devotion") and lv >= 20:
+		return [{"name": "Holy Nimbus", "max": 1, "reset": "long", "activation": "1 bonus action" if y24 else "1 action"}]
 	if sub == "Draconic Sorcery" and lv >= 14:
 		return [{"name": "Dragon Wings", "max": 1, "reset": "long", "activation": "1 bonus action"}]
 	return []
@@ -1000,7 +1002,7 @@ static func catch_up(ch: Dictionary) -> int:
 
 # The uses `class_uses` and `sub_uses` learned to count from 2026-12-24 on, for one made before: with the level each comes at.
 const LATE_USES := {"Tireless": 10, "Nature's Veil": 14, "Cleansing Touch": 14, "Stroke of Luck": 20,
-	"Sorcerous Restoration": 5, "Eldritch Master": 20, "Dark One's Own Luck": 6, "Hurl Through Hell": 14, "Dragon Wings": 14}
+	"Sorcerous Restoration": 5, "Eldritch Master": 20, "Dark One's Own Luck": 6, "Hurl Through Hell": 14, "Dragon Wings": 14, "Holy Nimbus": 20}
 
 static func _late_uses(ch: Dictionary, cls: Dictionary) -> int:
 	var cn := str(cls.get("name", ""))

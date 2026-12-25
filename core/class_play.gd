@@ -483,3 +483,10 @@ static func spend_one(ch: Dictionary, key: String) -> bool:
 # 2024's Studied Attacks (Fighter 13): ui/sheet.gd _studied.
 static func studies(ch: Dictionary) -> bool:
 	return Edition.is_2024(ch) and Effects.has_feature(ch, "Studied Attacks")
+
+# 2024's Smite of Protection (a Devotion paladin's, 15): "Whenever you cast Divine Smite, you and your allies have Half
+# Cover while in your Aura of Protection. The aura has this benefit until the start of your next turn" (SRD 5.2). In a
+# fight: core/effects.gd aura_of puts it on the aura, ui/target_pick.gd cover_of counts it, my_turn ends it.
+static func smite_aura(ch: Dictionary, spell: String, fight_id: String) -> void:
+	if fight_id != "" and spell.strip_edges().to_lower() == "divine smite" and Edition.is_2024(ch) and Effects.has_feature(ch, "Smite of Protection"):
+		ch.get_or_add("state", {})["smiteAura"] = fight_id

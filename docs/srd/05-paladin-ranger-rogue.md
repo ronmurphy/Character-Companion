@@ -39,9 +39,9 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Devotion, Sacred Weapon: CHA on attack rolls; 2014 magical, 2024 radiant if you like | p. 33 | p. 56 | `core/oath.gd light`, `core/engine.gd`, `ui/sheet.gd _sacred_hit`; its light is put on the map with the Light button | oath | **fixed** |
 | Devotion, Turn the Unholy: fiends and undead | p. 33 | | `core/channel.gd unholy_message`, as a cleric's Turn Undead | oath | **fixed** |
 | Devotion, Aura of Devotion: not charmed | p. 33 | p. 56 | As Aura of Courage | paladin_ranger_rogue | **fixed** |
-| Devotion, Purity of Spirit: always Protection from Evil and Good | p. 33 | | The words only | | **missing** |
-| Devotion, Smite of Protection: Half Cover in the aura | | p. 57 | The words only | | **missing** |
-| Devotion, Holy Nimbus | p. 33 | p. 57 | The words only | | **missing** |
+| Devotion, Purity of Spirit: always Protection from Evil and Good | p. 33 | | `ui/dm_card.gd adv_rules`: disadvantage on those six kinds' attacks. That they can't charm or frighten the paladin is the DM's | class_leftovers | **partly** |
+| Devotion, Smite of Protection: Half Cover in the aura | | p. 57 | `core/class_play.gd smite_aura`, `ui/target_pick.gd cover_of`, in a fight, where the table's cover comes from the map | class_leftovers | **fixed** |
+| Devotion, Holy Nimbus | p. 33 | p. 57 | A switch as Rage is (`core/effects.gd nimbus`); its damage goes to the DM by itself (`core/table_net.gd _nimbus_turn`); the saves' advantage is a reminder on the save card. The light isn't drawn | class_leftovers | **fixed** |
 | Breaking your oath | p. 33–34 | p. 54 | | | at the table |
 
 ## Ranger
@@ -107,5 +107,5 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 ## What's left, the ones a table meets most often first
 
 1. Nature's Veil's Invisible with its own end; Multiattack Defense; Superior Hunter's Prey and Defense.
-2. High levels: Holy Nimbus, Purity of Spirit, Smite of Protection, Volley and Whirlwind Attack, Thief's Reflexes,
+2. High levels: Volley and Whirlwind Attack, Thief's Reflexes,
    2014's Foe Slayer and Feral Senses.

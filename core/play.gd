@@ -2597,6 +2597,7 @@ static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -
 		ended.append(n)
 	if conds.size():
 		undo["conds"] = conds
+	st.erase("smiteAura")
 	var fx: Array = U.ag(st, "effects").filter(func(x): return str(x) in FIGHT_EFFECTS)
 	if fx.size():
 		st["effects"] = U.ag(st, "effects").filter(func(x): return not (x in fx))

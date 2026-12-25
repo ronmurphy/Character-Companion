@@ -64,6 +64,9 @@ static func active_modifiers(ch: Dictionary) -> Array:
 			c["from"] = it.get("name")
 			out.append(c)
 	out.append_array(ItemPlay.mods(ch))  # items switched on and potions drunk, while they last (core/item_play.gd)
+	# Holy Nimbus, while it's on: a reminder, as an item's "against spells" is.
+	if Effects.is_on(ch, "Holy Nimbus"):
+		out.append({"type": "advantage", "subType": "saving-throws", "restriction": "a Fiend or an Undead forces" if Edition.is_2024(ch) else "against spells cast by fiends or undead", "from": "Holy Nimbus", "item": true})
 	# A paladin's Aura of Protection while you're in it, as the table last saw (core/table_net.gd
 	# _aura_check): their bonus on every save.
 	var au = U.dg(ch, "state").get("aura")

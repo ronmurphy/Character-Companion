@@ -563,7 +563,7 @@ func _status_set(what: String, val, quiet := false) -> void:
 		_toast("Wild Shape", shape_said, "")
 
 # The switches that take the bonus action in a fight: their through_turn words (ui/turn_ui.gd).
-const FX_TURN := {"Rage": "rage", "Innate Sorcery": "innate", "Large Form": "form", "Draconic Flight": "form", "Dragon Wings": "form"}
+const FX_TURN := {"Rage": "rage", "Innate Sorcery": "innate", "Large Form": "form", "Draconic Flight": "form", "Dragon Wings": "form", "Holy Nimbus": "form"}
 
 # A switch of core/effects.gd on or off, free (_status_set, the Status card), and the sheet made again:
 # its numbers follow (Rage's damage, Innate Sorcery's DC; outside a fight Rage's +2 waited for the next
@@ -4785,6 +4785,7 @@ func _smite_roll(a: Dictionary, crit: bool, net) -> Dictionary:
 	if yr == "2024" and net != null and net.in_fight() and net.is_my_turn():
 		net.turn_use("bonus", "Bonus: Divine Smite")
 		net.spell_cast({"lv": int(level_of.get(got, 1)), "slot": got != "free", "ct": "bonus"})  # one slot a turn: a spell after it sees this one
+		ClassPlay.smite_aura(ch, "Divine Smite", _fight_id())
 	_changed_quiet()
 	return out
 
@@ -6829,6 +6830,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				netc.turn["rolls"] = int(netc.turn.get("rolls", 0)) + 1
 		if netc.is_my_turn():
 			netc.spell_cast(cast_info)  # the one-spell rules (core/fight.gd spell_block)
+			ClassPlay.smite_aura(ch, str(sp.name), _fight_id())
 	# Damage of a type you pick (Chromatic Orb, Dragon's Breath): asked first, your last pick first
 	# (the user's pick A, 2026-12-08). The pick goes with the roll and to the DM.
 	var picks = U.dg(ch.spells[i], "damage").get("choose")
