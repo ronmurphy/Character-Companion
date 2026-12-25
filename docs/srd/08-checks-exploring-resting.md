@@ -20,7 +20,7 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 | Checks and saves: d20, the modifier, proficiency, against a DC | p. 77, 83 | p. 6–7 | `ui/sheet.gd _roll_check`, `core/table_net.gd take_hit` | save_call_unit, unit | right |
 | A tie with the DC succeeds | p. 77 | p. 6 | `total >= dc`, everywhere | move, save_call_unit | right |
 | Typical DCs, 5 to 30 | p. 77 | p. 6 | The save call's words: 10, 15, 20; its steps go 1 to 30 | | right, no check |
-| Choosing to fail a save | | p. 7 | No button on the save card (`ui/save_ask.gd`) | | **missing** |
+| Choosing to fail a save | | p. 7 | "Fail it by choice" on a 2024 character's save card (`ui/save_ask.gd`) | turn_ways | **fixed** |
 | The skills and their abilities | p. 78 | p. 9 | `core/engine.gd SKILLS` | unit | right |
 | A skill with another ability (Strength (Intimidation)) | p. 78 | (p. 9: "most often") | By hand | | **missing** |
 | A tool's proficiency on a check | p. 78 | p. 9 | At a lock, yes; elsewhere the Skills tab's words, "+3 to the check", with nothing to tap | move | **partly** |
@@ -51,13 +51,13 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 |---|---|---|---|---|---|
 | One action, one bonus action, one reaction | | p. 10 | `core/table_net.gd turn_use`, `act_block` | turn_lock, bonus | right |
 | Dash | | p. 9, 180 | `ui/turn_ui.gd move_left` | hp_rest | right |
-| Disengage, Ready, Search | | p. 10 | Marked in the Action list | | right, no check |
+| Disengage, Ready, Search | | p. 10 | Marked in the Action list; Ready asks what ([section 9](09-combat.md)) | turn_ways | right |
 | Dodge: attacks have disadvantage | | p. 10 | `core/table_net.gd dodging` | hp_rest | right |
 | Dodge: DEX saves with advantage | | p. 10 | `core/table_net.gd save_more`: a called save and the sheet's own; a monster's counts | checks_combat | **fixed** |
 | Help: a check, an attack, first aid | | p. 10 | `ui/turn_ui.gd _help_list`, `_stable_list` | help | right |
 | Hide: a Stealth check | p. 80 | p. 10, 183 | Cunning Action's rolls it; the Action list's only marks the action | bonus_ui | **partly** |
 | Hide: DC 15, then Invisible until found, an attack, a spoken spell | | p. 183 | The words "the DM's to compare" only | | **missing** |
-| Influence, Study, Magic, Utilize | | p. 10 | Not in the list by those names; Use an object and Cast a spell are | | **partly** |
+| Influence, Study, Magic, Utilize | | p. 10 | Influence, Study and "Utilize: use an object" in 2024's Action list; Magic is Cast a spell | turn_ways | **fixed** |
 | An NPC's attitude: Friendly, Indifferent, Hostile | | p. 10 | `ui/npc_page.gd`; its advantage or disadvantage is said by nobody | npc | **partly** |
 
 ## Exploring
@@ -110,7 +110,7 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 
 1. **Hide as an action**: Stealth, 2024's DC 15 and Invisible, what ends it. Picks made (the to-do list).
 2. **Difficult terrain**, climbing and swimming at half speed. Pictures first.
-3. **Influence, Study and Utilize** in 2024's Action list; what an NPC's mood does to the roll.
+3. What an NPC's mood does to 2024's Influence.
 4. **The DM calls a check**, not only a save, and a group check. Pictures first.
-5. A door as the turn's one free object; choosing to fail a save (2024); a skill with another ability; tools to tap.
+5. A skill with another ability; tools to tap.
 6. Dim light and Perception; jump distances; travel pace.

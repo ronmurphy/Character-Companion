@@ -15,7 +15,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 | Surprise: 2014 no move, action or reaction on the first turn; 2024 disadvantage on initiative | p. 90 | p. 13 | `core/fight.gd` | surprise | right |
 | One action and one bonus action, on your turn | p. 90 | p. 14 | `core/table_net.gd act_block` | turn_lock | right |
 | One reaction, back at your own turn's start | p. 90 | p. 15 | `core/table_net.gd my_turn` | move | right |
-| One free object interaction | p. 91 | p. 14 | | | at the table |
+| One free object interaction | p. 91 | p. 14 | A door, opened or shut on your turn, is the free object, as gear is (the turn's `obj`); a second one takes the action (`ui/door_card.gd cost_now`). Other things: by talking | turn_ways | **fixed** |
 
 ## Movement
 
@@ -42,7 +42,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 | Dodge: DEX saves; lost when Incapacitated or at speed 0 | p. 93 | glossary | `core/save_edge.gd`, `core/table_net.gd save_more` | unit, checks_combat | right |
 | Dodge, for a monster | p. 93 | glossary | No button on its card | | **missing** |
 | Help | p. 93 | glossary | `core/fight.gd help_add` | help | right |
-| Ready: a trigger, then the reaction; a held spell needs concentration | p. 93 | glossary | `core/table_net.gd readied`: off your turn one attack or one spell with the reaction (`ui/sheet.gd rail_attack`, `_cast`); the slot is spent, and the spell held ended, as it's let go; not a readied move | spellcasting | **partly** |
+| Ready: a trigger, then the reaction; a held spell needs concentration | p. 93 | glossary | Ready › asks what: an attack, a spell, a move, another action. A spell is cast as it's readied: its slot and the concentration go then (`ui/sheet.gd ready_spell`, `core/play.gd held_spell`), and it goes off with the reaction. A move, up to the Speed, round walls and past opportunity attacks (`core/table_net.gd ready_walk`) | turn_ways, spellcasting, turn_lock | **fixed** |
 | Hide, unseen attackers and targets | p. 94 | p. 14 | Invisible and Blinded count; hidden and darkness don't | unit | **partly** |
 
 ## Attacks
@@ -73,9 +73,9 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 | 0 HP: Unconscious; massive damage kills | p. 98 | p. 17 | `core/play.gd` | unit, hp_rest | right |
 | Death saves; damage at 0 HP, a critical is two failures | p. 98 | p. 17–18 | `core/play.gd`, `ui/death_saves.gd` | unit, hp_rest | right |
 | Stabilizing: Medicine, DC 10 | p. 98 | p. 18 | `ui/turn_ui.gd` | hp_rest | right |
-| Stable: 1 HP after 1d4 hours | p. 98 | p. 18 | The words only, though the game has a clock | | **missing** |
+| Stable: 1 HP after 1d4 hours | p. 98 | p. 18 | The 1d4 is rolled as they turn stable; by the DM's game clock they come to with 1 hit point (`core/clock.gd running`, `core/play.gd time_up`), and the DM's Undo of that time takes it back. With no clock in use, by hand | turn_ways | **fixed** |
 | Monsters die at 0 HP, the DM may choose otherwise | p. 98 | p. 17 | `ui/dm_card.gd` | fortitude | right |
-| Knocking out: 2014 Unconscious and stable; 2024 1 HP, Unconscious, a Short Rest | p. 98 | p. 17 | Only "Stays up at 1" | | **missing** |
+| Knocking out: 2014 Unconscious and stable; 2024 1 HP, Unconscious, a Short Rest | p. 98 | p. 17 | "Knock it out" on the DM's hit card (an attack roll from within 10 ft; a longer reach or a spell attack is the DM's eye), "Knocked out, not dead" on the token's card (`ui/hit_card.gd knocked_put`). The short rest and the DC 10 Medicine check are the DM's tap. A player knocked out by a monster: not asked | turn_ways | **fixed** |
 | Temporary HP: lost first, never added together, gone after a Long Rest | p. 98 | p. 18 | `core/play.gd`; keeps the higher without asking | unit, hp_rest | right |
 
 ## Mounted and underwater
@@ -88,11 +88,9 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 ## What's left, the ones a table meets most often first
 
 1. **Moving through others**, both ways, and difficult terrain (another creature's space is some). Pictures first.
-2. **Ready**: a readied move, and a readied spell's slot and concentration from the moment you ready it (now: as it's let go).
-3. **Hidden and darkness** in attacks; Hide itself is [section 8](08-checks-exploring-resting.md)'s.
-4. **Knocking a creature out** instead of killing it. The DM's "Stays up at 1" is the nearest.
-5. A Dodge button for monsters.
-6. A monster's single range ("range 120 ft."): no word when the target is past it.
-7. A player's tie in initiative counts as Dexterity 10; the DM can move entries.
-8. Stable: 1 hit point after 1d4 hours, by the game's clock.
-9. A flyer knocked Prone falls; mounts other than a steed; underwater; squeezing (2014).
+2. **Hidden and darkness** in attacks; Hide itself is [section 8](08-checks-exploring-resting.md)'s.
+3. A player knocked out by a monster (they drop to 0, and the DM makes them stable).
+4. A Dodge button for monsters.
+5. A monster's single range ("range 120 ft."): no word when the target is past it.
+6. A player's tie in initiative counts as Dexterity 10; the DM can move entries.
+7. A flyer knocked Prone falls; mounts other than a steed; underwater; squeezing (2014).

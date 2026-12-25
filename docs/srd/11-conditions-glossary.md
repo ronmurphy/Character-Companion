@@ -9,14 +9,14 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| A condition doesn't stack; each instance keeps its own duration | p. 358 | p. 179 | `core/fight.gd hold_two`, `hold_off`: the one that lasts longest is shown, the others wait behind it, and each effect's end (its rounds, its spell, the DM's undo of its hit) takes only its own off. A player's: `core/play.gd hold_also` | checks_combat, srd_area | **fixed** |
+| A condition doesn't stack; each instance keeps its own duration | p. 358 | p. 179 | `core/fight.gd hold_two`, `hold_off`: the one that lasts longest is shown, the others wait behind it, and each effect's end (its rounds, its spell, the DM's undo of its hit) takes only its own off. A player's: `core/play.gd hold_also`, and two counted in rounds as a creature's | checks_combat, srd_area, turn_ways | **fixed** |
 | Blinded: own attacks at disadvantage, attacks against at advantage | p. 358 | p. 177 | `core/play.gd d20_effects`, `core/attack_mode.gd` | unit | right |
 | Blinded, Deafened: checks that need sight or hearing fail | p. 358 | p. 177, 181 | The condition's words; the roll goes through as usual | | at the table |
 | Blinded, Invisible: no opportunity attack on what you can't see | p. 95 | p. 185 | `ui/map_view.gd _opp_check` | move | right |
-| Charmed: can't attack or harm the charmer | p. 358 | p. 178 | `core/reminders.gd` names the charmer; nothing is said when the attack is aimed at them | reminders | **partly** |
+| Charmed: can't attack or harm the charmer | p. 358 | p. 178 | A player's attack or spell aimed at the charmer asks first, "Anyway" goes on (`ui/sheet.gd _charm_stop`); a monster's says why, and the same tap again rolls it (`ui/dm_card.gd charm_stop`), and it has no opportunity attack on them. Only when the app knows who it was (`core/reminders.gd from_whom`) | reminders, turn_ways | **fixed** |
 | Charmed: the charmer has advantage on social checks | p. 358 | p. 178 | The words only | | at the table |
 | Frightened: disadvantage on attacks and checks while the source is in sight | p. 358 | p. 182 | `core/play.gd`, `core/attack_mode.gd`: always on; "Not this time", or the DM's switch | unit, reminders | right |
-| Frightened: can't move closer | p. 358 | p. 182 | `core/reminders.gd` says it; the map lets the token go | reminders | **partly** |
+| Frightened: can't move closer | p. 358 | p. 182 | Its own walk nearer says so on the map, the upright phone's map and the DM's card (`core/reminders.gd fear_said`); it isn't stopped | reminders, turn_ways | **fixed** |
 | Grappled: speed 0 | p. 358 | p. 182 | `core/play.gd speed_zero`, `ui/map_view.gd held_by` | hp_rest, srd_damage | right |
 | Grappled: disadvantage against anyone but the grappler | | p. 182 | `core/attack_mode.gd`, `core/play.gd` (a player's is always on; "Not this time") | srd_duet_1224 | right |
 | Grappled: dragged along, 1 extra foot a foot (2024), half speed (2014), free for one two sizes smaller (2024 Tiny too) | p. 96 | p. 182 | `core/reminders.gd step_cost`, `drags` | reminders | right |
@@ -61,12 +61,12 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Dodge, a monster's | p. 93 | p. 181 | No chip on its card | | **missing** |
 | Help: a check; an attack within 5 ft; until your next turn | p. 93 | p. 182–183 | `core/fight.gd help_add`, `core/help_out.gd` | help, help_out | right |
 | Hide: a Stealth check; 2024 DC 15, then Invisible; what ends it | p. 93 | p. 183 | As an action it's only marked, no roll; as a bonus action Stealth is rolled for the DM to compare. No DC 15, no Invisible, nothing ends it | | **missing** |
-| Influence, and Friendly, Indifferent, Hostile | | p. 182–184 | An NPC's mood (`ui/npc_page.gd`); not in the Action list, no check with its DC | | **missing** |
+| Influence, and Friendly, Indifferent, Hostile | | p. 182–184 | Influence is in 2024's Action list. An NPC's mood (`ui/npc_page.gd`) gives no check its DC | turn_ways | **partly** |
 | Magic: a casting of a minute or more holds concentration | | p. 185 | `core/play.gd long_cast` | srd_second | right |
-| Ready: a trigger, then the reaction; a spell held by concentration | p. 93 | p. 186–187 | Off your turn one attack or one spell, with the reaction (`core/table_net.gd readied`, section 9); a readied move is locked | spellcasting | **partly** |
+| Ready: a trigger, then the reaction; a spell held by concentration | p. 93 | p. 186–187 | `ui/turn_ui.gd _ready_list`, `ui/sheet.gd ready_spell`, `core/table_net.gd ready_walk` ([section 9](09-combat.md)) | spellcasting, turn_ways | **fixed** |
 | Search | p. 94 | p. 187 | Marked; the check is rolled from the sheet | | **partly** |
-| Study | | p. 189 | Not in the Action list; the checks are on the sheet | | **missing** |
-| Utilize | | p. 191 | `ui/turn_ui.gd` Use an object | bonus_ui | right |
+| Study | | p. 189 | In 2024's Action list; the checks are on the sheet | turn_ways | **fixed** |
+| Utilize | | p. 191 | "Utilize: use an object ›" in 2024's Action list (`ui/turn_ui.gd`) | bonus_ui, turn_ways | right |
 | Opportunity attacks: a reaction, as it leaves the reach; not by teleport | p. 95 | p. 185, 190 | `ui/map_view.gd _opp_check`, `ui/opp_card.gd` | move | right |
 | Reaction: one until your next turn | p. 91 | p. 186 | `core/table_net.gd use_reaction` | turn_lock | right |
 
@@ -78,7 +78,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Grapple and Shove: a contest (2014), a save against 8 + STR + PB (2024); one size larger at most | p. 95–96 | p. 190 | `core/grapple.gd`, `ui/turn_ui.gd _grapple` | grapple | right |
 | A free hand; one creature a hand | p. 95 | p. 182 | Not asked, not said | | **missing** |
 | Escape, a monster's: its action | p. 95 | p. 182 | `ui/dm_card.gd _escape_row` | grapple | right |
-| Escape, a player's: their action, Athletics or Acrobatics | p. 95 | p. 182 | The reminder says it takes the action. No button and no DC: a sheet roll, and the DM takes Grappled off | | **missing** |
+| Escape, a player's: their action, Athletics or Acrobatics | p. 95 | p. 182 | "Escape the grapple ›" in the Action list (`ui/turn_ui.gd _escape_list`): Athletics or Acrobatics; the DM's device settles it (`ui/hit_card.gd player_escape`, `core/grapple.gd escape_dc`): the attack's own DC, else a contest (2014) or 8 + STR + PB (2024). A holder the app doesn't know: the DM is told the number | turn_ways | **fixed** |
 | Letting go: no action | p. 95 | p. 182 | `core/reminders.gd let_go` | reminders | right |
 
 ## Hazards and moving
@@ -106,9 +106,9 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Concentration: another one ends it; the save, DC 10 or half (30 at most in 2024) | p. 102 | p. 179 | `core/play.gd concentrate`, `concentration_dc` | conc | right |
 | Concentration, a monster's | p. 102 | p. 179 | Not kept | | **missing** |
 | Dead: back with 1 Exhaustion less, attunement gone | | p. 180 | `core/play.gd revive` | revive | right |
-| Death saves, Stable | p. 98 | p. 181, 188 | `core/play.gd death_save` | hp_rest, srd_fixes | right |
+| Death saves, Stable | p. 98 | p. 181, 188 | `core/play.gd death_save`; 1 hit point after 1d4 hours by the game's clock | hp_rest, srd_fixes, turn_ways | right |
 | Resistance, then vulnerability, each once; immunity | p. 97 | p. 183, 187, 191 | `core/play.gd after_defenses` | srd_fixes | right |
-| Knocking out: 2014 stable at 0; 2024 1 hit point, Unconscious, a short rest | p. 98 | p. 184 | Not asked | | **missing** |
+| Knocking out: 2014 stable at 0; 2024 1 hit point, Unconscious, a short rest | p. 98 | p. 184 | `ui/hit_card.gd knocked_put` ([section 9](09-combat.md)) | turn_ways | **fixed** |
 | Temporary hit points don't add up | p. 98 | p. 190 | `core/play.gd give_temp` | hp_rest | right |
 | Long Rest: hit points, Hit Dice, Exhaustion, 1 hit point to start | p. 87 | p. 185 | `core/play.gd long_rest`, `rest_blocked` | hp_rest, srd_fixes | right |
 | Long Rest: 16 hours before another | | p. 185 | `core/clock.gd rest_soon`, with the DM's clock | clock | right |
@@ -133,9 +133,6 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 
 ## What's left, the ones a table meets most often first
 
-1. **Hide, and a readied move**, as sections 8 and 9 say.
-2. **A player's way out of a grapple**: a check against its DC. Monsters have theirs.
-3. **A monster's concentration**: a save when it's hit; what it held ends with it.
-4. **Charmed and Frightened**: aiming at the charmer, or walking nearer the one feared, says nothing.
-5. Burning (2024), falling damage, knocking out, exhaustion on a monster.
-6. Two effects of the same condition on a **player**, both counted in rounds: only the first counts.
+1. **Hide**, as section 8 says.
+2. **A monster's concentration**: a save when it's hit; what it held ends with it.
+3. Burning (2024), falling damage, exhaustion on a monster.

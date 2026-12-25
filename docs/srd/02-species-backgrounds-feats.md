@@ -27,7 +27,7 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Relentless Endurance: 1 HP instead of 0, once a long rest | p. 7 | p. 86 | `core/effects.gd PASSIVES` | hp_rest | right |
 | Savage Attacks: one more weapon die on a critical hit | p. 7 | (gone) | `core/play.gd crit_more` | srd_fixes | right |
 | Powerful Build: carries as one size larger | (not in the SRD) | p. 85 | `core/engine.gd powerful_build` | srd_origins | **fixed** |
-| Powerful Build: advantage to end Grappled | | p. 85 | A player's escape is rolled by hand: the app has no button for it | | **partly** |
+| Powerful Build: advantage to end Grappled | | p. 85 | `core/grapple.gd escape_adv`, on "Escape the grapple" | turn_ways | **fixed** |
 | Resourceful: Heroic Inspiration on a long rest | | p. 86 | `core/play.gd long_rest` | srd_origins | **fixed** |
 | Adrenaline Rush: Dash as a bonus action, temporary HP = proficiency bonus | | p. 86 | `core/bonus.gd _known`; it only spent a use | bonus_ui | **fixed** |
 | Large Form: Large, advantage on Strength checks, 10 ft more, 10 minutes | | p. 85 | `core/effects.gd TOGGLES`, `core/engine.gd`; the token keeps its size on the map | gifts | **fixed**, the token partly |
