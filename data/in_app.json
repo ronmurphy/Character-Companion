@@ -10,7 +10,8 @@
 		"Dimension Door": [
 			{
 				"do": "teleport",
-				"ft": 500
+				"ft": 500,
+				"to": "you can see, picture, or say how far off it is (one willing friend beside you can come)"
 			}
 		],
 		"Bless": [
@@ -407,6 +408,7 @@
 			{
 				"do": "buff",
 				"who": 1,
+				"ward": true,
 				"text": "The first time you'd drop to 0 hit points, you drop to 1 instead, and the spell ends (or it stops an instant death)."
 			}
 		],
@@ -421,7 +423,67 @@
 			{
 				"do": "buff",
 				"who": 1,
+				"against": [
+					"aberration",
+					"celestial",
+					"elemental",
+					"fey",
+					"fiend",
+					"undead"
+				],
 				"text": "Aberrations, celestials, elementals, fey, fiends and undead have disadvantage attacking you, and can't charm, frighten or possess you."
+			}
+		],
+		"Dispel Evil and Good": [
+			{
+				"do": "buff",
+				"who": 0,
+				"against": [
+					"celestial",
+					"elemental",
+					"fey",
+					"fiend",
+					"undead"
+				],
+				"text": "Celestials, elementals, fey, fiends and undead have disadvantage attacking you. Ending it early (your action): Break Enchantment or Dismissal, on the spell's card."
+			}
+		],
+		"Mislead": [
+			{
+				"do": "buff",
+				"who": 0,
+				"cond": "Invisible",
+				"2014": {
+					"breaks": [
+						"attack",
+						"cast"
+					],
+					"text": "Invisible until you attack or cast a spell. Your double stays while you concentrate."
+				},
+				"2024": {
+					"breaks": [
+						"attack",
+						"cast",
+						"damage"
+					],
+					"text": "Invisible until you make an attack roll, deal damage or cast a spell. Your double stays while you concentrate."
+				}
+			}
+		],
+		"Aura of Life": [
+			{
+				"do": "buff",
+				"who": 99,
+				"reach": 30,
+				"mods": [
+					[
+						"resistance",
+						"necrotic",
+						null
+					]
+				],
+				"up_at_0": true,
+				"text": "Within 30 ft of the caster: resistance to necrotic damage, your hit point maximum can't be reduced, and a turn begun at 0 hit points gives you 1."
 			}
 		],
 		"Ensnaring Strike": [
@@ -517,6 +579,7 @@
 				],
 				"2014": {
 					"later": true,
+					"held": true,
 					"note": "Until the spell ends. It can use its action for a Strength or Dexterity check against your spell save DC to free itself."
 				},
 				"2024": {
@@ -564,6 +627,36 @@
 						"Poisoned"
 					],
 					"note": "Disadvantage on saves with one ability the caster picks. It saves (CON) at the end of each of its turns until it has 3 successes (it ends) or 3 failures (7 days)."
+				},
+				"2014": {
+					"choose": {
+						"Blinding Sickness": {
+							"cond": [
+								"Blinded"
+							],
+							"note": "Blinding Sickness: disadvantage on WIS checks and saves too. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
+						},
+						"Filth Fever": {
+							"fail": "Filth Fever",
+							"note": "Filth Fever: disadvantage on STR checks, STR saves and attacks that use STR. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
+						},
+						"Flesh Rot": {
+							"fail": "Flesh Rot",
+							"note": "Flesh Rot: vulnerable to all damage, and disadvantage on CHA checks. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
+						},
+						"Mindfire": {
+							"fail": "Mindfire",
+							"note": "Mindfire: disadvantage on INT checks and saves, and in combat it acts as under Confusion. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
+						},
+						"Seizure": {
+							"fail": "Seizure",
+							"note": "Seizure: disadvantage on DEX checks, DEX saves and attacks that use DEX. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
+						},
+						"Slimy Doom": {
+							"fail": "Slimy Doom",
+							"note": "Slimy Doom: disadvantage on CON checks and saves, and any damage stuns it until the end of its next turn. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
+						}
+					}
 				}
 			}
 		],
@@ -815,6 +908,7 @@
 						"Charmed"
 					],
 					"up": 1,
+					"wake": true,
 					"note": "Friendly to the caster for an hour, or until the caster or an ally damages it. Advantage on the save if they're fighting it."
 				}
 			}
@@ -1093,6 +1187,19 @@
 						},
 						"trait": "Life Bond: when you regain hit points from a level 1+ spell, it regains as many if you're within 5 ft of it."
 					}
+				}
+			}
+		],
+		"Telekinesis": [
+			{
+				"do": "save_cond",
+				"2024": {
+					"cond": [
+						"Restrained"
+					],
+					"one": true,
+					"turns": 1,
+					"note": "Huge or smaller. Moved up to 30 ft, and restrained until the end of the caster's next turn: Again on their concentration line keeps it."
 				}
 			}
 		]

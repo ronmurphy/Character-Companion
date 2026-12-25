@@ -13,7 +13,7 @@
 #     type (pick) or a form (choose); each target's own device builds it from its own rules year.
 #   steed {forms (2014: a beast's stat block), looks and block (2024: the Otherworldly Steed), types}:
 #     the caster's steed on the map beside them, to ride or send in (core/steed.gd).
-#   save_cond {pool, pool_up, unmoved, area, wake (2014's Sleep: core/hp_pool.gd), cond: [conditions], choose: [the caster picks one], note, turns, up; "2014" / "2024": what
+#   save_cond {pool, pool_up, unmoved, area, wake (2014's Sleep: core/hp_pool.gd), cond: [conditions], choose: [the caster picks one] (or {name: {cond or fail, note}}: 2014 Contagion's diseases), note, turns, up; "2014" / "2024": what
 #     that year says instead}: on the creature it's aimed at when it fails the spell's save (Hold
 #     Person: Paralyzed): the DM's card rolls the save and puts the condition on its turn-order entry;
 #     the caster's concentration ending takes it off, or turns: after that many of its own turns
@@ -135,7 +135,7 @@ static func save_cond_of(name: String, year: String) -> Dictionary:
 			out.erase("2024")
 			if own is Dictionary:
 				out.merge(own, true)
-			if not (out.get("cond") is Array and (out.cond as Array).size()) and not (out.get("choose") is Array) and str(out.get("fail", "")) == "":
+			if not (out.get("cond") is Array and (out.cond as Array).size()) and not (out.get("choose") is Array or out.get("choose") is Dictionary) and str(out.get("fail", "")) == "":
 				return {}
 			return out
 	return {}
@@ -146,6 +146,13 @@ static func teleport_ft(name: String) -> int:
 		if str(s.do) == "teleport":
 			return int(s.get("ft", 0))
 	return 0
+
+# Where to, away from a map: "you can see", or the spell's own (Dimension Door needs no sight).
+static func teleport_to(name: String) -> String:
+	for s in steps("spells", name):
+		if str(s.do) == "teleport":
+			return str(s.get("to", "you can see"))
+	return "you can see"
 
 # The teleport spells a stat block names (a monster's Spellcasting: an archmage's misty step), for
 # the DM's token menu: [{name, ft}], in the file's order.

@@ -1,0 +1,56 @@
+# Spells: level 5
+
+SRD 5.1 (2014) pages 105-194, 37 spells; SRD 5.2.1 (2024) pages 107-175, 38. Read 2026-12-25, both years side by side.
+Class lists: right in both years. 2024 by a script against the spell headers; 2014 by a script for Bard, Paladin and Sorcerer, the other five by eye (the PDF's columns run together).
+
+| Spell | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Animate Objects | p. 116: up to 10 objects by size, table of stats; +2 objects a level | p. 108: as many as the spell modifier; stat block; slam grows a level | Concentration only; no tokens, no attacks; 2024 text on the card lacks the stat block |  | **missing** |
+| Antilife Shell | p. 116: 10 ft, undead and constructs pass | p. 109: the same, an Emanation | Concentration and the words; no ring on the map |  | **missing** |
+| Arcane Hand | p. 118: 4d8 force, +2d8 a level; pushes by a contest, 2d6 crush | p. 110: 5d8; pushes and grapples by a save, 4d6 crush | `core/srd_spells.gd SUMMONS`, `ui/sheet.gd summon_turn`: moves 60 ft, fist; Push, Grapple and Crush on its card (`_hand_form`), AC 20 and its hit points in words. The token itself can't be hit; the cover: words | fight_end, srd_spells, spells_mid | **fixed** (its ways), **partly** (being hurt) |
+| Awaken | p. 120: 8 hours | p. 111: 8 hours | 2024 data says 1 hour |  | **wrong** (2024) |
+| Cloudkill | p. 125: 5d8 poison, CON half, on entering or starting a turn there | p. 116: also at the cast; on entering, ending a turn or when it moves over you | 2024 deals its 5d8 at the cast too. Moving 10 ft a turn and Heavily Obscured: words only | spells_mid | **fixed** |
+| Commune | p. 126: 3 questions, 25% a further cast | p. 116: the same | The words |  | at the table |
+| Commune With Nature | p. 126: 3 facts | p. 116: the same, another list | The words |  | at the table |
+| Cone Of Cold | p. 127: 8d8 cold, 60-ft cone, CON half, +1d8 | p. 117: the same | `_cast`, `_send_area` | spellcasting | right, no check |
+| Conjure Elemental | p. 128: a CR 5 elemental, 1 minute to cast; hostile when concentration breaks | p. 118: a spirit: 8d8, DEX, Restrained | 2014: concentration only, the DM adds it. 2024: `data/in_app.json`; the 4d8 is known |  | **partly** |
+| Contact Other Plane | p. 129: INT save DC 15, or 6d6 psychic and insane till a long rest | p. 119: the same; Incapacitated | DC 15; your own INT save asked at the cast (`ui/sheet.gd _own_save`): 6d6 psychic, 2024 Incapacitated until a long rest, 2014 in words | spells_mid | **fixed** |
+| Contagion | p. 129: melee spell attack; one of six diseases; CON saves, 3 made or 3 failed | p. 119: CON save: 11d8 necrotic and Poisoned; 3 made or 3 failed | 2014: asks which disease, and the to-hit goes to the DM with it; Blinding Sickness puts Blinded on, the others in words. 2024 right. The count of saves (and 2024's ability): words | srd_area, spells_mid | **fixed** |
+| Creation | p. 132: a 5-ft cube, longer by material | p. 121: the same | The words |  | at the table |
+| Dispel Evil And Good | p. 136: five kinds have disadvantage on you; ends for a touch or a Dismissal (attack, CHA save) | p. 124: the same, Dismissal with no attack | No to-hit at the cast (`NO_ATTACK`); disadvantage on the DM's card for those five kinds (`core/item_play.gd against`). Break Enchantment and Dismissal: words | spells_mid | **fixed** |
+| Dominate Person | p. 138: a humanoid, WIS, Charmed; longer with 6th, 7th, 8th | p. 126: the same | `data/in_app.json`, `core/save_edge.gd`, `core/play.gd longer_at` | srd_kinds, srd_fixes | right |
+| Dream | p. 138: WIS or 3d6 psychic and no rest | p. 126: the same | `damageWhen` later, on the status row | srd_duet_1223 | right |
+| Flame Strike | p. 145: 4d6 fire + 4d6 radiant, DEX half; +1d6 to one, your choice | p. 132: 5d6 + 5d6, both grow | `plus_of`, `plus_dice`; 2014: always the fire | srd_damage | **partly** (2014) |
+| Geas | p. 148: WIS, Charmed 30 days, 5d10 once a day; 7th a year, 9th for good | p. 135: the same | `data/in_app.json`; `core/srd_spells.gd days_of` is 30 days with any slot | review5, srd_duet_1223 | **partly** |
+| Greater Restoration | p. 150: one of six things | p. 137: the same | `core/srd_spells.gd RESTORES`, `core/lay_hands.gd` | srd_kinds, materials | right |
+| Hallow | p. 152: 24 hours; ward and one effect | p. 138: 24 hours; ward and one effect, Resistance among them | 2024: Resistance in the words. The data still says 1 hour to cast | spells_mid | **fixed** (words), **wrong** (2024's casting time) |
+| Hold Monster | p. 154: WIS or Paralyzed, not undead, +1 a level, saves at the end of its turns | p. 140: the same, undead too | Each year's own note and text | srd_kinds, srd_inspire, spells_mid | **fixed** |
+| Insect Plague | p. 157: 4d10 piercing, 20 ft, CON half, +1d10, again | p. 143: the same | `damageWhen` again. Difficult terrain: words | srd_damage | right |
+| Legend Lore | p. 158: 10 minutes | p. 144: 10 minutes | 2024 data says 1 minute | materials | **wrong** (2024) |
+| Mass Cure Wounds | p. 162: 3d8 + modifier, six in 30 ft, +1d8, no undead or constructs | p. 147: 5d8 + modifier | `ui/heal_pick.gd most_of`, `core/heal_to.gd` | spellcasting, srd_review2 | right |
+| Mislead | p. 165: invisible till you attack or cast; a double | p. 150: the same, or deal damage | Invisible until you attack or cast (2024: or deal damage); the double stays while you concentrate, with no token | spells_mid | **fixed** |
+| Modify Memory | p. 166: WIS, Charmed and Incapacitated | p. 150: the same | `data/in_app.json`, `core/save_edge.gd` | srd_kinds | right |
+| Passwall | p. 167: 5 by 8 by 20 ft | p. 151: the same | The words |  | at the table |
+| Planar Binding | p. 168: CHA; 24 hours, longer by slot | p. 153: the same | The words; no save goes to the DM |  | at the table |
+| Raise Dead | p. 173: 10 days, 1 HP, -4 less 1 a long rest | p. 157: the same | `core/play.gd REVIVE`, `ui/turn_ui.gd revive` | revive, srd_duet_1224 | right |
+| Reincarnate | p. 174: a new body | p. 158: another table | Known already |  | known |
+| Scrying | p. 176: 10 minutes; WIS with a modifier | p. 160: 10 minutes | 2024 data says 1 minute |  | **wrong** (2024) |
+| Seeming | p. 177: CHA if unwilling | p. 160: the same | The words |  | at the table |
+| Summon Dragon | - | p. 166: a Draconic Spirit, AC 14 + level, 50 HP + 10 | Concentration only; no token, no stat block on the card |  | **missing** |
+| Telekinesis | p. 185: a contest; Restrained till the end of your next turn; again each turn | p. 167: STR save, the same | 2024: a STR save on the DM's card, Restrained for a turn. 2014: your check rolled, the creature's is the DM's. Again on the concentration line: your action, no slot (`ui/sheet.gd _grip_again`) | spells_mid | **fixed** (2024), **partly** (2014) |
+| Telepathic Bond | p. 185: eight creatures, an hour, ritual | p. 168: the same | The words |  | at the table |
+| Teleportation Circle | p. 186: 10 ft across | p. 168: 5-ft radius | The words |  | at the table |
+| Tree Stride | p. 188: 500 ft, once a round | p. 170: once a turn | Concentration and the words |  | at the table |
+| Wall Of Force | p. 190: ten panels, or a dome or sphere of 10 ft | p. 172: the same | The words; not drawn on the map |  | **missing** |
+| Wall Of Stone | p. 191: ten panels, AC 15, 30 HP an inch; DEX if closed in | p. 173: the same | The words; not drawn on the map |  | **missing** |
+
+## What's left, the ones a table meets most often first
+
+1. Animate Objects, Summon Dragon, 2014 Conjure Elemental: no creatures.
+2. Wall of Force, Wall of Stone, Antilife Shell: not on the map; Cloudkill doesn't drift.
+3. Telekinesis 2014: the creature's Strength check and Restrained by the app (a card for a contest on the DM's screen).
+4. Arcane Hand: a token that can be hit, with its AC and hit points; 2014's Grapple and Push by the app.
+5. 2024 casting times: Awaken, Hallow, Legend Lore, Scrying.
+6. 2014 Flame Strike's extra die, fire or radiant. Geas with a 7th-level slot or higher.
+7. Contagion's three saves made or failed, counted; 2024's picked ability.
+8. Dispel Evil and Good's Dismissal and Break Enchantment as buttons.

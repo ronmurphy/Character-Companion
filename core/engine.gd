@@ -633,6 +633,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 	for r in Effects.resists(ch):  # Rage and the like, while on (core/effects.gd)
 		if not (r in defenses.resistances):
 			defenses.resistances.append(r)
+	var fire_shield: String = SrdSpells.shield_resist(ch)  # while it's on
+	if fire_shield != "" and not (fire_shield in defenses.resistances):
+		defenses.resistances.append(fire_shield)
 	for m in x.find("advantage"):
 		if U.truthy(m.get("restriction")):
 			defenses.advantages.append("Advantage on " + U.title(m.subType) + " " + str(m.restriction) + ((" (%s)" % x.src(m)) if m.get("item") else ""))

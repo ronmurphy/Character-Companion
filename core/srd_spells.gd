@@ -124,6 +124,10 @@ static func end_later(ch: Dictionary, name: String) -> void:
 	if _st(ch).get("later") is Dictionary:
 		ch.state.later.erase(name)
 
+# "The guardian vanishes when it has dealt a total of 60 damage" (both years): what the DM's device says its hits did
+# (ui/sheet.gd _dealt).
+const GONE_AT := {"Guardian of Faith": 60}
+
 static func later_on(ch: Dictionary) -> Array:
 	var l = _st(ch).get("later")
 	return l.keys() if l is Dictionary else []
@@ -165,6 +169,14 @@ static func auras(ch: Dictionary) -> Array:
 				a.dt = str(sp.lastType)
 		out.append(a)
 	return out
+
+# What Fire Shield on you resists: "The warm shield grants you resistance to cold damage, and the chill shield grants
+# you resistance to fire damage" (both years), "" when it isn't on.
+static func shield_resist(ch: Dictionary) -> String:
+	for a in auras(ch) if "Fire Shield" in later_on(ch) else []:
+		if str(a.name) == "Fire Shield":
+			return "Fire" if str(a.dt) == "cold" else "Cold"
+	return ""
 
 # Things a spell puts on the map that the caster sends at someone each turn (the user's pick B,
 # 2026-12-09: "the player assigns it a target every turn and it tries to go to the target within
