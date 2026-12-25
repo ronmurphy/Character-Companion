@@ -2502,6 +2502,8 @@ func _target_fx(a := {}) -> Dictionary:
 		return {"dis": own} if own.size() else {}
 	var Fight = load("res://core/fight.gd")
 	var conds: Array = Fight.entry(net.fight, str(tg.get("id", ""))).get("conds", [])
+	if Fight.lit(Fight.entry(net.fight, str(tg.get("id", "")))):
+		conds = conds.filter(func(c): return str(c.get("n", "") if c is Dictionary else c) != "Invisible")  # Starry Wisp
 	var f := TargetPick.table_toks(get_tree())
 	var gap := TargetPick.gap(f.toks[f.mine], tg) if f.mine >= 0 else 1
 	if opp and a.get("ranged", false) != true:  # "right before the creature leaves your reach": its token may have moved on already (a caught missile thrown back isn't one)
@@ -7132,6 +7134,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				_send_attack(str(sp.name), int(ray.roll), ray.crit, int(ray.dmg), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), false, {"rolls": ray.rolls, "parts": ray.parts, "critical": ray.critical})
 		else:
 			how["critical"] = spell_crit or spell_auto
+			how["mastery"] = Mastery.of_spell(str(sp.name), _rules())  # what a cantrip leaves on it (Ray of Frost)
 			if miss_half:
 				how["miss_half"] = true  # the DM's card: half of it on "It misses"
 				if spell_nat1:

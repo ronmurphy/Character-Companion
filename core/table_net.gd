@@ -477,6 +477,10 @@ func _heal_tok_in(g: Dictionary) -> void:
 	if n > 0 and int(g.get("most", 0)) > n and in_fight() and not Fight._cond_of(Fight.entry(fight, str(g.get("tok", ""))), "Beacon of Hope").is_empty():
 		n = clampi(int(g.most), n, 999)
 		log_put({"id": str(g.get("id", "")), "k": "heal", "n": n, "text": "Beacon of Hope: the most it can give"})
+	var cold: Array = Fight.mast_by(Fight.entry(fight, str(g.get("tok", ""))), "NoHeal") if n > 0 and in_fight() else []
+	if cold.size():
+		n = 0
+		log_put({"id": str(g.get("id", "")), "k": "heal", "n": 0, "text": "%s's Chill Touch: it can't regain hit points" % " and ".join(cold)})
 	var r := hurt_token(str(g.get("tok", "")), -n, "%s's %s" % [str(g.get("from", "")), str(g.get("what", ""))], "", str(g.get("id", "")))
 	if r.is_empty():
 		return
@@ -5639,7 +5643,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if not dm_ok or e.is_empty():
 				return
 			if op.get("on", false) == true:
-				if not Fight.mast_put(fight, id, {"p": str(op.get("p", "")), "by": str(op.get("by", "")).left(40), "name": str(op.get("name", "?")).left(40), "uid": str(op.get("uid", "")).left(40), "till": str(op.get("till", ""))}):
+				if not Fight.mast_put(fight, id, {"p": str(op.get("p", "")), "by": str(op.get("by", "")).left(40), "name": str(op.get("name", "?")).left(40), "uid": str(op.get("uid", "")).left(40), "till": str(op.get("till", "")), "spell": str(op.get("spell", "")).left(40)}):
 					return
 			elif not Fight.mast_off(fight, id, str(op.get("uid", ""))):
 				return

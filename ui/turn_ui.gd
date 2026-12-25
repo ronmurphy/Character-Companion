@@ -604,7 +604,7 @@ func _marks(e: Dictionary) -> Array:
 		if w != "" and not (w in had):
 			had.append(w)
 			var k := w.get_slice(" ", 0)  # (Brutal Strike's three: the mastery's mark that means nearly the same)
-			out.append({"key": {"Hamstrung": "Slowed", "Staggered": "Sapped", "Sundered": "Vexed", "Half": "Slowed", "Addled": "Sapped", "No": "Sapped"}.get(k, k), "n": w, "tone": "warn"})
+			out.append({"key": {"Hamstrung": "Slowed", "Staggered": "Sapped", "Sundered": "Vexed", "Half": "Slowed", "Addled": "Sapped", "No": "Sapped"}.get(k, k) if not m.has("spell") else {"Slow": "Slowed", "Lit": "Vexed"}.get(str(m.p), "Sapped"), "n": w, "more": (w + ": " + Fight.spell_said(m, str(m.get("name", "?")))) if m.has("spell") else w, "tone": "warn"})
 	# The Help action on them (core/fight.gd help_add): a foe distracted, an ally's check.
 	for h in e.get("help", []) if e.get("help") is Array else []:
 		out.append({"key": "Help", "n": "%s's Help" % str(h.get("name", "?")), "more": "%s distracts it: the next attack on it has advantage" % str(h.get("name", "?")), "tone": "warn"})

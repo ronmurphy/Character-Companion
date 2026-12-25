@@ -9,7 +9,7 @@ const SrdSpells := preload("res://core/srd_spells.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const Walls := preload("res://core/walls.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 39
+const ALL_OF_THEM := 62
 
 const WISE := {"str": {"base": 8}, "dex": {"base": 14}, "con": {"base": 12}, "int": {"base": 10}, "wis": {"base": 18}, "cha": {"base": 18}}
 
@@ -20,6 +20,8 @@ func _run() -> void:
 	_staff()
 	await _strike()
 	await _flame()
+	_marks()
+	await _on_it()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -167,3 +169,121 @@ func _flame() -> void:
 			ok("…or hurled as it's cast: no flame left", str(r.get("attack", "")) == "Produce Flame" and not ItemPlay.has_spell(c, "Produce Flame"), r)
 		sh.queue_free()
 		await _frames()
+
+# ---------- what a cantrip leaves on a creature ----------
+
+func _marks() -> void:
+	var said := func(y: String, n: String) -> Array:
+		var x: Dictionary = M.clean(JSON.parse_string(JSON.stringify(M.of_spell(n, y))))
+		return [x.get("p", ""), x.get("till", "")]
+	ok("2014's four, and till when", [said.call("2014", "Vicious Mockery"), said.call("2014", "Ray of Frost"), said.call("2014", "Shocking Grasp"), said.call("2014", "Chill Touch"), said.call("2014", "Starry Wisp")]
+		== [["Sap", "own"], ["Slow", "start"], ["NoReact", "its"], ["NoHeal", "start"], ["", ""]])
+	ok("2024's five", [said.call("2024", "Vicious Mockery"), said.call("2024", "Ray of Frost"), said.call("2024", "Shocking Grasp"), said.call("2024", "Chill Touch"), said.call("2024", "Starry Wisp")]
+		== [["Sap", "own"], ["Slow", "start"], ["Addle", "its"], ["NoHeal", "end"], ["Lit", "end"]])
+	ok("a message can't make one up", M.clean({"p": "NoHeal", "spell": "Doom", "till": "end"}).is_empty() and M.clean({"p": "NoHeal"}).is_empty())
+	var f := fight3()  # Eri, the Goblin, Holt, Grik; Eri's turn
+	var e := Fight.entry(f, "g1")
+	for x in [["g1", "Sap", "own", "a"], ["g2", "Sap", "own", "b"], ["g1", "Sap", "", "c"]]:
+		Fight.mast_put(f, x[0], {"p": x[1], "by": "eri", "uid": x[3], "till": x[2], "spell": "Vicious Mockery" if x[2] != "" else ""})
+	Fight.next(f)
+	ok("Vicious Mockery: still there on the creature's own turn", str(f.cur) == "g1" and Fight.sap_why(e) == ["Eri's Vicious Mockery", "sapped by Eri"], e)
+	Fight.next(f)
+	ok("…over when that turn ends; a sapped one waits for Eri's", Fight.sap_why(e) == ["sapped by Eri"], e)
+	f = fight3()
+	f.cur = "g1"
+	e = Fight.entry(f, "g1")
+	Fight.mast_put(f, "g1", {"p": "Sap", "by": "eri", "uid": "a", "till": "own", "spell": "Vicious Mockery"})
+	Fight.next(f)
+	Fight.next(f)
+	Fight.next(f)
+	ok("…put on during its turn: past Eri's next turn, to the end of the creature's", str(f.cur) == "eri" and Fight.sap_why(e).size() == 1, e)
+	Fight.next(f)
+	Fight.next(f)
+	ok("…and no longer", not e.has("mast"), e)
+	Fight.mast_put(f, "g2", {"p": "NoReact", "by": "eri", "uid": "z", "till": "its", "spell": "Shocking Grasp"})
+	ok("Shocking Grasp: no reactions", Fight.no_opp(Fight.entry(f, "g2")) and Fight.mast_word(Fight.entry(f, "g2").mast[0]) == "Shocking Grasp by Eri" and Fight.mast_why(Fight.entry(f, "g2").mast[0]) == "No reactions, until its own turn starts. Tap: off", Fight.mast_why(Fight.entry(f, "g2").mast[0]))
+	Fight.next(f)
+	ok("…until its own turn starts", str(f.cur) == "g2" and not Fight.no_opp(Fight.entry(f, "g2")))
+
+func _on_it() -> void:
+	var net = Net.get_net(self)
+	var th: Dictionary = Themes.get_theme("obsidian")
+	# The player's device sends it, from the cast and from the Attacks list.
+	for y in ["2014", "2024"]:
+		var c := caster("Druid", 5, y, ["Ray of Frost", "Vicious Mockery", "Chill Touch"])
+		var sh = await shown(net, c)
+		var got := []
+		for k in 3:
+			got.append(U.dg(await hit_of(net, func(): await sh._cast(k, -1)), "mastery").get("p", ""))
+		got.append(U.dg(await hit_of(net, func(): await sh.rail_attack(atk(c, "Ray of Frost"))), "mastery").get("p", ""))
+		ok(y + ": sent with the hit and with the save", got == ["Slow", "Sap", "NoHeal", "Slow"], got)
+		sh.queue_free()
+		await _frames()
+	# The DM's.
+	Image.create(400, 400, false, Image.FORMAT_RGB8).save_png(out.path_join("m.png"))
+	var gob := {"id": "g1", "name": "Goblin", "art": "goblin", "ed": "2024", "hp": 30, "hp_max": 30, "ac": 15, "target": "eri", "c": 11, "r": 10}
+	var bones := {"id": "g2", "name": "Bones", "art": "skeleton", "ed": "2014", "hp": 30, "hp_max": 30, "ac": 13, "target": "eri", "c": 11, "r": 11}
+	var rec := {"map": out.path_join("m.png"), "table": true, "grid": {"across": 40, "down": 40}, "tokens": [gob, bones, {"id": "eri", "name": "Eri", "owner": "dev1", "target": "g1", "c": 10, "r": 10}]}
+	net.ch = {"id": "dm", "identity": {"name": "DM"}, "maps": [rec]}
+	net.shared_file = "m.png"
+	net.role = "host"
+	net.fight = fight3()
+	net.sheets["dev1"] = hero()
+	var mv = load("res://ui/map_view.gd").new().setup(net.ch, th)
+	root.add_child(mv)
+	await _frames()
+	var hit := func(n: String, y: String, id := "g1", more := {}) -> Dictionary:
+		HitCard.player_attack(self, th, {"who": "Eri", "dev": "dev1", "to_id": id, "attack": n, "dmg": 5, "type": "cold", "roll": 18, "nofx": true, "spell": true, "ed": y, "mastery": M.of_spell(n, y)}.merged(more, true), net)
+		return root.get_node("HitCards/Box").get_child(-1).get_meta("s")
+	var holder := func() -> Node: return root.get_node("HitCards/Box").get_child(-1)
+	var e := func(id := "g1") -> Dictionary: return Fight.entry(net.fight, id)
+	var clear := func():
+		for c in root.get_node("HitCards/Box").get_children():
+			c.free()
+		for x in net.fight.list:
+			x.erase("mast")
+	var s: Dictionary = hit.call("Ray of Frost", "2014", "g1", {"dmg": 0})
+	ok("Ray of Frost: 10 ft slower, though its cold did nothing", mv.slowed_ft(gob) == 10 and str(s.mast_line) == "Ray of Frost: 10 ft less speed, until Eri's next turn starts", s.get("mast_line"))
+	HitCard._dm_apply(self, th, net, s, holder.call(), 1)
+	ok("…\"It misses\" takes it off", mv.slowed_ft(gob) == 0)
+	clear.call()
+	var bad := {"save": true, "save_ab": "wis", "dc": 40, "half": false}
+	var DmCard = load("res://ui/dm_card.gd")
+	var stat: Dictionary = Monsters.of(gob)
+	var scim: Dictionary = stat.actions.filter(func(x): return x.has("hit"))[0]
+	for dc in [1, 40]:
+		var r := {"who": "Eri", "dev": "dev1", "to_id": "g1", "attack": "Vicious Mockery", "dmg": 2, "type": "psychic", "nofx": true, "spell": true, "ed": "2024", "mastery": M.of_spell("Vicious Mockery", "2024")}
+		HitCard.player_attack(self, th, r.merged(bad, true).merged({"dc": dc}, true), net)
+		var am: Dictionary = DmCard.adv_for(mv, gob, stat, scim, {"target": "Eri", "target_dev": "dev1", "lines": [], "typing": -1})
+		ok("Vicious Mockery: %s" % ("a save made leaves nothing" if dc == 1 else "a failed one, disadvantage on its next attack, and why"), int(am.mode) == (0 if dc == 1 else -1) and str(am.rules.dis).contains("Vicious Mockery") == (dc == 40), am)
+	DmCard._roll(stat, scim, mv, {"target": "Eri", "target_dev": "dev1", "lines": [], "typing": -1}, gob)
+	ok("…used up by it", not e.call().has("mast"), e.call())
+	clear.call()
+	# Chill Touch: no healing.
+	gob.hp = 10
+	hit.call("Chill Touch", "2024")
+	var was := int(gob.hp)
+	net._heal_tok_in({"id": "h1", "tok": "g1", "n": 8, "from": "Holt", "what": "Cure Wounds"})
+	ok("Chill Touch: a heal gives it nothing", int(gob.hp) == was and was == 5, gob.hp)
+	clear.call()
+	net._heal_tok_in({"id": "h2", "tok": "g1", "n": 8, "from": "Holt", "what": "Cure Wounds"})
+	ok("…without it, it does", int(gob.hp) == was + 8, gob.hp)
+	hit.call("Chill Touch", "2014", "g2")
+	var bs: Dictionary = Monsters.of(bones)
+	var sword: Dictionary = bs.actions.filter(func(x): return x.has("hit"))[0]
+	ok("2014's on an undead: disadvantage against Eri", str(DmCard.adv_rules(mv, bones, bs, sword).get("dis", [])).contains("Chill Touch"), DmCard.adv_rules(mv, bones, bs, sword))
+	bones["target"] = "g1"
+	ok("…not against another", not str(DmCard.adv_rules(mv, bones, bs, sword).get("dis", [])).contains("Chill Touch"))
+	bones["target"] = "eri"
+	clear.call()
+	hit.call("Chill Touch", "2014")
+	ok("…a living one, or 2024: only the healing", e.call().mast.size() == 1, e.call())
+	clear.call()
+	# Starry Wisp against Invisible.
+	Fight.set_cond(net.fight, "g1", "Invisible", true)
+	ok("an invisible goblin has advantage", int(DmCard.adv_rules(mv, gob, stat, scim).mode) == 1 and Fight.invisible(gob, net, {}))
+	hit.call("Starry Wisp", "2024")
+	ok("…not with a Starry Wisp on it", int(DmCard.adv_rules(mv, gob, stat, scim).mode) == 0 and not Fight.invisible(gob, net, {}), e.call())
+	clear.call()
+	mv.queue_free()
+	await _frames()

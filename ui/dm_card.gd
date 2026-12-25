@@ -2262,7 +2262,7 @@ static func _fight_conds(net, id: String) -> Array:
 		return []
 	for x in net.fight.get("list", []):
 		if str(x.get("id", "")) == id:
-			return (x.get("conds", []) as Array).map(func(c): return str(c.get("n", "")))
+			return (x.get("conds", []) as Array).map(func(c): return str(c.get("n", ""))).filter(func(n): return n != "Invisible" or not Fight.lit(x))
 	return []
 
 # The players' Help that a DM token's attack on aim uses (core/fight.gd help_got's), {} when none.
@@ -2394,7 +2394,10 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	# 2024's Sap from a player's hit: disadvantage on this one roll.
 	var sap: Array = Fight.mast_by(Fight.entry(net.fight, str(tk.get("id", ""))), "Sap") if net != null and net.in_fight() else []
 	if sap.size():
-		ex.dis_more.append("sapped by %s" % " and ".join(sap))
+		ex.dis_more.append_array(Fight.sap_why(Fight.entry(net.fight, str(tk.get("id", "")))))
+	# 2014's Chill Touch on an undead: "disadvantage on attack rolls against you".
+	if net != null and net.in_fight() and Fight.mast_by(Fight.entry(net.fight, str(tk.get("id", ""))), "Grave", aim).size():
+		ex.dis_more.append("%s's Chill Touch" % who)
 	# 2024's Grappled: disadvantage against anyone but its grappler (the player whose grapple holds it).
 	ex["rules"] = Monsters.table_year()
 	var held: Dictionary = load("res://ui/hit_card.gd").grapple_on(net, str(tk.get("id", ""))) if net != null and ex.rules == "2024" else {}
