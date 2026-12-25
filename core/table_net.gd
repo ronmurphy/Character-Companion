@@ -6671,14 +6671,22 @@ static func aura_from(toks: Array, mine: Dictionary, grid_ft: int, own := 0) -> 
 	var best := {}
 	if mine.is_empty():
 		return best
+	var no := []  # what no aura you're in lets take hold (Aura of Courage, Aura of Devotion): every paladin's counts
+	var no_by := ""
 	for tk in toks:
 		if not (tk is Dictionary) or tk == mine or not (tk.get("aura") is Array) or (tk.aura as Array).size() < 2:
 			continue
-		var n := int(U.num(tk.aura[0]))
-		if n <= own or n <= int(best.get("n", 0)):
+		if load("res://ui/target_pick.gd").gap(mine, tk) * grid_ft > int(U.num(tk.aura[1])):
 			continue
-		if load("res://ui/target_pick.gd").gap(mine, tk) * grid_ft <= int(U.num(tk.aura[1])):
+		for c in tk.aura[2] if tk.aura.size() > 2 and tk.aura[2] is Array else []:
+			if not c in no:
+				no.append(c)
+				no_by = str(tk.get("name", "a paladin"))
+		var n := int(U.num(tk.aura[0]))
+		if n > own and n - own > int(best.get("n", 0)):
 			best = {"n": n - own, "by": str(tk.get("name", "a paladin"))}
+	if no.size():
+		best.merge({"no": no, "no_by": no_by})
 	return best
 
 func _aura_check() -> void:
@@ -6751,8 +6759,8 @@ func _turning_watch() -> void:
 	var st = ch.get("state")
 	if not (st is Dictionary) or not st.has("turning"):
 		return
-	if not in_fight() and role == "guest" and fight.is_empty():
-		return  # just back at the table (Android closed the app): its fight comes in a moment
+	if not in_fight() and fight.is_empty() and (role == "guest" or (role == "host" and not is_dm())):
+		return  # just back at the table (Android closed the app): its fight comes in a moment, or when the DM picks it up
 	var Play = load("res://core/play.gd")
 	var now: bool = in_fight() and str(st.turning) == str(fight.get("id", ""))
 	if not now and held.any(func(f): return f is Dictionary and str(f.get("id", "")) == str(st.turning)):
@@ -6812,6 +6820,9 @@ func _check_me() -> void:
 static func _set_aura(tk: Dictionary, a) -> void:
 	if a is Array and a.size() >= 2 and int(U.num(a[0])) > 0:
 		tk["aura"] = [clampi(int(U.num(a[0])), 1, 10), 30 if int(U.num(a[1])) >= 30 else 10]
+		var no: Array = Eff.AURA_NO.values().filter(func(c): return a.size() > 2 and a[2] is Array and c in a[2])
+		if no.size():
+			tk.aura.append(no)
 	else:
 		tk.erase("aura")
 

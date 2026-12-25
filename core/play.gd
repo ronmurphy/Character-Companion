@@ -1093,6 +1093,9 @@ static func short_rest(ch: Dictionary) -> Array:
 	ItemPlay.rest(ch, false)  # what lasts an hour or less, and the switches
 	_rest_conc(ch, false)
 	var y24 := _rules(ch) == "2024"
+	# A 2024 ranger 10's Tireless: "Whenever you finish a Short Rest, your Exhaustion level, if any, decreases by 1."
+	if y24 and Effects.has_feature(ch, "Tireless") and exhaustion(ch) > 0:
+		set_exhaustion(ch, exhaustion(ch) - 1)
 	for t in trackers(ch):
 		var one: bool = y24 and t.kind == "resource" and ONE_ON_SHORT_2024.any(func(n): return str(t.name).contains(n))
 		if t.reset == "short" or t.key == "pact":
@@ -1594,6 +1597,11 @@ static func item(ch: Dictionary, id: String):
 
 const ATTUNE_MAX := 3
 
+# How many items this character can attune to: 3, both years; 4 for a 2024 Thief 13's Use Magic Device ("You can
+# attune to up to four magic items at once", SRD 5.2).
+static func attune_max(ch: Dictionary) -> int:
+	return 4 if _rules(ch) == "2024" and Effects.has_feature(ch, "Use Magic Device") else ATTUNE_MAX
+
 static func attuned_count(ch: Dictionary) -> int:
 	return U.ag(ch, "items").filter(func(i): return U.truthy(i.get("attuned"))).size()
 
@@ -1621,7 +1629,7 @@ static func set_attuned(ch: Dictionary, id: String, on: bool) -> bool:
 	var it = item(ch, id)
 	if not (it is Dictionary):
 		return false
-	if on and not U.truthy(it.get("attuned")) and attuned_count(ch) >= ATTUNE_MAX:
+	if on and not U.truthy(it.get("attuned")) and attuned_count(ch) >= attune_max(ch):
 		return false
 	it["attuned"] = on
 	return true
@@ -2074,10 +2082,22 @@ static func immune_to(ch: Dictionary, name: String) -> String:
 		return "Petrified"  # both years
 	if sub in ["charmed", "frightened"] and Effects.is_on(ch, "Rage") and Effects.has_feature(ch, "Mindless Rage"):
 		return "Mindless Rage"  # both years: "can't be charmed or frightened while raging"
+	var au := aura_no(ch, name)
+	if au != "":
+		return au
 	for m in Rules.active_modifiers(ch):
 		if str(m.get("type", "")) == "immunity" and str(m.get("subType", "")) == sub:
 			return str(U.orv(m.get("from"), U.orv(m.get("source"), "")))
 	return ""
+
+# In a paladin's Aura of Courage (Frightened) or Aura of Devotion (Charmed), an ally's as the table last saw
+# (core/table_net.gd _aura_check): whose it is, "" when not. Both years: "you and friendly creatures within 10 feet
+# of you can't be frightened while you are conscious" (SRD 5.1); "You and your allies have Immunity to the
+# Frightened condition while in your Aura of Protection. If a Frightened ally enters the aura, that condition has
+# no effect on that ally while there" (SRD 5.2): so one that's on stays on the sheet and does nothing (d20_effects).
+static func aura_no(ch: Dictionary, name: String) -> String:
+	var au = _state(ch).get("aura")
+	return "%s's aura" % str(au.get("no_by", "a paladin")) if au is Dictionary and name in U.ag(au, "no") else ""
 
 static func exhaustion(ch: Dictionary) -> int:
 	for c in U.ag(_state(ch), "conditions"):
@@ -2195,10 +2215,15 @@ static func conc_due(ch: Dictionary) -> Array:
 	return d.map(func(n): return int(n)) if d is Array and concentration(ch) != "" else []
 
 static func conc_due_set(ch: Dictionary, hits: Array) -> void:
-	if hits.is_empty() or concentration(ch) == "":
+	if hits.is_empty() or concentration(ch) == "" or conc_proof(ch) != "":
 		_state(ch).erase("concDue")
 	else:
 		_state(ch)["concDue"] = hits
+
+# What keeps damage from ending the concentration on now, so there's no save to make: a 2024 ranger 13's Relentless
+# Hunter, "Taking damage can't break your Concentration on Hunter's Mark" (SRD 5.2). "" with nothing.
+static func conc_proof(ch: Dictionary) -> String:
+	return "Relentless Hunter" if _rules(ch) == "2024" and Effects.has_feature(ch, "Relentless Hunter") and _hunters_mark({"name": concentration(ch)}) else ""
 
 # The DM changed or undid a hit whose save isn't made yet: its damage now (0: no save).
 static func conc_due_change(ch: Dictionary, was: int, now: int) -> void:
@@ -2449,7 +2474,7 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", mor
 	var adv := []
 	var dis := []
 	var skip: Array = U.ag(_state(ch), "skipOnce")
-	var conds := conditions(ch).filter(func(c): return not (c in skip))
+	var conds := conditions(ch).filter(func(c): return not (c in skip) and aura_no(ch, c) == "")
 	if kind == "init":
 		kind = "check"
 		ab = "dex"
@@ -2578,7 +2603,19 @@ static func roll_d20(ch: Dictionary, kind: String, ab := "", extra := "", more :
 		if out.mode != "":
 			out.line = "%s: %d and %d, keeps %d. From %s" % ["Advantage" if out.mode == "adv" else "Disadvantage", int(lk.dice[0]), int(lk.dice[1]), out.d, out.why]
 		out.line = (str(out.line) + ". " if str(out.line) != "" else "") + str(lk.said)
+	if kind == "check" and more.get("prof", false) == true:
+		reliable(ch, out)
 	return out
+
+# A rogue's Reliable Talent (2014 from 11, 2024 from 7): "Whenever you make an ability check that lets you add your
+# proficiency bonus, you can treat a d20 roll of 9 or lower as a 10" (SRD 5.1); 2024: "that uses one of your
+# skill or tool proficiencies". r: a roll_d20's, its die made a 10 and said so (real dice too: ui/sheet.gd _d20).
+# The roll is one with proficiency when more.prof says so.
+static func reliable(ch: Dictionary, r: Dictionary) -> void:
+	if int(r.d) >= 10 or not Effects.has_feature(ch, "Reliable Talent"):
+		return
+	r.line = (str(r.line) + ". " if str(r.line) != "" else "") + "Reliable Talent: the %d counts as 10" % int(r.d)
+	r.d = 10
 
 # A halfling's Lucky (2014, SRD 5.1: "When you roll a 1 on the d20 for an attack roll, ability check,
 # or saving throw, you can reroll the die and must use the new roll") or Luck (2024, SRD 5.2: "When you

@@ -288,7 +288,9 @@ static func rider_of(ch: Dictionary, name: String) -> Dictionary:
 		r = find(name, rules).get("rider")
 	if not (r is Dictionary) or str(r.get("dice", "")) == "":
 		return {}
-	return {"dice": str(r.dice), "type": r.get("type"), "name": name}
+	# A 2024 ranger 20's Foe Slayer: "The damage die of your Hunter's Mark is a d10 rather than a d6" (SRD 5.2).
+	var slayer: bool = name.replace("’", "'") == "Hunter's Mark" and Edition.of(ch) == "2024" and load("res://core/effects.gd").class_level(ch, "Ranger") >= 20
+	return {"dice": str(r.dice).replace("d6", "d10") if slayer else str(r.dice), "type": r.get("type"), "name": name}
 
 static func data() -> Dictionary:
 	if _data.is_empty():

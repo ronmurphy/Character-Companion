@@ -10,7 +10,7 @@ const Bonus := preload("res://core/bonus.gd")
 const Channel := preload("res://core/channel.gd")
 const U := preload("res://core/util.gd")
 const BuildPlan := preload("res://core/build_plan.gd")
-const ALL_OF_THEM := 58
+const ALL_OF_THEM := 65
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -143,7 +143,8 @@ func _beast() -> void:
 	d.state["tempHp"] = 10
 	ok("the bear at 10 of 34: 7 more to its half", Channel.hurt_of(d) == [7, 1], Channel.hurt_of(d))
 
-# "Choose when you hit": the type is asked, the last pick lit; closed, the strike waits for a later hit.
+# "Choose when you hit": the type is asked, the last pick lit; closed, the strike waits for a later hit. At a table,
+# aimed at someone, once the DM's device says it hit: the swing itself never waits.
 func _strike_asks() -> void:
 	var net = load("res://core/table_net.gd").get_net(self)
 	net.process_mode = Node.PROCESS_MODE_DISABLED
@@ -151,44 +152,88 @@ func _strike_asks() -> void:
 	table_of(net, c)
 	net.lock_off = true
 	var sh = load("res://ui/sheet.gd").new().setup(c)
+	var now := [sh]  # the sheet on screen (a lambda keeps the first one's)
 	root.add_child(sh)
 	await _frames()
 	var staff := {"name": "Quarterstaff", "kind": "weapon", "toHit": 5, "damage": "1d8+3 Bludgeoning"}
+	const ASKS := "Primal Strike · which type?"
 	var got := []
 	var hit := func(crit := false):
 		got.clear()
-		got.append(await sh._rider_roll(staff, crit, ""))
+		got.append(await now[0]._rider_roll(staff, crit, ""))
+	var says := func(id: String, more := {}):
+		net._log_merge({"id": id, "k": "hit", "from": "Quarterstaff (Eri)", "to": "Goblin", "to_id": "g1", "by_dev": net.device_id(), "miss": false, "down": false, "undone": false, "taken": 6, "dmg": 6}.merged(more, true))
+		await _frames(8)
 	var chips := func() -> Array: return ["Thunder", "Cold", "Fire", "Lightning"].filter(func(n): return _label(n) != null)
+	var close := func():
+		var asked := _label(ASKS)
+		while asked.get_parent() != null and not asked.is_in_group("cc_popup"):
+			asked = asked.get_parent()
+		asked.queue_free()
+	sent(net)
 	hit.call()
 	await _frames()
-	ok("Primal Strike asks which type, before anything is rolled", _label("Primal Strike · which type?") != null and chips.call().size() == 4 and got.is_empty(), chips.call())
+	ok("Primal Strike at a table: the swing goes at once, nothing asked before the DM's word", got.size() == 1 and int(got[0].add) == 0 and _label(ASKS) == null and sh._strike_wait.size() == 1, got)
+	await says.call("ps0", {"miss": true})
+	ok("…a miss: nothing asked", _label(ASKS) == null and sh._strike_wait.is_empty())
+	hit.call()
+	hit.call()
+	await _frames()
+	await says.call("ps1")
+	ok("…a hit: which type, for the first of two swings", _label(ASKS) != null and chips.call().size() == 4 and sh._strike_wait.size() == 1, [chips.call(), sh._strike_wait])
+	# A redraw of the sheet (a hit or a heal from the table) brings it back.
+	sh.outside_hit(0)
+	await _frames(6)
+	ok("…a redraw doesn't take it away", _label(ASKS) != null and chips.call().size() == 4, chips.call())
+	# So does a new sheet (the phone turned: main.gd _swap).
+	var turned = load("res://ui/sheet.gd").new().setup(c)
+	sh.queue_free()
+	root.add_child(turned)
+	sh = turned
+	now[0] = turned
+	await _frames(10)
+	ok("…nor a turned phone's new sheet, the second swing still waiting too", _label(ASKS) != null and chips.call().size() == 4 and sh._strike_wait.size() == 1, [chips.call(), sh._strike_wait])
 	tap(_up(_label("Fire")))
 	await _frames(12)
-	ok("…Fire: the DM gets it as fire", got.size() == 1 and str(got[0].lines).contains("Primal Strike: 1d8") and str(got[0].lines).contains(" fire") and got[0].parts.size() == 1 and got[0].parts[0].type == "fire" and int(got[0].add) == int(got[0].parts[0].n), got)
+	var gone := attacks_in(sent(net))
+	ok("…Fire: the DM gets it as fire, for the one that was hit", gone.size() == 1 and str(gone[0].attack) == "Primal Strike" and str(gone[0].type) == "fire" and int(gone[0].dmg) in range(1, 9) and str(gone[0].to_id) == "g1" and _label(ASKS) == null, gone)
+	await says.call("ps2")
+	ok("…the second swing hit too: once a turn, not asked", _label(ASKS) == null and sh._strike_wait.is_empty(), sh._strike_wait)
 	hit.call()
-	await _frames(12)
-	ok("the next, before the DM's word: not asked again, fire if that one missed", _label("Primal Strike · which type?") == null and int(got[0].add) == 0 and str(got[0].lines).contains(" fire, if your last attack missed"), got)
-	net._log_merge({"id": "ps1", "k": "hit", "from": "Quarterstaff (Eri)", "to": "Goblin", "by_dev": net.device_id(), "miss": false, "down": false, "undone": false, "taken": 6, "dmg": 6})
-	hit.call()
-	await _frames(12)
-	ok("…it hit: neither asked nor rolled again this turn", _label("Primal Strike · which type?") == null and not str(got[0].lines).contains("Primal Strike"), got)
+	await _frames()
+	ok("…nor a third", sh._strike_wait.is_empty() and not str(got[0].lines).contains("Primal Strike"), got)
 	net.fight.round = 7
 	hit.call(true)
 	await _frames()
+	await says.call("ps3")
 	var lit = _up(_label("Fire"))
-	ok("the next turn: the last pick first", lit != null and lit.get_index() == 0 and _label_with("2d8 more") != null, lit)
-	var asked := _label("Primal Strike · which type?")
-	while asked.get_parent() != null and not asked.is_in_group("cc_popup"):
-		asked = asked.get_parent()
-	asked.queue_free()
+	ok("the next turn: the last pick first, its dice doubled on a critical hit", lit != null and lit.get_index() == 0 and _label_with("2d8 more") != null, lit)
+	close.call()
 	await _frames(12)
-	ok("…closed: kept for a later hit, nothing rolled", got.size() == 1 and int(got[0].add) == 0 and str(got[0].lines).contains("Primal Strike: kept for a later hit"), got)
+	ok("…closed: kept for a later hit, nothing sent", _label(ASKS) == null and attacks_in(sent(net)).is_empty() and sh._asking.is_empty())
 	hit.call()
 	await _frames()
-	ok("…and that one asks", _label("Primal Strike · which type?") != null)
+	await says.call("ps4")
+	ok("…and that one asks", _label(ASKS) != null)
 	tap(_up(_label("Cold")))
 	await _frames(12)
-	ok("…Cold this time", got[0].parts.size() == 1 and got[0].parts[0].type == "cold" and str(c.state.strikeLast["Primal Strike"]) == "cold", got)
+	gone = attacks_in(sent(net))
+	ok("…Cold this time", gone.size() == 1 and str(gone[0].type) == "cold" and str(c.state.strikeLast["Primal Strike"]) == "cold", gone)
+	# Aimed at nobody, or no table: asked at once, its dice beside the attack's.
+	net.fight.round = 8
+	c.maps[0].tokens[0].erase("target")
+	hit.call()
+	await _frames()
+	ok("aimed at nobody: asked at once, before anything is rolled", _label(ASKS) != null and got.is_empty())
+	tap(_up(_label("Thunder")))
+	await _frames(12)
+	ok("…Thunder, with the attack's own dice", got.size() == 1 and str(got[0].lines).contains("Primal Strike: 1d8") and got[0].parts.size() == 1 and got[0].parts[0].type == "thunder", got)
+	net.fight.round = 9
+	hit.call()
+	await _frames()
+	close.call()
+	await _frames(12)
+	ok("…closed there: kept for a later hit", got.size() == 1 and int(got[0].add) == 0 and str(got[0].lines).contains("Primal Strike: kept for a later hit"), got)
 	# A cleric's Divine Strike: 2024 radiant or necrotic; 2014 only when the domain offers a choice.
 	var ds := func(y: String, words: String) -> Dictionary:
 		var f: Array = [{"name": "Divine Strike", "kind": "class", "description": words}] if y == "2014" else feats(["Blessed Strikes: Divine Strike"])

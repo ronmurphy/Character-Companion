@@ -784,7 +784,9 @@ art or code). They should replace the plain roll message while keeping the same 
   - **A question the rules owe an answer is kept with the character, not only shown:** the sheet is
     made again at anything from the table, and its pop-ups go with it. The concentration save
     (`state.concDue`, `Play.conc_due`) is asked until it's answered (game night 2026-12-18: the
-    question vanished and Shield of Faith stayed on).
+    question vanished and Shield of Faith stayed on). A chip question (`ui/sheet.gd _ask_type`) comes
+    back after a redraw; what a hit still asks goes over to a turned phone's new sheet (`_carry`: a
+    new `_…_wait` belongs in `CARRY`). Send the swing first and ask after: a question before it can lose it.
   - **Counting:** an area spell's range uses the table's count (a diagonal step is one square,
     `core/area.gd feet_from`); a Large body takes each square's step round walls; a dragged token
     stays on the grid.
@@ -856,7 +858,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 170 checks now (the `CMD[...]` lines of `tests/all.sh`;
+  status (section 12). There are 171 checks now (the `CMD[...]` lines of `tests/all.sh`;
   `maker` is eight of them, parts of one long check: a new part goes in its `for` line), and a run takes
   under two minutes on the owner's laptop. The longest start first: a slow new one goes in that list.
   A script error in a check's log fails it too: it ends the function it's in, so the rest never runs

@@ -10,7 +10,7 @@ const Play := preload("res://core/play.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const History := preload("res://core/play_history.gd")
-const ALL_OF_THEM := 150
+const ALL_OF_THEM := 154
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -444,6 +444,25 @@ func _turn_side() -> void:
 	var d3: Array = await on_it.call([{"n": "Turned", "left": 10, "sec": true}])
 	Fight.entry(net.fight, "g1")["conds"] = []
 	ok("…the same on its own window, which says none when that's all it has", d1 == ["Prone"] and d2 == ["Turned"] and d3 == ["No conditions."], [d1, d2, d3])
+	# Under the fog or in the dark, with no map open (a phone held upright): a "?" that gives nothing away.
+	var dark: Dictionary = net.host_rec()
+	dark["light"] = "dark"  # (the one beside the cleric is seen all the same)
+	Fight.entry(net.fight, "g3")["conds"] = fog.conds
+	var q: Array = ui._seen_list(net.fight).filter(func(x): return str(x.id) == "g3")
+	ui._detail("g3")
+	await _frames()
+	var said_q: Array = _labels(ui._pop).map(func(x): return str(x.text)) if is_instance_valid(ui._pop) else []
+	ui._close_pop()
+	ok("one the dark hides: a '?' with no Turned on it, on its window too", q.size() == 1 and q[0].name == "?" and ui._marks(q[0]) == [] and "?" in said_q and "No conditions." in said_q, [q, said_q])
+	var pick = load("res://ui/target_pick.gd")
+	var hides: Callable = pick.hides_of({"map": null, "net": net})
+	ok("…nor is it in the pickers' lists", hides.is_valid() and hides.call("g3") and not hides.call("eri"))
+	dark.erase("light")
+	hides = pick.hides_of({"map": null, "net": net})
+	ok("…by day it is", not (hides.is_valid() and hides.call("g3")))
+	Fight.entry(net.fight, "g3")["conds"] = []
+	var names := func(n: String) -> bool: return Channel.told({"name": n})
+	ok("a lich by any of its names, not lichen", ["Lich", "Lich2", "Lich 2", "Dracolich", "the Demilich", "Liches"].all(names) and not ["Lichen", "Dwight", "Goblin"].any(names))
 	ok("no chip on the players' turn order for one the DM alone knows of", not net.is_dm() and ui._marks(both).map(func(x): return x.n) == ["Prone"], ui._marks(both))
 	Play.set_condition(me, "Stunned", true)
 	net._turning_watch()

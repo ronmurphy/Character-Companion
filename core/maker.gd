@@ -856,9 +856,18 @@ static func class_uses(year: String, cn: String, lv: int) -> Array:
 				out.append({"name": "Divine Sense", "maxFrom": "cha", "plus": 1, "reset": "long", "activation": "1 action"})
 			if lv >= 3:
 				out.append({"name": "Channel Divinity", "max": n.call("Channel Divinity uses", 1), "reset": "long" if y24 else "short", "activation": "special"})
+			if lv >= 14 and not y24:
+				out.append({"name": "Cleansing Touch", "maxFrom": "cha", "reset": "long", "activation": "1 action"})
 		"Ranger":
 			if y24:
 				out.append({"name": "Favored Enemy", "max": n.call("Favored enemies"), "reset": "long", "activation": "1 bonus action"})
+				if lv >= 10:
+					out.append({"name": "Tireless", "maxFrom": "wis", "reset": "long", "activation": "1 action"})
+				if lv >= 14:
+					out.append({"name": "Nature's Veil", "maxFrom": "wis", "reset": "long", "activation": "1 bonus action"})
+		"Rogue":
+			if lv >= 20:
+				out.append({"name": "Stroke of Luck", "max": 1, "reset": "short", "activation": "special"})
 		"Sorcerer":
 			if y24:
 				out.append({"name": "Innate Sorcery", "max": 2, "reset": "long", "activation": "1 bonus action"})
@@ -905,7 +914,14 @@ static func class_mods(year: String, cn: String, sub: String, lv: int) -> Array:
 			if y24:
 				for s in ["dexterity", "wisdom"]:
 					add.call("Body and Mind", "bonus", s + "-score", {"value": 4, "max": 25})
+		"Paladin 3":
+			if not y24:
+				add.call("Divine Health", "immunity", "disease")
 		"Paladin 6": add.call("Aura of Protection", "bonus", "saving-throws", {"value": 0, "ability": "cha"})
+		"Paladin 10": add.call("Aura of Courage", "immunity", "frightened")
+		"Ranger 18":
+			if y24:
+				add.call("Feral Senses", "set-base", "blindsight", {"value": 30})
 		"Ranger 6":
 			if y24:
 				add.call("Roving", "bonus", "speed", {"value": 10})
@@ -937,6 +953,10 @@ static func class_mods(year: String, cn: String, sub: String, lv: int) -> Array:
 	if (sub == "Draconic" and lv == 1) or (sub == "Draconic Sorcery" and lv == 3):
 		add.call("Draconic Resilience", "bonus", "hit-points-per-level", {"value": 1})
 		add.call("Draconic Resilience", "set", "unarmored-armor-class", {"value": 0, "ability": "cha"} if y24 else {"value": 3})
+	if sub.ends_with("Devotion") and lv == 7:
+		add.call("Aura of Devotion", "immunity", "charmed")
+	if sub == "Thief" and lv == 3 and y24:  # "You gain a Climb Speed equal to your Speed"
+		add.call("Second-Story Work", "set", "innate-speed-climbing", {"value": "walk"})
 	if sub == "Champion" and lv == 3 and y24:
 		add.call("Remarkable Athlete", "advantage", "initiative")
 		add.call("Remarkable Athlete", "advantage", "athletics")
@@ -952,7 +972,7 @@ static func catch_up(ch: Dictionary) -> int:
 			continue
 		for lv in range(1, int(U.num(cls.get("level"))) + 1):
 			for m in class_mods(_year(ch), str(cls.get("name", "")), _sub_of(cls), lv):
-				if not (m.type in ["language", "immunity", "resistance"]) or U.ag(ch, "modifiers").any(func(x): return x is Dictionary and str(x.get("type", "")) == m.type and str(x.get("subType", "")) == m.subType):
+				if not (m.type in ["language", "immunity", "resistance"] or str(m.from) in ["Feral Senses", "Second-Story Work"]) or U.ag(ch, "modifiers").any(func(x): return x is Dictionary and str(x.get("type", "")) == m.type and str(x.get("subType", "")) == m.subType):
 					continue
 				var e := _mod(m, str(m.from))
 				for rec in U.ag(ch, "levelUps"):
@@ -1048,7 +1068,36 @@ const FURY := {
 	"Potent Spellcasting": "Add your Wisdom modifier to the damage you deal with any Druid cantrip. At level 15, a Druid cantrip with a range of 10 feet or greater reaches 300 feet farther."}
 # The keys there are. The second line's follow another's pick: a pact's or a style's spells, the cantrip an
 # invocation is for, a feat.
-const PICKS := ["expertise", "style", "order", "blessed", "pact", "invocations", "metamagic", "skills", "tongues", "affinity",
+# A Hunter's choices, by year and level (the feature that gives each: HUNTER_OF). They were only named on the
+# sheet, never asked, so Horde Breaker, Evasion and Uncanny Dodge did nothing for a ranger made here.
+const HUNTER_OF := {3: "Hunter's Prey", 7: "Defensive Tactics", 11: "Multiattack", 15: "Superior Hunter's Defense"}
+const HUNTER := {
+	"2014": {
+		3: {"Colossus Slayer": "When you hit a creature with a weapon attack, the creature takes an extra 1d8 damage if it's below its hit point maximum. You can deal this extra damage only once per turn.",
+			"Giant Killer": "When a Large or larger creature within 5 feet of you hits or misses you with an attack, you can use your reaction to attack that creature immediately after its attack, provided that you can see the creature.",
+			"Horde Breaker": "Once on each of your turns when you make a weapon attack, you can make another attack with the same weapon against a different creature that is within 5 feet of the original target and within range of your weapon."},
+		7: {"Escape the Horde": "Opportunity attacks against you are made with disadvantage.",
+			"Multiattack Defense": "When a creature hits you with an attack, you gain a +4 bonus to AC against all subsequent attacks made by that creature for the rest of the turn.",
+			"Steel Will": "You have advantage on saving throws against being frightened."},
+		11: {"Volley": "You can use your action to make a ranged attack against any number of creatures within 10 feet of a point you can see within your weapon's range. You must have ammunition for each target, as normal, and you make a separate attack roll for each target.",
+			"Whirlwind Attack": "You can use your action to make a melee attack against any number of creatures within 5 feet of you, with a separate attack roll for each target."},
+		15: {"Evasion": "When you are subjected to an effect that allows you to make a Dexterity saving throw to take only half damage, you instead take no damage if you succeed on the saving throw, and only half damage if you fail.",
+			"Stand Against the Tide": "When a hostile creature misses you with a melee attack, you can use your reaction to force that creature to repeat the same attack against another creature (other than itself) of your choice.",
+			"Uncanny Dodge": "When an attacker that you can see hits you with an attack, you can use your reaction to halve the attack's damage against you."}},
+	"2024": {
+		3: {"Colossus Slayer": "When you hit a creature with a weapon, the weapon deals an extra 1d8 damage to the target if it's missing any of its Hit Points. You can deal this extra damage only once per turn.",
+			"Horde Breaker": "Once on each of your turns when you make an attack with a weapon, you can make another attack with the same weapon against a different creature that is within 5 feet of the original target, that is within the weapon's range, and that you haven't attacked this turn."},
+		7: {"Escape the Horde": "Opportunity Attacks have Disadvantage against you.",
+			"Multiattack Defense": "When a creature hits you with an attack roll, that creature has Disadvantage on all other attack rolls against you this turn."}}}
+
+# The Hunter's options at every level, for a build's own words (core/build_plan.gd).
+static func hunter_names(y: String) -> Array:
+	var out := []
+	for lv in HUNTER.get(y, {}):
+		out += HUNTER[y][lv].keys()
+	return out
+
+const PICKS := ["expertise", "style", "order", "blessed", "hunter", "pact", "invocations", "metamagic", "skills", "tongues", "affinity",
 	"tome", "tome_rituals", "warrior", "for_agonizing", "for_spear", "for_repelling", "lessons", "lesson_skills", "feat_skills"]
 
 # What classes[ci]'s level `to` lets the player choose: [{key, title, n, from: [{id, name, text}], pick: the
@@ -1096,6 +1145,9 @@ static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Arra
 	if y == "2024" and cn == "Druid" and to == 7:  # with their Primal Order, the same way
 		var furies: Array = ["Potent Spellcasting", "Primal Strike"] if U.ag(ch, "features").any(func(f): return str(f.name).contains("Magician")) else FURY.keys()
 		ask.call("blessed", "Your elemental fury", 1, FURY.keys().map(func(k): return {"id": k, "name": k, "text": FURY[k]}), furies)
+	if cn == "Ranger" and sub == "Hunter" and HUNTER[y].has(to):
+		var can: Dictionary = HUNTER[y][to]
+		ask.call("hunter", "Your %s" % str(HUNTER_OF[to]).to_lower(), 1, can.keys().map(func(k): return {"id": k, "name": k, "text": can[k]}), can.keys())
 	if y == "2014" and cn == "Warlock" and to == 3:
 		ask.call("pact", "Your pact boon", 1, _listed(data(y).pacts, data(y).pacts.keys()), data(y).pacts.keys())
 	for o in [["Warlock", "invocations", "Eldritch invocations"], ["Sorcerer", "metamagic", "Metamagic options"]]:
@@ -1252,6 +1304,10 @@ static func _choose(ch: Dictionary, rec: Dictionary, a: Dictionary, ids: Array, 
 				_put(ch, rec, "features", {"name": "%s: %s" % ["Elemental Fury" if druid else "Blessed Strikes", id]}, "Druid 7" if druid else "Cleric 7", text)
 			"metamagic":
 				_put(ch, rec, "features", {"name": id, "kind": "option"}, "Metamagic", text)
+			"hunter":
+				_put(ch, rec, "features", {"name": id, "kind": "option"}, "Hunter", text)
+				if id == "Steel Will":
+					_put(ch, rec, "modifiers", {"type": "advantage", "subType": "saving-throws", "restriction": "against being frightened"}, id)
 			"pact":
 				_put(ch, rec, "features", {"name": id, "kind": "option"}, "Pact Boon", text)
 				_invoked(ch, rec, id, "")

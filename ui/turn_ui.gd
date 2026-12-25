@@ -487,6 +487,9 @@ func _seen_list(f: Dictionary) -> Array:
 		x["name"] = "?"
 		x["art"] = ""
 		x["color"] = "#3a3f4c"
+		# What only the DM knows of it (core/table_net.gd "cond": "sec") waits till it's seen, "seen" or not: a "?"
+		# that's Turned would say an undead stands there.
+		x["conds"] = (e.get("conds", []) as Array).filter(func(c): return not (c is Dictionary and c.get("sec", false))) if e.get("conds") is Array else []
 		return x)
 
 var _hid_key := 0
@@ -1424,6 +1427,9 @@ func _detail(id: String) -> void:
 	var e: Dictionary = Fight.entry(shown, id)
 	if e.is_empty():
 		return
+	for x in _seen_list(shown):  # one the fog hides is a "?" here too
+		if x is Dictionary and str(x.get("id", "")) == id:
+			e = x
 	var dm: bool = net.is_dm()
 	var own: bool = str(e.get("dev", "")) == net.device_id()
 	var body := []
@@ -1865,6 +1871,8 @@ func _brutal_chip(tu: Dictionary, short := false) -> Control:
 
 # How far the player may still move this turn, in feet, in the mode chosen (walk or fly).
 static func move_left(tu: Dictionary, kit: Dictionary, ch := {}) -> Array:
+	if str(tu.get("aim", "")) != "":
+		return [0, 0]  # Steady Aim: "your Speed is 0 until the end of the current turn"
 	if not ch.is_empty() and Play.speed_zero(ch) != "":
 		return [0, 0]  # Grappled, Restrained, … (core/play.gd speed_zero)
 	var speed := int(kit.get(str(tu.get("mode", "walk")), 0))
@@ -3212,6 +3220,29 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 			undo.log = str(g.get("id", ""))
 			said = "%s · %s" % [str(r[0]), str(g.line)]
 			_bonus_mark(str(e.get("turn", "bonus")), str(e.name))
+		"aim":  # Steady Aim (core/class_play.gd): on the turn, for the next attack (ui/sheet.gd _hit_roll) and move_left
+			var no := ClassPlay.aim_no(net.my_turn())
+			if no != "":
+				_bonus_toast(str(e.name), no)
+				return
+			if not net.my_turn().is_empty():
+				net.my_turn()["aim"] = "on"
+			else:
+				Play.set_next_roll(ch, "adv")
+			undo.aim = true
+			said = "Advantage on your next attack this turn. You can't move until your turn ends."
+			_bonus_mark("bonus", str(e.name))
+		"temp":
+			var was := int(U.num(Play._state(ch).get("tempHp")))
+			Bonus.spend(ch, e)
+			var r: Array = await _heal_roll(str(e.temp), "%s: temporary HP" % str(e.name))
+			var got := maxi(1, int(r[1]))
+			if Play.give_temp(ch, got):
+				undo.temp = [was, got]
+				said = "%s temporary HP." % str(r[0])
+			else:
+				said = "%s: you keep the %d temporary HP you have." % [str(r[0]), was]
+			_bonus_mark(str(e.get("turn", "bonus")), str(e.name))
 		"move":
 			if pays:
 				Bonus.spend(ch, e)
@@ -3219,7 +3250,7 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 				# Hide is a Stealth check: the sheet rolls it (advantage and all), for the DM.
 				var sk: Array = Rules.compute(ch).get("skills", []).filter(func(x): return str(x.get("name", "")) == "Stealth")
 				if sk.size():
-					sh._roll_check("Stealth", int(sk[0].get("total", sk[0].get("bonus", 0))), "check", "dex", {"adv": sk[0].get("advFrom", []), "dis": sk[0].get("disFrom", [])})
+					sh._roll_check("Stealth", int(sk[0].get("total", sk[0].get("bonus", 0))), "check", "dex", {"adv": sk[0].get("advFrom", []), "dis": sk[0].get("disFrom", []), "prof": U.num(sk[0].get("prof")) >= 1})
 			var does := b.split(" + ")  # a 2024 monk's point buys two at once
 			if "Dash" in does:
 				undo.dash = true
@@ -3997,6 +4028,10 @@ func _bonus_undo() -> String:
 		if u.get("mind") is Array and (u.mind as Array).size():
 			Play.mind_on(ch, u.mind)
 			back.append(" and ".join((u.mind as Array).map(func(x): return str(x.n))) + " (on again)")
+	if u.get("aim", false):
+		if str(tu.get("aim", "")) == "used":
+			back.append("the attack you aimed keeps its advantage")
+		tu.erase("aim")
 	if str(u.get("fx", "")) != "":
 		Effects.set_on(ch, str(u.fx), false)
 		back.append("%s is off" % str(u.fx))

@@ -137,7 +137,7 @@ static func _pick(y: String, cn: String, key: String, said: String) -> String:
 		return U.slug(said.replace("'", "").replace("’", ""))  # (one the level doesn't offer is left out: core/maker.gd _picked)
 	if key in ["tome", "tome_rituals", "warrior"] or key.begins_with("for_"):
 		return str(SrdSpells.find(said, y).get("name", said))
-	var all: Array = {"style": Maker.styles_for(y, cn).keys(), "order": U.dg(Maker.ORDERS, cn).keys(), "blessed": (Maker.FURY if cn == "Druid" else Maker.BLESSED).keys(), "pact": Maker.data(y).get("pacts", {}).keys(),
+	var all: Array = {"style": Maker.styles_for(y, cn).keys(), "order": U.dg(Maker.ORDERS, cn).keys(), "blessed": (Maker.FURY if cn == "Druid" else Maker.BLESSED).keys(), "hunter": Maker.hunter_names(y), "pact": Maker.data(y).get("pacts", {}).keys(),
 		"invocations": Maker.data(y).get("invocations", {}).keys(), "metamagic": Maker.data(y).get("metamagic", {}).keys()}.get(key, [])
 	for x in all:
 		if str(x).to_lower().replace("’", "'").replace("-", " ") == said.to_lower().replace("’", "'").replace("-", " "):
@@ -252,7 +252,7 @@ static func brings(y: String, cn: String, to: int, step := {}) -> Array:
 			add.call(str(picks.blessed[0]) if U.ag(picks, "blessed").size() else n)
 		elif not QUIET.any(func(q): return n.replace("’", "'").begins_with(q)):
 			add.call(str(PLAIN.get(n, n)))
-	for k in ["pact", "invocations", "metamagic"]:
+	for k in ["hunter", "pact", "invocations", "metamagic"]:
 		for x in U.ag(picks, k):
 			add.call(str(x))
 	var top := _top_slot(srd, to)

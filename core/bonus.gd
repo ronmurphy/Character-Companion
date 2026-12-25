@@ -8,6 +8,7 @@
 #   uses: {key, max, left} or {}, ok, turn ("bonus", or "action" for a 2014 potion), and by kind:
 #   heal (roll: yourself), pool (die, most: dice from a pool, you or another player), rage,
 #   move (Dash / Disengage / Hide / Dodge), spell (spell: its index), potion (item: its id, roll),
+#   temp (temporary hit points: temp, the dice), aim (Steady Aim),
 #   hands (Lay on Hands: its window, ui/lay_hands.gd),
 #   innate (Innate Sorcery on), give (die: Bardic Inspiration to another player), use (spend one use), mark (nothing to spend)}.
 #   reach: feet, for one that can go to another player (Healing Light 60, a potion 5).
@@ -28,7 +29,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 # Celestial warlock's Healing Light, the Friday table's).
 const KNOWN := ["Second Wind", "Rage", "Cunning Action", "Healing Light", "Bardic Inspiration",
 	"Flurry of Blows", "Patient Defense", "Step of the Wind", "Innate Sorcery",
-	"Adrenaline Rush", "Large Form", "Draconic Flight", "Wholeness of Body"]
+	"Adrenaline Rush", "Large Form", "Draconic Flight", "Wholeness of Body", "Steady Aim", "Vanish", "Tireless"]
 
 # Words in a feature's text that make it a bonus action ("As a bonus action, you can…").
 const SNIFF := "(?i)\\b(?:as a|use a|use your|take a|spend a) bonus action\\b"
@@ -363,6 +364,27 @@ static func _known(ch: Dictionary, computed: Dictionary, n: String, res: Diction
 		"Cunning Action":
 			var e := _entry(n, "Features", "Dash, Disengage or Hide", "move", {})
 			e.btns = ["Dash", "Disengage", "Hide"]
+			return e
+		# A 2024 rogue's (3; core/class_play.gd aim_no) and a 2014 ranger's (14: "you can use the Hide action as a
+		# bonus action on your turn").
+		"Steady Aim":
+			var e := _entry(n, "Features", "Advantage on your next attack this turn · then no moving", "aim", {})
+			e.btns = ["Aim"]
+			return e
+		"Vanish":
+			var e := _entry(n, "Features", "Hide", "move", {})
+			e.btns = ["Hide"]
+			return e
+		# A 2024 ranger's (10): "As a Magic action, you can give yourself a number of Temporary Hit Points equal to
+		# 1d8 plus your Wisdom modifier (minimum of 1)", WIS times a long rest.
+		"Tireless":
+			if tr.is_empty():
+				return {}
+			var wis := int(computed.get("abilities", {}).get("wis", {}).get("mod", 0)) if computed.get("abilities") is Dictionary else 0
+			var e := _entry(n, "Features", "1d8 %s %d temporary HP" % ["+" if wis >= 0 else "−", absi(wis)], "temp", _uses(tr))
+			e.temp = "1d8%+d" % wis
+			e.turn = "action"
+			e.note = "It takes your Action"
 			return e
 		"Healing Light":
 			var cha := int(computed.get("abilities", {}).get("cha", {}).get("mod", 1)) if computed.get("abilities") is Dictionary else 1

@@ -1036,7 +1036,7 @@ var _conc_gen := 0  # only the last tap's wait asks
 # saving throw for each source" (SRD 5.1; 5.2 the same; Duet's SRD check, 2026-12-17). Only the
 # − taps, 1 at a time, add up into one.
 func _conc_hit(dmg: int, whole := true) -> void:
-	if Play.concentration(ch) == "" or not is_inside_tree():
+	if Play.concentration(ch) == "" or not is_inside_tree() or (Play.conc_proof(ch) != "" and int(Rules.compute(ch).hitPoints.current) > 0):
 		return
 	if whole:
 		Play.conc_due_set(ch, Play.conc_due(ch) + [dmg])
@@ -2209,6 +2209,10 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 	if a.get("advFrom") is Array:  # Innate Sorcery, on a Sorcerer spell (core/engine.gd)
 		fx = fx.duplicate()
 		fx["adv"] = (fx.get("adv", []) as Array) + a.advFrom
+	var aimed: bool = net != null and net.is_my_turn() and str(net.turn.get("aim", "")) == "on"
+	if aimed:
+		fx = fx.duplicate()
+		fx["adv"] = (fx.get("adv", []) as Array) + ["Steady Aim"]
 	var brutal: bool = net != null and net.is_my_turn() and _reckless_ab(a) != "" and ClassPlay.brutal_now(ch, net.turn) == "on"
 	if brutal:
 		fx = fx.duplicate()
@@ -2217,6 +2221,8 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 	var r: Array = await _d20("attack", _reckless_ab(a), bonus, title, "", fx)
 	if r.is_empty():
 		return []
+	if aimed:
+		net.turn["aim"] = "used"
 	if brutal:
 		if _gave_up:
 			net.turn["brutal"] = "used"
@@ -2308,6 +2314,8 @@ func _target_fx(a := {}) -> Dictionary:
 	var grip: Dictionary = load("res://core/reminders.gd").grip(net, Fight.entry(net.fight, str(tg.get("id", ""))))
 	if str(grip.get("by_id", "")) != "" and str(grip.by_id) == str(net.my_entry().get("id", "-")) and Gifts.grappler(ch):
 		adv.append("Grappler: you're holding %s" % str(tg.get("name", "it")))
+	if ClassPlay.precise(ch, str(tg.get("id", ""))):
+		adv.append("Precise Hunter: %s has your mark" % str(tg.get("name", "it")))
 	var sq := maxi(1, int(net.grid_feet()))
 	var reach := TargetPick.attack_reach(a) if not a.is_empty() else 5
 	var ranged: bool = a.get("ranged", false) == true or (str(a.get("kind", "")) == "weapon" and str(a.get("notes", "")).contains("Thrown") and gap * sq > (10 if str(a.get("notes", "")).contains("Reach") else 5))
@@ -2436,6 +2444,8 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 			r.line = ("%s (%s): you kept %d" % ["Advantage" if r.mode == "adv" else "Disadvantage", r.why, r.d]) if r.mode != "" else ""
 			if got.has("luck"):
 				r.line = (str(r.line) + ". " if str(r.line) != "" else "") + str(got.luck)
+			if kind == "check" and more.get("prof", false) == true:
+				Play.reliable(ch, r)
 			r["real"] = true
 	if not hc.is_empty():
 		_help_spent(hc)
@@ -2672,7 +2682,7 @@ func _skill_btn(sk: Dictionary, size := 15.0) -> Control:
 	var b := K.P(t.roll_btn, K.HB(4, [K.center_v(K.icon("d20", t.accent, 13)), K.L(U.signed(sk.total), t.fn, size, t.accent if pr else t.text)]), [8, 4, 8, 4])
 	b.custom_minimum_size.x = 64 * K.S
 	# Rolled with what the sheet says gives it advantage or disadvantage (an item, loud armour).
-	K.on_tap(b, _roll_check.bind(sk.name + " check", int(sk.total), "check", str(sk.get("ability", "")), {"adv": sk.get("advFrom", []), "dis": sk.get("disFrom", [])}))
+	K.on_tap(b, _roll_check.bind(sk.name + " check", int(sk.total), "check", str(sk.get("ability", "")), {"adv": sk.get("advFrom", []), "dis": sk.get("disFrom", []), "prof": pr}))
 	K.on_hold(b, _breakdown.bind(sk.name, U.signed(sk.total), sk.parts))
 	return K.center_v(b)
 
@@ -3091,6 +3101,7 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?") -> Dictionary:
 	if mode != "miss":
 		await _turn_rider(a, crit, out, net, "Divine Strike", ClassPlay.divine_strike(ch, a), own)
 		await _turn_rider(a, crit, out, net, "Primal Strike", ClassPlay.primal_strike(ch, a), own)
+		await _colossus(a, crit, out, net, own)
 		await _turn_rider(a, crit, out, net, "Frenzy", {"dice": ClassPlay.frenzy(ch, a, _reckless_ab(a) != ""), "type": own}, own)
 	for rd in SrdSpells.riders_now(ch, _fight_id(), _fight_round()):
 		if spell_atk and not (str(rd.name) == "Hex" or (str(rd.name) == "Hunter's Mark" and Edition.of(ch) == "2024")):
@@ -3215,8 +3226,10 @@ func _sneak_roll(a: Dictionary, crit: bool, mode: String, out: Dictionary, net, 
 # opportunity attack), and once: when the DM's device hasn't said how the last swing went, rolled "if that
 # one missed" and not counted. Outside a fight there are no turns to count.
 # d.picks: a choice of type ("choose when you hit"), asked as Chromatic Orb's is, the last pick lit
-# (state.strikeLast, by the feature's name). Closed: kept for a later hit this turn. Not asked again for one
-# that may not count.
+# (state.strikeLast, by the feature's name). Closed: kept for a later hit this turn. At a table, aimed at
+# someone, it's asked once the DM's device says it hit, and goes to it as its own damage, as Divine Smite does
+# (_strike_verdict): the swing never waits on the question (the review, 2026-12-24: a phone turned with it open
+# lost the whole attack).
 var _rider_used := {}  # name: as _sneak
 
 func _turn_rider(a: Dictionary, crit: bool, out: Dictionary, net, name: String, d: Dictionary, own: String) -> void:
@@ -3228,18 +3241,14 @@ func _turn_rider(a: Dictionary, crit: bool, out: Dictionary, net, name: String, 
 		return
 	var typ := str(d.type)
 	if d.get("picks") is Array:
-		var st: Dictionary = Play._state(ch)
-		var kept: Dictionary = st.strikeLast if st.get("strikeLast") is Dictionary else {}
-		if str(kept.get(name, "")) in d.picks:
-			typ = str(kept[name])
-		if used != "ask":
-			typ = await _ask_type(name, d.picks, typ, {}, "which type?", "%s more, once on your turn. Close this to keep it for a later hit." % (crit_dice(str(d.dice)) if crit else str(d.dice)))
-			if typ == "":
-				out.lines.append(["%s: kept for a later hit" % name, t.text2])
-				return
-			kept[name] = typ
-			Play._state(ch)["strikeLast"] = kept
-			_changed_quiet()
+		if _to_dm():
+			_strike_wait.append({"strike": name, "name": str(a.name), "d": d, "crit": crit, "turn": turn, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
+			_hear(net, _strike_verdict)
+			return
+		typ = await _strike_type(name, d, crit)
+		if typ == "":
+			out.lines.append(["%s: kept for a later hit" % name, t.text2])
+			return
 	var r: Array = await _roll_text_real(crit_dice(str(d.dice)) if crit else str(d.dice), "%s (%s)" % [name, a.name])
 	if r.is_empty():
 		return
@@ -3252,6 +3261,131 @@ func _turn_rider(a: Dictionary, crit: bool, out: Dictionary, net, name: String, 
 	_rider_add(out, int(r[1]), typ, own)
 	if turn != "":
 		_rider_used[name] = {"turn": turn, "from": "%s (%s)" % [str(a.name), str(U.dg(ch, "identity").get("name", ""))], "seen": _smite_seen(net)}
+
+# Its question: the type picked, kept as the next one's first; "" when closed.
+func _strike_type(name: String, d: Dictionary, crit: bool, to := "") -> String:
+	var st: Dictionary = Play._state(ch)
+	var kept: Dictionary = st.strikeLast if st.get("strikeLast") is Dictionary else {}
+	var last := str(kept[name]) if str(kept.get(name, "")) in d.picks else str(d.type)
+	var typ := await _ask_type(name, d.picks, last, {}, "which type?", "%s more%s, once on your turn. Close this to keep it for a later hit." % [crit_dice(str(d.dice)) if crit else str(d.dice), (" on " + to) if to != "" else ""])
+	if typ != "":
+		kept[name] = typ
+		Play._state(ch)["strikeLast"] = kept
+		_changed_quiet()
+	return typ
+
+# The swings whose strike waits for the DM's device's word: [{strike, name (the attack's), d, crit, turn, ms, seen, tg}].
+# More than one: a second swing before the DM has said how the first went.
+var _strike_wait := []
+
+func _strike_verdict() -> void:
+	var net = _table()
+	for w in _strike_wait.duplicate():
+		if net == null or net.role == "" or Time.get_ticks_msec() - int(w.ms) > 60000:
+			_strike_wait.erase(w)
+			continue
+		var e := _hit_line(net, w)
+		if e.is_empty():
+			continue
+		_strike_wait.erase(w)
+		for o in _strike_wait:  # that line is this swing's, not the next one's with the same weapon
+			(o.seen as Array).append(str(e.get("id", "")))
+		if not (e.get("miss", false) or e.get("down", false) or e.get("undone", false)):
+			_strike_ask(w, net)
+
+func _strike_ask(w: Dictionary, net) -> void:
+	await get_tree().process_frame
+	while _smiting:
+		await get_tree().process_frame
+	if _once_used(_rider_used.get(w.strike, {}), str(w.turn), net) != "":
+		return  # another swing this turn had it
+	_smiting = true
+	_asking = {"key": "_strike_wait", "w": w}
+	var typ := await _strike_type(str(w.strike), w.d, w.crit, str(w.tg.get("name", "it")))
+	_asking = {}
+	_smiting = false
+	if typ == "":
+		return
+	var r: Array = await _roll_text_real(crit_dice(str(w.d.dice)) if w.crit else str(w.d.dice), "%s (%s)" % [w.strike, w.name])
+	if r.is_empty():
+		return
+	if str(w.turn) != "":
+		_rider_used[w.strike] = {"turn": w.turn, "from": "%s (%s)" % [w.name, str(U.dg(ch, "identity").get("name", ""))], "seen": w.seen}
+	var lines := [["%s: %s %s" % [w.strike, r[0], typ], t.accent]]
+	_toast(str(w.strike), lines, [[str(r[1]), dmg_col()]])
+	_send_attack(str(w.strike), null, false, int(r[1]), typ, false, {"rolls": _said_rolls(lines), "aim": w.tg})
+
+# ---------- what a hit still owes, on a new sheet ----------
+# Turning a phone or unfolding one makes the sheet anew (main.gd _on_resize): what a hit still waits for or asks,
+# and what's used this turn, goes over to the new one.
+const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit"]
+var _asking := {}  # the wait whose question is up: {key, w}
+
+func _hear(net, verdict: Callable) -> void:
+	if not net.combat_changed.is_connected(verdict):
+		net.combat_changed.connect(verdict)
+
+func _exit_tree() -> void:
+	var over := {}
+	for k in CARRY:
+		if not get(k).is_empty():
+			over[k] = get(k)
+	if not _asking.is_empty():
+		over[_asking.key] = [_asking.w] + _strike_wait if _asking.key == "_strike_wait" else _asking.w
+	if not over.is_empty():
+		_carry.bind(get_tree(), ch, over).call_deferred()
+
+static func _carry(tree: SceneTree, of: Dictionary, over: Dictionary) -> void:
+	for sh in tree.get_nodes_in_group("cc_sheets"):
+		if not sh.area and is_same(sh.ch, of) and not sh.is_queued_for_deletion():
+			sh._carried(over)
+			return
+
+func _carried(over: Dictionary) -> void:
+	for k in over:
+		if get(k).is_empty():
+			set(k, over[k])
+	var net = _table()
+	if net == null or net.role == "":
+		return
+	for x in [["_smite_wait", _smite_verdict], ["_brutal_wait", _brutal_verdict], ["_gift_wait", _gift_verdict], ["_cleave_wait", _cleave_verdict], ["_strike_wait", _strike_verdict]]:
+		var w = get(x[0])
+		if w.is_empty():
+			continue
+		for one in w if w is Array else [w]:
+			one["ms"] = Time.get_ticks_msec()
+		_hear(net, x[1])
+		x[1].call()
+
+# A Hunter's Colossus Slayer (core/class_play.gd colossus): once a turn, anyone's (an opportunity attack on another's
+# counts anew). Whether the creature is hurt is the DM's to know: sent when History has a hit on it with damage;
+# else rolled and shown with its condition, as Sneak Attack's "if".
+func _colossus(a: Dictionary, crit: bool, out: Dictionary, net, own: String) -> void:
+	var d := ClassPlay.colossus(ch, a)
+	if d.is_empty():
+		return
+	var turn := _any_turn_key(net)
+	var used := _once_used(_rider_used.get("Colossus Slayer", {}), turn, net)
+	if used == "yes":
+		return
+	var r: Array = await _roll_text_real(crit_dice(str(d.dice)) if crit else str(d.dice), "Colossus Slayer (%s)" % a.name)
+	if r.is_empty():
+		return
+	var ifs := (["your last attack missed (once a turn)"] if used == "ask" else []) + ([] if _is_hurt(net) else ["it was hurt before this hit"])
+	var said := "Colossus Slayer: %s%s" % [r[0], (" " + own) if own != "" else ""]
+	if ifs.size():
+		out.lines.append([said + ", if " + " and ".join(ifs), t.text2])
+		out.maybe += int(r[1])
+		return
+	out.lines.append([said, t.accent])
+	_rider_add(out, int(r[1]), own, own)
+	if turn != "":
+		_rider_used["Colossus Slayer"] = {"turn": turn, "from": "%s (%s)" % [str(a.name), str(U.dg(ch, "identity").get("name", ""))], "seen": _smite_seen(net)}
+
+# Whether the players know my target is hurt: History has a hit on it (core/hurt.gd seen).
+func _is_hurt(net) -> bool:
+	var tg: Dictionary = net.my_target() if net != null and net.role != "" else {}
+	return not tg.is_empty() and load("res://core/hurt.gd").seen(net.combat_log, tg)
 
 # The Sneak Attack last sent with a hit: {turn, from, seen (the history's hit lines there were)}.
 var _sneak := {}
@@ -3342,7 +3476,9 @@ func _smite_verdict() -> void:
 	if e.get("miss", false) or e.get("down", false) or e.get("undone", false):
 		return
 	_smiting = true
+	_asking = {"key": "_smite_wait", "w": w}
 	var got := await _smite_roll(w.a, w.crit, net)
+	_asking = {}
 	_smiting = false
 	if got.is_empty() or int(got.add) <= 0:
 		return  # (no bonus action left: not said after every hit)
@@ -3394,6 +3530,7 @@ func _brutal_verdict() -> void:
 	while _smiting:
 		await get_tree().process_frame
 	_smiting = true
+	_asking = {"key": "_brutal_wait", "w": w}
 	var b := ClassPlay.brutal(ch)
 	var from: Array = (b.get("effects", []) as Array).duplicate()
 	var got := []
@@ -3407,7 +3544,10 @@ func _brutal_verdict() -> void:
 			break
 		got.append(one)
 		from.erase(one)
+	_asking = {}
 	_smiting = false
+	if not is_inside_tree():
+		return  # asked again on the new sheet (_carry)
 	for x in got:
 		if x == "Forceful Blow" and net.is_my_turn():
 			net.turn["free_at"] = int(net.turn.get("moved", 0))
@@ -3455,7 +3595,9 @@ func _gift_verdict() -> void:
 	while _smiting:
 		await get_tree().process_frame
 	_smiting = true
+	_asking = {"key": "_gift_wait", "w": w}
 	var got := await _gift_roll(str(w.name), w.crit, w.tg)
+	_asking = {}
 	_smiting = false
 	if got.is_empty():
 		return
@@ -3554,8 +3696,10 @@ func _cleave_verdict() -> void:
 	var words := {"no": "Nobody"}
 	for x in foes:
 		words[str(x.id)] = str(x.get("name", "?"))
+	_asking = {"key": "_cleave_wait", "w": w}
 	var got := await _ask_type("Cleave", foes.map(func(x): return str(x.id)) + ["no"], "", words, "who else?",
 		"One more attack with your %s, once a turn: +%d to hit, %s damage." % [str(w.a.name), int(w.a.toHit), str(w.a.cleave).to_lower()])
+	_asking = {}
 	if got in ["", "no"]:
 		return
 	_cleaved = _turn_now(net)
@@ -5075,9 +5219,23 @@ func _ask_ends(name: String, picks: Array, to: Dictionary) -> String:
 	return await _ask_type(name, first + picks.filter(func(p): return not p in has), "", words, "what does it end?",
 		"One of these, on %s. A tap casts it." % ("you" if str(to.get("kind", "me")) == "me" else str(to.get("name", "them"))))
 
-# "Chromatic Orb · which type?": a chip each, the last one first; a tap answers ("" when closed).
+# "Chromatic Orb · which type?": a chip each, the last one first; a tap answers ("" when closed). A redraw of the
+# sheet (a hit, a heal, an aura from the table) takes its pop-ups away: this one comes back.
 func _ask_type(name: String, picks: Array, last: String, words := {}, ask := "which type?", hint := "Your last pick first. A tap rolls it.") -> String:
 	await _dice_wait()  # (Divine Smite's question: the hit seen first)
+	var got := {"t": "", "again": true}
+	while got.again:
+		got.again = false
+		await _ask_type_once(name, picks, last, words, ask, hint, got)
+		if got.again:
+			if not is_inside_tree():
+				break  # the sheet itself went (a phone turned: _carry)
+			await get_tree().process_frame
+			if not is_inside_tree():
+				break
+	return got.t
+
+func _ask_type_once(name: String, picks: Array, last: String, words: Dictionary, ask: String, hint: String, got: Dictionary) -> void:
 	var order := picks.duplicate()
 	if last in order:
 		order.erase(last)
@@ -5089,7 +5247,6 @@ func _ask_type(name: String, picks: Array, last: String, words := {}, ask := "wh
 	v.add_child(flow)
 	v.add_child(K.L(hint, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var holder := _sheet(v)
-	var got := {"t": ""}
 	for p in order:
 		var c := K.P({"fill": Color(0, 0, 0, 0), "radius": 16}, K.L(str(words.get(p, str(p).capitalize())), t.fb, 16, t.text), [14, 8, 14, 8])
 		c.add_theme_stylebox_override("panel", _chip_box(p == last))
@@ -5097,8 +5254,8 @@ func _ask_type(name: String, picks: Array, last: String, words := {}, ask := "wh
 			got.t = str(p)
 			holder.queue_free())
 		flow.add_child(c)
+	holder.tree_exiting.connect(func(): got.again = not holder.is_queued_for_deletion())  # closed by nobody: its layer went
 	await holder.tree_exited
-	return got.t
 
 # The fight's end ended these (the user, 2026-12-09); a spell may last longer by the rules.
 func _fight_end_info() -> void:
@@ -7150,8 +7307,8 @@ func _page_gear(page: VBoxContainer) -> void:
 	if needs.size():
 		var n := Play.attuned_count(ch)
 		top.add_child(K.P(t.chip, K.HB(6, [K.center_v(K.L("Attuned", t.fb, 12, t.text2)),
-			K.center_v(K.pips(Play.ATTUNE_MAX, n, t.accent, Color(t.accent, 0.7), 5.0, "diamond")),
-			K.center_v(K.L("%d/%d" % [n, Play.ATTUNE_MAX], t.fn, 12, t.text2))]), [10, 6, 10, 6]))
+			K.center_v(K.pips(Play.attune_max(ch), n, t.accent, Color(t.accent, 0.7), 5.0, "diamond")),
+			K.center_v(K.L("%d/%d" % [n, Play.attune_max(ch)], t.fn, 12, t.text2))]), [10, 6, 10, 6]))
 	top.add_child(K.expand(K.gap(0)))
 	var add := K.P(t.roll_btn, K.HB(5, [K.center_v(K.icon("plus", t.accent, 12)), K.L("Add", t.fb, 14, t.accent)]), [12, 6, 14, 6])
 	K.on_tap(add, _add_pop)
@@ -7924,10 +8081,10 @@ func _item_build(v: VBoxContainer) -> void:
 			v.add_child(K.L(why, t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if U.truthy(it.get("requiresAttunement")) or U.truthy(it.get("attuned")):
 		var att := U.truthy(it.get("attuned"))
-		var note := K.L("Attuned" if att else "%d of %d slots used" % [Play.attuned_count(ch), Play.ATTUNE_MAX], t.fb, 12, t.text2)
+		var note := K.L("Attuned" if att else "%d of %d slots used" % [Play.attuned_count(ch), Play.attune_max(ch)], t.fb, 12, t.text2)
 		v.add_child(K.HB(8, [_choice("End attunement" if att else "Attune", att, func():
 			if not Play.set_attuned(ch, _item_id, not att):
-				note.text = "All %d attunement slots are taken. End one first." % Play.ATTUNE_MAX
+				note.text = "All %d attunement slots are taken. End one first." % Play.attune_max(ch)
 				note.label_settings.font_color = t.danger
 				return
 			_gear_save()

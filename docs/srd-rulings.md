@@ -45,12 +45,18 @@ Look here before reporting or changing one of these. A choice stands until the o
   they're doubled, as Sneak Attack and Divine Smite are.
 - **2024 Blessed Strikes, on a sheet that doesn't say which:** a Thaumaturge has Potent Spellcasting, any other
   cleric Divine Strike. The app's own level-up asks, with the same pick lit.
-- **2024 Divine Strike's type:** "Necrotic or Radiant damage (your choice)": asked on the hit, the last pick lit
+- **2024 Divine Strike's type:** "Necrotic or Radiant damage (your choice)": asked once the DM's device says the
+  swing hit, and sent as damage of its own, as Divine Smite is; the last pick lit
   (radiant the first time). A 2014 domain that names more than one type is asked the same way.
 - **2024 Elemental Fury, on a sheet that doesn't say which:** a Magician has Potent Spellcasting, any other druid
   Primal Strike. The app's own level-up asks, with the same pick lit.
-- **2024 Primal Strike's type:** "Cold, Fire, Lightning, or Thunder (choose when you hit)": asked on the hit, the last
-  pick lit (thunder the first time: the fewest monsters resist it). Closed unanswered, it's kept for a later hit.
+- **2024 Primal Strike's type:** "Cold, Fire, Lightning, or Thunder (choose when you hit)": asked as Divine Strike's
+  is, the last pick lit (thunder the first time: the fewest monsters resist it). Closed unanswered, it's kept for a later hit.
+- **Colossus Slayer's hurt creature:** "if it's below its Hit Point maximum" (2014), "if it's missing any of its Hit
+  Points" (2024): only the DM knows. The 1d8 goes with the hit when History has a hit on the creature that did
+  damage; else it's rolled and shown with "if it was hurt before this hit", and the DM adds it.
+- **Steady Aim and moving:** it can't be used once you've moved this turn, and the app lets you move no more
+  after it. The advantage is on the next attack only.
 - **2024 Heroic Warrior:** "you can give yourself Heroic Inspiration": the app always does, at the start of the turn.
 - **2024 Persistent Rage at initiative:** "you can regain all expended uses of Rage", once a long rest: the app does
   it when no Rage is left, so it isn't spent on getting one back.

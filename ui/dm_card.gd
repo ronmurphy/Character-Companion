@@ -2285,6 +2285,8 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		var boots: String = load("res://core/item_play.gd").opp_dis(sh)
 		if boots != "":
 			ex.dis_more.append("%s's %s (an opportunity attack)" % [who, boots])
+		if (sh.get("features", []) as Array).any(func(f): return f is Dictionary and str(f.get("name", "")).contains("Escape the Horde")):
+			ex.dis_more.append("%s's Escape the Horde (an opportunity attack)" % who)  # a Hunter's (7), both years
 	# A player's Help on the target (core/fight.gd help_all; Codex's review, 2026-12-15): 2014's for
 	# this token (a player picked it as the ally), 2024's for any ally: a Friendly NPC's attack.
 	var hlp := help_on(mv, net, tk, aim)
@@ -2301,6 +2303,7 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		ex["grappler"] = str(held.get("who", "someone"))
 		ex["by_target"] = dev != "" and str(held.get("dev", "")) == dev
 	var r: Dictionary = AttackMode.mode(_fight_conds(net, str(tk.get("id", ""))), tc, at, ranged, who, ex)
+	load("res://core/class_play.gd").elusive(sh, r, who)
 	r["help"] = hlp
 	r["sapped"] = sap.size() > 0
 	if has.call("Assassinate") and str(fe.get("surp", "")) != "" and Fight.surprised_now(net.fight, fe):
@@ -2401,6 +2404,8 @@ static func _ac_for(ti: Dictionary, am: Dictionary) -> Dictionary:
 static func adv_said(am: Dictionary) -> String:
 	var r: Dictionary = am.get("rules", {})
 	var said := AttackMode.said(r) if not r.is_empty() else ""
+	if str(r.get("elusive", "")) != "":  # a rogue 18's (core/class_play.gd)
+		said = (str(r.elusive) + ". " + said).strip_edges()
 	if am.get("dm", false):
 		if int(am.mode) == int(r.get("mode", 0)):
 			return said

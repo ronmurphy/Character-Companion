@@ -32,6 +32,12 @@ static func of_line(e: Dictionary) -> String:
 static func hard_of(e: Dictionary) -> String:
 	return hard(int(e.get("taken", 0)), int(e.get("hp_max", 0))) if str(e.get("k", "")) == "hit" and e.get("undone", false) != true else ""
 
+# Whether the History says this creature is hurt: a hit on it that did damage and stands. (Healed in full since, a
+# rare thing for a monster, it still says so: the players' lines have no hit points.) For Colossus Slayer.
+static func seen(log: Array, tk: Dictionary) -> bool:
+	return log.any(func(e): return e is Dictionary and str(e.get("k", "")) == "hit" and e.get("undone", false) != true and int(e.get("taken", 0)) > 0 \
+		and (str(e.to_id) == str(tk.get("id", "")) if str(e.get("to_id", "")) != "" else str(e.get("to", "")) == str(tk.get("name", "-"))))
+
 # The table's house rule: the players hear it too.
 static func on(net) -> bool:
 	return net != null and net.house_rule("hurt") == "on"

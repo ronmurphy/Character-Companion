@@ -652,7 +652,7 @@ func _ask_part(i: int, a: Dictionary, step: Dictionary) -> Array:
 		Build.set_pick(step, a.key, now)
 		_read[a.key] = id
 		_level_win(i)
-	if a.key in ["style", "order", "blessed"]:
+	if a.key in ["style", "order", "blessed", "hunter"]:
 		for e in a.from:
 			out.append(q._option(str(e.name), str(e.text), e.id in on, tap.bind(str(e.id))))
 	else:

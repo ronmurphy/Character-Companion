@@ -169,7 +169,7 @@ The object:
 Each entry of "levels" is {"class": the class this level goes to}, and only when the page says so:
  "up": an ability score improvement, like {"cha": 2},
  "feat": a feat's name, with "up" too when the feat raises a score. A feat the species gives at level 1 goes on the first entry,
- "picks": {"style": [fighting style], "expertise": [skills], "invocations": [names], "metamagic": [names], "order": [Divine Order or Primal Order], "blessed": [a 2024 cleric's Blessed Strikes at level 7: Divine Strike or Potent Spellcasting], "pact": [the 2014 warlock's Pact Boon, like "Pact of the Blade"]},
+ "picks": {"style": [fighting style], "expertise": [skills], "invocations": [names], "metamagic": [names], "order": [Divine Order or Primal Order], "blessed": [a 2024 cleric's Blessed Strikes at level 7: Divine Strike or Potent Spellcasting], "hunter": [a Hunter ranger's option at level 3, 7, 11 or 15, like "Colossus Slayer"], "pact": [the 2014 warlock's Pact Boon, like "Pact of the Blade"]},
  "skill" or "tool": the one gained by taking a level in a new class.
 
 A page often names only the levels where something is chosen. Write the levels in between too: they go to the class the build is in then. Stop at the last level the page covers.

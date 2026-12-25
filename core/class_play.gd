@@ -10,6 +10,11 @@ extends RefCounted
 #   Elemental Fury    a 2024 druid's (7): Primal Strike, 1d8 more once a turn (2d8 at 15), or Potent Spellcasting.
 #   Survivor          a Champion's (18): hit points at the start of a turn, at half or less.
 #   Heroic Warrior    a 2024 Champion's (10): Heroic Inspiration at the start of a turn without it.
+# And from section 5 (docs/srd/05-paladin-ranger-rogue.md):
+#   Colossus Slayer   a Hunter's (3): 1d8 more, once a turn, on a creature that's hurt already.
+#   Precise Hunter    a 2024 ranger's (17): advantage on the creature their Hunter's Mark is on.
+#   Steady Aim        a 2024 rogue's (3): a bonus action, advantage on the next attack this turn, no moving.
+#   Elusive           a rogue's (18): no attack roll has advantage against them.
 # All were only words on the sheet. The sheet rolls them (ui/sheet.gd _rider_roll, _d20). A Rage's own
 # (Mindless, Relentless, Persistent) are in core/effects.gd and core/play.gd, the healing in core/heal_to.gd.
 
@@ -167,6 +172,43 @@ static func brutal_now(ch: Dictionary, tu: Dictionary) -> String:
 	if tu.is_empty() or str(tu.get("brutal", "")) == "used" or not Effects.is_on(ch, "Reckless Attack") or brutal(ch).is_empty():
 		return ""
 	return "on" if str(tu.get("brutal", "")) == "on" else "ready"
+
+# A Hunter's Colossus Slayer (3): "When you hit a creature with a weapon attack, the creature takes an extra 1d8
+# damage if it's below its hit point maximum. You can deal this extra damage only once per turn" (SRD 5.1; an
+# unarmed strike is a weapon attack there); "When you hit a creature with a weapon, the weapon deals an extra 1d8
+# damage to the target if it's missing any of its Hit Points" (SRD 5.2). The weapon's own type. {dice}, or {}.
+static func colossus(ch: Dictionary, a: Dictionary) -> Dictionary:
+	var kind := str(a.get("kind", ""))
+	if ch.is_empty() or not (kind == "weapon" or (kind == "unarmed" and not Edition.is_2024(ch))) or _named(ch, "Colossus Slayer").is_empty():
+		return {}
+	return {"dice": "1d8"}
+
+# Precise Hunter (2024's Ranger 17): "You have Advantage on attack rolls against the creature currently marked by
+# your Hunter's Mark". id: the target's token.
+static func precise(ch: Dictionary, id: String) -> bool:
+	if id == "" or not Edition.is_2024(ch) or not Effects.has_feature(ch, "Precise Hunter"):
+		return false
+	var on := str(load("res://core/play.gd").concentration(ch))
+	return on.replace("’", "'") == "Hunter's Mark" and str(load("res://core/srd_spells.gd").mark_of(ch, on).get("id", "")) == id
+
+# Steady Aim (2024's Rogue 3): "As a Bonus Action, you give yourself Advantage on your next attack roll on the
+# current turn. You can use this feature only if you haven't moved during this turn, and after you use it, your
+# Speed is 0 until the end of the current turn." On the turn (net.turn.aim: "on", then "used": still no moving).
+# Why it can't be used now, "" when it can.
+static func aim_no(tu: Dictionary) -> String:
+	if str(tu.get("aim", "")) != "":
+		return "You've aimed already this turn."
+	return "Only if you haven't moved this turn: you've moved %d ft." % int(tu.moved) if int(U.num(tu.get("moved"))) > 0 else ""
+
+# Elusive (Rogue 18): "No attack roll has advantage against you while you aren't incapacitated" (SRD 5.1; 5.2 the
+# same). r: core/attack_mode.gd mode's answer for an attack on them, its advantage taken off and said.
+static func elusive(ch: Dictionary, r: Dictionary, who: String) -> void:
+	if ch.is_empty() or (r.adv as Array).is_empty() or not Effects.has_feature(ch, "Elusive") or load("res://core/play.gd").cant_act(ch) != "" \
+			or str(load("res://core/play.gd").death_state(ch)) != "":
+		return
+	r["elusive"] = "%s is elusive: no advantage against them (%s)" % [who, "; ".join(r.adv)]
+	r["adv"] = []
+	r["mode"] = -1 if (r.dis as Array).size() else 0
 
 # Indomitable Might (Barbarian 18): "If your total for a Strength check is less than your Strength score, you
 # can use that score in place of the total" (SRD 5.1); 2024's for a Strength saving throw too. The score it

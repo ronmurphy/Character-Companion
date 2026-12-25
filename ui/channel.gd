@@ -35,7 +35,7 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary) -> void:
 	var mine: Dictionary = f.toks[f.mine] if int(f.mine) >= 0 else {}
 	_on_map = not mine.is_empty()
 	var feet: int = maxi(1, int(_net.grid_feet())) if _net != null and str(_net.role) != "" else 5
-	var hides := Callable(f.map, "fog_hides_id") if f.map != null and f.map.has_method("fog_hides_id") else Callable()
+	var hides: Callable = load("res://ui/target_pick.gd").hides_of(f)
 	_undead = Channel.undead(f.toks, mine, feet, hides)
 	var all := HealTo.targets(_net, ch, 999999)
 	var told := {}

@@ -94,8 +94,9 @@ const UNDEAD_WORDS := ["undead", "skeleton", "zombie", "ghoul", "ghast", "ghost"
 static func told(tk: Dictionary) -> bool:
 	var nm := str(tk.get("name", "")).to_lower()
 	var own := str(Monsters.of(tk).get("name", "")).to_lower().strip_edges()
-	# (From a word's start: a vampire called "Dwight" isn't told by the "wight" in it, nor lichen by "lich".)
-	return (own != "" and nm.contains(own)) or RegEx.create_from_string("\\b(?:%s|lich(?:es)?\\b|mummies)" % "|".join(UNDEAD_WORDS.filter(func(w): return w != "lich"))).search(nm) != null
+	# (From a word's start: a vampire called "Dwight" isn't told by the "wight" in it, nor lichen by "lich". A lich may
+	# have a number, or be a demilich or a dracolich.)
+	return (own != "" and nm.contains(own)) or RegEx.create_from_string("\\b(?:%s|(?:demi|draco)?lich(?:es)?(?![a-z])|mummies)" % "|".join(UNDEAD_WORDS.filter(func(w): return w != "lich"))).search(nm) != null
 
 static func _up(tk: Dictionary) -> bool:
 	return int(tk.get("hp", 1)) > 0

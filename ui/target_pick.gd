@@ -158,6 +158,17 @@ static func table_toks(tree: SceneTree) -> Dictionary:
 			mine = i
 	return {"net": net, "map": map, "toks": toks, "mine": mine}
 
+# Whether the fog or the dark hides a token (its id) from this player: as the map on screen draws it, or worked
+# out without one (a phone held upright; as ui/turn_ui.gd _hidden_now). f: table_toks'. Not valid: hides none.
+static func hides_of(f: Dictionary) -> Callable:
+	if f.map != null and f.map.has_method("fog_hides_id"):
+		return Callable(f.map, "fog_hides_id")
+	if f.net == null or not (str(f.net.role) in ["guest", "host"]) or f.net.is_dm():
+		return Callable()
+	var MapShade = load("res://ui/fx/map_shade.gd")
+	var hid: Dictionary = MapShade.hidden_ids(f.net.host_rec(), false, MapShade.darkvision(f.net.ch))
+	return func(id: String) -> bool: return hid.has(id)
+
 # Whether a token is within reach_ft of mine (as the list outlines it), with no wall, window or shut
 # door between (walls: the map's; the user, 2026-12-10: Eri's Fire Bolt flew out of her room at an
 # old target that had moved).
@@ -356,11 +367,12 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	var reach := maxi(1, reach_ft / 5)
 	var walls := walls_of({"map": _map, "net": _net})  # a summoned weapon flies over them (core/table_net.gd summon_path)
 	var rows := []
+	var hides := hides_of({"map": _map, "net": _net})
 	for i in _toks.size():
 		var tk: Dictionary = _toks[i]
 		if not _monster(tk) or str(tk.get("id", "")) == "" or (tk.has("hp") and int(tk.hp) <= 0) or _left_out(mates, str(tk.id)):
 			continue
-		if _map != null and _map.has_method("fog_hides_id") and _map.fog_hides_id(str(tk.id)):
+		if hides.is_valid() and hides.call(str(tk.id)):
 			continue  # not drawn on my map (under the fog, or in the dark): not in the list either
 		if _picked.any(func(x): return str(x.get("id", "")) == str(tk.id)):
 			continue  # ask_more: picked already

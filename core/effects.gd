@@ -80,6 +80,7 @@ static func no_surprise(ch: Dictionary) -> String:
 # Improvements, 2024's Aura Expansion). The paladin's own is on their sheet (D&D Beyond's modifier, a
 # PDF's from core/import_pdf.gd); the table gives it to the others (core/table_net.gd _aura_check).
 # Duet's night list, 2026-12-19: nobody got it.
+const AURA_NO := {"Aura of Courage": "Frightened", "Aura of Devotion": "Charmed"}
 static func aura_of(ch: Dictionary) -> Array:
 	if not has_feature(ch, "Aura of Protection"):
 		return []
@@ -90,7 +91,12 @@ static func aura_of(ch: Dictionary) -> Array:
 		return []
 	var cha :=int(load("res://core/engine.gd").compute(ch).abilities.cha.mod)
 	var far := has_feature(ch, "Aura Improvements") or has_feature(ch, "Aura improvements") or has_feature(ch, "Aura Expansion")
-	return [maxi(1, cha), 30 if far else 10]
+	# (And what it keeps off its allies: Aura of Courage, Aura of Devotion. The same feet in both years.)
+	var no := []
+	for w in AURA_NO:
+		if has_feature(ch, w):
+			no.append(AURA_NO[w])
+	return [maxi(1, cha), 30 if far else 10] + ([no] if no.size() else [])
 
 # The paladin's conditions turn the aura off, theirs too (core/engine.gd active_modifiers): 2014
 # Unconscious (0 HP sets it: core/play.gd _go_down), 2024 Incapacitated or a condition with it. By the
