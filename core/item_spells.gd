@@ -879,6 +879,7 @@ const SPELLS := {
 		"2024": {"dc": 20, "note": "last charge spent: the talisman is destroyed", "spells": [["Ultimate End", 1]]}},
 	"Rod of Lordly Might": {"all": {"dc": 17, "spells": [["Terrify", 0, {"dawn": true}]]}},
 	"Rod of Rulership": {"all": {"dc": 15, "spells": [["Command Obedience", 0, {"dawn": true}]]}},
+	"Pearl of Power": {"all": {"spells": [["Regain a Slot", 0, {"dawn": true}]]}},
 	"Rope of Entanglement": {"all": {"dc": 15, "spells": [["Entangle with the Rope", 0]]}},
 }
 # Left out on purpose: the Wand of Wonder (its spell is random: the DM rolls on its table), the
@@ -906,6 +907,7 @@ const _GONE := "it falls into the fissure and is destroyed"
 # sheet aims or places it, rolls it and sends it to the DM the same way (SPELLS says what it takes, power_of fills in the
 # rest). sc: what a failed save does beside the damage, or a hit's, as data/in_app.json's save_cond (core/in_app.gd). turns 10: a minute.
 const POWERS := {
+	"Regain a Slot": {"all": {"range": {"origin": "Self"}}},  # ui/sheet.gd cast_from_item
 	"Wave of Terror": {"all": {"save": "wis", "range": {"origin": "Self", "feet": 0, "aoeType": "Sphere", "aoeValue": 30}},
 		"2014": {"sc": {"cond": ["Frightened"], "turns": 10, "pick": true, "not_me": true, "note": _RUNS}},
 		"2024": {"sc": {"cond": ["Frightened"], "turns": 10, "pick": true, "not_me": true, "note": _RUNS_24}}},

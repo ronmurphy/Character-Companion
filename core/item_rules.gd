@@ -262,6 +262,7 @@ static func wearing(ch: Dictionary, fam: String) -> Dictionary:
 #   note: a line for the DM with it (a save the target makes); a row with no dice is only its note.
 #   save: {save_ab, dc, half, cond, cond_left}: damage of its own once the DM's device says it hit, all of it on
 #     that save (ui/sheet.gd _strike_wait), not doubled by a critical hit: the save deals it.
+#   sworn: once the bow's switch says who the enemy is, only on that one.
 #   once: then the item's switch is off (core/item_play.gd).
 # On a "fire" switch, a row with no if is nothing at all while it's off.
 const RIDERS := {
@@ -289,7 +290,7 @@ const RIDERS := {
 	"Javelin of Lightning": {"2014": [["4d6", "lightning", {"once": true}]]},
 	"Dwarven Thrower": {"2014": [["1d8", "", {"if": "thrown", "instead": {"giant": "2d8"}}]],
 		"2024": [["1d8", "force", {"if": "thrown", "instead": {"giant": "2d8"}}]]},
-	"Oathbow": {"all": [["3d6", "piercing", {"if": "it's your sworn enemy"}]]},
+	"Oathbow": {"all": [["3d6", "piercing", {"if": "it's your sworn enemy", "sworn": true}]]},
 	"Vorpal": {"2014": [["", "", {"crit": true, "nat": true, "note": "Off with a head, if it has one: it dies if it can't live without it"}],
 			["6d8", "slashing", {"crit": true, "nat": true, "if": "its head can't come off (none, immune to slashing, legendary actions, or too big)"}]],
 		"2024": [["", "", {"crit": true, "nat": true, "note": "Off with a head, if it has one: it dies if it can't live without it"}],

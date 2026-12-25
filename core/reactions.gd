@@ -154,6 +154,9 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 		e["cost"] = ("1 use · %d left" % (int(U.num(res.max)) - int(U.num(res.get("used"))))) if not res.is_empty() else "your reaction"
 		out.append(e)
 		seen[name] = true
+	# Gloves of Missile Snaring (both years): "a ranged weapon attack hits you", 1d10 + your Dexterity modifier less. Unknown kind: offered.
+	if not save and str(h.get("kind", "")) != "melee" and _type_ok(KNOWN["Deflect Attacks"], dmg_type) and not ItemRules.wearing(ch, "Gloves of Missile Snaring").is_empty():
+		out.append({"name": "Gloves of Missile Snaring", "kind": "feature", "effect": "reduce", "roll": "1d10", "plus": "dex", "cost": "your reaction"})
 	return out
 
 static func _type_ok(k: Dictionary, dmg_type: String) -> bool:

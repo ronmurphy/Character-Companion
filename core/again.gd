@@ -11,6 +11,7 @@ extends RefCounted
 #   Peerless Skill       a Lore bard's (14): a Bardic Inspiration die on their own check, 2014 before the DM
 #                        says how it went; 2024 on a failed check or attack, kept if it still fails.
 #   Bardic Inspiration   the die a bard gave this character (core/play.gd inspired).
+#   Ring of Evasion, Scarab of Protection  a charge and the reaction: a failed save succeeds instead (both years).
 # ui/again.gd asks and rolls; this only knows the rules.
 #
 # A roll (q): {kind "save", "check", "init" or "attack"; d, the d20 that counts; bonus and minus; plus [[n, name]…],
@@ -23,6 +24,7 @@ const U := preload("res://core/util.gd")
 const Play := preload("res://core/play.gd")
 const Edition := preload("res://core/edition.gd")
 const Effects := preload("res://core/effects.gd")
+const ItemRules := preload("res://core/item_rules.gd")
 
 static func total(q: Dictionary) -> int:
 	var n := int(q.d) + int(q.get("bonus", 0)) - int(q.get("minus", 0))
@@ -112,6 +114,12 @@ static func has(ch: Dictionary, kind: String, busy := {}) -> Array:
 		if not dk.is_empty():
 			out.append({"id": "dark", "name": "Dark One's Own Luck", "how": "add", "die": 10, "key": str(dk.key), "failed": false,
 				"btn": "Dark One's Own Luck: + 1d10", "note": "Dark One's Own Luck: %s." % _until(dk)})
+	for n in (["Ring of Evasion", "Scarab of Protection"] if kind == "save" and Play.cant_act(ch) == "" else []):
+		var it := ItemRules.wearing(ch, n)
+		var left := int(U.num(U.dg(it, "charges").get("max"))) - int(U.num(U.dg(it, "charges").get("used")))
+		if left > 0:
+			out.append({"id": n, "name": n, "how": "made", "key": "", "item": it, "failed": true, "ab": "dex" if n == "Ring of Evasion" else "", "btn": "%s: it succeeds" % n,
+				"note": "%s: your reaction and 1 of %d charge%s.%s" % [n, left, "" if left == 1 else "s", "" if n == "Ring of Evasion" else " Only on a Necromancy spell, or harm from an undead. It crumbles with its last charge."]})
 	var held := Play.inspired(ch)
 	if not held.is_empty():
 		var hd := int(held.die)
@@ -125,9 +133,10 @@ static func options(ch: Dictionary, q: Dictionary) -> Array:
 	var kind := str(q.get("kind", ""))
 	var d := int(q.d)
 	var used: Array = q.get("used", [])
-	if str(q.get("fail", "")) != "" or q.get("sure", false):  # fails on its own (Paralyzed: a STR or DEX save): nothing helps
+	if str(q.get("fail", "")) != "" or q.get("sure", false) or q.get("made", false):  # fails on its own (Paralyzed: a STR or DEX save): nothing helps
 		return []
 	var out := has(ch, kind, q.held.call() if q.has("held") else {}).filter(func(o): return not o.id in used)
+	out = out.filter(func(o): return str(o.get("ab", "")) in ["", str(q.get("ab", ""))])  # the ring: a Dexterity save
 	if q.get("contest", false):  # against another's roll, not made yet: whether it failed isn't known
 		out = out.filter(func(o): return not o.failed)
 	if d == 20:
@@ -148,12 +157,18 @@ static func options(ch: Dictionary, q: Dictionary) -> Array:
 	var dice := out.filter(func(o): return o.how == "add").map(func(o): return [int(o.die), ""])
 	var most := total(q.merged({"plus": (q.get("plus", []) as Array) + dice}, true))  # (they go on the roll, not on Indomitable Might's least)
 	var top := total(q.merged({"d": 20}, true))  # the best a new d20 can give
-	return out.filter(func(o): return most >= dc if o.how == "add" else top + int(o.get("plus", 0)) >= dc)
+	return out.filter(func(o): return true if o.how == "made" else most >= dc if o.how == "add" else top + int(o.get("plus", 0)) >= dc)
 
 # Spent: its counter one up, or the bard's die gone.
 static func spend(ch: Dictionary, o: Dictionary) -> void:
 	if o.get("bard", false):
 		Play.drop_inspired(ch)
+		return
+	if o.has("item"):
+		o.item.charges["used"] = int(U.num(o.item.charges.get("used"))) + 1
+		if o.id == "Scarab of Protection" and int(o.item.charges.used) >= int(U.num(o.item.charges.max)):
+			o.item["quantity"] = 0  # "crumbles into powder and is destroyed when its last charge is expended"
+			o.item["equipped"] = false
 		return
 	for tr in Play.trackers(ch):
 		if str(tr.key) == str(o.key):

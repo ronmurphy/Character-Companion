@@ -446,6 +446,13 @@ static func _fixed(list: Array, year: String, texts: Dictionary) -> Array:
 				m["charges"] = ch_fix[0]
 				if ch_fix[1] != "":
 					m["reset"] = ch_fix[1]
+		# "can also be used as a magic quarterstaff" (2014, these two); 2024: "Unless its description notes otherwise, a
+		# staff can be used as a nonmagical Quarterstaff". The rod: "a magic mace that grants a +3 bonus" (both).
+		if not m.has("base") and (n in ["Staff of Charming", "Staff of Withering"] or (year == "2024" and m.get("type") == "Staff")):
+			m["base"] = "Quarterstaff"
+		elif n == "Rod of Lordly Might":
+			m["base"] = "Mace"
+			m["mods"] = [["bonus", "magic", 3]]
 		if RARITY_FIX[year].has(n):
 			m["rarity"] = RARITY_FIX[year][n]
 		if year == "2014":

@@ -259,7 +259,7 @@ func _again(r: Dictionary) -> void:
 		r["b4"] = randi_range(1, 4)
 		plus.append([int(r.b4), "Bless"])
 	var app: bool = r.get("app", false) == true
-	var q := {"kind": "save", "title": "%s save" % _ab.to_upper(), "what": _what, "d": int(r.n), "dice": [], "bonus": _bonus, "plus": plus,
+	var q := {"kind": "save", "ab": _ab.substr(0, 3).to_lower(), "title": "%s save" % _ab.to_upper(), "what": _what, "d": int(r.n), "dice": [], "bonus": _bonus, "plus": plus,
 		"might": load("res://core/class_play.gd").might(_ch, "save", _ab), "dc": 0 if _hide else _dc, "hidden": _hide, "mode": ["", "adv", "dis"][_mode], "real": not app,
 		"fail": str(load("res://core/play.gd").d20_effects(_ch, "save", _ab).fail)}
 	var was := plus.size()
@@ -275,6 +275,8 @@ func _again(r: Dictionary) -> void:
 			_hand.fly(get_tree(), _ch, {"n": Again.total(q), "what": ": %s save" % _ab.to_upper()})
 			await _hand.wait())
 	r["n"] = int(q.d)
+	if q.get("made", false):
+		r["made"] = true  # a Ring of Evasion, a Scarab of Protection
 	for p in (q.plus as Array).slice(was):
 		if str(p[1]) == "Bardic Inspiration":
 			r["insp"] = int(p[0])

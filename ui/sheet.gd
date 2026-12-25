@@ -1060,6 +1060,10 @@ func item_switch(id: String, on: bool) -> String:
 	if not (it is Dictionary):
 		return ""
 	var said := ItemPlay.set_switch(ch, it, on, _fight_id(), maxi(0, _fight_round()))
+	var oath := ItemPlay.sworn(ch)
+	if on and str(oath.get("id", "")) == id and _to_dm():  # the one aimed at
+		oath["who"] = str(_table().my_target().get("id", ""))
+		said = "%s is your sworn enemy." % str(_table().my_target().get("name", "It"))
 	_status_saved()
 	_changed()
 	if said.begins_with("No charges"):
@@ -1087,8 +1091,31 @@ func drink_item(id: String) -> bool:
 			return false
 		if pick == "roll":
 			pick = ItemRules.PICK_TYPES[randi_range(0, 9)]
+	var blade = null  # an Oil of Sharpness: the weapon it goes on
+	if e.get("weapon", false):
+		var called := {}
+		for x in U.ag(ch, "items"):
+			if x.get("weapon") is Dictionary and str(x.weapon.get("damageType", "")) in ["Slashing", "Piercing"] \
+					and (not e.get("for_good", false) or (str(x.weapon.get("attack", "")) != "ranged" and not U.truthy(x.get("magic")))):
+				called[str(x.id)] = str(x.name)
+		var on := await _ask_type(str(it.name), called.keys(), "", called, "which weapon?", str(e.text))
+		blade = Play.item(ch, on) if on != "" else null
+		if not (blade is Dictionary):
+			return false
 	it["quantity"] = int(U.num(it.get("quantity", 1))) - 1
+	if e.get("for_good", false):  # 2024: "turning the coated weapon into a +3 Weapon"
+		if int(U.num(blade.get("quantity", 1))) > 1:  # one of a stack
+			blade["quantity"] = int(blade.quantity) - 1
+			blade = Play.item(ch, Play.add_item(ch, blade.duplicate(true).merged({"quantity": 1}, true)))
+		blade["name"] = str(blade.name) + ", +3"
+		blade["magic"] = true
+		blade["modifiers"] = U.ag(blade, "modifiers") + [{"type": "bonus", "subType": "magic", "value": 3}]
+		_changed()
+		_toast(str(it.name), "It's a %s now, for good." % str(blade.name), "", 6.0)
+		return true
 	var r: Dictionary = ItemPlay.drink(ch, it, pick, _fight_id(), maxi(0, _fight_round()))
+	if blade is Dictionary:
+		r.rec["blade"] = str(blade.id)
 	var lines := [[ItemPlay.text_of(ch, r.rec), t.text]]
 	if int(r.temp) > 0:
 		lines.append(["You gain %d temporary HP" % int(r.temp) if Play.give_temp(ch, int(r.temp), str(r.rec.key)) else "Your temporary HP are already %d or more: they stay" % int(r.temp), t.accent])
@@ -2501,6 +2528,8 @@ func _target_fx(a := {}) -> Dictionary:
 	var conds: Array = Fight.entry(net.fight, str(tg.get("id", ""))).get("conds", [])
 	var f := TargetPick.table_toks(get_tree())
 	var gap := TargetPick.gap(f.toks[f.mine], tg) if f.mine >= 0 else 1
+	if a.has("flies"):
+		gap = 1  # a Dancing Sword is beside it, wherever you stand
 	if opp and a.get("ranged", false) != true:  # "right before the creature leaves your reach": its token may have moved on already (a caught missile thrown back isn't one)
 		gap = clampi(gap, 1, maxi(1, (10 if str(a.get("notes", "")).contains("Reach") else 5) / maxi(1, int(net.grid_feet()))))
 	var r: Dictionary = load("res://core/attack_mode.gd").mode([], conds, gap, false, str(tg.get("name", "the target")))
@@ -2521,6 +2550,14 @@ func _target_fx(a := {}) -> Dictionary:
 		adv.append("Precise Hunter: %s has your mark" % str(tg.get("name", "it")))
 	var sq := maxi(1, int(net.grid_feet()))
 	var reach := TargetPick.attack_reach(a) if not a.is_empty() else 5
+	# An Oathbow's sworn enemy: advantage on it, however far; disadvantage with every other weapon while it lives.
+	var oath: Dictionary = ItemPlay.sworn(ch)
+	var swears: bool = not oath.is_empty() and str(a.get("item", "-")) == str(oath.id)
+	if swears and str(oath.get("who", "")) in ["", str(tg.get("id", ""))]:
+		adv.append("Oathbow: %s is your sworn enemy" % str(tg.get("name", "it")))
+		reach = TargetPick.attack_reach_max(a)
+	elif not swears and str(a.get("kind", "")) == "weapon" and not f.toks.any(func(tk): return str(tk.get("id", "")) == str(oath.get("who", "-")) and int(tk.get("hp", 1)) <= 0) and not oath.is_empty():
+		dis.append("Your Oathbow's sworn enemy lives, and this isn't the bow")
 	var ranged: bool = a.get("ranged", false) == true or (str(a.get("kind", "")) == "weapon" and str(a.get("notes", "")).contains("Thrown") and gap * sq > (10 if str(a.get("notes", "")).contains("Reach") else 5))
 	if ranged and f.mine >= 0:
 		if str(a.get("kind", "")) == "weapon" and gap * sq > reach:
@@ -3087,6 +3124,8 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 		for a in s.attacks:
 			if str(a.get("name", "")) == what.trim_suffix(" (off-hand)").trim_suffix(" (Cleave)"):
 				r["wm"] = Play.weapon_stuff(ch, a)
+				if what.begins_with("Vorpal"):
+					r["past"] = "slashing"  # a resistance it ignores (core/monsters.gd after_defences)
 				break
 		if steed:
 			r["wm"] = "plain"
@@ -3121,6 +3160,8 @@ func _no_cover(what: String, save: bool) -> int:
 		return Cover.spell_ignores(s.spells[i]) if save else Cover.ignores(ch, "spell")
 	for a in s.get("attacks", []):
 		if a is Dictionary and str(a.get("name", "")) == what:
+			if str(ItemPlay.sworn(ch).get("id", "-")) == str(a.get("item", "")) and str(ItemPlay.sworn(ch).get("who", "")) in ["", str(_table().my_target().get("id", ""))]:
+				return 5  # an Oathbow at its sworn enemy
 			return Cover.ignores(ch, "ranged" if str(a.get("notes", "")).contains("Range (") else "melee")
 	return 0
 
@@ -3466,8 +3507,10 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?", nat := true) -> Diction
 	# undead (the aimed-at creature's stat block says which it is; unknown: rolled "if it's …").
 	var ctype := _aim_type()
 	for rd in a.get("riders", []):
+		if str(rd.get("if", "")) == "thrown" and _thrown_far(a):
+			rd = rd.merged({"if": ""}, true)  # a Dwarven Thrower past its reach: thrown, no need to ask
 		var now: Dictionary = ItemRules.rider_now(rd, crit, ctype, nat)
-		if now.go == "":
+		if now.go == "" or (rd.get("sworn", false) and not str(ItemPlay.sworn(ch).get("who", "")) in ["", str(aim.get("id", ""))]):
 			continue
 		var label := ItemRules.rider_family(str(rd.name)).trim_suffix(" Weapon")
 		if rd.get("save") is Dictionary:  # its own save: once the DM's device says it hit
@@ -7913,6 +7956,17 @@ func steed_attack(a: Dictionary) -> void:
 # rolled, sent to the DM), and leaves again. n: the charges spent. A scroll of a higher level than
 # you can cast asks for the spellcasting check first (both years; a failure loses the scroll).
 func cast_from_item(o: Dictionary, n: int) -> void:
+	if str(o.spell) == "Regain a Slot":  # a Pearl of Power: nothing to aim or roll
+		if _blocked("cast"):
+			return
+		var got := SlotsBack.pearl(ch)
+		if got != "":
+			ItemSpells.spend(ch, ItemSpells.spell_entry(ch, o, n).item)
+			if _table() != null:
+				_table().turn_use("action", str(o.item))
+			_changed()
+		_toast(str(o.item), got if got != "" else "No spent slot it can bring back.", "")
+		return
 	var why := ItemSpells.why_not(ch, o)
 	if why != "":
 		_toast(str(o.item), why, "")

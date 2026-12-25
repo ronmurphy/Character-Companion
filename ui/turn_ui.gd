@@ -3175,6 +3175,11 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 		"offhand":
 			_offhand_list(e)
 			return
+		"item_atk":
+			_close_pop()
+			if sh != null:
+				sh.rail_attack(e.attack, str(e.name))
+			return
 		"quicken":
 			# Quickened Spell (#15): your action spells, a tap casts one as the bonus action (ui/sheet.gd _cast
 			# quick); under 2 points it says so.

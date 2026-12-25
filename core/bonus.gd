@@ -183,6 +183,17 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 		e.btns = ["Attack ›"]
 		e.weapons = light
 		out.append(e)
+	# A weapon that attacks with the bonus action, whatever the action was: "one attack with it as a bonus action on each
+	# of your turns" (Scimitar of Speed); a Dancing Sword flies up to 30 ft and attacks something within 5 ft of itself.
+	for it in U.ag(ch, "items"):
+		var flies: bool = str(it.get("name", "")).begins_with("Dancing ")  # 2024's "Dancing Longsword"
+		if not (flies or str(it.get("name", "")) == "Scimitar of Speed") or (U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned"))):
+			continue
+		for a in computed.get("attacks", []).filter(func(x): return str(x.get("item", "")) == str(it.get("id", "-"))) if computed.get("attacks") is Array else []:
+			var e := _entry(str(a.name), "Attacks", "It flies up to 30 ft and attacks a creature within 5 ft of it" if flies else "One attack with it", "item_atk", {})
+			e.btns = ["Attack"]
+			e.attack = a.merged({"flies": 35}) if flies else a
+			out.append(e)
 	# Spells cast with a bonus action: prepared ones, cantrips, and those with their own uses.
 	var sp: Array = computed.get("spells", []) if computed.get("spells") is Array else U.ag(ch, "spells")
 	for i in sp.size():

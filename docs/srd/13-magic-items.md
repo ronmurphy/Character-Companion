@@ -2,7 +2,7 @@
 
 SRD 5.1 (2014) pages 206–253; SRD 5.2.1 (2024) pages 204–253, and pages 102–103 (attunement, wearing, scribing), which section 7
 left for here. Read 2026-12-25 in three parts, both years side by side; the fixes the same day. How a section is read, and what the
-states mean: [srd-reading.md](../srd-reading.md). Checks are the names `tests/all.sh` takes; `magic_items` is this section's own.
+states mean: [srd-reading.md](../srd-reading.md). Checks are the names `tests/all.sh` takes; `magic_items` and `item_powers` are this section's own.
 
 ## The rules
 
@@ -36,7 +36,7 @@ states mean: [srd-reading.md](../srd-reading.md). Checks are the names `tests/al
 | Scrolls: the spell's own casting time | p. 242 | p. 244 | Cast, and Gear's "Use one" too (`core/gear_use.gd turn_of`) | item_play, magic_items | **fixed** |
 | Ammunition from a magic weapon is magical | | p. 205 | `core/engine.gd` ("stuff") | | right, no check |
 | Rods, staffs and wands as an arcane focus | | p. 204–205 | `core/materials.gd _is_focus` | materials | right |
-| A staff is a Quarterstaff too | | p. 205 | Not Charming, Fire, Frost, Healing, Swarming Insects, Python, Withering: no base weapon, no attack | | **partly** |
+| A staff is a Quarterstaff too | | p. 205 | Not Charming, Fire, Frost, Healing, Swarming Insects, Python, Withering: no base weapon, no attack | 2014 the staffs that say so (Charming and Withering joined them), 2024 every staff: `core/srd_items.gd _fixed`. A staff already on a sheet: add it again | item_powers | **fixed** |
 | Values by rarity (100 to 200,000 gp) | | p. 206 | None | | **missing** |
 | Crafting: tools, days, cost; helpers | | p. 206–207 | None | | **missing** |
 | Scribing scrolls, brewing | | p. 103 | None (section 7) | | **missing** |
@@ -77,7 +77,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Amulet of Health | p. 207 | p. 209 | CON 19, hit points, saves | item_rules | right |
 | Amulet of Proof against Detection | p. 207 | p. 209 | Text | | at the table |
 | Amulet of the Planes | p. 207 | p. 209 | Casts Plane Shift; the DC 15 check is a note | item_play | **partly** |
-| Animated Shield | p. 208 | p. 209 | On for 10 rounds, a bonus action; but the hands aren't free: a Versatile weapon stays in one | item_play | **partly** |
+| Animated Shield | p. 208 | p. 209 | On for 10 rounds, a bonus action; the hands are free while it hovers (`core/engine.gd compute`) | item_play, item_powers | **fixed** |
 | Apparatus of the Crab | p. 208 | p. 210 | Text | | at the table |
 | Armor, + N | p. 208 | p. 210 | AC | item_rules | right |
 | Armor of Invulnerability: the resistance | p. 208 | p. 210 | By year | item_rules | right |
@@ -125,7 +125,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Cubic Gate | p. 215 | p. 216 | Gate, Plane Shift, 3 charges | item_play | right |
 | Dagger of Venom: + 1 | p. 215 | p. 216 | Yes | | right, no check |
 | … the poison, DC 15, 2d10, once a dawn | p. 215 | p. 216 | Text | | **missing** |
-| Dancing Sword | p. 215 | p. 217 | An ordinary sword; its four flying attacks by a bonus action are text | | **missing** |
+| Dancing Sword | p. 215 | p. 217 | In the Bonus list: an attack out to 35 ft (`core/bonus.gd`). It isn't on the map, and its fourth attack, when it comes back, isn't counted: tossing it again attacks too | item_powers | **fixed** |
 | Decanter of Endless Water | p. 216 | p. 217 | Text | | at the table |
 | Decks | p. 216–218 | p. 217 | Text | | at the table |
 | Defender: + 3 | p. 218 | p. 218 | Yes, attuned | item_rules | right |
@@ -139,7 +139,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Dust of Disappearance | p. 219 | p. 219 | Used up, nobody turns invisible. In 2024 it takes no action in a fight | item_rules | **partly** |
 | Dust of Dryness, Sneezing and Choking | p. 219 | p. 219 | Used up; the saves are the DM's | item_rules | at the table |
 | Dwarven Plate | p. 220 | p. 219 | + 2 AC | | right, no check |
-| Dwarven Thrower | p. 220 | p. 219 | + 3, thrown 20/60. The thrown 1d8 (2d8 on a giant) is only "if thrown", never sent, though the app knows a throw; anyone attunes | item_rules | **partly** |
+| Dwarven Thrower | p. 220 | p. 219 | + 3, thrown 20/60. Past its reach the 1d8 (2d8 on a giant) goes with the damage; next to you it's "if thrown". Anyone attunes | item_rules, item_powers | **fixed** |
 | Efficient Quiver | p. 220 | p. 219 | Text; it holds nothing | | at the table |
 | Efreeti Bottle, Eversmoking Bottle | p. 220 | p. 220 | Text | | at the table |
 | Elemental Gem | p. 220 | p. 220 | Text: no elemental, no "Use one" | | **missing** |
@@ -164,7 +164,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Gem of Seeing: a charge, truesight 120 ft, 10 minutes | p. 223 | p. 223 | `SWITCHES` | item_play | right |
 | Giant Slayer: + 1; a giant takes 2d6 more, STR DC 15 or Prone | p. 224 | p. 223 | `RIDERS`; the save is said on the hit | riders | right |
 | Glamoured Studded Leather: + 1 AC; it looks like what you want | p. 224 | p. 223–224 | `mods`; the looks at the table | | right, no check |
-| Gloves of Missile Snaring: a reaction, 1d10 + DEX off a ranged hit | p. 224 | p. 224 | Not among the reactions (`core/reactions.gd` has the monk's) | | **missing** |
+| Gloves of Missile Snaring: a reaction, 1d10 + DEX off a ranged hit | p. 224 | p. 224 | On the hit's card (`core/reactions.gd for_hit`): a ranged or thrown weapon's hit | item_powers | **fixed** |
 | Gloves of Swimming and Climbing: the speeds | p. 224 | p. 224 | 2024's speeds, yes; 2014's "no extra movement" at the table | item_rules | right |
 | Gloves of Swimming and Climbing: + 5 to Athletics to climb or swim | p. 224 | p. 224 | The words only | | **missing** |
 | Gloves of Thievery: + 5 to Sleight of Hand | | p. 224 | `WORN`; it was missing from the list | magic_items | **fixed** |
@@ -184,7 +184,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Helm of Teleportation: 3 charges, Teleport | p. 225 | p. 226 | `core/item_spells.gd` | item_play | right |
 | Holy Avenger: + 3; 2d10 radiant on a fiend or undead | p. 225 | p. 226 | `RIDERS` | riders | right |
 | Holy Avenger: advantage on saves against magic, friends within 10 ft (30 at paladin 17) too | p. 225–226 | p. 226 | The wielder's save card says it, not rolled; friends aren't told; always "10 ft" | | **partly** |
-| Horn of Blasting: 30 ft cone, CON DC 15, 5d6 (2024 5d8) thunder and Deafened, half; 20% it explodes, 10d6 | p. 226 | p. 226 | The words only, no button | | **missing** |
+| Horn of Blasting: 30 ft cone, CON DC 15, 5d6 (2024 5d8) thunder and Deafened, half; 20% it explodes, 10d6 | p. 226 | p. 226 | A row of its own (`core/item_spells.gd POWERS`), placed and sent as a spell is; the d100 and its 10d6 to you (`ui/sheet.gd _bursts`). 2014's glass and crystal are words | item_powers | **fixed** |
 | Horn of Valhalla: the berserkers, by its metal | p. 226 | p. 226 | The words; the berserkers are the DM's | | at the table |
 | Instant Fortress: 2014 DEX DC 15, 10d10, half | p. 226–227 | p. 227 | |  | at the table |
 | Ioun Stone, Awareness: 2014 never surprised; 2024 advantage on initiative and Perception | p. 227 | p. 227 | 2014 `core/effects.gd no_surprise`; 2024 `WORN` | magic_items | **fixed** |
@@ -196,8 +196,8 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Ioun Stones, Mastery + 1 proficiency, Protection + 1 AC | p. 227 | p. 228 | Both years | magic_items | **fixed** |
 | Iron Bands (of Binding): a roll with DEX and proficiency, Restrained; STR DC 20 | p. 228 | p. 228 | The words only: no roll | | **missing** |
 | Iron Flask, Mirror of Life Trapping, Portable Hole, Marvelous Pigments, Manual of Golems | p. 228–233 | p. 228–235 | |  | at the table |
-| Javelin of Lightning, 2014: a line, DEX DC 13, 4d6 (half); the target hit takes 4d6 more; once a dawn | p. 228 | | A plain javelin; the rest is words | | **missing** |
-| Javelin of Lightning, 2024: lightning instead of piercing; or the bolt, DEX DC 13, 4d6 (half), once a dawn | | p. 228 | A plain javelin; the rest is words | | **missing** |
+| Javelin of Lightning, 2014: a line, DEX DC 13, 4d6 (half); the target hit takes 4d6 more; once a dawn | p. 228 | | A plain javelin; the rest is words | `POWERS`: the bolt, not the one it's thrown at; then its own throw carries 4d6 more | item_powers | **fixed** |
+| Javelin of Lightning, 2024: lightning instead of piercing; or the bolt, DEX DC 13, 4d6 (half), once a dawn | | p. 228 | A plain javelin; the rest is words | `POWERS`: in place of an attack; lightning instead of piercing is a switch | item_powers | **fixed** |
 | Lantern of Revealing: a light, 30 ft and 30 more | p. 228 | p. 228 | `core/walls.gd gear_lights`, as a hooded lantern | | right, no check |
 | Lantern of Revealing: the invisible are seen in it | p. 228 | p. 228 | The words only | | at the table |
 | Luck Blade: + 1 to hit and damage | p. 229 | p. 229 | `mods` | | right, no check |
@@ -208,28 +208,28 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Mace of Disruption, its light (20 ft and 20 more) | p. 229 | p. 229 | Not a light on the map | | **missing** |
 | Mace of Smiting: + 1, + 3 against a construct | p. 229 | p. 229 | `HIT_VS`, `RIDERS` | riders | right |
 | Mace of Smiting: "when you roll a 20", 2d6 (2024 7), a construct 4d6 (14) | p. 229 | p. 229 | `nat` in `RIDERS`: only a 20 on the d20 | riders, magic_items | **fixed** |
-| Mace of Terror: a charge, 30 ft, WIS DC 15 or Frightened, a minute | p. 229 | p. 229 | Its 3 charges and the action, yes; no save goes to the DM | | **partly** |
+| Mace of Terror: a charge, 30 ft, WIS DC 15 or Frightened, a minute | p. 229 | p. 229 | `POWERS`: the save goes to the DM's card, the creatures of your choice | item_powers | **fixed** |
 | Mantle of Spell Resistance: advantage on saves against spells | p. 229 | p. 229 | Said on the save card, not rolled by itself | item_rules | right |
 | Manuals of Bodily Health, Gainful Exercise, Quickness of Action: + 2 and the most goes up 2 (2024 30 at most) | p. 229–230 | p. 229–230 | The words only | | **missing** |
 | Medallion of Thoughts: 3 charges, 1d3 back (2024 5 and 1d4) | p. 230 | p. 230 | `core/item_spells.gd` | item_play | right |
 | Mithral Armor: no Stealth disadvantage, no Strength needed | p. 231 | p. 231 | `ItemRules.is_mithral` | item_rules | right |
 | Mysterious Deck | | p. 231–232 | The words, without the Donjon card | | at the table |
 | Necklace of Adaptation: advantage against gases (2024 against Poisoned) | p. 231 | p. 232 | `WORN`, said on the save card | | right, no check |
-| Necklace of Fireballs: 1d6 + 3 beads, Fireball DC 15; more beads, a level each (2024 1d6 each, 12d6 at most) | p. 231 | p. 233 | The words only: no beads counted, nothing cast | | **missing** |
+| Necklace of Fireballs: 1d6 + 3 beads, Fireball DC 15; more beads, a level each (2024 1d6 each, 12d6 at most) | p. 231 | p. 233 | `core/item_spells.gd`: 1d6 + 3 beads, rolled as it's added; one or more thrown, 60 ft | item_powers | **fixed** |
 | Necklace of Prayer Beads: the spells, your own DC, each once a dawn | p. 231 | p. 233 | `core/item_spells.gd`: all six beads, though a necklace has 1d4 + 2, some of them the same | item_play | **partly** |
 | Necklace of Prayer Beads: cast as a bonus action | p. 231 | p. 233 | `bonus` in `SPELLS`: every bead a bonus action | magic_items | **fixed** |
 | Nine Lives Stealer: + 2; under 100 hit points CON DC 15 or slain | p. 231 | p. 233 | `RIDERS`: 2024 only a 20 on the d20; 2014 any critical hit, as its words say | riders, magic_items | **fixed** |
 | Nine Lives Stealer: 1d8 + 1 charges | p. 231 | p. 233 | Not counted | | **missing** |
-| Oathbow: 3d6 more on the sworn enemy | p. 231 | p. 233 | `RIDERS`: always "if it's your sworn enemy", never sent by itself | item_play | **partly** |
-| Oathbow: advantage on it, no cover, no long range; disadvantage with other weapons while it lives | p. 231 | p. 233 | The words only | | **missing** |
+| Oathbow: 3d6 more on the sworn enemy | p. 231 | p. 233 | Sworn with its switch at the one aimed at (`core/item_play.gd sworn`): then the 3d6 goes with the hit, on that one only | item_play, item_powers | **fixed** |
+| Oathbow: advantage on it, no cover, no long range; disadvantage with other weapons while it lives | p. 231 | p. 233 | `ui/sheet.gd _target_fx`, `_no_cover`; the other weapons are free again once it's at 0 hit points, or switched off | item_powers | **fixed** |
 | Oil of Etherealness, an hour; Oil of Slipperiness, 8 hours | p. 231–232 | p. 233–234 | `POTIONS`: the time and the words | | right, no check |
-| Oil of Sharpness: 2014 + 3 for an hour; 2024 a + 3 weapon from then on | p. 232 | p. 233 | Used up, the words only: the weapon gets nothing | | **missing** |
-| Pearl of Power: an action, a slot back (3rd at most), once a dawn | p. 232 | p. 234 | The words only, no button | | **missing** |
+| Oil of Sharpness: 2014 + 3 for an hour; 2024 a + 3 weapon from then on | p. 232 | p. 233 | Apply asks which weapon: 2014 + 3 for an hour, 2024 a "+3" weapon from then on. Ammunition is by hand | item_powers | **fixed** |
+| Pearl of Power: an action, a slot back (3rd at most), once a dawn | p. 232 | p. 234 | `core/slots_back.gd pearl`: the highest spent slot up to level 3; 2014 a higher one comes back as a level 3 | item_powers | **fixed** |
 | Periapt of Health: 2014 no disease; 2024 2d4 + 2 once a dawn, advantage against Poisoned | p. 232 | p. 234 | `USES`, `WORN`; diseases at the table | item_rules | right |
 | Periapt of Proof against Poison: immune to poison and Poisoned | p. 232 | p. 234 | `WORN` | | right, no check |
 | Periapt of Wound Closure: 2014 stable at your turn; 2024 a 9 or lower is a 10; Hit Dice doubled | p. 232 | p. 234 | `core/play.gd death_save, hit_dice_hp` | item_rules | right |
 | Philter of Love | p. 232 | p. 234 | Used up, the words | | at the table |
-| Pipes of Haunting: 3 charges, 30 ft, WIS DC 15 or Frightened | p. 232 | p. 234 | The charges, yes; no save goes to the DM | | **partly** |
+| Pipes of Haunting: 3 charges, 30 ft, WIS DC 15 or Frightened | p. 232 | p. 234 | `POWERS`: the save goes to the DM's card | item_powers | **fixed** |
 | Pipes of the Sewers: 3 charges, swarms of rats | p. 232–233 | p. 234 | The charges; the rats are the DM's | | at the table |
 | Plate Armor of Etherealness: Etherealness, 10 minutes (2024: as the spell), once a dawn | p. 233 | p. 234 | 2024 has the half plate too. The use isn't counted | | at the table |
 | Potion of Animal Friendship: 2014 the spell at will for an hour, DC 13; 2024 once, at level 3 | p. 233 | p. 235 | Used up, the words only: nothing to cast | | **missing** |
@@ -250,7 +250,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Potion of Invulnerability: resistance to all damage, a minute | | p. 236 | `POTIONS` | magic_items | **fixed** |
 | Potion of Longevity | | p. 236 | In the list now, its text | | at the table |
 | Potion of Mind Reading: Detect Thoughts, DC 13 (2024 10 minutes) | p. 234 | p. 236 | `POTIONS`: its time and words | | right, no check |
-| Potion of Poison: 2014 3d6, CON DC 13 or Poisoned, 3d6 a turn; 2024 4d6, CON DC 13 or Poisoned an hour | p. 234 | p. 236 | Used up, the words only: no damage, no save | | **missing** |
+| Potion of Poison: 2014 3d6, CON DC 13 or Poisoned, 3d6 a turn; 2024 4d6, CON DC 13 or Poisoned an hour | p. 234 | p. 236 | `core/srd_items.gd USES`: the damage to you, and the save as any the DM calls. 2014's 3d6 each turn after is words | item_powers | **fixed** |
 | Potion of Resistance: one of ten types, an hour; the DM's pick or a d10 | p. 235 | p. 236 | `POTIONS`, `ui/sheet.gd drink_item` | item_play, item_rules | right |
 | Potion of Speed: Haste, a minute; 2014 its lethargy, 2024 none | p. 235 | p. 236 | `POTIONS`, `LETHARGY` | item_play | right |
 | Potion of Vitality: no Exhaustion, no Poisoned; Hit Dice give their most for 24 hours | | p. 236 | In the list now, its text: Exhaustion, Poisoned and the Hit Dice by hand | | **missing** |
@@ -265,7 +265,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | … what it gives while worn: 2014 fire resists, air and the rest once an elemental is slain; 2024 resist lightning or acid, immune to fire, fly, swim 60 | p. 235–236 | p. 237 | Text: no resistance, no speed | | **missing** |
 | … advantage on elementals, they have disadvantage on you | p. 235 | p. 237 | Text | | **missing** |
 | … 2024 Elemental Compulsion, WIS DC 18 | | p. 237 | Text | | **missing** |
-| Ring of Evasion: a reaction, a failed DEX save succeeds | p. 236 | p. 238 | Its charges; not offered on the save | | **missing** |
+| Ring of Evasion: a reaction, a failed DEX save succeeds | p. 236 | p. 238 | On the failed save's own card (`core/again.gd`): a charge and the reaction | item_powers | **fixed** |
 | Ring of Feather Falling | p. 236 | p. 238 | Text | | at the table |
 | Ring of Free Action: difficult terrain; no magic slows, paralyzes or restrains you | p. 236 | p. 238 | Text: Paralyzed and Restrained aren't questioned | | **missing** |
 | Ring of Invisibility: by year what ends it | p. 236 | p. 238 | `core/item_play.gd` | item_play | right |
@@ -281,7 +281,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | … the spell turned back | p. 237 | p. 239 | Text | | at the table |
 | Ring of Swimming: 40 ft | p. 238 | p. 239 | `WORN` | item_rules | right |
 | Ring of Telekinesis | p. 238 | p. 239 | `core/item_spells.gd` | | right, no check |
-| Ring of the Ram: + 7, 2d10 force a charge, pushed 5 ft a charge | p. 238 | p. 239 | Its charges, one a tap; no attack, no damage | | **missing** |
+| Ring of the Ram: + 7, 2d10 force a charge, pushed 5 ft a charge | p. 238 | p. 239 | `POWERS`: 1 to 3 charges, the attack, the damage, the push in words | item_powers | **fixed** |
 | Ring of Three Wishes: 3 charges, never back | p. 238 | p. 239 | `core/item_spells.gd` | | right, no check |
 | Ring of Warmth: 2014 resists cold; 2024 2d8 off cold damage | p. 238 | p. 239 | `WORN` | item_rules | right |
 | Ring of Water Walking: 2014 you stand on liquid; 2024 the spell on you | p. 238 | p. 239 | 2024 cast; 2014 text | | right, no check |
@@ -298,21 +298,21 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Rod of Absorption: a reaction, 50 levels, slots from them | p. 239–240 | p. 241 | Text: no count | | **missing** |
 | Rod of Alertness: Perception, initiative, four spells | p. 240 | p. 241 | `WORN`, `core/item_spells.gd` | srd_fixes | right |
 | … Protective Aura: + 1 AC and saves for you and friends, 10 minutes, once a dawn | p. 240 | p. 241 | Text | | **missing** |
-| Rod of Lordly Might: a + 3 mace, battleaxe, spear; a flaming blade | p. 240 | p. 241 | No weapon in the list, so no attack | | **missing** |
-| … Drain Life (4d6), Paralyze (2014 STR, 2024 CON), Terrify, DC 17 | p. 240 | p. 242 | Text | | **missing** |
+| Rod of Lordly Might: a + 3 mace, battleaxe, spear; a flaming blade | p. 240 | p. 241 | A + 3 mace. The blade, the axe and the spear are words | item_powers | **partly** |
+| … Drain Life (4d6), Paralyze (2014 STR, 2024 CON), Terrify, DC 17 | p. 240 | p. 242 | Terrify: `POWERS`, the save goes to the DM's card. The other two, on a hit, are words | item_powers | **partly** |
 | Rod of Resurrection: 5 charges, Heal 1, Resurrection 5 | | p. 242 | `core/item_spells.gd`; it was missing from the list | magic_items | **fixed** |
-| Rod of Rulership: WIS DC 15 or Charmed 8 hours | p. 240–241 | p. 242 | Text; no save goes to the DM | | **missing** |
+| Rod of Rulership: WIS DC 15 or Charmed 8 hours | p. 240–241 | p. 242 | `POWERS`; the 8 hours are words | item_powers | **fixed** |
 | Rod of Security | p. 241 | p. 242 | Text | | at the table |
 | Rope of Climbing | p. 241 | p. 242 | Text | | at the table |
-| Rope of Entanglement: DEX DC 15 or Restrained | p. 241 | p. 242–243 | Text; no save goes to the DM | | **missing** |
+| Rope of Entanglement: DEX DC 15 or Restrained | p. 241 | p. 242–243 | `POWERS`; getting free is words | item_powers | **fixed** |
 | Scarab of Protection: advantage against spells; 2024 + 1 AC | p. 241 | p. 243 | `WORN`, `mods` | | right, no check |
 | … 12 charges, a failed save succeeds | p. 241 | p. 243 | The charges, by hand | | **partly** |
-| Scimitar of Speed: + 2 | p. 241 | p. 243 | Yes | | right, no check |
+| Scimitar of Speed: + 2 | p. 241 | p. 243 | Yes; its bonus-action attack is in the Bonus list | item_powers | **fixed** |
 | … an attack as a bonus action each turn | p. 241 | p. 243 | Not in the Bonus list | | **missing** |
 | Sending Stones: Sending | | p. 243 | `core/item_spells.gd`, once a dawn; it was missing from the list | magic_items | **fixed** |
 | Sentinel Shield: advantage on initiative and Perception | | p. 243 | `WORN`; it was missing from the list | magic_items | **fixed** |
 | Shield, + 1 to + 3 | p. 242 | p. 243 | AC 15, 16, 17 from 12 | run_tests | right |
-| Shield of Missile Attraction: resists ranged weapon attacks | p. 242 | p. 243 | A plain shield | | **missing** |
+| Shield of Missile Attraction: resists ranged weapon attacks | p. 242 | p. 243 | `core/table_net.gd take_hit`: half of a ranged weapon's damage from the DM. The curse is at the table | item_powers | **fixed** |
 | … the curse | p. 242 | p. 243 | Text | | at the table |
 | Shield of the Cavalier: + 2, a bash of 2d6 + 2, a field | | p. 243 | + 2 and the shield's own; the bash and the field are text | magic_items | **partly** |
 | Slippers of Spider Climbing | p. 242 | p. 244 | `WORN` | item_rules | right |
@@ -322,7 +322,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | … spell attacks have disadvantage against you | p. 242 | p. 244 | `core/item_rules.gd against_you` knows it, once it's told the attack is a spell; the DM's card (`ui/dm_card.gd`) doesn't tell it yet | magic_items | **partly** |
 | Sphere of Annihilation, Talisman of the Sphere | p. 242–243, 247 | p. 244–245, 249 | Text | | at the table |
 | Staffs: the spells, charges and dawns of Charming, Fire, Frost, Healing, Power, Swarming Insects, the Magi, the Woodlands | p. 243–245 | p. 245–247 | Every cost, level and die as in the book, both years | item_play | right |
-| Staffs of Charming and Withering: a magic quarterstaff (2024 every staff, p. 205) | p. 243, 246 | p. 248 | No weapon in the list for these two, nor for Fire, Frost, Healing, Swarming Insects, the Python: no attack | | **missing** |
+| Staffs of Charming and Withering: a magic quarterstaff (2024 every staff, p. 205) | p. 243, 246 | p. 248 | Both, both years; 2024 the others too | item_powers | **fixed** |
 | Staffs of Fire and Frost: resistance to their own | p. 243 | p. 245 | `WORN` | item_play, srd_fixes | right |
 | Staff of Charming: an enchantment's failed save succeeds, once a dawn; turned back | p. 243 | p. 245 | Text | | **missing** |
 | Staff of Power: + 2 to hit, damage, AC, saves, spell attacks | p. 243 | p. 245 | `mods`: all of them | | right, no check |
@@ -349,18 +349,18 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Sword of Wounding, 2024: 2d6 necrotic, CON DC 15 or no healing for an hour | | p. 248 | `RIDERS`; the save is said | | right, no check |
 | Swords that say "when you roll a 20" (Vicious 2014, Life Stealing, Sharpness, Vorpal) | p. 246, 248 | p. 248, 250 | `nat` in `RIDERS`: only a 20 on the d20 (`core/item_rules.gd rider_now`) | riders, magic_items | **fixed** |
 | Talismans of Pure Good, Ultimate Evil: + 2 spell attacks | p. 247 | p. 248–249 | `WORN` (2014 a cleric or paladin) | srd_fixes | right |
-| … a charge, DEX DC 20 or destroyed; 2024 4d6 psychic on a success | p. 247 | p. 249 | The charges; no save goes to the DM | | **partly** |
+| … a charge, DEX DC 20 or destroyed; 2024 4d6 psychic on a success | p. 247 | p. 249 | `POWERS`: the save goes to the DM's card; destroyed, and the 4d6 on a success, are words for the DM (2014 the charge only against the other alignment) | item_powers | **fixed** |
 | Thunderous Greatclub: Strength 20, 1d8 thunder | | p. 249 | Strength 20, 1d8 thunder; its clap and its quake are text | magic_items | **partly** |
 | Tomes of Clear Thought, Leadership, Understanding: + 2 (2014 the most too; 2024 30 at most) | p. 247 | p. 249–250 | Text; the score by hand | | **missing** |
 | Trident of Fish Command: Dominate Beast, DC 15, 3 charges | p. 247–248 | p. 250 | `core/item_spells.gd` | | right, no check |
 | Vicious Weapon: 2014 2d6 on a 20; 2024 on every hit | p. 248 | p. 250 | `RIDERS` | riders | right |
-| Vorpal Sword: + 3; on a 20 the head, or 6d8 (2024 30) | p. 248 | p. 250 | `RIDERS`; the DM says which | | right, no check |
+| Vorpal Sword: + 3; on a 20 the head, or 6d8 (2024 30) | p. 248 | p. 250 | `RIDERS`; the DM says which. It goes past a resistance to slashing (`core/monsters.gd after_defences`) | riders, item_powers | **fixed** |
 | … it ignores resistance to slashing | p. 248 | p. 250 | The DM's card still halves it | | **missing** |
 | Wand of Binding, 2014: a charge for advantage on a save or an escape | p. 248 | | Its charge is its card's Use, a reaction; the advantage is by hand | magic_items | **partly** |
 | Wand of Enemy Detection, Secrets | p. 248–249 | p. 250–251 | Charges; the DM answers | | at the table |
 | Wand of Fear: Command, a charge; 2024 Fear, 3 charges, 60 ft | p. 248 | p. 250 | `core/item_spells.gd` | | right, no check |
-| Wand of Fear, 2014: Cone of Fear, 2 charges, WIS DC 15 or Frightened | p. 248 | | Its 2 charges are its card's Use; no save goes to the DM | magic_items | **partly** |
-| Wand of Paralysis: a charge, CON DC 15 or Paralyzed | p. 249 | p. 251 | Charges only; no save goes to the DM | | **missing** |
+| Wand of Fear, 2014: Cone of Fear, 2 charges, WIS DC 15 or Frightened | p. 248 | | Its 2 charges are its card's Use; no save goes to the DM | `POWERS`: a row of its own, the save goes to the DM's card | magic_items, item_powers | **fixed** |
+| Wand of Paralysis: a charge, CON DC 15 or Paralyzed | p. 249 | p. 251 | `POWERS`: the save goes to the DM's card | item_powers | **fixed** |
 | Wand of the War Mage: + 1 to + 3 to spell attacks, no half cover | p. 249 | p. 251 | `mods`, `core/cover.gd ignores` | cover | right |
 | Wand of Web: DC 15; 2024 DC 13 | p. 249 | p. 251 | `core/item_spells.gd` | | right, no check |
 | Wand of Wonder | p. 249–250 | p. 251–252 | Charges; the d100 table is text, rolled by hand | | at the table |
@@ -389,18 +389,13 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 ## What's left, the ones a table meets most often first
 
 1. **Charges spent on a hit**, asked as a smite is: the Staffs of Striking, Withering, Power, Thunder and Lightning. Pictures first.
-2. **A save sent to the DM** for an item's own power: the Mace of Terror, the Pipes of Haunting, the Horn of Blasting, the Wands of
-   Paralysis and (2014) Fear, the Ram, the Dagger of Venom, the Potion of Poison, the Javelin of Lightning, the talismans.
-3. **+ N ammunition** and slaying ammunition, picked as you shoot. Pictures first.
-4. The staffs as quarterstaffs; the Rod of Lordly Might's weapons; the bonus-action attacks of the Dancing Sword and the Scimitar of Speed.
-5. The Pearl of Power's slot, the Necklace of Fireballs' beads, the Oil of Sharpness on a weapon, a lasting potion given to another.
-6. The Shield of Missile Attraction; the Vorpal Sword past resistance; the Oathbow's sworn enemy.
-7. An item's reaction: the Ring of Evasion, the Scarab, the Gloves of Missile Snaring, the Staff of Charming, the Acrobat's + 5 AC.
-8. Summons on the map: the Bag of Tricks, the elementals, the Python, the berserkers. The Carpet's speed.
-9. The other curses (the Berserker Axe, Demon Armor), and who may attune.
-10. The Animated Shield's free hands; the Defender's AC; the thrown Dwarven Thrower; Boots of Speed's 10 minutes; the lights of the
-    Flame Tongue, the Sun Blade and the Mace of Disruption.
-11. The helm's other gifts by its gems, and the DM's own number of gems or Wishes (the app rolls them; nothing to type them in).
-12. The Elixir of Health's and the Potion of Vitality's conditions; the Ring of Elemental Command's resistances and speeds; Regeneration;
-    Spell Storing; the Rod of Absorption; the tomes and manuals.
-13. The last charge's d20; copying a scroll to the spellbook with its Arcana check; crafting, and values by rarity.
+2. **+ N ammunition** and slaying ammunition, picked as you shoot. Pictures first.
+3. The Rod of Lordly Might's blade, axe and spear; its Drain Life and Paralyze on a hit. A lasting potion given to another.
+4. An item's reaction: the Staff of Charming, the Acrobat's + 5 AC.
+5. Summons on the map: the Bag of Tricks, the elementals, the Python, the berserkers. The Carpet's speed.
+6. The other curses (the Berserker Axe, Demon Armor), and who may attune.
+7. The Defender's AC; Boots of Speed's 10 minutes; the lights of the Flame Tongue, the Sun Blade and the Mace of Disruption.
+8. The helm's other gifts by its gems, and the DM's own number of gems or Wishes (the app rolls them; nothing to type them in).
+9. The Elixir of Health's and the Potion of Vitality's conditions; the Ring of Elemental Command's resistances and speeds; Regeneration;
+   Spell Storing; the Rod of Absorption; the tomes and manuals.
+10. The last charge's d20; copying a scroll to the spellbook with its Arcana check; crafting, and values by rarity.

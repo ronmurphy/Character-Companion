@@ -715,7 +715,7 @@ static func give_temp(ch: Dictionary, amount: int, from := "") -> bool:
 # or "".
 # magic: the hit is magical (a spell, a monster's Magic Weapons); 2014's Armor of Invulnerability
 # halves only damage that isn't ("Nonmagical Damage" among the resistances).
-static func after_defenses(ch: Dictionary, n: int, type: String, magic := false) -> Array:
+static func after_defenses(ch: Dictionary, n: int, type: String, magic := false, shot := false) -> Array:  # shot: resistant to this attack's damage, whatever its type
 	var ty := type.strip_edges().capitalize()
 	if ty == "":
 		return [n / 2, "resistant to all damage (Petrified)"] if has_condition(ch, "Petrified") else [n, ""]
@@ -733,7 +733,7 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false)
 	# then vulnerability are applied after all other modifiers"; Codex's SRD check, 2026-12-17: a
 	# resistance stopped the vulnerability). Each counts once, however many give it.
 	var said := [cut] if cut != "" else []
-	if ty in def.get("resistances", []) or has_condition(ch, "Petrified"):
+	if ty in def.get("resistances", []) or has_condition(ch, "Petrified") or shot:
 		n = n / 2
 		said.append("resistant to " + ty.to_lower())
 	elif not magic and "Nonmagical Damage" in def.get("resistances", []):

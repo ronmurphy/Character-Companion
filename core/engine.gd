@@ -737,6 +737,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 
 	# Attacks: equipped weapons, unarmed strike, attack cantrips
 	var attacks := []
+	var hovers: bool = shield != null and ItemPlay.is_on(ch, str(shield.get("id", "-")))  # an Animated Shield: "leaving your hands free"
 	# Dueling, SRD 5.1: "a melee weapon in one hand and no other weapons". The app can't see hands:
 	# two melee weapons or more that one hand can hold equipped (a stack counts each, as the off-hand
 	# attack does in core/bonus.gd; a Two-Handed one is a weapon to switch to, not a second in hand) and
@@ -747,7 +748,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var wd: Dictionary = ItemRules.weapon_of(it) if it.get("weapon") is Dictionary else {}
 		if not wd.is_empty() and wd.get("attack") != "ranged" and not ("Two-Handed" in U.ag(wd, "properties")):
 			melee_held += maxi(1, int(U.num(it.get("quantity"))))
-	var duel_two: bool = Effects.has_feature(ch, "Dueling") and not Edition.is_2024(ch) and shield == null and melee_held >= 2
+	var duel_two: bool = Effects.has_feature(ch, "Dueling") and not Edition.is_2024(ch) and (shield == null or hovers) and melee_held >= 2
 	var dueling: bool = Effects.has_feature(ch, "Dueling") and not duel_two
 	# A monk's Martial Arts (both years), with nothing on that turns it off (arts_block): DEX for unarmed
 	# strikes and monk weapons when it's better, and the class's die in place of a smaller one.
@@ -760,6 +761,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 		if not (it.get("weapon") is Dictionary):
 			continue
 		var w: Dictionary = ItemRules.weapon_of(it)  # the Sun Blade's radiant and Finesse, the Dwarven Thrower's Thrown
+		if ItemPlay.switch_fam(str(it.get("name", ""))) == "Javelin of Lightning" and ItemPlay.is_on(ch, str(it.get("id", ""))) and Edition.is_2024(ch):
+			w = w.merged({"damageType": "Lightning"}, true)
 		var props: Array = U.ag(w, "properties")
 		var ab := "dex" if w.get("attack") == "ranged" else "str"
 		var monk: bool = arts > 0 and monk_weapon(w, Edition.is_2024(ch), ch)
@@ -785,6 +788,10 @@ static func compute(ch: Dictionary) -> Dictionary:
 			parts.append({"label": "Proficiency", "value": pb})
 		if magic != 0:
 			parts.append({"label": "Magic", "value": magic})
+		var oil := ItemPlay.oiled(ch, str(it.get("id", "-")))
+		if oil:
+			parts.append({"label": "Oil of Sharpness", "value": 3})
+			magic += 3  # to the damage
 		parts += x.bonus_parts(["weapon-attacks", "ranged-weapon-attacks" if w.get("attack") == "ranged" else "melee-weapon-attacks"])
 		var lit: Dictionary = ItemPlay.lit(ch, it)  # a paladin's Sacred Weapon: CHA on its attack rolls, at least +1
 		if not lit.is_empty():
@@ -814,7 +821,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var hands_lock := ""
 		if melee and U.truthy(w.get("versatile")) and not ("Two-Handed" in props):
 			var pick := int(U.num(U.dg(U.dg(ch, "state"), "hands").get(str(it.get("id", "")))))
-			if shield != null:
+			if shield != null and not hovers:
 				hands = 1
 				hands_lock = "shield"
 			elif pick in [1, 2]:
@@ -849,7 +856,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 			notes.append("Martial Arts d%d" % arts)
 		var atk := {"name": it.name, "kind": "weapon", "toHit": int(total(parts)), "parts": parts, "proficient": is_prof,
 			"damage": (die + (U.signed(dmg_bonus) if dmg_bonus != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))) if die != "" else "—",  # (a Net deals none)
-			"notes": ", ".join(notes), "qty": maxi(1, int(U.num(it.get("quantity"))))}  # two daggers in one entry are two weapons
+			"notes": ", ".join(notes), "qty": maxi(1, int(U.num(it.get("quantity")))), "item": str(it.get("id", ""))}  # two daggers in one entry are two weapons
 		if str(U.orv(w.get("baseType"), it.name)).to_lower() == "net" and not Edition.is_2024(ch):
 			atk["whole"] = true  # "only one attack regardless of the number of attacks you can normally make" (ui/sheet.gd rail_attack)
 		if hands:

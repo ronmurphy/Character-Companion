@@ -600,6 +600,8 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	var wm := "spell" if r.get("spell", false) == true or r.get("magic", false) == true else str(r.get("wm", ""))
 	if wm != "":
 		st = st.merged({"wm": wm}, true)
+	if str(r.get("past", "")) != "":
+		st = st.merged({"past": str(r.past)}, true)
 	var ac := int(tk.get("ac", st.get("ac", 0)))
 	var n := int(r.get("dmg", 0))
 	if edge.max and int(r.get("dmg_max", 0)) > n:
