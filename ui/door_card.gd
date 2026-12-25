@@ -346,8 +346,25 @@ static func dm_bash(mv, tk: Dictionary, w: Dictionary, r: Dictionary) -> bool:
 	v.name = "BashCard"
 	v.add_child(K.L("%s bashes the door" % str(tk.get("name", "It")), t.fh, 17, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	v.add_child(K.L("%s: %s vs DC %d" % [Checks.said(c), Checks.sum_said(r), int(r.dc)], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	return await _dm_pick(mv, v, r, [[true, str(c.get("ok", "It bursts open.")), "it walks on"], [false, str(c.get("fail", "The door holds.")), "it stops at the door"]], _at(mv, w), "Bash_")
+
+# A monster searches for a player who's hidden (core/hide.gd; ui/dm_card.gd search_for), the same way. True: found.
+static func dm_search(mv, tk: Dictionary, who: String, r: Dictionary, at: Vector2) -> bool:
+	if auto >= 0:
+		return r.ok == true if auto == 2 else auto == 1
+	var t: Dictionary = mv.t
+	var c := Checks.of("search")
+	var v := K.VB(6)
+	v.name = "SearchCard"
+	v.add_child(K.L("%s searches for %s" % [str(tk.get("name", "It")), who], t.fh, 17, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	v.add_child(K.L("%s: %s vs %s's %d" % [Checks.said(c), Checks.sum_said(r), who, int(r.dc)], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	return await _dm_pick(mv, v, r, [[true, Checks.on_name(str(c.ok), who) + ".", "not hidden any more"], [false, Checks.on_name(str(c.fail), who) + ".", "still hidden"]], at, "Search_")
+
+# The two ways it can go, the dice's ticked; the DM's tap, or the dice's own when the card is closed.
+static func _dm_pick(mv, v: Control, r: Dictionary, opts: Array, at: Vector2, tag: String) -> bool:
+	var t: Dictionary = mv.t
 	var wait := Wait.new()
-	for opt in [[true, str(c.get("ok", "It bursts open.")), "it walks on"], [false, str(c.get("fail", "The door holds.")), "it stops at the door"]]:
+	for opt in opts:
 		var dice: bool = opt[0] == (r.ok == true)
 		var col: Color = t.success if opt[0] else t.danger
 		var mark: Control = K.glyph("check", t.success, 20) if dice else K.drawn(Vector2(20, 20), func(cc: Control):
@@ -355,7 +372,7 @@ static func dm_bash(mv, tk: Dictionary, w: Dictionary, r: Dictionary) -> bool:
 		var words := K.VB(0, [K.L(str(opt[1]), t.fb, 15, col), K.L(str(opt[2]) + (" · the dice" if dice else ""), t.fb, 12, t.text2)])
 		var row := K.P({"fill": Color(t.success, 0.12) if dice else Color(t.text, 0.04), "radius": 8, "border": Color(t.success, 0.8) if dice else Color(t.text, 0.12), "bw": 1.5 if dice else 1.0},
 			K.HB(10, [K.center_v(mark), K.expand(words)]), [10, 8, 10, 8])
-		row.name = "Bash_" + ("open" if opt[0] else "holds")
+		row.name = tag + ("open" if opt[0] else "holds")
 		var pick: bool = opt[0]
 		K.on_tap(row, func():
 			wait.say(pick)
@@ -364,7 +381,7 @@ static func dm_bash(mv, tk: Dictionary, w: Dictionary, r: Dictionary) -> bool:
 		v.add_child(row)
 	v.add_child(K.L("Tap one: your call.", t.fb, 12, t.text2))
 	v.tree_exiting.connect(func(): wait.say(r.ok == true))
-	mv._pop(v, _at(mv, w))
+	mv._pop(v, at)
 	var ok: bool = await wait.done
 	return ok
 
