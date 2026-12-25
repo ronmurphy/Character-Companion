@@ -523,13 +523,17 @@ static func pts_of(room: Dictionary) -> PackedVector2Array:
 	return out
 
 # taken: the map's rooms, so a new room's tag is its own (two made in the same second had a 1-in-1000
-# chance of the same one, and then their walls counted as both rooms': tests/walls_check.gd).
+# chance of the same one, and then their walls counted as both rooms': tests/walls_check.gd). Without
+# it too: the tag's last digits count up (random until 2026-12-25, when fight_resume_check met two alike).
+static var _room_n := randi() % 1000
+
 static func new_room(pts: PackedVector2Array, taken: Array = []) -> Dictionary:
 	var ids := {}
 	for r in taken:
 		if r is Dictionary:
 			ids[str(r.get("id", ""))] = true
-	var id := "rm%d%03d" % [Time.get_unix_time_from_system(), randi() % 1000]
+	_room_n = (_room_n + 1) % 1000
+	var id := "rm%d%03d" % [Time.get_unix_time_from_system(), _room_n]
 	while ids.has(id):
 		id += str(randi() % 10)
 	return {"id": id, "pts": _list_of(pts), "shown": false}

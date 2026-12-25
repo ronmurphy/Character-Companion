@@ -269,6 +269,10 @@ func _run() -> void:
 	# bar along the bottom; the players don't see a monster under it, the DM sees it dimmed.
 	var frec: Dictionary = mv.current()
 	frec["walls"] = []
+	var many := {}
+	for k in 900:
+		many[str(Walls.new_room(Walls.box_pts(Vector2i(2, 2), Vector2i(7, 6))).id)] = true
+	eq("900 rooms made in a row: no two with the same tag", many.size(), 900)
 	frec["rooms"] = [Walls.new_room(Walls.box_pts(Vector2i(2, 2), Vector2i(7, 6))), Walls.new_room(Walls.box_pts(Vector2i(8, 2), Vector2i(12, 6)))]
 	for fr in frec.rooms:
 		Walls.outline(frec.walls, Walls.pts_of(fr), fr.id)
