@@ -2365,6 +2365,10 @@ func _action_list() -> void:
 			flow.add_child(_dim("Help ›", _help_list, "action"))  # an ally's advantage
 			continue
 		flow.add_child(_dim(a, mark.bind("action", a), "action"))
+	if net.in_fight() and Play.has_condition(ch, "Grappled") and _sheet() != null:
+		var ec := _dim("Escape the grapple ›", _escape_list, "action")
+		ec.name = "EscapeChip"
+		flow.add_child(ec)
 	if net.in_fight() and not _downed().is_empty():
 		flow.add_child(_dim("Stabilize ›", _stable_list, "action"))  # someone's down
 	var why_a: String = net.act_block("attack")
@@ -2897,6 +2901,37 @@ func _haste_list() -> void:
 		flow.add_child(_chip(a, go.bind(a), false, 14))
 	_popup("Haste: one more action", [K.L("From %s. One %sattack only (not a spell), or one of these." % [ItemPlay.haste(ch), "" if y24 else "weapon "], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow],
 		[["Back", _action_list]], false, "haste", true)
+
+# Held: your action to get free, Athletics or Acrobatics, your pick (both years). The DM's device has the escape
+# DC and takes Grappled off (ui/hit_card.gd player_escape); an older one shows the line, and the DM does it.
+func _escape_list() -> void:
+	if _blocked("action"):
+		return
+	var sks: Array = _sheet().s.get("skills", []).filter(func(k): return k is Dictionary and str(k.get("id", "")) in ["athletics", "acrobatics"])
+	sks.sort_custom(func(a, b): return int(a.get("total", 0)) > int(b.get("total", 0)))
+	_popup("Escape the grapple", [K.L("Your action: a check against whoever holds you.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})],
+		sks.map(func(k): return ["%s %s" % [str(k.name), U.signed(int(k.get("total", 0)))], _escape_roll.bind(k)]))
+
+func _escape_roll(sk: Dictionary) -> void:
+	_close_pop()
+	var sh = _sheet()
+	if sh == null or _blocked("action"):
+		return
+	var nm := str(sk.name)
+	# A mimic's: "Ability checks made to escape this grapple have disadvantage".
+	var by: Dictionary = net.table_token(str(Reminders.grip(net, net.my_entry()).get("by_id", "")))
+	var glue := [str(by.get("name", "Its grip"))] if not by.is_empty() and Grapple.hold_words(Monsters.of(by)).to_lower().contains("to escape this grapple have disadvantage") else []
+	var r: Array = await sh._d20("check", "str" if str(sk.id) == "athletics" else "dex", int(sk.get("total", 0)), nm + ": escape the grapple", "",
+		{"adv": sk.get("advFrom", []) + Grapple.escape_adv(ch), "dis": sk.get("disFrom", []) + glue, "prof": U.num(sk.get("prof")) >= 1, "contest": Edition.of(ch) != "2024"})
+	if r.is_empty() or not is_instance_valid(sh):
+		return
+	net.turn_use("action", "Escape")
+	net.turn["rolls"] = int(net.turn.get("rolls", 0)) + 1  # rolled: the turn lock, as an attack's roll
+	sh._toast(nm + ": escape the grapple", r[3] + [[r[0], sh.t.text]], [[str(r[1]), sh.t.accent]])
+	var me: Dictionary = net.my_entry()
+	net.log_put({"k": "fight", "text": "%s tries to get free: %s %d." % [str(me.get("name", net.char_name(ch))), nm, int(r[1])], "dev": net.device_id(),
+		"free": {"id": str(me.get("id", "")), "ab": nm, "tot": int(r[1])}, "at": Time.get_unix_time_from_system()})
+	net.turn_changed.emit()
 
 # Grapple and Shove (core/grapple.gd): each takes one attack of the Attack action, at a creature
 # within 5 ft. The DM rolls the target's side and sets the condition on its token.

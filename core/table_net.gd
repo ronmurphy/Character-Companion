@@ -1839,6 +1839,9 @@ func _log_merge(e: Dictionary) -> void:
 		if str(e.get("k", "")) == "grapple" and is_dm() and not e.has("them") and not e.get("undone", false) and is_inside_tree() \
 				and absf(Time.get_unix_time_from_system() - float(e.get("at", 0))) < 900.0:  # a phone's clock may be minutes off
 			load("res://ui/hit_card.gd").dm_grapple(get_tree(), _my_theme(), e, self)
+		# A held player's try to get free: against the stat block of what holds them.
+		if e.get("free") is Dictionary and is_dm() and as_dev == "" and in_fight() and not e.has("won") and absf(Time.get_unix_time_from_system() - float(e.get("at", 0))) < 900.0:
+			load("res://ui/hit_card.gd").player_escape(self, e)
 		# Its sound, on the device of whoever acted (core/sfx.gd).
 		if as_dev == "":
 			load("res://core/sfx.gd").for_line(self, e)
@@ -1858,8 +1861,11 @@ func _log_merge(e: Dictionary) -> void:
 		var g_call: bool = e.has("won") and have.has("them") and (e.get("won") == true) != (have.get("won", false) == true)
 		var g_new := g_mine and (g_dice or g_call)
 		var g_said := "" if not have.has("them") else ("The DM's dice" if g_dice else "The DM's call")
+		var got_free: bool = have.get("free") is Dictionary and e.has("won") and not have.has("won") and str(have.get("dev", "")) == my_id()
 		for k in e:
 			have[k] = e[k]
+		if got_free and is_inside_tree():
+			load("res://ui/hit_card.gd").note(get_tree(), ch, "%s %d to get free:" % [str(have.free.get("ab", "")), int(have.free.get("tot", 0))], "You're free" if have.won == true else "Still held", have.won != true)
 		if g_new and is_inside_tree():
 			var G = load("res://core/grapple.gd")
 			var to := str(have.get("to", "It"))

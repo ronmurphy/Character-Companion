@@ -89,6 +89,34 @@ static func holding(e: Dictionary) -> bool:
 	return str(e.get("k", "")) == "grapple" and str(e.get("what", "")) == "Grapple" and e.get("won", false) == true \
 		and not e.get("undone", false) and not (e.get("escaped") is Dictionary) and str(e.get("ended", "")) == ""
 
+# What a held character's check must reach to get free of this creature: its attack's escape DC, or 10 + its
+# Athletics when that attack gives none (SRD 5.1 p. 259); 8 + STR + proficiency in 2024 (SRD 5.2 p. 190).
+# 0: 2014's ordinary grapple, a contest with its Athletics.
+static func escape_dc(st: Dictionary, year: String) -> int:
+	var words := hold_words(st)
+	var esc := RegEx.create_from_string("(?i)escape dc (\\d+)").search(words)
+	if esc != null:
+		return int(esc.get_string(1))
+	if year == "2024":
+		var ab: Array = st.get("abilities", [10])
+		return 8 + floori((int(ab[0]) - 10) / 2.0) + int(st.get("prof", 2))
+	return 10 + load("res://core/checks.gd").monster_bonus(st, {"skill": "athletics", "ability": "str"}) if words != "" else 0
+
+# The words of its first attack (or a trait: 2014's mimic) that grapples, "" when none does.
+static func hold_words(st: Dictionary) -> String:
+	var all: Array = U.ag(st, "actions") + U.ag(st, "bonus") + U.ag(st, "traits")
+	for has in ["escape dc", "is grappled", "grappled condition"]:
+		for a in all:
+			if a is Dictionary and str(a.get("desc", "")).to_lower().contains(has):
+				return str(a.desc)
+	return ""
+
+# What gives a character advantage on the check to get free: 2024's Powerful Build ("Advantage on any ability
+# check you make to end the Grappled condition"); 2014's has no such words.
+static func escape_adv(ch: Dictionary) -> Array:
+	return U.ag(ch, "features").filter(func(f): return f is Dictionary and ((str(f.get("name", "")) == "Powerful Build" and Edition.of(ch) == "2024") \
+		or str(f.get("description", "")).contains("to end the Grappled condition"))).map(func(f): return str(f.name)).slice(0, 1)
+
 # What a win puts on the target's token: Grappled, Prone, or "" (a push: the DM drags it 5 ft).
 static func condition(e: Dictionary) -> String:
 	if str(e.get("what", "")) == "Grapple":

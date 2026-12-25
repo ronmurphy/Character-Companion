@@ -1867,6 +1867,43 @@ static func grapple_escape(net, id: String, d20 := 0, d20b := 0) -> Dictionary:
 		grapple_cond(net, e, false)
 	return x
 
+# A player's try to get free (their line, ui/turn_ui.gd _escape_roll: "free" {id, ab, tot}), settled on the DM's
+# device, which has the stat block: the escape DC, or 2014's contest with its Athletics (a tie holds). Free:
+# Grappled off, and the Restrained that this same grip brought ("Until this grapple ends, the target is
+# restrained"). Nobody noted who holds them, or it's a spell or a player: the DM says.
+static func player_escape(net, e: Dictionary) -> void:
+	var f: Dictionary = e.free
+	var x: Dictionary = Fight.entry(net.fight, str(f.get("id", "")))
+	if x.is_empty() or str(x.get("dev", "")) != str(e.get("dev", "-")) or Fight._cond_of(x, "Grappled").is_empty():
+		return
+	var Rem = load("res://core/reminders.gd")
+	var G = load("res://core/grapple.gd")
+	var who: String = Rem.short_name(str(x.get("name", "?")))
+	var said := "%s tries to get free: %s %d" % [who, str(f.get("ab", "")), int(f.get("tot", 0))]
+	var by := str(Rem.grip(net, x).get("by_id", ""))
+	var tk: Dictionary = net.table_token(by) if by != "" else {}
+	var st: Dictionary = Monsters.of(tk) if not tk.is_empty() else {}
+	if st.is_empty():
+		net.say("cond", said + ". The app doesn't know the escape DC: if it's enough, take Grappled off.", 12)
+		return
+	var year: String = Rem.year_of(net, Fight.entry(net.fight, by))
+	var vs: int = G.escape_dc(st, year)
+	var how := "DC %d" % vs
+	var won := int(f.get("tot", 0)) >= vs
+	if vs <= 0:
+		var r: Dictionary = load("res://core/checks.gd").roll_monster(tk, {"skill": "athletics", "ability": "str"}, 0, -1, _conds_of(net, by))
+		vs = int(r.total)
+		won = int(f.get("tot", 0)) > vs
+		how = "its Athletics %d" % vs
+	net.log_put({"id": str(e.id), "won": won, "text": "%s: %s." % [said, "free" if won else "still held"]})
+	net.say("cond", "%s against %s: %s." % [said, how, "free" if won else "still held"], 6)
+	if not won:
+		return
+	var src: Dictionary = x.src if x.get("src") is Dictionary else {}
+	if src.get("Restrained") is Dictionary and str(src.Restrained.get("id", "")) == by and G.hold_words(st).to_lower().contains("restrained"):
+		net.fight_op({"op": "cond", "id": str(x.id), "n": "Restrained", "on": false, "left": -1})
+	net.fight_op({"op": "cond", "id": str(x.id), "n": "Grappled", "on": false, "left": -1})
+
 # Grapples ended by themselves: the player holding them went down (Incapacitated lets go).
 static func grapple_end_by(net, dev: String, why: String) -> void:
 	for e in net.combat_log.duplicate():

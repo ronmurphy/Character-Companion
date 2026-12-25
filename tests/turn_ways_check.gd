@@ -1,0 +1,109 @@
+# A turn's ways that the SRD read found missing (docs/srd/09-combat.md, 11-conditions-glossary.md, 2026-12-25): a
+# held player's action to get free.
+# With tests/mastery_check.gd's table and helpers. Through tests/all.sh (turn_ways): its own settings. -- OUT_DIR
+extends "res://tests/mastery_check.gd"
+
+const Play := preload("res://core/play.gd")
+const Grapple := preload("res://core/grapple.gd")
+const U := preload("res://core/util.gd")
+const ALL_OF_THEM := 14
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	out = args[0] if args.size() else "/tmp"
+	var net = Net.get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.save_cb = func(): pass
+	await _escape(net)
+	if ran != ALL_OF_THEM:
+		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
+		failed += 1
+	print("turn_ways: %d failed" % failed)
+	quit(1 if failed else 0)
+
+# The DM's device: Eri (a player's, dev1) and two creatures.
+func _dm_table(net, sheet := {}) -> Dictionary:
+	Image.create(400, 400, false, Image.FORMAT_RGB8).save_png(out.path_join("m.png"))
+	var rec := {"map": out.path_join("m.png"), "table": true, "grid": {"across": 40, "down": 40}, "tokens": [
+		{"id": "g1", "name": "Goblin", "art": "goblin", "ed": "2014", "hp": 30, "hp_max": 30, "ac": 15, "c": 11, "r": 10},
+		{"id": "g2", "name": "Grik", "art": "goblin", "ed": "2014", "hp": 30, "hp_max": 30, "ac": 15, "c": 11, "r": 14},
+		{"id": "eri", "name": "Eri", "owner": "dev1", "target": "g1", "c": 10, "r": 10}]}
+	net.ch = {"id": "dm", "identity": {"name": "DM"}, "maps": [rec]}
+	net.shared_file = "m.png"
+	net.role = "host"
+	net._dm = ""
+	net.dm = ""
+	net.turn = {}
+	net.combat_log = []
+	net.sheets["dev1"] = sheet if sheet.size() else hero()
+	net.fight = fight3()
+	return rec.tokens[0]
+
+func _conds(net, id: String) -> Array:
+	return Fight.entry(net.fight, id).get("conds", []).map(func(c): return str(c.n))
+
+func _escape(net) -> void:
+	var croc := {"art": "crocodile", "ed": "2014"}
+	ok("a crocodile's escape DC, 2014 and 2024", Grapple.escape_dc(Monsters.of(croc), "2014") == 12 and Grapple.escape_dc(Monsters.of(croc.merged({"ed": "2024"}, true)), "2024") == 12,
+		[Grapple.escape_dc(Monsters.of(croc), "2014"), Grapple.escape_dc(Monsters.of(croc.merged({"ed": "2024"}, true)), "2024")])
+	ok("a goblin's: a contest in 2014, 8 + STR + proficiency in 2024", Grapple.escape_dc({"abilities": [16, 10], "prof": 3}, "2014") == 0 and Grapple.escape_dc({"abilities": [16, 10], "prof": 3}, "2024") == 14 and Grapple.escape_dc({"abilities": [8, 10], "prof": 2}, "2024") == 9)
+	ok("an attack that grapples and gives no DC: 10 + Athletics", Grapple.escape_dc({"abilities": [16, 10], "actions": [{"desc": "The target is grappled."}]}, "2014") == 13)
+	ok("a mimic's glue, 2014 (a trait) and 2024", Grapple.escape_dc(Monsters.of({"art": "mimic", "ed": "2014"}), "2014") == 13 and Grapple.hold_words(Monsters.of({"art": "mimic", "ed": "2024"})).contains("to escape this grapple have Disadvantage"))
+	# The DM's device settles it.
+	var g1 := _dm_table(net)
+	g1.art = "crocodile"
+	var held := func(): net._fight_apply(net.device_id(), {"op": "cond", "id": "eri", "n": "Grappled", "on": true, "left": -1, "who": "g1"})
+	var tries := func(tot: int) -> Dictionary:
+		var e := {"id": net.new_id(), "k": "fight", "text": "Eri tries", "dev": "dev1", "free": {"id": "eri", "ab": "Athletics", "tot": tot}, "at": Time.get_unix_time_from_system()}
+		net._log_merge(e)
+		return net.log_entry(str(e.id))
+	held.call()
+	net._fight_apply(net.device_id(), {"op": "cond", "id": "eri", "n": "Restrained", "on": true, "left": -1, "who": "g1"})
+	var l: Dictionary = tries.call(11)
+	ok("11 against DC 12: still held, said", l.get("won") == false and str(l.text).contains("still held") and "Grappled" in _conds(net, "eri"), l)
+	l = tries.call(12)
+	ok("12: free, and no longer Restrained by the same bite; no DC in the players' line", l.get("won") == true and _conds(net, "eri").is_empty() and not str(l.text).contains("DC"), [l, _conds(net, "eri")])
+	g1.art = "goblin"
+	held.call()
+	ok("2014's contest with a goblin: 40 beats its roll, -10 doesn't", tries.call(-10).get("won") == false and "Grappled" in _conds(net, "eri") and tries.call(40).get("won") == true and _conds(net, "eri").is_empty())
+	net._fight_apply(net.device_id(), {"op": "cond", "id": "eri", "n": "Grappled", "on": true, "left": -1})
+	l = tries.call(30)
+	ok("nobody knows who holds them: the DM says", not l.has("won") and "Grappled" in _conds(net, "eri") and str(net.alert.text).contains("take Grappled off"), l)
+	# The player's side.
+	var powerful := {"features": [{"name": "Powerful Build"}]}
+	ok("Powerful Build: advantage in 2024 only", Grapple.escape_adv(hero("Fighter", 5, [], "2024", powerful)) == ["Powerful Build"] and Grapple.escape_adv(hero("Fighter", 5, [], "2014", powerful)).is_empty())
+	var me := hero("Fighter", 5, [], "2024", powerful)
+	table_of(net, me)
+	net.lock_off = true
+	var sh = load("res://ui/sheet.gd").new().setup(me)
+	root.add_child(sh)
+	var tu = load("res://ui/turn_ui.gd").new()
+	root.add_child(tu)
+	tu.set_character(me)
+	tu.net = net
+	tu.active = true
+	await _frames()
+	tu._action_list()
+	await _frames()
+	ok("not held: no such chip", root.find_children("EscapeChip", "", true, false).is_empty())
+	tu._close_pop()
+	await _frames()
+	Play.set_condition(me, "Grappled", true)
+	net.my_turn()
+	tu._action_list()
+	await _frames()
+	var chip := root.find_children("EscapeChip", "", true, false)
+	ok("held: \"Escape the grapple\" in the Action list", chip.size() == 1, [net.in_fight(), tu.ch == me, Play.has_condition(tu.ch, "Grappled"), tu._sheet(), _labels(root).map(func(x): return x.text).slice(-25)])
+	tap(chip[0])
+	await _frames()
+	ok("…Athletics or Acrobatics, with their bonus", _label_with("Athletics +") != null and _label_with("Acrobatics +") != null, _labels(root).map(func(x): return x.text).slice(-12))
+	tap(_up(_label_with("Athletics +")))
+	await _frames(6)
+	var said: Array = net.combat_log.filter(func(e): return e.get("free") is Dictionary)
+	ok("…rolled, the action used, the line sent", said.size() == 1 and str(said[0].free.id) == "eri" and str(said[0].free.ab) == "Athletics" and net.turn.action == true and int(net.turn.rolls) == 1, [said, net.turn])
+	net._log_merge({"id": str(said[0].id), "won": true, "text": "free"})
+	ok("…the DM's answer shows here", _label_with("You're free") != null)
+	tu.queue_free()
+	sh.queue_free()
+	Play.set_condition(me, "Grappled", false)
+	await _frames()
