@@ -21,6 +21,8 @@ const BackRule := preload("res://ui/back_rule.gd")
 const MapStill := preload("res://ui/map_still.gd")
 const MP := preload("res://core/map_photo.gd")
 const Fight := preload("res://core/fight.gd")
+const Reminders := preload("res://core/reminders.gd")
+const TargetPick := preload("res://ui/target_pick.gd")
 const Rules := preload("res://core/engine.gd")
 const WalkBar := preload("res://ui/walk_bar.gd")
 const LightPick := preload("res://ui/light_pick.gd")
@@ -504,6 +506,9 @@ func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 			net.turn_moved(steps if steps >= 0 else Fight.squares_between(was, at), MP.feet(rec), at)
 		else:
 			net.free_moved(steps if steps >= 0 else Fight.squares_between(was, at), MP.feet(rec))  # the DM's Speed
+	var fear := Reminders.fear_said(net, me, was, true, TargetPick.hides_of(TargetPick.table_toks(get_tree())))
+	if fear != "":
+		net.say("turn", fear, 5.0)
 	net.map_changed.emit()  # this picture and the sheet's map
 
 # Reset outside a fight (ui/walk_bar.gd): your token back where the move started, no feet counted.

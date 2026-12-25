@@ -6,7 +6,7 @@ extends "res://tests/mastery_check.gd"
 const Play := preload("res://core/play.gd")
 const Grapple := preload("res://core/grapple.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 53
+const ALL_OF_THEM := 72
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -18,6 +18,9 @@ func _run() -> void:
 	await _knock(net)
 	await _ready_spell(net)
 	await _ready_move(net)
+	await _charm(net)
+	await _fear(net)
+	await _two(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -288,3 +291,162 @@ func _ready_move(net) -> void:
 	tu.queue_free()
 	net.fight = {}
 	await _frames()
+
+# ---------- Charmed and Frightened, by the one the app knows ----------
+
+func _put(net, id: String, n: String, who: String) -> void:
+	Fight.set_cond(net.fight, id, n, true, -1)
+	net._src_put(Fight.entry(net.fight, id), n, who)
+
+func _charm(net) -> void:
+	var sword := weapon("Longsword", "1d8", "Slashing")
+	var me := hero("Fighter", 5, [sword], "2014")
+	var st: Array = await _strip(net, me)
+	var sh = st[0]
+	Play.set_condition(me, "Charmed", true)
+	_put(net, "eri", "Charmed", "g1")
+	var got := []
+	var aim := func(): got.append(await sh._aim_first("Longsword", 5))
+	aim.call()
+	await _frames(6)
+	ok("Charmed by the goblin, aimed at it: asked, not let through", got.is_empty() and _label_with("you're Charmed by Goblin") != null, [got, _labels(root).map(func(x): return x.text).slice(-10)])
+	tap(_up(_label("Anyway")))
+	await _frames(6)
+	ok("…Anyway: at it after all", got == [" → Goblin"], got)
+	me.maps[0].tokens[0].target = "g2"
+	aim.call()
+	await _frames(6)
+	ok("…another one: no question", got.size() == 2 and got[1] == " → Grik", got)
+	me.maps[0].tokens[0].target = "g1"
+	net._src_put(Fight.entry(net.fight, "eri"), "Charmed", "")
+	aim.call()
+	await _frames(6)
+	ok("…nor when nobody knows who charmed them", got.size() == 3 and got[2] == " → Goblin", got)
+	Play._state(me)["aura"] = {"no": ["Charmed"], "no_by": "Pal"}
+	_put(net, "eri", "Charmed", "g1")
+	aim.call()
+	await _frames(6)
+	ok("…nor in a paladin's Aura of Devotion", got.size() == 4 and got[3] == " → Goblin", got)
+	Play._state(me).erase("aura")
+	# An opportunity attack is aimed already: asked too.
+	net.fight.cur = "g2"
+	sh.rail_attack(Rules.compute(me).attacks.filter(func(a): return str(a.name) == "Longsword")[0], "", true)
+	await _frames(6)
+	ok("…an opportunity attack on it: asked", _label_with("you're Charmed by Goblin") != null, _labels(root).map(func(x): return x.text).slice(-10))
+	st[0].queue_free()
+	st[1].queue_free()
+	await _frames()
+	# A creature charmed by a player, on the DM's screen.
+	var g1 := _dm_table(net)
+	g1.target = "eri"
+	net.fight.cur = "g1"
+	net.ch.maps[0].tokens[2].erase("owner")  # (no device behind her here: she would leave the fight)
+	_put(net, "g1", "Charmed", "eri")
+	var mv = load("res://ui/map_view.gd").new().setup(net.ch, Themes.get_theme("obsidian"))
+	root.add_child(mv)
+	await _frames()
+	var DmCard = load("res://ui/dm_card.gd")
+	mv._sel = 0
+	mv._show_token_bar()
+	await _frames()
+	net.alert = {}
+	tap(_up(_label("Roll")))
+	await _frames()
+	var state: Dictionary = DmCard._state(mv, mv._tokens()[0])
+	ok("the DM's goblin, Charmed by Eri: its attack isn't rolled, and why", (state.get("lines", []) as Array).is_empty() and str(net.alert.get("text", "")).contains("Charmed by Eri"), [state.get("lines"), net.alert])
+	tap(_up(_label("Roll")))
+	await _frames()
+	ok("…the same tap again rolls it", not (state.get("lines", []) as Array).is_empty(), state.get("lines"))
+	var card = load("res://ui/opp_card.gd").new()
+	card.net = net
+	card.q = {"foe_id": "g1", "mover_id": "eri"}
+	card.t = mv.t
+	var rows := func() -> int: return card._rows(self).size()
+	var none: int = rows.call()
+	Fight.set_cond(net.fight, "g1", "Charmed", false)
+	ok("…and no opportunity attack on Eri while it's Charmed", none == 0 and rows.call() > 0, [none, rows.call()])
+	card.free()
+	# Frightened: the DM's own walk of it, and a push.
+	_put(net, "g1", "Frightened", "eri")
+	g1.c = 15
+	mv._drop(g1, Vector2i(13, 10))
+	ok("a goblin Frightened of Eri walks nearer: it says so, and goes", int(g1.c) == 13 and _label_with("Frightened of Eri: it can't willingly go closer") != null, g1)
+	net.fight.cur = "eri"
+	mv._note_node.free()
+	mv._drop(g1, Vector2i(12, 10))
+	ok("…pushed off its turn: nothing said", int(g1.c) == 12 and _label_with("can't willingly go closer") == null, g1)
+	mv.queue_free()
+	net.fight = {}
+	await _frames()
+
+func _fear(net) -> void:
+	var me := hero("Fighter", 5, [], "2024", {"speeds": {"walk": 30}})
+	var st: Array = await _strip(net, me)
+	_put(net, "eri", "Frightened", "g3")
+	me.maps[0].map = out.path_join("m.png")
+	net.shared_file = "m.png"
+	var toks: Array = me.maps[0].tokens
+	toks[1].c = 25
+	toks[2].c = 25
+	toks[3].c = 15
+	var mv = load("res://ui/map_view.gd").new().setup(me, Themes.get_theme("obsidian"))
+	root.add_child(mv)
+	await _frames()
+	mv._drop(toks[0], Vector2i(4, 5))
+	ok("walking away from the one feared: nothing said", _label_with("willingly go closer") == null, _labels(root).map(func(x): return x.text).slice(-5))
+	mv._drop(toks[0], Vector2i(6, 5))
+	ok("nearer: \"You're Frightened of Far one\"", int(toks[0].c) == 6 and _label_with("You're Frightened of Far one: you can't willingly go closer") != null, _labels(root).map(func(x): return x.text).slice(-5))
+	mv.queue_free()
+	await _frames()
+	var tm = load("res://ui/table_map.gd").new()
+	tm.t = Themes.get_theme("obsidian")
+	root.add_child(tm)
+	net.alert = {}
+	tm._move_to(net, toks[0], Vector2i(7, 5))
+	ok("…a phone held upright says it too", str(net.alert.get("text", "")).contains("Frightened of Far one"), net.alert)
+	tm.queue_free()
+	st[0].queue_free()
+	st[1].queue_free()
+	net.fight = {}
+	await _frames()
+
+# ---------- two effects of one condition on a player, each with its own rounds ----------
+
+func _two(net) -> void:
+	var me := hero("Fighter", 5, [], "2014")
+	var start := func():
+		table_of(net, me)
+		net.role = "host"
+		net.dm = "dmdev"
+		Play.set_condition(me, "Frightened", false)
+		net._cond_by = {}
+		net.fight.cur = "eri"
+	var hit := func(id: String, left: int): net.take_hit({"id": id, "from": "A fright", "from_id": "g1", "attack": "Fear " + id, "dmg": 0, "save_ab": "wis", "dc": 40, "save_d": 5, "save_only": true, "cond_fail": "Frightened", "cond_left": left})
+	var c := func() -> Dictionary: return Fight._cond_of(Fight.entry(net.fight, "eri"), "Frightened")
+	var turns := func(n: int) -> void:
+		for i in n:
+			net.fight.cur = "eri"
+			for x in Fight.next(net.fight).get("expired", []):
+				if str(x.dev) == net.my_id():
+					Play.set_condition(me, str(x.n), false)
+	start.call()
+	hit.call("a", 2)
+	hit.call("b", 5)
+	ok("Frightened for 2 rounds, then for 5: the longest is shown", int(c.call().get("left", 0)) == 5 and (c.call().get("more", []) as Array).size() == 1, c.call())
+	turns.call(2)
+	ok("…after 2 rounds still Frightened, 3 left", int(c.call().get("left", 0)) == 3 and not c.call().has("more") and Play.has_condition(me, "Frightened"), c.call())
+	net._fix_hp("b", -1, "")
+	ok("…the second one undone after the first ran out: free", not Play.has_condition(me, "Frightened"), [c.call(), net._cond_by])
+	start.call()
+	hit.call("a", 2)
+	hit.call("b", 5)
+	net._fix_hp("b", -1, "")
+	ok("the second undone at once: the first one's 2 rounds stay", int(c.call().get("left", 0)) == 2 and Play.has_condition(me, "Frightened"), [c.call(), net._cond_by])
+	start.call()
+	hit.call("a", 2)
+	hit.call("b", -1)
+	turns.call(2)
+	ok("a second one with no end of its own outlasts the first", c.call().get("left") == -1 and Play.has_condition(me, "Frightened"), c.call())
+	net.role = "guest"
+	Play.set_condition(me, "Frightened", false)
+	net.fight = {}

@@ -62,6 +62,26 @@ static func by(net, e: Dictionary, cond: String, hide := {}) -> Dictionary:
 		return {"id": "", "name": "", "spell": spell} if spell != "" else {}
 	return {"id": id, "name": "something" if hide.has(id) else short_name(str(who.get("name", "?"))), "spell": spell}
 
+# Who charmed or frightened it, {id, name}: {} when the app doesn't know, or a paladin's aura holds it off for now.
+static func from_whom(net, e: Dictionary, cond: String, hide := {}) -> Dictionary:
+	if e.is_empty() or Fight._cond_of(e, cond).is_empty() or (str(e.get("dev", "")) == net.my_id() and Play.aura_no(net.ch, cond) != ""):
+		return {}
+	var b := by(net, e, cond, hide)
+	return b if str(b.get("id", "")) != "" else {}
+
+# Frightened (both years): "can't willingly move closer" to the one feared. The words when its own walk from was
+# brought it nearer, "" else: said, not refused. unseen: whether this device mustn't name that token.
+static func fear_said(net, tk: Dictionary, was: Vector2i, me: bool, unseen: Callable) -> String:
+	var f := from_whom(net, net.my_entry() if me else Fight.entry(net.fight, str(tk.get("id", ""))), "Frightened")
+	var foe: Dictionary = net.table_token(str(f.get("id", "")))
+	if foe.is_empty():
+		return ""
+	var gap: Callable = load("res://ui/target_pick.gd").gap
+	if gap.call(tk, foe) >= gap.call(tk.merged({"c": was.x, "r": was.y}, true), foe):
+		return ""
+	return "%s Frightened of %s: %s can't willingly go closer." % ["You're" if me else str(tk.get("name", "It")) + " is",
+		"something you can't see" if me and unseen.is_valid() and unseen.call(str(f.id)) else str(f.name), "you" if me else "it"]
+
 # Whose grapple holds it: {by_id, gap: how far apart they may be, log: the history line of a player's grapple,
 # "" for one the DM or a failed save put on}, or {}. (Not a spell's: Bigby's hand holds, not its caster.)
 static func grip(net, e: Dictionary) -> Dictionary:

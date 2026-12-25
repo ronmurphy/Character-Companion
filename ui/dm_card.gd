@@ -21,6 +21,7 @@ const AttackMode := preload("res://core/attack_mode.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
 const InApp := preload("res://core/in_app.gd")
 const Fight := preload("res://core/fight.gd")
+const Reminders := preload("res://core/reminders.gd")
 const MapPrep := preload("res://core/map_prep.gd")
 const NpcPage := preload("res://ui/npc_page.gd")
 const Ammo := preload("res://core/ammo.gd")
@@ -654,7 +655,7 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 			state.lit["move"] = int(near.left)
 	var plain_roll: bool = away.is_empty() and ammo_n != 0  # out of reach or out of arrows: "Roll anyway"
 	btns.add_child(K.center_v(mv._chip(K.L("Roll" if plain_roll else "Roll anyway", t.fb, 13, t.bg.fill2 if plain_roll else t.accent), func():
-			if no_target(mv, tk, a):
+			if no_target(mv, tk, a) or charm_stop(mv, tk, a):
 				return
 			anyway.call()
 			var near: Dictionary = await _attack_near(mv, tk, a, state, int(lit.get("move", -1)))
@@ -669,7 +670,7 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 			state.typing = -1
 			mv._show_token_bar(), plain_roll)))
 	btns.add_child(K.center_v(mv._chip(K.L("I rolled", t.fb, 13, t.accent), func():
-			if no_target(mv, tk, a):
+			if no_target(mv, tk, a) or charm_stop(mv, tk, a):
 				return
 			anyway.call()
 			var near: Dictionary = await _attack_near(mv, tk, a, state, int(lit.get("move", -1)))
@@ -1101,7 +1102,7 @@ static func leg_use(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 	# Pounce's "makes one Rend attack": its Rend, rolled; "one Claw or Tail attack": the DM picks above.
 	var atts := Monsters.leg_attacks(st, a)
 	var att: Dictionary = a if (a.has("hit") or a.has("dmg")) else (atts[0] if atts.size() == 1 else {})
-	if not att.is_empty() and no_target(mv, tk, att):
+	if not att.is_empty() and (no_target(mv, tk, att) or charm_stop(mv, tk, att)):
 		return  # nobody picked: the reminder, and the legendary action isn't spent
 	if net != null and not e.is_empty():
 		var left := Monsters.leg_left(st, int(e.get("leg", 0)), tk.get("lair", false) == true)
@@ -1859,6 +1860,24 @@ static func no_target(mv, tk: Dictionary, a: Dictionary) -> bool:
 	if net == null or str(st.target) != "" or st.get("nobody", false) or targets_for(mv, live).is_empty():
 		return false
 	net.say("turn", NO_TARGET_TURN if turn_shown(mv, live) else NO_TARGET_CARD, 5.0)
+	return true
+
+# Charmed by its target (both years): no attack on them, nothing harmful aimed there. Said, not rolled; the
+# same tap again rolls it anyway (the DM's call). An area isn't aimed at anyone.
+static func charm_stop(mv, tk: Dictionary, a: Dictionary) -> bool:
+	if not mv.is_inside_tree() or not (a.has("hit") or str(a.get("desc", "")).contains("target")):
+		return false
+	var net = TableNet.running(mv.get_tree())
+	var i: int = mv._token_index(str(tk.get("id", "")))
+	var c: Dictionary = Reminders.from_whom(net, Fight.entry(net.fight, str(tk.get("id", ""))), "Charmed") if net != null and i >= 0 else {}
+	if c.is_empty() or str(mv._tokens()[i].get("target", "")) != str(c.id):
+		return false
+	var state := _state(mv, mv._tokens()[i])
+	var now := "%s|%s" % [c.id, net.fight.get("round", 0)]
+	if str(state.get("charm_ok", "")) == now:
+		return false
+	state["charm_ok"] = now
+	net.say("turn", "%s is Charmed by %s: it can't attack them. Tap again to roll it anyway." % [str(tk.get("name", "It")), str(c.name)], 5.0)
 	return true
 
 static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}) -> Array:

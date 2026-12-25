@@ -16,6 +16,8 @@ const K := preload("res://ui/kit.gd")
 const Themes := preload("res://ui/themes.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const Monsters := preload("res://core/monsters.gd")
+const Fight := preload("res://core/fight.gd")
+const Reminders := preload("res://core/reminders.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 
 var t: Dictionary
@@ -73,6 +75,8 @@ func _rows(tree: SceneTree) -> Array:
 			return out  # its reaction went on someone already
 		if load("res://core/play.gd").cant_act_of(DmCard._fight_conds(net, str(tk.get("id", "")))) != "":
 			return out  # Stunned, Paralyzed, Unconscious…: no reactions
+		if str(Reminders.from_whom(net, Fight.entry(net.fight, str(tk.get("id", ""))), "Charmed").get("id", "")) == str(q.get("mover_id", "-")):
+			return out  # Charmed by the one leaving: it can't attack them
 		var st := Monsters.of(tk)
 		for a in st.get("actions", []):
 			if not str(a.get("desc", "")).begins_with("Melee") or not (a.has("hit") or a.has("dmg")):

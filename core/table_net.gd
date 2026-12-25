@@ -2726,10 +2726,15 @@ func take_hit(h: Dictionary) -> void:
 			cfs = [cfs[0]]  # Hypnotic Pattern: Incapacitated only while Charmed by it
 		for cf in cfs:
 			var by_sp := str(h.get("attack", "")).substr(0, 60) if h.get("conc", false) == true and not (h.get("cond_stays") is Array and cf in h.cond_stays) else ""
-			if not made and Play.has_condition(ch, cf) and (h.get("conc", false) == true or int(h.get("cond_left", -1)) <= 0):
-				_cond_more(cf, str(h.get("id", "")), by_sp, str(h.get("from_dev", "")), true)
-				Play.hold_also(ch, cf, by_sp, str(h.get("from_dev", "")))
+			var timed: bool = int(h.get("cond_left", -1)) > 0 and h.get("conc", false) != true
+			if not made and Play.has_condition(ch, cf):
+				_cond_more(cf, str(h.get("id", "")), by_sp, str(h.get("from_dev", "")), true, timed)
+				if not timed:
+					Play.hold_also(ch, cf, by_sp, str(h.get("from_dev", "")))
 				h["cond_also"] = (str(h.cond_also) + ", " if h.has("cond_also") else "") + cf
+				# Its own rounds beside the first one's (core/fight.gd hold_two), as on a creature.
+				if h.get("conc", false) != true and in_fight() and not Fight._cond_of(my_entry(), cf).is_empty():
+					fight_op({"op": "cond", "id": str(my_entry().id), "n": cf, "on": true, "left": clampi(int(h.cond_left), 1, 100) if timed else -1, "wake": h.get("cond_wake", false) == true, "uid": str(h.get("id", "")), "who": str(h.get("from_id", ""))})
 			if made or Play.has_condition(ch, cf):
 				continue
 			var imm: String = Play.immune_to(ch, cf)
@@ -2738,7 +2743,7 @@ func take_hit(h: Dictionary) -> void:
 			else:
 				var raged: bool = Eff.is_on(ch, "Rage")
 				Play.set_condition(ch, cf, true)  # the fight hears of it as any condition does (_fight_tick)
-				_cond_more(cf, str(h.get("id", "")), by_sp, str(h.get("from_dev", "")), false)
+				_cond_more(cf, str(h.get("id", "")), by_sp, str(h.get("from_dev", "")), false, timed)
 				var who := str(h.get("from_id", ""))
 				if who == "":
 					who = Reminders.id_of_dev(self, str(h.get("from_dev", "")))
@@ -2751,7 +2756,7 @@ func take_hit(h: Dictionary) -> void:
 					Play.hold_cond(ch, cf, str(h.get("attack", "")).substr(0, 60), str(h.get("from_dev", "")))
 				var naps: bool = h.get("cond_wake", false) == true  # 2024 Sleep: damage ends it (wake_me)
 				if (int(h.get("cond_left", -1)) > 0 or naps) and in_fight() and not my_entry().is_empty():
-					fight_op({"op": "cond", "id": str(my_entry().id), "n": cf, "on": true, "left": clampi(int(h.cond_left), 1, 100) if int(h.get("cond_left", -1)) > 0 else -1, "wake": naps})
+					fight_op({"op": "cond", "id": str(my_entry().id), "n": cf, "on": true, "left": clampi(int(h.cond_left), 1, 100) if int(h.get("cond_left", -1)) > 0 else -1, "wake": naps, "uid": str(h.get("id", ""))})
 				h["save_said"] = str(h.save_said) + " (now %s%s)" % [cf.to_lower(), "; your Rage ends" if raged and not Eff.is_on(ch, "Rage") else ""]
 		# Evasion on a DEX save for half (core/play.gd evasion): none on a success, half on a fail.
 		var ev: String = Play.evasion(ch, sab, h.get("half", true) == true)
@@ -2859,21 +2864,24 @@ func take_hit(h: Dictionary) -> void:
 # them all. had: they were in it already (from before the app knew: one with no hit's id).
 var _cond_by := {}
 
-func _cond_more(n: String, hid: String, spell: String, from: String, had: bool) -> void:
+func _cond_more(n: String, hid: String, spell: String, from: String, had: bool, timed := false) -> void:
 	var Play = load("res://core/play.gd")
 	var l: Array = _cond_by.get(n, []) if had else []
 	if had and l.is_empty():
 		l = Play.holds(ch, n).map(func(x): return {"id": "", "spell": str(x.get("spell", "")), "from": str(x.get("from", ""))})
-	_cond_by[n] = l.filter(func(x): return x.id != hid) + [{"id": hid, "spell": spell, "from": from}]
+	_cond_by[n] = l.filter(func(x): return x.id != hid) + [{"id": hid, "spell": spell, "from": from}.merged({"timed": true} if timed else {})]
 
 # That hit is undone: true when something else still has them in it (held by what's left).
 func _cond_less(n: String, hid: String) -> bool:
 	var Play = load("res://core/play.gd")
-	var l: Array = (_cond_by.get(n, []) as Array).filter(func(x): return x.id != hid)
+	var on_now: Array = Fight.holds_of(my_any_entry(), n).map(func(x): return str(x.get("uid", "")))
+	var l: Array = (_cond_by.get(n, []) as Array).filter(func(x): return x.id != hid and (x.get("timed", false) != true or x.id in on_now))  # (its rounds are over)
 	_cond_by[n] = l
 	if l.is_empty():
 		return false
 	Play.holds_put(ch, n, l)
+	if hid in on_now and on_now.size() > 1:
+		fight_op({"op": "cond", "id": str(my_any_entry().id), "n": n, "on": false, "uid": hid})  # only its rounds go
 	return true
 
 # A spell ended: it holds nothing any more.

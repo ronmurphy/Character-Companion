@@ -3356,6 +3356,9 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 	_changed()
 	_canvas.queue_redraw()
 	if Vector2i(int(tk.c), int(tk.r)) == to:
+		var fear: String = Reminders.fear_said(netm, tk, was, tk.get("me", false) == true, fog_hides_id) if netm != null and (tk.get("me", false) or is_turn_of(tk)) else ""
+		if fear != "":
+			map_note(fear, Callable(), 5.0)
 		_opp_hush(tk)
 		if not opp.is_empty():
 			_opp_send(tk, opp)

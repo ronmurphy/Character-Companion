@@ -48,6 +48,7 @@ const ItemLook := preload("res://core/item_look.gd")
 const InApp := preload("res://core/in_app.gd")
 const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
+const Reminders := preload("res://core/reminders.gd")
 const HoldTurn := preload("res://ui/hold_turn.gd")
 const Cover := preload("res://core/cover.gd")
 const Ammo := preload("res://core/ammo.gd")
@@ -2870,6 +2871,8 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	var aimed := opp or free == "Cleave"  # at the one aimed at now, no question
 	var tg0: Dictionary = _table().my_target() if aimed and is_inside_tree() else {}
 	var at: String = (" → " + str(tg0.get("name", ""))) if aimed else await _aim_first(str(a.name), TargetPick.attack_reach(a), TargetPick.attack_reach_max(a))
+	if aimed:
+		at = await _charm_stop(str(a.name), at, str(tg0.get("id", "")))
 	if at == "-":
 		return
 	a = await _typed(a)
@@ -7372,6 +7375,8 @@ func _aim_more(what: String, reach_ft: int, most: int, text: String, leap := fal
 			return {"cancel": true}
 		if str(r.get("id", "")) == "":
 			break  # That's all, or no picker
+		if await _charm_stop(what, "", str(r.id)) == "-":
+			continue
 		picked.append({"id": str(r.id), "name": str(r.get("name", ""))})
 	return {"to": picked.slice(1)}
 
@@ -8126,7 +8131,7 @@ func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> Str
 	var up := TargetPick.threat_near(get_tree(), str(tg.get("id", ""))) if not tg.is_empty() else {}
 	if not tg.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0) and TargetPick.can_reach(get_tree(), str(tg.get("id", "")), max_ft if max_ft > 0 else reach_ft) and up.is_empty() \
 			and not (many and TargetPick.beside_count(get_tree()) > 1):
-		return " → " + str(tg.get("name", ""))
+		return await _charm_stop(what, " → " + str(tg.get("name", "")), str(tg.get("id", "")))
 	# Nobody targeted (or they're down) and the map showing: the map asks first, "Tap your target for
 	# Divine Smite" with From a list, as the turn strip's Attack › does (the user's test, 2026-12-21:
 	# Bonus › Divine Smite › Cast opened the list). Someone out of reach tapped: the list, with its
@@ -8140,7 +8145,7 @@ func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> Str
 			if r0.has("cancel"):
 				return "-"
 			if str(r0.get("id", "")) != "" and TargetPick.can_reach(get_tree(), str(r0.id), max_ft if max_ft > 0 else reach_ft):
-				return " → " + str(r0.name)
+				return await _charm_stop(what, " → " + str(r0.name), str(r0.id))
 	var why := ("%s is right beside you." % str(up.get("name", "An enemy"))) if not up.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0) else ""
 	var r: Dictionary = await TargetPick.ask(get_tree(), t, what, reach_ft, max_ft, why)
 	if not up.is_empty() and not r.has("cancel"):
@@ -8150,7 +8155,18 @@ func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> Str
 		return "-"
 	if r.has("cancel"):
 		return "-"
-	return (" → " + str(r.name)) if str(r.get("name", "")) != "" else ""
+	return await _charm_stop(what, (" → " + str(r.name)) if str(r.get("name", "")) != "" else "", str(r.get("id", "")))
+
+# Charmed (both years): no attack on the charmer, and nothing harmful aimed at them. "-" unless "Anyway" (the DM
+# may have ended it); asked only when the app knows who it was.
+func _charm_stop(what: String, at: String, id: String) -> String:
+	var net = _table()
+	var c: Dictionary = Reminders.from_whom(net, net.my_entry(), "Charmed") if net != null and id != "" else {}
+	if str(c.get("id", "-")) != id:
+		return at
+	var go := await _ask_type(what, ["anyway"], "", {"anyway": "Anyway"}, "you're Charmed by %s" % str(c.name),
+		"You can't attack %s, or aim anything harmful there, while it lasts. Close this and pick another target." % str(c.name))
+	return at if go == "anyway" else "-"
 
 # Move first (your target out of reach, ui/target_pick.gd): beside a map (a tablet, a phone on its
 # side, a wide window) the map comes up to drag your token on; a phone held upright opens the
