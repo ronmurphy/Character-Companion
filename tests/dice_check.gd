@@ -47,10 +47,12 @@ func _initialize() -> void:
 		if int(Play.roll("3d10").total) == 30:
 			tens += 1
 	ok("3d10 = 30 about 1 in 1000 (%d in 200,000; ~200)" % tens, tens > 140 and tens < 260, tens)
-	# Each start is seeded fresh: two new generators don't roll the same.
+	# Each start is seeded fresh: two new generators don't roll the same. A millisecond apart: Godot seeds
+	# from the clock's microseconds, so two in the same one are alike (it failed the suite once, 2026-12-25).
 	var a := RandomNumberGenerator.new()
 	var b := RandomNumberGenerator.new()
 	a.randomize()
+	OS.delay_msec(1)
 	b.randomize()
 	var seq_a := []
 	var seq_b := []
