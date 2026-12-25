@@ -110,7 +110,7 @@ static func _keep_lock(x: Dictionary, w: Dictionary) -> void:
 # Which side of a door (or any wall) a point is on, in squares: 1 or -1 (0: on its line).
 static func side_of(w: Dictionary, p: Vector2) -> int:
 	var a := a_of(w)
-	var cr := (b_of(w) - a).cross(p - a)
+	var cr := (b_of(w) - a).cross(p + HAIR - a)
 	return 0 if absf(cr) < 0.0001 else (1 if cr > 0 else -1)
 
 # Whether a creature in rect r (squares) stands beside a door: its middle near the door's line,
@@ -157,8 +157,8 @@ static func _splits(walls: Array, at: Vector2i, n: int, edges := false) -> bool:
 # Whether the line between two points (in squares) crosses a wall, a window or a shut door (edges:
 # an open door too).
 static func line_blocked(walls: Array, p: Vector2, q: Vector2, edges := false) -> bool:
-	var lo := Vector2(minf(p.x, q.x), minf(p.y, q.y)) - Vector2.ONE * 0.001
-	var hi := Vector2(maxf(p.x, q.x), maxf(p.y, q.y)) + Vector2.ONE * 0.001
+	var lo := Vector2(minf(p.x, q.x), minf(p.y, q.y)) - Vector2.ONE * 0.005
+	var hi := Vector2(maxf(p.x, q.x), maxf(p.y, q.y)) + Vector2.ONE * 0.005
 	for w in walls:
 		if not (w is Dictionary):
 			continue
@@ -172,24 +172,28 @@ static func line_blocked(walls: Array, p: Vector2, q: Vector2, edges := false) -
 	return false
 
 # A point lying right on a wall's line counts as on one side of it, always the same one (left of an upright wall,
-# below a level one), however the wall was drawn. Walls through the middle of the squares have every middle beside
-# them on their line: a step onto it, then one off the other side, crossed neither time, so everybody walked
-# through and shot into both rooms from there (the user, 2026-12-25: "flat out ignore walls").
-static func _cross(p: Vector2, q: Vector2, a: Vector2, b: Vector2) -> bool:
-	var d1 := (q - p).cross(a - p)
-	var d2 := (q - p).cross(b - p)
-	var e := 0.0001
-	if (d1 > e and d2 < -e) or (d1 < -e and d2 > e):
-		var n := b - a
-		if n.x < -e or (absf(n.x) <= e and n.y < 0.0):
-			n = -n
-		if (n.cross(p - a) >= -e) != (n.cross(q - a) >= -e):
-			return true
-	# Touching: an end of the wall on the step (a corner it can't slip past).
-	return (absf(d1) <= e and _on(p, q, a)) or (absf(d2) <= e and _on(p, q, b))
+# below a level one): everything is worked out from a hair that way. Walls through the middle of the squares have
+# every middle beside them on their line: a step onto it, then one off the other side, crossed neither time, so
+# everybody walked through and shot into both rooms from there (the user, 2026-12-25: "flat out ignore walls").
+const HAIR := Vector2(-0.003, 0.002)
 
-static func _on(p: Vector2, q: Vector2, x: Vector2) -> bool:
-	return x.x >= minf(p.x, q.x) - 0.0001 and x.x <= maxf(p.x, q.x) + 0.0001 and x.y >= minf(p.y, q.y) - 0.0001 and x.y <= maxf(p.y, q.y) + 0.0001
+static func _cross(p0: Vector2, q0: Vector2, a: Vector2, b: Vector2) -> bool:
+	var p := p0 + HAIR
+	var v := q0 - p0
+	var d1 := v.cross(a - p)
+	var d2 := v.cross(b - p)
+	if (d1 >= 0.0) != (d2 >= 0.0):
+		var n := b - a
+		if (n.cross(p - a) >= 0.0) != (n.cross(p + v - a) >= 0.0):
+			return true
+	# Touching: an end of the wall on the step (a corner it can't slip past). Not one where the step starts or ends:
+	# a door's frame, or a room's corner, in the middle of a square would shut that square.
+	var near := 0.004 * 0.004 * v.length_squared()
+	return (d1 * d1 <= near and _on(p, v, a)) or (d2 * d2 <= near and _on(p, v, b))
+
+static func _on(p: Vector2, v: Vector2, x: Vector2) -> bool:
+	var along := v.dot(x - p)
+	return along > 0.0 and along < v.length_squared() and p.distance_squared_to(x) > 0.0004 and (p + v).distance_squared_to(x) > 0.0004
 
 # Squares reachable from `from` in up to `steps` steps (any of 8 ways) without crossing a wall:
 # {Vector2i: steps}. cols, rows: the grid (0: no edge).
@@ -327,27 +331,39 @@ static func _own(ends: PackedVector2Array, r: Rect2i) -> PackedVector2Array:
 # Whether a spell can start at a point (a corner of the grid) from a's space: a clear line to it, "a clear path to the
 # target" in both years. A point on a wall is on the near side of it. windows: as sees.
 static func sees_point(walls: Array, a: Rect2i, at: Vector2, windows := false) -> bool:
-	var ends := look_ends(walls, windows)
-	var to := near_point(a, at)
+	return sees_spot(look_ends(walls, windows), a, at)
+
+static func sees_spot(ends: PackedVector2Array, a: Rect2i, at: Vector2) -> bool:
+	var to := _off(ends, Vector2(a.position) + Vector2(a.size) / 2.0, at)
 	for p in _own(ends, a):
 		if not _cut(ends, p, to):
 			return true
 	return false
 
-# A point, a little to the side of the one in a (core/area.gd walled has the same).
-static func near_point(a: Rect2i, at: Vector2) -> Vector2:
-	return at + (Vector2(a.position) + Vector2(a.size) / 2.0 - at).limit_length(0.1)
+# A point lying on a wall, a little off it, to the side of mid (the caster's middle). Any other: as it is.
+static func _off(ends: PackedVector2Array, mid: Vector2, at: Vector2) -> Vector2:
+	mid += HAIR
+	var out := at
+	for i in range(0, ends.size(), 2):
+		if Geometry2D.get_closest_point_to_segment(out, ends[i], ends[i + 1]).distance_to(out) < 0.05:
+			var n := (ends[i + 1] - ends[i]).orthogonal().normalized()
+			out += n * (0.1 if n.dot(mid - ends[i]) >= 0.0 else -0.1)
+	return out
 
 # Where a spell aimed at `at` from a's space starts: there, or "on the near side of that obstruction" (both years)
 # when a wall stops every line to it.
 static func near_side(walls: Array, a: Rect2i, at: Vector2, windows := false) -> Vector2:
-	if walls.is_empty() or sees_point(walls, a, at, windows):
+	if walls.is_empty():
 		return at
 	var ends := look_ends(walls, windows)
 	var mid := Vector2(a.position) + Vector2(a.size) / 2.0
+	if sees_spot(ends, a, at):
+		return _off(ends, mid, at)
 	var best := at
 	for i in range(0, ends.size(), 2):
-		var x = Geometry2D.segment_intersects_segment(mid, at, ends[i], ends[i + 1])
+		if not _cross(mid, at, ends[i], ends[i + 1]):
+			continue  # (one she stands on the line of is behind her)
+		var x = Geometry2D.segment_intersects_segment(mid + HAIR, at + HAIR, ends[i], ends[i + 1])
 		if x is Vector2 and (x as Vector2).distance_to(mid) < best.distance_to(mid):
 			best = x
 	return best + (mid - best).limit_length(0.1)
@@ -1968,6 +1984,7 @@ static func sight_poly(walls: Array, at: Vector2, radius: float, n := 128) -> Pa
 	var out := PackedVector2Array()
 	if radius <= 0.0 or not at.is_finite():
 		return out
+	at += HAIR  # from the middle of a square on a wall's line: into its own room only
 	var segs := []
 	var angles := PackedFloat32Array()
 	for k in n:

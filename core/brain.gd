@@ -360,6 +360,7 @@ static func burst(me: Rect2i, foes: Array, friends: Array, feet: int, range_ft: 
 					continue
 				if not Walls.sees_point(walls, me, at, true):  # (the point itself, not the square beside it: half of that can be in the next room)
 					continue
+				at = Walls.near_side(walls, me, at, true)  # (one on a wall: a little to her side of it)
 				var a := Area.walled({"shape": "sphere", "size": feet, "at": at}, walls, sq_ft, Vector2(me.position) + Vector2(me.size) / 2.0, false, round)
 				n = foes.filter(func(x): return in_it.call(at, x.at, a)).size()
 				if n < least or n <= int(best.get("foes", 0)):

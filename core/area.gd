@@ -199,22 +199,66 @@ static func walled(a: Dictionary, walls: Array, sq_feet: int, mid = null, from_s
 		eye = Vector2(clampf(to.x, box.position.x, box.end.x), clampf(to.y, box.position.y, box.end.y))
 		if not from_self:
 			to = box.get_center()
-	eye += (to - eye).limit_length(0.1)
+		eye += (to - eye).limit_length(0.1)
+	if from_self and mid is Vector2:
+		box = box.expand(mid)
 	box = box.expand(eye).grow(0.01)
 	var near := walls.filter(func(w): return w is Dictionary and Walls.stops_light(w) and box.intersects(Rect2(Walls.a_of(w), Vector2.ZERO).expand(Walls.b_of(w)).grow(0.01)))
 	if known.is_valid():
 		near = known.call(near)
 	if near.is_empty():
 		return a
-	return a.merged({"walls": near, "eye": eye, "round": Walls.reach(near, Vector2i(eye.floor()), ceili(reach)) if round else {}})
+	if str(a.shape) != "cube" and mid is Vector2:
+		eye = Walls._off(Walls.look_ends(near, true), mid, eye)
+	if from_self and mid is Vector2:
+		if Walls.line_blocked(near, mid, eye):
+			eye = mid  # a wall between the caster and the edge of their space: it doesn't start past it
+	return a.merged({"walls": near, "eye": eye, "round": _spread(near, eye, ceili(reach)) if round else {}})
 
-# A sphere aimed from the caster's space r at a point past a wall: it goes off on the near side of it (both years).
-# a as it is when there's a clear line. known: as walled, for what a player is shown.
+# The squares it gets to round corners, from the nearest one whose middle has a clear line to where it starts: the
+# square under that point can have its middle in the next room.
+static func _spread(near: Array, eye: Vector2, steps: int) -> Dictionary:
+	var c := Vector2i(eye.floor())
+	var from := c
+	var least := INF
+	for y in range(-1, 2):
+		for x in range(-1, 2):
+			var m := Vector2(c + Vector2i(x, y)) + Vector2.ONE * 0.5
+			if m.distance_to(eye) < least and not Walls.line_blocked(near, eye, m):
+				least = m.distance_to(eye)
+				from = c + Vector2i(x, y)
+	return Walls.reach(near, from, steps) if least < INF else {}
+
+# A sphere or a cube aimed from the caster's space r at a place past a wall: it starts on the near side of it (both
+# years; short: true). On the wall itself: a little to the caster's side. known: as walled, for what a player is shown.
 static func placed(a: Dictionary, walls: Array, r: Rect2i, known := Callable()) -> Dictionary:
-	if str(a.get("shape", "")) != "sphere" or walls.is_empty():
+	if walls.is_empty() or not str(a.get("shape", "")) in ["sphere", "cube"]:
 		return a
-	var at := Walls.near_side(known.call(walls) if known.is_valid() else walls, r, a.at, true)
-	return a if at == a.at else a.merged({"at": at, "short": true}, true)
+	# Only the walls between the two: this runs at every move of the finger, and a dungeon has hundreds.
+	var span := (Rect2(a.box) if str(a.shape) == "cube" else Rect2(a.at, Vector2.ZERO)).merge(Rect2(r)).grow(0.2)
+	var ws := walls.filter(func(w): return w is Dictionary and span.intersects(Rect2(Walls.a_of(w), Vector2.ZERO).expand(Walls.b_of(w)).grow(0.01)))
+	if known.is_valid():
+		ws = known.call(ws)
+	if str(a.shape) == "cube":
+		return _cube_placed(a, ws, r)
+	var at := Walls.near_side(ws, r, a.at, true)
+	if at == a.at:
+		return a
+	return a.merged({"at": at}, true) if at.distance_to(a.at) < 0.3 else a.merged({"at": at, "short": true}, true)
+
+# A cube, a square at a time nearer until the side it starts from is in a clear line.
+static func _cube_placed(a: Dictionary, walls: Array, r: Rect2i) -> Dictionary:
+	var box: Rect2 = a.box
+	var mid := Vector2(r.position) + Vector2(r.size) / 2.0
+	var way := mid - box.get_center()
+	var n := maxi(1, ceili(maxf(absf(way.x), absf(way.y))))
+	var ends := Walls.look_ends(walls, true)
+	for k in n + 1:
+		var b := Rect2(box.position + (way * k / n).round(), box.size)
+		var face := mid.clamp(b.position, b.end)
+		if Walls.sees_spot(ends, r, face + (b.get_center() - face).limit_length(0.1)):
+			return a if k == 0 else a.merged({"box": b, "short": true}, true)
+	return a
 
 # Whether an area gets to a square past the walls: a line from its origin to the square's middle or a corner, as
 # Walls.sees has them (someone just round a corner is in it, with cover).

@@ -3,7 +3,7 @@
 # With tests/magic_items_check.gd's helpers. Through tests/all.sh (item_powers): its own settings. -- OUT_DIR
 extends "res://tests/magic_items_check.gd"
 
-const POWER_CHECKS := 134
+const POWER_CHECKS := 136
 
 const SaveEdge := preload("res://core/save_edge.gd")
 
@@ -113,7 +113,9 @@ func _powers(y: String) -> void:
 	r = await use(sh, me, "Flaming Fissure" if old else "Pure Rebuke")
 	ok(y + " Talisman of Pure Good: a DC 20 Dexterity save, or destroyed", r.size() == 1 and r[0].save_ab == "dex" and int(r[0].dc) == 20 and str(r[0].fail).contains("destroyed"), r)
 	ok("…a fiend's save", SaveEdge.kind("Pure Rebuke", y).get("dis", []) == ([] if old else ["fiend", "undead"]))
-	ok("Rod of Rulership: once a dawn", (await use(sh, me, "Command Obedience")).all(func(x): return x.cond == ["Charmed"]) and int(opt(me, "Command Obedience").left) == 0, opt(me, "Command Obedience"))
+	r = await use(sh, me, "Command Obedience", 0)  # (no charges: as ui/sheet.gd asks for it)
+	ok("Rod of Rulership: each a DC 15 Wisdom save, or Charmed", r.size() > 0 and r.all(func(x): return x.save_ab == "wis" and int(x.dc) == 15 and x.cond == ["Charmed"]), r)
+	ok("…once a dawn", int(me.state.itemDawn.get(str(opt(me, "Command Obedience").key), 0)) == 1 and (await use(sh, me, "Command Obedience", 0)).is_empty(), me.state.get("itemDawn"))
 	sh.queue_free()
 	me = hero("Wizard", 5, [], y)
 	add(me, "Wand of Fear")

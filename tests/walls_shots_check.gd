@@ -45,14 +45,19 @@ func _initialize() -> void:
 	_corner()
 	_near()
 	_cut_square()
+	_ways()
+	_rooms_see()
+	_every_side()
+	_blast_cover()
+	_from_her()
+	_light()
+	_cubes()
 	print("%d failed" % fails)
 	quit(1 if fails else 0)
 
-# Which room a square is in, by its middle: 0 outside, 1 left, 2 right (on a wall: -1).
+# Which room a square is in, by its middle: 0 outside, 1 left, 2 right. One on a wall's line: left of it, or below it.
 func _room(p: Vector2i, o: float) -> int:
-	var m := Vector2(p) + Vector2.ONE * 0.5 - Vector2.ONE * o
-	if m.y in [5.0, 11.0] or m.x in [5.0, 10.0, 15.0]:
-		return -1
+	var m := Vector2(p) + Vector2.ONE * 0.5 - Vector2.ONE * o + Vector2(-0.01, 0.01)
 	if m.y < 5 or m.y > 11 or m.x < 5 or m.x > 15:
 		return 0
 	return 1 if m.x < 10 else 2
@@ -63,10 +68,9 @@ func _shut(o: float, back: bool) -> void:
 	var walked := 0
 	for from in [Vector2i(2, 8), Vector2i(8, 8), Vector2i(13, 8), Vector2i(8, 14), Vector2i(18, 8)]:
 		var got := Walls.reach(ws, from, 60, 20, 18)
-		walked += got.keys().filter(func(p): return _room(p, o) >= 0 and _room(p, o) != _room(from, o)).size()
+		walked += got.keys().filter(func(p): return _room(p, o) != _room(from, o)).size()
 	eq(nm + "nobody walks from one to another", walked, 0)
 	var seen := 0
-	var cut := 0
 	var points := 0
 	for y in range(3, 14):
 		for x in range(3, 18):
@@ -75,22 +79,25 @@ func _shut(o: float, back: bool) -> void:
 			for q in [Vector2i(2, 8), Vector2i(8, 8), Vector2i(13, 8), Vector2i(8, 14), Vector2i(18, 8)]:
 				if Walls.sees(ws, here, one(q.x, q.y), true):
 					mine[_room(q, o)] = true
-			if _room(Vector2i(x, y), o) >= 0:
-				seen += mine.keys().filter(func(k): return k != _room(Vector2i(x, y), o)).size()
-			elif mine.size() > 1:
-				cut += 1  # standing on a wall's line, it shoots into two of them
+			seen += mine.keys().filter(func(k): return k != _room(Vector2i(x, y), o)).size()
 			var pm := Vector2(x, y) - Vector2.ONE * o
 			if pm.x > 5 and pm.x < 10 and pm.y > 5 and pm.y < 11:
 				for q in [Vector2i(2, 8), Vector2i(13, 8), Vector2i(8, 14), Vector2i(3, 13), Vector2i(18, 8)]:
 					points += 1 if Walls.sees_point(ws, one(q.x, q.y), Vector2(x, y), true) else 0
 	eq(nm + "no shot into another", seen, 0)
-	eq(nm + "nor from a square the wall cuts into both", cut, 0)
 	eq(nm + "no Fireball's point in another", points, 0)
 	var foes := [{"at": one(7, 7)}, {"at": one(8, 7)}, {"at": one(8, 8)}]
 	for round_ in [false, true]:
 		eq(nm + "the brain has no place for a Fireball in a shut room (%s)" % ("2014" if round_ else "2024"),
 			[Vector2i(2, 13), Vector2i(8, 14), Vector2i(13, 8)].filter(func(q): return not Brain.burst(one(q.x, q.y), foes, [], 20, 150, 5, 1, ws, round_).is_empty()), [])
 	eq(nm + "in the room itself it has", int(Brain.burst(one(6, 10), foes, [], 5, 150, 5, 1, ws, true).get("foes", 0)) > 0, true)
+
+# Worked out apart from core/walls.gd: a straight line from her space to the point crosses no shut wall.
+func clear(ws: Array, a: Rect2i, at: Vector2) -> bool:
+	for v in [Vector2(0.5, 0.5), Vector2(0.1, 0.1), Vector2(0.9, 0.1), Vector2(0.1, 0.9), Vector2(0.9, 0.9)]:
+		if not ws.any(func(w): return Walls.shut(w) and Geometry2D.segment_intersects_segment(Vector2(a.position) + v, at, Walls.a_of(w), Walls.b_of(w)) != null):
+			return true
+	return false
 
 func _doors() -> void:
 	var ws := rooms(0.5, false, true)
@@ -102,7 +109,7 @@ func _doors() -> void:
 	var got := Brain.burst(one(2, 13), foes, [], 20, 150, 5, 1, ws, false)
 	eq("…so 2024's fire can't get to them", got, {})
 	got = Brain.burst(one(2, 13), foes, [], 20, 150, 5, 1, ws, true)
-	eq("2014's goes round corners, but from a point she has a line to", got.is_empty() or Walls.sees_point(ws, one(2, 13), got.at, true), true)
+	eq("2014's goes round corners, but from a point she has a line to", got.is_empty() or clear(ws, one(2, 13), got.at), true)
 	eq("an arrow from there gets to none of them", foes.any(func(f): return Walls.sees(ws, one(2, 13), f.at, true)), false)
 	ws = rooms(0.5, true, false)
 	eq("the door between them open: a shot through it", Walls.sees(ws, one(8, 8), one(13, 8), true), true)
@@ -138,3 +145,117 @@ func _cut_square() -> void:
 	eq("…nor the corner of a room they stand in", int(Cover.between({"walls": ws + [wall(0, 8.4, 20, 8.4)]}, [], {"id": "a", "c": 14, "r": 12}, {"id": "b", "c": 10, "r": 8}).n), 0)
 	eq("…they're seen from their side only", [Walls.sees(ws, one(14, 8), one(10, 8), true), Walls.sees(ws, one(6, 8), one(10, 8), true)], [true, false])
 	eq("…a Large one too", [Walls.sees(ws, Rect2i(13, 8, 2, 2), one(10, 8), true), Walls.sees(ws, Rect2i(6, 8, 2, 2), one(10, 8), true)], [true, false])
+
+func box(o: float, n := 6.0) -> Array:  # one closed room, from 2 + o to 2 + o + n
+	var a := 2.0 + o
+	var b := a + n
+	return Walls.clean([wall(a, a, b, a), wall(b, a, b, b), wall(b, b, a, b), wall(a, b, a, a)])
+
+# Doors and passages whose frames and corners are in the middle of a square (the review, 2026-12-25).
+func _ways() -> void:
+	var door := Walls.clean([wall(0, 6.5, 4.5, 6.5), wall(4.5, 6.5, 5.5, 6.5, "door", true), wall(5.5, 6.5, 12, 6.5)])
+	eq("a 5-ft door framed in the squares' middles: in and out", [Walls.walk_steps(door, Vector2i(5, 3), Vector2i(5, 9), 12, 12) > 0, Walls.walk_steps(door, Vector2i(5, 9), Vector2i(5, 3), 12, 12) > 0], [true, true])
+	door[1]["open"] = false
+	eq("…shut, nobody", Walls.walk_steps(door, Vector2i(5, 3), Vector2i(5, 9), 12, 12), -1)
+	var wide := Walls.clean([wall(0, 6.5, 4.5, 6.5), wall(4.5, 6.5, 6.5, 6.5, "door", true), wall(6.5, 6.5, 12, 6.5)])
+	eq("a Large one through a 10-ft door", [Walls.walk_steps(wide, Vector2i(5, 2), Vector2i(5, 9), 12, 12, 2) > 0, Walls.walk_steps(wide, Vector2i(5, 9), Vector2i(5, 2), 12, 12, 2) > 0], [true, true])
+	# A passage a square wide with a bend, all four ways round.
+	for sx in [1.0, -1.0]:
+		for sy in [1.0, -1.0]:
+			var at := func(x: float, y: float) -> Array: return [10.5 + sx * x, 10.5 + sy * y]
+			var bend := []
+			for l in [[[0, -5], [0, 1], [6, 1]], [[1, -5], [1, 0], [6, 0]]]:
+				for i in 2:
+					bend.append({"k": "wall", "a": at.call(l[i][0], l[i][1]), "b": at.call(l[i + 1][0], l[i + 1][1])})
+			var a := Vector2i((Vector2(10.5 + sx * 0.5, 10.5 - sy * 4.0) + Vector2(0.01, -0.01)).floor())
+			var b := Vector2i((Vector2(10.5 + sx * 5.0, 10.5 + sy * 0.5) + Vector2(0.01, -0.01)).floor())
+			var st := Walls.walk_steps(Walls.clean(bend), a, b, 24, 24)
+			var back_ := Walls.walk_steps(Walls.clean(bend), b, a, 24, 24)
+			eq("a passage a square wide with a bend (%d %d): through it, both ways" % [sx, sy], [st >= 7 and st <= 11, st == back_], [true, true])
+
+# In an empty room everybody sees and reaches everybody, from its corners too; nobody outside does.
+func _rooms_see() -> void:
+	for o in [0.0, 0.3, 0.5, 0.7]:
+		var ws := box(o)
+		var inside := []
+		var out := []
+		for y in range(0, 12):
+			for x in range(0, 12):
+				var m := Vector2(x + 0.5, y + 0.5) + Vector2(-0.01, 0.01)
+				(inside if Rect2(2 + o, 2 + o, 6, 6).has_point(m) else out).append(Vector2i(x, y))
+		var blind := 0
+		var through := 0
+		for p in inside:
+			blind += inside.filter(func(q): return not Walls.sees(ws, one(p.x, p.y), one(q.x, q.y), true)).size()
+			through += out.filter(func(q): return Walls.sees(ws, one(p.x, p.y), one(q.x, q.y), true)).size()
+		eq("a room with walls at +%s: 36 squares, all see each other, none sees out" % o, [inside.size(), blind, through, Walls.reach(ws, inside[0], 30, 12, 12).size()], [36, 0, 0, 36])
+
+# A Fireball aimed into a shut room from every side, both years: nobody in it is burned.
+func _every_side() -> void:
+	for o in [0.0, 0.3, 0.5, 0.7]:
+		var ws := box(o)
+		var toks := []
+		for p in [Vector2i(4, 4), Vector2i(5, 5), Vector2i(6, 4), Vector2i(3, 6), Vector2i(7, 7), Vector2i(3, 3)]:
+			toks.append({"c": p.x, "r": p.y})
+		var burned := []
+		var own := []
+		for me in [Vector2i(0, 5), Vector2i(11, 5), Vector2i(5, 0), Vector2i(5, 11), Vector2i(0, 0), Vector2i(11, 11), Vector2i(11, 0), Vector2i(0, 11)]:
+			for round_ in [false, true]:
+				var a := Area.placed({"shape": "sphere", "size": 20, "at": Vector2(5, 5)}, ws, one(me.x, me.y))
+				if Area.in_area(toks, Area.walled(a, ws, 5, Vector2(me) + Vector2.ONE * 0.5, false, round_), 5, func(_t): return 1).size():
+					burned.append([me, round_])
+				if not a.get("short", false):
+					own.append(me)
+		eq("walls at +%s: a Fireball aimed in from any of 8 sides burns nobody inside" % o, [burned, own], [[], []])
+	var a := Area.placed({"shape": "sphere", "size": 20, "at": Vector2(12, 5)}, box(0.5), one(5, 2))
+	eq("from a square on a wall's line, past the far wall: at the far wall, not on herself", [a.get("short", false), absf(a.at.x - 8.4) < 0.15], [true, true])
+
+# A blast on a wall's line is on the caster's side of it: no cover for those there.
+func _blast_cover() -> void:
+	for x in [[wall(8, 0, 8, 16), one(14, 8), Vector2i(10, 8)], [wall(8, 0, 8, 16), one(2, 8), Vector2i(5, 8)], [wall(0, 8, 16, 8), one(8, 2), Vector2i(8, 5)], [wall(0, 8, 16, 8), one(8, 14), Vector2i(8, 10)]]:
+		var rec := {"walls": Walls.clean([x[0]])}
+		var a := Area.placed({"shape": "sphere", "size": 20, "at": Vector2(8, 8)}, rec.walls, x[1])
+		eq("a Fireball on the wall, from %s: no cover on her side" % x[1].position, [a.get("short", false), int(Cover.from_point(rec, [], a.at, {"id": "b", "c": x[2].x, "r": x[2].y}).n)], [false, 0])
+		# A cloud, kept by the DM's device with no caster to look at: her side still.
+		eq("…and a cloud there asks her side only", Area.in_area([{"c": x[2].x, "r": x[2].y}, {"c": 15 - x[2].x if x[0].a[0] == 8 else x[2].x, "r": 15 - x[2].y if x[0].a[1] == 8 else x[2].y}],
+			Area.walled(a, rec.walls, 5), 5, func(_t): return 1), [0])
+	var ws := box(0.0, 8.0)
+	var foes := [{"at": one(3, 3)}, {"at": one(4, 5)}, {"at": one(3, 7)}]
+	var got := Brain.burst(one(8, 5), foes, [], 20, 150, 5, 1, ws, true)
+	eq("the brain's own Fireball in an empty room: all three, no cover", [int(got.get("foes", 0)), foes.map(func(f): return int(Cover.from_point({"walls": ws}, [], got.at, {"id": "b", "c": f.at.position.x, "r": f.at.position.y}).n))], [3, [0, 0, 0]])
+
+# What starts at the caster's space doesn't start past the wall she stands against.
+func _from_her() -> void:
+	for x in [[wall(0, 2.5, 12, 2.5), Vector2i(5, 2), Vector2(0, -1), [Vector2i(5, 1), Vector2i(5, 0)]], [wall(5.5, 0, 5.5, 12), Vector2i(5, 5), Vector2(1, 0), [Vector2i(6, 5), Vector2i(7, 5)]],
+			[wall(0, 3, 12, 3), Vector2i(5, 3), Vector2(0, -1), [Vector2i(5, 2), Vector2i(5, 1)]]]:
+		var ws := Walls.clean([x[0]])
+		var mid := Vector2(x[1]) + Vector2.ONE * 0.5
+		var toks: Array = x[3].map(func(p): return {"c": p.x, "r": p.y})
+		for a in [{"shape": "cone", "size": 15, "at": mid + x[2] * 0.5, "dir": x[2]}, {"shape": "line", "size": 60, "width": 5, "at": mid + x[2] * 0.5, "dir": x[2]},
+				{"shape": "cube", "size": 15, "box": Area.cube_beside(x[1], 1, 3, mid + x[2] * 3.0 - Vector2(1.5, 1.5))}]:
+			var un := Area.in_area(toks, a, 5, func(_t): return 1).size()
+			eq("a %s against the wall she stands at (%s): nobody behind it" % [a.shape, x[1]], [un > 0, Area.in_area(toks, Area.walled(a, ws, 5, mid, true), 5, func(_t): return 1)], [true, []])
+		var back: Vector2 = -x[2]
+		var open := {"shape": "cone", "size": 15, "at": mid + back * 0.5, "dir": back}
+		var q := Vector2i((mid + back * 2.0).floor())
+		eq("…the other way it goes", Area.in_area([{"c": q.x, "r": q.y}], Area.walled(open, ws, 5, mid, true), 5, func(_t): return 1), [0])
+
+# What a player sees from a square on a wall's line: their own side only.
+func _light() -> void:
+	for w in [[wall(5.5, 0, 5.5, 12), Vector2(5.5, 6.5), Vector2(3, 6.5), Vector2(8, 6.5)], [wall(0, 5.5, 12, 5.5), Vector2(6.5, 5.5), Vector2(6.5, 8), Vector2(6.5, 3)]]:
+		var poly := Walls.sight_poly(Walls.clean([w[0]]), w[1], 8.0)
+		eq("on a wall's line a player sees one side of it", [Geometry2D.is_point_in_polygon(w[2], poly), Geometry2D.is_point_in_polygon(w[3], poly)], [true, false])
+	eq("a door locked from a square on its line has a side", Walls.side_of(wall(5.5, 5, 5.5, 7, "door"), Vector2(5.5, 6.5)) != 0, true)
+
+# A cube from afar (Web, Entangle) past a wall: nearer, on the near side.
+func _cubes() -> void:
+	for o in [0.0, 0.5]:
+		for me in [Vector2i(5, 11), Vector2i(5, 0), Vector2i(0, 5), Vector2i(12, 5)]:
+			var ws := box(o)
+			var a := {"shape": "cube", "size": 10, "box": Rect2(4, 4, 2, 2)}
+			var mid := Vector2(me) + Vector2.ONE * 0.5
+			var got := Area.placed(a, ws, one(me.x, me.y))
+			var toks := [{"c": 4, "r": 4}, {"c": 5, "r": 5}, {"c": 4, "r": 5}, {"c": 3, "r": 4}, {"c": 6, "r": 5}]
+			eq("a cube aimed into a shut room (+%s) from %s: nobody in it" % [o, me], [got.get("short", false), Area.in_area(toks, Area.walled(got, ws, 5, mid), 5, func(_t): return 1), Rect2(got.box).grow(1.0).intersects(Rect2(2 + o, 2 + o, 6, 6))], [true, [], true])
+		var here := {"shape": "cube", "size": 10, "box": Rect2(4, 4, 2, 2)}
+		eq("…in the room with her: where it's aimed", Area.placed(here, box(o), one(7, 7)), here)

@@ -18,7 +18,7 @@ const MapShade := preload("res://ui/fx/map_shade.gd")
 var mv  # the map (ui/map_view.gd)
 var t: Dictionary
 var spec: Dictionary  # core/area.gd of_spell, and title (the bar's first line)
-const WALL_WORDS := "A wall is in the way: it goes off on your side of it."
+const WALL_WORDS := "A wall is in the way: it starts on your side of it."
 var origin := Vector2(-1, -1)  # a sphere's middle, in squares, on a grid corner
 var aim := Vector2(-1, -1)  # where the finger points, in squares (a cone, a line, a cube)
 var safe := {}  # token id → true: kept safe (Sculpt Spells)
@@ -132,11 +132,15 @@ func _area(known := Callable()) -> Dictionary:
 			var want := aim - Vector2(n, n) / 2.0
 			if spec.get("from_self", false) and not me.is_empty():
 				return {"shape": "cube", "size": int(spec.size), "box": Area.cube_beside(Vector2i(int(me.c), int(me.r)), mv._span(me), n, want)}
-			return {"shape": "cube", "size": int(spec.size), "box": Rect2(Vector2(roundf(want.x), roundf(want.y)), Vector2(n, n))}
+			return _placed({"shape": "cube", "size": int(spec.size), "box": Rect2(Vector2(roundf(want.x), roundf(want.y)), Vector2(n, n))}, known)
 	if spec.get("from_self", false) and not me.is_empty():
 		return {"shape": "sphere", "size": int(spec.size), "at": _caster_mid()}
-	var ball := {"shape": "sphere", "size": int(spec.size), "at": origin}
-	return ball if me.is_empty() else Area.placed(ball, Walls.sight_walls(mv.current()), Rect2i(int(me.c), int(me.r), mv._span(me), mv._span(me)), known)
+	return _placed({"shape": "sphere", "size": int(spec.size), "at": origin}, known)
+
+# Not past a wall (core/area.gd placed).
+func _placed(a: Dictionary, known: Callable) -> Dictionary:
+	var me := _caster()
+	return a if me.is_empty() else Area.placed(a, Walls.sight_walls(mv.current()), Rect2i(int(me.c), int(me.r), mv._span(me), mv._span(me)), known)
 
 # The same, stopped by the map's walls (core/area.gd walled): who's in it, and what's coloured.
 func _walled(known := Callable()) -> Dictionary:

@@ -693,11 +693,14 @@ func area_now(known := Callable()) -> Dictionary:
 			var want: Vector2 = (aim as Vector2) - Vector2(n, n) / 2.0
 			if from_self and not me_tok.is_empty():
 				return {"shape": "cube", "size": size, "box": Area.cube_beside(Vector2i(int(me_tok.c), int(me_tok.r)), _span_of(me_tok), n, want)}
-			return {"shape": "cube", "size": size, "box": Rect2(Vector2(roundf(want.x), roundf(want.y)), Vector2(n, n))}
+			return _placed({"shape": "cube", "size": size, "box": Rect2(Vector2(roundf(want.x), roundf(want.y)), Vector2(n, n))}, known)
 	if from_self and not me_tok.is_empty():
 		return {"shape": "sphere", "size": size, "at": _mid_of(me_tok)}
-	var ball := {"shape": "sphere", "size": size, "at": aim}
-	return ball if me_tok.is_empty() else Area.placed(ball, _stops, Rect2i(int(me_tok.c), int(me_tok.r), _span_of(me_tok), _span_of(me_tok)), known)
+	return _placed({"shape": "sphere", "size": size, "at": aim}, known)
+
+# Not past a wall (core/area.gd placed).
+func _placed(a: Dictionary, known: Callable) -> Dictionary:
+	return a if me_tok.is_empty() else Area.placed(a, _stops, Rect2i(int(me_tok.c), int(me_tok.r), _span_of(me_tok), _span_of(me_tok)), known)
 
 # It stops short at a wall this player sees (ui/area_place.gd says it too).
 func area_short() -> bool:

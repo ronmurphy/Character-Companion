@@ -121,7 +121,7 @@ func _concentration() -> void:
 	tu.t = Themes.get_theme("obsidian")
 	ok("…the DM's turn order too", tu._marks(Fight.entry(net.fight, "g1")).any(func(m): return m.key == "concentration" and m.n == "Hold Person"))
 	net.dm = "dev1"
-	ok("…not a player's", net.is_dm() or not tu._marks(Fight.entry(net.fight, "g1")).any(func(m): return m.key == "concentration"))
+	ok("…not a player's", not net.is_dm() and not tu._marks(Fight.entry(net.fight, "g1")).any(func(m): return m.key == "concentration"))
 	net.dm = ""
 	ok("a condition put on in its turn is its spell's", tu._held_now("eri") == "g1")
 	await _pops(tu)

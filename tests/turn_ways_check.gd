@@ -6,7 +6,7 @@ extends "res://tests/mastery_check.gd"
 const Play := preload("res://core/play.gd")
 const Grapple := preload("res://core/grapple.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 90
+const ALL_OF_THEM := 92
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -285,6 +285,17 @@ func _ready_move(net) -> void:
 	Play.set_condition(me, "Grappled", true)
 	ok("…nor while Grappled", net.ready_walk_ft() == 0)
 	Play.set_condition(me, "Grappled", false)
+	# The upright phone's map (ui/table_map.gd): crawling costs double, so 10 ft left is one square, not two.
+	Play.set_condition(me, "Prone", true)
+	var up = load("res://ui/table_map.gd").new()
+	up.t = Themes.get_theme("obsidian")
+	root.add_child(up)
+	up._move_to(net, tk, Vector2i(11, 5))
+	ok("…on an upright phone too: farther than its feet pay for, it stays", int(tk.c) == 9 and net.ready_walk_ft() == 10, [tk.c, net.ready_walk_ft()])
+	up._move_to(net, tk, Vector2i(10, 5))
+	ok("…a square it pays for, it goes", int(tk.c) == 10 and net.ready_walk_ft() == 0, [tk.c, net.ready_walk_ft()])
+	up.queue_free()
+	Play.set_condition(me, "Prone", false)
 	net.fight.round = 3
 	net.fight.cur = "eri"
 	net.my_turn()

@@ -1390,7 +1390,7 @@ func _zone_add(r: Dictionary) -> void:
 		var a := {}
 		if not e.is_empty():
 			var Area = load("res://core/area.gd")
-			a = Area.walled(Area.from_entry(e), Walls.of(host_rec()), grid_feet(), null, false, Area.goes_round(load("res://core/srd_spells.gd").find(spell, str(r.get("ed", "2014")))))
+			a = Area.walled(Area.from_entry(e), Walls.sight_walls(host_rec()), grid_feet(), Vector2(float(e.fc), float(e.fr)) if e.has("fc") and e.has("fr") else null, false, Area.goes_round(load("res://core/srd_spells.gd").find(spell, str(r.get("ed", "2014")))))
 		at = [{"dev": dev, "spell": spell, "line": str(e.get("id", "")), "area": a, "of": {}, "conc": r.get("conc", false) == true, "held": _conc_of(dev) == spell.left(40)}]
 		_zones.append(at[0])
 	at[0].of[str(r.get("to_id", ""))] = r

@@ -480,6 +480,13 @@ func _can_stand(net, q: Vector2i, me: Dictionary) -> bool:
 func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 	var rec: Dictionary = net.host_rec()
 	var was := Vector2i(int(me.c), int(me.r))
+	var jp: Dictionary = net.jump_now()
+	if jp.get("walk", false):  # a readied move, paid for first (as ui/map_view.gd has it): rough ground can cost more than is left
+		var gr: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
+		var st: int = Walls.walk_steps(Walls.of(rec), was, at, int(gr.get("across", 0)), int(gr.get("down", 0)))
+		if not net.ready_walk((st if st >= 0 else Fight.squares_between(was, at)) * MP.feet(rec), at):
+			net.say("turn", "That's farther than your readied move: %d ft." % int(jp.ft), 4.0)
+			return
 	net.free_start()  # Speed: the move begins where it stands (a DM's drag seen) before it goes
 	me.c = at.x
 	me.r = at.y
@@ -492,11 +499,8 @@ func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 		net.dm_tokens(file, rec.get("tokens", []))
 	else:
 		net.move_mine(file, at.x, at.y)
-	var jp: Dictionary = net.jump_now()
-	if jp.get("walk", false):  # a readied move
-		var gr: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
-		var st: int = Walls.walk_steps(Walls.of(rec), was, at, int(gr.get("across", 0)), int(gr.get("down", 0)))
-		net.ready_walk((st if st >= 0 else Fight.squares_between(was, at)) * MP.feet(rec), at)
+	if jp.get("walk", false):
+		pass  # (counted above)
 	elif not jp.is_empty() and Fight.squares_between(was, at) * MP.feet(rec) <= int(jp.ft):
 		net.jump_done(true)  # a teleport: no feet spent
 	elif net.is_my_turn() or net.pace_counts():
