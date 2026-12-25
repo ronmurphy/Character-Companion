@@ -72,6 +72,31 @@ static func under(p: Vector2, mids: Array, others := []) -> int:
 			best_d = d
 	return best
 
+# A player who's hidden (core/hide.gd; the user's pick 2, 2026-12-10: mockups/shots/app/stealth-options.jpg), on every
+# screen: a pale dashed ring, and a crossed eye with their Stealth total, what a creature's Perception must reach.
+const HID := Color(0.86, 0.88, 0.96)
+
+static func draw_hid(c: Control, t: Dictionary, mid: Vector2, tok_r: float, n: int) -> void:
+	for k in 14:
+		for w in [[Color(0, 0, 0, 0.6), 4.0], [HID, 2.2]]:
+			c.draw_arc(mid, tok_r + 1.5 * K.S, k * TAU / 14.0, (k + 0.6) * TAU / 14.0, 6, w[0], w[1] * K.S, true)
+	var r := clampf(tok_r * 0.4, 9 * K.S, 14 * K.S)
+	var fs := int(r * 1.15)
+	var f: Font = t.fb
+	var tw := f.get_string_size(str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var at := mid + Vector2(1, -1).normalized() * maxf(tok_r, 16 * K.S) + Vector2(0, -r * 0.3)
+	var box := Rect2(at - Vector2(r, r), Vector2(r * 2.35 + tw + r * 0.6, r * 2.0))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.09, 0.1, 0.16, 0.95)
+	sb.set_corner_radius_all(int(r))
+	sb.border_color = HID
+	sb.set_border_width_all(maxi(1, int(1.4 * K.S)))
+	c.draw_style_box(sb, box)
+	var eye := at + Vector2(r * 0.25, 0)
+	K.draw_glyph(c, "eye", HID, r * 1.5 / K.S, 0.78, eye)
+	c.draw_line(eye + Vector2(-r, r) * 0.55, eye + Vector2(r, -r) * 0.55, HID, r * 0.15, true)
+	c.draw_string(f, Vector2(at.x + r * 1.3, box.get_center().y + fs * 0.36), str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, HID)
+
 # mark: only a mark, where a tap doesn't show it (the phone held upright): the eye's colours the other way round.
 static func draw(c: Control, t: Dictionary, mid: Vector2, tok_r: float, ring := true, mark := false) -> void:
 	for k in 14 if ring else 0:  # a dashed ring: here for you, not for them

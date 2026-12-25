@@ -4445,6 +4445,10 @@ func _draw_hud() -> void:
 
 	for m in _eye_mids(sq_px):  # the DM's hidden ones: the eye that shows them (ui/map_eye.gd)
 		MapEye.draw(_hud, mv.t, m[1], m[2], false)
+	for i in mv._tokens().size():  # hidden players: the eye with their Stealth total
+		var hn: int = mv._hid_n(mv._tokens()[i])
+		if hn > 0 and not mv._bench().has(i) and not _cam.is_position_behind(_mid_up(i)):
+			MapEye.draw_hid(_hud, mv.t, world_to_screen(_mid_up(i)), clampf(sq_px * 0.36 * float(mv._span(mv._tokens()[i])), 10.0 * K.S, 54.0 * K.S), hn)
 
 	# 2. Turn-order badges (1, 2, 3...) above tokens in a fight.
 	if in_fight:
