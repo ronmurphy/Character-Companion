@@ -7,10 +7,11 @@ const Play := preload("res://core/play.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
+const RollPad := preload("res://ui/roll_pad.gd")
 const Again := preload("res://core/again.gd")
 const Walls := preload("res://core/walls.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 102
+const ALL_OF_THEM := 120
 
 const WISE := {"str": {"base": 8}, "dex": {"base": 14}, "con": {"base": 12}, "int": {"base": 10}, "wis": {"base": 18}, "cha": {"base": 18}}
 
@@ -138,6 +139,8 @@ func _strike() -> void:
 	ok("…with several weapons it asks which", _label("True Strike · with which weapon?") != null and _label("Longbow") != null)
 	sh.queue_free()
 	await _frames()
+	c.abilities.str.base = 20
+	ok("…always by the casting ability, a better Strength or not", str(Rules.compute(c.merged({"strike": "Longsword"}, true)).attacks.filter(func(x): return x.name == "Longsword")[0].ab) == "cha")
 	ok("nothing of it stays on the sheet", str(atk(c, "Longsword").ab) == "str" and not c.has("strike"))
 
 # ---------- Produce Flame ----------
@@ -197,6 +200,20 @@ func _guided() -> void:
 				ok("…not one it can't, nor on the other kind", Again.options(c, {"kind": kind, "d": 5, "bonus": 1, "dc": 13}).is_empty() and Again.has(c, "save" if kind == "check" else "check").is_empty())
 				Again.spend(c, o[0])
 				ok("…used: the spell and its concentration end", not ItemPlay.has_spell(c, w[0]) and Play.concentration(c) == "", ItemPlay.records(c))
+				# A friend's: theirs ends too, told over the table.
+				ItemPlay.add_spell(c, {"name": w[0], "from": "dev2", "conc": w[0]})
+				Again.spend(c, Again.has(c, kind)[0])
+				fresh(net)
+				net._conc_watch()
+				var told: Array = sent(net).filter(func(m): return m.get("t") == "relay" and m.to == "dev2")
+				ok("…a friend's: their device is told", not ItemPlay.has_spell(c, w[0]) and told.size() == 1 and told[0].m == {"t": "buff_used", "spell": w[0]}, told)
+				Play.concentrate(c, w[0])
+				net._buff_sent = {w[0]: {"dev3": {}}}
+				net._combat_in("dev2", {"t": "buff_used", "spell": w[0]})
+				ok("…one it isn't on can't end it", Play.concentration(c) == w[0])
+				net._combat_in("dev3", {"t": "buff_used", "spell": w[0]})
+				ok("…and their concentration ends", Play.concentration(c) == "")
+				net._buff_sent = {}
 			elif w[0] == "Guidance":
 				ok("2024: nothing to ask on the roll", Again.has(c, "check").is_empty())
 				ok("…the words name the skill", ItemPlay.text_of(c, ItemPlay.records(c)[0]).ends_with("chosen skill: Stealth."), ItemPlay.text_of(c, ItemPlay.records(c)[0]))
@@ -204,6 +221,11 @@ func _guided() -> void:
 				var b: Array = await sh._d20("check", "dex", 2, "Acrobatics check")
 				ok("…a Stealth check has its 1d4", str(a[0]).contains(" Guidance") and int(a[1]) - int(a[2]) in [3, 4, 5, 6], a)
 				ok("…an Acrobatics check hasn't", not str(b[0]).contains("Guidance"), b)
+				ItemPlay.records(c)[0]["choose"] = "Athletics"
+				for d in ["force_door", "pick_lock"]:
+					var door := {"d": 2, "dice": [2], "bonus": 1, "minus": 0, "total": 3, "dc": 40, "ok": false, "line": "", "label": ""}
+					await load("res://ui/door_card.gd")._again(sh, sh.t, c, load("res://core/checks.gd").of(d), door, false)
+					ok("…a door too: %s" % d, (int(door.total) in [4, 5, 6, 7]) == (d == "force_door") and (int(door.total) == 3) == (d == "pick_lock"), door)
 			else:
 				var hp := func() -> int: return int(Rules.compute(c).hitPoints.current)
 				ok("2024: 1d4 less, not half", not "Fire" in Rules.compute(c).defenses.resistances)
@@ -217,6 +239,10 @@ func _guided() -> void:
 				net.fight.cur = "g2" if str(net.fight.cur) != "g2" else "g1"
 				net.take_hit({"id": "f4", "dmg": 5, "type": "cold", "dmg2": 4, "type2": "fire", "from": "Goblin", "attack": "Torch"})
 				ok("…the next turn again, a hit's second damage too", h0 - int(hp.call()) < took + 17, h0 - int(hp.call()))
+				net.fight.round = int(net.fight.round) + 1
+				h0 = hp.call()
+				sh._hp_pad_done({"mode": "damage", "n": 9, "type": "Fire"})
+				ok("…and typed on the HP pad", h0 - int(hp.call()) >= 5 and h0 - int(hp.call()) <= 8, h0 - int(hp.call()))
 		sh.queue_free()
 		await _frames()
 
@@ -234,6 +260,18 @@ func _sorcery() -> void:
 	ok("Sorcerous Burst: an 8 rolls one more, four at most with Charisma 18", n.all(func(r): return str(r[0]).contains("for an 8 4d8 more") and int(r[1]) >= 44 and int(r[1]) <= 72), n[0])
 	ok("…one 8, one more (and more for an 8 on that)", (await sh._burst("Sorcerous Burst", ["2d8 (8, 3) + 4 = 15 fire", 15]))[1] >= 16)
 	ok("…none without an 8, nor for another spell", (await sh._burst("Sorcerous Burst", ["2d8 (7, 3) = 10 fire", 10])) == ["2d8 (7, 3) = 10 fire", 10] and (await sh._burst("Fire Bolt", ["2d8 (8, 3) = 11 fire", 11]))[1] == 11)
+	# With their own dice: the pad once more for each 8 there may be in the total.
+	RollPad.set_real_dice(true)
+	var own := {}
+	var by_hand := func(): own["r"] = await sh._burst("Sorcerous Burst", ["2d8 (yours: 11) + 4 = 15 fire", 15])
+	by_hand.call()
+	await _frames(3)
+	var pads := root.get_children().filter(func(x): return x.get_script() == RollPad)
+	ok("…own dice: asked for one more", pads.size() == 1 and str(pads[0].what) == "1d8", pads)
+	pads[0]._finish({"n": 5, "total": 5})
+	await _frames(3)
+	ok("…11 on two dice has one 8 at most, so that's all", own.has("r") and int(own.r[1]) == 20 and not root.get_children().any(func(x): return x.get_script() == RollPad and not x.is_queued_for_deletion()), own)
+	RollPad.set_real_dice(false)
 	for how in ["rail", "cast"]:
 		var got := {}
 		for i in 80:
@@ -266,6 +304,10 @@ func _sorcery() -> void:
 		ok("…a hobgoblin's chain mail %s" % ("gives advantage" if y == "2014" else "gives nothing"), adv.call("Shocking Grasp").contains("wears metal (Chain Mail)") == (y == "2014") and adv.call("Fire Bolt") == "[]", adv.call("Shocking Grasp"))
 		gob["art"] = "goblin"
 		if y == "2024":
+			Fight.set_cond(net.fight, "g1", "Invisible", true)
+			ok("an invisible one is hard to hit", str(sh._target_fx({"kind": "spell", "name": "Fire Bolt"}).get("dis", [])).contains("nvisible"), sh._target_fx({"kind": "spell", "name": "Fire Bolt"}))
+			Fight.mast_put(net.fight, "g1", {"p": "Lit", "by": "eri", "uid": "l", "till": "end", "spell": "Starry Wisp"})
+			ok("…not with a Starry Wisp on it, for the player's roll too", sh._target_fx({"kind": "spell", "name": "Fire Bolt"}).get("dis", []).is_empty())
 			sh.queue_free()
 			await _frames()
 			continue
@@ -298,6 +340,19 @@ func _sorcery() -> void:
 		ok("…nobody near it: not asked", not TargetPick.foe_beside(self, "g1"))
 		sh.queue_free()
 		await _frames()
+	c = caster("Cleric", 5, "2024", ["Thaumaturgy"])
+	sh = await shown(net, c)
+	for w in ["Booming Voice", "Another One"]:
+		fresh(net)
+		var go := func(): sh._cast(0, -1)
+		go.call()
+		await tap_word(w)
+		await _frames(4)
+		var sk: Dictionary = Rules.compute(c).skills.filter(func(x): return x.name == "Intimidation")[0]
+		ok("2024 Thaumaturgy, %s: %s" % [w, "advantage on Intimidation" if w == "Booming Voice" else "the voice booms on"], sk.advFrom == ["Thaumaturgy"] and net.my_turn().get("action", false) == true, [sk.advFrom, ItemPlay.records(c)])
+	sh.queue_free()
+	await _frames()
+	ok("2014's asks nothing", load("res://core/in_app.gd").buff_of("Thaumaturgy", "2014").is_empty())
 	for x in [["2014", 5, "Touch"], ["2024", 4, "15 ft."], ["2024", 5, "30 ft."], ["2024", 11, "60 ft."], ["2024", 17, "120 ft."]]:
 		var sp: Dictionary = Rules.compute(caster("Druid", x[1], x[0], ["Spare the Dying"])).spells[0]
 		ok("Spare the Dying, %s level %d: %s on the card" % x, str(sp.computed.rangeText) == x[2], sp.computed.rangeText)
@@ -409,8 +464,12 @@ func _on_it() -> void:
 	bones["target"] = "eri"
 	clear.call()
 	hit.call("Chill Touch", "2014")
-	ok("…a living one, or 2024: only the healing", e.call().mast.size() == 1, e.call())
+	ok("…a living one: only the healing", e.call().mast.size() == 1, e.call())
 	clear.call()
+	Fight.entry(net.fight, "g2").erase("mast")
+	hit.call("Chill Touch", "2024", "g2")
+	ok("…2024's on an undead too", Fight.entry(net.fight, "g2").get("mast", []).size() == 1, Fight.entry(net.fight, "g2"))
+	Fight.entry(net.fight, "g2").erase("mast")
 	# Starry Wisp against Invisible.
 	Fight.set_cond(net.fight, "g1", "Invisible", true)
 	ok("an invisible goblin has advantage", int(DmCard.adv_rules(mv, gob, stat, scim).mode) == 1 and Fight.invisible(gob, net, {}))

@@ -696,10 +696,15 @@ static func chosen(ch: Dictionary, name: String, what: String) -> Dictionary:
 			return r
 	return {}
 
-# 2014's Guidance or Resistance was used: "the spell then ends" (another caster's, waiting behind it, counts next).
+# 2014's Guidance or Resistance was used: "the spell then ends" (another caster's, waiting behind it, counts next). A
+# friend's cast: their device is told, for their concentration (core/table_net.gd _conc_watch).
+static var used_from := []  # [[their device, the spell]…], not told yet
 static func spell_used(ch: Dictionary, name: String) -> void:
 	var gone := records(ch).filter(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("name", "")) == name)
 	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
+	for r in gone:
+		if str(r.get("from", "")) != "":
+			used_from.append([str(r.from), name])
 	var P = load("res://core/play.gd")
 	if gone.any(func(r): return str(r.get("from", "")) == "") and P.concentration(ch) == name:
 		P.end_concentration(ch)

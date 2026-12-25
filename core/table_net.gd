@@ -2009,6 +2009,10 @@ func _held_back(now: String) -> void:
 func _conc_watch() -> void:
 	if ch.is_empty() or is_dm_profile(ch):
 		return
+	var IP = load("res://core/item_play.gd")
+	for u in IP.used_from:  # a friend's Guidance, used up here
+		_route(u[0], {"t": "buff_used", "spell": u[1]})
+	IP.used_from = []
 	var now := str(load("res://core/play.gd").concentration(ch))
 	if _buff_sent.is_empty():
 		_held_back(now)
@@ -2457,6 +2461,15 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			# Another player's Healing Light, potion or Bardic Inspiration (send_heal).
 			if m.get("g") is Dictionary:
 				_heal_in(m.g)
+		"buff_used":
+			# The one I cast it on used it up (2014's Guidance, Resistance): "the spell then ends".
+			var sp_u := str(m.get("spell", "")).substr(0, 60)
+			if _buff_sent.get(sp_u) is Dictionary and _buff_sent[sp_u].has(from) and load("res://core/play.gd").concentration(ch) == sp_u:
+				load("res://core/play.gd").end_concentration(ch)
+				_saved()
+				if is_inside_tree():
+					_tell_sheets(0)
+				say("buff", "Your %s was used, so it's over." % sp_u, 6.0)
 		"buff_tok":
 			# The DM: a player's Beacon of Hope on a creature (send_buff_token).
 			if is_dm() and m.get("b") is Dictionary:

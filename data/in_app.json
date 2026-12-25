@@ -82,6 +82,19 @@
 				}
 			}
 		],
+		"Thaumaturgy": [
+			{
+				"do": "buff",
+				"only": "2024",
+				"who": 0,
+				"ask": "which wonder?",
+				"hint": "Booming Voice gives your Intimidation checks advantage for a minute. The others are for the table to picture.",
+				"choose": {
+					"Booming Voice": {"mods": [["advantage", "intimidation", null]], "text": "Booming Voice: advantage on your Intimidation checks."},
+					"Another one": null
+				}
+			}
+		],
 		"Shield of Faith": [
 			{
 				"do": "buff",

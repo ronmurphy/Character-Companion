@@ -7850,16 +7850,18 @@ func _buff_ask(i: int, sp: Dictionary, lv: int) -> Dictionary:
 	var choose := ""
 	if fx.get("of") is Array:  # 2024's Guidance (a skill) and Resistance (a damage type)
 		i = _spell_again(i, sp)
-		choose = await _ask_type(str(sp.name), fx.of, str(ch.spells[i].get("lastType", "")) if i >= 0 else "", {}, str(fx.ask), str(fx.hint))
+		choose = await _ask_type(str(sp.name), fx.of, str(ch.spells[i].get("lastType", "")) if i >= 0 else "", {"Sleight of Hand": "Sleight of Hand"}, str(fx.ask), str(fx.hint))
 		if choose == "":
 			return {"cancel": true}
 		i = _spell_again(i, sp)
 		if i >= 0:
 			ch.spells[i]["lastType"] = choose
 	if fx.get("choose") is Dictionary:
-		choose = await _ask_type(str(sp.name), (fx.choose as Dictionary).keys(), "", {}, "which?", "Enlarge for a friend, Reduce for a foe.")
+		choose = await _ask_type(str(sp.name), (fx.choose as Dictionary).keys(), "", {}, str(fx.get("ask", "which?")), str(fx.get("hint", "Enlarge for a friend, Reduce for a foe.")))
 		if choose == "":
 			return {"cancel": true}
+		if fx.choose[choose] == null:  # (Thaumaturgy's other wonders)
+			targets = []
 	return {"targets": targets, "pick": pick, "choose": choose}
 
 # ans: _buff_ask's answers (asked before the cast); none given, they're asked now.

@@ -10,7 +10,10 @@
 #     on their sheets while it lasts (core/item_play.gd, the Status card's SPELLS ON YOU; the user,
 #     2026-12-13: "the in app tag system works for items and such having its effects applied").
 #     The caster picks who ("Who is it for?", up to who, and up more a slot level above), a damage
-#     type (pick) or a form (choose); each target's own device builds it from its own rules year.
+#     type (pick) or a form (choose; null: that one puts nothing on anybody); each target's own device builds it from
+#     its own rules year. of: something else picked, said in the text's %s (2024's Guidance: a skill; its Resistance: a
+#     damage type; core/item_play.gd chosen). d4: 1d4 on one roll of these kinds, and it ends (2014's: core/again.gd).
+#     ask, hint: the words of that question. only: the one rules year it's for (2024's Thaumaturgy).
 #   steed {forms (2014: a beast's stat block), looks and block (2024: the Otherworldly Steed), types}:
 #     the caster's steed on the map beside them, to ride or send in (core/steed.gd).
 #   save_cond {pool, pool_up, unmoved, area, wake (2014's Sleep: core/hp_pool.gd), cond: [conditions], choose: [the caster picks one], note, turns, up; "2014" / "2024": what
@@ -99,7 +102,7 @@ static func monster_steps(st: Dictionary, a: Dictionary) -> Array:
 # buff step with the year's own fields over it, "2014" and "2024" left out.
 static func buff_of(name: String, year: String) -> Dictionary:
 	for s in steps("spells", name):
-		if str(s.do) == "buff":
+		if str(s.do) == "buff" and str(s.get("only", year)) == year:
 			var out: Dictionary = (s as Dictionary).duplicate(true)
 			var own = out.get("2024" if year == "2024" else "2014")
 			out.erase("2014")
