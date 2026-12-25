@@ -1,0 +1,163 @@
+# 14. Monsters: how the app plays them
+
+SRD 5.1 (2014) pages 254–260 and the blocks 261–357, 366–403; SRD 5.2.1 (2024) pages 254–257 and the blocks 258–364.
+Read 2026-12-25, both years side by side. How a section is read, and what the states mean:
+[srd-reading.md](../srd-reading.md). Checks are the names `tests/all.sh` takes. The blocks' numbers are compared by a
+tool (`monster_book`), so this page is the rules of the stat block and what each trait and action does in a fight at the
+DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is the first one, or one, that has it.
+"The words only": it's in the full stat block on the monster's card, and nothing else happens.
+
+## The stat block's rules
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Size: squares on the map | p. 254 | p. 254 | `core/monsters.gd squares, token_size` | walls | right |
+| Type and tags: what spells and features look at | p. 254–255 | p. 254 | `core/save_edge.gd _is`, `core/channel.gd` | srd_kinds, channel | right |
+| Hit points: the average, or rolled; not both | p. 255–256 | p. 255 | The average; the DM may type another | layer | right |
+| Initiative: a modifier of its own, or its score | | p. 254 | `core/fight.gd`; the score only in the block's words | unit | right |
+| Walking speed counted on its turn | p. 256 | p. 255 | `ui/map_view.gd squares_left`; a farther drag goes back | move | right |
+| Fly: "all or part of its movement to fly"; swim, burrow | p. 256 | p. 255 | `ui/map_view.gd speed_feet`: the better of walking and flying, once more for each Dash. The DM's drag may use its swimming, climbing or burrowing speed, and says so (the app doesn't know the water) | monsters_play | **fixed** |
+| Saving throws: the listed bonus, else the ability's | p. 256 | p. 254 | `core/monsters.gd save_bonus` | srd_kinds | right |
+| Skills: the listed bonus | p. 256 | p. 255 | `core/checks.gd monster_bonus` | checks_combat | right |
+| Damage vulnerabilities, resistances, immunities | p. 257 | p. 255 | `core/monsters.gd after_defences` | srd_kinds | right |
+| Condition immunities | p. 257 | p. 255 | `ui/hit_card.gd _immune_to`: a player's spell. The DM's own tap isn't stopped | srd_kinds | right |
+| Senses, passive Perception, languages, telepathy | p. 257 | p. 256 | On the card and in the block | | at the table |
+| XP by challenge | p. 258 | p. 256 | `data/`, `ui/turn_ui.gd` | monster_book | right |
+| Average damage or rolled | p. 259 | p. 257 | Rolls, or "I rolled"; no button for the average | dm_column | right |
+| Multiattack: how many | p. 259 | p. 257 | `core/monsters.gd attacks_per_turn`: a count, and a flag for one more | tracker_b | right |
+| An opportunity attack is a single melee attack | p. 259 | | `ui/opp_card.gd` | checks_combat | right |
+| Ammunition: 2d4 thrown, 2d10 shots; 2024 what it needs | p. 259 | p. 255 | `core/ammo.gd`: off unless the DM counts; then 10, 20 or 40 | ammo | at the table |
+| Reactions, as printed | p. 259 | p. 257 | The words only (below) | | **missing** |
+| X/Day: spent, back on a long rest | p. 259 | p. 257 | Said on the row (`usage`); never counted, but for Legendary Resistance | | **missing** |
+| Recharge X–Y: a d6 at the start of its turn | p. 259 | p. 257 | `core/fight.gd turn_start`, for the DM only | dm_column | right |
+| Recharge, for an action with no damage dice | p. 259 | p. 257 | No row, so it's never spent and no d6 (2014 metallic breaths, Web 2024, Petrifying Breath) | | **missing** |
+| Recharge after a rest | p. 259 | p. 257 | Said on the row; not counted | | **missing** |
+| Grapple on a hit: no check, its escape DC (else 10 + Athletics) | p. 259 | | 2024: "Escape DC 12 (grappled)" under the roll. 2014: nothing. Neither puts Grappled on. 28 attacks · 28 | | **partly** |
+| Escaping it, a player's action | p. 259 | p. 182 | No button (section 11 has it too) | | **missing** |
+| Legendary actions: how many; back at its turn's start; what each costs | p. 260 | p. 257 | `core/monsters.gd leg_left, leg_cost`, `core/table_net.gd "leg"` | dm_column | right |
+| Legendary actions: 2024's "4 in lair", once a round ones | | p. 257 | The card's tick box; `leg_once` | dm_column | right |
+| Legendary actions: only after another creature's turn; none while Incapacitated | p. 260 | p. 257 | "After another's turn" on its own, "Can't: it's incapacitated" | monsters_play | **fixed** |
+| Legendary actions: 2014, surprised: none till its first turn is over | p. 260 | | `ui/dm_card.gd _legendary` | surprise | right |
+| Lair actions (initiative 20), regional effects | p. 260 | | No block of the free rules has one | | at the table |
+| Taking a legendary creature's form gives none of its legendary actions | p. 260 | | Wild Shape takes beasts only | | right, no check |
+| 2024: "Half damage only" on a success, only where the block says it |  | p. 256 | `ui/dm_card.gd saves_half` reads the words: "Nothing on a save", "Saved: nothing", and the phone is told | monsters_play | **fixed** |
+
+## Attacks and saves it makes
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| An attack's hit and damage, second type apart, critical | p. 259 | p. 256 | `ui/dm_card.gd _roll, hit_dmg` | layer, checks_combat | right |
+| A hit, then a save (wolf, ghoul, giant spider, giant wasp…): 73 attacks · 18 | p. 312, 379, 393 | p. 288 | Said under the roll, both years: "On a hit: DC 11 CON save, or 2d8 poison damage; half on a success". No button to ask for it | monsters_play | **partly** |
+| Poison with its own save, half on a success: the assassin | p. 396 |  | Not in what the hit sends; its save is said under the roll | monsters_play | **fixed** |
+| The same: giant spider, wasp, scorpion, centipede, snakes, wyvern, imp | p. 379–380 | | The poison isn't rolled or said | | **missing** |
+| Aboleth's tentacle: 1d12 acid only "every 10 minutes" out of water, once diseased | p. 261 |  | Not in the hit | monsters_play | **fixed** |
+| A save for damage, half on a success (breaths) | p. 280 | p. 264 | `_roll`, Ask to roll, Failed, Saved | dm_column | right |
+| A save with nothing on a success: Wing Attack (20), Whelm, Engulf · 51: Constrict, Life Drain, Shield Bash, Sting, Mockery, Death Glare | p. 281 | p. 289, 341, 347 | `saves_half`, as above | monsters_play | **fixed** |
+| The condition a failed save puts on, beside damage: 20 · 43 | p. 281 | p. 288 | Not said, not sent: the DM puts it on | | **missing** |
+| A save with no damage: Frightful Presence, Web (2024), gazes, 2014's metallic breaths: 84 · 113 with the Spellcastings | p. 280, 292 | p. 324, 354 | No row on the card. Call a save does it, all typed by hand | | **missing** |
+| 2014's metallic dragons' Fire, Cold, Lightning or Acid breath | p. 291–299 | | "Breath Weapons" has two in one: no dice, no row | | **missing** |
+| Effect repeats its save at the end of each turn | p. 312 | p. 288 | A condition counts rounds; no save is asked | | **missing** |
+| 24 hours' immunity after a success (Frightful Presence, Stench) | p. 280, 311 | p. 288 | | | **missing** |
+| Extra damage with Advantage (goblins, chimera) | | p. 290, 273 | `ui/dm_card.gd dmg_now` | layer | right |
+| Reach, two ranges, long range | p. 259 | p. 256 | `ui/dm_card.gd adv_rules, out_of_reach` | layer | right |
+| Swallow (5 · 7) | p. 266 | p. 354 | Its damage row only; no Blinded, Restrained, no damage each turn | | **missing** |
+| Engulf, Whelm | p. 338, 307 | p. 323 | The save and damage; the rest the words only | | **partly** |
+| Life Drain: hit point maximum down | p. 347 | p. 327 | The words only | | **missing** |
+| Attached: stirge, cloaker, darkmantle | p. 349, 268 | p. 329, 279 | The words only; no Blood Drain at its turn | | **missing** |
+
+## Traits that change its attacks
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Pack Tactics (17 · 20): advantage | p. 393 | p. 302 | `ui/dm_card.gd adv_rules` | layer | right |
+| Pack Tactics: the ally isn't Incapacitated | p. 393 | p. 302 | An ally on its feet, on its own side: not a friendly or indifferent NPC | monsters_play | **fixed** |
+| Charge (14 · 14 as a rider) | p. 373 | p. 346 | 2024: `charge_read`, dice and Prone by themselves. 2014: the words only | dm_column | **partly** |
+| Pounce (6), Trampling Charge (5 · 1): STR save or Prone, then a bonus attack | p. 383, 318 | p. 272 | 2014: the words only. 2024 centaur: its row, but no Prone, and half on a save | | **partly** |
+| Martial Advantage: 2d6 once a turn | p. 322 | | The words only | | **missing** |
+| Sneak Attack (spy, assassin) | p. 402 | | The words only | | **missing** |
+| Blood Frenzy; 2024 "(with Advantage if the target doesn't have all its Hit Points)" | p. 343 | p. 321, 356 | Nothing, with a hurt target (tried) | | **missing** |
+| Bloodied Fury (boars), Bloodied Frenzy (berserker) on attacks |  | p. 346, 263 | Advantage, and why | monsters_play | **fixed** |
+| Aura of Authority: it and allies, attacks and saves | | p. 299 | The words only | | **missing** |
+| Reckless (berserker, minotaur), both ways | p. 397, 333 | | The words only | | **missing** |
+| Grappler, "with Advantage if Grappled by it" (mimic, ankheg, bugbears) | p. 333 | p. 309, 271 | Its own hold, both years | checks_combat, monsters_play | **fixed** |
+| 2024 mimic's bite, 2d8 on one it grapples |  | p. 309 | 2d8 on one it holds itself (or when nobody noted whose hold it is) | monsters_play | **fixed** |
+| Sunlight Sensitivity (7 · 5), Sunlight, Light Sensitivity | p. 324 | p. 302 | The words only; the DM's Disadvantage switch | | **missing** |
+| Surprise Attack, Ambusher, Assassinate | p. 266, 280, 396 | | `dmg_now`, `adv_rules` | surprise | right |
+| Magic Weapons (12): past nonmagical resistance | p. 269 | | `ui/dm_card.gd magic_hits` | | right, no check |
+| Angelic Weapons (3), Hellish Weapons: "weapon attacks are magical" | p. 262, 276 |  | `ui/dm_card.gd magic_hits` reads the words | monsters_play | **fixed** |
+| Brute, Heated Weapons, Angelic's 4d8: "included in the attack" | p. 266, 265 | | In the dice | monster_book | right |
+| Aversion to Fire: disadvantage after fire | p. 316 | p. 285 | The words only | | **missing** |
+| Blurred Form: attacks on it at disadvantage | | p. 308 | A player's roll isn't told | | **missing** |
+| Steadfast, Dark Devotion, Brave (frightened) | p. 274 | | The saves, yes; Steadfast the words only | srd_kinds | **partly** |
+
+## Traits when it's hit, or makes a save
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Magic Resistance (31 · 34) | p. 262 | p. 261 | `core/save_edge.gd` | srd_kinds | right |
+| Gnome Cunning, Duergar Resilience, Brave, Two Heads, Fey Ancestry, Dark Devotion | p. 308 | | `core/save_edge.gd` | srd_kinds | right |
+| Turn Resistance, Turn Defiance | p. 326, 311 | | `core/save_edge.gd ghast_by` | channel | right |
+| Evasion | p. 396 | p. 260 | `core/save_edge.gd` | srd_kinds | right |
+| Limited, Greater Magic Resistance (rakshasa) | p. 341 | p. 317 | `core/save_edge.gd` | srd_kinds | right |
+| Legendary Resistance (25 · 34), more in its lair | p. 280 | p. 264 | A button on a failed save, counted on its token | dm_column | right |
+| Undead Fortitude | p. 357 | p. 343 | `core/monsters.gd fort_rolls` | fortitude | right |
+| Relentless (boars, wereboars): at 1 instead | p. 373 | | The words only; "Stays up at 1" by the DM | | **missing** |
+| Regeneration (7 · 4): hit points at its turn's start, not after acid or fire | p. 351 | p. 333 | Nothing at its turn's start, no reminder (tried) | | **missing** |
+| A troll dies only if it starts its turn at 0 and doesn't regenerate | p. 351 | p. 333 | At 0 it's down and its turns are skipped (`core/table_net.gd _down_ids`) | | **missing** |
+| Lightning, Fire, Acid Absorption: healed | p. 316 | p. 285 | No damage, and the note says to heal it by the damage; the healing is the DM's tap | monsters_play | **partly** |
+| Swarm: shares a space | p. 389 | p. 361 | `core/fight.gd` | walls | right |
+| Swarm: half its dice at half its hit points | p. 389 | p. 361 | Both years | layer, monsters_play | **fixed** |
+| Swarm: no healing, no temporary hit points | p. 389 | p. 361 | Not stopped | | **missing** |
+| Swarm: can't be grappled, prone and so on | p. 389 | p. 361 | Its condition immunities | srd_kinds | right |
+| Heated Body, Barbed Hide, Corrosive Form, Fire Form: hurts who hits it | p. 265, 274 | p. 262 | The words only | | **missing** |
+| Rust Metal, Corrode Metal | p. 343 | p. 265 | The words only | | **missing** |
+| Damage Transfer, 2024's Attach | p. 264, 268 | p. 279 | The words only | | **missing** |
+| Split (puddings, ochre jelly) | p. 337 | p. 265 | The words only | | **missing** |
+| Freeze, Berserk, Loathsome Limbs, hydra's heads | p. 316 | p. 333 | The words only | | **missing** |
+| Death Burst (5 · 5), Death Throes | p. 329 | p. 307 | Nothing when it dies | | **missing** |
+| Parry (6 · 7): + AC against one melee hit | p. 397 | p. 261 | The DM's card on a hit doesn't offer it; "It misses" is the way | | **missing** |
+| Riposte, Redirect Attack, Protective Magic, Shield Guardian's | p. 345 | p. 290, 304, 314 | The words only | | **missing** |
+
+## Traits at a turn's start or end, and auras
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Stench, Fear Aura, Petrifying Gaze (2014), Horrific Appearance: on who starts a turn near it | p. 311, 265 | p. 287 | No reminder, no save asked | | **missing** |
+| Fire Aura, Heat Aura (1 · 5) | p. 270 | p. 261 | The words only | | **missing** |
+| Its reminders at its turn (`core/reminders.gd`) | | | Its conditions only; no trait of its own | reminders | **partly** |
+
+## Moving
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Flyby (3 · 7), Agile (2): no opportunity attack | p. 385 | p. 286, 347 | No opportunity attack asked, unless a flier is Prone. (A druid as an owl is still asked) | monsters_play | **fixed** |
+| Nimble Escape (1 · 6), Cunning Action: Disengage or Hide as a bonus action | p. 315, 402 | p. 290 | The Disengage chip works and takes no action away; Hide isn't there | move | **partly** |
+| Aggressive, Rampage, 2024 Charge, Leap: a move as a bonus action | p. 339, 315 | p. 289 | Dash gives the feet; the words only | | **partly** |
+| Spider Climb, Web Walker, Ice Walk, Earth Glide, Standing Leap, Hold Breath, Amphibious, Water Breathing, Sure-Footed | p. 304 | p. 281 | The words only | | at the table |
+| Incorporeal Movement: 1d10 force if it ends inside something | p. 311 | p. 287 | The DM may drag it through; the damage isn't said | | **partly** |
+| Teleport, Misty Step | p. 263 | p. 304 | `core/in_app.gd teleports_in`: in its token's menu | move | right |
+
+## Spells and the rest
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack | p. 258 | p. 257 | The words only, no uses counted (section 10) | | **missing** |
+| Its concentration | p. 258 | p. 257 | Nothing (section 10, 11) | | **missing** |
+| Divine Eminence, Divine Aid | p. 401 | p. 278 | The words only | | **missing** |
+| Shapechanger, Shape-Shift (23 · 22) | p. 326 | p. 285 | A form is a block of its own; no way to change to it and keep the hit points. As a kind (Moonbeam, Polymorph): right | srd_kinds | **partly** |
+| Keen senses: advantage on Perception | p. 393 | | "Save or check ›" rolls one d20 | | **missing** |
+| Sunlight's disadvantage on Perception; 2024 all checks | p. 324 | p. 302 | The words only | | **missing** |
+| Illumination | p. 265 | p. 261 | The DM gives the token a light by hand | | at the table |
+| False Appearance, Mimicry, Rejuvenation, the 2024 Restorations, Immutable Form, Telepathic Bond, Siege Monster, Antimagic Susceptibility, vampire weaknesses | p. 264, 278 | p. 262 | The words only | | at the table |
+| 2024's bonus actions with dice: a row of their own | | p. 257 | `ui/dm_card.gd _acts` | layer | right |
+
+## What's left, the ones a table meets most often first
+
+1. **A hit's own save, asked on the phone** (91 attacks: wolf, ghoul, giant spider): the DM reads it and calls it by hand. Pictures first.
+2. **Saves with no damage** (Frightful Presence, Web, gazes, 2014's metallic breaths) and what a failed save puts on: a row with "Ask". The same pictures.
+3. **At its turn's start:** Regeneration, a troll that isn't dead yet, Stench and the fire auras, Swallow's and a stirge's damage: a reminder each.
+4. **Reactions:** Parry offered on a hit; Heated Body and Barbed Hide for whoever hits it.
+5. **When it drops:** Death Burst; Relentless.
+6. More advantage: Blood Frenzy, Reckless, Sunlight Sensitivity, Aura of Authority, Aversion to Fire, Blurred Form.
+7. Martial Advantage and Sneak Attack dice. Uses a day counted. A shape changed with its hit points kept.
+8. A swarm can't be healed; Absorption heals by itself; a druid's own Flyby.
