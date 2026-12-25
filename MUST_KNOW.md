@@ -722,6 +722,13 @@ says "no damage dice on the sheet for <weapon>", and a flat number (a Blowgun's 
   go as damage of their own, with the saves in `after` as above. Tapped away, the card rolls all the dice. A 2014 rogue's
   still go with the swing. A condition with a save at the end of each turn has it in `again` ("CON save, DC 15"), which
   the turn's reminder says; the DM rolls it and takes the condition off.
+- **A paladin's Channel Divinity** (the owner's pick A of `mockups/shots/app/srd-4-6-options-paladin-channel.jpg`): the
+  cleric's window (`ui/channel.gd`) with the paladin's uses; their rules are in `core/oath.gd`. Ask `core/channel.gd`
+  `menu`, `pool_of`, `left_of` and `turn_of` for either class: each use has its own counter (a cleric and paladin has two) and
+  takes its own part of the turn. Sacred Weapon and 2024's Divine Sense are records in `state.itemsOn`, kind "feature", so
+  Status, the clock, a rest and the turn's undo treat them as a potion. `Oath.entry` runs while the sheet is worked out:
+  nothing in it may ask `Rules.compute`. Divine Sense asks the DM in a private note any version shows; this one answers
+  it from a card (`ui/sense_card.gd`), and nothing is told until the DM taps Tell.
 - **Initiative:** 2014 Jack of All Trades adds half proficiency (a 2014 Champion's Remarkable Athlete
   half rounded up instead, on STR, DEX and CON checks too: `engine.gd _half_prof`; 2024's is advantage); 2024 Incapacitated gives
   disadvantage; real dice take the same minus and advantage as the app's roll.

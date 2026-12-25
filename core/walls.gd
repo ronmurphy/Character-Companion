@@ -1876,6 +1876,11 @@ static func gear_lights(ch: Dictionary) -> Array:
 		if sp is Dictionary and str(sp.get("name", "")).strip_edges().to_lower() == "light":
 			out.append({"k": "spell", "name": "Light (cantrip)", "n": 0})
 			break
+	# A paladin's Sacred Weapon while it's on: bright 20 ft, dim 20 ft more, as the cantrip's.
+	var st = ch.get("state")
+	for r in st.get("itemsOn", []) if st is Dictionary and st.get("itemsOn") is Array else []:
+		if r is Dictionary and str(r.get("kind", "")) == "feature" and str(r.get("name", "")) == "Sacred Weapon":
+			out.append({"k": "spell", "name": "Sacred Weapon (%s)" % str(r.get("weapon", "")), "n": 0})
 	return out
 
 # A token's light ("" none), as kept: only a LIGHTS kind.

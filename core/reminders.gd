@@ -192,10 +192,12 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 	if not calm.call("Frightened") and not cond.call("Frightened").is_empty():
 		var b := by(net, e, "Frightened", hide)
 		var who := str(b.get("name", ""))
+		var only: bool = cond.call("Frightened").get("only", false) == true  # a paladin's Abjure Foes (core/oath.gd)
+		var one := " On its turn it does one of these: move, take an action, or take a bonus action. Damage ends it." if only else ""
 		if who != "":
-			put.call("Frightened", "Frightened of %s: can't go closer%s" % [who, left.call("Frightened")], "Frightened of %s: %s can't move closer, and %s attacks and checks have disadvantage while %s in sight%s." % [who, it, its, "it's" if who == "something" else who + " is", left.call("Frightened")])
+			put.call("Frightened", ("Frightened of %s: move, or an action, or a bonus action%s" if only else "Frightened of %s: can't go closer%s") % [who, left.call("Frightened")], "Frightened of %s: %s can't move closer, and %s attacks and checks have disadvantage while %s in sight%s." % [who, it, its, "it's" if who == "something" else who + " is", left.call("Frightened")] + one)
 		else:
-			put.call("Frightened", "Frightened: attacks at disadvantage%s" % left.call("Frightened"), "Frightened: %s can't move closer to what scares %s, and %s attacks and checks have disadvantage while it's in sight%s." % [it, "you" if me else ("it" if monster else "them"), its, left.call("Frightened")])
+			put.call("Frightened", ("Frightened: move, or an action, or a bonus action%s" if only else "Frightened: attacks at disadvantage%s") % left.call("Frightened"), "Frightened: %s can't move closer to what scares %s, and %s attacks and checks have disadvantage while it's in sight%s." % [it, "you" if me else ("it" if monster else "them"), its, left.call("Frightened")] + one)
 	if not calm.call("Charmed") and not cond.call("Charmed").is_empty():
 		var b := by(net, e, "Charmed", hide)
 		var who := str(b.get("name", ""))

@@ -28,6 +28,7 @@ const ItemSpells := preload("res://core/item_spells.gd")
 const Effects := preload("res://core/effects.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const Channel := preload("res://core/channel.gd")
+const Oath := preload("res://core/oath.gd")
 const ClassPlay := preload("res://core/class_play.gd")
 const Again := preload("res://core/again.gd")
 const SlotsBack := preload("res://core/slots_back.gd")
@@ -2374,10 +2375,18 @@ func _action_list() -> void:
 		var hc := _dim("Lay on Hands · %d ›" % LH.left(ch), lay_hands, "action")
 		hc.name = "HandsChip"
 		flow.add_child(hc)
-	if not Channel.pool(ch).is_empty():  # Turn Undead, Divine Spark, Preserve Life: an action, both years
-		var cc := _dim("Channel Divinity · %d ›" % Channel.left(ch), channel, "action")
+	# A cleric's uses are actions; a paladin's may be part of the Attack action, or a bonus action (core/oath.gd):
+	# greyed only when none can go now.
+	var cd := Channel.menu(ch)
+	if cd.size():
+		var now := cd.filter(func(o): return net.act_block(Channel.turn_of(ch, o)) == "")
+		var cc := _dim("Channel Divinity · %d ›" % Channel.left_all(ch), channel, Channel.turn_of(ch, now[0] if now.size() else cd[0]))
 		cc.name = "ChannelChip"
 		flow.add_child(cc)
+	if Bonus.rules(ch) != "2024" and not Oath.pool(ch, Oath.SENSE).is_empty():  # 2014's: an action, by its own counter
+		var sc := _dim("Divine Sense · %d ›" % Channel.left_of(ch, Oath.SENSE), channel.bind(Oath.SENSE), "action")
+		sc.name = "SenseChip"
+		flow.add_child(sc)
 	flow.add_child(_chip("Use an object ›", _gear_list, false, 14))  # the pack's gear (core/gear_use.gd)
 	# Find Steed's steed (core/steed.gd): its card, to ride it or send it in.
 	if not load("res://core/steed.gd").of(ch).is_empty() and _sheet() != null:
@@ -3155,6 +3164,9 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 			return
 		"hands":
 			lay_hands()
+			return
+		"sense":
+			channel(Oath.SENSE)
 			return
 		"shape":
 			_close_pop()
@@ -3937,21 +3949,33 @@ func lay_hands() -> void:
 
 # Channel Divinity (core/channel.gd): its window, from the Action list or the sheet (ui/sheet.gd), as Lay on
 # Hands' is. The use is spent once the window's answer goes, and its dice have landed.
-func channel() -> void:
+# first: what it opens at (a counter's button, the Bonus list's Divine Sense); 2014's Divine Sense, no use of
+# Channel Divinity, has the window to itself.
+func channel(first := "") -> void:
 	var fighting: bool = net != null and net.in_fight() and not net.my_entry().is_empty()
-	if fighting and _blocked("action"):
+	var opts: Array = load("res://ui/channel.gd").offers(ch, first)
+	if opts.is_empty():
+		return
+	if fighting and not opts.any(func(o): return net.act_block(Channel.turn_of(ch, o)) == ""):
+		_blocked(Channel.turn_of(ch, opts[0]))
 		return
 	_close_pop()
-	if Channel.left(ch) <= 0:
-		_bonus_toast("Channel Divinity", "None left: a short rest brings %s back." % ("it" if Bonus.rules(ch) == "2014" else "one use"))
+	if opts.all(func(o): return Channel.left_of(ch, o) <= 0):
+		if opts == [Oath.SENSE] and Bonus.rules(ch) != "2024":
+			_bonus_toast(Oath.SENSE, "None left: a long rest brings them back.")
+		else:
+			_bonus_toast("Channel Divinity", "None left: a short rest brings %s back." % ("it" if Bonus.rules(ch) == "2014" else "one use"))
 		return
-	var r: Dictionary = await load("res://ui/channel.gd").ask(get_tree(), t, ch)
-	if r.get("cancel", false) or not is_inside_tree() or (fighting and _blocked("action")):
+	var r: Dictionary = await load("res://ui/channel.gd").ask_at(get_tree(), t, ch, first)
+	if r.get("cancel", false) or not is_inside_tree():
+		return
+	var kind := Channel.turn_of(ch, str(r.do))
+	if fighting and _blocked(kind):
 		return
 	var at_table: bool = net != null and str(net.role) != ""
 	var who := str(U.dg(ch, "identity").get("name", ""))
 	var rolled := []
-	var undo := {"turn": "action", "n": 1, "ally": ""}
+	var undo := {"turn": kind, "n": 1, "ally": ""}
 	match str(r.do):
 		Channel.TURN:
 			if Channel.sear(ch) != "":
@@ -3962,9 +3986,9 @@ func channel() -> void:
 			rolled = HealTo.highest(Channel.spark(ch)) if str(r["as"]) == "heal" and Channel.supreme(ch) else await _heal_roll(Channel.spark(ch), Channel.SPARK)
 			if rolled.is_empty():
 				return
-	undo.key = Channel.spend(ch)
+	undo.key = Channel.spend(ch, str(r.do))
 	if str(undo.key) == "":
-		_bonus_toast("Channel Divinity", "Not used: none left.")
+		_bonus_toast(str(r.do), "Not used: none left.")
 		return
 	var what := str(r.do)
 	var line := ""
@@ -4014,12 +4038,44 @@ func channel() -> void:
 					undo.spent_id = str(g.id)
 				said.append("%s +%d" % [str(tg.name), int(x[1])])
 			line = ", ".join(said) + " HP"
+		Oath.SACRED:
+			undo.drank = Oath.light(ch, str(r.id), str(net.fight.get("id", "")) if fighting else "", int(net.fight.get("round", 0)) if fighting else 0)
+			line = "Your %s: %s on its attack rolls, for %s" % [str(r.name), U.signed(Oath.cha(ch)), "10 minutes" if kind == "attack" else "1 minute"]
+			if at_table and load("res://core/walls.gd").place(net.host_rec()) != "day":
+				line += ". It gives light too: the map's Light button"
+		Oath.UNHOLY:
+			line = "Each fiend and undead within 30 ft: a WIS save, DC %d" % Oath.dc(ch)
+			if at_table and net.dm_here():
+				net.send_attack(Channel.unholy_message(ch, who, r.ids, r.out))
+				line = "The DM's screen rolls each one's WIS save (DC %d)" % Oath.dc(ch)
+				undo.ally = "The DM"
+		Oath.ABJURE:
+			line = "Up to %d you can see within 60 ft: a WIS save, DC %d, or Frightened" % [Oath.cha(ch), Oath.dc(ch)]
+			if at_table and net.dm_here() and (r.foes as Array).size():
+				for x in r.foes:
+					net.send_attack(Oath.abjure_message(ch, who, x))
+				line = "The DM's screen rolls each one's WIS save (DC %d)" % Oath.dc(ch)
+				undo.ally = "The DM"
+		Oath.SENSE:
+			undo.drank = Oath.sense(ch)
+			line = "Ask your DM which celestials, fiends and undead are within 60 ft"
+			if sense_ask():
+				line = "The DM has been asked: the answer comes as a note"
+				undo.ally = "The DM"
 	undo.what = what
-	if fighting:
-		_bonus_mark("action", what)
+	if fighting and kind == "attack":  # Sacred Weapon in 2024: with the Attack action, which its first swing takes
+		net.my_turn().did.append(what)
+		net.turn_changed.emit()
+	elif fighting:
+		_bonus_mark(kind, what)
 		_bonus_undo_keep(undo)
 	_bonus_saved()
-	_bonus_toast(str(r.do), "%s · %d left" % [line.trim_suffix("."), Channel.left(ch)])
+	_bonus_toast(str(r.do), "%s · %d left" % [line.trim_suffix("."), Channel.left_of(ch, str(r.do))])
+
+# Divine Sense's question to the DM (core/oath.gd): false with none to ask. While 2024's lasts, its card in Status
+# asks again (ui/sheet.gd _item_on_info).
+func sense_ask() -> bool:
+	return net != null and str(net.role) != "" and not net.is_dm() and net.dm_here() and net.send_note("dm", Oath.question(ch)) != ""
 
 # Font of Magic (core/slots_back.gd): its window, from the Bonus list or the sheet. In a fight, points into a slot
 # take the bonus action (2014: a slot into points too), the turn lock first, and "Not used after all" takes it back.

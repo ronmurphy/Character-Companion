@@ -1318,6 +1318,8 @@ func _run() -> void:
 	Play.damage(bls, int(Rules.compute(bls).hitPoints.current))
 	var dsr := {}
 	for i in 30:
+		if int(Rules.compute(bls).hitPoints.current) > 0:  # a natural 20 woke them (1 in 20: it failed now and then)
+			Play.damage(bls, int(Rules.compute(bls).hitPoints.current))
 		Play.set_death_saves(bls, 0, 0)
 		dsr = await load("res://ui/death_saves.gd").roll(self, {}, bls, false, Callable())
 		if int(dsr.get("d", 0)) > 1 and int(dsr.get("d", 0)) < 20:

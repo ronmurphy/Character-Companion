@@ -8,7 +8,8 @@
 # From SRD 5.1 (2014) and SRD 5.2 (2024), CC-BY-4.0; each line checked against that year's text in
 # data/srd_magic_items.json.
 #
-# Stored in state.itemsOn: [{key, kind ("switch" | "potion"), id (the item's), name, fam, at (the
+# A paladin's Sacred Weapon (id: its weapon) and 2024's Divine Sense are kept here too, kind "feature" (core/oath.gd).
+# Stored in state.itemsOn: [{key, kind ("switch" | "potion" | "spell" | "feature"), id (the item's), name, fam, at (the
 # clock), fight, round, rounds (a minute or less: ends with the fight), hours, pick, score}]. A second casting
 # of the same spell that doesn't count for now: state.itemsWait (_put).
 # When Haste (or 2014's Potion of Speed) ends, its lethargy is one more: {kind "spell", tired, made
@@ -240,6 +241,8 @@ static func entry_of(ch: Dictionary, r: Dictionary) -> Dictionary:
 			return switch_entry(str(r.fam), y)
 		"spell":
 			return spell_fx(r)
+		"feature":
+			return load("res://core/oath.gd").entry(ch, r)
 	return potion_entry(str(r.fam), y)
 
 # ---------- spells on you (data/in_app.json "buff", core/in_app.gd) ----------
@@ -573,6 +576,9 @@ static func prune(ch: Dictionary, fight_id: String, round := -1) -> Array:
 	for w in switches(ch):
 		usable[str(w.id)] = true
 	gone.append_array(records(ch).filter(func(r): return str(r.get("kind", "")) == "switch" and not usable.has(str(r.get("id", ""))) and not (r in gone)))
+	# A Sacred Weapon you don't carry any more.
+	gone.append_array(records(ch).filter(func(r): return str(r.get("kind", "")) == "feature" and str(r.get("id", "")) != "" and not (r in gone) \
+		and not U.ag(ch, "items").any(func(it): return it is Dictionary and str(it.get("id", "")) == str(r.id))))
 	if gone.is_empty():
 		return []
 	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
@@ -701,6 +707,21 @@ static func weapon_dice(ch: Dictionary) -> Array:
 			out.append({"name": str(r.name), "dice": d})
 	return out
 
+# A paladin's Sacred Weapon on this weapon now: its record, {} when it isn't.
+static func lit(ch: Dictionary, it: Dictionary) -> Dictionary:
+	for r in records(ch):
+		if str(r.get("kind", "")) == "feature" and str(r.get("name", "")) == "Sacred Weapon" and str(r.get("id", "")) != "" and str(r.id) == str(it.get("id", "")):
+			return r
+	return {}
+
+# A condition came on: a paladin's own that end with it (2014's Sacred Weapon with Unconscious, 2024's Divine Sense
+# with Incapacitated or any that has it: incap). The records ended, for an undo.
+static func cond_ends(ch: Dictionary, name: String, incap: bool) -> Array:
+	var gone := records(ch).filter(func(r): return str(r.get("kind", "")) == "feature" and str(entry_of(ch, r).get("out", "")) in [name, "Incapacitated" if incap else name])
+	if gone.size():
+		_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
+	return gone
+
 # Is this weapon's own extra damage on now (Flame Tongue ablaze)? True for weapons without a switch.
 static func fire_on(ch: Dictionary, it: Dictionary) -> bool:
 	var fam := switch_fam(str(it.get("name", "")))
@@ -712,6 +733,8 @@ static func fire_on(ch: Dictionary, it: Dictionary) -> bool:
 
 # What it does, with its numbers filled in.
 static func text_of(ch: Dictionary, r: Dictionary) -> String:
+	if str(r.get("kind", "")) == "feature":
+		return load("res://core/oath.gd").text(ch, r)
 	var e := entry_of(ch, r)
 	var t := str(e.get("text", ""))
 	if str(r.get("kind", "")) == "spell":

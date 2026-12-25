@@ -1,6 +1,8 @@
 # Pictures of a cleric's Channel Divinity (ui/channel.gd) and 2024's Brutal Strike: the window's three uses, the
 # DM's cards, the turn's bar and the question after the hit (the user's four picks of 2026-12-24).
 # godot-offscreen.sh 1000x700 env HOME=/tmp/x … godot --path . -s res://tests/render_channel.gd -- OUT.png WHAT WxH [SCALE] [THEME]
+# A paladin's (core/oath.gd; the pick of 2026-12-25), WHAT: psacred pabjure psense, 2014's punholy psense14, plist
+# plist14 (the Action list), pbonus, prow (the tag on the attack), pstatus, pask (radiant?), pdm (Abjure Foes), pcard phorde (Divine Sense's).
 # WHAT: list turn spark foe life dm dm14 bar on fold ask order. W x H in the app's units (412x915: a phone).
 extends SceneTree
 
@@ -10,6 +12,8 @@ const Themes := preload("res://ui/themes.gd")
 const Channel := preload("res://core/channel.gd")
 const Effects := preload("res://core/effects.gd")
 const Fight := preload("res://core/fight.gd")
+const Pal := preload("res://tests/oath_check.gd")
+const Oath := preload("res://core/oath.gd")
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -32,11 +36,19 @@ func _run() -> void:
 	net.save_cb = func(): pass
 	var ck = Check.new()
 	var barb := what in ["bar", "on", "fold", "ask"]
+	var pal := what.begins_with("p")
+	var old := what in ["punholy", "psense14", "plist14"]
 	var me: Dictionary = Check.barb(17 if what == "ask" else 9) if barb else Check.cleric(7, "2024", ["Preserve Life"])
+	if pal:
+		me = Pal.pal(9, "2014" if old else "2024", Pal.DEVOTION if old else ["Channel Divinity", "Sacred Weapon", "Abjure Foes"])
 	if barb:
 		Effects.set_on(me, "Reckless Attack", true)
-	else:
+	elif not pal:
 		me["state"] = {"damage": 34}
+	elif what in ["prow", "pstatus", "pask"]:
+		Oath.light(me, "w-longsword")
+		if what != "prow":
+			Oath.sense(me)
 	me["display"] = {"theme": th}
 	ck.table_of(net, me)
 	net.lock_off = true
@@ -44,7 +56,9 @@ func _run() -> void:
 	if not barb:
 		toks[1].merge({"name": "Skeleton 1", "art": "skeleton"}, true)
 		toks[2].merge({"name": "Skeleton 2", "art": "skeleton"}, true)
-		toks[3].merge({"name": "Ghoul", "art": "ghoul", "c": 9}, true)
+		toks[3].merge({"name": "Ghoul", "art": "ghoul", "c": 9} if not pal else {"name": "Hell Hound", "art": "hell-hound", "c": 9}, true)
+		if pal:
+			toks.append({"id": "og", "name": "Ogre", "art": "ogre", "ed": "2024", "c": 8, "r": 7})
 		toks.append({"id": "z", "name": "Zombie", "art": "zombie", "ed": "2024", "c": 14, "r": 5})
 		for x in [["holt", "Holt", "dev2", 4], ["mira", "Mira", "dev3", 3], ["bee", "Bee", "dev4", 2]]:
 			toks.append({"id": x[0], "name": x[1], "owner": x[2], "color": "#5a96f0", "c": x[3], "r": 5})
@@ -69,9 +83,13 @@ func _run() -> void:
 		Effects.set_on(me, "Reckless Attack", true)
 	var before := root.get_children()
 	match what:
-		"list": ui._action_list()
-		"turn", "spark", "foe", "life":
-			load("res://ui/channel.gd").ask(self, t, me)
+		"list", "plist", "plist14": ui._action_list()
+		"pbonus": ui._bonus_list()
+		"pstatus": sh._status_menu()
+		"prow": pass
+		"pask": sh._sacred_hit(Check.new().atk(me, "Longsword"))
+		"turn", "spark", "foe", "life", "psacred", "pabjure", "psense", "punholy", "psense14":
+			load("res://ui/channel.gd").ask_at(self, t, me, {"pabjure": Oath.ABJURE, "psense": Oath.SENSE, "psense14": Oath.SENSE, "punholy": Oath.UNHOLY}.get(what, ""))
 			await process_frame
 			var w: Node = root.get_node("ChannelDivinity")
 			for x in {"spark": ["Do_DivineSpark", "Who_0"], "foe": ["Do_DivineSpark"], "life": ["Do_PreserveLife"]}.get(what, []):
@@ -102,6 +120,23 @@ func _run() -> void:
 			sh._brutal_wait = {"name": "Greataxe", "ms": Time.get_ticks_msec(), "seen": [], "tg": net.my_target().duplicate()}
 			net._log_merge({"id": "c2", "k": "hit", "from": "Greataxe (Eri)", "to": "Goblin", "by_dev": net.device_id(), "miss": false, "down": false, "undone": false, "dmg": 21, "taken": 21})
 			sh._brutal_verdict()
+		"pdm", "pcard", "phorde":
+			sh.queue_free()
+			ui.queue_free()
+			var foes := [Check.tok("s1", "Skeleton 1", "skeleton", 12, 10), Check.tok("im", "Quiet Man", "imp", 8, 14), Check.tok("v", "Baron Vane", "vampire-spawn", 9, 11, {"hp": 82, "hp_max": 82}), Check.tok("og", "Ogre", "ogre", 13, 12, {"hp": 60, "hp_max": 60})]
+			ck.out = a[0].get_base_dir()
+			ck._dm_table(net, foes)
+			net.sheets["dev1"] = me
+			seed(int(a[5]) if a.size() > 5 else 3)
+			net.ch["display"] = {"theme": th}
+			if what == "phorde":
+				for i in 14:
+					net.ch.maps[0].tokens.append(Check.tok("h%d" % i, "Skeleton %d" % (i + 2), "skeleton", 6 + i % 8, 5 + i / 8))
+			if what != "pdm":
+				net._note_in({"id": "n1", "from_dev": "dev1", "from": "Eri", "to": "dm", "to_name": "the DM", "text": Oath.question(Pal.pal(9, "2014")), "fam": "raven", "at": 0.0, "dm": false}, false)
+			else:
+				for f in [foes[0], foes[2], foes[3]]:
+					load("res://ui/hit_card.gd").player_attack(self, t, Oath.abjure_message(me, "Eri", f).merged({"dev": "dev1"}), net)
 		"dm", "dm14":
 			sh.queue_free()
 			ui.queue_free()
@@ -122,6 +157,11 @@ func _run() -> void:
 				for x in c.get_children():
 					if x is Control:
 						x.reparent(vp)
+						if c.name == "HitCards":  # as on that screen (ui/hit_card.gd _layer asked the window's)
+							x.position.y = size.y * (0.29 if size.y > size.x else 0.08)
+							x.custom_minimum_size.x = minf(size.x - 24 * K.S, 520 * K.S)
+							x.size = Vector2(x.custom_minimum_size.x, 0)
+							x.position.x = (size.x - x.size.x) / 2.0
 			else:
 				c.reparent(vp)
 				c.size = Vector2(size)

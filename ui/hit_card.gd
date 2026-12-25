@@ -554,7 +554,7 @@ static func turn_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> v
 	var mine: Dictionary = net.table_token(_from_id(net, r))
 	var all: Array = Channel.records(r, toks, mine, maxi(1, int(net.grid_feet())))
 	if all.is_empty():
-		note(tree, net.ch, "%s's Turn Undead: no undead within 30 ft of them on the map." % str(r.get("who", "A cleric")))
+		note(tree, net.ch, "%s's %s: no %s within 30 ft of them on the map." % [str(r.get("who", "A cleric")), str(r.get("attack", Channel.TURN)), "fiend or undead" if str(r.get("attack", "")) == Channel.Oath.UNHOLY else "undead"])
 	for x in all:
 		player_attack(tree, t, x, net)
 
@@ -988,6 +988,8 @@ static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: Strin
 			s.how = str(s.how) + " · %s: %s" % [when, " and ".join(s.cond).to_lower()]
 		if r.get("cond_wake", false) == true:
 			s["cond_wake"] = true  # Sleep: damage ends it (core/table_net.gd wake)
+		if r.get("cond_only", false) == true:
+			s["cond_only"] = true  # Abjure Foes: one of move, an action, a bonus action
 		if r.get("cond_stays") is Array:
 			s["cond_stays"] = r.cond_stays
 		if str(r.get("cond_note", "")) != "":
@@ -1020,6 +1022,8 @@ static func _cond_apply(net, s: Dictionary, on: bool) -> void:
 			op["seen"] = s.get("seen", false) == true
 		if on and s.get("cond_wake", false) == true:
 			op["wake"] = true
+		if on and s.get("cond_only", false) == true:
+			op["only"] = true
 		# (One that stays when the spell ends, Earthquake's Prone, isn't its concentration's to take off.)
 		if on and not by.is_empty() and not (s.get("cond_stays") is Array and n in s.cond_stays):
 			op["by"] = str(by.get("dev", ""))
@@ -1464,7 +1468,10 @@ static func _dm_group(tree: SceneTree, t: Dictionary, net, hits: Array, holder: 
 			types[str(x.type)] = true
 	var title := ("%s · %s%s" % [first.who, first.what, (" ×%d" % hits.size()) if hits.size() > 1 else ""]) if same and str(first.what) != "" else "%s · %d attacks" % [first.who, hits.size()]
 	var total := "No damage" if all <= 0 else (("%d %s in all" % [all, types.keys()[0]]).replace("  ", " ") if types.size() == 1 else "%d damage in all" % all)
-	if same and str(first.what) == Channel.TURN:
+	if same and str(first.what) == Channel.Oath.ABJURE:
+		var scared := hits.filter(func(x): return x.get("cond_on", false) == true).size()
+		total = ("%d frightened · each turn, only one of: move, action, bonus action" % scared) if scared else "None frightened"  # (once, not on each row)
+	elif same and str(first.what) in [Channel.TURN, Channel.Oath.UNHOLY]:
 		var gone := hits.filter(func(x): return x.get("gone", false) == true and int(x.applied) > 0).size()
 		var turned := hits.filter(func(x): return x.get("cond_on", false) == true and (int(x.applied) <= 0 or int(x.hp) > 0)).size()
 		var fell := hits.filter(func(x): return int(x.applied) > 0 and int(x.hp) <= 0).size() - gone  # to Sear Undead
@@ -1474,8 +1481,8 @@ static func _dm_group(tree: SceneTree, t: Dictionary, net, hits: Array, holder: 
 		total = "%s save, DC %d" % [str(first.get("ab", "")).to_upper(), int(first.get("dc", 0))]  # the DM's call for a save, nothing to take
 	elif same and int(first.get("pool_of", 0)) > 0:
 		total = "%d hit points in all, the lowest first" % int(first.pool_of)  # 2014 Sleep, Color Spray
-	var head := K.VB(0, [K.L(title, t.fh, 20, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(total, t.fb, 13, t.text2)])
-	var v := K.VB(6, [K.HB(12, [_player_face(net, str(first.who), t, 46), K.expand(K.center_v(head))])])
+	var head := K.VB(0, [K.L(title, t.fh, 20, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(total, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	var v := K.VB(6, [K.HB(12, [K.center_v(_player_face(net, str(first.who), t, 46)), K.expand(K.center_v(head))])])
 	var waiting := false
 	for x in hits:
 		v.add_child(K.drawn(Vector2(0, 1), func(c: Control): c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(t.text2, 0.25))))
@@ -1527,7 +1534,7 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 			bits.append("down")
 	elif int(s.hp_max) > 0:
 		bits.append("HP %d / %d" % [int(s.hp), int(s.hp_max)])
-	if _note_of(s) != "" and _note_on(s):
+	if _note_of(s) != "" and _note_on(s) and (say_what or not s.get("cond_only", false)):  # (Abjure Foes' is on top)
 		bits.append(_note_of(s))
 	if _absorbs(s) != "":
 		bits.append(_absorbs(s))

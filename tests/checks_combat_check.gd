@@ -340,7 +340,9 @@ func _weapons() -> void:
 	ok("a level 6 monk's fists count as magical", Play.weapon_stuff(monk, atk(monk, "Unarmed Strike")) == "magic")
 	var druid := hero("Druid", 5, kit, "2014", {"spells": [{"name": "Shillelagh", "level": 0}]})
 	ok("a druid's staff may have Shillelagh on: not known; their sword is plain", Play.weapon_stuff(druid, atk(druid, "Quarterstaff")) == "" and Play.weapon_stuff(druid, atk(druid, "Longsword")) == "plain", stuff.call(druid))
-	ok("a paladin's Sacred Weapon the same", Play.weapon_stuff(hero("Paladin", 5, kit, "2014", {"features": [{"name": "Channel Divinity: Sacred Weapon"}]}), atk(hero("Paladin", 5, kit, "2014", {"features": [{"name": "Channel Divinity: Sacred Weapon"}]}), "Longsword")) == "")
+	var pal := hero("Paladin", 5, kit, "2014", {"features": [{"name": "Channel Divinity: Sacred Weapon"}]})
+	ok("a paladin's sword is plain until Sacred Weapon is on it, then magical, and only that one", Play.weapon_stuff(pal, atk(pal, "Longsword")) == "plain" and load("res://core/oath.gd").light(pal, "w-longsword") != "" \
+		and Play.weapon_stuff(pal, atk(pal, "Longsword")) == "magic" and Play.weapon_stuff(pal, atk(pal, "Quarterstaff")) == "plain", stuff.call(pal))
 	# On the DM's card.
 	var net = Net.get_net(self)
 	var th: Dictionary = Themes.get_theme("obsidian")

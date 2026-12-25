@@ -692,11 +692,11 @@ static func set_cond(f: Dictionary, id: String, n: String, on: bool, left := -1,
 # The same condition from two effects at once: "each instance of the condition has its own duration, but the
 # condition's effects don't get worse" (SRD 5.1). The one shown is the one that lasts longest, and the others wait
 # in its "more", so an effect's end (its rounds, its spell, the DM's undo of its hit: uid) takes only its own off.
-# hold: the shown one as such a record {uid, left, wake, fell, again ("CON save, DC 15": as each of its turns ends), by (e.by_spell), src (e.src)}, {} when it's not on.
+# hold: the shown one as such a record {uid, left, wake, fell, again ("CON save, DC 15": as each of its turns ends), only (Abjure Foes: its turn is one of move, action, bonus action), by (e.by_spell), src (e.src)}, {} when it's not on.
 static func hold(e: Dictionary, n: String) -> Dictionary:
 	var h := {}
 	var c := _cond_of(e, n)
-	for k in ["uid", "left", "wake", "fell", "again"]:
+	for k in ["uid", "left", "wake", "fell", "again", "only"]:
 		if c.has(k):
 			h[k] = c[k]
 	for k in [["by", "by_spell"], ["src", "src"]]:
@@ -721,9 +721,9 @@ static func _hold_show(e: Dictionary, n: String, l: Array) -> void:
 		if int(top.get("left", -1)) > 0 and (int(h.get("left", -1)) <= 0 or int(h.left) > int(top.left)):
 			top = h
 	var c := _cond_of(e, n)
-	for k in ["uid", "wake", "fell", "again"]:
+	for k in ["uid", "wake", "fell", "again", "only"]:
 		c.erase(k)
-	for k in ["uid", "wake", "fell", "again"]:
+	for k in ["uid", "wake", "fell", "again", "only"]:
 		if top.has(k):
 			c[k] = top[k]
 	c["left"] = int(top.get("left", -1))

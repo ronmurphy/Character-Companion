@@ -786,6 +786,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 		if magic != 0:
 			parts.append({"label": "Magic", "value": magic})
 		parts += x.bonus_parts(["weapon-attacks", "ranged-weapon-attacks" if w.get("attack") == "ranged" else "melee-weapon-attacks"])
+		var lit: Dictionary = ItemPlay.lit(ch, it)  # a paladin's Sacred Weapon: CHA on its attack rolls, at least +1
+		if not lit.is_empty():
+			parts.append({"label": "Sacred Weapon", "value": maxf(1.0, x.am("cha"))})
 		var dmg_bonus: float = x.am(ab) + magic
 		for m in x.find("bonus", "weapon-damage"):  # Bracers of Archery: +2 with longbows and shortbows
 			if str(U.orv(w.get("baseType"), "")).to_lower() in (m.get("weapons", []) as Array).map(func(n): return str(n).to_lower()):
@@ -877,17 +880,19 @@ static func compute(ch: Dictionary) -> Dictionary:
 			atk.notes += (", " if str(atk.notes) != "" else "") + "Pact weapon"
 		atk["ab"] = ab  # the ability it attacks with (Reckless Attack: Strength; ui/sheet.gd _hit_roll)
 		# What it's made of, for 2014's "from nonmagical weapons" (core/play.gd weapon_stuff). "": the app can't
-		# tell (a club that Shillelagh may be on, a paladin's Sacred Weapon): the DM's call.
+		# tell (a club that Shillelagh may be on): the DM's call. 2014's Sacred Weapon makes one magical while it's on.
 		var made := str(it.name).to_lower()
-		if U.truthy(it.get("magic")) or magic != 0 or pact:
+		if U.truthy(it.get("magic")) or magic != 0 or pact or (not lit.is_empty() and not Edition.is_2024(ch)):
 			atk["stuff"] = "magic"
 		elif made.contains("silver"):
 			atk["stuff"] = "silvered"
 		elif made.contains("adamantine"):
 			atk["stuff"] = "adamantine"
 		else:
-			var may: bool = U.ag(ch, "features").any(func(f): return str(f.get("name", "")).ends_with("Sacred Weapon")) or (str(U.orv(w.get("baseType"), it.name)).to_lower() in ["club", "quarterstaff"] and spells.any(func(sp): return str(sp.get("name", "")) == "Shillelagh"))
+			var may: bool = str(U.orv(w.get("baseType"), it.name)).to_lower() in ["club", "quarterstaff"] and spells.any(func(sp): return str(sp.get("name", "")) == "Shillelagh")
 			atk["stuff"] = "" if may else "plain"
+		if not lit.is_empty():
+			atk["sacred"] = str(lit.key)  # its tag on the sheet, and 2024's question of the damage (ui/sheet.gd)
 		if monk_die > 0 and monk_weapon(w, Edition.is_2024(ch), ch):
 			atk["monk"] = true  # an attack with it opens 2014's bonus strike (core/table_net.gd swung)
 		if gwf:

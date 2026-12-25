@@ -3,13 +3,21 @@
 #   Turn Undead    the undead in reach, all in it; a tap leaves one out;
 #   Divine Spark   who first: an ally lights Heal, a foe Radiant;
 #   Preserve Life  shared out already, the worst hurt first; − and + change a row.
-# Opened by ui/turn_ui.gd channel, from the Action list and the sheet, in a fight or not.
-#   var r: Dictionary = await load("res://ui/channel.gd").ask(get_tree(), t, ch)
+# A paladin's (core/oath.gd; the user's pick A, 2026-12-25: mockups/shots/app/srd-4-6-options-paladin-channel.jpg):
+#   Sacred Weapon    which weapon;
+#   Abjure Foes      the nearest foes in reach picked already, as many as it takes; one more swaps the first out;
+#   Turn the Unholy  as Turn Undead, fiends too;
+#   Divine Sense     what it does, and Sense.
+# Opened by ui/turn_ui.gd channel, from the Action list, the Bonus list and the sheet, in a fight or not.
+#   var r: Dictionary = await load("res://ui/channel.gd").ask_at(get_tree(), t, ch, "what it opens at, or none")
 #   r = {do: "Turn Undead", ids, out} | {do: "Divine Spark", to: a target, as: "heal" | "radiant" | "necrotic"}
-#     | {do: "Preserve Life", give: [[a target, points], …]} | {cancel: true}
+#     | {do: "Preserve Life", give: [[a target, points], …]} | {do: "Sacred Weapon", id, name}
+#     | {do: "Abjure Foes", foes: [{id, name, ft}]} | {do: "Turn the Unholy", ids, out} | {do: "Divine Sense"}
+#     | {cancel: true}
 extends "res://ui/lay_hands.gd"
 
 const Channel := preload("res://core/channel.gd")
+const Oath := preload("res://core/oath.gd")
 
 var _do := ""
 var _undead := []  # core/channel.gd undead
@@ -18,14 +26,32 @@ var _on_map := false  # both this player's token and a map: feet are known
 var _as := ""
 var _hurt := []  # core/channel.gd wounded
 var _give := []  # points for each of _rows()
+var _first := ""
+var _left_l: Label
+var _unholy := []  # core/channel.gd undead, with the fiends
+var _foes := []  # core/oath.gd foes
+var _picks := []  # the ids Abjure Foes goes to, in the order they were picked
+var _weapons := []
+var _weapon := 0
 
-static func ask(tree: SceneTree, theme: Dictionary, ch: Dictionary) -> Dictionary:
+# (Not ask: Lay on Hands' takes no fourth.)
+static func ask_at(tree: SceneTree, theme: Dictionary, ch: Dictionary, first := "") -> Dictionary:
 	var p = load("res://ui/channel.gd").new()
 	p.name = "ChannelDivinity"
+	p._first = first
 	p.setup(tree, theme, ch)
 	tree.root.add_child(p)
 	var r: Dictionary = await p.done
 	return r
+
+static func ask(tree: SceneTree, theme: Dictionary, ch: Dictionary) -> Dictionary:
+	return await ask_at(tree, theme, ch)
+
+# What it offers: this character's uses of Channel Divinity; opened at 2014's Divine Sense, only that.
+static func offers(ch: Dictionary, first := "") -> Array:
+	if first == Oath.SENSE and not Edition.is_2024(ch):
+		return [Oath.SENSE] if not Oath.pool(ch, Oath.SENSE).is_empty() else []
+	return Channel.menu(ch)
 
 func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary) -> void:
 	t = theme if not theme.is_empty() else Themes.get_theme("obsidian")
@@ -37,6 +63,13 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary) -> void:
 	var feet: int = maxi(1, int(_net.grid_feet())) if _net != null and str(_net.role) != "" else 5
 	var hides: Callable = load("res://ui/target_pick.gd").hides_of(f)
 	_undead = Channel.undead(f.toks, mine, feet, hides)
+	var opts := offers(ch, _first)
+	if Oath.UNHOLY in opts:
+		_unholy = Channel.undead(f.toks, mine, feet, hides, true)
+	if Oath.ABJURE in opts:
+		_foes = Oath.foes(f.toks, mine, feet, hides)
+		_picks = _foes.filter(func(x): return int(x.ft) <= Oath.FAR).slice(0, Oath.cha(ch)).map(func(x): return x.id)
+	_weapons = Oath.weapons(ch) if Oath.SACRED in opts else []
 	var all := HealTo.targets(_net, ch, 999999)
 	var told := {}
 	for pl in _net.players() if _net != null and str(_net.role) != "" else []:
@@ -47,7 +80,9 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary) -> void:
 	_targets.append({"kind": "other", "id": "", "name": "Someone else", "ft": -1, "away": false, "tk": {}})
 	_pick_spark(_first_spark())
 	_give = Channel.share(Channel.points(ch), _rows().map(func(x): return x.need))
-	_do = Channel.options(ch)[0]
+	# What it opens at: what was asked for, else the first that can go now.
+	var can := opts.filter(func(o): return _why(o) == "")
+	_do = _first if _first in opts else (can[0] if can.size() else opts[0])
 	K.full(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var dim := ColorRect.new()
@@ -55,8 +90,8 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary) -> void:
 	K.full(dim)
 	add_child(dim)
 	K.on_tap(dim, _finish.bind({"cancel": true}))
-	var head := K.VB(4, [K.grip(t), K.HB(8, [K.expand(K.L("Channel Divinity", t.fh, 20, t.accent)),
-		K.center_v(K.L("%d of %d left" % [Channel.left(ch), int(Channel.pool(ch).get("max", 0))], t.fn, 13, t.text2))])])
+	_left_l = K.L("", t.fn, 13, t.text2)
+	var head := K.VB(4, [K.grip(t), K.HB(8, [K.expand(K.L("Channel Divinity" if opts == Channel.menu(ch) else str(opts[0]), t.fh, 20, t.accent)), K.center_v(_left_l)])])
 	head.name = "Grip"
 	_list = K.VB(9)
 	_foot = K.VB(0)
@@ -87,7 +122,8 @@ func _fill() -> void:
 		for c in box.get_children():
 			box.remove_child(c)
 			c.queue_free()
-	var opts := Channel.options(_ch)
+	_left_l.text = "%d of %d left" % [Channel.left_of(_ch, _do), int(Channel.pool_of(_ch, _do).get("max", 0))]
+	var opts := offers(_ch, _first)
 	if opts.size() > 1:
 		var what := _flow()
 		for o in opts:
@@ -102,6 +138,14 @@ func _fill() -> void:
 			_fill_spark()
 		Channel.LIFE:
 			_fill_life()
+		Oath.SACRED:
+			_fill_sacred()
+		Oath.UNHOLY:
+			_fill_turn(true)
+		Oath.ABJURE:
+			_fill_abjure()
+		Oath.SENSE:
+			_fill_sense()
 	_place.call_deferred()
 	if is_inside_tree() and not get_tree().process_frame.is_connected(_place):  # (wrapped words know their height a frame later)
 		get_tree().process_frame.connect(_place, CONNECT_ONE_SHOT)
@@ -112,7 +156,18 @@ func _grey(text: String, nm: String) -> Control:
 	p.name = nm
 	return p
 
+# Why this one can't go now ("" when it can): its counter's empty, or the turn has no room for it. (A paladin's take
+# different parts of the turn, so the window can be open for one of them only.)
+func _why(what: String) -> String:
+	if Channel.left_of(_ch, what) <= 0:
+		return "None left: %s." % ("a long rest brings them back" if what == Oath.SENSE and not Edition.is_2024(_ch) else ("a short rest brings one use back" if Edition.is_2024(_ch) else "a short rest brings it back"))
+	return str(_net.act_block(Channel.turn_of(_ch, what))) if _net != null and _net.in_fight() and not _net.my_entry().is_empty() else ""
+
 func _go(word: String, can: bool, r: Dictionary) -> Control:
+	var no := _why(str(r.do))
+	if no != "":
+		_list.add_child(_small(no, t.accent))
+		can = false
 	var f := _flow()
 	var go := _chip(word, can, func():
 		if can:
@@ -124,11 +179,13 @@ func _go(word: String, can: bool, r: Dictionary) -> Control:
 
 # ---------- Turn Undead ----------
 
-func _fill_turn() -> void:
-	var near := _undead.filter(func(x): return int(x.ft) <= Channel.REACH)
-	var far := _undead.filter(func(x): return int(x.ft) > Channel.REACH)
-	if _undead.size():
-		_list.add_child(_head("UNDEAD WITHIN 30 FT (TAP TO LEAVE ONE OUT)" if _on_map else "UNDEAD ON THE MAP (TAP TO LEAVE ONE OUT)"))
+# unholy: a paladin's Turn the Unholy, for fiends too.
+func _fill_turn(unholy := false) -> void:
+	var all := _unholy if unholy else _undead
+	var near := all.filter(func(x): return int(x.ft) <= Channel.REACH)
+	var far := all.filter(func(x): return int(x.ft) > Channel.REACH)
+	if all.size():
+		_list.add_child(_head(("FIENDS AND UNDEAD" if unholy else "UNDEAD") + (" WITHIN 30 FT" if _on_map else " ON THE MAP") + " (TAP TO LEAVE ONE OUT)"))
 		var who := _flow()
 		for x in near:
 			who.add_child(_chip(str(x.name), not _out.has(x.id), func():
@@ -142,11 +199,13 @@ func _fill_turn() -> void:
 		_list.add_child(who)
 	var at_table: bool = _net != null and str(_net.role) != ""
 	if near.is_empty():
-		_list.add_child(_small("No undead that you know of within 30 ft." if at_table and _on_map else "Each undead within 30 ft of you."))
+		_list.add_child(_small(("No %s that you know of within 30 ft." if at_table and _on_map else "Each %s within 30 ft of you.") % ("fiend or undead" if unholy else "undead")))
 	var y24 := Edition.is_2024(_ch)
 	var lv := Channel.level(_ch)
-	var does := "Each makes a WIS save against your DC %d. " % Channel.dc(_ch)
-	if y24:
+	var does := "Each makes a WIS save against your DC %d. " % (Oath.dc(_ch) if unholy else Channel.dc(_ch))
+	if unholy:
+		does += "Those that fail are turned for 1 minute, or until they take damage."
+	elif y24:
 		does += "Those that fail are Frightened and Incapacitated for 1 minute, or until they take damage" \
 			+ (", and take your Sear Undead: %s radiant." % Channel.sear(_ch) if Channel.sear(_ch) != "" else ".")
 	else:
@@ -154,12 +213,70 @@ func _fill_turn() -> void:
 			+ (". One of CR %s or lower is destroyed." % Channel.cr_word(Channel.destroys(lv)) if Channel.destroys(lv) >= 0 else ".")
 	_list.add_child(_small(does))
 	if at_table:
-		_list.add_child(_small("If there's one you can't see, or don't know is undead, the DM's screen adds it."))
+		_list.add_child(_small("If there's one you can't see, or don't know is %s, the DM's screen adds it." % ("a fiend or undead" if unholy else "undead")))
 	var ids := near.filter(func(x): return not _out.has(x.id)).map(func(x): return x.id)
-	_foot.add_child(_go("Turn %d undead" % ids.size() if ids.size() else "Turn undead", true,
-		{"do": Channel.TURN, "ids": ids, "out": _out.keys() + far.map(func(x): return x.id)}))
+	_foot.add_child(_go(("Turn %d" % ids.size() if ids.size() else "Turn them") if unholy else ("Turn %d undead" % ids.size() if ids.size() else "Turn undead"), true,
+		{"do": Oath.UNHOLY if unholy else Channel.TURN, "ids": ids, "out": _out.keys() + far.map(func(x): return x.id)}))
 
 const Edition := preload("res://core/edition.gd")
+
+# ---------- a paladin's ----------
+
+func _fill_sacred() -> void:
+	var y24 := Edition.is_2024(_ch)
+	if _weapons.is_empty():
+		_list.add_child(_small("No %sweapon equipped: equip one on Gear." % ("melee " if y24 else "")))
+		_foot.add_child(_go("Light it", false, {"do": Oath.SACRED}))
+		return
+	_weapon = mini(_weapon, _weapons.size() - 1)
+	_list.add_child(_head("WHICH WEAPON"))
+	var which := _flow()
+	for i in _weapons.size():
+		which.add_child(_chip(str(_weapons[i].name), i == _weapon, func():
+			_weapon = i
+			_fill(), "Weapon_%d" % i))
+	_list.add_child(which)
+	var plus := "+%d" % Oath.cha(_ch)
+	_list.add_child(_small(("Your Charisma, %s, on its attack rolls for 10 minutes, and its hits can be radiant. It's part of your Attack action." if y24 \
+		else "Your Charisma, %s, on its attack rolls for 1 minute, and it counts as magical. It takes your action.") % plus))
+	var w: Dictionary = _weapons[_weapon]
+	var on := Oath.ItemPlay.records(_ch).filter(func(r): return Oath._is(r, Oath.SACRED) and (y24 or str(r.id) == str(w.id)))
+	if on.size():
+		_list.add_child(_small("Your %s is lit already: %s." % [str(on[0].weapon), "its time starts over" if str(on[0].id) == str(w.id) else "that one goes out"], t.accent))
+	_foot.add_child(_go("Light the %s" % str(w.name), true, {"do": Oath.SACRED, "id": str(w.id), "name": str(w.name)}))
+
+func _fill_abjure() -> void:
+	var most := Oath.cha(_ch)
+	var near := _foes.filter(func(x): return int(x.ft) <= Oath.FAR)
+	if _foes.size():
+		_list.add_child(_head("UP TO %d %s" % [most, "WITHIN 60 FT" if _on_map else "ON THE MAP"]))
+		var who := _flow()
+		for x in near:
+			who.add_child(_chip(str(x.name), x.id in _picks, func():
+				if x.id in _picks:
+					_picks.erase(x.id)
+				else:
+					_picks.append(x.id)
+					if _picks.size() > most:
+						_picks.pop_front()
+				_fill(), "Foe_" + str(x.id)))
+		for x in _foes.filter(func(y): return int(y.ft) > Oath.FAR).slice(0, 8):
+			who.add_child(_grey("%s · %d ft" % [x.name, x.ft], "Far_" + str(x.id)))
+		_list.add_child(who)
+	if near.is_empty():
+		_list.add_child(_small("Nobody you can see within 60 ft." if _foes.size() else "Up to %d creature%s you can see within 60 ft of you." % [most, "" if most == 1 else "s"]))
+	_list.add_child(_small("Each makes a WIS save against your DC %d, or is Frightened for 1 minute, or until it takes damage. While it is, its turn is only one of these: move, an action, a bonus action." % Oath.dc(_ch)))
+	var foes := near.filter(func(x): return x.id in _picks)
+	_foot.add_child(_go("Abjure %s" % (str(foes[0].name) if foes.size() == 1 else ("%d foes" % foes.size() if foes.size() else "foes")), foes.size() > 0 or _foes.is_empty(), {"do": Oath.ABJURE, "foes": foes}))
+
+func _fill_sense() -> void:
+	var y24 := Edition.is_2024(_ch)
+	_list.add_child(_small(("For 10 minutes you know where any celestial, fiend or undead within 60 ft is, and which of the three it is. It takes a bonus action." if y24 \
+		else "Until the end of your next turn you know where any celestial, fiend or undead within 60 ft is, and which of the three it is, unless it's behind total cover. It takes your action.") \
+		+ " Places and objects that are consecrated or desecrated, too."))
+	var dm: bool = _net != null and str(_net.role) != "" and not _net.is_dm() and _net.dm_here()
+	_list.add_child(_small("Your DM is asked, and answers with a note only you get." if dm else "Your DM says what's there."))
+	_foot.add_child(_go("Sense them", true, {"do": Oath.SENSE}))
 
 # ---------- Divine Spark ----------
 

@@ -9,6 +9,7 @@
 #     radiant or necrotic damage with a CON save for half.
 #   Preserve Life  the Life domain's: 5 × the cleric level, shared among creatures within 30 ft, each to no more
 #     than half its hit point maximum. 2014: not undead or constructs. 2024: "Bloodied creatures", you too.
+# A paladin's uses are in the same window (menu): their rules are core/oath.gd's.
 # The window is ui/channel.gd. The saves are the DM's device's (ui/hit_card.gd turn_attack), as an area spell's.
 # The cleric's phone lists only the undead the players know about (told); the DM's adds the others (records).
 extends RefCounted
@@ -21,6 +22,7 @@ const Effects := preload("res://core/effects.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Hurt := preload("res://core/hurt.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
+const Oath := preload("res://core/oath.gd")
 
 const NAME := "Channel Divinity"
 const TURN := "Turn Undead"
@@ -58,6 +60,41 @@ static func options(ch: Dictionary) -> Array:
 		return []
 	return [TURN] + ([SPARK] if Edition.is_2024(ch) else []) + ([LIFE] if has_life(ch) else [])
 
+# ---------- both classes' ----------
+
+# Everything the window offers this character: the cleric's, then the paladin's.
+static func menu(ch: Dictionary) -> Array:
+	return options(ch) + Oath.options(ch)
+
+# The counter a use of this comes from.
+static func pool_of(ch: Dictionary, what: String) -> Dictionary:
+	return Oath.pool(ch, what) if what in Oath.ALL else pool(ch)
+
+static func left_of(ch: Dictionary, what: String) -> int:
+	var tr := pool_of(ch, what)
+	return maxi(0, int(tr.max) - int(tr.used)) if not tr.is_empty() else 0
+
+# What of the turn it takes (core/table_net.gd act_block's word): a cleric's are all actions.
+static func turn_of(ch: Dictionary, what: String) -> String:
+	return Oath.turn_of(ch, what) if what in Oath.ALL else "action"
+
+# Uses left in all: a 2024 cleric and paladin has a counter for each.
+static func left_all(ch: Dictionary) -> int:
+	var by := {}
+	for o in menu(ch):
+		by[str(pool_of(ch, o).get("key", ""))] = left_of(ch, o)
+	return by.values().reduce(func(a, b): return a + b, 0)
+
+# What a counter's button opens the window at (its key), "" when it isn't one of these: 2014's Divine Sense too,
+# whose uses are its own.
+static func opens(ch: Dictionary, key: String) -> String:
+	if key == "":
+		return ""
+	for o in menu(ch) + [Oath.SENSE]:
+		if str(pool_of(ch, o).get("key", "")) == key:
+			return o
+	return ""
+
 # "the DC equals the spell save DC from this class".
 static func dc(ch: Dictionary, s := {}) -> int:
 	var c: Dictionary = s if not s.is_empty() else Rules.compute(ch)
@@ -85,28 +122,33 @@ static func cr_word(cr: float) -> String:
 static func is_undead(tk: Dictionary) -> bool:
 	return str(Monsters.of(tk).get("type", "")).to_lower().contains("undead")
 
+# What it turns: undead, and fiends with Turn the Unholy.
+static func turns(tk: Dictionary, unholy := false) -> bool:
+	return is_undead(tk) or (unholy and str(Monsters.of(tk).get("type", "")).to_lower().contains("fiend"))
+
 const UNDEAD_WORDS := ["undead", "skeleton", "zombie", "ghoul", "ghast", "ghost", "vampire", "lich", "mummy", "wight", "wraith", "specter", "spectre",
 	"revenant", "banshee", "wisp", "poltergeist", "corpse", "bones", "death"]
+const FIEND_WORDS := ["fiend", "demon", "devil", "hell ?hound", "succubus", "incubus", "imps?\\b"]
 
 # Whether the name a player reads on it says what it is: its stat block's whole name (Shadow), or a word for an
 # undead. (A vampire on the map as "Baron Vane" isn't in the cleric's list, nor an Ogre Zombie as "Ogre": that
 # would give it away.)
-static func told(tk: Dictionary) -> bool:
+static func told(tk: Dictionary, unholy := false) -> bool:
 	var nm := str(tk.get("name", "")).to_lower()
 	var own := str(Monsters.of(tk).get("name", "")).to_lower().strip_edges()
 	# (From a word's start: a vampire called "Dwight" isn't told by the "wight" in it, nor lichen by "lich". A lich may
 	# have a number, or be a demilich or a dracolich.)
-	return (own != "" and nm.contains(own)) or RegEx.create_from_string("\\b(?:%s|(?:demi|draco)?lich(?:es)?(?![a-z])|mummies)" % "|".join(UNDEAD_WORDS.filter(func(w): return w != "lich"))).search(nm) != null
+	return (own != "" and nm.contains(own)) or RegEx.create_from_string("\\b(?:%s|(?:demi|draco)?lich(?:es)?(?![a-z])|mummies)" % "|".join(UNDEAD_WORDS.filter(func(w): return w != "lich") + (FIEND_WORDS if unholy else []))).search(nm) != null
 
 static func _up(tk: Dictionary) -> bool:
 	return int(tk.get("hp", 1)) > 0
 
 # The undead the cleric's own device may name: [{id, name, ft}], nearest first (ft -1: not both on the map).
 # hides: whether the fog hides one here (ui/map_view.gd fog_hides_id).
-static func undead(toks: Array, mine: Dictionary, feet: int, hides := Callable()) -> Array:
+static func undead(toks: Array, mine: Dictionary, feet: int, hides := Callable(), unholy := false) -> Array:
 	var out := []
 	for tk in toks:
-		if tk is Dictionary and TargetPick._monster(tk) and str(tk.get("id", "")) != "" and _up(tk) and is_undead(tk) and told(tk) \
+		if tk is Dictionary and TargetPick._monster(tk) and str(tk.get("id", "")) != "" and _up(tk) and turns(tk, unholy) and told(tk, unholy) \
 				and not (hides.is_valid() and hides.call(str(tk.id))):
 			out.append({"id": str(tk.id), "name": str(tk.get("name", "?")), "ft": TargetPick.gap(mine, tk) * feet if not mine.is_empty() else -1})
 	out.sort_custom(func(a, b): return a.ft < b.ft)
@@ -118,6 +160,10 @@ static func turn_message(ch: Dictionary, who: String, ids: Array, out: Array, se
 	return {"who": who, "attack": TURN, "to": "", "to_id": "", "dmg": 0, "type": "", "crit": false, "magic": true, "ed": Edition.of(ch), "nofx": true, "rolls": rolls,
 		"turning": {"ids": ids, "out": out, "lv": level(ch), "dc": dc(ch), "sear": sear_n}}
 
+# A 2014 paladin's Turn the Unholy, the same way. (lv 1: an older DM's app destroys nothing either.)
+static func unholy_message(ch: Dictionary, who: String, ids: Array, out: Array) -> Dictionary:
+	return turn_message(ch, who, ids, out).merged({"attack": Oath.UNHOLY, "turning": {"ids": ids, "out": out, "lv": 1, "dc": Oath.dc(ch), "sear": 0, "fiends": true}}, true)
+
 # On the DM's device: that message as one attack record for each undead (ui/hit_card.gd player_attack). Those
 # within 30 ft of the cleric's token the message doesn't name are in it too, as "unseen": what the players
 # weren't told stays between the DM's device and the DM.
@@ -126,6 +172,7 @@ static func records(r: Dictionary, toks: Array, mine: Dictionary, feet: int) -> 
 	var ids: Array = (m.get("ids", []) as Array).map(func(x): return str(x)).slice(0, 60) if m.get("ids") is Array else []
 	var skip: Array = (m.get("out", []) as Array).map(func(x): return str(x)) if m.get("out") is Array else []
 	var y24: bool = str(r.get("ed", "")) == "2024"
+	var unholy: bool = m.get("fiends", false) == true
 	var cr := destroys(clampi(int(U.num(m.get("lv"))), 1, 20)) if not y24 else -1.0
 	var one := r.duplicate(true)
 	for k in ["turning", "fx_wait", "seen", "defied"]:
@@ -142,13 +189,13 @@ static func records(r: Dictionary, toks: Array, mine: Dictionary, feet: int) -> 
 		if not (tk is Dictionary) or not TargetPick._monster(tk) or not _up(tk):
 			continue
 		var id := str(tk.get("id", ""))
-		var more: bool = not (id in ids) and not (id in skip) and not mine.is_empty() and is_undead(tk) and TargetPick.gap(mine, tk) * feet <= REACH
+		var more: bool = not (id in ids) and not (id in skip) and not mine.is_empty() and turns(tk, unholy) and TargetPick.gap(mine, tk) * feet <= REACH
 		if id == "" or not (id in ids or more):
 			continue
 		var x: Dictionary = one.duplicate(true).merged({"to": str(tk.get("name", "")), "to_id": id}, true)
 		if more:
 			x["unseen"] = true
-			if told(tk):  # only the fog hid it from the cleric: its chip shows like the others'
+			if told(tk, unholy):  # only the fog hid it from the cleric: its chip shows like the others'
 				x["seen"] = true
 		# 2014's Turn Defiance: the saves are made together, so a ghast that fails first still helps the ghouls.
 		if str(Monsters.of(tk).get("name", "")).to_lower().contains("ghoul"):
@@ -261,8 +308,8 @@ static func even(n: int, needs: Array) -> Array:
 	return out
 
 # One use gone; the counter's key.
-static func spend(ch: Dictionary) -> String:
-	var tr := pool(ch)
+static func spend(ch: Dictionary, what := "") -> String:
+	var tr := pool_of(ch, what)
 	if tr.is_empty() or int(tr.used) >= int(tr.max):
 		return ""
 	Play.set_used(ch, str(tr.key), int(tr.used) + 1)

@@ -9,7 +9,7 @@
 #   heal (roll: yourself), pool (die, most: dice from a pool, you or another player), rage,
 #   move (Dash / Disengage / Hide / Dodge), spell (spell: its index), potion (item: its id, roll),
 #   temp (temporary hit points: temp, the dice), aim (Steady Aim),
-#   hands (Lay on Hands: its window, ui/lay_hands.gd),
+#   hands (Lay on Hands: its window, ui/lay_hands.gd), sense (a 2024 paladin's Divine Sense: ui/channel.gd),
 #   innate (Innate Sorcery on), give (die: Bardic Inspiration to another player), use (spend one use), mark (nothing to spend)}.
 #   reach: feet, for one that can go to another player (Healing Light 60, a potion 5).
 #   paid: the buttons that spend a use, when others on the row are free (a 2024 monk's: _focus); no
@@ -77,6 +77,15 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 			out.append(e)
 		for n in feats.keys() + res.keys():
 			if LayHands.is_name(str(n)):
+				seen[n] = true
+	# A 2024 paladin's Divine Sense (core/oath.gd): a use of Channel Divinity, in its window (ui/channel.gd).
+	var oath = load("res://core/oath.gd")
+	if oath.SENSE in oath.options(ch):
+		var e := _entry("Divine Sense", "Features", "Channel Divinity: where celestials, fiends and undead are within 60 ft, for 10 minutes", "sense", _uses(oath.pool(ch)))
+		e.btns = ["Choose ›"]
+		out.append(e)
+		for n in feats.keys() + res.keys():
+			if str(n).ends_with("Divine Sense") or str(n) == "Channel Divinity" or str(n) == "Channel Divinity (Paladin)":
 				seen[n] = true
 	# Quickened Spell (Metamagic; Duet's SRD gaps, 2026-12-20, #15; the owner's design): with its feature
 	# (any name with "Quickened Spell" in it, as D&D Beyond's Metamagic picks come) and a Sorcery Points

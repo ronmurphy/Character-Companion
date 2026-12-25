@@ -21,7 +21,7 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Divine Sense: 2014 an action, 1 + CHA times | p. 30 | | Its counter, `core/maker.gd class_uses` | maker | right |
-| Divine Sense: 2024 a use of Channel Divinity, 10 minutes | | p. 55 | The words only | | **missing** |
+| Divine Sense: 2024 a use of Channel Divinity, 10 minutes. Both years: which are near is the DM's to say | | p. 55 | `core/oath.gd`: asked by a private note, answered from the DM's card (`ui/sense_card.gd`) | oath | **fixed** |
 | Lay on Hands: 5 × level; poison (and 2014's disease) for 5 | p. 31 | p. 54 | `core/lay_hands.gd` | lay_hands | right |
 | Spellcasting: prepared, CHA, focus | p. 31 | p. 54 | `core/spell_list.gd`, `core/materials.gd` | spell_add, materials | right |
 | Divine Smite: 2d8 + 1d8 a slot level, 1d8 more on undead and fiends; 2014 5d8 at most | p. 31–32 | p. 54 | `core/play.gd smite_d8`, `ui/sheet.gd _smite` | smite | right |
@@ -31,13 +31,13 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Faithful Steed: Find Steed prepared, once free | | p. 55 | `data/srd_origins.json` class_spells | maker | right |
 | Aura of Protection, 30 ft at 18; one at a time | p. 32 | p. 55 | `core/effects.gd aura_of`, `core/table_net.gd aura_from` | srd_fixes, srd_review2 | right |
 | Aura of Courage: you and your allies can't be frightened in it | p. 32 | p. 55 | `core/maker.gd class_mods`, `core/play.gd aura_no` | paladin_ranger_rogue | **fixed** |
-| Abjure Foes: CHA creatures, a WIS save or Frightened | | p. 55 | The words only | | **missing** |
+| Abjure Foes: CHA creatures, a WIS save or Frightened, and one of move, action, bonus action | | p. 55 | `core/oath.gd abjure_message`; the saves are the DM's device's | oath | **fixed** |
 | Improved Divine Smite; Radiant Strikes | p. 32 | p. 55 | `core/play.gd radiant_strikes` | srd_review2 | right |
 | Cleansing Touch: CHA times, ends a spell | p. 32 | | Its counter now; the spell is ended by hand | paladin_ranger_rogue | **fixed** |
 | Restoring Touch: more conditions for 5 points each | | p. 55 | `core/lay_hands.gd` | lay_hands | right |
 | Devotion, the oath's spells | p. 33 | p. 56 | `data/srd_origins.json` sub_spells | spell_add | right |
-| Devotion, Sacred Weapon: CHA on attack rolls | p. 33 | p. 56 | The words only | | **missing** |
-| Devotion, Turn the Unholy: fiends and undead | p. 33 | | The words only (a cleric's Turn Undead is `core/channel.gd`) | | **missing** |
+| Devotion, Sacred Weapon: CHA on attack rolls; 2014 magical, 2024 radiant if you like | p. 33 | p. 56 | `core/oath.gd light`, `core/engine.gd`, `ui/sheet.gd _sacred_hit`; its light is put on the map with the Light button | oath | **fixed** |
+| Devotion, Turn the Unholy: fiends and undead | p. 33 | | `core/channel.gd unholy_message`, as a cleric's Turn Undead | oath | **fixed** |
 | Devotion, Aura of Devotion: not charmed | p. 33 | p. 56 | As Aura of Courage | paladin_ranger_rogue | **fixed** |
 | Devotion, Purity of Spirit: always Protection from Evil and Good | p. 33 | | The words only | | **missing** |
 | Devotion, Smite of Protection: Half Cover in the aura | | p. 57 | The words only | | **missing** |
@@ -106,8 +106,6 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 
 ## What's left, the ones a table meets most often first
 
-1. **A paladin's Channel Divinity**, in one window as the cleric's: Sacred Weapon, Turn the Unholy, 2024's Abjure
-   Foes and Divine Sense. Pictures first.
-2. Nature's Veil's Invisible with its own end; Multiattack Defense; Superior Hunter's Prey and Defense.
-3. High levels: Holy Nimbus, Purity of Spirit, Smite of Protection, Volley and Whirlwind Attack, Thief's Reflexes,
+1. Nature's Veil's Invisible with its own end; Multiattack Defense; Superior Hunter's Prey and Defense.
+2. High levels: Holy Nimbus, Purity of Spirit, Smite of Protection, Volley and Whirlwind Attack, Thief's Reflexes,
    2014's Foe Slayer and Feral Senses.

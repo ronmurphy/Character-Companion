@@ -1632,7 +1632,7 @@ func wake(id: String, n := 0, key := "") -> Array:
 		for c in e.get("conds", []):
 			for h in Fight.holds_of(e, str(c.n)).filter(func(x): return x.get("wake", false) == true).slice(0, 1):
 				var by: Dictionary = h.by if h.get("by") is Dictionary else {}
-				off.append({"n": str(c.n), "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(h.get("again", ""))})
+				off.append({"n": str(c.n), "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(h.get("again", "")), "only": h.get("only", false) == true})
 	if off.size():
 		_woken[id] = _woke_rec(off, _woken.get(id, {}))
 	for c in off:
@@ -1666,7 +1666,7 @@ func _asleep_again(id: String, n: int, key: String) -> void:
 		return
 	_woken.erase(id)
 	for c in _still_on(w):
-		fight_op({"op": "cond", "id": id, "n": c.n, "on": true, "left": c.left, "wake": true, "uid": str(c.get("uid", "")) if str(c.get("uid", "")) != "" else "woke", "by": c.by, "spell": c.spell, "secret": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(c.get("again", ""))})
+		fight_op({"op": "cond", "id": id, "n": c.n, "on": true, "left": c.left, "wake": true, "uid": str(c.get("uid", "")) if str(c.get("uid", "")) != "" else "woke", "by": c.by, "spell": c.spell, "secret": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(c.get("again", "")), "only": c.get("only", false) == true})
 
 # What of it would still be on now: the same fight, rounds left, its caster still concentrating.
 func _still_on(w: Dictionary) -> Array:
@@ -3661,6 +3661,9 @@ func _note_in(n: Dictionary, copy: bool) -> void:
 	x["read"] = false
 	notes.append(x)
 	notes_changed.emit()
+	if not copy and is_inside_tree() and is_dm() and load("res://core/oath.gd").asked(str(x.get("text", ""))) and load("res://ui/sense_card.gd").came(get_tree(), x, self):
+		x["read"] = true  # a paladin's Divine Sense: a card with the answer ready, no familiar
+		return
 	if not copy and is_inside_tree():
 		load("res://ui/familiar_note.gd").came(get_tree(), x, self)
 
@@ -5503,6 +5506,10 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				put["again"] = str(op.again).left(24)  # "CON save, DC 15": it saves again as each of its turns ends (core/reminders.gd)
 			else:
 				put.erase("again")
+			if on and op.get("only", false) == true:
+				put["only"] = true  # a paladin's Abjure Foes: its turn is a move, an action or a bonus action (core/reminders.gd)
+			else:
+				put.erase("only")
 			for k in ["sec", "seen"]:
 				put.erase(k)
 			if on and sec:

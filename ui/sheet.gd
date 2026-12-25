@@ -697,6 +697,14 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 			return tg)))
 		var turned := fx.filter(func(n): return FX_TURN.has(n))
 		v.add_child(_small("While on, the app counts it: resistances when the DM's damage comes, advantage on rolls, extra damage, a higher save DC." + ((" In a fight, %s from here uses your bonus action, as the strip does (hold it to just switch it)." % " or ".join(turned)) if turned.size() else "") + " A rest ends it."))
+	# A paladin's Sacred Weapon and Divine Sense (core/oath.gd): started in Channel Divinity's window, ended here.
+	var feats := ItemPlay.records(ch).filter(func(r): return str(r.kind) == "feature")
+	if feats.size():
+		if fx.is_empty():
+			v.add_child(K.L("ABILITIES IN PLAY", t.fb, 11, t.text2))
+		v.add_child(_chip_flow(feats.map(func(r):
+			var tl := ItemPlay.time_line(ch, r, _fight_id(), _fight_round())
+			return _toggle(str(r.name) + ((" · " + tl) if tl != "" else ""), true, FX_COL, _item_on_info.bind(str(r.key)), "effect"))))
 	# Items in play (core/item_play.gd; the user's pick A, 2026-12-13): the items this character can
 	# switch on, and the potions drunk that still last.
 	var sws := ItemPlay.switches(ch)
@@ -1032,7 +1040,13 @@ func _item_on_info(key: String) -> void:
 	var words := ItemPlay.text_of(ch, r) + ("\n\nIt lasts " + tl + "." if tl != "" else "")
 	if str(r.kind) == "switch" and off == "bonus":
 		words += "\n\nEnding it takes a bonus action: in a fight, use the Bonus list."
-	_info_sheet(str(r.name), FX_COL, words, [["End it", t.danger, func():
+	var btns := []
+	if str(r.kind) == "feature" and str(r.name) == Channel.Oath.SENSE:  # while it lasts: what has come into reach since?
+		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+			if tu.has_method("sense_ask") and is_same(tu.ch, ch) and _table() != null and _table().role != "":
+				btns = [["Ask the DM again", t.accent, func():
+					_toast(str(r.name), "The DM has been asked: the answer comes as a note." if tu.sense_ask() else "The DM isn't here now.", "")]]
+	_info_sheet(str(r.name), FX_COL, words, btns + [["End it", t.danger, func():
 		var said := ItemPlay.end(ch, key)
 		_status_saved()
 		_changed()
@@ -1859,8 +1873,8 @@ func _trackers_card() -> Control:
 		col.add_child(K.L("%d of %d%s" % [left, tr.max, (" · " + reset) if reset != "" else ""], t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
 		if tr.kind == "resource" and LayHands.is_name(str(tr.name)):
 			col.add_child(K.HB(0, [_hands_chip()]))
-		elif tr.kind == "resource" and str(Channel.pool(ch).get("key", "")) == str(tr.key):
-			col.add_child(K.HB(0, [_hands_chip("channel", "ChannelUse")]))
+		elif tr.kind == "resource" and Channel.opens(ch, str(tr.key)) != "":
+			col.add_child(K.HB(0, [_hands_chip("channel", "ChannelUse", "Use ›", Channel.opens(ch, str(tr.key)))]))
 		elif tr.kind == "resource" and str(tr.name) == "Bardic Inspiration" and not ClassPlay.font(ch).is_empty():
 			col.add_child(K.HB(0, [_font_chip()]))
 		elif tr.kind == "resource" and str(ClassPlay.cunning(ch).get("res", "")) == str(tr.key):
@@ -1874,14 +1888,14 @@ func _trackers_card() -> Control:
 
 # Lay on Hands' way in from the sheet (ui/turn_ui.gd lay_hands: in a fight it goes through the turn).
 # Its counter could only be counted down (the user's list, 2026-12-22).
-# fn: the turn bar's (Channel Divinity's is "channel").
-func _hands_chip(fn := "lay_hands", nm := "HandsUse", word := "Use ›") -> Control:
+# fn: the turn bar's (Channel Divinity's is "channel", what: what its window opens at).
+func _hands_chip(fn := "lay_hands", nm := "HandsUse", word := "Use ›", what := "") -> Control:
 	var b := K.P(t.roll_btn, K.L(word, t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 5, 12, 5])
 	b.name = nm
 	K.on_tap(b, func():
 		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
 			if tu.has_method(fn):
-				tu.call(fn)
+				tu.callv(fn, [what] if what != "" else [])
 				return)
 	return b
 
@@ -1996,6 +2010,8 @@ func _attacks_card() -> Control:
 			if a.has("mastTag"):
 				sub_l.add_child(K.center_v(_mast_tag(a)))
 		var name_col := K.VB(0, [K.L(a.name, t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), sub_l])
+		if a.has("sacred"):
+			name_col.add_child(K.HB(0, [_sacred_tag(a)]))
 		var d20 := K.icon("d20", t.accent, 15)
 		var hit := K.P(t.roll_btn, K.HB(5, [d20, K.L(U.signed(a.toHit), t.fn, 17, t.text)]), [9, 5, 10, 5])
 		hit.custom_minimum_size.x = 72 * K.S  # same width for +2 and +11, so the column lines up
@@ -2048,6 +2064,32 @@ func _mast_tag(a: Dictionary) -> Control:
 	tag.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(tag, mast_info.bind(str(m.kind)))
 	return tag
+
+# A paladin's Sacred Weapon on this one (core/oath.gd), and how long: a tap says what it does, with End it.
+func _sacred_tag(a: Dictionary) -> Control:
+	var words := "Sacred"
+	for r in ItemPlay.records(ch):
+		if str(r.key) == str(a.sacred):
+			var tl := ItemPlay.time_line(ch, r, _fight_id(), _fight_round()).get_slice(" · ", 0).replace("minutes", "min")
+			words += (" · " + tl) if tl != "" else ""
+	var tag := K.P({"fill": t.accent, "radius": 9}, K.L(words, t.fb, 11, t.card.fill), [7, 1, 7, 2])
+	tag.name = "SacredTag"
+	tag.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(tag, _item_on_info.bind(str(a.sacred)))
+	return tag
+
+# A hit with a 2024 Sacred Weapon: "its normal damage type or Radiant damage", asked before the damage goes, the last
+# pick first. The attack is rolled by then, so a closed question is the weapon's own type, not "no attack".
+func _sacred_hit(a: Dictionary) -> Dictionary:
+	var own := _dmg_type(a)
+	if not a.has("sacred") or _rules() != "2024" or own in ["", "radiant"]:
+		return a
+	var st := Play._state(ch)
+	var typ := await _ask_type(str(a.name), ["radiant", own], str(st.get("sacredLast", "")), {}, "which damage, if it hits?", "Sacred Weapon: radiant, or the weapon's own. Close this for its own.")
+	if typ != "":
+		st["sacredLast"] = typ
+		_changed_quiet()
+	return a.merged({"damage": "%s Radiant" % str(a.damage).get_slice(" ", 0)}, true) if typ == "radiant" else a
 
 func mast_info(kind := "") -> void:
 	if await load("res://ui/mastery.gd").ask(get_tree(), t, ch, kind):
@@ -2804,6 +2846,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 		_miss_fx(str(a.name), _dmg_type(a))
 		_nat1_said(str(a.name), h)
 		return
+	a = await _sacred_hit(a)
 	# Paralyzed or unconscious, and you're within 5 ft: a hit is a critical hit (its dice doubled; the
 	# DM's card still compares the roll with its AC).
 	# A Champion's 19 (or 18) is one too if it hits, the same way (core/play.gd crit_range).
@@ -2918,6 +2961,7 @@ func _roll_damage(a: Dictionary) -> void:
 	a = await _typed(a)
 	if a.is_empty():
 		return
+	a = await _sacred_hit(a)
 	var lh := _last_hit
 	var recent := hit_goes_with(lh, str(a.name), Time.get_ticks_msec(), _my_turn_key())
 	var dm: Array = await _damage_roll(a, recent and (lh.get("crit", false) or lh.get("auto", false)))
@@ -8127,8 +8171,8 @@ func _feat_uses(f: Dictionary) -> Control:
 			var p := K.pips(tr.max, tr.max - tr.used, t.success, t.success, 6.0, "circle")
 			p.gui_input.connect(_pip_input.bind(p, tr, 6.0))
 			var uses := K.HB(6, [K.center_v(p), K.center_v(K.L("%d/%d %s" % [tr.max - tr.used, tr.max, tr.reset], t.fn, 12, t.text2))])
-			if str(Channel.pool(ch).get("key", "")) == str(tr.key):
-				uses.add_child(K.center_v(_hands_chip("channel", "ChannelUse")))
+			if Channel.opens(ch, str(tr.key)) != "":
+				uses.add_child(K.center_v(_hands_chip("channel", "ChannelUse", "Use ›", Channel.opens(ch, str(tr.key)))))
 			var trade := _slots_chip(str(tr.name), str(tr.key))
 			if trade != null:
 				uses.add_child(K.center_v(trade))

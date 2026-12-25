@@ -79,6 +79,9 @@ static func _go_down(ch: Dictionary) -> void:
 	else:
 		st.erase("downRage")
 	Effects.set_on(ch, "Draconic Flight", false)  # a 2024 dragonborn's wings, with Incapacitated
+	st["downFx"] = ItemPlay.cond_ends(ch, "Unconscious", true)  # a paladin's Sacred Weapon (2014), Divine Sense (2024)
+	if st.downFx.is_empty():
+		st.erase("downFx")
 	# Wild Shape ends too (2014 "drop to 0 hit points", 2024 Unconscious: _shape_ends), kept as this
 	# drop's for never_down, as Rage is.
 	var sh := _shape_ends(ch, "Unconscious")
@@ -118,6 +121,9 @@ static func never_down(ch: Dictionary, hp := 1) -> void:
 		st["shape"] = st.downShape  # still a wolf, at 1 HP
 		st.erase("shapeEnded")
 	st.erase("downShape")
+	if st.get("downFx") is Array:
+		ItemPlay.undo_end(ch, st.downFx)
+	st.erase("downFx")
 	heal(ch, maxi(1, hp))
 
 # Dropped to 0 HP by damage and not killed outright: what catches them, done here (the DM's hits, core/table_net.gd
@@ -2198,6 +2204,7 @@ static func set_condition(ch: Dictionary, name: String, on: bool, undo := false)
 		_shape_ends(ch, name)  # and Wild Shape, by the same steps
 		if name in INCAPACITATING:
 			Effects.set_on(ch, "Draconic Flight", false)  # "or have the Incapacitated condition" (SRD 5.2)
+			ItemPlay.cond_ends(ch, name, true)  # a paladin's Divine Sense too; 2014's Sacred Weapon with Unconscious
 	if on and name in INCAPACITATING:
 		return end_concentration(ch)
 	return ""
