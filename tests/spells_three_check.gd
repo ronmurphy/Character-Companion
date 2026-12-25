@@ -6,11 +6,15 @@ const Play := preload("res://core/play.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const InApp := preload("res://core/in_app.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
+const ItemPlay := preload("res://core/item_play.gd")
+const TargetPick := preload("res://ui/target_pick.gd")
 const SLOTS := [{"level": 1, "max": 9, "used": 0}, {"level": 2, "max": 9, "used": 0}, {"level": 3, "max": 9, "used": 0}, {"level": 4, "max": 9, "used": 0}, {"level": 5, "max": 9, "used": 0}]
-const ALL_OF_THEM := 53
+const ALL_OF_THEM := 91
 
 var net
 var Sub := GDScript.new()
+var picks := []  # what's tapped in each "who?" card of a cast, by token id ("" that's all, "x" closed)
+var words_in := ""  # and what those cards said
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -22,13 +26,18 @@ func _run() -> void:
 	Sub.source_code = "extends \"res://ui/sheet.gd\"\nvar aims := []\nvar said := \"\"\nvar asked := []\nvar answers := {}\n" \
 		+ "func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> String:\n\taims.append([what, reach_ft])\n\treturn \" → Goblin\"\n" \
 		+ "func _toast(a, b, c = null, d = 4.0, e = null) -> void:\n\tsaid += str(a) + str(b)\n" \
-		+ "func _ask_type(what: String, list: Array, last: String, words := {}, q := \"which type?\", note := \"\") -> String:\n\tasked.append([what, list, q])\n\treturn str(answers.get(what, \"\"))\n"
+		+ "func _ask_type(what: String, list: Array, last: String, words := {}, q := \"which type?\", note := \"\") -> String:\n\tasked.append([what, list, q])\n\treturn str(answers.get(what, \"\"))\n" \
+		+ "var dcs := []\nvar total := 1\n" \
+		+ "func _d20(kind: String, ab: String, bonus: int, title := \"\", extra := \"\", more := {}) -> Array:\n\tif not more.has(\"dc\"):\n\t\treturn await super(kind, ab, bonus, title, extra, more)\n\tdcs.append([kind, ab, bonus, more.dc])\n\treturn [\"d20\", total, false, []]\n"
 	ok("the sheet stand-in reads", Sub.reload() == OK)
 	await _friends()
 	await _touch()
 	await _saves()
 	_data()
 	await _turns()
+	await _stops()
+	await _dispels()
+	await _npc()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -66,6 +75,10 @@ func cast(sh, n: String, lv := 3, to := []) -> Array:
 			if p.get_script() == HealPick and not p.is_queued_for_deletion():
 				var l: Array = p._targets.filter(func(x): return str(x.name) in to or (str(x.kind) == "me" and "me" in to))
 				p._finish({"to": l} if l.size() else {"cancel": true})
+			elif p.get_script() == TargetPick and not p.is_queued_for_deletion() and picks.size():
+				words_in += str(p.find_children("*", "Label", true, false).map(func(x): return x.text))
+				var id: String = picks.pop_front()
+				p._finish({"cancel": true} if id == "x" else {"id": id, "name": {"g1": "Goblin", "g2": "Grik", "g3": "Far one"}.get(id, "")})
 	return sent(net)
 
 func bye(sh) -> void:
@@ -229,3 +242,131 @@ func _turns() -> void:
 	net._buzz_turn()
 	ok("the fight over: nothing kept", net._zones.is_empty())
 	clear()
+
+# ---------- Counterspell, Wind Wall ----------
+
+func _stops() -> void:
+	for y in ["2014", "2024"]:
+		var c := caster(y, ["Counterspell", "Wind Wall"])
+		var sh = await sheet(c)
+		var dc := int(sh.s.spells[0].computed.dc)
+		net.fight.cur = "g2"  # its turn, not yours
+		picks = ["x"]
+		await cast(sh, "Counterspell")
+		ok("%s Counterspell: whose spell? closed: not cast" % y, words_in.contains("casting?") and int(c.spellSlots.standard[2].used) == 0, [words_in, c.spellSlots])
+		picks = ["g2"]
+		sh.answers = {"Counterspell": "low"}
+		var l := attacks_in(await cast(sh, "Counterspell"))
+		ok("%s …your own aim stays" % y, str(c.maps[0].tokens[0].target) == "g1" and sh.said.contains("Grik"), sh.said)
+		if y == "2024":
+			ok("2024: Grik's CON save on the DM's card, its spell wasted on a failure", l.size() == 1 and l[0].to_id == "g2" and l[0].save_ab == "con" and int(l[0].dc) == dc and l[0].fail == "its spell is wasted" and int(l[0].dmg) == 0 and l[0].cond.is_empty(), l)
+			ok("…no level asked, no check", sh.asked.is_empty() and sh.dcs.is_empty())
+		else:
+			ok("2014: no save; up to the slot's level it fails, with no roll", l.is_empty() and sh.asked.size() == 1 and sh.asked[0][1] == ["low", "4", "5", "6", "7", "8", "9"] and sh.dcs.is_empty() and str(net.combat_log).contains("level 3 or lower fails"), [l, sh.asked, net.combat_log])
+			sh.answers = {"Counterspell": "6"}
+			for won in [true, false]:
+				sh.dcs = []
+				sh.total = 16 if won else 15
+				picks = ["g2"]
+				await cast(sh, "Counterspell", 5)
+				ok("…a level 6 spell, a level 5 slot: a check with the spellcasting ability, DC 16: %d" % sh.total, sh.asked[0][1][1] == "6" and sh.dcs == [["check", "int", int(sh.s.checks.int.total), 16]] and str(net.combat_log[-1]).contains("the spell fails" if won else "goes on"), [sh.asked, sh.dcs, net.combat_log[-1]])
+		# Wind Wall: all in it.
+		net.fight.cur = "eri"
+		picks = ["g2", ""]
+		l = attacks_in(await cast(sh, "Wind Wall"))
+		ok("%s Wind Wall: a STR save for each in it, the same roll" % y, l.size() == 2 and l.map(func(a): return a.to_id) == ["g1", "g2"] and l[0].save_ab == "str" and l[0].dmg == l[1].dmg and int(l[0].dmg) >= (3 if y == "2014" else 4), l)
+		await bye(sh)
+
+# ---------- Dispel Magic ----------
+
+static func haste(lv: int, more := {}) -> Dictionary:
+	return {"name": "Haste", "level": lv, "by": "Bad", "from": "x", "key": "h%d" % lv}.merged(more, true)
+
+func _dispels() -> void:
+	for y in ["2014", "2024"]:
+		var c := caster(y, ["Dispel Magic"])
+		c.abilities["int"] = {"base": 18}
+		var sh = await sheet(c)
+		# On yourself: a level 3 one ends, a level 5 one on a check.
+		ItemPlay.add_spell(c, haste(3))
+		ItemPlay.add_spell(c, {"name": "Bless", "level": 5, "by": "Bad", "from": "x", "key": "b5"})
+		sh.total = 14
+		await cast(sh, "Dispel Magic", 3, ["me"])
+		ok("%s Dispel Magic on you: Haste (level 3) ends; Bless at level 5: a check, DC 15" % y, sh.dcs == [["check", "int", int(sh.s.checks.int.total), 15]] and on_me(c) == ["Bless"] and sh.asked.is_empty(), [sh.dcs, on_me(c), sh.asked])
+		sh.total = 15
+		await cast(sh, "Dispel Magic", 3, ["me"])
+		ok("…made: gone; Haste's lethargy is no spell to end", on_me(c).is_empty() and (ItemPlay.all_on(c).size() == 1), ItemPlay.all_on(c))
+		sh.dcs = []
+		# On Holt: his device ends them and says what's left.
+		net._guest_players = [{"id": "dev2", "name": "Holt"}]
+		var l := await cast(sh, "Dispel Magic", 4, ["Holt"])
+		var m := relayed(l, "dispel")
+		ok("…on another player: sent to their device, the slot's level with it", m.size() == 1 and m[0].to == "dev2" and int(m[0].m.d.lv) == 4 and m[0].m.d.ask == true and sh.asked.is_empty(), l)
+		var holt := caster(y, [])
+		ItemPlay.add_spell(holt, haste(4))
+		ItemPlay.add_spell(holt, {"name": "Bless", "level": 6, "by": "Bad", "from": "x", "key": "b6"})
+		net.ch = holt
+		sent(net)
+		net._dispel_in(m[0].m.d if m.size() else {}, "eridev")
+		var back := relayed(sent(net), "dispel_left")
+		ok("…there: the level 4 one ends, the level 6 one is told back", on_me(holt) == ["Bless"] and back.size() == 1 and back[0].to == "eridev" and back[0].m.d.left.size() == 1 and int(back[0].m.d.left[0].level) == 6, [on_me(holt), back])
+		net.ch = c
+		sh.total = 16
+		await sh.dispel_left("dev2", back[0].m.d if back.size() else {})
+		var again := relayed(sent(net), "dispel")
+		ok("…the caster's check, DC 16; made, it ends there", sh.dcs == [["check", "int", int(sh.s.checks.int.total), 16]] and again.size() == 1, [sh.dcs, again])
+		net.ch = holt
+		net._dispel_in(again[0].m.d if again.size() else {}, "eridev")
+		ok("…gone", on_me(holt).is_empty(), on_me(holt))
+		net._dispel_in({"lv": 3, "ask": true, "ab": "int"}, "eridev")
+		back = relayed(sent(net), "dispel_left")
+		net.ch = c
+		sh.answers = {"Dispel Magic": "low"}
+		sh.asked = []
+		await sh.dispel_left("dev2", back[-1].m.d if back.size() else {})
+		ok("…none the app knows of (an enemy's Hold Person): the DM's word on its level", sh.asked.size() == 1, [back, sh.asked])
+		# On a creature: the DM's device.
+		l = await cast(sh, "Dispel Magic", 3, ["Goblin"])
+		m = relayed(l, "dispel_tok")
+		ok("…on a creature: told to the DM's device, and the level asked for the rest", m.size() == 1 and m[0].to == "dmdev" and m[0].m.d.tok == "g1" and sh.asked.size() == 1, [l, sh.asked])
+		await bye(sh)
+	# There.
+	at_dm([{"id": "g1", "name": "Goblin", "art": "goblin", "hp": 30, "hp_max": 30, "ac": 15, "c": 11, "r": 10}, {"id": "eri", "name": "Eri", "owner": "dev1", "c": 2, "r": 10}])
+	for x in [["Paralyzed", "Hold Person"], ["Restrained", "Reverse Gravity"], ["Prone", ""]]:
+		net.fight_op({"op": "cond", "id": "g1", "n": x[0], "on": true}.merged({"by": "dev1", "spell": x[1]} if x[1] != "" else {}))
+	net._dispel_tok_in({"tok": "g1", "lv": 3, "by": "Eri"})
+	ok("on the DM's: Hold Person's Paralyzed ends; Reverse Gravity's (level 7) and Prone stay", str(Fight.entry(net.fight, "g1").conds.map(func(x): return x.n)) == str(["Restrained", "Prone"]), Fight.entry(net.fight, "g1"))
+	net.fight = {}
+	net._buzz_turn()
+	clear()
+
+func on_me(c: Dictionary) -> Array:
+	return ItemPlay.all_on(c).filter(func(r): return not r.get("tired", false)).map(func(r): return str(r.name))
+
+func relayed(l: Array, kind: String) -> Array:
+	return l.filter(func(m): return m.get("t") == "relay" and m.m.get("t") == kind)
+
+# ---------- Revivify on the DM's NPC ----------
+
+func _npc() -> void:
+	var c := caster("2024", ["Revivify"])
+	table_of(net, c)
+	net._guest_players = [{"id": "dmdev", "name": "DM", "dm": true}]
+	c.maps[0].tokens[1].merge({"npc": "Gerta", "hp": 0, "hp_max": 22}, true)
+	c.maps[0].tokens[2].merge({"npc": "Hob", "hp": 3, "hp_max": 22}, true)
+	c.maps[0].tokens[3].hp = 0
+	var tu = load("res://ui/turn_ui.gd").new()
+	tu.t = Themes.get_theme("obsidian")
+	tu.net = net
+	tu.ch = c
+	root.add_child(tu)
+	await process_frame
+	ok("Revivify: an NPC at 0 hit points is among the dead; one that's up, or a monster, isn't", tu.dead_players().map(func(e): return str(e.id)) == ["g1"], tu.dead_players())
+	tu.revive("Revivify")
+	var b: Node = tu.find_child("Revive_g1", true, false)
+	sent(net)
+	tu._revive_npc(tu.dead_players()[0] if tu.dead_players().size() else {"id": "", "name": "", "hp_max": 0}, "Revivify")
+	var l := relayed(sent(net), "heal_tok")
+	ok("…its chip; 1 hit point, on the DM's device", b != null and l.size() == 1 and l[0].m.g.tok == "g1" and int(l[0].m.g.n) == 1 and l[0].m.g.what == "Revivify", l)
+	tu.queue_free()
+	await _frames()

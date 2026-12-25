@@ -2016,6 +2016,48 @@ func _buff_tok_in(b: Dictionary, from: String) -> void:
 	if load("res://core/in_app.gd").buff_of(spell, "2014").get("heal_max", false):
 		fight_op({"op": "cond", "id": str(b.get("tok", "")), "n": spell, "on": true, "left": clampi(int(b.get("left", 10)), 1, 100), "by": from, "spell": spell})
 
+# Dispel Magic on another player: their own device ends what the slot's level ends (d.lv), and answers with the higher
+# ones, for the caster's checks; then those it made (d.keys). On a creature: the DM's device takes off the conditions a
+# player's spell of that level holds on it, and tells the DM the rest. An older app hears nothing: the DM's word.
+func send_dispel(dev: String, d: Dictionary) -> void:
+	_route(dev, {"t": "dispel", "d": d.merged({"by": char_name(ch).substr(0, 40)})})
+
+func send_dispel_token(tok_id: String, d: Dictionary) -> void:
+	d = d.merged({"tok": tok_id, "by": char_name(ch).substr(0, 40)})
+	if dm_device() == my_id():
+		_dispel_tok_in(d)
+	elif dm_device() != "":
+		_route(dm_device(), {"t": "dispel_tok", "d": d})
+
+func _dispel_in(d: Dictionary, from: String) -> void:
+	if ch.is_empty() or is_dm_profile(ch):
+		return
+	var IP = load("res://core/item_play.gd")
+	var got: Dictionary = IP.dispel(ch, clampi(int(d.get("lv", 0)), 0, 9), d.keys if d.get("keys") is Array else [])
+	if got.ended.size():
+		_saved()
+		if is_inside_tree():
+			_tell_sheets(0)
+		log_put({"k": "fight", "text": "%s's Dispel Magic on %s: %s ended." % [str(d.get("by", "")).left(40), char_name(ch), _and(got.ended)], "at": Time.get_unix_time_from_system()})
+		say("buff", "%s's Dispel Magic: %s ended." % [str(d.get("by", "")).left(40), _and(got.ended)], 8.0)
+	if d.get("ask", false) == true:
+		_route(from, {"t": "dispel_left", "d": {"left": got.left, "none": got.ended.is_empty() and got.left.is_empty(), "name": char_name(ch).substr(0, 40), "ab": str(d.get("ab", "int")).left(3), "lv": int(d.get("lv", 0))}})
+
+func _dispel_tok_in(d: Dictionary) -> void:
+	var lv := clampi(int(d.get("lv", 0)), 0, 9)
+	var id := str(d.get("tok", ""))
+	var e: Dictionary = Fight.entry(fight, id) if in_fight() else {}
+	var ended := []
+	for c in (e.get("conds", []) as Array).duplicate():
+		for h in Fight.holds_of(e, str(c.n)):
+			var spell := str(U.dg(h, "by").get("spell", ""))
+			var own: Dictionary = load("res://core/srd_spells.gd").find(spell, "2024") if spell != "" else {}
+			if not own.is_empty() and int(own.level) <= lv and Fight.holds_of(e, str(c.n)).size() == 1:
+				fight_op({"op": "cond", "id": id, "n": str(c.n), "on": false})
+				if not spell in ended:
+					ended.append(spell)
+	say("buff", "%s's Dispel Magic on %s: %s any spell of level %d or lower on it ends. A higher one: their check." % [str(d.get("by", "")).left(40), str(table_token(id).get("name", "it")), (_and(ended) + " ended;") if ended.size() else "", lv], 10.0)
+
 # A player caught in my concentration spell's area (Entangle; ui/sheet.gd _send_area): their failed save may
 # have put its condition on them, so their device hears when it ends (buff_end), as a friend's with my Haste does.
 func hold_on(to_dev: String, spell: String) -> void:
@@ -2520,6 +2562,18 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			# The DM: a player's Beacon of Hope on a creature (send_buff_token).
 			if is_dm() and m.get("b") is Dictionary:
 				_buff_tok_in(m.b, from)
+		"dispel":
+			if m.get("d") is Dictionary:
+				_dispel_in(m.d, from)
+		"dispel_left":
+			if m.get("d") is Dictionary and is_inside_tree():
+				for sh in get_tree().get_nodes_in_group("cc_sheets"):
+					if is_same(sh.ch, ch) and not sh.area:
+						sh.dispel_left(from, m.d)
+						break
+		"dispel_tok":
+			if is_dm() and m.get("d") is Dictionary:
+				_dispel_tok_in(m.d)
 		"heal_tok":
 			# The DM: a player healed a creature on the map (send_heal_token).
 			if is_dm() and m.get("g") is Dictionary:

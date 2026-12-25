@@ -92,11 +92,13 @@ static func ask(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int,
 # its own square; greyed past where it can get to and still hit (move_ft + 5 ft). Any time at a
 # table (not only on your turn). Your own token's aim stays. {id, name}, {cancel} or {skip} (no
 # table, or its token isn't on the map).
-static func ask_from(tree: SceneTree, theme: Dictionary, what: String, from_id: String, move_ft: int) -> Dictionary:
+# question: another one than who's attacked (Counterspell: "Who's casting?", from your own token, on anyone's turn).
+static func ask_from(tree: SceneTree, theme: Dictionary, what: String, from_id: String, move_ft: int, question := "") -> Dictionary:
 	var net = load("res://core/table_net.gd").at(tree)
 	if net == null or net.role == "":
 		return {"skip": true}
 	var p = load("res://ui/target_pick.gd").new()
+	p._question = question
 	if not p.setup(tree, theme, what, move_ft + 5, move_ft + 5, from_id):
 		p.free()
 		return {"skip": true}
@@ -437,7 +439,7 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	sc.add_child(list)
 	var vs := tree.root.get_visible_rect().size
 	v.add_child(sc)
-	if greyed and from_id != "" and _picked.is_empty():
+	if greyed and from_id != "" and _picked.is_empty() and _question == "":
 		v.add_child(K.L("Greyed: farther than it can go and still hit (%d ft, then 5 ft). Picked anyway, it goes as far as it can." % (reach_ft - 5),
 			t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	elif greyed:

@@ -6651,6 +6651,18 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				sc_more = more.get("to", [])
 				if sc_more.size():
 					at += ", " + ", ".join(sc_more.map(func(x): return str(x.name)))
+	# Counterspell: whose spell it is; Dispel Magic: what it's cast on. Tapped away: not cast.
+	var foe := {}
+	if str(sp.name) in ["Counterspell", "Dispel Magic"] and Play.can_cast(ch, i, at_level) and is_inside_tree():
+		if str(sp.name) == "Counterspell":
+			var netq = _table()
+			foe = await TargetPick.ask_from(get_tree(), t, "Counterspell", _my_token_id(netq) if netq != null and netq.role != "" else "", 55, "Who's casting?")
+		else:
+			var dq: Dictionary = await HealPick.ask(get_tree(), t, ch, "Dispel Magic", HealPick.reach_of(sp), 1, false, 0, false, false)
+			foe = dq if dq.has("cancel") else (dq.get("to", [{}]) as Array)[0]
+		if foe.has("cancel"):
+			return
+		at = " → " + str(foe.name) if str(foe.get("name", "")) != "" else ""
 	# Chain Lightning (both years; Duet, 2026-12-24: its three other bolts were left out): the bolt leaps to up to
 	# three more within 30 ft of the first, one more for each slot level above the 6th.
 	var leap_to := []
@@ -6660,6 +6672,14 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		if more_c.has("cancel"):
 			return
 		leap_to = more_c.get("to", [])
+		if leap_to.size():
+			at += ", " + ", ".join(leap_to.map(func(x): return str(x.name)))
+	# Wind Wall (both years): "each creature within its area", wherever the wall runs: the others asked for too.
+	if str(sp.name) == "Wind Wall" and at != "" and Play.can_cast(ch, i, at_level):
+		var more_w := await _aim_more(str(sp.name), TargetPick.spell_reach(sp), 12, "")
+		if more_w.has("cancel"):
+			return
+		leap_to = more_w.get("to", [])
 		if leap_to.size():
 			at += ", " + ", ".join(leap_to.map(func(x): return str(x.name)))
 	i = _spell_again(i, sp)  # the slot or charge spent is this spell's, not one that moved into its place
@@ -7083,6 +7103,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var sc_w := " and ".join(sc.get("cond", [])).to_lower() if not (sc.get("cond", []) as Array).is_empty() else str(sc.get("fail", ""))
 		lines.append([("If it hits, also: %s" % sc_w) if sp.get("attack") != null else ("On a failed %s save, also: %s" % [str(sp.save).to_upper(), sc_w]), t.text2])
 	var sc_send: bool = sc_conds.size() > 0 or (sc_on and str(sc.get("fail", "")) != "")
+	if str(sp.name) in ["Counterspell", "Dispel Magic"]:
+		lines.append_array(_stops_words(sp, foe, maxi(got, int(sp.level))))
 	if lines.is_empty():
 		lines.append(["Cast." if int(sp.level) == 0 else "Slot spent.", t.text])
 	if unseen.size():
@@ -7149,7 +7171,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				how["miss_half"] = true  # the DM's card: half of it on "It misses"
 				if spell_nat1:
 					how["nat1"] = true
-			for tk in [{}] + leap_to:  # Chain Lightning: the same roll for each, each with a save of its own
+			for tk in [{}] + leap_to:  # Chain Lightning, Wind Wall: the same roll for each, each with a save of its own
 				_send_attack(str(sp.name), int(hit_total) if hit_total != null else null, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how.merged({"aim": tk}))
 	if pool_n > 0 and place.has("origin"):
 		_send_area(sp, place, 0, "", _sc_how(sp, sc, sc.cond).merged({"save_only": true, "pool": pool_n, "unmoved": sc.get("unmoved", []), "rolls": pool_rolls}))
@@ -7161,11 +7183,97 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			_send_attack(str(sp.name), null, false, 0, "", true, sc_x.merged({"aim": tk}))  # a row each on the DM's card
 	if sec.get("now", false) and burst_table:  # Ice Knife's burst: who's within 5 ft of it, asked now
 		await roll_later(_spell_again(i, sp))
+	if str(sp.name) in ["Counterspell", "Dispel Magic"]:
+		await _stops(sp, foe, maxi(got, int(sp.level)))
 	# A weapon it summons (Spiritual Weapon): on the map beside its target, then sent each turn.
 	if SrdSpells.SUMMONS.has(SrdSpells.called(str(sp.name))):
 		i = _spell_again(i, sp)
 		if i >= 0:
 			_summon_start(i, maxi(got, int(sp.level)))
+
+# ---------- Counterspell and Dispel Magic ----------
+# Both years' Dispel Magic, and 2014's Counterspell: a spell of the slot's level or lower ends (fails) outright; a
+# higher one on an ability check with your spellcasting ability, DC 10 + its level. 2024's Counterspell: its caster's CON
+# save instead. The app knows the buffs on the players' sheets and the conditions held by a player's spell; of any other
+# spell the DM knows the level, so it's asked.
+func _stops_words(sp: Dictionary, foe: Dictionary, lv: int) -> Array:
+	var who := str(foe.get("name", ""))
+	if str(sp.name) == "Counterspell" and _rules() == "2024":
+		return [["%s a CON save, DC %d: on a failure the spell is wasted, with the action it took; its slot isn't.%s" % [(who + " makes") if who != "" else "Its caster makes", int(U.orv(sp.computed.get("dc"), 0)),
+			" The DM's card rolls it." if str(foe.get("id", "")) != "" else ""], t.text2]]
+	return [["%s of level %d or lower %s. A higher one: your check, DC 10 + its level." % ["Its spell" if str(sp.name) == "Counterspell" else "Each spell on it", lv, "fails" if str(sp.name) == "Counterspell" else "ends"], t.text2]]
+
+func _stops(sp: Dictionary, foe: Dictionary, lv: int) -> void:
+	var net = _table()
+	var on := str(foe.get("name", ""))
+	if str(sp.name) == "Counterspell":
+		if _rules() != "2024":
+			await _spell_level(sp, on, lv)
+		elif str(foe.get("id", "")) != "":
+			_send_attack(str(sp.name), null, false, 0, "", true, {"aim": foe, "save_ab": "con", "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": false, "cond": [], "fail": "its spell is wasted",
+				"cond_note": "The action, bonus action or reaction it took is gone too; a spell slot isn't spent."})
+		return
+	match str(foe.get("kind", "")):
+		"me":
+			var d := ItemPlay.dispel(ch, lv)
+			if d.ended.size():
+				_changed()
+				_toast(str(sp.name), [["Ended on you: %s" % ", ".join(d.ended), t.success]], "")
+			for x in d.left:
+				if await _stop_check(str(sp.name), str(x.name), int(x.level), str(sp.computed.get("ability", "int"))):
+					ItemPlay.dispel(ch, lv, [str(x.key)])
+					_changed()
+			if d.ended.size() or d.left.size():
+				return
+		"player":
+			if net != null and net.role != "" and not foe.get("away", false):
+				net.send_dispel(str(foe.id), {"lv": lv, "ab": str(sp.computed.get("ability", "int")), "ask": true})
+				return
+		"token":
+			if net != null and net.role != "":
+				net.send_dispel_token(str(foe.id), {"lv": lv})
+	await _spell_level(sp, on, lv)
+
+# The level only the DM knows, then the check: closed, or nothing above the slot's level, no roll.
+func _spell_level(sp: Dictionary, on: String, lv: int) -> void:
+	var words := {"low": "Level %d or lower" % lv}
+	for k in range(lv + 1, 10):
+		words[str(k)] = "Level %d · DC %d" % [k, 10 + k]
+	var said := await _ask_type(str(sp.name), words.keys(), "", words, "what level is the spell?", "Ask the DM. Up to level %d it %s; above, a tap rolls your check." % [lv, "fails" if str(sp.name) == "Counterspell" else "ends"]) if lv < 9 else "low"
+	if said == "":
+		return
+	if said == "low":
+		var net = _table()
+		if net != null and net.role != "":
+			net.log_put({"k": "fight", "text": "%s's %s%s: a spell of level %d or lower %s." % [net.char_name(ch), sp.name, (" on " + on) if on != "" else "", lv, "fails" if str(sp.name) == "Counterspell" else "ends"], "at": Time.get_unix_time_from_system()})
+		return
+	await _stop_check(str(sp.name), on, int(said), str(sp.computed.get("ability", "int")))
+
+# The check itself, said to the table: whether the spell of that level is stopped. on: that spell, or whose it is.
+func _stop_check(what: String, on: String, level: int, ab: String) -> bool:
+	var dc := 10 + level
+	var r: Array = await _d20("check", ab, int(U.dg(s.checks, ab).get("total", 0)), "%s%s: DC %d" % [what, (" on " + on) if on != "" else "", dc], "", {"dc": dc})
+	if r.is_empty():
+		return false
+	var won := int(r[1]) >= dc
+	var end := ("the spell fails" if what == "Counterspell" else "the spell ends") if won else "the spell goes on"
+	_toast(what, r[3] + [[r[0], t.text], ["DC %d: %s." % [dc, end], t.success if won else t.danger]], [[str(r[1]), t.success if won else t.danger]])
+	var net = _table()
+	if net != null and net.role != "":
+		net.log_put({"k": "fight", "text": "%s's %s%s: %d against DC %d, %s." % [net.char_name(ch), what, (" on " + on) if on != "" else "", int(r[1]), dc, end], "at": Time.get_unix_time_from_system()})
+	return won
+
+# A player's device answers a Dispel Magic (core/table_net.gd _dispel_in): those above the slot's level, a check each;
+# none it knows of (an enemy's Hold Person): the DM says the level.
+func dispel_left(dev: String, d: Dictionary) -> void:
+	if d.get("none", false) == true:
+		await _spell_level({"name": "Dispel Magic", "computed": {"ability": str(d.get("ab", "int"))}}, str(d.get("name", "")).left(40), clampi(int(d.get("lv", 3)), 3, 9))
+	var won := []
+	for x in d.get("left", []):
+		if x is Dictionary and await _stop_check("Dispel Magic", str(x.get("name", "")), clampi(int(x.get("level", 0)), 0, 9), str(d.get("ab", "int"))):
+			won.append(str(x.get("key", "")))
+	if won.size() and _table() != null:
+		_table().send_dispel(dev, {"lv": 0, "keys": won})
 
 # Prismatic Spray (SRD 5.1 and 5.2; Duet, 2026-12-23: one ray for everyone, 2014, or nothing sent, 2024):
 # a d8 for each creature in the cone picks its ray, an 8 two of them (8s rolled again); a colour's damage is

@@ -534,6 +534,18 @@ static func end(ch: Dictionary, key: String) -> String:
 	_put(ch, all_on(ch).filter(func(r): return str(r.get("key", "")) != key))
 	return _conds_after(ch, gone)
 
+# Dispel Magic on you, both years: the spells of the slot's level or lower end, or those whose check was made
+# (keys). {ended: names, left: [{key, name, level}] (each needs a check)}.
+static func dispel(ch: Dictionary, lv: int, keys := []) -> Dictionary:
+	var out := {"ended": [], "left": []}
+	for r in all_on(ch).filter(func(x): return str(x.get("kind", "")) == "spell" and not x.get("tired", false)):  # (Haste's lethargy is no spell)
+		if int(r.get("level", 0)) <= lv or str(r.key) in keys:
+			out.ended.append(str(r.name))
+			end(ch, str(r.key))
+		else:
+			out.left.append({"key": str(r.key), "name": str(r.name), "level": int(r.level)})
+	return out
+
 # What has run out: a minute or less, by the fight's rounds, or (out of a fight) by the clock.
 # Removed; their names returned.
 static func prune(ch: Dictionary, fight_id: String, round := -1) -> Array:
