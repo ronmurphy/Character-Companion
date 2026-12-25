@@ -10,7 +10,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 const Walls := preload("res://core/walls.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const SLOTS := [{"level": 1, "max": 9, "used": 0}, {"level": 2, "max": 9, "used": 0}, {"level": 3, "max": 9, "used": 0}, {"level": 4, "max": 9, "used": 0}, {"level": 5, "max": 9, "used": 0}]
-const ALL_OF_THEM := 118
+const ALL_OF_THEM := 119
 
 var net
 var Sub := GDScript.new()
@@ -341,6 +341,10 @@ func _dispels() -> void:
 	at_dm([{"id": "g1", "name": "Goblin", "art": "goblin", "hp": 30, "hp_max": 30, "ac": 15, "c": 11, "r": 10}, {"id": "eri", "name": "Eri", "owner": "dev1", "c": 2, "r": 10}])
 	for x in [["Paralyzed", "Hold Person"], ["Restrained", "Reverse Gravity"], ["Prone", ""]]:
 		net.fight_op({"op": "cond", "id": "g1", "n": x[0], "on": true}.merged({"by": "dev1", "spell": x[1]} if x[1] != "" else {}))
+	net._note_wait = {}
+	net._relay_or_wait("dev2", "dev1", {"t": "dispel", "d": {"lv": 3}})
+	ok("a phone asleep: the dispel waits for it, as a buff does", net._note_wait.get("dev2", []).size() == 1, net._note_wait)
+	net._note_wait = {}
 	net._dispel_tok_in({"tok": "g1", "lv": 3, "by": "Eri"})
 	ok("on the DM's: Hold Person's Paralyzed ends; Reverse Gravity's (level 7) and Prone stay", str(Fight.entry(net.fight, "g1").conds.map(func(x): return x.n)) == str(["Restrained", "Prone"]), Fight.entry(net.fight, "g1"))
 	net.fight = {}
