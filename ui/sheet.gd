@@ -1065,7 +1065,7 @@ func drink_item(id: String) -> bool:
 	var r: Dictionary = ItemPlay.drink(ch, it, pick, _fight_id(), maxi(0, _fight_round()))
 	var lines := [[ItemPlay.text_of(ch, r.rec), t.text]]
 	if int(r.temp) > 0:
-		lines.append(["You gain %d temporary HP" % int(r.temp) if Play.give_temp(ch, int(r.temp)) else "Your temporary HP are already %d or more: they stay" % int(r.temp), t.accent])
+		lines.append(["You gain %d temporary HP" % int(r.temp) if Play.give_temp(ch, int(r.temp), str(r.rec.key)) else "Your temporary HP are already %d or more: they stay" % int(r.temp), t.accent])
 	if str(r.said) != "":
 		lines.append([str(r.said), t.text2])
 	_status_saved()
@@ -2775,7 +2775,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	var auto: bool = h[2] != 20 and (_target_fx(a).get("crit", false) == true or by_range)
 	var dm: Array = await _damage_roll(a, h[2] == 20 or auto)
 	var brutal: bool = _brutal != "" and _brutal == str(a.name)
-	var rr: Dictionary = await _rider_roll(a, h[2] == 20 or auto, str(h[4]) if h.size() > 4 else "?")
+	var rr: Dictionary = await _rider_roll(a, h[2] == 20 or auto, str(h[4]) if h.size() > 4 else "?", h[2] == 20)
 	if brutal:
 		await _brutal_dice(a, h[2] == 20 or auto, rr)
 	# Divine Smite: at a table it waits for the DM's device to say it hit (_smite_verdict); the user's
@@ -2880,7 +2880,7 @@ func _roll_damage(a: Dictionary) -> void:
 	var recent := hit_goes_with(lh, str(a.name), Time.get_ticks_msec(), _my_turn_key())
 	var dm: Array = await _damage_roll(a, recent and (lh.get("crit", false) or lh.get("auto", false)))
 	var rr: Dictionary = await _rider_roll(a, recent and (lh.get("crit", false) or lh.get("auto", false)),
-		"?" if not recent else ("miss" if lh.get("miss", false) else str(lh.get("mode", "?"))))
+		"?" if not recent else ("miss" if lh.get("miss", false) else str(lh.get("mode", "?"))), lh.get("crit", false) == true)
 	if recent and lh.get("brutal", false) and not lh.get("miss", false):
 		await _brutal_dice(a, lh.get("crit", false) or lh.get("auto", false), rr)
 	await _smite(a, recent and (lh.get("crit", false) or lh.get("auto", false)), recent and not lh.get("miss", false), rr)
@@ -3278,7 +3278,7 @@ func _pick_mark(spell: String, reach_ft: int) -> String:
 # weapon's, on its own line with its "if …", not counted in the number on the right), parts (of add,
 # those of their own damage type: _rider_add)}. A rogue's Sneak Attack comes first (_sneak_roll); mode:
 # the attack roll's (core/play.gd sneak_now), "miss" for none. A spell attack's a has its type.
-func _rider_roll(a: Dictionary, crit: bool, mode := "?") -> Dictionary:
+func _rider_roll(a: Dictionary, crit: bool, mode := "?", nat := true) -> Dictionary:
 	var out := {"lines": [], "add": 0, "more": 0, "maybe": 0, "parts": []}
 	var own := _dmg_type(a) if a.has("damage") else str(a.get("type", "")).to_lower()
 	# A spell attack (Eldritch Blast with Hex): only the spells that add to "an attack", not "a weapon
@@ -3350,7 +3350,7 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?") -> Dictionary:
 	# undead (the aimed-at creature's stat block says which it is; unknown: rolled "if it's …").
 	var ctype := _aim_type()
 	for rd in a.get("riders", []):
-		var now: Dictionary = ItemRules.rider_now(rd, crit, ctype)
+		var now: Dictionary = ItemRules.rider_now(rd, crit, ctype, nat)
 		if now.go == "":
 			continue
 		var label := ItemRules.rider_family(str(rd.name)).trim_suffix(" Weapon")
@@ -7319,20 +7319,19 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 		if r.is_empty():
 			return
 		if int(r[1]) < dc:
-			var it = Play.item(ch, str(o.id))
-			if it is Dictionary:
-				it["quantity"] = maxi(0, int(U.num(it.get("quantity", 1))) - 1)
-			ItemPlay.broken_by(ch, "cast")  # trying to cast it counts as casting
-			var nett = _table()
-			if nett != null and nett.role != "":
-				var kind := _cast_kind(o.sp)  # a bonus-action or reaction spell's scroll spends that
-				kind = kind if kind in ["bonus", "reaction"] else "action"
-				if kind == "action" and nett.readied():
-					nett.ready_use()  # readied: the reaction goes with it
-				else:
-					nett.turn_use(kind, ("Bonus: " if kind == "bonus" else "") + "%s (the scroll failed)" % str(o.spell))
-			_changed()
+			_item_failed(o, "the scroll failed")
 			_toast(str(o.item), r[3] + [[r[0], t.text], ["Under DC %d: the spell fades from the scroll, and the scroll crumbles." % dc, t.danger]], [[str(r[1]), t.danger]])
+			return
+	# A Wind Fan again before dawn: 20% more each time that it tears instead (both years).
+	if int(o.more.get("torn", 0)) > 0:
+		if _blocked(_cast_kind(o.sp)):
+			return
+		var r: Array = await _roll_text_real("1d100", "%s: it tears on %d or less" % [str(o.item), int(o.more.torn)])
+		if r.is_empty():
+			return
+		if int(r[1]) <= int(o.more.torn):
+			_item_failed(o, "the fan tore")
+			_toast(str(o.item), [[r[0], t.text], ["%d or less: it doesn't work, and tears into useless tatters." % int(o.more.torn), t.danger]], [[str(r[1]), t.danger]])
 			return
 	if not (ch.get("spells") is Array):
 		ch["spells"] = []
@@ -7345,6 +7344,22 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 	# Spiritual Weapon on the map): its Damage or its turn needs it. _item_spells_sweep lets it go after.
 	if not ItemSpells.lasting(ch, str(e.name)):
 		ch.spells.erase(e)
+	_changed()
+
+# A cast from an item that failed: the item is lost, and the turn's action (or what it takes) with it.
+func _item_failed(o: Dictionary, why: String) -> void:
+	var it = Play.item(ch, str(o.id))
+	if it is Dictionary:
+		it["quantity"] = maxi(0, int(U.num(it.get("quantity", 1))) - 1)
+	ItemPlay.broken_by(ch, "cast")  # trying to cast it counts as casting
+	var net = _table()
+	if net != null and net.role != "":
+		var kind := _cast_kind(o.sp)  # a bonus-action or reaction spell's scroll spends that
+		kind = kind if kind in ["bonus", "reaction"] else "action"
+		if kind == "action" and net.readied():
+			net.ready_use()  # readied: the reaction goes with it
+		else:
+			net.turn_use(kind, ("Bonus: " if kind == "bonus" else "") + "%s (%s)" % [str(o.spell), why])
 	_changed()
 
 # A spell from an item held while it lasted (cast_from_item): gone once it doesn't.
@@ -8382,15 +8397,22 @@ func _item_build(v: VBoxContainer) -> void:
 			K.center_v(_step_btn("+", func(): Play.set_charges_used(ch, _item_id, int(U.num(c.used)) - 1); _gear_save(); _pop_redraw()))]))
 		_item_spend = clampi(_item_spend, 1, maxi(1, left))
 		var row := K.HB(8)
-		if ItemSpells.family(str(it.name)) != "":
+		var pw := ItemSpells.power(ch, it)  # a power that isn't a spell: Shooting Stars' 1 to 3 charges
+		if pw.size():
+			_item_spend = clampi(_item_spend, int(pw[0]), maxi(int(pw[0]), mini(int(pw[1]), left)))
+			if int(pw[1]) > int(pw[0]) and left > int(pw[0]):
+				row.add_child(_step_btn("−", func(): _item_spend = maxi(int(pw[0]), _item_spend - 1); _pop_redraw()))
+				row.add_child(K.center_v(K.L("%d charge%s" % [_item_spend, "s" if _item_spend > 1 else ""], t.fn, 13, t.text)))
+				row.add_child(_step_btn("+", func(): _item_spend = mini(mini(int(pw[1]), left), _item_spend + 1); _pop_redraw()))
+		elif not ItemSpells.entry(ItemSpells.family(str(it.name)), ItemSpells.year_of(ch)).is_empty():
 			row.visible = false  # its charges cast its spells (below), not a plain "Use"
-		if use.has("each") and left > 1:
+		elif use.has("each") and left > 1:
 			# How many charges: more charges, more darts.
 			row.add_child(_step_btn("−", func(): _item_spend = maxi(1, _item_spend - 1); _pop_redraw()))
 			row.add_child(K.center_v(K.L("%d charge%s · %d %ss" % [_item_spend, "s" if _item_spend > 1 else "", int(use.count) + _item_spend - 1, use.each], t.fn, 13, t.text)))
 			row.add_child(_step_btn("+", func(): _item_spend = mini(left, _item_spend + 1); _pop_redraw()))
 		row.add_child(K.expand(K.gap(0)))
-		if left > 0:
+		if left > 0 and (pw.is_empty() or left >= int(pw[0])):
 			row.add_child(_use_btn("Use %d" % _item_spend, str(it.name), use.get("kind", "") == "heal"))  # a charge that heals heals you
 		else:
 			row.add_child(K.center_v(K.L("No charges left", t.fb, 13, t.danger)))
@@ -8487,6 +8509,12 @@ func _item_build(v: VBoxContainer) -> void:
 				return
 			_gear_save()
 			_pop_redraw()), K.center_v(note)]))
+	if ItemRules.curses(it) and (U.truthy(it.get("cursed")) or U.truthy(it.get("attuned"))):  # on or off, until it's lifted
+		v.add_child(K.HB(8, [K.expand(K.center_v(K.L("Cursed, worn or not, until Remove Curse or the like.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))),
+			_small_btn("Curse lifted", func():
+				Play.lift_curse(ch, _item_id)
+				_gear_save()
+				_pop_redraw())]))
 	var where := "eq" if U.truthy(it.get("equipped")) else ("carried" if it.get("containerId") == null or not (Play.item(ch, str(it.containerId)) is Dictionary) else "box:" + str(it.containerId))
 	v.add_child(K.L("Where", t.fb, 12, t.text2))
 	v.add_child(_where_choices(where, _item_id, _move_to))

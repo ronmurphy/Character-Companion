@@ -691,14 +691,18 @@ static func death_count(success: int, fail: int) -> String:
 
 static func set_temp(ch: Dictionary, amount: int) -> void:
 	_state(ch)["tempHp"] = maxi(0, amount)
+	_state(ch).erase("tempFrom")
 
 # Temporary hit points don't add up: the higher of the two stays (both editions). True when they
-# went up.
-static func give_temp(ch: Dictionary, amount: int) -> bool:
+# went up. from: what they end with (a Potion of Heroism's hour: its record's key, core/item_play.gd _conds_after).
+static func give_temp(ch: Dictionary, amount: int, from := "") -> bool:
 	var st := _state(ch)
 	if amount <= int(U.num(st.get("tempHp"))):
 		return false
 	st["tempHp"] = amount
+	st.erase("tempFrom")
+	if from != "":
+		st["tempFrom"] = from
 	return true
 
 # Damage of a type after this character's immunities, resistances and vulnerabilities, as a hit
@@ -1663,7 +1667,16 @@ static func set_attuned(ch: Dictionary, id: String, on: bool) -> bool:
 	if on and not U.truthy(it.get("attuned")) and attuned_count(ch) >= attune_max(ch):
 		return false
 	it["attuned"] = on
+	if ItemRules.curses(it):
+		it["cursed"] = true  # it stays when the armor's off or the attunement ends (lift_curse)
 	return true
+
+# Remove Curse or the like on a cursed item: the curse is over, and with it the attunement (that spell's words).
+static func lift_curse(ch: Dictionary, id: String) -> void:
+	var it = item(ch, id)
+	if it is Dictionary:
+		it.erase("cursed")
+		it["attuned"] = false
 
 static func set_charges_used(ch: Dictionary, id: String, used: int) -> void:
 	var it = item(ch, id)
@@ -1791,8 +1804,8 @@ static func recharge_items(ch: Dictionary, long: bool) -> Array:
 	var out := []
 	for it in U.ag(ch, "items"):
 		var c = it.get("charges")
-		if not (c is Dictionary) or int(U.num(c.get("used"))) == 0:
-			continue
+		if not (c is Dictionary) or int(U.num(c.get("used"))) == 0 or ItemSpells.family(str(it.get("name", ""))) == "Luck Blade":
+			continue  # (a Luck Blade's Wishes never come back)
 		var r := str(c.get("reset", "other"))
 		if not (r == "short" or (long and (r == "long" or r == "dawn"))):
 			continue

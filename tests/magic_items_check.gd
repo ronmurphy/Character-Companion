@@ -13,7 +13,7 @@ const GearUse := preload("res://core/gear_use.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const Effects := preload("res://core/effects.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 60
+const ALL_OF_THEM := 138
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -22,6 +22,12 @@ func _run() -> void:
 	_list()
 	_new_ones()
 	_texts()
+	_curse()
+	_twenty()
+	_uses()
+	_time()
+	_worn()
+	await _table()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -178,3 +184,240 @@ func _texts() -> void:
 	ok("2024's Obsidian Steed, by its name", not SRD.find("Figurine of Wondrous Power (Obsidian Steed)", "2024").is_empty() and _names("2024", "Figurine of Wondrous Power (Obsidian").size() == 1)
 	ok("…the giant fly has 19 hit points", str(SRD.find("Figurine of Wondrous Power (Ebony Fly)", "2024").description).contains("HP 19 (3d10 + 3)"))
 	ok("…the Mysterious Deck has its Donjon", str(SRD.find("Mysterious Deck", "2024").description).contains("\n\nDonjon. You disappear"))
+
+# ---------- in play ----------
+
+func _curse() -> void:
+	for y in ["2014", "2024"]:
+		var c := hero("Fighter", 5, [], y)
+		var id := add(c, "Armor of Vulnerability" + (" (Plate Armor)" if y == "2024" else ""))
+		var it = Play.item(c, id)
+		it["pick"] = "Slashing"
+		var d := func(ty: String) -> int: return int(Play.after_defenses(c, 20, ty)[0])
+		ok(y + " Armor of Vulnerability on: half of its own, double of the other two", [d.call("slashing"), d.call("piercing"), d.call("bludgeoning")] == [10, 40, 40], Rules.compute(c).defenses)
+		Play.set_equipped(c, id, false)
+		ok("…taken off: the curse stays, the resistance goes", [d.call("slashing"), d.call("piercing"), d.call("bludgeoning")] == [20, 40, 40], Rules.compute(c).defenses)
+		Play.set_attuned(c, id, false)
+		ok("…its attunement ended: still", d.call("piercing") == 40)
+		Play.lift_curse(c, id)
+		ok("…lifted: over", d.call("piercing") == 20 and not U.truthy(it.get("attuned")))
+		it["attuned"] = true  # (attuned in an older app: no mark on it)
+		it["equipped"] = true
+		ok("…one attuned before this: cursed as it was", d.call("piercing") == 40)
+		Play.set_attuned(c, id, false)
+		ok("…and stays so", d.call("piercing") == 40)
+
+func _twenty() -> void:
+	var go := func(y: String, n: String, nat: bool, ctype := "beast") -> Array:
+		var it: Dictionary = SRD.find(n, y)
+		it["attuned"] = true
+		return ItemRules.riders(it, y).filter(func(r): return r.get("crit", false)).map(func(r): return str(ItemRules.rider_now(r, true, ctype, nat).go) != "")
+	for n in ["Vicious Weapon (Longsword)", "Sword of Life Stealing (Longsword)", "Sword of Sharpness (Longsword)", "Vorpal Sword (Longsword)", "Mace of Smiting"]:
+		ok("2014 %s: on a 20, not on a critical hit by a 19 or a paralyzed target" % n, not (true in go.call("2014", n, false)) and true in go.call("2014", n, true), go.call("2014", n, false))
+	ok("2014 Nine Lives Stealer: \"a critical hit\", so on any", go.call("2014", "Nine Lives Stealer (Longsword)", false) == [true])
+	ok("2024's: on a 20 only", go.call("2024", "Nine Lives Stealer (Longsword)", false) == [false] and go.call("2024", "Nine Lives Stealer (Longsword)", true) == [true])
+
+func _uses() -> void:
+	for y in ["2014", "2024"]:
+		var c := hero("Cleric", 5, [], y)
+		add(c, "Necklace of Prayer Beads")
+		add(c, "Ring of Jumping")
+		ok(y + " prayer beads and the Ring of Jumping: a bonus action", ["Bless", "Greater Restoration", "Jump"].all(func(sp): return str(opt(c, sp).sp.castingTime) == "1 bonus action")
+			and str(ItemSpells.spell_entry(c, opt(c, "Bless"), 0).castingTime) == "1 bonus action", opt(c, "Bless").get("sp"))
+		# The helm's gems: rolled once, one fewer a cast.
+		var h := hero("Wizard", 5, [], y)
+		var hid := add(h, "Helm of Brilliance")
+		var it = Play.item(h, hid)
+		var g := ItemSpells.gems(it)
+		ok(y + " Helm of Brilliance: 1d10 diamonds, 2d10 rubies, 3d10 fire opals, 4d10 opals", int(g.diamond) in range(1, 11) and int(g.ruby) in range(2, 21) and int(g["fire opal"]) in range(3, 31) and int(g.opal) in range(4, 41) and g == ItemSpells.gems(it), g)
+		it["gems"] = {"diamond": 3, "ruby": 1, "fire opal": 2, "opal": 0}
+		var isp: Dictionary = ItemSpells.spell_entry(h, opt(h, "Wall of Fire"), 0).item
+		ok("…a Wall of Fire takes its ruby", ItemSpells.why_not(h, opt(h, "Wall of Fire")) == "" and ItemSpells.can(h, isp) and ItemSpells.spend(h, isp) and int(it.gems.ruby) == 0 and not ItemSpells.can(h, isp) and not ItemSpells.spend(h, isp), it.gems)
+		ok("…then no more, nor with no opal", ItemSpells.why_not(h, opt(h, "Wall of Fire")) != "" and ItemSpells.why_not(h, opt(h, "Daylight")) != "" and ItemSpells.why_not(h, opt(h, "Fireball")) == "")
+		ItemSpells.unspend(h, isp)
+		ok("…a cast taken back gives it back; its line counts them", int(it.gems.ruby) == 1 and ItemSpells.line(opt(h, "Wall of Fire")).contains("1 ruby left") and ItemSpells.line(opt(h, "Fireball")).contains("2 fire opals left"), ItemSpells.line(opt(h, "Fireball")))
+		# The Luck Blade's Wishes: rolled once, never back.
+		var most := []
+		for k in 40:
+			var x := {"id": "lb%d" % k, "name": "Luck Blade (Longsword)", "quantity": 1}
+			ItemSpells.options({"meta": {"rules": y}, "items": [x], "state": {}})
+			if not (int(x.charges.max) in most):
+				most.append(int(x.charges.max))
+		most.sort()
+		ok(y + " Luck Blade: %s Wishes, by itself" % ("1d4 - 1" if y == "2014" else "1d3"), most == ([0, 1, 2, 3] if y == "2014" else [1, 2, 3]), most)
+		var lb := hero("Fighter", 5, [], y)
+		var saves := int(Rules.compute(lb).saves.wis.total)
+		var lid := add(lb, "Luck Blade (Longsword)")
+		var blade = Play.item(lb, lid)
+		blade["charges"] = {"max": 2, "used": 2, "reset": "dawn", "resetText": "1d4"}
+		Play.recharge_items(lb, true)
+		ok("…none back at dawn", int(blade.charges.used) == 2)
+		Play.set_equipped(lb, lid, false)
+		ok("…+1 to saves while it's carried", int(Rules.compute(lb).saves.wis.total) == saves + 1)
+		Play.set_attuned(lb, lid, false)
+		ok("…attuned", int(Rules.compute(lb).saves.wis.total) == saves)
+		# The Wind Fan, again before dawn.
+		var w := hero("Wizard", 5, [], y)
+		add(w, "Wind Fan")
+		var fan: Dictionary = ItemSpells.spell_entry(w, opt(w, "Gust of Wind"), 0).item
+		ok(y + " Wind Fan: the first use without a risk", int(opt(w, "Gust of Wind").more.torn) == 0 and ItemSpells.spend(w, fan))
+		ok("…the next 20% that it tears, then 40%", int(opt(w, "Gust of Wind").more.torn) == 20 and ItemSpells.why_not(w, opt(w, "Gust of Wind")) == "" and ItemSpells.spend(w, fan) and int(opt(w, "Gust of Wind").more.torn) == 40, opt(w, "Gust of Wind").more)
+		ItemSpells.rest(w)
+		ok("…none after a long rest", int(opt(w, "Gust of Wind").more.torn) == 0)
+
+func _time() -> void:
+	for y in ["2014", "2024"]:
+		var c := hero("Fighter", 5, [], y)
+		ItemPlay.drink(c, SRD.find("Potion of Climbing", y))
+		var ath: Dictionary = Rules.compute(c).skills.filter(func(k): return str(k.id) == "athletics")[0]
+		ok(y + " Potion of Climbing: Athletics with advantage, not a grapple's or a shove's", ath.advantage and str(load("res://core/grapple.gd").athletics(Rules.compute(c)).mode) == "", ath)
+		var r: Dictionary = ItemPlay.drink(c, SRD.find("Potion of Heroism", y))
+		Play.give_temp(c, int(r.temp), str(r.rec.key))
+		Play.damage(c, 4)
+		ItemPlay.end(c, str(r.rec.key))
+		ok(y + " Potion of Heroism: what's left of its temporary hit points goes with it", int(c.state.tempHp) == 0, c.state.tempHp)
+		r = ItemPlay.drink(c, SRD.find("Potion of Heroism", y))
+		Play.give_temp(c, int(r.temp), str(r.rec.key))
+		Play.give_temp(c, 15)
+		ItemPlay.end(c, str(r.rec.key))
+		ok("…others since stay", int(c.state.tempHp) == 15)
+		ItemPlay.drink(c, SRD.find("Potion of Water Breathing", y))
+		ItemPlay.drink(c, SRD.find("Oil of Slipperiness", y))
+		ItemPlay.rest(c, true)
+		var left := ItemPlay.records(c).map(func(x): return str(x.fam))
+		ok(y + " Water Breathing: " + ("24 hours, over a long rest" if y == "2024" else "an hour"), left == (["Potion of Water Breathing"] if y == "2024" else []), left)
+		ItemPlay.rest(c, true)
+		ok("…not over two", ItemPlay.records(c).is_empty())
+		# The robe, switched on in a turn of yours: to the end of the next one.
+		var w := hero("Wizard", 5, [], y)
+		var rid := add(w, "Robe of Scintillating Colors")
+		ItemPlay.my_turn = "f/1/me"
+		ItemPlay.set_switch(w, Play.item(w, rid), true, "f", 1)
+		ItemPlay.my_turn = ""
+		ItemPlay.lethargy_turn_start(w, "f/1/me")  # (the app opened again in that turn)
+		var on := func() -> bool: return ItemPlay.against(w).size() == 1
+		ok(y + " Robe of Scintillating Colors: on past the turn it began in", ItemPlay.lethargy_turn_end(w, "f/1/me").is_empty() and on.call())
+		ItemPlay.prune(w, "f", 2)
+		ok("…and past the top of the next round", on.call() and ItemPlay.time_line(w, ItemPlay.records(w)[0], "f", 2) == "until the end of your next turn", ItemPlay.records(w))
+		ItemPlay.lethargy_turn_start(w, "f/2/me")
+		ok("…through your next turn", on.call())
+		ok("…over at its end", ItemPlay.lethargy_turn_end(w, "f/2/me").size() == 1 and not on.call())
+
+func _worn() -> void:
+	var c := hero("Fighter", 5, [], "2014")
+	add(c, "Hammer of Thunderbolts")
+	Play.set_attuned(c, str(c.items[0].id), false)
+	ok("2014 Hammer of Thunderbolts: +1 without attunement", int(atk(c, "Hammer of Thunderbolts").toHit) == 7, atk(c, "Hammer of Thunderbolts"))
+	var f := hero("Fighter", 5, [], "2014")
+	add(f, "Frost Brand (Longsword)")
+	add(f, "Vorpal Sword (Longsword)")
+	Play.set_attuned(f, str(f.items[1].id), false)
+	ok("…another's isn't: a Vorpal Sword's +3", int(atk(f, "Vorpal Sword (Longsword)").toHit) == 6)
+	for y in ["2014", "2024"]:
+		var s := hero("Fighter", 5, [], y)
+		add(s, "Spellguard Shield")
+		ok(y + " Spellguard Shield: a spell attack at disadvantage, no other", ItemRules.against_you(s, true, [], "Eri", true).dis == ["Eri's Spellguard Shield"] and ItemRules.against_you(s, true, [], "Eri").dis.is_empty())
+
+func _table() -> void:
+	var net = Net.get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	for y in ["2014", "2024"]:
+		var c := hero("Fighter", 5, [], y)
+		add(c, "Brooch of Shielding")
+		table_of(net, c)
+		net.lock_off = true
+		net.take_hit({"id": "mm" + y, "from": "Mage", "attack": "Magic Missile", "dmg": 14, "type": "force", "sure": true, "magic": true})
+		var mm := int(U.num(c.state.get("damage")))
+		net.take_hit({"id": "ot" + y, "from": "Mage", "attack": "Eldritch Blast", "dmg": 14, "type": "force", "magic": true, "roll": 30})
+		ok(y + " Brooch of Shielding: no damage from Magic Missile, half of other force", [mm, int(U.num(c.state.get("damage")))] == [0, 7], [mm, c.state])
+	# The item card: Use for a power that isn't a spell, the curse, and a second copy.
+	var me := hero("Wizard", 5, [], "2014")
+	var ring := add(me, "Ring of Shooting Stars")
+	var fear := add(me, "Wand of Fear")
+	var fire := add(me, "Wand of Fireballs")
+	table_of(net, me)
+	net.fight = {}
+	var sh = load("res://ui/sheet.gd").new().setup(me)
+	root.add_child(sh)
+	await _frames()
+	sh._item_pop(ring)
+	await _frames()
+	ok("Ring of Shooting Stars: Use 1, and a − and + for up to 3", _label("Use 1") != null and _label("1 charge") != null)
+	sh._item_spend = 9
+	sh._pop_redraw()
+	await _frames()
+	ok("…no more than 3", _label("Use 3") != null)
+	sh._use_item(false)
+	await _frames()
+	ok("…its charges go", int(Play.item(me, ring).charges.used) == 3, Play.item(me, ring).charges)
+	sh._item_pop(fear)
+	await _frames()
+	ok("2014 Wand of Fear: its cone's 2 charges", _label("Use 2") != null)
+	sh._close_pop()
+	await _frames()
+	sh._item_pop(fire)
+	await _frames()
+	ok("a Wand of Fireballs: only its spell's Cast, no Use", not _shown("Use 1") and _label("Cast") != null)
+	sh._close_pop()
+	Play.set_attuned(me, fire, false)
+	sh._item_pop(add(me, "Armor of Vulnerability"))
+	await _frames()
+	ok("Armor of Vulnerability: Curse lifted on its card", _label("Curse lifted") != null)
+	sh._close_pop()
+	ok("what the powers take: an action, 2014 Binding's reaction, Power's part of the hit", [ring, fear].map(func(i): return GearUse.turn_of(me, Play.item(me, i))) == ["action", "action"]
+		and GearUse.turn_of(me, SRD.find("Wand of Binding", "2014")) == "reaction" and GearUse.turn_of(me, SRD.find("Staff of Power", "2014")) == "")
+	# A fan used five times before dawn tears for sure.
+	add(me, "Wind Fan")
+	me.state["itemDawn"] = {opt(me, "Gust of Wind").key: 5}
+	await sh.cast_from_item(opt(me, "Gust of Wind"), 0)
+	ok("Wind Fan torn: gone, the spell not cast", me.items[-1].name == "Wind Fan" and int(me.items[-1].quantity) == 0 and opt(me, "Gust of Wind").is_empty() and U.ag(me, "spells").is_empty(), me.items[-1])
+	sh.queue_free()
+	await _frames()
+	# A Champion's 19 with a Vicious Weapon: a critical hit, without its 2d6; a 20 has them.
+	var ch := hero("Fighter", 5, [], "2014", {"features": [{"name": "Improved Critical"}]})
+	ch.classes[0]["subclass"] = "Champion"
+	add(ch, "Vicious Weapon (Longsword)")
+	table_of(net, ch)
+	net.lock_off = true
+	var cs = load("res://ui/sheet.gd").new().setup(ch)
+	root.add_child(cs)
+	await _frames()
+	var vic := atk(ch, "Vicious Weapon (Longsword)")
+	var got := {}
+	for i in 400:
+		seed(i)
+		await cs.rail_attack(vic)
+		for r in attacks_in(sent(net)):
+			if r.get("critical", false):
+				got["20" if r.get("crit", false) else "19"] = str(r.get("rolls", "")).contains("Vicious:")
+		if got.size() == 2:
+			break
+	ok("a Vicious Weapon's 2d6: on a 20, not on a Champion's 19", got == {"20": true, "19": false}, got)
+	for nat in [true, false]:
+		cs._last_hit = {"name": str(vic.name), "roll": 26, "crit": nat, "auto": not nat, "miss": false, "ms": Time.get_ticks_msec(), "turn": "", "mode": "?", "rolls": [], "brutal": false}
+		await cs._roll_damage(vic)
+		got[str(nat)] = str(attacks_in(sent(net))).contains("Vicious:")
+	ok("…with the damage tapped on its own too", got["true"] and not got["false"], got)
+	cs.queue_free()
+	await _frames()
+	# The robe through the table's own turns: on in Eri's, over at the end of her next one.
+	var w := hero("Wizard", 5)
+	var rid := add(w, "Robe of Scintillating Colors")
+	table_of(net, w)
+	net._leth_turns()
+	ItemPlay.set_switch(w, Play.item(w, rid), true, str(net.fight.get("id", "")), int(net.fight.round))
+	var on := []
+	for k in 11:
+		Fight.next(net.fight)
+		net._leth_turns()
+		ItemPlay.prune(w, str(net.fight.get("id", "")), int(net.fight.round))
+		on.append([str(net.fight.cur), ItemPlay.against(w).size() == 1])
+	var mine := on.map(func(x): return x[0]).find("eri")
+	ok("the robe at the table: until the end of Eri's next turn", mine > 0 and on.slice(0, mine + 1).all(func(x): return x[1]) and not on[mine + 1][1], on)
+	net.role = ""
+	net.fight = {}
+	ItemPlay.my_turn = ""
+
+func _shown(text: String) -> bool:
+	var l := _label(text)
+	return l != null and l.is_visible_in_tree()

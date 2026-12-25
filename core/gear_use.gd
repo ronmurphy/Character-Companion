@@ -118,6 +118,9 @@ static func turn_of(ch: Dictionary, it: Dictionary, potion := "") -> String:
 		if ct.contains("reaction"):
 			return "reaction"
 		return "action"
+	var pw := ItemSpells.power(ch, it)
+	if pw.size():
+		return str(pw[2])  # its Use is that power's: its spells are cast from their own rows
 	if n.begins_with("poison, basic") or n.begins_with("basic poison") or (ed == "2024" and str(it.get("type", "")) == "Poison" and str(it.get("description", "")).contains("applied as a Bonus Action")):
 		return "bonus" if ed == "2024" else "action"
 	var txt := RegEx.create_from_string("<[^>]+>").sub(str(it.get("description", "")), " ", true)

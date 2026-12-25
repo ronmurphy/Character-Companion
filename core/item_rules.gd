@@ -162,6 +162,10 @@ static func _mod(row: Array, from: String, needs: bool) -> Dictionary:
 		m.merge(row[3], true)
 	return m
 
+# Attuning to it curses you until the curse is lifted, on or off (both years; core/play.gd set_attuned, lift_curse).
+static func curses(it: Dictionary) -> bool:
+	return family(str(it.get("name", ""))) == "Armor of Vulnerability"
+
 # What item `it` does while worn, for a character playing by `year`'s rules: [modifier…].
 static func worn(it: Dictionary, year: String) -> Array:
 	year = "2024" if year == "2024" else "2014"
@@ -176,7 +180,7 @@ static func worn(it: Dictionary, year: String) -> Array:
 		var ty := picked(it)
 		if ty != "" and fam != "Potion of Resistance":  # the potion's lasts an hour once drunk
 			out.append(_mod(["resistance", ty.to_lower(), null], name, needs))
-			if fam == "Armor of Vulnerability" and U.truthy(it.get("attuned")):  # the curse: the other two
+			if curses(it) and (U.truthy(it.get("attuned")) or U.truthy(it.get("cursed"))):  # the curse: the other two
 				for o in ["Bludgeoning", "Piercing", "Slashing"]:
 					if o != ty:
 						out.append(_mod(["vulnerability", o.to_lower(), null], name + " (curse)", needs))
@@ -250,7 +254,8 @@ static func wearing(ch: Dictionary, fam: String) -> Dictionary:
 # Hunter's Mark), by family and that year's text, for every item (D&D Beyond's add none of these to
 # the damage either). Rows [dice ("2d6", or a number), type ("" = the weapon's own), more]. more:
 #   vs: only on these creature types; not: never on these (the target's stat block says, else "if").
-#   crit: only on a natural 20, its dice not doubled (the item's own extra for the critical hit).
+#   crit: only on a critical hit, its dice not doubled (the item's own extra for it).
+#   nat: and only when the d20 is a 20 ("When you roll a 20"), not on a Champion's 19 nor a paralyzed target.
 #   if: a condition the app can't know ("it's ablaze"): rolled, shown, not sent to the DM.
 #   instead: other dice on a creature type (Dwarven Thrower: 2d8 on a giant).
 #   temp: you gain as many temporary hit points (Life Stealing).
@@ -265,26 +270,26 @@ const RIDERS := {
 	"Giant Slayer": {"all": [["2d6", "", {"vs": ["giant"], "note": "DC 15 Strength save or it falls prone"}]]},
 	"Sun Blade": {"all": [["1d8", "radiant", {"vs": ["undead"]}]]},
 	"Thunderous Greatclub": {"2024": [["1d8", "thunder"]]},
-	"Vicious Weapon": {"2014": [["2d6", "", {"crit": true}]], "2024": [["2d6", ""]]},
-	"Life Stealing": {"2014": [["3d6", "necrotic", {"crit": true, "not": ["construct", "undead"], "temp": true}]],
-		"2024": [["15", "necrotic", {"crit": true, "not": ["construct", "undead"], "temp": true}]]},
-	"Sharpness": {"2014": [["4d6", "slashing", {"crit": true, "note": "Roll another d20: on a 20 it loses a limb (the DM says what that does)"}]],
-		"2024": [["14", "slashing", {"crit": true, "note": "It also gains 1 Exhaustion level"}]]},
+	"Vicious Weapon": {"2014": [["2d6", "", {"crit": true, "nat": true}]], "2024": [["2d6", ""]]},
+	"Life Stealing": {"2014": [["3d6", "necrotic", {"crit": true, "nat": true, "not": ["construct", "undead"], "temp": true}]],
+		"2024": [["15", "necrotic", {"crit": true, "nat": true, "not": ["construct", "undead"], "temp": true}]]},
+	"Sharpness": {"2014": [["4d6", "slashing", {"crit": true, "nat": true, "note": "Roll another d20: on a 20 it loses a limb (the DM says what that does)"}]],
+		"2024": [["14", "slashing", {"crit": true, "nat": true, "note": "It also gains 1 Exhaustion level"}]]},
 	"Wounding": {"2014": [["", "", {"note": "Once a turn you may wound it: 1d4 necrotic per wound at the start of each of its turns, until a DC 15 Constitution save"}]],
 		"2024": [["2d6", "necrotic", {"note": "DC 15 Constitution save or it can't regain hit points for 1 hour"}]]},
-	"Mace of Smiting": {"2014": [["2", "", {"vs": ["construct"]}], ["2d6", "bludgeoning", {"crit": true, "instead": {"construct": "4d6"},
+	"Mace of Smiting": {"2014": [["2", "", {"vs": ["construct"]}], ["2d6", "bludgeoning", {"crit": true, "nat": true, "instead": {"construct": "4d6"},
 			"note": "A construct at 25 HP or fewer now is destroyed"}]],
-		"2024": [["2", "", {"vs": ["construct"]}], ["7", "bludgeoning", {"crit": true, "instead": {"construct": "14"},
+		"2024": [["2", "", {"vs": ["construct"]}], ["7", "bludgeoning", {"crit": true, "nat": true, "instead": {"construct": "14"},
 			"note": "A construct at 25 HP or fewer now is destroyed"}]]},
 	"Dwarven Thrower": {"2014": [["1d8", "", {"if": "thrown", "instead": {"giant": "2d8"}}]],
 		"2024": [["1d8", "force", {"if": "thrown", "instead": {"giant": "2d8"}}]]},
 	"Oathbow": {"all": [["3d6", "piercing", {"if": "it's your sworn enemy"}]]},
-	"Vorpal": {"2014": [["", "", {"crit": true, "note": "Off with a head, if it has one: it dies if it can't live without it"}],
-			["6d8", "slashing", {"crit": true, "if": "its head can't come off (none, immune to slashing, legendary actions, or too big)"}]],
-		"2024": [["", "", {"crit": true, "note": "Off with a head, if it has one: it dies if it can't live without it"}],
-			["30", "slashing", {"crit": true, "if": "its head can't come off (none, immune to slashing, or too big; Legendary Resistance can save it)"}]]},
+	"Vorpal": {"2014": [["", "", {"crit": true, "nat": true, "note": "Off with a head, if it has one: it dies if it can't live without it"}],
+			["6d8", "slashing", {"crit": true, "nat": true, "if": "its head can't come off (none, immune to slashing, legendary actions, or too big)"}]],
+		"2024": [["", "", {"crit": true, "nat": true, "note": "Off with a head, if it has one: it dies if it can't live without it"}],
+			["30", "slashing", {"crit": true, "nat": true, "if": "its head can't come off (none, immune to slashing, or too big; Legendary Resistance can save it)"}]]},
 	"Nine Lives Stealer": {"2014": [["", "", {"crit": true, "note": "Under 100 HP: DC 15 Constitution save or it's slain (constructs and undead are immune); the sword loses a charge"}]],
-		"2024": [["", "", {"crit": true, "note": "Under 100 HP: DC 15 Constitution save or it's slain (constructs and undead succeed); the weapon loses a charge"}]]},
+		"2024": [["", "", {"crit": true, "nat": true, "note": "Under 100 HP: DC 15 Constitution save or it's slain (constructs and undead succeed); the weapon loses a charge"}]]},
 }
 
 # Which RIDERS family a weapon's name is ("Flame Tongue Longsword", "Longsword of Life Stealing",
@@ -334,10 +339,10 @@ static func _is(ctype: String, types: Array) -> bool:
 
 # How a rider counts on this hit, at a creature of type `ctype` ("" unknown: no table, nobody aimed
 # at, or the DM's own creature): {go: "yes" (sent to the DM with the damage), "if" (rolled and
-# shown with its condition, not sent) or "" (not at all), dice, cond}.
-static func rider_now(r: Dictionary, crit: bool, ctype: String) -> Dictionary:
+# shown with its condition, not sent) or "" (not at all), dice, cond}. nat: the d20 of this critical hit was a 20.
+static func rider_now(r: Dictionary, crit: bool, ctype: String, nat := true) -> Dictionary:
 	var out := {"go": "yes", "dice": str(r.get("dice", "")), "cond": ""}
-	if r.get("crit", false) and not crit:
+	if r.get("crit", false) and not (crit and (nat or not r.get("nat", false))):
 		return {"go": "", "dice": "", "cond": ""}
 	var ifs := []
 	ctype = ctype.to_lower()
@@ -393,11 +398,13 @@ static func weapon_of(it: Dictionary) -> Dictionary:
 # What a character's worn items do to an attack against them (the DM's monster card, ui/dm_card.gd
 # adv_rules), both years: {dis: [why] (Cloak of Displacement: not while incapacitated or unable to
 # move, nor after damage until the start of their next turn: state.displacedOff), ac: more AC
-# (Arrow-Catching Shield, +2 against ranged attacks), no_crit: the armour that turns a critical hit
+# (Arrow-Catching Shield, +2 against ranged attacks), spell: it's a spell attack (Spellguard Shield), no_crit: the armour that turns a critical hit
 # into a normal one (Adamantine), or ""}.
 const NO_MOVE := ["Grappled", "Incapacitated", "Paralyzed", "Petrified", "Restrained", "Stunned", "Unconscious"]
-static func against_you(ch: Dictionary, ranged: bool, conds: Array, who: String) -> Dictionary:
+static func against_you(ch: Dictionary, ranged: bool, conds: Array, who: String, spell := false) -> Dictionary:
 	var out := {"dis": [], "ac": 0, "no_crit": ""}
+	if spell and not wearing(ch, "Spellguard Shield").is_empty():
+		out.dis.append("%s's Spellguard Shield" % who)
 	var st = ch.get("state")
 	var hurt: bool = st is Dictionary and U.truthy(st.get("displacedOff"))
 	if not wearing(ch, "Cloak of Displacement").is_empty() and not hurt and not conds.any(func(c): return str(c) in NO_MOVE):

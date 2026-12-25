@@ -38,7 +38,7 @@ static func dc(computed: Dictionary) -> int:
 static func athletics(computed: Dictionary) -> Dictionary:
 	for sk in computed.get("skills", []):
 		if sk is Dictionary and str(sk.get("id", "")) == "athletics":
-			var a: bool = sk.get("advantage", false) == true
+			var a: bool = sk.get("advantage", false) == true and not sk.get("climb", false)
 			var d: bool = sk.get("disadvantage", false) == true
 			return {"total": int(sk.get("total", 0)), "mode": ("adv" if a else "dis") if a != d else "", "prof": U.num(sk.get("prof")) >= 1}
 	return {"total": 0, "mode": "", "prof": false}

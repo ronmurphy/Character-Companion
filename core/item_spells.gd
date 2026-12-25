@@ -18,9 +18,13 @@ const SrdSpells := preload("res://core/srd_spells.gd")
 #     2014, Eyes of Charming…): put on the item the first time. note: the item's own rule (its last
 #     charge, its gems).
 #   charges: for the spell's lowest level; 0 = no charge (at will, or once a dawn).
+#   power: [fewest, most, what it takes] charges for a power of its own that isn't a spell: the item card's Use
+#     (ui/sheet.gd _item_build); what it takes: "action", "reaction", or "" (part of the attack that hit).
+#   dice: [sides, more] of a d for charges that never come back (a Luck Blade's), rolled once (_rolled).
 #   more: level (cast at that level) · up (each extra charge, one level higher) · max (most charges
 #     at once) · per_level (charges per spell level) · max_level · self (only on you) · dawn (once a
-#     dawn) · times (that many a dawn) · note.
+#     dawn) · times (that many a dawn) · bonus (cast as a bonus action, whatever the spell takes) · gem (the
+#     Helm of Brilliance's, one each: GEMS) · tear (again before dawn: 20% more each time that it tears) · note.
 const SPELLS := {
 	# 2014 + 2024 checked: same spells, costs and DC (2014 also has a non-spell Assisted Escape)
 	"Wand of Binding": {
@@ -33,10 +37,12 @@ const SPELLS := {
 				["Hold Person", 2],
 			],
 		},
+		"2014": {"power": [1, 1, "reaction"]},
 	},
 	# 2014 + 2024 checked: DIFFERENT. 2014 Command is only 'as with the command spell' and its Cone of Fear is not a named spell; 2024 lists Command and Fear as spells
 	"Wand of Fear": {
 		"2014": {
+			"power": [2, 2, "action"],
 			"dc": 15,
 			"regain": "1d6 + 1 at dawn",
 			"note": "last charge spent: roll a d20, on a 1 the wand crumbles into ashes and is destroyed. Cone of Fear (2 charges) is not a spell in 2014",
@@ -216,6 +222,7 @@ const SPELLS := {
 	# 2014 + 2024 checked: same spells and costs; 2014 says spell save DC AND spell attack bonus, 2024 only the spell save DC
 	"Staff of Power": {
 		"2014": {
+			"power": [1, 1, ""],
 			"dc": "yours",
 			"atk": "yours",
 			"regain": "2d8 + 4 at dawn",
@@ -252,6 +259,7 @@ const SPELLS := {
 	# 2014 + 2024 checked: same spells and costs; 2024 adds 'spell attack modifier' (2014 only the spell save DC). Insect Cloud is not a spell
 	"Staff of Swarming Insects": {
 		"2014": {
+			"power": [1, 1, "action"],
 			"dc": "yours",
 			"regain": "1d6 + 4 at dawn",
 			"note": "last charge spent: roll a d20, on a 1 a swarm of insects consumes and destroys the staff",
@@ -261,6 +269,7 @@ const SPELLS := {
 			],
 		},
 		"2024": {
+			"power": [1, 1, "action"],
 			"dc": "yours",
 			"atk": "yours",
 			"regain": "1d6 + 4 at dawn",
@@ -303,6 +312,7 @@ const SPELLS := {
 	# 2014 + 2024 checked: DIFFERENT. 2014: 10 charges, regains 1d6 + 4, Pass without Trace free. 2024: 6 charges, regains 1d6, Pass without Trace costs 2
 	"Staff of the Woodlands": {
 		"2014": {
+			"power": [1, 1, "action"],
 			"dc": "yours",
 			"regain": "1d6 + 4 at dawn",
 			"note": "last charge spent: roll a d20, on a 1 the staff loses its properties and becomes a nonmagical quarterstaff",
@@ -318,6 +328,7 @@ const SPELLS := {
 			],
 		},
 		"2024": {
+			"power": [1, 1, "action"],
 			"dc": "yours",
 			"regain": "1d6 at dawn",
 			"note": "last charge spent: roll a d20, on a 1 the staff loses its properties and becomes a nonmagical quarterstaff",
@@ -404,7 +415,12 @@ const SPELLS := {
 	},
 	# 2014 + 2024 checked: same (2014 adds 'bonus action, at will')
 	"Ring of Jumping": {
-		"all": {
+		"2014": {
+			"spells": [
+				["Jump", 0, {"self": true, "bonus": true}],
+			],
+		},
+		"2024": {
 			"spells": [
 				["Jump", 0, {"self": true}],
 			],
@@ -413,6 +429,7 @@ const SPELLS := {
 	# 2014 + 2024 checked: same spells; 2014 needs dim light or darkness for Dancing Lights and Light. Ball Lightning/Lightning Spheres and Shooting Stars are not spells
 	"Ring of Shooting Stars": {
 		"2014": {
+			"power": [1, 3, "action"],
 			"regain": "1d6 at dawn",
 			"spells": [
 				["Dancing Lights", 0, {"note": "at will, only while wearing the ring in dim light or darkness"}],
@@ -421,6 +438,7 @@ const SPELLS := {
 			],
 		},
 		"2024": {
+			"power": [1, 3, "action"],
 			"regain": "1d6 at dawn",
 			"spells": [
 				["Dancing Lights", 0],
@@ -573,6 +591,7 @@ const SPELLS := {
 	},
 	# 2024 checked: casts spells from its faces. 2014 text has a barrier, no spells. json has no charges (text: starts with 10)
 	"Cube of Force": {
+		"2014": {"power": [1, 5, "action"]},  # its faces, 1 to 5 charges
 		"2024": {
 			"dc": 17,
 			"charges": 10,
@@ -676,10 +695,10 @@ const SPELLS := {
 			"dc": 18,
 			"note": "1d10 diamonds, 2d10 rubies, 3d10 fire opals, 4d10 opals; each cast uses up one gem of the named type; when all gems are gone the helm loses its magic",
 			"spells": [
-				["Daylight", 0, {"note": "uses one opal"}],
-				["Fireball", 0, {"note": "uses one fire opal"}],
-				["Prismatic Spray", 0, {"note": "uses one diamond"}],
-				["Wall of Fire", 0, {"note": "uses one ruby"}],
+				["Daylight", 0, {"gem": "opal", "note": "uses one opal"}],
+				["Fireball", 0, {"gem": "fire opal", "note": "uses one fire opal"}],
+				["Prismatic Spray", 0, {"gem": "diamond", "note": "uses one diamond"}],
+				["Wall of Fire", 0, {"gem": "ruby", "note": "uses one ruby"}],
 			],
 		},
 	},
@@ -720,12 +739,14 @@ const SPELLS := {
 	# 2014 + 2024 checked: charges differ (2014 1d4 - 1, 2024 1d3); json has no charges (text gives dice, so left out of 'charges')
 	"Luck Blade": {
 		"2014": {
+			"dice": [4, -1],
 			"note": "has 1d4 - 1 charges when found; loses this property when it has no charges; no regain",
 			"spells": [
 				["Wish", 1, {"times": 1, "note": "once a dawn, as well as the charge"}],
 			],
 		},
 		"2024": {
+			"dice": [3, 0],
 			"note": "has 1d3 charges when found; loses this property when it has no charges; no regain",
 			"spells": [
 				["Wish", 1, {"times": 1, "note": "once a dawn, as well as the charge"}],
@@ -755,25 +776,25 @@ const SPELLS := {
 			"dc": "yours",
 			"note": "1d4 + 2 magic beads; each bead holds one spell, cast as a bonus action, then that bead can't be used until the next dawn",
 			"spells": [
-				["Bless", 0, {"dawn": true, "note": "Bead of Blessing"}],
-				["Cure Wounds", 0, {"level": 2, "dawn": true, "note": "Bead of Curing (this or Lesser Restoration)"}],
-				["Lesser Restoration", 0, {"dawn": true, "note": "Bead of Curing (this or Cure Wounds)"}],
-				["Greater Restoration", 0, {"dawn": true, "note": "Bead of Favor"}],
-				["Branding Smite", 0, {"dawn": true, "note": "Bead of Smiting"}],
-				["Planar Ally", 0, {"dawn": true, "note": "Bead of Summons"}],
-				["Wind Walk", 0, {"dawn": true, "note": "Bead of Wind Walking"}],
+				["Bless", 0, {"dawn": true, "bonus": true, "note": "Bead of Blessing"}],
+				["Cure Wounds", 0, {"level": 2, "dawn": true, "bonus": true, "note": "Bead of Curing (this or Lesser Restoration)"}],
+				["Lesser Restoration", 0, {"dawn": true, "bonus": true, "note": "Bead of Curing (this or Cure Wounds)"}],
+				["Greater Restoration", 0, {"dawn": true, "bonus": true, "note": "Bead of Favor"}],
+				["Branding Smite", 0, {"dawn": true, "bonus": true, "note": "Bead of Smiting"}],
+				["Planar Ally", 0, {"dawn": true, "bonus": true, "note": "Bead of Summons"}],
+				["Wind Walk", 0, {"dawn": true, "bonus": true, "note": "Bead of Wind Walking"}],
 			],
 		},
 		"2024": {
 			"dc": "yours",
 			"note": "1d4 + 2 magic beads; each bead holds one spell, cast as a bonus action, then that bead can't be used until the next dawn",
 			"spells": [
-				["Bless", 0, {"dawn": true, "note": "Bead of Blessing"}],
-				["Cure Wounds", 0, {"level": 2, "dawn": true, "note": "Bead of Curing"}],
-				["Greater Restoration", 0, {"dawn": true, "note": "Bead of Favor"}],
-				["Shining Smite", 0, {"dawn": true, "note": "Bead of Smiting"}],
-				["Guardian of Faith", 0, {"dawn": true, "note": "Bead of Summons"}],
-				["Wind Walk", 0, {"dawn": true, "note": "Bead of Wind Walking"}],
+				["Bless", 0, {"dawn": true, "bonus": true, "note": "Bead of Blessing"}],
+				["Cure Wounds", 0, {"level": 2, "dawn": true, "bonus": true, "note": "Bead of Curing"}],
+				["Greater Restoration", 0, {"dawn": true, "bonus": true, "note": "Bead of Favor"}],
+				["Shining Smite", 0, {"dawn": true, "bonus": true, "note": "Bead of Smiting"}],
+				["Guardian of Faith", 0, {"dawn": true, "bonus": true, "note": "Bead of Summons"}],
+				["Wind Walk", 0, {"dawn": true, "bonus": true, "note": "Bead of Wind Walking"}],
 			],
 		},
 	},
@@ -832,7 +853,7 @@ const SPELLS := {
 		"all": {
 			"dc": 13,
 			"spells": [
-				["Gust of Wind", 0, {"dawn": true, "note": "using it again before the next dawn: each time a cumulative 20 percent chance it fails and tears into nonmagical tatters"}],
+				["Gust of Wind", 0, {"tear": true, "note": "using it again before the next dawn: each time a cumulative 20 percent chance it fails and tears into nonmagical tatters"}],
 			],
 		},
 	},
@@ -911,6 +932,33 @@ static func scroll_spell(name: String, year: String) -> String:
 static func is_scroll(it: Dictionary) -> bool:
 	return str(it.get("name", "")).strip_edges().begins_with("Spell Scroll")
 
+# d dice of so many sides, rolled once for an item: by its id, so every device and both sheets of the character
+# get the same ones, with nothing to save.
+static func _rolled(it: Dictionary, what: String, d: int, sides: int, more := 0) -> int:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(str(it.get("id", "")) + what)
+	for i in d:
+		more += rng.randi_range(1, sides)
+	return maxi(0, more)
+
+# A Helm of Brilliance's gems (both years: 1d10 diamonds, 2d10 rubies, 3d10 fire opals, 4d10 opals), each cast
+# one fewer (spend): {gem: how many}.
+const GEMS := {"diamond": 1, "ruby": 2, "fire opal": 3, "opal": 4}
+static func gems(it: Dictionary) -> Dictionary:
+	if it.get("gems") is Dictionary:
+		return it.gems
+	var out := {}
+	for g in GEMS:
+		out[g] = _rolled(it, g, GEMS[g], 10)
+	return out
+
+static func gem_words(n: int, gem: String) -> String:
+	return "%d %s" % [n, gem if n == 1 else ("rubies" if gem == "ruby" else gem + "s")]
+
+# The power of an item's own that isn't a spell ([fewest, most, what it takes]: SPELLS), [] with none.
+static func power(ch: Dictionary, it: Dictionary) -> Array:
+	return entry(family(str(it.get("name", ""))), year_of(ch)).get("power", [])
+
 # Charges left and the most: [left, max], [0, 0] with none.
 static func charges(it: Dictionary) -> Array:
 	var c = it.get("charges")
@@ -946,6 +994,9 @@ static func options(ch: Dictionary) -> Array:
 			# Charges the item's entry hadn't got: on the item now, to count down and come back.
 			it["charges"] = {"max": int(e.charges), "used": 0, "resetText": str(e.get("regain", "")), "reset": "dawn" if str(e.get("regain", "")) != "" else "other"}
 			ch2 = charges(it)
+		elif e.has("dice") and not (it.get("charges") is Dictionary):
+			it["charges"] = {"max": _rolled(it, "charges", 1, int(e.dice[0]), int(e.dice[1])), "used": 0, "resetText": "they never come back", "reset": "other"}
+			ch2 = charges(it)
 		var plane := plane_of(name)
 		for row in e.get("spells", []):
 			var sp := SrdSpells.find(str(row[0]), y)
@@ -958,6 +1009,12 @@ static func options(ch: Dictionary) -> Array:
 				continue
 			if str(e.get("note", "")) != "":
 				more["item_note"] = str(e.note)
+			if more.get("bonus", false):
+				sp = sp.merged({"castingTime": "1 bonus action"}, true)
+			if more.has("gem"):
+				more["gems"] = int(gems(it).get(more.gem, 0))
+			if more.get("tear", false):
+				more["torn"] = mini(100, 20 * int(U.dg(U.dg(ch, "state"), "itemDawn").get("%s:%s" % [id, str(row[0])], 0)))
 			out.append({"key": "%s:%s" % [id, str(row[0])], "id": id, "item": name, "spell": str(sp.name), "sp": sp, "cost": int(row[1]), "more": more,
 				"scroll": false, "dc": e.get("dc"), "atk": e.get("atk"), "left": ch2[0], "max": ch2[1]})
 	return out
@@ -1003,6 +1060,8 @@ static func why_not(ch: Dictionary, o: Dictionary) -> String:
 		var used := int(U.dg(U.dg(ch, "state"), "itemDawn").get(str(o.key), 0))
 		if used >= maxi(1, int(o.more.get("times", 1))):
 			return "Used: it comes back at dawn (a long rest)."
+	if int(o.more.get("gems", 1)) <= 0:
+		return "None left in the helm: it takes a %s." % str(o.more.gem)
 	if int(o.cost) > 0 and int(o.left) < least(o):
 		return "No charges left." if int(o.left) <= 0 else "Not enough charges (%d left)." % int(o.left)
 	return ""
@@ -1020,7 +1079,8 @@ static func spell_entry(ch: Dictionary, o: Dictionary, n: int) -> Dictionary:
 	if o.more.get("self", false):
 		e["range"] = {"origin": "Self"}  # only on you (Boots of Levitation): nothing to aim at
 	e["item"] = {"id": str(o.id), "key": str(o.key), "name": str(o.item), "n": n, "level": level_for(o, n), "scroll": o.scroll,
-		"dawn": o.more.get("dawn", false) or int(o.more.get("times", 0)) > 0, "times": maxi(1, int(o.more.get("times", 1))),
+		"dawn": o.more.get("dawn", false) or o.more.get("tear", false) or int(o.more.get("times", 0)) > 0,
+		"times": 99 if o.more.get("tear", false) else maxi(1, int(o.more.get("times", 1))), "gem": str(o.more.get("gem", "")),
 		"dc": null if o.get("dc") == null or str(o.dc) == "yours" else int(o.dc),
 		"atk": null if o.get("atk") == null or str(o.atk) == "yours" else int(o.atk)}
 	if o.get("scroll", false):
@@ -1074,6 +1134,10 @@ static func unspend(ch: Dictionary, isp: Dictionary) -> String:
 	if isp.get("scroll", false):
 		it["quantity"] = int(U.num(it.get("quantity", 0))) + 1
 		return "your %s" % str(it.get("name", "scroll"))
+	if str(isp.get("gem", "")) != "":
+		it["gems"] = gems(it)
+		it.gems[isp.gem] = int(it.gems.get(isp.gem, 0)) + 1
+		return "your %s's %s" % [str(it.get("name", "")), str(isp.gem)]
 	var n := int(isp.get("n", 0))
 	if isp.get("dawn", false) and ch.get("state") is Dictionary and ch.state.get("itemDawn") is Dictionary:
 		var k := str(isp.get("key", ""))
@@ -1097,6 +1161,11 @@ static func spend(ch: Dictionary, isp: Dictionary) -> bool:
 			return false
 		it["quantity"] = int(U.num(it.get("quantity", 1))) - 1
 		return true
+	if str(isp.get("gem", "")) != "":
+		it["gems"] = gems(it)
+		if int(it.gems.get(isp.gem, 0)) <= 0:
+			return false
+		it.gems[isp.gem] = int(it.gems[isp.gem]) - 1
 	var n := int(isp.get("n", 0))
 	if isp.get("dawn", false):
 		# Once (or so many times) a dawn; with a charge too (a Luck Blade's Wish): both.
@@ -1124,6 +1193,8 @@ static func can(ch: Dictionary, isp: Dictionary) -> bool:
 		if str(x.get("id", "")) == str(isp.get("id", "")):
 			if isp.get("scroll", false):
 				return int(U.num(x.get("quantity", 1))) > 0
+			if str(isp.get("gem", "")) != "" and int(gems(x).get(isp.gem, 0)) <= 0:
+				return false
 			if isp.get("dawn", false):
 				var used := int(U.dg(U.dg(ch, "state"), "itemDawn").get(str(isp.get("key", "")), 0))
 				if used >= int(isp.get("times", 1)):
@@ -1165,6 +1236,10 @@ static func line(o: Dictionary) -> String:
 		bits.append("used up when cast")
 	elif o.more.get("dawn", false):
 		bits.append("once a dawn")
+	elif o.more.has("gems"):
+		bits.append(gem_words(int(o.more.gems), str(o.more.gem)) + " left")
+	elif o.more.get("tear", false):
+		bits.append("again before dawn: %d%% that it tears" % int(o.more.torn) if int(o.more.torn) > 0 else "once a dawn without a risk")
 	elif int(o.more.get("times", 0)) > 0:
 		bits.append("%d a dawn" % int(o.more.times))
 	elif int(o.cost) == 0:
