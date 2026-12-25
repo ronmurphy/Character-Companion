@@ -478,7 +478,7 @@ static func _fixed(list: Array, year: String, texts: Dictionary) -> Array:
 				continue
 			if n == "Dragon Slayer":  # "any simple or martial" weapon, +1 to hit and damage: a row for each, as the others
 				for w in WEAPONS:
-					if not w[0] in ONLY_2014:
+					if not w[0] in ONLY_2014 and w[1] != "improvised":
 						out.append(m.merged({"name": "Dragon Slayer (%s)" % w[0], "base": w[0], "mods": [["bonus", "magic", 1]]}, true))
 				_gone[year].append(m)
 				continue

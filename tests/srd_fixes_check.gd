@@ -680,6 +680,7 @@ func _run() -> void:
 		GU.turn_of(u14, {"id": "x", "name": "Drow Poison", "type": "Poison", "description": "The creature wakes up if it takes damage or if another creature takes an action to shake it awake."})] == ["action", "action", "reaction", ""])
 	var b10 := _pc("2014", "Fighter", 5, {"items": [{"id": "ra10", "name": "Rations (1 day)", "quantity": 3}, {"id": "to10", "name": "Torch", "quantity": 5},
 		{"id": "ca10", "name": "Caltrops (bag of 20)", "quantity": 20}, {"id": "bp10", "name": "Basic Poison", "quantity": 2},
+		{"id": "dg10", "name": "Dagger", "quantity": 1, "equipped": true, "weapon": {"damage": "1d4", "damageType": "Piercing"}},
 		{"id": "hk10", "name": "Healer's Kit", "quantity": 1, "charges": {"max": 10, "used": 0}}]})
 	b10["id"] = "b10"
 	b10.identity["name"] = "Bee"
@@ -737,6 +738,8 @@ func _run() -> void:
 	# 2024: Basic Poison is a bonus action (SRD 5.2 "As a Bonus Action, you can use a vial of Basic Poison").
 	b10.meta["rules"] = "2024"
 	await use10.call("bp10")
+	_tap_text(root, "Dagger", true)  # "on which weapon?" (the question's, not the Attacks card's)
+	await _frames(4)
 	tu = rnet.my_turn()
 	gl = lines10.call()
 	ok("2024: Basic Poison from Gear: the bonus action, one used, its line (\"it takes the bonus action\")",
@@ -2313,8 +2316,11 @@ func _card_hit(sh: Node, name: String) -> Control:
 				return c
 	return null
 
-func _tap_text(n: Node, text: String) -> void:
-	for l in n.find_children("*", "Label", true, false):
+func _tap_text(n: Node, text: String, last := false) -> void:  # last: the topmost one of that name
+	var all := n.find_children("*", "Label", true, false)
+	if last:
+		all.reverse()
+	for l in all:
 		if str(l.text) == text:
 			var c: Node = l
 			while c != null and not (c is Control and not (c as Control).gui_input.get_connections().is_empty()):

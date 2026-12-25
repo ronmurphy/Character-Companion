@@ -590,6 +590,8 @@
 			{
 				"do": "buff",
 				"who": 1,
+				"up": 1,
+				"text": "Advantage on one ability's checks.",
 				"2014": {
 					"choose": {
 						"Bear's Endurance": {
@@ -1961,121 +1963,6 @@
 					"Stunned"
 				],
 				"note": "It saves (CON) at the end of each of its turns, ending it on a success."
-			}
-		],
-		"Enhance Ability": [
-			{
-				"do": "buff",
-				"who": 1,
-				"up": 1,
-				"text": "Advantage on one ability's checks.",
-				"2014": {
-					"choose": {
-						"Bear's Endurance": {
-							"adv": [
-								[
-									"check",
-									"con"
-								]
-							],
-							"text": "Advantage on Constitution checks, and 2d6 temporary hit points as it's cast (roll them)."
-						},
-						"Bull's Strength": {
-							"adv": [
-								[
-									"check",
-									"str"
-								]
-							],
-							"text": "Advantage on Strength checks, and you carry twice as much."
-						},
-						"Cat's Grace": {
-							"adv": [
-								[
-									"check",
-									"dex"
-								]
-							],
-							"text": "Advantage on Dexterity checks, and no damage from a fall of 20 ft or less."
-						},
-						"Eagle's Splendor": {
-							"adv": [
-								[
-									"check",
-									"cha"
-								]
-							],
-							"text": "Advantage on Charisma checks."
-						},
-						"Fox's Cunning": {
-							"adv": [
-								[
-									"check",
-									"int"
-								]
-							],
-							"text": "Advantage on Intelligence checks."
-						},
-						"Owl's Wisdom": {
-							"adv": [
-								[
-									"check",
-									"wis"
-								]
-							],
-							"text": "Advantage on Wisdom checks."
-						}
-					}
-				},
-				"2024": {
-					"choose": {
-						"Strength": {
-							"adv": [
-								[
-									"check",
-									"str"
-								]
-							],
-							"text": "Advantage on Strength checks."
-						},
-						"Dexterity": {
-							"adv": [
-								[
-									"check",
-									"dex"
-								]
-							],
-							"text": "Advantage on Dexterity checks."
-						},
-						"Intelligence": {
-							"adv": [
-								[
-									"check",
-									"int"
-								]
-							],
-							"text": "Advantage on Intelligence checks."
-						},
-						"Wisdom": {
-							"adv": [
-								[
-									"check",
-									"wis"
-								]
-							],
-							"text": "Advantage on Wisdom checks."
-						},
-						"Charisma": {
-							"adv": [
-								[
-									"check",
-									"cha"
-								]
-							],
-							"text": "Advantage on Charisma checks."
-						}
-					}
-				}
 			}
 		],
 		"Jump": [

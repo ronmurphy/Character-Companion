@@ -51,7 +51,8 @@ static func pic(art: String) -> Texture2D:
 static func _weapon_names() -> Dictionary:
 	var out := {}
 	for w in SRD.WEAPONS:
-		out[str(w[0]).to_lower()] = str(w[0])
+		if w[1] != "improvised":
+			out[str(w[0]).to_lower()] = str(w[0])
 	return out
 
 # What a creature carries: [{name, qty}]. A 2024 stat block says it ("Leather Armor, Scimitar,

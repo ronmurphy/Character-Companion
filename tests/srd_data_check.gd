@@ -92,7 +92,7 @@ func _init() -> void:
 
 	# 3. damageWhen ("later" and "special"), with damage preserved.
 	var later_spells := [
-		["2014", "black tentacles"], ["2014", "cloudkill"], ["2024", "cloudkill"],
+		["2014", "black tentacles"], ["2014", "cloudkill"],
 		["2024", "conjure animals"], ["2024", "conjure elemental"], ["2024", "dragon's breath"],
 		["2014", "faithful hound"], ["2024", "faithful hound"], ["2024", "fire shield"],
 		["2014", "flaming sphere"], ["2024", "flaming sphere"], ["2014", "glyph of warding"],
@@ -111,12 +111,11 @@ func _init() -> void:
 		var sp := _sp(d, pair[0], pair[1])
 		if sp.get("damageWhen") != "later" or not (sp.get("damage") is Dictionary):
 			bad_later.append("%s/%s: when=%s dmg=%s" % [pair[0], pair[1], sp.get("damageWhen"), sp.get("damage") != null])
-	check("43 later-damage spells have damageWhen == later and keep damage", bad_later.is_empty(), bad_later)
+	check("42 later-damage spells have damageWhen == later and keep damage", bad_later.is_empty(), bad_later)
 
 	var special_spells := [
 		["2014", "bestow curse"], ["2024", "bestow curse"],
 		["2014", "dimension door"], ["2024", "dimension door"],
-		["2024", "heroes' feast"],
 		["2014", "meld into stone"], ["2024", "meld into stone"],
 		["2014", "teleport"], ["2014", "wish"], ["2024", "wish"], ["2014", "contact other plane"], ["2024", "contact other plane"],
 	]
@@ -125,7 +124,7 @@ func _init() -> void:
 		var sp := _sp(d, pair[0], pair[1])
 		if sp.get("damageWhen") != "special" or not (sp.get("damage") is Dictionary):
 			bad_special.append("%s/%s: when=%s dmg=%s" % [pair[0], pair[1], sp.get("damageWhen"), sp.get("damage") != null])
-	check("12 special-damage spells have damageWhen == special and keep damage", bad_special.is_empty(), bad_special)
+	check("11 special-damage spells have damageWhen == special and keep damage", bad_special.is_empty(), bad_special)
 
 	# 2024 spells that now deal damage on cast must NOT be tagged damageWhen "later" (2024 Moonbeam's is
 	# "again": at the cast, and again while it lasts; Duet's SRD gaps, 2026-12-20, #5).

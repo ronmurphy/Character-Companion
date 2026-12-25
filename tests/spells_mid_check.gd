@@ -94,6 +94,8 @@ func _later() -> void:
 	for y in ["2014", "2024"]:
 		var ss = await _sheet(_wiz(y, ["Wall of Fire", "Guardian of Faith", "Faithful Hound", "Cloudkill"]))
 		var r := await _cast(ss, "Wall of Fire")
+		await _pick_first()  # who the wall's on is ticked
+		r = {"sent": _sent(net, "attack"), "said": ss.said}
 		ok("%s Wall of Fire: a DEX save as it appears" % y, r.sent.size() == 1 and str(r.sent[0].get("save_ab", "")) == "dex" and r.sent[0].half == true, r.sent)
 		ok("…and it says when it burns again", str(r.said).contains("ends its turn in the wall or within 10 ft"), r.said)
 		var a := await _roll(ss, "Wall of Fire")
