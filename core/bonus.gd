@@ -213,6 +213,7 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 	if load("res://core/srd_spells.gd").called(Play.concentration(ch)) == "Expeditious Retreat":
 		var e := _entry("Dash (Expeditious Retreat)", "Spells", "Dash", "move", {})
 		e.btns = ["Dash"]
+		out.append(e)
 	# 2024's Conjure Woodland Beings: "you can take the Disengage action as a Bonus Action for the spell's duration".
 	if rules(ch) == "2024" and Play.concentration(ch) == "Conjure Woodland Beings":
 		var e := _entry("Conjure Woodland Beings", "Spells", "Disengage, while you concentrate on it", "move", {})
