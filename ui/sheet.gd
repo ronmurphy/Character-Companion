@@ -60,6 +60,7 @@ const Channel := preload("res://core/channel.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const Mastery := preload("res://core/mastery.gd")
 const Gifts := preload("res://core/gifts.gd")
+const GearUse := preload("res://core/gear_use.gd")
 const ClassPlay := preload("res://core/class_play.gd")
 const Again := preload("res://core/again.gd")
 const SlotsBack := preload("res://core/slots_back.gd")
@@ -715,7 +716,7 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 	# Items in play (core/item_play.gd; the user's pick A, 2026-12-13): the items this character can
 	# switch on, and the potions drunk that still last.
 	var sws := ItemPlay.switches(ch)
-	var pots := ItemPlay.records(ch).filter(func(r): return str(r.kind) == "potion")
+	var pots := ItemPlay.records(ch).filter(func(r): return str(r.kind) in ["potion", "coat"])
 	var spl := ItemPlay.records(ch).filter(func(r): return str(r.kind) == "spell")
 	if spl.size():
 		# Spells on you (data/in_app.json "buff"): what each does, how long, End.
@@ -761,7 +762,8 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 	var have := Play.conditions(ch)
 	var conds := []
 	for c in Play.CONDITIONS:
-		var tg := _toggle(c, c in have, cond_col(c), again.bind("cond:" + c, not (c in have)), c)
+		var ct := ItemPlay.cond_time(ch, c)  # the DM's call gave it a time
+		var tg := _toggle(c + (" · " + ItemPlay.time_line(ch, ct, _fight_id(), _fight_round()) if not ct.is_empty() else ""), c in have, cond_col(c), again.bind("cond:" + c, not (c in have)), c)
 		K.on_hold(tg, _cond_info.bind(c))
 		conds.append(tg)
 	v.add_child(_chip_flow(conds))
@@ -2009,12 +2011,14 @@ func _attacks_card() -> Control:
 		var amw: String = Ammo.mine_words(ch, a)  # "19 arrows", when the DM counts them
 		if amw != "":
 			sub += " · " + amw
+		if not GearUse.coat_on(ch, str(a.name)).is_empty():
+			sub += " · poisoned"
 		var sub_l: Control = K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
 		if a.kind == "unarmed" and note.begins_with("Martial Arts is off"):  # a monk's: which thing does it, whole
 			sub_l = K.L(sub + " · " + note, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
-		if a.has("hands") or a.has("mastTag"):
+		if a.has("hands") or a.has("mastTag") or a.has("handsNo"):
 			sub_l = K.HB(6, [sub_l])
-			if a.has("hands"):
+			if a.has("hands") or a.has("handsNo"):
 				sub_l.add_child(K.center_v(_hands_tag(a)))  # a Versatile weapon: one hand or two
 			if a.has("mastTag"):
 				sub_l.add_child(K.center_v(_mast_tag(a)))
@@ -2049,17 +2053,27 @@ func _attacks_card() -> Control:
 # A Versatile weapon's hands (core/engine.gd; the pick B of mockups/shots/app/versatile-options.jpg,
 # Duet's night list, 2026-12-20): "two hands ⇄" or "one hand ⇄", a tap switches it (kept for that
 # weapon, state.hands); with a shield on, "one hand · shield", no switch.
+# A Two-Handed one with a shield on: "two hands · shield", in red, a tap says why.
 func _hands_tag(a: Dictionary) -> Control:
-	var two := int(a.get("hands", 1)) == 2
-	var locked := str(a.get("handsLock", "")) != ""
-	var col: Color = t.text2 if locked else t.accent
+	var no: bool = a.has("handsNo")
+	var two := int(a.get("hands", 1)) == 2 or no
+	var locked := str(a.get("handsLock", "")) != "" or no
+	var col: Color = t.danger if no else (t.text2 if locked else t.accent)
 	var tag := K.P({"fill": Color(col, 0.0 if locked else 0.14), "radius": 9, "border": Color(col, 0.45 if locked else 0.75), "bw": 1.0},
-		K.L(("two hands" if two else "one hand") + (" · " + str(a.handsLock) if locked else "  ⇄"), t.fb, 11, col), [7, 1, 7, 2])
+		K.L(("two hands" if two else "one hand") + (" · shield" if locked else "  ⇄"), t.fb, 11, col), [7, 1, 7, 2])
 	tag.name = "HandsTag"
+	if no:
+		tag.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(tag, func(): _toast(str(a.name), _hands_no(a), "", 5.0))
 	if not locked:
 		tag.mouse_filter = Control.MOUSE_FILTER_STOP
 		K.on_tap(tag, _hands_switch.bind(a))
 	return tag
+
+# What a Two-Handed weapon with a shield on means, in words ("" without): the shield is theirs to put away.
+static func _hands_no(a: Dictionary) -> String:
+	return "" if not a.has("handsNo") else "%s needs both hands%s, and your %s is in one of them: put it away first (Gear); its AC goes with it." % [str(a.name),
+		" unless you're mounted" if str(a.get("notes", "")).contains("mounted") else "", str(a.handsNo)]
 
 # 2024's Weapon Mastery on a weapon's line (core/mastery.gd): its property, a tap says what it does and
 # changes it (ui/mastery.gd). Grey: not one of the kinds they've picked, or turned off.
@@ -2443,6 +2457,8 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 			(r[3] as Array).append(["Not a Brutal Strike: this roll has disadvantage. It waits for your next attack", t.text2])
 	_help_spent(fx.get("help", {}))
 	_vex_spent(fx.get("vex", {}))
+	if a.has("handsNo"):
+		(r[3] as Array).append([_hands_no(a), t.danger])
 	if unasked:
 		(r[3] as Array).append(["Reckless Attack: off this turn (not kept on the turn bar)", t.text2])
 	return ["To hit: " + r[0], r[1], r[2], r[3], r[4], r[5]]
@@ -2535,6 +2551,8 @@ func _target_fx(a := {}) -> Dictionary:
 	var sq := maxi(1, int(net.grid_feet()))
 	var reach := TargetPick.attack_reach(a) if not a.is_empty() else 5
 	var ranged: bool = a.get("ranged", false) == true or (str(a.get("kind", "")) == "weapon" and str(a.get("notes", "")).contains("Thrown") and gap * sq > (10 if str(a.get("notes", "")).contains("Reach") else 5))
+	if a.get("lance", false) and f.mine >= 0 and gap * sq <= 5:
+		dis.append("a Lance, and %s is within 5 ft" % str(tg.get("name", "the target")))
 	if ranged and f.mine >= 0:
 		if str(a.get("kind", "")) == "weapon" and gap * sq > reach:
 			dis.append("%s is past your normal range (%d ft)" % [str(tg.get("name", "the target")), reach])
@@ -2924,6 +2942,8 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	Play.count_use(ch, "a:" + str(a.name))
 	Effects.rage_kept(ch, "attack", _table() != null and _table().is_my_turn())  # an attack keeps Rage going
 	var am: Array = _ammo_used(a)
+	var coat := GearUse.coat_on(ch, str(a.name)).duplicate()
+	GearUse.coat_shot(ch, str(a.name))
 	_changed_quiet()
 	if opp or rd:
 		pass  # the reaction (ui/opp_card.gd marked it, or ready_use above)
@@ -2976,11 +2996,12 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	# test, 2026-12-16: this one-tap attack never asked.
 	await _smite(a, h[2] == 20 or auto, true, rr)
 	await _gift(a, h[2] == 20 or auto, true, rr)
+	_coat(a, h[2] == 20 or auto, rr, coat)
 	await _after(a, true, int(h[1]), int(dm[1]) + int(rr.add), rr)
 	if free == "":
 		_cleave_watch(a)
 	_send_attack(str(a.name), int(h[1]), h[2] == 20, int(dm[1]) + int(rr.add), _dmg_type(a), false,
-		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": mast, "critical": h[2] == 20 or auto}.merged({"miss_half": true} if half else {}))
+		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": mast, "critical": h[2] == 20 or auto}.merged({"miss_half": true} if half else {}).merged(GearUse.on_hit("net", _rules() == "2024") if a.has("net") else {}))
 	if half:
 		h[3].append(["On a miss, half of it all the same (Potent Cantrip)", t.text2])
 	var ml := Mastery.if_line(ch, a)
@@ -4016,7 +4037,7 @@ func _drink_heals() -> void:
 # with a type to pick), and the question each asks then, one at a time.
 const OWED := {"_smite_wait": ["_smite_verdict", "_smite_ask"], "_brutal_wait": ["_brutal_verdict", "_brutal_ask"], "_gift_wait": ["_gift_verdict", "_gift_ask"],
 	"_cleave_wait": ["_cleave_verdict", "_cleave_ask"], "_strike_wait": ["_strike_verdict", "_strike_ask"], "_turn_wait": ["_turn_verdict", "_turn_ask"],
-	"_after_wait": ["_after_verdict", "_after_ask"], "_sneak_wait": ["_sneak_verdict", "_sneak_ask"]}
+	"_after_wait": ["_after_verdict", "_after_ask"], "_coat_wait": ["_coat_verdict", "_coat_go"], "_sneak_wait": ["_sneak_verdict", "_sneak_ask"]}
 var _missed := []  # the swings the DM's device called a miss: [{key, w}], for a minute more
 var _asks := []  # the questions on hits: [{key, w}], the first one up, the others behind it
 
@@ -4042,8 +4063,8 @@ func _line_says(key: String, w: Dictionary, e: Dictionary) -> String:
 	w["down"] = e.get("down", false) == true
 	if w.down and not key in ["_cleave_wait", "_sneak_wait"]:
 		return "no"
-	if key == "_gift_wait" and int(e.get("taken", 1)) <= 0:
-		return "no"  # ("and deal damage to it")
+	if (key == "_gift_wait" or (key == "_coat_wait" and w.coat.p.once)) and int(e.get("taken", 1)) <= 0:
+		return "no"  # ("and deal damage to it"; a poison that needs a wound)
 	return "hit"
 
 func _missed_verdict() -> void:
@@ -4101,7 +4122,7 @@ func _owed(attack: String) -> bool:
 
 # Turning a phone or unfolding one makes the sheet anew (main.gd _on_resize): what a hit still waits for or asks,
 # and what's used this turn, goes over to the new one.
-const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_after_told", "_after_spent", "_stunned", "_missed", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit"]
+const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_coat_wait", "_after_told", "_after_spent", "_stunned", "_missed", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit"]
 
 func _hear(net, verdict: Callable) -> void:
 	if not net.combat_changed.is_connected(verdict):
@@ -4543,6 +4564,77 @@ func _gift_roll(attack: String, crit: bool, tg := {}) -> Dictionary:
 			Play.set_used(ch, str(g.key), int(tr.used) + 1)
 	_changed_quiet()
 	return out
+
+# ---------- poison on a weapon (core/gear_use.gd poison_of, coat) ----------
+# Gear's Use one: which weapon, then the turn (an action, 2024's bonus action). On a hit it goes by itself, once the
+# DM's device says it hit, as an attack of its own: the creature's save on the DM's card.
+var _coat_wait := []  # as _smite_wait, one for each swing, with coat (its record in play)
+
+func _coat_use(id: String) -> void:
+	var it = Play.item(ch, id)
+	var p: Dictionary = GearUse.poison_of(ch, it) if it is Dictionary else {}
+	if p.is_empty() or int(U.num(it.get("quantity", 1))) <= 0:
+		return
+	var from := GearUse.coatable(ch)
+	if from.is_empty():
+		_toast(str(p.name), "It goes on a slashing or piercing weapon, or its ammunition: equip one first.", "")
+		return
+	var on := await _ask_type(str(p.name), from, "", {}, "on which weapon?", "A hit with it: %s. %s" % [p.does, "It lasts a minute." if int(p.rounds) > 0 else "It stays till it's delivered."])
+	if on == "" or not is_inside_tree() or _through_turn("use", id):
+		return
+	it["quantity"] = int(U.num(it.get("quantity", 1))) - 1
+	var r := GearUse.coat(ch, p, on, _fight_id(), maxi(0, _fight_round()))
+	var net = _table()
+	for k in ["act_undo", "bonus_undo"]:  # "Not used after all" takes it off again
+		if net != null and str(U.dg(net.my_turn(), k).get("item", "")) == id:
+			net.my_turn()[k]["drank"] = str(r.key)
+	_changed()
+	_toast(str(p.name), str(r.e.text), "", 5.0)
+
+func _coat(a: Dictionary, crit: bool, rr: Dictionary, coat: Dictionary) -> void:
+	if coat.is_empty() or not (_dmg_type(a) in ["piercing", "slashing"]):
+		return
+	var net = _table()
+	if net == null or net.role == "" or net.is_dm() or net.my_target().is_empty():
+		rr.lines.append(["If it hits, %s: %s%s" % [coat.p.name, coat.p.does, ". Then take it off in Status" if coat.p.once and int(coat.shots) == 0 else ""], t.accent])
+		return
+	_coat_wait.append({"name": str(a.name), "coat": coat, "crit": crit, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
+	_hear(net, _coat_verdict)
+
+func _coat_verdict() -> void:
+	for w in _coat_wait.duplicate():
+		var word := _word("_coat_wait", w)
+		if word == "":
+			continue
+		_coat_wait.erase(w)
+		for o in _coat_wait:
+			(o.seen as Array).append(str(w.get("line", "")))  # that line was this swing's
+		if word == "hit":
+			_coat_go(w)
+
+func _coat_go(w: Dictionary) -> void:
+	if not await _ask_turn("_coat_wait", w):
+		return
+	var p: Dictionary = w.coat.p
+	var one: bool = p.once and int(w.coat.shots) == 0  # (a shot has its own dose)
+	if one and GearUse.coat_on(ch, str(w.coat.on)).is_empty():
+		_ask_done(w)
+		return  # the hit before this one had it
+	var got: Array = await _roll_text_real(crit_dice(str(p.dice)) if w.crit and int(p.dc) <= 0 else str(p.dice), str(p.name)) if str(p.dice) != "" else ["", 0]
+	_ask_done(w)
+	if got.is_empty() or not is_inside_tree():
+		return
+	if one:
+		ItemPlay.end(ch, str(w.coat.key))
+		_status_saved()
+		_changed_quiet()
+	var more := {"aim": w.tg, "rolls": [CombatLog.roll("damage", str(got[0]))] if str(p.dice) != "" else []}
+	if int(p.dc) > 0:
+		more.merge({"save_ab": "con", "dc": int(p.dc), "half": p.half})
+	if str(p.cond) != "":
+		more.merge({"cond": [str(p.cond)], "cond_note": "for 1 hour" + ("; failed by 5 or more: Unconscious too, till damage or a shake wakes it" if p.get("sleep", false) else "")})
+	_toast(str(p.name), [["%s: %s" % [str(w.tg.get("name", "it")), p.does], t.accent]] + ([["Damage: %s" % got[0], dmg_col()]] if str(p.dice) != "" else []), [[str(got[1]), dmg_col()]] if str(p.dice) != "" else "")
+	_send_attack(str(p.name), null, false, int(got[1]), "poison", int(p.dc) > 0, more)
 
 # The DM's device's line in the history for an attack w waits on ({name, seen, tg}), {} while there's none: the same
 # weapon's swing at someone else isn't it.
@@ -9263,6 +9355,7 @@ func _do_add() -> void:
 
 var _item_id := ""
 var _confirm_remove := false
+var _confirm_sell := false
 
 var _item_spend := 1  # charges to spend on the next use
 
@@ -9270,6 +9363,7 @@ func _item_pop(id: String) -> void:
 	_item_id = id
 	_item_spend = 1
 	_confirm_remove = false
+	_confirm_sell = false
 	_gear_pop(_item_build)
 
 func _item_build(v: VBoxContainer) -> void:
@@ -9360,7 +9454,7 @@ func _item_build(v: VBoxContainer) -> void:
 					if await drink_item(drink_id):
 						_gear_save()
 				var dl := _small_btn("Apply" if oil else "Drink", func():
-					if not oil and _through_turn("potion", drink_id):
+					if not oil and (_through_turn("potion", drink_id) or _through_turn("use", drink_id)):
 						_close_pop()
 						return
 					drink_free.call())
@@ -9449,14 +9543,22 @@ func _item_build(v: VBoxContainer) -> void:
 		sc.add_child(lab)
 		v.add_child(sc)
 	var own: bool = str(it.id).begins_with("own-")
+	var price: Array = Play.coins_of(SRD.sells_for(it, _rules())) if int(U.num(it.get("quantity"))) > 0 else []
 	if _confirm_remove:
 		v.add_child(K.L("Remove %s from %s's gear?" % [it.name, U.dg(ch, "identity").get("name", "the character")], t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		v.add_child(K.HB(8, [_small_btn("Remove", func(): Play.remove_item(ch, _item_id); _gear_save(); _close_pop(), t.danger),
 			_small_btn("Keep it", func(): _confirm_remove = false; _pop_redraw()), K.expand(K.gap(0))]))
+	elif _confirm_sell:
+		v.add_child(K.L("Sell one %s for %s, if someone here is buying?" % [it.name, " ".join(price.map(func(x): return "%d %s" % x))], t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		v.add_child(K.HB(8, [_small_btn("Sell", func(): Play.sell_one(ch, _item_id); _gear_save(); _close_pop()),
+			_small_btn("Keep it", func(): _confirm_sell = false; _pop_redraw()), K.expand(K.gap(0))]))
 	else:
 		var rm := K.L("Remove", t.fb, 14, t.danger)
-		var rmp := K.P({"fill": Color(0, 0, 0, 0)}, rm, [0, 6, 12, 6])
+		var rmp: Control = K.P({"fill": Color(0, 0, 0, 0)}, rm, [0, 6, 12, 6])
 		K.on_tap(rmp, func(): _confirm_remove = true; _pop_redraw())
+		if price.size():
+			rmp = K.HB(8, [rmp, K.P({"fill": Color(0, 0, 0, 0)}, K.L("Sell one", t.fb, 14, t.accent), [12, 6, 12, 6])])
+			K.on_tap(rmp.get_child(1), func(): _confirm_sell = true; _pop_redraw())
 		v.add_child(K.HB(8, [rmp, K.expand(K.gap(0)), K.center_v(K.L("your own item" if own else "from D&D Beyond", t.fb, 11, t.text2))]))
 
 # Gear's Use one (or Use 1) (the user's test, 2026-12-20: Rations used in a fight showed nothing in the
@@ -9468,6 +9570,10 @@ func _item_build(v: VBoxContainer) -> void:
 func _use_btn(text: String, nm: String, heal_me: bool) -> Control:
 	var id := _item_id
 	var b := _small_btn(text, func():
+		if not GearUse.poison_of(ch, U.orv(Play.item(ch, id), {})).is_empty():
+			_close_pop()
+			_coat_use(id)
+			return
 		if _through_turn("use", id):
 			_close_pop()
 			return

@@ -49,6 +49,7 @@ const Monsters := preload("res://core/monsters.gd")
 const U := preload("res://core/util.gd")
 const Eff := preload("res://core/effects.gd")
 const Clock := preload("res://core/clock.gd")
+const GearUse := preload("res://core/gear_use.gd")
 const AB_WORD := {"str": "Strength", "dex": "Dexterity", "con": "Constitution", "int": "Intelligence", "wis": "Wisdom", "cha": "Charisma"}
 
 signal changed  # the table's state changed: redraw the Play together sheet and the bar
@@ -276,7 +277,7 @@ func send_hit(device: String, h: Dictionary) -> String:
 	if h.get("ask", false) == true:
 		e.merge({"ask": true, "save_ab": str(h.get("save_ab", "")), "dc": int(h.get("dc", 0)), "save_only": h.get("save_only", false) == true,
 			"from_card": h.get("from_card", false) == true, "half": h.get("half", true) == true, "hide_dc": h.get("hide_dc", false) == true,
-			"cond_fail": str(h.get("cond_fail", ""))})  # "Roll my save" rebuilds the save from this line (roll_missed)
+			"cond_fail": str(h.get("cond_fail", "")), "cond_secs": int(h.get("cond_secs", 0))})  # "Roll my save" rebuilds the save from this line (roll_missed)
 		if h.get("parts") is Array:
 			e["parts"] = h.parts
 		if int(h.get("tire", 0)) > 0:
@@ -301,6 +302,8 @@ func call_save(devs: Array, c: Dictionary) -> Array:
 			"hide_dc": c.get("hide_dc", false) == true, "cond_fail": str(c.get("cond", "")), "from_card": c.get("from_card", false) == true}
 		if c.get("parts") is Array and (c.parts as Array).size():
 			h["parts"] = (c.parts as Array).duplicate(true)  # a breath's second type (take_hit)
+		if int(c.get("cond_secs", 0)) > 0:
+			h["cond_secs"] = int(c.cond_secs)  # how long it lasts; an older app leaves it on till it's taken off
 		if int(c.get("tire", 0)) > 0:
 			h["tire"] = 1  # a level of Exhaustion on a fail; an older app leaves it out
 		if h.save_ab == "dex" and int(c.get("cover", 0)) > 0:
@@ -1115,9 +1118,15 @@ func _clock_tick() -> void:
 		return
 	_my_was = c
 	var fighting := _clock_fighting()
+	# Your token's light went out some other way (the DM's Light tool, another map): what burnt it stops burning.
+	var burns: Dictionary = GearUse.light_of(ch)
+	if not burns.is_empty() and table_tokens().any(func(tk): return tk is Dictionary and _mine_tk(tk) and Walls.token_light(tk) == ""):
+		GearUse.light_off(ch)
+		burns = {}
 	var news := Clock.stamp(ch, c, fighting)
 	var back := Clock.time_back(ch, c)
 	var over := Clock.run_out(ch, c, fighting)
+	_light_after(burns)
 	if back.is_empty() and over.is_empty():
 		if news:
 			_saved()  # when it began, and the time by now: kept if the app is closed
@@ -1134,11 +1143,19 @@ func _clock_tick() -> void:
 		say("time_up", "Time's up: %s ended%s." % [" and ".join(over.map(func(r): return str(r.name))), (" after " + Clock.long(int(over[0].s))) if one else ""], 12.0)
 	_clock_told()
 
+# Your torch burnt down, or the time came back: your token's light with it.
+func _light_after(was: Dictionary) -> void:
+	var now: Dictionary = GearUse.light_of(ch)
+	if str(now.get("key", "")) != str(was.get("key", "")):
+		light_my_token(str(now.get("k", "")))
+
 # "Keep it" on that message (ui/table_banner.gd): the DM lets it go on.
 func clock_keep() -> void:
 	if ch.is_empty():
 		return
+	var burns: Dictionary = GearUse.light_of(ch)
 	var names := Clock.keep(ch, int(my_fight().get("round", 0)))
+	_light_after(burns)
 	dismiss()
 	if names.is_empty():
 		return
@@ -2666,7 +2683,7 @@ func take_hit(h: Dictionary) -> void:
 	# A spell with a saving throw (a player's Fireball): this character's own save, d20 + bonus.
 	var sab := str(h.get("save_ab", "")).substr(0, 3).to_lower()
 	if sab != "" and int(h.get("dc", 0)) > 0:
-		var fx: Dictionary = Play.d20_effects(ch, "save", sab, "", save_more(sab))
+		var fx: Dictionary = Play.d20_effects(ch, "save", sab, "", save_more(sab, h))
 		var d := int(h.get("save_d", 0))  # the player's own die (_hit_in), else the app's
 		var own: bool = d > 0 and not h.get("save_app", false)
 		var how := str(h.get("save_how", ""))
@@ -2754,6 +2771,8 @@ func take_hit(h: Dictionary) -> void:
 				var raged: bool = Eff.is_on(ch, "Rage")
 				Play.set_condition(ch, cf, true)  # the fight hears of it as any condition does (_fight_tick)
 				_cond_more(cf, str(h.get("id", "")), by_sp, str(h.get("from_dev", "")), false, timed)
+				if int(h.get("cond_secs", 0)) > 0 and cf != "Prone":
+					load("res://core/item_play.gd").cond_for(ch, cf, clampi(int(h.cond_secs), 6, 86400), str(h.get("from", "the DM")).substr(0, 40), str(my_fight().get("id", "")), int(my_fight().get("round", 0)))
 				var who := str(h.get("from_id", ""))
 				if who == "":
 					who = Reminders.id_of_dev(self, str(h.get("from_dev", "")))
@@ -5678,7 +5697,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				return
 			if op.get("on", false) == true:
 				if not Fight.mast_put(fight, id, {"p": str(op.get("p", "")), "by": str(op.get("by", "")).left(40), "name": str(op.get("name", "?")).left(40), "uid": str(op.get("uid", "")).left(40), "till": str(op.get("till", "")),
-						"spell": str(op.get("spell", "")).left(60), "dev": str(op.get("dev", "")).left(40)}):
+						"spell": str(op.get("spell", "")).left(60), "dev": str(op.get("dev", "")).left(40), "ends": int(op.get("ends", 0))}):
 					return
 			elif not Fight.mast_off(fight, id, str(op.get("uid", ""))):
 				return
@@ -6458,9 +6477,10 @@ func dodging() -> bool:
 	return not (is_my_turn() and "%s:%d" % [str(fight.get("id", "")), int(fight.get("round", 0))] != key)
 
 # What the fight gives this player's saving throw of ab, as core/play.gd d20_effects takes it (more): Dodge, "you make
-# Dexterity saving throws with advantage" (SRD 5.1 and 5.2).
-func save_more(ab: String) -> Dictionary:
-	return {"adv": ["Dodge"]} if ab == "dex" and dodging() else {}
+# Dexterity saving throws with advantage" (SRD 5.1 and 5.2). h: the save asked, for what counts against poison only.
+func save_more(ab: String, h := {}) -> Dictionary:
+	var adv: Array = (["Dodge"] if ab == "dex" and dodging() else []) + (load("res://core/play.gd").poison_adv(ch, ab, h) if not h.is_empty() else [])
+	return {"adv": adv} if adv.size() else {}
 
 # A step of the turn: "attack", "action" (what: Dash, Dodge…), "bonus", "reaction", "surge".
 func turn_use(kind: String, what := "") -> void:
@@ -8495,11 +8515,19 @@ func aim_mine(file: String, target: String) -> void:
 		_queue(_out, {"t": "aim", "file": file, "target": target})
 
 # This device's player carries a light ("" puts it out): a guest asks the host (and shows it at
-# once); the host changes its own map and tells everyone.
-func light_my_token(kind: String) -> void:
+# once); the host changes its own map and tells everyone. from: the gear it's lit from, by its name on the sheet: it
+# burns down (core/gear_use.gd light_on).
+func light_my_token(kind: String, from := "") -> void:
 	var k := Walls.token_light({"light": kind})
+	var burns: Dictionary = GearUse.light_of(ch)
+	if k == "":
+		GearUse.light_off(ch)
+	elif from != "":
+		GearUse.light_on(ch, k, from)
+	if burns != GearUse.light_of(ch):
+		_clock_told()
 	for tk in table_tokens():
-		if tk is Dictionary and (tk.get("me", false) or (role == "guest" and str(tk.get("owner", "")) == my_id())):
+		if tk is Dictionary and _mine_tk(tk):
 			tk["light"] = k
 	if role == "guest" and _tcp != null:
 		_queue(_out, {"t": "light", "file": shared_file, "light": k})
@@ -8510,6 +8538,9 @@ func light_my_token(kind: String) -> void:
 		_saved()
 		_send_tokens()
 		map_changed.emit()
+
+func _mine_tk(tk: Dictionary) -> bool:
+	return tk.get("me", false) or (role == "guest" and str(tk.get("owner", "")) == my_id())
 
 # The shared map's tokens as this device has them (host or guest), [] off a table.
 func table_tokens() -> Array:

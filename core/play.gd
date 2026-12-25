@@ -1906,6 +1906,24 @@ static func set_coin(ch: Dictionary, k: String, n: int) -> void:
 static func receive(ch: Dictionary, n: int, k: String) -> void:
 	set_coin(ch, k, int(U.num(U.dg(ch, "currency").get(k))) + maxi(0, n))
 
+# "7 gp 5 sp" of so many cp, and as coins: [[7, "gp"], [5, "sp"]].
+static func coins_of(cp: int) -> Array:
+	return [[cp / 100, "gp"], [cp % 100 / 10, "sp"], [cp % 10, "cp"]].filter(func(x): return x[0] > 0)
+
+# One sold for half its price (core/srd_items.gd sells_for): the coins it brought, [] when nobody pays for it.
+static func sell_one(ch: Dictionary, id: String) -> Array:
+	var it = item(ch, id)
+	var got: Array = coins_of(SRDItems.sells_for(it, _rules(ch))) if it is Dictionary and int(U.num(it.get("quantity", 1))) > 0 else []
+	if got.is_empty():
+		return []
+	for x in got:
+		receive(ch, int(x[0]), str(x[1]))
+	if int(U.num(it.get("quantity", 1))) > 1:
+		set_quantity(ch, id, int(U.num(it.quantity)) - 1)
+	else:
+		remove_item(ch, id)
+	return got
+
 # Pay n coins of kind k. Two ways, as players like:
 # "exact": only coins of that kind (false if there aren't enough of them);
 # "change": that kind first, then the smallest larger coin that covers the rest (change comes
@@ -2206,6 +2224,8 @@ static func set_condition(ch: Dictionary, name: String, on: bool, undo := false)
 				set_condition(ch, "Prone", false)
 	elif name == "Prone":
 		st.erase("fell")  # stood up, or put on by hand: not the faint's any more
+	if not on and not ItemPlay.cond_time(ch, name).is_empty():
+		ItemPlay._put(ch, ItemPlay.all_on(ch).filter(func(r): return not (str(r.get("kind", "")) == "cond" and str(r.get("fam", "")) == name)))
 	var list: Array = U.ag(st, "conditions").filter(func(c): return str(c.get("name")) != name)
 	if on:
 		list.append({"name": name, "level": null})
@@ -2544,12 +2564,16 @@ static func time_up(ch: Dictionary, due: Array) -> Dictionary:
 			"shape":
 				undo["shape"] = shape(ch).duplicate()
 				undo["shapeTemp"] = leave_shape(ch)
+	for x in items.filter(func(i): return str(i.get("kind", "")) == "light"):
+		load("res://core/gear_use.gd").burnt_out(ch, x)
 	if items.size():
 		ItemPlay.end_these(ch, items)
 		undo["items"] = items.map(func(x): return (x as Dictionary).duplicate())
 	return undo
 
 static func time_up_back(ch: Dictionary, undo: Dictionary) -> void:
+	for x in U.ag(undo, "items").filter(func(i): return str(i.get("kind", "")) == "light"):
+		load("res://core/gear_use.gd").burnt_out(ch, x, true)
 	undo_end_of_fight(ch, undo)
 	var st := _state(ch)
 	if undo.get("bard") is Dictionary and inspired_raw(ch).is_empty():
@@ -2819,6 +2843,20 @@ static func skip_once(ch: Dictionary, name: String) -> void:
 static func heavy_load(ch: Dictionary) -> String:
 	var w: Dictionary = Rules.compute(ch).weight
 	return "Heavily encumbered" if str(w.rule) == "variant" and str(w.status) in ["heavy", "over"] else ""
+
+# What gives this save advantage because it's against poison (Antitoxin, a dwarf, a Belt of Dwarvenkind): the sheet's
+# own words, picked by itself when the save h (core/table_net.gd take_hit's) says poison. "Against poison": its damage
+# or Poisoned; 2024's "to avoid or end the Poisoned condition": only that. Another advantage stays the player's tap.
+static func poison_adv(ch: Dictionary, ab: String, h: Dictionary) -> Array:
+	var cond: bool = str(h.get("cond_fail", "")).contains("Poisoned")
+	var dmg: bool = int(h.get("dmg", 0)) > 0 and (str(h.get("type", "")) + str(h.get("type2", "")) + str(h.get("parts", ""))).to_lower().contains("poison")
+	var out := []
+	for a in (Rules.compute(ch).defenses.advantages if cond or dmg else []):
+		var s := str(a).to_lower()
+		if s.contains("poison") and (cond or not s.contains("poisoned")) and (s.begins_with("advantage on saving throws") or s.contains(str(Rules.FULL.get(ab, ab)).to_lower() + " saving")):
+			var by := RegEx.create_from_string("\\((.*)\\)$").search(str(a))
+			out.append(by.get_string(1) if by != null else "against poison")
+	return out
 
 # A d20 was rolled somewhere else than roll_d20 (the save the DM calls for: core/table_net.gd take_hit): the
 # one-roll advantage or disadvantage and "not this time" are used up. The SRD read, 2026-12-25: they stayed on, so

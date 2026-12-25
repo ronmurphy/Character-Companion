@@ -1276,7 +1276,7 @@ func _initialize() -> void:
 		{"name": "Lantern, Hooded", "quantity": 1}, {"name": "Oil (flask)", "quantity": 3}, {"name": "Lamp oil", "quantity": 1}, {"name": "Clamp", "quantity": 1},
 		{"name": "Candles", "quantity": 0}, {"name": "Lamp", "quantity": 1}], "spells": [{"name": "Eldritch Blast"}, {"name": "Light"}]}
 	eq("light: the gear's torches (both lines), lantern and lamp, and the Light cantrip; not oil, a clamp, none left, a pack",
-		Wl.gear_lights(lt_ch).map(func(g): return [g.k, g.name, g.n]), [["torch", "Torch", 12], ["lantern", "Lantern, Hooded", 1], ["lamp", "Lamp", 1], ["spell", "Light (cantrip)", 0]])
+		Wl.gear_lights(lt_ch).map(func(g): return [g.k, g.name, g.n]), [["torch", "Torch", 12], ["lantern", "Lantern, Hooded", 1], ["hood", "Lantern, Hooded, hood down", 0], ["lamp", "Lamp", 1], ["spell", "Light (cantrip)", 0]])
 	var lt_fade := Image.create_from_data(30, 1, false, Image.FORMAT_L8, PackedByteArray(range(30).map(func(_i): return 255)))
 	Wl.fade_sight(lt_fade, Vector2.ZERO, Vector2(30, 1), Vector2(0.5, 0.5), 2.0, 12.0)
 	eq("darkvision by the rules' range: clear to 10 ft, half by 35 ft, none past 60; the way read from the map, by the rules unless short",

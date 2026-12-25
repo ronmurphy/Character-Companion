@@ -11,6 +11,7 @@ const Mastery := preload("res://core/mastery.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const ClassPlay := preload("res://core/class_play.gd")
+const Steed := preload("res://core/steed.gd")
 
 const ABILS := ["str", "dex", "con", "int", "wis", "cha"]
 const FULL := {"str": "strength", "dex": "dexterity", "con": "constitution", "int": "intelligence", "wis": "wisdom", "cha": "charisma"}
@@ -743,11 +744,13 @@ static func compute(ch: Dictionary) -> Dictionary:
 	# no shield filling the other hand: no +2 (Duet's SRD gaps, 2026-12-20, #18: two scimitars kept it
 	# on both lines). 2024's Dueling isn't in SRD 5.2: those sheets as before.
 	var melee_held := 0
+	# In a hand: not an Animated Shield while it hovers ("leaving your hands free").
+	var shield_held: bool = shield != null and not ItemPlay.is_on(ch, str(shield.get("id", "")))
 	for it in equipped:
 		var wd: Dictionary = ItemRules.weapon_of(it) if it.get("weapon") is Dictionary else {}
 		if not wd.is_empty() and wd.get("attack") != "ranged" and not ("Two-Handed" in U.ag(wd, "properties")):
 			melee_held += maxi(1, int(U.num(it.get("quantity"))))
-	var duel_two: bool = Effects.has_feature(ch, "Dueling") and not Edition.is_2024(ch) and shield == null and melee_held >= 2
+	var duel_two: bool = Effects.has_feature(ch, "Dueling") and not Edition.is_2024(ch) and not shield_held and melee_held >= 2
 	var dueling: bool = Effects.has_feature(ch, "Dueling") and not duel_two
 	# A monk's Martial Arts (both years), with nothing on that turns it off (arts_block): DEX for unarmed
 	# strikes and monk weapons when it's better, and the class's die in place of a smaller one.
@@ -814,7 +817,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var hands_lock := ""
 		if melee and U.truthy(w.get("versatile")) and not ("Two-Handed" in props):
 			var pick := int(U.num(U.dg(U.dg(ch, "state"), "hands").get(str(it.get("id", "")))))
-			if shield != null:
+			if shield_held:
 				hands = 1
 				hands_lock = "shield"
 			elif pick in [1, 2]:
@@ -850,7 +853,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var atk := {"name": it.name, "kind": "weapon", "toHit": int(total(parts)), "parts": parts, "proficient": is_prof,
 			"damage": (die + (U.signed(dmg_bonus) if dmg_bonus != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))) if die != "" else "—",  # (a Net deals none)
 			"notes": ", ".join(notes), "qty": maxi(1, int(U.num(it.get("quantity"))))}  # two daggers in one entry are two weapons
-		if str(U.orv(w.get("baseType"), it.name)).to_lower() == "net" and not Edition.is_2024(ch):
+		if str(U.orv(w.get("baseType"), it.name)).to_lower() == "net":
+			atk["net"] = true  # what its hit does (core/gear_use.gd on_hit)
+		if atk.has("net") and not Edition.is_2024(ch):
 			atk["whole"] = true  # "only one attack regardless of the number of attacks you can normally make" (ui/sheet.gd rail_attack)
 		if hands:
 			# The sheet's tag (ui/sheet.gd _hands_tag): which, and whether it can change.
@@ -858,6 +863,14 @@ static func compute(ch: Dictionary) -> Dictionary:
 			atk["handsItem"] = str(it.get("id", ""))
 			if hands_lock != "":
 				atk["handsLock"] = hands_lock
+		# "Requires two hands when you attack with it" (both years; a Lance only on foot): with a shield in one of them
+		# it's said, on its line and on the roll. The shield is the player's to put away.
+		var lance: bool = str(U.orv(w.get("baseType"), it.name)).to_lower() == "lance"
+		if shield_held and ("Two-Handed" in props or lance) and not (lance and Steed.riding(ch)):
+			atk["handsNo"] = str(shield.name)
+			atk["notes"] += ", needs both hands, and your %s is in one%s" % [shield.name, " (not when you're mounted)" if lance else ""]
+		if lance and not Edition.is_2024(ch):
+			atk["lance"] = true  # 2014: disadvantage within 5 ft (ui/sheet.gd _target_fx)
 		if "Thrown" in props and (hands == 2 or rage_off != 0):
 			# Thrown (ui/sheet.gd throw_line, past its reach): a Versatile one held in two hands is in one,
 			# its own die, Dueling as one hand has it; and 2014's Rage is off (a review, 2026-12-22: a
@@ -934,6 +947,13 @@ static func compute(ch: Dictionary) -> Dictionary:
 			if atk.has("thrownDamage"):  # thrown off-hand (ui/turn_ui.gd _offhand_list): without 2014's Rage too
 				atk["offhandThrown"] = str(U.orv(w.get("damage"), "")) + (U.signed(off - rage_off) if off - rage_off != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
 		attacks.append(atk)
+	# A burning torch in hand (core/gear_use.gd light_on): 1 fire damage and no more, both years. 2024: "a Simple Melee
+	# weapon"; 2014 doesn't call it a weapon, so no proficiency.
+	if ItemPlay.records(ch).any(func(r): return str(r.get("kind", "")) == "light" and str(r.get("k", "")) == "torch"):
+		var t_prof: bool = Edition.is_2024(ch) and x.has("proficiency", "simple-weapons")
+		var t_parts: Array = [{"label": SHORT["str"] + " modifier", "value": x.am("str")}] + ([{"label": "Proficiency", "value": pb}] if t_prof else []) + x.bonus_parts(["weapon-attacks", "melee-weapon-attacks"])
+		attacks.append({"name": "Burning Torch", "kind": "weapon", "stuff": "plain", "toHit": int(total(t_parts)), "parts": t_parts, "proficient": t_prof, "damage": "1 Fire",
+			"notes": "Your lit torch" + ("" if t_prof else ", no proficiency"), "qty": 1, "ab": "str"})
 	var u_ab := "dex" if arts > 0 and x.am("dex") > x.am("str") else "str"
 	var u_parts: Array = [{"label": SHORT[u_ab] + " modifier", "value": x.am(u_ab)}, {"label": "Proficiency", "value": pb}]
 	var u_dmg := "%d Bludgeoning" % maxi(0, 1 + x.am("str") + Effects.melee_bonus(ch))  # STR 8: 0, as D&D Beyond shows it

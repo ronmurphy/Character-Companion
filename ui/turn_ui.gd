@@ -604,7 +604,7 @@ func _marks(e: Dictionary) -> Array:
 		if w != "" and not (w in had):
 			had.append(w)
 			var k := w.get_slice(" ", 0)  # (Brutal Strike's three: the mastery's mark that means nearly the same)
-			out.append({"key": {"Hamstrung": "Slowed", "Staggered": "Sapped", "Sundered": "Vexed", "Half": "Slowed", "Addled": "Sapped", "No": "Sapped", "Guiding": "Vexed", "Outlined": "Vexed", "Baned": "Sapped"}.get(k, k), "n": w, "tone": "warn"})
+			out.append({"key": {"Oiled": "effect", "Hamstrung": "Slowed", "Staggered": "Sapped", "Sundered": "Vexed", "Half": "Slowed", "Addled": "Sapped", "No": "Sapped", "Guiding": "Vexed", "Outlined": "Vexed", "Baned": "Sapped"}.get(k, k), "n": w, "tone": "warn"})
 	# The Help action on them (core/fight.gd help_add): a foe distracted, an ally's check.
 	for h in e.get("help", []) if e.get("help") is Array else []:
 		out.append({"key": "Help", "n": "%s's Help" % str(h.get("name", "?")), "more": "%s distracts it: the next attack on it has advantage" % str(h.get("name", "?")), "tone": "warn"})
@@ -3543,16 +3543,16 @@ func _item_switch(e: Dictionary, kind: String) -> void:
 
 # A potion that lasts (core/item_play.gd), drunk with the bonus action (2024, or the table's rule) or
 # the Action (2014): the sheet drinks it (Resistance asks the type), then the turn is marked.
-func _drink_lasting(e: Dictionary) -> void:
+func _drink_lasting(e: Dictionary) -> bool:
 	var act := str(e.get("turn", "bonus")) == "action"
 	if _blocked("action" if act else "bonus"):
-		return
+		return false
 	var sh = _sheet()
 	_close_pop()
 	if sh == null or not e.ok:
-		return
+		return false
 	if not await sh.drink_item(str(e.item)):
-		return
+		return false
 	var nm := str(e.name).split(" ×")[0]
 	var key := ""
 	for r in ItemPlay.records(ch):
@@ -3565,6 +3565,7 @@ func _drink_lasting(e: Dictionary) -> void:
 		_bonus_mark("bonus", what)
 	_bonus_undo_keep({"what": what, "item": str(e.item), "drank": key, "turn": "action" if act else ""})
 	_bonus_saved()
+	return true
 
 # The off-hand attack: which light weapon (core/bonus.gd), then the sheet's own attack roll, target
 # and all (ui/sheet.gd rail_attack), marked as the bonus action, not an attack of the Action.
@@ -3651,14 +3652,9 @@ func _gear_do(e: Dictionary) -> void:
 			# of its uses to stabilize ... without needing to make a ... (Medicine) check").
 			_stable_pick("Healer's Kit: who?", "They become Stable, no roll: one use of the kit, with your action, beside them.", _kit_use.bind(str(e.id)), 5, false)
 		"drink":
-			if not Bonus.take_item(ch, str(e.id)):
-				return
-			var bonus := ed == "2024"  # 2024's Antitoxin is a bonus action
-			net.turn_use("bonus" if bonus else "action", ("Bonus: " if bonus else "Use an object: ") + str(g.name))
-			_bonus_undo_keep({"item": str(e.id), "turn": "" if bonus else "action"})
-			_bonus_saved()
-			_gear_log(g, "", said)
-			_bonus_toast(str(g.name), said)
+			# In play for its hour (core/item_play.gd), as a potion that lasts. 2024's Antitoxin is a bonus action.
+			if await _drink_lasting({"name": str(e.name), "item": str(e.id), "ok": true, "turn": "bonus" if ed == "2024" else "action"}):
+				_gear_log(g, "", said)
 		"throw":
 			var sh = _sheet()
 			# 2014: "As an action" (a flask), one attack whatever Extra Attack gives (a Net): the whole action.
@@ -3686,7 +3682,13 @@ func _gear_do(e: Dictionary) -> void:
 							Effects.rage_kept(ch, "attack", true)
 							sh._turn_used("whole", a)
 							sh._toast(str(g.name) + at, r[3] + [[r[0], sh.hit_col()]], [[str(r[1]), t.accent]])
-							_gear_log(g, at, "Attack %d. %s" % [int(r[1]), said])
+							# The DM's device compares it with the AC and puts on what it does, and writes its line.
+							if not sh._to_dm():
+								_gear_log(g, at, "Attack %d. %s" % [int(r[1]), said])
+							elif int(r[2]) == 1:
+								sh._nat1_said(str(g.name), r)
+							else:
+								sh._send_attack(str(g.name), int(r[1]), int(r[2]) == 20, 0, "", false, {"rolls": sh._hit_rolls(r)}.merged(GearUse.on_hit(str(g.key), false)))
 					elif dmg != "":
 						net.swung({"name": str(g.name)})
 						net.turn_use("attack", str(g.name))
@@ -3696,7 +3698,10 @@ func _gear_do(e: Dictionary) -> void:
 					else:
 						net.swung({"name": str(g.name)})
 						net.turn_use("attack", str(g.name))
-						_gear_log(g, at, said)
+						if sh._to_dm():
+							sh._send_attack(str(g.name), null, false, 0, "", true, {"save_ab": "dex", "dc": int(e.dc), "half": false}.merged(GearUse.on_hit(str(g.key), true)))
+						else:
+							_gear_log(g, at, said)
 						_bonus_toast(str(g.name) + at, said)
 			if none or (not tu.is_empty() and int(tu.get("attacks", 0)) + net.other_acts(tu) == had):
 				Play.item(ch, str(e.id))["quantity"] = int(Play.item(ch, str(e.id)).get("quantity", 0)) + 1  # not thrown after all

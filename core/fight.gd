@@ -818,7 +818,7 @@ static func help_end(f: Dictionary, by: String) -> bool:
 # DM's device puts them on and off with the hit (ui/hit_card.gd _mast_apply).
 # What a hit's card asked for (core/after_hit.gd) is kept here too, with till: the "start" or the "end" of the
 # attacker's next turn, or the start ("its") or the end ("own") of its own. Stun has the condition with it, under the same uid, and
-# takes it off when it ends.
+# takes it off when it ends. Oil dries after a minute: ten ends of the thrower's turns (ends: what it had, put back).
 static func mast_put(f: Dictionary, id: String, rec: Dictionary) -> bool:
 	var e := entry(f, id)
 	var by := str(rec.get("by", ""))
@@ -835,6 +835,8 @@ static func mast_put(f: Dictionary, id: String, rec: Dictionary) -> bool:
 			m[k] = str(rec[k])
 	if str(rec.get("till", "")) in ["start", "end", "its", "own"]:
 		m["till"] = str(rec.till)
+	if str(rec.p) == "Oil":
+		m["ends"] = clampi(int(rec.get("ends", 10)), 1, 10) if int(rec.get("ends", 10)) > 0 else 10
 	if str(rec.get("till", "")) == "own":
 		m["ends"] = 2 if str(f.get("cur", "")) == id else 1
 	l.append(m)
@@ -899,7 +901,7 @@ static func mast_end(f: Dictionary, by: String, over := []) -> void:
 		for m in e.get("mast", []) if e is Dictionary and e.get("mast") is Array else []:
 			if str(e.get("id", "") if str(m.get("till", "")) == "own" else m.get("by", "")) == by:
 				m["ends"] = int(m.get("ends", 1)) - 1
-	_mast_drop(f, func(_e, m): return (str(m.get("p", "")) == "Vex" or str(m.get("till", "")) in ["end", "own"]) and int(m.get("ends", 1)) <= 0, over)
+	_mast_drop(f, func(_e, m): return (str(m.get("p", "")) in ["Vex", "Oil"] or str(m.get("till", "")) in ["end", "own"]) and int(m.get("ends", 1)) <= 0, over)
 
 # A spell's concentration is over (dev: the caster's): its marks go. Returns them, [{id, m}], for "it goes on after all".
 static func mast_spell_end(f: Dictionary, dev: String, spell: String) -> Array:
@@ -952,7 +954,7 @@ static func next_adv(e: Dictionary, me: String, own := "Vex, from your last hit 
 static func mast_word(m: Dictionary) -> String:
 	if str(m.get("p", "")) in ["Stun", "Held"]:
 		return ""
-	return "%s by %s" % [{"Sap": "Sapped", "Slow": "Slowed", "Vex": "Vexed", "Hamstring": "Hamstrung", "Stagger": "Staggered", "Sunder": "Sundered", "Daze": "Half speed", "Addle": "Addled", "NoReact": "No reactions", "Dazed": "Dazed", "Guiding": "Guiding Bolt"}.get(str(m.get("p", "")), str(m.get("p", ""))), str(m.get("name", "?"))]
+	return "%s by %s" % [{"Sap": "Sapped", "Slow": "Slowed", "Vex": "Vexed", "Hamstring": "Hamstrung", "Stagger": "Staggered", "Sunder": "Sundered", "Daze": "Half speed", "Addle": "Addled", "NoReact": "No reactions", "Dazed": "Dazed", "Guiding": "Guiding Bolt", "Oil": "Oiled"}.get(str(m.get("p", "")), str(m.get("p", ""))), str(m.get("name", "?"))]
 
 static func mast_why(m: Dictionary) -> String:
 	var who := str(m.get("name", "?"))
@@ -964,6 +966,7 @@ static func mast_why(m: Dictionary) -> String:
 		"Stagger": return ("No opportunity attacks until %s's turn (its save is made). Tap: off" if m.get("saved", false) else "Disadvantage on its next save and no opportunity attacks, until %s's turn. Tap: off") % who
 		"Sunder": return "The next attack on it by anyone but %s gets +5, until %s's turn. Tap: off" % [who, who]
 		"Daze": return ("Half its speed until %s's turn. Tap: off" if m.get("saved", false) else "Half its speed, and the next attack on it has advantage, until %s's turn. Tap: off") % who
+		"Oil": return "Fire that hurts it deals 5 more, once, till the oil dries (a minute). Tap: off"
 		"Addle": return "No opportunity attacks until its own turn starts. Tap: off"
 		"NoReact": return "No reactions until %s's next turn ends. Tap: off" % who
 		"Guiding": return "The next attack roll on it has advantage, until %s's next turn ends. Tap: off" % who

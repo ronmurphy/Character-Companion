@@ -235,8 +235,8 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 	# applies, listed as a bonus action"): the same turn rule as a healing potion; for you only.
 	for it in U.ag(ch, "items"):
 		var n := str(it.get("name", ""))
-		if not ItemPlay.lasts(it, ItemPlay.year_of(ch)) or n.begins_with("Oil"):
-			continue  # an oil takes minutes to put on: not in a fight
+		if not ItemPlay.lasts(it, ItemPlay.year_of(ch)) or n.begins_with("Oil") or n.begins_with("Antitoxin"):
+			continue  # an oil takes minutes to put on: not in a fight (Antitoxin: a row in Use an object, core/gear_use.gd)
 		var q := int(U.num(it.get("quantity", 1)))
 		if q <= 0:
 			continue

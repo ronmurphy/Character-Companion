@@ -12,7 +12,7 @@ Add an item, loot). `equipment` is this section's own. 2024's Attunement and wea
 |---|---|---|---|---|---|
 | What each coin is worth | p. 62 | p. 89 | `core/play.gd COIN_CP`, `pay` | unit | right |
 | Fifty coins weigh a pound | p. 62 | p. 89 | `core/engine.gd carrying`, counted when the sheet or the table says so | srd_fixes2 | right |
-| Equipment sells for half; gems, art and trade goods for all of it | p. 62 | p. 89 | An item keeps no price once added; coins by hand | | **missing** |
+| Equipment sells for half; gems, art and trade goods for all of it | p. 62 | p. 89 | `core/srd_items.gd sells_for`: Sell one on the item's card, half its price, a gem ("Pearl (100 gp)") all of it; ammunition and what the list has no price for: by hand | gear_in_use | **fixed** |
 | Trade goods' prices | p. 72 | | None | | at the table |
 
 ## Armor
@@ -27,7 +27,7 @@ Add an item, loot). `equipment` is this section's own. 2024's Attunement and wea
 | An untrained shield: 2014 as armor; 2024 no AC | p. 62 | p. 92 | `core/item_rules.gd untrained`, `core/engine.gd compute` | item_rules | right |
 | One suit, one shield | p. 63 | p. 92 | `core/play.gd set_equipped` | srd_fixes | right |
 | Don and doff: 1, 5, 10 minutes; 1, 1, 5 minutes; a shield an action | p. 64 | p. 92 | `ui/sheet.gd _toggle_equip`: at once and free, on your turn in a fight too | | **missing** |
-| A shield takes a hand (not with a Two-Handed weapon) | p. 63, 65 | p. 90 | A Versatile weapon goes to one hand; a Greatsword keeps the shield's + 2, no word | | **partly** |
+| A shield takes a hand (not with a Two-Handed weapon) | p. 63, 65 | p. 90 | A Versatile weapon goes to one hand; a Two-Handed one says "two hands · shield" on its line and its roll (`core/engine.gd` handsNo); the shield is the player's to put away | gear_in_use | **fixed** |
 
 ## Weapons
 
@@ -47,8 +47,8 @@ Add an item, loot). `equipment` is this section's own. 2024's Attunement and wea
 | Reach: 5 ft more | p. 65 | p. 90 | `ui/target_pick.gd attack_reach`, `ui/map_view.gd` | bonus_ui | right |
 | Thrown: the melee ability | p. 65 | p. 90 | `core/engine.gd compute` | srd_fixes2 | right |
 | Versatile: the bigger die in two hands | p. 65 | p. 90 | `core/engine.gd compute`, `state.hands` | srd_fixes2 | right |
-| The Lance, 2014: disadvantage within 5 ft; two hands on foot | p. 65 | | Neither; the sheet only says "Special" | | **missing** |
-| Improvised weapons: 1d4, thrown 20/60 | p. 65 | p. 90 | No row for one | | **missing** |
+| The Lance, 2014: disadvantage within 5 ft; two hands on foot | p. 65 | | Disadvantage within 5 ft, by itself with a target (`ui/sheet.gd _target_fx`); on foot with a shield the same words as a Two-Handed one | gear_in_use | **fixed** |
+| Improvised weapons: 1d4, thrown 20/60 | p. 65 | p. 90 | "Improvised Weapon" in Add an item (`core/srd_items.gd WEAPONS`): equipped, it's an attack; no row by itself | gear_in_use | **fixed** |
 | Silvered weapons: 100 gp | p. 65 | | No way to mark one; the DM decides (`core/monsters.gd after_defences`) | | at the table |
 
 ## Weapon mastery (2024)
@@ -81,19 +81,19 @@ Add an item, loot). `equipment` is this section's own. 2024's Attunement and wea
 | Alchemist's Fire: 2014 1d4 at the start of its turns; 2024 1d4 and burning | p. 66 | p. 94 | 1d4 once; nothing kept, nothing said to the DM | | **partly** |
 | Holy Water: only fiends and undead | p. 67 | p. 97 | `ui/hit_card.gd player_attack`: on another creature it hits, no damage; the DM's card says why, the players see "no effect" | equipment | **fixed** |
 | Holy Water, 2024: 2d8 | | p. 97 | `core/srd_items.gd use_of`, by the character's year | equipment | **fixed** |
-| Net: Restrained until freed | p. 65 | p. 98 | The words, in History; the DM sets it | bonus_ui | **partly** |
+| Net: Restrained until freed | p. 65 | p. 98 | Put on by the hit, or 2024's failed save (`core/gear_use.gd on_hit`); not on a Huge or (2014) formless creature; its DC 10 in words | gear_in_use, bonus_ui | **fixed** |
 | Healer's Kit: stabilizes, no check | p. 67 | p. 97 | `ui/turn_ui.gd _kit_use`: it asks who, within 5 ft, and they're Stable | equipment | **fixed** |
 | Healer's Kit: ten uses | p. 67 | p. 97 | Every kit: one added here has ten, one that came with no count gets them at its first use; an empty one isn't offered | equipment | **fixed** |
 | Ball Bearings, Caltrops, Hunting Trap | p. 67 | p. 96–98 | `core/gear_use.gd`: the words, the action; the DM rolls the saves | bonus_ui | right |
-| Antitoxin: 2014 an action, 2024 a bonus action; an hour of advantage | p. 66 | p. 96 | Drunk, the right cost; the advantage isn't kept or rolled | bonus_ui | **partly** |
-| Basic Poison: 2014 an action, a DC 10 save or 1d4; 2024 a bonus action, 1d4 more | p. 68 | p. 99 | The cost, yes; no poison on the weapon after | bonus_ui | **missing** |
+| Antitoxin: 2014 an action, 2024 a bonus action; an hour of advantage | p. 66 | p. 96 | In play for its hour; picked by itself on a save against poison (`core/play.gd poison_adv`) | gear_in_use, bonus_ui | **fixed** |
+| Basic Poison: 2014 an action, a DC 10 save or 1d4; 2024 a bonus action, 1d4 more | p. 68 | p. 99 | Use one asks which weapon; on it for a minute; a hit sends the save (2014) or the 1d4 (2024) to the DM's card (`ui/sheet.gd _coat`) | gear_in_use | **fixed** |
 | Potion of Healing: 2d4 + 2; 2014 an action, 2024 a bonus action; to another within 5 ft | p. 68 | p. 99 | `core/bonus.gd`, `core/srd_items.gd USES` | bonus | right |
 | Torch, Candle, Lamp, Hooded Lantern: how far | p. 67–68 | p. 96, 98, 100 | `core/walls.gd LIGHTS` | unit | right |
 | Bullseye Lantern: a 60 ft cone, 60 more dim | p. 68 | p. 98 | A hooded lantern's circle, 30 and 30 | unit | **partly** |
-| Hooded Lantern: the hood down, 5 ft dim | p. 68 | p. 98 | None | | **missing** |
+| Hooded Lantern: the hood down, 5 ft dim | p. 68 | p. 98 | A light of its own in the Light list; the action or bonus action isn't taken from the turn | gear_in_use | **fixed** |
 | Lighting one: 2014 an action; 2024 a bonus action | p. 68 | p. 100 | Free, with or without a Tinderbox | | **missing** |
-| A torch lasts an hour, a flask of oil 6 | p. 68 | p. 99–100 | Neither runs out | | **missing** |
-| A burning torch as a weapon: 1 fire | p. 68 | p. 100 | None | | **missing** |
+| A torch lasts an hour, a flask of oil 6 | p. 68 | p. 99–100 | By the DM's game clock (`core/gear_use.gd light_on`): the torch or the flask is used up, one put out keeps what's left | gear_in_use | **fixed** |
+| A burning torch as a weapon: 1 fire | p. 68 | p. 100 | An attack while it's lit, 1 fire (`core/engine.gd`) | gear_in_use | **fixed** |
 | Rations: used up one a day | p. 68 | p. 99 | `Use 1`, free in a fight | bonus_ui | right |
 | Focuses and the Component Pouch | p. 66–67 | p. 96–97 | `core/materials.gd` | materials | right |
 | 2024 Chain, Manacles, Rope: bind a held creature, the DCs to escape | | p. 96, 98–99 | None; not in Use an object | | **missing** |
@@ -126,12 +126,8 @@ Add an item, loot). `equipment` is this section's own. 2024's Attunement and wea
 
 1. **Armor and shields go on and off at once**, free, in a fight too. A shield takes the action; armor 1 to 10 minutes.
 2. **Alchemist's Fire burns once.** Nothing repeats at the start of its turns, and no line reminds the DM. A picture first.
-3. **Light**: a torch, a lamp or a lantern lit for nothing, never burning out; no hood to lower; a Bullseye Lantern
-   lights a circle, not a cone.
-4. **A two-handed weapon with a shield equipped** keeps the shield's + 2 and says nothing.
-5. **Antitoxin's advantage** isn't kept or rolled; **Basic Poison** puts nothing on the weapon.
-6. **The Net's Restrained** and Oil's 5 more fire are words in History: the DM sets them.
-7. The 2014 Lance's disadvantage within 5 ft; an improvised weapon's row; a burning torch as a weapon.
-8. 2024's Chain, Manacles and Rope to bind someone; each tool's ability, Utilize and DC.
-9. Outside a fight a Healer's Kit only counts a use: nobody is asked.
-10. Selling for half; crafting, brewing and scribing; mounts, barding, carts and feed.
+3. **Light**: a Bullseye Lantern lights a circle, not a cone (a light on the map has no direction); lighting one takes no
+   action.
+4. 2024's Chain, Manacles and Rope to bind someone; each tool's ability, Utilize and DC.
+5. Outside a fight a Healer's Kit only counts a use: nobody is asked.
+6. Crafting, brewing and scribing; mounts, barding, carts and feed.

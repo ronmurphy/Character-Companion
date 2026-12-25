@@ -13,6 +13,8 @@ const Rules := preload("res://core/engine.gd")
 const Edition := preload("res://core/edition.gd")
 const ItemSpells := preload("res://core/item_spells.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
+const ItemPlay := preload("res://core/item_play.gd")
+const Clock := preload("res://core/clock.gd")
 
 const GEAR := [
 	{"key": "ball bearings", "name": "Ball Bearings", "kind": "area", "btn": "Spill",
@@ -131,6 +133,124 @@ static func turn_of(ch: Dictionary, it: Dictionary, potion := "") -> String:
 	if RegEx.create_from_string(REACT_WORDS).search(txt) != null:
 		return "reaction"
 	return ""
+
+# What a Net or oil does once it hits (2024: once its save fails), for the DM's device to put on (ui/hit_card.gd):
+# {} for the rest, whose damage says it all.
+static func on_hit(key: String, y24: bool) -> Dictionary:
+	if key == "net":
+		return {"cond": ["Restrained"], "cond_note": "Free with a DC 10 STR %s (an action, its own or a friend's beside it), or %s" % ["(Athletics) check" if y24 else "check", "when the net is destroyed (AC 10, 5 HP)" if y24 else "5 slashing damage to the net (AC 10)"]}
+	return {"mastery": {"p": "Oil"}} if key == "oil" else {}
+
+# ---------- poison on a weapon ----------
+# Basic Poison: "coat one slashing or piercing weapon or up to three pieces of ammunition", for 1 minute.
+#   2014: "A creature hit by the poisoned weapon or ammunition must make a DC 10 Constitution saving throw or take
+#     1d4 poison damage", each hit; 2024: "takes an extra 1d4 Poison damage", no save, "until its damage is dealt".
+# An injury poison (core/srd_items.gd POISONS): on a weapon or one piece of ammunition, "potent until delivered
+# through a wound", with its own save. Its words are read from the item. {} for anything else.
+#   {name, dice, dc (0: no save), half, cond, once (gone when delivered), rounds (0: no end), shots, does}
+static func poison_of(ch: Dictionary, it: Dictionary) -> Dictionary:
+	var n := str(it.get("name", "")).strip_edges().to_lower()
+	if n.begins_with("poison, basic") or n.begins_with("basic poison"):
+		if Edition.of(ch) == "2024":
+			return {"name": "Basic Poison", "dice": "1d4", "dc": 0, "half": false, "cond": "", "once": true, "rounds": 10, "shots": 3, "does": "1d4 more poison damage, once"}
+		return {"name": "Basic Poison", "dice": "1d4", "dc": 10, "half": false, "cond": "", "once": false, "rounds": 10, "shots": 3, "does": "a DC 10 CON save, or 1d4 poison damage"}
+	var txt := str(it.get("description", ""))
+	var dc := RegEx.create_from_string("DC (\\d+) Constitution").search(txt)
+	if dc == null or not txt.contains("Injury poison"):
+		return {}
+	var dice := RegEx.create_from_string("\\((\\d+d\\d+)\\) [Pp]oison damage").search(txt)
+	var cond: String = "Poisoned" if RegEx.create_from_string("(?i)become poisoned|be poisoned|poisoned condition").search(txt) != null else ""
+	var half: bool = txt.contains("half as much")
+	return {"name": str(it.name), "dice": dice.get_string(1) if dice != null else "", "dc": int(dc.get_string(1)), "half": half, "cond": cond, "once": true, "rounds": 0, "shots": 1,
+		"sleep": RegEx.create_from_string("by 5 or more").search(txt) != null,
+		"does": "a DC %s CON save, or %s%s" % [dc.get_string(1), " and ".join([(dice.get_string(1) + " poison damage") if dice != null else "", "Poisoned for an hour" if cond != "" else ""].filter(func(x): return x != "")), " (half on a success)" if half else ""]}
+
+# The weapons in hand it can go on, by their attack's name.
+static func coatable(ch: Dictionary) -> Array:
+	var out := []
+	for a in Rules.compute(ch).get("attacks", []):
+		if str(a.get("kind", "")) == "weapon" and str(a.get("damage", "")).get_slice(" ", 1).to_lower() in ["piercing", "slashing"] and not (str(a.name) in out):
+			out.append(str(a.name))
+	return out
+
+# On it now, in play beside the potions (core/item_play.gd, kind "coat", its words its own); one dose a weapon.
+static func coat(ch: Dictionary, p: Dictionary, on: String, fight_id := "", round := 0) -> Dictionary:
+	var shots := 0
+	for a in Rules.compute(ch).get("attacks", []):
+		if str(a.get("name", "")) == on and str(a.get("notes", "")).contains("Ammunition"):
+			shots = int(p.shots)
+	var r := {"key": "coat:" + on, "kind": "coat", "id": "", "name": "%s: %s" % [on, p.name], "fam": "coat", "on": on, "p": p, "shots": shots, "at": int(Time.get_unix_time_from_system()),
+		"fight": fight_id if int(p.rounds) > 0 else "", "round": round, "rounds": int(p.rounds), "hours": 0.0,
+		"e": {"state": "poisoned", "text": "%s on your %s%s. A hit with it: %s." % [p.name, on, (" (%d shots)" % shots if shots > 1 else " (one shot)") if shots else "", p.does]}}
+	ItemPlay._put(ch, ItemPlay.all_on(ch).filter(func(x): return str(x.get("key", "")) != str(r.key)) + [r])
+	return r
+
+# The poison on what this attack is made with ("Dagger (off-hand)" is the Dagger), {} for none.
+static func coat_on(ch: Dictionary, attack: String) -> Dictionary:
+	for r in ItemPlay.records(ch):
+		if str(r.get("kind", "")) == "coat" and str(r.get("on", "")) == attack.trim_suffix(" (off-hand)").trim_suffix(" (Cleave)"):
+			return r
+	return {}
+
+# A coated piece of ammunition is shot, hit or miss.
+static func coat_shot(ch: Dictionary, attack: String) -> void:
+	var r := coat_on(ch, attack)
+	if int(r.get("shots", 0)) <= 0:
+		return
+	r.shots = int(r.shots) - 1
+	if int(r.shots) <= 0:
+		ItemPlay.end(ch, str(r.key))
+
+# ---------- a light that burns down ----------
+# Both years: a torch and a candle burn for 1 hour, a lamp or lantern 6 hours on a flask of oil (2024: put out and
+# lit again "until it has burned for a total of 6 hours"). Only by the DM's game clock (core/clock.gd): what burns is
+# in play beside the potions (kind "light"); what's put out keeps its seconds burnt on the item.
+
+const BURNS := {"torch": 3600, "candle": 3600, "lamp": 6 * 3600, "lantern": 6 * 3600, "hood": 6 * 3600}
+
+# What light k burns: the torch or candle itself (its name on the sheet), for a lamp a flask of oil, a started one
+# first. {} for none.
+static func fuel(ch: Dictionary, k: String, name: String) -> Dictionary:
+	var out := {}
+	for it in U.ag(ch, "items"):
+		var n := str(it.get("name", "")).strip_edges()
+		var is_it: bool = n.to_lower() == name.to_lower() if k in ["torch", "candle"] else (BURNS.has(k) and RegEx.create_from_string("(?i)\\boil\\b(?! of)").search(n) != null)
+		if is_it and int(U.num(it.get("quantity", 1))) > 0 and (out.is_empty() or int(U.num(it.get("burnt", 0))) > int(U.num(out.get("burnt", 0)))):
+			out = it
+	return out
+
+# The light burning now (its record), {} for none.
+static func light_of(ch: Dictionary) -> Dictionary:
+	for r in ItemPlay.records(ch):
+		if str(r.get("kind", "")) == "light":
+			return r
+	return {}
+
+static func light_on(ch: Dictionary, k: String, name: String) -> void:
+	light_off(ch)
+	var it := fuel(ch, k, name)
+	if it.is_empty():
+		return
+	var left := maxi(60, int(BURNS[k]) - int(U.num(it.get("burnt", 0))))
+	ItemPlay._put(ch, ItemPlay.all_on(ch) + [{"key": "light:%x" % randi(), "kind": "light", "id": str(it.get("id", "")), "name": name, "fam": "light", "k": k,
+		"at": int(Time.get_unix_time_from_system()), "fight": "", "round": 0, "rounds": 0, "hours": left / 3600.0, "e": {"text": "Burning."}}])
+
+# Put out: what it burnt stays on its torch or its oil.
+static func light_off(ch: Dictionary) -> void:
+	var r := light_of(ch)
+	if r.is_empty():
+		return
+	var it = load("res://core/play.gd").item(ch, str(r.id))
+	if it is Dictionary and Clock.holds(ch, "item:" + str(r.key)):
+		it["burnt"] = int(BURNS[r.k]) - Clock.left_of(ch, "item:" + str(r.key), Clock.item_secs(r))
+	ItemPlay.end(ch, str(r.key))
+
+# Its time is up (core/play.gd time_up): that torch, or that flask of oil, is gone. back: the DM took the time back.
+static func burnt_out(ch: Dictionary, r: Dictionary, back := false) -> void:
+	var it = load("res://core/play.gd").item(ch, str(r.get("id", "")))
+	if it is Dictionary:
+		it["quantity"] = maxi(0, int(U.num(it.get("quantity", 1))) + (1 if back else -1))
+		it["burnt"] = int(BURNS[r.k]) - Clock.item_secs(r) if back else 0
 
 # A 2014 throw as an attack row for the sheet's own attack roll (ui/sheet.gd rail_attack): DEX, no
 # proficiency (an improvised weapon), or the sheet's Net row when it has one. Ranged: an enemy beside you

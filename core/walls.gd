@@ -1820,8 +1820,8 @@ const BRIGHT := 255
 
 # The lights a token can carry or the DM can put down, [bright, dim (the whole reach)] in feet:
 # the free rules' (a torch: 20 ft bright and 20 ft more dim; a lamp 15 and 30 more; the Light
-# cantrip, "spell", as a torch); a brazier is ours.
-const LIGHTS := {"torch": [20, 40], "lantern": [30, 60], "candle": [5, 10], "brazier": [10, 20], "lamp": [15, 45], "spell": [20, 40]}
+# cantrip, "spell", as a torch); a brazier is ours. "hood": a Hooded Lantern with its hood down.
+const LIGHTS := {"torch": [20, 40], "lantern": [30, 60], "candle": [5, 10], "brazier": [10, 20], "lamp": [15, 45], "spell": [20, 40], "hood": [0, 5]}
 const PLACES := ["day", "dim", "dark"]  # the place's own light (rec.light): daylight, dim, dark
 
 static func place(rec: Dictionary) -> String:
@@ -1872,6 +1872,8 @@ static func gear_lights(ch: Dictionary) -> Array:
 		else:
 			at[low] = out.size()
 			out.append({"k": m.get_string(1).to_lower(), "name": name, "n": n})
+			if low.contains("lantern") and low.contains("hooded"):
+				out.append({"k": "hood", "name": name + ", hood down", "n": 0})
 	for sp in ch.get("spells", []) if ch.get("spells") is Array else []:
 		if sp is Dictionary and str(sp.get("name", "")).strip_edges().to_lower() == "light":
 			out.append({"k": "spell", "name": "Light (cantrip)", "n": 0})

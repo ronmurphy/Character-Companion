@@ -91,7 +91,7 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 		var kinds: Array = [load("res://core/play.gd").own_type(h, pts)] + pts.map(func(p): return str(p.type))
 		fail.append(("%s%d %s" % ["half of " if ev != "" else "", dmg, " and ".join(kinds)]).strip_edges())
 	if cf != "":
-		fail.append(cf.to_lower().replace(", ", " and "))
+		fail.append(cf.to_lower().replace(", ", " and ") + (" for " + load("res://core/clock.gd").long(int(h.cond_secs)) if int(h.get("cond_secs", 0)) > 0 and cf != "Prone" else ""))
 	elif str(h.get("fail", "")) != "":  # Slow, Faerie Fire: what it does, in words
 		fail.append(str(h.fail).substr(0, 60))
 	if int(h.get("tire", 0)) > 0:
@@ -111,7 +111,7 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	# What the conditions give this save (Restrained: a DEX save at disadvantage), picked to start.
 	if not ch.is_empty():
 		var net = load("res://core/table_net.gd").running(tree) if tree != null else null
-		var fx: Dictionary = load("res://core/play.gd").d20_effects(ch, "save", ab, "", net.save_more(ab) if net != null else {})
+		var fx: Dictionary = load("res://core/play.gd").d20_effects(ch, "save", ab, "", net.save_more(ab, h) if net != null else {})
 		if (fx.adv.size() > 0) != (fx.dis.size() > 0):
 			_mode = 1 if fx.adv.size() > 0 else 2
 			var why := ", ".join(fx.adv if _mode == 1 else fx.dis)
