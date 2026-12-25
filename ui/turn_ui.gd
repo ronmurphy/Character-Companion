@@ -3496,16 +3496,16 @@ func _item_switch(e: Dictionary, kind: String) -> void:
 
 # A potion that lasts (core/item_play.gd), drunk with the bonus action (2024, or the table's rule) or
 # the Action (2014): the sheet drinks it (Resistance asks the type), then the turn is marked.
-func _drink_lasting(e: Dictionary) -> void:
+func _drink_lasting(e: Dictionary) -> bool:
 	var act := str(e.get("turn", "bonus")) == "action"
 	if _blocked("action" if act else "bonus"):
-		return
+		return false
 	var sh = _sheet()
 	_close_pop()
 	if sh == null or not e.ok:
-		return
+		return false
 	if not await sh.drink_item(str(e.item)):
-		return
+		return false
 	var nm := str(e.name).split(" ×")[0]
 	var key := ""
 	for r in ItemPlay.records(ch):
@@ -3518,6 +3518,7 @@ func _drink_lasting(e: Dictionary) -> void:
 		_bonus_mark("bonus", what)
 	_bonus_undo_keep({"what": what, "item": str(e.item), "drank": key, "turn": "action" if act else ""})
 	_bonus_saved()
+	return true
 
 # The off-hand attack: which light weapon (core/bonus.gd), then the sheet's own attack roll, target
 # and all (ui/sheet.gd rail_attack), marked as the bonus action, not an attack of the Action.
@@ -3604,14 +3605,9 @@ func _gear_do(e: Dictionary) -> void:
 			# of its uses to stabilize ... without needing to make a ... (Medicine) check").
 			_stable_pick("Healer's Kit: who?", "They become Stable, no roll: one use of the kit, with your action, beside them.", _kit_use.bind(str(e.id)), 5, false)
 		"drink":
-			if not Bonus.take_item(ch, str(e.id)):
-				return
-			var bonus := ed == "2024"  # 2024's Antitoxin is a bonus action
-			net.turn_use("bonus" if bonus else "action", ("Bonus: " if bonus else "Use an object: ") + str(g.name))
-			_bonus_undo_keep({"item": str(e.id), "turn": "" if bonus else "action"})
-			_bonus_saved()
-			_gear_log(g, "", said)
-			_bonus_toast(str(g.name), said)
+			# In play for its hour (core/item_play.gd), as a potion that lasts. 2024's Antitoxin is a bonus action.
+			if await _drink_lasting({"name": str(e.name), "item": str(e.id), "ok": true, "turn": "bonus" if ed == "2024" else "action"}):
+				_gear_log(g, "", said)
 		"throw":
 			var sh = _sheet()
 			# 2014: "As an action" (a flask), one attack whatever Extra Attack gives (a Net): the whole action.

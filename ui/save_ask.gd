@@ -111,7 +111,7 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	# What the conditions give this save (Restrained: a DEX save at disadvantage), picked to start.
 	if not ch.is_empty():
 		var net = load("res://core/table_net.gd").running(tree) if tree != null else null
-		var fx: Dictionary = load("res://core/play.gd").d20_effects(ch, "save", ab, "", net.save_more(ab) if net != null else {})
+		var fx: Dictionary = load("res://core/play.gd").d20_effects(ch, "save", ab, "", net.save_more(ab, h) if net != null else {})
 		if (fx.adv.size() > 0) != (fx.dis.size() > 0):
 			_mode = 1 if fx.adv.size() > 0 else 2
 			var why := ", ".join(fx.adv if _mode == 1 else fx.dis)

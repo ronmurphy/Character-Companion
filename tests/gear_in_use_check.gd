@@ -1,6 +1,6 @@
 # Gear in use (core/gear_use.gd, core/engine.gd, ui/turn_ui.gd, ui/sheet.gd, ui/hit_card.gd, core/fight.gd): what was
 # left of the SRD read of sections 7 and 12 (docs/srd/07-equipment.md, 12-dms-part.md, 2026-12-25): a shield with a
-# two-handed weapon, the Net, oil. With tests/mastery_check.gd's table and helpers.
+# two-handed weapon, the Net, oil, Antitoxin, poison on a weapon. With tests/mastery_check.gd's table and helpers.
 # Through tests/all.sh (gear_in_use): its own settings. -- OUT_DIR
 extends "res://tests/mastery_check.gd"
 
@@ -10,7 +10,7 @@ const GearUse := preload("res://core/gear_use.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const Steed := preload("res://core/steed.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 43
+const ALL_OF_THEM := 93
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -20,6 +20,10 @@ func _run() -> void:
 	await _net("2014")
 	await _net("2024")
 	await _on_them()
+	for y in ["2014", "2024"]:
+		await _antitoxin(y)
+		await _poison(y)
+	await _injury()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -232,3 +236,123 @@ func _on_them() -> void:
 		Fight.next(net.fight)
 	ok("…it dries after ten turns of the thrower's", n == 10, n)
 	await _dm_leave(net, t[0])
+
+# ---------- against poison, and poison on a weapon ----------
+
+func _antitoxin(y: String) -> void:
+	var net = Net.get_net(self)
+	var c := hero("Fighter", 5, [weapon("Dagger", "1d4", "Piercing"), {"id": "at", "name": "Antitoxin (vial)", "quantity": 2}], y)
+	var s: Array = await _seat(net, c)
+	var hit := {"type": "poison", "dmg": 5, "save_ab": "con", "dc": 10}
+	ok("%s: nothing against poison before it's drunk" % y, Play.poison_adv(c, "con", hit).is_empty())
+	s[1]._gear_do(GearUse.options(c).filter(func(e): return e.gear.name == "Antitoxin")[0])
+	await _frames()
+	var tu: Dictionary = net.my_turn()
+	ok("%s: Antitoxin drunk: one used, %s, on for its hour" % [y, "the action" if y == "2014" else "the bonus action"], int(Play.item(c, "at").quantity) == 1 and tu.get("action" if y == "2014" else "bonus", false) == true
+		and not tu.get("bonus" if y == "2014" else "action", false) and ItemPlay.records(c).size() == 1 and float(ItemPlay.records(c)[0].hours) == 1.0, [tu, ItemPlay.records(c)])
+	ok("…a save or Poisoned has advantage, by itself", net.save_more("con", {"cond_fail": "Poisoned"}).get("adv", []) == ["Antitoxin (vial)"], net.save_more("con", {"cond_fail": "Poisoned"}))
+	ok("…against poison damage: %s" % ("too" if y == "2014" else "2024's is for the condition only"), net.save_more("con", hit).get("adv", []).size() == (1 if y == "2014" else 0), net.save_more("con", hit))
+	ok("…not against fire, nor a save nothing's known of", net.save_more("con", {"type": "fire", "dmg": 5}).is_empty() and net.save_more("con").is_empty())
+	var card = load("res://ui/save_ask.gd").new().setup(Themes.get_theme("obsidian"), c, {"cond_fail": "Poisoned", "dc": 12}, "con", 1, self)
+	ok("…the save's card has Advantage lit, and says why", card._mode == 1 and _labels(card).any(func(l): return str(l.text).contains("Antitoxin (vial): advantage")), _labels(card).map(func(l): return l.text))
+	card.free()
+	var h := {"id": "h1", "save_only": true, "save_ab": "con", "dc": 12, "cond_fail": "Poisoned", "dmg": 0}
+	net.take_hit(h)
+	ok("…rolled by the app: two d20s", str(h.save_said).contains("advantage: "), h.save_said)
+	s[1]._bonus_undo("act_undo" if y == "2014" else "bonus_undo")
+	ok("…\"Not used after all\": back in the pack, its hour over", int(Play.item(c, "at").quantity) == 2 and ItemPlay.records(c).is_empty(), ItemPlay.records(c))
+	await _leave(net, s)
+	if y == "2014":
+		var dw := hero("Fighter", 5, [], y)
+		dw.modifiers.append({"type": "advantage", "subType": "saving-throws", "restriction": "against poison"})
+		ok("2014: a dwarf's too", Play.poison_adv(dw, "con", hit) == ["against poison"] and Play.poison_adv(dw, "con", {"type": "cold", "dmg": 5}).is_empty(), Play.poison_adv(dw, "con", hit))
+
+# The DM's device's word on my last swing.
+func _says(net, what: String, more := {}) -> void:
+	net.combat_log.append({"id": net.new_id(), "k": "hit", "from": what + " (Eri)", "by_dev": net.my_id(), "to_id": "g1", "taken": 4, "miss": false}.merged(more, true))
+	net.combat_changed.emit()
+	await _frames(6)
+
+# A swing that isn't a natural 1, and what went to the DM.
+func _swing(net, sh, a: Dictionary) -> Array:
+	for i in 40:
+		net.turn = {}
+		sent(net)
+		await sh.rail_attack(a)
+		var l := attacks_in(sent(net))
+		if l.size():
+			return l
+	return []
+
+func _poison(y: String) -> void:
+	var net = Net.get_net(self)
+	var c := hero("Fighter", 5, [weapon("Dagger", "1d4", "Piercing"), weapon("Mace", "1d6", "Bludgeoning"), weapon("Longbow", "1d8", "Piercing", ["Ammunition", "Two-Handed"], {"attack": "ranged", "range": 150, "longRange": 600}),
+		{"id": "po", "name": "Poison, basic (vial)", "quantity": 5}], y)
+	var s: Array = await _seat(net, c)
+	var sh = s[0]
+	ok("%s: Basic Poison goes on a slashing or piercing weapon" % y, GearUse.coatable(c) == ["Dagger", "Longbow"], GearUse.coatable(c))
+	sh._item_pop("po")  # Gear's own button
+	await _frames()
+	tap(_up(_label("Use one")))
+	await _frames()
+	ok("…asked which, nothing spent yet", _label("Dagger") != null and int(Play.item(c, "po").quantity) == 5 and not net.my_turn().get("action", false))
+	tap(_up(_labels(root).filter(func(l): return str(l.text) == "Dagger")[-1]))  # (the question's, not the Attacks card's)
+	await _frames()
+	var tu: Dictionary = net.my_turn()
+	ok("…on the Dagger: %s, one used, for a minute" % ("the action" if y == "2014" else "the bonus action"), tu.get("action" if y == "2014" else "bonus", false) == true and int(Play.item(c, "po").quantity) == 4 and int(GearUse.coat_on(c, "Dagger").get("rounds", 0)) == 10, [tu, ItemPlay.records(c)])
+	ok("…and its line says so", _label_with(" · poisoned") != null)
+	var u: Dictionary = U.dg(tu, "act_undo" if y == "2014" else "bonus_undo")
+	ok("…\"Not used after all\" would take it off", str(u.get("drank", "")) == "coat:Dagger", u)
+	await _swing(net, sh, atk(c, "Dagger"))
+	await _says(net, "Dagger", {"miss": true, "taken": 0})
+	ok("…a miss: nothing, still on it", attacks_in(sent(net)).is_empty() and not GearUse.coat_on(c, "Dagger").is_empty())
+	await _swing(net, sh, atk(c, "Dagger"))
+	await _says(net, "Dagger")
+	var l := attacks_in(sent(net))
+	var m: Dictionary = l[0] if l.size() else {}
+	if y == "2014":
+		ok("2014: a hit: a DC 10 CON save or 1d4 poison, on the DM's device", l.size() == 1 and m.get("save", false) == true and m.save_ab == "con" and int(m.dc) == 10 and m.half == false and m.type == "poison" and int(m.dmg) in [1, 2, 3, 4] and m.to_id == "g1", l)
+		ok("…it stays on for its minute", not GearUse.coat_on(c, "Dagger").is_empty())
+	else:
+		ok("2024: a hit: 1d4 poison more, no save", l.size() == 1 and m.get("save", true) == false and m.type == "poison" and int(m.dmg) >= 1 and int(m.dmg) <= 8 and not m.has("dc"), l)
+		ok("…dealt once: it's off", GearUse.coat_on(c, "Dagger").is_empty())
+	GearUse.coat(c, GearUse.poison_of(c, Play.item(c, "po")), "Dagger", str(net.fight.id), 2)
+	ItemPlay.my_turn = "x"
+	ItemPlay.prune(c, str(net.fight.id), 12)
+	ItemPlay.my_turn = ""
+	ok("…dry after ten rounds", GearUse.coat_on(c, "Dagger").is_empty())
+	# Three arrows.
+	GearUse.coat(c, GearUse.poison_of(c, Play.item(c, "po")), "Longbow", str(net.fight.id), 2)
+	ok("%s: on a bow it's three arrows" % y, int(GearUse.coat_on(c, "Longbow").shots) == 3 and GearUse.coat_on(c, "Dagger").is_empty())
+	net.turn = {}
+	await sh.rail_attack(atk(c, "Longbow"))
+	ok("…one shot, hit or miss: two left", int(GearUse.coat_on(c, "Longbow").get("shots", 0)) == 2, ItemPlay.records(c))
+	for i in 2:
+		net.turn = {}
+		await sh.rail_attack(atk(c, "Longbow"))
+	ok("…three: none", GearUse.coat_on(c, "Longbow").is_empty())
+	sh._coat_wait.clear()
+	await _leave(net, s)
+
+func _injury() -> void:
+	for x in [["2014", "Serpent Venom", {"dice": "3d6", "dc": 11, "half": true, "cond": ""}], ["2024", "Purple Worm Poison", {"dice": "10d6", "dc": 21, "half": true, "cond": ""}], ["2014", "Drow Poison", {"dice": "", "dc": 13, "half": false, "cond": "Poisoned"}],
+			["2024", "Spider's Sting", {"dice": "", "dc": 13, "half": false, "cond": "Poisoned"}], ["2014", "Wyvern Poison", {"dice": "7d6", "dc": 15, "half": true, "cond": ""}]]:
+		var c := hero("Fighter", 5, [], x[0])
+		var it = Play.item(c, Play.add_item(c, SRD.find(x[1], x[0])))
+		var p := GearUse.poison_of(c, it)
+		ok("%s: %s, by its own words" % [x[0], x[1]], (x[2] as Dictionary).keys().all(func(k): return p.get(k) == x[2][k]) and p.once and int(p.rounds) == 0, p)
+	ok("an ingested one doesn't go on a weapon", GearUse.poison_of(hero("Fighter", 5, [], "2014"), SRD.find("Assassin's Blood", "2014")).is_empty() and GearUse.poison_of(hero(), SRD.find("Malice", "2024")).is_empty())
+	var net = Net.get_net(self)
+	var c := hero("Fighter", 5, [weapon("Dagger", "1d4", "Piercing")], "2014")
+	var s: Array = await _seat(net, c)
+	GearUse.coat(c, GearUse.poison_of(c, SRD.find("Drow Poison", "2014")), "Dagger")
+	ItemPlay.rest(c, true)
+	ok("an injury poison stays on through a rest", not GearUse.coat_on(c, "Dagger").is_empty())
+	await _swing(net, s[0], atk(c, "Dagger"))
+	await _says(net, "Dagger", {"taken": 0})
+	ok("…a hit with no wound doesn't deliver it", attacks_in(sent(net)).is_empty() and not GearUse.coat_on(c, "Dagger").is_empty())
+	await _swing(net, s[0], atk(c, "Dagger"))
+	await _says(net, "Dagger")
+	var l := attacks_in(sent(net))
+	ok("…a wound does: DC 13 or Poisoned, once", l.size() == 1 and l[0].get("cond", []) == ["Poisoned"] and int(l[0].dc) == 13 and GearUse.coat_on(c, "Dagger").is_empty(), l)
+	await _leave(net, s)

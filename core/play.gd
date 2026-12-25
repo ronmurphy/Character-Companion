@@ -2785,6 +2785,20 @@ static func heavy_load(ch: Dictionary) -> String:
 	var w: Dictionary = Rules.compute(ch).weight
 	return "Heavily encumbered" if str(w.rule) == "variant" and str(w.status) in ["heavy", "over"] else ""
 
+# What gives this save advantage because it's against poison (Antitoxin, a dwarf, a Belt of Dwarvenkind): the sheet's
+# own words, picked by itself when the save h (core/table_net.gd take_hit's) says poison. "Against poison": its damage
+# or Poisoned; 2024's "to avoid or end the Poisoned condition": only that. Another advantage stays the player's tap.
+static func poison_adv(ch: Dictionary, ab: String, h: Dictionary) -> Array:
+	var cond: bool = str(h.get("cond_fail", "")).contains("Poisoned")
+	var dmg: bool = int(h.get("dmg", 0)) > 0 and (str(h.get("type", "")) + str(h.get("type2", "")) + str(h.get("parts", ""))).to_lower().contains("poison")
+	var out := []
+	for a in (Rules.compute(ch).defenses.advantages if cond or dmg else []):
+		var s := str(a).to_lower()
+		if s.contains("poison") and (cond or not s.contains("poisoned")) and (s.begins_with("advantage on saving throws") or s.contains(str(Rules.FULL.get(ab, ab)).to_lower() + " saving")):
+			var by := RegEx.create_from_string("\\((.*)\\)$").search(str(a))
+			out.append(by.get_string(1) if by != null else "against poison")
+	return out
+
 # A d20 was rolled somewhere else than roll_d20 (the save the DM calls for: core/table_net.gd take_hit): the
 # one-roll advantage or disadvantage and "not this time" are used up. The SRD read, 2026-12-25: they stayed on, so
 # every called save had 2014's Inspiration.

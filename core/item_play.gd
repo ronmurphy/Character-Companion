@@ -82,6 +82,11 @@ const SWITCHES := {
 
 # Potions and oils whose effect lasts (healing potions heal at once: core/bonus.gd).
 const POTIONS := {
+	# Not a potion (both years: gear), but drunk and kept the same way: the turn's Use an object drinks it (core/gear_use.gd).
+	"Antitoxin": {"2014": {"hours": 1, "mods": [["advantage", "saving-throws", null, {"restriction": "against poison"}]],
+			"text": "Advantage on saving throws against poison for 1 hour."},
+		"2024": {"hours": 1, "mods": [["advantage", "saving-throws", null, {"restriction": "to avoid or end Poisoned"}]],
+			"text": "Advantage on saving throws to avoid or end the Poisoned condition for 1 hour."}},
 	"Potion of Climbing": {"all": {"hours": 1, "mods": [["set", "innate-speed-climbing", "walk"], ["advantage", "athletics", null, {"restriction": "to climb"}]],
 		"text": "A climbing speed equal to your walking speed, and advantage on Strength (Athletics) checks to climb, for 1 hour."}},
 	"Potion of Flying": {"all": {"hours": 1, "mods": [["set", "innate-speed-flying", "walk"]],
@@ -623,6 +628,7 @@ static func undo_end(ch: Dictionary, back: Array) -> void:
 # ends that); a short one (an hour) what lasts an hour or less, and the switches (a flame put out, boots stopped).
 static func rest(ch: Dictionary, long: bool) -> void:
 	var gone := all_on(ch).filter(func(r): return str(r.get("kind", "")) == "switch" or float(r.get("hours", 0)) <= (8.0 if long else 1.0) or (long and r.get("slept", false)))
+	gone = gone.filter(func(r): return not (str(r.get("kind", "")) == "coat" and int(r.get("rounds", 0)) == 0))  # an injury poison stays on its weapon till it's delivered (core/gear_use.gd coat)
 	if long:
 		for r in all_on(ch):
 			r["slept"] = true

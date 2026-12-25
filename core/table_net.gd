@@ -2649,7 +2649,7 @@ func take_hit(h: Dictionary) -> void:
 	# A spell with a saving throw (a player's Fireball): this character's own save, d20 + bonus.
 	var sab := str(h.get("save_ab", "")).substr(0, 3).to_lower()
 	if sab != "" and int(h.get("dc", 0)) > 0:
-		var fx: Dictionary = Play.d20_effects(ch, "save", sab, "", save_more(sab))
+		var fx: Dictionary = Play.d20_effects(ch, "save", sab, "", save_more(sab, h))
 		var d := int(h.get("save_d", 0))  # the player's own die (_hit_in), else the app's
 		var own: bool = d > 0 and not h.get("save_app", false)
 		var how := str(h.get("save_how", ""))
@@ -6324,9 +6324,10 @@ func dodging() -> bool:
 	return not (is_my_turn() and "%s:%d" % [str(fight.get("id", "")), int(fight.get("round", 0))] != key)
 
 # What the fight gives this player's saving throw of ab, as core/play.gd d20_effects takes it (more): Dodge, "you make
-# Dexterity saving throws with advantage" (SRD 5.1 and 5.2).
-func save_more(ab: String) -> Dictionary:
-	return {"adv": ["Dodge"]} if ab == "dex" and dodging() else {}
+# Dexterity saving throws with advantage" (SRD 5.1 and 5.2). h: the save asked, for what counts against poison only.
+func save_more(ab: String, h := {}) -> Dictionary:
+	var adv: Array = (["Dodge"] if ab == "dex" and dodging() else []) + (load("res://core/play.gd").poison_adv(ch, ab, h) if not h.is_empty() else [])
+	return {"adv": adv} if adv.size() else {}
 
 # A step of the turn: "attack", "action" (what: Dash, Dodge…), "bonus", "reaction", "surge".
 func turn_use(kind: String, what := "") -> void:

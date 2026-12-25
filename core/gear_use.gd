@@ -13,6 +13,7 @@ const Rules := preload("res://core/engine.gd")
 const Edition := preload("res://core/edition.gd")
 const ItemSpells := preload("res://core/item_spells.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
+const ItemPlay := preload("res://core/item_play.gd")
 
 const GEAR := [
 	{"key": "ball bearings", "name": "Ball Bearings", "kind": "area", "btn": "Spill",
@@ -138,6 +139,66 @@ static func on_hit(key: String, y24: bool) -> Dictionary:
 	if key == "net":
 		return {"cond": ["Restrained"], "cond_note": "Free with a DC 10 STR %s (an action, its own or a friend's beside it), or %s" % ["(Athletics) check" if y24 else "check", "when the net is destroyed (AC 10, 5 HP)" if y24 else "5 slashing damage to the net (AC 10)"]}
 	return {"mastery": {"p": "Oil"}} if key == "oil" else {}
+
+# ---------- poison on a weapon ----------
+# Basic Poison: "coat one slashing or piercing weapon or up to three pieces of ammunition", for 1 minute.
+#   2014: "A creature hit by the poisoned weapon or ammunition must make a DC 10 Constitution saving throw or take
+#     1d4 poison damage", each hit; 2024: "takes an extra 1d4 Poison damage", no save, "until its damage is dealt".
+# An injury poison (core/srd_items.gd POISONS): on a weapon or one piece of ammunition, "potent until delivered
+# through a wound", with its own save. Its words are read from the item. {} for anything else.
+#   {name, dice, dc (0: no save), half, cond, once (gone when delivered), rounds (0: no end), shots, does}
+static func poison_of(ch: Dictionary, it: Dictionary) -> Dictionary:
+	var n := str(it.get("name", "")).strip_edges().to_lower()
+	if n.begins_with("poison, basic") or n.begins_with("basic poison"):
+		if Edition.of(ch) == "2024":
+			return {"name": "Basic Poison", "dice": "1d4", "dc": 0, "half": false, "cond": "", "once": true, "rounds": 10, "shots": 3, "does": "1d4 more poison damage, once"}
+		return {"name": "Basic Poison", "dice": "1d4", "dc": 10, "half": false, "cond": "", "once": false, "rounds": 10, "shots": 3, "does": "a DC 10 CON save, or 1d4 poison damage"}
+	var txt := str(it.get("description", ""))
+	var dc := RegEx.create_from_string("DC (\\d+) Constitution").search(txt)
+	if dc == null or not txt.contains("Injury poison"):
+		return {}
+	var dice := RegEx.create_from_string("\\((\\d+d\\d+)\\) [Pp]oison damage").search(txt)
+	var cond: String = "Poisoned" if RegEx.create_from_string("(?i)become poisoned|be poisoned|poisoned condition").search(txt) != null else ""
+	var half: bool = txt.contains("half as much")
+	return {"name": str(it.name), "dice": dice.get_string(1) if dice != null else "", "dc": int(dc.get_string(1)), "half": half, "cond": cond, "once": true, "rounds": 0, "shots": 1,
+		"sleep": RegEx.create_from_string("by 5 or more").search(txt) != null,
+		"does": "a DC %s CON save, or %s%s" % [dc.get_string(1), " and ".join([(dice.get_string(1) + " poison damage") if dice != null else "", "Poisoned for an hour" if cond != "" else ""].filter(func(x): return x != "")), " (half on a success)" if half else ""]}
+
+# The weapons in hand it can go on, by their attack's name.
+static func coatable(ch: Dictionary) -> Array:
+	var out := []
+	for a in Rules.compute(ch).get("attacks", []):
+		if str(a.get("kind", "")) == "weapon" and str(a.get("damage", "")).get_slice(" ", 1).to_lower() in ["piercing", "slashing"] and not (str(a.name) in out):
+			out.append(str(a.name))
+	return out
+
+# On it now, in play beside the potions (core/item_play.gd, kind "coat", its words its own); one dose a weapon.
+static func coat(ch: Dictionary, p: Dictionary, on: String, fight_id := "", round := 0) -> Dictionary:
+	var shots := 0
+	for a in Rules.compute(ch).get("attacks", []):
+		if str(a.get("name", "")) == on and str(a.get("notes", "")).contains("Ammunition"):
+			shots = int(p.shots)
+	var r := {"key": "coat:" + on, "kind": "coat", "id": "", "name": "%s: %s" % [on, p.name], "fam": "coat", "on": on, "p": p, "shots": shots, "at": int(Time.get_unix_time_from_system()),
+		"fight": fight_id if int(p.rounds) > 0 else "", "round": round, "rounds": int(p.rounds), "hours": 0.0,
+		"e": {"state": "poisoned", "text": "%s on your %s%s. A hit with it: %s." % [p.name, on, (" (%d shots)" % shots if shots > 1 else " (one shot)") if shots else "", p.does]}}
+	ItemPlay._put(ch, ItemPlay.all_on(ch).filter(func(x): return str(x.get("key", "")) != str(r.key)) + [r])
+	return r
+
+# The poison on what this attack is made with ("Dagger (off-hand)" is the Dagger), {} for none.
+static func coat_on(ch: Dictionary, attack: String) -> Dictionary:
+	for r in ItemPlay.records(ch):
+		if str(r.get("kind", "")) == "coat" and str(r.get("on", "")) == attack.trim_suffix(" (off-hand)").trim_suffix(" (Cleave)"):
+			return r
+	return {}
+
+# A coated piece of ammunition is shot, hit or miss.
+static func coat_shot(ch: Dictionary, attack: String) -> void:
+	var r := coat_on(ch, attack)
+	if int(r.get("shots", 0)) <= 0:
+		return
+	r.shots = int(r.shots) - 1
+	if int(r.shots) <= 0:
+		ItemPlay.end(ch, str(r.key))
 
 # A 2014 throw as an attack row for the sheet's own attack roll (ui/sheet.gd rail_attack): DEX, no
 # proficiency (an improvised weapon), or the sheet's Net row when it has one. Ranged: an enemy beside you
