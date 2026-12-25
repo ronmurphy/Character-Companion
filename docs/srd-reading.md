@@ -41,7 +41,7 @@ Beyond. The page numbers here are the PDF's. Only these two: nothing from the PH
 | 8 | [Checks, saves, advantage, actions, exploring, moving, light, resting, downtime](srd/08-checks-exploring-resting.md) | 76–89 | 5–12 | 2026-12-25, Claude | 71 | 45 | 10 | 16 |
 | 9 | [Combat, damage, healing, dying](srd/09-combat.md) | 90–99 | 13–18 | 2026-12-25, Claude | 50 | 27 | 6 | 17 |
 | 10 | [How spellcasting works](srd/10-spellcasting.md) | 100–104 | 104–107 | 2026-12-25, Claude | 58 | 35 | 11 | 12 |
-| 11 | [Conditions and the rules glossary](srd/11-conditions-glossary.md) | 358–359 | 176–191 | 2026-12-25, Claude | 96 | 63 | 8 | 25 |
+| 11 | [Conditions and the rules glossary](srd/11-conditions-glossary.md) | 358–359 | 176–191 | 2026-12-25, Claude | 96 | 63 | 9 | 24 |
 | 12 | The DM's part: travel, traps, poisons, diseases, madness, objects, environment, encounters | 195–205 | 192–203 | | | | | |
 | 13 | Magic items: the rules, then A–Z in three parts | 206–253 | 204–253 | | | | | |
 | 14 | Monsters: the stat block's rules, then A–Z in parts (the numbers by a tool, the traits by reading) | 254–357, 366–403 | 254–364 | | | | | |

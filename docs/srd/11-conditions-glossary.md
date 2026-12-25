@@ -63,7 +63,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Hide: a Stealth check; 2024 DC 15, then Invisible; what ends it | p. 93 | p. 183 | As an action it's only marked, no roll; as a bonus action Stealth is rolled for the DM to compare. No DC 15, no Invisible, nothing ends it | | **missing** |
 | Influence, and Friendly, Indifferent, Hostile | | p. 182–184 | An NPC's mood (`ui/npc_page.gd`); not in the Action list, no check with its DC | | **missing** |
 | Magic: a casting of a minute or more holds concentration | | p. 185 | `core/play.gd long_cast` | srd_second | right |
-| Ready: a trigger, then the reaction; a spell held by concentration | p. 93 | p. 186–187 | The word is marked. Off your turn attack, cast and move are locked | | **missing** |
+| Ready: a trigger, then the reaction; a spell held by concentration | p. 93 | p. 186–187 | Off your turn one attack or one spell, with the reaction (`core/table_net.gd readied`, section 9); a readied move is locked | spellcasting | **partly** |
 | Search | p. 94 | p. 187 | Marked; the check is rolled from the sheet | | **partly** |
 | Study | | p. 189 | Not in the Action list; the checks are on the sheet | | **missing** |
 | Utilize | | p. 191 | `ui/turn_ui.gd` Use an object | bonus_ui | right |
@@ -120,7 +120,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Area of effect: a place with Total Cover from its point of origin isn't in it | p. 102 | p. 177 | `core/area.gd in_area` looks at no walls | | **wrong** |
+| Area of effect: a place with Total Cover from its point of origin isn't in it | p. 102 | p. 177 | `core/area.gd walled`, on the map and in the list of who's in it ([section 10](10-spellcasting.md)) | spellcasting | **fixed** |
 | Cover, half and three-quarters: AC and DEX saves | p. 96 | p. 179 | `core/cover.gd`, `core/table_net.gd save_cover` | cover | right |
 | Passive Perception: 10 + the bonus, 5 for advantage or disadvantage | p. 78 | p. 186 | `core/engine.gd _passive_edge` | srd_making | right |
 | Initiative; Surprise: 2014 no first turn, 2024 disadvantage | p. 90 | p. 184, 189 | `core/fight.gd`, `ui/turn_ui.gd` | surprise | right |
@@ -133,10 +133,9 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 
 ## What's left, the ones a table meets most often first
 
-1. **Areas go through walls**: comes with [section 10](../srd-reading.md), spellcasting.
-2. **Hide and Ready**, as sections 8 and 9 say.
-3. **A player's way out of a grapple**: a check against its DC. Monsters have theirs.
-4. **A monster's concentration**: a save when it's hit; what it held ends with it.
-5. **Charmed and Frightened**: aiming at the charmer, or walking nearer the one feared, says nothing.
-6. Burning (2024), falling damage, knocking out, exhaustion on a monster.
-7. Two effects of the same condition on a **player**, both counted in rounds: only the first counts.
+1. **Hide, and a readied move**, as sections 8 and 9 say.
+2. **A player's way out of a grapple**: a check against its DC. Monsters have theirs.
+3. **A monster's concentration**: a save when it's hit; what it held ends with it.
+4. **Charmed and Frightened**: aiming at the charmer, or walking nearer the one feared, says nothing.
+5. Burning (2024), falling damage, knocking out, exhaustion on a monster.
+6. Two effects of the same condition on a **player**, both counted in rounds: only the first counts.

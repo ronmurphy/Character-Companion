@@ -13,7 +13,7 @@ const HealPick := preload("res://ui/heal_pick.gd")
 const MapStill := preload("res://ui/map_still.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
-const ALL_OF_THEM := 78
+const ALL_OF_THEM := 110
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -26,6 +26,7 @@ func _run() -> void:
 	await _none()
 	await _caster()
 	await _heals()
+	await _readied()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -371,3 +372,90 @@ func _heals() -> void:
 	net.ch.maps[0].walls = []
 	ok("no walls: as before", walled.call() == [] and rows.call(false) == [["Holt", false, false], ["Kas", false, false]], rows.call(false))
 	await _frames()
+
+# ---------- the Ready action: one attack or one spell off your turn, with your reaction (SRD 5.1 p. 93) ----------
+
+func _readied() -> void:
+	var net = Net.get_net(self)
+	net.lock_off = false
+	var bolt := {"name": "Fire Bolt", "level": 0, "castingTime": "1 Action", "prepared": true, "source": "Wizard", "attack": "ranged", "range": {"origin": "Ranged", "feet": 120}, "damage": {"dice": "1d10", "type": "fire"}, "description": "A mote of fire."}
+	var orb := {"name": "Guiding Bolt", "level": 1, "castingTime": "1 Action", "prepared": true, "source": "Wizard", "attack": "ranged", "range": {"origin": "Ranged", "feet": 120}, "damage": {"dice": "4d6", "type": "radiant"}, "description": "A flash of light."}
+	var step := {"name": "Misty Step", "level": 2, "castingTime": "1 Bonus Action", "prepared": true, "source": "Wizard", "description": "You teleport up to 30 feet."}
+	var rit := {"name": "Detect Magic", "level": 1, "castingTime": "1 Action", "prepared": true, "ritual": true, "concentration": true, "source": "Wizard", "description": "You sense magic."}
+	for y in ["2014", "2024"]:
+		var m: Dictionary = hero("Wizard", 5, [], y, {"spells": [bolt, orb, step, rit].duplicate(true), "spellSlots": {"standard": [{"level": 1, "max": 4, "used": 0}, {"level": 2, "max": 3, "used": 0}]}})
+		# It starts again: your turn in round 2, Ready or not, then the goblin's.
+		var after := func(ready: bool) -> void:
+			table_of(net, m)
+			net.fight.cur = "eri"
+			net.reaction_used = false
+			net.my_turn()
+			if ready:
+				net.turn_use("action", "Ready")
+			net.fight.cur = "g1"
+		after.call(false)
+		ok("%s, no Ready: nothing off your turn" % y, net.act_block("attack") != "" and net.act_block("cast") != "" and not net.readied())
+		after.call(true)
+		ok("…Ready: an attack or a spell on the goblin's turn", net.act_block("attack") == "" and net.act_block("cast", 0, {"spell": m.spells[1]}) == "")
+		ok("…no bonus action, no walk, no Dash, no ritual", net.act_block("bonus") != "" and net.act_block("move") != "" and net.act_block("action") != "" and net.act_block("cast", 0, {"ritual": true}) != "")
+		net.fight.round = 3
+		ok("…still so in the next round, before your turn", net.readied())
+		net.fight.round = 4
+		ok("…not a round later", not net.readied())
+		net.fight.round = 3
+		net.fight.cur = "eri"
+		net.my_turn()
+		net.fight.cur = "g1"
+		ok("…nor once your next turn has begun", not net.readied() and net.act_block("attack") != "")
+		after.call(true)
+		Play.set_condition(m, "Stunned", true)
+		ok("…nor while Stunned", net.act_block("attack") != "")
+		Play.set_condition(m, "Stunned", false)
+		var sh = load("res://ui/sheet.gd").new().setup(m)
+		root.add_child(sh)
+		await _frames()
+		# The attack.
+		await sh.rail_attack(atk(m, "Fire Bolt"))
+		await _frames()
+		ok("…one attack: the reaction spent, no action of the turn", net.reaction_used and int(net.turn.get("attacks", 0)) == 0 and not net.turn.has("cantrip") and int(net.turn.get("rolls", 0)) == 0, net.turn)
+		ok("…and no second one", net.act_block("attack") != "" and net.act_block("cast") != "")
+		# At your target, with its conditions.
+		after.call(true)
+		net.fight.list[1].conds = [{"n": "Restrained"}]
+		net.reaction_used = true  # as its roll finds it
+		ok("…the target's conditions count", sh._target_fx(atk(m, "Fire Bolt").merged({"readied": true})).get("adv", []).size() == 1)
+		net.reaction_used = false
+		# The spell: its slot, the reaction, and the concentration it takes.
+		Play.concentrate(m, "Detect Magic", "", 1)
+		var was := int(m.spellSlots.standard[0].used)
+		await sh._cast(1, 1)
+		await _frames()
+		ok("…a spell: its slot and the reaction", int(m.spellSlots.standard[0].used) == was + 1 and net.reaction_used and not net.turn.has("spells"), [m.spellSlots, net.turn])
+		ok("…holding it ended the one concentrated on, and says so", Play.concentration(m) == "" and _label_with("holding a readied spell") != null, Play.concentration(m))
+		await sh._cast(1, 1)
+		ok("…once only", int(m.spellSlots.standard[0].used) == was + 1)
+		# On your own turn nothing changes.
+		after.call(false)
+		net.fight.cur = "eri"
+		await sh.rail_attack(atk(m, "Fire Bolt"))
+		ok("…on your turn: the action, not the reaction", not net.reaction_used and str(net.turn.get("cantrip", "")) == "Fire Bolt", net.turn)
+		sh.queue_free()
+		await _frames()
+	# Eldritch Blast: one spell, all its beams, with the one reaction.
+	var w: Dictionary = hero("Warlock", 5, [], "2014", {"spells": [bolt.merged({"name": "Eldritch Blast", "source": "Warlock", "damage": {"dice": "1d10", "type": "force"}}, true)]})
+	table_of(net, w)
+	net.fight.cur = "eri"
+	net.reaction_used = false
+	net.my_turn()
+	net.turn_use("action", "Ready")
+	net.fight.cur = "g1"
+	var eb := {"name": "Eldritch Blast"}
+	net.ready_use(eb, 2)
+	ok("Eldritch Blast: the second beam is still to come", net.reaction_used and net.act_block("attack", 2, eb) == "" and net.act_block("attack") != "")
+	net.ready_use(eb, 2)
+	ok("…and no third", net.act_block("attack", 2, eb) != "")
+	net.ready_back()
+	ok("…a beam not rolled after all: that one again", net.act_block("attack", 2, eb) == "" and net.reaction_used)
+	net.ready_back()
+	ok("…the first too: the reaction back", not net.reaction_used and net.readied())
+	net.fight = {}

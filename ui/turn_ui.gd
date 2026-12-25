@@ -2349,6 +2349,8 @@ func _action_list() -> void:
 		_close_pop()
 		if what == "Dodge":
 			get_tree().call_group("cc_sheets", "outside_hit", 0)  # its chip on the sheet's status row
+		if what == "Ready":
+			_bonus_toast("Ready", READY)
 	flow.add_child(_dim("Attack ›", _attack_from_strip, "attack", true))
 	flow.add_child(_dim("Cast a spell ›", _spell_list.bind("action"), "cast", true))
 	_grapple_chips(flow)
@@ -4398,6 +4400,9 @@ func _end_turn() -> void:
 		parts.append("death save %d, %s" % [int(tu.dsave.get("d", 0)), str(tu.dsave.get("said", ""))])
 	var who := str(net.my_entry().get("name", "?"))
 	net.end_my_turn("%s ends their turn%s." % [who, (": " + ", ".join(parts)) if parts.size() else ""])
+
+# Ready marked: what it lets you do (core/table_net.gd readied).
+const READY := "Tell the DM what you wait for. When it happens, before your next turn: one attack or one spell from your sheet, with your reaction."
 
 # The turn lock (core/table_net.gd act_block): blocked now says why on the banner and does nothing.
 # Up long enough to read (read_secs: the lock's words can be two sentences).

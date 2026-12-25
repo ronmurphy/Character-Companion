@@ -4077,6 +4077,8 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 	if int(fight.get("round", 0)) <= 0:
 		return "Not yet: initiative first."
 	if not is_my_turn():
+		if kind in ["attack", "cast"] and not a.get("ritual", false) and readied(a):
+			return ""
 		return "Not your turn: %s is up." % cur_name()
 	# Surprised, by 2014's rule (core/fight.gd cant_yet). A bonus action goes with the action: SRD 5.1,
 	# "anything that deprives you of your ability to take actions also prevents you from taking a bonus
@@ -6021,6 +6023,41 @@ func turn_lost() -> bool:
 
 func reaction_spent() -> bool:
 	return reaction_used and in_fight() and _react_fight == str(fight.get("id", ""))
+
+# The Ready action (SRD 5.1 p. 93, 5.2 glossary): "lets you act using your reaction before the start of your next
+# turn". Off your turn with Ready in your last one and the reaction unspent: one attack ("Extra Attack" is for your
+# own turn, both years) or one spell cast with an action (act_block, ui/sheet.gd rail_attack and _cast). a: the attack
+# tapped: a readied Eldritch Blast's other beams come after its first one spent the reaction (turn.ready_more).
+func readied(a := {}) -> bool:
+	if not in_fight() or is_my_turn() or my_entry().is_empty() or not (turn.get("did") is Array) or "Ready" not in turn.did:
+		return false
+	var key := str(turn.get("key", "")).rsplit(":", true, 1)
+	if key.size() < 2 or key[0] != str(fight.get("id", "")) or int(fight.get("round", 0)) - int(key[1]) not in [0, 1]:
+		return false
+	return not reaction_used or _ready_beam(a)
+
+func _ready_beam(a: Dictionary) -> bool:
+	var m = turn.get("ready_more")
+	return m is Dictionary and int(m.left) > 0 and str(m.name) == str(a.get("name", "-"))
+
+# It's taken: the reaction (n: how many beams it has, the others still to come).
+func ready_use(a := {}, n := 0) -> void:
+	if reaction_used and _ready_beam(a):
+		turn.ready_more.left = int(turn.ready_more.left) - 1
+		turn_changed.emit()
+		return
+	turn["ready_more"] = {"name": str(a.get("name", "")), "left": maxi(0, n - 1), "of": n}
+	use_reaction(true)
+
+# Not made after all (its to-hit closed with no number): the reaction back, or the beam.
+func ready_back() -> void:
+	var m = turn.get("ready_more")
+	if m is Dictionary and int(m.left) + 1 < int(m.of):
+		m.left = int(m.left) + 1
+		turn_changed.emit()
+		return
+	turn.erase("ready_more")
+	use_reaction(false)
 
 # Whether this player Dodged (the action, or Patient Defense's) and their next turn hasn't come yet.
 # "Not used after all" takes the Dodge out of the turn's list, and with it this.

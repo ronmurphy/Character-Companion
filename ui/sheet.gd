@@ -2369,7 +2369,7 @@ func _target_fx(a := {}) -> Dictionary:
 	var own: Array = a.get("disFrom", []) if a.get("disFrom") is Array else []
 	var net = _table()
 	var opp: bool = a.get("opp", false) == true
-	if net == null or not (net.fight is Dictionary) or net.fight.is_empty() or not (opp or TargetPick.wanted(get_tree())):
+	if net == null or not (net.fight is Dictionary) or net.fight.is_empty() or not (opp or a.get("readied", false) == true or TargetPick.wanted(get_tree())):
 		# Off my turn: not my last target's conditions (an opportunity attack's are the one leaving's, aimed at by
 		# ui/opp_card.gd: the SRD read, 2026-12-25, a Prone one crawling off gave no advantage); an ally's Help on it
 		# still counts.
@@ -2506,7 +2506,22 @@ static func _spell_aim(sp: Dictionary) -> Dictionary:
 	var out := {"kind": "spell", "name": str(sp.get("name", "")), "ranged": TargetPick.spell_reach(sp) > 5}
 	if sp.get("computed") is Dictionary and sp.computed.has("advFrom"):
 		out["advFrom"] = sp.computed.advFrom
+	if sp.get("readied", false):
+		out["readied"] = true
 	return out
+
+# What was readied (core/table_net.gd readied), now that its time has come: not once your own turn has started
+# (a question left open till then). True: nothing's rolled.
+func _ready_gone(what: String, a := {}) -> bool:
+	if _table() != null and _table().readied(a):
+		return false
+	_toast(what, "Too late for what you readied: your reaction is spent, or your next turn has come. Nothing was rolled.", "")
+	return true
+
+# "Holding onto the spell's magic requires concentration" (both years): a readied spell ends the one you hold.
+func _ready_held() -> Array:
+	var was: String = Play.end_concentration(ch) if Play.concentration(ch) != "" else ""
+	return [["%s ends: holding a readied spell takes your concentration" % was, t.text2]] if was != "" else []
 
 # A d20 roll: [text "d20 (14) + 5 = 19", total, the d20 that counts, lines [[text, Color]...]
 # to show before it (advantage, disadvantage, exhaustion, an automatic fail), its mode].
@@ -2675,9 +2690,12 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 		return
 	if opp:
 		a = a.merged({"opp": true})  # off my turn, at the one leaving my reach: its conditions count (_target_fx)
+	var rd: bool = not opp and bonus == "" and free == "" and _table() != null and not _table().lock_off and _table().readied(a)
+	if rd:
+		a = a.merged({"readied": true})  # with my reaction, at my target (_target_fx)
 	# 2014's Net: its one attack is the whole action too, unless it's Haste's.
 	var tu0: Dictionary = _table().my_turn() if _table() != null else {}
-	var whole: bool = free == "Throw" or (a.get("whole", false) == true and not opp and bonus == "" and (not tu0.get("hasteAtk", false) or _table().haste_made(tu0)))
+	var whole: bool = free == "Throw" or (a.get("whole", false) == true and not opp and not rd and bonus == "" and (not tu0.get("hasteAtk", false) or _table().haste_made(tu0)))
 	if free == "":
 		if _blocked("reaction" if opp else ("bonus" if bonus != "" else ("action" if whole else "attack")), 0 if opp or bonus != "" else _beams(a), {} if opp or bonus != "" else a):
 			return
@@ -2697,17 +2715,25 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 		if opp and _table() != null:
 			_table().use_reaction(false)
 		return
+	if rd:
+		if _ready_gone(str(a.name), a):
+			return
+		_table().ready_use(a, _beams(a))
 	var h: Array = await _hit_roll(int(a.toHit) + _hit_vs(a), a.name, a)
 	if h.is_empty():
 		if opp and _table() != null:
 			_table().use_reaction(false)  # tapped away from its to-hit: no attack, the reaction kept (the review, 2026-12-17)
+		elif rd:
+			_table().ready_back()
 		return
+	if rd and str(a.get("kind", "")) == "spell":
+		h[3].append_array(_ready_held())
 	Play.count_use(ch, "a:" + str(a.name))
 	Effects.rage_kept(ch, "attack", _table() != null and _table().is_my_turn())  # an attack keeps Rage going
 	var am: Array = _ammo_used(a)
 	_changed_quiet()
-	if opp:
-		pass  # the reaction (ui/opp_card.gd marked it)
+	if opp or rd:
+		pass  # the reaction (ui/opp_card.gd marked it, or ready_use above)
 	elif whole:
 		_turn_used("whole", a)
 	elif free != "":
@@ -5819,7 +5845,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	if ritual:
 		# A ritual is a casting too: not while raging or in a beast's shape, and its material's needed (Find
 		# Familiar's incense), nor while Stunned or down, nor on someone else's turn.
-		if _blocked("cast") or _no_casting(str(sp.name), sp, again) or not await _worth_ok(sp):
+		if _blocked("cast", 0, {"ritual": true}) or _no_casting(str(sp.name), sp, again) or not await _worth_ok(sp):
 			return
 		i = _spell_again(i, sp)
 		if i < 0:
@@ -5871,6 +5897,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		return
 	if _no_casting(str(sp.name), sp, again, quick):
 		return
+	# Readied (the Ready action): cast off your turn, with your reaction.
+	var rd: bool = not quick and _cast_kind(sp) == "cast" and _table() != null and not _table().lock_off and _table().readied()
 	# A bead still held, or one that waits to be rolled: it goes off as this casting ends the last one's
 	# concentration (both years), so it's rolled first, at its own slot and turns (the review of 2026-12-23:
 	# the second casting took its place). Closed: nothing cast.
@@ -6032,6 +6060,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 					_toast(sp.name, why + " It isn't cast.", "")
 					return
 				break
+	if rd and _ready_gone(str(sp.name)):
+		return
 	var cast_info: Dictionary = load("res://core/fight.gd").spell_info(ch.spells[i], {}, quick)  # before the cast spends its use (core/fight.gd)
 	var got := Play.cast(ch, i, at_level, many, pact)
 	var spent: Dictionary = Play.last_spent.duplicate()  # given back if the DM takes the heal back
@@ -6065,6 +6095,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			netc.turn_use("bonus", "Bonus: " + did_as)
 		elif ct.contains("reaction"):
 			netc.turn_use("reaction")
+		elif rd:
+			netc.ready_use()
+			sp = sp.merged({"readied": true})  # its attack roll: at your target, as on your turn (_target_fx)
 		else:
 			netc.turn_use("action", str(sp.name))
 			if not netc.turn.is_empty():
@@ -6343,6 +6376,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			if not sec.get("now", false):
 				lines.append([second_words(sec, _second_dice(sp, sec), sp.get("concentration") == true), t.text2])
 	var held := _concentrate_on(sp, maxi(got, int(U.num(sp.get("level")))))
+	if rd and not sp.get("concentration"):
+		lines.append_array(_ready_held())
 	if held != "":
 		lines.append([held, t.success])
 	elif sp.get("concentration"):  # a slot high enough to free it (Bestow Curse at 5; Duet, 2026-12-23)
@@ -6661,7 +6696,9 @@ func _cast_undo(sp: Dictionary, spent: Dictionary, ct: String, why := "the to-hi
 	var back := Play.unspend(ch, spent)
 	var net = _table()
 	var tu: Dictionary = net.my_turn() if net != null and net.role != "" else {}
-	if not tu.is_empty() and not ct.contains("minute") and not ct.contains("hour") and not ct.contains("reaction"):
+	if sp.get("readied", false) and net != null:
+		net.ready_back()
+	elif not tu.is_empty() and not ct.contains("minute") and not ct.contains("hour") and not ct.contains("reaction"):
 		var what := ("Quickened " if spent.get("quick") is Dictionary else "") + str(sp.name)  # (as _cast put it in the turn)
 		var did: Array = tu.get("did", [])
 		if ct.contains("bonus"):
@@ -7331,7 +7368,7 @@ func _top_slot() -> int:
 # (last night's downside: a Fireball to open a fight went to one target).
 func _area_wanted() -> bool:
 	var net = _table()
-	return net != null and net.role != "" and not net.is_dm() and (net.is_my_turn() or not net.in_fight())
+	return net != null and net.role != "" and not net.is_dm() and (net.is_my_turn() or not net.in_fight() or net.readied())
 
 # An area spell is placed on the table's map, so the map comes up first (last night's downside: a
 # sheet slid out over the map, or the Spells tab in the area, fell back to one target). Only the

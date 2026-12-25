@@ -42,7 +42,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 | Dodge: DEX saves; lost when Incapacitated or at speed 0 | p. 93 | glossary | `core/save_edge.gd`, `core/table_net.gd save_more` | unit, checks_combat | right |
 | Dodge, for a monster | p. 93 | glossary | No button on its card | | **missing** |
 | Help | p. 93 | glossary | `core/fight.gd help_add` | help | right |
-| Ready: a trigger, then the reaction; a held spell needs concentration | p. 93 | glossary | The mark only; the turn lock stops the attack or spell off your turn | | **partly** |
+| Ready: a trigger, then the reaction; a held spell needs concentration | p. 93 | glossary | `core/table_net.gd readied`: off your turn one attack or one spell with the reaction (`ui/sheet.gd rail_attack`, `_cast`); the slot is spent, and the spell held ended, as it's let go; not a readied move | spellcasting | **partly** |
 | Hide, unseen attackers and targets | p. 94 | p. 14 | Invisible and Blinded count; hidden and darkness don't | unit | **partly** |
 
 ## Attacks
@@ -88,7 +88,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 ## What's left, the ones a table meets most often first
 
 1. **Moving through others**, both ways, and difficult terrain (another creature's space is some). Pictures first.
-2. **Ready**: rolling the readied attack or spell off your turn, and concentration on a held spell.
+2. **Ready**: a readied move, and a readied spell's slot and concentration from the moment you ready it (now: as it's let go).
 3. **Hidden and darkness** in attacks; Hide itself is [section 8](08-checks-exploring-resting.md)'s.
 4. **Knocking a creature out** instead of killing it. The DM's "Stays up at 1" is the nearest.
 5. A Dodge button for monsters.
