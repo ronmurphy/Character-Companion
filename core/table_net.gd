@@ -1125,6 +1125,10 @@ func _clock_tick() -> void:
 	if back.size():
 		_conc_again()
 		say("time_back", "%s: on again. The DM took the time back." % " and ".join(back), 7.0)
+	for r in over.filter(func(x): return str(x.what) == "stable"):
+		say("time_awake", "You come to with 1 hit point, after %s." % Clock.long(int(r.s)), 12.0)
+		log_put({"k": "fight", "text": "%s comes to with 1 hit point, stable for %s." % [char_name(ch), Clock.long(int(r.s))], "at": Time.get_unix_time_from_system()})
+	over = over.filter(func(x): return str(x.what) != "stable")
 	if over.size():
 		var one: bool = over.size() == 1
 		say("time_up", "Time's up: %s ended%s." % [" and ".join(over.map(func(r): return str(r.name))), (" after " + Clock.long(int(over[0].s))) if one else ""], 12.0)
@@ -2589,6 +2593,8 @@ func _hit_in(h: Dictionary) -> void:
 				h["save_insp"] = int(r.insp)
 			if r.get("plus") is Array:
 				h["save_plus"] = r.plus
+		elif r.get("fail", false) == true:
+			h["save_give"] = true
 	take_hit(h)
 
 # The saves that wait for this player's turn to start (_hit_in at_turn), one after the other.
@@ -2700,7 +2706,7 @@ func take_hit(h: Dictionary) -> void:
 		var cov := save_cover(h)
 		var might: int = load("res://core/class_play.gd").might(ch, "save", sab)  # 2024's Indomitable Might
 		var made := maxi(might, d + b - mn + b4 + bi + more_n + cov) >= int(h.dc)
-		var auto := str(fx.fail)  # Unconscious, Paralyzed, Petrified, Stunned: STR and DEX saves fail
+		var auto := "By choice" if h.get("save_give", false) == true else str(fx.fail)  # Unconscious, Paralyzed, Petrified, Stunned: STR and DEX saves fail
 		if auto != "":
 			made = false
 			h["_d"] = 0  # no roll for the log

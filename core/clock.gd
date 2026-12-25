@@ -129,6 +129,8 @@ static func running(ch: Dictionary, fighting := false) -> Array:
 	if not sh.is_empty() and Play.druid_level(ch) >= 2:
 		# Both years: "for a number of hours equal to half your druid level (rounded down)".
 		out.append({"k": "shape:%s" % str(sh.get("key", "")), "name": "Wild Shape: " + str(sh.get("name", "")), "s": Play.druid_level(ch) / 2 * 3600, "what": "shape"})
+	if int(U.num(st.get("stableH", 0))) > 0 and Play.death_state(ch) == "stable":
+		out.append({"k": "stable", "name": "Stable at 0 HP", "s": int(st.stableH) * 3600, "what": "stable"})
 	return out
 
 static func _clk(ch: Dictionary, c: Dictionary) -> Dictionary:

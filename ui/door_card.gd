@@ -145,7 +145,7 @@ static func why_not(mv, w: Dictionary, c: Dictionary) -> String:
 	if not net.is_my_turn():
 		return "On your turn."
 	var tu: Dictionary = net.my_turn()
-	match str(c.get("cost", "free")):
+	match cost_now(net, c):
 		"action":
 			if tu.get("action", false) == true or int(tu.get("attacks", 0)) > 0:
 				return "Your action is used this turn."
@@ -153,6 +153,14 @@ static func why_not(mv, w: Dictionary, c: Dictionary) -> String:
 			if tu.get("bonus", false) == true:
 				return "Your bonus action is used this turn."
 	return ""
+
+# A door opened or shut is the turn's one free object (both years; the turn's "obj", as ui/turn_ui.gd _gear_used
+# counts it): a second object that turn takes the action.
+static func cost_now(net, c: Dictionary) -> String:
+	var cost := str(c.get("cost", "free"))
+	if cost == "free" and not c.is_empty() and net != null and _fighting(net) and net.is_my_turn() and str(net.my_turn().get("obj", "")) != "":
+		return "action"
+	return cost
 
 # This device's player is in the fight on now (not outside it, or in another room's waiting one).
 static func _fighting(net) -> bool:
@@ -193,9 +201,11 @@ static func open(mv, k: int, said := {}) -> void:
 	var fight: bool = net != null and _fighting(net)  # its cost (bonus action) only for one in the fight
 	for c in acts:
 		var why := why_not(mv, w, c)
+		var second: bool = cost_now(net, c) != str(c.get("cost", "free"))
+		c = c.merged({"cost": cost_now(net, c)}, true)
 		var sub := Checks.skill_name(str(c.get("skill", ""))) if c.get("roll", false) == true else ""
 		if fight and Checks.cost_said(c) != "":
-			sub = (sub + " · " if sub != "" else "") + Checks.cost_said(c)
+			sub = (sub + " · " if sub != "" else "") + Checks.cost_said(c) + (" (a second object)" if second else "")
 		if why != "" and why != stop:
 			sub = why
 		v.add_child(_row(mv, c, sub, why == "", func(): act(mv, w.a, w.b, c)))
@@ -273,6 +283,8 @@ static func act(mv, a, b, c: Dictionary) -> void:
 	var fight: bool = net != null and net.is_my_turn() and Checks.cost_said(c) != ""
 	if fight:
 		net.turn_use("action" if str(c.cost) == "action" else "bonus", str(c.name))
+	elif net != null and _fighting(net) and net.is_my_turn():
+		net.my_turn()["obj"] = "a door"
 	if does != "":
 		walls = Walls.of(mv.current())  # found again: the host's may have come in meanwhile
 		k = Checks.find_door(walls, a, b)

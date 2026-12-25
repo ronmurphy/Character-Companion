@@ -129,6 +129,15 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	var row := K.HB(12, [roll, own])
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
+	# 2024: "you can choose to fail the save without rolling" (SRD 5.2). 2014 doesn't say so.
+	if not ch.is_empty() and load("res://core/edition.gd").of(ch) == "2024":
+		var give := K.L("Fail it by choice", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_CENTER)
+		give.name = "SaveGive"
+		give.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(give, func():
+			if not _rolling:
+				_finish({"fail": true}))
+		v.add_child(give)
 	var card := K.P({"fill": Color(t.sheet.fill, 0.98), "radius": 18, "border": t.accent, "bw": 2.0, "shadow": true}, v, [20, 16, 20, 16])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	_lift = MarginContainer.new()

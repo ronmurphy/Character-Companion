@@ -6,7 +6,7 @@ extends "res://tests/mastery_check.gd"
 const Play := preload("res://core/play.gd")
 const Grapple := preload("res://core/grapple.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 72
+const ALL_OF_THEM := 88
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -21,6 +21,10 @@ func _run() -> void:
 	await _charm(net)
 	await _fear(net)
 	await _two(net)
+	await _stable(net)
+	await _give(net)
+	await _action_names(net)
+	await _door(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -450,3 +454,94 @@ func _two(net) -> void:
 	net.role = "guest"
 	Play.set_condition(me, "Frightened", false)
 	net.fight = {}
+
+# ---------- Stable for 1d4 hours, a save failed by choice, 2024's actions, a door as the free object ----------
+
+func _stable(net) -> void:
+	for y in ["2014", "2024"]:
+		var me := hero("Fighter", 5, [], y)
+		table_of(net, me)
+		net.fight = {}
+		net.held = []
+		net.role = "host"
+		net.dm = "dmdev"
+		net._clock_apply("dmdev", {"op": "new"})
+		net._clock_apply("dmdev", {"op": "add", "s": 60})
+		var mx: int = Rules.compute(me).hitPoints.max
+		Play._state(me)["damage"] = mx
+		Play.back_down(me)
+		Play.set_death_saves(me, 3, 0)
+		var h: int = me.state.get("stableH", 0)
+		net._clock_apply("dmdev", {"op": "add", "s": h * 3600 - 60})
+		var hp := func() -> int: return int(Rules.compute(me).hitPoints.current)
+		ok("%s: stable, not yet 1d4 hours: still at 0" % y, h >= 1 and h <= 4 and hp.call() == 0 and Play.death_state(me) == "stable", [h, hp.call()])
+		net._clock_apply("dmdev", {"op": "add", "s": 60})
+		ok("…1d4 hours by the game's clock: 1 hit point, awake, said", hp.call() == 1 and not Play.has_condition(me, "Unconscious") and str(net.alert.get("text", "")).contains("You come to with 1 hit point"), [hp.call(), net.alert])
+		net._clock_apply("dmdev", {"op": "undo"})
+		ok("…the DM takes that time back: stable at 0 again", hp.call() == 0 and Play.death_state(me) == "stable" and Play.has_condition(me, "Unconscious"), [hp.call(), net.alert])
+	net.role = "guest"
+
+func _give(net) -> void:
+	for y in ["2014", "2024"]:
+		var me := hero("Fighter", 5, [], y)
+		table_of(net, me)
+		net.fight = {}
+		net._hit_in({"id": "s" + y, "from": "A friend's spell", "attack": "Calm", "dmg": 0, "save_ab": "cha", "dc": 1, "save_only": true, "cond_fail": "Charmed", "ask": true})
+		await _frames()
+		var b := root.find_children("SaveGive", "", true, false)
+		if y == "2014":
+			ok("2014's save card: no such choice", b.is_empty() and not net._save_pads.is_empty())
+			for p in net._save_pads.values():
+				p._finish({"n": 20})
+			await _frames()
+			continue
+		ok("2024's: \"Fail it by choice\"", b.size() == 1)
+		tap(b[0])
+		await _frames()
+		ok("…failed without a roll, against DC 1", Play.has_condition(me, "Charmed") and net._save_pads.is_empty(), [Play.conditions(me), net.combat_log])
+	net.fight = {}
+
+func _action_names(net) -> void:
+	for y in ["2014", "2024"]:
+		var st: Array = await _strip(net, hero("Fighter", 5, [], y))
+		st[1]._action_list()
+		await _frames()
+		var there := [_label("Influence") != null, _label("Study") != null, _label_with("Utilize") != null]
+		ok("%s's Action list: %s Influence, Study, Utilize" % [y, "no" if y == "2014" else "has"], there == ([false, false, false] if y == "2014" else [true, true, true]), there)
+		if y == "2024":
+			tap(_up(_label("Study")))
+			await _frames()
+			ok("…Study takes the action", net.turn.action == true and (net.turn.did as Array).has("Study"), net.turn)
+		st[0].queue_free()
+		st[1].queue_free()
+		await _frames()
+
+func _door(net) -> void:
+	var DoorCard = load("res://ui/door_card.gd")
+	var me := hero("Fighter", 5, [], "2014")
+	var st: Array = await _strip(net, me)
+	me.maps[0].map = out.path_join("m.png")
+	net.shared_file = "m.png"
+	me.maps[0]["walls"] = [{"k": "door", "a": [5, 5], "b": [5, 6]}]
+	var mv = load("res://ui/map_view.gd").new().setup(me, Themes.get_theme("obsidian"))
+	root.add_child(mv)
+	await _frames()
+	var c: Dictionary = load("res://core/checks.gd").of("open")
+	ok("a door is the turn's one free object", DoorCard.cost_now(net, c) == "free")
+	DoorCard.open(mv, 0)
+	await _frames()
+	tap(root.find_children("Door_open", "", true, false)[0])
+	await _frames()
+	ok("…opened: no action used", me.maps[0].walls[0].get("open") == true and net.turn.action != true and DoorCard.cost_now(net, c) == "action", [me.maps[0].walls, net.turn])
+	DoorCard.open(mv, 0)
+	await _frames()
+	var row := root.find_children("Door_shut", "", true, false)
+	ok("…the second one that turn says it takes the action", _label_with("action (a second object)") != null, _labels(root).map(func(x): return x.text).slice(-6))
+	tap(row[0])
+	await _frames()
+	ok("…and does", me.maps[0].walls[0].get("open") != true and net.turn.action == true, [me.maps[0].walls, net.turn])
+	mv.queue_free()
+	st[0].queue_free()
+	st[1].queue_free()
+	net.fight = {}
+	await _frames()

@@ -2358,7 +2358,7 @@ func _action_list() -> void:
 	flow.add_child(_dim("Attack ›", _attack_from_strip, "attack", true))
 	flow.add_child(_dim("Cast a spell ›", _spell_list.bind("action"), "cast", true))
 	_grapple_chips(flow)
-	for a in ["Dash", "Disengage", "Dodge", "Help", "Hide", "Ready", "Search"]:
+	for a in ["Dash", "Disengage", "Dodge", "Help", "Hide", "Ready", "Search"] + (["Influence", "Study"] if Bonus.rules(ch) == "2024" else []):
 		if a == "Help" and net.in_fight() and not net.my_entry().is_empty():
 			flow.add_child(_dim("Help ›", _help_list, "action"))  # an ally's advantage
 			continue
@@ -2392,7 +2392,7 @@ func _action_list() -> void:
 		var sc := _dim("Divine Sense · %d ›" % Channel.left_of(ch, Oath.SENSE), channel.bind(Oath.SENSE), "action")
 		sc.name = "SenseChip"
 		flow.add_child(sc)
-	flow.add_child(_chip("Use an object ›", _gear_list, false, 14))  # the pack's gear (core/gear_use.gd)
+	flow.add_child(_chip("Utilize: use an object ›" if Bonus.rules(ch) == "2024" else "Use an object ›", _gear_list, false, 14))  # the pack's gear (core/gear_use.gd)
 	# Find Steed's steed (core/steed.gd): its card, to ride it or send it in.
 	if not load("res://core/steed.gd").of(ch).is_empty() and _sheet() != null:
 		flow.add_child(_chip("Your steed ›", func():

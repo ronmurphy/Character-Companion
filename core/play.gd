@@ -348,6 +348,8 @@ static func death_saves(ch: Dictionary) -> Dictionary:
 	return {"success": clampi(int(U.num(ds.get("success"))), 0, 3), "fail": clampi(int(U.num(ds.get("fail"))), 0, 3)}
 
 static func set_death_saves(ch: Dictionary, success: int, fail: int) -> void:
+	if success >= 3 and int(death_saves(ch).success) < 3:
+		_state(ch)["stableH"] = randi_range(1, 4)  # both years: not healed, 1 hit point after 1d4 hours (core/clock.gd)
 	_state(ch)["deathSaves"] = {"success": clampi(success, 0, 3), "fail": clampi(fail, 0, 3)}
 
 # Healing does nothing for the dead (both editions: "A creature that has died can't regain hit
@@ -2534,6 +2536,9 @@ static func time_up(ch: Dictionary, due: Array) -> Dictionary:
 				st["effects"] = U.ag(st, "effects").filter(func(x): return str(x) != str(r.key))
 				if str(r.key) == "Rage":
 					_rage_over(ch, undo, false)
+			"stable":
+				undo["stable"] = int(U.num(st.get("damage")))
+				heal(ch, 1)
 			"shape":
 				undo["shape"] = shape(ch).duplicate()
 				undo["shapeTemp"] = leave_shape(ch)
@@ -2551,6 +2556,10 @@ static func time_up_back(ch: Dictionary, undo: Dictionary) -> void:
 		if not (st.get("later") is Dictionary):
 			st["later"] = {}
 		st.later.merge(undo.later)
+	if undo.has("stable") and int(U.num(st.get("damage"))) == int(undo.stable) - 1:  # (not healed or hurt since)
+		st["damage"] = int(undo.stable)
+		st["deathSaves"] = {"success": 3, "fail": 0}
+		back_down(ch)
 	if undo.get("shape") is Dictionary and shape(ch).is_empty():
 		st["shape"] = (undo.shape as Dictionary).duplicate()
 		st["tempHp"] = int(U.num(st.get("tempHp"))) + int(undo.get("shapeTemp", 0))
