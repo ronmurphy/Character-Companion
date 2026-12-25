@@ -203,6 +203,8 @@ static func words(e: Dictionary, t: Dictionary, dm := false, hurt := false) -> A
 				title = "%s: damage on their sheet" % str(e.get("to", "?"))  # the HP pad (core/table_net.gd hurt_said)
 			var n := int(e.get("taken", e.get("dmg", 0)))
 			sub = ("%d %s" % [n, str(e.get("type", ""))]).strip_edges()
+			if e.get("dies", false) == true and not e.get("undone", false):
+				sub = "it dies"  # Power Word Kill, Divine Word (ui/hit_card.gd _by_hp)
 			if e.get("save_only", false):
 				# The DM's call for a save with nothing to take: made it or failed, and the roll.
 				sub = ("made the save" if e.get("saved", false) else "failed the save") if e.has("taken") else ("%s save, DC %d" % [str(e.get("save_ab", "")).to_upper(), int(e.get("dc", 0))] if dm or not e.get("hide_dc", false) else "%s save" % str(e.get("save_ab", "")).to_upper())

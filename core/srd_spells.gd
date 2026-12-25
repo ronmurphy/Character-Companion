@@ -302,7 +302,10 @@ static func rider_of(ch: Dictionary, name: String) -> Dictionary:
 		return {}
 	# A 2024 ranger 20's Foe Slayer: "The damage die of your Hunter's Mark is a d10 rather than a d6" (SRD 5.2).
 	var slayer: bool = name.replace("’", "'") == "Hunter's Mark" and Edition.of(ch) == "2024" and load("res://core/effects.gd").class_level(ch, "Ranger") >= 20
-	return {"dice": str(r.dice).replace("d6", "d10") if slayer else str(r.dice), "type": r.get("type"), "name": name}
+	var dice := str(r.dice).replace("d6", "d10") if slayer else str(r.dice)
+	if name == "Conjure Minor Elementals":  # 2024: "increases by 1d8 for each spell slot level above 4"
+		dice = "%dd8" % (2 + maxi(0, int(_st(ch).get("concLevel", 0)) - 4))
+	return {"dice": dice, "type": r.get("type"), "name": name}
 
 static func data() -> Dictionary:
 	if _data.is_empty():
@@ -336,7 +339,11 @@ static func damage_when(ch: Dictionary, name: String) -> String:
 # #5): SRD 5.1 "your action" / "a bonus action", SRD 5.2 "a Magic action" / "a Bonus Action", the same
 # in both years. Not here: Wall of Fire, Insect Plague and 2024 Moonbeam, whose damage a creature sets
 # off (its move, its turn's end), nothing of yours.
-const AGAIN_COST := {"Call Lightning": "action", "Heat Metal": "bonus", "Vampiric Touch": "action", "Flame Blade": "action", "Sunbeam": "action"}
+const AGAIN_COST := {"Call Lightning": "action", "Heat Metal": "bonus", "Vampiric Touch": "action", "Flame Blade": "action", "Sunbeam": "action", "Conjure Fey": "bonus"}
+
+# Their area isn't one shape to place (ten cubes, a wall's line or ring): the caster ticks who's in it as it's cast
+# (ui/sheet.gd _cast), when it hurts then. SRD 5.1 and 5.2.
+const TICKED := ["Fire Storm", "Blade Barrier", "Wall of Fire", "Wall of Ice", "Wall of Thorns", "Tsunami"]
 
 # "action", "bonus" or "" (nothing, or not a spell whose damage comes again).
 static func again_cost(ch: Dictionary, name: String) -> String:
@@ -509,6 +516,8 @@ static func not_undead(sp: Dictionary) -> bool:
 static func days_of(ch: Dictionary, name: String) -> int:
 	var d := ""
 	for sp in ch.get("spells", []) if ch.get("spells") is Array else []:
+		if name == "Geas" and sp is Dictionary and str(sp.get("name", "")) == name and int(U.num(sp.get("castAt"))) >= 7:
+			return -1 if int(sp.castAt) >= 9 else 365  # both years: a year with a slot of level 7 or 8, 9 until it's ended
 		if sp is Dictionary and str(sp.get("name", "")) == name and sp.get("duration") != null:
 			d = str(sp.duration).to_lower()
 			break
@@ -614,7 +623,12 @@ static func refill(ch: Dictionary) -> int:
 # Its damage too when it was wrong and only the numbers changed: only the old ones, so what a player or
 # the wizard put there stays (the review of 2026-12-23).
 # (By its dice, or its type: 2024 Wall of Thorns pierces as it appears.)
-const WAS := {"Prismatic Spray": ["dice", "1d8"], "Wall of Thorns": ["type", "slashing"]}
+const WAS := {"Prismatic Spray": ["dice", "1d8"], "Wall of Thorns": ["type", "slashing"], "Heroes' Feast": ["dice", "2d10"]}
+# The casting times (2024) and saves that were wrong, right in the app's data since 2026-12-25: a character made in
+# the app has the old ones. An import's, or another time put there since, stays.
+const WAS_TIME := {"1 minute": ["Clairvoyance", "Contingency", "Control Weather", "Fabricate", "Hallucinatory Terrain", "Heroes' Feast", "Legend Lore", "Mirage Arcane",
+		"Planar Ally", "Private Sanctum", "Scrying"], "1 hour": ["Awaken", "Hallow", "Plant Growth", "Simulacrum"]}
+const WAS_SAVE := {"Heroes' Feast": ["5.1", "wis"], "Gaseous Form": ["", "con"]}
 
 static func follow(ch: Dictionary) -> bool:
 	var rules := Edition.of(ch)
@@ -628,8 +642,16 @@ static func follow(ch: Dictionary) -> bool:
 			return true
 		if e.is_empty():
 			continue
+		var n := str(e.get("name", ""))
+		if str(U.dg(ch, "meta").get("source", "")) == "made":
+			if str(sp.srd) == "5.2" and n in WAS_TIME.get(str(sp.get("castingTime", "")), []):
+				sp["castingTime"] = e.castingTime
+				old = true
+			if WAS_SAVE.has(n) and str(WAS_SAVE[n][0]) in ["", str(sp.srd)] and str(U.orv(sp.get("save"), "")) == str(WAS_SAVE[n][1]):
+				sp["save"] = null
+				old = true
 		if WAS.has(str(sp.get("name", ""))) and str(sp.srd) == "5.2" and str(U.orv(U.dg(sp, "damage").get(str(WAS[str(sp.name)][0])), "")).to_lower() == str(WAS[str(sp.name)][1]):
-			sp["damage"] = e.damage
+			sp["damage"] = e.get("damage")
 			sp.erase("damageWhen")
 			old = true
 		if not str(sp.get("description", "")).ends_with(str(e.description)) or ["damage", "healing"].any(func(k): return sp.get(k) == null and e.get(k) != null):

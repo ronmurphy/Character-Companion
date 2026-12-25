@@ -45,25 +45,61 @@
 			{
 				"do": "buff",
 				"who": 0,
-				"2014": {"text": "Your club or quarterstaff attacks with your spellcasting ability when that's better, deals a d8, and is magical."},
-				"2024": {"text": "Your club or quarterstaff attacks with your spellcasting ability when that's better, with a bigger damage die, and may deal force damage."}
+				"2014": {
+					"text": "Your club or quarterstaff attacks with your spellcasting ability when that's better, deals a d8, and is magical."
+				},
+				"2024": {
+					"text": "Your club or quarterstaff attacks with your spellcasting ability when that's better, with a bigger damage die, and may deal force damage."
+				}
 			}
 		],
 		"Produce Flame": [
 			{
 				"do": "buff",
 				"who": 0,
-				"2014": {"breaks": ["hurl"], "text": "A flame in your hand: bright light for 10 ft, dim for 10 more. Hurl it from Attacks (your action, 30 ft): that ends it."},
-				"2024": {"text": "A flame in your hand: bright light for 20 ft, dim for 20 more. Your action hurls fire from it, from Attacks (60 ft), as often as you like."}
+				"2014": {
+					"breaks": [
+						"hurl"
+					],
+					"text": "A flame in your hand: bright light for 10 ft, dim for 10 more. Hurl it from Attacks (your action, 30 ft): that ends it."
+				},
+				"2024": {
+					"text": "A flame in your hand: bright light for 20 ft, dim for 20 more. Your action hurls fire from it, from Attacks (60 ft), as often as you like."
+				}
 			}
 		],
 		"Guidance": [
 			{
 				"do": "buff",
 				"who": 1,
-				"2014": {"d4": ["check", "init"], "text": "Once: +1d4 on an ability check. The app asks on the roll, and using it ends the spell."},
+				"2014": {
+					"d4": [
+						"check",
+						"init"
+					],
+					"text": "Once: +1d4 on an ability check. The app asks on the roll, and using it ends the spell."
+				},
 				"2024": {
-					"of": ["Acrobatics", "Animal Handling", "Arcana", "Athletics", "Deception", "History", "Insight", "Intimidation", "Investigation", "Medicine", "Nature", "Perception", "Performance", "Persuasion", "Religion", "Sleight of Hand", "Stealth", "Survival"],
+					"of": [
+						"Acrobatics",
+						"Animal Handling",
+						"Arcana",
+						"Athletics",
+						"Deception",
+						"History",
+						"Insight",
+						"Intimidation",
+						"Investigation",
+						"Medicine",
+						"Nature",
+						"Perception",
+						"Performance",
+						"Persuasion",
+						"Religion",
+						"Sleight of Hand",
+						"Stealth",
+						"Survival"
+					],
 					"ask": "which skill?",
 					"hint": "Every check with that skill gets 1d4 while the spell lasts.",
 					"text": "+1d4 on checks with the chosen skill: %s."
@@ -74,9 +110,26 @@
 			{
 				"do": "buff",
 				"who": 1,
-				"2014": {"d4": ["save"], "text": "Once: +1d4 on a saving throw. The app asks on the roll, and using it ends the spell."},
+				"2014": {
+					"d4": [
+						"save"
+					],
+					"text": "Once: +1d4 on a saving throw. The app asks on the roll, and using it ends the spell."
+				},
 				"2024": {
-					"of": ["Acid", "Bludgeoning", "Cold", "Fire", "Lightning", "Necrotic", "Piercing", "Poison", "Radiant", "Slashing", "Thunder"],
+					"of": [
+						"Acid",
+						"Bludgeoning",
+						"Cold",
+						"Fire",
+						"Lightning",
+						"Necrotic",
+						"Piercing",
+						"Poison",
+						"Radiant",
+						"Slashing",
+						"Thunder"
+					],
 					"ask": "which type?",
 					"hint": "Damage of that type is 1d4 less, once a turn, while the spell lasts.",
 					"text": "1d4 less damage of the chosen type, once a turn: %s."
@@ -91,7 +144,16 @@
 				"ask": "which wonder?",
 				"hint": "Booming Voice gives your Intimidation checks advantage for a minute. The others are for the table to picture.",
 				"choose": {
-					"Booming Voice": {"mods": [["advantage", "intimidation", null]], "text": "Booming Voice: advantage on your Intimidation checks."},
+					"Booming Voice": {
+						"mods": [
+							[
+								"advantage",
+								"intimidation",
+								null
+							]
+						],
+						"text": "Booming Voice: advantage on your Intimidation checks."
+					},
 					"Another one": null
 				}
 			}
@@ -485,7 +547,20 @@
 			{
 				"do": "buff",
 				"who": 1,
-				"text": "Difficult terrain doesn't slow you, and magic can't paralyze or restrain you or slow you down."
+				"2014": {
+					"text": "Difficult terrain doesn't slow you, and magic can't paralyze or restrain you or slow you down. 5 ft of movement frees you from a grapple or manacles, and being underwater doesn't hinder your movement or attacks."
+				},
+				"2024": {
+					"up": 1,
+					"mods": [
+						[
+							"set",
+							"innate-speed-swimming",
+							"walk"
+						]
+					],
+					"text": "Difficult Terrain doesn't slow you, magic can't paralyze or restrain you or slow you down, and you have a Swim Speed equal to your Speed. 5 ft of movement frees you from a grapple or manacles."
+				}
 			}
 		],
 		"Protection from Evil and Good": [
@@ -584,7 +659,10 @@
 				"stays": [
 					"Prone"
 				],
-				"note": "Each creature on the ground there, now and at the end of each of the caster's turns. One that's concentrating also saves (CON) or loses it. A building that falls: Damage on the concentration line."
+				"note": "Each creature on the ground there, now and at the end of each of the caster's turns. One that's concentrating also saves (CON) or loses it. A building that falls: Damage on the concentration line.",
+				"2024": {
+					"note": "Each creature on the ground there, now and at the end of each of the caster's turns. On a failure it loses its concentration too. A building that falls: Damage on the concentration line."
+				}
 			}
 		],
 		"Phantasmal Force": [
@@ -1102,7 +1180,10 @@
 			{
 				"do": "save_cond",
 				"fail": "confused: roll a d10 on its turns",
-				"note": "No reactions. d10 as its turn starts: 1 moves at random, 2–6 does nothing, 7–8 attacks someone near at random, 9–10 acts. It repeats the save at the end of each of its turns."
+				"note": "No reactions. d10 as its turn starts: 1 moves at random, 2–6 does nothing, 7–8 attacks someone near at random, 9–10 acts. It repeats the save at the end of each of its turns.",
+				"2024": {
+					"note": "No Bonus Actions or reactions. d10 as its turn starts: 1 moves at random, 2–6 does nothing, 7–8 attacks someone near at random, 9–10 acts. It repeats the save at the end of each of its turns."
+				}
 			}
 		],
 		"Faerie Fire": [
@@ -1231,6 +1312,12 @@
 						"Charmed"
 					],
 					"note": "It dances in place: all its movement, disadvantage on DEX saves and attacks, and attacks on it have advantage. An action repeats the save. If it saved: it dances until the end of its next turn."
+				},
+				"2014": {
+					"no_save": true,
+					"one": true,
+					"fail": "it dances in place",
+					"note": "All its movement, disadvantage on DEX saves and attacks, and attacks on it have advantage. It can use its action for a WIS save to end it."
 				}
 			}
 		],
@@ -1427,6 +1514,358 @@
 					"one": true,
 					"turns": 1,
 					"note": "Huge or smaller. Moved up to 30 ft, and restrained until the end of the caster's next turn: Again on their concentration line keeps it."
+				}
+			}
+		],
+		"True Seeing": [
+			{
+				"do": "buff",
+				"who": 1,
+				"mods": [
+					[
+						"sense",
+						"truesight",
+						120
+					]
+				],
+				"text": "Truesight 120 ft."
+			}
+		],
+		"Foresight": [
+			{
+				"do": "buff",
+				"who": 1,
+				"adv": [
+					[
+						"attack",
+						""
+					],
+					[
+						"check",
+						""
+					],
+					[
+						"save",
+						""
+					]
+				],
+				"against": true,
+				"text": "Advantage on your attack rolls, ability checks and saving throws, and attacks against you have disadvantage.",
+				"2014": {
+					"text": "Advantage on your attack rolls, ability checks and saving throws, attacks against you have disadvantage, and you can't be surprised."
+				}
+			}
+		],
+		"Mind Blank": [
+			{
+				"do": "buff",
+				"who": 1,
+				"mods": [
+					[
+						"immunity",
+						"psychic",
+						null
+					],
+					[
+						"immunity",
+						"charmed",
+						null
+					]
+				],
+				"text": "Immune to psychic damage and to being charmed, and nothing reads your mind or your feelings."
+			}
+		],
+		"Holy Aura": [
+			{
+				"do": "buff",
+				"who": 99,
+				"reach": 30,
+				"adv": [
+					[
+						"save",
+						""
+					]
+				],
+				"against": true,
+				"text": "Advantage on all saving throws, and attacks against you have disadvantage. A fiend or an undead that hits you in melee makes a CON save or is Blinded until the spell ends.",
+				"2024": {
+					"text": "In the caster's 30-ft aura: advantage on all saving throws, and attacks against you have disadvantage. A Fiend or an Undead that hits you in melee makes a CON save or is Blinded until the end of its next turn."
+				}
+			}
+		],
+		"Heroes' Feast": [
+			{
+				"do": "buff",
+				"hours": 24,
+				"hp_dice": "2d10",
+				"2014": {
+					"who": 13,
+					"reach": 30,
+					"mods": [
+						[
+							"bonus",
+							"hit-points",
+							0
+						],
+						[
+							"immunity",
+							"poison",
+							null
+						],
+						[
+							"immunity",
+							"poisoned",
+							null
+						],
+						[
+							"immunity",
+							"frightened",
+							null
+						]
+					],
+					"adv": [
+						[
+							"save",
+							"wis"
+						]
+					],
+					"text": "The feast, an hour to eat: your hit point maximum and current hit points are %d higher, you're immune to poison and to being frightened, and you have advantage on Wisdom saves."
+				},
+				"2024": {
+					"who": 12,
+					"reach": 30,
+					"mods": [
+						[
+							"bonus",
+							"hit-points",
+							0
+						],
+						[
+							"resistance",
+							"poison",
+							null
+						],
+						[
+							"immunity",
+							"poisoned",
+							null
+						],
+						[
+							"immunity",
+							"frightened",
+							null
+						]
+					],
+					"text": "The feast, an hour to eat: your Hit Point maximum and current Hit Points are %d higher, you resist Poison damage, and you can't be Frightened or Poisoned."
+				}
+			}
+		],
+		"Glibness": [
+			{
+				"do": "buff",
+				"who": 0,
+				"least": [
+					"cha",
+					15
+				],
+				"text": "A Charisma check's d20 counts as a 15 when it's lower, and magic takes every word of yours for the truth."
+			}
+		],
+		"Harm": [
+			{
+				"do": "save_cond",
+				"fail": "its hit point maximum drops by as much",
+				"2014": {
+					"note": "Never under 1 hit point. Its maximum is that much lower for an hour, or until a disease on it is ended."
+				},
+				"2024": {
+					"note": "Its maximum, never under 1, is lower by the damage it took."
+				}
+			}
+		],
+		"Disintegrate": [
+			{
+				"do": "save_cond",
+				"fail": "dust if that leaves it at 0 hit points",
+				"note": "At 0 hit points it's dust, with what it wears and carries that isn't magic: only True Resurrection or Wish brings it back."
+			}
+		],
+		"Feeblemind": [
+			{
+				"do": "save_cond",
+				"2014": {
+					"fail": "its mind is broken",
+					"note": "The damage comes either way. INT and CHA 1: no spells, magic items or language. It saves again (INT) every 30 days; Greater Restoration, Heal or Wish ends it."
+				}
+			}
+		],
+		"Befuddlement": [
+			{
+				"do": "save_cond",
+				"2024": {
+					"fail": "no spells and no Magic action",
+					"note": "It saves again (INT) every 30 days; Greater Restoration, Heal or Wish ends it."
+				}
+			}
+		],
+		"Conjure Fey": [
+			{
+				"do": "save_cond",
+				"2024": {
+					"cond": [
+						"Frightened"
+					],
+					"stays": [
+						"Frightened"
+					],
+					"turns": 1,
+					"again": true,
+					"note": "Of the caster and the spirit, until the caster's next turn: the app takes it off when its own next turn ends."
+				}
+			}
+		],
+		"Power Word Kill": [
+			{
+				"do": "save_cond",
+				"2014": {
+					"no_save": true,
+					"fail": "it dies with 100 hit points or fewer"
+				}
+			}
+		],
+		"Power Word Stun": [
+			{
+				"do": "save_cond",
+				"no_save": true,
+				"cond": [
+					"Stunned"
+				],
+				"note": "It saves (CON) at the end of each of its turns, ending it on a success."
+			}
+		],
+		"Enhance Ability": [
+			{
+				"do": "buff",
+				"who": 1,
+				"up": 1,
+				"text": "Advantage on one ability's checks.",
+				"2014": {
+					"choose": {
+						"Bear's Endurance": {
+							"adv": [
+								[
+									"check",
+									"con"
+								]
+							],
+							"text": "Advantage on Constitution checks, and 2d6 temporary hit points as it's cast (roll them)."
+						},
+						"Bull's Strength": {
+							"adv": [
+								[
+									"check",
+									"str"
+								]
+							],
+							"text": "Advantage on Strength checks, and you carry twice as much."
+						},
+						"Cat's Grace": {
+							"adv": [
+								[
+									"check",
+									"dex"
+								]
+							],
+							"text": "Advantage on Dexterity checks, and no damage from a fall of 20 ft or less."
+						},
+						"Eagle's Splendor": {
+							"adv": [
+								[
+									"check",
+									"cha"
+								]
+							],
+							"text": "Advantage on Charisma checks."
+						},
+						"Fox's Cunning": {
+							"adv": [
+								[
+									"check",
+									"int"
+								]
+							],
+							"text": "Advantage on Intelligence checks."
+						},
+						"Owl's Wisdom": {
+							"adv": [
+								[
+									"check",
+									"wis"
+								]
+							],
+							"text": "Advantage on Wisdom checks."
+						}
+					}
+				},
+				"2024": {
+					"choose": {
+						"Strength": {
+							"adv": [
+								[
+									"check",
+									"str"
+								]
+							],
+							"text": "Advantage on Strength checks."
+						},
+						"Dexterity": {
+							"adv": [
+								[
+									"check",
+									"dex"
+								]
+							],
+							"text": "Advantage on Dexterity checks."
+						},
+						"Intelligence": {
+							"adv": [
+								[
+									"check",
+									"int"
+								]
+							],
+							"text": "Advantage on Intelligence checks."
+						},
+						"Wisdom": {
+							"adv": [
+								[
+									"check",
+									"wis"
+								]
+							],
+							"text": "Advantage on Wisdom checks."
+						},
+						"Charisma": {
+							"adv": [
+								[
+									"check",
+									"cha"
+								]
+							],
+							"text": "Advantage on Charisma checks."
+						}
+					}
+				}
+			}
+		],
+		"Jump": [
+			{
+				"do": "buff",
+				"who": 1,
+				"text": "Your jump distance is tripled.",
+				"2024": {
+					"up": 1,
+					"text": "Once on each of your turns you can jump up to 30 ft for 10 ft of movement."
 				}
 			}
 		]
