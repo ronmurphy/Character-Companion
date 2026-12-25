@@ -132,6 +132,13 @@ static func turn_of(ch: Dictionary, it: Dictionary, potion := "") -> String:
 		return "reaction"
 	return ""
 
+# What a Net or oil does once it hits (2024: once its save fails), for the DM's device to put on (ui/hit_card.gd):
+# {} for the rest, whose damage says it all.
+static func on_hit(key: String, y24: bool) -> Dictionary:
+	if key == "net":
+		return {"cond": ["Restrained"], "cond_note": "Free with a DC 10 STR %s (an action, its own or a friend's beside it), or %s" % ["(Athletics) check" if y24 else "check", "when the net is destroyed (AC 10, 5 HP)" if y24 else "5 slashing damage to the net (AC 10)"]}
+	return {"mastery": {"p": "Oil"}} if key == "oil" else {}
+
 # A 2014 throw as an attack row for the sheet's own attack roll (ui/sheet.gd rail_attack): DEX, no
 # proficiency (an improvised weapon), or the sheet's Net row when it has one. Ranged: an enemy beside you
 # gives disadvantage, as with a bow; so does a Net past its 5 ft.

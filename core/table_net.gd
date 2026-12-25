@@ -5639,7 +5639,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if not dm_ok or e.is_empty():
 				return
 			if op.get("on", false) == true:
-				if not Fight.mast_put(fight, id, {"p": str(op.get("p", "")), "by": str(op.get("by", "")).left(40), "name": str(op.get("name", "?")).left(40), "uid": str(op.get("uid", "")).left(40), "till": str(op.get("till", ""))}):
+				if not Fight.mast_put(fight, id, {"p": str(op.get("p", "")), "by": str(op.get("by", "")).left(40), "name": str(op.get("name", "?")).left(40), "uid": str(op.get("uid", "")).left(40), "till": str(op.get("till", "")), "ends": int(op.get("ends", 0))}):
 					return
 			elif not Fight.mast_off(fight, id, str(op.get("uid", ""))):
 				return

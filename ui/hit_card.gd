@@ -528,6 +528,32 @@ static func _defended(st: Dictionary, n: int, typ: String, n2 := 0, typ2 := "", 
 		said.append(str(b[1]))
 	return [got, "; ".join(said.filter(func(x): return x != ""))]
 
+# Oil on a creature (core/gear_use.gd on_hit, "mast" p Oil on its fight entry): "if the target takes Fire damage before
+# the oil dries, it takes an extra 5 Fire damage", both years. 5 more in each call that burns it (fire: it's the attack's
+# own type, so a miss's or a made save's half is fire too), once: the call that stands uses it up (_oil_burns).
+static func _oil_on(net, s: Dictionary, st: Dictionary, id: String, types: Array, fire: bool) -> void:
+	if not ("fire" in types) or not net.in_fight():
+		return
+	var oil: Array = (Fight.entry(net.fight, id).get("mast", []) as Array).filter(func(m): return str(m.get("p", "")) == "Oil") if Fight.entry(net.fight, id).get("mast") is Array else []
+	var more := int(Monsters.after_defences(st, 5, "fire")[0])
+	if oil.is_empty() or more <= 0:
+		return
+	s["oil"] = (oil[0] as Dictionary).duplicate()
+	for o in s.options:
+		if int(o.k) > 0 and (fire or o.on):
+			o.k = int(o.k) + more
+			o["oil"] = true
+	_note_add(s, "%d of it from the oil on it" % more)
+
+static func _oil_burns(net, s: Dictionary, on: bool) -> void:
+	if not s.has("oil") or on == (s.get("oil_used", false) == true):
+		return
+	s["oil_used"] = on
+	var m: Dictionary = s.oil
+	if on and str(net.role) == "guest":  # here at once too: Scorching Ray's next ray comes before the host's copy does
+		Fight.mast_off(net.fight, str(s.id), str(m.uid))
+	net.fight_op({"op": "mastery", "id": str(s.id), "p": "Oil", "by": str(m.by), "name": str(m.name), "uid": str(m.uid), "ends": int(m.get("ends", 10)), "on": not on})
+
 # The conditions a creature can't have: "Poisoned, Charmed", or a list.
 static func _immune_to(st: Dictionary) -> Array:
 	var ci = st.get("cond_immune", "")
@@ -755,6 +781,14 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		s.options.append({"t": other.t, "k": o[0], "on": true, "note": o[1]})
 	if str(r.get("then", "")) != "":  # after the damage (Searing Smite's save, which only ends it)
 		s.how = " · ".join([str(s.how), str(r.then).substr(0, 80)].filter(func(x): return x != ""))
+	_oil_on(net, s, st, id, types, typ == "fire")
+	# A Net does nothing to a Huge creature (2024: it saves by itself), 2014's nor to a formless one.
+	if lands and str(r.get("attack", "")) == "Net" and not tk.is_empty():
+		var huge: bool = M.squares(M.token_size(tk)) > 2
+		if huge or (not r.get("save", false) and (st.get("traits", []) as Array).any(func(x): return x is Dictionary and str(x.get("name", "")) == "Amorphous")):
+			edge.none = true
+			edge["seen"] = true
+			edge.why = "it's %s for a net" % ("too big" if huge else "too formless")
 	var first := 0 if lands or nat1 else 1
 	# Holy water hurts only a fiend or an undead (both years). Said once it lands: a miss or a made save reads as on
 	# any creature, and the players only ever see "no effect", never its kind.
@@ -904,6 +938,7 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 			s.how = str(s.how).replace(" · Legendary Resistance", "")
 	s.applied = want
 	s.pick = k
+	_oil_burns(net, s, s.options[k].get("oil", false) == true)
 	_cond_apply(net, s, s.options[k].get("on", false) == true and s.kind in ["save", "roll", "pool"] and not s.options[k].get("undo", false))
 	_mast_apply(tree, t, net, s, holder)
 	_dm_log(net, s)
@@ -1058,7 +1093,7 @@ static func _mast_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, hold
 			if not hit and not o.get("undo", false) and int(s.applied) > 0:
 				s.mast_line = "Graze: a miss still deals %d" % int(s.applied)
 				s.mast_said = "Graze"
-		"Sap", "Slow", "Vex", "Hamstring", "Stagger", "Sunder":
+		"Sap", "Slow", "Vex", "Hamstring", "Stagger", "Sunder", "Oil":
 			var on: bool = up and (not str(m.p) in ["Slow", "Vex"] or int(s.applied) > 0) and str(s.get("by_id", "")) != "" and net.in_fight()
 			if on != (s.get("mast_on", false) == true):
 				s["mast_on"] = on
@@ -1067,7 +1102,8 @@ static func _mast_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, hold
 				s.mast_line = {"Sap": "Sap: disadvantage on its next attack, until %s's turn" % who, "Slow": "Slow: 10 ft less speed until %s's turn" % who,
 					"Vex": "Vex: %s's next attack on it has advantage" % who, "Hamstring": "Hamstring Blow: 15 ft less speed until %s's turn" % who,
 					"Stagger": "Staggering Blow: disadvantage on its next save, no opportunity attacks, until %s's turn" % who,
-					"Sunder": "Sundering Blow: +5 on the next attack on it by anyone but %s" % who}[str(m.p)]
+					"Sunder": "Sundering Blow: +5 on the next attack on it by anyone but %s" % who,
+					"Oil": "Covered in oil: 5 more fire if fire hurts it within a minute"}[str(m.p)]
 				s.mast_said = s.mast_line
 		"Topple":
 			_topple(tree, t, net, s, holder, m, up)

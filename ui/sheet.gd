@@ -57,6 +57,7 @@ const Channel := preload("res://core/channel.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const Mastery := preload("res://core/mastery.gd")
 const Gifts := preload("res://core/gifts.gd")
+const GearUse := preload("res://core/gear_use.gd")
 const ClassPlay := preload("res://core/class_play.gd")
 const Again := preload("res://core/again.gd")
 const SlotsBack := preload("res://core/slots_back.gd")
@@ -2006,9 +2007,9 @@ func _attacks_card() -> Control:
 		var sub_l: Control = K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
 		if a.kind == "unarmed" and note.begins_with("Martial Arts is off"):  # a monk's: which thing does it, whole
 			sub_l = K.L(sub + " · " + note, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
-		if a.has("hands") or a.has("mastTag"):
+		if a.has("hands") or a.has("mastTag") or a.has("handsNo"):
 			sub_l = K.HB(6, [sub_l])
-			if a.has("hands"):
+			if a.has("hands") or a.has("handsNo"):
 				sub_l.add_child(K.center_v(_hands_tag(a)))  # a Versatile weapon: one hand or two
 			if a.has("mastTag"):
 				sub_l.add_child(K.center_v(_mast_tag(a)))
@@ -2043,17 +2044,27 @@ func _attacks_card() -> Control:
 # A Versatile weapon's hands (core/engine.gd; the pick B of mockups/shots/app/versatile-options.jpg,
 # Duet's night list, 2026-12-20): "two hands ⇄" or "one hand ⇄", a tap switches it (kept for that
 # weapon, state.hands); with a shield on, "one hand · shield", no switch.
+# A Two-Handed one with a shield on: "two hands · shield", in red, a tap says why.
 func _hands_tag(a: Dictionary) -> Control:
-	var two := int(a.get("hands", 1)) == 2
-	var locked := str(a.get("handsLock", "")) != ""
-	var col: Color = t.text2 if locked else t.accent
+	var no: bool = a.has("handsNo")
+	var two := int(a.get("hands", 1)) == 2 or no
+	var locked := str(a.get("handsLock", "")) != "" or no
+	var col: Color = t.danger if no else (t.text2 if locked else t.accent)
 	var tag := K.P({"fill": Color(col, 0.0 if locked else 0.14), "radius": 9, "border": Color(col, 0.45 if locked else 0.75), "bw": 1.0},
-		K.L(("two hands" if two else "one hand") + (" · " + str(a.handsLock) if locked else "  ⇄"), t.fb, 11, col), [7, 1, 7, 2])
+		K.L(("two hands" if two else "one hand") + (" · shield" if locked else "  ⇄"), t.fb, 11, col), [7, 1, 7, 2])
 	tag.name = "HandsTag"
+	if no:
+		tag.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(tag, func(): _toast(str(a.name), _hands_no(a), "", 5.0))
 	if not locked:
 		tag.mouse_filter = Control.MOUSE_FILTER_STOP
 		K.on_tap(tag, _hands_switch.bind(a))
 	return tag
+
+# What a Two-Handed weapon with a shield on means, in words ("" without): the shield is theirs to put away.
+static func _hands_no(a: Dictionary) -> String:
+	return "" if not a.has("handsNo") else "%s needs both hands%s, and your %s is in one of them: put it away first (Gear); its AC goes with it." % [str(a.name),
+		" unless you're mounted" if str(a.get("notes", "")).contains("mounted") else "", str(a.handsNo)]
 
 # 2024's Weapon Mastery on a weapon's line (core/mastery.gd): its property, a tap says what it does and
 # changes it (ui/mastery.gd). Grey: not one of the kinds they've picked, or turned off.
@@ -2430,6 +2441,8 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 			(r[3] as Array).append(["Not a Brutal Strike: this roll has disadvantage. It waits for your next attack", t.text2])
 	_help_spent(fx.get("help", {}))
 	_vex_spent(fx.get("vex", {}))
+	if a.has("handsNo"):
+		(r[3] as Array).append([_hands_no(a), t.danger])
 	if unasked:
 		(r[3] as Array).append(["Reckless Attack: off this turn (not kept on the turn bar)", t.text2])
 	return ["To hit: " + r[0], r[1], r[2], r[3], r[4], r[5]]
@@ -2520,6 +2533,8 @@ func _target_fx(a := {}) -> Dictionary:
 	var sq := maxi(1, int(net.grid_feet()))
 	var reach := TargetPick.attack_reach(a) if not a.is_empty() else 5
 	var ranged: bool = a.get("ranged", false) == true or (str(a.get("kind", "")) == "weapon" and str(a.get("notes", "")).contains("Thrown") and gap * sq > (10 if str(a.get("notes", "")).contains("Reach") else 5))
+	if a.get("lance", false) and f.mine >= 0 and gap * sq <= 5:
+		dis.append("a Lance, and %s is within 5 ft" % str(tg.get("name", "the target")))
 	if ranged and f.mine >= 0:
 		if str(a.get("kind", "")) == "weapon" and gap * sq > reach:
 			dis.append("%s is past your normal range (%d ft)" % [str(tg.get("name", "the target")), reach])
@@ -2876,7 +2891,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	if free == "":
 		_cleave_watch(a)
 	_send_attack(str(a.name), int(h[1]), h[2] == 20, int(dm[1]) + int(rr.add), _dmg_type(a), false,
-		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": mast, "critical": h[2] == 20 or auto}.merged({"miss_half": true} if half else {}))
+		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": mast, "critical": h[2] == 20 or auto}.merged({"miss_half": true} if half else {}).merged(GearUse.on_hit("net", _rules() == "2024") if a.has("net") else {}))
 	if half:
 		h[3].append(["On a miss, half of it all the same (Potent Cantrip)", t.text2])
 	var ml := Mastery.if_line(ch, a)

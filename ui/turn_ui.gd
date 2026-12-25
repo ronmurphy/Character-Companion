@@ -604,7 +604,7 @@ func _marks(e: Dictionary) -> Array:
 		if w != "" and not (w in had):
 			had.append(w)
 			var k := w.get_slice(" ", 0)  # (Brutal Strike's three: the mastery's mark that means nearly the same)
-			out.append({"key": {"Hamstrung": "Slowed", "Staggered": "Sapped", "Sundered": "Vexed", "Half": "Slowed", "Addled": "Sapped", "No": "Sapped"}.get(k, k), "n": w, "tone": "warn"})
+			out.append({"key": {"Oiled": "effect", "Hamstrung": "Slowed", "Staggered": "Sapped", "Sundered": "Vexed", "Half": "Slowed", "Addled": "Sapped", "No": "Sapped"}.get(k, k), "n": w, "tone": "warn"})
 	# The Help action on them (core/fight.gd help_add): a foe distracted, an ally's check.
 	for h in e.get("help", []) if e.get("help") is Array else []:
 		out.append({"key": "Help", "n": "%s's Help" % str(h.get("name", "?")), "more": "%s distracts it: the next attack on it has advantage" % str(h.get("name", "?")), "tone": "warn"})
@@ -3639,7 +3639,13 @@ func _gear_do(e: Dictionary) -> void:
 							Effects.rage_kept(ch, "attack", true)
 							sh._turn_used("whole", a)
 							sh._toast(str(g.name) + at, r[3] + [[r[0], sh.hit_col()]], [[str(r[1]), t.accent]])
-							_gear_log(g, at, "Attack %d. %s" % [int(r[1]), said])
+							# The DM's device compares it with the AC and puts on what it does, and writes its line.
+							if not sh._to_dm():
+								_gear_log(g, at, "Attack %d. %s" % [int(r[1]), said])
+							elif int(r[2]) == 1:
+								sh._nat1_said(str(g.name), r)
+							else:
+								sh._send_attack(str(g.name), int(r[1]), int(r[2]) == 20, 0, "", false, {"rolls": sh._hit_rolls(r)}.merged(GearUse.on_hit(str(g.key), false)))
 					elif dmg != "":
 						net.swung({"name": str(g.name)})
 						net.turn_use("attack", str(g.name))
@@ -3649,7 +3655,10 @@ func _gear_do(e: Dictionary) -> void:
 					else:
 						net.swung({"name": str(g.name)})
 						net.turn_use("attack", str(g.name))
-						_gear_log(g, at, said)
+						if sh._to_dm():
+							sh._send_attack(str(g.name), null, false, 0, "", true, {"save_ab": "dex", "dc": int(e.dc), "half": false}.merged(GearUse.on_hit(str(g.key), true)))
+						else:
+							_gear_log(g, at, said)
 						_bonus_toast(str(g.name) + at, said)
 			if none or (not tu.is_empty() and int(tu.get("attacks", 0)) + net.other_acts(tu) == had):
 				Play.item(ch, str(e.id))["quantity"] = int(Play.item(ch, str(e.id)).get("quantity", 0)) + 1  # not thrown after all
