@@ -28,6 +28,7 @@ func _run() -> void:
 	await _touch()
 	await _saves()
 	_data()
+	await _turns()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -160,3 +161,71 @@ func _saves() -> void:
 
 func _data() -> void:
 	ok("2014 Water Walk: its piece of cork", str(SrdSpells.find("Water Walk", "2014").components).contains("a piece of cork"))
+
+# ---------- on the DM's device ----------
+
+func at_dm(tokens: Array) -> void:
+	Image.create(400, 400, false, Image.FORMAT_RGB8).save_png(out.path_join("m.png"))
+	net.ch = {"id": "dm", "identity": {"name": "DM"}, "maps": [{"map": out.path_join("m.png"), "table": true, "grid": {"across": 40, "down": 40}, "tokens": tokens}]}
+	net.shared_file = "m.png"
+	net.role = "host"
+	net.combat_log = []
+	net.fight = fight3()
+	net._buzz_turn()
+
+func turn_of(id: String) -> void:
+	net.fight.cur = id
+	net._buzz_turn()
+	await _frames(3)
+
+func _hits(spell: String) -> Array:
+	return net.combat_log.filter(func(e): return e is Dictionary and str(e.get("k", "")) == "hit" and str(e.get("from", "")).begins_with(spell))
+
+func clear() -> void:
+	if root.has_node("HitCards/Box"):
+		for c in root.get_node("HitCards/Box").get_children():
+			c.free()
+
+func _turns() -> void:
+	var gob := {"id": "g1", "name": "Goblin", "art": "goblin", "hp": 30, "hp_max": 30, "ac": 15, "c": 11, "r": 10}
+	var grik := {"id": "g2", "name": "Grik", "art": "goblin", "hp": 30, "hp_max": 30, "ac": 15, "c": 11, "r": 20}
+	at_dm([gob, grik, {"id": "eri", "name": "Eri", "owner": "dev1", "c": 2, "r": 10}])
+	Fight.entry(net.fight, "eri")["conc"] = "Stinking Cloud"
+	net.combat_log.append({"k": "area", "id": "a1", "name": "Stinking Cloud", "dev": "dev1", "shape": "sphere", "feet": 20, "c": 11.0, "r": 10.0})
+	var r := {"who": "Eri", "dev": "dev1", "attack": "Stinking Cloud", "to": "Goblin", "to_id": "g1", "dmg": 0, "type": "", "save": true, "save_ab": "con", "dc": 30, "half": false, "cond": ["Poisoned"], "cond_left": 1,
+		"conc": true, "at_turn": true, "ed": "2024", "magic": true}
+	net._attack_ui(r.duplicate(true))
+	await _frames()
+	ok("a creature in the cloud: no save at the cast", _hits("Stinking Cloud").is_empty() and not Play.CONDITIONS.is_empty() and Fight.entry(net.fight, "g1").conds.is_empty(), net.combat_log)
+	await turn_of("g1")
+	ok("…as its turn starts: Poisoned on a failure", _hits("Stinking Cloud").size() == 1 and str(Fight.entry(net.fight, "g1").conds).contains("Poisoned"), [net.combat_log, Fight.entry(net.fight, "g1")])
+	await turn_of("g2")
+	ok("…one that isn't in it: not asked", _hits("Stinking Cloud").size() == 1)
+	Fight.entry(net.fight, "g1").conds = []
+	grik.r = 11
+	gob.c = 25
+	net.fight.round = 3
+	await turn_of("g1")
+	ok("…the next round, out of it by then: not asked", _hits("Stinking Cloud").size() == 1)
+	await turn_of("g2")
+	ok("…and one that came in is", _hits("Stinking Cloud").size() == 2 and str(_hits("Stinking Cloud")[-1].to) == "Grik", _hits("Stinking Cloud"))
+	Fight.entry(net.fight, "g2").conds = []
+	Fight.entry(net.fight, "eri").erase("conc")
+	net.fight.round = 4
+	await turn_of("eri")
+	await turn_of("g2")
+	ok("…the caster's concentration gone: no more", _hits("Stinking Cloud").size() == 2 and net._zones.is_empty())
+	# Web holds the one it caught: not asked again. Aimed, with no area on the map: once.
+	net._attack_ui(r.merged({"attack": "Web", "cond": ["Restrained"], "to": "Grik", "to_id": "g2", "conc": false}, true))
+	await _frames()
+	net.fight.round = 5
+	await turn_of("eri")
+	await turn_of("g2")
+	net.fight.round = 6
+	await turn_of("eri")
+	await turn_of("g2")
+	ok("aimed at one, with no map: its save once", _hits("Web").size() == 1, _hits("Web"))
+	net.fight = {}
+	net._buzz_turn()
+	ok("the fight over: nothing kept", net._zones.is_empty())
+	clear()

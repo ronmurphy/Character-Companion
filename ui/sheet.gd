@@ -7069,7 +7069,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var sc_hid := _sightless()
 		var sc_names: Array = (_save_cond_to(place) + sc_more).filter(func(tk): return not sc_hid.call(tk)).map(func(tk): return str(tk.get("name", "")))
 		if sc_conds.size() and sc_names.size():
-			lines.append(["%s: on a failed %s save, %s (the DM's card rolls it)" % [", ".join(sc_names), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
+			lines.append(["%s: on a failed %s save, %s (the DM's card rolls it)" % [", ".join(sc_names), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()] if not (sc.get("at_turn", false) and _fight_id() != "") else "%s: a %s save as its turn starts there, or %s (the DM's card rolls it then)" % [", ".join(sc_names), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
 		elif sc_conds.size():
 			lines.append(["On a failed %s save: %s" % [str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
 		elif str(sc.get("fail", "")) != "":  # no condition of the rules: in words (2024 Phantasmal Force)

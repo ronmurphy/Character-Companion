@@ -25,7 +25,7 @@
 #     each creature in it, a player's save on their own device (ui/sheet.gd _send_area). one: one creature's,
 #     whatever size it names. pick: "of your choice" (2024 Sleep): allies start left out. not_me: not the
 #     caster (2024 Entangle). at_turn: it's for one who starts their turn there (Web), so a player is asked
-#     then. later: only with the damage that comes later (2014 Black Tentacles); again: with it as well as
+#     then, and a creature's on the DM's device (core/table_net.gd _zones). later: only with the damage that comes later (2014 Black Tentacles); again: with it as well as
 #     at the cast (Sunbeam). A spell with an attack: on its hit (2024 Ray of Sickness). cond_all: immune to the first of its conditions, none of them (Hypnotic Pattern).
 # Read once, at the first ask (Reload on the DM's monsters reads it again). A name matches in any case.
 # The app's own file is built in; the DM's or player's own, in_app.json beside their monsters.json

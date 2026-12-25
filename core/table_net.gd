@@ -1307,10 +1307,73 @@ func _attack_ui(r: Dictionary) -> void:
 	await _fx_wait(r)
 	if not is_inside_tree():
 		return
+	# Web, Stinking Cloud, Sleet Storm: a creature saves as its turn starts there, as a player does (_hit_in).
+	if r.get("at_turn", false) == true and in_fight() and not Fight.entry(fight, str(r.get("to_id", ""))).is_empty():
+		_zone_add(r)
+		return
 	attack_came.emit(r)
 	if is_inside_tree():
 		var t: Dictionary = load("res://ui/themes.gd").get_theme(str(ch.get("display", {}).get("theme", "obsidian")) if ch.get("display") is Dictionary else "obsidian")
 		load("res://ui/hit_card.gd").player_attack(get_tree(), t, r, self)
+
+# ---------- "each creature that starts its turn there" (data/in_app.json at_turn) ----------
+# On the DM's device: the saves of an area that stays, asked as each creature's turn starts in it, turn after turn,
+# while its caster holds the spell (their fight entry's conc). Placed on the map, whoever stands in it then counts;
+# else the one it was aimed at, once. Kept while the app runs.
+var _zones := []  # [{dev, spell, line (the area's in History), area ({}: none), of: {token's id: its message}, conc, held}]
+
+func _zone_add(r: Dictionary) -> void:
+	r.erase("at_turn")
+	r.erase("fx_wait")
+	var dev := str(r.get("dev", ""))
+	var spell := str(r.get("attack", ""))
+	var e := {}
+	for x in combat_log:
+		if x is Dictionary and str(x.get("k", "")) == "area" and str(x.get("name", "")) == spell and str(x.get("dev", "")) == dev:
+			e = x
+	_zones = _zones.filter(func(z): return z.dev != dev or z.spell != spell or z.line == str(e.get("id", "")))  # cast again: the new one
+	var at := _zones.filter(func(z): return z.dev == dev and z.spell == spell)
+	if at.is_empty():
+		var a := {}
+		if not e.is_empty():
+			var Area = load("res://core/area.gd")
+			a = Area.walled(Area.from_entry(e), Walls.of(host_rec()), grid_feet(), null, false, Area.goes_round(load("res://core/srd_spells.gd").find(spell, str(r.get("ed", "2014")))))
+		at = [{"dev": dev, "spell": spell, "line": str(e.get("id", "")), "area": a, "of": {}, "conc": r.get("conc", false) == true, "held": _conc_of(dev) == spell.left(40)}]
+		_zones.append(at[0])
+	at[0].of[str(r.get("to_id", ""))] = r
+	say("save", "%s: %s saves as its turn starts, if it's still in it." % [spell, ", ".join(at[0].of.values().map(func(x): return str(x.get("to", ""))))], 6.0)
+
+func _conc_of(dev: String) -> String:
+	for x in fight.get("list", []):
+		if str(x.get("dev", "")) == dev:
+			return str(x.get("conc", ""))
+	return ""
+
+# A creature's turn starts: its save against each that lies where it stands.
+func _zones_turn(id: String) -> void:
+	for z in _zones.duplicate():
+		var now := _conc_of(z.dev)
+		if now == str(z.spell).left(40):
+			z.held = true
+		elif z.held or (z.conc and now != ""):
+			_zones.erase(z)  # their concentration ended
+			continue
+		var tk := table_token(id)
+		var r: Dictionary = z.of.get(id, {})
+		if (z.area as Dictionary).is_empty():
+			z.of.erase(id)
+		elif not tk.is_empty() and load("res://core/area.gd").in_area([tk], z.area, grid_feet(), func(x): return Monsters.squares(Monsters.token_size(x))).is_empty():
+			continue
+		elif r.is_empty():  # come in since
+			r = (z.of.values()[0] as Dictionary).merged({"to_id": id, "to": str(tk.get("name", ""))}, true)
+			r.erase("seen")
+			r["unseen"] = tk.get("hide", false) == true
+		if r.is_empty() or tk.is_empty() or (tk.has("hp") and int(tk.hp) <= 0):
+			continue
+		var on: Array = Fight.entry(fight, id).get("conds", []).map(func(c): return str(c.n))
+		if r.get("cond") is Array and r.cond.size() and r.cond.all(func(c): return c in on):
+			continue  # caught in it already (Web)
+		_attack_ui(r.merged({"id": new_id()}, true))
 
 # The DM: a token on the table's map loses n hit points (n < 0 gives them back), whatever screen is
 # open (the review, 2026-12-07: a player's damage was lost when the DM's map wasn't showing). The
@@ -6515,6 +6578,8 @@ func _buzz_turn() -> void:
 	var me := my_entry()
 	if not in_fight() and _turn_saves.size():
 		_turn_saves = []  # the fight ended before their turn came
+	if not in_fight() and _zones.size():
+		_zones = []
 	if not in_fight() or is_dm() or me.is_empty() or int(fight.get("round", 0)) <= 0 or _turn_key() == _buzzed:
 		return
 	if is_my_turn():
@@ -6720,6 +6785,8 @@ func _dm_turn_told() -> void:
 		_sound("turn")
 	_last_key = key
 	_last_dev = dev
+	if dev == "" and _zones.size():
+		_zones_turn(str(cur.get("id", "")))
 
 static func get_net(tree: SceneTree) -> Node:
 	var n = tree.root.get_node_or_null("TableNet")
