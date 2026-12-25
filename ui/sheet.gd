@@ -7315,7 +7315,7 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 			return
 		var ab := str(e.get("ability", "int"))
 		var dc := 10 + int(o.sp.level)
-		var r: Array = await _d20("check", ab, int(s.checks[ab].total), "%s check: DC %d" % [Rules.FULL[ab].capitalize(), dc])
+		var r: Array = await _d20("check", ab, int(U.dg(s.checks, ab).get("total", 0)), "%s check: DC %d" % [str(Rules.FULL.get(ab, "ability")).capitalize(), dc])
 		if r.is_empty():
 			return
 		if int(r[1]) < dc:
@@ -8482,7 +8482,7 @@ func _item_build(v: VBoxContainer) -> void:
 		var note := K.L("Attuned" if att else "%d of %d slots used" % [Play.attuned_count(ch), Play.attune_max(ch)], t.fb, 12, t.text2)
 		v.add_child(K.HB(8, [_choice("End attunement" if att else "Attune", att, func():
 			if not Play.set_attuned(ch, _item_id, not att):
-				note.text = "All %d attunement slots are taken. End one first." % Play.attune_max(ch)
+				note.text = "You're attuned to another one of these: one copy at a time." if Play.copy_attuned(ch, _item_id) else "All %d attunement slots are taken. End one first." % Play.attune_max(ch)
 				note.label_settings.font_color = t.danger
 				return
 			_gear_save()

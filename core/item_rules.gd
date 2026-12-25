@@ -59,6 +59,11 @@ const WORN := {
 	"Weapon of Warning": {"all": [["advantage", "initiative", null]]},
 	"Luck Blade": {"all": [["bonus", "saving-throws", 1]]},
 	"Berserker": {"all": [["bonus", "hit-points-per-level", 1]]},
+	# Four of 2024's own.
+	"Gloves of Thievery": {"2024": [["bonus", "sleight-of-hand", 5]]},
+	"Sentinel Shield": {"2024": [["advantage", "perception", null], ["advantage", "initiative", null]]},
+	"Ioun Stone (Awareness)": {"2024": [["advantage", "perception", null], ["advantage", "initiative", null]]},
+	"Quarterstaff of the Acrobat": {"2024": [["advantage", "acrobatics", null]]},
 	"Frost Brand": {"all": [["resistance", "fire", null]]},
 	# Both years: "You have resistance to fire (cold) damage while you hold this staff" (a review, 2026-12-22).
 	"Staff of Fire": {"all": [["resistance", "fire", null]]},
@@ -259,6 +264,7 @@ const RIDERS := {
 	"Dragon Slayer": {"all": [["3d6", "", {"vs": ["dragon"]}]]},
 	"Giant Slayer": {"all": [["2d6", "", {"vs": ["giant"], "note": "DC 15 Strength save or it falls prone"}]]},
 	"Sun Blade": {"all": [["1d8", "radiant", {"vs": ["undead"]}]]},
+	"Thunderous Greatclub": {"2024": [["1d8", "thunder"]]},
 	"Vicious Weapon": {"2014": [["2d6", "", {"crit": true}]], "2024": [["2d6", ""]]},
 	"Life Stealing": {"2014": [["3d6", "necrotic", {"crit": true, "not": ["construct", "undead"], "temp": true}]],
 		"2024": [["15", "necrotic", {"crit": true, "not": ["construct", "undead"], "temp": true}]]},
@@ -286,7 +292,7 @@ const RIDERS := {
 static func rider_family(name: String) -> String:
 	var n := name.strip_edges()
 	for f in ["Flame Tongue", "Frost Brand", "Holy Avenger", "Mace of Disruption", "Dragon Slayer", "Giant Slayer", "Sun Blade",
-			"Mace of Smiting", "Dwarven Thrower", "Oathbow", "Nine Lives Stealer"]:
+			"Mace of Smiting", "Dwarven Thrower", "Oathbow", "Nine Lives Stealer", "Thunderous Greatclub", "Energy Bow", "Quarterstaff of the Acrobat"]:
 		if n.begins_with(f):
 			return f
 	if n.begins_with("Vicious "):
@@ -364,7 +370,7 @@ static func rider_now(r: Dictionary, crit: bool, ctype: String) -> Dictionary:
 	return out
 
 # A weapon as these items change it (both years): the Sun Blade's radiant damage and Finesse, the
-# Dwarven Thrower's Thrown (20/60 ft).
+# Dwarven Thrower's Thrown (20/60 ft), 2024's staff of the Acrobat (30/120 ft) and Energy Bow.
 static func weapon_of(it: Dictionary) -> Dictionary:
 	var w: Dictionary = it.get("weapon", {})
 	var f := rider_family(str(it.get("name", "")))
@@ -373,11 +379,15 @@ static func weapon_of(it: Dictionary) -> Dictionary:
 		w["damageType"] = "Radiant"
 		if not ("Finesse" in U.ag(w, "properties")):
 			w["properties"] = U.ag(w, "properties") + ["Finesse"]
-	elif f == "Dwarven Thrower" and not ("Thrown" in U.ag(w, "properties")):
+	elif f in ["Dwarven Thrower", "Quarterstaff of the Acrobat"] and not ("Thrown" in U.ag(w, "properties")):
 		w = w.duplicate()
 		w["properties"] = U.ag(w, "properties") + ["Thrown"]
-		w["range"] = 20
-		w["longRange"] = 60
+		w["range"] = 20 if f == "Dwarven Thrower" else 30
+		w["longRange"] = 60 if f == "Dwarven Thrower" else 120
+	elif f == "Energy Bow":  # its own golden arrows: no ammunition, Force damage
+		w = w.duplicate()
+		w["damageType"] = "Force"
+		w["properties"] = U.ag(w, "properties").filter(func(p): return p != "Ammunition")
 	return w
 
 # What a character's worn items do to an attack against them (the DM's monster card, ui/dm_card.gd

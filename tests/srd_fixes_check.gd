@@ -670,9 +670,9 @@ func _run() -> void:
 	ok("…a potion with no Drink: the rules (2014 the action, 2024 a bonus action), or the table's rule",
 		[GU.turn_of(u14, {"id": "x", "name": "Potion of Poison", "type": "Potion"}), GU.turn_of(u24, {"id": "x", "name": "Potion of Poison", "type": "Potion"}),
 		GU.turn_of(u14, {"id": "x", "name": "Potion of Poison", "type": "Potion"}, "bonus")] == ["action", "bonus", "bonus"])
-	ok("…a Spell Scroll: 2014 the action (\"use an action to read the scroll\"); 2024 its spell's casting time (Healing Word: a bonus action)",
+	ok("…a Spell Scroll: its spell's casting time, both years (Healing Word: a bonus action)",
 		[GU.turn_of(u14, {"id": "x", "name": "Spell Scroll (Healing Word)", "type": "Scroll"}), GU.turn_of(u24, {"id": "x", "name": "Spell Scroll (Healing Word)", "type": "Scroll"}),
-		GU.turn_of(u24, {"id": "x", "name": "Spell Scroll (Fireball)", "type": "Scroll"})] == ["action", "bonus", "action"])
+		GU.turn_of(u24, {"id": "x", "name": "Spell Scroll (Fireball)", "type": "Scroll"})] == ["bonus", "bonus", "action"])
 	ok("…a magic item by its own words (\"you can use an action\", \"take a Magic action\", \"use your reaction\"); someone else's action isn't yours",
 		[GU.turn_of(u14, {"id": "x", "name": "Wand of Secrets", "magic": true, "description": "While holding it, you can use an action to expend 1 of its charges"}),
 		GU.turn_of(u24, {"id": "x", "name": "Wand of Secrets", "magic": true, "description": "<p>While holding it, you can take a Magic action to expend 1 charge</p>"}),
@@ -1287,7 +1287,7 @@ func _run() -> void:
 	ok("the Periapt of Proof against Poison isn't used up; a Basic Poison is", not SI.is_consumable({"name": "Periapt of Proof against Poison", "type": "Wondrous Item"}) and SI.is_consumable({"name": "Basic Poison (vial)"}))
 	var am24: Dictionary = SI.find("Ammunition, +1", "2024")
 	ok("2024 Ammunition, +1 is used up one at a time", SI.is_consumable(am24), am24.get("type"))
-	ok("2024 Ring of Resistance needs attunement; the Rod of Alertness gives no +1 AC by itself", U.truthy(SI.find("Ring of Resistance", "2024").get("requiresAttunement")) and (SI.find("Rod of Alertness", "2014").get("modifiers", []) as Array).is_empty(),
+	ok("2024 Ring of Resistance needs no attunement (its book: \"Ring, Rare\"), 2014's does; the Rod of Alertness gives no +1 AC by itself", not U.truthy(SI.find("Ring of Resistance", "2024").get("requiresAttunement")) and U.truthy(SI.find("Ring of Resistance", "2014").get("requiresAttunement")) and (SI.find("Rod of Alertness", "2014").get("modifiers", []) as Array).is_empty(),
 		[SI.find("Ring of Resistance", "2024").get("requiresAttunement"), SI.find("Rod of Alertness", "2014").get("modifiers")])
 	var dfw := _pc("2014", "Fighter", 5, {"items": [{"id": "df", "name": "Defender", "equipped": true, "requiresAttunement": true, "attuned": false,
 		"weapon": {"category": "martial", "attack": "melee", "damage": "1d8", "damageType": "slashing", "properties": ["Versatile"], "baseType": "Longsword"},

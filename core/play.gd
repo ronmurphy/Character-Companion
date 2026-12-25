@@ -1646,10 +1646,19 @@ static func set_equipped(ch: Dictionary, id: String, on: bool) -> Array:
 				off.append(str(o.get("name", "")))
 	return off
 
-# Attune or end attunement. False when all three slots are taken (nothing changes).
+# Attuned to another copy of this item already (the same name, "+1" and the like included)? Both years: "you
+# can't attune to more than one copy of an item" (two Rings of Protection).
+static func copy_attuned(ch: Dictionary, id: String) -> bool:
+	var it = item(ch, id)
+	return it is Dictionary and U.ag(ch, "items").any(func(o): return o is Dictionary and U.truthy(o.get("attuned")) and str(o.get("id", "")) != id \
+			and str(o.get("name", "")).strip_edges().to_lower() == str(it.get("name", "")).strip_edges().to_lower())
+
+# Attune or end attunement. False when all three slots are taken, or on a second copy (nothing changes).
 static func set_attuned(ch: Dictionary, id: String, on: bool) -> bool:
 	var it = item(ch, id)
 	if not (it is Dictionary):
+		return false
+	if on and not U.truthy(it.get("attuned")) and copy_attuned(ch, id):
 		return false
 	if on and not U.truthy(it.get("attuned")) and attuned_count(ch) >= attune_max(ch):
 		return false
@@ -1792,7 +1801,9 @@ static func recharge_items(ch: Dictionary, long: bool) -> Array:
 		var how := ""
 		if r == "dawn":
 			var m := RegEx.create_from_string("(\\d+)d(\\d+)(?:\\s*\\+\\s*(\\d+))?").search(str(c.get("resetText", "")) + " " + str(it.get("description", "")))
-			if m != null:
+			if str(c.get("resetText", "")).contains("regains 1 expended charge"):
+				back = 1  # 2024's Rod of Resurrection (the d20 in its words is for the last charge)
+			elif m != null:
 				back = int(m.get_string(3)) if m.get_string(3) != "" else 0
 				for k in int(m.get_string(1)):
 					back += randi_range(1, int(m.get_string(2)))

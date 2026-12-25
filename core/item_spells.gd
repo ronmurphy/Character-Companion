@@ -799,6 +799,24 @@ const SPELLS := {
 			],
 		},
 	},
+	# 2024 only: "roll 1d20. On a 1, the rod disappears"
+	"Rod of Resurrection": {
+		"2024": {
+			"note": "last charge spent: roll a d20, on a 1 the rod disappears in a harmless burst of radiance",
+			"spells": [
+				["Heal", 1],
+				["Resurrection", 5],
+			],
+		},
+	},
+	# 2024 only
+	"Sending Stones": {
+		"2024": {
+			"spells": [
+				["Sending", 0, {"dawn": true, "note": "only to whoever has the other stone; once a dawn for the pair"}],
+			],
+		},
+	},
 	# 2014 + 2024 checked: same
 	"Trident of Fish Command": {
 		"all": {
@@ -1011,8 +1029,9 @@ static func spell_entry(ch: Dictionary, o: Dictionary, n: int) -> Dictionary:
 			mine = str(sc.spellcasting.ability)  # the check uses the ability of the class whose list has it
 		elif SUB_LIST.has(str(U.orv(sc.get("subclass"), "")).to_lower()):
 			mine = "int"
-	if mine != "":
-		e["ability"] = mine
+	# No spellcasting ability (a fighter's Ring of Shooting Stars): +0 and the proficiency bonus, both years ("none"
+	# is no ability: core/engine.gd counts +0 for it), not Charisma.
+	e["ability"] = mine if mine != "" else "none"
 	return e
 
 # Subclasses that cast from another class's list (both years).

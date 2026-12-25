@@ -74,8 +74,8 @@ static func options(ch: Dictionary) -> Array:
 #   "gear": one of GEAR above, done by the turn's own Use an object row (ui/turn_ui.gd _gear_do).
 #   "action", "bonus", "reaction": what its own words give it. A potion: the table's potion rule
 #     (core/bonus.gd: 2014 the action; SRD 5.2's Potion of Healing "As a Bonus Action, you can drink
-#     it"). A Spell Scroll: SRD 5.1 "you can use an action to read the scroll"; SRD 5.2 "using its
-#     normal casting time" (its spell's, when the name says which). Basic Poison: SRD 5.1 "Applying the
+#     it"). A Spell Scroll: "requires the spell's normal casting time", both
+#     years (its spell's, when the name says which). Basic Poison: SRD 5.1 "Applying the
 #     poison takes an action", SRD 5.2 "As a Bonus Action". Anything else by its text (ACT_WORDS): a
 #     wand's "you can use an action to expend 1 of its charges", 2024's "take a Magic action".
 #   "ammo": arrows, bolts: no line and free (SRD 5.1 "Drawing the ammunition from a quiver, case, or
@@ -111,13 +111,12 @@ static func turn_of(ch: Dictionary, it: Dictionary, potion := "") -> String:
 	if is_potion(it):
 		return "action" if potion == "action" or (potion == "" and ed != "2024") else "bonus"
 	if ItemSpells.is_scroll(it) or str(it.get("type", "")).to_lower() == "scroll":
-		if ed == "2024":
-			var sn := ItemSpells.scroll_spell(str(it.get("name", "")), ed)
-			var ct := str(SrdSpells.find(sn, ed).get("castingTime", "")).to_lower() if sn != "" else ""
-			if ct.contains("bonus"):
-				return "bonus"
-			if ct.contains("reaction"):
-				return "reaction"
+		var sn := ItemSpells.scroll_spell(str(it.get("name", "")), ed)
+		var ct := str(SrdSpells.find(sn, ed).get("castingTime", "")).to_lower() if sn != "" else ""
+		if ct.contains("bonus"):
+			return "bonus"
+		if ct.contains("reaction"):
+			return "reaction"
 		return "action"
 	if n.begins_with("poison, basic") or n.begins_with("basic poison") or (ed == "2024" and str(it.get("type", "")) == "Poison" and str(it.get("description", "")).contains("applied as a Bonus Action")):
 		return "bonus" if ed == "2024" else "action"

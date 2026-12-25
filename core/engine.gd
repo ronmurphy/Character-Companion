@@ -937,7 +937,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 	for s in spells:
 		if U.num(s.get("level")) == 0 and U.truthy(s.get("attack")) and s.computed.damage != null:
 			attacks.append({"name": s.name, "kind": "spell", "toHit": s.computed.toHit,
-				"parts": [{"label": "Proficiency", "value": pb}, {"label": SHORT[s.computed.ability] + " modifier", "value": x.am(s.computed.ability)}],
+				"parts": [{"label": "Proficiency", "value": pb}, {"label": str(SHORT.get(s.computed.ability, "No spellcasting")) + " modifier", "value": x.am(s.computed.ability)}],
 				"proficient": true, "damage": s.computed.damage.text, "notes": s.computed.rangeText,
 				"ranged": str(s.get("attack", "")) == "ranged"})  # Fire Bolt: a ranged attack (an enemy within 5 ft: disadvantage)
 			if s.computed.has("advFrom"):

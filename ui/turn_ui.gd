@@ -3432,7 +3432,7 @@ func _item_ready(id: String) -> void:
 	_popup(str(it.get("name", "")), [K.L(line, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})], [[what, func():
 		_close_pop()
 		if att and not Play.set_attuned(ch, id, true):
-			_bonus_toast(str(it.get("name", "")), "Three items are attuned already: end one's attunement on the Gear tab first.")
+			_bonus_toast(str(it.get("name", "")), "You're attuned to another one of these: one copy at a time." if Play.copy_attuned(ch, id) else "Three items are attuned already: end one's attunement on the Gear tab first.")
 			return
 		if hand:
 			Play.set_equipped(ch, id, true)

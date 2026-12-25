@@ -581,6 +581,7 @@ static func _error_help(e: String) -> String:
 		"dead": return "The character is dead: healing does nothing until a spell like Revivify brings them back."
 		"not_enough": return "Not enough coins."
 		"attunement_full": return "Already attuned to 3 items."
+		"attuned_to_a_copy": return "Already attuned to another copy of that item: one at a time."
 		"no_change": return "That wouldn't change anything."
 		"unknown_op", "bad_op", "bad_ops": return OPS_HELP
 	return ""
