@@ -40,8 +40,8 @@ static func athletics(computed: Dictionary) -> Dictionary:
 		if sk is Dictionary and str(sk.get("id", "")) == "athletics":
 			var a: bool = sk.get("advantage", false) == true
 			var d: bool = sk.get("disadvantage", false) == true
-			return {"total": int(sk.get("total", 0)), "mode": ("adv" if a else "dis") if a != d else ""}
-	return {"total": 0, "mode": ""}
+			return {"total": int(sk.get("total", 0)), "mode": ("adv" if a else "dis") if a != d else "", "prof": U.num(sk.get("prof")) >= 1}
+	return {"total": 0, "mode": "", "prof": false}
 
 # The target's side, a monster's from its stat block (the user, 2026-12-11: "i can't roll an
 # athletics, it isnt shown"): its better choice. 2014: Athletics or Acrobatics (the stat block's

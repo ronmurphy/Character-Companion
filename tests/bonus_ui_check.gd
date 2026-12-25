@@ -146,7 +146,7 @@ func _run() -> void:
 	eq("a second potion this turn takes the Action", [pot2.turn, pot2.note], ["action", "Your bonus action is used: another potion takes your Action"])
 	await ui._bonus_go(pot2)
 	eq("drunk: none left, the Action used too", [uopt(ui, "potion").ok, net.my_turn().action], [false, true])
-	ui._bonus_undo()
+	ui._bonus_undo("act_undo")
 	eq("Not used after all: that potion back, its healing gone, the Action free", [str(uopt(ui, "potion").name), hp(kh), net.my_turn().action], ["Potion of Healing", hp1, false])
 	eq("the history says it was undone", net.combat_log.back().get("undone", false), true)
 	net.house = {"potion": "action"}
@@ -427,7 +427,7 @@ func _run() -> void:
 	eq("caltrops scattered: the action, none used up, the DM told", [net.my_turn().action, int(gu.items[0].quantity), net.combat_log.filter(func(x): return x.k == "gear").size()], [true, 1, 1])
 	await ui._gear_do(GearUse.options(gu)[2])
 	eq("antitoxin drunk: one less", int(gu.items[2].quantity), 0)
-	ui._bonus_undo()
+	ui._bonus_undo("act_undo")
 	eq("Not used after all: back in the pack", int(gu.items[2].quantity), 1)
 	# 2014: a net thrown, its to-hit pad closed (real dice): not thrown, no attack used (the sweep,
 	# 2026-12-17: the net stayed thrown and the attack counted).

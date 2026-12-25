@@ -723,7 +723,7 @@ func _run() -> void:
 	await use10.call("ra10")
 	ok("…a third, the action used: the turn lock says no, nothing eaten, no line", int(Play.item(b10, "ra10").quantity) == 2 and lines10.call().size() == n10 + 2
 		and str(rnet.alert.get("text", "")) == "Your action is used.", [rnet.alert, lines10.call().size()])
-	var back10: String = tu10._bonus_undo()  # the Action's "Not used after all"
+	var back10: String = tu10._bonus_undo("act_undo")  # the Action's "Not used after all"
 	ok("…Not used after all: the Torch back in the pack, the action back", int(Play.item(b10, "to10").quantity) == 5 and not rnet.my_turn().get("action", false)
 		and back10.contains("Torch"), [back10, rnet.my_turn()])
 	rnet.turn = {}  # a fresh turn

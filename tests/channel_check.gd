@@ -469,7 +469,7 @@ func _turn_side() -> void:
 	var ops := sent(net)
 	ok("Stunned: it ends for all of them", ops.any(func(m): return m.get("t") == "fight_op" and m.op.op == "spell_end" and m.op.spell == "Turn Undead") and not me.state.has("turning"), ops)
 	Play.set_condition(me, "Stunned", false)
-	ui._bonus_undo()
+	ui._bonus_undo("act_undo")
 	ok("Not used after all: the use is back", Channel.left(me) == 3)
 	net.turn = {}
 	ui.channel()

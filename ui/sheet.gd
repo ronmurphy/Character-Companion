@@ -124,6 +124,28 @@ func _ready() -> void:
 	# Not the table view's area sheet, which is always hidden now (#21): the panel's asks.
 	if not area and (U.dg(ch, "display").get("askPicture", false) or (storage != null and not U.dg(ch, "display").get("pictureAsked", false) and _no_picture())):
 		_ask_picture.call_deferred()
+	elif not area and storage != null:
+		_hunter_ask.call_deferred()
+
+# A Hunter made before the app asked their choices (core/maker.gd hunter_due): asked when the sheet opens, not in a
+# fight nor under the intro tour. Closed: the next time the app runs.
+static var _hunter_later := {}  # by the character's id
+
+func _hunter_ask() -> void:
+	var M = load("res://core/maker.gd")
+	var net = _table()
+	if not is_inside_tree() or _hunter_later.has(str(ch.get("id", ""))) or (net != null and net.in_fight()) or load("res://ui/tour.gd").running(get_tree()) != null:
+		return
+	for due in M.hunter_due(ch):
+		var got := await _ask_type(str(due.name), due.from.map(func(e): return e.id), "", {}, "which one?",
+			"The app never asked this when you took the level.\n" + "\n".join(due.from.map(func(e): return "%s: %s" % [e.name, e.text])))
+		if not is_inside_tree():
+			return  # asked on the new one
+		if got == "":
+			_hunter_later[str(ch.get("id", ""))] = true
+			return
+		M.hunter_take(ch, due, got)
+		_changed()
 
 # The DM's damage (or a hit given back) changed this character from outside: redraw, save,
 # and the concentration check as after a − tap. The table view's area sheet only redraws.
@@ -856,13 +878,18 @@ func _heroic_reroll() -> void:
 	var lk := Play.luck_dice(ch, "check", [nd], "")
 	if not lk.is_empty():
 		nd = int(lk.d)
+	var rt := {"d": nd, "line": ""}
+	if _last_d20.get("prof", false):
+		Play.reliable(ch, rt)  # still that check: a rogue's 9 or lower counts as a 10
+	var fell := nd
+	nd = int(rt.d)
 	var total: int = nd + int(_last_d20.bonus) - int(_last_d20.minus)
-	_hand.add_d20({"d": nd, "dice": [nd]})
+	_hand.add_d20({"d": fell, "dice": [fell]})
 	_dice_said = {"n": total, "what": ": a reroll"}
-	_toast("Heroic Inspiration", [["The d20 (%d) rerolled: %d" % [_last_d20.d, nd] + (" (%s)" % str(lk.said) if not lk.is_empty() else ""), t.accent],
+	_toast("Heroic Inspiration", [["The d20 (%d) rerolled: %d" % [_last_d20.d, fell] + (" (%s)" % str(lk.said) if not lk.is_empty() else "") + (". " + str(rt.line) if str(rt.line) != "" else ""), t.accent],
 		["d20 (%d) %s %d%s = %d%s" % [nd, "+" if _last_d20.bonus >= 0 else "−", absi(_last_d20.bonus), " − %d %s" % [_last_d20.minus, str(_last_d20.get("minus_why", "exhaustion"))] if _last_d20.minus > 0 else "", total, "  natural 20!" if nd == 20 else ("  natural 1" if nd == 1 else "")], t.text]], [[str(total), t.accent]])
 	_last_d20 = {}
-	DiceMoment.d20(get_tree(), ch, _hand, nd, "check")
+	DiceMoment.d20(get_tree(), ch, _hand, fell, "check")
 
 # Wild Shape: the beasts, from the status menu or the shape's chip (the turn's Action or Bonus
 # action list opens them too, and marks it: ui/turn_ui.gd _wild_shape).
@@ -2492,7 +2519,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 		pre.append(["Fails on its own (%s)" % r.fail, t.danger])
 	if r.skipped != "":
 		pre.append(["Left out this time: " + r.skipped, t.text2])
-	_last_d20 = {"d": d, "bonus": bonus, "minus": int(r.minus), "ms": Time.get_ticks_msec()}
+	_last_d20 = {"d": d, "bonus": bonus, "minus": int(r.minus), "ms": Time.get_ticks_msec(), "prof": kind == "check" and more.get("prof", false) == true}
 	# A 20 or a 1 sounds (core/sfx.gd); an attack's at a table with a target as the attack lands on
 	# the map (its critical hit, its womp), or after a moment if that doesn't come.
 	if (d == 20 or d == 1) and (r.get("real", false) or not DiceHand.on()):  # (a 3D die sounds as it lands)
@@ -2789,8 +2816,8 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 	var net = _table()
 	if extra.get("mastery") is Dictionary and (extra.mastery as Dictionary).is_empty():
 		extra.erase("mastery")
-	if net == null or net.role == "" or net.is_dm() or (dmg <= 0 and not extra.has("cond") and not extra.get("nat1", false) and not str(U.dg(extra, "mastery").get("p", "")) in Mastery.NO_DAMAGE):
-		return  # (a condition on a failed save goes with no damage: Hold Person; Graze's natural 1 too)
+	if net == null or net.role == "" or net.is_dm() or (dmg <= 0 and not _owed(what) and not extra.has("cond") and not extra.get("nat1", false) and not str(U.dg(extra, "mastery").get("p", "")) in Mastery.NO_DAMAGE):
+		return  # (a condition on a failed save goes with no damage: Hold Person; Graze's natural 1; a swing something waits on)
 	var tg: Dictionary = aim if not aim.is_empty() else net.my_target()
 	if tg.is_empty():
 		return
@@ -3279,47 +3306,103 @@ func _strike_type(name: String, d: Dictionary, crit: bool, to := "") -> String:
 var _strike_wait := []
 
 func _strike_verdict() -> void:
-	var net = _table()
 	for w in _strike_wait.duplicate():
-		if net == null or net.role == "" or Time.get_ticks_msec() - int(w.ms) > 60000:
-			_strike_wait.erase(w)
-			continue
-		var e := _hit_line(net, w)
-		if e.is_empty():
+		var word := _word("_strike_wait", w)
+		if word == "":
 			continue
 		_strike_wait.erase(w)
 		for o in _strike_wait:  # that line is this swing's, not the next one's with the same weapon
-			(o.seen as Array).append(str(e.get("id", "")))
-		if not (e.get("miss", false) or e.get("down", false) or e.get("undone", false)):
-			_strike_ask(w, net)
+			(o.seen as Array).append(str(w.get("line", "")))
+		if word == "hit":
+			_strike_ask(w)
 
-func _strike_ask(w: Dictionary, net) -> void:
-	await get_tree().process_frame
-	while _smiting:
-		await get_tree().process_frame
+func _strike_ask(w: Dictionary) -> void:
+	var net = _table()
+	if not await _ask_turn("_strike_wait", w):
+		return
 	if _once_used(_rider_used.get(w.strike, {}), str(w.turn), net) != "":
+		_ask_done(w)
 		return  # another swing this turn had it
-	_smiting = true
-	_asking = {"key": "_strike_wait", "w": w}
 	var typ := await _strike_type(str(w.strike), w.d, w.crit, str(w.tg.get("name", "it")))
-	_asking = {}
-	_smiting = false
+	_ask_done(w)
 	if typ == "":
 		return
 	var r: Array = await _roll_text_real(crit_dice(str(w.d.dice)) if w.crit else str(w.d.dice), "%s (%s)" % [w.strike, w.name])
 	if r.is_empty():
 		return
 	if str(w.turn) != "":
-		_rider_used[w.strike] = {"turn": w.turn, "from": "%s (%s)" % [w.name, str(U.dg(ch, "identity").get("name", ""))], "seen": w.seen}
+		_rider_used[w.strike] = {"turn": w.turn, "from": "%s (%s)" % [w.name, str(U.dg(ch, "identity").get("name", ""))], "seen": w.seen, "line": str(w.get("line", ""))}
 	var lines := [["%s: %s %s" % [w.strike, r[0], typ], t.accent]]
 	_toast(str(w.strike), lines, [[str(r[1]), dmg_col()]])
 	_send_attack(str(w.strike), null, false, int(r[1]), typ, false, {"rolls": _said_rolls(lines), "aim": w.tg})
 
-# ---------- what a hit still owes, on a new sheet ----------
+# ---------- what a hit still owes ----------
+# What waits for the DM's device to say a swing hit (Divine Smite, Brutal Strike, a goliath's gift, Cleave, a strike
+# with a type to pick), and the question each asks then, one at a time.
+const OWED := {"_smite_wait": ["_smite_verdict", "_smite_ask"], "_brutal_wait": ["_brutal_verdict", "_brutal_ask"], "_gift_wait": ["_gift_verdict", "_gift_ask"],
+	"_cleave_wait": ["_cleave_verdict", "_cleave_ask"], "_strike_wait": ["_strike_verdict", "_strike_ask"]}
+var _missed := []  # the swings the DM's device called a miss: [{key, w}], for a minute more
+var _asks := []  # the questions on hits: [{key, w}], the first one up, the others behind it
+
+# What the DM's device says of the swing w waits on: "" (nothing yet), "hit" or "no" (a miss, a creature it dropped
+# already, or no word in a minute).
+func _word(key: String, w: Dictionary) -> String:
+	var net = _table()
+	if net == null or net.role == "" or Time.get_ticks_msec() - int(w.ms) > 60000:
+		return "no"
+	var e := _hit_line(net, w)
+	if e.is_empty():
+		return ""
+	w["line"] = str(e.get("id", ""))
+	return _line_says(key, w, e)
+
+# A miss is kept: the DM can still call it a hit ("It hits" on their card), and then it's asked (_missed_verdict).
+func _line_says(key: String, w: Dictionary, e: Dictionary) -> String:
+	if e.get("miss", false) or e.get("undone", false):
+		w["ms"] = Time.get_ticks_msec()
+		_missed.append({"key": key, "w": w})
+		_hear(_table(), _missed_verdict)
+		return "no"
+	if e.get("down", false) and key != "_cleave_wait":
+		return "no"
+	if key == "_gift_wait" and int(e.get("taken", 1)) <= 0:
+		return "no"  # ("and deal damage to it")
+	return "hit"
+
+func _missed_verdict() -> void:
+	var net = _table()
+	for m in _missed.duplicate():
+		var e: Dictionary = net.log_entry(str(m.w.line)) if net != null and net.role != "" and Time.get_ticks_msec() - int(m.w.ms) <= 60000 else {}
+		if e.is_empty():
+			_missed.erase(m)
+		elif not (e.get("miss", false) or e.get("undone", false)):
+			_missed.erase(m)
+			if _line_says(m.key, m.w, e) == "hit":
+				call(OWED[m.key][1], m.w)
+
+# w's question's turn: behind the ones up already. False when the sheet went meanwhile (asked on the new one: _carry).
+func _ask_turn(key: String, w: Dictionary) -> bool:
+	_asks.append({"key": key, "w": w})
+	await get_tree().process_frame
+	while is_inside_tree() and not is_same(_asks[0].w, w):
+		await get_tree().process_frame
+	return is_inside_tree()
+
+func _ask_done(w: Dictionary) -> void:
+	_asks = _asks.filter(func(q): return not is_same(q.w, w))
+
+# A swing with something waiting on it goes to the DM's device with no damage too (a dagger's 1 − 1): its word is
+# what's waited for. The review, 2026-12-24: unsent, the next hit's line was taken for its own.
+func _owed(attack: String) -> bool:
+	for k in OWED:
+		var x = get(k)
+		if (x if x is Array else [x]).any(func(w): return str(w.get("name", "")) == attack):
+			return true
+	return false
+
 # Turning a phone or unfolding one makes the sheet anew (main.gd _on_resize): what a hit still waits for or asks,
 # and what's used this turn, goes over to the new one.
-const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit"]
-var _asking := {}  # the wait whose question is up: {key, w}
+const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_missed", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit"]
 
 func _hear(net, verdict: Callable) -> void:
 	if not net.combat_changed.is_connected(verdict):
@@ -3327,11 +3410,9 @@ func _hear(net, verdict: Callable) -> void:
 
 func _exit_tree() -> void:
 	var over := {}
-	for k in CARRY:
+	for k in CARRY + ["_asks"]:
 		if not get(k).is_empty():
 			over[k] = get(k)
-	if not _asking.is_empty():
-		over[_asking.key] = [_asking.w] + _strike_wait if _asking.key == "_strike_wait" else _asking.w
 	if not over.is_empty():
 		_carry.bind(get_tree(), ch, over).call_deferred()
 
@@ -3342,20 +3423,25 @@ static func _carry(tree: SceneTree, of: Dictionary, over: Dictionary) -> void:
 			return
 
 func _carried(over: Dictionary) -> void:
-	for k in over:
-		if get(k).is_empty():
+	for k in CARRY:
+		if over.has(k) and get(k).is_empty():
 			set(k, over[k])
 	var net = _table()
 	if net == null or net.role == "":
 		return
-	for x in [["_smite_wait", _smite_verdict], ["_brutal_wait", _brutal_verdict], ["_gift_wait", _gift_verdict], ["_cleave_wait", _cleave_verdict], ["_strike_wait", _strike_verdict]]:
-		var w = get(x[0])
+	for q in over.get("_asks", []):  # every question, the one that was up first
+		call(OWED[q.key][1], q.w)
+	for m in _missed:
+		m.w["ms"] = Time.get_ticks_msec()
+		_hear(net, _missed_verdict)
+	for k in OWED:
+		var w = get(k)
 		if w.is_empty():
 			continue
 		for one in w if w is Array else [w]:
 			one["ms"] = Time.get_ticks_msec()
-		_hear(net, x[1])
-		x[1].call()
+		_hear(net, Callable(self, OWED[k][0]))
+		call(OWED[k][0])
 
 # A Hunter's Colossus Slayer (core/class_play.gd colossus): once a turn, anyone's (an opportunity attack on another's
 # counts anew). Whether the creature is hurt is the DM's to know: sent when History has a hit on it with damage;
@@ -3404,9 +3490,10 @@ func _sneak_used(turn: String, net) -> String:
 func _once_used(w: Dictionary, turn: String, net) -> String:
 	if turn == "" or str(w.get("turn", "")) != turn:
 		return ""
+	var line := str(w.get("line", ""))  # its own, when it's known (a strike's)
 	for e in net.combat_log:
 		if e is Dictionary and str(e.get("k", "")) == "hit" and str(e.get("from", "")) == str(w.from) and str(e.get("by_dev", "")) == net.my_id() \
-				and not (w.seen as Array).has(str(e.get("id", ""))):
+				and (str(e.get("id", "")) == line if line != "" else not (w.seen as Array).has(str(e.get("id", "")))):
 			return "" if e.get("miss", false) or e.get("undone", false) else "yes"
 	return "ask"
 
@@ -3462,30 +3549,23 @@ func _smite_seen(net) -> Array:
 # then its radiant damage to the DM, for the one the swing hit. A miss, a creature the hit dropped
 # already (a slot spent on nothing), or none in a minute: nothing asked, nothing spent.
 func _smite_verdict() -> void:
-	if _smite_wait.is_empty():
-		return
-	var net = _table()
-	if net == null or net.role == "" or Time.get_ticks_msec() - int(_smite_wait.ms) > 60000:
-		_smite_wait = {}
-		return
-	var e := _hit_line(net, _smite_wait)
-	if e.is_empty():
-		return
 	var w := _smite_wait
-	_smite_wait = {}
-	if e.get("miss", false) or e.get("down", false) or e.get("undone", false):
+	var word := _word("_smite_wait", w) if not w.is_empty() else ""
+	if word == "":
 		return
-	_smiting = true
-	_asking = {"key": "_smite_wait", "w": w}
-	var got := await _smite_roll(w.a, w.crit, net)
-	_asking = {}
-	_smiting = false
+	_smite_wait = {}
+	if word == "hit":
+		_smite_ask(w)
+
+func _smite_ask(w: Dictionary) -> void:
+	if not await _ask_turn("_smite_wait", w):
+		return
+	var got := await _smite_roll(w.a, w.crit, _table())
+	_ask_done(w)
 	if got.is_empty() or int(got.add) <= 0:
 		return  # (no bonus action left: not said after every hit)
 	_toast("Divine Smite", got.lines, [[str(got.add), dmg_col()]])
 	_send_attack("Divine Smite", null, false, int(got.add), "radiant", false, {"rolls": _said_rolls(got.lines), "aim": w.get("tg", {})})
-
-var _smiting := false  # its question is up: Cleave's waits behind it
 
 # ---------- 2024's Brutal Strike (core/class_play.gd brutal; armed on the turn's bar) ----------
 # Its dice go with the attack's damage, of the same type; its effect is asked once the DM's device says it hit, as
@@ -3513,24 +3593,18 @@ func _brutal_dice(a: Dictionary, crit: bool, rr: Dictionary) -> void:
 		net.combat_changed.connect(_brutal_verdict)
 
 func _brutal_verdict() -> void:
-	if _brutal_wait.is_empty():
-		return
-	var net = _table()
-	if net == null or net.role == "" or Time.get_ticks_msec() - int(_brutal_wait.ms) > 60000:
-		_brutal_wait = {}
-		return
-	var e := _hit_line(net, _brutal_wait)
-	if e.is_empty():
-		return
 	var w := _brutal_wait
-	_brutal_wait = {}
-	if e.get("miss", false) or e.get("down", false) or e.get("undone", false):
+	var word := _word("_brutal_wait", w) if not w.is_empty() else ""
+	if word == "":
 		return
-	await get_tree().process_frame
-	while _smiting:
-		await get_tree().process_frame
-	_smiting = true
-	_asking = {"key": "_brutal_wait", "w": w}
+	_brutal_wait = {}
+	if word == "hit":
+		_brutal_ask(w)
+
+func _brutal_ask(w: Dictionary) -> void:
+	var net = _table()
+	if not await _ask_turn("_brutal_wait", w):
+		return
 	var b := ClassPlay.brutal(ch)
 	var from: Array = (b.get("effects", []) as Array).duplicate()
 	var got := []
@@ -3544,8 +3618,7 @@ func _brutal_verdict() -> void:
 			break
 		got.append(one)
 		from.erase(one)
-	_asking = {}
-	_smiting = false
+	_ask_done(w)
 	if not is_inside_tree():
 		return  # asked again on the new sheet (_carry)
 	for x in got:
@@ -3578,27 +3651,19 @@ func _gift(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
 		_rider_add(rr, int(got.add), str(got.type), _dmg_type(a) if a.has("damage") else str(a.get("type", "")).to_lower())
 
 func _gift_verdict() -> void:
-	if _gift_wait.is_empty():
-		return
-	var net = _table()
-	if net == null or net.role == "" or Time.get_ticks_msec() - int(_gift_wait.ms) > 60000:
-		_gift_wait = {}
-		return
-	var e := _hit_line(net, _gift_wait)
-	if e.is_empty():
-		return
 	var w := _gift_wait
+	var word := _word("_gift_wait", w) if not w.is_empty() else ""
+	if word == "":
+		return
 	_gift_wait = {}
-	if e.get("miss", false) or e.get("down", false) or e.get("undone", false) or int(e.get("dmg", 1)) <= 0:
-		return  # (no damage dealt: "and deal damage to it")
-	await get_tree().process_frame
-	while _smiting:
-		await get_tree().process_frame
-	_smiting = true
-	_asking = {"key": "_gift_wait", "w": w}
+	if word == "hit":
+		_gift_ask(w)
+
+func _gift_ask(w: Dictionary) -> void:
+	if not await _ask_turn("_gift_wait", w):
+		return
 	var got := await _gift_roll(str(w.name), w.crit, w.tg)
-	_asking = {}
-	_smiting = false
+	_ask_done(w)
 	if got.is_empty():
 		return
 	_toast(str(got.name), got.lines, [[str(got.add), dmg_col()]] if int(got.add) > 0 else "")
@@ -3632,12 +3697,13 @@ func _gift_roll(attack: String, crit: bool, tg := {}) -> Dictionary:
 	_changed_quiet()
 	return out
 
-# The DM's device's line in the history for an attack w waits on ({name, seen}), {} while there's none.
+# The DM's device's line in the history for an attack w waits on ({name, seen, tg}), {} while there's none: the same
+# weapon's swing at someone else isn't it.
 func _hit_line(net, w: Dictionary) -> Dictionary:
 	var from := "%s (%s)" % [str(w.name), str(U.dg(ch, "identity").get("name", ""))]
 	for e in net.combat_log:
 		if e is Dictionary and str(e.get("k", "")) == "hit" and str(e.get("from", "")) == from and str(e.get("by_dev", "")) == net.my_id() \
-				and not (w.seen as Array).has(str(e.get("id", ""))):
+				and not (w.seen as Array).has(str(e.get("id", ""))) and str(e.get("to_id", "")) in ["", str(U.dg(w, "tg").get("id", ""))]:
 			return e
 	return {}
 
@@ -3656,7 +3722,7 @@ func _cleave_watch(a: Dictionary) -> void:
 	var net = _table()
 	if str(a.get("mastery", "")) != "Cleave" or not a.has("cleave") or not _to_dm() or (_cleaved != "" and _cleaved == _turn_now(net)):
 		return
-	_cleave_wait = {"name": str(a.name), "a": a.duplicate(), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()}
+	_cleave_wait = {"name": str(a.name), "a": a.duplicate(), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate(), "turn": _turn_now(net)}
 	if not net.combat_changed.is_connected(_cleave_verdict):
 		net.combat_changed.connect(_cleave_verdict)
 
@@ -3674,32 +3740,28 @@ func _cleave_foes(net, first: Dictionary, a: Dictionary) -> Array:
 		and TargetPick.gap(first, x) <= 1 and TargetPick.gap(me, x) * sq <= TargetPick.attack_reach(a) and not TargetPick.walled(walls, me, x))
 
 func _cleave_verdict() -> void:
-	if _cleave_wait.is_empty():
-		return
-	var net = _table()
-	if net == null or net.role == "" or Time.get_ticks_msec() - int(_cleave_wait.ms) > 60000:
-		_cleave_wait = {}
-		return
-	var e := _hit_line(net, _cleave_wait)
-	if e.is_empty():
-		return
 	var w := _cleave_wait
-	_cleave_wait = {}
-	if e.get("miss", false) or e.get("undone", false):
+	var word := _word("_cleave_wait", w) if not w.is_empty() else ""
+	if word == "":
 		return
-	await get_tree().process_frame
-	while _smiting:
-		await get_tree().process_frame
+	_cleave_wait = {}
+	if word == "hit":
+		_cleave_ask(w)
+
+func _cleave_ask(w: Dictionary) -> void:
+	var net = _table()
+	if not await _ask_turn("_cleave_wait", w):
+		return
 	var foes := _cleave_foes(net, w.tg, w.a)
-	if foes.is_empty():
+	if foes.is_empty() or (_cleaved != "" and _cleaved == str(w.get("turn", ""))):  # (used by another swing since)
+		_ask_done(w)
 		return
 	var words := {"no": "Nobody"}
 	for x in foes:
 		words[str(x.id)] = str(x.get("name", "?"))
-	_asking = {"key": "_cleave_wait", "w": w}
 	var got := await _ask_type("Cleave", foes.map(func(x): return str(x.id)) + ["no"], "", words, "who else?",
 		"One more attack with your %s, once a turn: +%d to hit, %s damage." % [str(w.a.name), int(w.a.toHit), str(w.a.cleave).to_lower()])
-	_asking = {}
+	_ask_done(w)
 	if got in ["", "no"]:
 		return
 	_cleaved = _turn_now(net)

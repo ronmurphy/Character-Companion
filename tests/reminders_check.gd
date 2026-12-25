@@ -137,6 +137,11 @@ func _run() -> void:
 	cond("p1", "Frightened", true, 2, {"who": "g1"})
 	eq("a player's own screen: you", words("p1", true, {}, "long")[0], "Frightened of Kenny: you can't move closer, and your attacks and checks have disadvantage while Kenny is in sight (2 rounds left).")
 	ok("a monster this player can't see: never its name", not "Kenny" in str(words("p1", true, {"g1": {}}, "long") + words("p1", true, {"g1": {}})), words("p1", true, {"g1": {}}, "long"))
+	var was_ch: Dictionary = net.ch
+	net.ch = {"state": {"aura": {"no": ["Frightened"], "no_by": "Arthas"}}}
+	eq("…in a paladin's Aura of Courage it does nothing", words("p1", true)[0], "Frightened: not in Arthas's aura")
+	eq("…only on their own screen: the aura is on their sheet", words("p1")[0], "Frightened of Kenny: can't go closer (2 rounds left)")
+	net.ch = was_ch
 	cond("p1", "Frightened", false)
 
 	# From a save they failed (core/table_net.gd take_hit → sheet_conds): the monster's name comes along.

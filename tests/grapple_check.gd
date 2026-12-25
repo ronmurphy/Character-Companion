@@ -43,7 +43,7 @@ func _initialize() -> void:
 	eq("Small: Medium yes, Large no", [Grapple.size_ok(small, {"id": "a", "size": "Medium"}), Grapple.size_ok(small, {"id": "b", "size": "L"})], [1, 0])
 
 	# 2014: the sheet's Athletics, and its advantage from the sheet.
-	eq("Athletics: STR 3 + proficiency 3, no advantage", Grapple.athletics(comp), {"total": 6, "mode": ""})
+	eq("Athletics: STR 3 + proficiency 3, no advantage", Grapple.athletics(comp), {"total": 6, "mode": "", "prof": true})
 	var adv: Dictionary = eri.duplicate(true)
 	adv.modifiers.append({"type": "advantage", "subType": "athletics"})
 	eq("advantage on Athletics", Grapple.athletics(Rules.compute(adv)).mode, "adv")

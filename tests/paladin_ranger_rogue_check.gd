@@ -13,8 +13,9 @@ const AttackMode := preload("res://core/attack_mode.gd")
 const TableNet := preload("res://core/table_net.gd")
 const BuildPlan := preload("res://core/build_plan.gd")
 const TurnUi := preload("res://ui/turn_ui.gd")
+const LevelUp := preload("res://core/level_up.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 57
+const ALL_OF_THEM := 78
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -26,7 +27,9 @@ func _run() -> void:
 	_made()
 	_hunter()
 	_rows()
+	_older_hunter()
 	await _at_the_table()
+	await _review()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -162,6 +165,30 @@ func _hunter() -> void:
 	ok("a build's own words find it", BuildPlan._pick("2014", "Ranger", "hunter", "colossus slayer") == "Colossus Slayer")
 	ok("an unarmed strike: 2014's yes, 2024's no", not ClassPlay.colossus(hero("Ranger", 3, [], "2014", {"features": feats(["Colossus Slayer"])}), {"kind": "unarmed"}).is_empty() and ClassPlay.colossus(hero("Ranger", 3, [], "2024", {"features": feats(["Colossus Slayer"])}), {"kind": "unarmed"}).is_empty())
 
+# One made before 2026-12-24: the choices were never asked, the counters weren't there.
+func _older_hunter() -> void:
+	var c := _up_to("2024", "Ranger", "Hunter", 14)
+	var opts: Array = Maker.hunter_names("2024")
+	c.features = c.features.filter(func(f): return not f.name in opts)
+	c.resources = c.resources.filter(func(r): return not r.name in ["Tireless", "Nature's Veil"])
+	for r in c.levelUps:
+		r["features"] = U.ag(r, "features").filter(func(f): return not f.name in opts)
+		r["new_res"] = U.ag(r, "new_res").filter(func(f): return not f.name in ["Tireless", "Nature's Veil"])
+	var has := func(n: String) -> int: return c.resources.filter(func(r): return r.name == n).size()
+	ok("an older ranger's counters come, once", Maker.catch_up(c) == 2 and Maker.catch_up(c) == 0 and has.call("Tireless") == 1 and has.call("Nature's Veil") == 1, c.resources)
+	ok("…with how often: WIS a long rest", Play.trackers(c).any(func(t): return t.name == "Tireless" and int(t.max) == maxi(1, int(Rules.compute(c).abilities.wis.mod))))
+	var due: Array = Maker.hunter_due(c)
+	ok("an older Hunter is asked at 3 and 7", due.map(func(d): return d.lv) == [3, 7] and str(due[0].name) == "Hunter's Prey" and due[0].from.map(func(e): return e.name) == ["Colossus Slayer", "Horde Breaker"], due)
+	Maker.hunter_take(c, due[0], "Horde Breaker")
+	ok("…Horde Breaker taken: on the sheet and in play, 7 still to ask", Fight.turn_kit(c, Rules.compute(c)).horde and Maker.hunter_due(c).map(func(d): return d.lv) == [7])
+	ok("one just made has nothing to ask", Maker.hunter_due(_up_to("2014", "Ranger", "Hunter", 15)) == [] and Maker.hunter_due(_up_to("2024", "Paladin", "Oath of Devotion", 7)) == [])
+	var ddb := c.duplicate(true)
+	ddb.erase("made")
+	ok("nor one from D&D Beyond", Maker.hunter_due(ddb) == [])
+	for i in 12:  # back to level 2
+		LevelUp.undo(c, 0)
+	ok("taking the levels back takes them along", int(c.classes[0].level) == 2 and has.call("Tireless") == 0 and has.call("Nature's Veil") == 0 and not c.features.any(func(f): return f.name == "Horde Breaker"), [c.classes, c.resources])
+
 func _rows() -> void:
 	var row := func(c: Dictionary, n: String) -> Dictionary:
 		for e in Bonus.options(c, Rules.compute(c)):
@@ -212,3 +239,130 @@ func _at_the_table() -> void:
 	net.combat_log = []
 	sh.queue_free()
 	await _frames()
+
+# The review of 2026-12-24: Reliable Talent wherever a check with proficiency is rolled, Tireless's action, and the
+# older Hunter's question on the sheet.
+func _review() -> void:
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	var rogue := hero("Rogue", 11, [], "2014", {"features": feats(["Reliable Talent"]), "modifiers": [{"type": "proficiency", "subType": "athletics"}, {"type": "proficiency", "subType": "medicine"}]})
+	var sh = load("res://ui/sheet.gd").new().setup(rogue)
+	root.add_child(sh)
+	await _frames()
+	# Heroic Inspiration's reroll is still that check.
+	var low := func(prof: bool) -> int:
+		var least := 99
+		for i in 60:
+			seed(i)
+			sh._last_d20 = {"d": 3, "bonus": 0, "minus": 0, "ms": Time.get_ticks_msec(), "prof": prof}
+			sh._heroic_reroll()
+			for l in _labels(root):  # its message: "d20 (12) + 0 = 12"
+				if str(l.text).begins_with("d20 (") and str(l.text).contains(" = "):
+					least = mini(least, str(l.text).get_slice(" = ", 1).to_int())
+			for l in _labels(root):
+				if str(l.text).begins_with("d20 ("):
+					l.text = ""
+		return least
+	ok("Heroic Inspiration's reroll of a skill: never under 10", low.call(true) == 10)
+	ok("…a save's can be", low.call(false) < 10)
+	await sh._d20("check", "str", 0, "Athletics", "", {"prof": true})
+	var was: bool = sh._last_d20.prof
+	await sh._d20("save", "dex", 0, "DEX save")
+	ok("…the sheet remembers which it was", was and not sh._last_d20.prof)
+	# The agent's roll.
+	var desk := Desk.new()
+	desk.ch = rogue
+	var tool := func(what: String) -> int:
+		var least := 99
+		for i in 60:
+			seed(i)
+			var said := str(load("res://core/agent_tools.gd").check(desk, what, "normal", false))
+			least = mini(least, RegEx.create_from_string("d20 \\((\\d+)\\)").search(said).get_string(1).to_int())
+		return least
+	ok("the agent's roll of a skill you're trained in: never under 10", tool.call("Athletics") == 10, tool.call("Athletics"))
+	ok("…another can be", tool.call("Arcana") < 10)
+	sh.queue_free()
+	await _frames()
+	# 2014's Grapple and Medicine for one who's down.
+	table_of(net, rogue)
+	net.lock_off = true
+	sh = load("res://ui/sheet.gd").new().setup(rogue)
+	root.add_child(sh)
+	var ui = load("res://ui/turn_ui.gd").new()
+	root.add_child(ui)
+	ui.set_character(rogue, "obsidian")
+	ui.active = true
+	ui.net = net
+	await _frames()
+	var rolls := func(k: String) -> int:
+		var least := 99
+		for i in 40:
+			seed(i)
+			net.combat_log = []
+			if k == "grapple":
+				await ui._grapple_go("Grapple", "", {"id": "g1", "name": "Goblin"}, 1)
+			else:
+				await ui._stable_roll({"name": "Tam", "dev": "x"})
+			least = mini(least, int(sh._last_d20.d))
+		return least
+	var g: int = await rolls.call("grapple")
+	var m: int = await rolls.call("stable")
+	ok("a 2014 Grapple's Athletics and Medicine for one who's down: never under 10", g == 10 and m == 10, [g, m])
+	net.lock_off = false
+	sh.queue_free()
+	# Tireless takes the action, and gives it back.
+	var c := hero("Ranger", 10, [], "2024", {"features": feats(["Tireless"]), "resources": [{"name": "Tireless", "max": 2, "used": 0, "reset": "long"}]})
+	table_of(net, c)
+	ui.set_character(c, "obsidian")
+	await _frames()
+	var row := func() -> Dictionary: return ui._bonus_opts().filter(func(e): return e.name == "Tireless")[0]
+	var left := func() -> int: return int(row.call().uses.left)
+	net.turn_use("action", "Dodge")
+	await ui._bonus_do(row.call(), "Use")
+	ok("Tireless with the action used: not now, nothing spent", left.call() == 2 and int(U.num(c.state.get("tempHp"))) == 0, c.state)
+	net.turn = {}
+	await ui._bonus_do(row.call(), "Use")
+	ok("…with it free: the use and the action", left.call() == 1 and int(c.state.tempHp) > 0 and net.my_turn().action, [c.state, net.my_turn()])
+	ui._bonus_mark("bonus", "Something")
+	ok("…the bonus action's undo leaves it alone", ui._bonus_undo() == "" and left.call() == 1 and int(c.state.tempHp) > 0)
+	var said: String = ui._bonus_undo("act_undo")
+	ok("…the Action's gives back the use, the hit points and the action", left.call() == 2 and int(U.num(c.state.get("tempHp"))) == 0 and not net.my_turn().action and said.contains("temporary HP"), [said, net.my_turn()])
+	for used in [false, true]:
+		net.turn = {}
+		net.my_turn()["aim"] = "used" if used else "on"
+		net.my_turn()["bonus_undo"] = {"what": "Steady Aim", "aim": true}
+		ui._bonus_undo()
+		ok("Steady Aim taken back %s" % ("after the attack it was for: no second one" if used else "before an attack: free again"), (ClassPlay.aim_no(net.my_turn()) == "") == not used, net.my_turn())
+	ui.queue_free()
+	net.fight = {}
+	net.role = ""
+	net.combat_log = []
+	await _frames()
+	# The older Hunter's question, on the app's own sheet.
+	var old := _up_to("2024", "Ranger", "Hunter", 3)
+	old.features = old.features.filter(func(f): return not f.name in Maker.hunter_names("2024"))
+	old["display"] = {"pictureAsked": true}
+	var kept := [0]
+	var st = load("res://ui/sheet.gd").new().setup(old, Store.new(kept))
+	root.add_child(st)
+	await _frames(8)
+	ok("an older Hunter's sheet asks for the prey", _label("Hunter's Prey · which one?") != null and _label("Horde Breaker") != null)
+	if _label("Horde Breaker") != null:
+		tap(_up(_label("Horde Breaker")))
+	await _frames(12)
+	ok("…the pick is on the sheet and saved", old.features.any(func(f): return f.name == "Horde Breaker") and kept[0] > 0 and _label("Hunter's Prey · which one?") == null)
+	st.queue_free()
+	await _frames()
+
+class Desk:
+	signal status_used
+	var ch: Dictionary
+	func say_roll(_a, _b, _c, _d, _e) -> void:
+		pass
+
+class Store:
+	var n: Array
+	func _init(k: Array) -> void:
+		n = k
+	func save(_c: Dictionary) -> void:
+		n[0] += 1

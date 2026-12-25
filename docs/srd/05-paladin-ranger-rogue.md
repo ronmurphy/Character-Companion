@@ -66,7 +66,7 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Feral Senses: 2014 no disadvantage against what you can't see | p. 37 | | The words only | | **missing** |
 | Foe Slayer: 2024 Hunter's Mark's d10 | | p. 59 | `core/srd_spells.gd rider_of` | paladin_ranger_rogue | **fixed** |
 | Foe Slayer: 2014 WIS on one attack or damage roll a turn | p. 37 | | The words only | | **missing** |
-| Hunter, its choices at 3 and 7 (2014: 11 and 15 too) | p. 37–38 | p. 61 | `core/maker.gd HUNTER`: they were never asked | paladin_ranger_rogue | **fixed** |
+| Hunter, its choices at 3 and 7 (2014: 11 and 15 too) | p. 37–38 | p. 61 | `core/maker.gd HUNTER`: they were never asked. A Hunter made before is asked when the sheet opens (`hunter_due`) | paladin_ranger_rogue | **fixed** |
 | Hunter, Hunter's Lore: its immunities, resistances and vulnerabilities | | p. 61 | The words only | | at the table |
 | Hunter, Colossus Slayer: 1d8 once a turn on a hurt creature | p. 37–38 | p. 61 | `core/class_play.gd colossus`, `ui/sheet.gd _colossus` | paladin_ranger_rogue | **fixed** |
 | Hunter, Giant Killer | p. 38 | | The words only | | at the table |
@@ -91,7 +91,7 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Uncanny Dodge | p. 40 | p. 63 | `core/reactions.gd` | hit, srd_fixes | right |
 | Cunning Strike (5), two at once (11), Devious Strikes (14) | | p. 63 | The words only | | **missing** |
 | Evasion | p. 40 | p. 63 | `core/play.gd evasion` | srd_fixes | right |
-| Reliable Talent: 9 or lower is a 10; 2014 from 11, 2024 from 7 | p. 40 | p. 63 | `core/play.gd reliable` | paladin_ranger_rogue | **fixed** |
+| Reliable Talent: 9 or lower is a 10; 2014 from 11, 2024 from 7 | p. 40 | p. 63 | `core/play.gd reliable`: skills, doors, grapples, stabilizing, the reroll and the agent's rolls | paladin_ranger_rogue | **fixed** |
 | Blindsense: what's hidden within 10 ft | p. 40 | | | | at the table |
 | Slippery Mind | p. 40 | p. 63 | `core/maker.gd class_mods` | maker | right |
 | Elusive: no advantage against you | p. 40 | p. 63 | `core/class_play.gd elusive` | paladin_ranger_rogue | **fixed** |

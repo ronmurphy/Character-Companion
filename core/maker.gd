@@ -982,7 +982,75 @@ static func catch_up(ch: Dictionary) -> int:
 						break
 				ch["modifiers"] = U.ag(ch, "modifiers") + [e]
 				n += 1
+		n += _late_uses(ch, cls)
 	return n
+
+# The uses `class_uses` learned to count on 2026-12-24, for one made before: with the level each comes at.
+const LATE_USES := {"Tireless": 10, "Nature's Veil": 14, "Cleansing Touch": 14, "Stroke of Luck": 20}
+
+static func _late_uses(ch: Dictionary, cls: Dictionary) -> int:
+	var cn := str(cls.get("name", ""))
+	if not classes(_year(ch)).has(cn):
+		return 0
+	var n := 0
+	for r in class_uses(_year(ch), cn, clampi(int(U.num(cls.get("level"))), 1, 20)):
+		if not LATE_USES.has(r.name) or U.ag(ch, "resources").any(func(x): return x is Dictionary and str(x.get("name", "")) == r.name):
+			continue
+		var text := ""
+		for f in U.ag(ch, "features"):
+			if str(f.get("name", "")).begins_with(r.name):
+				text = str(f.get("description", ""))
+		var got := {"id": ""}
+		_put(ch, got, "resources", r, cn, text)
+		_late(ch, cn, int(LATE_USES[r.name]), got)
+		n += 1
+	return n
+
+# What a level should have brought (got: a record as `_put` fills it), on the sheet now; kept in that level's own
+# record too, so taking the level back takes it along.
+static func _late(ch: Dictionary, cn: String, lv: int, got: Dictionary) -> void:
+	var rec := {}
+	for r in U.ag(ch, "levelUps"):
+		if str(r.get("class", "")) == cn and int(U.num(r.get("to"))) == lv:
+			rec = r
+			break
+	for k in {"mods": "modifiers", "features": "features", "new_res": "resources"}:
+		for e in U.ag(got, k):
+			if rec.is_empty():
+				e.erase("levelUp")
+			else:
+				e["levelUp"] = str(rec.id)
+				rec[k] = U.ag(rec, k) + [e.duplicate(true)]
+			var on: String = {"mods": "modifiers", "features": "features", "new_res": "resources"}[k]
+			ch[on] = U.ag(ch, on) + [e]
+
+# A Hunter made before the app asked their choices (2026-12-24): those still to make, [{ci, lv, name, from:
+# [{id, name, text}]}]. The sheet asks them (ui/sheet.gd _hunter_ask).
+static func hunter_due(ch: Dictionary) -> Array:
+	var out := []
+	var y := _year(ch)
+	var list := U.ag(ch, "classes")
+	for ci in list.size():
+		var cls = list[ci]
+		if not (cls is Dictionary) or not (ch.get("made") is Dictionary or cls.get("joined", false)) or str(cls.get("name", "")) != "Ranger" or _sub_of(cls) != "Hunter":
+			continue
+		for lv in HUNTER.get(y, {}):
+			var can: Dictionary = HUNTER[y][lv]
+			# (Evasion and Uncanny Dodge are a rogue's too, and Evasion a monk's.)
+			if int(U.num(cls.get("level"))) < lv or U.ag(ch, "features").any(func(f): return can.has(str(f.get("name", ""))) and not str(f.get("source", "")).get_slice(" ", 0) in ["Rogue", "Monk"]):
+				continue
+			out.append({"ci": ci, "lv": lv, "name": HUNTER_OF[lv], "from": can.keys().map(func(k): return {"id": k, "name": k, "text": can[k]})})
+	return out
+
+static func hunter_take(ch: Dictionary, due: Dictionary, id: String) -> void:
+	var got := {"id": ""}
+	_choose(ch, got, {"key": "hunter", "cn": "Ranger", "from": due.from}, [id])
+	_late(ch, "Ranger", int(due.lv), got)
+	for r in U.ag(ch, "levelUps"):
+		if str(r.get("class", "")) == "Ranger" and int(U.num(r.get("to"))) == int(due.lv):
+			if not (r.get("picks") is Dictionary):
+				r["picks"] = {}
+			r.picks["hunter"] = [id]
 
 # How many skills a class doubles at exactly this level (Expertise).
 static func expertise_at(year: String, cn: String, lv: int) -> int:

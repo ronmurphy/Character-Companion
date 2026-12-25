@@ -2419,10 +2419,7 @@ func _action_list() -> void:
 			_close_pop()
 			net.say("turn", "Your Help was already used: an ally rolled with it.", 4.0)
 			return
-		var said := ""
-		var bu = tu.get("bonus_undo")
-		if bu is Dictionary and str(bu.get("turn", "")) == "action":
-			said = _bonus_undo()  # a potion drunk with the Action: back in the pack, its healing gone
+		var said := _bonus_undo("act_undo")  # a potion drunk with the Action: back in the pack, its healing gone
 		_grapple_undo(tu)
 		if "Help" in tu.did and net.in_fight() and not net.my_entry().is_empty():
 			net.fight_op({"op": "help_off", "by": str(net.my_entry().id)})  # the ally's advantage goes too
@@ -2585,7 +2582,7 @@ func _stable_roll(e: Dictionary) -> void:
 		if sk is Dictionary and str(sk.get("id", "")) == "medicine":
 			med = sk
 	var nm := str(e.get("name", "?"))
-	var r: Array = await sh._d20("check", "wis", int(med.get("total", 0)), "Medicine: stabilize %s (DC 10)" % nm, "", {"adv": med.get("advFrom", []), "dis": med.get("disFrom", [])})
+	var r: Array = await sh._d20("check", "wis", int(med.get("total", 0)), "Medicine: stabilize %s (DC 10)" % nm, "", {"adv": med.get("advFrom", []), "dis": med.get("disFrom", []), "prof": U.num(med.get("prof")) >= 1})
 	if r.is_empty():
 		return
 	net.turn_use("action", "Help" if Bonus.rules(ch) == "2024" else "Stabilize")
@@ -2933,7 +2930,7 @@ func _grapple_go(what: String, how: String, tg: Dictionary, size: int) -> void:
 		_bonus_toast(title, Grapple.words(e)[1])
 	else:
 		var ath: Dictionary = Grapple.athletics(comp)
-		var r: Array = await sh._d20("check", "str", int(ath.total), "Athletics: " + title, str(ath.mode))
+		var r: Array = await sh._d20("check", "str", int(ath.total), "Athletics: " + title, str(ath.mode), {"prof": ath.prof})
 		if r.is_empty() or not is_instance_valid(sh):
 			return  # tapped away: no roll, nothing used
 		e["roll"] = int(r[1])
@@ -3048,8 +3045,7 @@ func _bonus_list() -> void:
 		_close_pop()]]
 	if tu.get("bonus", false):
 		btns.push_front(["Not used after all", func():
-			var bu = tu.get("bonus_undo")
-			var said := _bonus_undo() if not (bu is Dictionary and str(bu.get("turn", "")) == "action") else ""  # not an Action's item
+			var said := _bonus_undo()
 			tu.bonus = false
 			tu.erase("bonus_by")
 			tu.did = tu.did.filter(func(x): return not str(x).begins_with("Bonus: "))
@@ -3174,6 +3170,10 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 		return
 	var said := ""
 	var undo := {"what": str(e.name), "key": key, "n": 1 if key != "" and pays and Bonus.left_of(ch, key) > 0 else 0}
+	if str(e.kind) in ["heal", "temp"] and str(e.get("turn", "bonus")) == "action":  # Tireless, 2014's Wholeness of Body
+		if _blocked("action"):
+			return
+		undo["turn"] = "action"  # its undo is the Action's "Not used after all" (_bonus_undo)
 	match str(e.kind):
 		"rage":
 			var r := ""
@@ -3978,17 +3978,19 @@ func channel() -> void:
 
 # What the last bonus action spent, for "Not used after all": the uses, the potion, your own
 # healing, Rage. Healing that went to another player stays theirs (the DM can fix it).
+# The Action's (undo.turn "action": Tireless, a potion with it) is kept apart from the bonus action's: a turn has both.
 func _bonus_undo_keep(undo: Dictionary) -> void:
 	var tu: Dictionary = net.my_turn()
 	if not tu.is_empty():
-		tu["bonus_undo"] = undo
+		tu["act_undo" if str(undo.get("turn", "")) == "action" else "bonus_undo"] = undo
 
-func _bonus_undo() -> String:
+func _bonus_undo(of := "bonus_undo") -> String:
 	var tu: Dictionary = net.my_turn()
-	var u: Dictionary = tu.get("bonus_undo", {}) if tu.get("bonus_undo") is Dictionary else {}
-	tu.erase("bonus_undo")
-	tu.erase("flurry")  # Flurry of Blows not used after all: its strikes go too
-	tu.erase("flurry_at")
+	var u: Dictionary = tu.get(of, {}) if tu.get(of) is Dictionary else {}
+	tu.erase(of)
+	if of == "bonus_undo":
+		tu.erase("flurry")  # Flurry of Blows not used after all: its strikes go too
+		tu.erase("flurry_at")
 	var back := []
 	if str(u.get("key", "")) != "" and int(u.get("n", 0)) > 0:
 		for tr in Play.trackers(ch):
@@ -4030,8 +4032,9 @@ func _bonus_undo() -> String:
 			back.append(" and ".join((u.mind as Array).map(func(x): return str(x.n))) + " (on again)")
 	if u.get("aim", false):
 		if str(tu.get("aim", "")) == "used":
-			back.append("the attack you aimed keeps its advantage")
-		tu.erase("aim")
+			back.append("the attack you aimed keeps its advantage")  # (so no aiming again, and still no moving)
+		else:
+			tu.erase("aim")
 	if str(u.get("fx", "")) != "":
 		Effects.set_on(ch, str(u.fx), false)
 		back.append("%s is off" % str(u.fx))

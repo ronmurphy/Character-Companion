@@ -10,7 +10,7 @@ const Bonus := preload("res://core/bonus.gd")
 const Channel := preload("res://core/channel.gd")
 const U := preload("res://core/util.gd")
 const BuildPlan := preload("res://core/build_plan.gd")
-const ALL_OF_THEM := 65
+const ALL_OF_THEM := 78
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -21,6 +21,7 @@ func _run() -> void:
 	_counters()
 	_beast()
 	await _strike_asks()
+	await _strike_word()
 	await _at_the_table()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
@@ -210,7 +211,7 @@ func _strike_asks() -> void:
 	ok("the next turn: the last pick first, its dice doubled on a critical hit", lit != null and lit.get_index() == 0 and _label_with("2d8 more") != null, lit)
 	close.call()
 	await _frames(12)
-	ok("…closed: kept for a later hit, nothing sent", _label(ASKS) == null and attacks_in(sent(net)).is_empty() and sh._asking.is_empty())
+	ok("…closed: kept for a later hit, nothing sent", _label(ASKS) == null and attacks_in(sent(net)).is_empty() and sh._asks.is_empty())
 	hit.call()
 	await _frames()
 	await says.call("ps4")
@@ -241,6 +242,92 @@ func _strike_asks() -> void:
 	ok("2024 Divine Strike: radiant or necrotic", ds.call("2024", "").get("picks") == ["radiant", "necrotic"])
 	ok("2014: Life's radiant isn't a choice; a domain with three types is", not ds.call("2014", "an extra 1d8 radiant damage to the target.").has("picks") \
 		and ds.call("2014", "an extra 1d8 cold, fire, or lightning damage (your choice) to the target. At 14th, 2d8 radiant.").get("picks") == ["cold", "fire", "lightning"], ds.call("2014", "an extra 1d8 cold, fire, or lightning damage (your choice) to the target."))
+	net.lock_off = false
+	net.fight = {}
+	net.role = ""
+	net.combat_log = []
+	sh.queue_free()
+	await _frames()
+
+# Which creature a strike is for, a miss the DM calls a hit after all, a swing with no damage, and two questions on
+# one hit with the phone turned between them (the review, 2026-12-24).
+func _strike_word() -> void:
+	var net = load("res://core/table_net.gd").get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	var c := hero("Druid", 8, [], "2024", {"features": feats(["Elemental Fury: Primal Strike", "Fire's Burn"]), "resources": [{"name": "Fire's Burn", "max": 3, "used": 0, "reset": "long"}]})
+	table_of(net, c)
+	net.lock_off = true
+	var sh = load("res://ui/sheet.gd").new().setup(c)
+	root.add_child(sh)
+	await _frames()
+	var staff := {"name": "Quarterstaff", "kind": "weapon", "toHit": 5, "damage": "1d8+3 Bludgeoning"}
+	const ASKS := "Primal Strike · which type?"
+	const BURN := "Fire's Burn · on this hit?"
+	var says := func(id: String, to: String, more := {}):
+		net._log_merge({"id": id, "k": "hit", "from": "Quarterstaff (Eri)", "to": to, "to_id": to, "by_dev": net.device_id(), "miss": false, "down": false, "undone": false, "taken": 6}.merged(more, true))
+		await _frames(8)
+	var close := func(text: String):
+		var asked := _label(text)
+		while asked.get_parent() != null and not asked.is_in_group("cc_popup"):
+			asked = asked.get_parent()
+		asked.queue_free()
+		await _frames(8)
+	var aim := func(id: String): c.maps[0].tokens[0].target = id
+	# A swing that did no damage is still sent, since a strike waits for its word.
+	sent(net)
+	await sh._rider_roll(staff, false, "")
+	sh._send_attack("Quarterstaff", 15, false, 0, "bludgeoning", false)
+	await _frames()
+	var out0 := attacks_in(sent(net))
+	ok("a swing with no damage goes to the DM too when a strike waits on it", out0.size() == 1 and int(out0[0].dmg) == 0 and int(out0[0].roll) == 15, out0)
+	sh._send_attack("Dagger", 15, false, 0, "piercing", false)
+	await _frames()
+	ok("…one nothing waits on doesn't", attacks_in(sent(net)).is_empty())
+	# The next swing, at another creature, hits first: the strike is for that one.
+	aim.call("g2")
+	await sh._rider_roll(staff, false, "")
+	await says.call("w1", "g2")
+	ok("the hit on Grik asks about Grik, not the goblin swung at before", _label(ASKS) != null and _label_with("on Grik") != null and sh._strike_wait.size() == 1 and str(sh._strike_wait[0].tg.id) == "g1", sh._strike_wait)
+	tap(_up(_label("Cold")))
+	await _frames(12)
+	var gone := attacks_in(sent(net))
+	ok("…and goes to Grik", gone.size() == 1 and str(gone[0].to_id) == "g2", gone)
+	# A miss, then the DM's tap on "It hits".
+	aim.call("g1")
+	net.fight.round = 7
+	sh._strike_wait.clear()
+	await sh._rider_roll(staff, false, "")
+	await says.call("w2", "g1", {"miss": true, "taken": 0})
+	ok("a miss: nothing asked, but it's kept", _label(ASKS) == null and sh._strike_wait.is_empty() and sh._missed.size() == 1, sh._missed)
+	await says.call("w2", "g1")
+	ok("…the DM calls it a hit after all: asked now", _label(ASKS) != null and sh._missed.is_empty())
+	tap(_up(_label("Cold")))
+	await _frames(12)
+	gone = attacks_in(sent(net))
+	ok("…once", gone.size() == 1 and str(gone[0].to_id) == "g1" and _label(ASKS) == null, gone)
+	await sh._rider_roll(staff, false, "")
+	ok("…and that was this turn's", sh._strike_wait.is_empty())
+	await says.call("w2", "g1", {"miss": true, "taken": 0})
+	await sh._rider_roll(staff, false, "")
+	ok("…until the DM says it missed after all", sh._strike_wait.size() == 1)
+	# One hit, two questions; the phone turned while the first is up.
+	net.fight.round = 8
+	sh._strike_wait.clear()
+	var rr: Dictionary = await sh._rider_roll(staff, false, "")
+	await sh._gift(staff, false, true, rr)
+	await says.call("w3", "g1")
+	ok("a hit with two questions: one at a time", int(_label(ASKS) != null) + int(_label(BURN) != null) == 1 and sh._asks.size() == 2, sh._asks)
+	var turned = load("res://ui/sheet.gd").new().setup(c)
+	sh.queue_free()
+	root.add_child(turned)
+	sh = turned
+	await _frames(12)
+	var one := ASKS if _label(ASKS) != null else BURN
+	ok("…the phone turned: both still there", int(_label(ASKS) != null) + int(_label(BURN) != null) == 1 and sh._asks.size() == 2, sh._asks)
+	await close.call(one)
+	ok("…the second after the first", _label(one) == null and _label(BURN if one == ASKS else ASKS) != null and sh._asks.size() == 1, sh._asks)
+	await close.call(BURN if one == ASKS else ASKS)
+	ok("…and then none", sh._asks.is_empty() and _label(ASKS) == null and _label(BURN) == null)
 	net.lock_off = false
 	net.fight = {}
 	net.role = ""

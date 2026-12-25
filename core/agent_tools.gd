@@ -246,6 +246,7 @@ static func check(desk, what: String, mode: String, with_damage: bool) -> Dictio
 	var attack = null
 	var kind := "check"
 	var ab := ""
+	var prof := false  # a skill you're proficient in: Reliable Talent (core/play.gd)
 	if w in ["initiative", "init"]:
 		title = "Initiative"
 		bonus = int(s.initiative.total)
@@ -256,6 +257,7 @@ static func check(desk, what: String, mode: String, with_damage: bool) -> Dictio
 				title = str(sk.name) + " check"
 				bonus = int(sk.total)
 				ab = str(sk.get("ability", ""))
+				prof = U.num(sk.get("prof")) >= 1
 	if bonus == null:
 		for a in Rules.FULL:
 			var full := str(Rules.FULL[a]).to_lower()
@@ -282,7 +284,7 @@ static func check(desk, what: String, mode: String, with_damage: bool) -> Dictio
 	# fails; the agent's mode adds its own advantage or disadvantage.
 	var had_next := Play.next_roll(ch)
 	var had_skip := U.ag(U.dg(ch, "state"), "skipOnce").size() > 0
-	var r: Dictionary = Play.roll_d20(ch, kind, ab, {"advantage": "adv", "disadvantage": "dis"}.get(mode, ""))
+	var r: Dictionary = Play.roll_d20(ch, kind, ab, {"advantage": "adv", "disadvantage": "dis"}.get(mode, ""), {"prof": prof})
 	var d: int = r.d
 	var total: int = d + bonus - int(r.minus)
 	var might: int = load("res://core/class_play.gd").might(ch, kind, ab)

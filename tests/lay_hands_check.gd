@@ -281,7 +281,7 @@ func _turn() -> void:
 		ui.lay_hands()
 		await _frames()
 		ok("%s: a second one this turn is stopped" % y, root.get_node_or_null("LayHands") == null and LH.left(bee) == 10)
-		var back: String = ui._bonus_undo()
+		var back: String = ui._bonus_undo("act_undo" if kind == "action" else "bonus_undo")
 		ok("%s: Not used after all: points, hit points and Poisoned back" % y, LH.left(bee) == 25 and int(bee.state.damage) == 12 and Play.has_condition(bee, "Poisoned") and back.contains("15 points"), [back, LH.left(bee), bee.state])
 		ok("%s: …and the DM's Undo doesn't give them twice" % y, net.heal_spent().is_empty(), net.heal_spent())
 	ui.queue_free()

@@ -150,6 +150,12 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 	var out := []
 	var put := func(key: String, short: String, long: String, tone := "warn"):
 		out.append({"key": key, "short": short, "long": long, "tone": tone})
+	# In a paladin's Aura of Courage or Devotion (core/play.gd aura_no) the condition does nothing for now.
+	var calm := func(n: String) -> bool:
+		var by_aura := str(Play.aura_no(net.ch, n)) if me and net.ch is Dictionary else ""
+		if by_aura != "" and not cond.call(n).is_empty():
+			put.call(n, "%s: not in %s" % [n, by_aura], "%s: it does nothing to you while you're in %s." % [n, by_aura])
+		return by_aura != ""
 	# The whole turn gone: nothing else matters.
 	for n in ["Unconscious", "Petrified", "Paralyzed"] + (["Stunned"] if y != "2024" else []):
 		var c: Dictionary = cond.call(n)
@@ -178,14 +184,14 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 		var b := by(net, e, "Restrained", hide)
 		var w := "Restrained" + ((" by %s" % (b.spell if str(b.get("spell", "")) != "" else b.name)) if not b.is_empty() else "")
 		put.call("Restrained", "%s: can't move%s" % [w, left.call("Restrained")], "%s: %s can't move, and %s attacks have disadvantage%s." % [w, it, its, left.call("Restrained")])
-	if not cond.call("Frightened").is_empty():
+	if not calm.call("Frightened") and not cond.call("Frightened").is_empty():
 		var b := by(net, e, "Frightened", hide)
 		var who := str(b.get("name", ""))
 		if who != "":
 			put.call("Frightened", "Frightened of %s: can't go closer%s" % [who, left.call("Frightened")], "Frightened of %s: %s can't move closer, and %s attacks and checks have disadvantage while %s in sight%s." % [who, it, its, "it's" if who == "something" else who + " is", left.call("Frightened")])
 		else:
 			put.call("Frightened", "Frightened: attacks at disadvantage%s" % left.call("Frightened"), "Frightened: %s can't move closer to what scares %s, and %s attacks and checks have disadvantage while it's in sight%s." % [it, "you" if me else ("it" if monster else "them"), its, left.call("Frightened")])
-	if not cond.call("Charmed").is_empty():
+	if not calm.call("Charmed") and not cond.call("Charmed").is_empty():
 		var b := by(net, e, "Charmed", hide)
 		var who := str(b.get("name", ""))
 		if who != "":
