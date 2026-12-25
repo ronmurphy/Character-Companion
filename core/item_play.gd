@@ -533,6 +533,19 @@ static func _lethargy_off(ch: Dictionary, gone: Array) -> Array:
 	_conds_after(ch, gone)
 	return gone.map(func(r): return str(r.name))
 
+# A condition with a time of its own (the DM's call: "Poisoned for 1 hour"), kept beside the potions till it's up; a
+# minute counts the rounds of a fight. Taken off by hand, its time goes too (core/play.gd set_condition).
+static func cond_for(ch: Dictionary, name: String, secs: int, from: String, fight_id := "", round := 0) -> void:
+	var short := secs <= 60
+	_put(ch, all_on(ch) + [{"key": "cond:%s:%d" % [name, Time.get_ticks_usec()], "kind": "cond", "id": "", "name": "%s (%s)" % [name, from], "fam": name, "at": int(Time.get_unix_time_from_system()),
+		"fight": fight_id if short else "", "round": round, "rounds": 10 if short else 0, "hours": 0.0 if short else secs / 3600.0, "e": {"cond": name, "text": "From %s." % from}}])
+
+static func cond_time(ch: Dictionary, name: String) -> Dictionary:
+	for r in records(ch):
+		if str(r.get("kind", "")) == "cond" and str(r.get("fam", "")) == name:
+			return r
+	return {}
+
 # End one (End on its card). Returns what's said about a condition it took away.
 static func end(ch: Dictionary, key: String) -> String:
 	var gone := all_on(ch).filter(func(r): return str(r.get("key", "")) == key)
@@ -628,7 +641,7 @@ static func undo_end(ch: Dictionary, back: Array) -> void:
 # ends that); a short one (an hour) what lasts an hour or less, and the switches (a flame put out, boots stopped).
 static func rest(ch: Dictionary, long: bool) -> void:
 	var gone := all_on(ch).filter(func(r): return str(r.get("kind", "")) == "switch" or float(r.get("hours", 0)) <= (8.0 if long else 1.0) or (long and r.get("slept", false)))
-	gone = gone.filter(func(r): return not (str(r.get("kind", "")) == "coat" and int(r.get("rounds", 0)) == 0))  # an injury poison stays on its weapon till it's delivered (core/gear_use.gd coat)
+	gone = gone.filter(func(r): return str(r.get("kind", "")) != "light" and not (str(r.get("kind", "")) == "coat" and int(r.get("rounds", 0)) == 0))  # an injury poison stays on its weapon till it's delivered, a torch burns by the clock (core/gear_use.gd)
 	if long:
 		for r in all_on(ch):
 			r["slept"] = true

@@ -2199,6 +2199,8 @@ static func set_condition(ch: Dictionary, name: String, on: bool, undo := false)
 				set_condition(ch, "Prone", false)
 	elif name == "Prone":
 		st.erase("fell")  # stood up, or put on by hand: not the faint's any more
+	if not on and not ItemPlay.cond_time(ch, name).is_empty():
+		ItemPlay._put(ch, ItemPlay.all_on(ch).filter(func(r): return not (str(r.get("kind", "")) == "cond" and str(r.get("fam", "")) == name)))
 	var list: Array = U.ag(st, "conditions").filter(func(c): return str(c.get("name")) != name)
 	if on:
 		list.append({"name": name, "level": null})
@@ -2517,12 +2519,16 @@ static func time_up(ch: Dictionary, due: Array) -> Dictionary:
 			"shape":
 				undo["shape"] = shape(ch).duplicate()
 				undo["shapeTemp"] = leave_shape(ch)
+	for x in items.filter(func(i): return str(i.get("kind", "")) == "light"):
+		load("res://core/gear_use.gd").burnt_out(ch, x)
 	if items.size():
 		ItemPlay.end_these(ch, items)
 		undo["items"] = items.map(func(x): return (x as Dictionary).duplicate())
 	return undo
 
 static func time_up_back(ch: Dictionary, undo: Dictionary) -> void:
+	for x in U.ag(undo, "items").filter(func(i): return str(i.get("kind", "")) == "light"):
+		load("res://core/gear_use.gd").burnt_out(ch, x, true)
 	undo_end_of_fight(ch, undo)
 	var st := _state(ch)
 	if undo.get("bard") is Dictionary and inspired_raw(ch).is_empty():

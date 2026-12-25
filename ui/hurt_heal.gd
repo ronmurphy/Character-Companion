@@ -4,21 +4,26 @@
 # rolled once for everyone picked; each player's device takes it as a DM's hit (resistance, temp HP,
 # concentration: core/table_net.gd take_hit) or a heal (_heal_in), and the history keeps it with
 # Undo. "Save for half…" hands it to the call for a save (ui/save_call.gd) instead.
+# "Rolls to hit" (a trap's darts, SRD 5.1's "+8 to hit"): a d20 for each of them against their AC first.
 # From the turn list (beside "Call a save") and the DM's table menu (outside a fight too).
 extends Control
 
 const K := preload("res://ui/kit.gd")
 const Play := preload("res://core/play.gd")
 const SaveCall := preload("res://ui/save_call.gd")
+const CombatLog := preload("res://ui/combat_log.gd")
 
 var t: Dictionary
 var net
 var _mode := "damage"
+var _rolls := false  # it rolls to hit, with _hit
+var _hit := 5
 var _who := {}  # device → ticked
 var _names := {}  # device → name
 var _what: LineEdit
 var _amt: LineEdit
 var _modes: HBoxContainer
+var _hits: HBoxContainer
 var _who_flow: HFlowContainer
 var _go: HBoxContainer
 var _err: Label
@@ -77,6 +82,8 @@ func _ready() -> void:
 	K.field(_amt, t, 15)
 	_amt.text_submitted.connect(func(_s): _send())
 	v.add_child(_amt)
+	_hits = K.HB(6)
+	v.add_child(_hits)
 	v.add_child(K.L("WHO", t.fb, 11, t.accent))
 	_who_flow = HFlowContainer.new()
 	_who_flow.add_theme_constant_override("h_separation", int(6 * K.S))
@@ -114,7 +121,7 @@ func _picked() -> Array:
 	return out
 
 func _fill() -> void:
-	for box in [_modes, _who_flow, _go]:
+	for box in [_modes, _hits, _who_flow, _go]:
 		for c in box.get_children():
 			c.name = "Gone%d" % c.get_instance_id()
 			c.queue_free()
@@ -124,6 +131,17 @@ func _fill() -> void:
 			_mode = mm
 			_fill(), "Mode_" + mm))
 	_amt.placeholder_text = {"damage": "Damage: 4d10 fire, or 10", "heal": "Healing: 2d4+2, or 10", "temp": "Temp HP: 1d8+3, or 9"}[_mode]
+	if _mode == "damage":
+		_hits.add_child(_chip("Rolls to hit" if _rolls else "It hits", _rolls, func():
+			_rolls = not _rolls
+			_fill(), "RollsToHit"))
+		if _rolls:
+			for x in [["−", -1, "HitDown"], ["+", 1, "HitUp"]]:
+				var by: int = x[1]
+				_hits.add_child(_chip(x[0], false, func():
+					_hit = clampi(_hit + by, 0, 20)
+					_fill(), x[2]))
+			_hits.add_child(K.center_v(K.L("+%d" % _hit, t.fb, 15, t.text)))
 	if _who.is_empty():
 		_who_flow.add_child(K.L("Nobody at the table yet.", t.fb, 13, t.text2))
 	for dev in _who:
@@ -150,6 +168,10 @@ func _send() -> void:
 		_err.visible = true
 		return
 	var what := _what.text.strip_edges()
+	if _mode == "damage" and _rolls:
+		_attack(devs, what if what != "" else "The DM")
+		close()
+		return
 	var n := int(d.n)
 	for dev in devs:
 		match _mode:
@@ -163,6 +185,26 @@ func _send() -> void:
 	var rolled := (" (%s)" % str(d.text)) if str(d.text).contains("d") else ""
 	net.say("info", "%s%s: %s" % [word, rolled, ", ".join(devs.map(func(x): return str(_names[x])))], 5)
 	close()
+
+# A d20 against each one's AC, from their sheet (one that hasn't come: it hits, the DM's Undo is there); a hit's
+# damage is rolled for each, its dice twice on a 20.
+func _attack(devs: Array, what: String) -> void:
+	var said := []
+	for dev in devs:
+		var sh: Dictionary = net.sheet_for(str(dev))
+		var ac := int(load("res://core/engine.gd").compute(sh).armorClass.total) if not sh.is_empty() else 0
+		var d20 := randi_range(1, 20)
+		var hit: bool = d20 != 1 and (d20 == 20 or d20 + _hit >= ac)
+		var rolls := [CombatLog.d20("to hit", d20, d20 + _hit, "AC %d" % ac if ac > 0 else "", false, true)]
+		said.append("%s: %d%s, %s" % [str(_names[dev]), d20 + _hit, " vs AC %d" % ac if ac > 0 else "", "hit" if hit else "missed"])
+		if not hit:
+			net.log_put({"id": net.new_id(), "k": "hit", "from": what, "to": str(_names[dev]), "attack": "", "miss": true, "undone": false, "rolls": rolls, "at": Time.get_unix_time_from_system()})
+			continue
+		var amt := _amt.text.strip_edges().to_lower()
+		var d := parse(load("res://ui/sheet.gd").crit_dice(RegEx.create_from_string("(?<!\\d)d(?=\\d)").sub(amt, "1d", true)) if d20 == 20 else amt)
+		net.send_hit(str(dev), {"from": what, "to": str(_names[dev]), "attack": "", "dmg": int(d.n), "type": str(d.type), "dice": str(d.text), "roll": d20 + _hit, "ac": ac, "crit": d20 == 20,
+			"rolls": rolls + [CombatLog.roll("damage", str(d.text), "", false, true)]}.merged({"parts": d.parts} if d.has("parts") else {}))
+	net.say("info", "; ".join(said), 7)
 
 # Damage with a save for half: the call for a save, with this filled in.
 func _to_save() -> void:

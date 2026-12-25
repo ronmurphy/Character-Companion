@@ -947,6 +947,13 @@ static func compute(ch: Dictionary) -> Dictionary:
 			if atk.has("thrownDamage"):  # thrown off-hand (ui/turn_ui.gd _offhand_list): without 2014's Rage too
 				atk["offhandThrown"] = str(U.orv(w.get("damage"), "")) + (U.signed(off - rage_off) if off - rage_off != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
 		attacks.append(atk)
+	# A burning torch in hand (core/gear_use.gd light_on): 1 fire damage and no more, both years. 2024: "a Simple Melee
+	# weapon"; 2014 doesn't call it a weapon, so no proficiency.
+	if ItemPlay.records(ch).any(func(r): return str(r.get("kind", "")) == "light" and str(r.get("k", "")) == "torch"):
+		var t_prof: bool = Edition.is_2024(ch) and x.has("proficiency", "simple-weapons")
+		var t_parts: Array = [{"label": SHORT["str"] + " modifier", "value": x.am("str")}] + ([{"label": "Proficiency", "value": pb}] if t_prof else []) + x.bonus_parts(["weapon-attacks", "melee-weapon-attacks"])
+		attacks.append({"name": "Burning Torch", "kind": "weapon", "stuff": "plain", "toHit": int(total(t_parts)), "parts": t_parts, "proficient": t_prof, "damage": "1 Fire",
+			"notes": "Your lit torch" + ("" if t_prof else ", no proficiency"), "qty": 1, "ab": "str"})
 	var u_ab := "dex" if arts > 0 and x.am("dex") > x.am("str") else "str"
 	var u_parts: Array = [{"label": SHORT[u_ab] + " modifier", "value": x.am(u_ab)}, {"label": "Proficiency", "value": pb}]
 	var u_dmg := "%d Bludgeoning" % maxi(0, 1 + x.am("str") + Effects.melee_bonus(ch))  # STR 8: 0, as D&D Beyond shows it

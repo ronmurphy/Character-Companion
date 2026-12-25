@@ -23,6 +23,7 @@ var _half := true
 var _hide := false  # the DC kept from the players (remembered: DmDock pref "save_hide_dc")
 var _cover := 0  # half (2) or three-quarters (5) cover, on a DEX save (core/cover.gd): theirs, all of them
 var _conds := []  # put on with a failed save
+var _secs := 0  # how long they last, in seconds (0: till someone ends them)
 var _who := {}  # device → ticked
 var _names := {}  # device → name
 var _what: LineEdit
@@ -198,6 +199,10 @@ func _fill() -> void:
 			else:
 				_conds.append(c)
 			_fill(), "Cond_" + (c if c != "" else "None")))
+	if _conds.any(func(c): return not c in ["Prone", "Exhaustion"]):
+		_cond_flow.add_child(_chip({0: "Till it's ended", 60: "For 1 minute", 3600: "For 1 hour"}[_secs], _secs > 0, func():
+			_secs = {0: 60, 60: 3600, 3600: 0}[_secs]
+			_fill(), "Secs"))
 	if _who.is_empty():
 		_who_flow.add_child(K.L("Nobody at the table yet.", t.fb, 13, t.text2))
 	for dev in _who:
@@ -233,7 +238,7 @@ func _send() -> void:
 	var what := _what.text.strip_edges()
 	net.call_save(devs, {"what": what if what != "" else "The DM", "ab": _ab, "dc": _dc, "dmg": int(d.dmg), "type": str(d.type), "half": _half,
 		"parts": d.get("parts", []), "hide_dc": _hide, "cond": ", ".join(CONDS.filter(func(c): return c in _conds and c != "Exhaustion")),
-		"tire": 1 if "Exhaustion" in _conds else 0, "cover": _cover if _ab == "DEX" else 0})
+		"cond_secs": _secs, "tire": 1 if "Exhaustion" in _conds else 0, "cover": _cover if _ab == "DEX" else 0})
 	if str(d.text) != "":
 		net.say("info", "%s save, DC %d: %s damage (%s) on a fail" % [_ab, _dc, str(d.dmg), str(d.text)], 5)
 	close()

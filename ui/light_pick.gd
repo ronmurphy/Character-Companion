@@ -18,9 +18,12 @@ extends Control
 
 const K := preload("res://ui/kit.gd")
 const Walls := preload("res://core/walls.gd")
+const GearUse := preload("res://core/gear_use.gd")
+const Clock := preload("res://core/clock.gd")
+const U := preload("res://core/util.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
 
-const NAMES := {"torch": "Torch", "lantern": "Lantern", "candle": "Candle", "lamp": "Lamp", "brazier": "Brazier", "spell": "Light spell"}
+const NAMES := {"torch": "Torch", "lantern": "Lantern", "candle": "Candle", "lamp": "Lamp", "brazier": "Brazier", "spell": "Light spell", "hood": "Hood down"}
 
 var t: Dictionary
 var _quit_back := true
@@ -104,12 +107,26 @@ func _build(ch: Dictionary, net, rect: Rect2, after: Callable) -> void:
 		var k := str(g.k)
 		var sz: Array = Walls.LIGHTS.get(k, [0, 0])
 		var name := str(g.name) + (" ×%d" % int(g.n) if int(g.n) > 1 else "")
-		var sub := "%d ft bright, %d dim" % [int(sz[0]), int(sz[1]) - int(sz[0])]
+		var sub := "%d ft bright, %d dim" % [int(sz[0]), int(sz[1]) - int(sz[0])] if int(sz[0]) > 0 else "%d ft, dim" % int(sz[1])
+		# By the DM's game clock it burns down (core/gear_use.gd light_on): a started one says what's left of it, a
+		# lamp needs oil.
+		var dry := false
+		if net.the_clock().get("on", false) == true and GearUse.BURNS.has(k):
+			var burns := GearUse.fuel(ch, k, str(g.name))
+			dry = burns.is_empty()
+			if dry:
+				sub = "no oil left"
+			elif int(U.num(burns.get("burnt", 0))) > 0:
+				sub = "%s left" % Clock.left_words(int(GearUse.BURNS[k]) - int(U.num(burns.burnt)))
 		var fl := K.drawn(Vector2(16, 18), func(c: Control): MapShade.flame(c, c.size / 2, 11 * K.S, false))
 		var row := K.P({"fill": Color(t.text, 0.04), "radius": 8}, K.HB(8, [K.center_v(fl), K.expand(K.L(name, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})), K.center_v(K.L(sub, t.fb, 12, t.text2))]), [10, 9, 10, 9])
 		row.name = "Light_" + k
+		if dry:
+			row.modulate.a = 0.5
 		K.on_tap(row, func():
-			net.light_my_token(k)
+			if dry:
+				return
+			net.light_my_token(k, str(g.name))
 			queue_free()
 			if after.is_valid():
 				after.call())

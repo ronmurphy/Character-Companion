@@ -756,7 +756,8 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 	var have := Play.conditions(ch)
 	var conds := []
 	for c in Play.CONDITIONS:
-		var tg := _toggle(c, c in have, cond_col(c), again.bind("cond:" + c, not (c in have)), c)
+		var ct := ItemPlay.cond_time(ch, c)  # the DM's call gave it a time
+		var tg := _toggle(c + (" · " + ItemPlay.time_line(ch, ct, _fight_id(), _fight_round()) if not ct.is_empty() else ""), c in have, cond_col(c), again.bind("cond:" + c, not (c in have)), c)
 		K.on_hold(tg, _cond_info.bind(c))
 		conds.append(tg)
 	v.add_child(_chip_flow(conds))

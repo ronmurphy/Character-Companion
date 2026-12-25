@@ -14,6 +14,7 @@ const Edition := preload("res://core/edition.gd")
 const ItemSpells := preload("res://core/item_spells.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const ItemPlay := preload("res://core/item_play.gd")
+const Clock := preload("res://core/clock.gd")
 
 const GEAR := [
 	{"key": "ball bearings", "name": "Ball Bearings", "kind": "area", "btn": "Spill",
@@ -199,6 +200,57 @@ static func coat_shot(ch: Dictionary, attack: String) -> void:
 	r.shots = int(r.shots) - 1
 	if int(r.shots) <= 0:
 		ItemPlay.end(ch, str(r.key))
+
+# ---------- a light that burns down ----------
+# Both years: a torch and a candle burn for 1 hour, a lamp or lantern 6 hours on a flask of oil (2024: put out and
+# lit again "until it has burned for a total of 6 hours"). Only by the DM's game clock (core/clock.gd): what burns is
+# in play beside the potions (kind "light"); what's put out keeps its seconds burnt on the item.
+
+const BURNS := {"torch": 3600, "candle": 3600, "lamp": 6 * 3600, "lantern": 6 * 3600, "hood": 6 * 3600}
+
+# What light k burns: the torch or candle itself (its name on the sheet), for a lamp a flask of oil, a started one
+# first. {} for none.
+static func fuel(ch: Dictionary, k: String, name: String) -> Dictionary:
+	var out := {}
+	for it in U.ag(ch, "items"):
+		var n := str(it.get("name", "")).strip_edges()
+		var is_it: bool = n.to_lower() == name.to_lower() if k in ["torch", "candle"] else (BURNS.has(k) and RegEx.create_from_string("(?i)\\boil\\b(?! of)").search(n) != null)
+		if is_it and int(U.num(it.get("quantity", 1))) > 0 and (out.is_empty() or int(U.num(it.get("burnt", 0))) > int(U.num(out.get("burnt", 0)))):
+			out = it
+	return out
+
+# The light burning now (its record), {} for none.
+static func light_of(ch: Dictionary) -> Dictionary:
+	for r in ItemPlay.records(ch):
+		if str(r.get("kind", "")) == "light":
+			return r
+	return {}
+
+static func light_on(ch: Dictionary, k: String, name: String) -> void:
+	light_off(ch)
+	var it := fuel(ch, k, name)
+	if it.is_empty():
+		return
+	var left := maxi(60, int(BURNS[k]) - int(U.num(it.get("burnt", 0))))
+	ItemPlay._put(ch, ItemPlay.all_on(ch) + [{"key": "light:%x" % randi(), "kind": "light", "id": str(it.get("id", "")), "name": name, "fam": "light", "k": k,
+		"at": int(Time.get_unix_time_from_system()), "fight": "", "round": 0, "rounds": 0, "hours": left / 3600.0, "e": {"text": "Burning."}}])
+
+# Put out: what it burnt stays on its torch or its oil.
+static func light_off(ch: Dictionary) -> void:
+	var r := light_of(ch)
+	if r.is_empty():
+		return
+	var it = load("res://core/play.gd").item(ch, str(r.id))
+	if it is Dictionary and Clock.holds(ch, "item:" + str(r.key)):
+		it["burnt"] = int(BURNS[r.k]) - Clock.left_of(ch, "item:" + str(r.key), Clock.item_secs(r))
+	ItemPlay.end(ch, str(r.key))
+
+# Its time is up (core/play.gd time_up): that torch, or that flask of oil, is gone. back: the DM took the time back.
+static func burnt_out(ch: Dictionary, r: Dictionary, back := false) -> void:
+	var it = load("res://core/play.gd").item(ch, str(r.get("id", "")))
+	if it is Dictionary:
+		it["quantity"] = maxi(0, int(U.num(it.get("quantity", 1))) + (1 if back else -1))
+		it["burnt"] = int(BURNS[r.k]) - Clock.item_secs(r) if back else 0
 
 # A 2014 throw as an attack row for the sheet's own attack roll (ui/sheet.gd rail_attack): DEX, no
 # proficiency (an improvised weapon), or the sheet's Net row when it has one. Ranged: an enemy beside you

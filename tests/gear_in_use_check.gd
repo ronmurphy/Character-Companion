@@ -10,7 +10,8 @@ const GearUse := preload("res://core/gear_use.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const Steed := preload("res://core/steed.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 93
+const Walls := preload("res://core/walls.gd")
+const ALL_OF_THEM := 136
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -24,6 +25,10 @@ func _run() -> void:
 		await _antitoxin(y)
 		await _poison(y)
 	await _injury()
+	for y in ["2014", "2024"]:
+		await _light(y)
+	await _call_lasts()
+	await _trap()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -356,3 +361,174 @@ func _injury() -> void:
 	var l := attacks_in(sent(net))
 	ok("…a wound does: DC 13 or Poisoned, once", l.size() == 1 and l[0].get("cond", []) == ["Poisoned"] and int(l[0].dc) == 13 and GearUse.coat_on(c, "Dagger").is_empty(), l)
 	await _leave(net, s)
+
+# ---------- a light burns down by the game clock ----------
+
+func _light(y: String) -> void:
+	var net = Net.get_net(self)
+	var c := hero("Fighter", 5, [{"id": "to", "name": "Torch", "quantity": 2}, {"id": "hl", "name": "Lantern, Hooded", "quantity": 1}, {"id": "oz", "name": "Oil of Slipperiness", "quantity": 1}, {"id": "oi", "name": "Oil (flask)", "quantity": 1}], y)
+	await _dm_table(net, [])
+	net.fight = {}
+	net.ch.maps[0].light = "dark"
+	c["maps"] = net.ch.maps
+	net.ch = c
+	var me: Dictionary = net.table_tokens()[0]
+	var clock := func(add: int, on := true) -> void:
+		var k: Dictionary = net.the_clock().duplicate()
+		k.e = int(k.e) + add
+		k.on = on
+		net._clock_go(k)
+		net._clock_tick()
+	var qty := func(id: String) -> int: return int(Play.item(c, id).quantity)
+	clock.call(0, false)
+	ok("%s: a hooded lantern has its hood down as a light too, 5 ft and dim" % y, Walls.gear_lights(c).map(func(g): return g.k) == ["torch", "lantern", "hood"] and Walls.LIGHTS.hood == [0, 5], Walls.gear_lights(c))
+	net.light_my_token("torch", "Torch")
+	ok("…a torch lit: a row to swing it, 1 fire%s" % (", as a simple weapon" if y == "2024" else ", no proficiency"), str(atk(c, "Burning Torch").get("damage", "")) == "1 Fire" and atk(c, "Burning Torch").get("proficient") == (y == "2024"), atk(c, "Burning Torch"))
+	clock.call(0)
+	clock.call(40 * 60)
+	ok("…40 minutes on: still lit", str(me.light) == "torch" and qty.call("to") == 2)
+	net.light_my_token("")
+	ok("…put out: 40 minutes burnt, no row for it", int(Play.item(c, "to").get("burnt", 0)) == 2400 and atk(c, "Burning Torch").is_empty(), Play.item(c, "to"))
+	clock.call(3600)
+	ok("…an hour in the pack burns nothing", int(Play.item(c, "to").burnt) == 2400 and qty.call("to") == 2)
+	var pick = await _light_card(net, c, me)
+	ok("…the card says what's left of it", _label("20m left") != null)
+	tap(_up(_label("20m left")))
+	await _frames()
+	clock.call(0)
+	clock.call(19 * 60)
+	ok("…lit again: 19 of its 20 minutes", str(me.light) == "torch")
+	ItemPlay.rest(c, false)
+	ok("…a rest alone doesn't put it out: the clock does", not GearUse.light_of(c).is_empty())
+	clock.call(60)
+	ok("…burnt down: out, one torch fewer", str(me.light) == "" and qty.call("to") == 1 and GearUse.light_of(c).is_empty(), [me, Play.item(c, "to")])
+	clock.call(-60)
+	ok("…the DM takes the time back: lit, and there again", str(me.light) == "torch" and qty.call("to") == 2, [me, Play.item(c, "to")])
+	me.light = ""
+	clock.call(3600)
+	ok("…put out by the DM: it doesn't burn on", qty.call("to") == 2 and GearUse.light_of(c).is_empty(), Play.item(c, "to"))
+	net.light_my_token("hood", "Lantern, Hooded, hood down")
+	clock.call(0)
+	clock.call(2 * 3600)
+	net.light_my_token("")
+	net.light_my_token("lantern", "Lantern, Hooded")
+	clock.call(0)
+	clock.call(4 * 3600 - 60)
+	ok("…a lantern: six hours in all on a flask", str(me.light) == "lantern" and qty.call("oi") == 1, Play.item(c, "oi"))
+	clock.call(60)
+	ok("…then the flask is empty, the lantern kept", str(me.light) == "" and qty.call("oi") == 0 and qty.call("hl") == 1 and qty.call("oz") == 1)
+	pick = await _light_card(net, c, me)
+	tap(_up(_label("no oil left")))
+	await _frames()
+	ok("…no oil: it says so and doesn't light", str(me.light) == "", me)
+	pick.queue_free()
+	net.fight = {}
+	net.role = ""
+	await _frames()
+
+func _light_card(net, c: Dictionary, me: Dictionary) -> Control:
+	load("res://ui/light_pick.gd").tap(root.get_child(0), Themes.get_theme("obsidian"), c, net, Rect2(20, 20, 100, 30), str(me.get("light", "")))
+	await _frames()
+	return root.get_node("LightPick")
+
+# ---------- the DM's call: how long a condition lasts, and a trap that rolls to hit ----------
+
+func _call_lasts() -> void:
+	var net = Net.get_net(self)
+	await _dm_table(net, [])
+	net.fight = {}
+	var sc = load("res://ui/save_call.gd").open(self, Themes.get_theme("obsidian"), net)
+	await _frames()
+	ok("Call a save: no time for no condition", sc._cond_flow.get_node_or_null("Secs") == null)
+	sc._conds = ["Poisoned"]
+	sc._fill()
+	ok("…a condition: till it's ended, as before", _label("Till it's ended") != null)
+	tap(sc._cond_flow.get_node("Secs"))
+	tap(sc._cond_flow.get_node("Secs"))
+	ok("…or a minute, or an hour", sc._secs == 3600 and _label("For 1 hour") != null, sc._secs)
+	sc._names = {"p1": "Holt"}
+	sc._who = {"p1": true}
+	sc._what.text = "Poison Needle"
+	net.combat_log = []
+	sc._send()
+	await _frames()
+	var line: Dictionary = net.combat_log[-1] if net.combat_log.size() else {}
+	ok("…it goes with the call", int(line.get("cond_secs", 0)) == 3600 and str(line.get("cond_fail", "")) == "Poisoned", line)
+	# On the player's device.
+	var c := hero("Fighter", 5, [], "2014")
+	var card = load("res://ui/save_ask.gd").new().setup(Themes.get_theme("obsidian"), c, {"cond_fail": "Poisoned", "cond_secs": 3600, "dc": 12}, "con", 1, self)
+	root.add_child(card)
+	await _frames()
+	ok("…the player's card says so", _label_with("poisoned for 1 hour") != null)
+	card.queue_free()
+	c["maps"] = net.ch.maps
+	net.ch = c
+	var go := func(add: int) -> void:
+		var k: Dictionary = net.the_clock().duplicate()
+		k.e = int(k.e) + add
+		k.on = true
+		net._clock_go(k)
+		net._clock_tick()
+	var fail := func(conds: String, secs: int) -> void:
+		net.take_hit({"id": net.new_id(), "from": "Poison Needle", "save_ab": "con", "dc": 30, "save_d": 2, "save_only": true, "ask": true, "cond_fail": conds, "cond_secs": secs})
+	go.call(0)
+	fail.call("Poisoned, Prone", 3600)
+	go.call(0)
+	ok("…failed: both on, the poison for its hour", Play.has_condition(c, "Poisoned") and Play.has_condition(c, "Prone") and ItemPlay.records(c).map(func(r): return r.fam) == ["Poisoned"], ItemPlay.records(c))
+	go.call(3540)
+	ok("…59 minutes on: still", Play.has_condition(c, "Poisoned"))
+	go.call(60)
+	ok("…the hour up: off, Prone stays", not Play.has_condition(c, "Poisoned") and Play.has_condition(c, "Prone"))
+	fail.call("Poisoned", 3600)
+	Play.set_condition(c, "Poisoned", false)
+	ok("…taken off by hand: its time too", ItemPlay.records(c).is_empty(), ItemPlay.records(c))
+	fail.call("Poisoned", 0)
+	go.call(7200)
+	ok("…no time given (an older app's call): it stays", Play.has_condition(c, "Poisoned"))
+	Play.set_condition(c, "Poisoned", false)
+	net.fight = fight3()
+	net.fight.list[0].dev = net.my_id()
+	fail.call("Blinded", 60)
+	var r := ItemPlay.cond_time(c, "Blinded")
+	ok("…a minute in a fight: ten rounds of it", int(r.get("rounds", 0)) == 10 and str(r.get("fight", "")) == str(net.fight.id), r)
+	var sh := _sheet_for(c)
+	await _frames()
+	sh._status_menu()
+	await _frames()
+	ok("…and Status says how long", _label_with("Blinded · 10 rounds left") != null, _labels(root).map(func(l): return l.text).filter(func(x): return x.contains("Blind")))
+	sh.queue_free()
+	net.fight = {}
+	net.role = ""
+	await _frames()
+
+func _trap() -> void:
+	var net = Net.get_net(self)
+	await _dm_table(net, [])
+	net.fight = {}
+	net.sheets["p1"] = hero("Fighter", 5, [], "2014")
+	var ac := int(load("res://core/engine.gd").compute(net.sheets.p1).armorClass.total)
+	var hh = load("res://ui/hurt_heal.gd").open(self, Themes.get_theme("obsidian"), net)
+	await _frames()
+	ok("Hurt: it hits, as before", _label("It hits") != null and hh._hits.get_node_or_null("HitUp") == null)
+	tap(hh._hits.get_node("RollsToHit"))
+	for i in 3:
+		tap(hh._hits.get_node("HitUp"))
+	ok("…or it rolls to hit, +8", _label("+8") != null and hh._hit == 8)
+	hh._names = {"p1": "Holt"}
+	net.combat_log = []
+	for i in 400:
+		hh._amt.text = "d1 piercing"  # (1, and 2 on a 20)
+		hh._attack(["p1"], "Poison Darts")
+	hh.queue_free()
+	var bad := []
+	var seen := {}
+	for e in net.combat_log:
+		var m := RegEx.create_from_string("d20 \\((\\d+)\\) \\+ 8 = (\\d+)").search(str(e.rolls[0].t))
+		var d := int(m.get_string(1))
+		var hits: bool = d != 1 and (d == 20 or d + 8 >= ac)
+		seen[d] = true
+		if hits == (e.get("miss", false) == true) or (hits and int(e.dmg) != (2 if d == 20 else 1)) or str(e.from) != "Poison Darts":
+			bad.append(e)
+	ok("…a d20 against their AC, a line for each: a 1 misses, a 20 hits with twice the dice", bad.is_empty() and seen.has(1) and seen.has(20) and seen.size() > 10, [bad.slice(0, 2), seen.size(), net.combat_log.size()])
+	net.role = ""
+	await _frames()
