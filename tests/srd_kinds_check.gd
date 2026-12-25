@@ -162,7 +162,7 @@ func _data() -> void:
 		ok("%s: Haste, Beacon of Hope and Magic Circle ask nobody for a save" % y, ["Haste", "Beacon of Hope", "Magic Circle"].all(func(n): return SrdSpells.find(n, y).get("save") == null))
 		var a := Area.of_spell(SrdSpells.find("Grease", y))
 		ok("%s: Grease is a 10-foot square" % y, str(a.get("shape", "")) == "cube" and int(a.get("size", 0)) == 10, a)
-	ok("2014: Irresistible Dance has no save when it's cast", SrdSpells.find("Irresistible Dance", "2014").get("save") == null and InApp.save_cond_of("Irresistible Dance", "2014").is_empty())
+	ok("2014: Irresistible Dance has no save when it's cast", SrdSpells.find("Irresistible Dance", "2014").get("save") == null and InApp.save_cond_of("Irresistible Dance", "2014").get("no_save", false) == true)
 	ends += 1
 
 # ---------- the DM's card ----------
