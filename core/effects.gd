@@ -18,6 +18,7 @@ const Edition := preload("res://core/edition.gd")
 #   ends_conc: switching it on ends concentration · against: what attacks against you get
 #   rounds: how long it lasts in a fight (prune; Rage has its own clock, below)
 #   text: one line for the Status sheet · icon: the chip's glyph
+const ALL_BUT_FORCE := ["Acid", "Bludgeoning", "Cold", "Fire", "Lightning", "Necrotic", "Piercing", "Poison", "Psychic", "Radiant", "Slashing", "Thunder"]
 const TOGGLES := {
 	"Rage": {"resist": ["Bludgeoning", "Piercing", "Slashing"], "adv": [["check", "str"], ["save", "str"]], "melee_bonus": "rage", "uses": "Rage", "ends_conc": true, "icon": "rage",
 		"text": "Resistance to bludgeoning, piercing and slashing damage; advantage on Strength checks and saves; +%d damage with Strength melee attacks. No spells or concentration. Lasts 1 minute."},
@@ -35,6 +36,14 @@ const TOGGLES := {
 	# speed"); 2024: an hour, once a long rest, or 3 Sorcery Points for another.
 	"Dragon Wings": {"uses": "Dragon Wings", "rounds": 600, "icon": "effect",
 		"text": "Wings from your back, and a fly speed: 60 ft for an hour (2024), or your own speed until you put them away (2014, not in armour that isn't made for them)."},
+	# A monk's (18): 2024's at the start of the turn, no action, 3 points; 2014's an action, 4 points, Invisible too.
+	"Superior Defense": {"points": 3, "rounds": 10, "icon": "effect", "resist": ALL_BUT_FORCE,
+		"text": "Resistance to all damage but force. 3 Focus Points, at the start of your turn. Lasts 1 minute, or until you're Incapacitated: in a fight the app ends it after 10 rounds; outside one, switch it off yourself."},
+	"Empty Body": {"points": 4, "rounds": 10, "icon": "effect", "cond": "Invisible", "resist": ALL_BUT_FORCE,
+		"text": "Invisible, and resistance to all damage but force. 4 ki points. Lasts 1 minute: in a fight the app ends it after 10 rounds; outside one, switch it off yourself."},
+	# A Devotion paladin's (20): its damage is core/table_net.gd's (_nimbus_turn).
+	"Holy Nimbus": {"uses": "Holy Nimbus", "rounds": 100, "rounds14": 10, "icon": "effect",
+		"text": "An enemy that starts its turn in your light takes radiant damage: the app sends it to the DM. Lasts 10 minutes (2024) or 1 minute (2014): in a fight the app ends it; outside one, switch it off yourself."},
 }
 # Passives: if … then … by themselves. once: "long" (once per long rest).
 const PASSIVES := {
@@ -100,7 +109,20 @@ static func aura_of(ch: Dictionary) -> Array:
 	for w in AURA_NO:
 		if has_feature(ch, w):
 			no.append(AURA_NO[w])
-	return [maxi(1, cha), 30 if far else 10] + ([no] if no.size() else [])
+	var smite := str(_state(ch).get("smiteAura", "")) != ""  # Half Cover in it too (core/class_play.gd smite_aura)
+	return [maxi(1, cha), 30 if far else 10] + ([no] if no.size() or smite else []) + ([true] if smite else [])
+
+# Holy Nimbus on (a Devotion paladin's, 20): [the radiant damage, feet], [] when it isn't. SRD 5.1: "Whenever an
+# enemy creature starts its turn in the bright light, the creature takes 10 radiant damage", 30 ft; SRD 5.2: in the
+# Aura of Protection, "equal to your Charisma modifier plus your Proficiency Bonus".
+static func nimbus(ch: Dictionary) -> Array:
+	if not is_on(ch, "Holy Nimbus"):
+		return []
+	if not Edition.is_2024(ch):
+		return [10, 30]
+	var au := aura_of(ch)
+	var c: Dictionary = load("res://core/engine.gd").compute(ch) if au.size() else {}
+	return [maxi(0, int(c.abilities.cha.mod) + int(c.profBonus)), int(au[1])] if au.size() else []
 
 # The paladin's conditions turn the aura off, theirs too (core/engine.gd active_modifiers): 2014
 # Unconscious (0 HP sets it: core/play.gd _go_down), 2024 Incapacitated or a condition with it. By the
@@ -150,6 +172,12 @@ static func set_on(ch: Dictionary, name: String, on: bool, fight_id := "", round
 			return "No rage in heavy armour: take off your %s first (Gear)." % heavy
 		if heavy != "":
 			said = "In your %s (heavy armour), Rage gives none of its benefits." % heavy
+		if e.has("points") and not is_on(ch, name):  # a monk's focus or ki points
+			var ki := ki_of(ch)
+			var left := int(ki.get("max", 0)) - int(ki.get("used", 0))
+			if left < int(e.points):
+				return "No: it takes %d points, and you have %d." % [int(e.points), maxi(0, left)]
+			load("res://core/play.gd").set_used(ch, str(ki.key), int(ki.used) + int(e.points))
 		if e.has("uses") and not (name == "Rage" and endless_rage(ch)):
 			for r in U.ag(ch, "resources"):
 				if str(r.get("name", "")) == str(e.uses) and U.num(r.get("max")) > 0:
@@ -157,7 +185,7 @@ static func set_on(ch: Dictionary, name: String, on: bool, fight_id := "", round
 						var pts := points_for(ch, name)
 						if int(pts.get("max", 0)) - int(pts.get("used", 0)) >= int(POINTS.get(name, 99)):
 							load("res://core/play.gd").set_used(ch, str(pts.key), int(pts.used) + int(POINTS[name]))
-							said = "It took %d sorcery points: none of its uses were left." % int(POINTS[name])
+							said = "It took %s: none of its uses were left." % points_word(name)
 							break
 						return "No %s left: a long rest brings them back." % str(e.uses).to_lower()
 					r["used"] = int(U.num(r.get("used"))) + 1
@@ -165,6 +193,8 @@ static func set_on(ch: Dictionary, name: String, on: bool, fight_id := "", round
 			said = ((said + " ") if said != "" else "") + "%s ends: you can't concentrate while raging." % _state(ch).concentration
 			load("res://core/play.gd").end_concentration(ch)  # a held bead goes off, its marks and all
 		list.append(name)
+	if TOGGLES.get(name, {}).has("cond") and on != is_on(ch, name):
+		load("res://core/play.gd").set_condition(ch, str(TOGGLES[name].cond), on)
 	_state(ch)["effects"] = list
 	if TOGGLES.get(name, {}).has("rounds"):
 		var at: Dictionary = _state(ch).get("fxAt") if _state(ch).get("fxAt") is Dictionary else {}
@@ -177,6 +207,14 @@ static func set_on(ch: Dictionary, name: String, on: bool, fight_id := "", round
 		if mind != "":
 			said = ((said + " ") if said != "" else "") + mind
 	return said
+
+# A monk's Focus or Ki Points: their tracker, {} without one.
+static func ki_of(ch: Dictionary) -> Dictionary:
+	var P = load("res://core/play.gd")
+	for tr in P.trackers(ch):
+		if P._is_ki(str(tr.name)):
+			return tr
+	return {}
 
 # A 2014 barbarian 20: "Unlimited" rages (SRD 5.1's table; 2024 has 6 at 20, SRD 5.2).
 static func endless_rage(ch: Dictionary) -> bool:
@@ -199,8 +237,15 @@ static func incarnate(ch: Dictionary) -> Dictionary:
 
 # What sorcery points pay for once no use is left: Innate Sorcery (above) and 2024's Dragon Wings ("unless you spend 3
 # Sorcery Points (no action required) to restore your use of it"). The points' tracker, {} for one who can't.
-const POINTS := {"Innate Sorcery": INCARNATE_COST, "Dragon Wings": 3}
+# 2024's Holy Nimbus: "You can also restore your use of it by expending a level 5 spell slot": that level's slots.
+const POINTS := {"Innate Sorcery": INCARNATE_COST, "Dragon Wings": 3, "Holy Nimbus": 1}
+static func points_word(name: String) -> String:
+	return "a level 5 spell slot" if name == "Holy Nimbus" else "%d sorcery points" % int(POINTS[name])
+
 static func points_for(ch: Dictionary, name: String) -> Dictionary:
+	if name == "Holy Nimbus":
+		var five: Array = load("res://core/play.gd").std_slots(ch).filter(func(s): return int(s.level) == 5) if Edition.is_2024(ch) else []
+		return {"key": "slot:5", "max": int(five[0].max), "used": int(five[0].used)} if five.size() else {}
 	if name == "Dragon Wings":
 		return load("res://core/bonus.gd").sorcery(ch) if Edition.is_2024(ch) else {}
 	return incarnate(ch) if name == "Innate Sorcery" else {}
@@ -225,7 +270,8 @@ static func prune(ch: Dictionary, fight_id: String, round: int, my_turn := false
 		if str(c.get("fight", "")) == "":
 			at[n] = {"fight": fight_id, "round": round}
 			continue
-		var lasts := int(TOGGLES.get(n, {}).get("rounds", 0)) + (0 if my_turn else 1)
+		var tg: Dictionary = TOGGLES.get(n, {})
+		var lasts := int(tg.get("rounds14" if not Edition.is_2024(ch) and tg.has("rounds14") else "rounds", 0)) + (0 if my_turn else 1)
 		if str(c.fight) != fight_id and lasts > 11:
 			at[n] = {"fight": fight_id, "round": round}  # 10 minutes outlast a fight: into this one with it (core/clock.gd ends it)
 			continue
@@ -429,6 +475,7 @@ static func rage_cond(ch: Dictionary, cond: String, incapacitating: bool) -> boo
 
 # Rests end what's on; a long rest gives the once-per-rest passives back.
 static func rest(ch: Dictionary, long: bool) -> void:
+	set_on(ch, "Empty Body", false)  # its Invisible with it
 	_state(ch)["effects"] = []
 	load("res://core/play.gd").rage_mind(ch, false)
 	_state(ch).erase("relentless")  # Relentless Rage's DC is 10 again ("a short or long rest", both years)
@@ -458,6 +505,11 @@ static func resists(ch: Dictionary) -> Array:
 	var one := resilience(ch)
 	if one != "" and not one.capitalize() in out:
 		out.append(one.capitalize())
+	# 2024's Superior Hunter's Defense: "Resistance to that damage and any other damage of the same type until the end of
+	# the current turn" (core/reactions.gd use; core/table_net.gd ends it with the turn).
+	for r in U.ag(_state(ch), "hunterGuard"):
+		if not (r in out):
+			out.append(r)
 	return out
 
 # A Fiend warlock's Fiendish Resilience (10): "choose one damage type when you finish a short or long rest. You gain

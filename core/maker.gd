@@ -837,6 +837,8 @@ static func class_uses(year: String, cn: String, lv: int) -> Array:
 		"Cleric":
 			if lv >= 2:
 				out.append({"name": "Channel Divinity", "max": n.call("Channel Divinity uses"), "reset": "long" if y24 else "short", "activation": "1 action"})
+			if lv >= 10:
+				out.append({"name": "Divine Intervention", "max": 1, "reset": "long", "activation": "1 action"})
 		"Druid":
 			if lv >= 2:
 				out.append({"name": "Wild Shape", "max": n.call("Wild Shape uses", 2), "reset": "long" if y24 else "short", "activation": "1 bonus action" if y24 else "1 action"})
@@ -888,7 +890,7 @@ static func class_uses(year: String, cn: String, lv: int) -> Array:
 # The uses the free rules' subclasses have (SRD section 4, 2026-12-24): a Land druid's Natural Recovery (2014
 # from 2, 2024 from 6), an Open Hand monk's Wholeness of Body (6; 2024: WIS times). Section 6: a Fiend warlock's
 # Dark One's Own Luck (6; 2024: CHA times a long rest) and Hurl Through Hell (14), a 2024 draconic sorcerer's
-# Dragon Wings (14; 2014's have no count).
+# Dragon Wings (14; 2014's have no count). Section 5: a Devotion paladin's Holy Nimbus (20).
 static func sub_uses(year: String, sub: String, lv: int) -> Array:
 	var y24 := year == "2024"
 	if sub in ["Land", "Circle of the Land"] and lv >= (6 if y24 else 2):
@@ -900,6 +902,8 @@ static func sub_uses(year: String, sub: String, lv: int) -> Array:
 		var out := [{"name": "Dark One's Own Luck", "maxFrom": "cha", "reset": "long", "activation": "special"} if y24
 			else {"name": "Dark One's Own Luck", "max": 1, "reset": "short", "activation": "special"}]
 		return out + ([{"name": "Hurl Through Hell", "max": 1, "reset": "long", "activation": "special"}] if lv >= 14 else [])
+	if sub.ends_with("Devotion") and lv >= 20:
+		return [{"name": "Holy Nimbus", "max": 1, "reset": "long", "activation": "1 bonus action" if y24 else "1 action"}]
 	if sub == "Draconic Sorcery" and lv >= 14:
 		return [{"name": "Dragon Wings", "max": 1, "reset": "long", "activation": "1 bonus action"}]
 	return []
@@ -956,7 +960,7 @@ static func class_mods(year: String, cn: String, sub: String, lv: int) -> Array:
 	if lv == 10 and not y24 and (cn == "Monk" or sub == "Land"):  # "immune to disease and poison"
 		for s in ["poison", "poisoned", "disease"]:
 			add.call("Purity of Body" if cn == "Monk" else "Nature's Ward", "immunity", s)
-	if lv == 10 and sub == "Circle of the Land":  # the made druid's land is the temperate one (data/srd_origins.json sub_spells)
+	if lv == 10 and sub == "Circle of the Land":  # (the damage goes by the land: _class_grown)
 		add.call("Nature's Ward", "immunity", "poisoned")
 		add.call("Nature's Ward", "resistance", "lightning")
 	if cn == "Bard" and lv == 2:
@@ -1000,7 +1004,7 @@ static func catch_up(ch: Dictionary) -> int:
 
 # The uses `class_uses` and `sub_uses` learned to count from 2026-12-24 on, for one made before: with the level each comes at.
 const LATE_USES := {"Tireless": 10, "Nature's Veil": 14, "Cleansing Touch": 14, "Stroke of Luck": 20,
-	"Sorcerous Restoration": 5, "Eldritch Master": 20, "Dark One's Own Luck": 6, "Hurl Through Hell": 14, "Dragon Wings": 14}
+	"Sorcerous Restoration": 5, "Eldritch Master": 20, "Dark One's Own Luck": 6, "Hurl Through Hell": 14, "Dragon Wings": 14, "Holy Nimbus": 20, "Divine Intervention": 10}
 
 static func _late_uses(ch: Dictionary, cls: Dictionary) -> int:
 	var cn := str(cls.get("name", ""))
@@ -1095,6 +1099,8 @@ static func _class_grown(ch: Dictionary, rec: Dictionary, ci: int) -> void:
 		sub = str(rec.sub_set)
 	var twice := y == "2014" and Multi.has_unarmored(ch)  # Unarmored Defense: once only (SRD 5.1)
 	for m in class_mods(y, cn, sub, lv):
+		if m.type == "resistance" and m.from == "Nature's Ward":
+			m.subType = LAND_WARD[land(ch, rec)]
 		if not (twice and m.from == "Unarmored Defense"):
 			_put(ch, rec, "modifiers", m, str(m.from))
 	# Uses: new ones; a bigger number of one that's there goes in the record's `res` (from → to).
@@ -1187,7 +1193,7 @@ static func hunter_names(y: String) -> Array:
 		out += HUNTER[y][lv].keys()
 	return out
 
-const PICKS := ["expertise", "style", "order", "blessed", "hunter", "dragon", "pact", "invocations", "metamagic", "skills", "tongues", "affinity",
+const PICKS := ["expertise", "style", "order", "blessed", "hunter", "dragon", "land", "pact", "invocations", "metamagic", "skills", "tongues", "affinity",
 	"tome", "tome_rituals", "warrior", "for_agonizing", "for_spear", "for_repelling", "lessons", "lesson_skills", "feat_skills"]
 
 # What classes[ci]'s level `to` lets the player choose: [{key, title, n, from: [{id, name, text}], pick: the
@@ -1240,6 +1246,9 @@ static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Arra
 		ask.call("hunter", "Your %s" % str(HUNTER_OF[to]).to_lower(), 1, can.keys().map(func(k): return {"id": k, "name": k, "text": can[k]}), can.keys())
 	if y == "2014" and sub == "Draconic" and to == 1:
 		ask.call("dragon", "Your dragon ancestor", 1, _dragons(), ["Red"])
+	if cn == "Druid" and sub in LAND_SUBS and to == 3:
+		var first: Array = LANDS[y].keys()
+		ask.call("land", "Your circle's land" + ("" if y == "2014" else ", for now: again after each long rest"), 1, first.map(func(k): return {"id": k, "name": k, "text": "Always prepared: %s." % ", ".join(LANDS[y][k].reduce(func(a, b): return a + b, []))}), first)
 	if y == "2014" and cn == "Warlock" and to == 3:
 		ask.call("pact", "Your pact boon", 1, _listed(data(y).pacts, data(y).pacts.keys()), data(y).pacts.keys())
 	for o in [["Warlock", "invocations", "Eldritch invocations"], ["Sorcerer", "metamagic", "Metamagic options"]]:
@@ -1402,6 +1411,8 @@ static func _choose(ch: Dictionary, rec: Dictionary, a: Dictionary, ids: Array, 
 					_put(ch, rec, "modifiers", {"type": "advantage", "subType": "saving-throws", "restriction": "against being frightened"}, id)
 			"dragon":  # core/class_play.gd affinity reads it
 				_put(ch, rec, "features", {"name": "Dragon Ancestor: %s" % id, "kind": "option"}, "Dragon Ancestor", text)
+			"land":
+				_put(ch, rec, "features", {"name": "Circle Land: %s" % id, "kind": "option"}, "Circle of the Land", text)
 			"pact":
 				_put(ch, rec, "features", {"name": id, "kind": "option"}, "Pact Boon", text)
 				_invoked(ch, rec, id, "")
@@ -1463,10 +1474,83 @@ static func _sub_spells(ch: Dictionary, rec: Dictionary, y: String, cn: String, 
 	var ss: Dictionary = data(y).get("sub_spells", {}).get(sub, {}).get("at", {})
 	if ss.is_empty() and sub != "":
 		ss = U.dg(Book.subclass_of(ch, y, cn, sub), "spells")
+	if cn == "Druid" and sub in LAND_SUBS:
+		ss = land_at(y, land(ch, rec))
 	for at in ss:
 		if int(at) == lv:
 			for s in ss[at]:
 				_sub_spell(ch, rec, str(s), cn)
+
+# A Circle of the Land druid's lands and their spells at druid levels 3, 5, 7 and 9 (SRD 5.1 page 22; SRD 5.2 page 46, with
+# the damage Nature's Ward resists), the one the app picks first.
+const LAND_SUBS := ["Land", "Circle of the Land"]
+const LANDS := {
+	"2014": {"Forest": [["Barkskin", "Spider Climb"], ["Call Lightning", "Plant Growth"], ["Divination", "Freedom of Movement"], ["Commune with Nature", "Tree Stride"]],
+		"Arctic": [["Hold Person", "Spike Growth"], ["Sleet Storm", "Slow"], ["Freedom of Movement", "Ice Storm"], ["Commune with Nature", "Cone of Cold"]],
+		"Coast": [["Mirror Image", "Misty Step"], ["Water Breathing", "Water Walk"], ["Control Water", "Freedom of Movement"], ["Conjure Elemental", "Scrying"]],
+		"Desert": [["Blur", "Silence"], ["Create Food and Water", "Protection from Energy"], ["Blight", "Hallucinatory Terrain"], ["Insect Plague", "Wall of Stone"]],
+		"Grassland": [["Invisibility", "Pass without Trace"], ["Daylight", "Haste"], ["Divination", "Freedom of Movement"], ["Dream", "Insect Plague"]],
+		"Mountain": [["Spider Climb", "Spike Growth"], ["Lightning Bolt", "Meld into Stone"], ["Stone Shape", "Stoneskin"], ["Passwall", "Wall of Stone"]],
+		"Swamp": [["Acid Arrow", "Darkness"], ["Water Walk", "Stinking Cloud"], ["Freedom of Movement", "Locate Creature"], ["Insect Plague", "Scrying"]]},
+	"2024": {"Temperate": [["Misty Step", "Shocking Grasp", "Sleep"], ["Lightning Bolt"], ["Freedom of Movement"], ["Tree Stride"]],
+		"Arid": [["Blur", "Burning Hands", "Fire Bolt"], ["Fireball"], ["Blight"], ["Wall of Stone"]],
+		"Polar": [["Fog Cloud", "Hold Person", "Ray of Frost"], ["Sleet Storm"], ["Ice Storm"], ["Cone of Cold"]],
+		"Tropical": [["Acid Splash", "Ray of Sickness", "Web"], ["Stinking Cloud"], ["Polymorph"], ["Insect Plague"]]}}
+const LAND_WARD := {"Arid": "fire", "Polar": "cold", "Temperate": "lightning", "Tropical": "poison"}
+
+static func land_at(y: String, name: String) -> Dictionary:
+	var l: Array = LANDS[y].get(name, LANDS[y].values()[0])
+	return {"3": l[0], "5": l[1], "7": l[2], "9": l[3]}
+
+# The druid's land: the last one a 2024 druid chose after a long rest, the one picked at level 3, or (made before it was
+# asked) the app's. rec: the level-up under way.
+static func land(ch: Dictionary, rec := {}) -> String:
+	var now := str(U.dg(ch, "state").get("land", ""))
+	if LANDS[_year(ch)].has(now):
+		return now
+	for f in U.ag(ch, "features") + U.ag(rec, "features"):
+		if str(f.get("name", "")).begins_with("Circle Land: "):
+			return str(f.name).trim_prefix("Circle Land: ")
+	return LANDS[_year(ch)].keys()[0]
+
+# The class (its index) of a 2024 Land druid made here, whose land can change now: "Whenever you finish a Long Rest, choose
+# one type of land". -1 for others: D&D Beyond sends its own land's spells.
+static func land_class(ch: Dictionary) -> int:
+	for ci in U.ag(ch, "classes").size():
+		var cls: Dictionary = ch.classes[ci]
+		if ch.get("made") is Dictionary and _year(ch) == "2024" and str(cls.get("name", "")) == "Druid" and _sub_of(cls) in LAND_SUBS and int(U.num(cls.get("level"))) >= 3:
+			return ci
+	return -1
+
+# Another land: the old one's spells off (a spell the druid had picked is that again), the new one's on, each with the level
+# it came with, and Nature's Ward's resistance.
+static func change_land(ch: Dictionary, to: String) -> void:
+	var ci := land_class(ch)
+	if ci < 0 or not LANDS["2024"].has(to) or to == land(ch):
+		return
+	var was: Array = land_at("2024", land(ch)).values().reduce(func(a, b): return a + b, [])
+	for sp in ch.spells.duplicate():
+		if not (str(sp.name) in was) or not sp.get("alwaysPrepared", false) or not "Druid" in [str(sp.get("source", "")), str(U.dg(sp, "readyBy").get("from", ""))]:
+			continue
+		if sp.get("readyBy") is Dictionary:
+			sp.alwaysPrepared = false
+			sp.prepared = sp.readyBy.prepared
+			sp.uses = null
+			sp.erase("readyBy")
+		else:
+			ch.spells.erase(sp)
+	ch.get_or_add("state", {})["land"] = to
+	var by := {}
+	for r in U.ag(ch, "levelUps"):
+		if str(r.get("class", "")) == "Druid":
+			by[int(U.num(r.get("to", 0)))] = str(r.get("id", ""))
+	for lv in range(3, int(ch.classes[ci].level) + 1):
+		var rec := {"id": by[lv]} if by.has(lv) else {}
+		_sub_spells(ch, rec, "2024", "Druid", _sub_of(ch.classes[ci]), lv)
+		ch.spells.append_array(U.ag(rec, "spells"))
+	for m in U.ag(ch, "modifiers"):
+		if str(m.get("type", "")) == "resistance" and str(m.get("source", m.get("from", ""))) == "Nature's Ward":
+			m.subType = LAND_WARD[to]
 
 static func _sub_spell(ch: Dictionary, rec: Dictionary, name: String, cn: String, more := {}) -> void:
 	var e := SrdSpells.find(name, _year(ch))

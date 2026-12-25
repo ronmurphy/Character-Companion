@@ -334,7 +334,7 @@ static func words(e: Dictionary, t: Dictionary, dm := false, hurt := false) -> A
 			col = t.success if said.begins_with("a success") or said.begins_with("up") else t.danger
 		"area":
 			# A player's area spell (ui/sheet.gd _send_area): who was in it, who was kept safe.
-			title = "%s casts %s" % [str(e.get("who", "?")), str(e.get("name", ""))]
+			title = "%s %s %s" % [str(e.get("who", "?")), "uses" if e.get("uses", false) == true else "casts", str(e.get("name", ""))]
 			var inn: Array = e.get("in", []) if e.get("in") is Array else []
 			sub = ("in it: " + ", ".join(inn)) if inn.size() else "nobody in it"
 			if e.get("later", false):

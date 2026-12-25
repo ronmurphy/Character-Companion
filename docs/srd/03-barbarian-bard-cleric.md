@@ -80,8 +80,8 @@ made from the books by `tools/srd_classes.py`.
 | Blessed Strikes: Divine Strike or Potent Spellcasting | | p. 38 | `core/maker.gd BLESSED`, asked at 7 | class_play | **fixed** |
 | Divine Strike: 1d8 once a turn, 2d8 at 14; 2024 radiant or necrotic, asked | p. 17 (Life, 8) | p. 38 | `core/class_play.gd divine_strike`, `ui/sheet.gd _turn_rider` | class_play | **fixed** |
 | Potent Spellcasting: WIS on a cleric cantrip's damage | | p. 38 | `core/class_play.gd potent`, `core/engine.gd` | class_play | **fixed** |
-| Improved: temporary HP, twice WIS, to someone within 60 ft | | p. 38 | The words only; the DM's Hurt or heal gives them | | **missing** |
-| Divine Intervention: d100 under the level (2024: a spell of level 5 or lower, free) | p. 17 | p. 38 | The words and the use | | **missing** |
+| Improved: temporary HP, twice WIS, to someone within 60 ft | | p. 38 | `ui/sheet.gd _vital_ask`, once the DM's device says the cantrip did damage | class_leftovers | **fixed** |
+| Divine Intervention: d100 under the level (2024: a spell of level 5 or lower, free) | p. 17 | p. 38 | `ui/sheet.gd intervene`, from its counter or the turn's Action list: the d100 and its 7 days, or the spell; Wish at 20 | class_leftovers | **fixed** |
 | Life, domain spells | p. 17 | p. 40 | `data/srd_origins.json` sub_spells | class_play | right |
 | Life, heavy armor | p. 17 | (Protector) | `core/maker.gd class_mods` | class_play | right |
 | Life, Disciple of Life, Blessed Healer, Supreme Healing | p. 17 | p. 40 | `core/heal_to.gd life`, `ui/sheet.gd _cast`, `core/ally.gd heal` | class_play | **fixed** |

@@ -188,7 +188,7 @@ static func clean(m) -> Dictionary:
 		return of_spell(str(m.spell), str(m.get("ed", "")))
 	if not (m is Dictionary) or not (str(m.get("p", "")) in ["Graze", "Push", "Sap", "Slow", "Topple", "Vex"] + NO_DAMAGE):
 		return {}
-	return {"p": str(m.p), "mod": clampi(int(U.num(m.get("mod"))), -5, 10), "dc": clampi(int(U.num(m.get("dc"))), 1, 30)}
+	return {"p": str(m.p), "mod": clampi(int(U.num(m.get("mod"))), -5, 10), "dc": clampi(int(U.num(m.get("dc"))), 1, 30)}.merged({"any": true} if m.get("any", false) == true else {})
 
 # Graze's damage on a miss, 0 for none.
 static func graze(m: Dictionary) -> int:

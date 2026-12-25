@@ -237,11 +237,11 @@ static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: 
 		var b := _button(t, str(r.name), str(r.cost), t.accent, func():
 			Play.take_dice()
 			var cast: Dictionary = load("res://core/fight.gd").spell_info(ch.spells[int(r.i)]) if str(r.kind) == "spell" else {}  # before it spends its use
-			var msg := Reactions.use(ch, r, h)
+			var net = TableNet.running(tree)
+			var msg := Reactions.use(ch, r.merged({"turn_key": net._turn_key() if net != null else ""}), h)
 			var hand = load("res://ui/dice_hand.gd").new()  # its dice (Hellish Rebuke's, Deflect Missiles')
 			hand.add_all(Play.take_dice())
 			hand.fly(tree, ch, {"n": int(msg.get("dmg", msg.get("roll", msg.get("back", 0)))), "what": ": " + str(r.name)})
-			var net = TableNet.running(tree)
 			if net != null:
 				net._saved()
 				if not cast.is_empty():  # on your own turn it counts as the turn's spell (core/fight.gd spell_block)
@@ -1246,14 +1246,14 @@ static func _tumble(net, s: Dictionary, m: Dictionary, up: bool) -> void:
 		s.mast_said = s.mast_line
 
 # Push: up to 10 ft straight away from the attacker, on every map; back where it stood when the DM
-# changes the call.
+# changes the call. (A warlock's Repelling Blast is a Push too: 2014's any size, m.any.)
 static func _mast_push(net, s: Dictionary, m: Dictionary, up: bool) -> void:
 	var tk: Dictionary = net.table_token(str(s.id))
 	if tk.is_empty():
 		return
 	var force: bool = str(m.p) == "Forceful"  # Brutal Strike's: 15 ft, and any size
 	var name := "Forceful Blow" if force else "Push"
-	if not force and Monsters.squares(Monsters.token_size(tk)) > 2:
+	if not force and not m.get("any", false) and Monsters.squares(Monsters.token_size(tk)) > 2:
 		s.mast_line = "Push: it's too big to push" if up else ""
 		s.mast_said = s.mast_line
 		return

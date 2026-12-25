@@ -5,6 +5,7 @@
 # The DM's rolls stay on the DM's screen (the user: "DMs roll in secret").
 extends RefCounted
 
+const CP := preload("res://core/class_play.gd")
 const Walls := preload("res://core/walls.gd")
 
 const K := preload("res://ui/kit.gd")
@@ -2086,6 +2087,8 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		if send.get("dc", false) and not send.has("roll"):
 			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
 		state["sent"] = net.send_hit(to_dev, h)
+		if send.has("roll"):
+			CP.struck(net._turn_key(), str(tk.get("id", "")), to_dev)
 		state.erase("log_id")
 		# A charge's Prone (the 2024 boar's Gore): on the target with the hit, in the fight.
 		if str(send.get("cond", "")) != "" and net.in_fight() and to_id != "":
@@ -2185,6 +2188,8 @@ static func send_parked(mv, tk: Dictionary, d: Dictionary) -> void:
 		"rolls": send.get("rolls", []), "id": str(send.get("log_id", "")), "magic": send.get("magic", false),
 		"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk), "cover": int(send.get("cover", 0))}
 	d["sent"] = net.send_hit(str(send.to_dev), h)
+	if send.has("roll"):
+		CP.struck(net._turn_key(), str(tk.get("id", "")), str(send.to_dev))
 	if str(send.get("cond", "")) != "" and net.in_fight() and str(send.get("to_id", "")) != "":
 		net.fight_op({"op": "cond", "id": str(send.to_id), "n": str(send.cond), "on": true, "uid": str(d.sent)})
 	mv._show_token_bar()
@@ -2433,6 +2438,19 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	# (both years; Duet's SRD check, 2026-12-17: the toggle's "against" was never read).
 	if not sh.is_empty() and load("res://core/effects.gd").is_on(sh, "Reckless Attack"):
 		ex.adv_more.append("%s attacks recklessly" % who)
+	# 2014's Purity of Spirit (Devotion, 15): always Protection from Evil and Good, "creatures of those types have
+	# disadvantage on attack rolls against the target" (SRD 5.1).
+	if not sh.is_empty() and not load("res://core/edition.gd").is_2024(sh) and load("res://core/effects.gd").has_feature(sh, "Purity of Spirit"):
+		for k in ["aberration", "celestial", "elemental", "fey", "fiend", "undead"]:
+			if load("res://core/save_edge.gd")._is(st, k):
+				ex.dis_more.append("%s's Purity of Spirit" % who)
+				break
+	# A Hunter's Multiattack Defense, once this creature has hit them this turn (core/class_play.gd).
+	if not sh.is_empty() and net != null and CP.multi_defense(sh, net._turn_key(), str(tk.get("id", "")), dev):
+		if load("res://core/edition.gd").is_2024(sh):
+			ex.dis_more.append("%s's Multiattack Defense" % who)
+		else:
+			worn.ac = int(worn.ac) + 4
 	# Boots of Speed clicked on (core/item_play.gd): an opportunity attack, one made in a fight when
 	# it isn't the monster's turn, has disadvantage.
 	if not sh.is_empty() and net != null and net.in_fight() and not mv.is_turn_of(tk) and not ranged:
@@ -2463,7 +2481,7 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		ex["grappler"] = str(held.get("who", "someone"))
 		ex["by_target"] = dev != "" and str(held.get("dev", "")) == dev
 	var r: Dictionary = AttackMode.mode(_fight_conds(net, str(tk.get("id", ""))), tc, at, ranged, who, ex)
-	load("res://core/class_play.gd").elusive(sh, r, who)
+	CP.elusive(sh, r, who)
 	r["help"] = hlp
 	r["sapped"] = sap.size() > 0
 	if not sh.is_empty() and load("res://core/item_play.gd").records(sh).any(func(x): return str(x.get("name", "")) == "Sanctuary"):

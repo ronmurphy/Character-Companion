@@ -29,7 +29,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 # Celestial warlock's Healing Light, the Friday table's).
 const KNOWN := ["Second Wind", "Rage", "Cunning Action", "Healing Light", "Bardic Inspiration",
 	"Flurry of Blows", "Patient Defense", "Step of the Wind", "Innate Sorcery",
-	"Adrenaline Rush", "Large Form", "Draconic Flight", "Dragon Wings", "Wholeness of Body", "Steady Aim", "Vanish", "Tireless"]
+	"Adrenaline Rush", "Large Form", "Draconic Flight", "Dragon Wings", "Holy Nimbus", "Empty Body", "Wholeness of Body", "Steady Aim", "Vanish", "Tireless", "Nature's Veil"]
 
 # Words in a feature's text that make it a bonus action ("As a bonus action, you can…").
 const SNIFF := "(?i)\\b(?:as a|use a|use your|take a|spend a) bonus action\\b"
@@ -302,7 +302,7 @@ static func _for_points(ch: Dictionary, e: Dictionary, n: String) -> void:
 		return
 	var left := maxi(0, int(pts.max) - int(pts.used))
 	e.ok = left >= int(Effects.POINTS[n])
-	e.note = "No uses left: it takes %d sorcery points (%d left)" % [int(Effects.POINTS[n]), left]
+	e.note = "No uses left: it takes %s (%d left)" % [Effects.points_word(n), left]
 
 # Quickened Spell's cost (SRD 5.1 and 5.2: "you can spend 2 sorcery points to change the casting time
 # to 1 bonus action for this casting").
@@ -390,6 +390,32 @@ static func _known(ch: Dictionary, computed: Dictionary, n: String, res: Diction
 				e.ok = false
 			elif not e.ok:
 				_for_points(ch, e, n)
+			return e
+		"Holy Nimbus":  # 2014 an action, 2024 a bonus action
+			var y24: bool = rules(ch) == "2024"
+			var e := _entry(n, "Features", "For %s: radiant damage to each enemy that starts its turn in your %s" % (["10 minutes", "Aura of Protection"] if y24 else ["a minute", "light, 30 ft"]), "form", _uses(tr))
+			e.btns = ["Start"]
+			if not y24:
+				e.turn = "action"
+				e.note = "It takes your Action"
+			if Effects.is_on(ch, n):
+				e.note = "On now"
+				e.ok = false
+			elif not e.ok:
+				_for_points(ch, e, n)
+			return e
+		"Empty Body":  # a 2014 monk's (18): an action
+			var cost: int = Effects.TOGGLES[n].points
+			var e := _entry(n, "Features", "%d ki points: a minute Invisible, with resistance to all damage but force" % cost, "form", _uses(_ki(res)))
+			e.btns = ["Start"]
+			e.turn = "action"
+			e.ok = int(e.uses.get("left", 0)) >= cost and not Effects.is_on(ch, n)
+			e.note = "On now" if Effects.is_on(ch, n) else ("It takes your Action" if e.ok else "Not enough ki points: it takes %d (%d left)" % [cost, int(e.uses.get("left", 0))])
+			return e
+		"Nature's Veil":  # a 2024 ranger's (14)
+			var e := _entry(n, "Features", "Invisible until the end of your next turn", "veil", _uses(tr))
+			if Play.has_condition(ch, "Invisible"):
+				e.note = "You're Invisible now"
 			return e
 		# 2024's orc, goliath and dragonborn (SRD section 2, 2026-12-24: each was a plain row that spent a use
 		# and did nothing).

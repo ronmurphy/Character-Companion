@@ -39,9 +39,9 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Devotion, Sacred Weapon: CHA on attack rolls; 2014 magical, 2024 radiant if you like | p. 33 | p. 56 | `core/oath.gd light`, `core/engine.gd`, `ui/sheet.gd _sacred_hit`; its light is put on the map with the Light button | oath | **fixed** |
 | Devotion, Turn the Unholy: fiends and undead | p. 33 | | `core/channel.gd unholy_message`, as a cleric's Turn Undead | oath | **fixed** |
 | Devotion, Aura of Devotion: not charmed | p. 33 | p. 56 | As Aura of Courage | paladin_ranger_rogue | **fixed** |
-| Devotion, Purity of Spirit: always Protection from Evil and Good | p. 33 | | The words only | | **missing** |
-| Devotion, Smite of Protection: Half Cover in the aura | | p. 57 | The words only | | **missing** |
-| Devotion, Holy Nimbus | p. 33 | p. 57 | The words only | | **missing** |
+| Devotion, Purity of Spirit: always Protection from Evil and Good | p. 33 | | `ui/dm_card.gd adv_rules`: disadvantage on those six kinds' attacks. That they can't charm or frighten the paladin is the DM's | class_leftovers | **partly** |
+| Devotion, Smite of Protection: Half Cover in the aura | | p. 57 | `core/class_play.gd smite_aura`, `ui/target_pick.gd cover_of`, in a fight, where the table's cover comes from the map | class_leftovers | **fixed** |
+| Devotion, Holy Nimbus | p. 33 | p. 57 | A switch as Rage is (`core/effects.gd nimbus`); its damage goes to the DM by itself (`core/table_net.gd _nimbus_turn`); the saves' advantage is a reminder on the save card. The light isn't drawn | class_leftovers | **fixed** |
 | Breaking your oath | p. 33–34 | p. 54 | | | at the table |
 
 ## Ranger
@@ -55,12 +55,12 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Deft Explorer: an Expertise, two languages; Expertise at 9 | | p. 59 | `core/maker.gd expertise_at`, `asks` | maker | right |
 | Primeval Awareness: a slot, a minute a level | p. 37 | | The slot is ticked by hand | | at the table |
 | Roving: 10 ft more, climb and swim | | p. 59 | `core/engine.gd` | maker | right |
-| Land's Stride | p. 37 | | The words only | | **missing** |
+| Land's Stride | p. 37 | | As the druid's: the advantage is a reminder on the save card; the maps have no difficult terrain | class_leftovers | **partly** |
 | Tireless: 1d8 + WIS temporary HP; a short rest takes a level of Exhaustion | | p. 59 | `core/bonus.gd`, `core/play.gd short_rest` | paladin_ranger_rogue | **fixed** |
 | Hide in Plain Sight: + 10 to Stealth | p. 37 | | The words only | | at the table |
 | Relentless Hunter: damage can't end Hunter's Mark | | p. 59 | `core/play.gd conc_proof` | paladin_ranger_rogue | **fixed** |
 | Vanish: Hide as a bonus action | p. 37 | | `core/bonus.gd` | paladin_ranger_rogue | **fixed** |
-| Nature's Veil: Invisible until the end of your next turn | | p. 59 | Its counter and its row; Invisible is set by hand | paladin_ranger_rogue | **partly** |
+| Nature's Veil: Invisible until the end of your next turn | | p. 59 | Its row puts Invisible on, off again after the next turn (`ui/turn_ui.gd`) | paladin_ranger_rogue, class_leftovers | **fixed** |
 | Precise Hunter: advantage on the marked creature | | p. 59 | `core/class_play.gd precise` | paladin_ranger_rogue | **fixed** |
 | Feral Senses: 2024 blindsight 30 ft | | p. 59 | `core/maker.gd class_mods` | paladin_ranger_rogue | **fixed** |
 | Feral Senses: 2014 no disadvantage against what you can't see | p. 37 | | The words only | | **missing** |
@@ -72,12 +72,12 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Hunter, Giant Killer | p. 38 | | The words only | | at the table |
 | Hunter, Horde Breaker | p. 38 | p. 61 | `core/fight.gd turn_kit` | turn_lock | right |
 | Hunter, Escape the Horde: disadvantage on opportunity attacks | p. 38 | p. 61 | `ui/dm_card.gd adv_rules` | | **fixed** |
-| Hunter, Multiattack Defense: 2014 + 4 AC, 2024 disadvantage, after a first hit | p. 38 | p. 61 | The words only | | **missing** |
+| Hunter, Multiattack Defense: 2014 + 4 AC, 2024 disadvantage, after a first hit | p. 38 | p. 61 | `core/class_play.gd multi_defense`, on the DM's device; it isn't kept if that app restarts, and an undone hit still counts | class_leftovers | **fixed** |
 | Hunter, Steel Will | p. 38 | | A reminder on the saves, as a halfling's Brave | paladin_ranger_rogue | **fixed** |
 | Hunter, Volley and Whirlwind Attack | p. 38 | | The words only | | **missing** |
-| Hunter, Superior Hunter's Prey: the mark's damage to a second creature | | p. 61 | The words only | | **missing** |
+| Hunter, Superior Hunter's Prey: the mark's damage to a second creature | | p. 61 | `ui/sheet.gd _prey_watch`: asked once a turn, after the mark's damage | class_leftovers | **fixed** |
 | Hunter, Superior Hunter's Defense: 2014 Evasion, Uncanny Dodge | p. 38 | | `core/play.gd evasion`, `core/reactions.gd` | paladin_ranger_rogue | right |
-| Hunter, Superior Hunter's Defense: 2024 resistance for the turn; 2014 Stand Against the Tide | p. 38 | p. 61 | 2024's is offered on a hit, and only tells the DM | | **partly** |
+| Hunter, Superior Hunter's Defense: 2024 resistance for the turn; 2014 Stand Against the Tide | p. 38 | p. 61 | 2024's resistance holds until the turn ends (`core/effects.gd resists`); Stand Against the Tide is by hand | class_leftovers | **partly** |
 
 ## Rogue
 
@@ -106,6 +106,6 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 
 ## What's left, the ones a table meets most often first
 
-1. Nature's Veil's Invisible with its own end; Multiattack Defense; Superior Hunter's Prey and Defense.
-2. High levels: Holy Nimbus, Purity of Spirit, Smite of Protection, Volley and Whirlwind Attack, Thief's Reflexes,
+1. 2014's Stand Against the Tide.
+2. High levels: Volley and Whirlwind Attack, Thief's Reflexes,
    2014's Foe Slayer and Feral Senses.

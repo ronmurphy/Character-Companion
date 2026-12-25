@@ -1126,6 +1126,12 @@ static func _caster(ch: Dictionary) -> String:
 # Gives back what spend() took (a spell attack's to-hit pad closed: not cast; the review,
 # 2026-12-17). The words for it ("your Spell Scroll (Fire Bolt)"), or "".
 static func unspend(ch: Dictionary, isp: Dictionary) -> String:
+	if isp.has("res"):
+		var tr = load("res://core/play.gd")._target(ch, str(isp.res))
+		if not (tr is Dictionary) or int(U.num(tr.get("used"))) <= 0:
+			return ""
+		load("res://core/play.gd").set_used(ch, str(isp.res), int(U.num(tr.used)) - 1)
+		return "your use for %s" % str(isp.get("name", "it"))
 	var it = null
 	for x in U.ag(ch, "items"):
 		if str(x.get("id", "")) == str(isp.get("id", "")):
@@ -1151,6 +1157,8 @@ static func unspend(ch: Dictionary, isp: Dictionary) -> String:
 	return "your %s's use" % str(it.get("name", ""))
 
 static func spend(ch: Dictionary, isp: Dictionary) -> bool:
+	if isp.has("res"):  # a class feature's own use, no item (ui/sheet.gd cast_by)
+		return load("res://core/class_play.gd").spend_one(ch, str(isp.res))
 	var it = null
 	for x in U.ag(ch, "items"):
 		if str(x.get("id", "")) == str(isp.get("id", "")):
@@ -1190,6 +1198,8 @@ static func spend(ch: Dictionary, isp: Dictionary) -> bool:
 	return true
 
 static func can(ch: Dictionary, isp: Dictionary) -> bool:
+	if isp.has("res"):
+		return load("res://core/bonus.gd").left_of(ch, str(isp.res)) > 0
 	for x in U.ag(ch, "items"):
 		if str(x.get("id", "")) == str(isp.get("id", "")):
 			if isp.get("scroll", false):

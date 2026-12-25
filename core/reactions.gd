@@ -25,6 +25,7 @@ const KNOWN := {
 	"Shield": {"effect": "shield"},
 	"Absorb Elements": {"effect": "halve", "types": ["acid", "cold", "fire", "lightning", "thunder"]},
 	"Uncanny Dodge": {"effect": "halve"},
+	"Superior Hunter's Defense": {"effect": "halve", "guard": true},  # 2024's: that type halved for the rest of the turn too
 	"Wrath of the Storm": {"effect": "rebuke", "dice": "2d8", "type": "lightning or thunder", "save": "Dexterity"},
 	# The damage drops by 1d10 + DEX + monk level (Duet's SRD gaps, 2026-12-20, #16: only told, never
 	# taken off). 2014: a ranged weapon attack; 2024: an attack roll's Bludgeoning, Piercing or
@@ -141,6 +142,8 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 		# "An attacker that you can see" (Uncanny Dodge, both years; Duet's SRD gaps, 2026-12-20, #19).
 		if name == "Uncanny Dodge" and (Play.has_condition(ch, "Blinded") or h.get("unseen", false) == true):
 			continue
+		if name == "Superior Hunter's Defense" and Play._rules(ch) != "2024":
+			continue  # (2014's is a choice of others by this name)
 		if (save and name in ATTACK_ONLY) or (no_creature and k.get("effect", "") == "rebuke"):
 			continue
 		var res := _resource(ch, name)
@@ -246,6 +249,11 @@ static func use(ch: Dictionary, r: Dictionary, hit: Dictionary) -> Dictionary:
 			var taken := int(hit.get("taken", hit.get("dmg", 0)))
 			out["back"] = taken - taken / 2
 			out.lines = ["Half the damage: %d back of %d" % [out.back, taken]]
+			if r.get("guard", false) and str(r.get("turn_key", "")) != "":  # core/effects.gd resists; ended by core/table_net.gd _buzz_turn (turn: the hit's)
+				var st := Play._state(ch)
+				st["hunterGuard"] = Array(str(hit.get("type", "")).replace(" or ", " and ").replace(",", " and ").split(" and ", false)).map(func(x): return str(x).strip_edges().capitalize()).filter(func(x): return x != "")
+				st["hunterTurn"] = str(r.turn_key)
+				out.lines.append("Resistance to %s until this turn ends" % " and ".join(st.hunterGuard).to_lower())
 		"reduce":
 			# Stone's Endurance: the damage drops by 1d12 + CON; Deflect Missiles / Attacks by 1d10 + DEX +
 			# monk level.
