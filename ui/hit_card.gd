@@ -237,11 +237,11 @@ static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: 
 		var b := _button(t, str(r.name), str(r.cost), t.accent, func():
 			Play.take_dice()
 			var cast: Dictionary = load("res://core/fight.gd").spell_info(ch.spells[int(r.i)]) if str(r.kind) == "spell" else {}  # before it spends its use
-			var msg := Reactions.use(ch, r, h)
+			var net = TableNet.running(tree)
+			var msg := Reactions.use(ch, r.merged({"turn_key": net._turn_key() if net != null else ""}), h)
 			var hand = load("res://ui/dice_hand.gd").new()  # its dice (Hellish Rebuke's, Deflect Missiles')
 			hand.add_all(Play.take_dice())
 			hand.fly(tree, ch, {"n": int(msg.get("dmg", msg.get("roll", msg.get("back", 0)))), "what": ": " + str(r.name)})
-			var net = TableNet.running(tree)
 			if net != null:
 				net._saved()
 				if not cast.is_empty():  # on your own turn it counts as the turn's spell (core/fight.gd spell_block)

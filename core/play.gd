@@ -79,6 +79,7 @@ static func _go_down(ch: Dictionary) -> void:
 	else:
 		st.erase("downRage")
 	Effects.set_on(ch, "Draconic Flight", false)  # a 2024 dragonborn's wings, with Incapacitated
+	Effects.set_on(ch, "Superior Defense", false)  # a 2024 monk's, the same
 	st["downFx"] = ItemPlay.cond_ends(ch, "Unconscious", true)  # a paladin's Sacred Weapon (2014), Divine Sense (2024)
 	if st.downFx.is_empty():
 		st.erase("downFx")
@@ -1188,6 +1189,7 @@ static func long_rest(ch: Dictionary) -> Array:
 	for t in trackers(ch):
 		set_used(ch, t.key, 0)
 	_state(ch).erase("slotsMade")  # slots made with points or Wild Shapes: gone (core/slots_back.gd)
+	load("res://core/class_play.gd").intervened_rest(ch)
 	_state(ch).erase("slotsOnce")
 	var regained := recharge_items(ch, true)
 	var st := _state(ch)
@@ -1395,6 +1397,8 @@ static func _free_now(ch: Dictionary, sp: Dictionary, at_level: int) -> Dictiona
 # Whether casting it now spends a slot (core/fight.gd spell_info, for 2024's one slot a turn): not a
 # cantrip, an item's spell or a free cast; a spell with its own uses only once 2024 lets slots in.
 static func spends_slot(ch: Dictionary, sp: Dictionary) -> bool:
+	if str(U.dg(sp, "item").get("res", "")).begins_with("slot"):
+		return true  # Wild Companion's
 	if int(U.num(sp.get("level"))) <= 0 or sp.get("item") is Dictionary or not _free_now(ch, sp, -1).is_empty():
 		return false
 	if (sp.get("uses") is Dictionary and U.num(sp.uses.get("max")) > 0) or sp.get("usesSlot") == false:
@@ -2221,6 +2225,7 @@ static func set_condition(ch: Dictionary, name: String, on: bool, undo := false)
 		_shape_ends(ch, name)  # and Wild Shape, by the same steps
 		if name in INCAPACITATING:
 			Effects.set_on(ch, "Draconic Flight", false)  # "or have the Incapacitated condition" (SRD 5.2)
+			Effects.set_on(ch, "Superior Defense", false)  # "until you have the Incapacitated condition"
 			ItemPlay.cond_ends(ch, name, true)  # a paladin's Divine Sense too; 2014's Sacred Weapon with Unconscious
 	if on and name in INCAPACITATING:
 		return end_concentration(ch)
@@ -2556,7 +2561,7 @@ static func cantrip_swings(c: Dictionary) -> bool:
 	return false
 
 const FIGHT_CONDITIONS := ["Frightened", "Grappled", "Incapacitated", "Paralyzed", "Prone", "Restrained", "Stunned"]
-const FIGHT_EFFECTS := ["Rage", "Reckless Attack", "Innate Sorcery"]
+const FIGHT_EFFECTS := ["Rage", "Reckless Attack", "Innate Sorcery", "Superior Defense", "Empty Body"]
 
 static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -> Dictionary:
 	var st := _state(ch)
@@ -2591,7 +2596,7 @@ static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -
 	# takes only the drop's Unconscious, would leave it behind (Codex, 2026-12-15).
 	var hp: Dictionary = Rules.compute(ch).hitPoints
 	var out := int(hp.max) > 0 and int(hp.current) <= 0
-	var conds: Array = conditions(ch).filter(func(n): return n in FIGHT_CONDITIONS and not (out and n == "Prone"))
+	var conds: Array = conditions(ch).filter(func(n): return (n in FIGHT_CONDITIONS or (n == "Invisible" and Effects.is_on(ch, "Empty Body"))) and not (out and n == "Prone"))
 	for n in conds:
 		set_condition(ch, n, false)
 		ended.append(n)

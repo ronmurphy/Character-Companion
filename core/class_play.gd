@@ -490,3 +490,92 @@ static func studies(ch: Dictionary) -> bool:
 static func smite_aura(ch: Dictionary, spell: String, fight_id: String) -> void:
 	if fight_id != "" and spell.strip_edges().to_lower() == "divine smite" and Edition.is_2024(ch) and Effects.has_feature(ch, "Smite of Protection"):
 		ch.get_or_add("state", {})["smiteAura"] = fight_id
+
+# Divine Intervention (Cleric 10). 2014: "roll percentile dice. If you roll a number equal to or lower than your cleric
+# level, your deity intervenes", and then "you can't use this feature again for 7 days. Otherwise, you can use it again
+# after you finish a long rest"; at 20 it "succeeds automatically". 2024: any Cleric spell of level 5 or lower "that doesn't
+# require a Reaction to cast", with no slot and no materials; at 20 Wish too, and then not "until you finish 2d4 Long Rests".
+const INTERVENE := "Divine Intervention"
+
+static func intervene_spells(lv: int) -> Array:
+	var out := []
+	for e in load("res://core/srd_spells.gd").data().get("2024", {}).values():
+		if int(e.get("level", 0)) == lv and "Cleric" in e.get("classes", []) and not str(e.get("castingTime", "")).to_lower().contains("reaction"):
+			out.append(str(e.name))
+	out.sort()
+	return out
+
+# Used up for this many long rests (2014's 7 days, a rest a day). intervened_rest: one of them, after its use came back.
+static func intervened(ch: Dictionary, rests: int) -> void:
+	ch.get_or_add("state", {})["intervened"] = rests
+
+static func intervened_rest(ch: Dictionary) -> void:
+	var st: Dictionary = U.dg(ch, "state")
+	if not st.has("intervened"):
+		return
+	st.intervened = int(U.num(st.intervened)) - 1
+	if int(st.intervened) <= 0:
+		st.erase("intervened")
+		return
+	var P = load("res://core/play.gd")
+	for tr in P.trackers(ch):
+		if str(tr.name).begins_with(INTERVENE):
+			P.set_used(ch, str(tr.key), int(tr.max))
+
+# 2024's Land's Aid (a Land druid's, 3): a Wild Shape for a 10-foot-radius sphere within 60 feet, CON saves against 2d6
+# necrotic (3d6 at 10, 4d6 at 14), half on a success, and as much healing for one creature in it. {} without it.
+static func lands_aid(ch: Dictionary) -> Dictionary:
+	if not Edition.is_2024(ch) or not Effects.has_feature(ch, "Land's Aid"):
+		return {}
+	var lv := Effects.class_level(ch, "Druid")
+	return {"dice": "%dd6" % (4 if lv >= 14 else (3 if lv >= 10 else 2)), "key": load("res://core/play.gd").wild_key(ch), "area": {"shape": "sphere", "size": 10, "range": 60, "from_self": false, "pick": true}}
+
+# 2024's Improved Blessed Strikes (Cleric 14), Potent Spellcasting: a cleric cantrip that deals damage gives "yourself or
+# another creature within 60 feet" temporary hit points, twice the Wisdom modifier. 0 for others.
+static func vitality(ch: Dictionary, sp: Dictionary) -> int:
+	if not Edition.is_2024(ch) or Effects.class_level(ch, "Cleric") < 14 or blessed(ch) != "potent" or not _cantrip_of(ch, sp, "Cleric"):
+		return 0
+	return maxi(0, 2 * int(load("res://core/engine.gd").compute(ch).abilities.wis.mod))
+
+# 2024's Fleet Step (Open Hand, 11): "When you take a Bonus Action other than Step of the Wind, you can also use Step of the
+# Wind immediately after that Bonus Action". tu: the turn (core/table_net.gd my_turn). Whether it's there to use now.
+static func fleet(ch: Dictionary, tu: Dictionary) -> bool:
+	if not Edition.is_2024(ch) or tu.get("bonus", false) != true or tu.get("fleet", false) == true or not Effects.has_feature(ch, "Fleet Step"):
+		return false
+	return not (tu.get("did") is Array and (tu.did as Array).any(func(x): return str(x).contains("Step of the Wind")))
+
+# 2024's Uncanny Metabolism (Monk 2): "When you roll Initiative, you can regain all expended Focus Points. When you do so,
+# roll your Martial Arts die, and regain a number of Hit Points equal to your Monk level plus the number rolled", once a
+# long rest. {key, ki, die, plus}, {} without it, used, or with no point to get back.
+static func metabolism(ch: Dictionary) -> Dictionary:
+	var ki := Effects.ki_of(ch)
+	if not Edition.is_2024(ch) or int(ki.get("used", 0)) <= 0:
+		return {}
+	for tr in load("res://core/play.gd").trackers(ch):
+		if str(tr.name) == "Uncanny Metabolism" and int(tr.used) < int(tr.max):
+			return {"key": str(tr.key), "ki": str(ki.key), "die": load("res://core/engine.gd").martial_arts_die(ch), "plus": Effects.class_level(ch, "Monk")}
+	return {}
+
+# A Hunter's Multiattack Defense (7), on the DM's device: who hit whom this turn (the hits it sent). 2014: "a +4 bonus to
+# AC against all subsequent attacks made by that creature for the rest of the turn"; 2024: "Disadvantage on all other
+# attack rolls against you this turn". turn: the fight's (core/table_net.gd _turn_key), "" outside one.
+static var _struck := {}
+
+static func struck(turn: String, by: String, dev: String) -> void:
+	if turn != str(_struck.get("turn", "")):
+		_struck = {"turn": turn}
+	_struck["%s>%s" % [by, dev]] = true
+
+static func multi_defense(ch: Dictionary, turn: String, by: String, dev: String) -> bool:
+	return turn != "" and turn == str(_struck.get("turn", "")) and _struck.has("%s>%s" % [by, dev]) and Effects.has_feature(ch, "Multiattack Defense")
+
+# 2024's Superior Hunter's Prey (Hunter, 11): "Once per turn when you deal damage to a creature marked by your Hunter's
+# Mark, you can also deal that spell's extra damage to a different creature that you can see within 30 feet of the first
+# creature". id: the creature's token. The mark's dice, "" when it isn't that.
+static func prey(ch: Dictionary, id: String) -> String:
+	if id == "" or not Edition.is_2024(ch) or not Effects.has_feature(ch, "Superior Hunter's Prey"):
+		return ""
+	for rd in load("res://core/srd_spells.gd").riders_now(ch, ""):
+		if str(rd.name).replace("’", "'") == "Hunter's Mark" and str(load("res://core/srd_spells.gd").mark_of(ch, str(rd.name)).get("id", "")) == id:
+			return str(rd.dice)
+	return ""

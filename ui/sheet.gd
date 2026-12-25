@@ -55,6 +55,8 @@ const Ammo := preload("res://core/ammo.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
 const LayHands := preload("res://core/lay_hands.gd")
 const Channel := preload("res://core/channel.gd")
+const Bonus := preload("res://core/bonus.gd")
+const Maker := preload("res://core/maker.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const Mastery := preload("res://core/mastery.gd")
 const Gifts := preload("res://core/gifts.gd")
@@ -563,7 +565,7 @@ func _status_set(what: String, val, quiet := false) -> void:
 		_toast("Wild Shape", shape_said, "")
 
 # The switches that take the bonus action in a fight: their through_turn words (ui/turn_ui.gd).
-const FX_TURN := {"Rage": "rage", "Innate Sorcery": "innate", "Large Form": "form", "Draconic Flight": "form", "Dragon Wings": "form", "Holy Nimbus": "form"}
+const FX_TURN := {"Rage": "rage", "Innate Sorcery": "innate", "Large Form": "form", "Draconic Flight": "form", "Dragon Wings": "form", "Holy Nimbus": "form", "Empty Body": "form"}
 
 # A switch of core/effects.gd on or off, free (_status_set, the Status card), and the sheet made again:
 # its numbers follow (Rage's damage, Innate Sorcery's DC; outside a fight Rage's +2 waited for the next
@@ -1911,6 +1913,12 @@ func _slots_chip(name: String, key := "") -> Control:
 		bb.name = "BreathUse"
 		K.on_tap(bb, breathe)
 		return bb
+	for x in feature_acts():
+		if str(x.on) == name:
+			var fb := K.P(t.roll_btn, K.L("Use ›", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [12, 5, 12, 5])
+			fb.name = "FeatureUse"
+			K.on_tap(fb, x.go)
+			return fb
 	if SlotsBack.RECOVER.has(name):
 		if SlotsBack.recovery(ch, name).is_empty():
 			return null
@@ -1942,6 +1950,8 @@ func _slots_back(name: String) -> void:
 # What a rest leaves to ask, one after the other: a Fiend warlock's damage type, then the slots a short one brings.
 func _rest_asks(long: bool) -> void:
 	await _resilience_ask()
+	if long:
+		await _land_ask()
 	for n in SlotsBack.RECOVER if not long else {}:
 		if is_inside_tree() and not SlotsBack.recovery(ch, n).is_empty():
 			await _slots_back(n)
@@ -3117,6 +3127,8 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 	if extra.get("parts") is Array and (extra.parts as Array).is_empty():
 		extra.erase("parts")  # a hit with no parts reads as before
 	r.merge(extra)
+	_vital_watch(net, r)
+	_prey_watch(net, r)
 	if roll != null:
 		r["roll"] = int(roll)
 	var nc := _no_cover(what, save)
@@ -3298,6 +3310,237 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	_hand.then(net.log_put.bind(e))
 	if not later or only:
 		_hand.then(net.area_after.bind(SpellFx.delay(fx, place.get("from") is Vector2), attacks, hits))
+
+# Class features that do something here, for the turn's Action list and their own counters: [{name, left, on (the counter
+# with a button for it, "" none), turn (what it takes: "action", or "" for nothing), go}].
+func feature_acts() -> Array:
+	var out := []
+	for tr in Play.trackers(ch):
+		if str(tr.name) == ClassPlay.INTERVENE and Effects.class_level(ch, "Cleric") >= 10:
+			out.append({"name": str(tr.name), "left": int(tr.max) - int(tr.used), "on": str(tr.name), "turn": "action", "go": intervene.bind(str(tr.key))})
+	var wild := Bonus.left_of(ch, Play.wild_key(ch))
+	if Edition.is_2024(ch) and Effects.has_feature(ch, "Wild Companion"):
+		out.append({"name": "Wild Companion", "left": wild, "on": "", "turn": "action", "go": companion})
+	if not ClassPlay.lands_aid(ch).is_empty():
+		out.append({"name": "Land's Aid", "left": wild, "on": "", "turn": "action", "go": lands_aid})
+	var net = _table()
+	if not ClassPlay.metabolism(ch).is_empty() and (net == null or not net.in_fight() or int(net.fight.get("round", 0)) <= 1):  # "when you roll Initiative"
+		out.append({"name": "Uncanny Metabolism", "left": 1, "on": "Uncanny Metabolism", "turn": "", "go": metabolize})
+	if Effects.has_feature(ch, "Superior Defense") and not Effects.is_on(ch, "Superior Defense"):
+		var ki := Effects.ki_of(ch)
+		out.append({"name": "Superior Defense", "left": (int(ki.get("max", 0)) - int(ki.get("used", 0))) / int(Effects.TOGGLES["Superior Defense"].points), "on": "", "turn": "", "go": func():
+			var said := _fx_switch("Superior Defense", true)
+			_toast("Superior Defense", said if said != "" else "For a minute: resistance to all damage but force.", "")})
+	return out
+
+# Uncanny Metabolism (core/class_play.gd metabolism): the points back, and the Martial Arts die + the monk's level healed.
+func metabolize() -> void:
+	var m := ClassPlay.metabolism(ch)
+	if m.is_empty() or not ClassPlay.spend_one(ch, str(m.key)):
+		return
+	Play.set_used(ch, str(m.ki), 0)
+	var nm := "Uncanny Metabolism"
+	var r: Array = await _roll_text_real("1d%d+%d" % [int(m.die), int(m.plus)], nm, true)
+	var g: Dictionary = HealTo.give(_table(), ch, {"kind": "me", "name": "You"}, int(r[1]), nm, str(r[0]))
+	_changed()
+	_toast(nm, [["All your Focus Points are back", t.success], [str(g.get("line", "")), t.success]], str(r[1]))
+
+# 2024's Superior Hunter's Prey (core/class_play.gd prey): once the DM's device says the marked one took damage, the mark's
+# dice to another within 30 ft of it, once a turn.
+var _prey_wait := {}  # as _smite_wait
+var _preyed := ""  # the turn it was used in
+
+func _prey_watch(net, r: Dictionary) -> void:
+	var dice := ClassPlay.prey(ch, str(r.to_id))
+	if dice != "" and not (_preyed != "" and _preyed == _turn_now(net)):
+		_prey_wait = {"name": str(r.attack), "dice": dice, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": {"id": r.to_id, "name": r.to}, "turn": _turn_now(net)}
+		_hear(net, _prey_verdict)
+
+func _prey_verdict() -> void:
+	var w := _prey_wait
+	var word := _word("_prey_wait", w) if not w.is_empty() else ""
+	if word == "":
+		return
+	_prey_wait = {}
+	if word == "hit":
+		_prey_ask(w)
+
+func _prey_ask(w: Dictionary) -> void:
+	var net = _table()
+	var f := TargetPick.table_toks(get_tree())
+	var hid := _sightless()
+	var first: Array = f.toks.filter(func(x): return x is Dictionary and str(x.get("id", "")) == str(w.tg.id))
+	if first.is_empty() or (_preyed != "" and _preyed == str(w.turn)):
+		return
+	var words := {}
+	for x in f.toks:
+		if x is Dictionary and TargetPick._monster(x) and not hid.call(x) and str(x.get("id", "")) != str(w.tg.id) and not (x.has("hp") and int(x.hp) <= 0) and TargetPick.gap(first[0], x) * int(net.grid_feet()) <= 30:
+			words[str(x.id)] = str(x.get("name", "?"))
+	if words.is_empty():
+		return
+	words["no"] = "Nobody"
+	var nm := "Superior Hunter's Prey"
+	var got := await _ask_type(nm, words.keys(), "", words, "who else does the mark hurt?", "%s force to another creature within 30 ft of %s, once a turn." % [str(w.dice), str(w.tg.name)])
+	if got in ["", "no"]:
+		return
+	_preyed = str(w.turn)
+	var r: Array = await _roll_text_real(str(w.dice), nm, true)
+	_toast(nm + " → " + words[got], [["Damage: %s force" % r[0], dmg_col()], ["Sent to the DM", t.text2]], [[str(r[1]), dmg_col()]])
+	_hand.then(net.send_attack.bind({"who": str(U.dg(ch, "identity").get("name", "")), "attack": nm, "to": words[got], "to_id": got, "dmg": int(r[1]), "type": "force", "crit": false, "save": false, "magic": true, "nofx": true,
+		"rolls": [CombatLog.roll("damage", "%s force" % r[0])]}))
+
+# Divine Intervention (core/class_play.gd): 2024's spell picked by its level, 2014's d100.
+func intervene(key: String) -> void:
+	var nm := ClassPlay.INTERVENE
+	var lv := Effects.class_level(ch, "Cleric")
+	if _blocked("action"):
+		return
+	if Bonus.left_of(ch, key) <= 0:
+		var n := int(U.num(U.dg(ch, "state").get("intervened", 1)))
+		_toast(nm, "Used: it comes back after %s." % ("a long rest" if n <= 1 else "%d long rests" % n), "")
+		return
+	if Edition.is_2024(ch):
+		var words := {"1": "Level 1", "2": "Level 2", "3": "Level 3", "4": "Level 4", "5": "Level 5"}
+		if lv >= 20:
+			words["Wish"] = "Wish"
+		var got := await _ask_type(nm, words.keys(), "", words, "a spell of which level?", "Any Cleric spell, with no slot and no materials, as your action.")
+		if got != "" and got != "Wish":
+			got = await _ask_type(nm, ClassPlay.intervene_spells(int(got)), "", {}, "which spell?", "A tap casts it.")
+		if got == "":
+			return
+		await cast_by(nm, "Cleric", got, key)
+		if got == "Wish" and Bonus.left_of(ch, key) <= 0:
+			var d: Array = await _roll_text_real("2d4", "Wish: long rests until %s is back" % nm)
+			ClassPlay.intervened(ch, maxi(2, int(d[1]) if d.size() > 1 else 2))
+			_changed()
+		return
+	var r: Array = ["", 0] if lv >= 20 else await _roll_text_real("1d100", "%s: %d or less" % [nm, lv])
+	if r.is_empty() or _blocked("action") or not ClassPlay.spend_one(ch, key):
+		return
+	var yes := int(r[1]) <= lv
+	if yes:
+		ClassPlay.intervened(ch, 7)
+	_changed()
+	_turn_used("whole", {"name": nm, "kind": "feature"})
+	var said: String = ("your deity intervenes: the DM chooses how. Back in 7 days." if yes else "no answer this time. Back after a long rest.")
+	var net = _table()
+	if net != null and net.role != "":
+		net.log_put({"k": "check", "who": str(U.dg(ch, "identity").get("name", "")), "what": nm, "total": int(r[1]), "said": (str(r[0]) + ": " if lv < 20 else "") + said, "dev": net.my_id(), "at": Time.get_unix_time_from_system()})
+	_toast(nm, [[str(r[0]), t.text2]] + [[_cap(said), t.success if yes else t.text]] if lv < 20 else [[_cap(said), t.success]], "")
+
+# 2024's Wild Companion: "As a Magic action, you can expend a spell slot or a use of Wild Shape to cast the Find Familiar
+# spell without Material components".
+func companion() -> void:
+	var nm := "Wild Companion"
+	var words := {}
+	var wk := Play.wild_key(ch)
+	if Bonus.left_of(ch, wk) > 0:
+		words[wk] = "A Wild Shape (%d left)" % Bonus.left_of(ch, wk)
+	for sl in Play.std_slots(ch):
+		if int(sl.max) > int(sl.used):
+			words["slot:%d" % int(sl.level)] = "A level %d slot" % int(sl.level)
+			break
+	if words.is_empty():
+		_toast(nm, "No Wild Shape and no spell slot left.", "")
+		return
+	var got := await _ask_type(nm, words.keys(), "", words, "what does it take?", "Your familiar is Fey, and goes when you finish a long rest.")
+	if got != "":
+		await cast_by(nm, "Druid", "Find Familiar", got)
+
+# 2024's Land's Aid (core/class_play.gd lands_aid): placed as an area spell is, a CON save each, and one of those in it
+# healed. Closed on the way: nothing spent.
+func lands_aid() -> void:
+	var nm := "Land's Aid"
+	var a := ClassPlay.lands_aid(ch)
+	if a.is_empty() or _blocked("action"):
+		return
+	if Bonus.left_of(ch, str(a.key)) <= 0:
+		_toast(nm, "It takes a Wild Shape: none left.", "")
+		return
+	var dc := 0
+	for x in s.casting:
+		if str(x.className) == "Druid" or dc == 0:
+			dc = int(x.dc)
+	var place := {}
+	if _area_wanted():
+		var area: Dictionary = (a.area as Dictionary).merged({"title": "%s · %s necrotic · CON DC %d, half on a save" % [nm, a.dice, dc]})
+		await _bring_map()
+		place = await AreaPlace.ask(get_tree(), t, area, 0)
+		if place.has("skip"):
+			place = await MapStill.ask_area(get_tree(), t, ch, area)
+		if place.has("cancel") or not is_inside_tree():
+			return
+	# Who it heals: one of those in it, whether they were left out of the thorns or not.
+	var net = _table()
+	var who := {}
+	var words := {}
+	for tk in place.get("allies", []):
+		var id: String = str(net.my_id()) if tk.get("me", false) else str(tk.get("owner", ""))
+		if id != "":
+			who[id] = {"kind": "me" if tk.get("me", false) else "player", "id": id, "name": str(tk.get("name", ""))}
+			words[id] = str(tk.get("name", ""))
+	var heal := {}
+	if who.size():
+		words["no"] = "Nobody"
+		var got := await _ask_type(nm, words.keys(), "", words, "who does it heal?", "%s hit points to one creature in it." % a.dice)
+		if got == "":
+			return
+		heal = who.get(got, {})
+	if _blocked("action") or not ClassPlay.spend_one(ch, str(a.key)):  # (asked again: the turn may have gone on)
+		return
+	_turn_used("whole", {"name": nm, "kind": "feature"})
+	var r: Array = await _roll_text_real(str(a.dice), nm + " damage", true)
+	var lines := [["Damage: %s necrotic" % r[0], dmg_col()], ["Each creature you chose in it: a CON save, DC %d, for half" % dc, t.text2]]
+	if place.has("origin") and not heal.is_empty():
+		var h: Array = await _roll_text_real(str(a.dice), nm + " healing", true)
+		lines.append([str(HealTo.give(net, ch, heal, int(h[1]), nm, str(h[0])).get("line", "")), t.success])
+	elif not place.has("origin"):
+		lines.append(["And %s hit points to one of them: tell the DM" % a.dice, t.text2])
+	_changed()
+	_toast(nm, lines, str(r[1]))
+	var how := {"save_ab": "con", "dc": dc, "half": true, "magic": false, "rolls": [CombatLog.roll("damage", "%s necrotic" % r[0])]}
+	if place.has("origin"):
+		_send_area({"name": nm}, place, int(r[1]), "necrotic", how)
+	else:
+		_send_attack(nm, null, false, int(r[1]), "necrotic", true, how)
+
+# Improved Blessed Strikes' temporary hit points (core/class_play.gd vitality): asked once the DM's device says the cantrip
+# dealt damage.
+var _vital_wait := {}  # as _smite_wait
+
+func _vital_watch(net, r: Dictionary) -> void:
+	var i := _spell_at(str(r.attack))
+	var n := ClassPlay.vitality(ch, ch.spells[i]) if i >= 0 else 0
+	if n > 0:
+		_vital_wait = {"name": str(r.attack), "n": n, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": {"id": r.to_id, "name": r.to}}
+		_hear(net, _vital_verdict)
+
+func _vital_verdict() -> void:
+	var w := _vital_wait
+	var word := _word("_vital_wait", w) if not w.is_empty() else ""
+	if word == "":
+		return
+	_vital_wait = {}
+	if word == "hit":
+		_vital_ask(w)
+
+func _vital_ask(w: Dictionary) -> void:
+	var net = _table()
+	var words := {"me": "You"}
+	for pl in net.players() if net != null else []:
+		if str(pl.id) != str(net.my_id()) and not pl.get("away", false):
+			words[str(pl.id)] = str(pl.name)
+	words["no"] = "Nobody"
+	var nm := "Potent Spellcasting"
+	var got := await _ask_type(nm, words.keys(), str(U.dg(ch, "state").get("vitalLast", "")), words, "who gets %d temporary hit points?" % int(w.n), "Someone within 60 ft of you. Your last pick first.")
+	if got == "" or got == "no":
+		return
+	Play._state(ch)["vitalLast"] = got
+	if got != "me":
+		net.send_heal(got, {"from": net.char_name(ch), "to": words[got], "what": nm, "n": 0, "temp": int(w.n)})
+	elif Play.give_temp(ch, int(w.n)):
+		_toast(nm, "%d temporary hit points." % int(w.n), "")
+	_changed()
 
 # A dragonborn's Breath Weapon (core/breath.gd), from its counter or the turn's Action list: 2024's shape asked, the
 # area placed as a spell's is, the dice, then a save each. Closed on the way: nothing spent.
@@ -3889,7 +4132,7 @@ func _drink_heals() -> void:
 # with a type to pick), and the question each asks then, one at a time.
 const OWED := {"_smite_wait": ["_smite_verdict", "_smite_ask"], "_brutal_wait": ["_brutal_verdict", "_brutal_ask"], "_gift_wait": ["_gift_verdict", "_gift_ask"],
 	"_cleave_wait": ["_cleave_verdict", "_cleave_ask"], "_strike_wait": ["_strike_verdict", "_strike_ask"], "_turn_wait": ["_turn_verdict", "_turn_ask"],
-	"_after_wait": ["_after_verdict", "_after_ask"], "_sneak_wait": ["_sneak_verdict", "_sneak_ask"], "_walk_wait": ["_walk_verdict", "_walk_ask"]}
+	"_after_wait": ["_after_verdict", "_after_ask"], "_sneak_wait": ["_sneak_verdict", "_sneak_ask"], "_walk_wait": ["_walk_verdict", "_walk_ask"], "_vital_wait": ["_vital_verdict", "_vital_ask"], "_prey_wait": ["_prey_verdict", "_prey_ask"]}
 var _missed := []  # the swings the DM's device called a miss: [{key, w}], for a minute more
 var _asks := []  # the questions on hits: [{key, w}], the first one up, the others behind it
 
@@ -3913,9 +4156,9 @@ func _line_says(key: String, w: Dictionary, e: Dictionary) -> String:
 		_hear(_table(), _missed_verdict)
 		return "no"
 	w["down"] = e.get("down", false) == true
-	if w.down and not key in ["_cleave_wait", "_sneak_wait", "_walk_wait"]:
+	if w.down and not key in ["_cleave_wait", "_sneak_wait", "_walk_wait", "_vital_wait", "_prey_wait"]:
 		return "no"
-	if key == "_gift_wait" and int(e.get("taken", 1)) <= 0:
+	if key in ["_gift_wait", "_vital_wait", "_prey_wait"] and int(e.get("taken", 1)) <= 0:
 		return "no"  # ("and deal damage to it")
 	return "hit"
 
@@ -3974,7 +4217,7 @@ func _owed(attack: String) -> bool:
 
 # Turning a phone or unfolding one makes the sheet anew (main.gd _on_resize): what a hit still waits for or asks,
 # and what's used this turn, goes over to the new one.
-const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_after_told", "_after_spent", "_stunned", "_missed", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit", "_walk_wait", "_studied"]
+const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_after_told", "_after_spent", "_stunned", "_missed", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit", "_walk_wait", "_vital_wait", "_prey_wait", "_preyed", "_studied"]
 
 func _hear(net, verdict: Callable) -> void:
 	if not net.combat_changed.is_connected(verdict):
@@ -5466,6 +5709,16 @@ func _resilience_ask() -> void:
 	Play._state(ch)["resilience"] = got
 	_changed()
 
+# A 2024 Land druid's land, chosen as a long rest ends (core/maker.gd change_land). Closed: it stays.
+func _land_ask() -> void:
+	if Maker.land_class(ch) < 0 or not is_inside_tree():
+		return
+	var now := Maker.land(ch)
+	var got := await _ask_type("Circle Spells", Maker.LANDS["2024"].keys(), now, {}, "which land today?", "Now: %s. Its spells are always prepared. Close this to keep it." % now)
+	if got != "" and got != now:
+		Maker.change_land(ch, got)
+		_changed()
+
 # Tap the name: the character's art theme.
 func _menu() -> void:
 	var v := K.VB(10)
@@ -6791,7 +7044,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	var cast_info: Dictionary = load("res://core/fight.gd").spell_info(ch.spells[i], {}, quick)  # before the cast spends its use (core/fight.gd)
 	var got := Play.cast(ch, i, at_level, many, pact)
 	var spent: Dictionary = Play.last_spent.duplicate()  # given back if the DM takes the heal back
-	cast_info["slot"] = str(spent.get("key", "")) != ""  # a slot was spent (2024: one a turn)
+	cast_info["slot"] = str(spent.get("key", "")) != "" or str(U.dg(spent, "item").get("res", "")).begins_with("slot")  # a slot was spent (2024: one a turn)
 	if got < 0:
 		var what := "uses" if ch.spells[i].get("uses") is Dictionary else ("level %d slots" % at_level if at_level > 0 else "slots")
 		_toast(sp.name, "No %s left. A rest brings them back." % what, "")
@@ -8069,6 +8322,19 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 			_item_failed(o, "the fan tore")
 			_toast(str(o.item), [[r[0], t.text], ["%d or less: it doesn't work, and tears into useless tatters." % int(o.more.torn), t.danger]], [[str(r[1]), t.danger]])
 			return
+	await _cast_entry(e)
+
+# A spell that isn't on the sheet, cast by a class feature: the feature's use (key: its counter's, or a slot's) for a
+# slot, no materials, in one action. As an item's is, on the sheet for the cast only.
+func cast_by(feature: String, cls: String, spell: String, key: String) -> void:
+	var e: Dictionary = SrdSpells.find(spell, _rules()).duplicate(true)
+	if e.is_empty():
+		return
+	e.merge({"prepared": true, "usesSlot": false, "source": cls, "ability": "wis", "castingTime": "1 action", "components": str(e.get("components", "")).get_slice(", M", 0).get_slice("(", 0).strip_edges(),
+		"item": {"id": "", "key": "by:" + feature, "name": feature, "n": 1, "level": int(e.level), "scroll": false, "dc": null, "atk": null, "res": key}}, true)
+	await _cast_entry(e)
+
+func _cast_entry(e: Dictionary) -> void:
 	if not (ch.get("spells") is Array):
 		ch["spells"] = []
 	ch.spells.append(e)

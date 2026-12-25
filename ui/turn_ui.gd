@@ -2395,6 +2395,12 @@ func _action_list() -> void:
 			_sheet().breathe(), str(bw.turn))
 		bc.name = "BreathChip"
 		flow.add_child(bc)
+	for x in _sheet().feature_acts() if _sheet() != null else []:  # Divine Intervention, Wild Companion, Land's Aid
+		var fa := _dim("%s · %d ›" % [x.name, int(x.left)], func():
+			_close_pop()
+			x.go.call(), str(x.turn))
+		fa.name = "FeatureChip"
+		flow.add_child(fa)
 	flow.add_child(_chip("Use an object ›", _gear_list, false, 14))  # the pack's gear (core/gear_use.gd)
 	# Find Steed's steed (core/steed.gd): its card, to ride it or send it in.
 	if not load("res://core/steed.gd").of(ch).is_empty() and _sheet() != null:
@@ -3046,7 +3052,7 @@ func _bonus_list() -> void:
 	var opts: Array = _bonus_opts()
 	var body := []
 	if tu.get("bonus", false):
-		body.append(K.L("Used: %s. One bonus action a turn; a second is the DM's call." % bonus_by(tu), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		body.append(K.L("Used: %s. %s" % [bonus_by(tu), "Fleet Step: Step of the Wind is still yours, right after it." if load("res://core/class_play.gd").fleet(ch, tu) else "One bonus action a turn; a second is the DM's call."], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	elif opts.is_empty():
 		body.append(K.L("Nothing on your sheet gives you a bonus action. A spell, a feature or a potion would show here.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var list := K.VB(6)
@@ -3211,6 +3217,8 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 		return
 	var said := ""
 	var undo := {"what": str(e.name), "key": key, "n": 1 if key != "" and pays and Bonus.left_of(ch, key) > 0 else 0}
+	if str(e.name) == "Step of the Wind" and net.my_turn().get("bonus_undo") is Dictionary and load("res://core/class_play.gd").fleet(ch, net.my_turn()):
+		undo["before"] = net.my_turn().bonus_undo  # Fleet Step: the bonus action before it is given back with it
 	if str(e.kind) in ["heal", "temp", "form"] and str(e.get("turn", "bonus")) == "action":  # Tireless, 2014's Wholeness of Body and Holy Nimbus
 		if _blocked("action"):
 			return
@@ -3251,6 +3259,8 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 				undo.n = int(Effects.POINTS[str(e.name)])
 			said = ("For a minute your Sorcerer spells have +1 to their save DC and advantage on their attack rolls." if str(e.kind) == "innate" else str(e.line) + ".") + ((" " + r) if r != "" else "")
 			undo.fx = str(e.name)
+			if Effects.TOGGLES[str(e.name)].has("points"):
+				undo.n = int(Effects.TOGGLES[str(e.name)].points)
 			_bonus_mark(str(e.get("turn", "bonus")), str(e.name))
 		"heal":
 			Bonus.spend(ch, e)
@@ -3290,6 +3300,14 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 			else:
 				said = "%s: you keep the %d temporary HP you have." % [str(r[0]), was]
 			_bonus_mark(str(e.get("turn", "bonus")), str(e.name))
+		"veil":  # Nature's Veil: this turn's end and the next one's, in a fight
+			Bonus.spend(ch, e)
+			Play.set_condition(ch, "Invisible", true)
+			undo.cond = "Invisible"
+			_bonus_mark("bonus", str(e.name))
+			if net.in_fight() and not net.my_entry().is_empty():
+				net.fight_op({"op": "cond", "id": str(net.my_entry().id), "n": "Invisible", "on": true, "left": 2})
+			said = "Invisible until the end of your next turn." + ("" if net.in_fight() else " Outside a fight, take it off yourself (Status).")
 		"move":
 			if pays:
 				Bonus.spend(ch, e)
@@ -4165,6 +4183,14 @@ func _bonus_undo(of := "bonus_undo") -> String:
 	var tu: Dictionary = net.my_turn()
 	var u: Dictionary = tu.get(of, {}) if tu.get(of) is Dictionary else {}
 	tu.erase(of)
+	if u.get("before") is Dictionary:
+		tu[of] = u.before
+		u.erase("before")
+		var one := _bonus_undo_said(u, of, tu)
+		return ". ".join([one, _bonus_undo(of)].filter(func(x): return x != ""))
+	return _bonus_undo_said(u, of, tu)
+
+func _bonus_undo_said(u: Dictionary, of: String, tu: Dictionary) -> String:
 	if of == "bonus_undo":
 		tu.erase("flurry")  # Flurry of Blows not used after all: its strikes go too
 		tu.erase("flurry_at")
@@ -4220,6 +4246,9 @@ func _bonus_undo(of := "bonus_undo") -> String:
 	if u.get("feet") is Array:  # Tactical Shift's
 		for i in 3:
 			tu[["free_at", "free_ft", "free_more"][i]] = int(u.feet[i])
+	if str(u.get("cond", "")) != "":  # Nature's Veil's
+		Play.set_condition(ch, str(u.cond), false)
+		back.append("%s is off" % str(u.cond))
 	if str(u.get("fx", "")) != "":
 		Effects.set_on(ch, str(u.fx), false)
 		back.append("%s is off" % str(u.fx))

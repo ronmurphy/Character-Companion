@@ -28,7 +28,7 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Hit points: 2014 the beast's, the rest carries over; 2024 temporary, your level | p. 20 | p. 43 | `core/play.gd wild_temp`, `leave_shape` | srd_druid, hp_rest | right |
 | 2014: Preserve Life heals to half of the beast's hit points while in its shape | p. 20 (17) | | `core/channel.gd hurt_of` | druid_fighter_monk | **fixed** |
 | What ends it: 0 HP or unconscious (2014), Incapacitated (2024) | p. 20 | p. 42 | `core/play.gd _shape_ends` | srd_druid | right |
-| Wild Companion: Find Familiar for a slot or a Wild Shape | | p. 43 | The words only | | **missing** |
+| Wild Companion: Find Familiar for a slot or a Wild Shape | | p. 43 | `ui/sheet.gd companion`, from the turn's Action list; the familiar itself is the table's | class_leftovers | **fixed** |
 | Wild Resurgence: a slot for a Wild Shape; a Wild Shape for a level 1 slot | | p. 43 | `core/slots_back.gd wild_use`, `wild_slot`; under Wild Shape on the sheet, and its row in the bonus actions | slots_back | **fixed** |
 | Elemental Fury, asked at 7 | | p. 43 | `core/maker.gd FURY` | druid_fighter_monk | **fixed** |
 | Primal Strike: 1d8 once a turn, a weapon's hit or a beast's, its type asked; 2d8 at 15 | | p. 43 | `core/class_play.gd primal_strike`, `ui/sheet.gd _turn_rider` | druid_fighter_monk | **fixed** |
@@ -40,9 +40,9 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Timeless Body, Longevity | p. 21 | p. 43 | | | at the table |
 | Land, a bonus cantrip | p. 21 | | `core/spell_list.gd` | spell_add | right |
 | Land, Natural Recovery: slots back on a short rest, half your level | p. 21 | p. 46 | `core/slots_back.gd recovery`: asked as a short rest ends, or from its counter | slots_back | **fixed** |
-| Land, the circle's spells | p. 21–22 | p. 46 | `data/srd_origins.json` sub_spells: 2014 forest, 2024 temperate; no other land to pick | spell_add | **partly** |
-| Land's Aid: 2d6 to those you choose in 10 ft, 2d6 back to one | | p. 46 | The words only | | **missing** |
-| Land's Stride: no extra cost, advantage against magic plants | p. 22 | | The words only | | **missing** |
+| Land, the circle's spells | p. 21–22 | p. 46 | `core/maker.gd LANDS`: 2014's picked at level 3, 2024's asked after each long rest, Nature's Ward's damage with it. For one made in the app; D&D Beyond sends its own | spell_add, class_leftovers | **fixed** |
+| Land's Aid: 2d6 to those you choose in 10 ft, 2d6 back to one | | p. 46 | `ui/sheet.gd lands_aid`, from the turn's Action list, placed as an area spell is | class_leftovers | **fixed** |
+| Land's Stride: no extra cost, advantage against magic plants | p. 22 | | The advantage is a reminder on the save card (`core/engine.gd`); the maps have no difficult terrain | class_leftovers | **partly** |
 | Nature's Ward: 2014 poison and disease; 2024 Poisoned, and the land's damage | p. 22 | p. 46 | `core/maker.gd class_mods` | srd_duet_1224 | right; 2014's "not charmed or frightened by elementals or fey" is words |
 | Nature's Sanctuary | p. 22 | p. 46 | The words only | | at the table |
 
@@ -75,7 +75,7 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Martial Arts: the die, Dexterity, a strike as a bonus action | p. 26–27 | p. 50 | `core/engine.gd arts_block`, `core/bonus.gd` | srd_fixes | right |
 | Ki and Focus Points; Flurry of Blows, Patient Defense, Step of the Wind | p. 27 | p. 50–51 | `core/bonus.gd _focus` | bonus, srd_fixes | right |
 | Heightened Focus | | p. 51–52 | `core/bonus.gd` | srd_fixes | right |
-| Uncanny Metabolism: all points back at initiative, and hit points | | p. 51 | Its counter; the rest by hand | | **partly** |
+| Uncanny Metabolism: all points back at initiative, and hit points | | p. 51 | `ui/sheet.gd metabolize`: offered in the fight's first round, points back, the die + level healed | class_leftovers | **fixed** |
 | Deflect Missiles / Attacks: 1d10 + DEX + level off; Deflect Energy | p. 27 | p. 51–52 | `core/reactions.gd` | srd_fixes | right |
 | …throwing it back for a point, once nothing gets through | p. 27 | p. 51 | `core/after_hit.gd throw_back`, on the hit's own card. 2014: a ranged attack, 20/60 ft; 2024: a DEX save, 5 ft for a melee attack, 60 ft for a ranged one | after_hit | **fixed** |
 | Slow Fall | p. 27 | p. 51 | | | at the table |
@@ -86,12 +86,12 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Acrobatic Movement: up walls, over water | p. 27 | p. 51 | | | at the table |
 | Purity of Body | p. 28 | | `core/maker.gd class_mods` | srd_duet_1224 | right |
 | Diamond Soul, Disciplined Survivor: every save | p. 28 | p. 52 | `core/engine.gd`; a point for a failed one again: `core/again.gd` | srd_fixes, again | **fixed** |
-| Empty Body; Superior Defense: resistance to all but Force for a minute | p. 28 | p. 52 | The words only | | **missing** |
+| Empty Body; Superior Defense: resistance to all but Force for a minute | p. 28 | p. 52 | `core/effects.gd` toggles, with their points, minute and Invisible; Empty Body's Astral Projection is the table's | class_leftovers | **fixed** |
 | Perfect Self (2014, 20), Perfect Focus (2024, 15): 4 points at initiative | p. 28 | p. 52 | `core/play.gd at_initiative` | druid_fighter_monk | **fixed** |
 | Body and Mind: DEX and WIS +4, to 25 | | p. 52 | `core/maker.gd class_mods` | srd_review2 | right |
 | Tongue of the Sun and Moon, Timeless Body | p. 28 | | | | at the table |
 | Open Hand Technique: prone, pushed 15 ft, or no reactions (2024: no opportunity attacks) | p. 28 | p. 52 | `core/after_hit.gd`: on the same card, for a Flurry of Blows hit | after_hit | **fixed** |
 | Wholeness of Body: 3 × level (2024: the die + WIS) | p. 28 | p. 52 | `core/bonus.gd`, its counter `core/maker.gd sub_uses` | druid_fighter_monk | **fixed** |
 | Tranquility | p. 29 | | | | at the table |
-| Fleet Step: Step of the Wind after another bonus action | | p. 52 | The words only | | **missing** |
+| Fleet Step: Step of the Wind after another bonus action | | p. 52 | `core/class_play.gd fleet`; both undone together | class_leftovers | **fixed** |
 | Quivering Palm | p. 29 | p. 52 | The words only | | **missing** |

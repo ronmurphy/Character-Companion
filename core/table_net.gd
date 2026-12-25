@@ -6513,6 +6513,12 @@ func _buzz_turn() -> void:
 	_init_turns()
 	_rage_turns()
 	_nimbus_turn()
+	if ch.get("state") is Dictionary and ch.state.has("hunterGuard") and str(ch.state.get("hunterTurn", "")) != _turn_key():
+		ch.state.erase("hunterGuard")  # Superior Hunter's Defense: to the end of that turn (core/effects.gd resists)
+		ch.state.erase("hunterTurn")
+		_saved()
+		if is_inside_tree():
+			_tell_sheets(0)
 	_leth_turns()
 	_grow_turns()
 	_clock_tick()  # this player's turn: a minute that's up ends as it starts
@@ -6589,6 +6595,8 @@ func _init_turns() -> void:
 	st["initFor"] = id
 	var said: Array = Play.at_initiative(ch)
 	_saved()
+	if not load("res://core/class_play.gd").metabolism(ch).is_empty():
+		said.append("Uncanny Metabolism: all your Focus Points and some hit points, if you want them now (the turn's Action list, or its counter)")
 	if said.size():
 		if is_inside_tree():
 			_tell_sheets(0)

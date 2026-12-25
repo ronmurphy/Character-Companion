@@ -11,7 +11,7 @@ const Bonus := preload("res://core/bonus.gd")
 const Effects := preload("res://core/effects.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 86
+const ALL_OF_THEM := 168
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -23,6 +23,12 @@ func _run() -> void:
 	await _warlock()
 	await _pushed()
 	await _paladin()
+	await _land()
+	await _druid()
+	await _cleric()
+	await _monk()
+	await _ranger()
+	await _hunter()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -396,4 +402,322 @@ func _paladin() -> void:
 		return str(load("res://ui/dm_card.gd").adv_rules(mv, foe, st, hit)).contains("Purity of Spirit")
 	ok("Purity of Spirit: an undead has disadvantage", dis.call(_pal("2014", 15, ["Purity of Spirit"]), "skeleton"))
 	ok("…a goblin hasn't, nor on anyone else", not dis.call(_pal("2014", 15, ["Purity of Spirit"]), "goblin") and not dis.call(_pal("2014", 15, []), "skeleton"))
+	await _bye(mv)
+
+# ---------- the Land druid, the cleric ----------
+
+# Made at a level, then on to another, one level with these picks.
+func _grown(y: String, cls: String, sub: String, at: int, to: int, picks: Dictionary) -> Dictionary:
+	var c := Maker.make({"year": y, "class": cls, "subclass": sub, "level": at})
+	for l in range(at + 1, to + 1):
+		Maker.level(c, {"class": cls, "picks": picks} if l == at + 1 else {"class": cls})
+	return c
+
+func _names(c: Dictionary) -> Array:
+	return c.spells.filter(func(x): return x.get("alwaysPrepared", false)).map(func(x): return str(x.name))
+
+func _ward(c: Dictionary) -> Array:
+	return c.modifiers.filter(func(m): return m.type == "resistance" and str(m.get("from", m.get("source", ""))) == "Nature's Ward").map(func(m): return m.subType)
+
+func _land() -> void:
+	for y in Maker.LANDS:
+		for l in Maker.LANDS[y]:
+			var bad: Array = Maker.LANDS[y][l].reduce(func(a, b): return a + b, []).filter(func(n): return load("res://core/srd_spells.gd").find(n, y).is_empty())
+			ok("%s %s: every spell is in the free rules" % [y, l], bad.is_empty(), bad)
+	var c14 := _grown("2014", "Druid", "Land", 2, 5, {"land": ["Swamp"]})
+	ok("2014: the land picked at level 3 says the spells", "Acid Arrow" in _names(c14) and "Stinking Cloud" in _names(c14) and not "Barkskin" in _names(c14), _names(c14))
+	var plain := Maker.make({"year": "2014", "class": "Druid", "subclass": "Land", "level": 5})
+	ok("…the forest unless they say", "Barkskin" in _names(plain) and Maker.land(plain) == "Forest", _names(plain))
+	ok("…for good", Maker.land_class(c14) == -1)
+	ok("Land's Stride: the save card's reminder, from level 6", str(Rules.compute(Maker.make({"year": "2014", "class": "Druid", "subclass": "Land", "level": 6})).defenses.advantages).contains("Entangle") and not str(Rules.compute(plain).defenses.advantages).contains("Entangle"))
+	var c := Maker.make({"year": "2024", "class": "Druid", "subclass": "Circle of the Land", "level": 10})
+	ok("2024: temperate first", "Misty Step" in _names(c) and "Tree Stride" in _names(c) and _ward(c) == ["lightning"], [_names(c), _ward(c)])
+	var n: int = c.spells.size()
+	Maker.change_land(c, "Arid")
+	ok("another after a long rest: its spells on, the old ones off", ["Blur", "Burning Hands", "Fire Bolt", "Fireball", "Blight", "Wall of Stone"].all(func(x): return x in _names(c)) and not "Misty Step" in _names(c) and not "Tree Stride" in _names(c), _names(c))
+	ok("…and Nature's Ward's damage", _ward(c) == ["fire"], _ward(c))
+	Maker.change_land(c, "Temperate")
+	ok("…and back", c.spells.size() == n and _ward(c) == ["lightning"] and not "Fireball" in _names(c), [c.spells.size(), n])
+	var net = Net.get_net(self)
+	var sh = await _sheet(net, c)
+	sh._land_ask()
+	await _frames(3)
+	ok("asked as a long rest ends", _tap("Polar"), true)
+	await _frames(4)
+	ok("…a tap changes it", Maker.land(c) == "Polar" and "Cone of Cold" in _names(c), _names(c))
+	await _bye(sh)
+
+func _druid() -> void:
+	var net = Net.get_net(self)
+	var c := Maker.make({"year": "2024", "class": "Druid", "subclass": "Circle of the Land", "level": 10})
+	c.id = "eri"
+	var sh = await _sheet(net, c)
+	sent(net)
+	var acts: Array = sh.feature_acts().map(func(x): return x.name)
+	ok("Wild Companion and Land's Aid in the Action list", acts == ["Wild Companion", "Land's Aid"], acts)
+	var wild := _left(c, "Wild Shape")
+	sh.companion()
+	await _frames(3)
+	ok("Wild Companion asks what it takes", _says("A Wild Shape") and _says("A level 1 slot"))
+	_tap("A Wild Shape (%d left)" % wild)
+	await create_timer(0.6).timeout
+	ok("…a Wild Shape: Find Familiar with it, no slot, as the action", _left(c, "Wild Shape") == wild - 1 and int(c.spellSlots.standard[0].used) == 0 and net.my_turn().action == true, [_left(c, "Wild Shape"), wild, net.my_turn()])
+	ok("…and off the sheet again", not c.spells.any(func(x): return x.name == "Find Familiar"))
+	net.turn = {}
+	sh.companion()
+	await _frames(3)
+	_tap("A level 1 slot")
+	await create_timer(0.6).timeout
+	ok("…or a slot", _left(c, "Wild Shape") == wild - 1 and int(c.spellSlots.standard[0].used) == 1, c.spellSlots)
+	ok("…this turn's one slot", (net.my_turn().get("spells", []) as Array).any(func(x): return x.slot), net.my_turn())
+	# Land's Aid.
+	net.turn = {}
+	sent(net)
+	sh.lands_aid()
+	await _frames(12)
+	var st: Node = null
+	for x in root.get_children():
+		if x is Control and x.get("_modal") == true and not x.is_queued_for_deletion():
+			st = x
+	ok("Land's Aid: placed on the map first", st != null and _left(c, "Wild Shape") == wild - 1)
+	st._finish({"monsters": [{"id": "g1", "name": "Goblin", "c": 6, "r": 5}], "allies": [{"id": "h", "name": "Holt", "owner": "dev2", "c": 6, "r": 6}], "safe": {"h": true}, "feet": 10, "shape": "sphere", "origin": Vector2(6, 5), "mid": Vector2(6, 5), "from": null,
+		"area": {"shape": "sphere", "size": 10, "at": Vector2(6, 5.5)}})
+	await _frames(6)
+	ok("…who it heals", _tap("Holt"))
+	await create_timer(2.5).timeout
+	var all := sent(net)
+	var a: Dictionary = attacks_in(all)[0] if attacks_in(all).size() else {}
+	ok("…a CON save for the goblin, half necrotic", str(a.get("attack", "")) == "Land's Aid" and a.get("save_ab") == "con" and a.get("half") == true and a.get("type") == "necrotic" and int(a.get("dmg", 0)) in range(3, 19) and int(a.get("dc", 0)) == int(Rules.compute(c).casting[0].dc), a)
+	ok("…Holt healed, not hurt", all.any(func(m): return str(m.get("to", "")) == "dev2" and str(m).contains("healing 3d6")) and not all.any(func(m): return str(m).contains("save_ab") and str(m).contains("dev2")), all.filter(func(m): return str(m).contains("save_ab")))
+	ok("…a Wild Shape and the action", _left(c, "Wild Shape") == wild - 2 and net.my_turn().action == true, net.my_turn())
+	ok("the dice by level", ["2d6", "3d6", "4d6"] == [3, 10, 14].map(func(l): return ClassPlay.lands_aid(Maker.make({"year": "2024", "class": "Druid", "subclass": "Circle of the Land", "level": l})).dice))
+	await _bye(sh)
+
+func _cleric() -> void:
+	var net = Net.get_net(self)
+	var c := Maker.make({"year": "2024", "class": "Cleric", "level": 10})
+	c.id = "eri"
+	var sh = await _sheet(net, c)
+	ok("Divine Intervention: a use, with its button", _left(c, "Divine Intervention") == 1 and sh._slots_chip("Divine Intervention") != null)
+	ok("(level 5 and under, no reactions)", "Raise Dead" in ClassPlay.intervene_spells(5) and "Spirit Guardians" in ClassPlay.intervene_spells(3))
+	var before: Array = c.spellSlots.standard.map(func(x): return int(x.used))
+	sh.intervene("res:%d" % c.resources.find_custom(func(r): return r.name == "Divine Intervention"))
+	await _frames(3)
+	_tap("Level 2")
+	await _frames(4)
+	ok("…a level, then the spell", _tap("Silence"))
+	await create_timer(1.0).timeout
+	ok("…cast with no slot, once a long rest", _left(c, "Divine Intervention") == 0 and c.spellSlots.standard.map(func(x): return int(x.used)) == before and Play.concentration(c) == "Silence", [_left(c, "Divine Intervention"), c.state])
+	Play.long_rest(c)
+	ok("…back after it", _left(c, "Divine Intervention") == 1)
+	ClassPlay.intervened(c, 2)
+	Play.set_used(c, "res:%d" % c.resources.find_custom(func(r): return r.name == "Divine Intervention"), 1)
+	Play.long_rest(c)
+	ok("after a Wish: not after one", _left(c, "Divine Intervention") == 0)
+	Play.long_rest(c)
+	ok("…after the last", _left(c, "Divine Intervention") == 1)
+	await _bye(sh)
+	# 2014's d100: sure at 20.
+	var old := Maker.make({"year": "2014", "class": "Cleric", "level": 20})
+	old.id = "eri"
+	sh = await _sheet(net, old)
+	sent(net)
+	sh.intervene("res:%d" % old.resources.find_custom(func(r): return r.name == "Divine Intervention"))
+	await create_timer(0.6).timeout
+	ok("2014 at 20: it succeeds, the action used", net.my_turn().action == true and int(old.state.get("intervened", 0)) == 7 and str(sent(net)).contains("your deity intervenes"), [old.state, net.my_turn()])
+	for i in 6:
+		Play.long_rest(old)
+	ok("…not again for 7 days", _left(old, "Divine Intervention") == 0)
+	Play.long_rest(old)
+	ok("…then it is", _left(old, "Divine Intervention") == 1)
+	await _bye(sh)
+	old = Maker.make({"year": "2014", "class": "Cleric", "level": 10})
+	old.id = "eri"
+	sh = await _sheet(net, old)
+	sent(net)
+	sh.intervene("res:%d" % old.resources.find_custom(func(r): return r.name == "Divine Intervention"))
+	await create_timer(1.5).timeout
+	var said := str(sent(net))
+	ok("2014 at 10: a d100, in History", _left(old, "Divine Intervention") == 0 and said.contains("Divine Intervention") and (old.state.has("intervened") == said.contains("your deity intervenes")), said)
+	await _bye(sh)
+	# Improved Blessed Strikes.
+	c = _grown("2024", "Cleric", "Life Domain", 6, 14, {"blessed": ["Potent Spellcasting"]})
+	c.id = "eri"
+	c.identity.name = "Eri"
+	var i: int = c.spells.find_custom(func(x): return x.name == "Sacred Flame")
+	var n := ClassPlay.vitality(c, c.spells[i])
+	ok("twice the Wisdom modifier, from level 14, with Potent Spellcasting", n == 2 * int(Rules.compute(c).abilities.wis.mod) and n > 0
+		and ClassPlay.vitality(_grown("2024", "Cleric", "Life Domain", 6, 13, {"blessed": ["Potent Spellcasting"]}), c.spells[i]) == 0
+		and ClassPlay.vitality(_grown("2024", "Cleric", "Life Domain", 6, 14, {"blessed": ["Divine Strike"]}), c.spells[i]) == 0, n)
+	sh = await _sheet(net, c)
+	sh._send_attack("Sacred Flame", null, false, 9, "radiant", true, {"rolls": []})
+	await create_timer(0.3).timeout
+	ok("nothing before the DM's word", not _says("temporary hit points?"))
+	await _verdict(net, attacks_in(sent(net))[0])
+	ok("it dealt damage: who gets them", _says("who gets %d temporary hit points?" % n) and _tap("You"))
+	await _frames(4)
+	ok("…theirs", int(c.state.get("tempHp", 0)) == n, c.state)
+	sh._send_attack("Sacred Flame", null, false, 5, "radiant", true, {"rolls": []})
+	await create_timer(0.3).timeout
+	await _verdict(net, attacks_in(sent(net))[0], {"taken": 0})
+	ok("no damage, none", not _says("temporary hit points?"))
+	await _bye(sh)
+
+# ---------- the monk, the ranger ----------
+
+func _mon(y: String, lv: int, names: Array, used := 0) -> Dictionary:
+	return hero("Monk", lv, [], y, {"features": names.map(func(n): return {"name": n}), "speeds": {"walk": 30}, "state": {"damage": 30},
+		"resources": [{"name": "Focus Points" if y == "2024" else "Ki Points", "max": lv, "used": used, "reset": "short"}, {"name": "Uncanny Metabolism", "max": 1, "used": 0, "reset": "long"}]})
+
+func _bar(net, c: Dictionary) -> Node:
+	var ui = load("res://ui/turn_ui.gd").new()
+	root.add_child(ui)
+	ui.net = net
+	ui.active = true
+	ui.set_character(c, "obsidian")
+	await _frames()
+	return ui
+
+func _row_of(c: Dictionary, n: String) -> Dictionary:
+	return Bonus.options(c, Rules.compute(c)).filter(func(x): return x.name == n)[0]
+
+func _monk() -> void:
+	var net = Net.get_net(self)
+	var c := _mon("2024", 18, ["Superior Defense", "Uncanny Metabolism", "Monk's Focus", "Fleet Step"])
+	ok("Superior Defense: 3 points, resistance to all but force", Effects.set_on(c, "Superior Defense", true, "f1", 1) == "" and _left(c, "Focus Points") == 15 and Effects.resists(c).size() == 12 and not "Force" in Effects.resists(c), [Effects.resists(c), c.resources])
+	ok("…over after a minute", Effects.prune(c, "f1", 10, true).is_empty() and Effects.prune(c, "f1", 11, true) == ["Superior Defense"])
+	Effects.set_on(c, "Superior Defense", true, "f1", 1)
+	Play.set_condition(c, "Stunned", true)
+	ok("…or Incapacitated", Effects.resists(c).is_empty())
+	Play.set_condition(c, "Stunned", false)
+	c.resources[0].used = 16
+	ok("…not with 2 points", Effects.set_on(c, "Superior Defense", true).begins_with("No") and not Effects.is_on(c, "Superior Defense") and _left(c, "Focus Points") == 2)
+	# Uncanny Metabolism.
+	var sh = await _sheet(net, c)
+	net.fight.round = 3
+	ok("Uncanny Metabolism: as initiative is rolled, no later", not sh.feature_acts().any(func(x): return x.name == "Uncanny Metabolism"))
+	net.fight.round = 1
+	ok("…its button in round 1", sh._slots_chip("Uncanny Metabolism") != null)
+	var hp := int(Rules.compute(c).hitPoints.current)
+	sh.metabolize()
+	await create_timer(1.2).timeout
+	var got := int(Rules.compute(c).hitPoints.current) - hp
+	ok("…all the points, and the die + the level healed, once", _left(c, "Focus Points") == 18 and got >= 19 and got <= 30 and _left(c, "Uncanny Metabolism") == 0 and ClassPlay.metabolism(c).is_empty(), [got, c.resources])
+	# Fleet Step.
+	net.turn = {}
+	ok("no bonus action yet: no Fleet Step", not ClassPlay.fleet(c, net.my_turn()))
+	net.turn_use("bonus", "Bonus: Patient Defense: Disengage")
+	ok("Fleet Step: Step of the Wind after it", ClassPlay.fleet(c, net.my_turn()))
+	var ui = await _bar(net, c)
+	ui._bonus_list()
+	await _frames(3)
+	ok("…the list says so", _says("Fleet Step: Step of the Wind is still yours"))
+	ui._close_pop()
+	net.my_turn().did.clear()
+	await ui._bonus_do(_row_of(c, "Patient Defense"), "Disengage + Dodge")
+	await ui._bonus_do(_row_of(c, "Step of the Wind"), "Dash + Disengage")
+	ok("…a point each, and no third", _left(c, "Focus Points") == 16 and not ClassPlay.fleet(c, net.my_turn()), [c.resources[0], net.my_turn()])
+	ui._bonus_undo()
+	ok("…not used after all: both points back", _left(c, "Focus Points") == 18, c.resources[0])
+	await _bye(ui)
+	await _bye(sh)
+	# Empty Body.
+	var m := _mon("2014", 18, ["Empty Body", "Ki"])
+	table_of(net, m)
+	net.lock_off = false
+	net.fight.round = 2
+	net.fight.cur = "eri"
+	ui = await _bar(net, m)
+	await ui._bonus_do(_row_of(m, "Empty Body"), "Start")
+	ok("Empty Body: 4 ki and the action, Invisible and resistant", _left(m, "Ki Points") == 14 and net.my_turn().action == true and net.my_turn().bonus == false and Play.has_condition(m, "Invisible") and Effects.resists(m).size() == 12, [m.state, m.resources, net.my_turn()])
+	ui._bonus_undo("act_undo")
+	ok("…not used after all: all of it back", _left(m, "Ki Points") == 18 and net.my_turn().action == false and not Play.has_condition(m, "Invisible"), [m.state, m.resources])
+	Effects.set_on(m, "Empty Body", true, "f1", 1)
+	ok("…a minute, its Invisible with it", Effects.prune(m, "f1", 11, true) == ["Empty Body"] and not Play.has_condition(m, "Invisible"), m.state)
+	Effects.set_on(m, "Empty Body", true, "f1", 1)
+	Play.end_of_fight(m, "f1")
+	ok("…or the fight", not Play.has_condition(m, "Invisible") and not Effects.is_on(m, "Empty Body"), m.state)
+	await _bye(ui)
+
+func _ranger() -> void:
+	var net = Net.get_net(self)
+	var c := hero("Ranger", 15, [], "2024", {"features": [{"name": "Nature's Veil"}, {"name": "Superior Hunter's Defense", "description": "When you take damage, you can take a Reaction"}], "speeds": {"walk": 30},
+		"resources": [{"name": "Nature's Veil", "max": 3, "used": 0, "reset": "long"}]})
+	table_of(net, c)
+	net.lock_off = false
+	net.fight.round = 2
+	net.fight.cur = "eri"
+	sent(net)
+	var ui = await _bar(net, c)
+	await ui._bonus_do(_row_of(c, "Nature's Veil"), "Use")
+	var ops := sent(net).filter(func(m): return str(m).contains("Invisible") and str(m).contains("\"cond\""))
+	ok("Nature's Veil: Invisible for this turn and the next", Play.has_condition(c, "Invisible") and _left(c, "Nature's Veil") == 2 and ops.size() >= 1 and str(ops[0]).contains("\"left\": 2"), ops)
+	var f := {"id": "f", "round": 1, "cur": "a", "list": [{"id": "a", "dev": "d1", "name": "A", "init": 20, "d": 1, "tie": 1, "conds": []}, {"id": "b", "dev": "d2", "name": "B", "init": 10, "d": 1, "tie": 1, "conds": []}]}
+	Fight.set_cond(f, "a", "Invisible", true, 2)
+	Fight.next(f)
+	Fight.next(f)
+	ok("…still there on the next turn", Fight.entry(f, "a").conds.any(func(x): return x.n == "Invisible") and f.cur == "a", f)
+	Fight.next(f)
+	ok("…gone at its end", not Fight.entry(f, "a").conds.any(func(x): return x.n == "Invisible"), f)
+	ui._bonus_undo()
+	ok("…not used after all", not Play.has_condition(c, "Invisible") and _left(c, "Nature's Veil") == 3)
+	await _bye(ui)
+	# Superior Hunter's Defense.
+	var h := {"from": "Goblin", "attack": "Scimitar", "dmg": 9, "taken": 9, "type": "slashing", "roll": 18, "hp_was": 40, "hp": 31, "kind": "melee"}
+	var r: Array = load("res://core/reactions.gd").for_hit(c, "slashing", h).filter(func(x): return x.name == "Superior Hunter's Defense")
+	ok("Superior Hunter's Defense is offered", r.size() == 1 and r[0].effect == "halve", r)
+	var msg: Dictionary = load("res://core/reactions.gd").use(c, r[0].merged({"turn_key": net._turn_key()}), h)
+	ok("…half of it back, and resistance to that type", int(msg.back) == 5 and Effects.resists(c) == ["Slashing"], [msg, Effects.resists(c)])
+	net._buzz_turn()
+	ok("…all this turn", Effects.resists(c) == ["Slashing"])
+	net.fight.cur = "g1"
+	net._buzz_turn()
+	ok("…no longer", Effects.resists(c).is_empty(), c.state)
+	var c14: Dictionary = c.duplicate(true)
+	c14.meta.rules = "2014"
+	ok("2014's feature by that name is another", load("res://core/reactions.gd").for_hit(c14, "slashing", h).filter(func(x): return x.name == "Superior Hunter's Defense").is_empty())
+	# Superior Hunter's Prey.
+	c = hero("Ranger", 11, [weapon("Longsword", "1d8", "Slashing")], "2024", {"features": [{"name": "Superior Hunter's Prey"}],
+		"spells": [load("res://core/srd_spells.gd").find("Hunter's Mark", "2024").duplicate(true).merged({"prepared": true, "source": "Ranger", "ability": "wis"}, true)],
+		"state": {"concentration": "Hunter's Mark", "mark": {"spell": "Hunter's Mark", "id": "g1", "name": "Goblin"}}})
+	ok("Superior Hunter's Prey: the mark's dice, on the marked one only", ClassPlay.prey(c, "g1") == "1d6" and ClassPlay.prey(c, "g2") == "", [ClassPlay.prey(c, "g1"), c.state])
+	var sh = await _sheet(net, c)
+	sent(net)
+	sh._send_attack("Longsword", 18, false, 7, "slashing", false, {"rolls": []})
+	await create_timer(0.3).timeout
+	await _verdict(net, attacks_in(sent(net))[0])
+	ok("…once it's hurt: who else?", _says("who else does the mark hurt?") and _says("Grik") and _tap("Far one"))
+	await create_timer(1.5).timeout
+	var a: Array = attacks_in(sent(net))
+	ok("…its force damage to that one", a.size() == 1 and str(a[0].to_id) == "g3" and str(a[0].type) == "force" and int(a[0].dmg) in range(1, 7), a)
+	sh._send_attack("Longsword", 18, false, 7, "slashing", false, {"rolls": []})
+	await create_timer(0.3).timeout
+	await _verdict(net, attacks_in(sent(net))[0])
+	ok("…once a turn", not _says("who else does the mark hurt?"))
+	await _bye(sh)
+
+# The DM's card: a Hunter's Multiattack Defense.
+func _hunter() -> void:
+	var net = Net.get_net(self)
+	var th: Dictionary = Themes.get_theme("obsidian")
+	var foe := {"id": "g1", "name": "Goblin", "art": "goblin", "ed": "2014", "hp": 13, "hp_max": 13, "target": "eri", "c": 11, "r": 10}
+	net.ch = {"id": "dm", "identity": {"name": "DM"}, "maps": [{"map": out.path_join("m.png"), "table": true, "grid": {"across": 40, "down": 40}, "tokens": [foe, {"id": "eri", "name": "Eri", "owner": "dev1", "c": 10, "r": 10}]}]}
+	net.shared_file = "m.png"
+	net.role = "host"
+	net.fight = fight3()
+	net.fight.cur = "g1"
+	var mv = load("res://ui/map_view.gd").new().setup(net.ch, th)
+	root.add_child(mv)
+	await _frames()
+	var st: Dictionary = Monsters.of(foe)
+	var hit: Dictionary = st.actions.filter(func(x): return x.has("hit"))[0]
+	var am := func(y: String) -> Dictionary:
+		net.sheets["dev1"] = hero("Ranger", 7, [], y, {"features": [{"name": "Multiattack Defense"}]})
+		return load("res://ui/dm_card.gd").adv_rules(mv, foe, st, hit)
+	ok("Multiattack Defense: nothing before a hit", int(am.call("2014").ac_plus) == 0 and not str(am.call("2024")).contains("Multiattack Defense"))
+	load("res://ui/dm_card.gd").send_parked(mv, foe, {"send": {"to": "Eri", "attack": "Scimitar", "dmg": 4, "type": "slashing", "roll": 18, "ac": 14, "to_dev": "dev1", "to_id": "eri"}})
+	ok("…2014: +4 AC against that one's next attacks", int(am.call("2014").ac_plus) == 4, am.call("2014"))
+	ok("…2024: disadvantage on them", int(am.call("2024").ac_plus) == 0 and str(am.call("2024")).contains("Multiattack Defense"), am.call("2024"))
+	net.fight.round = int(net.fight.round) + 1
+	ok("…that turn only", int(am.call("2014").ac_plus) == 0)
 	await _bye(mv)
