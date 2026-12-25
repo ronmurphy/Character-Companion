@@ -26,6 +26,7 @@ const NpcPage := preload("res://ui/npc_page.gd")
 const Ammo := preload("res://core/ammo.gd")
 const Cover := preload("res://core/cover.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
+const Checks := preload("res://core/checks.gd")
 
 static func mod(score) -> String:
 	var m := floori((int(score) - 10) / 2.0)
@@ -1138,7 +1139,6 @@ static func _checks_row(mv, tk: Dictionary, st: Dictionary, state: Dictionary) -
 			state["checks"] = true
 			mv._show_token_bar())
 		return K.HB(0, [open, K.expand(K.gap(0))])
-	var Checks = load("res://core/checks.gd")
 	var v := K.VB(4)
 	var hide := K.L("Hide", t.fb, 12, t.text2)
 	hide.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -1198,17 +1198,36 @@ static func _dice(mv, state: Dictionary, hand) -> void:
 
 static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: int) -> void:
 	var t: Dictionary = mv.t
-	var d := randi_range(1, 20)  # a plain d20 (the card's Roll with is for its attacks)
-	var why := ""
-	if what.ends_with(" save"):  # but for Staggering Blow, on its next save of any kind
-		var kept: Array = load("res://core/save_edge.gd").staggered_d20(TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null, str(tk.get("id", "")), d)
-		d = int(kept[0])
-		why = str(kept[1])
-	var hand := DiceHand.new()
-	hand.add_d20({"d": d, "dice": [d]})
-	_dice(mv, state, hand)
-	var said := "d20 (%d) %s" % [d, ("+ %d" % b) if b >= 0 else ("− %d" % -b)]
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	# Its conditions count (core/save_edge.gd), and a check is at disadvantage while Poisoned or Frightened (the SRD
+	# read, 2026-12-25: this was a plain d20, a restrained goblin's DEX save too).
+	var SaveEdge = load("res://core/save_edge.gd")
+	var edge := {}
+	if what.ends_with(" save"):
+		edge = SaveEdge.at(net, tk, what.substr(0, 3))
+		SaveEdge.stagger_used(net, str(tk.get("id", "")), edge)
+	else:
+		var bad: Array = Checks.monster_bad(_fight_conds(net, str(tk.get("id", ""))))
+		edge = {"adv": [], "dis": bad, "mode": -1 if bad.size() else 0}
 	var name := str(tk.get("name", "It"))
+	if int(edge.get("sure", 0)) < 0:
+		state.lines = [["%s · %s" % [name, what], 13, t.text2], ["Fails: it's %s" % edge.why, 20, t.text]]
+		state["lr_ask"] = state.lines  # (Legendary Resistance still can)
+		state.erase("send")
+		state.typing = -1
+		if net != null:
+			net.log_put({"k": "check", "who": name, "what": what, "total": 0, "said": "fails: it's %s" % edge.why, "art": str(tk.get("art", "")), "dm_only": true,
+				"at": Time.get_unix_time_from_system()})
+		mv._show_token_bar()
+		return
+	var d1 := randi_range(1, 20)
+	var d2 := randi_range(1, 20) if int(edge.mode) != 0 else 0
+	var d: int = SaveEdge.best(edge, d1, d2)
+	var why: String = SaveEdge.said(edge)
+	var hand := DiceHand.new()
+	hand.add_d20({"d": d, "dice": [d1, d2] if d2 > 0 else [d1]})
+	_dice(mv, state, hand)
+	var said := "%s %s" % [SaveEdge.dice(d1, d2), ("+ %d" % b) if b >= 0 else ("− %d" % -b)]
 	state.lines = [["%s · %s" % [name, what], 13, t.text2], ["%s = %d" % [said, d + b], 20, t.text]]
 	if why != "":
 		state.lines.append([why.substr(0, 1).to_upper() + why.substr(1), 12, t.text2])
@@ -1217,7 +1236,6 @@ static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 		state["lr_ask"] = state.lines  # a failed one may succeed instead (_lr_row), while these lines show
 	state.erase("send")
 	state.typing = -1
-	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
 	if net != null:
 		net.log_put({"k": "check", "who": name, "what": what, "total": d + b, "said": said, "art": str(tk.get("art", "")), "dm_only": true,
 			"at": Time.get_unix_time_from_system()})
@@ -1360,6 +1378,10 @@ static func _charge_set(state: Dictionary, on: bool) -> void:
 		c["delta"] = n if str(s.do) == "extra" else n - int(state.get("first_dmg", 0))
 		send.dmg = maxi(0, int(send.dmg) + int(c.delta))
 		c["type_was"] = str(send.get("type", ""))
+		c["by_was"] = (send.by as Dictionary).duplicate() if send.get("by") is Dictionary else {}
+		if send.get("by") is Dictionary and (send.by as Dictionary).size():
+			var bt: String = str(s.get("type", "")) if str(s.do) == "extra" else str((send.by as Dictionary).keys()[0])
+			send.by[bt] = maxi(0, int(send.by.get(bt, 0)) + int(c.delta))
 		if str(s.do) == "extra" and not (str(s.get("type", "")) in str(send.type).split(" and ")):
 			send.type = str(send.type) + " and " + str(s.type)
 		if str(s.get("cond", "")) != "":
@@ -1369,6 +1391,7 @@ static func _charge_set(state: Dictionary, on: bool) -> void:
 	else:
 		send.dmg = maxi(0, int(send.dmg) - int(c.get("delta", 0)))
 		send.type = str(c.get("type_was", send.get("type", "")))
+		send["by"] = c.get("by_was", {})
 		send.erase("cond")
 		if send.get("rolls") is Array:
 			send.rolls = (send.rolls as Array).filter(func(x): return not (x is Dictionary and str(x.get("t", "")).begins_with("charge ")))
@@ -1846,6 +1869,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		out.append([dc_line(a), 15, t.text])
 	var total := 0
 	var parts := []
+	var by := {}  # the damage of each type, the attack's own first (hit_dmg)
 	var dl := dmg_now(mv, tk, st, a, state, mode)
 	for dmg in dl:
 		var sp := split(str(dmg.dice))
@@ -1854,6 +1878,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		var r := Play.roll(expr)
 		hand.add_all(Play.take_dice())
 		total += int(r.total)
+		by[str(dmg.type)] = int(by.get(str(dmg.type), 0)) + int(r.total)
 		if parts.is_empty():
 			state["first_dmg"] = int(r.total)  # what an "instead" charge replaces (_charge_set)
 		parts.append("%s = %d %s%s" % [r.text, int(r.total), dmg.type, (" (%s)" % dmg.why) if str(dmg.why) != "" else ""])
@@ -1863,17 +1888,13 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		if parts.size() > 1:
 			out.append(["Total %d" % total, 15, t.text])
 		if a.has("dc") and not a.has("hit"):  # an attack's DC is an escape or its rider's, not half its damage
-			out.append(["Half on a save: %d" % (total / 2), 13, t.text2])
+			out.append(["Half on a save: %d" % int(hit_dmg({"dmg": total, "by": by}, true).dmg), 13, t.text2])
 	# What Send takes to the player (a known miss sends nothing).
 	state.erase("sent")
 	state.erase("send")
 	state.erase("asked")
 	if total > 0:
-		var types: Array = []
-		for dm in dl:
-			if not (str(dm.type) in types):
-				types.append(str(dm.type))
-		var send := {"attack": str(a.name), "dmg": total, "type": types[0] if types.size() == 1 else " and ".join(types), "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
+		var send := {"attack": str(a.name), "dmg": total, "type": " and ".join(by.keys()), "by": by, "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
 			"magic": magic_hits(st), "kind": attack_kind(a)}
 		if a.has("dc"):
 			send["dc_n"] = int(a.dc.n)
@@ -1982,9 +2003,9 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		if miss:
 			return col
 	col.add_child(row)
-	var go := func(n: int):
+	var go := func(d: Dictionary):
 		var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": to_name,
-			"attack": str(send.attack), "dmg": n, "type": str(send.type), "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
+			"attack": str(send.attack), "dmg": int(d.dmg), "type": str(d.type), "parts": d.parts, "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
 			"rolls": send.get("rolls", []), "id": str(state.get("log_id", "")), "magic": send.get("magic", false),  # a miss line becomes this hit
 			"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk), "cover": int(send.get("cover", 0))}  # for its reactions (core/reactions.gd for_hit)
 		if send.get("dc", false) and not send.has("roll"):
@@ -2025,11 +2046,28 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 				col.add_child(cv)
 				col.move_child(cv, ask_row.get_index())
 			row.add_child(K.center_v(K.L("or", t.fb, 12, t.text2)))
-		row.add_child(mv._chip(K.L("Failed: send %d ›" % int(send.dmg), t.fb, 13, t.bg.fill2 if not send.has("dc_n") else t.text), go.bind(int(send.dmg)), not send.has("dc_n")))
-		row.add_child(mv._chip(K.L("Saved: send %d ›" % (int(send.dmg) / 2), t.fb, 13, t.accent), go.bind(int(send.dmg) / 2)))
+		row.add_child(mv._chip(K.L("Failed: send %d ›" % int(send.dmg), t.fb, 13, t.bg.fill2 if not send.has("dc_n") else t.text), go.bind(hit_dmg(send)), not send.has("dc_n")))
+		row.add_child(mv._chip(K.L("Saved: send %d ›" % int(hit_dmg(send, true).dmg), t.fb, 13, t.accent), go.bind(hit_dmg(send, true))))
 	else:
-		row.add_child(mv._chip(K.L("Send %d to %s ›" % [int(send.dmg), to_name], t.fb, 13, t.bg.fill2), go.bind(int(send.dmg)), true))
+		row.add_child(mv._chip(K.L("Send %d to %s ›" % [int(send.dmg), to_name], t.fb, 13, t.bg.fill2), go.bind(hit_dmg(send)), true))
 	return col
+
+# What a hit sends of its damage: {dmg, type, parts}. A second type goes as a part of its own, so a resistance,
+# immunity or vulnerability to either counts for that one only (SRD 5.1 and 5.2: "damage of that type is halved";
+# the SRD read, 2026-12-25: a raging barbarian took a "piercing and fire" bite in full). half: the DM's Saved, each
+# type halved and rounded down on its own, as a player's own save has it (core/table_net.gd take_hit).
+static func hit_dmg(send: Dictionary, half := false) -> Dictionary:
+	var by: Dictionary = send.by if send.get("by") is Dictionary else {}
+	var cut := 2 if half else 1
+	if by.size() < 2:
+		return {"dmg": int(send.get("dmg", 0)) / cut, "type": str(send.get("type", "")), "parts": []}
+	var out := {"dmg": 0, "type": str(send.get("type", "")), "parts": []}
+	for ty in by:
+		var n := int(by[ty]) / cut
+		out.dmg += n
+		if ty != by.keys()[0] and n > 0:
+			out.parts.append({"n": n, "type": str(ty)})
+	return out
 
 # The Send's player: who the roll was at (their name, device and token), kept with it.
 static func _send_to_now(tk: Dictionary, state: Dictionary, send: Dictionary, mv = null) -> void:
@@ -2061,7 +2099,7 @@ static func send_parked(mv, tk: Dictionary, d: Dictionary) -> void:
 	if net == null or send.is_empty() or d.has("sent"):
 		return
 	var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": str(send.to),
-		"attack": str(send.attack), "dmg": int(send.dmg), "type": str(send.type), "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
+		"attack": str(send.attack), "dmg": int(send.dmg), "type": str(send.type), "parts": hit_dmg(send).parts, "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
 		"rolls": send.get("rolls", []), "id": str(send.get("log_id", "")), "magic": send.get("magic", false),
 		"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk), "cover": int(send.get("cover", 0))}
 	d["sent"] = net.send_hit(str(send.to_dev), h)
@@ -2078,7 +2116,7 @@ static func _ask(mv, tk: Dictionary, state: Dictionary, dev: String) -> void:
 		return
 	var cov := int(save_cover(mv, tk, state, send, _token_of(mv, dev)).n)
 	var ids: Array = net.call_save([dev], {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")),
-		"what": str(send.attack), "ab": str(send.dc_ab), "dc": int(send.dc_n), "dmg": int(send.dmg), "type": str(send.type), "half": true, "cover": cov,
+		"what": str(send.attack), "ab": str(send.dc_ab), "dc": int(send.dc_n), "dmg": int(send.dmg), "type": str(send.type), "parts": hit_dmg(send).parts, "half": true, "cover": cov,
 		"hide_dc": load("res://ui/save_call.gd").hides_dc(), "from_card": true})
 	if not state.has("asked"):
 		state["asked"] = []
@@ -2260,12 +2298,17 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		ex.adv_more.append("Grappler: it's holding %s" % who)
 	var bench: Dictionary = mv._bench()
 	var pack: bool = (st.get("traits", []) as Array).any(func(x): return x is Dictionary and str(x.get("name", "")) == "Pack Tactics")
+	# "a hostile creature who can see you and who isn't incapacitated" (SRD 5.1 and 5.2): not a stunned or blinded one,
+	# not while it's invisible.
+	var hid: bool = "Invisible" in _fight_conds(net, str(tk.get("id", "")))
+	var unseen_by := func(c: Array) -> bool: return hid or c.any(func(n): return n == "Blinded" or n in Play.INCAPACITATING)
 	for i in toks.size():
 		var x: Dictionary = toks[i]
 		if is_same(x, tk) or bench.has(i):
 			continue
 		var player: bool = x.get("me", false) or str(x.get("owner", "")) != ""
-		if player and ranged and gap(tk, x, mv) <= 1 and not _down(mv, net, x):
+		if player and ranged and not ex.foe_near and gap(tk, x, mv) <= 1 and not _down(mv, net, x) and not unseen_by.call(_fight_conds(net, str(x.get("id", "")))) \
+				and not TargetPick.walled(Walls.of(mv.current()), tk, x):
 			ex.foe_near = true  # a ranged attack with a player next to it (the target too), one who isn't down
 		if is_same(x, tgt):
 			continue
@@ -2990,11 +3033,13 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 			if adv_said(am) != "":
 				lines.append([adv_said(am), 12, t.text2])
 		var total := 0
-		var types := []
+		var by := {}
 		for b in dmg_boxes:
 			if (b[0] as LineEdit).text.strip_edges() != "":
-				total += (b[0] as LineEdit).text.to_int() + int(b[1])
-				types.append(b[2])
+				var bn: int = (b[0] as LineEdit).text.to_int() + int(b[1])
+				total += bn
+				by[str(b[2])] = int(by.get(str(b[2]), 0)) + bn
+		var types := by.keys()
 		if total > 0:
 			lines.append(["Damage: %d %s" % [total, " and ".join(types)], 15, t.text])
 			rolls.append(CombatLog.roll("damage", "%d %s (the DM's dice)" % [total, " and ".join(types)], "", false, true))
@@ -3003,7 +3048,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		state.erase("sent")
 		state.erase("send")
 		if total > 0:
-			state["send"] = {"attack": str(a.name), "dmg": total, "type": " and ".join(types), "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
+			state["send"] = {"attack": str(a.name), "dmg": total, "type": " and ".join(types), "by": by, "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
 				"magic": magic_hits(st), "kind": attack_kind(a)}
 			if tot > 0:
 				state.send["roll"] = tot

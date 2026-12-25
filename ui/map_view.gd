@@ -1100,12 +1100,9 @@ func _draw_floor_lights(c: Control) -> void:
 			if day:
 				c.draw_circle(at, (11.0 if tool_on else 8.0) * K.S, Color(0, 0, 0, 0.45))  # daylight: unlit
 
-# This player's darkvision in feet, from their sheet (0: none, "it will be black").
+# How far this player sees in the dark, in feet, from their sheet (0: none, "it will be black"): ui/fx/map_shade.gd dark_sight.
 func _darkvision() -> int:
-	for s in _computed().get("senses", []):
-		if s is Dictionary and str(s.get("name", "")).to_lower() == "darkvision":
-			return int(s.get("value", 0))
-	return 0
+	return int(MapShade.dark_of(_computed().get("senses", [])).ft)
 
 # A token under the fog or in the dark (hidden from a player, dimmed for the DM).
 # Invisible (a potion, a ring, the spell): its token faded on every map, so the table sees it (the
@@ -4190,12 +4187,13 @@ func _top_bar(rec: Dictionary) -> Control:
 						r = c.get_global_rect()
 					LightPick.tap(self, t, ch, netm, r, lit, _rebuild_bar)
 				var dv := _darkvision()
-				var lc := _chip(LightPick.content(t, lit, dv), light_fn, lit != "")
+				var dark: String = str(MapShade.dark_of(_computed().get("senses", [])).name)
+				var lc := _chip(LightPick.content(t, lit, dv, dark), light_fn, lit != "")
 				lc.name = "LightChip"
 				K.tour(lc, "map_light")  # the intro tour's map part (ui/tour.gd)
-				lc.tooltip_text = "Put your light out" if lit != "" else ("Darkvision, or a light from your gear" if dv > 0 else "Light a torch, a lantern or a candle from your gear")
+				lc.tooltip_text = "Put your light out" if lit != "" else ("%s, or a light from your gear" % dark if dv > 0 else "Light a torch, a lantern or a candle from your gear")
 				holder["c"] = lc
-				_item(items, lc, "Light", "out" if lit != "" else ("darkvision, or a light from your gear" if dv > 0 else "a light from your gear"), light_fn, lit != "")
+				_item(items, lc, "Light", "out" if lit != "" else ("%s, or a light from your gear" % dark.to_lower() if dv > 0 else "a light from your gear"), light_fn, lit != "")
 	var netb = TableNet.running(get_tree()) if is_inside_tree() else null
 	if netb != null and _clock_shows(netb, rec):
 		_item(items, _clock_chip(netb), "Clock", Clock.words(netb.the_clock()), open_clock)
@@ -7222,11 +7220,12 @@ func _door_steps(tk: Dictionary, plan: Array, k: int, opens: bool, info: Diction
 		if info.has("bash"):
 			return false
 		var c := Checks.of("bash_door")
-		var r := Checks.roll_monster(tk, c, Checks.dc(w, c))
+		var r := Checks.roll_monster(tk, c, Checks.dc(w, c), -1, DmCard._fight_conds(TableNet.running(get_tree()), str(tk.get("id", ""))))
 		var was := Checks.door_was(w)
 		_changed()  # the steps so far, for every screen: the monster stands at the door it bashes
 		var hand := DiceHand.new()
-		hand.add(20, int(r.d))
+		for n in r.dice:
+			hand.add(20, int(n))
 		hand.fly_monster(get_tree(), str(tk.get("id", "")), "Bashes the door")
 		await hand.wait()  # (3D dice, when the DM picked them)
 		if not is_inside_tree():

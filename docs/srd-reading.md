@@ -38,10 +38,10 @@ Beyond. The page numbers here are the PDF's. Only these two: nothing from the PH
 | 5 | [Paladin, Ranger, Rogue](srd/05-paladin-ranger-rogue.md) | 30–41 | 53–64 | 2026-12-24, Claude | 78 | 38 | 19 | 21 |
 | 6 | [Sorcerer, Warlock, Wizard](srd/06-sorcerer-warlock-wizard.md) | 42–55 | 64–82 | 2026-12-25, Claude | 53 | 22 | 16 | 15 |
 | 7 | Equipment: coins, weapons, armor, tools, gear, mounts, expenses, crafting | 62–74 | 89–103 | | | | | |
-| 8 | Checks, saves, advantage, actions, exploring, moving, light, resting, downtime | 76–89 | 5–12 | | | | | |
+| 8 | [Checks, saves, advantage, actions, exploring, moving, light, resting, downtime](srd/08-checks-exploring-resting.md) | 76–89 | 5–12 | 2026-12-25, Claude | 71 | 45 | 10 | 16 |
 | 9 | Combat, damage, healing, dying | 90–99 | 13–18 | | | | | |
 | 10 | How spellcasting works | 100–104 | 104–107 | | | | | |
-| 11 | Conditions and the rules glossary | 358–359 | 176–191 | | | | | |
+| 11 | [Conditions and the rules glossary](srd/11-conditions-glossary.md) | 358–359 | 176–191 | 2026-12-25, Claude | 96 | 63 | 7 | 26 |
 | 12 | The DM's part: travel, traps, poisons, diseases, madness, objects, environment, encounters | 195–205 | 192–203 | | | | | |
 | 13 | Magic items: the rules, then A–Z in three parts | 206–253 | 204–253 | | | | | |
 | 14 | Monsters: the stat block's rules, then A–Z in parts (the numbers by a tool, the traits by reading) | 254–357, 366–403 | 254–364 | | | | | |

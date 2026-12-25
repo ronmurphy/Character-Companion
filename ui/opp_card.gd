@@ -82,7 +82,7 @@ func _rows(tree: SceneTree) -> Array:
 				net.fight_op({"op": "reacted", "id": str(tk.get("id", ""))})  # for every device, till its turn
 				mv.aim(i, j)
 				var state: Dictionary = DmCard._state(mv, tk)
-				state.lines = DmCard._roll(st, a, mv, state, mv._tokens()[j])
+				state.lines = DmCard._roll(st, a, mv, state, tk)  # (tk: the one attacking; the mover is its target)
 				mv._sel = i
 				mv._show_token_bar()])
 		return out

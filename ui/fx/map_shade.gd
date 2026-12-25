@@ -300,14 +300,23 @@ static func hides(fog: Image, light: Image, sight: Image, from_: Vector2, to_: V
 	var p := mid(tk)
 	return (fog != null and not Walls.fog_seen(fog, from_, to_, p)) or (light != null and (Walls.light_at(light, from_, to_, p, sight) == Walls.DARK or not Walls.in_view(los, from_, to_, p)))
 
-# This player's darkvision in feet, from their sheet (0 none).
+# How far this player sees in the dark, in feet, from their sheet (0 none): darkvision, or blindsight ("can perceive
+# its surroundings without relying on sight") or truesight ("see in normal and magical darkness") when that reaches
+# farther (SRD 5.1 and 5.2; the SRD read, 2026-12-25: a druid as a bat saw nothing).
 static func darkvision(ch: Dictionary) -> int:
-	if ch.is_empty():
-		return 0
-	for s in load("res://core/engine.gd").compute(ch).get("senses", []):
-		if s is Dictionary and str(s.get("name", "")).to_lower() == "darkvision":
-			return int(s.get("value", 0))
-	return 0
+	return int(dark_sight(ch).ft)
+
+# {name ("Darkvision", "Blindsight", "Truesight"; "" none), ft}.
+static func dark_sight(ch: Dictionary) -> Dictionary:
+	return dark_of(load("res://core/engine.gd").compute(ch).get("senses", [])) if not ch.is_empty() else {"name": "", "ft": 0}
+
+static func dark_of(senses: Array) -> Dictionary:
+	var out := {"name": "", "ft": 0}
+	for want in ["Darkvision", "Truesight", "Blindsight"]:
+		for s in senses:
+			if s is Dictionary and str(s.get("name", "")).to_lower() == want.to_lower() and int(s.get("value", 0)) > int(out.ft):
+				out = {"name": want, "ft": int(s.value)}
+	return out
 
 # The ids of the tokens a player doesn't see on a map, worked out without its picture (coarser):
 # for the turn order when no map is on the screen (the phone held upright, on the sheet; the review,

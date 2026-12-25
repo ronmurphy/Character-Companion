@@ -1,0 +1,132 @@
+# 11. Conditions and the rules glossary
+
+SRD 5.1 (2014) pages 358–359; SRD 5.2.1 (2024) pages 176–191. Read 2026-12-25, both years side by side.
+How a section is read, and what the states mean: [srd-reading.md](../srd-reading.md). Checks are the names
+`tests/all.sh` takes ("unit" is `tests/run_tests.gd`). A check is named where a test touches the rule; not every line of
+each was read. Rules with a section of their own (light, travel, spellcasting, magic items) are only named here.
+
+## The conditions
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| A condition doesn't stack; each instance keeps its own duration | p. 358 | p. 179 | `core/fight.gd set_cond`, `core/table_net.gd take_hit`: one record a condition. The latest rounds replace the longer ones, and the first one to end (or an Undo) ends it for all | | **wrong** |
+| Blinded: own attacks at disadvantage, attacks against at advantage | p. 358 | p. 177 | `core/play.gd d20_effects`, `core/attack_mode.gd` | unit | right |
+| Blinded, Deafened: checks that need sight or hearing fail | p. 358 | p. 177, 181 | The condition's words; the roll goes through as usual | | at the table |
+| Blinded, Invisible: no opportunity attack on what you can't see | p. 95 | p. 185 | `ui/map_view.gd _opp_check` | move | right |
+| Charmed: can't attack or harm the charmer | p. 358 | p. 178 | `core/reminders.gd` names the charmer; nothing is said when the attack is aimed at them | reminders | **partly** |
+| Charmed: the charmer has advantage on social checks | p. 358 | p. 178 | The words only | | at the table |
+| Frightened: disadvantage on attacks and checks while the source is in sight | p. 358 | p. 182 | `core/play.gd`, `core/attack_mode.gd`: always on; "Not this time", or the DM's switch | unit, reminders | right |
+| Frightened: can't move closer | p. 358 | p. 182 | `core/reminders.gd` says it; the map lets the token go | reminders | **partly** |
+| Grappled: speed 0 | p. 358 | p. 182 | `core/play.gd speed_zero`, `ui/map_view.gd held_by` | hp_rest, srd_damage | right |
+| Grappled: disadvantage against anyone but the grappler | | p. 182 | `core/attack_mode.gd`, `core/play.gd` (a player's is always on; "Not this time") | srd_duet_1224 | right |
+| Grappled: dragged along, 1 extra foot a foot (2024), half speed (2014), free for one two sizes smaller (2024 Tiny too) | p. 96 | p. 182 | `core/reminders.gd step_cost`, `drags` | reminders | right |
+| Grappled ends: the grappler Incapacitated, or out of reach | p. 358 | p. 182 | `ui/hit_card.gd grapple_watch` | srd_duet_1224 | right |
+| Incapacitated: no action, bonus action or reaction | p. 358 | p. 184 | `core/table_net.gd act_block`, `ui/opp_card.gd`, `core/reactions.gd`; a monster by a reminder | hp_rest | right |
+| Incapacitated: concentration ends | p. 358 | p. 184 | `core/play.gd set_condition` | conc | right |
+| Incapacitated: can't speak; disadvantage on initiative | | p. 184 | `core/play.gd d20_effects` ("init") | srd_fixes | right |
+| Invisible: attacks by it at advantage, against it at disadvantage | p. 359 | p. 184 | `core/play.gd`, `core/attack_mode.gd` | unit | right |
+| Invisible: not against one that can see it (Blindsight, Truesight) | | p. 177, 184, 190 | Senses are never read: the DM's switch, a player's one-roll advantage | | **partly** |
+| Invisible: advantage on initiative | | p. 184 | A player's, yes. A monster has no conditions before the fight | srd_fixes | **partly** |
+| Paralyzed: Incapacitated, can't move, STR and DEX saves fail, advantage against, a hit within 5 ft is critical | p. 358–359 | p. 186 | `core/play.gd`, `core/save_edge.gd`, `core/attack_mode.gd` | srd_kinds, hit, unit | right |
+| Petrified: Incapacitated, can't move, STR and DEX saves fail, advantage against | p. 359 | p. 186 | The same | srd_duet_1224 | right |
+| Petrified: resistance to all damage; 2014 immune to poison, 2024 to Poisoned | p. 359 | p. 186 | `core/play.gd after_defenses`, `core/monsters.gd`: damage with no type too | srd_duet_1224, checks_combat | **fixed** |
+| Poisoned: disadvantage on attacks and checks | p. 359 | p. 186 | `core/play.gd`, `core/attack_mode.gd`, `core/grapple.gd` | unit | right |
+| Prone: own attacks at disadvantage; against it advantage within 5 ft, else disadvantage | p. 359 | p. 186 | `core/attack_mode.gd` | unit | right |
+| Prone: crawling, or half the speed to stand; not with speed 0 | p. 359 | p. 186 | `ui/turn_ui.gd _stand_up`, `ui/map_view.gd stand_feet` | hp_rest, reminders | right |
+| Restrained: speed 0, attacks, DEX saves | p. 359 | p. 187 | `core/play.gd`, `core/save_edge.gd` | srd_kinds, hp_rest | right |
+| Stunned: Incapacitated, saves fail, advantage against; 2014 can't move, 2024 can | p. 359 | p. 189 | `core/play.gd speed_zero`, `ui/map_view.gd held_by` | hp_rest | right |
+| Unconscious: Incapacitated, Prone (which stays), saves fail, advantage, critical within 5 ft | p. 359 | p. 191 | `core/play.gd set_condition`, `core/fight.gd set_cond` | srd_duet_1224 | right |
+| Unconscious: drops what it holds | p. 359 | p. 191 | The words only | | at the table |
+| A monster's conditions on its saves: against a spell, a player's attack, the DM's agent | p. 358–359 | p. 177–191 | `core/save_edge.gd` | srd_kinds | right |
+| A monster's conditions on "Save or check ›" on its card | p. 358–359 | p. 177–191 | `ui/dm_card.gd _check_roll`, with `core/save_edge.gd` and `core/checks.gd monster_bad` | checks_combat | **fixed** |
+| A target's conditions on a player's attack on their own turn | p. 358–359 | p. 177–191 | `ui/sheet.gd _target_fx` | hit | right |
+| A target's conditions on a player's opportunity attack | p. 358–359 | p. 177–191 | `ui/sheet.gd _target_fx`, aimed by `ui/opp_card.gd` | checks_combat | **fixed** |
+| Exhaustion, a player's: 2014 six levels; 2024 −2 a level on d20s, −5 ft a level | p. 358 | p. 181 | `core/play.gd d20_effects`, `core/engine.gd _exhausted` | srd_fixes | right |
+| Exhaustion: a 2024 speed brought to 0 | | p. 181 | `core/fight.gd turn_kit` | checks_combat | **fixed** |
+| Exhaustion 6 is death; a long rest takes a level off | p. 358 | p. 181, 185 | `core/play.gd death_state`, `long_rest` | srd_fixes | right |
+| Exhaustion: the long rest needs food and drink | p. 358 | p. 181, 185 | Not said | | at the table |
+| Exhaustion on a monster | p. 358 | p. 181 | `core/attack_mode.gd` could; nothing puts it on or passes it | | **missing** |
+
+## Actions
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Attack, with moves between | p. 93 | p. 177 | `core/table_net.gd act_block` | turn_lock | right |
+| Dash: the speed after modifiers again | p. 93 | p. 180 | `ui/turn_ui.gd move_left` | hp_rest | right |
+| Disengage | p. 93 | p. 181 | `ui/map_view.gd _opp_check` | move | right |
+| Dodge: attacks against you at disadvantage | p. 93 | p. 181 | `core/table_net.gd dodging`, `core/attack_mode.gd` | hp_rest | right |
+| Dodge: only from an attacker you can see | p. 93 | p. 181 | `core/attack_mode.gd mode` | checks_combat | **fixed** |
+| Dodge: advantage on DEX saves | p. 93 | p. 181 | `core/table_net.gd save_more` | checks_combat | **fixed** |
+| Dodge ends with Incapacitated or speed 0 | p. 93 | p. 181 | `core/table_net.gd dodging` | srd_fixes | right |
+| Dodge, a monster's | p. 93 | p. 181 | No chip on its card | | **missing** |
+| Help: a check; an attack within 5 ft; until your next turn | p. 93 | p. 182–183 | `core/fight.gd help_add`, `core/help_out.gd` | help, help_out | right |
+| Hide: a Stealth check; 2024 DC 15, then Invisible; what ends it | p. 93 | p. 183 | As an action it's only marked, no roll; as a bonus action Stealth is rolled for the DM to compare. No DC 15, no Invisible, nothing ends it | | **missing** |
+| Influence, and Friendly, Indifferent, Hostile | | p. 182–184 | An NPC's mood (`ui/npc_page.gd`); not in the Action list, no check with its DC | | **missing** |
+| Magic: a casting of a minute or more holds concentration | | p. 185 | `core/play.gd long_cast` | srd_second | right |
+| Ready: a trigger, then the reaction; a spell held by concentration | p. 93 | p. 186–187 | The word is marked. Off your turn attack, cast and move are locked | | **missing** |
+| Search | p. 94 | p. 187 | Marked; the check is rolled from the sheet | | **partly** |
+| Study | | p. 189 | Not in the Action list; the checks are on the sheet | | **missing** |
+| Utilize | | p. 191 | `ui/turn_ui.gd` Use an object | bonus_ui | right |
+| Opportunity attacks: a reaction, as it leaves the reach; not by teleport | p. 95 | p. 185, 190 | `ui/map_view.gd _opp_check`, `ui/opp_card.gd` | move | right |
+| Reaction: one until your next turn | p. 91 | p. 186 | `core/table_net.gd use_reaction` | turn_lock | right |
+
+## Unarmed Strike, Grappling
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Unarmed Strike's damage: 1 + STR, proficient | p. 95 | p. 190 | `core/engine.gd` | unit | right |
+| Grapple and Shove: a contest (2014), a save against 8 + STR + PB (2024); one size larger at most | p. 95–96 | p. 190 | `core/grapple.gd`, `ui/turn_ui.gd _grapple` | grapple | right |
+| A free hand; one creature a hand | p. 95 | p. 182 | Not asked, not said | | **missing** |
+| Escape, a monster's: its action | p. 95 | p. 182 | `ui/dm_card.gd _escape_row` | grapple | right |
+| Escape, a player's: their action, Athletics or Acrobatics | p. 95 | p. 182 | The reminder says it takes the action. No button and no DC: a sheet roll, and the DM takes Grappled off | | **missing** |
+| Letting go: no action | p. 95 | p. 182 | `core/reminders.gd let_go` | reminders | right |
+
+## Hazards and moving
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Burning: 1d4 fire each turn until put out | | p. 178 | Alchemist's Fire's words (`core/gear_use.gd`); nothing comes back each turn | | **missing** |
+| Dehydration, Malnutrition | p. 86 | p. 181, 185 | | | **missing** |
+| Falling: 1d6 for 10 ft, 20d6 at most, Prone; 2024 half into water with a check | p. 86 | p. 182 | The DM's damage and Prone by hand | | **missing** |
+| Suffocation: 2024 a level of Exhaustion each turn, all back with air | p. 86 | p. 189 | | | **missing** |
+| Flying: fall when Incapacitated, Prone or with Fly Speed 0, unless hovering | p. 92 | p. 182 | No height, nothing said | | **missing** |
+| High Jump, Long Jump | p. 85 | p. 183–185 | No distances shown | | **missing** |
+| Crawling costs double | p. 91 | p. 179 | `core/reminders.gd step_cost` | reminders | right |
+| Special speeds rise and fall with your Speed | | p. 188 | `core/engine.gd compute`: Haste, Large Form and Longstrider raise them too | srd_fixes, checks_combat | **fixed** |
+| Switching speeds mid-move | p. 91 | p. 188 | `ui/turn_ui.gd move_left` | | right, no check |
+| Carrying capacity by size; 5 ft over it | p. 79 | p. 178 | `core/engine.gd carrying` | srd_fixes2, srd_origins | right |
+| Teleportation: no movement spent, no opportunity attack | | p. 190 | `core/table_net.gd start_jump`, `ui/table_map.gd` | bonus | right |
+
+## Damage, healing, resting
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Bloodied: half the hit points or fewer | | p. 177 | `core/hurt.gd` | moments | right |
+| Critical Hit: a 20 hits, the dice twice | p. 96 | p. 179 | `ui/sheet.gd`, `ui/dm_card.gd` | hit, dice | right |
+| Concentration: another one ends it; the save, DC 10 or half (30 at most in 2024) | p. 102 | p. 179 | `core/play.gd concentrate`, `concentration_dc` | conc | right |
+| Concentration, a monster's | p. 102 | p. 179 | Not kept | | **missing** |
+| Dead: back with 1 Exhaustion less, attunement gone | | p. 180 | `core/play.gd revive` | revive | right |
+| Death saves, Stable | p. 98 | p. 181, 188 | `core/play.gd death_save` | hp_rest, srd_fixes | right |
+| Resistance, then vulnerability, each once; immunity | p. 97 | p. 183, 187, 191 | `core/play.gd after_defenses` | srd_fixes | right |
+| Knocking out: 2014 stable at 0; 2024 1 hit point, Unconscious, a short rest | p. 98 | p. 184 | Not asked | | **missing** |
+| Temporary hit points don't add up | p. 98 | p. 190 | `core/play.gd give_temp` | hp_rest | right |
+| Long Rest: hit points, Hit Dice, Exhaustion, 1 hit point to start | p. 87 | p. 185 | `core/play.gd long_rest`, `rest_blocked` | hp_rest, srd_fixes | right |
+| Long Rest: 16 hours before another | | p. 185 | `core/clock.gd rest_soon`, with the DM's clock | clock | right |
+| Short Rest: Hit Dice one at a time, 1 hit point least from each | p. 87 | p. 187 | `core/play.gd hit_die_hp` | hp_rest | right |
+| A rest interrupted | p. 87 | p. 185, 187 | None during a fight; the rest by talking | rest_fight | at the table |
+| Breaking objects: AC and hit points by material and size; damage threshold | p. 203 | p. 177–178, 180 | A door's DC only (`core/checks.gd`) | | **missing** |
+
+## Other entries
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Area of effect: a place with Total Cover from its point of origin isn't in it | p. 102 | p. 177 | `core/area.gd in_area` looks at no walls | | **wrong** |
+| Cover, half and three-quarters: AC and DEX saves | p. 96 | p. 179 | `core/cover.gd`, `core/table_net.gd save_cover` | cover | right |
+| Passive Perception: 10 + the bonus, 5 for advantage or disadvantage | p. 78 | p. 186 | `core/engine.gd _passive_edge` | srd_making | right |
+| Initiative; Surprise: 2014 no first turn, 2024 disadvantage | p. 90 | p. 184, 189 | `core/fight.gd`, `ui/turn_ui.gd` | surprise | right |
+| Initiative score instead of a roll (the DM's option) | | p. 184 | | | **missing** |
+| Improvised weapons: 1d4, no proficiency, 20/60 ft | p. 64–65 | p. 183 | Thrown gear, yes; nothing for a chair leg | | **partly** |
+| Attunement: three at most | p. 206 | p. 177 | `core/play.gd set_attuned` | item_rules | right |
+| Armor Training | p. 62 | p. 177 | `core/item_rules.gd untrained` | item_rules | right |
+| Curses, Illusions, Possession, Shape-Shifting, Simultaneous Effects, Telepathy, Tremorsense | | p. 179, 183–190 | The spell's or the trait's words | | at the table |
+| Plain meanings (Action, Ally, Campaign, Creature, Monster, Object, Skill, Target, Weapon and so on) | | p. 176–191 | | | at the table |

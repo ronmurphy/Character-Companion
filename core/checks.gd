@@ -11,6 +11,7 @@ const Play := preload("res://core/play.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Walls := preload("res://core/walls.gd")
 const U := preload("res://core/util.gd")
+const Edition := preload("res://core/edition.gd")
 
 const FILE := "res://data/checks.json"
 const NAMES := {"str": "Strength", "dex": "Dexterity", "con": "Constitution", "int": "Intelligence", "wis": "Wisdom", "cha": "Charisma"}
@@ -177,7 +178,8 @@ static func player_bonus(ch: Dictionary, c: Dictionary) -> Dictionary:
 		# Stone of Good Luck's +1 was left off a lock picked with thieves' tools.
 		bonus = ab_mod + int(d.get("profBonus", 2)) + check_extra(plain)
 		label = tool
-	return {"bonus": bonus, "adv": ("%s and %s" % [skill_name(sk_id), tool]) if tooled and skilled else "", "label": label, "how": "%s %s" % [label, U.signed(bonus)],
+	return {"bonus": bonus, "adv": ("%s and %s" % [skill_name(sk_id), tool]) if tooled and skilled and Edition.is_2024(ch) else "",  # (2024's rule only, page 9)
+		 "label": label, "how": "%s %s" % [label, U.signed(bonus)],
 		"ab": str(sk.get("ability", ab)),  # (Strength for 2024's Primal Knowledge while raging)
 		"more": {"adv": sk.get("advFrom", []), "dis": sk.get("disFrom", []), "prof": skilled or tooled}}
 
@@ -220,6 +222,17 @@ static func has_item(ch: Dictionary, item: String) -> bool:
 
 static func _letters(s: String) -> String:
 	return RegEx.create_from_string("[^a-z]").sub(s.to_lower(), "", true)
+
+# How a player's roll for a check goes, for real dice (ui/door_card.gd): {mode "adv", "dis" or "", why, minus}, all that
+# roll_player counts: their conditions, exhaustion, the skill's own, a Help. Both cancel, whatever their number. The SRD
+# read, 2026-12-25: the pad told a Poisoned player nothing, and with both "keep the higher".
+static func player_mode(ch: Dictionary, pb: Dictionary, help := "") -> Dictionary:
+	var fx := Play.d20_effects(ch, "check", str(pb.ab), "", {"adv": ([str(pb.adv)] if str(pb.adv) != "" else []) + (pb.more.adv as Array) + ([help] if help != "" else []), "dis": pb.more.dis})
+	var a: bool = fx.adv.size() > 0
+	var b: bool = fx.dis.size() > 0
+	if a and b:
+		return {"mode": "", "why": "Advantage and disadvantage cancel out: one d20. (%s)" % ", ".join((fx.adv + fx.dis).map(func(w): return str(w))), "minus": int(fx.minus)}
+	return {"mode": "adv" if a else ("dis" if b else ""), "why": ", ".join((fx.adv + fx.dis).map(func(w): return str(w))), "minus": int(fx.minus)}
 
 # A player's roll (Play.roll_d20: their conditions, exhaustion, a one-roll advantage), against dc.
 # d20: the player's own die (real dice), else the app rolls. {d, dice, bonus, total, dc, ok, line,
@@ -273,11 +286,20 @@ static func can_bash(tk: Dictionary) -> bool:
 		return Monsters.squares(Monsters.token_size(tk)) >= Monsters.squares(str(rule.get("beasts_from", "Large")))
 	return true
 
-# A monster's roll for a check against dc. {d, bonus, total, dc, ok}.
-static func roll_monster(tk: Dictionary, c: Dictionary, dc_n: int, d20 := -1) -> Dictionary:
+# A monster's roll for a check against dc, with its conditions in the fight (monster_bad). {d, dice, bonus, total, dc, ok}.
+static func roll_monster(tk: Dictionary, c: Dictionary, dc_n: int, d20 := -1, conds: Array = []) -> Dictionary:
 	var b := monster_bonus(Monsters.of(tk), c)
 	var d := d20 if d20 >= 1 else randi_range(1, 20)
-	return {"d": d, "dice": [d], "bonus": b, "total": d + b, "dc": dc_n, "ok": d + b >= dc_n}
+	var dice := [d]
+	if monster_bad(conds).size() and d20 < 1:
+		dice.append(randi_range(1, 20))
+		d = dice.min()
+	return {"d": d, "dice": dice, "bonus": b, "total": d + b, "dc": dc_n, "ok": d + b >= dc_n}
+
+# What gives a creature disadvantage on ability checks: Poisoned, and Frightened (while it can see what scares it).
+# Both years.
+static func monster_bad(conds: Array) -> Array:
+	return load("res://core/attack_mode.gd").names(conds).filter(func(n): return n in ["Poisoned", "Frightened"]).map(func(n): return str(n).to_lower())
 
 # "12 + 4 = 16", the roll in words.
 static func sum_said(r: Dictionary) -> String:

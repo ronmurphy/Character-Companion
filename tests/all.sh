@@ -157,6 +157,7 @@ CMD[class_play]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/class_play_check.gd --
 CMD[druid_fighter_monk]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/druid_fighter_monk_check.gd -- \$D"
 CMD[paladin_ranger_rogue]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/paladin_ranger_rogue_check.gd -- \$D"
 CMD[sorcerer_warlock_wizard]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/sorcerer_warlock_wizard_check.gd -- \$D"
+CMD[checks_combat]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/checks_combat_check.gd -- \$D"
 CMD[channel]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/channel_check.gd -- \$D"
 CMD[build_plan]="$G -s res://tests/build_plan_check.gd"
 CMD[build_level]="$G -s res://tests/build_level_check.gd"

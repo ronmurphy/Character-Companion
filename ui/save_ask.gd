@@ -36,7 +36,7 @@ var _v: VBoxContainer  # the card's words and buttons (the Bardic Inspiration qu
 
 signal _chose(use: bool)  # the Bardic Inspiration question's answer
 
-func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: int) -> Control:
+func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: int, tree: SceneTree = null) -> Control:
 	t = theme if not theme.is_empty() else Themes.get_theme("obsidian")
 	_ch = ch
 	_ab = ab
@@ -106,7 +106,8 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 			v.add_child(K.L(str(a), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 	# What the conditions give this save (Restrained: a DEX save at disadvantage), picked to start.
 	if not ch.is_empty():
-		var fx: Dictionary = load("res://core/play.gd").d20_effects(ch, "save", ab)
+		var net = load("res://core/table_net.gd").running(tree) if tree != null else null
+		var fx: Dictionary = load("res://core/play.gd").d20_effects(ch, "save", ab, "", net.save_more(ab) if net != null else {})
 		if (fx.adv.size() > 0) != (fx.dis.size() > 0):
 			_mode = 1 if fx.adv.size() > 0 else 2
 			var why := ", ".join(fx.adv if _mode == 1 else fx.dis)

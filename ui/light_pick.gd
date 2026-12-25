@@ -38,9 +38,9 @@ static func vision(ch: Dictionary) -> int:
 
 # A small flame, then "Light" (out) or "Light · Torch" (lit, in the bar's dark words on gold). Out,
 # with darkvision (dv, feet): an eye and "Darkvision", what you see by.
-static func content(t: Dictionary, lit: String, dv := 0) -> Control:
+static func content(t: Dictionary, lit: String, dv := 0, sense := "Darkvision") -> Control:
 	if lit == "" and dv > 0:
-		return K.HB(5, [K.center_v(K.glyph("eye", t.text, 16)), K.center_v(K.L("Darkvision", t.fb, 13, t.text))])
+		return K.HB(5, [K.center_v(K.glyph("eye", t.text, 16)), K.center_v(K.L(sense, t.fb, 13, t.text))])
 	var col: Color = t.bg.fill2 if lit != "" else t.text
 	# Lit: the flame in a dark ring, to show on the gold.
 	var fl := K.drawn(Vector2(16, 16), func(c: Control): MapShade.flame(c, c.size / 2 + (Vector2.ZERO if lit != "" else Vector2(0, 1) * K.S), (8 if lit != "" else 9) * K.S, lit != ""))

@@ -55,7 +55,8 @@ static func mode(att: Array, tgt: Array, gap: int, ranged: bool, who := "the tar
 			dis.append("%s is prone, more than 5 ft. away" % who)
 	if "Invisible" in t:
 		dis.append("%s is invisible" % who)
-	if "Dodging" in t:
+	# Dodge: "if you can see the attacker" (both years).
+	if "Dodging" in t and not ("Invisible" in a or "Blinded" in t):
 		dis.append("%s is dodging" % who)
 	for why in ex.get("adv_more", []):
 		adv.append(str(why))

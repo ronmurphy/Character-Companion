@@ -709,7 +709,7 @@ static func give_temp(ch: Dictionary, amount: int) -> bool:
 static func after_defenses(ch: Dictionary, n: int, type: String, magic := false) -> Array:
 	var ty := type.strip_edges().capitalize()
 	if ty == "":
-		return [n, ""]
+		return [n / 2, "resistant to all damage (Petrified)"] if has_condition(ch, "Petrified") else [n, ""]
 	var def: Dictionary = Rules.compute(ch).get("defenses", {})
 	if ty in def.get("immunities", []) or (ty == "Poison" and _rules(ch) != "2024" and has_condition(ch, "Petrified")):  # 2014's stone: "immune to poison"
 		return [0, "immune to " + ty.to_lower()]
@@ -764,6 +764,14 @@ static func hit_parts(h: Dictionary) -> Array:
 			out.append({"n": int(p.n), "type": str(p.type).strip_edges().to_lower().substr(0, 16)})
 			room -= int(p.n)
 	return out
+
+# The type of what's left of a hit beside its parts: a monster's "piercing and fire" with fire among them is
+# "piercing" (ui/dm_card.gd hit_dmg; an older device's hit has no parts, and keeps both words).
+static func own_type(h: Dictionary, parts: Array) -> String:
+	var ty := str(h.get("type", "")).strip_edges()
+	if parts.is_empty() or not ty.contains(" and "):
+		return ty
+	return " and ".join(Array(ty.split(" and ")).filter(func(w): return not parts.any(func(p): return str(p.type) == str(w).strip_edges().to_lower())))
 
 static func parts_sum(parts: Array) -> int:
 	var n := 0
@@ -2566,6 +2574,14 @@ static func skip_once(ch: Dictionary, name: String) -> void:
 static func heavy_load(ch: Dictionary) -> String:
 	var w: Dictionary = Rules.compute(ch).weight
 	return "Heavily encumbered" if str(w.rule) == "variant" and str(w.status) in ["heavy", "over"] else ""
+
+# A d20 was rolled somewhere else than roll_d20 (the save the DM calls for: core/table_net.gd take_hit): the
+# one-roll advantage or disadvantage and "not this time" are used up. The SRD read, 2026-12-25: they stayed on, so
+# every called save had 2014's Inspiration.
+static func d20_used(ch: Dictionary) -> void:
+	if next_roll(ch) != "":
+		set_next_roll(ch, "")
+	_state(ch).erase("skipOnce")
 
 # Roll a d20 with what changes it. Spends the one-roll advantage or disadvantage.
 # {d (the die that counts), dice [one or two], mode ("adv", "dis", ""), why, minus, fail, line}

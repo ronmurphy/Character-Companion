@@ -139,7 +139,8 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	if sub.size():
 		head.add_child(K.L(" · ".join(sub), t.fb, 13, t.text2))
 	red.add_child(K.HB(12, [_face(h, t, 46), K.expand(K.center_v(head))]))
-	var tys := [str(h.get("type", ""))] + Play.hit_parts(h).map(func(p): return str(p.type))  # a rider's own type too (take_hit)
+	var hps := Play.hit_parts(h)
+	var tys := [Play.own_type(h, hps)] + hps.map(func(p): return str(p.type))  # a rider's own type too (take_hit)
 	if int(h.get("dmg2", 0)) > 0 and str(h.get("type2", "")) != "":
 		tys.append(str(h.type2))
 	var dmg_txt := "%d %s" % [int(h.get("taken", 0)), " and ".join(tys.filter(func(x): return x != ""))]
@@ -419,7 +420,7 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 			if dc <= 0 and str(r.get("save", "")) == "":  # no save: a goliath's Storm's Thunder
 				row.add_child(_button(t, "It takes %d" % n, "", t.danger, func():
 					if net != null:
-						net.hurt_token(str(r.get("target_id", "")), n, why, typ)
+						net.hurt_token(str(r.get("target_id", "")), n, why, typ, "", false, str(r.get("dev", "")))
 					done.call("%s takes %d %s" % [str(r.get("target", "")), n, typ])))
 				row.add_child(_button(t, "Not this time", "", t.text2, func(): done.call("Not allowed this time")))
 				_react_show(t, v, holder)
@@ -428,11 +429,11 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 				return "" if saved == null or saved == is_saved else " (the DM's call: it rolled %s)" % ("a save" if saved else "a fail")
 			row.add_child(_button(t, "Failed: %d" % n, "", t.danger, func():
 				if net != null:
-					net.hurt_token(str(r.get("target_id", "")), n, why, typ)
+					net.hurt_token(str(r.get("target_id", "")), n, why, typ, "", false, str(r.get("dev", "")))
 				done.call("%s failed the save: %d %s%s" % [str(r.get("target", "")), n, typ, dm_call.call(false)]), saved == false))
 			row.add_child(_button(t, "Saved: %d" % nh, "", t.accent, func():
 				if net != null:
-					net.hurt_token(str(r.get("target_id", "")), nh, why, typ)
+					net.hurt_token(str(r.get("target_id", "")), nh, why, typ, "", false, str(r.get("dev", "")))
 				done.call("%s saved: %d %s%s" % [str(r.get("target", "")), nh, typ, dm_call.call(true)]), saved == true))
 		"shield":
 			if r.get("misses", false):

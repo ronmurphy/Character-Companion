@@ -44,7 +44,7 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Pact Magic: its slots, back on a short rest | p. 46 | p. 71–72 | `core/play.gd short_rest` | hp_rest | right |
 | Eldritch Invocations: which, their prerequisites, what they do | p. 48–50 | p. 71–74 | `core/invocations.gd` | invocations | right |
 | Repelling Blast: 10 ft away | p. 49 | p. 74 | The words only; the DM moves it | | **missing** |
-| Lifedrinker: 2014 CHA necrotic on each hit; 2024 1d6 once a turn, a type picked | p. 49 | p. 73 | `core/class_play.gd lifedrinker` | sorcerer_warlock_wizard | **fixed** |
+| Lifedrinker: 2014 CHA necrotic on each hit; 2024 1d6 once a turn, a type picked | p. 49 | p. 73 | `core/class_play.gd lifedrinker`; 2024 also asks for a Hit Die to heal (`ui/sheet.gd _drink_heals`) | sorcerer_warlock_wizard | **fixed** |
 | Eldritch Smite: a pact slot, 1d8 and 1d8 a slot level, Prone | | p. 72 | `core/class_play.gd eldritch_smite`; Prone is said on the DM's card and set by the DM | sorcerer_warlock_wizard | **fixed** |
 | Pact of the Blade: proficient with the pact weapon; 2024 CHA to attack with it | p. 47 | p. 73 | `core/class_play.gd pact_item` | sorcerer_warlock_wizard | **fixed** |
 | Pact of the Blade: 2014 a magic weapon; 2024 a damage type of your choice | p. 47 | p. 73 | The words only | | **missing** |

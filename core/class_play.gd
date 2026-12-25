@@ -284,7 +284,8 @@ static func affinity(ch: Dictionary) -> String:
 	if ch.is_empty() or not Effects.has_feature(ch, "Elemental Affinity"):
 		return ""
 	for m in U.ag(ch, "modifiers"):
-		if m is Dictionary and str(m.get("type", "")) == "resistance" and str(U.orv(m.get("source"), m.get("from", ""))).begins_with("Elemental Affinity"):
+		# (The app's maker names it in source; a D&D Beyond import says "Class" there and the feature in from.)
+		if m is Dictionary and str(m.get("type", "")) == "resistance" and [m.get("source"), m.get("from")].any(func(w): return str(w).begins_with("Elemental Affinity")):
 			return str(m.get("subType", "")).to_lower()
 	for f in U.ag(ch, "features"):
 		if not (f is Dictionary):
@@ -340,7 +341,7 @@ static func lifedrinker(ch: Dictionary, a: Dictionary) -> Dictionary:
 	if ch.is_empty() or a.get("pact", false) != true or not Effects.has_feature(ch, "Lifedrinker"):
 		return {}
 	if Edition.is_2024(ch):
-		return {"dice": "1d6", "type": "necrotic", "picks": ["necrotic", "psychic", "radiant"], "any": true}
+		return {"dice": "1d6", "type": "necrotic", "picks": ["necrotic", "psychic", "radiant"], "any": true, "heals": true}
 	return {"n": maxi(1, int(load("res://core/engine.gd").compute(ch).abilities.cha.mod)), "type": "necrotic"}
 
 # 2024's Eldritch Smite (5), on a hit with the pact weapon: "Once per turn when you hit a creature with your pact

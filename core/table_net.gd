@@ -277,6 +277,8 @@ func send_hit(device: String, h: Dictionary) -> String:
 		e.merge({"ask": true, "save_ab": str(h.get("save_ab", "")), "dc": int(h.get("dc", 0)), "save_only": h.get("save_only", false) == true,
 			"from_card": h.get("from_card", false) == true, "half": h.get("half", true) == true, "hide_dc": h.get("hide_dc", false) == true,
 			"cond_fail": str(h.get("cond_fail", ""))})  # "Roll my save" rebuilds the save from this line (roll_missed)
+		if h.get("parts") is Array:
+			e["parts"] = h.parts
 	log_put(e)
 	_route(device, {"t": "hit", "h": h})
 	return str(h.id)
@@ -295,6 +297,8 @@ func call_save(devs: Array, c: Dictionary) -> Array:
 			"dmg": maxi(0, int(c.get("dmg", 0))), "type": str(c.get("type", "")), "save_ab": str(c.get("ab", "dex")).substr(0, 3).to_lower(),
 			"dc": int(c.get("dc", 10)), "half": c.get("half", true) == true, "ask": true, "save_only": int(c.get("dmg", 0)) <= 0,
 			"hide_dc": c.get("hide_dc", false) == true, "cond_fail": str(c.get("cond", "")), "from_card": c.get("from_card", false) == true}
+		if c.get("parts") is Array and (c.parts as Array).size():
+			h["parts"] = (c.parts as Array).duplicate(true)  # a breath's second type (take_hit)
 		if h.save_ab == "dex" and int(c.get("cover", 0)) > 0:
 			h["cover"] = int(c.cover)  # half or three-quarters cover: on DEX saves only (core/cover.gd)
 		ids.append(send_hit(str(dev), h))
@@ -1365,7 +1369,7 @@ static func restore_aims(toks: Array, tk: Dictionary) -> void:
 # date as the DM changes the call, instead of a line per change; then only "down" is logged here. That card
 # rolls a zombie's Undead Fortitude too; without a card (Hellish Rebuke, the wizard) it's rolled here.
 # secret: the players weren't told of it (core/channel.gd records): that it falls is the DM's to say too.
-func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret := false) -> Dictionary:
+func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret := false, by := "") -> Dictionary:
 	if id == "" or n == 0 or not is_dm():
 		return {}
 	var toks := table_tokens()
@@ -1396,12 +1400,16 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 		elif n > 0:
 			var e := {"k": "hit", "from": why, "to": str(tk.get("name", "")), "art": str(tk.get("art", "")), "taken": was - int(tk.hp), "type": type, "hp": int(tk.hp), "hp_max": mx, "monster": monster, "at": now}
 			e.merge(fort)
+			if by != "":
+				e["by_dev"] = by  # a player's reaction (Hellish Rebuke): Dark One's Blessing, the rewards
+				e["id"] = "%s:%d" % [id, int(now * 1000)]  # its down line's too, below
+				log_id = str(e.id)
 			log_put(e)
 		else:
 			log_put({"k": "fight", "text": "%s gets %d HP back (%s)" % [str(tk.get("name", "")), int(tk.hp) - was, why], "hp": int(tk.hp), "hp_max": mx, "at": now})
 		if was > 0 and int(tk.hp) == 0 and monster:
 			drop_aims(toks, tk)
-			log_put({"id": (log_id + ":down") if log_id != "" else "", "k": "down", "who": str(tk.get("name", "")), "art": str(tk.get("art", "")), "undone": false, "at": now}.merged({"dm_only": true} if secret else {"tid": id}))
+			log_put({"id": (log_id + ":down") if log_id != "" else "", "k": "down", "who": str(tk.get("name", "")), "art": str(tk.get("art", "")), "undone": false, "at": now}.merged({"dm_only": true} if secret else {"tid": id}).merged({"friend": true} if _friend(tk) else {}))
 		elif was <= 0 and int(tk.hp) > 0 and monster:
 			restore_aims(toks, tk)
 			if log_id != "" and not log_entry(log_id + ":down").is_empty():
@@ -1414,6 +1422,10 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 		map_changed.emit()
 		return {"name": str(tk.get("name", "")), "art": str(tk.get("art", "")), "was": was, "hp": int(tk.hp), "hp_max": mx, "fort": str(fort.get("fort", ""))}
 	return {}
+
+# An NPC the DM made friendly: no "hostile creature", no "enemy" (Dark One's Blessing).
+func _friend(tk: Dictionary) -> bool:
+	return str(tk.get("npc", "")) != "" and str(load("res://core/map_prep.gd").npc(host_rec(), str(tk.npc)).get("mood", "")) == "friendly"
 
 # The DM sets a monster's own counts on the table's map (lr: Legendary Resistance used today; lair:
 # in its lair), for every device. 0 and false are kept as such here, so a guest DM's change is sent.
@@ -1855,7 +1867,7 @@ func _blessed_by(id: String) -> void:
 		return
 	var hit := id.trim_suffix(":down")
 	var fell := log_entry(hit + ":down") if id.ends_with(":down") or not log_entry(hit + ":down").is_empty() else log_entry(id)
-	if str(fell.get("k", "")) != "down" or fell.get("undone", false) == true or fell.get("dm_only", false) == true or _blessings.has(str(fell.id)):
+	if str(fell.get("k", "")) != "down" or fell.get("undone", false) == true or fell.get("dm_only", false) == true or fell.get("friend", false) == true or _blessings.has(str(fell.id)):
 		return
 	var by := str(log_entry(hit).get("by_dev", ""))
 	var near := false
@@ -2537,7 +2549,7 @@ func _hit_in(h: Dictionary) -> void:
 				# For the DM's "Type the number" pad (ui/hit_card.gd save_pad_note): Evasion's words, a halfling's 1.
 				"ev": load("res://core/play.gd").evasion(ch, sab, h.get("half", true) == true), "luck": load("res://core/play.gd").lucky(ch)}})
 		var p = load("res://ui/save_ask.gd").new()
-		p.setup(th, ch, h, sab, b)
+		p.setup(th, ch, h, sab, b, get_tree())
 		get_tree().root.add_child(p)
 		_save_pads[hid] = p
 		var r: Dictionary = await p.done
@@ -2613,12 +2625,13 @@ func take_hit(h: Dictionary) -> void:
 	# slashing): halved and through the resistances on its own, as the DM's card does (the audit, 2026-12-22).
 	var parts: Array = Play.hit_parts(h)
 	dmg -= Play.parts_sum(parts)
+	ty = Play.own_type(h, parts).capitalize()
 	var note := ""
 	var only: bool = h.get("save_only", false) == true  # a save with nothing to take (a trap that knocks you prone)
 	# A spell with a saving throw (a player's Fireball): this character's own save, d20 + bonus.
 	var sab := str(h.get("save_ab", "")).substr(0, 3).to_lower()
 	if sab != "" and int(h.get("dc", 0)) > 0:
-		var fx: Dictionary = Play.d20_effects(ch, "save", sab)
+		var fx: Dictionary = Play.d20_effects(ch, "save", sab, "", save_more(sab))
 		var d := int(h.get("save_d", 0))  # the player's own die (_hit_in), else the app's
 		var own: bool = d > 0 and not h.get("save_app", false)
 		var how := str(h.get("save_how", ""))
@@ -2662,6 +2675,7 @@ func take_hit(h: Dictionary) -> void:
 			h["_d"] = 0  # no roll for the log
 			h["save_said"] = "%s save: fails, %s%s" % [sab.to_upper(), auto.to_lower(), "" if h.get("hide_dc", false) else " (DC %d)" % int(h.dc)]
 		else:
+			Play.d20_used(ch)
 			h["_d"] = d  # for the roll log, below
 			h["_b"] = b - mn
 			h["_b4"] = b4
@@ -5994,6 +6008,11 @@ func dodging() -> bool:
 		return false
 	# Until the start of your next turn.
 	return not (is_my_turn() and "%s:%d" % [str(fight.get("id", "")), int(fight.get("round", 0))] != key)
+
+# What the fight gives this player's saving throw of ab, as core/play.gd d20_effects takes it (more): Dodge, "you make
+# Dexterity saving throws with advantage" (SRD 5.1 and 5.2).
+func save_more(ab: String) -> Dictionary:
+	return {"adv": ["Dodge"]} if ab == "dex" and dodging() else {}
 
 # A step of the turn: "attack", "action" (what: Dash, Dodge…), "bonus", "reaction", "surge".
 func turn_use(kind: String, what := "") -> void:

@@ -551,6 +551,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 	var sp := U.dg(ch, "speeds")
 	var speeds := []
 	var walk := 0.0
+	var gained := 0.0  # what makes them faster for a time
 	var no_slow := false
 	# A 2014 dwarf's "speed is not reduced by wearing heavy armor" (SRD 5.1; Duet's night list,
 	# 2026-12-22), wherever the character came from. Only that: what it carries still slows it. Not 2024's.
@@ -566,19 +567,32 @@ static func compute(ch: Dictionary) -> Dictionary:
 					v += x.mval(m)
 			if Effects.is_on(ch, "Large Form"):  # a 2024 goliath's: "your Speed increases by 10 feet"
 				v += 10.0
+				gained += 10.0
+			for m in ItemPlay.mods(ch):  # Longstrider (counted above)
+				if str(m.get("type", "")) == "bonus" and str(m.get("subType", "")) in ["speed", "speed-walking"]:
+					gained += x.mval(m)
+		var as_walk := false
 		for m in x.find("set", "innate-speed-" + SPEED_SET[k]):
+			as_walk = as_walk or str(m.get("value")) == "walk"
 			v = maxf(v, walk if str(m.get("value")) == "walk" else U.num(m.get("value")))  # "walk": your walking speed
 		if k == "walk":
 			# Heavy armour without the Strength it asks: 10 ft slower (both years); not in mithral.
-			if armor != null and U.num(armor.armor.get("strength")) > float(abilities.str.score) and not ItemRules.is_mithral(armor) and not no_slow and not sturdy:
+			# The variant encumbrance rule: "ignore the Strength column of the Armor table" (SRD 5.1).
+			if str(weight.rule) != "variant" and armor != null and U.num(armor.armor.get("strength")) > float(abilities.str.score) and not ItemRules.is_mithral(armor) and not no_slow and not sturdy:
 				v = maxf(0.0, v - 10.0)
 			if x.has("multiply", "speed-walking"):  # Boots of Speed, Haste: doubled (once, however many)
+				gained += v
 				v *= 2.0
 			walk = v
 		elif k == "fly" and Effects.is_on(ch, "Draconic Flight"):  # a 2024 dragonborn's: "a Fly Speed equal to your Speed"
 			v = maxf(v, walk)
+			as_walk = true
 		elif k == "fly" and Effects.is_on(ch, "Dragon Wings"):  # a sorcerer 14's: 2014 "equal to your current speed", 2024 60 ft
 			v = maxf(v, 60.0 if Edition.is_2024(ch) else walk)
+		# "If an effect increases or decreases your Speed for a time, any special speed you have increases or decreases
+		# by an equal amount for the same duration" (SRD 5.2, Speed). One that is your walking speed has it already.
+		if k != "walk" and v > 0 and gained > 0 and Edition.is_2024(ch) and not as_walk:
+			v += gained
 		v = _exhausted(ch, v)
 		# What you carry (Duet's night list, 2026-12-20: shown on the Gear tab, never applied). The
 		# variant rule (2014's, or D&D Beyond's setting): encumbered −10 ft, heavily −20 ft. Over your

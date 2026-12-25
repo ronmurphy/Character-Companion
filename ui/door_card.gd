@@ -247,12 +247,12 @@ static func act(mv, a, b, c: Dictionary) -> void:
 		var hc: Dictionary = load("res://core/help_out.gd").got(net, ch, Checks.skill_name(str(c.get("skill", ""))), str(c.get("ability", "")), str(c.get("tool", "")), true)
 		if RollPad.real_dice():
 			var pb := Checks.player_bonus(ch, c)
-			var adv_why := ", ".join(([str(pb.adv)] if str(pb.adv) != "" else []) + ([str(hc.name)] if not hc.is_empty() else []) + (pb.more.adv as Array).map(func(x): return str(x)))
-			var note := ("Advantage (%s): roll two d20s and keep the higher." % adv_why) if adv_why != "" else ""
-			var got: Dictionary = await RollPad.ask(mv.get_tree(), t, str(c.name), "d20", int(pb.bonus), note)
+			var how: Dictionary = Checks.player_mode(ch, pb, str(hc.get("name", "")))
+			var note := ("%s: roll two d20s and keep the %s. (%s)" % ["Advantage" if how.mode == "adv" else "Disadvantage", "higher" if how.mode == "adv" else "lower", how.why]) if how.mode != "" else str(how.why)
+			var got: Dictionary = await RollPad.ask(mv.get_tree(), t, str(c.name), "d20", int(pb.bonus) - int(how.minus), note)
 			# A halfling's 1: rolled again, and the new roll counts (core/play.gd lucky).
 			if got.has("n") and int(got.n) == 1 and is_instance_valid(mv) and mv.is_inside_tree():
-				got = await RollPad.lucky_again(mv.get_tree(), t, str(c.name), int(pb.bonus), got, load("res://core/play.gd").lucky(ch), "adv" if adv_why != "" else "")
+				got = await RollPad.lucky_again(mv.get_tree(), t, str(c.name), int(pb.bonus), got, load("res://core/play.gd").lucky(ch), str(how.mode))
 			if got.has("cancel") or not is_instance_valid(mv) or not mv.is_inside_tree():
 				return
 			d20 = int(got.get("n", -1))

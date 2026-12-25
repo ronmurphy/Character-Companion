@@ -80,5 +80,12 @@ Look here before reporting or changing one of these. A choice stands until the o
   spent; with less spent it's kept for a later rest, since it comes back only with a long one.
 - **Elemental Affinity and Empowered Evocation, "one damage roll of that spell":** with Scorching Ray it goes on the ray
   with the best roll to hit; with Magic Missile, on one dart. A spell that deals damage again later has it only once.
-- **Dark One's Blessing, both years:** a monster of the DM's that falls counts as hostile. When the DM takes the hit back,
+- **Dark One's Blessing, both years:** a monster of the DM's that falls counts as hostile, a friendly NPC doesn't. When the DM takes the hit back,
   the temporary hit points stay: the player lowers them.
+- **2024 Heroic Inspiration with two d20s:** "you can reroll only one die, not both", the player's choice: the app rerolls
+  the lower one, which is never the worse pick. Bless's d4 and a bard's die stay in the total as they fell.
+- **Skill and tool both, for one check:** advantage in 2024 only (SRD 5.2, page 9); SRD 5.1 has no such rule.
+- **Blindsight and truesight on the map:** they show the dark as darkvision does, to their own range, and don't see
+  through walls (a creature behind total cover can't be seen or targeted all the same).
+- **A monster's hit of two damage types:** each type meets the player's resistances by itself, and "half on a save"
+  halves and rounds down each type by itself. The DM's screen shows the same number.

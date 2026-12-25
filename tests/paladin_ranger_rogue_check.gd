@@ -65,7 +65,7 @@ func _elusive() -> void:
 		return r
 	var r: Dictionary = at.call(c, [])
 	ok("Elusive: an invisible attacker has no advantage, and it's said why", r.mode == 0 and r.adv == [] and str(r.elusive).contains("it's invisible"), r)
-	ok("…a disadvantage beside it counts now", at.call(c, ["Dodging"]).mode == -1)
+	ok("…a disadvantage beside it counts now", at.call(c, ["Invisible"]).mode == -1)
 	ok("…anyone else: advantage", at.call(hero("Rogue", 17, [], "2024"), []).mode == 1)
 	Play.set_condition(c, "Stunned", true)
 	ok("…not while stunned", at.call(c, ["Stunned"]).mode == 1)

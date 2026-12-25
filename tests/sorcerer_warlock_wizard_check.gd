@@ -12,7 +12,7 @@ const SpellList := preload("res://core/spell_list.gd")
 const BuildPlan := preload("res://core/build_plan.gd")
 const LevelUp := preload("res://core/level_up.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 79
+const ALL_OF_THEM := 94
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -56,6 +56,8 @@ func _once() -> void:
 	var c := caster("Sorcerer", 6, "2024", ["Elemental Affinity"], [spell("Fireball", "2024", "Sorcerer"), spell("Ray of Frost", "2024", "Sorcerer")], red)
 	ok("2024's Elemental Affinity: CHA on a fire spell", int(_dmg(c).get("once", 0)) == 4 and str(_dmg(c).text).begins_with("8d6+4"), _dmg(c))
 	ok("…not on a cold one", not _dmg(c, 1).has("once"), _dmg(c, 1))
+	c.modifiers = [{"type": "resistance", "subType": "fire", "source": "Class", "from": "Elemental Affinity"}]
+	ok("…one from D&D Beyond says so in another place", ClassPlay.affinity(c) == "fire" and int(_dmg(c).get("once", 0)) == 4, _dmg(c))
 	for how in [["Dragon Ancestor: Red", "class"], ["Red - Fire Damage", "Dragon Ancestor"]]:
 		var d := caster("Sorcerer", 6, "2014", ["Elemental Affinity"], [spell("Fireball", "2014", "Sorcerer")])
 		d.features.append({"name": how[0], "kind": "option", "source": how[1]})
@@ -283,6 +285,51 @@ func _casts() -> void:
 					other = r
 		ok("Potent Cantrip (%s): a natural 1 goes to the DM too, for half" % how, one.get("miss_half", false) == true and int(one.get("dmg", 0)) >= 1, one)
 		ok("…and any roll says a miss is half", other.get("miss_half", false) == true, other)
+	# (With no table it's half too, on the toast.)
+	net.role = ""
+	net.fight = {}
+	var half_said := false
+	for i in 200:
+		seed(i)
+		await sh.rail_attack(atk(w, "Fire Bolt"))
+		if int(sh._last_d20.get("d", 0)) == 1:
+			await _frames(2)
+			half_said = _label_with("deals half of it (Potent Cantrip)") != null
+			break
+	ok("…a natural 1 away from a table too", half_said)
+	sh.queue_free()
+	await _frames()
+	# The type picked at the cast goes with the damage that comes later (the review, 2026-12-25).
+	c = caster("Sorcerer", 9, "2024", ["Elemental Affinity"], [spell("Dragon's Breath", "2024", "Sorcerer"), spell("Fire Shield", "2024", "Sorcerer"), spell("Sorcerous Burst", "2024", "Sorcerer"), spell("Acid Splash", "2024", "Sorcerer")], red)
+	sh = await _shown(net, c)
+	c.spells[0]["lastType"] = "fire"
+	c.spells[1]["lastType"] = "cold"
+	ok("Dragon's Breath cast with fire: its later damage has CHA, with acid it hasn't", int(sh._as_cast(0).computed.damage.get("once", 0)) == 4, sh._as_cast(0).computed.damage)
+	ok("…Fire Shield cast with cold: not", int(sh._as_cast(1).computed.damage.get("once", 0)) == 0, sh._as_cast(1).computed.damage)
+	ok("…and the sheet's own numbers stay as they are", not is_same(sh._as_cast(0), sh.s.spells[0]))
+	# Sorcerous Burst from the Attacks list asks its type, as its cast does.
+	for typ in ["Fire", "Cold"]:
+		var burst := {}
+		for i in 40:
+			seed(i)
+			net.turn = {}
+			net._out.clear()
+			sh.rail_attack(atk(c, "Sorcerous Burst"))
+			await _frames(4)
+			tap(_up(_label_with(typ)))
+			await _frames(8)
+			var sent_: Array = attacks_in(sent(net))
+			if sent_.size() and not sent_[0].get("nat1", false):
+				burst = sent_[0]
+				break
+		ok("Sorcerous Burst on the rail asks: %s" % typ, str(burst.get("type", "")).to_lower() == typ.to_lower() and (str(burst.get("rolls", "")).contains("+ 4") or str(burst.get("rolls", "")).contains("+4")) == (typ == "Fire"), burst)
+	sh.queue_free()
+	await _frames()
+	var ev := caster("Wizard", 6, "2024", ["Potent Cantrip"], [spell("Acid Splash", "2024", "Wizard", "int")])
+	sh = await _shown(net, ev)
+	ok("an evoker's Acid Splash on the map: half on a save, said", sh._area_title(sh.s.spells[0]).contains("half on a save"), sh._area_title(sh.s.spells[0]))
+	ev.features = []
+	ok("…another wizard's not", not sh._area_title(Rules.compute(ev).spells[0]).contains("half on a save"))
 	sh.queue_free()
 	await _frames()
 
@@ -314,6 +361,27 @@ func _blade() -> void:
 	await _frames(12)
 	var l: Array = attacks_in(sent(net))
 	ok("…yes: the slot spent, its force sent, and Prone said", int(c.spellSlots.pact.used) == 1 and l.size() == 1 and str(l[0].type) == "force" and int(l[0].dmg) >= 6 and str(l[0].get("then", "")).contains("Prone"), l)
+	# Someone else drops it while the question is up: nothing is spent.
+	sh._strike_ask({"strike": "Eldritch Smite", "name": "Longsword", "d": ClassPlay.eldritch_smite(c, atk(c, "Longsword")), "crit": false, "turn": "", "ms": 0, "seen": [], "tg": net.my_target().duplicate()})
+	await _frames(6)
+	yes = _label_with("Spend a pact slot")
+	var asked := yes != null
+	c.maps[0].tokens[1].hp = 0
+	tap(_up(yes))
+	await _frames(12)
+	ok("…it fell meanwhile: no slot spent, nothing sent", asked and int(c.spellSlots.pact.used) == 1 and attacks_in(sent(net)).is_empty(), c.spellSlots)
+	c.maps[0].tokens[1].hp = 7
+	# 2024's Lifedrinker: a Hit Die to heal, with its damage.
+	c.state["damage"] = 20
+	var had := int(Rules.compute(c).hitPoints.current)
+	sh._drink_heals()
+	await _frames(6)
+	yes = _label_with("Spend a d10")
+	ok("Lifedrinker asks for a Hit Die while they're hurt", yes != null, _labels(root).map(func(q): return q.text).slice(-8))
+	tap(_up(yes))
+	await _frames(12)
+	var now := int(Rules.compute(c).hitPoints.current)
+	ok("…it heals the die and CON, and is spent", now - had >= 2 and now - had <= 11 and int(Play.hit_dice(c)[0].left) == 11, [had, now, Play.hit_dice(c)])
 	sh.queue_free()
 	await _frames()
 
@@ -340,6 +408,24 @@ func _blessing() -> void:
 	ok("2024's: not from 70 ft away", temp.call(far) == 0, far.state)
 	far.state["tempHp"] = 15
 	ok("more temporary hit points than it gives: they stay", ClassPlay.blessing(far, true, false) == 0 and temp.call(far) == 15)
+	# A monster dropped by a reaction (Hellish Rebuke) names who did it; a friendly NPC is no enemy.
+	var dm := {"id": "dm", "maps": []}
+	table_of(net, dm)
+	net.role = "host"
+	var rec: Dictionary = net.host_rec()
+	rec["npcs"] = [{"id": "np1", "name": "Innkeeper", "mood": "friendly"}]
+	rec.tokens.append({"id": "n1", "name": "Innkeeper", "npc": "np1", "c": 9, "r": 9, "hp": 4, "hp_max": 4})
+	net.combat_log = []
+	net.hurt_token("g1", 20, "Hellish Rebuke (Eri)", "fire", "", false, "dev1")
+	net.hurt_token("n1", 20, "a bolt", "piercing")
+	var fell: Array = net.combat_log.filter(func(e): return e.get("k", "") == "down")
+	var hits: Array = net.combat_log.filter(func(e): return e.get("k", "") == "hit")
+	ok("Hellish Rebuke's line says whose it is, and the fall is that line's", str(hits[0].get("by_dev", "")) == "dev1" and str(fell[0].id) == str(hits[0].id) + ":down", [hits, fell])
+	ok("…a friendly NPC's fall is marked", fell.size() == 2 and fell[1].get("friend", false) == true and not fell[0].has("friend"), fell)
+	var kind := caster("Warlock", 6, "2024", ["Dark One's Blessing"], [])
+	table_of(net, kind)
+	net._log_merge({"id": "z:down", "k": "down", "who": "Innkeeper", "tid": "g3", "friend": true, "undone": false})
+	ok("…and gives a warlock nothing", temp.call(kind) == 0, kind.state)
 	net.lock_off = false
 	net.fight = {}
 	net.role = ""
