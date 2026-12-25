@@ -409,7 +409,7 @@ static func weapon_of(it: Dictionary) -> Dictionary:
 # (Arrow-Catching Shield, +2 against ranged attacks), spell: it's a spell attack (Spellguard Shield), no_crit: the armour that turns a critical hit
 # into a normal one (Adamantine), or ""}.
 const NO_MOVE := ["Grappled", "Incapacitated", "Paralyzed", "Petrified", "Restrained", "Stunned", "Unconscious"]
-static func against_you(ch: Dictionary, ranged: bool, conds: Array, who: String, spell := false) -> Dictionary:
+static func against_you(ch: Dictionary, ranged: bool, conds: Array, who: String, spell := false, by := "") -> Dictionary:  # by: the attacker's creature type
 	var out := {"dis": [], "ac": 0, "no_crit": ""}
 	if spell and not wearing(ch, "Spellguard Shield").is_empty():
 		out.dis.append("%s's Spellguard Shield" % who)
@@ -417,7 +417,7 @@ static func against_you(ch: Dictionary, ranged: bool, conds: Array, who: String,
 	var hurt: bool = st is Dictionary and U.truthy(st.get("displacedOff"))
 	if not wearing(ch, "Cloak of Displacement").is_empty() and not hurt and not conds.any(func(c): return str(c) in NO_MOVE):
 		out.dis.append("%s's Cloak of Displacement" % who)
-	for n in load("res://core/item_play.gd").against(ch):  # a Robe of Scintillating Colors dazzling (core/item_play.gd)
+	for n in load("res://core/item_play.gd").against(ch, by):  # a Robe of Scintillating Colors dazzling (core/item_play.gd)
 		out.dis.append("%s's %s" % [who, n])
 	if ranged and not wearing(ch, "Arrow-Catching Shield").is_empty():
 		out.ac = 2

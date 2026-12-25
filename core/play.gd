@@ -134,9 +134,18 @@ static func never_down(ch: Dictionary, hp := 1) -> void:
 # drop to 1 hit point instead. Each time you use this feature after the first, the DC increases by 5" (SRD 5.1);
 # 2024: "your Hit Points instead change to a number equal to twice your Barbarian level". The app rolls it. Then
 # Relentless Endurance, once a long rest.
+# Death Ward before them all: "The first time the target would drop to 0 hit points … the target instead drops to 1
+# hit point, and the spell ends" (both years), so nothing else sees a drop.
 static func zero_hp(ch: Dictionary) -> Dictionary:
 	var out := {"fired": "", "said": "", "up": false}
 	var st := _state(ch)
+	if ItemPlay.ward(ch) != "":
+		out.fired = "Death Ward"
+		ItemPlay.ward_off(ch)
+		never_down(ch)
+		out.said = "Death Ward: 1 HP instead of 0, and the spell is over"
+		out.up = true
+		return out
 	if st.get("downRage", false) == true and Effects.has_feature(ch, "Relentless Rage"):
 		var dc := 10 + 5 * int(U.num(st.get("relentless")))
 		st["relentless"] = int(U.num(st.get("relentless"))) + 1
@@ -1213,6 +1222,9 @@ static func long_rest(ch: Dictionary) -> Array:
 	undo_down(ch)  # a long rest: up, and on their feet
 	st["tempHp"] = 0
 	st.erase("shape")  # Wild Shape: back in your own shape
+	if st.has("otherPlane"):  # 2024's Contact Other Plane: Incapacitated "until you finish a Long Rest"
+		st.erase("otherPlane")
+		set_condition(ch, "Incapacitated", false)
 	load("res://core/srd_spells.gd").later_rest(ch)  # Fire Shield: over by now; Geas stays for its days
 	st.erase("summons")  # Spiritual Weapon: gone (its token too: core/table_net.gd _summon_tick)
 	st.erase("smiteFree")  # 2024's Paladin's Smite: its free Divine Smite back

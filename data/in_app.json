@@ -10,7 +10,8 @@
 		"Dimension Door": [
 			{
 				"do": "teleport",
-				"ft": 500
+				"ft": 500,
+				"to": "you can see, picture, or say how far off it is (one willing friend beside you can come)"
 			}
 		],
 		"Bless": [
@@ -476,6 +477,7 @@
 			{
 				"do": "buff",
 				"who": 1,
+				"ward": true,
 				"text": "The first time you'd drop to 0 hit points, you drop to 1 instead, and the spell ends (or it stops an instant death)."
 			}
 		],
@@ -490,15 +492,67 @@
 			{
 				"do": "buff",
 				"who": 1,
-				"text": "Aberrations, celestials, elementals, fey, fiends and undead have disadvantage attacking you, and can't charm, frighten or possess you.",
-				"kinds": [
+				"against": [
 					"aberration",
 					"celestial",
 					"elemental",
 					"fey",
 					"fiend",
 					"undead"
-				]
+				],
+				"text": "Aberrations, celestials, elementals, fey, fiends and undead have disadvantage attacking you, and can't charm, frighten or possess you."
+			}
+		],
+		"Dispel Evil and Good": [
+			{
+				"do": "buff",
+				"who": 0,
+				"against": [
+					"celestial",
+					"elemental",
+					"fey",
+					"fiend",
+					"undead"
+				],
+				"text": "Celestials, elementals, fey, fiends and undead have disadvantage attacking you. Ending it early (your action): Break Enchantment or Dismissal, on the spell's card."
+			}
+		],
+		"Mislead": [
+			{
+				"do": "buff",
+				"who": 0,
+				"cond": "Invisible",
+				"2014": {
+					"breaks": [
+						"attack",
+						"cast"
+					],
+					"text": "Invisible until you attack or cast a spell. Your double stays while you concentrate."
+				},
+				"2024": {
+					"breaks": [
+						"attack",
+						"cast",
+						"damage"
+					],
+					"text": "Invisible until you make an attack roll, deal damage or cast a spell. Your double stays while you concentrate."
+				}
+			}
+		],
+		"Aura of Life": [
+			{
+				"do": "buff",
+				"who": 99,
+				"reach": 30,
+				"mods": [
+					[
+						"resistance",
+						"necrotic",
+						null
+					]
+				],
+				"up_at_0": true,
+				"text": "Within 30 ft of the caster: resistance to necrotic damage, your hit point maximum can't be reduced, and a turn begun at 0 hit points gives you 1."
 			}
 		],
 		"Ensnaring Strike": [
@@ -594,6 +648,7 @@
 				],
 				"2014": {
 					"later": true,
+					"held": true,
 					"note": "Until the spell ends. It can use its action for a Strength or Dexterity check against your spell save DC to free itself."
 				},
 				"2024": {
@@ -609,7 +664,7 @@
 					"cond": [
 						"Frightened"
 					],
-					"note": "It saves (WIS) at the start of each of its turns: 4d10 psychic on a failure (Damage on the concentration line), the spell ends on a success."
+					"note": "It saves (WIS) at the end of each of its turns: 4d10 psychic on a failure (Damage on the concentration line), the spell ends on a success."
 				},
 				"2024": {
 					"cond": [],
@@ -625,7 +680,7 @@
 					"Frightened"
 				],
 				"2014": {
-					"note": "It saves (WIS) at the start of each of its turns: 4d10 psychic on a failure (Damage on the concentration line), the spell ends for it on a success."
+					"note": "It saves (WIS) at the end of each of its turns: 4d10 psychic on a failure (Damage on the concentration line), the spell ends for it on a success."
 				},
 				"2024": {
 					"pick": true,
@@ -641,6 +696,36 @@
 						"Poisoned"
 					],
 					"note": "Disadvantage on saves with one ability the caster picks. It saves (CON) at the end of each of its turns until it has 3 successes (it ends) or 3 failures (7 days)."
+				},
+				"2014": {
+					"choose": {
+						"Blinding Sickness": {
+							"cond": [
+								"Blinded"
+							],
+							"note": "Blinding Sickness: disadvantage on WIS checks and saves too. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
+						},
+						"Filth Fever": {
+							"fail": "Filth Fever",
+							"note": "Filth Fever: disadvantage on STR checks, STR saves and attacks that use STR. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
+						},
+						"Flesh Rot": {
+							"fail": "Flesh Rot",
+							"note": "Flesh Rot: vulnerable to all damage, and disadvantage on CHA checks. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
+						},
+						"Mindfire": {
+							"fail": "Mindfire",
+							"note": "Mindfire: disadvantage on INT checks and saves, and in combat it acts as under Confusion. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
+						},
+						"Seizure": {
+							"fail": "Seizure",
+							"note": "Seizure: disadvantage on DEX checks, DEX saves and attacks that use DEX. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
+						},
+						"Slimy Doom": {
+							"fail": "Slimy Doom",
+							"note": "Slimy Doom: disadvantage on CON checks and saves, and any damage stuns it until the end of its next turn. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
+						}
+					}
 				}
 			}
 		],
@@ -686,7 +771,10 @@
 				"cond": [
 					"Paralyzed"
 				],
-				"note": "Not on undead. It repeats the save at the end of each of its turns."
+				"2014": {
+					"note": "Not on undead. It repeats the save at the end of each of its turns."
+				},
+				"note": "It repeats the save at the end of each of its turns."
 			}
 		],
 		"Hideous Laughter": [
@@ -979,6 +1067,7 @@
 						"Charmed"
 					],
 					"up": 1,
+					"wake": true,
 					"note": "Friendly to the caster for an hour, or until the caster or an ally damages it. Advantage on the save if they're fighting it."
 				}
 			}
@@ -1044,7 +1133,12 @@
 				"do": "save_cond",
 				"one": true,
 				"fail": "it becomes the beast the caster names",
-				"note": "A beast of its own challenge rating or lower. The form ends when the spell does, or at 0 hit points."
+				"2014": {
+					"note": "A beast of its own challenge rating or lower, with the beast's hit points. The form ends when the spell does, or at 0 hit points."
+				},
+				"2024": {
+					"note": "A beast of its own challenge rating or lower. It keeps its own hit points and gains the beast's as temporary ones: the form ends when the spell does, or when those are gone."
+				}
 			}
 		],
 		"Resilient Sphere": [
@@ -1320,6 +1414,19 @@
 						4
 					],
 					"instant": true
+				}
+			}
+		],
+		"Telekinesis": [
+			{
+				"do": "save_cond",
+				"2024": {
+					"cond": [
+						"Restrained"
+					],
+					"one": true,
+					"turns": 1,
+					"note": "Huge or smaller. Moved up to 30 ft, and restrained until the end of the caster's next turn: Again on their concentration line keeps it."
 				}
 			}
 		]

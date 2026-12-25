@@ -92,7 +92,8 @@ static func grip(net, e: Dictionary) -> Dictionary:
 		if str(l.get("to_id", "")) == str(e.get("id", "-")) and Grapple.holding(l):
 			out = {"by_id": id_of_dev(net, str(l.get("dev", ""))), "gap": maxi(1, int(l.get("gap", 1))), "log": str(l.get("id", ""))}
 	var src = (e.src as Dictionary).get("Grappled") if e.get("src") is Dictionary else null
-	if str(out.get("by_id", "")) == "" and src is Dictionary:
+	var held = e.by_spell.get("Grappled") if e.get("by_spell") is Dictionary else null
+	if str(out.get("by_id", "")) == "" and src is Dictionary and not held is Dictionary:
 		out = {"by_id": str(src.get("id", "")), "gap": maxi(1, int(src.get("gap", 1))), "log": ""}
 	return out if str(out.get("by_id", "")) != "" else {}
 

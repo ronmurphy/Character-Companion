@@ -2428,12 +2428,8 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 			ex.adv_more.append("Pack Tactics: %s is next to %s" % [str(x.get("name", "an ally")), who])
 	# The target's worn items (core/item_rules.gd against_you): a Cloak of Displacement's
 	# disadvantage, an Arrow-Catching Shield's +2 AC against ranged attacks, Adamantine armour.
-	var worn: Dictionary = ItemRules.against_you(sh, ranged, tc, who, desc.contains("Spell Attack")) if not sh.is_empty() else {"dis": [], "ac": 0, "no_crit": ""}
+	var worn: Dictionary = ItemRules.against_you(sh, ranged, tc, who, desc.contains("Spell Attack"), str(st.get("type", ""))) if not sh.is_empty() else {"dis": [], "ac": 0, "no_crit": ""}
 	ex.dis_more.append_array(worn.dis)
-	# Protection from Evil and Good, both years: disadvantage for a creature of its kinds.
-	for x in load("res://core/item_play.gd").records(sh) if not sh.is_empty() else []:
-		if (load("res://core/item_play.gd").entry_of(sh, x).get("kinds", []) as Array).any(func(k): return load("res://core/save_edge.gd")._is(st, str(k))):
-			ex.dis_more.append("%s has %s" % [who, str(x.name)])
 	# Reckless Attack on (core/effects.gd): attacks against them have advantage until their next turn
 	# (both years; Duet's SRD check, 2026-12-17: the toggle's "against" was never read).
 	if not sh.is_empty() and load("res://core/effects.gd").is_on(sh, "Reckless Attack"):

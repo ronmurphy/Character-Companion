@@ -803,9 +803,29 @@ static func haste(ch: Dictionary) -> String:
 static func opp_dis(ch: Dictionary) -> String:
 	return _with(ch, "opp_dis")
 
-# Disadvantage on attacks against you (the DM's card, core/item_rules.gd against_you).
-static func against(ch: Dictionary) -> Array:
-	return records(ch).filter(func(r): return entry_of(ch, r).get("against", false)).map(func(r): return str(r.name))
+# Disadvantage on attacks against you (the DM's card, core/item_rules.gd against_you). type: the attacker's, for a
+# spell that says whose (Protection from Evil and Good, Dispel Evil and Good: "celestials, elementals, fey…").
+static func against(ch: Dictionary, type := "") -> Array:
+	return records(ch).filter(func(r):
+		var a = entry_of(ch, r).get("against", false)
+		return a.any(func(k): return type.to_lower().contains(k)) if a is Array else a == true).map(func(r): return str(r.name))
+
+# Death Ward on you ("" none), gone as it's used (core/play.gd zero_hp), and back with the DM's Undo of that hit.
+static func ward(ch: Dictionary) -> String:
+	return _with(ch, "ward")
+
+static func ward_off(ch: Dictionary) -> void:
+	var gone := records(ch).filter(func(r): return entry_of(ch, r).get("ward", false))
+	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
+	_st(ch)["wardOff"] = gone
+
+static func ward_back(ch: Dictionary) -> void:
+	undo_end(ch, U.ag(_st(ch), "wardOff"))
+	_st(ch).erase("wardOff")
+
+# Who a turn begun at 0 hit points brings back up (2024's Aura of Life): the records of it on you.
+static func lifts(ch: Dictionary) -> Array:
+	return records(ch).filter(func(r): return entry_of(ch, r).get("up_at_0", false))
 
 # More damage on weapon hits (Growth's 1d4): [{name, dice}].
 static func weapon_dice(ch: Dictionary) -> Array:

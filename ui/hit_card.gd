@@ -1496,7 +1496,7 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		if s.get("cond_on", false) == true and net != null and not net.in_fight():
 			big += " (no fight: not in a turn order)"
 	elif str(s.get("fail", "")) != "" and dmg <= 0 and not o.get("undo", false):
-		big = "It failed" if o.on else "It saved"  # Phantasmal Force: no damage yet, no condition of the rules
+		big = ("It hits" if o.on else "Miss") if s.kind == "roll" else "It failed" if o.on else "It saved"  # Phantasmal Force: no damage yet, no condition of the rules; 2014 Contagion, on its hit
 		col = t.accent if o.on else t.text2
 	elif s.get("cond") is Array and (s.cond as Array).size() and s.get("cond_on", false) == true:
 		big += " · " + _cond_words(s)  # both (Prismatic Spray's two rays)
@@ -1630,7 +1630,7 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 	if s.get("cond") is Array and (s.cond as Array).size() and dmg <= 0 and s.get("cond_on", false) == true:
 		big = _cond_words(s)  # Hold Person in a joined card: Paralyzed
 	elif str(s.get("fail", "")) != "" and dmg <= 0 and not undo:
-		big = "Failed" if o.on else "Saved"
+		big = ("Hit" if o.on else "Miss") if s.kind == "roll" else "Failed" if o.on else "Saved"
 	elif s.get("cond") is Array and (s.cond as Array).size() and s.get("cond_on", false) == true:
 		under = _cond_words(s)
 	if o.get("none", false):

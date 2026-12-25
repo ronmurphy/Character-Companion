@@ -6843,7 +6843,8 @@ func _buzz_turn() -> void:
 		var got: Array = load("res://core/class_play.gd").turn_start(ch, _turn_key()) if ch is Dictionary else []
 		if got.size():
 			say("turn_start", ". ".join(got) + ".", 6.0)
-		if (tt > 0 and load("res://core/play.gd").give_temp(ch, tt, tt_from)) or ended.size() or over.size() or got.size():
+		var up := _lifted()
+		if (tt > 0 and load("res://core/play.gd").give_temp(ch, tt, tt_from)) or ended.size() or over.size() or got.size() or up:
 			_saved()
 			if is_inside_tree():
 				_tell_sheets(0)
@@ -6857,6 +6858,23 @@ func _buzz_turn() -> void:
 	if str(after.get("cur", "")) == str(me.id):
 		_buzzed = _turn_key()
 		_buzz("next")
+
+# 2024's Aura of Life: "If an ally with 0 Hit Points starts its turn in the aura, that ally regains 1 Hit Point"
+# (SRD 5.2): not one its caster's token is more than 30 ft from.
+func _lifted() -> bool:
+	var Play = load("res://core/play.gd")
+	if int(load("res://core/engine.gd").compute(ch).hitPoints.current) > 0 or Play.heal_blocked(ch) != "":
+		return false
+	var toks := table_tokens().filter(func(x): return x is Dictionary and not x.has("of"))
+	var mine: Array = toks.filter(func(x): return x.get("me", false) or str(x.get("owner", "")) == my_id())
+	for r in load("res://core/item_play.gd").lifts(ch):
+		var by: Array = toks.filter(func(x): return str(r.get("from", "")) != "" and str(x.get("owner", "")) == str(r.from))
+		if mine.size() and by.size() and load("res://ui/target_pick.gd").gap(mine[0], by[0]) * grid_feet() > 30:
+			continue
+		Play.heal(ch, 1)
+		say("turn_start", "%s's %s: you're up with 1 hit point." % [str(r.get("by", "")) if str(r.get("by", "")) != "" else "A friend", str(r.name)], 6.0)
+		return true
+	return false
 
 # Rage's clock (core/effects.gd rage_turn_start, rage_turn_end; Duet's night list, 2026-12-20): told
 # as this player's turns start and end. The DM going to another room's fight (the party split) isn't

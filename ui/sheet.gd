@@ -474,6 +474,8 @@ func status_list() -> Array:
 		out.append({"key": "effect", "name": str(n), "col": FX_COL, "info": _lasting_info.bind(str(n))})
 	# Its damage comes later, no concentration line to hold its Damage (Fire Shield, Glyph of Warding).
 	for n in SrdSpells.later_on(ch):
+		if _all_dealt(n):
+			continue  # the guardian has done its 60 (an Undo on the DM's card brings it back)
 		out.append({"key": "effect", "name": "%s: its damage comes later" % n, "col": dmg_col(), "info": _later_info.bind(str(n))})
 	# A summoned weapon (Spiritual Weapon): Move and attack, each turn (_summon_info).
 	for x in SrdSpells.summons_on(ch):
@@ -3988,6 +3990,10 @@ func conc_line_ui(size := 13.0, after := Callable()) -> Control:
 		row.add_child(chip.call("Damage", func():
 			await roll_later(_spell_at(str(cl.spell)))  # by its name on the tap: the list may have changed
 			then.call(), false))
+	if str(cl.spell) == "Telekinesis" and si >= 0:
+		row.add_child(chip.call("Again", func():
+			await _grip_again()
+			then.call(), false))
 	var due := Play.conc_due(ch)
 	if due.size():  # the question was closed unanswered
 		var ask_chip: Control = chip.call("Save DC %d" % Play.concentration_dc(ch, int(due[0])), func():
@@ -7087,7 +7093,23 @@ func _later_info(n: String) -> void:
 		_changed()])
 	btns.append(["Not now", t.text, func(): pass])
 	_info_sheet(n, dmg_col(), "Its damage%s comes %s. When it's needed, roll it here and report it to the DM.%s It stays here until %syou say it's over, or a long rest." % [" (%s)" % dice if dice != "" else "",
-		str(sec.get("say", "when it's triggered")), (" %s." % _cap(str(sec.then))) if sec.has("then") else "", "it's rolled, " if sec.get("once", false) else ""], btns)
+		str(sec.get("say", "when it's triggered")), (" %s." % _cap(str(sec.then))) if sec.has("then") else "", "it's rolled, " if sec.get("once", false) else ""]
+		+ (" It has dealt %d of the %d it can." % [_dealt(n), int(SrdSpells.GONE_AT[n])] if SrdSpells.GONE_AT.has(n) else ""), btns)
+
+# What a spell on the status row has dealt since it was cast, by the hits the DM's device settled (Guardian of
+# Faith: SrdSpells.GONE_AT), and whether that's all it can.
+func _dealt(n: String) -> int:
+	var net = _table()
+	var since := U.num(U.dg(U.dg(U.dg(ch, "state"), "later"), n).get("at", 0))
+	var sum := 0
+	for e in net.combat_log if net != null and net.role != "" else []:
+		if e is Dictionary and str(e.get("k", "")) == "hit" and str(e.get("by_dev", "")) == str(net.my_id()) and str(e.get("from", "")).begins_with(n + " (") \
+				and not e.get("undone", false) and U.num(e.get("at", 0)) >= since:
+			sum += int(U.num(e.get("taken", 0)))
+	return sum
+
+func _all_dealt(n: String) -> bool:
+	return SrdSpells.GONE_AT.has(n) and _dealt(n) >= int(SrdSpells.GONE_AT[n])
 
 func _lasting_info(n: String) -> void:
 	var rd := SrdSpells.rider_of(ch, n)
@@ -7355,6 +7377,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		if used_up.size() or held != "" or rlater:
 			_changed()  # saved, then the sheet drawn again: before the message, which it would take away
 		_toast(sp.name + " · ritual", " ".join(rl), "")
+		if SrdSpells.DCS.has(str(sp.name)):
+			await _own_save(sp)
 		return
 	if not quick and _cast_kind(sp) == "cast" and _ready_wrong(str(sp.name), true, sp.get("item") is Dictionary):
 		return
@@ -7834,8 +7858,11 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			ch.spells[i]["castAt"] = maxi(got, int(sp.level))  # its dice when the damage comes (roll_later)
 		if when == "later" and not sp.get("concentration"):
 			SrdSpells.start_later(ch, str(sp.name))  # on the status row: no concentration line to hold it
-		later_dice = ("%s %s" % [_dice_at(sp, maxi(got, int(sp.level))), str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]).strip_edges()
-		lines.append([later_words(sp, later_dice, when), dmg_col() if when == "later" else t.text2])
+		if SrdSpells.DCS.has(str(sp.name)):  # Contact Other Plane: your own save, asked at once (_own_save)
+			lines.append(["Your %s save, DC %d, now." % [str(sp.save).to_upper(), int(sp.computed.dc)], t.text2])
+		else:
+			later_dice = ("%s %s" % [_dice_at(sp, maxi(got, int(sp.level))), str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]).strip_edges()
+			lines.append([later_words(sp, later_dice, when), dmg_col() if when == "later" else t.text2])
 		if SrdSpells.GROWS.has(str(sp.name)):
 			lines.append(["1d6 more at the end of each of your turns, counted in a fight. It goes off when you roll it, or when your concentration ends.", t.text2])
 	elif sp.computed.damage != null and spell_nat1 and not miss_half:
@@ -8010,7 +8037,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	if jump_ft > 0:
 		var netj = _table()
 		jump_go = netj != null and netj.role != "" and str(netj.shared_file) != "" and not load("res://ui/table_map.gd").my_token(netj).is_empty()
-		lines.append(["Teleport: move your token to a lit square on the map, up to %d ft away" % jump_ft if jump_go else "You teleport up to %d ft, to a space you can see" % jump_ft, t.accent])
+		lines.append(["Teleport: move your token to a lit square on the map, up to %d ft away" % jump_ft if jump_go else "You teleport up to %d ft, to a space %s" % [jump_ft, InApp.teleport_to(str(sp.name))], t.accent])
 	i = _spell_again(i, sp)
 	var raw: Dictionary = ch.spells[i] if i >= 0 else sp
 	var isp = raw.get("item")
@@ -8146,6 +8173,14 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			_send_area(sp, place, 0, str(U.orv(U.dg(sp.computed, "damage").get("type"), "")).to_lower(), sc_x.merged({"save_only": true}), when == "later", later_dice)
 		for tk in (_save_cond_to(place) if not place.has("origin") else []) + sc_more:
 			_send_attack(str(sp.name), null, false, 0, "", true, sc_x.merged({"aim": tk}))  # a row each on the DM's card
+	# 2014 Contagion: an attack with no damage, and on a hit "a disease of your choice", on the DM's card (the read of
+	# 2026-12-25: the to-hit was rolled and nothing went).
+	if sc.get("choose") is Dictionary and hit_total != null and not spell_nat1 and _to_dm():
+		var ill := await _ask_type(str(sp.name), sc.choose.keys(), "", {}, "which disease?", "On a hit it has this one.")
+		if ill != "":
+			_send_attack(str(sp.name), int(hit_total), spell_crit, 0, "", false, _sc_how(sp.merged({"save": null}, true), sc.choose[ill], sc.choose[ill].get("cond", [])).merged({"rolls": spell_rolls}))
+	if str(sp.name) == "Telekinesis" and sc.is_empty():
+		await _grip_contest(sp)
 	if sec.get("now", false) and burst_table:  # Ice Knife's burst: who's within 5 ft of it, asked now
 		await roll_later(_spell_again(i, sp))
 	if str(sp.name) in ["Counterspell", "Dispel Magic"]:
@@ -8155,6 +8190,64 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		i = _spell_again(i, sp)
 		if i >= 0:
 			_summon_start(i, maxi(got, int(sp.level)))
+	if SrdSpells.DCS.has(str(sp.name)):
+		await _own_save(sp)
+
+# 2014's Telekinesis: "an ability check with your spellcasting ability contested by the creature's Strength check".
+# Yours rolled here; the DM rolls the creature's, so what a win does is in words.
+func _grip_contest(sp: Dictionary) -> void:
+	var ab := str(sp.computed.get("ability", ""))
+	if not s.checks.has(ab):
+		return
+	var r: Array = await _d20("check", ab, int(s.checks[ab].total), "%s: %s check" % [sp.name, ab.to_upper()], "", {"contest": true, "logs": true})
+	if r.is_empty():
+		return
+	await _dice_wait()
+	_check_said("%s: %s check, against its Strength check" % [sp.name, ab.to_upper()], r)
+	_toast(str(sp.name), r[3] + [[r[0], t.text], ["Its Strength check under %d: you move it up to 30 ft and it's restrained until the end of your next turn. Tell the DM." % int(r[1]), t.accent]], [[str(r[1]), t.accent]], 6.0)
+
+# Telekinesis again on a later turn, your action (both years), on the same creature or another: from the
+# concentration line, no new slot.
+func _grip_again() -> void:
+	var i := _spell_at("Telekinesis")
+	if i < 0 or _blocked("action"):
+		return
+	var sp: Dictionary = s.spells[i]
+	var at := await _aim_first(str(sp.name), TargetPick.spell_reach(sp))
+	if at == "-":
+		return
+	_again_spent(sp, "action")
+	var sc := InApp.save_cond_of(str(sp.name), _rules())
+	if sc.is_empty():
+		await _grip_contest(sp)
+		return
+	_toast(str(sp.name) + at, "On a failed STR save, DC %d: you move it up to 30 ft and it's restrained until the end of your next turn." % int(U.orv(sp.computed.get("dc"), 0)), "")
+	_send_attack(str(sp.name), null, false, 0, "", true, _sc_how(sp, sc, sc.cond))
+
+# Contact Other Plane, both years: the caster's own save, DC 15 whatever theirs is. Failed: 6d6 psychic, and until
+# a long rest 2024's Incapacitated (off with that rest: core/play.gd) or 2014's insanity, which is no condition of
+# the rules and stays in words (the read of 2026-12-25: no save was asked, and the damage "a rare case").
+func _own_save(sp: Dictionary) -> void:
+	var dc := int(sp.computed.dc)
+	var ab := str(sp.save)
+	var r: Array = await _d20("save", ab, int(s.saves[ab].total), "%s: %s save, DC %d" % [sp.name, ab.to_upper(), dc], "", {"dc": dc, "logs": true})
+	if r.is_empty():
+		return
+	await _dice_wait()
+	_check_said("%s: %s save" % [sp.name, ab.to_upper()], r)
+	var made: bool = int(r[1]) >= dc
+	var col: Color = t.success if made else t.danger
+	_toast(str(sp.name), r[3] + [[r[0], t.text], ["DC %d: %s" % [dc, "made. Up to five questions." if made else "failed."], col]], [[str(r[1]), col]])
+	if made:
+		return
+	var y24 := _rules() == "2024"
+	var d: Array = await _roll_text_real(str(sp.computed.damage.dice), "%s damage" % sp.name, true)
+	if y24:
+		Play.set_condition(ch, "Incapacitated", true)
+		Play._state(ch)["otherPlane"] = true
+	_hp_pad_done({"mode": "damage", "n": int(d[1]), "type": "Psychic", "text": str(d[0])})
+	_info_sheet(str(sp.name), t.danger, "Until you finish a long rest, or a Greater Restoration ends it: " + ("you're Incapacitated." if y24
+		else "you're insane. You can't take actions, understand what others say or read, and you speak only in gibberish."), [["OK", t.text, func(): pass]])
 
 # 2024's True Strike: "you make one attack with the weapon used in the spell's casting", with your spellcasting ability, its
 # own damage or radiant, and more radiant from level 5. The weapon's own attack (rail_attack), so all that goes with a hit
@@ -8517,15 +8610,18 @@ func _summon_info(n: String) -> void:
 	var i := _spell_at(n)
 	var move: int = SrdSpells.summon_move(s.spells[i]) if i >= 0 else int(SrdSpells.SUMMONS.get(SrdSpells.called(n), 20))
 	var conc: bool = i >= 0 and bool(s.spells[i].get("concentration"))
-	_info_sheet(n, hit_col(), "On your turn (a bonus action), pick who it goes for: it moves up to %d ft toward them and attacks if it gets within 5 ft. Its hit goes to the DM. It stays until you say it's over%s." % [move, " or your concentration ends" if conc else ", or a long rest"],
-		[["Move and attack", hit_col(), summon_turn.bind(n)], ["It's over", t.danger, func():
+	var hand: bool = SrdSpells.called(n) == "Arcane Hand" and i >= 0
+	_info_sheet(n, hit_col(), "On your turn (a bonus action), pick who it goes for: it moves up to %d ft toward them and attacks if it gets within 5 ft. Its hit goes to the DM. It stays until you say it's over%s.%s" % [move, " or your concentration ends" if conc else ", or a long rest",
+		" It has AC 20 and %d hit points; at 0 it's over. Interposing: half cover for you." % int(s.hitPoints.max) if hand else ""],
+		[["Move and attack", hit_col(), _hand_ask.bind(n) if hand else summon_turn.bind(n)], ["It's over", t.danger, func():
 			SrdSpells.end_summon(ch, n)
 			_changed()], ["Not now", t.text, func(): pass]])
 
 # Its turn: who it goes for (ui/target_pick.gd ask_from: the distances from it), it walks there by
 # the monsters' pathfinding (core/table_net.gd summon_path), and attacks when it got within 5 ft.
 # Off a table, or its token not on the map: the roll only, to tell the DM.
-func summon_turn(n: String) -> void:
+# form: the Arcane Hand's other ways (_hand_form), "" its fist and every weapon's attack.
+func summon_turn(n: String, form := "") -> void:
 	var i := _spell_at(n)
 	var rec := {}
 	for x in SrdSpells.summons_on(ch):
@@ -8561,6 +8657,9 @@ func summon_turn(n: String) -> void:
 		if not w.reached:
 			_toast(n + " → " + to_name, [["It moves %d ft toward %s but can't get within 5 ft this turn. Nothing rolled." % [steps * int(net.grid_feet()), to_name], t.text2]], "")
 			return
+	if form != "":
+		await _hand_form(form, sp, maxi(int(rec.castAt), int(sp.level)), r)
+		return
 	var h: Array = await _hit_roll(int(U.orv(sp.computed.toHit, 0)), "%s to hit" % n)
 	if h.is_empty():
 		return
@@ -8581,6 +8680,46 @@ func summon_turn(n: String) -> void:
 		_hand.then(net.send_attack.bind({"who": str(U.dg(ch, "identity").get("name", "")), "attack": n, "to": to_name, "to_id": str(r.id),
 			"dmg": int(dm[1]), "type": typ, "crit": h[2] == 20, "save": false, "roll": int(h[1]), "from_id": str(rec.id)}))
 
+func _hand_ask(n: String) -> void:
+	var way := await _ask_type(n, ["Fist", "Push", "Grapple", "Crush"], "Fist", {"Crush": "Crush the one it's grappling"}, "what does it do?", "Then who it goes for.")
+	if way != "":
+		await summon_turn(n, "" if way == "Fist" else way)
+
+# The Arcane Hand's Forceful Hand (Push), Grasping Hand (Grapple) and its crush, once it's beside them (r: who,
+# as summon_turn asked). 2024: a save on the DM's card. 2014: a contest with the hand's Strength of 26, rolled here
+# with advantage against a Medium or smaller creature; the DM rolls the creature's.
+func _hand_form(form: String, sp: Dictionary, lv: int, r: Dictionary) -> void:
+	var n := str(sp.name)
+	var y24 := _rules() == "2024"
+	var mod := int(U.dg(s.abilities, str(sp.computed.get("ability", ""))).get("mod", 0))
+	var aim := {"id": str(r.get("id", "")), "name": str(r.get("name", ""))}
+	var head := "%s: %s%s" % [n, form.to_lower(), (" → " + str(aim.name)) if aim.name != "" else ""]
+	var told: bool = not r.has("skip")
+	if form == "Crush":
+		var d: Array = await _roll_text_real("%dd6%s" % [(4 if y24 else 2) + 2 * (lv - 5), U.signed(mod) if mod != 0 else ""], "%s: crush" % n, true)
+		_toast(head, [["Damage: %s bludgeoning, to one it's grappling" % d[0], dmg_col()]] + ([] if told else [["Report it to the DM", t.accent]]), [[str(d[1]), dmg_col()]])
+		if told:
+			_send_attack(n, null, false, int(d[1]), "bludgeoning", false, {"aim": aim, "rolls": [CombatLog.roll("damage", "%s bludgeoning" % d[0])]})
+		return
+	var does := "pushed up to %d ft" % maxi(5, 5 + 5 * mod) if form == "Push" else "grappled"
+	if y24:
+		var ab := "str" if form == "Push" else "dex"
+		_toast(head, "On a failed %s save, DC %d: %s." % [ab.to_upper(), int(U.orv(sp.computed.get("dc"), 0)), does], "")
+		if told:
+			_send_attack(n, null, false, 0, "", true, _sc_how(sp.merged({"save": ab}, true), {"fail": does, "note": "Huge or smaller. The hand goes with it."} if form == "Push"
+				else {"note": "Huge or smaller. Escaping: your spell save DC."}, [] if form == "Push" else ["Grappled"]).merged({"aim": aim}))
+		return
+	var tk: Dictionary = _table().table_token(str(aim.id)) if told and _table() != null else {}
+	var small: bool = not tk.is_empty() and load("res://core/grapple.gd").size_rank(load("res://core/monsters.gd").token_size(tk)) in [0, 1, 2]
+	var c: Array = await _roll_text_real("1d20+8", "%s: the hand's Strength check" % n)
+	var lines := [["Strength check: " + str(c[0]), t.text]]
+	if small:
+		var c2: Array = await _roll_text_real("1d20+8", "%s: again, for its advantage" % n)
+		lines.append(["Advantage, it's Medium or smaller: " + str(c2[0]), t.text2])
+		c = c2 if int(c2[1]) > int(c[1]) else c
+	_check_said("%s, the hand's Strength" % head, [str(c[0]), int(c[1]), 0, []])
+	_toast(head, lines + [["Its check under %d: %s. Tell the DM.%s" % [int(c[1]), does, "" if small or told else " (Advantage for you if it's Medium or smaller.)"], t.accent]], [[str(c[1]), t.accent]], 6.0)
+
 # A spell's damage that comes after the cast (SrdSpells.damage_when: Spirit Guardians as a creature
 # starts its turn there, Moonbeam, a Web set alight), rolled when it happens, with the dice of the
 # level it was cast at. At a table, who takes it is asked (off your turn too), and it goes to the DM
@@ -8590,6 +8729,9 @@ func roll_later(i: int, first := false) -> void:
 	if i < 0 or i >= s.spells.size() or s.spells[i].computed.damage == null:
 		return
 	var sp := _as_cast(i)
+	if _all_dealt(str(sp.name)):
+		_toast(str(sp.name), "It's gone: it has dealt the %d damage it can." % int(SrdSpells.GONE_AT[str(sp.name)]), "")
+		return
 	var lv := maxi(int(ch.spells[i].get("castAt", 0)), int(sp.level))
 	# Its damage again on a later turn (damageWhen "again": Call Lightning, Heat Metal; Duet's SRD gaps,
 	# 2026-12-20, #5): what that takes of your turn (SrdSpells.again_cost), asked of the turn lock first and
@@ -8599,6 +8741,10 @@ func roll_later(i: int, first := false) -> void:
 		return
 	if cost != "" and sp.get("attack") != null:
 		await _again_attack(i, sp, lv, cost)
+		return
+	if str(SrdSpells.BITES.get(SrdSpells.called(str(sp.name)), "")) == _rules():
+		var my := str(sp.computed.get("ability", ""))
+		await _again_attack(i, sp.merged({"computed": sp.computed.merged({"toHit": int(s.profBonus) + (int(s.abilities[my].mod) if s.abilities.has(my) else 0)}, true)}, true), lv, "")
 		return
 	# Delayed Blast Fireball: 1d6 more for each of your turns that ended while it waited, and it's over once
 	# it goes off (core/srd_spells.gd GROWS; Duet, 2026-12-23). Counted in a fight; elsewhere it asks.
@@ -8674,11 +8820,17 @@ func roll_later(i: int, first := false) -> void:
 	var names: Array = to.map(func(x): return str(x.get("name", "")))
 	var saves: bool = str(sec.save) != "" if sec.has("save") else _spell_saves(sp)
 	var sent := to.filter(func(x): return str(x.get("kind", "")) == "token")
+	# 2014's Black Tentacles: one "already restrained by the tentacles takes 3d6 bludgeoning damage", no save.
+	var sc := InApp.save_cond_of(str(sp.name), _rules())
+	var held := []
+	if sc.get("held", false) == true and net != null and net.in_fight():
+		var Fight = load("res://core/fight.gd")
+		held = sent.filter(func(x): return Fight.holds_of(Fight.entry(net.fight, str(x.id)), str(sc.cond[0])).any(func(h): return str(U.dg(h, "by").get("spell", "")) == str(sp.name))).map(func(x): return str(x.id))
 	# Nobody the app can send it to (no table, someone not on the map): the player tells the DM.
 	var tell: bool = (sent.size() < to.size() or to.is_empty()) and not (net != null and net.role != "" and net.is_dm())
 	var tl := [["Damage: %s %s" % [rr[0], typ], dmg_col()]]
 	if sent.size():
-		tl.append(["Sent to the DM%s" % (": each rolls its save" if saves else ""), t.text2])
+		tl.append(["Sent to the DM%s" % ("" if not saves or held.size() == sent.size() else (": each rolls its save" + (", but one it holds already" if held.size() else ""))), t.text2])
 	if tell:
 		tl.append(["Report it to the DM", t.accent])
 	if str(sec.get("then", "")) != "":
@@ -8689,14 +8841,15 @@ func roll_later(i: int, first := false) -> void:
 		net.log_put({"k": "later", "who": who, "name": str(sp.name), "rolled": int(rr[1]), "type": typ, "at": Time.get_unix_time_from_system()})
 	if int(rr[1]) > 0 and ItemPlay.broken_by(ch, "damage").size():
 		_status_saved.call_deferred()  # 2024: its damage now ends Invisibility too
+	var by_save := saves
 	for x in sent:
+		saves = by_save and not str(x.get("id", "")) in held
 		# Each to the DM with the save to roll, as an area spell's monsters (_send_area).
 		var a := {"who": who, "attack": str(sp.name), "to": str(x.get("name", "")), "to_id": str(x.get("id", "")), "dmg": int(rr[1]), "type": typ, "crit": false, "save": saves,
 			"magic": true, "ed": _rules(), "lv": lv,  # (not from ch.spells: a scroll's spell is off it by now) as _send_area's: Magic Resistance, a shapechanger in Moonbeam (core/save_edge.gd)
 			"nofx": true}  # Spirit Guardians' or Moonbeam's burn: nothing flies from the caster
 		if saves:
 			a.merge({"save_ab": str(sec.get("save", U.orv(sp.get("save"), ""))), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": bool(sec.get("half", SrdSpells.half(sp)))})
-		var sc := InApp.save_cond_of(str(sp.name), _rules())
 		if saves and (sc.get("again", false) == true or sc.get("later", false) == true):
 			a.merge(_sc_how(sp, sc, sc.get("cond", [])))  # the same save again (Sunbeam, Black Tentacles)
 		if str(sec.get("then", "")) != "":
@@ -8727,17 +8880,20 @@ func _again_spent(sp: Dictionary, cost: String) -> void:
 # Vampiric Touch's or Flame Blade's attack again on a later turn (roll_later): who it's at, its own
 # to-hit roll and then the turn's action, as a cantrip's from the rail (a natural 1 misses and sends
 # nothing; a natural 20 doubles its dice). A pad closed spends nothing.
+# cost "": the hound's bite (SrdSpells.BITES), nothing of your turn, and not your own attack: no Hex with it.
 func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
-	var reach := TargetPick.spell_reach(sp)
+	var bite := cost == ""
+	var reach := TargetPick.spell_reach(sp) if not bite else 105  # within 5 ft of the hound, which stays within 100 ft of you
 	if reach <= 0:
 		reach = _melee_reach()  # a touch or a blade in your hand (range Self)
 	var at := await _aim_first(str(sp.name), reach)
 	if at == "-":
 		return
-	var h: Array = await _hit_roll(int(U.orv(sp.computed.toHit, 0)), "%s to hit" % sp.name, _spell_aim(sp))
+	var h: Array = await _hit_roll(int(U.orv(sp.computed.toHit, 0)), "%s to hit" % sp.name, _spell_aim(sp) if not bite else {})
 	if h.is_empty():
 		return
-	_again_spent(sp, cost)
+	if not bite:
+		_again_spent(sp, cost)
 	var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
 	var head := str(sp.name) + at
 	if int(h[2]) == 1:
@@ -8746,13 +8902,15 @@ func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
 		_nat1_said(str(sp.name), h)
 		return
 	var crit := int(h[2]) == 20
-	var auto: bool = not crit and _target_fx(_spell_aim(sp)).get("crit", false) == true  # within 5 ft of a paralyzed one
+	var auto: bool = not crit and not bite and _target_fx(_spell_aim(sp)).get("crit", false) == true  # within 5 ft of a paralyzed one
 	var dx := _dice_at(sp, lv, _once_left(i))
 	_once_used_up(i, sp)
 	var r: Array = await _roll_text_real(crit_dice(dx) if crit or auto else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if crit or auto else ""], true)
-	var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto)  # Hex
-	await _gift({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto, true, rr)
-	_drain(sp, int(r[1]), rr)
+	var rr := {"lines": [], "add": 0, "parts": []}
+	if not bite:
+		rr = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto)  # Hex
+		await _gift({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto, true, rr)
+		_drain(sp, int(r[1]), rr)
 	var dmg := int(r[1]) + int(rr.add)
 	_toast(head, h[3] + [[h[0], hit_col()], ["Damage: %s %s%s" % [r[0], typ, "  critical!" if crit else ""], dmg_col()]] + rr.lines,
 		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dmg), dmg_col()]])

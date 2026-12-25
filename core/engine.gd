@@ -641,6 +641,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 	for r in Effects.resists(ch):  # Rage and the like, while on (core/effects.gd)
 		if not (r in defenses.resistances):
 			defenses.resistances.append(r)
+	var fire_shield: String = SrdSpells.shield_resist(ch)  # while it's on
+	if fire_shield != "" and not (fire_shield in defenses.resistances):
+		defenses.resistances.append(fire_shield)
 	for m in x.find("advantage"):
 		if U.truthy(m.get("restriction")):
 			defenses.advantages.append("Advantage on " + U.title(m.subType) + " " + str(m.restriction) + ((" (%s)" % x.src(m)) if m.get("item") else ""))
@@ -732,7 +735,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var out: Dictionary = s.duplicate()
 		if str(s.get("srd", "")) != "mine" and SrdSpells.SAVES.has(str(s.get("name", ""))):
 			out["save"] = SrdSpells.SAVES[str(s.name)]  # not another of its saves (Earthquake's CON)
-		out["computed"] = {"ability": ab, "dc": _spell_dc(x, ab), "toHit": _spell_atk(x, ab) if U.truthy(s.get("attack")) else null,
+		if str(s.get("name", "")) in SrdSpells.NO_ATTACK:
+			out["attack"] = null
+		out["computed"] = {"ability": ab, "dc": _spell_dc(x, ab), "toHit": _spell_atk(x, ab) if U.truthy(out.get("attack")) else null,
 			"damage": dmg, "range": rng, "rangeText": range_text(rng), "rangeOnly": range_text(rng, false), "areaText": area_text(rng)}
 		if innate and Effects.sorcerer_spell(ch, s):
 			out.computed.dc += 1
@@ -743,6 +748,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 				out.computed.dc = int(isp.dc)
 			if isp.get("atk") != null and out.computed.toHit != null:
 				out.computed.toHit = int(isp.atk)
+		if SrdSpells.DCS.has(str(s.get("name", ""))):
+			out.computed.dc = int(SrdSpells.DCS[str(s.name)])
 		spells.append(out)
 
 	# Attacks: equipped weapons, unarmed strike, attack cantrips

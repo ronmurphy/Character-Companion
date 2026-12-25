@@ -571,6 +571,9 @@ static func unfire(ch: Dictionary, n: String) -> void:
 		for x in n.split(" and "):
 			unfire(ch, x)
 		return
+	if n == "Death Ward":
+		load("res://core/item_play.gd").ward_back(ch)
+		return
 	if n == "Relentless Rage":
 		_state(ch)["relentless"] = maxi(0, int(U.num(_state(ch).get("relentless"))) - 1)
 		return
