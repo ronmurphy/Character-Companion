@@ -89,3 +89,9 @@ Look here before reporting or changing one of these. A choice stands until the o
   through walls (a creature behind total cover can't be seen or targeted all the same).
 - **A monster's hit of two damage types:** each type meets the player's resistances by itself, and "half on a save"
   halves and rounds down each type by itself. The DM's screen shows the same number.
+- **2014's "from nonmagical weapons":** the app goes by the item: a magic item, a pact weapon, a weapon with your own Magic Weapon
+  on it and a level 6 monk's fists are magic; "silvered" or "adamantine" in a weapon's name makes it so. What it can't know (a
+  friend's Magic Weapon, +1 arrows) is a button on the DM's card. A club or staff of a druid with Shillelagh, and the weapons of a paladin with
+  Sacred Weapon, count in full until the DM says otherwise.
+- **The same condition from two effects:** each has its own duration, and the longest is shown. The DM's or the player's own tap takes it
+  off altogether, whatever holds it.

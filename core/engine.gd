@@ -862,6 +862,18 @@ static func compute(ch: Dictionary) -> Dictionary:
 			atk["pact"] = true  # a warlock's (Lifedrinker: ui/sheet.gd _rider_roll)
 			atk.notes += (", " if str(atk.notes) != "" else "") + "Pact weapon"
 		atk["ab"] = ab  # the ability it attacks with (Reckless Attack: Strength; ui/sheet.gd _hit_roll)
+		# What it's made of, for 2014's "from nonmagical weapons" (core/play.gd weapon_stuff). "": the app can't
+		# tell (a club that Shillelagh may be on, a paladin's Sacred Weapon): the DM's call.
+		var made := str(it.name).to_lower()
+		if U.truthy(it.get("magic")) or magic != 0 or pact:
+			atk["stuff"] = "magic"
+		elif made.contains("silver"):
+			atk["stuff"] = "silvered"
+		elif made.contains("adamantine"):
+			atk["stuff"] = "adamantine"
+		else:
+			var may: bool = U.ag(ch, "features").any(func(f): return str(f.get("name", "")).ends_with("Sacred Weapon")) or (str(U.orv(w.get("baseType"), it.name)).to_lower() in ["club", "quarterstaff"] and spells.any(func(sp): return str(sp.get("name", "")) == "Shillelagh"))
+			atk["stuff"] = "" if may else "plain"
 		if monk_die > 0 and monk_weapon(w, Edition.is_2024(ch), ch):
 			atk["monk"] = true  # an attack with it opens 2014's bonus strike (core/table_net.gd swung)
 		if gwf:
@@ -915,7 +927,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var ub := x.am("str") + int(x.mval(m)) + Effects.melee_bonus(ch)
 		u_dmg = "%s%s %s" % [str(m.get("dice", "1d8")), U.signed(ub) if ub != 0 else "", U.title(m.subType)]
 		break
-	attacks.append({"name": "Unarmed Strike", "kind": "unarmed", "toHit": int(total(u_parts)), "parts": u_parts, "proficient": true,
+	# Ki-Empowered Strikes (6): "your unarmed strikes count as magical"; Demon Armor's claws are magic weapons.
+	var u_magic: bool = U.ag(ch, "features").any(func(f): return str(f.get("name", "")).ends_with("Empowered Strikes")) or not x.find("unarmed").is_empty()
+	attacks.append({"name": "Unarmed Strike", "kind": "unarmed", "stuff": "magic" if u_magic else "plain", "toHit": int(total(u_parts)), "parts": u_parts, "proficient": true,
 		"damage": u_dmg, "notes": "Martial Arts d%d" % arts if arts > 0 else ("Martial Arts is off: %s equipped" % arts_no.name if not arts_no.is_empty() else ""), "ab": u_ab})
 	for s in spells:
 		if U.num(s.get("level")) == 0 and U.truthy(s.get("attack")) and s.computed.damage != null:
@@ -989,7 +1003,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 				var desc := str(a.get("desc", ""))
 				var rg := RegEx.create_from_string("range (\\d+)/(\\d+) ft").search(desc)
 				var note := ("Range (%s/%s)" % [rg.get_string(1), rg.get_string(2)]) if rg != null else ("Reach" if "reach 10" in desc or "reach 15" in desc else "")
-				attacks.append({"name": str(a.name), "kind": "weapon", "toHit": int(U.num(a.hit)), "parts": [{"label": bname, "value": int(U.num(a.hit))}],
+				attacks.append({"name": str(a.name), "kind": "weapon", "stuff": "plain", "toHit": int(U.num(a.hit)), "parts": [{"label": bname, "value": int(U.num(a.hit))}],
 					"proficient": true, "damage": "%s %s" % [str(a.dmg[0].get("dice", "")), str(a.dmg[0].get("type", "")).capitalize()], "notes": note, "beast": bname})
 
 	return {

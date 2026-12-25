@@ -9,7 +9,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| A condition doesn't stack; each instance keeps its own duration | p. 358 | p. 179 | `core/fight.gd set_cond`, `core/table_net.gd take_hit`: one record a condition. The latest rounds replace the longer ones, and the first one to end (or an Undo) ends it for all | | **wrong** |
+| A condition doesn't stack; each instance keeps its own duration | p. 358 | p. 179 | `core/fight.gd hold_two`, `hold_off`: the one that lasts longest is shown, the others wait behind it, and each effect's end (its rounds, its spell, the DM's undo of its hit) takes only its own off. A player's: `core/play.gd hold_also` | checks_combat, srd_area | **fixed** |
 | Blinded: own attacks at disadvantage, attacks against at advantage | p. 358 | p. 177 | `core/play.gd d20_effects`, `core/attack_mode.gd` | unit | right |
 | Blinded, Deafened: checks that need sight or hearing fail | p. 358 | p. 177, 181 | The condition's words; the roll goes through as usual | | at the table |
 | Blinded, Invisible: no opportunity attack on what you can't see | p. 95 | p. 185 | `ui/map_view.gd _opp_check` | move | right |
@@ -130,3 +130,13 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Armor Training | p. 62 | p. 177 | `core/item_rules.gd untrained` | item_rules | right |
 | Curses, Illusions, Possession, Shape-Shifting, Simultaneous Effects, Telepathy, Tremorsense | | p. 179, 183–190 | The spell's or the trait's words | | at the table |
 | Plain meanings (Action, Ally, Campaign, Creature, Monster, Object, Skill, Target, Weapon and so on) | | p. 176–191 | | | at the table |
+
+## What's left, the ones a table meets most often first
+
+1. **Areas go through walls**: comes with [section 10](../srd-reading.md), spellcasting.
+2. **Hide and Ready**, as sections 8 and 9 say.
+3. **A player's way out of a grapple**: a check against its DC. Monsters have theirs.
+4. **A monster's concentration**: a save when it's hit; what it held ends with it.
+5. **Charmed and Frightened**: aiming at the charmer, or walking nearer the one feared, says nothing.
+6. Burning (2024), falling damage, knocking out, exhaustion on a monster.
+7. Two effects of the same condition on a **player**, both counted in rounds: only the first counts.

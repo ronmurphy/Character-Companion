@@ -738,6 +738,15 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false)
 		said.append("vulnerable to " + ty.to_lower())
 	return [n, "; ".join(said)]
 
+# What an attack of this character's is made of, sent with it (r.wm; core/monsters.gd after_defences): "spell",
+# "magic", "silvered", "adamantine", "plain", or "" when the app can't tell.
+static func weapon_stuff(ch: Dictionary, a: Dictionary) -> String:
+	if str(a.get("kind", "")) == "spell":
+		return "spell"
+	if str(a.get("kind", "")) == "weapon" and not a.has("beast") and concentration(ch) in ["Magic Weapon", "Elemental Weapon"]:
+		return "magic"
+	return str(a.get("stuff", ""))
+
 # Evasion (2014: Monk 7, Rogue 7, a Hunter's Superior Hunter's Defense; 2024: Monk 7, Rogue 7), on a save
 # of ab for half damage (half: its damage is halved on a success): "When you are subjected to an effect
 # that allows you to make a Dexterity saving throw to take only half damage, you instead take no damage
@@ -2073,6 +2082,23 @@ static func hold_cond(ch: Dictionary, name: String, spell: String, from: String)
 		st["heldConds"] = {}
 	st.heldConds[name] = {"spell": spell, "from": from}
 
+# It has that condition already, and a second effect puts it on (SRD 5.1: "each instance of the condition has its
+# own duration"): a second spell waits behind the first, so either's end leaves the other's; an effect with no
+# spell to end (spell "") keeps it on whatever the spells do. A timed one runs by its own rounds: as before.
+static func hold_also(ch: Dictionary, name: String, spell: String, from: String) -> void:
+	var st := _state(ch)
+	if not (st.get("heldConds") is Dictionary) or not (st.heldConds.get(name) is Dictionary):
+		return  # nobody's spell: on until it's taken off
+	if spell == "":
+		st.heldConds.erase(name)
+		if st.heldConds.is_empty():
+			st.erase("heldConds")
+		return
+	var h: Dictionary = st.heldConds[name]
+	var l: Array = [h] + (h.get("more", []) if h.get("more") is Array else [])
+	if not l.any(func(x): return str(x.get("spell", "")) == spell and str(x.get("from", "")) == from):
+		h["more"] = (l.slice(1) + [{"spell": spell, "from": from}]).slice(0, 8)
+
 static func free_held(ch: Dictionary, spell: String, from: String) -> Array:
 	var held = _state(ch).get("heldConds")
 	if not (held is Dictionary):
@@ -2080,7 +2106,12 @@ static func free_held(ch: Dictionary, spell: String, from: String) -> Array:
 	var kept = _state(ch).get("rageMind")
 	if kept is Array:  # held off by Mindless Rage: it won't come back
 		_state(ch)["rageMind"] = (kept as Array).filter(func(e): return not (e.get("held") is Dictionary and str(e.held.get("spell", "")) == spell and str(e.held.get("from", "")) == from))
-	var gone: Array = (held as Dictionary).keys().filter(func(n): return held[n] is Dictionary and str(held[n].get("spell", "")) == spell and str(held[n].get("from", "")) == from)
+	var its := func(h) -> bool: return h is Dictionary and str(h.get("spell", "")) == spell and str(h.get("from", "")) == from
+	for n in (held as Dictionary).keys():
+		if held[n] is Dictionary and held[n].get("more") is Array:  # two spells hold it (hold_also): the other stays
+			var stay: Array = ([{"spell": held[n].get("spell"), "from": held[n].get("from")}] + (held[n].more as Array)).filter(func(h): return not its.call(h))
+			held[n] = (stay[0] as Dictionary).merged({"more": stay.slice(1)} if stay.size() > 1 else {})
+	var gone: Array = (held as Dictionary).keys().filter(func(n): return its.call(held[n]))
 	for n in gone:
 		set_condition(ch, str(n), false)
 	return gone

@@ -2930,6 +2930,7 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 	if dmg > 0 and not extra.get("steed", false) and ItemPlay.broken_by(ch, "damage").size():
 		_status_saved.call_deferred()
 	extra = extra.duplicate()
+	var steed: bool = extra.get("steed", false) == true
 	extra.erase("steed")
 	# extra.aim: the one it goes to, when it isn't who's aimed at now (a Smite waiting on the DM's
 	# device goes to the one the swing hit, though the player aimed elsewhere since).
@@ -2948,6 +2949,13 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 	if r.spell:
 		r["ed"] = _rules()  # what the spell does to a creature's kind is by the caster's rules (core/save_edge.gd)
 		r["lv"] = int(_lv_of.get(what, 0))
+	else:
+		for a in s.attacks:
+			if str(a.get("name", "")) == what:
+				r["wm"] = Play.weapon_stuff(ch, a)
+				break
+		if steed:
+			r["wm"] = "plain"
 	if extra.get("parts") is Array and (extra.parts as Array).is_empty():
 		extra.erase("parts")  # a hit with no parts reads as before
 	r.merge(extra)

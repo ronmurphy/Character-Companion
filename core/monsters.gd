@@ -398,9 +398,11 @@ static func now(net, tk: Dictionary) -> Dictionary:
 	return st
 
 # Damage after the monster's immunities, resistances and vulnerabilities to its type: [n, note].
-# Bludgeoning, piercing and slashing that hang on the weapon ("from nonmagical weapons",
-# "silvered") are left to the DM: the app can't tell. (The SRD data runs the clauses together:
-# "lightning, thunder, bludgeoning, piercing, and slashing from nonmagical weapons".)
+# Bludgeoning, piercing and slashing that hang on the weapon (2014's "from nonmagical weapons", "that aren't
+# silvered") go by st.wm, what a player's attack is made of (core/play.gd weapon_stuff): "plain", "silvered",
+# "adamantine", "magic", "spell"; without it the DM's call (weapon_call), and so is the Rakshasa's weakness to a
+# good creature's magic weapon ("weak"). (The SRD data runs the clauses together: "lightning, thunder,
+# bludgeoning, piercing, and slashing from nonmagical weapons".)
 # Petrified (now, below): "Resistance to all damage", both years, on top of its own; 2014's "immune to poison" too
 # (Duet's night list, 2026-12-24: only a character's halved).
 static func after_defences(st: Dictionary, n: int, type: String) -> Array:
@@ -422,11 +424,31 @@ static func after_defences(st: Dictionary, n: int, type: String) -> Array:
 	if ty == "":
 		return [n, ""]
 	var weapon := ty in ["bludgeoning", "piercing", "slashing"]
+	var made := str(st.get("wm", ""))
 	for pair in [["immune", "immune to %s", 0], ["resist", "resists %s", 1], ["vulnerable", "vulnerable to %s", 2]]:
 		var said := str(st.get(pair[0], "")).to_lower()
-		if weapon and (said.contains("nonmagical") or said.contains("silvered") or said.contains("adamantine") or said.contains("magical")):
+		if made == "spell" and said.contains("damage from spells"):  # 2014's Archmage
+			return [n / 2, "resists damage from spells"]
+		var by_it: bool = weapon and _by_weapon(said)
+		if by_it and (made != "weak" if pair[0] == "vulnerable" else made in ["", "magic", "spell", "weak"] or said.contains(made)):
 			continue
 		if RegEx.create_from_string("\\b%s\\b" % ty).search(said) != null:
 			var k: int = [0, n / 2, n * 2][pair[2]]
-			return [k, pair[1] % ty]
+			return [k, pair[1] % (("nonmagical " if by_it and pair[0] != "vulnerable" else "") + ty)]
 	return [n, ""]
+
+# A defence whose words hang on the weapon, for its bludgeoning, piercing and slashing.
+static func _by_weapon(said: String) -> bool:
+	return ["magic", "silvered", "adamantine", "weapons"].any(func(w): return said.contains(w))
+
+# The DM's other call when a defence against this type hangs on the weapon: {t: the button's words, wm: what
+# after_defences takes then}; {} when it doesn't. The app may not know: a friend's Magic Weapon, +1 arrows.
+static func weapon_call(st: Dictionary, type: String) -> Dictionary:
+	var made := str(st.get("wm", ""))
+	if made == "spell":
+		return {}
+	var as_is := int(after_defences(st, 100, type)[0])
+	for x in [["Not a magic weapon", "plain"] if made == "" else ["A magic weapon", "magic"], ["The kind it's weak to", "weak"]]:
+		if int(after_defences(st.merged({"wm": x[1]}, true), 100, type)[0]) != as_is:
+			return {"t": x[0], "wm": x[1]}
+	return {}

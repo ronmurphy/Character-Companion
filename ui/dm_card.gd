@@ -1978,7 +1978,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 			row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 13, t.text), func():
 				net.fix_hit(str(state.sent), -1, "Undo")
 				if str(state.get("cond_on", "")) != "":
-					net.fight_op({"op": "cond", "id": str(state.get("cond_id", "")), "n": str(state.cond_on), "on": false, "undo": true})
+					net.fight_op({"op": "cond", "id": str(state.get("cond_id", "")), "n": str(state.cond_on), "on": false, "undo": true, "uid": str(state.sent)})
 					state.erase("cond_on")
 				mv._show_token_bar())))
 		return row
@@ -2014,7 +2014,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		state.erase("log_id")
 		# A charge's Prone (the 2024 boar's Gore): on the target with the hit, in the fight.
 		if str(send.get("cond", "")) != "" and net.in_fight() and to_id != "":
-			net.fight_op({"op": "cond", "id": to_id, "n": str(send.cond), "on": true})
+			net.fight_op({"op": "cond", "id": to_id, "n": str(send.cond), "on": true, "uid": str(state.sent)})
 			state["cond_on"] = str(send.cond)
 			state["cond_id"] = to_id
 		if state.get("fx_later", false):  # no AC known at the roll: the hit plays now
@@ -2104,7 +2104,7 @@ static func send_parked(mv, tk: Dictionary, d: Dictionary) -> void:
 		"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk), "cover": int(send.get("cover", 0))}
 	d["sent"] = net.send_hit(str(send.to_dev), h)
 	if str(send.get("cond", "")) != "" and net.in_fight() and str(send.get("to_id", "")) != "":
-		net.fight_op({"op": "cond", "id": str(send.to_id), "n": str(send.cond), "on": true})
+		net.fight_op({"op": "cond", "id": str(send.to_id), "n": str(send.cond), "on": true, "uid": str(d.sent)})
 	mv._show_token_bar()
 
 # "Ask Eri to roll": their phone asks for the save, the damage rolled here follows it (core/table_net.gd

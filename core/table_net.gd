@@ -1621,15 +1621,14 @@ func wake(id: String, n := 0, key := "") -> Array:
 	var off := []
 	if in_fight():
 		var e: Dictionary = load("res://core/fight.gd").entry(fight, id)
-		var bs: Dictionary = e.by_spell if e.get("by_spell") is Dictionary else {}
 		for c in e.get("conds", []):
-			if c.get("wake", false):
-				var by: Dictionary = bs[str(c.n)] if bs.get(str(c.n)) is Dictionary else {}
-				off.append({"n": str(c.n), "left": int(c.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true})
+			for h in Fight.holds_of(e, str(c.n)).filter(func(x): return x.get("wake", false) == true).slice(0, 1):
+				var by: Dictionary = h.by if h.get("by") is Dictionary else {}
+				off.append({"n": str(c.n), "left": int(h.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true})
 	if off.size():
 		_woken[id] = _woke_rec(off, _woken.get(id, {}))
 	for c in off:
-		fight_op({"op": "cond", "id": id, "n": c.n, "on": false})
+		fight_op({"op": "cond", "id": id, "n": c.n, "on": false, "wake": true})  # (only what damage ends)
 	if _woken.has(id):
 		_woken[id].hits[key] = int(_woken[id].hits.get(key, 0)) + n
 	return off
@@ -1659,7 +1658,7 @@ func _asleep_again(id: String, n: int, key: String) -> void:
 		return
 	_woken.erase(id)
 	for c in _still_on(w):
-		fight_op({"op": "cond", "id": id, "n": c.n, "on": true, "left": c.left, "wake": true, "by": c.by, "spell": c.spell, "secret": c.get("sec", false) == true, "seen": c.get("seen", false) == true})
+		fight_op({"op": "cond", "id": id, "n": c.n, "on": true, "left": c.left, "wake": true, "uid": "woke", "by": c.by, "spell": c.spell, "secret": c.get("sec", false) == true, "seen": c.get("seen", false) == true})
 
 # What of it would still be on now: the same fight, rounds left, its caster still concentrating.
 func _still_on(w: Dictionary) -> Array:
@@ -2692,6 +2691,8 @@ func take_hit(h: Dictionary) -> void:
 		if h.get("cond_all", false) == true and cfs.size() and Play.immune_to(ch, cfs[0]) != "":
 			cfs = [cfs[0]]  # Hypnotic Pattern: Incapacitated only while Charmed by it
 		for cf in cfs:
+			if not made and Play.has_condition(ch, cf) and (h.get("conc", false) == true or int(h.get("cond_left", -1)) <= 0):
+				Play.hold_also(ch, cf, str(h.get("attack", "")).substr(0, 60) if h.get("conc", false) == true and not (h.get("cond_stays") is Array and cf in h.cond_stays) else "", str(h.get("from_dev", "")))
 			if made or Play.has_condition(ch, cf):
 				continue
 			var imm: String = Play.immune_to(ch, cf)
@@ -5235,6 +5236,12 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var frees: bool = not on and n == "Grappled" and from != "" and str(Fight.entry(fight, str(Reminders.grip(self, e).get("by_id", ""))).get("dev", "")) == from
 			if e.is_empty() or not (dm_ok or own or frees):
 				return
+			# One effect's end or undo, where another holds the same condition (core/fight.gd hold_two): it stays on.
+			var uid := str(op.get("uid", "")).left(40)
+			if not on and (uid != "" or op.get("wake", false) == true) and not Fight._cond_of(e, n).is_empty():
+				if Fight.hold_off(e, n, (func(h): return str(h.get("uid", "")) == uid) if uid != "" else (func(h): return h.get("wake", false) == true)):
+					return
+			var held_by: Array = Fight.holds_of(e, n) if on and uid != "" and op.get("secret", false) != true and Fight._cond_of(e, n).get("sec", false) != true else []
 			var up: bool = Fight._cond_of(e, "Prone").is_empty()
 			# 2024's Sleep, the second failed save: Unconscious is the spell's as the first one's Incapacitated was.
 			if on and Fight.sleeps_on(e, n) and not op.has("wake"):
@@ -5270,6 +5277,14 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			else:
 				e.by_spell.erase(n)
 			_src_put(e, n, str(op.get("who", "")) if on else "", int(op.get("gap", 0)))
+			if on:
+				put.erase("fell")
+				if uid != "":
+					put["uid"] = uid
+				if held_by.size():
+					Fight.hold_two(e, n, held_by)
+				elif uid == "":
+					put.erase("more")  # the DM's own word on it
 			var fell: bool = on and n == "Unconscious" and up and not Fight._cond_of(e, "Prone").is_empty()
 			_fight_log("%s: %s %s%s." % [str(e.name), n + (" and Prone" if fell else ""), "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""], sec)
 			if str(e.get("dev", "")) != "" and str(e.dev) != from:
@@ -5283,16 +5298,16 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var off := []
 			_spell_off["%s|%s|%s" % [from, sp_n, str(fight.get("id", ""))]] = off
 			for x in fight.get("list", []):
-				var bs = x.get("by_spell")
-				if not (bs is Dictionary):
-					continue
-				for cn in (bs as Dictionary).keys():
-					if str(bs[cn].get("dev", "")) == from and str(bs[cn].get("spell", "")) == sp_n:
-						var had: Dictionary = Fight._cond_of(x, str(cn))
-						if not had.is_empty():
-							off.append({"id": str(x.id), "n": str(cn), "left": int(had.get("left", -1)), "wake": had.get("wake", false) == true, "sec": had.get("sec", false) == true, "seen": had.get("seen", false) == true, "by": (bs[cn] as Dictionary).duplicate()})
-						Fight.set_cond(fight, str(x.id), str(cn), false)
-						bs.erase(cn)
+				var its := func(h): return h.get("by") is Dictionary and str(h.by.get("dev", "")) == from and str(h.by.get("spell", "")) == sp_n
+				for cn in (x.get("conds", []) as Array).map(func(c): return str(c.n)):
+					for h in Fight.holds_of(x, cn).filter(its).slice(0, 1):
+						var had: Dictionary = Fight._cond_of(x, cn)
+						off.append({"id": str(x.id), "n": cn, "left": int(h.get("left", -1)), "wake": h.get("wake", false) == true, "sec": had.get("sec", false) == true, "seen": had.get("seen", false) == true, "by": (h.by as Dictionary).duplicate()})
+						if Fight.hold_off(x, cn, its):
+							continue  # something else holds it still (core/fight.gd hold_two)
+						Fight.set_cond(fight, str(x.id), cn, false)
+						if x.get("by_spell") is Dictionary:
+							x.by_spell.erase(cn)
 						if str(x.get("dev", "")) != "":
 							_route(str(x.dev), {"t": "fight_cond", "n": str(cn), "on": false})
 						_fight_log("%s: %s off (%s ended)." % [str(x.get("name", "?")), str(cn), sp_n], had.get("sec", false) == true)
@@ -5308,8 +5323,12 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				return
 			for h in held_a:
 				var x: Dictionary = Fight.entry(fight, str(h.id))
-				if x.is_empty() or not Fight._cond_of(x, str(h.n)).is_empty():
-					continue  # gone, or it has it from something else by now
+				if x.is_empty():
+					continue  # gone
+				var others: Array = Fight.holds_of(x, str(h.n))
+				if others.size():  # it has it from something else too
+					Fight._hold_show(x, str(h.n), others + [{"left": int(h.left), "by": h.by}.merged({"wake": true} if h.get("wake", false) else {})])
+					continue
 				Fight.set_cond(fight, str(h.id), str(h.n), true, int(h.left))
 				if h.get("wake", false):
 					Fight._cond_of(x, str(h.n))["wake"] = true

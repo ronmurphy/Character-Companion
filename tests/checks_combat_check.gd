@@ -11,7 +11,7 @@ const MapShade := preload("res://ui/fx/map_shade.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 61
+const ALL_OF_THEM := 101
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -24,6 +24,8 @@ func _run() -> void:
 	await _reroll()
 	await _opp()
 	await _monster()
+	await _weapons()
+	_two_effects()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -310,3 +312,172 @@ func _monster() -> void:
 	net.fight = {}
 	net.role = ""
 	await _frames()
+
+# 2014's "from nonmagical weapons": what the attack is made of goes with it, and the DM has the other call.
+func _weapons() -> void:
+	var wolf := {"ed": "2014", "immune": "bludgeoning, piercing, and slashing from nonmagical weapons that aren't silvered"}
+	var gar := {"ed": "2014", "resist": "bludgeoning, piercing, and slashing from nonmagical weapons that aren't adamantine", "immune": "poison"}
+	var of := func(st: Dictionary, wm: String, ty := "slashing") -> int: return int(Monsters.after_defences(st.merged({"wm": wm}, true), 20, ty)[0])
+	ok("a werewolf: nothing from a plain sword, all from a silvered or a magic one, or a spell", ["plain", "adamantine", "silvered", "magic", "spell"].map(func(w): return of.call(wolf, w)) == [0, 0, 20, 20, 20])
+	ok("a gargoyle: half from a plain or a silvered one, not from adamantine", ["plain", "silvered", "adamantine", "magic"].map(func(w): return of.call(gar, w)) == [10, 10, 20, 20])
+	ok("…its own poison immunity whatever the weapon, and fire goes through", of.call(gar, "magic", "poison") == 0 and of.call(gar, "plain", "fire") == 20)
+	ok("…petrified and hit with a magic sword: half", int(Monsters.after_defences(gar.merged({"wm": "magic", "stone": "2014"}), 20, "slashing")[0]) == 10)
+	var mage := {"resist": "damage from spells, bludgeoning, piercing, and slashing from nonmagical attacks (from stoneskin)"}
+	ok("an archmage: half from a spell of any type, all from a magic sword", of.call(mage, "spell", "fire") == 10 and of.call(mage, "magic") == 20 and of.call(mage, "", "fire") == 20)
+	var rak := {"immune": "bludgeoning, piercing, and slashing from nonmagical weapons", "vulnerable": "piercing from magic weapons wielded by good creatures"}
+	ok("a rakshasa: a magic rapier isn't doubled by itself, the DM may", of.call(rak, "magic", "piercing") == 20 and Monsters.weapon_call(rak.merged({"wm": "magic"}), "piercing").get("wm") == "weak" and of.call(rak, "weak", "piercing") == 40)
+	ok("…a 2024 one neither", Monsters.after_defences({"vulnerable": "piercing damage from weapons wielded by creatures under the effect of a bless spell"}, 20, "piercing")[0] == 20)
+	ok("no other call where it doesn't hang on the weapon", Monsters.weapon_call({"resist": "slashing", "wm": "plain"}, "slashing").is_empty() and Monsters.weapon_call(wolf.merged({"wm": "spell"}), "slashing").is_empty() and Monsters.weapon_call(wolf, "fire").is_empty())
+	# What a character's attacks are made of.
+	var kit := [weapon("Longsword", "1d8", "Slashing"), weapon("Silvered Dagger", "1d4", "Piercing"), weapon("Moon Blade", "1d8", "Slashing").merged({"magic": true}), weapon("Quarterstaff", "1d6", "Bludgeoning"),
+		weapon("Longsword, +1", "1d8", "Slashing").merged({"modifiers": [{"type": "bonus", "subType": "magic", "value": 1}]})]
+	var c := hero("Fighter", 5, kit, "2014")
+	var stuff := func(ch: Dictionary) -> Array: return ["Longsword", "Silvered Dagger", "Moon Blade", "Quarterstaff", "Longsword, +1", "Unarmed Strike"].map(func(n): return Play.weapon_stuff(ch, atk(ch, n)))
+	ok("a sword, a silvered dagger, two magic ones, a staff, a fist", stuff.call(c) == ["plain", "silvered", "magic", "plain", "magic", "plain"], stuff.call(c))
+	Play.concentrate(c, "Magic Weapon")
+	ok("…Magic Weapon on: a magic sword, not a magic fist", Play.weapon_stuff(c, atk(c, "Longsword")) == "magic" and Play.weapon_stuff(c, atk(c, "Unarmed Strike")) == "plain")
+	var monk := hero("Monk", 6, [], "2014", {"features": [{"name": "Ki Empowered Strikes"}]})
+	ok("a level 6 monk's fists count as magical", Play.weapon_stuff(monk, atk(monk, "Unarmed Strike")) == "magic")
+	var druid := hero("Druid", 5, kit, "2014", {"spells": [{"name": "Shillelagh", "level": 0}]})
+	ok("a druid's staff may have Shillelagh on: not known; their sword is plain", Play.weapon_stuff(druid, atk(druid, "Quarterstaff")) == "" and Play.weapon_stuff(druid, atk(druid, "Longsword")) == "plain", stuff.call(druid))
+	ok("a paladin's Sacred Weapon the same", Play.weapon_stuff(hero("Paladin", 5, kit, "2014", {"features": [{"name": "Channel Divinity: Sacred Weapon"}]}), atk(hero("Paladin", 5, kit, "2014", {"features": [{"name": "Channel Divinity: Sacred Weapon"}]}), "Longsword")) == "")
+	# On the DM's card.
+	var net = Net.get_net(self)
+	var th: Dictionary = Themes.get_theme("obsidian")
+	Image.create(400, 400, false, Image.FORMAT_RGB8).save_png(out.path_join("cw.png"))
+	var tk := {"id": "g1", "name": "Wolf", "art": "werewolf-wolf", "ed": "2014", "hp": 60, "hp_max": 60, "ac": 10, "c": 11, "r": 10}
+	net.ch = {"id": "dm", "identity": {"name": "DM"}, "maps": [{"map": out.path_join("cw.png"), "table": true, "grid": {"across": 40, "down": 40}, "tokens": [tk, {"id": "eri", "name": "Eri", "owner": "dev1", "target": "g1", "c": 10, "r": 10}]}]}
+	net.shared_file = "cw.png"
+	net.role = "host"
+	net.fight = fight3()
+	net.combat_log = []
+	var hit := func(more: Dictionary) -> Dictionary:
+		for x in (root.get_node("HitCards/Box").get_children() if root.has_node("HitCards/Box") else []):
+			x.free()
+		tk.hp = 60
+		HitCard.player_attack(self, th, {"who": "Eri", "dev": "dev1", "to_id": "g1", "attack": "Longsword", "dmg": 9, "type": "slashing", "roll": 18, "nofx": true}.merged(more, true), net)
+		return root.get_node("HitCards/Box").get_child(-1).get_meta("s")
+	var holder := func() -> Node: return root.get_node("HitCards/Box").get_child(-1)
+	var words := func() -> String: return " | ".join(_labels(holder.call()).map(func(l): return str(l.text)))
+	var s: Dictionary = hit.call({"wm": "plain"})
+	ok("the DM's card: a plain sword does nothing, and why; not \"Miss\"", int(tk.hp) == 60 and words.call().contains("No damage") and words.call().contains("immune to nonmagical slashing"), words.call())
+	ok("…the history says why too", CombatLog.words(net.log_entry(str(s.log_id)), th)[1].contains("immune to nonmagical slashing"), CombatLog.words(net.log_entry(str(s.log_id)), th))
+	ok("…a button for the other call", str(s.options[-1].t) == "A magic weapon" and int(s.options[-1].k) == 9, s.options)
+	HitCard._dm_apply(self, th, net, s, holder.call(), s.options.size() - 1)
+	await _frames()
+	ok("…tapped: all of it, and no more word of the immunity", int(tk.hp) == 51 and not words.call().contains("immune"), [tk.hp, words.call()])
+	s = hit.call({"wm": "magic"})
+	ok("a magic one: all of it, no button", int(tk.hp) == 51 and s.options.size() == 2, s.options)
+	s = hit.call({})
+	ok("a device with an older app: all of it, and the DM may say it's not magic", int(tk.hp) == 51 and str(s.options[-1].t) == "Not a magic weapon" and int(s.options[-1].k) == 0, s.options)
+	s = hit.call({"spell": true, "attack": "Ice Knife"})
+	ok("a spell's slashing: all of it, no button", int(tk.hp) == 51 and s.options.size() == 2, s.options)
+	for x in root.get_node("HitCards/Box").get_children():
+		x.free()
+	# What the player's sheet sends, and one of the DM's test party (core/ally.gd).
+	var me := hero("Fighter", 5, kit, "2014")
+	table_of(net, me)
+	var ally: Dictionary = load("res://core/ally.gd").roll(net, {"a": atk(me, "Silvered Dagger"), "melee": true, "ranged": false, "reach": 5}, me.maps[0].tokens[0], me.maps[0].tokens[1], [], [])
+	ok("a test hero's attack says it too", ally.r.get("wm") == "silvered", ally)
+	var sh = load("res://ui/sheet.gd").new().setup(me)
+	root.add_child(sh)
+	await _frames()
+	sh._send_attack("Silvered Dagger", 15, false, 5, "piercing", false)
+	sh._send_attack("Hooves", 15, false, 5, "bludgeoning", false, {"steed": true})
+	await _frames(8)
+	var got := attacks_in(sent(net))
+	ok("the sheet says what it's made of", got.map(func(r): return r.get("wm")) == ["silvered", "plain"], got)
+	sh.queue_free()
+	net.fight = {}
+	net.role = ""
+	await _frames()
+
+# The same condition from two effects: "each instance of the condition has its own duration" (SRD 5.1).
+func _two_effects() -> void:
+	var net = Net.get_net(self)
+	var gob := {"id": "g1", "name": "Goblin", "art": "goblin", "ed": "2014", "hp": 30, "hp_max": 30, "ac": 15, "c": 11, "r": 10}
+	net.ch = {"id": "dm", "identity": {"name": "DM"}, "maps": [{"map": out.path_join("cw.png"), "table": true, "grid": {"across": 40, "down": 40}, "tokens": [gob]}]}
+	net.shared_file = "cw.png"
+	net.role = "host"
+	var e := func() -> Dictionary: return Fight.entry(net.fight, "g1")
+	var on := func(n: String, uid: String, more := {}): net.fight_op({"op": "cond", "id": "g1", "n": n, "on": true, "left": -1, "uid": uid}.merged(more, true))
+	var off := func(n: String, uid := "", more := {}): net.fight_op({"op": "cond", "id": "g1", "n": n, "on": false, "uid": uid}.merged(more, true))
+	var left := func(n: String): return Fight._cond_of(e.call(), n).get("left") if not Fight._cond_of(e.call(), n).is_empty() else null
+	var fresh := func():
+		net.fight = fight3()
+		net.fight.cur = "g1"
+	var turn := func(): Fight.next(net.fight); net.fight.cur = "g1"
+	fresh.call()
+	on.call("Poisoned", "a", {"left": 10})
+	on.call("Poisoned", "b", {"left": 1})
+	ok("Poisoned for 10 rounds, then for 1: 10 left", left.call("Poisoned") == 10, e.call().conds)
+	turn.call()
+	ok("…its turn over: 9, and only the first holds it", left.call("Poisoned") == 9 and Fight.holds_of(e.call(), "Poisoned").size() == 1, e.call().conds)
+	fresh.call()
+	on.call("Poisoned", "b", {"left": 2})
+	on.call("Poisoned", "a", {"left": 3})
+	var was: Dictionary = net.fight.duplicate(true)
+	turn.call()
+	var after: Dictionary = net.fight.duplicate(true)
+	Fight.unstep(net.fight, was, after)
+	ok("…a turn back: both have their rounds again", Fight.holds_of(e.call(), "Poisoned").map(func(h): return int(h.left)) == [3, 2], e.call().conds)
+	turn.call()
+	Fight.back(net.fight)
+	ok("…and with nothing kept to go back by", Fight.holds_of(Fight.entry(net.fight, "g1"), "Poisoned").size() == 2, e.call().conds)
+	fresh.call()
+	on.call("Prone", "a")
+	on.call("Prone", "b")
+	off.call("Prone", "a", {"undo": true})
+	ok("knocked Prone twice, one hit undone: still Prone", left.call("Prone") == -1, e.call().conds)
+	off.call("Prone", "zz", {"undo": true})
+	ok("…a third's undo does nothing to it", left.call("Prone") == -1)
+	off.call("Prone", "b", {"undo": true})
+	ok("…both undone: up", left.call("Prone") == null, e.call().conds)
+	on.call("Prone", "a")
+	on.call("Prone", "b")
+	off.call("Prone")
+	ok("…it stands up: neither holds it", left.call("Prone") == null, e.call().conds)
+	fresh.call()
+	on.call("Prone", "a")
+	on.call("Unconscious", "b")
+	off.call("Unconscious", "b", {"undo": true})
+	ok("Prone, then knocked out, and that undone: Prone still", left.call("Prone") == -1 and left.call("Unconscious") == null, e.call().conds)
+	fresh.call()
+	on.call("Unconscious", "b")
+	on.call("Prone", "a")
+	off.call("Unconscious", "b", {"undo": true})
+	ok("…the other way round too", left.call("Prone") == -1 and Fight.holds_of(e.call(), "Prone").size() == 1, e.call().conds)
+	# Two casters' spells.
+	fresh.call()
+	net.fight.list[0]["dev"] = "dev1"
+	on.call("Restrained", "a", {"by": "dev1", "spell": "Entangle", "who": "eri"})
+	on.call("Restrained", "b", {"by": "dev2", "spell": "Web"})
+	ok("Entangle, then another's Web: the Web is the one shown", str(e.call().by_spell.Restrained.spell) == "Web", e.call())
+	net._fight_apply("dev2", {"op": "spell_end", "spell": "Web"})
+	ok("…the Web ends: Entangle holds it still", left.call("Restrained") == -1 and str(e.call().by_spell.Restrained.spell) == "Entangle", e.call())
+	net._fight_apply("dev2", {"op": "spell_again", "spell": "Web"})
+	ok("…it goes on after all: both", Fight.holds_of(e.call(), "Restrained").size() == 2, e.call())
+	net._fight_apply("dev1", {"op": "spell_end", "spell": "Entangle"})
+	net._fight_apply("dev2", {"op": "spell_end", "spell": "Web"})
+	ok("…both end: free", left.call("Restrained") == null and not (e.call().get("by_spell") is Dictionary and e.call().by_spell.has("Restrained")), e.call())
+	# Asleep by a spell, and knocked out by something damage doesn't end.
+	on.call("Unconscious", "a", {"wake": true, "by": "dev2", "spell": "Sleep"})
+	on.call("Unconscious", "b")
+	net.wake("g1", 3, "h")
+	ok("damage ends the Sleep, not the other", left.call("Unconscious") == -1 and Fight.holds_of(e.call(), "Unconscious").size() == 1 and not e.call().conds[0].get("wake", false), e.call())
+	# A player: two spells of others, or a spell and something with no end of its own.
+	var me := hero()
+	Play.set_condition(me, "Restrained", true)
+	Play.hold_cond(me, "Restrained", "Web", "d1")
+	Play.hold_also(me, "Restrained", "Entangle", "d2")
+	Play.free_held(me, "Web", "d1")
+	ok("a player in a Web and an Entangle: the Web's end leaves them Restrained", Play.has_condition(me, "Restrained") and str(me.state.heldConds.Restrained.spell) == "Entangle", me.state)
+	Play.free_held(me, "Entangle", "d2")
+	ok("…both over: free", not Play.has_condition(me, "Restrained") and not me.state.has("heldConds"), me.state)
+	Play.set_condition(me, "Frightened", true)
+	Play.hold_cond(me, "Frightened", "Fear", "d1")
+	Play.hold_also(me, "Frightened", "", "")
+	Play.free_held(me, "Fear", "d1")
+	ok("Fear, and a dragon's too: the spell's end leaves them Frightened", Play.has_condition(me, "Frightened"), me.state)
+	net.fight = {}
+	net.role = ""

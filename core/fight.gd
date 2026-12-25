@@ -488,6 +488,10 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 		turn_over(e)
 		mast_end(f, str(e.id))
 		for c in e.conds.duplicate():
+			if c.get("more") is Array:  # the same one from other effects, each with its own rounds (hold_two)
+				for h in c.more:
+					h.left = int(h.get("left", -1)) - (1 if int(h.get("left", -1)) > 0 else 0)
+				_more_put(c, (c.more as Array).filter(func(h): return int(h.left) != 0))
 			if int(c.left) > 0:
 				c.left = int(c.left) - 1
 				if int(c.left) == 0:
@@ -533,6 +537,8 @@ static func unstep(f: Dictionary, was: Dictionary, after: Dictionary) -> void:
 				e.conds.append(c.duplicate())  # wore off with that Next
 			elif not cb.is_empty() and not cn.is_empty() and int(cb.left) != int(c.left) and int(cn.left) == int(cb.left):
 				cn.left = int(c.left)
+			if not cb.is_empty() and not cn.is_empty() and cb.get("more") != c.get("more") and cn.get("more") == cb.get("more"):
+				_more_put(cn, (c.get("more", []) as Array).duplicate(true))
 		for k in ["help", "help_check", "mast"]:
 			for x in a.get(k, []) if a.get(k) is Array else []:
 				if (b.get(k) is Array and x in b[k]) or (e.get(k) is Array and x in e[k]):
@@ -613,6 +619,9 @@ static func back(f: Dictionary, skip: Array = [], dry := false) -> bool:
 	for c in to.get("conds", []):
 		if int(c.get("left", -1)) > 0:
 			c.left = int(c.left) + 1
+		for h in c.get("more", []):
+			if int(h.get("left", -1)) > 0:
+				h.left = int(h.left) + 1
 	return true
 
 # A turn starts: their Help is over, and the Sap and Slow of their hits.
@@ -662,7 +671,8 @@ static func set_cond(f: Dictionary, id: String, n: String, on: bool, left := -1,
 		if on and falls and not x.is_empty() and _cond_of(x, n).is_empty() and _cond_of(x, "Prone").is_empty():
 			x.conds.append({"n": "Prone", "left": -1, "fell": true})
 		elif not on and undo and not x.is_empty():
-			x.conds = x.conds.filter(func(c): return not (str(c.n) == "Prone" and c.get("fell", false)))
+			if not hold_off(x, "Prone", func(h): return h.get("fell", false) == true):
+				x.conds = x.conds.filter(func(c): return str(c.n) != "Prone")
 	var e := entry(f, id)
 	if e.is_empty():
 		return false
@@ -676,6 +686,72 @@ static func set_cond(f: Dictionary, id: String, n: String, on: bool, left := -1,
 				e.conds.erase(c)
 	if on and not had:
 		e.conds.append({"n": n, "left": left})
+	return true
+
+# The same condition from two effects at once: "each instance of the condition has its own duration, but the
+# condition's effects don't get worse" (SRD 5.1). The one shown is the one that lasts longest, and the others wait
+# in its "more", so an effect's end (its rounds, its spell, the DM's undo of its hit: uid) takes only its own off.
+# hold: the shown one as such a record {uid, left, wake, fell, by (e.by_spell), src (e.src)}, {} when it's not on.
+static func hold(e: Dictionary, n: String) -> Dictionary:
+	var h := {}
+	var c := _cond_of(e, n)
+	for k in ["uid", "left", "wake", "fell"]:
+		if c.has(k):
+			h[k] = c[k]
+	for k in [["by", "by_spell"], ["src", "src"]]:
+		if not c.is_empty() and e.get(k[1]) is Dictionary and e[k[1]].get(n) is Dictionary:
+			h[k[0]] = (e[k[1]][n] as Dictionary).duplicate()
+	return h
+
+# Every effect it's on from, the shown one first.
+static func holds_of(e: Dictionary, n: String) -> Array:
+	var c := _cond_of(e, n)
+	return [] if c.is_empty() else [hold(e, n)] + (c.get("more", []) if c.get("more") is Array else [])
+
+static func _more_put(c: Dictionary, l: Array) -> void:
+	if l.is_empty():
+		c.erase("more")
+	else:
+		c["more"] = l.slice(0, 8)
+
+static func _hold_show(e: Dictionary, n: String, l: Array) -> void:
+	var top: Dictionary = l[0]
+	for h in l:
+		if int(top.get("left", -1)) > 0 and (int(h.get("left", -1)) <= 0 or int(h.left) > int(top.left)):
+			top = h
+	var c := _cond_of(e, n)
+	for k in ["uid", "wake", "fell"]:
+		c.erase(k)
+	for k in ["uid", "wake", "fell"]:
+		if top.has(k):
+			c[k] = top[k]
+	c["left"] = int(top.get("left", -1))
+	for k in [["by", "by_spell"], ["src", "src"]]:
+		var d: Dictionary = e[k[1]] if e.get(k[1]) is Dictionary else {}
+		d.erase(n)
+		if top.get(k[0]) is Dictionary:
+			d[n] = top[k[0]]
+		if d.is_empty():
+			e.erase(k[1])
+		else:
+			e[k[1]] = d
+	_more_put(c, l.filter(func(h): return not is_same(h, top)))
+
+# One more effect put it on (it's the shown one now); was: holds_of before. The same effect again, or the same
+# caster's same spell, isn't a second one.
+static func hold_two(e: Dictionary, n: String, was: Array) -> void:
+	var now_ := hold(e, n)
+	_hold_show(e, n, [now_] + was.filter(func(h): return not (str(h.get("uid", "")) != "" and h.get("uid") == now_.get("uid")) and not (now_.has("by") and h.get("by") == now_.by)))
+
+# Those effects over (which: Callable of a record): true when another still holds it, or none of them was one of
+# these; false when nothing does (the condition itself is the caller's to take off).
+static func hold_off(e: Dictionary, n: String, which: Callable) -> bool:
+	var l := holds_of(e, n)
+	var stay := l.filter(func(h): return not which.call(h))
+	if stay.is_empty():
+		return false
+	if stay.size() < l.size():
+		_hold_show(e, n, stay)
 	return true
 
 # The Help action (both years' free rules; ui/turn_ui.gd _help_list), kept in the fight so every

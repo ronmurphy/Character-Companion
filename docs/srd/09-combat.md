@@ -1,0 +1,98 @@
+# 9. Combat
+
+SRD 5.1 (2014) pages 90–99; SRD 5.2.1 (2024) pages 13–18. Read 2026-12-25, both years side by side.
+How a section is read, and what the states mean: [srd-reading.md](../srd-reading.md). The Check column names the
+suite's checks that touch the rule (found by reading, but for `checks_combat`, this section's own with 8 and 11). The 2024
+actions' full words are in the Rules Glossary ([section 11](11-conditions-glossary.md)).
+
+## The order of combat
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Rounds and turns | p. 90 | p. 13 | `core/fight.gd` | unit | right |
+| Initiative: a DEX check, one roll for identical creatures; 2024 stat blocks have their own bonus | p. 90 | p. 13 | `core/fight.gd entry_for, monster_init` | unit | right |
+| Ties: the DM or the players decide | p. 90 | p. 13 | By Dexterity, a player always counted as 10 (`core/fight.gd:79`); the DM can move entries | | partly |
+| Surprise: 2014 no move, action or reaction on the first turn; 2024 disadvantage on initiative | p. 90 | p. 13 | `core/fight.gd` | surprise | right |
+| One action and one bonus action, on your turn | p. 90 | p. 14 | `core/table_net.gd act_block` | turn_lock | right |
+| One reaction, back at your own turn's start | p. 90 | p. 15 | `core/table_net.gd my_turn` | move | right |
+| One free object interaction | p. 91 | p. 14 | | | at the table |
+
+## Movement
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Breaking up a move; switching walk and fly | p. 91 | p. 14 | `ui/turn_ui.gd move_left` | move | right |
+| Standing up costs half the speed; crawling costs double | p. 91 | p. 14 | `ui/turn_ui.gd`, `ui/map_view.gd stand_up`, `core/reminders.gd step_cost` | reminders, move | right |
+| Dropping Prone for free | p. 91 | p. 14 | No button of its own seen | | partly |
+| Difficult terrain costs double | p. 91 | p. 14 | | | **missing** |
+| Moving through others: an ally yes; a hostile one only if two sizes apart (2024 also Incapacitated or Tiny) | p. 92 | p. 14 | A player's walk passes through any enemy; a monster's never passes a player | | **wrong** |
+| Another's space is difficult terrain (2024: not an ally's or a Tiny one's) | p. 92 | p. 14 | | | **missing** |
+| Not ending a move in another's space | p. 92 | p. 14 | `core/fight.gd`; the DM is only told | move | right |
+| 2024: Prone if a turn ends in another's space | | p. 14 | | | **missing** |
+| A flyer knocked Prone or stopped falls | p. 92 | glossary | | | **missing** |
+| Sizes on the grid, corners, diagonals | p. 92 | p. 13–14 | `core/monsters.gd squares`, `core/walls.gd` | walls | right |
+| Squeezing | p. 92 | | | | **missing** |
+
+## Actions
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Dash, Disengage | p. 93 | p. 15 | `ui/turn_ui.gd` | move | right |
+| Dodge: attacks have disadvantage if you can see the attacker | p. 93 | glossary | `core/attack_mode.gd`: not against an attacker the dodger can't see (Invisible, or the dodger Blinded) | checks_combat | **fixed** |
+| Dodge: DEX saves; lost when Incapacitated or at speed 0 | p. 93 | glossary | `core/save_edge.gd`, `core/table_net.gd save_more` | unit, checks_combat | right |
+| Dodge, for a monster | p. 93 | glossary | No button on its card | | **missing** |
+| Help | p. 93 | glossary | `core/fight.gd help_add` | help | right |
+| Ready: a trigger, then the reaction; a held spell needs concentration | p. 93 | glossary | The mark only; the turn lock stops the attack or spell off your turn | | **partly** |
+| Hide, unseen attackers and targets | p. 94 | p. 14 | Invisible and Blinded count; hidden and darkness don't | unit | **partly** |
+
+## Attacks
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Natural 20 hits and is critical, natural 1 misses | p. 94 | p. 16 | `core/attack_mode.gd` | unit | right |
+| Long range: disadvantage; past it, no attack | p. 95 | p. 15 | `core/attack_mode.gd`, `ui/dm_card.gd adv_rules` | unit | right |
+| A monster's single range ("range 120 ft."): no attack past it | p. 95 | p. 15 | No word on it: only "a/b" ranges are read | | **missing** |
+| Ranged with an enemy within 5 ft that sees you and isn't Incapacitated: disadvantage | p. 95 | p. 15 | `ui/dm_card.gd adv_rules`, `ui/sheet.gd _target_fx`: not one that is Stunned, Blinded or otherwise can't see or act | checks_combat | **fixed** |
+| Opportunity attacks: what sets one off (leaving reach, seen, not Disengage, teleport or forced) | p. 95 | p. 15 | `ui/map_view.gd` | move | right |
+| A monster's opportunity attack: advantage, cover, effects | p. 95 | p. 15 | `ui/opp_card.gd`: worked out from the monster's own token | checks_combat | **fixed** |
+| A player's opportunity attack: the target's conditions | p. 95 | p. 15 | `ui/sheet.gd _target_fx`: counted off your turn too | checks_combat | **fixed** |
+| Two light weapons: the bonus attack, no modifier unless negative | p. 95 | glossary | `core/engine.gd`, `core/bonus.gd` | bonus, bonus_ui | right |
+| Grapple and shove, escape, drag, size limits | p. 95–96 | glossary | `core/grapple.gd`, `ui/hit_card.gd` | grapple, reminders | right |
+| Half, three-quarters and total cover | p. 96 | p. 15 | `core/cover.gd` | cover | right |
+
+## Damage and healing
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Critical hit: the dice twice; one damage roll for many targets | p. 96 | p. 16 | `core/play.gd` | unit, hit | right |
+| Resistance, vulnerability, immunity of a player: one type of damage | p. 97 | p. 17 | `core/play.gd after_defenses` | unit, hit | right |
+| The same, for a monster's attack with two damage types | p. 97 | p. 17 | `ui/dm_card.gd` sends each type as its own part (docs/srd-rulings.md) | checks_combat | **fixed** |
+| A monster's resistance to nonmagical weapons (2014) | p. 97 | | `core/monsters.gd after_defences`, by what the attack is made of (`core/play.gd weapon_stuff`: plain, silvered, adamantine, magic, a spell). The DM's card has the other call as a button (`weapon_call`) | checks_combat | **fixed** |
+| A monster both resistant and vulnerable | p. 97 | p. 17 | Only the resistance; no SRD monster has both. Tried | | partly |
+| Healing stops at the maximum; the dead can't be healed | p. 97 | p. 17 | `core/play.gd` | unit, hp_rest | right |
+| 0 HP: Unconscious; massive damage kills | p. 98 | p. 17 | `core/play.gd` | unit, hp_rest | right |
+| Death saves; damage at 0 HP, a critical is two failures | p. 98 | p. 17–18 | `core/play.gd`, `ui/death_saves.gd` | unit, hp_rest | right |
+| Stabilizing: Medicine, DC 10 | p. 98 | p. 18 | `ui/turn_ui.gd` | hp_rest | right |
+| Stable: 1 HP after 1d4 hours | p. 98 | p. 18 | The words only, though the game has a clock | | **missing** |
+| Monsters die at 0 HP, the DM may choose otherwise | p. 98 | p. 17 | `ui/dm_card.gd` | fortitude | right |
+| Knocking out: 2014 Unconscious and stable; 2024 1 HP, Unconscious, a Short Rest | p. 98 | p. 17 | Only "Stays up at 1" | | **missing** |
+| Temporary HP: lost first, never added together, gone after a Long Rest | p. 98 | p. 18 | `core/play.gd`; keeps the higher without asking | unit, hp_rest | right |
+
+## Mounted and underwater
+
+| Rule | 2014 | 2024 | In the app | Check | State |
+|---|---|---|---|---|---|
+| Mounting costs half the speed; the DC 10 save to stay on; the mount's turn and its three actions | p. 99 | p. 15–16 | Only Find Steed, and only its speed (`core/steed.gd ride`) | | **partly** |
+| Underwater: melee and ranged disadvantage, resistance to fire | p. 99 | p. 16 | | | **missing** |
+
+## What's left, the ones a table meets most often first
+
+1. **Moving through others**, both ways, and difficult terrain (another creature's space is some). Pictures first.
+2. **Ready**: rolling the readied attack or spell off your turn, and concentration on a held spell.
+3. **Hidden and darkness** in attacks; Hide itself is [section 8](08-checks-exploring-resting.md)'s.
+4. **Knocking a creature out** instead of killing it. The DM's "Stays up at 1" is the nearest.
+5. A Dodge button for monsters.
+6. A monster's single range ("range 120 ft."): no word when the target is past it.
+7. A player's tie in initiative counts as Dexterity 10; the DM can move entries.
+8. Stable: 1 hit point after 1d4 hours, by the game's clock.
+9. A flyer knocked Prone falls; mounts other than a steed; underwater; squeezing (2014).

@@ -401,6 +401,13 @@ func _caught() -> void:
 	ok("…another caster's Entangle ending leaves it", Play.conditions(ch) == ["Restrained"], Play.conditions(ch))
 	net._combat_in("eridev", {"t": "buff_end", "spell": "Entangle"})
 	ok("…the caster's concentration ends: off", Play.conditions(ch).is_empty() and not ch.state.has("heldConds"), [Play.conditions(ch), ch.state])
+	# Two casters' spells at once: each one's end takes only its own off (core/play.gd hold_also).
+	net.take_hit(_hit("b1").h.merged({"save_d": 1, "ask": false, "from_dev": "eridev"}, true))
+	net.take_hit(_hit("b2").h.merged({"save_d": 1, "ask": false, "from_dev": "otherdev", "attack": "Web"}, true))
+	net._combat_in("eridev", {"t": "buff_end", "spell": "Entangle"})
+	ok("…in an Entangle and another's Web: the Entangle's end leaves them Restrained", Play.conditions(ch) == ["Restrained"], ch.state)
+	net._combat_in("otherdev", {"t": "buff_end", "spell": "Web"})
+	ok("……the Web's too: free", Play.conditions(ch).is_empty(), ch.state)
 	net.take_hit(_hit("a2").h.merged({"save_d": 20}))
 	ok("…a save made: nothing", Play.conditions(ch).is_empty(), Play.conditions(ch))
 	# Broken free, then Restrained by something else: the spell's end isn't that one's.

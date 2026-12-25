@@ -562,6 +562,10 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	var id := str(r.get("to_id", ""))
 	var tk: Dictionary = net.table_token(id)
 	var st: Dictionary = M.now(net, tk)
+	# What the weapon is made of (core/play.gd weapon_stuff); an app older than 2026-12-25 doesn't say.
+	var wm := "spell" if r.get("spell", false) == true or r.get("magic", false) == true else str(r.get("wm", ""))
+	if wm != "":
+		st = st.merged({"wm": wm}, true)
 	var ac := int(tk.get("ac", st.get("ac", 0)))
 	var n := int(r.get("dmg", 0))
 	if edge.max and int(r.get("dmg_max", 0)) > n:
@@ -684,6 +688,11 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 			s.options.append({"t": "Undo", "k": 0, "on": false, "undo": true})
 	else:
 		s["options"] = [{"t": "It hits", "k": full[0], "on": true}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
+	# A defence that hangs on the weapon: the other call is a button too.
+	var other: Dictionary = M.weapon_call(st, typ) if n > 0 and s.kind == "roll" and not nat1 else {}
+	if not other.is_empty():
+		var o: Array = _defended(st.merged({"wm": other.wm}, true), n, typ, n2, typ2, parts)
+		s.options.append({"t": other.t, "k": o[0], "on": true, "note": o[1]})
 	if str(r.get("then", "")) != "":  # after the damage (Searing Smite's save, which only ends it)
 		s.how = " · ".join([str(s.how), str(r.then).substr(0, 80)].filter(func(x): return x != ""))
 	var first := 0 if lands or nat1 else 1
@@ -920,7 +929,7 @@ static func _cond_apply(net, s: Dictionary, on: bool) -> void:
 		return  # no fight: no turn order to put it in (the card says so)
 	var by: Dictionary = s.get("cond_by", {}) if s.get("cond_by") is Dictionary else {}
 	for n in s.cond:
-		var op := {"op": "cond", "id": str(s.id), "n": str(n), "on": on, "left": int(s.get("cond_left", -1)) if on else -1, "undo": not on, "why": str(s.get("why", ""))}
+		var op := {"op": "cond", "id": str(s.id), "n": str(n), "on": on, "left": int(s.get("cond_left", -1)) if on else -1, "undo": not on, "why": str(s.get("why", "")), "uid": str(s.log_id)}
 		if s.get("unseen", false) == true:
 			op["secret"] = true
 			op["seen"] = s.get("seen", false) == true
@@ -1006,11 +1015,7 @@ static func _topple(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 	if fell != (m.get("fell", false) == true):
 		m["fell"] = fell
 		if net.in_fight():
-			var had: bool = (Fight.entry(net.fight, str(s.id)).get("conds", []) as Array).any(func(c): return c is Dictionary and str(c.get("n", "")) == "Prone")
-			if fell:
-				m["put"] = not had
-			if m.get("put", false):
-				net.fight_op({"op": "cond", "id": str(s.id), "n": "Prone", "on": fell, "left": -1})
+			net.fight_op({"op": "cond", "id": str(s.id), "n": "Prone", "on": fell, "left": -1, "uid": str(s.log_id) + "p"})
 	if not up:
 		return
 	if immune:
@@ -1031,10 +1036,7 @@ static func _tumble(net, s: Dictionary, m: Dictionary, up: bool) -> void:
 	if fell != (m.get("fell", false) == true):
 		m["fell"] = fell
 		if net.in_fight():
-			if fell:
-				m["put"] = not (Fight.entry(net.fight, str(s.id)).get("conds", []) as Array).any(func(c): return c is Dictionary and str(c.get("n", "")) == "Prone")
-			if m.get("put", false):
-				net.fight_op({"op": "cond", "id": str(s.id), "n": "Prone", "on": fell, "left": -1})
+			net.fight_op({"op": "cond", "id": str(s.id), "n": "Prone", "on": fell, "left": -1, "uid": str(s.log_id) + "p"})
 	if up:
 		s.mast_line = "It falls prone" if fell else ("It's too big to knock over (Large or smaller)" if big else "It can't be knocked prone")
 		s.mast_said = s.mast_line
@@ -1220,7 +1222,7 @@ static func _dm_log(net, s: Dictionary) -> void:
 	else:
 		e.merge({"k": "hit", "from": s.why, "to": s.to, "art": s.art, "type": s.type, "monster": true, "undone": false,
 			"taken": int(s.applied), "miss": s.kind == "roll" and not o.on, "saved": s.kind == "save" and not o.on, "none": o.get("none", false) == true or (s.kind == "pool" and not o.on),
-			"how": s.how, "note": s.note if _note_on(s) else "",
+			"how": s.how, "note": _note_of(s) if _note_on(s) else "",
 			"by_dev": str(s.get("dev", "")), "to_id": str(s.get("id", ""))})  # for the rewards' "most damage"
 		if s.get("unseen", false) == true:
 			e["dm_only"] = true
@@ -1239,7 +1241,15 @@ static func _dm_log(net, s: Dictionary) -> void:
 
 # Its note is said when something came of it: damage, a condition put on, or a failed save's words.
 static func _note_on(s: Dictionary) -> bool:
-	return int(s.applied) > 0 or s.get("cond_on", false) == true or (str(s.get("fail", "")) != "" and s.options[s.pick].get("on", false) == true)
+	return int(s.applied) > 0 or s.get("cond_on", false) == true or (str(s.get("fail", "")) != "" and s.options[s.pick].get("on", false) == true) or _immune_hit(s)
+
+# A hit that does nothing (a plain sword on a werewolf): not a miss, and its immunity is why.
+static func _immune_hit(s: Dictionary) -> bool:
+	return str(s.kind) == "roll" and int(s.applied) <= 0 and s.options[s.pick].get("on", false) == true and _note_of(s).contains("immune to")
+
+# What its defences did: the option's own words when it has some (the DM's other call on the weapon).
+static func _note_of(s: Dictionary) -> String:
+	return str(s.options[s.pick].get("note", s.get("note", "")))
 
 static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> Control:
 	var o: Dictionary = s.options[s.pick]
@@ -1262,7 +1272,7 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 	head.add_child(K.L(" · ".join([s.what, s.how].filter(func(x): return str(x) != "")) if not str(s.how).begins_with(str(s.what)) else str(s.how), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var v := K.VB(6)
 	v.add_child(K.HB(12, [_face({"from": s.to, "art": s.art}, t, 46), K.expand(K.center_v(head))]))
-	var big := ("%d %s" % [dmg, s.type]).strip_edges() if dmg > 0 and not s.get("gone", false) else ("Destroyed" if dmg > 0 else "Miss" if s.kind == "roll" and not o.get("undo", false) else "No damage")
+	var big := ("%d %s" % [dmg, s.type]).strip_edges() if dmg > 0 and not s.get("gone", false) else ("Destroyed" if dmg > 0 else "Miss" if s.kind == "roll" and not o.get("undo", false) and not _immune_hit(s) else "No damage")
 	if s.get("cond") is Array and (s.cond as Array).size() and dmg <= 0:
 		# A save spell's condition (Hold Person): what it is now, in words you can't miss.
 		big = _cond_words(s) if s.get("cond_on", false) == true else "Not %s" % " or ".join(s.cond).to_lower()
@@ -1285,8 +1295,8 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 	else:
 		hp_txt = "HP %d / %d" % [int(s.hp), int(s.hp_max)] if int(s.hp_max) > 0 else ""
 	v.add_child(K.HB(14, [K.L(big, t.fh, 28, col), K.center_v(K.L(hp_txt, t.fb, 15, t.text))]))
-	if str(s.note) != "" and _note_on(s):
-		v.add_child(K.L("%s: %s" % [s.to, s.note], t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if _note_of(s) != "" and _note_on(s):
+		v.add_child(K.L("%s: %s" % [s.to, _note_of(s)], t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if str(s.get("mast_line", "")) != "":
 		var ml := K.L(str(s.mast_line), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		ml.name = "MastLine"
@@ -1382,7 +1392,7 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 	var o: Dictionary = s.options[s.pick]
 	var dmg := int(s.applied)
 	var undo: bool = o.get("undo", false)
-	var big := ("%d %s" % [dmg, s.type]).strip_edges() if dmg > 0 and not s.get("gone", false) else ("Destroyed" if dmg > 0 else ("Undone" if undo else ("Miss" if s.kind == "roll" else (("No effect" if s.kind == "pool" else "Saved") if not o.on else "No damage"))))
+	var big := ("%d %s" % [dmg, s.type]).strip_edges() if dmg > 0 and not s.get("gone", false) else ("Destroyed" if dmg > 0 else ("Undone" if undo else ("Miss" if s.kind == "roll" and not _immune_hit(s) else (("No effect" if s.kind == "pool" else "Saved") if not o.on else "No damage"))))
 	var under := ""  # a condition that came with the damage: under it (beside it they ran off a phone)
 	if s.get("cond") is Array and (s.cond as Array).size() and dmg <= 0 and s.get("cond_on", false) == true:
 		big = _cond_words(s)  # Hold Person in a joined card: Paralyzed
@@ -1411,8 +1421,8 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 			bits.append("down")
 	elif int(s.hp_max) > 0:
 		bits.append("HP %d / %d" % [int(s.hp), int(s.hp_max)])
-	if str(s.note) != "" and _note_on(s):
-		bits.append(str(s.note))
+	if _note_of(s) != "" and _note_on(s):
+		bits.append(_note_of(s))
 	if str(s.get("mast_line", "")) != "":
 		bits.append(str(s.mast_line))
 	if str(s.get("fort_line", "")) != "":
@@ -1598,7 +1608,7 @@ static func grapple_cond(net, e: Dictionary, on: bool) -> void:
 	if n == "" and str(e.get("what", "")) == "Shove":
 		_push(net, e, on)
 	elif n != "" and str(e.get("to_id", "")) != "" and not net.fight.is_empty():
-		net.fight_op({"op": "cond", "id": str(e.to_id), "n": n, "on": on, "left": -1})
+		net.fight_op({"op": "cond", "id": str(e.to_id), "n": n, "on": on, "left": -1}.merged({"uid": str(e.get("id", ""))} if n == "Prone" else {}))
 
 # A shove's push (the user, 2026-12-11: "yes to the push doing a shove"): the target one square
 # straight away from the player's token, on the host's map and every screen; back where it stood
