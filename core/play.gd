@@ -691,14 +691,18 @@ static func death_count(success: int, fail: int) -> String:
 
 static func set_temp(ch: Dictionary, amount: int) -> void:
 	_state(ch)["tempHp"] = maxi(0, amount)
+	_state(ch).erase("tempFrom")
 
 # Temporary hit points don't add up: the higher of the two stays (both editions). True when they
-# went up.
-static func give_temp(ch: Dictionary, amount: int) -> bool:
+# went up. from: what they end with (a Potion of Heroism's hour: its record's key, core/item_play.gd _conds_after).
+static func give_temp(ch: Dictionary, amount: int, from := "") -> bool:
 	var st := _state(ch)
 	if amount <= int(U.num(st.get("tempHp"))):
 		return false
 	st["tempHp"] = amount
+	st.erase("tempFrom")
+	if from != "":
+		st["tempFrom"] = from
 	return true
 
 # Damage of a type after this character's immunities, resistances and vulnerabilities, as a hit
@@ -1646,15 +1650,33 @@ static func set_equipped(ch: Dictionary, id: String, on: bool) -> Array:
 				off.append(str(o.get("name", "")))
 	return off
 
-# Attune or end attunement. False when all three slots are taken (nothing changes).
+# Attuned to another copy of this item already (the same name, "+1" and the like included)? Both years: "you
+# can't attune to more than one copy of an item" (two Rings of Protection).
+static func copy_attuned(ch: Dictionary, id: String) -> bool:
+	var it = item(ch, id)
+	return it is Dictionary and U.ag(ch, "items").any(func(o): return o is Dictionary and U.truthy(o.get("attuned")) and str(o.get("id", "")) != id \
+			and str(o.get("name", "")).strip_edges().to_lower() == str(it.get("name", "")).strip_edges().to_lower())
+
+# Attune or end attunement. False when all three slots are taken, or on a second copy (nothing changes).
 static func set_attuned(ch: Dictionary, id: String, on: bool) -> bool:
 	var it = item(ch, id)
 	if not (it is Dictionary):
 		return false
+	if on and not U.truthy(it.get("attuned")) and copy_attuned(ch, id):
+		return false
 	if on and not U.truthy(it.get("attuned")) and attuned_count(ch) >= attune_max(ch):
 		return false
 	it["attuned"] = on
+	if ItemRules.curses(it):
+		it["cursed"] = true  # it stays when the armor's off or the attunement ends (lift_curse)
 	return true
+
+# Remove Curse or the like on a cursed item: the curse is over, and with it the attunement (that spell's words).
+static func lift_curse(ch: Dictionary, id: String) -> void:
+	var it = item(ch, id)
+	if it is Dictionary:
+		it.erase("cursed")
+		it["attuned"] = false
 
 static func set_charges_used(ch: Dictionary, id: String, used: int) -> void:
 	var it = item(ch, id)
@@ -1782,8 +1804,8 @@ static func recharge_items(ch: Dictionary, long: bool) -> Array:
 	var out := []
 	for it in U.ag(ch, "items"):
 		var c = it.get("charges")
-		if not (c is Dictionary) or int(U.num(c.get("used"))) == 0:
-			continue
+		if not (c is Dictionary) or int(U.num(c.get("used"))) == 0 or ItemSpells.family(str(it.get("name", ""))) == "Luck Blade":
+			continue  # (a Luck Blade's Wishes never come back)
 		var r := str(c.get("reset", "other"))
 		if not (r == "short" or (long and (r == "long" or r == "dawn"))):
 			continue
@@ -1792,7 +1814,9 @@ static func recharge_items(ch: Dictionary, long: bool) -> Array:
 		var how := ""
 		if r == "dawn":
 			var m := RegEx.create_from_string("(\\d+)d(\\d+)(?:\\s*\\+\\s*(\\d+))?").search(str(c.get("resetText", "")) + " " + str(it.get("description", "")))
-			if m != null:
+			if str(c.get("resetText", "")).contains("regains 1 expended charge"):
+				back = 1  # 2024's Rod of Resurrection (the d20 in its words is for the last charge)
+			elif m != null:
 				back = int(m.get_string(3)) if m.get_string(3) != "" else 0
 				for k in int(m.get_string(1)):
 					back += randi_range(1, int(m.get_string(2)))

@@ -31,6 +31,7 @@ const Clock := preload("res://core/clock.gd")
 #   adv / dis: [[kind ("attack", "check", "save"), ability ("" any)]] on d20 rolls (core/play.gd).
 #   cond: a condition it gives while on · breaks: what ends it early ("attack", "cast", "damage")
 #   charge: charges spent to switch it on · carried: works from the pack (not only when equipped)
+#   turn_end: until the end of your next turn, as Haste's lethargy (to_turn_end)
 #   rounds: lasts this many rounds (a minute or less) · hours: lasts this long (a short rest, an
 #     hour, ends what lasts an hour or less) · hours_dice: rolled when drunk ("1d4")
 #   temp: temporary hit points · bless: Bless's d4 on attack rolls and saves · haste: Haste's extra
@@ -61,6 +62,8 @@ const SWITCHES := {
 			"text": "Invisible, with what you wear and carry, until you attack or cast a spell, take the ring off, or become visible (a bonus action)."},
 		"2024": {"on": "action", "off": "bonus", "verbs": ["Turn invisible", "Become visible"], "state": "invisible", "cond": "Invisible",
 			"text": "Invisible until you take the ring off or become visible again (a Bonus Action)."}},
+	"Cloak of Invisibility": {"2024": {"on": "action", "off": "free", "verbs": ["Pull the hood up", "Pull it down"], "state": "invisible", "cond": "Invisible", "charge": 1, "hours": 1,
+		"text": "Invisible for 1 hour (1 of the cloak's 3 charges; 1d3 come back at dawn), or until you pull the hood down or stop wearing it."}},
 	"Broom of Flying": {"2014": {"on": "free", "off": "free", "verbs": ["Ride it", "Land"], "state": "flying", "carried": true, "mods": [["set", "innate-speed-flying", 50]],
 			"text": "Astride it, after its command word: a flying speed of 50 ft (30 ft carrying over 200 lb). It stops hovering when you land."},
 		"2024": {"on": "action", "off": "free", "verbs": ["Ride it", "Land"], "state": "flying", "carried": true, "mods": [["set", "innate-speed-flying", 50]],
@@ -70,7 +73,7 @@ const SWITCHES := {
 	"Gem of Seeing": {"all": {"on": "action", "off": "free", "verbs": ["Look through it", "Put it away"], "state": "seeing", "charge": 1, "carried": true, "hours": 0.17,
 		"mods": [["sense", "truesight", 120]],
 		"text": "Truesight out to 120 ft for 10 minutes, while you peer through the gem (1 charge)."}},
-	"Robe of Scintillating Colors": {"all": {"on": "action", "off": "free", "verbs": ["Dazzle", "Stop"], "state": "dazzling", "charge": 1, "rounds": 1, "against": true,
+	"Robe of Scintillating Colors": {"all": {"on": "action", "off": "free", "verbs": ["Dazzle", "Stop"], "state": "dazzling", "charge": 1, "rounds": 1, "turn_end": true, "against": true,
 		"text": "Until the end of your next turn: bright light 30 ft (dim 30 ft more), and creatures that can see you have disadvantage on attacks against you. Those in the bright light who see it start: DC 15 Wisdom save or stunned until it ends (the DM rolls)."}},
 	"Ring of X-ray Vision": {"all": {"on": "action", "off": "free", "verbs": ["See through walls", "Stop"], "state": "x-ray", "rounds": 10,
 		"text": "X-ray vision out to 30 ft for 1 minute. Using it again before a long rest: a DC 15 Constitution save or 1 level of exhaustion."}},
@@ -105,6 +108,10 @@ const POTIONS := {
 		"2024": {"hours": 1, "adv": [["save", "str"], ["save", "dex"], ["save", "con"]],
 			"mods": [["resistance", "bludgeoning", null], ["resistance", "piercing", null], ["resistance", "slashing", null], ["immunity", "prone", null]],
 			"text": "Gaseous Form for 1 hour (no Concentration), or until you end it (a Bonus Action): a Fly Speed of 10 ft (you hover) and no other; Resistance to Bludgeoning, Piercing and Slashing damage; immune to Prone; Advantage on Strength, Dexterity and Constitution saves; you can't attack or cast spells."}},
+	"Potion of Invulnerability": {"2024": {"rounds": 10, "mods": [["resistance", "acid", null], ["resistance", "bludgeoning", null], ["resistance", "cold", null], ["resistance", "fire", null],
+			["resistance", "force", null], ["resistance", "lightning", null], ["resistance", "necrotic", null], ["resistance", "piercing", null], ["resistance", "poison", null],
+			["resistance", "psychic", null], ["resistance", "radiant", null], ["resistance", "slashing", null], ["resistance", "thunder", null]],
+		"text": "Resistance to all damage for 1 minute."}},
 	"Potion of Resistance": {"all": {"hours": 1, "pick": true, "text": "Resistance to %s damage for 1 hour."}},
 	"Potion of Giant Strength": {"all": {"hours": 1, "score": true, "text": "Strength %d for 1 hour (no change if yours is that or higher)."}},
 	"Potion of Mind Reading": {"2014": {"rounds": 10, "text": "Detect Thoughts (save DC 13), as the spell: 1 minute."},
@@ -380,6 +387,8 @@ static func set_switch(ch: Dictionary, it: Dictionary, on: bool, fight_id := "",
 			c["used"] = int(U.num(c.get("used"))) + int(e.charge)
 	var r := {"key": "sw:" + id, "kind": "switch", "id": id, "name": str(it.get("name", "")), "fam": fam, "year": year_of(ch),
 		"at": int(Time.get_unix_time_from_system()), "fight": fight_id, "round": round, "rounds": int(e.get("rounds", 0)), "hours": float(e.get("hours", 0))}
+	if e.get("turn_end", false):
+		r["made"] = my_turn  # (it lasts through the next one)
 	_put(ch, all_on(ch) + [r])
 	return _cond_on(ch, e)
 
@@ -437,6 +446,9 @@ static func _conds_after(ch: Dictionary, gone: Array, tired := true, again := fa
 			var dmg := int(U.num(ch.state.get("damage", 0)))
 			ch.state["damage"] = maxi(0, dmg - hp)
 			r["cut"] = mini(dmg, hp)  # (an Undo puts it back: undo_end)
+	# A Potion of Heroism's temporary hit points "last for 1 hour": what's left of them goes with it.
+	if ch.get("state") is Dictionary and gone.any(func(r): return str(r.get("key", "")) == str(ch.state.get("tempFrom", "-"))):
+		Play.set_temp(ch, 0)
 	var still := {}
 	for r in records(ch):
 		var c := str(entry_of(ch, r).get("cond", ""))
@@ -475,13 +487,17 @@ static func lethargy(ch: Dictionary, no_act := false) -> String:
 			return str(r.name)
 	return ""
 
+# Does it last until the end of your next turn (a lethargy, a Robe of Scintillating Colors)?
+static func to_turn_end(ch: Dictionary, r: Dictionary) -> bool:
+	return r.get("tired", false) or entry_of(ch, r).get("turn_end", false)
+
 # Your turn starts (key: core/table_net.gd _turn_key): a lethargy from before it ends with this turn
 # (armed); one begun in it (made) waits for the next. One armed for a turn of yours whose end this
 # device missed (the app closed) is over. Names ended.
 static func lethargy_turn_start(ch: Dictionary, key: String) -> Array:
 	var gone := []
 	for r in records(ch):
-		if not r.get("tired", false):
+		if not to_turn_end(ch, r):
 			continue
 		var armed := str(r.get("armed", ""))
 		if armed != "" and armed != key:
@@ -492,7 +508,7 @@ static func lethargy_turn_start(ch: Dictionary, key: String) -> Array:
 
 # Your turn ends: the lethargy that was to end with it is over. Names ended.
 static func lethargy_turn_end(ch: Dictionary, key: String) -> Array:
-	return _lethargy_off(ch, records(ch).filter(func(r): return r.get("tired", false) and str(r.get("armed", "")) == key))
+	return _lethargy_off(ch, records(ch).filter(func(r): return to_turn_end(ch, r) and str(r.get("armed", "")) == key))
 
 static func _lethargy_off(ch: Dictionary, gone: Array) -> Array:
 	if gone.is_empty():
@@ -523,7 +539,7 @@ static func prune(ch: Dictionary, fight_id: String, round := -1) -> Array:
 		var n := int(r.get("rounds", 0))
 		if n <= 0:
 			return false
-		if r.get("tired", false):
+		if to_turn_end(ch, r):
 			# Haste's lethargy ends with your next turn (lethargy_turn_end). With no fight, after a minute of
 			# the clock (or the first turn of a fight started meanwhile, which takes it in above); in one, two
 			# rounds at most, in case this device missed that turn's end.
@@ -589,10 +605,13 @@ static func undo_end(ch: Dictionary, back: Array) -> void:
 		r.erase("cut")
 		_cond_on(ch, entry_of(ch, r))
 
-# A rest: a long one ends everything; a short one (an hour) what lasts an hour or less, and the
-# switches (a flame put out, boots stopped).
+# A rest: a long one (8 hours) ends everything but what lasts longer (24 hours of water breathing: the second one
+# ends that); a short one (an hour) what lasts an hour or less, and the switches (a flame put out, boots stopped).
 static func rest(ch: Dictionary, long: bool) -> void:
-	var gone := all_on(ch).filter(func(r): return long or str(r.get("kind", "")) == "switch" or float(r.get("hours", 0)) <= 1.0)
+	var gone := all_on(ch).filter(func(r): return str(r.get("kind", "")) == "switch" or float(r.get("hours", 0)) <= (8.0 if long else 1.0) or (long and r.get("slept", false)))
+	if long:
+		for r in all_on(ch):
+			r["slept"] = true
 	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
 	_conds_after(ch, gone, false)  # an hour of rest: its lethargy long over
 
@@ -724,7 +743,7 @@ static func _hours(h: float) -> String:
 
 # Its time, in short: "7 rounds left" in a fight, "1 hour · since 20:42", "" for a switch with no end.
 static func time_line(ch: Dictionary, r: Dictionary, fight_id := "", round := -1) -> String:
-	if r.get("tired", false):
+	if to_turn_end(ch, r):
 		return "until the end of this turn" if my_turn != "" and str(r.get("armed", "")) == my_turn else "until the end of your next turn"
 	var n := int(r.get("rounds", 0))
 	if n > 0 and str(r.get("fight", "")) != "" and str(r.fight) == fight_id and round >= 0:

@@ -71,7 +71,7 @@ static func no_surprise(ch: Dictionary) -> String:
 		var nm := str(it.get("name", "")) if it is Dictionary else ""
 		if nm == "" or not U.truthy(it.get("equipped")) or (U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned"))):
 			continue
-		if ("Awareness" in nm) if nm.begins_with("Ioun Stone") else says.call(it):
+		if ("Awareness" in nm and not Edition.is_2024(ch)) if nm.begins_with("Ioun Stone") else says.call(it):  # (2024's gives advantage: ItemRules.WORN)
 			return nm
 	for r in load("res://core/item_play.gd").records(ch):
 		if str(r.get("name", "")) == "Foresight" and not Edition.is_2024(ch):

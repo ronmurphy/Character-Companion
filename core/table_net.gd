@@ -2749,6 +2749,9 @@ func take_hit(h: Dictionary) -> void:
 	if dmg > 0 and load("res://core/reactions.gd").magic_missile(h) and load("res://core/item_play.gd").shielded(ch):
 		dmg = 0
 		note = "Shield: no damage from Magic Missile"
+	elif dmg > 0 and load("res://core/reactions.gd").magic_missile(h) and not load("res://core/item_rules.gd").wearing(ch, "Brooch of Shielding").is_empty():
+		dmg = 0
+		note = "Brooch of Shielding: no damage from Magic Missile"
 	# Immunity, a cut by a roll (2024's Ring of Warmth), resistance (2014's Armor of Invulnerability
 	# against a hit that isn't magic), vulnerability: core/play.gd after_defenses, as the HP pad has it.
 	var ad: Array = Play.after_defenses(ch, dmg, ty, h.get("magic", false) == true)
@@ -6500,13 +6503,13 @@ func _leth_turns() -> void:
 	IP.my_turn = mine
 	if mine != "":
 		over.append_array(IP.lethargy_turn_start(ch, mine))
-	if IP.lethargy(ch) != "":
+	if IP.records(ch).any(func(r): return r.has("armed")):
 		_saved()  # the turn it ends with, kept (armed) for after a restart
 	if over.size():
 		_saved()
 		if is_inside_tree():
 			_tell_sheets(0)
-		say("buff", "%s is over: you can move and act again." % str(over[0]).get_slice(" (", 0), 6.0)
+		say("buff", ("%s is over: you can move and act again." if str(over[0]).begins_with("Lethargy") else "%s ends: its time is up.") % str(over[0]).get_slice(" (", 0), 6.0)
 
 # The banner's Undo: the Rage the end of the turn took is back (the app didn't see the hit or the
 # attack that kept it going: the DM's word goes).

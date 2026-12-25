@@ -2370,7 +2370,7 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 			ex.adv_more.append("Pack Tactics: %s is next to %s" % [str(x.get("name", "an ally")), who])
 	# The target's worn items (core/item_rules.gd against_you): a Cloak of Displacement's
 	# disadvantage, an Arrow-Catching Shield's +2 AC against ranged attacks, Adamantine armour.
-	var worn: Dictionary = ItemRules.against_you(sh, ranged, tc, who) if not sh.is_empty() else {"dis": [], "ac": 0, "no_crit": ""}
+	var worn: Dictionary = ItemRules.against_you(sh, ranged, tc, who, desc.contains("Spell Attack")) if not sh.is_empty() else {"dis": [], "ac": 0, "no_crit": ""}
 	ex.dis_more.append_array(worn.dis)
 	# Reckless Attack on (core/effects.gd): attacks against them have advantage until their next turn
 	# (both years; Duet's SRD check, 2026-12-17: the toggle's "against" was never read).

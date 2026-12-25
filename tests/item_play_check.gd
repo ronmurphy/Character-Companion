@@ -513,12 +513,16 @@ func _init() -> void:
 		Play.long_rest(ch)
 		ok(y + " a long rest: nothing in play", ItemPlay.records(ch).is_empty())
 
-	# Every switch and potion has its text in both years.
+	# Every switch and potion has its text in both years (a 2024 item, the Cloak of Invisibility, in its own).
 	for y in ["2014", "2024"]:
 		for k in ItemPlay.SWITCHES:
+			if k in ["Cloak of Invisibility"] and y == "2014":
+				continue
 			var e := ItemPlay.switch_entry(k, y)
 			ok("%s %s: text and turns" % [y, k], str(e.get("text", "")) != "" and str(e.get("on", "")) in ["bonus", "action", "free"] and str(e.get("off", "")) in ["bonus", "action", "free"], e)
 		for k in ItemPlay.POTIONS:
+			if k in ["Potion of Invulnerability"] and y == "2014":
+				continue
 			ok("%s %s: text" % [y, k], str(ItemPlay.potion_entry(k, y).get("text", "")) != "")
 
 	for y in ["2014", "2024"]:

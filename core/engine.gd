@@ -44,13 +44,18 @@ static func active_modifiers(ch: Dictionary) -> Array:
 	# aura_of; the review, 2026-12-23: a CHA 8 paladin's own saves went down by 1).
 	out = out.map(func(m): return m.merged({"least": 1}) if own_aura.call(m) else m)
 	for it in U.ag(ch, "items"):
-		if not U.truthy(it.get("equipped")):
-			continue
-		if U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
+		var on: bool = U.truthy(it.get("equipped")) and (U.truthy(it.get("attuned")) or not U.truthy(it.get("requiresAttunement")))
+		# "While the sword is on your person": a Luck Blade's +1 to saves, carried too.
+		on = on or (U.truthy(it.get("attuned")) and str(it.get("name", "")).begins_with("Luck Blade"))
+		if not on and not U.truthy(it.get("cursed")):
 			continue
 		for m in ItemRules.mods_of(it, Edition.of(ch)):  # the app's own items: what they do (core/item_rules.gd)
 			if m.get("subType") == "magic":
 				continue  # a weapon's own +X: attacks only
+			if not on:  # an Armor of Vulnerability taken off, or its attunement ended: its curse alone stays
+				if m.get("type") == "vulnerability":
+					out.append(m.merged({"from": it.get("name")}, true))
+				continue
 			if U.truthy(m.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
 				continue
 			if m.get("classes") is Array and not (m.classes as Array).any(func(k): return Effects.class_level(ch, str(k)) > 0):
@@ -392,6 +397,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 		# Who gives advantage or disadvantage on it (rolled with it: ui/sheet.gd _skill_btn): an item, a
 		# feature, armour that's loud (Stealth), armour worn untrained (STR and DEX checks).
 		var adv_from: Array = x.find("advantage", id).map(func(m): return x.src(m))
+		var climb: int = x.find("advantage", id).filter(func(m): return str(m.get("restriction", "")) == "to climb").size()
 		var dis_from: Array = x.find("disadvantage", id).map(func(m): return x.src(m))
 		if id == "athletics" and athlete24 and not ("Remarkable Athlete" in adv_from):
 			adv_from.append("Remarkable Athlete")
@@ -401,6 +407,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 			dis_from.append(untrained_now + " (not trained)")
 		skills.append({"id": id, "name": s[2], "ability": ab, "prof": prof, "total": int(total(parts)), "parts": parts,
 			"advantage": adv_from.size() > 0, "disadvantage": dis_from.size() > 0, "advFrom": adv_from, "disFrom": dis_from})
+		if climb > 0 and climb == adv_from.size():
+			skills[-1]["climb"] = true  # a Potion of Climbing's alone: not for a grapple or a shove (core/grapple.gd)
 		if ab != s[1]:
 			skills[-1]["calm"] = int(total(parts)) - x.am(ab) + calm  # its passive score: no check is made
 	# Wild Shape, both years: you also gain the beast's skill and save proficiencies, and where its stat
@@ -765,7 +773,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var magic := 0.0
 		# A weapon that needs attunement: its +N only once attuned (the item sweep, 2026-12-17: a worn
 		# Defender kept its +3 unattuned).
-		var unattuned: bool = U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned"))
+		# 2014's Hammer of Thunderbolts has its +1 all the same: only its Giant's Bane "Requires Attunement".
+		var unattuned: bool = U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned")) \
+			and (Edition.is_2024(ch) or not str(it.get("name", "")).begins_with("Hammer of Thunderbolts"))
 		for m in U.ag(it, "modifiers"):
 			if m.get("type") == "bonus" and m.get("subType") == "magic" and not unattuned:
 				magic += U.num(m.get("value"))
@@ -937,7 +947,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 	for s in spells:
 		if U.num(s.get("level")) == 0 and U.truthy(s.get("attack")) and s.computed.damage != null:
 			attacks.append({"name": s.name, "kind": "spell", "toHit": s.computed.toHit,
-				"parts": [{"label": "Proficiency", "value": pb}, {"label": SHORT[s.computed.ability] + " modifier", "value": x.am(s.computed.ability)}],
+				"parts": [{"label": "Proficiency", "value": pb}, {"label": str(SHORT.get(s.computed.ability, "No spellcasting")) + " modifier", "value": x.am(s.computed.ability)}],
 				"proficient": true, "damage": s.computed.damage.text, "notes": s.computed.rangeText,
 				"ranged": str(s.get("attack", "")) == "ranged"})  # Fire Bolt: a ranged attack (an enemy within 5 ft: disadvantage)
 			if s.computed.has("advFrom"):

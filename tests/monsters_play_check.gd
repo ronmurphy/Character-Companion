@@ -6,7 +6,7 @@ extends "res://tests/mastery_check.gd"
 const Play := preload("res://core/play.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 94
+const ALL_OF_THEM := 96
 
 var net
 var mv
@@ -195,6 +195,15 @@ func _allies() -> void:
 	net.sheets["dev1"].state.erase("damage")
 	gob.erase("npc")
 	gob["target"] = "eri"
+
+	# Eri's Spellguard Shield: "spell attacks have disadvantage against you" (2014's blocks say which are).
+	var dis := func(k: String, n: String) -> Array:
+		be(k)
+		return DmCard.adv_rules(mv, gob, Monsters.of(gob), act(k, "2014", n)).get("dis", [])
+	net.sheets["dev1"].items.append({"id": "sg", "name": "Spellguard Shield", "equipped": true, "attuned": true, "attunement": true, "quantity": 1})
+	ok("a lich's Paralyzing Touch at a Spellguard Shield: disadvantage", has_word(dis.call("lich", "Paralyzing Touch"), "Spellguard Shield"), dis.call("lich", "Paralyzing Touch"))
+	ok("…not a wolf's bite", not has_word(dis.call("wolf", "Bite"), "Spellguard Shield"))
+	net.sheets["dev1"].items.clear()
 
 func _bloodied() -> void:
 	be("giant-boar", "2024")

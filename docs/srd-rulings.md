@@ -110,3 +110,8 @@ Look here before reporting or changing one of these. A choice stands until the o
   one-spell rules look at that turn, not at the one it goes off in.
 - **An area placed near a wall the player can't see:** the shape is drawn as if the wall weren't there, so it doesn't give a hidden room
   away. Who's in it still goes by the real walls.
+- **Attuned to one copy only:** "the same item" is the same full name, "+1" included: a +1 and a +2 of a kind are two items.
+- **An item's effect of 24 hours:** a long rest doesn't end it, the second one does.
+- **Lifting an item's curse** ends the attunement too. Taking the item off doesn't lift it.
+- **"When you roll a 20"** (a Vorpal Sword, a Sword of Sharpness) means the d20 shows 20, not any critical hit.
+- **A Helm of Brilliance's gems and a Luck Blade's Wishes** are rolled once by the app, the same on every device.

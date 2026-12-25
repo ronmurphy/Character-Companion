@@ -574,7 +574,7 @@ static func _apply_op(c: Dictionary, o) -> String:
 			if o.op == "equip":
 				Play.set_equipped(c, id, on)
 			elif not Play.set_attuned(c, id, on):
-				return "attunement_full"
+				return "attuned_to_a_copy" if Play.copy_attuned(c, id) else "attunement_full"
 		"add_item":
 			var name := str(o.get("name", "")).strip_edges()
 			if name == "": return "bad_name"
