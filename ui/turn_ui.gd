@@ -29,6 +29,7 @@ const Effects := preload("res://core/effects.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const Channel := preload("res://core/channel.gd")
 const ClassPlay := preload("res://core/class_play.gd")
+const Again := preload("res://core/again.gd")
 const Clock := preload("res://core/clock.gd")
 const PREFS := "user://app.cfg"
 const DmDock := preload("res://ui/dm_dock.gd")
@@ -1772,7 +1773,7 @@ func _ask_card(me: Dictionary) -> Control:
 	var real := RollPad.real_dice()
 	var app_roll := func():
 		if _init_asking or _hand.rolling():
-			return  # a held Bardic Inspiration die is being asked about (_init_inspire)
+			return  # what can still help it is being asked about (_init_again)
 		var r := Play.roll_d20(ch, "init", "dex", "", more)
 		var total := int(r.d) + bonus - int(r.minus)
 		var said := "d20 (%s) %s %d" % [", ".join(r.dice.map(func(x): return str(x))), "+" if bonus >= 0 else "−", absi(bonus)]
@@ -1781,12 +1782,11 @@ func _ask_card(me: Dictionary) -> Control:
 		_hand.add_d20(r)
 		_hand.fly(get_tree(), ch, {"n": total, "what": ": initiative"})
 		load("res://ui/dice_moment.gd").d20(get_tree(), ch, _hand, int(r.d), "init")
-		if not Play.inspired(ch).is_empty():
+		if Again.has(ch, "init").size():
 			await _hand.wait()  # seen before the question
-		var bi: int = await _init_inspire(int(r.d), said, total)
-		if bi > 0:
-			total += bi
-			said += " + %d Bardic Inspiration" % bi
+		for p in await _init_again(r, bonus):
+			total += int(p[0])
+			said += " + %d %s" % [int(p[0]), str(p[1])]
 		_hand.then(net.fight_op.bind({"op": "init", "id": str(me.id), "total": total, "d": int(r.d)}))
 		_hand.then(net.say.bind("init", "Initiative: %s = %d" % [said, total], 5))
 	# Real dice: what the app's own roll would count too (Codex's review, 2026-12-16): advantage or
@@ -1809,8 +1809,10 @@ func _ask_card(me: Dictionary) -> Control:
 			load("res://ui/dice_moment.gd").d20(get_tree(), ch, null, int(r.n), "init")
 			if Play.next_roll(ch) != "":
 				Play.set_next_roll(ch, "")  # the one-roll advantage or disadvantage, used up (as Play.roll_d20)
-			var bi: int = await _init_inspire(int(r.n), "your d20 (%d) %s %d" % [int(r.n), "+" if bonus - int(fx.minus) >= 0 else "−", absi(bonus - int(fx.minus))], int(r.total))
-			net.fight_op({"op": "init", "id": str(me.id), "total": int(r.total) + bi, "d": int(r.n), "real": true})
+			var more_n := 0
+			for p in await _init_again({"d": int(r.n), "real": true}, bonus - int(fx.minus)):
+				more_n += int(p[0])
+			net.fight_op({"op": "init", "id": str(me.id), "total": int(r.total) + more_n, "d": int(r.n), "real": true})
 		elif r.has("app"):
 			app_roll.call()
 	var later := func():
@@ -1827,19 +1829,21 @@ func _ask_card(me: Dictionary) -> Control:
 	v.add_child(row)
 	return _panel(v, [16, 12, 16, 14])
 
-# Initiative is a Dexterity check: a bard's die held on the sheet is asked about before it's sent
-# (ui/sheet.gd _inspire_offer; Duet's SRD gaps, 2026-12-20, #8). What it added, 0 when not used.
+# Initiative is a Dexterity check: a bard's die, Dark One's Own Luck and 2014's Peerless Skill are asked about before
+# it's sent (ui/sheet.gd _again, core/again.gd). What they added: [[n, name]…].
 var _init_asking := false
 var _hand := DiceHand.new()  # the 3D dice of the rolls made here
 
-func _init_inspire(d: int, said: String, total: int) -> int:
+func _init_again(r: Dictionary, bonus: int) -> Array:
 	var sh = _sheet()
-	if sh == null or Play.inspired(ch).is_empty():
-		return 0
+	if sh == null or Again.has(ch, "init").is_empty():
+		return []
 	_init_asking = true
-	var n: int = await sh._inspire_offer("init", d, "", "Initiative", "%s = %d" % [said, total], total)
+	var q := {"kind": "init", "ab": "dex", "title": "Initiative", "d": int(r.d), "dice": r.get("dice", []), "bonus": bonus, "minus": int(r.get("minus", 0)),
+		"minus_why": str(r.get("minus_why", "")), "real": r.get("real", false) == true}
+	await sh._again(q)
 	_init_asking = false
-	return n
+	return q.get("plus", [])
 
 # ---------- your turn: the strip ----------
 
@@ -2584,7 +2588,7 @@ func _stable_roll(e: Dictionary) -> void:
 		if sk is Dictionary and str(sk.get("id", "")) == "medicine":
 			med = sk
 	var nm := str(e.get("name", "?"))
-	var r: Array = await sh._d20("check", "wis", int(med.get("total", 0)), "Medicine: stabilize %s (DC 10)" % nm, "", {"adv": med.get("advFrom", []), "dis": med.get("disFrom", []), "prof": U.num(med.get("prof")) >= 1})
+	var r: Array = await sh._d20("check", "wis", int(med.get("total", 0)), "Medicine: stabilize %s (DC 10)" % nm, "", {"adv": med.get("advFrom", []), "dis": med.get("disFrom", []), "prof": U.num(med.get("prof")) >= 1, "dc": 10})
 	if r.is_empty():
 		return
 	net.turn_use("action", "Help" if Bonus.rules(ch) == "2024" else "Stabilize")
@@ -2934,7 +2938,7 @@ func _grapple_go(what: String, how: String, tg: Dictionary, size: int) -> void:
 		_bonus_toast(title, Grapple.words(e)[1])
 	else:
 		var ath: Dictionary = Grapple.athletics(comp)
-		var r: Array = await sh._d20("check", "str", int(ath.total), "Athletics: " + title, str(ath.mode), {"prof": ath.prof})
+		var r: Array = await sh._d20("check", "str", int(ath.total), "Athletics: " + title, str(ath.mode), {"prof": ath.prof, "contest": true})
 		if r.is_empty() or not is_instance_valid(sh):
 			return  # tapped away: no roll, nothing used
 		e["roll"] = int(r[1])

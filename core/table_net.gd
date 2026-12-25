@@ -2568,12 +2568,14 @@ func _hit_in(h: Dictionary) -> void:
 			h["save_d"] = int(r.n)
 			h["save_app"] = r.get("app", false) == true
 			h["save_how"] = str(r.get("how", ""))
-			# The card offered a held Bardic Inspiration die on this roll (ui/save_ask.gd _inspire): Bless's
-			# d4 rolled there to say whether it fails, and the die if it was used.
+			# The card offered what can still help this roll (ui/save_ask.gd _again): Bless's d4 rolled there to
+			# say whether it fails, a bard's die if it was used, and what else was added (Indomitable's level).
 			if int(r.get("b4", 0)) > 0:
 				h["save_b4"] = int(r.b4)
 			if int(r.get("insp", 0)) > 0:
 				h["save_insp"] = int(r.insp)
+			if r.get("plus") is Array:
+				h["save_plus"] = r.plus
 	take_hit(h)
 
 # The saves that wait for this player's turn to start (_hit_in at_turn), one after the other.
@@ -2674,11 +2676,17 @@ func take_hit(h: Dictionary) -> void:
 		if load("res://core/item_play.gd").bless(ch) != "":
 			b4 = int(h.get("save_b4", 0)) if int(h.get("save_b4", 0)) > 0 else randi_range(1, 4)
 			h["save_b4"] = b4
-		# A held Bardic Inspiration die the player added on the save card (ui/save_ask.gd _inspire).
+		# What the player added on the save card (ui/save_ask.gd _again): a bard's die, and Indomitable's level,
+		# Dark One's Own Luck.
 		var bi := maxi(0, int(h.get("save_insp", 0)))
+		var more_n := 0
+		var more_said := ""
+		for p in h.get("save_plus", []):
+			more_n += int(p[0])
+			more_said += " + %d %s" % [int(p[0]), str(p[1])]
 		var cov := save_cover(h)
 		var might: int = load("res://core/class_play.gd").might(ch, "save", sab)  # 2024's Indomitable Might
-		var made := maxi(might, d + b - mn + b4 + bi + cov) >= int(h.dc)
+		var made := maxi(might, d + b - mn + b4 + bi + more_n + cov) >= int(h.dc)
 		var auto := str(fx.fail)  # Unconscious, Paralyzed, Petrified, Stunned: STR and DEX saves fail
 		if auto != "":
 			made = false
@@ -2690,11 +2698,13 @@ func take_hit(h: Dictionary) -> void:
 			h["_b"] = b - mn
 			h["_b4"] = b4
 			h["_bi"] = bi
+			h["_more"] = more_n
+			h["_more_said"] = more_said
 			h["save_how"] = how
 			h["save_said"] = "%s save: %s (%d%s) %s%s%s%s%s = %d%s%s" % [sab.to_upper(), "their d20" if own else "d20", d, (", " + how) if how != "" else "",
 				("+ %d" % b) if b >= 0 else ("− %d" % -b), (" − %d %s" % [mn, str(fx.minus_why)]) if mn > 0 else "", (" + %d Bless" % b4) if b4 > 0 else "",
-				(" + %d Bardic Inspiration" % bi) if bi > 0 else "", (" + %d cover" % cov) if cov > 0 else "", d + b - mn + b4 + bi + cov,
-				(" (Indomitable Might: %d)" % might if might > d + b - mn + b4 + bi + cov else "") + ("" if h.get("hide_dc", false) else " vs DC %d" % int(h.dc)), ": made it" if made else ": failed"]
+				((" + %d Bardic Inspiration" % bi) if bi > 0 else "") + more_said, (" + %d cover" % cov) if cov > 0 else "", d + b - mn + b4 + bi + more_n + cov,
+				(" (Indomitable Might: %d)" % might if might > d + b - mn + b4 + bi + more_n + cov else "") + ("" if h.get("hide_dc", false) else " vs DC %d" % int(h.dc)), ": made it" if made else ": failed"]
 		h["save_made"] = made
 		# The DM's call put a condition on a failed save (ui/save_call.gd "On a fail, also").
 		# Two of them from two rays (Prismatic Spray's 8): "Restrained, Blinded".
@@ -2823,8 +2833,8 @@ func take_hit(h: Dictionary) -> void:
 			var s4 := int(h.get("_b4", 0))  # Bless's d4
 			var si := int(h.get("_bi", 0))  # a Bardic Inspiration die
 			e["save_roll"] = load("res://ui/combat_log.gd").roll("%s save" % sab.to_upper(), "d20 (%d%s) %s %d%s%s%s = %d" % [sd, (", " + str(h.get("save_how", ""))) if str(h.get("save_how", "")) != "" else "",
-				"+" if sb >= 0 else "−", absi(sb), (" + %d Bless" % s4) if s4 > 0 else "", (" + %d Bardic Inspiration" % si) if si > 0 else "",
-				(" + %d cover" % save_cover(h)) if save_cover(h) > 0 else "", sd + sb + s4 + si + save_cover(h)], "DC %d" % int(h.get("dc", 0)), not h.get("hide_dc", false))
+				"+" if sb >= 0 else "−", absi(sb), (" + %d Bless" % s4) if s4 > 0 else "", ((" + %d Bardic Inspiration" % si) if si > 0 else "") + str(h.get("_more_said", "")),
+				(" + %d cover" % save_cover(h)) if save_cover(h) > 0 else "", sd + sb + s4 + si + int(h.get("_more", 0)) + save_cover(h)], "DC %d" % int(h.get("dc", 0)), not h.get("hide_dc", false))
 	log_put(e)
 	if only:
 		load("res://ui/hit_card.gd").save_card(get_tree(), ch, h)

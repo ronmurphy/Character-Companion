@@ -202,7 +202,7 @@ func _inspiration() -> void:
 	roll.call("check", "Athletics check")
 	await _frames()
 	var asked := _label(root, "+ d8 Inspiration") != null
-	ok("a check: asked, \"+ d8 Inspiration\" or \"Keep …\", with the roll so far", asked and _label(root, "Keep ", true) != null and _labels(root).any(func(l): return l.begins_with("Athletics check: d20 (")), _labels(root))
+	ok("a check: asked, \"+ d8 Inspiration\" or \"Keep …\", with the roll so far", asked and _label(root, "Keep ", true) != null and _labels(root).any(func(l): return l.begins_with("Athletics check: ")) and _labels(root).any(func(l): return l.begins_with("d20 (")), _labels(root))
 	tap_text("+ d8 Inspiration")
 	await _frames()
 	var m := RegEx.create_from_string("d20 \\((\\d+)\\) \\+ 5 \\+ (\\d+) Bardic Inspiration = (\\d+)").search(str(res[0][0]) if res.size() else "")
@@ -256,9 +256,13 @@ func _inspiration() -> void:
 		break
 	ok("an attack: + d8 Inspiration's die is in the roll sent to the DM, said in its dice; the die gone", sent_ok, att)
 	Play.set_inspired(wren, 8, "Lyra", "2014")
-	var n20: int = await ws._inspire_offer("attack", 20, "", "Longsword", "d20 (20) + 5 = 25", 25)
-	var n1: int = await ws._inspire_offer("attack", 1, "", "Longsword", "d20 (1) + 5 = 6", 6)
-	var nf: int = await ws._inspire_offer("save", 9, "Paralyzed", "STR save", "d20 (9) + 3 = 12", 12)
+	var qs := [{"kind": "attack", "title": "Longsword", "d": 20, "bonus": 5}, {"kind": "attack", "title": "Longsword", "d": 1, "bonus": 5},
+		{"kind": "save", "title": "STR save", "d": 9, "bonus": 3, "fail": "Paralyzed"}]
+	for q in qs:
+		await ws._again(q)
+	var n20: int = qs[0].get("plus", []).size()
+	var n1: int = qs[1].get("plus", []).size()
+	var nf: int = qs[2].get("plus", []).size()
 	ok("…an attack's natural 1 or 20, and a save that fails on its own: never asked, the die kept", n20 == 0 and n1 == 0 and nf == 0 and _label(root, "+ d8 Inspiration") == null
 		and not Play.inspired(wren).is_empty(), [n20, n1, nf, _labels(root)])
 
@@ -274,7 +278,7 @@ func _inspiration() -> void:
 		pads[0]._finish({"n": 14 - bonus, "app": true})  # a 14: one short of DC 15
 	await _frames()
 	ok("the DM's save, 14 vs DC 15: the card asks + d8 Inspiration, saying it failed", pads.size() == 1 and _label(root, "+ d8 Inspiration") != null
-		and _labels(root).any(func(l): return l.contains("vs DC 15: a fail.")), _labels(root))
+		and _labels(root).any(func(l): return l == "DEX save: failed") and _labels(root).has("DC 15"), _labels(root))
 	tap_text("+ d8 Inspiration")
 	await _frames()
 	var said := str(h.get("save_said", ""))

@@ -1,0 +1,221 @@
+extends RefCounted
+# The question after a d20 that failed, or may have (core/again.gd has the rules): everything this character
+# can still do about it in one row on the roll's own card, with what it costs (the user's pick A, 2026-12-25,
+# mockups/shots/app/srd-4-6-options-roll-again.jpg). The save card (ui/save_ask.gd), the sheet's rolls
+# (ui/sheet.gd _d20; initiative too), a door's check (ui/door_card.gd) and a death save (ui/death_saves.gd) use it.
+# A DC the app knows: asked only on a fail that can still be turned. One it doesn't: "Did it fail?".
+
+const K := preload("res://ui/kit.gd")
+const Again := preload("res://core/again.gd")
+const Play := preload("res://core/play.gd")
+const RollPad := preload("res://ui/roll_pad.gd")
+
+# Asks about the roll q (core/again.gd), rolls what's picked and spends it; q is changed: d, dice, plus, notes
+# ([String], what happened, for the roll's message and History). q also has title ("WIS save"), what ("Hold
+# Person"), mode and dice (advantage), real (the player's own dice), hidden (a DC not to be told).
+# up(box) puts the card's words on screen and down() takes them off; the box gone any other way is Keep.
+# hand, fly: the 3D dice and what throws them and waits (none: only numbers).
+static func offer(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary, up := Callable(), down := Callable(), hand = null, fly := Callable()) -> void:
+	q["used"] = q.get("used", [])
+	q["notes"] = q.get("notes", [])
+	q["plus"] = q.get("plus", [])
+	var owed := []  # used and not spent yet: "if it still fails, it isn't expended"
+	while true:
+		var opts: Array = Again.options(ch, q)
+		if opts.is_empty():
+			break
+		var i: int = await _ask(tree, func(pick: Callable): return card(t, q, opts, pick), up, down)
+		if i < 0:
+			break
+		var o: Dictionary = opts[i]
+		if not await _take(tree, t, ch, q, o, hand):
+			break  # the roll pad closed: not used
+		if fly.is_valid():
+			await fly.call()
+		(q.used as Array).append(o.id)
+		if o.get("keeps", false):
+			owed.append(o)
+		else:
+			Again.spend(ch, o)
+		if owed.size() and int(q.get("dc", 0)) <= 0:
+			q["still"] = false
+			if await _ask(tree, func(pick: Callable): return made_card(t, q, owed, pick), up, down) == 1:
+				continue  # still failed: what's left may help
+			break
+	for o in owed:
+		if q.get("still", false) or (int(q.get("dc", 0)) > 0 and Again.total(q) < int(q.dc)):
+			q.notes.append("%s: it still fails, so the use isn't spent" % o.name)
+		else:
+			Again.spend(ch, o)
+
+# The number the card was answered with; -1 when it went another way (tapped away).
+static func _ask(tree: SceneTree, make: Callable, up: Callable, down: Callable) -> int:
+	var got := {"i": -1}
+	var host := {}
+	var box: Control = make.call(func(i: int):
+		got.i = i
+		if down.is_valid():
+			down.call()
+		elif is_instance_valid(host.get("n")):
+			host.n.queue_free())
+	if up.is_valid():
+		up.call(box)
+	else:
+		host["n"] = _float(tree, box)
+	if box.is_inside_tree():
+		await box.tree_exited
+	return got.i
+
+# A card of its own at the bottom of the screen, as the save card's.
+static func _float(tree: SceneTree, box: Control) -> Control:
+	var t: Dictionary = box.get_meta("t")
+	var dim := ColorRect.new()
+	dim.name = "AgainAsk"
+	dim.color = Color(0.02, 0.03, 0.05, 0.5)
+	K.full(dim)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	load("res://ui/back_rule.gd").hold(dim)
+	var card_p := K.P({"fill": Color(t.sheet.fill, 0.98), "radius": 18, "border": t.accent, "bw": 2.0, "shadow": true}, box, [20, 16, 20, 16])
+	card_p.mouse_filter = Control.MOUSE_FILTER_STOP
+	var lift := MarginContainer.new()
+	lift.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	lift.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	lift.add_theme_constant_override("margin_bottom", int(8 * K.S))
+	lift.add_child(card_p)
+	dim.add_child(lift)
+	var sides := func():
+		var side := maxf(K.sheet_side(dim.size.x), (dim.size.x - 520 * K.S) / 2.0)
+		for s in ["left", "right"]:
+			lift.add_theme_constant_override("margin_" + s, int(side))
+	dim.resized.connect(sides)
+	tree.root.add_child(dim)
+	sides.call()
+	return dim
+
+# ---------- the words ----------
+
+static func _head(t: Dictionary, title: String, right: String) -> Control:
+	var tl := K.L(title, t.fh, 22, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	var row := K.HB(10, [K.expand(tl)])
+	if right != "":
+		row.add_child(K.center_v(K.L(right, t.fb, 15, t.text2)))
+	return row
+
+static func card(t: Dictionary, q: Dictionary, opts: Array, pick: Callable) -> Control:
+	var dc := int(q.get("dc", 0))
+	var n := Again.total(q)
+	var v := K.VB(8)
+	v.name = "AgainCard"
+	v.set_meta("t", t)
+	var known: bool = dc > 0 or q.get("still", false)  # that it failed
+	var failed: bool = opts.any(func(o): return o.failed)
+	v.add_child(_head(t, "%s: %s" % [str(q.title), "failed" if dc > 0 else str(n)], ("DC %d" % dc) if dc > 0 else ("DC hidden" if q.get("hidden", false) else "")))
+	v.add_child(K.L(Again.said(q) + (" = %d" % n if dc > 0 else "") + (" · " + str(q.what) if str(q.get("what", "")) != "" else ""), t.fb, 17, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	v.add_child(K.L("YOU CAN STILL" if known else ("DID IT FAIL?" if failed else "YOU CAN ADD"), t.fb, 12, t.text2))
+	var row := _flow()
+	for i in opts.size():
+		var b := _btn(t, str(opts[i].btn), "main" if i == 0 and not opts[i].get("bard", false) else ("bard" if opts[i].get("bard", false) else ""), pick.bind(i))
+		b.name = "Again_" + str(opts[i].id)
+		row.add_child(b)
+	v.add_child(row)
+	v.add_child(K.L(" ".join(opts.map(func(o): return str(o.note))), t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var keep := _btn(t, "Keep the %d" % n if known or not failed else "No, keep it", "keep", pick.bind(-1))
+	keep.name = "AgainKeep"
+	var kr := _flow()
+	kr.add_child(keep)
+	v.add_child(kr)
+	return v
+
+# After Tactical Mind's d10 (or 2024's Peerless Skill) on a DC the app doesn't know: the use is only spent if it made it.
+static func made_card(t: Dictionary, q: Dictionary, owed: Array, pick: Callable) -> Control:
+	var v := K.VB(8)
+	v.name = "AgainMade"
+	v.set_meta("t", t)
+	v.add_child(_head(t, "%s: %d" % [str(q.title), Again.total(q)], ""))
+	v.add_child(K.L(Again.said(q), t.fb, 17, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	v.add_child(K.L("DID IT MAKE IT?", t.fb, 12, t.text2))
+	var row := _flow()
+	var yes := _btn(t, "Yes", "main", pick.bind(0))
+	yes.name = "AgainYes"
+	var no := _btn(t, "It still failed", "keep", func():
+		q["still"] = true
+		pick.call(1))
+	no.name = "AgainStill"
+	row.add_child(yes)
+	row.add_child(no)
+	v.add_child(row)
+	v.add_child(K.L("%s is spent only if it made it." % " and ".join(owed.map(func(o): return str(o.name) + "'s use")), t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	return v
+
+static func _flow() -> HFlowContainer:
+	var f := HFlowContainer.new()
+	f.add_theme_constant_override("h_separation", int(8 * K.S))
+	f.add_theme_constant_override("v_separation", int(8 * K.S))
+	return f
+
+static func _btn(t: Dictionary, text: String, look: String, fn: Callable) -> Control:
+	var edge: Color = {"main": t.accent, "bard": t.success, "keep": Color(t.text, 0.25)}.get(look, t.accent)
+	var fill: Color = {"main": t.accent, "bard": Color(t.success, 0.12)}.get(look, Color(0, 0, 0, 0))
+	var ink: Color = {"main": t.bg.fill2, "bard": t.success, "keep": t.text}.get(look, t.accent)
+	var p := K.P({"fill": fill, "radius": 16, "border": edge, "bw": 1.5}, K.L(text, t.fb, 16, ink, HORIZONTAL_ALIGNMENT_CENTER), [16, 10, 16, 10])
+	K.on_tap(p, fn)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	return p
+
+# ---------- the dice ----------
+
+# What was picked goes on the roll. False: the player closed the roll pad, so it isn't used.
+static func _take(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary, o: Dictionary, hand) -> bool:
+	var was := int(q.d)
+	var title := "%s · %s" % [str(o.name), str(q.title)]
+	match str(o.how):
+		"twenty":
+			q.d = 20
+			q["dice"] = [20]
+			q.notes.append("%s: the %d counts as a 20" % [o.name, was])
+			return true
+		"add":
+			var die := int(o.die)
+			var n := 0
+			if q.get("real", false):
+				var got: Dictionary = await RollPad.ask(tree, t, title, "d%d" % die, 0)
+				if got.has("n"):
+					n = clampi(int(got.n), 1, die)
+				elif not got.get("app", false):
+					return false
+			if n <= 0:
+				n = randi_range(1, die)
+				if hand != null:
+					hand.add(die, n)
+			q.plus.append([n, str(o.name)])
+			return true
+	var mode := str(q.get("mode", ""))
+	if q.get("real", false):
+		var add: int = Again.total(q.merged({"d": 0, "might": 0}, true)) + int(o.plus)
+		var got: Dictionary = await RollPad.ask(tree, t, title, "d20", add, ("Roll both d20s again and keep the %s." % ("higher" if mode == "adv" else "lower")) if mode != "" else "Roll the d20 again: the new roll counts.")
+		got = await RollPad.lucky_again(tree, t, title, add, got, Play.lucky(ch), mode)
+		if got.has("n"):
+			_rolled(q, o, was, int(got.n), [int(got.n)], str(got.get("luck", "")))
+			return true
+		if not got.get("app", false):
+			return false
+	var dice := [randi_range(1, 20)]
+	if mode != "":
+		dice.append(randi_range(1, 20))
+	var luck := ""
+	var lk := Play.luck_dice(ch, "save", dice, mode)
+	if not lk.is_empty():
+		dice = lk.dice
+		luck = str(lk.said)
+	var d := int(dice[0]) if mode == "" else (maxi(int(dice[0]), int(dice[1])) if mode == "adv" else mini(int(dice[0]), int(dice[1])))
+	if hand != null:
+		hand.add_d20({"d": d, "dice": dice})
+	_rolled(q, o, was, d, dice, luck)
+	return true
+
+static func _rolled(q: Dictionary, o: Dictionary, was: int, d: int, dice: Array, luck: String) -> void:
+	q.d = d
+	q["dice"] = dice
+	if int(o.plus) > 0:
+		q.plus.append([int(o.plus), str(o.name)])
+	q.notes.append("%s: the %d rolled again, %s%s" % [o.name, was, str(d) if dice.size() < 2 else "%d and %d" % [int(dice[0]), int(dice[1])], " (%s)" % luck if luck != "" else ""])

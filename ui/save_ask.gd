@@ -2,9 +2,9 @@
 # roll system you suggested is good"; mockups/shots/app/batch-turns-options.png, "Save call"):
 # "The DM asks for a save", the save, its DC and what it's for, your bonus; Roll (the app's d20) or
 # I rolled (your own, typed on the roll pad). Advantage or disadvantage rolls two. The DM may type
-# the number the player says out loud instead (core/table_net.gd "save_num" calls _finish). A bard's
-# die held on the sheet is offered on the roll first (_inspire).
-#   r = {n, app?: true, how?: "advantage: 9 and 15", dm?: true, b4?: Bless's d4, insp?: the die added}
+# the number the player says out loud instead (core/table_net.gd "save_num" calls _finish). What can
+# still help a failed one (Indomitable, a bard's die…) is offered on the card first (_again).
+#   r = {n, app?: true, how?: "advantage: 9 and 15", dm?: true, b4?: Bless's d4, insp?: a bard's die, plus?: [[n, name]…]}
 extends Control
 
 const K := preload("res://ui/kit.gd")
@@ -12,6 +12,8 @@ const Themes := preload("res://ui/themes.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const DiceHand := preload("res://ui/dice_hand.gd")
 const Rules := preload("res://core/engine.gd")
+const Again := preload("res://core/again.gd")
+const AgainUi := preload("res://ui/again.gd")
 
 signal done(r: Dictionary)
 
@@ -32,9 +34,7 @@ var _modes: HBoxContainer = null
 var _pad: Control = null  # the roll pad while I rolled is open
 var _lift: MarginContainer
 var _ch := {}
-var _v: VBoxContainer  # the card's words and buttons (the Bardic Inspiration question takes their place)
-
-signal _chose(use: bool)  # the Bardic Inspiration question's answer
+var _v: VBoxContainer  # the card's words and buttons (what can still help takes their place: _again)
 
 func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: int, tree: SceneTree = null) -> Control:
 	t = theme if not theme.is_empty() else Themes.get_theme("obsidian")
@@ -237,63 +237,48 @@ func _finish(r: Dictionary) -> void:
 	_sent = true
 	if _pad != null and is_instance_valid(_pad):
 		_pad._finish({"cancel": true})
-	# A held Bardic Inspiration die: asked on this roll before it goes on. Not on a number the DM typed
+	# What can still help a failed save: asked on this roll before it goes on. Not on a number the DM typed
 	# for them (said out loud: the DM's card is waiting on it).
 	if r.has("n") and not r.get("dm", false):
 		load("res://ui/dice_moment.gd").d20(get_tree() if is_inside_tree() else null, _ch, null, int(r.n), "save")
-		await _inspire(r)
+		await _again(r)
 	queue_free()
 	done.emit(r)
 
-# A bard's die held on this sheet (core/play.gd inspired; Duet's SRD gaps, 2026-12-20, #8): offered on
-# this save's roll before it goes on (core/table_net.gd take_hit), when the roll fails and the die can
-# still make it; with the DC hidden, every time (the question would tell it). Bless's d4 is rolled here
-# to know (r.b4, which take_hit keeps). + dN Inspiration rolls the die, the app's when the app rolled
-# the d20, else the player's own on the roll pad, and adds it (r.insp); the die is gone. Keep, or the
-# pad closed: the save goes on as it is, the die kept.
-func _inspire(r: Dictionary) -> void:
-	var Play = load("res://core/play.gd")
-	var ins: Dictionary = Play.inspired(_ch) if not _ch.is_empty() else {}
-	if ins.is_empty() or not is_instance_valid(_v):
+# What can still help this save (core/again.gd: Indomitable, a monk's point, a bard's die, Stroke of Luck, Dark
+# One's Own Luck), asked on this card before it goes on (core/table_net.gd take_hit): when it failed and can still
+# be turned; with the DC hidden, every time, "Did it fail?" (the question would tell it). Bless's d4 is rolled here
+# to know (r.b4, which take_hit keeps). Its dice are the app's when the app rolled the d20, else the player's own
+# on the roll pad. Keep, or the pad closed: the save goes on as it is, nothing spent.
+#   r.n the d20 that counts now, r.how what happened to it, r.insp the bard's die, r.plus [[n, name]…] the rest.
+func _again(r: Dictionary) -> void:
+	if _ch.is_empty() or not is_instance_valid(_v) or Again.has(_ch, "save").is_empty():
 		return
-	var die := int(ins.die)
-	var b4 := 0
+	var plus := []
 	if load("res://core/item_play.gd").bless(_ch) != "":
-		b4 = randi_range(1, 4)
-		r["b4"] = b4
-	var sum := int(r.n) + _bonus + b4
-	if not _hide and (sum >= _dc or sum + die < _dc):
-		return  # made it already, or even the die's highest can't
-	for c in _v.get_children():
-		c.queue_free()
-	_v.add_child(K.L("Bardic Inspiration", t.fh, 22, t.accent, HORIZONTAL_ALIGNMENT_CENTER))
-	var roll := "%s save: d20 (%d) %s %d%s = %d" % [_ab.to_upper(), int(r.n), "+" if _bonus >= 0 else "−", absi(_bonus), (" + %d Bless" % b4) if b4 > 0 else "", sum]
-	_v.add_child(K.L(roll + ("." if _hide else " vs DC %d: a fail." % _dc), t.fb, 18, t.text, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
-	_v.add_child(K.L("Add %s's d%d to it? %s" % [str(ins.get("from", "the bard")), die, "The DC is hidden: your call." if _hide else "It may turn the fail into a success."],
-		t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
-	var use := _big("+ d%d Inspiration" % die, true, func(): _chose.emit(true))
-	use.name = "SaveInspire"
-	var keep := _big("Keep %d" % sum, false, func(): _chose.emit(false))
-	keep.name = "SaveKeep"
-	for b in [use, keep]:
-		b.custom_minimum_size.x = 220 * K.S
-		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_v.add_child(K.VB(8, [use, keep]))
-	visible = true  # (hidden while I rolled's pad was up)
-	var yes: bool = await _chose
-	if not yes:
-		return
-	var n := 0
-	if r.get("app", false):
-		n = randi_range(1, die)
-	else:
-		visible = false
-		var got: Dictionary = await RollPad.ask(get_tree(), t, "Bardic Inspiration · %s save" % _ab.to_upper(), "d%d" % die, 0)
-		if got.has("n"):
-			n = clampi(int(got.n), 1, die)
-		elif got.get("app", false):
-			n = randi_range(1, die)
+		r["b4"] = randi_range(1, 4)
+		plus.append([int(r.b4), "Bless"])
+	var app: bool = r.get("app", false) == true
+	var q := {"kind": "save", "title": "%s save" % _ab.to_upper(), "what": _what, "d": int(r.n), "dice": [], "bonus": _bonus, "plus": plus,
+		"might": load("res://core/class_play.gd").might(_ch, "save", _ab), "dc": 0 if _hide else _dc, "hidden": _hide, "mode": ["", "adv", "dis"][_mode], "real": not app,
+		"fail": str(load("res://core/play.gd").d20_effects(_ch, "save", _ab).fail)}
+	var was := plus.size()
+	await AgainUi.offer(get_tree(), t, _ch, q, func(box: Control):
+		for c in _v.get_children():
+			c.queue_free()
+		_v.add_child(box)
+		visible = true  # (hidden while I rolled's pad was up)
+		pass, func():
+		for c in _v.get_children():
+			c.queue_free(), _hand if app else null, func():
+		if DiceHand.on() and _hand.due.size():
+			_hand.fly(get_tree(), _ch, {"n": Again.total(q), "what": ": %s save" % _ab.to_upper()})
+			await _hand.wait())
+	r["n"] = int(q.d)
+	for p in (q.plus as Array).slice(was):
+		if str(p[1]) == "Bardic Inspiration":
+			r["insp"] = int(p[0])
 		else:
-			return  # closed: not used, the die kept
-	r["insp"] = n
-	Play.drop_inspired(_ch)
+			r["plus"] = (r.get("plus", []) as Array) + [p]
+	if (q.notes as Array).size():
+		r["how"] = "; ".join(([str(r.get("how", ""))] if str(r.get("how", "")) != "" else []) + q.notes)

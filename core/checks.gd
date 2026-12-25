@@ -301,7 +301,8 @@ static func roll_monster(tk: Dictionary, c: Dictionary, dc_n: int, d20 := -1, co
 static func monster_bad(conds: Array) -> Array:
 	return load("res://core/attack_mode.gd").names(conds).filter(func(n): return n in ["Poisoned", "Frightened"]).map(func(n): return str(n).to_lower())
 
-# "12 + 4 = 16", the roll in words.
+# "12 + 4 = 16", the roll in words ("12 + 4 + 6 Tactical Mind = 22": ui/door_card.gd _again).
 static func sum_said(r: Dictionary) -> String:
 	var b := int(r.get("bonus", 0)) - int(r.get("minus", 0))
-	return "%d %s %d = %d" % [int(r.d), "+" if b >= 0 else "−", absi(b), int(r.total)]
+	var more := "".join((r.get("plus", []) as Array).map(func(p): return " + %d %s" % [int(p[0]), str(p[1])]))
+	return "%d %s %d%s = %d" % [int(r.d), "+" if b >= 0 else "−", absi(b), more, int(r.total)]

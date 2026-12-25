@@ -56,7 +56,7 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Fiend, Expanded Spell List | p. 50 | | `core/spell_list.gd FIEND_2014` | sorcerer_warlock_wizard | **fixed** |
 | Fiend Spells, always prepared | | p. 76 | `data/srd_origins.json` sub_spells | spell_add | right |
 | Fiend, Dark One's Blessing: temporary hit points when a creature falls; 2024 within 10 ft of you too | p. 50 | p. 76 | `core/table_net.gd _blessed_by` | sorcerer_warlock_wizard | **fixed** |
-| Fiend, Dark One's Own Luck: a d10 on a check or save | p. 50 | p. 76 | Its counter now; the d10 by hand | sorcerer_warlock_wizard | **partly** |
+| Fiend, Dark One's Own Luck: a d10 on a check or save | p. 50 | p. 76 | `core/again.gd`, on the roll's card; initiative too | sorcerer_warlock_wizard, again | **fixed** |
 | Fiend, Fiendish Resilience: a resistance picked after a rest | p. 51 | p. 76 | `core/effects.gd resilience`, asked as a rest ends | sorcerer_warlock_wizard | **fixed** |
 | Fiend, Hurl Through Hell | p. 51 | p. 76 | Its counter now; the rest by hand | sorcerer_warlock_wizard | **partly** |
 
@@ -82,7 +82,6 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 
 1. **Font of Magic** (slots into points and back), in one window with Arcane Recovery's slots. Pictures first.
 2. **The other Metamagic options**, asked as the spell is cast. Pictures first.
-3. Dark One's Own Luck, with the "roll again" row of section 4.
-4. Repelling Blast's push; the 2024 pact weapon's damage types; Hurl Through Hell.
-5. High levels: Overchannel, Spell Mastery, Signature Spells, Draconic Presence, Dragon Companion, Arcane Apotheosis,
+3. Repelling Blast's push; the 2024 pact weapon's damage types; Hurl Through Hell.
+4. High levels: Overchannel, Spell Mastery, Signature Spells, Draconic Presence, Dragon Companion, Arcane Apotheosis,
    2014's Elemental Affinity resistance for a point.

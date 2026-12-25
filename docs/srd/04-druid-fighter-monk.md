@@ -55,9 +55,9 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Weapon Mastery: 3 kinds, to 6; Tactical Master | | p. 47–48 | `core/mastery.gd` | mastery | right |
 | Action Surge: one more action, twice at 17 | p. 25 | p. 48 | `core/table_net.gd attack_acts` | turn_lock | right |
 | Action Surge, 2024: "except the Magic action" | | p. 48 | `core/table_net.gd _magic_twice` | druid_fighter_monk | **fixed** |
-| Tactical Mind: a Second Wind's d10 on a failed check | | p. 48 | The words only | | **missing** |
+| Tactical Mind: a Second Wind's d10 on a failed check | | p. 48 | `core/again.gd`: "Did it fail?" on the roll's card | again | **fixed** |
 | Tactical Shift: half your Speed with Second Wind, no opportunity attacks | | p. 48 | The words only | | **missing** |
-| Indomitable: a failed save again (2024: + your level) | p. 25 | p. 48 | Its counter; the roll again by hand | | **partly** |
+| Indomitable: a failed save again (2024: + your level) | p. 25 | p. 48 | `core/again.gd`: on the failed save's card, death saves too; once a save | again | **fixed** |
 | Studied Attacks: advantage after a miss | | p. 48 | The words only | | **missing** |
 | Champion, critical on 19, on 18 at 15 | p. 25 | p. 49 | `core/play.gd` | srd_fixes | right; 2014's Unarmed Strike waits for the owner |
 | Champion, Remarkable Athlete: 2014 half your bonus; 2024 advantage | p. 25 | p. 49 | `core/engine.gd _half_prof`, `core/maker.gd class_mods` | srd_fixes | right |
@@ -85,7 +85,7 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Stillness of Mind; Self-Restoration | p. 28 | p. 52 | A tap on the condition takes it off | | at the table |
 | Acrobatic Movement: up walls, over water | p. 27 | p. 51 | | | at the table |
 | Purity of Body | p. 28 | | `core/maker.gd class_mods` | srd_duet_1224 | right |
-| Diamond Soul, Disciplined Survivor: every save | p. 28 | p. 52 | `core/engine.gd` | srd_fixes | right |
+| Diamond Soul, Disciplined Survivor: every save | p. 28 | p. 52 | `core/engine.gd`; a point for a failed one again: `core/again.gd` | srd_fixes, again | **fixed** |
 | …a failed save again for a point | p. 28 | p. 52 | The words only | | **missing** |
 | Empty Body; Superior Defense: resistance to all but Force for a minute | p. 28 | p. 52 | The words only | | **missing** |
 | Perfect Self (2014, 20), Perfect Focus (2024, 15): 4 points at initiative | p. 28 | p. 52 | `core/play.gd at_initiative` | druid_fighter_monk | **fixed** |

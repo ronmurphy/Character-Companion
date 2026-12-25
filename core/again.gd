@@ -1,0 +1,159 @@
+extends RefCounted
+# What can still help a d20 that was just rolled (SRD sections 3 to 6, 2026-12-25; the user's pick A,
+# mockups/shots/app/srd-4-6-options-roll-again.jpg). Before it, only a bard's die was asked about; the
+# rest was words and a counter on the sheet.
+#   Indomitable          a fighter's (9): roll a failed save again; 2024 adds the fighter level.
+#   Diamond Soul (2014), Disciplined Survivor (2024)  a monk's (14): 1 point, a failed save again.
+#   Stroke of Luck       a rogue's (20): 2014 a failed check's d20 counts as a 20, a missed attack hits;
+#                        2024 any failed D20 Test's d20 is a 20.
+#   Tactical Mind        a 2024 fighter's (2): 1d10 on a failed check for a Second Wind, kept if it still fails.
+#   Dark One's Own Luck  a Fiend warlock's (6): 1d10 on a check or a save; it needn't have failed.
+#   Peerless Skill       a Lore bard's (14): a Bardic Inspiration die on their own check, 2014 before the DM
+#                        says how it went; 2024 on a failed check or attack, kept if it still fails.
+#   Bardic Inspiration   the die a bard gave this character (core/play.gd inspired).
+# ui/again.gd asks and rolls; this only knows the rules.
+#
+# A roll (q): {kind "save", "check", "init" or "attack"; d, the d20 that counts; bonus and minus; plus [[n, name]…],
+# what else is in it; might, the least its total can be (Indomitable Might); dc, 0 when the app doesn't know it or
+# mustn't tell; missed: an attack the DM's device called a miss; nat: a 1 fails whatever is added (a death save);
+# contest: against another's roll; used [ids], what went on it already}.
+
+const U := preload("res://core/util.gd")
+const Play := preload("res://core/play.gd")
+const Edition := preload("res://core/edition.gd")
+const Effects := preload("res://core/effects.gd")
+
+static func total(q: Dictionary) -> int:
+	var n := int(q.d) + int(q.get("bonus", 0)) - int(q.get("minus", 0))
+	for p in q.get("plus", []):
+		n += int(p[0])
+	return maxi(n, int(q.get("might", 0)))
+
+# The roll in words: "d20 (6) + 1 + 3 Bless".
+static func said(q: Dictionary) -> String:
+	var b := int(q.get("bonus", 0))
+	var dice: Array = q.get("dice", [])
+	var s := "%s (%s) %s %d" % ["your d20" if q.get("real", false) else "d20", str(int(q.d)) if dice.size() < 2 else "%d, %d" % [int(dice[0]), int(dice[1])], "+" if b >= 0 else "−", absi(b)]
+	if int(q.get("minus", 0)) > 0:
+		s += " − %d %s" % [int(q.minus), str(q.get("minus_why", "exhaustion"))]
+	for p in q.get("plus", []):
+		s += " + %d %s" % [int(p[0]), str(p[1])]
+	return s
+
+# A bard's own die: d6, d8 from 5, d10 from 10, d12 from 15 (both years).
+static func bard_die(ch: Dictionary) -> int:
+	var lv := Effects.class_level(ch, "Bard")
+	return 12 if lv >= 15 else (10 if lv >= 10 else (8 if lv >= 5 else 6))
+
+# The counter whose name starts with this, with a use left; {} when none.
+static func _counter(ch: Dictionary, name: String) -> Dictionary:
+	for tr in Play.trackers(ch):
+		var n := str(tr.name).replace("’", "'")
+		if str(tr.kind) == "resource" and (n == name or n.begins_with(name + " (")) and int(tr.max) > int(tr.used):
+			return tr
+	return {}
+
+static func _points(ch: Dictionary) -> Dictionary:
+	for tr in Play.trackers(ch):
+		if str(tr.kind) == "resource" and Play._is_ki(str(tr.name)) and int(tr.max) > int(tr.used):
+			return tr
+	return {}
+
+static func _left(tr: Dictionary) -> int:
+	return int(tr.max) - int(tr.used)
+
+static func _until(tr: Dictionary) -> String:
+	return "%d left until a %s rest" % [_left(tr), "short or long" if str(tr.get("reset", "long")) == "short" else "long"]
+
+# Everything this character has for this roll, whether or not it can still help: [{id, name, how ("again", "twenty" or
+# "add"), die (add), plus (again), key (the counter), failed (only after a fail), keeps (not spent if it still fails),
+# btn, note}].
+static func has(ch: Dictionary, kind: String) -> Array:
+	var out := []
+	if ch.is_empty():
+		return out
+	var y24 := Edition.is_2024(ch)
+	if kind == "save":
+		var ind := _counter(ch, "Indomitable")
+		if not ind.is_empty():
+			var lv := Effects.class_level(ch, "Fighter") if y24 else 0
+			out.append({"id": "indomitable", "name": "Indomitable", "how": "again", "plus": lv, "key": str(ind.key), "failed": true,
+				"btn": "Indomitable: roll again" + (", +%d" % lv if lv > 0 else ""), "note": "Indomitable: %s. The new roll counts, even if it's lower." % _until(ind)})
+		for n in ["Diamond Soul", "Disciplined Survivor"]:
+			var ki := _points(ch) if Effects.has_feature(ch, n) else {}
+			if not ki.is_empty():
+				var word := "focus" if y24 else "ki"
+				out.append({"id": "monk", "name": n, "how": "again", "plus": 0, "key": str(ki.key), "failed": true,
+					"btn": "%s: roll again, 1 %s" % [n, word], "note": "%s: %d %s left. The new roll counts, even if it's lower." % [n, _left(ki), word]})
+				break
+	if kind in ["check", "attack"] or (kind == "save" and y24):
+		var luck := _counter(ch, "Stroke of Luck")
+		if not luck.is_empty():
+			var hit: bool = kind == "attack" and not y24
+			out.append({"id": "stroke", "name": "Stroke of Luck", "how": "hit" if hit else "twenty", "key": str(luck.key), "failed": true,
+				"btn": "Stroke of Luck: " + ("a hit" if hit else "a 20"), "note": "Stroke of Luck: %s. Once until a short or long rest." % ("the miss is a hit" if hit else "the d20 counts as a 20")})
+	if kind == "check" and Effects.has_feature(ch, "Tactical Mind"):
+		var sw := _counter(ch, "Second Wind")
+		if not sw.is_empty():
+			out.append({"id": "tactical", "name": "Tactical Mind", "how": "add", "die": 10, "key": str(sw.key), "failed": true, "keeps": true,
+				"btn": "Tactical Mind: + 1d10", "note": "Tactical Mind: %d Second Wind left. If it still fails with the d10, none is spent." % _left(sw)})
+	if Effects.has_feature(ch, "Peerless Skill") and (kind == "check" or (kind == "init" and not y24) or (kind == "attack" and y24)):
+		var bi := _counter(ch, "Bardic Inspiration")
+		if not bi.is_empty():
+			var die := bard_die(ch)
+			out.append({"id": "peerless", "name": "Peerless Skill", "how": "add", "die": die, "key": str(bi.key), "failed": y24, "keeps": y24,
+				"btn": "Peerless Skill: + 1d%d" % die, "note": "Peerless Skill: %d Bardic Inspiration left. %s" % [_left(bi), "If it still fails with the d%d, none is spent." % die if y24 else "Before the DM says how it went."]})
+	if kind in ["check", "save", "init"]:
+		var dk := _counter(ch, "Dark One's Own Luck")
+		if not dk.is_empty():
+			out.append({"id": "dark", "name": "Dark One's Own Luck", "how": "add", "die": 10, "key": str(dk.key), "failed": false,
+				"btn": "Dark One's Own Luck: + 1d10", "note": "Dark One's Own Luck: %s." % _until(dk)})
+	var held := Play.inspired(ch)
+	if not held.is_empty():
+		var hd := int(held.die)
+		out.append({"id": "bard", "name": "Bardic Inspiration", "how": "add", "die": hd, "key": "", "failed": false, "bard": true,
+			"btn": "+ d%d Inspiration" % hd, "note": "%s's d%d: once%s." % [str(held.get("from", "the bard")), hd, ", when it fails" if str(held.get("rules", "")) == "2024" else ", before the DM says how it went"]})
+	return out
+
+# What to offer on this roll. With its DC known: only on a fail, and only what can still turn it (dice that make it
+# together count together). Not known: everything that isn't pointless on a 20, for the player to say.
+static func options(ch: Dictionary, q: Dictionary) -> Array:
+	var kind := str(q.get("kind", ""))
+	var d := int(q.d)
+	var used: Array = q.get("used", [])
+	if str(q.get("fail", "")) != "":  # fails on its own (Paralyzed: a STR or DEX save): nothing helps
+		return []
+	var out := has(ch, kind).filter(func(o): return not o.id in used)
+	if q.get("contest", false):  # against another's roll, not made yet: whether it failed isn't known
+		out = out.filter(func(o): return not o.failed)
+	if d == 20:
+		out = out.filter(func(o): return o.how == "add")
+	# A 1 misses, and fails a death save, whatever is added to it; a 20 hits.
+	if (kind == "attack" or q.get("nat", false)) and d in [1, 20]:
+		out = out.filter(func(o): return o.how != "add")
+	# Whether an attack hit is the DM's device's to say: before that only the bard's die (it goes into the roll).
+	if kind == "attack":
+		out = out.filter(func(o): return o.id != "bard") if q.get("missed", false) else out.filter(func(o): return o.id == "bard")
+	var dc := int(q.get("dc", 0))
+	if dc <= 0 or kind == "attack":
+		return out
+	var now := total(q)
+	var ones: bool = q.get("nat", false) and d == 1
+	if now >= dc and not ones:
+		return []
+	var most := now
+	for o in out:
+		if o.how == "add":
+			most += int(o.die)
+	var top := total(q.merged({"d": 20}, true))  # the best a new d20 can give
+	return out.filter(func(o): return most >= dc if o.how == "add" else top + int(o.get("plus", 0)) >= dc)
+
+# Spent: its counter one up, or the bard's die gone.
+static func spend(ch: Dictionary, o: Dictionary) -> void:
+	if o.get("bard", false):
+		Play.drop_inspired(ch)
+		return
+	for tr in Play.trackers(ch):
+		if str(tr.key) == str(o.key):
+			Play.set_used(ch, str(tr.key), int(tr.used) + 1)
+			return

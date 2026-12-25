@@ -95,7 +95,7 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Blindsense: what's hidden within 10 ft | p. 40 | | | | at the table |
 | Slippery Mind | p. 40 | p. 63 | `core/maker.gd class_mods` | maker | right |
 | Elusive: no advantage against you | p. 40 | p. 63 | `core/class_play.gd elusive` | paladin_ranger_rogue | **fixed** |
-| Stroke of Luck: a miss is a hit, a failed roll a 20 | p. 40 | p. 63 | Its counter now; the roll by hand | paladin_ranger_rogue | **partly** |
+| Stroke of Luck: a miss is a hit, a failed roll a 20 | p. 40 | p. 63 | `core/again.gd`: a failed roll is a 20, on its card; a missed attack not yet | paladin_ranger_rogue, again | **partly** |
 | Thief, Fast Hands | p. 40–41 | p. 64 | The words only | | at the table |
 | Thief, Second-Story Work: 2024 a Climb Speed; 2014 no extra cost | p. 41 | p. 64 | `core/maker.gd class_mods` (2024) | paladin_ranger_rogue | **fixed** |
 | Thief, Supreme Sneak: 2014 advantage on Stealth at half Speed; 2024 a Cunning Strike | p. 41 | p. 64 | The words only | | **missing** |
@@ -108,7 +108,7 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 1. **A paladin's Channel Divinity**, in one window as the cleric's: Sacred Weapon, Turn the Unholy, 2024's Abjure
    Foes and Divine Sense. Pictures first.
 2. **Cunning Strike** (2024, from 5): the effects asked before Sneak Attack's dice are rolled. Pictures first.
-3. Stroke of Luck, with the "roll again" row of section 4.
+3. Stroke of Luck on a missed attack (its checks and saves are on the roll's card: `core/again.gd`).
 4. Nature's Veil's Invisible with its own end; Multiattack Defense; Superior Hunter's Prey and Defense.
 5. High levels: Holy Nimbus, Purity of Spirit, Smite of Protection, Volley and Whirlwind Attack, Thief's Reflexes,
    2014's Foe Slayer and Feral Senses.

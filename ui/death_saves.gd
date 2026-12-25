@@ -122,7 +122,22 @@ static func roll(tree: SceneTree, t: Dictionary, ch: Dictionary, real: bool, sav
 	var b4 := randi_range(1, 4) if load("res://core/item_play.gd").bless(ch) != "" else 0
 	# And what helps every save: a Cloak of Protection, a paladin's Aura (core/play.gd death_plus).
 	var more := Play.death_plus(ch, b4)
+	# What can still help a failed one (core/again.gd): Indomitable, a monk's point, a bard's die, Stroke of Luck.
+	var q := {"kind": "save", "title": "Death save", "d": d, "dice": [] if own else dr.dice, "bonus": 0, "minus": int(dr.minus), "minus_why": str(dr.minus_why), "mode": str(dr.mode),
+		"plus": [[int(more.n), str(more.why)]] if int(more.n) != 0 else [], "dc": 10, "nat": true, "real": own}
+	var n0: int = q.plus.size()
+	if load("res://core/item_rules.gd").wearing(ch, "Periapt of Wound Closure").is_empty():  # (it makes the save by itself)
+		_rolling = true
+		await load("res://ui/again.gd").offer(tree, t, ch, q)
+		_rolling = false
+	if Play.death_state(ch) == "":
+		return {}  # healed while the question was up
+	d = int(q.d)
+	for p in (q.plus as Array).slice(n0):
+		more = {"n": int(more.n) + int(p[0]), "why": (str(more.why) + " and " if str(more.why) != "" else "") + str(p[1])}
 	var out := Play.death_save(ch, d, int(dr.minus), str(dr.minus_why), int(more.n), str(more.why))
+	if (q.get("notes", []) as Array).size():
+		out["said"] = ". ".join(q.notes) + ". " + str(out.said)
 	if str(dr.line) != "" and not own:
 		out["said"] = str(dr.line) + ". " + str(out.said)
 	elif luck != "" and own:

@@ -57,6 +57,8 @@ const SaveEdge := preload("res://core/save_edge.gd")
 const Mastery := preload("res://core/mastery.gd")
 const Gifts := preload("res://core/gifts.gd")
 const ClassPlay := preload("res://core/class_play.gd")
+const Again := preload("res://core/again.gd")
+const AgainUi := preload("res://ui/again.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const Clock := preload("res://core/clock.gd")
 const HpPad := preload("res://ui/hp_pad.gd")
@@ -928,6 +930,7 @@ func _heroic_reroll() -> void:
 		first += ". " + str(rt.line)
 	_toast("Heroic Inspiration", [[first, t.accent], [txt, t.text]], [[str(total), t.accent]])
 	# In History, so the DM hears of it (an attack's hit or miss is theirs to call again).
+	_log_id = ""
 	_check_said("%s, rerolled (Heroic Inspiration)" % title, [txt, total, nd, []])
 	_last_d20 = {}
 	DiceMoment.d20(get_tree(), ch, _hand, fell, "check")
@@ -1168,7 +1171,7 @@ func _conc_roll(hits: Array, bonus: int) -> void:
 		Play.conc_due_set(ch, hits)
 	for k in list.size():
 		var dc := int(list[k])
-		var r: Array = await _d20("save", "con", bonus, "Concentration save" + ("" if list.size() == 1 else " %d of %d" % [k + 1, list.size()]), "", {"adv": Play.concentration_adv(ch)})
+		var r: Array = await _d20("save", "con", bonus, "Concentration save" + ("" if list.size() == 1 else " %d of %d" % [k + 1, list.size()]), "", {"adv": Play.concentration_adv(ch), "dc": dc})
 		if r.is_empty():
 			_conc_rolling = false
 			if k > 0:
@@ -2584,33 +2587,28 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	var pre := []
 	if r.line != "":
 		pre.append([r.line, t.success if r.mode == "adv" else (t.danger if r.mode == "dis" else t.text2)])
-	var dice_txt := ("d20 (%s)" if not r.get("real", false) else "your d20 (%s)") % (str(d) if r.dice.size() == 1 else "%d, %d" % [r.dice[0], r.dice[1]])
-	var total: int = d + bonus - int(r.minus)
-	var txt := "%s %s %d" % [dice_txt, "+" if bonus >= 0 else "−", absi(bonus)]
-	if r.minus > 0:
-		txt += " − %d %s" % [r.minus, str(r.get("minus_why", "exhaustion"))]
+	# The roll and all that's in it (core/again.gd's words for one).
+	var q := {"kind": kind, "ab": ab, "title": title if title != "" else kind.capitalize(), "d": d, "dice": r.dice, "mode": str(r.mode), "bonus": bonus,
+		"minus": int(r.minus), "minus_why": str(r.get("minus_why", "exhaustion")), "plus": [], "real": r.get("real", false) == true, "fail": str(r.fail),
+		"might": ClassPlay.might(ch, kind, ab), "dc": int(more.get("dc", 0)), "contest": more.get("contest", false) == true, "logs": more.get("logs", false) == true}
 	# Bless from a Potion of Heroism (core/item_play.gd): a d4 on attack rolls and saving throws.
 	var blessed := ItemPlay.bless(ch) if kind in ["attack", "save"] else ""
-	var plus := []  # what else went on this roll, for a reroll of its d20 (_heroic_reroll)
 	if blessed != "":
 		var b4: Array = await _roll_text_real("1d4", "Bless")
 		if not b4.is_empty():
-			total += int(b4[1])
-			txt += " + %d Bless" % int(b4[1])
-			plus.append([int(b4[1]), "Bless"])
-	_dice_said = _said_for(kind, title, total)
-	# A bard's die held here (core/play.gd inspired): asked on this roll's result before the roll goes on
-	# (sent to the DM, compared with a DC).
-	var bi := await _inspire_offer(kind, d, str(r.fail), title if title != "" else kind.capitalize(), "%s = %d" % [txt, total], total)
-	if bi > 0:
-		total += bi
-		txt += " + %d Bardic Inspiration" % bi
-		plus.append([bi, "Bardic Inspiration"])
-	txt += " = %d%s" % [total, "  natural 20!" if d == 20 else ("  natural 1" if d == 1 else "")]
-	var might := ClassPlay.might(ch, kind, ab)
-	if total < might:
-		total = might
-		txt += "; Indomitable Might: %d, your Strength score" % might
+			q.plus.append([int(b4[1]), "Bless"])
+	_dice_said = _said_for(kind, title, Again.total(q))
+	# What can still help it (core/again.gd: a bard's die, Indomitable, Tactical Mind…): asked on this roll's result
+	# before it goes on (sent to the DM, compared with a DC).
+	await _again(q)
+	d = int(q.d)
+	for n in q.get("notes", []):
+		pre.append([n, t.accent])
+	var total: int = Again.total(q)
+	var bare: int = Again.total(q.merged({"might": 0}, true))
+	var txt := Again.said(q) + " = %d%s" % [bare, "  natural 20!" if d == 20 else ("  natural 1" if d == 1 else "")]
+	if total > bare:
+		txt += "; Indomitable Might: %d, your Strength score" % total
 	# Attacking ends a Potion of Invisibility (and 2014's Ring of Invisibility).
 	if kind == "attack":
 		var seen := ItemPlay.broken_by(ch, "attack")
@@ -2622,7 +2620,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	if r.skipped != "":
 		pre.append(["Left out this time: " + r.skipped, t.text2])
 	_last_d20 = {"d": d, "bonus": bonus, "minus": int(r.minus), "ms": Time.get_ticks_msec(), "prof": kind == "check" and more.get("prof", false) == true,
-		"minus_why": str(r.get("minus_why", "exhaustion")), "dice": r.dice.duplicate(), "mode": str(r.mode), "plus": plus, "title": title if title != "" else kind.capitalize(), "kind": kind, "ab": ab, "real": r.get("real", false) == true}
+		"minus_why": str(r.get("minus_why", "exhaustion")), "dice": (q.dice as Array).duplicate(), "mode": str(r.mode), "plus": q.plus, "title": title if title != "" else kind.capitalize(), "kind": kind, "ab": ab, "real": r.get("real", false) == true}
 	# A 20 or a 1 sounds (core/sfx.gd); an attack's at a table with a target as the attack lands on
 	# the map (its critical hit, its womp), or after a moment if that doesn't come.
 	if (d == 20 or d == 1) and (r.get("real", false) or not DiceHand.on()):  # (a 3D die sounds as it lands)
@@ -2633,57 +2631,31 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 			Sfx.natural(get_tree(), d)
 	return [txt, total, d, pre, str(r.mode)]
 
-# A bard's die held here (core/play.gd inspired; Duet's SRD gaps, 2026-12-20, #8, the owner's design):
-# after an attack roll, ability check (initiative too) or save, "+ d8 Inspiration" before the roll goes
-# on. SRD 5.1: after the d20, before the DM says how it went; SRD 5.2: when it fails, which the app
-# mostly can't know, so it's asked anyway and the player decides. Not on an attack's natural 1 or 20
-# (a miss or a hit whatever is added), a roll that fails on its own, or the intro tour's practice.
-# The number it added (the die is gone), 0 when not used (kept for another roll).
-func _inspire_offer(kind: String, d: int, fail: String, title: String, said: String, total: int) -> int:
-	var bi := Play.inspired(ch)
-	if bi.is_empty() or not (kind in ["attack", "check", "save", "init"]) or fail != "" or (kind == "attack" and (d == 1 or d == 20)):
-		return 0
-	if not is_inside_tree() or load("res://ui/tour.gd").running(get_tree()) != null:
-		return 0
-	await _dice_wait()  # the roll seen before the question
-	if not await _inspire_ask(bi, title, said, total):
-		return 0
-	var die := int(bi.die)
-	var n := 0
-	if RollPad.real_dice():
-		var got: Dictionary = await RollPad.ask(get_tree(), t, "Bardic Inspiration · " + title, "d%d" % die, 0)
-		if got.has("n"):
-			n = clampi(int(got.n), 1, die)
-		elif got.get("app", false):
-			n = randi_range(1, die)
-			_hand.add(die, n)
-		else:
-			return 0  # the pad closed: not used, the die kept
-	else:
-		n = randi_range(1, die)
-		_hand.add(die, n)
-	_dice_go.call_deferred()
-	Play.drop_inspired(ch)
-	_status_saved()
-	return n
+# What can still help this roll (core/again.gd; ui/again.gd has the card and its dice), asked before it goes on. With
+# no DC known the player says whether it failed: the roll is in History first (q.logs), so the DM can answer. Not
+# in the intro tour's practice. q is changed: core/again.gd.
+var _log_id := ""  # the History line that roll has already (_check_said puts what it came to on the same one)
 
-# The question: the roll so far, "+ d8 Inspiration" or "Keep 17". Tapped away: kept, as Keep.
-func _inspire_ask(bi: Dictionary, title: String, said: String, total: int) -> bool:
-	var v := K.VB(10, [K.L("Bardic Inspiration", t.fh, 20, COND_BLUE)])
-	v.add_child(K.L("%s: %s" % [title, said], t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	v.add_child(K.L(("Add %s's d%d? If this roll fails, it may turn it into a success." if str(bi.get("rules", "")) == "2024"
-		else "Add %s's d%d to this roll? Decide before the DM says how it went.") % [str(bi.get("from", "the bard")), int(bi.die)] + " Keep: the die stays for another roll.",
-		t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	var row := K.HB(10)
-	v.add_child(row)
-	var holder := _sheet(v)
-	var got := {"use": false}
-	row.add_child(_button("+ d%d Inspiration" % int(bi.die), t.roll_btn, COND_BLUE, func():
-		got.use = true
-		holder.queue_free()))
-	row.add_child(_button("Keep %d" % total, t.roll_btn, t.text, holder.queue_free))
-	await holder.tree_exited
-	return got.use
+func _again(q: Dictionary) -> void:
+	var opts: Array = Again.options(ch, q)
+	if opts.is_empty() or not is_inside_tree() or load("res://ui/tour.gd").running(get_tree()) != null:
+		return
+	await _dice_wait()  # the roll seen before the question
+	if not is_inside_tree():
+		return
+	var net = _table()
+	if q.get("logs", false) and int(q.get("dc", 0)) <= 0 and net != null and net.role != "" and opts.any(func(o): return o.failed):
+		_log_id = net.new_id()
+		_check_said(str(q.title), [Again.said(q) + " = %d" % Again.total(q), Again.total(q), int(q.d), []])
+	var had := {"n": (q.get("used", []) as Array).size()}
+	var up := {}
+	await AgainUi.offer(get_tree(), t, ch, q, func(box: Control): up["h"] = _sheet(box), func():
+		if is_instance_valid(up.get("h")):
+			up.h.queue_free(), _hand, func():
+		_dice_said = _said_for(str(q.kind), str(q.title), Again.total(q))
+		await _dice_wait())
+	if (q.used as Array).size() > int(had.n):
+		_status_saved()
 
 var _last_d20 := {}  # the last d20 roll, for 2024's Heroic Inspiration reroll
 
@@ -2847,7 +2819,8 @@ func _roll_check(title: String, bonus: int, kind := "check", ab := "", more := {
 	# During the intro tour (ui/tour.gd: "Tap any number to roll it") a roll is practice: shown, but
 	# not in the table's History.
 	var practice: bool = is_inside_tree() and load("res://ui/tour.gd").running(get_tree()) != null
-	var r: Array = await _d20(kind, ab, bonus, title, "", more)
+	_log_id = ""
+	var r: Array = await _d20(kind, ab, bonus, title, "", more.merged({"logs": kind != "init"}))
 	if r.is_empty():
 		return
 	if practice:
@@ -2866,8 +2839,11 @@ func _check_said(title: String, r: Array) -> void:
 	if net == null or net.role == "":
 		return
 	_dice_go()
-	_hand.then(net.log_put.bind({"k": "check", "who": str(U.dg(ch, "identity").get("name", "")), "what": title, "total": int(r[1]), "dev": net.my_id(),
-		"rolls": _said_rolls(r[3]) + [CombatLog.roll("", str(r[0]))], "at": Time.get_unix_time_from_system()}))
+	var e := {"k": "check", "who": str(U.dg(ch, "identity").get("name", "")), "what": title, "total": int(r[1]), "dev": net.my_id(),
+		"rolls": _said_rolls(r[3]) + [CombatLog.roll("", str(r[0]))], "at": Time.get_unix_time_from_system()}
+	if _log_id != "":
+		e["id"] = _log_id
+	_hand.then(net.log_put.bind(e))
 
 # The themed d20 button with a skill's bonus; a tap rolls the check.
 func _skill_btn(sk: Dictionary, size := 15.0) -> Control:
@@ -7349,7 +7325,7 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 			return
 		var ab := str(e.get("ability", "int"))
 		var dc := 10 + int(o.sp.level)
-		var r: Array = await _d20("check", ab, int(U.dg(s.checks, ab).get("total", 0)), "%s check: DC %d" % [str(Rules.FULL.get(ab, "ability")).capitalize(), dc])
+		var r: Array = await _d20("check", ab, int(U.dg(s.checks, ab).get("total", 0)), "%s check: DC %d" % [str(Rules.FULL.get(ab, "ability")).capitalize(), dc], "", {"dc": dc})
 		if r.is_empty():
 			return
 		if int(r[1]) < dc:

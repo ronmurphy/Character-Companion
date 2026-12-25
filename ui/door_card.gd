@@ -260,6 +260,9 @@ static func act(mv, a, b, c: Dictionary) -> void:
 		r = Checks.roll_player(ch, c, dcn, d20, str(hc.get("name", "")))
 		if luck != "":
 			r.line = luck
+		await _again(mv, t, ch, c, r, d20 >= 1)
+		if not is_instance_valid(mv) or not mv.is_inside_tree():
+			return
 		if hc.get("out", false) == true:
 			net.help_out_done(hc.bys)
 		else:
@@ -287,7 +290,7 @@ static func act(mv, a, b, c: Dictionary) -> void:
 			e.merge({"total": int(r.total), "dc": int(r.dc), "ok": r.ok == true, "d": int(r.d)})
 			# The roll log (ui/combat_log.gd): advantage's words, then the d20 and bonus; its DC the DM's.
 			var CL = load("res://ui/combat_log.gd")
-			e["rolls"] = ([CL.roll("", str(r.line))] if str(r.get("line", "")) != "" else []) + [CL.d20(str(r.get("label", "")), int(r.d), int(r.total), "DC %d" % int(r.dc))]
+			e["rolls"] = ([CL.roll("", str(r.line))] if str(r.get("line", "")) != "" else []) + [CL.d20(str(r.get("label", "")), int(r.d), int(r.total), "DC %d" % int(r.dc)) if (r.get("plus", []) as Array).is_empty() else CL.roll(str(r.get("label", "")), "d20 " + Checks.sum_said(r), "DC %d" % int(r.dc))]
 		if does != "":
 			e["was"] = was
 		net.log_put(e)
@@ -298,6 +301,23 @@ static func act(mv, a, b, c: Dictionary) -> void:
 		load("res://core/sfx.gd").natural(mv.get_tree(), int(r.d))
 	open(mv, k if k >= 0 else Checks.find_door(Walls.of(mv.current()), a, b), {"ok": r.ok, "total": int(r.total), "text": text,
 		"title": "%s · %s" % [who, str(c.name)], "sum": "%s: d20 %s" % [str(r.label), Checks.sum_said(r)], "line": str(r.line)})
+
+# What can still help the check (core/again.gd: Tactical Mind, Stroke of Luck, a bard's die…), when it failed and can
+# still be turned: r (core/checks.gd roll_player) becomes what it came to.
+static func _again(mv, t: Dictionary, ch: Dictionary, c: Dictionary, r: Dictionary, own: bool) -> void:
+	var Again = load("res://core/again.gd")
+	var q := {"kind": "check", "title": str(c.name), "what": str(r.get("label", "")), "d": int(r.d), "dice": r.dice, "bonus": int(r.bonus), "minus": int(r.minus),
+		"might": load("res://core/class_play.gd").might(ch, "check", str(Checks.player_bonus(ch, c).ab)), "dc": int(r.dc), "real": own}
+	await load("res://ui/again.gd").offer(mv.get_tree(), t, ch, q)
+	if (q.used as Array).is_empty():
+		return
+	r.d = int(q.d)
+	r["plus"] = q.plus
+	r.total = Again.total(q)
+	r.ok = int(r.total) >= int(r.dc)
+	r.line = "; ".join(([str(r.line)] if str(r.line) != "" else []) + q.notes)
+	load("res://ui/dice_moment.gd").save(mv.get_tree(), ch)  # what it cost
+	mv.get_tree().call_group("cc_sheets", "outside_hit", 0)
 
 # The player tried the handle of a door locked from the other side: "It's locked.", on their card
 # (now with Pick the lock and Force it open) and in the history. Trying it costs nothing.

@@ -2310,7 +2310,7 @@ static func set_inspiration(ch: Dictionary, on: bool) -> void:
 # A bard's Bardic Inspiration die, held on this sheet (Duet's SRD gaps, 2026-12-20, #8; the owner's
 # design): state.inspired = {die, from (the bard's name), rules (the bard's year), at (when it came,
 # by this device's clock)}. The bard's device sends it (ui/turn_ui.gd _bonus_go), this one keeps it
-# (core/table_net.gd _heal_in) and offers it after a d20 roll (ui/sheet.gd _inspire_offer,
+# (core/table_net.gd _heal_in) and offers it after a d20 roll (core/again.gd: ui/sheet.gd _again,
 # ui/save_ask.gd). Both years: "A creature can have only one Bardic Inspiration die at a time", so
 # a new one replaces the old. SRD 5.1: once within the next 10 minutes; SRD 5.2: once within the
 # next hour. By this world's clock, unless the DM uses the game clock (core/clock.gd: then only its
