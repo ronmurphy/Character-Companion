@@ -70,7 +70,10 @@ func rebuild() -> void:
 				overlay.remove_child(c)
 				keep.append(c)
 	for c in get_children():
-		if c != fetcher and c != portraits:
+		if c.is_in_group("cc_back") and not c.is_queued_for_deletion():
+			remove_child(c)  # a question over the list too ("Leave the table to open Eri?", ui/table_panel.gd ask)
+			keep.append(c)
+		elif c != fetcher and c != portraits:
 			c.queue_free()
 	t = Themes.get_theme("obsidian")
 	_built_cols = _columns()

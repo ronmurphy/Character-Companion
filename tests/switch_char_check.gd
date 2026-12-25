@@ -48,6 +48,9 @@ func _run() -> void:
 	main.open_sheet(eri)
 	await process_frame
 	ok("asked first, the list still there", main.screen == list and _label(list, "Leave the table to open Eri?") != null)
+	list.rebuild()  # the phone turned, or a newer version found: the list drawn again under it
+	await process_frame
+	ok("…also after the list redraws (2026-12-25: the question vanished)", _label(list, "Leave the table to open Eri?") != null)
 	_tap(_label(list, "Stay as Gwark"))
 	await process_frame
 	ok("Stay: still at the table as Gwark, on the list, the question gone", net.role == "guest" and net.ch == gwark and main.screen == list and _label(list, "Leave the table to open Eri?") == null)
