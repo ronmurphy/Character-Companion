@@ -89,7 +89,7 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Cunning Action | p. 40 | p. 62 | `core/bonus.gd` | bonus | right |
 | Steady Aim: advantage on the next attack, no moving | | p. 62 | `core/class_play.gd aim_no`, `ui/turn_ui.gd` | paladin_ranger_rogue | **fixed** |
 | Uncanny Dodge | p. 40 | p. 63 | `core/reactions.gd` | hit, srd_fixes | right |
-| Cunning Strike (5), two at once (11), Devious Strikes (14) | | p. 63 | The words only | | **missing** |
+| Cunning Strike (5), two at once (11), Devious Strikes (14) | | p. 63 | `core/cunning.gd`, the card in `ui/cunning.gd` once the DM's device says it hit, before the dice. The saves are the DM's device's (`ui/after_hit.gd`); the save again at the end of each turn is said on its turn, and the DM's to roll | cunning | **fixed** |
 | Evasion | p. 40 | p. 63 | `core/play.gd evasion` | srd_fixes | right |
 | Reliable Talent: 9 or lower is a 10; 2014 from 11, 2024 from 7 | p. 40 | p. 63 | `core/play.gd reliable`: skills, doors, grapples, stabilizing, the reroll and the agent's rolls | paladin_ranger_rogue | **fixed** |
 | Blindsense: what's hidden within 10 ft | p. 40 | | | | at the table |
@@ -98,7 +98,8 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Stroke of Luck: a miss is a hit, a failed roll a 20 | p. 40 | p. 63 | `core/again.gd`, on the roll's card: a failed roll is a 20; a missed attack a hit (2014) or a 20, a critical hit (2024), once the DM's device says it missed | paladin_ranger_rogue, again | **fixed** |
 | Thief, Fast Hands | p. 40–41 | p. 64 | The words only | | at the table |
 | Thief, Second-Story Work: 2024 a Climb Speed; 2014 no extra cost | p. 41 | p. 64 | `core/maker.gd class_mods` (2024) | paladin_ranger_rogue | **fixed** |
-| Thief, Supreme Sneak: 2014 advantage on Stealth at half Speed; 2024 a Cunning Strike | p. 41 | p. 64 | The words only | | **missing** |
+| Thief, Supreme Sneak: 2024's Stealth Attack, a Cunning Strike | | p. 64 | `core/cunning.gd`: its price, and the words (still hidden is the table's) | cunning | **fixed** |
+| Thief, Supreme Sneak: 2014 advantage on Stealth at half Speed | p. 41 | | The words only | | **missing** |
 | Thief, Use Magic Device: 2024 four attunements | | p. 64 | `core/play.gd attune_max` | paladin_ranger_rogue | **fixed** |
 | Thief, Use Magic Device: any item (2014); a 6 keeps the charge, any scroll (2024) | p. 41 | p. 64 | The words only | | **missing** |
 | Thief's Reflexes: two turns in the first round | p. 41 | p. 64 | The words only | | **missing** |
@@ -107,7 +108,6 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 
 1. **A paladin's Channel Divinity**, in one window as the cleric's: Sacred Weapon, Turn the Unholy, 2024's Abjure
    Foes and Divine Sense. Pictures first.
-2. **Cunning Strike** (2024, from 5): the effects asked before Sneak Attack's dice are rolled. Pictures first.
-3. Nature's Veil's Invisible with its own end; Multiattack Defense; Superior Hunter's Prey and Defense.
-4. High levels: Holy Nimbus, Purity of Spirit, Smite of Protection, Volley and Whirlwind Attack, Thief's Reflexes,
+2. Nature's Veil's Invisible with its own end; Multiattack Defense; Superior Hunter's Prey and Defense.
+3. High levels: Holy Nimbus, Purity of Spirit, Smite of Protection, Volley and Whirlwind Attack, Thief's Reflexes,
    2014's Foe Slayer and Feral Senses.

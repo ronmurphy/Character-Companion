@@ -161,7 +161,10 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 		var c: Dictionary = cond.call(n)
 		if c.is_empty():
 			continue
-		if c.get("wake", false) == true:
+		if str(c.get("again", "")) != "":  # a rogue's Knock Out (core/cunning.gd)
+			put.call(n, "%s: %s turn is lost. %s as it ends" % ["Knocked out" if c.get("wake", false) == true else n, its, c.again],
+				"%s: %s can't move or act%s. A %s, as the turn ends, ends it%s." % ["Knocked out" if c.get("wake", false) == true else n, it, left.call(n), c.again, ", and so does any damage" if c.get("wake", false) == true else ""], "danger")
+		elif c.get("wake", false) == true:
 			put.call(n, "Asleep: damage wakes %s" % ("you" if me else ("it" if monster else "them")), "Asleep: %s turn is lost. Damage ends it%s, and so does an action to shake %s awake." % [its, left.call(n), "you" if me else ("it" if monster else "them")], "danger")
 		else:
 			put.call(n, "%s: %s turn is lost%s" % [n, its, left.call(n)], "%s: %s can't move or act%s." % [n, it, left.call(n)], "danger")
@@ -173,6 +176,8 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 		if stop == "" and not c.is_empty():
 			stop = n
 			put.call(n, "%s: no actions%s" % [n, left.call(n)], "%s: no actions, bonus actions or reactions%s.%s" % [n, left.call(n), " Damage ends it." if c.get("wake", false) == true else ""], "danger")
+	if stop == "" and Fight.mast_by(e, "Dazed").size():
+		put.call("Dazed", "Dazed: move, or an action, or a bonus action", "Dazed: on this turn %s can only move, or take an action, or take a bonus action. One of the three." % it)
 	var held := false
 	if not cond.call("Grappled").is_empty():
 		held = true
@@ -200,7 +205,8 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 			put.call("Charmed", "Charmed: can't attack the charmer%s" % left.call("Charmed"), "Charmed: %s can't attack whoever charmed %s, or aim anything harmful there%s." % [it, "you" if me else ("it" if monster else "them"), left.call("Charmed")], "charm")
 	for n in ["Blinded", "Poisoned"]:
 		if not cond.call(n).is_empty():
-			put.call(n, "%s: attacks at disadvantage%s" % [n, left.call(n)], ("Blinded: %s can't see, and %s attacks have disadvantage%s." % [it, its, left.call(n)]) if n == "Blinded" else ("Poisoned: disadvantage on %s attacks and ability checks%s." % [its, left.call(n)]))
+			var back := str(cond.call(n).get("again", ""))  # a rogue's Poison (core/cunning.gd): the save again
+			put.call(n, "%s: attacks at disadvantage%s" % [n, left.call(n) if back == "" else ". %s as the turn ends" % back], ("Blinded: %s can't see, and %s attacks have disadvantage%s." % [it, its, left.call(n)]) if n == "Blinded" else ("Poisoned: disadvantage on %s attacks and ability checks%s." % [its, left.call(n)]) + ((" A %s, as the turn ends, ends it." % back) if back != "" else ""))
 	if not cond.call("Prone").is_empty() and not held:
 		put.call("Prone", "Prone: standing up takes half %s speed" % its, "Prone: standing up takes half %s speed, crawling costs double. Attacks from the ground have disadvantage." % its)
 	if not cond.call("Turned").is_empty():

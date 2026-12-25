@@ -22,9 +22,15 @@ const Edition := preload("res://core/edition.gd")
 const Effects := preload("res://core/effects.gd")
 
 # What the DM's device can be asked for, and the save against it ("": none).
-const SAVE := {"Stun": "con", "Topple": "dex", "Push": "str", "Addle": "", "NoReact": ""}
+# The last five: 2024's Cunning Strike (core/cunning.gd).
+const SAVE := {"Stun": "con", "Topple": "dex", "Push": "str", "Addle": "", "NoReact": "",
+	"Knock": "con", "Poison": "con", "Dazed": "con", "Trip": "dex", "Obscure": "dex"}
 const PUSH_FT := 15
-const WORDS := {"Stun": "Stunning Strike", "Topple": "Topple", "Push": "Push", "Addle": "Addle", "NoReact": "No reactions"}
+const WORDS := {"Stun": "Stunning Strike", "Topple": "Topple", "Push": "Push", "Addle": "Addle", "NoReact": "No reactions",
+	"Knock": "Knock Out", "Poison": "Poison", "Dazed": "Daze", "Trip": "Trip", "Obscure": "Obscure"}
+# The condition a failed save puts on.
+const COND := {"Stun": "Stunned", "Topple": "Prone", "Trip": "Prone", "Knock": "Unconscious", "Poison": "Poisoned", "Obscure": "Blinded"}
+const AGAIN := ["Knock", "Poison"]  # for a minute, and the save again at the end of each of its turns
 
 static func dc(ch: Dictionary) -> int:
 	var c: Dictionary = Rules.compute(ch)
@@ -40,16 +46,19 @@ static func till(p: String, y24: bool) -> String:
 		"Stun": return "until your next turn starts" if y24 else "until your next turn ends"
 		"NoReact": return "until your next turn ends"
 		"Addle": return "until its next turn starts"
+		"Dazed": return "on its next turn"
+		"Obscure": return "until its next turn ends"
 	return ""
 
-# When it ends, for the fight (core/fight.gd mast_put): the start or the end of the attacker's next turn, or the start
-# of its own.
+# When it ends, for the fight (core/fight.gd mast_put): the start or the end of the attacker's next turn, the start of
+# its own ("its") or the end of its own ("own").
 static func ends(p: String, y24: bool) -> String:
 	match p:
 		"Stun": return "start" if y24 else "end"
 		"Daze": return "start"
 		"NoReact": return "end"
 		"Addle": return "its"
+		"Dazed": return "own"
 	return ""
 
 static func stuns(ch: Dictionary, a: Dictionary, far := false) -> bool:
@@ -130,6 +139,7 @@ static func clean(m) -> Dictionary:
 	for x in (m.do as Array).slice(0, 12):
 		if x is Dictionary and SAVE.has(str(x.get("p", ""))) and not out.any(func(o): return o.p == str(x.p)):
 			out.append({"p": str(x.p), "dc": clampi(int(U.num(x.get("dc"))), 1, 30), "y24": x.get("y24", false) == true})
+	out = out.filter(func(o): return o.p == "Knock") + out.filter(func(o): return o.p != "Knock")  # (out cold, it fails the DEX save)
 	return {"on": str(m.get("on", "")).left(16), "do": out} if out.size() else {}
 
 # ---------- a deflected attack thrown back ----------

@@ -15,6 +15,7 @@ const Fight := preload("res://core/fight.gd")
 const CombatLog := preload("res://ui/combat_log.gd")
 const DiceHand := preload("res://ui/dice_hand.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
+const CANT := {"Stunned": "stunned", "Prone": "knocked prone", "Unconscious": "knocked out", "Poisoned": "poisoned", "Blinded": "blinded"}
 
 # ---------- the player's card ----------
 
@@ -127,9 +128,10 @@ static func apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 		for x in todo:
 			var ab := str(AfterHit.SAVE[x.p])
 			if ab != "" and not x.has("edge"):
-				x["edge"] = SaveEdge.at(net, tk, ab, {"cond": {"Stun": ["Stunned"], "Topple": ["Prone"]}.get(x.p, []), "year": "2024" if x.y24 else "2014"})
-	var stunned := false
-	var waits := false  # Stunning Strike's own save is still rolling
+				x["edge"] = SaveEdge.at(net, tk, ab, {"cond": [AfterHit.COND[x.p]] if AfterHit.COND.has(x.p) else [], "year": "2024" if x.y24 else "2014"})
+	var stunned := ""  # what this same hit left it as, if it can't save against the rest: "stunned", "out cold"
+	var waits := false  # Stunning Strike's own save is still rolling, or Knock Out's
+	var big: bool = not tk.is_empty() and Monsters.squares(Monsters.token_size(tk)) > 2
 	var said := []
 	for x in todo:
 		var ab := str(AfterHit.SAVE[x.p])
@@ -137,7 +139,7 @@ static func apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 			x[k] = ""
 		x["bad"] = true
 		x["fixed"] = ab == ""
-		var proof: bool = (x.p == "Stun" and "Stunned" in cant) or (x.p == "Topple" and "Prone" in cant)
+		var proof: bool = str(AfterHit.COND.get(x.p, "")) in cant
 		var name := str(AfterHit.WORDS[x.p])
 		if not up:
 			_turn(net, s, x, "", tk)
@@ -147,13 +149,13 @@ static func apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 			x.line = "%s: no %s %s" % [name if x.p == "Addle" else "Open Hand", "opportunity attacks" if x.p == "Addle" else "reactions", _till(x, str(s.who))]
 			said.append(x.line.get_slice(": ", 1))
 			continue
-		if proof and not (x.p == "Stun" and x.y24):  # (2024's halves its Speed when it saves)
-			x.line = "%s: it can't be %s" % [name, "stunned" if x.p == "Stun" else "knocked prone"]
+		if (proof and not (x.p == "Stun" and x.y24)) or (big and x.p == "Trip"):  # (2024's halves its Speed when it saves)
+			x.line = "%s: it's too big (Large or smaller)" % name if big and x.p == "Trip" else "%s: it can't be %s" % [name, CANT[AfterHit.COND[x.p]]]
 			x.fixed = true
 			said.append(x.line.get_slice(": ", 1))
 			continue
-		# Stunned by this same hit: "automatically fails Strength and Dexterity saving throws".
-		var auto: bool = ab in ["str", "dex"] and stunned
+		# Stunned or Unconscious by this same hit: "automatically fails Strength and Dexterity saving throws".
+		var auto: bool = ab in ["str", "dex"] and stunned != ""
 		var sure := -1 if auto else int(x.edge.sure)
 		if ab in ["str", "dex"] and waits:
 			x.line = "%s: after the CON save" % name
@@ -171,7 +173,7 @@ static func apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 						HC._mast_again(tree, t, net, s, holder), two)
 				x.line = "%s: its %s save…" % [name, ab.to_upper()]
 				x.fixed = true
-				waits = waits or x.p == "Stun"
+				waits = waits or x.p in ["Stun", "Knock"]
 				continue
 			x["d2"] = randi_range(1, 20) if two else 0
 			x["d"] = randi_range(1, 20)
@@ -185,19 +187,36 @@ static func apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 		if x.has("dm"):
 			fails = x.dm
 		x["bad"] = fails
-		x.line = "%s: %s save, %s" % [name, ab.to_upper(), "%d vs DC %d" % [tot, int(x.dc)] if sure == 0 else ("it fails: %s" % ("stunned" if auto else str(x.edge.why)) if sure < 0 else "it succeeds: %s" % str(x.edge.why))]
+		x.line = "%s: %s save, %s" % [name, ab.to_upper(), "%d vs DC %d" % [tot, int(x.dc)] if sure == 0 else ("it fails: %s" % (stunned if auto else str(x.edge.why)) if sure < 0 else "it succeeds: %s" % str(x.edge.why))]
 		if sure == 0 and SaveEdge.said(x.edge) != "":
 			x.line += " (%s)" % SaveEdge.said(x.edge)
 		if x.has("dm"):
 			x.line += " (your call)"
 		match str(x.p):
 			"Stun":
-				stunned = fails and not proof
-				_turn(net, s, x, "Stun" if stunned else ("Daze" if x.y24 and not fails else ""), tk)
+				stunned = "stunned" if fails and not proof else ""
+				_turn(net, s, x, "Stun" if stunned != "" else ("Daze" if x.y24 and not fails else ""), tk)
 				x.res = "Can't be stunned" if fails and proof else ("Stunned" if fails else ("Half speed" if x.y24 else "Not stunned"))
-				said.append(("Stunned " + _till(x, str(s.who))) if stunned else ("it can't be stunned" if fails else ("half its Speed %s, and the next attack on it has advantage" % _till(x, str(s.who)) if x.y24 else "it isn't stunned")))
-			"Topple":
-				_turn(net, s, x, "Topple" if fails else "", tk)
+				said.append(("Stunned " + _till(x, str(s.who))) if stunned != "" else ("it can't be stunned" if fails else ("half its Speed %s, and the next attack on it has advantage" % _till(x, str(s.who)) if x.y24 else "it isn't stunned")))
+			"Knock":
+				stunned = "out cold" if fails else ""
+				_turn(net, s, x, "Knock" if fails else "", tk)
+				x.res = "Unconscious" if fails else "Awake"
+				said.append("knocked out for a minute, or until it's hurt" if fails else "it isn't knocked out")
+			"Poison":
+				_turn(net, s, x, "Poison" if fails else "", tk)
+				x.res = "Poisoned" if fails else "Not poisoned"
+				said.append("poisoned for a minute" if fails else "it isn't poisoned")
+			"Dazed":
+				_turn(net, s, x, "Dazed" if fails else "", tk)
+				x.res = "Dazed" if fails else "Not dazed"
+				said.append("dazed: on its next turn it moves, or takes an action, or a bonus action" if fails else "it isn't dazed")
+			"Obscure":
+				_turn(net, s, x, "Obscure" if fails else "", tk)
+				x.res = "Blinded" if fails else "Not blinded"
+				said.append("blinded until its next turn ends" if fails else "it isn't blinded")
+			"Topple", "Trip":
+				_turn(net, s, x, str(x.p) if fails else "", tk)
 				x.res = "Prone" if fails else "Stays up"
 				said.append("it falls prone" if fails else "it stays up")
 			"Push":
@@ -206,6 +225,8 @@ static func apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 				x.res = ("Pushed %d ft" % ft if ft > 0 else "No room behind it") if fails else "Not pushed"
 				said.append(("it's pushed %d ft" % ft if ft > 0 else "no room to push it") if fails else "it isn't pushed")
 	s["after_wait"] = up and todo.any(func(x): return str(x.line).ends_with("save…") or str(x.line).ends_with("the CON save"))
+	var back := todo.filter(func(x): return x.p in AfterHit.AGAIN and x.bad and not x.fixed) if up else []
+	s["after_again"] = "It saves again as each of its turns ends: CON, DC %d. When it makes it, take %s off." % [int(back[0].dc), " or ".join(back.map(func(x): return AfterHit.COND[x.p]))] if back.size() else ""
 	s["after_said"] = " · ".join(said)
 
 # "until Eri's next turn starts": when it ends, for the DM and for everyone.
@@ -221,7 +242,7 @@ static func _used(net, s: Dictionary, todo: Array, x: Dictionary) -> void:
 			e.dis = (e.dis as Array).filter(func(w): return not str(w).ends_with("Staggering Blow"))
 			e.mode = 1 if e.adv.size() and e.dis.is_empty() else (-1 if e.dis.size() and e.adv.is_empty() else 0)
 
-# x's part of it from what's on now to what (a p of core/mastery.gd KEPT, "Topple", "Push", or "" for nothing).
+# x's part of it from what's on now to what (a p of core/mastery.gd KEPT or of AfterHit.COND, "Push", or "" for nothing).
 static func _turn(net, s: Dictionary, x: Dictionary, what: String, tk: Dictionary) -> void:
 	var was := str(x.get("now", ""))
 	if was == what:
@@ -232,19 +253,25 @@ static func _turn(net, s: Dictionary, x: Dictionary, what: String, tk: Dictionar
 		var on: bool = step[1]
 		if p == "":
 			continue
-		var uid: String = str(s.log_id) + {"Stun": "s", "Daze": "d", "Topple": "f", "Addle": "a", "NoReact": "n"}.get(p, "")
+		var uid: String = str(s.log_id) + {"Stun": "s", "Daze": "d", "Topple": "f", "Addle": "a", "NoReact": "n", "Knock": "k", "Poison": "o", "Dazed": "z", "Trip": "t", "Obscure": "b"}.get(p, "")
 		if p == "Push":
 			_push(net, s, x, on, tk)
 			continue
 		if not net.in_fight():
 			continue
-		if p in ["Stun", "Topple"]:
-			var op := {"op": "cond", "id": str(s.id), "n": "Stunned" if p == "Stun" else "Prone", "on": on, "left": -1, "undo": not on, "uid": uid}
+		if AfterHit.COND.has(p):
+			var op := {"op": "cond", "id": str(s.id), "n": AfterHit.COND[p], "on": on, "left": -1, "undo": not on, "uid": uid}
+			if on and p in AfterHit.AGAIN:
+				op.merge({"left": 10, "again": "CON save, DC %d" % int(x.dc)}, true)  # a minute
+			if on and p == "Knock":
+				op["wake"] = true  # any damage ends it
+			if on and p == "Obscure":
+				op["left"] = 2 if str(net.fight.get("cur", "")) == str(s.id) else 1  # the end of its next turn, not of this one
 			if s.get("unseen", false) == true:
 				op["secret"] = true
 				op["seen"] = s.get("seen", false) == true
 			net.fight_op(op)
-		if p != "Topple":
+		if p == "Stun" or not AfterHit.COND.has(p):
 			net.fight_op({"op": "mastery", "id": str(s.id), "p": p, "by": str(s.get("by_id", "")), "name": str(s.who), "uid": uid, "on": on, "till": AfterHit.ends(p, x.y24)})
 
 # Up to 15 ft straight away, any size (both years name none), and back where it stood when the DM says otherwise.
@@ -289,6 +316,8 @@ static func rows(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Con
 	if v.get_child_count() == 0:
 		v.free()
 		return null
+	if str(s.get("after_again", "")) != "":
+		v.add_child(K.L(str(s.after_again), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if taps:
 		v.add_child(K.L("Tap a result to change it.", t.fb, 12, t.text2))
 	return v

@@ -61,6 +61,8 @@ const Again := preload("res://core/again.gd")
 const SlotsBack := preload("res://core/slots_back.gd")
 const AfterHit := preload("res://core/after_hit.gd")
 const AfterUi := preload("res://ui/after_hit.gd")
+const Cunning := preload("res://core/cunning.gd")
+const CunningUi := preload("res://ui/cunning.gd")
 const AgainUi := preload("res://ui/again.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const Clock := preload("res://core/clock.gd")
@@ -3460,23 +3462,136 @@ func _sneak_roll(a: Dictionary, crit: bool, mode: String, out: Dictionary, net, 
 		return
 	var turn := _any_turn_key(net)
 	var near = TargetPick.ally_by(get_tree(), str(aim.get("id", ""))) if not aim.is_empty() else null
-	var now: Dictionary = Play.sneak_now(mode, near, _sneak_used(turn, net))
+	var cunning := Cunning.on(ch)
+	var waits: bool = cunning and _to_dm() and str(net.dm_device()) != ""
+	var used := _sneak_used(turn, net)
+	var now: Dictionary = Play.sneak_now(mode, near, "" if waits and used == "ask" else used)  # (asked once the hit before is settled too)
 	if now.go == "":
 		out.lines.append(["No Sneak Attack: %s" % now.why, t.text2])
 		return
-	var r: Array = await _roll_text_real("%dd6" % (n * (2 if crit else 1)), "Sneak Attack (%s)" % a.name)
+	var typ := _dmg_type(a)
+	if waits:  # 2024's Cunning Strike is picked before the dice, once the DM's device says it hit (_sneak_ask)
+		_sneak_wait.append({"name": str(a.name), "n": n, "crit": crit, "typ": typ, "why": str(now.why), "iff": now.go == "if", "wm": Play.weapon_stuff(ch, a), "turn": turn,
+			"off": turn != "" and not net.is_my_turn(), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
+		_hear(net, _sneak_verdict)
+		out.lines.append(["Sneak Attack: %s once it hits (%s%s)" % [Cunning.dice(n, crit), "if " if now.go == "if" else "", now.why], t.accent])
+		return
+	var picks := []
+	if cunning:
+		picks = await _sneak_pick("%s: if it hits" % str(a.name), ("if " if now.go == "if" else "") + str(now.why), {"n": n, "crit": crit, "off": turn != "" and not net.is_my_turn()})
+	var dice := Cunning.dice(n - Cunning.cost(picks), crit)
+	var r: Array = (await _roll_text_real(dice, "Sneak Attack (%s)" % a.name)) if dice != "" else ["no dice left", 0]
 	if r.is_empty():
 		return
-	var typ := _dmg_type(a)
-	var said := "Sneak Attack: %s%s" % [r[0], (" " + typ) if typ != "" else ""]
+	var said := "Sneak Attack: %s%s" % [r[0], (" " + typ) if typ != "" and dice != "" else ""]
+	var more := picks.map(func(o): return [Cunning.line(o), t.accent if now.go == "yes" else t.text2])
+	_sneak_leave(picks)
 	if now.go == "if":
 		out.lines.append([said + ", if " + str(now.why), t.text2])
+		out.lines.append_array(more)
 		out.maybe += int(r[1])
 		return
 	out.lines.append(["%s (%s)" % [said, now.why], t.accent])
+	out.lines.append_array(more)
 	out.add += int(r[1])
 	if turn != "":
 		_sneak = {"turn": turn, "from": "%s (%s)" % [str(a.name), str(U.dg(ch, "identity").get("name", ""))], "seen": _smite_seen(net)}
+
+# ---------- 2024's Cunning Strike (core/cunning.gd, ui/cunning.gd) ----------
+# At a table Sneak Attack's dice wait for the DM's device to say it hit, by the hit's own words (as Divine Strike's
+# question does, so with any version of the DM's app), then go to it as damage of their own with what was picked.
+var _sneak_wait := []  # [{name, n (its d6), crit, typ, why, iff (the app can't tell that it counts), wm, turn, off, ms, seen, tg}]
+
+func _sneak_verdict() -> void:
+	for w in _sneak_wait.duplicate():
+		var word := _word("_sneak_wait", w)
+		if word == "":
+			continue
+		_sneak_wait.erase(w)
+		for o in _sneak_wait:  # that line is this swing's, not the next one's with the same weapon
+			(o.seen as Array).append(str(w.get("line", "")))
+		if word == "hit":
+			_sneak_ask(w)
+
+func _sneak_ask(w: Dictionary) -> void:
+	var net = _table()
+	if not await _ask_turn("_sneak_wait", w):
+		return
+	var to := str(w.tg.get("name", "it"))
+	if _sneak_used(str(w.turn), net) != "":
+		_ask_done(w)
+		return  # another swing this turn had it
+	var down: bool = w.get("down", false) == true or _fell(w)
+	var picks = await _sneak_away(w, to) if down else await _sneak_pick("%s hits" % str(w.name), ("if " if w.iff else "") + str(w.why), w)
+	if not is_inside_tree():
+		return  # asked again on the new sheet (_carry)
+	_ask_done(w)
+	if picks == null or (down and picks.is_empty()):
+		return
+	if not down and _fell(w):  # someone else dropped it while this was asked
+		_toast("Sneak Attack", "%s is down already" % to, "")
+		return
+	var r: Array = ["", 0]
+	var dice := Cunning.dice(int(w.n) - Cunning.cost(picks), w.crit)
+	if not down and dice != "":
+		r = await _roll_text_real(dice, "Sneak Attack (%s)" % w.name)
+		if r.is_empty():
+			return
+	if str(w.turn) != "":
+		_sneak = {"turn": w.turn, "from": "%s (%s)" % [w.name, str(U.dg(ch, "identity").get("name", ""))], "seen": w.seen, "line": str(w.get("line", ""))}
+	_sneak_leave(picks)
+	var lines: Array = [["Sneak Attack: %s %s (%s)" % [r[0], w.typ, w.why], t.accent]] if str(r[0]) != "" else []
+	lines.append_array(picks.map(func(o): return [Cunning.line(o), t.accent]))
+	_toast("Sneak Attack", lines, [[str(r[1]), dmg_col()]] if int(r[1]) > 0 else "")
+	if down:
+		return
+	var more := {"rolls": _said_rolls(lines), "aim": w.tg, "wm": w.wm, "nofx": true, "log": net.new_id()}
+	var saves: Array = picks.filter(func(o): return str(o.save) != "")
+	if saves.size():
+		more["after"] = {"on": "", "do": saves.map(func(o): return {"p": o.p, "dc": o.dc, "y24": true})}
+		_after_told.append({"log": more.log, "ms": Time.get_ticks_msec(), "to": to})
+		_hear(net, _after_heard)
+	_send_attack("Sneak Attack", null, false, int(r[1]), str(w.typ), false, more)
+
+# The card: the options picked, [] for all the dice (tapped away too), null for no Sneak Attack. w: {n, crit, iff, off, tg}.
+func _sneak_pick(title: String, right: String, w: Dictionary):
+	var net = _table()
+	var id := str(U.dg(w, "tg").get("id", ""))
+	var M = load("res://core/monsters.gd")
+	var big: bool = id != "" and net.table_tokens().any(func(tk): return tk is Dictionary and str(tk.get("id", "")) == id and M.squares(M.token_size(tk)) > 2)
+	var at := {"n": int(w.n), "crit": w.crit, "most": Cunning.most(ch), "opts": Cunning.options(ch, {"big": big, "off": w.get("off", false)}), "iff": right if w.get("iff", false) else ""}
+	return await _card_ask(func(done: Callable): return CunningUi.card(t, title, right, at, done), null if at.iff != "" else [])
+
+# The swing dropped it on its own. Sneak Attack's dice would have been part of it, so Withdraw is still the rogue's to
+# take, asked only with another foe within 10 ft.
+func _sneak_away(w: Dictionary, to: String) -> Array:
+	var o: Array = Cunning.options(ch, {"off": w.off}).filter(func(x): return x.p == "Withdraw" and x.no == "")
+	var f := TargetPick.table_toks(get_tree())
+	if o.is_empty() or w.iff or str(w.turn) == "" or f.mine < 0:
+		return []
+	var sq := maxi(1, int(_table().grid_feet()))
+	var hid := _sightless()
+	if not f.toks.any(func(x): return x is Dictionary and TargetPick._monster(x) and str(x.get("id", "")) != str(w.tg.get("id", "")) and not (x.has("hp") and int(x.hp) <= 0) \
+			and TargetPick.gap(f.toks[f.mine], x) * sq <= 10 and not hid.call(x)):
+		return []
+	var got := await _ask_type("Cunning Strike", ["yes", "no"], "", {"yes": "Withdraw · up to %d ft" % int(o[0].ft), "no": "Stay here"}, "step away?",
+		"Your %s dropped %s. For 1d6 of your Sneak Attack you can walk away, and nobody gets an opportunity attack." % [str(w.name).to_lower(), to])
+	return o if got == "yes" else []
+
+# Withdraw: "Immediately after the attack, you move up to half your Speed without provoking Opportunity Attacks."
+func _sneak_leave(picks: Array) -> void:
+	for o in picks:
+		if str(o.p) == "Withdraw":
+			_free_feet(int(o.ft))
+
+# Feet to walk now on top of the turn's own, with no opportunity attacks (core/table_net.gd free_walk).
+func _free_feet(ft: int) -> void:
+	var net = _table()
+	if net == null or not net.is_my_turn():
+		return
+	net.turn["free_at"] = int(net.turn.get("moved", 0))
+	net.turn["free_ft"] = ft
+	net.turn_changed.emit()
 
 # A class feature's dice "once on each of your turns" on a hit (core/class_play.gd: Divine Strike, 2024's
 # Frenzy), doubled on a critical hit: d {dice, type}. In a fight on this player's own turn only (not on an
@@ -3620,7 +3735,7 @@ func _drink_heals() -> void:
 # with a type to pick), and the question each asks then, one at a time.
 const OWED := {"_smite_wait": ["_smite_verdict", "_smite_ask"], "_brutal_wait": ["_brutal_verdict", "_brutal_ask"], "_gift_wait": ["_gift_verdict", "_gift_ask"],
 	"_cleave_wait": ["_cleave_verdict", "_cleave_ask"], "_strike_wait": ["_strike_verdict", "_strike_ask"], "_turn_wait": ["_turn_verdict", "_turn_ask"],
-	"_after_wait": ["_after_verdict", "_after_ask"]}
+	"_after_wait": ["_after_verdict", "_after_ask"], "_sneak_wait": ["_sneak_verdict", "_sneak_ask"]}
 var _missed := []  # the swings the DM's device called a miss: [{key, w}], for a minute more
 var _asks := []  # the questions on hits: [{key, w}], the first one up, the others behind it
 
@@ -3643,7 +3758,8 @@ func _line_says(key: String, w: Dictionary, e: Dictionary) -> String:
 		_missed.append({"key": key, "w": w})
 		_hear(_table(), _missed_verdict)
 		return "no"
-	if e.get("down", false) and key != "_cleave_wait":
+	w["down"] = e.get("down", false) == true
+	if w.down and not key in ["_cleave_wait", "_sneak_wait"]:
 		return "no"
 	if key == "_gift_wait" and int(e.get("taken", 1)) <= 0:
 		return "no"  # ("and deal damage to it")
@@ -3666,7 +3782,7 @@ func _ask_turn(key: String, w: Dictionary) -> bool:
 	await get_tree().process_frame
 	while is_inside_tree() and not is_same(_asks[0].w, w):
 		await get_tree().process_frame
-	if is_inside_tree() and key != "_cleave_wait" and _fell(w):  # (the question before this one's dice dropped it)
+	if is_inside_tree() and not key in ["_cleave_wait", "_sneak_wait"] and _fell(w):  # (the question before this one's dice dropped it)
 		_ask_done(w)
 		return false
 	return is_inside_tree()
@@ -3691,7 +3807,7 @@ func _owed(attack: String) -> bool:
 
 # Turning a phone or unfolding one makes the sheet anew (main.gd _on_resize): what a hit still waits for or asks,
 # and what's used this turn, goes over to the new one.
-const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_after_told", "_stunned", "_missed", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit"]
+const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_after_told", "_stunned", "_missed", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit"]
 
 func _hear(net, verdict: Callable) -> void:
 	if not net.combat_changed.is_connected(verdict):
@@ -4038,10 +4154,8 @@ func _brutal_ask(w: Dictionary) -> void:
 	if not is_inside_tree():
 		return  # asked again on the new sheet (_carry)
 	for x in got:
-		if x == "Forceful Blow" and net.is_my_turn():
-			net.turn["free_at"] = int(net.turn.get("moved", 0))
-			net.turn["free_ft"] = int(load("res://core/fight.gd").turn_kit(ch, Rules.compute(ch)).walk) / 2
-			net.turn_changed.emit()
+		if x == "Forceful Blow":
+			_free_feet(Cunning.half(ch))
 		_send_attack("Brutal Strike", null, false, 0, "", false, {"aim": w.get("tg", {}), "mastery": {"p": ClassPlay.BRUTAL[x].p}})
 	if got.size():
 		_toast("Brutal Strike", got.map(func(x): return ["%s: %s" % [x, ClassPlay.BRUTAL[x].does], t.accent]), "")
@@ -4192,25 +4306,31 @@ func _after_paid(picks: Array, turn: String) -> Array:
 	return out
 
 func _after_pick(title: String, right: String, groups: Array, to: String) -> Array:
-	await _dice_wait()
 	var st: Dictionary = ch.get("state", {}) if ch.get("state") is Dictionary else {}
-	var got := {"picks": [], "again": true}
+	var picks: Array = await _card_ask(func(done: Callable): return AfterUi.card(t, title, right, groups, to, str(st.get("handLast", "")), done), [])
+	for o in picks:
+		if str(o.p) != "Stun" and ch.get("state") is Dictionary:
+			ch.state["handLast"] = str(o.p)
+	return picks
+
+# A card's answer once the dice are down (build(done) makes it), or none when it's tapped away. Closed by nobody (its
+# layer went): up again.
+func _card_ask(build: Callable, none):
+	await _dice_wait()
+	var got := {"v": none, "again": true}
 	while got.again and is_inside_tree():
 		got.again = false
 		var up := {}
-		up["h"] = _sheet(AfterUi.card(t, title, right, groups, to, str(st.get("handLast", "")), func(p: Array):
-			got.picks = p
+		up["h"] = _sheet(build.call(func(v):
+			got.v = v
 			if is_instance_valid(up.h):
 				up.h.queue_free()))
 		var h: Control = up.h
-		h.tree_exiting.connect(func(): got.again = not h.is_queued_for_deletion())  # closed by nobody: its layer went
+		h.tree_exiting.connect(func(): got.again = not h.is_queued_for_deletion())
 		await h.tree_exited
 		if got.again and is_inside_tree():
 			await get_tree().process_frame
-	for o in got.picks:
-		if str(o.p) != "Stun" and ch.get("state") is Dictionary:
-			ch.state["handLast"] = str(o.p)
-	return got.picks
+	return got.v
 
 # The DM's device has settled it: said once, here too ("Bandit Captain: Stunned until Eri's next turn starts").
 func _after_heard() -> void:

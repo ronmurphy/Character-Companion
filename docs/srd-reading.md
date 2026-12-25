@@ -35,7 +35,7 @@ Beyond. The page numbers here are the PDF's. Only these two: nothing from the PH
 | 2 | [Species, backgrounds, feats](srd/02-species-backgrounds-feats.md) | 3–7, 60–61, 75 | 83–88 | 2026-12-24, Claude | 50 | 25 | 14 | 11 |
 | 3 | [Barbarian, Bard, Cleric](srd/03-barbarian-bard-cleric.md) | 8–18 | 28–40 | 2026-12-24, Claude | 61 | 31 | 21 | 9 |
 | 4 | [Druid, Fighter, Monk](srd/04-druid-fighter-monk.md) | 19–29 | 41–52 | 2026-12-24, Claude | 71 | 38 | 20 | 13 |
-| 5 | [Paladin, Ranger, Rogue](srd/05-paladin-ranger-rogue.md) | 30–41 | 53–64 | 2026-12-24, Claude | 78 | 38 | 20 | 20 |
+| 5 | [Paladin, Ranger, Rogue](srd/05-paladin-ranger-rogue.md) | 30–41 | 53–64 | 2026-12-24, Claude | 79 | 38 | 22 | 19 |
 | 6 | [Sorcerer, Warlock, Wizard](srd/06-sorcerer-warlock-wizard.md) | 42–55 | 64–82 | 2026-12-25, Claude | 53 | 22 | 19 | 12 |
 | 7 | [Equipment](srd/07-equipment.md): coins, weapons, armor, tools, gear, mounts, expenses, crafting | 62–74 | 89–103 | 2026-12-25, Claude | 76 | 30 | 14 | 32 |
 | 8 | [Checks, saves, advantage, actions, exploring, moving, light, resting, downtime](srd/08-checks-exploring-resting.md) | 76–89 | 5–12 | 2026-12-25, Claude | 71 | 45 | 10 | 16 |

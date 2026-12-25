@@ -2,7 +2,8 @@
 # attack thrown back (the user's pick A, 2026-12-25).
 # godot-offscreen.sh 1000x700 env HOME=/tmp/x … godot --path . -s res://tests/render_after.gd -- OUT.png WHAT WxH [SCALE] [THEME]
 # WHAT: ask (nothing picked), pick, old (2014), dm, dmsaved (the CON save made), order (the turn order after it), back
-# (thrown back, two near), back14. W x H in the app's units (412x915: a phone).
+# (thrown back, two near), back14; a rogue's Cunning Strike (ui/cunning.gd): cunask (no kit), cun, cun14, and the DM's
+# card, cundm, cunout. W x H in the app's units (412x915: a phone).
 extends SceneTree
 
 const K := preload("res://ui/kit.gd")
@@ -36,6 +37,9 @@ func _run() -> void:
 	if what.begins_with("back"):
 		feats = ["Deflect Missiles" if y == "2014" else "Deflect Attacks"]
 	var me: Dictionary = Check.monk(5, y, feats, 1)
+	var Rogue := load("res://tests/cunning_check.gd")
+	if what.begins_with("cun"):
+		me = Rogue.rogue(14 if what == "cun14" else 5, "2024", [Rogue.KIT] if what != "cunask" else [])
 	me["display"] = {"theme": th}
 	ck.table_of(net, me)
 	net.lock_off = true
@@ -62,6 +66,25 @@ func _run() -> void:
 					ck.tap(root.find_child(n, true, false))
 					for i in 3:
 						await process_frame
+		"cunask", "cun", "cun14":
+			var w := {"name": "Rapier", "n": 7 if what == "cun14" else 3, "crit": false, "typ": "piercing", "why": "Holt is beside it", "iff": false, "wm": "", "turn": "x:1", "off": false,
+				"ms": Time.get_ticks_msec(), "seen": [], "tg": net.my_target().duplicate()}
+			sh._sneak_ask(w)
+			for i in 10:
+				await process_frame
+			for n in {"cun": ["Do_Trip"], "cun14": ["Do_Trip", "Do_Dazed"]}.get(what, []):
+				ck.tap(root.find_child(n, true, false))
+				for i in 3:
+					await process_frame
+		"cundm", "cunout":
+			sh.queue_free()
+			ck._dm_table(net, [Check.tok("og", "Bandit Captain", "bandit-captain", 11, 10, {"hp": 65, "hp_max": 65, "ac": 15})])
+			net.sheets["dev1"] = me
+			var base := {"who": "Eri", "dev": "dev1", "to_id": "og", "nofx": true, "type": "piercing"}
+			HitCard.player_attack(self, t, base.merged({"attack": "Rapier", "dmg": 9, "roll": 19, "log": "hit1"}), net)
+			HitCard.player_attack(self, t, base.merged({"attack": "Sneak Attack", "dmg": 14, "log": "sn1", "after": {"on": "", "do": (["Poison", "Trip"] if what == "cundm" else ["Knock", "Trip"]).map(func(p): return {"p": p, "dc": 30, "y24": true})}}), net)
+			for i in 10:
+				await process_frame
 		"back", "back14":
 			net.fight.cur = "g1"
 			var far := y == "2014"

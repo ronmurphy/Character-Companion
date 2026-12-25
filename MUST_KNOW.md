@@ -714,8 +714,14 @@ says "no damage dice on the sheet for <weapon>", and a flat number (a Blowgun's 
   the picks follow as a message of their own (`after`: {on: the hit's log id, do: [{p, dc, y24}]}). The DM's device
   rolls the saves and puts it all on that hit's card, where a tap changes a result and "It misses" takes it all back.
   What stays on the creature sits in its fight entry's `mast`, whose `till` says when it ends (the start or the end of
-  the attacker's next turn, or the start of its own). An attack deflected to nothing is thrown back from the hit card
-  (`throw_back`, `throw_row`).
+  the attacker's next turn, or the start or the end of its own). An attack deflected to nothing is thrown back from the
+  hit card (`throw_back`, `throw_row`).
+- **2024's Cunning Strike** (the owner's pick A of `mockups/shots/app/srd-4-6-options-cunning-strike.jpg`): the effects
+  and their price in d6 are in `core/cunning.gd`, the card in `ui/cunning.gd`. A rogue who has it doesn't send Sneak
+  Attack's dice with the swing: they wait for the DM's device to say it hit (`sheet.gd _sneak_wait`, `_sneak_ask`), then
+  go as damage of their own, with the saves in `after` as above. Tapped away, the card rolls all the dice. A 2014 rogue's
+  still go with the swing. A condition with a save at the end of each turn has it in `again` ("CON save, DC 15"), which
+  the turn's reminder says; the DM rolls it and takes the condition off.
 - **Initiative:** 2014 Jack of All Trades adds half proficiency (a 2014 Champion's Remarkable Athlete
   half rounded up instead, on STR, DEX and CON checks too: `engine.gd _half_prof`; 2024's is advantage); 2024 Incapacitated gives
   disadvantage; real dice take the same minus and advantage as the app's roll.

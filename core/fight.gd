@@ -692,11 +692,11 @@ static func set_cond(f: Dictionary, id: String, n: String, on: bool, left := -1,
 # The same condition from two effects at once: "each instance of the condition has its own duration, but the
 # condition's effects don't get worse" (SRD 5.1). The one shown is the one that lasts longest, and the others wait
 # in its "more", so an effect's end (its rounds, its spell, the DM's undo of its hit: uid) takes only its own off.
-# hold: the shown one as such a record {uid, left, wake, fell, by (e.by_spell), src (e.src)}, {} when it's not on.
+# hold: the shown one as such a record {uid, left, wake, fell, again ("CON save, DC 15": as each of its turns ends), by (e.by_spell), src (e.src)}, {} when it's not on.
 static func hold(e: Dictionary, n: String) -> Dictionary:
 	var h := {}
 	var c := _cond_of(e, n)
-	for k in ["uid", "left", "wake", "fell"]:
+	for k in ["uid", "left", "wake", "fell", "again"]:
 		if c.has(k):
 			h[k] = c[k]
 	for k in [["by", "by_spell"], ["src", "src"]]:
@@ -721,9 +721,9 @@ static func _hold_show(e: Dictionary, n: String, l: Array) -> void:
 		if int(top.get("left", -1)) > 0 and (int(h.get("left", -1)) <= 0 or int(h.left) > int(top.left)):
 			top = h
 	var c := _cond_of(e, n)
-	for k in ["uid", "wake", "fell"]:
+	for k in ["uid", "wake", "fell", "again"]:
 		c.erase(k)
-	for k in ["uid", "wake", "fell"]:
+	for k in ["uid", "wake", "fell", "again"]:
 		if top.has(k):
 			c[k] = top[k]
 	c["left"] = int(top.get("left", -1))
@@ -800,7 +800,7 @@ static func help_end(f: Dictionary, by: String) -> bool:
 # their next turn: ends counts the ends of their turns left, two when the hit was on their own turn. The
 # DM's device puts them on and off with the hit (ui/hit_card.gd _mast_apply).
 # What a hit's card asked for (core/after_hit.gd) is kept here too, with till: the "start" or the "end" of the
-# attacker's next turn, or the start of its own ("its"). Stun has the condition with it, under the same uid, and
+# attacker's next turn, or the start ("its") or the end ("own") of its own. Stun has the condition with it, under the same uid, and
 # takes it off when it ends.
 static func mast_put(f: Dictionary, id: String, rec: Dictionary) -> bool:
 	var e := entry(f, id)
@@ -813,8 +813,10 @@ static func mast_put(f: Dictionary, id: String, rec: Dictionary) -> bool:
 		l = l.filter(func(m): return m is Dictionary and str(m.get("p", "")) != "Hamstring")
 	var m := {"p": str(rec.p), "by": by, "name": str(entry(f, by).get("name", rec.get("name", "?"))), "uid": str(rec.get("uid", "")),
 		"ends": 2 if str(f.get("cur", "")) == by else 1}
-	if str(rec.get("till", "")) in ["start", "end", "its"]:
+	if str(rec.get("till", "")) in ["start", "end", "its", "own"]:
 		m["till"] = str(rec.till)
+	if str(rec.get("till", "")) == "own":
+		m["ends"] = 2 if str(f.get("cur", "")) == id else 1
 	l.append(m)
 	e["mast"] = l
 	return true
@@ -870,13 +872,13 @@ static func mast_use(f: Dictionary, id: String, p: String, by := "") -> bool:
 		e.erase("mast")
 	return used
 
-# An attacker's turn ends: their Vex counts down, and what lasts until the end of their next turn.
+# A turn ends (by: whose): their Vex counts down, and what lasts until the end of their next turn, or of its own.
 static func mast_end(f: Dictionary, by: String, over := []) -> void:
 	for e in f.get("list", []):
 		for m in e.get("mast", []) if e is Dictionary and e.get("mast") is Array else []:
-			if str(m.get("by", "")) == by:
+			if str(e.get("id", "") if str(m.get("till", "")) == "own" else m.get("by", "")) == by:
 				m["ends"] = int(m.get("ends", 1)) - 1
-	_mast_drop(f, func(_e, m): return (str(m.get("p", "")) == "Vex" or str(m.get("till", "")) == "end") and int(m.get("ends", 1)) <= 0, over)
+	_mast_drop(f, func(_e, m): return (str(m.get("p", "")) == "Vex" or str(m.get("till", "")) in ["end", "own"]) and int(m.get("ends", 1)) <= 0, over)
 
 # The names of those whose p is on this entry, each once (by: only theirs); [] for none.
 static func mast_by(e: Dictionary, p: String, by := "") -> Array:
@@ -912,7 +914,7 @@ static func next_adv(e: Dictionary, me: String, own := "Vex, from your last hit 
 static func mast_word(m: Dictionary) -> String:
 	if str(m.get("p", "")) == "Stun":
 		return ""
-	return "%s by %s" % [{"Sap": "Sapped", "Slow": "Slowed", "Vex": "Vexed", "Hamstring": "Hamstrung", "Stagger": "Staggered", "Sunder": "Sundered", "Daze": "Half speed", "Addle": "Addled", "NoReact": "No reactions"}.get(str(m.get("p", "")), str(m.get("p", ""))), str(m.get("name", "?"))]
+	return "%s by %s" % [{"Sap": "Sapped", "Slow": "Slowed", "Vex": "Vexed", "Hamstring": "Hamstrung", "Stagger": "Staggered", "Sunder": "Sundered", "Daze": "Half speed", "Addle": "Addled", "NoReact": "No reactions", "Dazed": "Dazed"}.get(str(m.get("p", "")), str(m.get("p", ""))), str(m.get("name", "?"))]
 
 static func mast_why(m: Dictionary) -> String:
 	var who := str(m.get("name", "?"))
@@ -926,6 +928,7 @@ static func mast_why(m: Dictionary) -> String:
 		"Daze": return ("Half its speed until %s's turn. Tap: off" if m.get("saved", false) else "Half its speed, and the next attack on it has advantage, until %s's turn. Tap: off") % who
 		"Addle": return "No opportunity attacks until its own turn starts. Tap: off"
 		"NoReact": return "No reactions until %s's next turn ends. Tap: off" % who
+		"Dazed": return "On its next turn it only moves, or takes an action, or a bonus action. Tap: off"
 	return ""
 
 # Whether a helper's Help is still waiting somewhere in the fight (not used yet, not over).
