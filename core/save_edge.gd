@@ -41,6 +41,8 @@ const KINDS := {
 	"Hideous Laughter": {"2014": {"dull": 4}},
 	"Moonbeam": {"2014": {"dis": ["shapechanger"]}},
 	"Polymorph": {"2014": {"ok": ["shapechanger"]}},
+	"Pure Rebuke": {"2024": {"dis": ["fiend", "undead"]}},
+	"Ultimate End": {"2024": {"dis": ["celestial"]}},
 	"Shatter": {"2014": {"dis": ["inorganic"]}, "2024": {"dis": ["construct"]}},
 	"Sleep": {"2024": {"ok": ["tireless", "elf"]}},
 	"Stinking Cloud": {"2014": {"ok": ["poison-proof"]}},

@@ -4226,6 +4226,8 @@ func _bonus_undo(of := "bonus_undo") -> String:
 			ItemPlay.set_switch(ch, sw, was, fi, maxi(0, int(net.fight.get("round", 0))) if fi != "" else 0)  # an Animated Shield's rounds in this fight
 			if charged and not was:
 				sw.charges["used"] = maxi(0, int(sw.charges.get("used", 0)) - int(ce.charge))
+			if ce.get("dawn", false) and not was:
+				U.dg(Play._state(ch), "itemDawn").erase("sw:" + str(u.switch))
 			back.append("%s is %s again" % [str(sw.get("name", "")), "on" if u.get("was", false) else "off"])
 	if str(u.get("drank", "")) != "":
 		ItemPlay.end(ch, str(u.drank))
@@ -4457,8 +4459,8 @@ func _item_spell_rows(kind: String) -> Array:
 	var out := []
 	for o in ItemSpells.options(ch):
 		var ct := str(o.sp.get("castingTime", "1 action")).to_lower()
-		if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") or ct.contains("bonus") != (kind == "bonus"):
-			continue
+		if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") or ct.contains("bonus") != (kind == "bonus") or o.sp.get("power", false):
+			continue  # (a power that isn't a spell is under Use an object only)
 		out.append(_item_spell_row(o))
 	return out
 
@@ -4476,7 +4478,7 @@ func _item_spell_row(o: Dictionary) -> Control:
 	if why != "" and str(o.spell) != "":
 		words.add_child(K.L(why, t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var go: Control = _chip("Cast ›" if ItemSpells.most(o) > ItemSpells.least(o) else "Cast", _item_cast.bind(o), why == "", 14)
+	var go: Control = _chip(("Use" if o.sp.get("power", false) else "Cast") + (" ›" if ItemSpells.most(o) > ItemSpells.least(o) else ""), _item_cast.bind(o), why == "", 14)
 	go.name = "ItemCast_" + name.replace(" ", "")
 	if why != "":
 		go.modulate.a = 0.45
@@ -4506,8 +4508,9 @@ func _item_cast(o: Dictionary) -> void:
 		var dm = o.sp.get("damage")
 		var dice := ""
 		if dm is Dictionary and str(dm.get("dice", "")) != "":
-			dice = " · %s %s" % [str(sh.dice_at(o.sp, str(dm.dice), lv)), str(dm.get("type", ""))]
-		lab.text = "%d charge%s · level %d%s" % [_ic_n, "" if _ic_n == 1 else "s", lv, dice]
+			var each: String = str(ItemSpells.spell_entry(ch, o, _ic_n).damage.dice)
+			dice = " · %s %s" % [str(sh.dice_at(o.sp, each, lv)), str(dm.get("type", ""))]
+		lab.text = "%d charge%s%s%s" % [_ic_n, "" if _ic_n == 1 else "s", " · level %d" % lv if lv > 0 else "", dice]
 	show.call()
 	var less := _chip("−", func():
 		_ic_n = maxi(lo, _ic_n - step)
@@ -4521,7 +4524,7 @@ func _item_cast(o: Dictionary) -> void:
 		if str(o.more.get(k, "")) != "":
 			var nt := str(o.more[k])
 			body.append(K.L(nt[0].to_upper() + nt.substr(1), t.fb, 12, t.accent if k == "note" else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	_popup("%s from the %s" % [str(o.spell), str(o.item).to_lower().get_slice(" of ", 0)], body, [["Cast", func():
+	_popup("%s from the %s" % [str(o.spell), str(o.item).to_lower().get_slice(" of ", 0)], body, [["Use" if o.sp.get("power", false) else "Cast", func():
 		_close_pop()
 		sh.cast_from_item(o, _ic_n)], ["Back", _spell_list.bind("bonus" if str(o.sp.get("castingTime", "")).to_lower().contains("bonus") else "action")]], true, "charges", true)
 

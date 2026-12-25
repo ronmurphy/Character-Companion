@@ -140,7 +140,7 @@ func spell_table(y: String) -> void:
 	for fam in ItemSpells.SPELLS:
 		for row in ItemSpells.entry(fam, y).get("spells", []):
 			var sp: Dictionary = SrdSpells.find(str(row[0]), y)
-			if sp.is_empty() or str(sp.get("edition", "")) != y:
+			if (sp.is_empty() or str(sp.get("edition", "")) != y) and ItemSpells.power_of(str(row[0]), y).is_empty():  # (or a power of its own)
 				missing.append("%s: %s" % [fam, row[0]])
 	ok(y + " every item spell is in that year's free rules", missing.is_empty(), missing)
 	ok(y + " Crystal Ball of Mind Reading is its own family", ItemSpells.family("Crystal Ball of Mind Reading") == "Crystal Ball of Mind Reading")
@@ -513,10 +513,10 @@ func _init() -> void:
 		Play.long_rest(ch)
 		ok(y + " a long rest: nothing in play", ItemPlay.records(ch).is_empty())
 
-	# Every switch and potion has its text in both years (a 2024 item, the Cloak of Invisibility, in its own).
+	# Every switch and potion has its text in both years (a 2024 item, the Cloak of Invisibility, in its own; the javelin's bolt is 2014's).
 	for y in ["2014", "2024"]:
 		for k in ItemPlay.SWITCHES:
-			if k in ["Cloak of Invisibility"] and y == "2014":
+			if k == {"2014": "Cloak of Invisibility", "2024": "Javelin of Lightning"}[y]:
 				continue
 			var e := ItemPlay.switch_entry(k, y)
 			ok("%s %s: text and turns" % [y, k], str(e.get("text", "")) != "" and str(e.get("on", "")) in ["bonus", "action", "free"] and str(e.get("off", "")) in ["bonus", "action", "free"], e)

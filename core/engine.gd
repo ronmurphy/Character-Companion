@@ -915,6 +915,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 		if rides.size() and ItemPlay.switch_fam(str(it.get("name", ""))) != "" and ItemPlay.fire_on(ch, it):
 			for r in rides:
 				r.erase("if")  # lit (core/item_play.gd): its fire counts, sent with the damage
+		elif not ItemPlay.fire_on(ch, it):
+			rides = rides.filter(func(r): return r.has("if"))  # no poison on the blade: nothing to say
 		if rides.size():
 			atk["riders"] = rides
 		# A Sun Blade is only a hilt until its blade is out (a bonus action: core/item_play.gd).

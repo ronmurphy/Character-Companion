@@ -39,6 +39,7 @@ const Clock := preload("res://core/clock.gd")
 #   action · lethargy: Haste's wave of lethargy when it ends (LETHARGY) · against: disadvantage on
 #   attacks against you · opp_dis: on opportunity attacks
 #   fire: the weapon's own extra damage (core/item_rules.gd RIDERS) counts only while it's on
+#   dawn: once a dawn (state.itemDawn, as an item's spells) · hidden: listed only while on: something else puts it on
 #   weapon_dice: more damage on weapon hits (Growth's 1d4) · pick: a damage type (Resistance)
 #   score: Strength set by the giant in the name · text: what it does, in short
 const SWITCHES := {
@@ -76,6 +77,13 @@ const SWITCHES := {
 		"text": "Truesight out to 120 ft for 10 minutes, while you peer through the gem (1 charge)."}},
 	"Robe of Scintillating Colors": {"all": {"on": "action", "off": "free", "verbs": ["Dazzle", "Stop"], "state": "dazzling", "charge": 1, "rounds": 1, "turn_end": true, "against": true,
 		"text": "Until the end of your next turn: bright light 30 ft (dim 30 ft more), and creatures that can see you have disadvantage on attacks against you. Those in the bright light who see it start: DC 15 Wisdom save or stunned until it ends (the DM rolls)."}},
+	# Both years: "The poison remains for 1 minute or until an attack using this weapon hits a creature" (its RIDERS row).
+	"Dagger of Venom": {"all": {"on": "action", "off": "free", "verbs": ["Coat the blade", "Wipe it off"], "state": "poisoned", "rounds": 10, "dawn": true, "fire": true,
+			"text": "Black poison on the blade for 1 minute, or until it hits: that creature makes a DC 15 Constitution save, or takes 2d10 poison and is Poisoned for 1 minute. Once a dawn."},
+		"2024": {"on": "bonus"}},
+	# 2014: "On a hit, the target takes damage from the javelin plus 4d6 lightning damage", with the bolt (core/item_spells.gd POWERS).
+	"Javelin of Lightning": {"2014": {"on": "free", "off": "free", "verbs": ["Hurl it", "Put it away"], "state": "a bolt of lightning", "hidden": true, "rounds": 1, "fire": true,
+		"text": "The javelin is a bolt of lightning: throw it at your target now, 4d6 lightning more if it hits."}},
 	"Ring of X-ray Vision": {"all": {"on": "action", "off": "free", "verbs": ["See through walls", "Stop"], "state": "x-ray", "rounds": 10,
 		"text": "X-ray vision out to 30 ft for 1 minute. Using it again before a long rest: a DC 15 Constitution save or 1 level of exhaustion."}},
 }
@@ -345,6 +353,8 @@ static func switches(ch: Dictionary) -> Array:
 			continue
 		if not U.truthy(it.get("equipped")) and not e.get("carried", false):
 			continue
+		if e.get("hidden", false) and not is_on(ch, str(it.get("id", ""))):
+			continue
 		out.append({"id": str(it.get("id", "")), "name": str(it.get("name", "")), "fam": fam, "e": e, "on": is_on(ch, str(it.get("id", "")))})
 	return out
 
@@ -359,7 +369,7 @@ static func switch_waits(ch: Dictionary) -> Array:
 		if fam == "" or int(U.num(it.get("quantity", 1))) <= 0:
 			continue
 		var e := switch_entry(fam, y)
-		if e.is_empty():
+		if e.is_empty() or e.get("hidden", false):
 			continue
 		var why := ""
 		if U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
@@ -387,6 +397,12 @@ static func set_switch(ch: Dictionary, it: Dictionary, on: bool, fight_id := "",
 		return _conds_after(ch, gone)
 	if is_on(ch, id):
 		return ""
+	if e.get("dawn", false):
+		var used := U.dg(_st(ch), "itemDawn")
+		if int(U.num(used.get("sw:" + id))) > 0:
+			return "No charges left: once a dawn (a long rest brings it back)."
+		used["sw:" + id] = 1
+		_st(ch)["itemDawn"] = used
 	if int(e.get("charge", 0)) > 0:
 		var c = it.get("charges")
 		if c is Dictionary and U.num(c.get("max")) > 0:

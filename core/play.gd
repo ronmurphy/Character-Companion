@@ -2066,7 +2066,7 @@ static func use_item(ch: Dictionary, id: String, charges := 1, heal_me := false)
 	# How much more than one plain use this was (extra darts, extra charges), for how long
 	# the roll message stays up.
 	var extra := count - int(u.get("count", 1)) if u.has("each") else charges - 1
-	return {"ok": true, "title": title, "text": text, "total": total, "extra": maxi(0, extra)}
+	return {"ok": true, "title": title, "text": text, "total": total, "extra": maxi(0, extra), "kind": str(u.kind)}
 
 # ---------- the rail's quick actions (tablet, sheet folded) ----------
 # Keys: "a:<attack name>" for a weapon or unarmed attack, "s:<spell name>" for a spell.
