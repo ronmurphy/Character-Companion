@@ -7,9 +7,10 @@ const SrdSpells := preload("res://core/srd_spells.gd")
 const InApp := preload("res://core/in_app.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
 const ItemPlay := preload("res://core/item_play.gd")
+const Walls := preload("res://core/walls.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const SLOTS := [{"level": 1, "max": 9, "used": 0}, {"level": 2, "max": 9, "used": 0}, {"level": 3, "max": 9, "used": 0}, {"level": 4, "max": 9, "used": 0}, {"level": 5, "max": 9, "used": 0}]
-const ALL_OF_THEM := 91
+const ALL_OF_THEM := 116
 
 var net
 var Sub := GDScript.new()
@@ -38,6 +39,7 @@ func _run() -> void:
 	await _stops()
 	await _dispels()
 	await _npc()
+	await _small()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -222,6 +224,9 @@ func _turns() -> void:
 	ok("…the next round, out of it by then: not asked", _hits("Stinking Cloud").size() == 1)
 	await turn_of("g2")
 	ok("…and one that came in is", _hits("Stinking Cloud").size() == 2 and str(_hits("Stinking Cloud")[-1].to) == "Grik", _hits("Stinking Cloud"))
+	await turn_of("eri")
+	await turn_of("g2")
+	ok("…one it holds already isn't asked again", _hits("Stinking Cloud").size() == 2)
 	Fight.entry(net.fight, "g2").conds = []
 	Fight.entry(net.fight, "eri").erase("conc")
 	net.fight.round = 4
@@ -370,3 +375,70 @@ func _npc() -> void:
 	ok("…its chip; 1 hit point, on the DM's device", b != null and l.size() == 1 and l[0].m.g.tok == "g1" and int(l[0].m.g.n) == 1 and l[0].m.g.what == "Revivify", l)
 	tu.queue_free()
 	await _frames()
+
+# ---------- Call Lightning, Fly, Daylight, Blink, Spirit Guardians ----------
+
+func _small() -> void:
+	ok("2024's Fly: you can hover", str(InApp.buff_of("Fly", "2024").text).contains("hover") and not str(InApp.buff_of("Fly", "2014").text).contains("hover"))
+	for y in ["2014", "2024"]:
+		var c := caster(y, ["Call Lightning", "Daylight", "Blink", "Spirit Guardians"])
+		var sh = await sheet(c)
+		sh.answers = {"Call Lightning": ""}
+		await cast(sh, "Call Lightning")
+		ok("%s Call Lightning: in a storm? closed: not cast" % y, sh.asked.size() == 1 and int(c.spellSlots.standard[2].used) == 0, sh.asked)
+		for w in [["no", 3], ["yes", 4]]:
+			sh.answers = {"Call Lightning": w[0]}
+			await cast(sh, "Call Lightning")
+			ok("…%s: %dd10, again too" % w, sh.said.contains("%dd10" % w[1]) and sh._dice_at(sh.s.spells[0], 3) == "%dd10" % w[1] and sh._dice_at(sh.s.spells[0], 5) == "%dd10" % (w[1] + 2), sh.said)
+		# Daylight.
+		await cast(sh, "Daylight")
+		ok("%s Daylight, a map in daylight: nothing asked" % y, sh.asked.is_empty() and not c.maps[0].tokens[0].has("light"), sh.asked)
+		c.maps[0]["light"] = "dark"
+		sh.answers = {"Daylight": "spot"}
+		await cast(sh, "Daylight")
+		ok("…a dark one: at a spot, the DM's", sh.asked.size() == 1 and not c.maps[0].tokens[0].has("light"))
+		sh.answers = {"Daylight": "me"}
+		await cast(sh, "Daylight")
+		ok("…on something you hold: your token's light, 60 ft and 60 more, and in the Light button's list", Walls.token_light(c.maps[0].tokens[0]) == "daylight" and Walls.LIGHTS.daylight == [60, 120] and Walls.gear_lights(c).any(func(g): return g.k == "daylight"), c.maps[0].tokens[0])
+		# Blink: on the Status card, a roll as your turn ends, back as the next starts.
+		await cast(sh, "Blink")
+		ok("%s Blink is on you" % y, on_me(c) == ["Blink"] and sh.asked.is_empty() and sh.aims.is_empty(), [on_me(c), sh.aims])
+		net._grow_key = ""
+		net._buzz_turn()
+		ok("…no roll while it's your turn", not str(net.combat_log).contains("Eri's Blink:"))
+		net.fight.cur = "g1"
+		net._buzz_turn()
+		await _frames(12)
+		var line: Array = net.combat_log.filter(func(e): return str(e.get("text", "")).contains("Eri's Blink: "))
+		var n := int(str(line[0].text).get_slice("Blink: ", 1)) if line.size() else 0
+		ok("…it ends: a roll, gone on %s" % ("11 or higher" if y == "2014" else "4 to 6"), line.size() == 1 and str(line[0].text).contains("Ethereal") == (n >= (11 if y == "2014" else 4)) and n >= 1 and n <= (20 if y == "2014" else 6), net.combat_log)
+		ItemPlay.records(c)[0]["gone"] = true
+		net.fight.round += 1
+		net.fight.cur = "eri"
+		net._buzz_turn()
+		ok("…back as the next one starts", str(net.combat_log).contains("Eri is back from the Ethereal Plane") and not ItemPlay.records(c)[0].has("gone"), net.combat_log)
+		# Spirit Guardians, on the caster's device.
+		var said := []
+		Play.concentrate(c, "Spirit Guardians", "", 3)
+		net._aura_at = -1000
+		net.status = "At the table"
+		net._aura_tick()
+		net.status = ""
+		c.maps[0].tokens[3].c = 9  # the far one: 20 ft away
+		for id in ["g1", "holt", "g3", "holt"]:
+			net.fight.cur = id
+			net.alert = {}
+			net._buzz_turn()
+			said.append(str(net.alert.get("text", "")))
+		ok("%s Spirit Guardians: a creature that %s its turn within 15 ft, and no other" % [y, "starts" if y == "2014" else "ends"], said.filter(func(x): return x.contains("Spirit Guardians")) == ["Goblin %s its turn in your Spirit Guardians: roll its damage." % ("starts" if y == "2014" else "ends")], said)
+		await bye(sh)
+	# On the DM's map: half its speed.
+	at_dm([{"id": "g1", "name": "Goblin", "art": "goblin", "speed": "30 ft.", "hp": 30, "c": 5, "r": 10}, {"id": "g2", "name": "Grik", "art": "goblin", "hp": 30, "c": 6, "r": 10}, {"id": "eri", "name": "Eri", "owner": "dev1", "c": 2, "r": 10}])
+	net.combat_log.append({"k": "fx", "fx": "aura", "dev": "dev1", "auras": [{"kind": "spirits", "name": "Spirit Guardians", "feet": 15, "dt": "radiant"}]})
+	var mv = load("res://ui/map_view.gd").new().setup(net.ch, Themes.get_theme("obsidian"))
+	root.add_child(mv)
+	await _frames()
+	ok("Spirit Guardians, the DM's map: half its speed within 15 ft, all of it at 20", mv.slowed_ft(net.ch.maps[0].tokens[0], 30) == 15 and mv.slowed_ft(net.ch.maps[0].tokens[1], 30) == 0, [mv.slowed_ft(net.ch.maps[0].tokens[0], 30), net.spirits_on(net.ch.maps[0].tokens[0])])
+	mv.queue_free()
+	net.fight = {}
+	net._buzz_turn()

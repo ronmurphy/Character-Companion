@@ -2925,7 +2925,7 @@ static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 	feet.name = "FeetLeft"
 	fl.add_child(K.center_v(feet))
 	if mv.slowed_ft(tk) > 0:
-		fl.add_child(K.center_v(K.L("Slowed: −%d ft" % mv.slowed_ft(tk), t.fb, 12, t.accent)))
+		fl.add_child(K.center_v(K.L("Slowed: −%d ft%s" % [mv.slowed_ft(tk), ", Spirit Guardians" if mv.in_spirits(tk) else ""], t.fb, 12, t.accent)))
 	# Prone: up for half its speed (both years), before it goes anywhere; a tap again takes it back.
 	if mv.is_prone(tk) or turn.has("stood"):
 		var up: bool = turn.has("stood") and not mv.is_prone(tk)

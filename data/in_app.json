@@ -201,7 +201,20 @@
 						60
 					]
 				],
-				"text": "A flying speed of 60 ft. In the air when it ends: you fall."
+				"text": "A flying speed of 60 ft. In the air when it ends: you fall.",
+				"2024": {
+					"text": "A flying speed of 60 ft, and you can hover. In the air when it ends: you fall."
+				}
+			}
+		],
+		"Blink": [
+			{
+				"do": "buff",
+				"who": 0,
+				"text": "At the end of each of your turns, a d20: on 11 or higher you're in the Ethereal Plane until your next turn starts.",
+				"2024": {
+					"text": "At the end of each of your turns, a d6: on 4 to 6 you're in the Ethereal Plane until your next turn starts."
+				}
 			}
 		],
 		"Spider Climb": [

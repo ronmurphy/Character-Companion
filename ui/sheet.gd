@@ -6388,6 +6388,8 @@ func _dice_at(sp: Dictionary, lv: int, once := true) -> String:
 		add = int(s.abilities.get(str(sp.computed.get("ability", "")), {}).get("mod", 0))
 	if once:
 		add += int(dm.get("once", 0))
+	if str(sp.name) == "Call Lightning" and ch.spells.any(func(x): return str(x.get("name", "")) == "Call Lightning" and x.get("storm", false)):
+		lv += 1  # in a storm: 1d10 more, as a slot level adds
 	return dice_at(sp, str(dm.dice) + (U.signed(add) if add else ""), lv)
 
 # The type is this one now (Chromatic Orb's pick): Elemental Affinity goes with it or not.
@@ -6663,6 +6665,19 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		if foe.has("cancel"):
 			return
 		at = " → " + str(foe.name) if str(foe.get("name", "")) != "" else ""
+	# Call Lightning (both years): "outdoors in stormy conditions" you control that storm, 1d10 more with every bolt.
+	if str(sp.name) == "Call Lightning" and Play.can_cast(ch, i, at_level) and is_inside_tree():
+		var storm := await _ask_type(str(sp.name), ["no", "yes"], "", {"no": "No: its own cloud", "yes": "Yes: 1d10 more"}, "are you outdoors in a storm?", "Every bolt of this casting counts it.")
+		i = _spell_again(i, sp)
+		if storm == "" or i < 0:
+			return
+		ch.spells[i]["storm"] = storm == "yes"
+	# Daylight on a dim or dark map: on something you hold, its light is your token's (as the Light cantrip's).
+	var lit := ""
+	if str(sp.name) == "Daylight" and Play.can_cast(ch, i, at_level) and _table() != null and _table().role != "" and _my_token_id(_table()) != "" and load("res://core/walls.gd").place(_table().host_rec()) != "day":
+		lit = await _ask_type(str(sp.name), ["me", "spot"], "", {"me": "On something I hold", "spot": "At a spot: the DM's to light"}, "where does it shine from?", "60 ft of bright light, 60 ft more of dim.")
+		if lit == "":
+			return
 	# Chain Lightning (both years; Duet, 2026-12-24: its three other bolts were left out): the bolt leaps to up to
 	# three more within 30 ft of the first, one more for each slot level above the 6th.
 	var leap_to := []
@@ -7103,6 +7118,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var sc_w := " and ".join(sc.get("cond", [])).to_lower() if not (sc.get("cond", []) as Array).is_empty() else str(sc.get("fail", ""))
 		lines.append([("If it hits, also: %s" % sc_w) if sp.get("attack") != null else ("On a failed %s save, also: %s" % [str(sp.save).to_upper(), sc_w]), t.text2])
 	var sc_send: bool = sc_conds.size() > 0 or (sc_on and str(sc.get("fail", "")) != "")
+	if lit == "me" and _table() != null:
+		_table().light_my_token("daylight")
+		lines.append(["Its light is on your token on the map; your Light button puts it out.", t.success])
 	if str(sp.name) in ["Counterspell", "Dispel Magic"]:
 		lines.append_array(_stops_words(sp, foe, maxi(got, int(sp.level))))
 	if lines.is_empty():
@@ -7262,6 +7280,21 @@ func _stop_check(what: String, on: String, level: int, ab: String) -> bool:
 	if net != null and net.role != "":
 		net.log_put({"k": "fight", "text": "%s's %s%s: %d against DC %d, %s." % [net.char_name(ch), what, (" on " + on) if on != "" else "", int(r[1]), dc, end], "at": Time.get_unix_time_from_system()})
 	return won
+
+# Blink, as your turn ends (core/table_net.gd _blink_turn): a d20, gone on 11 or higher; 2024 a d6, on 4 to 6.
+func blink_roll() -> void:
+	var y24 := _rules() == "2024"
+	var r: Array = await _roll_text_real("1d6" if y24 else "1d20", "Blink")
+	var on := ItemPlay.records(ch).filter(func(x): return str(x.get("name", "")) == "Blink")
+	if r.is_empty() or on.is_empty():
+		return
+	var gone := int(r[1]) >= (4 if y24 else 11)
+	on[0]["gone"] = gone
+	_changed()
+	_toast("Blink", [["In the Ethereal Plane until your next turn starts." if gone else "You stay where you are.", t.success if gone else t.text]], [[str(r[1]), t.success if gone else t.text]])
+	var net = _table()
+	if net != null and net.role != "":
+		net.log_put({"k": "fight", "text": "%s's Blink: %d, %s." % [net.char_name(ch), int(r[1]), "in the Ethereal Plane until their next turn starts" if gone else "still here"], "at": Time.get_unix_time_from_system()})
 
 # A player's device answers a Dispel Magic (core/table_net.gd _dispel_in): those above the slot's level, a check each;
 # none it knows of (an enemy's Hold Person): the DM says the level.

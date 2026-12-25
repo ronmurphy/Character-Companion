@@ -6850,16 +6850,21 @@ func let_go(d: Dictionary) -> void:
 			_canvas.queue_redraw(), 6.0)
 	_canvas.queue_redraw()
 
+# In a player's Spirit Guardians: its speed is halved there. Not an NPC's: the caster may well spare them.
+func in_spirits(tk: Dictionary) -> bool:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	return net != null and not tk.has("npc") and not net.spirits_on(tk).is_empty()
+
 # Feet a player's Slow takes off it now (2024's Weapon Mastery, core/fight.gd mast_put): 10, however
 # many hits, or 0; Brutal Strike's 15; and half of ft (its best speed without one) for 2024's Stunning Strike
-# it saved against.
+# it saved against, or Spirit Guardians round it.
 func slowed_ft(tk: Dictionary, ft := -1) -> int:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	if net == null or not net.in_fight():
 		return 0
 	var e := Fight.entry(net.fight, str(tk.get("id", "")))
 	var half := 0
-	if Fight.mast_by(e, "Daze").size():
+	if Fight.mast_by(e, "Daze").size() or in_spirits(tk):
 		var all := ft if ft >= 0 else speed_feet(str(Monsters.of(tk).get("speed", "30")), false, is_prone(tk))
 		half = all - all / 2
 	return half + (load("res://core/mastery.gd").SLOW_FT if Fight.mast_by(e, "Slow").size() else 0) + (load("res://core/mastery.gd").HAMSTRING_FT if Fight.mast_by(e, "Hamstring").size() else 0)

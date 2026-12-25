@@ -6628,6 +6628,7 @@ func _buzz_turn() -> void:
 	_rage_turns()
 	_leth_turns()
 	_grow_turns()
+	_spirit_turns()
 	_clock_tick()  # this player's turn: a minute that's up ends as it starts
 	var me := my_entry()
 	if not in_fight() and _turn_saves.size():
@@ -6753,7 +6754,10 @@ func _grow_turns() -> void:
 		return  # another fight runs now: yours waits, your turn with it
 	var Sp = load("res://core/srd_spells.gd")
 	# (Back to an earlier turn, the DM's Undo of a Next: this one hasn't ended.)
-	var changed: bool = wf == "here" and _turn_past(_grow_key) and Sp.grow_turn(ch, _grow_key, true)
+	var over: bool = wf == "here" and _turn_past(_grow_key)
+	var changed: bool = over and Sp.grow_turn(ch, _grow_key, true)
+	if over or mine != "":
+		_blink_turn(over)
 	_grow_key = mine
 	if mine != "" and Sp.grow_turn(ch, mine, false):
 		changed = true  # the DM's Undo of a Next: the same turn again
@@ -6761,6 +6765,59 @@ func _grow_turns() -> void:
 		_saved()
 		if is_inside_tree():
 			_tell_sheets(0)
+
+# Blink: a roll as each of the caster's turns ends (ui/sheet.gd blink_roll), and back as the next one starts.
+func _blink_turn(over: bool) -> void:
+	var on: Array = load("res://core/item_play.gd").records(ch).filter(func(r): return str(r.get("name", "")) == "Blink")
+	if on.is_empty() or not is_inside_tree():
+		return
+	if over:
+		for sh in get_tree().get_nodes_in_group("cc_sheets"):
+			if is_same(sh.ch, ch) and not sh.area:
+				sh.blink_roll()
+				break
+	elif on[0].get("gone", false) == true:
+		on[0].erase("gone")
+		_saved()
+		log_put({"k": "fight", "text": "%s is back from the Ethereal Plane, within 10 ft of where they were." % char_name(ch), "at": Time.get_unix_time_from_system()})
+		say("buff", "Blink: you're back, in a free space you pick within 10 ft of where you were.", 6.0)
+
+# Spirit Guardians, on its caster's device: a creature starts its turn in it (2014), or ends it there (2024): a word to
+# roll its damage. One that walks in is the player's to see.
+var _spirit_key := ""
+
+func _spirit_turns() -> void:
+	var now := _turn_key()
+	var was := _spirit_key
+	if now == was:
+		return
+	_spirit_key = now
+	if now == "" or not (ch is Dictionary) or ch.is_empty() or is_dm_profile(ch) or not is_inside_tree():
+		return
+	var y24 := Edition.is_2024(ch)
+	if y24 and (was == "" or _turn_fight(was) != "here" or not _turn_past(was)):
+		return
+	var tk := table_token((was if y24 else now).get_slice("/", 2))
+	var Pick = load("res://ui/target_pick.gd")
+	if tk.is_empty() or not Pick._monster(tk) or (tk.has("hp") and int(tk.hp) <= 0) or not my_id() in spirits_on(tk):
+		return
+	var hides: Callable = Pick.hides_of({"map": null, "net": self})
+	if hides.is_valid() and hides.call(str(tk.id)):
+		return
+	say("buff", "%s %s its turn in your Spirit Guardians: roll its damage." % [str(tk.get("name", "It")), "ends" if y24 else "starts"], 8.0)
+
+# The players whose Spirit Guardians a creature stands in (their devices): its speed is halved there.
+func spirits_on(tk: Dictionary) -> Array:
+	var Pick = load("res://ui/target_pick.gd")
+	var out := []
+	for x in table_tokens():
+		if not (x is Dictionary) or (str(x.get("owner", "")) == "" and not x.get("me", false)):
+			continue
+		var dev := my_id() if x.get("me", false) else str(x.owner)
+		for a in auras_of(dev):
+			if a is Dictionary and str(a.get("name", "")) == "Spirit Guardians" and Pick.gap(x, tk) * grid_feet() <= int(a.get("feet", 15)):
+				out.append(dev)
+	return out
 
 func _leth_turns() -> void:
 	if not (ch is Dictionary) or ch.is_empty() or is_dm_profile(ch):

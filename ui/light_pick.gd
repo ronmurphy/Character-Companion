@@ -20,7 +20,7 @@ const K := preload("res://ui/kit.gd")
 const Walls := preload("res://core/walls.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
 
-const NAMES := {"torch": "Torch", "lantern": "Lantern", "candle": "Candle", "lamp": "Lamp", "brazier": "Brazier", "spell": "Light spell"}
+const NAMES := {"torch": "Torch", "lantern": "Lantern", "candle": "Candle", "lamp": "Lamp", "brazier": "Brazier", "spell": "Light spell", "daylight": "Daylight"}
 
 var t: Dictionary
 var _quit_back := true
