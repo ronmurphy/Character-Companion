@@ -1064,6 +1064,8 @@ func item_switch(id: String, on: bool) -> String:
 	if on and str(oath.get("id", "")) == id and _to_dm():  # the one aimed at
 		oath["who"] = str(_table().my_target().get("id", ""))
 		said = "%s is your sworn enemy." % str(_table().my_target().get("name", "It"))
+	if on and ItemPlay.form(ch, id) != "":
+		_rod_form(id)
 	_status_saved()
 	_changed()
 	if said.begins_with("No charges"):
@@ -1072,6 +1074,15 @@ func item_switch(id: String, on: bool) -> String:
 	var e := ItemPlay.switch_entry(ItemPlay.switch_fam(str(it.name)), ItemPlay.year_of(ch))
 	_toast(str(it.name), [[str(e.get("text", "")) if on else "Off.", t.text]] + ([[said, t.text2]] if said != "" else []), "")
 	return said
+
+# A Rod of Lordly Might's button: which weapon it becomes (the fiery longsword until that's said).
+func _rod_form(id: String) -> void:
+	var forms: Dictionary = ItemPlay.switch_entry("Rod of Lordly Might", ItemPlay.year_of(ch)).forms
+	var pick := await _ask_type("Rod of Lordly Might", forms.keys(), "", forms, "which button?", "")
+	for r in ItemPlay.records(ch):
+		if pick != "" and str(r.get("id", "")) == id:
+			r["form"] = pick
+	_changed()
 
 # Drink a potion that lasts (the item card, or the turn's Bonus or Action list): one is used up and
 # its effect is in play (core/item_play.gd). Resistance asks for the type first: the DM's choice.

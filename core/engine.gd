@@ -763,6 +763,10 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var w: Dictionary = ItemRules.weapon_of(it)  # the Sun Blade's radiant and Finesse, the Dwarven Thrower's Thrown
 		if ItemPlay.switch_fam(str(it.get("name", ""))) == "Javelin of Lightning" and ItemPlay.is_on(ch, str(it.get("id", ""))) and Edition.is_2024(ch):
 			w = w.merged({"damageType": "Lightning"}, true)
+		var form := ItemPlay.form(ch, str(it.get("id", "")))  # a Rod of Lordly Might's button
+		if form != "":
+			w = load("res://core/srd_items.gd").find(form, Edition.of(ch)).weapon
+			it = it.merged({"weapon": w}, true)
 		var props: Array = U.ag(w, "properties")
 		var ab := "dex" if w.get("attack") == "ranged" else "str"
 		var monk: bool = arts > 0 and monk_weapon(w, Edition.is_2024(ch), ch)
@@ -780,7 +784,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var unattuned: bool = U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned")) \
 			and (Edition.is_2024(ch) or not str(it.get("name", "")).begins_with("Hammer of Thunderbolts"))
 		for m in U.ag(it, "modifiers"):
-			if m.get("type") == "bonus" and m.get("subType") == "magic" and not unattuned:
+			if m.get("type") == "bonus" and m.get("subType") == "magic" and not unattuned and not form.ends_with("sword"):  # (the rod's fiery blade has no +3)
 				magic += U.num(m.get("value"))
 		var is_prof := _weapon_proficient(x, it) or pact
 		var parts: Array = [{"label": SHORT[ab] + " modifier", "value": x.am(ab)}]
@@ -924,7 +928,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 				r.erase("if")  # lit (core/item_play.gd): its fire counts, sent with the damage
 		elif not ItemPlay.fire_on(ch, it):
 			rides = rides.filter(func(r): return r.has("if"))  # no poison on the blade: nothing to say
-		if rides.size():
+		if rides.size() and not form in ["Battleaxe", "Spear"]:
 			atk["riders"] = rides
 		# A Sun Blade is only a hilt until its blade is out (a bonus action: core/item_play.gd).
 		if ItemPlay.switch_fam(str(it.get("name", ""))) == "Sun Blade" and not ItemPlay.is_on(ch, str(it.get("id", ""))):

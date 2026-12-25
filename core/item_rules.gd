@@ -288,6 +288,7 @@ const RIDERS := {
 			"note": "A construct at 25 HP or fewer now is destroyed"}]]},
 	"Dagger of Venom": {"all": [["2d10", "poison", {"save": {"save_ab": "con", "dc": 15, "half": false, "cond": ["Poisoned"], "cond_left": 10}, "once": true}]]},
 	"Javelin of Lightning": {"2014": [["4d6", "lightning", {"once": true}]]},
+	"Rod of Lordly Might": {"all": [["2d6", "fire"]]},  # its fiery blade
 	"Dwarven Thrower": {"2014": [["1d8", "", {"if": "thrown", "instead": {"giant": "2d8"}}]],
 		"2024": [["1d8", "force", {"if": "thrown", "instead": {"giant": "2d8"}}]]},
 	"Oathbow": {"all": [["3d6", "piercing", {"if": "it's your sworn enemy", "sworn": true}]]},
@@ -304,7 +305,7 @@ const RIDERS := {
 static func rider_family(name: String) -> String:
 	var n := name.strip_edges()
 	for f in ["Flame Tongue", "Frost Brand", "Holy Avenger", "Mace of Disruption", "Dragon Slayer", "Giant Slayer", "Sun Blade",
-			"Mace of Smiting", "Dagger of Venom", "Javelin of Lightning", "Dwarven Thrower", "Oathbow", "Nine Lives Stealer", "Thunderous Greatclub", "Energy Bow", "Quarterstaff of the Acrobat"]:
+			"Mace of Smiting", "Dagger of Venom", "Javelin of Lightning", "Rod of Lordly Might", "Dwarven Thrower", "Oathbow", "Nine Lives Stealer", "Thunderous Greatclub", "Energy Bow", "Quarterstaff of the Acrobat"]:
 		if n.begins_with(f):
 			return f
 	if n.begins_with("Vicious "):

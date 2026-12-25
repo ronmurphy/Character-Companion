@@ -298,7 +298,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Rod of Absorption: a reaction, 50 levels, slots from them | p. 239–240 | p. 241 | Text: no count | | **missing** |
 | Rod of Alertness: Perception, initiative, four spells | p. 240 | p. 241 | `WORN`, `core/item_spells.gd` | srd_fixes | right |
 | … Protective Aura: + 1 AC and saves for you and friends, 10 minutes, once a dawn | p. 240 | p. 241 | Text | | **missing** |
-| Rod of Lordly Might: a + 3 mace, battleaxe, spear; a flaming blade | p. 240 | p. 241 | A + 3 mace. The blade, the axe and the spear are words | item_powers | **partly** |
+| Rod of Lordly Might: a + 3 mace, battleaxe, spear; a flaming blade | p. 240 | p. 241 | A + 3 mace; a bonus action asks which button: the fiery blade (2d6 fire, no + 3), the axe or the spear (`core/item_play.gd form`). From one to another by way of the mace: a bonus action more than the book's | item_powers | **partly** |
 | … Drain Life (4d6), Paralyze (2014 STR, 2024 CON), Terrify, DC 17 | p. 240 | p. 242 | Terrify: `POWERS`, the save goes to the DM's card. The other two, on a hit, are words | item_powers | **partly** |
 | Rod of Resurrection: 5 charges, Heal 1, Resurrection 5 | | p. 242 | `core/item_spells.gd`; it was missing from the list | magic_items | **fixed** |
 | Rod of Rulership: WIS DC 15 or Charmed 8 hours | p. 240–241 | p. 242 | `POWERS`; the 8 hours are words | item_powers | **fixed** |
@@ -390,7 +390,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 
 1. **Charges spent on a hit**, asked as a smite is: the Staffs of Striking, Withering, Power, Thunder and Lightning. Pictures first.
 2. **+ N ammunition** and slaying ammunition, picked as you shoot. Pictures first.
-3. The Rod of Lordly Might's blade, axe and spear; its Drain Life and Paralyze on a hit. A lasting potion given to another.
+3. The Rod of Lordly Might's Drain Life and Paralyze on a hit. A lasting potion given to another.
 4. An item's reaction: the Staff of Charming, the Acrobat's + 5 AC.
 5. Summons on the map: the Bag of Tricks, the elementals, the Python, the berserkers. The Carpet's speed.
 6. The other curses (the Berserker Axe, Demon Armor), and who may attune.

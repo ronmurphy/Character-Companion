@@ -40,6 +40,7 @@ const Clock := preload("res://core/clock.gd")
 #   attacks against you · opp_dis: on opportunity attacks
 #   fire: the weapon's own extra damage (core/item_rules.gd RIDERS) counts only while it's on
 #   stays: a rest doesn't end it (until its hours are over)
+#   forms: {weapon: its button's words}: which one it becomes
 #   dawn: once a dawn (state.itemDawn, as an item's spells) · hidden: listed only while on: something else puts it on
 #   weapon_dice: more damage on weapon hits (Growth's 1d4) · pick: a damage type (Resistance)
 #   score: Strength set by the giant in the name · text: what it does, in short
@@ -86,6 +87,10 @@ const SWITCHES := {
 	"Javelin of Lightning": {"2014": {"on": "free", "off": "free", "verbs": ["Hurl it", "Put it away"], "state": "a bolt of lightning", "hidden": true, "rounds": 1, "fire": true,
 		"text": "The javelin is a bolt of lightning: throw it at your target now, 4d6 lightning more if it hits."},
 		"2024": {"on": "free", "off": "free", "verbs": ["Lightning", "Piercing"], "state": "lightning", "stays": true, "text": "Its hits deal lightning damage instead of piercing."}},
+	# Its buttons 1 to 3 (both years; the record's form: the weapon it is, asked by ui/sheet.gd item_switch).
+	"Rod of Lordly Might": {"all": {"on": "bonus", "off": "bonus", "verbs": ["Press a button", "Back to a mace"], "state": "another weapon", "stays": true, "fire": true,
+		"forms": {"Longsword": "Flaming longsword", "Shortsword": "Flaming shortsword", "Battleaxe": "Battleaxe", "Spear": "Spear"},
+		"text": "A fiery blade (2d6 fire more, without the +3), a +3 battleaxe or a +3 spear, until you press again."}},
 	"Oathbow": {"all": {"on": "free", "off": "free", "verbs": ["Swear an enemy", "It's dead"], "state": "sworn enemy", "fire": true, "hours": 168, "stays": true,
 		"text": "The one you aim at is your sworn enemy until it dies or for 7 days: with this bow advantage on it, no cover but total, no disadvantage at long range, 3d6 piercing more. Disadvantage with your other weapons while it lives."}},
 	"Ring of X-ray Vision": {"all": {"on": "action", "off": "free", "verbs": ["See through walls", "Stop"], "state": "x-ray", "rounds": 10,
@@ -388,6 +393,13 @@ static func switch_waits(ch: Dictionary) -> Array:
 
 static func is_on(ch: Dictionary, id: String) -> bool:
 	return records(ch).any(func(r): return str(r.get("kind", "")) == "switch" and str(r.get("id", "")) == id)
+
+# The weapon a Rod of Lordly Might is now, "" for its mace.
+static func form(ch: Dictionary, id: String) -> String:
+	for r in records(ch):
+		if str(r.get("id", "")) == id and str(r.get("fam", "")) == "Rod of Lordly Might":
+			return str(r.get("form", "Longsword"))
+	return ""
 
 # An Oil of Sharpness is on this weapon (2014's hour).
 static func oiled(ch: Dictionary, id: String) -> bool:

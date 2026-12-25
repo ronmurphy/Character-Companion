@@ -3,7 +3,7 @@
 # With tests/magic_items_check.gd's helpers. Through tests/all.sh (item_powers): its own settings. -- OUT_DIR
 extends "res://tests/magic_items_check.gd"
 
-const POWER_CHECKS := 127
+const POWER_CHECKS := 134
 
 const SaveEdge := preload("res://core/save_edge.gd")
 
@@ -22,7 +22,7 @@ func _run() -> void:
 	ok("the sheet stand-in reads", Sub.reload() == OK)
 	for y in ["2014", "2024"]:
 		await _powers(y)
-		_staffs(y)
+		await _staffs(y)
 		await _weapons(y)
 		await _saved(y)
 		await _kept(y)
@@ -189,7 +189,23 @@ func _staffs(y: String) -> void:
 	ok("…1d6, or 1d8 in two hands", str(atk(c, "Staff of Withering").damage).begins_with("1d8"), atk(c, "Staff of Withering"))
 	c = hero("Fighter", 5, [], y)
 	add(c, "Rod of Lordly Might")
-	ok(y + " Rod of Lordly Might: a +3 mace", int(atk(c, "Rod of Lordly Might").get("toHit", 0)) == 9 and str(atk(c, "Rod of Lordly Might").damage).begins_with("1d6+6"), atk(c, "Rod of Lordly Might"))
+	ok(y + " Rod of Lordly Might: a +3 mace", int(atk(c, "Rod of Lordly Might").get("toHit", 0)) == 9 and str(atk(c, "Rod of Lordly Might").damage).begins_with("1d6+6") and not atk(c, "Rod of Lordly Might").has("riders"), atk(c, "Rod of Lordly Might"))
+	var sh = await sheet_of(c)
+	var rod: String = str(c.items[-1].id)
+	sh.item_switch(rod, true)
+	await _frames()
+	var ask := _labels(_label("Rod of Lordly Might · which button?").get_parent())
+	tap(_up(ask.filter(func(l): return l.text == "Battleaxe")[0]))
+	await _frames(8)
+	var now := atk(c, "Rod of Lordly Might")
+	ok("…a button, a bonus action: a +3 battleaxe", ItemPlay.switches(c)[0].e.on == "bonus" and int(now.toHit) == 9 and str(now.damage).contains("+6 Slashing") and not now.has("riders"), now)
+	for x in ItemPlay.records(c):
+		x["form"] = "Longsword"
+	now = atk(c, "Rod of Lordly Might")
+	ok("…the fiery blade: 2d6 fire, no +3", int(now.toHit) == 6 and str(now.damage).contains("+3 Slashing") and now.riders.map(func(x): return [x.dice, x.type]) == [["2d6", "fire"]], now)
+	sh.item_switch(rod, false)
+	ok("…pressed again: a mace", str(atk(c, "Rod of Lordly Might").damage).begins_with("1d6+6"))
+	sh.queue_free()
 
 # ---------- weapons and shields ----------
 
@@ -250,7 +266,7 @@ func _weapons(y: String) -> void:
 	me.maps[0].tokens[1]["c"] = 6
 	me.maps[0].grid.erase("feet")
 	var r := await hit_on(bn, me, sh)
-	ok("…3d6 piercing sent with the hit, no cover but total", str(r.get("rolls", [])).contains("3d6") and not str(r.rolls).contains("if it's") and int(r.get("no_cover", 0)) == 5, r)
+	ok("…3d6 piercing sent with the hit, no cover but total", str(r.get("rolls", [])).contains("3d6") and not str(r.rolls[-1].t).contains("sworn enemy") and int(r.get("no_cover", 0)) == 5, r)
 	me.maps[0].tokens[0]["target"] = "g2"
 	r = await hit_on(bn, me, sh)
 	ok("…not on another", not str(r.get("rolls", [])).contains("3d6") and int(r.get("no_cover", 0)) == 0 and not str(sh._target_fx(atk(me, bn)).get("adv", [])).contains("sworn"), r)
@@ -296,6 +312,12 @@ func _weapons(y: String) -> void:
 	ok(y + " Animated Shield in hand: a longsword in one hand", int(atk(me, "Longsword").hands) == 1)
 	ItemPlay.set_switch(me, Play.item(me, an), true)
 	ok("…hovering: both hands free, and its AC still there", int(atk(me, "Longsword").hands) == 2 and Rules.compute(me).armorClass.parts.any(func(p): return str(p.label).begins_with("Animated Shield")), Rules.compute(me).armorClass)
+	if old:
+		me = hero("Fighter", 5, [weapon("Scimitar", "1d6", "Slashing"), weapon("Shortsword", "1d6", "Piercing")], y, {"features": [{"name": "Dueling"}]})
+		an = add(me, "Animated Shield")
+		var one: bool = str(atk(me, "Scimitar").damage).contains("+5")
+		ItemPlay.set_switch(me, Play.item(me, an), true)
+		ok("…a sword in each hand then: no Dueling", one and not str(atk(me, "Scimitar").damage).contains("+5"), atk(me, "Scimitar").damage)
 	me = hero("Fighter", 5, [], y)
 	add(me, "Shield of Missile Attraction")
 	table_of(net, me)
