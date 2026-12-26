@@ -2,7 +2,7 @@
 # In the app: the DM's map, Display. What the app sends is written down in core/table_display.gd.
 # Copy fonts.bin to the Pico beside it: the letters (the app's own, made by tools/pico_fonts.py).
 # secrets.py on the Pico holds the Wi-Fi names and passwords: WIFI = {"name": "password"}
-# To have it start by itself when the Pico gets power, save it on the Pico as main.py.
+# To have it start by itself when the Pico gets power (a power bank will do), copy main.py there too.
 from machine import Pin, SPI, RTC
 import framebuf, time, network, socket, json, binascii, math
 import secrets
@@ -371,23 +371,24 @@ def tell(what):
         pass                                # gone: hang_up() notices soon
 
 def answer(ask):
-    """An app asks if there is a display here: yes, there is."""
+    """An app asks if there is a display here: yes, unless the DM's app has it already."""
     try:
         words, who = ask.recvfrom(200)
-        if json.loads(words).get("app") == APP:
+        if json.loads(words).get("app") == APP and not app:
             ask.sendto(json.dumps({"app": APP, "name": NAME}).encode(), who)
     except (OSError, ValueError, AttributeError):
         pass                                # nobody asked, or it wasn't for us
 
 def open_door(door):
-    """An app connects. The newest one wins."""
+    """An app connects. While the DM's app is here, nobody else gets in."""
     global app, inbox, heard
     try:
         new, who = door.accept()
     except OSError:
         return
     if app:
-        app.close()
+        new.close()
+        return
     app, inbox, heard = new, b"", time.ticks_ms()
     app.setblocking(False)
     print("The app is here")
@@ -418,7 +419,7 @@ def read_app():
         line, inbox = inbox.split(b"\n", 1)
         try:
             came(json.loads(line))
-        except (ValueError, KeyError) as e:
+        except Exception as e:              # one bad line doesn't stop the display
             print("I didn't understand that:", e)
 
 def came(what):
@@ -464,10 +465,10 @@ print("Ready at", wlan.ifconfig()[0])
 waiting("Waiting for the DM's app", wlan.ifconfig()[0])
 minute, touched = clock_words(), False
 while True:
+    if app:
+        read_app()           # first: it may have just left, and then the door is open
     answer(ask)
     open_door(door)
-    if app:
-        read_app()
     if back_at and time.ticks_diff(time.ticks_ms(), back_at) > 0:
         go_back()
     if not touch_irq():      # this pin goes low during a touch

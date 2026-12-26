@@ -57,7 +57,11 @@ static func toggle(mv) -> void:
 	d.turn_on()
 	_rest(mv, rest, d)
 	var fill := func():
-		if is_instance_valid(now):
+		if not d.allowed():  # the DM's alone: someone else is the DM now
+			if is_instance_valid(mv) and mv.get_node_or_null("DisplayPage") == dim:
+				toggle(mv)
+				mv._rebuild_bar.call_deferred()
+		elif is_instance_valid(now):
 			_now(mv, now, d)
 	fill.call()
 	d.changed.connect(fill)

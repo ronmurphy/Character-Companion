@@ -187,10 +187,19 @@ func _unit() -> void:
 	load("res://ui/combat_log.gd").toggle(mv)
 	await _wait(func(): return false, 100)
 	ok("History opens: this one shuts; none was found, so it stops looking", mv.get_node_or_null("DisplayPage") == null and not d.on)
+	load("res://ui/display_page.gd").toggle(mv)
+	ok("open once more, for the DM", mv.get_node_or_null("DisplayPage") != null and d.on)
 	net.dm = "dev-eri"
-	d.turn_on()
 	await _wait(func(): return not d.on, 1000)
-	ok("someone else is the DM: off", not d.on)
+	ok("someone else is the DM: off, and the drawer shuts", not d.on and mv.get_node_or_null("DisplayPage") == null)
+	await _wait(func(): return false, 100)
+	mv._rebuild_bar()
+	await _wait(func(): return false, 100)
+	ok("the DM's alone: a player has no Display button", mv.find_child("DisplayChip", true, false) == null)
+	Display.DmDock.set_pref("display_on", "1")
+	Display.again(net)
+	ok("…nor does theirs look for one, though it was used before", not d.on)
+	Display.DmDock.set_pref("display_on", "")
 	mv.queue_free()
 	await process_frame
 
@@ -224,6 +233,11 @@ func _link(dir: String) -> void:
 			seen[img.get_pixel(x, y).to_html()] = true
 	ok("the captain's picture is on the big one", seen.size() > 60, seen.size())
 	DirAccess.copy_absolute(board.path_join("screen.png"), dir.path_join("turns.png"))
+	var other := StreamPeerTCP.new()  # someone else on the Wi-Fi
+	other.connect_to_host("127.0.0.1", Display.PORT)
+	ok("while the DM has it, nobody else gets in", await _wait(func():
+		other.poll()
+		return other.get_status() in [StreamPeerTCP.STATUS_NONE, StreamPeerTCP.STATUS_ERROR], 4000) and d.state == "on", [other.get_status(), d.state])
 	d.show_message("Pizza is here! Back in 20 min")
 	ok("a message", await _wait(func(): return last.call().get("text", "") == "Pizza is here! Back in 20 min", 3000), last.call())
 	await _wait(func(): return false, 300)
