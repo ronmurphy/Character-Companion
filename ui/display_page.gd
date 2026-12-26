@@ -19,6 +19,7 @@ static func toggle(mv) -> void:
 		if mv.get_node_or_null(other[0]) != null:
 			load(other[1]).toggle(mv)  # one drawer at a time
 	var d: Node = Display.get_it(TableNet.get_net(mv.get_tree()))
+	d.from_map(mv)
 	var t: Dictionary = mv.t
 	var dim := Control.new()
 	dim.name = "DisplayPage"
@@ -44,6 +45,7 @@ static func toggle(mv) -> void:
 	mv.add_child(dim)
 	# What changes by itself (the copy, the state) is built again on its own: the words being typed stay.
 	var now := K.VB(9)
+	var ask := K.VB(8)
 	var rest := K.VB(8)
 	var close := K.L("✕", t.fb, 16, t.text2)
 	K.on_tap(close, func():
@@ -52,9 +54,11 @@ static func toggle(mv) -> void:
 	close.mouse_filter = Control.MOUSE_FILTER_STOP
 	inner.add_child(K.HB(8, [K.expand(K.L("Display", t.fh, 19, t.accent)), close]))
 	inner.add_child(now)
+	inner.add_child(ask)
 	inner.add_child(rest)
 	d.eager = true
 	d.turn_on()
+	_ask(mv, ask, d)
 	_rest(mv, rest, d)
 	var fill := func():
 		if not d.allowed():  # the DM's alone: someone else is the DM now
@@ -63,6 +67,7 @@ static func toggle(mv) -> void:
 				mv._rebuild_bar.call_deferred()
 		elif is_instance_valid(now):
 			_now(mv, now, d)
+			ask.visible = d.on and d.state != "on"
 	fill.call()
 	d.changed.connect(fill)
 	mv.resized.connect(place)
@@ -119,15 +124,24 @@ static func _now(mv, v: VBoxContainer, d: Node) -> void:
 	v.add_child(K.HB(12, [copy(t, d, 118), K.expand(said)]))
 	if d.on and d.mode() == "turns" and str(d.shown.get("show", "")) == "clock":
 		v.add_child(_small(t, "No turns yet: the clock, till a fight's first turn."))
-	if d.on and not here:
-		v.add_child(_small(t, "Is it on, and on the same Wi-Fi? If it still isn't found, type the address on its screen:" if d.address == "" else "Trying this address:"))
-		var a := K.field(LineEdit.new(), t, 14, 8)
-		a.name = "Address"
-		a.text = d.address
-		a.placeholder_text = "192.168.1.50"
-		a.max_length = 40
-		a.text_submitted.connect(func(s): d.set_address(s))
-		v.add_child(K.HB(8, [K.expand(a), K.center_v(_btn(mv, "Use it", func(): d.set_address(a.text)))]))
+
+# The address, while it isn't found. Built once: each try that fails draws the rest again, not the field being typed in.
+static func _ask(mv, v: VBoxContainer, d: Node) -> void:
+	var t: Dictionary = mv.t
+	var l := _small(t, "")
+	l.name = "AddressSays"
+	var says := func(good: bool):
+		l.text = "That isn't an address: it's four numbers with dots, on the display's screen." if not good \
+			else ("Is it on, and on the same Wi-Fi? If it still isn't found, type the address on its screen:" if d.address == "" else "Trying this address (empty it to look by itself again):")
+	says.call(true)
+	var a := K.field(LineEdit.new(), t, 14, 8)
+	a.name = "Address"
+	a.text = d.address
+	a.placeholder_text = "192.168.1.50"
+	a.max_length = 40
+	a.text_submitted.connect(func(s): says.call(d.set_address(s)))
+	v.add_child(l)
+	v.add_child(K.HB(8, [K.expand(a), K.center_v(_btn(mv, "Use it", func(): says.call(d.set_address(a.text)), false, "UseAddress"))]))
 
 static func _rest(mv, v: VBoxContainer, d: Node, words := "", drop := false) -> void:
 	var t: Dictionary = mv.t

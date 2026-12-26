@@ -9338,10 +9338,17 @@ func _open_finder() -> void:
 	if _udp == null:
 		_udp = PacketPeerUDP.new()
 		_udp.set_broadcast_enabled(true)
-		# A fixed port for the answers, so a computer's firewall can let them in (ANSWER_PORT).
-		if _udp.bind(ANSWER_PORT) != OK:
-			_udp.bind(0)
+		_bind_answers()
 	_ask_at = 0
+
+# A fixed port for the answers, so a computer's firewall can let them in (ANSWER_PORT). The table display's search
+# (core/table_display.gd) uses it too, and makes way.
+func _bind_answers() -> void:
+	var td := get_node_or_null("TableDisplay")
+	if td != null:
+		td.let_go()
+	if _udp.bind(ANSWER_PORT) != OK:
+		_udp.bind(0)
 
 var _guest_players: Array = []
 var _join_at := {}
@@ -10170,8 +10177,7 @@ func _lost() -> void:
 	if _udp == null:
 		_udp = PacketPeerUDP.new()
 		_udp.set_broadcast_enabled(true)
-		if _udp.bind(ANSWER_PORT) != OK:
-			_udp.bind(0)
+		_bind_answers()
 	if _retry.is_empty():
 		_retry = {"ip": str(_join_at.get("ip", "")), "port": int(_join_at.get("port", GAME_PORT))}
 		say("lost", "Lost %s. Trying to get back in…" % (table_name if table_name != "" else "the table"))

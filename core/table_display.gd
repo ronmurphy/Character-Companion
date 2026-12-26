@@ -69,7 +69,11 @@ var _sent := ""
 var _sent_colors := ""
 var _dirty := true
 var _looked := 0
-var _told := {}  # history lines already looked at: id → went down
+var _told := {}  # history lines already looked at: id → {"down", "nat"}
+var _fell := {}  # players down now: device → when (ticks ms), so another hit on them isn't another fall
+var _map: WeakRef  # the DM's map it was opened from (ui/map_view.gd): at home it looks only while that's open
+var _hid_key := 0
+var _hid := {}
 var _pic_memo := {}
 
 static func get_it(n: Node) -> Node:
@@ -84,6 +88,8 @@ static func get_it(n: Node) -> Node:
 func _ready() -> void:
 	base = "clock" if DmDock.pref("display_base", "turns") == "clock" else "turns"
 	address = DmDock.pref("display_address", "")
+	if not address.is_valid_ip_address():
+		address = ""
 	minutes = int(DmDock.pref("display_minutes", "1"))
 	for s in [net.fight_changed, net.map_changed, net.changed]:
 		s.connect(_mark)
@@ -117,11 +123,21 @@ func put_away() -> void:
 	turn_off()
 
 # The DM's map opened: a display used before is looked for again.
-static func again(n: Node) -> void:
+static func again(n: Node, mv = null) -> void:
 	if DmDock.pref("display_on", "") == "1" and n != null:
 		var d = get_it(n)
+		if is_instance_valid(mv):
+			d.from_map(mv)
 		if not d.on and d.allowed():
 			d.turn_on()
+
+func from_map(mv) -> void:
+	_map = weakref(mv)
+
+# At home (no table), the DM's own character and maps: the open map's.
+func _home() -> Dictionary:
+	var mv = _map.get_ref() if _map != null else null
+	return mv.ch if is_instance_valid(mv) and mv.is_inside_tree() and mv.ch is Dictionary else {}
 
 func show_base(what: String) -> void:
 	base = "clock" if what == "clock" else "turns"
@@ -146,14 +162,20 @@ func set_minutes(n: int) -> void:
 		message.until = Time.get_ticks_msec() + n * 60000 if n > 0 else 0
 	changed.emit()
 
-func set_address(a: String) -> void:
-	address = a.strip_edges()
+# Four numbers with dots, or "" to ask the Wi-Fi. A name isn't taken: looking one up stops the app till the network
+# answers (10 seconds a try: the review, 2026-12-25).
+func set_address(a: String) -> bool:
+	a = a.strip_edges()
+	if a != "" and not a.is_valid_ip_address():
+		return false
+	address = a
 	DmDock.set_pref("display_address", address)
 	if on:
 		_close()
 		state = "looking"
 		_asked = -100000
 	changed.emit()
+	return true
 
 # "turns", "message" or "clock": the button lit in the panel.
 func mode() -> String:
@@ -178,6 +200,7 @@ static func set_by_itself(what: String, yes: bool) -> void:
 func _look() -> void:
 	_dirty = false
 	_looked = Time.get_ticks_msec()
+	_got_up()
 	var now := frame()
 	var s := JSON.stringify(now)
 	if s != JSON.stringify(shown):
@@ -195,7 +218,8 @@ func _look() -> void:
 
 # The DM's theme, for the display (and the panel's small copy of it).
 func colors() -> Dictionary:
-	var t: Dictionary = net._my_theme()
+	var th = _home().get("display") if net.role == "" else null
+	var t: Dictionary = load("res://ui/themes.gd").get_theme(str(th.get("theme", "obsidian"))) if th is Dictionary else net._my_theme()
 	var out := {}
 	for x in [["bg", t.bg.fill], ["card", t.bg.fill2], ["accent", t.accent], ["text", t.text], ["dim", t.text2], ["bad", t.danger]]:
 		out[x[0]] = "#" + Color(x[1]).to_html(false)
@@ -235,19 +259,42 @@ func _turns() -> Dictionary:
 	return {"show": "turns", "round": int(f.round), "now": _who(list[cur], hid), "next": next}
 
 func _clock() -> Dictionary:
-	var out := {"show": "clock", "title": "", "under": "", "who": []}
+	var out := {"show": "clock", "title": "", "under": "", "who": []}  # (not the map's name: it's the DM's alone, core/map_photo.gd DM_ONLY)
 	if net.role == "":
 		return out
 	out.title = plain(str(net.table_name))
-	out.under = plain(str(net.host_rec().get("name", "")))
 	for p in net.players():
 		if p.get("dm", false) != true and str(p.get("id", "")) != str(net.dm_device()) and out.who.size() < 6:
 			out.who.append(_player(str(p.id), str(p.get("name", "?"))))
 	return out
 
-# What the players don't see on the map now: with no darkvision, as the display is everyone's.
+# What none of the players sees on the map now, each with their own eyes from where they stand (walls, the fog, the
+# dark: as core/turn_due.gd unseen): one who sees it is enough. Kept till the map or the fight changes.
 func _hidden() -> Dictionary:
-	return MapShade.hidden_ids(net.host_rec(), false, 0)
+	var rec: Dictionary = net.host_rec()
+	if rec.is_empty():
+		return {}
+	var them: Array = net.fight.get("list", []).filter(func(e): return e is Dictionary and str(e.get("dev", "")) != "" and net.table_token(str(e.get("id", ""))).has("c"))
+	var key := [rec.get("fog"), rec.get("rooms"), rec.get("light"), rec.get("lights"), rec.get("tokens"), rec.get("walls"), rec.get("explore"), rec.get("seen"), rec.get("fog_areas"), rec.get("fog_see"), rec.get("grid"),
+		them.map(func(e): return [e.id, MapShade.darkvision(net._rules_sheet(str(e.dev)))])].hash()
+	if key == _hid_key:
+		return _hid
+	_hid_key = key
+	if them.is_empty():
+		_hid = MapShade.hidden_ids(rec, false, 0)
+		return _hid
+	var SenseCard = load("res://ui/sense_card.gd")
+	_hid = SenseCard.unseen(net, them[0], str(them[0].dev))
+	for e in them.slice(1):
+		if _hid.is_empty():
+			break
+		var his: Dictionary = SenseCard.unseen(net, e, str(e.dev))
+		var both := {}
+		for id in _hid:
+			if his.has(id):
+				both[id] = true
+		_hid = both
+	return _hid
 
 func _who(e: Dictionary, hid := {}) -> Dictionary:
 	var id := str(e.get("id", ""))
@@ -270,6 +317,8 @@ func _player(dev: String, name: String) -> Dictionary:
 		if tk is Dictionary and dev != "" and (str(tk.get("owner", "")) == dev or (tk.get("me", false) == true and dev == str(net.device_id()))):
 			col = str(tk.get("color", ""))
 	var nm := plain(name)
+	if nm == "":
+		nm = "A player"  # a name in letters the screen hasn't got
 	return {"name": nm, "color": _hex(col), "letter": nm.substr(0, 1).to_upper(), "dev": dev}
 
 static func _hex(c: String) -> String:
@@ -282,24 +331,49 @@ func _history(first := false) -> void:
 		if not (e is Dictionary):
 			continue
 		var id := str(e.get("id", ""))
-		var down: bool = str(e.get("k", "")) == "hit" and e.get("down", false) == true and str(e.get("to_dev", "")) != "" and e.get("undone", false) != true
+		var to := str(e.get("to_dev", ""))
+		var down: bool = str(e.get("k", "")) == "hit" and e.get("down", false) == true and to != "" and e.get("undone", false) != true
+		var nat := _natural(e)
+		var was: Dictionary = _told.get(id, {"down": false, "nat": false})
+		var fell: bool = down and not was.down and not _fell.has(to)
 		var fresh: bool = not _told.has(id)
-		var fell: bool = down and _told.get(id, false) != true
-		_told[id] = down
+		_told[id] = {"down": down, "nat": nat or was.nat}
+		if down and not was.down:
+			_fell[to] = Time.get_ticks_msec()
 		if first or not on or e.get("dm_only", false) == true or (fresh and net.line_age(e) > 60.0):
 			continue
-		if fresh and by_itself("nat20") and _natural(e):
-			_moment("nat20", _player(str(e.get("dev", "")), str(e.get("from", e.get("who", "?")))))
+		if nat and not was.nat and by_itself("nat20"):
+			var dev := _roller(e)
+			_moment("nat20", _player(dev, _name_of(dev, str(e.get("from", e.get("who", "?"))))))
 		if fell and by_itself("down"):
-			_moment("down", _player(str(e.to_dev), str(e.get("to", "?"))))
+			_moment("down", _player(to, _name_of(to, str(e.get("to", "?")))))
 	_mark()
 
 # A player's own d20 that came up 20 (not the DM's: those dice are the DM's alone).
 func _natural(e: Dictionary) -> bool:
-	var dev := str(e.get("dev", ""))
+	var dev := _roller(e)
 	if dev == "" or dev == str(net.dm_device()) or e.get("undone", false) == true or not (e.get("rolls") is Array):
 		return false
 	return e.rolls.any(func(r): return r is Dictionary and r.get("dm", false) != true and (int(r.get("d", 0)) == 20 or str(r.get("t", "")).contains("natural 20")))
+
+# Whose roll a line is: an attack's says by_dev (ui/hit_card.gd _dm_log), a check's or a save's dev.
+func _roller(e: Dictionary) -> String:
+	return str(e.get("by_dev", "")) if str(e.get("by_dev", "")) != "" else str(e.get("dev", ""))
+
+# A player's name: an attack's line says "Scimitar (Eri)".
+func _name_of(dev: String, said: String) -> String:
+	for p in net.players():
+		if dev != "" and str(p.get("id", "")) == dev:
+			return str(p.get("name", said))
+	return said.get_slice(" (", said.get_slice_count(" (") - 1).trim_suffix(")") if said.ends_with(")") else said
+
+# Back on their feet: the next fall is a new one.
+func _got_up() -> void:
+	for dev in _fell.keys():
+		var gone: int = Time.get_ticks_msec() - int(_fell[dev])
+		var hp = net._rules_sheet(dev).get("hitPoints")
+		if (hp is Dictionary and gone > 3000 and int(hp.get("current", 0)) > 0) or (not (hp is Dictionary) and gone > 60000):
+			_fell.erase(dev)
 
 func _moment(what: String, who: Dictionary) -> void:
 	var from: int = maxi(Time.get_ticks_msec(), int(_moments[-1].until) if _moments.size() else 0)
@@ -388,7 +462,7 @@ static func pic_bytes(img: Image, side: int) -> PackedByteArray:
 	return out
 
 const FOLD := {"àáâãäåā": "a", "ÀÁÂÃÄÅ": "A", "çć": "c", "Ç": "C", "èéêëē": "e", "ÈÉÊË": "E", "ìíîïī": "i", "ÌÍÎÏ": "I", "ñ": "n", "Ñ": "N", "òóôõöøō": "o",
-	"ÒÓÔÕÖØ": "O", "ùúûüū": "u", "ÙÚÛÜ": "U", "ýÿ": "y", "Ý": "Y", "æ": "ae", "Æ": "Ae", "œ": "oe", "ß": "ss", "ð": "d", "þ": "th", "‘’ʼ": "'", "“”": "\"", "–—−": "-", "…": "...", "·•": "-", "×": "x"}
+	"ÒÓÔÕÖØ": "O", "ùúûüū": "u", "ÙÚÛÜ": "U", "ýÿ": "y", "Ý": "Y", "æ": "ae", "Æ": "Ae", "œ": "oe", "ł": "l", "Ł": "L", "śšş": "s", "ŚŠŞ": "S", "źżž": "z", "ŹŻŽ": "Z", "ćč": "c", "ĆČ": "C", "ąăā": "a", "ĄĂĀ": "A", "ęěė": "e", "ĘĚĖ": "E", "ńň": "n", "ŃŇ": "N", "ř": "r", "Ř": "R", "ğ": "g", "Ğ": "G", "ıī": "i", "İ": "I", "őō": "o", "ŐŌ": "O", "űů": "u", "ŰŮ": "U", "ďđ": "d", "ĎĐ": "D", "ťţ": "t", "ŤŢ": "T", "ß": "ss", "ð": "d", "þ": "th", "‘’ʼ": "'", "“”": "\"", "–—−": "-", "…": "...", "·•": "-", "×": "x"}
 
 # Words in the letters a small screen's font has (32–126): é is e; an emoji goes.
 static func plain(s: String) -> String:
@@ -441,9 +515,24 @@ func _close() -> void:
 func _exit_tree() -> void:
 	_close()
 
-# The DM's: at a table whoever is the DM; at home, a DM's own maps.
+# The DM's: at a table whoever is the DM; at home, while a DM's own map is open.
 func allowed() -> bool:
-	return net.is_dm() if net.role != "" else load("res://core/table_net.gd").is_dm_profile(net.ch)
+	return net.is_dm() if net.role != "" else load("res://core/table_net.gd").is_dm_profile(_home())
+
+# Android stops the app's code behind another app: the display is let go of, and nothing looks for it meanwhile.
+func _notification(what: int) -> void:
+	if not on or not (what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_RESUMED]):
+		return
+	_close()
+	state = "looking"
+	_asked = -100000
+	_since = Time.get_ticks_msec()
+
+# The table's own search uses the same port for its answers (core/table_net.gd): it goes first.
+func let_go() -> void:
+	if _udp != null:
+		_udp.close()
+		_udp = null
 
 func _process(_d: float) -> void:
 	if not on:
@@ -456,7 +545,7 @@ func _process(_d: float) -> void:
 		_talk(now)
 	else:
 		_ask(now)
-	if (_dirty and now - _looked > 100) or now - _looked > 1000:
+	if (_dirty and now - _looked > 250) or now - _looked > 1000:
 		_look()
 
 func _ask(now: int) -> void:
@@ -471,7 +560,9 @@ func _ask(now: int) -> void:
 		_udp.set_broadcast_enabled(true)
 		# The port the table's answers come to (core/table_net.gd ANSWER_PORT): a computer's firewall that lets
 		# those in lets this in too (the user's laptop, 2026-12-25: on any other port, no answer to a broadcast).
-		if _udp.bind(load("res://core/table_net.gd").ANSWER_PORT) != OK and _udp.bind(0) != OK:
+		# Not while a search for a table has it.
+		var taken: bool = net._udp != null and net.role != "host"
+		if (taken or _udp.bind(load("res://core/table_net.gd").ANSWER_PORT) != OK) and _udp.bind(0) != OK:
 			_udp = null
 			return
 	if now - _asked > 1500 * slow:

@@ -4325,7 +4325,7 @@ func _top_bar(rec: Dictionary) -> Control:
 		_item(items, dp, "Display", "a small screen on the table: turns, messages, the clock", dps, open_dp)
 		items[-1]["more"] = true  # with no rail (a phone) in •••: the bar has no room for it beside the clock
 		if netb != null:
-			load("res://core/table_display.gd").again.call_deferred(netb)
+			load("res://core/table_display.gd").again.call_deferred(netb, self)
 		# Rewards after a fight (ui/rewards_log.gd): shown while one waits to be given out.
 		var at_one: bool = netb != null and netb.role != ""
 		var waiting: int = netb.rewards_open().size() if at_one else 0

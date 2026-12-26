@@ -100,7 +100,8 @@ func _unit() -> void:
 
 	# What it shows.
 	var f: Dictionary = d.frame()
-	ok("no fight: the clock, the table, the map and who plays", f.show == "clock" and f.title == "Zoe's table" and f.under == "The crypt" and _names(f.who) == ["Eri", "Holt"] and f.who[0].color == "#c86ed2", f)
+	ok("the map's name is the DM's alone", not JSON.stringify(f).contains("crypt"), f)
+	ok("no fight: the clock, the table and who plays", f.show == "clock" and f.title == "Zoe's table" and _names(f.who) == ["Eri", "Holt"] and f.who[0].color == "#c86ed2", f)
 	_fight("g1")
 	f = d.frame()
 	ok("a fight: whose turn, who's next; the dead one is skipped, the hidden one a ?", f.show == "turns" and f.round == 3 and f.now.name == "Bandit Captain" and _names(f.next) == ["Eri", "?", "Holt"], f)
@@ -108,6 +109,20 @@ func _unit() -> void:
 	_fight("g2")
 	f = d.frame()
 	ok("its own turn: a ? too, with no picture", f.now.name == "?" and not f.now.has("art"), f.now)
+	# A lit room behind a wall: the captain (5, 5) is in it, Eri and Holt (row 2) are not.
+	var rec: Dictionary = net.host_rec()
+	var Walls = load("res://core/walls.gd")
+	rec["light"] = "dark"
+	rec["lights"] = [{"at": [5.5, 5.5], "k": "torch"}]
+	_fight("g1")
+	ok("a torch on it, nothing between: they see the captain", d.frame().now.name == "Bandit Captain", d.frame().now)
+	rec["walls"] = [Walls.make(Vector2(0, 4), Vector2(8, 4))]
+	ok("behind a wall, in a lit room: a ?", d.frame().now.name == "?" and not d.frame().now.has("art"), d.frame().now)
+	net.table_token("p2")["r"] = 5
+	ok("…till one of them stands inside", d.frame().now.name == "Bandit Captain", d.frame().now)
+	net.table_token("p2")["r"] = 2
+	for k in ["light", "lights", "walls"]:
+		rec.erase(k)
 	_fight("g1")
 	net.fight["cur"] = ""
 	ok("between the rounds: the clock", d.frame().show == "clock")
@@ -130,14 +145,20 @@ func _unit() -> void:
 	# The moments.
 	d.on = true
 	d._moments.clear()
-	var twenty := {"from": "Eri", "dev": "dev-eri", "to": "Bandit Captain", "rolls": [{"t": "to hit d20 (20) + 5 = 25, natural 20!", "d": 20}]}
+	# As the hit card writes it (ui/hit_card.gd _dm_log): by_dev, "Scimitar (Eri)", the rolls through clean_rolls.
+	var Log = load("res://ui/combat_log.gd")
+	var twenty := {"from": "Scimitar (Eri)", "by_dev": "dev-eri", "dev": "", "monster": true, "to": "Bandit Captain", "rolls": Log.clean_rolls([Log.roll("to hit", "To hit: d20 (20) + 5 = 25  natural 20!").merged({"d": 20})])}
 	_hit("h1", twenty)
 	f = d.frame()
-	ok("a player's natural 20", f.show == "moment" and f.what == "nat20" and f.who.name == "Eri", f)
+	ok("a player's natural 20 to hit", f.show == "moment" and f.what == "nat20" and f.who.name == "Eri", f)
 	_hit("h1", {"taken": 9})
 	ok("…once, though its line changes", d._moments.size() == 1)
 	d._moments.clear()
-	_hit("h2", twenty.merged({"dev": net.my_id(), "from": "Vampire"}, true))
+	_hit("c1", {"k": "roll", "who": "Eri", "dev": "dev-eri", "rolls": [{"t": "Stealth d20 (20) + 7 = 27, natural 20!", "d": 20}]})
+	ok("…a check's too", d._moments.size() == 1 and d._moments[0].who.name == "Eri", d._moments)
+	d._moments.clear()
+	ok("a name that isn't at the table now: the line's", d._name_of("dev-gone", "Fire Bolt (Mira)") == "Mira")
+	_hit("h2", twenty.merged({"dev": net.my_id(), "by_dev": net.my_id(), "from": "Vampire"}, true))
 	_hit("h3", twenty.merged({"dm_only": true}, true))
 	_hit("h4", {"from": "Eri", "dev": "dev-eri", "rolls": [{"t": "to hit d20 (19) + 5 = 24", "d": 19}, {"t": "CON save d20 (20) = 20", "dm": true, "d": 20}]})
 	ok("not the DM's dice, nor what's the DM's alone", d._moments.is_empty(), d._moments)
@@ -145,6 +166,13 @@ func _unit() -> void:
 	ok("a hit isn't a fall", d._moments.is_empty())
 	_hit("h5", {"down": true})
 	ok("a player goes down (the hit's line says so later)", d._moments.size() == 1 and d._moments[0].what == "down" and d._moments[0].who.name == "Holt", d._moments)
+	_hit("h5b", {"from": "Bandit", "to": "Holt", "to_dev": "dev-holt", "taken": 3, "down": true})
+	ok("hit again while down: not a second fall", d._moments.size() == 1, d._moments)
+	net.sheets["dev-holt"] = {"hitPoints": {"current": 4, "max": 20}}
+	d._fell["dev-holt"] = Time.get_ticks_msec() - 5000
+	d._got_up()
+	ok("…back up: the next fall is a new one", d._fell.is_empty())
+	net.sheets.erase("dev-holt")
 	d._moments[0].until = Time.get_ticks_msec() - 1
 	ok("…for a moment, then the turns", d.frame().show == "turns")
 	Display.set_by_itself("nat20", false)
@@ -170,6 +198,19 @@ func _unit() -> void:
 	words.text = "Back in 5"
 	d.changed.emit()
 	ok("the words being typed stay as it changes", is_instance_valid(words) and pg.find_child("Words", true, false) == words and words.text == "Back in 5")
+	var ad: LineEdit = pg.find_child("Address", true, false)
+	ad.text = "192.168.1.5O"
+	d.changed.emit()
+	ok("the address being typed stays too", pg.find_child("Address", true, false) == ad and ad.text == "192.168.1.5O" and ad.is_visible_in_tree())
+	_tap(pg.find_child("UseAddress", true, false))
+	ok("one that isn't an address isn't tried (looking a name up stops the app), and it says so", d.address == "" and str(pg.find_child("AddressSays", true, false).text).begins_with("That isn't an address"), d.address)
+	await _wait(func(): return d._udp != null, 3000)
+	var had: int = d._udp.get_local_port() if d._udp != null else 0
+	net._udp = PacketPeerUDP.new()
+	net._bind_answers()
+	ok("the table's own search gets the port the answers come to", had == Net.ANSWER_PORT and net._udp.get_local_port() == Net.ANSWER_PORT, [had, net._udp.get_local_port()])
+	net._udp.close()
+	net._udp = null
 	_tap(pg.find_child("ShowIt", true, false))
 	ok("Show it", d.mode() == "message" and d.shown.text == "Back in 5", d.shown)
 	_tap(pg.find_child("ShowTurns", true, false))
@@ -200,7 +241,17 @@ func _unit() -> void:
 	Display.again(net)
 	ok("…nor does theirs look for one, though it was used before", not d.on)
 	Display.DmDock.set_pref("display_on", "")
+	# At home: no table, the DM's own map open.
+	net.dm = ""
+	net.role = ""
+	net.ch = {}
+	load("res://ui/display_page.gd").toggle(mv)
+	await _wait(func(): return false, 200)
+	ok("at home it looks for one too, and stays open", d.on and mv.get_node_or_null("DisplayPage") != null and d.allowed())
+	Display.DmDock.set_pref("display_on", "1")
 	mv.queue_free()
+	ok("the map shut at home: no more asking, though one was found before", await _wait(func(): return not d.on and d._udp == null, 1500))
+	Display.DmDock.set_pref("display_on", "")
 	await process_frame
 
 func _near(a: Color, b: Color) -> bool:  # (the screen has 5 or 6 bits a colour)
