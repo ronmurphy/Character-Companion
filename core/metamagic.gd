@@ -99,7 +99,7 @@ static func changes(ch: Dictionary, sp: Dictionary) -> Array:
 # A higher slot takes one creature more (2024's Twinned): "one additional creature for each spell slot level above 1".
 static func _one_more(sp: Dictionary, y: String) -> bool:
 	var n := str(sp.get("name", ""))
-	return int(InApp.buff_of(n, y).get("up", 0)) > 0 or int(InApp.save_cond_of(n, y).get("up", 0)) > 0 \
+	return int(InApp.buff_of(n, y).get("up", 0)) > 0 or int(InApp.save_cond_in(sp, y).get("up", 0)) > 0 \
 		or RegEx.create_from_string("(?i)(?:additional|another|more) (?:\\w+ )?(?:creature|target|humanoid|beast)s?[^.]{0,30} for (?:each|every) (?:spell )?slot level above").search(str(sp.get("description", ""))) != null
 
 # 2014's Twinned, by name, where nothing in the data tells (the review, 2026-12-26: Tongues and Power Word Kill were
@@ -125,7 +125,7 @@ static func _not_single(sp: Dictionary, lv: int) -> String:
 	var base := int(U.num(sp.get("level")))
 	var over := maxi(0, lv - base)
 	var bf := InApp.buff_of(n, "2014")
-	var sc := InApp.save_cond_of(n, "2014")
+	var sc := InApp.save_cond_in(sp, "2014")
 	if str(_range(sp).get("origin", "")) == "Self":
 		return "Its range is you, so it can't be twinned."
 	var by := SrdSpells.called(n)

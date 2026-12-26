@@ -892,6 +892,9 @@ art or code). They should replace the plain roll message while keeping the same 
   and "Fill in with the wizard" on anything with no text). The owner's line (2026-12-12): read the
   web, then "our own words while keeping the numbers and math the same so that the app can read
   and use them". So:
+  - a spell's fields say what it DOES too (2026-12-26, `_does`): `on_fail`, `on_save`, `damage.when`, `teleport`,
+    `healing_per_slot`, `add_modifier`. They're kept on the spell (`sc`, `onSave`, `damageWhen`, `jump`…): read a spell's
+    condition or teleport with `InApp.save_cond_in(sp, year)` and `teleport_in(sp)`, not by its name;
   - the source must be a page the wizard read through the app (`desk.pages`; the relay's own web
     is taken as given), and the sheet says "This information came from <site>", written by the app;
   - a text sharing 8 words in a row with that page is turned down (`COPY_RUN`);

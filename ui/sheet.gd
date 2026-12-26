@@ -7941,7 +7941,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# spell's damage comes later (Web's burning webs; Duet's SRD gaps, 2026-12-20, #1). One with no damage
 	# at all is placed too (Entangle, Fear), so everyone in it saves, the players as well (found 2026-12-23:
 	# it went to the one creature aimed at); not one creature's with a size of its own (Phantasmal Force: "one").
-	var sc: Dictionary = sp.sc if sp.get("sc") is Dictionary else InApp.save_cond_of(str(sp.name), _rules())
+	var sc := InApp.save_cond_in(sp, _rules())
 	# (With an attack, no damage and no save of its own at the cast, it comes on the hit: 2014 Ray of Enfeeblement.)
 	var sc_hit: bool = not sc.is_empty() and sp.get("attack") != null and sp.computed.damage == null
 	# no_save: words with a creature to go to and no save at the cast (Power Word Stun, 2014 Irresistible Dance).
@@ -8697,12 +8697,12 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# A teleport (data/in_app.json: Misty Step, 30 ft; the user, 2026-12-09: it "didn't do
 	# anything"): at a table with your token on its map, the map comes up with the squares in reach
 	# lit, and the move there spends no feet. Elsewhere it says how far.
-	var jump_ft := InApp.teleport_ft(str(sp.name))
+	var jump_ft := InApp.teleport_in(sp)
 	var jump_go := false
 	if jump_ft > 0:
 		var netj = _table()
 		jump_go = netj != null and netj.role != "" and str(netj.shared_file) != "" and not load("res://ui/table_map.gd").my_token(netj).is_empty()
-		lines.append(["Teleport: move your token to a lit square on the map, up to %d ft away" % jump_ft if jump_go else "You teleport up to %d ft, to a space %s" % [jump_ft, InApp.teleport_to(str(sp.name))], t.accent])
+		lines.append(["Teleport: move your token to a lit square on the map, up to %d ft away" % jump_ft if jump_go else "You teleport up to %d ft, to a space %s" % [jump_ft, InApp.teleport_where(sp)], t.accent])
 	i = _spell_again(i, sp)
 	var raw: Dictionary = ch.spells[i] if i >= 0 else sp
 	var isp = raw.get("item")
@@ -9961,7 +9961,7 @@ func roll_later(i: int, first := false) -> void:
 	var saves: bool = str(sec.save) != "" if sec.has("save") else _spell_saves(sp)
 	var sent := to.filter(func(x): return str(x.get("kind", "")) == "token")
 	# 2014's Black Tentacles: one "already restrained by the tentacles takes 3d6 bludgeoning damage", no save.
-	var sc := InApp.save_cond_of(str(sp.name), _rules())
+	var sc := InApp.save_cond_in(sp, _rules())
 	var held := []
 	if sc.get("held", false) == true and net != null and net.in_fight():
 		var Fight = load("res://core/fight.gd")
@@ -10037,7 +10037,7 @@ func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
 		return
 	if not bite:
 		_again_spent(sp, cost)
-	var sc := InApp.save_cond_of(str(sp.name), _rules())  # what its hit does beside the damage (2024 Conjure Fey's Frightened)
+	var sc := InApp.save_cond_in(sp, _rules())  # what its hit does beside the damage (2024 Conjure Fey's Frightened)
 	var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
 	var head := str(sp.name) + at
 	if int(h[2]) == 1:

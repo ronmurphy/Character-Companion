@@ -30,7 +30,11 @@ static func spell_expr(ch: Dictionary, sp: Dictionary, slot_lv := -1, abilities 
 			return ""
 	var lv := int(U.num(sp.get("level")))
 	var b := RegEx.create_from_string("^(\\d+)d(\\d+)").search(dice)
-	if slot_lv > lv and lv > 0 and b != null:
+	var own := RegEx.create_from_string("^(\\d+)d(\\d+)$").search(str(sp.get("healUp", "")))
+	if slot_lv > lv and lv > 0 and b != null and own != null:  # the wizard's (core/fill_in.gd)
+		if own.get_string(2) == b.get_string(2):
+			dice = "%dd%s" % [int(b.get_string(1)) + (slot_lv - lv) * int(own.get_string(1)), b.get_string(2)] + dice.substr(b.get_end())
+	elif slot_lv > lv and lv > 0 and b != null:
 		var up := RegEx.create_from_string("(?i)increases? by (\\d+)d(\\d+) for each (?:spell )?(?:slot )?level above").search(txt)
 		if up != null and up.get_string(2) == b.get_string(2):
 			dice = "%dd%s" % [int(b.get_string(1)) + (slot_lv - lv) * int(up.get_string(1)), b.get_string(2)] + dice.substr(b.get_end())
@@ -39,7 +43,7 @@ static func spell_expr(ch: Dictionary, sp: Dictionary, slot_lv := -1, abilities 
 		var more := RegEx.create_from_string("(?i)healing increases by (\\d+) for each (?:spell )?(?:slot )?level above").search(txt)
 		if more != null:
 			dice = str(int(dice) + (slot_lv - lv) * int(more.get_string(1)))
-	if RegEx.create_from_string("(?i)(?:\\+|plus) your spellcasting ability modifier").search(txt) != null and not dice.contains("+") and not dice.contains("-"):
+	if (sp.get("addMod", false) == true or RegEx.create_from_string("(?i)(?:\\+|plus) your spellcasting ability modifier").search(txt) != null) and not dice.contains("+") and not dice.contains("-"):
 		var c: Dictionary = sp.get("computed", {}) if sp.get("computed") is Dictionary else {}
 		var ab := str(c.get("ability", sp.get("ability", ""))) if c.get("ability", sp.get("ability")) != null else ""
 		var abl: Dictionary = abilities if not abilities.is_empty() else Rules.compute(ch).get("abilities", {})

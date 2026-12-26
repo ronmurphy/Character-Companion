@@ -94,12 +94,15 @@ static func shared(text: String, page: String) -> Array:
 # ---------- what the app runs (the catalogue the wizard writes to) ----------
 
 const Rules := preload("res://core/engine.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
 
 const KINDS := ["feature", "feat", "spell"]
 const FEATURE_KINDS := ["class", "species", "background", "feat", "option", "other"]
 const ACTIVATIONS := ["action", "bonus action", "reaction", "no action", "special", "minute", "hour"]
 const RESETS := ["short", "long", "dawn"]
 const DAMAGE := ["acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"]
+const MonsterSaves := preload("res://core/monster_saves.gd")
+const AGAIN := "It repeats the save at the end of each of its turns."
 const AOE := ["sphere", "cone", "cube", "line", "cylinder", "emanation"]
 const ORIGINS := ["Ranged", "Self", "Touch", "Sight", "Unlimited", "Special"]
 const BONUS_SUBS := ["saving-throws", "ability-checks", "passive-perception", "passive-investigation", "passive-insight",
@@ -197,7 +200,13 @@ static func guide(ch: Dictionary) -> String:
 		"## fill_in op",
 		"{\"op\": \"fill_in\", \"kind\": \"feature\" | \"feat\" | \"spell\", \"name\": \"Radiant Soul\", \"source_url\": \"<the page you read>\", \"text\": \"<your own words>\", ...}",
 		"- A feature or feat: group (where it shows on the Features tab: \"Warlock 6\" for a class or subclass feature at that level, \"Feat\", or the species' name), feature_kind (class, species, background, feat, option: an invocation, a fighting style, a metamagic), activation (action, bonus action, reaction, no action, special: a bonus action or reaction puts it in the turn strip's lists), uses {max: a number, or \"prof\" (the proficiency bonus) or an ability (str…cha: its modifier, at least 1), reset: short | long | dawn} for a feature with limited uses (the app shows its uses and refills them on that rest), modifiers [...].",
-		"- A spell: level (0 for a cantrip), castingTime (\"1 action\", \"1 bonus action\", \"1 reaction\", \"1 minute\"), school, range {feet, origin: Ranged | Self | Touch | Sight | Unlimited}, area {shape: sphere | cone | cube | line | cylinder | emanation, size: feet} (the app places it on the map), components (\"V, S, M (a pinch of salt)\"), duration (\"Instantaneous\", \"Concentration, up to 1 minute\"), concentration (true/false), ritual, attack (melee | ranged) or save (str…cha), damage {dice: \"8d6\", type, per_slot: \"1d6\" (added for each slot level above the spell's), cantrip_grows: true (a cantrip's dice grow at levels 5, 11 and 17)}, healing (\"2d8\"). If the damage adds your spellcasting modifier, say \"8d6 + your spellcasting ability modifier\" in the text; if a save halves it, say \"half as much on a successful save\".%s" % (" Its class: one of %s (class)." % ", ".join(casters) if casters.size() else ""),
+		"- A spell: level (0 for a cantrip), castingTime (\"1 action\", \"1 bonus action\", \"1 reaction\", \"1 minute\"), school, range {feet, origin: Ranged | Self | Touch | Sight | Unlimited}, area {shape: sphere | cone | cube | line | cylinder | emanation, size: feet} (the app places it on the map), components (\"V, S, M (a pinch of salt)\"), duration (\"Instantaneous\", \"Concentration, up to 1 minute\"), concentration (true/false), ritual, attack (melee | ranged) or save (str…cha), damage {dice: \"8d6\", type, per_slot: \"1d6\" (added for each slot level above the spell's), cantrip_grows: true (a cantrip's dice grow at levels 5, 11 and 17)}, healing (\"2d8\"), healing_per_slot (\"1d8\": the same die), add_modifier: true (your spellcasting ability modifier is added to the damage or healing).%s" % (" Its class: one of %s (class)." % ", ".join(casters) if casters.size() else ""),
+		"- What the spell DOES, for the app to do it (leave out what the page doesn't say):",
+		"  on_save: \"half\" | \"none\": the damage on a made save. Always give it with a save and damage.",
+		"  on_fail {conditions: [%s], pick_one: true (the caster picks one of them), words: \"pushed 10 ft away\" (an effect that is no condition, 40 characters at most), repeats: true (it saves again at the end of each of its turns), turns: how many of its turns it lasts (only without concentration; a minute is 10), more_per_slot: 1 (one more creature for each slot level above)}: with a save, on a failed one; with an attack and no save, on a hit." % ", ".join(MonsterSaves.CONDS),
+		"  damage.when: \"later\" (not at the cast: as a creature enters it or starts its turn there) | \"again\" (at the cast, and again on later turns); damage.takes: \"action\" | \"bonus action\": what that later damage takes of the caster's turn.",
+		"  teleport {feet: 30, seen: true (to a space you can see) | false}: the caster's own token moves on the map.",
+		"  A bonus or protection on an ally (AC, temporary hit points, advantage) has no field yet: say it in the text.",
 		"",
 		"## species op (another race, for a character made in the app)",
 		"{\"op\": \"species\", \"name\": \"<its name>\", \"source_url\": \"<the page you read>\", \"size\": \"Small\" | \"Medium\", \"speed\": 30, \"traits\": [{\"name\": \"Brave\", \"text\": \"<your own words>\", \"modifiers\": [{\"type\": \"advantage\", \"subType\": \"saving-throws\", \"restriction\": \"against being frightened\"}]}, {\"name\": \"Quick Hands\", \"text\": \"…\", \"modifiers\": [{\"type\": \"proficiency\", \"subType\": \"sleight-of-hand\"}]}], \"spells\": [{\"name\": \"Light\", \"level\": 1}]}",
@@ -395,12 +404,80 @@ static func _spell(c: Dictionary, o: Dictionary, name: String, text: String, fil
 	var heal := str(o.get("healing", "")).strip_edges()
 	if heal != "" and not _dice_ok(heal):
 		return _err("bad_spell", "healing: dice, e.g. \"2d8\"")
-	return {"name": name, "level": int(lv), "school": str(o.get("school", "")).strip_edges().capitalize() if str(o.get("school", "")) != "" else null,
+	if heal != "" and str(o.get("healing_per_slot", "")).strip_edges() != "" and int(lv) > 0:
+		var hu := str(o.healing_per_slot).strip_edges()
+		if RegEx.create_from_string("^\\d+d\\d+$").search(hu) == null or hu.get_slice("d", 1) != heal.get_slice("d", 1).get_slice("+", 0).get_slice("-", 0).strip_edges():
+			return _err("bad_spell", "healing_per_slot: dice of the same kind as healing, e.g. \"1d8\"")
+	var own := _does(o, dm if damage != null else {}, sv, atk, int(lv))
+	if own.has("error"):
+		return own
+	var out := {"name": name, "level": int(lv), "school": str(o.get("school", "")).strip_edges().capitalize() if str(o.get("school", "")) != "" else null,
 		"source": cls, "ability": null, "prepared": true, "alwaysPrepared": false, "castingTime": ct, "range": rng,
 		"components": str(o.get("components", "")).strip_edges(), "duration": str(o.get("duration", "")).strip_edges(),
 		"concentration": o.get("concentration", false) == true, "ritual": o.get("ritual", false) == true,
 		"attack": atk if atk != "" else null, "save": sv if sv != "" else null, "damage": damage,
 		"healing": heal if heal != "" else null, "usesSlot": int(lv) > 0, "uses": null, "description": text, "srd": "mine", "fill": fill}
+	if heal != "" and str(o.get("healing_per_slot", "")).strip_edges() != "" and int(lv) > 0:
+		out["healUp"] = str(o.healing_per_slot).strip_edges()
+	if o.get("add_modifier", false) == true and (damage != null or heal != ""):
+		out["addMod"] = true
+	if own.has("sc") and not own.sc.has("turns") and not out.concentration and RegEx.create_from_string("(?i)\\d+ (?:round|minute)").search(out.duration) != null:
+		own.sc["turns"] = SrdSpells.rounds_of(out.duration)
+	out.merge(own)
+	return out
+
+# What a spell does, for the app to do it (2026-12-26, the user's idea: "the srd script for new spells or such the wizard
+# may bring in"): the same fields the free rules' spells have, on the spell itself. sc: data/in_app.json's save_cond
+# (core/in_app.gd save_cond_in); onSave, damageWhen, againCost: core/srd_spells.gd; jump, jumpTo: teleport_in.
+static func _does(o: Dictionary, dm: Dictionary, sv: String, atk: String, lv: int) -> Dictionary:
+	var out := {}
+	var os := str(o.get("on_save", "")).strip_edges().to_lower()
+	if os != "":
+		if not os in ["half", "none"] or sv == "":
+			return _err("bad_spell", "on_save: half or none, for a spell with a save")
+		out["onSave"] = os
+	var of = o.get("on_fail")
+	if of is Dictionary and not of.is_empty():
+		if sv == "" and atk == "":
+			return _err("bad_spell", "on_fail needs a save (or an attack: then it's on a hit)")
+		var cs := []
+		for x in of.get("conditions", []) if of.get("conditions") is Array else []:
+			var n := str(x).strip_edges().capitalize()
+			if not n in MonsterSaves.CONDS:
+				return _err("bad_spell", "on_fail.conditions: any of %s. Another effect goes in on_fail.words." % ", ".join(MonsterSaves.CONDS))
+			if not n in cs:
+				cs.append(n)
+		var w := str(of.get("words", "")).strip_edges()
+		if cs.is_empty() and w == "" or w.length() > 40 or cs.size() > 3:
+			return _err("bad_spell", "on_fail: conditions (3 at most), or words (40 characters at most)")
+		var sc := {"cond": cs} if not (of.get("pick_one", false) == true and cs.size() > 1) else {"cond": [], "choose": cs}
+		if w != "":
+			sc["fail"] = w
+		if of.get("repeats", false) == true and sv != "":
+			sc["resave"] = true
+			sc["note"] = AGAIN
+		if int(U.num(of.get("turns", 0))) > 0 and o.get("concentration", false) != true:
+			sc["turns"] = mini(600, int(U.num(of.turns)))
+		if int(U.num(of.get("more_per_slot", 0))) > 0 and lv > 0:
+			sc["up"] = mini(3, int(U.num(of.more_per_slot)))
+		out["sc"] = sc
+	var wh := str(dm.get("when", "")).strip_edges().to_lower()
+	if wh != "" and wh != "cast":
+		if not wh in ["later", "again"]:
+			return _err("bad_spell", "damage.when: later or again (leave it out for damage at the cast)")
+		out["damageWhen"] = wh
+		var tk := str(dm.get("takes", "")).strip_edges().to_lower().trim_suffix(" action")
+		if not tk in ["", "action", "bonus"]:
+			return _err("bad_spell", "damage.takes: action or bonus action")
+		out["againCost"] = tk
+	var tp = o.get("teleport")
+	if tp is Dictionary and not tp.is_empty():
+		var ft := int(U.num(tp.get("feet", 0)))
+		if ft < 5 or ft > 1000:
+			return _err("bad_spell", "teleport: {feet: 5 to 1000, seen: true | false}")
+		out["jump"] = ft
+		out["jumpTo"] = "you can see" if tp.get("seen", true) != false else "in range, seen or not"
+	return out
 
 # ---------- in words: what the app will use ----------
 
@@ -465,13 +542,32 @@ static func spell_chips(sp: Dictionary) -> Array:
 	var out := []
 	var dm = sp.get("damage")
 	if dm is Dictionary:
-		out.append("%s %s" % [dm.dice, dm.type] + (" (+%s a slot)" % dm.steps[0].dice if str(dm.get("scaling", "")) == "slot-level" else "") + (" (grows)" if str(dm.get("scaling", "")) == "character-level" else ""))
+		out.append("%s %s" % [dm.dice, dm.type] + (" (+%s a slot)" % dm.steps[0].dice if str(dm.get("scaling", "")) == "slot-level" else "") + (" (grows)" if str(dm.get("scaling", "")) == "character-level" else "") + (" + your modifier" if sp.get("addMod", false) else ""))
 	if sp.get("healing") != null:
-		out.append("Heals " + str(sp.healing))
+		out.append("Heals " + str(sp.healing) + (" + your modifier" if sp.get("addMod", false) else "") + (" (+%s a slot)" % sp.healUp if sp.has("healUp") else ""))
 	if sp.get("attack") != null:
 		out.append("%s spell attack" % U.title(sp.attack))
 	if sp.get("save") != null:
-		out.append("%s save" % Rules.SHORT[str(sp.save)])
+		out.append("%s save" % Rules.SHORT[str(sp.save)] + (", half on a made one" if str(sp.get("onSave", "")) == "half" and dm is Dictionary else ""))
+	# Short ones, a chip each: a chip doesn't wrap, and a phone's card is narrow.
+	if sp.get("sc") is Dictionary:
+		var on := "Failed save: " if sp.get("save") != null else "On a hit: "
+		if sp.sc.get("choose") is Array:
+			out.append(on + " or ".join(sp.sc.choose))
+		elif (sp.sc.get("cond", []) as Array).size():
+			out.append(on + " and ".join(sp.sc.cond))
+		if str(sp.sc.get("fail", "")) != "":
+			out.append(on + str(sp.sc.fail))
+		if sp.sc.get("resave", false):
+			out.append("Saves again each turn")
+		if int(sp.sc.get("turns", 0)) > 0:
+			out.append("Lasts %d turn%s" % [int(sp.sc.turns), "" if int(sp.sc.turns) == 1 else "s"])
+	if str(sp.get("damageWhen", "")) in ["later", "again"]:
+		out.append("Damage comes later" if str(sp.damageWhen) == "later" else "Damage again on later turns")
+		if str(sp.get("againCost", "")) != "":
+			out.append("Later damage: your " + ("bonus action" if str(sp.againCost) == "bonus" else "action"))
+	if int(U.num(sp.get("jump", 0))) > 0:
+		out.append("Teleports you %d ft" % int(sp.jump))
 	var rg: Dictionary = sp.get("range", {})
 	if rg.get("aoeType") != null:
 		out.append("%d-ft %s on the map" % [int(rg.aoeValue), str(rg.aoeType).to_lower()])

@@ -44,13 +44,24 @@ static func save_mine(e: Dictionary) -> void:
 	if f != null:
 		f.store_string(JSON.stringify(all, "\t"))
 
+# A brought-in spell's own fields: the condition on a failed save, half on a made one, when its damage comes and what that
+# takes of your turn, a teleport and where to, the healing a higher slot adds, your modifier added.
+const OWN := ["sc", "onSave", "damageWhen", "againCost", "jump", "jumpTo", "healUp", "addMod"]
+
 # The form's entry back from a typed-in spell (to put it in another device's file).
 static func entry_of(sp: Dictionary) -> Dictionary:
 	var rd = sp.get("rider")
 	var dm = sp.get("damage")
 	var src: Dictionary = rd if rd is Dictionary else (dm if dm is Dictionary else {})
 	var note := RegEx.create_from_string("<[^>]+>").sub(str(sp.get("description", "")), " ", true).replace("Typed in by you: the free rules haven't got this spell.", "").strip_edges()
-	return {"name": str(sp.get("name", "")), "dice": str(src.get("dice", "")), "type": src.get("type"), "save": sp.get("save"), "attack": sp.get("attack"),
+	# What the wizard filled in beyond the form (core/fill_in.gd), as it is.
+	var own := {}
+	for k in OWN:
+		if sp.has(k):
+			own[k] = sp[k]
+	if dm is Dictionary and str(U.orv(dm.get("scaling"), "")) != "":
+		own["grows"] = {"scaling": dm.scaling, "steps": dm.get("steps", [])}
+	return {"own": own, "name": str(sp.get("name", "")), "dice": str(src.get("dice", "")), "type": src.get("type"), "save": sp.get("save"), "attack": sp.get("attack"),
 		"healing": str(sp.get("healing", "")) if sp.get("healing") != null else "", "note": note.xml_unescape(), "rider": rd is Dictionary,
 		"mark": "mark" in (sp.get("inApp", []) if sp.get("inApp") is Array else [])}
 
@@ -77,6 +88,11 @@ static func apply_mine(sp: Dictionary, e: Dictionary) -> void:
 	sp["healing"] = heal if heal != "" else null
 	sp["save"] = e.get("save")
 	sp["attack"] = e.get("attack")
+	for k in OWN:
+		if U.dg(e, "own").has(k):
+			sp[k] = e.own[k]
+	if sp.get("damage") is Dictionary and U.dg(e, "own").get("grows") is Dictionary:
+		sp.damage.merge(e.own.grows, true)
 	var note := str(e.get("note", "")).strip_edges()
 	sp["description"] = ("<p>%s</p>" % note.xml_escape() if note != "" else "") + "<p><em>Typed in by you: the free rules haven't got this spell.</em></p>"
 	sp["srd"] = "mine"
@@ -226,6 +242,8 @@ static func adds_mod(sp: Dictionary) -> bool:
 	var d = sp.get("damage")
 	if not (d is Dictionary) or str(d.get("dice", "")) == "":
 		return false
+	if sp.get("addMod", false) == true:  # the wizard's (core/fill_in.gd)
+		return true
 	var txt := str(sp.get("description", "") if sp.get("description") != null else "")
 	var m := RegEx.create_from_string("(\\d+d\\d+)\\s*(?:\\+|plus)\\s*your spellcasting ability modifier").search(txt)
 	return m != null and m.get_string(1) == str(d.dice)
@@ -356,6 +374,9 @@ const TICKED := ["Fire Storm", "Blade Barrier", "Wall of Fire", "Wall of Ice", "
 # "action", "bonus" or "" (nothing, or not a spell whose damage comes again). Flame Blade's comes only so: its
 # cast makes the blade, and each attack with it is an action.
 static func again_cost(ch: Dictionary, name: String) -> String:
+	for sp in ch.get("spells", []) if ch.get("spells") is Array else []:
+		if sp is Dictionary and str(sp.get("name", "")) == name and sp.has("againCost"):  # the wizard's (core/fill_in.gd)
+			return str(sp.againCost) if damage_when(ch, name) in ["later", "again"] else ""
 	return str(AGAIN_COST.get(name, "")) if damage_when(ch, name) in ["later", "again"] else ""
 
 # Damage that may be your doing or not, asked on your own turn (ui/sheet.gd roll_later): who it is and what it
@@ -419,7 +440,10 @@ const BITES := {"Faithful Hound": "2014"}
 # Spray: "Half as much damage").
 # Vitriolic Sphere: "half the initial damage"; Control Water's whirlpool: "takes half damage". Not Storm of
 # Vengeance's thunder: its "half as much" is the lightning's (SECOND).
+# One the wizard brought in says it itself (core/fill_in.gd `onSave`), whatever its words.
 static func half(sp: Dictionary) -> bool:
+	if sp.has("onSave"):
+		return str(sp.onSave) == "half"
 	if str(sp.get("name", "")) == "Storm of Vengeance":
 		return false
 	var d := str(sp.get("description", "")).to_lower()
