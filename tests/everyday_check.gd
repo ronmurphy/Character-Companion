@@ -14,7 +14,7 @@ const Bonus := preload("res://core/bonus.gd")
 const Reminders := preload("res://core/reminders.gd")
 const TurnUi := preload("res://ui/turn_ui.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
-const EVERY_ONE := 152
+const EVERY_ONE := 153
 
 # The turn order, for a due line's button (ui/turn_due.gd).
 class Turns extends Node:
@@ -413,7 +413,9 @@ func _dread(y: String) -> void:
 		ok("…used: again for a Rage, and it says so", rows[0].ok and str(rows[0].note).contains("Rage"), rows)
 		tu._bonus_do(rows[0], "Choose ›")
 		await _frames()
-		ok("…the window too", _said("takes a Rage: 4 of 4 left"))
+		ok("…the window too", _said("Takes a Rage: 4 of 4 left"))
+		var head: Control = root.get_node("ChannelDivinity").find_child("Grip", true, false)
+		ok("…and it fits a 360-wide phone", head.get_combined_minimum_size().x <= load("res://ui/kit.gd").pick_width(Vector2(360, 780)) - 32, head.get_combined_minimum_size().x)
 		tap(_name_up("Go"))
 		await _frames()
 		ok("…a Rage spent", left.call("Rage") == 3 and left.call("Intimidating Presence") == 0)

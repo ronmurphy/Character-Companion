@@ -98,7 +98,8 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary) -> void:
 	add_child(dim)
 	K.on_tap(dim, _finish.bind({"cancel": true}))
 	_left_l = K.L("", t.fn, 13, t.text2)
-	var head := K.VB(4, [K.grip(t), K.HB(8, [K.expand(K.L("Channel Divinity" if opts == Channel.menu(ch) else str(opts[0]), t.fh, 20, t.accent)), K.center_v(_left_l)])])
+	var title := K.L("Channel Divinity" if opts == Channel.menu(ch) else str(opts[0]), t.fh, 20, t.accent)
+	var head := K.VB(4, [K.grip(t)] + ([title, _left_l] if DREAD in opts else [K.HB(8, [K.expand(title), K.center_v(_left_l)])]))  # (side by side, "takes a Rage: 3 of 4 left" is too wide for a phone)
 	head.name = "Grip"
 	_list = K.VB(9)
 	_foot = K.VB(0)
@@ -132,7 +133,8 @@ func _fill() -> void:
 	var from := Channel.pool_of(_ch, _do)
 	_left_l.text = "%d of %d left" % [Channel.left_of(_ch, _do), int(from.get("max", 0))]
 	if _do == DREAD:  # 2014's has no count; 2024's takes a Rage once its own is used
-		_left_l.text = "" if str(from.key) == "" else "takes a Rage: " + _left_l.text if str(from.get("name", "")) == "Rage" else _left_l.text
+		_left_l.text = "" if str(from.key) == "" else "Takes a Rage: " + _left_l.text if str(from.get("name", "")) == "Rage" else _left_l.text
+		_left_l.visible = _left_l.text != ""
 	var opts := offers(_ch, _first)
 	if opts.size() > 1:
 		var what := _flow()
