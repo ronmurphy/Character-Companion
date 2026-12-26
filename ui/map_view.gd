@@ -3877,11 +3877,14 @@ func _view_pop() -> void:
 		var v3 := _ensure_view3d()
 		var row := func(title: String, sub: String, right: Control) -> Control:
 			return K.HB(10, [K.expand(K.VB(0, [K.L(title, t.fb, 14, t.text), K.L(sub, t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])), K.center_v(right)])
-		var tok_sw := _slide_chip("Standees", "Pucks", v3.token_style == "pucks", func():
-			v3.set_tokens_mode("standees" if v3.token_style == "pucks" else "pucks")
-			again.call())
-		tok_sw.name = "TokenStyleChip"
-		v.add_child(row.call("Tokens", "upright paper miniatures, or round discs", tok_sw))
+		if MapView3D.figures_found():
+			v.add_child(_figures_rows(v3, again))
+		else:
+			var tok_sw := _slide_chip("Standees", "Pucks", v3.token_style == "pucks", func():
+				v3.set_tokens_mode("standees" if v3.token_style == "pucks" else "pucks")
+				again.call())
+			tok_sw.name = "TokenStyleChip"
+			v.add_child(row.call("Tokens", "upright paper miniatures, or round discs", tok_sw))
 
 		var wall_btns := []
 		for wopt in [["cutaway", "Cutaway"], ["low", "Low"], ["full", "Full"], ["off", "Off"]]:
@@ -5794,6 +5797,63 @@ func _build_picker() -> Control:
 
 # CR ranges for the picker's CR chip: [label, [low, high]].
 const PICK_CR := [["Any", [-1.0, 99.0]], ["0 – ½", [0.0, 0.5]], ["1 – 4", [1.0, 4.0]], ["5 – 10", [5.0, 10.0]], ["11 +", [11.0, 99.0]]]
+
+# Table view's tokens once the hidden 3D figures are found (core/figures.gd): three to pick from, and
+# for the figures which look, and a way to put models in.
+func _figures_rows(v3, again: Callable) -> Control:
+	var chips := func(opts: Array, lit, nm: String, fn: Callable) -> Control:
+		var out := []
+		for o in opts:
+			var c := _pick_chip(o[1], o[0] == lit, func():
+				fn.call(o[0])
+				again.call())
+			c.name = "%s_%s" % [nm, o[0]]
+			c.mouse_filter = Control.MOUSE_FILTER_STOP
+			out.append(c)
+		return K.HB(6, out)
+	var words := func(text: String) -> Label:
+		return K.L(text, t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	var kids := [K.L("Tokens", t.fb, 14, t.text),
+		chips.call([["standees", "Standees"], ["pucks", "Pucks"], ["figures", "Figures"]], v3.token_style, "TokenStyle", v3.set_tokens_mode)]
+	if v3.token_style != "figures":
+		kids.append(words.call("upright paper miniatures, round discs, or your own 3D models"))
+		return K.VB(4, kids)
+	var Figures := load("res://core/figures.gd")
+	var bad := []
+	var figs: Array = Figures.all(bad)
+	bad = v3.figures_failed(figs, bad)
+	var n: int = figs.size()
+	kids.append(chips.call(Figures.LOOKS.keys().map(func(k): return [k, Figures.LOOKS[k]]), v3.figures_look(), "FigureLook", v3.set_figures_look))
+	var add := _pick_chip("Add models", n == 0, func(): _add_figures(again))
+	add.name = "AddFigures"
+	add.mouse_filter = Control.MOUSE_FILTER_STOP
+	var say := "No models yet. A .glb file named like the token stands in for it: goblin.glb for every goblin." if n == 0 else \
+		"%d model%s on this device. One named like the token stands in for it; the rest stay standees." % [n, "" if n == 1 else "s"]
+	kids.append(K.HB(10, [K.expand(words.call(say)), K.center_v(add)]))
+	if bad.size():
+		var not_open: Label = words.call("Couldn't be opened: %s." % ", ".join(bad.slice(0, 6) + (["and %d more" % (bad.size() - 6)] if bad.size() > 6 else [])))
+		not_open.name = "FiguresFailed"
+		kids.append(not_open)
+	return K.VB(4, kids)
+
+# Copies the models picked into the figures' folder. (Android hides files another app put there, so this
+# is the way in that always works.)
+func _add_figures(again: Callable) -> void:
+	var fd := _file_window(false, "Add 3D models", "", "*.glb ; 3D models")
+	fd.file_mode = FileDialog.FILE_MODE_OPEN_FILES
+	if OS.has_feature("mobile"):
+		fd.filters = PackedStringArray()  # Android has no kind for .glb, and would grey them all out
+	fd.files_selected.connect(func(paths: PackedStringArray):
+		fd.queue_free()
+		add_figures(paths)
+		again.call())
+	fd.popup_centered_ratio(0.9)
+
+# The models taken in (a check calls it straight, without the window).
+func add_figures(paths: PackedStringArray) -> void:
+	map_note(load("res://core/figures.gd").take_in(paths), Callable(), 10.0)
+	if is_instance_valid(_view3d):
+		_view3d.set_tokens_mode("figures")  # looks in the folder again
 
 # Two words, the one that's on in a gold pill (a slide switch): a tap swaps them.
 func _slide_chip(a: String, b: String, on_b: bool, fn: Callable) -> Control:
