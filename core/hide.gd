@@ -122,6 +122,35 @@ static func in_dark(rec_: Dictionary, toks: Array, me: Dictionary) -> bool:
 	var at: Vector2 = Shade.mid(me)
 	return not Shade.light_list(rec_, toks, feet).any(func(l): return at.distance_to(l.at) <= maxf(float(l.bright), float(l.dim)))
 
+# The light where this player's token stands, as they see it: "dim", "dark", or "" (bright, no map, no token). For a
+# Perception check by sight (SRD 5.1 page 86, 5.2 page 11): in dim light it has disadvantage, in the dark you're as good
+# as blinded. Darkvision sees dark as dim (and dim as bright) within its reach; Truesight and Devil's Sight see it all.
+# What they look at may be lit another way than their own square: so it's only ever asked, never put on a roll unsaid.
+static func gloom(tree: SceneTree, ch: Dictionary) -> String:
+	var f: Dictionary = load("res://ui/target_pick.gd").table_toks(tree)
+	if ch.is_empty() or f.net == null or f.net.is_dm() or f.mine < 0:
+		return ""
+	return gloom_at(f.map.current() if f.map != null else f.net.host_rec(), f.toks, f.toks[f.mine], ch)
+
+static func gloom_at(rec_: Dictionary, toks: Array, me: Dictionary, ch: Dictionary) -> String:
+	if Walls.place(rec_) == "day" or not me.has("c"):
+		return ""
+	var Shade = load("res://ui/fx/map_shade.gd")
+	var at: Vector2 = Shade.mid(me)
+	var a := at - Vector2.ONE
+	var b := at + Vector2.ONE
+	var img := Walls.light_image(Walls.of(rec_), Walls.place(rec_), Shade.light_list(rec_, toks, maxf(1.0, float(load("res://core/table_net.gd").MP.feet(rec_)))), a, b)
+	var v := Walls.light_at(img, a, b, at)
+	if v == Walls.BRIGHT or load("res://core/effects.gd").has_feature(ch, "Devil's Sight"):
+		return ""
+	var eyes: Array = load("res://core/engine.gd").compute(ch).get("senses", [])
+	var sees := func(n: String) -> bool: return eyes.any(func(s): return s is Dictionary and str(s.get("name", "")).to_lower() == n and int(s.get("value", 0)) > 0)
+	if sees.call("truesight"):
+		return ""
+	if sees.call("darkvision"):
+		return "dim" if v == Walls.DARK else ""
+	return "dark" if v == Walls.DARK else "dim"
+
 # "Bandit can see you there, by the map" ("" when nobody seems to).
 static func seen_said(names: Array) -> String:
 	if names.is_empty():

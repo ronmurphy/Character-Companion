@@ -49,7 +49,7 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 |---|---|---|---|---|---|
 | Two skills, a tool or languages, gear and coins | p. 60–61 | p. 83 | `core/maker.gd`, `data/srd_origins.json` | maker | right |
 | Three scores to raise, and an origin feat | | p. 83 | `core/maker.gd up_ways`, `_origin_feat` | maker | right |
-| 50 GP instead of the gear | (coins, section 7) | p. 83 | The creator gives the gear only | | **missing** |
+| 50 GP instead of the gear | (no such choice) | p. 83 | `core/maker.gd COINS`, `ui/make_quick.gd _kit_win` | table_rules | **fixed** |
 | A background of your own: any two skills, any two tools or languages | p. 60 | (the DM's, p. 83) | A player's own book's background only (`own_background`) | | **missing** |
 | Traits, ideals, bonds, flaws, with the Acolyte's tables | p. 60–61 | | Fields on the sheet; no tables to roll on | | **missing** |
 
@@ -60,7 +60,7 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Which feats when: level, a score, a feature; once unless it says so | p. 75 | p. 87 | `core/level_up.gd feats`, `lacks` | srd_duet_1223 | right |
 | A score that drops under the need takes the feat's benefit away | p. 75 | (no such words) | `core/gifts.gd grappler`; needs go by the score as it stands ([srd-rulings.md](../srd-rulings.md)) | gifts | **fixed** |
 | Alert: the proficiency bonus on initiative | | p. 87 | `core/maker.gd _origin_feat` | maker | right |
-| Alert: swap initiative with an ally | | p. 87 | The DM can move them in the turn order | | **missing** |
+| Alert: swap initiative with an ally | | p. 87 | A card once you've rolled (`ui/turn_ui.gd _swap_card`, `core/fight.gd swap_with`): the players who have rolled too, until the first turn; not an NPC | table_rules | **fixed** |
 | Magic Initiate: two cantrips and a level 1 spell, free once a long rest | | p. 87 | `core/maker.gd _origin_feat` | maker | right |
 | Savage Attacker: a weapon's dice twice, once a turn | | p. 87 | `ui/sheet.gd _damage_roll`, the better roll kept | gifts | **fixed** |
 | Skilled: any three skills or tools | | p. 87 | `core/maker.gd` | tool_picks | right |
@@ -73,3 +73,12 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Epic boons: a score +1, to 30, only the ones each allows | | p. 88 | `data/srd_classes.json` | srd_origins | **fixed** |
 | Boon of Truesight: 60 ft | | p. 88 | `core/engine.gd` senses | srd_origins | **fixed** |
 | The other boons' powers (Peerless Aim, Blink Steps, Improve Fate, Overcome Defenses, Free Casting, Merge with Shadows) | | p. 88 | The words only; level 19 and up | | **missing** |
+
+## What's left, the ones a table meets most often first
+
+1. 2024's Punch and Grab: a hit and a grapple in one. 2014's pin, both Restrained.
+2. 2014's Stonecunning and Artificer's Lore: twice the proficiency bonus on some History checks. 2024's Stonecunning:
+   its tremorsense on the map.
+3. Alert's swap with a friendly NPC: the players' phones don't know its mood; the DM can move them.
+4. A background of your own; traits, ideals, bonds and flaws with the Acolyte's tables.
+5. The boons' powers, level 19 and up.

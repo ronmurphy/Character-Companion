@@ -150,6 +150,8 @@ static func sheet_of(c: Dictionary) -> Dictionary:
 	for k in c:
 		if not (k in SHEET_SKIP):
 			out[k] = c[k]
+	# Which year's rules it plays by (core/edition.gd own): without it every phone's sheet read as 2014 at the DM's.
+	out["meta"] = {"rules": Edition.own(c)}
 	return out
 
 # The sheet behind a token (its owner's device), or {}: for the DM's card.
@@ -270,6 +272,8 @@ func send_hit(device: String, h: Dictionary) -> String:
 	h["to_dev"] = device
 	var e := {"id": h.id, "k": "hit", "from": str(h.get("from", "")), "from_id": str(h.get("from_id", "")), "art": str(h.get("art", "")), "to": str(h.get("to", "")), "to_dev": device,
 		"attack": str(h.get("attack", "")), "dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "roll": int(h.get("roll", 0)), "ac": int(h.get("ac", 0)), "at": Time.get_unix_time_from_system()}
+	if h.get("crit", false) == true:
+		e["crit"] = true  # (a Lore bard's phone asks: _cut_in)
 	if int(h.get("cover", 0)) > 0:
 		e["cover"] = int(h.cover)  # core/cover.gd: in the AC, or on a DEX save
 	if given != "" and h.id == given:
@@ -358,6 +362,10 @@ func _check_in(q: Dictionary) -> void:
 		r = CC.app_roll(ch, w)  # a test player's: the app rolls it
 	else:
 		_buzz("save")
+		if str(q.get("skill", "")) == "perception":  # in the dark or dim light, by sight is another roll
+			w["gloom"] = load("res://core/hide.gd").gloom(get_tree(), ch)
+			if w.gloom == "dim":
+				w["by_sight"] = str(CC.rolls_with(ch, q, str(help.get("name", "")), "dim light").mode)
 		var p = load("res://ui/check_ask.gd").new()
 		p.setup_check(_my_theme(), ch, q, w)
 		_check_pads[id] = p
@@ -532,6 +540,33 @@ func send_heal(device: String, g: Dictionary) -> String:
 	else:
 		_route(device, {"t": "heal", "g": g})
 	return str(g.id)
+
+# This player's Inspiration for another (ui/sheet.gd _give_insp): 2014 gives up its own, 2024 passes on one more
+# than it can have. By the way of a gift, so an older app shows the words and its player switches it on.
+func give_inspiration(device: String, to: String, y24: bool) -> void:
+	if not y24:
+		load("res://core/play.gd").set_inspiration(ch, false)
+	send_heal(device, {"from": char_name(ch), "to": to, "what": "Heroic Inspiration" if y24 else "Inspiration", "insp": true, "keeps": y24, "text": "it's on your Status"})
+
+# It came, or (back) the other has theirs already and the giver has it again.
+func _insp_in(g: Dictionary) -> void:
+	var Play = load("res://core/play.gd")
+	var card = load("res://ui/hit_card.gd")
+	var what := str(g.get("what", "Inspiration")).left(40)
+	var who := str(g.get("from", "Someone")).left(40)
+	if g.get("back", false) == true:
+		if g.get("keeps", false) != true:
+			Play.set_inspiration(ch, true)
+		card.note(get_tree(), ch, "%s has %s already: %s" % [str(g.get("to", "They")).left(40), what, "the new one can go to somebody else." if g.get("keeps", false) == true else "yours is back."], "", true)
+	elif Play.inspiration(ch):
+		log_put({"id": str(g.get("id", "")), "k": "heal", "text": "they have it already"})
+		_route(str(g.get("from_dev", "")), {"t": "heal", "g": g.merged({"back": true, "to": char_name(ch)}, true)})
+		return
+	else:
+		Play.set_inspiration(ch, true)
+		card.note(get_tree(), ch, "%s gives you %s. It's on your Status." % [who, what])
+	_saved()
+	_tell_sheets(0)
 
 # Damage a player put on their own sheet with the HP pad (ui/hp_pad.gd: a fall, a trap, a hit the
 # DM said out loud): a line in the history as the DM's hits have, so the table sees it and the DM's
@@ -1387,6 +1422,9 @@ func _clock_told() -> void:
 func _heal_in(g: Dictionary) -> void:
 	if ch.is_empty() or is_dm_profile(ch) or not is_inside_tree():
 		return
+	if g.get("insp", false) == true:
+		_insp_in(g)
+		return
 	var Play = load("res://core/play.gd")
 	var Rules = load("res://core/engine.gd")
 	var n := maxi(0, int(g.get("n", 0)))
@@ -1487,7 +1525,7 @@ func send_react(r: Dictionary) -> void:
 	if r.get("misses", false) == true and str(r.get("hit", "")) != "":
 		_missed[str(r.hit)] = "%s: it missed" % str(r.get("name", "A reaction"))  # its save isn't asked (_with_hit)
 	use_reaction(true)
-	r["id"] = str(r.get("hit", "")) + ":r"
+	r["id"] = str(r.get("hit", "")) + (":cw" if str(r.get("name", "")) == "Cutting Words" else ":r")  # (the one hit may use a Shield too)
 	r["dev"] = my_id()
 	log_put({"id": r.id, "k": "react", "who": str(r.get("who", "")), "name": str(r.get("name", "")), "lines": r.get("lines", []), "hit": str(r.get("hit", "")), "at": Time.get_unix_time_from_system()})
 	if dm_device() == my_id():
@@ -2431,6 +2469,7 @@ func _log_merge(e: Dictionary) -> void:
 	if as_dev == "":
 		load("res://ui/dice_moment.gd").line(self, log_entry(str(e.id)))  # this player's last blow, for the skins
 	_blessed_by(str(e.id))
+	_cut_in(str(e.id))
 	if str(e.get("k", "")) == "check" and is_inside_tree():
 		_check_line(log_entry(str(e.id)))
 	combat_changed.emit()
@@ -2443,6 +2482,35 @@ func _check_line(e: Dictionary) -> void:
 			load("res://ui/hit_card.gd").note(get_tree(), ch, "%s, together: %s" % [str(e.what), str(e.said)], "", e.get("made", false) != true)
 	elif str(e.get("group", "")) != "" and is_dm() and as_dev == "" and (e.has("total") or e.get("undone", false) == true):
 		_check_end.call_deferred(str(e.group))
+
+# A creature hit another player, and this one is a Lore bard who can still cut in (both years: "a creature that you can
+# see within 60 feet of you"): their card, once, as the hit's own device says what it took. Not for a hit with no
+# attack roll (a breath, a spell with a save): its one damage roll is a line for each it hurt.
+var _cuts := {}
+
+func _cut_in(id: String) -> void:
+	var e := log_entry(id)
+	if str(e.get("k", "")) != "hit" or as_dev != "" or not is_inside_tree():
+		return
+	if e.get("undone", false) == true:
+		load("res://ui/hit_card.gd").ally_off(get_tree(), id)
+		return
+	if not e.has("taken") or _cuts.has(id) or line_age(e) > 60.0 or str(e.get("to_dev", "")) in ["", my_id()] or ch.is_empty() or is_dm_profile(ch) \
+			or reaction_spent() or surprised() or load("res://core/play.gd").death_state(ch) != "":
+		return
+	var can: Array = load("res://core/reactions.gd").cutting(ch, e)
+	if can.is_empty():
+		return
+	var TP = load("res://ui/target_pick.gd")
+	var me: Dictionary = load("res://ui/table_map.gd").my_token(self)
+	var it := table_token(str(e.get("from_id", "")))
+	if not me.is_empty() and not it.is_empty():  # (no map, or one of them not on it: the table's eye)
+		var hid: Callable = TP.hides_of({"map": null, "net": self})
+		if not TP.reaches(me, it, 60, Walls.of(host_rec()), grid_feet()) or (hid.is_valid() and hid.call(str(it.id))) or load("res://core/fight.gd").invisible(it, self, ch):
+			return
+	_cuts[id] = true
+	_buzz("hit")
+	load("res://ui/hit_card.gd").ally_hit(get_tree(), ch, e, can)
 
 # Dark One's Blessing (core/class_play.gd blessing), when a creature falls: its "down" line comes first and the hit's
 # own, which says who did it, right after, so either may be the one that settles it. Once for each fall; one the DM
@@ -6220,7 +6288,7 @@ func _init_dex(id: String) -> int:
 
 # A player's roll, their sheet's conditions, a condition, a spell ending, the DM's Out of the fight:
 # to a waiting fight when it has them (it's swapped in while the op runs, quietly).
-const HELD_OPS := ["init", "sheet_conds", "cond", "harm", "slain", "conc", "remove", "spell_end", "spell_again", "mastery", "mastery_used"]
+const HELD_OPS := ["init", "init_swap", "sheet_conds", "cond", "harm", "slain", "conc", "remove", "spell_end", "spell_again", "mastery", "mastery_used"]
 const SPELL_OPS := ["spell_end", "spell_again"]  # every fight's
 var _held_quiet := false
 var _spell_off := {}  # what a player's spell held when it ended, for "spell_again": "device|spell|fight" → [{id, n, left, wake, by}]
@@ -6574,6 +6642,13 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					var b := int(op.get("total", 0)) - int(op.d)
 					it["rolls"] = [load("res://ui/combat_log.gd").roll("initiative", "d20 (%d) %s %d = %d" % [int(op.d), "+" if b >= 0 else "−", absi(b), int(op.get("total", 0))])]
 				log_put(it)
+		"init_swap":
+			# 2024's Alert (core/fight.gd swap_with): the ally said yes at the table.
+			var mate: Dictionary = Fight.entry(fight, str(op.get("with", "")))
+			if not (dm_ok or own) or not (mate in Fight.swap_with(fight, id)) or not load("res://core/gifts.gd").swaps_init(_rules_sheet(str(e.dev))):
+				return
+			Fight.swap_init(fight, id, str(mate.id))
+			_fight_log("%s swaps initiative with %s (Alert): %s %d, %s %d." % [str(e.name), str(mate.name), str(e.name), int(e.init), str(mate.name), int(mate.init)])
 		"cond":
 			var n := str(op.get("n", ""))
 			var on: bool = op.get("on", false) == true

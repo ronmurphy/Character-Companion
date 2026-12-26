@@ -216,6 +216,35 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	if reacts.size():
 		holder.add_child(_react_card(tree, ch, h, reacts, t, holder))
 
+# A creature hit another player, and this one's Cutting Words can help (core/reactions.gd cutting; asked by
+# core/table_net.gd _cut_in): what happened, and the same gold card, for as long as a reaction to a hit of your own.
+static func ally_hit(tree: SceneTree, ch: Dictionary, e: Dictionary, reacts: Array) -> void:
+	var t := _theme(ch)
+	var holder := K.VB(8)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.set_meta("kind", "ally")
+	holder.set_meta("hit", str(e.id))
+	_layer(tree).add_child(holder)
+	var sub := "%s%d vs AC %d · %d %s" % [str(e.attack) + " · " if str(e.get("attack", "")) != "" else "", int(e.roll), int(e.get("ac", 0)), int(e.get("taken", 0)), str(e.get("type", ""))]
+	var v := K.VB(6, [K.HB(12, [_face(e, t, 40), K.expand(K.center_v(K.VB(0, [K.L("%s hits %s" % [str(e.get("from", "Something")), str(e.get("to", "?"))], t.fh, 18, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
+		K.L(sub.strip_edges(), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])))]), _timer(holder, t, t.accent, REACT_S)])
+	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": Color(t.accent, 0.5), "bw": 1.5, "shadow": true}, v, [14, 10, 14, 10])
+	K.on_tap(card, holder.queue_free)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	holder.add_child(card)
+	holder.add_child(_react_card(tree, ch, e, reacts, t, holder))
+
+# Those cards go: that hit was undone (id), or the reaction is spent (all but keep, and what a hit of your own offers).
+static func ally_off(tree: SceneTree, id := "", keep = null) -> void:
+	var box := tree.root.get_node_or_null("HitCards/Box")
+	for c in box.get_children() if box != null else []:
+		if c == keep:
+			continue
+		if str(c.get_meta("kind", "")) == "ally" and (id == "" or str(c.get_meta("hit", "")) == id):
+			c.queue_free()
+		elif id == "" and c.has_node("ReactCard"):
+			c.get_node("ReactCard").queue_free()
+
 # A save the DM called for with nothing to take (a trap that knocks you prone, a spell's effect):
 # what it was, the roll, and Made it or Failed (core/table_net.gd take_hit, save_only).
 static func save_card(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
@@ -268,7 +297,7 @@ static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: 
 	v.add_child(row)
 	var gold := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": t.accent, "bw": 2.0, "shadow": true}, v, [14, 10, 14, 12])
 	for r in reacts:
-		var b := _button(t, str(r.name), str(r.cost), t.accent, func():
+		var b := _button(t, str(r.get("btn", r.name)), str(r.cost), t.accent, func():
 			Play.take_dice()
 			var cast: Dictionary = load("res://core/fight.gd").spell_info(ch.spells[int(r.i)]) if str(r.kind) == "spell" else {}  # before it spends its use
 			var net = TableNet.running(tree)
@@ -281,6 +310,7 @@ static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: 
 				if not cast.is_empty():  # on your own turn it counts as the turn's spell (core/fight.gd spell_block)
 					net.spell_cast(cast.merged({"slot": str(Play.last_spent.get("key", "")) != ""}, true))
 				net.send_react(msg)
+				ally_off(tree, "", holder)
 			tree.call_group("cc_sheets", "outside_hit", 0)
 			for c in v.get_children():
 				c.queue_free()
@@ -306,6 +336,7 @@ static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: 
 		b.custom_minimum_size.x = 150 * K.S
 		row.add_child(b)
 	gold.mouse_filter = Control.MOUSE_FILTER_STOP
+	gold.name = "ReactCard"
 	return gold
 
 # A short note on this device ("The DM gave back 5 HP (Shield)").
@@ -428,6 +459,14 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 		if net != null:
 			net.log_put({"id": str(r.get("id", "")), "k": "react", "result": result})
 		holder.queue_free()
+	# 2014's Cutting Words: "The creature is immune if it can't hear you or if it's immune to being charmed" (SRD 5.1
+	# p. 13; 5.2 hasn't the words). Only the DM's device knows, so the bard's die is spent.
+	if str(r.get("name", "")) == "Cutting Words" and str(r.get("rules", "")) == "2014" and net != null:
+		var deaf := _conds_of(net, str(r.get("from_id", ""))).any(func(c): return str(c.get("n", "")) == "Deafened")
+		if deaf or "Charmed" in _immune_to(Monsters.now(net, net.table_token(str(r.get("from_id", ""))))):
+			v.add_child(K.L("It can't hear it: no effect." if deaf else "It can't be charmed: no effect.", t.fb, 14, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+			v.move_child(row, -1)
+			row.add_child(_button(t, "No effect", "", t.accent, func(): done.call("No effect on it"), true))
 	match str(r.get("effect", "")):
 		"rebuke":
 			# The app rolls the monster's save from its stat block (d20 + its bonus against the

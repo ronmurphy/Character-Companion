@@ -31,9 +31,12 @@ static func said(q: Dictionary) -> String:
 
 # What this character rolls it with: {bonus, minus and minus_why (exhaustion, back from the dead), mode "adv", "dis"
 # or "" and why, ab (Strength for 2024's Primal Knowledge), prof: their proficiency is in it, might}.
-# help: whose Help gives it advantage ("Holt's Help": core/help_out.gd).
-static func rolls_with(ch: Dictionary, q: Dictionary, help := "") -> Dictionary:
+# help: whose Help gives it advantage ("Holt's Help": core/help_out.gd). worse: what more gives it disadvantage
+# ("dim light").
+static func rolls_with(ch: Dictionary, q: Dictionary, help := "", worse := "") -> Dictionary:
 	var pb := Checks.player_bonus(ch, {"ability": str(q.get("ab", "")), "skill": str(q.get("skill", ""))})
+	if worse != "":
+		pb.more.dis = (pb.more.dis as Array) + [worse]
 	var how := Checks.player_mode(ch, pb, help)
 	return {"bonus": int(pb.bonus), "minus": int(how.minus), "minus_why": str(Play.d20_effects(ch, "check", str(pb.ab)).minus_why),
 		"mode": str(how.mode), "why": str(how.why), "ab": str(pb.ab), "prof": pb.more.prof == true,

@@ -13,7 +13,7 @@ made from the books by `tools/srd_classes.py`.
 | The class tables, levels 1–20 | p. 8, 11, 15 | p. 28, 30, 36 | `data/srd_classes.json` | maker, level_up | right |
 | Hit Die, saves, armor, weapons, skills | p. 8, 11, 15 | p. 28, 30, 36 | `data/srd_origins.json`, `core/maker.gd` | maker | right |
 | Starting gear | p. 8, 11, 15 | p. 28, 30, 36 | `data/srd_origins.json` kits | maker | right |
-| Coins instead of the gear | (section 7) | p. 28, 30, 36 | The creator gives the gear only | | **missing** |
+| Coins instead of the gear | (no such choice) | p. 28, 30, 36 | `core/maker.gd COINS`, `ui/make_quick.gd _kit_win` | table_rules | **fixed** |
 | What a second class trains you in | (p. 57) | p. 28, 30, 36 | `core/multiclass.gd` | multiclass, srd_duet_1223 | right |
 
 ## Barbarian
@@ -62,7 +62,7 @@ made from the books by `tools/srd_classes.py`.
 | Superior Inspiration: at initiative, one (2024: two) ready | p. 13 | p. 33 | `core/play.gd at_initiative` | class_play | **fixed** |
 | Words of Creation: Power Word Heal and Kill prepared, a second target | | p. 33 | `data/srd_origins.json` class_spells; the second target by hand | | **partly** |
 | Lore, three skills | p. 13 | p. 35 | `core/maker.gd asks` | build_plan | right |
-| Lore, Cutting Words: a reaction, the die off an attack, check or damage roll | p. 13 | p. 35 | The words only: count the use and tell the DM | | **missing** |
+| Lore, Cutting Words: a reaction, the die off an attack, check or damage roll | p. 13 | p. 36 | On a hit on you or another player: the bard's phone asks, off the attack or off the damage (`core/reactions.gd cutting`, `core/table_net.gd _cut_in`); 2014 tells the DM when it's immune. Not off a check, nor off damage with no attack roll | table_rules | **partly** |
 | Lore, Additional Magical Secrets / Magical Discoveries at 6 | p. 13 | p. 35 | `core/spell_list.gd` | spell_add | right |
 | Lore, Peerless Skill: the die on your own check (2024: an attack too, kept on a failure) | p. 14 | p. 35 | `core/again.gd`, on the roll's card; 2024's missed attack once the DM's device says it missed | again | **fixed** |
 
@@ -86,3 +86,11 @@ made from the books by `tools/srd_classes.py`.
 | Life, heavy armor | p. 17 | (Protector) | `core/maker.gd class_mods` | class_play | right |
 | Life, Disciple of Life, Blessed Healer, Supreme Healing | p. 17 | p. 40 | `core/heal_to.gd life`, `ui/sheet.gd _cast`, `core/ally.gd heal` | class_play | **fixed** |
 | Life, Preserve Life: 5 × level among the hurt within 30 ft, none above half | p. 17 | p. 40 | Built 2026-12-24: shared out, the worst hurt first; it stops at half on the healed one's own device | channel | **fixed** |
+
+## What's left, the ones a table meets most often first
+
+1. Cutting Words off an ability check, and off damage with no attack roll (a breath): each creature hurt is a line of
+   its own, so the bard's phone doesn't know they were one roll.
+2. Countercharm: 2014 an action, advantage within 30 ft; 2024 a reaction, the failed save again.
+3. A Berserker's Intimidating Presence: a WIS save or Frightened.
+4. Instinctive Pounce: half your Speed with the Rage's bonus action.

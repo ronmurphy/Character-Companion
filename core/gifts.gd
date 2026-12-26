@@ -4,6 +4,7 @@
 #                    Strength is 13 or more). 2024's Fast Wrestler: one your size or smaller costs no
 #                    extra feet to bring along (core/reminders.gd holds).
 #   Savage Attacker  2024: once a turn, a weapon's damage dice rolled twice, the better kept.
+#   Alert            2024: right after the roll, your initiative for a willing ally's (core/fight.gd swap_init).
 #   ON_HIT           a goliath's gift on a hit: asked once the DM's device says it hit (ui/sheet.gd _gift).
 extends RefCounted
 
@@ -49,6 +50,10 @@ static func grappler(ch: Dictionary) -> bool:
 # 2024's Savage Attacker with this attack ("when you hit a target with a weapon": not an unarmed strike).
 static func savage(ch: Dictionary, a: Dictionary) -> bool:
 	return Edition.is_2024(ch) and str(a.get("kind", "")) == "weapon" and has_feat(ch, "Savage Attacker")
+
+# 2024's Alert, Initiative Swap (SRD 5.2 p. 87): who with, core/fight.gd swap_with.
+static func swaps_init(ch: Dictionary) -> bool:
+	return Edition.is_2024(ch) and has_feat(ch, "Alert")
 
 # The goliath's gift this character has for a hit, with a use left: {name, key (its counter), left, and
 # ON_HIT's}. {} without. By the counter's name, or the feature's (D&D Beyond: "Giant Ancestry" counts for the

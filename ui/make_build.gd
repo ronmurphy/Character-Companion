@@ -684,7 +684,7 @@ func _name_of(a: Dictionary, id: String) -> String:
 
 func _go() -> void:
 	var keep := {"name": str(q.c.get("name", "")), "level": int(q.c.get("level", 1))}
-	for k in ["kit", "skills", "languages", "free_skills", "tools", "carries"]:  # what they changed on the last page, if they came back
+	for k in ["kit", "skills", "languages", "free_skills", "tools", "carries", "coins"]:  # what they changed on the last page, if they came back
 		if q.c.has(k) and str(q.c.get("class", "")) == b.levels[0]["class"]:
 			keep[k] = q.c[k]
 	q.c = Build.choices(b, keep)
