@@ -173,6 +173,7 @@ CMD[cantrips]="CC_TABLE_PORTS=-18960 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/ca
 CMD[spells_two]="CC_TABLE_PORTS=-18950 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/spells_two_check.gd"
 CMD[duet_spells]="CC_TABLE_PORTS=-24100 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet_spells_check.gd"
 CMD[wizard_spells]="CC_TABLE_PORTS=-24400 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/wizard_spells_check.gd"
+CMD[wizard_casts]="CC_MY_SPELLS=\$D/my_spells.json CC_TABLE_PORTS=-24500 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/wizard_casts_check.gd"
 CMD[duet_options]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet_options_check.gd -- \$D"
 CMD[checks_combat]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/checks_combat_check.gd -- \$D"
 CMD[turn_ways]="CC_TABLE_PORTS=-19030 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/turn_ways_check.gd -- \$D"

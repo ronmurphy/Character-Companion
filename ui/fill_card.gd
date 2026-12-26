@@ -46,8 +46,15 @@ static func uses(t: Dictionary, chips: Array, site: String, read := true) -> Con
 		v.add_child(source_line(t, site, read))
 	return v
 
+const CHIP_W := 220.0
+
 static func chip(t: Dictionary, text: String) -> Control:
-	var row := K.HB(5, [K.center_v(K.icon("check", t.success, 10)), K.center_v(K.L(text, t.fb, 12, t.text))])
+	# A long one wraps: a chip doesn't, and ran off a small phone's card (the review, 2026-12-26: 40 letters of on_fail.words).
+	var wide: float = (t.fb as Font).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(12 * K.S)).x
+	var l := K.L(text, t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true} if wide > CHIP_W * K.S else {})
+	if wide > CHIP_W * K.S:
+		l.custom_minimum_size.x = CHIP_W * K.S
+	var row := K.HB(5, [K.center_v(K.icon("check", t.success, 10)), K.center_v(l)])
 	return K.P({"fill": t.chip.fill, "radius": 12, "border": Color(t.success, 0.5), "bw": 1.0}, row, [9, 4, 10, 4])
 
 # The user, 2026-12-12: "have the agents say expressly 'This information came from (site name)'".

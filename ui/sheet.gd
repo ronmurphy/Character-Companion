@@ -7389,7 +7389,7 @@ func _spell_open(i: int) -> Control:
 		note = K.L("No level %d slots left. Tap a higher level to cast it with a bigger slot." % int(sp.level) if higher else "No slots left. A rest brings them back.",
 			t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	var dw := SrdSpells.damage_when(ch, str(sp.name)) if sp.computed.damage != null else ""
-	if dw != "" and (dw != "again" or Play.concentration(ch) == str(sp.name)):
+	if dw != "" and (dw != "again" or Play.concentration(ch) == str(sp.name) or str(sp.name) in SrdSpells.later_on(ch)):
 		# Its damage comes later or in a rare case: rolled when it happens (roll_later). Again (Call
 		# Lightning): only while you hold it.
 		var lv := maxi(int(ch.spells[i].get("castAt", 0)), int(sp.level))
@@ -7658,6 +7658,8 @@ func _spell_basics(i: int) -> void:
 			return
 		var e := {"name": str(sp.name), "dice": d, "type": pick.type if d != "" else null, "save": pick.save, "attack": pick.attack, "healing": h, "note": note.text.strip_edges(),
 			"rider": pick.rider and d != "", "mark": pick.rider and pick.mark}
+		e["own"] = SrdSpells.still_own(ch.spells[i], e)  # what the wizard filled in beyond the form, where it still fits
+		e["t"] = int(Time.get_unix_time_from_system())
 		SrdSpells.apply_mine(ch.spells[i], e)
 		if pick.all:
 			SrdSpells.save_mine(e)
@@ -7711,13 +7713,14 @@ func _dice_at(sp: Dictionary, lv: int, once := true) -> String:
 	var add := int(dm.bonus)
 	# "1d8 + your spellcasting ability modifier" (Spiritual Weapon): the modifier, when the sheet
 	# hasn't already added it.
-	if add == 0 and SrdSpells.adds_mod(sp):
-		add = int(s.abilities.get(str(sp.computed.get("ability", "")), {}).get("mod", 0))
+	# (The wizard's add_modifier: on top of any other bonus, and of a number its dice have.)
+	if (add == 0 or sp.get("addMod", false) == true) and SrdSpells.adds_mod(sp):
+		add += int(s.abilities.get(str(sp.computed.get("ability", "")), {}).get("mod", 0))
 	if once:
 		add += int(dm.get("once", 0))
 	if str(sp.name) == "Call Lightning" and ch.spells.any(func(x): return str(x.get("name", "")) == "Call Lightning" and x.get("storm", false)):
 		lv += 1  # in a storm: 1d10 more, as a slot level adds
-	return dice_at(sp, str(dm.dice) + (U.signed(add) if add else ""), lv)
+	return dice_at(sp, SrdSpells.with_plus(str(dm.dice), add), lv)
 
 # The type is this one now (Chromatic Orb's pick): Elemental Affinity goes with it or not.
 func _once_for(sp: Dictionary, typ: String) -> void:
@@ -7942,6 +7945,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# at all is placed too (Entangle, Fear), so everyone in it saves, the players as well (found 2026-12-23:
 	# it went to the one creature aimed at); not one creature's with a size of its own (Phantasmal Force: "one").
 	var sc := InApp.save_cond_in(sp, _rules())
+	# Its save comes after the hit or the damage: in words on the DM's card, nothing on by itself.
+	var sc_then := _then_words(sp, sc)
+	if SrdSpells.saves_after(sp):
+		sc = {}
 	# (With an attack, no damage and no save of its own at the cast, it comes on the hit: 2014 Ray of Enfeeblement.)
 	var sc_hit: bool = not sc.is_empty() and sp.get("attack") != null and sp.computed.damage == null
 	# no_save: words with a creature to go to and no save at the cast (Power Word Stun, 2014 Irresistible Dance).
@@ -8095,7 +8102,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			# One more creature for each slot level above the spell's (data/in_app.json save_cond "up":
 			# Hold Person with a 4th-level slot, three): the picker again after the first. Closed: not cast.
 			# (many: at its own level already, Bane's three.)
-			var most := maxi(1, int(sc.get("many", 1))) + int(sc.get("up", 0)) * maxi(0, _cast_level(i, at_level) + int(twin24) - int(sp.level)) + int(twin14) if sc_on else 1
+			# (With damage and a save too: the wizard's more_per_slot.)
+			var most := maxi(1, int(sc.get("many", 1))) + int(sc.get("up", 0)) * maxi(0, _cast_level(i, at_level) + int(twin24) - int(sp.level)) + int(twin14 and sc_on) \
+				if sc_on or (sc_dmg and int(sc.get("up", 0)) > 0 and sp.get("attack") == null) else 1
 			if most > 1 and at != "":
 				var more := await _aim_more(str(sp.name), reach, most, str(sp.get("description", "")))
 				if more.has("cancel"):
@@ -8639,7 +8648,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			if SrdSpells.later_only(ch, str(sp.name)):
 				ch.spells[i]["castOn"] = _this_turn()
 		if sec.is_empty():
-			lines.append([again_words(SrdSpells.again_cost(ch, str(sp.name))), t.text2])
+			if not sp.get("concentration"):
+				SrdSpells.start_later(ch, str(sp.name))  # on the status row, as below
+			lines.append([again_words(SrdSpells.again_cost(ch, str(sp.name)), sp.get("concentration") == true), t.text2])
 		elif sec.get("now", false) and not burst_table:  # Ice Knife away from a table: its burst with it
 			var br: Array = await _roll_text_real(str(sec.dice), "%s, the burst" % sp.name)
 			lines.append(["It bursts, hit or miss: %s %s, %s DC %d or nothing, for it and each creature within 5 ft" % [br[0], sec.type, str(sec.save).to_upper(), int(U.orv(sp.computed.get("dc"), 0))], dmg_col()])
@@ -8743,11 +8754,11 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var sc_hid := _sightless()
 		var sc_names: Array = (_save_cond_to(place) + sc_more).filter(func(tk): return not sc_hid.call(tk)).map(func(tk): return str(tk.get("name", "")))
 		if sc.get("no_save", false) == true:
-			lines.append(["%s%s (no save: the DM's card has it)" % [", ".join(sc_names) + ": " if sc_names.size() else "", " and ".join(sc_conds).to_lower() if sc_conds.size() else str(sc.get("fail", ""))], t.text2])
+			lines.append(["%s%s (no save: the DM's card has it)" % [", ".join(sc_names) + ": " if sc_names.size() else "", _sc_words(sc, sc_conds)], t.text2])
 		elif sc_conds.size() and sc_names.size():
-			lines.append(["%s: on a failed %s save, %s (the DM's card rolls it)" % [", ".join(sc_names), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()] if not (sc.get("at_turn", false) and _fight_id() != "") else "%s: a %s save as its turn starts there, or %s (the DM's card rolls it then)" % [", ".join(sc_names), str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
+			lines.append(["%s: on a failed %s save, %s (the DM's card rolls it)" % [", ".join(sc_names), str(sp.save).to_upper(), _sc_words(sc, sc_conds)] if not (sc.get("at_turn", false) and _fight_id() != "") else "%s: a %s save as its turn starts there, or %s (the DM's card rolls it then)" % [", ".join(sc_names), str(sp.save).to_upper(), _sc_words(sc, sc_conds)], t.text2])
 		elif sc_conds.size():
-			lines.append(["On a failed %s save: %s" % [str(sp.save).to_upper(), " and ".join(sc_conds).to_lower()], t.text2])
+			lines.append(["On a failed %s save: %s" % [str(sp.save).to_upper(), _sc_words(sc, sc_conds)], t.text2])
 		elif str(sc.get("fail", "")) != "":  # no condition of the rules: in words (2024 Phantasmal Force)
 			lines.append(["%sn a failed %s save, %s%s" % [", ".join(sc_names) + ": o" if sc_names.size() else "O", str(sp.save).to_upper(), sc.fail,
 				" (the DM's card rolls it)" if sc_names.size() else ""], t.text2])
@@ -8755,8 +8766,12 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			and not (sc.get("not_me", false) == true and tk.get("me", false))).map(func(tk): return "you" if tk.get("me", false) else str(tk.get("name", "")))
 		if caught.size():
 			lines.append(["In it too, each with a save of their own: %s" % ", ".join(caught), t.danger])
-	if sc_dmg or (sc_hit and not sc.get("choose") is Dictionary):
-		var sc_w := " and ".join(sc.get("cond", [])).to_lower() if not (sc.get("cond", []) as Array).is_empty() else str(sc.get("fail", ""))
+	if (sc_dmg or sc_hit) and not spell_nat1:
+		await _sc_pick(sp, sc)
+	if sc_then != "" and (dmg_total != null or hit_total != null) and not spell_nat1:
+		lines.append([("If it hits: " if sp.get("attack") != null else "Then: ") + sc_then + " (the DM does that save)", t.text2])
+	var sc_w := _sc_words(sc, sc.get("cond", []))
+	if (sc_dmg or (sc_hit and not sc.get("choose") is Dictionary)) and sc_w != "":
 		lines.append([("If it hits, also: %s" % sc_w) if sp.get("attack") != null else ("On a failed %s save, also: %s" % [str(sp.save).to_upper(), sc_w]), t.text2])
 	var sc_send: bool = sc_conds.size() > 0 or (sc_on and str(sc.get("fail", "")) != "")
 	if lit == "me" and _table() != null:
@@ -8772,7 +8787,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		lines.append(["Its words give you away: you're not hidden any more", t.text2])
 	if unseen.size():
 		lines.append(["Casting ends your %s" % " and ".join(unseen) + (": you're visible" if unseen != ["Sanctuary"] else ""), t.text2])
-	if int(sp.level) > 0 or sp.get("concentration") or later_dice != "" or unseen.size() or spoke or held != "" or not InApp.buff_of(str(sp.name), _rules()).is_empty() or unlit:  # (Mending: a cantrip of a minute; Shillelagh: the staff's line)
+	if int(sp.level) > 0 or sp.get("concentration") or later_dice != "" or when == "again" or unseen.size() or spoke or held != "" or not InApp.buff_of(str(sp.name), _rules()).is_empty() or unlit:  # (Mending: a cantrip of a minute; Shillelagh: the staff's line)
 		_changed()
 	else:
 		_changed_quiet()
@@ -8825,8 +8840,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		if not rider_parts.is_empty():
 			how["parts"] = rider_parts
 		var then := SrdSpells.then_of(ch, str(sp.name), int(U.orv(sp.computed.get("dc"), 0)))
-		if then != "":
-			how["then"] = then  # on the DM's card (Heat Metal's save to keep hold of it)
+		if then != "" or sc_then != "":
+			how["then"] = then if then != "" else sc_then  # on the DM's card (Heat Metal's save to keep hold of it)
 		if sc_dmg:
 			how.merge(_sc_how(sp, sc, sc.get("cond", [])))  # its half on a save stays as it is
 		if place.has("origin"):
@@ -8850,13 +8865,15 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				how["miss_half"] = true  # the DM's card: half of it on "It misses"
 				if spell_nat1:
 					how["nat1"] = true
-			for tk in ticked if tick_on else [{}] + leap_to:  # Chain Lightning: the same roll for each, each with a save of its own
+			for tk in ticked if tick_on else [{}] + leap_to + (sc_more if sc_dmg else []):  # Chain Lightning: the same roll for each, each with a save of its own
 				_send_attack(str(sp.name), int(hit_total) if hit_total != null else null, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how.merged({"aim": tk}))
 	if sc_hit and hit_total != null and not spell_nat1 and not sc.get("choose") is Dictionary:  # (2014 Contagion asks which first, below)
 		var sc_h := _sc_how(sp, sc, sc.get("cond", []))
 		sc_h.erase("save_ab")  # no save at the cast: the card compares the roll with its AC
 		sc_h.erase("dc")
 		_send_attack(str(sp.name), int(hit_total), spell_crit, 0, "", false, sc_h.merged({"rolls": spell_rolls}))
+	if sc_then != "" and hit_total != null and not spell_nat1 and sp.computed.damage == null:  # no damage: its save after the hit alone
+		_send_attack(str(sp.name), int(hit_total), spell_crit, 0, "", false, {"then": sc_then, "rolls": spell_rolls})
 	if pool_n > 0 and place.has("origin"):
 		_send_area(sp, place, 0, "", _sc_how(sp, sc, sc.cond).merged({"save_only": true, "pool": pool_n, "unmoved": sc.get("unmoved", []), "rolls": pool_rolls}))
 	if sc_send:
@@ -9120,6 +9137,8 @@ func _twin_attack(sp: Dictionary, to: Dictionary, lv: int, sc: Dictionary, miss_
 		how.merge(_sc_how(sp, sc, sc.get("cond", [])))
 		how.erase("save_ab")  # no save at the cast: on its hit
 		how.erase("dc")
+	if _then_words(sp, InApp.save_cond_in(sp, _rules())) != "":
+		how["then"] = _then_words(sp, InApp.save_cond_in(sp, _rules()))
 	how.merge(_emp_watch(emp, miss_half))
 	_toast(head, said, [[str(h[1]), hit_col()], [" / ", t.text2], [str(dmg), dmg_col()]] if dmg > 0 else [[str(h[1]), hit_col()]])
 	_send_attack(str(sp.name), int(h[1]), crit, dmg, typ, false, how)
@@ -9536,10 +9555,36 @@ func _spell_saves(sp: Dictionary) -> bool:
 	# Bestow Curse's extra 1d8 is the curse's: its save was the cast's (both years).
 	if nm in ["Heat Metal", "Geas", "Web", "Bestow Curse"] or (nm in ["Searing Smite", "Ensnaring Strike", "Phantasmal Force"] and _rules() == "2024"):
 		return false
+	if SrdSpells.saves_after(sp):
+		return false
 	return sp.get("attack") == null and (sp.get("save") != null or str(sp.get("description", "")).contains("saving throw"))
 
 # A spell's condition on a failed save (data/in_app.json save_cond, its year's own; conds: with the caster's
 # pick), as it goes to the DM's card and to a player caught in its area (_send_area).
+# What a failed save (or a hit) does, in words: its conditions, and what else it does (core/fill_in.gd on_fail.words).
+static func _sc_words(sc: Dictionary, conds: Array) -> String:
+	return ", ".join([" and ".join(conds).to_lower(), str(sc.get("fail", ""))].filter(func(x): return x != ""))
+
+# "The caster picks one" with its damage or on its hit (sc.choose): asked now, and sc has the answer. Closed: none.
+func _sc_pick(sp: Dictionary, sc: Dictionary) -> void:
+	if not (sc.get("choose") is Array):
+		return
+	var pk := await _ask_type(str(sp.name), sc.choose, "", {}, "which?", "Your pick: it has that condition if %s." % ("it's hit" if sp.get("attack") != null else "it fails the save"))
+	sc.erase("choose")
+	sc["cond"] = [pk] if pk != "" else []
+
+# A save after the hit or the damage (SrdSpells.saves_after): "CON save, DC 15, or poisoned", for the DM's card. "" when
+# it isn't one.
+func _then_words(sp: Dictionary, sc: Dictionary) -> String:
+	if not SrdSpells.saves_after(sp):
+		return ""
+	var what := " or ".join(sc.choose).to_lower() if sc.get("choose") is Array else ""
+	what = ", ".join([what, _sc_words(sc, sc.get("cond", []))].filter(func(x): return x != ""))
+	var n := int(sc.get("turns", 0))
+	if what != "" and (n > 0 or sc.get("resave", false) == true):
+		what += " (%s)" % ", ".join([("%d turn%s" % [n, "" if n == 1 else "s"]) if n > 0 else "", "it saves again each turn" if sc.get("resave", false) == true else ""].filter(func(x): return x != ""))
+	return "%s save, DC %d%s" % [str(sp.save).to_upper(), int(U.orv(sp.computed.get("dc"), 0)), ", or " + what if what != "" else " (see the spell)"]
+
 func _sc_how(sp: Dictionary, sc: Dictionary, conds: Array) -> Dictionary:
 	var dc := int(U.orv(sp.computed.get("dc"), 0))
 	var x := {"save_ab": str(sp.save), "dc": dc, "half": false} if sp.get("save") != null and sc.get("no_save", false) != true else {}  # (none: on its hit)
@@ -9962,6 +10007,10 @@ func roll_later(i: int, first := false) -> void:
 	var sent := to.filter(func(x): return str(x.get("kind", "")) == "token")
 	# 2014's Black Tentacles: one "already restrained by the tentacles takes 3d6 bludgeoning damage", no save.
 	var sc := InApp.save_cond_in(sp, _rules())
+	var sc_then := _then_words(sp, sc)
+	if sc_then != "" or not (sc.get("again", false) == true or sc.get("later", false) == true):
+		sc = {}  # (its condition was the cast's, or is in words)
+	await _sc_pick(sp, sc)
 	var held := []
 	if sc.get("held", false) == true and net != null and net.in_fight():
 		var Fight = load("res://core/fight.gd")
@@ -9975,6 +10024,10 @@ func roll_later(i: int, first := false) -> void:
 		tl.append(["Report it to the DM", t.accent])
 	if str(sec.get("then", "")) != "":
 		tl.append([_cap(str(sec.then)), t.text2])
+	if sc_then != "":
+		tl.append(["Then: %s (the DM does that save)" % sc_then, t.text2])
+	if _sc_words(sc, sc.get("cond", [])) != "" and saves:
+		tl.append(["On a failed %s save, also: %s" % [str(U.orv(sp.get("save"), "")).to_upper(), _sc_words(sc, sc.get("cond", []))], t.text2])
 	_toast(str(sp.name) + (" → " + ", ".join(names) if names.size() else ""), tl, [[str(rr[1]), dmg_col()]], 6.0 if tell else 4.0)
 	var who := str(U.dg(ch, "identity").get("name", ""))
 	if tell and net != null and net.role != "" and int(rr[1]) > 0:
@@ -9997,6 +10050,8 @@ func roll_later(i: int, first := false) -> void:
 			a["then"] = str(sec.then)  # on the DM's card: Searing Smite's CON save, after its burn
 		elif SrdSpells.then_of(ch, str(sp.name), int(U.orv(sp.computed.get("dc"), 0))) != "":
 			a["then"] = SrdSpells.then_of(ch, str(sp.name), int(U.orv(sp.computed.get("dc"), 0)))
+		elif sc_then != "":
+			a["then"] = sc_then
 		if int(rr[1]) > 0:
 			_hand.then(net.send_attack.bind(a))
 
@@ -10058,10 +10113,18 @@ func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
 		await _gift({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto, true, rr)
 		_drain(sp, int(r[1]), rr)
 	var dmg := int(r[1]) + int(rr.add)
-	_toast(head, h[3] + [[h[0], hit_col()], ["Damage: %s %s%s" % [r[0], typ, "  critical!" if crit else ""], dmg_col()]] + em.lines + rr.lines,
+	var sc_then := _then_words(sp, sc)
+	var also := []
+	if sc_then != "":
+		also.append(["If it hits: %s (the DM does that save)" % sc_then, t.text2])
+	elif sc.get("again", false) == true:
+		await _sc_pick(sp, sc)
+		if _sc_words(sc, sc.get("cond", [])) != "":
+			also.append(["If it hits, also: %s" % _sc_words(sc, sc.get("cond", [])), t.text2])
+	_toast(head, h[3] + [[h[0], hit_col()], ["Damage: %s %s%s" % [r[0], typ, "  critical!" if crit else ""], dmg_col()]] + em.lines + rr.lines + also,
 		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dmg), dmg_col()]])
 	_send_attack(str(sp.name), int(h[1]), crit, dmg, typ, false, _emp_watch(int(em.cost)).merged({"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [r[0], typ])] + _said_rolls(rr.lines), "parts": rr.parts, "critical": crit or auto}).merged(
-		_sc_how(sp, sc, sc.get("cond", [])) if sc.get("again", false) == true else {}))
+		{"then": sc_then} if sc_then != "" else (_sc_how(sp, sc, sc.get("cond", [])) if sc.get("again", false) == true else {})))
 
 # What the player is told (and the table's history keeps, ui/combat_log.gd) when a spell's damage
 # isn't rolled at the cast (the user, 2026-12-09: "if something is supposed to do damage and we don't
@@ -10076,10 +10139,11 @@ static func later_words(sp: Dictionary, dice: String, when: String, cost := "") 
 
 # How a spell's damage comes again (damageWhen "again"), said at the cast. cost: what it takes of your
 # turn (SrdSpells.again_cost), "" when a creature sets it off.
-static func again_words(cost: String) -> String:
+static func again_words(cost: String, conc := true) -> String:
+	var on := "concentration line" if conc else "status row"
 	if cost == "":
-		return "Again while it lasts, when a creature sets it off: Damage on the concentration line, no new slot."
-	return "Again on your later turns: Damage on the concentration line (%s), no new slot." % ("your bonus action" if cost == "bonus" else "your action")
+		return "Again while it lasts, when a creature sets it off: Damage on the %s, no new slot." % on
+	return "Again on your later turns: Damage on the %s (%s), no new slot." % [on, "your bonus action" if cost == "bonus" else "your action"]
 
 # Damage that comes back as something else (core/srd_spells.gd SECOND), said at the cast.
 static func second_words(sec: Dictionary, dice: String, conc: bool) -> String:

@@ -58,7 +58,7 @@ func _built() -> void:
 	ok("damage later, nothing of your turn", SrdSpells.damage_when({"spells": [mist]}, "Thorn Mist") == "later" and SrdSpells.again_cost({"spells": [mist]}, "Thorn Mist") == "" and "Damage comes later" in FillIn.spell_chips(mist))
 	ok("at the cast, when it doesn't say", not made("X", {"damage": {"dice": "2d4", "type": "fire"}}).has("damageWhen") and not made("X", {"damage": {"dice": "2d4", "type": "fire", "when": "cast"}}).has("damageWhen"))
 	var hop := made("Side Hop", {"teleport": {"feet": 45, "seen": false}})
-	ok("a teleport, its feet and where to", InApp.teleport_in(hop) == 45 and InApp.teleport_where(hop) == "in range, seen or not" and "Teleports you 45 ft" in FillIn.spell_chips(hop))
+	ok("a teleport, its feet and where to", InApp.teleport_in(hop) == 45 and InApp.teleport_where(hop) == "in range, seen or not" and "Teleports you 45 ft, seen or not" in FillIn.spell_chips(hop))
 	ok("…the free rules' by its name, still", InApp.teleport_in({"name": "Misty Step"}) == 30 and InApp.teleport_where({"name": "Misty Step"}) == "you can see" and InApp.save_cond_in({"name": "Hold Person"}, "2014").cond == ["Paralyzed"])
 	var balm := made("Warm Balm", {"healing": "2d6", "healing_per_slot": "1d6", "add_modifier": true})
 	var ab := {"int": {"mod": 4}}

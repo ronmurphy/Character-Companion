@@ -61,12 +61,14 @@ static func entry_of(sp: Dictionary) -> Dictionary:
 			own[k] = sp[k]
 	if dm is Dictionary and str(U.orv(dm.get("scaling"), "")) != "":
 		own["grows"] = {"scaling": dm.scaling, "steps": dm.get("steps", [])}
-	return {"own": own, "name": str(sp.get("name", "")), "dice": str(src.get("dice", "")), "type": src.get("type"), "save": sp.get("save"), "attack": sp.get("attack"),
+	return {"own": own, "t": int(U.num(U.dg(sp, "fill").get("t", 0))), "name": str(sp.get("name", "")), "dice": str(src.get("dice", "")), "type": src.get("type"), "save": sp.get("save"), "attack": sp.get("attack"),
 		"healing": str(sp.get("healing", "")) if sp.get("healing") != null else "", "note": note.xml_unescape(), "rider": rd is Dictionary,
 		"mark": "mark" in (sp.get("inApp", []) if sp.get("inApp") is Array else [])}
 
 # A spell made from what the player typed: the app's spell fields.
 static func apply_mine(sp: Dictionary, e: Dictionary) -> void:
+	for k in OWN:
+		sp.erase(k)  # (the entry says all of it: a save taken off takes its condition along)
 	var dice := str(e.get("dice", "")).strip_edges()
 	sp["damage"] = {"dice": dice, "type": e.get("type"), "scaling": null, "steps": []} if dice != "" else null
 	# "Adds its dice to my weapon hits" (Ensnaring Strike, Elemental Weapon…): a rider, not a roll of its own.
@@ -236,6 +238,56 @@ static func summons_on(ch: Dictionary) -> Array:
 		out.append({"name": str(name), "id": str(x.get("id", "")), "castAt": int(x.get("castAt", 0)), "on": str(x.get("on", ""))})
 	return out
 
+# Which die: 8 of "2d8+3" ("8+3".to_int() is 83). 0: none.
+static func die_of(dice: String) -> int:
+	var m := RegEx.create_from_string("^\\s*\\d+d(\\d+)").search(dice)
+	return int(m.get_string(1)) if m != null else 0
+
+# Dice with n more: "1d8+2" and 4, "1d8+6" (a roll reads one number after its dice).
+static func with_plus(dice: String, n: int) -> String:
+	var m := RegEx.create_from_string("^(\\d+d\\d+)\\s*([+-])\\s*(\\d+)$").search(dice.strip_edges())
+	if n == 0 or m == null:
+		return dice + (U.signed(n) if n != 0 else "")
+	var sum := int(m.get_string(3)) * (-1 if m.get_string(2) == "-" else 1) + n
+	return m.get_string(1) + (U.signed(sum) if sum != 0 else "")
+
+# Its save comes after the hit or the damage, and isn't against that damage: "on a hit it must also save or…", a
+# smite's (both years), the wizard's on_save "all" (core/fill_in.gd). The damage goes with no save; the save is in words
+# on the DM's card (ui/sheet.gd _then_words). The free rules' own spells say it by name (then_of, SECOND).
+static func saves_after(sp: Dictionary) -> bool:
+	if sp.get("save") == null or str(sp.get("srd", "")) in ["5.1", "5.2"]:
+		return false
+	if str(sp.get("onSave", "")) == "all":
+		return true
+	if str(sp.get("name", "")).to_lower().contains("smite") and sp.get("damage") != null and str(sp.get("onSave", "")) != "half":
+		return true
+	return sp.get("attack") != null and sp.get("sc") is Dictionary
+
+# What the wizard filled in that still fits, once the player has changed the form (ui/sheet.gd _spell_basics).
+static func still_own(sp: Dictionary, e: Dictionary) -> Dictionary:
+	var own: Dictionary = (entry_of(sp).own as Dictionary).duplicate(true)
+	var hurts: bool = str(e.get("dice", "")) != "" and not e.get("rider", false)
+	var heals := str(e.get("healing", ""))
+	if e.get("save") == null:
+		own.erase("onSave")
+		if e.get("attack") == null:
+			own.erase("sc")
+		elif own.get("sc") is Dictionary:
+			own.sc.erase("resave")
+			own.sc.erase("note")
+	if not hurts:
+		own.erase("damageWhen")
+		own.erase("againCost")
+	elif own.has("damageWhen") and e.get("attack") != null and str(own.get("againCost", "")) == "":
+		own["againCost"] = "action"  # an attack on a later turn takes something of it
+	if not hurts or str(e.dice) != str(U.dg(sp, "damage").get("dice", "")):
+		own.erase("grows")
+	if die_of(heals) != die_of(str(own.get("healUp", ""))):
+		own.erase("healUp")
+	if not hurts and heals == "":
+		own.erase("addMod")
+	return own
+
 # Whether a spell's damage adds the caster's spellcasting modifier to its dice ("1d8 + your
 # spellcasting ability modifier": Spiritual Weapon, 2024's Arcane Sword and Flame Blade).
 static func adds_mod(sp: Dictionary) -> bool:
@@ -365,6 +417,9 @@ const AGAIN_COST := {"Call Lightning": "action", "Heat Metal": "bonus", "Vampiri
 const LATER_ONLY := {"Heat Metal": "", "Arcane Hand": "", "Arcane Sword": "2024", "Conjure Fey": "2024"}
 
 static func later_only(ch: Dictionary, name: String) -> bool:
+	for sp in U.ag(ch, "spells"):
+		if sp is Dictionary and str(sp.get("name", "")) == name and sp.has("againCost"):  # the wizard's: "again on later turns"
+			return str(sp.get("damageWhen", "")) == "again"
 	return str(LATER_ONLY.get(called(name), "-")) in ["", Edition.of(ch)]
 
 # Their area isn't one shape to place (ten cubes, a wall's line or ring): the caster ticks who's in it as it's cast
@@ -759,7 +814,9 @@ static func fill(ch: Dictionary) -> int:
 	if spells.any(func(sp): return sp is Dictionary and str(sp.get("srd", "")) == "mine"):
 		var have := mine()
 		for sp in spells:
-			if sp is Dictionary and str(sp.get("srd", "")) == "mine" and not have.has(str(sp.get("name", "")).to_lower()):
+			# (Or the wizard filled it in again since: core/fill_in.gd, fill.t.)
+			if sp is Dictionary and str(sp.get("srd", "")) == "mine" and (not have.has(str(sp.get("name", "")).to_lower()) \
+					or int(U.num(U.dg(sp, "fill").get("t", 0))) > int(U.num(U.dg(have, str(sp.get("name", "")).to_lower()).get("t", 0)))):
 				save_mine(entry_of(sp))
 	# Spells marked as not in the free rules: what the player typed for them on this device.
 	var n0 := 0

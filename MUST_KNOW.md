@@ -895,6 +895,10 @@ art or code). They should replace the plain roll message while keeping the same 
   - a spell's fields say what it DOES too (2026-12-26, `_does`): `on_fail`, `on_save`, `damage.when`, `teleport`,
     `healing_per_slot`, `add_modifier`. They're kept on the spell (`sc`, `onSave`, `damageWhen`, `jump`…): read a spell's
     condition or teleport with `InApp.save_cond_in(sp, year)` and `teleport_in(sp)`, not by its name;
+  - a mix of those fields the app can't do is turned down with why, and the card never says more than a cast does. A new
+    field or mix gets a CAST in `tests/wizard_casts_check.gd`, not only a look at the entry (the review, 2026-12-26: 40
+    checks passed while eight mixes did something else at the table). A save after a hit (`SrdSpells.saves_after`: an
+    attack with a save, a smite, `on_save: all`) is words on the DM's card: nothing goes on by itself;
   - the source must be a page the wizard read through the app (`desk.pages`; the relay's own web
     is taken as given), and the sheet says "This information came from <site>", written by the app;
   - a text sharing 8 words in a row with that page is turned down (`COPY_RUN`);

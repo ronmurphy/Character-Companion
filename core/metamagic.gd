@@ -166,6 +166,8 @@ static func why_not(ch: Dictionary, sp: Dictionary, n: String, lv := 0) -> Strin
 		"Heightened":
 			if _save(sp) == "":
 				return "Heightened is for a spell a creature saves against."
+			if SrdSpells.saves_after(sp):
+				return "The DM does its save after the hit, so the app can't make it a Heightened one."
 		"Quickened":
 			if not load("res://core/bonus.gd").quick_ok(sp):
 				return "Only a spell cast with 1 action can be quickened."

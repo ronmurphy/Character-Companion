@@ -149,7 +149,7 @@ static func save_cond_of(name: String, year: String) -> Dictionary:
 # The same for the spell itself: its own (an item's power, core/item_spells.gd; one the wizard brought in, core/fill_in.gd
 # `sc`), else by its name.
 static func save_cond_in(sp: Dictionary, year: String) -> Dictionary:
-	return sp.sc if sp.get("sc") is Dictionary else save_cond_of(str(sp.get("name", "")), year)
+	return (sp.sc as Dictionary).duplicate(true) if sp.get("sc") is Dictionary else save_cond_of(str(sp.get("name", "")), year)
 
 # How far a spell teleports you, its own (core/fill_in.gd `jump`) else by its name; and where to.
 static func teleport_in(sp: Dictionary) -> int:

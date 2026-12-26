@@ -43,12 +43,13 @@ static func spell_expr(ch: Dictionary, sp: Dictionary, slot_lv := -1, abilities 
 		var more := RegEx.create_from_string("(?i)healing increases by (\\d+) for each (?:spell )?(?:slot )?level above").search(txt)
 		if more != null:
 			dice = str(int(dice) + (slot_lv - lv) * int(more.get_string(1)))
-	if (sp.get("addMod", false) == true or RegEx.create_from_string("(?i)(?:\\+|plus) your spellcasting ability modifier").search(txt) != null) and not dice.contains("+") and not dice.contains("-"):
+	# (The wizard's add_modifier goes on top of a number the dice have; a sheet's own dice may have it counted already.)
+	if sp.get("addMod", false) == true or (RegEx.create_from_string("(?i)(?:\\+|plus) your spellcasting ability modifier").search(txt) != null and not dice.contains("+") and not dice.contains("-")):
 		var c: Dictionary = sp.get("computed", {}) if sp.get("computed") is Dictionary else {}
 		var ab := str(c.get("ability", sp.get("ability", ""))) if c.get("ability", sp.get("ability")) != null else ""
 		var abl: Dictionary = abilities if not abilities.is_empty() else Rules.compute(ch).get("abilities", {})
 		if abl.get(ab) is Dictionary and int(abl[ab].get("mod", 0)) != 0:
-			dice += U.signed(int(abl[ab].mod))
+			dice = load("res://core/srd_spells.gd").with_plus(dice, int(abl[ab].mod))
 	return dice
 
 # What the Life domain adds to a healing spell cast at level lv (0: a cantrip, none of it); by_slot: a slot

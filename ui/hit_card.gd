@@ -837,7 +837,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		var o: Array = _defended(st.merged({"wm": other.wm}, true), n, typ, n2, typ2, parts)
 		s.options.append({"t": other.t, "k": o[0], "up": o[2], "on": true, "note": o[1]})
 	if str(r.get("then", "")) != "":  # after the damage (Searing Smite's save, which only ends it)
-		s.how = " · ".join([str(s.how), str(r.then).substr(0, 80)].filter(func(x): return x != ""))
+		s.how = " · ".join([str(s.how), str(r.then).substr(0, 160)].filter(func(x): return x != ""))
 	_oil_on(net, s, st, id, types, typ == "fire")
 	# A Net does nothing to a Huge creature (2024: it saves by itself), 2014's nor to a formless one.
 	if lands and str(r.get("attack", "")) == "Net" and not tk.is_empty():
@@ -914,6 +914,8 @@ static func _by_hp(r: Dictionary, tk: Dictionary) -> Dictionary:
 				by = {"cond": ["Blinded", "Deafened"], "cond_left": 100, "cond_note": "For 10 minutes."}
 			elif hp <= 50:
 				by = {"cond": ["Deafened"], "cond_left": 10, "cond_note": "For a minute."}
+			if (by.cond as Array).size():
+				by["fail"] = ""  # the conditions say it
 			if ["celestial", "elemental", "fey", "fiend"].any(func(k): return SaveEdge._is(st, k)):
 				by["cond_note"] = (str(by.get("cond_note", "")) + " Back to its own plane, and it can't return for 24 hours.").strip_edges()
 				if hp > 50:
@@ -1278,6 +1280,8 @@ static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: Strin
 			s["cond_till"] = str(r.till)  # of the caster's next turn (2024 Ray of Sickness)
 		if when != "":
 			s.how = str(s.how) + " · %s: %s" % [when, " and ".join(s.cond).to_lower()]
+			if str(r.get("fail", "")) != "":  # and what else it does, in words (core/fill_in.gd on_fail.words)
+				s.how = str(s.how) + ", " + str(r.fail).substr(0, 60)
 		if r.get("cond_wake", false) == true:
 			s["cond_wake"] = true  # Sleep: damage ends it (core/table_net.gd wake)
 		if str(r.get("cond_again", "")) != "":
