@@ -8,10 +8,11 @@ const TurnDueUi := preload("res://ui/turn_due.gd")
 const ItemSpells := preload("res://core/item_spells.gd")
 const SaveAsk := preload("res://ui/save_ask.gd")
 const ClassPlay := preload("res://core/class_play.gd")
+const Effects := preload("res://core/effects.gd")
 const Bonus := preload("res://core/bonus.gd")
 const Reminders := preload("res://core/reminders.gd")
 const TurnUi := preload("res://ui/turn_ui.gd")
-const EVERY_ONE := 99
+const EVERY_ONE := 104
 
 # The turn order, for a due line's button (ui/turn_due.gd).
 class Turns extends Node:
@@ -40,6 +41,8 @@ func _run() -> void:
 	for y in ["2014", "2024"]:
 		await _dread(y)
 	await _dread_dm()
+	for y in ["2014", "2024"]:
+		await _pounce(y)
 	if ran != EVERY_ONE:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or EVERY_ONE is old)" % [ran, EVERY_ONE])
 		failed += 1
@@ -484,4 +487,34 @@ func _dread_dm() -> void:
 	for x in root.get_node("HitCards/Box").get_children():
 		x.free()
 	tu.queue_free()
+	await _frames()
+
+# ---------- 2024's Instinctive Pounce ----------
+
+func _pounce(y: String) -> void:
+	await at_table(y, [], {"features": [{"name": "Rage"}, {"name": "Instinctive Pounce"}], "classes": [{"name": "Barbarian", "level": 7, "hitDie": 12}],
+		"resources": [{"id": "r0", "name": "Rage", "max": 4, "used": 0, "reset": "long"}]})
+	var net = Net.get_net(self)
+	net.lock_off = false
+	var tu = _turns_ui()
+	await _frames()
+	var left := func() -> int: return int(TurnUi.move_left(net.my_turn(), tu._turn_kit(), net.ch)[0])
+	var was: int = left.call()
+	net.my_turn()["moved"] = was
+	var e: Dictionary = tu._bonus_opts().filter(func(x): return x.name == "Rage")[0]
+	tu._bonus_do(e, "Use")
+	await _frames()
+	if y == "2014":
+		ok("2014: Rage gives no feet", left.call() == 0, left.call())
+	else:
+		ok("2024: all walked, Rage gives half the Speed more", was == 30 and left.call() == 15, [was, left.call()])
+		ok("…which still provoke opportunity attacks", net.free_walk_ft() == 0)
+		tu._bonus_undo()
+		ok("…gone with Not used after all", left.call() == 0 and not Effects.is_on(net.ch, "Rage"), left.call())
+		net.my_turn()["bonus"] = false
+		Effects.set_on(net.ch, "Rage", true)
+		tu._bonus_do(tu._bonus_opts().filter(func(x): return x.name == "Rage")[0], "Keep raging")
+		ok("…none for keeping it going", left.call() == 0, left.call())
+	tu.queue_free()
+	net.lock_off = true
 	await _frames()

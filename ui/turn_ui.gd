@@ -3504,6 +3504,14 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 				said = ("Raging." if Effects.heavy_armor(ch) != "" else "Raging: +%d melee damage, resistance to bludgeoning, piercing and slashing." % Effects.rage_bonus(ch)) + ((" " + r) if r != "" else "")
 				undo.rage = true
 				_bonus_mark("bonus", "Rage")
+				# 2024's Instinctive Pounce (Barbarian 7): "you can move up to half your Speed", opportunity attacks and all.
+				var tu: Dictionary = net.my_turn()
+				var leap: int = load("res://core/cunning.gd").half(ch) if not tu.is_empty() and Edition.is_2024(ch) and Effects.has_feature(ch, "Instinctive Pounce") else 0
+				if leap > 0:
+					undo.feet = ["free_at", "free_ft", "free_more"].map(func(k): return int(tu.get(k, 0)))
+					tu["free_more"] = int(tu.get("free_more", 0)) + leap
+					net.turn_changed.emit()
+					said += " Instinctive Pounce: %d ft more to move now." % leap
 		"innate", "form":
 			var pts := Effects.points_for(ch, str(e.name)) if int(undo.n) == 0 else {}  # (no use left: sorcery points)
 			var r := Effects.set_on(ch, str(e.name), true, str(net.fight.get("id", "")) if net.in_fight() else "", int(net.fight.get("round", 0)) if net.in_fight() else -1)

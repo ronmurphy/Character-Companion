@@ -32,7 +32,7 @@ made from the books by `tools/srd_classes.py`.
 | Primal Knowledge: a skill, and five skills by Strength while raging | | p. 29 | `core/maker.gd asks`, `core/engine.gd` | srd_duet_1224 | right |
 | Extra Attack, Fast Movement | p. 9 | p. 29 | `core/table_net.gd per_action`, `core/engine.gd` | turn_lock, maker | right |
 | Feral Instinct: advantage on initiative; 2014 acts when surprised by raging | p. 9 | p. 29 | `core/maker.gd class_mods`, `core/table_net.gd feral_instinct` | surprise | right |
-| Instinctive Pounce: half your Speed with the Rage's bonus action | | p. 29 | The words only | | **missing** |
+| Instinctive Pounce: half your Speed with the Rage's bonus action | | p. 29 | The feet added to the turn's, opportunity attacks and all (`ui/turn_ui.gd _bonus_do`) | everyday | **fixed** |
 | Brutal Critical: 1, 2, 3 more dice at 9, 13, 17 | p. 9 | (gone) | `core/play.gd crit_more` | srd_fixes | right |
 | Brutal Strike: no advantage, +1d10 and an effect; 2d10 and two effects at 17 | | p. 29–30 | Built 2026-12-24: a button on the turn's bar, the effect asked after the hit (core/class_play.gd brutal; ui/sheet.gd _brutal_verdict) | channel | **fixed** |
 | Relentless Rage: a CON save at 0 HP, DC 10 and 5 more each time | p. 9 | p. 30 | `core/play.gd zero_hp`; the app rolls it | class_play | **fixed** |
@@ -91,4 +91,3 @@ made from the books by `tools/srd_classes.py`.
 
 1. Cutting Words off an ability check, and off damage with no attack roll (a breath): each creature hurt is a line of
    its own, so the bard's phone doesn't know they were one roll.
-2. Instinctive Pounce: half your Speed with the Rage's bonus action.
