@@ -61,6 +61,14 @@ class FrameBuffer:
     def line(self, x, y, p, q, c):
         n = max(abs(p - x), abs(q - y), 1)
         for i in range(n + 1): self.pixel(x + round((p - x) * i / n), y + round((q - y) * i / n), c)
+    def poly(self, x, y, co, c, f=False):
+        p = [(x + co[i], y + co[i + 1]) for i in range(0, len(co), 2)]
+        if not f:
+            for i in range(len(p)): self.line(*p[i - 1], *p[i], c)
+            return
+        for r in range(min(q[1] for q in p), max(q[1] for q in p) + 1):
+            xs = sorted(a[0] + (r - a[1]) * (b[0] - a[0]) / (b[1] - a[1]) for a, b in zip(p, p[1:] + p[:1]) if min(a[1], b[1]) <= r < max(a[1], b[1]))
+            for a, b in zip(xs[::2], xs[1::2]): self.fill_rect(round(a), r, round(b) - round(a) + 1, 1, c)
     def blit(self, o, x, y, key=-1, pal=None):
         for r in range(o.h):
             for q in range(o.w):

@@ -6,11 +6,14 @@
 # Finding it: the DM's device asks by UDP broadcast on PORT ({"app": "charcompanion-display", "ask": true}); a
 # display answers it directly ({"app", "name"}). Then TCP on the same PORT, one JSON message a line:
 #   display → app: {"hello": "display", "name", "pics": {"now": 156, "next": 26}}: the size, in dots, of each
-#                  place for a token's picture (none: it gets no pictures); {"pong": 1}; {"again": 1}: the page once more
+#                  place for a token's picture (none: it gets no pictures); "d20": 1 when a die can be rolled on it;
+#                  {"pong": 1}; {"again": 1}: the page once more; {"rolled": 17, "id"}: the die was tapped (the display
+#                  makes the number, once for each id, and says it again when a page with that id still has n 0)
 #   app → display: {"show": "turns", "round", "now": who, "next": [who, who, who]}
 #                  {"show": "message", "title", "text"}
 #                  {"show": "moment", "what": "nat20" | "down", "who": who}
 #                  {"show": "clock", "title", "under", "who": [who…]}
+#                  {"show": "roll", "id", "n"}: a d20 to tap (n 0), then the number it came to
 #                  who: {"name", "color": "#rrggbb", "letter"}
 #                  {"time": [year, month, day, hour, minute, second]}: local, so it needs no internet
 #                  {"pic": {"at": "now" | "next0" | "who0"…, "y": first row, "w", "h": the whole picture's, "px", "last"}}
@@ -33,6 +36,7 @@ const TEXT_MAX := 120
 const READY := ["Roll initiative!", "Short rest", "Break, 10 min", "Who's hungry?"]
 const READY_MAX := 12
 const MOMENT_MS := 6000
+const ROLLED_MS := 15000  # a number rolled on it stays this long, then what it showed before
 const QUIET_MS := 12000
 const PING_MS := 4000
 const TRY_MS := 4000
@@ -51,6 +55,11 @@ var message := {}  # {text, until (ticks ms, 0 = till another tap)}
 var last_text := ""
 var eager := false  # the panel is open: it looks often (else, after a minute of not finding one, now and then)
 var minutes := 1  # how long a message stays (0 = till another tap)
+
+# A d20 the DM put on it (the user's pick C, 2026-12-26: "the DM. can start a roll on the DM. screen display, and it is
+# shown on the. pico"): {id, n (0: nobody has tapped it yet), until (n: when it goes)}.
+var roll := {}
+var last_roll := {}  # {n, at: "20:14"}, for the panel
 
 var _moments: Array = []  # {what, who, until}
 var _udp: PacketPeerUDP
@@ -115,6 +124,7 @@ func turn_off() -> void:
 	on = false
 	_close()
 	state = "off"
+	roll = {}
 	changed.emit()
 
 # The panel's "Turn it off": it stays off next time too (one that was found comes on by itself).
@@ -143,6 +153,7 @@ func show_base(what: String) -> void:
 	base = "clock" if what == "clock" else "turns"
 	DmDock.set_pref("display_base", base)
 	message = {}
+	roll = {}
 	_moments.clear()
 	_look()
 
@@ -152,7 +163,39 @@ func show_message(text: String) -> void:
 		return
 	last_text = text
 	message = {"text": text, "until": Time.get_ticks_msec() + minutes * 60000 if minutes > 0 else 0}
+	roll = {}
 	_moments.clear()
+	_look()
+
+# Whether the display there can roll one (an older program on it can't).
+func can_roll() -> bool:
+	return state == "on" and _hello.has("d20")
+
+# The die appears on it, for one tap. Pressed again while it waits: the same die.
+func ask_roll() -> void:
+	if not can_roll() or (not roll.is_empty() and int(roll.n) == 0):
+		return
+	roll = {"id": Crypto.new().generate_random_bytes(4).hex_encode(), "n": 0, "until": 0}
+	_moments.clear()
+	_look()
+
+func take_roll_back() -> void:
+	roll = {}
+	_look()
+
+# It was tapped: the number is the DM's to use, in the panel, in their History, and over the map when the panel is shut.
+func _rolled(m: Dictionary) -> void:
+	var n: int = int(m.rolled) if m.rolled is float or m.rolled is int else 0
+	if roll.is_empty() or int(roll.n) > 0 or str(m.get("id", "")) != str(roll.id) or n < 1 or n > 20:
+		return
+	roll.n = n
+	roll.until = Time.get_ticks_msec() + ROLLED_MS
+	last_roll = {"n": n, "at": Time.get_time_string_from_system().substr(0, 5)}
+	var words := "The display's d20: %d%s" % [n, ", a natural 20!" if n == 20 else (", a natural 1" if n == 1 else "")]
+	if net.role != "":
+		net._fight_log(words, true)
+	if not eager and (net.alert.is_empty() or str(net.alert.get("kind", "")) == "display"):
+		net.say("display", words, 8.0)
 	_look()
 
 func set_minutes(n: int) -> void:
@@ -177,9 +220,9 @@ func set_address(a: String) -> bool:
 	changed.emit()
 	return true
 
-# "turns", "message" or "clock": the button lit in the panel.
+# "turns", "message", "clock" or "roll": the button lit in the panel.
 func mode() -> String:
-	return "message" if not message.is_empty() else base
+	return "roll" if not roll.is_empty() else ("message" if not message.is_empty() else base)
 
 static func ready_ones() -> Array:
 	var kept: String = DmDock.pref("display_ready", "")
@@ -227,10 +270,16 @@ func colors() -> Dictionary:
 
 func frame() -> Dictionary:
 	var t := Time.get_ticks_msec()
+	if not roll.is_empty() and int(roll.n) > 0:
+		if t <= int(roll.until):
+			return {"show": "roll", "id": roll.id, "n": roll.n}
+		roll = {}
 	while _moments.size() and t > int(_moments[0].until):
 		_moments.pop_front()
 	if _moments.size():
 		return {"show": "moment", "what": _moments[0].what, "who": _moments[0].who}
+	if not roll.is_empty():
+		return {"show": "roll", "id": roll.id, "n": 0}
 	if not message.is_empty() and int(message.until) > 0 and t > int(message.until):
 		message = {}
 	if not message.is_empty():
@@ -376,7 +425,7 @@ func _got_up() -> void:
 			_fell.erase(dev)
 
 func _moment(what: String, who: Dictionary) -> void:
-	var from: int = maxi(Time.get_ticks_msec(), int(_moments[-1].until) if _moments.size() else 0)
+	var from: int = maxi(maxi(Time.get_ticks_msec(), int(roll.get("until", 0))), int(_moments[-1].until) if _moments.size() else 0)  # (after a number just rolled)
 	_moments.append({"what": what, "who": who, "until": from + MOMENT_MS})
 	if _moments.size() > 3:
 		_moments.pop_front()
@@ -639,6 +688,8 @@ func _came(m, now: int) -> void:
 	if state == "on" and m.has("again"):
 		_sent = ""  # it showed something of its own (a tap: the last message): the page once more
 		_look()
+	if state == "on" and m.has("rolled"):
+		_rolled(m)
 	if not m.has("hello") or state == "on":
 		return
 	_hello = m

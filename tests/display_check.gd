@@ -182,6 +182,59 @@ func _unit() -> void:
 	net.log_put({"id": "old", "k": "hit", "at": Time.get_unix_time_from_system() - 9000}.merged(twenty))
 	d.turn_off()
 
+	# A d20 the DM puts on it (the user's pick C, 2026-12-26).
+	d._moments.clear()
+	d.on = true
+	d.show_base("turns")
+	d.state = "on"
+	d._hello = {"hello": "display"}
+	d.ask_roll()
+	ok("a display with an older program: no die", not d.can_roll() and d.roll.is_empty() and d.frame().show == "turns")
+	d._hello = {"hello": "display", "d20": 1}
+	d.show_message("Stay")
+	d.ask_roll()
+	f = d.frame()
+	var id := str(f.get("id", ""))
+	ok("the die, over the message, for a tap", f.show == "roll" and f.n == 0 and id != "" and d.mode() == "roll", f)
+	d.ask_roll()
+	ok("pressed again while it waits: the same die", d.frame().id == id, d.frame())
+	for wrong in [{"rolled": 25, "id": id}, {"rolled": 0, "id": id}, {"rolled": "20", "id": id}, {"rolled": [7], "id": id}, {"rolled": 7, "id": "other"}, {"rolled": 7}]:
+		d._came(JSON.parse_string(JSON.stringify(wrong)), 0)
+	ok("no number a d20 hasn't got, and none for another die", d.frame().n == 0 and d.last_roll.is_empty(), d.frame())
+	var lines: int = net.combat_log.size()
+	net.alert = {}
+	d._moment("down", {"name": "Holt", "color": "#5a96f0", "letter": "H"})  # one from just before the tap
+	d._came({"rolled": 17.0, "id": id}, 0)
+	f = d.frame()
+	ok("tapped: the number, on it and in the panel", f.show == "roll" and f.n == 17 and d.last_roll.n == 17, [f, d.last_roll])
+	var said: Dictionary = net.combat_log.back()
+	ok("…in the DM's History alone, and over the DM's map", net.combat_log.size() == lines + 1 and str(said.text).contains("17") and said.dm_only == true and not load("res://ui/combat_log.gd").shown(said, false) and str(net.alert.get("text", "")).contains("17"), [said, net.alert])
+	d._came({"rolled": 3.0, "id": id}, 0)
+	ok("one roll a die: the first number stays", d.frame().n == 17 and d.last_roll.n == 17 and net.combat_log.size() == lines + 1)
+	_hit("h9", twenty)
+	ok("a moment meanwhile waits for the number to go", d.frame().show == "roll" and d._moments.size() == 2 and int(d._moments[1].until) >= int(d.roll.until) + Display.MOMENT_MS, d._moments)
+	d._moments.pop_front()
+	d.roll.until = Time.get_ticks_msec() - 1
+	ok("…then it comes", d.frame().show == "moment" and d.roll.is_empty(), d.frame())
+	d._moments.clear()
+	ok("…and what it showed before", d.frame().show == "message", d.frame())
+	net.alert = {"kind": "rest_ask", "text": "Holt rested", "n": 99, "until": 0}
+	d.ask_roll()
+	ok("the next one is another die", d.frame().id != id, d.frame())
+	d._came({"rolled": 1.0, "id": d.roll.id}, 0)
+	ok("a question to the DM stays up: the roll's words don't cover it", net.alert.kind == "rest_ask", net.alert)
+	net.alert = {}
+	d.ask_roll()
+	d.take_roll_back()
+	ok("taken back", d.mode() == "message" and d.frame().show == "message", d.frame())
+	d.ask_roll()
+	d.show_base("turns")
+	ok("The turns: the die is gone", d.frame().show == "turns" and d.roll.is_empty(), d.frame())
+	d.ask_roll()
+	d.last_roll = {}
+	d.turn_off()
+	ok("off: no die left for next time", d.roll.is_empty())
+
 	# The DM's drawer.
 	var mv: Control = load("res://ui/map_view.gd").new().setup(net.ch, Themes.get_theme("obsidian"))
 	root.add_child(mv)
@@ -215,6 +268,27 @@ func _unit() -> void:
 	ok("Show it", d.mode() == "message" and d.shown.text == "Back in 5", d.shown)
 	_tap(pg.find_child("ShowTurns", true, false))
 	ok("The turns", d.mode() == "turns" and d.shown.show == "turns", d.shown)
+	ok("no display found: no die to roll", pg.find_child("ShowRoll", true, false) == null)
+	d.set_process(false)
+	d.state = "on"
+	d._hello = {}
+	d.changed.emit()
+	ok("an older program there: what to do, not a button", pg.find_child("ShowRoll", true, false) == null and _labels(pg).any(func(l): return l.contains("display.py")), _labels(pg))
+	d._hello = {"d20": 1}
+	d.changed.emit()
+	_tap(pg.find_child("ShowRoll", true, false))
+	ok("A d20 to roll", d.mode() == "roll" and d.shown.show == "roll" and pg.find_child("RollBack", true, false) != null, d.shown)
+	net.alert = {}
+	d._came({"rolled": 12.0, "id": d.roll.id}, 0)
+	ok("its number is in the panel, which is open: nothing over the map", pg.find_child("Rolled", true, false) != null and pg.find_child("Rolled", true, false).text == "12" and net.alert.is_empty(), net.alert)
+	_tap(pg.find_child("RollAgain", true, false))
+	ok("Roll again: a die that waits", int(d.roll.n) == 0 and d.shown.n == 0, d.roll)
+	_tap(pg.find_child("RollBack", true, false))
+	ok("Take it back: the turns", d.mode() == "turns" and d.shown.show == "turns", d.shown)
+	d._hello = {}
+	d.state = "looking"
+	d.set_process(true)
+	d.changed.emit()
 	_tap(pg.find_child("ReadyNew", true, false))
 	ok("+ My words: a ready one more", Display.ready_ones().back() == "Back in 5" and Display.ready_ones().size() == Display.READY.size() + 1, Display.ready_ones())
 	_tap(pg.find_child("Ready1", true, false))
@@ -299,6 +373,33 @@ func _link(dir: String) -> void:
 	ok("a tap on it: the last message again", await _wait(func(): return last.call().get("title", "") == "The DM said", 3000), last.call())
 	FileAccess.open(board.path_join("tap"), FileAccess.WRITE).close()
 	ok("another: back, with the app's page", await _wait(func(): return last.call().get("show", "") == "turns", 3000), last.call())
+	# The die: a tap rolls it on the board, once, and the app has the same number.
+	var finger := func(): FileAccess.open(board.path_join("tap"), FileAccess.WRITE).close()
+	ok("it said a die can be rolled on it", d.can_roll(), d._hello)
+	d.ask_roll()
+	ok("the die waits on it", await _wait(func(): return last.call().get("show", "") == "roll", 3000) and int(last.call().n) == 0, last.call())
+	await _wait(func(): return false, 300)
+	DirAccess.copy_absolute(board.path_join("screen.png"), dir.path_join("die.png"))
+	net.ch["display"] = {"theme": "vellum"}
+	ok("the DM's colours change: the waiting die's too", await _wait(func(): return _near(Image.load_from_file(board.path_join("screen.png")).get_pixel(2, 2), Color(str(d.colors().bg))) and Color(str(d.colors().bg)).get_luminance() > 0.5, 4000), d.colors())
+	net.ch.erase("display")
+	var die_id := str(d.roll.id)
+	finger.call()
+	ok("a tap rolls it, and the app has the number", await _wait(func(): return not d.last_roll.is_empty(), 6000) and int(last.call().n) == int(d.last_roll.n) and int(d.last_roll.n) >= 1 and int(d.last_roll.n) <= 20, [last.call(), d.last_roll])
+	var came_to: int = int(d.last_roll.get("n", 0))
+	await _wait(func(): return false, 500)
+	DirAccess.copy_absolute(board.path_join("screen.png"), dir.path_join("rolled.png"))
+	finger.call()
+	await _wait(func(): return not FileAccess.file_exists(board.path_join("tap")), 3000)
+	await _wait(func(): return false, 1500)
+	ok("another tap doesn't roll it again", last.call().show == "roll" and int(last.call().n) == came_to and int(d.roll.n) == came_to, [last.call(), d.roll])
+	# As if the app never heard it: the same die, still waiting there.
+	d.last_roll = {}
+	d.roll = {"id": die_id, "n": 0, "until": 0}
+	d._look()
+	ok("not heard: the board says the same number again", await _wait(func(): return not d.last_roll.is_empty(), 4000) and int(d.last_roll.n) == came_to, [came_to, d.last_roll])
+	d.show_base("turns")
+	ok("The turns: the die is off it", await _wait(func(): return last.call().get("show", "") == "turns", 3000), last.call())
 	d._history()
 	_hit("n1", {"from": "Eri", "dev": "dev-eri", "rolls": [{"t": "to hit", "d": 20}]})
 	ok("a natural 20", await _wait(func(): return last.call().get("what", "") == "nat20", 3000), last.call())

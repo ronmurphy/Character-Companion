@@ -4,7 +4,8 @@
 # The Wi-Fi names and passwords: copy secrets.example.py to the Pico as secrets.py and put yours in there.
 # To have it start by itself when the Pico gets power (a power bank will do), copy main.py there too.
 from machine import Pin, SPI, RTC
-import framebuf, time, network, socket, json, binascii, math
+import framebuf, time, network, socket, json, binascii, math, os
+from array import array
 import secrets
 
 W, H = 320, 480              # portrait
@@ -192,6 +193,29 @@ def d20(x, y, r, color, on, words_in=""):
     if words_in:
         middle(words_in, y - FONTS["small"]["h"] // 2 + r // 12, "small" if r < 60 else "name", color, on, x)
 
+def shade():
+    """What the die's sides darken to: the page's colour, or on a light page its letters' (the number is white)."""
+    return look["bg"] if sum(parts(look["bg"])) < 384 else look["text"]
+
+def die(x, y, r, color, turn=0):
+    """A big twenty-sided die, its sides coloured in: the light comes from the top left."""
+    on = shade()
+    def at(far, i, of):
+        a = math.pi * 2 * i / of + turn
+        return round(far * math.sin(a)), round(-far * math.cos(a))
+    out, face = [at(r, i, 6) for i in range(6)], [at(r * 0.7, i, 3) for i in range(3)]
+    sides = [(face[0], face[1], face[2], 0.62)]
+    for i, (big, one, other) in enumerate(((0.36, 0.46, 0.56), (0.22, 0.17, 0.26), (0.44, 0.40, 0.30))):
+        sides.append((face[i], face[(i + 1) % 3], out[i * 2 + 1], big))
+        sides.append((face[i], out[i * 2], out[i * 2 + 1], one))
+        sides.append((face[i], out[i * 2], out[i * 2 - 1], other))
+    edge = ink(mix(on, color, 0.95))
+    for a, b, c, light in sides:
+        corners = array("h", a + b + c)
+        fb.poly(x, y, corners, ink(mix(on, color, light)), True)
+        fb.poly(x, y, corners, edge)
+        fb.poly(x + 1, y, corners, edge)
+
 def clock_words():
     now = time.localtime()
     return "%02d:%02d" % (now[3], now[4])
@@ -199,6 +223,7 @@ def clock_words():
 # ---------- the pages ----------
 page = {"show": "waiting"}   # what the app sent last
 last_words = ""              # the last message: a tap shows it again
+rolled = {"id": "", "n": 0}  # the last roll made here: the app may ask for it once more
 
 def spot(at):
     """Where a token's picture goes: the middle of it."""
@@ -265,6 +290,22 @@ def draw():
             middle("Natural", 312, "title", color, back)
             d20(160, 402, 56, color, back)
             middle("20", 402 - FONTS["title"]["h"] // 2, "title", color, back)
+    elif kind == "roll":
+        n = page["n"]                           # 0: nobody has tapped it yet
+        color = look["bad"] if n == 1 else gold
+        back = mix(bg, color, 0.12) if n in (1, 20) else bg
+        if back != bg:
+            fb.fill(ink(back))
+            glow(160, 232, 120, color, back, 60)
+        middle("You rolled" if n else "The DM asks for a roll", 26, "title", gold, back)
+        die(160, 232, 148, color)
+        on = mix(shade(), color, 0.62)             # the die's front side
+        if n:
+            middle(str(n), 242 - FONTS["clock"]["h"] // 2, "clock", "#ffffff", on)
+        else:
+            middle("20", 236 - FONTS["huge"]["h"] // 2, "huge", "#ffffff", on)
+        under = {0: "Tap to roll", 1: "Natural 1", 20: "Natural 20!"}.get(n, "")
+        middle(under, 404, "name", color if n else text, back)
     elif kind == "clock":
         draw_clock()
         divider(186, gold, 110)
@@ -392,7 +433,7 @@ def open_door(door):
     app, inbox, heard = new, b"", time.ticks_ms()
     app.setblocking(False)
     print("The app is here")
-    tell({"hello": "display", "name": NAME, "pics": PICS})
+    tell({"hello": "display", "name": NAME, "pics": PICS, "d20": 1})
 
 def hang_up():
     global app, back_at
@@ -426,9 +467,16 @@ def came(what):
     global page, last_words, back_at
     if "look" in what:
         look.update(what["look"])           # the DM's theme: the page comes after it
+        page["old"] = 1                     # (what's on the screen has the colours of before)
     elif "show" in what:
-        page = what
+        before, page = page, what
         back_at = 0
+        if page["show"] == "roll":
+            if page["id"] == rolled["id"] and not page["n"]:
+                page["n"] = rolled["n"]     # it was rolled, and the app didn't hear it
+                tell({"rolled": rolled["n"], "id": rolled["id"]})
+            if page == before:
+                return                      # it's on the screen already
         if page["show"] == "message":
             last_words = page["text"]
         draw()
@@ -441,12 +489,37 @@ def came(what):
     elif "ping" in what:
         tell({"pong": 1})
 
+# ---------- the die: the DM puts it here, a tap rolls it, once ----------
+def any_of(sides):
+    """A number from 1 to sides, each as likely: from the chip's own noise."""
+    while True:
+        n = os.urandom(1)[0]
+        if n < 256 - 256 % sides:           # (the few left over would make low numbers likelier)
+            return n % sides + 1
+
+def roll_it():
+    """It tumbles for a moment, stops on a number, and the app hears which."""
+    n, began, turns = any_of(20), time.ticks_ms(), 0
+    while turns < 4 or time.ticks_diff(time.ticks_ms(), began) < 900:
+        turns += 1
+        fb.fill(ink(look["bg"]))
+        die(160, 232 - 14 * (turns % 2), 132, look["accent"], turns * 0.8)
+        show()
+    rolled["id"], rolled["n"], page["n"] = page["id"], n, n
+    draw()
+    tell({"rolled": n, "id": page["id"]})
+
 # ---------- a tap: the last message again, for 10 seconds ----------
 back_at = 0                  # when to go back to the page (0: we're on it)
 
 def tapped():
     global page, back_at
-    if back_at:
+    if page["show"] == "roll":
+        if not page["n"]:
+            roll_it()
+        else:
+            tell({"rolled": page["n"], "id": page["id"]})   # once is enough: the DM's app may have missed it
+    elif back_at:
         go_back()
     elif last_words and app and page["show"] != "message":
         page = {"show": "message", "title": "The DM said", "text": last_words}

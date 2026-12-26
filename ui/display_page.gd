@@ -119,9 +119,19 @@ static func _now(mv, v: VBoxContainer, d: Node) -> void:
 			if d.message.is_empty():
 				f.grab_focus(), m == "message", "ShowMessage"))
 		said.add_child(_btn(mv, "The clock", func(): d.show_base("clock"), m == "clock", "ShowClock"))
+		if d.can_roll():
+			said.add_child(_btn(mv, "A d20 to roll", d.ask_roll, m == "roll", "ShowRoll"))
 	else:
 		said.add_child(_btn(mv, "Look for it", d.turn_on, true, "TurnOn"))
 	v.add_child(K.HB(12, [copy(t, d, 118), K.expand(said)]))
+	if here and not d.can_roll():
+		v.add_child(_small(t, "For a d20 the players can tap, copy the new display.py onto it."))
+	elif d.on and not d.roll.is_empty() and int(d.roll.n) == 0:
+		v.add_child(K.HB(8, [K.expand(K.center_v(_small(t, "The die waits on the display for a tap."))), K.center_v(_btn(mv, "Take it back", d.take_roll_back, false, "RollBack"))]))
+	elif d.on and not d.last_roll.is_empty():
+		var n := K.L(str(d.last_roll.n), t.fh, 30, t.danger if int(d.last_roll.n) == 1 else t.accent)
+		n.name = "Rolled"
+		v.add_child(K.HB(10, [n, K.expand(K.center_v(_small(t, "rolled on the display at " + str(d.last_roll.at))))] + ([K.center_v(_btn(mv, "Roll again", d.ask_roll, false, "RollAgain"))] if here else [])))
 	if d.on and d.mode() == "turns" and str(d.shown.get("show", "")) == "clock":
 		v.add_child(_small(t, "No turns yet: the clock, till a fight's first turn."))
 
@@ -274,8 +284,34 @@ static func _draw(c: Control, t: Dictionary, d: Node) -> void:
 		for i in 3:
 			for to in [tri[(i + 1) % 3], out[i * 2], out[i * 2 - 1], out[(i * 2 + 1) % 6]]:
 				c.draw_line(tri[i], to, col, 1, true)
+	# The big one, its sides coloured in, as Pi2w/display.py die().
+	var solid := func(x: float, y: float, r: float, col: Color):
+		var at := func(far: float, i: int, of: int) -> Vector2:
+			return Vector2(x + far * sin(TAU * i / of), y - far * cos(TAU * i / of)) * k
+		var dark := bg if bg.get_luminance() < 0.5 else ink
+		var sides := [[at.call(r * 0.7, 0, 3), at.call(r * 0.7, 1, 3), at.call(r * 0.7, 2, 3), 0.62]]
+		var light := [[0.36, 0.46, 0.56], [0.22, 0.17, 0.26], [0.44, 0.40, 0.30]]
+		for i in 3:
+			var f0: Vector2 = at.call(r * 0.7, i, 3)
+			sides.append([f0, at.call(r * 0.7, i + 1, 3), at.call(r, i * 2 + 1, 6), light[i][0]])
+			sides.append([f0, at.call(r, i * 2, 6), at.call(r, i * 2 + 1, 6), light[i][1]])
+			sides.append([f0, at.call(r, i * 2, 6), at.call(r, i * 2 - 1, 6), light[i][2]])
+		for q in sides:
+			c.draw_colored_polygon(PackedVector2Array([q[0], q[1], q[2]]), dark.lerp(col, q[3]))
+			c.draw_polyline(PackedVector2Array([q[0], q[1], q[2], q[0]]), dark.lerp(col, 0.95), 1, true)
 	c.draw_rect(Rect2(Vector2.ZERO, c.size), bg)
 	match kind:
+		"roll":
+			var n := int(f.n)
+			var col: Color = Color(str(look.bad)) if n == 1 else gold
+			if n in [1, 20]:
+				c.draw_rect(Rect2(Vector2.ZERO, c.size), bg.lerp(col, 0.12))
+				glow.call(Vector2(160, 232), 120.0, col, 60.0)
+			line.call("You rolled" if n > 0 else "The DM asks for a roll", 52.0, t.fh, 26.0, gold)
+			solid.call(160.0, 232.0, 148.0, col)
+			line.call(str(n) if n > 0 else "20", 280.0 if n > 0 else 257.0, t.fh, 104.0 if n > 0 else 58.0, Color.WHITE)
+			if not (n > 1 and n < 20):
+				line.call({0: "Tap to roll", 1: "Natural 1", 20: "Natural 20!"}[n], 438.0, t.fh, 34.0, col if n > 0 else ink)
 		"turns":
 			glow.call(Vector2(160, 138), 83.0, Color(str(f.now.color)), 50.0)
 			line.call(clock, 27.0, t.fb, 18.0, dim, 14.0, 292.0, HORIZONTAL_ALIGNMENT_LEFT)
