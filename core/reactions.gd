@@ -341,10 +341,11 @@ static func use(ch: Dictionary, r: Dictionary, hit: Dictionary) -> Dictionary:
 			var plus := int(U.dg(U.dg(c, "abilities"), str(r.get("plus", ""))).get("mod", 0)) if r.has("plus") else 0
 			if r.get("monk", false):
 				plus += Effects.class_level(ch, "Monk")  # Deflect Missiles / Attacks: + monk level
-			out["back"] = mini(taken, int(roll.total) + plus)
-			out["how"] = {"off": int(roll.total) + plus}
+			var less := maxi(0, int(roll.total) + plus)
+			out["back"] = taken - _taken_less(hit, less)  # off the damage as dealt, so before a resistance
+			out["how"] = {"off": less}
 			out["effect"] = "halve"  # the DM's card: Give back N
-			out.lines = ["%s %s %d = %d off (of %d)" % [roll.text, "+" if plus >= 0 else "−", absi(plus), int(roll.total) + plus, taken]]
+			out.lines = ["%s %s %d = %d off (of %d)" % [roll.text, "+" if plus >= 0 else "−", absi(plus), less, int(hit.get("dmg", taken))]]
 		_:
 			if r.has("roll"):
 				var roll := Play.roll(str(r.roll))

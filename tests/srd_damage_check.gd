@@ -190,7 +190,7 @@ func _run() -> void:
 	net._fix("re2", 3, "Half")
 	ok("…the DM giving back only part of it, still enough to drop them: still spent, 1 HP", int(orc.resources[0].used) == 1 and hp_of.call() == 1, [hp_of.call(), orc.resources])
 	# A reaction comes before the damage: with what's left they were never at 0, so it was never used (it stayed spent
-	# till 2026-12-27, with 11 HP for the 5 they should have).
+	# till 2026-12-26, with 11 HP for the 5 they should have).
 	net._fix("re2", 7, "Half")
 	ok("…and when what's left doesn't drop them: 5 HP, unused again", int(orc.resources[0].used) == 0 and hp_of.call() == 5, [hp_of.call(), orc.resources])
 	os.queue_free()

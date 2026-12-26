@@ -4108,9 +4108,9 @@ func _fix_hp(id: String, back: int, why: String, how := {}) -> void:
 		(("; %s is yours again" % re_back) if re_back != "" else "") + ("; " + max_said if max_said != "" else "")], "HP %d" % hp)
 
 # Some of a hit's damage goes (Cutting Words, Uncanny Dodge, Stone's Endurance): the hit is worked out again from its
-# roll, whatever order they came in: what's cut off the roll, what this character resists, the half, then what a feature
-# takes off. Their hit points are those from before the hit less what's left of it: 20 on 5 HP, 4 of it gone, is still 0
-# (4 HP came back, 2026-12-27). A cut of a hit of two types comes off its first one first.
+# roll, whatever order they came in: what's cut off the roll or taken off the damage, what this character resists, then
+# the half. Their hit points are those from before the hit less what's left of it: 20 on 5 HP, 4 of it gone, is still 0
+# (4 HP came back, 2026-12-26). A cut of a hit of two types comes off its first one first.
 func _fix_part(id: String, rec: Dictionary, back: int, why: String, how: Dictionary) -> void:
 	var was := int(rec.dmg)
 	if was <= 0:
@@ -4118,12 +4118,12 @@ func _fix_part(id: String, rec: Dictionary, back: int, why: String, how: Diction
 	var Play = load("res://core/play.gd")
 	var Rules = load("res://core/engine.gd")
 	var fx: Dictionary = rec.fix
-	if how.has("cut"):
-		fx.cut += clampi(int(how.cut), 0, 100)
+	if how.has("cut") or how.has("off"):  # its roll, or the damage as dealt: both before a resistance, which comes last
+		fx.cut += clampi(int(how.get("cut", how.get("off", 0))), 0, 200)
 	elif how.get("half", false) == true or how.get("guard", false) == true:
 		fx["half" if how.get("half", false) == true else "guard"] = true
 	else:
-		fx.off += maxi(back, clampi(int(how.get("off", 0)), 0, 200))
+		fx.off += back  # an older DM's app: a number off what they took
 	var each := {}
 	var cut := int(fx.cut)
 	for p in rec.raw:

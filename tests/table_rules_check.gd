@@ -11,7 +11,7 @@ const Hide := preload("res://core/hide.gd")
 const Call := preload("res://core/check_call.gd")
 const Gifts := preload("res://core/gifts.gd")
 const Edition := preload("res://core/edition.gd")
-const ALL_OF_THEM := 115
+const ALL_OF_THEM := 117
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -339,6 +339,15 @@ func _cut_hp(net) -> void:
 	ok("15 resisted to 7, 1 off the roll: 7 still", at.call().hp == 23, at.call())
 	net._fix("k6", 1, "Cutting Words", {"cut": 3})
 	ok("…4 off it: 5", at.call().hp == 25, at.call())
+	hit.call("k6s", 30, 15, {}, tough)
+	net._fix("k6s", 5, "Stone's Endurance", {"off": 10})
+	ok("Stone's Endurance, 10 off the 15 and then the resistance: 2 taken, not 0", at.call().hp == 28, at.call())
+	var stone := [0, 0]
+	for i in 30:
+		var u := Reactions.use(hero("Fighter", 5, [], "2024"), {"name": "Stone's Endurance", "kind": "feature", "effect": "reduce", "roll": "1d12"}, HIT.merged({"dmg": 15, "taken": 7}, true))
+		stone[0] += 1 if int(u.back) == 7 - maxi(0, 15 - int(u.how.off)) / 2 else 0
+		stone[1] += 1 if int(Reactions.use(hero("Fighter", 5, [], "2024"), {"name": "Stone's Endurance", "kind": "feature", "effect": "reduce", "roll": "1d12"}, HIT.merged({"dmg": 5, "taken": 5}, true)).back) <= 5 else 0
+	ok("…and the number their phone says is the same", stone == [30, 30], stone)
 	hit.call("k7", 30, 20, {"parts": [{"n": 6, "type": "fire"}]}, {"modifiers": [{"type": "immunity", "subType": "bludgeoning"}]})
 	net._fix("k7", 4, "Cutting Words", {"cut": 4})
 	ok("two types, immune to one: it comes off the other", at.call().hp == 28, at.call())
