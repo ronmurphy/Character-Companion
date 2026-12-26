@@ -157,7 +157,9 @@ static func _thin(a: Array, share: float, flags: int) -> Array:
 	var goal := maxi(FEWEST * 3, int(best.size() * share))
 	for l in im.get_surface_lod_count(0):
 		var ix := im.get_surface_lod_indices(0, l)
-		if absi(ix.size() - goal) < absi(best.size() - goal):
+		# By proportion: in plain numbers the coarser of two is always the nearer, and hair made of loose
+		# locks went from 3,400 triangles to 1,100 for a goal of 2,100, and lost its whole front.
+		if ix.size() > 0 and absf(log(float(ix.size()) / goal)) < absf(log(float(best.size()) / goal)):
 			best = ix
 	return _pack(a, best)
 

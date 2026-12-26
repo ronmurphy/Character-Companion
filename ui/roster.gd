@@ -417,7 +417,12 @@ func _gear_menu() -> void:
 		v.add_child(us)
 	# Which build this is (the user, 2026-12-07: "which build was the laptop running?").
 	var stamp = JSON.parse_string(FileAccess.get_file_as_string("res://build_stamp.json")) if FileAccess.file_exists("res://build_stamp.json") else null
-	v.add_child(K.L("Build " + (str(stamp.get("built", "?")) if stamp is Dictionary else "from the editor"), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
+	var build := K.L("Build " + (str(stamp.get("built", "?")) if stamp is Dictionary else "from the editor"), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER)
+	build.custom_minimum_size.y = 34 * K.S  # room for a finger: seven taps find the figures
+	build.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	K.on_tap(build, _build_tapped.bind(build))
+	build.mouse_default_cursor_shape = Control.CURSOR_ARROW  # (nothing gives it away)
+	v.add_child(build)
 	# A row flipped near the bottom stays in view: Settings is made again after each tap.
 	var was := 0
 	for d in overlay.get_children():
@@ -430,6 +435,48 @@ func _gear_menu() -> void:
 			await get_tree().process_frame
 		if is_instance_valid(dim[0]):
 			dim[0].get_meta("scroll").scroll_vertical = was
+
+# The hidden 3D figures (a player's idea; the user's pick A, 2026-12-26,
+# mockups/shots/app/figures-switch-options.jpg): seven quick taps on the build's date find them, and it
+# counts the last three. Seven more hide them again. They're then the third choice in a 3D map's Table view.
+const BUILD_TAPS := 7
+var _taps := 0
+var _tap_ms := 0
+
+func _build_tapped(line: Control) -> void:
+	var now := Time.get_ticks_msec()
+	_taps = _taps + 1 if now - _tap_ms < 1500 else 1
+	_tap_ms = now
+	var left := BUILD_TAPS - _taps
+	if left > 3:
+		return
+	if left > 0:
+		_pill(line, "%d more tap%s…" % [left, "" if left == 1 else "s"])
+		return
+	_taps = 0
+	var V3 := load("res://ui/map_view_3d.gd")
+	var hide: bool = V3.figures_found()
+	V3.pref_set("map_figures", "" if hide else "on")
+	_pill(line, "The 3D figures are hidden again." if hide else "You found the 3D figures! They're in Table view, on a 3D map.", 5.0)
+
+# A few words over the sheet, just above `line`; they go by themselves.
+func _pill(line: Control, text: String, secs := 1.5) -> void:
+	var old := overlay.find_child("Pill", false, false)
+	if old != null:
+		old.name = "PillGone"
+		old.queue_free()
+	var words := K.L(text, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})
+	words.custom_minimum_size.x = minf(size.x - 80 * K.S, t.fb.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, words.label_settings.font_size).x + 2)
+	var p := K.P({"fill": Color(t.bg.fill2, 0.97), "radius": 18, "border": t.accent, "bw": 1.5}, words, [18, 9, 18, 9])
+	p.name = "Pill"
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(p)
+	p.reset_size()
+	var at := line.get_global_rect()
+	p.global_position = Vector2(at.get_center().x - p.size.x / 2.0, at.position.y - p.size.y - 8 * K.S)
+	get_tree().create_timer(secs).timeout.connect(func():
+		if is_instance_valid(p):
+			p.queue_free())
 
 func _update_changed() -> void:
 	if is_inside_tree():

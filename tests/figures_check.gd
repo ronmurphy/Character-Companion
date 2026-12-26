@@ -171,7 +171,8 @@ func _run() -> void:
 	var other := out.path_join("other")
 	DirAccess.make_dir_recursive_absolute(other)
 	_save(other.path_join("wolf.glb"), "Wolf")
-	_save(other.path_join("1000012"), "Lich", 3)  # as Android's picker can name one
+	_save(other.path_join("lich.glb"), "Lich", 3)
+	DirAccess.rename_absolute(other.path_join("lich.glb"), other.path_join("1000012"))  # as Android's picker can name one
 	FileAccess.open(other.path_join("notes.glb"), FileAccess.WRITE).store_string("not a model at all, only words in a file")
 	var told := Figures.take_in(PackedStringArray([other.path_join("wolf.glb"), other.path_join("1000012"), other.path_join("notes.glb")]))
 	ok("two taken in, the third named as no model", told.begins_with("Added: wolf.glb, lich-boss.glb.") and "notes.glb isn't a 3D model" in told, told)
@@ -180,6 +181,7 @@ func _run() -> void:
 	var was := FileAccess.get_md5(in_it)
 	ok("one picked in the folder itself stays whole", Figures.take_in(PackedStringArray([in_it])) == "Added: wolf.glb." and FileAccess.get_md5(in_it) == was)
 
+	await _seven_taps(out, V3)
 	await _table_view(out, V3)
 
 	print("figures: %d failed" % fails)
@@ -191,6 +193,57 @@ func _press(c: Control) -> void:
 		ev.button_index = MOUSE_BUTTON_LEFT
 		ev.pressed = down
 		c.gui_input.emit(ev)
+
+# Seven quick taps on the build's date in Settings; it counts the last three. Seven more hide them again.
+func _seven_taps(out: String, V3) -> void:
+	V3.pref_set("map_figures", "")
+	var vp := SubViewport.new()
+	vp.size = Vector2i(412, 800)
+	root.add_child(vp)
+	var r = load("res://ui/roster.gd").new().setup(load("res://core/storage.gd").new(out.path_join("none")))
+	vp.add_child(r)
+	r.size = Vector2(vp.size)
+	for i in 4:
+		await process_frame
+	r._gear_menu()
+	for i in 6:
+		await process_frame
+	for d in r.overlay.get_children():
+		if d.has_meta("scroll"):
+			d.get_meta("scroll").scroll_vertical = 100000  # the date is the last line
+	for i in 2:
+		await process_frame
+	var line: Control
+	for l in r.overlay.find_children("*", "Label", true, false):
+		if str(l.text).begins_with("Build "):
+			line = l
+	var says := func() -> String:
+		var p: Node = r.overlay.find_child("Pill", false, false)
+		return "" if p == null else str(p.find_children("*", "Label", true, false)[0].text)
+	var told := []
+	for i in 6:
+		_press(line)
+		told.append(says.call())
+	ok("the first three say nothing, then it counts", told == ["", "", "", "3 more taps…", "2 more taps…", "1 more tap…"], told)
+	ok("six taps: not found", not V3.figures_found())
+	_press(line)
+	ok("seven: found", V3.figures_found() and "You found the 3D figures!" in says.call(), says.call())
+	for i in 3:
+		await process_frame
+	var pill: Rect2 = r.overlay.find_child("Pill", false, false).get_global_rect()
+	ok("the words are on the screen", pill.position.x >= 0 and pill.end.x <= vp.size.x and pill.position.y >= 0 and pill.end.y <= vp.size.y, pill)
+	for i in 6:
+		_press(line)
+	r._tap_ms -= 2000  # a pause
+	_press(line)
+	ok("a pause starts the count again", V3.figures_found() and r._taps == 1, r._taps)
+	for i in 6:
+		_press(line)
+	ok("seven more: hidden again", not V3.figures_found() and "hidden again" in says.call(), says.call())
+	r.queue_free()
+	vp.queue_free()
+	for i in 2:
+		await process_frame
 
 # Table view on the map: as ever until the figures are found, then the third choice and its looks.
 func _table_view(out: String, V3) -> void:

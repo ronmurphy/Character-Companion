@@ -16,7 +16,7 @@ const Lighten := preload("res://core/lighten.gd")
 
 const WANT := 12000   # triangles ("the 12k is good for the maps", the user, 2026-12-26)
 const PX := 512       # the widest picture on one
-const MADE := 3       # raise it when a kept copy has to be made again
+const MADE := 4       # raise it when a kept copy has to be made again
 const LOOKS := {1: "Joking", 2: "Every day", 3: "Boss fight"}
 const LOOK_WORDS := {1: "joking", 3: "boss"}  # at the end of the file's name
 const BIGGEST := 80 * 1024 * 1024  # bytes: a larger file isn't opened (a phone could run out of memory)
@@ -268,7 +268,7 @@ static func is_face(n: String) -> bool:
 	return n.get_slice("_", 0) in ["eyes", "brow", "mouth"] and n.get_slice_count("_") == 2
 
 static func face_parts(faces: Dictionary, p: String) -> Array:
-	var f = faces.get(p)
+	var f = faces.get(p) if p != "" or faces.is_empty() else faces.values()[0]  # no pose at all: its first face
 	if not (f is Array and f.size() == 3):
 		return []
 	return ["eyes_" + str(f[0]), "brow_" + str(f[1]), "mouth_" + str(f[2])]
@@ -279,10 +279,9 @@ static func pose(root: Node3D, moment: String) -> void:
 	var p := best_pose(poses, moment)
 	if p == "":
 		p = best_pose(poses, "stand")
-	if p == "":
-		return
-	for sk in root.find_children("*", "Skeleton3D", true, false):
-		sk.reset_bone_poses()
+	if p != "":
+		for sk in root.find_children("*", "Skeleton3D", true, false):
+			sk.reset_bone_poses()
 	for ap: AnimationPlayer in root.find_children("*", "AnimationPlayer", true, false):
 		if ap.has_animation(p):
 			_set_pose(ap, ap.get_animation(p))
