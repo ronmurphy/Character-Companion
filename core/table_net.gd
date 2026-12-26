@@ -10332,6 +10332,7 @@ func watch(c: Dictionary, save: Callable, by: Object) -> void:
 	if role == "":
 		ch = c
 		save_cb = save
+		_aura_put({})  # (the app closed at the table, in one)
 		_open_finder()
 
 func unwatch(by: Object) -> void:
@@ -11224,6 +11225,7 @@ func _leave_quietly() -> void:
 	if _tcp != null:
 		_tcp.disconnect_from_host()
 	_tcp = null
+	_aura_put({})  # no paladin near you away from the table (as stop has it: the host ending it left the bonus on every save)
 	role = ""
 	map_in = false
 	greet = false

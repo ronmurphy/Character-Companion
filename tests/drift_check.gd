@@ -7,7 +7,7 @@ const U := preload("res://core/util.gd")
 const Opp := preload("res://core/opp.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const GearUse := preload("res://core/gear_use.gd")
-const ALL_OF_THEM := 63
+const ALL_OF_THEM := 66
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -19,6 +19,7 @@ func _run() -> void:
 	await _turned(net)
 	_back_again(net)
 	await _still_a_hit(net)
+	_aura_gone(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -358,3 +359,30 @@ func _still_a_hit(net) -> void:
 	net.fight = {}
 	net.lock_off = false
 	net.combat_log = []
+
+# ---------- a paladin's aura ends with the table, whoever ended it ----------
+
+func _aura_gone(net) -> void:
+	for how in ["the host ended it", "left by choice"]:
+		var me := hero("Rogue", 5)
+		var sv := int(Rules.compute(me).saves.wis.total)
+		table_of(net, me)
+		net.fight = {}
+		net._aura_put({"n": 3, "by": "Gareth"})
+		var there := int(Rules.compute(me).saves.wis.total)
+		if how == "left by choice":
+			net.stop()
+		else:
+			net._guest_message({"t": "bye"})
+		ok("%s: Gareth's aura is off every save" % how, there == sv + 3 and int(Rules.compute(me).saves.wis.total) == sv and not me.state.has("aura") and net.role == "", [sv, there, me.state])
+	# The app closed at the table: off as the sheet's opened at home.
+	var me := hero("Rogue", 5, [], "2024", {"state": {"aura": {"n": 3, "by": "Gareth"}}})
+	if OS.get_environment("CC_TABLE_PORTS") != "":  # (only on tests/all.sh's own network: it looks for tables)
+		OS.set_environment("CC_NO_WATCH", "")
+		net.watch(me, func(): pass, net)
+		net.unwatch(net)
+		OS.set_environment("CC_NO_WATCH", "1")
+	else:
+		me.state.erase("aura")
+	ok("opened again away from the table: off too", not me.state.has("aura"), me.state)
+	net.alert = {}
