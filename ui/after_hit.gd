@@ -289,7 +289,7 @@ static func _turn(net, s: Dictionary, x: Dictionary, what: String, tk: Dictionar
 		var on: bool = step[1]
 		if p == "":
 			continue
-		var uid: String = str(s.log_id) + {"Stun": "s", "Daze": "d", "Topple": "f", "Addle": "a", "NoReact": "n", "Knock": "k", "Poison": "o", "Dazed": "z", "Trip": "t", "Obscure": "b", "Wither": "w"}.get(p, "")
+		var uid: String = str(s.log_id) + str(AfterHit.MARK.get(p, ""))
 		if p == "Push":
 			_push(net, s, x, on, tk)
 			continue

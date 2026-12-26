@@ -3147,6 +3147,9 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	if free == "":
 		if _blocked("reaction" if opp else ("bonus" if bonus != "" else ("action" if whole else "attack")), 0 if opp or bonus != "" else _beams(a), {} if opp or bonus != "" else a):
 			return
+		if bonus != "" and _table() != null and _table().one_attack() and int(tu0.get("attacks", 0)) > 0:  # 2014's Slow: the off hand's is a second one
+			_toast(str(a.name), _table().act_block("attack"), "")
+			return
 		if not opp and bonus == "" and _loading_block(a):
 			return
 	elif free == "Nick" and _blocked("turn"):
@@ -3906,7 +3909,7 @@ func _prey_ask(w: Dictionary) -> void:
 	if got in ["", "no"]:
 		return
 	_preyed = str(w.turn)
-	var r: Array = await _roll_text_real(str(w.dice), nm, true)
+	var r: Array = await _weaker(await _roll_text_real(str(w.dice), nm, true))
 	_toast(nm + " → " + words[got], [["Damage: %s force" % r[0], dmg_col()], ["Sent to the DM", t.text2]], [[str(r[1]), dmg_col()]])
 	_hand.then(net.send_attack.bind({"who": str(U.dg(ch, "identity").get("name", "")), "attack": nm, "to": words[got], "to_id": got, "dmg": int(r[1]), "type": "force", "crit": false, "save": false, "magic": true, "nofx": true,
 		"rolls": [CombatLog.roll("damage", "%s force" % r[0])]}))
@@ -5827,7 +5830,7 @@ func throw_back(b: Dictionary, to: Dictionary) -> void:
 			_changed_quiet()
 		return
 	var dice := "2d%d%s" % [int(b.die), U.signed(int(b.dex)) if int(b.dex) != 0 else ""]
-	var r: Array = await _roll_text_real(dice, "Deflect Attacks, thrown back")
+	var r: Array = await _weaker(await _roll_text_real(dice, "Deflect Attacks, thrown back"))
 	if r.is_empty():
 		return
 	var n := maxi(0, int(r[1]))
@@ -6102,7 +6105,8 @@ func _weaker(r: Array) -> Array:
 	return r
 
 func _feeble(a: Dictionary, dm: Array, rr: Dictionary) -> void:
-	if str(a.get("ab", "")) != "str" or str(a.get("kind", "")) != "weapon" or not Play.has_condition(ch, Lasting.FEEBLE):
+	# (An Unarmed Strike is one of 2014's melee weapon attacks.)
+	if str(a.get("ab", "")) != "str" or not str(a.get("kind", "")) in ["weapon", "unarmed"] or not Play.has_condition(ch, Lasting.FEEBLE):
 		return
 	var add := int(rr.add)
 	var parts: Array = rr.parts if rr.get("parts") is Array else []
@@ -9639,7 +9643,7 @@ func _prismatic(sp: Dictionary, place: Dictionary, into := []) -> Dictionary:
 				if x[1] == "":
 					rolled[key] = _roll_text(dice)
 				else:
-					rolled[key] = await _roll_text_real(dice, "%s, %s: %s damage" % [sp.name, str(ray[0]).to_lower(), hue])
+					rolled[key] = await _weaker(await _roll_text_real(dice, "%s, %s: %s damage" % [sp.name, str(ray[0]).to_lower(), hue]))
 					out.lines.append(["%s: %s %s" % [ray[0], rolled[key][0], hue], dmg_col()])
 			var hurt := int(rolled[key][1])
 			if h.type == "":
@@ -9975,7 +9979,7 @@ func _hand_form(form: String, sp: Dictionary, lv: int, r: Dictionary) -> void:
 	var head := "%s: %s%s" % [n, form.to_lower(), (" → " + str(aim.name)) if aim.name != "" else ""]
 	var told: bool = not r.has("skip")
 	if form == "Crush":
-		var d: Array = await _roll_text_real("%dd6%s" % [(4 if y24 else 2) + 2 * (lv - 5), U.signed(mod) if mod != 0 else ""], "%s: crush" % n, true)
+		var d: Array = await _weaker(await _roll_text_real("%dd6%s" % [(4 if y24 else 2) + 2 * (lv - 5), U.signed(mod) if mod != 0 else ""], "%s: crush" % n, true))
 		_toast(head, [["Damage: %s bludgeoning, to one it's grappling" % d[0], dmg_col()]] + ([] if told else [["Report it to the DM", t.accent]]), [[str(d[1]), dmg_col()]])
 		if told:
 			_send_attack(n, null, false, int(d[1]), "bludgeoning", false, {"aim": aim, "rolls": [CombatLog.roll("damage", "%s bludgeoning" % d[0])]})

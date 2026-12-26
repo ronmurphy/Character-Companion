@@ -41,7 +41,7 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 | Hellish Rebuke | p. 154 | p. 140 | `core/reactions.gd`: 2d10 fire, DEX for half, +1d10 | hit, srd_kinds | right |
 | Heroism | p. 154: its temporary hit points go when it ends; one more a slot level | p. 140: they stay; one more a slot level | in_app buff, `core/item_play.gd`: one more a slot level in both years; 2014's temporary hit points go when it ends, 2024's stay | item_play, spells_low | **fixed** |
 | Hex | — | p. 140 | 1d6 necrotic on every attack that hits it; the ability with disadvantage is asked at the cast and said in History | rider, srd_spells, spells_low | **fixed** |
-| Hideous Laughter | p. 154: not on Intelligence 4 or less | p. 140: no such limit; one more a slot level | WIS, Prone and Incapacitated; the Intelligence limit is in 2014's note only | srd_spells, srd_review2, spells_low | **fixed** |
+| Hideous Laughter | p. 154: not on Intelligence 4 or less | p. 140: no such limit; one more a slot level | WIS, Prone and Incapacitated; the Intelligence limit is in 2014's note only. The save again: as each of its turns ends a line and a button for the DM, with an Undo (`core/turn_due.gd _again`); the one after damage is by hand. A success ends 2024's Prone too, 2014's stays | srd_spells, srd_review2, spells_low, resave | **fixed** |
 | Hunter's Mark | p. 155: weapon attacks | p. 141: any attack roll, force | 1d6 on the marked one, moved when it's down | rider, srd_fixes | right |
 | Ice Knife | — | p. 141 | 1d10 piercing, then the burst: DEX, 2d6 cold, +1d6, hit or miss | srd_second | right |
 | Identify | p. 155 | p. 142 | Its pearl, as a ritual; the words | materials | at the table |

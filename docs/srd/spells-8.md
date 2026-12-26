@@ -22,8 +22,8 @@ The class lists (2014 pages 105–113, 2024 in each class) match `data/srd_spell
 | Incendiary Cloud | p. 157: 20 ft, DEX, 10d8 fire, half | p. 142: once a turn; Druid too | Placed, rolled, and again later |  | right, no check |
 | Maze | p. 163: INT check, DC 20 | p. 148: Investigation, DC 20 | The words; nothing on the DM's card |  | **missing** |
 | Mind Blank | p. 164: immune to psychic and Charmed, 24 h | p. 149: the same | Immune to psychic damage and Charmed, on the target's sheet | spells_high | **fixed** |
-| Power Word Stun | p. 170: 150 hit points | p. 154: over 150, Speed 0 | The DM's card compares with 150 (`ui/hit_card.gd _by_hp`) | spells_high | **fixed** |
-| Sunburst | p. 184: 60 ft, CON, 12d6 radiant, half; Blinded; undead and oozes at disadvantage | p. 167: no such disadvantage; Cleric too | `in_app.json`, `save_edge.gd` | srd_area, srd_kinds | right |
+| Power Word Stun | p. 170: 150 hit points | p. 154: over 150, Speed 0 | The DM's card compares with 150 (`ui/hit_card.gd _by_hp`). The save: as each of its turns ends a line and a button for the DM, with an Undo (`core/turn_due.gd _again`) | spells_high, resave | **fixed** |
+| Sunburst | p. 184: 60 ft, CON, 12d6 radiant, half; Blinded; undead and oozes at disadvantage | p. 167: no such disadvantage; Cleric too | `in_app.json`, `save_edge.gd`. The save against Blinded again: as each of its turns ends a line and a button for the DM, with an Undo (`core/turn_due.gd _again`) | srd_area, srd_kinds, resave | right |
 | Tsunami | — | p. 171: STR, 6d10, half; then 5d10, 1d10 less a turn | Everyone ticked at the cast; the wall isn't placed; the stray heading gone from its text | spells_high, srd_second | damage **fixed**; the wall not drawn: **partly** |
 
 ## Level 9
@@ -44,7 +44,7 @@ The class lists (2014 pages 105–113, 2024 in each class) match `data/srd_spell
 | Time Stop | p. 187: 1d4 + 1 turns | p. 169: the same | The words; no roll for the turns |  | **missing** |
 | True Polymorph | p. 188: WIS; not a shapechanger | p. 170: WIS | The words; `save_edge.gd` knows its kind, but the cast sends no save |  | **missing** |
 | True Resurrection | p. 189 | p. 170 | `play.gd REVIVE` | revive | right |
-| Weird | p. 192: WIS, Frightened; 4d10 at its turn's start | p. 174: 10d10, half; then 5d10 at its turn's end; Warlock too | `in_app.json`, `srd_spells.gd SECOND`; 2014 saves at its turn's end: the text said its start | srd_area, srd_second | right; 2014's text **fixed** |
+| Weird | p. 192: WIS, Frightened; 4d10 at its turn's start | p. 174: 10d10, half; then 5d10 at its turn's end; Warlock too | `in_app.json`, `srd_spells.gd SECOND`; 2014 saves at its turn's end: the text said its start. The save again: as each of its turns ends a line and a button for the DM, with an Undo (`core/turn_due.gd _again`) | srd_area, srd_second, resave | right; 2014's text **fixed** |
 | Wish | p. 193 | p. 175 | The words; its 1d10 a level kept for later | srd_duet_1223 | at the table |
 
 ## Higher levels, every spell (a sweep)

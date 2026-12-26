@@ -8,7 +8,7 @@ const Cunning := preload("res://core/cunning.gd")
 const AfterHit := preload("res://core/after_hit.gd")
 const Reminders := preload("res://core/reminders.gd")
 const RP := preload("res://ui/roll_pad.gd")
-const ALL := 70
+const ALL := 72
 const KIT := {"id": "pk", "name": "Poisoner's Kit", "quantity": 1}
 
 func _run() -> void:
@@ -104,7 +104,9 @@ func _dm_card() -> void:
 	ok("…the card says it saves again", _label_with("It saves again as each of its turns ends") != null and _label("Poisoned") != null)
 	var said: Array = Reminders.of(net, e.call())
 	ok("…and its turn does", said.size() == 1 and said[0].short == "Poisoned: attacks at disadvantage. CON save, DC 30 as the turn ends" and str(said[0].long).contains("ends it"), said)
+	ok("…History knows which took hold", net.log_entry("sn%d" % _n).get("after_on") == ["Poison"], net.log_entry("sn%d" % _n))
 	tap(_name("After_Poison"))
+	ok("…and that it didn't after all", net.log_entry("sn%d" % _n).get("after_on") == [], net.log_entry("sn%d" % _n))
 	ok("the DM's tap: it saved", conds(net, "og").is_empty() and s.after["do"][0].res == "Not poisoned")
 	s = hit.call(["Poison"], 1)
 	ok("a save made: nothing", conds(net, "og").is_empty() and str(net.log_entry("sn%d" % _n).after) == "it isn't poisoned")

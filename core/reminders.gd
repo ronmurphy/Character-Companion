@@ -171,6 +171,15 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 	var left := func(n: String) -> String:
 		var k := int(cond.call(n).get("left", -1))
 		return "" if k <= 0 else " (%d round%s left)" % [k, "" if k == 1 else "s"]
+	# The save it makes again as its turn ends, and what comes of it: 2024's Sleep and a medusa's gaze get worse.
+	var again := func(n: String) -> String:
+		var c: Dictionary = cond.call(n)
+		if str(c.get("again", "")) == "":
+			return ""
+		var worse: Array = c.then.get("conds", []) if c.get("then") is Dictionary else (["Unconscious"] if n == "Incapacitated" and c.get("wake", false) == true else [])
+		return (" %s as the turn ends: failed, %s %s." % [c.again, "you're" if me else ("it's" if monster else "they're"), " and ".join(worse)]) if worse.size() else (" A %s, as the turn ends, ends it." % c.again)
+	var soon := func(n: String) -> String:  # the ring's few words
+		return left.call(n) if str(cond.call(n).get("again", "")) == "" else ". %s as the turn ends" % cond.call(n).again
 	var out := []
 	var put := func(key: String, short: String, long: String, tone := "warn"):
 		out.append({"key": key, "short": short, "long": long, "tone": tone})
@@ -199,7 +208,7 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 		var c: Dictionary = cond.call(n)
 		if stop == "" and not c.is_empty():
 			stop = n
-			put.call(n, "%s: no actions%s" % [n, left.call(n) if str(c.get("again", "")) == "" else ". %s as it ends" % c.again], "%s: no actions, bonus actions or reactions%s.%s" % [n, left.call(n), " Damage ends it." if c.get("wake", false) == true else ""] + ((" %s as the turn ends: failed, it's Unconscious." % c.again) if str(c.get("again", "")) != "" else ""), "danger")
+			put.call(n, "%s: no actions%s" % [n, left.call(n) if str(c.get("again", "")) == "" else ". %s as it ends" % c.again], "%s: no actions, bonus actions or reactions%s.%s" % [n, left.call(n), " Damage ends it." if c.get("wake", false) == true else ""] + again.call(n), "danger")
 	if stop == "" and Fight.mast_by(e, "Dazed").size():
 		put.call("Dazed", "Dazed: move, or an action, or a bonus action", "Dazed: on this turn %s can only move, or take an action, or take a bonus action. One of the three." % it)
 	var held := false
@@ -212,7 +221,7 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 		held = true
 		var b := by(net, e, "Restrained", hide)
 		var w := "Restrained" + ((" by %s" % (b.spell if str(b.get("spell", "")) != "" else b.name)) if not b.is_empty() else "")
-		put.call("Restrained", "%s: can't move%s" % [w, left.call("Restrained")], "%s: %s can't move, and %s attacks have disadvantage%s." % [w, it, its, left.call("Restrained")])
+		put.call("Restrained", "%s: can't move%s" % [w, soon.call("Restrained")], "%s: %s can't move, and %s attacks have disadvantage%s.%s" % [w, it, its, left.call("Restrained"), again.call("Restrained")])
 	for n in Lasting.of(e.get("conds", [])):  # the Slow spell, a gold dragon's Weakening Breath
 		if stop == "" or Lasting.slow([n]) == "":
 			var back := str(cond.call(n).get("again", ""))
@@ -223,8 +232,7 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 		var who := str(b.get("name", ""))
 		var only: bool = cond.call("Frightened").get("only", false) == true  # a paladin's Abjure Foes (core/oath.gd)
 		var one := " On its turn it does one of these: move, take an action, or take a bonus action. Damage ends it." if only else ""
-		if str(cond.call("Frightened").get("again", "")) != "":  # a Berserker's Intimidating Presence
-			one += " A %s, as the turn ends, ends it." % cond.call("Frightened").again
+		one += again.call("Frightened")  # a Berserker's Intimidating Presence
 		if who != "":
 			put.call("Frightened", ("Frightened of %s: move, or an action, or a bonus action%s" if only else "Frightened of %s: can't go closer%s") % [who, left.call("Frightened")], "Frightened of %s: %s can't move closer, and %s attacks and checks have disadvantage while %s in sight%s." % [who, it, its, "it's" if who == "something" else who + " is", left.call("Frightened")] + one)
 		else:
@@ -233,13 +241,14 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 		var b := by(net, e, "Charmed", hide)
 		var who := str(b.get("name", ""))
 		if who != "":
-			put.call("Charmed", "Charmed: can't attack %s%s" % [who, left.call("Charmed")], "Charmed by %s: %s can't attack %s, or aim anything harmful there%s." % [who, it, "it" if who == "something" else who, left.call("Charmed")], "charm")
+			put.call("Charmed", "Charmed: can't attack %s%s" % [who, left.call("Charmed")], "Charmed by %s: %s can't attack %s, or aim anything harmful there%s.%s" % [who, it, "it" if who == "something" else who, left.call("Charmed"), again.call("Charmed")], "charm")
 		else:
-			put.call("Charmed", "Charmed: can't attack the charmer%s" % left.call("Charmed"), "Charmed: %s can't attack whoever charmed %s, or aim anything harmful there%s." % [it, "you" if me else ("it" if monster else "them"), left.call("Charmed")], "charm")
+			put.call("Charmed", "Charmed: can't attack the charmer%s" % left.call("Charmed"), "Charmed: %s can't attack whoever charmed %s, or aim anything harmful there%s.%s" % [it, "you" if me else ("it" if monster else "them"), left.call("Charmed"), again.call("Charmed")], "charm")
 	for n in ["Blinded", "Poisoned"]:
 		if not cond.call(n).is_empty():
-			var back := str(cond.call(n).get("again", ""))  # a rogue's Poison (core/cunning.gd): the save again
-			put.call(n, "%s: attacks at disadvantage%s" % [n, left.call(n) if back == "" else ". %s as the turn ends" % back], ("Blinded: %s can't see, and %s attacks have disadvantage%s." % [it, its, left.call(n)]) if n == "Blinded" else ("Poisoned: disadvantage on %s attacks and ability checks%s." % [its, left.call(n)]) + ((" A %s, as the turn ends, ends it." % back) if back != "" else ""))
+			put.call(n, "%s: attacks at disadvantage%s" % [n, soon.call(n)], (("Blinded: %s can't see, and %s attacks have disadvantage%s." % [it, its, left.call(n)]) if n == "Blinded" else ("Poisoned: disadvantage on %s attacks and ability checks%s." % [its, left.call(n)])) + again.call(n))  # (a rogue's Poison: core/cunning.gd)
+	if not cond.call("Deafened").is_empty() and str(cond.call("Deafened").get("again", "")) != "":
+		put.call("Deafened", "Deafened%s" % soon.call("Deafened"), "Deafened: %s can't hear%s.%s" % [it, left.call("Deafened"), again.call("Deafened")])
 	if not cond.call("Prone").is_empty() and not held:
 		put.call("Prone", "Prone: standing up takes half %s speed" % its, "Prone: standing up takes half %s speed, crawling costs double. Attacks from the ground have disadvantage." % its)
 	if not cond.call("Turned").is_empty():

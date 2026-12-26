@@ -1106,6 +1106,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 				var note := ("Range (%s/%s)" % [rg.get_string(1), rg.get_string(2)]) if rg != null else ("Reach" if "reach 10" in desc or "reach 15" in desc else "")
 				attacks.append({"name": str(a.name), "kind": "weapon", "stuff": "plain", "toHit": int(U.num(a.hit)), "parts": [{"label": bname, "value": int(U.num(a.hit))}],
 					"proficient": true, "damage": "%s %s" % [str(a.dmg[0].get("dice", "")), str(a.dmg[0].get("type", "")).capitalize()], "notes": note, "beast": bname})
+				if Lasting.by_str(bm, a):
+					attacks[-1]["ab"] = "str"  # its Strength's (Weakened, Enfeebled)
 				# "… plus 7 (2d6) poison damage" (a Giant Spider's Bite): rolled with the hit, as a Flame Tongue's fire (ui/sheet.gd _rider_roll).
 				if a.dmg.size() > 1:
 					attacks[-1]["riders"] = a.dmg.slice(1).map(func(d): return {"name": str(a.name), "dice": str(d.get("dice", "")), "type": str(d.get("type", ""))})

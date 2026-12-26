@@ -50,7 +50,9 @@ static func _line(tu, r: Dictionary) -> Control:
 	v.set_meta("k", str(r.k))
 	var fl := _flow()
 	if done:
-		if dm and (r.kind != "nap" or r.did.has("nap")):  # (an older host's app doesn't keep what to put back)
+		if dm and r.kind == "nap" and _nap_lr(net, r) > 0:
+			fl.add_child(_btn(tu, "Legendary Resistance (%d left)" % _nap_lr(net, r), "DueLR", nap_lr.bind(tu, r)))
+		if dm and (r.kind != "nap" or (r.did.has("nap") and (not r.has("l") or r.did.nap.has("l")))):  # (an older host's app doesn't keep what to put back)
 			fl.add_child(_btn(tu, "Undo", "DueUndo", undo.bind(tu, r)))
 	else:
 		match str(r.kind):
@@ -386,7 +388,7 @@ static func burst(tu, r: Dictionary) -> void:
 		if str(x.dev) != "":
 			var c := {"from": str(h.from), "from_id": str(r.id), "art": str(tk.get("art", "")), "what": str(h.name), "ab": str(h.ab), "dc": int(h.dc), "dmg": int(got.total), "type": str(h.type) if int(got.total) > 0 else "",
 				"parts": got.parts, "half": h.half == true, "cover": cov, "hide_dc": load("res://ui/save_call.gd").hides_dc()}
-			if conds.size():
+			if conds.size() or (rec.get("marks", []) as Array).size() or str(rec.get("say", "")) != "" or str(rec.get("move", "")) != "":  # (a mouther's Gibbering: words, no condition)
 				c.merge({"fail": str(MonsterSaves.fail_words(rec)[0])})
 				c.merge(MonsterSaves.wire(rec))
 			did.hits.append_array(net.call_save([str(x.dev)], c))
@@ -419,15 +421,21 @@ static func _burst_on(net, x: Dictionary, h: Dictionary, got: Dictionary, rec: D
 		if str(y[0]) == id:
 			took += int(y[1])
 	var on := []
-	if made and rec.get("safe", false) == true:
+	if rec.get("safe", false) == true and (made or rec.get("over", false) == true):  # (2014's hag: once it's over too, and it isn't asked while it lasts)
 		net.token_put(id, {"day": HitBack.day_with(net.table_token(id), true, TurnDue.safe_key(str(h.from_id), str(h.name)))})
 	if not made:
+		# By 5 or more, a medusa's gaze is stone at once; else a second failure, at the end of its next turn, is.
+		if int(edge.sure) == 0 and tot + 5 <= int(h.dc) and U.dg(rec, "five").size():
+			rec = rec.five
+		var back := {"again": "%s save, DC %d" % [str(h.ab).to_upper(), int(h.dc)]} if rec.get("again", false) == true or rec.get("next", false) == true else {}
+		if rec.get("next", false) == true:
+			back["then"] = U.dg(rec, "then")
 		if (rec.get("conds", []) as Array).is_empty() and str(rec.get("say", "")) != "":
 			on.append(str(rec.say))
 		for c in rec.get("conds", []):
 			if not c in load("res://ui/hit_card.gd")._immune_to(st):
 				on.append(str(c).to_lower())
-				net.fight_op({"op": "cond", "id": id, "n": c, "on": true, "left": int(rec.get("left", -1)), "uid": uid, "secret": TurnDue.unseen(net, id)}.merged({"again": "%s save, DC %d" % [str(h.ab).to_upper(), int(h.dc)]} if rec.get("again", false) == true else {}).merged({"till": "its", "till_by": id} if str(rec.get("till", "")) == "its" else {}))
+				net.fight_op({"op": "cond", "id": id, "n": c, "on": true, "left": int(rec.get("left", -1)), "uid": uid, "secret": TurnDue.unseen(net, id)}.merged(back).merged({"till": "its", "till_by": id} if str(rec.get("till", "")) == "its" else {}))
 	return "%s %s%s" % [str(x.name), "saves" if made else "fails", (", " + " and ".join((["takes %d" % took] if took > 0 else []) + on)) if took > 0 or on.size() else ""]
 
 static func heal(tu, r: Dictionary) -> void:
@@ -456,14 +464,16 @@ static func gulp(tu, r: Dictionary, x: Dictionary) -> void:
 	net.harm_put(str(x.id), r.h, uid, tk)
 	tu.mark_dirty()
 
-# 2024's Sleep, the second save: made, it's over; failed, it's Unconscious till the spell ends.
+# A save it makes again (core/turn_due.gd _nap, _again): made, it's over; failed, 2024's Sleep makes it Unconscious, a
+# gaze turns it to stone, and the rest only go on.
 static func nap(tu, r: Dictionary) -> void:
 	if not _open(tu.net, r):
 		return
 	var net = tu.net
 	_rolling(net, str(r.k), true)
 	var tk: Dictionary = net.table_token(str(r.id))
-	var edge := SaveEdge.at(net, tk, str(r.ab), {"magic": true, "spell": "Sleep", "year": "2024", "cond": ["Unconscious"], "heavy": r.heavy} if not r.has("n") else {"year": "2024", "cond": [r.n]})
+	var edge := SaveEdge.at(net, tk, str(r.ab), {"magic": true, "spell": "Sleep", "year": "2024", "cond": ["Unconscious"], "heavy": r.heavy} if not r.has("l") \
+		else {"magic": r.of.magic, "year": r.of.ed, "cond": (r.l as Array).map(func(h): return h.n), "heavy": r.heavy})
 	load("res://ui/hit_card.gd")._monster_d20(tu.get_tree(), tk, "%s save" % str(r.ab).to_upper(), func(d: int, d2 := 0): _napped(tu, net, r, edge, d, d2), int(edge.mode) != 0)
 
 static func _napped(tu, net, r: Dictionary, edge: Dictionary, d: int, d2: int) -> void:
@@ -475,43 +485,93 @@ static func _napped(tu, net, r: Dictionary, edge: Dictionary, d: int, d2: int) -
 	SaveEdge.stagger_used(net, str(r.id), edge)
 	var st: Dictionary = Monsters.of(net.table_token(str(r.id)))
 	var tot: int = SaveEdge.best(edge, d, d2) + Monsters.save_bonus(st, str(r.ab)) - SaveEdge.less(edge)
-	var made: bool = int(edge.sure) > 0 or (int(edge.sure) == 0 and tot >= int(r.dc))
-	var c: Dictionary = r.c
-	if r.has("n"):  # Intimidating Presence: failed, it only goes on
-		# (Used on it twice: one fear, one save. Another's holds it still.)
-		var its: Array = Fight.holds_of(Fight.entry(net.fight, str(r.id)), str(r.n)).filter(func(h): return str(h.get("again", "")) == str(c.get("again", "")) and str(U.dg(h, "src").get("id", "")) == str(U.dg(c, "src").get("id", "")))
-		for h in its if made else []:
-			net.fight_op({"op": "cond", "id": str(r.id), "n": str(r.n), "on": false, "uid": str(h.get("uid", ""))})
-		net.due_did(str(r.k), {"t": "%s save %s: %s" % [str(r.ab).to_upper(), str(tot) if int(edge.sure) == 0 else str(edge.why), "it's over" if made else "still " + str(r.n)],
-			"nap": {"up": made, "n": str(r.n), "left": int(c.get("left", -1)), "uid": str(c.get("uid", "")), "src": U.dg(c, "src"), "again": str(c.get("again", ""))}})
-		_redraw(tu)
+	_nap_end(net, r, int(edge.sure) > 0 or (int(edge.sure) == 0 and tot >= int(r.dc)), "%s save %s" % [str(r.ab).to_upper(), str(tot) if int(edge.sure) == 0 else str(edge.why)])
+	_redraw(tu)
+
+# What comes of it. more: kept with its line (a Legendary Resistance used).
+static func _nap_end(net, r: Dictionary, made: bool, said: String, more := {}) -> void:
+	var e := Fight.entry(net.fight, str(r.id))
+	var no: Array = load("res://ui/hit_card.gd")._immune_to(Monsters.of(net.table_token(str(r.id))))
+	if made and (not r.has("l") or (r.l as Array).any(func(h): return str(h.n) in Play.INCAPACITATING)):
+		net.mconc_over(str(r.id), true)
+	if r.has("l"):
+		var l: Array = (r.l as Array).duplicate()
+		var then: Array = [] if made else U.ag(r.then, "conds").filter(func(c): return not str(c) in no)
+		if made or then.size():
+			# What its concentration holds beside them goes too (2024's Hideous Laughter: Prone, with no save of its own).
+			for c in e.get("conds", []):
+				for h in Fight.holds_of(e, str(c.n)):
+					if h.has("by") and l.any(func(x): return str(x.get("uid", "-")) == str(h.get("uid", "")) and x.get("by") == h.by) and not l.any(func(x): return x.n == str(c.n) and str(x.get("uid", "")) == str(h.get("uid", ""))):
+						l.append(h.merged({"n": str(c.n), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true}))
+			for h in l:
+				net.fight_op({"op": "cond", "id": str(r.id), "n": str(h.n), "on": false, "uid": str(h.get("uid", ""))})
+		for c in then:
+			net.fight_op(_held_op(r, l[0].merged({"n": str(c), "left": int(r.then.get("left", -1)), "since": net._turn_key(), "wake": r.then.get("wake", false), "again": r.said if r.then.get("again", false) == true else "", "then": {}}, true)))
+		net.due_did(str(r.k), {"t": "%s: %s" % [said, "it's over" if made else TurnDue._list(then) if then.size() else "still " + TurnDue.names_of(l)],
+			"nap": {"up": made, "l": l, "now": then, "lead": str(r.lead)}.merged(more)})
 		return
-	var no: bool = "Unconscious" in load("res://ui/hit_card.gd")._immune_to(st)
+	var c: Dictionary = r.c
+	var dull: bool = "Unconscious" in no
 	var op := {"op": "cond", "id": str(r.id), "uid": str(c.get("uid", "")), "secret": c.get("sec", false) == true, "seen": c.get("seen", false) == true}
-	net.fight_op(op.merged({"n": "Incapacitated", "on": false} if made or no else {"n": "Unconscious", "on": true, "left": -1}))  # (the host has it as the spell's: core/fight.gd sleeps_on)
-	net.due_did(str(r.k), {"t": "%s save %s: %s" % [str(r.ab).to_upper(), str(tot) if int(edge.sure) == 0 else str(edge.why), "it's over" if made else ("it can't be Unconscious: over" if no else "Unconscious")],
-		"nap": {"up": made or no, "uid": str(c.get("uid", "")), "by": U.dg(c, "by"), "src": U.dg(c, "src"), "again": str(c.get("again", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true}})
+	net.fight_op(op.merged({"n": "Incapacitated", "on": false} if made or dull else {"n": "Unconscious", "on": true, "left": -1}))  # (the host has it as the spell's: core/fight.gd sleeps_on)
+	net.due_did(str(r.k), {"t": "%s: %s" % [said, "it's over" if made else ("it can't be Unconscious: over" if dull else "Unconscious")],
+		"nap": {"up": made or dull, "uid": str(c.get("uid", "")), "by": U.dg(c, "by"), "src": U.dg(c, "src"), "again": str(c.get("again", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true}.merged(more)})
+
+# A condition on it as one of its records (core/fight.gd hold, with n, sec, seen) has it.
+static func _held_op(r: Dictionary, h: Dictionary) -> Dictionary:
+	var by := U.dg(h, "by")
+	return {"op": "cond", "id": str(r.id), "n": str(h.n), "on": true, "left": int(h.get("left", -1)), "uid": str(h.get("uid", "")), "again": str(h.get("again", "")), "since": str(h.get("since", "")), "then": U.dg(h, "then"),
+		"wake": h.get("wake", false) == true, "only": h.get("only", false) == true, "who": str(U.dg(h, "src").get("id", "")), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "secret": h.get("sec", false) == true, "seen": h.get("seen", false) == true}
+
+# How many Legendary Resistances it has left for a save it failed again: "it can choose to succeed instead".
+static func _nap_lr(net, r: Dictionary) -> int:
+	var tk: Dictionary = net.table_token(str(r.id))
+	var n: Dictionary = U.dg(r.get("did", {}), "nap")
+	var left: Array = Monsters.lr_left(Monsters.of(tk), int(tk.get("lr", 0)), tk.get("lair", false) == true) if n.size() and n.get("up", false) != true else []
+	return int(left[0]) if left.size() else 0
+
+static func nap_lr(tu, r: Dictionary) -> void:
+	var net = tu.net
+	if not net.dids().has(str(r.k)) or _nap_lr(net, r) <= 0:
+		return  # a second tap
+	_nap_back(net, r)
+	net.token_put(str(r.id), {"lr": int(net.table_token(str(r.id)).get("lr", 0)) + 1})
+	var x := r
+	if not r.has("l"):
+		x = r.merged({"c": U.dg(r.did, "nap")}, true)
+	elif U.ag(r.did.nap, "l").size():
+		x = r.merged({"l": r.did.nap.l}, true)
+	_nap_end(net, x, true, "Legendary Resistance", {"lr": true})
 	_redraw(tu)
 
 # Its Undo: as it was before the save. (Not when its caster has stopped concentrating since.)
-# Nor when the DM has called the first save made, or undone it, on its card.
+# Nor when the DM has called the first save made or the hit a miss, or undone it, on its card.
 static func _nap_back(net, r: Dictionary) -> void:
 	var n: Dictionary = U.dg(r.did, "nap")
-	var first: Dictionary = net.log_entry(str(n.get("uid", "")))
-	if n.get("up", false) == true and (first.get("saved", false) == true or first.get("undone", false) == true):
+	var up: bool = n.get("up", false) == true
+	if n.get("lr", false) == true:
+		net.token_put(str(r.id), {"lr": maxi(0, int(net.table_token(str(r.id)).get("lr", 0)) - 1)})
+	net.mconc_over(str(r.id), false)
+	var over := func(uid: String) -> bool: return TurnDue.hit_off(net, uid)
+	var held := func(h: Dictionary) -> bool:
+		var by := U.dg(h, "by")
+		return net._still_on({"fight": str(net.fight.get("id", "")), "round": int(net.fight.get("round", 0)), "conds": [{"left": int(h.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", ""))}]}).size() > 0
+	if r.has("l"):
+		var l := U.ag(n, "l")
+		for c in U.ag(n, "now"):
+			net.fight_op({"op": "cond", "id": str(r.id), "n": str(c), "on": false, "uid": str(l[0].get("uid", "")) if l.size() else "", "undo": true})
+		for h in l if up or U.ag(n, "now").size() else []:
+			if not over.call(str(h.get("uid", ""))) and held.call(h):
+				net.fight_op(_held_op(r, h))
 		return
-	if str(n.get("n", "")) != "":
-		if n.get("up", false) == true:
-			net.fight_op({"op": "cond", "id": str(r.id), "n": str(n.n), "on": true, "left": int(n.get("left", -1)), "again": str(n.again), "uid": str(n.uid), "who": str(U.dg(n, "src").get("id", ""))})
+	if up and over.call(str(n.get("uid", ""))):
 		return
-	if n.get("up", false) != true:
+	if not up:
 		if not Fight._cond_of(Fight.entry(net.fight, str(r.id)), "Unconscious").is_empty():  # (damage may have woken it since)
 			net.fight_op({"op": "cond", "id": str(r.id), "n": "Unconscious", "on": false, "uid": str(n.get("uid", "")), "undo": true})
 		return
-	var by := U.dg(n, "by")
-	var c := {"left": -1, "by": str(by.get("dev", "")), "spell": str(by.get("spell", ""))}
-	if net._still_on({"fight": str(net.fight.get("id", "")), "round": int(net.fight.get("round", 0)), "conds": [c]}).size():
-		net.fight_op({"op": "cond", "id": str(r.id), "n": "Incapacitated", "on": true, "wake": true, "again": str(n.again), "since": "", "uid": str(n.uid), "who": str(U.dg(n, "src").get("id", "")), "secret": n.sec, "seen": n.seen}.merged(c))
+	if held.call(n):
+		net.fight_op(_held_op(r, n.merged({"n": "Incapacitated", "left": -1, "wake": true, "since": ""}, true)))
 
 # Each creature's hit points back, and what their loss set off: a troll heals again, a boar has its Relentless again, "is
 # down" and the hit undone.

@@ -1353,7 +1353,8 @@ static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: Strin
 		if r.get("cond_wake", false) == true:
 			s["cond_wake"] = true  # Sleep: damage ends it (core/table_net.gd wake)
 		if str(r.get("cond_again", "")) != "":
-			s["cond_again"] = str(r.cond_again).left(40)  # 2024's Sleep: it saves again as its turn ends
+			s["cond_again"] = str(r.cond_again).left(40)  # Hold Person, 2024's Sleep: it saves again as its turn ends
+			s["of"] = {"n": str(r.get("attack", "")).left(60), "magic": r.get("spell", false) == true or r.get("magic", false) == true, "ed": str(r.get("ed", "")).left(4)}  # (core/turn_due.gd cause)
 		if r.get("cond_only", false) == true:
 			s["cond_only"] = true  # Abjure Foes: one of move, an action, a bonus action
 		if r.get("cond_stays") is Array:
@@ -1394,7 +1395,7 @@ static func _cond_apply(net, s: Dictionary, on: bool) -> void:
 			op["wake"] = true
 		if on and s.get("cond_only", false) == true:
 			op["only"] = true
-		if on and s.has("cond_again"):
+		if on and s.has("cond_again") and not (s.get("cond_stays") is Array and n in s.cond_stays):
 			op["again"] = s.cond_again
 		# (One that stays when the spell ends, Earthquake's Prone, isn't its concentration's to take off.)
 		if on and not by.is_empty() and not (s.get("cond_stays") is Array and n in s.cond_stays):
@@ -1720,6 +1721,8 @@ static func _dm_log(net, s: Dictionary) -> void:
 			e.merge({"dies": true, "taken": int(s.said_n)}, true)
 		if s.has("mast") or s.has("after"):
 			e["mast"] = " · ".join([str(s.get("mast_said", "")), str(s.get("after_said", ""))].filter(func(x): return x != ""))
+		if s.has("after"):  # which of them took hold (core/turn_due.gd hit_off)
+			e["after_on"] = (s.after["do"] as Array).map(func(x): return str(x.get("now", ""))).filter(func(p): return p != "")
 		if s.has("after") and not s.get("after_wait", false):
 			e["after"] = str(s.get("after_said", ""))  # its player hears it (ui/sheet.gd _after_heard)
 		e["parry"] = HitBackUi.parry_said(s)  # its player's phone says so (core/table_net.gd _log_merge)
@@ -1729,6 +1732,8 @@ static func _dm_log(net, s: Dictionary) -> void:
 			e["rolls"] = s.rolls
 		if not s.missing and not (s.has("sheet_hp") and int(s.hp_max) <= 0):  # (a player whose sheet isn't here: not "down")
 			e.merge({"hp": int(s.hp), "hp_max": int(s.hp_max), "down": int(s.hp) <= 0})
+		if s.has("of"):
+			e["of"] = s.of
 		if s.has("again"):
 			e["again"] = true  # its player waits to hear (ui/sheet.gd _turn_verdict)
 		if not s.has("logged"):

@@ -73,8 +73,9 @@ static func short(n: String, y24: bool) -> String:
 		return "an action or a bonus action, not both" + ("; one attack" if one_attack([n], y24) else "")
 	return "half damage with Strength" if n == FEEBLE else "Strength rolls at disadvantage"
 
-# A monster's attack that uses Strength: its damage bonus (or its bonus to hit, where a hit has no dice) is its
-# Strength's, and a ranged one's isn't its Dexterity's too. The stat blocks don't say which.
+# A monster's attack that uses Strength; the stat blocks don't say which do. Its damage bonus is its Strength's, or in
+# melee its bonus to hit is (a camel's Bite prints no bonus to damage, a glabrezu's Fist its Dexterity's). A ranged one
+# that could be its Dexterity's is; one with no bonus to damage is no weapon (a priest's Radiant Flame).
 static func by_str(st: Dictionary, a: Dictionary) -> bool:
 	var ab = st.get("abilities")
 	var desc := str(a.get("desc", ""))
@@ -84,5 +85,12 @@ static func by_str(st: Dictionary, a: Dictionary) -> bool:
 	var d: String = str(a.dmg[0].get("dice", "")) if a.get("dmg") is Array and (a.dmg as Array).size() and a.dmg[0] is Dictionary else ""
 	var m := RegEx.create_from_string("^\\d+d\\d+\\s*([+-]\\s*\\d+)?$").search(d.replace("−", "-"))
 	var cr := float(st.get("cr", 0))
-	var b := int(m.get_string(1).replace(" ", "")) if m != null else int(a.hit) - (2 if cr < 5 else 2 + ceili((cr - 4) / 4.0))
-	return b == int(mods[0]) and (int(mods[1]) != b or not desc.begins_with("Ranged"))
+	var hit := int(a.hit) - (2 if cr < 5 else 2 + ceili((cr - 4) / 4.0))
+	var ranged := desc.begins_with("Ranged")
+	# A druid's Verdant Wisp, a mummy lord's Channel Negative Energy: magic from afar, no weapon thrown or drawn.
+	if ranged and not str(a.dmg[0].get("type", "") if d != "" else "").to_lower() in ["", "bludgeoning", "piercing", "slashing"]:
+		return false
+	var b := int(m.get_string(1).replace(" ", "")) if m != null else hit
+	if not ranged and hit == int(mods[0]) and (hit != int(mods[1]) or m == null or m.get_string(1) == ""):
+		return true
+	return b == int(mods[0]) and (int(mods[1]) != b or not ranged)

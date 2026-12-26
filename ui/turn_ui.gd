@@ -2035,7 +2035,7 @@ func _init_again(r: Dictionary, bonus: int) -> Array:
 # ---------- your turn: the strip ----------
 
 func _turn_kit() -> Dictionary:
-	var id := str(ch.get("id", ""))
+	var id := Fight.kit_key(ch)
 	if _kit_for != id or _kit.is_empty():
 		_kit = Fight.turn_kit(ch, Rules.compute(ch)) if not ch.is_empty() else Fight.turn_kit({}, {})
 		_kit_for = id

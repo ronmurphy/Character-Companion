@@ -24,7 +24,7 @@ Class lists: right in both years. 2024 by a script against the spell headers; 20
 | Geas | p. 148: WIS, Charmed 30 days, 5d10 once a day; 7th a year, 9th for good | p. 135: the same | `data/in_app.json`; `core/srd_spells.gd days_of` is 30 days with any slot | review5, srd_duet_1223 | **partly** |
 | Greater Restoration | p. 150: one of six things | p. 137: the same | `core/srd_spells.gd RESTORES`, `core/lay_hands.gd` | srd_kinds, materials | right |
 | Hallow | p. 152: 24 hours; ward and one effect | p. 138: 24 hours; ward and one effect, Resistance among them | 2024: Resistance in the words. The data still says 1 hour to cast | spells_mid | **fixed** (words), **wrong** (2024's casting time) |
-| Hold Monster | p. 154: WIS or Paralyzed, not undead, +1 a level, saves at the end of its turns | p. 140: the same, undead too | Each year's own note and text | srd_kinds, srd_inspire, spells_mid | **fixed** |
+| Hold Monster | p. 154: WIS or Paralyzed, not undead, +1 a level, saves at the end of its turns | p. 140: the same, undead too | Each year's own note and text. The save again: as each of its turns ends a line and a button for the DM, with an Undo (`core/turn_due.gd _again`) | srd_kinds, srd_inspire, spells_mid, resave | **fixed** |
 | Insect Plague | p. 157: 4d10 piercing, 20 ft, CON half, +1d10, again | p. 143: the same | `damageWhen` again. Difficult terrain: words | srd_damage | right |
 | Legend Lore | p. 158: 10 minutes | p. 144: 10 minutes | The data has the book's time in both years | spells_high | **fixed** |
 | Mass Cure Wounds | p. 162: 3d8 + modifier, six in 30 ft, +1d8, no undead or constructs | p. 147: 5d8 + modifier | `ui/heal_pick.gd most_of`, `core/heal_to.gd` | spellcasting, srd_review2 | right |

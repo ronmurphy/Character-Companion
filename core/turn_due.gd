@@ -20,10 +20,12 @@ extends RefCounted
 const Fight := preload("res://core/fight.gd")
 const TurnHarm := preload("res://core/turn_harm.gd")
 const HitBack := preload("res://core/hit_back.gd")
+const AfterHit := preload("res://core/after_hit.gd")
 const Reminders := preload("res://core/reminders.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Walls := preload("res://core/walls.gd")
 const Don := preload("res://core/don.gd")
+const U := preload("res://core/util.gd")
 # On a creature whose Regeneration was stopped by damage (its fight entry, the DM's alone): through its next turn.
 const NO_REGEN := "No Regeneration"
 
@@ -425,9 +427,10 @@ static func _gulps(net, e: Dictionary, st: Dictionary, t: String, out: Array) ->
 # the target fails the second save, the target has the Unconscious condition for the duration." Put on during its own
 # turn, that turn isn't its next one.
 static func _nap(net, e: Dictionary, t: String, out: Array) -> void:
-	_calms(net, e, t, out)
+	_again(net, e, t, out)
 	var k := "%s|nap|%s" % [t, str(e.id)]
-	var c: Dictionary = Fight.hold(e, "Incapacitated").merged(Fight._cond_of(e, "Incapacitated"))
+	var it: Dictionary = Fight._cond_of(e, "Incapacitated")
+	var c: Dictionary = Fight.asleep(e).merged({"sec": it.get("sec", false) == true, "seen": it.get("seen", false) == true})  # (Hideous Laughter's may be the one shown)
 	var said := str(c.get("again", ""))
 	var m := RegEx.create_from_string("^(\\w+) save, DC (\\d+)").search(said)
 	var due: bool = m != null and Fight.sleeps_on(e, "Unconscious") and not str(c.get("since", "")) in [t, net._turn_key()]
@@ -435,15 +438,80 @@ static func _nap(net, e: Dictionary, t: String, out: Array) -> void:
 		out.append({"k": k, "kind": "nap", "at": "end", "id": str(e.id), "c": c, "ab": m.get_string(1).to_lower() if m != null else "wis", "dc": int(m.get_string(2)) if m != null else 0, "heavy": said.contains("disadvantage"),
 			"lead": "Sleep", "text": "a %s, or it's Unconscious as its turn ends." % said, "short": ""})
 
-# A 2024 Berserker's Intimidating Presence (core/class_play.gd DREAD): "At the end of each of the Frightened creature's
-# turns, the creature repeats the save, ending the effect on itself on a success."
-# One frightened just after its own turn ended has its next one still to come; frightened during it, that end counts.
-static func _calms(net, e: Dictionary, t: String, out: Array) -> void:
-	var k := "%s|nap|%s|Frightened" % [t, str(e.id)]
-	var c: Dictionary = Fight.hold(e, "Frightened").merged(Fight._cond_of(e, "Frightened"))
-	var said := str(c.get("again", ""))
-	var m := RegEx.create_from_string("^(\\w+) save, DC (\\d+)").search(said)
-	var due: bool = m != null and (t == net._turn_key() or str(c.get("since", "")) != net._turn_key())
-	if due or net.dids().has(k):
-		out.append({"k": k, "kind": "nap", "n": "Frightened", "at": "end", "id": str(e.id), "c": c, "ab": m.get_string(1).to_lower() if m != null else "wis", "dc": int(m.get_string(2)) if m != null else 0, "heavy": false,
-			"lead": "Frightened", "text": "a %s, ends it." % said, "short": ""})
+# What else it saves against again as each of its turns ends, a line each: "At the end of each of its turns, the target
+# repeats the save, ending the spell on itself on a success" (Hold Person, Blindness/Deafness, Slow, a rogue's poison, a
+# 2024 Berserker's Intimidating Presence…). The same effect's conditions are one line and one save, used on it twice too;
+# another caster's is its own. Put on just after its own turn ended, its next one is still to come; during it, that end
+# counts. then: a medusa's gaze, saved against once more "at the end of its next turn", or it's Petrified.
+static func _again(net, e: Dictionary, t: String, out: Array) -> void:
+	var now: String = net._turn_key()
+	var pre := "%s|nap|%s|" % [t, str(e.id)]
+	var rows := {}
+	for c in e.get("conds", []):
+		for h in Fight.holds_of(e, str(c.n)):
+			var said := str(h.get("again", ""))
+			var m := RegEx.create_from_string("^(\\w+) save, DC (\\d+)").search(said)
+			if m == null or (str(c.n) == "Incapacitated" and h.get("wake", false) == true):  # (2024's Sleep: _nap)
+				continue
+			var then := U.dg(h, "then")
+			var since := str(h.get("since", ""))
+			if (t != now and since == now) or (then.size() and since == t):
+				continue
+			var of := cause(net, h)
+			# (With no name for it, by its hit: a gaze's save isn't the one against a poison of the same DC.)
+			var one: String = "%s|%s" % [of.dev, of.n] if of.n != "" else str(h.get("uid", U.dg(h, "src").get("id", "")))
+			var k := pre + ("%s|%s" % [said, one]).md5_text().left(12)
+			if not rows.has(k):
+				rows[k] = {"k": k, "kind": "nap", "at": "end", "id": str(e.id), "l": [], "of": of, "then": then, "ab": m.get_string(1).to_lower(), "dc": int(m.get_string(2)), "heavy": said.contains("disadvantage"), "said": said, "short": ""}
+			rows[k].l.append(h.merged({"n": str(c.n), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true}))
+	for r in rows.values():
+		var on := names_of(r.l)
+		r["lead"] = r.of.n if r.of.n != "" else on
+		r["text"] = "a %s, or it's %s." % [r.said, _list(r.then.get("conds", []))] if r.then.size() else ("a %s, or it stays %s." % [r.said, on] if r.of.n != "" else "a %s, ends it." % r.said)
+		out.append(r)
+	# What a save has ended (or made worse) is on it no more: its line stays for the turn, with its Undo.
+	var did: Dictionary = net.dids()
+	for k in did:
+		if str(k).begins_with(pre) and not rows.has(k):
+			var n := U.dg(did[k], "nap")
+			out.append({"k": k, "kind": "nap", "at": "end", "id": str(e.id), "l": U.ag(n, "l"), "of": {"n": "", "dev": ""}, "then": {}, "ab": "", "dc": 0, "heavy": false, "lead": str(n.get("lead", "Its save")), "text": "", "short": ""})
+
+# "Paralyzed", "Blinded and Deafened": each once, a Prone that came with them left out.
+static func names_of(l: Array) -> String:
+	var out := []
+	for h in l:
+		if not str(h.n) in out and (str(h.n) != "Prone" or l.all(func(x): return str(x.n) == "Prone")):
+			out.append(str(h.n))
+	return _list(out)
+
+static func _list(l: Array) -> String:
+	return " and ".join(l.map(func(c): return str(c)))
+
+# The line in History of the hit that put it on: {e: the line or {}, part: "Poison" for what went with the hit (a rogue's
+# Cunning Strike, a monk's Stunning Strike: core/after_hit.gd MARK), else ""}.
+static func hit_of(net, uid: String) -> Dictionary:
+	var e: Dictionary = net.log_entry(uid) if uid != "" else {}
+	if e.is_empty() and uid.length() > 1:
+		var p = AfterHit.MARK.find_key(uid.right(1))
+		if p != null:
+			e = net.log_entry(uid.left(-1))
+			if not e.is_empty():
+				return {"e": e, "part": str(p)}
+	return {"e": e, "part": ""}
+
+# Whether that hit counts no more: called a miss, saved against or undone on its card, or only this part of it was.
+static func hit_off(net, uid: String) -> bool:
+	var hit := hit_of(net, uid)
+	var e: Dictionary = hit.e
+	return ["saved", "undone", "miss"].any(func(k): return e.get(k, false) == true) or (hit.part != "" and e.get("after_on") is Array and not hit.part in e.after_on)
+
+# What put it on: {n: "Hold Person" ("" when nobody knows), dev: whose, magic, ed}. A concentration's by the fight, any
+# other by its hit's line in History (ui/hit_card.gd _dm_log "of").
+static func cause(net, h: Dictionary) -> Dictionary:
+	var by := U.dg(h, "by")
+	var hit := hit_of(net, str(h.get("uid", "")))
+	var e: Dictionary = hit.e
+	var of := U.dg(e, "of")
+	if hit.part != "":
+		of = {"n": str(AfterHit.WORDS.get(hit.part, hit.part)), "ed": str(of.get("ed", ""))}
+	return {"n": str(of.get("n", by.get("spell", ""))), "dev": str(by.get("dev", e.get("by_dev", ""))), "magic": of.get("magic", str(by.get("spell", "")) != "") == true, "ed": str(of.get("ed", ""))}

@@ -29,6 +29,8 @@ const SAVE := {"Stun": "con", "Topple": "dex", "Push": "str", "Addle": "", "NoRe
 const PUSH_FT := 15
 const WORDS := {"Stun": "Stunning Strike", "Topple": "Topple", "Push": "Push", "Addle": "Addle", "NoReact": "No reactions",
 	"Knock": "Knock Out", "Poison": "Poison", "Dazed": "Daze", "Trip": "Trip", "Obscure": "Obscure", "Wither": "Withering"}
+# What each one's record in the fight has after its hit's id (ui/after_hit.gd _turn), so each is an effect of its own.
+const MARK := {"Stun": "s", "Daze": "d", "Topple": "f", "Addle": "a", "NoReact": "n", "Knock": "k", "Poison": "o", "Dazed": "z", "Trip": "t", "Obscure": "b", "Wither": "w"}
 # The condition a failed save puts on.
 const COND := {"Stun": "Stunned", "Topple": "Prone", "Trip": "Prone", "Knock": "Unconscious", "Poison": "Poisoned", "Obscure": "Blinded"}
 const AGAIN := ["Knock", "Poison"]  # for a minute, and the save again at the end of each of its turns

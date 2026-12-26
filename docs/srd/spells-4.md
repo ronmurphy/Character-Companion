@@ -32,7 +32,7 @@ The states are those of [srd-reading.md](../srd-reading.md).
 | Hallucinatory Terrain | p. 152; 10 minutes | p. 139; 10 minutes | The data has the book's time in both years | spells_high | **fixed** |
 | Ice Storm | p. 155; 2d8 and 4d6 cold | p. 141; 2d10 and 4d6 cold | Placed, both parts, the higher slot right; the hail's difficult terrain is the words only | srd_damage | right |
 | Locate Creature | p. 159 | p. 145 | Concentration, the words | | at the table |
-| Phantasmal Killer | p. 167; Frightened, a save at the END of its turns | p. 152; damage at once, disadvantage, saves at the end | 2014's text and note say the END of its turns | srd_area, srd_second, spells_mid | **fixed** |
+| Phantasmal Killer | p. 167; Frightened, a save at the END of its turns | p. 152; damage at once, disadvantage, saves at the end | 2014's text and note say the END of its turns: a line and a button for the DM (`core/turn_due.gd _again`). 2024's leaves no condition, so it has no line | srd_area, srd_second, spells_mid, resave | **fixed** |
 | Polymorph | p. 169; the beast's HP, ends at 0; nothing to a shapechanger or one at 0 HP | p. 153; keeps its HP, gains temporary ones, ends when they're gone | The save; each year's own end in the note; 2014 does nothing to a shapechanger (`core/save_edge.gd`). No beast for a player who isn't a druid | srd_kinds, spells_mid | **fixed** (words), **partly** (the beast) |
 | Private Sanctum | p. 172; 10 minutes | p. 156; 10 minutes | The data has the book's time in both years | spells_high | **fixed** |
 | Resilient Sphere | p. 175; DEX | p. 158; the same | save_cond "fail", in words | srd_kinds | right |

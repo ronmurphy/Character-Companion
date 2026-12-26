@@ -7,7 +7,7 @@ extends "res://tests/channel_check.gd"
 const MS := preload("res://core/monster_saves.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const Power := preload("res://ui/dm_power.gd")
-const ALL := 150
+const ALL := 151
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -333,6 +333,7 @@ func _phone() -> void:
 	await _frames()
 	ok("…Petrified by the second failure, not Restrained any more", Play.has_condition(me, "Petrified") and not Play.has_condition(me, "Restrained") and not me.state.has("turnSaves"), [conds(net, "me"), me.state.get("turnSaves")])
 	net._fix(id8, -1, "Undo")
+	ok("…and what a second failure does, for the reminder", str(Fight._cond_of(net.my_entry(), "Restrained").get("then", {}).get("conds", [])).contains("Petrified"), net.my_entry())
 	ok("…undone: Restrained again", Play.has_condition(me, "Restrained") and not Play.has_condition(me, "Petrified") and me.state.get("turnSaves", []).size() == 1, conds(net, "me"))
 	# Until the end of the monster's next turn.
 	_fight(cleric(5))

@@ -257,9 +257,9 @@ static func turn_panel(mv, tk: Dictionary) -> Control:
 		var pk: Dictionary = d.get("send", {})
 		if not pk.is_empty():
 			if d.has("sent"):
-				hb.add_child(K.HB(0, [K.expand(K.gap(0)), K.L("Sent %d to %s" % [int(pk.dmg), str(pk.to)], t.fb, 11, t.success)]))
+				hb.add_child(K.HB(0, [K.expand(K.gap(0)), K.L("Sent %d to %s" % [int(pk.dmg), str(pk.to)] if int(pk.dmg) > 0 or not pk.get("goes", {}).has("rec") else "%s was asked to save" % str(pk.to), t.fb, 11, t.success)]))
 			else:
-				var sc: Control = mv._chip(K.L("Send %d to %s ›" % [int(pk.dmg), str(pk.to)], t.fb, 12, t.bg.fill2), send_parked.bind(mv, tk, d), true)
+				var sc: Control = mv._chip(K.L("Send %d to %s ›" % [int(pk.dmg), str(pk.to)] if int(pk.dmg) > 0 or not _asks(mv, pk, str(pk.to_dev)) else "Ask %s to save ›" % str(pk.to), t.fb, 12, t.bg.fill2), send_parked.bind(mv, tk, d), true)
 				sc.name = "SendParked"
 				sc.tooltip_text = "This hit wasn't sent before the next roll"
 				hb.add_child(K.HB(0, [K.expand(K.gap(0)), sc]))
@@ -2176,7 +2176,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	state.erase("send")
 	state.erase("asked")
 	state.erase("goes_sent")
-	if total > 0 or goes.has("rec") or not rec.is_empty():
+	if total > 0 or not goes.is_empty() or not rec.is_empty():  # (a hit of nothing still puts its Prone on: a weakened wolf's)
 		var send := {"attack": str(a.name), "dmg": total, "type": " and ".join(by.keys()), "by": by, "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
 			"magic": magic_hits(st), "kind": attack_kind(a)}
 		if a.has("dc"):
@@ -2281,7 +2281,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		var undone: bool = e.get("undone", false)
 		var said := "Undone" if undone else ("%s took %d%s" % [to_name, int(e.get("taken", send.dmg)), (" (%s)" % e.note) if str(e.get("note", "")) != "" else ""] if e.has("taken") else "Sent %d to %s" % [int(send.dmg), to_name])
 		row.add_child(K.center_v(K.L(said, t.fb, 13, t.text2 if undone else t.success, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))
-		if int(send.dmg) <= 0:  # nothing but its save was sent
+		if int(send.dmg) <= 0 and str(state.get("goes_sent", {}).get("id", "")) == str(state.sent):  # nothing but its save was sent
 			return _goes_row(mv, state, net, to_name)
 		if not undone:
 			row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 13, t.text), func():
@@ -2326,8 +2326,9 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		if send.get("dc", false) and not send.has("roll"):
 			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
 		_lowers(h, send, d.get("fail", false) == true)
-		if int(d.dmg) > 0 or not send.has("goes"):
-			h["then_save"] = _asks(mv, send, to_dev)
+		var asks := _asks(mv, send, to_dev)
+		if int(d.dmg) > 0 or not asks:  # (a weakened wolf's bite of 0 knocks down all the same: a line, and its Undo)
+			h["then_save"] = asks
 			state["sent"] = net.send_hit(to_dev, h)
 		if send.has("goes"):
 			var gid := _send_goes(mv, tk, send, to_dev, to_id, str(state.get("sent", "")), true)
@@ -2383,7 +2384,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 				mv._show_token_bar()))
 	else:
 		var then_save: bool = _asks(mv, send, to_dev)
-		row.add_child(mv._chip(K.L(("Send %d to %s%s ›" % [int(send.dmg), to_name, " and ask" if then_save else ""]) if int(send.dmg) > 0 else "Ask %s to save ›" % to_name, t.fb, 13, t.bg.fill2), go.bind(hit_dmg(send)), true))
+		row.add_child(mv._chip(K.L(("Send %d to %s%s ›" % [int(send.dmg), to_name, " and ask" if then_save else ""]) if int(send.dmg) > 0 or not then_save else "Ask %s to save ›" % to_name, t.fb, 13, t.bg.fill2), go.bind(hit_dmg(send)), true))
 	return col
 
 # …and the hit point maximum it lowers by it, with no save of the player's own to say so: a vampire's bite, or the DM's
@@ -2429,7 +2430,7 @@ static func _send_to_now(tk: Dictionary, state: Dictionary, send: Dictionary, mv
 # Multiattack rolled twice lost the first hit).
 static func _park_unsent(mv, tk: Dictionary, state: Dictionary) -> void:
 	var send: Dictionary = state.get("send", {})
-	if send.is_empty() or state.has("sent") or state.has("asked") or not send.has("done_at") or int(send.get("dmg", 0)) <= 0 or str(send.get("to_dev", "")) == "":
+	if send.is_empty() or state.has("sent") or state.has("asked") or not send.has("done_at") or (int(send.get("dmg", 0)) <= 0 and not send.has("goes") and str(send.get("cond", "")) == "") or str(send.get("to_dev", "")) == "":
 		return
 	if str(send.get("dm_call", "miss" if send.get("miss", false) else "hit")) == "miss":
 		return
@@ -2448,11 +2449,15 @@ static func send_parked(mv, tk: Dictionary, d: Dictionary) -> void:
 		"attack": str(send.attack), "dmg": int(send.dmg), "type": str(send.type), "parts": hit_dmg(send).parts, "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
 		"rolls": send.get("rolls", []), "id": str(send.get("log_id", "")), "magic": send.get("magic", false),
 		"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk), "cover": int(send.get("cover", 0)), "nat20": send.get("nat20", false) == true}
-	h["then_save"] = _asks(mv, send, str(send.to_dev))
+	var asks := _asks(mv, send, str(send.to_dev))
+	h["then_save"] = asks
 	_lowers(h, send, false)
-	d["sent"] = net.send_hit(str(send.to_dev), h)
+	if int(send.dmg) > 0 or not asks:
+		d["sent"] = net.send_hit(str(send.to_dev), h)
 	if send.has("goes"):
-		_send_goes(mv, tk, send, str(send.to_dev), str(send.get("to_id", "")), str(d.sent), false)
+		var gid := _send_goes(mv, tk, send, str(send.to_dev), str(send.get("to_id", "")), str(d.get("sent", "")), false)
+		if not d.has("sent"):
+			d["sent"] = gid  # 0 damage, and a save all the same
 	if send.has("roll"):
 		CP.struck(net._turn_key(), str(tk.get("id", "")), str(send.to_dev))
 	if str(send.get("cond", "")) != "" and net.in_fight() and str(send.get("to_id", "")) != "":
@@ -2568,8 +2573,12 @@ static func _put_on(net, tk: Dictionary, p: Dictionary, to_id: String, hit_id: S
 				op.merge({"left": 1, "till": str(p.till), "till_by": str(tk.get("id", ""))}, true)
 			if p.get("wake", false) == true:
 				op["wake"] = true
-			if p.get("again", false) == true:
-				op["again"] = "%s save, DC %d" % [str(p.ab).to_upper(), int(p.dc)]
+			if p.get("again", false) == true or p.get("next", false) == true:
+				# (Every screen reads a player's reminder: "hide the DC" holds there too, as in core/table_net.gd _rider_op.)
+				var hide: bool = str(Fight.entry(net.fight, to_id).get("dev", "")) != "" and load("res://ui/save_call.gd").hides_dc()
+				op["again"] = "%s save" % str(p.ab).to_upper() + ("" if hide else ", DC %d" % int(p.dc))
+			if p.get("next", false) == true and p.get("then") is Dictionary:
+				op["then"] = p.then
 		net.fight_op(op)
 	if p.get("harm") is Dictionary:
 		net.harm_put(to_id, p.harm, hit_id, tk)
@@ -3822,7 +3831,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		state.erase("send")
 		state.erase("goes_sent")
 		state.erase("asked")
-		if total > 0 or goes.has("rec"):
+		if total > 0 or not goes.is_empty():
 			state["send"] = {"attack": str(a.name), "dmg": total, "type": " and ".join(types), "by": by, "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
 				"magic": magic_hits(st), "kind": attack_kind(a)}
 			if a.has("dc"):

@@ -744,7 +744,12 @@ static func turn_start(e: Dictionary, d6 := Callable()) -> Array:
 
 # 2024's Sleep: Incapacitated first (its "wake": damage ends it), Unconscious on the second failed save.
 static func sleeps_on(e: Dictionary, n: String) -> bool:
-	return n == "Unconscious" and _cond_of(e, n).is_empty() and _cond_of(e, "Incapacitated").get("wake", false) == true
+	return n == "Unconscious" and _cond_of(e, n).is_empty() and not asleep(e).is_empty()
+
+# That first failure's Incapacitated, whatever else has it Incapacitated too: its record (hold), {} for none.
+static func asleep(e: Dictionary) -> Dictionary:
+	var l := holds_of(e, "Incapacitated").filter(func(h): return h.get("wake", false) == true)
+	return l[0] if l.size() else {}
 
 # A condition on, with rounds left (-1: until removed), or off.
 # Unconscious brings Prone with it ("falls prone", 2014; "You have the Incapacitated and Prone conditions", 2024)
@@ -778,11 +783,11 @@ static func set_cond(f: Dictionary, id: String, n: String, on: bool, left := -1,
 # The same condition from two effects at once: "each instance of the condition has its own duration, but the
 # condition's effects don't get worse" (SRD 5.1). The one shown is the one that lasts longest, and the others wait
 # in its "more", so an effect's end (its rounds, its spell, the DM's undo of its hit: uid) takes only its own off.
-# hold: the shown one as such a record {uid, left, wake, fell, again ("CON save, DC 15": as each of its turns ends), since (the turn it was put on in), only (Abjure Foes: its turn is one of move, action, bonus action), by (e.by_spell), src (e.src)}, {} when it's not on.
+# hold: the shown one as such a record {uid, left, wake, fell, again ("CON save, DC 15": as each of its turns ends), since (the turn it was put on in), then (what a second failure does instead: core/monster_saves.gd), only (Abjure Foes: its turn is one of move, action, bonus action), by (e.by_spell), src (e.src)}, {} when it's not on.
 static func hold(e: Dictionary, n: String) -> Dictionary:
 	var h := {}
 	var c := _cond_of(e, n)
-	for k in ["uid", "left", "wake", "fell", "again", "since", "only"]:
+	for k in ["uid", "left", "wake", "fell", "again", "since", "then", "only"]:
 		if c.has(k):
 			h[k] = c[k]
 	for k in [["by", "by_spell"], ["src", "src"]]:
@@ -807,9 +812,9 @@ static func _hold_show(e: Dictionary, n: String, l: Array) -> void:
 		if int(top.get("left", -1)) > 0 and (int(h.get("left", -1)) <= 0 or int(h.left) > int(top.left)):
 			top = h
 	var c := _cond_of(e, n)
-	for k in ["uid", "wake", "fell", "again", "since", "only"]:
+	for k in ["uid", "wake", "fell", "again", "since", "then", "only"]:
 		c.erase(k)
-	for k in ["uid", "wake", "fell", "again", "since", "only"]:
+	for k in ["uid", "wake", "fell", "again", "since", "then", "only"]:
 		if top.has(k):
 			c[k] = top[k]
 	c["left"] = int(top.get("left", -1))
@@ -1214,6 +1219,20 @@ static func spell_block(year: String, done: Array, sp: Dictionary) -> String:
 	elif done.any(func(d): return d is Dictionary and str(d.get("ct", "")) == "bonus") and not act_cantrip.call(sp):
 		return "You cast a bonus-action spell this turn: only a cantrip of 1 action now."
 	return ""
+
+# What turn_kit depends on: while it's the same, the kit is (the turn lock's, core/table_net.gd _kit, and the strip's,
+# ui/turn_ui.gd). The words themselves, not that there are some: Weakened and then Slowed too were one and the same, and
+# the strip kept its speed whatever came on (a review, 2026-12-26).
+static func kit_key(ch: Dictionary) -> String:
+	if ch.is_empty():
+		return ""
+	var st: Dictionary = ch.state if ch.get("state") is Dictionary else {}
+	var lv := 0
+	for c in ch.get("classes", []) if ch.get("classes") is Array else []:
+		lv += int(c.get("level", 0)) if c is Dictionary else 0
+	var on: Array = load("res://core/item_play.gd").all_on(ch).map(func(r): return "%s %s" % [str(r.get("key", "")), str(r.get("under", false))])
+	return JSON.stringify([str(ch.get("id", "")), (ch.features as Array).size() if ch.get("features") is Array else 0, lv, str(st.shape.get("key", "")) if st.get("shape") is Dictionary else "",
+		load("res://core/play.gd").conditions(ch), load("res://core/play.gd").exhaustion(ch), on, load("res://core/effects.gd").active(ch)])
 
 # What a character may do on a turn, from the sheet: attacks per Attack action (Extra Attack),
 # speeds. {attacks, walk, fly, swim, climb, surge: Action Surge, cunning: Cunning Action, horde:

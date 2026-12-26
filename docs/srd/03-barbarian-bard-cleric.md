@@ -44,7 +44,7 @@ made from the books by `tools/srd_classes.py`.
 | Berserker, Frenzy: d6s equal to the Rage bonus, once a turn, with Reckless Attack | | p. 30 | `core/class_play.gd frenzy`, `ui/sheet.gd _turn_rider` | class_play | **fixed** |
 | Berserker, Mindless Rage: no Charmed or Frightened while raging | p. 10 | p. 30 | `core/play.gd rage_mind`, `immune_to` | class_play | **fixed** |
 | Berserker, Retaliation: a melee attack as a reaction to damage from within 5 ft | p. 10 | p. 30 | The hit card says it; the swing is made by hand | | **partly** |
-| Berserker, Intimidating Presence: a WIS save or Frightened | p. 10: an action, one creature | p. 30: a bonus action, 30 ft around | `ui/turn_ui.gd dread`, in Channel Divinity's window; the DM's screen rolls (`core/class_play.gd DREAD`). 2014: over as the barbarian's next turn ends, an action then keeps it up with no save, one that saved is greyed out; that it ends out of sight or past 60 ft is a word on the DM's card. 2024: the save again as each of its turns ends, a button for the DM (`core/turn_due.gd _calms`); a Rage once its own use is gone | everyday | **fixed** |
+| Berserker, Intimidating Presence: a WIS save or Frightened | p. 10: an action, one creature | p. 30: a bonus action, 30 ft around | `ui/turn_ui.gd dread`, in Channel Divinity's window; the DM's screen rolls (`core/class_play.gd DREAD`). 2014: over as the barbarian's next turn ends, an action then keeps it up with no save, one that saved is greyed out; that it ends out of sight or past 60 ft is a word on the DM's card. 2024: the save again as each of its turns ends, a button for the DM (`core/turn_due.gd _again`); a Rage once its own use is gone | everyday | **fixed** |
 
 ## Bard
 

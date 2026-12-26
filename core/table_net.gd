@@ -1857,6 +1857,32 @@ func due_did(k: String, r: Dictionary) -> void:
 		_did_here[k] = {"r": r, "at": Time.get_ticks_msec(), "had": _did_said(k)}
 	fight_op({"op": "did", "k": k, "r": r})
 
+# A condition's record as a done line keeps it, for its Undo (core/fight.gd hold; ui/turn_due.gd _held_op).
+func _held_clean(h: Dictionary) -> Dictionary:
+	var out := {"n": str(h.get("n", "")).left(20), "left": int(U.num(h.get("left", -1)))}
+	for k in ["uid", "again", "since"]:
+		out[k] = str(h.get(k, "")).left(100)
+	for k in ["wake", "only", "sec", "seen"]:
+		if h.get(k, false) == true:
+			out[k] = true
+	for k in ["by", "src"]:
+		if U.dg(h, k).size():
+			out[k] = {}
+			for x in ["dev", "spell", "id"]:
+				if h[k].has(x):
+					out[k][x] = str(h[k][x]).left(60)
+	if _then_clean(h.get("then")).size():
+		out["then"] = _then_clean(h.then)
+	return out
+
+# What a second failure does (core/monster_saves.gd "then"), as the fight keeps it: its conditions and how long.
+static func _then_clean(d) -> Dictionary:
+	var conds: Array = U.ag(d, "conds").filter(func(c): return str(c) in load("res://core/monster_saves.gd").CONDS).slice(0, 3) if d is Dictionary else []
+	if conds.is_empty():
+		return {}
+	var left := clampi(int(U.num(d.get("left", -1))), -1, 100)
+	return {"conds": conds.map(func(c): return str(c)), "left": left if left != 0 else -1, "wake": d.get("wake", false) == true, "again": d.get("again", false) == true}
+
 # What the host has said of that line: "" for nothing.
 func _did_said(k: String) -> String:
 	return JSON.stringify(fight.did[k]) if fight.get("did") is Dictionary and fight.did.has(k) else ""
@@ -2165,7 +2191,7 @@ func wake(id: String, n := 0, key := "") -> Array:
 		for c in e.get("conds", []):
 			for h in Fight.holds_of(e, str(c.n)).filter(func(x): return x.get("wake", false) == true and (key == "" or str(x.get("uid", "")) != key + "k")).slice(0, 1):  # (not what this same hit put on: Knock Out, ui/after_hit.gd _turn)
 				var by: Dictionary = h.by if h.get("by") is Dictionary else {}
-				off.append({"n": str(c.n), "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(h.get("again", "")), "since": str(h.get("since", "")), "only": h.get("only", false) == true})
+				off.append({"n": str(c.n), "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(h.get("again", "")), "since": str(h.get("since", "")), "then": U.dg(h, "then"), "only": h.get("only", false) == true})
 	if off.size():
 		_woken[id] = _woke_rec(off, _woken.get(id, {}))
 	for c in off:
@@ -2209,6 +2235,19 @@ func conc_put(id: String, spell: String, down := false) -> void:
 		_mconc_off[id] = {"spell": was, "key": _turn_key(), "down": down}
 	# The same one again on the turn it ended: a tap or a hit taken back, so what it held is held again.
 	fight_op({"op": "conc", "id": id, "spell": spell, "again": spell != "" and str(off.get("spell", "")) == spell and str(off.get("key", "")) == _turn_key()})
+	# The DM on a guest's device: its own copy now, not when the host's comes back. What's asked next read the old one
+	# (a golem's second Slow ended the first and never began: a review, 2026-12-26).
+	var e: Dictionary = Fight.entry(fight, id) if role == "guest" else {}
+	if not e.is_empty() and spell == "":
+		e.erase("mconc")
+	elif not e.is_empty():
+		e["mconc"] = spell
+
+# What had it Incapacitated is over by a save it made (or that save was undone): its concentration ended for good, though
+# it's up again on the same turn (_mconc_tick takes any other end on that turn for an Undo).
+func mconc_over(id: String, real: bool) -> void:
+	if _mconc_off.has(id):
+		_mconc_off[id]["real"] = real
 
 # Damage with no card of its own (the DM's −, a reaction): its save, rolled here, and what came of it.
 func conc_hurt(id: String, n: int) -> void:
@@ -2251,7 +2290,7 @@ func _mconc_tick(now: int) -> void:
 		var gone: bool = tk.is_empty() or (tk.has("hp") and int(tk.hp) <= 0) or (e.get("conds", []) as Array).any(func(c): return str(c.n) in load("res://core/play.gd").INCAPACITATING)
 		if gone and str(e.get("mconc", "")) != "":
 			conc_put(id, "", true)
-		elif not gone and str(e.get("mconc", "")) == "" and str(off.key) == _turn_key():
+		elif not gone and str(e.get("mconc", "")) == "" and str(off.key) == _turn_key() and off.get("real", false) != true:
 			conc_put(id, str(off.spell))
 	for hid in _mconc_ask.keys():
 		var q: Dictionary = _mconc_ask[hid]
@@ -2278,7 +2317,7 @@ func _asleep_again(id: String, n: int, key: String) -> void:
 		return
 	_woken.erase(id)
 	for c in _still_on(w):
-		fight_op({"op": "cond", "id": id, "n": c.n, "on": true, "left": c.left, "wake": true, "uid": str(c.get("uid", "")) if str(c.get("uid", "")) != "" else "woke", "by": c.by, "spell": c.spell, "secret": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(c.get("again", "")), "since": str(c.get("since", "")), "only": c.get("only", false) == true})
+		fight_op({"op": "cond", "id": id, "n": c.n, "on": true, "left": c.left, "wake": true, "uid": str(c.get("uid", "")) if str(c.get("uid", "")) != "" else "woke", "by": c.by, "spell": c.spell, "secret": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(c.get("again", "")), "since": str(c.get("since", "")), "then": U.dg(c, "then"), "only": c.get("only", false) == true})
 
 # What of it would still be on now: the same fight, rounds left, its caster still concentrating.
 func _still_on(w: Dictionary) -> Array:
@@ -2341,15 +2380,36 @@ func _fix(id: String, back: int, why: String, how := {}) -> void:
 		if rec.get("ended") is Dictionary and rec.ended.has("rec"):
 			var was: Dictionary = rec.ended
 			rec.ended = {}
+			var P = load("res://core/play.gd")
+			var by := str(was.rec.get("by", was.rec.get("conc", "")))
+			var sp := str(was.rec.attack).substr(0, 60) if by != "" else ""
+			var held: bool = was.rec.has("does")
 			for c in was.holds:
 				for x in was.holds[c]:
-					load("res://core/play.gd").set_condition(ch, str(c), true)
-					if was.rec.has("conc"):
-						load("res://core/play.gd").hold_cond(ch, str(c), str(was.rec.attack), str(was.rec.conc))
-					_cond_more(str(c), str(was.rec.uid), str(was.rec.attack) if was.rec.has("conc") else "", str(was.rec.get("conc", "")), false, int(x.get("left", -1)) > 0)
+					var left := int(x.get("left", -1))
+					if in_fight():  # its rounds have run out since, or its caster has stopped concentrating
+						var still := _still_on({"fight": str(was.rec.get("f", fight.get("id", ""))), "round": int(was.get("round", fight.get("round", 0))), "conds": [{"left": left, "by": by, "spell": sp}]})
+						if still.is_empty():
+							continue
+						left = int(still[0].left)
+					held = true
+					var also: bool = P.has_condition(ch, str(c))  # something else has them in it too: that one's stays as it is
+					_cond_more(str(c), str(was.rec.uid), sp, by, also, left > 0 and by == "")
+					if not also:
+						P.set_condition(ch, str(c), true)
+						if by != "":
+							P.hold_cond(ch, str(c), sp, by)
+					elif left <= 0 or by != "":
+						P.hold_also(ch, str(c), sp, by)
 					if in_fight() and not my_entry().is_empty():
-						fight_op({"op": "cond", "id": str(my_entry().id), "n": str(c), "on": true, "left": int(x.get("left", -1)), "wake": x.get("wake", false) == true, "uid": str(was.rec.uid), "again": str(x.get("again", ""))})
-			if ch.get("state") is Dictionary:
+						var op := {"op": "cond", "id": str(my_entry().id), "n": str(c), "on": true, "left": left, "wake": x.get("wake", false) == true, "uid": str(was.rec.uid), "again": str(x.get("again", "")), "then": U.dg(x, "then"), "only": x.get("only", false) == true}
+						if x.has("since"):
+							op["since"] = str(x.since)
+						if str(U.dg(x, "src").get("id", "")) != "":
+							op["who"] = str(x.src.id)
+							_cond_src[str(c)] = op.who
+						fight_op(op)
+			if held and ch.get("state") is Dictionary:
 				ch.state["turnSaves"] = (ch.state.get("turnSaves", []) if ch.state.get("turnSaves") is Array else []) + [was.rec]
 			_saved()
 			_tell_sheets(0)
@@ -2796,14 +2856,24 @@ func hold_on(to_dev: String, spell: String) -> void:
 		_buff_sent[spell][to_dev] = {}  # nothing to send again (undo_fight_end)
 	_held_keep()
 
+# Whose devices hear that my spell has ended: those it's on, and for an area that asks at each turn's start (Web)
+# everyone here now (who joined after the cast may be caught in it too: a review, 2026-12-26).
+func _held_devs(spell: String) -> Array:
+	var out: Array = (_buff_sent[spell] as Dictionary).keys().map(func(d): return str(d)) if spell != "" and _buff_sent.get(spell) is Dictionary else []
+	if spell != "" and _zone_line(my_id(), spell).has("zone"):
+		for pl in players():
+			if pl.get("dm", false) != true and not str(pl.get("id", "")) in out + ["", my_id()]:
+				out.append(str(pl.id))
+	return out
+
 # The same concentration spell cast again (Haste on another friend, Hold Person on another goblin):
 # what the last casting put on others ends first (the concentration name didn't change, so
 # _conc_watch wouldn't see it).
 func conc_recast(spell: String) -> void:
+	for dev in _held_devs(spell):
+		_route(dev, {"t": "buff_end", "spell": spell})
 	_zone_over(spell, true)
 	if _buff_sent.get(spell) is Dictionary:
-		for dev in _buff_sent[spell]:
-			_route(str(dev), {"t": "buff_end", "spell": spell})
 		_buff_sent.erase(spell)
 		_held_keep()
 	if in_fight():
@@ -2847,9 +2917,9 @@ func _conc_watch() -> void:
 		_held_back(now)
 	if now == _conc_was:
 		return
+	for dev in _held_devs(_conc_was):
+		_route(dev, {"t": "buff_end", "spell": _conc_was})
 	if _conc_was != "" and _buff_sent.get(_conc_was) is Dictionary:
-		for dev in _buff_sent[_conc_was]:
-			_route(str(dev), {"t": "buff_end", "spell": _conc_was})
 		_buff_ended = {"spell": _conc_was, "sent": _buff_sent[_conc_was]}
 		_buff_sent.erase(_conc_was)
 		_held_keep()
@@ -2857,7 +2927,7 @@ func _conc_watch() -> void:
 	if _conc_was != "" and in_fight():
 		fight_op({"op": "spell_end", "spell": _conc_was})  # its conditions on creatures (Hold Person) come off
 	_conc_was = now
-	if load("res://core/item_play.gd").conc_check(ch, now).size():
+	if IP.conc_check(ch, now).size():
 		_saved()
 		if is_inside_tree():
 			_tell_sheets(0)
@@ -3275,6 +3345,10 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			var free: Array = load("res://core/play.gd").free_held(ch, sp_e, from) if not ch.is_empty() else []  # its condition on this player (Entangle)
 			if not _my_woke.is_empty():
 				_my_woke.conds = _my_woke.conds.filter(func(c): return not (c.spell == sp_e and c.by == from))
+			for k in _hits:  # …nor does the Undo of a later save against it put it back (_fix)
+				var past: Dictionary = U.dg(_hits[k], "ended")
+				if past.has("rec") and str(past.rec.get("by", "")) == from and str(past.rec.get("attack", "")).substr(0, 60) == sp_e:
+					past["holds"] = {}
 			if free.size():
 				_saved()
 				_conds_at = 0
@@ -3552,7 +3626,7 @@ func _told_late(wid: String) -> void:
 
 # "It can repeat the saving throw at the end of each of its turns": kept in this character's state.turnSaves as
 # {uid: the hit that did it, conds, ab, dc, hide, from, from_id, art, attack, then: what a second failure does,
-# not: the turn it doesn't count for, f: the fight it's in, does: what it does in words, when no condition goes with it (a copper dragon's
+# not: the turn it doesn't count for, by: whose concentration holds it, with: what else that ends with it (Prone), f: the fight it's in, does: what it does in words, when no condition goes with it (a copper dragon's
 # Slowing Breath), till: the round it's over in}, and asked here as their turn ends (_buzz_turn).
 var _again_key := ""
 
@@ -3643,7 +3717,7 @@ func _again_drop(uid: String) -> void:
 func _again_over(r: Dictionary, but := []) -> Array:
 	var Play = load("res://core/play.gd")
 	var uid := str(r.get("uid", ""))
-	var off: Array = (r.get("conds", []) as Array).filter(func(c): return not c in but and Play.has_condition(ch, c))
+	var off: Array = (r.get("conds", []) + U.ag(r, "with")).filter(func(c): return not c in but and Play.has_condition(ch, c))
 	for c in off.duplicate():
 		if _cond_less(str(c), uid):
 			off.erase(c)  # something else still holds them in it
@@ -3667,6 +3741,8 @@ func _rider_op(h: Dictionary, cf: String) -> Dictionary:
 		op.merge({"till": str(h.cond_till), "till_by": str(h.get("from_id", ""))})
 	if cf != "Prone" and str(h.get("cond_again", "")) != "":
 		op["again"] = str(h.cond_again) if h.get("hide_dc", false) != true else RegEx.create_from_string(", DC \\d+").sub(str(h.cond_again), "")  # (every screen reads it)
+		if U.dg(h, "rider").get("next", false) == true and U.dg(h.rider, "then").size():
+			op["then"] = h.rider.then  # (a medusa's gaze: what the reminder says a second failure does)
 	return op
 
 # The saves that wait for this player's turn to start (_hit_in at_turn), one after the other. An area on the map asks
@@ -3688,7 +3764,8 @@ func _turn_saves_go() -> void:
 		var line := _zone_line(str(h.get("from_dev", "")), str(h.get("attack", "")))
 		var a := _zone_shape(line, str(h.get("ed", "2014")))
 		if a.is_empty() or me.is_empty() or h.get("conc", false) != true:
-			go.append(h)  # aimed at them, with no map: once
+			if h.get("asked", false) != true:  # (a held area's own ask is for who stands in it: with no token, nobody knows)
+				go.append(h)  # aimed at them, with no map: once
 			continue
 		var next: Dictionary = h.duplicate(true)
 		next["asked"] = true
@@ -3851,8 +3928,8 @@ func take_hit(h: Dictionary) -> void:
 		var rider: Dictionary = h.rider if h.get("rider") is Dictionary else {}
 		var worse: Dictionary = rec0.get("then", {}) if not made and rec0.get("then") is Dictionary else {}
 		if not rec0.is_empty() and (made or worse.size()):
-			var back := {"rec": rec0.duplicate(true), "holds": {}}
-			for c1 in rec0.conds:
+			var back := {"rec": rec0.duplicate(true), "holds": {}, "round": int(my_fight().get("round", 0))}
+			for c1 in rec0.conds + U.ag(rec0, "with"):
 				back.holds[c1] = Fight.holds_of(my_any_entry(), str(c1)).filter(func(x): return str(x.get("uid", "")) == str(rec0.uid))
 			h["ended"] = back
 			h["cond_ended"] = ", ".join(_again_over(rec0, worse.get("conds", [])))
@@ -3921,6 +3998,11 @@ func take_hit(h: Dictionary) -> void:
 					rec.merge({"from": str(h.get("who", h.get("from", ""))), "conc": str(h.get("from_dev", "")), "then": {"conds": ["Unconscious"], "wake": true}}, true)
 					if h.get("_mine", false) == true and is_my_turn():
 						rec["not"] = _turn_key()
+				if h.get("conc", false) == true:  # a friend's spell: whose, for the Undo of a save that ended it (_fix)
+					rec["by"] = str(h.get("from_dev", ""))
+					# What it holds beside them ends with it: 2024's Hideous Laughter, Prone (2014's only falls).
+					if Play.has_condition(ch, "Prone") and "Prone" in (str(h.get("cond_put", "")) + ", " + str(h.get("cond_also", ""))).split(", ", false) and not (h.get("cond_stays") is Array and "Prone" in h.cond_stays):
+						rec["with"] = ["Prone"]
 				if got.is_empty():
 					rec["does"] = words
 					rec["till"] = int(my_fight().get("round", 0)) + (int(h.cond_left) if int(h.get("cond_left", 0)) > 0 else 10)
@@ -4030,11 +4112,13 @@ func take_hit(h: Dictionary) -> void:
 	# Sleet Storm: a failure ends their concentration (2024), or it's a CON save of its own (2014: core/play.gd concentration_dc).
 	var owed := 0
 	var broke := {}
+	var broke_fx := []  # and what it did for them (core/item_play.gd conc_check ends it: here, or as their sheet is drawn)
 	if Play.concentration(ch) != "" and hp0 > 0:
 		if h.get("breaks", false) == true and h.get("save_made", true) == false:
 			for k in ["concentration", "concFight", "concLevel", "concAt", "grown"]:
 				if st.has(k):
 					broke[k] = st[k]
+			broke_fx = load("res://core/item_play.gd").all_on(ch).filter(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("from", "")) == "" and str(r.get("conc", "")) == str(broke.get("concentration", "-"))).map(func(r): return r.duplicate(true))
 			h["save_said"] = str(h.get("save_said", "")) + "; %s ends" % Play.end_concentration(ch)
 		elif int(h.get("conc_dc", 0)) > 0 and dmg <= 0:
 			owed = -clampi(int(h.conc_dc), 1, 40)
@@ -4052,7 +4136,7 @@ func take_hit(h: Dictionary) -> void:
 	_hits.erase(rec.id)
 	_hits[rec.id] = rec.merged({"conc": (dmg if dmg > 0 else owed) if not lost else 0, "cond": str(h.get("cond_put", "")), "cond_also": str(h.get("cond_also", "")), "tired": tired, "with": str(h.get("with", "")), "ended": h.get("ended", {}),
 		"image": image.r if image.get("gone", false) and not image.get("missed", false) else {}, "fix": {}, "taken": dmg, "fall": int(h.get("fall", 0)) > 0, "f": str(my_fight().get("id", "")),
-		"broke": broke, "drain": str(U.dg(h, "drain").get("type", "")) if h.has("drain") and int(cut.get("n", 0)) > 0 else null, "now": Play.hit_state(ch),
+		"broke": broke, "broke_fx": broke_fx, "drain": str(U.dg(h, "drain").get("type", "")) if h.has("drain") and int(cut.get("n", 0)) > 0 else null, "now": Play.hit_state(ch),
 		"shape0": sh0 if Play.shape(ch).is_empty() else {}, "temp0": temp0}, true)  # (a save that put them out ended the shape before the damage)
 	h["taken"] = dmg
 	h["each"] = each
@@ -4205,6 +4289,7 @@ func _fix_hp(id: String, back: int, why: String, how := {}) -> void:
 	if U.dg(rec, "broke").size() and Play.concentration(ch) == "":
 		(ch.state as Dictionary).merge(rec.broke, true)
 		_conc_again()
+		load("res://core/item_play.gd").undo_end(ch, U.ag(rec, "broke_fx"))  # what it did for them too: Bless, Haste
 		said.append("you keep %s" % str(rec.broke.concentration))
 	var off := _conds_back(id, rec)
 	if off.size():
@@ -4541,7 +4626,8 @@ func _conc_again() -> void:
 			# spell from a fight gone (Antigravity's read).
 			var rec: Dictionary = (_buff_ended.sent[dev] as Dictionary).duplicate()
 			if rec.is_empty():
-				continue  # caught in its area (hold_on), not given it
+				hold_on(str(dev), back)  # caught in its area, not given it: they hear when it ends, still
+				continue
 			rec["fight"] = ""
 			rec["rounds"] = 0
 			send_buff(str(dev), rec)
@@ -5636,8 +5722,8 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 		var stop: String = load("res://core/play.gd").cant_act(ch)
 		if stop != "":
 			return "%s: no actions, bonus actions or reactions." % stop
-		if kind == "reaction" and Lasting.slow(load("res://core/play.gd").conditions(ch)) != "":
-			return "%s: no reactions." % Lasting.slow(load("res://core/play.gd").conditions(ch))
+		if kind == "reaction" and no_reacts() != "":
+			return "%s: no reactions." % no_reacts()
 	var e := my_entry()
 	if kind == "reaction":
 		return "Surprised: no reaction until your first turn is over." if surprised() else spell_why(a)
@@ -5652,6 +5738,8 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 	if int(fight.get("round", 0)) <= 0:
 		return "Not yet: initiative first."
 	if not is_my_turn():
+		if kind in ["attack", "cast"] and _ready_kept() and no_reacts() != "":
+			return "%s: no reactions, so not what you readied." % no_reacts()
 		if kind in ["attack", "cast"] and not a.get("ritual", false) and readied(a):
 			var w := spell_why(a, turn)
 			return "" if w == "" else "%s A readied spell counts as cast on the turn you readied it." % w
@@ -5861,13 +5949,7 @@ func one_attack() -> bool:
 # The sheet's turn kit (core/fight.gd turn_kit), kept for the character as it is: a level up (Extra
 # Attack at 5), a feature added or a beast's shape (its Multiattack) makes it anew.
 func _kit() -> Dictionary:
-	var id := ""
-	if ch is Dictionary:
-		var lv := 0
-		for c in (ch.get("classes", []) if ch.get("classes") is Array else []):
-			lv += int(c.get("level", 0)) if c is Dictionary else 0
-		var shp = ch.get("state", {}).get("shape") if ch.get("state") is Dictionary else null
-		id = "%s|%d|%d|%s" % [str(ch.get("id", "")), (ch.features as Array).size() if ch.get("features") is Array else 0, lv, (str(shp.get("key", "")) if shp is Dictionary else "") + ("|1" if Lasting.of(load("res://core/play.gd").conditions(ch)).size() else "")]
+	var id := Fight.kit_key(ch if ch is Dictionary else {})
 	if _act_kit.is_empty() or _act_kit_for != id:
 		_act_kit = Fight.turn_kit(ch, load("res://core/engine.gd").compute(ch)) if ch is Dictionary and not ch.is_empty() else Fight.turn_kit({}, {})
 		_act_kit_for = id
@@ -6915,7 +6997,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var up: bool = Fight._cond_of(e, "Prone").is_empty()
 			# 2024's Sleep, the second failed save: Unconscious is the spell's as the first one's Incapacitated was.
 			if on and Fight.sleeps_on(e, n) and not op.has("wake"):
-				var src = (e.by_spell as Dictionary).get("Incapacitated") if e.get("by_spell") is Dictionary else null
+				var src = Fight.asleep(e).get("by")
 				op = op.merged({"wake": true})
 				if src is Dictionary and str(op.get("by", "")) == "":
 					op.merge({"by": str(src.get("dev", "")), "spell": str(src.get("spell", ""))}, true)
@@ -6935,8 +7017,12 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if on and str(op.get("again", "")) != "":
 				put["again"] = str(op.again).left(40)  # "CON save, DC 15": it saves again as each of its turns ends (core/reminders.gd)
 				put["since"] = str(op.get("since", _turn_key())).left(100)  # (that turn's end isn't its next one's: core/turn_due.gd _nap)
+				put["then"] = _then_clean(op.get("then"))
 			else:
 				put.erase("again")
+				put.erase("then")
+			if U.dg(put, "then").is_empty():
+				put.erase("then")
 			if on and op.get("only", false) == true:
 				put["only"] = true  # a paladin's Abjure Foes: its turn is a move, an action or a bonus action (core/reminders.gd)
 			else:
@@ -7016,10 +7102,12 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					dl[dk]["drunk"] = clampi(int(U.num(dr.drunk)), 1, 999)
 				if dr.get("fx") is Array:  # what each creature's damage set off, for the Undo: [its id, that damage's]
 					dl[dk]["fx"] = (dr.fx as Array).slice(0, 20).filter(func(x): return x is Array and x.size() == 2).map(func(x): return [str(x[0]).left(40), str(x[1]).left(60)])
-				if dr.get("nap") is Dictionary:  # 2024's Sleep, the second save (ui/turn_due.gd _nap_back)
+				if dr.get("nap") is Dictionary:  # a save made again, and what it ended (ui/turn_due.gd _nap_back)
 					dl[dk]["nap"] = {"up": dr.nap.get("up", false) == true, "sec": dr.nap.get("sec", false) == true, "seen": dr.nap.get("seen", false) == true}
-					if str(dr.nap.get("n", "")) != "":
-						dl[dk].nap.merge({"n": str(dr.nap.n).left(20), "left": int(U.num(dr.nap.get("left", -1)))})
+					if dr.nap.get("lr", false) == true:
+						dl[dk].nap["lr"] = true
+					if dr.nap.get("l") is Array:
+						dl[dk].nap.merge({"lead": str(dr.nap.get("lead", "")).left(60), "now": U.ag(dr.nap, "now").slice(0, 4).map(func(x): return str(x).left(20)), "l": (dr.nap.l as Array).slice(0, 8).filter(func(x): return x is Dictionary).map(_held_clean)})
 					for x in ["uid", "again"]:
 						dl[dk].nap[x] = str(dr.nap.get(x, "")).left(40)
 					for x in ["by", "src"]:
@@ -7055,7 +7143,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				for cn in (x.get("conds", []) as Array).map(func(c): return str(c.n)):
 					for h in Fight.holds_of(x, cn).filter(its).slice(0, 1):
 						var had: Dictionary = Fight._cond_of(x, cn)
-						off.append({"id": str(x.id), "n": cn, "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "wake": h.get("wake", false) == true, "sec": had.get("sec", false) == true, "seen": had.get("seen", false) == true, "by": (h.by as Dictionary).duplicate(), "again": str(h.get("again", "")), "since": str(h.get("since", ""))})
+						off.append({"id": str(x.id), "n": cn, "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "wake": h.get("wake", false) == true, "sec": had.get("sec", false) == true, "seen": had.get("seen", false) == true, "by": (h.by as Dictionary).duplicate(), "again": str(h.get("again", "")), "since": str(h.get("since", "")), "then": U.dg(h, "then")})
 						if Fight.hold_off(x, cn, its):
 							continue  # something else holds it still (core/fight.gd hold_two)
 						Fight.set_cond(fight, str(x.id), cn, false)
@@ -7083,7 +7171,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					continue
 				var others: Array = Fight.holds_of(x, str(h.n))
 				if others.size():  # it has it from something else too
-					Fight._hold_show(x, str(h.n), others + [{"left": int(h.left), "by": h.by}.merged({"wake": true} if h.get("wake", false) else {}).merged({"uid": h.uid} if str(h.get("uid", "")) != "" else {})])
+					Fight._hold_show(x, str(h.n), others + [{"left": int(h.left), "by": h.by}.merged({"wake": true} if h.get("wake", false) else {}).merged({"uid": h.uid} if str(h.get("uid", "")) != "" else {}).merged({"again": h.again, "since": h.since} if str(h.get("again", "")) != "" else {}).merged({"then": h.then} if U.dg(h, "then").size() else {})])
 					continue
 				Fight.set_cond(fight, str(h.id), str(h.n), true, int(h.left))
 				if h.get("wake", false):
@@ -7093,8 +7181,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				for k in ["sec", "seen"]:
 					if h.get(k, false):
 						Fight._cond_of(x, str(h.n))[k] = true
-				if str(h.get("again", "")) != "":  # 2024's Sleep: its second save is still to come
-					Fight._cond_of(x, str(h.n)).merge({"again": h.again, "since": h.since}, true)
+				if str(h.get("again", "")) != "":  # Hold Person, 2024's Sleep: a save is still to come
+					Fight._cond_of(x, str(h.n)).merge({"again": h.again, "since": h.since}.merged({"then": h.then} if U.dg(h, "then").size() else {}), true)
 				if not (x.get("by_spell") is Dictionary):
 					x["by_spell"] = {}
 				x.by_spell[str(h.n)] = h.by
@@ -7878,8 +7966,15 @@ func reaction_spent() -> bool:
 func readied(a := {}) -> bool:
 	return _ready_open() and str(turn.get("ready", "")) != "move" and (not reaction_used or _ready_beam(a))
 
+# The Slow spell and its like (core/lasting.gd): no reactions, a readied attack, spell or move among them. "" for none.
+func no_reacts() -> String:
+	return Lasting.slow(load("res://core/play.gd").conditions(ch)) if ch is Dictionary and not ch.is_empty() else ""
+
 # Ready in your last turn, and your next one hasn't started.
 func _ready_open() -> bool:
+	return _ready_kept() and no_reacts() == ""
+
+func _ready_kept() -> bool:
 	if not in_fight() or is_my_turn() or my_entry().is_empty() or not (turn.get("did") is Array) or "Ready" not in turn.did:
 		return false
 	var key := str(turn.get("key", "")).rsplit(":", true, 1)

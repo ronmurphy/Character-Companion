@@ -193,7 +193,7 @@ func _spells(y: String) -> void:
 # 2024's stone golem casts Slow: its concentration holds whoever fails.
 func _golem() -> void:
 	await _foes([["g", "Golem", "stone-golem", {"ed": "2024", "c": 11, "r": 10}], ["holt", "Holt", "", {"dev": "dev2", "owner": "dev2", "c": 11, "r": 11}]])
-	net.sheets = {"dev2": hero("Fighter", 5, [], "2024")}
+	_holt_in("2024")
 	var a := act("stone-golem", "2024", "Slow")
 	var rec := MS.read(a)
 	var state := {"send": {"attack": "Slow", "dmg": 0, "rec": rec, "where": MS.where(a), "dc_ab": "WIS"}}

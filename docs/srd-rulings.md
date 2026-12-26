@@ -199,3 +199,8 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **A hit changed or undone** works out every later hit again from where it leaves them; healing, temporary hit points
   and death saves in between stay. What a drop ended (Rage, a beast's shape) comes back if they never dropped, but not
   after a rest.
+- **A save made again as each turn ends** (Hold Person, a rogue's Poison, a medusa's gaze): each effect has its own,
+  though their DCs are the same; one effect has one, whatever it puts on, and the same caster's same effect on it twice
+  too. A creature's is a button on the DM's screen, never rolled by itself: the DM may use a Legendary Resistance.
+- **A monster that lost its concentration by being Incapacitated** doesn't get it back by saving on the same turn, only
+  when what Incapacitated it is undone.
