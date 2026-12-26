@@ -480,7 +480,7 @@ static func npc(rec: Dictionary, id: String) -> Dictionary:
 
 # A new one: a name no one on the map has (core/monster_names.gd's own names), a Commoner.
 static func new_npc(rec: Dictionary, year: String, rng: RandomNumberGenerator = null) -> Dictionary:
-	return {"id": "np%d%03d" % [Time.get_unix_time_from_system(), randi() % 1000], "name": npc_name(rec, rng),
+	return {"id": "np%d%08d" % [Time.get_unix_time_from_system(), randi() % 100000000], "name": npc_name(rec, rng),
 		"who": "", "key": NPC_KEY, "ed": year, "mood": "indifferent", "shown": "", "notes": ""}
 
 # A name from the app's own list that no NPC or token on this map has yet ("" when all are).

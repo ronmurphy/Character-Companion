@@ -912,29 +912,14 @@ func _heroic_reroll() -> void:
 	var title := str(was.get("title", "that d20"))
 	var mode := str(was.get("mode", ""))
 	var dice: Array = (was.get("dice", [was.d]) as Array).duplicate()
-	var real: bool = was.get("real", false) and RollPad.real_dice()
-	var said := ""
-	var fell := 0
-	if real:
-		var got: Dictionary = await RollPad.ask(get_tree(), t, "Heroic Inspiration · " + title, "d20", int(was.bonus) - int(was.minus),
-			"Roll your lower d20 again, then enter the %s of the two." % ("higher" if mode == "adv" else "lower") if mode != "" else "Roll that d20 again.")
-		got = await RollPad.lucky_again(get_tree(), t, "Heroic Inspiration · " + title, int(was.bonus) - int(was.minus), got, Play.lucky(ch), mode)
-		if got.has("cancel") or not is_inside_tree():
-			return  # not used after all
-		real = got.has("n")
-		if real:
-			fell = int(got.n)
-			dice = [fell]
-			said = str(got.get("luck", ""))
-	if not real:
-		var k := dice.find(dice.min())
-		dice[k] = randi_range(1, 20)
-		# The reroll is still the d20 of a D20 Test: a halfling's 1 is rolled again (core/play.gd luck_dice).
-		var lk := Play.luck_dice(ch, str(was.get("kind", "check")), dice, mode)
-		if not lk.is_empty():
-			dice = lk.dice
-			said = str(lk.said)
-		fell = int(dice[0]) if dice.size() == 1 else (int(dice.max()) if mode == "adv" else int(dice.min()))
+	var q := {"kind": str(was.get("kind", "check")), "mode": mode, "dice": dice, "d": int(dice[0]) if dice.size() == 1 else int(was.d), "real": was.get("real", false) and RollPad.real_dice()}
+	var got: Dictionary = await AgainUi.one_again(get_tree(), t, ch, q, "Heroic Inspiration · " + title, int(was.bonus) - int(was.minus))
+	if got.is_empty() or not is_inside_tree():
+		return  # not used after all
+	dice = got.dice
+	var said := str(got.luck)
+	var fell := int(got.d)
+	if not got.typed:
 		_hand.add_d20({"d": fell, "dice": dice})
 	_status_set("insp", false)
 	var rt := {"d": fell, "line": ""}

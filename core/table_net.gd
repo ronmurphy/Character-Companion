@@ -3406,8 +3406,8 @@ func _again_over(r: Dictionary, but := []) -> Array:
 func _rider_op(h: Dictionary, cf: String) -> Dictionary:
 	var left := int(h.get("cond_left", -1)) if cf != "Prone" or not h.has("rider") else -1
 	var its: bool = str(h.get("cond_till", "")) == "its"
-	if left == 1 and h.has("rider") and not its and h.get("_mine", false) == true:
-		left = 2  # this turn's end isn't "the end of its next turn"
+	if left == 1 and h.has("rider") and not its and h.get("_mine", false) == true and is_my_turn():
+		left = 2  # this turn's end isn't "the end of its next turn" (over already when they answered late: the next one is)
 	var op := {"op": "cond", "id": str(my_entry().get("id", "")), "n": cf, "on": true, "left": clampi(left, 1, 100) if left > 0 else -1, "uid": str(h.get("id", "")),
 		# (A drow's bolt, a pseudodragon's sting: damage wakes them, and they're still Poisoned.)
 		"wake": h.get("cond_wake", false) == true and not (cf == "Poisoned" and str(h.get("cond_fail", "")).contains("Unconscious"))}

@@ -250,6 +250,7 @@ func _roll() -> void:
 	var r := {"n": n, "app": true}
 	if _mode > 0:
 		r["how"] = "%s: %d and %d" % ["advantage" if _mode == 1 else "disadvantage", a, b]
+		r["dice"] = [a, b]  # (one of them may be rolled again: _question)
 	if not lk.is_empty():
 		r["how"] = ", ".join([str(r.get("how", "")), str(lk.said)].filter(func(x): return x != ""))
 	_counts(r)
@@ -354,6 +355,6 @@ func _question(r: Dictionary) -> Dictionary:
 	if load("res://core/item_play.gd").bless(_ch) != "":
 		r["b4"] = randi_range(1, 4)
 		plus.append([int(r.b4), "Bless"])
-	return {"kind": "save", "ab": _ab.substr(0, 3).to_lower(), "title": _title(), "what": _what, "d": int(r.n), "dice": [], "bonus": _bonus, "plus": plus,
+	return {"kind": "save", "ab": _ab.substr(0, 3).to_lower(), "title": _title(), "what": _what, "d": int(r.n), "dice": r.get("dice", []), "bonus": _bonus, "plus": plus,
 		"might": load("res://core/class_play.gd").might(_ch, "save", _ab), "dc": 0 if _hide else _dc, "hidden": _hide, "mode": ["", "adv", "dis"][_mode],
 		"fail": str(load("res://core/play.gd").d20_effects(_ch, "save", _ab).fail)}

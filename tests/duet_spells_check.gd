@@ -10,7 +10,7 @@ const DmCard := preload("res://ui/dm_card.gd")
 const Reactions := preload("res://core/reactions.gd")
 const MonsterSaves := preload("res://core/monster_saves.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
-const HOW_MANY := 87
+const HOW_MANY := 88
 
 func _run() -> void:
 	await _later()
@@ -300,6 +300,9 @@ func _bow() -> void:
 	var bow := {"id": "ob", "name": "Oathbow", "equipped": true, "attuned": true, "requiresAttunement": true, "quantity": 1}
 	c.items.append(bow)
 	ok("an Oathbow: an enemy sworn", ItemPlay.set_switch(c, bow, true) == "" and not ItemPlay.sworn(c).is_empty())
+	ItemPlay.set_switch(c, bow, false)
+	ok("…off again within a minute, a mistake: another can be sworn", ItemPlay.set_switch(c, bow, true) == "" and not ItemPlay.sworn(c).is_empty(), c.state)
+	ItemPlay.sworn(c)["at"] -= 90
 	ItemPlay.set_switch(c, bow, false)
 	ok("…dead: no other before the next dawn", ItemPlay.set_switch(c, bow, true).contains("next dawn") and ItemPlay.sworn(c).is_empty(), c.state)
 	Play.long_rest(c)

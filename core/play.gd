@@ -1926,7 +1926,7 @@ static func add_item(ch: Dictionary, d: Dictionary) -> String:
 	var inside := SRDItems.pack_items(d, _rules(ch))
 	if inside.size():
 		return add_pack(ch, d, inside)
-	var id := "own-%d-%d" % [Time.get_unix_time_from_system(), randi() % 100000]
+	var id := "own-%d-%d" % [Time.get_unix_time_from_system(), randi()]  # (of 100,000, two made in one second were now and then the same)
 	var mx := int(U.num(d.get("charges")))
 	var it := {"id": id, "name": str(d.get("name", "Item")), "quantity": maxi(1, int(U.num(U.orv(d.get("quantity"), 1)))),
 		"weight": maxf(0.0, U.num(d.get("weight"))), "equipped": U.truthy(d.get("equipped")), "attuned": false,

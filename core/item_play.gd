@@ -438,7 +438,8 @@ static func set_switch(ch: Dictionary, it: Dictionary, on: bool, fight_id := "",
 	if not on:
 		var gone := records(ch).filter(func(r): return str(r.get("kind", "")) == "switch" and str(r.get("id", "")) == id)
 		_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
-		if e.get("next_dawn", false) and gone.size():
+		# Off within a minute: switched on by mistake, and another can be sworn at once (the review, 2026-12-26).
+		if e.get("next_dawn", false) and gone.any(func(r): return Time.get_unix_time_from_system() - U.num(r.get("at")) > 60):
 			_st(ch)["itemDawn"] = U.dg(_st(ch), "itemDawn").merged({"sw:" + id: 1}, true)
 		return _conds_after(ch, gone)
 	if is_on(ch, id):

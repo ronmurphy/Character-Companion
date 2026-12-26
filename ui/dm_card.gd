@@ -2301,8 +2301,8 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 			CP.struck(net._turn_key(), str(tk.get("id", "")), to_dev)
 		state.erase("log_id")
 		# A charge's Prone (the 2024 boar's Gore): on the target with the hit, in the fight.
-		if str(send.get("cond", "")) != "" and net.in_fight() and to_id != "":
-			net.fight_op({"op": "cond", "id": to_id, "n": str(send.cond), "on": true, "uid": str(state.sent)})
+		if str(send.get("cond", "")) != "":
+			_put_on(net, tk, {"conds": [str(send.cond)]}, to_id, str(state.sent))
 		if state.get("fx_later", false):  # no AC known at the roll: the hit plays now
 			state.erase("fx_later")
 			monster_fx(mv, tk, {"name": str(send.attack), "dmg": [{"type": str(send.type).split(" and ")[0]}]}, "hit", send.get("crit", false) == true, false, to_id)

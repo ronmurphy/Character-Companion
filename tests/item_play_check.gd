@@ -38,6 +38,14 @@ func hero(year: String) -> Dictionary:
 
 # A free-rules item as the Gear tab adds it, equipped unless said, and attuned (the others' attunement
 # ended: three slots). Its id.
+# Two items made in the same second are two (their ids shared 100,000 numbers: now and then a potion was another item).
+func _ids() -> void:
+	var ch := {"meta": {"rules": "2014"}, "items": []}
+	var seen := {}
+	for i in 1500:
+		seen[Play.add_item(ch, {"name": "Torch"})] = true
+	ok("1500 items made at once: 1500 ids", seen.size() == 1500, seen.size())
+
 func add(ch: Dictionary, name: String, wear := true) -> String:
 	var d: Dictionary = SRD.find(name, str(ch.meta.rules))
 	ok("%s %s is in the free rules" % [ch.meta.rules, name], not d.is_empty(), name)
@@ -360,6 +368,7 @@ func review_fixes(y: String) -> void:
 		ok(y + " Luck Blade in the item spells", false, ItemSpells.options(ch))
 
 func _init() -> void:
+	_ids()
 	for y in ["2014", "2024"]:
 		var ch := hero(y)
 		var c := Rules.compute(ch)

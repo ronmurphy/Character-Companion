@@ -6,7 +6,7 @@ extends "res://tests/monster_saves_check.gd"
 const TurnDue := preload("res://core/turn_due.gd")
 const TurnHarm := preload("res://core/turn_harm.gd")
 const HitBack := preload("res://core/hit_back.gd")
-const THESE := 59
+const THESE := 61
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -112,6 +112,18 @@ func _how_long() -> void:
 	await _frames()
 	_next()
 	ok("…nor when the save was rolled late, on the player's turn", conds(net, "me").is_empty(), conds(net, "me"))
+	# The other way round: an opportunity attack on the player's turn, and the DM went on before they rolled.
+	_fight(cleric(5, "2014"))
+	net.fight.cur = "me"
+	_bite("c3b", ghoul)
+	await _until_card()
+	net.fight.cur = "w1"
+	_card()._finish({"n": 1, "app": true})
+	await _frames()
+	_next()
+	ok("…hit on their turn, rolled after it: all through their next one", str(net.fight.cur) == "me" and conds(net, "me") == ["Paralyzed"], [net.fight.cur, conds(net, "me")])
+	_next()
+	ok("…and over as that one ends", conds(net, "me").is_empty(), conds(net, "me"))
 	# A cockatrice the same: "at the end of its next turn" is the turn that has come since.
 	_fight(cleric(5, "2014"))
 	_bite("c4", MS.read(act("2014", "cockatrice", "Bite")))

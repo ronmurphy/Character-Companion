@@ -14,7 +14,7 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 | The bonus once only, doubled or halved once | p. 77 | p. 8 | `core/engine.gd compute`: the skill's 0, half, 1 or 2 | unit, srd_fixes | right |
 | Advantage, disadvantage: two d20s, never more; both cancel | p. 76 | p. 7–8 | `core/play.gd roll_d20`, `d20_effects` | dice, unit | right |
 | …used once, then gone (the one-roll advantage; 2014's Inspiration goes through it) | p. 76 | | `core/play.gd d20_used`: a save the DM calls uses it up too (`core/table_net.gd take_hit`) | checks_combat | **fixed** |
-| A reroll with two dice: only one of them, your choice | p. 76 | p. 8 | Halfling's Luck (`luck_dice`); Heroic Inspiration rerolls the lower of the two | dice, unit, checks_combat | **fixed** |
+| A reroll with two dice: only one of them, your choice | p. 76 | p. 8 | Halfling's Luck (`luck_dice`); Heroic Inspiration, Indomitable, a monk's point and Seeking Spell reroll the lower of the two (`ui/again.gd one_again`) | dice, unit, checks_combat, again | **fixed** |
 | Heroic Inspiration: reroll any die just rolled, the new one stands | | p. 8 | `ui/sheet.gd _heroic_reroll`: the sheet's last d20; Bless's d4 and a bard's die stay in the total, and it's in History. Not a save the DM calls, nor a die that isn't a d20 | paladin_ranger_rogue (Reliable Talent only), checks_combat | **partly** |
 | …one at a time; a second may go to someone without | | p. 8 | One, yes; giving it, no (with 2014's in section 1) | | **partly** |
 | Checks and saves: d20, the modifier, proficiency, against a DC | p. 77, 83 | p. 6–7 | `ui/sheet.gd _roll_check`, `core/table_net.gd take_hit` | save_call_unit, unit | right |

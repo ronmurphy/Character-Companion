@@ -139,6 +139,22 @@ func _rules() -> void:
 		and _ids(r14, might.merged({"dc": 17})).is_empty() and _ids(r14, might.merged({"dc": 17, "d": 8}, true)) == ["bard"], [_ids(r14, might.merged({"dc": 17})), _ids(r14, might.merged({"dc": 17, "d": 8}, true))])
 	Play.drop_inspired(r14)
 	ok("a death save's 1: a new roll, not a die added to it", _ids(f24, death) == ["indomitable"], _ids(f24, death))
+	_one_die(f24, f14)
+
+# "You can reroll only one of the dice" (SRD 5.1; 5.2 the same): the lower one, and the other stays.
+func _one_die(_f24: Dictionary, f14: Dictionary) -> void:
+	var f24 := _pc("2024", "Fighter", 9, ["Indomitable"], {"Indomitable": [1, 0, "long"]})
+	var q := {"kind": "save", "bonus": 1, "dc": 15}
+	var dis := q.merged({"mode": "dis", "d": 4, "dice": [11, 4]})
+	var adv := q.merged({"mode": "adv", "d": 11, "dice": [4, 11]})
+	ok("disadvantage, 4 and 11, DC 15: the 11 stays, so 2014's can't make it and isn't asked; at DC 12 it is", _ids(f14, dis).is_empty() and _ids(f14, dis.merged({"dc": 12}, true)) == ["indomitable"], [_ids(f14, dis), _ids(f14, dis.merged({"dc": 12}, true))])
+	ok("…2024's + 9 can: 11 + 1 + 9 makes 21, not 22", _ids(f24, dis.merged({"dc": 21}, true)) == ["indomitable"] and _ids(f24, dis.merged({"dc": 22}, true)).is_empty())
+	ok("…advantage: a 20 on the new one makes 21", _ids(f14, adv.merged({"dc": 21}, true)) == ["indomitable"] and _ids(f14, adv.merged({"dc": 22}, true)).is_empty())
+	ok("…a hidden DC: two 4s with disadvantage, a new die changes nothing in 2014", _ids(f14, dis.merged({"dc": 0, "dice": [4, 4]}, true)).is_empty() and _ids(f24, dis.merged({"dc": 0, "dice": [4, 4]}, true)) == ["indomitable"] and _ids(f14, dis.merged({"dc": 0}, true)) == ["indomitable"])
+	ok("…a death save with two 1s: nothing", _ids(f24, {"kind": "save", "mode": "dis", "d": 1, "dice": [1, 1], "dc": 10, "nat": true}).is_empty())
+	var notes := [adv, dis.merged({"dc": 12}, true), q.merged({"mode": "dis", "d": 4, "dice": []}), q.merged({"d": 4})].map(func(x): return str(Again.options(f14, x)[0].note).get_slice("rest. ", 1))
+	ok("…and the card says which", notes == ["Only the 4 is rolled again; the 11 stays, and the higher counts.", "Only the 4 is rolled again; the 11 stays, and the lower counts.",
+		"Only your lower d20, and the lower of the two counts.", "The new roll counts, even if it's lower."], notes)
 
 # ---------- the DM's save card ----------
 func _card() -> Node:
@@ -204,6 +220,38 @@ func _saves() -> void:
 	tap_text("Keep the ", true)
 	await _frames()
 	ok("Keep: the save fails as it was, nothing spent", h3.get("save_made", true) == false and not str(h3.save_said).contains("Indomitable") and _used(f, "Indomitable") == 0, h3.get("save_said"))
+	# With two d20s: one of them again, on the card's own roll.
+	for mode in ["adv", "dis"]:
+		var bad := []
+		var tried := 0
+		for i in 40:
+			f.resources[0].used = 0
+			var hx := _hit("agx%s%d" % [mode, i], {"dc": 26 if mode == "adv" else 24})
+			net._hit_in(hx)
+			await _frames(2)
+			var c := _card()
+			c._mode = 1 if mode == "adv" else 2
+			seed(i)
+			c._roll()
+			await _frames(3)
+			var two := RegEx.create_from_string("Only the (\\d+) is rolled again; the (\\d+) stays").search(" ".join(_labels(root)))
+			if two == null:
+				if _card() != null:
+					bad.append(_labels(root))
+				continue
+			tried += 1
+			tap_text("Indomitable: roll again, +9")
+			await _frames(3)
+			var sx := str(hx.get("save_said", ""))
+			var mx := RegEx.create_from_string("d20 \\((\\d+), %s: (\\d+) and (\\d+); Indomitable: the (\\d+) rolled again, (\\d+) beside the (\\d+)\\)" % ("advantage" if mode == "adv" else "disadvantage")).search(sx)
+			if mx == null:
+				bad.append(sx)
+				continue
+			var g := range(1, 7).map(func(k): return int(mx.get_string(k)))
+			if g[3] != mini(g[1], g[2]) or g[5] != maxi(g[1], g[2]) or g[0] != (maxi(g[4], g[5]) if mode == "adv" else mini(g[4], g[5])) or g[3] != int(two.get_string(1)) or g[5] != int(two.get_string(2)):
+				bad.append(sx)
+		ok("a save with %s, Indomitable: the lower d20 again, the other stays (%d saves)" % ["advantage" if mode == "adv" else "disadvantage", tried], tried >= 8 and bad.is_empty(), [tried, bad.slice(0, 3)])
+	f.resources[0].used = 0
 	# The DC hidden: asked on any roll, without telling it.
 	var h4 := _hit("ag4", {"hide_dc": true})
 	net._hit_in(h4)
@@ -629,6 +677,48 @@ func _real() -> void:
 	_pad()._finish({"cancel": true})
 	await _frames()
 	ok("…its pad closed: not used, the 7 stays", got.size() == 1 and int(got[0][1]) == 7 and _used(f, "Indomitable") == 0, [got, f.resources])
+	# Two d20s of their own: only the one kept was typed.
+	for mode in ["adv", "dis"]:
+		got.clear()
+		f.resources[0].used = 0
+		var two := func(): got.append(await sheet._d20("save", "wis", 1, "WIS save", "", {"dc": 15, mode: ["a test"]}))
+		two.call()
+		await _frames()
+		await _type(4)
+		tap_text("Indomitable: roll again, +9")
+		await _frames()
+		var says := _labels(_pad())
+		await _type(8)
+		ok("…with %s: \"Roll your lower d20 again\", and the one they kept counts" % mode, says.has("Roll your lower d20 again, then enter the %s of the two." % ("higher" if mode == "adv" else "lower")) and got.size() == 1 and int(got[0][1]) == 18, [says, got])
+	var low := true
+	for i in 12:
+		got.clear()
+		f.resources[0].used = 0
+		var dis := func(): got.append(await sheet._d20("save", "wis", 1, "WIS save", "", {"dc": 15, "dis": ["a test"]}))
+		dis.call()
+		await _frames()
+		await _type(4)
+		tap_text("Indomitable: roll again, +9")
+		await _frames()
+		_pad()._finish({"app": true})
+		await _frames()
+		low = low and _pad() != null and _labels(_pad()).any(func(l): return l.contains("your other d20"))
+		await _type(6)
+		low = low and got.size() == 1 and int(got[0][2]) <= 6
+	ok("…the app rolls it for them: asks what the other shows, and the lower counts", low, got)
+	# Advantage, the 4 kept typed, the app rolls the lower one: it's not the 4 that goes.
+	got.clear()
+	f.resources[0].used = 0
+	var adv := func(): got.append(await sheet._d20("save", "wis", 1, "WIS save", "", {"dc": 15, "adv": ["a test"]}))
+	adv.call()
+	await _frames()
+	await _type(4)
+	tap_text("Indomitable: roll again, +9")
+	await _frames()
+	_pad()._finish({"app": true})
+	await _frames()
+	ok("…with advantage: \"the lower d20 rolled again\", beside the 4 that stays", got.size() == 1 and int(got[0][2]) >= 4 and str(got[0][3]).contains("Indomitable: the lower d20 rolled again, ") and str(got[0][3]).contains(" beside the 4"), got)
+	f.resources[0].used = 0
 	got.clear()
 	var check := func(): got.append(await sheet._d20("check", "str", 7, "Athletics check", "", {"dc": 15}))
 	check.call()

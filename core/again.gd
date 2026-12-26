@@ -21,6 +21,10 @@ extends RefCounted
 # mustn't tell; missed: an attack the DM's device called a miss; nat: a 1 fails whatever is added (a death save);
 # spell: a spell's attack; contest: against another's roll; held: a Callable, {counter's key: uses another roll may still spend}; used [ids], what went on it already; sure: a miss made a hit; was: the roll's words
 # as they were said (a missed attack's, from its message)}.
+#
+# With advantage or disadvantage (mode "adv" or "dis", dice both d20s) one d20 is rolled again, not both: "you can reroll
+# only one of the dice. You choose which one" (SRD 5.1), "only one die, not both" (5.2, page 8). The lower one, never the
+# worse pick; the other stays (2026-12-26, Claude Duet's question; it was both).
 
 const U := preload("res://core/util.gd")
 const Play := preload("res://core/play.gd")
@@ -34,6 +38,31 @@ static func total(q: Dictionary) -> int:
 	for p in q.get("plus", []):
 		n += int(p[0])
 	return maxi(n, int(q.get("might", 0)))
+
+# The d20 that stays when the other is rolled again: the higher one. 0: there's one d20, or it isn't known (their own
+# dice with disadvantage: only the one kept was typed).
+static func stays(q: Dictionary) -> int:
+	var dice: Array = q.get("dice", [])
+	if str(q.get("mode", "")) == "":
+		return 0
+	if dice.size() == 2:
+		return maxi(int(dice[0]), int(dice[1]))
+	return int(q.d) if q.mode == "adv" else 0
+
+# The one of these d20s that counts.
+static func counts(dice: Array, mode: String) -> int:
+	var a := int(dice[0])
+	return a if dice.size() < 2 or mode == "" else (maxi(a, int(dice[1])) if mode == "adv" else mini(a, int(dice[1])))
+
+const NEW := "The new roll counts, even if it's lower."
+
+# What a roll again does to this one, in words.
+static func _one_of(q: Dictionary) -> String:
+	var dice: Array = q.get("dice", [])
+	var high := "higher" if q.mode == "adv" else "lower"
+	if dice.size() < 2:
+		return "Only your lower d20, and the %s of the two counts." % high
+	return "Only the %d is rolled again; the %d stays, and the %s counts." % [mini(int(dice[0]), int(dice[1])), stays(q), high]
 
 # The roll in words: "d20 (6) + 1 + 3 Bless".
 static func said(q: Dictionary) -> String:
@@ -87,13 +116,13 @@ static func has(ch: Dictionary, kind: String, busy := {}) -> Array:
 		if not ind.is_empty():
 			var lv := Effects.class_level(ch, "Fighter") if y24 else 0
 			out.append({"id": "indomitable", "name": "Indomitable", "how": "again", "plus": lv, "key": str(ind.key), "failed": true,
-				"btn": "Indomitable: roll again" + (", +%d" % lv if lv > 0 else ""), "note": "Indomitable: %s. The new roll counts, even if it's lower." % _until(ind)})
+				"btn": "Indomitable: roll again" + (", +%d" % lv if lv > 0 else ""), "note": ("Indomitable: %s. " + NEW) % _until(ind)})
 		for n in ["Diamond Soul", "Disciplined Survivor"]:
 			var ki := _points(ch) if Effects.has_feature(ch, n) else {}
 			if not ki.is_empty():
 				var word := "focus" if y24 else "ki"
 				out.append({"id": "monk", "name": n, "how": "again", "plus": 0, "key": str(ki.key), "failed": true,
-					"btn": "%s: roll again, 1 %s" % [n, word], "note": "%s: %d %s left. The new roll counts, even if it's lower." % [n, _left(ki), word]})
+					"btn": "%s: roll again, 1 %s" % [n, word], "note": ("%s: %d %s left. " + NEW) % [n, _left(ki), word]})
 				break
 	if kind in ["check", "attack"] or (kind == "save" and y24):
 		var luck := _counter(ch, "Stroke of Luck")
@@ -116,8 +145,8 @@ static func has(ch: Dictionary, kind: String, busy := {}) -> Array:
 		var Meta = load("res://core/metamagic.gd")
 		var sp: Dictionary = Meta.points(ch) if Meta.knows(ch, "Seeking") else {}
 		if int(sp.get("left", 0)) > 0:
-			out.append({"id": "seeking", "name": "Seeking Spell", "how": "again", "plus": 0, "key": str(sp.key), "failed": true, "spells": true, "one": true,
-				"btn": "Seeking Spell: roll again, 1 point", "note": "Seeking Spell: %s left. The new roll counts, even if it's lower." % Meta.points_said(int(sp.left))})
+			out.append({"id": "seeking", "name": "Seeking Spell", "how": "again", "plus": 0, "key": str(sp.key), "failed": true, "spells": true,
+				"btn": "Seeking Spell: roll again, 1 point", "note": ("Seeking Spell: %s left. " + NEW) % Meta.points_said(int(sp.left))})
 	if kind in ["check", "save", "init"]:
 		var dk := _counter(ch, "Dark One's Own Luck")
 		if not dk.is_empty():
@@ -162,6 +191,13 @@ static func options(ch: Dictionary, q: Dictionary) -> Array:
 	# Whether an attack hit is the DM's device's to say: before that only the bard's die (it goes into the roll).
 	if kind == "attack":
 		out = out.filter(func(o): return o.id != "bard") if q.get("missed", false) else out.filter(func(o): return o.id == "bard")
+	# The best one new d20 can give: with disadvantage, no more than the one that stays.
+	var best := stays(q) if str(q.get("mode", "")) == "dis" and stays(q) > 0 else 20
+	out = out.filter(func(o): return o.how != "again" or best > d or int(o.plus) > 0)
+	if str(q.get("mode", "")) != "":
+		for o in out:
+			if o.how == "again":
+				o.note = str(o.note).replace(NEW, _one_of(q))
 	var dc := int(q.get("dc", 0))
 	if dc <= 0 or kind == "attack":
 		return out
@@ -171,8 +207,8 @@ static func options(ch: Dictionary, q: Dictionary) -> Array:
 		return []
 	var dice := out.filter(func(o): return o.how == "add").map(func(o): return [int(o.die), ""])
 	var most := total(q.merged({"plus": (q.get("plus", []) as Array) + dice}, true))  # (they go on the roll, not on Indomitable Might's least)
-	var top := total(q.merged({"d": 20}, true))  # the best a new d20 can give
-	return out.filter(func(o): return true if o.how == "made" else most >= dc if o.how == "add" else top + int(o.get("plus", 0)) >= dc)
+	var top := func(o: Dictionary) -> int: return total(q.merged({"d": best if o.how == "again" else 20}, true)) + int(o.get("plus", 0))
+	return out.filter(func(o): return true if o.how == "made" else most >= dc if o.how == "add" else top.call(o) >= dc and not (ones and o.how == "again" and best == 1))
 
 # Spent: its counter one up, or the bard's die gone.
 static func spend(ch: Dictionary, o: Dictionary) -> void:

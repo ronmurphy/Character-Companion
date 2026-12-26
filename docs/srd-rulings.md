@@ -159,7 +159,7 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **A hit a Mirror Image's duplicate took** puts nothing on you either (2024's wolf: Prone).
 - **Dispel Magic on a spell cast higher:** the level is the slot's. The app knows it while the caster concentrates on it; else the DM says.
 - **Superior Hunter's Defense (2024)** is resistance, which counts once: on a hit of two types only the one not halved yet.
-- **An Oathbow's next enemy** waits for the dawn after the last one died, or was let go.
+- **An Oathbow's next enemy** waits for the dawn after the last one died, or was let go; switched off within a minute, it was a mistake, and another can be sworn at once.
 - **The size that counts** for grapples, pushes, carrying and squeezing past is the one now: Enlarge, Reduce, their potions, Wild Shape and Large Form in it.
 - **Slowed by two different things (2024):** the Slow mastery's 10 ft at most is said of weapons, so Ray of Frost and a goliath's Frost's Chill come on top, once each.
 - **Two clubs on one row with Shillelagh:** it's on one of them, so the other hand's die is the plain one.
@@ -168,3 +168,6 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **"Until the end of its next turn"** from a hit that landed on the target's own turn: through the turn after this one.
 - **Which NPC is an enemy** for a player's shot at close range: one the DM has aimed at somebody of the party, since an NPC's mood never goes to the phones. Holy Nimbus burns only the hostile ones; an indifferent one isn't an enemy.
 - **A quasit's or tarrasque's "within line of sight":** no wall between, and it's up. Darkness and being invisible don't count.
+- **A failed roll with advantage or disadvantage, rolled again** (Indomitable, a monk 14's point, Seeking Spell, Heroic
+  Inspiration): one d20, never both, in both years. The app takes the lower one and the other stays, so with disadvantage
+  a 2014 save that can't be made that way isn't asked about. 2024's Countercharm is a new roll with advantage, by its own words.

@@ -221,47 +221,60 @@ static func _take(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary,
 					hand.add(die, n)
 			q.plus.append([n, str(o.name)])
 			return true
-	var mode := str(q.get("mode", ""))
-	# "Reroll the d20": with two, one of them (SRD 5.2, Interactions with Rerolls). The one that counted; the other stays.
-	var other := 0
-	if o.get("one", false) and mode != "":
-		var both: Array = (q.get("dice", []) as Array).duplicate()
-		both.erase(was)
-		if both.size() == 1:
-			other = int(both[0])
-		mode = ""
-	if q.get("real", false):
-		var add: int = Again.total(q.merged({"d": 0, "might": 0}, true)) + int(o.plus)
-		var got: Dictionary = await RollPad.ask(tree, t, title, "d20", add, ("Roll both d20s again and keep the %s." % ("higher" if mode == "adv" else "lower")) if mode != "" else "Roll the d20 again: the new roll counts.")
-		got = await RollPad.lucky_again(tree, t, title, add, got, Play.lucky(ch), mode)
-		if got.has("n"):
-			var mine := _beside(q, int(got.n), other)
-			_rolled(q, o, was, mine, [int(got.n)] if other <= 0 else [int(got.n), other], str(got.get("luck", "")))
-			return true
-		if not got.get("app", false):
-			return false
-	var dice := [randi_range(1, 20)]
-	if mode != "":
-		dice.append(randi_range(1, 20))
-	var luck := ""
-	var lk := Play.luck_dice(ch, "save", dice, mode)
-	if not lk.is_empty():
-		dice = lk.dice
-		luck = str(lk.said)
-	var d := int(dice[0]) if mode == "" else (maxi(int(dice[0]), int(dice[1])) if mode == "adv" else mini(int(dice[0]), int(dice[1])))
-	if hand != null:
-		hand.add_d20({"d": d, "dice": dice})
-	_rolled(q, o, was, _beside(q, d, other), dice if other <= 0 else dice + [other], luck)
-	return true
-
-# The new die beside the one that stays, with advantage or disadvantage (other 0: there's none).
-static func _beside(q: Dictionary, d: int, other: int) -> int:
-	return d if other <= 0 else (maxi(d, other) if str(q.get("mode", "")) == "adv" else mini(d, other))
-
-static func _rolled(q: Dictionary, o: Dictionary, was: int, d: int, dice: Array, luck: String) -> void:
-	q.d = d
-	q["dice"] = dice
+	var two: Array = q.get("dice", [])
+	var low := "the %d" % (was if two.size() < 2 else mini(int(two[0]), int(two[1])))
+	if two.size() < 2 and str(q.get("mode", "")) == "adv":
+		low = "the lower d20"  # (only the one kept was typed)
+	var got := await one_again(tree, t, ch, q, title, Again.total(q.merged({"d": 0, "might": 0}, true)) + int(o.plus))
+	if got.is_empty():
+		return false
+	if hand != null and not got.typed:
+		hand.add_d20({"d": int(got.fell), "dice": [int(got.fell)]})
+	q.d = int(got.d)
+	q["dice"] = got.dice
 	q.erase("was")  # (a missed attack's words, from before)
 	if int(o.plus) > 0:
 		q.plus.append([int(o.plus), str(o.name)])
-	q.notes.append("%s: the %d rolled again, %s%s" % [o.name, was, str(d) if dice.size() < 2 else "%d and %d" % [int(dice[0]), int(dice[1])], " (%s)" % luck if luck != "" else ""])
+	var now := str(got.fell)
+	if int(got.fell) <= 0:
+		low = "the lower d20"
+		now = "you kept %d" % int(got.d)
+	elif (got.dice as Array).size() > 1:
+		now += " beside the %d" % int(got.dice[1])
+	q.notes.append("%s: %s rolled again, %s%s" % [o.name, low, now, " (%s)" % got.luck if got.luck != "" else ""])
+	return true
+
+# One d20 of the roll q again: with advantage or disadvantage the lower of the two (core/again.gd stays). By the app, or
+# (q.real) their own die on the roll pad, add its bonus there. {} when a pad was closed: not used. {d, the d20 that counts
+# now; dice, the new one first; fell, the new one, 0 when they typed the one they kept; luck, a halfling's 1; typed}.
+# Heroic Inspiration (ui/sheet.gd _heroic_reroll) asks here too.
+static func one_again(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary, title: String, add: int) -> Dictionary:
+	var mode := str(q.get("mode", ""))
+	var stays: int = Again.stays(q)
+	if q.get("real", false):
+		var kept: bool = mode != "" and (q.get("dice", []) as Array).size() < 2  # only the one that counted was typed
+		var note := "Roll the d20 again: the new roll counts."
+		if kept:
+			note = "Roll your lower d20 again, then enter the %s of the two." % ("higher" if mode == "adv" else "lower")
+		elif mode != "":
+			note = "Roll one d20 again. The %d stays, and the %s counts." % [stays, "higher" if mode == "adv" else "lower"]
+		var got: Dictionary = await RollPad.ask(tree, t, title, "d20", add, note)
+		got = await RollPad.lucky_again(tree, t, title, add, got, Play.lucky(ch), mode if kept else "")
+		if got.has("n"):
+			var n := int(got.n)
+			var both := [n] if kept or stays <= 0 else [n, stays]
+			return {"d": Again.counts(both, mode), "dice": both, "fell": 0 if kept else n, "luck": str(got.get("luck", "")), "typed": true}
+		if not got.get("app", false):
+			return {}
+		if kept and stays <= 0:  # the app rolls one: the other is on their table
+			got = await RollPad.ask(tree, t, title, "d20", 0, "The app rolls your lower d20 again. What does your other d20 show, the one that stays?")
+			if not got.has("n") and not got.get("app", false):
+				return {}
+			stays = maxi(int(got.get("n", randi_range(int(q.d), 20))), int(q.d))
+	var dice := [randi_range(1, 20)] + ([stays] if stays > 0 else [])
+	var luck := ""
+	var lk := Play.luck_dice(ch, str(q.get("kind", "save")), dice, mode if stays > 0 else "")
+	if not lk.is_empty():
+		dice = lk.dice
+		luck = str(lk.said)
+	return {"d": Again.counts(dice, mode), "dice": dice, "fell": int(dice[0]), "luck": luck, "typed": false}
