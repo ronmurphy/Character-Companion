@@ -152,7 +152,8 @@ func _run() -> void:
 	await _frames()
 	var d2 = AgentDesk.new()
 	d2.ch = home.dm
-	ok("off a table, table reads the map on the screen", str(Tools.run(d2, "table", {}).content[0].text).contains("Goblin at (3, 2)"), Tools.run(d2, "table", {}).content[0].text)
+	# (Its name may be the map's own by now, "Rook (Goblin)": seen when the laptop was busy, 2026-12-25.)
+	ok("off a table, table reads the map on the screen", str(Tools.run(d2, "table", {}).content[0].text).contains(" at (3, 2) · Goblin, HP 7/7"), Tools.run(d2, "table", {}).content[0].text)
 	var ring: Control = da._hat.get_child(0)
 	# A drag moves the hat (and isn't a tap); the spot is kept.
 	var from: Vector2 = ring.global_position + Vector2(10, 10)

@@ -298,7 +298,7 @@ func _in_play() -> void:
 	var wrong := 0
 	for i in 60:
 		state.lines = DmCard._roll(st, bite, mv, state, gob)
-		var line := has_word(state.lines.map(func(l): return l[0]), "DC 11 CON save")
+		var line := has_word(state.lines.map(func(l): return l[0]), "CON save, DC 11")
 		if state.get("send", {}).get("miss", true):
 			wrong += 1 if line else 0
 		else:
@@ -306,9 +306,9 @@ func _in_play() -> void:
 			said += 1 if line else 0
 	ok("a spider's hits say their save, its misses don't", hits > 0 and said == hits and wrong == 0, [hits, said, wrong])
 	_type(st, bite, state, ["18", "4"])
-	ok("…the DM's own dice too", has_word(state.lines.map(func(l): return l[0]), "DC 11 CON save"), state.lines)
+	ok("…the DM's own dice too", has_word(state.lines.map(func(l): return l[0]), "CON save, DC 11"), state.lines)
 	_type(st, bite, state, ["1", "4"])
-	ok("…not on their miss", not has_word(state.lines.map(func(l): return l[0]), "DC 11 CON save"), state.lines)
+	ok("…not on their miss", not has_word(state.lines.map(func(l): return l[0]), "CON save, DC 11"), state.lines)
 	st = be("adult-red-dragon")
 	_type(st, act("adult-red-dragon", "2014", "Wing Attack"), state, ["16"])
 	ok("Wing Attack typed: Saved: nothing", _card().has("Saved: nothing"), _card())

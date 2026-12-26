@@ -2528,7 +2528,7 @@ func _downsides_22() -> void:
 	ok("a save's 1 typed by the DM: asked again, in Wren's name", pads.call().size() == 1 and _labels(pads.call()[0]).any(func(l): return str(l.text) == "What did Wren's d20 show?"), pads.call().size())
 	await typed.call({"cancel": true})
 	ok("…closed: the 1 stays", int(got[0].get("n", 0)) == 1, got[0])
-	for w in [["ui/hit_card.gd", 1], ["ui/dm_card.gd", 1]]:
+	for w in [["ui/hit_card.gd", 1], ["ui/dm_card.gd", 2]]:
 		ok("…%s's Type the number asks it" % w[0], FileAccess.get_file_as_string("res://" + str(w[0])).count("RollPad.lucky_again(") == int(w[1]))
 	# A salve the free rules don't have.
 	var salve := {"id": "sv1", "name": "Marsh Salve", "type": "Gear", "quantity": 2, "description": "Rub it on a wound: the creature regains 1d8 + 1 hit points."}

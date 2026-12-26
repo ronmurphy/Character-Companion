@@ -102,11 +102,8 @@ static func _button(t: Dictionary, title: String, sub: String, col: Color, fn: C
 static var _open: Control  # the red card up now (hits close together join it)
 static var _open_hits: Array = []
 
-static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
-	if ch.get("tester", false) == true:
-		return  # a test player on the DM's device (core/play_test.gd): its card on the DM's screen shows it
-	var t := _theme(ch)
-	var box := _layer(tree)
+# What they could react with to this hit now, and whether it's only too soon for it (surprised).
+static func reacts_now(tree: SceneTree, ch: Dictionary, h: Dictionary) -> Array:
 	var reacts := Reactions.for_hit(ch, str(h.get("type", "")), h)
 	# Your reaction spent this round already (Shield on the first of a monster's two hits): none
 	# offered on the next (the review, 2026-12-17: a second slot went).
@@ -116,6 +113,20 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 		reacts = []
 	elif netr != null and not netr.lock_off:  # on your own turn, the one-spell rules
 		reacts = reacts.filter(func(r): return str(r.kind) != "spell" or netr.spell_why({"spell": ch.spells[int(r.i)]}) == "")
+	return [reacts, too_soon]
+
+# Whether that hit's red card is still up (its save waits for it: core/table_net.gd _with_hit).
+static func up_for(id: String) -> bool:
+	return is_instance_valid(_open) and not _open.is_queued_for_deletion() and _open.is_inside_tree() and _open_hits.any(func(x): return str(x.get("id", "")) == id)
+
+static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
+	if ch.get("tester", false) == true:
+		return  # a test player on the DM's device (core/play_test.gd): its card on the DM's screen shows it
+	var t := _theme(ch)
+	var box := _layer(tree)
+	var can := reacts_now(tree, ch, h)
+	var reacts: Array = can[0]
+	var too_soon: bool = can[1]
 	if is_instance_valid(_open) and _open.get_parent() == box:
 		_open_hits.append(h)
 		_open.queue_free()
@@ -159,6 +170,8 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 			said = "Saved: no damage (Evasion)" if h.save_made == true else "Failed the save: half damage (Evasion)"
 		if cp != "":
 			said += ": you're %s now (it's on your sheet)" % cp.to_lower().replace(", ", " and ")
+		if h.save_made != true and h.get("does") is Array and (h.does as Array).size():
+			said += ": " + "; ".join(h.does)  # a monster's hit (core/monster_saves.gd): pushed, its Speed halved
 		var sl := K.L(said + ".", t.fb, 15, t.success if h.save_made == true else t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		sl.name = "HitSave"
 		red.add_child(sl)
@@ -181,6 +194,10 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 		red.add_child(K.L(down, t.fb, 14, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		if not sv.is_empty() and int(h.get("hp_was", 0)) <= 0:
 			red.add_child(DeathSaves.pips(t, int(sv.get("success", 0)), int(sv.get("fail", 0)), 18.0, Callable(), true))
+	if h.get("then_save", false) == true and str(h.get("death", "")) != "dead":
+		var nx := K.L("A save comes next%s." % (": tap here when you're done" if reacts.size() else ""), t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		nx.name = "SaveNext"
+		red.add_child(nx)
 	var secs := REACT_S if reacts.size() else SHOW_S
 	red.add_child(_timer(holder, t, t.danger, secs))
 	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": t.danger, "bw": 2.0, "shadow": true}, red, [14, 12, 14, 12])
@@ -213,10 +230,17 @@ static func save_card(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	big.name = "SaveSaid"
 	v.add_child(big)
 	v.add_child(K.L(str(h.get("save_said", "")), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	if not made:
+	# Saved again as their turn ended (core/table_net.gd _again_turns): over, or still in it.
+	if made and str(h.get("cond_ended", "")) != "":
+		v.add_child(K.L("You're not %s any more." % str(h.cond_ended).to_lower().replace(", ", " or "), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	elif str(h.get("does_over" if made else "does_stay", "")) != "":  # Slowing Breath: no condition of its own
+		v.add_child(K.L(("%s is over for you." % str(h.get("attack", "It"))) if made else ("It goes on: %s. You save again as your next turn ends." % str(h.does_stay)), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	elif not made and str(h.get("cond_stay", "")) != "" and str(h.get("cond_put", "")) == "":
+		v.add_child(K.L("Still %s. You save again as your next turn ends." % str(h.cond_stay).to_lower().replace(", ", " and "), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	elif not made:
 		var cp := str(h.get("cond_put", ""))
 		# What a spell does besides a condition (Slow, Faerie Fire: data/in_app.json's "fail"), in its own words.
-		var does := str(h.get("fail", "")).substr(0, 60)
+		var does := "; ".join(h.does) if h.get("does") is Array and (h.does as Array).size() else (str(h.get("fail", "")).substr(0, 60) if not h.has("rider") else "")
 		var said := "You're %s now: it's on your sheet." % cp.to_lower().replace(", ", " and ") if cp != "" else (does.left(1).to_upper() + does.substr(1) + "." if does != "" else "Your DM says what happens.")
 		v.add_child(K.L(said, t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		if (cp != "" or does != "") and str(h.get("cond_note", "")) != "":  # a spell's (Entangle: how to get free)

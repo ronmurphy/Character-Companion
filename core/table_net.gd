@@ -48,6 +48,7 @@ const Edition := preload("res://core/edition.gd")
 const Monsters := preload("res://core/monsters.gd")
 const U := preload("res://core/util.gd")
 const Eff := preload("res://core/effects.gd")
+const MonsterSaves := preload("res://core/monster_saves.gd")
 const Clock := preload("res://core/clock.gd")
 const GearUse := preload("res://core/gear_use.gd")
 const AB_WORD := {"str": "Strength", "dex": "Dexterity", "con": "Constitution", "int": "Intelligence", "wis": "Wisdom", "cha": "Charisma"}
@@ -282,6 +283,9 @@ func send_hit(device: String, h: Dictionary) -> String:
 			e["parts"] = h.parts
 		if int(h.get("tire", 0)) > 0:
 			e["tire"] = 1
+		for k in ["with", "rider"]:  # the save that goes with a monster's hit (core/monster_saves.gd)
+			if h.has(k):
+				e[k] = h[k]
 	log_put(e)
 	_route(device, {"t": "hit", "h": h})
 	return str(h.id)
@@ -299,13 +303,17 @@ func call_save(devs: Array, c: Dictionary) -> Array:
 			"to": str(names.get(str(dev), "")), "attack": str(c.get("what", "")) if c.has("from") else "",
 			"dmg": maxi(0, int(c.get("dmg", 0))), "type": str(c.get("type", "")), "save_ab": str(c.get("ab", "dex")).substr(0, 3).to_lower(),
 			"dc": int(c.get("dc", 10)), "half": c.get("half", true) == true, "ask": true, "save_only": int(c.get("dmg", 0)) <= 0,
-			"hide_dc": c.get("hide_dc", false) == true, "cond_fail": str(c.get("cond", "")), "from_card": c.get("from_card", false) == true}
+			"hide_dc": c.get("hide_dc", false) == true, "cond_fail": str(c.get("cond", "")), "fail": str(c.get("fail", "")), "from_card": c.get("from_card", false) == true}
 		if c.get("parts") is Array and (c.parts as Array).size():
 			h["parts"] = (c.parts as Array).duplicate(true)  # a breath's second type (take_hit)
 		if int(c.get("cond_secs", 0)) > 0:
 			h["cond_secs"] = int(c.cond_secs)  # how long it lasts; an older app leaves it on till it's taken off
 		if int(c.get("tire", 0)) > 0:
 			h["tire"] = 1  # a level of Exhaustion on a fail; an older app leaves it out
+		if str(c.get("with", "")) != "":
+			h["with"] = str(c.with)  # the hit it goes with: one card for both (_hit_in); an older app asks for it on its own
+		if c.get("rider") is Dictionary:
+			h["rider"] = (c.rider as Dictionary).duplicate(true)  # what a failure does, and for how long (core/monster_saves.gd wire)
 		if h.save_ab == "dex" and int(c.get("cover", 0)) > 0:
 			h["cover"] = int(c.cover)  # half or three-quarters cover: on DEX saves only (core/cover.gd)
 		ids.append(send_hit(str(dev), h))
@@ -1333,6 +1341,8 @@ func rested_by(what: String, from: String, id: String) -> bool:
 
 # A player: a reaction to a hit, for the DM to resolve (core/reactions.gd use()).
 func send_react(r: Dictionary) -> void:
+	if r.get("misses", false) == true and str(r.get("hit", "")) != "":
+		_missed[str(r.hit)] = "%s: it missed" % str(r.get("name", "A reaction"))  # its save isn't asked (_with_hit)
 	use_reaction(true)
 	r["id"] = str(r.get("hit", "")) + ":r"
 	r["dev"] = my_id()
@@ -1941,6 +1951,30 @@ func wake_me(n := 0, key := "") -> void:
 func _fix(id: String, back: int, why: String) -> void:
 	_fix_hp(id, back, why)
 	var rec: Dictionary = _hits.get(id, {})
+	if back < 0:
+		_again_drop(id)
+		# The save that went with it goes too: rolled already, or still to roll (_with_hit).
+		for k in _hits.keys():
+			if str(_hits[k].get("with", "")) == id and log_entry(k).get("undone", false) != true:
+				_fix(k, -1, why)
+		for k in _save_pads.keys():
+			if str(log_entry(k).get("with", "")) == id:
+				_skip_save(k, why)
+		# A save made as a turn ended, undone: they're in it again, as they were.
+		if rec.get("ended") is Dictionary and rec.ended.has("rec"):
+			var was: Dictionary = rec.ended
+			rec.ended = {}
+			for c in was.holds:
+				for x in was.holds[c]:
+					load("res://core/play.gd").set_condition(ch, str(c), true)
+					_cond_more(str(c), str(was.rec.uid), "", "", false, int(x.get("left", -1)) > 0)
+					if in_fight() and not my_entry().is_empty():
+						fight_op({"op": "cond", "id": str(my_entry().id), "n": str(c), "on": true, "left": int(x.get("left", -1)), "wake": x.get("wake", false) == true, "uid": str(was.rec.uid), "again": str(x.get("again", ""))})
+			if ch.get("state") is Dictionary:
+				ch.state["turnSaves"] = (ch.state.get("turnSaves", []) if ch.state.get("turnSaves") is Array else []) + [was.rec]
+			_saved()
+			_tell_sheets(0)
+			log_put({"id": id, "k": "hit", "undone": true, "why": why})
 	if rec.is_empty() or _my_woke.is_empty() or not _my_woke.hits.has(id):
 		return
 	_my_woke.hits[id] = 0 if back < 0 else int(rec.hp_lost) + int(rec.temp_lost)
@@ -2788,7 +2822,11 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				_fight_cond_in(str(m.get("n", "")), m.get("on", false) == true, m.get("undo", false) == true, str(m.get("why", "")).substr(0, 80))
 		"hit_fix":
 			if from == dm_device():
-				_fix(str(m.get("id", "")), int(m.get("back", -1)), str(m.get("why", "")))
+				var fid := str(m.get("id", ""))
+				if not _hits.has(fid) and log_entry(fid).get("ask", false) == true and not log_entry(fid).has("taken") and int(m.get("back", -1)) < 0:
+					_skip_save(fid, str(m.get("why", "")))  # not rolled yet: it won't be
+				else:
+					_fix(fid, int(m.get("back", -1)), str(m.get("why", "")))
 		"react":
 			if is_dm() and m.get("r") is Dictionary:
 				_react_ui(m.r)
@@ -2843,6 +2881,8 @@ func _hit_in(h: Dictionary) -> void:
 	# no pad to roll on (take_hit says why; Codex's review, 2026-12-15).
 	if rolls and (as_dev != "" or str(load("res://core/play.gd").d20_effects(ch, "save", sab).fail) != ""):
 		rolls = false  # a test player's: the app rolls it
+	if asked and not await _with_hit(h, rolls):
+		return
 	_buzz("save" if rolls else "hit")
 	if rolls and is_inside_tree():
 		var c: Dictionary = load("res://core/engine.gd").compute(ch)
@@ -2870,6 +2910,8 @@ func _hit_in(h: Dictionary) -> void:
 		_save_pads[hid] = p
 		var r: Dictionary = await p.done
 		_save_pads.erase(hid)
+		if r.get("skip", false) == true:
+			return  # the DM: no save after all (_skip_save)
 		if r.has("n"):
 			h["save_d"] = int(r.n)
 			h["save_app"] = r.get("app", false) == true
@@ -2887,6 +2929,141 @@ func _hit_in(h: Dictionary) -> void:
 		elif r.get("fail", false) == true:
 			h["save_give"] = true
 	take_hit(h)
+
+# A monster's hit that asks for a save too (core/monster_saves.gd; the user's pick, 2026-12-25: "The bite asks by
+# itself"). The hit lands first; its red card shows only when there's a reaction to offer (or it dropped them), and
+# the save waits till that closes: a Shield that made it miss leaves no save. Else one card, the save's, says both:
+# h.told, for ui/save_ask.gd. False: no save after all.
+var _told := {}  # a hit that landed with its save on the way: its id → the hit (its card is the save's)
+var _skipped := {}  # the saves the DM called off before they were asked
+
+func _with_hit(h: Dictionary, rolls: bool) -> bool:
+	var hid := str(h.get("id", ""))
+	var wid := str(h.get("with", ""))
+	var card = load("res://ui/hit_card.gd")
+	if wid != "":
+		var hit: Dictionary = _told.get(wid, {})
+		_told.erase(wid)
+		if not hit.is_empty():
+			if rolls:
+				h["told"] = hit
+			else:
+				card.hit(get_tree(), ch, hit)  # nothing to roll: the hit's own card after all
+		while is_inside_tree() and card.up_for(wid) and not _skipped.has(hid):
+			await get_tree().create_timer(0.1).timeout
+		if not is_inside_tree():
+			return false
+		var why := ""
+		if log_entry(wid).get("undone", false) == true or _missed.has(wid):
+			why = "The hit was undone" if not _missed.has(wid) else str(_missed[wid])
+		elif load("res://core/play.gd").death_state(ch) == "dead":
+			why = "Dead"
+		if why != "" and not _skipped.has(hid):
+			_skip_save(hid, why)
+	if _skipped.has(hid):
+		_skipped.erase(hid)
+		_save_pads.erase(hid)
+		return false
+	return true
+
+var _missed := {}  # a hit this player's own reaction made miss (Shield): its id → by what
+
+# The save won't be rolled: the DM's Skip, or its hit is undone. An open card closes.
+func _skip_save(hid: String, why: String) -> void:
+	_skipped[hid] = true
+	log_put({"id": hid, "k": "hit", "undone": true, "skipped": true, "why": why})
+	var pad = _save_pads.get(hid)
+	if pad != null and is_instance_valid(pad):
+		_skipped.erase(hid)
+		pad._finish({"skip": true})
+
+# The hit's save never came (a message lost): its own card, late.
+func _told_late(wid: String) -> void:
+	await get_tree().create_timer(3.0).timeout
+	if is_inside_tree() and _told.has(wid):
+		var hit: Dictionary = _told[wid]
+		_told.erase(wid)
+		load("res://ui/hit_card.gd").hit(get_tree(), ch, hit)
+
+# "It can repeat the saving throw at the end of each of its turns": kept in this character's state.turnSaves as
+# {uid: the hit that did it, conds, ab, dc, hide, from, from_id, art, attack, then: what a second failure does,
+# not: the turn it doesn't count for, does: what it does in words, when no condition goes with it (a copper dragon's
+# Slowing Breath), till: the round it's over in}, and asked here as their turn ends (_buzz_turn).
+var _again_key := ""
+
+func _again_turns() -> void:
+	if not (ch is Dictionary) or ch.is_empty() or is_dm_profile(ch):
+		return
+	var mine := _turn_key() if is_my_turn() else ""
+	if mine == _again_key:
+		return
+	var was := _again_key
+	if was != "" and _turn_fight(was) == "waits":
+		return
+	_again_key = mine
+	var l: Array = U.dg(ch, "state").get("turnSaves", []) if U.dg(ch, "state").get("turnSaves") is Array else []
+	if l.is_empty() or was == "":
+		return
+	if _turn_fight(was) != "here":  # the fight is over
+		ch.state.erase("turnSaves")
+		_saved()
+		return
+	if not _turn_past(was):
+		return  # the DM's Undo of a Next
+	for r in l.duplicate():
+		if not _still_held(r):
+			_again_drop(str(r.get("uid", "")))
+			continue
+		if str(r.get("not", "")) == was:
+			continue
+		var h := {"id": new_id(), "to_dev": my_id(), "to": char_name(ch), "from": str(r.get("from", "")), "from_id": str(r.get("from_id", "")), "art": str(r.get("art", "")),
+			"attack": str(r.get("attack", "")), "dmg": 0, "type": "", "half": false, "save_only": true, "save_ab": str(r.get("ab", "con")), "dc": int(r.get("dc", 10)),
+			"hide_dc": r.get("hide", false) == true, "ask": true, "again_of": str(r.uid)}
+		var e: Dictionary = h.duplicate()
+		e.merge({"k": "hit", "at": Time.get_unix_time_from_system()})
+		log_put(e)
+		await _hit_in(h)
+
+# Whether that hit still holds this character in what it did.
+func _still_held(r: Dictionary) -> bool:
+	if r.has("does"):
+		return int(my_fight().get("round", 0)) < int(r.get("till", 0))
+	return (r.get("conds", []) as Array).any(func(c): return Fight.holds_of(my_any_entry(), str(c)).any(func(x): return str(x.get("uid", "")) == str(r.get("uid", ""))))
+
+func _again_of(uid: String) -> Dictionary:
+	for r in (U.dg(ch, "state").get("turnSaves", []) if U.dg(ch, "state").get("turnSaves") is Array else []):
+		if str(r.get("uid", "")) == uid and uid != "":
+			return r
+	return {}
+
+func _again_drop(uid: String) -> void:
+	if ch.get("state") is Dictionary and ch.state.get("turnSaves") is Array:
+		ch.state.turnSaves = (ch.state.turnSaves as Array).filter(func(r): return str(r.get("uid", "")) != uid)
+		if (ch.state.turnSaves as Array).is_empty():
+			ch.state.erase("turnSaves")
+
+# What that hit put on is over (its save made, or a second failure's worse one instead). The ones that came off.
+func _again_over(r: Dictionary, but := []) -> Array:
+	var Play = load("res://core/play.gd")
+	var uid := str(r.get("uid", ""))
+	var off: Array = (r.get("conds", []) as Array).filter(func(c): return not c in but and Play.has_condition(ch, c))
+	for c in off.duplicate():
+		if _cond_less(str(c), uid):
+			off.erase(c)  # something else still holds them in it
+		else:
+			Play.set_condition(ch, str(c), false)
+	_again_drop(uid)
+	return off
+
+# A condition from a hit's save, as the fight keeps it: its rounds, whose turn ends it, what wakes them, the save again.
+func _rider_op(h: Dictionary, cf: String) -> Dictionary:
+	var left := int(h.get("cond_left", -1)) if cf != "Prone" or not h.has("rider") else -1
+	var op := {"op": "cond", "id": str(my_entry().get("id", "")), "n": cf, "on": true, "left": clampi(left, 1, 100) if left > 0 else -1, "wake": h.get("cond_wake", false) == true, "uid": str(h.get("id", ""))}
+	if cf != "Prone" and str(h.get("cond_till", "")) != "":
+		op.merge({"till": str(h.cond_till), "till_by": str(h.get("from_id", ""))})
+	if cf != "Prone" and str(h.get("cond_again", "")) != "":
+		op["again"] = str(h.cond_again)
+	return op
 
 # The saves that wait for this player's turn to start (_hit_in at_turn), one after the other.
 var _turn_saves: Array = []
@@ -3016,6 +3193,28 @@ func take_hit(h: Dictionary) -> void:
 				((" + %d Bardic Inspiration" % bi) if bi > 0 else "") + more_said, (" + %d cover" % cov) if cov > 0 else "", d + b - mn + b4 + bi + more_n + cov,
 				(" (Indomitable Might: %d)" % might if might > d + b - mn + b4 + bi + more_n + cov else "") + ("" if h.get("hide_dc", false) else " vs DC %d" % int(h.dc)), ": made it" if made else ": failed"]
 		h["save_made"] = made
+		# A monster's hit or power (core/monster_saves.gd): what this failure does, by 5 or more or not. One saved
+		# against again as a turn ends: it's over, or a second failure does something worse.
+		var rec0: Dictionary = _again_of(str(h.get("again_of", "")))
+		var rider: Dictionary = h.rider if h.get("rider") is Dictionary else {}
+		var worse: Dictionary = rec0.get("then", {}) if not made and rec0.get("then") is Dictionary else {}
+		if not rec0.is_empty() and (made or worse.size()):
+			var back := {"rec": rec0.duplicate(true), "holds": {}}
+			for c1 in rec0.conds:
+				back.holds[c1] = Fight.holds_of(my_any_entry(), str(c1)).filter(func(x): return str(x.get("uid", "")) == str(rec0.uid))
+			h["ended"] = back
+			h["cond_ended"] = ", ".join(_again_over(rec0, worse.get("conds", [])))
+			if made and rec0.has("does"):
+				h["does_over"] = str(rec0.does)
+			rider = worse
+		elif not rec0.is_empty():
+			h["cond_stay"] = ", ".join(rec0.conds)
+			if rec0.has("does"):
+				h["does_stay"] = str(rec0.does)
+		if not made and rider.size():
+			h["rider"] = rider
+			var tot := 0 if auto != "" else maxi(might, d + b - mn + b4 + bi + more_n + cov)
+			rider = MonsterSaves.failed_as(h, rider, auto == "" and tot + 5 <= int(h.dc), in_fight() and not my_entry().is_empty())
 		# The DM's call put a condition on a failed save (ui/save_call.gd "On a fail, also").
 		# Two of them from two rays (Prismatic Spray's 8): "Restrained, Blinded".
 		var cfs: Array = Array(str(h.get("cond_fail", "")).split(", ", false))
@@ -3023,7 +3222,7 @@ func take_hit(h: Dictionary) -> void:
 			cfs = [cfs[0]]  # Hypnotic Pattern: Incapacitated only while Charmed by it
 		for cf in cfs:
 			var by_sp := str(h.get("attack", "")).substr(0, 60) if h.get("conc", false) == true and not (h.get("cond_stays") is Array and cf in h.cond_stays) else ""
-			var timed: bool = int(h.get("cond_left", -1)) > 0 and h.get("conc", false) != true
+			var timed: bool = int(h.get("cond_left", -1)) > 0 and h.get("conc", false) != true and not (cf == "Prone" and h.has("rider"))
 			if not made and Play.has_condition(ch, cf):
 				_cond_more(cf, str(h.get("id", "")), by_sp, str(h.get("from_dev", "")), true, timed)
 				if not timed:
@@ -3031,7 +3230,7 @@ func take_hit(h: Dictionary) -> void:
 				h["cond_also"] = (str(h.cond_also) + ", " if h.has("cond_also") else "") + cf
 				# Its own rounds beside the first one's (core/fight.gd hold_two), as on a creature.
 				if h.get("conc", false) != true and in_fight() and not Fight._cond_of(my_entry(), cf).is_empty():
-					fight_op({"op": "cond", "id": str(my_entry().id), "n": cf, "on": true, "left": clampi(int(h.cond_left), 1, 100) if timed else -1, "wake": h.get("cond_wake", false) == true, "uid": str(h.get("id", "")), "who": str(h.get("from_id", ""))})
+					fight_op(_rider_op(h, cf).merged({"who": str(h.get("from_id", ""))}))
 			if made or Play.has_condition(ch, cf):
 				continue
 			var imm: String = Play.immune_to(ch, cf)
@@ -3054,9 +3253,25 @@ func take_hit(h: Dictionary) -> void:
 				if h.get("conc", false) == true and not (h.get("cond_stays") is Array and cf in h.cond_stays):
 					Play.hold_cond(ch, cf, str(h.get("attack", "")).substr(0, 60), str(h.get("from_dev", "")))
 				var naps: bool = h.get("cond_wake", false) == true  # 2024 Sleep: damage ends it (wake_me)
-				if (int(h.get("cond_left", -1)) > 0 or naps) and in_fight() and not my_entry().is_empty():
-					fight_op({"op": "cond", "id": str(my_entry().id), "n": cf, "on": true, "left": clampi(int(h.cond_left), 1, 100) if int(h.get("cond_left", -1)) > 0 else -1, "wake": naps, "uid": str(h.get("id", ""))})
+				if (int(h.get("cond_left", -1)) > 0 or naps or h.has("cond_again") or h.has("rider")) and in_fight() and not my_entry().is_empty():
+					fight_op(_rider_op(h, cf))
 				h["save_said"] = str(h.save_said) + " (now %s%s)" % [cf.to_lower(), "; your Rage ends" if raged and not Eff.is_on(ch, "Rage") else ""]
+		# It saves again as each of their turns ends (_again_turns).
+		if not made and h.has("cond_again"):
+			var got: Array = Array((str(h.get("cond_put", "")) + ", " + str(h.get("cond_also", ""))).split(", ", false)).filter(func(x): return x != "Prone")
+			var words := "; ".join(h.does) if (rider.get("conds", []) as Array).is_empty() and h.get("does") is Array else ""
+			if (got.size() or words != "") and ch.get("state") is Dictionary:
+				_again_drop(str(h.get("id", "")))
+				var rec := {"uid": str(h.get("id", "")), "conds": got, "ab": sab, "dc": int(h.dc), "hide": h.get("hide_dc", false) == true, "from": str(h.get("from", "")), "from_id": str(h.get("from_id", "")),
+					"art": str(h.get("art", "")), "attack": str(h.get("attack", ""))}
+				if got.is_empty():
+					rec["does"] = words
+					rec["till"] = int(my_fight().get("round", 0)) + (int(h.cond_left) if int(h.get("cond_left", 0)) > 0 else 10)
+				if rider.get("next", false) == true and rider.get("then") is Dictionary:
+					rec["then"] = rider.then
+					if is_my_turn():
+						rec["not"] = _turn_key()  # "at the end of its next turn": not this one's
+				ch.state["turnSaves"] = (ch.state.get("turnSaves", []) if ch.state.get("turnSaves") is Array else []) + [rec]
 		# Evasion on a DEX save for half (core/play.gd evasion): none on a success, half on a fail.
 		var ev: String = Play.evasion(ch, sab, h.get("half", true) == true)
 		if ev != "" and dmg + dmg2 + Play.parts_sum(parts) > 0:
@@ -3139,7 +3354,7 @@ func take_hit(h: Dictionary) -> void:
 	var dstate: String = Play.death_state(ch)
 	# A hit while down: its failed saves (an Undo takes them back, _fix).
 	var fails := int(ds1.fail) - int(ds0.fail) if hp0 <= 0 else 0
-	_hits[str(h.get("id", ""))] = {"conc": dmg, "hp_lost": hp0 - hp1, "temp_lost": temp0 - temp1, "fails": maxi(0, fails), "cond": str(h.get("cond_put", "")), "cond_also": str(h.get("cond_also", "")), "tired": tired,
+	_hits[str(h.get("id", ""))] = {"conc": dmg, "hp_lost": hp0 - hp1, "temp_lost": temp0 - temp1, "fails": maxi(0, fails), "cond": str(h.get("cond_put", "")), "cond_also": str(h.get("cond_also", "")), "tired": tired, "with": str(h.get("with", "")), "ended": h.get("ended", {}),
 		"image": image.r if image.get("gone", false) and not image.get("missed", false) else {},
 		"downed": hp0 > 0 and hp1 <= 0, "fired": fired}  # this hit dropped them (an Undo takes the drop's Prone back, _fix)
 	h["taken"] = dmg
@@ -3171,6 +3386,9 @@ func take_hit(h: Dictionary) -> void:
 	bond_hurt(0 if h.get("bond", false) == true else dmg)
 	if only:
 		load("res://ui/hit_card.gd").save_card(get_tree(), ch, h)
+	elif h.get("then_save", false) == true and hp1 > 0 and ch.get("tester", false) != true and as_dev == "" and load("res://ui/hit_card.gd").reacts_now(get_tree(), ch, h)[0].is_empty():
+		_told[str(h.get("id", ""))] = h  # one card with its save, on its way (_with_hit)
+		_told_late(str(h.id))
 	else:
 		load("res://ui/hit_card.gd").hit(get_tree(), ch, h)
 
@@ -6990,6 +7208,7 @@ func _buzz_turn() -> void:
 	_dm_turn_told()
 	_init_turns()
 	_rage_turns()
+	_again_turns()
 	_nimbus_turn()
 	if ch.get("state") is Dictionary and ch.state.has("hunterGuard") and str(ch.state.get("hunterTurn", "")) != _turn_key():
 		ch.state.erase("hunterGuard")  # Superior Hunter's Defense: to the end of that turn (core/effects.gd resists)

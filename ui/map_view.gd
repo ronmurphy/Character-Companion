@@ -1540,7 +1540,7 @@ func asked_open(hid: String) -> bool:
 	for x in st.get("asked", []):
 		if str(x.get("id", "")) == hid:
 			return true
-	return false
+	return st.get("goes_sent") is Dictionary and str(st.goes_sent.get("id", "")) == hid  # the save that went with a hit
 
 # A save the DM asked for came back (ui/dm_card.gd _asked_rows): the monster's card shows it.
 func _asked_back() -> void:
@@ -1548,10 +1548,10 @@ func _asked_back() -> void:
 	if net == null or _sel < 0 or _sel >= _tokens().size():
 		return
 	var st: Dictionary = card_state.get(str(_tokens()[_sel].get("id", "")), {})
-	if not st.has("asked") or int(st.get("typing", -1)) >= 0:
+	if not (st.has("asked") or st.has("goes_sent")) or int(st.get("typing", -1)) >= 0:
 		return
 	var sig := ""
-	for x in st.asked:
+	for x in st.get("asked", []) + ([st.goes_sent] if st.has("goes_sent") else []):
 		var e: Dictionary = net.log_entry(str(x.id))
 		sig += "%s%d%d," % [str(x.id), int(e.has("taken")), int(e.get("undone", false))]
 	if sig != str(st.get("asked_sig", "")):

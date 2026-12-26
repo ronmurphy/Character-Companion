@@ -47,17 +47,17 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | An attack's hit and damage, second type apart, critical | p. 259 | p. 256 | `ui/dm_card.gd _roll, hit_dmg` | layer, checks_combat | right |
-| A hit, then a save (wolf, ghoul, giant spider, giant wasp…): 73 attacks · 18 | p. 312, 379, 393 | p. 288 | Said under the roll, both years: "On a hit: DC 11 CON save, or 2d8 poison damage; half on a success". No button to ask for it | monsters_play | **partly** |
+| A hit, then a save (wolf, ghoul, giant spider, giant wasp…): 73 attacks · 18 | p. 312, 379, 393 | p. 288 | `core/monster_saves.gd read`: Send takes the hit and its save to the player's phone, one card; 2024's hits that put a condition on with no save do it with the hit | monster_saves | **fixed** |
 | Poison with its own save, half on a success: the assassin | p. 396 |  | Not in what the hit sends; its save is said under the roll | monsters_play | **fixed** |
-| The same: giant spider, wasp, scorpion, centipede, snakes, wyvern, imp | p. 379–380 | | The poison isn't rolled or said | | **missing** |
+| The same: giant spider, wasp, scorpion, centipede, snakes, wyvern, imp | p. 379–380 | | Rolled with the hit, taken by the save | monster_saves | **fixed** |
 | Aboleth's tentacle: 1d12 acid only "every 10 minutes" out of water, once diseased | p. 261 |  | Not in the hit | monsters_play | **fixed** |
 | A save for damage, half on a success (breaths) | p. 280 | p. 264 | `_roll`, Ask to roll, Failed, Saved | dm_column | right |
 | A save with nothing on a success: Wing Attack (20), Whelm, Engulf · 51: Constrict, Life Drain, Shield Bash, Sting, Mockery, Death Glare | p. 281 | p. 289, 341, 347 | `saves_half`, as above | monsters_play | **fixed** |
-| The condition a failed save puts on, beside damage: 20 · 43 | p. 281 | p. 288 | Not said, not sent: the DM puts it on | | **missing** |
-| A save with no damage: Frightful Presence, Web (2024), gazes, 2014's metallic breaths: 84 · 113 with the Spellcastings | p. 280, 292 | p. 324, 354 | No row on the card. Call a save does it, all typed by hand | | **missing** |
-| 2014's metallic dragons' Fire, Cold, Lightning or Acid breath | p. 291–299 | | "Breath Weapons" has two in one: no dice, no row | | **missing** |
-| Effect repeats its save at the end of each turn | p. 312 | p. 288 | A condition counts rounds; no save is asked | | **missing** |
-| 24 hours' immunity after a success (Frightful Presence, Stench) | p. 280, 311 | p. 288 | | | **missing** |
+| The condition a failed save puts on, beside damage: 20 · 43 | p. 281 | p. 288 | Goes with the ask, for as long as the words say. The DM's own "Failed" sends the damage only | monster_saves | **fixed** |
+| A save with no damage: Frightful Presence, Web (2024), gazes, 2014's metallic breaths: 84 · 113 with the Spellcastings | p. 280, 292 | p. 324, 354 | `ui/dm_power.gd`: a row with Use; who it reaches ticked; "Ask 3 players" | monster_saves | **fixed** |
+| 2014's metallic dragons' Fire, Cold, Lightning or Acid breath | p. 291–299 | | `MonsterSaves.modes`: each breath its own row, one Recharge for both | monster_saves | **fixed** |
+| Effect repeats its save at the end of each turn | p. 312 | p. 288 | The phone asks as their turn ends (`core/table_net.gd _again_turns`), in a fight | monster_saves | **fixed** |
+| 24 hours' immunity after a success (Frightful Presence, Stench) | p. 280, 311 | p. 288 | Not ticked again for 24 real hours (`ui/dm_power.gd safe_from`, from History). Not when the effect ends by its time; Stench is asked by hand | monster_saves | **partly** |
 | Extra damage with Advantage (goblins, chimera) | | p. 290, 273 | `ui/dm_card.gd dmg_now` | layer | right |
 | Reach, two ranges, long range | p. 259 | p. 256 | `ui/dm_card.gd adv_rules, out_of_reach` | layer | right |
 | Swallow (5 · 7) | p. 266 | p. 354 | Its damage row only; no Blinded, Restrained, no damage each turn | | **missing** |
@@ -154,11 +154,11 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 
 ## What's left, the ones a table meets most often first
 
-1. **A hit's own save, asked on the phone** (91 attacks: wolf, ghoul, giant spider): the DM reads it and calls it by hand. Pictures first.
-2. **Saves with no damage** (Frightful Presence, Web, gazes, 2014's metallic breaths) and what a failed save puts on: a row with "Ask". The same pictures.
+1. **A lowered hit point maximum** (a wight's Life Drain, a vampire's bite): only words on the card; the app has no lowered maximum.
+2. **What a failed save does with no condition of its own** (Slowing Breath, a stone golem's Slow, Weakening Breath): said and saved against again, but the sheet's Speed and rolls don't change.
 3. **At its turn's start:** Regeneration, a troll that isn't dead yet, Stench and the fire auras, Swallow's and a stirge's damage: a reminder each.
 4. **Reactions:** Parry offered on a hit; Heated Body for whoever hits it (Barbed Hide is at the turn's start, for whoever holds it).
 5. **When it drops:** Death Burst; Relentless.
-6. A Recharge X–Y action with no damage dice (2014's metallic breaths, Web 2024): no row, so never spent and no d6.
+6. (Done 2026-12-25: a Recharge X–Y action with no damage dice has its row, its d6 and its Used.)
 7. A shape changed with its hit points kept.
 8. 2014 spell slots, not counted. Sunlight is a word: the map doesn't know where the sun shines.

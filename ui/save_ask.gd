@@ -57,11 +57,28 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	# The DM's call, or a save against another player's spell (core/table_net.gd _hit_in: every save
 	# asks): "Sela's Fireball".
 	var by := str(h.get("who", ""))
-	v.add_child(K.L("The DM asks for a save" if h.get("ask", false) == true else ("Roll a save: %s's %s" % [by, _what] if by != "" and _what != "" else "Roll a save"),
+	# With a monster's hit (core/table_net.gd _with_hit): "Wolf's Bite hits you", its damage, which is taken already, and
+	# the save, on this one card. As a turn ends, against what holds them already (_again_turns).
+	var told: Dictionary = h.told if h.get("told") is Dictionary else {}
+	var mon := str(h.get("from", ""))
+	var with: bool = str(h.get("with", "")) != "" and mon != "" and _what != ""
+	var old: Dictionary = {}
+	if str(h.get("again_of", "")) != "" and tree != null:
+		var n0 = load("res://core/table_net.gd").running(tree)
+		old = n0._again_of(str(h.again_of)) if n0 != null else {}
+	v.add_child(K.L(("%s's %s hits you" % [mon, _what]) if with else ("Save again: %s" % (" and ".join(old.conds).to_lower() if not old.has("does") else _what)) if not old.is_empty() else "The DM asks for a save" if h.get("ask", false) == true else ("Roll a save: %s's %s" % [by, _what] if by != "" and _what != "" else "Roll a save"),
 		t.fh, 22, t.accent, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 	var line := "%s save" % ab.to_upper() + ("" if _hide else " · DC %d" % _dc)
-	if _what != "":
-		line += " · " + _what
+	if with and not told.is_empty():
+		var tp: Array = load("res://core/play.gd").hit_parts(told)
+		var tk: Array = [load("res://core/play.gd").own_type(told, tp)] + tp.map(func(p): return str(p.type))
+		var hl := K.L(("%d %s" % [int(told.get("taken", 0)), " and ".join(tk.filter(func(x): return x != ""))]).strip_edges() + " · HP %d → %d" % [int(told.get("hp_was", 0)), int(told.get("hp", 0))], t.fh, 20, t.danger, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})
+		hl.name = "SaveHit"
+		v.add_child(hl)
+		if str(told.get("note", "")) != "":
+			v.add_child(K.L("%d sent · %s" % [int(told.get("dmg", 0)), str(told.note)], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
+	elif not with and _what != "":
+		line += " · " + (("%s's %s" % [mon, _what]) if not old.is_empty() and mon != "" else _what)
 	v.add_child(K.L(line, t.fb, 18, t.text, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 	v.add_child(K.L("Your %s save: %s" % [ab.to_upper(), ("+%d" % bonus) if bonus >= 0 else ("−%d" % -bonus)], t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
 	# core/table_net.gd _hit_in took 2024's Exhaustion or Raise Dead's −4 off already: say so.
@@ -90,16 +107,29 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 		var pts: Array = load("res://core/play.gd").hit_parts(h)
 		var kinds: Array = [load("res://core/play.gd").own_type(h, pts)] + pts.map(func(p): return str(p.type))
 		fail.append(("%s%d %s" % ["half of " if ev != "" else "", dmg, " and ".join(kinds)]).strip_edges())
-	if cf != "":
+	# What a monster's failed save does, and for how long, in words (core/monster_saves.gd).
+	var rw: Array = load("res://core/monster_saves.gd").fail_words(h.rider) if h.get("rider") is Dictionary else []
+	if rw.size():
+		if str(rw[0]) != "":
+			fail.append(str(rw[0]))
+	elif cf != "":
 		fail.append(cf.to_lower().replace(", ", " and ") + (" for " + load("res://core/clock.gd").long(int(h.cond_secs)) if int(h.get("cond_secs", 0)) > 0 and cf != "Prone" else ""))
 	elif str(h.get("fail", "")) != "":  # Slow, Faerie Fire: what it does, in words
 		fail.append(str(h.fail).substr(0, 60))
-	if int(h.get("tire", 0)) > 0:
+	if int(h.get("tire", 0)) > 0 and rw.is_empty():
 		fail.append("a level of Exhaustion")
+	if not old.is_empty():
+		var th: Array = old.then.get("conds", []) if old.get("then") is Dictionary else []
+		v.add_child(K.L("On a success it's over. On a fail: %s." % (" and ".join(th).to_lower() if th.size() else "it goes on, and you save again as your next turn ends" if old.has("does") else "you stay %s, and save again as your next turn ends" % " and ".join(old.conds).to_lower()),
+			t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 	if fail.size():
 		var win := ("nothing (%s)" % ev) if ev != "" else ("half" if h.get("half", true) else "nothing")
 		v.add_child(K.L("On a fail: %s.%s" % [" and ".join(fail), (" On a success: %s." % win) if dmg > 0 else ""],
 			t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
+	if rw.size() and str(rw[1]) != "":
+		var ml2 := K.L(str(rw[1]), t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})
+		ml2.name = "SaveMore"
+		v.add_child(ml2)
 	# The sheet's own advantage on this save (Danger Sense, Gnome Cunning…): a reminder, not picked,
 	# since most of them only count sometimes ("against effects you can see").
 	var c: Dictionary = Rules.compute(ch) if not ch.is_empty() else {}
