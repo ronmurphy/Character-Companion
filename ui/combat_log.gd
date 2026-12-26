@@ -378,6 +378,18 @@ static func words(e: Dictionary, t: Dictionary, dm := false, hurt := false) -> A
 			# the roll and what came of it. The DC only on the DM's screen; "your call" when the DM
 			# picked against the dice (the user, 2026-12-10).
 			title = "%s: %s" % [str(e.get("who", "?")), str(e.get("what", ""))]
+			if e.get("ask", false) == true:
+				# One the DM asked for (core/check_call.gd): who made it is told unless the DC is hidden.
+				var tell: bool = dm or e.get("hide_dc", false) != true
+				var bits := [str(int(e.total)) if e.has("total") else ("left out" if e.get("undone", false) else "rolling")]
+				if e.has("total") and tell:
+					bits.append("made it" if e.get("made", false) else "missed")
+				bits.append(str(e.get("why", "")))
+				if tell:
+					bits.append("DC %d" % int(e.get("dc", 0)))
+				return [title, " · ".join(bits.filter(func(x): return x != "")), t.accent if e.has("total") and not tell else (t.text2 if not e.has("total") else (t.success if e.get("made", false) else t.danger))]
+			if e.get("group_end", false) == true:
+				return [title, str(e.get("said", "")), t.success if e.get("made", false) else t.danger]
 			if e.has("total"):
 				sub = " · ".join([str(int(e.total)), str(e.get("said", ""))].filter(func(x): return x != ""))
 				if dm and int(e.get("dc", 0)) > 0:
@@ -467,6 +479,11 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 	# A door a check (or a lock) changed: the DM puts it back as it was (their final say).
 	elif dm and str(e.get("k", "")) == "check" and e.get("was") is Dictionary and not e.get("undone", false):
 		row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 12, t.text), func(): undo_door(mv, net, e))))
+	# A check still to be rolled: the DM's card again, when it was tapped away.
+	elif dm and str(e.get("k", "")) == "check" and e.get("ask", false) == true and load("res://core/check_call.gd").waits(e):
+		var up: Control = mv._chip(K.L("Show the card", t.fb, 12, t.text), func(): load("res://ui/check_card.gd").open(mv.get_tree(), t, net, str(e.group)))
+		up.name = "ShowCheck"
+		row.add_child(K.center_v(up))
 	# A Grapple or Shove: the target's side when the DM's card was missed (the user, 2026-12-11: "if
 	# the dm missed it, it needs to be a avaliable button vlick roll in the history"), then its
 	# result can be overruled from here too.
@@ -484,6 +501,8 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 	# the app, the phone asleep): Roll my save, as the card would have.
 	if not dm and net.save_missed(e):
 		row.add_child(K.center_v(mv._chip(K.L("Roll my save", t.fb, 12, t.text), func(): net.roll_missed(str(e.id)))))
+	elif not dm and net.check_missed(e):
+		row.add_child(K.center_v(mv._chip(K.L("Roll my check", t.fb, 12, t.text), func(): net.roll_check(str(e.id)))))
 	if not is_mark and str(e.get("id", "")) != "" and not (str(e.get("k", "")) == "fight" and str(e.get("text", "")).begins_with("Round ")):
 		row.add_child(K.center_v(Moments.heart(t, func(): Moments.open(mv.get_tree(), t, net, str(e.id)), hearts.size() > 0, 17.0, [9, 6, 9, 6])))
 	elif is_mark and str(e.get("dev", "")) == net.my_id():

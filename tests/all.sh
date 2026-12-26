@@ -252,6 +252,9 @@ CMD[loot]="(CC_TABLE_PORTS=-19110 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s 
 CMD[save_call_unit]="$G -s res://tests/save_call_check.gd -- unit"
 CMD[save_call]="(CC_TABLE_PORTS=-19180 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/save_call_check.gd -- host \$D > \$D/host.txt 2>&1 &
 	sleep 2; CC_TABLE_PORTS=-19180 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/save_call_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL|SCRIPT ERROR)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
+CMD[check_call_unit]="$G -s res://tests/check_call_check.gd -- unit"
+CMD[check_call]="(CC_TABLE_PORTS=-19185 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/check_call_check.gd -- host \$D > \$D/host.txt 2>&1 &
+	sleep 2; CC_TABLE_PORTS=-19185 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/check_call_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL|SCRIPT ERROR)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
 CMD[phone_table]="(CC_TABLE_PORTS=-19700 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/table_phone_check.gd -- host \$D > \$D/host.txt 2>&1 &
 	sleep 2; CC_TABLE_PORTS=-19700 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=cccc $G -s res://tests/table_phone_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL|SCRIPT ERROR)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
 CMD[join_call]="(CC_TABLE_PORTS=-19050 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/join_call_check.gd -- host \$D > \$D/host.txt 2>&1 &

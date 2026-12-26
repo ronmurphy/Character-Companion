@@ -4,11 +4,14 @@
 # once for everyone), half on a success, and who. Each phone asks its player to roll (ui/save_ask.gd);
 # the DM's screen shows each save as it comes back (ui/hit_card.gd save_wait); the history keeps them.
 # From the turn list ("Call a save") and the DM's table menu (outside a fight too).
+# Save | Check at the top (the user's pick, 2026-12-25: A in mockups/shots/app/srd-batch2-options-check.jpg): a check
+# has the ability's skills, and each for themselves or together, where half of them is enough (core/check_call.gd).
 extends Control
 
 const K := preload("res://ui/kit.gd")
 const Play := preload("res://core/play.gd")
 const DmDock := preload("res://ui/dm_dock.gd")
+const Call := preload("res://core/check_call.gd")
 const ABS := ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
 # What a failed save can put on them (the call's "On a fail"), the common ones from traps and spells.
 # (SRD 5.1 pages 195-205, 5.2.1 pages 192-203: poisons that put to sleep, cold and heat that tire), one or more
@@ -26,6 +29,15 @@ var _conds := []  # put on with a failed save
 var _secs := 0  # how long they last, in seconds (0: till someone ends them)
 var _who := {}  # device → ticked
 var _names := {}  # device → name
+var _check := false  # a check, not a save
+var _skill := ""  # its skill's id, "" for the ability alone
+var _together := false  # a group's check: half of them is enough
+var _title: Label
+var _kinds: HBoxContainer
+var _skills: HFlowContainer
+var _make_flow: HFlowContainer
+var _save_only: Array = []  # what only a save has: its damage, what a fail puts on them
+var _check_only: Array = []
 var _what: LineEdit
 var _dmg: LineEdit
 var _abs_row: HBoxContainer
@@ -104,14 +116,17 @@ func _ready() -> void:
 		_names[dev] = str(pl.get("name", ""))
 		_who[dev] = not pl.get("away", false) and (fighting.is_empty() or fighting.has(dev))
 	var v := K.VB(10)
-	v.add_child(K.L("Call a save", t.fh, 21, t.accent))
+	_title = K.L("", t.fh, 21, t.accent)
+	_kinds = K.HB(6)
+	v.add_child(K.HB(8, [K.expand(_title), K.center_v(_kinds)]))
 	_what = LineEdit.new()
 	_what.name = "What"
-	_what.placeholder_text = "What is it? A pit trap, a falling rock…"
 	K.field(_what, t, 15)
 	v.add_child(_what)
 	_abs_row = K.HB(4)
 	v.add_child(_abs_row)
+	_skills = _flow()
+	v.add_child(_skills)
 	_dc_num = K.L("", t.fn, 24, t.text, HORIZONTAL_ALIGNMENT_CENTER)
 	_dc_num.name = "DcN"
 	_dc_num.custom_minimum_size.x = 44 * K.S
@@ -123,19 +138,20 @@ func _ready() -> void:
 	K.field(_dmg, t, 15)
 	_dmg.text_changed.connect(func(_s): _half_shown())
 	v.add_child(_dmg)
-	_half_box = HFlowContainer.new()  # the cover chip wraps under them on a narrow phone
-	_half_box.add_theme_constant_override("h_separation", int(6 * K.S))
-	_half_box.add_theme_constant_override("v_separation", int(6 * K.S))
+	_half_box = _flow()  # the cover chip wraps under them on a narrow phone
 	v.add_child(_half_box)
-	v.add_child(K.L("ON A FAIL, ALSO", t.fb, 11, t.accent))
-	_cond_flow = HFlowContainer.new()
-	_cond_flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	_cond_flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var also := K.L("ON A FAIL, ALSO", t.fb, 11, t.accent)
+	v.add_child(also)
+	_cond_flow = _flow()
 	v.add_child(_cond_flow)
+	_save_only = [_dmg, also, _cond_flow]
+	var must := K.L("WHO HAS TO MAKE IT", t.fb, 11, t.accent)
+	v.add_child(must)
+	_make_flow = _flow()
+	v.add_child(_make_flow)
+	_check_only = [_skills, must, _make_flow]
 	v.add_child(K.L("WHO ROLLS", t.fb, 11, t.accent))
-	_who_flow = HFlowContainer.new()
-	_who_flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	_who_flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	_who_flow = _flow()
 	v.add_child(_who_flow)
 	_err = K.L("", t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	_err.visible = false
@@ -151,6 +167,12 @@ func _ready() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.add_child(card)
 	add_child(center)
+
+static func _flow() -> HFlowContainer:
+	var f := HFlowContainer.new()
+	f.add_theme_constant_override("h_separation", int(6 * K.S))
+	f.add_theme_constant_override("v_separation", int(6 * K.S))
+	return f
 
 func _chip(text: String, on: bool, fn: Callable, nm := "") -> Control:
 	var p := K.P({"fill": Color(t.accent, 0.9) if on else Color(t.text, 0.05), "radius": 12, "border": Color(t.accent, 0.55), "bw": 1.0},
@@ -168,25 +190,40 @@ func _step(sign_: String, d: int) -> Control:
 
 # The chips and the button, as picked so far (the typed fields stay as they are).
 func _fill() -> void:
-	for box in [_abs_row, _half_box, _cond_flow, _who_flow, _go]:
+	for box in [_kinds, _abs_row, _skills, _half_box, _cond_flow, _make_flow, _who_flow, _go]:
 		for c in box.get_children():
 			c.name = "Gone%d" % c.get_instance_id()  # the new ones take the names (Godot renames a clash)
 			c.queue_free()
+	_title.text = "Call a check" if _check else "Call a save"
+	_what.placeholder_text = "What for? Sneak past the guards…" if _check else "What is it? A pit trap, a falling rock…"
+	for x in _save_only:
+		x.visible = not _check
+	for x in _check_only:
+		x.visible = _check
+	for k in [false, true]:
+		_kinds.add_child(_chip("Check" if k else "Save", k == _check, func():
+			_check = k
+			_fill(), "Kind_" + ("Check" if k else "Save")))
 	for a in ABS:
 		var ab: String = a
 		_abs_row.add_child(_chip(ab, ab == _ab, func():
+			if _ab != ab:
+				_skill = ""
 			_ab = ab
 			_fill(), "Ab_" + ab))
+	if _check:
+		_fill_check()
 	_dc_num.text = str(_dc)
-	_half_box.add_child(_chip("Half on a success" if _half else "Nothing on a success", _half, func():
-		_half = not _half
-		_fill(), "Half"))
-	_half_shown()
+	if not _check:
+		_half_box.add_child(_chip("Half on a success" if _half else "Nothing on a success", _half, func():
+			_half = not _half
+			_fill(), "Half"))
+		_half_shown()
 	_half_box.add_child(_chip("DC hidden from them" if _hide else "They see the DC", _hide, func():
 		_hide = not _hide
 		DmDock.set_pref("save_hide_dc", "1" if _hide else "0")
 		_fill(), "HideDc"))
-	if _ab == "DEX":
+	if _ab == "DEX" and not _check:
 		_half_box.add_child(load("res://ui/dm_card.gd").cover_chip(t, _cover, func(n: int):
 			_cover = n
 			_fill()))
@@ -226,6 +263,20 @@ func _fill() -> void:
 	_go.add_child(send)
 	_go.add_child(_chip("Cancel", false, close, "CancelCall"))
 
+# A check's own rows: the ability's skills, and who has to make it.
+func _fill_check() -> void:
+	var list: Array = Call.skills(_ab.to_lower())
+	_skills.visible = list.size() > 0  # Constitution has none
+	for s in ([["", "Just " + _ab]] + list) if list.size() else []:
+		var id: String = s[0]
+		_skills.add_child(_chip(str(s[1]), _skill == id, func():
+			_skill = id
+			_fill(), "Skill_" + (id if id != "" else "none")))
+	for k in [false, true]:
+		_make_flow.add_child(_chip("Together: half of them" if k else "Each for themselves", _together == k, func():
+			_together = k
+			_fill(), "Make_" + ("Together" if k else "Each")))
+
 func _held_by() -> String:
 	var cur := str(net.fight.get("cur", "")) if net.in_fight() else ""
 	return _held if _held != "?" else (cur if net.conc_of(cur) != "" else "")
@@ -237,6 +288,13 @@ func _half_shown() -> void:
 		h.visible = _dmg.text.strip_edges() != ""
 
 func _send() -> void:
+	if _check:
+		var asked := _who.keys().filter(func(dev): return _who[dev])
+		if asked.size():
+			var group: String = net.call_check(asked, {"ab": _ab.to_lower(), "skill": _skill, "why": _what.text.strip_edges(), "dc": _dc, "hide_dc": _hide, "together": _together})
+			load("res://ui/check_card.gd").open(get_tree(), t, net, group)
+			close()
+		return
 	var d := parse_dmg(_dmg.text)
 	if d.is_empty():
 		_err.text = "The damage: dice and a type, like 2d6 fire, or a number. Two kinds: 1d6 bludgeoning plus 2d8 piercing."

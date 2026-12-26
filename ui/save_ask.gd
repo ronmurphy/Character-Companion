@@ -45,15 +45,7 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	_hide = h.get("hide_dc", false) == true
 	_what = str(h.get("attack", "")) if str(h.get("attack", "")) != "" else str(h.get("from", ""))
 	name = "SaveAsk"
-	K.full(self)
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.03, 0.05, 0.5)
-	K.full(dim)
-	add_child(dim)
-	load("res://ui/back_rule.gd").hold(self)  # Back leaves it up: the save has to be rolled, and the map under it stays
-	var v := K.VB(10)
-	_v = v
+	var v := _begin()
 	# The DM's call, or a save against another player's spell (core/table_net.gd _hit_in: every save
 	# asks): "Sela's Fireball".
 	var by := str(h.get("who", ""))
@@ -148,6 +140,32 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 			var wl := K.L("%s: %s" % [why, MODES[_mode].to_lower()], t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})
 			wl.name = "SaveWhy"
 			v.add_child(wl)
+	_buttons(v)
+	# 2024: "you can choose to fail the save without rolling" (SRD 5.2). 2014 doesn't say so.
+	if not ch.is_empty() and load("res://core/edition.gd").of(ch) == "2024":
+		var give := K.L("Fail it by choice", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_CENTER)
+		give.name = "SaveGive"
+		give.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(give, func():
+			if not _rolling:
+				_finish({"fail": true}))
+		v.add_child(give)
+	return _end(v)
+
+# The dim screen under the card, and the card's column to fill.
+func _begin() -> VBoxContainer:
+	K.full(self)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.05, 0.5)
+	K.full(dim)
+	add_child(dim)
+	load("res://ui/back_rule.gd").hold(self)  # Back leaves it up: the save has to be rolled, and the map under it stays
+	_v = K.VB(10)
+	return _v
+
+# Normal, Advantage or Disadvantage; Roll and I rolled.
+func _buttons(v: VBoxContainer) -> void:
 	_modes = K.HB(6)
 	_modes.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(_modes)
@@ -159,15 +177,9 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	var row := K.HB(12, [roll, own])
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
-	# 2024: "you can choose to fail the save without rolling" (SRD 5.2). 2014 doesn't say so.
-	if not ch.is_empty() and load("res://core/edition.gd").of(ch) == "2024":
-		var give := K.L("Fail it by choice", t.fb, 14, t.text2, HORIZONTAL_ALIGNMENT_CENTER)
-		give.name = "SaveGive"
-		give.mouse_filter = Control.MOUSE_FILTER_STOP
-		K.on_tap(give, func():
-			if not _rolling:
-				_finish({"fail": true}))
-		v.add_child(give)
+
+# The card around the column, at the bottom of the screen.
+func _end(v: VBoxContainer) -> Control:
 	var card := K.P({"fill": Color(t.sheet.fill, 0.98), "radius": 18, "border": t.accent, "bw": 2.0, "shadow": true}, v, [20, 16, 20, 16])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	_lift = MarginContainer.new()
@@ -183,6 +195,20 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	modulate.a = 0.0
 	create_tween().tween_property(self, "modulate:a", 1.0, 0.2)
 	return self
+
+# What a check asked for on the same card changes (ui/check_ask.gd): its kind, its name ("Stealth"), what a d20 comes
+# to, and a d20 that counts as another (Reliable Talent).
+func _kind() -> String:
+	return "save"
+
+func _title() -> String:
+	return "%s save" % _ab.to_upper()
+
+func _sum(n: int) -> int:
+	return n + _bonus
+
+func _counts(_r: Dictionary) -> void:
+	pass
 
 func _big(text: String, main: bool, fn: Callable) -> Control:
 	var p := K.P({"fill": t.accent if main else Color(0, 0, 0, 0), "radius": 22, "border": t.accent, "bw": 1.5},
@@ -215,7 +241,7 @@ func _roll() -> void:
 	var b := randi_range(1, 20)
 	var n := a if _mode == 0 else (maxi(a, b) if _mode == 1 else mini(a, b))
 	# A halfling's 1 rolled again (core/play.gd luck_dice), one die of the two.
-	var lk: Dictionary = load("res://core/play.gd").luck_dice(_ch, "save", [a] if _mode == 0 else [a, b], ["", "adv", "dis"][_mode]) if not _ch.is_empty() else {}
+	var lk: Dictionary = load("res://core/play.gd").luck_dice(_ch, _kind(), [a] if _mode == 0 else [a, b], ["", "adv", "dis"][_mode]) if not _ch.is_empty() else {}
 	if not lk.is_empty():
 		n = int(lk.d)
 		a = int(lk.dice[0])
@@ -226,12 +252,13 @@ func _roll() -> void:
 		r["how"] = "%s: %d and %d" % ["advantage" if _mode == 1 else "disadvantage", a, b]
 	if not lk.is_empty():
 		r["how"] = ", ".join([str(r.get("how", "")), str(lk.said)].filter(func(x): return x != ""))
+	_counts(r)
 	# The 3D dice over the card, which goes on when they lie still. The card stays till then, so the DM
 	# can still type a number said out loud.
 	if DiceHand.on() and is_inside_tree():
 		_rolling = true
 		_hand.add_d20({"d": n, "dice": [a] if _mode == 0 else [a, b]})
-		_hand.fly(get_tree(), _ch, {"n": n + _bonus, "what": ": %s save" % _ab.to_upper()})
+		_hand.fly(get_tree(), _ch, {"n": _sum(int(r.n)), "what": ": " + _title()})
 		await _hand.wait()
 		_rolling = false
 	_finish(r)
@@ -245,7 +272,7 @@ func _own() -> void:
 	elif _mode == 2:
 		note = ("Roll two d20s and keep the lower. " + note).strip_edges()
 	_pad = RollPad.new()
-	_pad.setup(t, "%s save · %s" % [_ab.to_upper(), _what], "d20", _bonus, note)
+	_pad.setup(t, _title() + (" · " + _what if _what != "" else ""), "d20", _bonus, note)
 	get_tree().root.add_child(_pad)
 	var r: Dictionary = await _pad.done
 	_pad = null
@@ -255,7 +282,7 @@ func _own() -> void:
 	var luck: String = load("res://core/play.gd").lucky(_ch) if not _ch.is_empty() else ""
 	if luck != "" and r.has("n") and int(r.n) == 1:
 		_pad = RollPad.new()
-		_pad.setup(t, "%s save · %s" % [_ab.to_upper(), _what], "d20", _bonus, RollPad.luck_note(luck, ["", "adv", "dis"][_mode]))
+		_pad.setup(t, _title() + (" · " + _what if _what != "" else ""), "d20", _bonus, RollPad.luck_note(luck, ["", "adv", "dis"][_mode]))
 		get_tree().root.add_child(_pad)
 		r = await _pad.done
 		_pad = null
@@ -264,7 +291,9 @@ func _own() -> void:
 		if r.has("n"):
 			r["luck"] = RollPad.luck_said(luck, int(r.n), ["", "adv", "dis"][_mode])
 	if r.has("n"):
-		_finish({"n": int(r.n), "how": ", ".join([MODES[_mode].to_lower() if _mode > 0 else "", str(r.get("luck", ""))].filter(func(x): return x != ""))})
+		var mine := {"n": int(r.n), "how": ", ".join([MODES[_mode].to_lower() if _mode > 0 else "", str(r.get("luck", ""))].filter(func(x): return x != ""))}
+		_counts(mine)
+		_finish(mine)
 	elif r.get("app", false):
 		_roll()
 	else:
@@ -279,7 +308,7 @@ func _finish(r: Dictionary) -> void:
 	# What can still help a failed save: asked on this roll before it goes on. Not on a number the DM typed
 	# for them (said out loud: the DM's card is waiting on it).
 	if r.has("n") and not r.get("dm", false):
-		load("res://ui/dice_moment.gd").d20(get_tree() if is_inside_tree() else null, _ch, null, int(r.n), "save")
+		load("res://ui/dice_moment.gd").d20(get_tree() if is_inside_tree() else null, _ch, null, int(r.get("nat", r.n)), _kind())
 		await _again(r)
 	queue_free()
 	done.emit(r)
@@ -291,17 +320,12 @@ func _finish(r: Dictionary) -> void:
 # on the roll pad. Keep, or the pad closed: the save goes on as it is, nothing spent.
 #   r.n the d20 that counts now, r.how what happened to it, r.insp the bard's die, r.plus [[n, name]…] the rest.
 func _again(r: Dictionary) -> void:
-	if _ch.is_empty() or not is_instance_valid(_v) or Again.has(_ch, "save").is_empty():
+	if _ch.is_empty() or not is_instance_valid(_v) or Again.has(_ch, _kind()).is_empty():
 		return
-	var plus := []
-	if load("res://core/item_play.gd").bless(_ch) != "":
-		r["b4"] = randi_range(1, 4)
-		plus.append([int(r.b4), "Bless"])
 	var app: bool = r.get("app", false) == true
-	var q := {"kind": "save", "ab": _ab.substr(0, 3).to_lower(), "title": "%s save" % _ab.to_upper(), "what": _what, "d": int(r.n), "dice": [], "bonus": _bonus, "plus": plus,
-		"might": load("res://core/class_play.gd").might(_ch, "save", _ab), "dc": 0 if _hide else _dc, "hidden": _hide, "mode": ["", "adv", "dis"][_mode], "real": not app,
-		"fail": str(load("res://core/play.gd").d20_effects(_ch, "save", _ab).fail)}
-	var was := plus.size()
+	var q := _question(r)
+	q["real"] = not app
+	var was: int = q.plus.size()
 	await AgainUi.offer(get_tree(), t, _ch, q, func(box: Control):
 		for c in _v.get_children():
 			c.queue_free()
@@ -311,7 +335,7 @@ func _again(r: Dictionary) -> void:
 		for c in _v.get_children():
 			c.queue_free(), _hand if app else null, func():
 		if DiceHand.on() and _hand.due.size():
-			_hand.fly(get_tree(), _ch, {"n": Again.total(q), "what": ": %s save" % _ab.to_upper()})
+			_hand.fly(get_tree(), _ch, {"n": Again.total(q), "what": ": " + _title()})
 			await _hand.wait())
 	r["n"] = int(q.d)
 	if q.get("made", false):
@@ -323,3 +347,13 @@ func _again(r: Dictionary) -> void:
 			r["plus"] = (r.get("plus", []) as Array) + [p]
 	if (q.notes as Array).size():
 		r["how"] = "; ".join(([str(r.get("how", ""))] if str(r.get("how", "")) != "" else []) + q.notes)
+
+# The roll as core/again.gd reads it. Bless's d4 is rolled here (r.b4).
+func _question(r: Dictionary) -> Dictionary:
+	var plus := []
+	if load("res://core/item_play.gd").bless(_ch) != "":
+		r["b4"] = randi_range(1, 4)
+		plus.append([int(r.b4), "Bless"])
+	return {"kind": "save", "ab": _ab.substr(0, 3).to_lower(), "title": _title(), "what": _what, "d": int(r.n), "dice": [], "bonus": _bonus, "plus": plus,
+		"might": load("res://core/class_play.gd").might(_ch, "save", _ab), "dc": 0 if _hide else _dc, "hidden": _hide, "mode": ["", "adv", "dis"][_mode],
+		"fail": str(load("res://core/play.gd").d20_effects(_ch, "save", _ab).fail)}

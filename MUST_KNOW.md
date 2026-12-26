@@ -275,7 +275,7 @@ using it. Reliability matters more than new features: a bad night can lose the t
   what a spell or an attack says). Rules still hold for it: a spell's area sends it to the DM as `"unseen"`, and
   leaving its reach asks the DM quietly (`ui/map_view.gd` `_opp_hush`).
 - **Cards over every screen:** `ui/hit_card.gd`, `ui/target_pick.gd`, `ui/heal_pick.gd`,
-  `ui/opp_card.gd`, `ui/save_ask.gd`, `ui/save_call.gd`, `ui/door_card.gd`,
+  `ui/opp_card.gd`, `ui/save_ask.gd`, `ui/check_ask.gd`, `ui/check_card.gd`, `ui/save_call.gd`, `ui/door_card.gd`,
   `ui/familiar_note.gd`, `ui/handout_view.gd`.
 - **Handouts** (a letter or a picture the DM shows): `core/handouts.gd` (both lists, the picture
   files, what may come off the wire), `ui/handout_list.gd` (the DM's list in Notes, the player's on
@@ -665,6 +665,9 @@ says "no damage dice on the sheet for <weapon>", and a flat number (a Blowgun's 
   higher Dex score (`core/fight.gd`).
 - **Saves the DM calls for:** `ui/save_call.gd` on the DM's side and `ui/save_ask.gd` on each
   player's. The DM can also type a number a player says out loud.
+- **Checks the DM asks for:** the same window's Check. They live only in the history, one line a player
+  (`core/check_call.gd` has the shape), never as a "hit": an older app would roll a save. The player's card is
+  `ui/check_ask.gd`, the DM's `ui/check_card.gd`. With the DC hidden, no player is told who made it.
 - **Death saves:** `ui/death_saves.gd` with the rules in `core/play.gd`. Every one goes in
   History.
 - **Monsters:** the DM's card (`ui/dm_card.gd`) has Roll (the app's dice) or I rolled (the DM's

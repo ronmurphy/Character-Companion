@@ -322,6 +322,124 @@ func call_save(devs: Array, c: Dictionary) -> Array:
 		ids.append(send_hit(str(dev), h))
 	return ids
 
+# ---------- the DM asks for a check (core/check_call.gd; the user's pick, 2026-12-25) ----------
+
+# Each player in devs is asked for it on their own phone (ui/check_ask.gd). c: {ab: "dex", skill: "stealth" or "", why,
+# dc, hide_dc, together}. Returns the call's id, for the DM's card (ui/check_card.gd). Never sent as a "hit": an
+# older app would roll a save for it. (That one shows the line in the history, and the DM can type their number.)
+func call_check(devs: Array, c: Dictionary) -> String:
+	var CC = load("res://core/check_call.gd")
+	var group := new_id()
+	var names := {}
+	for pl in players():
+		names[str(pl.get("id", ""))] = str(pl.get("name", ""))
+	for dev in devs:
+		var e := {"id": new_id(), "k": "check", "ask": true, "group": group, "to_dev": str(dev), "who": str(names.get(str(dev), "?")), "what": CC.title(c),
+			"ab": str(c.get("ab", "dex")).substr(0, 3).to_lower(), "skill": str(c.get("skill", "")), "why": str(c.get("why", "")).left(120), "said": "asked to roll",
+			"dc": clampi(int(c.get("dc", 10)), 1, 40), "hide_dc": c.get("hide_dc", false) == true, "together": c.get("together", false) == true and devs.size() > 1,
+			"at": Time.get_unix_time_from_system()}
+		log_put(e)
+		_route(str(dev), {"t": "check_ask", "q": e.duplicate(true)})
+	return group
+
+var _check_pads := {}  # a check's id → its card on this device, open now
+
+# This device's player is asked: their card, then what it came to goes in the history for everyone.
+func _check_in(q: Dictionary) -> void:
+	var id := str(q.get("id", ""))
+	var have := log_entry(id)
+	if id == "" or ch.is_empty() or is_dm_profile(ch) or not is_inside_tree() or _check_pads.has(id) or have.has("total") or have.get("undone", false) == true:
+		return
+	var CC = load("res://core/check_call.gd")
+	var help: Dictionary = load("res://core/help_out.gd").got(self, ch, load("res://core/checks.gd").skill_name(str(q.get("skill", ""))), str(q.get("ab", "")))
+	var w: Dictionary = CC.rolls_with(ch, q, str(help.get("name", "")))
+	var r := {}
+	if as_dev != "":
+		r = CC.app_roll(ch, w)  # a test player's: the app rolls it
+	else:
+		_buzz("save")
+		var p = load("res://ui/check_ask.gd").new()
+		p.setup_check(_my_theme(), ch, q, w)
+		_check_pads[id] = p
+		get_tree().root.add_child(p)
+		r = await p.done
+		_check_pads.erase(id)
+	if r.get("skip", false) == true and r.get("typed", false) != true:
+		return  # the DM went on without it
+	# The one-roll advantage, "not this time" and a Help are used up, whoever typed the number.
+	load("res://core/play.gd").d20_used(ch)
+	if help.get("out", false) == true:
+		help_out_done(help.bys)
+	else:
+		for by in help.get("bys", []):
+			fight_op({"op": "help_used", "id": str(help.id), "kind": "check", "by": str(by)})
+	have = log_entry(id)  # the DM may have typed it, or gone on, while something that could still help was asked
+	if r.has("n") and not have.has("total") and have.get("undone", false) != true:
+		_check_put(q, CC.result(ch, q, w, r), my_id())
+	have = log_entry(id)
+	if as_dev == "" and have.has("total"):
+		var hid: bool = q.get("hide_dc", false) == true
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s: %s%s" % [CC.title(q), str(have.sum), " (%s)" % str(have.note) if str(have.note) != "" else ""],
+			str(int(have.total)) + ("" if hid else (" · made it" if have.made else " · missed")), hid or not have.made)
+		load("res://core/sfx.gd").natural(get_tree(), int(r.get("nat", r.get("n", 0))))
+	_saved()
+	_tell_sheets(0)
+
+# A check's roll in its line of the history. dev: whose roll it is.
+func _check_put(q: Dictionary, got: Dictionary, dev: String) -> void:
+	var CL = load("res://ui/combat_log.gd")
+	var e := q.duplicate(true)  # the whole line: the history may have been cleared since it was asked
+	e.merge({"dev": dev, "said": str(q.get("why", ""))}.merged(got), true)
+	e["rolls"] = ([CL.roll("", str(got.note))] if str(got.note) != "" else []) + [CL.roll(str(q.get("what", "")), "d20 %s = %d" % [str(got.sum), int(got.total)], "DC %d" % int(q.get("dc", 0)), q.get("hide_dc", false) != true)]
+	log_put(e)
+
+# The DM typed the number a player said for their check: worked out here from the DM's copy of their sheet, so it
+# counts at once whatever their phone does (asleep, an older app). Their card closes.
+func check_typed(id: String, n: int) -> void:
+	var q := log_entry(id)
+	var sh := sheet_for(str(q.get("to_dev", "")))
+	if not is_dm() or sh.is_empty() or q.has("total") or q.get("undone", false) == true:
+		return
+	var CC = load("res://core/check_call.gd")
+	_check_put(q, CC.result(sh, q, CC.rolls_with(sh, q), {"n": clampi(n, 1, 20)}), str(q.to_dev))
+	_route(str(q.to_dev), {"t": "check_off", "id": id, "typed": true})
+
+# The DM goes on without the ones who haven't rolled: they don't count in the group, and their cards close.
+func check_leave(group: String) -> void:
+	if not is_dm():
+		return
+	var CC = load("res://core/check_call.gd")
+	for e in CC.lines(combat_log, group).filter(CC.waits):
+		log_put({"id": str(e.id), "k": "check", "undone": true, "why_off": "left out"})
+		_route(str(e.to_dev), {"t": "check_off", "id": str(e.id)})
+
+func _check_off(id: String, typed: bool) -> void:
+	var p = _check_pads.get(id)
+	if p != null and is_instance_valid(p):
+		p._finish({"skip": true, "typed": typed})
+
+# A group's last roll came in (the DM's device): its end is a line of its own, the DM's alone when the DC is hidden.
+func _check_end(group: String) -> void:
+	var CC = load("res://core/check_call.gd")
+	var list: Array = CC.lines(combat_log, group)
+	var y: Dictionary = CC.tally(list)
+	if not y.over or int(y.of) == 0 or list[0].get("together", false) != true:
+		return
+	var said: String = CC.group_said(y)
+	if str(log_entry(group).get("said", "")) != said:
+		log_put({"id": group, "k": "check", "group_end": true, "who": "Together", "what": str(list[0].what), "said": said, "made": y.ok, "dm_only": list[0].get("hide_dc", false) == true,
+			"at": Time.get_unix_time_from_system()})
+
+# A check asked of this device that it never rolled (its card went with the app): "Roll my check" in the history.
+func check_missed(e: Dictionary) -> bool:
+	return str(e.get("k", "")) == "check" and e.get("ask", false) == true and str(e.get("to_dev", "")) == my_id() and my_id() != "" \
+		and not e.has("total") and e.get("undone", false) != true and not _check_pads.has(str(e.get("id", "")))
+
+func roll_check(id: String) -> void:
+	var e := log_entry(id)
+	if check_missed(e):
+		_check_in(e.duplicate(true))
+
 # A player's area spell caught another player (or the caster): a hit with a saving throw, which
 # their device rolls (take_hit: save_ab, dc, half). In the history like the DM's hits, so the DM
 # can Undo it.
@@ -2280,7 +2398,18 @@ func _log_merge(e: Dictionary) -> void:
 	if as_dev == "":
 		load("res://ui/dice_moment.gd").line(self, log_entry(str(e.id)))  # this player's last blow, for the skins
 	_blessed_by(str(e.id))
+	if str(e.get("k", "")) == "check" and is_inside_tree():
+		_check_line(log_entry(str(e.id)))
 	combat_changed.emit()
+
+# A called check's line came in: the DM's device sees whether the group is done, and the players who rolled hear it.
+func _check_line(e: Dictionary) -> void:
+	if e.get("group_end", false) == true:
+		if e.get("dm_only", false) != true and as_dev == "" and not is_dm() and line_age(e) < 120.0 \
+				and load("res://core/check_call.gd").lines(combat_log, str(e.id)).any(func(x): return str(x.to_dev) == my_id()):
+			load("res://ui/hit_card.gd").note(get_tree(), ch, "%s, together: %s" % [str(e.what), str(e.said)], "", e.get("made", false) != true)
+	elif str(e.get("group", "")) != "" and is_dm() and as_dev == "" and (e.has("total") or e.get("undone", false) == true):
+		_check_end.call_deferred(str(e.group))
 
 # Dark One's Blessing (core/class_play.gd blessing), when a creature falls: its "down" line comes first and the hit's
 # own, which says who did it, right after, so either may be the one that settles it. Once for each fall; one the DM
@@ -2818,7 +2947,7 @@ func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 	var out := {"t": "relayed", "from": from, "m": m}
 	# Hits, heals, the DM's Undo of a hit, a fight's conditions and Help wait too (the review,
 	# 2026-12-17: a phone asleep past 15 s never got the goblin's 7, though the DM's card said Sent).
-	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "help_end", "help_done", "help_got", "buff", "buff_end", "buff_used", "dispel", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer", "found"]
+	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "help_end", "help_done", "help_got", "buff", "buff_end", "buff_used", "dispel", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer", "found", "check_ask", "check_off"]
 	for id in peers:
 		if peers[id].state == "in" and str(peers[id].device) == to:
 			if waits and peers[id].get("away", false):
@@ -2954,6 +3083,12 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			# The DM took back a heal this player cast: what it cost comes back (fix_heal).
 			if from == dm_device():
 				_heal_back_in(str(m.get("id", "")))
+		"check_ask":
+			if from == dm_device() and m.get("q") is Dictionary:
+				_check_in(m.q)
+		"check_off":
+			if from == dm_device():
+				_check_off(str(m.get("id", "")), m.get("typed", false) == true)
 		"save_wait":
 			# A player rolls their own save for an area spell: the DM's card shows it waiting.
 			if is_dm() and m.get("w") is Dictionary:

@@ -32,7 +32,8 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 | Passive checks: 10 and the bonus, 5 more or less | p. 78–79, 81 | p. 186 | `core/engine.gd _passive_edge` | srd_making | right |
 | Working together: advantage; only what you could try alone (a lock: thieves' tools) | p. 79 | | `core/help_out.gd`, `ui/help_out.gd` | help, help_out | right |
 | Help on a check: a skill or tool you're proficient in | | p. 10, 183 | The same | help, help_out | right |
-| Group checks: half of them succeed | p. 79 | | The DM can call a save, not a check (`ui/save_call.gd`) | | **missing** |
+| The DM asks for a check: a skill or an ability, its DC shown or hidden | p. 77–79 | p. 6–9 | "Call a save", Check (`ui/save_call.gd`); `core/check_call.gd`, `ui/check_ask.gd`, `ui/check_card.gd` | check_call, check_call_unit | **fixed** |
+| Group checks: half of them succeed | p. 79 | | The same, "Together: half of them" (both years; 2024's free rules have no such rule) | check_call, check_call_unit | **fixed** |
 | Constitution changed: hit points as if always so | p. 81 | | `core/engine.gd compute` | srd_making | right |
 
 ## Carrying (2014 p. 79–80; 2024 p. 12, 178)
@@ -110,6 +111,5 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 
 1. Climbing and swimming at half speed (rough ground can stand in for shallow water).
 2. What an NPC's mood does to 2024's Influence.
-3. **The DM calls a check**, not only a save, and a group check. Pictures first.
-4. A skill with another ability; tools to tap.
-5. Dim light and Perception; jump distances; travel pace.
+3. A skill with another ability; tools to tap.
+4. Dim light and Perception; jump distances; travel pace.

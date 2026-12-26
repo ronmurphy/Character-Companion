@@ -107,6 +107,8 @@ Each file is named once, under what it is mostly for. Each line comes from the f
 - `ui/combat_log.gd`: the combat history drawer; everyone sees it, only the DM has Undo.
 - `ui/walk_bar.gd`: turns outside a fight (free play).
 - `ui/save_call.gd`, `ui/save_ask.gd`: the DM calls for a saving throw; the player's side of it.
+- `core/check_call.gd`, `ui/check_ask.gd`, `ui/check_card.gd`: the DM asks for an ability check from the same
+  window; the player's card, and the DM's with everyone's rolls and the group's result.
 - `ui/rewards_log.gd`, `ui/reward_card.gd`, `ui/loot_strip.gd`: the DM's Rewards drawer; a player's "Spoils of the fight" card; the loot claim's strip.
 
 **Spells and effects**
