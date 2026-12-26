@@ -210,8 +210,8 @@ static func _take(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary,
 			return true
 		"add":
 			var die := int(o.die)
-			var n := 0
-			if q.get("real", false):
+			var n := die if o.get("flat", false) else 0  # (Stonecunning: no dice)
+			if n == 0 and q.get("real", false):
 				var got: Dictionary = await RollPad.ask(tree, t, title, "d%d" % die, 0)
 				if got.has("n"):
 					n = clampi(int(got.n), 1, die)

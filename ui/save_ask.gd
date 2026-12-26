@@ -324,7 +324,7 @@ func _finish(r: Dictionary) -> void:
 # on the roll pad. Keep, or the pad closed: the save goes on as it is, nothing spent.
 #   r.n the d20 that counts now, r.how what happened to it, r.insp the bard's die, r.plus [[n, name]…] the rest.
 func _again(r: Dictionary) -> void:
-	if _ch.is_empty() or not is_instance_valid(_v) or (Again.has(_ch, _kind()).is_empty() and (not _charm.is_valid() or _charm.call().is_empty())):
+	if _ch.is_empty() or not is_instance_valid(_v) or (Again.has(_ch, _kind()).is_empty() and Again.lore(_ch, _title()).is_empty() and (not _charm.is_valid() or _charm.call().is_empty())):
 		return
 	var app: bool = r.get("app", false) == true
 	var q := _question(r)

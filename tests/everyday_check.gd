@@ -12,7 +12,7 @@ const Effects := preload("res://core/effects.gd")
 const Bonus := preload("res://core/bonus.gd")
 const Reminders := preload("res://core/reminders.gd")
 const TurnUi := preload("res://ui/turn_ui.gd")
-const EVERY_ONE := 104
+const EVERY_ONE := 110
 
 # The turn order, for a due line's button (ui/turn_due.gd).
 class Turns extends Node:
@@ -43,6 +43,7 @@ func _run() -> void:
 	await _dread_dm()
 	for y in ["2014", "2024"]:
 		await _pounce(y)
+	await _lore()
 	if ran != EVERY_ONE:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or EVERY_ONE is old)" % [ran, EVERY_ONE])
 		failed += 1
@@ -518,3 +519,34 @@ func _pounce(y: String) -> void:
 	tu.queue_free()
 	net.lock_off = true
 	await _frames()
+
+# ---------- 2014's Stonecunning and Artificer's Lore ----------
+
+func _lore() -> void:
+	var Again = load("res://core/again.gd")
+	var dwarf := func(prof: String, y := "2014", n := "Stonecunning") -> Dictionary: return hero("Fighter", 5, [], y, {"features": [{"name": n}], "modifiers": [{"type": prof, "subType": "history"}] if prof != "" else []})
+	var q := {"kind": "check", "title": "History check", "d": 8, "bonus": 0, "plus": []}
+	var add := func(c: Dictionary, more := {}) -> Array: return Again.options(c, q.merged(more, true)).map(func(o): return [o.id, o.die])
+	ok("Stonecunning on a History check: twice the proficiency bonus in all", add.call(dwarf.call("")) == [["Stonecunning", 6]] and add.call(dwarf.call("proficiency")) == [["Stonecunning", 3]] and add.call(dwarf.call("expertise")).is_empty(),
+		[add.call(dwarf.call("")), add.call(dwarf.call("proficiency")), add.call(dwarf.call("expertise"))])
+	ok("Artificer's Lore the same, D&D Beyond's apostrophe too", add.call(dwarf.call("", "2014", "Artificer’s Lore")) == [["Artificer's Lore", 6]])
+	ok("not on Arcana, a save, nor by the 2024 rules (another trait)", add.call(dwarf.call(""), {"title": "Arcana check"}).is_empty() and add.call(dwarf.call(""), {"kind": "save"}).is_empty() and add.call(dwarf.call("", "2024")).is_empty())
+	await at_table("2014", [], {"features": [{"name": "Stonecunning"}]})
+	sh._roll_check("History check", 0, "check", "int", {})
+	await _frames(12)
+	ok("on the sheet's roll: the row says what it's for", _said("only if it's about where stonework comes from") and _name_up("Again_Stonecunning") != null)
+	tap(_up(_name_up("Again_Stonecunning")))
+	await _frames(12)
+	var said: Array = Net.get_net(self).combat_log.filter(func(e): return str(e.get("k", "")) == "check")
+	ok("…added, with no die to roll", said.size() == 1 and str(said[0].rolls).contains("+ 8 Stonecunning"), said)
+	# The DM's call, with a DC it can still make.
+	var ask = load("res://ui/check_ask.gd").new()
+	var got := []
+	var call := {"skill": "history", "ab": "int", "dc": 15}
+	root.add_child(ask.setup_check(Themes.get_theme("obsidian"), sh.ch, call, load("res://core/check_call.gd").rolls_with(sh.ch, call)))
+	ask.done.connect(func(r): got.append(r))
+	ask._finish({"n": 4, "app": true})
+	await _frames(6)
+	tap(_up(_name_up("Again_Stonecunning")))
+	await _frames(12)
+	ok("…on the DM's check too: a failed 4 + 4 is made with 8 more", got.size() == 1 and got[0].get("plus", []) == [[8, "Stonecunning"]], got)
