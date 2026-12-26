@@ -52,6 +52,6 @@ Class lists: right in both years. 2024 by a script against the spell headers; 20
 4. Arcane Hand: a token that can be hit, with its AC and hit points; 2014's Grapple and Push by the app.
 5. 2024 casting times: Awaken, Hallow, Legend Lore, Scrying.
 6. 2014 Flame Strike's extra die, fire or radiant. Geas with a 7th-level slot or higher.
-7. Contagion: 2024's picked ability; Flesh Rot's vulnerability, Seizure's attacks and Slimy Doom's stun, by the app; on a player.
-   Dominate Person on a player: only creatures can be aimed at.
+7. Contagion: 2024's picked ability; Flesh Rot's vulnerability, Seizure's attacks and Slimy Doom's stun, by the app. On a player,
+   Dominate Person and 2024's Contagion from a monster: by Call a save (save_spell); a player's own: creatures only.
 8. Dispel Evil and Good's Dismissal and Break Enchantment as buttons.

@@ -222,6 +222,11 @@ func _hook(n) -> void:
 	if net != null:
 		for sig in ["fight_changed", "turn_changed", "map_changed", "sheets_changed"]:
 			net.connect(sig, func(): _dirty = true)
+		net.combat_changed.connect(func():  # a player's hit under Hideous Laughter, how their save went (core/turn_due.gd _players)
+			if net != null and net.is_dm():
+				_dirty = true)
+
+var _turn_at := ["", 0]  # the turn that's on, and when it began here
 
 func _process(_d: float) -> void:
 	_hook(get_tree().root.get_node_or_null("TableNet"))
@@ -237,6 +242,12 @@ func _process(_d: float) -> void:
 		_on_map = pl[1]
 		_dirty = true
 	_map = pl[2]
+	# A save the last player's phone hasn't asked for by now is the DM's to ask (core/turn_due.gd _missed).
+	if str(_turn_at[0]) != net._turn_key():
+		_turn_at = [net._turn_key(), Time.get_ticks_msec()]
+	elif int(_turn_at[1]) > 0 and Time.get_ticks_msec() - int(_turn_at[1]) > TurnDue.late_ms + 200:
+		_turn_at[1] = 0
+		_dirty = _dirty or net.is_dm()
 	# Hit points or death saves changed (a hit, a heal on the sheet): the strip and circles follow.
 	var now := Time.get_ticks_msec()
 	if now - _ds_at > 400 and not ch.is_empty():

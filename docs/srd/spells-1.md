@@ -71,5 +71,5 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 4. Players caught in a friend's Faerie Fire or 2014's and 2024's Color Spray: Faerie Fire is only words on them, and Blinded
    ends with their own turn, not the caster's.
 5. 2014's Sanctuary ending with a spell on an enemy: by hand (Status). Goodberries after 24 hours: by hand.
-6. Hideous Laughter on a player: the save when they take damage is the DM's to ask for (Call for a save).
+6. (Done 2026-12-26, save_spell: Hideous Laughter on a player, and a line with a button when they take damage.)
 7. Chromatic Orb's leap when two d8s match; the familiar's token.

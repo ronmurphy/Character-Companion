@@ -66,5 +66,5 @@ The class lists (2014 pages 105–113, 2024 in each class) match `data/srd_spell
 3. Time Stop's turns, Antipathy/Sympathy.
 4. 2024 Holy Aura: only while in the aura; its CON save for a fiend or an undead.
 5. A row for "nobody in it" when a wall is cast across an empty corridor: today it's "Someone not on the map".
-6. Dominate Monster on a player, and a monster's own charm that ends with damage (an aboleth's Enslave): by hand.
+6. (Done 2026-12-26, save_spell: a monster's Dominate Monster on a player, by Call a save.) A monster's own charm that ends with damage (an aboleth's Enslave): by hand.
 7. (Done: 2014 Bear's Endurance rolls its 2d6 temporary hit points; 2024's Enhance Ability asks an ability for each.)

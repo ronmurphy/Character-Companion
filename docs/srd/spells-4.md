@@ -46,7 +46,8 @@ The states are those of [srd-reading.md](../srd-reading.md).
 
 1. Wall of Fire: everyone it appears on, not one; its line or ring on the map.
 2. Polymorph: the beast's form for a player who isn't a druid.
-3. (Done 2026-12-26: Confusion.) Dominate Beast on a player in a beast's shape: only creatures can be aimed at.
+3. (Done 2026-12-26: Confusion.) Dominate Beast on a player in a beast's shape: from
+   a monster, by Call a save (save_spell); a player's own can be aimed at creatures only.
 4. Conjure Minor Elementals 2024: spell attacks, the slot, the type, 15 ft. Freedom of Movement 2024's extra targets.
 5. Giant Insect 2024's stat block.
 6. Casting times of 2024: Fabricate, Hallucinatory Terrain, Private Sanctum (and other levels').

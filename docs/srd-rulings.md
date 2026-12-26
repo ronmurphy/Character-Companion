@@ -210,5 +210,16 @@ Look here before reporting or changing one of these. A choice stands until the o
   none for a hit that turns out a miss. Damage the DM types is one until it's rolled. 2024's Dominate spells: with
   advantage when a player's hit or reaction did the damage ("Advantage on the save if you or your allies are fighting
   it", SRD 5.2.1, pages 125–126), plain when a monster did it or the DM typed it. 2014's: always plain.
+- **A monster's spell on a player** (Call a save, `core/monster_saves.gd spell`): their phone asks its own later saves as
+  their turns end. The save damage gives is never sent by itself: the DM gets a line for each hit, and a button. 2024's
+  Dominate spells there: with advantage when a hostile monster's hit did the damage, plain otherwise. Their first save
+  has advantage in a fight, both years.
+- **Fear on a player** is asked again by itself only when the map has a wall between them and the caster as their turn
+  ends. With no map, or one of them not on it, the DM has a line and a button after the turn.
+- **A monster's spell cast again** on a later turn is a new casting: whoever the last one held is free. On the same turn
+  it's the same casting, asked of somebody more.
+- **Not on Call a save's list**, since the app can't go on with them there: 2014's Contagion and Ray of Enfeeblement
+  (attack rolls), 2014's Sleep and Power Word Stun (by hit points), Phantasmal Killer and Weird (each failed save hurts
+  again).
 - **Confusion** goes by the spell's year, not the sheet's or the creature's: 2014's takes reactions, 2024's bonus
   actions too. What the d10 says is told, not enforced.

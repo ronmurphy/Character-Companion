@@ -13,10 +13,16 @@
 #      at the end of its next turn), move: "pushed up to 10 feet away", say: what's left to say of a failure,
 #      marks: ["Half speed"] what it leaves that is no condition (core/lasting.gd; say has it in words, for an older
 #      app), fresh: not for one that has it already, spell: held by its concentration on that spell}
+#   and what only a spell has (spell()): three: {then: ["Petrified"]} (again, till three are made or three failed), hurt:
+#      "plain", "adv" or "ours" (a save each time it takes damage), unseen (it saves again only as its turn ends out of the
+#      caster's sight), with: ["Prone"] (no save of its own, over with the rest)
 extends RefCounted
 
 const TurnHarm := preload("res://core/turn_harm.gd")
 const Lasting := preload("res://core/lasting.gd")
+const InApp := preload("res://core/in_app.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
+const U := preload("res://core/util.gd")
 const CONDS := ["Blinded", "Charmed", "Deafened", "Frightened", "Incapacitated", "Paralyzed", "Petrified", "Poisoned", "Prone", "Restrained", "Stunned", "Unconscious"]
 const KINDS := ["undead", "construct", "elf", "demon", "devil", "fiend", "humanoid", "elemental", "plant", "dwarf"]
 const ABS := "Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma"
@@ -316,6 +322,64 @@ static func read(a: Dictionary) -> Dictionary:
 			out["harm"] = later
 	return out
 
+# A spell cast on a player, as the DM calls for its save (ui/save_call.gd): read's record from the app's own spell data
+# (data/in_app.json save_cond, core/srd_spells.gd), by the year's rules, with {name, year, conc, note: for the DM, choose:
+# the caster picks one, dmg: "11d8 necrotic", foe: advantage on the first save when the caster's side is fighting them,
+# many: not one creature's}. lv: the level it's cast at (0: its own). {} for any other spell, and for one a player's phone
+# can't go on with: no first save (2014's Contagion and Ray of Enfeeblement are attack rolls, 2014's Sleep and Power Word
+# Stun go by hit points), or each failed save hurts again (Phantasmal Killer, Weird).
+static func spell(name_: String, year: String, lv := 0) -> Dictionary:
+	var sp := SrdSpells.find(name_, year)
+	var sc := InApp.save_cond_of(str(sp.get("name", "")), year)
+	if str(sp.get("edition", "")) != year or not (sc.get("resave", false) == true or sc.has("three") or sc.has("hurt") or sc.has("unseen")) \
+			or sp.get("save") == null or sp.get("attack") != null or sc.get("no_save", false) == true or sc.has("pool") or str(sp.get("damageWhen", "")) in ["later", "again"]:
+		return {}
+	var desc := str(sp.get("description", ""))
+	var out := {"name": str(sp.name), "year": year, "ab": str(sp.save), "conc": sp.get("concentration") == true, "note": str(sc.get("note", "")).replace("your spell save DC", "its DC"),
+		"foe": desc.contains("fighting it"), "many": U.dg(sp, "range").get("aoeType") != null or desc.contains("ach creature"), "half": SrdSpells.half(sp)}
+	if sc.get("choose") is Array:
+		out["choose"] = sc.choose
+	var conds: Array = sc.get("cond", []) if not out.has("choose") else [out.choose[0]]
+	out["conds"] = conds.filter(func(c): return c in CONDS)
+	out["marks"] = Lasting.of(conds)
+	if sp.get("damage") is Dictionary:
+		out["dmg"] = "%s %s" % [str(sp.damage.dice), str(sp.damage.type)]
+	# How long: a minute is ten rounds; a longer one by its clock, the longest its level gives (2024's Dominate Person,
+	# "level of 6 (up to 10 minutes), 7 (up to 1 hour), or 8+ (up to 8 hours)"); days are till it's ended.
+	var long := str(sp.get("duration", ""))
+	for m in _rx("(\\d)\\+? \\((up to \\d+ (?:minutes?|hours?))\\)").search_all(desc):
+		if lv >= int(m.get_string(1)):
+			long = m.get_string(2)
+	var t := _find("(\\d+) (minute|hour)", long)
+	if int(sc.get("turns", 0)) > 0:
+		out["left"] = int(sc.turns)
+	elif t != null and t.get_string() == "1 minute":
+		out["left"] = 10
+	elif t != null:
+		out["secs"] = int(t.get_string(1)) * {"minute": 60, "hour": 3600}[t.get_string(2)]
+	if sc.get("resave", false) == true and sc.get("wake", false) == true:  # 2024's Sleep: one more save, and a failure is Unconscious
+		out.merge({"next": true, "then": {"conds": ["Unconscious"], "wake": true}})
+	elif sc.get("resave", false) == true:
+		out["again"] = true
+	for k in ["wake", "unseen"]:
+		if sc.get(k, false) == true:
+			out[k] = true
+	if sc.get("three") is Dictionary:
+		out["three"] = {"then": U.ag(sc.three, "then")}
+	if str(sc.get("hurt", "")) != "":
+		out["hurt"] = str(sc.hurt)
+	if "Prone" in out.conds and out.conds.size() > 1 and not "Prone" in U.ag(sc, "stays"):
+		out["with"] = ["Prone"]
+	out["you"] = str(sc.get("you", ""))
+	return out.merged({"say": say(out)})
+
+# What it does besides its conditions, for the player's card: "slowed for 1 minute: speed halved…".
+static func say(r: Dictionary) -> String:
+	var you := str(r.get("you", ""))
+	return " and ".join((r.get("marks", []) as Array).map(func(n):
+		var rule := Lasting.rule(n, str(r.get("year", "")) == "2024").trim_suffix(".")
+		return "%s: %s" % [(str(n).to_lower() + " " + time_words(r)).strip_edges(), rule.left(1).to_lower() + rule.substr(1)]) + ([you] if you != "" else []))
+
 # Who needs no save: "a creature other than an undead or a construct", "a creature that isn't an Undead or elf",
 # "a non-Undead creature", "a humanoid", "a Medium or smaller creature", "100 hit points or fewer".
 static func _who(out: Dictionary, s: String) -> void:
@@ -477,6 +541,13 @@ static func fail_words(r: Dictionary) -> Array:
 		more.append("You save again as your next turn ends" + (": fail that, and you're %s." % " and ".join(tc).to_lower() if tc.size() else "."))
 	elif r.get("again", false) == true:
 		more.append("You save again as each of your turns ends.")
+	elif r.has("three"):
+		var th: Array = U.ag(r.three, "then")
+		more.append("You save again as each of your turns ends, till three are made and it's over, or three failed and %s." % ("you're " + " and ".join(th).to_lower() if th.size() else "it stays"))
+	elif r.get("unseen", false) == true:
+		more.append("You save again as a turn of yours ends out of its sight.")
+	if str(r.get("hurt", "")) != "":
+		more.append("You save %seach time you take damage%s." % ["again " if more.is_empty() else "", {"adv": ", with advantage", "ours": ", with advantage when its side did it"}.get(r.hurt, "")])
 	if r.get("wake", false) == true:
 		more.append("Damage ends it.")
 	var h: Dictionary = r.get("harm", {}) if r.get("harm") is Dictionary else {}
@@ -490,7 +561,7 @@ static func fail_words(r: Dictionary) -> Array:
 			more.append("Fail by 5 or more: %s too." % fw)
 	return [" and ".join(l), " ".join(more)]
 
-const WIRE := ["conds", "left", "secs", "till", "wake", "again", "sight", "next", "five", "then", "say", "move", "tire", "harm", "drain", "marks", "turn"]
+const WIRE := ["conds", "left", "secs", "till", "wake", "again", "sight", "next", "five", "then", "say", "move", "tire", "harm", "drain", "marks", "turn", "three", "hurt", "unseen", "with"]
 
 # The save as it goes to the player's phone, with the hit (core/table_net.gd call_save): what a failure does. An
 # older phone knows only cond and cond_secs beside the damage: a minute, where the rounds would tell it.
@@ -508,7 +579,7 @@ static func failed_as(h: Dictionary, r: Dictionary, five: bool, fight: bool) -> 
 	var use: Dictionary = r.five if five and r.get("five") is Dictionary and not (r.five as Dictionary).is_empty() else r
 	var conds: Array = (use.get("conds", []) as Array).filter(func(c): return c in CONDS) + Lasting.of(use.get("marks", []))
 	h["cond_fail"] = ", ".join(conds)
-	for k in ["cond_left", "cond_wake", "cond_till", "cond_again", "cond_secs", "cond_turn"]:
+	for k in ["cond_left", "cond_wake", "cond_till", "cond_again", "cond_secs", "cond_turn", "cond_kept"]:
 		h.erase(k)
 	var left := clampi(int(use.get("left", 0)), 0, 100)
 	var till := str(use.get("till", ""))
@@ -527,10 +598,21 @@ static func failed_as(h: Dictionary, r: Dictionary, five: bool, fight: bool) -> 
 		h["cond_secs"] = clampi(int(use.secs), 6, 86400)
 	if use.get("wake", false) == true:
 		h["cond_wake"] = true
-	if fight and (use.get("again", false) == true or use.get("next", false) == true):
+	if fight and (str(use.get("hurt", "")) != "" or use.get("unseen", false) == true):
+		h["cond_kept"] = true  # saved against again, though not as each turn ends (take_hit keeps it: state.turnSaves)
+	if fight and (use.get("again", false) == true or use.get("next", false) == true or use.has("three")):
 		h["cond_again"] = "%s save, DC %d" % [str(h.get("save_ab", "")).to_upper(), int(h.get("dc", 0))]
 	h["does"] = ["move", "say"].map(func(k): return str(use.get(k, "")).trim_prefix(". ")).filter(func(x): return x != "")
 	return use
+
+# When they save again against what holds them (core/table_net.gd state.turnSaves), in words: "as your next turn ends".
+static func next_words(rec: Dictionary) -> String:
+	var l := []
+	if rec.get("turns", true) == true:
+		l.append("as a turn of yours ends out of its sight" if rec.get("unseen", false) == true else "as your next turn ends")
+	if str(rec.get("hurt", "")) != "":
+		l.append("when you next take damage")
+	return " and ".join(l)
 
 # What a 2024 hit puts on with no save at all: "If the target is a Medium or smaller creature, it has the Prone
 # condition", "and the target has the Poisoned condition until the start of the devil's next turn". {conds, left,

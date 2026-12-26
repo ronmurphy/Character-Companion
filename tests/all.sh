@@ -208,6 +208,7 @@ CMD[turn_start]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/turn_start_check.gd --
 CMD[lasting]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/lasting_check.gd -- \$D"
 CMD[resave]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/resave_check.gd -- \$D"
 CMD[resave_three]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/resave_three_check.gd -- \$D"
+CMD[save_spell]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/save_spell_check.gd -- \$D"
 CMD[lasting_fixes]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/lasting_fixes_check.gd -- \$D"
 CMD[hit_back]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/hit_back_check.gd -- \$D"
 CMD[don]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/don_check.gd -- \$D"

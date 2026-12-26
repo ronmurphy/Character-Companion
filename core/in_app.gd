@@ -35,6 +35,8 @@
 #     caster's next turn (2024 Ray of Sickness); an older app goes by its turns. A spell with an attack: on its hit (2024 Ray of Sickness). cond_all: immune to the first of its conditions, none of them (Hypnotic Pattern).
 #     resave: the same save as each of its turns ends (Hold Person). three {ab, then}: that save till three are made (over) or
 #     three failed (then: ["Petrified"], or it stays: Contagion). hurt: "adv", "plain" or "ours" (core/turn_due.gd OURS), a save each time it takes damage.
+#     For a player it's cast on (core/monster_saves.gd spell): unseen: it saves again only as a turn of its own ends out
+#     of the caster's sight (Fear); you: what it does besides its conditions, in words for them.
 # Read once, at the first ask (Reload on the DM's monsters reads it again). A name matches in any case.
 # The app's own file is built in; the DM's or player's own, in_app.json beside their monsters.json
 # (the user, 2026-12-09: "we already have a outside file that is read in, the monsters.json, we
@@ -184,4 +186,27 @@ static func teleports_in(block: Dictionary) -> Array:
 		var ft := teleport_ft(str(n))
 		if ft > 0 and RegEx.create_from_string("\\b%s\\b" % str(n)).search(txt) != null:
 			out.append({"name": str(_shown.get(n, n)), "ft": ft})
+	return out
+
+# The spells of a stat block that ask a player for a save the app can go on with (core/monster_saves.gd spell), for the DM's
+# Call a save: [{name, dc, lv: the level it's cast at, 0 where it isn't said}], in the file's order. Only where the block
+# casts (its Spellcasting, "the dragon casts Fear"): a Sleep Breath is no spell.
+static func save_spells_in(block: Dictionary, year: String) -> Array:
+	var parts := []
+	for sec in ["traits", "actions", "bonus", "reactions", "legendary"]:
+		for a in block.get(sec, []) if block.get(sec) is Array else []:
+			var d := str(a.get("desc", "")).replace("’", "'") if a is Dictionary else ""
+			var m := RegEx.create_from_string("spell save DC (\\d+)").search(d)
+			if m != null or RegEx.create_from_string("(?i)\\bcasts? ").search(d) != null:
+				parts.append({"d": d, "dc": int(m.get_string(1)) if m != null else 0})
+	var dcs: Array = parts.map(func(p): return p.dc).filter(func(n): return n > 0)
+	var out := []
+	for n in (data().get("spells", {}) as Dictionary) if dcs.size() else []:
+		if load("res://core/monster_saves.gd").spell(str(n), year).is_empty():
+			continue
+		for p in parts:
+			var m := RegEx.create_from_string("(?i)%s%s\\b(?: \\(level (\\d+))?" % ["\\b" if p.dc > 0 else "\\bcasts? (?:the )?", str(n)]).search(p.d)
+			if m != null:
+				out.append({"name": str(_shown.get(n, n)), "dc": p.dc if p.dc > 0 else dcs[0], "lv": int(m.get_string(1))})
+				break
 	return out

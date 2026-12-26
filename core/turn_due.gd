@@ -16,6 +16,9 @@
 #   and three that wait for no turn, at "now" (the user's pick, 2026-12-25: A of srd-7-14-options-hit-or-drops.jpg):
 #     "harm" for whoever hit an azer up close (core/hit_back.gd heat), gone once it's rolled;
 #     "nap" for one that took damage under Hideous Laughter or a Dominate spell: a save for each hit (_hurts);
+#     "save" for a player who did: rec (what holds them, core/table_net.gd state.turnSaves), for (that hit's line), adv (why
+#       it has advantage, "" for none), line (the save as asked): their phone is asked, once the DM says so (_players). At
+#       "end" for the save of a turn that's over, which their phone never asked for: asleep, or skipped (_missed);
 #     "burst": id, h (core/hit_back.gd burst), list as an area's: a mephit that's down, till the DM has asked who saves.
 #       Called a miss after all, the hit that dropped it takes the burst back (ui/turn_due.gd burst_back)
 extends RefCounted
@@ -128,12 +131,13 @@ static func rows(net, hide := {}) -> Array:
 	var out := _hot(net, hide)
 	if net.is_dm():
 		out.append_array(_hurts(net))
+		out.append_array(_players(net))
 		out.append_array(bursts(net))
 	# As the last turn ended: what nobody did then is the DM's to do still.
 	var last: Dictionary = net.fight.last if net.fight.get("last") is Dictionary else {}
 	if net.is_dm() and str(last.get("t", now)) != now:
 		for r in _turn(net, Fight.entry(net.fight, str(last.id)), str(last.t), hide):
-			if r.at == "end" and r.kind in ["harm", "area", "nap"] and (not r.has("did") or str(r.did.get("on", "")) == now):
+			if r.at == "end" and r.kind in ["harm", "area", "nap", "save"] and (not r.has("did") or str(r.did.get("on", "")) == now):
 				r["late"] = true
 				if not r.has("did"):
 					r.text = "%s, not rolled yet." % str(r.text).get_slice(" as ", 0).trim_suffix(".")
@@ -169,6 +173,8 @@ static func _turn(net, e: Dictionary, t: String, hide: Dictionary) -> Array:
 		_wild(net, e, t, me, out)
 	if dm and id != "" and t == now:
 		_asks(net, e, t, hide, out)
+	if dm and str(e.get("dev", "")) != "" and t != now:
+		_missed(net, e, t, out)
 	if dm and id != "" and str(e.get("dev", "")) == "":
 		for x in net.fight.get("list", []):
 			if str(x.get("id", "")) != id:
@@ -263,6 +269,8 @@ static func _hurts(net) -> Array:
 			continue
 		var x := str(k).split("|")
 		var e: Dictionary = Fight.entry(net.fight, x[1])
+		if str(e.get("dev", "")) != "":
+			continue  # (_players)
 		var row := {"k": k, "kind": "nap", "at": "now", "id": x[1], "l": [], "of": {"n": "", "dev": ""}, "then": {}, "ab": "", "dc": 0, "heavy": false, "text": "", "short": ""}
 		if str(did[k].t) != HURT:
 			if str(did[k].get("on", "")) == net._turn_key():
@@ -283,6 +291,86 @@ static func _hurts(net) -> Array:
 			row.merge({"of": cause(net, row.l[0]), "ab": m.get_string(1).to_lower(), "dc": int(m.get_string(2)), "heavy": said.contains("disadvantage"), "hurt": said.contains("with advantage")}, true)
 			out.append(row.merged({"lead": "%s on %s" % [row.of.n, Reminders.short_name(str(e.get("name", "?")))], "text": "it took damage. A %s, ends it." % said}, true))
 	return out
+
+# A player held by such a spell: their phone keeps it (state.turnSaves, on the DM's copy of their sheet) and says on each hit's
+# line in History what they were under as it hurt them ("hurts"). A line for each; none for a hit called a miss since.
+static func _players(net) -> Array:
+	var out := []
+	var did: Dictionary = net.dids()
+	for e in net.fight.get("list", []):
+		var recs := kept(net, e)
+		for h in net.combat_log if str(e.get("dev", "")) != "" else []:
+			if not h is Dictionary or not h.get("hurts") is Array or str(h.get("to_dev", "")) != str(e.dev):
+				continue
+			var n := int(h.get("taken", 0)) - int(h.get("back", 0))
+			for uid in h.hurts if h.get("undone", false) != true and n > 0 else []:
+				var k := "hurt|%s|%s|%s" % [str(e.id), str(h.id), str(uid)]
+				var line: Dictionary = net.again_line(str(uid), str(h.id))
+				var its := recs.filter(func(r): return str(r.uid) == str(uid) and str(r.get("hurt", "")) != "")
+				var done: bool = did.has(k) and (U.ag(did[k], "hits").is_empty() or line.get("undone", false) != true)
+				if done and str(did[k].get("on", "")) == net._turn_key():
+					out.append(_save_row(net, e, k, its[0] if its.size() else {}, str(h.id), "now", line).merged({"did": did[k]}))
+				elif not done and its.size() and (line.is_empty() or line.get("undone", false) == true):
+					var why: String = "You took damage" if its[0].hurt == "adv" else "Its side hit you" if its[0].hurt == "ours" and _its_side(net, h) else ""
+					var row := _save_row(net, e, k, its[0], str(h.id), "now", line).merged({"adv": why}, true)
+					row.text = "%d damage taken. A %s save, DC %d%s, ends it." % [n, str(its[0].ab).to_upper(), int(its[0].dc), ", with advantage" if why != "" else ""]
+					out.append(row)
+	return out
+
+# What holds this player still, of what they save against again (theirs to say: core/table_net.gd state.turnSaves).
+static func kept(net, e: Dictionary) -> Array:
+	if str(e.get("dev", "")) == "":
+		return []
+	return U.ag(U.dg(net.sheet_for(str(e.dev)), "state"), "turnSaves").filter(func(r): return r is Dictionary and U.ag(r, "conds").any(func(c): return Fight.holds_of(e, str(c)).any(func(h): return str(h.get("uid", "")) == str(r.get("uid", "-")))))
+
+# 2024's Dominate spells, on a player: "Advantage on the save if you or your allies are fighting it": the damage a monster did.
+static func _its_side(net, h: Dictionary) -> bool:
+	var tk: Dictionary = net.table_token(str(h.get("from_id", "")))
+	return not tk.is_empty() and str(tk.get("owner", "")) == "" and tk.get("me", false) != true and not net._friend(tk)
+
+static func _save_row(net, e: Dictionary, k: String, r: Dictionary, why: String, at: String, line: Dictionary) -> Dictionary:
+	var who := Reminders.short_name(str(e.get("name", "?")))
+	var what := str(r.get("attack", line.get("attack", "")))
+	return {"k": k, "kind": "save", "at": at, "id": str(e.id), "dev": str(e.dev), "who": who, "rec": r, "for": why, "adv": "", "line": line, "text": "", "short": "", "lead": "%s on %s" % [what if what != "" else "What holds them", who]}
+
+# How the save the DM asked for went, on its line.
+static func asked_said(r: Dictionary) -> String:
+	var l: Dictionary = r.line
+	var ab := str(l.get("save_ab", "")).to_upper()
+	if l.is_empty() or U.ag(r.did, "hits").is_empty():
+		return str(r.did.t)
+	if l.get("undone", false) == true:
+		return "that save was taken back"
+	if not l.has("taken"):
+		return "%s is asked for a %s save" % [str(r.who), ab]
+	var n := RegEx.create_from_string("= (\\d+)").search(str(l.get("note", "")))
+	return "%s save%s: %s" % [ab, " " + n.get_string(1) if n != null else "", "it's over" if l.get("saved", false) == true and U.dg(r.rec, "three").is_empty() else "made" if l.get("saved", false) == true else "failed, it goes on"]
+
+# A player's save as their turn ended, which their phone never asked for: it was asleep, or the DM skipped it. A moment is
+# left for its line to come. Fear's only when the map can't tell their phone whether they were out of its sight. (since: an older phone doesn't say
+# which turn a save is for, so nothing is known.)
+static var late_ms := 4000
+static var _over := {}  # by table: {t: the turn that's over, ms: when this screen saw it end}
+
+static func _missed(net, e: Dictionary, t: String, out: Array) -> void:
+	var was: Dictionary = _over.get(net.get_instance_id(), {})
+	if str(was.get("t", "")) != t:
+		was = {"t": t, "ms": Time.get_ticks_msec()}
+		_over[net.get_instance_id()] = was
+	for r in kept(net, e):
+		var line: Dictionary = net.again_line(str(r.uid), t)
+		var k := "%s|save|%s|%s" % [t, str(e.id), str(r.uid)]
+		if not r.has("since") or str(r.since) == net._turn_key() or str(r.get("not", "")) == t or r.get("turns", true) == false:
+			continue
+		var blind: bool = r.get("unseen", false) == true
+		if blind and not net.table_token(str(e.id)).is_empty() and not net.table_token(str(r.get("from_id", ""))).is_empty():
+			continue  # (core/table_net.gd _out_of_sight)
+		if not net.dids().has(k) and ((line.is_empty() and Time.get_ticks_msec() - int(was.ms) < late_ms) or (not line.is_empty() and line.get("undone", false) != true)):
+			continue
+		var row := _save_row(net, e, k, r, t, "end", line)
+		row.lead = str(r.get("attack", "")) if str(r.get("attack", "")) != "" else "What holds them"
+		row.text = "a %s save, DC %d%s" % [str(r.ab).to_upper(), int(r.dc), ", if they ended it out of its sight" if blind else ""]
+		out.append(row)
 
 # Who hit something hot, and hasn't rolled what that does to them yet: the DM's lines, or this device's own.
 static func _hot(net, hide: Dictionary) -> Array:

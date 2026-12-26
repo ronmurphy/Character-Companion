@@ -271,13 +271,16 @@ static func save_card(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	big.name = "SaveSaid"
 	v.add_child(big)
 	v.add_child(K.L(str(h.get("save_said", "")), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	# Saved again as their turn ended (core/table_net.gd _again_turns): over, or still in it.
+	# Saved again as their turn ended (core/table_net.gd _again_turns): over, or still in it. Three of a kind (Flesh to Stone): so far.
+	var next := " You save again %s." % str(h.get("cond_next", "as your next turn ends")) if str(h.get("cond_next", "as your next turn ends")) != "" else ""
+	if h.has("three_said") and str(h.get("cond_ended", "")) == "" and str(h.get("cond_put", "")) == "":
+		v.add_child(K.L("%s.%s" % [str(h.three_said), next], t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if made and str(h.get("cond_ended", "")) != "":
 		v.add_child(K.L("You're not %s any more." % str(h.cond_ended).to_lower().replace(", ", " or "), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	elif str(h.get("does_over" if made else "does_stay", "")) != "":  # Slowing Breath: no condition of its own
-		v.add_child(K.L(("%s is over for you." % str(h.get("attack", "It"))) if made else ("It goes on: %s. You save again as your next turn ends." % str(h.does_stay)), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		v.add_child(K.L(("%s is over for you." % str(h.get("attack", "It"))) if made else ("It goes on: %s.%s" % [str(h.does_stay), next]), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	elif not made and str(h.get("cond_stay", "")) != "" and str(h.get("cond_put", "")) == "":
-		v.add_child(K.L("Still %s. You save again as your next turn ends." % str(h.cond_stay).to_lower().replace(", ", " and "), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		v.add_child(K.L("Still %s.%s" % [str(h.cond_stay).to_lower().replace(", ", " and "), next], t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	elif not made:
 		var cp := str(h.get("cond_put", ""))
 		# What a spell does besides a condition (Slow, Faerie Fire: data/in_app.json's "fail"), in its own words.

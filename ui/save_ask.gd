@@ -113,7 +113,17 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 		fail.append("a level of Exhaustion")
 	if not old.is_empty():
 		var th: Array = old.then.get("conds", []) if old.get("then") is Dictionary else []
-		v.add_child(K.L("On a success it's over. On a fail: %s." % (" and ".join(th).to_lower() if th.size() else "it goes on, and you save again as your next turn ends" if old.has("does") else "you stay %s, and save again as your next turn ends" % " and ".join(old.conds).to_lower()),
+		var next: String = load("res://core/monster_saves.gd").next_words(old)
+		next = ", and %ssave again %s" % ["you " if old.has("does") else "", next] if next != "" else ""
+		var on := ("it goes on" if old.has("does") else "you stay %s" % " and ".join(old.conds).to_lower()) + next
+		var win := "On a success it's over."
+		if old.has("three"):  # Flesh to Stone, Contagion: till three of a kind
+			var l3: Array = old.count.values() if old.get("count") is Dictionary else []
+			th = old.three.get("then", []) if l3.count(false) == 2 else []
+			on = "it stays, and you don't save again" if l3.count(false) == 2 else on
+			win = "%d made, %d failed so far: three made and it's over, three failed and %s.%s" % [l3.count(true), l3.count(false),
+				"you're " + " and ".join(old.three.then).to_lower() if old.three.get("then", []).size() else "it stays", "" if l3.count(true) == 2 else " On a success you save again."]
+		v.add_child(K.L(win + (" On a fail: %s." % (" and ".join(th).to_lower() if th.size() else on)),
 			t.fb, 15, t.text2, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 	if fail.size():
 		var win := ("nothing (%s)" % ev) if ev != "" else ("half" if h.get("half", true) else "nothing")

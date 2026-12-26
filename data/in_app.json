@@ -998,6 +998,7 @@
 					"cond": [
 						"Poisoned"
 					],
+					"you": "you have disadvantage on saves with one ability: the DM says which",
 					"note": "Disadvantage on saves with one ability the caster picks. It saves (CON) at the end of each of its turns until it has 3 successes (it ends) or 3 failures (7 days)."
 				},
 				"2014": {
@@ -1107,6 +1108,7 @@
 					"Prone",
 					"Incapacitated"
 				],
+				"you": "you can't stand up till it ends",
 				"note": "Not on an Intelligence of 4 or less. It repeats the save at the end of each of its turns, and when it takes damage (with advantage).",
 				"stays": [
 					"Prone"
@@ -1153,6 +1155,7 @@
 				"cond": [
 					"Charmed"
 				],
+				"you": "you do what the caster commands",
 				"note": "A humanoid; advantage on the save if you're fighting it. It repeats the save each time it takes damage.",
 				"2024": {
 					"hurt": "ours"
@@ -1166,6 +1169,7 @@
 				"cond": [
 					"Charmed"
 				],
+				"you": "you do what the caster commands",
 				"note": "A beast; advantage on the save if you're fighting it. It repeats the save each time it takes damage.",
 				"2024": {
 					"hurt": "ours"
@@ -1179,6 +1183,7 @@
 				"cond": [
 					"Charmed"
 				],
+				"you": "you do what the caster commands",
 				"note": "Advantage on the save if you're fighting it. It repeats the save each time it takes damage.",
 				"2024": {
 					"hurt": "ours"
@@ -1282,6 +1287,8 @@
 				"cond": [
 					"Frightened"
 				],
+				"unseen": true,
+				"you": "you drop what you're holding, and Dash away from the caster by the safest route on each of your turns",
 				"note": "It drops what it's holding, and Dashes away from you by the safest route on each of its turns. Ending its turn where it can't see you, it repeats the save."
 			}
 		],

@@ -42,8 +42,8 @@ static func _line(tu, r: Dictionary) -> Control:
 	var dm: bool = net.is_dm()
 	var done: bool = r.has("did")
 	var col: Color = t.success if done else (tu.tone_col(t, "danger") if r.kind == "regen" and r.dies else tu.tone_col(t, "warn"))
-	var said := "%s: %s" % [str(r.lead), str(r.text)] if not done else "%s: %s." % [str(r.lead), str(r.did.t)]
-	var icon: String = "check" if done else {"harm": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "info": "effect", "regen": "hp", "area": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "gulp": "effect", "nap": "effect", "wild": "effect", "ask": "effect", "don": "", "burst": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect"}[str(r.kind)]
+	var said := "%s: %s" % [str(r.lead), str(r.text)] if not done else "%s: %s." % [str(r.lead), str(r.did.t) if r.kind != "save" else TurnDue.asked_said(r)]
+	var icon: String = "check" if done else {"harm": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "info": "effect", "regen": "hp", "area": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "gulp": "effect", "nap": "effect", "save": "effect", "wild": "effect", "ask": "effect", "don": "", "burst": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect"}[str(r.kind)]
 	var v := K.VB(5, [K.P({"fill": Color(col, 0.1 if done else 0.16), "radius": 9, "border": Color(col, 0.5 if done else 0.85), "bw": 1.5},
 		K.HB(7, [K.center_v(K.glyph(icon, col, 17, 0.85) if icon != "" else K.icon("shield", col, 15)), K.expand(K.L(said, t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))]), [8, 4, 8, 5])])
 	v.name = "Due_" + str(r.kind)
@@ -108,6 +108,9 @@ static func _line(tu, r: Dictionary) -> Control:
 				fl.add_child(_btn(tu, "Roll its %s save" % str(r.ab).to_upper(), "DueRoll", nap.bind(tu, r), true))
 				if r.at == "now":  # (its hit points were only put right)
 					fl.add_child(_btn(tu, "Not this time", "DueSkip", skip.bind(tu, r)))
+			"save":
+				fl.add_child(_btn(tu, "Ask %s to save" % str(r.who), "DueRoll", ask_save.bind(tu, r), true))
+				fl.add_child(_btn(tu, "Not this time", "DueSkip", skip.bind(tu, r)))
 			"wild":
 				var its: bool = str(r.dev) != "" and not r.me
 				var b := _btn(tu, "Roll a d10" + (" for %s" % str(r.who) if its else ""), "DueRoll", wild.bind(tu, r, false), not its)
@@ -338,7 +341,7 @@ static func area(tu, r: Dictionary) -> void:
 
 static func skip(tu, r: Dictionary) -> void:
 	if _open(tu.net, r):
-		tu.net.due_did(str(r.k), {"t": "not this time" if r.at == "now" and r.kind == "nap" else ("not this turn" if r.kind != "burst" else "no burst")})
+		tu.net.due_did(str(r.k), {"t": "not this time" if (r.at == "now" and r.kind == "nap") or r.kind == "save" else ("not this turn" if r.kind != "burst" else "no burst")})
 
 # Confusion's d10, and on a 1 the die for which way: the app's dice, or typed from real ones.
 static func wild(tu, r: Dictionary, typed: bool) -> void:
@@ -527,6 +530,20 @@ static func _napped(tu, net, r: Dictionary, edge: Dictionary, d: int, d2: int) -
 	var st: Dictionary = Monsters.of(net.table_token(str(r.id)))
 	var tot: int = SaveEdge.best(edge, d, d2) + Monsters.save_bonus(st, str(r.ab)) - SaveEdge.less(edge)
 	_nap_end(net, r, int(edge.sure) > 0 or (int(edge.sure) == 0 and tot >= int(r.dc)), "%s save %s" % [str(r.ab).to_upper(), str(tot) if int(edge.sure) == 0 else str(edge.why)])
+	_redraw(tu)
+
+# A player's: their phone asks them, with what the spell gives it (core/table_net.gd _hit_in), and does what comes of it.
+static func ask_save(tu, r: Dictionary) -> void:
+	if not _open(tu.net, r):
+		return
+	var net = tu.net
+	var c: Dictionary = r.rec
+	var by := str(c.get("from_id", ""))
+	var h := {"from": str(c.get("from", "")), "from_id": by, "art": str(c.get("art", "")), "what": str(c.get("attack", "")), "ab": str(c.ab), "dc": int(c.dc), "half": false,
+		"hide_dc": c.get("hide", false) == true, "again_of": str(c.uid), "for": str(r.for)}
+	if str(r.adv) != "":
+		h["adv"] = str(r.adv)
+	net.due_did(str(r.k), {"t": "%s is asked for a %s save" % [str(r.who), str(c.ab).to_upper()], "hits": net.call_save([str(r.dev)], h)})
 	_redraw(tu)
 
 # What comes of it. more: kept with its line (a Legendary Resistance used).
