@@ -10,6 +10,7 @@ signal play_changed  # something was saved (HP, slots, gear, notes): the table v
 
 const K := preload("res://ui/kit.gd")
 const Edition := preload("res://core/edition.gd")
+const Lasting := preload("res://core/lasting.gd")
 const Themes := preload("res://ui/themes.gd")
 const CombatLog := preload("res://ui/combat_log.gd")
 const Rules := preload("res://core/engine.gd")
@@ -485,7 +486,7 @@ func status_list() -> Array:
 	for x in SrdSpells.summons_on(ch):
 		out.append({"key": "effect", "name": "%s: move and attack" % str(x.name), "col": hit_col(), "info": _summon_info.bind(str(x.name))})
 	for c in Play.conditions(ch):
-		out.append({"key": c, "name": c, "col": cond_col(c), "info": _cond_info.bind(c)})
+		out.append({"key": c if not Lasting.is_one(c) else Lasting.icon(c), "name": c, "col": cond_col(c), "info": _cond_info.bind(c)})
 	# What ended with the last fight (core/table_net.gd _my_fight_over), for 10 minutes: Keep them.
 	var netf = _table()
 	if netf != null and not netf.fight_end_kept().is_empty():
@@ -770,9 +771,9 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 	v.add_child(K.L("CONDITIONS", t.fb, 11, t.text2))
 	var have := Play.conditions(ch)
 	var conds := []
-	for c in Play.CONDITIONS:
+	for c in Play.CONDITIONS + Lasting.of(have):
 		var ct := ItemPlay.cond_time(ch, c)  # the DM's call gave it a time
-		var tg := _toggle(c + (" · " + ItemPlay.time_line(ch, ct, _fight_id(), _fight_round()) if not ct.is_empty() else ""), c in have, cond_col(c), again.bind("cond:" + c, not (c in have)), c)
+		var tg := _toggle(c + (" · " + ItemPlay.time_line(ch, ct, _fight_id(), _fight_round()) if not ct.is_empty() else ""), c in have, cond_col(c), again.bind("cond:" + c, not (c in have)), c if c in Play.CONDITIONS else Lasting.icon(c))
 		K.on_hold(tg, _cond_info.bind(c))
 		conds.append(tg)
 	v.add_child(_chip_flow(conds))
@@ -862,6 +863,9 @@ func _just_switch(title: String, fn: Callable, word := "Just switch it") -> void
 	_info_sheet(title, FX_COL, "Without using your turn: for a fix-up (the DM says you did, or the app missed it). A tap uses your turn in a fight, as the strip does.", [[word, t.text, fn], ["Not now", t.text2, func(): pass]])
 
 func _cond_info(c: String) -> void:
+	if Lasting.is_one(c) and Lasting.weak([c]) == "":  # (nothing of it is on a d20's advantage)
+		_info_sheet(c, t.danger, Play.condition_rule(ch, c), [["Remove effect", t.text, _status_set.bind("cond:" + c, false)]])
+		return
 	var eg: String = {"Grappled": " (you attack the one holding you, say)", "Frightened": " (the source of your fear is out of sight, say)", "Invisible": " (the target can see you, say)"}.get(c, "")
 	_info_sheet(c, t.danger, Play.condition_rule(ch, c) + "\n\nNot this time leaves it out of your next d20 roll only%s." % eg,
 		[["Not this time", t.text, func():
@@ -2598,6 +2602,9 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 	if load_dis != "":
 		fx = fx.duplicate()
 		fx["dis"] = (fx.get("dis", []) as Array) + [load_dis]
+	if str(a.get("ab", "")) == "str" and Lasting.weak(Play.conditions(ch).filter(func(c): return not c in U.ag(U.dg(ch, "state"), "skipOnce"))) != "":  # a gold dragon's breath, on a thrown one too
+		fx = fx.duplicate()
+		fx["dis"] = (fx.get("dis", []) as Array) + ["Weakened"]
 	# The turn bar's "Attack recklessly again this turn?" not answered (ui/turn_ui.gd): off for this
 	# turn, said on the swing it would have counted for.
 	var net = _table()
@@ -3244,6 +3251,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	await _gift(a, h[2] == 20 or auto, true, rr)
 	_coat(a, h[2] == 20 or auto, rr, coat)
 	await _slay(a, rr)
+	_feeble(a, dm, rr)
 	await _after(a, true, int(h[1]), int(dm[1]) + int(rr.add), rr, h[2] == 20 or auto)
 	if free == "":
 		_cleave_watch(a)
@@ -3478,6 +3486,7 @@ func _roll_damage(a: Dictionary) -> void:
 	await _gift(a, recent and (lh.get("crit", false) or lh.get("auto", false)), recent and not lh.get("miss", false), rr)
 	if recent and not lh.get("miss", false):
 		await _slay(a, rr)
+	_feeble(a, dm, rr)
 	await _after(a, recent and not lh.get("miss", false), int(lh.get("roll", 0)), int(dm[1]) + int(rr.add), rr, recent and (lh.get("crit", false) or lh.get("auto", false)))
 	_toast("%s damage" % a.name, [[dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])), [[str(dm[1]) if dm.size() < 3 else "—", dmg_col()]] + _rider_right(rr))
 	if not (recent and lh.get("miss", false)):
@@ -6013,7 +6022,7 @@ func _damage_roll(a: Dictionary, crit: bool) -> Array:
 		var f := RegEx.create_from_string("^\\s*(\\d+)\\s*([+-]\\s*\\d+)?").search(str(a.damage))
 		if f != null:
 			var n := maxi(0, int(f.get_string(1)) + (int(f.get_string(2).replace(" ", "")) if f.get_string(2) != "" else 0))
-			return ["%s%s" % [str(a.damage).strip_edges(), (" = %d" % n) if f.get_string(2) != "" else ""], n]
+			return await _weaker(["%s%s" % [str(a.damage).strip_edges(), (" = %d" % n) if f.get_string(2) != "" else ""], n])
 		# No dice at all (a Net; a weapon typed in without them): said, not a 0 that reads like a roll
 		# (the game, 2026-12-11: Ann saw a 0).
 		if str(a.get("kind", "")) == "weapon":
@@ -6039,7 +6048,7 @@ func _damage_roll(a: Dictionary, crit: bool) -> Array:
 		_savage_note(str(a.name))
 	if real.size():
 		_feat_typed(n, die, int(real[1]) - bonus, own)
-		return await _burst(str(a.name), ["%s%s%s" % [real[0], " " + typ if typ != "" else "", crit_said], real[1]])
+		return await _weaker(await _burst(str(a.name), ["%s%s%s" % [real[0], " " + typ if typ != "" else "", crit_said], real[1]]))
 	_feat_start(own)
 	var sets := []  # [[the dice as they count], [as they're said], their sum]; two with Savage Attacker
 	for k in 2 if savage else 1:
@@ -6060,7 +6069,28 @@ func _damage_roll(a: Dictionary, crit: bool) -> Array:
 		txt += " %s %d" % ["+" if bonus > 0 else "−", absi(bonus)]
 	if savage:
 		crit_said += " (Savage Attacker: kept over %s)" % ", ".join(sets[1][1])
-	return await _burst(str(a.name), ["%s = %d%s%s" % [txt, sum, " " + typ if typ != "" else "", crit_said], sum])
+	return await _weaker(await _burst(str(a.name), ["%s = %d%s%s" % [txt, sum, " " + typ if typ != "" else "", crit_said], sum]))
+
+# What takes a die off each of your damage rolls (core/lasting.gd: 2024's Weakening Breath, Ray of Enfeeblement), and
+# half of a Strength weapon's (2014's ray). r: the damage as rolled, [words, total].
+func _weaker(r: Array) -> Array:
+	for d in Lasting.dice(Play.conditions(ch)):
+		var off: Array = await _roll_text_real(d, "Weakened: off your damage")
+		r[1] = maxi(0, int(r[1]) - int(off[1]))
+		r[0] = "%s, less %s (Weakened): %d" % [r[0], off[0], r[1]]
+	return r
+
+func _feeble(a: Dictionary, dm: Array, rr: Dictionary) -> void:
+	if str(a.get("ab", "")) != "str" or str(a.get("kind", "")) != "weapon" or not Play.has_condition(ch, Lasting.FEEBLE):
+		return
+	var add := int(rr.add)
+	var parts: Array = rr.parts if rr.get("parts") is Array else []
+	var own := add - Play.parts_sum(parts)
+	for p in parts:
+		p.n = int(p.n) / 2
+	dm[1] = (int(dm[1]) + own) / 2  # (each type halved on its own)
+	rr.add = Play.parts_sum(parts)
+	dm[0] = "%s: half, %d (Enfeebled)" % [dm[0] + (" + %d" % own if own > 0 else ""), dm[1]]
 
 # 2024's Sorcerous Burst: "if you roll an 8 on a d8 for this spell, you can roll another d8, and add it", at most the
 # casting modifier of them. r: its damage as rolled, [words, total]; any other spell's comes back as it is. With their
@@ -9626,6 +9656,8 @@ func _spell_saves(sp: Dictionary) -> bool:
 # pick), as it goes to the DM's card and to a player caught in its area (_send_area).
 # What a failed save (or a hit) does, in words: its conditions, and what else it does (core/fill_in.gd on_fail.words).
 static func _sc_words(sc: Dictionary, conds: Array) -> String:
+	if str(sc.get("fail", "")) != "":  # (Slow's word is its condition here too: core/lasting.gd)
+		conds = conds.filter(func(c): return not Lasting.is_one(c))
 	return ", ".join([" and ".join(conds).to_lower(), str(sc.get("fail", ""))].filter(func(x): return x != ""))
 
 # "The caster picks one" with its damage or on its hit (sc.choose): asked now, and sc has the answer.
@@ -10898,10 +10930,10 @@ func _roll_text_real(expr: String, title: String, dmg := false) -> Array:
 		if real.size():
 			if dmg:
 				_feat_typed(int(m.get_string(1)), int(m.get_string(2)), int(real[1]) - plus, 0)
-			return real
+			return await _weaker(real) if dmg and title.contains("damage") else real
 		if dmg:
 			_feat_start(0)
-	return _roll_text(expr)
+	return await _weaker(_roll_text(expr)) if dmg and title.contains("damage") else _roll_text(expr)
 
 # Rolls "2d6+3" → ["2d6 (4, 1) + 3 = 8", 8].
 func _roll_text(expr: String) -> Array:

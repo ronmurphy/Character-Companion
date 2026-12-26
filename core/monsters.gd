@@ -456,6 +456,8 @@ static func conc_spells(st: Dictionary, year: String) -> Array:
 						out.append(_title(n))
 			elif RegEx.create_from_string("concentrating on a spell|maintains concentration|until [^.]{0,60}concentration (on it )?ends").search(d) != null:
 				out.append(str(x.get("name", "")))
+			elif d.contains("casts the slow spell"):  # 2024's stone golem
+				out.append("Slow")
 	out.sort()
 	return out
 

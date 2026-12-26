@@ -42,6 +42,7 @@ const Portraits := preload("res://core/portraits.gd")
 const MP := preload("res://core/map_photo.gd")
 const Buzz := preload("res://core/buzz.gd")
 const Reminders := preload("res://core/reminders.gd")
+const Lasting := preload("res://core/lasting.gd")
 const Bodies := preload("res://core/bodies.gd")
 const Walls := preload("res://core/walls.gd")
 const Edition := preload("res://core/edition.gd")
@@ -2226,7 +2227,7 @@ func _mconc_tick(now: int) -> void:
 		q.conds = (q.conds as Array).filter(func(n):
 			var c: Dictionary = Fight._cond_of(pe, n)
 			if not c.is_empty() and conc_of(str(q.id)) == str(q.spell):
-				fight_op({"op": "cond", "id": str(q.to), "n": n, "on": true, "left": int(c.get("left", -1)), "by": "m:" + str(q.id), "spell": str(q.spell), "who": str(q.id)})
+				fight_op({"op": "cond", "id": str(q.to), "n": n, "on": true, "left": int(c.get("left", -1)), "by": "m:" + str(q.id), "spell": str(q.spell), "who": str(q.id), "again": str(c.get("again", ""))})
 			return c.is_empty())
 		q["n"] = int(q.get("n", 0)) + 1
 		if l.get("saved", true) != false or (q.conds as Array).is_empty() or int(q.n) > 20:  # (their sheet's word is a moment behind their save)
@@ -5433,6 +5434,8 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 		var stop: String = load("res://core/play.gd").cant_act(ch)
 		if stop != "":
 			return "%s: no actions, bonus actions or reactions." % stop
+		if kind == "reaction" and Lasting.slow(load("res://core/play.gd").conditions(ch)) != "":
+			return "%s: no reactions." % Lasting.slow(load("res://core/play.gd").conditions(ch))
 	var e := my_entry()
 	if kind == "reaction":
 		return "Surprised: no reaction until your first turn is over." if surprised() else spell_why(a)
@@ -5478,6 +5481,8 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 	var sb := spell_why(a) if kind in ["cast", "bonus", "turn"] else ""
 	match kind:
 		"attack":
+			if used > 0 and one_attack():
+				return "Slowed: one attack a turn, and it's used."
 			var cw := _cantrip_block(tu, used, more, a)
 			if cw == "ok":
 				return ""
@@ -5646,6 +5651,11 @@ func cantrip_used(a: Dictionary, beams: int) -> void:
 func attacks_allowed() -> int:
 	return int(_kit().attacks) * attack_acts(turn) + more_attacks() + own_more() + (1 if turn.get("hasteAtk", false) else 0) + int(turn.get("flurry", 0))
 
+# Slowed (core/lasting.gd), 2014: "it can't make more than one melee or ranged attack during its turn", whatever would
+# give another. 2024's is one attack in the Attack action (core/fight.gd turn_kit).
+func one_attack() -> bool:
+	return ch is Dictionary and not ch.is_empty() and not Edition.is_2024(ch) and Lasting.one_attack(load("res://core/play.gd").conditions(ch), false)
+
 # The sheet's turn kit (core/fight.gd turn_kit), kept for the character as it is: a level up (Extra
 # Attack at 5), a feature added or a beast's shape (its Multiattack) makes it anew.
 func _kit() -> Dictionary:
@@ -5655,7 +5665,7 @@ func _kit() -> Dictionary:
 		for c in (ch.get("classes", []) if ch.get("classes") is Array else []):
 			lv += int(c.get("level", 0)) if c is Dictionary else 0
 		var shp = ch.get("state", {}).get("shape") if ch.get("state") is Dictionary else null
-		id = "%s|%d|%d|%s" % [str(ch.get("id", "")), (ch.features as Array).size() if ch.get("features") is Array else 0, lv, str(shp.get("key", "")) if shp is Dictionary else ""]
+		id = "%s|%d|%d|%s" % [str(ch.get("id", "")), (ch.features as Array).size() if ch.get("features") is Array else 0, lv, (str(shp.get("key", "")) if shp is Dictionary else "") + ("|1" if Lasting.of(load("res://core/play.gd").conditions(ch)).size() else "")]
 	if _act_kit.is_empty() or _act_kit_for != id:
 		_act_kit = Fight.turn_kit(ch, load("res://core/engine.gd").compute(ch)) if ch is Dictionary and not ch.is_empty() else Fight.turn_kit({}, {})
 		_act_kit_for = id

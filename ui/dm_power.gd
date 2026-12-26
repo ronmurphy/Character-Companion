@@ -171,9 +171,16 @@ static func ask(mv, tk: Dictionary, state: Dictionary, net, x: Dictionary) -> vo
 	var rec: Dictionary = send.rec
 	var cov := int(_card().save_cover(mv, tk, state, send, str(x.id)).n)
 	var ab := MonsterSaves.ab_for(rec, net.sheet_for(str(x.dev)))
+	var by := str(tk.get("id", ""))
+	if rec.has("spell") and not state.has("asked"):  # 2024's stone golem casts Slow: cast anew, whoever the last one held is free
+		net.conc_put(by, "")
+		net._mconc_off.erase(by)
+		net.conc_put(by, str(rec.spell))
 	var ids: Array = net.call_save([x.dev], {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")),
 		"what": str(send.attack), "ab": ab, "dc": int(rec.dc), "dmg": 0, "type": "", "half": false, "cover": cov,
 		"hide_dc": load("res://ui/save_call.gd").hides_dc(), "from_card": true, "fail": str(MonsterSaves.fail_words(rec)[0])}.merged(MonsterSaves.wire(rec)))
+	if rec.has("spell"):
+		net.conc_asked(ids, by, rec.get("marks", []))
 	if not state.has("asked"):
 		state["asked"] = []
 	state.asked.append({"id": str(ids[0]) if ids.size() else "", "dev": str(x.dev), "to": str(x.name), "cover": cov})
@@ -184,8 +191,8 @@ static func answer(e: Dictionary, rec: Dictionary) -> String:
 		return "Saved"
 	var note := str(e.get("note", ""))
 	var on := []
-	for c in MonsterSaves.CONDS:
-		if note.contains("(now %s" % c.to_lower()) or (c in rec.get("conds", []) and not note.contains("immune to %s" % c.to_lower())):
+	for c in MonsterSaves.CONDS + rec.get("marks", []):
+		if note.contains("(now %s" % c.to_lower()) or (c in rec.get("conds", []) + rec.get("marks", []) and not note.contains("immune to %s" % c.to_lower())):
 			on.append(c)
 	if on.size():
 		return " and ".join(on)

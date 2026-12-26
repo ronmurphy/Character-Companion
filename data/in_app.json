@@ -1389,6 +1389,10 @@
 			{
 				"do": "save_cond",
 				"pick": true,
+				"cond": [
+					"Slowed"
+				],
+				"resave": true,
 				"fail": "slowed",
 				"note": "Up to six creatures. Half speed, −2 AC and DEX saves, no reactions, an action or a bonus action, one attack. It repeats the save at the end of each of its turns."
 			}
@@ -1471,11 +1475,19 @@
 				"do": "save_cond",
 				"2014": {
 					"one": true,
+					"cond": [
+						"Enfeebled"
+					],
+					"resave": true,
 					"fail": "weakened",
 					"note": "Half damage with weapon attacks that use Strength, until the spell ends. A CON save against your spell save DC at the end of each of its turns ends it."
 				},
 				"2024": {
 					"one": true,
+					"cond": [
+						"Weakened −1d8"
+					],
+					"resave": true,
 					"fail": "weakened",
 					"note": "Disadvantage on STR tests and 1d8 less damage; it repeats the save at the end of each of its turns. If it saved: disadvantage on its next attack, until the caster's next turn."
 				}

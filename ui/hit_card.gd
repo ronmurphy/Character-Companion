@@ -22,6 +22,7 @@ const Mastery := preload("res://core/mastery.gd")
 const Monsters := preload("res://core/monsters.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const Fight := preload("res://core/fight.gd")
+const Lasting := preload("res://core/lasting.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const HpPool := preload("res://core/hp_pool.gd")
 const Channel := preload("res://core/channel.gd")
@@ -509,7 +510,7 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 				var tot := SaveEdge.best(edge, d, d2) + b - SaveEdge.less(edge)
 				SaveEdge.stagger_used(net, str(r.get("target_id", "")), edge)
 				saved = tot >= dc if int(edge.get("sure", 0)) == 0 else int(edge.sure) > 0
-				rolled = "%s's %s save: %s %s%s = %d vs DC %d" % [str(r.get("target", "It")), str(r.get("save", "")).substr(0, 3).to_upper(), SaveEdge.dice(d, d2), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(SaveEdge.less(edge), int(edge.get("tired", 0))), tot, dc]
+				rolled = "%s's %s save: %s %s%s = %d vs DC %d" % [str(r.get("target", "It")), str(r.get("save", "")).substr(0, 3).to_upper(), SaveEdge.dice(d, d2), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(SaveEdge.less(edge), int(edge.get("tired", 0)), int(edge.get("slow", 0))), tot, dc]
 				if SaveEdge.said(edge) != "":
 					rolled += " (%s)" % SaveEdge.said(edge)
 				if int(edge.get("sure", 0)) != 0:
@@ -725,7 +726,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		st = st.merged({"wm": wm}, true)
 	if str(r.get("past", "")) != "":
 		st = st.merged({"past": str(r.past)}, true)
-	var ac := int(tk.get("ac", st.get("ac", 0)))
+	var ac: int = int(tk.get("ac", st.get("ac", 0))) - Lasting.less(_conds_of(net, id))
 	var n := int(r.get("dmg", 0))
 	if edge.max and int(r.get("dmg_max", 0)) > n:
 		n = int(r.dmg_max)  # 2014 Blight on a plant: "the spell deals maximum damage to it"
@@ -1043,9 +1044,9 @@ static func _cover_put(s: Dictionary, n: int) -> bool:
 		var tot := int(c.d) + b + n - bane
 		lands = tot < int(c.dc)
 		var why := SaveEdge.said(edge)
-		var sum := "%s %s%s%s = %d" % [str(c.get("dice", "d20 (%d)" % int(c.d))), ("+ %d" % b) if b >= 0 else ("− %d" % -b), (" + %d cover" % n) if n > 0 else "", SaveEdge.less_said(bane, int(edge.get("tired", 0))), tot]
+		var sum := "%s %s%s%s = %d" % [str(c.get("dice", "d20 (%d)" % int(c.d))), ("+ %d" % b) if b >= 0 else ("− %d" % -b), (" + %d cover" % n) if n > 0 else "", SaveEdge.less_said(bane, int(edge.get("tired", 0)), int(edge.get("slow", 0))), tot]
 		c["head"] = "%s save: %s vs DC %d%s" % [c.ab, sum, int(c.dc), (" (%s)" % why) if why != "" else ""]
-		s["short"] = "%s save %d vs DC %d%s%s%s" % [c.ab, tot, int(c.dc), with, (", %s" % why) if why != "" else "", (", exhaustion" if int(edge.get("tired", 0)) > 0 else "") + (", Bane" if bane > int(edge.get("tired", 0)) else "")]
+		s["short"] = "%s save %d vs DC %d%s%s%s" % [c.ab, tot, int(c.dc), with, (", %s" % why) if why != "" else "", (", exhaustion" if int(edge.get("tired", 0)) > 0 else "") + (", Slow" if int(edge.get("slow", 0)) > 0 else "") + (", Bane" if bane > int(edge.get("tired", 0)) + int(edge.get("slow", 0)) else "")]
 		if int(edge.get("sure", 0)) != 0:  # paralyzed: no die decides it
 			lands = int(edge.sure) < 0
 			sum = "%s by itself: %s" % ["fails" if lands else "succeeds", edge.why]
@@ -1321,7 +1322,7 @@ static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: Strin
 	# A condition on a failed save (data/in_app.json "save_cond": Hold Person): on its turn-order entry
 	# while "It fails the save" is picked (or "It hits": 2024 Ray of Sickness); held by the caster's
 	# concentration (core/table_net.gd spell_end takes it off).
-	var conds: Array = (r.get("cond", []) as Array).filter(func(c): return str(c) in load("res://core/play.gd").CONDITIONS or str(c) == Channel.TURNED) if r.get("cond") is Array else []
+	var conds: Array = (r.get("cond", []) as Array).filter(func(c): return str(c) in load("res://core/play.gd").CONDITIONS or str(c) == Channel.TURNED or Lasting.is_one(str(c))) if r.get("cond") is Array else []
 	var immune := _immune_to(st)
 	if r.get("cond_all", false) == true and conds.size() and str(conds[0]) in immune:
 		conds = [conds[0]]  # Hypnotic Pattern: Incapacitated only while Charmed by it
@@ -1342,7 +1343,7 @@ static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: Strin
 			s["cond_till"] = str(r.till)  # of the caster's next turn (2024 Ray of Sickness)
 		if when != "":
 			s.how = str(s.how) + " · %s: %s" % [when, " and ".join(s.cond).to_lower()]
-			if str(r.get("fail", "")) != "":  # and what else it does, in words (core/fill_in.gd on_fail.words)
+			if str(r.get("fail", "")) != "" and Lasting.of(conds).is_empty():  # and what else it does, in words (core/fill_in.gd on_fail.words)
 				s.how = str(s.how) + ", " + str(r.fail).substr(0, 60)
 		if r.get("cond_wake", false) == true:
 			s["cond_wake"] = true  # Sleep: damage ends it (core/table_net.gd wake)

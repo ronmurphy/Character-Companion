@@ -10,10 +10,13 @@
 #      puts on is for one with so many hit points or fewer, the damage for the others),
 #      safe: made, it can't happen again for 24 hours, alt: "dex" (the target's choice of the two saves),
 #      five: {conds, left, secs, wake} (failed by 5 or more), then: {conds, left, again} (failed a second time,
-#      at the end of its next turn), move: "pushed up to 10 feet away", say: what's left to say of a failure}
+#      at the end of its next turn), move: "pushed up to 10 feet away", say: what's left to say of a failure,
+#      marks: ["Half speed"] what it leaves that is no condition (core/lasting.gd; say has it in words, for an older
+#      app), fresh: not for one that has it already, spell: held by its concentration on that spell}
 extends RefCounted
 
 const TurnHarm := preload("res://core/turn_harm.gd")
+const Lasting := preload("res://core/lasting.gd")
 const CONDS := ["Blinded", "Charmed", "Deafened", "Frightened", "Incapacitated", "Paralyzed", "Petrified", "Poisoned", "Prone", "Restrained", "Stunned", "Unconscious"]
 const KINDS := ["undead", "construct", "elf", "demon", "devil", "fiend", "humanoid", "elemental", "plant", "dwarf"]
 const ABS := "Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma"
@@ -80,6 +83,8 @@ static func where(a: Dictionary) -> Dictionary:
 	return {}
 
 static func _where(d: String) -> Dictionary:
+	if d.contains("casts the slow spell"):
+		return {"kind": "burst", "feet": 20}  # "in a 40-foot Cube": up to six, round whom it's going for
 	var m := _find("(\\d+)[- ]?(?:foot|ft\\.?)[- ]cone", d)
 	if m != null:
 		return {"kind": "cone", "feet": int(m.get_string(1))}
@@ -128,6 +133,10 @@ static func read(a: Dictionary) -> Dictionary:
 	var m := _find("(%s) Saving Throw: DC (\\d+)" % ABS, desc)
 	var new := m != null  # the 2024 way of saying it
 	var out := {}
+	var cast := _find("casts the Slow spell[^.]*spell save DC (\\d+)", desc) if m == null else null
+	if cast != null:  # 2024's stone golem: the spell's own save, and its concentration
+		return {"ab": "wis", "dc": int(cast.get_string(1)), "conds": [], "marks": [Lasting.SLOWED], "left": 10, "again": true, "half": false, "spell": "Slow",
+			"say": "slowed for 1 minute: speed halved, −2 to AC and DEX saves, no reactions, and an action or a bonus action, not both, with one attack"}
 	if new:
 		out = {"ab": m.get_string(1).left(3).to_lower(), "dc": int(m.get_string(2))}
 	else:
@@ -253,6 +262,12 @@ static func read(a: Dictionary) -> Dictionary:
 			to["sight"] = true  # a quasit's Scare, a tarrasque
 		if _find("After 1 minute, it succeeds", after) != null and int(to.get("left", -1)) < 0:
 			to["left"] = 10
+	if out.has("marks") and not (out.has("left") or out.has("secs") or out.has("till")):
+		out["left"] = 10  # "These effects last for 1 minute", in a sentence of its own
+	if desc.contains("isn't currently affected by"):
+		out["fresh"] = true
+	if _find("rolls (?:a d8|1d8) to determine what it does", after) != null:  # a gibbering mouther
+		out.say = "rolls a d8: 1–4 does nothing, 5–6 only moves, at random, 7–8 one melee attack at random" + ("; no reactions" if not new else "")
 	for x in [out, out.get("five", {}), out.get("then", {})]:
 		if x.has("say"):
 			# ". On a failed save, the creature can't use reactions…": what it does, without the way there.
@@ -310,6 +325,8 @@ static func _effect(s: String, new: bool) -> Dictionary:
 		if new and _find("(?:has|have) the [a-z, ]*\\b%s\\b[a-z, ]*conditions?|, (?:and )?%s\\b" % [c.to_lower(), c.to_lower()], low) == null:
 			continue
 		e.conds.append(c)
+	if Lasting.read(low).size():
+		e["marks"] = Lasting.read(low)
 	# ("… and is immune to this ghost's Possession for 24 hours": not how long it lasts.)
 	var t := _find("for (\\d+)(?: \\([^)]*\\))? (minute|hour|day)s?", _rx("[^.,]*\\bimmune to\\b[^.]*").sub(low, "", true))
 	var mine := _find("until the (start|end) of (?:its|the target's|the creature's|their) next turn", low)
@@ -369,6 +386,8 @@ static func spared(r: Dictionary, ch: Dictionary) -> String:
 	var mine: int = load("res://core/grapple.gd").size_now(ch)  # Enlarge, a beast's shape: as it is now (-1: the sheet doesn't say)
 	if r.has("size") and mine > sizes.find(str(r.size)):
 		return sizes[mine]
+	if r.get("fresh", false) == true and (r.get("marks", []) as Array).any(func(n): return load("res://core/play.gd").has_condition(ch, n)):
+		return "affected by it already"
 	if int(r.get("hp", 0)) > 0 and int(load("res://core/engine.gd").compute(ch).hitPoints.current) > int(r.hp):
 		return "more than %d hit points" % int(r.hp)
 	return ""
@@ -435,7 +454,7 @@ static func fail_words(r: Dictionary) -> Array:
 			more.append("Fail by 5 or more: %s too." % fw)
 	return [" and ".join(l), " ".join(more)]
 
-const WIRE := ["conds", "left", "secs", "till", "wake", "again", "sight", "next", "five", "then", "say", "move", "tire", "harm", "drain"]
+const WIRE := ["conds", "left", "secs", "till", "wake", "again", "sight", "next", "five", "then", "say", "move", "tire", "harm", "drain", "marks", "turn"]
 
 # The save as it goes to the player's phone, with the hit (core/table_net.gd call_save): what a failure does. An
 # older phone knows only cond and cond_secs beside the damage: a minute, where the rounds would tell it.
@@ -451,7 +470,7 @@ static func wire(r: Dictionary) -> Dictionary:
 # cond_till, cond_again, cond_secs). five: by 5 or more. fight: rounds count here, else a clock's seconds.
 static func failed_as(h: Dictionary, r: Dictionary, five: bool, fight: bool) -> Dictionary:
 	var use: Dictionary = r.five if five and r.get("five") is Dictionary and not (r.five as Dictionary).is_empty() else r
-	var conds: Array = (use.get("conds", []) as Array).filter(func(c): return c in CONDS)
+	var conds: Array = (use.get("conds", []) as Array).filter(func(c): return c in CONDS) + Lasting.of(use.get("marks", []))
 	h["cond_fail"] = ", ".join(conds)
 	for k in ["cond_left", "cond_wake", "cond_till", "cond_again", "cond_secs"]:
 		h.erase(k)

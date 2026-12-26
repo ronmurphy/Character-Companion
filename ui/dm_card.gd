@@ -20,6 +20,7 @@ const DiceHand := preload("res://ui/dice_hand.gd")
 const MP := preload("res://core/map_photo.gd")
 const AttackMode := preload("res://core/attack_mode.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
+const Lasting := preload("res://core/lasting.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
 const InApp := preload("res://core/in_app.gd")
 const Fight := preload("res://core/fight.gd")
@@ -550,8 +551,13 @@ static func _numbers(mv, st: Dictionary, tk := {}) -> Control:
 	var slow: int = mv.slowed_ft(tk, sp.to_int() if sp.is_valid_int() else -1) if not tk.is_empty() else 0
 	if slow > 0 and sp.is_valid_int():
 		sp = "%d ▾" % maxi(0, sp.to_int() - slow)  # 2024's Slow (its line below says who)
-	return boxes(mv.t, [["AC", str(int(st.get("ac", 0)))], ["SPEED", sp], ["PASSIVE", pp],
+	var off := _slow_ac(mv, tk)
+	return boxes(mv.t, [["AC", str(int(st.get("ac", 0)) - off) + (" ▾" if off > 0 else "")], ["SPEED", sp], ["PASSIVE", pp],
 		["STR", mod(ab[0])], ["DEX", mod(ab[1])], ["CON", mod(ab[2])]])
+
+# What the Slow spell takes off its AC (core/lasting.gd).
+static func _slow_ac(mv, tk: Dictionary) -> int:
+	return Lasting.less(_fight_conds(TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null, str(tk.get("id", ""))))
 
 static func boxes(t: Dictionary, pairs: Array) -> Control:
 	var row := K.HB(4)
@@ -923,7 +929,7 @@ static func fight_rows(mv, tk: Dictionary) -> Control:
 		var chip: Control = mv._chip(K.L(n + ((" · %d" % left) if left > 0 else "") + "  ×", t.fb, 12, _amber(t)), func():
 			net.fight_op({"op": "cond", "id": id, "n": n, "on": false, "left": -1}))
 		chip.name = "Cond_" + n
-		chip.tooltip_text = ("Take %s off" % n) + ((" (%d rounds left)" % left) if left > 0 else "")
+		chip.tooltip_text = ("Take %s off" % n) + ((" (%d rounds left)" % left) if left > 0 else "") + ("\n" + Lasting.rule(n, Monsters.table_year() == "2024", false) if Lasting.is_one(n) else "")
 		fl.add_child(chip)
 	# 2024's Weapon Mastery on it (core/fight.gd mast_put): what a player's hit left there; a tap takes it off.
 	for m in e.get("mast", []) if e.get("mast") is Array else []:
@@ -1371,7 +1377,7 @@ static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 		edge = SaveEdge.at(net, tk, what.substr(0, 3))
 		SaveEdge.stagger_used(net, str(tk.get("id", "")), edge)
 	else:
-		var bad: Array = Checks.monster_bad(_fight_conds(net, str(tk.get("id", ""))))
+		var bad: Array = Checks.monster_bad(_fight_conds(net, str(tk.get("id", ""))), what == "Athletics")
 		if what == "Athletics":  # the only skill of STR or CON
 			bad = bad + load("res://ui/hit_card.gd").withered(net, str(tk.get("id", ""))).slice(0, 1).map(func(n): return "%s's Staff of Withering" % n)
 		edge = {"adv": [], "dis": bad, "mode": -1 if bad.size() else 0, "tired": SaveEdge.tired(_fight_conds(net, str(tk.get("id", ""))))}
@@ -1396,7 +1402,7 @@ static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 	if edge.has("d4"):
 		hand.add(4, int(edge.d4))
 	_dice(mv, state, hand)
-	var said := "%s %s%s" % [SaveEdge.dice(d1, d2), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(bane, int(edge.get("tired", 0)))]
+	var said := "%s %s%s" % [SaveEdge.dice(d1, d2), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(bane, int(edge.get("tired", 0)), int(edge.get("slow", 0)))]
 	state.lines = [["%s · %s" % [name, what], 13, t.text2], ["%s = %d" % [said, d + b - bane], 20, t.text]]
 	if why != "":
 		state.lines.append([why.substr(0, 1).to_upper() + why.substr(1), 12, t.text2])
@@ -1817,7 +1823,7 @@ static func player(mv, tk: Dictionary, field: LineEdit, look: Control, close: Co
 			var ms := Monsters.of(m)
 			var txt := "Attacking: %s" % str(m.get("name", "?"))
 			if not ms.is_empty():
-				txt += " · AC %d · HP %d/%d" % [int(ms.get("ac", 0)), int(m.get("hp", ms.get("hp", 0))), int(m.get("hp_max", ms.get("hp", 0)))]
+				txt += " · AC %d · HP %d/%d" % [int(ms.get("ac", 0)) - _slow_ac(mv, m), int(m.get("hp", ms.get("hp", 0))), int(m.get("hp_max", ms.get("hp", 0)))]
 			var at := i
 			col.add_child(K.HB(0, [mv._chip(K.L(txt + " ›", t.fb, 13, t.accent), func():
 				mv._sel = at
@@ -1976,6 +1982,26 @@ static func dmg_now(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 				out.append({"dice": m.get_string(1), "type": str(out[0].type), "why": "Surprise Attack"})
 	return out
 
+# What it can't put into a hit (core/lasting.gd): a die off each of its damage rolls (Weakened), half of a Strength
+# weapon's (2014's Ray of Enfeeblement). Changes by, the damage of each type; its line, "" for nothing.
+static func _less_dmg(mv, tk: Dictionary, st: Dictionary, a: Dictionary, by: Dictionary) -> String:
+	var its := _fight_conds(TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null, str(tk.get("id", "")))
+	var said := []
+	for d in Lasting.dice(its):
+		Play.take_dice()
+		var n := int(Play.roll(d).total)
+		Play.take_dice()
+		said.append("− %d (%s), Weakened" % [n, d])
+		for k in by:
+			var off := mini(n, int(by[k]))
+			by[k] = int(by[k]) - off
+			n -= off
+	if Lasting.FEEBLE in its and Lasting.by_str(st, a):
+		said.append("half, Enfeebled")
+		for k in by:
+			by[k] = int(by[k]) / 2
+	return ", ".join(said)
+
 const _RIDER_WHY := {"advantage": "Advantage", "bloodied": "Bloodied", "target_bloodied": "target Bloodied", "target_grappled": "target grappled", "charge": "charged"}
 
 static func _rider_holds(mv, tk: Dictionary, st: Dictionary, s: Dictionary, state: Dictionary, mode: int) -> bool:
@@ -2130,9 +2156,15 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 			state["first_dmg"] = int(r.total)  # what an "instead" charge replaces (_charge_set)
 		parts.append("%s = %d %s%s" % [r.text, int(r.total), dmg.type, (" (%s)" % dmg.why) if str(dmg.why) != "" else ""])
 		rolls.append(CombatLog.roll("damage", parts[-1], "", false, true))
+	var low := _less_dmg(mv, tk, st, a, by) if total > 0 else ""
+	if low != "":
+		total = Play.parts_sum(by.values().map(func(n): return {"n": n}))
+		rolls.append(CombatLog.roll("damage", low, "", false, true))
 	if parts.size():
 		out.append(["Damage: " + "; ".join(parts), 15, t.text])
-		if parts.size() > 1:
+		if low != "":
+			out.append([low, 13, t.text2])
+		if parts.size() > 1 or low != "":
 			out.append(["Total %d" % total, 15, t.text])
 	if not miss:
 		out.append_array(save_lines(t, goes, who, rolls))
@@ -2911,6 +2943,8 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		ex["grappler"] = str(held.get("who", "someone"))
 		ex["by_target"] = dev != "" and str(held.get("dev", "")) == dev
 	var its: Array = _fight_conds(net, str(tk.get("id", "")))
+	if Lasting.weak(its) != "" and Lasting.by_str(st, a):
+		ex.dis_more.append("Weakened: a Strength attack")
 	ex["exhaustion"] = AttackMode.tired(its)
 	if not sh.is_empty() and load("res://core/item_play.gd").sees_invisible(sh):  # See Invisibility: no advantage from being invisible
 		its = its.filter(func(c): return c != "Invisible")
@@ -3772,6 +3806,10 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 				var bn: int = (b[0] as LineEdit).text.to_int() + int(b[1])
 				total += bn
 				by[str(b[2])] = int(by.get(str(b[2]), 0)) + bn
+		var low := _less_dmg(mv, tk, st, a, by) if total > 0 else ""
+		if low != "":
+			total = Play.parts_sum(by.values().map(func(n): return {"n": n}))
+			lines.append([low, 13, t.text2])
 		var types := by.keys()
 		if total > 0:
 			lines.append(["Damage: %d %s" % [total, " and ".join(types)], 15, t.text])

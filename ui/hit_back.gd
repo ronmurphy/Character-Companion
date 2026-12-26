@@ -33,7 +33,7 @@ static func offer(net, s: Dictionary) -> Dictionary:
 		return {}
 	if net.in_fight():
 		var e := Fight.entry(net.fight, str(s.id))
-		if e.get("reacted", false) == true or Fight.cant_yet(e) or Fight.mast_by(e, "NoReact").size() or Play.cant_act_of(load("res://ui/dm_card.gd")._fight_conds(net, str(s.id))) != "":
+		if e.get("reacted", false) == true or Fight.cant_yet(e) or Fight.mast_by(e, "NoReact").size() or load("res://core/lasting.gd").slow(e.get("conds", [])) != "" or Play.cant_act_of(load("res://ui/dm_card.gd")._fight_conds(net, str(s.id))) != "":
 			return {}
 	return p.merged({"ac": int(c.ac) + int(c.n) + int(p.n)})
 

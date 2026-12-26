@@ -1004,9 +1004,10 @@ static func slows(e: Dictionary) -> int:
 static func staggered(e: Dictionary) -> Array:
 	return mast_by({"mast": (e.mast as Array).filter(func(m): return m is Dictionary and not m.get("saved", false))}, "Stagger") if e.get("mast") is Array else []
 
-# It can't take the opportunity attack: 2024's Staggering Blow and Addle, 2014's Open Hand (no reactions at all).
+# It can't take the opportunity attack: 2024's Staggering Blow and Addle, 2014's Open Hand and what slows it (no
+# reactions at all: core/lasting.gd).
 static func no_opp(e: Dictionary) -> bool:
-	return ["Stagger", "Addle", "NoReact"].any(func(p): return mast_by(e, p).size() > 0)
+	return load("res://core/lasting.gd").slow(e.get("conds", [])) != "" or ["Stagger", "Addle", "NoReact"].any(func(p): return mast_by(e, p).size() > 0)
 
 # 2024's Starry Wisp: it "can't benefit from the Invisible condition".
 static func lit(e: Dictionary) -> bool:
@@ -1253,6 +1254,9 @@ static func turn_kit(ch: Dictionary, computed: Dictionary) -> Dictionary:
 	if shp is Dictionary and str(shp.get("key", "")) != "":
 		var M = load("res://core/monsters.gd")
 		attacks = maxi(attacks, int(M.attacks_per_turn(M.stats(str(shp.key), str(shp.get("rules", ""))))))
+	if load("res://core/lasting.gd").one_attack(load("res://core/play.gd").conditions(ch), load("res://core/edition.gd").is_2024(ch)):  # the Slow spell
+		attacks = 1
+		horde = false
 	var sp := {"walk": 30, "fly": 0, "swim": 0, "climb": 0}
 	var walk_set := false
 	for s in computed.get("speeds", []):
