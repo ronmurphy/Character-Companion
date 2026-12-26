@@ -478,6 +478,7 @@ static func rest(ch: Dictionary, long: bool) -> void:
 	set_on(ch, "Empty Body", false)  # its Invisible with it
 	_state(ch)["effects"] = []
 	load("res://core/play.gd").rage_mind(ch, false)
+	_state(ch)["rests"] = int(U.num(_state(ch).get("rests"))) + 1  # (core/play.gd hits_again)
 	_state(ch).erase("relentless")  # Relentless Rage's DC is 10 again ("a short or long rest", both years)
 	_state(ch).erase("displacedOff")  # a Cloak of Displacement hit before the rest works again
 	if long:

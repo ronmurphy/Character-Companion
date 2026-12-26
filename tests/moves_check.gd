@@ -15,7 +15,9 @@ const DmDo := preload("res://core/dm_do.gd")
 const Grapple := preload("res://core/grapple.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const Reactions := preload("res://core/reactions.gd")
-const ALL_OF_THEM := 78
+const TurnHarm := preload("res://core/turn_harm.gd")
+const TurnDue := preload("res://ui/turn_due.gd")
+const ALL_OF_THEM := 81
 
 var net
 var mv
@@ -28,6 +30,7 @@ func _run() -> void:
 	await _jumps()
 	await _table()
 	await _tired()
+	_burning()
 	await _falls()
 	mv.queue_free()
 	await _frames()
@@ -115,6 +118,35 @@ func swing() -> Dictionary:
 	var st := Monsters.of(gob)
 	var a: Dictionary = st.actions.filter(func(x): return x.has("hit"))[0]
 	return DmCard.adv_for(mv, gob, st, a, {"target": "Eri", "target_dev": "dev1", "lines": [], "typing": -1})
+
+# A burning monster's DC 10 DEX check (2014's Alchemist's Fire): how many of 400 put it out. DEX +2: 13 of 20.
+class Tu:
+	var net
+	func mark_dirty() -> void:
+		pass
+
+func _burning() -> void:
+	var tu := Tu.new()
+	tu.net = net
+	var outs := func() -> int:
+		var n := 0
+		for i in 400:
+			Fight.entry(net.fight, "g1")["harm"] = [TurnHarm.FLASK.duplicate()]
+			TurnDue.out_now(tu, {"h": TurnHarm.FLASK, "id": "g1", "k": "x"}, true)
+			n += 0 if TurnHarm.words(Fight.entry(net.fight, "g1")).size() else 1
+		return n
+	var got := []
+	for x in [["2024", 0], ["2024", 3], ["2014", 0], ["2014", 1]]:
+		year(x[0])
+		tire(int(x[1]))
+		got.append(outs.call())
+	ok("putting its fire out: 13 of 20", got[0] in range(220, 301) and got[2] in range(220, 301), got)
+	ok("2024, Exhaustion 3: 6 off, 7 of 20", got[1] in range(100, 181), got)
+	ok("2014, Exhaustion 1: disadvantage, 17 of 40", got[3] in range(130, 211), got)
+	tire(0)
+	Fight.entry(net.fight, "g1").erase("harm")
+	year("2014")
+	net.alert = {}
 
 func _tired() -> void:
 	var tu = load("res://ui/turn_ui.gd").new()

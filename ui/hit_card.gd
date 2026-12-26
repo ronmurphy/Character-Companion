@@ -139,6 +139,7 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	var holder := K.VB(8)
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.set_meta("kind", "hit")
+	holder.set_meta("hit", str(h.get("id", "")))
 	box.add_child(holder)
 	_open = holder
 	var red := K.VB(6)
@@ -234,7 +235,7 @@ static func ally_hit(tree: SceneTree, ch: Dictionary, e: Dictionary, reacts: Arr
 	holder.add_child(card)
 	holder.add_child(_react_card(tree, ch, e, reacts, t, holder))
 
-# Those cards go: that hit was undone (id), or the reaction is spent (core/table_net.gd use_reaction: all of them, and
+# Those cards go: that hit was undone (id; one of your own: only what it offers), or the reaction is spent (core/table_net.gd use_reaction: all of them, and
 # what a hit of your own offers, but not the card it was spent on: "used").
 static func ally_off(tree: SceneTree, id := "") -> void:
 	var box := tree.root.get_node_or_null("HitCards/Box")
@@ -243,7 +244,7 @@ static func ally_off(tree: SceneTree, id := "") -> void:
 			continue
 		if str(c.get_meta("kind", "")) == "ally" and (id == "" or str(c.get_meta("hit", "")) == id):
 			c.queue_free()
-		elif id == "" and c.has_node("ReactCard"):
+		elif (id == "" or str(c.get_meta("hit", "")) == id) and c.has_node("ReactCard"):
 			c.get_node("ReactCard").queue_free()
 
 # A save the DM called for with nothing to take (a trap that knocks you prone, a spell's effect):

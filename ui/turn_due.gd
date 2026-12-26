@@ -526,9 +526,10 @@ static func out_now(tu, r: Dictionary, mon: bool) -> void:
 	var uid := str(r.h.get("uid", "")) if tie == "Attached" else ""  # an action pulls one stirge off, not all of them
 	if mon:
 		if how == "dex10":
-			var tot := randi_range(1, 20) + Fight.mod(int(Monsters.of(net.table_token(id)).get("abilities", [10, 10])[1]))
-			if tot < 10:
-				net.say("turn", "DEX check %d: it's still burning." % tot, 4.0)
+			# (Its conditions count, as in any check of its: Exhaustion, Poisoned.)
+			var c: Dictionary = load("res://core/checks.gd").roll_monster(net.table_token(id), {"ability": "dex"}, 10, -1, Fight.entry(net.fight, id).get("conds", []))
+			if not c.ok:
+				net.say("turn", "DEX check %d: it's still burning." % int(c.total), 4.0)
 				net.due_did(str(r.k) + "|out", {"t": "tried"})
 				return
 		if how == "prone":

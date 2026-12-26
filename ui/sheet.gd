@@ -8272,6 +8272,19 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	i = _spell_again(i, sp)  # the slot or charge spent is this spell's, not one that moved into its place
 	if i < 0:
 		return
+	# One condition or disease of several (Blindness/Deafness, 2014 Contagion): before anything is spent, so the question
+	# closed casts nothing (it cost the slot and sent nothing; the review, 2026-12-26).
+	var ill := ""
+	if (sc_on or sc_dmg or sc_hit) and Play.can_cast(ch, i, at_level):
+		if sc.get("choose") is Dictionary and _to_dm():
+			ill = await _ask_type(str(sp.name), sc.choose.keys(), "", {}, "which disease?", "On a hit it has this one.")
+			if ill == "":
+				return
+		elif not await _sc_pick(sp, sc):
+			return
+		i = _spell_again(i, sp)
+		if i < 0:
+			return
 	# Spare the Dying with nobody it can reach in the fight: not cast, the action kept (the user,
 	# 2026-12-15: "don't you need to be beside a player at 0 hp").
 	# Revivify and the like with nobody dead it can reach in time: not cast (ui/turn_ui.gd revive_why_not).
@@ -8805,9 +8818,6 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			var fp := await _ask_type(str(sp.name), sc.fails, "", {}, "which curse?", "Your pick: it has that curse if it fails the save.")
 			if fp != "":
 				sc["fail"] = fp
-		if sc.get("choose") is Array:
-			var pk := await _ask_type(str(sp.name), sc.choose, "", {}, "which?", "Your pick: it has that condition if it fails the save.")
-			sc_conds = [pk] if pk != "" else []
 		var sc_hid := _sightless()
 		var sc_names: Array = (_save_cond_to(place) + sc_more).filter(func(tk): return not sc_hid.call(tk)).map(func(tk): return str(tk.get("name", "")))
 		if sc.get("no_save", false) == true:
@@ -8823,8 +8833,6 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			and not (sc.get("not_me", false) == true and tk.get("me", false))).map(func(tk): return "you" if tk.get("me", false) else str(tk.get("name", "")))
 		if caught.size():
 			lines.append(["In it too, each with a save of their own: %s" % ", ".join(caught), t.danger])
-	if (sc_dmg or sc_hit) and not spell_nat1:
-		await _sc_pick(sp, sc)
 	if sc_then != "" and (dmg_total != null or hit_total != null) and not spell_nat1:
 		lines.append([("If it hits: " if sp.get("attack") != null else "Then: ") + sc_then + " (the DM does that save)", t.text2])
 	var sc_w := _sc_words(sc, sc.get("cond", []))
@@ -8941,10 +8949,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			_send_attack(str(sp.name), null, false, 0, "", sc_x.has("save_ab"), sc_x.merged({"aim": tk}))  # a row each on the DM's card
 	# 2014 Contagion: an attack with no damage, and on a hit "a disease of your choice", on the DM's card (the read of
 	# 2026-12-25: the to-hit was rolled and nothing went).
-	if sc.get("choose") is Dictionary and hit_total != null and not spell_nat1 and _to_dm():
-		var ill := await _ask_type(str(sp.name), sc.choose.keys(), "", {}, "which disease?", "On a hit it has this one.")
-		if ill != "":
-			_send_attack(str(sp.name), int(hit_total), spell_crit, 0, "", false, _sc_how(sp.merged({"save": null}, true), sc.choose[ill], sc.choose[ill].get("cond", [])).merged({"rolls": spell_rolls}))
+	if ill != "" and hit_total != null and not spell_nat1:
+		_send_attack(str(sp.name), int(hit_total), spell_crit, 0, "", false, _sc_how(sp.merged({"save": null}, true), sc.choose[ill], sc.choose[ill].get("cond", [])).merged({"rolls": spell_rolls}))
 	if not twin.is_empty():
 		await _twin_attack(sp, twin, maxi(got, int(sp.level)), sc if sc_dmg or sc_hit else {}, miss_half)
 	if str(sp.name) == "Telekinesis" and sc.is_empty():
@@ -9622,13 +9628,17 @@ func _spell_saves(sp: Dictionary) -> bool:
 static func _sc_words(sc: Dictionary, conds: Array) -> String:
 	return ", ".join([" and ".join(conds).to_lower(), str(sc.get("fail", ""))].filter(func(x): return x != ""))
 
-# "The caster picks one" with its damage or on its hit (sc.choose): asked now, and sc has the answer. Closed: none.
-func _sc_pick(sp: Dictionary, sc: Dictionary) -> void:
+# "The caster picks one" with its damage or on its hit (sc.choose): asked now, and sc has the answer.
+# False: closed with none picked, so nothing is cast or rolled.
+func _sc_pick(sp: Dictionary, sc: Dictionary) -> bool:
 	if not (sc.get("choose") is Array):
-		return
+		return true
 	var pk := await _ask_type(str(sp.name), sc.choose, "", {}, "which?", "Your pick: it has that condition if %s." % ("it's hit" if sp.get("attack") != null else "it fails the save"))
+	if pk == "":
+		return false
 	sc.erase("choose")
-	sc["cond"] = [pk] if pk != "" else []
+	sc["cond"] = [pk]
+	return true
 
 # A save after the hit or the damage (SrdSpells.saves_after): "CON save, DC 15, or poisoned", for the DM's card. "" when
 # it isn't one.
@@ -10041,6 +10051,13 @@ func roll_later(i: int, first := false) -> void:
 	var into := U.ag(ch.spells[i], "castType") if i >= 0 else []
 	if into.size() == 2 and typ == str(into[0]):
 		typ = str(into[1])
+	var sc := InApp.save_cond_in(sp, _rules())
+	var sc_then := _then_words(sp, sc)
+	if sc_then != "" or not (sc.get("again", false) == true or sc.get("later", false) == true):
+		sc = {}  # (its condition was the cast's, or is in words)
+	if not await _sc_pick(sp, sc):
+		return  # nothing rolled, nothing used
+	i = _spell_again(i, sp)
 	var rr: Array = await _roll_text_real(dice, "%s damage" % sp.name, true)
 	var em := await _empower(sp, typ, [rr])
 	rr = em.rolls[0]
@@ -10063,11 +10080,6 @@ func roll_later(i: int, first := false) -> void:
 	var saves: bool = str(sec.save) != "" if sec.has("save") else _spell_saves(sp)
 	var sent := to.filter(func(x): return str(x.get("kind", "")) == "token")
 	# 2014's Black Tentacles: one "already restrained by the tentacles takes 3d6 bludgeoning damage", no save.
-	var sc := InApp.save_cond_in(sp, _rules())
-	var sc_then := _then_words(sp, sc)
-	if sc_then != "" or not (sc.get("again", false) == true or sc.get("later", false) == true):
-		sc = {}  # (its condition was the cast's, or is in words)
-	await _sc_pick(sp, sc)
 	var held := []
 	if sc.get("held", false) == true and net != null and net.in_fight():
 		var Fight = load("res://core/fight.gd")
@@ -10144,12 +10156,15 @@ func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
 	var at := await _aim_first(str(sp.name), reach)
 	if at == "-":
 		return
+	var sc := InApp.save_cond_in(sp, _rules())  # what its hit does beside the damage (2024 Conjure Fey's Frightened)
+	if _then_words(sp, sc) == "" and sc.get("again", false) == true and not await _sc_pick(sp, sc):
+		return
+	i = _spell_again(i, sp)
 	var h: Array = await _hit_roll(int(U.orv(sp.computed.toHit, 0)), "%s to hit" % sp.name, _spell_aim(sp) if not bite else {})
 	if h.is_empty():
 		return
 	if not bite:
 		_again_spent(sp, cost)
-	var sc := InApp.save_cond_in(sp, _rules())  # what its hit does beside the damage (2024 Conjure Fey's Frightened)
 	var typ := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
 	var head := str(sp.name) + at
 	if int(h[2]) == 1:
@@ -10175,7 +10190,6 @@ func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
 	if sc_then != "":
 		also.append(["If it hits: %s (the DM does that save)" % sc_then, t.text2])
 	elif sc.get("again", false) == true:
-		await _sc_pick(sp, sc)
 		if _sc_words(sc, sc.get("cond", [])) != "":
 			also.append(["If it hits, also: %s" % _sc_words(sc, sc.get("cond", [])), t.text2])
 	_toast(head, h[3] + [[h[0], hit_col()], ["Damage: %s %s%s" % [r[0], typ, "  critical!" if crit else ""], dmg_col()]] + em.lines + rr.lines + also,
