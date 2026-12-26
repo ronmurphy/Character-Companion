@@ -175,3 +175,14 @@ Look here before reporting or changing one of these. A choice stands until the o
   it stays, and says why, as for an invocation that another one needs. By the letter only a named prerequisite counts, but
   the other one would be left doing nothing. Put that one on another cantrip first, at an earlier level.
 - **What was just given up for another** isn't the app's own pick for the same level's choices; the player may still ask for it.
+- **A reaction that takes some of a hit off** (Cutting Words, Uncanny Dodge, Stone's Endurance, Deflect) comes before the
+  damage: the hit points are those from before the hit less what's left of it, and what the full hit set off (down, a
+  failed death save, Relentless Endurance) is undone if what's left wouldn't have. Off the roll or the damage first,
+  a resistance last, in both years.
+- **Cutting Words** is asked after the hit, only while the die could change something. 2014's bard should choose before
+  knowing whether it hits; the app doesn't make them guess. Only for a creature's attack, not a trap's.
+- **Alert's swap (2024)** is "immediately after" the roll, but players roll at different times: it stays open until the
+  first turn starts, with another player only. The other agrees out loud.
+- **Coins instead of starting gear** are 2024's only: 5.1 has no such choice.
+- **Dim light and Perception:** the app knows how lit the square is where the player stands, not what they look at, so it
+  asks "by sight?" and never puts the disadvantage on by itself.

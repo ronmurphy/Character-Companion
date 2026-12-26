@@ -48,6 +48,10 @@ const GAMES := ["dice-set", "dragonchess-set", "playing-card-set", "three-dragon
 const OTHER_TOOLS := ["disguise-kit", "forgery-kit", "herbalism-kit", "navigators-tools", "poisoners-kit", "thieves-tools"]
 # "One kind of …": a background's tool that's the player's to pick, and what from.
 const KINDS := {"artisans-tools": ARTISAN, "musical-instrument": Multi.INSTRUMENTS, "gaming-set": GAMES}
+# 2024: gold pieces in place of a class's gear (SRD 5.2, each class's "Starting Equipment", its last choice) or a
+# background's (p. 83: "a choice between a package of equipment and 50 GP"). SRD 5.1 has no such choice.
+const COINS := {"Barbarian": 75, "Bard": 90, "Cleric": 110, "Druid": 50, "Fighter": 155, "Monk": 50, "Paladin": 150, "Ranger": 150,
+	"Rogue": 100, "Sorcerer": 50, "Warlock": 100, "Wizard": 55, "background": 50}
 const OWN_TONGUE := {"Dwarf": "dwarvish", "Elf": "elvish", "Gnome": "gnomish", "Goliath": "giant", "Halfling": "halfling", "Orc": "orc", "Dragonborn": "draconic"}
 
 static var _data := {}
@@ -150,6 +154,10 @@ static func fill(choices: Dictionary) -> Dictionary:
 		c.free_skills += _pick_skills(GOOD_SKILLS + tools(), 3 * skilled(c), U.ag(choices, "free_skills"), cl.skills.best, had + c.free_skills + tools_of(c))
 	c["languages"] = _languages(c, sp, bg)
 	c["kit"] = clampi(int(U.num(c.get("kit", 0))), 0, cl.kits.size() - 1)
+	var coins := U.ag(c, "coins").filter(func(k): return y == "2024" and k in ["class", "background"])  # whose gear is coins instead (COINS)
+	c.erase("coins")
+	if coins.size():
+		c["coins"] = coins
 	if not str(c.get("style", "")) in styles_for(y, c["class"]):
 		c["style"] = str(kit_of(c).get("style", "Defense"))
 	return c
@@ -544,9 +552,14 @@ static func _begin(choices: Dictionary) -> Dictionary:
 	if bg.has("feature"):
 		_feature(ch, str(bg.feature.name), str(bg.name), "background", str(bg.feature.text), {"fill": bg.feature.fill} if bg.feature.has("fill") else {})
 	# Gear, before the spells and levels (a level needs nothing of it, but the numbers do).
-	var gp := int(kit_of(c).get("gold", 0)) + int(bg.gold)
-	for it in _with_tools(c, kit_of(c)["items"], "class") + _with_tools(c, bg.get("items", []), "background"):
-		_gear(ch, it, y)
+	var gp := 0
+	for k in [["class", kit_of(c), int(COINS.get(cn, 0))], ["background", bg, int(COINS.background)]]:
+		if k[0] in U.ag(c, "coins"):
+			gp += k[2]
+			continue
+		gp += int(k[1].get("gold", 0))
+		for it in _with_tools(c, k[1].get("items", []), k[0]):
+			_gear(ch, it, y)
 	_hands(ch)
 	ch.currency.gp = gp
 	if c.get("build") is Dictionary:

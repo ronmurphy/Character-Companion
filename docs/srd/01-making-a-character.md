@@ -18,7 +18,7 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Common and two standard languages, picked or rolled | the species says which | p. 20 | `core/maker.gd _languages`, `LANGUAGES` | srd_making | right |
 | An exotic or secret language, if the DM allows it | p. 59 | rare ones come from features (p. 20) | The creator offers the standard ones only | | **missing** |
 | Primordial's four dialects understand each other | p. 59 | p. 20 | | | at the table |
-| Starting gear from class and background, or coins | section 7 | p. 20 | `core/maker.gd kit_of`, `_gear` | maker | right |
+| Starting gear from class and background, or (2024) coins | section 7 | p. 20 | `core/maker.gd kit_of`, `_gear`, `COINS`: CARRIES on the creator's last page. SRD 5.1 gives no coins to start with instead | maker, table_rules | **fixed** |
 | A trinket: a roll on a d100 | (not in the SRD) | p. 26–27 | | | **missing** |
 
 ## The numbers on the sheet
@@ -73,14 +73,19 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Inspiration: you have it or you don't; spend it for advantage on one attack, save or check | p. 59–60 | (2024's Heroic Inspiration: section 8) | `core/play.gd set_inspiration`, `ui/sheet.gd _insp_info` | | right, no check |
-| Give your Inspiration to another player | p. 60 | (section 8) | | | **missing** |
+| Give your Inspiration to another player; 2024: a new one, when you have one | p. 60 | p. 8 | `ui/sheet.gd _give_insp`, from Inspiration on Status; `core/table_net.gd _insp_in`: nobody has two, it goes back. Not while the phone is away from the table | table_rules | **fixed** |
 | Advantage and disadvantage: two d20s at most; both cancel out | p. 76 | section 8 | `core/play.gd d20_effects` | srd_fixes, dice_hand | right |
 | A reroll (a halfling's Lucky) rolls one of the two again | p. 76 | section 8 | `core/play.gd luck_dice` | srd_fixes | right |
 
 ## What came of it
 
-- **Fixed (3):** passive scores with advantage or disadvantage; 2024's 1 hit point a level at least; raising a
+- **Fixed (5):** Inspiration given to another player and 2024's coins instead of gear (2026-12-26); passive scores with advantage or disadvantage; 2024's 1 hit point a level at least; raising a
   score by the character's own number, not one an item or a Wild Shape beast shows.
-- **Missing (6), on the owner's to-do list:** alignment in the creator and on the sheet; giving Inspiration
-  away; gear for a character made at level 5 or more; the 2024 trinkets; 2014's exotic languages with the
+- **Missing (5), on the owner's to-do list:** alignment in the creator and on the sheet; gear for a character made at level 5 or more; the 2024 trinkets; 2014's exotic languages with the
   DM's word; feats after level 20.
+
+## What's left, the ones a table meets most often first
+
+1. Gear and coins for a character made at level 5 or more.
+2. Alignment in the creator and on the sheet.
+3. The 2024 trinkets; 2014's exotic languages with the DM's word; feats after level 20.

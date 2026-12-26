@@ -2070,6 +2070,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		var d := d1 if int(am.mode) == 0 else (maxi(d1, d2) if int(am.mode) == 1 else mini(d1, d2))
 		var dice := "%d" % d if int(am.mode) == 0 else "%d, %s: %d and %d" % [d, ADV_WORD[int(am.mode)], d1, d2]
 		crit = d == 20
+		state["nat20"] = crit  # (it hits whatever is taken off it: core/reactions.gd cutting)
 		hand.add_d20({"d": d, "dice": [d] if int(am.mode) == 0 else [d1, d2]})
 		var bane := SaveEdge.less(am)
 		if am.has("d4"):
@@ -2154,6 +2155,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		_power_put(send, a, rec)
 		if a.has("hit"):
 			send["roll"] = tot
+			send["nat20"] = state.nat20
 			send["miss"] = miss
 			if cov > 0:
 				send["cover"] = cov
@@ -2288,7 +2290,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": to_name,
 			"attack": str(send.attack), "dmg": int(d.dmg), "type": str(d.type), "parts": d.parts, "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
 			"rolls": send.get("rolls", []), "id": str(state.get("log_id", "")), "magic": send.get("magic", false),  # a miss line becomes this hit
-			"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk), "sees": sees_true(mv, tk), "cover": int(send.get("cover", 0))}  # for its reactions (core/reactions.gd for_hit)
+			"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk), "sees": sees_true(mv, tk), "cover": int(send.get("cover", 0)), "nat20": send.get("nat20", false) == true}  # for its reactions (core/reactions.gd for_hit)
 		if send.get("dc", false) and not send.has("roll"):
 			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
 		_lowers(h, send, d.get("fail", false) == true)
@@ -2413,7 +2415,7 @@ static func send_parked(mv, tk: Dictionary, d: Dictionary) -> void:
 	var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": str(send.to),
 		"attack": str(send.attack), "dmg": int(send.dmg), "type": str(send.type), "parts": hit_dmg(send).parts, "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
 		"rolls": send.get("rolls", []), "id": str(send.get("log_id", "")), "magic": send.get("magic", false),
-		"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk), "cover": int(send.get("cover", 0))}
+		"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk), "cover": int(send.get("cover", 0)), "nat20": send.get("nat20", false) == true}
 	h["then_save"] = _asks(mv, send, str(send.to_dev))
 	_lowers(h, send, false)
 	d["sent"] = net.send_hit(str(send.to_dev), h)
@@ -3732,6 +3734,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 			var bane := SaveEdge.less(am)
 			tot = n + int(a.hit) - bane
 			crit = n == 20
+			state["nat20"] = crit
 			miss = n == 1 or (not crit and ti.has("ac") and tot < int(ti.ac))
 			var auto: bool = not miss and not crit and am.get("crit", false)
 			crit = crit or auto
@@ -3789,6 +3792,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 			_power_put(state.send, a, rec)
 			if tot > 0:
 				state.send["roll"] = tot
+				state.send["nat20"] = state.nat20
 				state.send["miss"] = miss
 				if int(am.get("cover", 0)) > 0:
 					state.send["cover"] = int(am.cover)

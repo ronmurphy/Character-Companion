@@ -608,7 +608,7 @@ func _meet_page(col: Control, v: Control, foot: Control) -> void:
 	if s.proficiencies.tools.size():
 		row.call("TOOLS", ", ".join(s.proficiencies.tools), _tools_win if Maker.tool_asks(f).size() else (_skills_win if Maker.skilled(f) > 0 else null))
 	# (A pack by its name, not the dozen things in it: core/play.gd add_pack.)
-	row.call("CARRIES", ", ".join(hero["items"].filter(func(i): return i.get("containerId") == null).map(func(i): return str(i.get("pack", i.name)) + (" × %d" % int(i.quantity) if int(i.quantity) > 1 else ""))) + ", %d gp" % int(hero.currency.gp), null)
+	row.call("CARRIES", ", ".join(hero["items"].filter(func(i): return i.get("containerId") == null).map(func(i): return str(i.get("pack", i.name)) + (" × %d" % int(i.quantity) if int(i.quantity) > 1 else "")) + ["%d gp" % int(hero.currency.gp)]), _kit_win if f.year == "2024" else null)
 	var body := K.VB(3)
 	for i in rows.size():
 		if i > 0:
@@ -743,17 +743,29 @@ func _option(name_: String, text: String, on: bool, fn: Callable) -> Control:
 	x.set_meta("say", name_)
 	return K.on_tap(x, fn)
 
+# 2024: the class's gear or coins, and the background's or coins (core/maker.gd COINS).
 func _kit_win() -> void:
 	var f: Dictionary = hero.made
 	var kits: Array = Maker.classes(f.year)[f["class"]].kits
+	var y24: bool = f.year == "2024"
+	var coins := U.ag(f, "coins")
+	var things := func(k: Dictionary) -> String:
+		return ", ".join(k.get("items", []).map(func(x): return "%s × %d" % x if x is Array else str(x)) + (["%d gp" % int(k.gold)] if y24 else []))
 	var rows := []
 	for i in kits.size():
-		var its: Array = kits[i]["items"].map(func(x): return "%s × %d" % x if x is Array else str(x))
-		var set_ := {"kit": i}
+		var set_ := {"kit": i, "coins": coins.filter(func(k): return k != "class")}
 		if kits[i].has("style"):
 			set_["style"] = kits[i].style
-		rows.append(_option(kits[i].name, ", ".join(its), int(f.kit) == i, _changed.bind(set_)))
-	_window("What do you fight with?", rows)
+		rows.append(_option(kits[i].name, things.call(kits[i]), int(f.kit) == i and not "class" in coins, _changed.bind(set_)))
+	if y24:
+		var buy := func(k: String, n: int) -> Control:
+			return _option("%d gp instead" % n, "Buy your own: add it on the sheet's Gear tab.", k in coins, _changed.bind({"coins": coins.filter(func(x): return x != k) + [k]}))
+		var bg := Maker.background_of(f)
+		rows.push_front(_cap("YOUR CLASS: %s" % str(f["class"]).to_upper()))
+		rows.append_array([buy.call("class", int(Maker.COINS[f["class"]])), _cap("YOUR BACKGROUND: %s" % str(f.background).to_upper()),
+			_option("Its gear", things.call(bg), not "background" in coins, _changed.bind({"coins": coins.filter(func(k): return k != "background")})),
+			buy.call("background", int(Maker.COINS.background))])
+	_window("What do you start with?" if y24 else "What do you fight with?", rows)
 
 func _style_win() -> void:
 	var f: Dictionary = hero.made

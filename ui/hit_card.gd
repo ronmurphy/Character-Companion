@@ -216,6 +216,36 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	if reacts.size():
 		holder.add_child(_react_card(tree, ch, h, reacts, t, holder))
 
+# A creature hit another player, and this one's Cutting Words can help (core/reactions.gd cutting; asked by
+# core/table_net.gd _cut_in): what happened, and the same gold card, for as long as a reaction to a hit of your own.
+static func ally_hit(tree: SceneTree, ch: Dictionary, e: Dictionary, reacts: Array) -> void:
+	var t := _theme(ch)
+	var holder := K.VB(8)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.set_meta("kind", "ally")
+	holder.set_meta("hit", str(e.id))
+	_layer(tree).add_child(holder)
+	var sub := "%s%d vs AC %d · %d %s" % [str(e.attack) + " · " if str(e.get("attack", "")) != "" else "", int(e.roll), int(e.get("ac", 0)), int(e.get("taken", 0)), str(e.get("type", ""))]
+	var v := K.VB(6, [K.HB(12, [_face(e, t, 40), K.expand(K.center_v(K.VB(0, [K.L("%s hits %s" % [str(e.get("from", "Something")), str(e.get("to", "?"))], t.fh, 18, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
+		K.L(sub.strip_edges(), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])))]), _timer(holder, t, t.accent, REACT_S)])
+	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": Color(t.accent, 0.5), "bw": 1.5, "shadow": true}, v, [14, 10, 14, 10])
+	K.on_tap(card, holder.queue_free)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	holder.add_child(card)
+	holder.add_child(_react_card(tree, ch, e, reacts, t, holder))
+
+# Those cards go: that hit was undone (id), or the reaction is spent (core/table_net.gd use_reaction: all of them, and
+# what a hit of your own offers, but not the card it was spent on: "used").
+static func ally_off(tree: SceneTree, id := "") -> void:
+	var box := tree.root.get_node_or_null("HitCards/Box")
+	for c in box.get_children() if box != null else []:
+		if c.get_meta("used", false):
+			continue
+		if str(c.get_meta("kind", "")) == "ally" and (id == "" or str(c.get_meta("hit", "")) == id):
+			c.queue_free()
+		elif id == "" and c.has_node("ReactCard"):
+			c.get_node("ReactCard").queue_free()
+
 # A save the DM called for with nothing to take (a trap that knocks you prone, a spell's effect):
 # what it was, the roll, and Made it or Failed (core/table_net.gd take_hit, save_only).
 static func save_card(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
@@ -268,10 +298,14 @@ static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: 
 	v.add_child(row)
 	var gold := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": t.accent, "bw": 2.0, "shadow": true}, v, [14, 10, 14, 12])
 	for r in reacts:
-		var b := _button(t, str(r.name), str(r.cost), t.accent, func():
+		var b := _button(t, str(r.get("btn", r.name)), str(r.cost), t.accent, func():
+			var net = TableNet.running(tree)
+			if (net != null and net.reaction_spent()) or (str(r.effect) == "cut" and Reactions.Again._counter(ch, "Bardic Inspiration").is_empty()):
+				holder.queue_free()  # spent meanwhile, on something else
+				return
+			holder.set_meta("used", true)
 			Play.take_dice()
 			var cast: Dictionary = load("res://core/fight.gd").spell_info(ch.spells[int(r.i)]) if str(r.kind) == "spell" else {}  # before it spends its use
-			var net = TableNet.running(tree)
 			var msg := Reactions.use(ch, r.merged({"turn_key": net._turn_key() if net != null else ""}), h)
 			var hand = load("res://ui/dice_hand.gd").new()  # its dice (Hellish Rebuke's, Deflect Missiles')
 			hand.add_all(Play.take_dice())
@@ -306,6 +340,7 @@ static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: 
 		b.custom_minimum_size.x = 150 * K.S
 		row.add_child(b)
 	gold.mouse_filter = Control.MOUSE_FILTER_STOP
+	gold.name = "ReactCard"
 	return gold
 
 # A short note on this device ("The DM gave back 5 HP (Shield)").
@@ -428,6 +463,14 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 		if net != null:
 			net.log_put({"id": str(r.get("id", "")), "k": "react", "result": result})
 		holder.queue_free()
+	# 2014's Cutting Words: "The creature is immune if it can't hear you or if it's immune to being charmed" (SRD 5.1
+	# p. 13; 5.2 hasn't the words). Only the DM's device knows, so the bard's die is spent.
+	if str(r.get("name", "")) == "Cutting Words" and str(r.get("rules", "")) == "2014" and net != null:
+		var deaf := _conds_of(net, str(r.get("from_id", ""))).any(func(c): return str(c.get("n", "")) == "Deafened")
+		if deaf or "Charmed" in _immune_to(Monsters.now(net, net.table_token(str(r.get("from_id", ""))))):
+			v.add_child(K.L("It can't hear it: no effect." if deaf else "It can't be charmed: no effect.", t.fb, 14, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+			v.move_child(row, -1)
+			row.add_child(_button(t, "No effect", "", t.accent, func(): done.call("No effect on it"), true))
 	match str(r.get("effect", "")):
 		"rebuke":
 			# The app rolls the monster's save from its stat block (d20 + its bonus against the
@@ -502,10 +545,20 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 			row.add_child(_button(t, "It still hits" if r.get("misses", false) else "OK", "", t.text2, func(): done.call("It still hits")))
 		"halve":
 			var back := int(r.get("back", 0))
-			row.add_child(_button(t, "Give back %d" % back, "half the damage", t.accent, func():
+			var how: Dictionary = r.how if r.get("how") is Dictionary else {}
+			# [the button, the line under it, what History says]. Another reaction took some of the same hit already:
+			# half is of what's left, which their own device works out (core/table_net.gd _fix_part).
+			var w := ["Give back %d" % back, "half the damage", "Half the damage: %d back" % back]
+			if how.has("cut"):
+				w = ["Take %d off" % int(how.cut), "its damage roll", "%d off its damage roll" % int(how.cut)]
+			elif how.has("off"):
+				w = ["Take %d off" % int(how.off), "the damage", "%d off the damage" % int(how.off)]
+			elif net != null and int(net.log_entry(str(r.get("hit", ""))).get("back", 0)) > 0:
+				w = ["Halve it", "what's left of it", "Half the damage"]
+			row.add_child(_button(t, w[0], w[1], t.accent, func():
 				if net != null:
-					net.fix_hit(str(r.get("hit", "")), back, str(r.name))
-				done.call("Half the damage: %d back" % back)))
+					net.fix_hit(str(r.get("hit", "")), back, str(r.name), how)
+				done.call(w[2])))
 			row.add_child(_button(t, "Not this time", "", t.text2, func(): done.call("Not allowed this time")))
 		_:
 			row.add_child(_button(t, "Got it", "", t.accent, func(): done.call("Seen by the DM")))

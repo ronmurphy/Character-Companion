@@ -150,6 +150,8 @@ static func sheet_of(c: Dictionary) -> Dictionary:
 	for k in c:
 		if not (k in SHEET_SKIP):
 			out[k] = c[k]
+	# Which year's rules it plays by (core/edition.gd own): without it every phone's sheet read as 2014 at the DM's.
+	out["meta"] = {"rules": Edition.own(c)}
 	return out
 
 # The sheet behind a token (its owner's device), or {}: for the DM's card.
@@ -270,6 +272,10 @@ func send_hit(device: String, h: Dictionary) -> String:
 	h["to_dev"] = device
 	var e := {"id": h.id, "k": "hit", "from": str(h.get("from", "")), "from_id": str(h.get("from_id", "")), "art": str(h.get("art", "")), "to": str(h.get("to", "")), "to_dev": device,
 		"attack": str(h.get("attack", "")), "dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "roll": int(h.get("roll", 0)), "ac": int(h.get("ac", 0)), "at": Time.get_unix_time_from_system()}
+	if h.get("crit", false) == true:
+		e["crit"] = true  # (a Lore bard's phone asks: _cut_in)
+	if h.has("nat20"):
+		e["nat20"] = h.nat20 == true
 	if int(h.get("cover", 0)) > 0:
 		e["cover"] = int(h.cover)  # core/cover.gd: in the AC, or on a DEX save
 	if given != "" and h.id == given:
@@ -358,6 +364,10 @@ func _check_in(q: Dictionary) -> void:
 		r = CC.app_roll(ch, w)  # a test player's: the app rolls it
 	else:
 		_buzz("save")
+		if str(q.get("skill", "")) == "perception":  # in the dark or dim light, by sight is another roll
+			w["gloom"] = load("res://core/hide.gd").gloom(get_tree(), ch)
+			if w.gloom == "dim":
+				w["by_sight"] = str(CC.rolls_with(ch, q, str(help.get("name", "")), "dim light").mode)
 		var p = load("res://ui/check_ask.gd").new()
 		p.setup_check(_my_theme(), ch, q, w)
 		_check_pads[id] = p
@@ -488,11 +498,13 @@ func _fx_wait(x: Dictionary) -> void:
 		await get_tree().create_timer(secs).timeout
 
 # The DM: give back some of a hit's damage (back < 0: all of it, an Undo). why: "Shield", "Undo"…
-func fix_hit(id: String, back: int, why := "") -> void:
+# how: what gave some of it back (core/reactions.gd use: {cut: n}, {half: true}…), for their device to work the hit out
+# again; back alone for an older app.
+func fix_hit(id: String, back: int, why := "", how := {}) -> void:
 	var e := log_entry(id)
 	if not is_dm() or e.is_empty():
 		return
-	_route(str(e.get("to_dev", "")), {"t": "hit_fix", "id": id, "back": back, "why": why})
+	_route(str(e.get("to_dev", "")), {"t": "hit_fix", "id": id, "back": back, "why": why, "how": how})
 	if back < 0:
 		_hit_puts_off(id, e.get("ask", false) != true)
 
@@ -532,6 +544,37 @@ func send_heal(device: String, g: Dictionary) -> String:
 	else:
 		_route(device, {"t": "heal", "g": g})
 	return str(g.id)
+
+# This player's Inspiration for another (ui/sheet.gd _give_insp): 2014 gives up its own, 2024 passes on one more
+# than it can have. By the way of a gift, so an older app shows the words and its player switches it on.
+# False: this phone is on its way back to the table, where what waits to go out is dropped (_connect): nothing given.
+func give_inspiration(device: String, to: String, y24: bool) -> bool:
+	if role == "guest" and (_tcp == null or not status.begins_with("At ")):
+		return false
+	if not y24:
+		load("res://core/play.gd").set_inspiration(ch, false)
+	send_heal(device, {"from": char_name(ch), "to": to, "what": "Heroic Inspiration" if y24 else "Inspiration", "insp": true, "keeps": y24, "text": "it's on your Status"})
+	return true
+
+# It came, or (back) the other has theirs already and the giver has it again.
+func _insp_in(g: Dictionary) -> void:
+	var Play = load("res://core/play.gd")
+	var card = load("res://ui/hit_card.gd")
+	var what := str(g.get("what", "Inspiration")).left(40)
+	var who := str(g.get("from", "Someone")).left(40)
+	if g.get("back", false) == true:
+		if g.get("keeps", false) != true:
+			Play.set_inspiration(ch, true)
+		card.note(get_tree(), ch, "%s has %s already: %s" % [str(g.get("to", "They")).left(40), what, "the new one can go to somebody else." if g.get("keeps", false) == true else "yours is back."], "", true)
+	elif Play.inspiration(ch):
+		log_put({"id": str(g.get("id", "")), "k": "heal", "text": "they have it already"})
+		_route(str(g.get("from_dev", "")), {"t": "heal", "g": g.merged({"back": true, "to": char_name(ch)}, true)})
+		return
+	else:
+		Play.set_inspiration(ch, true)
+		card.note(get_tree(), ch, "%s gives you %s. It's on your Status." % [who, what])
+	_saved()
+	_tell_sheets(0)
 
 # Damage a player put on their own sheet with the HP pad (ui/hp_pad.gd: a fall, a trap, a hit the
 # DM said out loud): a line in the history as the DM's hits have, so the table sees it and the DM's
@@ -1387,6 +1430,9 @@ func _clock_told() -> void:
 func _heal_in(g: Dictionary) -> void:
 	if ch.is_empty() or is_dm_profile(ch) or not is_inside_tree():
 		return
+	if g.get("insp", false) == true:
+		_insp_in(g)
+		return
 	var Play = load("res://core/play.gd")
 	var Rules = load("res://core/engine.gd")
 	var n := maxi(0, int(g.get("n", 0)))
@@ -1487,7 +1533,7 @@ func send_react(r: Dictionary) -> void:
 	if r.get("misses", false) == true and str(r.get("hit", "")) != "":
 		_missed[str(r.hit)] = "%s: it missed" % str(r.get("name", "A reaction"))  # its save isn't asked (_with_hit)
 	use_reaction(true)
-	r["id"] = str(r.get("hit", "")) + ":r"
+	r["id"] = str(r.get("hit", "")) + (":cw" if str(r.get("name", "")) == "Cutting Words" else ":r")  # (the one hit may use a Shield too)
 	r["dev"] = my_id()
 	log_put({"id": r.id, "k": "react", "who": str(r.get("who", "")), "name": str(r.get("name", "")), "lines": r.get("lines", []), "hit": str(r.get("hit", "")), "at": Time.get_unix_time_from_system()})
 	if dm_device() == my_id():
@@ -2233,8 +2279,8 @@ func wake_me(n := 0, key := "") -> void:
 		_my_woke.hits[key] = int(_my_woke.hits.get(key, 0)) + n
 
 # The DM gave a hit back, all of it or some (_fix_hp): asleep again when none is left of any.
-func _fix(id: String, back: int, why: String) -> void:
-	_fix_hp(id, back, why)
+func _fix(id: String, back: int, why: String, how := {}) -> void:
+	_fix_hp(id, back, why, how)
 	var rec: Dictionary = _hits.get(id, {})
 	if back < 0:
 		_again_drop(id)
@@ -2431,6 +2477,7 @@ func _log_merge(e: Dictionary) -> void:
 	if as_dev == "":
 		load("res://ui/dice_moment.gd").line(self, log_entry(str(e.id)))  # this player's last blow, for the skins
 	_blessed_by(str(e.id))
+	_cut_in(str(e.id))
 	if str(e.get("k", "")) == "check" and is_inside_tree():
 		_check_line(log_entry(str(e.id)))
 	combat_changed.emit()
@@ -2443,6 +2490,35 @@ func _check_line(e: Dictionary) -> void:
 			load("res://ui/hit_card.gd").note(get_tree(), ch, "%s, together: %s" % [str(e.what), str(e.said)], "", e.get("made", false) != true)
 	elif str(e.get("group", "")) != "" and is_dm() and as_dev == "" and (e.has("total") or e.get("undone", false) == true):
 		_check_end.call_deferred(str(e.group))
+
+# A creature hit another player, and this one is a Lore bard who can still cut in (both years: "a creature that you can
+# see within 60 feet of you"): their card, once, as the hit's own device says what it took. Not for a hit with no
+# attack roll (a breath, a spell with a save): its one damage roll is a line for each it hurt.
+var _cuts := {}
+
+func _cut_in(id: String) -> void:
+	var e := log_entry(id)
+	if str(e.get("k", "")) != "hit" or as_dev != "" or not is_inside_tree():
+		return
+	if e.get("undone", false) == true:
+		load("res://ui/hit_card.gd").ally_off(get_tree(), id)
+		return
+	if not e.has("taken") or _cuts.has(id) or line_age(e) > 60.0 or str(e.get("to_dev", "")) in ["", my_id()] or ch.is_empty() or is_dm_profile(ch) \
+			or reaction_spent() or surprised() or load("res://core/play.gd").death_state(ch) != "":
+		return
+	var can: Array = load("res://core/reactions.gd").cutting(ch, e)
+	if can.is_empty():
+		return
+	var TP = load("res://ui/target_pick.gd")
+	var me: Dictionary = load("res://ui/table_map.gd").my_token(self)
+	var it := table_token(str(e.get("from_id", "")))
+	if not me.is_empty() and not it.is_empty():  # (no map, or one of them not on it: the table's eye)
+		var hid: Callable = TP.hides_of({"map": null, "net": self})
+		if not TP.reaches(me, it, 60, Walls.of(host_rec()), grid_feet()) or (hid.is_valid() and hid.call(str(it.id))) or load("res://core/fight.gd").invisible(it, self, ch):
+			return
+	_cuts[id] = true
+	_buzz("hit")
+	load("res://ui/hit_card.gd").ally_hit(get_tree(), ch, e, can)
 
 # Dark One's Blessing (core/class_play.gd blessing), when a creature falls: its "down" line comes first and the hit's
 # own, which says who did it, right after, so either may be the one that settles it. Once for each fall; one the DM
@@ -3152,7 +3228,7 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				if not _hits.has(fid) and log_entry(fid).get("ask", false) == true and not log_entry(fid).has("taken") and int(m.get("back", -1)) < 0:
 					_skip_save(fid, str(m.get("why", "")))  # not rolled yet: it won't be
 				else:
-					_fix(fid, int(m.get("back", -1)), str(m.get("why", "")))
+					_fix(fid, int(m.get("back", -1)), str(m.get("why", "")), U.dg(m, "how"))
 		"react":
 			if is_dm() and m.get("r") is Dictionary:
 				_react_ui(m.r)
@@ -3697,7 +3773,10 @@ func take_hit(h: Dictionary) -> void:
 	var shot: bool = str(h.get("kind", "")) == "ranged" and ty in ["Bludgeoning", "Piercing", "Slashing"] and not load("res://core/item_rules.gd").wearing(ch, "Shield of Missile Attraction").is_empty()
 	var lost: bool = h.get("lost", false) == true  # hit points lost, not damage (core/turn_harm.gd): nothing resists it
 	var less: int = Play.resisted(ch, dmg, ty, self) if not only and not lost else 0
-	var ad: Array = Play.after_defenses(ch, dmg - less, ty, h.get("magic", false) == true, shot) if not lost else [dmg, ""]
+	var done := {"n": dmg, "type": ty}  # each type's part as it came, and what became of it (_fix_part)
+	var raw := [done]
+	var ad: Array = Play.after_defenses(ch, dmg - less, ty, h.get("magic", false) == true, shot, done) if not lost else [dmg, ""]
+	done["less"] = int(done.get("less", 0)) + less
 	dmg = int(ad[0])
 	var each := {ty: dmg}  # what they take of each type (a vampire's bite: the necrotic part lowers the maximum)
 	if str(ad[1]) != "" and note == "":
@@ -3706,7 +3785,10 @@ func take_hit(h: Dictionary) -> void:
 	for pt in ([[dmg2, ty2]] if dmg2 > 0 else []) + parts.filter(func(p): return int(p.n) > 0).map(func(p): return [int(p.n), str(p.type).capitalize()]):
 		var less2: int = Play.resisted(ch, int(pt[0]), str(pt[1]), self) if not only else 0
 		less += less2
-		var ad2: Array = Play.after_defenses(ch, int(pt[0]) - less2, str(pt[1]), h.get("magic", false) == true, shot)
+		var done2 := {"n": int(pt[0]), "type": str(pt[1])}
+		raw.append(done2)
+		var ad2: Array = Play.after_defenses(ch, int(pt[0]) - less2, str(pt[1]), h.get("magic", false) == true, shot, done2)
+		done2["less"] = int(done2.get("less", 0)) + less2
 		dmg += int(ad2[0])
 		each[str(pt[1])] = int(each.get(str(pt[1]), 0)) + int(ad2[0])
 		if str(ad2[1]).contains("resistant"):
@@ -3768,12 +3850,15 @@ func take_hit(h: Dictionary) -> void:
 	var fails := int(ds1.fail) - int(ds0.fail) if hp0 <= 0 else 0
 	_hits[str(h.get("id", ""))] = {"conc": dmg if not lost else 0, "hp_lost": hp0 - hp1, "temp_lost": temp0 - temp1, "fails": maxi(0, fails), "cond": str(h.get("cond_put", "")), "cond_also": str(h.get("cond_also", "")), "tired": tired, "with": str(h.get("with", "")), "ended": h.get("ended", {}),
 		"image": image.r if image.get("gone", false) and not image.get("missed", false) else {},
+		"raw": raw, "halved": halved, "fix": {"cut": 0, "off": 0, "half": false, "guard": false}, "dmg": dmg, "taken": dmg, "hp0": hp0, "temp0": temp0, "max0": int(c.hitPoints.max), "crit": h.get("crit", false) == true,
+		"stable": int(ds0.success) >= 3, "drain": str(U.dg(h, "drain").get("type", "")) if h.has("drain") and int(cut.get("n", 0)) > 0 else null, "lost": lost,
 		"downed": hp0 > 0 and hp1 <= 0, "fired": fired}  # this hit dropped them (an Undo takes the drop's Prone back, _fix)
 	h["taken"] = dmg
 	h["each"] = each
 	h["halved"] = halved
 	h["note"] = note
 	h["hp_was"] = hp0
+	h["temp_was"] = temp0
 	h["hp"] = hp1
 	h["hp_max"] = int(c2.hitPoints.max)
 	h["death"] = dstate
@@ -3782,7 +3867,7 @@ func take_hit(h: Dictionary) -> void:
 	_saved()
 	_tell_sheets(dmg if not lost else 0)
 	turn_changed.emit()
-	var e := {"id": str(h.get("id", "")), "k": "hit", "taken": dmg, "note": "; ".join([note, lands].filter(func(x): return x != "")), "hp": hp1, "hp_max": h.hp_max, "down": hp1 <= 0, "dead": dstate == "dead", "fails": maxi(0, fails)}
+	var e := {"id": str(h.get("id", "")), "k": "hit", "taken": dmg, "note": "; ".join([note, lands].filter(func(x): return x != "")), "hp": hp1, "hp_max": h.hp_max, "hp_was": hp0, "temp_was": temp0, "down": hp1 <= 0, "dead": dstate == "dead", "fails": maxi(0, fails)}
 	if h.get("image", false) == true:
 		e["image"] = true
 	if h.has("save_made"):
@@ -3892,9 +3977,12 @@ func _cond_ended(spell: String, from: String) -> void:
 		_cond_by[n] = (_cond_by[n] as Array).filter(func(x): return not (x.spell == spell and x.from == from))
 
 # The DM gave some (or all) of a hit back: hit points first, then the temporary ones it soaked.
-func _fix_hp(id: String, back: int, why: String) -> void:
+func _fix_hp(id: String, back: int, why: String, how := {}) -> void:
 	var rec: Dictionary = _hits.get(id, {})
 	if rec.is_empty():
+		return
+	if back >= 0 and rec.has("raw"):
+		_fix_part(id, rec, back, why, how)
 		return
 	var Play = load("res://core/play.gd")
 	var Rules = load("res://core/engine.gd")
@@ -4018,6 +4106,105 @@ func _fix_hp(id: String, back: int, why: String) -> void:
 	log_put({"id": id, "k": "hit", "back": int(e.get("back", 0)) + n, "undone": int(rec.hp_lost) + int(rec.temp_lost) == 0, "why": why, "hp": hp})
 	load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM gave back %d HP%s%s%s" % [n, (" (%s)" % why) if why != "" else "", (": you're not %s any more" % cond.to_lower()) if cond_off else "",
 		(("; %s is yours again" % re_back) if re_back != "" else "") + ("; " + max_said if max_said != "" else "")], "HP %d" % hp)
+
+# Some of a hit's damage goes (Cutting Words, Uncanny Dodge, Stone's Endurance): the hit is worked out again from its
+# roll, whatever order they came in: what's cut off the roll or taken off the damage, what this character resists, then
+# the half. Their hit points are those from before the hit less what's left of it: 20 on 5 HP, 4 of it gone, is still 0
+# (4 HP came back, 2026-12-26). A cut of a hit of two types comes off its first one first.
+func _fix_part(id: String, rec: Dictionary, back: int, why: String, how: Dictionary) -> void:
+	var was := int(rec.dmg)
+	if was <= 0:
+		return
+	var Play = load("res://core/play.gd")
+	var Rules = load("res://core/engine.gd")
+	var fx: Dictionary = rec.fix
+	if how.has("cut") or how.has("off"):  # its roll, or the damage as dealt: both before a resistance, which comes last
+		fx.cut += clampi(int(how.get("cut", how.get("off", 0))), 0, 200)
+	elif how.get("half", false) == true or how.get("guard", false) == true:
+		fx["half" if how.get("half", false) == true else "guard"] = true
+	else:
+		fx.off += back  # an older DM's app: a number off what they took
+	var each := {}
+	var cut := int(fx.cut)
+	for p in rec.raw:
+		var n := 0
+		if p.get("none", false) != true:
+			var off := mini(cut, int(p.n))
+			cut -= off
+			n = maxi(0, int(p.n) - off - int(p.less)) / (2 if p.get("half", false) else 1) * (2 if p.get("twice", false) else 1)
+		each[p.type] = int(each.get(p.type, 0)) + n
+	for k in each if fx.guard else {}:  # Superior Hunter's Defense: resistance, which counts once
+		if not k in rec.halved:
+			each[k] = int(each[k]) / 2
+	var sum: int = each.values().reduce(func(a, b): return a + b, 0)
+	var left := clampi((sum / 2 if fx.half else sum) - int(fx.off), 0, was)
+	rec.dmg = left
+	var hp0 := int(rec.hp0)
+	var mx := int(rec.max0)
+	var over := left - int(rec.temp0) - hp0  # what 0 HP didn't take
+	var over_was := was - int(rec.temp0) - hp0
+	var said := []
+	# The maximum it lowered: that much less off it.
+	var low: Array = Play.hp_cuts(ch).filter(func(x): return str(x.get("id", "")) in _cut_ids(id))
+	if low.size():
+		var most: int = int(low[0].n) * left / was if rec.get("drain") == null or str(rec.drain) == "" else (0 if sum <= 0 else int(each.get(str(rec.drain).capitalize(), 0)) * left / sum)
+		if Play.hp_uncut(ch, _cut_ids(id), most) > 0:
+			said.append("your hit point maximum is %d" % int(Rules.compute(ch).hitPoints.max))
+	var lost := int(rec.hp_lost)
+	var line := {}
+	if hp0 > 0 and over < 0:  # they're up
+		lost = maxi(0, left - int(rec.temp0))
+		line = {"down": false, "dead": false}
+		if str(rec.fired) != "":  # Relentless Endurance wasn't needed
+			load("res://core/effects.gd").unfire(ch, str(rec.fired))
+			said.append("%s is yours again" % str(rec.fired))
+			rec.fired = ""
+	elif hp0 > 0 and over < mx and over_was >= mx and Play.death_state(ch) == "dead":  # not killed outright after all: down
+		line = {"dead": false}
+		Play.set_death_saves(ch, 0, 0)
+		Play.back_down(ch)
+		var z: Dictionary = Play.zero_hp(ch)
+		rec.fired = str(z.fired)
+		said.append(str(z.said) if str(z.said) != "" else "down, not dead")
+		lost = hp0 - int(Rules.compute(ch).hitPoints.current)
+		rec.hp_lost = lost
+		rec.downed = lost >= hp0
+	elif hp0 <= 0 and int(rec.fails) > 0:  # hit while down
+		var fails := 0 if left <= 0 else (int(rec.fails) if left - int(rec.temp0) >= mx else mini(int(rec.fails), 2 if rec.crit else 1))
+		if fails < int(rec.fails):
+			var ds: Dictionary = Play.death_saves(ch)
+			Play.set_death_saves(ch, 3 if left <= 0 and rec.stable else int(ds.success), int(ds.fail) - int(rec.fails) + fails)
+			said.append("its failed death save is gone" if fails == 0 else "%d failed death save%s of it" % [fails, "" if fails == 1 else "s"])
+			line = {"fails": fails, "dead": Play.death_state(ch) == "dead"}
+			rec.fails = fails
+	var hp_back := int(rec.hp_lost) - lost
+	if hp_back > 0:
+		if int(Rules.compute(ch).hitPoints.current) <= 0 or rec.get("downed", false) == true:
+			Play.undo_down(ch)
+			rec.downed = false
+		Play.heal(ch, hp_back)
+	elif hp_back < 0:  # Relentless Rage had left them with more than they had
+		var so: Dictionary = Play._state(ch)
+		so["damage"] = int(U.num(so.get("damage"))) + mini(-hp_back, int(Rules.compute(ch).hitPoints.current))
+		Play.back_down(ch)
+	rec.hp_lost = lost
+	var temp_back := maxi(0, int(rec.temp_lost) - mini(int(rec.temp0), left))
+	if temp_back > 0:
+		var st: Dictionary = Play._state(ch)
+		var from := str(st.get("tempFrom", ""))
+		Play.set_temp(ch, int(st.get("tempHp", 0) if st.get("tempHp") != null else 0) + temp_back)
+		if from != "":
+			st["tempFrom"] = from
+	rec.temp_lost = int(rec.temp_lost) - temp_back
+	if not rec.lost:
+		Play.conc_due_change(ch, int(rec.conc), left)  # its concentration save, if it isn't made yet
+		rec.conc = left
+	_saved()
+	_tell_sheets(0)
+	turn_changed.emit()
+	var hp := int(Rules.compute(ch).hitPoints.current)
+	log_put({"id": id, "k": "hit", "back": int(rec.taken) - left, "undone": left <= 0, "why": why, "hp": hp}.merged(line))
+	load("res://ui/hit_card.gd").note(get_tree(), ch, "%s: %d damage, not %d%s" % [why if why != "" else "The DM", left, was, "".join(said.map(func(x): return "; " + x))], "HP %d" % hp)
 
 # ---------- rewards (core/rewards.gd) ----------
 # When a fight ends, the DM's device makes a record of it: who fought, what was beaten, who did the
@@ -6220,7 +6407,7 @@ func _init_dex(id: String) -> int:
 
 # A player's roll, their sheet's conditions, a condition, a spell ending, the DM's Out of the fight:
 # to a waiting fight when it has them (it's swapped in while the op runs, quietly).
-const HELD_OPS := ["init", "sheet_conds", "cond", "harm", "slain", "conc", "remove", "spell_end", "spell_again", "mastery", "mastery_used"]
+const HELD_OPS := ["init", "init_swap", "sheet_conds", "cond", "harm", "slain", "conc", "remove", "spell_end", "spell_again", "mastery", "mastery_used"]
 const SPELL_OPS := ["spell_end", "spell_again"]  # every fight's
 var _held_quiet := false
 var _spell_off := {}  # what a player's spell held when it ended, for "spell_again": "device|spell|fight" → [{id, n, left, wake, by}]
@@ -6574,6 +6761,15 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					var b := int(op.get("total", 0)) - int(op.d)
 					it["rolls"] = [load("res://ui/combat_log.gd").roll("initiative", "d20 (%d) %s %d = %d" % [int(op.d), "+" if b >= 0 else "−", absi(b), int(op.get("total", 0))])]
 				log_put(it)
+		"init_swap":
+			# 2024's Alert (core/fight.gd swap_with): the ally said yes at the table.
+			var mate: Dictionary = Fight.entry(fight, str(op.get("with", "")))
+			if not (dm_ok or own) or not (mate in Fight.swap_with(fight, id)) or not load("res://core/gifts.gd").swaps_init(_rules_sheet(str(e.dev))):
+				return
+			if int(op.get("has", e.init)) != int(e.init) or int(op.get("sees", mate.init)) != int(mate.init):
+				return  # not the numbers that player saw: another swap came first
+			Fight.swap_init(fight, id, str(mate.id))
+			_fight_log("%s swaps initiative with %s (Alert): %s %d, %s %d." % [str(e.name), str(mate.name), str(e.name), int(e.init), str(mate.name), int(mate.init)])
 		"cond":
 			var n := str(op.get("n", ""))
 			var on: bool = op.get("on", false) == true
@@ -7509,6 +7705,8 @@ func free_walk_ft() -> int:
 func use_reaction(on: bool) -> void:
 	reaction_used = on
 	_react_fight = str(fight.get("id", "")) if fight is Dictionary else ""
+	if on and is_inside_tree() and as_dev == "":
+		load("res://ui/hit_card.gd").ally_off(get_tree())  # nothing left to react with
 	turn_changed.emit()
 	var e := my_entry()
 	if in_fight() and not e.is_empty():

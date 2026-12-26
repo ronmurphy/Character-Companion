@@ -826,13 +826,17 @@ static func give_temp(ch: Dictionary, amount: int, from := "") -> bool:
 # or "".
 # magic: the hit is magical (a spell, a monster's Magic Weapons); 2014's Armor of Invulnerability
 # halves only damage that isn't ("Nonmagical Damage" among the resistances).
-static func after_defenses(ch: Dictionary, n: int, type: String, magic := false, shot := false) -> Array:  # shot: resistant to this attack's damage, whatever its type
+# shot: resistant to this attack's damage, whatever its type. how: filled in with what was done to it (none, less, half,
+# twice), to do it again to another number (core/table_net.gd _fix_part).
+static func after_defenses(ch: Dictionary, n: int, type: String, magic := false, shot := false, how := {}) -> Array:
 	var ty := type.strip_edges().capitalize()
 	var all: String = "Petrified" if has_condition(ch, "Petrified") else ItemPlay.resist_all(ch)
 	if ty == "":
+		how["half"] = all != ""
 		return [n / 2, "resistant to all damage (%s)" % all] if all != "" else [n, ""]
 	var def: Dictionary = Rules.compute(ch).get("defenses", {})
 	if ty in def.get("immunities", []) or (ty == "Poison" and _rules(ch) != "2024" and has_condition(ch, "Petrified")):  # 2014's stone: "immune to poison"
+		how["none"] = true
 		return [0, "immune to " + ty.to_lower()]
 	# Damage cut by a roll first (2024's Ring of Warmth: cold 2d8 less), then resistance (the rules' order).
 	var cut := ""
@@ -840,6 +844,7 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false,
 		if str(r.get("type", "")) == ty and str(r.get("dice", "")) != "":
 			var rr := roll(str(r.dice))
 			n = maxi(0, n - int(rr.total))
+			how["less"] = int(how.get("less", 0)) + int(rr.total)
 			cut = "%s: %s less" % [str(r.get("from", "")), rr.text]
 	# Resistance, then vulnerability: both count when both are there (SRD 5.1 and 5.2: "Resistance and
 	# then vulnerability are applied after all other modifiers"; Codex's SRD check, 2026-12-17: a
@@ -854,8 +859,10 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false,
 	elif not magic and ("Nonmagical " + ty) in def.get("resistances", []):  # 2014's Stoneskin: nonmagical bludgeoning…
 		n = n / 2
 		said.append("resistant to nonmagical " + ty.to_lower())
+	how["half"] = said.any(func(x): return str(x).begins_with("resistant"))
 	if ty in def.get("vulnerabilities", []):
 		n = n * 2
+		how["twice"] = true
 		said.append("vulnerable to " + ty.to_lower())
 	return [n, "; ".join(said)]
 

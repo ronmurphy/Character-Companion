@@ -10,6 +10,7 @@ const PlayRules := preload("res://core/play.gd")
 
 var _q := {}
 var _w := {}  # what they roll it with (core/check_call.gd rolls_with)
+var _sight: HBoxContainer  # "By sight" and "Not by sight", in dim light
 
 func setup_check(theme: Dictionary, ch: Dictionary, q: Dictionary, w: Dictionary) -> Control:
 	t = theme if not theme.is_empty() else Themes.get_theme("obsidian")
@@ -35,8 +36,32 @@ func setup_check(theme: Dictionary, ch: Dictionary, q: Dictionary, w: Dictionary
 		_line(v, str(w.why) if _mode == 0 else "%s: %s" % [str(w.why), MODES[_mode].to_lower()], t.accent, "SaveWhy")
 	if q.get("together", false) == true:
 		_line(v, "Together: at least half of you have to make it.", t.accent, "CheckTogether")
+	if str(w.get("gloom", "")) == "dark":
+		_line(v, "It's dark where you stand: by sight it fails. Roll for what you hear or smell.", t.danger, "CheckDark")
+	elif str(w.get("gloom", "")) == "dim":
+		_line(v, "It's dim where you stand: disadvantage by sight.", t.accent, "CheckDim")
+		_sight = K.HB(6)
+		_sight.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_child(_sight)
+		_fill_sight(-1)
 	_buttons(v)
 	return _end(v)
+
+# By sight or not: a tap picks the way it's rolled below. Neither is picked to start (on): the app doesn't know.
+func _fill_sight(on: int) -> void:
+	for c in _sight.get_children():
+		c.name = "Gone%d" % c.get_instance_id()  # the new ones take the names
+		c.queue_free()
+	for i in 2:
+		var p := K.P({"fill": Color(t.accent, 0.85) if i == on else Color(t.text, 0.05), "radius": 12, "border": Color(t.accent, 0.5), "bw": 1.0},
+			K.L(["By sight", "Not by sight"][i], t.fb, 14, t.bg.fill2 if i == on else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [12, 6, 12, 6])
+		p.name = ["BySight", "NotBySight"][i]
+		K.on_tap(p, func():
+			_mode = maxi(0, ["", "adv", "dis"].find(str(_w.by_sight if i == 0 else _w.mode)))
+			_fill_sight(i)
+			_fill_modes())
+		p.mouse_filter = Control.MOUSE_FILTER_STOP
+		_sight.add_child(p)
 
 func _line(v: VBoxContainer, text: String, col: Color, nm: String) -> void:
 	var l := K.L(text, t.fb, 14, col, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})

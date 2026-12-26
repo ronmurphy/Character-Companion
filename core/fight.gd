@@ -426,8 +426,36 @@ static func set_init(f: Dictionary, id: String, total: int, d := 0, dex := 0) ->
 	if dex > 0:
 		e.tie = clampi(dex, 1, 30)
 	e.erase("ord")  # rolled after all: its number, not its place in the party
+	e.erase("swapped")  # a new roll, a new swap
 	_insert(f, e)
 	return true
+
+# 2024's Alert, Initiative Swap (SRD 5.2 p. 87): "Immediately after you roll Initiative, you can swap your
+# Initiative with the Initiative of one willing ally in the same combat", neither of the two Incapacitated.
+# Whom id can swap with now: the other players who have rolled. Allies roll on phones of their own, some
+# later, so it's open until the first turn is taken. A friendly NPC isn't listed: the phones don't know its mood.
+static func swap_with(f: Dictionary, id: String) -> Array:
+	var me := entry(f, id)
+	if int(f.get("round", 0)) > 0 or me.get("swapped", false) or not _can_swap(me):
+		return []
+	return f.get("list", []).filter(func(e): return str(e.id) != id and _can_swap(e))
+
+static func _can_swap(e: Dictionary) -> bool:
+	return str(e.get("dev", "")) != "" and e.get("init") != null and not e.has("ord") \
+		and not (e.get("conds", []) as Array).any(func(c): return str(c.get("n", "")) in load("res://core/play.gd").INCAPACITATING)
+
+# The two change places, each with the other's number and d20.
+static func swap_init(f: Dictionary, id: String, with: String) -> void:
+	var a := entry(f, id)
+	var b := entry(f, with)
+	var i := index_of(f, id)
+	f.list[index_of(f, with)] = a
+	f.list[i] = b
+	for k in ["init", "d"]:
+		var was = a.get(k)
+		a[k] = b.get(k)
+		b[k] = was
+	a["swapped"] = true
 
 static func waiting(f: Dictionary) -> Array:
 	return f.get("list", []).filter(func(e): return e.init == null)

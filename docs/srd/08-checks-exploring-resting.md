@@ -81,7 +81,7 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 | Darkness and walls stop sight | p. 86 | p. 11 | `ui/fx/map_shade.gd hides` | walls, explore | right |
 | Darkvision, to its range | p. 86 | p. 11 | `core/walls.gd sight_image`; how it fades is the owner's pick | walls | right |
 | Blindsight, truesight on the map | p. 86 | p. 11 | `ui/fx/map_shade.gd dark_sight`: the one that reaches farthest | checks_combat | **fixed** |
-| Dim light: disadvantage on Perception by sight | p. 86 | p. 11 | Nothing says it | | **missing** |
+| Dim light: disadvantage on Perception by sight; the dark: it fails | p. 86 | p. 11 | Asked by the light where your token stands (`core/hide.gd gloom`), with your darkvision: a question on the sheet (`ui/sheet.gd _by_sight`), a line and By sight on the DM's check (`ui/check_ask.gd`). Not on passive Perception | table_rules | **fixed** |
 | An object: one free a turn, a second takes the action | | p. 12 | Gear's, yes (`ui/turn_ui.gd _gear_used`); a door's Open and Shut are always free and not counted | bonus_ui | **partly** |
 | Forcing, picking a door | p. 79–80, 87 | p. 6, 12 | `core/checks.gd`, `ui/door_card.gd` | move, door_turn | right |
 | Breaking and hurting objects | p. 87 | p. 12 | | | at the table |
@@ -112,5 +112,5 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 1. Climbing and swimming at half speed (rough ground can stand in for shallow water).
 2. What an NPC's mood does to 2024's Influence.
 3. A skill with another ability; tools to tap.
-4. Dim light and Perception; travel pace.
+4. Travel pace; dim light on passive Perception. (Done 2026-12-26: dim light on a Perception roll.)
 5. Suffocating, going without food or water: the DM's, with the level of Exhaustion by hand. (Done 2026-12-26: jumps and falling.)

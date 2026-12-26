@@ -876,13 +876,40 @@ func _next_info() -> void:
 
 func _insp_info() -> void:
 	if _rules() == "2024":
-		_info_sheet("Heroic Inspiration", t.accent, "Spend it to reroll any one die right after rolling it; you must use the new roll.",
-			[["Reroll my last d20", t.accent, _heroic_reroll], ["Remove", t.text, _status_set.bind("insp", false)]])
+		var pass_on := [["Got another? Give it…", t.text, _give_insp]] if _insp_to().size() else []
+		_info_sheet("Heroic Inspiration", t.accent, "Spend it to reroll any one die right after rolling it; you must use the new roll." + (" You can only have one: if you're given another, it can go to a player who has none." if pass_on.size() else ""),
+			[["Reroll my last d20", t.accent, _heroic_reroll]] + pass_on + [["Remove", t.text, _status_set.bind("insp", false)]])
 	else:
-		_info_sheet("Inspiration", t.accent, "Spend it for advantage on one attack roll, saving throw or ability check.",
+		var give := [["Give it to…", t.text, _give_insp]] if _insp_to().size() else []
+		_info_sheet("Inspiration", t.accent, "Spend it for advantage on one attack roll, saving throw or ability check." + (" Or give it to another player who did something great." if give.size() else ""),
 			[["Use it", t.accent, func():
 				Play.set_inspiration(ch, false)
-				_status_set("next", "adv")], ["Remove", t.text, _status_set.bind("insp", false)]])
+				_status_set("next", "adv")]] + give + [["Remove", t.text, _status_set.bind("insp", false)]])
+
+# Inspiration for another player. 2014 (SRD 5.1 p. 60): "you can give up your inspiration to give that character
+# inspiration". 2024 (SRD 5.2 p. 8) only one gained while you have one already: yours stays. Nobody has two: their
+# phone sends it back when they have it (core/table_net.gd _insp_in).
+func _insp_to() -> Array:
+	var net = _table()
+	return net.players().filter(func(pl): return not str(pl.get("id", "")) in ["", net.my_id()] and pl.get("dm", false) != true) if net != null and net.role != "" else []
+
+func _give_insp() -> void:
+	var y24 := _rules() == "2024"
+	var box := {}
+	var kids := _insp_to().map(func(pl):
+		var nm := str(pl.get("name", "?"))
+		var b := _toggle(nm + (" · away" if pl.get("away", false) else ""), false, t.accent, func():
+			box.dim.queue_free()
+			if y24 or Play.inspiration(ch):
+				if _table().give_inspiration(str(pl.id), nm, y24):
+					_status_saved()
+				else:
+					_toast("Not given", "This phone is on its way back to the table. %s, then try again." % ("Wait till it's there" if y24 else "Yours stays with you: wait till it's there"), ""))
+		b.name = "Insp_" + str(pl.id)
+		return b)
+	box["dim"] = _sheet(K.VB(10, [K.L("Who gets it?", t.fh, 20, t.accent),
+		K.L("The new one. Yours stays with you." if y24 else "You give yours up.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), _chip_flow(kids)]))
+	box.dim.name = "GiveInsp"
 
 # A bard's die held here (core/play.gd inspired): "Inspired: d8 from Lyra".
 static func inspired_name(bi: Dictionary) -> String:
@@ -3266,8 +3293,13 @@ func _half_on_miss(a: Dictionary) -> bool:
 # A d20 check, save or attack (a skill, an ability, initiative, the spell attack): d20 + bonus,
 # with advantage or disadvantage when something gives it.
 # more.hide: it's a Hide (core/hide.gd): [what it takes, by what] (hide_cost), or "skill", the Skills tab's Stealth.
+# more.sight: it may be by sight (Perception): asked first where it's dim or dark on the map (_by_sight).
 # False: the dice pad was closed, nothing rolled.
 func _roll_check(title: String, bonus: int, kind := "check", ab := "", more := {}) -> bool:
+	if more.has("sight"):
+		more = await _by_sight(title, more)
+		if more.is_empty():
+			return false
 	# During the intro tour (ui/tour.gd: "Tap any number to roll it") a roll is practice: shown, but
 	# not in the table's History.
 	var practice: bool = is_inside_tree() and load("res://ui/tour.gd").running(get_tree()) != null
@@ -3291,6 +3323,20 @@ func _roll_check(title: String, bonus: int, kind := "check", ab := "", more := {
 	return true
 
 # ---------- hiding (core/hide.gd; the user's pick D, 2026-12-10: mockups/shots/app/stealth-options.jpg) ----------
+
+# A Perception check in dim light or the dark (core/hide.gd gloom): by sight, or by ear and nose? {}: not rolled.
+func _by_sight(title: String, more: Dictionary) -> Dictionary:
+	var g: String = load("res://core/hide.gd").gloom(get_tree(), ch) if is_inside_tree() else ""
+	if g == "":
+		return more
+	var dim := g == "dim"
+	var got := await _ask_type(title, ["sight", "not"], "", {"sight": "By sight: disadvantage" if dim else "By sight: it fails", "not": "Not by sight"},
+		"by sight?", "It's %s where your token stands. If what you look at is lit, pick Not by sight." % g)
+	if got == "sight" and not dim:
+		_toast(title, "By sight it fails: it's too dark to see.", "")
+	if got == "" or (got == "sight" and not dim):
+		return {}
+	return more.merged({"dis": (more.get("dis", []) as Array) + ["dim light"]}, true) if got == "sight" else more
 
 # What hiding takes now: ["", ""] with no fight, ["bonus", "Cunning Action"] (Vanish too) while the bonus action is
 # there, else ["action", ""].
@@ -3404,7 +3450,7 @@ func _skill_btn(sk: Dictionary, size := 15.0) -> Control:
 	var b := K.P(t.roll_btn, K.HB(4, [K.center_v(K.icon("d20", t.accent, 13)), K.L(U.signed(sk.total), t.fn, size, t.accent if pr else t.text)]), [8, 4, 8, 4])
 	b.custom_minimum_size.x = 64 * K.S
 	# Rolled with what the sheet says gives it advantage or disadvantage (an item, loud armour).
-	K.on_tap(b, _roll_check.bind(sk.name + " check", int(sk.total), "check", str(sk.get("ability", "")), {"adv": sk.get("advFrom", []), "dis": sk.get("disFrom", []), "prof": pr}.merged({"hide": "skill"} if str(sk.get("id", "")) == "stealth" else {})))
+	K.on_tap(b, _roll_check.bind(sk.name + " check", int(sk.total), "check", str(sk.get("ability", "")), {"adv": sk.get("advFrom", []), "dis": sk.get("disFrom", []), "prof": pr}.merged({"hide": "skill"} if str(sk.get("id", "")) == "stealth" else ({"sight": true} if str(sk.get("id", "")) == "perception" else {}))))
 	K.on_hold(b, _breakdown.bind(sk.name, U.signed(sk.total), sk.parts))
 	return K.center_v(b)
 
@@ -6615,10 +6661,13 @@ func _do_rest(long: bool, holder: Control, anyway := false) -> void:
 	if long and not anyway and _rest_soon() >= 0:
 		_rest_menu()  # it says why, with "Rest anyway"
 		return
+	var twice := long and Effects.has_feature(ch, "Resourceful") and Play.inspiration(ch)
 	var regained: Array = Play.long_rest(ch) if long else Play.short_rest(ch)
 	_rest_done(long)
 	_changed()
 	var own := regained.filter(_class_got)
+	if twice:
+		own.append("Heroic Inspiration: you have it already, so a player with none can have the new one. Tap yours on Status.")
 	regained = regained.filter(func(x): return not _class_got(x))
 	if regained.size() or own.size():
 		_toast("Long rest" if long else "Short rest", "\n".join(own + (["Items regained charges:"] + regained if regained.size() else [])), "")

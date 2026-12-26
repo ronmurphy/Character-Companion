@@ -12,6 +12,7 @@ const Effects := preload("res://core/effects.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const ItemRules := preload("res://core/item_rules.gd")
 const Gifts := preload("res://core/gifts.gd")
+const Again := preload("res://core/again.gd")
 
 # What each known reaction does. effect:
 #   rebuke: damage back at the attacker, a save for half (dice: at the lowest level; up: per level above)
@@ -42,7 +43,7 @@ const KNOWN := {
 	"Storm's Thunder": {"effect": "rebuke", "dice": "1d8", "type": "thunder", "save": ""},
 }
 # Reactions that aren't about being hit: never on the hit card (the DM's call for a roll and
-# Reactions button cover them, the user, 2026-12-07).
+# Reactions button cover them, the user, 2026-12-07). Cutting Words has its own rows there (cutting).
 const NOT_HIT := ["Counterspell", "Feather Fall", "Silvery Barbs", "Opportunity Attack", "Protection", "Sentinel",
 	"Interception", "Cutting Words", "Soul of Vengeance", "Slow Fall", "Gift of Alacrity", "Zephyr Strike"]
 
@@ -162,7 +163,50 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 	# Gloves of Missile Snaring (both years): "a ranged weapon attack hits you", 1d10 + your Dexterity modifier less. Unknown kind: offered.
 	if not save and str(h.get("kind", "")) != "melee" and _type_ok(KNOWN["Deflect Attacks"], dmg_type) and not ItemRules.wearing(ch, "Gloves of Missile Snaring").is_empty():
 		out.append({"name": "Gloves of Missile Snaring", "kind": "feature", "effect": "reduce", "roll": "1d10", "plus": "dex", "cost": "your reaction"})
+	out.append_array(cutting(ch, h, true))
 	return out
+
+# A Lore bard's Cutting Words on a creature's attack that hit (SRD 5.1 p. 13, 5.2 p. 36): the bard's own die off
+# its attack roll, or off its damage roll. h: a hit as sent, or its line in the history (another player's: ui/hit_card.gd
+# ally_hit). The attack only while the die can still make it miss: 2014's bard doesn't know yet whether it hits, but
+# one that can't change is no use to anyone. A natural 20 hits whatever is taken off; a hit that's critical because
+# its target is Paralyzed or Unconscious doesn't (nat20: said by the DM's device; an older one's isn't known: no).
+# Only a creature's: a trap has no from_id (ui/hurt_heal.gd). own: the hit is on the bard (for_hit has seen to whether
+# they can still act: this very hit may have dropped them).
+static func cutting(ch: Dictionary, h: Dictionary, own := false) -> Array:
+	var roll := int(h.get("roll", 0))
+	if roll <= 0 or str(h.get("from_id", "")) == "" or not Gifts.has_feat(ch, "Cutting Words") or Play.has_condition(ch, "Blinded") or (not own and Play.cant_act(ch) != ""):
+		return []
+	var tr := Again._counter(ch, "Bardic Inspiration")
+	if tr.is_empty():
+		return []
+	var die := Again.bard_die(ch)
+	var ac := int(h.get("ac", 0))
+	var one := {"name": "Cutting Words", "kind": "feature", "effect": "cut", "die": die, "key": str(tr.key)}
+	var out := []
+	if ac > 0 and roll >= ac and roll - die < ac and h.get("nat20", h.get("crit", false)) != true:
+		out.append(one.merged({"off": "attack", "btn": "Cutting Words: the attack", "cost": "−1d%d of its %d vs AC %d" % [die, roll, ac]}))
+	if int(h.get("taken", 0)) > 0 and _comes_to(h, int(h.taken)) != _comes_to(h, _taken_less(h, die)):
+		out.append(one.merged({"off": "damage", "btn": "Cutting Words: the damage", "cost": "−1d%d · %d Inspiration left" % [die, Again._left(tr)]}))
+	return out
+
+# What they'd have taken with n off its damage roll: as resisted as it was. Their own device works it out again from
+# all it knows (core/table_net.gd _fix_part).
+static func _taken_less(h: Dictionary, n: int) -> int:
+	var dealt := int(h.get("taken", 0))
+	var full := maxi(1, int(h.get("dmg", dealt)))
+	var now := maxi(0, full - n)
+	return mini(dealt, now if dealt == full else (now / 2 if dealt == full / 2 else dealt * now / full))
+
+# Where that much damage leaves them: [hit points, temporary ones, a failed death save, killed outright]. The same for
+# two numbers: less damage changes nothing (they're at 0 either way). An older app's line hasn't got their hit points.
+static func _comes_to(h: Dictionary, d: int) -> Array:
+	if not h.has("hp_was"):
+		return [] if int(h.get("fails", 0)) > 0 else [d]
+	var hp := int(h.hp_was)
+	var temp := int(h.get("temp_was", 0))
+	var over := maxi(0, d - temp) - hp
+	return [maxi(0, -over), maxi(0, temp - d), hp <= 0 and d > 0, over >= maxi(1, int(h.get("hp_max", 1)))]
 
 static func _type_ok(k: Dictionary, dmg_type: String) -> bool:
 	if not k.has("types") or dmg_type == "":
@@ -262,9 +306,27 @@ static func use(ch: Dictionary, r: Dictionary, hit: Dictionary) -> Dictionary:
 			if str(r.name) == "Shield":
 				ItemPlay.add_spell(ch, {"name": "Shield", "level": int(r.get("level", 1)), "from": "", "by": "", "conc": "",
 					"at": int(Time.get_unix_time_from_system()), "fight": "", "round": 0, "rounds": 1, "hours": 0.0})
+		"cut":
+			# To the DM as a Shield that makes it miss, or as damage given back: an older app's card knows both.
+			Again.spend(ch, {"key": r.key})
+			var roll := Play.roll("1d%d" % int(r.die))
+			out.merge({"roll": int(roll.total), "from_id": str(hit.get("from_id", "")), "rules": Play._rules(ch)})
+			if str(r.off) == "attack":
+				var now := int(hit.roll) - int(roll.total)
+				out["effect"] = "shield"
+				out["misses"] = now < int(hit.ac)
+				out.lines = ["%s: %d − %d = %d vs AC %d, %s" % [str(hit.get("from", "it")), int(hit.roll), int(roll.total), now, int(hit.ac), "it misses" if out.misses else "it still hits"]]
+			else:
+				# Off the roll, so before a resistance: 14 fire taken as 7, less 4, is 5.
+				var full := int(hit.get("dmg", hit.taken))
+				out["effect"] = "halve"
+				out["back"] = int(hit.taken) - _taken_less(hit, int(roll.total))
+				out["how"] = {"cut": int(roll.total)}
+				out.lines = ["%s's damage roll: %d − %d = %d" % [str(hit.get("from", "it")), full, int(roll.total), maxi(0, full - int(roll.total))]]
 		"halve":
 			var taken := int(hit.get("taken", hit.get("dmg", 0)))
 			out["back"] = _half_back(hit, r.get("guard", false) == true)
+			out["how"] = {"guard" if r.get("guard", false) == true else "half": true}
 			out.lines = ["Half the damage: %d back of %d" % [out.back, taken]]
 			if r.get("guard", false) and str(r.get("turn_key", "")) != "":  # core/effects.gd resists; ended by core/table_net.gd _buzz_turn (turn: the hit's)
 				var st := Play._state(ch)
@@ -279,9 +341,11 @@ static func use(ch: Dictionary, r: Dictionary, hit: Dictionary) -> Dictionary:
 			var plus := int(U.dg(U.dg(c, "abilities"), str(r.get("plus", ""))).get("mod", 0)) if r.has("plus") else 0
 			if r.get("monk", false):
 				plus += Effects.class_level(ch, "Monk")  # Deflect Missiles / Attacks: + monk level
-			out["back"] = mini(taken, int(roll.total) + plus)
+			var less := maxi(0, int(roll.total) + plus)
+			out["back"] = taken - _taken_less(hit, less)  # off the damage as dealt, so before a resistance
+			out["how"] = {"off": less}
 			out["effect"] = "halve"  # the DM's card: Give back N
-			out.lines = ["%s %s %d = %d off (of %d)" % [roll.text, "+" if plus >= 0 else "−", absi(plus), int(roll.total) + plus, taken]]
+			out.lines = ["%s %s %d = %d off (of %d)" % [roll.text, "+" if plus >= 0 else "−", absi(plus), less, int(hit.get("dmg", taken))]]
 		_:
 			if r.has("roll"):
 				var roll := Play.roll(str(r.roll))

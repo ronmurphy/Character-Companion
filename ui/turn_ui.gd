@@ -55,6 +55,7 @@ const TurnDueUi := preload("res://ui/turn_due.gd")
 const HitBackUi := preload("res://ui/hit_back.gd")
 const Don := preload("res://core/don.gd")
 const Moments := preload("res://ui/moments.gd")
+const Gifts := preload("res://core/gifts.gd")
 
 var t: Dictionary = {}
 var ch: Dictionary = {}  # the open character ({} for the DM's screen)
@@ -74,6 +75,7 @@ var _pdeath := {}  # this build: a player entry's {state, success, fail} (see _p
 var _ask: Control
 var _pop: Control
 var _later := ""  # the fight whose initiative call the player put off ("Later")
+var _no_swap := ""  # the fight whose Alert swap the player answered (_swap_card)
 var _rounds := -1  # the DM's rounds for the next condition put on (-1: until removed)
 var _kit := {}
 var _scroll: ScrollContainer  # the bar's faces, or the list's rows: sized once they're measured
@@ -356,6 +358,8 @@ func _build() -> void:
 	var bottom: Control = null
 	if not me.is_empty() and me.get("init") == null and _later != str(f.get("id", "")):
 		bottom = _ask_card(me)
+	elif not me.is_empty() and not Fight.swap_with(f, str(me.id)).is_empty() and Gifts.swaps_init(ch) and _no_swap != _swap_key(f, me):
+		bottom = _swap_card(f, me)
 	elif mine:
 		bottom = _turn_strip(narrow)
 	if bottom != null:
@@ -1960,6 +1964,54 @@ func _ask_card(me: Dictionary) -> Control:
 	row.add_child(_chip("Later", later, false, 15))
 	v.add_child(row)
 	return _panel(v, [16, 12, 16, 14])
+
+# 2024's Alert, once this player has rolled (core/fight.gd swap_with): one tap on who swaps with them. The
+# ally agrees at the table; the card goes when the first turn begins. A new roll asks again.
+func _swap_key(f: Dictionary, me: Dictionary) -> String:
+	return "%s/%d/%d" % [str(f.get("id", "")), int(me.init), int(me.get("d", 0))]
+
+func _swap_card(f: Dictionary, me: Dictionary) -> Control:
+	var key := _swap_key(f, me)
+	var v := K.VB(8)
+	v.name = "SwapCard"
+	v.add_child(K.L("Alert: swap initiative?", t.fh, 19, t.accent))
+	var said := "You have %d. Swap with someone who agrees?" % int(me.init)
+	var late := Fight.waiting(f).filter(func(e): return str(e.get("dev", "")) != "").map(func(e): return str(e.name))
+	if late.size():
+		said += " Still to roll: %s." % ", ".join(late)
+	var l := K.L(said, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	l.custom_minimum_size.x = minf(320 * K.S, _area.size.x - 60 * K.S)
+	v.add_child(l)
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(8 * K.S))
+	flow.add_theme_constant_override("v_separation", int(8 * K.S))
+	for e in Fight.swap_with(f, str(me.id)):
+		flow.add_child(_chip("%s · %d" % [str(e.name), int(e.init)], func():
+			_no_swap = key
+			_dirty = true
+			net.fight_op({"op": "init_swap", "id": str(me.id), "with": str(e.id), "has": int(me.init), "sees": int(e.init)})
+			_swap_wait(key), false, 15))
+	flow.add_child(_chip("Keep %d" % int(me.init), func():
+		_no_swap = key
+		_dirty = true, true, 15))
+	v.add_child(flow)
+	return _panel(v, [16, 12, 16, 14])
+
+# The host didn't do it (someone else swapped first, or its app is older): said, and the card comes back while a swap
+# can still be made, with the numbers as they are now.
+const SWAP_S := 4.0
+
+func _swap_wait(key: String) -> void:
+	await get_tree().create_timer(SWAP_S).timeout
+	if not is_inside_tree() or net == null or _no_swap != key:
+		return
+	var f: Dictionary = net.my_fight()
+	var me := Fight.entry(f, str(net.my_any_entry().get("id", "")))
+	if me.is_empty() or me.get("swapped", false) or me.get("init") == null or _swap_key(f, me) != key:
+		return
+	_no_swap = ""
+	_dirty = true
+	net.say("turn", "The swap wasn't done: you still have %d." % int(me.init), 5.0)
 
 # Initiative is a Dexterity check: a bard's die, Dark One's Own Luck and 2014's Peerless Skill are asked about before
 # it's sent (ui/sheet.gd _again, core/again.gd). What they added: [[n, name]…].
