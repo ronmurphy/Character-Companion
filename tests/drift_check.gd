@@ -5,7 +5,7 @@ extends "res://tests/mastery_check.gd"
 const Play := preload("res://core/play.gd")
 const U := preload("res://core/util.gd")
 const Opp := preload("res://core/opp.gd")
-const ALL_OF_THEM := 28
+const ALL_OF_THEM := 34
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -15,6 +15,7 @@ func _run() -> void:
 	net.save_cb = func(): pass
 	await _leaving_upright(net)
 	await _turned(net)
+	_back_again(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -206,3 +207,54 @@ func _turned(net) -> void:
 		await _frames()
 		ok("%s: a turned phone waits while it's up, no longer" % w, not before and up and not HoldTurn.on(self), [before, up, HoldTurn.on(self)])
 	net.fight = {}
+
+# ---------- the DM's ‹ Back out of a player's turn doesn't end it ----------
+
+func _back_again(net) -> void:
+	const Effects := preload("res://core/effects.gd")
+	const ItemPlay := preload("res://core/item_play.gd")
+	for year in ["2014", "2024"]:
+		var b := hero("Barbarian", 5, [], year, {"features": [{"name": "Rage"}], "resources": [{"name": "Rage", "max": 3, "used": 0, "reset": "long"}]})
+		table_of(net, b)
+		net.fight.cur = "g2"  # the one before Eri, round 2
+		net._rage_key = ""
+		net._leth_key = ""
+		net._buzz_turn()
+		var step := func() -> void:
+			Fight.next(net.fight)
+			net.my_turn()
+			net._buzz_turn()
+		while str(net.fight.cur) != "eri":
+			step.call()
+		if year == "2024":  # raging since an earlier turn: this one's end counts
+			Effects.set_on(b, "Rage", true)
+			for k in net.fight.list.size():
+				step.call()
+		else:
+			Effects.set_on(b, "Rage", true)
+		b.state["hunterGuard"] = "fire"  # (Superior Hunter's Defense: to the end of this turn)
+		b.state["hunterTurn"] = net._turn_key()
+		var tired := 1 if year == "2014" else 0  # (2024's is Incapacitated: that alone ends a Rage)
+		if tired:
+			ItemPlay.add_spell(b, {"name": "Haste", "by": "Wiz", "from": "dev-w", "conc": "Haste", "level": 3})
+			ItemPlay.end_spell(b, "Haste", "dev-w")
+		var made := ItemPlay.records(b).size()
+		for r in ItemPlay.records(b):
+			r["made"] = ""  # (it ended before this turn: over with this one)
+		ItemPlay.lethargy_turn_start(b, net._turn_key())
+		var here: Dictionary = net.fight.duplicate(true)
+		net.fight.cur = "g2" if net.fight.list[0].id != "eri" else "g3"
+		if net.fight.list[0].id == "eri":
+			net.fight.round = int(net.fight.round) - 1
+		net._buzz_turn()
+		var out_now := [Effects.is_on(b, "Rage"), ItemPlay.records(b).size(), b.state.has("hunterGuard"), ItemPlay.my_turn]
+		ok(year + ", ‹ Back out of the turn: still raging, still lethargic, still guarded", made == tired and out_now == [true, tired, true, ""], out_now)
+		net.fight = here
+		net.my_turn()
+		net._buzz_turn()
+		ok(year + "…her turn again: the same", Effects.is_on(b, "Rage") and ItemPlay.records(b).size() == tired and ItemPlay.my_turn == net._turn_key(), b.state)
+		step.call()
+		ok(year + "…and Next ends all three", not Effects.is_on(b, "Rage") and ItemPlay.records(b).is_empty() and not b.state.has("hunterGuard"), b.state)
+	net.fight = {}
+	net._buzz_turn()
+	ItemPlay.my_turn = ""

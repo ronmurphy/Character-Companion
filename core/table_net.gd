@@ -8516,7 +8516,8 @@ func _buzz_turn() -> void:
 	_rage_turns()
 	_again_turns()
 	_nimbus_turn()
-	if ch.get("state") is Dictionary and ch.state.has("hunterGuard") and str(ch.state.get("hunterTurn", "")) != _turn_key():
+	var guard := str(ch.state.get("hunterTurn", "")) if ch.get("state") is Dictionary else ""
+	if ch.get("state") is Dictionary and ch.state.has("hunterGuard") and guard != _turn_key() and (_turn_fight(guard) != "here" or _turn_past(guard)):
 		ch.state.erase("hunterGuard")  # Superior Hunter's Defense: to the end of that turn (core/effects.gd resists)
 		ch.state.erase("hunterTurn")
 		_saved()
@@ -8637,6 +8638,8 @@ func _rage_turns() -> void:
 		var wf := _turn_fight(_rage_key)
 		if wf == "waits":
 			return  # another fight runs now: yours waits, your turn with it
+		if wf == "here" and not _turn_past(_rage_key):
+			return  # the DM's ‹ Back, to before it: it hasn't ended, and goes on when the order comes to it again
 		if wf == "here":
 			said = Eff.rage_turn_end(ch, _rage_key)
 	_rage_key = mine
@@ -8770,13 +8773,17 @@ func _leth_turns() -> void:
 	var IP = load("res://core/item_play.gd")
 	var mine := _turn_key() if is_my_turn() else ""
 	if mine == _leth_key:
+		if mine != "":
+			IP.my_turn = mine  # (in it again after the DM's ‹ Back)
 		return
 	var wf := _turn_fight(_leth_key) if _leth_key != "" else ""
 	if wf == "waits":
 		return  # another fight runs now: yours waits, your turn with it
+	IP.my_turn = mine
+	if wf == "here" and not _turn_past(_leth_key):
+		return  # the DM's ‹ Back, as in _rage_turns
 	var over: Array = IP.lethargy_turn_end(ch, _leth_key) if wf == "here" else []
 	_leth_key = mine
-	IP.my_turn = mine
 	if mine != "":
 		over.append_array(IP.lethargy_turn_start(ch, mine))
 	if IP.records(ch).any(func(r): return r.has("armed")):
