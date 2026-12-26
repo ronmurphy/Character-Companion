@@ -667,7 +667,8 @@ says "no damage dice on the sheet for <weapon>", and a flat number (a Blowgun's 
   player's. The DM can also type a number a player says out loud.
 - **Checks the DM asks for:** the same window's Check. They live only in the history, one line a player
   (`core/check_call.gd` has the shape), never as a "hit": an older app would roll a save. The player's card is
-  `ui/check_ask.gd`, the DM's `ui/check_card.gd`. With the DC hidden, no player is told who made it.
+  `ui/check_ask.gd`, the DM's `ui/check_card.gd`. With the DC hidden, no player is told who made it. A number the DM
+  typed (`typed`) beats the player's own roll when the two cross on the way, on every device (`late`).
 - **Metamagic:** `core/metamagic.gd` says which spell takes which option, its points and what it changes; a cast
   gets them as `_cast(…, meta)` (`ui/sheet.gd`), only from the opened spell's buttons. On the wire: `heavy` (that save
   has disadvantage), `heavy_all` (2024: the later ones too), `save_by` (2014's Careful: the save succeeds). An older app

@@ -139,11 +139,24 @@ func _unit() -> void:
 	await process_frame
 	await process_frame
 	ok("back at the table: the group's result is written, for the DM alone with the DC hidden", net.log_entry("g9").get("group_end", false) == true and str(net.log_entry("g9").said) == "1 of 2 made it: the group does it" and net.log_entry("g9").dm_only == true, net.combat_log)
-	net._guest_message({"t": "log_all", "list": [asked.merged({"id": "a3", "group": "g8", "to_dev": "p1", "total": 15, "made": true}), asked.merged({"id": "a4", "group": "g8", "to_dev": "p2"})]})
+	net._guest_message({"t": "log_all", "list": [asked.merged({"id": "a3", "group": "g8", "to_dev": "p1", "total": 15, "made": true}, true), asked.merged({"id": "a4", "group": "g8", "to_dev": "p2"}, true)]})
 	await process_frame
 	await process_frame
 	ok("…not while someone still rolls", net.log_entry("g8").is_empty(), net.combat_log)
 	ok("a hidden DC isn't in the player's own log", not Net._trail_line(asked).contains("13") and Net._trail_line(asked.merged({"hide_dc": false}, true)).contains("13"), Net._trail_line(asked))
+	# The DM typed a number just as the player's own roll came: the same total on every device, whichever came first.
+	var own := asked.merged({"id": "a5", "group": "g7", "to_dev": "p1", "total": 18, "d": 12, "sum": "12 + 6", "made": true}, true)
+	var typed := own.merged({"total": 9, "d": 3, "sum": "3 + 6", "made": false, "typed": true}, true)
+	for order in [[own, typed], [typed, own]]:
+		net.combat_log.clear()
+		net._log_merge(asked.merged({"id": "a5", "group": "g7", "to_dev": "p1"}, true))
+		for x in order:
+			net._log_merge(x)
+		var end: Dictionary = net.log_entry("a5")
+		ok("the DM's number and the player's roll crossed, %s first: the DM's counts" % ("the roll" if order[0] == own else "the number"),
+			int(end.total) == 9 and str(end.sum) == "3 + 6" and end.made == false, end)
+	net._log_merge({"id": "a5", "k": "check", "undone": true})
+	ok("…and the line can still change otherwise", net.log_entry("a5").get("undone", false) == true)
 	net.combat_log.clear()
 	net._out.clear()
 	net.role = before[0]
@@ -233,6 +246,11 @@ func _host(net, dir: String) -> void:
 	ok("on the card: the total and how it went", _labels(_card()).has(str(int(e.total))) and _labels(_card()).has("made it" if e.made else "missed") and not _labels(_card()).has("Type the number"), _labels(_card()))
 	if _card() != null:
 		_card().queue_free()
+	# 1b. The DM typed a number while that roll was on its way: theirs counts on both devices.
+	var n := 3 if int(e.d) == 2 else 2
+	net._check_put(e, Call.result(net.sheet_for("bbbb"), e, Call.rolls_with(net.sheet_for("bbbb"), e), {"n": n}).merged({"typed": true}), "bbbb")
+	ok("the phone's own roll comes after it", await _wait(func(): return net.combat_log.any(func(x): return str(x.get("text", "")) == "sent late"), 10000))
+	ok("the DM's number stays", int(net.log_entry(str(e.id)).total) == n + 6 and net.log_entry(str(e.id)).typed == true, net.log_entry(str(e.id)))
 	# 2. Together, with one who never answers.
 	var g: String = net.call_check(["bbbb", "cccc"], {"ab": "dex", "skill": "stealth", "why": "Past the dragon", "dc": 1, "together": true})
 	CheckCard.open(self, t, net, g)
@@ -294,6 +312,13 @@ func _guest(net) -> void:
 	ok("Roll closes it", await _wait(func(): return _ask() == null, 4000))
 	ok("the phone says how it went", await _wait(func(): return _labels(root).any(func(x): return str(x).ends_with("· made it") or str(x).ends_with("· missed")), 3000), _labels(root))
 	ok("the one-roll advantage is used up", Play.next_roll(gch) == "")
+	# The DM's number crossed it on the way.
+	var own: Dictionary = net.combat_log.filter(func(x): return str(x.get("what", "")) == "Stealth")[0].duplicate(true)
+	ok("the phone says the DM's number counts", await _wait(func(): return _labels(root).any(func(x): return str(x).begins_with("The DM's number counts. Stealth: ")), 8000), _labels(root))
+	net.log_put(own)
+	net.log_put({"k": "fight", "text": "sent late"})
+	var now: Dictionary = net.log_entry(str(own.id))
+	ok("and it stays here too", now.typed == true and int(now.total) != int(own.total), [own, now])
 	# Together.
 	ok("the group's check", await _wait(func(): return _ask() != null, 15000))
 	ok("it says it's together", _labels(_ask()).has("Together: at least half of you have to make it."), _labels(_ask()))

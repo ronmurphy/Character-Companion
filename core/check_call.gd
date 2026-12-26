@@ -4,7 +4,7 @@
 # the whole group succeeds. Otherwise, the group fails."
 # The call is in the history and nowhere else, one line for each player asked (core/table_net.gd call_check):
 #   {k "check", ask, group: the call's id, to_dev, who, what: "Stealth", ab, skill, why: "Sneak past the guards", dc,
-#    hide_dc, together}, and once it's rolled {total, d, sum: "12 + 5", made}
+#    hide_dc, together}, and once it's rolled {total, d, sum: "12 + 5", made, typed: the DM typed the number}
 # made isn't "ok" (the door's word), so that an older app doesn't colour it by a DC the DM keeps hidden.
 # A group's end is a line of its own, whose id is the call's: {k "check", group_end, said: "2 of 3 made it: …"}.
 # The player's card: ui/check_ask.gd. The DM's: ui/check_card.gd.
@@ -94,6 +94,11 @@ static func rolled(e: Dictionary) -> bool:
 # Asked and not rolled yet.
 static func waits(e: Dictionary) -> bool:
 	return not e.has("total") and e.get("undone", false) != true
+
+# e: a player's own roll that comes after the DM typed a number for the same check (the two crossed on the way). The
+# DM's counts, whichever came first, so that every device ends up with the same total.
+static func late(have: Dictionary, e: Dictionary) -> bool:
+	return str(have.get("k", "")) == "check" and have.get("typed", false) == true and e.has("total") and e.get("typed", false) != true
 
 # How it stands: {of: how many roll it, made, wait: how many still have to, need: how many must make it (half, rounded
 # up), over: no one is waited for, ok: the group does it}. One left out (undone) isn't counted.

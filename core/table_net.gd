@@ -378,12 +378,17 @@ func _check_in(q: Dictionary) -> void:
 		_check_put(q, CC.result(ch, q, w, r), my_id())
 	have = log_entry(id)
 	if as_dev == "" and have.has("total"):
-		var hid: bool = q.get("hide_dc", false) == true
-		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s: %s%s" % [CC.title(q), str(have.sum), " (%s)" % str(have.note) if str(have.note) != "" else ""],
-			str(int(have.total)) + ("" if hid else (" · made it" if have.made else " · missed")), hid or not have.made)
+		_check_note(have)
 		load("res://core/sfx.gd").natural(get_tree(), int(r.get("nat", r.get("n", 0))))
 	_saved()
 	_tell_sheets(0)
+
+# This device's player hears what their check came to. first: words before it.
+func _check_note(e: Dictionary, first := "") -> void:
+	var hid: bool = e.get("hide_dc", false) == true
+	var made: bool = e.get("made", false) == true
+	load("res://ui/hit_card.gd").note(get_tree(), ch, "%s%s: %s%s" % [first, load("res://core/check_call.gd").title(e), str(e.get("sum", "")), " (%s)" % str(e.note) if str(e.get("note", "")) != "" else ""],
+		str(int(e.total)) + ("" if hid else (" · made it" if made else " · missed")), hid or not made)
 
 # A check's roll in its line of the history. dev: whose roll it is.
 func _check_put(q: Dictionary, got: Dictionary, dev: String) -> void:
@@ -401,7 +406,7 @@ func check_typed(id: String, n: int) -> void:
 	if not is_dm() or sh.is_empty() or q.has("total") or q.get("undone", false) == true:
 		return
 	var CC = load("res://core/check_call.gd")
-	_check_put(q, CC.result(sh, q, CC.rolls_with(sh, q), {"n": clampi(n, 1, 20)}), str(q.to_dev))
+	_check_put(q, CC.result(sh, q, CC.rolls_with(sh, q), {"n": clampi(n, 1, 20)}).merged({"typed": true}), str(q.to_dev))
 	_route(str(q.to_dev), {"t": "check_off", "id": id, "typed": true})
 
 # The DM goes on without the ones who haven't rolled: they don't count in the group, and their cards close.
@@ -2338,6 +2343,8 @@ static func _trail_line(e: Dictionary) -> String:
 
 func _log_merge(e: Dictionary) -> void:
 	var have := log_entry(str(e.id))
+	if load("res://core/check_call.gd").late(have, e):
+		return
 	# My attack, turned aside by a monster's Parry (ui/hit_back.gd): said here, once.
 	if str(e.get("parry", "")) != "" and str(e.get("by_dev", "")) == my_id() and not is_dm() and e.get("dm_only", false) != true and str(have.get("parry", "")) == "" and is_inside_tree():
 		load("res://ui/hit_card.gd").note(get_tree(), ch, str(e.parry), "Parried!", true)
@@ -2387,9 +2394,14 @@ func _log_merge(e: Dictionary) -> void:
 		var g_call: bool = e.has("won") and have.has("them") and (e.get("won") == true) != (have.get("won", false) == true)
 		var g_new := g_mine and (g_dice or g_call)
 		var g_said := "" if not have.has("them") else ("The DM's dice" if g_dice else "The DM's call")
+		# My check, rolled just as the DM typed a number for it: theirs counts, and I hear so.
+		var c_typed: bool = str(have.get("k", "")) == "check" and str(have.get("to_dev", "")) == my_id() and as_dev == "" and have.has("total") \
+				and e.get("typed", false) == true and have.get("typed", false) != true and int(e.get("total", 0)) != int(have.total)
 		var got_free: bool = have.get("free") is Dictionary and e.has("won") and not have.has("won") and str(have.get("dev", "")) == my_id()
 		for k in e:
 			have[k] = e[k]
+		if c_typed and is_inside_tree():
+			_check_note(have, "The DM's number counts. ")
 		if got_free and is_inside_tree():
 			load("res://ui/hit_card.gd").note(get_tree(), ch, "%s %d to get free:" % [str(have.free.get("ab", "")), int(have.free.get("tot", 0))], "You're free" if have.won == true else "Still held", have.won != true)
 		if g_new and is_inside_tree():
@@ -9188,6 +9200,8 @@ func _host_message(id: int, m: Dictionary) -> void:
 		"log":
 			if p.state != "in" or not (m.get("e") is Dictionary) or str(m.e.get("id", "")) == "":
 				return
+			if load("res://core/check_call.gd").late(log_entry(str(m.e.id)), m.e):
+				return  # (nor passed on: an older app would take it)
 			_log_merge(m.e)
 			for other in peers:
 				if other != id and peers[other].state == "in":
