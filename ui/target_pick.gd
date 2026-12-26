@@ -355,7 +355,7 @@ static func ally_by(tree: SceneTree, target_id: String):
 	var Fight = load("res://core/fight.gd")
 	for i in f.toks.size():
 		var tk = f.toks[i]
-		if i == f.mine or not (tk is Dictionary) or _monster(tk) or gap(tk, tg) > 1 or (tk.has("hp") and int(tk.hp) <= 0):
+		if i == f.mine or not (tk is Dictionary) or _monster(tk) or gap(tk, tg) > 1 or (tk.has("hp") and int(tk.hp) <= 0) or (f.net != null and f.net.role == "host" and not f.net.present(tk)):
 			continue
 		var steed: bool = tk.get("steed", false) == true
 		if (tk.has("of") and not steed) or (not steed and _left_out(mates, str(tk.get("id", "")))):

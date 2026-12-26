@@ -17,7 +17,7 @@ const MapShade := preload("res://ui/fx/map_shade.gd")
 const Oath := preload("res://core/oath.gd")
 const PlayTest := preload("res://core/play_test.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 91
+const ALL_OF_THEM := 95
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -33,6 +33,7 @@ func _run() -> void:
 	await _caught(net)
 	await _in_the_fog(net)
 	await _portcullis(net)
+	await _not_here(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -533,3 +534,41 @@ func _portcullis(net) -> void:
 		mv.queue_free()
 		await _frames()
 	net.fight = {}
+
+# ---------- a player who isn't at the table isn't on the host's upright map ----------
+
+func _not_here(net) -> void:
+	var toks := _my_go(net)
+	net.map_in = true
+	net.role = "host"
+	net.fight = {}
+	net.away = {"dev3": {"char": "Kas", "name": "", "until": Time.get_ticks_msec() + 60000}}
+	toks.append({"id": "holt", "name": "Holt", "owner": "dev2", "c": 7, "r": 6})  # never joined tonight
+	toks.append({"id": "kas", "name": "Kas", "owner": "dev3", "c": 7, "r": 4})  # its screen is off
+	var spec := {"shape": "sphere", "size": 20, "range": 150, "from_self": false, "title": "Fireball · 8d6 fire"}
+	var th: Dictionary = Themes.get_theme("obsidian")
+	var pic: Control = MapStill.make(net, net.ch, th, {})
+	pic.size = Vector2(300, 300)
+	pic.area_spec = spec
+	pic.aim = Vector2(6, 6)
+	var on: Array = pic.toks.map(func(tk): return str(tk.id))
+	ok("the host's upright map: the absent player isn't on it, one whose screen is off is", not "holt" in on and "kas" in on, on)
+	ok("…nor in a spell's area", not "holt" in pic.area_ids() and "kas" in pic.area_ids(), pic.area_ids())
+	ok("…nor beside a goblin for Sneak Attack", TargetPick.ally_by(self, "g2") != "Holt", TargetPick.ally_by(self, "g2"))
+	pic.free()
+	var mv = MapView.new().setup(net.ch, th)
+	root.add_child(mv)
+	await _frames()
+	var p = load("res://ui/area_place.gd").new()
+	p.mv = mv
+	p.t = th
+	p.spec = spec
+	mv.add_child(p)
+	p._start()
+	p.origin = Vector2(6, 6)
+	var ids: Array = p._inside().map(func(x): return str(x[1].id))
+	ok("…nor in one placed on the wide map", not "holt" in ids and "kas" in ids, ids)
+	mv.queue_free()
+	net.role = "guest"
+	net.away = {}
+	await _frames()

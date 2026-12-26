@@ -101,8 +101,9 @@ func renew(net) -> bool:
 		g0 = Vector2(float(g.get("x", 0)) * ts.x, float(g.get("y", 0)) * ts.y)
 		sq = Vector2(float(g.w) * ts.x, float(g.get("h", g.w)) * ts.y)
 	dm_here = net.is_dm()
-	# A dead enemy that's off this screen's map isn't drawn, named or tapped here either (core/bodies.gd).
-	toks = (rec.get("tokens", []) as Array).filter(func(tk): return not (tk is Dictionary) or Bodies.look(tk, dm_here) != "gone").duplicate(true)
+	# A dead enemy that's off this screen's map isn't drawn, named or tapped here either (core/bodies.gd), nor on the
+	# host's a player who isn't at the table (the map sideways has them at its edge, ui/map_view.gd _bench).
+	toks = (rec.get("tokens", []) as Array).filter(func(tk): return not (tk is Dictionary) or (Bodies.look(tk, dm_here) != "gone" and (net.role != "host" or net.present(tk)))).duplicate(true)
 	walls = MapShade.Walls.of(rec)
 	_rough = MapShade.Walls.rough_of(rec)
 	_stops = MapShade.Walls.sight_walls(rec)

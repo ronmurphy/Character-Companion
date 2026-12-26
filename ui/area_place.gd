@@ -160,9 +160,10 @@ func _radius_px() -> float:
 func _inside() -> Array:
 	var toks: Array = mv._tokens()
 	var out := []
+	var bench: Dictionary = mv._bench()  # not at the table
 	for i in Area.in_area(toks, _walled(), _feet(), func(tk): return mv._span(tk), _caster_index() if _from_self() else -1):
 		var tk: Dictionary = toks[i]
-		if Area.nobody(tk):
+		if Area.nobody(tk) or bench.has(i):
 			continue
 		out.append([i, tk, mv._is_monster(tk) or (str(tk.get("owner", "")) == "" and not tk.get("me", false))])
 	return out
