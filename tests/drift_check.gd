@@ -17,7 +17,7 @@ const MapShade := preload("res://ui/fx/map_shade.gd")
 const Oath := preload("res://core/oath.gd")
 const PlayTest := preload("res://core/play_test.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 95
+const ALL_OF_THEM := 100
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -34,6 +34,7 @@ func _run() -> void:
 	await _in_the_fog(net)
 	await _portcullis(net)
 	await _not_here(net)
+	await _con_saves(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -572,3 +573,50 @@ func _not_here(net) -> void:
 	net.role = "guest"
 	net.away = {}
 	await _frames()
+
+# ---------- a monster's CON save for its concentration or Undead Fortitude counts what any other does ----------
+
+func _con_saves(net) -> void:
+	var toks := _my_go(net)
+	net.role = "host"
+	net._guest_players = []
+	net.away = {"dev1": {"char": "Eri", "name": "", "until": Time.get_ticks_msec() + 60000}}
+	net.make_dm(net.my_id())
+	toks[0].merge({"owner": "dev1"})
+	toks[0].erase("me")
+	net.fight.list[0].dev = "dev1"
+	var g: Dictionary = toks[1]
+	var why := "disadvantage: Eri's Staff of Withering"
+	var wither := func(): Fight.mast_put(net.fight, "g1", {"p": "Wither", "by": "eri", "uid": "w1"})  # (gone when it drops)
+	wither.call()
+	var hit := func(dmg: int) -> Dictionary:
+		for c in root.get_node("HitCards/Box").get_children() if root.has_node("HitCards/Box") else []:
+			c.free()
+		HitCard.player_attack(self, Themes.get_theme("obsidian"), {"who": "Eri", "dev": "dev1", "to_id": "g1", "attack": "Mace", "dmg": dmg, "type": "bludgeoning", "roll": 30, "nofx": true}, net)
+		return root.get_node("HitCards/Box").get_child(-1).get_meta("s")
+	g.merge({"name": "Zombie", "art": "zombie", "ed": "2024", "hp": 5, "hp_max": 15}, true)
+	ok("a withered zombie's Undead Fortitude: disadvantage", str(hit.call(9).get("fort_line", "")).contains(why))
+	g.hp = 5
+	wither.call()
+	net.combat_log = []
+	net.hurt_token("g1", 9, "Fire", "fire")
+	ok("…damage with no card too", str(net.combat_log).contains("disadvantage: Eri") and str(net.combat_log).contains("Staff of Withering"), net.combat_log)
+	g.merge({"name": "Mage", "art": "mage", "hp": 40, "hp_max": 40}, true)
+	wither.call()
+	net.conc_put("g1", "Hold Person")
+	var s: Dictionary = hit.call(3)
+	ok("a withered mage's concentration: disadvantage", str(s.get("conc_line", "")).contains(why), s.get("conc_line"))
+	net.conc_put("g1", "Hold Person")
+	net.combat_log = []
+	net.conc_hurt("g1", 3)
+	ok("…damage with no card too", str(net.combat_log).contains("disadvantage: Eri") and str(net.combat_log).contains("Staff of Withering"), net.combat_log)
+	Fight.entry(net.fight, "g1").erase("mast")
+	toks[2].merge({"name": "Captain", "art": "hobgoblin-captain", "ed": "2024", "hp": 58}, true)
+	net.conc_put("g1", "Hold Person")
+	s = hit.call(3)
+	ok("beside a hobgoblin captain: advantage", str(s.get("conc_line", "")).contains("advantage: Aura of Authority (Captain)"), s.get("conc_line"))
+	for c in root.get_node("HitCards/Box").get_children():
+		c.free()
+	net.role = "guest"
+	net.away = {}
+	net.fight = {}
