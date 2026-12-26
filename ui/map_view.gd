@@ -5798,7 +5798,6 @@ func _build_picker() -> Control:
 # CR ranges for the picker's CR chip: [label, [low, high]].
 const PICK_CR := [["Any", [-1.0, 99.0]], ["0 – ½", [0.0, 0.5]], ["1 – 4", [1.0, 4.0]], ["5 – 10", [5.0, 10.0]], ["11 +", [11.0, 99.0]]]
 
-# Two words, the one that's on in a gold pill (a slide switch): a tap swaps them.
 # Table view's tokens once the hidden 3D figures are found (core/figures.gd): three to pick from, and
 # for the figures which look, and a way to put models in.
 func _figures_rows(v3, again: Callable) -> Control:
@@ -5820,7 +5819,10 @@ func _figures_rows(v3, again: Callable) -> Control:
 		kids.append(words.call("upright paper miniatures, round discs, or your own 3D models"))
 		return K.VB(4, kids)
 	var Figures := load("res://core/figures.gd")
-	var n: int = Figures.all().size()
+	var bad := []
+	var figs: Array = Figures.all(bad)
+	bad = v3.figures_failed(figs, bad)
+	var n: int = figs.size()
 	kids.append(chips.call(Figures.LOOKS.keys().map(func(k): return [k, Figures.LOOKS[k]]), v3.figures_look(), "FigureLook", v3.set_figures_look))
 	var add := _pick_chip("Add models", n == 0, func(): _add_figures(again))
 	add.name = "AddFigures"
@@ -5828,6 +5830,10 @@ func _figures_rows(v3, again: Callable) -> Control:
 	var say := "No models yet. A .glb file named like the token stands in for it: goblin.glb for every goblin." if n == 0 else \
 		"%d model%s on this device. One named like the token stands in for it; the rest stay standees." % [n, "" if n == 1 else "s"]
 	kids.append(K.HB(10, [K.expand(words.call(say)), K.center_v(add)]))
+	if bad.size():
+		var not_open: Label = words.call("Couldn't be opened: %s." % ", ".join(bad.slice(0, 6) + (["and %d more" % (bad.size() - 6)] if bad.size() > 6 else [])))
+		not_open.name = "FiguresFailed"
+		kids.append(not_open)
 	return K.VB(4, kids)
 
 # Copies the models picked into the figures' folder. (Android hides files another app put there, so this
@@ -5849,6 +5855,7 @@ func add_figures(paths: PackedStringArray) -> void:
 	if is_instance_valid(_view3d):
 		_view3d.set_tokens_mode("figures")  # looks in the folder again
 
+# Two words, the one that's on in a gold pill (a slide switch): a tap swaps them.
 func _slide_chip(a: String, b: String, on_b: bool, fn: Callable) -> Control:
 	var seg := func(text: String, lit: bool) -> Control:
 		return K.P({"fill": t.accent if lit else Color(0, 0, 0, 0), "radius": 12}, K.L(text, t.fb, 13, t.bg.fill2 if lit else t.text2), [9, 2, 9, 2])

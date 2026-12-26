@@ -68,13 +68,16 @@ static func clear_caches() -> void:
 	_uv_meshes.clear()
 	_flat_twins.clear()
 	Textures3D.clear()
+	_drop_figures()
+	_figs = []
+	_figs_read = false
 
 static func _is_mobile() -> bool:
 	return force_mobile_for_test or OS.has_feature("mobile")
 
 var mv = null  # parent MapView (ui/map_view.gd)
 var view_mode := "iso"  # "iso" | "orbit" | "fps"
-var token_style := "standees"  # "standees" | "pucks"
+var token_style := "standees"  # "standees" | "pucks" | "figures"
 var wall_style := "cutaway"  # "cutaway" | "low" | "full" | "off"
 
 # Camera state (in grid-square world units: 1.0 = 1 grid square on X and Z, Y = up).
@@ -214,7 +217,7 @@ func set_figures_look(n: int) -> void:
 	if not Figures.LOOKS.has(n) or n == figures_look():
 		return
 	pref_set("map_figures_look", str(n))
-	_fig_scenes.clear()  # the other look's go; their kept copies open again in a moment
+	_forget_scenes()  # the other look's go; their kept copies open again in a moment
 	mark_dirty()
 
 static func saved_wall_style() -> String:
@@ -288,7 +291,7 @@ func _check_external_changes() -> void:
 	var covered := _is_covered_by_page()
 	var sig := [MP.map_file(rec), mv._sel, tsig, Walls.of(rec).hash(), Walls.rooms_of(rec).hash(), Walls.lights_of(rec).hash(),
 		Walls.fog_on(rec), Walls.place(rec), mv._ruler_on, mv._ruler, mv._bursts.size(), mv._swings.size(), mv._points.size(),
-		mv.avoid, mv.area_place != null, mv._drawing(), covered, fsig]
+		mv.avoid, mv.area_place != null, mv._drawing(), covered, fsig, _fig_count]
 	if sig != _watch_sig:
 		_watch_sig = sig
 		mark_dirty()
@@ -352,6 +355,7 @@ func set_tokens_mode(s: String) -> void:
 	token_style = s
 	pref_set("map_token_3d", s)
 	_figs_read = false  # a model put in the folder since: look again
+	_forget_scenes()
 	_clear_token_nodes()
 	mark_dirty()
 
@@ -671,6 +675,8 @@ func _process(delta: float) -> void:
 		_compass_draw.queue_redraw()
 
 	_log_slow(_t0, _parts)
+	if token_style == "figures" and _attackers() != _attackers_drawn:
+		mark_dirty()  # a blow began or is over: that figure's pose
 	if not _dirty and not _cam_dirty and not _has_fast_fx() and not _has_ambient_fx():
 		set_process(false)
 
@@ -2604,6 +2610,8 @@ func _sync_tokens(rec: Dictionary, toks: Array) -> void:
 	var cur_turn_id := str(net.fight.get("cur", "")) if in_fight and int(net.fight.get("round", 0)) > 0 else ""
 	var fps_hide_idx := _fps_eye_token_index() if view_mode == "fps" else -1
 	var day := Walls.place(rec) == "day"
+	var fig_look := figures_look() if token_style == "figures" else 0
+	_attackers_drawn = _attackers() if token_style == "figures" else {}
 
 	var seen_keys := {}
 	for i in toks.size():
@@ -2649,8 +2657,8 @@ func _sync_tokens(rec: Dictionary, toks: Array) -> void:
 		var hp_ratio := _token_hp_ratio(tk, net)
 		var torch_k := Walls.token_light(tk)
 
-		var fig := _figure_for(tk) if token_style == "figures" else {}
-		var moment := "" if fig.is_empty() else "hurt" if is_down else "attack" if _is_attacking(tk) else "stand"
+		var fig := _figure_for(tk, fig_look) if token_style == "figures" else {}
+		var moment := "" if fig.is_empty() else "hurt" if is_down else "attack" if _attackers_drawn.has(str(tk.get("id", ""))) else "stand"
 
 		var build_sig := [token_style, fig.get("key", ""), moment, sp, tiny, shape, pic, col, rim_col.to_html(), is_dead, is_down, is_prone, snappedf(fly_lift, 0.05), snappedf(fade, 0.05), snappedf(hp_ratio, 0.05), is_sel, is_turn, torch_k, day]
 		var entry: Dictionary = _token_nodes.get(tkey, {})
@@ -2883,38 +2891,99 @@ static var _figs := []           # what's in the player's folder
 static var _figs_read := false
 static var _fig_scenes := {}     # a figure's key -> its scene, null when its file can't be opened
 static var _fig_busy := ""       # the one being made ready, in a thread: one at a time, a phone has little memory
+static var _fig_task := -1       # …its task
+static var _fig_count := 0       # how many were made ready: each open map draws again when it grows
+var _attackers_drawn := {}       # whose blow was in the air when the tokens were last drawn
 
 # The figure that stands for this token, once it's ready; {} for none (its standee stands meanwhile).
-func _figure_for(tk: Dictionary) -> Dictionary:
+func _figure_for(tk: Dictionary, look: int) -> Dictionary:
 	if not _figs_read:
 		_figs_read = true
 		_figs = Figures.all()
 		Figures.tidy(_figs)
-	var names := [str(tk.get("name", "")), str(tk.get("art", "")).replace("-", " ")]
-	var fig := Figures.pick(_figs, names, figures_look())
+	if _figs.is_empty():
+		return {}
+	var fig := Figures.pick(_figs, _figure_names(tk), look)
 	if fig.is_empty():
 		return {}
 	if _fig_scenes.has(fig.key):
 		return fig if _fig_scenes[fig.key] != null else {}
 	if _fig_busy == "":
 		_fig_busy = fig.key
-		WorkerThreadPool.add_task(_ready_figure.bind(fig, weakref(self)), false, "a 3D figure")
+		_fig_task = WorkerThreadPool.add_task(_ready_figure.bind(fig, weakref(self)), false, "a 3D figure")
 	return {}
+
+# What a figure may be called to stand for this token: what its picture shows, as mv._token_pic picks
+# it. A shaped druid is the beast, and only that. A monster's own kind, under a name the DM gave it,
+# only where its picture tells it too.
+func _figure_names(tk: Dictionary) -> Array:
+	var art := str(tk.get("art", ""))
+	var beast := ""
+	if art == "":
+		var hold = mv._shape_hold(tk)
+		var o := str(tk.get("owner", ""))
+		var net = TableNet.running(get_tree()) if o != "" and is_inside_tree() else null
+		if hold != null:
+			beast = str(hold)
+		elif tk.get("me", false):
+			var shp = mv.ch.get("state", {}).get("shape") if mv.ch.get("state") is Dictionary else null
+			beast = str(shp.get("key", "")) if shp is Dictionary else ""
+		elif net != null:
+			beast = net.shape_of(o)
+	if beast != "":
+		return [beast.replace("-", " ")]
+	var out := [str(tk.get("name", ""))]
+	if art != "" and (mv._dm_here() or mv.monster_pic(art) != null):
+		out.append(art.replace("-", " "))
+	return out
 
 static func _ready_figure(fig: Dictionary, who: WeakRef) -> void:
 	var ps := Figures.ready_scene(fig)
 	_figure_done.call_deferred(fig.key, ps, who)
 
 static func _figure_done(key: String, ps: PackedScene, who: WeakRef) -> void:
+	if key != _fig_busy:
+		return  # the app is closing
+	WorkerThreadPool.wait_for_task_completion(_fig_task)
 	_fig_scenes[key] = ps
 	_fig_busy = ""
+	_fig_task = -1
+	_fig_count += 1
 	var v = who.get_ref()
 	if v != null:
 		v.mark_dirty()
 
-func _is_attacking(tk: Dictionary) -> bool:
-	var id := str(tk.get("id", ""))
-	return id != "" and mv._swings.any(func(p): return str(p.get("from_id", "")) == id)
+static func _forget_scenes() -> void:
+	_fig_scenes.clear()
+	_fig_mats.clear()
+
+# The app closes. A model being made needs this thread for its work on the graphics card, so waiting for
+# it with folded hands would wait for ever: it's told to give up, and served until it has.
+static func _drop_figures() -> void:
+	if _fig_task >= 0:
+		Figures.Lighten.stop = true
+		var t0 := Time.get_ticks_msec()
+		while not WorkerThreadPool.is_task_completed(_fig_task) and Time.get_ticks_msec() - t0 < 5000:
+			RenderingServer.force_sync()
+			OS.delay_msec(2)
+		if WorkerThreadPool.is_task_completed(_fig_task):
+			WorkerThreadPool.wait_for_task_completion(_fig_task)
+			Figures.Lighten.stop = false
+		_fig_busy = ""
+		_fig_task = -1
+	_forget_scenes()
+
+# The files in the player's folder that couldn't be opened, for Table view.
+static func figures_failed(figs: Array, bad: Array) -> Array:
+	return bad + figs.filter(func(f): return _fig_scenes.has(f.key) and _fig_scenes[f.key] == null).map(func(f): return f.path.get_file())
+
+# Whose blow is in the air now: {token id: true}.
+func _attackers() -> Dictionary:
+	var out := {}
+	for p in mv._swings:
+		if str(p.get("from_id", "")) != "" and not AttackFx.done(p):
+			out[str(p.from_id)] = true
+	return out
 
 # A person is about 1.2 squares tall; a goblin (its file tells its height) shorter; a Large one twice.
 const FIGURE_PERSON := 1.06  # a person's height in Panel Maker's measure
@@ -4526,7 +4595,7 @@ func _mid_up(i: int) -> Vector3:
 	var sp: int = mv._span(tk)
 	var sq_pos := _drag_to if i == _drag_token else Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0)))
 	var at := Vector2(sq_pos) + Vector2(sp, sp) * 0.5
-	return Vector3(at.x, (0.62 * float(sp)) if token_style == "standees" else 0.2, at.y)
+	return Vector3(at.x, (0.62 * float(sp)) if token_style != "pucks" else 0.2, at.y)
 
 # The eye under p on this screen: that token's index, -1 for none (as mv._eye_at).
 func _eye_at(p: Vector2) -> int:
@@ -4619,7 +4688,7 @@ func _draw_hud() -> void:
 			var sp: int = mv._span(tk)
 			var sq_pos := _drag_to if i == _drag_token else Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0)))
 			var mid := Vector2(sq_pos) + Vector2(sp, sp) * 0.5
-			var top_y := (1.18 * float(sp)) if token_style == "standees" else 0.34
+			var top_y := (1.18 * float(sp)) if token_style != "pucks" else 0.34
 			var badge_y := top_y + _token_fly_lift(tk, net)
 			if view_mode == "fps" and wall_style != "off":
 				badge_y = _fps_adjust_badge_y(rec, mid, badge_y)
@@ -4642,7 +4711,7 @@ func _draw_hud() -> void:
 			continue
 		var sp: int = mv._span(toks[i])
 		var mid := Vector2(float(toks[i].get("c", 0)), float(toks[i].get("r", 0))) + Vector2(sp, sp) * 0.5
-		var top := world_to_screen(Vector3(mid.x, (1.0 * sp) if token_style == "standees" else 0.2, mid.y))
+		var top := world_to_screen(Vector3(mid.x, (1.0 * sp) if token_style != "pucks" else 0.2, mid.y))
 		var rad := clampf(sq_px * 0.17, 8.0 * K.S, 13.0 * K.S)
 		mv.area_place.draw_tick(_hud, top + Vector2(sq_px * 0.3, 0.0), rad)
 
@@ -5061,7 +5130,7 @@ func pick_token_at(screen_pos: Vector2) -> int:
 		var rad := (0.35 if Monsters.token_size(tk).begins_with("T") else 0.46) if sp == 1 else (float(sp) * 0.48)
 		var mid := Vector2(float(tk.get("c", 0)), float(tk.get("r", 0))) + Vector2(sp, sp) * 0.5
 		var lift := _token_fly_lift(tk, net)
-		var h_max := lift + ((rad * 2.45) if token_style == "standees" else 0.30)
+		var h_max := lift + ((rad * 2.45) if token_style != "pucks" else 0.30)
 
 		if mv._body(i) == "bag":
 			if bag < 0 and _ray_cylinder_y(ray_o, ray_d, mid, 0.36, 0.0, 0.42) > 0.0:

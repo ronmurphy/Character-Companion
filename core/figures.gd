@@ -16,10 +16,11 @@ const Lighten := preload("res://core/lighten.gd")
 
 const WANT := 12000   # triangles ("the 12k is good for the maps", the user, 2026-12-26)
 const PX := 512       # the widest picture on one
-const MADE := 4       # raise it when a kept copy has to be made again
+const MADE := 5       # raise it when a kept copy has to be made again
 const LOOKS := {1: "Joking", 2: "Every day", 3: "Boss fight"}
 const LOOK_WORDS := {1: "joking", 3: "boss"}  # at the end of the file's name
 const BIGGEST := 80 * 1024 * 1024  # bytes: a larger file isn't opened (a phone could run out of memory)
+const TRIES := 2      # the app died this often while making one: that file is left alone from then on
 
 static var dir_for_test := ""
 static var keep_dir := "user://figures"
@@ -30,7 +31,8 @@ static func folder() -> String:
 	return OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS).path_join("CharacterCompanion").path_join("Figures")
 
 # What's in the folder: [{path, words, inside, look, key}], by file name. look: 0 when the file has none.
-static func all() -> Array:
+# `bad` gets the names of the .glb files that can't be opened.
+static func all(bad := []) -> Array:
 	var out := []
 	if not DirAccess.dir_exists_absolute(folder()):
 		return out
@@ -40,6 +42,7 @@ static func all() -> Array:
 		var p := folder().path_join(f)
 		var h := head(p)
 		if h.is_empty():
+			bad.append(f)
 			continue
 		var look := int(h.get("look", 0))
 		var called := words(f.get_basename())
@@ -50,34 +53,80 @@ static func all() -> Array:
 	return out
 
 # Copies models into the folder; what to tell the player. The same name again takes the old one's place
-# (a newer model of the same person). Android's picker gives content:// links, some without a name:
-# then the name inside the model is used.
+# (a newer model of the same person).
 static func take_in(paths: PackedStringArray) -> String:
 	var got := PackedStringArray()
 	var bad := PackedStringArray()
 	DirAccess.make_dir_recursive_absolute(folder())
 	for p in paths:
-		var called := p.uri_decode().get_file() if p.begins_with("content://") else p.get_file()
 		var h := head(p)
+		var called := name_for(p, h)
 		if h.is_empty():
-			bad.append("%s isn't a 3D model this can open (a .glb, up to %d MB)." % [called.get_slice(":", called.get_slice_count(":") - 1), BIGGEST / 1048576])
+			bad.append("%s isn't a 3D model this can open (a .glb, up to %d MB)." % [called if called != "" else "One", BIGGEST / 1048576])
 			continue
-		if called.get_extension().to_lower() != "glb":
-			var inside := " ".join(words(str(h.get("name", ""))))
-			called = (inside if inside != "" else "model %d" % (int(h.size) % 100000)) + ("-" + str(LOOK_WORDS[h.look]) if LOOK_WORDS.has(h.get("look", 0)) else "") + ".glb"
+		if called == "":
+			bad.append("One has no name to go by: call its file after its token (goblin.glb), then add it again.")
+			continue
 		var to := folder().path_join(called.validate_filename())
+		_forgive(to.get_file())
 		if FileAccess.file_exists(to) and FileAccess.get_md5(to) == FileAccess.get_md5(p):
 			got.append(to.get_file())  # it's there already
 			continue
+		var part := to + ".adding"  # whole or not at all: the old one stays until the new one is all there
 		var bytes := FileAccess.get_file_as_bytes(p)
-		var f := FileAccess.open(to, FileAccess.WRITE) if not bytes.is_empty() else null
-		if f == null or not f.store_buffer(bytes):
+		var f := FileAccess.open(part, FileAccess.WRITE) if not bytes.is_empty() else null
+		var saved := f != null and f.store_buffer(bytes)
+		if f != null:
+			f.close()
+		if not (saved and _put(part, to)):
+			if FileAccess.file_exists(part):
+				DirAccess.remove_absolute(part)
 			bad.append("%s couldn't be saved in Documents/CharacterCompanion/Figures." % to.get_file())
 			continue
 		got.append(to.get_file())
 	if got.size():
 		bad.insert(0, "Added: %s." % ", ".join(got))
 	return " ".join(bad)
+
+# A finished file into its place. (Android can refuse to rename onto a file that's there.)
+static func _put(part: String, to: String) -> bool:
+	if DirAccess.rename_absolute(part, to) == OK:
+		return true
+	if FileAccess.file_exists(to):
+		DirAccess.remove_absolute(to)
+	return DirAccess.rename_absolute(part, to) == OK
+
+# What a model picked is called in the folder: its own file name; without one (Android's picker gives
+# links, some only a number) the name inside the model. "" when neither has a word in it: no token could
+# ever fit.
+static func name_for(path: String, h: Dictionary) -> String:
+	var file := path.get_file()
+	if path.begins_with("content://"):
+		file = _android_name(path)
+		if file == "":
+			file = path.uri_decode().get_file()
+			file = file.get_slice(":", file.get_slice_count(":") - 1)
+	var glb := file.get_extension().to_lower() == "glb"
+	var stem := file.get_basename() if glb else file
+	var inside := " ".join(words(str(h.get("name", ""))))
+	if h.is_empty() or (glb and (inside != "" or not words(stem).is_empty())):
+		return file
+	if inside != "":
+		return inside + ("-" + str(LOOK_WORDS[h.look]) if LOOK_WORDS.has(h.get("look", 0)) else "") + ".glb"
+	return stem + ".glb" if not words(stem).is_empty() else ""
+
+# A picked file's own name, asked of Android: its link often has only a number.
+static func _android_name(link: String) -> String:
+	if not Engine.has_singleton("AndroidRuntime"):
+		return ""
+	var uri: JavaObject = JavaClassWrapper.wrap("android.net.Uri").parse(link)
+	var app: JavaObject = Engine.get_singleton("AndroidRuntime").getApplicationContext()
+	var c: JavaObject = app.getContentResolver().query(uri, PackedStringArray(["_display_name"]), "", PackedStringArray(), "", null)
+	if JavaClassWrapper.get_exception() != null or c == null:
+		return ""
+	var out := str(c.getString(0)) if c.moveToFirst() else ""
+	c.close()
+	return out
 
 # "Goblin-Boss 2" -> ["goblin", "boss"]: small letters, no numbers, no signs.
 static func words(s: String) -> PackedStringArray:
@@ -117,7 +166,8 @@ static func _within(few: PackedStringArray, many: PackedStringArray) -> bool:
 			return false
 	return true
 
-# A GLB's first part, without opening the model: {size, name, look, height, faces}. {} when it isn't one.
+# A GLB's first part, without opening the model: {size, name, look, height, faces}. {} when it isn't one,
+# or when its parts point at each other in a way that would take the app down.
 static func head(path: String) -> Dictionary:
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null or f.get_length() < 20 or f.get_length() > BIGGEST:
@@ -129,12 +179,58 @@ static func head(path: String) -> Dictionary:
 	var n := f.get_32()
 	if f.get_32() != 0x4E4F534A or n > f.get_length():  # "JSON"
 		return {}
-	var j = JSON.parse_string(f.get_buffer(n).get_string_from_utf8())
-	if not j is Dictionary:
+	var j := JSON.new()  # quiet about a broken file
+	if j.parse(f.get_buffer(n).get_string_from_utf8()) != OK or not j.data is Dictionary or not _sound(j.data):
 		return {}
 	var out := {"size": f.get_length()}
-	out.merge(told(j))
+	out.merge(told(j.data))
 	return out
+
+# Every number that names another part names one that's there, and no part is inside itself: Godot's own
+# reader trusts them, and a file that lies ends the app.
+static func _sound(json: Dictionary) -> bool:
+	for k in ["nodes", "meshes", "skins", "animations", "scenes"]:
+		if not json.get(k, []) is Array or not json.get(k, []).all(func(x): return x is Dictionary):
+			return false
+	var nodes: Array = json.get("nodes", [])
+	var fits := func(x, many: int) -> bool: return x is float and x >= 0 and x < many and x == floorf(x)
+	var fit_nodes := func(d: Dictionary, k: String) -> bool:
+		return d.get(k, []) is Array and d.get(k, []).all(fits.bind(nodes.size()))
+	var up := PackedInt32Array()  # a node's parent
+	up.resize(nodes.size())
+	up.fill(-1)
+	for i in nodes.size():
+		var nd: Dictionary = nodes[i]
+		if nd.has("mesh") and not fits.call(nd.mesh, json.get("meshes", []).size()):
+			return false
+		if nd.has("skin") and not fits.call(nd.skin, json.get("skins", []).size()):
+			return false
+		if not fit_nodes.call(nd, "children"):
+			return false
+		for c in nd.get("children", []):
+			if up[int(c)] >= 0:
+				return false  # in two places
+			up[int(c)] = i
+	for i in nodes.size():
+		var at := i
+		for step in nodes.size() + 1:
+			at = up[at]
+			if at < 0:
+				break
+		if at >= 0:
+			return false  # round and round
+	for sk in json.get("skins", []):
+		if not fit_nodes.call(sk, "joints") or (sk.has("skeleton") and not fits.call(sk.skeleton, nodes.size())):
+			return false
+	for sc in json.get("scenes", []):
+		if not fit_nodes.call(sc, "nodes"):
+			return false
+	for an in json.get("animations", []):
+		for ch in an.get("channels", []) if an.get("channels", []) is Array else []:
+			var to = ch.get("target") if ch is Dictionary else null
+			if not to is Dictionary or (to.has("node") and not fits.call(to.node, nodes.size())):
+				return false
+	return true
 
 # What Panel Maker writes beside a model: its name, its height, and the face each pose has.
 static func told(json: Dictionary) -> Dictionary:
@@ -159,7 +255,10 @@ static func ready_scene(fig: Dictionary) -> PackedScene:
 		var had = ResourceLoader.load(kept, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE)
 		if had is PackedScene:
 			return had
+	if not _begin(str(fig.key)):
+		return null
 	var root := make(str(fig.path))
+	_end(str(fig.key))
 	if root == null:
 		return null
 	for n in root.find_children("*", "", true, false):
@@ -169,9 +268,44 @@ static func ready_scene(fig: Dictionary) -> PackedScene:
 	root.free()
 	if err != OK:
 		return null
-	DirAccess.make_dir_recursive_absolute(keep_dir)
-	ResourceSaver.save(ps, kept, ResourceSaver.FLAG_COMPRESS)
+	var part := kept.get_basename() + ".part.scn"  # (its ending tells the saver what to write)
+	if ResourceSaver.save(ps, part, ResourceSaver.FLAG_COMPRESS) != OK or not _put(part, kept):
+		DirAccess.remove_absolute(part)
 	return ps
+
+# A file that takes the whole app down (or a phone's memory) would do it every time the map opens: which
+# one is being made is written down first, and rubbed out after. Found there TRIES times: left alone.
+static func _begin(key: String) -> bool:
+	var tries := _tries()
+	if int(tries.get(key, 0)) >= TRIES:
+		return false
+	tries[key] = int(tries.get(key, 0)) + 1
+	_keep_tries(tries)
+	return true
+
+static func _end(key: String) -> void:
+	var tries := _tries()
+	tries.erase(key)
+	_keep_tries(tries)
+
+# The player put it in again: another chance.
+static func _forgive(file: String) -> void:
+	var tries := _tries()
+	for k in tries.keys():
+		if str(k).get_slice("|", 0) == file:
+			tries.erase(k)
+			_keep_tries(tries)
+
+static func _tries() -> Dictionary:
+	var f := FileAccess.open(keep_dir.path_join("making.json"), FileAccess.READ)
+	var j := JSON.new()
+	return j.data if f != null and j.parse(f.get_as_text()) == OK and j.data is Dictionary else {}
+
+static func _keep_tries(tries: Dictionary) -> void:
+	DirAccess.make_dir_recursive_absolute(keep_dir)
+	var f := FileAccess.open(keep_dir.path_join("making.json"), FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(tries))
 
 static func kept_path(fig: Dictionary) -> String:
 	return keep_dir.path_join(str(fig.key).md5_text() + ".scn")
@@ -181,6 +315,12 @@ static func tidy(figs: Array) -> void:
 	var mine := {}
 	for f in figs:
 		mine[kept_path(f).get_file()] = true
+	var tries := _tries()
+	var gone := tries.keys().filter(func(k): return not figs.any(func(f): return f.key == k))
+	for k in gone:
+		tries.erase(k)
+	if gone.size():
+		_keep_tries(tries)
 	if not DirAccess.dir_exists_absolute(keep_dir):
 		return
 	for f in DirAccess.get_files_at(keep_dir):
@@ -194,7 +334,7 @@ static func make(path: String) -> Node3D:
 		return null
 	var doc := GLTFDocument.new()
 	var st := GLTFState.new()
-	if doc.append_from_file(path, st) != OK:
+	if doc.append_from_file(path, st) != OK or Lighten.stop:  # (the app is closing)
 		return null
 	var about := told(st.json)
 	var faces: Dictionary = about.get("faces", {})
@@ -208,6 +348,8 @@ static func make(path: String) -> Node3D:
 	# from the graphics card, a frame of the running app every time (a second for one figure).
 	_true_colours(st)
 	Lighten.file(st, WANT, PX, func(n: String) -> bool: return not is_face(n) or faces.is_empty() or first.has(n))
+	if Lighten.stop:
+		return null
 	var plain := {}  # a part's name -> its mesh as plain numbers, to measure
 	for nd in st.get_nodes():
 		if nd.mesh >= 0:
@@ -215,6 +357,9 @@ static func make(path: String) -> Node3D:
 	# The last false keeps the joints that stand still in a pose (Panel Maker found a foot stayed behind).
 	var model := doc.generate_scene(st, 30, false, false) as Node3D
 	if model == null:
+		return null
+	if Lighten.stop:
+		model.free()
 		return null
 	var poses := PackedStringArray()
 	for ap in model.find_children("*", "AnimationPlayer", true, false):

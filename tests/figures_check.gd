@@ -37,6 +37,13 @@ func _model(inside := "", look := 0) -> Node3D:
 	skin.albedo_texture = ImageTexture.create_from_image(im)
 	skin.normal_enabled = true
 	skin.normal_texture = skin.albedo_texture
+	var shine := Image.create(1024, 1024, false, Image.FORMAT_RGB8)
+	shine.fill(Color(1.0, 0.7, 0.4))
+	skin.metallic = 1.0
+	skin.metallic_texture = ImageTexture.create_from_image(shine)
+	skin.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
+	skin.roughness_texture = skin.metallic_texture
+	skin.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
 	var top := Node3D.new()
 	top.name = "Person"
 	if inside != "":
@@ -122,6 +129,7 @@ func _run() -> void:
 	ok("coarser sets for far away are in it", lods.size() > 0, lods.size())
 	var skin := mi.mesh.surface_get_material(0) as BaseMaterial3D
 	ok("its picture 512 wide, no normal map", skin.albedo_texture != null and skin.albedo_texture.get_width() == 512 and not skin.normal_enabled, skin.albedo_texture)
+	ok("…its shine's picture too, still one for both", skin.metallic_texture != null and skin.metallic_texture.get_width() == 512 and skin.roughness_texture == skin.metallic_texture, [skin.metallic_texture, skin.roughness_texture])
 	ok("its height told by the file, and measured", is_equal_approx(fig.get_meta("height"), 0.7) and absf(fig.get_meta("tall") - 1.0) < 0.06, [fig.get_meta("height"), fig.get_meta("tall")])
 	var low := (mi.get_parent() as Node3D).position.y + mi.position.y - 0.5
 	var up := mi.get_parent()
@@ -181,6 +189,29 @@ func _run() -> void:
 	var was := FileAccess.get_md5(in_it)
 	ok("one picked in the folder itself stays whole", Figures.take_in(PackedStringArray([in_it])) == "Added: wolf.glb." and FileAccess.get_md5(in_it) == was)
 
+	# The one already there stays whole when the new one can't be written; nothing half done is left.
+	DirAccess.make_dir_recursive_absolute(in_it + ".adding")
+	DirAccess.make_dir_recursive_absolute(out.path_join("newer"))
+	_save(out.path_join("newer/wolf.glb"), "Wolf", 1)
+	told = Figures.take_in(PackedStringArray([out.path_join("newer/wolf.glb")]))
+	ok("couldn't be saved: said so, the old one whole", "wolf.glb couldn't be saved" in told and FileAccess.get_md5(in_it) == was, told)
+	DirAccess.remove_absolute(in_it + ".adding")
+	told = Figures.take_in(PackedStringArray([out.path_join("newer/wolf.glb")]))
+	ok("a newer one takes its place, no half files left", told == "Added: wolf.glb." and FileAccess.get_md5(in_it) != was
+		and not Array(DirAccess.get_files_at(Figures.dir_for_test)).any(func(f): return f.ends_with(".adding")), told)
+
+	# What a picked model is called: Android gives links.
+	var doc := "content://com.android.externalstorage.documents/document/"
+	var named := func(p: String, h: Dictionary) -> String: return Figures.name_for(p, h)
+	ok("a link to a file in the storage's first folder", named.call(doc + "primary%3Agoblin.glb", {"size": 9}) == "goblin.glb", named.call(doc + "primary%3Agoblin.glb", {"size": 9}))
+	ok("…and in Download", named.call(doc + "primary%3ADownload%2FBig%20Ogre.glb", {"size": 9}) == "Big Ogre.glb", named.call(doc + "primary%3ADownload%2FBig%20Ogre.glb", {"size": 9}))
+	ok("only a number: the name inside it", named.call("content://media/picker/0/1000012", {"size": 9, "name": "Lich", "look": 1}) == "lich-joking.glb", named.call("content://media/picker/0/1000012", {"size": 9, "name": "Lich", "look": 1}))
+	ok("no name anywhere: none made up", named.call("content://media/picker/0/1000012", {"size": 9}) == "" and named.call("/x/123.glb", {"size": 9}) == "")
+	_save(out.path_join("newer/123.glb"))
+	told = Figures.take_in(PackedStringArray([out.path_join("newer/123.glb")]))
+	ok("…it isn't added, and the way to do it is said", "goblin.glb" in told and not "Added" in told and not FileAccess.file_exists(Figures.dir_for_test.path_join("123.glb")), told)
+
+	_broken(out)
 	await _seven_taps(out, V3)
 	await _table_view(out, V3)
 
@@ -292,6 +323,139 @@ func _table_view(out: String, V3) -> void:
 	while on_map.call() == 0 and Time.get_ticks_msec() - t0 < 30000:
 		await process_frame
 	ok("the goblin's model stands on the map, the ogre keeps its standee", on_map.call() == 1, on_map.call())
+	await _on_the_map(rec, ch, net, mv, v3, V3)
+	mv._view_pop()
+	mv._view_pop() if pop.call("FigureLook_1") == null else null
+	var said: Label = pop.call("FiguresFailed")
+	ok("Table view names the files that couldn't be opened", said != null and "ogre.glb" in said.text and "loop.glb" in said.text and not "goblin.glb" in said.text, said.text if said != null else "no line")
 	mv.queue_free()
 	vp.queue_free()
 	await process_frame
+
+# A copy of a model whose list of parts is changed by `twist`: broken on purpose.
+func _twisted(from: String, to: String, twist: Callable) -> void:
+	var b := FileAccess.get_file_as_bytes(from)
+	var n := b.decode_u32(12)
+	var json: Dictionary = JSON.parse_string(b.slice(20, 20 + n).get_string_from_utf8())
+	twist.call(json)
+	var words := JSON.stringify(json).to_utf8_buffer()
+	while words.size() % 4:
+		words.append(0x20)
+	var out := b.slice(0, 20) + words + b.slice(20 + n)
+	out.encode_u32(8, out.size())
+	out.encode_u32(12, words.size())
+	FileAccess.open(to, FileAccess.WRITE).store_buffer(out)
+
+# Files that would take the app down with them.
+func _broken(out: String) -> void:
+	var good := Figures.dir_for_test.path_join("goblin.glb")
+	var body := func(j: Dictionary) -> Dictionary: return j.nodes.filter(func(n): return n.has("mesh"))[0]
+	var bad := {
+		"loop.glb": func(j): j.nodes[0]["children"] = [0.0],
+		"ring.glb": func(j): j.nodes.append_array([{"children": [float(j.nodes.size() + 1)]}, {"children": [float(j.nodes.size())]}]),
+		"twice.glb": func(j): j.nodes.append({"children": j.nodes[0].get("children", [])}),
+		"mesh.glb": func(j): body.call(j).mesh = 99.0,
+		"skin.glb": func(j): body.call(j)["skin"] = 5.0,
+		"joint.glb": func(j): j["skins"] = [{"joints": [0.0, 77.0]}],
+		"child.glb": func(j): j.nodes[0]["children"] = [-1.0],
+	}
+	for f in bad:
+		_twisted(good, out.path_join(f), bad[f])
+		ok("%s isn't opened" % f, Figures.head(out.path_join(f)).is_empty() and Figures.make(out.path_join(f)) == null)
+	_twisted(good, out.path_join("same.glb"), func(_j): pass)
+	ok("(the same one, unbroken, is)", not Figures.head(out.path_join("same.glb")).is_empty())
+	DirAccess.copy_absolute(out.path_join("loop.glb"), Figures.dir_for_test.path_join("loop.glb"))
+	var no := []
+	Figures.all(no)
+	ok("the folder's broken files by name", "loop.glb" in no and "ogre.glb" in no and no.size() == 2, no)
+
+	# The app died twice while one was being made: it's left alone, until it's put in again.
+	var wolf := Figures.pick(Figures.all(), ["Wolf"])
+	for i in 2:
+		ok("time %d: it's tried" % (i + 1), Figures._begin(wolf.key))
+	ok("the third time it's left alone", Figures.ready_scene(wolf) == null and not FileAccess.file_exists(Figures.kept_path(wolf)))
+	Figures.take_in(PackedStringArray([wolf.path]))
+	var ps := Figures.ready_scene(wolf)
+	ok("put in again: tried again, and it opens", ps != null and FileAccess.file_exists(Figures.kept_path(wolf)))
+	ok("…nothing half done left, nothing held against it", Figures._tries().is_empty() and not Array(DirAccess.get_files_at(Figures.keep_dir)).any(func(f): return ".part" in f), [Figures._tries(), DirAccess.get_files_at(Figures.keep_dir)])
+
+# The figures on the map: taps, poses, names, and what's let go.
+func _on_the_map(rec: Dictionary, ch: Dictionary, net, mv, v3, V3) -> void:
+	v3._watch_timer.stop()  # it would hide a pose that stays
+	var id_of := func(at: Vector2) -> String:
+		var i: int = v3.pick_token_at(at)
+		return "" if i < 0 else str(rec.tokens[i].id)
+	var head: Vector2 = v3.world_to_screen(Vector3(4.5, 1.0, 5.5))
+	ok("a tap on its head picks it", id_of.call(head) == "g1", id_of.call(head))
+	ok("the marks over it are over its head", v3._mid_up(0).y > 0.5)
+	var pose := func() -> String:
+		for k in v3._token_nodes:
+			if v3._token_nodes[k].get("figure") != null:
+				return str(v3._token_nodes[k].sig[2])
+		return ""
+	ok("it stands", pose.call() == "stand", pose.call())
+	mv._swings.append(load("res://ui/fx/attack_fx.gd").start({"id": "s1", "attack": "Scimitar", "type": "slashing", "how": "hit"}, rec.tokens[0], rec.tokens[1]))
+	v3.mark_dirty()
+	for i in 3:
+		await process_frame
+	ok("its blow in the air: it attacks", pose.call() == "attack", pose.call())
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 2500 and pose.call() != "stand":
+		await process_frame
+	ok("the blow over: it stands again", pose.call() == "stand", pose.call())
+
+	# Another map's screen asked for a model and closed: this one hears of it all the same.
+	v3._check_external_changes()
+	for i in 3:
+		await process_frame
+	var gone := RefCounted.new()
+	var ref: WeakRef = weakref(gone)
+	gone = null
+	V3._fig_busy = "x"
+	V3._fig_task = WorkerThreadPool.add_task(func(): pass)
+	V3._figure_done("x", null, ref)
+	v3._dirty = false
+	v3._check_external_changes()
+	ok("one made ready for another screen: this one draws again", v3._dirty)
+
+	# Names: what the token's picture shows.
+	var me := {"id": "p", "name": "Rowan", "me": true}
+	ok("a druid: by their name", v3._figure_names(me) == ["Rowan"], v3._figure_names(me))
+	mv.ch["state"] = {"shape": {"key": "dire-wolf"}}
+	ok("in a beast's shape: the beast, and only that", v3._figure_names(me) == ["dire wolf"], v3._figure_names(me))
+	mv.ch.erase("state")
+	var secret := {"id": "s", "name": "Old Tam", "art": "doppel-thing"}
+	ok("the DM: a monster under another name, by its kind too", v3._figure_names(secret) == ["Old Tam", "doppel thing"], v3._figure_names(secret))
+	mv.ch = {"identity": {"name": "Rowan"}}
+	net.role = "guest"
+	ok("(a player's screen)", not mv._dm_here())
+	ok("a player: not when its picture doesn't show", v3._figure_names(secret) == ["Old Tam"], v3._figure_names(secret))
+	ok("a player: a goblin with a name of its own is still a goblin", v3._figure_names({"id": "s", "name": "Snell", "art": "goblin"}) == ["Snell", "goblin"])
+	net.role = "host"
+	mv.ch = ch
+
+	# Let go of when they aren't on show.
+	ok("(held while they are)", not V3._fig_scenes.is_empty() and not V3._fig_mats.is_empty())
+	v3.set_figures_look(2)
+	ok("another look: the last one's let go", V3._fig_scenes.is_empty() and V3._fig_mats.is_empty())
+	t0 = Time.get_ticks_msec()
+	while V3._fig_scenes.is_empty() and Time.get_ticks_msec() - t0 < 30000:
+		await process_frame
+	v3.set_tokens_mode("pucks")
+	ok("pucks: let go", V3._fig_scenes.is_empty() and V3._fig_mats.is_empty())
+	v3.set_tokens_mode("figures")
+	DirAccess.remove_absolute(Figures.kept_path(Figures.pick(Figures.all(), ["Goblin"])))
+	t0 = Time.get_ticks_msec()
+	while V3._fig_busy == "" and Time.get_ticks_msec() - t0 < 5000:
+		await process_frame
+	ok("(one is being made)", V3._fig_busy != "")
+	V3.clear_caches()
+	ok("closing then: it's given up, nothing held, nothing waited for", V3._fig_busy == "" and V3._fig_task == -1 and not Lighten.stop and V3._figs.is_empty())
+	V3._figure_done("late", null, ref)
+	ok("…and its late word isn't kept", not V3._fig_scenes.has("late"))
+	for i in 3:
+		await process_frame
+	v3.set_tokens_mode("figures")
+	t0 = Time.get_ticks_msec()
+	while V3._fig_scenes.is_empty() and Time.get_ticks_msec() - t0 < 30000:
+		await process_frame

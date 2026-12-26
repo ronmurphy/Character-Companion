@@ -310,6 +310,18 @@ func _fit_sheet(dim: Control) -> void:
 	var high := maxf(80 * K.S, minf(room, ceilf((sc.get_child(0) as Control).get_combined_minimum_size().y)))
 	if not is_equal_approx(sc.custom_minimum_size.y, high):
 		sc.custom_minimum_size.y = high
+	# A holder that was taller keeps its old edges when it shrinks: put back at the bottom, as tall as it is.
+	var tall := holder.get_combined_minimum_size().y
+	if not is_equal_approx(holder.size.y, tall) or not is_equal_approx(holder.offset_top, -tall):
+		holder.offset_bottom = 0.0
+		holder.offset_top = 0.0  # (the same number again would change nothing)
+		holder.offset_top = -tall
+	# The keyboard came or went: the box being typed in stays in sight.
+	if not is_equal_approx(sc.size.y, float(sc.get_meta("was_high", sc.size.y))):
+		var f := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+		if f != null and sc.is_ancestor_of(f):
+			sc.ensure_control_visible(f)
+	sc.set_meta("was_high", sc.size.y)
 
 func _process(_d: float) -> void:
 	for dim in overlay.get_children():

@@ -21,6 +21,8 @@ extends RefCounted
 #
 # It can run in a thread, before the model is in the scene. 0.25 s on a laptop for 100,000 triangles.
 
+static var stop := false  # set it from the main thread (the app closes): file() gives up at its next part
+
 const FEWEST := 200  # triangles: a part this small (an eye, a brow, a buckle) stays whole, and none is thinned below it
 
 static func count(m: Mesh) -> int:
@@ -72,9 +74,13 @@ static func file(st: GLTFState, want: int, px: int, shown := Callable()) -> void
 			total += _count_of(meshes[nd.mesh].mesh)
 	var share := minf(1.0, float(want) / maxf(1.0, total))
 	for gm in meshes:
+		if stop:
+			return
 		gm.mesh = _made(gm.mesh, share)
 	var small := {}
 	for m in st.get_materials():
+		if stop:
+			return
 		if m is BaseMaterial3D:
 			_lighter(m, px, small)  # this file was just read: nobody else has these
 
@@ -99,8 +105,8 @@ static func _lighter(m: BaseMaterial3D, px: int, small: Dictionary) -> void:
 	# The dents a normal map draws don't show at this size, and it costs as much as the colours.
 	m.normal_enabled = false
 	m.normal_texture = null
-	m.albedo_texture = _smaller(m.albedo_texture, px, small)
-	m.emission_texture = _smaller(m.emission_texture, px, small)
+	for k in ["albedo_texture", "emission_texture", "metallic_texture", "roughness_texture", "ao_texture"]:
+		m.set(k, _smaller(m.get(k), px, small))  # the last three are often one picture: made once
 
 static func _smaller(t: Texture2D, px: int, small: Dictionary) -> Texture2D:
 	if t == null or maxi(t.get_width(), t.get_height()) <= px:
