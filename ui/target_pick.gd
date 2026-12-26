@@ -182,8 +182,12 @@ static func hides_of(f: Dictionary) -> Callable:
 # Whether a token is within reach_ft of mine (as the list outlines it), with no wall, window or shut
 # door between (walls: the map's; the user, 2026-12-10: Eri's Fire Bolt flew out of her room at an
 # old target that had moved).
-static func reaches(me: Dictionary, tg: Dictionary, reach_ft: int, walls := []) -> bool:
-	return gap(me, tg) <= maxi(1, reach_ft / 5) and not walled(walls, me, tg, reach_ft > 10)
+# feet: what a square of the map is (feet_of).
+static func reaches(me: Dictionary, tg: Dictionary, reach_ft: int, walls := [], feet := 5) -> bool:
+	return gap(me, tg) <= maxi(1, reach_ft / feet) and not walled(walls, me, tg, reach_ft > 10)
+
+static func feet_of(net) -> int:
+	return maxi(1, int(net.grid_feet())) if net != null and net.has_method("grid_feet") else 5
 
 # Whether a wall or a shut door is between two tokens, every line from a corner of one to a corner
 # of the other blocked (core/walls.gd sees: 5e's total cover). ranged: through a window too (an
@@ -260,7 +264,7 @@ static func can_reach(tree: SceneTree, target_id: String, reach_ft: int) -> bool
 		return true
 	for tk in f.toks:
 		if tk is Dictionary and str(tk.get("id", "")) == target_id:
-			return reaches(f.toks[f.mine], tk, reach_ft, walls_of(f))
+			return reaches(f.toks[f.mine], tk, reach_ft, walls_of(f), feet_of(f.net))
 	return true
 
 # An enemy right beside my token (5 ft) while my target isn't (the user, 2026-12-10: Eri's Fire
@@ -392,7 +396,8 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 		return false
 	var me: Dictionary = _toks[_mine]
 	var now := str(me.get("target", "")) if from_id == "" else ""
-	var reach := maxi(1, reach_ft / 5)
+	var feet := feet_of(_net)
+	var reach := maxi(1, reach_ft / feet)
 	var walls := walls_of({"map": _map, "net": _net})  # a summoned weapon flies over them (core/table_net.gd summon_path)
 	var rows := []
 	var hides := hides_of({"map": _map, "net": _net})
@@ -449,7 +454,7 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 			v.add_child(pic)
 			_pic = pic
 	var list := K.VB(6)
-	var most := maxi(1, (max_ft if max_ft > 0 else reach_ft) / 5)  # squares it reaches at all
+	var most := maxi(1, (max_ft if max_ft > 0 else reach_ft) / feet)  # squares it reaches at all
 	var greyed := false
 	for row in rows:
 		var cur: bool = str(row.tk.id) == now
@@ -472,7 +477,7 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 			t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	elif greyed:
 		# Past its reach, greyed (the user, 2026-12-09); still there to pick: the app never stops anyone.
-		v.add_child(K.L("Greyed: farther than %s reaches (%s)." % [what if what != "" else "it", reach_words(max_ft if max_ft > 0 else reach_ft)],
+		v.add_child(K.L("Greyed: farther than %s reaches (%s)." % [what if what != "" else "it", reach_words(max_ft if max_ft > 0 else reach_ft, feet)],
 			t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var none := K.L(("The rest at %s" % str(_picked[-1].get("name", "it"))) if _again else ("That's all" if _picked.size() else "Nobody in particular"), t.fb, 14, t.accent)
 	none.custom_minimum_size.y = 34 * K.S
@@ -571,7 +576,7 @@ func _out_row(row: Dictionary, what: String, ft: int) -> Control:
 	# 2026-12-10: Eri's Fire Bolt flew out of her room at an old target).
 	var wall: bool = row.get("walled", false)
 	var top := K.HB(10, [K.center_v(token_face(tk, str(tk.get("name", "?")).left(1).to_upper(), ring_color(_pic, tk))), K.expand(K.center_v(mid)), K.center_v(K.L("behind a wall" if wall else "out of reach", t.fb, 12, t.danger, HORIZONTAL_ALIGNMENT_RIGHT))])
-	var said := K.L(("A wall is between you and %s. Did one of you move?" % str(tk.get("name", "it"))) if wall else "%s reaches %s. Did you move your token?" % [("Your " + what) if what != "" else "It", reach_words(ft)], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	var said := K.L(("A wall is between you and %s. Did one of you move?" % str(tk.get("name", "it"))) if wall else "%s reaches %s. Did you move your token?" % [("Your " + what) if what != "" else "It", reach_words(ft, feet_of(_net))], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	var move := _btn("Move first")
 	K.on_tap(move, _finish.bind({"cancel": true, "move": true}))
 	var anyway := _btn("Attack anyway")
@@ -589,8 +594,8 @@ func _btn(text: String) -> Control:
 	return b
 
 # "1 square", "2 squares" (melee, a reach weapon), else feet ("120 ft", a bow's "600 ft").
-static func reach_words(ft: int) -> String:
-	var n := maxi(1, ft / 5)
+static func reach_words(ft: int, feet := 5) -> String:
+	var n := maxi(1, ft / feet)
 	return ("%d square%s" % [n, "" if n == 1 else "s"]) if n <= 2 else "%d ft" % ft
 
 # Aim my token (the map's own aim when it's on screen: it knows host from guest), then answer.

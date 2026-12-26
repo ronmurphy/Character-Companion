@@ -34,10 +34,10 @@ Beyond. The page numbers here are the PDF's. Only these two: nothing from the PH
 | 1 | [Making a character](srd/01-making-a-character.md): the steps, scores, levels, multiclassing, alignment, languages, inspiration | 56–60, 76 | 19–27 | 2026-12-24, Claude | 48 | 37 | 3 | 2 | 6 |
 | 2 | [Species, backgrounds, feats](srd/02-species-backgrounds-feats.md) | 3–7, 60–61, 75 | 83–88 | 2026-12-24, Claude | 50 | 21 | 15 | 4 | 10 |
 | 3 | [Barbarian, Bard, Cleric](srd/03-barbarian-bard-cleric.md) | 8–18 | 28–40 | 2026-12-24, Claude | 61 | 31 | 23 | 0 | 7 |
-| 4 | [Druid, Fighter, Monk](srd/04-druid-fighter-monk.md) | 19–29 | 41–52 | 2026-12-24, Claude | 71 | 31 | 29 | 7 | 4 |
-| 5 | [Paladin, Ranger, Rogue](srd/05-paladin-ranger-rogue.md) | 30–41 | 53–64 | 2026-12-24, Claude | 79 | 29 | 31 | 9 | 10 |
+| 4 | [Druid, Fighter, Monk](srd/04-druid-fighter-monk.md) | 19–29 | 41–52 | 2026-12-24, Claude | 71 | 28 | 32 | 7 | 4 |
+| 5 | [Paladin, Ranger, Rogue](srd/05-paladin-ranger-rogue.md) | 30–41 | 53–64 | 2026-12-24, Claude | 79 | 27 | 33 | 9 | 10 |
 | 6 | [Sorcerer, Warlock, Wizard](srd/06-sorcerer-warlock-wizard.md) | 42–55 | 64–82 | 2026-12-25, Claude | 53 | 20 | 22 | 2 | 9 |
-| 7 | [Equipment](srd/07-equipment.md): coins, weapons, armor, tools, gear, mounts, expenses, crafting | 62–74 | 89–103 | 2026-12-25, Claude | 76 | 30 | 25 | 8 | 13 |
+| 7 | [Equipment](srd/07-equipment.md): coins, weapons, armor, tools, gear, mounts, expenses, crafting | 62–74 | 89–103 | 2026-12-25, Claude | 76 | 29 | 26 | 8 | 13 |
 | 8 | [Checks, saves, advantage, actions, exploring, moving, light, resting, downtime](srd/08-checks-exploring-resting.md) | 76–89 | 5–12 | 2026-12-25, Claude | 71 | 34 | 14 | 10 | 13 |
 | 9 | [Combat, damage, healing, dying](srd/09-combat.md) | 90–99 | 13–18 | 2026-12-25, Claude | 50 | 26 | 13 | 0 | 11 |
 | 10 | [How spellcasting works](srd/10-spellcasting.md) | 100–104 | 104–107 | 2026-12-25, Claude | 58 | 35 | 12 | 6 | 5 |
@@ -58,7 +58,7 @@ The class lists (2014 pages 105–113, and each class's list in 2024) go with th
 |---|---|---|---|---|---|---|---|---|---|
 | Cantrips | 24 | 27 | 2026-12-25, Claude | [spells-0](srd/spells-0.md) | 31 | 8 | 13 | 8 | 2 |
 | 1 | 49 | 57 | 2026-12-25, Claude | [spells-1](srd/spells-1.md) | 57 | 16 | 22 | 14 | 5 |
-| 2 | 54 | 57 | 2026-12-25, Claude | [spells-2](srd/spells-2.md) | 58 | 24 | 15 | 14 | 5 |
+| 2 | 54 | 57 | 2026-12-25, Claude | [spells-2](srd/spells-2.md) | 58 | 23 | 16 | 14 | 5 |
 | 3 | 42 | 42 | 2026-12-25, Claude | [spells-3](srd/spells-3.md) | 42 | 8 | 19 | 10 | 5 |
 | 4 | 31 | 34 | 2026-12-25, Claude | [spells-4](srd/spells-4.md) | 34 | 11 | 14 | 4 | 5 |
 | 5 | 37 | 38 | 2026-12-25, Claude | [spells-5](srd/spells-5.md) | 38 | 8 | 10 | 9 | 11 |

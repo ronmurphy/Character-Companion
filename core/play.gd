@@ -1163,6 +1163,12 @@ static func trackers(ch: Dictionary) -> Array:
 		var r: Dictionary = res[i]
 		var mx := int(U.num(r.get("max")))
 		var from := str(r.get("maxFrom", ""))
+		# 2014's Divine Sense: "1 + your Charisma modifier". By its name: its number was written down as the level was taken, and
+		# stayed when Charisma changed.
+		var plus := 0
+		if from == "" and str(r.get("name")) == "Divine Sense":
+			from = "cha"
+			plus = 1
 		if from == "prof":
 			var lv := 0
 			for c in U.ag(ch, "classes"):
@@ -1171,7 +1177,7 @@ static func trackers(ch: Dictionary) -> Array:
 		elif from in Rules.ABILS:
 			if abil == null:
 				abil = Rules.compute(ch).abilities
-			mx = maxi(1, int(abil[from].mod))
+			mx = maxi(1, plus + int(abil[from].mod))
 		out.append({"key": "res:%d" % i, "name": str(r.get("name")), "max": mx, "used": mini(int(U.num(r.get("used"))), mx),
 			"reset": str(r.get("reset", "long")), "kind": "resource"})
 	var spells := U.ag(ch, "spells")
@@ -1462,6 +1468,17 @@ static func _free_name(ch: Dictionary, sp: Dictionary) -> String:
 		return src
 	return "Favored Enemy" if _rules(ch) == "2024" and _hunters_mark(sp) else ""
 
+# 2024's Natural Recovery (a Land druid's, 6): "You can cast one of the level 1+ spells that you have prepared from your Circle
+# Spells feature without expending a spell slot", once a long rest. One cast for all of them, so never by itself: asked for
+# with at_level 0 (the opened spell's Free, ui/sheet.gd _spell_open). Spent: in state.slotsOnce, which a long rest clears.
+const CIRCLE := "Circle Spells"
+static func circle_free(ch: Dictionary, sp: Dictionary) -> bool:
+	if _rules(ch) != "2024" or int(U.num(sp.get("level"))) <= 0 or not U.truthy(sp.get("alwaysPrepared")) or sp.get("uses") != null \
+			or not ["druid", "circle", "class"].any(func(w): return str(sp.get("source", "")).to_lower().begins_with(w)) or U.dg(U.dg(ch, "state"), "slotsOnce").has(CIRCLE) \
+			or Effects.class_level(ch, "Druid") < 6 or not Effects.has_feature(ch, "Natural Recovery"):
+		return false
+	return load("res://core/maker.gd").LANDS["2024"].values().any(func(l): return l.any(func(names): return str(sp.get("name", "")) in names))
+
 # The cast's message line: "Free cast (Favored Enemy): 1 left", or "Free cast: 1 left"; an item's
 # uses (D&D Beyond's) "From Wand of Webs: 1 left".
 static func free_words(fc: Dictionary) -> String:
@@ -1501,6 +1518,8 @@ static func _slots_now(ch: Dictionary, sp: Dictionary) -> bool:
 # buttons while they last), a Favored Enemy counter at the spell's own level (a higher slot picked on
 # purpose is a slot: the free cast is at the lowest level). {} when it's a slot's (or nothing's).
 static func _free_now(ch: Dictionary, sp: Dictionary, at_level: int) -> Dictionary:
+	if at_level == 0 and circle_free(ch, sp):
+		return {"key": "circle", "name": "Natural Recovery", "left": 1, "max": 1}
 	var fc := free_cast(ch, sp)
 	if fc.is_empty() or int(fc.left) <= 0 or (str(fc.key) != "own" and at_level > int(U.num(sp.get("level")))):
 		return {}
@@ -1567,6 +1586,10 @@ static func _cast_spend(ch: Dictionary, i: int, at_level: int, pact := false) ->
 		sp.uses["used"] = int(U.num(sp.uses.get("used"))) + 1
 		last_spent = {"uses": str(sp.get("name", ""))}
 		return lv
+	if str(fc.get("key", "")) == "circle":
+		_state(ch)["slotsOnce"] = U.dg(_state(ch), "slotsOnce").merged({CIRCLE: true})
+		last_spent = {"once": CIRCLE, "name": str(fc.name)}
+		return lv
 	if not fc.is_empty():
 		set_used(ch, str(fc.key), int(U.num(_target(ch, str(fc.key)).get("used"))) + 1)
 		last_spent = {"free": str(fc.key), "name": str(fc.name)}
@@ -1588,7 +1611,7 @@ static func _cast_spend(ch: Dictionary, i: int, at_level: int, pact := false) ->
 
 # What the last cast() spent, to give it back when the DM takes the spell back (core/table_net.gd
 # heal_back): {key: "slot:N" / "pact", level} for a slot, {uses: the spell's name} for its own
-# uses, {free: the counter's key, name} for a Favored Enemy counter's, {item} for an item's charges,
+# uses, {free: the counter's key, name} for a Favored Enemy counter's, {once, name} for Natural Recovery's, {item} for an item's charges,
 # {} for a cantrip; mats: the materials it used up (core/materials.gd take).
 static var last_spent := {}
 
@@ -1637,6 +1660,9 @@ static func _unspend_one(ch: Dictionary, spent: Dictionary) -> String:
 			if sp is Dictionary and str(sp.get("name", "")) == str(spent.uses) and sp.get("uses") is Dictionary and int(U.num(sp.uses.get("used"))) > 0:
 				sp.uses["used"] = int(U.num(sp.uses.used)) - 1
 				return "a use of %s" % str(spent.uses)
+	if U.dg(_state(ch), "slotsOnce").has(spent.get("once", "")):
+		ch.state.slotsOnce.erase(spent.once)
+		return "%s's free cast" % str(spent.get("name", ""))
 	if str(spent.get("free", "")) != "":  # a Favored Enemy counter's free cast (#23)
 		var fe = _target(ch, str(spent.free))
 		if fe is Dictionary and int(U.num(fe.get("used"))) > 0:

@@ -518,7 +518,7 @@ func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 	if jp.get("walk", false):  # a readied move, paid for first (as ui/map_view.gd has it): rough ground can cost more than is left
 		var rw := _way(net, me, was, at)
 		if not net.ready_walk(int(rw.steps) * MP.feet(rec), at, int(rw.rough) * MP.feet(rec)):
-			net.say("turn", "That's farther than your readied move: %d ft." % int(jp.ft), 4.0)
+			net.say("turn", "That's farther than this move: %d ft." % int(jp.ft), 4.0)
 			return
 	net.free_start()  # Speed: the move begins where it stands (a DM's drag seen) before it goes
 	var way := _way(net, me, was, at)

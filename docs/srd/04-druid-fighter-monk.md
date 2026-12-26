@@ -10,7 +10,7 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | The class tables, levels 1–20 | p. 19, 24, 26 | p. 41, 47, 50 | `data/srd_classes.json` | maker, level_up | right |
-| Hit Die, saves, armor, weapons, skills, starting gear | p. 19, 24, 26 | p. 41, 47, 49 | `data/srd_origins.json`, `core/maker.gd` | maker | right |
+| Hit Die, saves, armor, weapons, skills, starting gear | p. 19, 24, 26 | p. 41, 47, 49 | `data/srd_origins.json`, `core/maker.gd`. 2014's Fighter with a bow has the two handaxes | maker, duet_options | **fixed** |
 | What a second class trains you in | (p. 57) | p. 41, 47, 49 | `core/multiclass.gd` | multiclass | right |
 | Extra Attack (a fighter's 2 at 11, 3 at 20) | p. 25, 27 | p. 48, 51 | `core/fight.gd turn_kit` | turn_lock | right |
 
@@ -21,7 +21,7 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Druidic; 2024: Speak with Animals always prepared | p. 19 | p. 42 | `core/maker.gd class_mods`, `data/srd_origins.json` class_spells | srd_duet_1224 | right |
 | Spellcasting: prepared, WIS + level (2024: the table), ritual, focus | p. 19–20 | p. 42 | `core/spell_list.gd`, `core/materials.gd` | spell_add, materials | right |
 | Primal Order: Magician or Warden | | p. 42 | `core/maker.gd ORDERS` | build_plan | right |
-| Wild Shape: 2014 an action, twice a rest; 2024 a bonus action, one back on a short rest | p. 20 | p. 42 | `core/play.gd take_shape`, `core/bonus.gd` | srd_druid, hp_rest | right |
+| Wild Shape: 2014 an action, twice a rest; 2024 a bonus action, one back on a short rest | p. 20 | p. 42 | `core/play.gd take_shape`, `core/bonus.gd`. A beast's second kind of damage (a spider's poison) is rolled with the hit | srd_druid, hp_rest, duet_options | **fixed** |
 | Which beasts: CR 1/4, 1/2, 1; swimming and flying | p. 20 | p. 42 | `core/play.gd wild_limits` | srd_druid | right |
 | 2024's four, six, eight known forms | | p. 42 | Every beast allowed is listed; the ones you know aren't kept | | **partly** |
 | In the shape: its numbers, your mind, the higher skill and save, its senses, no spells | p. 20–21 | p. 43 | `core/engine.gd`, `core/effects.gd no_casting` | srd_druid | right |
@@ -39,7 +39,7 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Archdruid, Nature Magician: Wild Shapes into a slot | | p. 43 | `core/slots_back.gd mage`, in the same window | slots_back | **fixed** |
 | Timeless Body, Longevity | p. 21 | p. 43 | | | at the table |
 | Land, a bonus cantrip | p. 21 | | `core/spell_list.gd` | spell_add | right |
-| Land, Natural Recovery: slots back on a short rest, half your level | p. 21 | p. 46 | `core/slots_back.gd recovery`: asked as a short rest ends, or from its counter | slots_back | **fixed** |
+| Land, Natural Recovery: slots back on a short rest, half your level | p. 21 | p. 46 | `core/slots_back.gd recovery`: asked as a short rest ends, or from its counter. The circle spell cast free once a long rest: `Free` in the opened spell, and asked when its slots are out (`core/play.gd circle_free`) | slots_back, duet_options | **fixed** |
 | Land, the circle's spells | p. 21–22 | p. 46 | `core/maker.gd LANDS`: 2014's picked at level 3, 2024's asked after each long rest, Nature's Ward's damage with it. For one made in the app; D&D Beyond sends its own | spell_add, class_leftovers | **fixed** |
 | Land's Aid: 2d6 to those you choose in 10 ft, 2d6 back to one | | p. 46 | `ui/sheet.gd lands_aid`, from the turn's Action list, placed as an area spell is | class_leftovers | **fixed** |
 | Land's Stride: no extra cost, advantage against magic plants | p. 22 | | The advantage is a reminder on the save card (`core/engine.gd`); rough ground costs them nothing more (`core/footing.gd eased`: the app can't tell a spell's from other) | class_leftovers, rough_ground | **fixed** |
@@ -61,7 +61,7 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Studied Attacks: advantage after a miss | | p. 48 | `ui/sheet.gd _studies`, once the DM's device says it missed | class_leftovers | **fixed** |
 | Champion, critical on 19, on 18 at 15 | p. 25 | p. 49 | `core/play.gd` | srd_fixes | right; 2014's Unarmed Strike waits for the owner |
 | Champion, Remarkable Athlete: 2014 half your bonus; 2024 advantage | p. 25 | p. 49 | `core/engine.gd _half_prof`, `core/maker.gd class_mods` | srd_fixes | right |
-| Champion, 2024: half your Speed after a critical hit | | p. 49 | `ui/sheet.gd _walk_watch`, once the DM's device says it hit | class_leftovers | **fixed** |
+| Champion, 2024: half your Speed after a critical hit | | p. 49 | `ui/sheet.gd _walk_watch`, once the DM's device says it hit. After an opportunity attack too, till the turn moves on (`core/table_net.gd off_walk`) | class_leftovers, duet_options | **fixed** |
 | Champion, a second style | p. 25 | p. 49 | `core/maker.gd asks` | build_plan | right |
 | Champion, Heroic Warrior: Heroic Inspiration as your turn starts | | p. 49 | `core/class_play.gd turn_start` | druid_fighter_monk | **fixed** |
 | Champion, Survivor: 5 + CON hit points as your turn starts, at half or less | p. 25 | p. 49 | `core/class_play.gd turn_start` | druid_fighter_monk | **fixed** |
@@ -72,7 +72,7 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Unarmored Defense, Unarmored Movement | p. 26–27 | p. 50–51 | `core/engine.gd` | maker | right |
-| Martial Arts: the die, Dexterity, a strike as a bonus action | p. 26–27 | p. 50 | `core/engine.gd arts_block`, `core/bonus.gd` | srd_fixes | right |
+| Martial Arts: the die, Dexterity, a strike as a bonus action | p. 26–27 | p. 50 | `core/engine.gd arts_block`, `core/bonus.gd`. The off hand's Light weapon rolls the die too | srd_fixes, duet_options | **fixed** |
 | Ki and Focus Points; Flurry of Blows, Patient Defense, Step of the Wind | p. 27 | p. 50–51 | `core/bonus.gd _focus` | bonus, srd_fixes | right |
 | Heightened Focus | | p. 51–52 | `core/bonus.gd` | srd_fixes | right |
 | Uncanny Metabolism: all points back at initiative, and hit points | | p. 51 | `ui/sheet.gd metabolize`: offered in the fight's first round, points back, the die + level healed | class_leftovers | **fixed** |

@@ -863,7 +863,8 @@ static func mast_put(f: Dictionary, id: String, rec: Dictionary) -> bool:
 	var by := str(rec.get("by", ""))
 	if e.is_empty() or by == "" or not (str(rec.get("p", "")) in load("res://core/mastery.gd").KEPT):
 		return false
-	mast_off(f, id, str(rec.get("uid", "")))
+	# (A mummy's glare holds two conditions: only the same one of that hit's goes.)
+	_mast_drop(f, func(_e, m): return str(rec.get("uid", "")) != "" and str(m.get("uid", "")) == str(rec.uid) and str(m.get("cond", "")) == str(rec.get("cond", "")))
 	var l: Array = e.get("mast", []) if e.get("mast") is Array else []
 	if str(rec.p) == "Hamstring":  # "can be affected by only one Hamstring Blow at a time—the most recent one"
 		l = l.filter(func(m): return m is Dictionary and str(m.get("p", "")) != "Hamstring")
@@ -959,6 +960,15 @@ static func mast_by(e: Dictionary, p: String, by := "") -> Array:
 		if m is Dictionary and str(m.get("p", "")) == p and (by == "" or str(m.get("by", "")) == by) and not (str(m.get("name", "?")) in out):
 			out.append(str(m.get("name", "?")))
 	return out
+
+# How many different things slow it 10 ft: the Slow mastery once, however many hits ("doesn't exceed 10 feet" is said of the
+# weapons with it), and Ray of Frost or a goliath's Frost's Chill beside it, once each (a spell doesn't add to itself).
+static func slows(e: Dictionary) -> int:
+	var of := {}
+	for m in e.get("mast", []) if e.get("mast") is Array else []:
+		if m is Dictionary and str(m.get("p", "")) == "Slow":
+			of[str(m.get("spell", ""))] = true
+	return of.size()
 
 # Those whose Staggering Blow still waits for its next save.
 static func staggered(e: Dictionary) -> Array:

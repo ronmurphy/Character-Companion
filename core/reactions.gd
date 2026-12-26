@@ -144,6 +144,8 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 			continue
 		if name == "Superior Hunter's Defense" and Play._rules(ch) != "2024":
 			continue  # (2014's is a choice of others by this name)
+		if k.get("guard", false) and h.has("each") and _half_back(h, true) == 0:
+			continue  # resistant to all of it already
 		if (save and name in ATTACK_ONLY) or (no_creature and k.get("effect", "") == "rebuke"):
 			continue
 		var res := _resource(ch, name)
@@ -197,6 +199,18 @@ static func _spell_cost(ch: Dictionary, i: int, lv: int) -> String:
 # hit: the hit as sent ({from, attack, roll, ac, dmg, type, taken}). Returns the message for the
 # DM: {name, effect, lines: [text…], ...}: rebuke {dmg, type, dc, save, dice}; shield {ac, new_ac,
 # misses}; halve {back}; tell {roll}.
+# What halving a hit gives back. guard: by resistance (Superior Hunter's Defense), which counts once: not for the types
+# a resistance halved already (core/table_net.gd take_hit: each, halved).
+static func _half_back(hit: Dictionary, guard: bool) -> int:
+	if not guard or not (hit.get("each") is Dictionary):
+		var taken := int(hit.get("taken", hit.get("dmg", 0)))
+		return taken - taken / 2
+	var back := 0
+	for k in hit.each:
+		if not k in U.ag(hit, "halved"):
+			back += int(hit.each[k]) - int(hit.each[k]) / 2
+	return back
+
 static func use(ch: Dictionary, r: Dictionary, hit: Dictionary) -> Dictionary:
 	var c: Dictionary = Rules.compute(ch)
 	var who := str(U.dg(ch, "identity").get("name", "A player"))
@@ -250,7 +264,7 @@ static func use(ch: Dictionary, r: Dictionary, hit: Dictionary) -> Dictionary:
 					"at": int(Time.get_unix_time_from_system()), "fight": "", "round": 0, "rounds": 1, "hours": 0.0})
 		"halve":
 			var taken := int(hit.get("taken", hit.get("dmg", 0)))
-			out["back"] = taken - taken / 2
+			out["back"] = _half_back(hit, r.get("guard", false) == true)
 			out.lines = ["Half the damage: %d back of %d" % [out.back, taken]]
 			if r.get("guard", false) and str(r.get("turn_key", "")) != "":  # core/effects.gd resists; ended by core/table_net.gd _buzz_turn (turn: the hit's)
 				var st := Play._state(ch)

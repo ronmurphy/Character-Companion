@@ -386,11 +386,12 @@ func _run() -> void:
 		ok("Reach: my token found among the table's tokens", tt.mine >= 0 and str(tt.toks[tt.mine].get("owner", "")) == "bbbb", tt)
 		if tt.mine >= 0:
 			var far: int = TP.gap(tt.toks[tt.mine], net.table_token(str(foe[0].id)))
+			var sq: int = net.grid_feet()  # (10: the host made them so)
 			ok("Reach: measured as the picker does; a bow reaches; a missing token never holds an attack back",
-				[TP.can_reach(self, str(foe[0].id), 5), TP.can_reach(self, str(foe[0].id), 5 * (far + 1)), TP.can_reach(self, "nobody", 5)] == [far <= 1, true, true], [far, tt.toks[tt.mine]])
+				[TP.can_reach(self, str(foe[0].id), 5), TP.can_reach(self, str(foe[0].id), sq * (far + 1)), TP.can_reach(self, "nobody", 5)] == [far <= 1, true, true], [far, tt.toks[tt.mine]])
 			# The picker for a sword (5 ft): the target out of reach gets its red row (the user's pick B,
 			# 2026-12-09) with Move first and Attack anyway; a bow's long range reaches it: no red row.
-			for c in [[5, far > 1], [5 * (far + 1), false]]:
+			for c in [[5, far > 1], [sq * (far + 1), false]]:
 				var tpk = TP.new()
 				var made: bool = tpk.setup(self, {}, "Mace", c[0], c[0])
 				root.add_child(tpk)

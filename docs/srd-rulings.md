@@ -154,3 +154,17 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **Magic ammunition** is gone once it's shot, hit or miss, as plain arrows are; the rules only say it's no longer magical once it hits. Gear's + puts one back that missed and was found.
 - **A slaying arrow's 6d10** hang on a save, so a critical hit doesn't double them. Both years' Thunder lasts until the end of the attacker's next turn.
 - **An item's last charge:** the d20 isn't a choice, so a card tapped away is rolled by the app.
+- **"On your later turns"** (Heat Metal, Arcane Hand; 2024's Arcane Sword and Conjure Fey): not on the turn it was cast, though the bonus action is free. 2014's Arcane Sword says "on each of your turns", so it may.
+- **A player in a Web or another area that asks as a turn starts** is asked at each turn begun in it. Once Restrained by it, no more: getting free is the check on their own turn.
+- **A hit a Mirror Image's duplicate took** puts nothing on you either (2024's wolf: Prone).
+- **Dispel Magic on a spell cast higher:** the level is the slot's. The app knows it while the caster concentrates on it; else the DM says.
+- **Superior Hunter's Defense (2024)** is resistance, which counts once: on a hit of two types only the one not halved yet.
+- **An Oathbow's next enemy** waits for the dawn after the last one died, or was let go.
+- **The size that counts** for grapples, pushes, carrying and squeezing past is the one now: Enlarge, Reduce, their potions, Wild Shape and Large Form in it.
+- **Slowed by two different things (2024):** the Slow mastery's 10 ft at most is said of weapons, so Ray of Frost and a goliath's Frost's Chill come on top, once each.
+- **Two clubs on one row with Shillelagh:** it's on one of them, so the other hand's die is the plain one.
+- **A Land druid's free circle spell (2024)** is asked for, never used by itself: it's one a long rest for all of them.
+- **Remarkable Athlete's move after an opportunity attack (2024),** "immediately after": until the turn moves on.
+- **"Until the end of its next turn"** from a hit that landed on the target's own turn: through the turn after this one.
+- **Which NPC is an enemy** for a player's shot at close range: one the DM has aimed at somebody of the party, since an NPC's mood never goes to the phones. Holy Nimbus burns only the hostile ones; an indifferent one isn't an enemy.
+- **A quasit's or tarrasque's "within line of sight":** no wall between, and it's up. Darkness and being invisible don't count.

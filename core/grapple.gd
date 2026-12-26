@@ -16,12 +16,20 @@ static func size_rank(s: String) -> int:
 	var c := s.strip_edges().substr(0, 1).to_upper()
 	return SIZES.find(c) if c != "" else -1
 
+# A character's size now, its place in SIZES (-1: the sheet doesn't say): the beast's in Wild Shape, Large with a 2024
+# goliath's Large Form, and one up or down with Enlarge, Reduce or their potions (core/item_play.gd grown).
+static func size_now(ch: Dictionary) -> int:
+	var P = load("res://core/play.gd")
+	var sh: Dictionary = P.shape(ch)
+	var r := size_rank(str(Monsters.stats(str(sh.get("key", "")), "2024" if P.shape_rules(ch) == "2024" else "2014").get("size", ""))) if not sh.is_empty() else -1
+	if r < 0:
+		r = 3 if "Large Form" in U.ag(U.dg(ch, "state"), "effects") else size_rank(str(U.dg(ch, "identity").get("size", "")))
+	return clampi(r + load("res://core/item_play.gd").grown(ch), 0, 5) if r >= 0 else -1
+
 # Can this character grapple or shove that token? 1: yes, 0: it's too big, -1: a size is unknown
 # (the sheet doesn't say, or no target), so the player is told to check.
 static func size_ok(ch: Dictionary, tk: Dictionary) -> int:
-	var mine := size_rank(str(U.dg(ch, "identity").get("size", "")))
-	if "Large Form" in U.ag(U.dg(ch, "state"), "effects"):
-		mine = 3  # a 2024 goliath's (core/effects.gd): Large while it's on
+	var mine := size_now(ch)
 	if mine < 0 or tk.is_empty():
 		return -1
 	var theirs := size_rank(Monsters.token_size(tk))

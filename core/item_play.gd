@@ -41,7 +41,7 @@ const Clock := preload("res://core/clock.gd")
 #   fire: the weapon's own extra damage (core/item_rules.gd RIDERS) counts only while it's on
 #   stays: a rest doesn't end it (until its hours are over)
 #   forms: {weapon: its button's words}: which one it becomes
-#   dawn: once a dawn (state.itemDawn, as an item's spells) · hidden: listed only while on: something else puts it on
+#   dawn: once a dawn (state.itemDawn, as an item's spells) · next_dawn: once off, on again only after the next dawn · hidden: listed only while on: something else puts it on
 #   weapon_dice: more damage on weapon hits (Growth's 1d4; "-1d4" less) · pick: a damage type (Resistance)
 #   score: Strength set by the giant in the name · text: what it does, in short
 const SWITCHES := {
@@ -91,7 +91,7 @@ const SWITCHES := {
 	"Rod of Lordly Might": {"all": {"on": "bonus", "off": "bonus", "verbs": ["Press a button", "Back to a mace"], "state": "another weapon", "stays": true, "fire": true,
 		"forms": {"Longsword": "Flaming longsword", "Shortsword": "Flaming shortsword", "Battleaxe": "Battleaxe", "Spear": "Spear"},
 		"text": "A fiery blade (2d6 fire more, without the +3), a +3 battleaxe or a +3 spear, until you press again."}},
-	"Oathbow": {"all": {"on": "free", "off": "free", "verbs": ["Swear an enemy", "It's dead"], "state": "sworn enemy", "fire": true, "hours": 168, "stays": true,
+	"Oathbow": {"all": {"on": "free", "off": "free", "verbs": ["Swear an enemy", "It's dead"], "state": "sworn enemy", "fire": true, "hours": 168, "stays": true, "next_dawn": true,
 		"text": "The one you aim at is your sworn enemy until it dies or for 7 days: with this bow advantage on it, no cover but total, no disadvantage at long range, 3d6 piercing more. Disadvantage with your other weapons while it lives."}},
 	"Ring of X-ray Vision": {"all": {"on": "action", "off": "free", "verbs": ["See through walls", "Stop"], "state": "x-ray", "rounds": 10,
 		"text": "X-ray vision out to 30 ft for 1 minute. Using it again before a long rest: a DC 15 Constitution save or 1 level of exhaustion."}},
@@ -438,9 +438,13 @@ static func set_switch(ch: Dictionary, it: Dictionary, on: bool, fight_id := "",
 	if not on:
 		var gone := records(ch).filter(func(r): return str(r.get("kind", "")) == "switch" and str(r.get("id", "")) == id)
 		_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
+		if e.get("next_dawn", false) and gone.size():
+			_st(ch)["itemDawn"] = U.dg(_st(ch), "itemDawn").merged({"sw:" + id: 1}, true)
 		return _conds_after(ch, gone)
 	if is_on(ch, id):
 		return ""
+	if e.get("next_dawn", false) and int(U.num(U.dg(_st(ch), "itemDawn").get("sw:" + id))) > 0:
+		return "No charges left: a new one after the next dawn (a long rest brings it)."
 	if e.get("dawn", false):
 		var used := U.dg(_st(ch), "itemDawn")
 		if int(U.num(used.get("sw:" + id))) > 0:
@@ -828,6 +832,11 @@ static func ward_back(ch: Dictionary) -> void:
 # Who a turn begun at 0 hit points brings back up (2024's Aura of Life): the records of it on you.
 static func lifts(ch: Dictionary) -> Array:
 	return records(ch).filter(func(r): return entry_of(ch, r).get("up_at_0", false))
+
+# Sizes up (Enlarge, a Potion of Growth) or down (Reduce, Diminution): 1, 0 or -1; two of a kind count once.
+static func grown(ch: Dictionary) -> int:
+	var dice := weapon_dice(ch).map(func(x): return str(x.dice))
+	return int(dice.any(func(d): return not d.begins_with("-"))) - int(dice.any(func(d): return d.begins_with("-")))
 
 # More damage on weapon hits (Growth's 1d4): [{name, dice}].
 static func weapon_dice(ch: Dictionary) -> Array:

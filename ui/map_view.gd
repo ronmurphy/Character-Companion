@@ -3377,7 +3377,7 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 		if way.is_empty() or not netm.ready_walk(int(way.steps) * MP.feet(current()), to, int(way.rough) * MP.feet(current())):
 			tk.c = was.x
 			tk.r = was.y
-			map_note(_shut_why(tk, was, to) if way.is_empty() else "That's %d ft away%s: your readied move is %d ft." % [int(way.steps) * MP.feet(current()), _rough_said(way), int(jp.ft)], Callable(), 3.5)
+			map_note(_shut_why(tk, was, to) if way.is_empty() else "That's %d ft away%s: this move is %d ft." % [int(way.steps) * MP.feet(current()), _rough_said(way), int(jp.ft)], Callable(), 3.5)
 			_canvas.queue_redraw()
 			return
 	elif tk.get("me", false) and netm != null and netm.is_my_turn():
@@ -7001,7 +7001,7 @@ func in_spirits(tk: Dictionary) -> bool:
 	return net != null and not tk.has("npc") and not net.spirits_on(tk).is_empty()
 
 # Feet a player's Slow takes off it now (2024's Weapon Mastery, core/fight.gd mast_put): 10, however
-# many hits, or 0; Brutal Strike's 15; and half of ft (its best speed without one) for 2024's Stunning Strike
+# many hits, or 0, and 10 for each other thing that slows (Ray of Frost: Fight.slows); Brutal Strike's 15; and half of ft (its best speed without one) for 2024's Stunning Strike
 # it saved against, or Spirit Guardians round it.
 func slowed_ft(tk: Dictionary, ft := -1) -> int:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
@@ -7012,7 +7012,7 @@ func slowed_ft(tk: Dictionary, ft := -1) -> int:
 	if Fight.mast_by(e, "Daze").size() or in_spirits(tk):
 		var all := ft if ft >= 0 else speed_feet(str(Monsters.of(tk).get("speed", "30")), false, is_prone(tk))
 		half = all - all / 2
-	return half + (load("res://core/mastery.gd").SLOW_FT if Fight.mast_by(e, "Slow").size() else 0) + (load("res://core/mastery.gd").HAMSTRING_FT if Fight.mast_by(e, "Hamstring").size() else 0)
+	return half + (load("res://core/mastery.gd").SLOW_FT * Fight.slows(e)) + (load("res://core/mastery.gd").HAMSTRING_FT if Fight.mast_by(e, "Hamstring").size() else 0)
 
 # The better of its walking and flying speed: a flier may fly on its turn (SRD 5.1 and 5.2: "all or part of
 # its movement"), so an adult red dragon ("40 ft., climb 40 ft., fly 80 ft.") has 80, a stirge ("10 ft., fly

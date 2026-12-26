@@ -712,6 +712,8 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		s["by_id"] = _from_id(net, r)
 	# 2024's Weapon Mastery (core/mastery.gd): done once it's known whether it hit (_mast_apply).
 	var mast := Mastery.clean(r.get("mastery"))
+	if str(r.get("attack", "")) == "Frost's Chill":  # sent as a Slow: by its own name, so it adds to the mastery's (core/fight.gd slows)
+		mast = Mastery.of_spell("Frost's Chill", "2024")
 	if not mast.is_empty():
 		s["mast"] = mast
 		s["by_id"] = _from_id(net, r)
@@ -2294,7 +2296,7 @@ static func grapple_typed(net, e: Dictionary, d: int) -> void:
 		return
 	var them: Dictionary = (now.them as Dictionary).duplicate()
 	them["d"] = clampi(d, 1, 20)
-	them["tot"] = int(them.d) + int(them.get("b", 0))
+	them["tot"] = int(them.d) + int(them.get("b", 0)) - int(them.get("less", 0))  # (Bane's d4, as it was rolled)
 	them["typed"] = true
 	for k in ["d2", "why", "sure"]:
 		them.erase(k)

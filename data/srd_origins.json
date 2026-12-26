@@ -1287,6 +1287,10 @@
        "Arrows (20)",
        "Rapier",
        "Shield",
+       [
+        "Handaxe",
+        2
+       ],
        "Dungeoneer's Pack"
       ],
       "style": "Archery"

@@ -2170,7 +2170,7 @@ static func _power_lines(t: Dictionary, rec: Dictionary) -> Array:
 	var out := [["DC %d %s saving throw" % [int(rec.dc), str(rec.ab).to_upper() + (" or " + str(rec.alt).to_upper() if rec.has("alt") else "")], 15, t.text]]
 	var does := str(MonsterSaves.fail_words(rec)[0])
 	if does != "":
-		out.append(["On a fail: %s." % does, 13, t.text])
+		out.append(["On a fail: %s%s." % [does, " with %d HP or fewer, else the damage" % int(rec.upto) if rec.has("upto") else ""], 13, t.text])
 	return out
 
 # …and in its Send: whom it asks (ui/dm_power.gd when there's no damage to send).
@@ -2276,6 +2276,9 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 			return col
 	col.add_child(row)
 	var go := func(d: Dictionary):
+		var few: bool = MonsterSaves.few(send.get("rec", {}), net.sheet_for(to_dev))  # 2024's Nightmare: asleep, not hurt
+		if few:
+			d = d.merged({"dmg": 0, "parts": []}, true)
 		var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": to_name,
 			"attack": str(send.attack), "dmg": int(d.dmg), "type": str(d.type), "parts": d.parts, "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
 			"rolls": send.get("rolls", []), "id": str(state.get("log_id", "")), "magic": send.get("magic", false),  # a miss line becomes this hit
@@ -2292,7 +2295,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 				state["goes_sent"] = {"id": gid, "dev": to_dev, "to": to_name}
 				if not state.has("sent"):
 					state["sent"] = gid
-		elif d.get("fail", false) == true and send.get("rec") is Dictionary and _spared_by(net, send.rec, to_dev) == "":
+		elif d.get("fail", false) == true and send.get("rec") is Dictionary and (few or not send.rec.has("upto")) and _spared_by(net, send.rec, to_dev) == "":
 			_put_on(net, tk, send.rec, to_id, str(state.sent))  # the DM's own "Failed": Wing Attack's Prone too
 		if send.has("roll"):
 			CP.struck(net._turn_key(), str(tk.get("id", "")), to_dev)
@@ -2427,6 +2430,8 @@ static func save_with(_mv, _state: Dictionary, a: Dictionary) -> Dictionary:
 	var rec := MonsterSaves.read(a)
 	if rec.is_empty():
 		var p := MonsterSaves.put(a)
+		if p.get("adv", false) == true and int(_state.get("mode", 0)) <= 0:
+			p = {}
 		var later := TurnHarm.lasting(a)
 		if str(later.get("tie", "")) in ["Burning", "Attached"]:
 			p["harm"] = later  # a fire elemental's touch, a stirge
@@ -2438,9 +2443,10 @@ static func save_with(_mv, _state: Dictionary, a: Dictionary) -> Dictionary:
 		Play.take_dice()
 		out.dmg = int(r.total)
 		out["text"] = str(r.text)
-	if str(rec.get("mins", "")) != "":  # a homunculus's 1d10 minutes
-		rec["secs"] = int(Play.roll(str(rec.mins)).total) * 60
-		Play.take_dice()
+	for x in [rec, rec.get("five", {})]:
+		if str(x.get("mins", "")) != "":  # a homunculus's 1d10 minutes
+			x["secs"] = int(Play.roll(str(x.mins)).total) * 60
+			Play.take_dice()
 	return out
 
 # Its lines on the DM's card: "Then a STR save, DC 11, or Prone", and what its dice rolled.
@@ -2511,13 +2517,13 @@ static func _send_goes(mv, tk: Dictionary, send: Dictionary, dev: String, to_id:
 # What a hit puts on with no save (2024's wolf: Prone), or the DM's own "Failed", in the fight. Its Undo is
 # core/table_net.gd fix_hit's.
 static func _put_on(net, tk: Dictionary, p: Dictionary, to_id: String, hit_id: String) -> void:
-	if not net.in_fight() or to_id == "":
+	if not net.in_fight() or to_id == "" or net.log_entry(hit_id).get("image", false) == true:  # (a Mirror Image's duplicate took it)
 		return
 	for c in p.get("conds", []):
 		var op := {"op": "cond", "id": to_id, "n": str(c), "on": true, "uid": hit_id, "who": str(tk.get("id", ""))}
 		if c != "Prone":
 			if int(p.get("left", 0)) > 0:
-				op["left"] = int(p.left)
+				op["left"] = int(p.left) + (1 if int(p.left) == 1 and str(net.fight.get("cur", "")) == to_id else 0)  # hit on its own turn: not this one's end
 			if str(p.get("till", "")) != "":
 				op.merge({"left": 1, "till": str(p.till), "till_by": str(tk.get("id", ""))}, true)
 			if p.get("wake", false) == true:
@@ -2606,9 +2612,10 @@ static func _ask(mv, tk: Dictionary, state: Dictionary, dev: String) -> void:
 	var cov := int(save_cover(mv, tk, state, send, _token_of(mv, dev)).n)
 	var rec: Dictionary = send.get("rec", {})
 	var ab: String = MonsterSaves.ab_for(rec, net.sheet_for(dev)) if rec.has("alt") else str(send.dc_ab)
+	var few := MonsterSaves.few(rec, net.sheet_for(dev))
 	var ids: Array = net.call_save([dev], {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")),
-		"what": str(send.attack), "ab": ab, "dc": int(send.dc_n), "dmg": int(send.dmg), "type": str(send.type), "parts": hit_dmg(send).parts, "half": send.get("half", true), "cover": cov,
-		"hide_dc": load("res://ui/save_call.gd").hides_dc(), "from_card": true}.merged(MonsterSaves.wire(rec) if goes_too(rec) else {}))
+		"what": str(send.attack), "ab": ab, "dc": int(send.dc_n), "dmg": int(send.dmg) if not few else 0, "type": str(send.type), "parts": hit_dmg(send).parts if not few else [], "half": send.get("half", true), "cover": cov,
+		"hide_dc": load("res://ui/save_call.gd").hides_dc(), "from_card": true}.merged(MonsterSaves.wire(rec) if goes_too(rec) and (few or not rec.has("upto")) else {}))
 	if not state.has("asked"):
 		state["asked"] = []
 	var who := ""
@@ -2840,10 +2847,11 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		var x: Dictionary = toks[i]
 		if is_same(x, tk) or bench.has(i):
 			continue
-		var player: bool = x.get("me", false) or str(x.get("owner", "")) != ""
-		if player and ranged and not ex.foe_near and gap(tk, x, mv) <= 1 and not _down(mv, net, x) and not unseen_by.call(_fight_conds(net, str(x.get("id", "")))) \
+		# A hostile one: for a friendly NPC that shoots it's the monsters, for the rest the party, its NPCs too.
+		var foe: bool = _side(mv, x) == ("foes" if _side(mv, tk) == "party" else "party")
+		if foe and ranged and not ex.foe_near and gap(tk, x, mv) <= 1 and not _down(mv, net, x) and int(x.get("hp", 1)) > 0 and not unseen_by.call(_fight_conds(net, str(x.get("id", "")))) \
 				and not TargetPick.walled(Walls.of(mv.current()), tk, x):
-			ex.foe_near = true  # a ranged attack with a player next to it (the target too), one who isn't down
+			ex.foe_near = true  # a ranged attack with an enemy next to it (the target too), one who isn't down
 	# The target's worn items (core/item_rules.gd against_you): a Cloak of Displacement's
 	# disadvantage, an Arrow-Catching Shield's +2 AC against ranged attacks, Adamantine armour.
 	var worn: Dictionary = ItemRules.against_you(sh, ranged, tc, who, desc.contains("Spell Attack"), str(st.get("type", ""))) if not sh.is_empty() else {"dis": [], "ac": 0, "no_crit": ""}

@@ -56,7 +56,8 @@ static func aura(st: Dictionary) -> Dictionary:
 		return {}
 	var f := _find("within (\\d+) (?:feet|ft)|(\\d+)-foot emanation", m.get_string(2))
 	return {"name": str(a.name), "at": m.get_string(1), "feet": int(f.get_string(1) + f.get_string(2)) if f != null else 5, "dice": m.get_string(3).replace(" ", ""),
-		"type": m.get_string(4), "burns": d.contains("start burning") or d.contains("starts burning"), "choice": m.get_string(2).contains("choice")}
+		"type": m.get_string(4), "burns": d.contains("start burning") or d.contains("starts burning"), "choice": m.get_string(2).contains("choice"),
+		"awake": d.contains("unless the") and d.contains("incapacitated")}  # 2024's azer
 
 static func barbs(st: Dictionary) -> Dictionary:
 	var a := _trait(st, ["Barbed Hide"])

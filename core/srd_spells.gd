@@ -190,10 +190,11 @@ static func summon_move(sp: Dictionary) -> int:
 
 # Cast: on the map from now on (its token's id), at the slot it was cast with; conc: it ends with
 # the concentration.
-static func start_summon(ch: Dictionary, name: String, id: String, lvl: int, conc: bool, fight_id := "") -> void:
+# on: the turn it was cast on (LATER_ONLY).
+static func start_summon(ch: Dictionary, name: String, id: String, lvl: int, conc: bool, fight_id := "", on := "") -> void:
 	if not (_st(ch).get("summons") is Dictionary):
 		ch.state["summons"] = {}
-	ch.state.summons[name] = {"id": id, "castAt": lvl, "conc": conc, "fight": fight_id, "at": int(Time.get_unix_time_from_system())}
+	ch.state.summons[name] = {"id": id, "castAt": lvl, "conc": conc, "fight": fight_id, "at": int(Time.get_unix_time_from_system()), "on": on}
 
 # Over (It's over, cast again): its token's id, "" when there was none.
 static func end_summon(ch: Dictionary, name: String) -> String:
@@ -216,7 +217,7 @@ static func summons_on(ch: Dictionary) -> Array:
 		if not (x is Dictionary) or (x.get("conc", false) and conc != str(name)):
 			l.erase(name)
 			continue
-		out.append({"name": str(name), "id": str(x.get("id", "")), "castAt": int(x.get("castAt", 0))})
+		out.append({"name": str(name), "id": str(x.get("id", "")), "castAt": int(x.get("castAt", 0)), "on": str(x.get("on", ""))})
 	return out
 
 # Whether a spell's damage adds the caster's spellcasting modifier to its dice ("1d8 + your
@@ -340,6 +341,13 @@ static func damage_when(ch: Dictionary, name: String) -> String:
 # in both years. Not here: Wall of Fire, Insect Plague and 2024 Moonbeam, whose damage a creature sets
 # off (its move, its turn's end), nothing of yours.
 const AGAIN_COST := {"Call Lightning": "action", "Heat Metal": "bonus", "Vampiric Touch": "action", "Flame Blade": "action", "Sunbeam": "action", "Conjure Fey": "bonus"}
+
+# "On your later turns" (Heat Metal, Arcane Hand: both years) isn't the turn it was cast on, though the bonus action is
+# still free then. Not 2014's Arcane Sword: "on each of your turns".
+const LATER_ONLY := {"Heat Metal": "", "Arcane Hand": "", "Arcane Sword": "2024", "Conjure Fey": "2024"}
+
+static func later_only(ch: Dictionary, name: String) -> bool:
+	return str(LATER_ONLY.get(called(name), "-")) in ["", Edition.of(ch)]
 
 # Their area isn't one shape to place (ten cubes, a wall's line or ring): the caster ticks who's in it as it's cast
 # (ui/sheet.gd _cast), when it hurts then. SRD 5.1 and 5.2.

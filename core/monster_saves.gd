@@ -5,7 +5,9 @@
 #     {ab: "str", dc, spare: ["undead", "elf"…] (who needs no save), only: "humanoid", size: "Medium" (or
 #      smaller), hp: 100 (or fewer, a solar's arrow), dice, type, half (its own damage, on a fail; half on a
 #      success), conds: ["Prone"], left: rounds (of the target's turns), secs: longer, till: "start" | "end" (of
-#      the monster's next turn), again (it saves again as each of its turns ends), wake (damage ends it),
+#      the monster's next turn) or "its" (the start of the target's own), again (it saves again as each of its turns
+#      ends), sight (that one with disadvantage while it can see the monster), wake (damage ends it), upto: 20 (what it
+#      puts on is for one with so many hit points or fewer, the damage for the others),
 #      safe: made, it can't happen again for 24 hours, alt: "dex" (the target's choice of the two saves),
 #      five: {conds, left, secs, wake} (failed by 5 or more), then: {conds, left, again} (failed a second time,
 #      at the end of its next turn), move: "pushed up to 10 feet away", say: what's left to say of a failure}
@@ -240,10 +242,15 @@ static func read(a: Dictionary) -> Dictionary:
 	if _find("(?i)immune to [^.]* 24 hours", after) != null:
 		out["safe"] = true
 	out["half"] = _find("(?i)half as much damage|half damage", after) != null
-	var again := _find("(?i)repeats? the (?:saving throw|save) at the end of each of its turns|at the end of each of its turns, the target repeats the save|repeats the save at the end of each", after)
+	var up := _find("^If the (?:target|creature) has (\\d+) Hit Points or fewer, .*Otherwise, the target takes", fail) if out.conds.size() else null
+	if up != null:
+		out["upto"] = int(up.get_string(1))  # 2024's Nightmare: 20 or fewer, Unconscious; else the damage
+	var again := _find("(?i)repeats? the (?:saving throw|save) (?:at the end of|on) each of its turns|at the end of each of its turns, the target repeats the save|repeats the save at the end of each", after)
 	if again != null:
 		var to: Dictionary = out.then if out.has("then") else out
 		to["again"] = true
+		if _find("with disadvantage if the [a-z ]+ is within line of sight", after) != null:
+			to["sight"] = true  # a quasit's Scare, a tarrasque
 		if _find("After 1 minute, it succeeds", after) != null and int(to.get("left", -1)) < 0:
 			to["left"] = 10
 	for x in [out, out.get("five", {}), out.get("then", {})]:
@@ -309,6 +316,8 @@ static func _effect(s: String, new: bool) -> Dictionary:
 	var its := _find("until the (start|end) of the (?!target|creature)[a-z' -]+'s? next turn", low)
 	if mine != null:
 		e["left"] = 1
+		if mine.get_string(1) == "start":
+			e["till"] = "its"  # 2014's dretch; "left" for a host older than that
 	elif its != null:
 		e["till"] = its.get_string(1)
 	elif t != null and t.get_string(2) == "minute" and int(t.get_string(1)) == 1:
@@ -357,12 +366,16 @@ static func spared(r: Dictionary, ch: Dictionary) -> String:
 		if is_it:
 			return ("an " if str(k).left(1) in ["a", "e", "i", "o", "u"] else "a ") + str(k)
 	var sizes := ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan"]
-	var mine := sizes.find(str(who.get("size", "Medium")))
+	var mine: int = load("res://core/grapple.gd").size_now(ch)  # Enlarge, a beast's shape: as it is now (-1: the sheet doesn't say)
 	if r.has("size") and mine > sizes.find(str(r.size)):
 		return sizes[mine]
 	if int(r.get("hp", 0)) > 0 and int(load("res://core/engine.gd").compute(ch).hitPoints.current) > int(r.hp):
 		return "more than %d hit points" % int(r.hp)
 	return ""
+
+# 2024's Nightmare (upto): whether this one has so few hit points that it puts them to sleep, with no damage.
+static func few(r: Dictionary, ch: Dictionary) -> bool:
+	return r.has("upto") and not ch.is_empty() and int(load("res://core/engine.gd").compute(ch).hitPoints.current) <= int(r.upto)
 
 # What a failure does, in short, for the DM: "Paralyzed", "2d8 poison (half on a success)", "Prone".
 static func short(r: Dictionary) -> String:
@@ -384,7 +397,7 @@ static func time_words(r: Dictionary) -> String:
 	if str(r.get("till", "")) in ["start", "end"]:
 		return "until the %s of its next turn" % str(r.till)
 	if int(r.get("left", 0)) == 1:
-		return "until the end of your next turn"
+		return "until the %s of your next turn" % ("start" if str(r.get("till", "")) == "its" else "end")
 	if int(r.get("left", 0)) == 10:
 		return "for 1 minute"
 	return "for " + load("res://core/clock.gd").long(int(r.secs)) if int(r.get("secs", 0)) > 0 else ""
@@ -422,7 +435,7 @@ static func fail_words(r: Dictionary) -> Array:
 			more.append("Fail by 5 or more: %s too." % fw)
 	return [" and ".join(l), " ".join(more)]
 
-const WIRE := ["conds", "left", "secs", "till", "wake", "again", "next", "five", "then", "say", "move", "tire", "harm", "drain"]
+const WIRE := ["conds", "left", "secs", "till", "wake", "again", "sight", "next", "five", "then", "say", "move", "tire", "harm", "drain"]
 
 # The save as it goes to the player's phone, with the hit (core/table_net.gd call_save): what a failure does. An
 # older phone knows only cond and cond_secs beside the damage: a minute, where the rounds would tell it.
@@ -449,6 +462,8 @@ static func failed_as(h: Dictionary, r: Dictionary, five: bool, fight: bool) -> 
 		h["cond_left"] = 1  # for a host older than "till"
 	elif fight and left > 0:
 		h["cond_left"] = left
+		if till == "its":
+			h["cond_till"] = till
 	elif left > 0 or till != "":
 		h["cond_secs"] = maxi(6, left * 6)
 	elif int(use.get("secs", 0)) > 0:
@@ -467,6 +482,7 @@ static func put(a: Dictionary) -> Dictionary:
 	if not a.has("hit") or not read(a).is_empty():
 		return {}
 	var desc := " ".join(str(a.get("desc", "")).replace("’", "'").replace("\n", " ").split(" ", false))
+	desc = desc.get_slice(" Whenever the Poisoned target finishes a Long Rest", 0)  # 2024's otyugh: that save is the DM's
 	var at := desc.find("Hit:")
 	var low := drain_of(desc)
 	if low.size():
@@ -475,6 +491,8 @@ static func put(a: Dictionary) -> Dictionary:
 		return {}
 	desc = desc.substr(at + 4)
 	var out := _effect(desc, true)
+	if desc.contains("had Advantage on the attack roll, "):
+		out["adv"] = true  # 2024's darkmantle: over the head only then
 	if (out.conds as Array).is_empty():
 		return {}
 	out.say = ""

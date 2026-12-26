@@ -47,16 +47,16 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | An attack's hit and damage, second type apart, critical | p. 259 | p. 256 | `ui/dm_card.gd _roll, hit_dmg` | layer, checks_combat | right |
-| A hit, then a save (wolf, ghoul, giant spider, giant wasp…): 73 attacks · 18 | p. 312, 379, 393 | p. 288 | `core/monster_saves.gd read`: Send takes the hit and its save to the player's phone, one card; 2024's hits that put a condition on with no save do it with the hit | monster_saves | **fixed** |
+| A hit, then a save (wolf, ghoul, giant spider, giant wasp…): 73 attacks · 18 | p. 312, 379, 393 | p. 288 | `core/monster_saves.gd read`: Send takes the hit and its save to the player's phone, one card; 2024's hits that put a condition on with no save do it with the hit (an otyugh's Poisoned too; a darkmantle's Blinded only when it had Advantage) | monster_saves, duet_monsters | **fixed** |
 | Poison with its own save, half on a success: the assassin | p. 396 |  | Not in what the hit sends; its save is said under the roll | monsters_play | **fixed** |
 | The same: giant spider, wasp, scorpion, centipede, snakes, wyvern, imp | p. 379–380 | | Rolled with the hit, taken by the save | monster_saves | **fixed** |
 | Aboleth's tentacle: 1d12 acid only "every 10 minutes" out of water, once diseased | p. 261 |  | Not in the hit | monsters_play | **fixed** |
 | A save for damage, half on a success (breaths) | p. 280 | p. 264 | `_roll`, Ask to roll, Failed, Saved | dm_column | right |
 | A save with nothing on a success: Wing Attack (20), Whelm, Engulf · 51: Constrict, Life Drain, Shield Bash, Sting, Mockery, Death Glare | p. 281 | p. 289, 341, 347 | `saves_half`, as above | monsters_play | **fixed** |
-| The condition a failed save puts on, beside damage: 20 · 43 | p. 281 | p. 288 | Goes with the ask, for as long as the words say. The DM's own "Failed" sends the damage only | monster_saves | **fixed** |
+| The condition a failed save puts on, beside damage: 20 · 43 | p. 281 | p. 288 | Goes with the ask, for as long as the words say. The DM's own "Failed" puts it on too. 2024's Nightmare: Unconscious with 20 hit points or fewer, else the damage | monster_saves, duet_monsters | **fixed** |
 | A save with no damage: Frightful Presence, Web (2024), gazes, 2014's metallic breaths: 84 · 113 with the Spellcastings | p. 280, 292 | p. 324, 354 | `ui/dm_power.gd`: a row with Use; who it reaches ticked; "Ask 3 players" | monster_saves | **fixed** |
 | 2014's metallic dragons' Fire, Cold, Lightning or Acid breath | p. 291–299 | | `MonsterSaves.modes`: each breath its own row, one Recharge for both | monster_saves | **fixed** |
-| Effect repeats its save at the end of each turn | p. 312 | p. 288 | The phone asks as their turn ends (`core/table_net.gd _again_turns`), in a fight | monster_saves | **fixed** |
+| Effect repeats its save at the end of each turn | p. 312 | p. 288 | The phone asks as their turn ends (`core/table_net.gd _again_turns`), in a fight; with disadvantage while a 2014 quasit or tarrasque is in sight; after a dust mephit's burst too. One hit during your own turn doesn't end as that turn does | monster_saves, duet_monsters | **fixed** |
 | 24 hours' immunity after a success (Frightful Presence, Stench) | p. 280, 311 | p. 288 | Not ticked again for 24 real hours (`ui/dm_power.gd safe_from`, from History). Not when the effect ends by its time; Stench is asked by hand | monster_saves | **partly** |
 | Extra damage with Advantage (goblins, chimera) | | p. 290, 273 | `ui/dm_card.gd dmg_now` | layer | right |
 | Reach, two ranges, long range | p. 259 | p. 256 | `ui/dm_card.gd adv_rules, out_of_reach` | layer | right |
@@ -124,7 +124,7 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Stench, Fear Aura, Petrifying Gaze (2014), Horrific Appearance: on who starts a turn near it | p. 311, 265 | p. 287 | No reminder, no save asked | | **missing** |
-| Fire Aura, Heat Aura (1 · 5) | p. 270 | p. 261 | A line as its turn starts (2014) or ends (2024): who's in reach ticked, one roll for all; 2024's fire elemental sets them burning. Touching it: the words only | turn_start | **fixed** |
+| Fire Aura, Heat Aura (1 · 5) | p. 270 | p. 261 | A line as its turn starts (2014) or ends (2024): who's in reach ticked, one roll for all; 2024's fire elemental sets them burning; none from an azer that's Incapacitated. Touching it: the words only | turn_start, duet_monsters | **fixed** |
 | Its reminders at its turn (`core/reminders.gd`) | | | Its conditions only; no trait of its own | reminders | **partly** |
 
 ## Moving

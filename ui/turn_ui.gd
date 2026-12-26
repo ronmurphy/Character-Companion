@@ -4454,6 +4454,8 @@ func _bonus_undo_said(u: Dictionary, of: String, tu: Dictionary) -> String:
 			if charged and was:
 				sw.charges["used"] = maxi(0, int(sw.charges.get("used", 0)) - int(ce.charge))
 			var fi := str(net.fight.get("id", "")) if net.in_fight() else ""
+			if ce.get("next_dawn", false):
+				U.dg(Play._state(ch), "itemDawn").erase("sw:" + str(u.switch))  # (off by mistake: no wait for dawn)
 			ItemPlay.set_switch(ch, sw, was, fi, maxi(0, int(net.fight.get("round", 0))) if fi != "" else 0)  # an Animated Shield's rounds in this fight
 			if charged and not was:
 				sw.charges["used"] = maxi(0, int(sw.charges.get("used", 0)) - int(ce.charge))

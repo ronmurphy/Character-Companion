@@ -33,7 +33,7 @@ text on its card. States: [srd-reading.md](../srd-reading.md).
 | Flaming Sphere | p. 145: DEX, 2d6, half, within 5 ft at a turn's end; a bonus action to ram | p. 132: the same; Sorcerer too | Placed, rolled later on the concentration line; on your turn it asks: rammed takes your bonus action, beside it nothing (`core/srd_spells.gd WHOSE`) | spells_two | **fixed** |
 | Gentle Repose | p. 149: ritual | p. 135: Paladin too; 2 copper pieces used up | The words; the coins by `core/materials.gd` | materials | at the table |
 | Gust of Wind | p. 152: a 60-ft line, STR as a turn starts, pushed 15 ft | p. 138: at the cast and as a turn ends | save_cond, by the year; the DM moves it | srd_review2, srd_kinds | right |
-| Heat Metal | p. 153: 2d8 fire, no save; CON or drop it, else disadvantage; a bonus action again | p. 140: the same, while in range | The damage and the bonus action; the CON save and what follows on the DM's card, at the cast and again (`core/srd_spells.gd then_of`) | srd_saves, srd_damage, spells_two | **fixed** |
+| Heat Metal | p. 153: 2d8 fire, no save; CON or drop it, else disadvantage; a bonus action again | p. 140: the same, while in range | The damage and the bonus action; the CON save and what follows on the DM's card, at the cast and again (`core/srd_spells.gd then_of`). The bonus action from your next turn on (`later_only`) | srd_saves, srd_damage, spells_two, duet_spells | **fixed** |
 | Hold Person | p. 155: a humanoid, WIS, paralyzed; more within 30 ft of each other | p. 141: the same, without the 30 ft | save_cond; humanoids by `core/save_edge.gd` | srd_inspire, clock | right |
 | Invisibility | p. 157: until it attacks or casts | p. 143: deals damage too | buff, the condition, `breaks` by the year; one more a level | item_play | right |
 | Knock | p. 158 | p. 144 | The words | | at the table |
@@ -44,7 +44,7 @@ text on its card. States: [srd-reading.md](../srd-reading.md).
 | Magic Mouth | p. 161: ritual, 10 gp of jade | p. 146 | The words; the jade by `core/materials.gd` | materials | at the table |
 | Magic Weapon | p. 162: concentration; + 1, + 2 from level 4, + 3 from 6 | p. 147: no concentration; + 2 from level 3; Ranger, Sorcerer too | buff on one weapon that isn't magical, asked with several: to hit and damage, by the slot and the year (`core/item_play.gd weapon_plus`) | checks_combat, spells_two | **fixed** |
 | Mind Spike | – | p. 149: WIS, 3d8 psychic, half; you know where it is | The damage and the save; the rest in the words | | right, no check |
-| Mirror Image | p. 165: a d20, 6, 8 or 11 and up; a duplicate's AC is 10 + DEX | p. 150: a d6 for each, 3 and up | buff on you; a hit with an attack roll is settled as it lands (`core/item_play.gd image_hit`), not one from a creature with blindsight or truesight, or Blinded. 2014: an attack that misses you never goes at a duplicate | spells_two | **fixed** |
+| Mirror Image | p. 165: a d20, 6, 8 or 11 and up; a duplicate's AC is 10 + DEX | p. 150: a d6 for each, 3 and up | buff on you; a hit with an attack roll is settled as it lands (`core/item_play.gd image_hit`), not one from a creature with blindsight or truesight, or Blinded. What the hit put on with no save (2024's wolf: Prone) comes off when a duplicate took it. 2014: an attack that misses you never goes at a duplicate | spells_two, duet_spells | **fixed** |
 | Misty Step | p. 166: 30 ft | p. 150: the same | `data/in_app.json` teleport, on the map | fight_end | right |
 | Moonbeam | p. 166: CON as it enters or starts its turn, 2d10, half; shapechangers at disadvantage | p. 150: at the cast too, and as a turn ends | "later" in 2014, "again" in 2024; `core/save_edge.gd`; moving it takes no action | srd_kinds, fight_end, spellcasting | right |
 | Pass without Trace | p. 167: + 10 Stealth, those you choose within 30 ft | p. 151: a 30-ft Emanation | buff, up to six | item_play | right |
@@ -63,8 +63,8 @@ text on its card. States: [srd-reading.md](../srd-reading.md).
 | Spiritual Weapon | p. 182: no concentration; + 1d8 every two levels; a bonus action to attack again | p. 165: concentration; + 1d8 a level | The dice, the token, 20 ft; "Move and attack" only on your turn with a bonus action left (`ui/sheet.gd summon_turn`) | srd_spells, fight_end, spells_two | **fixed** |
 | Suggestion | p. 183: WIS; not one that can't be charmed | p. 166: WIS, Charmed | save_cond, by the year; `core/save_edge.gd` | srd_kinds | right |
 | Warding Bond | p. 191: + 1 AC and saves, resistance to all damage; you take the same | p. 173: Paladin too | buff on another: + 1 AC and saves, half of all damage; the caster's device takes the same (`core/table_net.gd bond_hurt`). The 60 ft is in the words | spells_two | **fixed** |
-| Web | p. 192: a 20-ft cube, DEX, restrained; fire 2d4 | p. 174: Athletics to get free | save_cond, by the year; the fire later, no save | srd_area, review5 | right |
-| Zone of Truth | p. 194: 15-ft sphere, CHA | p. 175: the same | save_cond, in words, asked as a turn starts | srd_review2, srd_kinds | right |
+| Web | p. 192: a 20-ft cube, DEX, restrained; fire 2d4 | p. 174: Athletics to get free | save_cond, by the year; the fire later, no save. A player saves at the start of every turn begun in it, till they're caught or it ends (`core/table_net.gd _turn_saves_go`); one who walks in later isn't asked | srd_area, review5, duet_spells | **fixed** (each turn) |
+| Zone of Truth | p. 194: 15-ft sphere, CHA | p. 175: the same | save_cond, in words, asked as a turn starts: a player once, since no concentration says when it's over | srd_review2, srd_kinds | right |
 
 ## What's left, the ones a table meets most often first
 

@@ -72,7 +72,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 
 | Item | 2014 | 2024 | What the app does | Check | State |
 |---|---|---|---|---|---|
-| Adamantine Armor | p. 207 | p. 209 | A critical hit is a normal one (`item_rules.gd against_you`) | layer | right |
+| Adamantine Armor | p. 207 | p. 209 | A critical hit is a normal one (`item_rules.gd against_you`), a trap's from "Hurt or heal" too | layer, duet_monsters | right |
 | Ammunition, + 1 to + 3 | p. 207 | p. 209 | A row under the bow picks it before the shot, and it stays picked: its bonus to hit and to damage, a magic hit, one fewer each shot: `core/ammo.gd` | item_hit | **fixed** |
 | Amulet of Health | p. 207 | p. 209 | CON 19, hit points, saves | item_rules | right |
 | Amulet of Proof against Detection | p. 207 | p. 209 | Text | | at the table |
@@ -220,7 +220,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Necklace of Prayer Beads: cast as a bonus action | p. 231 | p. 233 | `bonus` in `SPELLS`: every bead a bonus action | magic_items | **fixed** |
 | Nine Lives Stealer: + 2; under 100 hit points CON DC 15 or slain | p. 231 | p. 233 | `RIDERS`: 2024 only a 20 on the d20; 2014 any critical hit, as its words say | riders, magic_items | **fixed** |
 | Nine Lives Stealer: 1d8 + 1 charges | p. 231 | p. 233 | Not counted | | **missing** |
-| Oathbow: 3d6 more on the sworn enemy | p. 231 | p. 233 | Sworn with its switch at the one aimed at (`core/item_play.gd sworn`): then the 3d6 goes with the hit, on that one only | item_play, item_powers | **fixed** |
+| Oathbow: 3d6 more on the sworn enemy | p. 231 | p. 233 | Sworn with its switch at the one aimed at (`core/item_play.gd sworn`): then the 3d6 goes with the hit, on that one only. Once it's dead, the next one after the next dawn (`next_dawn`) | item_play, item_powers, duet_spells | **fixed** |
 | Oathbow: advantage on it, no cover, no long range; disadvantage with other weapons while it lives | p. 231 | p. 233 | `ui/sheet.gd _target_fx`, `_no_cover`; the other weapons are free again once it's at 0 hit points, or switched off | item_powers | **fixed** |
 | Oil of Etherealness, an hour; Oil of Slipperiness, 8 hours | p. 231–232 | p. 233–234 | `POTIONS`: the time and the words | | right, no check |
 | Oil of Sharpness: 2014 + 3 for an hour; 2024 a + 3 weapon from then on | p. 232 | p. 233 | Apply asks which weapon: 2014 + 3 for an hour, 2024 a "+3" weapon from then on. Ammunition is by hand | item_powers | **fixed** |

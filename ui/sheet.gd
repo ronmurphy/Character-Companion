@@ -2024,9 +2024,11 @@ func _slots_back(name: String) -> void:
 		_changed()
 	_toast(name, [[said if said != "" else "Not done: your slots have changed. Try again.", t.text]], "")
 
-# What a rest leaves to ask, one after the other: a Fiend warlock's damage type, then the slots a short one brings.
+# What a rest leaves to ask, one after the other: a Fiend warlock's damage type, a 2024 Hunter's options, then the slots a
+# short one brings.
 func _rest_asks(long: bool) -> void:
 	await _resilience_ask()
+	await _hunter_swap()
 	if long:
 		await _land_ask()
 	for n in SlotsBack.RECOVER if not long else {}:
@@ -2759,6 +2761,9 @@ func _target_fx(a := {}) -> Dictionary:
 				break  # "who can see you"
 			if Hide.from(Hide.total(ch), tk):
 				continue  # hidden from this one (2014)
+			# An NPC's mood stays with the DM: it's an enemy here once it goes for one of the party.
+			if tk is Dictionary and str(tk.get("npc", "")) != "" and not f.toks.any(func(o): return str(o.get("id", "")) == str(tk.get("target", "-")) and not TargetPick._monster(o)):
+				continue
 			if not (tk is Dictionary) or not TargetPick._monster(tk) or (tk.has("hp") and int(tk.hp) <= 0) or TargetPick.gap(me, tk) > 1 or TargetPick.walled(walls, me, tk) or TargetPick._veiled(f, tk):
 				continue
 			var tc: Array = Fight.entry(net.fight, str(tk.get("id", ""))).get("conds", []).map(func(c): return str(c.get("n", "")) if c is Dictionary else str(c))
@@ -3694,6 +3699,8 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 		var dev: String = str(net.my_id()) if tk.get("me", false) else str(tk.get("owner", ""))
 		var h := {"from": "%s's %s" % [who, sp.name], "who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "dmg": dmg, "type": hit_type, "magic": true}  # a spell
 		h.merge(how)
+		if h.get("at_turn", false) == true:
+			h["ed"] = _rules()  # (2014's Stinking Cloud goes round corners: core/table_net.gd _zone_shape)
 		if how.has("magic"):
 			h["magic"] = how.magic
 		var mine: Dictionary = each.get(str(tk.get("id", "")), {})
@@ -3702,7 +3709,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 		if halved:
 			h["save_by"] = "Careful Spell"
 		if h.get("cond") is Array:
-			if (h.cond as Array).size():
+			if (h.cond as Array).size() or h.get("at_turn", false) == true:
 				h["cond_fail"] = ", ".join(h.cond)  # put on by their own failed save, both of them (core/table_net.gd take_hit)
 				h["save_only"] = int(h.dmg) <= 0
 				h["from_dev"] = net.my_id()
@@ -5010,7 +5017,8 @@ func _smite(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
 	_hit_crit = {"name": str(a.get("name", "")), "crit": crit, "miss": not hit, "ms": Time.get_ticks_msec(), "turn": _my_turn_key()}
 	var yr := Play.smite_rules(ch)
 	var kind := str(a.get("kind", ""))
-	if yr == "" or not hit or a.get("ranged", false) == true or _thrown_far(a) or not (kind == "weapon" or (yr == "2024" and kind == "unarmed")):
+	# (2024: "after hitting a target with a Melee weapon", thrown or not; 2014: "a melee weapon attack".)
+	if yr == "" or not hit or a.get("ranged", false) == true or (yr == "2014" and _thrown_far(a)) or not (kind == "weapon" or (yr == "2024" and kind == "unarmed")):
 		return
 	var net = _table()
 	if net != null and net.role != "" and not net.is_dm() and not net.my_target().is_empty():
@@ -5079,11 +5087,12 @@ func _studies(net) -> bool:
 	return now < int(w.till) or (now == int(w.till) and (net.is_my_turn() or not load("res://core/fight.gd").turn_come(net.fight, str(net.my_entry().get("id", "")))))
 
 # 2024's Remarkable Athlete: "immediately after you score a Critical Hit, you can move up to half your Speed without
-# provoking Opportunity Attacks": once the DM's device says it hit (a 19 may miss), on my own turn.
+# provoking Opportunity Attacks": once the DM's device says it hit (a 19 may miss). Off my turn (an opportunity attack's)
+# before the turn moves on, on the map as a readied move goes (core/table_net.gd off_walk).
 var _walk_wait := {}  # as _smite_wait
 
 func _walk_watch(net, r: Dictionary) -> void:
-	if (r.get("crit", false) or r.get("critical", false)) and net.is_my_turn() and Edition.is_2024(ch) and Effects.has_feature(ch, "Remarkable Athlete"):
+	if (r.get("crit", false) or r.get("critical", false)) and net.in_fight() and Edition.is_2024(ch) and Effects.has_feature(ch, "Remarkable Athlete"):
 		_walk_wait = {"name": str(r.attack), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": {"id": r.to_id, "name": r.to}}
 		_hear(net, _walk_verdict)
 
@@ -5098,9 +5107,13 @@ func _walk_verdict() -> void:
 
 func _walk_ask(_w: Dictionary) -> void:
 	var net = _table()
-	if net == null or not net.is_my_turn() or Cunning.half(ch) <= 0:
+	if net == null or not net.in_fight() or Cunning.half(ch) <= 0:
 		return
-	_free_feet(Cunning.half(ch))
+	if net.is_my_turn():
+		_free_feet(Cunning.half(ch))
+	else:
+		net.off_walk = {"ft": Cunning.half(ch), "when": net._turn_key()}
+		net.map_changed.emit()
 	net.say("turn", "Remarkable Athlete: a critical hit, so you can move %d ft more now, with no opportunity attacks." % Cunning.half(ch), 5.0)
 
 # ---------- 2024's Brutal Strike (core/class_play.gd brutal; armed on the turn's bar) ----------
@@ -5314,6 +5327,10 @@ func _coat_verdict() -> void:
 			(o.seen as Array).append(str(w.get("line", "")))  # that line was this swing's
 		if word == "hit":
 			_coat_go(w)
+		elif w.get("down", false) == true and w.coat.p.once and int(w.coat.shots) == 0 and int(_table().log_entry(str(w.line)).get("taken", 1)) > 0:
+			ItemPlay.end(ch, str(w.coat.key))  # it dropped, with the poison in the wound: nothing to roll, and the blade is clean
+			_status_saved()
+			_changed_quiet()
 
 func _coat_go(w: Dictionary) -> void:
 	if not await _ask_turn("_coat_wait", w):
@@ -5856,7 +5873,7 @@ func _smite_roll(a: Dictionary, crit: bool, net) -> Dictionary:
 	var st: Dictionary = ch.get("state", {}) if ch.get("state") is Dictionary else {}
 	var got := await _ask_type("Divine Smite", picks, str(st.get("smiteLast", "")), words, "on this hit?",
 		"Radiant damage for a spell slot%s%s. Your last pick first.%s" % [" (doubled: a critical hit)" if crit else "", ", as your bonus action" if yr == "2024" else "",
-		" Melee only: not if you threw it." if str(a.get("notes", "")).contains("Thrown") else ""] + (" A spell slot is spent this turn already: the free one only." if slot_why != "" else ""))
+		" Melee only: not if you threw it." if yr == "2014" and str(a.get("notes", "")).contains("Thrown") else ""] + (" A spell slot is spent this turn already: the free one only." if slot_why != "" else ""))
 	if got == "":
 		return {}
 	if ch.get("state") is Dictionary:
@@ -5908,10 +5925,10 @@ func _melee_reach() -> int:
 	return 5
 
 # How far your weapons reach, a bow's long range too: 2014's Branding Smite goes with any weapon attack.
-func _weapon_reach() -> int:
+func _weapon_reach(ranged := true) -> int:
 	var far := 5
 	for a in s.get("attacks", []):
-		if a is Dictionary and str(a.get("kind", "")) == "weapon":
+		if a is Dictionary and str(a.get("kind", "")) == "weapon" and (ranged or a.get("ranged", false) != true):
 			far = maxi(far, TargetPick.attack_reach_max(a))
 	return far
 
@@ -6627,6 +6644,17 @@ func _resilience_ask() -> void:
 		return
 	Play._state(ch)["resilience"] = got
 	_changed()
+
+# A 2024 Hunter's Prey and Defensive Tactics, the other one if they like as a rest ends (core/maker.gd hunter_swaps). Closed: it stays.
+func _hunter_swap() -> void:
+	for x in Maker.hunter_swaps(ch):
+		if not is_inside_tree():
+			return
+		var got := await _ask_type(str(x.name), x.from.keys(), str(x.now), {}, "which one now?",
+			"Now: %s. Close this to keep it.\n" % x.now + "\n".join(x.from.keys().map(func(k): return "%s: %s" % [k, x.from[k]])))
+		if got != "" and got != str(x.now):
+			Maker.hunter_swap(ch, x, got)
+			_changed()
 
 # A 2024 Land druid's land, chosen as a long rest ends (core/maker.gd change_land). Closed: it stays.
 func _land_ask() -> void:
@@ -7361,8 +7389,15 @@ func _spell_open(i: int) -> Control:
 			K.L("no slot", t.fn, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), [10, 5, 10, 5])
 		K.on_tap(rb, _cast.bind(i, -1, true))
 		hb.add_child(rb)
+	var free: bool = Play.circle_free(ch, sp) and sp.prepared and mat_ok
+	if free:  # a 2024 Land druid's Natural Recovery, as Ritual above
+		var fb := K.P(t.roll_btn, K.VB(0, [K.L("Free", t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_CENTER),
+			K.L("no slot", t.fn, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), [10, 5, 10, 5])
+		fb.name = "CircleFree"
+		K.on_tap(fb, _cast_meta.bind(i, 0))
+		hb.add_child(fb)
 	var note: Control = null  # under the level buttons when the spell's own slots are spent
-	if sp.prepared and Play.quick_level(ch, i) < 0:
+	if not free and sp.prepared and Play.quick_level(ch, i) < 0:
 		var higher := false
 		for o in Play.cast_options(ch, i):
 			higher = higher or (o.level > int(sp.level) and o.left > 0)
@@ -7850,7 +7885,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		_toast(sp.name, "Not prepared. Prepare it in the spellbook first.", "")
 		return
 	var pw: bool = sp.get("power", false) == true  # an item's own power (core/item_spells.gd POWERS): aimed and sent as a spell, but none is cast
-	if _blocked("bonus" if quick else _cast_kind(sp), 0, {"spell": sp, "quick": quick} if not pw and not out else {}):  # the one-spell rules too (core/fight.gd spell_block)
+	if _blocked("bonus" if quick else _cast_kind(sp), 0, {"spell": sp if at_level != 0 else sp.merged({"usesSlot": false}, true), "quick": quick} if not pw and not out else {}):  # the one-spell rules too (core/fight.gd spell_block)
 		return
 	# (Subtle Spell isn't offered for a missing pouch on top of all it may have, or without a point left for it.)
 	var full: bool = quick or (meta.size() > 0 and (meta.size() >= Metamagic.most(ch)
@@ -7893,6 +7928,18 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		if hurled:
 			sp.computed.range = {"origin": "Ranged", "feet": SrdSpells.hurl_ft(ch) * (2 if "Distant" in meta else 1)}
 		else:
+			sp.computed.damage = null
+			sp.attack = null
+	# Arcane Hand (both years): "When you cast the spell and as a bonus action on your" later turns, any of its ways:
+	# asked first; only the fist rolls to hit (the others: _hand_form, once it's on the map).
+	var hand := ""
+	if SrdSpells.called(str(sp.name)) == "Arcane Hand" and sp.computed.damage != null and Play.can_cast(ch, i, at_level):
+		hand = await _ask_type(str(sp.name), ["Fist", "Push", "Grapple", "Guard"], "Fist", {"Guard": "Stand in the way"}, "what does it do?", "Then who it goes for.")
+		i = _spell_again(i, sp)
+		if hand == "" or i < 0:
+			return
+		if hand != "Fist":
+			sp = sp.duplicate(true)
 			sp.computed.damage = null
 			sp.attack = null
 	# Damage that comes later (Spirit Guardians, Moonbeam 2014, Spike Growth) or only in a rare case
@@ -8049,9 +8096,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	elif Play.can_cast(ch, i, at_level) and not place.has("origin") and (hurled or not buff_ans.has("targets")) and (when in ["", "again"] or sc_on):  # (Sanctuary's ward: who it's for is picked already; a hurled flame's "on you" is its light)
 		var reach := TargetPick.spell_reach(sp)
 		if reach <= 0 and smite_spell(sp):
-			reach = _melee_reach()
+			reach = _melee_reach() if _rules() != "2024" else _weapon_reach(false)  # (2024's go with a thrown melee weapon's hit too)
 		if reach <= 0 and sp.get("attack") == "melee":
-			reach = _melee_reach()  # Vampiric Touch: range Self, "a creature within your reach"
+			reach = 5  # Vampiric Touch: range Self, "a creature within your reach" (a glaive's Reach is its own attacks')
 		if str(sp.name) == "Magic Circle":
 			reach = 0  # a circle on the ground: its save is for one that tries to teleport through
 		if reach <= 0 and sc_on:
@@ -8604,6 +8651,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		i = _spell_again(i, sp)
 		if i >= 0:
 			ch.spells[i]["castAt"] = maxi(got, int(sp.level))
+			if SrdSpells.later_only(ch, str(sp.name)):
+				ch.spells[i]["castOn"] = _this_turn()
 		if sec.is_empty():
 			lines.append([again_words(SrdSpells.again_cost(ch, str(sp.name))), t.text2])
 		elif sec.get("now", false) and not burst_table:  # Ice Knife away from a table: its burst with it
@@ -8687,6 +8736,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			lines.append(["Used up: %s" % Materials.words(spent.mats), t.accent])
 	if spent.has("uses") or spent.has("free"):
 		lines.append([Play.free_words(Play.free_cast(ch, raw)), t.text2])
+	if spent.has("once"):
+		lines.append([Play.free_words({"name": spent.name}), t.text2])
 	if quick:
 		var qn: Dictionary = Bn.sorcery(ch)
 		lines.append(["Quickened Spell: your bonus action, %d sorcery points (%d left)" % [int(Bn.QUICK_COST), maxi(0, int(qn.get("max", 0)) - int(qn.get("used", 0)))], t.text2])
@@ -8848,6 +8899,11 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		i = _spell_again(i, sp)
 		if i >= 0:
 			_summon_start(i, maxi(got, int(sp.level)))
+	if hand in ["Push", "Grapple"]:
+		var to: Dictionary = _table().my_target() if at != "" and _table() != null else {}
+		await _hand_form(hand, s.spells[i], maxi(got, int(sp.level)), to if not to.is_empty() else {"skip": true})
+	elif hand == "Guard":
+		_toast(str(sp.name) + at, "It stands in the way: half cover for you.", "")
 	_heavy = ""
 	if SrdSpells.DCS.has(str(sp.name)):
 		await _own_save(sp)
@@ -9542,7 +9598,7 @@ func _cast_level(i: int, at_level: int) -> int:
 	var lv := int(U.num(raw.get("level")))
 	if raw.get("item") is Dictionary:
 		return maxi(lv, int(raw.item.get("level", lv)))
-	if at_level > 0:
+	if at_level >= 0:  # (0: Natural Recovery's, with no slot: core/play.gd circle_free)
 		return maxi(lv, at_level)
 	for o in Play.cast_options(ch, i):
 		if int(o.left) > 0:
@@ -9650,7 +9706,7 @@ func _summon_start(i: int, lvl: int) -> void:
 	var n := str(raw.name)
 	SrdSpells.end_summon(ch, n)  # cast again: the old one goes
 	var id: String = load("res://core/table_net.gd").new_id()
-	SrdSpells.start_summon(ch, n, id, lvl, bool(raw.get("concentration")), _fight_id())
+	SrdSpells.start_summon(ch, n, id, lvl, bool(raw.get("concentration")), _fight_id(), _this_turn())
 	_changed()
 	var net = _table()
 	if net == null or net.role == "":
@@ -9659,6 +9715,17 @@ func _summon_start(i: int, lvl: int) -> void:
 	var sq = net.summon_square(aim)
 	if sq is Vector2i:
 		net.summon_put(id, n, sq.x, sq.y, str(aim.get("id", "")))
+
+# The turn it is now, "" outside a fight; and whether a spell cast on it must wait for a later one (SrdSpells.LATER_ONLY).
+func _this_turn() -> String:
+	var net = _table()
+	return net._turn_key() if net != null and net.role != "" else ""
+
+func _too_soon(n: String, on: String) -> bool:
+	if on == "" or on != _this_turn() or not SrdSpells.later_only(ch, n) or _table().lock_off:
+		return false
+	_table().say("turn", "%s: again on your later turns, not the one you cast it on." % n, 4.0)
+	return true
 
 func _summon_info(n: String) -> void:
 	var i := _spell_at(n)
@@ -9683,7 +9750,7 @@ func summon_turn(n: String, form := "") -> void:
 	for x in SrdSpells.summons_on(ch):
 		if str(x.name) == n:
 			rec = x
-	if i < 0 or rec.is_empty() or not is_inside_tree() or s.spells[i].computed.damage == null:
+	if i < 0 or rec.is_empty() or not is_inside_tree() or s.spells[i].computed.damage == null or _too_soon(n, str(rec.on)):
 		return
 	var sp: Dictionary = s.spells[i]
 	var move := SrdSpells.summon_move(sp)
@@ -9808,7 +9875,7 @@ func roll_later(i: int, first := false) -> void:
 		i = _spell_again(i, sp)
 		if i < 0:
 			return
-	if cost != "" and _blocked(cost):
+	if cost != "" and (_blocked(cost) or _too_soon(str(sp.name), str(ch.spells[i].get("castOn", "")))):
 		return
 	if cost != "" and sp.get("attack") != null:
 		await _again_attack(i, sp, lv, cost)
@@ -9976,7 +10043,7 @@ func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
 	var bite := cost == ""
 	var reach := TargetPick.spell_reach(sp) if not bite else 105  # within 5 ft of the hound, which stays within 100 ft of you
 	if reach <= 0:
-		reach = _melee_reach()  # a touch or a blade in your hand (range Self)
+		reach = 5  # a touch or a blade of flame in your hand (range Self)
 	var at := await _aim_first(str(sp.name), reach)
 	if at == "-":
 		return
@@ -10092,12 +10159,18 @@ func rail_cast(i: int, quick := false) -> void:  # quick: Quickened Spell (_cast
 # slides out); else the Spells tab's Cast (_quick_cast, the UI audit #10).
 func _higher_slot_ask(i: int, from_rail: bool, quick := false, then := Callable()) -> void:  # then: ready_spell
 	var higher := Play.cast_options(ch, i).filter(func(o): return o.level > int(s.spells[i].level) and o.left > 0)
-	if higher.is_empty():
+	var free: bool = Play.circle_free(ch, s.spells[i]) and not then.is_valid()  # a 2024 Land druid's Natural Recovery
+	if higher.is_empty() and not free:
 		_toast(s.spells[i].name, "No slots left. A rest brings them back.", "")
 		return
 	var btns := []
 	var sp0: Dictionary = s.spells[i]
-	for o in higher.slice(0, 2):
+	if free:
+		btns.append(["Free: Natural Recovery", t.accent, func():
+			var j := _spell_again(i, sp0)
+			if j >= 0:
+				_cast(j, 0, false, quick)])
+	for o in higher.slice(0, 1 if free else 2):
 		# Found again on the tap: the list may have changed meanwhile (a spell added, an
 		# item's taken off; Antigravity's review, 2026-12-13).
 		var lv_o: int = o.level
@@ -10108,7 +10181,7 @@ func _higher_slot_ask(i: int, from_rail: bool, quick := false, then := Callable(
 			elif j >= 0:
 				_cast(j, lv_o, false, quick, o.pact)])
 	btns.append(["Not now", t.text, func(): pass])
-	var ask := _info_sheet.bind(s.spells[i].name, t.accent, "No level %d slots left. Cast it with a higher slot?" % int(s.spells[i].level), btns)
+	var ask := _info_sheet.bind(s.spells[i].name, t.accent, ("No level %d slots left. Cast it with a higher slot?" if higher.size() else "No level %d slots left. Cast it without one?") % int(s.spells[i].level), btns)
 	if from_rail:
 		show_from_rail(ask)
 	else:

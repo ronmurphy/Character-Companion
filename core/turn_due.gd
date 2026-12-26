@@ -300,7 +300,7 @@ static func _regen(net, e: Dictionary, tk: Dictionary, st: Dictionary, t: String
 # Who's round it: an aura, a barbed hide.
 static func _around(net, e: Dictionary, tk: Dictionary, st: Dictionary, t: String, out: Array) -> void:
 	var a := TurnHarm.aura(st)
-	if a.size():
+	if a.size() and not (a.awake and (e.get("conds", []) as Array).any(func(c): return str(c.n) in load("res://core/play.gd").INCAPACITATING)):
 		var list := near(net, tk, int(a.feet), a, a.choice == true)
 		var k := "%s|area|%s|%s" % [t, str(e.id), str(a.name)]
 		if list.any(func(x): return x.on) or net.dids().has(k):

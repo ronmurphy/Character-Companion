@@ -57,7 +57,7 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Eldritch Master: all the pact slots | p. 48 | p. 72 | `core/class_play.gd cunning` | sorcerer_warlock_wizard | **fixed** |
 | Fiend, Expanded Spell List | p. 50 | | `core/spell_list.gd FIEND_2014` | sorcerer_warlock_wizard | **fixed** |
 | Fiend Spells, always prepared | | p. 76 | `data/srd_origins.json` sub_spells | spell_add | right |
-| Fiend, Dark One's Blessing: temporary hit points when a creature falls; 2024 within 10 ft of you too | p. 50 | p. 76 | `core/table_net.gd _blessed_by` | sorcerer_warlock_wizard | **fixed** |
+| Fiend, Dark One's Blessing: temporary hit points when a creature falls; 2024 within 10 ft of you too | p. 50 | p. 76 | `core/table_net.gd _blessed_by`, by the map's scale | sorcerer_warlock_wizard, duet_spells | **fixed** |
 | Fiend, Dark One's Own Luck: a d10 on a check or save | p. 50 | p. 76 | `core/again.gd`, on the roll's card; initiative too | sorcerer_warlock_wizard, again | **fixed** |
 | Fiend, Fiendish Resilience: a resistance picked after a rest | p. 51 | p. 76 | `core/effects.gd resilience`, asked as a rest ends | sorcerer_warlock_wizard | **fixed** |
 | Fiend, Hurl Through Hell | p. 51 | p. 76 | `core/class_play.gd hurl`: asked once it hit; 2024's save is the DM's device's. The creature stays on the map while it's gone | sorcerer_warlock_wizard, class_leftovers | **fixed** |
@@ -85,3 +85,5 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 1. Metamagic on Eldritch Blast's beams (Distant, Empowered, Quickened, Seeking), and on 2024's True Strike.
 2. High levels: Overchannel, Spell Mastery, Signature Spells, Draconic Presence, Dragon Companion, Arcane Apotheosis,
    2014's Elemental Affinity resistance for a point.
+3. Giving one up for another at a level-up: an Eldritch Invocation (both years), 2024's Metamagic, and a 2024 Fighter's
+   Fighting Style. The level-up only adds.

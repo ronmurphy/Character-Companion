@@ -1078,6 +1078,31 @@ static func hunter_take(ch: Dictionary, due: Dictionary, id: String) -> void:
 				r["picks"] = {}
 			r.picks[due.key] = [id]
 
+# A 2024 Hunter's options: "Whenever you finish a Short or Long Rest, you can replace the chosen option with the other one":
+# [{name, now, from: {option: its words}}], one for each chosen. Asked as a rest ends (ui/sheet.gd _hunter_swap). [] for one
+# from D&D Beyond, which sends its own pick again.
+static func hunter_swaps(ch: Dictionary) -> Array:
+	var out := []
+	if _year(ch) != "2024" or not U.ag(ch, "classes").any(func(c): return c is Dictionary and (ch.get("made") is Dictionary or c.get("joined", false)) and str(c.get("name", "")) == "Ranger" and _sub_of(c) == "Hunter"):
+		return out
+	for lv in HUNTER["2024"]:
+		var can: Dictionary = HUNTER["2024"][lv]
+		for f in U.ag(ch, "features"):
+			if can.has(str(f.get("name", ""))) and str(f.get("source", "")) == "Hunter":
+				out.append({"name": HUNTER_OF[lv], "now": str(f.name), "from": can})
+	return out
+
+# swap: one of those. In the level's own record too, so taking the level back takes the new one along.
+static func hunter_swap(ch: Dictionary, swap: Dictionary, to: String) -> void:
+	var recs := U.ag(ch, "levelUps").filter(func(r): return str(r.get("class", "")) == "Ranger")
+	for f in U.ag(ch, "features") + recs.reduce(func(a, r): return a + U.ag(r, "features"), []):
+		if str(f.get("name", "")) == swap.now and str(f.get("source", "")) == "Hunter":
+			f.name = to
+			f.description = str(swap.from[to])
+	for r in recs:
+		if U.dg(r, "picks").get("hunter") == [swap.now]:
+			r.picks.hunter = [to]
+
 # How many skills a class doubles at exactly this level (Expertise).
 static func expertise_at(year: String, cn: String, lv: int) -> int:
 	if cn == "Rogue":

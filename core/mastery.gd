@@ -42,7 +42,8 @@ const KEPT := ["Sap", "Slow", "Vex", "Hamstring", "Stagger", "Sunder", "Stun", "
 #     Invisible condition".
 const OF_SPELL := {
 	"2014": {"Vicious Mockery": ["Sap", "own"], "Ray of Frost": ["Slow", "start"], "Shocking Grasp": ["NoReact", "its"], "Chill Touch": ["NoHeal", "start"]},
-	"2024": {"Vicious Mockery": ["Sap", "own"], "Ray of Frost": ["Slow", "start"], "Shocking Grasp": ["Addle", "its"], "Chill Touch": ["NoHeal", "end"], "Starry Wisp": ["Lit", "end"]}}
+	"2024": {"Vicious Mockery": ["Sap", "own"], "Ray of Frost": ["Slow", "start"], "Shocking Grasp": ["Addle", "its"], "Chill Touch": ["NoHeal", "end"], "Starry Wisp": ["Lit", "end"],
+		"Frost's Chill": ["Slow", "start"]}}  # (a goliath's, core/gifts.gd: ui/hit_card.gd calls it by its name)
 const HAMSTRING_FT := 15
 const FORCE_FT := 15
 const SUNDER := 5

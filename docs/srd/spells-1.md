@@ -24,7 +24,7 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 | Disguise Self | p. 135 | p. 124 | The words |  | at the table |
 | Dissonant Whispers | — | p. 124 | 60 ft, WIS, 3d6 psychic, half, +1d6; the player and the DM's card say it runs with its reaction. The move is the DM's | srd_duet_1223, spells_low | **fixed** |
 | Divine Favor | p. 136: concentration | p. 125: none, a minute | `_rider_roll`: 1d4 radiant on hits; in 2024 not on an Unarmed Strike | rider, srd_fixes, spells_low | **fixed** |
-| Divine Smite | (a feature) | p. 125 | Asked after a hit (`_smite_roll`). Cast from the spell list or the bonus actions too: 1d8 more for a Fiend or Undead, doubled when the hit was a critical one | smite, rider, spells_low | **fixed** |
+| Divine Smite | (a feature) | p. 125 | Asked after a hit (`_smite_roll`). Cast from the spell list or the bonus actions too: 1d8 more for a Fiend or Undead, doubled when the hit was a critical one. 2024's after a thrown melee weapon's hit too | smite, rider, spells_low, duet_options | **fixed** |
 | Ensnaring Strike | — | p. 128 | STR save, advantage if Large, Restrained; 1d6 piercing later, +1d6 | rider, srd_review2 | right |
 | Entangle | p. 140 | p. 128: not you; rangers too | 20-ft square, STR, Restrained; its difficult ground is the DM's | srd_area, srd_saves | right |
 | Expeditious Retreat | p. 141 | p. 129 | The cast is a Dash, and "Dash (Expeditious Retreat)" is in the bonus actions while you concentrate on it (`core/bonus.gd`) | spells_low | **fixed** |

@@ -195,14 +195,15 @@ func _attack(devs: Array, what: String) -> void:
 		var ac := int(load("res://core/engine.gd").compute(sh).armorClass.total) if not sh.is_empty() else 0
 		var d20 := randi_range(1, 20)
 		var hit: bool = d20 != 1 and (d20 == 20 or d20 + _hit >= ac)
+		var crit: bool = d20 == 20 and load("res://core/item_rules.gd").wearing(sh, "Adamantine Armor").is_empty()  # a normal hit on it
 		var rolls := [CombatLog.d20("to hit", d20, d20 + _hit, "AC %d" % ac if ac > 0 else "", false, true)]
 		said.append("%s: %d%s, %s" % [str(_names[dev]), d20 + _hit, " vs AC %d" % ac if ac > 0 else "", "hit" if hit else "missed"])
 		if not hit:
 			net.log_put({"id": net.new_id(), "k": "hit", "from": what, "to": str(_names[dev]), "attack": "", "miss": true, "undone": false, "rolls": rolls, "at": Time.get_unix_time_from_system()})
 			continue
 		var amt := _amt.text.strip_edges().to_lower()
-		var d := parse(load("res://ui/sheet.gd").crit_dice(RegEx.create_from_string("(?<!\\d)d(?=\\d)").sub(amt, "1d", true)) if d20 == 20 else amt)
-		net.send_hit(str(dev), {"from": what, "to": str(_names[dev]), "attack": "", "dmg": int(d.n), "type": str(d.type), "dice": str(d.text), "roll": d20 + _hit, "ac": ac, "crit": d20 == 20,
+		var d := parse(load("res://ui/sheet.gd").crit_dice(RegEx.create_from_string("(?<!\\d)d(?=\\d)").sub(amt, "1d", true)) if crit else amt)
+		net.send_hit(str(dev), {"from": what, "to": str(_names[dev]), "attack": "", "dmg": int(d.n), "type": str(d.type), "dice": str(d.text), "roll": d20 + _hit, "ac": ac, "crit": crit,
 			"rolls": rolls + [CombatLog.roll("damage", str(d.text), "", false, true)]}.merged({"parts": d.parts} if d.has("parts") else {}))
 	net.say("info", "; ".join(said), 7)
 

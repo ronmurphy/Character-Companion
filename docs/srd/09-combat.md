@@ -52,7 +52,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 | Natural 20 hits and is critical, natural 1 misses | p. 94 | p. 16 | `core/attack_mode.gd` | unit | right |
 | Long range: disadvantage; past it, no attack | p. 95 | p. 15 | `core/attack_mode.gd`, `ui/dm_card.gd adv_rules` | unit | right |
 | A monster's single range ("range 120 ft."): no attack past it | p. 95 | p. 15 | A word on the attack's row when the target is past it (`ui/dm_card.gd adv_rules`); Roll still works, the DM decides | monster_magic | **fixed** |
-| Ranged with an enemy within 5 ft that sees you and isn't Incapacitated: disadvantage | p. 95 | p. 15 | `ui/dm_card.gd adv_rules`, `ui/sheet.gd _target_fx`: not one that is Stunned, Blinded or otherwise can't see or act | checks_combat | **fixed** |
+| Ranged with an enemy within 5 ft that sees you and isn't Incapacitated: disadvantage | p. 95 | p. 15 | `ui/dm_card.gd adv_rules`, `ui/sheet.gd _target_fx`: not one that is Stunned, Blinded or otherwise can't see or act. An NPC counts by its mood on the DM's card; on the player's, which isn't told it, once it goes for one of the party | checks_combat, duet_monsters | **fixed** |
 | Opportunity attacks: what sets one off (leaving reach, seen, not Disengage, teleport or forced) | p. 95 | p. 15 | `ui/map_view.gd` | move | right |
 | A monster's opportunity attack: advantage, cover, effects | p. 95 | p. 15 | `ui/opp_card.gd`: worked out from the monster's own token | checks_combat | **fixed** |
 | A player's opportunity attack: the target's conditions | p. 95 | p. 15 | `ui/sheet.gd _target_fx`: counted off your turn too | checks_combat | **fixed** |

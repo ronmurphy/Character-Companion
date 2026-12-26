@@ -96,20 +96,12 @@ static func year(net, tk: Dictionary) -> String:
 	var c := sheet(net, tk)
 	return Edition.of(c) if not c.is_empty() else str(tk.get("ed", Monsters.table_year()))
 
-# Its size's place (core/grapple.gd SIZES): a player's as their sheet has it, the beast's in Wild Shape.
+# Its size's place (core/grapple.gd SIZES): a player's as their sheet has it now.
 static func rank(net, tk: Dictionary) -> int:
 	var c := sheet(net, tk)
 	if c.is_empty() or str(tk.get("size", "")) != "":
 		return Grapple.size_rank(Monsters.token_size(tk))
-	var P = load("res://core/play.gd")
-	var sh: Dictionary = P.shape(c)
-	if not sh.is_empty():
-		var st: Dictionary = Monsters.stats(str(sh.get("key", "")), "2024" if P.shape_rules(c) == "2024" else "2014")
-		if str(st.get("size", "")) != "":
-			return Grapple.size_rank(str(st.size))
-	if Effects.is_on(c, "Large Form"):
-		return 3
-	var r := Grapple.size_rank(str(U.dg(c, "identity").get("size", "")))
+	var r: int = Grapple.size_now(c)
 	return r if r >= 0 else Grapple.size_rank(Monsters.token_size(tk))
 
 # Halfling Nimbleness: "You can move through the space of any creature that is of a size larger than yours" (both years).

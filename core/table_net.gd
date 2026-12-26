@@ -493,12 +493,15 @@ func fix_hit(id: String, back: int, why := "") -> void:
 	if not is_dm() or e.is_empty():
 		return
 	_route(str(e.get("to_dev", "")), {"t": "hit_fix", "id": id, "back": back, "why": why})
-	if back < 0 and e.get("ask", false) != true:
-		_hit_conds_off(id)
 	if back < 0:
-		for x in fight.get("list", []) if in_fight() else []:  # …and what it went on doing (core/turn_harm.gd)
-			if TurnHarm.from_hit(x, id):
-				harm_off(str(x.id), "", id)
+		_hit_puts_off(id, e.get("ask", false) != true)
+
+func _hit_puts_off(id: String, conds := true) -> void:
+	if conds:
+		_hit_conds_off(id)
+	for x in fight.get("list", []) if in_fight() else []:  # …and what it went on doing (core/turn_harm.gd)
+		if TurnHarm.from_hit(x, id):
+			harm_off(str(x.id), "", id)
 
 # What a hit put on with no save (2024's wolf: Prone) goes with its Undo, wherever that came from: its card, the
 # history, or a Shield that made it miss. A save's own are the player's device's to take off (_fix_hp).
@@ -1510,6 +1513,9 @@ func _attack_ui(r: Dictionary) -> void:
 	await _fx_wait(r)
 	if not is_inside_tree():
 		return
+	# "Whenever an enemy starts its turn" in the light: only this device knows an NPC's mood.
+	if str(r.get("attack", "")) == "Holy Nimbus" and mood_of(table_token(str(r.get("to_id", "")))) != "hostile":
+		return
 	# Web, Stinking Cloud, Sleet Storm: a creature saves as its turn starts there, as a player does (_hit_in).
 	if r.get("at_turn", false) == true and in_fight() and not Fight.entry(fight, str(r.get("to_id", ""))).is_empty():
 		_zone_add(r)
@@ -1530,21 +1536,31 @@ func _zone_add(r: Dictionary) -> void:
 	r.erase("fx_wait")
 	var dev := str(r.get("dev", ""))
 	var spell := str(r.get("attack", ""))
+	var e := _zone_line(dev, spell)
+	_zones = _zones.filter(func(z): return z.dev != dev or z.spell != spell or z.line == str(e.get("id", "")))  # cast again: the new one
+	var at := _zones.filter(func(z): return z.dev == dev and z.spell == spell)
+	if at.is_empty():
+		at = [{"dev": dev, "spell": spell, "line": str(e.get("id", "")), "area": _zone_shape(e, str(r.get("ed", "2014"))), "of": {}, "conc": r.get("conc", false) == true, "held": _conc_of(dev) == spell.left(40)}]
+		_zones.append(at[0])
+	at[0].of[str(r.get("to_id", ""))] = r
+	say("save", "%s: %s saves as its turn starts, if it's still in it." % [spell, ", ".join(at[0].of.values().map(func(x): return str(x.get("to", ""))))], 6.0)
+
+# The last area this player placed with that spell: its line in the history, and its shape on the map ({}: none).
+func _zone_line(dev: String, spell: String) -> Dictionary:
 	var e := {}
 	for x in combat_log:
 		if x is Dictionary and str(x.get("k", "")) == "area" and str(x.get("name", "")) == spell and str(x.get("dev", "")) == dev:
 			e = x
-	_zones = _zones.filter(func(z): return z.dev != dev or z.spell != spell or z.line == str(e.get("id", "")))  # cast again: the new one
-	var at := _zones.filter(func(z): return z.dev == dev and z.spell == spell)
-	if at.is_empty():
-		var a := {}
-		if not e.is_empty():
-			var Area = load("res://core/area.gd")
-			a = Area.walled(Area.from_entry(e), Walls.sight_walls(host_rec()), grid_feet(), Vector2(float(e.fc), float(e.fr)) if e.has("fc") and e.has("fr") else null, false, Area.goes_round(load("res://core/srd_spells.gd").find(spell, str(r.get("ed", "2014")))))
-		at = [{"dev": dev, "spell": spell, "line": str(e.get("id", "")), "area": a, "of": {}, "conc": r.get("conc", false) == true, "held": _conc_of(dev) == spell.left(40)}]
-		_zones.append(at[0])
-	at[0].of[str(r.get("to_id", ""))] = r
-	say("save", "%s: %s saves as its turn starts, if it's still in it." % [spell, ", ".join(at[0].of.values().map(func(x): return str(x.get("to", ""))))], 6.0)
+	return e
+
+func _zone_shape(e: Dictionary, ed: String) -> Dictionary:
+	if e.is_empty():
+		return {}
+	var Area = load("res://core/area.gd")
+	return Area.walled(Area.from_entry(e), Walls.sight_walls(host_rec()), grid_feet(), Vector2(float(e.fc), float(e.fr)) if e.has("fc") and e.has("fr") else null, false, Area.goes_round(load("res://core/srd_spells.gd").find(str(e.get("name", "")), ed)))
+
+func _in_zone(tk: Dictionary, a: Dictionary) -> bool:
+	return not load("res://core/area.gd").in_area([tk], a, grid_feet(), func(x): return Monsters.squares(Monsters.token_size(x))).is_empty()
 
 func _conc_of(dev: String) -> String:
 	for x in fight.get("list", []):
@@ -1565,7 +1581,7 @@ func _zones_turn(id: String) -> void:
 		var r: Dictionary = z.of.get(id, {})
 		if (z.area as Dictionary).is_empty():
 			z.of.erase(id)
-		elif not tk.is_empty() and load("res://core/area.gd").in_area([tk], z.area, grid_feet(), func(x): return Monsters.squares(Monsters.token_size(x))).is_empty():
+		elif not tk.is_empty() and not _in_zone(tk, z.area):
 			continue
 		elif r.is_empty():  # come in since
 			r = (z.of.values()[0] as Dictionary).merged({"to_id": id, "to": str(tk.get("name", ""))}, true)
@@ -2387,6 +2403,9 @@ func _log_merge(e: Dictionary) -> void:
 		# A player went down: a grapple they hold ends (the DM's device).
 		if str(have.get("k", "")) == "hit" and e.get("down", false) == true and not have.get("down", false) and is_dm() and str(have.get("to_dev", "")) != "":
 			load("res://ui/hit_card.gd").grapple_end_by(self, str(have.to_dev), "%s went down: let go" % str(have.get("to", "they")))
+		# A Mirror Image's duplicate took it: what the hit put on with no save comes off (2024's wolf: Prone).
+		if e.get("image", false) == true and have.get("image", false) != true and is_dm():
+			_hit_puts_off(str(e.id))
 		# The player who grappled or shoved: how it went, when the DM's device rolled the target's side
 		# or the DM overruled it (the user, 2026-12-11: "no notif if the shove 5 feet worked or not").
 		var g_mine: bool = str(have.get("k", "")) == "grapple" and str(have.get("dev", "")) == my_id() and not is_dm()
@@ -2443,7 +2462,7 @@ func _blessed_by(id: String) -> void:
 	var me: Dictionary = TM.my_token(self)
 	for tk in table_tokens():
 		if tk is Dictionary and not me.is_empty() and str(fell.get("tid", "")) != "" and str(tk.get("id", "")) == str(fell.tid):
-			near = load("res://ui/target_pick.gd").gap(me, tk) <= 2  # 10 ft
+			near = load("res://ui/target_pick.gd").gap(me, tk) * grid_feet() <= 10
 	var n: int = load("res://core/class_play.gd").blessing(ch, by == my_id(), near)
 	if n > 0 or by == my_id():
 		_blessings[str(fell.id)] = true
@@ -2544,11 +2563,16 @@ func _dispel_tok_in(d: Dictionary) -> void:
 		for h in Fight.holds_of(e, str(c.n)):
 			var spell := str(U.dg(h, "by").get("spell", ""))
 			var own: Dictionary = load("res://core/srd_spells.gd").find(spell, "2024") if spell != "" else {}
-			if not own.is_empty() and int(own.level) <= lv and Fight.holds_of(e, str(c.n)).size() == 1:
+			if not own.is_empty() and maxi(int(own.level), _held_level(str(h.by.get("dev", "")), spell)) <= lv and Fight.holds_of(e, str(c.n)).size() == 1:
 				fight_op({"op": "cond", "id": id, "n": str(c.n), "on": false})
 				if not spell in ended:
 					ended.append(spell)
 	say("buff", "%s's Dispel Magic on %s: %s any spell of level %d or lower on it ends. A higher one: their check." % [str(d.get("by", "")).left(40), str(table_token(id).get("name", "it")), (_and(ended) + " ended;") if ended.size() else "", lv], 10.0)
+
+# The slot level a player holds this spell at (their sheet's concentration), 0 when they don't.
+func _held_level(dev: String, spell: String) -> int:
+	var st := U.dg(_rules_sheet(dev), "state")
+	return int(U.num(st.get("concLevel", 0))) if str(st.get("concentration", "")) == spell else 0
 
 # A player caught in my concentration spell's area (Entangle; ui/sheet.gd _send_area): their failed save may
 # have put its condition on them, so their device hears when it ends (buff_end), as a friend's with my Haste does.
@@ -3162,6 +3186,7 @@ func death_saved(r: Dictionary) -> void:
 # downside: an ally's save in a Fireball was always the app's), the player rolls it first; closing
 # the pad lets the app roll.
 func _hit_in(h: Dictionary) -> void:
+	h["_mine"] = is_my_turn()  # hit on your own turn: "its next turn" is the one after (_rider_op)
 	if h.get("ask", false) == true:
 		_save_pads[str(h.get("id", ""))] = null  # on its way: no "Roll my save" in the history meanwhile
 	await _fx_wait(h)
@@ -3331,10 +3356,18 @@ func _again_turns() -> void:
 			"hide_dc": r.get("hide", false) == true, "ask": true, "again_of": str(r.uid)}
 		if r.get("heavy", false) == true:
 			h["heavy"] = true  # 2024's Heightened Spell: every save against it
+		if r.get("sight", false) == true and _in_sight(str(h.from_id)):
+			h["sight"] = true
 		var e: Dictionary = h.duplicate()
 		e.merge({"k": "hit", "at": Time.get_unix_time_from_system()})
 		log_put(e)
 		await _hit_in(h)
+
+# "With disadvantage if the tarrasque is within line of sight": it's up, and no wall between (core/walls.gd).
+func _in_sight(id: String) -> bool:
+	var it := table_token(id)
+	var me: Dictionary = load("res://ui/table_map.gd").my_token(self)
+	return not it.is_empty() and int(it.get("hp", 1)) > 0 and not me.is_empty() and not load("res://ui/target_pick.gd").walled(Walls.sight_walls(host_rec()), me, it, true)
 
 # Whether that hit still holds this character in what it did.
 func _still_held(r: Dictionary) -> bool:
@@ -3372,23 +3405,52 @@ func _again_over(r: Dictionary, but := []) -> Array:
 # A condition from a hit's save, as the fight keeps it: its rounds, whose turn ends it, what wakes them, the save again.
 func _rider_op(h: Dictionary, cf: String) -> Dictionary:
 	var left := int(h.get("cond_left", -1)) if cf != "Prone" or not h.has("rider") else -1
+	var its: bool = str(h.get("cond_till", "")) == "its"
+	if left == 1 and h.has("rider") and not its and h.get("_mine", false) == true:
+		left = 2  # this turn's end isn't "the end of its next turn"
 	var op := {"op": "cond", "id": str(my_entry().get("id", "")), "n": cf, "on": true, "left": clampi(left, 1, 100) if left > 0 else -1, "uid": str(h.get("id", "")),
 		# (A drow's bolt, a pseudodragon's sting: damage wakes them, and they're still Poisoned.)
 		"wake": h.get("cond_wake", false) == true and not (cf == "Poisoned" and str(h.get("cond_fail", "")).contains("Unconscious"))}
-	if cf != "Prone" and str(h.get("cond_till", "")) != "":
+	if its and h.get("_mine", false) == true:
+		op.merge({"till": "its", "till_by": str(op.id)})  # (asked before their turn, it lasts through that one)
+	elif cf != "Prone" and not its and str(h.get("cond_till", "")) != "":
 		op.merge({"till": str(h.cond_till), "till_by": str(h.get("from_id", ""))})
 	if cf != "Prone" and str(h.get("cond_again", "")) != "":
 		op["again"] = str(h.cond_again)
 	return op
 
-# The saves that wait for this player's turn to start (_hit_in at_turn), one after the other.
+# The saves that wait for this player's turn to start (_hit_in at_turn), one after the other. An area on the map asks
+# again at the start of every turn begun in it, as a creature's does (_zones_turn), till its spell ends (buff_end;
+# not Zone of Truth: no concentration, so nothing would say it's over).
 var _turn_saves: Array = []
 
 func _turn_saves_go() -> void:
 	var due := _turn_saves
 	_turn_saves = []
+	var me := table_token(str(my_entry().get("id", "")))
+	var go := []
 	for h in due:
+		var a := _zone_shape(_zone_line(str(h.get("from_dev", "")), str(h.get("attack", ""))), str(h.get("ed", "2014")))
+		if a.is_empty() or me.is_empty() or h.get("conc", false) != true:
+			go.append(h)  # aimed at them, with no map: once
+			continue
+		var next: Dictionary = h.duplicate(true)
+		next["asked"] = true
+		_turn_saves.append(next)
+		var conds := Array(str(h.get("cond_fail", "")).split(", ", false)).filter(func(c): return c != "Prone")
+		if not _in_zone(me, a) or (conds.size() and conds.all(func(c): return load("res://core/play.gd").has_condition(ch, c))):  # out of it, or caught in it already (Web)
+			if h.get("asked", false) != true:
+				log_put({"id": str(h.id), "k": "hit", "undone": true, "skipped": true, "why": "Not in it as their turn started"})
+			continue
+		if h.get("asked", false) == true:  # a later turn's: a line of its own
+			h["id"] = new_id()
+			log_put({"id": h.id, "k": "hit", "from": str(h.get("from", "")), "to": str(h.get("to", "")), "to_dev": my_id(), "area": true, "attack": str(h.get("attack", "")),
+				"dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "save_only": h.get("save_only", false) == true, "save_ab": str(h.get("save_ab", "")), "dc": int(h.get("dc", 0)),
+				"at": Time.get_unix_time_from_system()})
+		go.append(h)
+	for h in go:
 		h.erase("at_turn")
+		h.erase("asked")
 		await _hit_in(h)
 
 var _save_pads := {}  # hit id → the roll pad open for its save (_hit_in), for the DM's number
@@ -3591,9 +3653,11 @@ func take_hit(h: Dictionary) -> void:
 					rec["till"] = int(my_fight().get("round", 0)) + (int(h.cond_left) if int(h.get("cond_left", 0)) > 0 else 10)
 				if h.get("heavy", false) == true and h.get("heavy_all", false) == true:
 					rec["heavy"] = true
+				if rider.get("sight", false) == true:
+					rec["sight"] = true
 				if rider.get("next", false) == true and rider.get("then") is Dictionary:
 					rec["then"] = rider.then
-					if is_my_turn():
+					if h.get("_mine", false) == true and is_my_turn():
 						rec["not"] = _turn_key()  # "at the end of its next turn": not this one's
 				ch.state["turnSaves"] = (ch.state.get("turnSaves", []) if ch.state.get("turnSaves") is Array else []) + [rec]
 		# What goes on hurting them after it (core/turn_harm.gd): a pit fiend's poison, being swallowed.
@@ -3619,6 +3683,7 @@ func take_hit(h: Dictionary) -> void:
 	var image: Dictionary = load("res://core/item_play.gd").image_hit(ch, h) if int(h.get("roll", 0)) > 0 and h.get("sees", false) != true else {}
 	if image.get("gone", false):
 		h["image"] = true
+		_missed[str(h.get("id", ""))] = "Mirror Image: not you"  # its save isn't asked (_with_hit)
 	# Shield up (cast as a reaction, until your next turn): no damage from Magic Missile (both years).
 	if dmg > 0 and load("res://core/reactions.gd").magic_missile(h) and load("res://core/item_play.gd").shielded(ch):
 		dmg = 0
@@ -3637,12 +3702,15 @@ func take_hit(h: Dictionary) -> void:
 	var each := {ty: dmg}  # what they take of each type (a vampire's bite: the necrotic part lowers the maximum)
 	if str(ad[1]) != "" and note == "":
 		note = str(ad[1])
+	var halved := [ty] if str(ad[1]).contains("resistant") else []  # for Superior Hunter's Defense: resistance counts once
 	for pt in ([[dmg2, ty2]] if dmg2 > 0 else []) + parts.filter(func(p): return int(p.n) > 0).map(func(p): return [int(p.n), str(p.type).capitalize()]):
 		var less2: int = Play.resisted(ch, int(pt[0]), str(pt[1]), self) if not only else 0
 		less += less2
 		var ad2: Array = Play.after_defenses(ch, int(pt[0]) - less2, str(pt[1]), h.get("magic", false) == true, shot)
 		dmg += int(ad2[0])
 		each[str(pt[1])] = int(each.get(str(pt[1]), 0)) + int(ad2[0])
+		if str(ad2[1]).contains("resistant"):
+			halved.append(str(pt[1]))
 		if str(ad2[1]) != "":
 			note = (note + "; " if note != "" else "") + str(ad2[1])
 	if less > 0:
@@ -3696,6 +3764,8 @@ func take_hit(h: Dictionary) -> void:
 		"image": image.r if image.get("gone", false) and not image.get("missed", false) else {},
 		"downed": hp0 > 0 and hp1 <= 0, "fired": fired}  # this hit dropped them (an Undo takes the drop's Prone back, _fix)
 	h["taken"] = dmg
+	h["each"] = each
+	h["halved"] = halved
 	h["note"] = note
 	h["hp_was"] = hp0
 	h["hp"] = hp1
@@ -3707,6 +3777,8 @@ func take_hit(h: Dictionary) -> void:
 	_tell_sheets(dmg if not lost else 0)
 	turn_changed.emit()
 	var e := {"id": str(h.get("id", "")), "k": "hit", "taken": dmg, "note": note, "hp": hp1, "hp_max": h.hp_max, "down": hp1 <= 0, "dead": dstate == "dead", "fails": maxi(0, fails)}
+	if h.get("image", false) == true:
+		e["image"] = true
 	if h.has("save_made"):
 		e["saved"] = h.save_made == true
 		e["save_only"] = only
@@ -5178,7 +5250,7 @@ func jump_now() -> Dictionary:
 	if not jump.is_empty() and (Time.get_ticks_msec() - int(jump.at) > 300000 or str(jump.when) != _turn_key()):
 		jump = {}
 	if jump.is_empty() and ready_walk_ft() > 0:
-		return {"what": "The move you readied", "ft": ready_walk_ft() / step_cost(), "walk": true}  # round the walls, and it can draw opportunity attacks
+		return {"what": "The move you readied" if off_walk_ft() <= 0 else "Remarkable Athlete", "ft": ready_walk_ft() / step_cost(), "walk": true}  # round the walls, and it can draw opportunity attacks
 	return jump
 
 # Why your token can't go from was to to (squares; feet: a square's), or "". A teleport goes there off your turn too
@@ -6506,7 +6578,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var uid := str(op.get("uid", "")).left(40)
 			# Until the end of the caster's next turn (2024 Ray of Sickness): their turn ends it, not its own (core/fight.gd
 			# "Held"). A host older than that goes by "left", the rounds sent with it.
-			var till: bool = on and uid != "" and str(op.get("till", "")) in ["start", "end"] and not Fight.entry(fight, str(op.get("till_by", ""))).is_empty() and Fight.mast_put(fight, id, {"p": "Held", "cond": n, "by": str(op.get("till_by", "")).left(40), "name": "", "uid": uid, "till": str(op.till)})
+			var till: bool = on and uid != "" and str(op.get("till", "")) in ["start", "end", "its"] and not Fight.entry(fight, str(op.get("till_by", ""))).is_empty() and Fight.mast_put(fight, id, {"p": "Held", "cond": n, "by": str(op.get("till_by", "")).left(40), "name": "", "uid": uid, "till": str(op.till)})
 			if till:
 				op = op.merged({"left": -1}, true)
 			elif not on and uid != "" and Fight.mast_by(e, "Held").size():
@@ -7419,6 +7491,8 @@ func free_walk() -> bool:
 
 # How many of its feet are left.
 func free_walk_ft() -> int:
+	if off_walk_ft() > 0:
+		return off_walk_ft()
 	var tu := my_turn()
 	return maxi(0, int(tu.get("free_at", 0)) + int(tu.free_ft) - int(tu.get("moved", 0))) if int(tu.get("free_ft", 0)) > 0 else 0
 
@@ -7474,9 +7548,20 @@ func _ready_open() -> bool:
 	var key := str(turn.get("key", "")).rsplit(":", true, 1)
 	return key.size() >= 2 and key[0] == str(fight.get("id", "")) and int(fight.get("round", 0)) - int(key[1]) in [0, 1]
 
+# A walk of my own off my turn that nothing gets an opportunity attack for (2024's Remarkable Athlete, after a critical hit with
+# an opportunity attack: ui/sheet.gd _walk_ask): {ft (what's left), when (_turn_key: gone when the turn moves on)}.
+var off_walk := {}
+
+func off_walk_ft() -> int:
+	if not in_fight() or is_my_turn() or str(off_walk.get("when", "")) != _turn_key() or load("res://core/play.gd").speed_zero(ch) != "":
+		return 0
+	return int(off_walk.ft)
+
 # "you choose to move up to your speed in response": the feet of a readied move that are left (turn.ready_ft). Its
 # first step is the reaction.
 func ready_walk_ft() -> int:
+	if off_walk_ft() > 0:
+		return off_walk_ft()
 	if str(turn.get("ready", "")) != "move" or not _ready_open() or (reaction_used and turn.get("ready_went", false) != true) or not (ch is Dictionary) or ch.is_empty():
 		return 0
 	var P = load("res://core/play.gd")
@@ -7487,6 +7572,11 @@ func ready_walk(ft: int, at: Vector2i, rough_ft := 0) -> bool:
 	var cost := (ft - rough_ft) * step_cost(at) + rough_ft * step_cost(at, true)
 	if cost > ready_walk_ft():
 		return false
+	if off_walk_ft() > 0:
+		off_walk.ft = off_walk_ft() - cost
+		_jumped_until = Time.get_ticks_msec() + 2000
+		turn_changed.emit()
+		return true  # (no reaction: it comes with the hit)
 	turn["ready_ft"] = ready_walk_ft() - cost
 	_jumped_until = Time.get_ticks_msec() + 2000  # off your turn: the host lets it through, as a teleport (move_mine)
 	if turn.get("ready_went", false) != true:
@@ -7546,6 +7636,8 @@ func save_more(ab: String, h := {}) -> Dictionary:
 	var out := {"adv": adv} if adv.size() else {}
 	if h.get("heavy", false) == true:
 		out["dis"] = ["Heightened Spell"]  # a sorcerer's Metamagic (core/metamagic.gd)
+	if h.get("sight", false) == true:
+		out["dis"] = out.get("dis", []) + ["%s is in sight" % str(h.get("from", "It"))]
 	return out
 
 # What "Not used after all" gives back (ui/turn_ui.gd _bonus_undo): the bonus action's, or the action's (undo.turn "action").

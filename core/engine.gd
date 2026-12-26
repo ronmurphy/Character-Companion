@@ -1000,9 +1000,12 @@ static func compute(ch: Dictionary) -> Dictionary:
 		# the Two-Weapon Fighting style adds it.
 		if "Light" in props and (melee or Edition.is_2024(ch)):
 			var off: float = dmg_bonus - duel - (x.am(ab) if x.am(ab) > 0 and not Effects.has_feature(ch, "Two-Weapon Fighting") else 0)
-			atk["offhand"] = str(U.orv(w.get("damage"), "")) + (U.signed(off) if off != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
+			# Shillelagh's die, a monk's Martial Arts die ("in place of the normal damage of your … Monk weapons"). Two clubs in
+			# one row: Shillelagh is on one, so the other hand's is plain.
+			var odie := str(U.orv(w.get("damage"), "")) if hands == 2 or (sw.size() and int(atk.qty) > 1) else die
+			atk["offhand"] = odie + (U.signed(off) if off != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
 			if atk.has("thrownDamage"):  # thrown off-hand (ui/turn_ui.gd _offhand_list): without 2014's Rage too
-				atk["offhandThrown"] = str(U.orv(w.get("damage"), "")) + (U.signed(off - rage_off) if off - rage_off != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
+				atk["offhandThrown"] = odie + (U.signed(off - rage_off) if off - rage_off != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
 		attacks.append(atk)
 	# A burning torch in hand (core/gear_use.gd light_on): 1 fire damage and no more, both years. 2024: "a Simple Melee
 	# weapon"; 2014 doesn't call it a weapon, so no proficiency.
@@ -1102,6 +1105,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 				var note := ("Range (%s/%s)" % [rg.get_string(1), rg.get_string(2)]) if rg != null else ("Reach" if "reach 10" in desc or "reach 15" in desc else "")
 				attacks.append({"name": str(a.name), "kind": "weapon", "stuff": "plain", "toHit": int(U.num(a.hit)), "parts": [{"label": bname, "value": int(U.num(a.hit))}],
 					"proficient": true, "damage": "%s %s" % [str(a.dmg[0].get("dice", "")), str(a.dmg[0].get("type", "")).capitalize()], "notes": note, "beast": bname})
+				# "… plus 7 (2d6) poison damage" (a Giant Spider's Bite): rolled with the hit, as a Flame Tongue's fire (ui/sheet.gd _rider_roll).
+				if a.dmg.size() > 1:
+					attacks[-1]["riders"] = a.dmg.slice(1).map(func(d): return {"name": str(a.name), "dice": str(d.get("dice", "")), "type": str(d.get("type", ""))})
 
 	return {
 		"level": level, "profBonus": pb, "abilities": abilities, "saves": saves, "checks": checks, "skills": skills, "passives": passives,
@@ -1243,6 +1249,9 @@ static func carrying(ch: Dictionary, strength: int) -> Dictionary:
 	var size := str(U.dg(ch, "identity").get("size", "Medium"))
 	if Effects.is_on(ch, "Large Form"):
 		size = "Large"
+	var step := ItemPlay.grown(ch)  # Enlarge, Reduce
+	if step != 0 and size in SIZES:
+		size = SIZES[clampi(SIZES.find(size) + step, 0, SIZES.size() - 1)]
 	if powerful_build(ch) and size in SIZES:
 		size = SIZES[mini(SIZES.find(size) + 1, SIZES.size() - 1)]
 	match size:

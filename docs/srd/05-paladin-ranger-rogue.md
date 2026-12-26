@@ -20,11 +20,11 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Divine Sense: 2014 an action, 1 + CHA times | p. 30 | | Its counter, `core/maker.gd class_uses` | maker | right |
+| Divine Sense: 2014 an action, 1 + CHA times | p. 30 | | Its counter, `core/maker.gd class_uses`. It follows Charisma as it changes (`core/play.gd trackers`) | maker, duet_options | **fixed** |
 | Divine Sense: 2024 a use of Channel Divinity, 10 minutes. Both years: which are near is the DM's to say | | p. 55 | `core/oath.gd`: asked by a private note, answered from the DM's card (`ui/sense_card.gd`) | oath | **fixed** |
 | Lay on Hands: 5 × level; poison (and 2014's disease) for 5 | p. 31 | p. 54 | `core/lay_hands.gd` | lay_hands | right |
 | Spellcasting: prepared, CHA, focus | p. 31 | p. 54 | `core/spell_list.gd`, `core/materials.gd` | spell_add, materials | right |
-| Divine Smite: 2d8 + 1d8 a slot level, 1d8 more on undead and fiends; 2014 5d8 at most | p. 31–32 | p. 54 | `core/play.gd smite_d8`, `ui/sheet.gd _smite` | smite | right |
+| Divine Smite: 2d8 + 1d8 a slot level, 1d8 more on undead and fiends; 2014 5d8 at most | p. 31–32 | p. 54 | `core/play.gd smite_d8`, `ui/sheet.gd _smite`. 2024's after a thrown melee weapon's hit too | smite, duet_options | **fixed** |
 | Paladin's Smite: prepared, once free | | p. 54 | `core/play.gd smite_free` | smite, maker | right |
 | Divine Health: immune to disease | p. 32 | | `core/maker.gd class_mods` | paladin_ranger_rogue | **fixed** |
 | Channel Divinity: 2014 once a rest; 2024 two, three at 11, one back on a short rest | p. 32 | p. 54 | `core/maker.gd class_uses`, `core/play.gd short_rest` | maker, hp_rest | right |
@@ -41,7 +41,7 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Devotion, Aura of Devotion: not charmed | p. 33 | p. 56 | As Aura of Courage | paladin_ranger_rogue | **fixed** |
 | Devotion, Purity of Spirit: always Protection from Evil and Good | p. 33 | | `ui/dm_card.gd adv_rules`: disadvantage on those six kinds' attacks. That they can't charm or frighten the paladin is the DM's | class_leftovers | **partly** |
 | Devotion, Smite of Protection: Half Cover in the aura | | p. 57 | `core/class_play.gd smite_aura`, `ui/target_pick.gd cover_of`, in a fight, where the table's cover comes from the map | class_leftovers | **fixed** |
-| Devotion, Holy Nimbus | p. 33 | p. 57 | A switch as Rage is (`core/effects.gd nimbus`); its damage goes to the DM by itself (`core/table_net.gd _nimbus_turn`); the saves' advantage is a reminder on the save card. The light isn't drawn | class_leftovers | **fixed** |
+| Devotion, Holy Nimbus | p. 33 | p. 57 | A switch as Rage is (`core/effects.gd nimbus`); its damage goes to the DM by itself (`core/table_net.gd _nimbus_turn`), not for a Friendly or Indifferent NPC; the saves' advantage is a reminder on the save card. The light isn't drawn | class_leftovers, duet_monsters | **fixed** |
 | Breaking your oath | p. 33–34 | p. 54 | | | at the table |
 
 ## Ranger
@@ -66,7 +66,7 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Feral Senses: 2014 no disadvantage against what you can't see | p. 37 | | The words only | | **missing** |
 | Foe Slayer: 2024 Hunter's Mark's d10 | | p. 59 | `core/srd_spells.gd rider_of` | paladin_ranger_rogue | **fixed** |
 | Foe Slayer: 2014 WIS on one attack or damage roll a turn | p. 37 | | The words only | | **missing** |
-| Hunter, its choices at 3 and 7 (2014: 11 and 15 too) | p. 37–38 | p. 61 | `core/maker.gd HUNTER`: they were never asked. A Hunter made before is asked when the sheet opens (`hunter_due`) | paladin_ranger_rogue | **fixed** |
+| Hunter, its choices at 3 and 7 (2014: 11 and 15 too) | p. 37–38 | p. 61 | `core/maker.gd HUNTER`: they were never asked. A Hunter made before is asked when the sheet opens (`hunter_due`). 2024: the other one can be taken as any rest ends (`hunter_swaps`), for one made in the app | paladin_ranger_rogue, duet_options | **fixed** |
 | Hunter, Hunter's Lore: its immunities, resistances and vulnerabilities | | p. 61 | The words only | | at the table |
 | Hunter, Colossus Slayer: 1d8 once a turn on a hurt creature | p. 37–38 | p. 61 | `core/class_play.gd colossus`, `ui/sheet.gd _colossus` | paladin_ranger_rogue | **fixed** |
 | Hunter, Giant Killer | p. 38 | | The words only | | at the table |
@@ -77,7 +77,7 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Hunter, Volley and Whirlwind Attack | p. 38 | | The words only | | **missing** |
 | Hunter, Superior Hunter's Prey: the mark's damage to a second creature | | p. 61 | `ui/sheet.gd _prey_watch`: asked once a turn, after the mark's damage | class_leftovers | **fixed** |
 | Hunter, Superior Hunter's Defense: 2014 Evasion, Uncanny Dodge | p. 38 | | `core/play.gd evasion`, `core/reactions.gd` | paladin_ranger_rogue | right |
-| Hunter, Superior Hunter's Defense: 2024 resistance for the turn; 2014 Stand Against the Tide | p. 38 | p. 61 | 2024's resistance holds until the turn ends (`core/effects.gd resists`); Stand Against the Tide is by hand | class_leftovers | **partly** |
+| Hunter, Superior Hunter's Defense: 2024 resistance for the turn; 2014 Stand Against the Tide | p. 38 | p. 61 | 2024's resistance holds until the turn ends (`core/effects.gd resists`), and isn't offered for a damage already halved by a resistance (`core/reactions.gd _half_back`); Stand Against the Tide is by hand | class_leftovers, duet_spells | **partly** |
 
 ## Rogue
 

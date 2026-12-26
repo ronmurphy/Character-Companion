@@ -373,7 +373,7 @@ C = {
                 "species": {"2014": ["Human", "Half-Orc"], "2024": ["Human", "Orc"]}, "past": {"2014": "Guard", "2024": "Soldier"}, "names": ["Hale", "Marta", "Dunstan", "Keira"],
                 "2014": {"armor": ALL_ARMOR, "weapons": MARTIAL, "kits": [("A sword and a shield", ["Chain Mail", "Shield", "Longsword", ["Handaxe", 2], "Dungeoneer's Pack"], "Defense"),
                                                                        ("A big sword", ["Chain Mail", "Greatsword", "Longsword", ["Handaxe", 2], "Dungeoneer's Pack"], "Great Weapon Fighting"),
-                                                                       ("A bow", ["Leather Armor", "Longbow", ARROWS, "Rapier", "Shield", "Dungeoneer's Pack"], "Archery")]},
+                                                                       ("A bow", ["Leather Armor", "Longbow", ARROWS, "Rapier", "Shield", ["Handaxe", 2], "Dungeoneer's Pack"], "Archery")]},
                 "2024": {"armor": ALL_ARMOR, "weapons": MARTIAL, "gold": 4, "kits": [("A big sword", ["Chain Mail", "Greatsword", "Flail", ["Javelin", 8], "Dungeoneer's Pack"], "Defense"),
                                                                                     ("A bow", ["Studded Leather Armor", "Scimitar", "Shortsword", "Longbow", ARROWS, "Quiver", "Dungeoneer's Pack"], "Archery", 11)]}},
     "Monk": {"line": "Fights with fists and feet, fast and calm.", "scores": [12, 15, 13, 10, 14, 8], "saves": ["str", "dex"], "best": ["acrobatics", "stealth"],

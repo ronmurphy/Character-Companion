@@ -56,7 +56,7 @@ Add an item, loot). `equipment` is this section's own. 2024's Attunement and wea
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Each weapon's property (38) | | p. 91 | `core/srd_items.gd MASTERY`: all equal | mastery | right |
-| Cleave, Graze, Nick, Push, Sap, Slow, Topple, Vex | | p. 90 | `core/mastery.gd`, `ui/hit_card.gd _mast_apply`, `core/fight.gd mast_put` | mastery | right |
+| Cleave, Graze, Nick, Push, Sap, Slow, Topple, Vex | | p. 90 | `core/mastery.gd`, `ui/hit_card.gd _mast_apply`, `core/fight.gd mast_put`. Slow's own 10 ft don't add up; another thing's 10 ft do (`core/fight.gd slows`) | mastery, duet_options | **fixed** |
 
 ## Tools
 

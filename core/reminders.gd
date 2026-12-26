@@ -110,8 +110,9 @@ static func holds(net, e: Dictionary, hide := {}) -> Array:
 		var g := grip(net, x)
 		if id == str(e.get("id", "")) or g.is_empty() or str(g.by_id) != str(e.get("id", "-")):
 			continue
-		var mine := Grapple.size_rank(Monsters.token_size(net.table_token(str(e.id)))) if not net.table_token(str(e.id)).is_empty() else -1
-		var its := Grapple.size_rank(Monsters.token_size(net.table_token(id))) if not net.table_token(id).is_empty() else -1
+		var Footing = load("res://core/footing.gd")
+		var mine: int = Footing.rank(net, net.table_token(str(e.id))) if not net.table_token(str(e.id)).is_empty() else -1
+		var its: int = Footing.rank(net, net.table_token(id)) if not net.table_token(id).is_empty() else -1
 		var tiny: bool = its == 0 and year_of(net, e) == "2024"
 		# 2024's Grappler, Fast Wrestler: "You don't have to spend extra movement to move a creature Grappled by
 		# you if the creature is your size or smaller" (SRD 5.2).
