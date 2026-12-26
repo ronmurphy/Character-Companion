@@ -266,11 +266,13 @@ func _conds() -> void:
 			net.fight = _fight("me1")
 			var a := await _roll(ss, "Black Tentacles")
 			ok("2014 Black Tentacles: a DEX save", a.size() == 1 and a[0].save == true and str(a[0].get("save_ab", "")) == "dex", a)
+			ok("…and its message says what a failed one does", str(ss.said).contains("On a failed DEX save, also: restrained"), ss.said)
 			var e: Dictionary = Fight.entry(net.fight, "b1")
 			e["conds"] = [{"n": "Restrained", "left": -1}]
 			e["by_spell"] = {"Restrained": {"dev": net.my_id(), "spell": "Black Tentacles"}}
 			a = await _roll(ss, "Black Tentacles")
 			ok("…3d6 with no save for one it holds already", a.size() == 1 and a[0].save == false and not a[0].has("save_ab") and int(a[0].dmg) >= 3, a)
+			ok("…and its message says nothing of a failed save", str(ss.said).contains("Damage:") and not str(ss.said).contains("On a failed"), ss.said)
 			net.fight = {}
 			# Contagion: a disease on its hit.
 			for d in [["Blinding Sickness", ["Blinded"]], ["Flesh Rot", []]]:

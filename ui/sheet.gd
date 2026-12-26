@@ -10026,7 +10026,7 @@ func roll_later(i: int, first := false) -> void:
 		tl.append([_cap(str(sec.then)), t.text2])
 	if sc_then != "":
 		tl.append(["Then: %s (the DM does that save)" % sc_then, t.text2])
-	if _sc_words(sc, sc.get("cond", [])) != "" and saves:
+	if _sc_words(sc, sc.get("cond", [])) != "" and saves and (to.is_empty() or held.size() < to.size()):  # (all held already: no save)
 		tl.append(["On a failed %s save, also: %s" % [str(U.orv(sp.get("save"), "")).to_upper(), _sc_words(sc, sc.get("cond", []))], t.text2])
 	_toast(str(sp.name) + (" → " + ", ".join(names) if names.size() else ""), tl, [[str(rr[1]), dmg_col()]], 6.0 if tell else 4.0)
 	var who := str(U.dg(ch, "identity").get("name", ""))
