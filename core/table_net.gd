@@ -2490,6 +2490,7 @@ func _log_merge(e: Dictionary) -> void:
 		load("res://ui/dice_moment.gd").line(self, log_entry(str(e.id)))  # this player's last blow, for the skins
 	_blessed_by(str(e.id))
 	_cut_in(str(e.id))
+	drained(str(e.id))
 	if str(e.get("k", "")) == "check" and is_inside_tree():
 		_check_line(log_entry(str(e.id)))
 	combat_changed.emit()
@@ -2531,6 +2532,39 @@ func _cut_in(id: String) -> void:
 	_cuts[id] = true
 	_buzz("hit")
 	load("res://ui/hit_card.gd").ally_hit(get_tree(), ch, e, can)
+
+# Vampiric Touch's healing (state.drained: line -> {name, own, all, n: healed for, got: gained}, ui/sheet.gd _drain_ask) goes
+# by what its hit did: the DM calls that a miss, undoes or changes it, and the healing goes with it. What I gained.
+func drained(id: String, first := false) -> int:
+	var Play = load("res://core/play.gd")
+	var r: Dictionary = U.dg(U.dg(Play._state(ch), "drained"), id) if as_dev == "" and not ch.is_empty() else {}
+	var e := log_entry(id)
+	if r.is_empty() or e.is_empty():
+		return 0
+	var n := 0 if e.get("miss", false) or e.get("undone", false) else int(e.get("taken", 0)) * int(r.own) / maxi(1, int(r.all)) / 2
+	var more := n - int(r.n)
+	if more == 0 or (more > 0 and Play.heal_blocked(ch) != ""):
+		return 0
+	var was := int(Play.hit_state(ch).hp)
+	var got := int(r.get("got", 0))
+	if more > 0:
+		Play.heal(ch, more)
+		r["got"] = got + int(Play.hit_state(ch).hp) - was
+	else:
+		r["got"] = mini(got, n)
+		var st: Dictionary = Play._state(ch)
+		st["damage"] = mini(int(Play.hit_state(ch).max), int(U.num(st.get("damage"))) + got - int(r.got))
+		if was > 0:
+			Play.back_down(ch)
+	r["n"] = n
+	_saved()
+	if first or not is_inside_tree():
+		return more
+	_tell_sheets(0)
+	turn_changed.emit()
+	if int(r.got) != got:
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM changed %s's hit, and its healing with it: now %d HP" % [str(r.name), int(Play.hit_state(ch).hp)], "%s%d HP" % ["+" if int(r.got) > got else "−", absi(int(r.got) - got)], int(r.got) < got)
+	return more
 
 # Dark One's Blessing (core/class_play.gd blessing), when a creature falls: its "down" line comes first and the hit's
 # own, which says who did it, right after, so either may be the one that settles it. Once for each fall; one the DM
@@ -2633,6 +2667,7 @@ func _dispel_in(d: Dictionary, from: String) -> void:
 		return
 	var IP = load("res://core/item_play.gd")
 	var got: Dictionary = IP.dispel(ch, clampi(int(d.get("lv", 0)), 0, 9), d.keys if d.get("keys") is Array else [])
+	dispelled(got.held)
 	if got.ended.size():
 		_saved()
 		if is_inside_tree():
@@ -2641,6 +2676,28 @@ func _dispel_in(d: Dictionary, from: String) -> void:
 		say("buff", "%s's Dispel Magic: %s ended." % [str(d.get("by", "")).left(40), _and(got.ended)], 8.0)
 	if d.get("ask", false) == true:
 		_route(from, {"t": "dispel_left", "d": {"left": got.left, "none": got.ended.is_empty() and got.left.is_empty(), "name": char_name(ch).substr(0, 40), "ab": str(d.get("ab", "int")).left(3), "lv": int(d.get("lv", 0))}})
+
+# What a Dispel Magic on me ended (core/item_play.gd dispel's held): its caster hears it, me too when that's me.
+func dispelled(held: Array) -> void:
+	for x in held:
+		if x[0] == "":
+			_conc_empty(x[1], "")
+		else:
+			_route(x[0], {"t": "buff_gone", "spell": x[1]})
+
+# Dispel Magic ended my concentration spell on somebody: "the spell ends", so I stop concentrating, unless it's still on
+# another one: a player, me, a creature it holds, or one only the DM counts (state.concMore: ui/sheet.gd _buff_cast).
+func _conc_empty(spell: String, who: String) -> void:
+	var Play = load("res://core/play.gd")
+	if Play.concentration(ch) != spell or _buff_sent.has(spell) or str(Play._state(ch).get("concMore", "")) == spell \
+			or load("res://core/item_play.gd").records(ch).any(func(r): return str(r.get("conc", "")) == spell and str(r.get("from", "")) == "") \
+			or (in_fight() and (fight.list as Array).any(func(e): return (e.get("conds", []) as Array).any(func(c): return Fight.holds_of(e, str(c.n)).any(func(h): return str(U.dg(h, "by").get("dev", "")) == my_id() and str(U.dg(h, "by").get("spell", "")) == spell)))):
+		return
+	Play.end_concentration(ch)
+	_saved()
+	if is_inside_tree():
+		_tell_sheets(0)
+	say("buff", "Dispel Magic ended your %s%s: you stopped concentrating on it." % [spell, " on " + who if who != "" else ""], 8.0)
 
 func _dispel_tok_in(d: Dictionary) -> void:
 	var lv := clampi(int(d.get("lv", 0)), 0, 9)
@@ -3073,7 +3130,7 @@ func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 	var out := {"t": "relayed", "from": from, "m": m}
 	# Hits, heals, the DM's Undo of a hit, a fight's conditions and Help wait too (the review,
 	# 2026-12-17: a phone asleep past 15 s never got the goblin's 7, though the DM's card said Sent).
-	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "help_end", "help_done", "help_got", "buff", "buff_end", "buff_used", "dispel", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer", "found", "check_ask", "check_off", "charm"]
+	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "help_end", "help_done", "help_got", "buff", "buff_end", "buff_used", "buff_gone", "dispel", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer", "found", "check_ask", "check_off", "charm"]
 	for id in peers:
 		if peers[id].state == "in" and str(peers[id].device) == to:
 			if waits and peers[id].get("away", false):
@@ -3187,6 +3244,16 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				if is_inside_tree():
 					_tell_sheets(0)
 				say("buff", "Your %s was used, so it's over." % sp_u, 6.0)
+		"buff_gone":
+			# A Dispel Magic ended my spell on that player (dispelled).
+			var sp_g := str(m.get("spell", "")).substr(0, 60)
+			if _buff_sent.get(sp_g) is Dictionary:
+				_buff_sent[sp_g].erase(from)
+				if (_buff_sent[sp_g] as Dictionary).is_empty():
+					_buff_sent.erase(sp_g)
+				_held_keep()
+				var whose: Array = players().filter(func(p): return str(p.get("id", "")) == from)
+				_conc_empty(sp_g, str(whose[0].name) if whose.size() else "them")
 		"buff_tok":
 			# The DM: a player's Beacon of Hope on a creature (send_buff_token).
 			if is_dm() and m.get("b") is Dictionary:

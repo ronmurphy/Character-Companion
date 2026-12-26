@@ -1,5 +1,6 @@
 # Low-level spells and class features a table meets often, from the "What's left" lists of docs/srd/ (2026-12-26): Magic
-# Missile's darts from a wand or a scroll, 2024 Sleep's second save (core/turn_due.gd _nap, core/table_net.gd).
+# Missile's darts from a wand or a scroll, 2024 Sleep's second save (core/turn_due.gd _nap, core/table_net.gd), and on to
+# Enhance Ability, Dispel Magic's caster and Vampiric Touch's healing taken back.
 # With tests/spells_two_check.gd's caster and helpers. Through tests/all.sh (everyday): its own settings. -- OUT_DIR
 extends "res://tests/spells_two_check.gd"
 
@@ -12,7 +13,8 @@ const Effects := preload("res://core/effects.gd")
 const Bonus := preload("res://core/bonus.gd")
 const Reminders := preload("res://core/reminders.gd")
 const TurnUi := preload("res://ui/turn_ui.gd")
-const EVERY_ONE := 110
+const HealPick := preload("res://ui/heal_pick.gd")
+const EVERY_ONE := 152
 
 # The turn order, for a due line's button (ui/turn_due.gd).
 class Turns extends Node:
@@ -44,6 +46,10 @@ func _run() -> void:
 	for y in ["2014", "2024"]:
 		await _pounce(y)
 	await _lore()
+	for y in ["2014", "2024"]:
+		await _enhance(y)
+		await _dispelled(y)
+		await _drained(y)
 	if ran != EVERY_ONE:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or EVERY_ONE is old)" % [ran, EVERY_ONE])
 		failed += 1
@@ -550,3 +556,139 @@ func _lore() -> void:
 	tap(_up(_name_up("Again_Stonecunning")))
 	await _frames(12)
 	ok("…on the DM's check too: a failed 4 + 4 is made with 8 more", got.size() == 1 and got[0].get("plus", []) == [[8, "Stonecunning"]], got)
+
+# ---------- Enhance Ability's others, Dispel Magic and its caster, Vampiric Touch taken back ----------
+
+func _relayed(l: Array, t: String) -> Array:
+	return l.filter(func(m): return str(m.get("t", "")) == "relay" and str(m.m.get("t", "")) == t)
+
+func _enhance(y: String) -> void:
+	await at_table(y, ["Enhance Ability"])
+	var net = Net.get_net(self)
+	net._guest_players = [{"id": "dev2", "name": "Holt"}]
+	net._out.clear()
+	sh._cast(at("Enhance Ability"), 3)
+	for k in 12:
+		await process_frame
+		for p in root.get_children():
+			if p.get_script() == HealPick and not p.is_queued_for_deletion():
+				p._finish({"to": p._targets.filter(func(x): return str(x.kind) == "me" or str(x.name) == "Holt")})
+	var asks := [_said("which for you?"), _said("which for Holt?")]
+	var tap_on := func(w: String) -> void:
+		var all := root.find_children("*", "Label", true, false).filter(func(x): return x.text == w and x.is_visible_in_tree())
+		if all.size():
+			tap(_up(all[-1]))
+		await _frames(8)
+	await tap_on.call("Cat's Grace" if y == "2014" else "Dexterity")
+	asks.append(_said("which for Holt?"))
+	if y == "2024":
+		await tap_on.call("Charisma")
+	var got := _relayed(sent(net), "buff")
+	var mine: Array = ItemPlay.records(net.ch).map(func(r): return str(r.get("choose", "")))
+	if y == "2014":
+		ok("2014 Enhance Ability on two: one effect for both, asked once", asks == [false, false, false] and mine == ["Cat's Grace"] and got.size() == 1 and got[0].m.rec.choose == "Cat's Grace", [asks, mine, got])
+	else:
+		ok("2024 Enhance Ability on two: an ability asked for each", asks == [true, false, true] and mine == ["Dexterity"] and got.size() == 1 and got[0].m.rec.choose == "Charisma", [asks, mine, got])
+	net._buff_sent = {}
+
+func _dispelled(y: String) -> void:
+	await at_table(y, ["Bless", "Haste"])
+	var net = Net.get_net(self)
+	var rec := func(from: String, conc := "Haste") -> Dictionary: return {"name": "Haste", "level": 3, "by": "Eri", "from": from, "conc": conc}
+	# On the one it's on: their app ends it and tells its caster's.
+	ItemPlay.add_spell(net.ch, rec.call("dev2"))
+	net._out.clear()
+	net._dispel_in({"lv": 3}, "dev3")
+	var got := _relayed(sent(net), "buff_gone")
+	ok(y + " Dispel Magic ends a friend's Haste on me: their app is told", got.size() == 1 and got[0].to == "dev2" and got[0].m.spell == "Haste", got)
+	ItemPlay.add_spell(net.ch, rec.call("dev2", "").merged({"name": "Longstrider", "level": 1}, true))
+	net._dispel_in({"lv": 3}, "dev3")
+	ok("…not for a spell nobody concentrates on", _relayed(sent(net), "buff_gone").is_empty())
+	# The caster's.
+	var cast_it := func(spell: String, more: String) -> void:
+		net._buff_sent = {}
+		Play.concentrate(net.ch, spell, "", 10)
+		net.ch.state["concMore"] = more
+		for d in ["dev2", "dev3"] if spell == "Bless" else ["dev2"]:
+			net._buff_sent[spell] = net._buff_sent.get(spell, {}).merged({d: {}})
+	net._guest_players = [{"id": "dev2", "name": "Holt"}, {"id": "dev3", "name": "Mira"}]
+	cast_it.call("Haste", "")
+	net._combat_in("dev2", {"t": "buff_gone", "spell": "Haste"})
+	ok("…the caster stops concentrating, and hears whose it was", Play.concentration(net.ch) == "" and str(net.alert.get("text", "")).contains("Haste on Holt"), net.alert)
+	cast_it.call("Bless", "")
+	net._combat_in("dev2", {"t": "buff_gone", "spell": "Bless"})
+	var still := Play.concentration(net.ch)
+	net._combat_in("dev2", {"t": "buff_gone", "spell": "Bless"})  # (sent again: a phone back at the table)
+	ok("…not while another has it still", still == "Bless" and Play.concentration(net.ch) == "Bless" and net._buff_sent.Bless.keys() == ["dev3"], net._buff_sent)
+	net._combat_in("dev3", {"t": "buff_gone", "spell": "Bless"})
+	ok("…only with the last one", Play.concentration(net.ch) == "")
+	cast_it.call("Haste", "Haste")
+	net._combat_in("dev2", {"t": "buff_gone", "spell": "Haste"})
+	ok("…nor while one with no sheet here may have it", Play.concentration(net.ch) == "Haste")
+	cast_it.call("Haste", "")
+	net._buff_sent = {"Haste": {"dev3": {}}}
+	net._combat_in("dev2", {"t": "buff_gone", "spell": "Haste"})
+	ok("…nor for one it's off already (cast again on another)", Play.concentration(net.ch) == "Haste")
+	# On myself, by my own Dispel Magic or another's.
+	net._buff_sent = {}
+	ItemPlay.add_spell(net.ch, rec.call(""))
+	net._dispel_in({"lv": 3}, "dev3")
+	ok("…my own on me: I stop too", Play.concentration(net.ch) == "" and ItemPlay.records(net.ch).all(func(r): return r.get("tired", false)), [Play.concentration(net.ch), ItemPlay.records(net.ch)])  # (its lethargy stays)
+
+	Play.concentrate(net.ch, "Haste", "", 10)
+	ItemPlay.add_spell(net.ch, rec.call(""))
+	await sh._stops(sh.s.spells[0].merged({"name": "Dispel Magic"}, true), {"kind": "me"}, 3)
+	ok("…by my own Dispel Magic too", Play.concentration(net.ch) == "")
+	# Cast on one only the DM counts.
+	for x in [["npc", "Haste"], ["player", ""]]:
+		await sh._buff_cast(at("Haste"), sh.s.spells[at("Haste")], 3, {"targets": [{"kind": x[0], "id": "dev2", "name": "Holt"}]})
+		ok("…cast on a %s: %s" % [x[0], "kept that one with no sheet has it" if x[1] != "" else "nothing kept"], str(net.ch.state.get("concMore", "-")) == x[1], net.ch.state.get("concMore", "-"))
+	net._buff_sent = {}
+
+func _drained(y: String) -> void:
+	await at_table(y, ["Vampiric Touch"])
+	var net = Net.get_net(self)
+	var st: Dictionary = net.ch.state
+	var hp := func() -> int: return int(Play.hit_state(net.ch).hp)
+	var most: int = Play.hit_state(net.ch).max
+	var line := func(id: String, more: Dictionary) -> void:
+		net._log_merge({"id": id, "k": "hit", "from": "Vampiric Touch (Eri)", "to": "Goblin", "by_dev": net.device_id(), "miss": false, "undone": false}.merged(more, true))
+		await _frames(4)
+	var hit := func(id: String) -> void:
+		await line.call(id, {"taken": 12})
+		await sh._drain_ask({"name": "Vampiric Touch", "own": 10, "all": 10, "line": id})
+	st["damage"] = 20
+	await hit.call("v1")
+	ok(y + " Vampiric Touch: 12 dealt, 6 back", hp.call() == most - 14, hp.call())
+	st["damage"] = 17  # (3 more taken in between)
+	await line.call("v1", {"miss": true, "taken": 0})
+	ok("…the DM calls it a miss: those 6 go, what came since stays", hp.call() == most - 23, hp.call())
+	await line.call("v1", {"miss": true, "taken": 0})
+	ok("…once", hp.call() == most - 23, hp.call())
+	await line.call("v1", {"miss": false, "taken": 12})
+	ok("…a hit after all: they're back", hp.call() == most - 17, hp.call())
+	await line.call("v1", {"taken": 6})
+	ok("…halved by the DM: 3 of them", hp.call() == most - 20, hp.call())
+	net.ch.state = JSON.parse_string(JSON.stringify(st))  # the app closed and opened, the sheet too
+	st = net.ch.state
+	sh.free()
+	sh = null
+	await line.call("v1", {"undone": true})
+	ok("…undone with no sheet open, after a restart: all of them", hp.call() == most - 23, hp.call())
+	sh = load("res://ui/sheet.gd").new().setup(net.ch)
+	root.add_child(sh)
+	await _frames()
+	st["damage"] = 2
+	await hit.call("v2")
+	await line.call("v2", {"undone": true})
+	ok("…only what it healed: 2 of 6", hp.call() == most - 2, hp.call())
+	st["damage"] = most - 1
+	await hit.call("v3")
+	st["damage"] = most - 4
+	await line.call("v3", {"undone": true})
+	ok("…down without it", hp.call() == 0 and Play.has_condition(net.ch, "Unconscious"), hp.call())
+	Play.heal(net.ch, 10)
+	await hit.call("v4")
+	Play.long_rest(net.ch)
+	await line.call("v4", {"undone": true})
+	ok("…nothing goes after a rest", hp.call() == most, hp.call())
