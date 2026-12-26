@@ -104,7 +104,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Bloodied: half the hit points or fewer | | p. 177 | `core/hurt.gd` | moments | right |
 | Critical Hit: a 20 hits, the dice twice | p. 96 | p. 179 | `ui/sheet.gd`, `ui/dm_card.gd` | hit, dice | right |
 | Concentration: another one ends it; the save, DC 10 or half (30 at most in 2024) | p. 102 | p. 179 | `core/play.gd concentrate`, `concentration_dc` | conc | right |
-| Concentration, a monster's | p. 102 | p. 179 | Not kept | | **missing** |
+| Concentration, a monster's | p. 102 | p. 179 | The DM says on what; a hit rolls its CON save, and what it held ends with it (`core/table_net.gd conc_put`, [section 14](14-monsters.md)) | monster_magic | **fixed** |
 | Dead: back with 1 Exhaustion less, attunement gone | | p. 180 | `core/play.gd revive` | revive | right |
 | Death saves, Stable | p. 98 | p. 181, 188 | `core/play.gd death_save`; 1 hit point after 1d4 hours by the game's clock | hp_rest, srd_fixes, turn_ways | right |
 | Resistance, then vulnerability, each once; immunity | p. 97 | p. 183, 187, 191 | `core/play.gd after_defenses` | srd_fixes | right |
@@ -133,5 +133,5 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 
 ## What's left, the ones a table meets most often first
 
-1. **A monster's concentration**: a save when it's hit; what it held ends with it.
+1. (Done 2026-12-25: a monster's concentration.)
 2. Falling damage, exhaustion on a monster. (Burning: done 2026-12-25.)

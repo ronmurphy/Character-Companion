@@ -5901,10 +5901,26 @@ func _back_in_round() -> bool:
 	return range(i).any(func(k): return fight.list[k].get("init") != null and not (str(fight.list[k].id) in down))
 
 func fight_op(op: Dictionary, tokens: Array = []) -> void:
+	if str(op.get("op", "")) == "init" and not op.has("dex"):
+		var dex := _init_dex(str(op.get("id", "")))
+		if dex > 0:
+			op = op.merged({"dex": dex})
 	if role == "guest":
 		_queue(_out, {"t": "fight_op", "op": op})
 	else:
 		_fight_apply(my_id(), op, tokens)
+
+# The Dexterity that breaks a tie in initiative (core/fight.gd _insert), a player's: from their own sheet, or
+# the DM's copy of it when the DM types the total. 0: a monster (it has its own), or no sheet to ask.
+func _init_dex(id: String) -> int:
+	var e: Dictionary = load("res://core/fight.gd").entry(my_fight(), id)
+	var dev := str(e.get("dev", ""))
+	if dev == "":
+		return 0
+	var sh: Dictionary = ch if dev == my_id() and not is_dm_profile(ch) else sheet_for(dev)
+	if sh.is_empty():
+		return 0
+	return int(load("res://core/engine.gd").compute(sh).abilities.dex.score)
 
 # A player's roll, their sheet's conditions, a condition, a spell ending, the DM's Out of the fight:
 # to a waiting fight when it has them (it's swapped in while the op runs, quietly).
@@ -6255,7 +6271,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				_fight_log("Every enemy: a d20 of %d, each with its own bonus." % one_d)
 			else:
 				for mid in mates:
-					Fight.set_init(fight, mid, int(op.get("total", 0)), int(op.get("d", 0)))
+					Fight.set_init(fight, mid, int(op.get("total", 0)), int(op.get("d", 0)), int(op.get("dex", 0)) if str(e.get("dev", "")) != "" else 0)
 				var it := {"k": "fight", "text": "%s: initiative %d%s." % [Fight.mates_name(e, mates.size()), int(op.get("total", 0)), " (real dice)" if op.get("real", false) else ""], "at": Time.get_unix_time_from_system()}
 				# The roll log (ui/combat_log.gd): the d20 and the bonus (none when the DM typed the total).
 				if int(op.get("d", 0)) > 0:

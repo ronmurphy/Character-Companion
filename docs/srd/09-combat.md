@@ -11,7 +11,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 |---|---|---|---|---|---|
 | Rounds and turns | p. 90 | p. 13 | `core/fight.gd` | unit | right |
 | Initiative: a DEX check, one roll for identical creatures; 2024 stat blocks have their own bonus | p. 90 | p. 13 | `core/fight.gd entry_for, monster_init` | unit | right |
-| Ties: the DM or the players decide | p. 90 | p. 13 | By Dexterity, a player always counted as 10 (`core/fight.gd:79`); the DM can move entries | | partly |
+| Ties: the DM or the players decide | p. 90 | p. 13 | By Dexterity, a player's own from their sheet (it counted as 10; `core/table_net.gd _init_dex`, `core/fight.gd set_init`); the DM can move entries | surprise | **fixed** |
 | Surprise: 2014 no move, action or reaction on the first turn; 2024 disadvantage on initiative | p. 90 | p. 13 | `core/fight.gd` | surprise | right |
 | One action and one bonus action, on your turn | p. 90 | p. 14 | `core/table_net.gd act_block` | turn_lock | right |
 | One reaction, back at your own turn's start | p. 90 | p. 15 | `core/table_net.gd my_turn` | move | right |
@@ -90,5 +90,5 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 1. **Moving through others**, both ways, and difficult terrain (another creature's space is some). Pictures first.
 2. **Darkness** in attacks: who can't see whom by the map's light.
 3. A player knocked out by a monster (they drop to 0, and the DM makes them stable).
-4. A player's tie in initiative counts as Dexterity 10; the DM can move entries.
+4. (Done 2026-12-25: a player's tie in initiative goes by their own Dexterity.)
 5. A flyer knocked Prone falls; mounts other than a steed; underwater; squeezing (2014).

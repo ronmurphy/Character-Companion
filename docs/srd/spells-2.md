@@ -17,7 +17,7 @@ text on its card. States: [srd-reading.md](../srd-reading.md).
 | Barkskin | p. 121: an action, concentration, AC at least 16 | p. 112: a bonus action, no concentration, AC 17 | `data/in_app.json` buff, by the year | item_play | right |
 | Blindness/Deafness | p. 122: 30 ft, CON, saves again each turn's end | p. 112: 120 ft | save_cond, the condition picked, one more creature a slot level | srd_inspire, srd_review2 | right |
 | Blur | p. 123: attacks on you have disadvantage | p. 114: the same | buff `against`, on the DM's card | item_play | right |
-| Branding Smite | p. 123: the next weapon hit, 2d6 radiant; can't be invisible | – | Damage on the concentration line, as far as your weapons reach, once a casting (`ui/sheet.gd roll_later`, `_weapon_reach`). Never doubled on a critical hit | srd_fixes, spells_two | **partly** |
+| Branding Smite | p. 123: the next weapon hit, 2d6 radiant; can't be invisible | – | Damage on the concentration line, as far as your weapons reach, once a casting (`ui/sheet.gd roll_later`, `_weapon_reach`). Doubled on a critical hit (`_hit_was_crit`) | srd_fixes, spells_two, spells_low | **fixed** |
 | Calm Emotions | p. 123: humanoids, 20-ft sphere, CHA | p. 114: the same, a pick for each | save_cond, in words; humanoids by `core/save_edge.gd` | srd_kinds | right |
 | Continual Flame | p. 130: 50 gp of ruby dust | p. 119: Druid too | The words; the dust by `core/materials.gd` | materials | at the table |
 | Darkness | p. 133: 15-ft sphere, round corners; no darkvision | p. 122: the same, or a 15-ft Emanation from an object | Concentration only: nothing on the map | | **missing** |
@@ -56,7 +56,7 @@ text on its card. States: [srd-reading.md](../srd-reading.md).
 | Scorching Ray | p. 176: three rays, one target or several, 2d6 each | p. 159: the same | Each ray its own roll and its own target (`ui/sheet.gd _aim_rays`), one more a level; Magic Missile's darts too | srd_fixes, sorcerer_warlock_wizard, spells_two | **fixed** |
 | See Invisibility | p. 177: an hour, invisible things as if visible | p. 160: the same | buff: no disadvantage on an invisible creature, nor advantage for its attacks on you (`core/item_play.gd sees_invisible`) | item_play, spells_two | **fixed** |
 | Shatter | p. 178: 10-ft sphere, CON, 3d8, half; stone and metal at disadvantage | p. 161: constructs; no Warlock | `core/save_edge.gd` by the year | srd_saves, srd_kinds, spellcasting | right |
-| Shining Smite | – | p. 162: after a hit, 2d6 radiant; attacks on it have advantage; can't be invisible | The 2d6, concentration, the bonus action; advantage and Invisible in words on the DM's card (`then_of`). Never doubled on a critical hit | spells_two | **partly** |
+| Shining Smite | – | p. 162: after a hit, 2d6 radiant; attacks on it have advantage; can't be invisible | The 2d6, concentration, the bonus action; advantage and Invisible in words on the DM's card (`then_of`). Doubled on a critical hit (`_hit_was_crit`) | spells_two, spells_low | **partly** |
 | Silence | p. 179: 20-ft sphere; deafened, immune to thunder, no verbal spells | p. 162: the same | Concentration, the ritual. Nothing on the map or on who's in it | srd_duet_1223 | **missing** |
 | Spider Climb | p. 182: one willing creature | p. 164: one more a level | buff, by the year | item_play | right |
 | Spike Growth | p. 182: 20-ft radius, 2d4 for every 5 ft | p. 164: the same | Placed; 2d4 a tap on the concentration line, so a longer walk takes several | | right, no check |
@@ -68,7 +68,7 @@ text on its card. States: [srd-reading.md](../srd-reading.md).
 
 ## What's left, the ones a table meets most often first
 
-1. **A smite spell's dice twice on a critical hit:** Shining Smite, Branding Smite (with level 1's).
+1. (Done 2026-12-25: a smite spell's dice twice on a critical hit.)
 2. **Darkness and Silence on the map**, and what Silence does to who's in it. A pick of the owner's.
 3. **Enhance Ability** with a higher slot: one more creature a level, and in 2024 an ability for each.
 4. **Alter Self's** Natural Weapons.

@@ -414,7 +414,8 @@ static func _insert(f: Dictionary, e: Dictionary) -> void:
 	l.insert(at, e)
 
 # A roll came in (a player's, or the DM typing one): the entry moves to its place.
-static func set_init(f: Dictionary, id: String, total: int, d := 0) -> bool:
+# dex: a player's Dexterity, for a tie (0: not said, by an older app: 10 as before).
+static func set_init(f: Dictionary, id: String, total: int, d := 0, dex := 0) -> bool:
 	var i := index_of(f, id)
 	if i < 0:
 		return false
@@ -422,6 +423,8 @@ static func set_init(f: Dictionary, id: String, total: int, d := 0) -> bool:
 	f.list.remove_at(i)
 	e.init = total
 	e.d = d
+	if dex > 0:
+		e.tie = clampi(dex, 1, 30)
 	e.erase("ord")  # rolled after all: its number, not its place in the party
 	_insert(f, e)
 	return true
