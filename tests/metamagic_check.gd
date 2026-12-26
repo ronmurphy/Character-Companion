@@ -415,10 +415,17 @@ func _empowered() -> void:
 	var ch := _pc("2024", ["Fireball", "Magic Missile", "Scorching Ray", "Fire Bolt"], ["Empowered"])
 	var ss = await _sheet(ch)
 	ok("Empowered alone: no row of buttons", ss._meta_box(0) == null)
-	var r := await _cast(ss, "Fireball", [])
+	var r := {}
+	for k in 4:  # (not asked when all eight dice are 4 or better: one Fireball in 256)
+		r = await _cast(ss, "Fireball", [])
+		if r.emp != "":
+			break
 	ok("the dice asked about after the roll, the total to keep", r.emp.contains("Fireball: ") and r.emp.contains("Empowered Spell: tap up to 4 dice to roll again. The new numbers count.") and r.emp.contains("Keep "), r.emp)
 	ok("…kept: no point", r.cost == 0 and r.sent.size() == 2, r)
-	r = await _cast(ss, "Fireball", [], 0, [], "roll")
+	for k in 4:
+		r = await _cast(ss, "Fireball", [], 0, [], "roll")
+		if r.emp != "":
+			break
 	var line := ""
 	for x in r.sent[0].rolls:
 		line = str(x.t) if str(x.t).begins_with("damage") else line
@@ -542,9 +549,14 @@ func _review() -> void:
 	# A redraw of the sheet (the DM's damage reaching them) while Empowered's card is up: it comes back.
 	var ch := _pc("2024", ["Fireball", "Ice Storm"], ["Empowered"])
 	var ss = await _sheet(ch)
-	ss._cast(_idx(ss, "Fireball"), 3)
 	var up := func() -> bool: return _find("Empower") != null and not _find("Empower").is_queued_for_deletion()
-	var was: bool = await _until(up)
+	var was := false
+	for k in 4:  # (one Fireball in 256 isn't asked about)
+		net._out.clear()
+		ss._cast(_idx(ss, "Fireball"), 3)
+		was = await _until(up)
+		if was:
+			break
 	var first := _find("Empower")
 	ss.rebuild()
 	await _frames(8)
