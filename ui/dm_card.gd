@@ -2228,9 +2228,6 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 				net.fix_hit(str(state.sent), -1, "Undo")
 				if state.has("goes_sent"):  # its save too: rolled already, or not to roll any more
 					net.fix_hit(str(state.goes_sent.id), -1, "Undo")
-				for cn in str(state.get("cond_on", "")).split(", ", false):
-					net.fight_op({"op": "cond", "id": str(state.get("cond_id", "")), "n": cn, "on": false, "undo": true, "uid": str(state.sent)})
-				state.erase("cond_on")
 				mv._show_token_bar())))
 			var gr := _goes_row(mv, state, net, to_name)
 			if gr != null:
@@ -2274,18 +2271,14 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 				state["goes_sent"] = {"id": gid, "dev": to_dev, "to": to_name}
 				if not state.has("sent"):
 					state["sent"] = gid
-			var pc: Array = _goes_put(send, to_dev, net)
-			if pc.size() and net.in_fight() and to_id != "":
-				state["cond_on"] = ", ".join(pc)
-				state["cond_id"] = to_id
+		elif d.get("fail", false) == true and send.get("rec") is Dictionary and _spared_by(net, send.rec, to_dev) == "":
+			_put_on(net, tk, send.rec, to_id, str(state.sent))  # the DM's own "Failed": Wing Attack's Prone too
 		if send.has("roll"):
 			CP.struck(net._turn_key(), str(tk.get("id", "")), to_dev)
 		state.erase("log_id")
 		# A charge's Prone (the 2024 boar's Gore): on the target with the hit, in the fight.
 		if str(send.get("cond", "")) != "" and net.in_fight() and to_id != "":
 			net.fight_op({"op": "cond", "id": to_id, "n": str(send.cond), "on": true, "uid": str(state.sent)})
-			state["cond_on"] = ", ".join(Array(str(state.get("cond_on", "")).split(", ", false)).filter(func(x): return x != str(send.cond)) + [str(send.cond)])
-			state["cond_id"] = to_id
 		if state.get("fx_later", false):  # no AC known at the roll: the hit plays now
 			state.erase("fx_later")
 			monster_fx(mv, tk, {"name": str(send.attack), "dmg": [{"type": str(send.type).split(" and ")[0]}]}, "hit", send.get("crit", false) == true, false, to_id)
@@ -2315,7 +2308,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 				col.add_child(cv)
 				col.move_child(cv, ask_row.get_index())
 			row.add_child(K.center_v(K.L("or", t.fb, 12, t.text2)))
-		row.add_child(mv._chip(K.L("Failed: send %d ›" % int(send.dmg), t.fb, 13, t.bg.fill2 if not send.has("dc_n") else t.text), go.bind(hit_dmg(send)), not send.has("dc_n")))
+		row.add_child(mv._chip(K.L("Failed: send %d ›" % int(send.dmg), t.fb, 13, t.bg.fill2 if not send.has("dc_n") else t.text), go.bind(hit_dmg(send).merged({"fail": true})), not send.has("dc_n")))
 		if send.get("half", true):
 			row.add_child(mv._chip(K.L("Saved: send %d ›" % int(hit_dmg(send, true).dmg), t.fb, 13, t.accent), go.bind(hit_dmg(send, true))))
 		else:
@@ -2439,7 +2432,10 @@ static func _asks(mv, send: Dictionary, dev: String) -> bool:
 static func _spared(mv, send: Dictionary, dev: String) -> String:
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
 	var goes: Dictionary = send.get("goes", {})
-	return MonsterSaves.spared(goes.get("rec", goes.get("put", {})), net.sheet_for(dev)) if net != null and dev != "" else ""
+	return _spared_by(net, goes.get("rec", goes.get("put", {})), dev) if net != null else ""
+
+static func _spared_by(net, rec: Dictionary, dev: String) -> String:
+	return MonsterSaves.spared(rec, net.sheet_for(dev)) if dev != "" else ""
 
 # Asks for it, linked to its hit. on_card: this monster's card shows the answer (else a card of its own does). Its id.
 static func _send_goes(mv, tk: Dictionary, send: Dictionary, dev: String, to_id: String, hit_id: String, on_card: bool) -> String:
@@ -2448,15 +2444,7 @@ static func _send_goes(mv, tk: Dictionary, send: Dictionary, dev: String, to_id:
 	if net == null or dev == "" or _spared(mv, send, dev) != "":
 		return ""
 	if goes.has("put"):
-		if net.in_fight() and to_id != "":
-			for c in goes.put.conds:
-				var op := {"op": "cond", "id": to_id, "n": str(c), "on": true, "uid": hit_id, "who": str(tk.get("id", ""))}
-				if c != "Prone":
-					if int(goes.put.get("left", 0)) > 0:
-						op["left"] = int(goes.put.left)
-					if str(goes.put.get("till", "")) != "":
-						op.merge({"left": 1, "till": str(goes.put.till), "till_by": str(tk.get("id", ""))}, true)
-				net.fight_op(op)
+		_put_on(net, tk, goes.put, to_id, hit_id)
 		return ""
 	var r: Dictionary = goes.rec
 	var said: Array = MonsterSaves.fail_words(r)
@@ -2465,10 +2453,23 @@ static func _send_goes(mv, tk: Dictionary, send: Dictionary, dev: String, to_id:
 		"hide_dc": load("res://ui/save_call.gd").hides_dc(), "from_card": on_card, "with": hit_id, "fail": str(said[0])}.merged(MonsterSaves.wire(r)))
 	return str(ids[0]) if ids.size() else ""
 
-# The conditions a hit puts on with no save (2024's wolf: Prone), for this one.
-static func _goes_put(send: Dictionary, dev: String, net) -> Array:
-	var p: Dictionary = send.get("goes", {}).get("put", {})
-	return p.get("conds", []) if not p.is_empty() and net != null and MonsterSaves.spared(p, net.sheet_for(dev)) == "" else []
+# What a hit puts on with no save (2024's wolf: Prone), or the DM's own "Failed", in the fight. Its Undo is
+# core/table_net.gd fix_hit's.
+static func _put_on(net, tk: Dictionary, p: Dictionary, to_id: String, hit_id: String) -> void:
+	if not net.in_fight() or to_id == "":
+		return
+	for c in p.get("conds", []):
+		var op := {"op": "cond", "id": to_id, "n": str(c), "on": true, "uid": hit_id, "who": str(tk.get("id", ""))}
+		if c != "Prone":
+			if int(p.get("left", 0)) > 0:
+				op["left"] = int(p.left)
+			if str(p.get("till", "")) != "":
+				op.merge({"left": 1, "till": str(p.till), "till_by": str(tk.get("id", ""))}, true)
+			if p.get("wake", false) == true:
+				op["wake"] = true
+			if p.get("again", false) == true:
+				op["again"] = "%s save, DC %d" % [str(p.ab).to_upper(), int(p.dc)]
+		net.fight_op(op)
 
 # The save's own row, once sent: "Holt is rolling…", then what came of it.
 static func _goes_row(mv, state: Dictionary, net, to_name: String) -> Control:

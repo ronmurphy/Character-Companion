@@ -201,10 +201,13 @@ static func answers(mv, tk: Dictionary, state: Dictionary, net) -> Control:
 	var had := {}
 	var saved := false
 	for x in state.asked:
-		had[str(x.dev)] = true
 		var id := str(x.id)
 		var e: Dictionary = net.log_entry(id)
 		var undone: bool = e.get("undone", false) == true
+		if undone:
+			had.erase(str(x.dev))  # skipped, or undone: "Also ask" has them again
+		else:
+			had[str(x.dev)] = true
 		var done: bool = e.has("taken") and not undone
 		var under := "still rolling…"
 		if undone:

@@ -367,6 +367,16 @@ func fix_hit(id: String, back: int, why := "") -> void:
 	if not is_dm() or e.is_empty():
 		return
 	_route(str(e.get("to_dev", "")), {"t": "hit_fix", "id": id, "back": back, "why": why})
+	if back < 0 and e.get("ask", false) != true:
+		_hit_conds_off(id)
+
+# What a hit put on with no save (2024's wolf: Prone) goes with its Undo, wherever that came from: its card, the
+# history, or a Shield that made it miss. A save's own are the player's device's to take off (_fix_hp).
+func _hit_conds_off(id: String) -> void:
+	for x in fight.get("list", []) if in_fight() else []:
+		for c in (x.get("conds", []) as Array).duplicate():
+			if Fight.holds_of(x, str(c.n)).any(func(q): return str(q.get("uid", "")) == id):
+				fight_op({"op": "cond", "id": str(x.id), "n": str(c.n), "on": false, "undo": true, "uid": id})
 
 # A player heals another player (Healing Light, a potion given; ui/turn_ui.gd _bonus_go), or
 # gives them something to remember (Bardic Inspiration: n 0, text, and the die and the bard's year,
@@ -1975,6 +1985,8 @@ func _fix(id: String, back: int, why: String) -> void:
 			_saved()
 			_tell_sheets(0)
 			log_put({"id": id, "k": "hit", "undone": true, "why": why})
+		if not rec.is_empty() and log_entry(id).get("undone", false) != true:
+			log_put({"id": id, "k": "hit", "undone": true, "why": why})  # nothing to give back: a save that was made, only words
 	if rec.is_empty() or _my_woke.is_empty() or not _my_woke.hits.has(id):
 		return
 	_my_woke.hits[id] = 0 if back < 0 else int(rec.hp_lost) + int(rec.temp_lost)
@@ -2816,6 +2828,8 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				var pad = _save_pads.get(str(m.get("id", "")))
 				if pad != null and is_instance_valid(pad):
 					pad._finish({"n": int(m.get("n", 0)), "dm": true})
+				elif _save_pads.has(str(m.get("id", ""))) and int(m.get("n", 0)) > 0:
+					_typed[str(m.id)] = int(m.n)  # not asked yet (their Shield card is up): used then
 		"fight_cond":
 			# From the DM, or from the host that keeps the fight (it passes them on in its own name).
 			if from == dm_device() or from == my_id() or (host_device != "" and from == host_device):
@@ -2904,11 +2918,16 @@ func _hit_in(h: Dictionary) -> void:
 				"from_card": h.get("from_card", false) == true,
 				# For the DM's "Type the number" pad (ui/hit_card.gd save_pad_note): Evasion's words, a halfling's 1.
 				"ev": load("res://core/play.gd").evasion(ch, sab, h.get("half", true) == true), "luck": load("res://core/play.gd").lucky(ch)}})
-		var p = load("res://ui/save_ask.gd").new()
-		p.setup(th, ch, h, sab, b, get_tree())
-		get_tree().root.add_child(p)
-		_save_pads[hid] = p
-		var r: Dictionary = await p.done
+		var r: Dictionary = {"n": int(_typed[hid]), "dm": true} if _typed.has(hid) else {}
+		_typed.erase(hid)
+		if r.size() and h.get("told") is Dictionary:
+			load("res://ui/hit_card.gd").hit(get_tree(), ch, h.told)  # its damage hasn't been said yet
+		if r.is_empty():
+			var p = load("res://ui/save_ask.gd").new()
+			p.setup(th, ch, h, sab, b, get_tree())
+			get_tree().root.add_child(p)
+			_save_pads[hid] = p
+			r = await p.done
 		_save_pads.erase(hid)
 		if r.get("skip", false) == true:
 			return  # the DM: no save after all (_skip_save)
@@ -2936,6 +2955,7 @@ func _hit_in(h: Dictionary) -> void:
 # h.told, for ui/save_ask.gd. False: no save after all.
 var _told := {}  # a hit that landed with its save on the way: its id → the hit (its card is the save's)
 var _skipped := {}  # the saves the DM called off before they were asked
+var _typed := {}  # the d20s the DM typed or rolled before they were asked: the save's id → the number
 
 func _with_hit(h: Dictionary, rolls: bool) -> bool:
 	var hid := str(h.get("id", ""))
@@ -2987,7 +3007,7 @@ func _told_late(wid: String) -> void:
 
 # "It can repeat the saving throw at the end of each of its turns": kept in this character's state.turnSaves as
 # {uid: the hit that did it, conds, ab, dc, hide, from, from_id, art, attack, then: what a second failure does,
-# not: the turn it doesn't count for, does: what it does in words, when no condition goes with it (a copper dragon's
+# not: the turn it doesn't count for, f: the fight it's in, does: what it does in words, when no condition goes with it (a copper dragon's
 # Slowing Breath), till: the round it's over in}, and asked here as their turn ends (_buzz_turn).
 var _again_key := ""
 
@@ -3026,6 +3046,8 @@ func _again_turns() -> void:
 
 # Whether that hit still holds this character in what it did.
 func _still_held(r: Dictionary) -> bool:
+	if str(r.get("f", "")) != "" and str(r.f) != str(my_fight().get("id", "")):
+		return false  # that fight is over
 	if r.has("does"):
 		return int(my_fight().get("round", 0)) < int(r.get("till", 0))
 	return (r.get("conds", []) as Array).any(func(c): return Fight.holds_of(my_any_entry(), str(c)).any(func(x): return str(x.get("uid", "")) == str(r.get("uid", ""))))
@@ -3058,7 +3080,9 @@ func _again_over(r: Dictionary, but := []) -> Array:
 # A condition from a hit's save, as the fight keeps it: its rounds, whose turn ends it, what wakes them, the save again.
 func _rider_op(h: Dictionary, cf: String) -> Dictionary:
 	var left := int(h.get("cond_left", -1)) if cf != "Prone" or not h.has("rider") else -1
-	var op := {"op": "cond", "id": str(my_entry().get("id", "")), "n": cf, "on": true, "left": clampi(left, 1, 100) if left > 0 else -1, "wake": h.get("cond_wake", false) == true, "uid": str(h.get("id", ""))}
+	var op := {"op": "cond", "id": str(my_entry().get("id", "")), "n": cf, "on": true, "left": clampi(left, 1, 100) if left > 0 else -1, "uid": str(h.get("id", "")),
+		# (A drow's bolt, a pseudodragon's sting: damage wakes them, and they're still Poisoned.)
+		"wake": h.get("cond_wake", false) == true and not (cf == "Poisoned" and str(h.get("cond_fail", "")).contains("Unconscious"))}
 	if cf != "Prone" and str(h.get("cond_till", "")) != "":
 		op.merge({"till": str(h.cond_till), "till_by": str(h.get("from_id", ""))})
 	if cf != "Prone" and str(h.get("cond_again", "")) != "":
@@ -3263,7 +3287,7 @@ func take_hit(h: Dictionary) -> void:
 			if (got.size() or words != "") and ch.get("state") is Dictionary:
 				_again_drop(str(h.get("id", "")))
 				var rec := {"uid": str(h.get("id", "")), "conds": got, "ab": sab, "dc": int(h.dc), "hide": h.get("hide_dc", false) == true, "from": str(h.get("from", "")), "from_id": str(h.get("from_id", "")),
-					"art": str(h.get("art", "")), "attack": str(h.get("attack", ""))}
+					"art": str(h.get("art", "")), "attack": str(h.get("attack", "")), "f": str(my_fight().get("id", ""))}
 				if got.is_empty():
 					rec["does"] = words
 					rec["till"] = int(my_fight().get("round", 0)) + (int(h.cond_left) if int(h.get("cond_left", 0)) > 0 else 10)

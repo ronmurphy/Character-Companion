@@ -7,7 +7,7 @@ extends "res://tests/channel_check.gd"
 const MS := preload("res://core/monster_saves.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const Power := preload("res://ui/dm_power.gd")
-const ALL := 103
+const ALL := 118
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -102,6 +102,22 @@ func _words() -> void:
 	ok("…a second failure's worse", c[0] == "restrained" and c[1] == "You save again as your next turn ends: fail that, and you're petrified.", c)
 	var w := MS.wire(g)
 	ok("an older phone gets the condition for a minute", w.cond == "Paralyzed" and w.cond_secs == 60 and w.rider.again, w)
+	# The review of 5d2cc9e, 2026-12-25: words read wrong.
+	var nap := MS.read(MS.modes(act("2014", "adult-brass-dragon", "Breath"))[1])
+	ok("a brass dragon's Sleep Breath: damage wakes them", nap.conds == ["Unconscious"] and nap.get("wake", false) and nap.secs == 600, nap)
+	var dust := MS.read(act("2014", "mummy-lord", "Blinding Dust"))
+	ok("a mummy lord's Blinding Dust: the end of their own next turn", dust.conds == ["Blinded"] and dust.get("left", 0) == 1 and not dust.has("till"), dust)
+	var roar := MS.read(MS.modes(act("2014", "androsphinx", "Roar"))[1])
+	ok("the androsphinx's second roar paralyzes too", "Paralyzed" in roar.conds and "Frightened" in roar.conds and "Deafened" in roar.conds and roar.left == 10, roar)
+	var song := MS.read(act("2014", "harpy", "Luring Song"))
+	ok("a harpy's song: Charmed and Incapacitated", "Charmed" in song.conds and "Incapacitated" in song.conds, song)
+	var ghost := MS.read(act("2024", "ghost", "Possession"))
+	ok("a ghost's Possession doesn't last its 24 hours of immunity", "Incapacitated" in ghost.conds and not ghost.has("secs"), ghost)
+	var imp: Dictionary = {}
+	for k in _all_of("2014"):
+		if str(k).begins_with("succubus"):
+			imp = MS.read(act("2014", k, "Charm"))
+	ok("a succubus's Charm: a day", imp.get("conds") == ["Charmed"] and imp.get("secs", 0) == 86400, imp)
 
 # ---------- powers that are only a save ----------
 
@@ -419,6 +435,62 @@ func _phone_words() -> void:
 	await _frames()
 	ok("…made: over", not net.ch.state.has("turnSaves") and "Slowing Breath is over for you." in words.call(root.get_node("HitCards/Box")), words.call(root.get_node("HitCards/Box")))
 	_cards_gone()
+	# A second one, and the fight ends with it still on: the next fight doesn't ask (the review of 5d2cc9e).
+	_fight(cleric(5, "2014"))
+	var h2: Dictionary = h.duplicate(true)
+	h2["id"] = "slow2"
+	net.log_put(h2.merged({"k": "hit"}))
+	net._hit_in(_air(h2))
+	await _until_card()
+	_card()._finish({"n": 1, "app": true})
+	await _until_card(false)
+	await _frames()
+	_cards_gone()
+	ok("slowed again", net.ch.state.get("turnSaves", []).size() == 1)
+	var keep: Dictionary = net.ch.state.duplicate(true)
+	_fight(net.ch)
+	net.ch.state = keep
+	_turn_to("me")
+	_turn_to("w1")
+	await _frames()
+	ok("…a new fight: nothing asked, and it's forgotten", _card() == null and not net.ch.state.has("turnSaves"), net.ch.state.get("turnSaves"))
+	# A save that was made, undone: there's nothing to give back, but its line says so (Frightful Presence's 24 hours).
+	_fight(cleric(5, "2014"))
+	var h3: Dictionary = h.duplicate(true)
+	h3["id"] = "slow3"
+	net.log_put(h3.merged({"k": "hit"}))
+	net._hit_in(_air(h3))
+	await _until_card()
+	_card()._finish({"n": 20, "app": true})
+	await _until_card(false)
+	await _frames()
+	net._fix("slow3", -1, "Undo")
+	ok("a save that was made, undone: its line says so", net.log_entry("slow3").get("saved", false) and net.log_entry("slow3").get("undone", false), net.log_entry("slow3"))
+	_cards_gone()
+	# A drow's bolt, failed by 5 or more: damage wakes them, and they're still Poisoned.
+	var bolt := MS.read(act("2014", "drow", "Hand Crossbow"))
+	_fight(cleric(5, "2014"))
+	_bite("bolt", bolt)
+	await _until_card()
+	_card()._finish({"n": 1, "app": true})
+	await _until_card(false)
+	await _frames()
+	_cards_gone()
+	_sync()
+	ok("a drow's bolt, by 5 or more: Poisoned and Unconscious", Play.has_condition(me, "Poisoned") and Play.has_condition(me, "Unconscious"), conds(net, "me"))
+	net.wake_me(2, "x")
+	_sync()
+	ok("…damage wakes them, still Poisoned", Play.has_condition(me, "Poisoned") and not Play.has_condition(me, "Unconscious"), conds(net, "me"))
+	# The DM's number comes while their own reaction card is still up: used once it's asked.
+	_fight(cleric(5, "2014"))
+	net._save_pads["early"] = null
+	net._combat_in(net.dm_device(), {"t": "save_num", "id": "early", "n": 1})
+	var h4 := {"id": "early", "from": "Wolf", "from_id": "w1", "to": "Eri", "to_dev": net.my_id(), "attack": "Bite", "dmg": 0, "type": "", "save_ab": "str", "dc": 11, "half": false, "ask": true, "save_only": true, "cond_fail": "Prone"}
+	net.log_put(h4.merged({"k": "hit"}))
+	net._hit_in(_air(h4))
+	await _frames()
+	ok("the DM's early number is used: no card, and the 1 fails", _card() == null and net.log_entry("early").has("taken") and net.log_entry("early").get("saved", true) == false and Play.has_condition(me, "Prone") and net._typed.is_empty(), net.log_entry("early"))
+	_cards_gone()
 
 func _power_card() -> void:
 	var th: Dictionary = Themes.get_theme("obsidian")
@@ -577,7 +649,13 @@ func _dm_card_side() -> void:
 	root.add_child(row)
 	var l: Array = words.call(row)
 	ok("Eri is rolling, with Roll it here and Skip the save", "Eri is rolling…" in l and "Roll it here" in l and "Skip the save" in l and "Type the number" in l and "STR save, DC 11, or Prone" in l, l)
-	ok("the map's card counts as showing it", _asked(mv, state, "w", str(sv.id)))
+	state.merge({"lines": [], "typing": -1})
+	mv.card_state["w"] = state
+	mv._sel = mv._token_index("w")
+	mv.card_for = "w"
+	mv._show_token_bar()
+	await _frames()
+	ok("the map's card counts as showing it", mv.asked_open(str(sv.id)) and not mv.asked_open("another"), [mv._sel, mv._card_node])
 	_press(row, "Roll it here")
 	ok("Roll it here: a d20 to their phone", int(state.goes_sent.get("typed", 0)) in range(1, 21), state.goes_sent)
 	net.log_put({"id": str(sv.id), "taken": 0, "saved": false, "save_only": true, "note": "STR save: d20 (3) + 0 = 3 vs DC 11: failed (now prone)"})
@@ -611,6 +689,29 @@ func _dm_card_side() -> void:
 	_press(row, "Undo")
 	ok("…Undo takes it off", not "Prone" in conds(net, "eri"), conds(net, "eri"))
 	row.queue_free()
+	# A Shield made it miss: "Undo the damage" on the reaction's card is a fix_hit too (the review of 5d2cc9e).
+	var xs := {"target": "Eri", "target_dev": "dev1", "send": send.merged({"goes": DmCard.save_with(mv, state, act("2024", "wolf", "Bite"))}, true)}
+	row = DmCard._send_row(mv, tk, xs)
+	root.add_child(row)
+	_press(row, "Send 7 to Eri ›")
+	var was_on: bool = "Prone" in conds(net, "eri")
+	net.fix_hit(str(xs.sent), -1, "Shield")
+	ok("…and a Shield that made it miss does too", was_on and not "Prone" in conds(net, "eri"), conds(net, "eri"))
+	row.queue_free()
+	# The DM's own "Failed" for a power with damage: what else a failure does goes with it (Wing Attack: Prone).
+	var wing := {}
+	for k in ["adult-red-dragon", "ancient-red-dragon"]:
+		wing = act("2014", k, "Wing Attack")
+		if not wing.is_empty():
+			break
+	var fs := {"target": "Eri", "target_dev": "dev1", "send": {"attack": "Wing Attack", "dmg": 15, "type": "bludgeoning", "by": {"bludgeoning": 15}, "dc": true, "dc_n": 22, "dc_ab": "DEX", "half": false, "to": "Eri", "to_dev": "dev1", "to_id": "eri", "rec": MS.read(wing), "where": MS.where(wing)}}
+	row = DmCard._send_row(mv, tk, fs)
+	root.add_child(row)
+	_press(row, "Failed: send 15 ›")
+	ok("the DM's own Failed: Wing Attack's Prone goes with it", fs.has("sent") and "Prone" in conds(net, "eri"), [fs.get("sent"), conds(net, "eri")])
+	net.fix_hit(str(fs.get("sent", "")), -1, "Undo")
+	ok("…and its Undo takes both back", not "Prone" in conds(net, "eri"), conds(net, "eri"))
+	row.queue_free()
 	# Until the start of the monster's next turn (2024's wyvern).
 	var vs := {"target": "Eri", "target_dev": "dev1", "send": send.merged({"attack": "Sting", "goes": DmCard.save_with(mv, state, act("2024", "wyvern", "Sting"))}, true)}
 	row = DmCard._send_row(mv, tk, vs)
@@ -634,10 +735,6 @@ func _dm_card_side() -> void:
 					bad.append("%s %s: wire" % [k, a.name])
 	ok("every such hit of both books has its lines", bad.is_empty(), bad.slice(0, 5))
 	mv.queue_free()
-
-func _asked(mv, state: Dictionary, id: String, hid: String) -> bool:
-	mv.card_state[id] = state
-	return mv.card_state[id].goes_sent.id == hid
 
 func _press(n: Node, text: String) -> void:
 	for l in n.find_children("*", "Label", true, false):

@@ -178,9 +178,12 @@ static func read(a: Dictionary) -> Dictionary:
 			tail = tail.replace(v.get_string(), "")
 			if v.get_string(2) != "":
 				five += " " + v.get_string(2)
-		var w := _find("(?:Until this poison ends|While poisoned in this way), (?:the target is|it is) (unconscious|paralyzed)", tail)
+		# "While charmed by the harpy, a target is incapacitated", the androsphinx's "A frightened creature is paralyzed".
+		var w := _find("(?:(?:Until this poison ends|While poisoned in this way|While charmed by the [a-z]+), (?:the target is|it is|a target is)|A frightened creature is) (unconscious|paralyzed|incapacitated)", tail)
 		if w != null:
 			fail += " and " + w.get_string(1)
+		if _find("effect ends for (?:a|the) creature if the creature takes damage", tail) != null:
+			out["wake"] = true  # a brass dragon's Sleep Breath
 		if _find("Until this grapple ends, the (?:target|creature) is restrained", tail) != null:
 			fail += " and restrained"  # a water elemental's Whelm
 		var s := _find("On a failure, the (?:creature|target) is (petrified|turned to stone|unconscious|paralyzed)[^.]*\\.", tail)
@@ -285,9 +288,10 @@ static func _effect(s: String, new: bool) -> Dictionary:
 		if new and _find("(?:has|have) the [a-z, ]*\\b%s\\b[a-z, ]*conditions?|, (?:and )?%s\\b" % [c.to_lower(), c.to_lower()], low) == null:
 			continue
 		e.conds.append(c)
-	var t := _find("for (\\d+)(?: \\([^)]*\\))? (minute|hour)s?", low)
-	var mine := _find("until the (start|end) of (?:its|the target's|their) next turn", low)
-	var its := _find("until the (start|end) of the (?!target)[a-z' -]+'s? next turn", low)
+	# ("… and is immune to this ghost's Possession for 24 hours": not how long it lasts.)
+	var t := _find("for (\\d+)(?: \\([^)]*\\))? (minute|hour|day)s?", _rx("[^.,]*\\bimmune to\\b[^.]*").sub(low, "", true))
+	var mine := _find("until the (start|end) of (?:its|the target's|the creature's|their) next turn", low)
+	var its := _find("until the (start|end) of the (?!target|creature)[a-z' -]+'s? next turn", low)
 	if mine != null:
 		e["left"] = 1
 	elif its != null:
@@ -295,7 +299,7 @@ static func _effect(s: String, new: bool) -> Dictionary:
 	elif t != null and t.get_string(2) == "minute" and int(t.get_string(1)) == 1:
 		e["left"] = 10
 	elif t != null:
-		e["secs"] = int(t.get_string(1)) * (60 if t.get_string(2) == "minute" else 3600)
+		e["secs"] = int(t.get_string(1)) * {"minute": 60, "hour": 3600, "day": 86400}[t.get_string(2)]
 		var md := _find("for \\d+ \\((\\d*d\\d+)\\) minutes", low)
 		if md != null:
 			e["mins"] = md.get_string(1)  # a homunculus's 1d10 minutes, rolled as it's sent
