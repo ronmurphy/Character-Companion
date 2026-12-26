@@ -920,6 +920,8 @@ static func sub_uses(year: String, sub: String, lv: int) -> Array:
 		return out + ([{"name": "Hurl Through Hell", "max": 1, "reset": "long", "activation": "special"}] if lv >= 14 else [])
 	if sub.ends_with("Devotion") and lv >= 20:
 		return [{"name": "Holy Nimbus", "max": 1, "reset": "long", "activation": "1 bonus action" if y24 else "1 action"}]
+	if sub.ends_with("Berserker") and y24 and lv >= 14:
+		return [{"name": "Intimidating Presence", "max": 1, "reset": "long", "activation": "1 bonus action"}]
 	if sub == "Draconic Sorcery" and lv >= 14:
 		return [{"name": "Dragon Wings", "max": 1, "reset": "long", "activation": "1 bonus action"}]
 	return []
@@ -1020,7 +1022,7 @@ static func catch_up(ch: Dictionary) -> int:
 
 # The uses `class_uses` and `sub_uses` learned to count from 2026-12-24 on, for one made before: with the level each comes at.
 const LATE_USES := {"Tireless": 10, "Nature's Veil": 14, "Cleansing Touch": 14, "Stroke of Luck": 20,
-	"Sorcerous Restoration": 5, "Eldritch Master": 20, "Dark One's Own Luck": 6, "Hurl Through Hell": 14, "Dragon Wings": 14, "Holy Nimbus": 20, "Divine Intervention": 10}
+	"Sorcerous Restoration": 5, "Eldritch Master": 20, "Dark One's Own Luck": 6, "Hurl Through Hell": 14, "Dragon Wings": 14, "Holy Nimbus": 20, "Divine Intervention": 10, "Intimidating Presence": 14}
 
 static func _late_uses(ch: Dictionary, cls: Dictionary) -> int:
 	var cn := str(cls.get("name", ""))

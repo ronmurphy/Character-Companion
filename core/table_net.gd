@@ -6821,6 +6821,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					dl[dk]["fx"] = (dr.fx as Array).slice(0, 20).filter(func(x): return x is Array and x.size() == 2).map(func(x): return [str(x[0]).left(40), str(x[1]).left(60)])
 				if dr.get("nap") is Dictionary:  # 2024's Sleep, the second save (ui/turn_due.gd _nap_back)
 					dl[dk]["nap"] = {"up": dr.nap.get("up", false) == true, "sec": dr.nap.get("sec", false) == true, "seen": dr.nap.get("seen", false) == true}
+					if str(dr.nap.get("n", "")) != "":
+						dl[dk].nap.merge({"n": str(dr.nap.n).left(20), "left": int(U.num(dr.nap.get("left", -1)))})
 					for x in ["uid", "again"]:
 						dl[dk].nap[x] = str(dr.nap.get(x, "")).left(40)
 					for x in ["by", "src"]:

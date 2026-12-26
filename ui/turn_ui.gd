@@ -2581,6 +2581,10 @@ func _action_list() -> void:
 		var sc := _dim("Divine Sense · %d ›" % Channel.left_of(ch, Oath.SENSE), channel.bind(Oath.SENSE), "action")
 		sc.name = "SenseChip"
 		flow.add_child(sc)
+	if Bonus.rules(ch) != "2024" and Effects.has_feature(ch, ClassPlay.DREAD):  # 2024's is in the Bonus list
+		var dc := _dim(ClassPlay.DREAD + " ›", dread, "action")
+		dc.name = "DreadChip"
+		flow.add_child(dc)
 	var bw := Breath.of(ch)
 	if not bw.is_empty() and _sheet() != null:  # a dragonborn's: 2024's in place of one attack
 		var bc := _dim("%s · %d ›" % [Breath.NAME, int(bw.left)], func():
@@ -3425,6 +3429,9 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 			return
 		"sense":
 			channel(Oath.SENSE)
+			return
+		"dread":
+			dread()
 			return
 		"shape":
 			_close_pop()
@@ -4361,6 +4368,30 @@ func channel(first := "") -> void:
 		_bonus_undo_keep(undo)
 	_bonus_saved()
 	_bonus_toast(str(r.do), "%s · %d left" % [line.trim_suffix("."), Channel.left_of(ch, str(r.do))])
+
+# A Berserker's Intimidating Presence (core/class_play.gd DREAD): the DM's screen rolls the saves.
+func dread() -> void:
+	var what: String = ClassPlay.DREAD
+	var kind := Channel.turn_of(ch, what)
+	var fighting: bool = net != null and net.in_fight() and not net.my_entry().is_empty()
+	if fighting and _blocked(kind):
+		return
+	_close_pop()
+	var r: Dictionary = await load("res://ui/channel.gd").ask_at(get_tree(), t, ch, what)
+	if r.get("cancel", false) or not is_inside_tree() or (fighting and _blocked(kind)):
+		return
+	var from := ClassPlay.dread_pool(ch)
+	if not ClassPlay.spend_one(ch, str(from.key)):
+		_bonus_toast(what, "Not used: none left.")
+		return
+	var sent: bool = net != null and str(net.role) != "" and net.dm_here() and (r.foes as Array).size() > 0
+	for x in r.foes if sent else []:
+		net.send_attack(ClassPlay.dread_message(ch, str(U.dg(ch, "identity").get("name", "")), x, r.more))
+	if fighting:
+		_bonus_mark(kind, what)
+		_bonus_undo_keep({"turn": kind, "what": what, "key": str(from.key), "n": 1 if str(from.key) != "" else 0, "ally": "The DM" if sent else ""})
+	_bonus_saved()
+	_bonus_toast(what, "Frightened until the end of your next turn." if r.more else "%s WIS save (DC %d), or Frightened." % ["The DM's screen rolls each one's" if sent else "A", ClassPlay.dread_dc(ch)])
 
 # Divine Sense's question to the DM (core/oath.gd): false with none to ask. While 2024's lasts, its card in Status
 # asks again (ui/sheet.gd _item_on_info).

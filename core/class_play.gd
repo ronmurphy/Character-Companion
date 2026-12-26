@@ -473,6 +473,35 @@ static func hurl(ch: Dictionary, type := "") -> Dictionary:
 		out["then"] = back
 	return out
 
+# A Berserker's Intimidating Presence, in ui/channel.gd's window (ui/turn_ui.gd dread). 2014 (10): "you can use your
+# action to frighten someone": one creature you can see within 30 ft, a WIS save (8 + proficiency + CHA) or Frightened
+# "until the end of your next turn", and an action on a later turn makes it last a turn more. 2024 (14): a bonus action,
+# each creature you choose within 30 ft (8 + STR + proficiency), a minute, the save again as each of its turns ends;
+# once a long rest "unless you expend a use of your Rage (no action required)".
+const DREAD := "Intimidating Presence"
+
+# The counter its next use takes: {key "" (2014: none), max, used}; a Rage's, once its own is used.
+static func dread_pool(ch: Dictionary) -> Dictionary:
+	var own := _once(ch, DREAD) if Edition.is_2024(ch) else {}
+	if own.is_empty():
+		return {"key": "", "max": 1, "used": 0}
+	var rage := _once(ch, "Rage") if int(own.used) >= int(own.max) else {}
+	return rage if not rage.is_empty() and int(rage.used) < int(rage.max) else own
+
+static func dread_dc(ch: Dictionary) -> int:
+	var c: Dictionary = load("res://core/engine.gd").compute(ch)
+	return 8 + int(c.get("profBonus", 2)) + int(c.abilities["str" if Edition.is_2024(ch) else "cha"].mod)
+
+# What goes to the DM's device for each, as a spell's save with a condition. more: 2014's later turn, no save.
+static func dread_message(ch: Dictionary, who: String, foe: Dictionary, more := false) -> Dictionary:
+	var y24 := Edition.is_2024(ch)
+	var m := {"who": who, "attack": DREAD, "to": str(foe.name), "to_id": str(foe.id), "dmg": 0, "type": "", "crit": false, "nofx": true, "ed": Edition.of(ch), "rolls": [], "half": false, "cond": ["Frightened"]}
+	if y24:
+		m.merge({"cond_left": 10, "cond_again": "WIS save, DC %d" % dread_dc(ch)})
+	else:
+		m.merge({"cond_left": 1, "till": "end", "cond_note": "Over if it ends its turn out of %s's sight, or more than 60 ft away" % who})
+	return m.merged({"fate": {"hit": true, "how": "it goes on, with no save"}} if more else {"save": true, "save_ab": "wis", "dc": dread_dc(ch)})
+
 # One use of a counter spent; true too without a counter (""), false with none left.
 static func spend_one(ch: Dictionary, key: String) -> bool:
 	if key == "":

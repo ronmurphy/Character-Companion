@@ -7,8 +7,11 @@ const TurnDue := preload("res://core/turn_due.gd")
 const TurnDueUi := preload("res://ui/turn_due.gd")
 const ItemSpells := preload("res://core/item_spells.gd")
 const SaveAsk := preload("res://ui/save_ask.gd")
+const ClassPlay := preload("res://core/class_play.gd")
+const Bonus := preload("res://core/bonus.gd")
+const Reminders := preload("res://core/reminders.gd")
 const TurnUi := preload("res://ui/turn_ui.gd")
-const EVERY_ONE := 68
+const EVERY_ONE := 99
 
 # The turn order, for a due line's button (ui/turn_due.gd).
 class Turns extends Node:
@@ -34,6 +37,9 @@ func _run() -> void:
 	await _nap_me()
 	await _charm_24()
 	await _charm_14()
+	for y in ["2014", "2024"]:
+		await _dread(y)
+	await _dread_dm()
 	if ran != EVERY_ONE:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or EVERY_ONE is old)" % [ran, EVERY_ONE])
 		failed += 1
@@ -346,3 +352,136 @@ func _charm_14() -> void:
 	ok("…not 35 ft away", net.save_more("wis", h).is_empty())
 	net._guest_players = []
 	net.lock_off = true
+
+# ---------- a Berserker's Intimidating Presence ----------
+
+func _name_up(n: String) -> Control:
+	return root.find_child(n, true, false)
+
+func _said(words: String) -> bool:
+	return root.find_children("*", "Label", true, false).any(func(x): return x.text.contains(words) and x.is_visible_in_tree())
+
+func _turns_ui() -> Node:
+	var tu = TurnUi.new()
+	root.add_child(tu)
+	tu.set_character(Net.get_net(self).ch, "obsidian")
+	tu.active = true
+	return tu
+
+func _dread(y: String) -> void:
+	var y24 := y == "2024"
+	var uses := [{"id": "r0", "name": "Rage", "max": 4, "used": 0, "reset": "long"}] + ([{"id": "r1", "name": "Intimidating Presence", "max": 1, "used": 0, "reset": "long"}] if y24 else [])
+	await at_table(y, [], {"features": [{"name": "Intimidating Presence"}, {"name": "Rage"}], "classes": [{"name": "Barbarian", "level": 14, "hitDie": 12}], "resources": uses,
+		"abilities": {"str": {"base": 18}, "dex": {"base": 14}, "con": {"base": 12}, "cha": {"base": 14}}})
+	var net = Net.get_net(self)
+	net._guest_players = [{"id": "dmdev", "name": "DM", "dm": true}]
+	net.lock_off = false
+	var tu = _turns_ui()
+	await _frames()
+	var left := func(n: String) -> int: return Play.trackers(net.ch).filter(func(tr): return str(tr.name) == n).map(func(tr): return int(tr.max) - int(tr.used))[0]
+	var rows: Array = tu._bonus_opts().filter(func(e): return e.name == "Intimidating Presence")
+	ok(y + (": a bonus action's row" if y24 else ": no bonus action's row"), rows.size() == (1 if y24 else 0) and (not y24 or (rows[0].kind == "dread" and int(rows[0].uses.left) == 1)), rows)
+	if y24:
+		tu._bonus_do(rows[0], "Choose ›")
+	else:
+		tu._action_list()
+		await _frames()
+		ok("2014: a chip in the Action list", _name_up("DreadChip") != null)
+		tap(_up(_name_up("DreadChip")))
+	await _frames()
+	var win: Node = root.get_node("ChannelDivinity")
+	ok(y + ": those within 30 ft picked" + ("" if y24 else ", one"), win._picks == (["g1", "g2"] if y24 else ["g1"]) and _name_up("Far_g3") != null and _said("DC %d" % (17 if y24 else 15)), win._picks)
+	tap(_name_up("Go"))
+	await _frames()
+	var l: Array = attacks_in(sent(net))
+	ok(y + ": the DM's screen gets each one's WIS save", l.map(func(r): return str(r.to_id)) == (["g1", "g2"] if y24 else ["g1"]) and l.all(func(r): return r.save and r.save_ab == "wis" and int(r.dc) == (17 if y24 else 15) and r.cond == ["Frightened"]), l)
+	ok(y + (": a minute, a save again each turn" if y24 else ": until the end of the barbarian's next turn"), (int(l[0].cond_left) == 10 and l[0].cond_again == "WIS save, DC 17") if y24 else (l[0].till == "end" and int(l[0].cond_left) == 1), l)
+	if y24:
+		ok("2024: the bonus action, and its use", net.my_turn().bonus and not net.my_turn().action and left.call("Intimidating Presence") == 0 and left.call("Rage") == 4)
+		net.turn = {}
+		rows = tu._bonus_opts().filter(func(e): return e.name == "Intimidating Presence")
+		ok("…used: again for a Rage, and it says so", rows[0].ok and str(rows[0].note).contains("Rage"), rows)
+		tu._bonus_do(rows[0], "Choose ›")
+		await _frames()
+		ok("…the window too", _said("takes a Rage: 4 of 4 left"))
+		tap(_name_up("Go"))
+		await _frames()
+		ok("…a Rage spent", left.call("Rage") == 3 and left.call("Intimidating Presence") == 0)
+		tu._bonus_undo()
+		ok("Not used after all: the Rage is back, not the other", left.call("Rage") == 4 and left.call("Intimidating Presence") == 0)
+		net.ch.resources[0].used = 4
+		net.turn = {}
+		rows = tu._bonus_opts().filter(func(e): return e.name == "Intimidating Presence")
+		ok("no Rage left either: nothing to use", not rows[0].ok and Bonus.left_of(net.ch, str(ClassPlay.dread_pool(net.ch).key)) == 0, rows)
+	else:
+		ok("2014: the action", net.my_turn().action and not net.my_turn().bonus)
+		# The next turn: g1 is Frightened, g2 saved.
+		net.turn = {}
+		Fight.mast_put(net.fight, "g1", {"p": "Held", "cond": "Frightened", "by": "eri", "name": "", "uid": "d1", "till": "end"})
+		net.combat_log.append({"id": "d2", "k": "hit", "from": "Intimidating Presence (Eri)", "to_id": "g2", "by_dev": net.my_id(), "saved": true})
+		tu.dread()
+		await _frames()
+		win = root.get_node("ChannelDivinity")
+		ok("…on the next turn: the one frightened goes on, no save; one that saved is safe for 24 hours", win._picks == ["g1"] and _said("frightened") and _said("saved") and _name_up("Foe_g2") == null and _said("Keep up the fear"))
+		tap(_name_up("Go"))
+		await _frames()
+		l = attacks_in(sent(net))
+		ok("…kept up: sent with no save", l.size() == 1 and l[0].to_id == "g1" and not l[0].has("save") and l[0].fate.hit == true and l[0].till == "end", l)
+	tu.queue_free()
+	net.lock_off = true
+	net._guest_players = []
+	await _frames()
+
+# On the DM's device.
+func _dread_dm() -> void:
+	sh.free()
+	sh = null
+	var net = _host()
+	var th := Themes.get_theme("obsidian")
+	var tu := Turns.new()
+	tu.net = net
+	tu.t = th
+	root.add_child(tu)
+	var scared := func() -> bool: return not Fight._cond_of(Fight.entry(net.fight, "g1"), "Frightened").is_empty()
+	var send := func(y: String, more := false, dc := 40):
+		var b := hero("Barbarian", 14, [], y)
+		HitCard.player_attack(self, th, ClassPlay.dread_message(b, "Eri", {"id": "g1", "name": "Goblin"}, more).merged({"dev": "dev1"} if more else {"dev": "dev1", "dc": dc}, true), net)
+	# 2014: until the end of Eri's next turn, and a turn more for an action.
+	send.call("2014")
+	ok("2014, failed: Frightened of Eri", scared.call() and str(U.dg(Fight.hold(Fight.entry(net.fight, "g1"), "Frightened"), "src").get("id", "")) == "eri", Fight.entry(net.fight, "g1"))
+	_turn_of(net, "eri")
+	ok("…still on Eri's next turn", scared.call())
+	send.call("2014", true)
+	net.fight_op({"op": "next"})
+	ok("…kept up with that turn's action: on past its end", scared.call(), Fight.entry(net.fight, "g1"))
+	_turn_of(net, "eri")
+	ok("…to the end of the one after", scared.call())
+	net.fight_op({"op": "next"})
+	ok("…and over then", not scared.call(), Fight.entry(net.fight, "g1"))
+	send.call("2014")
+	var card: Control = root.get_node("HitCards/Box").get_child(-1)
+	HitCard._dm_apply(self, th, net, card.get_meta("s"), card, 1)
+	ok("saved: nothing", not scared.call())
+	# 2024: the save again as each of its turns ends.
+	net.fight = fight3()
+	send.call("2024")
+	var fears := func() -> Array: return TurnDue.rows(net).filter(func(r): return r.kind == "nap")
+	var c: Dictionary = Fight._cond_of(Fight.entry(net.fight, "g1"), "Frightened")
+	ok("2024, failed: Frightened for a minute", scared.call() and int(c.left) == 10 and fears.call().is_empty(), c)
+	_turn_of(net, "g1")
+	var l: Array = fears.call()
+	ok("on its turn, the save again is a line with its button", l.size() == 1 and str(l[0].text).contains("WIS save, DC ") and l[0].at == "end", l)
+	ok("…and its card says so", Reminders.of(net, Fight.entry(net.fight, "g1")).any(func(x): return str(x.long).contains("as the turn ends, ends it")))
+	TurnDueUi._napped(tu, net, l[0].merged({"dc": 40}, true), {"mode": 0, "sure": 0}, 3, 0)
+	ok("failed: it goes on, and says so", scared.call() and str(fears.call()[0].did.t).ends_with("still Frightened"), fears.call())
+	_turn_of(net, "g1")
+	ok("…asked again on its next turn", fears.call().size() == 1 and not fears.call()[0].has("did"), fears.call())
+	TurnDueUi._napped(tu, net, fears.call()[0].merged({"dc": 1}, true), {"mode": 0, "sure": 0}, 19, 0)
+	ok("made: it's over", not scared.call() and str(fears.call()[0].did.t).ends_with("it's over"), fears.call())
+	TurnDueUi.undo(tu, fears.call()[0])
+	c = Fight._cond_of(Fight.entry(net.fight, "g1"), "Frightened")
+	ok("…undone: Frightened of Eri again, for the rounds it had, to roll again", scared.call() and int(c.get("left", 0)) == 9 and str(c.get("again", "")) != "" and str(U.dg(Fight.hold(Fight.entry(net.fight, "g1"), "Frightened"), "src").get("id", "")) == "eri" and not fears.call()[0].has("did"), c)
+	for x in root.get_node("HitCards/Box").get_children():
+		x.free()
+	tu.queue_free()
+	await _frames()

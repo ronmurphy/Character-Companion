@@ -368,6 +368,7 @@ static func _gulps(net, e: Dictionary, st: Dictionary, t: String, out: Array) ->
 # the target fails the second save, the target has the Unconscious condition for the duration." Put on during its own
 # turn, that turn isn't its next one.
 static func _nap(net, e: Dictionary, t: String, out: Array) -> void:
+	_calms(net, e, t, out)
 	var k := "%s|nap|%s" % [t, str(e.id)]
 	var c: Dictionary = Fight.hold(e, "Incapacitated").merged(Fight._cond_of(e, "Incapacitated"))
 	var said := str(c.get("again", ""))
@@ -376,3 +377,14 @@ static func _nap(net, e: Dictionary, t: String, out: Array) -> void:
 	if due or net.dids().has(k):
 		out.append({"k": k, "kind": "nap", "at": "end", "id": str(e.id), "c": c, "ab": m.get_string(1).to_lower() if m != null else "wis", "dc": int(m.get_string(2)) if m != null else 0, "heavy": said.contains("disadvantage"),
 			"lead": "Sleep", "text": "a %s, or it's Unconscious as its turn ends." % said, "short": ""})
+
+# A 2024 Berserker's Intimidating Presence (core/class_play.gd DREAD): "At the end of each of the Frightened creature's
+# turns, the creature repeats the save, ending the effect on itself on a success."
+static func _calms(net, e: Dictionary, t: String, out: Array) -> void:
+	var k := "%s|nap|%s|Frightened" % [t, str(e.id)]
+	var c: Dictionary = Fight.hold(e, "Frightened").merged(Fight._cond_of(e, "Frightened"))
+	var said := str(c.get("again", ""))
+	var m := RegEx.create_from_string("^(\\w+) save, DC (\\d+)").search(said)
+	if m != null or net.dids().has(k):
+		out.append({"k": k, "kind": "nap", "n": "Frightened", "at": "end", "id": str(e.id), "c": c, "ab": m.get_string(1).to_lower() if m != null else "wis", "dc": int(m.get_string(2)) if m != null else 0, "heavy": false,
+			"lead": "Frightened", "text": "a %s, ends it." % said, "short": ""})

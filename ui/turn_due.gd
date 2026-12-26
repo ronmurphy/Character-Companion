@@ -455,7 +455,7 @@ static func nap(tu, r: Dictionary) -> void:
 	var net = tu.net
 	_rolling(net, str(r.k), true)
 	var tk: Dictionary = net.table_token(str(r.id))
-	var edge := SaveEdge.at(net, tk, str(r.ab), {"magic": true, "spell": "Sleep", "year": "2024", "cond": ["Unconscious"], "heavy": r.heavy})
+	var edge := SaveEdge.at(net, tk, str(r.ab), {"magic": true, "spell": "Sleep", "year": "2024", "cond": ["Unconscious"], "heavy": r.heavy} if not r.has("n") else {"year": "2024", "cond": [r.n]})
 	load("res://ui/hit_card.gd")._monster_d20(tu.get_tree(), tk, "%s save" % str(r.ab).to_upper(), func(d: int, d2 := 0): _napped(tu, net, r, edge, d, d2), int(edge.mode) != 0)
 
 static func _napped(tu, net, r: Dictionary, edge: Dictionary, d: int, d2: int) -> void:
@@ -468,8 +468,15 @@ static func _napped(tu, net, r: Dictionary, edge: Dictionary, d: int, d2: int) -
 	var st: Dictionary = Monsters.of(net.table_token(str(r.id)))
 	var tot: int = SaveEdge.best(edge, d, d2) + Monsters.save_bonus(st, str(r.ab)) - SaveEdge.less(edge)
 	var made: bool = int(edge.sure) > 0 or (int(edge.sure) == 0 and tot >= int(r.dc))
-	var no: bool = "Unconscious" in load("res://ui/hit_card.gd")._immune_to(st)
 	var c: Dictionary = r.c
+	if r.has("n"):  # Intimidating Presence: failed, it only goes on
+		if made:
+			net.fight_op({"op": "cond", "id": str(r.id), "n": str(r.n), "on": false, "uid": str(c.get("uid", ""))})
+		net.due_did(str(r.k), {"t": "%s save %s: %s" % [str(r.ab).to_upper(), str(tot) if int(edge.sure) == 0 else str(edge.why), "it's over" if made else "still " + str(r.n)],
+			"nap": {"up": made, "n": str(r.n), "left": int(c.get("left", -1)), "uid": str(c.get("uid", "")), "src": U.dg(c, "src"), "again": str(c.get("again", ""))}})
+		_redraw(tu)
+		return
+	var no: bool = "Unconscious" in load("res://ui/hit_card.gd")._immune_to(st)
 	var op := {"op": "cond", "id": str(r.id), "uid": str(c.get("uid", "")), "secret": c.get("sec", false) == true, "seen": c.get("seen", false) == true}
 	net.fight_op(op.merged({"n": "Incapacitated", "on": false} if made or no else {"n": "Unconscious", "on": true, "left": -1}))  # (the host has it as the spell's: core/fight.gd sleeps_on)
 	net.due_did(str(r.k), {"t": "%s save %s: %s" % [str(r.ab).to_upper(), str(tot) if int(edge.sure) == 0 else str(edge.why), "it's over" if made else ("it can't be Unconscious: over" if no else "Unconscious")],
@@ -479,6 +486,10 @@ static func _napped(tu, net, r: Dictionary, edge: Dictionary, d: int, d2: int) -
 # Its Undo: as it was before the save. (Not when its caster has stopped concentrating since.)
 static func _nap_back(net, r: Dictionary) -> void:
 	var n: Dictionary = U.dg(r.did, "nap")
+	if str(n.get("n", "")) != "":
+		if n.get("up", false) == true:
+			net.fight_op({"op": "cond", "id": str(r.id), "n": str(n.n), "on": true, "left": int(n.get("left", -1)), "again": str(n.again), "uid": str(n.uid), "who": str(U.dg(n, "src").get("id", ""))})
+		return
 	if n.get("up", false) != true:
 		if not Fight._cond_of(Fight.entry(net.fight, str(r.id)), "Unconscious").is_empty():  # (damage may have woken it since)
 			net.fight_op({"op": "cond", "id": str(r.id), "n": "Unconscious", "on": false, "uid": str(n.get("uid", "")), "undo": true})
