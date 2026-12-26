@@ -474,9 +474,7 @@ func _pill(line: Control, text: String, secs := 1.5) -> void:
 	p.reset_size()
 	var at := line.get_global_rect()
 	p.global_position = Vector2(at.get_center().x - p.size.x / 2.0, at.position.y - p.size.y - 8 * K.S)
-	get_tree().create_timer(secs).timeout.connect(func():
-		if is_instance_valid(p):
-			p.queue_free())
+	p.create_tween().tween_callback(p.queue_free).set_delay(secs)  # its own: goes with it
 
 func _update_changed() -> void:
 	if is_inside_tree():

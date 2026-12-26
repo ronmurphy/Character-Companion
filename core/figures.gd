@@ -32,6 +32,8 @@ static func folder() -> String:
 # What's in the folder: [{path, words, inside, look, key}], by file name. look: 0 when the file has none.
 static func all() -> Array:
 	var out := []
+	if not DirAccess.dir_exists_absolute(folder()):
+		return out
 	for f in DirAccess.get_files_at(folder()):
 		if f.get_extension().to_lower() != "glb":
 			continue
@@ -179,6 +181,8 @@ static func tidy(figs: Array) -> void:
 	var mine := {}
 	for f in figs:
 		mine[kept_path(f).get_file()] = true
+	if not DirAccess.dir_exists_absolute(keep_dir):
+		return
 	for f in DirAccess.get_files_at(keep_dir):
 		if f.get_extension() == "scn" and not mine.has(f):
 			DirAccess.remove_absolute(keep_dir.path_join(f))
