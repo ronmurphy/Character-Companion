@@ -138,7 +138,17 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **2024's Prayer of Healing** gives a Short Rest's good without its hour, so what's in play stays.
 - **Death Ward** comes before Relentless Rage and Relentless Endurance. Anyone's damage from the party's side ends Charm Monster.
 - **2024's Harm** can bring it to 0 hit points; its maximum never goes under 1. Power Word Kill ignores resistances and Undead Fortitude.
-- **Enhance Ability on several:** one pick for all of them.
+- **Enhance Ability on several:** 2014 is one effect for all of them; 2024 asks for each one's ability.
+- **Vampiric Touch's healing is part of its hit:** the hit undone, missed or changed, the healing follows, in its place among the hits
+  taken since. It could leave them at 0; and one who went down after it stays down unless the numbers now say otherwise.
+- **2024's Countercharm** after a save made with disadvantage: advantage and disadvantage cancel, so the new roll is one d20.
+- **"At the end of each of its turns", put on just after its turn ended:** the next turn's end is the first. Put on during its own
+  turn, that end counts, except where the words say "its next turn" (2024's Sleep).
+- **The same creature's same fear on it twice** (Intimidating Presence used again): one save ends both. The longer one's rounds are shown.
+- **A save that comes too late:** the spell ended, or damage woke them, while its card was open. The card closes and does nothing.
+- **Speed is halved once,** whatever halves it: Slow, Exhaustion (2014), Spirit Guardians.
+- **An aura on "any creature"** asks monsters too. One on enemies, or on those it chooses, asks only the party and the DM's friendly NPCs.
+- **2014's "succeeds on its saving throw or the effect ends for it":** one who failed is immune for the 24 hours too, once it's over.
 - **Hurl Through Hell's damage** isn't doubled on a critical hit. Repelling Blast always pushes, in 2014 whatever the size.
 - **2014's Divine Intervention, "7 days":** seven long rests.
 - **2014's Oil of Sharpness** adds to a magic weapon's own bonus.

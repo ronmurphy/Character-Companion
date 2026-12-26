@@ -1,7 +1,7 @@
 # Pictures of what happens by itself as a turn starts or ends (ui/turn_due.gd; the user's pick A, 2026-12-25), on the
 # real screens, with tests/turn_start_check.gd's table.
 # godot-offscreen.sh 1000x700 env HOME=/tmp/x … godot --path . -s res://tests/render_turn_start.gd -- OUT.png WHAT WxH [SCALE] [THEME]
-# WHAT: burn, burndone, toad (a player's phone); troll, trollfire, aura, gulp, late (the DM's, with the map).
+# WHAT: burn, burndone, toad, slowed (a player's phone); troll, trollfire, aura, gulp, late, stench, stenchfoe (the DM's, with the map).
 extends SceneTree
 
 const K := preload("res://ui/kit.gd")
@@ -37,8 +37,8 @@ func _run() -> void:
 	vp.add_child(bg)
 	var ui = load("res://ui/turn_ui.gd").new()
 	var page: Control
-	if what in ["burn", "burndone", "toad"]:
-		var me: Dictionary = Check.hero("Fighter", 5, [Check.weapon("Longsword", "1d8", "Slashing", ["Versatile"], {"versatile": "1d10"})], "2024", {"display": {"theme": th}, "identity": {"name": "Holt", "species": "Human"}})
+	if what in ["burn", "burndone", "toad", "slowed"]:
+		var me: Dictionary = Check.hero("Fighter", 5, [Check.weapon("Longsword", "1d8", "Slashing", ["Versatile"], {"versatile": "1d10"})], "2024", {"display": {"theme": th}, "speeds": {"walk": 30}, "identity": {"name": "Holt", "species": "Human"}})
 		ck.table_of(net, me)
 		net.role = "host"
 		net.dm = "dmdev"
@@ -50,6 +50,10 @@ func _run() -> void:
 			net.fight_op({"op": "cond", "id": "eri", "n": "Blinded", "on": true, "left": -1, "uid": "h", "who": "toad"})
 			net.fight_op({"op": "cond", "id": "eri", "n": "Restrained", "on": true, "left": -1, "uid": "h", "who": "toad"})
 			net.harm_put("eri", TurnHarm.lasting(Check.act("giant-toad", "2024", "Swallow")), "h", net.table_token("toad"))
+		elif what == "slowed":
+			for n in ["Slowed", "Weakened −1d6"]:
+				me.get_or_add("state", {}).get_or_add("conditions", []).append({"name": n, "level": null})
+				net.fight_op({"op": "cond", "id": "eri", "n": n, "on": true, "left": 10, "uid": "h", "who": "toad", "again": "WIS save, DC 15"})
 		else:
 			net.harm_put("eri", TurnHarm.burning("2024"), "h")
 			if what == "burndone":
@@ -59,7 +63,8 @@ func _run() -> void:
 	else:
 		var foes := {"troll": [["m", "Troll", "troll", {"hp": 0, "hp_max": 94}]], "trollfire": [["m", "Troll", "troll", {"hp": 0, "hp_max": 94}]],
 			"aura": [["m", "Azer", "azer-sentinel", {"c": 10, "r": 12}], ["holt", "Holt", "", {"owner": "dev2", "dev": "dev2", "c": 11, "r": 12}], ["mira", "Mira", "", {"owner": "dev3", "dev": "dev3", "c": 13, "r": 12}]],
-			"gulp": [["m", "Giant Toad", "giant-toad", {}], ["holt", "Holt", "", {"owner": "dev2", "dev": "dev2"}]], "late": [["m", "Giant Toad", "giant-toad", {}], ["holt", "Holt", "", {"owner": "dev2", "dev": "dev2"}], ["g", "Goblin", "goblin", {}]]}
+			"gulp": [["m", "Giant Toad", "giant-toad", {}], ["holt", "Holt", "", {"owner": "dev2", "dev": "dev2"}]], "stench": [["m", "Ghast", "ghast", {}], ["holt", "Holt", "", {"owner": "dev2", "dev": "dev2", "c": 12, "r": 13}]], "stenchfoe": [["m", "Ghast", "ghast", {}], ["ogre", "Ogre", "ogre", {"c": 12, "r": 13}]],
+			"late": [["m", "Giant Toad", "giant-toad", {}], ["holt", "Holt", "", {"owner": "dev2", "dev": "dev2"}], ["g", "Goblin", "goblin", {}]]}
 		# (As turn_start_check's _foes, without its waits: that tree isn't the one running.)
 		Image.create(400, 400, false, Image.FORMAT_RGB8).save_png(ck.out.path_join("gu.png"))
 		var toks := [{"id": "eri", "name": "Eri", "owner": net.my_id(), "me": true, "c": 10, "r": 13}]
@@ -78,7 +83,7 @@ func _run() -> void:
 			net.fight_op({"op": "cond", "id": "holt", "n": "Grappled", "on": true, "left": -1, "who": "m"})
 		if what == "late":
 			net.harm_put("holt", TurnHarm.lasting(Check.act("giant-toad", "2024", "Swallow")), "h", net.table_token("m"))
-		ck._to("m")
+		ck._to(foes[what][1][0] if what.begins_with("stench") else "m")
 		if what == "late":
 			ck._next()
 		net.ch["display"] = {"theme": th}

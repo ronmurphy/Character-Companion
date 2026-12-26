@@ -478,8 +478,10 @@ static func _napped(tu, net, r: Dictionary, edge: Dictionary, d: int, d2: int) -
 	var made: bool = int(edge.sure) > 0 or (int(edge.sure) == 0 and tot >= int(r.dc))
 	var c: Dictionary = r.c
 	if r.has("n"):  # Intimidating Presence: failed, it only goes on
-		if made:
-			net.fight_op({"op": "cond", "id": str(r.id), "n": str(r.n), "on": false, "uid": str(c.get("uid", ""))})
+		# (Used on it twice: one fear, one save. Another's holds it still.)
+		var its: Array = Fight.holds_of(Fight.entry(net.fight, str(r.id)), str(r.n)).filter(func(h): return str(h.get("again", "")) == str(c.get("again", "")) and str(U.dg(h, "src").get("id", "")) == str(U.dg(c, "src").get("id", "")))
+		for h in its if made else []:
+			net.fight_op({"op": "cond", "id": str(r.id), "n": str(r.n), "on": false, "uid": str(h.get("uid", ""))})
 		net.due_did(str(r.k), {"t": "%s save %s: %s" % [str(r.ab).to_upper(), str(tot) if int(edge.sure) == 0 else str(edge.why), "it's over" if made else "still " + str(r.n)],
 			"nap": {"up": made, "n": str(r.n), "left": int(c.get("left", -1)), "uid": str(c.get("uid", "")), "src": U.dg(c, "src"), "again": str(c.get("again", ""))}})
 		_redraw(tu)
@@ -492,8 +494,12 @@ static func _napped(tu, net, r: Dictionary, edge: Dictionary, d: int, d2: int) -
 	_redraw(tu)
 
 # Its Undo: as it was before the save. (Not when its caster has stopped concentrating since.)
+# Nor when the DM has called the first save made, or undone it, on its card.
 static func _nap_back(net, r: Dictionary) -> void:
 	var n: Dictionary = U.dg(r.did, "nap")
+	var first: Dictionary = net.log_entry(str(n.get("uid", "")))
+	if n.get("up", false) == true and (first.get("saved", false) == true or first.get("undone", false) == true):
+		return
 	if str(n.get("n", "")) != "":
 		if n.get("up", false) == true:
 			net.fight_op({"op": "cond", "id": str(r.id), "n": str(n.n), "on": true, "left": int(n.get("left", -1)), "again": str(n.again), "uid": str(n.uid), "who": str(U.dg(n, "src").get("id", ""))})

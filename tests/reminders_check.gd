@@ -474,6 +474,22 @@ func _run() -> void:
 	net.turn_moved(1, 5)
 	eq("…then a foot is a foot again", int(net.my_turn().moved), 15)
 
+	# A long note on a small phone wraps; a short one stays as it is (Slow's ran off the screen, 2026-12-26).
+	var narrow := Control.new()
+	root.add_child(narrow)
+	narrow.size = Vector2(360, 780)
+	var K = load("res://ui/kit.gd")
+	var s0: float = K.S
+	K.S = 1.0
+	var note = load("res://ui/turn_flash.gd").put(narrow, load("res://ui/themes.gd").get_theme("obsidian"), func() -> Dictionary: return {"rect": Rect2(110, 20, 100, 80)},
+		[{"key": "Slowed", "short": "Slowed: an action or a bonus action, not both; one attack. WIS save, DC 15 as the turn ends", "col": Color.ORANGE}, {"key": "Prone", "short": "Prone", "col": Color.ORANGE}])
+	await frames(4)
+	var w: Rect2 = note._words.get_rect()
+	var ps: Array = note._words.get_children()
+	ok("a long note fits a 360-wide phone, on more lines", w.position.x >= 8 and w.end.x <= 352 and ps[0].size.y > ps[1].size.y * 1.5 and ps[1].size.x < 120, [w, ps.map(func(q): return q.size)])
+	K.S = s0
+	narrow.queue_free()
+
 	net.role = ""
 	net.fight = {}
 	sheet.queue_free()

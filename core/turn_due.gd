@@ -437,11 +437,13 @@ static func _nap(net, e: Dictionary, t: String, out: Array) -> void:
 
 # A 2024 Berserker's Intimidating Presence (core/class_play.gd DREAD): "At the end of each of the Frightened creature's
 # turns, the creature repeats the save, ending the effect on itself on a success."
+# One frightened just after its own turn ended has its next one still to come; frightened during it, that end counts.
 static func _calms(net, e: Dictionary, t: String, out: Array) -> void:
 	var k := "%s|nap|%s|Frightened" % [t, str(e.id)]
 	var c: Dictionary = Fight.hold(e, "Frightened").merged(Fight._cond_of(e, "Frightened"))
 	var said := str(c.get("again", ""))
 	var m := RegEx.create_from_string("^(\\w+) save, DC (\\d+)").search(said)
-	if m != null or net.dids().has(k):
+	var due: bool = m != null and (t == net._turn_key() or str(c.get("since", "")) != net._turn_key())
+	if due or net.dids().has(k):
 		out.append({"k": k, "kind": "nap", "n": "Frightened", "at": "end", "id": str(e.id), "c": c, "ab": m.get_string(1).to_lower() if m != null else "wis", "dc": int(m.get_string(2)) if m != null else 0, "heavy": false,
 			"lead": "Frightened", "text": "a %s, ends it." % said, "short": ""})

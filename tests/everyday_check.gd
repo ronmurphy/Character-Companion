@@ -14,7 +14,7 @@ const Bonus := preload("res://core/bonus.gd")
 const Reminders := preload("res://core/reminders.gd")
 const TurnUi := preload("res://ui/turn_ui.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
-const EVERY_ONE := 153
+const EVERY_ONE := 191
 
 # The turn order, for a due line's button (ui/turn_due.gd).
 class Turns extends Node:
@@ -243,6 +243,49 @@ func _nap_me() -> void:
 	turn.call("eri")
 	turn.call("g1")
 	ok("…but as the next one does", await _roll(20))
+	# The second save's card open as the Sleep ends another way (a review, 2026-12-26).
+	var pads := func() -> Array: return root.get_children().filter(func(x): return x.get_script() == SaveAsk and not x.is_queued_for_deletion())
+	for way in ["Mira stops concentrating", "a goblin's hit wakes them"]:
+		start.call("g1")
+		await _roll(1)
+		turn.call("eri")
+		turn.call("g1")
+		await _frames(4)
+		var up: int = pads.call().size()
+		if way.begins_with("Mira"):
+			net._combat_in("dev2", {"t": "buff_end", "spell": "Sleep"})
+		else:
+			net.wake_me(4, "gob1")
+		net._conds_at = -5000
+		net._fight_tick()
+		await _frames(6)
+		ok("the second save's card is up, and %s: it closes, nothing on them" % way, up == 1 and pads.call().is_empty() and not Play.has_condition(net.ch, "Incapacitated") and not Play.has_condition(net.ch, "Unconscious"), [up, pads.call().size(), Play.conditions(net.ch)])
+		var e2: Dictionary = net.combat_log.filter(func(e): return str(e.get("again_of", "")) == "z1")[-1]
+		ok("…its line says why", str(e2.get("why", "")) == net.AGAIN_OVER and e2.get("undone", false) == true, e2)
+	start.call("g1")
+	await _roll(1)
+	turn.call("eri")
+	turn.call("g1")
+	await _frames(4)
+	net.wake_me(4, "gob1")
+	ok("answered in that very moment, a failure: still nothing", await _roll(1) and not Play.has_condition(net.ch, "Unconscious") and not Play.has_condition(net.ch, "Prone"), Play.conditions(net.ch))
+	net._hits["gob1"] = {"id": "gob1", "dmg": 4, "taken": 4, "raw": [{"n": 4, "type": ""}], "was": Play.hit_state(net.ch), "now": Play.hit_state(net.ch)}
+	net._fix("gob1", -1, "Undo")
+	var held: Dictionary = Fight.hold(net.my_entry(), "Incapacitated")
+	ok("that hit undone: Incapacitated again, its second save still to come", Play.has_condition(net.ch, "Incapacitated") and str(held.get("uid", "")) == "z1" and str(held.get("again", "")) == "WIS save, DC 40" and net._again_on("z1"), held)
+	turn.call("eri")
+	turn.call("g1")
+	ok("…asked as their turn ends", await _roll(20) and not Play.has_condition(net.ch, "Incapacitated"), Play.conditions(net.ch))
+	# A DC the DM hides stays hidden on every screen.
+	for hide in [true, false]:
+		start.call("g1")
+		await _roll(20)
+		_scare(net, "fp%s" % hide, {"dc": 19, "hide_dc": hide, "ask": true, "rider": {"conds": ["Frightened"], "left": 10, "again": true}})
+		await _roll(1)
+		net._conds_at = -5000
+		net._fight_tick()
+		var said: String = "; ".join(Reminders.of(net, net.my_entry(), true).map(func(x): return str(x.long)))
+		ok("a dragon's fear on a player, the DC %s: their reminder %s" % (["hidden", "has the save without it"] if hide else ["shown", "has it"]), said.contains("A WIS save%s, as the turn ends" % ("" if hide else ", DC 19")) and said.contains("19") != hide, [said, net.my_entry()])
 	if root.has_node("HitCards"):
 		root.get_node("HitCards").queue_free()
 	await _frames()
@@ -407,6 +450,8 @@ func _dread(y: String) -> void:
 	ok(y + ": the DM's screen gets each one's WIS save", l.map(func(r): return str(r.to_id)) == (["g1", "g2"] if y24 else ["g1"]) and l.all(func(r): return r.save and r.save_ab == "wis" and int(r.dc) == (17 if y24 else 15) and r.cond == ["Frightened"]), l)
 	ok(y + (": a minute, a save again each turn" if y24 else ": until the end of the barbarian's next turn"), (int(l[0].cond_left) == 10 and l[0].cond_again == "WIS save, DC 17") if y24 else (l[0].till == "end" and int(l[0].cond_left) == 1), l)
 	if y24:
+		Fight.set_cond(net.fight, "g2", "Frightened", true, 9)
+		Fight.entry(net.fight, "g2")["src"] = {"Frightened": {"id": "eri"}}
 		ok("2024: the bonus action, and its use", net.my_turn().bonus and not net.my_turn().action and left.call("Intimidating Presence") == 0 and left.call("Rage") == 4)
 		net.turn = {}
 		rows = tu._bonus_opts().filter(func(e): return e.name == "Intimidating Presence")
@@ -414,6 +459,7 @@ func _dread(y: String) -> void:
 		tu._bonus_do(rows[0], "Choose ›")
 		await _frames()
 		ok("…the window too", _said("Takes a Rage: 4 of 4 left"))
+		ok("…one frightened already says so, and isn't picked by itself", root.get_node("ChannelDivinity")._picks == ["g1"] and _said("· frightened"), root.get_node("ChannelDivinity")._picks)
 		var head: Control = root.get_node("ChannelDivinity").find_child("Grip", true, false)
 		ok("…and it fits a 360-wide phone", head.get_combined_minimum_size().x <= load("res://ui/kit.gd").pick_width(Vector2(360, 780)) - 32, head.get_combined_minimum_size().x)
 		tap(_name_up("Go"))
@@ -493,6 +539,35 @@ func _dread_dm() -> void:
 	TurnDueUi.undo(tu, fears.call()[0])
 	c = Fight._cond_of(Fight.entry(net.fight, "g1"), "Frightened")
 	ok("…undone: Frightened of Eri again, for the rounds it had, to roll again", scared.call() and int(c.get("left", 0)) == 9 and str(c.get("again", "")) != "" and str(U.dg(Fight.hold(Fight.entry(net.fight, "g1"), "Frightened"), "src").get("id", "")) == "eri" and not fears.call()[0].has("did"), c)
+	# Just after its own turn, and during it.
+	net.fight = fight3()
+	_turn_of(net, "g1")
+	net.fight_op({"op": "next"})
+	send.call("2024")
+	ok("frightened just after its own turn: that turn's end asks nothing", scared.call() and fears.call().is_empty(), fears.call())
+	_turn_of(net, "g1")
+	ok("…its next one does", fears.call().size() == 1)
+	net.fight = fight3()
+	_turn_of(net, "g1")
+	send.call("2024")
+	net.fight_op({"op": "next"})
+	ok("frightened during its turn: that turn's end does too", fears.call().size() == 1 and fears.call()[0].get("late", false) == true, fears.call())
+	# Used on it twice (a Rage for the second), and Undo once the card says it saved.
+	net.fight = fight3()
+	send.call("2024")
+	send.call("2024")
+	_turn_of(net, "g1")
+	ok("used on it twice: one save", Fight.holds_of(Fight.entry(net.fight, "g1"), "Frightened").size() == 2 and fears.call().size() == 1, Fight.entry(net.fight, "g1"))
+	TurnDueUi._napped(tu, net, fears.call()[0].merged({"dc": 1}, true), {"mode": 0, "sure": 0}, 19, 0)
+	ok("…made: not Frightened any more", not scared.call(), Fight.entry(net.fight, "g1"))
+	net.fight = fight3()
+	send.call("2024")
+	_turn_of(net, "g1")
+	TurnDueUi._napped(tu, net, fears.call()[0].merged({"dc": 1}, true), {"mode": 0, "sure": 0}, 19, 0)
+	card = root.get_node("HitCards/Box").get_child(-1)
+	HitCard._dm_apply(self, th, net, card.get_meta("s"), card, 1)
+	TurnDueUi.undo(tu, fears.call()[0])
+	ok("the first save called made, then the second one's Undo: still not Frightened", not scared.call(), Fight.entry(net.fight, "g1"))
 	for x in root.get_node("HitCards/Box").get_children():
 		x.free()
 	tu.queue_free()
@@ -631,6 +706,14 @@ func _dispelled(y: String) -> void:
 	net._buff_sent = {"Haste": {"dev3": {}}}
 	net._combat_in("dev2", {"t": "buff_gone", "spell": "Haste"})
 	ok("…nor for one it's off already (cast again on another)", Play.concentration(net.ch) == "Haste")
+	cast_it.call("Haste", "")
+	net._held_keep()
+	net._buff_sent = {}
+	var status0: String = net.status
+	net.status = "At the table"
+	net._combat_in("dev2", {"t": "buff_gone", "spell": "Haste"})
+	net.status = status0
+	ok("…told as this app is opened again: it stops all the same", Play.concentration(net.ch) == "" and not net.ch.state.has("heldOn"), net.ch.state)
 	# On myself, by my own Dispel Magic or another's.
 	net._buff_sent = {}
 	ItemPlay.add_spell(net.ch, rec.call(""))
@@ -694,3 +777,56 @@ func _drained(y: String) -> void:
 	Play.long_rest(net.ch)
 	await line.call("v4", {"undone": true})
 	ok("…nothing goes after a rest", hp.call() == most, hp.call())
+	# Among the hits taken (a review, 2026-12-26). 5 HP, healed 6, hit for 14.
+	var goblin := func(id: String, n: int) -> void:
+		net.log_put({"id": id, "k": "hit", "to_dev": net.my_id(), "dmg": n, "at": 1.0})
+		net.take_hit({"id": id, "from": "Goblin", "to": "Eri", "attack": "Scimitar", "dmg": n, "type": "Slashing"})
+		await _frames(2)
+	Play.heal(net.ch, 200)
+	st = net.ch.state
+	st["damage"] = most - 5
+	await hit.call("v5")
+	await goblin.call("k1", 14)
+	ok("5 HP, 6 back, then 14 taken: down", hp.call() == 0, hp.call())
+	await line.call("v5", {"miss": true, "taken": 0})
+	await line.call("v5", {"miss": false, "taken": 12})
+	ok("…a miss, then a hit after all: still down, the healing came first", hp.call() == 0 and Play.has_condition(net.ch, "Unconscious"), hp.call())
+	await line.call("v5", {"taken": 24})
+	ok("…12 back, it turns out: 5 + 12 − 14, up with 3", hp.call() == 3 and not Play.has_condition(net.ch, "Unconscious"), [hp.call(), Play.conditions(net.ch)])
+	await line.call("v5", {"taken": 12})
+	ok("…and down again without", hp.call() == 0 and Play.has_condition(net.ch, "Unconscious"), hp.call())
+	Play.heal(net.ch, 200)
+	st["damage"] = 0
+	await goblin.call("k2", 10)
+	await hit.call("v6")
+	net._fix("k2", -1, "Undo")
+	ok("hit for 10, 6 back, that hit undone: no more than all", hp.call() == most, hp.call())
+	ok("…with no line in History for the healing", net.combat_log.all(func(e): return not str(e.get("id", "")).begins_with("heal:")))
+	await line.call("v6", {"miss": true, "taken": 0})
+	ok("…and the Touch a miss: still all of them", hp.call() == most, hp.call())
+	# The DM's change came while this phone was away: with the whole History, as it's back.
+	st["damage"] = 20
+	await hit.call("v7")
+	var role0 = net.role
+	net.role = "guest"
+	net._guest_message({"t": "log_all", "list": net.combat_log.map(func(e): return e.duplicate() if str(e.id) != "v7" else e.merged({"undone": true}, true))})
+	net.role = role0
+	ok("undone while this phone was away: back at the table, those 6 go", hp.call() == most - 20, hp.call())
+	# An app opened again knows no hits.
+	st["damage"] = most - 5
+	await hit.call("v8")
+	st["damage"] = most
+	Play.back_down(net.ch)
+	net._hits = {}
+	await line.call("v8", {"miss": true, "taken": 0})
+	await line.call("v8", {"miss": false, "taken": 12})
+	ok("after a restart, down since: a changed call doesn't stand them up", hp.call() == 0, hp.call())
+	Play.heal(net.ch, 200)
+	st["damage"] = most - 5
+	await hit.call("v9")
+	st["damage"] = most - 4
+	net._hits = {}
+	await line.call("v9", {"miss": true, "taken": 0})
+	var low: int = hp.call()
+	await line.call("v9", {"miss": false, "taken": 12})
+	ok("…down by the change itself: up again with what they had", low == 0 and hp.call() == 4, [low, hp.call()])

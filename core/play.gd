@@ -212,6 +212,12 @@ static func hit_left(raw: Array, halved: Array, fix: Dictionary) -> Array:
 static func hit_lands(ch: Dictionary, rec: Dictionary, freed := false) -> String:
 	var st := _state(ch)
 	var was := hit_state(ch)
+	if rec.has("heal"):  # healing that goes with a hit of theirs (core/table_net.gd drained), in its place among these
+		rec.merge({"was": was, "rage": true, "shape": {}, "drop": {}}, true)
+		if int(rec.heal) > 0:
+			heal(ch, int(rec.heal))
+		rec["now"] = hit_state(ch)
+		return ""
 	var on := Effects.active(ch)
 	var at := U.dg(st, "fxAt").duplicate(true)
 	var sh := shape(ch).duplicate()

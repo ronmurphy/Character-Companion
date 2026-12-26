@@ -2165,7 +2165,7 @@ func wake(id: String, n := 0, key := "") -> Array:
 		for c in e.get("conds", []):
 			for h in Fight.holds_of(e, str(c.n)).filter(func(x): return x.get("wake", false) == true and (key == "" or str(x.get("uid", "")) != key + "k")).slice(0, 1):  # (not what this same hit put on: Knock Out, ui/after_hit.gd _turn)
 				var by: Dictionary = h.by if h.get("by") is Dictionary else {}
-				off.append({"n": str(c.n), "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(h.get("again", "")), "since": str(c.get("since", "")), "only": h.get("only", false) == true})
+				off.append({"n": str(c.n), "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(h.get("again", "")), "since": str(h.get("since", "")), "only": h.get("only", false) == true})
 	if off.size():
 		_woken[id] = _woke_rec(off, _woken.get(id, {}))
 	for c in off:
@@ -2311,7 +2311,7 @@ func wake_me(n := 0, key := "") -> void:
 	for c in e.get("conds", []):
 		if c.get("wake", false) and Play.has_condition(ch, str(c.n)):
 			var by: Dictionary = held[str(c.n)] if held is Dictionary and held.get(str(c.n)) is Dictionary else {}
-			off.append({"n": str(c.n), "left": int(c.get("left", -1)), "by": str(by.get("from", "")), "spell": str(by.get("spell", ""))})
+			off.append({"n": str(c.n), "left": int(c.get("left", -1)), "by": str(by.get("from", "")), "spell": str(by.get("spell", "")), "uid": str(c.get("uid", "")), "again": str(c.get("again", "")), "since": str(c.get("since", ""))})
 	if off.size():
 		_my_woke = _woke_rec(off, _my_woke)
 	for c in off:
@@ -2368,7 +2368,7 @@ func _fix(id: String, back: int, why: String, how := {}) -> void:
 		Play.set_condition(ch, c.n, true)
 		if c.spell != "":
 			Play.hold_cond(ch, c.n, c.spell, c.by)
-		fight_op({"op": "cond", "id": str(my_entry().get("id", "")), "n": c.n, "on": true, "left": c.left, "wake": true})
+		fight_op({"op": "cond", "id": str(my_entry().get("id", "")), "n": c.n, "on": true, "left": c.left, "wake": true, "uid": str(c.get("uid", "")), "again": str(c.get("again", "")), "since": str(c.get("since", ""))})
 	if on.size():
 		_saved()
 		_tell_sheets(0)
@@ -2571,6 +2571,8 @@ func _cut_in(id: String) -> void:
 
 # Vampiric Touch's healing (state.drained: line -> {name, own, all, n: healed for, got: gained}, ui/sheet.gd _drain_ask) goes
 # by what its hit did: the DM calls that a miss, undoes or changes it, and the healing goes with it. What I gained.
+# It has its place among the hits I took (_hits, "heal:" and its line), so either one's change works out the other again
+# (core/play.gd hits_again). An app opened again since knows only what was gained (_drained_late).
 func drained(id: String, first := false) -> int:
 	var Play = load("res://core/play.gd")
 	var r: Dictionary = U.dg(U.dg(Play._state(ch), "drained"), id) if as_dev == "" and not ch.is_empty() else {}
@@ -2579,28 +2581,56 @@ func drained(id: String, first := false) -> int:
 		return 0
 	var n := 0 if e.get("miss", false) or e.get("undone", false) else int(e.get("taken", 0)) * int(r.own) / maxi(1, int(r.all)) / 2
 	var more := n - int(r.n)
-	if more == 0 or (more > 0 and Play.heal_blocked(ch) != ""):
+	var key := "heal:" + id
+	if (more == 0 and not first) or (more > 0 and not _hits.has(key) and Play.heal_blocked(ch) != ""):
 		return 0
 	var was := int(Play.hit_state(ch).hp)
-	var got := int(r.get("got", 0))
-	if more > 0:
-		Play.heal(ch, more)
-		r["got"] = got + int(Play.hit_state(ch).hp) - was
+	if first:
+		_hits.erase(key)
+		_hits[key] = {"id": key, "heal": n, "dmg": 0, "raw": [], "rests": int(U.num(Play._state(ch).get("rests"))), "f": str(my_fight().get("id", ""))}
+		Play.hit_lands(ch, _hits[key])
+		_drains_kept()
+	elif _hits.has(key):
+		_hits[key].heal = n
+		_again_from(key)
 	else:
-		r["got"] = mini(got, n)
-		var st: Dictionary = Play._state(ch)
-		st["damage"] = mini(int(Play.hit_state(ch).max), int(U.num(st.get("damage"))) + got - int(r.got))
-		if was > 0:
-			Play.back_down(ch)
+		_drained_late(r, n)
 	r["n"] = n
 	_saved()
 	if first or not is_inside_tree():
 		return more
 	_tell_sheets(0)
 	turn_changed.emit()
-	if int(r.got) != got:
-		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM changed %s's hit, and its healing with it: now %d HP" % [str(r.name), int(Play.hit_state(ch).hp)], "%s%d HP" % ["+" if int(r.got) > got else "−", absi(int(r.got) - got)], int(r.got) < got)
+	var hp := int(Play.hit_state(ch).hp)
+	if hp != was:
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM changed %s's hit, and its healing with it: now %d HP" % [str(r.name), hp], "%s%d HP" % ["+" if hp > was else "−", absi(hp - was)], hp < was)
 	return more
+
+# What each such healing gained, as the hits before it stand now: kept on the sheet, for an app opened again.
+func _drains_kept() -> void:
+	var had := U.dg(U.dg(ch, "state"), "drained")
+	for k in _hits:
+		if _hits[k].has("heal") and had.has(str(k).trim_prefix("heal:")):
+			had[str(k).trim_prefix("heal:")]["got"] = int(_hits[k].now.hp) - int(_hits[k].was.hp)
+
+func _drained_late(r: Dictionary, n: int) -> void:
+	var Play = load("res://core/play.gd")
+	var was := int(Play.hit_state(ch).hp)
+	var got := int(r.get("got", 0))
+	if n > int(r.n):
+		if was <= 0 and not r.has("owe"):
+			return  # down by a hit since, so far as anyone knows: the healing came before it
+		Play.heal(ch, maxi(0, n - int(r.n) - int(U.num(r.get("owe")))))
+		r["got"] = got + int(Play.hit_state(ch).hp) - was
+		r.erase("owe")
+		return
+	r["got"] = mini(got, n)
+	var st: Dictionary = Play._state(ch)
+	st["damage"] = mini(int(Play.hit_state(ch).max), int(U.num(st.get("damage"))) + got - int(r.got))
+	if was > 0:
+		Play.back_down(ch)
+		if int(Play.hit_state(ch).hp) <= 0:
+			r["owe"] = got - int(r.got) - was  # (down by this: healed again, they're up)
 
 # Dark One's Blessing (core/class_play.gd blessing), when a creature falls: its "down" line comes first and the hit's
 # own, which says who did it, right after, so either may be the one that settles it. Once for each fall; one the DM
@@ -3285,6 +3315,7 @@ func _combat_in(from: String, m: Dictionary) -> void:
 		"buff_gone":
 			# A Dispel Magic ended my spell on that player (dispelled).
 			var sp_g := str(m.get("spell", "")).substr(0, 60)
+			_held_back(str(load("res://core/play.gd").concentration(ch)))  # (this app was opened again, and it waited for that)
 			if _buff_sent.get(sp_g) is Dictionary:
 				_buff_sent[sp_g].erase(from)
 				if (_buff_sent[sp_g] as Dictionary).is_empty():
@@ -3578,6 +3609,24 @@ func _still_held(r: Dictionary) -> bool:
 		return int(my_fight().get("round", 0)) < int(r.get("till", 0))
 	return (r.get("conds", []) as Array).any(func(c): return Fight.holds_of(my_any_entry(), str(c)).any(func(x): return str(x.get("uid", "")) == str(r.get("uid", ""))))
 
+# The same as its save is answered: its card may have been open a while, and the spell ended or damage woke them
+# meanwhile (this sheet knows first, the fight a moment later).
+const AGAIN_OVER := "It was over already"
+
+func _again_on(uid: String) -> bool:
+	var r := _again_of(uid)
+	if r.is_empty() or r.has("does"):
+		return not r.is_empty() and _still_held(r)
+	var e := my_any_entry()
+	return (r.get("conds", []) as Array).any(func(c): return load("res://core/play.gd").has_condition(ch, str(c)) and (e.is_empty() or Fight.holds_of(e, str(c)).any(func(x): return str(x.get("uid", "")) == uid)))
+
+# An open card for one that's over closes by itself.
+func _again_shut() -> void:
+	for k in _save_pads.keys():
+		var uid := str(log_entry(k).get("again_of", ""))
+		if uid != "" and is_instance_valid(_save_pads[k]) and not _again_on(uid):
+			_skip_save(k, AGAIN_OVER)
+
 func _again_of(uid: String) -> Dictionary:
 	for r in (U.dg(ch, "state").get("turnSaves", []) if U.dg(ch, "state").get("turnSaves") is Array else []):
 		if str(r.get("uid", "")) == uid and uid != "":
@@ -3617,7 +3666,7 @@ func _rider_op(h: Dictionary, cf: String) -> Dictionary:
 	elif cf != "Prone" and not its and str(h.get("cond_till", "")) != "":
 		op.merge({"till": str(h.cond_till), "till_by": str(h.get("from_id", ""))})
 	if cf != "Prone" and str(h.get("cond_again", "")) != "":
-		op["again"] = str(h.cond_again)
+		op["again"] = str(h.cond_again) if h.get("hide_dc", false) != true else RegEx.create_from_string(", DC \\d+").sub(str(h.cond_again), "")  # (every screen reads it)
 	return op
 
 # The saves that wait for this player's turn to start (_hit_in at_turn), one after the other. An area on the map asks
@@ -3700,6 +3749,10 @@ static func save_cover(h: Dictionary) -> int:
 	return int(h.get("cover", 0)) if str(h.get("save_ab", "")).substr(0, 3).to_lower() == "dex" and int(h.get("cover", 0)) in [2, 5] else 0
 
 func take_hit(h: Dictionary) -> void:
+	if str(h.get("again_of", "")) != "" and not _again_on(str(h.again_of)):
+		_skip_save(str(h.get("id", "")), AGAIN_OVER)
+		_skipped.erase(str(h.get("id", "")))
+		return
 	var Play = load("res://core/play.gd")
 	var Rules = load("res://core/engine.gd")
 	var c: Dictionary = Rules.compute(ch)
@@ -4211,8 +4264,9 @@ func _again_from(id: String) -> Array:
 	if rec.get("lost", false) != true:
 		Play.conc_due_change(ch, int(rec.get("conc", 0)), int(rec.dmg))
 		rec["conc"] = int(rec.dmg)
+	_drains_kept()
 	for k in range(1, recs.size()):
-		if olds[k] != [recs[k].was, recs[k].now, int(recs[k].dmg)]:
+		if not recs[k].has("heal") and olds[k] != [recs[k].was, recs[k].now, int(recs[k].dmg)]:
 			log_put({"id": str(recs[k].id), "k": "hit", "hp": int(recs[k].now.hp), "back": int(recs[k].get("taken", 0)) - int(recs[k].dmg)}.merged(_hit_line(recs[k])))
 	return said
 
@@ -7001,7 +7055,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				for cn in (x.get("conds", []) as Array).map(func(c): return str(c.n)):
 					for h in Fight.holds_of(x, cn).filter(its).slice(0, 1):
 						var had: Dictionary = Fight._cond_of(x, cn)
-						off.append({"id": str(x.id), "n": cn, "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "wake": h.get("wake", false) == true, "sec": had.get("sec", false) == true, "seen": had.get("seen", false) == true, "by": (h.by as Dictionary).duplicate(), "again": str(h.get("again", "")), "since": str(had.get("since", ""))})
+						off.append({"id": str(x.id), "n": cn, "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "wake": h.get("wake", false) == true, "sec": had.get("sec", false) == true, "seen": had.get("seen", false) == true, "by": (h.by as Dictionary).duplicate(), "again": str(h.get("again", "")), "since": str(h.get("since", ""))})
 						if Fight.hold_off(x, cn, its):
 							continue  # something else holds it still (core/fight.gd hold_two)
 						Fight.set_cond(fight, str(x.id), cn, false)
@@ -7538,6 +7592,7 @@ func _fight_tick() -> void:
 	if now - _conds_at < 1000:
 		return
 	_conds_at = now
+	_again_shut()
 	var Play = load("res://core/play.gd")
 	var lefts := _mind_rounds()
 	var names: Array = Play.conditions(ch).duplicate()
@@ -10717,6 +10772,8 @@ func _guest_message(m: Dictionary) -> void:
 				for g in combat_log.map(func(x): return str(x.get("group", "")) if x is Dictionary and str(x.get("k", "")) == "check" else ""):
 					if g != "":
 						_check_end.call_deferred(g)
+			for id in U.dg(U.dg(ch, "state"), "drained").keys():
+				drained(str(id))  # (the DM's change to that hit came while this phone was away)
 			combat_changed.emit()
 		"fight":
 			var was := fight

@@ -75,7 +75,7 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary) -> void:
 		_picks = _foes.filter(func(x): return int(x.ft) <= Oath.FAR).slice(0, Oath.cha(ch)).map(func(x): return x.id)
 	if DREAD in opts:
 		_foes = _dread_foes(Oath.foes(f.toks, mine, feet, hides))
-		_picks = _foes.filter(func(x): return x.more or (int(x.ft) <= Channel.REACH and not x.safe)).slice(0, 999 if Edition.is_2024(ch) else 1).map(func(x): return x.id)
+		_picks = _foes.filter(func(x): return x.more or (int(x.ft) <= Channel.REACH and not x.safe and not x.has)).slice(0, 999 if Edition.is_2024(ch) else 1).map(func(x): return x.id)
 	_weapons = Oath.weapons(ch) if Oath.SACRED in opts else []
 	var all := HealTo.targets(_net, ch, 999999)
 	var told := {}
@@ -267,7 +267,7 @@ func _fill_abjure() -> void:
 		_list.add_child(_head(("UP TO %d " % most if not dread else "WHO, " if y24 else "ONE ") + ("WITHIN %d FT" % far if _on_map else "ON THE MAP")))
 		var who := _flow()
 		for x in near:
-			who.add_child(_chip(str(x.name) + (" · frightened" if x.get("more", false) else ""), x.id in _picks, func():
+			who.add_child(_chip(str(x.name) + (" · frightened" if x.get("more", false) or x.get("has", false) else ""), x.id in _picks, func():
 				if x.id in _picks:
 					_picks.erase(x.id)
 				else:
@@ -294,11 +294,13 @@ func _fill_abjure() -> void:
 	_foot.add_child(_go("Abjure %s" % (str(foes[0].name) if foes.size() == 1 else ("%d foes" % foes.size() if foes.size() else "foes")), foes.size() > 0 or _foes.is_empty(), {"do": Oath.ABJURE, "foes": foes}))
 
 # 2014's: one this Berserker frightened already goes on without a save (more), and one that saved is safe (safe).
+# 2024's: one frightened already (has) isn't picked by itself: it would only be a minute anew.
 func _dread_foes(l: Array) -> Array:
 	var me := str(_net.my_entry().get("id", "")) if _net != null and _net.in_fight() else ""
 	for x in l:
 		var held: Array = load("res://core/fight.gd").entry(_net.fight, str(x.id)).get("mast", []) if me != "" else []
 		x["more"] = not Edition.is_2024(_ch) and held.any(func(m): return str(m.get("p", "")) == "Held" and str(m.get("cond", "")) == "Frightened" and str(m.get("by", "")) == me)
+		x["has"] = Edition.is_2024(_ch) and me != "" and load("res://core/fight.gd").holds_of(load("res://core/fight.gd").entry(_net.fight, str(x.id)), "Frightened").any(func(h): return h.get("src") is Dictionary and str(h.src.get("id", "")) == me)
 		x["safe"] = not Edition.is_2024(_ch) and _net != null and (_net.combat_log as Array).any(func(e): return e.get("saved", false) == true and e.get("undone", false) != true \
 			and str(e.get("to_id", "")) == str(x.id) and str(e.get("by_dev", "")) == _net.my_id() and str(e.get("from", "")).begins_with(DREAD))
 	l.sort_custom(func(a, b): return a.more and not b.more)

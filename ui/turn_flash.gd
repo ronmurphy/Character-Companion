@@ -29,7 +29,12 @@ static func put(parent: Control, t: Dictionary, on_what: Callable, rs: Array, bt
 	f.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var v := K.VB(4)
 	for r in rs:
-		var row := K.HB(6, [K.center_v(K.glyph(str(r.key), r.col, 17, 0.85)), K.center_v(K.L(str(r.short), t.fb, 14, t.text))])
+		var said: Label = K.L(str(r.short), t.fb, 14, t.text)
+		var most := parent.size.x - 60 * K.S  # (its icon, its edges, and 8 on each side of the screen)
+		if btns.is_empty() and most > 100 * K.S and said.get_minimum_size().x > most:  # Slow's words on a small phone
+			said.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			said.custom_minimum_size.x = most
+		var row := K.HB(6, [K.center_v(K.glyph(str(r.key), r.col, 17, 0.85)), K.center_v(said)])
 		if r == rs[-1]:
 			for b in btns:
 				var bt := K.P({"fill": t.accent if b[2] else Color(t.accent, 0.14), "radius": 9}, K.L(str(b[0]), t.fb, 13, t.bg.fill2 if b[2] else t.accent), [10, 5, 10, 5])
