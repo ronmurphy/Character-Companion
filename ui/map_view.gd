@@ -5830,6 +5830,11 @@ func _figures_rows(v3, again: Callable) -> Control:
 	var say := "No models yet. A .glb file named like the token stands in for it: goblin.glb for every goblin." if n == 0 else \
 		"%d model%s on this device. One named like the token stands in for it; the rest stay standees." % [n, "" if n == 1 else "s"]
 	kids.append(K.HB(10, [K.expand(words.call(say)), K.center_v(add)]))
+	if _figures_said != "":  # what came of "Add models": here, as the panel covers a note on the map
+		var came := K.L(_figures_said, t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		came.name = "FiguresSaid"
+		kids.append(came)
+		_figures_said = ""
 	if bad.size():
 		var not_open: Label = words.call("Couldn't be opened: %s." % ", ".join(bad.slice(0, 6) + (["and %d more" % (bad.size() - 6)] if bad.size() > 6 else [])))
 		not_open.name = "FiguresFailed"
@@ -5850,8 +5855,12 @@ func _add_figures(again: Callable) -> void:
 	fd.popup_centered_ratio(0.9)
 
 # The models taken in (a check calls it straight, without the window).
+var _figures_said := ""
 func add_figures(paths: PackedStringArray) -> void:
-	map_note(load("res://core/figures.gd").take_in(paths), Callable(), 10.0)
+	_figures_said = load("res://core/figures.gd").take_in(paths)
+	if not is_instance_valid(_pop_node):  # Table view was closed meanwhile
+		map_note(_figures_said, Callable(), 10.0)
+		_figures_said = ""
 	if is_instance_valid(_view3d):
 		_view3d.set_tokens_mode("figures")  # looks in the folder again
 

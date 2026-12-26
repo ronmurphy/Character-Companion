@@ -215,6 +215,7 @@ func _run() -> void:
 	await _seven_taps(out, V3)
 	await _table_view(out, V3)
 
+	V3.clear_caches()  # as main.gd does when the app closes: one may be in the making, and quit would wait for ever
 	print("figures: %d failed" % fails)
 	quit(1 if fails else 0)
 
@@ -328,6 +329,11 @@ func _table_view(out: String, V3) -> void:
 	mv._view_pop() if pop.call("FigureLook_1") == null else null
 	var said: Label = pop.call("FiguresFailed")
 	ok("Table view names the files that couldn't be opened", said != null and "ogre.glb" in said.text and "loop.glb" in said.text and not "goblin.glb" in said.text, said.text if said != null else "no line")
+	mv.add_figures(PackedStringArray([Figures.dir_for_test.path_join("goblin.glb")]))
+	mv._view_pop()
+	mv._view_pop() if pop.call("FigureLook_1") == null else null
+	said = pop.call("FiguresSaid")
+	ok("what was added is said in the panel, which covers the map's notes", said != null and said.text == "Added: goblin.glb." and mv._figures_said == "", said.text if said != null else "no line")
 	mv.queue_free()
 	vp.queue_free()
 	await process_frame
