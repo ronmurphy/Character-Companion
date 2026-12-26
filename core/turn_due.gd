@@ -1,0 +1,225 @@
+# What's due as the turn that's on now starts or ends: Burning, a fire aura, Regeneration, being swallowed (the user's
+# pick, 2026-12-25: A of mockups/shots/app/srd-7-14-options-turn-start.jpg, "one line, one button"). core/turn_harm.gd
+# reads the words; this says whose turn it is for, and on which screen. ui/turn_due.gd shows the lines and does them.
+#   rows(net, hide) = [{k: its key (for "did"), kind, at: "start" | "end", lead, text, short: for the flash, late: that
+#     turn is over and nobody did it, did: {t: what came of it, hits, toks} once done}], and by kind:
+#     "harm":  id (who it hurts), dev, who, h (its record), me: this device's own player
+#     "info":  nothing to do: what's coming, on the player's own turn
+#     "regen": id, n, hp, max, stopped
+#     "area":  h {name, dice, type}, burns, list: [{id, dev, name, far, on}] (an aura, a barbed hide)
+#     "gulp":  id, h, list: [{id, name}] whom it holds (a toad's Swallow, which asks for no save)
+extends RefCounted
+
+const Fight := preload("res://core/fight.gd")
+const TurnHarm := preload("res://core/turn_harm.gd")
+const Reminders := preload("res://core/reminders.gd")
+const Monsters := preload("res://core/monsters.gd")
+const Walls := preload("res://core/walls.gd")
+# On a creature whose Regeneration was stopped by damage (its fight entry, the DM's alone): through its next turn.
+const NO_REGEN := "No Regeneration"
+
+# At 0 hit points and not dead yet: a troll "dies only if it starts its turn with 0 hit points and doesn't regenerate"
+# (both years). In a fight only, till the DM says it's dead.
+static func clings(net, id: String) -> bool:
+	if net == null or id == "":
+		return false
+	for f in [net.fight] + net.held:
+		var e: Dictionary = Fight.entry(f, id) if f is Dictionary and int(f.get("round", 0)) > 0 else {}
+		if e.is_empty():
+			continue
+		if str(e.get("dev", "")) != "" or e.get("slain", false) == true:
+			return false
+		var tk: Dictionary = net.table_token(id)
+		return tk.has("hp") and int(tk.hp) <= 0 and TurnHarm.regen(Monsters.of(tk)).get("zero", false) == true
+	return false
+
+# What hurts this one by itself: what the fight keeps on it, and what its holder's grapple does (a chain, a rug).
+static func harms(net, e: Dictionary) -> Array:
+	var out := TurnHarm.of(e).duplicate()
+	var g := Reminders.grip(net, e)
+	var by: Dictionary = net.table_token(str(g.get("by_id", ""))) if g.size() else {}
+	if by.is_empty() or str(Fight.entry(net.fight, str(g.by_id)).get("dev", "")) != "":
+		return out
+	for a in _acts(Monsters.of(by)):
+		var h := TurnHarm.lasting(a)
+		if str(h.get("tie", "")) == "Grappled" and not out.any(func(x): return str(x.name) == str(h.name) and str(x.get("from_id", "")) == str(g.by_id)):
+			out.append(h.merged({"from_id": str(g.by_id), "from": str(by.get("name", ""))}))
+	return out
+
+static func _acts(st: Dictionary) -> Array:
+	return ((st.get("actions", []) if st.get("actions") is Array else []) + (st.get("bonus", []) if st.get("bonus") is Array else [])).filter(func(a): return a is Dictionary)
+
+static func rows(net, hide := {}) -> Array:
+	if net == null or not net.in_fight() or int(net.fight.get("round", 0)) <= 0:
+		return []
+	var now: String = net._turn_key()
+	var out := []
+	# As the last turn ended: what nobody did then is the DM's to do still.
+	var last: Dictionary = net.fight.last if net.fight.get("last") is Dictionary else {}
+	if net.is_dm() and str(last.get("t", now)) != now:
+		for r in _turn(net, Fight.entry(net.fight, str(last.id)), str(last.t), hide):
+			if r.at == "end" and r.kind in ["harm", "area"] and (not r.has("did") or str(r.did.get("on", "")) == now):
+				r["late"] = true
+				if not r.has("did"):
+					r.text = "%s, not rolled yet." % str(r.text).get_slice(" as ", 0).trim_suffix(".")
+				r.lead = "%s's turn is over. %s" % [Reminders.short_name(str(Fight.entry(net.fight, str(last.id)).get("name", "?"))), r.lead]
+				out.append(r)
+	out.append_array(_turn(net, Fight.entry(net.fight, str(net.fight.get("cur", ""))), now, hide))
+	return out
+
+# This one's turn: t its key.
+static func _turn(net, e: Dictionary, t: String, hide: Dictionary) -> Array:
+	var out := []
+	var dm: bool = net.is_dm()
+	var id := str(e.get("id", ""))
+	var me: bool = not dm and id != "" and str(e.get("dev", "")) == net.my_id()
+	if not dm and not me:
+		return out
+	for h in harms(net, e):
+		if str(h.whose) == "own":
+			out.append(_harm(net, e, h, t, me, hide))
+		elif me:
+			out.append(_info(net, h, hide))
+	if dm and id != "" and str(e.get("dev", "")) == "":
+		for x in net.fight.get("list", []):
+			if str(x.get("id", "")) != id:
+				for h in harms(net, x):
+					if str(h.whose) == "mon" and str(h.get("from_id", "")) == id and str(h.get("not", "")) != t:
+						out.append(_harm(net, x, h, t, false, hide))
+		var tk: Dictionary = net.table_token(id)
+		if not tk.is_empty():
+			var st: Dictionary = Monsters.of(tk)
+			var down: bool = tk.has("hp") and int(tk.hp) <= 0
+			_regen(net, e, tk, st, t, out)
+			if not down:
+				_around(net, e, tk, st, t, out)
+				_gulps(net, e, st, t, out)
+	var did: Dictionary = net.fight.did if net.fight.get("did") is Dictionary else {}
+	for r in out:
+		var d = did.get(str(r.get("k", "")))
+		# (Undone since from its card or the history: to do again.)
+		if d is Dictionary and not (d.get("hits", []) as Array).any(func(h): return net.log_entry(str(h)).get("undone", false) == true):
+			r["did"] = d
+	return out
+
+static func _name(net, id: String, hide: Dictionary) -> String:
+	return "something" if hide.has(id) else Reminders.short_name(str(Fight.entry(net.fight, id).get("name", "")))
+
+static func _harm(net, e: Dictionary, h: Dictionary, t: String, me: bool, hide: Dictionary) -> Dictionary:
+	var who := Reminders.short_name(str(e.get("name", "?")))
+	var tie := str(h.tie)
+	var from := _name(net, str(h.get("from_id", "")), hide)
+	var lead := ""
+	match tie:
+		"Burning":
+			lead = "You're burning" if me else "%s is burning" % who
+		"Swallowed", "Engulfed":
+			lead = "%s inside %s" % ["You're" if me else who + " is", from if from != "" else "it"]
+		"Infernal Wound":
+			lead = "Your infernal wound" if me else "%s's infernal wound" % who
+		_:
+			lead = str(h.name) + ("" if me else ", on %s" % who)
+	var dice := TurnHarm.dice_words(h)
+	var lost: bool = str(h.type) == ""
+	var when := "now" if str(h.at) == "start" else "as %s turn ends" % ("your" if me else ("their" if str(h.whose) == "own" else "its"))
+	var text := "%s%s %s." % [dice, "" if lost else " damage", when]
+	if lost:
+		text = "%s %s %s." % ["you lose" if me else "loses", dice, when]
+	if h.get("save") is Dictionary:
+		text = "a %s save, DC %d, or %s %s." % [str(h.save.ab).to_upper(), int(h.save.dc), dice, when]
+	return {"k": "%s|harm|%s|%s|%s" % [t, str(e.id), str(h.name), str(h.get("from_id", ""))], "kind": "harm", "at": str(h.at), "id": str(e.id), "dev": str(e.get("dev", "")), "who": who, "h": h, "me": me,
+		"lead": lead, "text": text, "short": "%s: %s" % [lead, text.trim_suffix(".")]}
+
+# On the player's own turn: what comes on the monster's.
+static func _info(net, h: Dictionary, hide: Dictionary) -> Dictionary:
+	var from := _name(net, str(h.get("from_id", "")), hide)
+	var lead := str(h.name)
+	if str(h.tie) in ["Swallowed", "Engulfed"]:
+		lead = "Inside %s" % (from if from != "" else "it")
+	elif str(h.tie) == "Attached":
+		lead = "%s is on you" % (from.left(1).to_upper() + from.substr(1) if from != "" else "It")
+	var text := "%s at the %s of each of its turns." % [TurnHarm.dice_words(h), str(h.at)] if h.get("once", false) != true else "%s at the end of its next turn." % TurnHarm.dice_words(h)
+	return {"k": "", "kind": "info", "at": "start", "h": h, "lead": lead, "text": text, "short": "%s: %s a turn" % [lead, TurnHarm.dice_words(h)]}
+
+static func _regen(net, e: Dictionary, tk: Dictionary, st: Dictionary, t: String, out: Array) -> void:
+	var r := TurnHarm.regen(st)
+	if r.is_empty():
+		return
+	var mx := int(tk.get("hp_max", st.get("hp", 1)))
+	var hp := int(tk.get("hp", mx))
+	var k := "%s|regen|%s" % [t, str(e.id)]
+	var done: bool = net.fight.get("did") is Dictionary and net.fight.did.has(k)
+	if (hp >= mx or (hp <= 0 and (r.zero != true or e.get("slain", false) == true))) and not done:
+		return
+	var stopped: bool = not Fight._cond_of(e, NO_REGEN).is_empty()
+	var n := mini(int(r.n), mx - hp)
+	var row := {"k": k, "kind": "regen", "at": "start", "id": str(e.id), "n": n, "hp": hp, "max": mx, "stopped": stopped, "lead": "Regeneration", "text": "it gets %d HP back now%s." % [n, " and gets up" if hp <= 0 else ""]}
+	if stopped:
+		row.text = "it took %s damage, so it can't heal this turn.%s" % [" or ".join(r.stop), " At 0 HP, it dies now." if hp <= 0 else ""]
+	elif str(r.dry) != "":
+		row.text = "it gets %d HP back now, unless it's in %s." % [n, str(r.dry)]
+	row["short"] = "Regeneration: +%d HP" % n if not stopped else "No Regeneration this turn"
+	out.append(row)
+
+# Who's round it: an aura, a barbed hide.
+static func _around(net, e: Dictionary, tk: Dictionary, st: Dictionary, t: String, out: Array) -> void:
+	var a := TurnHarm.aura(st)
+	if a.size():
+		var list := near(net, tk, int(a.feet), str(a.type), a.choice == true)
+		var k := "%s|area|%s|%s" % [t, str(e.id), str(a.name)]
+		if list.any(func(x): return x.on) or (net.fight.get("did") is Dictionary and net.fight.did.has(k)):
+			out.append({"k": k, "kind": "area", "at": str(a.at), "id": str(e.id), "h": a, "burns": a.burns == true, "list": list,
+				"lead": str(a.name), "text": "%s %s, to %s within %d ft%s." % [str(a.dice), str(a.type), "those it chooses" if a.choice == true else "everyone", int(a.feet), " now" if str(a.at) == "start" else " as its turn ends"],
+				"short": "%s: %s %s" % [str(a.name), str(a.dice), str(a.type)]})
+	var b := TurnHarm.barbs(st)
+	if b.is_empty():
+		return
+	var g := str(Reminders.grip(net, e).get("by_id", ""))
+	var held := []
+	for x in net.fight.get("list", []):
+		var id := str(x.get("id", ""))
+		if id != str(e.id) and (id == g or (b.held == true and str(Reminders.grip(net, x).get("by_id", "")) == str(e.id))):
+			held.append({"id": id, "dev": str(x.get("dev", "")), "name": Reminders.short_name(str(x.get("name", "?"))), "far": 0, "on": true})
+	if held.size():
+		out.append({"k": "%s|area|%s|%s" % [t, str(e.id), str(b.name)], "kind": "area", "at": "start", "id": str(e.id), "h": b, "burns": false, "list": held,
+			"lead": str(b.name), "text": "%s %s now, to %s." % [str(b.dice), str(b.type), "whoever holds it or is held by it" if b.held == true else "whoever holds it"], "short": "%s: %s %s" % [str(b.name), str(b.dice), str(b.type)]})
+
+# Everyone in this fight round that token, the nearest first: ticked when the aura reaches them (a player just out of
+# reach is there to be ticked by hand). choice: only whom it likes: its own side isn't ticked.
+static func near(net, tk: Dictionary, feet: int, type: String, choice: bool) -> Array:
+	var TP = load("res://ui/target_pick.gd")
+	var rec: Dictionary = net.host_rec()
+	var sq: int = net.grid_feet()
+	var walls: Array = Walls.sight_walls(rec) if not rec.is_empty() else []
+	var out := []
+	for e in net.fight.get("list", []):
+		var id := str(e.get("id", ""))
+		var x: Dictionary = net.table_token(id)
+		if id == str(tk.get("id", "")) or not x.has("c") or not tk.has("c"):
+			continue
+		var player: bool = str(e.get("dev", "")) != ""
+		if not player and ((x.has("hp") and int(x.hp) <= 0) or int(Monsters.after_defences(Monsters.of(x), 10, type)[0]) <= 0):
+			continue
+		var far: int = TP.gap(tk, x) * sq
+		if far > feet + (10 if player else 0):
+			continue
+		var shut: bool = TP.walled(walls, tk, x, true)
+		out.append({"id": id, "dev": str(e.get("dev", "")), "name": Reminders.short_name(str(e.get("name", "?"))), "far": far, "on": far <= feet and not shut and (player or not choice)}.merged({"shut": true} if shut else {}))
+	out.sort_custom(func(a, b): return a.far < b.far if a.far != b.far else str(a.name) < str(b.name))
+	return out
+
+# A swallow that asks for no save (2014's toad, frog, behir: a bite that hits whom it holds; 2024's toad and frog): the
+# DM says when.
+static func _gulps(net, e: Dictionary, st: Dictionary, t: String, out: Array) -> void:
+	var MonsterSaves = load("res://core/monster_saves.gd")
+	for a in _acts(st):
+		var h := TurnHarm.lasting(a)
+		if not str(h.get("tie", "")) in ["Swallowed", "Engulfed"] or not MonsterSaves.read(a).is_empty():
+			continue
+		var held := []
+		for x in net.fight.get("list", []):
+			if str(Reminders.grip(net, x).get("by_id", "")) == str(e.id):
+				held.append({"id": str(x.id), "name": Reminders.short_name(str(x.get("name", "?")))})
+		if held.size():
+			out.append({"k": "%s|gulp|%s" % [t, str(e.id)], "kind": "gulp", "at": "start", "id": str(e.id), "h": h, "list": held, "lead": str(a.get("name", "")).get_slice(" (", 0),
+				"text": "it can swallow whom it holds: Blinded and Restrained inside it. Tap when it happens.", "short": ""})

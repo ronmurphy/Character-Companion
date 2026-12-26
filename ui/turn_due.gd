@@ -1,0 +1,355 @@
+# What happens as a turn starts or ends, a line each with its number and one button (the user's pick, 2026-12-25: A of
+# mockups/shots/app/srd-7-14-options-turn-start.jpg): Burning, a fire aura, Regeneration, being swallowed. What's due and
+# whose it is: core/turn_due.gd. Here the lines (in the turn order and on the player's turn bar, over the reminders)
+# and the buttons' work. A player rolls their own dice; the DM the monsters', and a player's whose phone is away.
+extends RefCounted
+
+const K := preload("res://ui/kit.gd")
+const Fight := preload("res://core/fight.gd")
+const TurnDue := preload("res://core/turn_due.gd")
+const TurnHarm := preload("res://core/turn_harm.gd")
+const Monsters := preload("res://core/monsters.gd")
+const Play := preload("res://core/play.gd")
+const DiceHand := preload("res://ui/dice_hand.gd")
+const RollPad := preload("res://ui/roll_pad.gd")
+const CombatLog := preload("res://ui/combat_log.gd")
+
+# The lines, or null. tu: the turn order (ui/turn_ui.gd), with its theme, its table and its map.
+static func lines(tu, rows: Array) -> Control:
+	if rows.is_empty():
+		return null
+	var v := K.VB(5)
+	v.name = "TurnDue"
+	for r in rows:
+		v.add_child(_line(tu, r))
+	return v
+
+static func _flow() -> HFlowContainer:
+	var fl := HFlowContainer.new()
+	fl.name = "Buttons"
+	fl.add_theme_constant_override("h_separation", int(6 * K.S))
+	fl.add_theme_constant_override("v_separation", int(6 * K.S))
+	return fl
+
+static func _line(tu, r: Dictionary) -> Control:
+	var t: Dictionary = tu.t
+	var net = tu.net
+	var dm: bool = net.is_dm()
+	var done: bool = r.has("did")
+	var col: Color = t.success if done else (tu.tone_col(t, "danger") if r.kind == "regen" and r.stopped and int(r.hp) <= 0 else tu.tone_col(t, "warn"))
+	var said := "%s: %s" % [str(r.lead), str(r.text)] if not done else "%s: %s." % [str(r.lead), str(r.did.t)]
+	var icon: String = "check" if done else {"harm": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "info": "effect", "regen": "hp", "area": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "gulp": "effect"}[str(r.kind)]
+	var v := K.VB(5, [K.P({"fill": Color(col, 0.1 if done else 0.16), "radius": 9, "border": Color(col, 0.5 if done else 0.85), "bw": 1.5},
+		K.HB(7, [K.center_v(K.glyph(icon, col, 17, 0.85)), K.expand(K.L(said, t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))]), [8, 4, 8, 5])])
+	v.name = "Due_" + str(r.kind)
+	v.set_meta("k", str(r.k))
+	var fl := _flow()
+	if done:
+		if dm:
+			fl.add_child(_btn(tu, "Undo", "DueUndo", undo.bind(tu, r)))
+	else:
+		match str(r.kind):
+			"harm":
+				if r.me:
+					fl.add_child(_btn(tu, "Roll %s" % _dice_all(r.h), "DueRoll", mine.bind(tu, r, false), true))
+					fl.add_child(_btn(tu, "I rolled", "DueTyped", mine.bind(tu, r, true)))
+				else:
+					var ask: bool = r.h.has("save") and str(r.dev) != ""
+					var own: bool = str(r.h.whose) == "own" and str(r.dev) != "" and r.get("late", false) != true
+					var b := _btn(tu, "Ask %s to save" % str(r.who) if ask else ("Roll %s for %s" % [_dice_all(r.h), str(r.who)] if str(r.dev) != "" else "Roll %s" % _dice_all(r.h)), "DueRoll", theirs.bind(tu, r), not own)
+					if own:
+						b.tooltip_text = "Their phone asks them: only if it's away"
+					fl.add_child(b)
+			"regen":
+				var dead: bool = int(r.hp) <= 0
+				if dead and r.stopped:
+					fl.add_child(_btn(tu, "It's dead", "DueDead", slain.bind(tu, r), true))
+					fl.add_child(_btn(tu, "It heals anyway", "DueHeal", heal.bind(tu, r)))
+				elif r.stopped:
+					fl.add_child(_btn(tu, "It heals anyway", "DueHeal", heal.bind(tu, r)))
+				else:
+					fl.add_child(_btn(tu, "+%d HP" % int(r.n), "DueHeal", heal.bind(tu, r), true))
+					fl.add_child(_btn(tu, "It's dead" if dead else "Not this turn", "DueDead" if dead else "DueSkip", slain.bind(tu, r) if dead else skip.bind(tu, r)))
+			"area":
+				var on := _ticked(tu, r)
+				for x in r.list:
+					var yes: bool = x in on
+					var why := "behind a wall" if x.get("shut", false) == true else ("%d ft" % int(x.far) if int(x.far) > 5 else "")
+					var c := _btn(tu, str(x.name) + (" · " + why if why != "" else ""), "DueWho_" + str(x.id).validate_node_name(), func():
+						if not tu._due_ticks.has(r.k):
+							tu._due_ticks[r.k] = {}
+						tu._due_ticks[r.k][x.id] = not yes
+						tu.mark_dirty(), yes)
+					fl.add_child(c)
+				v.add_child(fl)
+				fl = _flow()
+				fl.name = "Go"
+				if on.size():
+					fl.add_child(_btn(tu, "Roll and send to %s" % (str(on[0].name) if on.size() == 1 else str(on.size())), "DueRoll", area.bind(tu, r), true))
+				fl.add_child(_btn(tu, "Not this turn", "DueSkip", skip.bind(tu, r)))
+			"gulp":
+				for x in r.list:
+					fl.add_child(_btn(tu, "%s is %s" % [str(x.name), str(r.h.tie).to_lower()], "DueGulp_" + str(x.id).validate_node_name(), gulp.bind(tu, r, x)))
+	# How it ends, on its own turn: "Put it out · action, Prone".
+	if r.kind == "harm" and str(r.h.whose) == "own" and r.get("late", false) != true or (r.kind == "info" and str(r.h.tie) == "Attached"):
+		var mon: bool = dm and str(r.get("dev", "")) == ""
+		if str(r.h.tie) in ["Burning", "Attached"] and (mon or not dm):
+			var how := str(r.h.get("out", ""))
+			var act := "its action" if mon else "action"
+			var w: String = "Pull it off · " + act if str(r.h.tie) == "Attached" else "Put it out · " + act + {"prone": ", Prone", "dex10": ", a DC 10 DEX check"}.get(how, "")
+			fl.add_child(_btn(tu, w, "DueOut", out_now.bind(tu, r, mon)))
+		elif str(r.h.tie) == "Infernal Wound":
+			v.add_child(K.L(str(r.h.get("out", "")), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if fl.get_child_count():
+		v.add_child(fl)
+	else:
+		fl.free()
+	return v
+
+static func _btn(tu, text: String, n: String, fn: Callable, main := false) -> Control:
+	var c: Control = tu._chip(text, fn, main, 13)
+	c.name = n
+	return c
+
+static func _dice_all(h: Dictionary) -> String:
+	return " + ".join([str(h.dice)] + (h.get("plus", []) as Array).map(func(p): return str(p.dice)))
+
+static func _ticked(tu, r: Dictionary) -> Array:
+	var by: Dictionary = tu._due_ticks.get(r.k, {})
+	return (r.list as Array).filter(func(x): return by.get(x.id, x.on) == true)
+
+# Whether that line is still to do: a second tap, or the player's phone and the DM at the same moment.
+static func _open(tu, r: Dictionary) -> bool:
+	return tu.net != null and is_instance_valid(tu.net) and tu.net.in_fight() and TurnDue.rows(tu.net).any(func(x): return str(x.k) == str(r.k) and not x.has("did")) and not tu._due_busy.has(r.k)
+
+static func _said(n: int, h: Dictionary) -> String:
+	return "%d %s" % [n, str(h.type)] if str(h.type) != "" else "%d hit point%s lost" % [n, "" if n == 1 else "s"]
+
+# Its dice, rolled by the app: {n, type, parts: [{n, type}], total, text}. by: whose token they fly at (the DM's screen).
+static func _roll(tu, h: Dictionary, by := "", tag := "") -> Dictionary:
+	Play.take_dice()
+	var a := Play.roll(str(h.dice))
+	var out := {"n": int(a.total), "type": str(h.type), "parts": [], "total": int(a.total), "text": str(a.text)}
+	for p in h.get("plus", []):
+		var b := Play.roll(str(p.dice))
+		out.parts.append({"n": int(b.total), "type": str(p.type)})
+		out.total += int(b.total)
+		out.text += " + " + str(b.text)
+	var hand = DiceHand.new()
+	hand.add_all(Play.take_dice())
+	if tu.net.is_dm():
+		hand.fly_monster(tu.get_tree(), by, tag)
+	elif DiceHand.on():
+		hand.fly(tu.get_tree(), tu.ch, {"n": out.total, "what": " (%s)" % str(h.name)})
+	await hand.wait()
+	return out
+
+# ---------- the buttons ----------
+
+# The player's own: rolled here, or typed from their real dice.
+static func mine(tu, r: Dictionary, typed: bool) -> void:
+	if not _open(tu, r):
+		return
+	var net = tu.net
+	tu._due_busy[r.k] = true
+	var got := {}
+	if typed:
+		got = {"parts": [], "total": 0}
+		for p in [{"dice": r.h.dice, "type": r.h.type}] + r.h.get("plus", []):
+			var d: Array = load("res://ui/dm_card.gd").split(str(p.dice))
+			var a: Dictionary = await RollPad.ask(tu.get_tree(), tu.t, str(r.lead), "%dd%d" % [int(d[0]), int(d[1])], int(d[2]))
+			if not a.has("n"):
+				tu._due_busy.erase(r.k)
+				return
+			var n := int(a.n) + int(d[2])
+			got.total += n
+			if p.type != r.h.type:
+				got.parts.append({"n": n, "type": str(p.type)})
+	else:
+		got = await _roll(tu, r.h)
+	tu._due_busy.erase(r.k)
+	if not is_instance_valid(tu) or not _open(tu, r):
+		return  # the DM did it meanwhile
+	net.due_did(str(r.k), {"t": _said(int(got.total), r.h), "hits": [net.turn_harm(r.h, int(got.total), got.parts)]})
+	tu.mark_dirty()
+
+# The DM's: a monster's own, or a player's (their phone takes it).
+static func theirs(tu, r: Dictionary) -> void:
+	if not _open(tu, r):
+		return
+	var net = tu.net
+	tu._due_busy[r.k] = true
+	var h: Dictionary = r.h
+	var got: Dictionary = await _roll(tu, h, str(r.id), str(r.lead))
+	tu._due_busy.erase(r.k)
+	if not is_instance_valid(tu) or not _open(tu, r):
+		return
+	var did := {"t": _said(int(got.total), h), "hits": [], "toks": []}
+	if str(r.dev) != "" and h.has("save"):
+		var ids: Array = net.call_save([str(r.dev)], {"from": str(h.get("from", h.name)), "from_id": str(h.get("from_id", "")), "art": _art(net, h), "what": str(h.name), "ab": str(h.save.ab), "dc": int(h.save.dc),
+			"dmg": int(got.total), "type": str(h.type), "half": false, "hide_dc": load("res://ui/save_call.gd").hides_dc()})
+		did.hits = ids
+		did.t = "%s is asked for a %s save, or %d %s" % [str(r.who), str(h.save.ab).to_upper(), int(got.total), str(h.type)]
+	elif str(r.dev) != "":
+		did.hits = [_send(net, h, str(r.dev), str(r.who), got)]
+	else:
+		_token(net, str(r.id), str(h.name), h, got, did, "")
+	net.due_did(str(r.k), did)
+	if h.get("once", false) == true:
+		# 2024's giant frog: "If that damage doesn't kill it, the frog disgorges it, causing it to exit Prone."
+		net.harm_off(str(r.id), str(h.tie), str(h.get("uid", "")))
+		net.fight_op({"op": "cond", "id": str(r.id), "n": "Prone", "on": true, "left": -1})
+	tu.mark_dirty()
+
+static func _art(net, h: Dictionary) -> String:
+	return str(net.table_token(str(h.get("from_id", ""))).get("art", ""))
+
+static func _send(net, h: Dictionary, dev: String, who: String, got: Dictionary) -> String:
+	var from := str(h.get("from", ""))
+	return net.send_hit(dev, {"from": from if from != "" else str(h.name), "from_id": str(h.get("from_id", "")), "art": _art(net, h), "to": who, "attack": str(h.name) if from != "" else "",
+		"dmg": int(got.total), "type": str(h.type), "parts": got.parts, "is_save": true, "rolls": [CombatLog.roll(str(h.name), "%s = %d" % [str(got.text), int(got.total)], "", false, true)]})
+
+# A creature's hit points, less what it resists. The line's words say what it took.
+static func _token(net, id: String, what: String, h: Dictionary, got: Dictionary, did: Dictionary, name_ := "") -> void:
+	var st: Dictionary = Monsters.of(net.table_token(id))
+	if h.has("save"):
+		var d := randi_range(1, 20)
+		var tot := d + Monsters.save_bonus(st, str(h.save.ab))
+		if tot >= int(h.save.dc):
+			did.t = "%s save %d: no damage" % [str(h.save.ab).to_upper(), tot]
+			return
+	var n := 0
+	var notes := []
+	for p in [{"n": int(got.total) - Play.parts_sum(got.parts), "type": str(h.type)}] + got.parts:
+		var a: Array = Monsters.after_defences(st, int(p.n), str(p.type))
+		n += int(a[0])
+		if str(a[1]) != "":
+			notes.append(str(a[1]))
+		# Oil on it (core/gear_use.gd): "if the target takes fire damage before the oil dries", 5 more, once.
+		var oil: Array = (Fight.entry(net.fight, id).get("mast", []) as Array).filter(func(m): return str(m.get("p", "")) == "Oil") if str(p.type) == "fire" and Fight.entry(net.fight, id).get("mast") is Array else []
+		var more := int(Monsters.after_defences(st, 5, "fire")[0]) if oil.size() and int(a[0]) > 0 else 0
+		if more > 0:
+			n += more
+			notes.append("%d of it from the oil" % more)
+			did["oil"] = did.get("oil", []) + [[id, str(oil[0].by), str(oil[0].name), str(oil[0].uid), int(oil[0].get("ends", 10))]]
+			net.fight_op({"op": "mastery", "id": id, "p": "Oil", "by": str(oil[0].by), "name": str(oil[0].name), "uid": str(oil[0].uid), "on": false})
+	if name_ == "":
+		did.t = _said(n, h) + (" (%s)" % ", ".join(notes) if notes.size() else "")
+	if n > 0:
+		var was := int(net.table_token(id).get("hp", st.get("hp", 1)))
+		net.hurt_token(id, n, what, str(h.type))
+		did.toks.append([id, mini(n, was)])
+
+# An aura's, a barbed hide's: one roll for all of them.
+static func area(tu, r: Dictionary) -> void:
+	var on := _ticked(tu, r)
+	if on.is_empty() or not _open(tu, r):
+		return
+	var net = tu.net
+	tu._due_busy[r.k] = true
+	var tk: Dictionary = net.table_token(str(r.id))
+	var h: Dictionary = r.h.merged({"from_id": str(r.id), "from": str(tk.get("name", ""))})
+	var got: Dictionary = await _roll(tu, h, str(r.id), str(h.name))
+	tu._due_busy.erase(r.k)
+	if not is_instance_valid(tu) or not _open(tu, r):
+		return
+	var did := {"t": "%s to %s" % [_said(int(got.total), h), net._and(on.map(func(x): return str(x.name)))], "hits": [], "toks": []}
+	for x in on:
+		var uid := str(str(r.k).hash())
+		if str(x.dev) != "":
+			uid = _send(net, h, str(x.dev), str(x.name), got)
+			did.hits.append(uid)
+		else:
+			_token(net, str(x.id), str(h.name), h, got, did, str(x.name))
+		if r.burns:  # 2024's fire elemental: "Creatures and flammable objects in the Emanation start burning"
+			net.harm_put(str(x.id), TurnHarm.burning("2024"), uid, tk)
+	net.due_did(str(r.k), did)
+	tu.mark_dirty()
+
+static func skip(tu, r: Dictionary) -> void:
+	if _open(tu, r):
+		tu.net.due_did(str(r.k), {"t": "not this turn"})
+
+static func heal(tu, r: Dictionary) -> void:
+	if not _open(tu, r):
+		return
+	tu.net.hurt_token(str(r.id), -int(r.n), "Regeneration", "", "", true)
+	tu.net.due_did(str(r.k), {"t": "%d HP back%s" % [int(r.n), ", and up again" if int(r.hp) <= 0 else ""], "toks": [[str(r.id), -int(r.n)]]})
+	tu.mark_dirty()
+
+static func slain(tu, r: Dictionary) -> void:
+	if not _open(tu, r):
+		return
+	tu.net.fight_op({"op": "slain", "id": str(r.id), "on": true})
+	tu.net.due_did(str(r.k), {"t": "it's dead"})
+	tu.mark_dirty()
+
+# A toad has swallowed whom it held: in the dark inside it, and the grapple's over (core/table_net.gd "harm").
+static func gulp(tu, r: Dictionary, x: Dictionary) -> void:
+	var net = tu.net
+	var tk: Dictionary = net.table_token(str(r.id))
+	var uid: String = net.new_id()
+	for c in ["Blinded", "Restrained"]:
+		net.fight_op({"op": "cond", "id": str(x.id), "n": c, "on": true, "left": -1, "uid": uid, "who": str(r.id)})
+	net.harm_put(str(x.id), r.h, uid, tk)
+	tu.mark_dirty()
+
+# The DM's Undo of a line that's done.
+static func undo(tu, r: Dictionary) -> void:
+	var net = tu.net
+	if r.kind == "regen":
+		net.fight_op({"op": "slain", "id": str(r.id), "on": false})
+	for id in r.did.get("hits", []):
+		net.fix_hit(str(id), -1, "Undo")
+	for x in r.did.get("toks", []):
+		var n := int(x[1])
+		net.hurt_token(str(x[0]), -n, "Undo", "", "due:%s" % str(str(r.k).hash()) if n < 0 else "")
+		if r.kind == "area":
+			net.harm_off(str(x[0]), "", str(str(r.k).hash()))
+	for x in r.did.get("oil", []):
+		net.fight_op({"op": "mastery", "id": str(x[0]), "p": "Oil", "by": str(x[1]), "name": str(x[2]), "uid": str(x[3]), "ends": int(x[4]), "on": true})
+	net.due_did(str(r.k), {})
+	tu.mark_dirty()
+
+# Put out, or pulled off: the action, and what the year's rules ask with it.
+static func out_now(tu, r: Dictionary, mon: bool) -> void:
+	var net = tu.net
+	var how := str(r.h.get("out", ""))
+	var tie := str(r.h.tie)
+	var id: String = str(r.get("id", "")) if mon else str(net.my_entry().get("id", ""))
+	var what := "Pull it off" if tie == "Attached" else "Put out the fire"
+	if mon:
+		if how == "dex10":
+			var tot := randi_range(1, 20) + Fight.mod(int(Monsters.of(net.table_token(id)).get("abilities", [10, 10])[1]))
+			if tot < 10:
+				net.say("turn", "DEX check %d: it's still burning." % tot, 4.0)
+				net.due_did(str(r.k) + "|out", {"t": "tried"})
+				return
+		if how == "prone":
+			net.fight_op({"op": "cond", "id": id, "n": "Prone", "on": true, "left": -1})
+		net.harm_off(id, tie)
+		tu.mark_dirty()
+		return
+	if tu._blocked("action"):
+		return
+	var free := true
+	if how == "dex10":
+		var sh = tu._sheet()
+		if sh == null:
+			return
+		var roll: Array = await sh._d20("check", "dex", int(load("res://core/engine.gd").compute(tu.ch).abilities.dex.mod), "Dexterity: put out the fire")
+		if roll.is_empty() or not is_instance_valid(sh) or not is_instance_valid(tu):
+			return  # tapped away: nothing used
+		net.turn["rolls"] = int(net.turn.get("rolls", 0)) + 1
+		free = int(roll[1]) >= 10
+		sh._toast("Put out the fire (DC 10)", roll[3] + [[roll[0], sh.t.text]], [[str(roll[1]), sh.t.success if free else sh.t.danger]])
+	net.turn_use("action", what)
+	if free:
+		net.harm_off(id, tie)
+		if how == "prone" and not Play.has_condition(tu.ch, "Prone"):
+			Play.set_condition(tu.ch, "Prone", true)
+			net._saved()
+			net._tell_sheets(0)
+	net.log_put({"k": "fight", "text": "%s %s." % [net.char_name(tu.ch), ("puts out the fire" if tie == "Burning" else "pulls it off") if free else "tries to put out the fire, and is still burning"], "at": Time.get_unix_time_from_system()})
+	net.turn_changed.emit()
+	tu.mark_dirty()

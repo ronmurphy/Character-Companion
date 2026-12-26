@@ -26,6 +26,7 @@ const SaveEdge := preload("res://core/save_edge.gd")
 const HpPool := preload("res://core/hp_pool.gd")
 const Channel := preload("res://core/channel.gd")
 const AfterHit := preload("res://core/after_hit.gd")
+const TurnHarm := preload("res://core/turn_harm.gd")
 const AfterUi := preload("res://ui/after_hit.gd")
 
 const SHOW_S := 4.0
@@ -1053,6 +1054,10 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 	if burns != (s.get("averse", false) == true):
 		s["averse"] = burns
 		net.averse(str(s.id), burns, str(s.log_id))
+	var stops: bool = want > 0 and TurnHarm.stops(Monsters.of(tk), str(s.type))  # a troll's Regeneration
+	if stops != (s.get("noregen", false) == true):
+		s["noregen"] = stops
+		net.no_regen(str(s.id), stops, str(s.log_id))
 	_cond_apply(net, s, s.options[k].get("on", false) == true and s.kind in ["save", "roll", "pool"] and not s.options[k].get("undo", false))
 	_mast_apply(tree, t, net, s, holder)
 	_dm_log(net, s)
@@ -1342,6 +1347,16 @@ static func _mast_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, hold
 					"Sunder": "Sundering Blow: +5 on the next attack on it by anyone but %s" % who,
 					"Oil": "Covered in oil: 5 more fire if fire hurts it within a minute"}[str(m.p)]
 				s.mast_said = s.mast_line
+		"Burn":  # Alchemist's Fire (core/gear_use.gd on_hit): on its fight entry, and off with another call
+			if up != (s.get("mast_on", false) == true):
+				s["mast_on"] = up
+				if up:
+					net.harm_put(str(s.id), TurnHarm.burning(str(m.ed)), str(s.log_id))
+				else:
+					net.harm_off(str(s.id), "", str(s.log_id))
+			if up:
+				s.mast_line = "Burning: 1d4 fire at the start of each of its turns, until it's put out"
+				s.mast_said = "it's burning"
 		"Topple":
 			_topple(tree, t, net, s, holder, m, up)
 		"Push", "Forceful":

@@ -47,6 +47,9 @@ const Bodies := preload("res://core/bodies.gd")
 const Monsters := preload("res://core/monsters.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
 const Reminders := preload("res://core/reminders.gd")
+const TurnDue := preload("res://core/turn_due.gd")
+const TurnHarm := preload("res://core/turn_harm.gd")
+const TurnDueUi := preload("res://ui/turn_due.gd")
 const Moments := preload("res://ui/moments.gd")
 
 var t: Dictionary = {}
@@ -596,6 +599,8 @@ func _marks(e: Dictionary) -> Array:
 		else:
 			out.append({"key": n if Icons.ICONS.has(n) else ("Frightened" if n == Channel.TURNED else "effect"), "n": n, "left": int(c.get("left", -1)),
 				"tone": "danger" if n in Play.INCAPACITATING else ("charm" if n == "Charmed" else "warn")})
+	for w in TurnHarm.words(e):  # Burning, swallowed (core/turn_harm.gd)
+		out.append({"key": "rage" if w == "Burning" else "effect", "n": w, "tone": "warn"})
 	if int(e.get("exh", 0)) > 0:
 		out.append({"key": "exhaustion", "n": "Exhaustion %d" % int(e.exh), "badge": str(int(e.exh)), "tone": "warn"})
 	# 2024's Weapon Mastery on it (core/fight.gd mast_put).
@@ -644,13 +649,24 @@ func _turn_reminders(e: Dictionary) -> Array:
 		r["col"] = tone_col(t, str(r.tone))
 	return out
 
+# What's due as this turn starts or ends, with its button (core/turn_due.gd, ui/turn_due.gd). Shown with the reminders
+# switched off too: these do something.
+var _due_ticks := {}  # an aura's line → whom the DM ticked or unticked
+var _due_busy := {}  # a line whose dice are rolling
+
+func _due_rows() -> Array:
+	return [] if _waits else TurnDue.rows(net, _hidden_now())
+
 # The lines that stay all turn, or null.
 func _reminder_lines(e: Dictionary) -> Control:
 	var rs := _turn_reminders(e)
+	var due: Control = TurnDueUi.lines(self, _due_rows()) if not e.is_empty() else null
 	if rs.is_empty():
-		return null
+		return due
 	var v := K.VB(3)
 	v.name = "Reminders"
+	if due != null:
+		v.add_child(due)
 	for r in rs:
 		v.add_child(K.P({"fill": Color(r.col, 0.16), "radius": 9, "border": Color(r.col, 0.85), "bw": 1.5},
 			K.HB(7, [K.center_v(K.glyph(str(r.key), r.col, 17, 0.85)), K.expand(K.L(str(r.long), t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))]), [8, 4, 8, 5]))
@@ -671,10 +687,10 @@ func _flash_turn() -> void:
 	if net.is_dm():
 		if on_map:
 			_flashed = key
-			_map.turn_flash(str(e.get("id", "")), _turn_reminders(e))
+			_map.turn_flash(str(e.get("id", "")), _flash_words(e))
 		return
 	_flashed = key
-	var rs := _turn_reminders(e) if net.is_my_turn() else []
+	var rs := _flash_words(e) if net.is_my_turn() else []
 	if rs.is_empty():
 		return
 	var sh = _sheet()
@@ -682,6 +698,11 @@ func _flash_turn() -> void:
 		return
 	if on_map:
 		_map.turn_flash(str(e.id), rs)
+
+# The ring's few words: what's due now first (Burning, Regeneration), two in all.
+func _flash_words(e: Dictionary) -> Array:
+	var due := _due_rows().filter(func(r): return str(r.short) != "" and r.at == "start" and not r.has("did"))
+	return (due.map(func(r): return {"key": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else ("hp" if r.kind == "regen" else "effect"), "short": r.short, "long": "%s: %s" % [r.lead, r.text], "tone": "warn", "col": tone_col(t, "warn")}) + _turn_reminders(e)).slice(0, Reminders.MOST)
 
 func _mark_why(m: Dictionary) -> String:
 	var n := int(m.get("left", 0))
@@ -751,14 +772,14 @@ func _down(e: Dictionary) -> bool:
 func _dead(e: Dictionary) -> bool:
 	if str(e.get("dev", "")) != "":
 		return str(_player_death(e).get("state", "")) == "dead"
-	return _down(e)
+	return _down(e) and not TurnDue.clings(net, str(e.id))
 
 func _hp(e: Dictionary) -> String:
 	if _map == null or not net.is_dm():
 		return ""
 	for tk in _map._tokens():
 		if str(tk.get("id", "")) == str(e.id) and tk.has("hp"):
-			return "%d HP" % int(tk.hp)
+			return "%d HP" % int(tk.hp) + (" · not dead yet" if int(tk.hp) <= 0 and TurnDue.clings(net, str(e.id)) else "")
 	return ""
 
 # ---------- the dead (core/bodies.gd): one line for those that are a loot bag now, or off the map ----------
@@ -1403,7 +1424,7 @@ func _all_down_key(f: Dictionary) -> String:
 			if x is Dictionary and str(x.get("id", "")) == str(e.id):
 				tk = x
 				break
-		if tk.is_empty() or not tk.has("hp") or (int(tk.hp) > 0 and not load("res://ui/hit_card.gd").knocked(net, str(e.id))):
+		if tk.is_empty() or not tk.has("hp") or (int(tk.hp) > 0 and not load("res://ui/hit_card.gd").knocked(net, str(e.id))) or TurnDue.clings(net, str(e.id)):
 			return ""
 		ids.append(str(e.id))
 	return str(f.get("id", "")) + ":" + ",".join(ids)
@@ -1471,6 +1492,8 @@ func _detail(id: String) -> void:
 				net.fight_op({"op": "cond", "id": id, "n": n, "on": not on, "left": _rounds, "who": _from_now(e)})
 				_from.erase(id)
 				_close_pop(), on, 12))
+		for hc in _harm_chips(e):
+			flow.add_child(hc)
 		body.append(flow)
 	else:
 		var flow2 := HFlowContainer.new()
@@ -1588,7 +1611,25 @@ func cond_pop(id: String) -> void:
 			_close_pop(), on, 12)
 		c.name = "Cond_" + n
 		flow.add_child(c)
+	for hc in _harm_chips(e):
+		flow.add_child(hc)
 	_popup("Conditions · %s" % str(e.name), [rr, frm, _held_row(id), flow].filter(func(x): return x != null), [])
+
+# Burning in the DM's list of conditions, and what else holds on to it now (Swallowed: core/turn_harm.gd).
+func _harm_chips(e: Dictionary) -> Array:
+	var id := str(e.id)
+	var on := TurnHarm.words(e)
+	var out := []
+	for w in ["Burning"] + on.filter(func(x): return x != "Burning"):
+		var c := _chip(w, func():
+			if w in on:
+				net.harm_off(id, w)
+			else:
+				net.harm_put(id, TurnHarm.burning(Reminders.year_of(net, e)))
+			_close_pop(), w in on, 12)
+		c.name = "Harm_" + str(w).validate_node_name()
+		out.append(c)
+	return out
 
 # What a monster can concentrate on (core/monsters.gd conc_spells): a tap and it does.
 func conc_pop(id: String) -> void:
@@ -2156,7 +2197,8 @@ func _surprised_strip(narrow: bool, title: Control) -> Control:
 	btns.add_child(K.center_v(end))
 	btns.add_child(K.center_v(_heart(18.0)))
 	var flow: Container = K.VB(8, [tile, btns]) if narrow else K.HB(10, [tile, K.center_v(btns)])
-	var p := _panel(K.VB(4, [title, flow]), [10, 6, 10, 8])
+	var due: Control = TurnDueUi.lines(self, _due_rows())
+	var p := _panel(K.VB(4, [title, due, flow] if due != null else [title, flow]), [10, 6, 10, 8])
 	p.name = "SurprisedStrip"
 	return p
 
@@ -2194,7 +2236,8 @@ func _death_strip(narrow: bool, state: String) -> Control:
 	var flow: Container = K.VB(8, [tile, K.HB(8, [K.expand(end), hrt])]) if narrow else K.HB(10, [tile, K.center_v(end), K.center_v(hrt)])
 	if narrow:
 		tile.custom_minimum_size.x = _area.size.x - 40 * K.S
-	return _panel(K.VB(4, [title, flow]), [10, 6, 10, 8])
+	var due: Control = TurnDueUi.lines(self, _due_rows())
+	return _panel(K.VB(4, [title, due, flow] if due != null else [title, flow]), [10, 6, 10, 8])
 
 # The heart (the user, 2026-12-24: "a simple heart button" on the player's bar, for the action just
 # done "either previous or current", with a few words): ui/moments.gd. On the strip on your turn, at
@@ -3771,7 +3814,7 @@ func _gear_do(e: Dictionary) -> void:
 				none = at == "-" or (rd and sh._ready_gone(str(g.name)))
 				if not none:
 					var dmg := str(g.get("dmg24", g.dmg)) if ed == "2024" else ""
-					if ed != "2024":  # oil, a net: the attack roll; what a hit does is in the history
+					if ed != "2024":  # oil, a net, Alchemist's Fire: the attack roll; what a hit does is in the history
 						# The attack counted only once rolled (the sweep, 2026-12-17: a closed pad kept the
 						# flask thrown and the attack used).
 						var r: Array = await sh._hit_roll(int(a.toHit), str(g.name), a)
@@ -3791,7 +3834,7 @@ func _gear_do(e: Dictionary) -> void:
 						net.swung({"name": str(g.name)})
 						net.turn_use("attack", str(g.name))
 						var dm: Array = await sh._damage_roll({"name": str(g.name), "damage": dmg}, false)
-						sh._send_attack(str(g.name), null, false, int(dm[1]), dmg.get_slice(" ", 1), true, {"save_ab": "dex", "dc": int(e.dc), "half": false})
+						sh._send_attack(str(g.name), null, false, int(dm[1]), dmg.get_slice(" ", 1), true, {"save_ab": "dex", "dc": int(e.dc), "half": false}.merged(GearUse.on_hit(str(g.key), true)))
 						sh._toast(str(g.name) + at, [["DEX save, DC %d, or %s" % [int(e.dc), dm[0]], sh.dmg_col()]], [[str(dm[1]), sh.dmg_col()]])
 					else:
 						net.swung({"name": str(g.name)})

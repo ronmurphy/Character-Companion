@@ -23,6 +23,7 @@ const MonsterNames := preload("res://core/monster_names.gd")
 const InApp := preload("res://core/in_app.gd")
 const Fight := preload("res://core/fight.gd")
 const Reminders := preload("res://core/reminders.gd")
+const TurnHarm := preload("res://core/turn_harm.gd")
 const MapPrep := preload("res://core/map_prep.gd")
 const NpcPage := preload("res://ui/npc_page.gd")
 const Ammo := preload("res://core/ammo.gd")
@@ -206,10 +207,10 @@ static func _acts(st: Dictionary) -> Array:
 	var acts := []
 	for a in st.get("actions", []):
 		var many: Array = MonsterSaves.modes(a) if a is Dictionary else []
-		acts.append_array(many if many.size() else [MonsterSaves.with_dice(a) if a is Dictionary else a])
+		acts.append_array(many if many.size() else [TurnHarm.now(MonsterSaves.with_dice(a)) if a is Dictionary else a])
 	for b in st.get("bonus", []):
-		if b is Dictionary and _rolls(b):
-			var c: Dictionary = b.duplicate()
+		if b is Dictionary and _rolls(TurnHarm.now(b)):
+			var c: Dictionary = TurnHarm.now(b).duplicate()
 			c["name"] = "%s (bonus action)" % str(b.get("name", ""))
 			acts.append(c)
 	return acts
@@ -927,12 +928,18 @@ static func fight_rows(mv, tk: Dictionary) -> Control:
 		mc.name = "Mast_" + str(m.get("p", ""))
 		mc.tooltip_text = Fight.mast_why(m)
 		fl.add_child(mc)
+	# Burning, swallowed (core/turn_harm.gd): a tap takes it off, and what came with it.
+	for w in TurnHarm.words(e):
+		var hc: Control = mv._chip(K.L(w + "  ×", t.fb, 12, _amber(t)), func(): net.harm_off(id, w))
+		hc.name = "Harm_" + w.validate_node_name()
+		hc.tooltip_text = "Take %s off" % w
+		fl.add_child(hc)
 	if str(e.get("surp", "")) != "" and Fight.surprise_open(net.fight, e, str(e.surp)):
 		var sc: Control = mv._chip(K.L("Surprised  ×", t.fb, 12, _amber(t)), func(): net.fight_op({"op": "surprise", "id": id, "on": false}))
 		sc.name = "Surprised"
 		sc.tooltip_text = "Not surprised after all"
 		fl.add_child(sc)
-	if conds.is_empty() and tu == null:
+	if conds.is_empty() and TurnHarm.words(e).is_empty() and tu == null:
 		fl.add_child(K.center_v(K.L("none", t.fb, 12, t.text2)))
 	# What it concentrates on: a tap picks it, or takes it off (core/table_net.gd "conc").
 	var on_spell := str(e.get("mconc", ""))
@@ -1021,7 +1028,7 @@ static func rows_key(mv, tk: Dictionary) -> String:
 		return ""
 	var conds: Array = (e.get("conds", []) as Array).map(func(c): return "%s:%d" % [str(c.get("n", "")), int(c.get("left", -1))]) if e.get("conds") is Array else []
 	return JSON.stringify([conds, -1 if e.get("init") == null else int(e.init), Fight.place(net.fight, str(e.id)),
-		str(net.fight.get("cur", "")) == str(e.id), more_given(net.fight, e), str(e.get("surp", "")), Fight.cant_yet(e), e.get("mast", []), e.get("mconc", "")])
+		str(net.fight.get("cur", "")) == str(e.id), more_given(net.fight, e), str(e.get("surp", "")), Fight.cant_yet(e), e.get("mast", []), e.get("mconc", ""), TurnHarm.words(e)])
 
 # Surprised by 2014's rule and its first turn isn't over (core/fight.gd cant_yet): said over its
 # attacks, here and in the turn order. The DM isn't stopped, only told. Null when it isn't.
@@ -2393,6 +2400,9 @@ static func save_with(_mv, _state: Dictionary, a: Dictionary) -> Dictionary:
 	var rec := MonsterSaves.read(a)
 	if rec.is_empty():
 		var p := MonsterSaves.put(a)
+		var later := TurnHarm.lasting(a)
+		if str(later.get("tie", "")) in ["Burning", "Attached"]:
+			p["harm"] = later  # a fire elemental's touch, a stirge
 		return {} if p.is_empty() else {"put": p}
 	var out := {"rec": rec, "dmg": 0, "type": str(rec.get("type", ""))}
 	if str(rec.get("dice", "")) != "":
@@ -2409,7 +2419,8 @@ static func save_with(_mv, _state: Dictionary, a: Dictionary) -> Dictionary:
 # Its lines on the DM's card: "Then a STR save, DC 11, or Prone", and what its dice rolled.
 static func save_lines(t: Dictionary, goes: Dictionary, _who: String, rolls: Array, whose := "") -> Array:
 	if goes.has("put"):
-		return [["Puts on: %s%s" % [" and ".join(goes.put.conds), _put_time(goes.put)], 13, t.text]]
+		var on: Array = (goes.put.get("conds", []) as Array) + ([goes.put.harm.tie] if goes.put.has("harm") else [])
+		return [["Puts on: %s%s" % [" and ".join(on), _put_time(goes.put)], 13, t.text]]
 	if not goes.has("rec"):
 		return []
 	var r: Dictionary = goes.rec
@@ -2470,6 +2481,8 @@ static func _put_on(net, tk: Dictionary, p: Dictionary, to_id: String, hit_id: S
 			if p.get("again", false) == true:
 				op["again"] = "%s save, DC %d" % [str(p.ab).to_upper(), int(p.dc)]
 		net.fight_op(op)
+	if p.get("harm") is Dictionary:
+		net.harm_put(to_id, p.harm, hit_id, tk)
 
 # The save's own row, once sent: "Holt is rolling…", then what came of it.
 static func _goes_row(mv, state: Dictionary, net, to_name: String) -> Control:

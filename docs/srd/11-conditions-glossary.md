@@ -85,7 +85,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Burning: 1d4 fire each turn until put out | | p. 178 | Alchemist's Fire's words (`core/gear_use.gd`); nothing comes back each turn | | **missing** |
+| Burning: 1d4 fire each turn until put out | | p. 178 | A line at the start of its turn with Roll, and "Put it out" (its action, Prone); the DM's chip puts it on by hand (`core/turn_harm.gd`) | turn_start | **fixed** |
 | Dehydration, Malnutrition | p. 86 | p. 181, 185 | | | **missing** |
 | Falling: 1d6 for 10 ft, 20d6 at most, Prone; 2024 half into water with a check | p. 86 | p. 182 | The DM's damage and Prone by hand | | **missing** |
 | Suffocation: 2024 a level of Exhaustion each turn, all back with air | p. 86 | p. 189 | | | **missing** |
@@ -134,4 +134,4 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 ## What's left, the ones a table meets most often first
 
 1. **A monster's concentration**: a save when it's hit; what it held ends with it.
-2. Burning (2024), falling damage, exhaustion on a monster.
+2. Falling damage, exhaustion on a monster. (Burning: done 2026-12-25.)

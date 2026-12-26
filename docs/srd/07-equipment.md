@@ -78,7 +78,7 @@ Add an item, loot). `equipment` is this section's own. 2024's Attunement and wea
 | Acid, Alchemist's Fire, Holy Water, Oil, Net, 2024: in place of one attack, a DEX save | | p. 94, 97–98 | `core/gear_use.gd`, `ui/turn_ui.gd _gear_do` | bonus_ui, equipment | right |
 | The same, 2014: an action | p. 66–68 | | `ui/turn_ui.gd _gear_do`, `ui/sheet.gd rail_attack` ("Throw"): the action. The Net's own row too, but as Haste's one attack it's only that | equipment | **fixed** |
 | The same, 2014: a ranged attack roll | p. 66–68 | | `core/gear_use.gd attack_of`: disadvantage as any ranged attack's (an enemy beside you, the target's conditions, a Net past 5 ft) | equipment | **fixed** |
-| Alchemist's Fire: 2014 1d4 at the start of its turns; 2024 1d4 and burning | p. 66 | p. 94 | 1d4 once; nothing kept, nothing said to the DM | | **partly** |
+| Alchemist's Fire: 2014 1d4 at the start of its turns; 2024 1d4 and burning | p. 66 | p. 94 | 2014: a hit sets it burning, no damage at once; 2024: 1d4 and burning on a failed save. Then a line on each of its turns (`core/turn_harm.gd`, `ui/turn_due.gd`), till it's put out | turn_start | **fixed** |
 | Holy Water: only fiends and undead | p. 67 | p. 97 | `ui/hit_card.gd player_attack`: on another creature it hits, no damage; the DM's card says why, the players see "no effect" | equipment | **fixed** |
 | Holy Water, 2024: 2d8 | | p. 97 | `core/srd_items.gd use_of`, by the character's year | equipment | **fixed** |
 | Net: Restrained until freed | p. 65 | p. 98 | Put on by the hit, or 2024's failed save (`core/gear_use.gd on_hit`); not on a Huge or (2014) formless creature; its DC 10 in words | gear_in_use, bonus_ui | **fixed** |
@@ -125,7 +125,7 @@ Add an item, loot). `equipment` is this section's own. 2024's Attunement and wea
 ## What's left, the ones a table meets most often first
 
 1. **Armor and shields go on and off at once**, free, in a fight too. A shield takes the action; armor 1 to 10 minutes.
-2. **Alchemist's Fire burns once.** Nothing repeats at the start of its turns, and no line reminds the DM. A picture first.
+2. (Done 2026-12-25: Alchemist's Fire keeps burning.)
 3. **Light**: a Bullseye Lantern lights a circle, not a cone (a light on the map has no direction); lighting one takes no
    action.
 4. 2024's Chain, Manacles and Rope to bind someone; each tool's ability, Utilize and DC.

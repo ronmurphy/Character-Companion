@@ -29,7 +29,7 @@ const GEAR := [
 	{"key": "acid", "name": "Acid", "kind": "throw", "btn": "Throw ›", "ft": 20, "dmg": "2d6 Acid",
 		"2014": "Thrown 20 ft (or splashed within 5 ft): a ranged attack, as an improvised weapon; on a hit, 2d6 acid.",
 		"2024": "In place of one attack, thrown 20 ft: a DEX save, DC %d, or 2d6 acid."},
-	{"key": "alchemist's fire", "name": "Alchemist's Fire", "kind": "throw", "btn": "Throw ›", "ft": 20, "dmg": "1d4 Fire",
+	{"key": "alchemist's fire", "name": "Alchemist's Fire", "kind": "throw", "btn": "Throw ›", "ft": 20, "dmg": "", "dmg24": "1d4 Fire",
 		"2014": "Thrown 20 ft: a ranged attack, as an improvised weapon; on a hit, 1d4 fire at the start of each of its turns until it puts it out (its action, a DC 10 DEX check).",
 		"2024": "In place of one attack, thrown 20 ft: a DEX save, DC %d, or 1d4 fire and it starts Burning."},
 	{"key": "holy water", "name": "Holy Water", "kind": "throw", "btn": "Throw ›", "ft": 20, "dmg": "2d6 Radiant", "dmg24": "2d8 Radiant",
@@ -134,11 +134,14 @@ static func turn_of(ch: Dictionary, it: Dictionary, potion := "") -> String:
 		return "reaction"
 	return ""
 
-# What a Net or oil does once it hits (2024: once its save fails), for the DM's device to put on (ui/hit_card.gd):
+# What a Net, oil or Alchemist's Fire does once it hits (2024: once its save fails), for the DM's device to put on
+# (ui/hit_card.gd; Burning's damage comes as each of its turns starts, core/turn_due.gd):
 # {} for the rest, whose damage says it all.
 static func on_hit(key: String, y24: bool) -> Dictionary:
 	if key == "net":
 		return {"cond": ["Restrained"], "cond_note": "Free with a DC 10 STR %s (an action, its own or a friend's beside it), or %s" % ["(Athletics) check" if y24 else "check", "when the net is destroyed (AC 10, 5 HP)" if y24 else "5 slashing damage to the net (AC 10)"]}
+	if key == "alchemist's fire":
+		return {"mastery": {"p": "Burn", "ed": "2024" if y24 else "2014"}}
 	return {"mastery": {"p": "Oil"}} if key == "oil" else {}
 
 # ---------- poison on a weapon ----------

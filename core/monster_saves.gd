@@ -11,6 +11,7 @@
 #      at the end of its next turn), move: "pushed up to 10 feet away", say: what's left to say of a failure}
 extends RefCounted
 
+const TurnHarm := preload("res://core/turn_harm.gd")
 const CONDS := ["Blinded", "Charmed", "Deafened", "Frightened", "Incapacitated", "Paralyzed", "Petrified", "Poisoned", "Prone", "Restrained", "Stunned", "Unconscious"]
 const KINDS := ["undead", "construct", "elf", "demon", "devil", "fiend", "humanoid", "elemental", "plant", "dwarf"]
 const ABS := "Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma"
@@ -247,6 +248,14 @@ static func read(a: Dictionary) -> Dictionary:
 				x.say = ""  # a rust monster's antennae: whether it touches them at all
 		if str(x.get("say", "")).length() > 110:
 			x.say = str(x.say).left(108).rstrip(" ,") + "…"
+	# What it goes on doing as turns start or end (a pit fiend's poison, being swallowed). A grapple's own comes from
+	# the grapple (core/turn_due.gd harms), unless this save restrains too (a whelm).
+	var later := TurnHarm.lasting(a)
+	if later.size():
+		if later.tie == "Grappled" and "Restrained" in out.conds:
+			later.tie = "Restrained"
+		if later.tie != "Grappled":
+			out["harm"] = later
 	return out
 
 # Who needs no save: "a creature other than an undead or a construct", "a creature that isn't an Undead or elf",
@@ -386,6 +395,9 @@ static func fail_words(r: Dictionary) -> Array:
 		more.append("You save again as each of your turns ends.")
 	if r.get("wake", false) == true:
 		more.append("Damage ends it.")
+	var h: Dictionary = r.get("harm", {}) if r.get("harm") is Dictionary else {}
+	if h.size() and not str(r.get("say", "")).contains("of its turns"):
+		more.append("Then %s %s at the %s of each of %s turns." % ["you lose" if str(h.type) == "" else "you take", TurnHarm.dice_words(h) + ("" if str(h.type) == "" else " damage"), str(h.at), "your" if str(h.whose) == "own" else "its"])
 	var five: Dictionary = r.get("five", {}) if r.get("five") is Dictionary else {}
 	if not five.is_empty():
 		var fc: Array = (five.get("conds", []) as Array).filter(func(c): return not c in conds)
@@ -394,7 +406,7 @@ static func fail_words(r: Dictionary) -> Array:
 			more.append("Fail by 5 or more: %s too." % fw)
 	return [" and ".join(l), " ".join(more)]
 
-const WIRE := ["conds", "left", "secs", "till", "wake", "again", "next", "five", "then", "say", "move", "tire"]
+const WIRE := ["conds", "left", "secs", "till", "wake", "again", "next", "five", "then", "say", "move", "tire", "harm"]
 
 # The save as it goes to the player's phone, with the hit (core/table_net.gd call_save): what a failure does. An
 # older phone knows only cond and cond_secs beside the damage: a minute, where the rounds would tell it.

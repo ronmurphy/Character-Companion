@@ -49,6 +49,8 @@ const Monsters := preload("res://core/monsters.gd")
 const U := preload("res://core/util.gd")
 const Eff := preload("res://core/effects.gd")
 const MonsterSaves := preload("res://core/monster_saves.gd")
+const TurnHarm := preload("res://core/turn_harm.gd")
+const TurnDue := preload("res://core/turn_due.gd")
 const Clock := preload("res://core/clock.gd")
 const GearUse := preload("res://core/gear_use.gd")
 const AB_WORD := {"str": "Strength", "dex": "Dexterity", "con": "Constitution", "int": "Intelligence", "wis": "Wisdom", "cha": "Charisma"}
@@ -369,6 +371,10 @@ func fix_hit(id: String, back: int, why := "") -> void:
 	_route(str(e.get("to_dev", "")), {"t": "hit_fix", "id": id, "back": back, "why": why})
 	if back < 0 and e.get("ask", false) != true:
 		_hit_conds_off(id)
+	if back < 0:
+		for x in fight.get("list", []) if in_fight() else []:  # …and what it went on doing (core/turn_harm.gd)
+			if TurnHarm.of(x).any(func(q): return id in ([str(q.get("uid", ""))] + (q.get("uids", []) as Array))):
+				harm_off(str(x.id), "", id)
 
 # What a hit put on with no save (2024's wolf: Prone) goes with its Undo, wherever that came from: its card, the
 # history, or a Shield that made it miss. A save's own are the player's device's to take off (_fix_hp).
@@ -1570,8 +1576,73 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 			conc_hurt(id, n)
 			if averse_to(M.of(tk), type):
 				averse(id, true)
+			if TurnHarm.stops(M.of(tk), type):
+				no_regen(id, true)
 		return {"name": str(tk.get("name", "")), "art": str(tk.get("art", "")), "was": was, "hp": int(tk.hp), "hp_max": mx, "fort": str(fort.get("fort", ""))}
 	return {}
+
+# A troll's Regeneration (both years): "If the troll takes acid or fire damage, this trait doesn't function at the start
+# of the troll's next turn." Kept as averse's is, for the DM (core/turn_due.gd reads it).
+func no_regen(id: String, on: bool, uid := "") -> void:
+	if in_fight() and not Fight.entry(fight, id).is_empty():
+		fight_op({"op": "cond", "id": id, "n": TurnDue.NO_REGEN, "on": on, "left": (2 if str(fight.get("cur", "")) == id else 1) if on else -1, "secret": true, "uid": uid})
+
+# ---------- what happens by itself as a turn starts or ends (core/turn_harm.gd, core/turn_due.gd) ----------
+
+# rec goes on that one's fight entry: Burning, swallowed. uid: the hit that did it (its Undo takes it off again), by: the
+# monster's token.
+func harm_put(id: String, rec: Dictionary, uid := "", by := {}) -> void:
+	if in_fight() and id != "" and not rec.is_empty():
+		fight_op({"op": "harm", "id": id, "on": true, "rec": rec.merged({"uid": uid, "from_id": str(by.get("id", "")), "from": str(by.get("name", ""))}, true)})
+
+# Off again: by its word ("Burning"), by the hit that put it on, or both.
+func harm_off(id: String, tie: String, uid := "") -> void:
+	if in_fight() and id != "":
+		fight_op({"op": "harm", "id": id, "on": false, "tie": tie, "uid": uid})
+
+# A line of this turn is done, with what came of it ({t, hits, toks}), or not done after all ({}).
+func due_did(k: String, r: Dictionary) -> void:
+	fight_op({"op": "did", "k": k, "r": r})
+
+# This device's player takes what a turn does to them (Burning): their own dice, a line in the history as a monster's
+# hit has. Its id.
+func turn_harm(h: Dictionary, n: int, parts := []) -> String:
+	var from := str(h.get("from", ""))
+	var x := {"id": new_id(), "to_dev": my_id(), "to": char_name(ch), "from": from if from != "" else str(h.name), "from_id": str(h.get("from_id", "")), "art": str(table_token(str(h.get("from_id", ""))).get("art", "")),
+		"attack": str(h.name) if from != "" else "", "dmg": n, "type": str(h.get("type", "")), "parts": parts, "is_save": true}
+	log_put(x.merged({"k": "hit", "at": Time.get_unix_time_from_system()}))
+	_hit_in(x)
+	return str(x.id)
+
+# The host, with every fight sent: what no longer holds. A poison that's over, a toad that's dead; a troll that's up again isn't "dead".
+func _harm_tidy() -> void:
+	for f in [fight] + held:
+		for e in f.get("list", []) if f is Dictionary else []:
+			if e.get("slain", false) == true and int(table_token(str(e.id)).get("hp", 1)) > 0:
+				e.erase("slain")
+			for r in TurnHarm.of(e).duplicate():
+				var by := str(r.get("from_id", ""))
+				var tk: Dictionary = table_token(by)
+				var gone: bool = r.get("held", false) == true and not Fight.holds_of(e, str(r.tie)).any(func(h): return str(h.get("uid", "")) == str(r.get("uid", "")))
+				if str(r.tie) in ["Swallowed", "Engulfed", "Attached"] and by != "":
+					gone = Fight.entry(f, by).is_empty() or (tk.has("hp") and int(tk.hp) <= 0 and not TurnDue.clings(self, by))
+				if gone:
+					TurnHarm.off(e, str(r.tie), str(r.get("uid", "")))
+					_harm_over(f, e, r)
+
+# What came with it goes too: Blinded and Restrained inside a toad (each only as that hit's own).
+func _harm_over(f: Dictionary, e: Dictionary, r: Dictionary) -> void:
+	if str(r.tie) in TurnHarm.OWN:
+		_fight_log("%s: %s off." % [line_name(e, false), str(r.tie)])
+	if not str(r.tie) in ["Swallowed", "Engulfed"] or str(r.get("uid", "")) == "":
+		return
+	for c in ["Blinded", "Restrained"]:
+		if not Fight.holds_of(e, c).any(func(h): return str(h.get("uid", "")) == str(r.uid)):
+			continue
+		if not Fight.hold_off(e, c, func(h): return str(h.get("uid", "")) == str(r.uid)):
+			Fight.set_cond(f, str(e.id), c, false)
+			if str(e.get("dev", "")) != "":
+				_route(str(e.dev), {"t": "fight_cond", "n": c, "on": false, "undo": true})
 
 # An NPC the DM made friendly: no "hostile creature", no "enemy" (Dark One's Blessing).
 func _friend(tk: Dictionary) -> bool:
@@ -1644,8 +1715,10 @@ func _body_tick(now: int, every := 500) -> void:
 			continue
 		var id := str(tk.id)
 		var body := str(tk.get("body", ""))
-		if not Bodies.fallen(tk):
+		if not Bodies.fallen(tk) or TurnDue.clings(self, id):  # (a troll at 0 isn't dead yet)
 			_fell.erase(id)
+			if Bodies.fallen(tk):
+				continue
 		elif body == "" and not _fell.has(id):
 			_fell[id] = {"key": key, "at": now, "done": fresh and not _in_a_fight(id)}
 		var f: Dictionary = _fell.get(id, {})
@@ -3296,6 +3369,9 @@ func take_hit(h: Dictionary) -> void:
 					if is_my_turn():
 						rec["not"] = _turn_key()  # "at the end of its next turn": not this one's
 				ch.state["turnSaves"] = (ch.state.get("turnSaves", []) if ch.state.get("turnSaves") is Array else []) + [rec]
+		# What goes on hurting them after it (core/turn_harm.gd): a pit fiend's poison, being swallowed.
+		if not made and U.dg(h, "rider").get("harm") is Dictionary and in_fight() and not my_entry().is_empty():
+			harm_put(str(my_entry().id), h.rider.harm, str(h.get("id", "")), {"id": str(h.get("from_id", "")), "name": str(h.get("from", ""))})
 		# Evasion on a DEX save for half (core/play.gd evasion): none on a success, half on a fail.
 		var ev: String = Play.evasion(ch, sab, h.get("half", true) == true)
 		if ev != "" and dmg + dmg2 + Play.parts_sum(parts) > 0:
@@ -5732,7 +5808,7 @@ func fight_op(op: Dictionary, tokens: Array = []) -> void:
 
 # A player's roll, their sheet's conditions, a condition, a spell ending, the DM's Out of the fight:
 # to a waiting fight when it has them (it's swapped in while the op runs, quietly).
-const HELD_OPS := ["init", "sheet_conds", "cond", "conc", "remove", "spell_end", "spell_again", "mastery", "mastery_used"]
+const HELD_OPS := ["init", "sheet_conds", "cond", "harm", "slain", "conc", "remove", "spell_end", "spell_again", "mastery", "mastery_used"]
 const SPELL_OPS := ["spell_end", "spell_again"]  # every fight's
 var _held_quiet := false
 var _spell_off := {}  # what a player's spell held when it ended, for "spell_again": "device|spell|fight" → [{id, n, left, wake, by}]
@@ -5953,6 +6029,10 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			# Kept for the DM's Undo (Gabe at the game, 2026-12-11: "undo moves incase accidentally
 			# clicking a next button twice"): the fight as it was, the last 3 turns.
 			_keep_undo()
+			# "It dies only if it starts its turn with 0 hit points and doesn't regenerate" (a troll, both years).
+			var was_up: Dictionary = Fight.entry(fight, str(fight.get("cur", "")))
+			if not was_up.is_empty() and not Fight._cond_of(was_up, TurnDue.NO_REGEN).is_empty() and TurnDue.clings(self, str(was_up.id)):
+				was_up["slain"] = true
 			var r: Dictionary = Fight.next(fight, _down_ids())
 			_fight_undo[-1]["x"] = r.expired
 			if r.new_round:
@@ -6005,6 +6085,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if not dm_ok or not in_fight() or e.is_empty() or e.get("init") == null or str(fight.get("cur", "")) == id:
 				return
 			_keep_undo()
+			fight["last"] = {"id": str(fight.get("cur", "")), "t": _turn_key()}
 			_between_drop()  # the moves outside, cut short: from them on
 			Fight.turn_over(Fight.entry(fight, str(fight.get("cur", ""))))
 			var over := []
@@ -6147,6 +6228,58 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			_fight_log("%s: %s %s%s." % [line_name(e, sec), n + (" and Prone" if fell else ""), "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""], sec)
 			if str(e.get("dev", "")) != "" and str(e.dev) != from:
 				_route(str(e.dev), {"t": "fight_cond", "n": n, "on": on, "undo": op.get("undo", false) == true, "why": str(op.get("why", "")).substr(0, 80)})
+		"harm":
+			# What goes on hurting it as turns start or end (core/turn_harm.gd), on or off: the DM's, or its own player's.
+			if e.is_empty() or not (dm_ok or own):
+				return
+			if op.get("on", false) == true:
+				var hr: Dictionary = TurnHarm.clean(op.get("rec"))
+				if hr.is_empty():
+					return
+				if not hr.tie in TurnHarm.OWN and hr.tie != "Grappled":
+					if not Fight.holds_of(e, str(hr.tie)).any(func(q): return str(q.get("uid", "")) == str(hr.get("uid", ""))):
+						return  # the condition it goes with never took hold (immune)
+					hr["held"] = true
+				if hr.get("once", false) == true:
+					hr["not"] = _turn_key()  # "at the end of the frog's next turn"
+				TurnHarm.put(e, hr)
+				if hr.tie in TurnHarm.OWN:
+					_fight_log("%s: %s." % [line_name(e, false), str(hr.tie)])
+				# "The attack hits, the target is swallowed, and the grapple ends."
+				if str(hr.tie) == "Swallowed" and str(Reminders.grip(self, e).get("by_id", "")) == str(hr.get("from_id", "-")):
+					_fight_apply_one(dm_device(), {"op": "cond", "id": id, "n": "Grappled", "on": false})
+			else:
+				var went: Array = TurnHarm.off(e, str(op.get("tie", "")).left(20), str(op.get("uid", "")).left(40))
+				if went.is_empty():
+					return
+				for g in went:
+					_harm_over(fight, e, g)
+		"did":
+			# A line of what's due (core/turn_due.gd) is done: what came of it, for every screen; r {}: not after all.
+			if not (dm_ok or _dev_in(fight, from)):
+				return
+			var dl: Dictionary = fight.did if fight.get("did") is Dictionary else {}
+			var dk := str(op.get("k", "")).left(200)
+			var dr: Dictionary = op.r if op.get("r") is Dictionary else {}
+			if dr.is_empty():
+				dl.erase(dk)
+			else:
+				dl[dk] = {"t": str(dr.get("t", "")).left(120), "on": _turn_key(), "hits": (dr.get("hits", []) as Array).slice(0, 20).map(func(x): return str(x).left(40)) if dr.get("hits") is Array else [],
+					"toks": (dr.get("toks", []) as Array).slice(0, 20).filter(func(x): return x is Array and x.size() == 2).map(func(x): return [str(x[0]).left(40), int(U.num(x[1]))]) if dr.get("toks") is Array else []}
+				if dr.get("oil") is Array:
+					dl[dk]["oil"] = (dr.oil as Array).slice(0, 20).filter(func(x): return x is Array and x.size() == 5).map(func(x): return x.slice(0, 4).map(func(y): return str(y).left(40)) + [clampi(int(U.num(x[4])), 1, 10)])
+			for old in dl.keys().slice(0, maxi(0, dl.size() - 30)):
+				dl.erase(old)
+			fight["did"] = dl
+		"slain":
+			# A troll at 0 hit points, dead for good (or not after all).
+			if not dm_ok or e.is_empty() or (e.get("slain", false) == true) == (op.get("on", false) == true):
+				return
+			if op.get("on", false) == true:
+				e["slain"] = true
+			else:
+				e.erase("slain")
+			_fight_log("%s: %s." % [line_name(e, false), "dead" if op.get("on", false) == true else "not dead yet"], op.get("on", false) != true)
 		"spell_end":
 			# A player's concentration ended: the conditions their spell put on creatures come off
 			# (only theirs: by_spell names the device).
@@ -6387,7 +6520,8 @@ func _down_ids() -> Array:
 	var out := []
 	for tk in host_rec().get("tokens", []):
 		if tk is Dictionary and str(tk.get("owner", "")) == "" and not tk.get("me", false) and tk.has("hp") and int(tk.hp) <= 0:
-			out.append(str(tk.get("id", "")))
+			if not TurnDue.clings(self, str(tk.get("id", ""))):  # a troll's turn comes: that's when it gets up, or dies
+				out.append(str(tk.get("id", "")))
 	return out
 
 # A fight's room or box from a message: {room: id} or {box: [c, r, w, h]}, else {} (the whole map).
@@ -6489,6 +6623,8 @@ func _fight_send() -> void:
 		_spell_off = {}
 	_free_fight_check()
 	_help_fight()
+	if role != "guest":
+		_harm_tidy()
 	if role == "host":
 		for pid in peers:
 			if peers[pid].state == "in":

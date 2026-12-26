@@ -60,10 +60,10 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | 24 hours' immunity after a success (Frightful Presence, Stench) | p. 280, 311 | p. 288 | Not ticked again for 24 real hours (`ui/dm_power.gd safe_from`, from History). Not when the effect ends by its time; Stench is asked by hand | monster_saves | **partly** |
 | Extra damage with Advantage (goblins, chimera) | | p. 290, 273 | `ui/dm_card.gd dmg_now` | layer | right |
 | Reach, two ranges, long range | p. 259 | p. 256 | `ui/dm_card.gd adv_rules, out_of_reach` | layer | right |
-| Swallow (5 · 7) | p. 266 | p. 354 | Its damage row only; no Blinded, Restrained, no damage each turn | | **missing** |
-| Engulf, Whelm | p. 338, 307 | p. 323 | The save and damage; the rest the words only | | **partly** |
+| Swallow (5 · 7) | p. 266 | p. 354 | Blinded and Restrained; its damage a line on the monster's turn, for as long as it's up. A toad's, which asks for no save: the DM's tap. Thrown up after 30 damage from inside: the words only | turn_start | **partly** |
+| Engulf, Whelm | p. 338, 307 | p. 323 | The save and damage; its damage each turn too (`core/turn_harm.gd lasting`); pushed out, no breath: the words only | turn_start | **partly** |
 | Life Drain: hit point maximum down | p. 347 | p. 327 | The words only | | **missing** |
-| Attached: stirge, cloaker, darkmantle | p. 349, 268 | p. 329, 279 | The words only; no Blood Drain at its turn | | **missing** |
+| Attached: stirge, cloaker, darkmantle | p. 349, 268 | p. 329, 279 | Blood Drain a line on the stirge's turn; "Pull it off" on the player's. A cloaker's and a darkmantle's other effects: the words only | turn_start | **partly** |
 
 ## Traits that change its attacks
 
@@ -102,15 +102,15 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Legendary Resistance (25 · 34), more in its lair | p. 280 | p. 264 | A button on a failed save, counted on its token | dm_column | right |
 | Undead Fortitude | p. 357 | p. 343 | `core/monsters.gd fort_rolls` | fortitude | right |
 | Relentless (boars, wereboars): at 1 instead | p. 373 | | The words only; "Stays up at 1" by the DM | | **missing** |
-| Regeneration (7 · 4): hit points at its turn's start, not after acid or fire | p. 351 | p. 333 | Nothing at its turn's start, no reminder (tried) | | **missing** |
-| A troll dies only if it starts its turn at 0 and doesn't regenerate | p. 351 | p. 333 | At 0 it's down and its turns are skipped (`core/table_net.gd _down_ids`) | | **missing** |
+| Regeneration (7 · 4): hit points at its turn's start, not after acid or fire | p. 351 | p. 333 | A line as its turn starts with "+15 HP"; none the turn after acid or fire (`core/turn_due.gd`, `ui/turn_due.gd`) | turn_start | **fixed** |
+| A troll dies only if it starts its turn at 0 and doesn't regenerate | p. 351 | p. 333 | At 0 in a fight: "not dead yet", its turn still comes: it heals and gets up, or "It's dead"; Next with no heal after acid or fire: dead (`core/turn_due.gd clings`) | turn_start | **fixed** |
 | Lightning, Fire, Acid Absorption: healed | p. 316 | p. 285 | `core/monsters.gd absorbed`: a hit gives it that much back by itself, the DM's other call too (the players read only "immune to fire"); the DM's own damage step as well | monsters_play, monster_magic | **fixed** |
 | Swarm: shares a space | p. 389 | p. 361 | `core/fight.gd` | walls | right |
 | Swarm: half its dice at half its hit points | p. 389 | p. 361 | Both years | layer, monsters_play | **fixed** |
 | Swarm: no healing, no temporary hit points | p. 389 | p. 361 | `core/monsters.gd no_heal`: a heal does nothing and the history says why. No monster can be given temporary hit points in the app. The DM's own + on its hit points still works | monster_magic | **fixed** |
 | Swarm: can't be grappled, prone and so on | p. 389 | p. 361 | Its condition immunities | srd_kinds | right |
 | Heated Body, Corrosive Form, Fire Form: hurts who touches or hits it | p. 265, 274 | p. 262 | The words only | | **missing** |
-| Barbed Hide: hurts whoever holds the devil (or is held by it, 2024), at the start of its own turn | p. 274 | p. 262 | The words only | | **missing** |
+| Barbed Hide: hurts whoever holds the devil (or is held by it, 2024), at the start of its own turn | p. 274 | p. 262 | A line as its turn starts while someone holds it (2024: or it holds someone) | turn_start | **fixed** |
 | Rust Metal, Corrode Metal | p. 343 | p. 265 | The words only | | **missing** |
 | Damage Transfer, 2024's Attach | p. 264, 268 | p. 279 | The words only | | **missing** |
 | Split (puddings, ochre jelly) | p. 337 | p. 265 | The words only | | **missing** |
@@ -124,7 +124,7 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Stench, Fear Aura, Petrifying Gaze (2014), Horrific Appearance: on who starts a turn near it | p. 311, 265 | p. 287 | No reminder, no save asked | | **missing** |
-| Fire Aura, Heat Aura (1 · 5) | p. 270 | p. 261 | The words only | | **missing** |
+| Fire Aura, Heat Aura (1 · 5) | p. 270 | p. 261 | A line as its turn starts (2014) or ends (2024): who's in reach ticked, one roll for all; 2024's fire elemental sets them burning. Touching it: the words only | turn_start | **fixed** |
 | Its reminders at its turn (`core/reminders.gd`) | | | Its conditions only; no trait of its own | reminders | **partly** |
 
 ## Moving
@@ -156,7 +156,7 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 
 1. **A lowered hit point maximum** (a wight's Life Drain, a vampire's bite): only words on the card; the app has no lowered maximum.
 2. **What a failed save does with no condition of its own** (Slowing Breath, a stone golem's Slow, Weakening Breath): said and saved against again, but the sheet's Speed and rolls don't change.
-3. **At its turn's start:** Regeneration, a troll that isn't dead yet, Stench and the fire auras, Swallow's and a stirge's damage: a reminder each.
+3. **At a turn's start near it:** Stench, Fear Aura, Petrifying Gaze: no save asked by itself. (Done 2026-12-25: Regeneration, a troll that isn't dead yet, the fire auras, Barbed Hide, Swallow's and a stirge's damage.)
 4. **Reactions:** Parry offered on a hit; Heated Body for whoever hits it (Barbed Hide is at the turn's start, for whoever holds it).
 5. **When it drops:** Death Burst; Relentless.
 6. (Done 2026-12-25: a Recharge X–Y action with no damage dice has its row, its d6 and its Used.)

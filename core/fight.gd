@@ -486,8 +486,15 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 		out.new_round = true
 		return out
 	var e := entry(f, str(f.cur))
+	f["last"] = {"id": str(f.cur), "t": "%s/%d/%s" % [str(f.get("id", "")), int(f.round), str(f.cur)]}  # whose turn just ended (core/turn_due.gd)
 	if not e.is_empty():
 		turn_over(e)
+		for h in (e.get("harm", []) as Array).duplicate() if e.get("harm") is Array else []:
+			if int(h.get("left", 0)) > 0:  # 2024's infernal wound: a minute
+				h.left = int(h.left) - 1
+				if int(h.left) == 0:
+					e.harm.erase(h)
+					out.expired.append({"id": str(e.id), "n": str(h.name), "dev": ""})
 		mast_end(f, str(e.id), out.expired)
 		for c in e.conds.duplicate():
 			if c.get("more") is Array:  # the same one from other effects, each with its own rounds (hold_two)
@@ -633,6 +640,7 @@ static func back(f: Dictionary, skip: Array = [], dry := false) -> bool:
 		to = takers[-1]
 		f.round = int(f.round) - 1
 	f.cur = str(to.id)
+	f.erase("last")
 	for c in to.get("conds", []):
 		if int(c.get("left", -1)) > 0:
 			c.left = int(c.left) + 1
