@@ -557,13 +557,16 @@ static func _begin(choices: Dictionary) -> Dictionary:
 
 # A feat put on outside a level-up: its words, what a book's does (core/my_book.gd), and the 1 it adds to a
 # score (up: the player's own pick, {dex: 1}, else the one of its own this class uses most).
-static func feat_on(ch: Dictionary, name: String, source: String, up := {}) -> void:
+# rec: a level-up's record, for one that comes with a level (− takes it back with it).
+static func feat_on(ch: Dictionary, name: String, source: String, up := {}, rec := {}) -> void:
 	var y := _year(ch)
 	var f := feat_of(y, name)
-	if f.get("part") is Dictionary:
+	if not (f.get("part") is Dictionary):
+		_put(ch, rec, "features", {"name": str(f.get("name", name)), "kind": "feat"}, source, str(f.get("text", "")))
+	elif rec.is_empty():
 		FillIn.put(ch, FillIn.placed(f.part, source))
 	else:
-		_feature(ch, str(f.get("name", name)), source, "feat", str(f.get("text", "")))
+		LevelUp._fill_into(rec, FillIn.placed(f.part, source))
 	if not (f.get("asi") is Dictionary):
 		return
 	var from: Array = ABILS.filter(func(a): return not (f.asi.get("from") is Array) or Rules.FULL[a] in f.asi["from"])
@@ -574,7 +577,7 @@ static func feat_on(ch: Dictionary, name: String, source: String, up := {}) -> v
 		for x in ABILS:
 			now[x] = int(ch.abilities[x].base) + ch.modifiers.filter(func(m): return m.subType == Rules.FULL[x] + "-score").reduce(func(n, m): return n + int(U.num(m.value)), 0)
 		a = best_up(now, cl, from.map(func(x): return {x: 1})).keys()[0]
-	ch.modifiers.append(_mod({"type": "bonus", "subType": Rules.FULL[a] + "-score", "value": 1}, str(f.name)))
+	_put(ch, rec, "modifiers", {"type": "bonus", "subType": Rules.FULL[a] + "-score", "value": 1}, str(f.name))
 
 static func feat_of(y: String, name: String) -> Dictionary:
 	var n := name.strip_edges().to_lower().replace("two-weapon", "two weapon")
@@ -766,7 +769,7 @@ static func _origin_feat(ch: Dictionary, name: String, source: String, cl: Dicti
 	var plain := name.get_slice(" (", 0)
 	var known := feat_of(y, plain)
 	if known.is_empty() or known.get("book", false):
-		feat_on(ch, name, source)
+		feat_on(ch, name, source, {}, rec)
 		return
 	_put(ch, rec, "features", {"name": name, "kind": "feat"}, source, str(known.text))
 	if plain == "Alert":
@@ -1224,7 +1227,8 @@ const PICKS := ["expertise", "style", "order", "blessed", "hunter", "dragon", "l
 # What classes[ci]'s level `to` lets the player choose: [{key, title, n, from: [{id, name, text}], pick: the
 # app's own}]. ch: before that level's numbers are on (the class may be at level 0, core/multiclass.gd
 # joined). sub: the subclass chosen with it. rec: what the level has brought already (a skill to double), and
-# its `picks` so far: some choices are inside another's pick.
+# its `picks` so far: some choices are inside another's pick. Its `swap` too (core/swap_option.gd): the app
+# doesn't pick what was just given up, though the player may.
 static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Array:
 	var y := _year(ch)
 	var cn := LevelUp._srd_name(ch, str(ch.classes[ci].name))
@@ -1251,11 +1255,13 @@ static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Arra
 		if cn == "Rogue" and y == "2014" and "thieves-tools" in prof and not "thieves-tools" in had:
 			from.append({"id": "thieves-tools", "name": "Thieves' Tools", "text": ""})
 		ask.call("expertise", "Expertise: twice your proficiency bonus in", x, from, want)
+	var swap := U.dg(rec, "swap")
+	var gave_up := func(key: String) -> String: return str(swap.get("gone", "")).get_slice(" (", 0) if str(swap.get("key", "")) == key else ""
 	var second: bool = sub.contains("Champion") and to == (7 if y == "2024" else 10)  # Additional Fighting Style
 	if (cn == "Fighter" and (to == 1 or second)) or (cn in ["Paladin", "Ranger"] and to == 2):
 		var all := styles_for(y, cn)
 		var free := all.keys().filter(func(k): return not _has_style(ch, k))
-		ask.call("style", "Another fighting style" if second else "Your fighting style", 1, free.map(func(k): return {"id": k, "name": k, "text": str(all[k])}), [_second_style(ch, cn) if second else _style_pick(ch, cn)])
+		ask.call("style", "Another fighting style" if second else "Your fighting style", 1, free.map(func(k): return {"id": k, "name": k, "text": str(all[k])}), [_second_style(ch, cn, gave_up.call("style")) if second else _style_pick(ch, cn)])
 	if y == "2024" and to == 1 and ORDERS.has(cn):
 		ask.call("order", "Your %s" % str(ORDER_NAME[cn]).to_lower(), 1, ORDERS[cn].keys().map(func(k): return {"id": k, "name": k, "text": ORDERS[cn][k]}), ORDERS[cn].keys())
 	if y == "2024" and cn == "Cleric" and to == 7:  # the app's: the one that goes with their Divine Order
@@ -1283,7 +1289,8 @@ static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Arra
 		var beside: Array = U.ag(U.dg(U.dg(ch, "made") if rec.is_empty() else rec, "picks"), o[1])
 		var free := all.keys().filter(func(k): return _may_take(ch, y, k, str(all[k]), to, beside))
 		if n > 0 and free.size():
-			ask.call(o[1], o[2], n, _listed(all, free), free.filter(func(k): return not _has_option(ch, k)))
+			var gone: String = gave_up.call(o[1])
+			ask.call(o[1], o[2], n, _listed(all, free), free.filter(func(k): return not _has_option(ch, k) and k != gone) + free.filter(func(k): return k == gone))
 	if cn == "Bard" and sub.contains("Lore") and to == 3:
 		var had: Array = subs.call("proficiency")
 		ask.call("skills", "Three more skills", 3, skills.call(func(s): return not s in had), _pick_skills(GOOD_SKILLS, 3, [], cl.skills.best, had))
@@ -1311,10 +1318,11 @@ static func _asker(out: Array, cn: String) -> Callable:
 		var ids: Array = from.map(func(e): return e.id)
 		out.append({"key": key, "title": title, "n": mini(n, from.size()), "from": from, "pick": pick.filter(func(x): return x in ids).slice(0, n), "cn": cn})
 
-# Only the choices inside one option (core/swap_option.gd), with the picks made in them so far.
-static func inside(ch: Dictionary, cn: String, key: String, id: String, picks: Dictionary) -> Array:
+# Only the choices inside one option (core/swap_option.gd), with the picks made in them so far. but: the
+# cantrip or the feat the same option was for, when it's taken again for something else.
+static func inside(ch: Dictionary, cn: String, key: String, id: String, picks: Dictionary, but := "") -> Array:
 	var out := [{"key": key, "n": 1, "from": [{"id": id}], "pick": [id]}]
-	_inside(ch, _year(ch), cn, {"picks": picks}, out, _asker(out, cn))
+	_inside(ch, _year(ch), cn, {"picks": picks, "but": but}, out, _asker(out, cn))
 	return out.slice(1).filter(func(a): return int(a.n) > 0)
 
 static func _listed(all: Dictionary, names: Array) -> Array:
@@ -1377,15 +1385,17 @@ static func _inside(ch: Dictionary, y: String, cn: String, rec: Dictionary, out:
 	for id in Invoke.FOR_A_CANTRIP:
 		var names := _for_cantrips(ch, y, id) if id in on else []
 		if names.size() > 1:
+			names = names.filter(func(n): return n != str(rec.get("but", "")))
 			ask.call(Invoke.FOR_A_CANTRIP[id], id + ": for which cantrip?", 1, names.map(func(n): return {"id": n, "name": n, "text": ""}), names)
 	if "Lessons of the First Ones" in on:
 		var feats := []
+		var got: Array = ch.features + U.ag(rec, "features")  # with the feat this same level brings
 		for f in LevelUp.data(y).get("feats", []):
 			if str(f.get("type", "")) == "origin":
 				for n in (["Magic Initiate (Cleric)", "Magic Initiate (Druid)", "Magic Initiate (Wizard)"] if f.name == "Magic Initiate" else [str(f.name)]):
-					if not ch.features.any(func(g): return g.name == n and (n != "Skilled" or g.get("source") == "Lessons of the First Ones")):
+					if n != str(rec.get("but", "")) and not got.any(func(g): return g.name == n and (n != "Skilled" or g.get("source") == "Lessons of the First Ones")):
 						feats.append({"id": n, "name": n, "text": str(f.text)})
-		ask.call("lessons", "Lessons of the First Ones: an origin feat", 1, feats, ["Alert", "Skilled", "Savage Attacker"])
+		ask.call("lessons", "Lessons of the First Ones: an origin feat", 1, feats, ["Alert", "Skilled", "Savage Attacker"] + feats.map(func(e): return e.id))
 		if "Skilled" in _picked(c, rec, out[-1]):
 			var had := _trained(ch, rec)
 			ask.call("lesson_skills", "Skilled: skills or tools", 3, _skills_or_tools(had), _pick_skills(GOOD_SKILLS, 3, [], classes(y)[cn].skills.best, had))
@@ -1631,8 +1641,8 @@ static func _style_pick(ch: Dictionary, cn: String) -> String:
 	return _second_style(ch, cn)
 
 # Another style (a Champion's second: 2014 at 10, 2024 at 7; a second class's): Defense, or with that
-# one already, what suits the weapon in hand (the 2024 free rules have no Dueling).
-static func _second_style(ch: Dictionary, cn: String) -> String:
+# one already, what suits the weapon in hand (the 2024 free rules have no Dueling). but: one just given up.
+static func _second_style(ch: Dictionary, cn: String, but := "") -> String:
 	var all := styles_for(_year(ch), cn)
 	var fit := "Dueling"
 	for it in ch["items"]:
@@ -1641,7 +1651,7 @@ static func _second_style(ch: Dictionary, cn: String) -> String:
 				fit = "Great Weapon Fighting"
 			break
 	for s in ["Defense", fit, "Archery"] + all.keys():
-		if all.has(s) and not _has_style(ch, s):
+		if all.has(s) and s != but and not _has_style(ch, s):
 			return s
 	return "Defense"
 

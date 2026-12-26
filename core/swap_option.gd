@@ -3,12 +3,14 @@
 # sorcerer's Metamagic options, and the Fighting Style feat a fighter chose at level 1 (not a Champion's second,
 # nor one taken as a feat). One at each level, and only one known before it.
 # A swap: {key, gone (the name on the sheet), new (the option), picks (the choices inside the new one)}. It's
-# kept in the level's record with what came off (`took`), so − puts that back and a Refresh does it again.
+# kept in the level's record with what came off (`took`) and which of the record's entries are its own (`put`),
+# so − puts that back and a Refresh does it again. With a feat at the same level, `ch` here is beside(ch, rec).
 extends RefCounted
 
 const U := preload("res://core/util.gd")
 const Invoke := preload("res://core/invocations.gd")
 const LISTS := ["features", "modifiers", "resources", "spells"]
+const BOXES := {"features": "features", "modifiers": "mods", "resources": "new_res", "spells": "spells"}  # a record's names for them
 const OF := {"Warlock": {"key": "invocations", "source": "Eldritch Invocations", "what": "invocation"}, "Sorcerer": {"key": "metamagic", "source": "Metamagic", "what": "Metamagic option"},
 	"Fighter": {"key": "style", "source": "Fighting Style", "what": "fighting style"}}
 const LESSONS := "Lessons of the First Ones"
@@ -35,7 +37,16 @@ static func _all(ch: Dictionary, k: Dictionary) -> Dictionary:
 	var y: String = _mk()._year(ch)
 	return _mk().styles_for(y, k.cn) if k.key == "style" else _mk().data(y)[k.key]
 
-# The ones they know, that could go: [{id: the name on the sheet, name, text, why: "" or what keeps it}].
+# The character with what a level's record has already, but for its scores (they count from the level on, as for
+# its other choices): a copy.
+static func beside(ch: Dictionary, rec: Dictionary) -> Dictionary:
+	var now := ch.duplicate()
+	for l in LISTS:
+		now[l] = U.ag(ch, l) + U.ag(rec, BOXES[l]).filter(func(e): return l != "modifiers" or not str(e.get("subType", "")).ends_with("-score"))
+	return now
+
+# The ones they know, that could go: [{id: the name on the sheet, name, text, why: "" or what keeps it: "Thirsting
+# Blade needs it"}].
 static func mine(ch: Dictionary, ci: int) -> Array:
 	var k := kind(ch, ci)
 	if k.is_empty():
@@ -46,13 +57,17 @@ static func mine(ch: Dictionary, ci: int) -> Array:
 		had = had.filter(func(f): return _first_style(ch, f))
 	return had.map(func(f): return {"id": str(f.name), "name": str(f.name), "text": str(f.get("description", "")), "why": _needed(ch, k, had, f, all)})
 
-# "You can't replace an invocation if it's a prerequisite for another invocation that you have" (SRD 5.2).
-static func _needed(_ch: Dictionary, k: Dictionary, had: Array, f: Dictionary, all: Dictionary) -> String:
+# "You can't replace an invocation if it's a prerequisite for another invocation that you have" (SRD 5.2). A
+# Book of Shadows' cantrip that another one is for counts too: without it that one does nothing.
+static func _needed(ch: Dictionary, k: Dictionary, had: Array, f: Dictionary, all: Dictionary) -> String:
 	if k.key != "invocations" or had.any(func(g): return g != f and base(str(g.name)) == base(str(f.name))):
 		return ""
+	var book: Array = _book(ch).map(func(s): return str(s.name)) if str(f.name) == TOME else []
 	for g in had:
 		if base(str(f.name)) in Invoke.needs(str(all[base(str(g.name))])).after:
-			return str(g.name)
+			return "%s needs it" % g.name
+		if str(g.get("of", "")) in book:
+			return "%s needs its %s" % [base(str(g.name)), g.of]
 	return ""
 
 # The style of the fighter's own first level, or what it was swapped for since.
@@ -86,16 +101,7 @@ static func inner(ch: Dictionary, ci: int, gone: String, id: String, picks := {}
 	var k := kind(ch, ci)
 	if k.is_empty() or k.key == "metamagic":
 		return []
-	var out: Array = _mk().inside(without(ch, k.key, gone), k.cn, k.key, id, picks)
-	if id == base(gone):  # the same one, for something else
-		var was := _is_for(ch, gone)
-		for a in out:
-			if a.key in ["lessons"] + Invoke.FOR_A_CANTRIP.values():
-				a.from = a.from.filter(func(e): return e.id != was)
-				a.pick = a.pick.filter(func(x): return x != was)
-				if a.pick.is_empty() and a.from.size():
-					a.pick = [a.from[0].id]
-	return out
+	return _mk().inside(without(ch, k.key, gone), k.cn, k.key, id, picks, _is_for(ch, gone) if id == base(gone) else "")
 
 # The cantrip an option of theirs is for, or the feat Lessons gave.
 static func _is_for(ch: Dictionary, name: String) -> String:
@@ -144,9 +150,11 @@ static func _places(ch: Dictionary, key: String, gone: String) -> Dictionary:
 	if id == LESSONS:
 		var feat := _lesson(ch, gone)
 		if feat.size():
+			var n := str(feat.name)  # (one from the player's own book marks what's its own: fillOf)
+			var own := func(e) -> bool: return str(e.fillOf) == n if e.has("fillOf") else str(e.get("source", "")) == (LESSONS if n == "Skilled" else n)
 			its.features.append(feat)
-			its.modifiers = U.ag(ch, "modifiers").filter(func(m): return str(m.get("source", "")) == (LESSONS if feat.name == "Skilled" else str(feat.name)))
-			its.spells = U.ag(ch, "spells").filter(func(s): return str(s.get("source", "")) == str(feat.name))
+			for l in ["modifiers", "resources", "spells"]:
+				its[l] = U.ag(ch, l).filter(own)
 	var out := {}
 	for l in LISTS:
 		var at := []
@@ -224,9 +232,8 @@ static func done(ch: Dictionary, ci: int, swap: Dictionary, rec := {}) -> Dictio
 		rec = {"id": "swap"}
 		now.spells = now.spells.duplicate(true)
 	var had := {}
-	var boxes := {"features": "features", "modifiers": "mods", "resources": "new_res", "spells": "spells"}
-	for l in boxes:
-		had[l] = U.ag(rec, boxes[l]).size()
+	for l in LISTS:
+		had[l] = U.ag(rec, BOXES[l]).size()
 	var got := {k.key: [swap.new]}
 	var parts := inner(ch, ci, swap.gone, swap.new, swap.picks)
 	for a in parts:
@@ -236,6 +243,26 @@ static func done(ch: Dictionary, ci: int, swap: Dictionary, rec := {}) -> Dictio
 	for a in parts:
 		if not a.key in Invoke.FOR_A_CANTRIP.values():
 			_mk()._choose(now, rec, a, got[a.key], got)
-	for l in boxes:
-		now[l].append_array(U.ag(rec, boxes[l]).slice(had[l]))
+	var put := {}
+	for l in LISTS:
+		now[l].append_array(U.ag(rec, BOXES[l]).slice(had[l]))
+		put[BOXES[l]] = [had[l], U.ag(rec, BOXES[l]).size()]
+	if rec.get("swap") is Dictionary:
+		rec.swap["put"] = put
 	return now
+
+# A record's swap in words: [what came, what went], with what each is for when it's the same one again. [] when
+# there was nothing to give up (do_record).
+static func said(rec: Dictionary) -> Array:
+	var s := U.dg(rec, "swap")
+	if U.dg(s, "took").is_empty():
+		return []
+	if base(str(s.gone)) != str(s.new):
+		return [str(s.new), str(s.gone)]
+	var put: Array = U.dg(s, "put").get("features", [0, 0])
+	var of := func(list: Array) -> String:
+		for f in list:
+			if str(f.get("of", "")) != "" or str(f.get("source", "")) == LESSONS:
+				return "%s (%s)" % [s.new, f.of if str(f.get("of", "")) != "" else f.name]
+		return str(s.new)
+	return [of.call(U.ag(rec, "features").slice(int(put[0]), int(put[1]))), of.call(U.ag(s.took, "features").map(func(e): return e[1]))]

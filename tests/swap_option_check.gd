@@ -10,6 +10,8 @@ const LevelUp := preload("res://core/level_up.gd")
 const Multi := preload("res://core/multiclass.gd")
 const Metamagic := preload("res://core/metamagic.gd")
 const U := preload("res://core/util.gd")
+const Book := preload("res://core/my_book.gd")
+const BP := preload("res://core/book_page.gd")
 const W := preload("res://ui/level_up.gd")
 
 var fails := 0
@@ -115,7 +117,7 @@ func _run() -> void:
 	var why := {}
 	for m in Swap.mine(blade, 0):
 		why[m.id] = m.why
-	ok("Pact of the Blade stays while another needs it", why.get("Pact of the Blade", "") in ["Thirsting Blade", "Eldritch Smite"] and why.get("Thirsting Blade") == "" and why.get("Devil's Sight") == "", why)
+	ok("Pact of the Blade stays while another needs it", why.get("Pact of the Blade", "") in ["Thirsting Blade needs it", "Eldritch Smite needs it"] and why.get("Thirsting Blade") == "" and why.get("Devil's Sight") == "", why)
 	ok("and can't go", Swap.good(blade, 0, 7, {"gone": "Pact of the Blade", "new": "Misty Visions"}).is_empty())
 	ok("one that needs what goes isn't offered", not "Lifedrinker" in _ids(Swap.instead(_one("2024", "Warlock", 8, {1: {"invocations": ["Pact of the Blade"]}, 2: {"invocations": ["Devil's Sight", "Misty Visions"]}, 5: {"invocations": ["Mask of Many Faces", "Fiendish Vigor"]}, 7: {"invocations": ["Otherworldly Leap"]}}), 0, 9, "Pact of the Blade")))
 	# The same one for another cantrip (2024's repeatable ones).
@@ -186,6 +188,8 @@ func _run() -> void:
 	LevelUp.undo(ddb, 1)
 	ok("and − there too", _names(ddb) == ["Eldritch Mind", "Devil's Sight", "Fiendish Vigor"] and _from(ddb, "modifiers", "Devil's Sight").size() == 1, _names(ddb))
 
+	_beside_a_feat()
+	_the_rest()
 	_all_ways("2014", "Warlock", 14, "Eldritch Invocations")
 	_all_ways("2024", "Warlock", 11, "Eldritch Invocations", {2: {"invocations": ["Lessons of the First Ones", "Agonizing Blast"], "lessons": ["Magic Initiate (Wizard)"]}})
 	_all_ways("2024", "Sorcerer", 9, "Metamagic")
@@ -194,6 +198,108 @@ func _run() -> void:
 	await _window()
 	print("swap_option: %d checks, %d failed" % [n_checks, fails])
 	quit(1 if fails else 0)
+
+func _skills(ch: Dictionary) -> Array:
+	return ch.modifiers.filter(func(m): return m.type == "proficiency" and m.source in ["Skilled", "Lessons of the First Ones"]).map(func(m): return m.subType)
+
+# A feat at the same level: what it brings doesn't come a second time (the review, 2026-12-26).
+func _beside_a_feat() -> void:
+	for w in [["Defense", "Archery"], ["Archery", "Defense"]]:
+		var f := _one("2024", "Fighter", 3, {1: {"style": [w[0]]}})
+		var was := _sheet(f)
+		var r := LevelUp.apply(f, 0, {"die": 6, "how": "avg", "feat": {"name": w[1], "text": ""}, "swap": {"gone": w[0], "new": w[1]}})
+		ok("%s as the feat: not for %s too" % [w[1], w[0]], not r.has("swap") and _names(f, "Fighting Style") == w and _from(f, "modifiers", w[1]).size() == 1, _names(f, "Fighting Style"))
+		LevelUp.undo(f, 0)
+		ok("…and back", _sheet(f) == was)
+		LevelUp.apply(f, 0, {"die": 6, "how": "avg", "feat": {"name": w[1], "text": ""}, "swap": {"gone": w[0], "new": "Great Weapon Fighting"}})
+		ok("…another one is fine", _names(f, "Fighting Style").size() == 2 and "Great Weapon Fighting" in _names(f, "Fighting Style") and not w[0] in _names(f, "Fighting Style"), _names(f, "Fighting Style"))
+	var lock := _one("2024", "Warlock", 3, {2: {"invocations": ["Devil's Sight", "Misty Visions"]}})
+	var plain := _sheet(lock)
+	LevelUp.apply(lock, 0, {"die": 5, "how": "avg", "feat": {"name": "Skilled", "text": ""}, "swap": {"gone": "Devil's Sight", "new": "Lessons of the First Ones", "picks": {"lessons": ["Skilled"]}}})
+	var got := _skills(lock)
+	ok("Skilled twice: six skills, none twice", got.size() == 6 and got.all(func(x): return got.count(x) == 1), got)
+	LevelUp.undo(lock, 0)
+	ok("…and back", _sheet(lock) == plain)
+	LevelUp.apply(lock, 0, {"die": 5, "how": "avg", "feat": {"name": "Alert", "text": ""}, "swap": {"gone": "Devil's Sight", "new": "Lessons of the First Ones", "picks": {"lessons": ["Alert"]}}})
+	ok("Alert as the feat: Lessons gives another", _from(lock, "modifiers", "Alert").size() == 1 and _names(lock, "Lessons of the First Ones").size() == 1 and not "Alert" in _names(lock, "Lessons of the First Ones"), _names(lock, "Lessons of the First Ones"))
+	# The level's own Lessons, without a swap (Warlock 12: a feat and an invocation).
+	var twelve := _one("2024", "Warlock", 11, {2: {"invocations": ["Devil's Sight", "Misty Visions"]}})
+	LevelUp.apply(twelve, 0, {"die": 5, "how": "avg", "feat": {"name": "Alert", "text": ""}, "picks": {"invocations": ["Lessons of the First Ones"], "lessons": ["Alert"]}})
+	ok("the level's own Lessons too", _from(twelve, "modifiers", "Alert").size() == 1 and _names(twelve, "Lessons of the First Ones").size() == 1, _names(twelve, "Lessons of the First Ones"))
+
+func _the_rest() -> void:
+	# A cantrip of the Book of Shadows that another invocation is for keeps the pact.
+	var tome := _one("2024", "Warlock", 2, {1: {"invocations": ["Pact of the Tome"], "tome": ["Fire Bolt", "Guidance", "Mending"]}, 2: {"invocations": ["Agonizing Blast", "Devil's Sight"], "for_agonizing": ["Fire Bolt"]}}, {"cantrips": ["Eldritch Blast", "Chill Touch"]})
+	var why := func(ch: Dictionary) -> String: return Swap.mine(ch, 0).filter(func(m): return m.id == "Pact of the Tome")[0].why
+	ok("the Tome stays while its Fire Bolt is needed", why.call(tome) == "Agonizing Blast needs its Fire Bolt" and Swap.good(tome, 0, 3, {"gone": "Pact of the Tome", "new": "Misty Visions"}).is_empty(), why.call(tome))
+	var r := _up(tome, {"gone": "Agonizing Blast", "new": "Agonizing Blast", "picks": {"for_agonizing": ["Eldritch Blast"]}})
+	ok("…and may go once it's for another", why.call(tome) == "", why.call(tome))
+	ok("the same one again is said with what it's for", Swap.said(r) == ["Agonizing Blast (Eldritch Blast)", "Agonizing Blast (Fire Bolt)"], Swap.said(r))
+
+	# What was given up doesn't come back as the app's own pick; the player may still ask for it.
+	for w in [["2024", "Warlock", 4, "Eldritch Invocations", {1: {"invocations": ["Pact of the Tome"]}, 2: {"invocations": ["Agonizing Blast", "Eldritch Mind"]}}, "Eldritch Mind", "Devil's Sight", "invocations"],
+			["2014", "Warlock", 4, "Eldritch Invocations", {2: {"invocations": ["Agonizing Blast", "Devil's Sight"]}}, "Agonizing Blast", "Beast Speech", "invocations"],
+			["2024", "Sorcerer", 9, "Metamagic", {}, "", "", "metamagic"], ["2024", "Fighter", 6, "Fighting Style", {1: {"style": ["Defense"]}}, "Defense", "Archery", "style"]]:
+		var ch := _one(w[0], w[1], w[2], w[4])
+		var gone: String = w[5] if w[5] != "" else _names(ch, w[3])[0]
+		var new_one: String = w[6] if w[6] != "" else _ids(Swap.instead(ch, 0, w[2] + 1, gone))[-1]
+		var again: Dictionary = ch.duplicate(true)
+		_up(ch, {"gone": gone, "new": new_one})
+		ok("%s %s: %s is gone, the app's pick is another" % [w[0], w[1], gone], new_one in _names(ch, w[3]) and not _names(ch, w[3]).any(func(n): return Swap.base(n) == gone), _names(ch, w[3]))
+		_up(again, {"gone": gone, "new": new_one}, {w[7]: [gone]})
+		ok("…the player may", gone in _names(again, w[3]), _names(again, w[3]))
+
+	# An origin feat of the player's own book, by Lessons: with its numbers, and it goes with its level.
+	var made := BP.build(BP.clean("feats", {"name": "Sure Grip", "year": "2024", "type": "origin", "up": [], "traits": [{"name": "x", "text": "You don't drop things.", "modifiers": [{"type": "bonus", "subType": "speed", "value": 5}], "uses": {"max": 1, "reset": "long"}}]}))
+	Book.keep("feats", made.entry)
+	var grip := func(ch: Dictionary) -> Array: return [_names(ch, "Lessons of the First Ones"), ch.modifiers.filter(func(m): return m.get("fillOf", "") == "Sure Grip").size(), ch.resources.filter(func(x): return x.name == "Sure Grip").size()]
+	for sw in [{"gone": "Devil's Sight", "new": "Lessons of the First Ones", "picks": {"lessons": ["Sure Grip"]}}, {"gone": "Devil's Sight", "new": "Otherworldly Leap"}, {}]:
+		var ch := _one("2024", "Warlock", 4, {2: {"invocations": ["Devil's Sight", "Misty Visions"]}})
+		var was := _sheet(ch)
+		_up(ch, sw, {} if sw.get("new") == "Lessons of the First Ones" else {"invocations": ["Lessons of the First Ones", "Fiendish Vigor"], "lessons": ["Sure Grip"]})
+		ok("a book's feat by Lessons, swap %s" % sw.get("new", "none"), grip.call(ch) == [["Sure Grip"], 1, 1], grip.call(ch))
+		var full := _sheet(ch)
+		_up(ch, {"gone": "Lessons of the First Ones", "new": "Mask of Many Faces"})
+		ok("…given up again: all of it goes", grip.call(ch) == [[], 0, 0], grip.call(ch))
+		LevelUp.undo(ch, 0)
+		ok("…and comes back", _sheet(ch) == full)
+		LevelUp.undo(ch, 0)
+		ok("…and goes with its level", _sheet(ch) == was, grip.call(ch))
+	Book.take_out("feats", made.entry)
+
+	# Lessons for Lessons: no question of the feat that goes.
+	var les := _one("2024", "Warlock", 2, {2: {"invocations": ["Lessons of the First Ones", "Devil's Sight"], "lessons": ["Skilled"]}}, {"background": "Criminal"})
+	var q := Swap.inner(les, 0, "Lessons of the First Ones", "Lessons of the First Ones")
+	ok("Lessons for Lessons: which feat, nothing of Skilled", q.size() == 1 and q[0].key == "lessons" and q[0].pick.size() == 1 and not "Skilled" in _ids(q[0].from), q.map(func(a): return [a.key, a.pick]))
+	_up(les, {"gone": "Lessons of the First Ones", "new": "Lessons of the First Ones"})
+	ok("…one feat, no skills", _names(les, "Lessons of the First Ones").size() == 1 and _skills(les).is_empty(), [_names(les, "Lessons of the First Ones"), _skills(les)])
+
+	# A Refresh where D&D Beyond hasn't got the one that went: nothing to swap, and not one too many.
+	var imp := _one("2024", "Paladin", 2)
+	imp.erase("made")
+	var ddb: Dictionary = {}
+	for sw in [{}, {}, {"gone": "Devil's Sight", "new": "Misty Visions"}]:
+		var j := Multi.names(imp).find("Warlock")
+		LevelUp.apply(imp, j, {"die": 4, "how": "avg", "join": "Warlock" if j < 0 else "", "swap": sw, "picks": {"invocations": ["Eldritch Mind"] if j < 0 else ["Devil's Sight", "Fiendish Vigor"]}})
+		if ddb.is_empty() and int(imp.classes[1].level) == 2:
+			ddb = imp.duplicate(true)
+	for f in ddb.features:
+		if f.name == "Devil's Sight":
+			f.name = "Eldritch Spear"
+	ddb.modifiers = ddb.modifiers.filter(func(m): return m.source != "Devil's Sight")
+	for l in ["features", "modifiers", "resources", "spells"]:
+		for e in ddb[l]:
+			e.erase("levelUp")
+	var bare := _names(ddb)
+	LevelUp.replay(imp, ddb)
+	ok("a Refresh without the one that went: no swap", int(ddb.classes[1].level) == 3 and _names(ddb) == bare and _from(ddb, "spells", "Misty Visions").is_empty() and Swap.said(ddb.levelUps[-1]).is_empty(), [_names(ddb), bare])
+	LevelUp.undo(ddb, 1)
+	ok("…and − there", _names(ddb) == bare and int(ddb.classes[1].level) == 2, _names(ddb))
+
+	# 2014: Eldritch Sight's own Detect Magic, beside the ritual in the Book of Ancient Secrets.
+	var old := _one("2014", "Warlock", 4, {2: {"invocations": ["Devil's Sight", "Misty Visions"]}, 3: {"pact": ["Pact of the Tome"]}})
+	_up(old, {"gone": "Devil's Sight", "new": "Book of Ancient Secrets", "picks": {"tome_rituals": ["Detect Magic", "Identify"]}}, {"invocations": ["Eldritch Sight"]})
+	ok("two Detect Magics, one at will and one as a ritual", old.spells.filter(func(x): return x.name == "Detect Magic").map(func(x): return x.source) == ["Book of Ancient Secrets", "Eldritch Sight"], old.spells.filter(func(x): return x.name == "Detect Magic").map(func(x): return x.source))
 
 # The window, by its buttons.
 func _window() -> void:
@@ -236,6 +342,26 @@ func _window() -> void:
 	await _tap("LevelUpDo")
 	ok("done with the level", int(ch.classes[0].level) == 7 and _names(ch).has("Fiendish Vigor") and not _names(ch).has("Devil's Sight") and _names(ch).size() == 6, _names(ch))
 	ok("the record's own picks are the level's", ch.levelUps[-1].picks.keys().all(func(k): return not str(k).begins_with("swap_")), ch.levelUps[-1].picks)
+	sh.queue_free()
+	await _frames()
+	# A feat at the same level: what it brings isn't offered for the swap.
+	ch = _one("2024", "Fighter", 3, {1: {"style": ["Defense"]}})
+	ch["display"] = {"theme": "arcane", "pictureAsked": true}
+	ch.identity["levelAsked"] = 4
+	sh = load("res://ui/sheet.gd").new().setup(ch)
+	root.add_child(sh)
+	sh.size = Vector2(412, 900)
+	for i in 6:
+		await process_frame
+	W.open_level(sh, 0)
+	await _frames()
+	w = sh.find_child("LevelUpWindow", true, false).get_meta("w")
+	await _tap("SwapOpen")
+	ok("Archery may come for Defense", _see("New_Archery") != null)
+	await _tap("New_Archery")
+	w._pick("Archery")
+	await _frames()
+	ok("…not when it's the feat", _see("New_Archery") == null and _see("New_GreatWeaponFighting") != null and w._swap(LevelUp.plan(ch, 0)).is_empty(), w.st.swap)
 	sh.queue_free()
 	await _frames()
 

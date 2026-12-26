@@ -463,15 +463,8 @@ static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 		var own := Book.find("subclasses", year(ch), sub, _srd_name(ch, str(p["class"])))
 		if not own.is_empty():
 			rec["sub_book"] = own
-	var feat: Dictionary = choice.get("feat", {}) if choice.get("feat") is Dictionary else {}
-	var Mk = load("res://core/maker.gd")
-	var known: Dictionary = Mk.feat_of(year(ch), str(feat.get("name", "")))
-	if known.get("part") is Dictionary:  # one from their book, with what the app runs of it
-		_fill_into(rec, FillIn.placed(known.part, "Feat (level %d)" % int(p.total_to)))
-	elif year(ch) == "2024" and str(known.get("type", "")) in ["origin", "fighting-style"]:
-		Mk.level_feat(ch, rec, known, str(feat.name))
-	elif str(feat.get("name", "")) != "":
-		rec.features.append({"name": str(feat.name), "source": "Feat (level %d)" % int(p.total_to), "kind": "feat", "description": str(feat.get("text", "")), "levelUp": id})
+	_feat_into(ch, rec, U.dg(choice, "feat"))
+	var with_feat := Swap.beside(ch, rec)  # what comes for an option given up isn't what the feat brings already
 	for f in p.features:
 		rec.features.append({"name": str(f.name), "source": "%s %d" % [p["class"], to], "kind": "class", "level": to, "description": str(f.get("text", "")), "levelUp": id})
 	_sub_into(rec, p.sub_features, "%s %d" % [p.sub_name, to])
@@ -484,17 +477,39 @@ static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 	# its species' spells. D&D Beyond's characters get theirs from D&D Beyond, but for a class taken here.
 	if ch.get("made") is Dictionary or ch.classes[ci].get("joined", false):
 		# One option given up for another first: the level's own choices are made without it.
-		var swap := Swap.good(ch, ci, to, choice.get("swap"), U.ag(U.dg(choice, "picks"), "pact"))
+		var swap := Swap.good(with_feat, ci, to, choice.get("swap"), U.ag(U.dg(choice, "picks"), "pact"))
 		var now := ch
 		if swap.size():
 			rec["swap"] = swap
-			now = Swap.done(ch, ci, swap, rec)
+			now = Swap.done(with_feat, ci, swap, rec)
 		load("res://core/maker.gd").grow(now, rec)
 	# With this level's scores in: an ASI's +2 CON gives one more a level, all levels (both years;
 	# Duet's six-area check, 2026-12-17: a hand-set maximum missed it, and the toast said less).
 	rec["hp_add"] = int(max_after(ch, ci, counts, rec.mods)[2])
 	do_record(ch, rec)
 	mark_asked(ch, int(p.total_to))
+	return rec
+
+# The level's feat on its record: {name, text}, or {} for none.
+static func _feat_into(ch: Dictionary, rec: Dictionary, feat: Dictionary) -> void:
+	var Mk = load("res://core/maker.gd")
+	var at := "Feat (level %d)" % int(rec.total)
+	var known: Dictionary = Mk.feat_of(year(ch), str(feat.get("name", "")))
+	if known.get("part") is Dictionary:  # one from their book, with what the app runs of it
+		_fill_into(rec, FillIn.placed(known.part, at))
+	elif year(ch) == "2024" and str(known.get("type", "")) in ["origin", "fighting-style"]:
+		Mk.level_feat(ch, rec, known, str(feat.name))
+	elif str(feat.get("name", "")) != "":
+		rec.features.append({"name": str(feat.name), "source": at, "kind": "feat", "description": str(feat.get("text", "")), "levelUp": str(rec.id)})
+
+# A level's record before it's taken, for its choices (core/maker.gd asks): what a new class trains you in
+# (mods), the picks so far, and what the level's feat brings, so nothing is offered twice. Only to look.
+static func so_far(ch: Dictionary, p: Dictionary, mods: Array, picks: Dictionary, feat: Dictionary) -> Dictionary:
+	var rec := {"id": "look", "from": int(p.from), "to": int(p.to), "total": int(p.total_to), "mods": mods.duplicate(), "picks": picks, "features": [], "spells": [], "new_res": []}
+	if str(p.asi) != "" and feat.size():
+		var who := ch.duplicate()  # a feat's spell makes one of theirs ready: not yet
+		who["spells"] = U.ag(ch, "spells").duplicate(true)
+		_feat_into(who, rec, feat)
 	return rec
 
 # What a new class's first level trains you in (core/multiclass.gd gains), on the record.
@@ -585,8 +600,11 @@ static func do_record(ch: Dictionary, rec: Dictionary) -> bool:
 		Book.carry(ch, rec.sub_book)
 	if ch.classes[ci].get("joined", false):
 		load("res://core/maker.gd").casting(ch, ci)
+	var skip := {}  # the swap's own, when what it gives up isn't there (a Refresh, changed on D&D Beyond)
 	if rec.get("swap") is Dictionary:
 		rec.swap["took"] = Swap.off(ch, str(rec.swap.key), str(rec.swap.gone))
+		if rec.swap.took.is_empty():
+			skip = U.dg(rec.swap, "put")
 	_set_uses(ch, rec.get("res", []), "to")
 	if not (ch.get("hp") is Dictionary):
 		ch["hp"] = {"base": 0, "bonus": 0, "override": null}
@@ -595,7 +613,7 @@ static func do_record(ch: Dictionary, rec: Dictionary) -> bool:
 		ch.hp["override"] = U.num(ch.hp.override) + int(rec.hp_add)
 	if not (ch.get("modifiers") is Array):
 		ch["modifiers"] = []
-	for m in rec.get("mods", []):
+	for m in _but(rec, "mods", skip):
 		ch.modifiers.append((m as Dictionary).duplicate(true))
 	if not (ch.get("features") is Array):
 		ch["features"] = []
@@ -603,15 +621,17 @@ static func do_record(ch: Dictionary, rec: Dictionary) -> bool:
 	for f in ch.features:
 		if f is Dictionary:
 			have["%s|%s" % [str(f.get("name", "")), str(f.get("source", ""))]] = true
-	for f in rec.get("features", []):
+	for f in _but(rec, "features", skip):
 		if not have.has("%s|%s" % [str(f.get("name", "")), str(f.get("source", ""))]):
 			ch.features.append((f as Dictionary).duplicate(true))
 	for pair in [["resources", "new_res"], ["spells", "spells"]]:
 		if not (ch.get(pair[0]) is Array):
 			ch[pair[0]] = []
-		for e in rec.get(pair[1], []):
-			# (An invocation's own row of a spell, "apart", stands beside the same spell known another way.)
-			if not ch[pair[0]].any(func(x): return str(x.get("name", "")).to_lower() == str(e.get("name", "")).to_lower() and x.get("apart", false) == e.get("apart", false)):
+		for e in _but(rec, pair[1], skip):
+			# (An invocation's own row of a spell, "apart", stands beside the same spell known another way, another
+			# invocation's too: Eldritch Sight's Detect Magic, and the ritual in a Book of Ancient Secrets.)
+			if not ch[pair[0]].any(func(x): return str(x.get("name", "")).to_lower() == str(e.get("name", "")).to_lower() and x.get("apart", false) == e.get("apart", false) \
+					and (not e.get("apart", false) or str(x.get("source", "")) == str(e.get("source", "")))):
 				ch[pair[0]].append((e as Dictionary).duplicate(true))
 	FillIn.regrow(ch)
 	if rec.get("slots_after") is Dictionary:
@@ -621,6 +641,11 @@ static func do_record(ch: Dictionary, rec: Dictionary) -> bool:
 	if not ch.levelUps.any(func(r): return str(r.get("id", "")) == str(rec.id)):
 		ch.levelUps.append(rec)
 	return true
+
+# A record's list without its places from skip[k][0] up to skip[k][1].
+static func _but(rec: Dictionary, k: String, skip: Dictionary) -> Array:
+	var all: Array = rec.get(k, [])
+	return all.slice(0, int(skip[k][0])) + all.slice(int(skip[k][1])) if skip.has(k) else all
 
 static func _set_uses(ch: Dictionary, res: Array, side: String) -> void:
 	for x in res:

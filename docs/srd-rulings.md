@@ -171,3 +171,7 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **A failed roll with advantage or disadvantage, rolled again** (Indomitable, a monk 14's point, Seeking Spell, Heroic
   Inspiration): one d20, never both, in both years. The app takes the lower one and the other stays, so with disadvantage
   a 2014 save that can't be made that way isn't asked about. 2024's Countercharm is a new roll with advantage, by its own words.
+- **A Pact of the Tome given up (2024)** while Agonizing Blast, Eldritch Spear or Repelling Blast is for one of its cantrips:
+  it stays, and says why, as for an invocation that another one needs. By the letter only a named prerequisite counts, but
+  the other one would be left doing nothing. Put that one on another cantrip first, at an earlier level.
+- **What was just given up for another** isn't the app's own pick for the same level's choices; the player may still ask for it.

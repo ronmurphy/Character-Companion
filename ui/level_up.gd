@@ -190,8 +190,9 @@ func _fill_xp() -> void:
 			var r := LevelUp.last_of(ch, ci)
 			v.add_child(_small("Take back %s %d%s? Its %d hit points, and what it added (scores, a feat, features, slots), go too." % [str(c.get("name", "")), int(r.get("to", 0)),
 				", and the class with it" if int(r.get("from", 1)) == 0 else "", int(r.get("hp_add", 0))], t.text))
-			if r.get("swap") is Dictionary:
-				v.add_child(_small("%s comes back, and %s goes." % [r.swap.gone, r.swap.new], t.text))
+			var swapped := Swap.said(r)
+			if swapped.size():
+				v.add_child(_small("%s comes back, and %s goes." % [swapped[1], swapped[0]], t.text))
 			v.add_child(K.HB(10, [s._button("Keep it", t.roll_btn, t.text, func():
 				st.undo = -1
 				_fill_xp()), s._button("Take it back", t.roll_btn, t.danger, func():
@@ -480,15 +481,32 @@ func _open_plan() -> void:
 
 # core/maker.gd asks, for a character made here or a class taken here. D&D Beyond's come with a Refresh.
 func _asks(p: Dictionary) -> Array:
-	var gained := {"mods": Multi.trained(p.gains, str(st.skill), str(st.tool)) if p.joins else [], "picks": st.picks}
-	var of_feat := Maker.feat_asks(_who(), str(st.pick) if str(p.asi) != "" else "", gained)  # Skilled's three skills
+	var of_feat := Maker.feat_asks(_who(), str(st.pick) if str(p.asi) != "" else "", {"mods": _trained(p), "picks": st.picks})  # Skilled's three skills
 	if not (ch.get("made") is Dictionary or p.joins or U.ag(ch, "classes")[int(st.ci)].get("joined", false)):
 		return of_feat
 	var now := _who()
+	var rec := _so_far(p)
 	var swap := _swap(p)  # with one given up for another, the level's own choices are the ones left then
 	if swap.size():
-		now = Swap.done(now, _ci(), swap)
-	return of_feat + Maker.asks(now, _ci(), int(p.to), "" if str(st.sub) in ["", "other"] else str(st.sub), gained)
+		now = Swap.done(Swap.beside(now, rec), _ci(), swap)
+		rec["swap"] = swap
+	return of_feat + Maker.asks(now, _ci(), int(p.to), "" if str(st.sub) in ["", "other"] else str(st.sub), rec)
+
+func _trained(p: Dictionary) -> Array:
+	return Multi.trained(p.gains, str(st.skill), str(st.tool)) if p.joins else []
+
+# This level's record as it stands, with its feat (core/level_up.gd so_far).
+func _so_far(p: Dictionary) -> Dictionary:
+	return LevelUp.so_far(_who(), p, _trained(p), st.picks, _feat_now(p))
+
+# The feat picked for this level, as LevelUp.apply takes it; {} for none (a score raised instead).
+func _feat_now(p: Dictionary) -> Dictionary:
+	if str(p.asi) == "" or str(st.pick) in ["", "asi"]:
+		return {}
+	if st.pick == "other":
+		return {"name": str(st.other).strip_edges(), "text": ""}
+	var f := _feat(p, str(st.pick))
+	return {"name": str(f.get("name", st.pick)), "text": str(f.get("text", ""))}
 
 # ---------- one you know for another (core/swap_option.gd; the user's pick A, 2026-12-26) ----------
 
@@ -500,7 +518,7 @@ func _swap(p: Dictionary) -> Dictionary:
 	for k in st.picks:
 		if str(k).begins_with("swap_"):
 			picks[str(k).trim_prefix("swap_")] = st.picks[k]
-	return Swap.good(_who(), _ci(), int(p.to), {"gone": st.swap.gone, "new": st.swap.new, "picks": picks}, U.ag(st.picks, "pact"))
+	return Swap.good(Swap.beside(_who(), _so_far(p)), _ci(), int(p.to), {"gone": st.swap.gone, "new": st.swap.new, "picks": picks}, U.ag(st.picks, "pact"))
 
 func _swap_to(gone: String, new_one: String, open := true) -> void:
 	st.swap = {"open": open, "gone": gone, "new": new_one}
@@ -533,7 +551,7 @@ func _swap_part(p: Dictionary) -> void:
 		elif m.why != "":
 			chip = s._toggle(str(m.name), false, t.accent, func(): pass)
 			chip.modulate.a = 0.45
-			kept.append("%s stays: %s needs it." % [m.name, m.why])
+			kept.append("%s stays: %s." % [m.name, m.why])
 		else:
 			chip = s._toggle(str(m.name), false, t.accent, _swap_to.bind(str(m.id), ""))
 		chip.name = "Gone_" + _plain(str(m.id))
@@ -543,7 +561,8 @@ func _swap_part(p: Dictionary) -> void:
 		v.add_child(_small(x))
 	if gone != "":
 		v.add_child(_head("AND WHAT COMES INSTEAD?"))
-		var from := Swap.instead(_who(), _ci(), int(p.to), gone, U.ag(st.picks, "pact"))
+		var who := Swap.beside(_who(), _so_far(p))  # not what the level's feat brings already
+		var from := Swap.instead(who, _ci(), int(p.to), gone, U.ag(st.picks, "pact"))
 		var text := ""
 		chips = []
 		for e in from:
@@ -557,7 +576,7 @@ func _swap_part(p: Dictionary) -> void:
 		v.add_child(_small(text, t.text) if text != "" else _small("Tap the one you want. Until then, nothing is swapped."))
 		var swap := _swap(p)
 		if swap.size():
-			for a in Swap.inner(_who(), _ci(), gone, str(swap.new), swap.picks):
+			for a in Swap.inner(who, _ci(), gone, str(swap.new), swap.picks):
 				a.key = "swap_" + str(a.key)
 				_ask_part(a)
 	var keep: Control = s._toggle("Keep it" if one else "Keep them all", false, t.accent, _swap_to.bind("", "", false))
@@ -966,14 +985,9 @@ func _dim_go(p: Dictionary) -> void:
 		_go.modulate.a = 1.0 if _ready(p) else 0.45
 
 func _apply(p: Dictionary) -> void:
-	var feat := {}
+	var feat := _feat_now(p)
 	var why := "Level %d: Ability Score Improvement" % int(p.total_to)
-	if st.pick == "other":
-		feat = {"name": str(st.other).strip_edges(), "text": ""}
-		why = feat.name
-	elif str(st.pick) != "" and st.pick != "asi":
-		var f := _feat(p, str(st.pick))
-		feat = {"name": str(f.get("name", st.pick)), "text": str(f.get("text", ""))}
+	if feat.size():
 		why = feat.name
 	elif str(p.asi) == "boon":
 		why = "Level %d: Epic Boon" % int(p.total_to)
@@ -996,8 +1010,9 @@ func _apply(p: Dictionary) -> void:
 	if rec.is_empty():
 		return
 	var name := str(U.dg(ch, "identity").get("name", ""))
+	var swapped := Swap.said(rec)
 	s._toast("Level up", [["%s is level %d: %s %d" % [name, int(rec.total), str(rec["class"]), int(rec.to)], t.text], ["+%d hit points" % int(rec.hp_add), t.success]]
-		+ ([["%s instead of %s" % [swap.new, swap.gone], t.text]] if swap.size() else [])
+		+ ([["%s instead of %s" % swapped, t.text]] if swapped.size() else [])
 		+ ([["Your build's spells: " + ", ".join(learned), t.text]] if learned.size() else []), str(int(rec.total)))
 	# Enough XP for one more: the next one now.
 	if LevelUp.due(ch) > 0:

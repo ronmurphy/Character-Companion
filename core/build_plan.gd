@@ -361,7 +361,8 @@ static func walk(b: Dictionary, cache := [], upto := 20, who := {}) -> Array:
 					if p.gains[k[1]].size():
 						row.asks.append({"key": k[0], "title": k[2], "n": 1, "from": p.gains[k[1]].map(func(x): return {"id": x, "name": U.title(x), "text": ""}), "pick": [p.gains[k[0]]]})
 				gained.mods = Multi.trained(p.gains, str(step.get("skill", p.gains.skill)), str(step.get("tool", p.gains.tool)))
-			row.asks += Maker.asks(now, ci if ci >= 0 else ch.classes.size(), int(p.to), str(step.sub), gained)
+			var feat := str(step.get("feat", ""))  # what it brings isn't offered again
+			row.asks += Maker.asks(now, ci if ci >= 0 else ch.classes.size(), int(p.to), str(step.sub), LevelUp.so_far(now, p, gained.mods, gained.picks, {"name": feat, "text": ""} if feat != "" else {}))
 			row.asks += Maker.feat_asks(now, str(step.get("feat", "")), gained)
 			Maker.level(ch, step, false)
 		row.hp = int(Rules.compute(ch).hitPoints.max)
