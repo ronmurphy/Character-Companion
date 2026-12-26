@@ -11,8 +11,11 @@
 #     "gulp":  id, h, list: [{id, name}] whom it holds (a toad's Swallow, which asks for no save)
 #     "don":   id, on: a shield to put on or take off with this turn's action (core/don.gd), as its player asked last turn
 #     "nap":   id, c (2024's Sleep on it, the condition), ab, dc, heavy: the save again as its next turn ends
-#   and two that wait for no turn, at "now" (the user's pick, 2026-12-25: A of srd-7-14-options-hit-or-drops.jpg):
+#       (l: its conditions instead, of: their spell; three: {save, made, failed}, till three of a kind)
+#     "wild":  id, dev, who, me, y24: Confusion's d10 as its turn starts
+#   and three that wait for no turn, at "now" (the user's pick, 2026-12-25: A of srd-7-14-options-hit-or-drops.jpg):
 #     "harm" for whoever hit an azer up close (core/hit_back.gd heat), gone once it's rolled;
+#     "nap" for one that took damage under Hideous Laughter or a Dominate spell: a save for each hit (_hurts);
 #     "burst": id, h (core/hit_back.gd burst), list as an area's: a mephit that's down, till the DM has asked who saves.
 #       Called a miss after all, the hit that dropped it takes the burst back (ui/turn_due.gd burst_back)
 extends RefCounted
@@ -25,6 +28,7 @@ const Reminders := preload("res://core/reminders.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Walls := preload("res://core/walls.gd")
 const Don := preload("res://core/don.gd")
+const Lasting := preload("res://core/lasting.gd")
 const U := preload("res://core/util.gd")
 # On a creature whose Regeneration was stopped by damage (its fight entry, the DM's alone): through its next turn.
 const NO_REGEN := "No Regeneration"
@@ -123,6 +127,7 @@ static func rows(net, hide := {}) -> Array:
 	var now: String = net._turn_key()
 	var out := _hot(net, hide)
 	if net.is_dm():
+		out.append_array(_hurts(net))
 		out.append_array(bursts(net))
 	# As the last turn ended: what nobody did then is the DM's to do still.
 	var last: Dictionary = net.fight.last if net.fight.get("last") is Dictionary else {}
@@ -160,6 +165,8 @@ static func _turn(net, e: Dictionary, t: String, hide: Dictionary) -> Array:
 				out.append(_harm(net, e, h, t, me, hide))
 		elif me:
 			out.append(_info(net, h, hide))
+	if id != "" and t == now:
+		_wild(net, e, t, me, out)
 	if dm and id != "" and t == now:
 		_asks(net, e, t, hide, out)
 	if dm and id != "" and str(e.get("dev", "")) == "":
@@ -186,6 +193,83 @@ static func _turn(net, e: Dictionary, t: String, hide: Dictionary) -> Array:
 		var hits: Array = d.get("hits", [])
 		if hits.is_empty() or (d.get("toks", []) as Array).size() or not hits.all(func(h): return net.log_entry(str(h)).get("undone", false) == true):
 			r["did"] = d
+	return out
+
+# Confusion, both years: "must roll a d10 at the start of each of its turns to determine its behavior for that turn".
+# Not on the turn it was put on in, nor when it can't act anyway.
+static func _wild(net, e: Dictionary, t: String, me: bool, out: Array) -> void:
+	var n := Lasting.wild(e.get("conds", []))
+	var k := "%s|wild|%s" % [t, str(e.id)]
+	if n == "" or (not net.dids().has(k) and Fight.holds_of(e, n).all(func(h): return str(h.get("since", "")) == t)):
+		return
+	var Play = load("res://core/play.gd")
+	var dev := str(e.get("dev", ""))
+	var tk: Dictionary = net.table_token(str(e.id)) if dev == "" else {}
+	var sh: Dictionary = net._rules_sheet(dev)
+	if Play.cant_act_of(e.conds.map(func(c): return str(c.n))) != "" or (tk.has("hp") and int(tk.hp) <= 0) or (not sh.is_empty() and (Play.cant_act(sh) != "" or Play.death_state(sh) != "")):
+		return
+	var who := Reminders.short_name(str(e.get("name", "?")))
+	out.append({"k": k, "kind": "wild", "at": "start", "id": str(e.id), "dev": dev, "who": who, "me": me, "y24": wild_24(net, e),
+		"lead": "You're confused" if me else "%s is confused" % who, "text": "a d10 says what %s this turn." % ("you do" if me else "it does" if dev == "" else "they do"), "short": ""})  # (its reminder flashes)
+
+# Whether it's 2024's Confusion that holds it (no bonus actions either): the spell's year, kept with its save, else its
+# caster's. (Mindfire is 2014's.)
+static func wild_24(net, e: Dictionary) -> bool:
+	return Fight.holds_of(e, Lasting.CONFUSED).any(func(h):
+		var of := cause(net, h)
+		return (of.ed if of.ed != "" else str(net._surprise_year(of.dev))) == "2024")
+
+# What that d10 means, for its screen and the DM's: way is the die for a 1's direction.
+static func wild_said(d: int, way: int, y24: bool) -> String:
+	if d <= 1:
+		return "a 1: all movement %s, and no action" % (("goes " + ["north", "east", "south", "west"][clampi(way, 1, 4) - 1]) if y24 else "goes one random way (d8: %d)" % way)
+	if d <= 6:
+		return "a %d: no moving and no action" % d
+	if d <= 8:
+		return ("a%s %d: no moving, and one melee attack on a random creature in reach, if any" if y24 else "a%s %d: the action is a melee attack on a random creature in reach; with none there, nothing") % ["n" if d == 8 else "", d]
+	return "a %d: a turn as usual" % d
+
+# "Each time it takes damage" (Hideous Laughter, with advantage; the Dominate spells): the hits it hasn't saved for yet
+# (core/table_net.gd wake), and this turn's that it has. None for one that's down, or that the spell let go of.
+const HURT := "due"
+
+static func hurting(net, e: Dictionary) -> Array:
+	var out := []
+	for c in e.get("conds", []):
+		for h in Fight.holds_of(e, str(c.n)):
+			if hurt_of(net, h) != "" and not str(h.uid) in out:
+				out.append(str(h.uid))
+	return out
+
+static func hurt_of(net, h: Dictionary) -> String:
+	return str(U.dg(hit_of(net, str(h.get("uid", ""))).e, "of").get("hurt", "")) if U.dg(h, "by").size() else ""
+
+static func _hurts(net) -> Array:
+	var out := []
+	var did: Dictionary = net.dids()
+	for k in did:
+		if not str(k).begins_with("hurt|"):
+			continue
+		var x := str(k).split("|")
+		var e: Dictionary = Fight.entry(net.fight, x[1])
+		var row := {"k": k, "kind": "nap", "at": "now", "id": x[1], "l": [], "of": {"n": "", "dev": ""}, "then": {}, "ab": "", "dc": 0, "heavy": false, "text": "", "short": ""}
+		if str(did[k].t) != HURT:
+			if str(did[k].get("on", "")) == net._turn_key():
+				var n := U.dg(did[k], "nap")
+				out.append(row.merged({"l": U.ag(n, "l"), "lead": str(n.get("lead", Reminders.short_name(str(e.get("name", "?"))))), "did": did[k]}, true))
+			continue
+		var tk: Dictionary = net.table_token(x[1])
+		for c in e.get("conds", []):
+			for h in Fight.holds_of(e, str(c.n)):
+				if str(h.get("uid", "")) == x[3] and hurt_of(net, h) != "":
+					row.l.append(h.merged({"n": str(c.n), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true}))
+		if row.l.is_empty() or (tk.has("hp") and int(tk.hp) <= 0):
+			continue
+		var said := hurt_of(net, row.l[0])
+		var m := RegEx.create_from_string("^(\\w+) save, DC (\\d+)").search(said)
+		if m != null:
+			row.merge({"of": cause(net, row.l[0]), "ab": m.get_string(1).to_lower(), "dc": int(m.get_string(2)), "heavy": said.contains("disadvantage"), "hurt": said.contains("with advantage")}, true)
+			out.append(row.merged({"lead": "%s on %s" % [row.of.n, Reminders.short_name(str(e.get("name", "?")))], "text": "it took damage. A %s, ends it." % said}, true))
 	return out
 
 # Who hit something hot, and hasn't rolled what that does to them yet: the DM's lines, or this device's own.
@@ -455,19 +539,22 @@ static func _again(net, e: Dictionary, t: String, out: Array) -> void:
 				continue
 			var then := U.dg(h, "then")
 			var since := str(h.get("since", ""))
-			if (t != now and since == now) or (then.size() and since == t):
+			var c3 := Fight.three(said)  # Flesh to Stone, Contagion: each of its turns, from this one's end on
+			if (t != now and since == now) or (then.size() and c3.is_empty() and since == t):
 				continue
 			var of := cause(net, h)
 			# (With no name for it, by its hit: a gaze's save isn't the one against a poison of the same DC.)
 			var one: String = "%s|%s" % [of.dev, of.n] if of.n != "" else str(h.get("uid", U.dg(h, "src").get("id", "")))
-			var k := pre + ("%s|%s" % [said, one]).md5_text().left(12)
+			var k := pre + ("%s|%s" % [c3.get("save", said), one]).md5_text().left(12)
 			if not rows.has(k):
-				rows[k] = {"k": k, "kind": "nap", "at": "end", "id": str(e.id), "l": [], "of": of, "then": then, "ab": m.get_string(1).to_lower(), "dc": int(m.get_string(2)), "heavy": said.contains("disadvantage"), "said": said, "short": ""}
+				rows[k] = {"k": k, "kind": "nap", "at": "end", "id": str(e.id), "l": [], "of": of, "then": then, "ab": m.get_string(1).to_lower(), "dc": int(m.get_string(2)), "heavy": said.contains("disadvantage"), "said": said, "three": c3, "short": ""}
 			rows[k].l.append(h.merged({"n": str(c.n), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true}))
 	for r in rows.values():
 		var on := names_of(r.l)
 		r["lead"] = r.of.n if r.of.n != "" else on
 		r["text"] = "a %s, or it's %s." % [r.said, _list(r.then.get("conds", []))] if r.then.size() else ("a %s, or it stays %s." % [r.said, on] if r.of.n != "" else "a %s, ends it." % r.said)
+		if r.three.size():
+			r.text = "a %s. %d made, %d failed so far: three made end it; three failed, %s." % [r.three.save, r.three.made, r.three.failed, "it's " + _list(r.then.conds) if r.then.size() else "%s stays" % on]
 		out.append(r)
 	# What a save has ended (or made worse) is on it no more: its line stays for the turn, with its Undo.
 	var did: Dictionary = net.dids()

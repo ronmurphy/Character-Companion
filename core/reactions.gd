@@ -75,7 +75,7 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 	# above 0 to 0) still counts as able: the reaction comes before the damage.
 	if (h.has("hp_was") and int(h.hp_was) <= 0) or h.get("image", false) == true:  # (Mirror Image: a duplicate was hit)
 		return out
-	if Lasting.slow(Play.conditions(ch)) != "":
+	if Lasting.no_react(Play.conditions(ch)) != "":
 		return out  # the Slow spell and its kin: no reactions
 	var cant := Play.cant_act(ch)
 	if cant != "" and not (cant == "Unconscious" and int(h.get("hp_was", 0)) > 0 and int(h.get("hp", 1)) <= 0):
@@ -181,7 +181,7 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 # they can still act: this very hit may have dropped them).
 static func cutting(ch: Dictionary, h: Dictionary, own := false) -> Array:
 	var roll := int(h.get("roll", 0))
-	if roll <= 0 or str(h.get("from_id", "")) == "" or not Gifts.has_feat(ch, "Cutting Words") or Play.has_condition(ch, "Blinded") or (not own and Play.cant_act(ch) != "") or Lasting.slow(Play.conditions(ch)) != "":
+	if roll <= 0 or str(h.get("from_id", "")) == "" or not Gifts.has_feat(ch, "Cutting Words") or Play.has_condition(ch, "Blinded") or (not own and Play.cant_act(ch) != "") or Lasting.no_react(Play.conditions(ch)) != "":
 		return []
 	var tr := Again._counter(ch, "Bardic Inspiration")
 	if tr.is_empty():

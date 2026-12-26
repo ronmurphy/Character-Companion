@@ -176,9 +176,16 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 		var c: Dictionary = cond.call(n)
 		if str(c.get("again", "")) == "":
 			return ""
+		var c3 := Fight.three(str(c.again))  # Flesh to Stone, Contagion
+		if c3.size():
+			return " A %s, as the turn ends: %d made, %d failed so far. Three made end it; three failed, %s." % [c3.save, c3.made, c3.failed,
+				("%s %s" % ["you're" if me else ("it's" if monster else "they're"), " and ".join(c.then.get("conds", []))]) if c.get("then") is Dictionary else "it stays"]
 		var worse: Array = c.then.get("conds", []) if c.get("then") is Dictionary else (["Unconscious"] if n == "Incapacitated" and c.get("wake", false) == true else [])
 		return (" %s as the turn ends: failed, %s %s." % [c.again, "you're" if me else ("it's" if monster else "they're"), " and ".join(worse)]) if worse.size() else (" A %s, as the turn ends, ends it." % c.again)
 	var soon := func(n: String) -> String:  # the ring's few words
+		var c3 := Fight.three(str(cond.call(n).get("again", "")))
+		if c3.size():
+			return ". %s: %d made, %d failed" % [str(c3.save).get_slice(",", 0), c3.made, c3.failed]
 		return left.call(n) if str(cond.call(n).get("again", "")) == "" else ". %s as the turn ends" % cond.call(n).again
 	var out := []
 	var put := func(key: String, short: String, long: String, tone := "warn"):
@@ -223,10 +230,9 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 		var w := "Restrained" + ((" by %s" % (b.spell if str(b.get("spell", "")) != "" else b.name)) if not b.is_empty() else "")
 		put.call("Restrained", "%s: can't move%s" % [w, soon.call("Restrained")], "%s: %s can't move, and %s attacks have disadvantage%s.%s" % [w, it, its, left.call("Restrained"), again.call("Restrained")])
 	for n in Lasting.of(e.get("conds", [])):  # the Slow spell, a gold dragon's Weakening Breath
-		if stop == "" or Lasting.slow([n]) == "":
-			var back := str(cond.call(n).get("again", ""))
-			put.call(Lasting.icon(n), "%s: %s%s" % [n, Lasting.short(n, y == "2024"), left.call(n) if back == "" else ". %s as the turn ends" % back],
-				"%s: %s%s%s" % [n, Lasting.rule(n, y == "2024", me), left.call(n), "" if back == "" else " A %s, as the turn ends, ends it." % back])
+		if stop == "" or Lasting.no_react([n]) == "":
+			var y24: bool = y == "2024" if n != Lasting.CONFUSED else load("res://core/turn_due.gd").wild_24(net, e)
+			put.call(Lasting.icon(n), "%s: %s%s" % [n, Lasting.short(n, y24), soon.call(n)], "%s: %s%s%s" % [n, Lasting.rule(n, y24, me), left.call(n), again.call(n)])
 	if not calm.call("Frightened") and not cond.call("Frightened").is_empty():
 		var b := by(net, e, "Frightened", hide)
 		var who := str(b.get("name", ""))

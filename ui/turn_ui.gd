@@ -608,7 +608,7 @@ func _marks(e: Dictionary) -> Array:
 		elif n == "Beacon of Hope":  # on a creature (core/table_net.gd send_buff_token)
 			out.append({"key": "effect", "n": n, "more": "Beacon of Hope: advantage on Wisdom saves, and any healing gives the most it can", "left": int(c.get("left", -1)), "tone": "help"})
 		elif Lasting.is_one(n):
-			out.append({"key": Lasting.icon(n), "n": n, "more": "%s: %s" % [n, Lasting.rule(n, Monsters.table_year() == "2024", false)], "left": int(c.get("left", -1)), "tone": "warn"})
+			out.append({"key": Lasting.icon(n), "n": n, "more": "%s: %s" % [n, Lasting.rule(n, Monsters.table_year() == "2024" if n != Lasting.CONFUSED else TurnDue.wild_24(net, e), false)], "left": int(c.get("left", -1)), "tone": "warn"})
 		else:
 			var tired := AttackMode.tired([n])  # a creature's Exhaustion: its level in the corner, as a player's below
 			out.append({"key": n if Icons.ICONS.has(n) else ("Frightened" if n == Channel.TURNED else ("exhaustion" if tired > 0 else "effect")), "n": n, "left": int(c.get("left", -1)),
@@ -2173,12 +2173,14 @@ func _turn_strip(narrow: bool) -> Control:
 	var bonus_used: bool = tu.get("bonus", false)
 	var bopts: Array = _bonus_opts().filter(func(x): return x.ok)
 	var bn := "Used: " + bonus_by(tu) if bonus_used else ("None" if bopts.is_empty() else (str(bopts[0].name).split(" ×")[0] if bopts.size() == 1 else "%d ready" % bopts.size()))
-	if stop != "":
-		bn = stop
-	top.add_child(_tile("Bonus action", _tile_words(bn, t.text if not bonus_used and bopts.size() and stop == "" else t.text2, true), BONUS_COL, bonus_used or bopts.is_empty() or stop != "", _bonus_list if stop == "" else why))
+	var wild: bool = stop == "" and TurnDue.wild_24(net, net.my_entry())  # 2024's Confusion takes it
+	if stop != "" or wild:
+		bn = stop if stop != "" else Lasting.CONFUSED
+	top.add_child(_tile("Bonus action", _tile_words(bn, t.text if not bonus_used and bopts.size() and stop == "" and not wild else t.text2, true), BONUS_COL, bonus_used or bopts.is_empty() or stop != "" or wild,
+		why if stop != "" else ((func(): _blocked("bonus")) if wild else _bonus_list)))
 	low.add_child(_move_tile(tu, kit))
 	var ru: bool = net.reaction_used
-	var slow := Lasting.slow(Play.conditions(ch)) if not ch.is_empty() else ""  # the Slow spell and its kin
+	var slow := Lasting.no_react(Play.conditions(ch)) if not ch.is_empty() else ""  # the Slow spell and its kin
 	if stop != "" or slow != "":
 		top.add_child(_tile("Reaction", _tile_words(stop if stop != "" else slow, t.text2), Color("#6cc08a"), true, why if stop != "" else func(): net.say("turn", "%s: no reactions." % slow, 3.0)))
 	else:

@@ -105,8 +105,8 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 		out.dis.append("restrained")
 	if ab == "dex" and "Dodging" in on and not AttackMode.still(on):
 		out.adv.append("dodging")
-	if ab == "str" and Lasting.weak(conds) != "":
-		out.dis.append("weakened")
+	if Lasting.bad(conds, ab) != "":
+		out.dis.append(Lasting.bad(conds, ab))
 	if ab == "dex":
 		out["slow"] = Lasting.less(conds)
 	out["tired"] = tired(on)
@@ -160,6 +160,8 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 		out.max = (k.get("max", []) as Array).any(func(x): return _is(st, x))
 		if k.get("fight", false) == true and how.get("fight", false) == true:
 			out.adv.append("you're fighting it")
+	if how.get("hurt", false) == true:  # Hideous Laughter, as it takes damage (core/turn_due.gd _hurts)
+		out.adv.append("it was hurt")
 	out.mode = 1 if out.adv.size() and out.dis.is_empty() else (-1 if out.dis.size() and out.adv.is_empty() else 0)
 	if how.get("baned") is Array and (how.baned as Array).size():
 		out["bane"] = true

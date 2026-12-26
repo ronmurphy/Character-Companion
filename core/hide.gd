@@ -78,7 +78,7 @@ static func passive(tk: Dictionary, conds: Array = []) -> int:
 	var st := Monsters.of(tk)
 	var m := RegEx.create_from_string("(?i)passive perception (\\d+)").search(str(st.get("senses", "")))
 	var n := int(m.get_string(1)) if m != null else 10 + Checks.monster_bonus(st, Checks.of("search"))
-	return n - (5 if Checks.monster_bad(conds).size() else 0)
+	return n - (5 if Checks.monster_bad(conds, "wis").size() else 0)
 
 # Hidden from this creature with total n.
 static func from(n: int, tk: Dictionary, conds: Array = []) -> bool:

@@ -2179,10 +2179,10 @@ func _woke_rec(conds: Array, before: Dictionary) -> Dictionary:
 	var hits: Dictionary = before.hits if not before.is_empty() and now - int(before.at) < 2000 else {}
 	return {"conds": conds, "hits": hits, "fight": str(fight.get("id", "")), "round": int(fight.get("round", 0)), "at": now}
 
-# Whether damage would end something on it now.
+# Whether damage would end something on it now, or have it save again.
 func naps(id: String) -> bool:
 	var e: Dictionary = Fight.entry(fight, id) if in_fight() else {}
-	return e.get("conds", []).any(func(c): return Fight.holds_of(e, str(c.n)).any(func(x): return x.get("wake", false) == true))
+	return e.get("conds", []).any(func(c): return Fight.holds_of(e, str(c.n)).any(func(x): return x.get("wake", false) == true)) or TurnDue.hurting(self, e).size() > 0
 
 func wake(id: String, n := 0, key := "") -> Array:
 	var off := []
@@ -2198,7 +2198,16 @@ func wake(id: String, n := 0, key := "") -> Array:
 		fight_op({"op": "cond", "id": id, "n": c.n, "on": false, "wake": true})  # (only what damage ends)
 	if _woken.has(id):
 		_woken[id].hits[key] = int(_woken[id].hits.get(key, 0)) + n
+	# "Each time it takes damage" it saves again (Hideous Laughter, Dominate Person): a line for the DM (core/turn_due.gd
+	# _hurts), one for each hit, the same one when the DM counts that hit again.
+	for uid in TurnDue.hurting(self, Fight.entry(fight, id)) if in_fight() and n > 0 else []:
+		var k := "hurt|%s|%s|%s" % [id, key if key != "" else new_id(), uid]
+		_hurt_by[k] = int(_hurt_by.get(k, 0)) + n
+		if not dids().has(k):
+			due_did(k, {"t": TurnDue.HURT})
 	return off
+
+var _hurt_by := {}  # each of those lines → what that hit took
 
 # The DM's map: whoever holds a creature moved off without it, said on its token at once, with Bring along
 # (ui/map_view.gd drag_flash; the user, 2026-12-24).
@@ -2309,6 +2318,13 @@ func _mconc_tick(now: int) -> void:
 
 # n of a hit's damage taken back off a creature: asleep again when none is left of any.
 func _asleep_again(id: String, n: int, key: String) -> void:
+	for k in dids().keys().filter(func(x): return str(x).begins_with("hurt|%s|%s|" % [id, key])):
+		_hurt_by[k] = int(_hurt_by.get(k, 0)) - n
+		if _hurt_by[k] <= 0:  # a miss after all: no save for it, and one that was made counts no more
+			var was: Dictionary = dids()[k]
+			due_did(k, {})
+			if was.has("nap"):
+				load("res://ui/turn_due.gd")._nap_back(self, {"id": id, "l": [], "did": was})
 	var w: Dictionary = _woken.get(id, {})
 	if w.is_empty() or not w.hits.has(key):
 		return
@@ -4158,6 +4174,8 @@ func take_hit(h: Dictionary) -> void:
 		e["raw"] = raw  # for a bard's Cutting Words (core/reactions.gd _taken_less)
 	if h.get("image", false) == true:
 		e["image"] = true
+	if h.has("cond_again") and str(h.get("ed", "")) != "":  # (which year's Confusion: core/turn_due.gd cause)
+		e["of"] = {"n": str(h.get("attack", "")).left(60), "magic": h.get("magic", false) == true, "ed": str(h.ed).left(4)}
 	if h.has("save_made"):
 		e["saved"] = h.save_made == true
 		e["save_only"] = only
@@ -5760,6 +5778,8 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 		var tired: String = load("res://core/item_play.gd").lethargy(ch, true)
 		if tired != "":
 			return "%s: you can't move or take actions or a bonus action. Reactions are still yours." % tired
+	if kind == "bonus" and TurnDue.wild_24(self, e):
+		return "Confused: no bonus actions."
 	var tu := my_turn()
 	var used := int(tu.get("attacks", 0))
 	# Haste's one attack (ui/turn_ui.gd); Flurry of Blows' two unarmed strikes, the bonus action's own
@@ -7015,7 +7035,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			else:
 				put.erase("wake")
 			if on and str(op.get("again", "")) != "":
-				put["again"] = str(op.again).left(40)  # "CON save, DC 15": it saves again as each of its turns ends (core/reminders.gd)
+				put["again"] = str(op.again).left(60)  # "CON save, DC 15": it saves again as each of its turns ends (core/reminders.gd)
 				put["since"] = str(op.get("since", _turn_key())).left(100)  # (that turn's end isn't its next one's: core/turn_due.gd _nap)
 				put["then"] = _then_clean(op.get("then"))
 			else:
@@ -7053,7 +7073,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				elif uid == "":
 					put.erase("more")  # the DM's own word on it
 			var fell: bool = on and n == "Unconscious" and up and not Fight._cond_of(e, "Prone").is_empty()
-			_fight_log("%s: %s %s%s." % [line_name(e, sec), n + (" and Prone" if fell else ""), "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""], sec)
+			if op.get("quiet", false) != true:  # (only its count of saves changed: ui/turn_due.gd _nap_end)
+				_fight_log("%s: %s %s%s." % [line_name(e, sec), n + (" and Prone" if fell else ""), "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""], sec)
 			if str(e.get("dev", "")) != "" and str(e.dev) != from:
 				_route(str(e.dev), {"t": "fight_cond", "n": n, "on": on, "undo": op.get("undo", false) == true, "why": str(op.get("why", "")).substr(0, 80)})
 		"harm":
@@ -7104,8 +7125,9 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					dl[dk]["fx"] = (dr.fx as Array).slice(0, 20).filter(func(x): return x is Array and x.size() == 2).map(func(x): return [str(x[0]).left(40), str(x[1]).left(60)])
 				if dr.get("nap") is Dictionary:  # a save made again, and what it ended (ui/turn_due.gd _nap_back)
 					dl[dk]["nap"] = {"up": dr.nap.get("up", false) == true, "sec": dr.nap.get("sec", false) == true, "seen": dr.nap.get("seen", false) == true}
-					if dr.nap.get("lr", false) == true:
-						dl[dk].nap["lr"] = true
+					for x in ["lr", "made"]:
+						if dr.nap.get(x, false) == true:
+							dl[dk].nap[x] = true
 					if dr.nap.get("l") is Array:
 						dl[dk].nap.merge({"lead": str(dr.nap.get("lead", "")).left(60), "now": U.ag(dr.nap, "now").slice(0, 4).map(func(x): return str(x).left(20)), "l": (dr.nap.l as Array).slice(0, 8).filter(func(x): return x is Dictionary).map(_held_clean)})
 					for x in ["uid", "again"]:
@@ -7968,7 +7990,7 @@ func readied(a := {}) -> bool:
 
 # The Slow spell and its like (core/lasting.gd): no reactions, a readied attack, spell or move among them. "" for none.
 func no_reacts() -> String:
-	return Lasting.slow(load("res://core/play.gd").conditions(ch)) if ch is Dictionary and not ch.is_empty() else ""
+	return Lasting.no_react(load("res://core/play.gd").conditions(ch)) if ch is Dictionary and not ch.is_empty() else ""
 
 # Ready in your last turn, and your next one hasn't started.
 func _ready_open() -> bool:

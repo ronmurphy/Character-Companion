@@ -3750,8 +3750,8 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 		var dev: String = str(net.my_id()) if tk.get("me", false) else str(tk.get("owner", ""))
 		var h := {"from": "%s's %s" % [who, sp.name], "who": who, "attack": str(sp.name), "to": str(tk.get("name", "")), "dmg": dmg, "type": hit_type, "magic": true}  # a spell
 		h.merge(how)
-		if h.get("at_turn", false) == true:
-			h["ed"] = _rules()  # (2014's Stinking Cloud goes round corners: core/table_net.gd _zone_shape)
+		if h.get("at_turn", false) == true or h.has("cond_again"):
+			h["ed"] = _rules()  # (2014's Stinking Cloud goes round corners: core/table_net.gd _zone_shape; which year's Confusion: core/turn_due.gd wild_24)
 		if how.has("magic"):
 			h["magic"] = how.magic
 		var mine: Dictionary = each.get(str(tk.get("id", "")), {})
@@ -9005,7 +9005,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# 2014 Contagion: an attack with no damage, and on a hit "a disease of your choice", on the DM's card (the read of
 	# 2026-12-25: the to-hit was rolled and nothing went).
 	if ill != "" and hit_total != null and not spell_nat1:
-		_send_attack(str(sp.name), int(hit_total), spell_crit, 0, "", false, _sc_how(sp.merged({"save": null}, true), sc.choose[ill], sc.choose[ill].get("cond", [])).merged({"rolls": spell_rolls}))
+		_send_attack(str(sp.name), int(hit_total), spell_crit, 0, "", false, _sc_how(sp.merged({"save": null}, true), sc.choose[ill].merged({"three": sc.get("three")}), sc.choose[ill].get("cond", [])).merged({"rolls": spell_rolls}))
 	if not twin.is_empty():
 		await _twin_attack(sp, twin, maxi(got, int(sp.level)), sc if sc_dmg or sc_hit else {}, miss_half)
 	if str(sp.name) == "Telekinesis" and sc.is_empty():
@@ -9154,6 +9154,10 @@ func _heavy_put(r: Dictionary, id: String) -> void:
 	if _rules() == "2024" and r.has("cond_again"):  # "Disadvantage on saves against the spell": the later ones too
 		r["heavy_all"] = true
 		r["cond_again"] = str(r.cond_again) + ", disadvantage"
+	if _rules() == "2024" and r.has("cond_hurt"):
+		r["cond_hurt"] = str(r.cond_hurt) + ", disadvantage"
+	if _rules() == "2024" and r.has("cond_three"):
+		r["cond_three"] = r.cond_three.merged({"again": str(r.cond_three.again) + ", disadvantage"}, true)
 
 # Transmuted Spell: which type becomes which. []: closed, not cast.
 # is_now: its type, when it's picked at the cast.
@@ -9736,6 +9740,10 @@ func _sc_how(sp: Dictionary, sc: Dictionary, conds: Array) -> Dictionary:
 		x["conc_dc"] = dc
 	if sc.get("resave", false) == true:
 		x["cond_again"] = "%s save, DC %d" % [str(sp.save).to_upper(), dc]
+	if sc.get("three") is Dictionary:  # (words of its own: an older DM's app would end it at the first save made)
+		x["cond_three"] = {"again": "%s save, DC %d" % [str(sc.three.ab).to_upper(), dc], "then": sc.three.then}
+	if str(sc.get("hurt", "")) != "":
+		x["cond_hurt"] = "%s save, DC %d%s" % [str(sp.save).to_upper(), dc, ", with advantage" if sc.hurt == "adv" else ""]
 	if sc.get("wake", false) == true:
 		x["cond_wake"] = true  # Sleep: damage ends it (core/table_net.gd wake)
 	return x

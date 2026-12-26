@@ -14,14 +14,14 @@ The states are those of [srd-reading.md](../srd-reading.md).
 | Blight | p. 122; 8d8, not undead or constructs, plants at the most | p. 113; plants fail | `core/save_edge.gd` KINDS | srd_kinds | right |
 | Charm Monster | – | p. 115; WIS, advantage in a fight, ends when you or allies damage it | Charmed, one more a slot level; damage ends it (`wake`), anyone's | srd_kinds, spells_mid | **fixed** |
 | Compulsion | p. 126; those who can't be charmed succeed | p. 117; Charmed | in_app save_cond, up to 12 picked | srd_kinds | right |
-| Confusion | p. 127; 10 ft radius, 5 more a slot level; no reactions | p. 117; no bonus actions either | Placed on the map, always 10 ft; the note leaves out 2024's bonus actions | srd_review2 | **partly** |
+| Confusion | p. 127; 10 ft radius, 5 more a slot level; no reactions | p. 117; no bonus actions either | Placed on the map, wider with a higher slot. A failure puts Confused on (`core/lasting.gd`): no reactions, and by 2024's spell no bonus actions; a line and a button as its turn starts for the d10, with a d8 (2014) or a d4 (2024) for a 1's direction (`core/turn_due.gd _wild`), on a player's own phone too; the save as its turn ends. What the d10 says is said, not enforced | srd_review2, spells_high, resave_three | **fixed** |
 | Conjure Minor Elementals | p. 128; a minute, elementals of CR 2 or less, more at 6 and 8 | p. 118; 15 ft: 2d8 of a picked type on any attack, 1d8 a slot level | 2024: on any attack at a creature in its 15 ft, the type picked each time, 1d8 more a slot level (`core/srd_spells.gd rider_of`). 2014: the words | spells_high | **fixed** |
 | Conjure Woodland Beings | p. 129; fey of CR 2 or less | p. 118; 10 ft: WIS, 5d8 force, half; Disengage as a bonus action | 2024: damage from the concentration line; Disengage in the bonus action's list (`core/bonus.gd`). 2014: the words | srd_duet_1223, spells_mid | **fixed** (2024) |
 | Control Water | p. 130; whirlpool 2d8, STR, half | p. 119; as a turn ends there | Damage later | | right, no check |
 | Death Ward | p. 133; 1 HP instead of 0, 8 hours | p. 122; the same | `core/play.gd zero_hp`: 1 HP instead of 0, and the spell over; the DM's Undo of the hit gives both back. An instant death: words | item_play, spells_mid | **fixed** |
 | Dimension Door | p. 135; 500 ft, no sight needed, one friend | p. 123; the same | in_app teleport 500: the map's squares; away from the map: "you can see, picture, or say how far off it is" | fight_end, spells_mid | **fixed** |
 | Divination | p. 136; 25 gp used up, ritual | p. 125; the same, druid and wizard too | `core/materials.gd`, ritual | | right, no check |
-| Dominate Beast | p. 137; longer with slots 5, 6, 7 | p. 125; ranger too | save_cond, KINDS, `core/play.gd longer_at` | srd_kinds | right |
+| Dominate Beast | p. 137; longer with slots 5, 6, 7 | p. 125; ranger too | save_cond, KINDS, `core/play.gd longer_at`; the save again each time it takes damage: a line and a button for the DM (`core/turn_due.gd _hurts`) | srd_kinds, resave_three | **fixed** |
 | Fabricate | p. 141; 10 minutes, a 10-ft cube | p. 129; 10 minutes | 2014's cube is 10 ft. 2024 says 1 minute | spells_mid (the cube) | **fixed** (2014), **wrong** (2024's casting time) |
 | Faithful Hound | p. 142; its bite is an attack roll, 4d8 piercing | p. 129; DEX, 4d8 force | Damage on the status row; 2014's bite rolls to hit with your spell attack (`core/srd_spells.gd BITES`) | spells_mid | **fixed** |
 | Fire Shield | p. 144; cold or fire resistance, 2d8 back at a melee hit | p. 132; the same | Asks warm or chill, ring, 2d8; the resistance counts (`core/srd_spells.gd shield_resist`); 2014's text is the book's | fight_end, spells_mid | **fixed** |
@@ -46,7 +46,7 @@ The states are those of [srd-reading.md](../srd-reading.md).
 
 1. Wall of Fire: everyone it appears on, not one; its line or ring on the map.
 2. Polymorph: the beast's form for a player who isn't a druid.
-3. Confusion's radius with a higher slot; 2024's bonus actions in its note.
+3. (Done 2026-12-26: Confusion.) Dominate Beast on a player in a beast's shape: only creatures can be aimed at.
 4. Conjure Minor Elementals 2024: spell attacks, the slot, the type, 15 ft. Freedom of Movement 2024's extra targets.
 5. Giant Insect 2024's stat block.
 6. Casting times of 2024: Fabricate, Hallucinatory Terrain, Private Sanctum (and other levels').

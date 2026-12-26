@@ -13,7 +13,7 @@ SRD 5.1 (2014) and SRD 5.2.1 (2024), 31 spells in each, the same names in both. 
 | Disintegrate | p. 135: 60 ft, DEX, 10d6 + 40, nothing on a save, +3d6; dust at 0 HP | p. 124: the same | `ui/sheet.gd _cast`; the DM's card says the dust | srd_area | right; the dust **fixed**, no check of its own |
 | Eyebite | p. 141: 60 ft, WIS, asleep, panicked or sickened; again each turn | p. 129: sickened is Poisoned | The words; no save on the DM's card (known) |  | **partly** (known) |
 | Find the Path | p. 143: 1 minute, conc. 24 hours | p. 131: conc. 1 day | Concentration |  | at the table |
-| Flesh to Stone | p. 145: 60 ft, CON, Restrained; 3 saves or 3 failures; not on what isn't flesh | p. 133: constructs succeed; made: Speed 0 a turn | `data/in_app.json`, `core/save_edge.gd`; the three of a kind, and 2024's Speed 0, in a note for the DM | srd_kinds | **partly** |
+| Flesh to Stone | p. 145: 60 ft, CON, Restrained; 3 saves or 3 failures; not on what isn't flesh | p. 133: constructs succeed; made: Speed 0 a turn | `data/in_app.json`, `core/save_edge.gd`. The save again as each of its turns ends, counted (`Fight.three`): three failed and it's Petrified instead of Restrained, held by the same concentration, three made and it's free; the Undo and a Legendary Resistance put the count right. 2024's Speed 0 in a note for the DM | srd_kinds, resave_three | the count **fixed**; Speed 0 in words: **partly** |
 | Forbiddance | p. 146: 10 min, ritual; 5d10 radiant or necrotic, entering or starting; no save | p. 133: entering or ending; aberrations too | `SrdSpells.start_later`, type asked | srd_duet_1223, review5 | right |
 | Freezing Sphere | p. 147: 300 ft, 60-ft sphere, CON, 10d6 half, +1d6; a globe kept | p. 134: the same; trapped: Restrained | `ui/sheet.gd _send_area`; ice and the kept globe: words |  | right, no check |
 | Globe of Invulnerability | p. 149: Self, 10 ft; spells of level 5 or lower do nothing inside | p. 136: the same | Concentration only: no ring, and the DM's card doesn't say it |  | **missing** |
@@ -42,7 +42,7 @@ SRD 5.1 (2014) and SRD 5.2.1 (2024), 31 spells in each, the same names in both. 
 
 1. The walls (Blade Barrier, Fire, Ice, Thorns): drawn on the map, players' own characters in them.
 2. Harm on a player's own sheet: the floor of 1 hit point (2014) and the lower maximum.
-3. Flesh to Stone's count to three.
+3. Flesh to Stone: 2024's Speed 0 after a save made; stone for good when the concentration lasts the whole minute: by hand.
 4. Globe of Invulnerability: said to the DM when a spell of its level or lower goes in.
 5. Wind Walk.
 6. Irresistible Dance's effect on the rolls.

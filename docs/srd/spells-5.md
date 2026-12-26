@@ -15,10 +15,10 @@ Class lists: right in both years. 2024 by a script against the spell headers; 20
 | Cone Of Cold | p. 127: 8d8 cold, 60-ft cone, CON half, +1d8 | p. 117: the same | `_cast`, `_send_area` | spellcasting | right, no check |
 | Conjure Elemental | p. 128: a CR 5 elemental, 1 minute to cast; hostile when concentration breaks | p. 118: a spirit: 8d8, DEX, Restrained | 2014: concentration only, the DM adds it. 2024: `data/in_app.json`; the 4d8 is known |  | **partly** |
 | Contact Other Plane | p. 129: INT save DC 15, or 6d6 psychic and insane till a long rest | p. 119: the same; Incapacitated | DC 15; your own INT save asked at the cast (`ui/sheet.gd _own_save`): 6d6 psychic, 2024 Incapacitated until a long rest, 2014 in words | spells_mid | **fixed** |
-| Contagion | p. 129: melee spell attack; one of six diseases; CON saves, 3 made or 3 failed | p. 119: CON save: 11d8 necrotic and Poisoned; 3 made or 3 failed | 2014: asks which disease before the cast (closed: nothing spent), and the to-hit goes to the DM with it; Blinding Sickness puts Blinded on, the others in words. 2024 right. The count of saves (and 2024's ability): words | srd_area, spells_mid, wizard_casts | **fixed** |
+| Contagion | p. 129: melee spell attack; one of six diseases; CON saves, 3 made or 3 failed | p. 119: CON save: 11d8 necrotic and Poisoned; 3 made or 3 failed | 2014: asks which disease before the cast (closed: nothing spent), and the to-hit goes to the DM with it; each disease is a word on the creature (`core/lasting.gd ILL`) with its disadvantage on checks and saves, Filth Fever's on Strength attacks too, Mindfire's d10 as Confusion's. The save again as each of its turns ends, counted till three are made or failed (`Fight.three`, `ui/turn_due.gd _nap_end`), both years. In words: Flesh Rot's vulnerability, Seizure's Dexterity attacks, Slimy Doom's stun, 2024's ability | srd_area, spells_mid, wizard_casts, resave_three | **fixed** |
 | Creation | p. 132: a 5-ft cube, longer by material | p. 121: the same | The words |  | at the table |
 | Dispel Evil And Good | p. 136: five kinds have disadvantage on you; ends for a touch or a Dismissal (attack, CHA save) | p. 124: the same, Dismissal with no attack | No to-hit at the cast (`NO_ATTACK`); disadvantage on the DM's card for those five kinds (`core/item_play.gd against`). Break Enchantment and Dismissal: words | spells_mid | **fixed** |
-| Dominate Person | p. 138: a humanoid, WIS, Charmed; longer with 6th, 7th, 8th | p. 126: the same | `data/in_app.json`, `core/save_edge.gd`, `core/play.gd longer_at` | srd_kinds, srd_fixes | right |
+| Dominate Person | p. 138: a humanoid, WIS, Charmed; longer with 6th, 7th, 8th | p. 126: the same | `data/in_app.json`, `core/save_edge.gd`, `core/play.gd longer_at`; the save again each time it takes damage: a line and a button for the DM (`core/turn_due.gd _hurts`) | srd_kinds, srd_fixes, resave_three | **fixed** |
 | Dream | p. 138: WIS or 3d6 psychic and no rest | p. 126: the same | `damageWhen` later, on the status row | srd_duet_1223 | right |
 | Flame Strike | p. 145: 4d6 fire + 4d6 radiant, DEX half; +1d6 to one, your choice | p. 132: 5d6 + 5d6, both grow | `plus_of`, `plus_dice`; 2014: always the fire | srd_damage | **partly** (2014) |
 | Geas | p. 148: WIS, Charmed 30 days, 5d10 once a day; 7th a year, 9th for good | p. 135: the same | `data/in_app.json`; `core/srd_spells.gd days_of` is 30 days with any slot | review5, srd_duet_1223 | **partly** |
@@ -52,5 +52,6 @@ Class lists: right in both years. 2024 by a script against the spell headers; 20
 4. Arcane Hand: a token that can be hit, with its AC and hit points; 2014's Grapple and Push by the app.
 5. 2024 casting times: Awaken, Hallow, Legend Lore, Scrying.
 6. 2014 Flame Strike's extra die, fire or radiant. Geas with a 7th-level slot or higher.
-7. Contagion's three saves made or failed, counted; 2024's picked ability.
+7. Contagion: 2024's picked ability; Flesh Rot's vulnerability, Seizure's attacks and Slimy Doom's stun, by the app; on a player.
+   Dominate Person on a player: only creatures can be aimed at.
 8. Dispel Evil and Good's Dismissal and Break Enchantment as buttons.

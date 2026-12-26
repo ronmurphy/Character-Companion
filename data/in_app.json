@@ -990,6 +990,10 @@
 		"Contagion": [
 			{
 				"do": "save_cond",
+				"three": {
+					"ab": "con",
+					"then": []
+				},
 				"2024": {
 					"cond": [
 						"Poisoned"
@@ -1000,27 +1004,43 @@
 					"choose": {
 						"Blinding Sickness": {
 							"cond": [
-								"Blinded"
+								"Blinded",
+								"Blinding Sickness"
 							],
 							"note": "Blinding Sickness: disadvantage on WIS checks and saves too. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
 						},
 						"Filth Fever": {
+							"cond": [
+								"Filth Fever"
+							],
 							"fail": "Filth Fever",
 							"note": "Filth Fever: disadvantage on STR checks, STR saves and attacks that use STR. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
 						},
 						"Flesh Rot": {
+							"cond": [
+								"Flesh Rot"
+							],
 							"fail": "Flesh Rot",
 							"note": "Flesh Rot: vulnerable to all damage, and disadvantage on CHA checks. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
 						},
 						"Mindfire": {
+							"cond": [
+								"Mindfire"
+							],
 							"fail": "Mindfire",
 							"note": "Mindfire: disadvantage on INT checks and saves, and in combat it acts as under Confusion. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
 						},
 						"Seizure": {
+							"cond": [
+								"Seizure"
+							],
 							"fail": "Seizure",
 							"note": "Seizure: disadvantage on DEX checks, DEX saves and attacks that use DEX. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
 						},
 						"Slimy Doom": {
+							"cond": [
+								"Slimy Doom"
+							],
 							"fail": "Slimy Doom",
 							"note": "Slimy Doom: disadvantage on CON checks and saves, and any damage stuns it until the end of its next turn. CON save at the end of each of its turns: three made end it, three failed and it lasts 7 days."
 						}
@@ -1081,6 +1101,7 @@
 		"Hideous Laughter": [
 			{
 				"do": "save_cond",
+				"hurt": "adv",
 				"resave": true,
 				"cond": [
 					"Prone",
@@ -1128,6 +1149,7 @@
 		"Dominate Person": [
 			{
 				"do": "save_cond",
+				"hurt": "plain",
 				"cond": [
 					"Charmed"
 				],
@@ -1137,6 +1159,7 @@
 		"Dominate Beast": [
 			{
 				"do": "save_cond",
+				"hurt": "plain",
 				"cond": [
 					"Charmed"
 				],
@@ -1146,6 +1169,7 @@
 		"Dominate Monster": [
 			{
 				"do": "save_cond",
+				"hurt": "plain",
 				"cond": [
 					"Charmed"
 				],
@@ -1409,6 +1433,10 @@
 		"Confusion": [
 			{
 				"do": "save_cond",
+				"cond": [
+					"Confused"
+				],
+				"resave": true,
 				"fail": "confused: roll a d10 on its turns",
 				"note": "No reactions. d10 as its turn starts: 1 moves at random, 2–6 does nothing, 7–8 attacks someone near at random, 9–10 acts. It repeats the save at the end of each of its turns.",
 				"2024": {
@@ -1583,6 +1611,12 @@
 				"cond": [
 					"Restrained"
 				],
+				"three": {
+					"ab": "con",
+					"then": [
+						"Petrified"
+					]
+				},
 				"note": "It repeats the save at the end of each of its turns: three made end it, three failed turn it to stone (Petrified).",
 				"2024": {
 					"note": "It repeats the save at the end of each of its turns: three made end it, three failed turn it to stone (Petrified). If it saved: speed 0 until the caster's next turn."

@@ -835,6 +835,15 @@ static func hold_two(e: Dictionary, n: String, was: Array) -> void:
 	var now_ := hold(e, n)
 	_hold_show(e, n, [now_] + was.filter(func(h): return not (str(h.get("uid", "")) != "" and h.get("uid") == now_.get("uid")) and not (now_.has("by") and h.get("by") == now_.by)))
 
+# A save that takes three of a kind (Flesh to Stone, Contagion), as "again" has it, "CON save, DC 15: 1 made, 2 failed":
+# {save: "CON save, DC 15", made, failed}, {} for any other. (An older host's app cuts it at 40 letters.)
+static func three(again: String) -> Dictionary:
+	var m := RegEx.create_from_string("^(.*): (\\d) made(?:, (\\d))?").search(again)
+	return {"save": m.get_string(1), "made": int(m.get_string(2)), "failed": int(m.get_string(3))} if m != null else {}
+
+static func three_said(save: String, made: int, failed: int) -> String:
+	return "%s: %d made, %d failed" % [save, made, failed]
+
 # Those effects over (which: Callable of a record): true when another still holds it, or none of them was one of
 # these; false when nothing does (the condition itself is the caller's to take off).
 static func hold_off(e: Dictionary, n: String, which: Callable) -> bool:
@@ -1012,7 +1021,7 @@ static func staggered(e: Dictionary) -> Array:
 # It can't take the opportunity attack: 2024's Staggering Blow and Addle, 2014's Open Hand and what slows it (no
 # reactions at all: core/lasting.gd).
 static func no_opp(e: Dictionary) -> bool:
-	return load("res://core/lasting.gd").slow(e.get("conds", [])) != "" or ["Stagger", "Addle", "NoReact"].any(func(p): return mast_by(e, p).size() > 0)
+	return load("res://core/lasting.gd").no_react(e.get("conds", [])) != "" or ["Stagger", "Addle", "NoReact"].any(func(p): return mast_by(e, p).size() > 0)
 
 # 2024's Starry Wisp: it "can't benefit from the Invisible condition".
 static func lit(e: Dictionary) -> bool:

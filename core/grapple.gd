@@ -78,8 +78,7 @@ static func monster_side(st: Dictionary, e: Dictionary, conds: Array = [], stagg
 	var a: int = Checks.monster_bonus(st, {"skill": "athletics", "ability": "str"})
 	var c: int = Checks.monster_bonus(st, {"skill": "acrobatics", "ability": "dex"})
 	var strong: bool = a - (5 if (withered.size() or Lasting.weak(conds) != "") and bad.is_empty() else 0) >= c
-	if strong:
-		bad = Checks.monster_bad(conds, true)
+	bad = Checks.monster_bad(conds, "str" if strong else "dex")
 	if strong and withered.size():
 		bad = bad + ["%s's Staff of Withering" % str(withered[0])]
 	return {"ab": "Athletics" if strong else "Acrobatics", "bonus": a if strong else c, "mode": -1 if bad.size() else 0, "adv": [], "dis": bad, "sure": 0, "why": "", "tired": SaveEdge.tired(conds)}

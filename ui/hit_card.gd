@@ -1354,7 +1354,13 @@ static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: Strin
 			s["cond_wake"] = true  # Sleep: damage ends it (core/table_net.gd wake)
 		if str(r.get("cond_again", "")) != "":
 			s["cond_again"] = str(r.cond_again).left(40)  # Hold Person, 2024's Sleep: it saves again as its turn ends
-			s["of"] = {"n": str(r.get("attack", "")).left(60), "magic": r.get("spell", false) == true or r.get("magic", false) == true, "ed": str(r.get("ed", "")).left(4)}  # (core/turn_due.gd cause)
+		if r.get("cond_three") is Dictionary:  # Flesh to Stone, Contagion: till three are made, or three failed
+			s["cond_again"] = Fight.three_said(str(r.cond_three.get("again", "")).left(40), 0, 0)
+			s["cond_then"] = {"conds": U.ag(r.cond_three, "then")}
+		if s.has("cond_again") or str(r.get("cond_hurt", "")) != "":  # (core/turn_due.gd cause)
+			s["of"] = {"n": str(r.get("attack", "")).left(60), "magic": r.get("spell", false) == true or r.get("magic", false) == true, "ed": str(r.get("ed", "")).left(4)}
+			if str(r.get("cond_hurt", "")) != "":
+				s.of["hurt"] = str(r.cond_hurt).left(60)  # Dominate Person: a save each time it takes damage
 		if r.get("cond_only", false) == true:
 			s["cond_only"] = true  # Abjure Foes: one of move, an action, a bonus action
 		if r.get("cond_stays") is Array:
@@ -1397,6 +1403,7 @@ static func _cond_apply(net, s: Dictionary, on: bool) -> void:
 			op["only"] = true
 		if on and s.has("cond_again") and not (s.get("cond_stays") is Array and n in s.cond_stays):
 			op["again"] = s.cond_again
+			op["then"] = s.get("cond_then", {})
 		# (One that stays when the spell ends, Earthquake's Prone, isn't its concentration's to take off.)
 		if on and not by.is_empty() and not (s.get("cond_stays") is Array and n in s.cond_stays):
 			op["by"] = str(by.get("dev", ""))
@@ -1406,9 +1413,10 @@ static func _cond_apply(net, s: Dictionary, on: bool) -> void:
 		if on and str(s.get("cond_dev", "")) != "":
 			op["who"] = load("res://core/reminders.gd").id_of_dev(net, str(s.cond_dev))  # "Charmed by Mira", concentrating or not
 		net.fight_op(op)
-		# 2024's Sleep, taken back after its second save too (ui/turn_due.gd nap: the same uid).
-		if not on and s.has("cond_again") and Fight.holds_of(Fight.entry(net.fight, str(s.id)), "Unconscious").any(func(h): return str(h.get("uid", "")) == str(s.log_id)):
-			net.fight_op(op.merged({"n": "Unconscious"}, true))
+		# 2024's Sleep and Flesh to Stone, taken back after a later save too (ui/turn_due.gd nap: the same uid).
+		for w in ["Unconscious"] + U.ag(U.dg(s, "cond_then"), "conds"):
+			if not on and s.has("cond_again") and Fight.holds_of(Fight.entry(net.fight, str(s.id)), w).any(func(h): return str(h.get("uid", "")) == str(s.log_id)):
+				net.fight_op(op.merged({"n": w}, true))
 
 # ---------- 2024's Weapon Mastery (core/mastery.gd) ----------
 

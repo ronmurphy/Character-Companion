@@ -275,7 +275,7 @@ func _conds() -> void:
 			ok("…and its message says nothing of a failed save", str(ss.said).contains("Damage:") and not str(ss.said).contains("On a failed"), ss.said)
 			net.fight = {}
 			# Contagion: a disease on its hit.
-			for d in [["Blinding Sickness", ["Blinded"]], ["Flesh Rot", []]]:
+			for d in [["Blinding Sickness", ["Blinded", "Blinding Sickness"]], ["Flesh Rot", ["Flesh Rot"]]]:  # (each disease a word of its own, its three saves counted on it: tests/resave_three_check.gd)
 				ss.pick = d[0]
 				ss.asked.clear()
 				var k := await _cast(ss, "Contagion")
@@ -291,7 +291,7 @@ func _conds() -> void:
 				await _frames()
 				var ops := _sent(net, "fight_op").filter(func(o): return str(o.get("op", "")) == "cond" and o.on == true)
 				var text := _text(root)
-				ok("…the DM's card says it", (ops.size() == 1 and str(ops[0].n) == "Blinded") if d[1].size() else (ops.is_empty() and text.contains("vulnerable to all damage") and text.contains("\nHit\n")), [ops, text])
+				ok("…the DM's card says it", ops.map(func(o): return str(o.n)) == d[1] and (d[0] != "Flesh Rot" or text.contains("vulnerable to all damage")), [ops, text])
 				net.fight = {}
 		var r := await _cast(ss, "Telekinesis")
 		if y == "2024":

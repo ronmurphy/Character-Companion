@@ -1377,7 +1377,8 @@ static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 		edge = SaveEdge.at(net, tk, what.substr(0, 3))
 		SaveEdge.stagger_used(net, str(tk.get("id", "")), edge)
 	else:
-		var bad: Array = Checks.monster_bad(_fight_conds(net, str(tk.get("id", ""))), what == "Athletics")
+		var sk: Array = Rules.SKILLS.filter(func(x): return x[2] == what)  # (else "WIS check")
+		var bad: Array = Checks.monster_bad(_fight_conds(net, str(tk.get("id", ""))), str(sk[0][1]) if sk.size() else what.left(3).to_lower())
 		if what == "Athletics":  # the only skill of STR or CON
 			bad = bad + load("res://ui/hit_card.gd").withered(net, str(tk.get("id", ""))).slice(0, 1).map(func(n): return "%s's Staff of Withering" % n)
 		edge = {"adv": [], "dis": bad, "mode": -1 if bad.size() else 0, "tired": SaveEdge.tired(_fight_conds(net, str(tk.get("id", ""))))}
@@ -2953,7 +2954,7 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		ex["by_target"] = dev != "" and str(held.get("dev", "")) == dev
 	var its: Array = _fight_conds(net, str(tk.get("id", "")))
 	if Lasting.weak(its) != "" and Lasting.by_str(st, a):
-		ex.dis_more.append("Weakened: a Strength attack")
+		ex.dis_more.append("%s: a Strength attack" % Lasting.weak(its).get_slice(" −", 0))
 	ex["exhaustion"] = AttackMode.tired(its)
 	if not sh.is_empty() and load("res://core/item_play.gd").sees_invisible(sh):  # See Invisibility: no advantage from being invisible
 		its = its.filter(func(c): return c != "Invisible")

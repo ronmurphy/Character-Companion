@@ -43,7 +43,7 @@ static func _line(tu, r: Dictionary) -> Control:
 	var done: bool = r.has("did")
 	var col: Color = t.success if done else (tu.tone_col(t, "danger") if r.kind == "regen" and r.dies else tu.tone_col(t, "warn"))
 	var said := "%s: %s" % [str(r.lead), str(r.text)] if not done else "%s: %s." % [str(r.lead), str(r.did.t)]
-	var icon: String = "check" if done else {"harm": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "info": "effect", "regen": "hp", "area": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "gulp": "effect", "nap": "effect", "ask": "effect", "don": "", "burst": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect"}[str(r.kind)]
+	var icon: String = "check" if done else {"harm": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "info": "effect", "regen": "hp", "area": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "gulp": "effect", "nap": "effect", "wild": "effect", "ask": "effect", "don": "", "burst": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect"}[str(r.kind)]
 	var v := K.VB(5, [K.P({"fill": Color(col, 0.1 if done else 0.16), "radius": 9, "border": Color(col, 0.5 if done else 0.85), "bw": 1.5},
 		K.HB(7, [K.center_v(K.glyph(icon, col, 17, 0.85) if icon != "" else K.icon("shield", col, 15)), K.expand(K.L(said, t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))]), [8, 4, 8, 5])])
 	v.name = "Due_" + str(r.kind)
@@ -52,7 +52,7 @@ static func _line(tu, r: Dictionary) -> Control:
 	if done:
 		if dm and r.kind == "nap" and _nap_lr(net, r) > 0:
 			fl.add_child(_btn(tu, "Legendary Resistance (%d left)" % _nap_lr(net, r), "DueLR", nap_lr.bind(tu, r)))
-		if dm and (r.kind != "nap" or (r.did.has("nap") and (not r.has("l") or r.did.nap.has("l")))):  # (an older host's app doesn't keep what to put back)
+		if dm and (r.kind != "nap" or (r.did.has("nap") and (not r.has("l") or r.did.nap.has("l"))) or r.at == "now"):  # (an older host's app doesn't keep what to put back)
 			fl.add_child(_btn(tu, "Undo", "DueUndo", undo.bind(tu, r)))
 	else:
 		match str(r.kind):
@@ -106,6 +106,16 @@ static func _line(tu, r: Dictionary) -> Control:
 				fl.add_child(_btn(tu, "Not now", "DueSkip", don_off.bind(tu)))
 			"nap":
 				fl.add_child(_btn(tu, "Roll its %s save" % str(r.ab).to_upper(), "DueRoll", nap.bind(tu, r), true))
+				if r.at == "now":  # (its hit points were only put right)
+					fl.add_child(_btn(tu, "Not this time", "DueSkip", skip.bind(tu, r)))
+			"wild":
+				var its: bool = str(r.dev) != "" and not r.me
+				var b := _btn(tu, "Roll a d10" + (" for %s" % str(r.who) if its else ""), "DueRoll", wild.bind(tu, r, false), not its)
+				if its:
+					b.tooltip_text = "Their phone asks them: only if it's away"
+				fl.add_child(b)
+				if r.me:
+					fl.add_child(_btn(tu, "I rolled", "DueTyped", wild.bind(tu, r, true)))
 			"gulp":
 				for x in r.list:
 					fl.add_child(_btn(tu, "%s is %s" % [str(x.name), str(r.h.tie).to_lower()], "DueGulp_" + str(x.id).validate_node_name(), gulp.bind(tu, r, x)))
@@ -328,7 +338,36 @@ static func area(tu, r: Dictionary) -> void:
 
 static func skip(tu, r: Dictionary) -> void:
 	if _open(tu.net, r):
-		tu.net.due_did(str(r.k), {"t": "not this turn" if r.kind != "burst" else "no burst"})
+		tu.net.due_did(str(r.k), {"t": "not this time" if r.at == "now" and r.kind == "nap" else ("not this turn" if r.kind != "burst" else "no burst")})
+
+# Confusion's d10, and on a 1 the die for which way: the app's dice, or typed from real ones.
+static func wild(tu, r: Dictionary, typed: bool) -> void:
+	if not _open(tu.net, r):
+		return
+	var net = tu.net
+	var tree: SceneTree = tu.get_tree()
+	var t: Dictionary = tu.t
+	var n := []
+	_rolling(net, str(r.k), true)
+	for d in [10, 4 if r.y24 else 8]:
+		if n.size() and n[0] > 1:
+			break
+		var got := {}
+		if typed:
+			got = await RollPad.ask(tree, t, str(r.lead) if n.is_empty() else "A 1: which way?", "1d%d" % d, 0)
+		else:  # (the turn order is made anew when the phone's turned)
+			got = await _roll(tu, {"dice": "1d%d" % d, "type": "", "name": str(r.lead)}, str(r.id), str(r.lead)) if is_instance_valid(tu) else {"n": randi_range(1, d)}
+		if not is_instance_valid(net):
+			return
+		if not got.has("n"):
+			_rolling(net, str(r.k), false)
+			return
+		n.append(clampi(int(got.n), 1, d))
+	_rolling(net, str(r.k), false)
+	if not _open(net, r):
+		return  # the DM did it meanwhile
+	net.due_did(str(r.k), {"t": TurnDue.wild_said(n[0], n[-1], r.y24)})
+	_redraw(tu)
 
 # A shield, on this player's own turn (ui/sheet.gd don_go).
 static func don(tu, r: Dictionary) -> void:
@@ -473,7 +512,7 @@ static func nap(tu, r: Dictionary) -> void:
 	_rolling(net, str(r.k), true)
 	var tk: Dictionary = net.table_token(str(r.id))
 	var edge := SaveEdge.at(net, tk, str(r.ab), {"magic": true, "spell": "Sleep", "year": "2024", "cond": ["Unconscious"], "heavy": r.heavy} if not r.has("l") \
-		else {"magic": r.of.magic, "year": r.of.ed, "cond": (r.l as Array).map(func(h): return h.n), "heavy": r.heavy})
+		else {"magic": r.of.magic, "year": r.of.ed, "cond": (r.l as Array).map(func(h): return h.n), "heavy": r.heavy, "hurt": r.get("hurt", false)})
 	load("res://ui/hit_card.gd")._monster_d20(tu.get_tree(), tk, "%s save" % str(r.ab).to_upper(), func(d: int, d2 := 0): _napped(tu, net, r, edge, d, d2), int(edge.mode) != 0)
 
 static func _napped(tu, net, r: Dictionary, edge: Dictionary, d: int, d2: int) -> void:
@@ -492,11 +531,21 @@ static func _napped(tu, net, r: Dictionary, edge: Dictionary, d: int, d2: int) -
 static func _nap_end(net, r: Dictionary, made: bool, said: String, more := {}) -> void:
 	var e := Fight.entry(net.fight, str(r.id))
 	var no: Array = load("res://ui/hit_card.gd")._immune_to(Monsters.of(net.table_token(str(r.id))))
-	if made and (not r.has("l") or (r.l as Array).any(func(h): return str(h.n) in Play.INCAPACITATING)):
+	var c3 := Fight.three(str(r.l[0].get("again", ""))) if U.ag(r, "l").size() else {}  # Flesh to Stone, Contagion
+	if made and int(c3.get("made", 2)) >= 2 and (not r.has("l") or (r.l as Array).any(func(h): return str(h.n) in Play.INCAPACITATING)):
 		net.mconc_over(str(r.id), true)
 	if r.has("l"):
 		var l: Array = (r.l as Array).duplicate()
 		var then: Array = [] if made else U.ag(r.then, "conds").filter(func(c): return not str(c) in no)
+		if c3.size():
+			var n1 := int(c3.made) + int(made)
+			var n0 := int(c3.failed) + int(not made)
+			if maxi(n1, n0) < 3 or (n0 >= 3 and then.is_empty()):  # one more of them; or the third failure, and it stays for good
+				for h in l:
+					net.fight_op(_held_op(r, h.merged({"again": Fight.three_said(str(c3.save), n1, n0) if n0 < 3 else "", "then": h.get("then", {}) if n0 < 3 else {}}, true)).merged({"quiet": true}))
+				net.due_did(str(r.k), {"t": "%s: %s" % [said, "%d made, %d failed so far" % [n1, n0] if n0 < 3 else "three failed, %s stays" % TurnDue.names_of(l)],
+					"nap": {"up": false, "made": made, "l": l, "now": [], "lead": str(r.lead)}.merged(more)})
+				return
 		if made or then.size():
 			# What its concentration holds beside them goes too (2024's Hideous Laughter: Prone, with no save of its own).
 			for c in e.get("conds", []):
@@ -527,7 +576,7 @@ static func _held_op(r: Dictionary, h: Dictionary) -> Dictionary:
 static func _nap_lr(net, r: Dictionary) -> int:
 	var tk: Dictionary = net.table_token(str(r.id))
 	var n: Dictionary = U.dg(r.get("did", {}), "nap")
-	var left: Array = Monsters.lr_left(Monsters.of(tk), int(tk.get("lr", 0)), tk.get("lair", false) == true) if n.size() and n.get("up", false) != true else []
+	var left: Array = Monsters.lr_left(Monsters.of(tk), int(tk.get("lr", 0)), tk.get("lair", false) == true) if n.size() and n.get("up", false) != true and n.get("made", false) != true else []
 	return int(left[0]) if left.size() else 0
 
 static func nap_lr(tu, r: Dictionary) -> void:
@@ -560,9 +609,11 @@ static func _nap_back(net, r: Dictionary) -> void:
 		var l := U.ag(n, "l")
 		for c in U.ag(n, "now"):
 			net.fight_op({"op": "cond", "id": str(r.id), "n": str(c), "on": false, "uid": str(l[0].get("uid", "")) if l.size() else "", "undo": true})
-		for h in l if up or U.ag(n, "now").size() else []:
-			if not over.call(str(h.get("uid", ""))) and held.call(h):
-				net.fight_op(_held_op(r, h))
+		# Three of a kind: only the count goes back, on what's on it still.
+		var count: bool = not up and U.ag(n, "now").is_empty() and l.size() > 0 and Fight.three(str(l[0].get("again", ""))).size() > 0
+		for h in l if up or count or U.ag(n, "now").size() else []:
+			if not over.call(str(h.get("uid", ""))) and held.call(h) and (not count or Fight.holds_of(Fight.entry(net.fight, str(r.id)), str(h.n)).any(func(x): return str(x.get("uid", "")) == str(h.get("uid", "")))):
+				net.fight_op(_held_op(r, h).merged({"quiet": count}))
 		return
 	if up and over.call(str(n.get("uid", ""))):
 		return
@@ -622,7 +673,7 @@ static func undo(tu, r: Dictionary) -> void:
 		if r.h.react:
 			net.fight_op({"op": "reacted", "id": str(r.id), "on": false})
 	_oil_back(net, r.did)
-	net.due_did(str(r.k), {})
+	net.due_did(str(r.k), {"t": TurnDue.HURT} if r.kind == "nap" and r.at == "now" else {})
 	tu.mark_dirty()
 
 static func _oil_back(net, did: Dictionary) -> void:

@@ -292,7 +292,7 @@ static func roll_monster(tk: Dictionary, c: Dictionary, dc_n: int, d20 := -1, co
 	var b := monster_bonus(Monsters.of(tk), c)
 	var d := d20 if d20 >= 1 else randi_range(1, 20)
 	var dice := [d]
-	if monster_bad(conds, str(c.get("ability", "")) == "str").size() and d20 < 1:
+	if monster_bad(conds, str(c.get("ability", ""))).size() and d20 < 1:
 		dice.append(randi_range(1, 20))
 		d = dice.min()
 	var off: int = load("res://core/save_edge.gd").tired(conds)  # 2024's Exhaustion
@@ -300,9 +300,10 @@ static func roll_monster(tk: Dictionary, c: Dictionary, dc_n: int, d20 := -1, co
 
 # What gives a creature disadvantage on ability checks: Poisoned, and Frightened (while it can see what scares it);
 # a flesh golem that took fire damage. Both years. 2014's Exhaustion, from its first level.
-# strong: a check of its Strength (core/lasting.gd: a gold dragon's Weakening Breath).
-static func monster_bad(conds: Array, strong := false) -> Array:
-	return (["weakened"] if strong and load("res://core/lasting.gd").weak(conds) != "" else []) + load("res://core/attack_mode.gd").names(conds).filter(func(n): return n in ["Poisoned", "Frightened", "Aversion To Fire"] or (str(n).begins_with("Exhaustion ") and Monsters.table_year() != "2024")).map(func(n): return str(n).to_lower())
+# ab: the check's ability (core/lasting.gd: a gold dragon's Weakening Breath, 2014's Contagion).
+static func monster_bad(conds: Array, ab := "") -> Array:
+	var bad: String = load("res://core/lasting.gd").bad(conds, ab, true)
+	return ([bad] if bad != "" else []) + load("res://core/attack_mode.gd").names(conds).filter(func(n): return n in ["Poisoned", "Frightened", "Aversion To Fire"] or (str(n).begins_with("Exhaustion ") and Monsters.table_year() != "2024")).map(func(n): return str(n).to_lower())
 
 # "It finds Eri" from "It finds them." (a check on a player, by name).
 static func on_name(words: String, who: String) -> String:
