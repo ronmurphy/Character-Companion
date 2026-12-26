@@ -7,7 +7,8 @@ const TurnDue := preload("res://core/turn_due.gd")
 const TurnDueUi := preload("res://ui/turn_due.gd")
 const ItemSpells := preload("res://core/item_spells.gd")
 const SaveAsk := preload("res://ui/save_ask.gd")
-const EVERY_ONE := 40
+const TurnUi := preload("res://ui/turn_ui.gd")
+const EVERY_ONE := 68
 
 # The turn order, for a due line's button (ui/turn_due.gd).
 class Turns extends Node:
@@ -31,6 +32,8 @@ func _run() -> void:
 	await _darts()
 	await _nap_foe()
 	await _nap_me()
+	await _charm_24()
+	await _charm_14()
 	if ran != EVERY_ONE:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or EVERY_ONE is old)" % [ran, EVERY_ONE])
 		failed += 1
@@ -227,3 +230,119 @@ func _nap_me() -> void:
 	if root.has_node("HitCards"):
 		root.get_node("HitCards").queue_free()
 	await _frames()
+
+# ---------- a bard's Countercharm ----------
+
+func _peer(charm: int) -> Dictionary:
+	return {"state": "in", "char": "Lyra", "name": "phone", "device": "dev2", "tcp": null, "out": [], "charm": charm}
+
+func _scare(net, id: String, more := {}) -> void:
+	var h: Dictionary = {"id": id, "from": "Dragon", "to_dev": net.my_id(), "to": "Eri", "attack": "Frightful Presence", "dmg": 0, "type": "", "save_ab": "wis", "dc": 12, "save_only": true, "half": false, "cond_fail": "Frightened"}.merged(more, true)
+	net.log_put(h.merged({"k": "hit"}))
+	net._hit_in(h)
+
+func _charm_btn() -> Control:
+	return root.find_child("Again_charm", true, false)
+
+func _charm_24() -> void:
+	var net = _host()
+	net.ch = hero("Fighter", 5, [], "2024", {"maps": net.ch.maps})
+	net.fight.list[0].dev = net.my_id()
+	net.fight.list[2].name = "Lyra"
+	net._hits = {}
+	var toks: Array = net.ch.maps[0].tokens
+	toks[0].owner = net.my_id()
+	toks.append({"id": "holt", "name": "Lyra", "owner": "dev2", "c": 10, "r": 16})
+	net.peers = {2: _peer(24)}
+	_scare(net, "c1")
+	await _roll(3)
+	ok("failed against Frightened, a 2024 bard 30 ft away: the row offers Countercharm, whose reaction it is", _charm_btn() != null and _labels(root).any(func(x): return x.text.contains("Lyra's reaction, if they say yes")), _labels(root).map(func(x): return x.text))
+	tap(_up(_charm_btn()))
+	await _frames(10)
+	var e: Dictionary = net.log_entry("c1")
+	ok("…the whole save again with advantage: two new d20s, the higher one", str(e.get("save_said", net.combat_log)).contains("Countercharm: a new roll with advantage"), e)
+	var got: Array = net.peers[2].out.map(func(b): return b.get_string_from_utf8()).filter(func(x): return x.contains('"t":"charm"'))
+	ok("…and Lyra's phone is told, once", got.size() == 1 and got[0].contains("Eri"), got)
+	for x in [["35 ft away", func(): toks[-1].r = 17], ["with the reaction spent", func(): net.fight.list[2]["reacted"] = true], ["down or Incapacitated (her phone says so)", func(): net.peers[2].charm = 0], ["a save against Prone", func(): pass]]:
+		toks[-1].r = 16
+		net.fight.list[2].erase("reacted")
+		net.peers[2].charm = 24
+		x[1].call()
+		_scare(net, "c-" + x[0], {"cond_fail": "Prone"} if x[0].ends_with("Prone") else {})
+		await _roll(3)
+		ok("…not offered: " + x[0], _charm_btn() == null)
+	# Two rolls of one dragon's: the reaction gone meanwhile.
+	net.peers[2].charm = 24
+	var q := {"kind": "save", "d": 3, "dice": [3, 9], "mode": "dis", "bonus": 0, "plus": [], "dc": 12, "title": "WIS save", "notes": [], "charm": func(): return net.charmer({"cond_fail": "Charmed"}, 24)}
+	var Again = load("res://core/again.gd")
+	var l: Array = Again.options(net.ch, q)
+	ok("a save against Charmed too", l.size() == 1 and l[0].id == "charm", l)
+	await load("res://ui/again.gd")._take(self, Themes.get_theme("obsidian"), net.ch, q, l[0], null)
+	ok("a roll with disadvantage: the two cancel, one new d20", q.mode == "" and q.dice.size() == 1, q)
+	net.fight.list[2]["reacted"] = true
+	ok("another friend used it first: gone from this one's row", Again.options(net.ch, q.merged({"d": 3}, true)).is_empty())
+	# The bard's own phone.
+	net.fight.list[2].erase("reacted")
+	net.peers = {}
+	net.ch.features.append({"name": "Countercharm"})
+	net.reaction_used = false
+	ok("the bard's own failed save too", str(net.charmer({"cond_fail": "Charmed"}, 24).get("name", "")) == "Your" and net._me_now().charm == 24)
+	net._combat_in("dev2", {"t": "charm", "who": "Holt", "what": "WIS save"})
+	ok("a friend's use of it: the bard's reaction is spent, on every map", net.reaction_spent() and net.fight.list[0].get("reacted", false) == true and net.charmer({"cond_fail": "Charmed"}, 24).is_empty())
+	Play.set_condition(net.ch, "Stunned", true)
+	ok("a stunned bard has none to give", net.my_charm() == 0 and net._me_now().charm == 0, net.my_charm())
+	net.peers = {2: _peer(0)}
+	net._host_message(2, {"t": "me", "charm": 24})
+	ok("what a bard's phone says is in the players' list", net.players().any(func(p): return int(p.get("charm", 0)) == 24), net.players())
+	net.peers = {}
+
+func _charm_14() -> void:
+	var fe := {"features": [{"name": "Countercharm"}], "classes": [{"name": "Bard", "level": 6, "hitDie": 8}]}
+	await at_table("2014", [], fe)
+	var net = Net.get_net(self)
+	net.lock_off = false
+	net._guest_players = [{"id": net.my_id(), "name": "Eri"}]
+	var tu = TurnUi.new()
+	var acts: Array = sh.feature_acts().filter(func(x): return x.name == "Countercharm")
+	ok("2014's is an action in the turn's list", acts.size() == 1 and acts[0].turn == "action", acts)
+	var h := {"cond_fail": "Frightened"}
+	ok("nothing before it", net.save_more("wis", h).is_empty(), net.save_more("wis", h))
+	acts[0].go.call()
+	ok("begun: the action is spent, and saves against Frightened have advantage, the bard's too", net.my_turn().action and net.my_charm() == 14 and net.save_more("wis", h).get("adv", []) == ["Countercharm"], net.save_more("wis", h))
+	ok("…not against Prone", net.save_more("wis", {"cond_fail": "Prone"}).is_empty())
+	ok("…a repeated save against being Charmed too", net.save_more("wis", {"rider": {"conds": ["Charmed"]}}).has("adv"))
+	Fight.next(net.fight)
+	ok("on through the others' turns", net.my_charm() == 14)
+	while str(net.fight.cur) != "eri":
+		Fight.next(net.fight)
+	ok("…and the bard's next turn", net.my_charm() == 14 and int(net.fight.round) == 3)
+	var was: Dictionary = net.fight.duplicate(true)
+	Fight.next(net.fight)
+	ok("over as that one ends", net.my_charm() == 0)
+	net.fight = was
+	ok("…on again when the DM takes that Next back", net.my_charm() == 14)
+	Play.set_condition(net.ch, "Stunned", true)
+	net.my_charm()
+	Play.set_condition(net.ch, "Stunned", false)
+	ok("Stunned ends it for good", net.my_charm() == 0 and not net.ch.state.has("charming"))
+	net.turn = {}
+	acts[0].go.call()
+	tu.net = net
+	tu.ch = net.ch
+	tu.t = Themes.get_theme("obsidian")
+	root.add_child(tu)
+	var said: String = tu._bonus_undo("act_undo")
+	ok("Not used after all: the performance is over, the action back", net.my_charm() == 0 and not net.my_turn().action and said.contains("performance"), [said, net.my_turn()])
+	tu.queue_free()
+	# A friend near a performing bard.
+	net.ch.features = []
+	net.ch.maps[0].tokens.append({"id": "holt", "name": "Lyra", "owner": "dev2", "c": 11, "r": 5})
+	net._guest_players = [{"id": "dev2", "name": "Lyra", "charm": 14.0}]
+	ok("a friend 30 ft away: advantage, by whom", net.save_more("wis", h).get("adv", []) == ["Lyra's Countercharm"], net.save_more("wis", h))
+	Play.set_condition(net.ch, "Deafened", true)
+	ok("…not Deafened: \"must be able to hear you\"", net.save_more("wis", h).is_empty())
+	Play.set_condition(net.ch, "Deafened", false)
+	net.ch.maps[0].tokens[-1].c = 12
+	ok("…not 35 ft away", net.save_more("wis", h).is_empty())
+	net._guest_players = []
+	net.lock_off = true

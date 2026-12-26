@@ -47,6 +47,8 @@ static func offer(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary,
 			Again.spend(ch, o)  # (before its dice fly: another question may be up)
 			if o.has("item") and net != null:
 				net.use_reaction(true)
+			if o.id == "charm" and net != null:
+				net.charm_used(str(o.dev), str(q.title))
 		if fly.is_valid():
 			await fly.call()
 		if owed.size() and q.get("missed", false):
@@ -220,6 +222,29 @@ static func _take(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary,
 				if hand != null:
 					hand.add(die, n)
 			q.plus.append([n, str(o.name)])
+			return true
+		"fresh":  # Countercharm: a new roll with advantage (a disadvantage it had takes that away: one d20)
+			var both: String = "" if str(q.get("mode", "")) == "dis" else "adv"
+			var add := Again.total(q.merged({"d": 0, "might": 0}, true))
+			var fell := []
+			if q.get("real", false):
+				var got: Dictionary = await RollPad.ask(tree, t, title, "d20", add, "Roll two new d20s and keep the higher." if both == "adv" else "Roll a new d20.")
+				got = await RollPad.lucky_again(tree, t, title, add, got, Play.lucky(ch), both)
+				if got.has("n"):
+					fell = [int(got.n)]
+				elif not got.get("app", false):
+					return false
+			if fell.is_empty():
+				fell = [randi_range(1, 20)] + ([randi_range(1, 20)] if both == "adv" else [])
+				var lk := Play.luck_dice(ch, str(q.get("kind", "save")), fell, both)
+				if not lk.is_empty():
+					fell = lk.dice
+				if hand != null:
+					hand.add_d20({"d": Again.counts(fell, both), "dice": fell})
+			q.d = Again.counts(fell, both)
+			q["dice"] = fell
+			q["mode"] = both
+			q.notes.append("%s: a new roll%s, %s" % [o.name, " with advantage" if both == "adv" else "", " and ".join(fell.map(func(x): return str(x)))])
 			return true
 	var two: Array = q.get("dice", [])
 	var low := "the %d" % (was if two.size() < 2 else mini(int(two[0]), int(two[1])))

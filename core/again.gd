@@ -13,6 +13,8 @@ extends RefCounted
 #   Guidance, Resistance (2014)  1d4 on a check, or on a save, once: "before or after" the roll (data/in_app.json "d4").
 #   Bardic Inspiration   the die a bard gave this character (core/play.gd inspired).
 #   Seeking Spell        a 2024 sorcerer's Metamagic: 1 point, a spell attack that missed again.
+#   Countercharm         a 2024 bard's within 30 ft (q.charm, a Callable: core/table_net.gd charmer): their reaction,
+#                        the whole save again with advantage, not one d20 of it.
 #   Ring of Evasion, Scarab of Protection  a charge and the reaction: a failed save succeeds instead (both years).
 # ui/again.gd asks and rolls; this only knows the rules.
 #
@@ -177,7 +179,13 @@ static func options(ch: Dictionary, q: Dictionary) -> Array:
 	var used: Array = q.get("used", [])
 	if str(q.get("fail", "")) != "" or q.get("sure", false) or q.get("made", false):  # fails on its own (Paralyzed: a STR or DEX save): nothing helps
 		return []
-	var out := has(ch, kind, q.held.call() if q.has("held") else {}).filter(func(o): return not o.id in used)
+	var out := has(ch, kind, q.held.call() if q.has("held") else {})
+	var bard: Dictionary = q.charm.call() if q.has("charm") else {}  # near enough, with a reaction left just now
+	if bard.size():
+		var whose := "Your" if str(bard.name) == "Your" else str(bard.name) + "'s"
+		out.append({"id": "charm", "name": "Countercharm", "how": "fresh", "key": "", "failed": true, "dev": str(bard.dev), "btn": "%s Countercharm: roll again" % whose,
+			"note": "Countercharm: %s. The whole save again, with advantage. The new roll counts." % ("your reaction" if whose == "Your" else "%s reaction, if they say yes" % whose)})
+	out = out.filter(func(o): return not o.id in used)
 	out = out.filter(func(o): return str(o.get("ab", "")) in ["", str(q.get("ab", ""))])  # the ring: a Dexterity save
 	if not q.get("spell", false):
 		out = out.filter(func(o): return o.get("spells", false) != true)

@@ -3821,7 +3821,19 @@ func feature_acts() -> Array:
 		out.append({"name": "Superior Defense", "left": (int(ki.get("max", 0)) - int(ki.get("used", 0))) / int(Effects.TOGGLES["Superior Defense"].points), "on": "", "turn": "", "go": func():
 			var said := _fx_switch("Superior Defense", true)
 			_toast("Superior Defense", said if said != "" else "For a minute: resistance to all damage but force.", "")})
+	if not Edition.is_2024(ch) and Effects.has_feature(ch, "Countercharm") and net != null and net.is_my_turn():
+		out.append({"name": "Countercharm", "left": -1, "on": "", "turn": "action", "go": countercharm})
 	return out
+
+# 2014's Countercharm (core/table_net.gd my_charm): friends' phones give the advantage by themselves.
+func countercharm() -> void:
+	var net = _table()
+	if net == null or _blocked("action"):
+		return
+	net.charm_on(true)
+	net.turn_use("action", "Countercharm")
+	net.undo_keep({"turn": "action", "what": "Countercharm", "charm": true})
+	_toast("Countercharm", "Until the end of your next turn: you, and friends within 30 ft who hear you, have advantage on saves against being frightened or charmed.", "")
 
 # Uncanny Metabolism (core/class_play.gd metabolism): the points back, and the Martial Arts die + the monk's level healed.
 func metabolize() -> void:

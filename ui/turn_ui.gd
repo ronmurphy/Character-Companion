@@ -2589,7 +2589,7 @@ func _action_list() -> void:
 		bc.name = "BreathChip"
 		flow.add_child(bc)
 	for x in _sheet().feature_acts() if _sheet() != null else []:  # Divine Intervention, Wild Companion, Land's Aid
-		var fa := _dim("%s · %d ›" % [x.name, int(x.left)], func():
+		var fa := _dim("%s%s ›" % [x.name, " · %d" % int(x.left) if int(x.left) >= 0 else ""], func():
 			_close_pop()
 			x.go.call(), str(x.turn))
 		fa.name = "FeatureChip"
@@ -4504,6 +4504,9 @@ func _bonus_undo_said(u: Dictionary, of: String, tu: Dictionary) -> String:
 			if u.don.get("swap", false):
 				Don.clear(ch)  # the other shield, for next turn: not that either
 			back.append("the %s is %s again" % [str(don.get("name", "")), "off" if u.don.on else "on"])
+	if u.get("charm", false):
+		net.charm_on(false)
+		back.append("the performance is over")
 	if u.get("aim", false):
 		if str(tu.get("aim", "")) == "used":
 			back.append("the attack you aimed keeps its advantage")  # (so no aiming again, and still no moving)
