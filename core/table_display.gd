@@ -36,6 +36,7 @@ const TEXT_MAX := 120
 const READY := ["Roll initiative!", "Short rest", "Break, 10 min", "Who's hungry?"]
 const READY_MAX := 12
 const MOMENT_MS := 6000
+const UNSAID_MS := 60000  # its words wait this long for a banner on the DM's map to go
 const ROLLED_MS := 15000  # a number rolled on it stays this long, then what it showed before
 const QUIET_MS := 12000
 const PING_MS := 4000
@@ -60,6 +61,7 @@ var minutes := 1  # how long a message stays (0 = till another tap)
 # shown on the. pico"): {id, n (0: nobody has tapped it yet), until (n: when it goes)}.
 var roll := {}
 var last_roll := {}  # {n, at: "20:14"}, for the panel
+var _unsaid := {}  # {text, until}: a number's words for the DM's map, waiting for the banner there to go
 
 var _moments: Array = []  # {what, who, until}
 var _udp: PacketPeerUDP
@@ -125,6 +127,7 @@ func turn_off() -> void:
 	_close()
 	state = "off"
 	roll = {}
+	_unsaid = {}
 	changed.emit()
 
 # The panel's "Turn it off": it stays off next time too (one that was found comes on by itself).
@@ -190,13 +193,23 @@ func _rolled(m: Dictionary) -> void:
 		return
 	roll.n = n
 	roll.until = Time.get_ticks_msec() + ROLLED_MS
+	for i in _moments.size():
+		_moments[i].until = int(roll.until) + MOMENT_MS * (i + 1)  # (it came while the die tumbled: nobody has seen it yet)
 	last_roll = {"n": n, "at": Time.get_time_string_from_system().substr(0, 5)}
 	var words := "The display's d20: %d%s" % [n, ", a natural 20!" if n == 20 else (", a natural 1" if n == 1 else "")]
 	if net.role != "":
 		net._fight_log(words, true)
-	if not eager and (net.alert.is_empty() or str(net.alert.get("kind", "")) == "display"):
-		net.say("display", words, 8.0)
+	_unsaid = {"text": words, "until": Time.get_ticks_msec() + UNSAID_MS}
 	_look()
+
+# Over the DM's map, once no other banner is there (a question, "Your turn"). Not with the panel open: it has the number.
+func _say_roll() -> void:
+	if eager or Time.get_ticks_msec() > int(_unsaid.until):
+		_unsaid = {}
+	elif net.alert.is_empty() or str(net.alert.get("kind", "")) == "display":
+		var words := str(_unsaid.text)
+		_unsaid = {}
+		net.say("display", words, 8.0)
 
 func set_minutes(n: int) -> void:
 	minutes = n
@@ -243,6 +256,8 @@ static func set_by_itself(what: String, yes: bool) -> void:
 func _look() -> void:
 	_dirty = false
 	_looked = Time.get_ticks_msec()
+	if not _unsaid.is_empty():
+		_say_roll()
 	_got_up()
 	var now := frame()
 	var s := JSON.stringify(now)
@@ -693,6 +708,8 @@ func _came(m, now: int) -> void:
 	if not m.has("hello") or state == "on":
 		return
 	_hello = m
+	if not m.has("d20"):
+		roll = {}  # another display, with an older program: no die waits on it
 	display_name = str(m.get("name", "The display")).substr(0, 40)
 	state = "on"
 	DmDock.set_pref("display_on", "1")

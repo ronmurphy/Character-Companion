@@ -466,9 +466,13 @@ def read_app():
 def came(what):
     global page, last_words, back_at
     if "look" in what:
+        for c in what["look"].values():
+            ink(c)                          # (one that isn't a colour stops here, not at the next page)
         look.update(what["look"])           # the DM's theme: the page comes after it
         page["old"] = 1                     # (what's on the screen has the colours of before)
     elif "show" in what:
+        if what["show"] == "roll":
+            what["id"], what["n"] = str(what["id"]), int(what["n"])   # (without them there's nothing to tap)
         before, page = page, what
         back_at = 0
         if page["show"] == "roll":
@@ -478,7 +482,7 @@ def came(what):
             if page == before:
                 return                      # it's on the screen already
         if page["show"] == "message":
-            last_words = page["text"]
+            last_words = str(page["text"])
         draw()
     elif "pic" in what:
         if not back_at:                     # (not over a message tapped back)
