@@ -186,3 +186,6 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **Coins instead of starting gear** are 2024's only: 5.1 has no such choice.
 - **Dim light and Perception:** the app knows how lit the square is where the player stands, not what they look at, so it
   asks "by sight?" and never puts the disadvantage on by itself.
+- **A hit changed or undone** works out every later hit again from where it leaves them; healing, temporary hit points
+  and death saves in between stay. What a drop ended (Rage, a beast's shape) comes back if they never dropped, but not
+  after a rest.
