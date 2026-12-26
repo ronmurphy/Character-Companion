@@ -278,7 +278,7 @@ static func _send(net, h: Dictionary, dev: String, who: String, got: Dictionary)
 
 # A creature's hit points, less what it resists. The line's words say what it took.
 static func _token(net, id: String, what: String, h: Dictionary, got: Dictionary, did: Dictionary, name_ := "") -> void:
-	var st: Dictionary = Monsters.of(net.table_token(id))
+	var st: Dictionary = Monsters.now(net, net.table_token(id))
 	if h.has("save"):
 		# (A save as any other, core/save_edge.gd: this was a plain d20.)
 		var edge := SaveEdge.at(net, net.table_token(id), str(h.save.ab), {"type": str(h.type)})
@@ -288,10 +288,13 @@ static func _token(net, id: String, what: String, h: Dictionary, got: Dictionary
 			did.t = "%s save %d: no damage" % [str(h.save.ab).to_upper(), tot] if int(edge.sure) == 0 else "%s save made (%s): no damage" % [str(h.save.ab).to_upper(), edge.why]
 			return
 	var n := 0
+	var up := 0  # a golem's Absorption: back, not off
 	var notes := []
 	for p in [{"n": int(got.total) - Play.parts_sum(got.parts), "type": str(h.type)}] + got.parts:
 		var a: Array = Monsters.after_defences(st, int(p.n), str(p.type)) if str(p.type) != "" else [int(p.n), ""]  # (hit points lost aren't damage)
 		n += int(a[0])
+		if int(net.table_token(id).get("hp", 1)) > 0:
+			up += Monsters.absorbed(st, int(p.n), str(p.type))
 		if str(a[1]) != "":
 			notes.append(str(a[1]))
 		# Oil on it (core/gear_use.gd): "if the target takes fire damage before the oil dries", 5 more, once.
@@ -302,9 +305,15 @@ static func _token(net, id: String, what: String, h: Dictionary, got: Dictionary
 			notes.append("%d of it from the oil" % more)
 			did["oil"] = did.get("oil", []) + [[id, str(oil[0].by), str(oil[0].name), str(oil[0].uid), int(oil[0].get("ends", 10))]]
 			net.fight_op({"op": "mastery", "id": id, "p": "Oil", "by": str(oil[0].by), "name": str(oil[0].name), "uid": str(oil[0].uid), "on": false})
+	if up > 0:
+		notes.append("Absorption: it gets %d HP back" % up)
 	if name_ == "":
 		did.t = _said(n, h) + (" (%s)" % ", ".join(notes) if notes.size() else "")
-	if n > 0:
+	n -= up
+	if n < 0:
+		var back: Dictionary = net.hurt_token(id, n, "Absorption", "", "", true)  # the DM's to see
+		did.toks.append([id, int(back.get("was", 0)) - int(back.get("hp", 0))])
+	elif n > 0:
 		var hurt: Dictionary = net.hurt_token(id, n, what, str(h.type), "", TurnDue.unseen(net, id), "", str(h.type) != "")
 		did.toks.append([id, int(hurt.get("was", 0)) - int(hurt.get("hp", 0))])  # (a boar's Relentless keeps it at 1)
 		did["fx"] = did.get("fx", []) + [[id, str(hurt.get("fx", ""))]]
@@ -448,7 +457,7 @@ static func burst(tu, r: Dictionary) -> void:
 static func _burst_on(net, x: Dictionary, h: Dictionary, got: Dictionary, rec: Dictionary, did: Dictionary, cov: int, uid: String) -> String:
 	var id := str(x.id)
 	var tk: Dictionary = net.table_token(id)
-	var st: Dictionary = Monsters.of(tk)
+	var st: Dictionary = Monsters.now(net, tk)
 	var edge := SaveEdge.at(net, tk, str(h.ab), {"half": h.half == true, "type": str(h.type)})
 	var d := SaveEdge.best(edge, randi_range(1, 20), randi_range(1, 20) if int(edge.mode) != 0 else 0)
 	SaveEdge.stagger_used(net, id, edge)

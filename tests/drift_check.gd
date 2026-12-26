@@ -16,8 +16,10 @@ const SenseCard := preload("res://ui/sense_card.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
 const Oath := preload("res://core/oath.gd")
 const PlayTest := preload("res://core/play_test.gd")
+const TurnDue := preload("res://core/turn_due.gd")
+const TurnDueUi := preload("res://ui/turn_due.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 100
+const ALL_OF_THEM := 105
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -35,6 +37,7 @@ func _run() -> void:
 	await _portcullis(net)
 	await _not_here(net)
 	await _con_saves(net)
+	_turn_harm(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -619,4 +622,32 @@ func _con_saves(net) -> void:
 		c.free()
 	net.role = "guest"
 	net.away = {}
+	net.fight = {}
+
+# ---------- damage as a turn starts, an aura's, a burst's: Petrified and a golem's Absorption count ----------
+
+func _turn_harm(net) -> void:
+	var toks := _my_go(net)
+	net.role = "host"
+	net._guest_players = []
+	net.make_dm(net.my_id())
+	var g: Dictionary = toks[1]
+	var harm := func(n: int, type: String) -> Dictionary:
+		var did := {"t": "", "hits": [], "toks": []}
+		TurnDueUi._token(net, "g1", "Burning", {"name": "Burning", "type": type}, {"total": n, "parts": []}, did)
+		return did
+	Fight.entry(net.fight, "g1")["conds"] = [{"n": "Petrified"}]
+	g.merge({"hp": 30, "hp_max": 30}, true)
+	harm.call(10, "fire")
+	ok("a petrified goblin takes half of its burning", int(g.hp) == 25, g.hp)
+	TurnDueUi._burst_on(net, {"id": "g1", "name": "Goblin", "dev": ""}, {"name": "Death Burst", "from": "Magmin", "from_id": "g2", "ab": "dex", "dc": 40, "half": true, "type": "fire"}, {"total": 10, "parts": []}, {}, {"t": "", "hits": [], "toks": []}, 0, "u1")
+	ok("…and of a burst", int(g.hp) == 20, g.hp)
+	Fight.entry(net.fight, "g1")["conds"] = []
+	g.merge({"name": "Iron Golem", "art": "iron-golem", "ed": "2014", "hp": 100, "hp_max": 210}, true)
+	var did: Dictionary = harm.call(10, "fire")
+	ok("an iron golem gets fire's 10 back", int(g.hp) == 110 and str(did.t).contains("it gets 10 HP back"), [g.hp, did])
+	TurnDueUi.toks_back(net, did, "k")
+	ok("…the DM's Undo takes them off again", int(g.hp) == 100, g.hp)
+	ok("…and it's in a fire aura's list", TurnDue.near(net, toks[2], 5, {"type": "fire"}, false).any(func(x): return x.id == "g1"), TurnDue.near(net, toks[2], 5, {"type": "fire"}, false))
+	net.role = "guest"
 	net.fight = {}
