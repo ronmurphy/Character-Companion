@@ -947,6 +947,10 @@ func world_to_screen(world_pos: Vector3) -> Vector2:
 
 # ---------- Floor, Grid, and Live MapShade Fog & Light ----------
 
+const RoughGround := preload("res://ui/fx/rough_ground.gd")
+var _rough_mi: MeshInstance3D
+var _rough_sig := []
+
 func _sync_floor_and_fog(rec: Dictionary) -> void:
 	var tex: Texture2D = mv._tex
 	if tex != _map_img_tex:
@@ -1039,6 +1043,17 @@ func _sync_floor_and_fog(rec: Dictionary) -> void:
 		_fog_mi.position = Vector3(mid.x, 0.010, mid.y)
 		_fog_mi.visible = false
 		_floor_root.add_child(_fog_mi)
+
+	# Rough ground, under the light and the fog.
+	var rsig := [mv.rough_set().hash(), sig.hash()]
+	if rsig != _rough_sig:
+		_rough_sig = rsig
+		if is_instance_valid(_rough_mi):
+			_rough_mi.queue_free()
+		_rough_mi = null
+		if mv.rough_set().size():
+			_rough_mi = RoughGround.mesh(mv.rough_set(), 0.004)
+			_floor_root.add_child(_rough_mi)
 
 	# Sync uniforms directly from mv._shade only when values/textures actually changed!
 	var shade = mv._shade if is_instance_valid(mv._shade) and mv._shade.visible else null
@@ -2331,15 +2346,17 @@ func _compute_active_reach(rec: Dictionary, toks: Array) -> Dictionary:
 	var down := int(gr.get("down", 0))
 	var walls: Array = Walls.of(rec) if jp.is_empty() or jp.get("walk", false) else []
 	var nogo: Dictionary = Walls.nogo_of(rec) if mt >= 0 else {}
+	var foot: Dictionary = mv.footing(tk) if jp.is_empty() or jp.get("walk", false) else {}  # rough ground, others' squares
+	n = mv.walk_budget(tk, n, mt >= 0, jp, tester_ft > 0)
 	var can := {}
-	var round_any := walls.size() > 0 or nogo.size() > 0
+	var round_any := walls.size() > 0 or nogo.size() > 0 or foot.size() > 0
 	if round_any:
 		# Kept until something in it changes, as the flat map does: a flier's 16 squares take a third of a second,
 		# and this runs on each square a drag crosses.
-		var key := [at, n, across, down, mv._span(tk), walls.hash(), nogo.hash()]
+		var key := [at, n, across, down, mv._span(tk), walls.hash(), nogo.hash(), foot.hash()]
 		if _can_key != key:
 			_can_key = key
-			_can = Walls.reach(walls, at, n, across, down, mv._span(tk), nogo)
+			_can = Walls.reach(walls, at, n, across, down, mv._span(tk), nogo, foot)
 		can = _can
 	var inside := {at: true}
 	var hi_x := (mini(across - 1, at.x + n) if across > 0 else at.x + n)

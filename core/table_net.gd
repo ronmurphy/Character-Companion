@@ -5854,11 +5854,12 @@ static func free_speed(kit: Dictionary) -> int:
 	var best := maxi(int(kit.get("walk", 30)), int(kit.get("fly", 0)))
 	return best if best > 0 else 30
 
-func free_moved(squares: int, feet: int) -> void:
+# rough: how many of the squares are rough ground.
+func free_moved(squares: int, feet: int, rough := 0) -> void:
 	var fm := my_free_move()
 	if fm.is_empty():
 		return
-	fm.moved = int(fm.moved) + squares * feet
+	fm.moved = int(fm.moved) + (squares + rough) * feet
 	fm["at"] = _my_square()  # where this device's own move left it
 	pace_changed.emit()
 
@@ -7320,9 +7321,9 @@ func ready_walk_ft() -> int:
 	var P = load("res://core/play.gd")
 	return 0 if P.speed_zero(ch) != "" or P.cant_act(ch) != "" else int(turn.get("ready_ft", 0))
 
-# It walks ft feet of it to that square; false: more than is left.
-func ready_walk(ft: int, at: Vector2i) -> bool:
-	var cost := ft * step_cost(at)
+# It walks ft feet of it to that square, rough_ft of them on rough ground; false: more than is left.
+func ready_walk(ft: int, at: Vector2i, rough_ft := 0) -> bool:
+	var cost := (ft - rough_ft) * step_cost(at) + rough_ft * step_cost(at, true)
 	if cost > ready_walk_ft():
 		return false
 	turn["ready_ft"] = ready_walk_ft() - cost
@@ -7467,15 +7468,27 @@ func spell_cast(info: Dictionary) -> void:
 	tu.spells.append(info)
 
 # What a square costs this player: crawling while Prone, and whoever they drag along (core/reminders.gd
-# step_cost). at: the square they go to.
-func step_cost(at := Vector2i(-1, -1)) -> int:
-	return Reminders.step_cost(self, my_entry(), not ch.is_empty() and load("res://core/play.gd").has_condition(ch, "Prone"), at)
+# step_cost). at: the square they go to. rough: onto rough ground.
+func step_cost(at := Vector2i(-1, -1), rough := false) -> int:
+	return Reminders.step_cost(self, my_entry(), not ch.is_empty() and load("res://core/play.gd").has_condition(ch, "Prone"), at, rough)
 
-func turn_moved(squares: int, feet: int, at := Vector2i(-1, -1)) -> void:
+# Flying now, over the ground and whoever's on it: Fly picked this turn (a move readied in it too), or outside a fight the
+# faster of the two (free_speed). kit: core/fight.gd turn_kit's speeds.
+func flying(kit: Dictionary) -> bool:
+	if ch.is_empty() or load("res://core/play.gd").has_condition(ch, "Prone"):
+		return false
+	if is_my_turn():
+		return str(my_turn().get("mode", "walk")) == "fly"
+	if ready_walk_ft() > 0:
+		return str(turn.get("mode", "walk")) == "fly"
+	return int(kit.get("fly", 0)) > 0 and int(kit.fly) >= int(kit.get("walk", 30))
+
+# rough: how many of the squares are rough ground (core/walls.gd walk).
+func turn_moved(squares: int, feet: int, at := Vector2i(-1, -1), rough := 0) -> void:
 	var tu := my_turn()
 	if tu.is_empty():
 		return
-	tu.moved = int(tu.moved) + squares * feet * step_cost(at)
+	tu.moved = int(tu.moved) + ((squares - rough) * step_cost(at) + (rough * step_cost(at, true) if rough > 0 else 0)) * feet
 	turn_changed.emit()
 
 # My token's square on the shared map now, [c, r], or [] (no map: a sheet-only player).
@@ -8536,14 +8549,14 @@ func walls_changed(rec: Dictionary) -> void:
 	var rooms: Array = Walls.rooms_of(rec)
 	if role == "host" and file == shared_file:
 		_lift_seen(rec)  # a door opened, a light put down, Explore switched on: what the players see now
-		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])),
+		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])), "rough": Walls.clean_nogo(rec.get("rough", [])),
 			"explore": rec.get("explore", false) == true, "seen": Walls.clean_seen(rec.get("seen")), "fog_areas": Walls.clean_fog_areas(Walls.fog_areas_of(rec)), "fog_see": Walls.fog_see(rec),
 			"wall_tex": Walls.wall_tex(rec), "door_tex": Walls.door_tex(rec)}
 		for id in peers:
 			if peers[id].state == "in":
 				_send_to(peers[id], msg)
 	elif role == "guest" and is_dm() and file == shared_file:
-		var msg := {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])),
+		var msg := {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])), "rough": Walls.clean_nogo(rec.get("rough", [])),
 			"explore": rec.get("explore", false) == true, "fog_areas": Walls.clean_fog_areas(Walls.fog_areas_of(rec)), "fog_see": Walls.fog_see(rec),
 			"wall_tex": Walls.wall_tex(rec), "door_tex": Walls.door_tex(rec)}
 		# What's lifted only when the DM changed it (Cover it all again, Undo): else the host keeps
@@ -9077,6 +9090,8 @@ func _host_message(id: int, m: Dictionary) -> void:
 				host_rec()["lights"] = Walls.clean_lights(m.get("lights", []))
 				host_rec()["dv"] = Walls.dv_mode(m)
 				host_rec()["nogo"] = Walls.clean_nogo(m.get("nogo", []))
+				if m.has("rough"):  # (an older DM app sends none: kept)
+					host_rec()["rough"] = Walls.clean_nogo(m.get("rough"))
 				host_rec()["wall_tex"] = Walls.wall_tex(m)
 				host_rec()["door_tex"] = Walls.door_tex(m)
 				if m.has("explore"):  # the DM's Explore
@@ -10029,6 +10044,7 @@ func _guest_message(m: Dictionary) -> void:
 					r["lights"] = Walls.clean_lights(m.get("lights", []))
 					r["dv"] = Walls.dv_mode(m)
 					r["nogo"] = Walls.clean_nogo(m.get("nogo", []))
+					r["rough"] = Walls.clean_nogo(m.get("rough", []))
 					r["wall_tex"] = Walls.wall_tex(m)
 					r["door_tex"] = Walls.door_tex(m)
 					r["explore"] = m.get("explore", false) == true

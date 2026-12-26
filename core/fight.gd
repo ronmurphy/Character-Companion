@@ -1306,7 +1306,8 @@ static func squares_between(a: Vector2i, b: Vector2i) -> int:
 # (path.size(): the one its attack goes through, from where it stops).
 # bash: a locked door counts as one it opens too (it bashes it on the way: ui/map_view.gd
 # walk_into_reach, core/checks.gd).
-static func approach(from: Vector2i, n: int, goal: Rect2i, reach: int, foes: Array, others: Array, cols: int, rows: int, steps: int, walls: Array = [], nogo := {}, doors := false, bash := false) -> Dictionary:
+# foot: what the ground costs and whose squares are closed (core/footing.gd); steps is then squares of movement.
+static func approach(from: Vector2i, n: int, goal: Rect2i, reach: int, foes: Array, others: Array, cols: int, rows: int, steps: int, walls: Array = [], nogo := {}, doors := false, bash := false, foot := {}) -> Dictionary:
 	var shut_walls := walls
 	if doors or bash:
 		doors = true
@@ -1325,14 +1326,26 @@ static func approach(from: Vector2i, n: int, goal: Rect2i, reach: int, foes: Arr
 		return false
 	if dist.call(from) <= reach and clear.call(from):
 		return {"path": [], "reached": true, "doors": _doors_opened(shut_walls, from, [], n, goal, reach, bash) if doors else []}
+	var plain := maxi(1, int(foot.get("a", 1)))
+	var slow := maxi(plain, int(foot.get("b", 2)))
+	var rough: Dictionary = foot.get("rough", {})
+	var shut_sq: Dictionary = foot.get("shut", {})
 	var prev := {from: from}
-	var depth := {from: 0}
-	var q := [from]
+	var depth := {from: 0}  # what it costs to get there
+	var by_cost := [[from]]  # the cheapest first; the squares that cost the same in the order they were found
+	var c := 0
+	var q: Array = by_cost[0]
 	var best := from
 	var best_d: int = dist.call(from)
 	var found := false
 	var head := 0
-	while head < q.size():
+	while true:
+		while head >= q.size() and c + 1 < by_cost.size():
+			c += 1
+			q = by_cost[c]
+			head = 0
+		if head >= q.size():
+			break
 		var at: Vector2i = q[head]
 		head += 1
 		var stop_ok: bool = at == from or not hits.call(me.call(at), others)
@@ -1368,11 +1381,13 @@ static func approach(from: Vector2i, n: int, goal: Rect2i, reach: int, foes: Arr
 					continue
 				if Walls.blocks_by(by, at, nx, n):
 					continue  # a wall or a closed door (core/walls.gd)
-				if Walls.nogo_hits(nogo, nx, n):
-					continue  # a no-go square the DM put down (a river, a pit)
+				if Walls.nogo_hits(nogo, nx, n) or Walls.nogo_hits(shut_sq, nx, n):
+					continue  # a no-go square the DM put down (a river, a pit), or an enemy's
 				prev[nx] = at
-				depth[nx] = int(depth[at]) + 1
-				q.append(nx)
+				depth[nx] = c + (slow if Walls.nogo_hits(rough, nx, n) else plain)
+				while by_cost.size() <= int(depth[nx]):
+					by_cost.append([])
+				by_cost[depth[nx]].append(nx)
 	var path := []
 	var cur := best
 	while cur != from:
@@ -1388,17 +1403,19 @@ static func approach(from: Vector2i, n: int, goal: Rect2i, reach: int, foes: Arr
 		for i in range(1, span + 1):
 			var p := from + Vector2i(roundi(float(best.x - from.x) * i / span), roundi(float(best.y - from.y) * i / span))
 			if p.x < 0 or p.y < 0 or (cols > 0 and p.x + n > cols) or (rows > 0 and p.y + n > rows) or hits.call(me.call(p), foes) or goal.intersects(me.call(p)) \
-					or Walls.blocks_by(by, last, p, n) or Walls.nogo_hits(nogo, p, n):
+					or Walls.blocks_by(by, last, p, n) or Walls.nogo_hits(nogo, p, n) or Walls.nogo_hits(shut_sq, p, n):
 				line = []
 				break
 			line.append(p)
 			last = p
-		if line.size() == span:
+		if line.size() == span and Walls.path_cost(line, n, foot) <= Walls.path_cost(path, n, foot):
 			path = line
-	if path.size() <= steps:
+	if Walls.path_cost(path, n, foot) <= steps:
 		return {"path": path, "reached": found, "doors": _doors_opened(shut_walls, from, path, n, goal, reach if found else -1, bash) if doors else []}
 	# Too far this turn: as far along as it may go, back to a square it may stop on.
-	var cut := path.slice(0, steps)
+	var cut := path.duplicate()
+	while cut.size() and Walls.path_cost(cut, n, foot) > steps:
+		cut.pop_back()
 	while cut.size() and hits.call(me.call(cut[cut.size() - 1]), others):
 		cut.pop_back()
 	return {"path": cut, "reached": false, "doors": _doors_opened(shut_walls, from, cut, n, goal, -1, bash) if doors else []}

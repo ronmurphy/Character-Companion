@@ -15,6 +15,7 @@ const U := preload("res://core/util.gd")
 const Play := preload("res://core/play.gd")
 const Rules := preload("res://core/engine.gd")
 const Fight := preload("res://core/fight.gd")
+const Footing := preload("res://core/footing.gd")
 const Brain := preload("res://core/brain.gd")
 const Ally := preload("res://core/ally.gd")
 const Walls := preload("res://core/walls.gd")
@@ -504,11 +505,21 @@ func up() -> String:
 	return seat_of(str(Fight.entry(net.fight, str(net.fight.get("cur", ""))).get("dev", "")))
 
 func feet_left(key: String) -> int:
+	return feet_raw(key) / seats[key].step_cost()  # crawling, or dragging someone: two feet or more for each
+
+func feet_raw(key: String) -> int:
 	var seat = seats[key]
 	if Play.speed_zero(seat.ch) != "":
 		return 0
 	var tu: Dictionary = seat.my_turn()
-	return maxi(0, int(Fight.turn_kit(seat.ch, sheet(key)).walk) * (1 + int(tu.get("dash", 0))) - int(tu.get("moved", 0))) / seat.step_cost()  # crawling, or dragging someone: two feet or more for each
+	return maxi(0, int(Fight.turn_kit(seat.ch, sheet(key)).walk) * (1 + int(tu.get("dash", 0))) - int(tu.get("moved", 0)))
+
+# As far along a path as her feet take her, back to a square with nobody on it.
+func _afford(who: String, path: Array, w: Dictionary) -> Array:
+	var out := path.duplicate()
+	while out.size() and (Walls.path_cost(out, 1, w.get("foot", {})) > feet_left(who) / _feet() or (w.others as Array).any(func(o): return (o as Rect2i).has_point(out[-1]))):
+		out.pop_back()
+	return out
 
 func set_auto(key: String, on: bool) -> void:
 	auto[key] = on
@@ -702,7 +713,10 @@ func _world(tk: Dictionary, foes: Array) -> Dictionary:
 		if not bench.has(k) and str(toks[k].get("id", "")) != str(tk.get("id", "")) and not toks[k].has("of"):
 			others.append(_rect(toks[k]))
 	var w := {"walls": Walls.of(rec), "nogo": Walls.nogo_of(rec), "cols": int(g.get("across", 0)), "rows": int(g.get("down", 0)),
-		"foes": foes.map(func(x): return _rect(x)), "others": others}
+		"foes": [], "others": others}
+	if foes.size():  # (exploring, nobody counts feet)
+		var here := range(toks.size()).filter(func(k): return not bench.has(k)).map(func(k): return toks[k])
+		w["foot"] = Footing.of(net, rec, tk, here, {}, Footing.monster_flies(tk, mv.is_prone(tk)))
 	var who := seat_of(str(tk.get("owner", "")))
 	if who != "":
 		w["sight"] = w.walls
@@ -1182,7 +1196,7 @@ func _closer(who: String, key: String, foes: Array, reach: int) -> void:
 		if go.path.is_empty():
 			_say(who, "waits for Dorothy to go first")
 			return
-	if go.path.size() > feet_left(who) / _feet():
+	if Walls.path_cost(go.path, 1, w.get("foot", {})) > feet_left(who) / _feet():
 		seat.turn_use("bonus" if bonus else "action", "Dash")
 	_say(who, "runs toward %s" % str(foes[go.foe].name))
 	await _walk(who, go.path, key)
@@ -1203,7 +1217,7 @@ func _lock_between(who: String, key: String, foes: Array) -> bool:
 	for p in go.get("path", []):
 		var ks := Walls.doors_on(walls, at, p).filter(func(k): return Walls.locked(walls[k]))
 		if ks.size():
-			if walk.size() and not await _walk(who, walk.slice(0, feet_left(who) / _feet()), key):
+			if walk.size() and not await _walk(who, _afford(who, walk, w), key):
 				return true
 			if _rect(token(who)).position == at:
 				await _try_lock(who, ks[0], key)
@@ -1211,7 +1225,7 @@ func _lock_between(who: String, key: String, foes: Array) -> bool:
 		walk.append(p)
 		at = p
 	# Somebody stands right behind it: beside the door, then the lock.
-	if walk.size() and not await _walk(who, walk.slice(0, feet_left(who) / _feet()), key):
+	if walk.size() and not await _walk(who, _afford(who, walk, w), key):
 		return true
 	for k in walls.size():
 		if walls[k] is Dictionary and Walls.locked(walls[k]) and not secret(walls[k]) and Walls.beside(walls[k], _rect(token(who))):
@@ -1314,10 +1328,12 @@ func _walk(who: String, path: Array, key: String) -> bool:
 	var tk := token(who)
 	var free: bool = load("res://core/bonus.gd").did(seat.my_turn().get("did", []), "Disengage")
 	var walls := Walls.of(mv.current())
+	var ground: Dictionary = _world(tk, _foes()).get("foot", {}).get("rough", {})  # what costs her double
 	var asked := {}
 	var went := false
 	for p in path:
-		if feet_left(who) < _feet():
+		var slow := Walls.nogo_hits(ground, p)
+		if feet_raw(who) < _feet() * seat.step_cost(p, slow):
 			break
 		var now := _rect(tk)
 		if not free:
@@ -1336,7 +1352,7 @@ func _walk(who: String, path: Array, key: String) -> bool:
 		tk.c = p.x
 		tk.r = p.y
 		went = true
-		seat.turn_moved(1, _feet(), p)
+		seat.turn_moved(1, _feet(), p, int(slow))
 		mv._canvas.queue_redraw()
 		if not await _wait(STEP, who, key):
 			mv._changed()

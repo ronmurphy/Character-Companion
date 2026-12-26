@@ -55,7 +55,7 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Deft Explorer: an Expertise, two languages; Expertise at 9 | | p. 59 | `core/maker.gd expertise_at`, `asks` | maker | right |
 | Primeval Awareness: a slot, a minute a level | p. 37 | | The slot is ticked by hand | | at the table |
 | Roving: 10 ft more, climb and swim | | p. 59 | `core/engine.gd` | maker | right |
-| Land's Stride | p. 37 | | As the druid's: the advantage is a reminder on the save card; the maps have no difficult terrain | class_leftovers | **partly** |
+| Land's Stride | p. 37 | | As the druid's: the advantage is a reminder on the save card, and rough ground costs nothing more | class_leftovers, rough_ground | **fixed** |
 | Tireless: 1d8 + WIS temporary HP; a short rest takes a level of Exhaustion | | p. 59 | `core/bonus.gd`, `core/play.gd short_rest` | paladin_ranger_rogue | **fixed** |
 | Hide in Plain Sight: + 10 to Stealth | p. 37 | | The words only | | at the table |
 | Relentless Hunter: damage can't end Hunter's Mark | | p. 59 | `core/play.gd conc_proof` | paladin_ranger_rogue | **fixed** |

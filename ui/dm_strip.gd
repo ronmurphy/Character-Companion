@@ -35,7 +35,7 @@ const EDGE := 40.0
 const TOOLS := ["box", "shape", "round", "merge", "", "door", "window", "", "handles", "erase", "undo", "", "snap", "", "light", "fog", "nogo", "note", "", "copy"]
 const SOON := []
 const NAMES := {"box": "Box room", "shape": "Shape room", "round": "Round room", "merge": "Merge rooms", "door": "Door", "window": "Window",
-	"handles": "Handles", "snap": "Snap to grid", "erase": "Erase", "undo": "Undo", "light": "Light", "fog": "Fog", "nogo": "No-go squares", "note": "Note", "copy": "Walls from a colour copy"}
+	"handles": "Handles", "snap": "Snap to grid", "erase": "Erase", "undo": "Undo", "light": "Light", "fog": "Fog", "nogo": "No-go and rough ground", "note": "Note", "copy": "Walls from a colour copy"}
 const HOW := {
 	"box": "Drag from corner to corner: four walls and a room.",
 	"shape": "Tap corner after corner. Back to the first corner closes the room; End the wall (by the last corner) leaves it a wall.",
@@ -49,7 +49,7 @@ const HOW := {
 	"light": "Tap a token: it carries the light picked below (again: out). Tap the floor: the light stays there; tap it to put it out, drag it to move it.",
 	"note": "Tap the map: a note there that only you see (never on the players' maps). Drag a note to move it; tap it to change it, delete it or hide them all.",
 	"copy": "The walls an AI's colour copy shows. Nothing is kept until Use these.",
-	"nogo": "Paint squares monsters must go round (a river, a pit). Players can still walk there. Only you see the red, while this tool is picked.",
+	"nogo": "Paint No-go squares (a river, a pit: monsters go round them, only you see the red) or Rough ground (rubble, thorns, shallow water: each square costs everyone double, and everyone sees it).",
 }
 # The Light tool (the user, 2026-12-10: "walls, doors, light sources"; mockups/shots/app/light-options.jpg).
 const LIGHT_KINDS := ["torch", "lantern", "candle", "brazier"]
@@ -95,6 +95,9 @@ var _pills := []  # [room index, where (squares), shown]
 # mistakes"): drag over squares to paint them, or to take them off with Erase; 1 square or 3 × 3.
 var nogo_erase := false
 var nogo_brush := 1
+# What the brush paints: "nogo", or "rough" (the user's pick A, 2026-12-25: mockups/shots/app/srd-batch2-options-ground.jpg;
+# core/footing.gd: every square of it costs double).
+var ground := "nogo"
 # Fog areas (Gabe's grove; the user's pick A, 2026-12-15, mockups/shots/app/fog-area-options.jpg):
 # in Explore, the Fog tool draws one with Box, Shape or Round (no walls), picked on its bar.
 var fog_draw := ""
@@ -1142,7 +1145,7 @@ func _nogo_paint(sq: Vector2) -> void:
 	var across := int(g.get("across", 0))
 	var down := int(g.get("down", 0))
 	var at := Vector2i(sq.floor())
-	var set := Walls.nogo_of(rec)
+	var set := _ground_set()
 	var r := (nogo_brush - 1) / 2
 	var changed := false
 	for dx in range(-r, r + 1):
@@ -1166,8 +1169,11 @@ func _nogo_paint(sq: Vector2) -> void:
 		list.append([q.x, q.y])
 	if list.size() > Walls.NOGO_MOST:
 		list.resize(Walls.NOGO_MOST)
-	rec["nogo"] = list
+	rec[ground] = list
 	mv._canvas.queue_redraw()
+
+func _ground_set() -> Dictionary:
+	return Walls.rough_of(mv.current()) if ground == "rough" else Walls.nogo_of(mv.current())
 
 func _nogo_bar_show() -> void:
 	var t: Dictionary = mv.t
@@ -1175,7 +1181,7 @@ func _nogo_bar_show() -> void:
 		var c: Control = mv._chip(K.L(text, t.fb, 13, t.bg.fill2 if on else t.text), fn, on)
 		c.name = nm
 		return c
-	var n: int = Walls.nogo_of(mv.current()).size()
+	var n: int = _ground_set().size()
 	var chips := [chip.call("Paint", not nogo_erase, _nogo_mode.bind(false), "NogoPaint"), chip.call("Erase", nogo_erase, _nogo_mode.bind(true), "NogoErase"),
 		chip.call("1 square", nogo_brush == 1, _nogo_size.bind(1), "NogoOne"), chip.call("3 × 3", nogo_brush == 3, _nogo_size.bind(3), "NogoThree"),
 		chip.call("Clear all", false, _nogo_clear, "NogoClear")]
@@ -1190,32 +1196,42 @@ func _nogo_bar_show() -> void:
 		bar = K.VB(6, [K.HB(8, chips.slice(0, 2)), K.HB(8, chips.slice(2))])
 	else:
 		bar = row
-	var cnt := K.L("%d no-go square%s" % [n, "" if n == 1 else "s"], t.fb, 12, t.text2)
+	var cnt := K.L("%d square%s" % [n, "" if n == 1 else "s"], t.fb, 13, t.text2)
 	cnt.name = "NogoCount"
-	var all := K.VB(4, [cnt, bar])
+	var all := K.VB(6, [K.HB(8, [chip.call("No-go", ground == "nogo", _ground_pick.bind("nogo"), "GroundNogo"),
+		chip.call("Rough ground", ground == "rough", _ground_pick.bind("rough"), "GroundRough"), K.center_v(cnt)]), bar])
 	all.name = "FogBar"
 	_fog_bar = all
 	add_child(all)
 	_place_fog_bar.call_deferred()
 
+func _ground_pick(k: String) -> void:
+	ground = k
+	_fog_bar_show()
+	mv._canvas.queue_redraw()
+	_show_tip("Rough ground: every square costs double, for the players and the monsters. Everyone sees it." if k == "rough" else "No-go: monsters go round these. Players can still walk there, and never see the red.")
+
 func _nogo_mode(erase: bool) -> void:
 	nogo_erase = erase
 	_fog_bar_show()
-	_show_tip("Erase: drag over red squares to take them off." if erase else "Paint: drag over squares monsters must go round.")
+	if ground == "rough":
+		_show_tip("Erase: drag over rough ground to clear it." if erase else "Paint: drag over the rough ground.")
+	else:
+		_show_tip("Erase: drag over red squares to take them off." if erase else "Paint: drag over squares monsters must go round.")
 
 func _nogo_size(n: int) -> void:
 	nogo_brush = n
 	_fog_bar_show()
 
 func _nogo_clear() -> void:
-	if Walls.nogo_of(mv.current()).is_empty():
-		_show_tip("No no-go squares on this map.")
+	if _ground_set().is_empty():
+		_show_tip("No rough ground on this map." if ground == "rough" else "No no-go squares on this map.")
 		return
 	_push()
-	mv.current()["nogo"] = []
+	mv.current()[ground] = []
 	_saved()
 	_fog_bar_show()
-	_show_tip("All the no-go squares are gone (Undo brings them back).")
+	_show_tip("All the %s gone (Undo brings it back)." % ("rough ground is" if ground == "rough" else "no-go paint is"))
 
 func _set_place(k: String) -> void:
 	var rec: Dictionary = mv.current()
@@ -1393,6 +1409,7 @@ func undo() -> void:
 	mv.current()["lights"] = was.get("lights", [])
 	mv.current()["dv"] = Walls.dv_mode(was)
 	mv.current()["nogo"] = (was.get("nogo", []) as Array).duplicate(true)
+	mv.current()["rough"] = (was.get("rough", []) as Array).duplicate(true)
 	mv.current()["fog_areas"] = (was.get("fog_areas", []) as Array).duplicate(true)
 	mv.current()["fog_see"] = Walls.fog_see(was)
 	var carried: Dictionary = was.get("carried", {})
@@ -1426,7 +1443,7 @@ func _push() -> void:
 			carried[str(tk.get("id", ""))] = Walls.token_light(tk)
 	_undo.append({"walls": _list().duplicate(true), "rooms": _rooms().duplicate(true), "fog": Walls.fog_on(mv.current()),
 		"light": Walls.place(mv.current()), "lights": Walls.lights_of(mv.current()).duplicate(true), "carried": carried, "dv": Walls.dv_mode(mv.current()),
-		"nogo": Walls.clean_nogo(mv.current().get("nogo", [])), "explore": mv.current().get("explore", false) == true, "seen": mv.current().get("seen"),
+		"nogo": Walls.clean_nogo(mv.current().get("nogo", [])), "rough": Walls.clean_nogo(mv.current().get("rough", [])), "explore": mv.current().get("explore", false) == true, "seen": mv.current().get("seen"),
 		"fog_areas": Walls.fog_areas_of(mv.current()).duplicate(true), "fog_see": Walls.fog_see(mv.current())})
 	if _undo.size() > 60:
 		_undo.pop_front()

@@ -21,6 +21,7 @@ const BackRule := preload("res://ui/back_rule.gd")
 const MapStill := preload("res://ui/map_still.gd")
 const MP := preload("res://core/map_photo.gd")
 const Fight := preload("res://core/fight.gd")
+const Footing := preload("res://core/footing.gd")
 const Reminders := preload("res://core/reminders.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const Rules := preload("res://core/engine.gd")
@@ -369,11 +370,15 @@ func _start(net, zoom: bool) -> void:
 		var g: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
 		var hi := Vector2i(int(g.get("across", 0)) - 1, int(g.get("down", 0)) - 1)
 		var walls: Array = Walls.of(rec) if jp.get("walk", false) else []  # a readied move goes round them
-		var can: Dictionary = Walls.reach(walls, from, n, hi.x + 1, hi.y + 1) if walls.size() else {}
+		var foot := _footing(net, me) if jp.get("walk", false) else {}
+		if foot.size():
+			n = int(net.ready_walk_ft()) / maxi(1, MP.feet(rec))
+		var rounds: bool = walls.size() > 0 or foot.size() > 0
+		var can: Dictionary = Walls.reach(walls, from, n, hi.x + 1, hi.y + 1, 1, {}, foot) if rounds else {}
 		for x in range(maxi(0, from.x - n), (mini(hi.x, from.x + n) if hi.x >= 0 else from.x + n) + 1):
 			for y in range(maxi(0, from.y - n), (mini(hi.y, from.y + n) if hi.y >= 0 else from.y + n) + 1):
 				var q := Vector2i(x, y)
-				if q != from and _can_stand(net, q, me) and (walls.is_empty() or can.has(q)):
+				if q != from and _can_stand(net, q, me) and (not rounds or can.has(q)):
 					_reach[q] = true
 		if zoom and n > 0:
 			_pic.show_squares(from - Vector2i(n, n), from + Vector2i(n, n))
@@ -389,11 +394,15 @@ func _start(net, zoom: bool) -> void:
 		text = "%s · %d ft left · tap a lit square" % [how, int(ml[0])] if n > 0 else "No movement left this turn"
 		var walls: Array = Walls.of(rec)  # round the walls and closed doors (core/walls.gd)
 		var gw: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
-		var can: Dictionary = Walls.reach(walls, from, n, int(gw.get("across", 0)), int(gw.get("down", 0))) if walls.size() else {}
+		var foot := _footing(net, me)  # rough ground, an enemy in the way (core/footing.gd)
+		if foot.size() and net.is_my_turn():
+			n = _raw_feet(net) / maxi(1, MP.feet(rec))
+		var rounds: bool = walls.size() > 0 or foot.size() > 0
+		var can: Dictionary = Walls.reach(walls, from, n, int(gw.get("across", 0)), int(gw.get("down", 0)), 1, {}, foot) if rounds else {}
 		for dx in range(-n, n + 1):
 			for dy in range(-n, n + 1):
 				var q := from + Vector2i(dx, dy)
-				if q != from and _can_stand(net, q, me) and (walls.is_empty() or can.has(q)):
+				if q != from and _can_stand(net, q, me) and (not rounds or can.has(q)):
 					_reach[q] = true
 		if zoom and n > 0:
 			_pic.show_squares(from - Vector2i(n, n), from + Vector2i(n, n))
@@ -409,11 +418,15 @@ func _start(net, zoom: bool) -> void:
 		text = "Walk · %d ft left · tap a lit square" % left if n > 0 else "No movement left: Done, or Reset"
 		var walls: Array = Walls.of(rec)
 		var gw: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
-		var can: Dictionary = Walls.reach(walls, from, n, int(gw.get("across", 0)), int(gw.get("down", 0))) if walls.size() else {}
+		var foot := _footing(net, me)  # rough ground, an enemy in the way (core/footing.gd)
+		if foot.size() and net.is_my_turn():
+			n = _raw_feet(net) / maxi(1, MP.feet(rec))
+		var rounds: bool = walls.size() > 0 or foot.size() > 0
+		var can: Dictionary = Walls.reach(walls, from, n, int(gw.get("across", 0)), int(gw.get("down", 0)), 1, {}, foot) if rounds else {}
 		for dx in range(-n, n + 1):
 			for dy in range(-n, n + 1):
 				var q := from + Vector2i(dx, dy)
-				if q != from and _can_stand(net, q, me) and (walls.is_empty() or can.has(q)):
+				if q != from and _can_stand(net, q, me) and (not rounds or can.has(q)):
 					_reach[q] = true
 		if zoom and n > 0:
 			_pic.show_squares(from - Vector2i(n, n), from + Vector2i(n, n))
@@ -467,6 +480,27 @@ func _walk_ok(net, from: Vector2i, to: Vector2i, me: Dictionary) -> bool:
 	var g: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
 	return Walls.walk_steps(walls, from, to, int(g.get("across", 0)), int(g.get("down", 0)), _pic._span(me) if is_instance_valid(_pic) else 1) >= 0
 
+# What the ground costs your token and whose squares are closed to it (core/footing.gd), as the map sideways has it.
+func _footing(net, me: Dictionary, at := Vector2i(-1, -1)) -> Dictionary:
+	var hide := {}
+	if not net.is_dm() and is_instance_valid(_pic):
+		for tk in _pic._hid:
+			hide[str(tk.get("id", ""))] = true
+	var fought: bool = net.is_my_turn() or net.jump_now().get("walk", false)
+	return Footing.priced(Footing.of(net, net.host_rec(), me, net.table_tokens(), hide, net.flying(Fight.turn_kit(net.ch, Rules.compute(net.ch)))),
+		net.step_cost(at) if fought else 1, net.step_cost(at, true) if fought else 2)
+
+# This turn's feet, not divided by what a square costs.
+func _raw_feet(net) -> int:
+	return int(load("res://ui/turn_ui.gd").move_left(net.my_turn(), Fight.turn_kit(net.ch, Rules.compute(net.ch)), net.ch)[0])
+
+# The walk there as its feet count it: core/walls.gd walk's {steps, rough, cost}; shut off (the DM walks anywhere): straight.
+func _way(net, me: Dictionary, was: Vector2i, at: Vector2i) -> Dictionary:
+	var rec: Dictionary = net.host_rec()
+	var g: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
+	var w := Walls.walk(Walls.of(rec), was, at, int(g.get("across", 0)), int(g.get("down", 0)), 1, {}, _footing(net, me, at))
+	return w if w.size() else {"steps": Fight.squares_between(was, at), "rough": 0}
+
 # On the map, and nobody else there (core/fight.gd in_the_way: the same rule as the map's drag).
 func _can_stand(net, q: Vector2i, me: Dictionary) -> bool:
 	var g: Dictionary = net.host_rec().get("grid", {}) if net.host_rec().get("grid") is Dictionary else {}
@@ -482,12 +516,12 @@ func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 	var was := Vector2i(int(me.c), int(me.r))
 	var jp: Dictionary = net.jump_now()
 	if jp.get("walk", false):  # a readied move, paid for first (as ui/map_view.gd has it): rough ground can cost more than is left
-		var gr: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
-		var st: int = Walls.walk_steps(Walls.of(rec), was, at, int(gr.get("across", 0)), int(gr.get("down", 0)))
-		if not net.ready_walk((st if st >= 0 else Fight.squares_between(was, at)) * MP.feet(rec), at):
+		var rw := _way(net, me, was, at)
+		if not net.ready_walk(int(rw.steps) * MP.feet(rec), at, int(rw.rough) * MP.feet(rec)):
 			net.say("turn", "That's farther than your readied move: %d ft." % int(jp.ft), 4.0)
 			return
 	net.free_start()  # Speed: the move begins where it stands (a DM's drag seen) before it goes
+	var way := _way(net, me, was, at)
 	me.c = at.x
 	me.r = at.y
 	MP.touch(rec)
@@ -504,12 +538,10 @@ func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 	elif not jp.is_empty() and Fight.squares_between(was, at) * MP.feet(rec) <= int(jp.ft):
 		net.jump_done(true)  # a teleport: no feet spent
 	elif net.is_my_turn() or net.pace_counts():
-		var gw: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
-		var steps: int = Walls.walk_steps(Walls.of(rec), was, at, int(gw.get("across", 0)), int(gw.get("down", 0)))
 		if net.is_my_turn():
-			net.turn_moved(steps if steps >= 0 else Fight.squares_between(was, at), MP.feet(rec), at)
+			net.turn_moved(int(way.steps), MP.feet(rec), at, int(way.rough))
 		else:
-			net.free_moved(steps if steps >= 0 else Fight.squares_between(was, at), MP.feet(rec))  # the DM's Speed
+			net.free_moved(int(way.steps), MP.feet(rec), int(way.rough))  # the DM's Speed
 	var fear := Reminders.fear_said(net, me, was, true, TargetPick.hides_of(TargetPick.table_toks(get_tree())))
 	if fear != "":
 		net.say("turn", fear, 5.0)

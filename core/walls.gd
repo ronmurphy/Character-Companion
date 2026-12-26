@@ -198,37 +198,76 @@ static func _on(p: Vector2, v: Vector2, x: Vector2) -> bool:
 	return along > 0.0 and along < v.length_squared() and p.distance_squared_to(x) > 0.0004 and (p + v).distance_squared_to(x) > 0.0004
 
 # Squares reachable from `from` in up to `steps` steps (any of 8 ways) without crossing a wall:
-# {Vector2i: steps}. cols, rows: the grid (0: no edge).
-static func reach(walls: Array, from: Vector2i, steps: int, cols := 0, rows := 0, n := 1, nogo := {}) -> Dictionary:
+# {Vector2i: steps}. cols, rows: the grid (0: no edge). foot: what the ground costs (core/footing.gd): the steps are then
+# squares of movement, a rough one more of them ("if a square costs extra movement, … you must have enough movement left
+# to pay for entering it", SRD 5.1), and a closed one isn't entered.
+static func reach(walls: Array, from: Vector2i, steps: int, cols := 0, rows := 0, n := 1, nogo := {}, foot := {}) -> Dictionary:
+	return _spread(walls, from, steps, cols, rows, n, nogo, foot).got
+
+# The search behind reach and walk, the cheapest squares first. What a square costs is the same from every side, so
+# the first way found to it is a cheapest one. to: it stops when it gets there. {got: {square: cost}, prev: {square: the one before}}.
+static func _spread(walls: Array, from: Vector2i, most: int, cols: int, rows: int, n: int, nogo: Dictionary, foot: Dictionary, to := Vector2i(-1, -1)) -> Dictionary:
+	var plain := maxi(1, int(foot.get("a", 1)))
+	var slow := maxi(plain, int(foot.get("b", 2)))
+	var rough: Dictionary = foot.get("rough", {})
+	var shut_sq: Dictionary = foot.get("shut", {})
 	var got := {from: 0}
-	var q := [from]
-	var head := 0
-	while head < q.size():
-		var at: Vector2i = q[head]
-		head += 1
-		if int(got[at]) >= steps:
-			continue
-		for dy in [-1, 0, 1]:
-			for dx in [-1, 0, 1]:
-				var nx := at + Vector2i(dx, dy)
-				if (dx == 0 and dy == 0) or got.has(nx) or nx.x < 0 or nx.y < 0:
-					continue
-				if (cols > 0 and nx.x + n > cols) or (rows > 0 and nx.y + n > rows):
-					continue
-				if blocks(walls, at, nx, n) or nogo_hits(nogo, nx, n):
-					continue
-				got[nx] = int(got[at]) + 1
-				q.append(nx)
-	return got
+	var prev := {}
+	var by := [[from]]  # by[c]: the squares that cost c
+	var c := 0
+	while c < by.size():
+		for at in by[c]:
+			for dy in [-1, 0, 1]:
+				for dx in [-1, 0, 1]:
+					var nx: Vector2i = at + Vector2i(dx, dy)
+					if (dx == 0 and dy == 0) or got.has(nx) or nx.x < 0 or nx.y < 0:
+						continue
+					if (cols > 0 and nx.x + n > cols) or (rows > 0 and nx.y + n > rows):
+						continue
+					var cost := c + (slow if nogo_hits(rough, nx, n) else plain)
+					if cost > most or nogo_hits(nogo, nx, n) or nogo_hits(shut_sq, nx, n) or blocks(walls, at, nx, n):
+						continue
+					got[nx] = cost
+					prev[nx] = at
+					if nx == to:
+						return {"got": got, "prev": prev}
+					while by.size() <= cost:
+						by.append([])
+					by[cost].append(nx)
+		c += 1
+	return {"got": got, "prev": prev}
 
 # Steps from one square to another around the walls (a walk, for the turn's feet): the straight
 # count when there are none; -1 when the walls shut it off (none within three times as far).
 static func walk_steps(walls: Array, from: Vector2i, to: Vector2i, cols := 0, rows := 0, n := 1, nogo := {}) -> int:
+	return int(walk(walls, from, to, cols, rows, n, nogo).get("steps", -1))
+
+# The cheapest walk there: {steps, rough (how many of them are rough), cost (in squares of movement)}, {} when it's
+# shut off. foot: as reach.
+static func walk(walls: Array, from: Vector2i, to: Vector2i, cols := 0, rows := 0, n := 1, nogo := {}, foot := {}) -> Dictionary:
+	var plain := maxi(1, int(foot.get("a", 1)))
 	var straight := maxi(absi(to.x - from.x), absi(to.y - from.y))
-	if walls.is_empty() and nogo.is_empty():
-		return straight
-	var got := reach(walls, from, straight * 3 + 4, cols, rows, n, nogo)
-	return int(got.get(to, -1))
+	var rough: Dictionary = foot.get("rough", {})
+	if straight == 0 or (walls.is_empty() and nogo.is_empty() and rough.is_empty() and (foot.get("shut", {}) as Dictionary).is_empty()):
+		return {"steps": straight, "rough": 0, "cost": straight * plain}
+	var most := (straight * 3 + 4) * (plain if rough.is_empty() else maxi(plain, int(foot.get("b", 2))))
+	var s := _spread(walls, from, most, cols, rows, n, nogo, foot, to)
+	if not s.got.has(to):
+		return {}
+	var out := {"steps": 0, "rough": 0, "cost": int(s.got[to])}
+	var at := to
+	while at != from:
+		out.steps += 1
+		out.rough += 1 if nogo_hits(rough, at, n) else 0
+		at = s.prev[at]
+	return out
+
+# What a path (the squares stepped onto) costs, in squares of movement. foot: as reach.
+static func path_cost(path: Array, n := 1, foot := {}) -> int:
+	var out := 0
+	for q in path:
+		out += maxi(1, int(foot.get("b", 2))) if nogo_hits(foot.get("rough", {}), q, n) else maxi(1, int(foot.get("a", 1)))
+	return out
 
 # The walls with every door open but a locked one (copies; the list given stays as it is): a
 # monster's walk goes through a shut door, opening it on its way (the user, 2026-12-10: "check through a door and to
@@ -482,6 +521,11 @@ static func clean_nogo(list) -> Array:
 		if out.size() >= NOGO_MOST:
 			break
 	return out
+
+# Rough ground (the user's pick A, 2026-12-25: a brush beside No-go): each square costs double (core/footing.gd). The
+# DM paints it; everyone sees it. rec["rough"]: [[c, r]…], kept as the no-go squares are.
+static func rough_of(rec: Dictionary) -> Dictionary:
+	return nogo_of({"nogo": rec.get("rough")})
 
 # Whether a token n squares wide standing at `at` would cover a no-go square.
 static func nogo_hits(nogo: Dictionary, at: Vector2i, n := 1) -> bool:

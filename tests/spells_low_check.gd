@@ -202,7 +202,8 @@ func _dm_side() -> void:
 	_bane(net, mv, gob, send)
 	net._fight_apply("dev1", {"op": "spell_end", "spell": "Bane"})
 	ok("…and once it ends, nothing comes off", _less(" | ".join(DmCard._roll(Monsters.of(gob), swing, mv, {"target": "Grik", "lines": [], "typing": -1}, gob).map(func(l): return str(l[0])))) == 0)
-	s = send.call("Bane", {"save": true, "save_ab": "cha", "dc": 1, "dmg": 0, "conc": true})
+	s = send.call("Bane", {"save": true, "save_ab": "dex", "dc": 1, "dmg": 0, "conc": true})
+	# (Its +2 Dexterity: with Charisma's −1 a natural 1 failed even DC 1, one run in 20.)
 	ok("…not on one that saved", not e.has("mast"), e)
 	# Until the end of the caster's next turn.
 	net.fight.cur = "eri"

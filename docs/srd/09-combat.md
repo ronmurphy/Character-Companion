@@ -24,9 +24,9 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 | Breaking up a move; switching walk and fly | p. 91 | p. 14 | `ui/turn_ui.gd move_left` | move | right |
 | Standing up costs half the speed; crawling costs double | p. 91 | p. 14 | `ui/turn_ui.gd`, `ui/map_view.gd stand_up`, `core/reminders.gd step_cost` | reminders, move | right |
 | Dropping Prone for free | p. 91 | p. 14 | No button of its own seen | | partly |
-| Difficult terrain costs double | p. 91 | p. 14 | | | **missing** |
-| Moving through others: an ally yes; a hostile one only if two sizes apart (2024 also Incapacitated or Tiny) | p. 92 | p. 14 | A player's walk passes through any enemy; a monster's never passes a player | | **wrong** |
-| Another's space is difficult terrain (2024: not an ally's or a Tiny one's) | p. 92 | p. 14 | | | **missing** |
+| Difficult terrain costs double | p. 91 | p. 14 | `core/footing.gd`: the DM's Rough ground; crawling over it, three | rough_ground | **fixed** |
+| Moving through others: an ally yes; a hostile one only if two sizes apart (2024 also Incapacitated or Tiny) | p. 92 | p. 14 | `core/footing.gd passes`, for players and monsters; Halfling Nimbleness, a swarm, a ghost, the elementals' Forms | rough_ground | **fixed** |
+| Another's space is difficult terrain (2024: not an ally's or a Tiny one's) | p. 92 | p. 14 | `core/footing.gd passes` | rough_ground | **fixed** |
 | Not ending a move in another's space | p. 92 | p. 14 | `core/fight.gd`; the DM is only told | move | right |
 | 2024: Prone if a turn ends in another's space | | p. 14 | | | **missing** |
 | A flyer knocked Prone or stopped falls | p. 92 | glossary | | | **missing** |
@@ -87,7 +87,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 
 ## What's left, the ones a table meets most often first
 
-1. **Moving through others**, both ways, and difficult terrain (another creature's space is some). Pictures first.
+1. 2024: Prone if a turn ends in another's space.
 2. **Darkness** in attacks: who can't see whom by the map's light.
 3. A player knocked out by a monster (they drop to 0, and the DM makes them stable).
 4. (Done 2026-12-25: a player's tie in initiative goes by their own Dexterity.)

@@ -69,7 +69,7 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 | Forced march: a CON save each hour past 8 | p. 84 | | The DM's save call; the level of Exhaustion by hand | | at the table |
 | Mounts for an hour, vehicles | p. 84 | p. 12 | | | at the table |
 | Marching order | | p. 12 | `ui/party_order.gd` | party_order | right |
-| Difficult terrain: 1 ft more a foot | p. 85 | p. 181 | Nothing on the map | | **missing** |
+| Difficult terrain: 1 ft more a foot, never twice | p. 85 | p. 181 | The DM paints Rough ground beside No-go (`ui/dm_strip.gd`); `core/footing.gd`, `core/walls.gd walk`. Freedom of Movement, a Ring of Free Action and 2014's Land's Stride pay nothing more | rough_ground | **fixed** |
 | Climbing, swimming: 1 ft more, none with that speed | p. 85 | p. 178, 189 | The speeds are on the sheet; the turn has Walk and Fly only | item_rules | **missing** |
 | Crawling: 1 ft more | p. 85 | p. 179 | `core/reminders.gd step_cost` | reminders | right |
 | Long jump, high jump: how far | p. 85 | p. 183–185 | Nothing | | **missing** |
@@ -108,7 +108,7 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 
 ## What's left, the ones a table meets most often first
 
-1. **Difficult terrain**, climbing and swimming at half speed. Pictures first.
+1. Climbing and swimming at half speed (rough ground can stand in for shallow water).
 2. What an NPC's mood does to 2024's Influence.
 3. **The DM calls a check**, not only a save, and a group check. Pictures first.
 4. A skill with another ability; tools to tap.

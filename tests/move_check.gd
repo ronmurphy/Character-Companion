@@ -644,7 +644,7 @@ func _run() -> void:
 		bytes.append_array(part)
 	var sent: Array = Array(bytes.get_string_from_utf8().split("\n", false)).map(func(l): return JSON.parse_string(l)).filter(func(m): return m is Dictionary and str(m.get("t", "")) == "walls")
 	eq("the table told once, with the squares", [sent.size(), (sent[-1].get("nogo", []) as Array).size() if sent.size() else -1], [1, 6])
-	eq("the bar counts them", st._fog_bar.find_child("NogoCount", true, false).text, "6 no-go squares")
+	eq("the bar counts them", st._fog_bar.find_child("NogoCount", true, false).text, "6 squares")
 	st._nogo_size(3)
 	_tap(mv, Vector2(5.5, 5.5))
 	eq("3 × 3 tapped: nine more", Walls.nogo_of(rec).size(), 15)

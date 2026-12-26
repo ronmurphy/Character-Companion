@@ -267,7 +267,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | … 2024 Elemental Compulsion, WIS DC 18 | | p. 237 | Text | | **missing** |
 | Ring of Evasion: a reaction, a failed DEX save succeeds | p. 236 | p. 238 | On the failed save's own card (`core/again.gd`): a charge and the reaction | item_powers | **fixed** |
 | Ring of Feather Falling | p. 236 | p. 238 | Text | | at the table |
-| Ring of Free Action: difficult terrain; no magic slows, paralyzes or restrains you | p. 236 | p. 238 | Text: Paralyzed and Restrained aren't questioned | | **missing** |
+| Ring of Free Action: difficult terrain; no magic slows, paralyzes or restrains you | p. 236 | p. 238 | Rough ground costs nothing more (`core/footing.gd eased`); Paralyzed and Restrained aren't questioned | rough_ground | **partly** |
 | Ring of Invisibility: by year what ends it | p. 236 | p. 238 | `core/item_play.gd` | item_play | right |
 | Ring of Jumping: Jump on you | p. 236 | p. 238 | 2014 a bonus action, 2024 an action | magic_items | **fixed** |
 | Ring of Mind Shielding | p. 236 | p. 238 | Text | | at the table |

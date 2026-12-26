@@ -140,9 +140,10 @@ static func drags(net, e: Dictionary, at := Vector2i(-1, -1), hide := {}) -> Arr
 # What a square costs it, in squares. Crawling: 2 ("every foot of movement while crawling costs 1 extra foot",
 # both years). Dragging someone along: 2014 halves the speed ("your speed is halved, unless the creature is
 # two or more sizes smaller than you"), so twice as much; 2024 one more ("every foot of movement costs it 1
-# extra foot unless you are Tiny or two or more sizes smaller"). at: see drags.
-static func step_cost(net, e: Dictionary, crawl: bool, at := Vector2i(-1, -1)) -> int:
-	var c := 2 if crawl else 1
+# extra foot unless you are Tiny or two or more sizes smaller"). at: see drags. rough: onto difficult terrain
+# (core/footing.gd), one more, crawling too ("2 extra feet in Difficult Terrain", both years).
+static func step_cost(net, e: Dictionary, crawl: bool, at := Vector2i(-1, -1), rough := false) -> int:
+	var c := 1 + int(crawl) + int(rough)
 	if drags(net, e, at).is_empty():
 		return c
 	return c + 1 if year_of(net, e) == "2024" else c * 2

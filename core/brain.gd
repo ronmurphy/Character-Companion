@@ -23,7 +23,8 @@ static func gap(a: Rect2i, b: Rect2i) -> int:
 # Where a creature can go: {square: {d (steps), from (the square before), stop (it may stop there)}}. It
 # goes through its friends' squares, never a foe's, a wall, a shut door or a no-go square, and stops on
 # nobody (the rules core/fight.gd approach uses for the monsters).
-# w: {walls, nogo, cols, rows, foes: [rect…], others: [rect…]} (others: everyone but itself).
+# w: {walls, nogo, cols, rows, foes: [rect…], others: [rect…]} (others: everyone but itself), and with foot (core/footing.gd:
+# rough ground, whose squares are closed) a rough square is two steps of d.
 static func squares(at: Rect2i, steps: int, w: Dictionary) -> Dictionary:
 	var n := at.size.x
 	var from := at.position
@@ -34,13 +35,23 @@ static func squares(at: Rect2i, steps: int, w: Dictionary) -> Dictionary:
 	var nogo: Dictionary = w.get("nogo", {})
 	var foes: Array = w.get("foes", [])
 	var others: Array = w.get("others", [])
+	var foot: Dictionary = w.get("foot", {})
+	var rough: Dictionary = foot.get("rough", {})
+	var shut: Dictionary = foot.get("shut", {})
 	var out := {from: {"d": 0, "from": from, "stop": true}}
-	var q := [from]
+	var by_cost := [[from]]  # the nearest first
+	var d := 0
+	var q: Array = by_cost[0]
 	var head := 0
-	while head < q.size():
+	while true:
+		while head >= q.size() and d + 1 < by_cost.size():
+			d += 1
+			q = by_cost[d]
+			head = 0
+		if head >= q.size():
+			break
 		var here: Vector2i = q[head]
 		head += 1
-		var d := int(out[here].d)
 		if d >= mini(steps, LOOK):
 			continue
 		# Straight steps first, so a path of the same length goes straight.
@@ -49,10 +60,15 @@ static func squares(at: Rect2i, steps: int, w: Dictionary) -> Dictionary:
 			if out.has(nx) or nx.x < 0 or nx.y < 0 or (cols > 0 and nx.x + n > cols) or (rows > 0 and nx.y + n > rows):
 				continue
 			var r := Rect2i(nx, at.size)
-			if foes.any(func(o): return r.intersects(o)) or Walls.blocks_by(by, here, nx, n) or Walls.nogo_hits(nogo, nx, n):
+			if foes.any(func(o): return r.intersects(o)) or Walls.nogo_hits(nogo, nx, n) or Walls.nogo_hits(shut, nx, n) or Walls.blocks_by(by, here, nx, n):
 				continue
-			out[nx] = {"d": d + 1, "from": here, "stop": not others.any(func(o): return r.intersects(o))}
-			q.append(nx)
+			var to := d + (2 if Walls.nogo_hits(rough, nx, n) else 1)
+			if to > mini(steps, LOOK):
+				continue
+			out[nx] = {"d": to, "from": here, "stop": not others.any(func(o): return r.intersects(o))}
+			while by_cost.size() <= to:
+				by_cost.append([])
+			by_cost[to].append(nx)
 	return out
 
 # The way to a square of squares(): [Vector2i…], each one stepped onto.
@@ -306,7 +322,7 @@ static func nearer(at: Rect2i, foes: Array, sq: Dictionary, steps: int, reach :=
 				if sq[p].stop and int(sq[p].d) <= steps and (goal.is_empty() or g < int(goal.g) or (g == int(goal.g) and int(sq[p].d) < int(goal.d))):
 					goal = {"p": p, "d": int(sq[p].d), "g": g, "foe": i}
 		return {} if goal.is_empty() or goal.p == at.position else {"to": goal.p, "path": way(sq, goal.p), "foe": goal.foe, "shut_out": true}
-	var path := way(sq, goal.p).slice(0, steps)
+	var path := way(sq, goal.p).filter(func(p): return int(sq[p].d) <= steps)
 	while path.size() and not sq[path[-1]].stop:
 		path.pop_back()
 	return {} if path.is_empty() else {"to": path[-1], "path": path, "foe": goal.foe}

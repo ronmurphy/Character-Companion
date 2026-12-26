@@ -42,7 +42,7 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Land, Natural Recovery: slots back on a short rest, half your level | p. 21 | p. 46 | `core/slots_back.gd recovery`: asked as a short rest ends, or from its counter | slots_back | **fixed** |
 | Land, the circle's spells | p. 21–22 | p. 46 | `core/maker.gd LANDS`: 2014's picked at level 3, 2024's asked after each long rest, Nature's Ward's damage with it. For one made in the app; D&D Beyond sends its own | spell_add, class_leftovers | **fixed** |
 | Land's Aid: 2d6 to those you choose in 10 ft, 2d6 back to one | | p. 46 | `ui/sheet.gd lands_aid`, from the turn's Action list, placed as an area spell is | class_leftovers | **fixed** |
-| Land's Stride: no extra cost, advantage against magic plants | p. 22 | | The advantage is a reminder on the save card (`core/engine.gd`); the maps have no difficult terrain | class_leftovers | **partly** |
+| Land's Stride: no extra cost, advantage against magic plants | p. 22 | | The advantage is a reminder on the save card (`core/engine.gd`); rough ground costs them nothing more (`core/footing.gd eased`: the app can't tell a spell's from other) | class_leftovers, rough_ground | **fixed** |
 | Nature's Ward: 2014 poison and disease; 2024 Poisoned, and the land's damage | p. 22 | p. 46 | `core/maker.gd class_mods` | srd_duet_1224 | right; 2014's "not charmed or frightened by elementals or fey" is words |
 | Nature's Sanctuary | p. 22 | p. 46 | The words only | | at the table |
 

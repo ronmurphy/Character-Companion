@@ -32,6 +32,7 @@ const LootPage := preload("res://ui/loot_page.gd")
 const NpcPage := preload("res://ui/npc_page.gd")
 const MapNotes := preload("res://ui/map_notes.gd")
 const Fight := preload("res://core/fight.gd")
+const Footing := preload("res://core/footing.gd")
 const TablePanel := preload("res://ui/table_panel.gd")
 const MapMenu := preload("res://ui/map_menu.gd")
 const Checks := preload("res://core/checks.gd")
@@ -850,6 +851,8 @@ func _draw_back() -> void:
 		while y <= _off.y + ts.y * _scale + 0.5:
 			c.draw_line(Vector2(_off.x, y), Vector2(_off.x + ts.x * _scale, y), col, 1.0)
 			y += sq.y
+	if rough_set().size():
+		RoughGround.draw(c, _rough_set, _sq_px(Vector2.ZERO), sq, Rect2(Vector2.ZERO, c.size), _painting_rough(), K.S)
 
 func _draw_map_inner() -> void:
 	_follow_column()
@@ -929,6 +932,7 @@ func _draw_map_inner() -> void:
 	_draw_names(c, toks, bench, sq.x)
 	_mark("names")
 	_draw_targets(c, toks, bench, sq.x)
+	_draw_shut(c)
 	_draw_knobs(c)
 	for m in _eye_mids():
 		MapEye.draw(c, t, m[1], m[2])
@@ -963,6 +967,7 @@ func _draw_map_inner() -> void:
 const MapShade := preload("res://ui/fx/map_shade.gd")
 const LightPick := preload("res://ui/light_pick.gd")
 const MapEye := preload("res://ui/map_eye.gd")
+const RoughGround := preload("res://ui/fx/rough_ground.gd")
 var _shade: Control  # MapShade
 
 func _fog_update(toks: Array) -> void:
@@ -987,9 +992,25 @@ func _fog_update(toks: Array) -> void:
 	if _shade.drifts():
 		set_process(true)  # it drifts
 
+# Rough ground (core/footing.gd), on the picture under the fog (_draw_back); stronger while the DM paints it.
+var _rough_key := []
+var _rough_set := {}
+
+func rough_set() -> Dictionary:
+	var list = current().get("rough")
+	var key := [str(current().get("file", "")), list.hash() if list is Array else 0]
+	if _rough_key != key:
+		_rough_key = key
+		_rough_set = Walls.rough_of(current())
+	return _rough_set
+
+func _painting_rough() -> bool:
+	return _drawing() and walls_edit.tool == "nogo" and walls_edit.ground == "rough"
+
 # The no-go squares in red while the DM's No-go tool is picked (ui/dm_strip.gd; the players never
 # see them), and the brush under the finger.
 func _draw_nogo(c: Control, we) -> void:
+	# (Rough ground picked: its own squares are on the floor already, _draw_rough; the no-go ones stay in sight, fainter.)
 	var set := Walls.nogo_of(current())
 	var red := Color(0.9, 0.27, 0.22)
 	var hatch := Color(1.0, 0.85, 0.8, 0.3)
@@ -2177,6 +2198,7 @@ const MONSTER_AREA := Color(0.96, 0.45, 0.12)
 const MONSTER_INK := Color(1.0, 0.85, 0.7)
 
 func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
+	_shut_marks = []
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	# The DM's monster teleporting (the token menu's Misty Step): around that token.
 	var jp: Dictionary = token_jump_now()
@@ -2237,13 +2259,16 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 	# DM's no-go squares (a river).
 	var walls: Array = Walls.of(current()) if jp.is_empty() or jp.get("walk", false) else []
 	var nogo: Dictionary = Walls.nogo_of(current()) if mt >= 0 else {}
+	# Fewer over rough ground, and round an enemy (core/footing.gd): the feet undivided, each square at its own cost.
+	var foot := footing(tk) if jp.is_empty() or jp.get("walk", false) else {}
+	n = walk_budget(tk, n, mt >= 0, jp, tester_ft > 0)
 	var can := {}
-	var round_any: bool = walls.size() > 0 or nogo.size() > 0
+	var round_any: bool = walls.size() > 0 or nogo.size() > 0 or foot.size() > 0
 	if round_any:
-		var key := [at, n, _span(tk), walls.hash(), nogo.hash()]
+		var key := [at, n, _span(tk), walls.hash(), nogo.hash(), foot.hash()]
 		if _reach_key != key:
 			_reach_key = key
-			_reach_can = Walls.reach(walls, at, n, across, down, _span(tk), nogo)
+			_reach_can = Walls.reach(walls, at, n, across, down, _span(tk), nogo, foot)
 		can = _reach_can
 	var inside := {at: true}
 	for x in range(maxi(0, at.x - n), (mini(across - 1, at.x + n) if across > 0 else at.x + n) + 1):
@@ -2254,6 +2279,12 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 			inside[q] = true
 			var ctr := _square_center(q)
 			c.draw_rect(Rect2(ctr - side / 2.0 + Vector2.ONE, side - Vector2.ONE * 2), col)
+	if mt < 0 and foot.size():  # your own turn: an enemy you'd walk through but for the rules wears a "no way" sign
+		for q in foot.shut:
+			for d in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+				if inside.has(q + d) and not foot.shut.has(q + Vector2i.UP) and not foot.shut.has(q + Vector2i.RIGHT):
+					_shut_marks.append(q)
+					break
 	# Its edge goes round the squares it can reach, not one square across the walls (the user,
 	# 2026-12-11: "it's just a blue 'frame'": outside a room the old frame had nothing in it).
 	var edge := Color(col, 0.7)
@@ -2285,6 +2316,19 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 		# The monster's counter (the user, 2026-12-10: "i didn't have a block / speed counter").
 		var ft := MP.feet(current())
 		_reach_label(c, reach_words(tk), _square_center(at), top_y, bot_y - top_y, Color(MONSTER_AREA, 0.8), MONSTER_INK)
+
+# The enemies beside your lit squares whose space is closed to you (core/footing.gd): the user's pick's red sign, at the top
+# right of their squares, over the tokens.
+var _shut_marks := []
+
+func _draw_shut(c: Control) -> void:
+	var side: Vector2 = _grid()[1] * _scale
+	var r := clampf(side.x * 0.13, 4 * K.S, 9 * K.S)
+	for q in _shut_marks:
+		var at := _square_center(q) + Vector2(side.x, -side.y) * 0.36
+		c.draw_circle(at, r, Color(0.1, 0.08, 0.08, 0.95))
+		c.draw_arc(at, r, 0, TAU, 20, Color(0.92, 0.33, 0.27), r * 0.28, true)
+		c.draw_line(at + Vector2(-r, r) * 0.6, at + Vector2(r, -r) * 0.6, Color(0.92, 0.33, 0.27), r * 0.28, true)
 
 # A label over a token's squares (centred on `mid`, just above `top`; below them, `tall` down, when
 # the turn order's bar is there).
@@ -2369,6 +2413,13 @@ func my_feet_left(fresh := false, at := Vector2i(-1, -1)) -> int:
 	# (Prone, or dragging someone: as far as it gets at two feet or more for each; core/table_net.gd
 	# turn_moved counts them. at: the square it goes to, for one it can hold on to from there.)
 	return int(load("res://ui/turn_ui.gd").move_left(net.my_turn(), _reach_kit, ch)[0]) / net.step_cost(at)
+
+# The same feet undivided, as a walk's cost is counted (_way): after my_feet_left.
+func my_feet_raw() -> int:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or my_feet_left() <= 0 or not net.is_my_turn():
+		return my_feet_left()
+	return int(load("res://ui/turn_ui.gd").move_left(net.my_turn(), _reach_kit, ch)[0])
 
 # The sheet worked out (its speeds and senses), again once a second at most: Fly, Wild Shape or
 # winged boots change it while the map is open (Antigravity's review, 2026-12-14: kept forever, the
@@ -3221,6 +3272,48 @@ func _walk(tk: Dictionary, was: Vector2i, to: Vector2i) -> int:
 	var g: Dictionary = current().get("grid", {}) if current().get("grid") is Dictionary else {}
 	return Walls.walk_steps(Walls.of(current()), was, to, int(g.get("across", 0)), int(g.get("down", 0)), _span(tk))
 
+# The same as its feet count it, over rough ground and round whoever's in the way (core/footing.gd): {steps, rough, cost
+# (in squares of movement)}, {} when it's shut off.
+func _way(tk: Dictionary, was: Vector2i, to: Vector2i) -> Dictionary:
+	var g: Dictionary = current().get("grid", {}) if current().get("grid") is Dictionary else {}
+	return Walls.walk(Walls.of(current()), was, to, int(g.get("across", 0)), int(g.get("down", 0)), _span(tk), {}, footing(tk, to))
+
+# The squares of movement it has now, undivided (n: divided by what a plain square costs it), for a reach with its footing.
+func walk_budget(tk: Dictionary, n: int, monster: bool, jp: Dictionary, tester: bool) -> int:
+	if tester or (not jp.is_empty() and not jp.get("walk", false)):
+		return n
+	if monster:
+		return spare_squares(tk)
+	if not jp.is_empty():
+		return int(TableNet.running(get_tree()).ready_walk_ft()) / maxi(1, MP.feet(current()))
+	return my_feet_raw() / maxi(1, MP.feet(current()))
+
+# What the ground costs it and whose squares are closed to it, while its feet count. at: the square it goes to (step_cost).
+func footing(tk: Dictionary, at := Vector2i(-1, -1)) -> Dictionary:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null:
+		return {}
+	var bench := _bench()
+	var toks := _tokens()
+	var here := range(toks.size()).filter(func(i): return not bench.has(i)).map(func(i): return toks[i])
+	if not tk.get("me", false):
+		return Footing.priced(Footing.of(net, current(), tk, here, {}, Footing.monster_flies(tk, is_prone(tk))), step_cost(tk, at), step_cost(tk, at, true))
+	var hide := {}
+	if not _dm_here():
+		for i in toks.size():
+			if _unseen(i):
+				hide[str(toks[i].get("id", ""))] = true
+	var fought: bool = net.is_my_turn() or net.jump_now().get("walk", false)
+	return Footing.priced(Footing.of(net, current(), tk, here, hide, net.flying(_reach_kit)), net.step_cost(at) if fought else 1, net.step_cost(at, true) if fought else 2)
+
+# Why a walk is shut off: whoever stands in the way, else the walls.
+func _shut_why(tk: Dictionary, was: Vector2i, to: Vector2i) -> String:
+	return "A wall or a closed door is in the way." if _walk(tk, was, to) < 0 else "You can't go through an enemy's square, and there's no way round."
+
+# "", or what made a walk longer than it looks.
+static func _rough_said(way: Dictionary) -> String:
+	return " (rough ground costs double)" if int(way.get("rough", 0)) > 0 else ""
+
 func _drop(tk: Dictionary, to: Vector2i) -> void:
 	var was := Vector2i(int(tk.c), int(tk.r))
 	# On the map: a token (a Large one's whole body) stays inside the grid (Duet's code check,
@@ -3280,25 +3373,34 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 		_canvas.queue_redraw()
 		return
 	elif jp.get("walk", false):  # a readied move
-		var steps := _walk(tk, was, to)
-		if not netm.ready_walk((steps if steps >= 0 else Fight.squares_between(was, to)) * MP.feet(current()), to):
+		var way := _way(tk, was, to)
+		if way.is_empty() or not netm.ready_walk(int(way.steps) * MP.feet(current()), to, int(way.rough) * MP.feet(current())):
 			tk.c = was.x
 			tk.r = was.y
-			map_note("That's %d ft away: your readied move is %d ft." % [steps * MP.feet(current()), int(jp.ft)], Callable(), 3.5)
+			map_note(_shut_why(tk, was, to) if way.is_empty() else "That's %d ft away%s: your readied move is %d ft." % [int(way.steps) * MP.feet(current()), _rough_said(way), int(jp.ft)], Callable(), 3.5)
 			_canvas.queue_redraw()
 			return
 	elif tk.get("me", false) and netm != null and netm.is_my_turn():
 		# Never past the feet left (the user, 2026-12-10: "i put her 1 block past where i should have
 		# been able to"): the blue squares were only a guide, so a drop farther goes back.
-		var steps := _walk(tk, was, to)
 		var left := my_feet_left(true, to)
-		if steps * MP.feet(current()) > left:
+		var way := _way(tk, was, to)
+		var steps := int(way.get("steps", 0))
+		if way.is_empty() or int(way.cost) * MP.feet(current()) > my_feet_raw():
 			tk.c = was.x
 			tk.r = was.y
 			var along: Array = Reminders.drags(netm, netm.my_entry(), to)
 			for h in along:
 				if fog_hides_id(str(h.id)):
 					h.name = "something"
+			if way.is_empty():
+				map_note(_shut_why(tk, was, to), Callable(), 3.5)
+				_canvas.queue_redraw()
+				return
+			if int(way.rough) > 0 and left > 0:
+				map_note("That takes %d ft of movement%s: you have %d ft left." % [int(way.cost) * MP.feet(current()), _rough_said(way), my_feet_raw()], Callable(), 3.5)
+				_canvas.queue_redraw()
+				return
 			if along.size() and steps * MP.feet(current()) <= left * netm.step_cost(to):
 				map_note("That's %d ft away: dragging %s, you can go %d ft." % [steps * MP.feet(current()), Reminders.names(along), left], func():
 					for h in along:
@@ -3308,31 +3410,34 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 			map_note(("That's %d ft away: you can crawl %d ft, or stand up first." % [steps * MP.feet(current()), left]) if left > 0 and netm.step_cost() > 1 else ("That's %d ft away: you have %d ft left this turn." % [steps * MP.feet(current()), left]) if left > 0 else "No movement left this turn.", Callable(), 3.5)
 			_canvas.queue_redraw()
 			return
-		netm.turn_moved(steps, MP.feet(current()), to)
+		netm.turn_moved(steps, MP.feet(current()), to, int(way.rough))
 	elif tk.get("me", false) and netm != null and netm.pace_counts():
 		# The DM's Speed outside a fight (the user, 2026-12-13): never past the feet left, as on a turn.
-		var steps := _walk(tk, was, to)
-		if steps < 0:
-			steps = Fight.squares_between(was, to)
 		var left := my_feet_left(true)
-		if steps * MP.feet(current()) > left:
+		var way := _way(tk, was, to)
+		var steps := int(way.get("steps", 0))
+		if way.is_empty() or int(way.cost) * MP.feet(current()) > left:
 			tk.c = was.x
 			tk.r = was.y
-			map_note(("That's %d ft away: you have %d ft left. Reset puts you back where you started." % [steps * MP.feet(current()), left]) if left > 0 else
+			map_note(_shut_why(tk, was, to) if way.is_empty() else ("That takes %d ft of movement%s: you have %d ft left. Reset puts you back where you started." % [int(way.cost) * MP.feet(current()), _rough_said(way), left]) if left > 0 else
 				("No movement left: tap Done, or Reset." if not netm.pace_done_here() else "You're done moving: the others are still going."), Callable(), 3.5)
 			_canvas.queue_redraw()
 			return
-		netm.free_moved(steps, MP.feet(current()))
+		netm.free_moved(steps, MP.feet(current()), int(way.rough))
 	elif is_turn_of(tk):
-		var w := _walk(tk, was, to)  # around the walls, as its squares count them
-		var steps := w if w >= 0 else Fight.squares_between(was, to)
+		var way := _way(tk, was, to)  # around the walls and whoever's in the way, as its squares count them
+		if way.is_empty():  # shut off: the DM's word, straight there
+			var st := Fight.squares_between(was, to)
+			way = {"steps": st, "rough": 0, "cost": st * step_cost(tk, to)}
+		var steps := int(way.steps)
 		var left := squares_left(tk, to)
-		var swim := (allowed_squares(tk, true) - int(monster_turn.get("moved", 0)) - int(monster_turn.get("extra", 0))) / step_cost(tk, to)
-		if steps > left and steps <= swim:
+		var swim := allowed_squares(tk, true) - int(monster_turn.get("moved", 0)) - int(monster_turn.get("extra", 0))
+		# (Water painted as rough ground costs a swimmer nothing more.)
+		if int(way.cost) > spare_squares(tk) and allowed_squares(tk, true) > allowed_squares(tk) and steps * step_cost(tk, to) <= swim:
 			# Past its blue squares, inside its swimming speed (a crocodile's 30 in the water, 20 on land):
 			# the app doesn't know the water, so the DM's drag stands, and it says so.
 			map_note("%s: %d ft at its best speed (%s)." % [str(tk.get("name", "It")), allowed_squares(tk, true) * MP.feet(current()), str(Monsters.of(tk).get("speed", ""))], Callable(), 3.5)
-		elif steps > left:
+		elif int(way.cost) > spare_squares(tk):
 			# Never past its blue squares on its turn, as a player's (the user, 2026-12-11: "the dm
 			# can't drag past it"); off its turn the DM moves it freely (a shove, a push, a fix).
 			tk.c = was.x
@@ -3355,10 +3460,14 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 				map_note("That's %d ft away: %s is Prone and can crawl %d ft. Stand up is on its move line." % [steps * ft, who, left * ft], Callable(), 3.5)
 				_canvas.queue_redraw()
 				return
+			if int(way.rough) > 0 and left > 0:
+				map_note("That takes %d ft of movement%s: %s has %d ft left this turn (Dash on its card for more)." % [int(way.cost) * ft, _rough_said(way), who, spare_squares(tk) * ft], Callable(), 3.5)
+				_canvas.queue_redraw()
+				return
 			map_note(("That's %d ft away: %s has %d ft left this turn (Dash on its card for more)." % [steps * ft, who, left * ft]) if left > 0 else "%s has no movement left this turn." % who, Callable(), 3.5)
 			_canvas.queue_redraw()
 			return
-		_walked(tk, steps, to)
+		_walked(tk, steps, to, int(way.rough))
 		trail_add(tk)
 	if not on_it.is_empty() and opp.is_empty():
 		map_note("%s and %s are on the same square." % [str(tk.get("name", "It")), str(on_it.get("name", "someone"))], Callable(), 3.0)
@@ -6938,18 +7047,19 @@ func is_prone(tk: Dictionary) -> bool:
 
 # What a square costs it on its turn: more while it crawls or drags someone along (core/reminders.gd
 # step_cost).
-func step_cost(tk: Dictionary, at := Vector2i(-1, -1)) -> int:
+func step_cost(tk: Dictionary, at := Vector2i(-1, -1), rough := false) -> int:
 	if not is_turn_of(tk):
-		return 1
+		return 2 if rough else 1
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
-	return Reminders.step_cost(net, Fight.entry(net.fight, str(tk.id)), is_prone(tk), at) if net != null else 1
+	return Reminders.step_cost(net, Fight.entry(net.fight, str(tk.id)), is_prone(tk), at, rough) if net != null else (2 if rough else 1)
 
-# It walked that many squares, to at. drag: the squares that dragging cost since they were last together.
-func _walked(tk: Dictionary, steps: int, at: Vector2i) -> void:
-	var cost := step_cost(tk, at)
-	monster_turn["extra"] = int(monster_turn.get("extra", 0)) + steps * (cost - 1)
+# It walked that many squares, to at, rough of them on rough ground. drag: the squares that dragging cost since they were
+# last together.
+func _walked(tk: Dictionary, steps: int, at: Vector2i, rough := 0) -> void:
+	var cost := (steps - rough) * step_cost(tk, at) + (rough * step_cost(tk, at, true) if rough > 0 else 0)
+	monster_turn["extra"] = int(monster_turn.get("extra", 0)) + cost - steps
 	monster_turn.moved = int(monster_turn.moved) + steps
-	var more := steps * (cost - (2 if is_prone(tk) else 1))
+	var more := cost - rough - steps * (2 if is_prone(tk) else 1)
 	if more > 0:
 		monster_turn["drag"] = int(monster_turn.get("drag", 0)) + more
 
@@ -7035,9 +7145,10 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 	var free := 0
 	if mine and net.free_walk():
 		var ft: int = net.free_walk_ft()
+		var ground := footing(tk, to)
 		while free + 1 < path.size() and ft > 0:
 			free += 1
-			ft -= maxi(1, int(net.grid_feet())) * int(net.step_cost(path[free]))
+			ft -= maxi(1, int(net.grid_feet())) * int(net.step_cost(path[free], Walls.nogo_hits(ground.get("rough", {}), path[free], _span(tk))))
 	var n := _span(tk)
 	var walls: Array = Walls.of(current())
 	var best := {}
@@ -7243,14 +7354,19 @@ func walk_into_reach(i: int, j: int, reach: int, budget := -1) -> Dictionary:
 			return {"moved": 0, "reached": reaches(tk, toks[j], reach), "far": DmCard.gap(tk, toks[j], self), "waiting": _opp_waiting_for()}
 		_opp_go_on()
 	var rect := func(x: Dictionary) -> Rect2i: return Rect2i(int(x.get("c", 0)), int(x.get("r", 0)), _span(x), _span(x))
-	var foes := []
 	var others := []
+	var here := []
 	for k in toks.size():
 		if k == i or bench.has(k):
 			continue
 		others.append(rect.call(toks[k]))
-		if not _is_monster(toks[k]) and not toks[k].has("of"):  # a summoned weapon blocks nobody (it's not a creature)
-			foes.append(rect.call(toks[k]))
+		here.append(toks[k])
+	# Not through a player's square (core/footing.gd: two sizes apart, it may), and rough ground costs double. One that
+	# flies has only the squares closed: a doorway with somebody in it is no way over.
+	var foot := Footing.of(TableNet.running(get_tree()) if is_inside_tree() else null, current(), tk, here)
+	if Footing.monster_flies(tk, is_prone(tk)):
+		foot = {"shut": foot.get("shut", {})}
+	foot = Footing.priced(foot, step_cost(tk), step_cost(tk, Vector2i(-1, -1), true))
 	var g: Dictionary = current().get("grid", {})
 	var walls: Array = Walls.of(current())
 	# Through doors: a shut one opens as it gets there (the user, 2026-12-10), on every screen; not a
@@ -7261,13 +7377,13 @@ func walk_into_reach(i: int, j: int, reach: int, budget := -1) -> Dictionary:
 	var cols := int(g.get("across", 0))
 	var rows := int(g.get("down", 0))
 	var opens := opens_doors(tk)
-	var sq := squares_left(tk) if budget < 0 else budget
-	var res := Fight.approach(from, _span(tk), goal, reach, foes, others, cols, rows, sq, walls, Walls.nogo_of(current()), opens)
+	var sq := spare_squares(tk) if budget < 0 else budget
+	var res := Fight.approach(from, _span(tk), goal, reach, [], others, cols, rows, sq, walls, Walls.nogo_of(current()), opens, false, foot)
 	# A locked door in the way (for a bear, any shut one): it bashes it, its action (the user,
 	# 2026-12-10: "some enemies could Bash open the door (a Str DC check), same for some larger
 	# animals, bears"; core/checks.gd), when that gets it there, or closer than the way round.
 	if not res.reached and Checks.can_bash(tk):
-		var res2 := Fight.approach(from, _span(tk), goal, reach, foes, others, cols, rows, sq, walls, Walls.nogo_of(current()), true, true)
+		var res2 := Fight.approach(from, _span(tk), goal, reach, [], others, cols, rows, sq, walls, Walls.nogo_of(current()), true, true, foot)
 		var n := _span(tk)
 		var after := func(x: Dictionary) -> int:  # squares between them where its walk ends
 			var e: Vector2i = x.path[x.path.size() - 1] if x.path.size() else from
@@ -7300,7 +7416,7 @@ func walk_into_reach(i: int, j: int, reach: int, budget := -1) -> Dictionary:
 		tk.r = path[k].y
 		went = k + 1
 		if is_turn_of(tk):
-			_walked(tk, 1, path[k])  # a step at a time: right while the DM picks at a door
+			_walked(tk, 1, path[k], int(Walls.nogo_hits(foot.get("rough", {}), path[k], _span(tk))))  # a step at a time: right while the DM picks at a door
 			trail_add(tk)
 		_canvas.queue_redraw()
 		await get_tree().create_timer(0.14).timeout
@@ -7319,7 +7435,7 @@ func walk_into_reach(i: int, j: int, reach: int, budget := -1) -> Dictionary:
 		out["bash"] = info.bash
 	if not opp.is_empty() and went == path.size() and is_inside_tree():
 		out["opp"] = _names(opp.foes.map(func(x): return str(x.foe.get("name", "?"))))
-		out["left"] = maxi(0, budget - went) if budget >= 0 else -1
+		out["left"] = maxi(0, budget - Walls.path_cost(path, _span(tk), foot)) if budget >= 0 else -1
 		_opp_send(tk, opp)
 	return out
 

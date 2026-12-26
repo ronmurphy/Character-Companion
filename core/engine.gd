@@ -67,7 +67,7 @@ static func active_modifiers(ch: Dictionary) -> Array:
 			out.append(c)
 	out.append_array(ItemPlay.mods(ch))  # items switched on and potions drunk, while they last (core/item_play.gd)
 	# 2014's Land's Stride (a Land druid's, a ranger's): "advantage on saving throws against plants that are magically
-	# created or manipulated to impede movement". A reminder on the save card. (The maps have no difficult terrain.)
+	# created or manipulated to impede movement". A reminder on the save card. (Its other half, rough ground: core/footing.gd eased.)
 	if not Edition.is_2024(ch) and Effects.has_feature(ch, "Land's Stride"):
 		out.append({"type": "advantage", "subType": "saving-throws", "restriction": "against magic plants that hold you (Entangle)", "from": "Land's Stride", "item": true})
 	# Holy Nimbus, while it's on: a reminder, as an item's "against spells" is.

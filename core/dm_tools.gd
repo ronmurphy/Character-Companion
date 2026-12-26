@@ -177,9 +177,9 @@ static func map_text(ch: Dictionary) -> String:
 	var L := ["Map: %s, %d × %d squares. Squares are (column, row) from the top left, from 0; wall ends and room corners are grid corners (x, y): square (c, r) runs from corner (c, r) to (c+1, r+1)." % [str(rec.get("name", "")) if str(rec.get("name", "")) != "" else "the map", cols, rows]]
 	L.append("Drawn: %s." % W.summary(walls, rooms))
 	var shown := rooms.filter(func(r): return r is Dictionary and r.get("shown", false) == true).size()
-	L.append("Fog: %s (%d of %d rooms revealed to the players). Light: %s; %d lights put down. Darkvision: %s. No-go squares: %d (monsters' paths go round them; players may still walk there)." % [
+	L.append("Fog: %s (%d of %d rooms revealed to the players). Light: %s; %d lights put down. Darkvision: %s. No-go squares: %d (monsters' paths go round them; players may still walk there). Rough ground: %d squares (each costs double to walk; everyone sees it)." % [
 		("on, Explore: it lifts wherever the players' tokens see (%d%% seen so far)" % roundi(W.seen_share(rec) * 100.0)) if W.explore_on(rec) else ("on" if W.fog_on(rec) else "off"), shown, rooms.size(), {"day": "daylight", "dim": "dim", "dark": "dark"}.get(W.place(rec), W.place(rec)),
-		W.lights_of(rec).size(), "by the rules" if W.dv_mode(rec) == "rules" else "10 ft", W.nogo_of(rec).size()])
+		W.lights_of(rec).size(), "by the rules" if W.dv_mode(rec) == "rules" else "10 ft", W.nogo_of(rec).size(), W.rough_of(rec).size()])
 	var room_name := func(i: int) -> String: return "outside" if i < 0 else "room %d" % (i + 1)
 	if rooms.size():
 		var rl := []
