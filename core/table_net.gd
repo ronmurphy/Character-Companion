@@ -259,7 +259,7 @@ signal react_came(r: Dictionary)  # the DM: a player used a reaction (ui/hit_car
 signal combat_changed  # the combat history changed
 const LOG_MAX := 300
 var combat_log: Array = []  # {id, k: "hit" | "react" | "down", ...}, oldest first
-var _hits := {}  # this device's hits taken, by id: {hp_lost, temp_lost} (for the DM's Undo)
+var _hits := {}  # this device's hits taken, by id, oldest first: core/play.gd hit_lands' records (for the DM's Undo)
 
 # The DM: damage on a player's character (their device). h: {from, from_id, art, to, attack,
 # roll, ac, crit, dmg, type, dice}. Returns its id.
@@ -587,7 +587,17 @@ func hurt_said(h: Dictionary) -> String:
 	var id := str(h.get("id", ""))
 	if id == "":
 		id = new_id()
-	_hits[id] = {"hp_lost": int(h.get("hp_lost", 0)), "temp_lost": int(h.get("temp_lost", 0)), "fails": int(h.get("fails", 0)), "cond": ""}
+	# (A record as take_hit's, from what the sheet did already.)
+	var P = load("res://core/play.gd")
+	var now: Dictionary = P.hit_state(ch)
+	var was: Dictionary = now.merged({"hp": int(now.hp) + int(h.get("hp_lost", 0)), "temp": int(now.temp) + int(h.get("temp_lost", 0)), "fail": maxi(0, int(now.fail) - int(h.get("fails", 0)))}, true)
+	var n := int(h.get("taken", 0))
+	var fell: bool = int(was.hp) > 0 and int(now.hp) <= 0
+	var st: Dictionary = P._state(ch)
+	_hits.erase(id)
+	_hits[id] = {"id": id, "dmg": n, "taken": n, "raw": [{"n": n, "type": ""}], "was": was, "now": now, "tried": true, "up": int(now.hp) if n >= int(was.hp) + int(was.temp) else 0,
+		"rests": int(U.num(st.get("rests"))), "f": str(my_fight().get("id", "")), "shape": U.dg(st, "downShape").duplicate() if fell else {},
+		"drop": {"on": ["Rage"] if st.get("downRage", false) == true else [], "at": {}, "fx": U.ag(st, "downFx").duplicate(true)} if fell else {}, "conc": n}
 	var e := {"id": id, "k": "hit", "own": true, "from": char_name(ch), "to": char_name(ch), "to_dev": my_id(),
 		"dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "taken": int(h.get("taken", 0)), "note": str(h.get("note", "")),
 		"hp": int(h.get("hp", 0)), "hp_max": int(h.get("hp_max", 0)), "at": Time.get_unix_time_from_system()}
@@ -2310,7 +2320,7 @@ func _fix(id: String, back: int, why: String, how := {}) -> void:
 			log_put({"id": id, "k": "hit", "undone": true, "why": why})  # nothing to give back: a save that was made, only words
 	if rec.is_empty() or _my_woke.is_empty() or not _my_woke.hits.has(id):
 		return
-	_my_woke.hits[id] = 0 if back < 0 else int(rec.hp_lost) + int(rec.temp_lost)
+	_my_woke.hits[id] = 0 if back < 0 else int(rec.dmg)
 	if _my_woke.hits.values().any(func(x): return int(x) > 0):
 		return
 	var Play = load("res://core/play.gd")
@@ -3568,6 +3578,7 @@ func take_hit(h: Dictionary) -> void:
 	var st: Dictionary = Play._state(ch)
 	var hp0 := int(c.hitPoints.current)
 	var temp0 := int(st.get("tempHp", 0) if st.get("tempHp") != null else 0)
+	var sh0: Dictionary = Play.shape(ch).duplicate()
 	var dmg := maxi(0, int(h.get("dmg", 0)))
 	var ty := str(h.get("type", "")).strip_edges().capitalize()
 	# Another player's spell with a second part of another type (Ice Storm's cold): halved on its own on
@@ -3807,21 +3818,15 @@ func take_hit(h: Dictionary) -> void:
 	if only or image.get("gone", false):
 		dmg = 0
 		note = "" if only else note
-	else:
-		Play.damage(ch, dmg, h.get("crit", false) == true)
-		if dmg > 0:
-			st["displacedOff"] = true  # a Cloak of Displacement stops until the start of your next turn (my_turn)
-			if not lost:
-				wake_me(dmg, str(h.get("id", "")))
-	# If … then … (core/effects.gd): Relentless Endurance at 0 HP, not killed outright (by what got
-	# past the temporary HP, as core/play.gd damage counts it; a review, 2026-12-22).
-	var Effects = load("res://core/effects.gd")
-	var fired := ""  # the passive it set off, for the DM's Undo (_fix)
-	if hp0 > 0 and int(Rules.compute(ch).hitPoints.current) <= 0 and dmg - temp0 - hp0 < int(c.hitPoints.max):
-		var z: Dictionary = Play.zero_hp(ch)
-		fired = str(z.fired)
-		if fired != "":
-			note = (note + "; " if note != "" else "") + str(z.said)
+	# The damage, and if … then … (core/effects.gd): Relentless Endurance at 0 HP.
+	var rec := {"id": str(h.get("id", "")), "dmg": dmg, "crit": h.get("crit", false) == true, "lost": lost, "raw": raw, "halved": halved}
+	var caught: String = Play.hit_lands(ch, rec)
+	if caught != "":
+		note = (note + "; " if note != "" else "") + caught
+	if dmg > 0:
+		st["displacedOff"] = true  # a Cloak of Displacement stops until the start of your next turn (my_turn)
+		if not lost:
+			wake_me(dmg, str(h.get("id", "")))
 	# A failed save that tires (ui/save_call.gd): after the damage, as 2014's level 4 halves the maximum.
 	var tired := 0
 	if int(h.get("tire", 0)) > 0 and h.get("save_made", true) == false and Play.exhaustion(ch) < 6:
@@ -3843,19 +3848,19 @@ func take_hit(h: Dictionary) -> void:
 		note = str(h.save_said) + (("; " + note) if note != "" else "")
 	var c2: Dictionary = Rules.compute(ch)
 	var hp1 := int(c2.hitPoints.current)
-	var temp1 := int(st.get("tempHp", 0) if st.get("tempHp") != null else 0)
 	var ds1: Dictionary = Play.death_saves(ch)
 	var dstate: String = Play.death_state(ch)
 	# A hit while down: its failed saves (an Undo takes them back, _fix).
 	var fails := int(ds1.fail) - int(ds0.fail) if hp0 <= 0 else 0
-	_hits[str(h.get("id", ""))] = {"conc": dmg if not lost else 0, "hp_lost": hp0 - hp1, "temp_lost": temp0 - temp1, "fails": maxi(0, fails), "cond": str(h.get("cond_put", "")), "cond_also": str(h.get("cond_also", "")), "tired": tired, "with": str(h.get("with", "")), "ended": h.get("ended", {}),
-		"image": image.r if image.get("gone", false) and not image.get("missed", false) else {},
-		"raw": raw, "halved": halved, "fix": {"cut": 0, "off": 0, "half": false, "guard": false}, "dmg": dmg, "taken": dmg, "hp0": hp0, "temp0": temp0, "max0": int(c.hitPoints.max), "crit": h.get("crit", false) == true,
-		"stable": int(ds0.success) >= 3, "drain": str(U.dg(h, "drain").get("type", "")) if h.has("drain") and int(cut.get("n", 0)) > 0 else null, "lost": lost,
-		"downed": hp0 > 0 and hp1 <= 0, "fired": fired}  # this hit dropped them (an Undo takes the drop's Prone back, _fix)
+	_hits.erase(rec.id)
+	_hits[rec.id] = rec.merged({"conc": dmg if not lost else 0, "cond": str(h.get("cond_put", "")), "cond_also": str(h.get("cond_also", "")), "tired": tired, "with": str(h.get("with", "")), "ended": h.get("ended", {}),
+		"image": image.r if image.get("gone", false) and not image.get("missed", false) else {}, "fix": {}, "taken": dmg, "fall": int(h.get("fall", 0)) > 0, "f": str(my_fight().get("id", "")),
+		"drain": str(U.dg(h, "drain").get("type", "")) if h.has("drain") and int(cut.get("n", 0)) > 0 else null, "now": Play.hit_state(ch),
+		"shape0": sh0 if Play.shape(ch).is_empty() else {}, "temp0": temp0}, true)  # (a save that put them out ended the shape before the damage)
 	h["taken"] = dmg
 	h["each"] = each
 	h["halved"] = halved
+	h["raw"] = raw
 	h["note"] = note
 	h["hp_was"] = hp0
 	h["temp_was"] = temp0
@@ -3868,6 +3873,8 @@ func take_hit(h: Dictionary) -> void:
 	_tell_sheets(dmg if not lost else 0)
 	turn_changed.emit()
 	var e := {"id": str(h.get("id", "")), "k": "hit", "taken": dmg, "note": "; ".join([note, lands].filter(func(x): return x != "")), "hp": hp1, "hp_max": h.hp_max, "hp_was": hp0, "temp_was": temp0, "down": hp1 <= 0, "dead": dstate == "dead", "fails": maxi(0, fails)}
+	if dmg != int(h.get("dmg", 0)):
+		e["raw"] = raw  # for a bard's Cutting Words (core/reactions.gd _taken_less)
 	if h.get("image", false) == true:
 		e["image"] = true
 	if h.has("save_made"):
@@ -3976,234 +3983,134 @@ func _cond_ended(spell: String, from: String) -> void:
 	for n in _cond_by:
 		_cond_by[n] = (_cond_by[n] as Array).filter(func(x): return not (x.spell == spell and x.from == from))
 
-# The DM gave some (or all) of a hit back: hit points first, then the temporary ones it soaked.
+# The DM took a hit back, all of it (back < 0) or some (_fix_part).
 func _fix_hp(id: String, back: int, why: String, how := {}) -> void:
 	var rec: Dictionary = _hits.get(id, {})
 	if rec.is_empty():
+		_fix_none(id, why, "This phone doesn't know that hit any more (the app was started again): nothing changed. Put the hit points right by hand.")
 		return
-	if back >= 0 and rec.has("raw"):
+	if back >= 0:
 		_fix_part(id, rec, back, why, how)
 		return
+	if rec.get("undone", false) == true:
+		return
+	rec["undone"] = true  # nothing more to give back of it (30 HP, hit for 12, undone, "Give back 6": 24; 2026-12-26)
 	var Play = load("res://core/play.gd")
-	var Rules = load("res://core/engine.gd")
-	if back < 0 and not U.dg(rec, "image").is_empty():  # Mirror Image's duplicate it took
+	if not U.dg(rec, "image").is_empty():  # Mirror Image's duplicate it took
 		load("res://core/item_play.gd").images_put(ch, rec.image, int(rec.image.get("left", 0)) + 1)
-		rec.image = {}
-	# The maximum it lowered: back first, so what it gives back of the hit points has room; a part of the hit given
-	# back is that much less off the maximum too.
-	var max_said := ""
-	var took := int(rec.get("conc", 0))
-	var low: Array = Play.hp_cuts(ch).filter(func(x): return str(x.get("id", "")) in _cut_ids(id))
-	if low.size() and (back < 0 or took > 0):
-		var left := 0 if back < 0 else int(low[0].n) * maxi(0, took - back) / took
-		if Play.hp_uncut(ch, _cut_ids(id), left) > 0:
-			max_said = "your hit point maximum is %d again" % int(Rules.compute(ch).hitPoints.max)
-	# 2024's Relentless Rage left them with more than they had before the hit: an Undo takes that off again
-	# (the evening review, 2026-12-24: 10 HP, hit to 0, up at 22, and still 22 after the Undo).
-	var over := maxi(0, -int(rec.hp_lost)) if back < 0 else 0
-	if over > 0:
-		var so: Dictionary = Play._state(ch)
-		so["damage"] = int(U.num(so.get("damage"))) + mini(over, int(Rules.compute(ch).hitPoints.current))
-		Play.back_down(ch)
-		rec.hp_lost = 0
-	var all := maxi(0, int(rec.hp_lost)) + int(rec.temp_lost)
-	var n := all if back < 0 else mini(back, all)
-	# An Undo of the hit that set off Relentless Endurance ("1 HP instead of 0"): unused again, its
-	# counter back (a helper's look at Duet's SRD gaps, 2026-12-20: core/effects.gd fire spends both,
-	# and they stayed spent).
-	var re_back := ""
-	if back < 0 and str(rec.get("fired", "")) != "":
-		re_back = str(rec.fired)
-		load("res://core/effects.gd").unfire(ch, re_back)
-		rec.fired = ""
-	# An Undo of a failed save takes off the condition it put on (found 2026-12-09: Eri stayed prone).
-	var cond := str(rec.get("cond", ""))
-	if back < 0 and int(rec.get("tired", 0)) > 0:  # and the level of Exhaustion
+	var said := []
+	# The maximum it lowered first, so what it gives back of the hit points has room; and a level of Exhaustion.
+	if Play.hp_uncut(ch, _cut_ids(id)) > 0:
+		said.append("your hit point maximum is %d again" % int(Play.hit_state(ch).max))
+	if int(rec.get("tired", 0)) > 0:
 		Play.set_exhaustion(ch, Play.exhaustion(ch) - 1)
-		rec.tired = 0
-		if n <= 0 and cond == "" and int(rec.get("fails", 0)) <= 0:
-			_saved()
-			_tell_sheets(0)
-			turn_changed.emit()
-			log_put({"id": id, "k": "hit", "undone": true, "why": why})
-			load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid it: a level of Exhaustion less", "")
-			return
-	# Only the maximum to give back (2014's wight: the save on its own).
-	if max_said != "" and n <= 0 and cond == "" and re_back == "" and int(rec.get("fails", 0)) <= 0:
-		_saved()
-		_tell_sheets(0)
-		turn_changed.emit()
-		log_put({"id": id, "k": "hit", "undone": back < 0, "why": why})
-		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid it: " + max_said, "")
-		return
-	# Another effect has them in it too: it stays, held by that one alone; the last one's Undo takes it off
-	# (a review, 2026-12-25: Web undone while Entangle held them set them free).
-	var its_conds := Array(cond.split(", ", false)) + Array(str(rec.get("cond_also", "")).split(", ", false))
-	var conds_on := []
-	if back < 0:
-		conds_on = its_conds.filter(func(c): return Play.has_condition(ch, c) and not _cond_less(c, id))
-	var cond_off: bool = conds_on.size() > 0
-	if back < 0 and its_conds.size() > 0:
-		for c in conds_on:
-			Play.set_condition(ch, c, false, true)  # the fight hears of it as any condition does (_fight_tick)
-		cond = ", ".join(conds_on)
-		rec.cond = ""
-		rec.cond_also = ""
-		if n <= 0:
-			_saved()
-			_tell_sheets(0)
-			turn_changed.emit()
-			log_put({"id": id, "k": "hit", "undone": true, "why": why})
-			load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid it: you're not %s any more" % cond.to_lower() if cond_off else "The DM undid it", "")
-			return
-	# An Undo of a hit taken while down takes back its failed death saves.
-	if back < 0 and int(rec.get("fails", 0)) > 0:
-		var ds: Dictionary = load("res://core/play.gd").death_saves(ch)
-		load("res://core/play.gd").set_death_saves(ch, int(ds.success), int(ds.fail) - int(rec.fails))
-		rec.fails = 0
-		if n <= 0:
-			_saved()
-			_tell_sheets(0)
-			turn_changed.emit()
-			log_put({"id": id, "k": "hit", "undone": true, "why": why})
-			load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid the hit: its failed death save is gone", "")
-			return
-	if n <= 0:
-		if re_back != "":  # at 1 HP before the hit too: only that to give back
-			_saved()
-			_tell_sheets(0)
-			turn_changed.emit()
-			var hp_now := int(Rules.compute(ch).hitPoints.current)
-			log_put({"id": id, "k": "hit", "undone": true, "why": why, "hp": hp_now})
-			load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid the hit: %s is yours again" % re_back, ("HP %d" % hp_now) if over > 0 else "")
-		return
-	var hp_back := clampi(n, 0, maxi(0, int(rec.hp_lost)))
-	# Up from 0 HP by an Undo: the hit never happened, so the drop's Unconscious and Prone both go (a
-	# heal keeps Prone: Play.heal). The review, 2026-12-15: an Undo left them up but Prone. Healed
-	# before the Undo, still lying from this hit's drop: its Prone goes too (Codex's review).
-	if hp_back > 0 and (int(Rules.compute(ch).hitPoints.current) <= 0 or rec.get("downed", false) == true):
-		Play.undo_down(ch)
-		rec.downed = false
-	Play.heal(ch, hp_back)
-	var temp_back := mini(n - hp_back, int(rec.temp_lost))
-	if temp_back > 0:
-		var st: Dictionary = Play._state(ch)
-		var from := str(st.get("tempFrom", ""))
-		Play.set_temp(ch, int(st.get("tempHp", 0) if st.get("tempHp") != null else 0) + temp_back)
-		if from != "":
-			st["tempFrom"] = from  # still a Potion of Heroism's: they end with it
-	rec.hp_lost = int(rec.hp_lost) - hp_back
-	rec.temp_lost = int(rec.temp_lost) - temp_back
-	# Its concentration save, if it isn't made yet: for what's left of it.
-	var conc_now: int = maxi(0, int(rec.get("conc", 0)) - n) if int(rec.hp_lost) + int(rec.temp_lost) > 0 else 0
-	Play.conc_due_change(ch, int(rec.get("conc", 0)), conc_now)
-	rec["conc"] = conc_now
+		said.append("a level of Exhaustion less")
+	var off := _conds_back(id, rec)
+	if off.size():
+		said.push_front("you're not %s any more" % ", ".join(off).to_lower())
+	if not U.dg(rec, "shape0").is_empty() and U.dg(rec, "shape").is_empty():
+		rec["shape"] = rec.shape0
+		rec["was"] = (rec.was as Dictionary).merged({"temp": int(rec.temp0)}, true)
+	var was: Dictionary = Play.hit_state(ch)
+	rec.dmg = 0
+	said.append_array(_again_from(id))
+	var now: Dictionary = Play.hit_state(ch)
+	var n := maxi(0, int(now.hp) - int(was.hp)) + maxi(0, int(now.temp) - int(was.temp))
 	_saved()
 	_tell_sheets(0)
 	turn_changed.emit()
-	var hp := int(Rules.compute(ch).hitPoints.current)
-	var e := log_entry(id)
-	log_put({"id": id, "k": "hit", "back": int(e.get("back", 0)) + n, "undone": int(rec.hp_lost) + int(rec.temp_lost) == 0, "why": why, "hp": hp})
-	load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM gave back %d HP%s%s%s" % [n, (" (%s)" % why) if why != "" else "", (": you're not %s any more" % cond.to_lower()) if cond_off else "",
-		(("; %s is yours again" % re_back) if re_back != "" else "") + ("; " + max_said if max_said != "" else "")], "HP %d" % hp)
+	log_put({"id": id, "k": "hit", "back": int(rec.get("taken", 0)), "undone": true, "why": why, "hp": int(now.hp)})
+	load("res://ui/hit_card.gd").note(get_tree(), ch, ("The DM gave back %d HP%s" % [n, (" (%s)" % why) if why != "" else ""] if n > 0 else "The DM undid it") + (": " + "; ".join(said) if said.size() else ""),
+		"HP %d" % int(now.hp) if now != was else "")
+
+# The DM's card says it gave something back, and nothing was: said on the DM's screen and in History, as a reaction is
+# (an older app shows those too).
+func _fix_none(id: String, why: String, text: String) -> void:
+	var r := {"id": new_id(), "who": char_name(ch), "name": why if why != "" else "Undo", "effect": "tell", "hit": id, "dev": my_id(), "lines": [text]}
+	log_put({"id": r.id, "k": "react", "who": r.who, "name": r.name, "lines": r.lines, "hit": id, "at": Time.get_unix_time_from_system()})
+	_route(dm_device(), {"t": "react", "r": r})
+
+# The conditions that hit put on, off again: those that went. Another effect has them in it too: it stays, held by that
+# one alone; the last one's Undo takes it off (a review, 2026-12-25: Web undone while Entangle held them set them free).
+func _conds_back(id: String, rec: Dictionary) -> Array:
+	var Play = load("res://core/play.gd")
+	var l := Array(str(rec.get("cond", "")).split(", ", false)) + Array(str(rec.get("cond_also", "")).split(", ", false))
+	l = l.filter(func(c): return Play.has_condition(ch, c) and not _cond_less(c, id))
+	for c in l:
+		Play.set_condition(ch, c, false, true)  # the fight hears of it as any condition does (_fight_tick)
+	rec.cond = ""
+	rec.cond_also = ""
+	return l
+
+# That hit for what's left of it (rec.dmg), and every hit after it again (core/play.gd hits_again), with its
+# concentration save, if it isn't made yet, and the later ones' lines in History. In words, what's different.
+func _again_from(id: String) -> Array:
+	var Play = load("res://core/play.gd")
+	var rec: Dictionary = _hits[id]
+	var recs: Array = _hits.keys().slice(_hits.keys().find(id)).map(func(k): return _hits[k])
+	for r in recs:
+		if str(r.get("f", "")) != str(my_fight().get("id", "")) and not U.dg(r, "drop").is_empty():  # that fight is over, and what ends with one
+			r.drop = {"on": (r.drop.on as Array).filter(func(x): return not x in Play.FIGHT_EFFECTS), "at": {}, "fx": []}
+	var olds := recs.map(func(r): return [r.was, r.now, int(r.dmg)])
+	var dead: bool = Play.death_state(ch) == "dead"
+	var fails := int(Play.death_saves(ch).fail)
+	var said: Array = Play.hits_again(ch, recs)
+	var now: Dictionary = Play.hit_state(ch)
+	if dead and Play.death_state(ch) != "dead":
+		said.append("not dead" if int(now.hp) > 0 else "down, not dead")
+	elif int(now.hp) <= 0 and int(now.fail) < fails:
+		said.append("its failed death save is gone" if fails - int(now.fail) == 1 else "%d failed death saves less" % (fails - int(now.fail)))
+	if rec.get("lost", false) != true:
+		Play.conc_due_change(ch, int(rec.get("conc", 0)), int(rec.dmg))
+		rec["conc"] = int(rec.dmg)
+	for k in range(1, recs.size()):
+		if olds[k] != [recs[k].was, recs[k].now, int(recs[k].dmg)]:
+			log_put({"id": str(recs[k].id), "k": "hit", "hp": int(recs[k].now.hp), "back": int(recs[k].get("taken", 0)) - int(recs[k].dmg)}.merged(_hit_line(recs[k])))
+	return said
+
+# What a hit did to them, for its line in History.
+func _hit_line(rec: Dictionary) -> Dictionary:
+	return {"hp_was": int(rec.was.hp), "temp_was": int(rec.was.temp), "down": int(rec.now.hp) <= 0, "dead": int(rec.now.hp) <= 0 and int(rec.now.fail) >= 3,
+		"fails": maxi(0, int(rec.now.fail) - int(rec.was.fail)) if int(rec.was.hp) <= 0 else 0}
 
 # Some of a hit's damage goes (Cutting Words, Uncanny Dodge, Stone's Endurance): the hit is worked out again from its
-# roll, whatever order they came in: what's cut off the roll or taken off the damage, what this character resists, then
-# the half. Their hit points are those from before the hit less what's left of it: 20 on 5 HP, 4 of it gone, is still 0
-# (4 HP came back, 2026-12-26). A cut of a hit of two types comes off its first one first.
+# roll, whatever order they came in (core/play.gd hit_left): what's cut off the roll or taken off the damage, what this
+# character resists, then the half. Their hit points are those from before the hit less what's left of it: 20 on 5 HP,
+# 4 of it gone, is still 0 (4 HP came back, 2026-12-26).
 func _fix_part(id: String, rec: Dictionary, back: int, why: String, how: Dictionary) -> void:
 	var was := int(rec.dmg)
 	if was <= 0:
+		_fix_none(id, why, "None of that hit's damage is left to give back: nothing changed.")
 		return
 	var Play = load("res://core/play.gd")
-	var Rules = load("res://core/engine.gd")
-	var fx: Dictionary = rec.fix
+	var fx: Dictionary = U.dg(rec, "fix")
+	rec["fix"] = fx
 	if how.has("cut") or how.has("off"):  # its roll, or the damage as dealt: both before a resistance, which comes last
-		fx.cut += clampi(int(how.get("cut", how.get("off", 0))), 0, 200)
+		fx["cut"] = int(fx.get("cut", 0)) + clampi(int(how.get("cut", how.get("off", 0))), 0, 200)
 	elif how.get("half", false) == true or how.get("guard", false) == true:
 		fx["half" if how.get("half", false) == true else "guard"] = true
 	else:
-		fx.off += back  # an older DM's app: a number off what they took
-	var each := {}
-	var cut := int(fx.cut)
-	for p in rec.raw:
-		var n := 0
-		if p.get("none", false) != true:
-			var off := mini(cut, int(p.n))
-			cut -= off
-			n = maxi(0, int(p.n) - off - int(p.less)) / (2 if p.get("half", false) else 1) * (2 if p.get("twice", false) else 1)
-		each[p.type] = int(each.get(p.type, 0)) + n
-	for k in each if fx.guard else {}:  # Superior Hunter's Defense: resistance, which counts once
-		if not k in rec.halved:
-			each[k] = int(each[k]) / 2
+		fx["off"] = int(fx.get("off", 0)) + back  # an older DM's app: a number off what they took
+	var got: Array = Play.hit_left(rec.raw, U.ag(rec, "halved"), fx)
+	var each: Dictionary = got[1]
 	var sum: int = each.values().reduce(func(a, b): return a + b, 0)
-	var left := clampi((sum / 2 if fx.half else sum) - int(fx.off), 0, was)
+	var left := mini(was, int(got[0]))
 	rec.dmg = left
-	var hp0 := int(rec.hp0)
-	var mx := int(rec.max0)
-	var over := left - int(rec.temp0) - hp0  # what 0 HP didn't take
-	var over_was := was - int(rec.temp0) - hp0
 	var said := []
 	# The maximum it lowered: that much less off it.
 	var low: Array = Play.hp_cuts(ch).filter(func(x): return str(x.get("id", "")) in _cut_ids(id))
 	if low.size():
 		var most: int = int(low[0].n) * left / was if rec.get("drain") == null or str(rec.drain) == "" else (0 if sum <= 0 else int(each.get(str(rec.drain).capitalize(), 0)) * left / sum)
 		if Play.hp_uncut(ch, _cut_ids(id), most) > 0:
-			said.append("your hit point maximum is %d" % int(Rules.compute(ch).hitPoints.max))
-	var lost := int(rec.hp_lost)
-	var line := {}
-	if hp0 > 0 and over < 0:  # they're up
-		lost = maxi(0, left - int(rec.temp0))
-		line = {"down": false, "dead": false}
-		if str(rec.fired) != "":  # Relentless Endurance wasn't needed
-			load("res://core/effects.gd").unfire(ch, str(rec.fired))
-			said.append("%s is yours again" % str(rec.fired))
-			rec.fired = ""
-	elif hp0 > 0 and over < mx and over_was >= mx and Play.death_state(ch) == "dead":  # not killed outright after all: down
-		line = {"dead": false}
-		Play.set_death_saves(ch, 0, 0)
-		Play.back_down(ch)
-		var z: Dictionary = Play.zero_hp(ch)
-		rec.fired = str(z.fired)
-		said.append(str(z.said) if str(z.said) != "" else "down, not dead")
-		lost = hp0 - int(Rules.compute(ch).hitPoints.current)
-		rec.hp_lost = lost
-		rec.downed = lost >= hp0
-	elif hp0 <= 0 and int(rec.fails) > 0:  # hit while down
-		var fails := 0 if left <= 0 else (int(rec.fails) if left - int(rec.temp0) >= mx else mini(int(rec.fails), 2 if rec.crit else 1))
-		if fails < int(rec.fails):
-			var ds: Dictionary = Play.death_saves(ch)
-			Play.set_death_saves(ch, 3 if left <= 0 and rec.stable else int(ds.success), int(ds.fail) - int(rec.fails) + fails)
-			said.append("its failed death save is gone" if fails == 0 else "%d failed death save%s of it" % [fails, "" if fails == 1 else "s"])
-			line = {"fails": fails, "dead": Play.death_state(ch) == "dead"}
-			rec.fails = fails
-	var hp_back := int(rec.hp_lost) - lost
-	if hp_back > 0:
-		if int(Rules.compute(ch).hitPoints.current) <= 0 or rec.get("downed", false) == true:
-			Play.undo_down(ch)
-			rec.downed = false
-		Play.heal(ch, hp_back)
-	elif hp_back < 0:  # Relentless Rage had left them with more than they had
-		var so: Dictionary = Play._state(ch)
-		so["damage"] = int(U.num(so.get("damage"))) + mini(-hp_back, int(Rules.compute(ch).hitPoints.current))
-		Play.back_down(ch)
-	rec.hp_lost = lost
-	var temp_back := maxi(0, int(rec.temp_lost) - mini(int(rec.temp0), left))
-	if temp_back > 0:
-		var st: Dictionary = Play._state(ch)
-		var from := str(st.get("tempFrom", ""))
-		Play.set_temp(ch, int(st.get("tempHp", 0) if st.get("tempHp") != null else 0) + temp_back)
-		if from != "":
-			st["tempFrom"] = from
-	rec.temp_lost = int(rec.temp_lost) - temp_back
-	if not rec.lost:
-		Play.conc_due_change(ch, int(rec.conc), left)  # its concentration save, if it isn't made yet
-		rec.conc = left
+			said.append("your hit point maximum is %d" % int(Play.hit_state(ch).max))
+	if left <= 0 and rec.get("fall", false) == true and _conds_back(id, rec).size():  # "unless it avoids taking damage from the fall"
+		said.append("you're not prone")
+	said.append_array(_again_from(id))
 	_saved()
 	_tell_sheets(0)
 	turn_changed.emit()
-	var hp := int(Rules.compute(ch).hitPoints.current)
-	log_put({"id": id, "k": "hit", "back": int(rec.taken) - left, "undone": left <= 0, "why": why, "hp": hp}.merged(line))
+	var hp := int(Play.hit_state(ch).hp)
+	log_put({"id": id, "k": "hit", "back": int(rec.taken) - left, "undone": left <= 0, "why": why, "hp": hp}.merged(_hit_line(rec)))
 	load("res://ui/hit_card.gd").note(get_tree(), ch, "%s: %d damage, not %d%s" % [why if why != "" else "The DM", left, was, "".join(said.map(func(x): return "; " + x))], "HP %d" % hp)
 
 # ---------- rewards (core/rewards.gd) ----------

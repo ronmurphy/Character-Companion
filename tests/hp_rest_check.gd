@@ -506,10 +506,18 @@ func _run() -> void:
 	ch.state["damage"] = 0
 	# A hit that didn't drop them, undone after a later drop and heal: that drop's Prone stays.
 	net.take_hit({"id": "cx2", "from": "Goblin", "dmg": 2, "type": "slashing"})
-	net.take_hit({"id": "cx3", "from": "Ogre", "dmg": hp(ch), "type": "bludgeoning"})
+	net.take_hit({"id": "cx3", "from": "Ogre", "dmg": hp(ch) + 2, "type": "bludgeoning"})
 	Play.heal(ch, 3)
 	net._fix("cx2", -1, "Undo")
-	eq("an Undo of an earlier hit: the later drop's Prone stays", Play.has_condition(ch, "Prone"), true)
+	eq("an Undo of an earlier hit: the later drop's Prone stays", [hp(ch), Play.has_condition(ch, "Prone")], [3, true])
+	Play.set_condition(ch, "Prone", false)
+	ch.state["damage"] = 0
+	# The later one dropped them only because of those 2: at 2 after it, they never fell (2026-12-26).
+	net.take_hit({"id": "cx2b", "from": "Goblin", "dmg": 2, "type": "slashing"})
+	net.take_hit({"id": "cx3b", "from": "Ogre", "dmg": hp(ch), "type": "bludgeoning"})
+	Play.heal(ch, 3)
+	net._fix("cx2b", -1, "Undo")
+	eq("…and one that wouldn't have dropped them without it: 2 left, 3 healed, not Prone", [hp(ch), Play.has_condition(ch, "Prone")], [5, false])
 	Play.set_condition(ch, "Prone", false)
 	ch.state["damage"] = 0
 	# Unconscious, Stunned…: a DEX save fails by itself, with no d20 in the roll log.

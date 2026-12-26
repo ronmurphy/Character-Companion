@@ -79,7 +79,7 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Uncanny Metabolism: all points back at initiative, and hit points | | p. 51 | `ui/sheet.gd metabolize`: offered in the fight's first round, points back, the die + level healed | class_leftovers | **fixed** |
 | Deflect Missiles / Attacks: 1d10 + DEX + level off; Deflect Energy | p. 27 | p. 51–52 | `core/reactions.gd` | srd_fixes | right |
 | …throwing it back for a point, once nothing gets through | p. 27 | p. 51 | `core/after_hit.gd throw_back`, on the hit's own card. 2014: a ranged attack, 20/60 ft; 2024: a DEX save, 5 ft for a melee attack, 60 ft for a ranged one | after_hit | **fixed** |
-| Slow Fall | p. 27 | p. 51 | | | at the table |
+| Slow Fall: 5 × monk level off a fall's damage | p. 27 | p. 51 | `core/reactions.gd KNOWN`, on the card of a fall that hurt; nothing left of it: not Prone either | table_rules | **fixed** |
 | Stunning Strike: a CON save or Stunned (2024: once a turn; a save made: half its Speed, advantage on the next attack) | p. 28 | p. 51 | `core/after_hit.gd`: asked once it hits, saved on the DM's device | after_hit | **fixed** |
 | Ki-Empowered / Empowered Strikes: magical (2014), Force if you like (2024) | p. 28 | p. 51 | The DM decides about "nonmagical" by hand | | **partly** |
 | Evasion | p. 28 | p. 51 | `core/play.gd evasion` | srd_fixes | right |

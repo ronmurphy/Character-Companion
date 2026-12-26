@@ -110,6 +110,11 @@ static func drop_takes(ch: Dictionary, name: String) -> void:
 # with no use spent (Duet's night list, 2026-12-18: it stayed off). Then 1 HP.
 # hp: 2024's Relentless Rage gives more than 1.
 static func never_down(ch: Dictionary, hp := 1) -> void:
+	_undrop(ch)
+	heal(ch, maxi(1, hp))
+
+# What that drop ended, back (state's down… marks).
+static func _undrop(ch: Dictionary) -> void:
 	var st := _state(ch)
 	undo_down(ch)
 	if st.get("downRage", false) == true:
@@ -126,7 +131,6 @@ static func never_down(ch: Dictionary, hp := 1) -> void:
 	if st.get("downFx") is Array:
 		ItemPlay.undo_end(ch, st.downFx)
 	st.erase("downFx")
-	heal(ch, maxi(1, hp))
 
 # Dropped to 0 HP by damage and not killed outright: what catches them, done here (the DM's hits, core/table_net.gd
 # take_hit, and the sheet's own damage). {fired: its name, for the DM's Undo (core/effects.gd unfire), "" none;
@@ -170,6 +174,183 @@ static func zero_hp(ch: Dictionary) -> Dictionary:
 		out.said = ("%s; " % out.said if out.said != "" else "") + saved + ": 1 HP instead of 0"
 		out.up = true
 	return out
+
+# ---------- a hit, and the same one worked out again ----------
+# rec is the table's record of a hit on them (core/table_net.gd _hits): dmg (what got through), crit, lost (hit points
+# lost, no damage), raw, halved and fix (hit_left). hit_lands adds was and now (hit_state before and after), fired (what
+# caught them at 0 HP, or tried to: tried) and up (the hit points that left them), shape and drop (the shape and the
+# effects it ended), rage (whether they raged) and rests (state's count, so a drop from before a rest stays as it is).
+
+static func hit_state(ch: Dictionary) -> Dictionary:
+	var st := _state(ch)
+	var ds := death_saves(ch)
+	var mx := int(Rules.compute(ch).hitPoints.max)
+	return {"hp": maxi(0, mx - int(U.num(st.get("damage")))), "max": mx, "temp": int(U.num(st.get("tempHp"))), "from": str(st.get("tempFrom", "")), "success": int(ds.success), "fail": int(ds.fail)}
+
+# What gets through of a hit: raw is each type's part as it came and what became of it (after_defenses' how), fix what
+# was given back: {cut: off its roll, off: off what they took, half, guard}. [in all, {type: n}]. A cut of a hit of two
+# types comes off its first one first.
+static func hit_left(raw: Array, halved: Array, fix: Dictionary) -> Array:
+	var each := {}
+	var cut := int(fix.get("cut", 0))
+	for p in raw:
+		var n := 0
+		if p.get("none", false) != true:
+			var off := mini(cut, int(p.n))
+			cut -= off
+			n = maxi(0, int(p.n) - off - int(p.get("less", 0))) / (2 if p.get("half", false) else 1) * (2 if p.get("twice", false) else 1)
+		each[p.type] = int(each.get(p.type, 0)) + n
+	for k in each if fix.get("guard", false) else {}:  # Superior Hunter's Defense: resistance, which counts once
+		if not k in halved:
+			each[k] = int(each[k]) / 2
+	var sum: int = each.values().reduce(func(a, b): return a + b, 0)
+	return [maxi(0, (sum / 2 if fix.get("half", false) else sum) - int(fix.get("off", 0))), each]
+
+# The hit's damage, and what catches them at 0 HP (zero_hp). In words, "" for nothing. A record that has landed before
+# goes as it went then, with no second roll, unless something caught them earlier that's theirs again (freed).
+static func hit_lands(ch: Dictionary, rec: Dictionary, freed := false) -> String:
+	var st := _state(ch)
+	var was := hit_state(ch)
+	var on := Effects.active(ch)
+	var at := U.dg(st, "fxAt").duplicate(true)
+	var sh := shape(ch).duplicate()
+	var n := 0 if rec.get("lost", false) == true and int(was.hp) <= 0 else int(rec.dmg)
+	rec.merge({"was": was, "rage": "Rage" in on, "rests": int(U.num(st.get("rests"))), "shape": {}, "drop": {}}, true)
+	damage(ch, n, rec.get("crit", false) == true)
+	var fell: bool = int(was.hp) > 0 and int(hit_state(ch).hp) <= 0
+	# Not killed outright, by what got past the temporary HP, as damage counts it (a review, 2026-12-22).
+	var caught: bool = fell and n - int(was.temp) - int(was.hp) < int(was.max)
+	var said := ""
+	if caught and (int(rec.get("up", 0)) > 0 or (rec.get("tried", false) == true and not freed)):
+		if int(rec.get("up", 0)) > 0:
+			never_down(ch, int(rec.up))
+	else:
+		if str(rec.get("fired", "")) != "":
+			Effects.unfire(ch, str(rec.fired))
+		rec.merge({"fired": "", "up": 0, "tried": caught}, true)
+		if caught:
+			var z := zero_hp(ch)
+			rec.fired = str(z.fired)
+			rec.up = int(hit_state(ch).hp) if z.up else 0
+			said = str(z.said)
+	if fell:
+		rec.drop = {"on": on.filter(func(x): return not Effects.is_on(ch, x)), "at": at, "fx": U.ag(st, "downFx").duplicate(true)}
+	if sh.size() and shape(ch).is_empty():
+		rec.shape = sh
+	rec["now"] = hit_state(ch)
+	return said
+
+# The DM took back some of a hit, or all of it: recs is that one (its dmg what's left) and every hit after it, each
+# again from where the one before leaves them. 15 and 20 on 20 HP, half the first off: 13, then 0. What came in between
+# stays: healing, new temporary hit points, death saves (_since). In words, what's different.
+# What nobody can know stays as it was: a critical hit that was one only because they lay there, a turn they'd have had.
+static func hits_again(ch: Dictionary, recs: Array) -> Array:
+	var st := _state(ch)
+	var end := hit_state(ch)
+	var before := {"on": Effects.active(ch), "at": U.dg(st, "fxAt").duplicate(true), "fx": ItemPlay.all_on(ch).duplicate(), "shape": shape(ch).duplicate(), "prone": has_condition(ch, "Prone"), "said": [st.get("shapeDropped"), st.get("shapeEnded")]}
+	var olds := recs.map(func(r): return [r.was, r.now])
+	var ids := recs.map(func(r): return str(r.get("id", "")))
+	var cuts := hp_cuts(ch).filter(func(x): return str(x.get("id", "")) in ids)  # a maximum they lowered: again with its hit
+	if cuts.size():
+		_cuts_put(ch, hp_cuts(ch).filter(func(x): return not x in cuts))
+	# As before the first of them. (After a rest what a drop ended stays ended.)
+	for r in recs:
+		if int(r.get("rests", 0)) != int(U.num(st.get("rests"))):
+			continue
+		if not U.dg(r, "drop").is_empty():
+			st["downRage"] = "Rage" in r.drop.on
+			st["downFx"] = U.ag(r.drop, "fx")
+			st.erase("downShape")
+			_undrop(ch)
+			_fx_back(ch, r.drop.on, r.drop.at)
+		if not U.dg(r, "shape").is_empty() and shape(ch).is_empty():
+			st["shape"] = (r.shape as Dictionary).duplicate()
+	var w: Dictionary = olds[0][0]
+	st["damage"] = int(hit_state(ch).max) - int(w.hp)  # (below 0 when the maximum has gone down since: put right at the end)
+	st["tempHp"] = int(w.temp)
+	st["tempFrom"] = str(w.from)
+	st["deathSaves"] = {"success": int(w.success), "fail": int(w.fail)}
+	var said := []
+	var freed := false
+	for k in recs.size():
+		var rec: Dictionary = recs[k]
+		if k > 0:
+			_since(ch, olds[k - 1][1], olds[k][0])
+			# Raging still, as the drop before it never happened: this one is resisted.
+			if Effects.is_on(ch, "Rage") and rec.get("rage", true) != true:
+				for p in U.ag(rec, "raw"):
+					if str(p.type) in Effects.resists(ch):
+						p["half"] = true
+				rec.dmg = mini(int(rec.dmg), int(hit_left(U.ag(rec, "raw"), U.ag(rec, "halved"), U.dg(rec, "fix"))[0]))
+		var had := str(rec.get("fired", ""))
+		var z := hit_lands(ch, rec, freed)
+		if z != "":
+			said.append(z)
+		elif had != "" and str(rec.fired) == "":
+			said.append("%s is yours again" % had)
+			freed = true
+		for x in cuts:
+			if str(x.id) == str(rec.get("id", "")):
+				hp_cut(ch, str(x.id), int(x.n), str(x.get("by", "")), x.get("stay", false) == true)
+				rec.now = hit_state(ch)
+	_since(ch, olds[-1][1], end)
+	st["damage"] = clampi(int(st.damage), 0, int(hit_state(ch).max))
+	if str(st.get("tempFrom", "")) == "" or int(st.tempHp) <= 0:
+		st.erase("tempFrom")
+	if int(hit_state(ch).hp) <= 0:
+		if not has_condition(ch, "Unconscious"):
+			back_down(ch)
+	else:
+		undo_down(ch, false)
+		if int(end.hp) > 0:  # up before this and up now: what they had, they have
+			if not before.prone:
+				undo_down(ch)
+			_fx_back(ch, before.on, before.at)
+			ItemPlay.undo_end(ch, before.fx.filter(func(r): return not r in ItemPlay.all_on(ch)))
+			if shape(ch).is_empty() and before.shape.size():
+				st["shape"] = before.shape
+	for k in 2:  # said once: not again for a shape that was over already, nor for one that isn't over
+		var key: String = ["shapeDropped", "shapeEnded"][k]
+		if shape(ch).size() or before.shape.is_empty():
+			if before.said[k] == null or shape(ch).size():
+				st.erase(key)
+			else:
+				st[key] = before.said[k]
+	return said
+
+static func _fx_back(ch: Dictionary, on: Array, at: Dictionary) -> void:
+	var now := Effects.active(ch)
+	var raging := "Rage" in now
+	for n in on:
+		if not n in now:
+			now.append(n)
+			if at.has(n):
+				_state(ch)["fxAt"] = U.dg(_state(ch), "fxAt").merged({n: at[n]}, true)
+	_state(ch)["effects"] = now
+	if "Rage" in now and not raging:
+		rage_mind(ch, true)
+
+# What came between two hits (a: after the first, b: before the next), for where they stand now.
+static func _since(ch: Dictionary, a: Dictionary, b: Dictionary) -> void:
+	var st := _state(ch)
+	var now := hit_state(ch)
+	var hp := int(now.hp)
+	var d := int(b.hp) - int(a.hp)
+	if d != 0:
+		hp = maxi(0, hp + d) if d < 0 else mini(hp + d, maxi(hp, int(b.max)))
+		st["damage"] = int(now.max) - hp
+		if hp > 0 and int(now.hp) <= 0:
+			st["deathSaves"] = {"success": 0, "fail": 0}
+			undo_down(ch, false)
+	elif hp <= 0 and int(b.hp) <= 0:  # death saves rolled
+		set_death_saves(ch, int(now.success) + int(b.success) - int(a.success), int(now.fail) + int(b.fail) - int(a.fail))
+	var temp := int(now.temp)
+	if int(b.temp) > int(a.temp):  # new ones: they don't add up
+		if int(b.temp) > temp:
+			st["tempHp"] = int(b.temp)
+			st["tempFrom"] = str(b.from)
+	elif int(b.temp) < int(a.temp):  # over, or lowered by hand
+		st["tempHp"] = maxi(0, temp + int(b.temp) - int(a.temp)) if int(b.temp) > 0 else 0
 
 # Mindless Rage (Berserker 6) as a Rage starts or ends, a condition already there: "If you are charmed or
 # frightened when you enter your rage, the effect is suspended for the duration of the rage" (SRD 5.1), so it's

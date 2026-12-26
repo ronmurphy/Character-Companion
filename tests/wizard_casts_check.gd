@@ -4,7 +4,7 @@
 extends "res://tests/wizard_spells_check.gd"
 
 const FillCard := preload("res://ui/fill_card.gd")
-const CASTS := 94
+const CASTS := 111
 
 func _run() -> void:
 	_forgiven()
@@ -16,6 +16,7 @@ func _run() -> void:
 		await _after_the_hit(y)
 		await _later(y)
 		await _picked(y)
+		await _closed(y)
 		await _more(y)
 	await _smites()
 	await _numbers()
@@ -194,6 +195,45 @@ func _picked(y: String) -> void:
 	next_turn()
 	l = await cast("Shove Wave")
 	ok("%s a condition and words: both go" % y, l.size() == 1 and l[0].get("cond") == ["Prone"] and str(l[0].get("fail", "")) == "pushed 10 ft away" and _label_with("also: prone, pushed 10 ft away") != null, l)
+
+# The question closed with nothing picked: nothing cast (the slot was gone and nothing went, 2026-12-26).
+func _closed(y: String) -> void:
+	var one := {"on_fail": {"conditions": ["Blinded", "Deafened"], "pick_one": true}}
+	await at_table(y, ["Contagion"] if y == "2014" else [], {"spells": ([spell("Contagion", y)] if y == "2014" else []) + [inted("Dim Whisper", {"save": "con", "concentration": true}.merged(one)), inted("Dust Slap", {"save": "con", "damage": HIT}.merged(one)),
+		inted("Bell Shot", {"attack": "ranged", "damage": HIT}.merged(one)), inted("Creeping Frost", {"save": "con", "on_save": "half", "damage": HIT.merged({"when": "later"})}.merged(one)),
+		inted("Whip of Sparks", {"attack": "melee", "damage": HIT.merged({"when": "again", "takes": "action"})}.merged(one))]})
+	var ch: Dictionary = Net.get_net(self).ch
+	var used := func() -> int: return ch.spellSlots.standard.reduce(func(n, s): return n + int(s.used), 0)
+	for n in ["Dim Whisper", "Dust Slap", "Bell Shot"] + (["Contagion"] if y == "2014" else []):
+		next_turn()
+		var l := await cast(n, 5 if n == "Contagion" else 2)
+		var asked := await _shut(n)
+		l += await answered([])
+		ok("%s %s: the question closed casts nothing: slot, action and concentration kept" % [y, n], asked and l.is_empty() and used.call() == 0 and turn_of().get("action", false) != true and Play.concentration(ch) == "", [asked, l, used.call(), turn_of()])
+	next_turn()
+	var l := await cast("Dim Whisper", 2, ["Deafened"])
+	ok("…answered, it goes", l.size() == 1 and l[0].get("cond") == ["Deafened"] and used.call() == 1, [l, used.call()])
+	next_turn()
+	await cast("Creeping Frost")
+	l = await rows_later("Creeping Frost")
+	var asked := await _shut("Creeping Frost")
+	l += await answered([])
+	ok("…with its damage later: closed, nothing rolled", asked and l.is_empty(), [asked, l])
+	next_turn()
+	await cast("Whip of Sparks", 2, ["Blinded"])
+	next_turn()
+	l = await rows_later("Whip of Sparks")
+	asked = await _shut("Whip of Sparks")
+	l += await answered([])
+	ok("…with its attack again: closed, no action used", asked and l.is_empty() and turn_of().get("action", false) != true, [asked, l, turn_of()])
+
+# Closes the question for that spell. Whether it was up.
+func _shut(n: String) -> bool:
+	var up := get_nodes_in_group("cc_popup").filter(func(d): return not d.is_queued_for_deletion() and _labels(d).any(func(x): return str(x.text).begins_with(n + " · which")))
+	for d in up:
+		d.queue_free()
+	await _frames(6)
+	return up.size() == 1
 
 func _more(y: String) -> void:
 	await at_table(y, [], {"spells": [inted("Mind Pinch", {"save": "int", "damage": HIT, "on_save": "half", "on_fail": {"words": "no reactions", "more_per_slot": 1}})]})

@@ -36,7 +36,8 @@ const KNOWN := {
 	"Parry": {"effect": "tell", "why": "the damage drops by a superiority die + DEX"},
 	"Warding Flare": {"effect": "tell", "why": "disadvantage on the attack, if it isn't too late"},
 	"Defensive Duelist": {"effect": "tell", "why": "proficiency bonus to AC against this attack"},
-	"Slow Fall": {"effect": "skip"},
+	# Both years: "reduce any falling damage you take by an amount equal to five times your monk level" (SRD 5.1 p. 27, 5.2 p. 51).
+	"Slow Fall": {"effect": "reduce", "times": 5, "monk": true, "fall": true},
 	"Stone's Endurance": {"effect": "reduce", "roll": "1d12", "plus": "con"},
 	# A goliath's (SRD 5.2): "When you take damage from a creature within 60 feet of you, you can take a
 	# Reaction to deal 1d8 Thunder damage to that creature": no save.
@@ -45,7 +46,7 @@ const KNOWN := {
 # Reactions that aren't about being hit: never on the hit card (the DM's call for a roll and
 # Reactions button cover them, the user, 2026-12-07). Cutting Words has its own rows there (cutting).
 const NOT_HIT := ["Counterspell", "Feather Fall", "Silvery Barbs", "Opportunity Attack", "Protection", "Sentinel",
-	"Interception", "Cutting Words", "Soul of Vengeance", "Slow Fall", "Gift of Alacrity", "Zephyr Strike"]
+	"Interception", "Cutting Words", "Soul of Vengeance", "Gift of Alacrity", "Zephyr Strike"]
 
 static func _hit_words(text: String) -> bool:
 	var s := text.to_lower()
@@ -137,6 +138,8 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 			k.erase("types")  # Deflect Energy: any damage type
 		if k.get("effect", "") in ["skip", "rebuke"] and not (name in ["Wrath of the Storm", "Storm's Thunder"]) or not _type_ok(k, dmg_type):
 			continue
+		if k.get("fall", false) and (not h.has("fall") or int(h.get("taken", 0)) <= 0):
+			continue
 		# A ranged weapon attack only (2014 Deflect Missiles): not a melee one. Unknown kind: offered.
 		if k.get("ranged", false) and str(h.get("kind", "")) == "melee":
 			continue
@@ -194,9 +197,15 @@ static func cutting(ch: Dictionary, h: Dictionary, own := false) -> Array:
 # all it knows (core/table_net.gd _fix_part).
 static func _taken_less(h: Dictionary, n: int) -> int:
 	var dealt := int(h.get("taken", 0))
+	if h.get("raw") is Array:  # each part as it came, after a save that halved it: as _fix_part works it out
+		return mini(dealt, int(Play.hit_left(h.raw, U.ag(h, "halved"), {"cut": n})[0]))
 	var full := maxi(1, int(h.get("dmg", dealt)))
 	var now := maxi(0, full - n)
 	return mini(dealt, now if dealt == full else (now / 2 if dealt == full / 2 else dealt * now / full))
+
+# The damage as dealt, once a save halved it.
+static func _dealt(h: Dictionary) -> int:
+	return (h.raw as Array).reduce(func(n, p): return n + int(p.n), 0) if h.get("raw") is Array else int(h.get("dmg", h.get("taken", 0)))
 
 # Where that much damage leaves them: [hit points, temporary ones, a failed death save, killed outright]. The same for
 # two numbers: less damage changes nothing (they're at 0 either way). An older app's line hasn't got their hit points.
@@ -318,7 +327,7 @@ static func use(ch: Dictionary, r: Dictionary, hit: Dictionary) -> Dictionary:
 				out.lines = ["%s: %d − %d = %d vs AC %d, %s" % [str(hit.get("from", "it")), int(hit.roll), int(roll.total), now, int(hit.ac), "it misses" if out.misses else "it still hits"]]
 			else:
 				# Off the roll, so before a resistance: 14 fire taken as 7, less 4, is 5.
-				var full := int(hit.get("dmg", hit.taken))
+				var full := _dealt(hit)
 				out["effect"] = "halve"
 				out["back"] = int(hit.taken) - _taken_less(hit, int(roll.total))
 				out["how"] = {"cut": int(roll.total)}
@@ -335,17 +344,17 @@ static func use(ch: Dictionary, r: Dictionary, hit: Dictionary) -> Dictionary:
 				out.lines.append("Resistance to %s until this turn ends" % " and ".join(st.hunterGuard).to_lower())
 		"reduce":
 			# Stone's Endurance: the damage drops by 1d12 + CON; Deflect Missiles / Attacks by 1d10 + DEX +
-			# monk level.
+			# monk level; Slow Fall by five times it, with nothing to roll.
 			var taken := int(hit.get("taken", hit.get("dmg", 0)))
-			var roll := Play.roll(str(r.roll))
+			var roll := Play.roll(str(r.roll)) if r.has("roll") else {"total": 0, "text": ""}
 			var plus := int(U.dg(U.dg(c, "abilities"), str(r.get("plus", ""))).get("mod", 0)) if r.has("plus") else 0
 			if r.get("monk", false):
-				plus += Effects.class_level(ch, "Monk")  # Deflect Missiles / Attacks: + monk level
+				plus += int(r.get("times", 1)) * Effects.class_level(ch, "Monk")  # Deflect Missiles / Attacks: + monk level
 			var less := maxi(0, int(roll.total) + plus)
 			out["back"] = taken - _taken_less(hit, less)  # off the damage as dealt, so before a resistance
 			out["how"] = {"off": less}
 			out["effect"] = "halve"  # the DM's card: Give back N
-			out.lines = ["%s %s %d = %d off (of %d)" % [roll.text, "+" if plus >= 0 else "−", absi(plus), less, int(hit.get("dmg", taken))]]
+			out.lines = ["%s %s %d = %d off (of %d)" % [roll.text, "+" if plus >= 0 else "−", absi(plus), less, _dealt(hit)] if r.has("roll") else "Five times your monk level: %d off (of %d)" % [less, _dealt(hit)]]
 		_:
 			if r.has("roll"):
 				var roll := Play.roll(str(r.roll))

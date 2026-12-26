@@ -835,8 +835,9 @@ art or code). They should replace the plain roll message while keeping the same 
     trap or a fall (no attack). An opportunity attack isn't offered against an invisible creature,
     from a blinded one, or (2014) against a Friendly or Indifferent NPC leaving.
     One that takes some of a hit off (Cutting Words, Uncanny Dodge) goes through `table_net.gd
-    _fix_part`: the hit again from its roll, and the HP from before it less what's left. Never
-    add HP back by hand: 4 off a 20 on 5 HP leaves them at 0.
+    _fix_part`: the hit again from its roll, and the HP from before it less what's left. Then every
+    hit after it again (`core/play.gd hits_again`), as an Undo does. Never add HP back by hand:
+    4 off a 20 on 5 HP leaves them at 0.
   - **Help** gives an ally advantage on a coming attack or check; it's kept in the fight until the
     helper's next turn and used up by the roll it counts for. **Stabilize** (Medicine, DC 10,
     beside you) and **Spare the Dying** (in its reach) make a downed player Stable on their own

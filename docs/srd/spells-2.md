@@ -15,7 +15,7 @@ text on its card. States: [srd-reading.md](../srd-reading.md).
 | Arcanist's Magic Aura | p. 119 | p. 111 | The words | | at the table |
 | Augury | p. 120: ritual; 25 gp tokens | p. 111: Druid, Wizard too | The words; the tokens by `core/materials.gd` | materials | at the table |
 | Barkskin | p. 121: an action, concentration, AC at least 16 | p. 112: a bonus action, no concentration, AC 17 | `data/in_app.json` buff, by the year | item_play | right |
-| Blindness/Deafness | p. 122: 30 ft, CON, saves again each turn's end | p. 112: 120 ft | save_cond, the condition picked, one more creature a slot level | srd_inspire, srd_review2 | right |
+| Blindness/Deafness | p. 122: 30 ft, CON, saves again each turn's end | p. 112: 120 ft | save_cond, the condition picked before the cast (closed: nothing spent), one more creature a slot level | srd_inspire, srd_review2, wizard_casts | **fixed** |
 | Blur | p. 123: attacks on you have disadvantage | p. 114: the same | buff `against`, on the DM's card | item_play | right |
 | Branding Smite | p. 123: the next weapon hit, 2d6 radiant; can't be invisible | – | Damage on the concentration line, as far as your weapons reach, once a casting (`ui/sheet.gd roll_later`, `_weapon_reach`). Doubled on a critical hit (`_hit_was_crit`) | srd_fixes, spells_two, spells_low | **fixed** |
 | Calm Emotions | p. 123: humanoids, 20-ft sphere, CHA | p. 114: the same, a pick for each | save_cond, in words; humanoids by `core/save_edge.gd` | srd_kinds | right |

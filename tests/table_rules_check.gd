@@ -11,7 +11,7 @@ const Hide := preload("res://core/hide.gd")
 const Call := preload("res://core/check_call.gd")
 const Gifts := preload("res://core/gifts.gd")
 const Edition := preload("res://core/edition.gd")
-const ALL_OF_THEM := 117
+const ALL_OF_THEM := 172
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -25,6 +25,10 @@ func _run() -> void:
 	await _cut_card(net)
 	await _cut_dm(net)
 	await _cut_hp(net)
+	await _undone(net)
+	await _hits_after(net)
+	await _drop_back(net)
+	await _slow_fall(net)
 	await _cut_roll(net)
 	await _coins()
 	await _inspire(net)
@@ -408,6 +412,225 @@ func _cut_hp(net) -> void:
 		net.dm = ""
 		ok("…and History says a cut, not half", str(net.log_entry("w2:cw").get("result", "")) == "8 off its damage roll", net.log_entry("w2:cw"))
 	await _clear()
+
+# ---------- a hit given back, and the hits after it (core/play.gd hits_again) ----------
+
+# A sheet with `hp` of 40 hit points, at the table, away from a fight.
+func _hurt(net, hp: int, c: Dictionary, more := {}) -> Dictionary:
+	net.role = "guest"
+	net._dm = "dmdev"
+	net.fight = {}
+	net._hits = {}
+	net.combat_log = []
+	c.hp = {"base": 40 - int(Rules.compute(c.merged({"hp": {"base": 0}}, true)).hitPoints.max)}
+	c["state"] = {"damage": int(Rules.compute(c).hitPoints.max) - hp}.merged(more, true)
+	net.ch = c
+	return c
+
+func _hp(c: Dictionary) -> int:
+	return int(Rules.compute(c).hitPoints.current)
+
+func _took(net, id: String, dmg: int, more := {}) -> void:
+	net.take_hit({"id": id, "from": "Ogre", "from_id": "g1", "attack": "Club", "dmg": dmg, "type": "bludgeoning", "roll": 17, "ac": 15}.merged(more, true))
+
+func _lies(c: Dictionary) -> bool:
+	return Play.has_condition(c, "Unconscious") or Play.has_condition(c, "Prone")
+
+func _undone(net) -> void:
+	var c := _hurt(net, 30, hero("Rogue"))
+	for how in [{}, {"half": true}, {"off": 6}]:
+		_took(net, "a", 12)
+		net._fix("a", -1, "Undo")
+		net._out.clear()
+		net._fix("a", 6, "Uncanny Dodge", how)
+		ok("undone, then 6 of it given back (%s): 30 HP still, and undone" % how, _hp(c) == 30 and net.log_entry("a").get("undone", false) == true, [_hp(c), net.log_entry("a")])
+	ok("…and the DM's phone is told nothing changed", _sent(net).contains("\"t\":\"react\"") and _sent(net).contains("None of that hit's damage is left"), _sent(net))
+	net._fix("a", -1, "Undo")
+	ok("…a second Undo: nothing", _hp(c) == 30)
+	# The app started again: it doesn't know the hit.
+	_took(net, "b", 12)
+	net._hits = {}
+	net._out.clear()
+	net._fix("b", 6, "Uncanny Dodge", {"half": true})
+	ok("a hit this phone doesn't know any more: nothing given back, and the DM hears it", _hp(c) == 18 and _sent(net).contains("doesn't know that hit") and net.combat_log.any(func(e): return str(e.get("lines", "")).contains("nothing changed")), [_hp(c), _sent(net)])
+	await _clear()
+	# Its reaction card.
+	c = _hurt(net, 30, hero("Rogue", 5, [], "2024", {"features": [{"name": "Uncanny Dodge"}]}))
+	net.reaction_used = false
+	_took(net, "r1", 12)
+	await _frames()
+	var up := _label("You could react") != null
+	net._fix("r1", -1, "Undo")
+	await _frames()
+	ok("undone: the reaction it offered goes", up and _label("You could react") == null)
+	await _clear()
+	# Temporary hit points, and a Stable character.
+	c = _hurt(net, 30, hero("Rogue"), {"tempHp": 10})
+	_took(net, "t1", 10)
+	Play.give_temp(c, 8)
+	net._fix("t1", -1, "Undo")
+	ok("temporary hit points don't add up: 10 back, 8 new ones: 10", int(c.state.tempHp) == 10 and _hp(c) == 30, c.state)
+	c = _hurt(net, 30, hero("Rogue"), {"tempHp": 10})
+	_took(net, "t2", 10)
+	Play.give_temp(c, 12)
+	net._fix("t2", 5, "Uncanny Dodge", {"half": true})
+	ok("…5 back, 12 new ones: 12", int(c.state.tempHp) == 12, c.state)
+	c = _hurt(net, 0, hero("Rogue"))
+	Play.back_down(c)
+	Play.set_death_saves(c, 3, 0)
+	_took(net, "s1", 5)
+	var woke := Play.death_state(c)
+	net._fix("s1", -1, "Undo")
+	ok("a hit on a Stable character, undone: Stable", woke == "down" and Play.death_state(c) == "stable" and Play.has_condition(c, "Unconscious"), [woke, c.state])
+	# A save for half: what's sent is what comes off.
+	c = _hurt(net, 30, hero("Fighter"))
+	var h := {"id": "h1", "from": "Dragon", "attack": "", "dmg": 28, "type": "fire", "save_ab": "dex", "dc": 5, "save_d": 20, "half": true}
+	net.take_hit(h)
+	var same := 0
+	var u := {}
+	for i in 20:
+		u = Reactions.use(c, {"name": "Stone's Endurance", "kind": "feature", "effect": "reduce", "roll": "1d12"}, h)
+		same += 1 if int(u.back) == int(u.how.off) and str(u.lines).contains("(of 14)") else 0
+	net._fix("h1", int(u.back), "Stone's Endurance", u.how)
+	ok("Stone's Endurance on 28 saved to 14: all it rolls comes off, said and done", int(h.taken) == 14 and same == 20 and _hp(c) == 16 + int(u.back), [h.taken, same, u, _hp(c)])
+	await _clear()
+
+func _hits_after(net) -> void:
+	for x in [["20 and then", 20, 0], ["12 and then", 12, 1]]:
+		var c := _hurt(net, 20, hero("Rogue"))
+		_took(net, "a", 15)
+		_took(net, "b", int(x[1]))
+		net._fix("a", 8, "Uncanny Dodge", {"half": true})
+		ok("20 HP, hit for 15 and %d, half the first off: %d" % [x[1], x[2]], _hp(c) == int(x[2]) and _lies(c) == (int(x[2]) == 0), [_hp(c), c.state])
+		var e: Dictionary = net.log_entry("b")
+		ok("…the second one's line says so", int(e.hp_was) == 13 and int(e.hp) == int(x[2]) and e.down == (int(x[2]) == 0), e)
+		net._fix("b", 6, "Cutting Words", {"cut": 10})
+		ok("…10 off the second after it: %d" % (13 - int(x[1]) + 10), _hp(c) == 13 - int(x[1]) + 10 and not _lies(c), [_hp(c), c.state])
+		net._fix("a", -1, "Undo")
+		ok("…and the first undone: %d" % (20 - int(x[1]) + 10), _hp(c) == 20 - int(x[1]) + 10, _hp(c))
+	var c := _hurt(net, 20, hero("Rogue"))
+	_took(net, "a", 15)
+	_took(net, "b", 20)
+	net._fix("a", -1, "Undo")
+	ok("15 and 20 on 20 HP, the first undone: 0 still, and down", _hp(c) == 0 and Play.has_condition(c, "Unconscious"), c.state)
+	net._fix("b", -1, "Undo")
+	ok("…the second too: 20, on their feet", _hp(c) == 20 and not _lies(c), c.state)
+	# Healed in between, and new temporary hit points.
+	c = _hurt(net, 20, hero("Rogue"))
+	_took(net, "a", 15)
+	Play.heal(c, 8)
+	Play.give_temp(c, 5)
+	_took(net, "b", 12)
+	net._fix("a", 8, "Uncanny Dodge", {"half": true})
+	ok("healed 8 and given 5 in between: 13 + 8, less 7", _hp(c) == 14 and int(c.state.tempHp) == 0, c.state)
+	# A hit while down.
+	c = _hurt(net, 10, hero("Rogue"))
+	_took(net, "a", 15)
+	_took(net, "b", 5)
+	var one := int(Play.death_saves(c).fail)
+	net._fix("a", 8, "Uncanny Dodge", {"half": true})
+	ok("down by the first, hit again: half the first off, and the second drops them: no failed death save", one == 1 and _hp(c) == 0 and int(Play.death_saves(c).fail) == 0 and int(net.log_entry("b").fails) == 0, [one, c.state])
+	net._fix("b", 3, "Cutting Words", {"cut": 3})
+	ok("…3 off the second: 1 HP, and up", _hp(c) == 1 and not _lies(c), c.state)
+	# Damage of their own in between, on the sheet.
+	c = _hurt(net, 20, hero("Rogue"))
+	_took(net, "a", 15)
+	Play.damage(c, 12)
+	net.hurt_said({"id": "own", "dmg": 12, "taken": 12, "hp_lost": 5, "temp_lost": 0, "hp": 0, "hp_max": 40, "down": true})
+	net._fix("a", -1, "Undo")
+	ok("the sheet's own damage counts as a hit: 20 − 12", _hp(c) == 8 and not _lies(c), c.state)
+	net._fix("own", -1, "Undo")
+	ok("…and is undone as one", _hp(c) == 20, c.state)
+	# Relentless Endurance.
+	var orc := {"features": [{"name": "Relentless Endurance"}]}
+	c = _hurt(net, 10, hero("Fighter", 5, [], "2024", orc))
+	_took(net, "a", 12)
+	_took(net, "b", 3)
+	net._fix("a", 6, "Uncanny Dodge", {"half": true})
+	ok("Relentless Endurance used on the first, not needed: 4 HP, less 3, and it's theirs again", _hp(c) == 1 and Play.zero_hp(c).fired == "Relentless Endurance", c.state)
+	c = _hurt(net, 10, hero("Fighter", 5, [], "2024", orc.duplicate(true)))
+	_took(net, "a", 12)
+	_took(net, "b", 11)
+	net._fix("a", -1, "Undo")
+	ok("…needed on the second instead: 1 HP, and used", _hp(c) == 1 and not _lies(c) and Play.zero_hp(c).fired == "", c.state)
+	# A maximum the second one lowered.
+	c = _hurt(net, 40, hero("Rogue"))
+	_took(net, "a", 5)
+	_took(net, "b", 10, {"type": "necrotic", "drain": {"type": "Necrotic"}})
+	net._fix("a", -1, "Undo")
+	ok("the first undone, the second lowers the maximum: 30 of 30", _hp(c) == 30 and int(Rules.compute(c).hitPoints.max) == 30, c.state)
+
+const WOLF := {"key": "wolf", "name": "Wolf", "temp": 0}
+
+func _drop_back(net) -> void:
+	for y in ["2014", "2024"]:
+		var c := _hurt(net, 6, hero("Barbarian", 5, [], y, {"features": [{"name": "Rage"}]}))
+		var rages := func() -> bool: return Reactions.Effects.is_on(c, "Rage")
+		c.state["effects"] = ["Rage"]
+		_took(net, "a", 16)
+		var ended: bool = not rages.call()
+		net._fix("a", 4, "Stone's Endurance", {"off": 8})
+		ok("%s: raging on 6 HP, hit for 16, 8 of it off: 2 HP and raging" % y, ended and _hp(c) == 2 and rages.call() and not _lies(c), c.state)
+		net._fix("a", -1, "Undo")
+		ok("…all of it: 6, and raging", _hp(c) == 6 and rages.call(), c.state)
+		_took(net, "b", 16)
+		_took(net, "c", 11)
+		net._fix("b", 5, "Stone's Endurance", {"off": 10})
+		ok("…10 off, and a second one of 11: resisted now: 3 HP less 5, down, the Rage over", _hp(c) == 0 and not rages.call() and int(net._hits["c"].dmg) == 5, [c.state, net._hits])
+		net._fix("c", 3, "Uncanny Dodge", {"half": true})
+		ok("…half of the second: 1 HP and raging", _hp(c) == 1 and rages.call(), c.state)
+		_took(net, "d", 16)
+		Reactions.Effects.rest(c, false)
+		net._fix("d", -1, "Undo")
+		ok("…a rest since: the Rage stays over", _hp(c) == 1 and not rages.call(), c.state)
+		# A fight's Rage, and the fight is over.
+		c = _hurt(net, 6, hero("Barbarian", 5, [], y, {"features": [{"name": "Rage"}]}), {"effects": ["Rage"]})
+		net.fight = fight3()
+		net.fight.list[0].dev = net.my_id()
+		_took(net, "e", 16)
+		net.fight = {}
+		net._fix("e", -1, "Undo")
+		ok("…the fight over since: so is the Rage", _hp(c) == 6 and not Reactions.Effects.is_on(c, "Rage"), c.state)
+		# Wild Shape.
+		c = _hurt(net, 5, hero("Druid", 5, [], y), {"shape": WOLF.merged({"rules": y})})
+		_took(net, "w", 8)
+		ended = Play.shape(c).is_empty()
+		net._fix("w", 4, "Uncanny Dodge", {"half": true})
+		ok("%s: a wolf dropped to 0, half of it off: a wolf on 1 HP" % y, ended and _hp(c) == 1 and str(Play.shape(c).get("name", "")) == "Wolf" and not c.state.has("shapeEnded"), c.state)
+	for back in [[7, 3], [-1, 10]]:
+		var c := _hurt(net, 30, hero("Druid", 5, [], "2014"), {"tempHp": 10, "shape": {"key": "brown-bear", "name": "Brown Bear", "temp": 34, "rules": "2014"}})
+		_took(net, "b", 14)
+		var own := Play.shape(c).is_empty() and _hp(c) == 26
+		net._fix("b", int(back[0]), "Uncanny Dodge", {"half": true})
+		ok("2014: a bear on 10 HP hit for 14, %s: still a bear, on %d" % ["half off" if back[0] > 0 else "undone", back[1]], own and _hp(c) == 30 and int(c.state.tempHp) == int(back[1]) and str(Play.shape(c).get("name", "")) == "Brown Bear" and not c.state.has("shapeDropped"), c.state)
+	await _clear()
+
+func _slow_fall(net) -> void:
+	for y in ["2014", "2024"]:
+		var monk := {"features": [{"name": "Slow Fall"}]}
+		var fell := func(dmg: int, lv := 5) -> Array:
+			var c := _hurt(net, 35, hero("Monk", lv, [], y, monk.duplicate(true)))
+			net.reaction_used = false
+			var h := {"id": "f%d" % dmg, "from": "A fall", "attack": "", "dmg": dmg, "type": "bludgeoning", "fall": 60}
+			net.take_hit(h)
+			return [c, h]
+		var x: Array = fell.call(20)
+		await _frames()
+		net._out.clear()
+		ok("%s Slow Fall: offered on the fall's card" % y, _label("You could react") != null and await _tap("Slow Fall"))
+		ok("…five times the monk level off, to the DM", _sent(net).contains("\"off\":25") and _sent(net).contains("\"back\":20"), _sent(net))
+		net._fix("f20", 20, "Slow Fall", {"off": 25})
+		ok("…none of it left: not Prone", _hp(x[0]) == 35 and not _lies(x[0]), x[0].state)
+		await _clear()
+		x = fell.call(30)
+		net._fix("f30", 25, "Slow Fall", {"off": 25})
+		ok("…5 left of 30: Prone", _hp(x[0]) == 30 and Play.has_condition(x[0], "Prone"), x[0].state)
+		ok("…not for a hit, nor a fall that did nothing", not Reactions.for_hit(x[0], "bludgeoning", HIT).any(func(r): return r.name == "Slow Fall")
+			and not Reactions.for_hit(x[0], "bludgeoning", x[1].merged({"taken": 0}, true)).any(func(r): return r.name == "Slow Fall"))
+		await _clear()
+	net.role = "host"
+	net._dm = ""
+	net._hits = {}
 
 # The DM's card says which critical hits are a natural 20, and the line everyone gets says it too.
 func _cut_roll(net) -> void:

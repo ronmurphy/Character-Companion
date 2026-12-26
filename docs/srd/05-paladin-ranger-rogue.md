@@ -88,7 +88,7 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Thieves' Cant, and 2024's one more language | p. 39 | p. 62 | `core/maker.gd` | maker | right |
 | Cunning Action | p. 40 | p. 62 | `core/bonus.gd` | bonus | right |
 | Steady Aim: advantage on the next attack, no moving | | p. 62 | `core/class_play.gd aim_no`, `ui/turn_ui.gd` | paladin_ranger_rogue | **fixed** |
-| Uncanny Dodge | p. 40 | p. 63 | `core/reactions.gd`; their hit points are those before the hit less the half (`core/table_net.gd _fix_part`) | hit, srd_fixes, table_rules | **fixed** |
+| Uncanny Dodge | p. 40 | p. 63 | `core/reactions.gd`; their hit points are those before the hit less the half (`core/table_net.gd _fix_part`), and the hits after it again from there (`core/play.gd hits_again`) | hit, srd_fixes, table_rules | **fixed** |
 | Cunning Strike (5), two at once (11), Devious Strikes (14) | | p. 63 | `core/cunning.gd`, the card in `ui/cunning.gd` once the DM's device says it hit, before the dice. The saves are the DM's device's (`ui/after_hit.gd`); the save again at the end of each turn is said on its turn, and the DM's to roll | cunning | **fixed** |
 | Evasion | p. 40 | p. 63 | `core/play.gd evasion` | srd_fixes | right |
 | Reliable Talent: 9 or lower is a 10; 2014 from 11, 2024 from 7 | p. 40 | p. 63 | `core/play.gd reliable`: skills, doors, grapples, stabilizing, the reroll and the agent's rolls | paladin_ranger_rogue | **fixed** |
