@@ -431,9 +431,11 @@ static func fort_rolls(st: Dictionary, hp: int, dmg: int, type: String, crit: bo
 	return l is Array and (l as Array).any(func(x): return x is Dictionary and str(x.get("name", "")).to_lower().begins_with("undead fortitude"))
 
 # That save with d on its d20: {up (it stays at 1 HP), dc, tot, dice ("d20 (12) + 3 = 15")}.
-static func fort_save(st: Dictionary, dmg: int, d: int) -> Dictionary:
+# less: Bane's d4 (core/save_edge.gd bane_d4).
+static func fort_save(st: Dictionary, dmg: int, d: int, less := 0) -> Dictionary:
 	var b := save_bonus(st, "con")
-	return {"up": d + b >= 5 + dmg, "dc": 5 + dmg, "tot": d + b, "dice": "d20 (%d) %s %d = %d" % [d, "+" if b >= 0 else "−", absi(b), d + b]}
+	var tot := d + b - less
+	return {"up": tot >= 5 + dmg, "dc": 5 + dmg, "tot": tot, "less": less, "dice": "d20 (%d) %s %d%s = %d" % [d, "+" if b >= 0 else "−", absi(b), " − %d Bane" % less if less > 0 else "", tot]}
 
 # What it can concentrate on: the concentration spells its Spellcasting names (that year's), and an action of its
 # own that says so (an imp's Invisibility, "as if concentrating on a spell"; 2024's Luring Song). Not one it
@@ -463,11 +465,13 @@ static func _title(n: String) -> String:
 
 # Its Constitution save to keep concentrating, d on its d20: "DC 10 or half the damage, whichever is higher", 2024's
 # no more than 30. {up, dc, tot, dice}, as fort_save.
-static func conc_save(st: Dictionary, dmg: int, d: int, year: String) -> Dictionary:
+static func conc_save(st: Dictionary, dmg: int, d: int, year: String, less := 0) -> Dictionary:
 	var dc := maxi(10, dmg / 2)
-	return fort_save(st, (mini(dc, 30) if year == "2024" else dc) - 5, d)
+	return fort_save(st, (mini(dc, 30) if year == "2024" else dc) - 5, d, less)
 
 static func conc_said(spell: String, got: Dictionary, up: bool, why := "") -> String:
+	if int(got.get("less", 0)) > 0:
+		why = (why + ", " if why != "" else "") + "%d off for Bane" % int(got.less)
 	return "Concentration on %s: CON save %d%s vs DC %d: %s" % [spell, int(got.tot), (", " + why) if why != "" else "", int(got.dc), "it holds" if up else "it ends"]
 
 # A token's stat block as it is in the fight: `of`, and `stone` (the table's year) while it's Petrified.

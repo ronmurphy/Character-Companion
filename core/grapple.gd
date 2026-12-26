@@ -50,8 +50,9 @@ static func athletics(computed: Dictionary) -> Dictionary:
 # Unconscious fail it, Restrained gives DEX disadvantage; it picks the better one. A check: Poisoned and
 # Frightened give disadvantage. {ab, bonus, mode: 1, -1 or 0, adv, dis: [why…], sure: -1 it fails, why}
 # staggered: whose Staggering Blow waits for its next save (core/fight.gd staggered); a check isn't one.
+# baned: whose Bane is on it, 1d4 off the save; a check isn't one.
 # withered: whose Staff of Withering is on it: disadvantage on STR checks and saves (so its DEX side may be the better).
-static func monster_side(st: Dictionary, e: Dictionary, conds: Array = [], staggered: Array = [], withered: Array = []) -> Dictionary:
+static func monster_side(st: Dictionary, e: Dictionary, conds: Array = [], staggered: Array = [], withered: Array = [], baned: Array = []) -> Dictionary:
 	if str(e.get("rules", "2014")) == "2024":
 		var pick := {}
 		for ab in ["str", "dex"]:
@@ -60,6 +61,7 @@ static func monster_side(st: Dictionary, e: Dictionary, conds: Array = [], stagg
 			# (Advantage is worth about 5, as for a passive score.)
 			if pick.is_empty() or int(x.bonus) + 5 * int(x.mode) + 99 * int(x.sure) > int(pick.bonus) + 5 * int(pick.mode) + 99 * int(pick.sure):
 				pick = x
+		pick["bane"] = baned.size() > 0
 		return pick
 	var Checks = load("res://core/checks.gd")
 	var bad: Array = Checks.monster_bad(conds)
@@ -72,7 +74,9 @@ static func monster_side(st: Dictionary, e: Dictionary, conds: Array = [], stagg
 
 # Its roll with side (monster_side): d, and d2 when it has advantage or disadvantage. {ab, d, d2, b, tot, why, sure}
 static func them(side: Dictionary, d: int, d2 := 0) -> Dictionary:
-	var out := {"ab": str(side.ab), "d": SaveEdge.best(side, d, d2), "b": int(side.bonus), "tot": SaveEdge.best(side, d, d2) + int(side.bonus)}
+	var out := {"ab": str(side.ab), "d": SaveEdge.best(side, d, d2), "b": int(side.bonus), "tot": SaveEdge.best(side, d, d2) + int(side.bonus) - SaveEdge.less(side)}
+	if SaveEdge.less(side) > 0:
+		out["less"] = SaveEdge.less(side)
 	if int(side.mode) != 0 and d2 > 0:
 		out["d2"] = d2 if int(out.d) == d else d  # the one that doesn't count
 		out["why"] = SaveEdge.said(side)
@@ -134,7 +138,7 @@ static func them_said(e: Dictionary) -> String:
 	if int(th.get("sure", 0)) < 0:
 		return "%s: it fails (%s)" % [str(th.get("ab", "")), str(th.get("why", ""))]
 	var vs := ("DC %d" % int(e.get("dc", 0))) if str(e.get("rules", "2014")) == "2024" else "%s's %d" % [str(e.get("who", "?")), int(e.get("roll", 0))]
-	return "%s: d20 (%d%s) %s = %d vs %s" % [str(th.get("ab", "")), int(th.get("d", 0)), (", not %d: %s" % [int(th.d2), str(th.get("why", ""))]) if int(th.get("d2", 0)) > 0 else "", ("+ %d" % b) if b >= 0 else ("− %d" % -b), int(th.get("tot", 0)), vs]
+	return "%s: d20 (%d%s) %s%s = %d vs %s" % [str(th.get("ab", "")), int(th.get("d", 0)), (", not %d: %s" % [int(th.d2), str(th.get("why", ""))]) if int(th.get("d2", 0)) > 0 else "", ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(int(th.get("less", 0))), int(th.get("tot", 0)), vs]
 
 # A win's result in a few words: "Prone", "Grappled", "pushed 5 ft".
 static func won_said(e: Dictionary) -> String:

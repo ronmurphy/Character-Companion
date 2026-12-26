@@ -260,10 +260,12 @@ static func _send(net, h: Dictionary, dev: String, who: String, got: Dictionary)
 static func _token(net, id: String, what: String, h: Dictionary, got: Dictionary, did: Dictionary, name_ := "") -> void:
 	var st: Dictionary = Monsters.of(net.table_token(id))
 	if h.has("save"):
-		var d := randi_range(1, 20)
-		var tot := d + Monsters.save_bonus(st, str(h.save.ab))
-		if tot >= int(h.save.dc):
-			did.t = "%s save %d: no damage" % [str(h.save.ab).to_upper(), tot]
+		# (A save as any other, core/save_edge.gd: this was a plain d20.)
+		var edge := SaveEdge.at(net, net.table_token(id), str(h.save.ab), {"type": str(h.type)})
+		var tot := SaveEdge.best(edge, randi_range(1, 20), randi_range(1, 20)) + Monsters.save_bonus(st, str(h.save.ab)) - SaveEdge.less(edge)
+		SaveEdge.stagger_used(net, id, edge)
+		if int(edge.sure) > 0 or (int(edge.sure) == 0 and tot >= int(h.save.dc)):
+			did.t = "%s save %d: no damage" % [str(h.save.ab).to_upper(), tot] if int(edge.sure) == 0 else "%s save made (%s): no damage" % [str(h.save.ab).to_upper(), edge.why]
 			return
 	var n := 0
 	var notes := []
@@ -397,7 +399,7 @@ static func _burst_on(net, x: Dictionary, h: Dictionary, got: Dictionary, rec: D
 	var edge := SaveEdge.at(net, tk, str(h.ab), {"half": h.half == true, "type": str(h.type)})
 	var d := SaveEdge.best(edge, randi_range(1, 20), randi_range(1, 20) if int(edge.mode) != 0 else 0)
 	SaveEdge.stagger_used(net, id, edge)
-	var tot: int = d + Monsters.save_bonus(st, str(h.ab)) + cov
+	var tot: int = d + Monsters.save_bonus(st, str(h.ab)) + cov - SaveEdge.less(edge)
 	var made: bool = int(edge.sure) > 0 or (int(edge.sure) == 0 and tot >= int(h.dc))
 	var share := func(n: int) -> int:
 		return (0 if made else n / 2) if edge.evade else ((n / 2 if h.half else 0) if made else n)

@@ -8,7 +8,7 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 |---|---|---|---|---|---|
 | Alarm | p. 114 | p. 107: any creature, not only Tiny or larger | The words, as a ritual too |  | at the table |
 | Animal Friendship | p. 115: Intelligence under 4 | p. 107: any Beast | `data/in_app.json` save_cond, `core/save_edge.gd`: Charmed, one more a slot level | srd_kinds | right |
-| Bane | p. 120 | p. 112: warlocks too | Up to three, one more a slot level, CHA saves on the DM's card; it's kept on the creature ("Baned by …") while the caster concentrates, and said on its turn. The 1d4 itself is by hand | srd_kinds, spells_low | **fixed** |
+| Bane | p. 120 | p. 112: warlocks too | Up to three, one more a slot level, CHA saves on the DM's card; it's kept on the creature ("Baned by …") while the caster concentrates, and said on its turn. The app takes the 1d4 off each of its attack rolls and saves, never a check (`core/save_edge.gd` less); with the DM's own dice there's a box for it | srd_kinds, spells_low | **fixed** |
 | Bless | p. 122 | p. 113: a Holy Symbol worth 5 GP | in_app buff: 1d4 on players' attacks and saves; on an NPC the DM counts it | item_play, class_play | right |
 | Burning Hands | p. 123 | p. 114 | 15-ft cone, DEX, 3d6 fire, half, +1d6 | srd_saves, item_play | right |
 | Charm Person | p. 124: ends at anything harmful | p. 115: ends at damage | Charmed, humanoids only, advantage in a fight, one more a slot level; the DM's note says what ends it, each year's own | srd_kinds, spells_low | **fixed** |
@@ -66,7 +66,7 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 ## What's left, the ones a table meets most often first
 
 1. Magic Missile: the darts at more than one creature.
-2. Bane's 1d4 and 2024 Sleep's second save: said on the creature's turn, rolled by hand.
+2. 2024 Sleep's second save: said on the creature's turn, rolled by hand.
 3. Thunderwave's push and Dissonant Whispers' run: said, the token is moved by hand.
 4. Fog Cloud on the map, and 20 ft wider a slot level.
 5. Players caught in a friend's Faerie Fire or 2014's and 2024's Color Spray: Faerie Fire is only words on them, and Blinded

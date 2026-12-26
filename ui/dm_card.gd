@@ -19,6 +19,7 @@ const RollPad := preload("res://ui/roll_pad.gd")
 const DiceHand := preload("res://ui/dice_hand.gd")
 const MP := preload("res://core/map_photo.gd")
 const AttackMode := preload("res://core/attack_mode.gd")
+const SaveEdge := preload("res://core/save_edge.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
 const InApp := preload("res://core/in_app.gd")
 const Fight := preload("res://core/fight.gd")
@@ -1359,7 +1360,6 @@ static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
 	# Its conditions count (core/save_edge.gd), and a check is at disadvantage while Poisoned or Frightened (the SRD
 	# read, 2026-12-25: this was a plain d20, a restrained goblin's DEX save too).
-	var SaveEdge = load("res://core/save_edge.gd")
 	var edge := {}
 	if what.ends_with(" save"):
 		edge = SaveEdge.at(net, tk, what.substr(0, 3))
@@ -1386,9 +1386,12 @@ static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 	var why: String = SaveEdge.said(edge)
 	var hand := DiceHand.new()
 	hand.add_d20({"d": d, "dice": [d1, d2] if d2 > 0 else [d1]})
+	var bane: int = SaveEdge.less(edge)  # (saves only: at() alone says it)
+	if bane > 0:
+		hand.add(4, bane)
 	_dice(mv, state, hand)
-	var said := "%s %s" % [SaveEdge.dice(d1, d2), ("+ %d" % b) if b >= 0 else ("− %d" % -b)]
-	state.lines = [["%s · %s" % [name, what], 13, t.text2], ["%s = %d" % [said, d + b], 20, t.text]]
+	var said := "%s %s%s" % [SaveEdge.dice(d1, d2), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(bane)]
+	state.lines = [["%s · %s" % [name, what], 13, t.text2], ["%s = %d" % [said, d + b - bane], 20, t.text]]
 	if why != "":
 		state.lines.append([why.substr(0, 1).to_upper() + why.substr(1), 12, t.text2])
 		said += ", " + why
@@ -1397,7 +1400,7 @@ static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 	state.erase("send")
 	state.typing = -1
 	if net != null:
-		net.log_put({"k": "check", "who": name, "what": what, "total": d + b, "said": said, "art": str(tk.get("art", "")), "dm_only": true,
+		net.log_put({"k": "check", "who": name, "what": what, "total": d + b - bane, "said": said, "art": str(tk.get("art", "")), "dm_only": true,
 			"at": Time.get_unix_time_from_system()})
 	mv._show_token_bar()
 
@@ -2062,7 +2065,10 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		var dice := "%d" % d if int(am.mode) == 0 else "%d, %s: %d and %d" % [d, ADV_WORD[int(am.mode)], d1, d2]
 		crit = d == 20
 		hand.add_d20({"d": d, "dice": [d] if int(am.mode) == 0 else [d1, d2]})
-		tot = d + int(a.hit)
+		var bane := SaveEdge.less(am)
+		if bane > 0:
+			hand.add(4, bane)
+		tot = d + int(a.hit) - bane
 		miss = d == 1 or (not crit and ti.has("ac") and tot < int(ti.ac))
 		if not miss and am.get("crit", false) and not crit:
 			crit = true  # paralyzed or unconscious, within 5 ft.: a hit is a critical hit
@@ -2071,7 +2077,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 			crit = false  # Adamantine armour: a critical hit becomes a normal hit
 			am.erase("crit_said")
 			out.append(["%s: a normal hit, not a critical one" % am.no_crit, 12, t.text2])
-		var hit_said := "d20 (%s) %s = %d" % [dice, signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot]
+		var hit_said := "d20 (%s) %s%s = %d" % [dice, signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), SaveEdge.less_said(bane), tot]
 		var word := hit_word(t, d, tot, ti.get("ac"), crit, miss, who)
 		if not word.is_empty():
 			out.append(word)
@@ -2799,7 +2805,7 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	# 2014's Reckless, on this turn (move_line's chip): "advantage on all melee weapon attack rolls during that turn".
 	if not ranged and desc.contains("Weapon Attack") and mv.is_turn_of(tk) and "Reckless" in _fight_conds(net, str(tk.get("id", ""))):
 		ex.adv_more.append("Reckless")
-	var captain: String = load("res://core/save_edge.gd").authority_by(net, tk) if net != null else ""
+	var captain: String = SaveEdge.authority_by(net, tk) if net != null else ""
 	if captain != "":
 		ex.adv_more.append("Aura of Authority (%s)" % captain)
 	if Monsters.blurred(tgt, tc):
@@ -2832,7 +2838,7 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	# disadvantage on attack rolls against the target" (SRD 5.1).
 	if not sh.is_empty() and not load("res://core/edition.gd").is_2024(sh) and load("res://core/effects.gd").has_feature(sh, "Purity of Spirit"):
 		for k in ["aberration", "celestial", "elemental", "fey", "fiend", "undead"]:
-			if load("res://core/save_edge.gd")._is(st, k):
+			if SaveEdge._is(st, k):
 				ex.dis_more.append("%s's Purity of Spirit" % who)
 				break
 	# A Hunter's Multiattack Defense, once this creature has hit them this turn (core/class_play.gd).
@@ -2956,7 +2962,12 @@ static func adv_for(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 	var dm := _adv_dm(tk, state)
 	return {"mode": dm if dm != NO_PICK else int(r.get("mode", 0)), "rules": r, "dm": dm != NO_PICK, "crit": r.get("crit", false),
 		"ac_plus": int(r.get("ac_plus", 0)) + cover_n(mv, tk, state, r), "no_crit": str(r.get("no_crit", "")),
-		"cover": cover_n(mv, tk, state, r), "cover_dm": _cover_dm(mv, tk, state) >= 0}
+		"cover": cover_n(mv, tk, state, r), "cover_dm": _cover_dm(mv, tk, state) >= 0, "bane": _baned(mv, tk)}
+
+# Bane is on it: 1d4 off this roll (core/save_edge.gd less).
+static func _baned(mv, tk: Dictionary) -> bool:
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	return net != null and net.in_fight() and Fight.mast_by(Fight.entry(net.fight, str(tk.get("id", ""))), "Baned").size() > 0
 
 # A creature whose weapon attacks are magical (2014's "Magic Weapons" trait: a balor, a golem; a deva's
 # Angelic Weapons and an erinyes's Hellish Weapons say it too): its hits get past resistance to nonmagical
@@ -3618,6 +3629,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 	var hit_out := K.L("", t.fb, 14, t.text)
 	var ti := target_info(mv, state)
 	var d20: LineEdit = null
+	var d4: LineEdit = null
 	var crit_hint := K.L("", t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	var am := adv_for(mv, tk, st, a, state) if a.has("hit") and not tk.is_empty() else {"mode": 0}
 	ti = _ac_for(ti, am)
@@ -3626,15 +3638,24 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		if int(am.mode) != 0:
 			v.add_child(K.L("Roll two d20s and type the %s. %s" % ["higher" if int(am.mode) == 1 else "lower", adv_said(am)], t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		v.add_child(K.HB(8, [K.center_v(K.L("d20", t.fb, 14, t.text)), d20, K.center_v(hit_out)]))
-		var upd := func(x: String):
+		if am.get("bane", false):  # its d4 too; left empty, the app rolls it
+			d4 = box.call("d4")
+			d4.name = "BaneDie"
+			v.add_child(K.HB(8, [K.center_v(K.L("d4 off for Bane", t.fb, 14, t.text)), d4]))
+		var upd := func(_x: String):
+			var x := d20.text
 			var n := x.to_int()
-			hit_out.text = ("%s = %d%s" % [signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), n + int(a.hit), versus(n, n + int(a.hit), ti.get("ac"))]) if x.strip_edges() != "" else ""
+			var off := clampi(d4.text.to_int(), 0, 4) if d4 != null else 0
+			hit_out.text = ("%s%s = %d%s" % [signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), SaveEdge.less_said(off), n + int(a.hit) - off,
+				versus(n, n + int(a.hit) - off, ti.get("ac")) if d4 == null or off > 0 or n in [1, 20] else ", less the d4"]) if x.strip_edges() != "" else ""
 			var dice := " and ".join(dmg_now(mv, tk, st, a, state, int(am.mode)).map(func(dm): return "%dd%d" % [split(str(dm.dice))[0] * 2, split(str(dm.dice))[1]]))
-			var auto_c: bool = am.get("crit", false) and n > 1 and ti.has("ac") and n + int(a.hit) >= int(ti.ac)
+			var auto_c: bool = am.get("crit", false) and n > 1 and ti.has("ac") and n + int(a.hit) - off >= int(ti.ac)
 			crit_hint.text = ("A 20: roll %s for the damage." % dice) if n == 20 else (("A hit within 5 ft. of a paralyzed or unconscious creature is a critical hit: roll %s for the damage." % dice) if auto_c else "")
 			if (n == 20 or auto_c) and str(am.get("no_crit", "")) != "":
 				crit_hint.text = "%s: a normal hit, not a critical one (the dice once)." % am.no_crit
 		d20.text_changed.connect(upd)
+		if d4 != null:
+			d4.text_changed.connect(upd)
 	var dmg_boxes := []
 	for dmg in dmg_now(mv, tk, st, a, state, int(am.mode)):
 		var sp := split(str(dmg.dice))
@@ -3671,7 +3692,10 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		if d20 != null and d20.text.strip_edges() != "":
 			var n := d20.text.to_int()
 			_roll_used(mv, tk, am)  # (a Help or a Sap: the DM's own dice left them for the next roll too)
-			tot = n + int(a.hit)
+			if d4 != null and d4.text.to_int() in [1, 2, 3, 4]:
+				am["d4"] = d4.text.to_int()
+			var bane := SaveEdge.less(am)
+			tot = n + int(a.hit) - bane
 			crit = n == 20
 			miss = n == 1 or (not crit and ti.has("ac") and tot < int(ti.ac))
 			var auto: bool = not miss and not crit and am.get("crit", false)
@@ -3683,12 +3707,12 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 			var word := hit_word(t, n, tot, ti.get("ac"), crit, miss, str(state.target))
 			if not word.is_empty():
 				lines.append(word)
-				lines.append(["Hit: d20 (%d%s) %s = %d" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot], 13, t.text2])
+				lines.append(["Hit: d20 (%d%s) %s = %d" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− ") + SaveEdge.less_said(bane), tot], 13, t.text2])
 			else:
-				lines.append(["Hit: d20 (%d%s) %s = %d%s" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot,
+				lines.append(["Hit: d20 (%d%s) %s = %d%s" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− ") + SaveEdge.less_said(bane), tot,
 					"  critical!" if auto else versus(n, tot, ti.get("ac"))], 15, t.accent if crit else t.text])
 			count_attack(mv, tk, a, str(state.target), word)
-			rolls.append(CombatLog.roll("to hit", "d20 (%d%s, the DM's dice) %s = %d" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), tot],
+			rolls.append(CombatLog.roll("to hit", "d20 (%d%s, the DM's dice) %s = %d" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− ") + SaveEdge.less_said(bane), tot],
 				_ac_said(ti, int(am.get("cover", 0))), false, true))
 			if int(am.get("cover", 0)) > 0:
 				lines.append([cover_said(int(am.cover), (am.rules as Dictionary).get("cover", {}), am.get("cover_dm", false) == true), 12, t.text2])

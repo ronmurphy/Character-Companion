@@ -1381,7 +1381,7 @@
 				"many": 3,
 				"up": 1,
 				"fail": "1d4 less on its attacks and saves",
-				"note": "Until the spell ends: roll a d4 and take it off each of its attack rolls and saving throws.",
+				"note": "Until the spell ends, 1d4 comes off each of its attack rolls and saving throws.",
 				"mark": "Baned"
 			}
 		],

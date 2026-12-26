@@ -457,10 +457,10 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 				var d := d20 if d20 > 0 else randi_range(1, 20)
 				var d2 := (d20b if d20b > 0 else randi_range(1, 20)) if int(edge.get("mode", 0)) != 0 else 0
 				var b: int = M.save_bonus(st, str(r.get("save", "")))
-				var tot := SaveEdge.best(edge, d, d2) + b
+				var tot := SaveEdge.best(edge, d, d2) + b - SaveEdge.less(edge)
 				SaveEdge.stagger_used(net, str(r.get("target_id", "")), edge)
 				saved = tot >= dc if int(edge.get("sure", 0)) == 0 else int(edge.sure) > 0
-				rolled = "%s's %s save: %s %s = %d vs DC %d" % [str(r.get("target", "It")), str(r.get("save", "")).substr(0, 3).to_upper(), SaveEdge.dice(d, d2), ("+ %d" % b) if b >= 0 else ("− %d" % -b), tot, dc]
+				rolled = "%s's %s save: %s %s%s = %d vs DC %d" % [str(r.get("target", "It")), str(r.get("save", "")).substr(0, 3).to_upper(), SaveEdge.dice(d, d2), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(SaveEdge.less(edge)), tot, dc]
 				if SaveEdge.said(edge) != "":
 					rolled += " (%s)" % SaveEdge.said(edge)
 				if int(edge.get("sure", 0)) != 0:
@@ -975,13 +975,14 @@ static func _cover_put(s: Dictionary, n: int) -> bool:
 		CombatLog.set_vs(s.rolls, "to hit", "AC %d%s" % [ac, with])
 	else:
 		var b := int(c.b)
-		var tot := int(c.d) + b + n
-		lands = tot < int(c.dc)
 		var edge: Dictionary = c.get("edge", {})
+		var bane := SaveEdge.less(edge)
+		var tot := int(c.d) + b + n - bane
+		lands = tot < int(c.dc)
 		var why := SaveEdge.said(edge)
-		var sum := "%s %s%s = %d" % [str(c.get("dice", "d20 (%d)" % int(c.d))), ("+ %d" % b) if b >= 0 else ("− %d" % -b), (" + %d cover" % n) if n > 0 else "", tot]
+		var sum := "%s %s%s%s = %d" % [str(c.get("dice", "d20 (%d)" % int(c.d))), ("+ %d" % b) if b >= 0 else ("− %d" % -b), (" + %d cover" % n) if n > 0 else "", SaveEdge.less_said(bane), tot]
 		c["head"] = "%s save: %s vs DC %d%s" % [c.ab, sum, int(c.dc), (" (%s)" % why) if why != "" else ""]
-		s["short"] = "%s save %d vs DC %d%s%s" % [c.ab, tot, int(c.dc), with, (", %s" % why) if why != "" else ""]
+		s["short"] = "%s save %d vs DC %d%s%s%s" % [c.ab, tot, int(c.dc), with, (", %s" % why) if why != "" else "", ", Bane" if bane > 0 else ""]
 		if int(edge.get("sure", 0)) != 0:  # paralyzed: no die decides it
 			lands = int(edge.sure) < 0
 			sum = "%s by itself: %s" % ["fails" if lands else "succeeds", edge.why]
@@ -1110,18 +1111,21 @@ static func _fort(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 					var kept := SaveEdge.staggered_d20(net, str(s.id), d)
 					f["d"] = kept[0]
 					f["why"] = kept[1]
+					f["less"] = SaveEdge.bane_d4(net, str(s.id))
 					if is_instance_valid(net):
 						_dm_apply(tree, t, net, s, instance_from_id(hid) as Control if hid != 0 else null, int(s.pick), true))
 			return true
 		var got_d := SaveEdge.staggered_d20(net, str(s.id), randi_range(1, 20))
 		f["d"] = got_d[0]
 		f["why"] = got_d[1]
-	var got := Monsters.fort_save(st, dmg, int(f.d))
+		f["less"] = SaveEdge.bane_d4(net, str(s.id))
+	var got := Monsters.fort_save(st, dmg, int(f.d), int(f.get("less", 0)))
 	f["up"] = f.dm if f.has("dm") else got.up
 	var dis := (", " + str(f.why)) if str(f.get("why", "")) != "" else ""  # Staggering Blow
+	var bane := (", %d off for Bane" % int(got.less)) if int(got.less) > 0 else ""
 	f["roll"] = CombatLog.roll("Undead Fortitude, CON save", str(got.dice) + dis, "DC %d" % int(got.dc), false, true)
 	s.rolls.append(f.roll)
-	s.fort_line = "Undead Fortitude: CON save %d%s vs DC %d: %s%s" % [int(got.tot), dis, int(got.dc), "it stays up at 1 HP" if f.up else "it goes down", " (your call)" if f.has("dm") else ""]
+	s.fort_line = "Undead Fortitude: CON save %d%s%s vs DC %d: %s%s" % [int(got.tot), dis, bane, int(got.dc), "it stays up at 1 HP" if f.up else "it goes down", " (your call)" if f.has("dm") else ""]
 	s.fort_said = "Undead Fortitude: it stays up" if f.up else "Undead Fortitude fails"
 	return f.up
 
@@ -1198,6 +1202,7 @@ static func _conc(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 				var kept := SaveEdge.staggered_d20(net, str(s.id), d)
 				c["d"] = kept[0]
 				c["why"] = kept[1]
+				c["less"] = SaveEdge.bane_d4(net, str(s.id))
 			if DiceHand.monsters():
 				c["wait"] = true
 				s.conc_line = "Concentration on %s: its CON save…" % str(c.spell)
@@ -1210,7 +1215,7 @@ static func _conc(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 							_dm_apply(tree, t, net, s, instance_from_id(hid) as Control if hid != 0 else null, int(s.pick), true))
 				return
 			rolled.call(randi_range(1, 20))
-		var got := Monsters.conc_save(Monsters.of(tk), int(s.applied), int(c.d), str(tk.get("ed", Monsters.table_year())))
+		var got := Monsters.conc_save(Monsters.of(tk), int(s.applied), int(c.d), str(tk.get("ed", Monsters.table_year())), int(c.get("less", 0)))
 		up = c.dm if c.has("dm") else got.up
 		c["up"] = up
 		s.conc_line = Monsters.conc_said(str(c.spell), got, up, str(c.get("why", ""))) + (" (your call)" if c.has("dm") else "")
@@ -1413,12 +1418,12 @@ static func _topple(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 		m["d2"] = randi_range(1, 20) if two else 0
 	var edge: Dictionary = m.get("edge", {})
 	var b: int = Monsters.save_bonus(st, "con")
-	var tot := SaveEdge.best(edge, int(m.get("d", 0)), int(m.get("d2", 0))) + b
+	var tot := SaveEdge.best(edge, int(m.get("d", 0)), int(m.get("d2", 0))) + b - SaveEdge.less(edge)
 	var fails: bool = tot < int(m.dc) if int(edge.get("sure", 0)) == 0 else int(edge.sure) < 0
 	if m.has("d") and not m.get("logged", false):
 		m["logged"] = true
 		SaveEdge.stagger_used(net, str(s.id), edge)
-		s.rolls.append(CombatLog.roll("CON save", "%s %s = %d" % [SaveEdge.dice(int(m.d), int(m.get("d2", 0))), ("+ %d" % b) if b >= 0 else ("− %d" % -b), tot], "DC %d" % int(m.dc), false, true))
+		s.rolls.append(CombatLog.roll("CON save", "%s %s%s = %d" % [SaveEdge.dice(int(m.d), int(m.get("d2", 0))), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(SaveEdge.less(edge)), tot], "DC %d" % int(m.dc), false, true))
 	var fell: bool = up and not immune and (m.dm if m.has("dm") else fails)
 	if fell != (m.get("fell", false) == true):
 		m["fell"] = fell
@@ -1431,7 +1436,7 @@ static func _topple(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 		s.mast_said = s.mast_line
 		return
 	var said := "falls prone" if fell else "stays up"
-	s.mast_line = "Topple: CON save %d vs DC %d: %s%s%s" % [tot, int(m.dc), said, " (%s)" % SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "", " (your call)" if m.has("dm") else ""]
+	s.mast_line = "Topple: CON save %d vs DC %d: %s%s%s%s" % [tot, int(m.dc), said, " (%s)" % SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "", " (%d off for Bane)" % SaveEdge.less(edge) if SaveEdge.less(edge) > 0 else "", " (your call)" if m.has("dm") else ""]
 	s.mast_said = "Topple: " + said
 
 # A goliath's Hill's Tumble (core/gifts.gd): "you can give that target the Prone condition", "a Large or smaller
@@ -1973,7 +1978,7 @@ static func grapple_roll(net, e: Dictionary, d20 := 0, d20b := 0) -> Dictionary:
 		return {}
 	var tk: Dictionary = net.table_token(str(now.get("to_id", "")))
 	var st: Dictionary = load("res://core/monsters.gd").of(tk)
-	var side: Dictionary = G.monster_side(st, now, _conds_of(net, str(now.get("to_id", ""))), _staggered(net, str(now.get("to_id", ""))), withered(net, str(now.get("to_id", ""))))
+	var side: Dictionary = G.monster_side(st, now, _conds_of(net, str(now.get("to_id", ""))), _staggered(net, str(now.get("to_id", ""))), withered(net, str(now.get("to_id", ""))), baned(net, str(now.get("to_id", ""))))
 	var them: Dictionary = G.them(side, d20 if d20 > 0 else randi_range(1, 20), d20b if d20b > 0 else randi_range(1, 20))
 	SaveEdge.stagger_used(net, str(now.get("to_id", "")), side)
 	var won: bool = int(them.get("sure", 0)) < 0 or G.player_wins(now, int(them.tot))
@@ -1997,6 +2002,10 @@ static func _staggered(net, id: String) -> Array:
 # Whose Staff of Withering is on it (core/item_hit.gd).
 static func withered(net, id: String) -> Array:
 	return Fight.mast_by(Fight.entry(net.fight, id), "Wither") if net != null and net.in_fight() else []
+
+# Whose Bane is on it.
+static func baned(net, id: String) -> Array:
+	return Fight.mast_by(Fight.entry(net.fight, id), "Baned") if net != null and net.in_fight() else []
 
 # How far the grappler's token is from the one they hold, in squares (1: side by side), -1 unknown.
 static func _grapple_gap(net, e: Dictionary) -> int:
@@ -2302,7 +2311,7 @@ static func dm_grapple(tree: SceneTree, t: Dictionary, e: Dictionary, net) -> vo
 	if now.is_empty():
 		return
 	var tk: Dictionary = net.table_token(str(now.get("to_id", "")))
-	var side: Dictionary = load("res://core/grapple.gd").monster_side(load("res://core/monsters.gd").of(tk), now, _conds_of(net, str(now.get("to_id", ""))), _staggered(net, str(now.get("to_id", ""))), withered(net, str(now.get("to_id", ""))))
+	var side: Dictionary = load("res://core/grapple.gd").monster_side(load("res://core/monsters.gd").of(tk), now, _conds_of(net, str(now.get("to_id", ""))), _staggered(net, str(now.get("to_id", ""))), withered(net, str(now.get("to_id", ""))), baned(net, str(now.get("to_id", ""))))
 	if int(side.sure) < 0:
 		_dm_grapple(tree, t, e, net, 1)  # it fails by itself: no die
 		return

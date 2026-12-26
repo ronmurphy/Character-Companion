@@ -9,7 +9,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const Bonus := preload("res://core/bonus.gd")
 const DmCard := preload("res://ui/dm_card.gd")
-const ALL_OF_THEM := 69
+const ALL_OF_THEM := 83
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -74,6 +74,73 @@ func _marks() -> void:
 	var adv := Fight.next_adv(e, "eri")
 	ok("Faerie Fire: advantage, not used up by an attack, none for one who can't see it", adv.get("why", []) == ["outlined by Holt"] and (adv.uses as Array).is_empty() and Fight.next_adv(e, "eri", "", false).is_empty(), adv)
 
+# What Bane took off a roll, read from its words: "d20 (12) + 4 − 3 Bane = 13", 3; 0 without it, −1 when the sum is wrong.
+static func _less(said: String) -> int:
+	var m := RegEx.create_from_string("d20 \\((\\d+)[^)]*\\) ([+−]) (\\d+)(?: − (\\d) Bane)? = (−?-?\\d+)").search(said)
+	if m == null:
+		return -1
+	var off := m.get_string(4).to_int()
+	var tot := m.get_string(1).to_int() + m.get_string(3).to_int() * (1 if m.get_string(2) == "+" else -1) - off
+	return off if tot == m.get_string(5).replace("−", "-").to_int() and off <= 4 else -1
+
+# The app rolls Bane's d4 itself (it was only said on the creature's turn): its attacks and its saves, never a check.
+func _bane(net, mv, gob: Dictionary, send: Callable) -> void:
+	var stat: Dictionary = Monsters.of(gob)
+	var th: Dictionary = mv.t
+	var scim: Dictionary = stat.actions.filter(func(x): return x.has("hit"))[0]
+	var words := func(l: Array) -> String: return " | ".join(l.map(func(x): return str(x[0])))
+	var st := {}
+	var got := []
+	for i in 12:
+		st = {"target": "Grik", "lines": [], "typing": -1}
+		got.append(_less(words.call(DmCard._roll(stat, scim, mv, st, gob))))
+	ok("Bane: 1 to 4 off each of its attack rolls", got.all(func(n): return n >= 1 and n <= 4), got)
+	ok("…rolled each time", got.any(func(n): return n != got[0]), got)
+	st = {"target": "", "lines": [], "typing": 0}
+	var typed: Control = DmCard._typed(mv, stat, scim, st, gob)
+	root.add_child(typed)
+	var d4: LineEdit = typed.find_child("BaneDie", true, false)
+	ok("…with the DM's own dice: a box for the d4", d4 != null)
+	typed.find_children("", "LineEdit", true, false)[0].text = "12"
+	if d4 != null:
+		d4.text = "3"
+	tap(_up(_label("Done ›")))
+	ok("…and it's what comes off", _less(words.call(st.lines)) == 3, st.lines)
+	typed.free()
+	var chip := func(what: String) -> String:
+		st = {}
+		DmCard._check_roll(mv, gob, st, what, 2)
+		return words.call(st.lines)
+	ok("…off a save the DM rolls for it", _less(chip.call("WIS save")) in [1, 2, 3, 4], st)
+	ok("…not off a check", _less(chip.call("Stealth")) == 0, st)
+	var s: Dictionary = send.call("Sacred Flame", {"save": true, "save_ab": "dex", "dc": 12, "half": false})
+	var off := _less(str(s.how))
+	ok("…off its save against a player's spell", off in [1, 2, 3, 4], s.how)
+	var how := str(s.how)
+	HitCard._cover_put(s, 2)
+	ok("…the same d4 when its cover changes", str(s.how).contains(" − %d Bane" % off) and str(s.how) != how, [how, s.how])
+	HitCard._cover_put(s, 0)
+	# A save with no card: Undead Fortitude, a monster's concentration.
+	ok("…off Undead Fortitude and concentration", not Monsters.fort_save({"abilities": [10, 10, 10, 10, 10, 10]}, 5, 11, 2).up and Monsters.fort_save({"abilities": [10, 10, 10, 10, 10, 10]}, 5, 11, 1).up \
+		and _less(str(Monsters.conc_save(stat, 4, 9, "2024", 3).dice)) == 3 and HitCard.SaveEdge.bane_d4(net, "g1") in [1, 2, 3, 4] and HitCard.SaveEdge.bane_d4(net, "g2") == 0)
+	# 2024's grapple is a save, 2014's a contest of checks.
+	var Grapple = load("res://core/grapple.gd")
+	for y in ["2024", "2014"]:
+		var side: Dictionary = Grapple.monster_side(stat, {"rules": y}, [], [], [], HitCard.baned(net, "g1"))
+		var line: String = Grapple.them_said({"them": Grapple.them(side, 11), "rules": y, "dc": 13, "roll": 13, "who": "Eri"})
+		ok("…%s's grapple: %s" % [y, "a save, so it counts" if y == "2024" else "a check, so it doesn't"], (_less(line) > 0) == (y == "2024") and _less(line) >= 0, line)
+	# A save at the start of its turn (2014's shambling mound) was a plain d20: its conditions count too.
+	var TurnDueUi = load("res://ui/turn_due.gd")
+	var h := {"name": "Engulf", "from": "Mound", "type": "bludgeoning", "save": {"ab": "str", "dc": -10}}
+	var did := {"t": "", "toks": []}
+	var was := int(gob.hp)
+	TurnDueUi._token(net, "g1", "Engulf (Mound)", h, {"total": 3, "parts": []}, did)
+	ok("a save its turn asks for: made at DC −10, no damage", int(gob.hp) == was and str(did.t).contains("no damage"), did)
+	Fight.set_cond(net.fight, "g1", "Paralyzed", true)
+	TurnDueUi._token(net, "g1", "Engulf (Mound)", h, {"total": 3, "parts": []}, did)
+	ok("…paralyzed, it fails STR by itself", int(net.table_token("g1").hp) < was, [did, net.table_token("g1").hp])
+	Fight.set_cond(net.fight, "g1", "Paralyzed", false)
+
 func _dm_side() -> void:
 	var net = Net.get_net(self)
 	net.process_mode = Node.PROCESS_MODE_DISABLED
@@ -132,7 +199,9 @@ func _dm_side() -> void:
 	net._fight_apply("dev1", {"op": "spell_end", "spell": "Faerie Fire"})
 	send.call("Bane", {"save": true, "save_ab": "cha", "dc": 40, "dmg": 0, "conc": true})
 	ok("Bane's d4 is kept on the creature", Fight.mast_by(e, "Baned") == ["Eri"] and Fight.mast_word(e.mast[0]) == "Baned by Eri" and str(load("res://core/reminders.gd").of(net, e)).contains("1d4"), e)
+	_bane(net, mv, gob, send)
 	net._fight_apply("dev1", {"op": "spell_end", "spell": "Bane"})
+	ok("…and once it ends, nothing comes off", _less(" | ".join(DmCard._roll(Monsters.of(gob), swing, mv, {"target": "Grik", "lines": [], "typing": -1}, gob).map(func(l): return str(l[0])))) == 0)
 	s = send.call("Bane", {"save": true, "save_ab": "cha", "dc": 1, "dmg": 0, "conc": true})
 	ok("…not on one that saved", not e.has("mast"), e)
 	# Until the end of the caster's next turn.

@@ -151,7 +151,29 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 		if k.get("fight", false) == true and how.get("fight", false) == true:
 			out.adv.append("you're fighting it")
 	out.mode = 1 if out.adv.size() and out.dis.is_empty() else (-1 if out.dis.size() and out.adv.is_empty() else 0)
+	if how.get("baned") is Array and (how.baned as Array).size():
+		out["bane"] = true
 	return out
+
+# Bane, both years: "the target must subtract 1d4 from the attack roll or save". Rolled once for a roll and kept in
+# its edge (e.d4), so a card counted again (its cover) has the same one. Two casters' don't add up. 0 without it.
+static func less(e: Dictionary) -> int:
+	if e.get("bane", false) != true:
+		return 0
+	if not e.has("d4"):
+		e["d4"] = randi_range(1, 4)
+	return int(e.d4)
+
+# " − 3 Bane", for the sum; "" without it.
+static func less_said(n: int) -> String:
+	return " − %d Bane" % n if n > 0 else ""
+
+# The same for a d20 rolled without an edge (Undead Fortitude, a monster's concentration, its attack rolls).
+static func bane_d4(net, id: String) -> int:
+	if not is_instance_valid(net) or not net.in_fight():
+		return 0
+	var F = load("res://core/fight.gd")
+	return less({"bane": F.mast_by(F.entry(net.fight, id), "Baned").size() > 0})
 
 static func _int(st: Dictionary) -> int:
 	var a = st.get("abilities")
@@ -238,6 +260,7 @@ static func at(net, tk: Dictionary, ab: String, how := {}) -> Dictionary:
 		h["fight"] = not e.is_empty()
 		h["staggered"] = load("res://core/fight.gd").staggered(e)
 		h["withered"] = load("res://core/fight.gd").mast_by(e, "Wither")
+		h["baned"] = load("res://core/fight.gd").mast_by(e, "Baned")
 	if net != null and h.get("turns", false) == true and str(st.get("name", "")).to_lower().contains("ghoul"):
 		if not h.get("defied") is String:
 			h["defied"] = ghast_by(net.table_tokens(), tk, maxi(1, int(net.grid_feet())))

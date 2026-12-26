@@ -1351,9 +1351,9 @@ static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 		if edge.none:
 			said.append("%s: nothing happens (%s)" % [w.name, edge.why])
 			continue
-		var d := SaveEdge.best(edge, randi_range(1, 20), randi_range(1, 20))
+		var d := SaveEdge.best(edge, randi_range(1, 20), randi_range(1, 20)) - SaveEdge.less(edge)  # (Bane)
 		var ok: bool = d + b >= s.dc if edge.sure == 0 else edge.sure > 0
-		var bit := "%s %s (%s)" % [w.name, "saves" if ok else "fails", str(d + b) + (", " + SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "") if edge.sure == 0 else edge.why]
+		var bit := "%s %s (%s)" % [w.name, "saves" if ok else "fails", str(d + b) + (", " + SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "") + (", %d off for Bane" % SaveEdge.less(edge) if SaveEdge.less(edge) > 0 else "") if edge.sure == 0 else edge.why]
 		var take := 0
 		if dmg > 0:
 			take = (floori(dmg / 2.0) if s.half else 0) if ok else dmg

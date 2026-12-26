@@ -1549,7 +1549,7 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 		var fort := {}
 		if log_id == "" and n > 0 and M.fort_rolls(M.of(tk), was, n, type, false):
 			var kept: Array = load("res://core/save_edge.gd").staggered_d20(self, id, randi_range(1, 20))
-			var got: Dictionary = M.fort_save(M.of(tk), n, int(kept[0]))
+			var got: Dictionary = M.fort_save(M.of(tk), n, int(kept[0]), load("res://core/save_edge.gd").bane_d4(self, id))
 			fort = {"fort": "Undead Fortitude: it stays up" if got.up else "Undead Fortitude fails",
 				"rolls": [load("res://ui/combat_log.gd").roll("Undead Fortitude, CON save", str(got.dice) + ((", " + str(kept[1])) if str(kept[1]) != "" else ""), "DC %d" % int(got.dc), false, true)]}
 			if got.up:
@@ -1987,7 +1987,7 @@ func conc_hurt(id: String, n: int) -> void:
 		return  # (dropped: _mconc_tick)
 	var M = load("res://core/monsters.gd")
 	var d: Array = load("res://core/save_edge.gd").staggered_d20(self, id, randi_range(1, 20))
-	var got: Dictionary = M.conc_save(M.of(tk), n, int(d[0]), str(tk.get("ed", M.table_year())))
+	var got: Dictionary = M.conc_save(M.of(tk), n, int(d[0]), str(tk.get("ed", M.table_year())), load("res://core/save_edge.gd").bane_d4(self, id))
 	var said: String = M.conc_said(spell, got, got.up, str(d[1]))
 	_fight_log("%s: %s" % [str(tk.get("name", "")), said], true)
 	say("mconc", "%s: %s" % [str(tk.get("name", "")), said], 7.0)
