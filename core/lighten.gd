@@ -8,15 +8,20 @@ extends RefCounted
 # triangles (LODs): Godot draws one of those once the model is so small on the screen that the
 # difference is under a pixel, and the full 12,000 again close up. Nobody has to choose.
 #
-#   Lighten.scene(root, 12000, 512, shown)   thins every mesh under root, in place
+#   Lighten.scene(root, 12000, 512, shown)   thins every mesh under root, a model that's loaded already
 #     shown(name) -> bool: whether that mesh is on show at the start; only those count towards the 12,000
 #     (a model may carry ten mouths, one on show). Leave it out when all of them are.
+#     The model's own meshes and materials aren't changed (a full-size copy may be on show): its parts
+#     get new ones. Paint, mix or measure the parts first, thin last.
+#   Lighten.file(state, 12000, 512, shown)   the same for a .glb just read, between GLTFDocument's
+#     append_from_file and generate_scene. Much quicker in a running app: nothing is fetched back from
+#     the graphics card, which costs a frame for every part.
 #   Lighten.mesh(mesh, 0.2)                  one mesh with about a fifth of its triangles, with its LODs
 #   Lighten.count(mesh)                      its triangles
 #
 # It can run in a thread, before the model is in the scene. 0.25 s on a laptop for 100,000 triangles.
 
-const FEWEST := 60  # triangles: a small part (an eye, a buckle) is never thinned below this
+const FEWEST := 200  # triangles: a part this small (an eye, a brow, a buckle) stays whole, and none is thinned below it
 
 static func count(m: Mesh) -> int:
 	var n := 0
@@ -41,22 +46,61 @@ static func scene(root: Node, want: int, px: int, shown := Callable()) -> void:
 			total += count(mi.mesh)
 	var share := minf(1.0, float(want) / maxf(1.0, total))
 	var done := {}   # a mesh -> its thin one: two parts may share it
-	var small := {}  # a picture -> its small copy
+	var small := {}  # a picture or a material -> its small copy
 	for mi in all:
 		if not mi.mesh is ArrayMesh:
 			continue
-		if not done.has(mi.mesh):
-			done[mi.mesh] = mesh(mi.mesh, share)
-		mi.mesh = done[mi.mesh]
-		for s in mi.mesh.get_surface_count():
-			var m := mi.mesh.surface_get_material(s) as BaseMaterial3D
-			if m == null:
-				continue
-			# The dents a normal map draws don't show at this size, and it costs as much as the colours.
-			m.normal_enabled = false
-			m.normal_texture = null
-			m.albedo_texture = _smaller(m.albedo_texture, px, small)
-			m.emission_texture = _smaller(m.emission_texture, px, small)
+		var own: Mesh = mi.mesh
+		if not done.has(own):
+			done[own] = mesh(own, share)
+			if done[own] != own:
+				for s in own.get_surface_count():
+					done[own].surface_set_material(s, _light(own.surface_get_material(s), px, small))
+		mi.mesh = done[own]
+		for s in own.get_surface_count():
+			var over: Material = mi.get_surface_override_material(s)
+			if over == null and done[own] == own:
+				over = own.surface_get_material(s)
+			if over != null:
+				mi.set_surface_override_material(s, _light(over, px, small))
+
+static func file(st: GLTFState, want: int, px: int, shown := Callable()) -> void:
+	var meshes := st.get_meshes()
+	var total := 0
+	for nd in st.get_nodes():
+		if nd.mesh >= 0 and nd.mesh < meshes.size() and (not shown.is_valid() or shown.call(String(nd.resource_name))):
+			total += _count_of(meshes[nd.mesh].mesh)
+	var share := minf(1.0, float(want) / maxf(1.0, total))
+	for gm in meshes:
+		gm.mesh = _made(gm.mesh, share)
+	var small := {}
+	for m in st.get_materials():
+		if m is BaseMaterial3D:
+			_lighter(m, px, small)  # this file was just read: nobody else has these
+
+static func _count_of(im: ImporterMesh) -> int:
+	var n := 0
+	for s in im.get_surface_count():
+		if im.get_surface_primitive_type(s) == Mesh.PRIMITIVE_TRIANGLES:
+			var a := im.get_surface_arrays(s)
+			n += (a[Mesh.ARRAY_INDEX].size() if a[Mesh.ARRAY_INDEX] != null else a[Mesh.ARRAY_VERTEX].size()) / 3
+	return n
+
+# A material's light copy, made once.
+static func _light(m: Material, px: int, small: Dictionary) -> Material:
+	if not m is BaseMaterial3D:
+		return m
+	if not small.has(m):
+		small[m] = m.duplicate()
+		_lighter(small[m], px, small)
+	return small[m]
+
+static func _lighter(m: BaseMaterial3D, px: int, small: Dictionary) -> void:
+	# The dents a normal map draws don't show at this size, and it costs as much as the colours.
+	m.normal_enabled = false
+	m.normal_texture = null
+	m.albedo_texture = _smaller(m.albedo_texture, px, small)
+	m.emission_texture = _smaller(m.emission_texture, px, small)
 
 static func _smaller(t: Texture2D, px: int, small: Dictionary) -> Texture2D:
 	if t == null or maxi(t.get_width(), t.get_height()) <= px:
@@ -76,21 +120,33 @@ static func _smaller(t: Texture2D, px: int, small: Dictionary) -> Texture2D:
 static func mesh(from: ArrayMesh, share: float) -> ArrayMesh:
 	if from.get_blend_shape_count() > 0:
 		return from  # its shapes would have to be thinned the same way
-	var thin := ImporterMesh.new()
+	var whole := ImporterMesh.new()
 	for s in from.get_surface_count():
-		var kind := from.surface_get_primitive_type(s)
-		var a := from.surface_get_arrays(s)
-		var flags := from.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
-		if kind == Mesh.PRIMITIVE_TRIANGLES and share < 1.0:
-			a = _thin(a, share, flags)
-		thin.add_surface(kind, a, [], {}, from.surface_get_material(s), from.surface_get_name(s), flags)
-	thin.generate_lods(60.0, 25.0, [])
-	var out := thin.get_mesh()
+		whole.add_surface(from.surface_get_primitive_type(s), from.surface_get_arrays(s), [], {}, from.surface_get_material(s),
+			from.surface_get_name(s), from.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
+	var out := _made(whole, share).get_mesh()
 	out.custom_aabb = from.custom_aabb
 	return out
 
+static func _made(from: ImporterMesh, share: float) -> ImporterMesh:
+	if from.get_blend_shape_count() > 0:
+		return from
+	var thin := ImporterMesh.new()
+	for s in from.get_surface_count():
+		var kind := from.get_surface_primitive_type(s)
+		var a := from.get_surface_arrays(s)
+		var flags := from.get_surface_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
+		if kind == Mesh.PRIMITIVE_TRIANGLES and share < 1.0:
+			a = _thin(a, share, flags)
+		thin.add_surface(kind, a, [], {}, from.get_surface_material(s), from.get_surface_name(s), flags)
+	thin.resource_name = from.resource_name
+	thin.generate_lods(60.0, 25.0, [])
+	return thin
+
 # The simplifier halves the triangles again and again: the step nearest to the share asked for.
 static func _thin(a: Array, share: float, flags: int) -> Array:
+	if (a[Mesh.ARRAY_INDEX].size() if a[Mesh.ARRAY_INDEX] != null else a[Mesh.ARRAY_VERTEX].size()) <= FEWEST * 3:
+		return a
 	var im := ImporterMesh.new()
 	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, null, "", flags)
 	im.generate_lods(60.0, 25.0, [])

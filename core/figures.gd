@@ -4,6 +4,10 @@ extends RefCounted
 # the app has no list of names. One stands in for a token when its name fits the token's:
 #   goblin.glb       "Goblin", "Goblin 3", "Goblin Archer"
 #   goblin boss.glb  "Goblin Boss" (more words fit, so it goes before goblin.glb)
+# Panel Maker makes each person in three looks: Joking (big head), Every day, Boss fight (tall, serious).
+# Its files say which ("style"), and call themselves goblin-joking.glb and goblin-boss.glb: the same
+# goblin, so that word isn't part of the name. The player picks the look; one that's missing falls back
+# to the nearest. Boss fight at first, so the table keeps a serious look (the user, 2026-12-26).
 # The name inside the file (Panel Maker writes one) counts as well, so a renamed file still fits.
 # A model is made light once (core/lighten.gd) and that copy kept in user://figures: the player's own
 # file is never changed.
@@ -12,7 +16,9 @@ const Lighten := preload("res://core/lighten.gd")
 
 const WANT := 12000   # triangles ("the 12k is good for the maps", the user, 2026-12-26)
 const PX := 512       # the widest picture on one
-const MADE := 2       # raise it when a kept copy has to be made again
+const MADE := 3       # raise it when a kept copy has to be made again
+const LOOKS := {1: "Joking", 2: "Every day", 3: "Boss fight"}
+const LOOK_WORDS := {1: "joking", 3: "boss"}  # at the end of the file's name
 const BIGGEST := 80 * 1024 * 1024  # bytes: a larger file isn't opened (a phone could run out of memory)
 
 static var dir_for_test := ""
@@ -23,7 +29,7 @@ static func folder() -> String:
 		return dir_for_test
 	return OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS).path_join("CharacterCompanion").path_join("Figures")
 
-# What's in the folder: [{path, words, inside, key}], by file name.
+# What's in the folder: [{path, words, inside, look, key}], by file name. look: 0 when the file has none.
 static func all() -> Array:
 	var out := []
 	for f in DirAccess.get_files_at(folder()):
@@ -33,9 +39,43 @@ static func all() -> Array:
 		var h := head(p)
 		if h.is_empty():
 			continue
-		out.append({"path": p, "words": words(f.get_basename()), "inside": words(str(h.get("name", ""))),
+		var look := int(h.get("look", 0))
+		var called := words(f.get_basename())
+		if called.size() > 1 and LOOK_WORDS.has(look) and called[-1] == LOOK_WORDS[look]:
+			called.remove_at(called.size() - 1)
+		out.append({"path": p, "words": called, "inside": words(str(h.get("name", ""))), "look": look,
 			"key": "%s|%d|%d|%d" % [f, h.size, FileAccess.get_modified_time(p), MADE]})
 	return out
+
+# Copies models into the folder; what to tell the player. The same name again takes the old one's place
+# (a newer model of the same person). Android's picker gives content:// links, some without a name:
+# then the name inside the model is used.
+static func take_in(paths: PackedStringArray) -> String:
+	var got := PackedStringArray()
+	var bad := PackedStringArray()
+	DirAccess.make_dir_recursive_absolute(folder())
+	for p in paths:
+		var called := p.uri_decode().get_file() if p.begins_with("content://") else p.get_file()
+		var h := head(p)
+		if h.is_empty():
+			bad.append("%s isn't a 3D model this can open (a .glb, up to %d MB)." % [called.get_slice(":", called.get_slice_count(":") - 1), BIGGEST / 1048576])
+			continue
+		if called.get_extension().to_lower() != "glb":
+			var inside := " ".join(words(str(h.get("name", ""))))
+			called = (inside if inside != "" else "model %d" % (int(h.size) % 100000)) + ("-" + str(LOOK_WORDS[h.look]) if LOOK_WORDS.has(h.get("look", 0)) else "") + ".glb"
+		var to := folder().path_join(called.validate_filename())
+		if FileAccess.file_exists(to) and FileAccess.get_md5(to) == FileAccess.get_md5(p):
+			got.append(to.get_file())  # it's there already
+			continue
+		var bytes := FileAccess.get_file_as_bytes(p)
+		var f := FileAccess.open(to, FileAccess.WRITE) if not bytes.is_empty() else null
+		if f == null or not f.store_buffer(bytes):
+			bad.append("%s couldn't be saved in Documents/CharacterCompanion/Figures." % to.get_file())
+			continue
+		got.append(to.get_file())
+	if got.size():
+		bad.insert(0, "Added: %s." % ", ".join(got))
+	return " ".join(bad)
 
 # "Goblin-Boss 2" -> ["goblin", "boss"]: small letters, no numbers, no signs.
 static func words(s: String) -> PackedStringArray:
@@ -45,8 +85,9 @@ static func words(s: String) -> PackedStringArray:
 	return clean.split(" ", false)
 
 # The figure for a token called one of `names`, {} for none. The one whose name fits with the most
-# words; the file's own name goes before the one inside it, the shorter file name before a longer.
-static func pick(figs: Array, names: Array) -> Dictionary:
+# words; the file's own name goes before the one inside it; then the look asked for, or the nearest to
+# it; then the shorter file name.
+static func pick(figs: Array, names: Array, look := 3) -> Dictionary:
 	var best := {}
 	var top := 0.0
 	for nm in names:
@@ -56,7 +97,9 @@ static func pick(figs: Array, names: Array) -> Dictionary:
 			if _within(f.words, have):
 				k = f.words.size()
 			elif _within(f.inside, have):
-				k = f.inside.size() - 0.5 - 0.01 * f.words.size()
+				k = f.inside.size() - 0.5 - 0.001 * f.words.size()
+			if k > 0.0 and f.look > 0:
+				k += 0.3 - 0.1 * absi(f.look - look) + 0.01 * f.look
 			if k > top:
 				top = k
 				best = f
@@ -72,7 +115,7 @@ static func _within(few: PackedStringArray, many: PackedStringArray) -> bool:
 			return false
 	return true
 
-# A GLB's first part, without opening the model: {size, name, height, faces}. {} when it isn't one.
+# A GLB's first part, without opening the model: {size, name, look, height, faces}. {} when it isn't one.
 static func head(path: String) -> Dictionary:
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null or f.get_length() < 20 or f.get_length() > BIGGEST:
@@ -102,6 +145,7 @@ static func told(json: Dictionary) -> Dictionary:
 			var faces = JSON.parse_string(str(x.faces))
 			var away = JSON.parse_string(str(x.get("away", "{}")))
 			return {"name": str(x.get("name", str(nd.get("name", "")).get_slice(".", 0))), "height": float(x.get("height", 0.0)),
+				"look": clampi(int(x.get("style", 2)), 1, 3),  # Every day goes without saying
 				"faces": faces if faces is Dictionary else {}, "away": away if away is Dictionary else {}}
 	return {}
 
@@ -148,23 +192,33 @@ static func make(path: String) -> Node3D:
 	var st := GLTFState.new()
 	if doc.append_from_file(path, st) != OK:
 		return null
+	var about := told(st.json)
+	var faces: Dictionary = about.get("faces", {})
+	var named := PackedStringArray()
+	for an in st.json.get("animations", []):
+		named.append(str(an.get("name", "")))
+	var first := {}  # the face it stands with: only that one counts towards the triangles
+	for part in face_parts(faces, best_pose(named, "stand")):
+		first[part] = true
+	# Colours and thinning before the scene is made: afterwards each part would have to be fetched back
+	# from the graphics card, a frame of the running app every time (a second for one figure).
+	_true_colours(st)
+	Lighten.file(st, WANT, PX, func(n: String) -> bool: return not is_face(n) or faces.is_empty() or first.has(n))
+	var plain := {}  # a part's name -> its mesh as plain numbers, to measure
+	for nd in st.get_nodes():
+		if nd.mesh >= 0:
+			plain[String(nd.resource_name)] = st.get_meshes()[nd.mesh].mesh
 	# The last false keeps the joints that stand still in a pose (Panel Maker found a foot stayed behind).
 	var model := doc.generate_scene(st, 30, false, false) as Node3D
 	if model == null:
 		return null
-	var about := told(st.json)
-	var faces: Dictionary = about.get("faces", {})
 	var poses := PackedStringArray()
 	for ap in model.find_children("*", "AnimationPlayer", true, false):
 		poses.append_array(ap.get_animation_list())
-	var stand := best_pose(poses, "stand")
 	var used := {}  # the face parts any pose on the map shows
 	for p in POSES:
 		for part in face_parts(faces, best_pose(poses, p)):
 			used[part] = true
-	var first := {}
-	for part in face_parts(faces, stand):
-		first[part] = true
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		if is_face(String(mi.name)) and not faces.is_empty() and not used.has(String(mi.name)):
 			mi.get_parent().remove_child(mi)
@@ -172,8 +226,6 @@ static func make(path: String) -> Node3D:
 	for other in model.find_children("*", "Light3D", true, false) + model.find_children("*", "Camera3D", true, false):
 		other.get_parent().remove_child(other)
 		other.free()
-	_true_colours(model)
-	Lighten.scene(model, WANT, PX, func(n: String) -> bool: return not is_face(n) or faces.is_empty() or first.has(n))
 	var root := Node3D.new()
 	root.name = "Figure"
 	model.name = "Model"
@@ -182,7 +234,7 @@ static func make(path: String) -> Node3D:
 	root.set_meta("faces", faces)
 	root.set_meta("away", about.get("away", {}))
 	pose(root, "stand")
-	var box := _box(root)
+	var box := _box(root, plain)
 	if box.size.y <= 0.0001:
 		root.free()
 		return null
@@ -269,7 +321,7 @@ static func _set_pose(ap: AnimationPlayer, an: Animation) -> void:
 				elif n is Node3D: n.scale = v
 
 # How much room it takes as it stands now, bones and all.
-static func _box(root: Node3D) -> AABB:
+static func _box(root: Node3D, plain := {}) -> AABB:
 	var box := AABB()
 	var got := false
 	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
@@ -286,7 +338,7 @@ static func _box(root: Node3D) -> AABB:
 					bn = sk.find_bone(mi.skin.get_bind_name(i))
 				bones.append(sk.get_bone_global_pose(maxi(bn, 0)) * mi.skin.get_bind_pose(i))
 		for s in mi.mesh.get_surface_count():
-			var a := mi.mesh.surface_get_arrays(s)
+			var a: Array = plain[String(mi.name)].get_surface_arrays(s) if plain.has(String(mi.name)) else mi.mesh.surface_get_arrays(s)
 			var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 			var bi = a[Mesh.ARRAY_BONES]
 			var bw = a[Mesh.ARRAY_WEIGHTS]
@@ -318,23 +370,23 @@ static func _to(root: Node3D, n: Node) -> Transform3D:
 # Colours painted on the corners themselves (Panel Maker's faces) are stored in linear light, and the
 # Compatibility renderer shows them as they are: brows nearly black. Its material is called "face";
 # what glows (eyes, a sword's edge) looked washed out when converted, so only that one is.
-static func _true_colours(model: Node) -> void:
+static func _true_colours(st: GLTFState) -> void:
 	if RenderingServer.get_current_rendering_method() != "gl_compatibility":
 		return
-	for mi in model.find_children("*", "MeshInstance3D", true, false):
-		var old: ArrayMesh = mi.mesh
-		var made := ArrayMesh.new()
+	for gm in st.get_meshes():
+		var old: ImporterMesh = gm.mesh
+		var made := ImporterMesh.new()
 		var changed := false
 		for s in old.get_surface_count():
-			var m := old.surface_get_material(s) as BaseMaterial3D
-			var a := old.surface_get_arrays(s)
-			if m != null and m.resource_name == "face" and m.vertex_color_use_as_albedo and a[Mesh.ARRAY_COLOR] != null:
+			var m := old.get_surface_material(s)
+			var a := old.get_surface_arrays(s)
+			if m is BaseMaterial3D and m.resource_name == "face" and m.vertex_color_use_as_albedo and a[Mesh.ARRAY_COLOR] != null:
 				var c: PackedColorArray = a[Mesh.ARRAY_COLOR]
 				for k in c.size():
 					c[k] = c[k].linear_to_srgb()
 				a[Mesh.ARRAY_COLOR] = c
 				changed = true
-			made.add_surface_from_arrays(old.surface_get_primitive_type(s), a, [], {}, old.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
-			made.surface_set_material(s, m)
-		if changed:
-			mi.mesh = made
+			made.add_surface(old.get_surface_primitive_type(s), a, [], {}, m, old.get_surface_name(s), old.get_surface_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
+		if changed and old.get_blend_shape_count() == 0:
+			made.resource_name = old.resource_name
+			gm.mesh = made

@@ -205,6 +205,18 @@ static func saved_token_style() -> String:
 static func figures_found() -> bool:
 	return pref_get("map_figures", "") == "on"
 
+# Joking, Every day or Boss fight (core/figures.gd LOOKS), on this device.
+static func figures_look() -> int:
+	var n := int(pref_get("map_figures_look", "3"))
+	return n if Figures.LOOKS.has(n) else 3
+
+func set_figures_look(n: int) -> void:
+	if not Figures.LOOKS.has(n) or n == figures_look():
+		return
+	pref_set("map_figures_look", str(n))
+	_fig_scenes.clear()  # the other look's go; their kept copies open again in a moment
+	mark_dirty()
+
 static func saved_wall_style() -> String:
 	var s := pref_get("map_walls_3d", "cutaway")
 	return s if s in WALL_STYLES else "cutaway"
@@ -2879,7 +2891,7 @@ func _figure_for(tk: Dictionary) -> Dictionary:
 		_figs = Figures.all()
 		Figures.tidy(_figs)
 	var names := [str(tk.get("name", "")), str(tk.get("art", "")).replace("-", " ")]
-	var fig := Figures.pick(_figs, names)
+	var fig := Figures.pick(_figs, names, figures_look())
 	if fig.is_empty():
 		return {}
 	if _fig_scenes.has(fig.key):
