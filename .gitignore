@@ -13,3 +13,5 @@
 samples/
 # The wizard pack (named wizards and their portraits): this computer's builds only, never published
 packs/
+# The real Wi-Fi passwords stay on the Pico (Pi2w/secrets.example.py shows the form)
+Pi2w/secrets.py

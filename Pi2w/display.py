@@ -1,7 +1,7 @@
 # The table display: the DM's app sends it words and token pictures over the Wi-Fi, and this draws them.
 # In the app: the DM's map, Display. What the app sends is written down in core/table_display.gd.
 # Copy fonts.bin to the Pico beside it: the letters (the app's own, made by tools/pico_fonts.py).
-# secrets.py on the Pico holds the Wi-Fi names and passwords: WIFI = {"name": "password"}
+# The Wi-Fi names and passwords: copy secrets.example.py to the Pico as secrets.py and put yours in there.
 # To have it start by itself when the Pico gets power (a power bank will do), copy main.py there too.
 from machine import Pin, SPI, RTC
 import framebuf, time, network, socket, json, binascii, math
@@ -395,9 +395,9 @@ def open_door(door):
     tell({"hello": "display", "name": NAME, "pics": PICS})
 
 def hang_up():
-    global app
+    global app, back_at
     app.close()
-    app = None
+    app, back_at = None, 0                  # nobody to go back to
     print("The app is gone")
     waiting("Waiting for the DM's app", wlan.ifconfig()[0])
 
