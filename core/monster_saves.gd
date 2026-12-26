@@ -228,9 +228,15 @@ static func read(a: Dictionary) -> Dictionary:
 	if _find("(?i)gains? 1 exhaustion level", fail) != null:
 		out["tire"] = 1
 		out.say = ""
-	if _find("(?i)hit point maximum (?:is )?reduced by an amount equal to the damage", fail) != null:
-		out["drain"] = true
-		out.say = "hit point maximum down by the damage taken"
+	var low := drain_of(fail)
+	if low.is_empty() and drain_of(after).size():
+		low = drain_of(after)
+		low["both"] = true  # a succubus's kiss: saved or not, by what it took
+	if low.size():
+		if _find("(?i)lasts until removed by the greater restoration", desc) != null:
+			low["stay"] = true  # 2014's clay golem
+		out["drain"] = low
+		out.say = drain_words(low)
 	if _find("(?i)immune to [^.]* 24 hours", after) != null:
 		out["safe"] = true
 	out["half"] = _find("(?i)half as much damage|half damage", after) != null
@@ -327,6 +333,16 @@ static func _effect(s: String, new: bool) -> Dictionary:
 		e.say = w
 	return e
 
+# A hit point maximum that goes down by the damage taken (a wight's Life Drain, a vampire's bite): {type: "" for all
+# of it, else that type's part only ("Necrotic")}, {} for none. The slow ones (a mummy's curse, an otyugh's disease:
+# dice of their own, every 24 hours) are the DM's.
+static func drain_of(s: String) -> Dictionary:
+	var m := _find("(?i)hit point maximum (?:is )?(?:reduced|decreases) by an amount equal to the (?:([a-z]+) )?damage taken", s)
+	return {"type": m.get_string(1).capitalize()} if m != null else {}
+
+static func drain_words(d: Dictionary) -> String:
+	return "hit point maximum down by the %sdamage taken" % (str(d.type).to_lower() + " " if str(d.get("type", "")) != "" else "")
+
 # ---------- what goes with the hit, and what the phone does with it ----------
 
 # Why this character makes no such save: "an elf" ("other than an elf or undead"), "Large", "more than 100 hit
@@ -406,7 +422,7 @@ static func fail_words(r: Dictionary) -> Array:
 			more.append("Fail by 5 or more: %s too." % fw)
 	return [" and ".join(l), " ".join(more)]
 
-const WIRE := ["conds", "left", "secs", "till", "wake", "again", "next", "five", "then", "say", "move", "tire", "harm"]
+const WIRE := ["conds", "left", "secs", "till", "wake", "again", "next", "five", "then", "say", "move", "tire", "harm", "drain"]
 
 # The save as it goes to the player's phone, with the hit (core/table_net.gd call_save): what a failure does. An
 # older phone knows only cond and cond_secs beside the damage: a minute, where the rounds would tell it.
@@ -446,12 +462,15 @@ static func failed_as(h: Dictionary, r: Dictionary, five: bool, fight: bool) -> 
 
 # What a 2024 hit puts on with no save at all: "If the target is a Medium or smaller creature, it has the Prone
 # condition", "and the target has the Poisoned condition until the start of the devil's next turn". {conds, left,
-# secs, till, size…} as read's, {} for none. Not a grapple's (it has its own row), nor a charge's (its own too).
+# secs, till, size, drain…} as read's, {} for none. Not a grapple's (it has its own row), nor a charge's (its own too).
 static func put(a: Dictionary) -> Dictionary:
 	if not a.has("hit") or not read(a).is_empty():
 		return {}
 	var desc := " ".join(str(a.get("desc", "")).replace("’", "'").replace("\n", " ").split(" ", false))
 	var at := desc.find("Hit:")
+	var low := drain_of(desc)
+	if low.size():
+		return {"conds": [], "say": "", "drain": low}  # both years' vampires, 2024's specter, wraith and clay golem
 	if at < 0 or not desc.contains("Attack Roll:") or desc.contains("Saving Throw") or desc.contains("Grappled condition") or desc.contains("to 0 Hit Points") or _find("(?i)\\bmoved \\d+|\\bchooses?\\b|\\bone of the following", desc) != null:
 		return {}
 	desc = desc.substr(at + 4)

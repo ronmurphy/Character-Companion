@@ -21,9 +21,11 @@ const COST := 5  # for each thing it ends
 const REACH := 5
 const DISEASE := "a disease"  # 2014's; the app keeps no diseases, so it's only said and written down
 # What the Restorations and their like take off besides conditions (core/srd_spells.gd RESTORES). A level of
-# exhaustion comes off the sheet; the others the app doesn't keep, so they're only said and written down.
+# exhaustion and a lowered maximum come off the sheet; the others the app doesn't keep, so they're only said and
+# written down.
 const TIRED := "a level of exhaustion"
-const SAID := [DISEASE, "a curse", "a lowered ability score", "a lowered hit point maximum"]
+const LOWERED := "a lowered hit point maximum"  # this one the sheet has too (core/play.gd hp_cuts)
+const SAID := [DISEASE, "a curse", "a lowered ability score", LOWERED]
 const RESTORING := ["Blinded", "Charmed", "Deafened", "Frightened", "Paralyzed", "Stunned"]
 
 static func is_name(n: String) -> bool:
@@ -114,6 +116,9 @@ static func end_on(ch: Dictionary, cure: Array) -> Array:
 			if Play.exhaustion(ch) > 0:
 				Play.set_exhaustion(ch, Play.exhaustion(ch) - 1)
 				out.append(c)
+		elif c == LOWERED:
+			if Play.hp_uncut_all(ch):
+				out.append(c)
 		elif not c in SAID and Play.has_condition(ch, c):
 			Play.set_condition(ch, c, false)
 			out.append(c)
@@ -124,5 +129,7 @@ static func back_on(ch: Dictionary, cured: Array) -> void:
 	for c in cured:
 		if str(c) == TIRED:
 			Play.set_exhaustion(ch, Play.exhaustion(ch) + 1)
+		elif str(c) == LOWERED:
+			Play.hp_recut(ch)
 		else:
 			Play.set_condition(ch, str(c), true)

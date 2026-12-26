@@ -502,6 +502,16 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var cut := hp_max - floorf(hp_max / 2.0)
 		hp_parts.append({"label": "Exhaustion %d: halved" % exhaustion_of(ch), "value": -cut})
 		hp_max -= cut
+	# Lowered by a wight, a vampire (core/play.gd hp_cut): a line for each. Never under 1 here: at 0 they're dead.
+	var lows := {}
+	for r in U.ag(st, "hpCuts"):
+		if r is Dictionary and U.num(r.get("n")) > 0:
+			lows[str(r.get("by", ""))] = U.num(lows.get(str(r.get("by", "")))) + U.num(r.n)
+	for by in lows:
+		var low := minf(lows[by], hp_max - 1)
+		if low > 0:
+			hp_parts.append({"label": "Lowered" + (" by " + by if by != "" else ""), "value": -low})
+			hp_max -= low
 	var hit_points := {"max": int(hp_max), "current": int(maxf(0, hp_max - U.num(st.get("damage")))), "temp": int(U.num(st.get("tempHp"))), "parts": hp_parts,
 		"con": own_con}  # the CON a level's hit points go by: not a Wild Shape beast's
 

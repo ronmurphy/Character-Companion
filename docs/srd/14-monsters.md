@@ -62,7 +62,7 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Reach, two ranges, long range | p. 259 | p. 256 | `ui/dm_card.gd adv_rules, out_of_reach` | layer | right |
 | Swallow (5 · 7) | p. 266 | p. 354 | Blinded and Restrained; its damage a line on the monster's turn, for as long as it's up. A toad's, which asks for no save: the DM's tap. Thrown up after 30 damage from inside: the words only | turn_start | **partly** |
 | Engulf, Whelm | p. 338, 307 | p. 323 | The save and damage; its damage each turn too (`core/turn_harm.gd lasting`); pushed out, no breath: the words only | turn_start | **partly** |
-| Life Drain: hit point maximum down | p. 347 | p. 327 | The words only | | **missing** |
+| Life Drain, a vampire's bite, a succubus's kiss, a clay golem's Slam: hit point maximum down by the damage taken | p. 347 | p. 327 | On a player's sheet by itself: after the failed save, or with the hit when there's none, and only the necrotic or acid part where the words say so (`core/monster_saves.gd drain_of`, `core/table_net.gd _lowered`). Back with a long rest, Greater Restoration or the DM's Undo (2014's clay golem: not with a rest); dead at 0. Those of every 24 hours (mummy, otyugh, death dog) and the vampire's own healing: the DM's | monster_saves | **fixed** |
 | Attached: stirge, cloaker, darkmantle | p. 349, 268 | p. 329, 279 | Blood Drain a line on the stirge's turn, from its next one; 2014's lets go after 10; "Pull it off" on the player's takes one of them. A cloaker's and a darkmantle's other effects: the words only | turn_start | **partly** |
 
 ## Traits that change its attacks
@@ -154,7 +154,7 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 
 ## What's left, the ones a table meets most often first
 
-1. **A lowered hit point maximum** (a wight's Life Drain, a vampire's bite): only words on the card; the app has no lowered maximum.
+1. **The hit points a vampire gets back by its bite:** by the DM's hand. (Done 2026-12-25: a lowered hit point maximum, on a player's sheet.)
 2. **What a failed save does with no condition of its own** (Slowing Breath, a stone golem's Slow, Weakening Breath): said and saved against again, but the sheet's Speed and rolls don't change.
 3. **At a turn's start near it:** Stench, Fear Aura, Petrifying Gaze: no save asked by itself. (Done 2026-12-25: Regeneration, a troll that isn't dead yet, the fire auras, Barbed Hide, Swallow's and a stirge's damage.)
 4. **Reactions** other than Parry (Redirect Attack, Protective Magic). (Done 2026-12-25: Parry, Heated Body for whoever hits it.)

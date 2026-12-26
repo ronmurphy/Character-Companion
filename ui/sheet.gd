@@ -1670,6 +1670,8 @@ func _hp_card() -> Control:
 	var info := "Temp %d  ·  Hit dice %s" % [hp.temp, Play.hit_dice_text(ch)]
 	if Play.back_minus(ch) > 0:
 		info += "  ·  −%d on d20 rolls (back from the dead)" % Play.back_minus(ch)
+	if Play.hp_cuts(ch).size():
+		info += "  ·  maximum down %d%s" % [Play.hp_cut_all(ch), " until a long rest" if Play.hp_cuts(ch).all(func(x): return not U.truthy(x.get("stay"))) else ""]
 	var dstate: String = Play.death_state(ch) if (int(hp.current) <= 0 and int(hp.max) > 0) or Play.exhaustion(ch) >= 6 else ""  # Exhaustion 6: dead
 	var label := K.L("HIT POINTS" + ({"down": " · DOWN", "stable": " · STABLE", "dead": " · DEAD"}.get(dstate, "")), t.fb, 11, t.text2 if dstate == "" else (t.success if dstate == "stable" else t.danger))
 	var col := K.VB(4, [label, hpnum,
@@ -7391,6 +7393,8 @@ func _ask_ends(name: String, picks: Array, to: Dictionary) -> String:
 		has = Play.conditions(ch).duplicate()
 		if Play.exhaustion(ch) > 0:
 			has.append(LayHands.TIRED)
+		if Play.hp_cuts(ch).size():
+			has.append(LayHands.LOWERED)
 	elif net != null and net.in_fight():
 		has = load("res://core/attack_mode.gd").names(load("res://core/fight.gd").entry(net.fight, str(to.get("tk", {}).get("id", ""))).get("conds", []))
 		if "Exhaustion" in has:

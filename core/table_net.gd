@@ -3473,6 +3473,7 @@ func take_hit(h: Dictionary) -> void:
 	var less: int = Play.resisted(ch, dmg, ty, self) if not only and not lost else 0
 	var ad: Array = Play.after_defenses(ch, dmg - less, ty, h.get("magic", false) == true, shot) if not lost else [dmg, ""]
 	dmg = int(ad[0])
+	var each := {ty: dmg}  # what they take of each type (a vampire's bite: the necrotic part lowers the maximum)
 	if str(ad[1]) != "" and note == "":
 		note = str(ad[1])
 	for pt in ([[dmg2, ty2]] if dmg2 > 0 else []) + parts.filter(func(p): return int(p.n) > 0).map(func(p): return [int(p.n), str(p.type).capitalize()]):
@@ -3480,6 +3481,7 @@ func take_hit(h: Dictionary) -> void:
 		less += less2
 		var ad2: Array = Play.after_defenses(ch, int(pt[0]) - less2, str(pt[1]), h.get("magic", false) == true, shot)
 		dmg += int(ad2[0])
+		each[str(pt[1])] = int(each.get(str(pt[1]), 0)) + int(ad2[0])
 		if str(ad2[1]) != "":
 			note = (note + "; " if note != "" else "") + str(ad2[1])
 	if less > 0:
@@ -3517,6 +3519,9 @@ func take_hit(h: Dictionary) -> void:
 			Play.set_exhaustion(ch, Play.exhaustion(ch) + 1)
 			tired = 1
 		h["save_said"] = str(h.save_said) + (" (Exhaustion %d now)" % Play.exhaustion(ch) if tired else " (immune to exhaustion: %s)" % no_tire)
+	var cut := _lowered(h, each, dmg)
+	if cut.has("said"):
+		note = (note + "; " if note != "" else "") + str(cut.said)
 	if h.has("save_said"):
 		note = str(h.save_said) + (("; " + note) if note != "" else "")
 	var c2: Dictionary = Rules.compute(ch)
@@ -3554,6 +3559,8 @@ func take_hit(h: Dictionary) -> void:
 			e["save_roll"] = load("res://ui/combat_log.gd").roll("%s save" % sab.to_upper(), "d20 (%d%s) %s %d%s%s%s = %d" % [sd, (", " + str(h.get("save_how", ""))) if str(h.get("save_how", "")) != "" else "",
 				"+" if sb >= 0 else "−", absi(sb), (" + %d Bless" % s4) if s4 > 0 else "", ((" + %d Bardic Inspiration" % si) if si > 0 else "") + str(h.get("_more_said", "")),
 				(" + %d cover" % save_cover(h)) if save_cover(h) > 0 else "", sd + sb + s4 + si + int(h.get("_more", 0)) + save_cover(h)], "DC %d" % int(h.get("dc", 0)), not h.get("hide_dc", false))
+	if int(cut.get("n", 0)) > 0:
+		e["cut"] = int(cut.n)
 	log_put(e)
 	bond_hurt(0 if h.get("bond", false) == true or lost else dmg)
 	if only:
@@ -3563,6 +3570,38 @@ func take_hit(h: Dictionary) -> void:
 		_told_late(str(h.id))
 	else:
 		load("res://ui/hit_card.gd").hit(get_tree(), ch, h)
+
+# A hit point maximum that goes down by the damage taken (core/monster_saves.gd drain_of): with the hit (a vampire's
+# bite, by its necrotic part: h.drain), or by the save it asks for, failed (h.rider.drain): the save's own damage
+# (2024's wight), else that of the hit it came with (2014's). Damage taken: after resistances, what temporary hit
+# points soaked included. {n, said}, {} for none.
+func _lowered(h: Dictionary, each: Dictionary, dmg: int) -> Dictionary:
+	var Play = load("res://core/play.gd")
+	var d := U.dg(h, "drain")
+	if d.is_empty():
+		d = U.dg(U.dg(h, "rider"), "drain")
+		if h.get("save_made", true) == true and d.get("both", false) != true:
+			return {}
+	if d.is_empty() or Play.death_state(ch) == "dead":
+		return {}
+	var n := dmg if str(d.get("type", "")) == "" else mini(dmg, int(each.get(str(d.type), 0)))  # (0 on a Mirror Image)
+	if h.get("save_only", false) == true:
+		var wid := str(h.get("with", ""))
+		n = int(_hits[wid].get("conc", 0)) if _hits.has(wid) else maxi(0, int(log_entry(wid).get("taken", 0)) - int(log_entry(wid).get("back", 0)))  # (the app closed in between: History's)
+	if n <= 0:
+		return {}
+	# 2024's Aura of Life: "your Hit Point maximums can't be reduced" (SRD 5.2).
+	if load("res://core/item_play.gd").lifts(ch).size():
+		return {"n": 0, "said": "Aura of Life: your hit point maximum can't go down"}
+	var dead: bool = Play.hp_cut(ch, str(h.get("id", "")), n, str(h.get("from", "")), d.get("stay", false) == true)
+	var said := "hit point maximum down %d" % n + (", to 0: dead" if dead else " to %d, until %s" % [int(load("res://core/engine.gd").compute(ch).hitPoints.max), "Greater Restoration" if d.get("stay", false) == true else "a long rest"])
+	if h.get("does") is Array:
+		h["does"] = [said]  # in place of "down by the damage taken"
+	return {"n": n, "said": said}
+
+# The hits (this one and the saves that came with it) that lowered the maximum.
+func _cut_ids(id: String) -> Array:
+	return [id] + _hits.keys().filter(func(k): return str(_hits[k].get("with", "")) == id)
 
 # Warding Bond on this character (both years): "each time it takes damage, you take the same amount of damage". The
 # caster's own device takes it as a hit (as an area spell's, so an older app does too). The DM's Undo of the hit
@@ -3623,6 +3662,15 @@ func _fix_hp(id: String, back: int, why: String) -> void:
 	if back < 0 and not U.dg(rec, "image").is_empty():  # Mirror Image's duplicate it took
 		load("res://core/item_play.gd").images_put(ch, rec.image, int(rec.image.get("left", 0)) + 1)
 		rec.image = {}
+	# The maximum it lowered: back first, so what it gives back of the hit points has room; a part of the hit given
+	# back is that much less off the maximum too.
+	var max_said := ""
+	var took := int(rec.get("conc", 0))
+	var low: Array = Play.hp_cuts(ch).filter(func(x): return str(x.get("id", "")) in _cut_ids(id))
+	if low.size() and (back < 0 or took > 0):
+		var left := 0 if back < 0 else int(low[0].n) * maxi(0, took - back) / took
+		if Play.hp_uncut(ch, _cut_ids(id), left) > 0:
+			max_said = "your hit point maximum is %d again" % int(Rules.compute(ch).hitPoints.max)
 	# 2024's Relentless Rage left them with more than they had before the hit: an Undo takes that off again
 	# (the evening review, 2026-12-24: 10 HP, hit to 0, up at 22, and still 22 after the Undo).
 	var over := maxi(0, -int(rec.hp_lost)) if back < 0 else 0
@@ -3653,6 +3701,14 @@ func _fix_hp(id: String, back: int, why: String) -> void:
 			log_put({"id": id, "k": "hit", "undone": true, "why": why})
 			load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid it: a level of Exhaustion less", "")
 			return
+	# Only the maximum to give back (2014's wight: the save on its own).
+	if max_said != "" and n <= 0 and cond == "" and re_back == "" and int(rec.get("fails", 0)) <= 0:
+		_saved()
+		_tell_sheets(0)
+		turn_changed.emit()
+		log_put({"id": id, "k": "hit", "undone": back < 0, "why": why})
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM undid it: " + max_said, "")
+		return
 	# Another effect has them in it too: it stays, held by that one alone; the last one's Undo takes it off
 	# (a review, 2026-12-25: Web undone while Entangle held them set them free).
 	var its_conds := Array(cond.split(", ", false)) + Array(str(rec.get("cond_also", "")).split(", ", false))
@@ -3722,7 +3778,7 @@ func _fix_hp(id: String, back: int, why: String) -> void:
 	var e := log_entry(id)
 	log_put({"id": id, "k": "hit", "back": int(e.get("back", 0)) + n, "undone": int(rec.hp_lost) + int(rec.temp_lost) == 0, "why": why, "hp": hp})
 	load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM gave back %d HP%s%s%s" % [n, (" (%s)" % why) if why != "" else "", (": you're not %s any more" % cond.to_lower()) if cond_off else "",
-		("; %s is yours again" % re_back) if re_back != "" else ""], "HP %d" % hp)
+		(("; %s is yours again" % re_back) if re_back != "" else "") + ("; " + max_said if max_said != "" else "")], "HP %d" % hp)
 
 # ---------- rewards (core/rewards.gd) ----------
 # When a fight ends, the DM's device makes a record of it: who fought, what was beaten, who did the

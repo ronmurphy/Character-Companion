@@ -7,7 +7,7 @@ extends "res://tests/channel_check.gd"
 const MS := preload("res://core/monster_saves.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const Power := preload("res://ui/dm_power.gd")
-const ALL := 120
+const ALL := 149
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -17,6 +17,7 @@ func _run() -> void:
 	_reach()
 	await _phone()
 	await _phone_words()
+	await _lowered()
 	await _dm_card_side()
 	await _power_card()
 	if ran != ALL:
@@ -398,6 +399,159 @@ func _phone() -> void:
 	await _frames()
 	ok("an older DM's hit: its card at once, as before", _red() == 1 and _card() == null)
 	_cards_gone()
+
+# ---------- a lowered hit point maximum (a wight's Life Drain, a vampire's bite) ----------
+const LH := preload("res://core/lay_hands.gd")
+
+func _max() -> int:
+	return int(load("res://core/engine.gd").compute(me).hitPoints.max)
+
+func _drain_hit(id: String, from: String, dmg: int, more := {}) -> void:
+	var h := {"id": id, "from": from, "from_id": "w1", "to": "Eri", "to_dev": net.my_id(), "attack": "Drain", "dmg": dmg, "type": "necrotic"}.merged(more, true)
+	net.log_put(h.merged({"k": "hit"}))
+	net.take_hit(_air(h))
+
+func _lowered() -> void:
+	# The words, both years: which part of the damage, saved or not, and whether a long rest gives it back.
+	var got := {}
+	for y in ["2014", "2024"]:
+		for k in _all_of(y):
+			for a in (_all_of(y)[k].get("actions", []) if _all_of(y)[k].get("actions") is Array else []):
+				var r := MS.read(a)
+				var d: Dictionary = r.get("drain", MS.put(a).get("drain", {}))
+				if d.size():
+					got["%s %s" % [y, k]] = ("save " if r.size() else "hit ") + str(d.type) + ("+" if d.get("both", false) else "") + (" stay" if d.get("stay", false) else "")
+	var want := {"2014 clay-golem": "save  stay", "2014 specter": "save ", "2014 succubus-incubus": "save +", "2014 wight": "save ", "2014 wraith": "save ", "2014 vampire-vampire": "hit Necrotic", "2014 vampire-bat": "hit Necrotic", "2014 vampire-spawn": "hit Necrotic",
+		"2024 clay-golem": "hit Acid", "2024 specter": "hit ", "2024 succubus": "save +", "2024 vampire-spawn": "save Necrotic", "2024 vampire-vampire": "save Necrotic", "2024 vampire-bat": "save Necrotic", "2024 wight": "save ", "2024 wraith": "hit "}
+	ok("every monster that lowers a maximum by its damage is read, both years", got.values().size() == want.size() and _same(got.values(), want.values()), got)
+	# 2014's wight: the hit, then the save.
+	var wight := MS.read(act("2014", "wight", "Life Drain"))
+	_fight(cleric(5, "2014"))
+	var full := _hp()
+	_bite("c1", wight, 6)
+	await _until_card()
+	var seen: Array = _card().find_children("*", "Label", true, false).map(func(l): return l.text)
+	ok("a wight: the card says what a failure does", seen.any(func(l): return str(l).contains("hit point maximum down by the damage taken")), seen)
+	_card()._finish({"n": 1, "app": true})
+	await _frames()
+	var parts: Array = load("res://core/engine.gd").compute(me).hitPoints.parts
+	ok("…failed: the maximum down by the hit's 6, no more hit points gone", _max() == full - 6 and _hp() == full - 6, [_hp(), _max(), full])
+	ok("…its line in where the maximum comes from", parts.any(func(p): return str(p.label) == "Lowered by Wolf" and int(p.value) == -6), parts)
+	ok("…and the DM reads it", int(net.log_entry("c1s").get("cut", 0)) == 6 and str(net.log_entry("c1s").note).contains("hit point maximum down 6 to %d, until a long rest" % (full - 6)), net.log_entry("c1s"))
+	Play.heal(me, 50)
+	ok("…healing stops at the lowered one", _hp() == full - 6, _hp())
+	net._fix("c1s", -1, "Undo")
+	ok("the save undone: the maximum back, the hit points as they were", _max() == full and _hp() == full - 6 and net.log_entry("c1s").get("undone", false), [_hp(), _max(), full])
+	_fight(cleric(5, "2014"))
+	_bite("c2", wight, 6)
+	await _until_card()
+	_card()._finish({"n": 1, "app": true})
+	await _frames()
+	net._fix("c2", 3, "Halved")
+	ok("half the hit given back: half the cut too", _max() == full - 3 and _hp() == full - 3, [_hp(), _max(), full])
+	net._fix("c2", -1, "Undo")
+	ok("the hit undone: all of both back", _max() == full and _hp() == full, [_hp(), _max(), full])
+	_fight(cleric(5, "2014"))
+	_bite("c3", wight, 6)
+	await _until_card()
+	_card()._finish({"n": 20, "app": true})
+	await _frames()
+	ok("saved: the maximum stays", _max() == full and _hp() == full - 6, [_hp(), _max()])
+	_fight(cleric(5, "2014"))
+	net.log_put({"id": "c5", "k": "hit", "taken": 6, "back": 2})
+	_drain_hit("c5s", "Wight", 0, {"save_only": true, "with": "c5", "rider": MS.wire(wight).rider, "save_ab": "con", "dc": 13, "save_d": 1})
+	ok("the app closed between the hit and its save: by what History says it took", _max() == full - 4, [_max(), full])
+	# Temporary hit points soak it: damage taken all the same.
+	_fight(cleric(5, "2014"))
+	Play.set_temp(me, 10)
+	_bite("c4", wight, 6)
+	await _until_card()
+	_card()._finish({"n": 1, "app": true})
+	await _frames()
+	ok("soaked by temporary hit points: still down 6", _max() == full - 6 and _hp() == full - 6, [_hp(), _max()])
+	net._fix("c4", -1, "Undo")
+	ok("…undone: all back", _max() == full and _hp() == full and int(me.state.tempHp) == 10, [_hp(), _max(), me.state])
+	# A vampire's bite: its necrotic part alone, with no save (2014).
+	var bite: Dictionary = MS.put(act("2014", "vampire-vampire", "Bite")).get("drain", {})
+	_fight(cleric(5, "2014"))
+	_drain_hit("v1", "Vampire", 12, {"type": "piercing", "parts": [{"n": 8, "type": "necrotic"}], "drain": bite})
+	ok("2014's vampire: 12 damage, the maximum down by the 8 necrotic", _max() == full - 8 and _hp() == mini(full - 12, full - 8), [_hp(), _max(), full])
+	net._fix("v1", -1, "Undo")
+	ok("…undone in one go", _max() == full and _hp() == full, [_hp(), _max()])
+	_fight(cleric(5, "2014").merged({"modifiers": [{"type": "resistance", "subType": "necrotic"}]}, true))
+	_drain_hit("v2", "Vampire", 12, {"type": "piercing", "parts": [{"n": 8, "type": "necrotic"}], "drain": bite})
+	ok("…resistant to necrotic: 4 less hurt, and the maximum down 4", _max() == full - 4 and _hp() == full - 8, [_hp(), _max(), full])
+	var on_image := 0
+	var wrong := []
+	for i in 12:
+		_fight(cleric(5, "2024"))
+		load("res://core/item_play.gd").add_spell(me, {"name": "Mirror Image", "from": "", "conc": "", "left": 3})
+		full = _hp()
+		_drain_hit("m%d" % i, "Vampire", 12, {"type": "piercing", "roll": 20, "ac": 10, "parts": [{"n": 8, "type": "necrotic"}], "drain": bite})
+		var hurt := int(net.log_entry("m%d" % i).taken) > 0
+		on_image += 0 if hurt else 1
+		if _max() != (full - 8 if hurt else full):
+			wrong.append([i, hurt, _max(), full])
+	ok("a bite on a Mirror Image's duplicate lowers nothing", on_image > 0 and wrong.is_empty(), [on_image, wrong])
+	# 2024's: the damage and the cut on one save; the succubus's kiss even when it's made.
+	var w24 := {"rider": MS.wire(MS.read(act("2024", "wight", "Life Drain"))).rider, "save_ab": "con", "dc": 13, "half": false, "save_app": true}
+	_fight(cleric(5, "2024"))
+	full = _hp()
+	_drain_hit("w1", "Wight", 7, w24.merged({"save_d": 1}))
+	ok("2024's wight: failed, 7 and the maximum down 7", _max() == full - 7 and _hp() == full - 7, [_hp(), _max(), full])
+	Play.long_rest(me)
+	ok("a long rest: the maximum back, and full", _max() == full and _hp() == full and not me.state.has("hpCuts"), [_hp(), _max(), me.state])
+	_drain_hit("w2", "Wight", 7, w24.merged({"save_d": 20}))
+	ok("…saved: nothing", _max() == full and _hp() == full, [_hp(), _max()])
+	_drain_hit("s1", "Succubus", 9, {"type": "psychic", "rider": MS.wire(MS.read(act("2024", "succubus", "Draining Kiss"))).rider, "save_ab": "con", "dc": 15, "half": true, "save_app": true, "save_d": 20})
+	ok("a succubus, saved: half of 9, and the maximum down by that 4", _max() == full - 4 and _hp() == full - 4, [_hp(), _max(), full])
+	# Greater Restoration, and its Undo.
+	ok("Greater Restoration: the maximum back, the hit points as they are", LH.end_on(me, [LH.LOWERED]) == [LH.LOWERED] and _max() == full and _hp() == full - 4, [_hp(), _max()])
+	LH.back_on(me, [LH.LOWERED])
+	ok("…undone: down again", _max() == full - 4 and _hp() == full - 4, [_hp(), _max()])
+	# 2014's clay golem: only Greater Restoration.
+	_fight(cleric(5, "2014"))
+	full = _hp()
+	_bite("g1", MS.read(act("2014", "clay-golem", "Slam")), 5)
+	await _until_card()
+	_card()._finish({"n": 1, "app": true})
+	await _frames()
+	Play.hp_cut(me, "x", 3, "Wight")
+	Play.long_rest(me)
+	ok("2014's clay golem: a long rest gives back the wight's, not the golem's", _max() == full - 5 and _hp() == full - 5, [_hp(), _max(), full])
+	# To nothing: dead, and an Undo of it.
+	_fight(cleric(5, "2024"))
+	full = _hp()
+	Play.hp_cut(me, "x", full - 5, "Wraith")
+	_drain_hit("d1", "Wraith", 9, {"drain": MS.put(act("2024", "wraith", "Life Drain")).get("drain", {})})
+	ok("a maximum of 0: dead, not only down", Play.death_state(me) == "dead" and net.log_entry("d1").get("dead", false) and str(net.log_entry("d1").note).contains("to 0: dead"), [Play.death_state(me), net.log_entry("d1")])
+	net._fix("d1", -1, "Undo")
+	ok("…undone: alive, with the 5 of before", Play.death_state(me) != "dead" and _max() == 5 and _hp() == 5 and Play.conditions(me).is_empty(), [_hp(), _max(), Play.death_state(me), Play.conditions(me)])
+	# 2024's Aura of Life.
+	_fight(cleric(5, "2024"))
+	load("res://core/item_play.gd").add_spell(me, {"name": "Aura of Life", "level": 4, "by": "Holt", "from": "holtdev", "conc": "Aura of Life"})
+	_drain_hit("a1", "Wraith", 9, {"drain": MS.put(act("2024", "wraith", "Life Drain")).get("drain", {})})
+	ok("in an Aura of Life: hurt (halved), the maximum as it was", _max() == full and _hp() == full - 4 and str(net.log_entry("a1").note).contains("Aura of Life"), [_hp(), _max(), net.log_entry("a1")])
+	# What the DM's card sends.
+	var h := {}
+	DmCard._lowers(h, {"roll": 20, "goes": {"put": {"conds": [], "drain": bite}}}, false)
+	var kiss := {"rec": MS.read(act("2014", "succubus-incubus", "Draining Kiss"))}
+	var life := {"rec": MS.read(act("2024", "wight", "Life Drain"))}
+	var sent := []
+	for x in [[kiss, true], [kiss, false], [life, true], [life, false], [{"roll": 20, "goes": {"rec": wight}}, false]]:
+		var one := {}
+		DmCard._lowers(one, x[0], x[1])
+		sent.append(one.has("drain"))
+	ok("the DM's card sends it with a vampire's hit, and with their own Failed; a kiss's Saved too; a wight's save says it itself", h.get("drain", {}) == bite and sent == [true, true, true, false, false], [h, sent])
+	ok("…and says it", DmCard.save_lines(Themes.get_theme("obsidian"), {"put": {"conds": [], "drain": bite}}, "Eri", []).map(func(l): return l[0]) == ["Their hit point maximum goes down by the necrotic damage taken"], DmCard.save_lines(Themes.get_theme("obsidian"), {"put": {"conds": [], "drain": bite}}, "Eri", []))
+	_cards_gone()
+
+static func _same(a: Array, b: Array) -> bool:
+	a = a.duplicate()
+	b = b.duplicate()
+	a.sort()
+	b.sort()
+	return a == b
 
 # ---------- the DM's card ----------
 

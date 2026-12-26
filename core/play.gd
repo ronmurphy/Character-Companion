@@ -295,6 +295,67 @@ static func undo_down(ch: Dictionary, all := true) -> void:
 	else:
 		st["downConds"] = left
 
+# ---------- a lowered hit point maximum (a wight's Life Drain, a vampire's bite: core/monster_saves.gd drain_of) ----------
+# state.hpCuts: [{id: the hit that did it, n, by: "Wight", stay: true for 2014's clay golem, whose cut only Greater
+# Restoration takes off}]. A long rest gives the others back, both years. The hit points you have stay, up to the new
+# maximum; at a maximum of 0 you die (both years). The sheet never shows one under 1 (core/engine.gd).
+static func hp_cuts(ch: Dictionary) -> Array:
+	return U.ag(U.dg(ch, "state"), "hpCuts").filter(func(x): return x is Dictionary and int(U.num(x.get("n"))) > 0)
+
+static func hp_cut_all(ch: Dictionary) -> int:
+	return hp_cuts(ch).reduce(func(n, x): return n + int(U.num(x.n)), 0)
+
+# The list as it's to be, the hit points kept.
+static func _cuts_put(ch: Dictionary, l: Array) -> void:
+	var hp0: Dictionary = Rules.compute(ch).hitPoints
+	if l.is_empty():
+		_state(ch).erase("hpCuts")
+	else:
+		_state(ch)["hpCuts"] = l
+	var mx := int(Rules.compute(ch).hitPoints.max)
+	if int(hp0.max) > 0 and mx != int(hp0.max):
+		_state(ch)["damage"] = maxi(0, mx - mini(int(hp0.current), mx))
+
+# Lowered by n. True: that was all of it, and they're dead.
+static func hp_cut(ch: Dictionary, id: String, n: int, by: String, stay := false) -> bool:
+	var was := int(Rules.compute(ch).hitPoints.max)
+	if n <= 0 or was <= 0:
+		return false
+	_cuts_put(ch, hp_cuts(ch) + [{"id": id, "n": n, "by": by.strip_edges().substr(0, 40)}.merged({"stay": true} if stay else {})])
+	if n < was:
+		return false
+	_state(ch)["damage"] = int(Rules.compute(ch).hitPoints.max)
+	set_death_saves(ch, 0, 3)
+	return true
+
+# Those of these hits off again, or down to `left` of the first (the DM gave part of the hit back). What came back.
+static func hp_uncut(ch: Dictionary, ids: Array, left := 0) -> int:
+	var was := hp_cut_all(ch)
+	var l := []
+	for x in hp_cuts(ch):
+		if not str(x.get("id", "")) in ids:
+			l.append(x)
+		elif left > 0:
+			l.append((x as Dictionary).merged({"n": mini(left, int(U.num(x.n)))}, true))
+			left = 0
+	var back: int = was - l.reduce(func(n, x): return n + int(U.num(x.n)), 0)
+	if back > 0:
+		_cuts_put(ch, l)
+	return back
+
+# Greater Restoration: all of it back, kept for its Undo (hp_recut).
+static func hp_uncut_all(ch: Dictionary) -> bool:
+	var l := hp_cuts(ch)
+	if l.is_empty():
+		return false
+	_cuts_put(ch, [])
+	_state(ch)["hpCutsOff"] = l
+	return true
+
+static func hp_recut(ch: Dictionary) -> void:
+	_cuts_put(ch, hp_cuts(ch) + U.ag(_state(ch), "hpCutsOff"))
+	_state(ch).erase("hpCutsOff")
+
 # Back to 0 HP by an Undo of a heal (core/table_net.gd _heal_fix_in, ui/turn_ui.gd): Unconscious
 # again (Prone stayed), as the drop gave it (the review, 2026-12-15: they were at 0 HP, awake).
 static func back_down(ch: Dictionary) -> void:
@@ -1233,6 +1294,8 @@ static func long_rest(ch: Dictionary) -> Array:
 	_state(ch).erase("slotsOnce")
 	var regained := recharge_items(ch, true)
 	var st := _state(ch)
+	_cuts_put(ch, hp_cuts(ch).filter(func(x): return U.truthy(x.get("stay"))))  # a lowered maximum: back, but for 2014's clay golem's
+	st.erase("hpCutsOff")
 	st["damage"] = 0
 	undo_down(ch)  # a long rest: up, and on their feet
 	st["tempHp"] = 0

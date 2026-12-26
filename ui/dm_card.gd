@@ -2282,6 +2282,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 			"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk), "sees": sees_true(mv, tk), "cover": int(send.get("cover", 0))}  # for its reactions (core/reactions.gd for_hit)
 		if send.get("dc", false) and not send.has("roll"):
 			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
+		_lowers(h, send, d.get("fail", false) == true)
 		if int(d.dmg) > 0 or not send.has("goes"):
 			h["then_save"] = _asks(mv, send, to_dev)
 			state["sent"] = net.send_hit(to_dev, h)
@@ -2342,6 +2343,18 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		row.add_child(mv._chip(K.L(("Send %d to %s%s ›" % [int(send.dmg), to_name, " and ask" if then_save else ""]) if int(send.dmg) > 0 else "Ask %s to save ›" % to_name, t.fb, 13, t.bg.fill2), go.bind(hit_dmg(send)), true))
 	return col
 
+# …and the hit point maximum it lowers by it, with no save of the player's own to say so: a vampire's bite, or the DM's
+# own Failed (a succubus's kiss: Saved too). core/table_net.gd _lowered does it.
+static func _lowers(h: Dictionary, send: Dictionary, failed: bool) -> void:
+	var goes: Dictionary = send.get("goes", {})
+	var low: Dictionary = goes.get("put", {}).get("drain", {})
+	if low.is_empty() and not goes.has("rec") and not send.has("roll"):
+		low = send.get("rec", {}).get("drain", {})
+		if not failed and low.get("both", false) != true:
+			return
+	if low.size():
+		h["drain"] = low
+
 # What a hit sends of its damage: {dmg, type, parts}. A second type goes as a part of its own, so a resistance,
 # immunity or vulnerability to either counts for that one only (SRD 5.1 and 5.2: "damage of that type is halved";
 # the SRD read, 2026-12-25: a raging barbarian took a "piercing and fire" bite in full). half: the DM's Saved, each
@@ -2393,6 +2406,7 @@ static func send_parked(mv, tk: Dictionary, d: Dictionary) -> void:
 		"rolls": send.get("rolls", []), "id": str(send.get("log_id", "")), "magic": send.get("magic", false),
 		"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk), "cover": int(send.get("cover", 0))}
 	h["then_save"] = _asks(mv, send, str(send.to_dev))
+	_lowers(h, send, false)
 	d["sent"] = net.send_hit(str(send.to_dev), h)
 	if send.has("goes"):
 		_send_goes(mv, tk, send, str(send.to_dev), str(send.get("to_id", "")), str(d.sent), false)
@@ -2431,6 +2445,8 @@ static func save_with(_mv, _state: Dictionary, a: Dictionary) -> Dictionary:
 
 # Its lines on the DM's card: "Then a STR save, DC 11, or Prone", and what its dice rolled.
 static func save_lines(t: Dictionary, goes: Dictionary, _who: String, rolls: Array, whose := "") -> Array:
+	if goes.has("put") and goes.put.has("drain"):
+		return [["Their " + MonsterSaves.drain_words(goes.put.drain).replace("down by", "goes down by"), 13, t.text]]
 	if goes.has("put"):
 		var on: Array = (goes.put.get("conds", []) as Array) + ([goes.put.harm.tie] if goes.put.has("harm") else [])
 		return [["Puts on: %s%s" % [" and ".join(on), _put_time(goes.put)], 13, t.text]]
@@ -2538,6 +2554,8 @@ static func _goes_row(mv, state: Dictionary, net, to_name: String) -> Control:
 		var said := str(e.get("note", "")).split(";")[0]
 		said = said.substr(said.find(":") + 2) if said.find(":") >= 0 else said
 		var took := " · took %d %s" % [int(e.taken), str(send.goes.get("type", ""))] if int(e.taken) > 0 else ""
+		if int(e.get("cut", 0)) > 0:
+			took += " · maximum down %d" % int(e.cut)
 		flow.add_child(K.L("%s save: %s%s" % [ab, said, took], t.fb, 13, t.success if made else t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		flow.add_child(mv._chip(K.L("Undo the save", t.fb, 12, t.text), func():
 			net.fix_hit(id, -1, "Undo")

@@ -94,7 +94,7 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 | At 0 hit points: 2014 no long rest, 2024 neither | p. 87 | p. 185, 187 | `core/play.gd rest_blocked` (docs/srd-rulings.md) | hp_rest | right |
 | Long rest: all hit points; 2014 half the Hit Dice, 2024 all | p. 87 | p. 185 | `core/play.gd long_rest` | hp_rest, srd_fixes | right |
 | One level of Exhaustion less (2014: with food and drink) | (p. 86) | p. 185 | `core/play.gd long_rest` | hp_rest | right |
-| A lowered hit point maximum or score comes back | | p. 185 | The app has no such lowering: an override, by hand | | at the table |
+| A lowered hit point maximum or score comes back | | p. 185 | A maximum lowered by a monster comes back (`core/play.gd hp_cut`, `long_rest`); a score: by hand | monster_saves | **partly** |
 | One a day: 24 hours (2014), 16 between (2024) | p. 87 | p. 185 | `core/clock.gd rest_soon`, with the DM's "Rest anyway" | clock | right |
 | No rest in a fight | p. 87 | p. 185, 187 | `ui/sheet.gd _no_rest` | rest_fight | right |
 | Interrupted: begin again (2014); an hour more, or a short rest's good (2024) | p. 87 | p. 185, 187 | | | at the table |
