@@ -3862,12 +3862,15 @@ func _my_fight_over(was: Dictionary) -> void:
 	var back := []
 	for k in got:
 		back.append("%d of the %d %s you shot" % [int(got[k][0]), int(got[k][1]), k])
+	var don: String = load("res://core/don.gd").fight_over(ch, str(was.get("id", "")))  # armor that waited for this
+	if don != "":
+		don = " " + don
 	if (r.ended as Array).is_empty():  # (a Rage that ended is in it)
-		if not back.is_empty():
+		if not back.is_empty() or don != "":
 			_saved()
 			if is_inside_tree():
 				_tell_sheets(0)
-			say("fight_over", "The fight is over. You pick up %s." % _and(back), 10)
+			say("fight_over", "The fight is over.%s%s" % [(" You pick up %s." % _and(back)) if not back.is_empty() else "", don], 10)
 		return
 	_fight_end_undo = r.undo
 	_fight_end_said = r.ended
@@ -3877,7 +3880,7 @@ func _my_fight_over(was: Dictionary) -> void:
 		_tell_sheets(0)
 	turn_changed.emit()
 	say("fight_over", "The fight is over. Ended with it: %s.%s%s" % [_and(r.ended), (" " + str(r.said)) if str(r.said) != "" else "",
-		(" You pick up %s." % _and(back)) if not back.is_empty() else ""], 12, {"undo_fx": true})
+		((" You pick up %s." % _and(back)) if not back.is_empty() else "") + don], 12, {"undo_fx": true})
 
 # What ended with the last fight, for 10 minutes after it (the sheet's status row: Keep them;
 # the banner's Undo goes after 12 seconds). [] when nothing, kept or forgotten.

@@ -69,6 +69,7 @@ const Again := preload("res://core/again.gd")
 const SlotsBack := preload("res://core/slots_back.gd")
 const AfterHit := preload("res://core/after_hit.gd")
 const ItemHit := preload("res://core/item_hit.gd")
+const Don := preload("res://core/don.gd")
 const AfterUi := preload("res://ui/after_hit.gd")
 const Cunning := preload("res://core/cunning.gd")
 const CunningUi := preload("res://ui/cunning.gd")
@@ -10642,10 +10643,116 @@ func _item_tile(it: Dictionary, sz: float) -> Control:
 func _toggle_equip(id: String) -> void:
 	var it = Play.item(ch, id)
 	if it is Dictionary:
-		var off: Array = Play.set_equipped(ch, id, not U.truthy(it.get("equipped")))
-		_changed()
-		if off.size():
-			_toast(str(it.get("name", "")), "Took off %s: one at a time." % " and ".join(off), "")
+		var on: bool = not U.truthy(it.get("equipped"))
+		if Don.kind(it) != "" and _don_asks():
+			_don(id, on)
+		else:
+			_equip(id, on)
+
+func _equip(id: String, on: bool) -> Array:
+	var it: Dictionary = Play.item(ch, id)
+	var off: Array = Play.set_equipped(ch, id, on)
+	if str(Don.later(ch).get("id", "")) == id:
+		Don.clear(ch)
+	_changed()
+	if off.size():
+		_toast(str(it.get("name", "")), "Took off %s: one at a time." % " and ".join(off), "")
+	return off
+
+# ---------- armor and shields in a fight (core/don.gd; the user's pick A, 2026-12-25) ----------
+
+# In a fight that's under way, this player's: putting armor or a shield on, or off, takes time.
+func _don_asks() -> bool:
+	var net = _table()
+	return net != null and net.role != "" and not net.is_dm() and net.in_fight() and int(net.fight.get("round", 0)) > 0 and not net.my_entry().is_empty()
+
+func _don(id: String, on: bool) -> void:
+	var it: Dictionary = Play.item(ch, id)
+	var net = _table()
+	var name := str(it.get("name", ""))
+	var shield: bool = Don.kind(it) == "shield"
+	var why: String = net.act_block("action") if shield else ""
+	var waits: bool = str(Don.later(ch).get("id", "")) == id and not Don.due(ch, str(net.fight.get("id", "")), str(Don.later(ch).get("at", ""))).is_empty()
+	var ac := Don.ac_with(ch, id, on)
+	var held: Dictionary = Don.held(ch, id) if shield and on else {}
+	var words: Array = [] if shield else Don.words(ch, it, on)
+	if shield:
+		words = [("Put the %s on?" if on else "Take the %s off?") % name, "It takes your action."]
+		if not held.is_empty():
+			words[1] = "The %s comes off first, and each takes an action: off now, on with your next turn's." % str(held.get("name", ""))
+		if why == "Your action is used.":
+			words[1] = "Your action is used this turn." if held.is_empty() else words[1] + " Yours is used this turn."
+		elif why != "":
+			words[1] += " " + why
+	var btns := []
+	if waits:
+		btns.append(["Never mind", "never"])
+	elif not shield:
+		btns.append(["After the fight", "end"])
+	elif why == "":
+		btns.append(["Use my action", "act"])
+	else:
+		btns.append(["Remind me next turn" if net.is_my_turn() else "Remind me on my turn", "turn"])
+	btns.append(["Cancel", ""])
+	btns.append(["It was %s already" % ("on" if on else "off"), "was"])
+	var got = await _card_ask(func(done: Callable): return _don_card(str(words[0]), "AC %d → %d" % [int(s.armorClass.total), ac] if shield else "AC %d" % ac, str(words[1]), btns, done), "")
+	if not is_inside_tree() or not (Play.item(ch, id) is Dictionary):
+		return
+	match str(got):
+		"act":
+			if not _blocked("action"):
+				don_go(id, on)
+		"was":
+			_equip(id, on)
+			if net.in_fight():
+				net.log_put({"k": "fight", "text": "%s's %s was %s already: AC %d." % [net.char_name(ch), name, "on" if on else "off", int(s.armorClass.total)], "at": Time.get_unix_time_from_system()})
+		"turn", "end":
+			_don_wait(id, on, str(got))
+		"never":
+			Don.clear(ch)
+			_changed()
+			net.turn_changed.emit()
+
+func _don_wait(id: String, on: bool, at: String) -> void:
+	var net = _table()
+	Don.set_later(ch, id, on, str(net.fight.get("id", "")), at)
+	_changed()
+	_toast(str(Play.item(ch, id).get("name", "")), "Your next turn asks." if at == "turn" else "It goes %s when the fight is over." % ("on" if on else "off"), "")
+	net.turn_changed.emit()
+
+# This turn's part of it: the shield on or off, or the one that's in its way off first and this one next turn.
+func don_go(id: String, on: bool) -> void:
+	var held: Dictionary = Don.held(ch, id) if on else {}
+	if held.is_empty():
+		don_now(id, on)
+	else:
+		don_now(str(held.id), false)
+		_don_wait(id, on, "turn")
+
+# A shield, with your action (from the card, or the line on your next turn: ui/turn_due.gd).
+func don_now(id: String, on: bool) -> void:
+	var net = _table()
+	var name := str(Play.item(ch, id).get("name", ""))
+	_equip(id, on)
+	var what := ("Put on: " if on else "Took off: ") + name
+	var line: String = net.new_id()
+	net.log_put({"id": line, "k": "fight", "text": "%s %s the %s (action): AC %d." % [net.char_name(ch), "puts on" if on else "takes off", name, int(s.armorClass.total)], "at": Time.get_unix_time_from_system()})
+	net.turn_use("action", what)
+	if not net.my_turn().is_empty():
+		net.my_turn()["act_undo"] = {"what": what, "turn": "action", "don": {"id": id, "on": on}, "log": line}  # "Not used after all"
+
+func _don_card(title: String, right: String, says: String, btns: Array, done: Callable) -> Control:
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", int(8 * K.S))
+	row.add_theme_constant_override("v_separation", int(8 * K.S))
+	for i in btns.size():
+		var b := AfterUi._pill(t, btns[i][0], t.accent if i == 0 else t.text, i == 0, func(): done.call(btns[i][1]))
+		b.name = "Don_" + (str(btns[i][1]) if btns[i][1] != "" else "cancel")
+		row.add_child(b)
+	var v := K.VB(10, [K.HB(10, [K.expand(K.L(title, t.fh, 20, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})), K.center_v(K.L(right, t.fb, 14, t.text2))]),
+		K.L(says, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), row])
+	v.name = "DonCard"
+	return v
 
 func _fold_gear(key: String) -> void:
 	var f: Dictionary = U.dg(ch, "display").get("gearFolded", {}).duplicate()
@@ -11232,6 +11339,12 @@ func _use_item(heal_me: bool) -> void:
 		_harm_me(str(r.title), int(r.total), "poison", {"save_ab": "con", "dc": 13, "cond_fail": "Poisoned"})
 
 func _move_to(where: String) -> void:
+	var it = Play.item(ch, _item_id)
+	if Don.kind(it) != "" and _don_asks() and (where == "eq") != U.truthy(it.get("equipped")):
+		var id := _item_id
+		_close_pop()
+		_don(id, where == "eq")  # (its bag, or out of it, once that's done)
+		return
 	if where == "eq":
 		Play.move_item(ch, _item_id, null)  # worn or in hand: out of its bag (Duet: armour from a Bag of Holding weighed 0)
 		var off: Array = Play.set_equipped(ch, _item_id, true)

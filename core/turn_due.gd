@@ -8,6 +8,7 @@
 #     "regen": id, n, hp, max, stopped
 #     "area":  h {name, dice, type}, burns, list: [{id, dev, name, far, on}] (an aura, a barbed hide)
 #     "gulp":  id, h, list: [{id, name}] whom it holds (a toad's Swallow, which asks for no save)
+#     "don":   id, on: a shield to put on or take off with this turn's action (core/don.gd), as its player asked last turn
 #   and two that wait for no turn, at "now" (the user's pick, 2026-12-25: A of srd-7-14-options-hit-or-drops.jpg):
 #     "harm" for whoever hit an azer up close (core/hit_back.gd heat), gone once it's rolled;
 #     "burst": id, h (core/hit_back.gd burst), list as an area's: a mephit that's down, till the DM has asked who saves.
@@ -20,6 +21,7 @@ const HitBack := preload("res://core/hit_back.gd")
 const Reminders := preload("res://core/reminders.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Walls := preload("res://core/walls.gd")
+const Don := preload("res://core/don.gd")
 # On a creature whose Regeneration was stopped by damage (its fight entry, the DM's alone): through its next turn.
 const NO_REGEN := "No Regeneration"
 
@@ -129,6 +131,11 @@ static func rows(net, hide := {}) -> Array:
 				r.lead = "%s's turn is over. %s" % [Reminders.short_name(str(Fight.entry(net.fight, str(last.id)).get("name", "?"))), r.lead]
 				out.append(r)
 	out.append_array(_turn(net, Fight.entry(net.fight, str(net.fight.get("cur", ""))), now, hide))
+	if not net.is_dm() and net.is_my_turn():  # a shield that waited for this turn (core/don.gd)
+		var d: Dictionary = Don.due(net.ch, str(net.fight.get("id", "")), "turn")
+		if d.size():
+			out.append({"k": "don|" + str(d.id), "kind": "don", "at": "start", "id": str(d.id), "on": d.on, "lead": str(d.name), "text": "you wanted to %s: it takes your action." % ("put it on" if d.on else "take it off"),
+				"short": ("%s: put it on?" if d.on else "%s: take it off?") % str(d.name)})
 	return out
 
 # This one's turn: t its key.

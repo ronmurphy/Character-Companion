@@ -4412,6 +4412,11 @@ func _bonus_undo_said(u: Dictionary, of: String, tu: Dictionary) -> String:
 		if u.get("mind") is Array and (u.mind as Array).size():
 			Play.mind_on(ch, u.mind)
 			back.append(" and ".join((u.mind as Array).map(func(x): return str(x.n))) + " (on again)")
+	if u.get("don") is Dictionary:  # a shield (ui/sheet.gd don_now)
+		var don = Play.item(ch, str(u.don.id))
+		if don is Dictionary:
+			Play.set_equipped(ch, str(u.don.id), not u.don.on)
+			back.append("the %s is %s again" % [str(don.get("name", "")), "off" if u.don.on else "on"])
 	if u.get("aim", false):
 		if str(tu.get("aim", "")) == "used":
 			back.append("the attack you aimed keeps its advantage")  # (so no aiming again, and still no moving)

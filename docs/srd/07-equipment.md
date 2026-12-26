@@ -26,7 +26,7 @@ Add an item, loot). `equipment` is this section's own. 2024's Attunement and wea
 | Worn untrained: disadvantage with STR and DEX, no spells | p. 62 | p. 92 | `core/item_rules.gd untrained`, `core/play.gd d20_effects`, `ui/sheet.gd _no_casting` | item_rules, srd_saves | right |
 | An untrained shield: 2014 as armor; 2024 no AC | p. 62 | p. 92 | `core/item_rules.gd untrained`, `core/engine.gd compute` | item_rules | right |
 | One suit, one shield | p. 63 | p. 92 | `core/play.gd set_equipped` | srd_fixes | right |
-| Don and doff: 1, 5, 10 minutes; 1, 1, 5 minutes; a shield an action | p. 64 | p. 92 | `ui/sheet.gd _toggle_equip`: at once and free, on your turn in a fight too | | **missing** |
+| Don and doff: 1, 5, 10 minutes; 1, 1, 5 minutes; a shield an action | p. 64 | p. 92 | In a fight Gear asks first (`ui/sheet.gd _don`, `core/don.gd`): a shield with your action, or a reminder on your next turn; armor when the fight is over. A second shield: the one held comes off first, an action each. 2014's help (half the time, taking it off) is said. Outside a fight: one tap | don | **fixed** |
 | A shield takes a hand (not with a Two-Handed weapon) | p. 63, 65 | p. 90 | A Versatile weapon goes to one hand; a Two-Handed one says "two hands · shield" on its line and its roll (`core/engine.gd` handsNo); the shield is the player's to put away | gear_in_use | **fixed** |
 
 ## Weapons

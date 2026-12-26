@@ -15,6 +15,7 @@ const RollPad := preload("res://ui/roll_pad.gd")
 const CombatLog := preload("res://ui/combat_log.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const HitBack := preload("res://core/hit_back.gd")
+const Don := preload("res://core/don.gd")
 const MonsterSaves := preload("res://core/monster_saves.gd")
 
 # The lines, or null. tu: the turn order (ui/turn_ui.gd), with its theme, its table and its map.
@@ -41,9 +42,9 @@ static func _line(tu, r: Dictionary) -> Control:
 	var done: bool = r.has("did")
 	var col: Color = t.success if done else (tu.tone_col(t, "danger") if r.kind == "regen" and r.dies else tu.tone_col(t, "warn"))
 	var said := "%s: %s" % [str(r.lead), str(r.text)] if not done else "%s: %s." % [str(r.lead), str(r.did.t)]
-	var icon: String = "check" if done else {"harm": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "info": "effect", "regen": "hp", "area": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "gulp": "effect", "burst": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect"}[str(r.kind)]
+	var icon: String = "check" if done else {"harm": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "info": "effect", "regen": "hp", "area": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "gulp": "effect", "don": "", "burst": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect"}[str(r.kind)]
 	var v := K.VB(5, [K.P({"fill": Color(col, 0.1 if done else 0.16), "radius": 9, "border": Color(col, 0.5 if done else 0.85), "bw": 1.5},
-		K.HB(7, [K.center_v(K.glyph(icon, col, 17, 0.85)), K.expand(K.L(said, t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))]), [8, 4, 8, 5])])
+		K.HB(7, [K.center_v(K.glyph(icon, col, 17, 0.85) if icon != "" else K.icon("shield", col, 15)), K.expand(K.L(said, t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))]), [8, 4, 8, 5])])
 	v.name = "Due_" + str(r.kind)
 	v.set_meta("k", str(r.k))
 	var fl := _flow()
@@ -95,6 +96,9 @@ static func _line(tu, r: Dictionary) -> Control:
 				elif on.size():
 					fl.add_child(_btn(tu, "Roll and send to %s" % (str(on[0].name) if on.size() == 1 else str(on.size())), "DueRoll", area.bind(tu, r), true))
 				fl.add_child(_btn(tu, "Not this turn" if r.kind == "area" else "No burst", "DueSkip", skip.bind(tu, r)))
+			"don":
+				fl.add_child(_btn(tu, ("Put it on" if r.on else "Take it off") + " · action", "DueDon", don.bind(tu, r), true))
+				fl.add_child(_btn(tu, "Not now", "DueSkip", don_off.bind(tu)))
 			"gulp":
 				for x in r.list:
 					fl.add_child(_btn(tu, "%s is %s" % [str(x.name), str(r.h.tie).to_lower()], "DueGulp_" + str(x.id).validate_node_name(), gulp.bind(tu, r, x)))
@@ -316,6 +320,18 @@ static func area(tu, r: Dictionary) -> void:
 static func skip(tu, r: Dictionary) -> void:
 	if _open(tu.net, r):
 		tu.net.due_did(str(r.k), {"t": "not this turn" if r.kind != "burst" else "no burst"})
+
+# A shield, on this player's own turn (ui/sheet.gd don_go).
+static func don(tu, r: Dictionary) -> void:
+	var sh = tu._sheet()
+	if sh != null and _open(tu.net, r) and not tu._blocked("action"):
+		sh.don_go(str(r.id), r.on)
+		tu.mark_dirty()
+
+static func don_off(tu) -> void:
+	Don.clear(tu.ch)
+	tu.net._saved()
+	tu.mark_dirty()
 
 # The DM: whoever hit it up close isn't burned after all.
 static func cancel(tu, r: Dictionary) -> void:
