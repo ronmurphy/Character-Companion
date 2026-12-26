@@ -128,7 +128,7 @@ static func in_dark(rec_: Dictionary, toks: Array, me: Dictionary) -> bool:
 # What they look at may be lit another way than their own square: so it's only ever asked, never put on a roll unsaid.
 static func gloom(tree: SceneTree, ch: Dictionary) -> String:
 	var f: Dictionary = load("res://ui/target_pick.gd").table_toks(tree)
-	if ch.is_empty() or f.net == null or f.net.is_dm() or f.mine < 0:
+	if ch.is_empty() or f.net == null or f.net.is_dm() or not f.net.map_here() or f.mine < 0:  # (map_here: the last one, put away)
 		return ""
 	return gloom_at(f.map.current() if f.map != null else f.net.host_rec(), f.toks, f.toks[f.mine], ch)
 

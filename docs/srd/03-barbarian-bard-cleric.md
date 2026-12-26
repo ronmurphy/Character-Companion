@@ -62,7 +62,7 @@ made from the books by `tools/srd_classes.py`.
 | Superior Inspiration: at initiative, one (2024: two) ready | p. 13 | p. 33 | `core/play.gd at_initiative` | class_play | **fixed** |
 | Words of Creation: Power Word Heal and Kill prepared, a second target | | p. 33 | `data/srd_origins.json` class_spells; the second target by hand | | **partly** |
 | Lore, three skills | p. 13 | p. 35 | `core/maker.gd asks` | build_plan | right |
-| Lore, Cutting Words: a reaction, the die off an attack, check or damage roll | p. 13 | p. 36 | On a hit on you or another player: the bard's phone asks, off the attack or off the damage (`core/reactions.gd cutting`, `core/table_net.gd _cut_in`); 2014 tells the DM when it's immune. Not off a check, nor off damage with no attack roll | table_rules | **partly** |
+| Lore, Cutting Words: a reaction, the die off an attack, check or damage roll | p. 13 | p. 36 | On a hit on you or another player: the bard's phone asks, off the attack or off the damage (`core/reactions.gd cutting`, `core/table_net.gd _cut_in`), when that can change something; a creature's hit, not a trap's. The hit is worked out again from its roll: the cut, then resistance, then a half (`_fix_part`). 2014 tells the DM when it's immune. Not off a check, nor off damage with no attack roll | table_rules | **partly** |
 | Lore, Additional Magical Secrets / Magical Discoveries at 6 | p. 13 | p. 35 | `core/spell_list.gd` | spell_add | right |
 | Lore, Peerless Skill: the die on your own check (2024: an attack too, kept on a failure) | p. 14 | p. 35 | `core/again.gd`, on the roll's card; 2024's missed attack once the DM's device says it missed | again | **fixed** |
 

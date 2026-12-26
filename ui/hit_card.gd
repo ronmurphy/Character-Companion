@@ -234,11 +234,12 @@ static func ally_hit(tree: SceneTree, ch: Dictionary, e: Dictionary, reacts: Arr
 	holder.add_child(card)
 	holder.add_child(_react_card(tree, ch, e, reacts, t, holder))
 
-# Those cards go: that hit was undone (id), or the reaction is spent (all but keep, and what a hit of your own offers).
-static func ally_off(tree: SceneTree, id := "", keep = null) -> void:
+# Those cards go: that hit was undone (id), or the reaction is spent (core/table_net.gd use_reaction: all of them, and
+# what a hit of your own offers, but not the card it was spent on: "used").
+static func ally_off(tree: SceneTree, id := "") -> void:
 	var box := tree.root.get_node_or_null("HitCards/Box")
 	for c in box.get_children() if box != null else []:
-		if c == keep:
+		if c.get_meta("used", false):
 			continue
 		if str(c.get_meta("kind", "")) == "ally" and (id == "" or str(c.get_meta("hit", "")) == id):
 			c.queue_free()
@@ -298,9 +299,13 @@ static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: 
 	var gold := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": t.accent, "bw": 2.0, "shadow": true}, v, [14, 10, 14, 12])
 	for r in reacts:
 		var b := _button(t, str(r.get("btn", r.name)), str(r.cost), t.accent, func():
+			var net = TableNet.running(tree)
+			if (net != null and net.reaction_spent()) or (str(r.effect) == "cut" and Reactions.Again._counter(ch, "Bardic Inspiration").is_empty()):
+				holder.queue_free()  # spent meanwhile, on something else
+				return
+			holder.set_meta("used", true)
 			Play.take_dice()
 			var cast: Dictionary = load("res://core/fight.gd").spell_info(ch.spells[int(r.i)]) if str(r.kind) == "spell" else {}  # before it spends its use
-			var net = TableNet.running(tree)
 			var msg := Reactions.use(ch, r.merged({"turn_key": net._turn_key() if net != null else ""}), h)
 			var hand = load("res://ui/dice_hand.gd").new()  # its dice (Hellish Rebuke's, Deflect Missiles')
 			hand.add_all(Play.take_dice())
@@ -310,7 +315,6 @@ static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: 
 				if not cast.is_empty():  # on your own turn it counts as the turn's spell (core/fight.gd spell_block)
 					net.spell_cast(cast.merged({"slot": str(Play.last_spent.get("key", "")) != ""}, true))
 				net.send_react(msg)
-				ally_off(tree, "", holder)
 			tree.call_group("cc_sheets", "outside_hit", 0)
 			for c in v.get_children():
 				c.queue_free()
@@ -541,10 +545,20 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 			row.add_child(_button(t, "It still hits" if r.get("misses", false) else "OK", "", t.text2, func(): done.call("It still hits")))
 		"halve":
 			var back := int(r.get("back", 0))
-			row.add_child(_button(t, "Give back %d" % back, "half the damage", t.accent, func():
+			var how: Dictionary = r.how if r.get("how") is Dictionary else {}
+			# [the button, the line under it, what History says]. Another reaction took some of the same hit already:
+			# half is of what's left, which their own device works out (core/table_net.gd _fix_part).
+			var w := ["Give back %d" % back, "half the damage", "Half the damage: %d back" % back]
+			if how.has("cut"):
+				w = ["Take %d off" % int(how.cut), "its damage roll", "%d off its damage roll" % int(how.cut)]
+			elif how.has("off"):
+				w = ["Take %d off" % int(how.off), "the damage", "%d off the damage" % int(how.off)]
+			elif net != null and int(net.log_entry(str(r.get("hit", ""))).get("back", 0)) > 0:
+				w = ["Halve it", "what's left of it", "Half the damage"]
+			row.add_child(_button(t, w[0], w[1], t.accent, func():
 				if net != null:
-					net.fix_hit(str(r.get("hit", "")), back, str(r.name))
-				done.call("Half the damage: %d back" % back)))
+					net.fix_hit(str(r.get("hit", "")), back, str(r.name), how)
+				done.call(w[2])))
 			row.add_child(_button(t, "Not this time", "", t.text2, func(): done.call("Not allowed this time")))
 		_:
 			row.add_child(_button(t, "Got it", "", t.accent, func(): done.call("Seen by the DM")))

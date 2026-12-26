@@ -73,7 +73,7 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Inspiration: you have it or you don't; spend it for advantage on one attack, save or check | p. 59–60 | (2024's Heroic Inspiration: section 8) | `core/play.gd set_inspiration`, `ui/sheet.gd _insp_info` | | right, no check |
-| Give your Inspiration to another player; 2024: a new one, when you have one | p. 60 | p. 8 | `ui/sheet.gd _give_insp`, from Inspiration on Status; `core/table_net.gd _insp_in`: nobody has two, it goes back | table_rules | **fixed** |
+| Give your Inspiration to another player; 2024: a new one, when you have one | p. 60 | p. 8 | `ui/sheet.gd _give_insp`, from Inspiration on Status; `core/table_net.gd _insp_in`: nobody has two, it goes back. Not while the phone is away from the table | table_rules | **fixed** |
 | Advantage and disadvantage: two d20s at most; both cancel out | p. 76 | section 8 | `core/play.gd d20_effects` | srd_fixes, dice_hand | right |
 | A reroll (a halfling's Lucky) rolls one of the two again | p. 76 | section 8 | `core/play.gd luck_dice` | srd_fixes | right |
 

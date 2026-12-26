@@ -60,7 +60,7 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Which feats when: level, a score, a feature; once unless it says so | p. 75 | p. 87 | `core/level_up.gd feats`, `lacks` | srd_duet_1223 | right |
 | A score that drops under the need takes the feat's benefit away | p. 75 | (no such words) | `core/gifts.gd grappler`; needs go by the score as it stands ([srd-rulings.md](../srd-rulings.md)) | gifts | **fixed** |
 | Alert: the proficiency bonus on initiative | | p. 87 | `core/maker.gd _origin_feat` | maker | right |
-| Alert: swap initiative with an ally | | p. 87 | A card once you've rolled (`ui/turn_ui.gd _swap_card`, `core/fight.gd swap_with`): the players who have rolled too, until the first turn; not an NPC | table_rules | **fixed** |
+| Alert: swap initiative with an ally | | p. 87 | A card once you've rolled (`ui/turn_ui.gd _swap_card`, `core/fight.gd swap_with`): the players who have rolled too, until the first turn; not an NPC. One the host refuses is said, and the card comes back | table_rules | **fixed** |
 | Magic Initiate: two cantrips and a level 1 spell, free once a long rest | | p. 87 | `core/maker.gd _origin_feat` | maker | right |
 | Savage Attacker: a weapon's dice twice, once a turn | | p. 87 | `ui/sheet.gd _damage_roll`, the better roll kept | gifts | **fixed** |
 | Skilled: any three skills or tools | | p. 87 | `core/maker.gd` | tool_picks | right |

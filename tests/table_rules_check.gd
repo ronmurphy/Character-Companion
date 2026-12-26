@@ -11,7 +11,7 @@ const Hide := preload("res://core/hide.gd")
 const Call := preload("res://core/check_call.gd")
 const Gifts := preload("res://core/gifts.gd")
 const Edition := preload("res://core/edition.gd")
-const ALL_OF_THEM := 70
+const ALL_OF_THEM := 115
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -24,6 +24,8 @@ func _run() -> void:
 	_cutting()
 	await _cut_card(net)
 	await _cut_dm(net)
+	await _cut_hp(net)
+	await _cut_roll(net)
 	await _coins()
 	await _inspire(net)
 	_light()
@@ -103,7 +105,30 @@ func _swap(net) -> void:
 	ok("…once", Fight.entry(net.fight, "eri").init == 21)
 	Fight.set_init(net.fight, "eri", 12, 7)
 	ok("…a new roll, a new swap", ids.call(net.fight) == ["holt"])
-	ok("the sheet a phone sends tells its year (Alert, 2014's surprise)", Edition.is_2024(Net.sheet_of(hero())) and not Edition.is_2024(Net.sheet_of(hero("Fighter", 5, [], "2014"))))
+	# Two with Alert tap the same ally: the second one's numbers are gone.
+	net.fight = three()
+	net._fight_apply("dev1", op.merged({"has": 9, "sees": 15}))
+	ok("…not when the ally's number isn't the one that player saw", Fight.entry(net.fight, "eri").init == 9)
+	net._fight_apply("dev1", op.merged({"has": 9, "sees": 21}))
+	ok("…done when it is", Fight.entry(net.fight, "eri").init == 21)
+	# The party split: theirs is a waiting fight, another one runs.
+	var other := Fight.new_fight()
+	other.round = 1
+	other.list.append({"id": "mira", "name": "Mira", "dev": "dev3", "art": "", "init": 5, "d": 5, "tie": 1, "conds": []})
+	other.cur = "mira"
+	net.fight = other
+	net.held = [three()]
+	net._fight_apply("dev1", op.merged({"has": 9, "sees": 21}))
+	ok("…in a waiting fight too", Fight.entry(net.held[0], "eri").init == 21 and Fight.entry(net.held[0], "holt").init == 9 and net.fight.list.size() == 1, net.held)
+	net.held = []
+	# The sheet as it comes in from a phone, all of it and then a part (core/table_net.gd _host_message, _take_sheet).
+	for y in ["2014", "2024"]:
+		net.sheets = {}
+		_sheet_comes(net, hero("Fighter", 5, [], y, ALERT))
+		ok(y + ": the host knows the year of a sheet that came in", Edition.of(net._rules_sheet("dev1")) == y and net._surprise_year("dev1") == y, net.sheets)
+		net.fight = three()
+		net._fight_apply("dev1", op)
+		ok("…and swaps by it", (Fight.entry(net.fight, "eri").init == 21) == (y == "2024"))
 	net.fight = {}
 	net.sheets = {}
 
@@ -121,7 +146,20 @@ func _swap_ui(net) -> void:
 	ok("a card asks after the roll", _label("Alert: swap initiative?") != null and _label("You have 9. Swap with someone who agrees?") != null, _labels(ui).map(func(l): return l.text))
 	net._out.clear()
 	ok("…a tap on the ally", await _tap("Holt · 21"))
-	ok("…tells the host, and the card goes", _sent(net).contains("\"op\":\"init_swap\"") and _sent(net).contains("\"with\":\"holt\"") and _label("Alert: swap initiative?") == null, _sent(net))
+	ok("…tells the host, with the numbers seen, and the card goes", _sent(net).contains("\"op\":\"init_swap\"") and _sent(net).contains("\"with\":\"holt\"") and _sent(net).contains("\"has\":9") and _sent(net).contains("\"sees\":21")
+		and _label("Alert: swap initiative?") == null, _sent(net))
+	Fight.entry(net.fight, "holt").init = 14  # somebody else had swapped with him first: the host did nothing
+	net.alert = {}
+	await create_timer(ui.SWAP_S + 0.3).timeout
+	await _frames()
+	ok("…a swap that wasn't done is said, and the card is back with the number as it is now", str(net.alert.get("text", "")).contains("The swap wasn't done: you still have 9.") and _label("Holt · 14") != null, [net.alert, _labels(ui).map(func(l): return l.text)])
+	await _tap("Holt · 14")
+	net.fight.round = 1
+	net.fight.cur = "g1"
+	net.alert = {}
+	await create_timer(ui.SWAP_S + 0.3).timeout
+	await _frames()
+	ok("…not once the turns have begun, only said", not net.alert.is_empty() and _label("Alert: swap initiative?") == null, net.alert)
 	ui.queue_free()
 	net.fight = {}
 	await _frames()
@@ -143,10 +181,20 @@ func _cutting() -> void:
 		ok(y + ": Cutting Words on the attack or on its damage", offs.call(bard(y)) == ["attack", "damage"], offs.call(bard(y)))
 	var c := bard("2024")
 	ok("…the attack only while a d8 can make it miss", offs.call(c, {"roll": 22}) == ["attack", "damage"] and offs.call(c, {"roll": 23}) == ["damage"], offs.call(c, {"roll": 23}))
-	ok("…and not a natural 20's", offs.call(c, {"crit": true}) == ["damage"])
+	ok("…and not a natural 20's, nor a critical hit's from an app that doesn't say which", offs.call(c, {"crit": true, "nat20": true}) == ["damage"] and offs.call(c, {"crit": true}) == ["damage"] and offs.call(c, {"crit": false, "nat20": true}) == ["damage"])
+	ok("…one that's critical because the ally is out can still miss", offs.call(c, {"crit": true, "nat20": false}) == ["attack", "damage"])
+	ok("…a trap isn't a creature", offs.call(c, {"from_id": ""}) == [])
+	var hurt := func(hp_was: int, taken: int, more := {}) -> Array: return offs.call(c, {"dmg": taken, "taken": taken, "hp_was": hp_was, "hp": maxi(0, hp_was - taken), "hp_max": 40}.merged(more, true))
+	ok("…the damage only when less of it changes something: not on an ally at 0 already", hurt.call(0, 12) == ["attack"] and hurt.call(5, 12) == ["attack", "damage"] and hurt.call(5, 14) == ["attack"], [hurt.call(0, 12), hurt.call(5, 12), hurt.call(5, 14)])
+	ok("…but when none may be left, or it kills them outright", hurt.call(0, 6) == ["attack", "damage"] and hurt.call(0, 44) == ["attack", "damage"] and hurt.call(5, 47) == ["attack", "damage"] and hurt.call(5, 60) == ["attack"], [hurt.call(0, 6), hurt.call(0, 44), hurt.call(5, 47), hurt.call(5, 60)])
+	ok("…or when their temporary hit points held some of it", hurt.call(5, 14, {"temp_was": 3}) == ["attack", "damage"])
 	ok("…nothing with no attack roll, no die left, no such feature, or blinded", offs.call(c, {"roll": 0}) == [] and offs.call(bard("2024", 6, 4)) == [] and offs.call(hero("Bard")) == []
 		and offs.call(_with(bard("2024"), "Blinded")) == [])
 	ok("…on a hit of the bard's own too", Reactions.for_hit(c, "bludgeoning", HIT).filter(func(r): return r.name == "Cutting Words").size() == 2)
+	var out_cold := _with(bard("2024"), "Unconscious")
+	var fell := HIT.merged({"hp_was": 10, "hp": 0, "hp_max": 40})
+	ok("…one that drops the bard, as Shield is", Reactions.for_hit(out_cold, "bludgeoning", fell).filter(func(r): return r.name == "Cutting Words").size() == 2)
+	ok("…an ally's drop doesn't let a bard who's out speak", Reactions.cutting(out_cold, fell) == [])
 	var fine := [0, 0]
 	for i in 60:
 		var b := bard("2014")
@@ -154,8 +202,8 @@ func _cutting() -> void:
 		var u := Reactions.use(b, r, HIT)
 		fine[0] += 1 if int(u.roll) in range(1, 9) and u.misses == (17 - int(u.roll) < 15) and u.effect == "shield" and _left(b) == 2 else 0
 		b = bard("2014")
-		u = Reactions.use(b, Reactions.cutting(b, HIT)[1], HIT.merged({"taken": 6}, true))  # it resists: 12 taken as 6
-		fine[1] += 1 if u.effect == "halve" and int(u.back) == 6 - 6 * (12 - int(u.roll)) / 12 and _left(b) == 2 else 0
+		u = Reactions.use(b, Reactions.cutting(b, HIT)[1], HIT.merged({"dmg": 15, "taken": 7}, true))  # resisted: 15 taken as 7
+		fine[1] += 1 if u.effect == "halve" and int(u.back) == 7 - (15 - int(u.roll)) / 2 and u.how == {"cut": int(u.roll)} and _left(b) == 2 else 0
 	ok("the die comes off the attack roll, and one is spent", fine[0] == 60, fine)
 	ok("…or off the damage roll, before a resistance", fine[1] == 60, fine)
 
@@ -196,6 +244,26 @@ func _cut_card(net) -> void:
 	line.call("n6")
 	await _frames()
 	ok("…so the next hit isn't asked about", not shown.call())
+	net.reaction_used = false
+	line.call("n7", {"from_id": ""})
+	await _frames()
+	ok("…nor a trap's", not shown.call())
+	line.call("n8")
+	await _frames()
+	var up: bool = shown.call()
+	net.use_reaction(true)
+	await _frames()
+	ok("the reaction spent on something else: the card goes", up and not shown.call())
+	# Its button, held by a card that was still up.
+	net.reaction_used = false
+	line.call("n9")
+	await _frames()
+	net.reaction_used = true
+	net._react_fight = str(net.fight.id)
+	var had := _left(c)
+	net._out.clear()
+	await _tap("Cutting Words: the damage")
+	ok("…and a tap without a reaction does nothing: no die spent, nothing sent", _left(c) == had and not _sent(net).contains("\"react\""), [_left(c), had, _sent(net)])
 
 func _cut_dm(net) -> void:
 	await _clear()
@@ -214,7 +282,169 @@ func _cut_dm(net) -> void:
 	Fight.set_cond(net.fight, "g1", "Deafened", true)
 	ok("…the DM is told that a deafened one is immune", await said.call("2014"))
 	ok("…2024 has no such words", not await said.call("2024"))
+	Fight.set_cond(net.fight, "g1", "Deafened", false)
+	gob.merge({"name": "Ghoul", "art": "ghoul"}, true)
+	HitCard.react(self, Themes.get_theme("obsidian"), {"id": "x:cw", "name": "Cutting Words", "who": "Eri", "effect": "halve", "back": 4, "how": {"cut": 4}, "hit": "zz", "from_id": "g1", "rules": "2014", "lines": ["a"]}, net)
+	await _frames()
+	ok("…a ghoul can't be charmed: immune", _label("It can't be charmed: no effect.") != null)
+	ok("…the DM's button says what it is, not half", _label("Take 4 off") != null and _label("its damage roll") != null and _label_with("half the damage") == null)
+	await _clear()
 	net.fight = {}
+
+# The bard's die all the way to the ally's hit points: the bard's phone, the DM's button, the ally's phone.
+func _cut_hp(net) -> void:
+	net.role = "host"
+	net.fight = {}
+	var on := {"c": {}}  # the sheet that takes it
+	# {left: hit points, temp, down: Unconscious or Prone, fail, dead}; hp: before the hit, of 40.
+	var at := func() -> Dictionary:
+		var c: Dictionary = on.c
+		return {"hp": int(Rules.compute(c).hitPoints.current), "temp": int(c.state.get("tempHp", 0)), "down": Play.has_condition(c, "Unconscious") or Play.has_condition(c, "Prone"),
+		"fail": int(Play.death_saves(c).fail), "dead": Play.death_state(c) == "dead"}
+	var hit := func(id: String, hp: int, dmg: int, more := {}, sheet := {}) -> Dictionary:
+		var c := hero("Rogue", 5, [], "2024", sheet.merged({"hp": {"base": 35}}))  # 40
+		on.c = c
+		var mx := int(Rules.compute(c).hitPoints.max)
+		c.state = {"damage": mx - hp, "tempHp": int(more.get("temp", 0))}
+		if hp <= 0:
+			Play.back_down(c)
+		net.ch = c
+		net.take_hit({"id": id, "from": "Ogre", "from_id": "g1", "attack": "Club", "dmg": dmg, "type": "bludgeoning", "roll": 17, "ac": 15}.merged(more, true))
+		return at.call()
+	hit.call("k1", 5, 20)
+	net._fix("k1", 4, "Cutting Words", {"cut": 4})
+	ok("20 on 5 HP, 4 of it gone: still 0, still down", at.call().hp == 0 and at.call().down, at.call())
+	hit.call("k2", 5, 20)
+	net._fix("k2", 10, "Uncanny Dodge", {"half": true})
+	ok("…half of it, the same", at.call().hp == 0 and at.call().down, at.call())
+	hit.call("k3", 5, 20)
+	net._fix("k3", 16, "Stone's Endurance")
+	ok("…16 of it, from an older DM's app: 1 HP, and up", at.call() == {"hp": 1, "temp": 0, "down": false, "fail": 0, "dead": false}, at.call())
+	net._fix("k3", -1, "Undo")
+	ok("…and the DM's Undo of the rest: 5 again", at.call().hp == 5, at.call())
+	hit.call("k4", 10, 20, {"temp": 6})
+	net._fix("k4", 7, "Cutting Words", {"cut": 7})
+	ok("temporary hit points soak first: 6 and 10, 13 left: 3 HP", at.call().hp == 3 and at.call().temp == 0 and not at.call().down, at.call())
+	hit.call("k5", 10, 8, {"temp": 6})
+	net._fix("k5", 5, "Cutting Words", {"cut": 5})
+	ok("…and come back last: 3 left of 8", at.call().hp == 10 and at.call().temp == 3, at.call())
+	for order in [["cut", "half"], ["half", "cut"]]:
+		hit.call("o" + order[0], 30, 12)
+		for o in order:
+			net._fix("o" + order[0], 6 if o == "half" else 7, "x", {"half": true} if o == "half" else {"cut": 7})
+		ok("Uncanny Dodge and a cut of 7 on 12 (%s first): 2 taken" % order[0], at.call().hp == 28 and int(net.log_entry("o" + order[0]).back) == 10, [at.call(), net.log_entry("o" + order[0])])
+	var tough := {"modifiers": [{"type": "resistance", "subType": "bludgeoning"}]}
+	hit.call("k6", 30, 15, {}, tough)
+	net._fix("k6", 1, "Cutting Words", {"cut": 1})
+	ok("15 resisted to 7, 1 off the roll: 7 still", at.call().hp == 23, at.call())
+	net._fix("k6", 1, "Cutting Words", {"cut": 3})
+	ok("…4 off it: 5", at.call().hp == 25, at.call())
+	hit.call("k7", 30, 20, {"parts": [{"n": 6, "type": "fire"}]}, {"modifiers": [{"type": "immunity", "subType": "bludgeoning"}]})
+	net._fix("k7", 4, "Cutting Words", {"cut": 4})
+	ok("two types, immune to one: it comes off the other", at.call().hp == 28, at.call())
+	# At 0 HP already.
+	hit.call("d1", 0, 6)
+	var one: int = at.call().fail
+	net._fix("d1", 2, "Cutting Words", {"cut": 2})
+	ok("hit at 0 HP: a failed death save, and still one with some of it gone", one == 1 and at.call().fail == 1, at.call())
+	net._fix("d1", 4, "Cutting Words", {"cut": 4})
+	ok("…none with none of it left", at.call().fail == 0 and net.log_entry("d1").undone, at.call())
+	hit.call("d2", 0, 44, {"crit": true})
+	var dead: bool = at.call().dead
+	net._fix("d2", 8, "Cutting Words", {"cut": 8})
+	ok("…killed outright by 44 of 40: not by 36, a critical hit's two failures", dead and not at.call().dead and at.call().fail == 2, at.call())
+	hit.call("d3", 5, 47)
+	dead = at.call().dead
+	net._fix("d3", 8, "Cutting Words", {"cut": 8})
+	ok("from 5 HP too: down, not dead", dead and not at.call().dead and at.call().hp == 0 and at.call().down and at.call().fail == 0, at.call())
+	var orc := {"features": [{"name": "Relentless Endurance"}]}
+	hit.call("d4", 5, 10, {}, orc)
+	var low: int = at.call().hp
+	net._fix("d4", 7, "Cutting Words", {"cut": 7})
+	ok("Relentless Endurance not needed after all: 2 HP, and it's theirs again", low == 1 and at.call().hp == 2 and Play.zero_hp(on.c).fired == "Relentless Endurance", [low, at.call()])
+	# The whole way, with the DM's button.
+	hit.call("w1", 5, 20)
+	var e: Dictionary = net.log_entry("w1").merged({"from": "Ogre", "from_id": "g1", "to": "Eri", "to_dev": "devx", "roll": 17, "ac": 15, "dmg": 20})
+	ok("their own device's line says what they had", int(e.hp_was) == 5 and int(e.hp_max) == 40, e)
+	for w in [["w1", 5, 20, 0], ["w2", 5, 12, 0]]:
+		await _clear()
+		hit.call(w[0], w[1], w[2])
+		await _clear()
+		var b := bard("2024")
+		var line: Dictionary = {"from": "Ogre", "from_id": "g1", "to": "Eri", "to_dev": net.my_id(), "roll": 17, "ac": 15, "dmg": w[2]}.merged(net.log_entry(w[0]))
+		var can := Reactions.cutting(b, line).filter(func(r): return r.off == "damage")
+		if w[0] == "w1":
+			ok("20 on 5 HP: a d8 can't help, so it isn't offered", can.is_empty(), can)
+			continue
+		var got := {}
+		while got.is_empty() or int(got.roll) != 8:  # an 8
+			b = bard("2024")
+			got = Reactions.use(b, can[0], line)
+		got["id"] = "w2:cw"
+		net.ch = {"id": "dm", "kind": "dm", "identity": {"name": "DM"}, "maps": []}  # the DM's screen…
+		net.dm = ""
+		net.log_put({"id": w[0], "k": "hit", "to_dev": "devx"})
+		HitCard.react(self, Themes.get_theme("obsidian"), JSON.parse_string(JSON.stringify(got)), net)
+		await _frames()
+		var there := await _tap("Take 8 off")
+		await _frames()
+		var post: Array = net._note_wait.get("devx", []).filter(func(x): return str(x.m.t) == "hit_fix")
+		net._note_wait.clear()
+		net.ch = on.c  # …and the ally's phone, one device here
+		net._fix("w2", 6, "Uncanny Dodge", {"half": true})  # they had halved it themselves
+		net.dm = "dmdev"
+		for x in post:
+			net._combat_in("dmdev", JSON.parse_string(JSON.stringify(x.m)))
+		ok("12 on 5 HP, halved, and the bard's 8 off the roll by the DM's button: 2 taken, 3 HP, and up", there and at.call() == {"hp": 3, "temp": 0, "down": false, "fail": 0, "dead": false}, [there, at.call()])
+		net.dm = ""
+		ok("…and History says a cut, not half", str(net.log_entry("w2:cw").get("result", "")) == "8 off its damage roll", net.log_entry("w2:cw"))
+	await _clear()
+
+# The DM's card says which critical hits are a natural 20, and the line everyone gets says it too.
+func _cut_roll(net) -> void:
+	Image.create(400, 400, false, Image.FORMAT_RGB8).save_png(out.path_join("cr.png"))
+	var gob := {"id": "g1", "name": "Goblin", "art": "goblin", "ed": "2014", "hp": 30, "hp_max": 30, "ac": 15, "target": "eri", "c": 11, "r": 10}
+	net.ch = {"id": "dm", "kind": "dm", "identity": {"name": "DM"}, "maps": [{"map": out.path_join("cr.png"), "table": true, "grid": {"across": 40, "down": 40}, "tokens": [gob, {"id": "eri", "name": "Eri", "owner": "dev1", "target": "g1", "c": 10, "r": 10}]}]}
+	net.dm = ""
+	net.shared_file = "cr.png"
+	net.fight = fight3()
+	net.away = {"dev1": {"char": "Eri", "name": ""}}
+	net.sheets["dev1"] = hero()
+	Fight.set_cond(net.fight, "eri", "Unconscious", true)
+	var mv = load("res://ui/map_view.gd").new().setup(net.ch, Themes.get_theme("obsidian"))
+	root.add_child(mv)
+	await _frames()
+	var DmCard = load("res://ui/dm_card.gd")
+	var bite := {"name": "Bite", "desc": "Melee Weapon Attack: +5 to hit, reach 5 ft., one target.", "hit": 5, "dmg": [{"dice": "1d8+3", "type": "piercing"}]}
+	var got := {}
+	for i in 600:
+		var state: Dictionary = DmCard._state(mv, gob)
+		DmCard._roll(load("res://core/monsters.gd").of(gob), bite, mv, state, gob)
+		var send: Dictionary = state.get("send", {})
+		if send.get("crit", false):
+			got[send.nat20] = send.duplicate(true)
+			if not str(send.rolls[0]).contains("natural 20") == send.nat20:
+				got["wrong"] = send
+		if got.size() > 1:
+			break
+	ok("a hit on one who's out is critical, a natural 20 or not, and the card knows which", got.has(true) and got.has(false) and not got.has("wrong"), got)
+	var said := [true, false].map(func(k):
+		var d := {"send": got[k].merged({"to": "Eri", "to_dev": "dev1", "to_id": "eri"}, true)}
+		DmCard.send_parked(mv, gob, d)
+		return net.log_entry(str(d.sent)).get("nat20"))
+	ok("…so does the line everyone gets", said == [true, false], said)
+	mv.queue_free()
+	net.fight = {}
+	net.sheets = {}
+	net.away = {}
+	await _clear()
+
+# A phone's sheet as the host gets it: through JSON, all of it, then only what changed.
+func _sheet_comes(net, c: Dictionary) -> void:
+	net.peers[77] = {"state": "in", "device": "dev1", "char": "Eri", "name": "", "out": []}
+	for m in [{"t": "sheet", "full": Net.sheet_of(c)}, {"t": "sheet", "set": {"hp": {"base": 41}}, "gone": []}]:
+		net._host_message(77, JSON.parse_string(JSON.stringify(m)))
+	net.peers.erase(77)
 
 # ---------- coins ----------
 
@@ -259,6 +489,8 @@ func _inspire(net) -> void:
 		var c := hero("Fighter", 5, [], y)
 		table_of(net, c)
 		Play.set_inspiration(c, true)
+		net._tcp = StreamPeerTCP.new()
+		net.status = "At Snag's table"
 		net._guest_players = [{"name": "Host", "id": "dmdev", "dm": true}, {"name": "Holt", "id": "dev2"}, {"name": "Eri", "id": net.my_id()}]
 		var sh = load("res://ui/sheet.gd").new().setup(c)
 		root.add_child(sh)
@@ -275,6 +507,15 @@ func _inspire(net) -> void:
 		await _frames()
 		ok(y + ": Inspiration for another player: who gets it?", had and ask and there, [had, ask, to])
 		ok("…sent, and %s" % ("yours is gone" if y == "2014" else "yours stays"), _sent(net).contains("\"insp\":true") and Play.inspiration(c) == (y == "2024"), _sent(net))
+		# On its way back to the table: what's sent now would be lost.
+		Play.set_inspiration(c, true)
+		net._tcp = null
+		net._out.clear()
+		sh._give_insp()
+		await _frames()
+		tap(root.find_child("Insp_dev2", true, false))
+		await _frames()
+		ok("…not while the phone is away from the table: kept, and said", Play.inspiration(c) and net._out.is_empty() and _label("Not given") != null, _sent(net))
 		sh.queue_free()
 		# The other end.
 		var h := hero("Rogue", 5, [], y)
@@ -326,6 +567,9 @@ func _by_sight(net) -> void:
 		await _frames()
 		b.queue_free()
 		return _label_with("by sight?") != null
+	net.map_in = false
+	ok("the table's map put away: its light isn't asked about", Hide.gloom(self, c) == "")
+	net.map_in = true
 	ok("Perception in dim light: asked first", await roll.call("perception") and net.combat_log.is_empty())
 	await _tap("By sight: disadvantage")
 	await create_timer(0.3).timeout

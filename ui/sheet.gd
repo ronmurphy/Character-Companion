@@ -901,8 +901,10 @@ func _give_insp() -> void:
 		var b := _toggle(nm + (" · away" if pl.get("away", false) else ""), false, t.accent, func():
 			box.dim.queue_free()
 			if y24 or Play.inspiration(ch):
-				_table().give_inspiration(str(pl.id), nm, y24)
-				_status_saved())
+				if _table().give_inspiration(str(pl.id), nm, y24):
+					_status_saved()
+				else:
+					_toast("Not given", "This phone is on its way back to the table. %s, then try again." % ("Wait till it's there" if y24 else "Yours stays with you: wait till it's there"), ""))
 		b.name = "Insp_" + str(pl.id)
 		return b)
 	box["dim"] = _sheet(K.VB(10, [K.L("Who gets it?", t.fh, 20, t.accent),

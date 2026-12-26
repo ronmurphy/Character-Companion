@@ -1989,12 +1989,29 @@ func _swap_card(f: Dictionary, me: Dictionary) -> Control:
 		flow.add_child(_chip("%s · %d" % [str(e.name), int(e.init)], func():
 			_no_swap = key
 			_dirty = true
-			net.fight_op({"op": "init_swap", "id": str(me.id), "with": str(e.id)}), false, 15))
+			net.fight_op({"op": "init_swap", "id": str(me.id), "with": str(e.id), "has": int(me.init), "sees": int(e.init)})
+			_swap_wait(key), false, 15))
 	flow.add_child(_chip("Keep %d" % int(me.init), func():
 		_no_swap = key
 		_dirty = true, true, 15))
 	v.add_child(flow)
 	return _panel(v, [16, 12, 16, 14])
+
+# The host didn't do it (someone else swapped first, or its app is older): said, and the card comes back while a swap
+# can still be made, with the numbers as they are now.
+const SWAP_S := 4.0
+
+func _swap_wait(key: String) -> void:
+	await get_tree().create_timer(SWAP_S).timeout
+	if not is_inside_tree() or net == null or _no_swap != key:
+		return
+	var f: Dictionary = net.my_fight()
+	var me := Fight.entry(f, str(net.my_any_entry().get("id", "")))
+	if me.is_empty() or me.get("swapped", false) or me.get("init") == null or _swap_key(f, me) != key:
+		return
+	_no_swap = ""
+	_dirty = true
+	net.say("turn", "The swap wasn't done: you still have %d." % int(me.init), 5.0)
 
 # Initiative is a Dexterity check: a bard's die, Dark One's Own Luck and 2014's Peerless Skill are asked about before
 # it's sent (ui/sheet.gd _again, core/again.gd). What they added: [[n, name]…].
