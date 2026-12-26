@@ -1358,7 +1358,7 @@ static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: Strin
 			s["cond_again"] = Fight.three_said(str(r.cond_three.get("again", "")).left(40), 0, 0)
 			s["cond_then"] = {"conds": U.ag(r.cond_three, "then")}
 		if s.has("cond_again") or str(r.get("cond_hurt", "")) != "":  # (core/turn_due.gd cause)
-			s["of"] = {"n": str(r.get("attack", "")).left(60), "magic": r.get("spell", false) == true or r.get("magic", false) == true, "ed": str(r.get("ed", "")).left(4)}
+			s["of"] = {"n": str(r.get("attack", "")).left(60), "dev": str(r.get("dev", "")), "magic": r.get("spell", false) == true or r.get("magic", false) == true, "ed": str(r.get("ed", "")).left(4)}
 			if str(r.get("cond_hurt", "")) != "":
 				s.of["hurt"] = str(r.cond_hurt).left(60)  # Dominate Person: a save each time it takes damage
 		if r.get("cond_only", false) == true:
@@ -1404,6 +1404,8 @@ static func _cond_apply(net, s: Dictionary, on: bool) -> void:
 		if on and s.has("cond_again") and not (s.get("cond_stays") is Array and n in s.cond_stays):
 			op["again"] = s.cond_again
 			op["then"] = s.get("cond_then", {})
+		if on and s.has("of") and not (s.get("cond_stays") is Array and n in s.cond_stays):
+			op["of"] = s.of
 		# (One that stays when the spell ends, Earthquake's Prone, isn't its concentration's to take off.)
 		if on and not by.is_empty() and not (s.get("cond_stays") is Array and n in s.cond_stays):
 			op["by"] = str(by.get("dev", ""))

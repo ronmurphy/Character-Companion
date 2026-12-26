@@ -929,7 +929,7 @@ static func fight_rows(mv, tk: Dictionary) -> Control:
 		var chip: Control = mv._chip(K.L(n + ((" · %d" % left) if left > 0 else "") + "  ×", t.fb, 12, _amber(t)), func():
 			net.fight_op({"op": "cond", "id": id, "n": n, "on": false, "left": -1}))
 		chip.name = "Cond_" + n
-		chip.tooltip_text = ("Take %s off" % n) + ((" (%d rounds left)" % left) if left > 0 else "") + ("\n" + Lasting.rule(n, Monsters.table_year() == "2024", false) if Lasting.is_one(n) else "")
+		chip.tooltip_text = ("Take %s off" % n) + ((" (%d rounds left)" % left) if left > 0 else "") + ("\n" + Lasting.rule(n, load("res://core/turn_due.gd").year(net, e, n, Monsters.table_year()) == "2024", false) if Lasting.is_one(n) else "")
 		fl.add_child(chip)
 	# 2024's Weapon Mastery on it (core/fight.gd mast_put): what a player's hit left there; a tap takes it off.
 	for m in e.get("mast", []) if e.get("mast") is Array else []:
@@ -1840,6 +1840,8 @@ static func set_hp(mv, tk: Dictionary, hp: int) -> void:
 	if int(tk.hp) < was and mv.is_inside_tree() and TableNet.running(mv.get_tree()) != null:
 		TableNet.running(mv.get_tree()).wake(str(tk.get("id", "")), was - int(tk.hp))  # Sleep ends with damage
 		TableNet.running(mv.get_tree()).conc_hurt(str(tk.get("id", "")), was - int(tk.hp))
+	elif int(tk.hp) > was and mv.is_inside_tree() and TableNet.running(mv.get_tree()) != null:
+		TableNet.running(mv.get_tree()).hurt_hand_back(str(tk.get("id", "")), int(tk.hp) - was)
 	if was <= 0 and int(tk.hp) > 0 and mv._is_monster(tk):
 		TableNet.restore_aims(mv._tokens(), tk)  # healed (or a mistake fixed): its arrows come back
 	if was > 0 and int(tk.hp) == 0 and mv._is_monster(tk):

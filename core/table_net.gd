@@ -1770,12 +1770,10 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 		if was <= 0 and int(tk.hp) > 0 and monster and (why == "Undo" or (log_id != "" and str(log_entry(log_id).get("k", "")) == "hit")):
 			load("res://ui/turn_due.gd").burst_back(self, id)
 		var bare := log_id == "" and n > 0 and why != "Undo"
-		var fx := new_id() if bare else log_id  # its line, and what it sets off: for its Undo (ui/turn_due.gd undo)
-		if n > 0 and why != "Undo" and wakes:
-			wake(id, n, fx)
-		elif n < 0 and (log_id != "" or why == "Undo"):
-			_asleep_again(id, -n, log_id)
 		var now := Time.get_unix_time_from_system()
+		var fx := log_id if not bare else new_id() if by == "" else "%s:%d" % [id, int(now * 1000)]  # its line, and what it sets off: for its Undo (ui/turn_due.gd undo)
+		if n < 0 and (log_id != "" or why == "Undo"):
+			_asleep_again(id, -n, log_id)
 		var M = load("res://core/monsters.gd")
 		var fort := {}
 		if log_id == "" and n > 0 and M.fort_rolls(M.of(tk), was, n, type, false):
@@ -1789,6 +1787,8 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 			fort = {"fort": "Relentless: it stays up", "tough": true}
 			tk["hp"] = 1
 			tk["day"] = HitBack.day_with(tk, true)
+		if n > 0 and why != "Undo" and wakes:
+			wake(id, was - int(tk.hp), fx)  # (what it lost, not all the dice said: its Undo gives back no more)
 		if log_id != "":
 			pass  # the card keeps its own line
 		elif n > 0:
@@ -1799,7 +1799,6 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 				e["dm_only"] = true
 			if by != "":
 				e["by_dev"] = by  # a player's reaction (Hellish Rebuke): Dark One's Blessing, the rewards
-				fx = "%s:%d" % [id, int(now * 1000)]
 			if fx != "":
 				e["id"] = fx  # its down line's too, below
 			log_put(e)
@@ -1873,7 +1872,15 @@ func _held_clean(h: Dictionary) -> Dictionary:
 					out[k][x] = str(h[k][x]).left(60)
 	if _then_clean(h.get("then")).size():
 		out["then"] = _then_clean(h.then)
+	if _of_clean(h.get("of")).size():
+		out["of"] = _of_clean(h.of)
 	return out
+
+# What put it on (core/turn_due.gd cause), as the fight keeps it: History can be cleared, or be full.
+static func _of_clean(d) -> Dictionary:
+	if not (d is Dictionary) or d.is_empty():
+		return {}
+	return {"n": str(d.get("n", "")).left(60), "dev": str(d.get("dev", "")).left(40), "magic": d.get("magic", false) == true, "ed": str(d.get("ed", "")).left(4), "hurt": str(d.get("hurt", "")).left(60)}
 
 # What a second failure does (core/monster_saves.gd "then"), as the fight keeps it: its conditions and how long.
 static func _then_clean(d) -> Dictionary:
@@ -2191,7 +2198,7 @@ func wake(id: String, n := 0, key := "") -> Array:
 		for c in e.get("conds", []):
 			for h in Fight.holds_of(e, str(c.n)).filter(func(x): return x.get("wake", false) == true and (key == "" or str(x.get("uid", "")) != key + "k")).slice(0, 1):  # (not what this same hit put on: Knock Out, ui/after_hit.gd _turn)
 				var by: Dictionary = h.by if h.get("by") is Dictionary else {}
-				off.append({"n": str(c.n), "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(h.get("again", "")), "since": str(h.get("since", "")), "then": U.dg(h, "then"), "only": h.get("only", false) == true})
+				off.append({"n": str(c.n), "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(h.get("again", "")), "since": str(h.get("since", "")), "then": U.dg(h, "then"), "only": h.get("only", false) == true, "of": U.dg(h, "of")})
 	if off.size():
 		_woken[id] = _woke_rec(off, _woken.get(id, {}))
 	for c in off:
@@ -2199,15 +2206,33 @@ func wake(id: String, n := 0, key := "") -> Array:
 	if _woken.has(id):
 		_woken[id].hits[key] = int(_woken[id].hits.get(key, 0)) + n
 	# "Each time it takes damage" it saves again (Hideous Laughter, Dominate Person): a line for the DM (core/turn_due.gd
-	# _hurts), one for each hit, the same one when the DM counts that hit again.
-	for uid in TurnDue.hurting(self, Fight.entry(fight, id)) if in_fight() and n > 0 else []:
-		var k := "hurt|%s|%s|%s" % [id, key if key != "" else new_id(), uid]
+	# _hurts), one for each hit, the same one when the DM counts that hit again, whether the spell is still on it or not.
+	var had: Array = _hurt_by.keys().filter(func(x): return str(x).begins_with("hurt|%s|%s|" % [id, key]))
+	for k in had:
+		_hurt_by[k] += n
+	for uid in TurnDue.hurting(self, Fight.entry(fight, id)) if in_fight() and had.is_empty() else []:
+		var open: Array = _hurt_hand(id).filter(func(x): return str(x).ends_with("|" + uid)) if key == "" else []
+		var k: String = open[0] if open.size() else "hurt|%s|%s|%s" % [id, key if key != "" else "hand" + new_id(), uid]
 		_hurt_by[k] = int(_hurt_by.get(k, 0)) + n
-		if not dids().has(k):
+		if open.is_empty():
 			due_did(k, {"t": TurnDue.HURT})
 	return off
 
 var _hurt_by := {}  # each of those lines → what that hit took
+
+# Damage the DM typed (ui/dm_card.gd set_hp) has no hit to go by: more of it on the same turn is the same line's, till
+# its save is rolled.
+func _hurt_hand(id: String) -> Array:
+	var l := dids()
+	return l.keys().filter(func(x): return str(x).begins_with("hurt|%s|hand" % id) and str(l[x].t) == TurnDue.HURT and str(l[x].get("on", "")) == _turn_key())
+
+# Hit points typed back on: with all of it back, there's no save to make.
+func hurt_hand_back(id: String, n: int) -> void:
+	for k in _hurt_hand(id):
+		_hurt_by[k] = int(_hurt_by.get(k, 0)) - n
+		if _hurt_by[k] <= 0:
+			_hurt_by.erase(k)
+			due_did(k, {})
 
 # The DM's map: whoever holds a creature moved off without it, said on its token at once, with Bring along
 # (ui/map_view.gd drag_flash; the user, 2026-12-24).
@@ -2310,7 +2335,7 @@ func _mconc_tick(now: int) -> void:
 		q.conds = (q.conds as Array).filter(func(n):
 			var c: Dictionary = Fight._cond_of(pe, n)
 			if not c.is_empty() and conc_of(str(q.id)) == str(q.spell):
-				fight_op({"op": "cond", "id": str(q.to), "n": n, "on": true, "left": int(c.get("left", -1)), "by": "m:" + str(q.id), "spell": str(q.spell), "who": str(q.id), "again": str(c.get("again", ""))})
+				fight_op({"op": "cond", "id": str(q.to), "n": n, "on": true, "left": int(c.get("left", -1)), "by": "m:" + str(q.id), "spell": str(q.spell), "who": str(q.id), "again": str(c.get("again", "")), "of": U.dg(c, "of")})
 			return c.is_empty())
 		q["n"] = int(q.get("n", 0)) + 1
 		if l.get("saved", true) != false or (q.conds as Array).is_empty() or int(q.n) > 20:  # (their sheet's word is a moment behind their save)
@@ -2322,6 +2347,7 @@ func _asleep_again(id: String, n: int, key: String) -> void:
 		_hurt_by[k] = int(_hurt_by.get(k, 0)) - n
 		if _hurt_by[k] <= 0:  # a miss after all: no save for it, and one that was made counts no more
 			var was: Dictionary = dids()[k]
+			_hurt_by.erase(k)
 			due_did(k, {})
 			if was.has("nap"):
 				load("res://ui/turn_due.gd")._nap_back(self, {"id": id, "l": [], "did": was})
@@ -2333,7 +2359,7 @@ func _asleep_again(id: String, n: int, key: String) -> void:
 		return
 	_woken.erase(id)
 	for c in _still_on(w):
-		fight_op({"op": "cond", "id": id, "n": c.n, "on": true, "left": c.left, "wake": true, "uid": str(c.get("uid", "")) if str(c.get("uid", "")) != "" else "woke", "by": c.by, "spell": c.spell, "secret": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(c.get("again", "")), "since": str(c.get("since", "")), "then": U.dg(c, "then"), "only": c.get("only", false) == true})
+		fight_op({"op": "cond", "id": id, "n": c.n, "on": true, "left": c.left, "wake": true, "uid": str(c.get("uid", "")) if str(c.get("uid", "")) != "" else "woke", "by": c.by, "spell": c.spell, "secret": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(c.get("again", "")), "since": str(c.get("since", "")), "then": U.dg(c, "then"), "only": c.get("only", false) == true, "of": U.dg(c, "of")})
 
 # What of it would still be on now: the same fight, rounds left, its caster still concentrating.
 func _still_on(w: Dictionary) -> Array:
@@ -2418,7 +2444,7 @@ func _fix(id: String, back: int, why: String, how := {}) -> void:
 					elif left <= 0 or by != "":
 						P.hold_also(ch, str(c), sp, by)
 					if in_fight() and not my_entry().is_empty():
-						var op := {"op": "cond", "id": str(my_entry().id), "n": str(c), "on": true, "left": left, "wake": x.get("wake", false) == true, "uid": str(was.rec.uid), "again": str(x.get("again", "")), "then": U.dg(x, "then"), "only": x.get("only", false) == true}
+						var op := {"op": "cond", "id": str(my_entry().id), "n": str(c), "on": true, "left": left, "wake": x.get("wake", false) == true, "uid": str(was.rec.uid), "again": str(x.get("again", "")), "then": U.dg(x, "then"), "only": x.get("only", false) == true, "of": U.dg(x, "of")}
 						if x.has("since"):
 							op["since"] = str(x.since)
 						if str(U.dg(x, "src").get("id", "")) != "":
@@ -3759,7 +3785,12 @@ func _rider_op(h: Dictionary, cf: String) -> Dictionary:
 		op["again"] = str(h.cond_again) if h.get("hide_dc", false) != true else RegEx.create_from_string(", DC \\d+").sub(str(h.cond_again), "")  # (every screen reads it)
 		if U.dg(h, "rider").get("next", false) == true and U.dg(h.rider, "then").size():
 			op["then"] = h.rider.then  # (a medusa's gaze: what the reminder says a second failure does)
+		op["of"] = _of_hit(h)
 	return op
+
+# What a hit's condition is from, as its line and the fight keep it (core/turn_due.gd cause): {} when its phone didn't say.
+func _of_hit(h: Dictionary) -> Dictionary:
+	return {"n": str(h.get("attack", "")).left(60), "magic": h.get("magic", false) == true, "ed": str(h.ed).left(4)} if str(h.get("ed", "")) != "" else {}
 
 # The saves that wait for this player's turn to start (_hit_in at_turn), one after the other. An area on the map asks
 # again at the start of every turn begun in it, as a creature's does (_zones_turn), till its spell ends (buff_end;
@@ -4174,8 +4205,8 @@ func take_hit(h: Dictionary) -> void:
 		e["raw"] = raw  # for a bard's Cutting Words (core/reactions.gd _taken_less)
 	if h.get("image", false) == true:
 		e["image"] = true
-	if h.has("cond_again") and str(h.get("ed", "")) != "":  # (which year's Confusion: core/turn_due.gd cause)
-		e["of"] = {"n": str(h.get("attack", "")).left(60), "magic": h.get("magic", false) == true, "ed": str(h.ed).left(4)}
+	if h.has("cond_again") and _of_hit(h).size():  # (which year's Confusion: core/turn_due.gd cause)
+		e["of"] = _of_hit(h)
 	if h.has("save_made"):
 		e["saved"] = h.save_made == true
 		e["save_only"] = only
@@ -7047,6 +7078,10 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				put["only"] = true  # a paladin's Abjure Foes: its turn is a move, an action or a bonus action (core/reminders.gd)
 			else:
 				put.erase("only")
+			if on and _of_clean(op.get("of")).size():
+				put["of"] = _of_clean(op.of)
+			else:
+				put.erase("of")
 			for k in ["sec", "seen"]:
 				put.erase(k)
 			if on and sec:
@@ -7165,7 +7200,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				for cn in (x.get("conds", []) as Array).map(func(c): return str(c.n)):
 					for h in Fight.holds_of(x, cn).filter(its).slice(0, 1):
 						var had: Dictionary = Fight._cond_of(x, cn)
-						off.append({"id": str(x.id), "n": cn, "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "wake": h.get("wake", false) == true, "sec": had.get("sec", false) == true, "seen": had.get("seen", false) == true, "by": (h.by as Dictionary).duplicate(), "again": str(h.get("again", "")), "since": str(h.get("since", "")), "then": U.dg(h, "then")})
+						off.append({"id": str(x.id), "n": cn, "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "wake": h.get("wake", false) == true, "sec": had.get("sec", false) == true, "seen": had.get("seen", false) == true, "by": (h.by as Dictionary).duplicate(), "again": str(h.get("again", "")), "since": str(h.get("since", "")), "then": U.dg(h, "then"), "of": U.dg(h, "of")})
 						if Fight.hold_off(x, cn, its):
 							continue  # something else holds it still (core/fight.gd hold_two)
 						Fight.set_cond(fight, str(x.id), cn, false)
@@ -7193,7 +7228,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					continue
 				var others: Array = Fight.holds_of(x, str(h.n))
 				if others.size():  # it has it from something else too
-					Fight._hold_show(x, str(h.n), others + [{"left": int(h.left), "by": h.by}.merged({"wake": true} if h.get("wake", false) else {}).merged({"uid": h.uid} if str(h.get("uid", "")) != "" else {}).merged({"again": h.again, "since": h.since} if str(h.get("again", "")) != "" else {}).merged({"then": h.then} if U.dg(h, "then").size() else {})])
+					Fight._hold_show(x, str(h.n), others + [{"left": int(h.left), "by": h.by}.merged({"wake": true} if h.get("wake", false) else {}).merged({"uid": h.uid} if str(h.get("uid", "")) != "" else {}).merged({"again": h.again, "since": h.since} if str(h.get("again", "")) != "" else {}).merged({"then": h.then} if U.dg(h, "then").size() else {}).merged({"of": h.of} if U.dg(h, "of").size() else {})])
 					continue
 				Fight.set_cond(fight, str(h.id), str(h.n), true, int(h.left))
 				if h.get("wake", false):
@@ -7205,6 +7240,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 						Fight._cond_of(x, str(h.n))[k] = true
 				if str(h.get("again", "")) != "":  # Hold Person, 2024's Sleep: a save is still to come
 					Fight._cond_of(x, str(h.n)).merge({"again": h.again, "since": h.since}.merged({"then": h.then} if U.dg(h, "then").size() else {}), true)
+				if U.dg(h, "of").size():
+					Fight._cond_of(x, str(h.n))["of"] = h.of
 				if not (x.get("by_spell") is Dictionary):
 					x["by_spell"] = {}
 				x.by_spell[str(h.n)] = h.by

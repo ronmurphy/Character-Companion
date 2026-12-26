@@ -219,6 +219,10 @@ static func wild_24(net, e: Dictionary) -> bool:
 		var of := cause(net, h)
 		return (of.ed if of.ed != "" else str(net._surprise_year(of.dev))) == "2024")
 
+# The year whose words fit one of core/lasting.gd's: the spell's for a Confusion the fight has, else y.
+static func year(net, e: Dictionary, n: String, y: String) -> String:
+	return ("2024" if wild_24(net, e) else "2014") if n == Lasting.CONFUSED and Fight.holds_of(e, n).size() else y
+
 # What that d10 means, for its screen and the DM's: way is the die for a 1's direction.
 static func wild_said(d: int, way: int, y24: bool) -> String:
 	if d <= 1:
@@ -232,6 +236,9 @@ static func wild_said(d: int, way: int, y24: bool) -> String:
 # "Each time it takes damage" (Hideous Laughter, with advantage; the Dominate spells): the hits it hasn't saved for yet
 # (core/table_net.gd wake), and this turn's that it has. None for one that's down, or that the spell let go of.
 const HURT := "due"
+# 2024's Dominate spells: "Advantage on the save if you or your allies are fighting it". A hit of the players' says so; one
+# the DM typed, or a monster's, doesn't.
+const OURS := ", advantage if the party hit it"
 
 static func hurting(net, e: Dictionary) -> Array:
 	var out := []
@@ -242,7 +249,11 @@ static func hurting(net, e: Dictionary) -> Array:
 	return out
 
 static func hurt_of(net, h: Dictionary) -> String:
-	return str(U.dg(hit_of(net, str(h.get("uid", ""))).e, "of").get("hurt", "")) if U.dg(h, "by").size() else ""
+	return str(_of(net, h).get("hurt", "")) if U.dg(h, "by").size() else ""
+
+# What put it on, with the condition itself, else (a host's app from before that) on its hit's line in History.
+static func _of(net, h: Dictionary) -> Dictionary:
+	return U.dg(h, "of") if U.dg(h, "of").size() else U.dg(hit_of(net, str(h.get("uid", ""))).e, "of")
 
 static func _hurts(net) -> Array:
 	var out := []
@@ -265,7 +276,8 @@ static func _hurts(net) -> Array:
 					row.l.append(h.merged({"n": str(c.n), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true}))
 		if row.l.is_empty() or (tk.has("hp") and int(tk.hp) <= 0):
 			continue
-		var said := hurt_of(net, row.l[0])
+		var by := str(net.log_entry(x[2]).get("by_dev", ""))
+		var said := hurt_of(net, row.l[0]).replace(OURS, ", with advantage" if by != "" and by != net.dm_device() else "")
 		var m := RegEx.create_from_string("^(\\w+) save, DC (\\d+)").search(said)
 		if m != null:
 			row.merge({"of": cause(net, row.l[0]), "ab": m.get_string(1).to_lower(), "dc": int(m.get_string(2)), "heavy": said.contains("disadvantage"), "hurt": said.contains("with advantage")}, true)
@@ -545,6 +557,8 @@ static func _again(net, e: Dictionary, t: String, out: Array) -> void:
 			var of := cause(net, h)
 			# (With no name for it, by its hit: a gaze's save isn't the one against a poison of the same DC.)
 			var one: String = "%s|%s" % [of.dev, of.n] if of.n != "" else str(h.get("uid", U.dg(h, "src").get("id", "")))
+			if c3.size():
+				one += "|" + str(h.get("uid", ""))  # (each casting has its own count)
 			var k := pre + ("%s|%s" % [c3.get("save", said), one]).md5_text().left(12)
 			if not rows.has(k):
 				rows[k] = {"k": k, "kind": "nap", "at": "end", "id": str(e.id), "l": [], "of": of, "then": then, "ab": m.get_string(1).to_lower(), "dc": int(m.get_string(2)), "heavy": said.contains("disadvantage"), "said": said, "three": c3, "short": ""}
@@ -553,6 +567,8 @@ static func _again(net, e: Dictionary, t: String, out: Array) -> void:
 		var on := names_of(r.l)
 		r["lead"] = r.of.n if r.of.n != "" else on
 		r["text"] = "a %s, or it's %s." % [r.said, _list(r.then.get("conds", []))] if r.then.size() else ("a %s, or it stays %s." % [r.said, on] if r.of.n != "" else "a %s, ends it." % r.said)
+		if r.of.n != "" and Lasting.wild(r.l) != "" and t == now:  # (its d10 is on the screen as well: this one's for the turn's end)
+			r.text = "a %s, as its turn ends, or it stays %s." % [r.said, on]
 		if r.three.size():
 			r.text = "a %s. %d made, %d failed so far: three made end it; three failed, %s." % [r.three.save, r.three.made, r.three.failed, "it's " + _list(r.then.conds) if r.then.size() else "%s stays" % on]
 		out.append(r)
@@ -592,13 +608,12 @@ static func hit_off(net, uid: String) -> bool:
 	var e: Dictionary = hit.e
 	return ["saved", "undone", "miss"].any(func(k): return e.get(k, false) == true) or (hit.part != "" and e.get("after_on") is Array and not hit.part in e.after_on)
 
-# What put it on: {n: "Hold Person" ("" when nobody knows), dev: whose, magic, ed}. A concentration's by the fight, any
-# other by its hit's line in History (ui/hit_card.gd _dm_log "of").
+# What put it on: {n: "Hold Person" ("" when nobody knows), dev: whose, magic, ed} (ui/hit_card.gd _cond_apply "of").
 static func cause(net, h: Dictionary) -> Dictionary:
 	var by := U.dg(h, "by")
 	var hit := hit_of(net, str(h.get("uid", "")))
 	var e: Dictionary = hit.e
-	var of := U.dg(e, "of")
+	var of := _of(net, h)
 	if hit.part != "":
 		of = {"n": str(AfterHit.WORDS.get(hit.part, hit.part)), "ed": str(of.get("ed", ""))}
-	return {"n": str(of.get("n", by.get("spell", ""))), "dev": str(by.get("dev", e.get("by_dev", ""))), "magic": of.get("magic", str(by.get("spell", "")) != "") == true, "ed": str(of.get("ed", ""))}
+	return {"n": str(of.get("n", by.get("spell", ""))), "dev": str(by.get("dev", e.get("by_dev", of.get("dev", "")))), "magic": of.get("magic", str(by.get("spell", "")) != "") == true, "ed": str(of.get("ed", ""))}

@@ -864,7 +864,8 @@ func _just_switch(title: String, fn: Callable, word := "Just switch it") -> void
 
 func _cond_info(c: String) -> void:
 	if Lasting.is_one(c) and Lasting.weak([c]) == "":  # (nothing of it is on a d20's advantage)
-		_info_sheet(c, t.danger, Play.condition_rule(ch, c), [["Remove effect", t.text, _status_set.bind("cond:" + c, false)]])
+		var net = _table()
+		_info_sheet(c, t.danger, Play.condition_rule(ch, c, load("res://core/turn_due.gd").year(net, net.my_entry(), c, _rules()) if net != null else ""), [["Remove effect", t.text, _status_set.bind("cond:" + c, false)]])
 		return
 	var eg: String = {"Grappled": " (you attack the one holding you, say)", "Frightened": " (the source of your fear is out of sight, say)", "Invisible": " (the target can see you, say)"}.get(c, "")
 	_info_sheet(c, t.danger, Play.condition_rule(ch, c) + "\n\nNot this time leaves it out of your next d20 roll only%s." % eg,
@@ -9743,7 +9744,7 @@ func _sc_how(sp: Dictionary, sc: Dictionary, conds: Array) -> Dictionary:
 	if sc.get("three") is Dictionary:  # (words of its own: an older DM's app would end it at the first save made)
 		x["cond_three"] = {"again": "%s save, DC %d" % [str(sc.three.ab).to_upper(), dc], "then": sc.three.then}
 	if str(sc.get("hurt", "")) != "":
-		x["cond_hurt"] = "%s save, DC %d%s" % [str(sp.save).to_upper(), dc, ", with advantage" if sc.hurt == "adv" else ""]
+		x["cond_hurt"] = "%s save, DC %d%s" % [str(sp.save).to_upper(), dc, {"adv": ", with advantage", "ours": load("res://core/turn_due.gd").OURS}.get(sc.hurt, "")]
 	if sc.get("wake", false) == true:
 		x["cond_wake"] = true  # Sleep: damage ends it (core/table_net.gd wake)
 	return x

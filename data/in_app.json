@@ -1153,7 +1153,10 @@
 				"cond": [
 					"Charmed"
 				],
-				"note": "A humanoid; advantage on the save if you're fighting it. It repeats the save each time it takes damage."
+				"note": "A humanoid; advantage on the save if you're fighting it. It repeats the save each time it takes damage.",
+				"2024": {
+					"hurt": "ours"
+				}
 			}
 		],
 		"Dominate Beast": [
@@ -1163,7 +1166,10 @@
 				"cond": [
 					"Charmed"
 				],
-				"note": "A beast; advantage on the save if you're fighting it. It repeats the save each time it takes damage."
+				"note": "A beast; advantage on the save if you're fighting it. It repeats the save each time it takes damage.",
+				"2024": {
+					"hurt": "ours"
+				}
 			}
 		],
 		"Dominate Monster": [
@@ -1173,7 +1179,10 @@
 				"cond": [
 					"Charmed"
 				],
-				"note": "Advantage on the save if you're fighting it. It repeats the save each time it takes damage."
+				"note": "Advantage on the save if you're fighting it. It repeats the save each time it takes damage.",
+				"2024": {
+					"hurt": "ours"
+				}
 			}
 		],
 		"Hypnotic Pattern": [

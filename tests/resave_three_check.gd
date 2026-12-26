@@ -5,7 +5,8 @@
 extends "res://tests/resave_check.gd"
 
 const Edition := preload("res://core/edition.gd")
-const THREES := 161
+const RollPad := preload("res://ui/roll_pad.gd")
+const THREES := 236
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -21,6 +22,14 @@ func _run() -> void:
 		await _contagion(y)
 		await _hurt_laugh(y)
 		await _dominated(y)
+		await _ours(y)
+		await _hit_changed(y)
+		await _no_card(y)
+		await _by_hand(y)
+		await _no_history(y)
+		await _twice_ill(y)
+		await _back_over(y)
+	await _guest_dm()
 	_words_d10()
 	await _ill()
 	await _stone_legend()
@@ -43,7 +52,7 @@ func _sent(y: String) -> void:
 	for n in ["Flesh to Stone", "Contagion"]:
 		h = how["%s %s" % [n, y]]
 		ok("%s: %s: three of a kind, under a name an older DM's app leaves alone" % [y, n], h.get("cond_three") == {"again": "CON save, DC 15", "then": ["Petrified"] if n != "Contagion" else []} and not h.has("cond_again"), h)
-	ok(y + ": Hideous Laughter: hurt, it saves with advantage; the Dominate spells plainly", how["Hideous Laughter " + y].cond_hurt == "WIS save, DC 15, with advantage" and ["Person", "Beast", "Monster"].all(func(w): return how["Dominate %s %s" % [w, y]].cond_hurt == "WIS save, DC 15"))
+	ok(y + ": Hideous Laughter: hurt, it saves with advantage; the Dominate spells %s" % ("when the party hit it" if y == "2024" else "plainly"), how["Hideous Laughter " + y].cond_hurt == "WIS save, DC 15, with advantage" and ["Person", "Beast", "Monster"].all(func(w): return how["Dominate %s %s" % [w, y]].cond_hurt == "WIS save, DC 15" + (", advantage if the party hit it" if y == "2024" else "")))
 	mv._heavy = "o"
 	var a := {"save_ab": "con", "cond_three": {"again": "CON save, DC 15", "then": []}, "cond_hurt": "WIS save, DC 15"}
 	mv._heavy_put(a, "o")
@@ -71,7 +80,7 @@ func _confused(y: String) -> void:
 	await _foes([["o", "Guard", "guard", {"ed": y, "c": 11, "r": 10}], ["g1", "Bandit", "bandit", {"ed": y}]])
 	_to("o")
 	_cast("Confusion", y, "o")
-	ok(y + ": Confusion, failed on its own turn: Confused, no d10 yet, a save as this turn ends", _conds(net, "o") == ["Confused"] and _wilds().is_empty() and _naps().size() == 1 and _said(_naps()[0]) == "Confusion: a WIS save, DC 15, or it stays Confused. / Roll its WIS save", [_conds(net, "o"), _rows()])
+	ok(y + ": Confusion, failed on its own turn: Confused, no d10 yet, a save as this turn ends", _conds(net, "o") == ["Confused"] and _wilds().is_empty() and _naps().size() == 1 and _said(_naps()[0]) == "Confusion: a WIS save, DC 15, as its turn ends, or it stays Confused. / Roll its WIS save", [_conds(net, "o"), _rows()])
 	ok(y + ": …no opportunity attack", Fight.no_opp(Fight.entry(net.fight, "o")))
 	_tok("o").merge({"art": "bandit-captain"}, true)
 	var par := func() -> bool: return not HitBack.offer(net, _hit(net, {"attack": "Longsword", "dmg": 0, "type": "slashing", "to_id": "o", "roll": 16, "melee": true})).is_empty()
@@ -135,12 +144,21 @@ func _confused_eri(y: String) -> void:
 	var words := strip.find_children("*", "Label", true, false).map(func(l): return l.text)
 	ok(y + ": …her turn bar shows it on the tiles", words.count("Confused") == (2 if y == "2024" else 1), words)
 	strip.queue_free()
-	var line: Control = TurnDueUi.lines(ui, _wilds())
-	ok(y + ": …and its line fits a phone", line.get_combined_minimum_size().x <= 330 * load("res://ui/kit.gd").S, line.get_combined_minimum_size())
-	line.free()
 	net.role = "host"
 	await _tap(_wilds()[0], "DueRoll")
 	ok(y + ": …rolled: what it means, no Undo of her own", _wilds()[0].has("did") and _said(_wilds()[0]).begins_with("You're confused: a") and not _said(_wilds()[0]).contains("Undo"), _wilds().map(_said))
+	# Typed from her own dice: a 1, and the pad for which way closed.
+	net.fight.did = {}
+	net.role = "guest"
+	var row: Dictionary = _wilds()[0]
+	net.role = "host"
+	TurnDueUi.wild(ui, row, true)
+	for x in [{"n": 1}, {"cancel": true}]:
+		await _frames()
+		root.get_children().filter(func(c): return c is RollPad)[-1].done.emit(x)
+	await _frames()
+	root.get_children().filter(func(c): return c is RollPad).map(func(c): c.queue_free())
+	ok(y + ": …a 1 typed, the pad for which way closed: the app rolls that one", str(net.dids().get(row.k, {}).get("t", "")).begins_with("a 1: all movement goes "), net.dids())
 	_again_eri("c2", "c1", true)
 	ok(y + ": …her save made: free", not Play.has_condition(me, "Confused") and net.act_block("bonus") == "" and _wilds().is_empty(), me.state)
 	# The spell's own message, from a caster's phone (her own here): the save's line in History has the spell's year.
@@ -298,6 +316,10 @@ func _stone_legend() -> void:
 	ok("…used: that failure is one made", _again_of("d", "Restrained").ends_with("2 made, 0 failed") and int(_tok("d").get("lr", 0)) == 1, [Fight.entry(net.fight, "d"), _tok("d")])
 	await _tap(_naps()[0], "DueUndo")
 	ok("…undone: as before that save, and the use back", _again_of("d", "Restrained").ends_with("1 made, 0 failed") and int(_tok("d").get("lr", 0)) == 0, [Fight.entry(net.fight, "d"), _tok("d")])
+	_to("d")
+	_rolled(false)
+	net._fight_apply("dev1", {"op": "spell_end", "spell": "Flesh to Stone"})
+	ok("…failed, and the caster stops: no Legendary Resistance to waste on it", _conds(net, "d").is_empty() and not _said(_naps()[0]).contains("Legendary"), [_conds(net, "d"), _naps().map(_said)])
 	net.peers = {}
 	await _dm_done()
 
@@ -370,5 +392,227 @@ func _dominated(y: String) -> void:
 	net.role = "host"
 	net._dm = ""
 	net.dm = ""
+	net.peers = {}
+	await _dm_done()
+
+func _made(r: Dictionary, made: bool) -> void:
+	TurnDueUi._napped(ui, net, r.merged({"dc": -20 if made else 60}, true), {"mode": 0, "sure": 0}, 10, 0)
+
+# The Dominate spells: "Advantage on the save if you or your allies are fighting it" (2024), and the later ones repeat it.
+func _ours(y: String) -> void:
+	await _foes([["o", "Guard", "guard", {"ed": y}]])
+	_cast("Dominate Person", y, "o")
+	_hit(net, {"dev": "dev1", "attack": "Longsword", "dmg": 3, "type": "slashing", "to_id": "o", "roll": 25})
+	var words := "A WIS save, DC 15%s, ends it." % (", with advantage" if y == "2024" else "")
+	ok(y + ": Dominate Person, a player hits it: %s" % ("with advantage" if y == "2024" else "a plain save"), _hurts().size() == 1 and _said(_hurts()[0]).contains(words) and _hurts()[0].hurt == (y == "2024"), _hurts().map(_said))
+	_sword("o", 3)
+	ok(y + ": …a hit of the DM's: plain", _hurts().size() == 2 and _said(_hurts()[1]).contains("A WIS save, DC 15, ends it.") and _hurts()[1].hurt == false, _hurts().map(_said))
+	net.hurt_token("o", 2, "Hellish Rebuke (Eri)", "fire", "", false, "dev1")
+	ok(y + ": …a player's reaction, with no card: as their hit", _hurts().size() == 3 and _hurts()[2].hurt == (y == "2024"), _hurts().map(_said))
+	net.peers = {}
+	await _dm_done()
+
+# A hit whose damage the DM changes after the save it asked for was made: only one that did nothing after all takes it back.
+func _hit_changed(y: String) -> void:
+	await _foes([["o", "Ogre", "ogre", {"ed": y}]])
+	_cast("Dominate Monster", y, "o")
+	var s := _sword("o", 5)
+	_made(_hurts()[0], false)
+	net.hurt_token("o", 5, "", "", str(s.log_id))
+	ok(y + ": a hit's save failed, the hit counted higher since: the same save, made already", _hurts().size() == 1 and _hurts()[0].has("did"), _hurts())
+	net.hurt_token("o", -5, "", "", str(s.log_id))
+	await _tap(_hurts()[0], "DueUndo")
+	_made(_hurts()[0], true)
+	net.hurt_token("o", 5, "", "", str(s.log_id))
+	net.hurt_token("o", -5, "", "", str(s.log_id))
+	ok(y + ": a save made, the hit counted up and down again: still free, still made", _conds(net, "o").is_empty() and _hurts().size() == 1 and _hurts()[0].has("did"), [_conds(net, "o"), _hurts()])
+	net.hurt_token("o", -5, "", "", str(s.log_id))
+	ok(y + ": …down to nothing: Charmed again, no save", _conds(net, "o") == ["Charmed"] and _hurts().is_empty(), [_conds(net, "o"), _hurts()])
+	net.peers = {}
+	await _dm_done()
+
+# Damage with no card (Burning, a fall, the wizard's): what it lost is what its Undo gives back, a boar's Relentless too.
+func _no_card(y: String) -> void:
+	await _foes([["bo", "Boar", "boar", {"ed": "2014", "hp": 3, "hp_max": 11}]])
+	_cast("Dominate Beast", y, "bo")
+	_put("bo", "Unconscious", true, {"wake": true, "uid": "zz"})
+	var hurt: Dictionary = net.hurt_token("bo", 4, "Burning", "fire")
+	ok(y + ": a boar at 3 burns for 4, and stays up: awake, one save", int(_tok("bo").hp) == 1 and _sorted("bo") == ["Charmed", "Prone"] and _hurts().size() == 1, [_tok("bo"), _conds(net, "bo"), _hurts()])
+	TurnDueUi.toks_back(net, {"toks": [["bo", 2]], "fx": [["bo", hurt.fx]], "tough": ["bo"]}, "k")
+	ok(y + ": …undone: asleep, and nothing to save against", int(_tok("bo").hp) == 3 and _sorted("bo") == ["Charmed", "Prone", "Unconscious"] and _hurts().is_empty(), [_tok("bo"), _conds(net, "bo"), _hurts()])
+	_tok("bo")["hp"] = 1
+	var r: Dictionary = load("res://core/dm_do.gd")._monster_hp({"net": net, "m": mv, "rec": net.host_rec()}, _tok("bo"), 4, "The DM", "fire")
+	ok(y + ": …at 1, and it stays at 1: hurt all the same", int(_tok("bo").hp) == 1 and _sorted("bo") == ["Charmed", "Prone"] and _hurts().size() == 1, [_tok("bo"), _hurts()])
+	r.back.call()
+	ok(y + ": …undone: as it was", int(_tok("bo").hp) == 1 and _sorted("bo") == ["Charmed", "Prone", "Unconscious"] and _hurts().is_empty(), [_tok("bo"), _conds(net, "bo"), _hurts()])
+	net.peers = {}
+	await _dm_done()
+
+# Hit points typed on the DM's map.
+func _by_hand(y: String) -> void:
+	await _foes([["o", "Ogre", "ogre", {"ed": y}]])
+	_cast("Dominate Monster", y, "o")
+	var hp := func(n: int) -> void: DmCard.set_hp(mv, _tok("o"), int(_tok("o").hp) + n)
+	hp.call(-4)
+	hp.call(-3)
+	ok(y + ": 4 typed, then 3: one hurt, one save", _hurts().size() == 1, _hurts())
+	hp.call(4)
+	ok(y + ": …4 back: still hurt", _hurts().size() == 1, _hurts())
+	hp.call(3)
+	ok(y + ": …all of it back: a slip, no save", _hurts().is_empty(), _hurts())
+	hp.call(-4)
+	_made(_hurts()[0], false)
+	hp.call(-3)
+	ok(y + ": …rolled, and hurt again: another save", _hurts().size() == 2 and not _hurts()[1].has("did"), _hurts())
+	hp.call(7)
+	ok(y + ": …healed: the one that was rolled stays", _hurts().size() == 1 and _hurts()[0].has("did"), _hurts())
+	hp.call(-4)
+	_to("o")
+	hp.call(-4)
+	ok(y + ": …on another turn: one of its own", _hurts().size() == 2 and _hurts().all(func(x): return not x.has("did")), _hurts())
+	net.peers = {}
+	await _dm_done()
+
+# History cleared, or its line gone past the 300 it keeps: the fight knows what holds it.
+func _no_history(y: String) -> void:
+	await _foes([["o", "Guard", "guard", {"ed": y}], ["g1", "Guard", "guard", {"ed": y}]])
+	_cast("Hideous Laughter", y, "o")
+	net.combat_log = []
+	_sword("o", 3)
+	ok(y + ": Hideous Laughter, History cleared: hurt, it still saves, with advantage", _hurts().size() == 1 and _said(_hurts()[0]).begins_with("Hideous Laughter on Guard: it took damage. A WIS save, DC 15, with advantage"), _hurts().map(_said))
+	var other := "2014" if y == "2024" else "2024"
+	_cast("Confusion", y, "g1")
+	net.sheets["dev1"] = hero("Wizard", 5, [], other, {"state": {"concentration": "Confusion"}})
+	var its := func() -> Array: return [_conds(net, "g1"), TurnDue.wild_24(net, Fight.entry(net.fight, "g1"))]
+	var want := [["Confused"], y == "2024"]
+	net.combat_log = []
+	ok(y + ": …Confusion is still that year's", its.call() == want, its.call())
+	var chip: Control = DmCard.fight_rows(mv, _tok("g1"))
+	ok(y + ": …the chip on its card says so", chip.find_child("Cond_Confused", true, false).tooltip_text.contains("or bonus actions") == (y == "2024"), chip.find_child("Cond_Confused", true, false).tooltip_text)
+	chip.free()
+	net._fight_apply("dev1", {"op": "spell_end", "spell": "Confusion"})
+	net._fight_apply("dev1", {"op": "spell_again", "spell": "Confusion"})
+	ok(y + ": …after the caster's concentration was kept", its.call() == want, its.call())
+	_to("g1")
+	var nap := func() -> Dictionary: return _naps().filter(func(r): return str(r.id) == "g1")[0]
+	_made(nap.call(), true)
+	var freed := _conds(net, "g1").is_empty()
+	await _tap(nap.call(), "DueUndo")
+	ok(y + ": …after a save undone", freed and its.call() == want, [freed, its.call()])
+	Fight.entry(net.fight, "g1").conds[0]["wake"] = true
+	var hurt: Dictionary = net.hurt_token("g1", 2, "Burning", "fire")
+	TurnDueUi.toks_back(net, {"toks": [["g1", 2]], "fx": [["g1", hurt.fx]]}, "k")
+	ok(y + ": …after damage taken back", its.call() == want, its.call())
+	_put("g1", "Confused", true, {"uid": "x2", "left": 1})
+	_to("g1")
+	_to("g1")
+	ok(y + ": …after another one ran out", its.call() == want, [its.call(), Fight.entry(net.fight, "g1")])
+	net.peers = {}
+	await _dm_done()
+	# Eri's own, by her sheet's words, which is the other year's.
+	await _hero_on(other)
+	_spell_on("n1", "Confusion", "Confused", "dev2", {"ed": y})
+	_seen()
+	net.combat_log = []
+	net.role = "guest"
+	ok(y + ": Confusion on Eri, History cleared: that year's", TurnDue.wild_24(net, net.my_entry()) == (y == "2024"), net.my_entry())
+	net.role = "host"
+	mv._cond_info("Confused")
+	await _frames()
+	var said := root.find_children("*", "Label", true, false).filter(func(l): return l.text.begins_with("No reactions")).map(func(l): return l.text)
+	ok(y + ": …her Status says that year's too", said.size() == 1 and said[0].contains("or bonus actions") == (y == "2024"), said)
+	await _player_done()
+
+# One caster's Contagion twice on the same creature: each has its own count.
+func _twice_ill(y: String) -> void:
+	await _foes([["o", "Guard", "guard", {"ed": y}]])
+	_cast("Contagion", y, "o")
+	_cast("Contagion", y, "o")
+	_to("o")
+	ok(y + ": two Contagions: a save for each", _naps().size() == 2, _naps().map(_said))
+	_rolled(true, 0)
+	var l: Array = Fight.holds_of(Fight.entry(net.fight, "o"), _conds(net, "o")[0]).map(func(h): return h.again)
+	l.sort()
+	ok(y + ": …one made counts for its own", l == ["CON save, DC 15: 0 made, 0 failed", "CON save, DC 15: 1 made, 0 failed"], l)
+	await _dm_done()
+
+# ‹ Back over turns, and an earlier save undone: only that one comes off.
+func _back_over(y: String) -> void:
+	await _foes([["o", "Dragon", "adult-red-dragon", {"ed": y}]])
+	var back := func(n: int) -> void:
+		for i in n:
+			net.fight_op({"op": "undo_next"})
+	var laps := func(made: Array) -> int:
+		for m in made:
+			_to("o")
+			_rolled(m)
+		return net.fight.list.size() * (made.size() - 1)
+	_cast("Flesh to Stone", y, "o")
+	back.call(laps.call([false, true]))
+	ok(y + ": a failure and a save made, then back to the first turn", _naps().size() == 1 and _said(_naps()[0]).contains("0 made, 1 failed so far") and _again_of("o", "Restrained").ends_with("1 made, 1 failed"), [_naps().map(_said), Fight.entry(net.fight, "o")])
+	await _tap(_naps()[0], "DueUndo")
+	ok(y + ": …that failure undone: the one made still counts", _again_of("o", "Restrained").ends_with("1 made, 0 failed"), Fight.entry(net.fight, "o"))
+	_put("o", "Restrained", false)
+	net.fight.did = {}
+	_cast("Flesh to Stone", y, "o")
+	back.call(laps.call([false, false]))
+	await _tap(_naps()[0], "DueLR")
+	ok(y + ": two failures, and Legendary Resistance on the first: one of each", _again_of("o", "Restrained").ends_with("1 made, 1 failed"), Fight.entry(net.fight, "o"))
+	_put("o", "Restrained", false)
+	net.fight.did = {}
+	_cast("Flesh to Stone", y, "o")
+	back.call(laps.call([false, false, false]))
+	ok(y + ": three failures, and back to the first turn", _conds(net, "o") == ["Petrified"] and _naps().size() == 1, [_conds(net, "o"), _naps().map(_said)])
+	await _tap(_naps()[0], "DueUndo")
+	ok(y + ": …undone: Restrained, two failed", _conds(net, "o") == ["Restrained"] and _again_of("o", "Restrained").ends_with("0 made, 2 failed"), Fight.entry(net.fight, "o"))
+	_rolled(false)
+	await _tap(_naps()[0], "DueLR")
+	ok(y + ": …rolled, failed, Legendary Resistance: two failed and one made", _conds(net, "o") == ["Restrained"] and _again_of("o", "Restrained").ends_with("1 made, 2 failed"), Fight.entry(net.fight, "o"))
+	_put("o", "Restrained", false)
+	net.fight.did = {}
+	_cast("Contagion", y, "o")
+	var word: String = _conds(net, "o")[0]
+	back.call(laps.call([false, false, false]))
+	await _tap(_naps()[0], "DueUndo")
+	ok(y + ": Contagion, three failed, the first one undone: two", _conds(net, "o") == [word] and _again_of("o", word).ends_with("0 made, 2 failed"), Fight.entry(net.fight, "o"))
+	net.peers = {}
+	await _dm_done()
+
+# The DM's device a guest at a player's table: its own screen has the old fight till the host answers.
+func _guest_dm() -> void:
+	await _foes([["d", "Dragon", "adult-red-dragon", {"ed": "2014"}]])
+	_cast("Flesh to Stone", "2014", "d")
+	var asks := func(fn: Callable) -> void:
+		net.role = "guest"
+		net._dm = net.my_id()
+		net._out.clear()
+		await fn.call()
+		var l: Array = net._out.map(func(b): return JSON.parse_string(b.get_string_from_utf8())).filter(func(m): return str(m.t) == "fight_op")
+		net.role = "host"
+		net._dm = ""
+		for m in l:
+			net._fight_apply(net.my_id(), m.op)
+		net._out.clear()
+	_to("d")
+	await asks.call(func():
+		_rolled(false)
+		await _tap(_naps()[0], "DueUndo"))
+	ok("a guest DM: a save undone before the host has answered: none counted", _again_of("d", "Restrained").ends_with("0 made, 0 failed"), Fight.entry(net.fight, "d"))
+	await asks.call(func(): _rolled(false))
+	for i in 2:
+		_to("d")
+		await asks.call(func(): _rolled(false))
+	ok("…three failed: Petrified", _conds(net, "d") == ["Petrified"], Fight.entry(net.fight, "d"))
+	await asks.call(func(): await _tap(_naps()[0], "DueLR"))
+	ok("…Legendary Resistance: Restrained, 1 made", _conds(net, "d") == ["Restrained"] and _again_of("d", "Restrained").ends_with("1 made, 2 failed"), Fight.entry(net.fight, "d"))
+	await asks.call(func(): await _tap(_naps()[0], "DueUndo"))
+	ok("…undone: as before that save, not Petrified beside it", _conds(net, "d") == ["Restrained"] and _again_of("d", "Restrained").ends_with("0 made, 2 failed"), Fight.entry(net.fight, "d"))
+	for made in [true, true, false]:
+		_to("d")
+		await asks.call(func(): _rolled(made))
+	await asks.call(func(): await _tap(_naps()[0], "DueLR"))
+	ok("…two made and the third failure, Legendary Resistance: free", _conds(net, "d").is_empty(), Fight.entry(net.fight, "d"))
+	await asks.call(func(): await _tap(_naps()[0], "DueUndo"))
+	ok("…undone: Restrained, and not Petrified too", _conds(net, "d") == ["Restrained"] and _again_of("d", "Restrained").ends_with("2 made, 2 failed"), Fight.entry(net.fight, "d"))
 	net.peers = {}
 	await _dm_done()

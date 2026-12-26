@@ -34,7 +34,7 @@
 #     "Outlined", Bane "Baned": core/fight.gd mast_put). till: "end", a condition that lasts until the end of the
 #     caster's next turn (2024 Ray of Sickness); an older app goes by its turns. A spell with an attack: on its hit (2024 Ray of Sickness). cond_all: immune to the first of its conditions, none of them (Hypnotic Pattern).
 #     resave: the same save as each of its turns ends (Hold Person). three {ab, then}: that save till three are made (over) or
-#     three failed (then: ["Petrified"], or it stays: Contagion). hurt: "adv" or "plain", a save each time it takes damage.
+#     three failed (then: ["Petrified"], or it stays: Contagion). hurt: "adv", "plain" or "ours" (core/turn_due.gd OURS), a save each time it takes damage.
 # Read once, at the first ask (Reload on the DM's monsters reads it again). A name matches in any case.
 # The app's own file is built in; the DM's or player's own, in_app.json beside their monsters.json
 # (the user, 2026-12-09: "we already have a outside file that is read in, the monsters.json, we

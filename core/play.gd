@@ -2632,10 +2632,10 @@ static func set_condition(ch: Dictionary, name: String, on: bool, undo := false)
 		return end_concentration(ch)
 	return ""
 
-# The same for this character's year: 2024's Grappled does more.
-static func condition_rule(ch: Dictionary, c: String) -> String:
+# The same for this character's year (or y: core/turn_due.gd year): 2024's Grappled does more.
+static func condition_rule(ch: Dictionary, c: String, y := "") -> String:
 	if Lasting.is_one(c):
-		return Lasting.rule(c, _rules(ch) == "2024")
+		return Lasting.rule(c, (y if y != "" else _rules(ch)) == "2024")
 	return str(CONDITION_RULES.get(c, "")) + (" Your attacks have disadvantage against anyone but the one holding you." if c == "Grappled" and _rules(ch) == "2024" else "")
 
 # A condition another's spell holds on this character by their concentration (Entangle, Fear: a failed save

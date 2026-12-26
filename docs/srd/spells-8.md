@@ -14,7 +14,7 @@ The class lists (2014 pages 105–113, 2024 in each class) match `data/srd_spell
 | Clone | p. 125 | p. 115 | The words, its material |  | at the table |
 | Control Weather | p. 131: 10 minutes | p. 120: 10 minutes | The words; 2014's three tables in the text now, 2024's time 10 minutes | spells_high | at the table; **fixed** |
 | Demiplane | p. 134 | p. 122: Sorcerer too | The words |  | at the table |
-| Dominate Monster | p. 137: WIS, advantage in a fight; 8 h with a 9th-level slot | p. 125: the same | `in_app.json`, `save_edge.gd`, `play.gd longer_at`; the save again each time it takes damage: a line and a button for the DM (`core/turn_due.gd _hurts`) | srd_kinds, resave_three | **fixed** |
+| Dominate Monster | p. 137: WIS, advantage in a fight; 8 h with a 9th-level slot | p. 125: the same | `in_app.json`, `save_edge.gd`, `play.gd longer_at`; the save again each time it takes damage: a line and a button for the DM (`core/turn_due.gd _hurts`), in 2024 with advantage when a player's hit did it, else plain; damage the DM types on one turn is one save till it's rolled | srd_kinds, resave_three | **fixed** |
 | Earthquake | p. 139: DEX or Prone; CON for concentration; 5d6 from a building | p. 127: one DEX save for Prone and concentration; 12d6 | 2024's note: one failed save breaks concentration too | srd_area, review5 | **fixed** (2024's words) |
 | Feeblemind | p. 142: 4d6 psychic, then an INT save | — | The damage made save or not (`ui/hit_card.gd player_attack`); what a failure does, in words | spells_high | **fixed** |
 | Glibness | p. 149 | p. 136 | A lower d20 counts as 15 on Charisma checks (`core/play.gd least`) | spells_high | **fixed** |

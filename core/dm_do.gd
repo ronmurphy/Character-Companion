@@ -1329,7 +1329,7 @@ static func _monster_hp(c: Dictionary, tk: Dictionary, n: int, why: String, type
 	var now := int(m._tokens()[i2].get("hp", mx)) if i2 >= 0 else clampi(was - n, 0, mx)
 	var took := was - now
 	return {"was": was, "now": now, "fort": fort[0], "back": func():
-		if took > 0 and on_table and str(fort[1]) != "":
+		if took >= 0 and on_table and str(fort[1]) != "":
 			load("res://ui/turn_due.gd").toks_back(c.net, {"toks": [[id, took]], "fx": [[id, fort[1]]], "tough": [id] if fort[2] else []}, "")
 		elif took != 0:
 			put.call(-took, "Undo", "")}
