@@ -58,6 +58,7 @@ var _here := []  # the spells of the monsters in this fight (_spells_here)
 var _spell := {}  # the one picked (core/monster_saves.gd spell), {} for none
 var _by := ""  # who casts it, "" when nobody's known
 var _typed := false  # picked by its name in "What is it?"
+var _was := {}  # what the DM had set before the pick, back when it's taken off ("Slow" on the way to "Slow poison")
 var _more := {}  # what comes after the first save, as in that record: again, three, unseen or next; hurt; wake
 var _foe := false  # advantage on the first save: they're fighting the caster (the Dominate spells)
 var _who_set := false  # the DM has said who
@@ -254,6 +255,8 @@ func _fill() -> void:
 	for k in [false, true]:
 		_kinds.add_child(_chip("Check" if k else "Save", k == _check, func():
 			_check = k
+			if not k:
+				_named(_what.text)  # (given another name as a check: that spell no more)
 			_fill(), "Kind_" + ("Check" if k else "Save")))
 	for a in ABS:
 		var ab: String = a
@@ -347,8 +350,10 @@ func _pick(s: Dictionary) -> void:
 	var r := MonsterSaves.spell(str(s.name), str(s.year), int(s.get("lv", 0)))
 	if r.is_empty():
 		return
+	_was = {"ab": _ab, "dc": _dc, "dmg": _dmg.text, "half": _half, "cover": _cover, "conds": _conds, "secs": _secs, "held": _held, "more": _more}
 	_spell = r
 	_by = str(s.by)
+	_more = {}
 	if _what.text.strip_edges().to_lower() != str(r.name).to_lower():
 		_what.text = str(r.name)
 	_ab = str(r.ab).to_upper()
@@ -380,12 +385,15 @@ func _unpick() -> void:
 	_spell = {}
 	_by = ""
 	_typed = false
-	_dmg.text = ""
-	_half = true
-	_conds = []
-	_secs = 0
-	_held = "?"
-	_more = {}
+	_ab = _was.ab
+	_dc = _was.dc
+	_dmg.text = _was.dmg
+	_half = _was.half
+	_cover = _was.cover
+	_conds = _was.conds
+	_secs = _was.secs
+	_held = _was.held
+	_more = _was.more
 	_foe = false
 	if not _who_set:
 		_who = _all.duplicate()
@@ -508,6 +516,8 @@ func _send() -> void:
 	if d.is_empty():
 		_err.text = "The damage: dice and a type, like 2d6 fire, or a number. Two kinds: 1d6 bludgeoning plus 2d8 piercing."
 		_err.visible = true
+		await get_tree().process_frame
+		_scroll.ensure_control_visible(_err)
 		return
 	var devs := []
 	for dev in _who:

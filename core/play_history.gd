@@ -306,7 +306,7 @@ func _tok(tk: Dictionary) -> Dictionary:
 			x[k] = tk[k]
 	return x
 
-# A player's copy: the creatures a line of the History names, where they stand now.
+# A player's copy: the creatures a line of the History names, where they stand now. Not one the DM hid: its line has its id.
 func _show_named(e: Dictionary) -> void:
 	var ids := []
 	for k in ["from_id", "to_id", "tid", "tok"]:
@@ -321,7 +321,7 @@ func _show_named(e: Dictionary) -> void:
 		if str(e.get(side[1], "")) == "":
 			names.append(str(e.get(side[0], "")))
 	for tk in _net().table_tokens():
-		if not (tk is Dictionary) or str(tk.get("id", "")) == "" or not (str(tk.id) in ids or (str(tk.get("name", "")) != "" and str(tk.name) in names)):
+		if not (tk is Dictionary) or str(tk.get("id", "")) == "" or tk.get("hide", false) == true or not (str(tk.id) in ids or (str(tk.get("name", "")) != "" and str(tk.name) in names)):
 			continue
 		var x := _tok(tk)
 		if JSON.stringify(_toks.get(str(tk.id), {})) != JSON.stringify(x):

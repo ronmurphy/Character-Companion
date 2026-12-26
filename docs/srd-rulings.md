@@ -215,9 +215,13 @@ Look here before reporting or changing one of these. A choice stands until the o
   Dominate spells there: with advantage when a hostile monster's hit did the damage, plain otherwise. Their first save
   has advantage in a fight, both years.
 - **Fear on a player** is asked again by itself only when the map has a wall between them and the caster as their turn
-  ends. With no map, or one of them not on it, the DM has a line and a button after the turn.
+  ends. With no map, or one of them not on it, the DM has a line and a button after the turn; with the wall there and
+  the phone away, too.
+- **"Not this time"** on a save a player's phone missed is the DM's word: the phone that wakes later doesn't ask for
+  that one. A player who's dead isn't asked; one at 0 hit points is.
 - **A monster's spell cast again** on a later turn is a new casting: whoever the last one held is free. On the same turn
-  it's the same casting, asked of somebody more.
+  it's the same casting, asked of somebody more. (The DM's app started again in between doesn't know which turn it was
+  cast on, and takes it for the same one.) Two casters' same spell are two: each one's own hold, over with its own.
 - **Not on Call a save's list**, since the app can't go on with them there: 2014's Contagion and Ray of Enfeeblement
   (attack rolls), 2014's Sleep and Power Word Stun (by hit points), Phantasmal Killer and Weird (each failed save hurts
   again).

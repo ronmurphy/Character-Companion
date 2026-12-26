@@ -223,10 +223,14 @@ func _hook(n) -> void:
 		for sig in ["fight_changed", "turn_changed", "map_changed", "sheets_changed"]:
 			net.connect(sig, func(): _dirty = true)
 		net.combat_changed.connect(func():  # a player's hit under Hideous Laughter, how their save went (core/turn_due.gd _players)
-			if net != null and net.is_dm():
-				_dirty = true)
+			_saves_look = net != null and net.is_dm())
 
 var _turn_at := ["", 0]  # the turn that's on, and when it began here
+var _saves_look := false
+var _saves_said := "[]"  # the DM's lines of players' saves, as shown: made again only when they change (a tap would be lost)
+
+func _saves_now() -> String:
+	return str(TurnDue.rows(net).filter(func(r): return r.kind == "save").map(func(r): return [r.k, r.lead, r.text, r.adv, TurnDue.asked_said(r) if r.has("did") else ""])) if net.is_dm() else "[]"
 
 func _process(_d: float) -> void:
 	_hook(get_tree().root.get_node_or_null("TableNet"))
@@ -247,7 +251,10 @@ func _process(_d: float) -> void:
 		_turn_at = [net._turn_key(), Time.get_ticks_msec()]
 	elif int(_turn_at[1]) > 0 and Time.get_ticks_msec() - int(_turn_at[1]) > TurnDue.late_ms + 200:
 		_turn_at[1] = 0
-		_dirty = _dirty or net.is_dm()
+		_saves_look = net.is_dm()
+	if _saves_look and not _dirty:
+		_dirty = _saves_now() != _saves_said
+	_saves_look = false
 	# Hit points or death saves changed (a hit, a heal on the sheet): the strip and circles follow.
 	var now := Time.get_ticks_msec()
 	if now - _ds_at > 400 and not ch.is_empty():
@@ -261,6 +268,7 @@ func _process(_d: float) -> void:
 				_map._canvas.queue_redraw()  # your token darkens when you're down (map_view._player_down)
 	if _dirty and not _typing_here():
 		_dirty = false
+		_saves_said = _saves_now()
 		_build()
 		var k := _all_down_key(net.fight)
 		if k != "" and k != _end_asked:

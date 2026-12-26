@@ -2261,7 +2261,7 @@ func _drag_watch() -> void:
 
 var _mconc_at := 0
 var _mconc_off := {}  # a monster → {spell, key: the turn it ended on, down: by dropping, or being Incapacitated}
-var _mconc_ask := {}  # a save the DM called for it: the hit's id → {id, spell, conds}
+var _mconc_ask := {}  # a save the DM called for it: the hit's id → {id, spell, conds, had: which of them something else had on them already}
 
 func conc_of(id: String) -> String:
 	return str(Fight.entry(fight, id).get("mconc", "")) if in_fight() else ""
@@ -2312,9 +2312,9 @@ func conc_asked(hits: Array, id: String, conds: Array) -> void:
 		var p := id_of_dev(str(log_entry(str(hits[i])).get("to_dev", "")))
 		var had: Array = Fight.entry(fight, p).get("conds", []).map(func(c): return str(c.n))
 		var also := U.ag(U.dg(log_entry(str(hits[i])), "rider"), "with")  # (2024's Hideous Laughter: Prone till it ends)
-		var mine := conds.filter(func(n): return not (n in had) and (n != "Prone" or n in also))
+		var mine := conds.filter(func(n): return n != "Prone" or n in also)
 		if p != "" and mine.size() and conc_of(id) != "":
-			_mconc_ask[str(hits[i])] = {"id": id, "spell": conc_of(id), "conds": mine, "to": p}
+			_mconc_ask[str(hits[i])] = {"id": id, "spell": conc_of(id), "conds": mine, "to": p, "had": had}
 
 # A monster casts that spell now (ui/save_call.gd): the same one again on a later turn is a new casting, and whoever the
 # last one held is free. On the same turn it's the same one, asked of somebody more.
@@ -2352,10 +2352,18 @@ func _mconc_tick(now: int) -> void:
 			continue  # their save isn't in yet
 		var pe: Dictionary = Fight.entry(fight, str(q.to))
 		q.conds = (q.conds as Array).filter(func(n):
-			var c: Dictionary = Fight._cond_of(pe, n)
-			if not c.is_empty() and conc_of(str(q.id)) == str(q.spell):
-				fight_op({"op": "cond", "id": str(q.to), "n": n, "on": true, "left": int(c.get("left", -1)), "by": "m:" + str(q.id), "spell": str(q.spell), "who": str(q.id), "again": str(c.get("again", "")), "then": U.dg(c, "then"), "wake": c.get("wake", false) == true, "of": U.dg(c, "of")})
-			return c.is_empty())
+			# That save's own hold, beside another's (two mages' Hold Person); a plain call's has no name.
+			var l0 := Fight.holds_of(pe, n)
+			var l1 := l0.filter(func(x): return str(x.get("uid", "")) == hid)
+			if l1.is_empty() and l0.size() == 1 and str(l0[0].get("uid", "")) == "" and not n in U.ag(q, "had"):
+				l1 = l0
+			if l1.size() and conc_of(str(q.id)) == str(q.spell):
+				var c: Dictionary = l1[0]
+				var op := {"op": "cond", "id": str(q.to), "n": n, "on": true, "left": int(c.get("left", -1)), "by": "m:" + str(q.id), "spell": str(q.spell), "who": str(q.id), "again": str(c.get("again", "")), "then": U.dg(c, "then"), "wake": c.get("wake", false) == true, "of": U.dg(c, "of"), "uid": str(c.get("uid", ""))}
+				if c.has("since"):
+					op["since"] = str(c.since)
+				fight_op(op)
+			return l1.is_empty())
 		q["n"] = int(q.get("n", 0)) + 1
 		if l.get("saved", true) != false or (q.conds as Array).is_empty() or int(q.n) > 20:  # (their sheet's word is a moment behind their save)
 			_mconc_ask.erase(hid)
@@ -2439,7 +2447,8 @@ func _fix(id: String, back: int, why: String, how := {}) -> void:
 				_skip_save(k, why)
 		_three_less(id, U.dg(rec, "ended"), why)
 		# A save made as a turn ended, undone: they're in it again, as they were.
-		if rec.get("ended") is Dictionary and rec.ended.has("rec"):
+		# Not when what put them in it was itself undone since.
+		if rec.get("ended") is Dictionary and rec.ended.has("rec") and log_entry(str(rec.ended.rec.uid)).get("undone", false) != true:
 			var was: Dictionary = rec.ended
 			rec.ended = {}
 			var P = load("res://core/play.gd")
@@ -3565,6 +3574,8 @@ func _hit_in(h: Dictionary) -> void:
 			_skipped.erase(str(h.id))
 			_save_pads.erase(str(h.id))
 			return
+	if not _again_of(str(h.get("again_of", ""))).is_empty():
+		_again_fill(h, _again_of(str(h.again_of)))
 	await _fx_wait(h)
 	if not is_inside_tree():
 		return
@@ -3723,46 +3734,67 @@ func _again_turns() -> void:
 		return
 	if not _turn_past(was):
 		return  # the DM's Undo of a Next
+	var asks := []  # each has its line before the first card opens: the DM's screen knows they're coming
 	for r in l.duplicate():
 		if not _still_held(r):
 			_again_drop(str(r.get("uid", "")))
 			continue
-		if str(r.get("not", "")) == was or r.get("turns", true) == false or not again_line(str(r.uid), was).is_empty():  # (or the DM asked for it, this phone asleep)
+		if str(r.get("not", "")) == was or r.get("turns", true) == false or not again_line(str(r.uid), was).is_empty():
 			continue
+		if dids().has("%s|save|%s|%s" % [was, str(my_any_entry().get("id", "")), str(r.uid)]):
+			continue  # the DM asked for it, or said not this time, this phone asleep (core/turn_due.gd _missed)
 		if r.get("unseen", false) == true and not _out_of_sight(str(r.get("from_id", ""))):
 			continue
 		var h := {"id": new_id(), "for": was, "to_dev": my_id(), "to": char_name(ch), "from": str(r.get("from", "")), "from_id": str(r.get("from_id", "")), "art": str(r.get("art", "")),
 			"attack": str(r.get("attack", "")), "dmg": 0, "type": "", "half": false, "save_only": true, "save_ab": str(r.get("ab", "con")), "dc": int(r.get("dc", 10)),
 			"hide_dc": r.get("hide", false) == true, "ask": true, "again_of": str(r.uid)}
-		if r.get("heavy", false) == true:
-			h["heavy"] = true  # 2024's Heightened Spell: every save against it
-		if r.get("sight", false) == true and _in_sight(str(h.from_id)):
-			h["sight"] = true
-		if r.has("conc"):  # a spell's, over when its caster stops concentrating
-			h.merge({"conc": true, "from_dev": str(r.conc)})
+		_again_fill(h, r)
 		var e: Dictionary = h.duplicate()
 		e.merge({"k": "hit", "at": Time.get_unix_time_from_system()})
 		log_put(e)
-		await _hit_in(h)
+		_save_pads[str(h.id)] = null  # (its card comes: no "Roll my save" in the history)
+		asks.append(h)
+	for h in asks:
+		if _again_on(str(h.again_of)):
+			await _hit_in(h)
+		else:  # over while an earlier card was open
+			_skip_save(str(h.id), AGAIN_OVER)
+			_skipped.erase(str(h.id))
+			_save_pads.erase(str(h.id))
+
+# What a save against that one always has, whoever asks for it: this phone as a turn ends, or the DM.
+func _again_fill(h: Dictionary, r: Dictionary) -> void:
+	if r.get("heavy", false) == true:
+		h["heavy"] = true  # 2024's Heightened Spell: every save against it
+	if r.get("sight", false) == true and _in_sight(str(r.get("from_id", ""))):
+		h["sight"] = true
+	if r.has("conc"):  # a spell's, over when its caster stops concentrating
+		h.merge({"conc": true, "from_dev": str(r.conc)}, true)
+	if str(h.get("for", "")).contains("/"):
+		r["last"] = str(h["for"])  # that turn's is asked for (core/turn_due.gd _missed)
 
 # "With disadvantage if the tarrasque is within line of sight": it's up, and no wall between (core/walls.gd).
-func _in_sight(id: String) -> bool:
+func _in_sight(id: String, me: Dictionary = load("res://ui/table_map.gd").my_token(self)) -> bool:
 	var it := table_token(id)
-	var me: Dictionary = load("res://ui/table_map.gd").my_token(self)
 	return not it.is_empty() and int(it.get("hp", 1)) > 0 and not me.is_empty() and not load("res://ui/target_pick.gd").walled(Walls.sight_walls(host_rec()), me, it, true)
 
 # "If the creature ends its turn in a space where it doesn't have line of sight to you" (Fear, both years): a wall between.
 # With no map, or one of them not on it, nobody knows: not asked by itself.
-func _out_of_sight(id: String) -> bool:
-	return not table_token(id).is_empty() and not load("res://ui/table_map.gd").my_token(self).is_empty() and not _in_sight(id)
+func _out_of_sight(id: String, me: Dictionary = load("res://ui/table_map.gd").my_token(self)) -> bool:
+	return not table_token(id).is_empty() and not me.is_empty() and not _in_sight(id, me)
 
-# The last save asked against what that hit did (uid) for this damage or this turn's end (why), {} for none. but: not this one.
+# The last save asked against what that hit did (uid) for this damage or this turn's end (why), one taken back only when
+# there's no other; {} for none. but: not this one.
 func again_line(uid: String, why: String, but := "") -> Dictionary:
+	var off := {}
 	for i in range(combat_log.size() - 1, -1, -1) if uid != "" and why != "" else []:
 		var e = combat_log[i]
 		if e is Dictionary and str(e.get("again_of", "")) == uid and str(e.get("for", "")) == why and str(e.get("id", "")) != but:
-			return e
-	return {}
+			if e.get("undone", false) != true:
+				return e
+			if off.is_empty():
+				off = e
+	return off
 
 # What has this character save each time they take damage (Hideous Laughter, a Dominate spell), as it hurts them now: for the
 # DM's line (core/turn_due.gd _players). Not what this same hit put on.
@@ -3771,15 +3803,18 @@ func _hurt_under(hid: String) -> Array:
 	return l.filter(func(r): return str(r.get("hurt", "")) != "" and str(r.get("uid", "")) != hid and _still_held(r)).map(func(r): return str(r.uid))
 
 # One of three (Flesh to Stone) taken back: only its own comes off the count; when a later one ended it, it's as that one
-# found it, less this.
+# found it, less this. (Not when this was of the other kind: there are three still.)
 func _three_less(id: String, was: Dictionary, why: String) -> void:
 	var uid := str(was.get("three", ""))
-	if uid == "" or was.has("rec"):
+	if uid == "" or was.has("rec") or log_entry(uid).get("undone", false) == true:
 		return
 	if _again_of(uid).is_empty():
 		for k in _hits.keys():
 			var x: Dictionary = U.dg(_hits[k], "ended")
 			if k != id and str(U.dg(x, "rec").get("uid", "")) == uid:
+				if log_entry(k).get("saved", false) != log_entry(id).get("saved", false):
+					U.dg(x.rec, "count").erase(id)
+					break
 				_fix(k, -1, why)
 				if not _again_of(uid).is_empty():
 					U.dg(_again_of(uid), "count")[k] = log_entry(k).get("saved", false) == true
