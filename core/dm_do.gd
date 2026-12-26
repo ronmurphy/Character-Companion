@@ -1309,12 +1309,13 @@ static func _monster_hp(c: Dictionary, tk: Dictionary, n: int, why: String, type
 	var was := int(tk.get("hp", mx))
 	var id := str(tk.get("id", ""))
 	var on_table: bool = c.net != null and not c.net.table_token(id).is_empty() and m._table_map(c.rec)
-	var fort := ["", ""]  # a zombie's Undead Fortitude, in words; and what its Undo goes by (core/table_net.gd hurt_token)
+	var fort := ["", "", false]  # a zombie's Undead Fortitude, in words; what its Undo goes by; a boar's Relentless used (core/table_net.gd hurt_token)
 	var put := func(by: int, w: String, ty: String):
 		if on_table:
 			var hurt: Dictionary = c.net.hurt_token(id, by, w, ty, "", by < 0 and ty != "")
 			fort[0] = str(hurt.get("fort", ""))
 			fort[1] = str(hurt.get("fx", ""))
+			fort[2] = hurt.get("tough", false) == true
 		else:
 			var i := _i_of(m, id)
 			if i >= 0:
@@ -1329,7 +1330,7 @@ static func _monster_hp(c: Dictionary, tk: Dictionary, n: int, why: String, type
 	var took := was - now
 	return {"was": was, "now": now, "fort": fort[0], "back": func():
 		if took > 0 and on_table and str(fort[1]) != "":
-			load("res://ui/turn_due.gd").toks_back(c.net, {"toks": [[id, took]], "fx": [[id, fort[1]]]}, "")
+			load("res://ui/turn_due.gd").toks_back(c.net, {"toks": [[id, took]], "fx": [[id, fort[1]]], "tough": [id] if fort[2] else []}, "")
 		elif took != 0:
 			put.call(-took, "Undo", "")}
 

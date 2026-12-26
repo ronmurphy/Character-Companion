@@ -10,7 +10,8 @@
 #     "gulp":  id, h, list: [{id, name}] whom it holds (a toad's Swallow, which asks for no save)
 #   and two that wait for no turn, at "now" (the user's pick, 2026-12-25: A of srd-7-14-options-hit-or-drops.jpg):
 #     "harm" for whoever hit an azer up close (core/hit_back.gd heat), gone once it's rolled;
-#     "burst": id, h (core/hit_back.gd burst), list as an area's: a mephit that's down, till the DM has asked who saves
+#     "burst": id, h (core/hit_back.gd burst), list as an area's: a mephit that's down, till the DM has asked who saves.
+#       Called a miss after all, the hit that dropped it takes the burst back (ui/turn_due.gd burst_back)
 extends RefCounted
 
 const Fight := preload("res://core/fight.gd")
@@ -72,12 +73,12 @@ static func unseen(net, id: String) -> bool:
 	var rec: Dictionary = net.host_rec()
 	if rec.is_empty():
 		return false
-	var MapShade = load("res://ui/fx/map_shade.gd")
-	var far := 0
-	for e in net.fight.get("list", []):
-		if str(e.get("dev", "")) != "":
-			far = maxi(far, MapShade.darkvision(net.sheet_for(str(e.dev))))
-	return MapShade.hidden_ids(rec, false, far).has(id)
+	# Each player's own eyes, from where their token stands: one who sees it is enough.
+	var them: Array = net.fight.get("list", []).filter(func(e): return str(e.get("dev", "")) != "")
+	if them.is_empty():
+		return load("res://ui/fx/map_shade.gd").hidden_ids(rec, false, 0).has(id)
+	var SenseCard = load("res://ui/sense_card.gd")
+	return them.all(func(e): return SenseCard.unseen(net, e, str(e.dev)).has(id))
 
 # At 0 hit points and not dead yet: a troll "dies only if it starts its turn with 0 hit points and doesn't regenerate"
 # (both years). In a fight only, till the DM says it's dead.
@@ -204,19 +205,25 @@ static func bursts(net, waiting := false) -> Array:
 		var at := "%s|%s" % [str(net.fight.get("id", "")), id]
 		if not tk.has("hp") or int(tk.hp) > 0 or clings(net, id):
 			_near.erase(at)
+			# Its hit points put back by hand (a kill that wasn't one?): what its burst did can still be undone, this turn.
+			var was: Dictionary = did.get("burst|" + id, {})
+			if not waiting and tk.has("hp") and int(tk.hp) > 0 and str(was.get("on", "-")) == net._turn_key() and (was.get("hits", []) as Array).size() + (was.get("toks", []) as Array).size() > 0:
+				out.append({"k": "burst|" + id, "kind": "burst", "at": "now", "id": id, "h": HitBack.burst(Monsters.of(tk)), "list": [], "did": was,
+					"lead": "%s is up again. Its burst" % Reminders.short_name(str(e.get("name", "?"))), "text": "", "short": ""})
 			continue
 		var b := HitBack.burst(Monsters.of(tk))
 		var k := "burst|" + id
-		if b.is_empty() or (did.has(k) and (waiting or str(did[k].get("on", "")) != net._turn_key())) or load("res://ui/hit_card.gd").knocked(net, id):
+		var done: bool = did.has(k) and did[k].get("up", false) != true  # (it was up again since: asked anew)
+		if b.is_empty() or (done and (waiting or str(did[k].get("on", "")) != net._turn_key())) or load("res://ui/hit_card.gd").knocked(net, id):
 			continue
 		if not _near.has(at):
-			_near[at] = near(net, tk, int(b.feet), str(b.type), false)
+			_near[at] = near(net, tk, int(b.feet), b, false)
 		if not (_near[at] as Array).any(func(x): return x.on):
 			continue  # nobody was near it
 		var what := HitBack.dice_words(b)
 		var name_ := Reminders.short_name(str(e.get("name", "?")))
 		out.append({"k": k, "kind": "burst", "at": "now", "id": id, "h": b, "list": _near[at], "lead": "%s bursts" % name_,
-			"text": "%s save, DC %d, for everyone within %d ft%s." % [str(b.ab).to_upper(), int(b.dc), int(b.feet), (": %s%s" % [what, ", half on a success" if b.half else ""]) if what != "" else ""], "short": ""}.merged({"did": did[k]} if did.has(k) else {}))
+			"text": "%s save, DC %d, for everyone within %d ft%s." % [str(b.ab).to_upper(), int(b.dc), int(b.feet), (": %s%s" % [what, ", half on a success" if b.half else ""]) if what != "" else ""], "short": ""}.merged({"did": did[k]} if done else {}))
 	return out
 
 static func _name(net, id: String, hide: Dictionary) -> String:
@@ -287,7 +294,7 @@ static func _regen(net, e: Dictionary, tk: Dictionary, st: Dictionary, t: String
 static func _around(net, e: Dictionary, tk: Dictionary, st: Dictionary, t: String, out: Array) -> void:
 	var a := TurnHarm.aura(st)
 	if a.size():
-		var list := near(net, tk, int(a.feet), str(a.type), a.choice == true)
+		var list := near(net, tk, int(a.feet), a, a.choice == true)
 		var k := "%s|area|%s|%s" % [t, str(e.id), str(a.name)]
 		if list.any(func(x): return x.on) or net.dids().has(k):
 			out.append({"k": k, "kind": "area", "at": str(a.at), "id": str(e.id), "h": a, "burns": a.burns == true, "list": list,
@@ -307,8 +314,10 @@ static func _around(net, e: Dictionary, tk: Dictionary, st: Dictionary, t: Strin
 			"lead": str(b.name), "text": "%s %s now, to %s." % [str(b.dice), str(b.type), "whoever holds it or is held by it" if b.held == true else "whoever holds it"], "short": "%s: %s %s" % [str(b.name), str(b.dice), str(b.type)]})
 
 # Everyone in this fight round that token, the nearest first: ticked when the aura reaches them (a player just out of
-# reach is there to be ticked by hand). choice: only whom it likes: its own side isn't ticked.
-static func near(net, tk: Dictionary, feet: int, type: String, choice: bool) -> Array:
+# reach is there to be ticked by hand). h: its damage; whom none of its types can hurt is left out (a 2024 balor's fire
+# and force reach a hell hound). choice: only whom it likes: its own side isn't ticked.
+static func near(net, tk: Dictionary, feet: int, h: Dictionary, choice: bool) -> Array:
+	var types: Array = [str(h.get("type", ""))] + (h.get("plus", []) as Array).map(func(p): return str(p.type))
 	var TP = load("res://ui/target_pick.gd")
 	var rec: Dictionary = net.host_rec()
 	var sq: int = net.grid_feet()
@@ -320,7 +329,7 @@ static func near(net, tk: Dictionary, feet: int, type: String, choice: bool) -> 
 		if id == str(tk.get("id", "")) or not x.has("c") or not tk.has("c"):
 			continue
 		var player: bool = str(e.get("dev", "")) != ""
-		if not player and ((x.has("hp") and int(x.hp) <= 0) or int(Monsters.after_defences(Monsters.of(x), 10, type)[0]) <= 0):
+		if not player and ((x.has("hp") and int(x.hp) <= 0) or types.all(func(y): return int(Monsters.after_defences(Monsters.of(x), 10, y)[0]) <= 0)):
 			continue
 		var far: int = TP.gap(tk, x) * sq
 		if far > feet + (10 if player else 0):

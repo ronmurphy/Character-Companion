@@ -147,7 +147,7 @@ func _tap(r: Dictionary, n: String) -> bool:
 		tap(_up(c))
 	for i in 400:
 		await process_frame
-		if i > 3 and ui._due_busy.is_empty():
+		if i > 3 and TurnDueUi._busy.is_empty():
 			break
 	v.queue_free()
 	return c != null

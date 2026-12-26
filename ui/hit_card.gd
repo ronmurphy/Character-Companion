@@ -766,6 +766,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 			if not cov0.is_empty():
 				s.cov.auto = cov0.auto
 				s.cov["dm"] = cov0.get("dm", false)
+			HitBackUi.again(s, old)  # a Parry it had made that a miss
 			lands = _cover_put(s, int(cov0.get("n", s.cov.auto.get("n", 0))))
 		else:
 			s.how = "rolled %d" % int(r.roll)
@@ -865,6 +866,9 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		lands = false
 	if (edge.none or edge.miss) and s.get("cov") is Dictionary:
 		s.cov["off"] = true
+	if str(r.get("rides", "")) != "":  # another hit's own dice (ui/hit_back.gd _riders)
+		s["rides"] = str(r.rides).left(40)
+		first = HitBackUi.rides_on(s, first)
 	s["pick"] = first
 	# On every map (ui/fx/attack_fx.gd): it hits, misses, dodges (a DEX save made) or shrugs it off.
 	attack_fx_line(net, r, id, "hit" if lands else ("miss" if s.kind == "roll" and not edge.none else ("save" if str(r.get("save_ab", "")).to_lower().begins_with("dex") else "resist")))
@@ -1136,6 +1140,8 @@ static func knocked(net, id: String) -> bool:
 static func knocked_put(net, id: String, hp: int) -> void:
 	if not net.in_fight() or Fight.entry(net.fight, id).is_empty():
 		return  # no fight: no turn order to put the condition in
+	if hp >= 0:
+		load("res://ui/turn_due.gd").burst_back(net, id)  # not dead: nothing burst
 	for uid in KO if hp < 0 else ["ko%d" % clampi(hp, 0, 1)]:
 		if hp >= 0 or Fight.holds_of(Fight.entry(net.fight, id), "Unconscious").any(func(h): return str(h.get("uid", "")) == uid):
 			net.fight_op({"op": "cond", "id": id, "n": "Unconscious", "on": hp >= 0, "left": -1, "uid": uid, "undo": hp < 0})

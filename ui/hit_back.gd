@@ -56,43 +56,80 @@ static func parry(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 	_hc()._cover_put(s, int(s.cov.n))
 	_hc()._dm_apply(tree, t, net, s, holder, miss)
 	for x in _riders(s, holder):
-		x["parried"] = true
-		_hc()._dm_apply(tree, t, net, x, holder, (x.options as Array).find_custom(func(o): return o.get("undo", false) == true))
+		x["parried"] = int(x.pick)
+		_hc()._dm_apply(tree, t, net, x, holder, _nothing(x))
 
-# What came with that hit as rows of their own, after it on the card: Sneak Attack's dice, a Smite's.
+# What came with that hit as rows of their own on the card: Sneak Attack's dice, a Smite's, Divine Strike, a coat of
+# poison, a staff's charges, a slaying arrow. Each says which hit it rides on (rides: ui/sheet.gd _rides), whenever it
+# came; an app from before 2026-12-25 doesn't, and the two it could say are looked for after that hit.
 static func _riders(s: Dictionary, holder: Control) -> Array:
 	var out := []
 	var hits: Array = holder.get_meta("hits", []) if is_instance_valid(holder) else []
-	for x in hits.slice(hits.find_custom(func(y): return is_same(y, s)) + 1):
-		if str(x.get("kind", "")) == "roll":
-			break
-		if str(x.get("id", "")) == str(s.id) and (str(x.what) == "Sneak Attack" or str(x.what).contains("Smite")) and (x.get("options", []) as Array).any(func(o): return o.get("undo", false) == true):
+	var at := hits.find_custom(func(y): return is_same(y, s))
+	var next := range(at + 1, hits.size()).filter(func(i): return str(hits[i].get("kind", "")) == "roll")
+	for i in hits.size():
+		var x: Dictionary = hits[i]
+		if i == at or str(x.get("id", "")) != str(s.id) or _nothing(x) < 0:
+			continue
+		var on: bool = str(x.rides) == str(s.log_id) if x.has("rides") else (i > at and (next.is_empty() or i < int(next[0])) and (str(x.what) == "Sneak Attack" or str(x.what).contains("Smite")))
+		if on:
 			out.append(x)
 	return out
+
+# Its option that takes all of it back: Undo, or "It saved" where that's no damage; -1: none.
+static func _nothing(x: Dictionary) -> int:
+	var all: Array = x.get("options", [])
+	var k := all.find_custom(func(o): return o.get("undo", false) == true)
+	return k if k >= 0 else all.find_custom(func(o): return o.get("on", false) != true and int(o.get("k", 0)) == 0 and int(o.get("up", 0)) == 0 and not o.get("lr", false))
+
+# One that comes once its hit was turned aside already (its player was still picking): nothing, from the start. k: what
+# it would have done.
+static func rides_on(s: Dictionary, k: int) -> int:
+	var hit: Dictionary = load("res://ui/after_hit.gd").lately(str(s.rides))
+	if not hit.has("parry") or hit.options[hit.pick].get("on", false) == true or _nothing(s) < 0:
+		return k
+	s["parried"] = k
+	return _nothing(s)
 
 # The DM's call goes back to a hit: not parried after all, and its reaction is there again.
 static func settle(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control, k: int) -> void:
 	if not s.has("parry") or s.options[k].get("on", false) != true:
 		return
-	if s.parry.get("spent", false) == true:
-		net.fight_op({"op": "reacted", "id": str(s.id), "on": false})
-	s.erase("parry")
-	s.cov.erase("parry")
-	s.cov.erase("parry_name")
-	_hc()._cover_put(s, int(s.cov.n))
+	if not beaten(s):
+		if s.parry.get("spent", false) == true:
+			net.fight_op({"op": "reacted", "id": str(s.id), "on": false})
+		s.erase("parry")
+		s.cov.erase("parry")
+		s.cov.erase("parry_name")
+		_hc()._cover_put(s, int(s.cov.n))
 	for x in _riders(s, holder):
-		if x.get("parried", false) == true:
+		if x.has("parried"):
+			var was := int(x.parried)
 			x.erase("parried")
-			_hc()._dm_apply(tree, t, net, x, holder, 0)
+			_hc()._dm_apply(tree, t, net, x, holder, was)
+
+# The same attack, turned by its player after the Parry (2024's Peerless Skill): its new roll is against the AC the Parry
+# made, and the reaction stays spent.
+static func again(s: Dictionary, old: Dictionary) -> void:
+	if old.has("parry") and s.get("cov") is Dictionary and s.cov.has("roll"):
+		s["parry"] = (old.parry as Dictionary).merged({"after": true})
+		s.cov["parry"] = int(old.parry.n)
+		s.cov["parry_name"] = str(old.parry.name)
+
+# …and it's over that AC too.
+static func beaten(s: Dictionary) -> bool:
+	return s.has("parry") and s.parry.get("after", false) == true and int(s.cov.roll) >= int(s.cov.ac) + int(s.cov.n) + int(s.parry.n)
 
 static func parry_line(s: Dictionary) -> String:
 	if not s.has("parry"):
 		return ""
+	if s.options[s.pick].get("on", false) == true:
+		return "%s: AC %d for this hit, and it hits all the same. Its reaction is used." % [str(s.parry.name), int(s.cov.ac) + int(s.cov.n) + int(s.parry.n)]
 	return "%s: AC %d for this hit, so it misses. Its reaction is used.%s" % [str(s.parry.name), int(s.parry.ac), (" Now %s at %s, if it's in reach." % [str(s.parry.then), str(s.who)]) if str(s.parry.then) != "" else ""]
 
 # For whoever it turned aside (core/table_net.gd _log_merge).
 static func parry_said(s: Dictionary) -> String:
-	if not s.has("parry"):
+	if not s.has("parry") or s.options[s.pick].get("on", false) == true:
 		return ""
 	var what := str(s.what)
 	return "%s turns your %s aside.%s" % [str(s.to), what if what != "" else "attack", " No damage." if int(s.applied) <= 0 else ""]
@@ -153,6 +190,8 @@ static func heat_line(net, s: Dictionary) -> String:
 	if s.get("hot", false) != true:
 		return ""
 	var d = net.dids().get("hot|%s|%s" % [str(s.by_id), str(s.log_id)])
+	if d is Dictionary and (d.get("hits", []) as Array).size() + (d.get("toks", []) as Array).size() == 0:
+		return "%s: %s" % [str(s.heat.name), str(d.t)]
 	return "%s: %s to %s" % [str(s.heat.name), ("%s %s" % [str(s.heat.dice), str(s.heat.type)]) if not d is Dictionary else str(d.t), str(s.who)]
 
 # As it drops: what its burst asks, in words when there's no fight whose turn order asks it.

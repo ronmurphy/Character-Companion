@@ -1535,6 +1535,9 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 		var was := int(tk.get("hp", mx))
 		tk["hp"] = clampi(was - n, 0, mx)
 		var monster: bool = not tk.get("me", false) and str(tk.get("owner", "")) == ""
+		# The hit that dropped it was a miss, or is undone: it never burst.
+		if was <= 0 and int(tk.hp) > 0 and monster and (why == "Undo" or (log_id != "" and str(log_entry(log_id).get("k", "")) == "hit")):
+			load("res://ui/turn_due.gd").burst_back(self, id)
 		var bare := log_id == "" and n > 0 and why != "Undo"
 		var fx := new_id() if bare else log_id  # its line, and what it sets off: for its Undo (ui/turn_due.gd undo)
 		if n > 0 and why != "Undo" and wakes:
@@ -1552,7 +1555,7 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 			if got.up:
 				tk["hp"] = 1
 		elif bare and HitBack.holds(M.of(tk), was, n) and not HitBack.tough_used(tk):
-			fort = {"fort": "Relentless: it stays up"}
+			fort = {"fort": "Relentless: it stays up", "tough": true}
 			tk["hp"] = 1
 			tk["day"] = HitBack.day_with(tk, true)
 		if log_id != "":
@@ -1560,6 +1563,7 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 		elif n > 0:
 			var e := {"k": "hit", "from": why, "to": str(tk.get("name", "")), "art": str(tk.get("art", "")), "taken": was - int(tk.hp), "type": type, "hp": int(tk.hp), "hp_max": mx, "monster": monster, "at": now}
 			e.merge(fort)
+			e.erase("tough")
 			if secret:
 				e["dm_only"] = true
 			if by != "":
@@ -1590,7 +1594,7 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 				averse(id, true, fx)
 			if TurnHarm.stops(M.of(tk), type):
 				no_regen(id, true, fx)
-		return {"fx": fx, "name": str(tk.get("name", "")), "art": str(tk.get("art", "")), "was": was, "hp": int(tk.hp), "hp_max": mx, "fort": str(fort.get("fort", ""))}
+		return {"fx": fx, "name": str(tk.get("name", "")), "art": str(tk.get("art", "")), "was": was, "hp": int(tk.hp), "hp_max": mx, "fort": str(fort.get("fort", "")), "tough": fort.has("tough")}
 	return {}
 
 # A troll's Regeneration (both years): "If the troll takes acid or fire damage, this trait doesn't function at the start
@@ -1666,8 +1670,8 @@ func _harm_tidy() -> void:
 		for e in f.get("list", []) if f is Dictionary else []:
 			if e.get("slain", false) == true and int(table_token(str(e.id)).get("hp", 1)) > 0:
 				e.erase("slain")
-			if f.get("did") is Dictionary and f.did.has("burst|" + str(e.get("id", ""))) and int(table_token(str(e.id)).get("hp", 1)) > 0:
-				f.did.erase("burst|" + str(e.id))  # up again: the next time it dies, it bursts again
+			if f.get("did") is Dictionary and f.did.get("burst|" + str(e.get("id", ""))) is Dictionary and int(table_token(str(e.id)).get("hp", 1)) > 0:
+				f.did["burst|" + str(e.id)]["up"] = true  # up again: the next time it dies, it bursts again (core/turn_due.gd bursts)
 			var all := []
 			for r in TurnHarm.of(e):
 				all.append_array(TurnHarm.all_of(r))
@@ -6160,6 +6164,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var over := []
 			Fight.mast_end(fight, str(fight.get("cur", "")), over)
 			fight.cur = id
+			e.erase("began")  # its turn starts now, though it had one this round (core/turn_due.gd begins)
 			fight.round = maxi(1, int(fight.get("round", 0)))
 			_fight_undo[-1]["sec"] = _clock_round()  # (round 1, when it hadn't begun)
 			Fight._begins(fight, id, over)
@@ -6346,6 +6351,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					dl[dk]["drunk"] = clampi(int(U.num(dr.drunk)), 1, 999)
 				if dr.get("fx") is Array:  # what each creature's damage set off, for the Undo: [its id, that damage's]
 					dl[dk]["fx"] = (dr.fx as Array).slice(0, 20).filter(func(x): return x is Array and x.size() == 2).map(func(x): return [str(x[0]).left(40), str(x[1]).left(60)])
+				if dr.get("tough") is Array:  # whose Relentless it used up
+					dl[dk]["tough"] = (dr.tough as Array).slice(0, 20).map(func(x): return str(x).left(40))
 				if dr.get("oil") is Array:
 					dl[dk]["oil"] = (dr.oil as Array).slice(0, 20).filter(func(x): return x is Array and x.size() == 5).map(func(x): return x.slice(0, 4).map(func(y): return str(y).left(40)) + [clampi(int(U.num(x[4])), 1, 10)])
 			# (A burst's stays while the fight lasts: forgotten, the dead mephit would ask again.)

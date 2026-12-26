@@ -6,7 +6,7 @@ extends "res://tests/turn_start_check.gd"
 
 const HitBack := preload("res://core/hit_back.gd")
 const HitBackUi := preload("res://ui/hit_back.gd")
-const COUNT := 87
+const COUNT := 117
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -22,6 +22,11 @@ func _run() -> void:
 	await _burst_more()
 	await _my_card()
 	await _melee()
+	await _taken_back()
+	await _whose_eyes()
+	await _turned()
+	await _riding()
+	await _her_phone()
 	if ran != COUNT:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or COUNT is old)" % [ran, COUNT])
 		failed += 1
@@ -332,3 +337,169 @@ func _melee() -> void:
 	net.fight = {}
 	net.role = ""
 	await _frames()
+
+# ---------- the review, 2026-12-25 ----------
+
+func _box() -> Control:
+	return root.get_node("HitCards/Box").get_child(-1)
+
+# A burst that's answered goes back with the hit that dropped it; so does a boar's Relentless.
+func _taken_back() -> void:
+	await _foes([["mm", "Magma Mephit", "magma-mephit", {"ed": "2014", "hp": 5, "ac": 11, "c": 11, "r": 10}], ["g1", "Goblin", "goblin", {"ed": "2014", "c": 12, "r": 10}]])
+	var s := _swing_at("mm")
+	await _tap(_rows("burst")[0], "DueRoll")
+	var asked: Array = net.combat_log.filter(func(e): return str(e.get("attack", "")) == "Death Burst")
+	var hurt: bool = int(_tok("g1").hp) < 60 or _said(_rows("burst")[0]).contains("Goblin saves")
+	_pick(net, s, false)
+	ok("a burst that's answered, and the hit was a miss: the goblin's hit points back, no line left", hurt and int(_tok("mm").hp) == 5 and int(_tok("g1").hp) == 60 and _rows("burst").is_empty() and not net.dids().has("burst|mm"), [_tok("g1").hp, _rows("burst"), net.dids()])
+	ok("…and Eri's save is called off", asked.size() == 1 and net.log_entry(str(asked[0].id)).get("undone", false) == true, asked)
+	_pick(net, s, true)
+	ok("…it hits after all: asked again, once", _rows("burst").size() == 1 and not _rows("burst")[0].has("did"), _rows("burst"))
+	await _tap(_rows("burst")[0], "DueRoll")
+	HitCard._dm_ko(self, Themes.get_theme("obsidian"), net, s, _box())
+	ok("…only knocked out: nothing burst", int(_tok("g1").hp) == 60 and _rows("burst").is_empty() and not net.dids().has("burst|mm"), [_tok("g1").hp, net.dids()])
+	HitCard._dm_ko(self, Themes.get_theme("obsidian"), net, s, _box())
+	await _tap(_rows("burst")[0], "DueRoll")
+	_tok("mm")["hp"] = 4
+	net._harm_tidy()
+	var r: Array = _rows("burst")
+	ok("its hit points put back by hand: the line stays for its Undo", r.size() == 1 and r[0].has("did") and _said(r[0]).begins_with("Magma Mephit is up again. Its burst: Eri asked, ") and _said(r[0]).contains("Undo"), r.map(_said))
+	await _tap(r[0], "DueUndo")
+	ok("…which takes it back", int(_tok("g1").hp) == 60 and _rows("burst").is_empty(), [_tok("g1").hp, _rows("burst")])
+	net.hurt_token("mm", 4, "Goblin", "slashing")
+	await _tap(_rows("burst")[0], "DueRoll")
+	_tok("mm")["hp"] = 4
+	net._harm_tidy()
+	_next()
+	ok("…or goes with the turn", _rows("burst").is_empty(), _rows("burst"))
+	await _dm_done()
+	# Relentless.
+	await _foes([["bo", "Boar", "boar", {"ed": "2014", "hp": 3, "hp_max": 11}]])
+	var did := {"t": "", "hits": [], "toks": []}
+	TurnDueUi._token(net, "bo", "Fire Aura", {"type": "fire"}, {"total": 4, "parts": []}, did)
+	ok("a boar at 3 takes 4 fire: at 1, its Relentless used, and 2 written down for the Undo", int(_tok("bo").hp) == 1 and HitBack.tough_used(_tok("bo")) and did.toks == [["bo", 2]], [_tok("bo"), did])
+	net.due_did("x", did)
+	TurnDueUi.toks_back(net, net.dids()["x"], "x")
+	ok("…undone: 3 again, and Relentless with it", int(_tok("bo").hp) == 3 and not HitBack.tough_used(_tok("bo")), _tok("bo"))
+	var got: Dictionary = load("res://core/dm_do.gd")._monster_hp({"m": mv, "net": net, "rec": net.host_rec()}, _tok("bo"), 5, "A trap", "piercing")
+	var at := [int(_tok("bo").hp), HitBack.tough_used(_tok("bo"))]
+	got.back.call()
+	ok("…the DM's own \"it takes 5\", undone: the same", at == [1, true] and int(_tok("bo").hp) == 3 and not HitBack.tough_used(_tok("bo")), [at, _tok("bo")])
+	await _dm_done()
+
+# Whether the players see it is asked of each of them, from where they stand; and a burst's two types.
+func _whose_eyes() -> void:
+	await _foes([["g1", "Goblin", "goblin", {"c": 13, "r": 10}], ["g2", "Grik", "goblin", {"c": 30, "r": 30}], ["ba", "Balor", "balor", {"ed": "2024", "hp": 5, "c": 20, "r": 20}], ["hh", "Hell Hound", "hell-hound", {"ed": "2024", "c": 22, "r": 20}], ["fe", "Flame", "fire-elemental", {"ed": "2024", "c": 18, "r": 20}]])
+	var rec: Dictionary = net.host_rec()
+	rec["light"] = "dark"
+	_tok("eri").merge({"me": false, "owner": "eridev"}, true)
+	net.fight.list[0].dev = "eridev"
+	net.sheets["eridev"] = hero("Fighter", 5, [])
+	ok("in the dark, no darkvision: 15 ft off, she doesn't see it", TurnDue.unseen(net, "g1"))
+	net.sheets["eridev"] = hero("Fighter", 5, []).merged({"modifiers": [{"type": "sense", "subType": "darkvision", "value": 60}]}, true)
+	ok("…with darkvision 60 she does, on the DM's device too; not the one far off", not TurnDue.unseen(net, "g1") and TurnDue.unseen(net, "g2"), Rules.compute(net.sheets["eridev"]).senses)
+	rec["lights"] = [{"at": [15.5, 10.5], "k": "torch"}]
+	rec["walls"] = [{"a": [12, 0], "b": [12, 40], "k": "wall"}]
+	var behind: bool = TurnDue.unseen(net, "g1")
+	rec["walls"] = []
+	var seen: bool = not TurnDue.unseen(net, "g1")
+	rec["lights"] = []
+	ok("by a torch, behind a wall: hidden; seen without the wall", behind and seen, [behind, seen])
+	net.sheets.erase("eridev")
+	rec["light"] = "day"
+	net.hurt_token("ba", 5, "Eri", "slashing")
+	var r: Array = _rows("burst")
+	ok("2024's balor, fire and force: a hell hound and a fire elemental beside it are ticked, immune to only one", r.size() == 1 and r[0].list.filter(func(x): return x.on).map(func(x): return x.id) == ["hh", "fe"], r[0].list if r.size() else [])
+	await _dm_done()
+
+# Peerless Skill (2024) after a Parry; a turn set back to a troll in the same round.
+func _turned() -> void:
+	await _foes([["tr", "Troll", "troll", {"ed": "2024", "hp": 20, "hp_max": 94, "c": 20, "r": 20}], ["bc", "Bandit Captain", "bandit-captain", {"ed": "2024", "c": 11, "r": 11}]])
+	var s := _swing_at("bc", {"log": "peer1"})
+	HitBackUi.parry(self, Themes.get_theme("obsidian"), net, s, _box())
+	s = _hit(net, {"attack": "Longsword", "dmg": 9, "type": "slashing", "to_id": "bc", "roll": 16, "melee": true, "log": "peer1", "again": true})
+	ok("a miss by a Parry, rolled up to the same 16: still a miss against AC 17", int(_tok("bc").hp) == 60 and str(s.how).contains("16 vs AC 17 (Parry)") and HitBackUi.parry_line(s).contains("so it misses"), [s.how, _tok("bc").hp])
+	s = _hit(net, {"attack": "Longsword", "dmg": 9, "type": "slashing", "to_id": "bc", "roll": 18, "melee": true, "log": "peer1", "again": true})
+	ok("…up to 18: it hits AC 17, and the captain's reaction stays spent", int(_tok("bc").hp) == 51 and str(s.how).contains("18 vs AC 17 (Parry)") and Fight.entry(net.fight, "bc").get("reacted", false) == true, [s.how, _tok("bc").hp, Fight.entry(net.fight, "bc")])
+	ok("…the card says so, and her phone isn't told it was turned aside", HitBackUi.parry_line(s) == "Parry: AC 17 for this hit, and it hits all the same. Its reaction is used." and str(net.log_entry("peer1").parry) == "", [HitBackUi.parry_line(s), net.log_entry("peer1")])
+	_to("tr")
+	var e: Dictionary = Fight.entry(net.fight, "tr")
+	net.fight_op({"op": "next"})
+	net.hurt_token("tr", 20, "Eri", "fire")
+	net.fight_op({"op": "set_turn", "id": "tr"})
+	e = Fight.entry(net.fight, "tr")
+	ok("a troll burned down to 0, then its turn again in the same round: it starts it at 0, and dies", str(net.fight.cur) == "tr" and e.get("began", {}).get("zero", false) == true and TurnDue.dies(net, e), e)
+	await _dm_done()
+
+# Dice of their own that came with a hit go with it when it's turned aside, whichever they are and whenever they come.
+func _riding() -> void:
+	await _foes([["bc", "Bandit Captain", "bandit-captain", {"ed": "2024"}]])
+	var th := Themes.get_theme("obsidian")
+	var s := _swing_at("bc")
+	var id := str(s.log_id)
+	_hit(net, {"attack": "Longsword", "dmg": 5, "type": "slashing", "to_id": "bc", "roll": 20, "melee": true})
+	_hit(net, {"attack": "Divine Strike", "dmg": 7, "type": "radiant", "to_id": "bc", "rides": id})
+	_hit(net, {"attack": "Staff of Striking, 2 charges", "dmg": 6, "type": "force", "to_id": "bc", "rides": id})
+	var sv := _hit(net, {"attack": "Arrow of Slaying", "dmg": 10, "type": "piercing", "to_id": "bc", "rides": id, "save": true, "save_ab": "con", "dc": 30, "half": false})
+	var before := int(_tok("bc").hp)
+	HitBackUi.parry(self, th, net, s, _box())
+	ok("a cleric's strike, a staff's charges and an arrow's save, after a second swing: the Parry takes all three off, the other swing stays", before == 60 - 9 - 5 - 7 - 6 - 10 and int(_tok("bc").hp) == 55, [before, _tok("bc").hp])
+	var late := _hit(net, {"attack": "Lifedrinker", "dmg": 4, "type": "necrotic", "to_id": "bc", "rides": id})
+	ok("…one that comes after it: nothing", int(_tok("bc").hp) == 55 and late.options[late.pick].get("undo", false) == true, [_tok("bc").hp, late])
+	HitCard._dm_apply(self, th, net, s, _box(), 0)
+	ok("…\"It hits\" after all: all of it back on", int(_tok("bc").hp) == before - 4 and sv.options[sv.pick].on, [_tok("bc").hp, sv.pick])
+	HitCard._dm_apply(self, th, net, sv, _box(), 1)
+	HitBackUi.parry(self, th, net, s, _box())
+	HitCard._dm_apply(self, th, net, s, _box(), 0)
+	ok("…a save the DM had called made stays made", int(_tok("bc").hp) == before - 4 + 10 and not sv.options[sv.pick].on, [_tok("bc").hp, sv.pick])
+	await _dm_done()
+	# What her device sends with them.
+	ok("the dice say which hit they ride on", load("res://ui/sheet.gd")._rides({"line": "h1", "log": "x"}) == {"rides": "h1"} and load("res://ui/sheet.gd")._rides({"log": "h2"}) == {"rides": "h2"} and load("res://ui/sheet.gd")._rides({}).is_empty())
+	var SrdSpells = load("res://core/srd_spells.gd")
+	for y in ["2014", "2024"]:
+		var c := hero("Druid", 5, [], y)
+		c.spells = [SrdSpells.find("Produce Flame", y).duplicate(true), SrdSpells.find("Vampiric Touch", y).duplicate(true)]
+		table_of(net, c)
+		var sh := _sheet_for(c)
+		await _frames(4)
+		ok("%s: Produce Flame is hurled, though its range is Self; Vampiric Touch touches" % y, not sh._melee_now("Produce Flame") and sh._melee_now("Vampiric Touch"), sh.s.spells.map(func(x): return [x.name, x.get("attack")]))
+		sh.queue_free()
+		await _frames(2)
+
+# Her own phone: turned while the pad is up, and a fight that ends with a card still there; the DM's "Not this time".
+func _her_phone() -> void:
+	await _hero_on("2014", ["az", "Azer", "azer"])
+	var full := _php()
+	net.harm_put("eri", {"name": "Heated Body", "dice": "1d10", "type": "fire", "at": "now", "whose": "own", "tie": ""}, "u5", _tok("az"))
+	HitBackUi.watch(ui)
+	tap(_up(_hot_card().find_child("HotTyped", true, false)))
+	await _frames(2)
+	var pad: Node = root.get_children().filter(func(c): return c.get_script() == load("res://ui/roll_pad.gd"))[-1]
+	ui.free()
+	ui = load("res://ui/turn_ui.gd").new()
+	root.add_child(ui)
+	ui.set_character(me, "obsidian")
+	ui.active = true
+	ui.net = net
+	HitBackUi.watch(ui)
+	ok("her phone's turned while she types her roll: not asked a second time", _hot_card() == null)
+	pad.done.emit({"n": 6})
+	pad.queue_free()
+	await _frames(3)
+	ok("…and the 6 she types still counts, once", full - _php() == 6 and not net.my_entry().has("harm") and _hot_card() == null, [full, _php(), net.my_entry()])
+	net.harm_put("eri", {"name": "Heated Body", "dice": "1d10", "type": "fire", "at": "now", "whose": "own", "tie": ""}, "u6", _tok("az"))
+	await _frames(3)
+	HitBackUi.watch(ui)
+	var up: bool = _hot_card() != null
+	net.fight = {}
+	await _frames(3)
+	ok("the fight ends with a card still up: it goes too", up and _hot_card() == null, up)
+	await _player_done()
+	await _foes([["az", "Azer", "azer", {"ed": "2014", "c": 11, "r": 10}]])
+	var s := _swing_at("az")
+	await _tap(_hot()[0], "DueSkip")
+	ok("the DM's \"Not this time\": the hit's card says so too", HitBackUi.heat_line(net, s) == "Heated Body: not this time" and _hot().is_empty() and not Fight.entry(net.fight, "eri").has("harm"), HitBackUi.heat_line(net, s))
+	_pick(net, s, false)
+	_pick(net, s, true)
+	ok("…a miss, then a hit again: it's asked again", _hot().size() == 1, _hot())
+	await _dm_done()

@@ -115,8 +115,8 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Damage Transfer, 2024's Attach | p. 264, 268 | p. 279 | The words only | | **missing** |
 | Split (puddings, ochre jelly) | p. 337 | p. 265 | The words only | | **missing** |
 | Freeze, Berserk, Loathsome Limbs, hydra's heads | p. 316 | p. 333 | The words only | | **missing** |
-| Death Burst (5 · 5), Death Throes | p. 329 | p. 307 | In a fight, a line in the turn order as it drops: who was near ticked, one button asks the players and rolls for the rest; out of one, its words on the hit card (`core/hit_back.gd burst`) | hit_back | **fixed** |
-| Parry (6 · 7): + AC against one melee hit; 2024's pirate captain's Riposte | p. 397 | p. 261 | A button on the DM's card for a hit, only when it would turn it into a miss; its reaction is used (`ui/hit_back.gd offer`) | hit_back | **fixed** |
+| Death Burst (5 · 5), Death Throes | p. 329 | p. 307 | In a fight, a line in the turn order as it drops: who was near ticked, one button asks the players and rolls for the rest, and all of it goes back if the hit that dropped it was a miss; out of one, its words on the hit card (`core/hit_back.gd burst`) | hit_back | **fixed** |
+| Parry (6 · 7): + AC against one melee hit; 2024's pirate captain's Riposte | p. 397 | p. 261 | A button on the DM's card for a hit, only when it would turn it into a miss; its reaction is used, and dice that rode on that hit go with it (`ui/hit_back.gd offer`, `_riders`) | hit_back | **fixed** |
 | Redirect Attack, Protective Magic, Shield Guardian's | p. 345 | p. 290, 304, 314 | The words only | | **missing** |
 
 ## Traits at a turn's start or end, and auras

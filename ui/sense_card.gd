@@ -37,11 +37,12 @@ static func came(tree: SceneTree, n: Dictionary, net) -> bool:
 	_fill(holder, HitCard._theme(net.ch), net, str(n.get("from", "?")), dev, found, out, unseen(net, mine, dev))
 	return true
 
-# The ids this player's own map doesn't show: under the fog, in the dark, hidden by the DM.
+# The ids this player's own map doesn't show: under the fog, in the dark, hidden by the DM. mine: their token, or their
+# entry in the fight. (core/turn_due.gd asks it for each of them, on the host's device too.)
 static func unseen(net, mine: Dictionary, dev: String) -> Dictionary:
 	var rec: Dictionary = (net.host_rec() as Dictionary).duplicate()
 	rec["tokens"] = net.table_tokens().map(func(tk): return (tk as Dictionary).merged({"me": str(tk.get("id", "")) == str(mine.id)}, true) if tk is Dictionary else tk)
-	return MapShade.hidden_ids(rec, false, MapShade.darkvision(net.sheet_for(dev)))
+	return MapShade.hidden_ids(rec, false, MapShade.darkvision(net._rules_sheet(dev)))
 
 static func _fill(holder: Control, t: Dictionary, net, who: String, dev: String, found: Array, out: Dictionary, hid: Dictionary) -> void:
 	var at := 0  # how far a long list was scrolled

@@ -224,6 +224,7 @@ func _process(_d: float) -> void:
 	if not want:
 		if get_child_count() > 0:
 			_clear()
+			HitBackUi.watch(self)  # its cards go with the fight
 		return
 	var pl := _place()
 	if pl[0] != _area or pl[1] != _on_map:
@@ -655,7 +656,6 @@ func _turn_reminders(e: Dictionary) -> Array:
 # What's due as this turn starts or ends, with its button (core/turn_due.gd, ui/turn_due.gd). Shown with the reminders
 # switched off too: these do something.
 var _due_ticks := {}  # an aura's line → whom the DM ticked or unticked
-var _due_busy := {}  # a line whose dice are rolling
 
 func _due_rows() -> Array:
 	if _waits:

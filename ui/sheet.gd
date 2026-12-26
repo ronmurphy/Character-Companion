@@ -2848,7 +2848,7 @@ func _thrown_far(a: Dictionary) -> bool:
 
 # A spell's attack as _target_fx reads it: ranged unless it's Touch (or Self).
 static func _spell_aim(sp: Dictionary) -> Dictionary:
-	var out := {"kind": "spell", "name": str(sp.get("name", "")), "ranged": TargetPick.spell_reach(sp) > 5}
+	var out := {"kind": "spell", "name": str(sp.get("name", "")), "ranged": TargetPick.spell_reach(sp) > 5 or str(sp.get("attack", "")) == "ranged"}  # (Produce Flame's own range is Self)
 	if sp.get("computed") is Dictionary and sp.computed.has("advFrom"):
 		out["advFrom"] = sp.computed.advFrom
 	if sp.get("readied", false):
@@ -4412,7 +4412,7 @@ func _sneak_ask(w: Dictionary) -> void:
 	_toast("Sneak Attack", lines, [[str(r[1]), dmg_col()]] if int(r[1]) > 0 else "")
 	if down:
 		return
-	var more := {"rolls": _said_rolls(lines), "aim": w.tg, "wm": w.wm, "nofx": true, "log": net.new_id()}
+	var more := {"rolls": _said_rolls(lines), "aim": w.tg, "wm": w.wm, "nofx": true, "log": net.new_id()}.merged(_rides(w))
 	var saves: Array = picks.filter(func(o): return str(o.save) != "")
 	if saves.size():
 		more["after"] = {"on": "", "do": saves.map(func(o): return {"p": o.p, "dc": o.dc, "y24": true})}
@@ -4583,7 +4583,7 @@ func _strike_ask(w: Dictionary) -> void:
 		_rider_used[w.strike] = {"turn": w.turn, "from": "%s (%s)" % [w.name, str(U.dg(ch, "identity").get("name", ""))], "seen": w.seen, "line": str(w.get("line", ""))}
 	var lines := [["%s: %s %s" % [w.strike, r[0], typ], t.accent]]
 	_toast(str(w.strike), lines, [[str(r[1]), dmg_col()]])
-	var more := {"rolls": _said_rolls(lines), "aim": w.tg}
+	var more := {"rolls": _said_rolls(lines), "aim": w.tg}.merged(_rides(w))
 	if str(w.d.get("then", "")) != "":
 		lines.append([_cap(str(w.d.then)), t.text2])
 		more["then"] = str(w.d.then)  # on the DM's card
@@ -5023,7 +5023,7 @@ func _smite_ask(w: Dictionary) -> void:
 	if got.is_empty() or int(got.add) <= 0:
 		return  # (no bonus action left: not said after every hit)
 	_toast("Divine Smite", got.lines, [[str(got.add), dmg_col()]])
-	_send_attack("Divine Smite", null, false, int(got.add), "radiant", false, {"rolls": _said_rolls(got.lines), "aim": w.get("tg", {})})
+	_send_attack("Divine Smite", null, false, int(got.add), "radiant", false, {"rolls": _said_rolls(got.lines), "aim": w.get("tg", {})}.merged(_rides(w)))
 
 # ---------- a 2024 fighter's Studied Attacks (13), a 2024 Champion's walk after a critical hit ----------
 # "If you make an attack roll against a creature and miss, you have Advantage on your next attack roll against that
@@ -5132,7 +5132,7 @@ func _brutal_ask(w: Dictionary) -> void:
 	for x in got:
 		if x == "Forceful Blow":
 			_free_feet(Cunning.half(ch))
-		_send_attack("Brutal Strike", null, false, 0, "", false, {"aim": w.get("tg", {}), "mastery": {"p": ClassPlay.BRUTAL[x].p}})
+		_send_attack("Brutal Strike", null, false, 0, "", false, {"aim": w.get("tg", {}), "mastery": {"p": ClassPlay.BRUTAL[x].p}}.merged(_rides(w)))
 	if got.size():
 		_toast("Brutal Strike", got.map(func(x): return ["%s: %s" % [x, ClassPlay.BRUTAL[x].does], t.accent]), "")
 
@@ -5174,7 +5174,7 @@ func _gift_ask(w: Dictionary) -> void:
 		return
 	_toast(str(got.name), got.lines, [[str(got.add), dmg_col()]] if int(got.add) > 0 else "")
 	_send_attack(str(got.name), null, false, int(got.add), str(got.type), false,
-		{"rolls": _said_rolls(got.lines) if int(got.add) > 0 else [], "aim": w.get("tg", {}), "mastery": {"p": str(got.mast)} if str(got.mast) != "" else {}})
+		{"rolls": _said_rolls(got.lines) if int(got.add) > 0 else [], "aim": w.get("tg", {}), "mastery": {"p": str(got.mast)} if str(got.mast) != "" else {}}.merged(_rides(w)))
 
 # ---------- Vampiric Touch ----------
 # "On a hit, the target takes 3d6 necrotic damage, and you regain hit points equal to half the amount of necrotic
@@ -5303,13 +5303,19 @@ func _coat_go(w: Dictionary) -> void:
 		ItemPlay.end(ch, str(w.coat.key))
 		_status_saved()
 		_changed_quiet()
-	var more := {"aim": w.tg, "rolls": [CombatLog.roll("damage", str(got[0]))] if str(p.dice) != "" else []}
+	var more := {"aim": w.tg, "rolls": [CombatLog.roll("damage", str(got[0]))] if str(p.dice) != "" else []}.merged(_rides(w))
 	if int(p.dc) > 0:
 		more.merge({"save_ab": "con", "dc": int(p.dc), "half": p.half})
 	if str(p.cond) != "":
 		more.merge({"cond": [str(p.cond)], "cond_note": "for 1 hour" + ("; failed by 5 or more: Unconscious too, till damage or a shake wakes it" if p.get("sleep", false) else "")})
 	_toast(str(p.name), [["%s: %s" % [str(w.tg.get("name", "it")), p.does], t.accent]] + ([["Damage: %s" % got[0], dmg_col()]] if str(p.dice) != "" else []), [[str(got[1]), dmg_col()]] if str(p.dice) != "" else "")
 	_send_attack(str(p.name), null, false, int(got[1]), "poison", int(p.dc) > 0, more)
+
+# Which hit these dice ride on, by its line in the history: the DM's device takes them off with it when a Parry turns
+# that hit aside (ui/hit_back.gd _riders).
+static func _rides(w: Dictionary) -> Dictionary:
+	var id := str(w.get("line", w.get("log", "")))
+	return {"rides": id} if id != "" else {}
 
 # The DM's device's line in the history for an attack w waits on ({name, seen, tg}), {} while there's none: the same
 # weapon's swing at someone else isn't it.
@@ -5433,7 +5439,7 @@ func _item_strike(ours: Array, r: Array, w: Dictionary) -> void:
 	var lines := [["%s: %s %s" % [name, r[0], typ], t.accent]] if str(r[0]) != "" else []
 	lines.append_array(saves.map(func(x): return ["%s: a CON save against DC %d" % [x.name, int(x.dc)], t.accent]))
 	_toast(name, lines, [[str(r[1]), dmg_col()]] if int(r[1]) > 0 else "")
-	var more := {"rolls": _said_rolls(lines), "aim": w.tg, "wm": "magic", "nofx": true}
+	var more := {"rolls": _said_rolls(lines), "aim": w.tg, "wm": "magic", "nofx": true}.merged(_rides(w))
 	if saves.size():
 		more.merge({"log": net.new_id(), "after": {"on": "", "do": saves}})
 		_after_told.append({"log": more.log, "ms": Time.get_ticks_msec(), "to": str(w.tg.get("name", "it"))})
@@ -5505,7 +5511,7 @@ func _slay_ask(w: Dictionary) -> void:
 	var lines := [["%s: %s %s" % [str(w.m.name), r[0], _slay_type()], t.accent]]
 	_toast(str(w.m.name), lines + [["%s makes a CON save against DC %d for half" % [_cap(to), int(Ammo.SLAY.dc)], t.text2]], [[str(r[1]), dmg_col()]])
 	_send_attack(str(w.m.name), null, false, int(r[1]), _slay_type(), true, {"save_ab": "con", "dc": int(Ammo.SLAY.dc), "half": true, "magic": true, "aim": w.tg, "nofx": true,
-		"rolls": _said_rolls(lines), "slays": slay})
+		"rolls": _said_rolls(lines), "slays": slay}.merged(_rides(w)))
 
 # ---------- an item's last charge (core/item_hit.gd last) ----------
 # "If you expend the last charge, roll a d20": asked once what it did is done. Tapped away, the app rolls it: the item
@@ -5620,7 +5626,7 @@ func _items_back(w: Dictionary, off: bool) -> void:
 	_status_saved()
 	var its := ItemHit.charges_said(w["items"]) if not w["items"][0].has("dawn") else "its use for today"
 	var said := "%s missed after all: %s back." % [str(w.name), its] if off else "%s hits after all: %s spent." % [str(w.name), its]
-	if off and int(w.get("did", 0)) > 0:
+	if off and int(w.get("did", 0)) > 0 and (net == null or str(net.log_entry(str(w.line)).get("parry", "")) == ""):  # (a Parry takes it off too)
 		said += " The %d it did is on a card of its own: the DM can undo it." % int(w.did)
 	_toast(str(w["items"][0].item), [[said, t.accent]], "")
 

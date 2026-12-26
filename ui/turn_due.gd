@@ -14,6 +14,7 @@ const DiceHand := preload("res://ui/dice_hand.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const CombatLog := preload("res://ui/combat_log.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
+const HitBack := preload("res://core/hit_back.gd")
 const MonsterSaves := preload("res://core/monster_saves.gd")
 
 # The lines, or null. tu: the turn order (ui/turn_ui.gd), with its theme, its table and its map.
@@ -125,9 +126,24 @@ static func _ticked(tu, r: Dictionary) -> Array:
 	var by: Dictionary = tu._due_ticks.get(r.k, {})
 	return (r.list as Array).filter(func(x): return by.get(x.id, x.on) == true)
 
+# The lines whose dice are rolling, by table: kept here, not on the turn order, which is made anew when the phone's
+# turned while they roll (the review, 2026-12-25). Two minutes at most.
+static var _busy := {}
+
+static func _rolling(net, k: String, on: bool) -> void:
+	if on:
+		_busy["%d|%s" % [net.get_instance_id(), k]] = Time.get_ticks_msec()
+	else:
+		_busy.erase("%d|%s" % [net.get_instance_id(), k])
+
 # Whether that line is still to do: a second tap, or the player's phone and the DM at the same moment.
-static func _open(tu, r: Dictionary) -> bool:
-	return tu.net != null and is_instance_valid(tu.net) and tu.net.in_fight() and TurnDue.rows(tu.net).any(func(x): return str(x.k) == str(r.k) and not x.has("did")) and not tu._due_busy.has(r.k)
+static func _open(net, r: Dictionary) -> bool:
+	return net != null and is_instance_valid(net) and net.in_fight() and TurnDue.rows(net).any(func(x): return str(x.k) == str(r.k) and not x.has("did")) \
+		and Time.get_ticks_msec() - int(_busy.get("%d|%s" % [net.get_instance_id(), str(r.k)], -120000)) >= 120000
+
+static func _redraw(tu) -> void:
+	if is_instance_valid(tu):
+		tu.mark_dirty()
 
 static func _said(n: int, h: Dictionary) -> String:
 	return "%d %s" % [n, str(h.type)] if str(h.type) != "" else "%d hit point%s lost" % [n, "" if n == 1 else "s"]
@@ -155,18 +171,21 @@ static func _roll(tu, h: Dictionary, by := "", tag := "") -> Dictionary:
 
 # The player's own: rolled here, or typed from their real dice. False: tapped away, nothing rolled.
 static func mine(tu, r: Dictionary, typed: bool) -> bool:
-	if not _open(tu, r):
+	if not _open(tu.net, r):
 		return true
 	var net = tu.net
-	tu._due_busy[r.k] = true
+	_rolling(net, str(r.k), true)
 	var got := {}
 	if typed:
+		var tree: SceneTree = tu.get_tree()
+		var t: Dictionary = tu.t
 		got = {"parts": [], "total": 0}
 		for p in [{"dice": r.h.dice, "type": r.h.type}] + r.h.get("plus", []):
 			var d: Array = load("res://ui/dm_card.gd").split(str(p.dice))
-			var a: Dictionary = await RollPad.ask(tu.get_tree(), tu.t, str(r.lead), "%dd%d" % [int(d[0]), int(d[1])], int(d[2]))
+			var a: Dictionary = await RollPad.ask(tree, t, str(r.lead), "%dd%d" % [int(d[0]), int(d[1])], int(d[2]))
 			if not a.has("n"):
-				tu._due_busy.erase(r.k)
+				if is_instance_valid(net):
+					_rolling(net, str(r.k), false)
 				return false
 			var n := int(a.n) + int(d[2])
 			got.total += n
@@ -174,25 +193,29 @@ static func mine(tu, r: Dictionary, typed: bool) -> bool:
 				got.parts.append({"n": n, "type": str(p.type)})
 	else:
 		got = await _roll(tu, r.h)
-	tu._due_busy.erase(r.k)
-	if not is_instance_valid(tu) or not _open(tu, r):
+	if not is_instance_valid(net):
+		return true
+	_rolling(net, str(r.k), false)
+	if not _open(net, r):
 		return true  # the DM did it meanwhile
 	net.due_did(str(r.k), {"t": _said(int(got.total), r.h), "hits": [net.turn_harm(r.h, int(got.total), got.parts)]})
 	if r.at == "now":
 		net.harm_off(str(r.id), "", str(r.h.get("uid", "")))
-	tu.mark_dirty()
+	_redraw(tu)
 	return true
 
 # The DM's: a monster's own, or a player's (their phone takes it).
 static func theirs(tu, r: Dictionary) -> void:
-	if not _open(tu, r):
+	if not _open(tu.net, r):
 		return
 	var net = tu.net
-	tu._due_busy[r.k] = true
+	_rolling(net, str(r.k), true)
 	var h: Dictionary = r.h
 	var got: Dictionary = await _roll(tu, h, str(r.id), str(r.lead))
-	tu._due_busy.erase(r.k)
-	if not is_instance_valid(tu) or not _open(tu, r):
+	if not is_instance_valid(net):
+		return
+	_rolling(net, str(r.k), false)
+	if not _open(net, r):
 		return
 	var did := {"t": _said(int(got.total), h), "hits": [], "toks": []}
 	if str(r.dev) != "" and h.has("save"):
@@ -216,7 +239,7 @@ static func theirs(tu, r: Dictionary) -> void:
 		# 2024's giant frog: "If that damage doesn't kill it, the frog disgorges it, causing it to exit Prone."
 		net.harm_off(str(r.id), str(h.tie), str(h.get("uid", "")))
 		net.fight_op({"op": "cond", "id": str(r.id), "n": "Prone", "on": true, "left": -1})
-	tu.mark_dirty()
+	_redraw(tu)
 
 static func _drunk(net, r: Dictionary, n: int) -> void:
 	net.harm_put(str(r.id), r.h.merged({"drunk": n}, true), str(r.h.get("uid", "")), {"id": str(r.h.get("from_id", "")), "name": str(r.h.get("from", ""))})
@@ -256,23 +279,26 @@ static func _token(net, id: String, what: String, h: Dictionary, got: Dictionary
 	if name_ == "":
 		did.t = _said(n, h) + (" (%s)" % ", ".join(notes) if notes.size() else "")
 	if n > 0:
-		var was := int(net.table_token(id).get("hp", st.get("hp", 1)))
 		var hurt: Dictionary = net.hurt_token(id, n, what, str(h.type), "", TurnDue.unseen(net, id), "", str(h.type) != "")
-		did.toks.append([id, mini(n, was)])
+		did.toks.append([id, int(hurt.get("was", 0)) - int(hurt.get("hp", 0))])  # (a boar's Relentless keeps it at 1)
 		did["fx"] = did.get("fx", []) + [[id, str(hurt.get("fx", ""))]]
+		if hurt.get("tough", false) == true:
+			did["tough"] = did.get("tough", []) + [id]
 
 # An aura's, a barbed hide's: one roll for all of them.
 static func area(tu, r: Dictionary) -> void:
 	var on := _ticked(tu, r)
-	if on.is_empty() or not _open(tu, r):
+	if on.is_empty() or not _open(tu.net, r):
 		return
 	var net = tu.net
-	tu._due_busy[r.k] = true
+	_rolling(net, str(r.k), true)
 	var tk: Dictionary = net.table_token(str(r.id))
 	var h: Dictionary = r.h.merged({"from_id": str(r.id), "from": str(tk.get("name", ""))})
 	var got: Dictionary = await _roll(tu, h, str(r.id), str(h.name))
-	tu._due_busy.erase(r.k)
-	if not is_instance_valid(tu) or not _open(tu, r):
+	if not is_instance_valid(net):
+		return
+	_rolling(net, str(r.k), false)
+	if not _open(net, r):
 		return
 	var did := {"t": "%s to %s" % [_said(int(got.total), h), net._and(on.map(func(x): return str(x.name)))], "hits": [], "toks": []}
 	for x in on:
@@ -285,14 +311,15 @@ static func area(tu, r: Dictionary) -> void:
 		if r.burns:  # 2024's fire elemental: "Creatures and flammable objects in the Emanation start burning"
 			net.harm_put(str(x.id), TurnHarm.burning("2024"), uid, tk)
 	net.due_did(str(r.k), did)
-	tu.mark_dirty()
+	_redraw(tu)
 
 static func skip(tu, r: Dictionary) -> void:
-	if _open(tu, r):
+	if _open(tu.net, r):
 		tu.net.due_did(str(r.k), {"t": "not this turn" if r.kind != "burst" else "no burst"})
 
 # The DM: whoever hit it up close isn't burned after all.
 static func cancel(tu, r: Dictionary) -> void:
+	tu.net.due_did(str(r.k), {"t": "not this time"})  # (the hit's own card says so too: ui/hit_back.gd heat_line)
 	tu.net.harm_off(str(r.id), "", str(r.h.get("uid", "")))
 	tu.mark_dirty()
 
@@ -311,15 +338,18 @@ static func _ask_words(on: Array) -> String:
 # What's dead bursts: one roll of its dice, a save asked of each player, the creatures' rolled here.
 static func burst(tu, r: Dictionary) -> void:
 	var on := _ticked(tu, r)
-	if on.is_empty() or not _open(tu, r):
+	if on.is_empty() or not _open(tu.net, r):
 		return
 	var net = tu.net
-	tu._due_busy[r.k] = true
+	_rolling(net, str(r.k), true)
 	var tk: Dictionary = net.table_token(str(r.id))
 	var h: Dictionary = r.h.merged({"from_id": str(r.id), "from": str(tk.get("name", ""))})
+	var tree: SceneTree = tu.get_tree()
 	var got: Dictionary = await _roll(tu, h, str(r.id), str(h.name)) if str(h.dice) != "" else {"total": 0, "parts": [], "text": ""}
-	tu._due_busy.erase(r.k)
-	if not is_instance_valid(tu) or not _open(tu, r):
+	if not is_instance_valid(net):
+		return
+	_rolling(net, str(r.k), false)
+	if not _open(net, r):
 		return
 	var rec := MonsterSaves.read({"name": h.name, "desc": h.desc})
 	var conds: Array = rec.get("conds", [])
@@ -329,7 +359,7 @@ static func burst(tu, r: Dictionary) -> void:
 	if them.size():
 		said.append("%s asked" % net._and(them.map(func(x): return str(x.name))) + (", %s" % _said(int(got.total), h) if int(got.total) > 0 else ""))
 	for x in on:
-		var cov := int(load("res://ui/target_pick.gd").cover_of(tu.get_tree(), str(r.id), str(x.id)).get("n", 0)) if str(h.ab) == "dex" else 0
+		var cov := int(load("res://ui/target_pick.gd").cover_of(tree, str(r.id), str(x.id)).get("n", 0)) if str(h.ab) == "dex" else 0
 		if str(x.dev) != "":
 			var c := {"from": str(h.from), "from_id": str(r.id), "art": str(tk.get("art", "")), "what": str(h.name), "ab": str(h.ab), "dc": int(h.dc), "dmg": int(got.total), "type": str(h.type) if int(got.total) > 0 else "",
 				"parts": got.parts, "half": h.half == true, "cover": cov, "hide_dc": load("res://ui/save_call.gd").hides_dc()}
@@ -341,7 +371,7 @@ static func burst(tu, r: Dictionary) -> void:
 			said.append(_burst_on(net, x, h, got, rec, did, cov, str(str(r.k).hash())))
 	did.t = "; ".join(said)
 	net.due_did(str(r.k), did)
-	tu.mark_dirty()
+	_redraw(tu)
 
 # A creature beside it: its save, then what's left of the damage through its defences, or the condition.
 static func _burst_on(net, x: Dictionary, h: Dictionary, got: Dictionary, rec: Dictionary, did: Dictionary, cov: int, uid: String) -> String:
@@ -372,14 +402,14 @@ static func _burst_on(net, x: Dictionary, h: Dictionary, got: Dictionary, rec: D
 	return "%s %s%s" % [str(x.name), "saves" if made else "fails", (", " + " and ".join((["takes %d" % took] if took > 0 else []) + on)) if took > 0 or on.size() else ""]
 
 static func heal(tu, r: Dictionary) -> void:
-	if not _open(tu, r):
+	if not _open(tu.net, r):
 		return
 	tu.net.hurt_token(str(r.id), -int(r.n), "Regeneration", "", "", true)
 	tu.net.due_did(str(r.k), {"t": "%d HP back%s" % [int(r.n), ", and up again" if int(r.hp) <= 0 else ""], "toks": [[str(r.id), -int(r.n)]]})
 	tu.mark_dirty()
 
 static func slain(tu, r: Dictionary) -> void:
-	if not _open(tu, r):
+	if not _open(tu.net, r):
 		return
 	tu.net.fight_op({"op": "slain", "id": str(r.id), "on": true})
 	tu.net.due_did(str(r.k), {"t": "it's dead"})
@@ -397,9 +427,12 @@ static func gulp(tu, r: Dictionary, x: Dictionary) -> void:
 	net.harm_put(str(x.id), r.h, uid, tk)
 	tu.mark_dirty()
 
-# Each creature's hit points back, and what their loss set off: a troll heals again, "is down" and the hit undone.
+# Each creature's hit points back, and what their loss set off: a troll heals again, a boar has its Relentless again, "is
+# down" and the hit undone.
 static func toks_back(net, did: Dictionary, key: String) -> void:
 	var fx := {}
+	for id in did.get("tough", []):
+		net.token_put(str(id), {"day": HitBack.day_with(net.table_token(str(id)), false)})
 	for x in did.get("fx", []):
 		fx[str(x[0])] = str(x[1])
 	for x in did.get("toks", []):
@@ -433,15 +466,37 @@ static func undo(tu, r: Dictionary) -> void:
 			if TurnHarm.from_hit(e, str(str(r.k).hash())):
 				net.harm_off(str(e.id), "", str(str(r.k).hash()))
 	if r.kind == "burst":
-		var uid := str(str(r.k).hash())
-		for e in net.fight.get("list", []):
-			for c in MonsterSaves.CONDS:
-				if Fight.holds_of(e, c).any(func(q): return str(q.get("uid", "")) == uid):
-					net.fight_op({"op": "cond", "id": str(e.id), "n": c, "on": false, "left": -1, "uid": uid, "undo": true})
-	for x in r.did.get("oil", []):
-		net.fight_op({"op": "mastery", "id": str(x[0]), "p": "Oil", "by": str(x[1]), "name": str(x[2]), "uid": str(x[3]), "ends": int(x[4]), "on": true})
+		_unburst(net, str(r.k))
+	_oil_back(net, r.did)
 	net.due_did(str(r.k), {})
 	tu.mark_dirty()
+
+static func _oil_back(net, did: Dictionary) -> void:
+	for x in did.get("oil", []):
+		net.fight_op({"op": "mastery", "id": str(x[0]), "p": "Oil", "by": str(x[1]), "name": str(x[2]), "uid": str(x[3]), "ends": int(x[4]), "on": true})
+
+# What a burst put on those beside it (Blinded) comes off.
+static func _unburst(net, k: String) -> void:
+	var uid := str(k.hash())
+	for e in net.fight.get("list", []):
+		for c in MonsterSaves.CONDS:
+			if Fight.holds_of(e, c).any(func(q): return str(q.get("uid", "")) == uid):
+				net.fight_op({"op": "cond", "id": str(e.id), "n": c, "on": false, "left": -1, "uid": uid, "undo": true})
+
+# The DM's device: the hit that dropped this one was called a miss, or undone, or only knocked it out (core/table_net.gd
+# hurt_token, ui/hit_card.gd knocked_put). What its burst did goes back too, and it bursts again if it drops again.
+static func burst_back(net, id: String) -> void:
+	var k := "burst|" + id
+	var did: Dictionary = net.dids().get(k, {})
+	if did.is_empty() or did.get("up", false) == true:
+		return
+	net.due_did(k, {})  # first: a creature the burst dropped may have burst too
+	for h in did.get("hits", []):
+		if net.log_entry(str(h)).get("undone", false) != true:
+			net.fix_hit(str(h), -1, "Undo")
+	toks_back(net, did, str(k.hash()))
+	_unburst(net, k)
+	_oil_back(net, did)
 
 # Put out, or pulled off: the action, and what the year's rules ask with it.
 static func out_now(tu, r: Dictionary, mon: bool) -> void:
