@@ -165,7 +165,7 @@ func _said() -> Label:
 func _tell(text: String, bad := true) -> void:
 	var l: Label = _body.find_child("Said", true, false)
 	l.text = text
-	l.add_theme_color_override("font_color", t.danger if bad else t.text2)
+	l.label_settings.font_color = t.danger if bad else t.text2
 	l.visible = text != ""
 
 # The picture made smaller on a thread of its own (a phone's photo is 12 to 50 million dots).

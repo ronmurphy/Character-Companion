@@ -106,6 +106,8 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 		out.adv.append("dodging")
 	if how.get("staggered") is Array and (how.staggered as Array).size():  # 2024's Staggering Blow, its next save (stagger_used)
 		out.dis.append("%s's Staggering Blow" % str(how.staggered[0]))
+	if how.get("heavy", false) == true:  # Metamagic (core/metamagic.gd)
+		out.dis.append("Heightened Spell")
 	if ab in ["str", "con"] and how.get("withered") is Array and (how.withered as Array).size():
 		out.dis.append("%s's Staff of Withering" % str(how.withered[0]))
 	if str(how.get("defied", "")) != "":  # a ghoul near a ghast (_ghast_near)
@@ -322,4 +324,4 @@ static func staggered_d20(net, id: String, d: int) -> Array:
 static func how_of(r: Dictionary) -> Dictionary:
 	var magic: bool = r.get("magic", false) == true or r.get("spell", false) == true
 	return {"magic": magic, "spell": str(r.get("attack", "")) if magic else "", "year": str(r.get("ed", "")), "cond": r.get("cond", []), "lv": int(r.get("lv", 0)) if r.get("lv") is int or r.get("lv") is float else 0,
-		"half": r.get("half", true) == true, "type": str(r.get("type", "")), "turns": r.get("turns", false) == true}.merged({"defied": r.defied} if r.get("turns", false) == true and r.get("defied") is String else {})
+		"half": r.get("half", true) == true, "type": str(r.get("type", "")), "turns": r.get("turns", false) == true, "heavy": r.get("heavy", false) == true}.merged({"defied": r.defied} if r.get("turns", false) == true and r.get("defied") is String else {})

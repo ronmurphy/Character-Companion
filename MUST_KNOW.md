@@ -668,6 +668,12 @@ says "no damage dice on the sheet for <weapon>", and a flat number (a Blowgun's 
 - **Checks the DM asks for:** the same window's Check. They live only in the history, one line a player
   (`core/check_call.gd` has the shape), never as a "hit": an older app would roll a save. The player's card is
   `ui/check_ask.gd`, the DM's `ui/check_card.gd`. With the DC hidden, no player is told who made it.
+- **Metamagic:** `core/metamagic.gd` says which spell takes which option, its points and what it changes; a cast
+  gets them as `_cast(…, meta)` (`ui/sheet.gd`), only from the opened spell's buttons. On the wire: `heavy` (that save
+  has disadvantage), `heavy_all` (2024: the later ones too), `save_by` (2014's Careful: the save succeeds). An older app
+  ignores them, so its DM or player rolls a plain save. Empowered's point comes back when the attack missed (`_emp_watch`),
+  not when half of it lands on a miss. 2014's Twinned goes by name for a spell whose data doesn't say what it's cast on
+  (`ONE`, `NOT_ON`, `SEVERAL`). An item's own power (`sp.power`) is no spell: no option goes on it.
 - **Death saves:** `ui/death_saves.gd` with the rules in `core/play.gd`. Every one goes in
   History.
 - **Monsters:** the DM's card (`ui/dm_card.gd`) has Roll (the app's dice) or I rolled (the DM's

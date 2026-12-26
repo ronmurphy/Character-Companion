@@ -215,13 +215,13 @@ func _show() -> void:
 	var b := ("+ %d" % bonus) if bonus >= 0 else ("− %d" % -bonus)
 	if _typed == "":
 		_sum.text = b if bonus != 0 else ""
-		_sum.add_theme_color_override("font_color", t.text2)
+		_sum.label_settings.font_color = t.text2
 	elif not _valid():
 		_sum.text = "%s shows %d to %d" % [what if what.begins_with("d") else "it", lo, hi]
-		_sum.add_theme_color_override("font_color", t.danger)
+		_sum.label_settings.font_color = t.danger
 	else:
 		_sum.text = ("%s = %d" % [b, int(_typed) + bonus]) if bonus != 0 else "= %d" % int(_typed)
-		_sum.add_theme_color_override("font_color", t.accent)
+		_sum.label_settings.font_color = t.accent
 	if _ok:
 		_ok.modulate.a = 1.0 if _valid() else 0.45
 

@@ -127,6 +127,28 @@ func _unit() -> void:
 	some[1]["undone"] = true
 	some[2]["undone"] = true
 	ok("the two left out don't count", Call.tally(some).over and Call.group_said(Call.tally(some)) == "1 of 1 made it: the group does it", Call.group_said(Call.tally(some)))
+	# The last roll came while the DM's device was away: the group's result is written once it's back (the review, 2026-12-26).
+	var net = Net.get_net(self)
+	var mode: int = net.process_mode
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	var before := [net.role, net._dm]
+	net.role = "guest"
+	net._dm = net.my_id()
+	var asked := {"k": "check", "ask": true, "group": "g9", "what": "Stealth", "dc": 13, "hide_dc": true, "together": true}
+	net._guest_message({"t": "log_all", "list": [asked.merged({"id": "a1", "to_dev": "p1", "total": 15, "made": true}), asked.merged({"id": "a2", "to_dev": "p2", "total": 4, "made": false})]})
+	await process_frame
+	await process_frame
+	ok("back at the table: the group's result is written, for the DM alone with the DC hidden", net.log_entry("g9").get("group_end", false) == true and str(net.log_entry("g9").said) == "1 of 2 made it: the group does it" and net.log_entry("g9").dm_only == true, net.combat_log)
+	net._guest_message({"t": "log_all", "list": [asked.merged({"id": "a3", "group": "g8", "to_dev": "p1", "total": 15, "made": true}), asked.merged({"id": "a4", "group": "g8", "to_dev": "p2"})]})
+	await process_frame
+	await process_frame
+	ok("…not while someone still rolls", net.log_entry("g8").is_empty(), net.combat_log)
+	ok("a hidden DC isn't in the player's own log", not Net._trail_line(asked).contains("13") and Net._trail_line(asked.merged({"hide_dc": false}, true)).contains("13"), Net._trail_line(asked))
+	net.combat_log.clear()
+	net._out.clear()
+	net.role = before[0]
+	net._dm = before[1]
+	net.process_mode = mode
 	# The history's words.
 	var t: Dictionary = Themes.get_theme("obsidian")
 	var e := {"k": "check", "ask": true, "who": "Eri", "what": "Stealth", "why": "Sneak past the guards", "dc": 13}

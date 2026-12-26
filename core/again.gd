@@ -12,13 +12,14 @@ extends RefCounted
 #                        says how it went; 2024 on a failed check or attack, kept if it still fails.
 #   Guidance, Resistance (2014)  1d4 on a check, or on a save, once: "before or after" the roll (data/in_app.json "d4").
 #   Bardic Inspiration   the die a bard gave this character (core/play.gd inspired).
+#   Seeking Spell        a 2024 sorcerer's Metamagic: 1 point, a spell attack that missed again.
 #   Ring of Evasion, Scarab of Protection  a charge and the reaction: a failed save succeeds instead (both years).
 # ui/again.gd asks and rolls; this only knows the rules.
 #
 # A roll (q): {kind "save", "check", "init" or "attack"; d, the d20 that counts; bonus and minus; plus [[n, name]…],
 # what else is in it; might, the least its total can be (Indomitable Might); dc, 0 when the app doesn't know it or
 # mustn't tell; missed: an attack the DM's device called a miss; nat: a 1 fails whatever is added (a death save);
-# contest: against another's roll; held: a Callable, {counter's key: uses another roll may still spend}; used [ids], what went on it already; sure: a miss made a hit; was: the roll's words
+# spell: a spell's attack; contest: against another's roll; held: a Callable, {counter's key: uses another roll may still spend}; used [ids], what went on it already; sure: a miss made a hit; was: the roll's words
 # as they were said (a missed attack's, from its message)}.
 
 const U := preload("res://core/util.gd")
@@ -111,6 +112,12 @@ static func has(ch: Dictionary, kind: String, busy := {}) -> Array:
 			var die := bard_die(ch)
 			out.append({"id": "peerless", "name": "Peerless Skill", "how": "add", "die": die, "key": str(bi.key), "failed": y24, "keeps": y24,
 				"btn": "Peerless Skill: + 1d%d" % die, "note": "Peerless Skill: %d Bardic Inspiration left. %s" % [_left(bi), "If it still fails with the d%d, none is spent." % die if y24 else "Before the DM says how it went."]})
+	if kind == "attack":
+		var Meta = load("res://core/metamagic.gd")
+		var sp: Dictionary = Meta.points(ch) if Meta.knows(ch, "Seeking") else {}
+		if int(sp.get("left", 0)) > 0:
+			out.append({"id": "seeking", "name": "Seeking Spell", "how": "again", "plus": 0, "key": str(sp.key), "failed": true, "spells": true, "one": true,
+				"btn": "Seeking Spell: roll again, 1 point", "note": "Seeking Spell: %s left. The new roll counts, even if it's lower." % Meta.points_said(int(sp.left))})
 	if kind in ["check", "save", "init"]:
 		var dk := _counter(ch, "Dark One's Own Luck")
 		if not dk.is_empty():
@@ -143,6 +150,8 @@ static func options(ch: Dictionary, q: Dictionary) -> Array:
 		return []
 	var out := has(ch, kind, q.held.call() if q.has("held") else {}).filter(func(o): return not o.id in used)
 	out = out.filter(func(o): return str(o.get("ab", "")) in ["", str(q.get("ab", ""))])  # the ring: a Dexterity save
+	if not q.get("spell", false):
+		out = out.filter(func(o): return o.get("spells", false) != true)
 	if q.get("contest", false):  # against another's roll, not made yet: whether it failed isn't known
 		out = out.filter(func(o): return not o.failed)
 	if d == 20:

@@ -109,7 +109,7 @@ func _sneak_table() -> void:
 	# The real roll tells it: the one-roll advantage set in Status.
 	Play.set_next_roll(ch, "adv")
 	var h: Array = await sh._hit_roll(7, "Shortbow", bow)
-	ok("the to-hit says it had advantage", h.size() == 6 and str(h[4]) == "adv" and h[5] == false, h)
+	ok("the to-hit says it had advantage", h.size() == 7 and str(h[4]) == "adv" and h[5] == false and h[6].size() == 2 and h[2] == h[6].max(), h)
 	Play.set_next_roll(ch, "dis")
 	h = await sh._hit_roll(7, "Shortbow", bow)
 	ok("…or disadvantage", str(h[4]) == "dis", h)

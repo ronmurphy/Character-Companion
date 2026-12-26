@@ -1279,7 +1279,7 @@ static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: Strin
 		if r.get("cond_wake", false) == true:
 			s["cond_wake"] = true  # Sleep: damage ends it (core/table_net.gd wake)
 		if str(r.get("cond_again", "")) != "":
-			s["cond_again"] = str(r.cond_again).left(24)  # 2024's Sleep: it saves again as its turn ends
+			s["cond_again"] = str(r.cond_again).left(40)  # 2024's Sleep: it saves again as its turn ends
 		if r.get("cond_only", false) == true:
 			s["cond_only"] = true  # Abjure Foes: one of move, an action, a bonus action
 		if r.get("cond_stays") is Array:

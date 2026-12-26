@@ -15,6 +15,7 @@ const ItemSpells := preload("res://core/item_spells.gd")
 const Materials := preload("res://core/materials.gd")
 const Clock := preload("res://core/clock.gd")
 const ClassPlay := preload("res://core/class_play.gd")
+const Metamagic := preload("res://core/metamagic.gd")
 
 # Damage: temporary HP soaks it first; current HP stops at 0. Down at 0 HP, damage is a failed
 # death save (a critical hit two); damage of your hit point maximum or more, left over once you're
@@ -1368,7 +1369,11 @@ static func _spell_time(ch: Dictionary, spell: String, level: int) -> Array:
 	for tx in texts:
 		var more := longer_at(str(tx), level)
 		if more > 0:
-			return [maxi(n, more), true]
+			n = maxi(n, more)
+			known = true
+			break
+	if Metamagic.extended(ch, spell):  # Extended Spell: twice as long, a day at most
+		n = maxi(n, mini(n * 2, Metamagic.DAY))
 	return [n, known]
 
 # The longest a spell's concentration lasts with a slot of `level`, in rounds, from its higher-level
@@ -1588,18 +1593,20 @@ static func _cast_spend(ch: Dictionary, i: int, at_level: int, pact := false) ->
 static var last_spent := {}
 
 # Gives back what a cast() spent (last_spent's record): the slot, or one of the spell's own uses,
-# and Quickened Spell's sorcery points (quick: {key, n}, put in by ui/sheet.gd _cast; #15). The words
+# and Metamagic's sorcery points (quick, meta: {key, n}, put in by ui/sheet.gd _cast; #15). The words
 # for it ("your 1st-level slot and 2 sorcery points"), or "" when there was nothing to give back.
 static func unspend(ch: Dictionary, spent: Dictionary) -> String:
 	var said := _unspend_one(ch, spent)
-	var q = spent.get("quick")
-	if q is Dictionary and str(q.get("key", "")) != "":
-		var tg = _target(ch, str(q.key))
+	var back := 0
+	for q in [spent.get("quick"), spent.get("meta")]:  # Quickened's, and the other Metamagic's
+		var tg = _target(ch, str(q.key)) if q is Dictionary and str(q.get("key", "")) != "" else null
 		var n := mini(int(q.get("n", 0)), int(U.num(tg.get("used")))) if tg is Dictionary else 0
 		if n > 0:
 			set_used(ch, str(q.key), int(U.num(tg.used)) - n)
-			var pts := "%d sorcery point%s" % [n, "" if n == 1 else "s"]
-			said = pts if said == "" else said + " and " + pts
+			back += n
+	if back > 0:
+		var pts := Metamagic.points_said(back)
+		said = pts if said == "" else said + " and " + pts
 	if spent.get("mats") is Array and (spent.mats as Array).size():
 		Materials.give_back(ch, spent.mats)
 		var gems := Materials.yours(spent.mats)
@@ -2844,6 +2851,8 @@ static func concentration_adv(ch: Dictionary) -> Array:
 			var from := str(U.orv(m.get("from"), U.orv(m.get("source"), "")))
 			if not from in out:
 				out.append(from)
+	if _rules(ch) == "2024" and Metamagic.extended(ch, concentration(ch)):  # "you have Advantage on any saving throw you make to maintain that Concentration"
+		out.append("Extended Spell")
 	return out
 
 static func next_roll(ch: Dictionary) -> String:

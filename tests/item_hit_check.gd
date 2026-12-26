@@ -390,20 +390,21 @@ func _bow() -> void:
 	ok("a button from before the pick shoots it all the same; it was the last one, and plain ones are next", it_of(me, "Arrows, +1").get("quantity", 1) == 0 and _name("Ammo_+1") == null and _label_with("with a +1 arrow") == null and str(r.get("wm", "")) == "magic" and str(r.rolls).contains("+ %d = %d" % [int(old.toHit) + 1, int(r.roll)]), [r, one])
 	tap(_name("Ammo_DragonSlaying"))
 	await _frames()
-	r = await _shot(net, sh, atk(me, "Longbow"))
+	var slayers := func(n: int):  # before each try: a few natural 1s took them all, and a plain arrow was next (seen 2026-12-26)
+		it_of(me, "Arrow of Dragon")["quantity"] = n
+	r = await _shot(net, sh, atk(me, "Longbow"), slayers.bind(2))
 	_n += 1
 	ok("Dragon Slaying: nothing asked before it hits", sh._slay_wait.size() == 1 and int(it_of(me, "Arrow of Dragon").quantity) < 2, sh._slay_wait)
 	await _line(net, sh, {}, "Longbow", {"taken": 0})
 	ok("it hits and does no damage: nothing", sh._slay_wait.is_empty() and sh._asks.is_empty())
-	it_of(me, "Arrow of Dragon")["quantity"] = 3
-	r = await _shot(net, sh, atk(me, "Longbow"))
+	r = await _shot(net, sh, atk(me, "Longbow"), slayers.bind(3))
 	_n += 1
 	await _line(net, sh, {}, "Longbow")
 	ok("a goblin, by its stat block: nothing, and no question", sh._slay_wait.is_empty() and sh._asks.is_empty() and attacks_in(sent(net)).is_empty(), [sh._asks, _labels(root).map(func(l): return l.text).slice(-6)])
 	for x in net.table_tokens():
 		if x.id == "g1":
 			x.merge({"art": "", "name": "Something"}, true)
-	r = await _shot(net, sh, atk(me, "Longbow"))
+	r = await _shot(net, sh, atk(me, "Longbow"), slayers.bind(3))
 	_n += 1
 	await _line(net, sh, {}, "Longbow")
 	ok("one this device knows nothing of: is it a dragon?", _label_with("is Something a dragon?") != null, _labels(root).map(func(l): return l.text).slice(-8))

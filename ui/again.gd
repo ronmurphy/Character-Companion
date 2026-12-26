@@ -222,12 +222,21 @@ static func _take(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary,
 			q.plus.append([n, str(o.name)])
 			return true
 	var mode := str(q.get("mode", ""))
+	# "Reroll the d20": with two, one of them (SRD 5.2, Interactions with Rerolls). The one that counted; the other stays.
+	var other := 0
+	if o.get("one", false) and mode != "":
+		var both: Array = (q.get("dice", []) as Array).duplicate()
+		both.erase(was)
+		if both.size() == 1:
+			other = int(both[0])
+		mode = ""
 	if q.get("real", false):
 		var add: int = Again.total(q.merged({"d": 0, "might": 0}, true)) + int(o.plus)
 		var got: Dictionary = await RollPad.ask(tree, t, title, "d20", add, ("Roll both d20s again and keep the %s." % ("higher" if mode == "adv" else "lower")) if mode != "" else "Roll the d20 again: the new roll counts.")
 		got = await RollPad.lucky_again(tree, t, title, add, got, Play.lucky(ch), mode)
 		if got.has("n"):
-			_rolled(q, o, was, int(got.n), [int(got.n)], str(got.get("luck", "")))
+			var mine := _beside(q, int(got.n), other)
+			_rolled(q, o, was, mine, [int(got.n)] if other <= 0 else [int(got.n), other], str(got.get("luck", "")))
 			return true
 		if not got.get("app", false):
 			return false
@@ -242,12 +251,17 @@ static func _take(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary,
 	var d := int(dice[0]) if mode == "" else (maxi(int(dice[0]), int(dice[1])) if mode == "adv" else mini(int(dice[0]), int(dice[1])))
 	if hand != null:
 		hand.add_d20({"d": d, "dice": dice})
-	_rolled(q, o, was, d, dice, luck)
+	_rolled(q, o, was, _beside(q, d, other), dice if other <= 0 else dice + [other], luck)
 	return true
+
+# The new die beside the one that stays, with advantage or disadvantage (other 0: there's none).
+static func _beside(q: Dictionary, d: int, other: int) -> int:
+	return d if other <= 0 else (maxi(d, other) if str(q.get("mode", "")) == "adv" else mini(d, other))
 
 static func _rolled(q: Dictionary, o: Dictionary, was: int, d: int, dice: Array, luck: String) -> void:
 	q.d = d
 	q["dice"] = dice
+	q.erase("was")  # (a missed attack's words, from before)
 	if int(o.plus) > 0:
 		q.plus.append([int(o.plus), str(o.name)])
 	q.notes.append("%s: the %d rolled again, %s%s" % [o.name, was, str(d) if dice.size() < 2 else "%d and %d" % [int(dice[0]), int(dice[1])], " (%s)" % luck if luck != "" else ""])

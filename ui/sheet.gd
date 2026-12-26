@@ -59,6 +59,8 @@ const HealPick := preload("res://ui/heal_pick.gd")
 const LayHands := preload("res://core/lay_hands.gd")
 const Channel := preload("res://core/channel.gd")
 const Bonus := preload("res://core/bonus.gd")
+const Metamagic := preload("res://core/metamagic.gd")
+const Empower := preload("res://ui/empower.gd")
 const Maker := preload("res://core/maker.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const Mastery := preload("res://core/mastery.gd")
@@ -2581,6 +2583,7 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 	if str(a.get("kind", "spell")) == "spell":
 		fx = fx.duplicate()
 		fx["spell"] = true  # (a dice skin's feat: core/dice_feats.gd)
+		fx["power"] = a.get("power", false) == true  # (an item's own: no Seeking Spell)
 	if a.get("advFrom") is Array:  # Innate Sorcery, on a Sorcerer spell (core/engine.gd)
 		fx = fx.duplicate()
 		fx["adv"] = (fx.get("adv", []) as Array) + a.advFrom
@@ -2628,7 +2631,7 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 		_status_saved()
 	if unasked:
 		(r[3] as Array).append(["Reckless Attack: off this turn (not kept on the turn bar)", t.text2])
-	return ["To hit: " + r[0], r[1], r[2], r[3], r[4], r[5]]
+	return ["To hit: " + r[0], r[1], r[2], r[3], r[4], r[5], (_last_d20.get("dice", []) as Array).duplicate()]
 
 # Allies' Help on my next check, {bys, name, id, kind} or {}: in a fight, on my entry; out of one, on
 # my character (core/help_out.gd); a skill's
@@ -2856,6 +2859,8 @@ static func _spell_aim(sp: Dictionary) -> Dictionary:
 		out["advFrom"] = sp.computed.advFrom
 	if sp.get("readied", false):
 		out["readied"] = true
+	if sp.get("power", false) == true:
+		out["power"] = true
 	return out
 
 # What was readied (core/table_net.gd readied), now that its time has come: not once your own turn has started
@@ -2994,7 +2999,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	# The roll and all that's in it (core/again.gd's words for one).
 	var q := {"kind": kind, "ab": ab, "title": title if title != "" else kind.capitalize(), "d": d, "dice": r.dice, "mode": str(r.mode), "bonus": bonus,
 		"minus": int(r.minus), "minus_why": str(r.get("minus_why", "exhaustion")), "plus": [], "real": r.get("real", false) == true, "fail": str(r.fail),
-		"might": ClassPlay.might(ch, kind, ab), "dc": int(more.get("dc", 0)), "contest": more.get("contest", false) == true, "logs": more.get("logs", false) == true, "missed": kind == "attack" and d == 1}  # (a 1 misses whatever its total)
+		"might": ClassPlay.might(ch, kind, ab), "dc": int(more.get("dc", 0)), "contest": more.get("contest", false) == true, "logs": more.get("logs", false) == true, "missed": kind == "attack" and d == 1, "spell": more.get("spell", false) == true and more.get("power", false) != true}  # (a 1 misses whatever its total)
 	# Bless from a Potion of Heroism (core/item_play.gd): a d4 on attack rolls and saving throws.
 	var blessed := ItemPlay.bless(ch) if kind in ["attack", "save"] else ""
 	if blessed != "":
@@ -3452,15 +3457,16 @@ static func hit_goes_with(lh: Dictionary, attack: String, now_ms: int, turn_key:
 # (advantage: both d20s and why) and the roll itself. The DM's device adds "vs AC 15".
 # (d, the d20 that counts, and sure, a miss made a hit, go no further than this device: _turn_watch, _send_attack.)
 static func _hit_rolls(h: Array) -> Array:
-	return _said_rolls(h[3]) + [CombatLog.roll("to hit", str(h[0])).merged({"d": int(h[2]), "sure": h.size() > 5 and h[5] == true})]
+	return _said_rolls(h[3]) + [CombatLog.roll("to hit", str(h[0])).merged({"d": int(h[2]), "sure": h.size() > 5 and h[5] == true}).merged(
+		{"mode": str(h[4]), "dice": h[6]} if h.size() > 6 and str(h[4]) != "" and (h[6] as Array).size() == 2 else {})]
 
 # A natural 1 never reaches the DM (a miss the player's own dice settle): its History line from here,
 # "Scimitar (Sela) → Goblin 1 · missed", with the d20.
-func _nat1_said(what: String, h: Array) -> void:
+func _nat1_said(what: String, h: Array, at := {}) -> void:
 	var net = _table()
 	if net == null or net.role == "" or net.is_dm():
 		return
-	var tg: Dictionary = net.my_target()
+	var tg: Dictionary = net.my_target() if at.is_empty() else at
 	if tg.is_empty():
 		return
 	_studied_miss(net, {"to_id": str(tg.get("id", "")), "nat1": true})
@@ -3545,6 +3551,8 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 	if roll != null and not steed and _melee_now(what):
 		r["melee"] = true  # a Parry, a Heated Body (ui/hit_back.gd)
 	r.merge(extra)
+	if save:
+		_heavy_put(r, str(r.to_id))
 	_vital_watch(net, r)
 	_prey_watch(net, r)
 	if roll != null:
@@ -3666,6 +3674,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 			r["origin"] = [at.x, at.y]
 		if nc > 0:
 			r["no_cover"] = nc
+		_heavy_put(r, str(tk.get("id", "")))
 		attacks.append(r)
 		if hid.call(tk):
 			r.merge(_unseen_mark(tk), true)
@@ -3677,7 +3686,9 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	for tk in (place.allies if not later or only else []):
 		if not_me and tk.get("me", false):
 			continue
-		if place.safe.has(str(tk.get("id", ""))):
+		var spared: bool = place.safe.has(str(tk.get("id", "")))
+		var halved: bool = spared and place.get("careful", false) == true and how.get("half", false) == true and how.has("save_ab")  # 2014's Careful Spell
+		if spared and not halved:
 			kept.append(str(tk.get("name", "")))
 			continue
 		var dev: String = str(net.my_id()) if tk.get("me", false) else str(tk.get("owner", ""))
@@ -3687,6 +3698,9 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 			h["magic"] = how.magic
 		var mine: Dictionary = each.get(str(tk.get("id", "")), {})
 		h.merge(mine, true)
+		_heavy_put(h, str(tk.get("id", "")))
+		if halved:
+			h["save_by"] = "Careful Spell"
 		if h.get("cond") is Array:
 			if (h.cond as Array).size():
 				h["cond_fail"] = ", ".join(h.cond)  # put on by their own failed save, both of them (core/table_net.gd take_hit)
@@ -4711,7 +4725,7 @@ func _owed(attack: String) -> bool:
 
 # Turning a phone or unfolding one makes the sheet anew (main.gd _on_resize): what a hit still waits for or asks,
 # and what's used this turn, goes over to the new one.
-const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_coat_wait", "_after_told", "_after_spent", "_stunned", "_missed", "_drain_wait", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit", "_walk_wait", "_vital_wait", "_prey_wait", "_preyed", "_studied", "_slay_wait", "_last_due"]
+const CARRY := ["_emp_wait", "_meta_on", "_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_coat_wait", "_after_told", "_after_spent", "_stunned", "_missed", "_drain_wait", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit", "_walk_wait", "_vital_wait", "_prey_wait", "_preyed", "_studied", "_slay_wait", "_last_due"]
 
 func _hear(net, verdict: Callable) -> void:
 	if not net.combat_changed.is_connected(verdict):
@@ -4751,6 +4765,8 @@ func _carried(over: Dictionary) -> void:
 			one["ms"] = Time.get_ticks_msec()
 		_hear(net, Callable(self, OWED[k][0]))
 		call(OWED[k][0])
+	if _emp_wait.size():
+		_hear(net, _emp_verdict)
 	if _after_told.size():
 		_hear(net, _after_heard)
 	if _after_spent.size():
@@ -4770,6 +4786,11 @@ static func _to_hit_in(rolls) -> Dictionary:
 			return x
 	return {}
 
+# A spell of theirs, not an item's own power (the Ring of the Ram's): what Metamagic goes on.
+func _is_spell(what: String) -> bool:
+	var i := _spell_at(what)
+	return i >= 0 and s.spells[i].get("power", false) != true
+
 func _turn_watch(net, r: Dictionary) -> void:
 	var th := _to_hit_in(r.get("rolls"))
 	if th.is_empty() or r.get("nat1", false):
@@ -4777,11 +4798,12 @@ func _turn_watch(net, r: Dictionary) -> void:
 	if th.get("sure", false):
 		r["sure"] = true  # (a natural 1 turned already: _d20)
 		return
-	if Again.options(ch, {"kind": "attack", "d": int(th.d), "missed": true}).is_empty():
+	var spell := _is_spell(str(r.attack))  # (now: one cast from an item is off the sheet by the time it's asked)
+	if Again.options(ch, {"kind": "attack", "d": int(th.d), "missed": true, "spell": spell}).is_empty():
 		return
 	if str(r.get("log", "")) == "":
 		r["log"] = net.new_id()
-	_turn_wait.append({"name": str(r.attack), "r": r.duplicate(true), "d": int(th.d), "ms": Time.get_ticks_msec(), "tg": {"id": r.to_id, "name": r.to}})
+	_turn_wait.append({"name": str(r.attack), "r": r.duplicate(true), "d": int(th.d), "spell": spell, "ms": Time.get_ticks_msec(), "tg": {"id": r.to_id, "name": r.to}})
 	_hear(net, _turn_verdict)
 
 func _turn_verdict() -> void:
@@ -4834,6 +4856,7 @@ func _turn_asked(w: Dictionary) -> void:
 	var r: Dictionary = (w.r as Dictionary).duplicate(true)
 	var th := _to_hit_in(r.rolls)
 	var q := {"kind": "attack", "title": str(r.attack), "what": str(w.tg.name), "d": int(w.d), "bonus": int(r.roll) - int(w.d), "missed": true, "real": RollPad.real_dice(), "held": _turn_held,
+		"spell": w.get("spell", false) == true, "mode": str(th.get("mode", "")), "dice": U.ag(th, "dice"),
 		"was": str(th.t).trim_prefix("to hit ").get_slice(" = ", 0)}
 	var up := {}
 	var shut := func():
@@ -4865,6 +4888,8 @@ func _turn_asked(w: Dictionary) -> void:
 		r["roll"] = Again.total(q)
 		if q.get("sure", false):
 			r["sure"] = true
+		elif int(q.d) == 1:
+			r["nat1"] = true  # (Seeking Spell's new roll: it misses whatever its total)
 	th["t"] = "to hit %s = %d" % [Again.said(q) if int(q.d) != 20 else "d20 (20) %s %d" % ["+" if int(q.bonus) >= 0 else "−", absi(int(q.bonus))], int(r.roll)]
 	r.rolls = _said_rolls(q.notes) + r.rolls
 	if q.has("owed"):
@@ -7295,6 +7320,9 @@ func _spell_open(i: int) -> Control:
 		# Not in the free rules and not filled in yet: the wizard can look it up (the user, 2026-12-12).
 		if srd == "" and not (ch.spells[i].get("fill") is Dictionary):
 			v.add_child(K.HB(0, [_fill_pill("spell", str(sp.name), ""), K.expand(Control.new())]))
+	var meta_v := _meta_box(i)
+	if meta_v != null:
+		v.add_child(meta_v)
 	# The level buttons wrap onto more rows (a high-level wizard has up to nine).
 	var hb := HFlowContainer.new()
 	hb.add_theme_constant_override("h_separation", int(8 * K.S))
@@ -7321,8 +7349,13 @@ func _spell_open(i: int) -> Control:
 				mx = tr.max
 		bv.add_child(K.center(K.pips(mx, o.left, t.accent, Color(t.accent if can else t.text2, 0.6), 4.0, "diamond")))
 		var b := K.P(t.roll_btn if can else t.chip, bv, [10, 5, 10, 5])
-		K.on_tap(b, _cast.bind(i, o.level, false, false, o.pact))
+		K.on_tap(b, _cast_meta.bind(i, o.level, o.pact))
 		hb.add_child(b)
+	if _meta_picks(sp).size() and Play.cast_options(ch, i).is_empty():  # a cantrip, or a spell with uses of its own: no level to tap
+		var mb := K.P(t.roll_btn, K.L("Cast", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [14, 8, 14, 8])
+		mb.name = "MetaCast"
+		K.on_tap(mb, _cast_meta.bind(i, -1))
+		hb.add_child(mb)
 	if Play.can_ritual(ch, i):
 		var rb := K.P(t.roll_btn, K.VB(0, [K.L("Ritual", t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_CENTER),
 			K.L("no slot", t.fn, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), [10, 5, 10, 5])
@@ -7679,6 +7712,10 @@ func _as_cast(i: int) -> Dictionary:
 	var last := str(ch.spells[i].get("lastType", "")) if i < U.ag(ch, "spells").size() else ""
 	if last != "" and sp.computed.damage != null:
 		_once_for(sp, last)
+	var into := U.ag(ch.spells[i], "castType") if i < U.ag(ch, "spells").size() else []  # Transmuted Spell, as it was cast
+	if into.size() == 2 and sp.computed.damage != null and str(sp.computed.damage.get("type", "")).to_lower() == str(into[0]):
+		sp.computed.damage["type"] = str(into[1])
+		_once_for(sp, str(into[1]))
 	return sp
 
 # That one damage roll is made: the same casting's later ones go without (roll_later). A new casting starts again.
@@ -7730,14 +7767,15 @@ static func _spell_key(x) -> String:
 # turn's Bonus list, ui/turn_ui.gd): an action spell cast as the bonus action for 2 sorcery points,
 # spent with its slot (and given back with it, Play.unspend), the action left free.
 # pact: with the Pact Magic slot of that level (Play.cast).
-func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false) -> void:
+# meta: the Metamagic options on it (core/metamagic.gd), tapped in the opened spell (_cast_meta).
+func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false, meta := []) -> void:
 	if i < 0 or i >= s.spells.size():
 		return
 	var sp: Dictionary = s.spells[i]
 	var again := func():  # after a question about its materials
 		var j := _spell_again(i, sp)
 		if j >= 0:
-			await _cast(j, at_level, ritual, quick, pact)
+			await _cast(j, at_level, ritual, quick, pact, meta)
 	if ritual:
 		# A ritual is a casting too: not while raging or in a beast's shape, and its material's needed (Find
 		# Familiar's incense), nor while Stunned or down, nor on someone else's turn.
@@ -7747,6 +7785,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		if i < 0:
 			return
 		var used_up: Array = Materials.take(ch, sp)
+		Metamagic.extend(ch, str(sp.name), false)  # (cast with Extended Spell before: this one lasts as written)
 		var rl := ["No slot spent. It takes 10 minutes longer to cast (%s + 10 minutes).%s" % [sp.castingTime,
 			(" Used up: %s." % Materials.words(used_up)) if used_up.size() else ""]]
 		# It's concentrated on as when it's cast with a slot (both years: only the time and the slot differ;
@@ -7767,6 +7806,20 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		if SrdSpells.DCS.has(str(sp.name)):
 			await _own_save(sp)
 		return
+	var plain_sp := sp
+	var lit_meta: bool = meta.size() > 0
+	if lit_meta:
+		var no := _meta_no(i, meta, _cast_level(i, at_level)) if not _ready_out(sp) else "You cast it as you readied it: Metamagic goes on as a spell is cast."
+		if no != "":
+			_toast(sp.name, no, "")
+			return
+		quick = quick or "Quickened" in meta
+		meta = meta.duplicate()
+		plain_sp = sp
+		sp = Metamagic.shaped(sp, meta)
+	var twin24: bool = "Twinned" in meta and _rules() == "2024"  # one level higher, for one creature more
+	var twin14: bool = "Twinned" in meta and not twin24  # the same spell on a second creature
+	var twin_of := []  # [how many were picked, how many it takes without Twinned], where the app asks
 	if not quick and _cast_kind(sp) == "cast" and _ready_wrong(str(sp.name), true, sp.get("item") is Dictionary):
 		return
 	var out: bool = not quick and _ready_out(sp)  # what you readied goes off: its slot is spent already
@@ -7799,7 +7852,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	var pw: bool = sp.get("power", false) == true  # an item's own power (core/item_spells.gd POWERS): aimed and sent as a spell, but none is cast
 	if _blocked("bonus" if quick else _cast_kind(sp), 0, {"spell": sp, "quick": quick} if not pw and not out else {}):  # the one-spell rules too (core/fight.gd spell_block)
 		return
-	if not pw and not out and _no_casting(str(sp.name), sp, again, quick):
+	# (Subtle Spell isn't offered for a missing pouch on top of all it may have, or without a point left for it.)
+	var full: bool = quick or (meta.size() > 0 and (meta.size() >= Metamagic.most(ch)
+		or int(Metamagic.points(ch).get("left", 0)) <= Metamagic.cost_all(ch, meta, _cast_level(i, at_level))))
+	if not pw and not out and _no_casting(str(sp.name), sp, again, full):
 		return
 	# Readied (the Ready action): cast off your turn, with your reaction.
 	var rd: bool = out or not quick and _cast_kind(sp) == "cast" and _table() != null and not _table().lock_off and _table().readied()
@@ -7835,7 +7891,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			hurled = hw == "hurl"
 		sp = sp.duplicate(true)
 		if hurled:
-			sp.computed.range = {"origin": "Ranged", "feet": SrdSpells.hurl_ft(ch)}
+			sp.computed.range = {"origin": "Ranged", "feet": SrdSpells.hurl_ft(ch) * (2 if "Distant" in meta else 1)}
 		else:
 			sp.computed.damage = null
 			sp.attack = null
@@ -7848,6 +7904,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# A spell whose damage comes later (Web, Moonbeam) is placed too, to be drawn on every map; no
 	# damage goes with it (_send_area's later).
 	var place := {}
+	var careful := Metamagic.upto(_cha_mod()) if "Careful" in meta else 0
 	# A condition on a failed save (data/in_app.json "save_cond", by the rules year), also when the
 	# spell's damage comes later (Web's burning webs; Duet's SRD gaps, 2026-12-20, #1). One with no damage
 	# at all is placed too (Entangle, Fear), so everyone in it saves, the players as well (found 2026-12-23:
@@ -7887,7 +7944,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				area.merge({"pick": true, "kept": "Healing Light"})
 			if nm == "Meteor Swarm":
 				area["title"] = "%s · point 1 of 4" % sp.name
-			place = await AreaPlace.ask(get_tree(), t, area, Area.sculpt_max(ch, sp, at_level))
+			if careful > 0:
+				area["spare_by"] = "Careful Spell"
+			place = await AreaPlace.ask(get_tree(), t, area, Area.sculpt_max(ch, sp, at_level) + careful)
 			if place.has("skip"):
 				# No map on this screen (a phone held upright): who's in it, from a still picture of
 				# the table's map and a list to tick (the user's pick A, 2026-12-08); a spell whose
@@ -7898,6 +7957,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				if sc_on:
 					a2["none"] = true  # it lies there for who comes later (Web across a doorway)
 				place = await MapStill.ask_area(get_tree(), t, ch, a2)
+				if careful > 0 and place.has("origin") and not await _careful_ask(str(sp.name), place, careful):
+					return
 			if place.has("cancel"):
 				return
 			if sp.get("spare", false) == true and place.has("origin") and _table() != null:  # 2014's javelin: its target is attacked, not in the line
@@ -7905,7 +7966,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				place["monsters"] = (place.get("monsters", []) as Array).filter(func(tk): return str(tk.get("id", "")) != struck)
 			if nm == "Meteor Swarm" and place.has("origin") and not place.has("picked"):
 				var hit_ids: Array = (place.monsters + place.allies).map(func(tk): return str(tk.get("id", "")))
-				var keeps: int = Area.sculpt_max(ch, sp, at_level) - U.dg(place, "safe").size()  # (Sculpt Spells: so many in all)
+				var keeps: int = Area.sculpt_max(ch, sp, at_level) + careful - U.dg(place, "safe").size()  # (Sculpt Spells: so many in all)
 				for k in 3:
 					area["title"] = "%s · point %d of 4 (Cancel: no more points)" % [sp.name, k + 2]
 					var p2: Dictionary = await AreaPlace.ask(get_tree(), t, area, maxi(0, keeps))
@@ -7916,6 +7977,12 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 						p2[side] = p2[side].filter(func(tk): return not (str(tk.get("id", "")) in hit_ids))
 						hit_ids.append_array(p2[side].map(func(tk): return str(tk.get("id", ""))))
 					swarm.append(p2)
+			if careful > 0 and place.has("origin"):
+				if area.get("pick", false) == true or ([place] + swarm).all(func(p): return U.dg(p, "safe").is_empty()):
+					meta.erase("Careful")  # nobody of theirs in it: no point spent
+				elif _rules() == "2014" and Area.sculpt_max(ch, sp, at_level) == 0:
+					for p in [place] + swarm:
+						p["careful"] = true  # their save succeeds: half of it, where a success halves it (_send_area)
 	# A healing spell: who it's for first (ui/heal_pick.gd: you, a player, a creature on the map);
 	# tapping away casts nothing (the user, 2026-12-08).
 	var heal_to := []
@@ -7923,24 +7990,33 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	if i < 0:
 		return
 	if nm != "Conjure Celestial" and HealTo.spell_expr(ch, sp, -1, s.abilities) != "" and Play.can_cast(ch, i, at_level) and is_inside_tree():  # (its light: _healing_light)
-		var hr: Dictionary = await HealPick.ask(get_tree(), t, ch, str(sp.name), HealPick.reach_of(sp), HealPick.most_of(sp), false, HealTo.pool_of(sp), SrdSpells.not_undead(sp), true, str(sp.get("description", "")).contains("centered on that point"))
+		var hr: Dictionary = await HealPick.ask(get_tree(), t, ch, str(sp.name), HealPick.reach_of(sp), HealPick.most_of(sp) + int(twin14), false, HealTo.pool_of(sp), SrdSpells.not_undead(sp), true, str(sp.get("description", "")).contains("centered on that point"))
 		if hr.has("cancel"):
 			return
 		heal_to = hr.get("to", [])
+		twin_of = [heal_to.size(), HealPick.most_of(sp)]
 	# A Restoration: who it's for, then which one thing it ends (core/srd_spells.gd RESTORES).
 	var ends_to := {}
 	var ends_one := ""
+	var ends_more := []  # [[who, what]…], with Twinned Spell
 	var restores: Array = SrdSpells.restores_of(ch, str(sp.name))
 	if restores.size() and Play.can_cast(ch, i, at_level) and is_inside_tree():
-		var er: Dictionary = await HealPick.ask(get_tree(), t, ch, str(sp.name), HealPick.reach_of(sp), 1, false, 0, false, false)
+		var er: Dictionary = await HealPick.ask(get_tree(), t, ch, str(sp.name), HealPick.reach_of(sp), 1 + int(twin14), false, 0, false, false)
 		if er.has("cancel"):
 			return
-		ends_to = (er.get("to", []) as Array)[0] if (er.get("to", []) as Array).size() else {}
-		ends_one = str(restores[0])
-		if restores.size() > 1:
-			ends_one = await _ask_ends(str(sp.name), restores, ends_to)
+		var er_to: Array = er.get("to", [])
+		twin_of = [er_to.size(), 1]
+		for x in er_to if er_to.size() else [{}]:
+			var one := str(restores[0])
+			if restores.size() > 1:
+				one = await _ask_ends(str(sp.name), restores, x)
+				if one == "":
+					return
 			if ends_one == "":
-				return
+				ends_to = x
+				ends_one = one
+			else:
+				ends_more.append([x, one])  # 2014's Twinned Spell
 		i = _spell_again(i, sp)
 		if i < 0:
 			return
@@ -7948,11 +8024,14 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# away casts nothing (the review, 2026-12-17).
 	var buff_ans := {}
 	if ends_one != "" and not InApp.buff_of(str(sp.name), _rules()).is_empty():  # Protection from Poison: on the same one
-		buff_ans = {"targets": [ends_to if not ends_to.is_empty() else {"kind": "me", "name": "You"}]}
+		buff_ans = {"targets": [ends_to if not ends_to.is_empty() else {"kind": "me", "name": "You"}] + ends_more.map(func(x): return x[0])}
 	elif Play.can_cast(ch, i, at_level) and is_inside_tree():
-		buff_ans = await _buff_ask(i, sp, at_level)
+		buff_ans = await _buff_ask(i, sp, at_level, 1 if twin14 else (int(InApp.buff_of(str(sp.name), _rules()).get("up", 0)) if twin24 else 0))
 		if buff_ans.has("cancel"):
 			return
+		if buff_ans.has("targets"):
+			var bf := InApp.buff_of(str(sp.name), _rules())
+			twin_of = [(buff_ans.targets as Array).size(), int(bf.get("who", 1)) + int(bf.get("up", 0)) * maxi(0, at_level - int(sp.level))]
 		i = _spell_again(i, sp)
 		if i < 0:
 			return
@@ -7984,7 +8063,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			# One more creature for each slot level above the spell's (data/in_app.json save_cond "up":
 			# Hold Person with a 4th-level slot, three): the picker again after the first. Closed: not cast.
 			# (many: at its own level already, Bane's three.)
-			var most := maxi(1, int(sc.get("many", 1))) + int(sc.get("up", 0)) * maxi(0, _cast_level(i, at_level) - int(sp.level)) if sc_on else 1
+			var most := maxi(1, int(sc.get("many", 1))) + int(sc.get("up", 0)) * maxi(0, _cast_level(i, at_level) + int(twin24) - int(sp.level)) + int(twin14) if sc_on else 1
 			if most > 1 and at != "":
 				var more := await _aim_more(str(sp.name), reach, most, str(sp.get("description", "")))
 				if more.has("cancel"):
@@ -7992,6 +8071,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				sc_more = more.get("to", [])
 				if sc_more.size():
 					at += ", " + ", ".join(sc_more.map(func(x): return str(x.name)))
+				twin_of = [1 + sc_more.size(), most - int(twin14) - (int(sc.get("up", 0)) if twin24 else 0)]
 	# Counterspell: whose spell it is; Dispel Magic: what it's cast on. Tapped away: not cast.
 	var foe := {}
 	if str(sp.name) in ["Counterspell", "Dispel Magic"] and Play.can_cast(ch, i, at_level) and is_inside_tree():
@@ -8031,11 +8111,12 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# three more within 30 ft of the first, one more for each slot level above the 6th.
 	var leap_to := []
 	if SrdSpells.called(str(sp.name)) == "Chain Lightning" and at != "" and Play.can_cast(ch, i, at_level):
-		var lv_c := _cast_level(i, at_level)
+		var lv_c := _cast_level(i, at_level) + int(twin24)
 		var more_c := await _aim_more(str(sp.name), 30, 1 + SrdSpells.CHAIN + maxi(0, lv_c - 6), "", true)
 		if more_c.has("cancel"):
 			return
 		leap_to = more_c.get("to", [])
+		twin_of = [1 + leap_to.size(), 1 + SrdSpells.CHAIN + maxi(0, lv_c - int(twin24) - 6)]
 		if leap_to.size():
 			at += ", " + ", ".join(leap_to.map(func(x): return str(x.name)))
 	# 2014's Acid Splash: "one creature within range, or two within range that are within 5 feet of each other". Asked
@@ -8055,6 +8136,41 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		leap_to = more_w.get("to", [])
 		if leap_to.size():
 			at += ", " + ", ".join(leap_to.map(func(x): return str(x.name)))
+	# 2014's Twinned Spell on an attack or a save: "target a second creature in range with the same spell".
+	var twin := {}  # an attack's: rolled again at it, on its own (_twin_attack)
+	if twin14 and at != "" and not sc_on and Play.can_cast(ch, i, at_level):
+		var more_t := await _aim_more(str(sp.name), maxi(5, TargetPick.spell_reach(sp)), 2, "")
+		if more_t.has("cancel"):
+			return
+		twin_of = [1 + (more_t.to as Array).size(), 1]
+		if (more_t.to as Array).size():
+			at += ", " + str(more_t.to[0].name)
+			if sp.get("attack") != null:
+				twin = more_t.to[0]
+			else:
+				leap_to = more_t.to
+	# No second creature picked: nothing is twinned, and no point is spent (as Careful's with nobody).
+	var alone: bool = "Twinned" in meta and twin_of.size() == 2 and int(twin_of[0]) <= int(twin_of[1])
+	if alone:
+		meta = meta.filter(func(n): return n != "Twinned")
+	# Heightened Spell: which of them saves at disadvantage; Transmuted Spell: into which type.
+	var heavy := []  # [id, name]
+	if "Heightened" in meta and (when in ["", "again"] or sc_on):
+		var hk := await _heavy_ask(sp, place, swarm, ticked, sc_more + leap_to, at != "", sc.get("not_me", false) == true)
+		if hk.has("cancel"):
+			return
+		heavy = hk.get("to", [])
+	var into := []  # [from, to]
+	var kind_of := ""  # Fire Shield's warm or chill, asked before what its damage becomes
+	if "Transmuted" in meta:
+		var shield: Dictionary = SrdSpells.AURAS.get(str(sp.name), {})
+		if shield.has("pick"):
+			kind_of = await _ask_type(str(sp.name), shield.pick.keys(), str(ch.spells[i].get("lastType", "")) if i < U.ag(ch, "spells").size() else "", shield.pick, str(shield.ask))
+			if kind_of == "":
+				return
+		into = await _into_ask(sp, kind_of)
+		if into.is_empty():
+			return
 	i = _spell_again(i, sp)  # the slot or charge spent is this spell's, not one that moved into its place
 	if i < 0:
 		return
@@ -8090,6 +8206,15 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	if quick:  # Quickened Spell's points, with the slot: given back with it (Play.unspend)
 		Play.set_used(ch, str(qpts.key), int(U.num(Play._target(ch, str(qpts.key)).get("used"))) + int(Bn.QUICK_COST))
 		spent["quick"] = {"key": str(qpts.key), "n": int(Bn.QUICK_COST)}
+	# The other Metamagic's points, given back with it too. (Subtle's went with the materials already: core/materials.gd take.)
+	var by_mats: bool = U.ag(spent, "mats").any(func(r): return r.has("points"))
+	var meta_paid := meta.filter(func(n): return n != "Quickened" and not (n == "Subtle" and by_mats))
+	if meta_paid.size():
+		spent["meta"] = Metamagic.spend(ch, Metamagic.cost_all(ch, meta_paid, maxi(got, int(sp.level))))
+	Metamagic.extend(ch, str(sp.name), "Extended" in meta)
+	var unlit: bool = lit_meta and str(_meta_on.get("of", "")) == Materials.key(sp)
+	if unlit:
+		_meta_on = {}  # lit no more: it's cast (from the question about a missing pouch too)
 	Play.count_use(ch, "s:" + str(sp.name))
 	if str(sp.name) == "True Strike" and _table() != null and _table().is_my_turn():  # 2014's (2024's went to _true_strike): who it's at, till your next turn (_target_fx)
 		Play._state(ch)["strikeAt"] = {"id": str(_table().my_target().get("id", "")), "fight": _fight_id(), "round": _fight_round()}
@@ -8146,7 +8271,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		ch.spells[i]["lastType"] = fixed
 		_changed_quiet()
 	elif picks is Array and picks.size() and (sp.computed.damage != null or aura.has("pick")):
-		var typ := await _ask_type(str(sp.name), picks, str(ch.spells[i].get("lastType", "")), aura.get("pick", {}), str(aura.get("ask", "which type?")))
+		var typ := kind_of
+		if typ == "":
+			typ = await _ask_type(str(sp.name), picks, str(ch.spells[i].get("lastType", "")), aura.get("pick", {}), str(aura.get("ask", "which type?")))
 		if typ != "":
 			if sp.computed.damage != null:
 				sp.computed.damage["type"] = typ
@@ -8155,6 +8282,15 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			if i >= 0:
 				ch.spells[i]["lastType"] = typ
 			_changed_quiet()
+	i = _spell_again(i, sp)
+	if i >= 0:
+		ch.spells[i].erase("castType")
+	if into.size():
+		if sp.computed.damage != null and str(sp.computed.damage.get("type", "")).to_lower() == into[0]:
+			sp.computed.damage["type"] = into[1]
+			_once_for(sp, into[1])
+		if i >= 0:
+			ch.spells[i]["castType"] = into  # its damage on later turns too (_as_cast)
 	# A ring with no damage on the sheet (a Fire Shield imported without its dice): on the status
 	# row all the same, so its ring shows until It's over or a long rest.
 	if aura.has("pick") and sp.computed.damage == null and not sp.get("concentration"):
@@ -8172,6 +8308,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	var dmg2 := 0  # a second part of another type (Ice Storm's cold): its roll and type, sent beside the first
 	var type2 := ""
 	var rider_parts := []  # of dmg_total, a rider's own type (Hex's necrotic): _rider_add
+	var emp_n := 0  # the points Empowered Spell took on it: back if the attack missed (_emp_watch)
 	var multi: bool = sp.computed.damage != null and upcast_note(sp, got) != ""
 	# A spell attack's natural 20 doubles its damage dice; a natural 1 misses (both years; Duet's
 	# classes check, 2026-12-17: a spell's crit wasn't doubled, its 1 still sent damage).
@@ -8209,7 +8346,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	var rays := []  # Scorching Ray: each ray to the DM on its own, {roll, crit, dmg, rolls}
 	var spray := {}  # Prismatic Spray: each creature's own ray (_prismatic)
 	if str(sp.name) == "Prismatic Spray" and sp.computed.damage != null:
-		spray = await _prismatic(sp, place)
+		spray = await _prismatic(sp, place, into)
 		if spray.is_empty():
 			_cast_undo(sp, spent, ct, "nobody was said to be in the cone")
 			return
@@ -8230,10 +8367,15 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var sum := 0
 		var pre_said := false
 		var riders := []
+		var darts0 := []  # one damage roll, the darts all at once: Empowered Spell's dice are any of them
+		if sp.get("attack") == null:
+			var em0 := await _empower(sp, typ, range(n).map(func(_k): return _roll_text(dice)), range(n).map(func(k): return "Dart %d" % (k + 1)))
+			darts0 = em0.rolls
+			lines.append_array(em0.lines)
 		for k in n:
 			var to: Dictionary = ray_to[k] if k < ray_to.size() else {}
 			if sp.get("attack") == null:
-				var r0: Array = _roll_text(dice)
+				var r0: Array = darts0[k].duplicate()
 				if once > 0 and k == 0:
 					r0[1] = int(r0[1]) + once
 				each.append(str(r0[1]))
@@ -8266,7 +8408,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			hits.append("%s%d%s" % [(str(to.name) + " ") if not to.is_empty() else "", h[1], " (nat 20)" if d == 20 else (" (nat 1)" if d == 1 else "")])
 			if d == 1:
 				each.append("miss")
-				_nat1_said(str(sp.name), h)
+				_nat1_said(str(sp.name), h, _ray_at)
 				continue
 			var auto: bool = d != 20 and _target_fx(_spell_aim(sp)).get("crit", false) == true  # within 5 ft of a paralyzed one
 			var r: Array = _roll_text(crit_dice(dice) if d == 20 or auto else dice)
@@ -8274,9 +8416,22 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			riders.append_array(rr.lines)
 			each.append(str(r[1]) + (" (critical)" if d == 20 else (" (critical if it hits)" if auto else "")))
 			sum += int(r[1]) + int(rr.add)
-			rays.append({"aim": to, "roll": int(h[1]), "crit": d == 20, "critical": d == 20 or auto, "dmg": int(r[1]) + int(rr.add), "parts": rr.parts,
+			rays.append({"aim": to, "roll": int(h[1]), "crit": d == 20, "critical": d == 20 or auto, "dmg": int(r[1]) + int(rr.add), "parts": rr.parts, "r": r, "at": each.size() - 1,
 				"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [str(r[0]), typ])] + _said_rolls(rr.lines)})
 		_ray_at = {}
+		if rays.size():  # each ray's damage is a roll of its own: a point for each Empowered Spell goes on
+			var em1 := await _empower(sp, typ, rays.map(func(x): return x.r), rays.map(func(x): return "Ray %d" % (int(x.at) + 1)), false)
+			for q in rays.size():
+				var was_r: Array = rays[q].r
+				var now_r: Array = em1.rolls[q]
+				if not (q in em1.did):
+					continue
+				rays[q].dmg += int(now_r[1]) - int(was_r[1])
+				sum += int(now_r[1]) - int(was_r[1])
+				each[int(rays[q].at)] = str(each[int(rays[q].at)]).replace(str(was_r[1]), str(now_r[1]))
+				rays[q].rolls = (rays[q].rolls as Array).map(func(x): return CombatLog.roll("damage", "%s %s" % [str(now_r[0]), typ]) if str(x.t) == "damage %s %s" % [str(was_r[0]), typ] else x)
+				rays[q]["emp"] = true
+			lines.append_array(em1.lines)
 		if once > 0 and rays.size():
 			# The ray with the best roll: at one creature it hits if any does.
 			var best: Dictionary = rays[0]
@@ -8325,6 +8480,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			elif kind == "":
 				lines.append(["%dd8 more if it's an undead or a fiend: roll it and tell the DM" % (2 if spell_auto else 1), t.text2])
 		var pl := SrdSpells.plus_of(ch, sp)
+		if into.size() and str(pl.get("type", "")).to_lower() == into[0] and str(sp.computed.damage.get("type", "")).to_lower() != into[1]:
+			pl = pl.merged({"type": into[1]}, true)  # Transmuted: Ice Storm's cold
 		# 2014's Flame Strike: "the fire damage or the radiant damage (your choice) increases".
 		if nm == "Flame Strike" and _rules() == "2014" and got > int(sp.level) and not pl.is_empty():
 			var ty1 := str(sp.computed.damage.get("type", "")).to_lower()
@@ -8332,22 +8489,33 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				dx = _dice_at(sp, int(sp.level))
 				pl = pl.merged({"scaling": "slot-level", "steps": [{"dice": "1d6", "level": 1}]}, true)
 		var r: Array = await _roll_text_real(crit_dice(dx) if spell_crit or spell_auto else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if spell_crit or spell_auto else ""], true)
+		# Its second part of another type (Ice Storm's 4d6 cold), rolled on its own: the DM's card takes each
+		# through the creature's resistances and halves each on a save (Duet's SRD gaps, 2026-12-20, #7).
+		var r2 := []
+		if not pl.is_empty():
+			var px := plus_dice(sp, pl, maxi(got, int(sp.level)))
+			if int(sp.computed.damage.get("once", 0)) == 0:  # (Elemental Affinity with this part's type)
+				var more := ClassPlay.spell_more(ch, sp, str(pl.get("type", "")), s.abilities)
+				px += U.signed(more.n) if not more.is_empty() else ""
+			type2 = str(pl.get("type", "")).to_lower()
+			r2 = await _roll_text_real(crit_dice(px) if spell_crit or spell_auto else px, "%s damage, %s" % [sp.name, type2])
+		var ty0 := str(U.orv(sp.computed.damage.get("type"), "")).to_lower()
+		# Empowered Spell on the two of them at once: one damage roll. (Typed in, only their sums are known: the first's.)
+		var both: bool = r2.size() > 0 and not [r, r2].any(func(x): return Metamagic.dice_in(str(x[0])).get("own", true) == true)
+		var em := await _empower(sp, "damage" if both else ty0, [r, r2] if both else [r], [ty0.capitalize(), type2.capitalize()] if both else [])
+		emp_n = int(em.cost)
+		r = em.rolls[0]
+		if both:
+			r2 = em.rolls[1]
 		r = await _burst(str(sp.name), r)
+		lines.append_array(em.lines)
 		_once_used_up(i, sp)
 		if spell_crit:
 			r[0] = str(r[0]) + "  critical!"
 		lines.append(["Damage: %s %s" % [r[0], str(U.orv(sp.computed.damage.get("type"), "")).to_lower()], dmg_col()])
 		spell_rolls.append(CombatLog.roll("damage", "%s %s" % [r[0], str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]))
 		dmg_total = r[1]
-		# Its second part of another type (Ice Storm's 4d6 cold), rolled on its own: the DM's card takes each
-		# through the creature's resistances and halves each on a save (Duet's SRD gaps, 2026-12-20, #7).
-		if not pl.is_empty():
-			var px := plus_dice(sp, pl, maxi(got, int(sp.level)))
-			if int(sp.computed.damage.get("once", 0)) == 0:  # (Elemental Affinity with this part's type)
-				var more := ClassPlay.spell_more(ch, sp, str(pl.get("type", "")), s.abilities)
-				px += U.signed(more.n) if not more.is_empty() else ""
-			var r2: Array = await _roll_text_real(crit_dice(px) if spell_crit or spell_auto else px, "%s damage, %s" % [sp.name, str(pl.get("type", "")).to_lower()])
-			type2 = str(pl.get("type", "")).to_lower()
+		if not r2.is_empty():
 			dmg2 = int(r2[1])
 			lines.append(["Damage: %s %s" % [r2[0], type2], dmg_col()])
 			spell_rolls.append(CombatLog.roll("damage", "%s %s" % [r2[0], type2]))
@@ -8423,6 +8591,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		if _table() != null:
 			_table().heal_spent_keep(str(gr.get("id", "")), did_as, spent, "ready" if rd else "" if ct.contains("reaction") or ct.contains("minute") or ct.contains("hour") else ("bonus" if ct.contains("bonus") else "action"))
 		lines.append([str(gr.line), heal_col()])
+		for x in ends_more:
+			lines.append([str(HealTo.give(_table(), ch, x[0], 0, str(sp.name), "", [x[1]]).line), heal_col()])
 	if multi and sp.get("attack") != null:
 		Play.set_next_roll(ch, "")
 	var sec: Dictionary = SrdSpells.second_of(ch, str(sp.name), maxi(got, int(sp.level))) if when == "again" else {}
@@ -8520,6 +8690,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	if quick:
 		var qn: Dictionary = Bn.sorcery(ch)
 		lines.append(["Quickened Spell: your bonus action, %d sorcery points (%d left)" % [int(Bn.QUICK_COST), maxi(0, int(qn.get("max", 0)) - int(qn.get("used", 0)))], t.text2])
+	lines.append_array(_meta_lines(sp, meta, {"heavy": heavy, "into": into, "twin": twin, "at": at, "place": place, "careful": careful, "alone": alone, "asked": twin_of.size() == 2, "by_mats": by_mats, "lv": maxi(got, int(sp.level)), "plain": plain_sp}))
 	# A condition on a failed save (data/in_app.json "save_cond": Hold Person's Paralyzed): to the DM's
 	# card, which rolls the save; no damage now (Web's fire comes later: sc_on). At the creature aimed at
 	# (_aim_first).
@@ -8565,7 +8736,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		lines.append(["Its words give you away: you're not hidden any more", t.text2])
 	if unseen.size():
 		lines.append(["Casting ends your %s" % " and ".join(unseen) + (": you're visible" if unseen != ["Sanctuary"] else ""), t.text2])
-	if int(sp.level) > 0 or sp.get("concentration") or later_dice != "" or unseen.size() or spoke or held != "" or not InApp.buff_of(str(sp.name), _rules()).is_empty():  # (Mending: a cantrip of a minute; Shillelagh: the staff's line)
+	if int(sp.level) > 0 or sp.get("concentration") or later_dice != "" or unseen.size() or spoke or held != "" or not InApp.buff_of(str(sp.name), _rules()).is_empty() or unlit:  # (Mending: a cantrip of a minute; Shillelagh: the staff's line)
 		_changed()
 	else:
 		_changed_quiet()
@@ -8582,6 +8753,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		_start_jump(str(sp.name), jump_ft)
 	if prays:
 		hit_dice_now(str(sp.name))
+	_heavy = str(heavy[0]) if heavy.size() else ""
 	_lv_of[str(sp.name)] = maxi(got, int(sp.level)) if not pw or int(sp.level) > 0 else 9  # (a power is no low-level spell for a rakshasa to shrug off)
 	if later_dice != "":
 		# In the table's history too, for the player and the DM (the user, 2026-12-09: "a notification
@@ -8628,13 +8800,16 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				_send_area(sp, p2, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how)
 		elif multi and sp.get("attack") != null:
 			for ray in rays:  # Scorching Ray: a row each on the DM's card, each with its own roll
-				_send_attack(str(sp.name), int(ray.roll), ray.crit, int(ray.dmg), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), false, {"aim": ray.aim, "rolls": ray.rolls, "parts": ray.parts, "critical": ray.critical})
+				_send_attack(str(sp.name), int(ray.roll), ray.crit, int(ray.dmg), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), false,
+					{"aim": ray.aim, "rolls": ray.rolls, "parts": ray.parts, "critical": ray.critical}.merged(_emp_watch(1 if ray.get("emp", false) else 0)))
 		elif not dart_to.is_empty():  # Magic Missile at several: each with its own darts
 			for id in dart_to:
 				_send_attack(str(sp.name), null, false, int(dart_to[id].dmg), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how.merged({"aim": {"id": id, "name": dart_to[id].name}, "rolls": _said_rolls([dart_to[id].line])}, true))
 		elif not sp.get("spare", false):
 			how["critical"] = spell_crit or spell_auto
 			how["mastery"] = Mastery.of_spell(str(sp.name), _rules())  # what a cantrip leaves on it (Ray of Frost)
+			if hit_total != null:
+				how.merge(_emp_watch(emp_n, miss_half))
 			if miss_half:
 				how["miss_half"] = true  # the DM's card: half of it on "It misses"
 				if spell_nat1:
@@ -8660,6 +8835,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var ill := await _ask_type(str(sp.name), sc.choose.keys(), "", {}, "which disease?", "On a hit it has this one.")
 		if ill != "":
 			_send_attack(str(sp.name), int(hit_total), spell_crit, 0, "", false, _sc_how(sp.merged({"save": null}, true), sc.choose[ill], sc.choose[ill].get("cond", [])).merged({"rolls": spell_rolls}))
+	if not twin.is_empty():
+		await _twin_attack(sp, twin, maxi(got, int(sp.level)), sc if sc_dmg or sc_hit else {}, miss_half)
 	if str(sp.name) == "Telekinesis" and sc.is_empty():
 		await _grip_contest(sp)
 	if sec.get("now", false) and burst_table:  # Ice Knife's burst: who's within 5 ft of it, asked now
@@ -8671,8 +8848,345 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		i = _spell_again(i, sp)
 		if i >= 0:
 			_summon_start(i, maxi(got, int(sp.level)))
+	_heavy = ""
 	if SrdSpells.DCS.has(str(sp.name)):
 		await _own_save(sp)
+
+# ---------- Metamagic on it (core/metamagic.gd; the user's pick A, 2026-12-25) ----------
+var _meta_on := {}  # what's tapped in the opened spell: {of (Materials.key), picks, why (a grey one tapped)}
+var _heavy := ""  # whose saves against the spell being sent have disadvantage (Heightened): a token's id
+var _emp_wait := []  # Empowered Spell on an attack the DM's device hasn't judged: [{log, n (points), back, ms}]
+
+func _cha_mod() -> int:
+	return int(U.dg(s.abilities, "cha").get("mod", 0))
+
+# Why spell i can't be cast at this level with these, "" when it can.
+func _meta_no(i: int, picks: Array, lv: int) -> String:
+	var sp: Dictionary = s.spells[i]
+	if not _beam_attack(sp).is_empty():
+		return "Eldritch Blast's beams can't take Metamagic here yet: tell the DM."
+	if str(sp.name) == "True Strike" and _rules() == "2024" and picks != ["Quickened"]:
+		return "True Strike is your weapon's attack: only Quickened goes on it here."
+	return Metamagic.stop(ch, sp, picks, lv)
+
+# A level tapped in the opened spell, with what's lit above it. Lit no more once it's cast (_cast).
+func _cast_meta(i: int, at_level: int, pact := false) -> void:
+	var sp: Dictionary = s.spells[i]
+	var picks := _meta_picks(sp)
+	if picks.is_empty():
+		await _cast(i, at_level, false, false, pact)
+		return
+	if "Subtle" in picks:
+		Materials.subtle = Materials.key(sp)
+	await _cast(i, at_level, false, false, pact, picks)
+	if "Subtle" in picks:
+		Materials.subtle = ""
+
+func _meta_picks(sp: Dictionary) -> Array:
+	return U.ag(_meta_on, "picks").duplicate() if str(_meta_on.get("of", "")) == Materials.key(sp) else []
+
+# The opened spell's Metamagic row: a button for each option known, grey when it isn't for this spell (tapped, it says
+# why), and what the lit one does. Null for one who knows none.
+func _meta_box(i: int) -> Control:
+	var sp: Dictionary = s.spells[i]
+	var known: Array = Metamagic.known(ch)
+	if known.is_empty() or (int(sp.level) > 0 and not sp.prepared):
+		return null
+	var pts: Dictionary = Metamagic.points(ch)
+	var lv := _cast_level(i, -1)
+	var picks := _meta_picks(sp)
+	var v := K.VB(6)
+	v.name = "Metamagic"
+	v.add_child(K.HB(8, [K.expand(K.L("METAMAGIC", t.fb, 12, t.accent)), K.L("%d of %d points" % [int(pts.left), int(pts.max)], t.fb, 13, t.text2)]))
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(8 * K.S))
+	flow.add_theme_constant_override("v_separation", int(8 * K.S))
+	for n in known:
+		var why := _meta_no(i, [n], lv)
+		var on: bool = n in picks
+		var b := K.P({"fill": t.accent if on else Color(0, 0, 0, 0), "radius": 15, "border": t.accent if on else Color(t.text2, 0.3 if why != "" else 0.9), "bw": 1.3},
+			K.L("%s · %d" % [n, Metamagic.cost(ch, n, lv)], t.fb, 14, t.bg.fill2 if on else (Color(t.text2, 0.5) if why != "" else t.text)), [11, 6, 11, 6])
+		b.name = "Meta_" + n
+		K.on_tap(b, _meta_tap.bind(i, n, why))
+		flow.add_child(b)
+	v.add_child(flow)
+	var said := str(_meta_on.get("why", "")) if str(_meta_on.get("of", "")) == Materials.key(sp) else ""
+	if said == "" and picks.size():
+		said = " ".join(picks.map(func(n): return "%s: %s." % [n, Metamagic.does(ch, sp, n, _cha_mod())])) + (" Now tap a level to cast it." if int(sp.level) > 0 else " Now tap Cast.")
+	if said != "":
+		var l := K.L(said, t.fb, 13, t.text2 if str(_meta_on.get("why", "")) != "" else t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		l.name = "MetaSaid"
+		v.add_child(l)
+	return v
+
+func _meta_tap(i: int, n: String, why: String) -> void:
+	var sp: Dictionary = s.spells[i]
+	var picks := _meta_picks(sp)
+	if n in picks:
+		picks.erase(n)
+		why = ""
+	elif why == "":
+		if picks.size() >= Metamagic.most(ch):
+			picks.pop_front()  # one at a time (two with Sorcery Incarnate)
+		picks.append(n)
+	_meta_on = {"of": Materials.key(sp), "picks": picks, "why": why}
+	rebuild()
+
+# Careful Spell with no map on this screen: whose saves it makes, one tap each. False: closed, not cast.
+func _careful_ask(what: String, place: Dictionary, n: int) -> bool:
+	var left: Array = (place.get("allies", []) as Array).filter(func(tk): return not tk.get("me", false))
+	var safe := {}
+	while left.size() and safe.size() < n:
+		var words := {"done": "That's all" if safe.size() else "Nobody"}
+		for tk in left:
+			words[str(tk.id)] = str(tk.get("name", "?"))
+		var got := await _ask_type(what, left.map(func(tk): return str(tk.id)) + ["done"], "", words, "whose save does Careful Spell make?", "%d of %d picked." % [safe.size(), n])
+		if got == "":
+			return false
+		if got == "done":
+			break
+		safe[got] = true
+		left = left.filter(func(tk): return str(tk.id) != got)
+	place["safe"] = safe
+	return true
+
+# Heightened Spell: which one of those it's cast on. {to: [id, name]}, {} with nobody known, or {cancel: true}.
+func _heavy_ask(sp: Dictionary, place: Dictionary, swarm: Array, ticked: Array, more: Array, aimed: bool, not_me: bool) -> Dictionary:
+	var all := []
+	var hid := _sightless()
+	if place.has("origin"):
+		for p in [place] + swarm:
+			for tk in (p.get("monsters", []) as Array) + (p.get("allies", []) as Array):
+				if tk is Dictionary and not U.dg(p, "safe").has(str(tk.get("id", ""))) and not hid.call(tk) and not (not_me and tk.get("me", false)):
+					all.append([str(tk.get("id", "")), "You" if tk.get("me", false) else str(tk.get("name", "?"))])
+	elif ticked.size():
+		all = ticked.map(func(x): return [str(x.get("id", "")), str(x.get("name", "?"))])
+	elif aimed and _table() != null and not _table().my_target().is_empty():
+		all = ([_table().my_target()] + more).map(func(x): return [str(x.get("id", "")), str(x.get("name", "?"))])
+	if all.size() < 2:
+		return {"to": all[0]} if all.size() else {}
+	var words := {}
+	for x in all:
+		words[x[0]] = x[1]
+	var got := await _ask_type(str(sp.name), words.keys(), "", words, "whose save has disadvantage?", "Heightened Spell: one of them.")
+	return {"cancel": true} if got == "" else {"to": [got, words[got]]}
+
+func _heavy_put(r: Dictionary, id: String) -> void:
+	if _heavy == "" or id != _heavy or str(r.get("save_ab", "")) == "":
+		return
+	r["heavy"] = true
+	if _rules() == "2024" and r.has("cond_again"):  # "Disadvantage on saves against the spell": the later ones too
+		r["heavy_all"] = true
+		r["cond_again"] = str(r.cond_again) + ", disadvantage"
+
+# Transmuted Spell: which type becomes which. []: closed, not cast.
+# is_now: its type, when it's picked at the cast.
+func _into_ask(sp: Dictionary, is_now := "") -> Array:
+	var of: Array = Metamagic.changes(ch, sp) if is_now == "" else [is_now]
+	var from := str(of[0])
+	if of.size() > 1:
+		from = await _ask_type(str(sp.name), of, "", {}, "which damage changes?", "Transmuted Spell: one type.")
+		if from == "":
+			return []
+	var to := await _ask_type(str(sp.name), Metamagic.TYPES.filter(func(x): return x != from), "", {}, "its %s damage becomes?" % from, "Transmuted Spell. A tap casts it.")
+	return [from, to] if to != "" else []
+
+# What the Metamagic on this casting did, for its message, and the points it took.
+func _meta_lines(sp: Dictionary, meta: Array, x: Dictionary) -> Array:
+	var out := []
+	var sum := 0
+	if int(x.careful) > 0 and not ("Careful" in meta):
+		out.append(["Careful Spell: nobody of yours to protect, so no point is spent", t.text2])
+	if x.alone:
+		out.append(["Twinned Spell: no second creature picked, so no point is spent", t.text2])
+	for n in meta:
+		if n == "Quickened" or (n == "Subtle" and x.by_mats):
+			continue  # (said already)
+		sum += Metamagic.cost(ch, n, int(x.lv))
+		var said := Metamagic.does(ch, x.plain, n, _cha_mod())
+		match n:
+			"Careful":
+				var safe := U.dg(x.place, "safe")
+				if safe.size():
+					var names: Array = (x.place.get("allies", []) as Array).filter(func(tk): return safe.has(str(tk.get("id", "")))).map(func(tk): return str(tk.get("name", "")))
+					said = "%s: the save succeeds%s" % [", ".join(names), ", for half" if x.place.get("careful", false) and SrdSpells.half(sp) else ""]
+				else:
+					said += ". Tell the DM who"
+			"Heightened":
+				said = "%s with disadvantage" % (("your save is" if x.heavy[1] == "You" else "%s saves" % x.heavy[1])) if (x.heavy as Array).size() else said + ". Tell the DM who"
+			"Transmuted":
+				said = "%s damage, not %s" % [str(x.into[1]), str(x.into[0])]
+			"Twinned":
+				if not x.asked:
+					said += ". Tell the DM who"
+		out.append(["%s Spell: %s" % [n, said], t.accent])
+	if sum > 0:
+		out.append(["%s spent, %d left" % [Metamagic.points_said(sum), int(Metamagic.points(ch).get("left", 0))], t.text2])
+	return out
+
+# 2014's Twinned Spell on an attack: the second creature's own roll to hit, and its damage.
+func _twin_attack(sp: Dictionary, to: Dictionary, lv: int, sc: Dictionary, miss_half: bool) -> void:
+	await _dice_wait()
+	var net = _table()
+	if net == null or not is_inside_tree():
+		return
+	_ray_at = to  # its conditions, Help and distance count, not your target's
+	for tk in net.table_tokens():
+		if tk is Dictionary and str(tk.get("id", "")) == str(to.id):
+			_ray_at = tk
+	var head := "%s → %s" % [sp.name, to.name]
+	var h: Array = await _hit_roll(int(sp.computed.toHit), "%s to hit" % head, _spell_aim(sp))
+	if h.is_empty():
+		_ray_at = {}
+		_toast(head, "Not rolled: nothing goes to the DM.", "")
+		return
+	var dm = sp.computed.damage
+	var typ := str(U.orv(dm.get("type"), "")).to_lower() if dm is Dictionary else ""
+	var crit := int(h[2]) == 20
+	var nat1 := int(h[2]) == 1
+	var auto: bool = not crit and not nat1 and _target_fx(_spell_aim(sp)).get("crit", false) == true
+	var said: Array = h[3] + [[h[0], hit_col()]]
+	var rolls := _hit_rolls(h)
+	var dmg := 0
+	var emp := 0
+	var rr := {"lines": [], "add": 0, "parts": []}
+	if nat1 and not miss_half:
+		_ray_at = {}
+		_nat1_said(str(sp.name), h, to)
+		_miss_fx(str(sp.name), typ, "", str(to.id))
+		_toast(head, said + [["A natural 1: it misses", t.danger]], [[str(h[1]), hit_col()]])
+		return
+	if dm is Dictionary:
+		var at_i := _spell_again(_spell_at(str(sp.name)), sp)
+		var dx := _dice_at(sp, lv, _once_left(at_i))  # (Elemental Affinity goes on one damage roll: the first, unless a natural 1 made none)
+		_once_used_up(at_i, sp)
+		var r: Array = await _roll_text_real(crit_dice(dx) if crit or auto else dx, "%s damage%s" % [head, " (critical: dice twice)" if crit or auto else ""], true)
+		var em := await _empower(sp, typ, [r])
+		emp = int(em.cost)
+		r = em.rolls[0]
+		if not nat1:
+			rr = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto)  # Hex
+		dmg = int(r[1]) + int(rr.add)
+		said += [["Damage: %s %s%s" % [r[0], typ, "  critical!" if crit else ""], dmg_col()]] + em.lines + rr.lines
+		rolls += [CombatLog.roll("damage", "%s %s" % [r[0], typ])] + _said_rolls(rr.lines)
+	_ray_at = {}
+	var how := {"aim": to, "rolls": rolls, "parts": rr.parts, "critical": crit or auto, "mastery": Mastery.of_spell(str(sp.name), _rules())}
+	if miss_half:
+		how["miss_half"] = true
+		if nat1:
+			how["nat1"] = true
+	if not sc.is_empty() and not sc.get("choose") is Dictionary:
+		how.merge(_sc_how(sp, sc, sc.get("cond", [])))
+		how.erase("save_ab")  # no save at the cast: on its hit
+		how.erase("dc")
+	how.merge(_emp_watch(emp, miss_half))
+	_toast(head, said, [[str(h[1]), hit_col()], [" / ", t.text2], [str(dmg), dmg_col()]] if dmg > 0 else [[str(h[1]), hit_col()]])
+	_send_attack(str(sp.name), int(h[1]), crit, dmg, typ, false, how)
+
+# Empowered Spell on damage just rolled (ui/empower.gd): rolls [[text, total]…], titles for more than one; whole: they're
+# one damage roll. Not asked with every die at its average or better. {rolls (the new ones), lines, cost}.
+func _empower(sp: Dictionary, typ: String, rolls: Array, titles := [], whole := true) -> Dictionary:
+	var what := str(sp.name)
+	var out := {"rolls": rolls, "lines": [], "cost": 0, "did": []}  # did: which rolls it went on (a die can come up the same)
+	var left := int(Metamagic.points(ch).get("left", 0)) if Metamagic.knows(ch, "Empowered") else 0
+	if left < 1 or not is_inside_tree() or load("res://ui/tour.gd").running(get_tree()) != null or sp.get("power", false) == true:  # (an item's own power: no spell)
+		return out
+	var most := Metamagic.upto(_cha_mod())
+	var read: Array = rolls.map(func(r): return Metamagic.dice_in(str(r[0])))
+	if read.any(func(d): return d.is_empty()):
+		return out
+	var own: bool = read.size() == 1 and read[0].own
+	if not own and read.all(func(d): return Metamagic.worst(d.vals, int(d.die), 1).is_empty()):
+		return out
+	if own and int(rolls[0][1]) - int(read[0].plus) >= int(read[0].n) * int(read[0].die):
+		return out
+	var sum: int = rolls.reduce(func(a, r): return a + int(r[1]), 0)
+	var hold: Node = HoldTurn.start(self)
+	await _dice_wait()  # the roll seen before the question
+	if not is_inside_tree():
+		HoldTurn.let_go(hold)
+		return out
+	var got := {"on": [], "again": true}
+	var up := {}
+	var pick := func(on: Array):
+		got.on = on
+		up.h.queue_free()
+	var title := "%s: %d %s" % [what, sum, typ]
+	var many := titles if rolls.size() > 1 else [""]
+	while got.again:  # a redraw of the sheet (a hit, a heal) takes its pop-ups away: this one comes back (as _ask_type's)
+		got.again = false
+		var box: Control = Empower.own_card(t, title, "Keep %d" % sum, most, pick) if own else Empower.card(t, title, "Keep %d" % sum,
+			range(rolls.size()).map(func(k): return {"title": str(many[k]), "vals": read[k].vals, "die": read[k].die}), most, whole, left, pick)
+		up["h"] = _sheet(box)
+		up.h.tree_exiting.connect(func(): got.again = not up.h.is_queued_for_deletion())  # closed by nobody: its layer went
+		await up.h.tree_exited
+		if got.again:
+			if is_inside_tree():
+				await get_tree().process_frame
+			if not is_inside_tree():
+				break
+	if not is_inside_tree() or (got.on as Array).is_empty():
+		HoldTurn.let_go(hold)
+		return out
+	if own:
+		var d: Dictionary = read[0]
+		var again: Array = await _real_dice("%dd%d" % [d.n, d.die], int(d.plus), "%s, Empowered" % what, "All %d dice, with the new numbers." % int(d.n))
+		HoldTurn.let_go(hold)
+		if again.is_empty():
+			return out
+		out.rolls = [[str(again[0]) + str(d.rest), again[1]]]
+		out.cost = 1
+		out.lines = [["Empowered Spell: %d, not %d" % [int(again[1]), int(rolls[0][1])], t.accent]]
+	else:
+		var was := []
+		var now := []
+		out.rolls = rolls.duplicate()
+		for k in rolls.size():
+			var new := {}
+			for d in got.on[k]:
+				new[d] = randi_range(1, int(read[k].die))
+				_hand.add(int(read[k].die), int(new[d]))
+				was.append(str(read[k].vals[d]))
+				now.append(str(new[d]))
+			if new.size():
+				out.rolls[k] = Metamagic.again(str(rolls[k][0]), new)
+				out.did.append(k)
+				out.cost = 1 if whole else int(out.cost) + 1
+		_dice_rolled(out.rolls.reduce(func(a, r): return a + int(r[1]), 0))
+		out.lines = [["Empowered Spell: %s rolled again, %s" % [", ".join(was), ", ".join(now)], t.accent]]
+		HoldTurn.let_go(hold)
+	Metamagic.spend(ch, int(out.cost))
+	_changed_quiet()
+	out.lines.append(["%s, %d left" % [Metamagic.points_said(int(out.cost)), int(Metamagic.points(ch).get("left", 0))], t.text2])
+	return out
+
+# "When you roll damage for a spell": the app rolls it before the DM's device says whether the attack hit, so the
+# point comes back on a miss. What goes with the attack: its History line's id, to know it by.
+# lands: half of it is dealt on a miss (Acid Arrow, Potent Cantrip), so only an attack taken back gives it back.
+func _emp_watch(n: int, lands := false) -> Dictionary:
+	var net = _table()
+	if n <= 0 or not _to_dm():
+		return {}
+	var id: String = net.new_id()
+	_emp_wait.append({"log": id, "n": n, "back": false, "lands": lands, "ms": Time.get_ticks_msec()})
+	_hear(net, _emp_verdict)
+	return {"log": id}
+
+func _emp_verdict() -> void:
+	var net = _table()
+	for w in _emp_wait.duplicate():
+		if net == null or net.role == "" or Time.get_ticks_msec() - int(w.ms) > 60000:
+			_emp_wait.erase(w)
+			continue
+		var e: Dictionary = net.log_entry(str(w.log))
+		var missed: bool = (e.get("miss", false) == true and w.get("lands", false) != true) or e.get("undone", false) == true
+		if e.is_empty() or missed == bool(w.back):
+			continue
+		w.back = missed  # (the DM may call it a hit after all, or Seeking Spell make it one: spent again)
+		Metamagic.spend(ch, -int(w.n) if missed else int(w.n))
+		_status_saved()
+		if missed:
+			_toast("Empowered Spell", "It missed, so its point is back." if int(w.n) == 1 else "It missed, so its %d points are back." % int(w.n), "")
 
 # 2014's Telekinesis: "an ability check with your spellcasting ability contested by the creature's Strength check".
 # Yours rolled here; the DM rolls the creature's, so what a win does is in words.
@@ -8897,8 +9411,9 @@ func _healing_light(sp: Dictionary, lv: int, to = null) -> Array:
 # Prismatic Spray (SRD 5.1 and 5.2; Duet, 2026-12-23: one ray for everyone, 2014, or nothing sent, 2024):
 # a d8 for each creature in the cone picks its ray, an 8 two of them (8s rolled again); a colour's damage is
 # rolled once for all it hits. Off the map: the one aimed at, or as many as the player says.
+# into: [a type, what it is now], Transmuted Spell's.
 # {lines, each: {token's id: {dmg, type, dmg2, type2, cond, cond_note, rolls}}}; {} when that's closed.
-func _prismatic(sp: Dictionary, place: Dictionary) -> Dictionary:
+func _prismatic(sp: Dictionary, place: Dictionary, into := []) -> Dictionary:
 	var to := []  # [id, name; "" for one you don't see: rolled last, and nothing said of it]
 	var net = _table()
 	if place.has("origin"):
@@ -8930,6 +9445,7 @@ func _prismatic(sp: Dictionary, place: Dictionary) -> Dictionary:
 					got.append(d)
 		var h := {"dmg": 0, "type": "", "rolls": []}
 		var words := []
+		var had := []  # the rays it has already
 		for g in got:
 			var ray: Array = SrdSpells.RAYS[g]
 			if str(ray[1]) == "":
@@ -8938,20 +9454,22 @@ func _prismatic(sp: Dictionary, place: Dictionary) -> Dictionary:
 					h["cond_note"] = " ".join([str(h.get("cond_note", "")), str(ray[3])]).strip_edges()
 				words.append("%s (%s on a failed save)" % [ray[0], str(ray[2]).to_lower()])
 				continue
-			var key := str(ray[1]) + ("+" if h.type == str(ray[1]) else "")  # the same ray twice on one creature
+			var key := str(ray[1]) + ("+" if g in had else "")  # the same ray twice on one creature
+			had.append(g)
+			var hue := str(into[1]) if into.size() == 2 and str(ray[1]) == str(into[0]) else str(ray[1])
 			if not rolled.has(key):
 				if x[1] == "":
 					rolled[key] = _roll_text(dice)
 				else:
-					rolled[key] = await _roll_text_real(dice, "%s, %s: %s damage" % [sp.name, str(ray[0]).to_lower(), ray[1]])
-					out.lines.append(["%s: %s %s" % [ray[0], rolled[key][0], ray[1]], dmg_col()])
+					rolled[key] = await _roll_text_real(dice, "%s, %s: %s damage" % [sp.name, str(ray[0]).to_lower(), hue])
+					out.lines.append(["%s: %s %s" % [ray[0], rolled[key][0], hue], dmg_col()])
 			var hurt := int(rolled[key][1])
 			if h.type == "":
-				h.merge({"dmg": hurt, "type": str(ray[1])}, true)
+				h.merge({"dmg": hurt, "type": hue}, true)
 			else:
-				h.merge({"dmg2": hurt, "type2": str(ray[1])}, true)
-			h.rolls.append(CombatLog.roll("damage", "%s %s" % [rolled[key][0], ray[1]]))
-			words.append("%s (%d %s)" % [ray[0], hurt, ray[1]])
+				h.merge({"dmg2": hurt, "type2": hue}, true)
+			h.rolls.append(CombatLog.roll("damage", "%s %s" % [rolled[key][0], hue]))
+			words.append("%s (%d %s)" % [ray[0], hurt, hue])
 		if h.type == "" and h.has("dmg2"):
 			h.erase("dmg2")
 		out.each[x[0]] = h
@@ -8993,7 +9511,7 @@ func _sc_how(sp: Dictionary, sc: Dictionary, conds: Array) -> Dictionary:
 	if sc.get("stays") is Array and (sc.stays as Array).size():
 		x["cond_stays"] = sc.stays  # Earthquake's Prone: it lies there when the spell ends too
 	if int(sc.get("turns", 0)) > 0:
-		x["cond_left"] = int(sc.turns)  # 2024 Color Spray: no concentration to end it, so its turns
+		x["cond_left"] = int(sc.turns) * (2 if int(sc.turns) >= 10 and Metamagic.extended(ch, str(sp.name)) else 1)  # 2024 Color Spray: no concentration to end it, so its turns
 	for k in ["mark", "till"]:  # Guiding Bolt's advantage; until the end of your next turn (2024 Ray of Sickness)
 		if sc.has(k):
 			x[k] = str(sc[k])
@@ -9366,7 +9884,12 @@ func roll_later(i: int, first := false) -> void:
 				dice = _dice_at(sp, lv, _once_left(i))
 		typ = last
 	typ = str(sec.get("type", typ))
+	var into := U.ag(ch.spells[i], "castType") if i >= 0 else []
+	if into.size() == 2 and typ == str(into[0]):
+		typ = str(into[1])
 	var rr: Array = await _roll_text_real(dice, "%s damage" % sp.name, true)
+	var em := await _empower(sp, typ, [rr])
+	rr = em.rolls[0]
 	if not sec.has("dice"):
 		_once_used_up(i, sp)
 	if sp.name == "Branding Smite" and i >= 0:
@@ -9393,7 +9916,7 @@ func roll_later(i: int, first := false) -> void:
 		held = sent.filter(func(x): return Fight.holds_of(Fight.entry(net.fight, str(x.id)), str(sc.cond[0])).any(func(h): return str(U.dg(h, "by").get("spell", "")) == str(sp.name))).map(func(x): return str(x.id))
 	# Nobody the app can send it to (no table, someone not on the map): the player tells the DM.
 	var tell: bool = (sent.size() < to.size() or to.is_empty()) and not (net != null and net.role != "" and net.is_dm())
-	var tl := [["Damage: %s %s" % [rr[0], typ], dmg_col()]]
+	var tl := [["Damage: %s %s" % [rr[0], typ], dmg_col()]] + (em.lines as Array)
 	if sent.size():
 		tl.append(["Sent to the DM%s" % ("" if not saves or held.size() == sent.size() else (": each rolls its save" + (", but one it holds already" if held.size() else ""))), t.text2])
 	if tell:
@@ -9417,6 +9940,7 @@ func roll_later(i: int, first := false) -> void:
 			a.merge({"save_ab": str(sec.get("save", U.orv(sp.get("save"), ""))), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": bool(sec.get("half", SrdSpells.half(sp)))})
 		if saves and (sc.get("again", false) == true or sc.get("later", false) == true):
 			a.merge(_sc_how(sp, sc, sc.get("cond", [])))  # the same save again (Sunbeam, Black Tentacles)
+		_heavy_put(a, str(x.get("id", "")))  # (Ice Knife's burst, with the cast)
 		if str(sec.get("then", "")) != "":
 			a["then"] = str(sec.then)  # on the DM's card: Searing Smite's CON save, after its burn
 		elif SrdSpells.then_of(ch, str(sp.name), int(U.orv(sp.computed.get("dc"), 0))) != "":
@@ -9474,15 +9998,17 @@ func _again_attack(i: int, sp: Dictionary, lv: int, cost: String) -> void:
 	var dx := _dice_at(sp, lv, _once_left(i))
 	_once_used_up(i, sp)
 	var r: Array = await _roll_text_real(crit_dice(dx) if crit or auto else dx, "%s damage%s" % [sp.name, " (critical: dice twice)" if crit or auto else ""], true)
+	var em := await _empower(sp, typ, [r])
+	r = em.rolls[0]
 	var rr := {"lines": [], "add": 0, "parts": []}
 	if not bite:
 		rr = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto)  # Hex
 		await _gift({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto, true, rr)
 		_drain(sp, int(r[1]), rr)
 	var dmg := int(r[1]) + int(rr.add)
-	_toast(head, h[3] + [[h[0], hit_col()], ["Damage: %s %s%s" % [r[0], typ, "  critical!" if crit else ""], dmg_col()]] + rr.lines,
+	_toast(head, h[3] + [[h[0], hit_col()], ["Damage: %s %s%s" % [r[0], typ, "  critical!" if crit else ""], dmg_col()]] + em.lines + rr.lines,
 		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dmg), dmg_col()]])
-	_send_attack(str(sp.name), int(h[1]), crit, dmg, typ, false, {"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [r[0], typ])] + _said_rolls(rr.lines), "parts": rr.parts, "critical": crit or auto}.merged(
+	_send_attack(str(sp.name), int(h[1]), crit, dmg, typ, false, _emp_watch(int(em.cost)).merged({"rolls": _hit_rolls(h) + [CombatLog.roll("damage", "%s %s" % [r[0], typ])] + _said_rolls(rr.lines), "parts": rr.parts, "critical": crit or auto}).merged(
 		_sc_how(sp, sc, sc.get("cond", [])) if sc.get("again", false) == true else {}))
 
 # What the player is told (and the table's history keeps, ui/combat_log.gd) when a spell's damage
@@ -9603,13 +10129,13 @@ static func buff_reach(fx: Dictionary, sp: Dictionary) -> int:
 # healing spell's (the review, 2026-12-17: tapped away after the slot, the action and your
 # concentration were spent, Bless was on nobody). {} when there's nothing to ask, {cancel: true}
 # when tapped away, else {targets, pick, choose}. lv: the level it's cast at.
-func _buff_ask(i: int, sp: Dictionary, lv: int) -> Dictionary:
+func _buff_ask(i: int, sp: Dictionary, lv: int, extra := 0) -> Dictionary:
 	var fx := InApp.buff_of(str(sp.name), _rules())
 	if fx.is_empty():
 		return {}
 	var base := int(sp.get("level", 0))
 	lv = maxi(lv, base)
-	var most := int(fx.get("who", 1)) + int(fx.get("up", 0)) * maxi(0, lv - base)
+	var most := int(fx.get("who", 1)) + int(fx.get("up", 0)) * maxi(0, lv - base) + extra  # (extra: Twinned Spell's)
 	var targets := [{"kind": "me", "name": "You"}]
 	var reach := buff_reach(fx, sp)
 	if most > 0 and reach > 0 and is_inside_tree():

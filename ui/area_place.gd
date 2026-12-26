@@ -300,7 +300,7 @@ func _build_bar() -> void:
 		var row := HFlowContainer.new()
 		row.add_theme_constant_override("h_separation", int(6 * K.S))
 		row.add_theme_constant_override("v_separation", int(6 * K.S))
-		row.add_child(K.center_v(K.L("Allies there (tap to change):" if pick else "Allies in it:" if sculpt <= 0 else "Sculpt Spells (%d of %d):" % [safe.size(), sculpt], t.fb, 13, t.accent)))
+		row.add_child(K.center_v(K.L("Allies there (tap to change):" if pick else "Allies in it:" if sculpt <= 0 else "%s (%d of %d):" % [str(spec.get("spare_by", "Sculpt Spells")), safe.size(), sculpt], t.fb, 13, t.accent)))
 		for x in allies:
 			var tk: Dictionary = x[1]
 			var id := str(tk.get("id", ""))

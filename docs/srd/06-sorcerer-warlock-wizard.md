@@ -18,13 +18,15 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Innate Sorcery: a minute of advantage and + 1 to the DC, twice a long rest | | p. 66 | `core/effects.gd`, `core/engine.gd` | sneak_innate | right |
-| Sorcery Incarnate: again for 2 points; two Metamagic options at once | | p. 66 | The points, yes; the two options wait for Metamagic | sneak_innate | **partly** |
+| Sorcery Incarnate: again for 2 points; two Metamagic options at once | | p. 66 | The points; two options while Innate Sorcery is on (`core/metamagic.gd most`) | sneak_innate, metamagic | **fixed** |
 | Font of Magic: the points | p. 43 | p. 66 | `core/maker.gd class_uses` | maker | right |
 | Font of Magic: slots into points, points into slots | p. 43 | p. 66 | `core/slots_back.gd magic`: 2024 asks a sorcerer level for each slot, and a slot into points is free; under the points on the sheet, and in the bonus actions | slots_back | **fixed** |
 | Metamagic: which options, how many | p. 44 | p. 66–67 | `core/maker.gd asks` | maker | right |
 | Metamagic, Quickened Spell | p. 44 | p. 67 | `core/bonus.gd`, `ui/sheet.gd _cast` | srd_fixes | right |
 | Metamagic, Subtle Spell | p. 44 | p. 67 | `core/materials.gd`: past what stops a casting | materials | right |
-| Metamagic, the other options | p. 44 | p. 66–67 | The words only | | **missing** |
+| Metamagic, the other options, asked as the spell is cast | p. 44 | p. 66–67 | `core/metamagic.gd` (which spell takes which, the points, what each does), the buttons in the opened spell (`ui/sheet.gd _meta_box`), `ui/empower.gd` after the damage, Seeking after a miss (`core/again.gd`) | metamagic | **fixed** |
+| Metamagic on Eldritch Blast's beams, and on 2024's True Strike beyond Quickened | p. 44 | p. 66–67 | The words only | | **missing** |
+| Heightened on damage that comes later (Moonbeam); any on a ritual or a readied spell; Empowered on Prismatic Spray's rays | p. 44 | p. 66–67 | The first says "Tell the DM who"; the others aren't asked | | at the table |
 | Sorcerous Restoration: 2014 4 points a short rest (20); 2024 half the level, once a long rest (5) | p. 44 | p. 66 | `core/class_play.gd restoration` | sorcerer_warlock_wizard | **fixed** |
 | Arcane Apotheosis | | p. 66 | The words only | | **missing** |
 | Draconic, Dragon Ancestor: a dragon picked, Draconic spoken | p. 44 | | `core/maker.gd asks`: it was never asked. One made before is asked when the sheet opens | sorcerer_warlock_wizard | **fixed** |
@@ -80,6 +82,6 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 
 ## What's left, the ones a table meets most often first
 
-1. **The other Metamagic options**, asked as the spell is cast. Pictures first.
+1. Metamagic on Eldritch Blast's beams (Distant, Empowered, Quickened, Seeking), and on 2024's True Strike.
 2. High levels: Overchannel, Spell Mastery, Signature Spells, Draconic Presence, Dragon Companion, Arcane Apotheosis,
    2014's Elemental Affinity resistance for a point.

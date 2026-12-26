@@ -2332,6 +2332,8 @@ static func _trail_line(e: Dictionary) -> String:
 	var d := e.duplicate()
 	for k in ["id", "at", "dev", "to_dev", "pic"]:
 		d.erase(k)
+	if d.get("hide_dc", false) == true:
+		d["dc"] = "hidden"  # (a player can read their own log)
 	return JSON.stringify(d)
 
 func _log_merge(e: Dictionary) -> void:
@@ -3169,6 +3171,8 @@ func _hit_in(h: Dictionary) -> void:
 	# no pad to roll on (take_hit says why; Codex's review, 2026-12-15).
 	if rolls and (as_dev != "" or str(load("res://core/play.gd").d20_effects(ch, "save", sab).fail) != ""):
 		rolls = false  # a test player's: the app rolls it
+	if str(h.get("save_by", "")) != "":  # Careful Spell: it succeeds, nothing to roll
+		rolls = false
 	if asked and not await _with_hit(h, rolls):
 		return
 	_buzz("save" if rolls else "hit")
@@ -3313,6 +3317,8 @@ func _again_turns() -> void:
 		var h := {"id": new_id(), "to_dev": my_id(), "to": char_name(ch), "from": str(r.get("from", "")), "from_id": str(r.get("from_id", "")), "art": str(r.get("art", "")),
 			"attack": str(r.get("attack", "")), "dmg": 0, "type": "", "half": false, "save_only": true, "save_ab": str(r.get("ab", "con")), "dc": int(r.get("dc", 10)),
 			"hide_dc": r.get("hide", false) == true, "ask": true, "again_of": str(r.uid)}
+		if r.get("heavy", false) == true:
+			h["heavy"] = true  # 2024's Heightened Spell: every save against it
 		var e: Dictionary = h.duplicate()
 		e.merge({"k": "hit", "at": Time.get_unix_time_from_system()})
 		log_put(e)
@@ -3473,7 +3479,13 @@ func take_hit(h: Dictionary) -> void:
 		var might: int = load("res://core/class_play.gd").might(ch, "save", sab)  # 2024's Indomitable Might
 		var made: bool = h.get("save_sure", false) == true or maxi(might, d + b - mn + b4 + bi + more_n + cov) >= int(h.dc)
 		var auto := "By choice" if h.get("save_give", false) == true else str(fx.fail)  # Unconscious, Paralyzed, Petrified, Stunned: STR and DEX saves fail
-		if auto != "":
+		var by := str(h.get("save_by", "")).left(40)  # "A chosen creature automatically succeeds" (Careful Spell)
+		if by != "":
+			made = true
+			auto = ""
+			h["_d"] = 0
+			h["save_said"] = "%s save: succeeds, %s" % [sab.to_upper(), by]
+		elif auto != "":
 			made = false
 			h["_d"] = 0  # no roll for the log
 			h["save_said"] = "%s save: fails, %s%s" % [sab.to_upper(), auto.to_lower(), "" if h.get("hide_dc", false) else " (DC %d)" % int(h.dc)]
@@ -3565,6 +3577,8 @@ func take_hit(h: Dictionary) -> void:
 				if got.is_empty():
 					rec["does"] = words
 					rec["till"] = int(my_fight().get("round", 0)) + (int(h.cond_left) if int(h.get("cond_left", 0)) > 0 else 10)
+				if h.get("heavy", false) == true and h.get("heavy_all", false) == true:
+					rec["heavy"] = true
 				if rider.get("next", false) == true and rider.get("then") is Dictionary:
 					rec["then"] = rider.then
 					if is_my_turn():
@@ -6512,7 +6526,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			else:
 				put.erase("wake")
 			if on and str(op.get("again", "")) != "":
-				put["again"] = str(op.again).left(24)  # "CON save, DC 15": it saves again as each of its turns ends (core/reminders.gd)
+				put["again"] = str(op.again).left(40)  # "CON save, DC 15": it saves again as each of its turns ends (core/reminders.gd)
 			else:
 				put.erase("again")
 			if on and op.get("only", false) == true:
@@ -7517,7 +7531,10 @@ func dodging() -> bool:
 # Dexterity saving throws with advantage" (SRD 5.1 and 5.2). h: the save asked, for what counts against poison only.
 func save_more(ab: String, h := {}) -> Dictionary:
 	var adv: Array = (["Dodge"] if ab == "dex" and dodging() else []) + (load("res://core/play.gd").poison_adv(ch, ab, h) if not h.is_empty() else [])
-	return {"adv": adv} if adv.size() else {}
+	var out := {"adv": adv} if adv.size() else {}
+	if h.get("heavy", false) == true:
+		out["dis"] = ["Heightened Spell"]  # a sorcerer's Metamagic (core/metamagic.gd)
+	return out
 
 # What "Not used after all" gives back (ui/turn_ui.gd _bonus_undo): the bonus action's, or the action's (undo.turn "action").
 # The action's gives back every action of the turn (Action Surge), so what the one before spent is kept under it.
@@ -10238,6 +10255,10 @@ func _guest_message(m: Dictionary) -> void:
 			for x in combat_log:
 				if x is Dictionary:
 					_came[str(x.get("id", ""))] = 0.0  # came long ago: their effects and sounds don't play
+			if is_dm() and as_dev == "":  # a check they make together whose last roll came while this device was away: its result is still to write
+				for g in combat_log.map(func(x): return str(x.get("group", "")) if x is Dictionary and str(x.get("k", "")) == "check" else ""):
+					if g != "":
+						_check_end.call_deferred(g)
 			combat_changed.emit()
 		"fight":
 			var was := fight
