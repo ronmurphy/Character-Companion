@@ -107,6 +107,9 @@ static func lasting(a: Dictionary) -> Dictionary:
 		out["out"] = "An action and a DC %d Medicine check close it, and so does magical healing." % (int(c.get_string(1)) if c != null else 12)
 	elif out.tie == "Attached":
 		out["out"] = "An action pulls it off."
+		var full := _find("does so after it drains (\\d+) hit points", d)
+		if full != null:
+			out["drink"] = int(full.get_string(1))  # 2014's stirge lets go then, by itself
 	return out
 
 # A power whose only dice are the ones that come later (2024's Swallow: "takes 17 (5d6) Acid damage at the start of
@@ -156,7 +159,9 @@ static func stops(st: Dictionary, type: String) -> bool:
 
 # ---------- in the fight: e.harm, a list of such records on the entry of the one it hurts ----------
 # at "now": once, at once (core/hit_back.gd heat: whoever hit an azer up close), gone when it's rolled.
-# Each also says {uid: the hit that put it on, from_id, from: whose, held: tied to that hit's own condition}.
+# Each also says {uid: the hit that put it on, from_id, from: whose, held: tied to that hit's own condition, since: the
+# turn it began on (core/turn_due.gd fresh), drunk: what a stirge has had so far, more: the same from other hits, which
+# wait beside it: one of them undone takes only its own}.
 
 static func of(e: Dictionary) -> Array:
 	return e.get("harm", []) if e.get("harm") is Array else []
@@ -175,30 +180,72 @@ static func clean(r) -> Dictionary:
 	for k in ["once", "grows"]:
 		if r.get(k, false) == true:
 			out[k] = true
-	if int(r.get("left", 0)) > 0:
-		out["left"] = clampi(int(r.left), 1, 100)
+	for k in ["left", "drink", "drunk"]:
+		if int(r.get(k, 0)) > 0:
+			out[k] = clampi(int(r[k]), 1, 100 if k == "left" else 999)
 	if r.get("plus") is Array:
 		out["plus"] = (r.plus as Array).slice(0, 2).filter(func(p): return p is Dictionary and _find("^\\d{1,2}d\\d{1,3}$", str(p.get("dice", ""))) != null).map(func(p): return {"dice": str(p.dice), "type": str(p.get("type", "")).left(16)})
 	if r.get("save") is Dictionary:
 		out["save"] = {"ab": str(r.save.get("ab", "con")).left(3), "dc": clampi(int(r.save.get("dc", 10)), 1, 40)}
 	return out
 
-# On this one. Burning twice is burning once; 2014's infernal wound grows with each hit.
+# Every hit's own record of one that's on: the one that counts first, then those that wait beside it.
+static func all_of(r: Dictionary) -> Array:
+	return [r] + (r.get("more", []) if r.get("more") is Array else [])
+
+# The hits it comes from.
+static func hits_of(r: Dictionary) -> Array:
+	var out := []
+	for x in all_of(r):
+		out.append_array(x.uids if x.get("uids") is Array else [str(x.get("uid", ""))])
+	return out
+
+# One of those that are the same thing from several hits: burning twice is burning once (the hotter fire counts), a
+# second infernal wound does nothing (2024: "doesn't already have an infernal wound"), nor a second poisoning by the
+# same bite.
+static func _one(l: Array) -> Dictionary:
+	var top: Dictionary = l[0]
+	for x in l:
+		if str(x.tie) == "Burning" and int(str(x.dice).get_slice("d", 1)) > int(str(top.dice).get_slice("d", 1)):
+			top = x
+	var out := top.duplicate()
+	var rest := l.filter(func(x): return not is_same(x, top)).map(func(x):
+		var y: Dictionary = x.duplicate()
+		y.erase("more")
+		return y)
+	out.erase("more")
+	if rest.size():
+		out["more"] = rest.slice(0, 8)
+	return out
+
+# On this one. 2014's infernal wound grows with each hit; anything else the same waits beside the one that counts.
 static func put(e: Dictionary, rec: Dictionary) -> void:
 	var l := of(e).duplicate()
 	if rec.at == "now":  # each hit on an azer burns on its own
 		e["harm"] = l + [rec]
 		return
+	var grows: bool = rec.get("grows", false) == true
 	for i in l.size():
-		if str(l[i].name) == str(rec.name) and str(l[i].tie) == str(rec.tie) and (rec.tie == "Burning" or str(l[i].get("from_id", "")) == str(rec.get("from_id", ""))):
-			var was: Dictionary = l[i]
-			if rec.get("grows", false) == true and str(was.get("uid", "")) != str(rec.get("uid", "")):
-				var d := str(was.dice).split("d")
-				l[i] = was.merged({"dice": "%dd%s" % [int(d[0]) + int(str(rec.dice).get_slice("d", 0)), d[1]], "uids": was.get("uids", [str(was.get("uid", ""))]) + [str(rec.get("uid", ""))]}, true)
-			elif rec.tie != "Burning" or int(str(rec.dice).get_slice("d", 1)) >= int(str(was.dice).get_slice("d", 1)):
-				l[i] = rec  # (a fire elemental's 1d10 stays, whatever a flask adds)
-			e["harm"] = l
-			return
+		var was: Dictionary = l[i]
+		if str(was.name) != str(rec.name) or str(was.tie) != str(rec.tie) or not (str(was.get("from_id", "")) == str(rec.get("from_id", "")) or rec.tie == "Burning" or (rec.tie == "Infernal Wound" and not grows)):
+			continue
+		var all := all_of(was)
+		var j := all.find_custom(func(x): return str(x.get("uid", "")) == str(rec.get("uid", "")))
+		if j >= 0 or (was.get("uids") is Array and str(rec.get("uid", "")) in was.uids):  # that hit's own, told again
+			if j >= 0:
+				var mine: Dictionary = all[j]
+				all[j] = mine.merged(rec, true)
+				for k in ["since", "dice"]:
+					if mine.has(k) and (k == "since" or mine.has("uids")):
+						all[j][k] = mine[k]
+				l[i] = _one(all)
+		elif grows:
+			var d := str(was.dice).split("d")
+			l[i] = was.merged({"dice": "%dd%s" % [int(d[0]) + int(str(rec.dice).get_slice("d", 0)), d[1]], "uids": was.get("uids", [str(was.get("uid", ""))]) + [str(rec.get("uid", ""))]}, true)
+		else:
+			l[i] = _one(all + [rec])
+		e["harm"] = l
+		return
 	e["harm"] = l + [rec]
 
 # Off: by its name's word ("Burning"), or what that hit put on. The records that went.
@@ -206,18 +253,39 @@ static func off(e: Dictionary, tie: String, uid := "") -> Array:
 	var gone := []
 	var stay := []
 	for r in of(e):
-		if uid != "" and r.get("uids") is Array and uid in r.uids and (r.uids as Array).size() > 1:
+		if tie != "" and str(r.tie) != tie:
+			stay.append(r)
+		elif uid == "":
+			gone.append_array(all_of(r))
+		elif r.get("uids") is Array and uid in r.uids and (r.uids as Array).size() > 1:
 			var d := str(r.dice).split("d")  # one hit's share of a wound that grew
 			stay.append(r.merged({"dice": "%dd%s" % [int(d[0]) - int(d[0]) / (r.uids as Array).size(), d[1]], "uids": (r.uids as Array).filter(func(u): return u != uid)}, true))
-		elif (uid == "" or str(r.get("uid", "")) == uid) and (tie == "" or str(r.tie) == tie):
-			gone.append(r)
 		else:
-			stay.append(r)
+			var left := []
+			for x in all_of(r):
+				(gone if uid in hits_of(x.merged({"more": null}, true)) else left).append(x)
+			if left.size():
+				stay.append(_one(left))
 	if stay.is_empty():
 		e.erase("harm")
 	else:
 		e["harm"] = stay
 	return gone
+
+# One of them, from that hit, whichever waits beside which.
+static func from_hit(e: Dictionary, uid: String) -> bool:
+	return of(e).any(func(r): return uid in hits_of(r))
+
+# As chips to take off: a word each, but two stirges are two (an action pulls one of them off). [{n, tie, uid}]
+static func chips(e: Dictionary) -> Array:
+	var out := []
+	var on := of(e).filter(func(r): return str(r.tie) == "Attached")
+	for w in words(e):
+		if w != "Attached" or on.size() < 2:
+			out.append({"n": w, "tie": w, "uid": ""})
+		else:
+			out.append_array(on.map(func(r): return {"n": "Attached: %s" % str(r.get("from", "")), "tie": w, "uid": str(r.get("uid", ""))}))
+	return out
 
 # The words shown on it: "Burning", "Swallowed". (One tied to a condition shows as that condition.)
 static func words(e: Dictionary) -> Array:

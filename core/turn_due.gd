@@ -22,6 +22,63 @@ const Walls := preload("res://core/walls.gd")
 # On a creature whose Regeneration was stopped by damage (its fight entry, the DM's alone): through its next turn.
 const NO_REGEN := "No Regeneration"
 
+# It began on this very turn, so what comes as a turn starts isn't due till the next one; of a turn that's over: put on
+# since. (The review, 2026-12-25: whoever a magmin set alight had just had their turn, and was "not rolled yet".) One
+# the DM put on by hand counts at once.
+static func fresh(h: Dictionary, t: String) -> bool:
+	return TurnHarm.all_of(h).all(func(x): return str(x.get("since", "")) == t)
+
+# As a creature with Regeneration starts its turn (the host, core/table_net.gd _harm_tidy): whether it's at 0, and what
+# stops it then: which hits' acid or fire, whose Chill Touch. What comes during the turn counts for the next one.
+static func begins(net, f: Dictionary, e: Dictionary) -> void:
+	var t := "%s/%d/%s" % [str(f.get("id", "")), int(f.get("round", 0)), str(e.get("id", ""))]
+	if str(e.get("dev", "")) != "" or (e.get("began") is Dictionary and str(e.began.get("t", "")) == t):
+		return
+	var tk: Dictionary = net.table_token(str(e.get("id", "")))
+	if tk.is_empty() or TurnHarm.regen(Monsters.of(tk)).is_empty():
+		e.erase("began")
+		return
+	e["began"] = {"t": t, "zero": tk.has("hp") and int(tk.hp) <= 0, "stop": _stops(e), "cold": _colds(e)}
+
+static func _stops(e: Dictionary) -> Array:
+	return Fight.holds_of(e, NO_REGEN).map(func(h): return str(h.get("uid", "")))
+
+static func _colds(e: Dictionary) -> Array:
+	return (e.get("mast", []) if e.get("mast") is Array else []).filter(func(m): return str(m.get("p", "")) == "NoHeal").map(func(m): return str(m.get("uid", "")))
+
+# Why its Regeneration does nothing this turn: "damage", "cold" (Chill Touch), "" when it works. (A hit called a miss
+# since doesn't count.)
+static func halted(net, e: Dictionary) -> String:
+	var b: Dictionary = e.began if e.get("began") is Dictionary and str(e.began.get("t", "")) == net._turn_key() else {"stop": _stops(e), "cold": _colds(e)}
+	if (b.stop as Array).any(func(u): return u in _stops(e)):
+		return "damage"
+	return "cold" if (b.cold as Array).any(func(u): return u in _colds(e)) else ""
+
+# "It dies only if it starts its turn with 0 hit points and doesn't regenerate": on its own turn. (One that drops during
+# its turn is down, and its next turn says.)
+static func dies(net, e: Dictionary) -> bool:
+	if e.is_empty() or halted(net, e) == "" or not clings(net, str(e.id)):
+		return false
+	return e.get("began", {}).get("zero", true) == true or str(e.began.get("t", "")) != net._turn_key()
+
+# Whether the players don't see it: the DM hid it, or the fog or the dark does from all of them. What hurts it is the
+# DM's to know (its name in the history told them it was there: the review, 2026-12-25).
+static func unseen(net, id: String) -> bool:
+	var tk: Dictionary = net.table_token(id)
+	if tk.is_empty() or str(tk.get("owner", "")) != "" or tk.get("me", false) == true:
+		return false
+	if tk.get("hide", false) == true:
+		return true
+	var rec: Dictionary = net.host_rec()
+	if rec.is_empty():
+		return false
+	var MapShade = load("res://ui/fx/map_shade.gd")
+	var far := 0
+	for e in net.fight.get("list", []):
+		if str(e.get("dev", "")) != "":
+			far = maxi(far, MapShade.darkvision(net.sheet_for(str(e.dev))))
+	return MapShade.hidden_ids(rec, false, far).has(id)
+
 # At 0 hit points and not dead yet: a troll "dies only if it starts its turn with 0 hit points and doesn't regenerate"
 # (both years). In a fight only, till the DM says it's dead.
 static func clings(net, id: String) -> bool:
@@ -47,7 +104,7 @@ static func harms(net, e: Dictionary) -> Array:
 	for a in _acts(Monsters.of(by)):
 		var h := TurnHarm.lasting(a)
 		if str(h.get("tie", "")) == "Grappled" and not out.any(func(x): return str(x.name) == str(h.name) and str(x.get("from_id", "")) == str(g.by_id)):
-			out.append(h.merged({"from_id": str(g.by_id), "from": str(by.get("name", ""))}))
+			out.append(h.merged({"from_id": str(g.by_id), "from": str(by.get("name", "")), "since": str(Fight._cond_of(e, "Grappled").get("since", ""))}))
 	return out
 
 static func _acts(st: Dictionary) -> Array:
@@ -81,18 +138,21 @@ static func _turn(net, e: Dictionary, t: String, hide: Dictionary) -> Array:
 	var me: bool = not dm and id != "" and str(e.get("dev", "")) == net.my_id()
 	if not dm and not me:
 		return out
+	var now: String = net._turn_key()
+	var yet := func(h: Dictionary) -> bool: return (str(h.at) == "start" and fresh(h, t)) or (t != now and fresh(h, now))
 	for h in harms(net, e):
 		if str(h.at) == "now":
 			continue
 		if str(h.whose) == "own":
-			out.append(_harm(net, e, h, t, me, hide))
+			if not yet.call(h):
+				out.append(_harm(net, e, h, t, me, hide))
 		elif me:
 			out.append(_info(net, h, hide))
 	if dm and id != "" and str(e.get("dev", "")) == "":
 		for x in net.fight.get("list", []):
 			if str(x.get("id", "")) != id:
 				for h in harms(net, x):
-					if str(h.whose) == "mon" and str(h.get("from_id", "")) == id and str(h.get("not", "")) != t:
+					if str(h.whose) == "mon" and str(h.get("from_id", "")) == id and str(h.get("not", "")) != t and not yet.call(h):
 						out.append(_harm(net, x, h, t, false, hide))
 		var tk: Dictionary = net.table_token(id)
 		if not tk.is_empty():
@@ -102,23 +162,27 @@ static func _turn(net, e: Dictionary, t: String, hide: Dictionary) -> Array:
 			if not down:
 				_around(net, e, tk, st, t, out)
 				_gulps(net, e, st, t, out)
-	var did: Dictionary = net.fight.did if net.fight.get("did") is Dictionary else {}
+	var did: Dictionary = net.dids()
 	for r in out:
 		var d = did.get(str(r.get("k", "")))
-		# (Undone since from its card or the history: to do again.)
-		if d is Dictionary and not (d.get("hits", []) as Array).any(func(h): return net.log_entry(str(h)).get("undone", false) == true):
+		if not d is Dictionary:
+			continue
+		# (Undone since from its card or the history: to do again. Not when others it hurt still have theirs.)
+		var hits: Array = d.get("hits", [])
+		if hits.is_empty() or (d.get("toks", []) as Array).size() or not hits.all(func(h): return net.log_entry(str(h)).get("undone", false) == true):
 			r["did"] = d
 	return out
 
 # Who hit something hot, and hasn't rolled what that does to them yet: the DM's lines, or this device's own.
 static func _hot(net, hide: Dictionary) -> Array:
 	var out := []
+	var did: Dictionary = net.dids()
 	for e in net.fight.get("list", []):
 		var me: bool = not net.is_dm() and str(e.get("dev", "")) == net.my_id()
 		if not net.is_dm() and not me:
 			continue
 		for h in TurnHarm.of(e):
-			if str(h.at) == "now":
+			if str(h.at) == "now" and not did.has("hot|%s|%s" % [str(e.id), str(h.get("uid", ""))]):
 				var who := Reminders.short_name(str(e.get("name", "?")))
 				var from := _name(net, str(h.get("from_id", "")), hide)
 				out.append({"k": "hot|%s|%s" % [str(e.id), str(h.get("uid", ""))], "kind": "harm", "at": "now", "id": str(e.id), "dev": str(e.get("dev", "")), "who": who, "h": h, "me": me, "from": from,
@@ -133,7 +197,7 @@ static func bursts(net, waiting := false) -> Array:
 	var out := []
 	if net == null or not net.in_fight() or int(net.fight.get("round", 0)) <= 0:
 		return out
-	var did: Dictionary = net.fight.did if net.fight.get("did") is Dictionary else {}
+	var did: Dictionary = net.dids()
 	for e in net.fight.get("list", []):
 		var id := str(e.get("id", ""))
 		var tk: Dictionary = net.table_token(id) if str(e.get("dev", "")) == "" else {}
@@ -180,6 +244,8 @@ static func _harm(net, e: Dictionary, h: Dictionary, t: String, me: bool, hide: 
 		text = "%s %s %s." % ["you lose" if me else "loses", dice, when]
 	if h.get("save") is Dictionary:
 		text = "a %s save, DC %d, or %s %s." % [str(h.save.ab).to_upper(), int(h.save.dc), dice, when]
+	if int(h.get("drunk", 0)) > 0:
+		text = "%s (%d so far: at %d it lets go.)" % [text, int(h.drunk), int(h.drink)] if int(h.drunk) < int(h.drink) else text
 	return {"k": "%s|harm|%s|%s|%s" % [t, str(e.id), str(h.name), str(h.get("from_id", ""))], "kind": "harm", "at": str(h.at), "id": str(e.id), "dev": str(e.get("dev", "")), "who": who, "h": h, "me": me,
 		"lead": lead, "text": text, "short": "%s: %s" % [lead, text.trim_suffix(".")]}
 
@@ -201,14 +267,17 @@ static func _regen(net, e: Dictionary, tk: Dictionary, st: Dictionary, t: String
 	var mx := int(tk.get("hp_max", st.get("hp", 1)))
 	var hp := int(tk.get("hp", mx))
 	var k := "%s|regen|%s" % [t, str(e.id)]
-	var done: bool = net.fight.get("did") is Dictionary and net.fight.did.has(k)
+	var done: bool = net.dids().has(k)
 	if (hp >= mx or (hp <= 0 and (r.zero != true or e.get("slain", false) == true))) and not done:
 		return
-	var stopped: bool = not Fight._cond_of(e, NO_REGEN).is_empty()
+	var why := halted(net, e)
+	var stopped: bool = why != ""
+	var dead: bool = hp <= 0 and dies(net, e)
 	var n := mini(int(r.n), mx - hp)
-	var row := {"k": k, "kind": "regen", "at": "start", "id": str(e.id), "n": n, "hp": hp, "max": mx, "stopped": stopped, "lead": "Regeneration", "text": "it gets %d HP back now%s." % [n, " and gets up" if hp <= 0 else ""]}
+	var row := {"k": k, "kind": "regen", "at": "start", "id": str(e.id), "n": n, "hp": hp, "max": mx, "stopped": stopped, "dies": dead, "lead": "Regeneration", "text": "it gets %d HP back now%s." % [n, " and gets up" if hp <= 0 else ""]}
 	if stopped:
-		row.text = "it took %s damage, so it can't heal this turn.%s" % [" or ".join(r.stop), " At 0 HP, it dies now." if hp <= 0 else ""]
+		row.text = ("it took %s damage, so it can't heal this turn." % " or ".join(r.stop) if why == "damage" else "it can't regain hit points this turn (Chill Touch).") \
+			+ (" At 0 HP, it dies now." if dead else (" It's down, not dead: its next turn says." if hp <= 0 else ""))
 	elif str(r.dry) != "":
 		row.text = "it gets %d HP back now, unless it's in %s." % [n, str(r.dry)]
 	row["short"] = "Regeneration: +%d HP" % n if not stopped else "No Regeneration this turn"
@@ -220,7 +289,7 @@ static func _around(net, e: Dictionary, tk: Dictionary, st: Dictionary, t: Strin
 	if a.size():
 		var list := near(net, tk, int(a.feet), str(a.type), a.choice == true)
 		var k := "%s|area|%s|%s" % [t, str(e.id), str(a.name)]
-		if list.any(func(x): return x.on) or (net.fight.get("did") is Dictionary and net.fight.did.has(k)):
+		if list.any(func(x): return x.on) or net.dids().has(k):
 			out.append({"k": k, "kind": "area", "at": str(a.at), "id": str(e.id), "h": a, "burns": a.burns == true, "list": list,
 				"lead": str(a.name), "text": "%s %s, to %s within %d ft%s." % [str(a.dice), str(a.type), "those it chooses" if a.choice == true else "everyone", int(a.feet), " now" if str(a.at) == "start" else " as its turn ends"],
 				"short": "%s: %s %s" % [str(a.name), str(a.dice), str(a.type)]})

@@ -38,7 +38,7 @@ static func _line(tu, r: Dictionary) -> Control:
 	var net = tu.net
 	var dm: bool = net.is_dm()
 	var done: bool = r.has("did")
-	var col: Color = t.success if done else (tu.tone_col(t, "danger") if r.kind == "regen" and r.stopped and int(r.hp) <= 0 else tu.tone_col(t, "warn"))
+	var col: Color = t.success if done else (tu.tone_col(t, "danger") if r.kind == "regen" and r.dies else tu.tone_col(t, "warn"))
 	var said := "%s: %s" % [str(r.lead), str(r.text)] if not done else "%s: %s." % [str(r.lead), str(r.did.t)]
 	var icon: String = "check" if done else {"harm": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "info": "effect", "regen": "hp", "area": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "gulp": "effect", "burst": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect"}[str(r.kind)]
 	var v := K.VB(5, [K.P({"fill": Color(col, 0.1 if done else 0.16), "radius": 9, "border": Color(col, 0.5 if done else 0.85), "bw": 1.5},
@@ -66,7 +66,7 @@ static func _line(tu, r: Dictionary) -> Control:
 						fl.add_child(_btn(tu, "Not this time", "DueSkip", cancel.bind(tu, r)))
 			"regen":
 				var dead: bool = int(r.hp) <= 0
-				if dead and r.stopped:
+				if r.dies:
 					fl.add_child(_btn(tu, "It's dead", "DueDead", slain.bind(tu, r), true))
 					fl.add_child(_btn(tu, "It heals anyway", "DueHeal", heal.bind(tu, r)))
 				elif r.stopped:
@@ -204,6 +204,11 @@ static func theirs(tu, r: Dictionary) -> void:
 		did.hits = [_send(net, h, str(r.dev), str(r.who), got)]
 	else:
 		_token(net, str(r.id), str(h.name), h, got, did, "")
+	if h.has("drink"):  # a stirge drinks its fill, then lets go as this turn ends (core/table_net.gd "next")
+		var drunk := int(h.get("drunk", 0)) + int(got.total)
+		did["drunk"] = int(got.total)
+		did.t += ", %d so far" % drunk if drunk < int(h.drink) else ": it has drunk its fill, and lets go as this turn ends"
+		_drunk(net, r, drunk)
 	net.due_did(str(r.k), did)
 	if r.at == "now":
 		net.harm_off(str(r.id), "", str(h.get("uid", "")))
@@ -212,6 +217,9 @@ static func theirs(tu, r: Dictionary) -> void:
 		net.harm_off(str(r.id), str(h.tie), str(h.get("uid", "")))
 		net.fight_op({"op": "cond", "id": str(r.id), "n": "Prone", "on": true, "left": -1})
 	tu.mark_dirty()
+
+static func _drunk(net, r: Dictionary, n: int) -> void:
+	net.harm_put(str(r.id), r.h.merged({"drunk": n}, true), str(r.h.get("uid", "")), {"id": str(r.h.get("from_id", "")), "name": str(r.h.get("from", ""))})
 
 static func _art(net, h: Dictionary) -> String:
 	return str(net.table_token(str(h.get("from_id", ""))).get("art", ""))
@@ -233,7 +241,7 @@ static func _token(net, id: String, what: String, h: Dictionary, got: Dictionary
 	var n := 0
 	var notes := []
 	for p in [{"n": int(got.total) - Play.parts_sum(got.parts), "type": str(h.type)}] + got.parts:
-		var a: Array = Monsters.after_defences(st, int(p.n), str(p.type))
+		var a: Array = Monsters.after_defences(st, int(p.n), str(p.type)) if str(p.type) != "" else [int(p.n), ""]  # (hit points lost aren't damage)
 		n += int(a[0])
 		if str(a[1]) != "":
 			notes.append(str(a[1]))
@@ -249,8 +257,9 @@ static func _token(net, id: String, what: String, h: Dictionary, got: Dictionary
 		did.t = _said(n, h) + (" (%s)" % ", ".join(notes) if notes.size() else "")
 	if n > 0:
 		var was := int(net.table_token(id).get("hp", st.get("hp", 1)))
-		net.hurt_token(id, n, what, str(h.type), "", false, "", str(h.type) != "")
+		var hurt: Dictionary = net.hurt_token(id, n, what, str(h.type), "", TurnDue.unseen(net, id), "", str(h.type) != "")
 		did.toks.append([id, mini(n, was)])
+		did["fx"] = did.get("fx", []) + [[id, str(hurt.get("fx", ""))]]
 
 # An aura's, a barbed hide's: one roll for all of them.
 static func area(tu, r: Dictionary) -> void:
@@ -359,7 +368,7 @@ static func _burst_on(net, x: Dictionary, h: Dictionary, got: Dictionary, rec: D
 		for c in rec.get("conds", []):
 			if not c in load("res://ui/hit_card.gd")._immune_to(st):
 				on.append(str(c).to_lower())
-				net.fight_op({"op": "cond", "id": id, "n": c, "on": true, "left": int(rec.get("left", -1)), "uid": uid}.merged({"again": "%s save, DC %d" % [str(h.ab).to_upper(), int(h.dc)]} if rec.get("again", false) == true else {}))
+				net.fight_op({"op": "cond", "id": id, "n": c, "on": true, "left": int(rec.get("left", -1)), "uid": uid, "secret": TurnDue.unseen(net, id)}.merged({"again": "%s save, DC %d" % [str(h.ab).to_upper(), int(h.dc)]} if rec.get("again", false) == true else {}))
 	return "%s %s%s" % [str(x.name), "saves" if made else "fails", (", " + " and ".join((["takes %d" % took] if took > 0 else []) + on)) if took > 0 or on.size() else ""]
 
 static func heal(tu, r: Dictionary) -> void:
@@ -379,6 +388,8 @@ static func slain(tu, r: Dictionary) -> void:
 # A toad has swallowed whom it held: in the dark inside it, and the grapple's over (core/table_net.gd "harm").
 static func gulp(tu, r: Dictionary, x: Dictionary) -> void:
 	var net = tu.net
+	if net.tapped("%s|%s" % [str(r.k), str(x.id)]):
+		return
 	var tk: Dictionary = net.table_token(str(r.id))
 	var uid: String = net.new_id()
 	for c in ["Blinded", "Restrained"]:
@@ -386,18 +397,41 @@ static func gulp(tu, r: Dictionary, x: Dictionary) -> void:
 	net.harm_put(str(x.id), r.h, uid, tk)
 	tu.mark_dirty()
 
+# Each creature's hit points back, and what their loss set off: a troll heals again, "is down" and the hit undone.
+static func toks_back(net, did: Dictionary, key: String) -> void:
+	var fx := {}
+	for x in did.get("fx", []):
+		fx[str(x[0])] = str(x[1])
+	for x in did.get("toks", []):
+		var id := str(x[0])
+		var n := int(x[1])
+		var u := str(fx.get(id, ""))
+		net.hurt_token(id, -n, "Undo", "", "due:" + key if n < 0 else u)
+		if u == "" or n < 0:
+			continue
+		net.log_put({"id": u, "undone": true})
+		var e := Fight.entry(net.fight, id)
+		for c in [TurnDue.NO_REGEN, net.AVERSE]:
+			if Fight.holds_of(e, c).any(func(h): return str(h.get("uid", "")) == u):
+				net.fight_op({"op": "cond", "id": id, "n": c, "on": false, "left": -1, "secret": true, "uid": u})
+
 # The DM's Undo of a line that's done.
 static func undo(tu, r: Dictionary) -> void:
 	var net = tu.net
+	if not net.dids().has(str(r.k)):
+		return  # a second tap
 	if r.kind == "regen":
 		net.fight_op({"op": "slain", "id": str(r.id), "on": false})
 	for id in r.did.get("hits", []):
-		net.fix_hit(str(id), -1, "Undo")
-	for x in r.did.get("toks", []):
-		var n := int(x[1])
-		net.hurt_token(str(x[0]), -n, "Undo", "", "due:%s" % str(str(r.k).hash()) if n < 0 else "")
-		if r.kind == "area":
-			net.harm_off(str(x[0]), "", str(str(r.k).hash()))
+		if net.log_entry(str(id)).get("undone", false) != true:
+			net.fix_hit(str(id), -1, "Undo")
+	toks_back(net, r.did, str(str(r.k).hash()))
+	if int(r.did.get("drunk", 0)) > 0:
+		_drunk(net, r, maxi(0, int(r.h.get("drunk", 0)) - int(r.did.drunk)))
+	if r.kind == "area":
+		for e in net.fight.get("list", []):
+			if TurnHarm.from_hit(e, str(str(r.k).hash())):
+				net.harm_off(str(e.id), "", str(str(r.k).hash()))
 	if r.kind == "burst":
 		var uid := str(str(r.k).hash())
 		for e in net.fight.get("list", []):
@@ -416,6 +450,7 @@ static func out_now(tu, r: Dictionary, mon: bool) -> void:
 	var tie := str(r.h.tie)
 	var id: String = str(r.get("id", "")) if mon else str(net.my_entry().get("id", ""))
 	var what := "Pull it off" if tie == "Attached" else "Put out the fire"
+	var uid := str(r.h.get("uid", "")) if tie == "Attached" else ""  # an action pulls one stirge off, not all of them
 	if mon:
 		if how == "dex10":
 			var tot := randi_range(1, 20) + Fight.mod(int(Monsters.of(net.table_token(id)).get("abilities", [10, 10])[1]))
@@ -425,7 +460,7 @@ static func out_now(tu, r: Dictionary, mon: bool) -> void:
 				return
 		if how == "prone":
 			net.fight_op({"op": "cond", "id": id, "n": "Prone", "on": true, "left": -1})
-		net.harm_off(id, tie)
+		net.harm_off(id, tie, uid)
 		tu.mark_dirty()
 		return
 	if tu._blocked("action"):
@@ -443,7 +478,7 @@ static func out_now(tu, r: Dictionary, mon: bool) -> void:
 		sh._toast("Put out the fire (DC 10)", roll[3] + [[roll[0], sh.t.text]], [[str(roll[1]), sh.t.success if free else sh.t.danger]])
 	net.turn_use("action", what)
 	if free:
-		net.harm_off(id, tie)
+		net.harm_off(id, tie, uid)
 		if how == "prone" and not Play.has_condition(tu.ch, "Prone"):
 			Play.set_condition(tu.ch, "Prone", true)
 			net._saved()

@@ -7,7 +7,7 @@ extends "res://tests/channel_check.gd"
 const MS := preload("res://core/monster_saves.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const Power := preload("res://ui/dm_power.gd")
-const ALL := 118
+const ALL := 120
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -719,6 +719,20 @@ func _dm_card_side() -> void:
 	_press(row, "Send 7 to Eri ›")
 	ok("2024's wyvern: Poisoned, held by its turns", "Poisoned" in conds(net, "eri") and Fight.mast_by(Fight.entry(net.fight, "eri"), "Held").size() == 1, Fight.entry(net.fight, "eri"))
 	row.queue_free()
+	# 2014's bearded devil: "Each time the devil hits the wounded target with this attack, the damage dealt by the wound
+	# increases": no second save (the review, 2026-12-25).
+	var glaive := DmCard.save_with(mv, state, act("2014", "bearded-devil", "Glaive")).merged({"from_id": "w"})
+	net.harm_put("eri", glaive.rec.harm, "old", tk)
+	var ds := {"target": "Eri", "target_dev": "dev1", "send": send.merged({"attack": "Glaive", "goes": glaive}, true)}
+	row = DmCard._send_row(mv, tk, ds)
+	root.add_child(row)
+	_press(row, "Send 7 to Eri ›")
+	row.queue_free()
+	row = DmCard._send_row(mv, tk, ds)
+	ok("a devil's hit on one it wounded already: no save, the wound grows, and the card says so", not ds.has("goes_sent") and str(Fight.entry(net.fight, "eri").harm[0].dice) == "2d10" and "No save: Eri is wounded already, and the wound grows." in words.call(row), [Fight.entry(net.fight, "eri").get("harm"), words.call(row)])
+	row.free()
+	net.fix_hit(str(ds.get("sent", "")), -1, "Undo")
+	ok("…and its Undo takes only its own share", str(Fight.entry(net.fight, "eri").harm[0].dice) == "1d10", Fight.entry(net.fight, "eri").get("harm"))
 	# Every hit with a save, and every one that puts something on, makes a card and a message.
 	var bad := []
 	for y in ["2014", "2024"]:

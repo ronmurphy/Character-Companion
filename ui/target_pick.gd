@@ -12,6 +12,7 @@ const K := preload("res://ui/kit.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Walls := preload("res://core/walls.gd")
 const Cover := preload("res://core/cover.gd")
+const TurnDue := preload("res://core/turn_due.gd")
 const Themes := preload("res://ui/themes.gd")
 
 signal done(r: Dictionary)
@@ -397,13 +398,15 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 	var hides := hides_of({"map": _map, "net": _net})
 	for i in _toks.size():
 		var tk: Dictionary = _toks[i]
-		if not _monster(tk) or str(tk.get("id", "")) == "" or (tk.has("hp") and int(tk.hp) <= 0) or _left_out(mates, str(tk.id)):
+		# (A troll at 0 isn't dead: "the troll dies only if it starts its turn with 0 hit points and doesn't regenerate".)
+		var downed: bool = tk.has("hp") and int(tk.hp) <= 0
+		if not _monster(tk) or str(tk.get("id", "")) == "" or (downed and not (from_id == "" and TurnDue.clings(_net, str(tk.id)))) or _left_out(mates, str(tk.id)):
 			continue
 		if hides.is_valid() and hides.call(str(tk.id)):
 			continue  # not drawn on my map (under the fog, or in the dark): not in the list either
 		if not _again and _picked.any(func(x): return str(x.get("id", "")) == str(tk.id)):
 			continue  # ask_more: picked already
-		rows.append({"tk": tk, "i": i, "far": gap(me, tk), "walled": from_id == "" and walled(walls, me, tk, reach_ft > 10),
+		rows.append({"tk": tk, "i": i, "down": downed, "far": gap(me, tk), "walled": from_id == "" and walled(walls, me, tk, reach_ft > 10),
 			# Cover, as the DM's card will count it: not for a melee swing you'd walk up for first.
 			"cover": int(cover_of(tree, str(me.get("id", "")), str(tk.id)).get("n", 0)) if from_id == "" and (reach_ft > 10 or gap(me, tk) <= reach) else 0})
 	if _again and rows.size() < 2:
@@ -414,6 +417,8 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 		var ya: bool = str(y.tk.id) == now
 		if xa != ya:
 			return xa
+		if x.down != y.down:
+			return y.down  # those still up first
 		return x.far < y.far)
 	K.full(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -536,6 +541,8 @@ func _row(row: Dictionary, reach: int, current: bool, most := 9999) -> Control:
 	var mid := K.VB(2, [K.L(str(tk.get("name", "")), t.fb, 15, t.text)])
 	if current:
 		mid.add_child(K.L("your target now", t.fb, 12, t.accent))
+	if row.get("down", false) == true:
+		mid.add_child(K.L("down", t.fb, 12, t.danger))
 	if int(row.get("cover", 0)) > 0 and not row.get("walled", false):
 		var cv := K.L("%s (+%d AC)" % [Cover.WORDS[int(row.cover)], int(row.cover)], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
 		cv.name = "Cover"

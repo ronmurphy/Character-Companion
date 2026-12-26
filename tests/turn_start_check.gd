@@ -8,7 +8,7 @@ const TurnHarm := preload("res://core/turn_harm.gd")
 const TurnDue := preload("res://core/turn_due.gd")
 const TurnDueUi := preload("res://ui/turn_due.gd")
 const MS := preload("res://core/monster_saves.gd")
-const EVERY := 108
+const EVERY := 154
 
 var net = null
 var ui = null
@@ -33,6 +33,8 @@ func _run() -> void:
 	await _mine("2024")
 	await _my_wounds()
 	await _throws()
+	await _review()
+	await _review_mine()
 	if ran != EVERY:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or EVERY is old)" % [ran, EVERY])
 		failed += 1
@@ -327,6 +329,10 @@ func _swallowed() -> void:
 		var c := _conds(net, "g1")
 		c.sort()
 		ok("…swallowed: Blinded, Restrained, the grapple over", c == ["Blinded", "Restrained"] and TurnHarm.words(Fight.entry(net.fight, "g1")) == ["Swallowed"], Fight.entry(net.fight, "g1"))
+		if y == "2014":  # "at the start of each of the toad's turns": the next one, not this
+			ok("…2014: nothing of its acid on the turn it's swallowed", _rows("harm").is_empty(), _rows("harm"))
+			_next()
+			_to("toad")
 		var due := _rows("harm")
 		ok("…3d6 acid as the toad's turn %s, on the toad's turn" % ("starts" if y == "2014" else "ends"), due.size() == 1 and due[0].at == ("start" if y == "2014" else "end") and _said(due[0]).contains("Goblin is inside Toad") and _said(due[0]).contains("3d6 acid"), due.map(_said))
 		await _tap(due[0], "DueRoll")
@@ -433,6 +439,8 @@ func _my_wounds() -> void:
 	ok("…off her hit points", _php() < full and _php() >= full - 10, [_php(), full])
 	ok("…lost, not damage: no concentration save", Play.conc_due(me).is_empty() and Play.concentration(me) == "Bless", Play.conc_due(me))
 	net.harm_put("eri", TurnHarm.burning("2014"), "h9")
+	ok("set alight on her own turn: it burns from the next one", not _rows().any(func(x): return x.lead == "You're burning"), _rows())
+	_my_turn()
 	await _tap(_rows().filter(func(x): return x.lead == "You're burning")[0], "DueRoll")
 	ok("…burning is damage: one", Play.conc_due(me).size() == 1, Play.conc_due(me))
 	net._fix("h1", -1, "Undo")
@@ -480,3 +488,228 @@ func _throws() -> void:
 		ok("%s: a thrown Alchemist's Fire goes to the DM with Burning, %s" % [y, "its roll and no damage" if y == "2014" else "its save and its damage"],
 			U.dg(a, "mastery").get("p") == "Burn" and str(a.mastery.ed) == y and (a.has("roll") and int(a.dmg) == 0 if y == "2014" else (a.get("save") == true and int(a.dmg) >= 1 and int(a.dmg) <= 4)), a)
 		await _leave(net, s)
+
+# ---------- the review of 2026-12-25: ten findings ----------
+
+func _bolt(to: String, n: int, more := {}) -> Dictionary:
+	return _hit(net, {"attack": "Fire Bolt", "spell": true, "dmg": n, "type": "fire", "to_id": to, "roll": 25}.merged(more, true))
+
+func _sword(to: String, n: int) -> Dictionary:
+	return _hit(net, {"attack": "Longsword", "dmg": n, "type": "slashing", "to_id": to, "roll": 25})
+
+func _review() -> void:
+	# 1. "The troll dies only if it starts its turn with 0 hit points and doesn't regenerate."
+	await _foes([["t", "Troll", "troll", {"ed": "2014", "hp": 40, "hp_max": 84}], ["g1", "Goblin", "goblin"]])
+	_bolt("t", 6)
+	_to("t")
+	_sword("t", 200)
+	var r: Array = _rows("regen")
+	ok("a troll burned before its turn drops on it: down, not dead", int(_tok("t").hp) == 0 and r.size() == 1 and not r[0].dies and _said(r[0]).contains("It's down, not dead") and not _said(r[0]).contains("It's dead"), r.map(_said))
+	_next()
+	ok("…Next: its turns go on", TurnDue.clings(net, "t") and not Fight.entry(net.fight, "t").has("slain"), Fight.entry(net.fight, "t"))
+	_to("t")
+	ok("…its next turn: it gets up", _rows("regen").size() == 1 and not _rows("regen")[0].stopped and _said(_rows("regen")[0]).contains("and gets up"), _rows("regen").map(_said))
+	await _tap(_rows("regen")[0], "DueHeal")
+	_next()
+	net.harm_put("t", TurnHarm.burning("2014"), "b1")
+	_to("t")
+	await _tap(_rows("harm")[0], "DueRoll")
+	ok("it burns as its turn starts: this turn's Regeneration still works, the next one's doesn't", _rows("regen").size() == 1 and not _rows("regen")[0].stopped and not Fight._cond_of(Fight.entry(net.fight, "t"), TurnDue.NO_REGEN).is_empty(), [_rows("regen").map(_said), Fight.entry(net.fight, "t")])
+	await _tap(_rows("harm")[0], "DueUndo")
+	ok("…the burning undone: nothing stops the next one either", Fight._cond_of(Fight.entry(net.fight, "t"), TurnDue.NO_REGEN).is_empty(), Fight.entry(net.fight, "t").conds)
+	net.harm_off("t", "Burning")
+	# 8. Two fires, one called a miss.
+	_next()
+	_tok("t")["hp"] = 60
+	_bolt("t", 3)
+	var two := _bolt("t", 3)
+	_pick(net, two, false)
+	_to("t")
+	ok("two rays of fire, one called a miss: the other still stops it", _rows("regen")[0].stopped, Fight.entry(net.fight, "t"))
+	# 6. Chill Touch.
+	_to("eri")  # (cast on her turn: till the end of her next one)
+	net.fight_op({"op": "mastery", "id": "t", "p": "NoHeal", "by": "eri", "name": "Eri", "uid": "c1", "on": true, "till": "end", "spell": "Chill Touch"})
+	_to("t")
+	ok("Chill Touch: no Regeneration, and why", _rows("regen").size() == 1 and _rows("regen")[0].stopped and _said(_rows("regen")[0]).contains("it can't regain hit points this turn (Chill Touch)"), [_rows("regen").map(_said), Fight.entry(net.fight, "t")])
+	# 10. A flask on one that's down.
+	_next()
+	_sword("t", 200)
+	_hit(net, {"attack": "Alchemist's Fire", "dmg": 0, "type": "", "to_id": "t", "roll": 18}.merged(GearUse.on_hit("alchemist's fire", false)))
+	ok("2014's Alchemist's Fire on a troll at 0: it burns", TurnHarm.words(Fight.entry(net.fight, "t")) == ["Burning"], Fight.entry(net.fight, "t"))
+	var tp = load("res://ui/target_pick.gd")
+	ok("…and it's still there to aim at", TurnDue.clings(net, "t") and tp._monster(_tok("t")))
+	await _dm_done()
+
+	# 2. The DM is a guest: the host hasn't answered yet.
+	await _foes([["t", "Troll", "troll", {"ed": "2014", "hp": 40, "hp_max": 84}], ["g1", "Goblin", "goblin"], ["toad", "Toad", "giant-toad", {"ed": "2014"}]])
+	_to("t")
+	r = _rows("regen")
+	net.role = "guest"
+	net._dm = net.my_id()
+	sent(net)
+	var ops := func(op: String) -> int: return sent(net).filter(func(m): return str(U.dg(m, "op").get("op", "")) == op).size()
+	await _tap(r[0], "DueHeal")
+	await _tap(r[0], "DueHeal")
+	ok("a guest DM taps +10 HP twice before the host answers: once", net.is_dm() and ops.call("did") == 1 and _rows("regen")[0].has("did"), _rows("regen"))
+	net.fight["did"] = {str(r[0].k): {"t": "10 HP back", "on": net._turn_key(), "hits": [], "toks": [["t", -10]]}}
+	r = _rows("regen")
+	ok("…the host's answer: still done", r[0].has("did") and net._did_here.is_empty())
+	await _tap(r[0], "DueUndo")
+	await _tap(r[0], "DueUndo")
+	ok("…Undo twice: once", ops.call("did") == 1 and not _rows("regen")[0].has("did"), _rows("regen"))
+	net.fight.did = {}
+	net.fight.list[2]["conds"] = [{"n": "Grappled", "left": -1}]
+	net.fight.list[2]["src"] = {"Grappled": {"id": "toad"}}
+	net.fight.cur = "toad"
+	sent(net)
+	r = _rows("gulp")
+	if r.size():
+		await _tap(r[0], "DueGulp_g1")
+		await _tap(r[0], "DueGulp_g1")
+	ok("…swallowed, tapped twice: once", r.size() == 1 and ops.call("harm") == 1, r)
+	net._did_here = {}
+	net._tapped = {}
+	net._dm = ""
+	net.role = "host"
+	await _dm_done()
+
+	# 3. One player's aura hit undone.
+	await _foes([["b", "Balor", "balor", {"ed": "2014", "c": 10, "r": 8}], ["g1", "Goblin", "goblin", {"c": 30, "r": 30}]])
+	_to("b")
+	net.log_put({"id": "a1", "k": "hit", "at": 1.0})
+	net.log_put({"id": "a2", "k": "hit", "at": 1.0})
+	r = _rows("area")
+	ok("(an aura that reaches Eri)", r.size() == 1, r)
+	net.due_did(str(r[0].k), {"t": "9 fire to Eri and Bram", "hits": ["a1", "a2"], "toks": []})
+	net.log_put({"id": "a1", "undone": true})
+	ok("one of two hits undone in the history: the aura isn't due again", _rows("area")[0].has("did"))
+	net.log_put({"id": "a2", "undone": true})
+	ok("…both: it is", not _rows("area")[0].has("did"))
+	await _dm_done()
+
+	# 4. Set alight just after its own turn, by a 2014 magmin.
+	await _foes([["g1", "Goblin", "goblin"], ["mg", "Magmin", "magmin", {"ed": "2014"}]])
+	_to("mg")
+	net.harm_put("g1", TurnHarm.lasting(act("magmin", "2014", "Touch")), "m1", _tok("mg"))
+	ok("a magmin's fire, \"at the end of each of its turns\": not overdue from the turn before", _rows("harm").is_empty(), _rows("harm").map(_said))
+	_to("g1")
+	ok("…due as the goblin's next turn ends", _rows("harm").size() == 1 and _rows("harm")[0].at == "end")
+	_next()
+	ok("…and late when the DM went on without it", _rows("harm").size() == 1 and _rows("harm")[0].get("late") == true)
+	# 8. Burning from two hits; one undone. And Back.
+	net.harm_put("g1", TurnHarm.burning("2014"), "f2")
+	ok("a second fire: one Burning", TurnHarm.words(Fight.entry(net.fight, "g1")) == ["Burning"] and Fight.entry(net.fight, "g1").harm.size() == 1)
+	net.harm_off("g1", "", "f2")
+	ok("…the second called a miss: the first still burns", TurnHarm.of(Fight.entry(net.fight, "g1")).map(func(h): return [h.uid, h.dice]) == [["m1", "1d6"]], Fight.entry(net.fight, "g1"))
+	net.harm_off("g1", "Burning")
+	ok("…put out: not burning", not Fight.entry(net.fight, "g1").has("harm"))
+	await _dm_done()
+	await _foes([["g1", "Goblin", "goblin"], ["d1", "Barb", "bearded-devil", {"ed": "2024"}], ["d2", "Beard", "bearded-devil", {"ed": "2024"}]])
+	# 7. 2024: one infernal wound, whoever makes it, and its minute isn't started again.
+	var w24 := TurnHarm.lasting(act("bearded-devil", "2024", "Infernal"))
+	net.harm_put("g1", w24, "w1", _tok("d1"))
+	_to("g1")
+	_next()
+	net.harm_put("g1", w24, "w2", _tok("d2"))
+	net.harm_put("g1", w24, "w3", _tok("d1"))
+	var h: Array = TurnHarm.of(Fight.entry(net.fight, "g1"))
+	ok("2024: a second infernal wound does nothing, and the minute goes on", h.size() == 1 and h[0].dice == "1d10" and int(h[0].left) == 9, h)
+	net.harm_put("g1", TurnHarm.burning("2024"), "f3")
+	net.fight_op({"op": "undo_next"})
+	h = TurnHarm.of(Fight.entry(net.fight, "g1"))
+	ok("Back: the minute's round is back, and the fire put on since stays", str(net.fight.cur) == "g1" and TurnHarm.words(Fight.entry(net.fight, "g1")) == ["Infernal Wound", "Burning"] and int(h[0].left) == 10, [net.fight.cur, h])
+	await _dm_done()
+
+	# 5. Two stirges on a goblin; 2014's lets go after 10. Hit points lost aren't damage.
+	await _foes([["g1", "Goblin", "goblin"], ["s1", "Stirge 1", "stirge", {"ed": "2014"}], ["s2", "Stirge 2", "stirge", {"ed": "2014"}]])
+	var drain := TurnHarm.lasting(act("stirge", "2014", "Blood"))
+	ok("a stirge's own words: it lets go after 10", int(drain.get("drink", 0)) == 10 and not TurnHarm.lasting(act("stirge", "2024", "Proboscis")).has("drink"), drain)
+	net.harm_put("g1", drain, "s1", _tok("s1"))
+	net.harm_put("g1", drain, "s2", _tok("s2"))
+	var ch: Array = ui._harm_chips(Fight.entry(net.fight, "g1"))
+	ok("…two chips to take off, each with its own", ch.map(func(c): return str(c.name)).filter(func(n): return n.contains("Attached")).size() == 2, ch.map(func(c): return str(c.name)))
+	for c in ch:
+		c.free()
+	_to("s1")
+	for i in 5:
+		if not _rows("harm").is_empty() and not _rows("harm")[0].has("did"):
+			await _tap(_rows("harm")[0], "DueRoll")
+		if int(TurnHarm.of(Fight.entry(net.fight, "g1"))[0].get("drunk", 0)) >= 10:
+			break
+		_next()
+		_to("s1")
+	h = TurnHarm.of(Fight.entry(net.fight, "g1"))
+	ok("…10 drunk: the line says it lets go as this turn ends", int(h[0].drunk) >= 10 and _said(_rows("harm")[0]).contains("lets go as this turn ends") and int(_tok("g1").hp) == 60 - int(h[0].drunk), [h, _rows("harm").map(_said)])
+	await _tap(_rows("harm")[0], "DueUndo")
+	ok("…Undo: that drink isn't counted", int(TurnHarm.of(Fight.entry(net.fight, "g1"))[0].get("drunk", 0)) < 10, TurnHarm.of(Fight.entry(net.fight, "g1")))
+	await _tap(_rows("harm")[0], "DueRoll")
+	var n := int(TurnHarm.of(Fight.entry(net.fight, "g1"))[0].drunk)
+	_next()
+	h = TurnHarm.of(Fight.entry(net.fight, "g1"))
+	ok("…Next: that one's off, the other still on", h.size() == (1 if n >= 10 else 2) and str(h[-1].uid) == "s2", [n, h])
+	_tok("g1")["stone"] = "2014"
+	var did := {"toks": []}
+	var got := {"total": 10, "parts": [], "text": ""}
+	TurnDueUi._token(net, "g1", "Blood Drain", drain, got, did)
+	ok("hit points lost: nothing halves them", did.toks == [["g1", 10]], did)
+	await _dm_done()
+
+	# 9. A creature the DM hid: the history names it to nobody. And "is down", undone with the line.
+	await _foes([["b", "Balor", "balor", {"ed": "2014", "c": 20, "r": 20}], ["a", "Assassin Vex", "assassin", {"c": 23, "r": 20, "hide": true}], ["g1", "Goblin", "goblin", {"c": 19, "r": 20, "hp": 1}]])
+	_to("b")
+	net.combat_log.clear()
+	await _tap(_rows("area")[0], "DueRoll")
+	var told: Array = net.combat_log.filter(func(e): return str(e).contains("Assassin Vex"))
+	ok("a hidden creature by an aura: only the DM's history has it", told.size() > 0 and told.all(func(e): return e.get("dm_only", false) == true), told)
+	ok("…the goblin's line is everyone's", net.combat_log.any(func(e): return str(e.get("to", "")) == "Goblin" and not e.has("dm_only")))
+	ok("…and it's down", net.combat_log.any(func(e): return str(e.get("k", "")) == "down" and str(e.who) == "Goblin" and e.undone == false), net.combat_log)
+	await _tap(_rows("area")[0], "DueUndo")
+	ok("…Undo: not down in the history either", int(_tok("g1").hp) == 1 and net.combat_log.filter(func(e): return str(e.get("k", "")) == "down" and str(e.who) == "Goblin").all(func(e): return e.undone == true), net.combat_log)
+	net.harm_put("a", TurnHarm.burning("2024"), "z1")
+	ok("…burning, hidden: the DM's too", net.combat_log.filter(func(e): return str(e.get("text", "")).contains("Burning")).all(func(e): return e.get("dm_only", false) == true), net.combat_log)
+	await _dm_done()
+
+func _review_mine() -> void:
+	# 7. 2014: a hit on the wounded one makes it grow, with no second save.
+	await _hero_on("2014", ["d1", "Bearded Devil", "bearded-devil"])
+	var goes := {"rec": MS.read(act("bearded-devil", "2014", "Glaive")), "from_id": "d1"}
+	var DC = load("res://ui/dm_card.gd")
+	ok("2014's glaive, nobody wounded: the save is asked", not DC._wounded(net, goes, net.my_id()))
+	net.harm_put("eri", goes.rec.harm, "h1", net.table_token("d1"))
+	ok("…already wounded: no save, it grows", DC._wounded(net, goes, net.my_id()) and not DC._wounded(net, goes.merged({"from_id": "d2"}, true), net.my_id()))
+	net.harm_put("eri", goes.rec.harm, "h2", net.table_token("d1"))
+	ok("…2d10", str(net.my_entry().harm[0].dice) == "2d10", net.my_entry())
+	# Hit points lost to it: a resistance to all damage doesn't halve them.
+	var full := _php()
+	Play.set_condition(me, "Petrified", true)
+	net.turn_harm(goes.rec.harm, 10)
+	ok("…10 hit points lost while Petrified: 10", full - _php() == 10, full - _php())
+	net.turn_harm(TurnHarm.burning("2014"), 10)
+	ok("…10 fire damage: 5", full - _php() == 15, full - _php())
+	await _player_done()
+	# 10. A troll at 0 isn't dead yet: still in "Who are you attacking?", under those that are up.
+	await _hero_on("2014", ["t", "Troll", "troll"])
+	me.maps[0].tokens[1].merge({"hp": 0, "hp_max": 84}, true)
+	var names := func() -> Array:
+		var p = load("res://ui/target_pick.gd").new()
+		p.setup(self, Themes.get_theme("obsidian"), "Fire Bolt", 120)
+		root.add_child(p)
+		var l: Array = p.find_children("*", "Label", true, false).map(func(x): return x.text)
+		p.free()
+		return l
+	ok("a troll at 0: in the player's list, \"down\"", "Troll" in names.call() and "down" in names.call(), names.call())
+	me.maps[0].tokens[1].art = "goblin"
+	ok("…a goblin at 0 isn't", not "Troll" in names.call(), names.call())
+	await _player_done()
+	# 5. Two stirges on her: an action pulls one off.
+	await _hero_on("2024", ["s1", "Stirge 1", "stirge"])
+	net.fight.list.append({"id": "s2", "name": "Stirge 2", "dev": "", "art": "stirge", "init": 4, "d": 5, "tie": 10, "conds": []})
+	var on := TurnHarm.lasting(act("stirge", "2024", "Proboscis"))
+	net.harm_put("eri", on, "s1", {"id": "s1", "name": "Stirge 1"})
+	net.harm_put("eri", on, "s2", {"id": "s2", "name": "Stirge 2"})
+	_my_turn()
+	var r: Array = _rows("info")
+	ok("two stirges: two lines", r.size() == 2, r.map(_said))
+	await _tap(r[0], "DueOut")
+	ok("…Pull it off: one action, one stirge", TurnHarm.of(net.my_entry()).map(func(x): return x.uid) == ["s2"], net.my_entry())
+	await _player_done()

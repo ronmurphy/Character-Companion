@@ -374,7 +374,7 @@ func fix_hit(id: String, back: int, why := "") -> void:
 		_hit_conds_off(id)
 	if back < 0:
 		for x in fight.get("list", []) if in_fight() else []:  # …and what it went on doing (core/turn_harm.gd)
-			if TurnHarm.of(x).any(func(q): return id in ([str(q.get("uid", ""))] + (q.get("uids", []) as Array))):
+			if TurnHarm.from_hit(x, id):
 				harm_off(str(x.id), "", id)
 
 # What a hit put on with no save (2024's wolf: Prone) goes with its Undo, wherever that came from: its card, the
@@ -1519,7 +1519,8 @@ static func restore_aims(toks: Array, tk: Dictionary) -> void:
 # log_id: the DM's damage card's own history line (ui/hit_card.gd _dm_log), which it keeps up to
 # date as the DM changes the call, instead of a line per change; then only "down" is logged here. That card
 # rolls a zombie's Undead Fortitude too; without a card (Hellish Rebuke, the wizard) it's rolled here.
-# secret: the players weren't told of it (core/channel.gd records): that it falls is the DM's to say too.
+# secret: the players weren't told of it (core/channel.gd records), or don't see it: what hurts it, and that it falls, is
+# the DM's to say.
 # wakes: false when that hit is older than its sleep (the DM changed the damage of a hit from before it), or when it
 # loses hit points and takes no damage (an infernal wound): no concentration save either.
 func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret := false, by := "", wakes := true) -> Dictionary:
@@ -1534,14 +1535,15 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 		var was := int(tk.get("hp", mx))
 		tk["hp"] = clampi(was - n, 0, mx)
 		var monster: bool = not tk.get("me", false) and str(tk.get("owner", "")) == ""
+		var bare := log_id == "" and n > 0 and why != "Undo"
+		var fx := new_id() if bare else log_id  # its line, and what it sets off: for its Undo (ui/turn_due.gd undo)
 		if n > 0 and why != "Undo" and wakes:
-			wake(id, n, log_id)
+			wake(id, n, fx)
 		elif n < 0 and (log_id != "" or why == "Undo"):
 			_asleep_again(id, -n, log_id)
 		var now := Time.get_unix_time_from_system()
 		var M = load("res://core/monsters.gd")
 		var fort := {}
-		var bare := log_id == "" and n > 0 and why != "Undo"
 		if log_id == "" and n > 0 and M.fort_rolls(M.of(tk), was, n, type, false):
 			var kept: Array = load("res://core/save_edge.gd").staggered_d20(self, id, randi_range(1, 20))
 			var got: Dictionary = M.fort_save(M.of(tk), n, int(kept[0]))
@@ -1558,16 +1560,19 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 		elif n > 0:
 			var e := {"k": "hit", "from": why, "to": str(tk.get("name", "")), "art": str(tk.get("art", "")), "taken": was - int(tk.hp), "type": type, "hp": int(tk.hp), "hp_max": mx, "monster": monster, "at": now}
 			e.merge(fort)
+			if secret:
+				e["dm_only"] = true
 			if by != "":
 				e["by_dev"] = by  # a player's reaction (Hellish Rebuke): Dark One's Blessing, the rewards
-				e["id"] = "%s:%d" % [id, int(now * 1000)]  # its down line's too, below
-				log_id = str(e.id)
+				fx = "%s:%d" % [id, int(now * 1000)]
+			if fx != "":
+				e["id"] = fx  # its down line's too, below
 			log_put(e)
 		else:
 			log_put({"k": "fight", "text": "%s gets %d HP back (%s)" % [str(tk.get("name", "")), int(tk.hp) - was, why], "hp": int(tk.hp), "hp_max": mx, "at": now}.merged({"dm_only": true} if secret else {}))
 		if was > 0 and int(tk.hp) == 0 and monster:
 			drop_aims(toks, tk)
-			log_put({"id": (log_id + ":down") if log_id != "" else "", "k": "down", "who": str(tk.get("name", "")), "art": str(tk.get("art", "")), "undone": false, "at": now}.merged({"dm_only": true} if secret else {"tid": id}).merged({"friend": true} if _friend(tk) else {}))
+			log_put({"id": (fx + ":down") if fx != "" else "", "k": "down", "who": str(tk.get("name", "")), "art": str(tk.get("art", "")), "undone": false, "at": now}.merged({"dm_only": true} if secret else {"tid": id}).merged({"friend": true} if _friend(tk) else {}))
 		elif was <= 0 and int(tk.hp) > 0 and monster:
 			restore_aims(toks, tk)
 			if log_id != "" and not log_entry(log_id + ":down").is_empty():
@@ -1582,10 +1587,10 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 			if wakes:
 				conc_hurt(id, n)
 			if averse_to(M.of(tk), type):
-				averse(id, true)
+				averse(id, true, fx)
 			if TurnHarm.stops(M.of(tk), type):
-				no_regen(id, true)
-		return {"name": str(tk.get("name", "")), "art": str(tk.get("art", "")), "was": was, "hp": int(tk.hp), "hp_max": mx, "fort": str(fort.get("fort", ""))}
+				no_regen(id, true, fx)
+		return {"fx": fx, "name": str(tk.get("name", "")), "art": str(tk.get("art", "")), "was": was, "hp": int(tk.hp), "hp_max": mx, "fort": str(fort.get("fort", ""))}
 	return {}
 
 # A troll's Regeneration (both years): "If the troll takes acid or fire damage, this trait doesn't function at the start
@@ -1607,9 +1612,39 @@ func harm_off(id: String, tie: String, uid := "") -> void:
 	if in_fight() and id != "":
 		fight_op({"op": "harm", "id": id, "on": false, "tie": tie, "uid": uid})
 
-# A line of this turn is done, with what came of it ({t, hits, toks}), or not done after all ({}).
+# A line of this turn is done, with what came of it ({t, hits, toks}), or not done after all ({}). On a guest's screen at
+# once, before the host has answered: a second tap meanwhile did it twice (the review, 2026-12-25).
+var _did_here := {}  # {k: {r, at}}
+const DID_WAIT := 10000  # ms: no answer by then, and the line is to do again
+
 func due_did(k: String, r: Dictionary) -> void:
+	if role == "guest":
+		_did_here[k] = {"r": r, "at": Time.get_ticks_msec()}
 	fight_op({"op": "did", "k": k, "r": r})
+
+# What's done of what's due: the fight's own, and this device's till the host has it too.
+func dids() -> Dictionary:
+	var l: Dictionary = fight.did if fight.get("did") is Dictionary else {}
+	if _did_here.is_empty():
+		return l
+	l = l.duplicate()
+	for k in _did_here.keys():
+		var x: Dictionary = _did_here[k]
+		if Time.get_ticks_msec() - int(x.at) > DID_WAIT or l.has(k) != (x.r as Dictionary).is_empty():
+			_did_here.erase(k)
+		elif (x.r as Dictionary).is_empty():
+			l.erase(k)
+		else:
+			l[k] = (x.r as Dictionary).merged({"on": _turn_key()})
+	return l
+
+# The same for a button with no line of its own: true when it was just tapped here, and the host hasn't answered.
+var _tapped := {}
+
+func tapped(k: String) -> bool:
+	var again: bool = role == "guest" and Time.get_ticks_msec() - int(_tapped.get(k, -DID_WAIT)) < DID_WAIT
+	_tapped[k] = Time.get_ticks_msec()
+	return again
 
 # This device's player takes what a turn does to them (Burning): their own dice, a line in the history as a monster's
 # hit has. Its id.
@@ -1624,12 +1659,19 @@ func turn_harm(h: Dictionary, n: int, parts := []) -> String:
 # The host, with every fight sent: what no longer holds. A poison that's over, a toad that's dead; a troll that's up again isn't "dead".
 func _harm_tidy() -> void:
 	for f in [fight] + held:
+		if f is Dictionary and int(f.get("round", 0)) > 0:
+			var up: Dictionary = Fight.entry(f, str(f.get("cur", "")))
+			if not up.is_empty():
+				TurnDue.begins(self, f, up)
 		for e in f.get("list", []) if f is Dictionary else []:
 			if e.get("slain", false) == true and int(table_token(str(e.id)).get("hp", 1)) > 0:
 				e.erase("slain")
 			if f.get("did") is Dictionary and f.did.has("burst|" + str(e.get("id", ""))) and int(table_token(str(e.id)).get("hp", 1)) > 0:
 				f.did.erase("burst|" + str(e.id))  # up again: the next time it dies, it bursts again
-			for r in TurnHarm.of(e).duplicate():
+			var all := []
+			for r in TurnHarm.of(e):
+				all.append_array(TurnHarm.all_of(r))
+			for r in all:
 				var by := str(r.get("from_id", ""))
 				var tk: Dictionary = table_token(by)
 				var gone: bool = r.get("held", false) == true and not Fight.holds_of(e, str(r.tie)).any(func(h): return str(h.get("uid", "")) == str(r.get("uid", "")))
@@ -1641,8 +1683,9 @@ func _harm_tidy() -> void:
 
 # What came with it goes too: Blinded and Restrained inside a toad (each only as that hit's own).
 func _harm_over(f: Dictionary, e: Dictionary, r: Dictionary) -> void:
-	if str(r.tie) in TurnHarm.OWN:
-		_fight_log("%s: %s off." % [line_name(e, false), str(r.tie)])
+	if str(r.tie) in TurnHarm.OWN and (str(r.tie) == "Attached" or not str(r.tie) in TurnHarm.words(e)):
+		var sec := TurnDue.unseen(self, str(e.id))
+		_fight_log("%s: %s off." % [line_name(e, sec), str(r.tie)], sec)
 	if not str(r.tie) in ["Swallowed", "Engulfed"] or str(r.get("uid", "")) == "":
 		return
 	for c in ["Blinded", "Restrained"]:
@@ -3415,8 +3458,9 @@ func take_hit(h: Dictionary) -> void:
 	# against a hit that isn't magic), vulnerability: core/play.gd after_defenses, as the HP pad has it.
 	# A Shield of Missile Attraction (both years): resistance to a ranged weapon attack's damage, all of it.
 	var shot: bool = str(h.get("kind", "")) == "ranged" and ty in ["Bludgeoning", "Piercing", "Slashing"] and not load("res://core/item_rules.gd").wearing(ch, "Shield of Missile Attraction").is_empty()
-	var less: int = Play.resisted(ch, dmg, ty, self) if not only else 0
-	var ad: Array = Play.after_defenses(ch, dmg - less, ty, h.get("magic", false) == true, shot)
+	var lost: bool = h.get("lost", false) == true  # hit points lost, not damage (core/turn_harm.gd): nothing resists it
+	var less: int = Play.resisted(ch, dmg, ty, self) if not only and not lost else 0
+	var ad: Array = Play.after_defenses(ch, dmg - less, ty, h.get("magic", false) == true, shot) if not lost else [dmg, ""]
 	dmg = int(ad[0])
 	if str(ad[1]) != "" and note == "":
 		note = str(ad[1])
@@ -3434,7 +3478,6 @@ func take_hit(h: Dictionary) -> void:
 		note = "Mirror Image: %s" % image.said + ("; " + note if note != "" and not image.gone else "")
 	# Hit points lost, not damage (an infernal wound, a stirge: core/turn_harm.gd): nobody wakes, no concentration save,
 	# no failed death save.
-	var lost: bool = h.get("lost", false) == true
 	if lost and hp0 <= 0:
 		dmg = 0
 	if only or image.get("gone", false):
@@ -6049,9 +6092,16 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			_keep_undo()
 			# "It dies only if it starts its turn with 0 hit points and doesn't regenerate" (a troll, both years).
 			var was_up: Dictionary = Fight.entry(fight, str(fight.get("cur", "")))
-			if not was_up.is_empty() and not Fight._cond_of(was_up, TurnDue.NO_REGEN).is_empty() and TurnDue.clings(self, str(was_up.id)):
+			if TurnDue.dies(self, was_up):
 				was_up["slain"] = true
+			# 2014's stirge: "It does so after it drains 10 hit points of blood".
+			for x in fight.get("list", []):
+				for h in TurnHarm.of(x).duplicate():
+					if int(h.get("drink", 0)) > 0 and int(h.get("drunk", 0)) >= int(h.drink):
+						for g in TurnHarm.off(x, str(h.tie), str(h.get("uid", ""))):
+							_harm_over(fight, x, g)
 			var r: Dictionary = Fight.next(fight, _down_ids())
+			Fight.entry(fight, str(fight.get("cur", ""))).erase("began")
 			_fight_undo[-1]["x"] = r.expired
 			if r.new_round:
 				_fight_undo[-1]["sec"] = _clock_round()
@@ -6072,6 +6122,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				# A monster's turn: its legendary actions back, and a d6 for each spent breath (Recharge 5–6),
 				# rolled where only the DM sees it ("DMs roll in secret").
 				_turn_start(cur)
+				_harm_tidy()  # (a poison that wore off with this Next: Back brings it and its damage again)
 				_kept_after()
 		"undo_next", "undo_round":
 			# The DM's ‹ Back (the user's pick A, 2026-12-16, mockups/shots/app/tracker-options.jpg): a
@@ -6190,7 +6241,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if not on and (uid != "" or op.get("wake", false) == true) and not Fight._cond_of(e, n).is_empty():
 				if Fight.hold_off(e, n, (func(h): return str(h.get("uid", "")) == uid) if uid != "" else (func(h): return h.get("wake", false) == true)):
 					return
-			var held_by: Array = Fight.holds_of(e, n) if on and uid != "" and op.get("secret", false) != true and Fight._cond_of(e, n).get("sec", false) != true else []
+			# (Two fires on a troll are two too, though they're the DM's to know: one called a miss leaves the other.)
+			var held_by: Array = Fight.holds_of(e, n) if on and uid != "" and (n in [AVERSE, TurnDue.NO_REGEN] or (op.get("secret", false) != true and Fight._cond_of(e, n).get("sec", false) != true)) else []
 			var up: bool = Fight._cond_of(e, "Prone").is_empty()
 			# 2024's Sleep, the second failed save: Unconscious is the spell's as the first one's Incapacitated was.
 			if on and Fight.sleeps_on(e, n) and not op.has("wake"):
@@ -6236,6 +6288,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			_src_put(e, n, str(op.get("who", "")) if on else "", int(op.get("gap", 0)))
 			if on:
 				put.erase("fell")
+				if n == "Grappled" and was_c.is_empty():
+					put["since"] = _turn_key()  # what the holder's grip does each turn (core/turn_due.gd harms)
 				if uid != "":
 					put["uid"] = uid
 				if held_by.size():
@@ -6260,9 +6314,13 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					hr["held"] = true
 				if hr.get("once", false) == true:
 					hr["not"] = _turn_key()  # "at the end of the frog's next turn"
+				if str(hr.get("uid", "")) != "":
+					hr["since"] = _turn_key()  # (one the DM put on by hand counts at once)
+				var had: bool = str(hr.tie) in TurnHarm.words(e)
 				TurnHarm.put(e, hr)
-				if hr.tie in TurnHarm.OWN:
-					_fight_log("%s: %s." % [line_name(e, false), str(hr.tie)])
+				if hr.tie in TurnHarm.OWN and (not had or (hr.tie == "Attached" and int(hr.get("drunk", 0)) == 0)):
+					var hsec := TurnDue.unseen(self, id)
+					_fight_log("%s: %s." % [line_name(e, hsec), str(hr.tie)], hsec)
 				# "The attack hits, the target is swallowed, and the grapple ends."
 				if str(hr.tie) == "Swallowed" and str(Reminders.grip(self, e).get("by_id", "")) == str(hr.get("from_id", "-")):
 					_fight_apply_one(dm_device(), {"op": "cond", "id": id, "n": "Grappled", "on": false})
@@ -6284,6 +6342,10 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			else:
 				dl[dk] = {"t": str(dr.get("t", "")).left(120), "on": _turn_key(), "hits": (dr.get("hits", []) as Array).slice(0, 20).map(func(x): return str(x).left(40)) if dr.get("hits") is Array else [],
 					"toks": (dr.get("toks", []) as Array).slice(0, 20).filter(func(x): return x is Array and x.size() == 2).map(func(x): return [str(x[0]).left(40), int(U.num(x[1]))]) if dr.get("toks") is Array else []}
+				if int(U.num(dr.get("drunk"))) > 0:
+					dl[dk]["drunk"] = clampi(int(U.num(dr.drunk)), 1, 999)
+				if dr.get("fx") is Array:  # what each creature's damage set off, for the Undo: [its id, that damage's]
+					dl[dk]["fx"] = (dr.fx as Array).slice(0, 20).filter(func(x): return x is Array and x.size() == 2).map(func(x): return [str(x[0]).left(40), str(x[1]).left(60)])
 				if dr.get("oil") is Array:
 					dl[dk]["oil"] = (dr.oil as Array).slice(0, 20).filter(func(x): return x is Array and x.size() == 5).map(func(x): return x.slice(0, 4).map(func(y): return str(y).left(40)) + [clampi(int(U.num(x[4])), 1, 10)])
 			# (A burst's stays while the fight lasts: forgotten, the dead mephit would ask again.)

@@ -1626,16 +1626,17 @@ func cond_pop(id: String) -> void:
 # Burning in the DM's list of conditions, and what else holds on to it now (Swallowed: core/turn_harm.gd).
 func _harm_chips(e: Dictionary) -> Array:
 	var id := str(e.id)
-	var on := TurnHarm.words(e)
+	var on := TurnHarm.chips(e)
+	var fire := on.any(func(x): return x.tie == "Burning")
 	var out := []
-	for w in ["Burning"] + on.filter(func(x): return x != "Burning"):
-		var c := _chip(w, func():
-			if w in on:
-				net.harm_off(id, w)
+	for w in ([] if fire else [{"n": "Burning", "tie": "", "uid": ""}]) + on:
+		var c := _chip(str(w.n), func():
+			if w.tie != "":
+				net.harm_off(id, w.tie, w.uid)
 			else:
 				net.harm_put(id, TurnHarm.burning(Reminders.year_of(net, e)))
-			_close_pop(), w in on, 12)
-		c.name = "Harm_" + str(w).validate_node_name()
+			_close_pop(), w.tie != "", 12)
+		c.name = "Harm_" + str(w.n).validate_node_name()
 		out.append(c)
 	return out
 

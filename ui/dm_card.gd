@@ -934,10 +934,10 @@ static func fight_rows(mv, tk: Dictionary) -> Control:
 		mc.tooltip_text = Fight.mast_why(m)
 		fl.add_child(mc)
 	# Burning, swallowed (core/turn_harm.gd): a tap takes it off, and what came with it.
-	for w in TurnHarm.words(e):
-		var hc: Control = mv._chip(K.L(w + "  ×", t.fb, 12, _amber(t)), func(): net.harm_off(id, w))
-		hc.name = "Harm_" + w.validate_node_name()
-		hc.tooltip_text = "Take %s off" % w
+	for w in TurnHarm.chips(e):
+		var hc: Control = mv._chip(K.L(str(w.n) + "  ×", t.fb, 12, _amber(t)), func(): net.harm_off(id, w.tie, w.uid))
+		hc.name = "Harm_" + str(w.n).validate_node_name()
+		hc.tooltip_text = "Take %s off" % str(w.n)
 		fl.add_child(hc)
 	if str(e.get("surp", "")) != "" and Fight.surprise_open(net.fight, e, str(e.surp)):
 		var sc: Control = mv._chip(K.L("Surprised  ×", t.fb, 12, _amber(t)), func(): net.fight_op({"op": "surprise", "id": id, "on": false}))
@@ -1033,7 +1033,7 @@ static func rows_key(mv, tk: Dictionary) -> String:
 		return ""
 	var conds: Array = (e.get("conds", []) as Array).map(func(c): return "%s:%d" % [str(c.get("n", "")), int(c.get("left", -1))]) if e.get("conds") is Array else []
 	return JSON.stringify([conds, -1 if e.get("init") == null else int(e.init), Fight.place(net.fight, str(e.id)),
-		str(net.fight.get("cur", "")) == str(e.id), more_given(net.fight, e), str(e.get("surp", "")), Fight.cant_yet(e), e.get("mast", []), e.get("mconc", ""), TurnHarm.words(e)])
+		str(net.fight.get("cur", "")) == str(e.id), more_given(net.fight, e), str(e.get("surp", "")), Fight.cant_yet(e), e.get("mast", []), e.get("mconc", ""), TurnHarm.chips(e)])
 
 # Surprised by 2014's rule and its first turn isn't over (core/fight.gd cant_yet): said over its
 # attacks, here and in the turn order. The DM isn't stopped, only told. Null when it isn't.
@@ -2144,7 +2144,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 			if cov > 0:
 				send["cover"] = cov
 			if not goes.is_empty():
-				send["goes"] = goes
+				send["goes"] = goes.merged({"from_id": str(tk.get("id", ""))})
 		send["rolls"] = rolls
 		_send_to_now(tk, state, send, mv)
 		state["send"] = send
@@ -2448,7 +2448,18 @@ static func _asks(mv, send: Dictionary, dev: String) -> bool:
 static func _spared(mv, send: Dictionary, dev: String) -> String:
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
 	var goes: Dictionary = send.get("goes", {})
-	return _spared_by(net, goes.get("rec", goes.get("put", {})), dev) if net != null else ""
+	if net == null:
+		return ""
+	var why := _spared_by(net, goes.get("rec", goes.get("put", {})), dev)
+	return why if why != "" or not _wounded(net, goes, dev) else "wounded already, and the wound grows"
+
+# 2014's bearded and horned devils: "Each time the devil hits the wounded target with this attack, the damage dealt by
+# the wound increases": by the hit, with no second save (the review, 2026-12-25).
+static func _wounded(net, goes: Dictionary, dev: String) -> bool:
+	var h: Dictionary = goes.rec.harm if goes.get("rec") is Dictionary and goes.rec.get("harm") is Dictionary else {}
+	if h.get("grows", false) != true or dev == "" or not net.in_fight():
+		return false
+	return (net.fight.list as Array).any(func(e): return str(e.get("dev", "")) == dev and TurnHarm.of(e).any(func(r): return str(r.tie) == str(h.tie) and str(r.get("from_id", "")) == str(goes.get("from_id", "-"))))
 
 static func _spared_by(net, rec: Dictionary, dev: String) -> String:
 	return MonsterSaves.spared(rec, net.sheet_for(dev)) if dev != "" else ""
@@ -2457,7 +2468,11 @@ static func _spared_by(net, rec: Dictionary, dev: String) -> String:
 static func _send_goes(mv, tk: Dictionary, send: Dictionary, dev: String, to_id: String, hit_id: String, on_card: bool) -> String:
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
 	var goes: Dictionary = send.get("goes", {})
-	if net == null or dev == "" or _spared(mv, send, dev) != "":
+	if net == null or dev == "":
+		return ""
+	if _spared(mv, send, dev) != "":
+		if _wounded(net, goes, dev) and _spared_by(net, goes.rec, dev) == "":
+			net.harm_put(to_id, goes.rec.harm, hit_id, tk)
 		return ""
 	if goes.has("put"):
 		_put_on(net, tk, goes.put, to_id, hit_id)
@@ -3717,7 +3732,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 				if int(am.get("cover", 0)) > 0:
 					state.send["cover"] = int(am.cover)
 				if not goes.is_empty():
-					state.send["goes"] = goes
+					state.send["goes"] = goes.merged({"from_id": str(tk.get("id", ""))})
 			state.send["rolls"] = rolls
 			_send_to_now(tk, state, state.send, mv)
 		if tot > 0 and miss:

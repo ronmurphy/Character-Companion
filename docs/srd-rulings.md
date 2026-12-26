@@ -144,3 +144,8 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **2014's Oil of Sharpness** adds to a magic weapon's own bonus.
 - **A monster's concentration** is what the DM says it's on; a hit rolls its CON save, and what it held ends with it. Sunlight is the DM's switch.
 - **A rest on the DM's clock** out of a fight rests the monsters on the map being shown too, their uses a day with them.
+- **What comes "at the start of each of its turns"** doesn't come on the turn it was put on: a goblin swallowed on the toad's turn is hurt from the toad's next one. Burning the DM puts on by hand counts at once.
+- **The same thing twice** (two fires, two of the same poison) hurts once, the hotter fire's dice; one of them undone leaves the other.
+- **2014's infernal wound** grows with each hit of that devil on the one it wounded, with no second save. 2024's: one wound, whoever makes it, and a second doesn't start its minute again.
+- **Hit points "lost"** (an infernal wound, a 2014 stirge) aren't damage: nothing resists or halves them.
+- **A troll** that drops to 0 during its own turn isn't dead: its next turn says. Fire or acid on its own turn stops the next turn's Regeneration, not this one's. Chill Touch stops it too.

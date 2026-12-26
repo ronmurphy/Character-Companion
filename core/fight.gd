@@ -17,6 +17,7 @@ const Monsters := preload("res://core/monsters.gd")
 const Bodies := preload("res://core/bodies.gd")
 const Walls := preload("res://core/walls.gd")
 const U := preload("res://core/util.gd")
+const TurnHarm := preload("res://core/turn_harm.gd")
 const ROUND_SECS := 6  # a round of the game clock (core/clock.gd)
 
 static func new_fight() -> Dictionary:
@@ -491,6 +492,9 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 		turn_over(e)
 		for h in (e.get("harm", []) as Array).duplicate() if e.get("harm") is Array else []:
 			if int(h.get("left", 0)) > 0:  # 2024's infernal wound: a minute
+				for x in h.get("more", []):
+					if x.has("left"):
+						x["left"] = maxi(1, int(x.left) - 1)
 				h.left = int(h.left) - 1
 				if int(h.left) == 0:
 					e.harm.erase(h)
@@ -538,7 +542,8 @@ static func unstep(f: Dictionary, was: Dictionary, after: Dictionary) -> void:
 		var b := entry(after, str(e.get("id", "")))
 		if a.is_empty() or b.is_empty():
 			continue  # it came since
-		_put_back(e, a, b, ["conds", "help", "help_check", "mast"])
+		_put_back(e, a, b, ["conds", "help", "help_check", "mast", "harm"])
+		_harm_back(e, a, b)
 		for c in a.get("conds", []):
 			var cb := _cond_of(b, str(c.n))
 			var cn := _cond_of(e, str(c.n))
@@ -557,6 +562,25 @@ static func unstep(f: Dictionary, was: Dictionary, after: Dictionary) -> void:
 				if not (e.get(k) is Array):
 					e[k] = []
 				e[k].append((x as Dictionary).duplicate())
+
+# What goes on hurting it (core/turn_harm.gd): only what that Next wore off or counted down goes back. (The review,
+# 2026-12-25: the whole list did, and a goblin set alight since stopped burning.)
+static func _harm_back(e: Dictionary, was: Dictionary, after: Dictionary) -> void:
+	var of := func(x: Dictionary) -> Array:
+		var l := []
+		for r in TurnHarm.of(x):
+			l.append_array(TurnHarm.all_of(r))
+		return l
+	for r in of.call(was):
+		var same := func(x): return ["name", "tie", "uid", "from_id"].all(func(k): return str(x.get(k, "")) == str(r.get(k, "")))
+		var then: Array = of.call(after).filter(same)
+		var now: Array = of.call(e).filter(same)
+		if then.is_empty() and now.is_empty():
+			var x: Dictionary = r.duplicate(true)
+			x.erase("more")
+			TurnHarm.put(e, x)
+		elif then.size() and now.size() and int(now[0].get("left", 0)) == int(then[0].get("left", 0)) and r.has("left"):
+			now[0]["left"] = int(r.left)
 
 # A mastery's record that Next only counted down (Vex, 2014's Stunning Strike): its count goes back, on the same record.
 # False when it wore off with that Next. (The review, 2026-12-25: a second one was put beside it, and the first one's end

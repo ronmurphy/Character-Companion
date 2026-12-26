@@ -27,6 +27,7 @@ const HpPool := preload("res://core/hp_pool.gd")
 const Channel := preload("res://core/channel.gd")
 const AfterHit := preload("res://core/after_hit.gd")
 const TurnHarm := preload("res://core/turn_harm.gd")
+const TurnDue := preload("res://core/turn_due.gd")
 const AfterUi := preload("res://ui/after_hit.gd")
 const HitBackUi := preload("res://ui/hit_back.gd")
 
@@ -1358,6 +1359,7 @@ static func _mast_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, hold
 					"Oil": "Covered in oil: 5 more fire if fire hurts it within a minute"}[str(m.p)]
 				s.mast_said = s.mast_line
 		"Burn":  # Alchemist's Fire (core/gear_use.gd on_hit): on its fight entry, and off with another call
+			up = up or (hit and TurnDue.clings(net, str(s.id)))  # a troll at 0 isn't dead yet: that's when the fire is thrown
 			if up != (s.get("mast_on", false) == true):
 				s["mast_on"] = up
 				if up:

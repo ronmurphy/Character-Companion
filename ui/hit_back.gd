@@ -142,19 +142,17 @@ static func heat(net, s: Dictionary) -> void:
 		return
 	net.harm_off(by, "", uid)
 	var k := "hot|%s|%s" % [by, uid]
-	var did = net.fight.did.get(k) if net.fight.get("did") is Dictionary else null
+	var did = net.dids().get(k)
 	if did is Dictionary:  # rolled already
 		for id in did.get("hits", []):
 			net.fix_hit(str(id), -1, "Undo")
-		for x in did.get("toks", []):
-			net.hurt_token(str(x[0]), -int(x[1]), "Undo")
+		load("res://ui/turn_due.gd").toks_back(net, did, str(k.hash()))
 		net.due_did(k, {})
 
 static func heat_line(net, s: Dictionary) -> String:
 	if s.get("hot", false) != true:
 		return ""
-	var did: Dictionary = net.fight.did if net.fight.get("did") is Dictionary else {}
-	var d = did.get("hot|%s|%s" % [str(s.by_id), str(s.log_id)])
+	var d = net.dids().get("hot|%s|%s" % [str(s.by_id), str(s.log_id)])
 	return "%s: %s to %s" % [str(s.heat.name), ("%s %s" % [str(s.heat.dice), str(s.heat.type)]) if not d is Dictionary else str(d.t), str(s.who)]
 
 # As it drops: what its burst asks, in words when there's no fight whose turn order asks it.

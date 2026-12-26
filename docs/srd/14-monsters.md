@@ -27,7 +27,7 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Multiattack: how many | p. 259 | p. 257 | `core/monsters.gd attacks_per_turn`: a count, and a flag for one more | tracker_b | right |
 | An opportunity attack is a single melee attack | p. 259 | | `ui/opp_card.gd` | checks_combat | right |
 | Ammunition: 2d4 thrown, 2d10 shots; 2024 what it needs | p. 259 | p. 255 | `core/ammo.gd`: off unless the DM counts; then 10, 20 or 40 | ammo | at the table |
-| Reactions, as printed | p. 259 | p. 257 | The words only (below) | | **missing** |
+| Reactions, as printed | p. 259 | p. 257 | Parry (below); the others the words only | hit_back | **partly** |
 | X/Day: spent, back on a long rest | p. 259 | p. 257 | `core/monsters.gd day_uses`, `ui/dm_card.gd _day_uses`: a chip each on its card with what's left ("Healing Touch 2/3"), its spells a day too; an attack with dice counts itself. Back with "New day", or when the DM moves the clock on for a long rest | monster_magic | **fixed** |
 | Recharge X–Y: a d6 at the start of its turn | p. 259 | p. 257 | `core/fight.gd turn_start`, for the DM only | dm_column | right |
 | Recharge, for an action with no damage dice | p. 259 | p. 257 | No row, so it's never spent and no d6 (2014 metallic breaths, Web 2024, Petrifying Breath) | | **missing** |
@@ -63,7 +63,7 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Swallow (5 · 7) | p. 266 | p. 354 | Blinded and Restrained; its damage a line on the monster's turn, for as long as it's up. A toad's, which asks for no save: the DM's tap. Thrown up after 30 damage from inside: the words only | turn_start | **partly** |
 | Engulf, Whelm | p. 338, 307 | p. 323 | The save and damage; its damage each turn too (`core/turn_harm.gd lasting`); pushed out, no breath: the words only | turn_start | **partly** |
 | Life Drain: hit point maximum down | p. 347 | p. 327 | The words only | | **missing** |
-| Attached: stirge, cloaker, darkmantle | p. 349, 268 | p. 329, 279 | Blood Drain a line on the stirge's turn; "Pull it off" on the player's. A cloaker's and a darkmantle's other effects: the words only | turn_start | **partly** |
+| Attached: stirge, cloaker, darkmantle | p. 349, 268 | p. 329, 279 | Blood Drain a line on the stirge's turn, from its next one; 2014's lets go after 10; "Pull it off" on the player's takes one of them. A cloaker's and a darkmantle's other effects: the words only | turn_start | **partly** |
 
 ## Traits that change its attacks
 
@@ -101,23 +101,23 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Limited, Greater Magic Resistance (rakshasa) | p. 341 | p. 317 | `core/save_edge.gd` | srd_kinds | right |
 | Legendary Resistance (25 · 34), more in its lair | p. 280 | p. 264 | A button on a failed save, counted on its token | dm_column | right |
 | Undead Fortitude | p. 357 | p. 343 | `core/monsters.gd fort_rolls` | fortitude | right |
-| Relentless (boars, wereboars): at 1 instead | p. 373 | | The words only; "Stays up at 1" by the DM | | **missing** |
+| Relentless (boars, wereboars): at 1 instead | p. 373 | | Stays at 1 by itself after a hit that small, once until it rests; "It goes down" is the DM's other call (`core/hit_back.gd tough`) | hit_back | **fixed** |
 | Regeneration (7 · 4): hit points at its turn's start, not after acid or fire | p. 351 | p. 333 | A line as its turn starts with "+15 HP"; none the turn after acid or fire (`core/turn_due.gd`, `ui/turn_due.gd`) | turn_start | **fixed** |
-| A troll dies only if it starts its turn at 0 and doesn't regenerate | p. 351 | p. 333 | At 0 in a fight: "not dead yet", its turn still comes: it heals and gets up, or "It's dead"; Next with no heal after acid or fire: dead (`core/turn_due.gd clings`) | turn_start | **fixed** |
+| A troll dies only if it starts its turn at 0 and doesn't regenerate | p. 351 | p. 333 | At 0 in a fight: "not dead yet", its turn still comes: it heals and gets up, or "It's dead"; Next with no heal after acid or fire, or under Chill Touch: dead. Dropped during its own turn, it's the next one that says (`core/turn_due.gd dies`). A player can still aim at it, and set it alight | turn_start | **fixed** |
 | Lightning, Fire, Acid Absorption: healed | p. 316 | p. 285 | `core/monsters.gd absorbed`: a hit gives it that much back by itself, the DM's other call too (the players read only "immune to fire"); the DM's own damage step as well | monsters_play, monster_magic | **fixed** |
 | Swarm: shares a space | p. 389 | p. 361 | `core/fight.gd` | walls | right |
 | Swarm: half its dice at half its hit points | p. 389 | p. 361 | Both years | layer, monsters_play | **fixed** |
 | Swarm: no healing, no temporary hit points | p. 389 | p. 361 | `core/monsters.gd no_heal`: a heal does nothing and the history says why. No monster can be given temporary hit points in the app. The DM's own + on its hit points still works | monster_magic | **fixed** |
 | Swarm: can't be grappled, prone and so on | p. 389 | p. 361 | Its condition immunities | srd_kinds | right |
-| Heated Body, Corrosive Form, Fire Form: hurts who touches or hits it | p. 265, 274 | p. 262 | The words only | | **missing** |
+| Heated Body, Corrosive Form, Fire Form: hurts who touches or hits it | p. 265, 274 | p. 262 | In a fight, whoever hit it up close gets a card to roll it, or the DM rolls; "Not this time" takes it off (`core/hit_back.gd heat`). Only touching it: the words only | hit_back | **partly** |
 | Barbed Hide: hurts whoever holds the devil (or is held by it, 2024), at the start of its own turn | p. 274 | p. 262 | A line as its turn starts while someone holds it (2024: or it holds someone) | turn_start | **fixed** |
 | Rust Metal, Corrode Metal | p. 343 | p. 265 | The words only | | **missing** |
 | Damage Transfer, 2024's Attach | p. 264, 268 | p. 279 | The words only | | **missing** |
 | Split (puddings, ochre jelly) | p. 337 | p. 265 | The words only | | **missing** |
 | Freeze, Berserk, Loathsome Limbs, hydra's heads | p. 316 | p. 333 | The words only | | **missing** |
-| Death Burst (5 · 5), Death Throes | p. 329 | p. 307 | Nothing when it dies | | **missing** |
-| Parry (6 · 7): + AC against one melee hit | p. 397 | p. 261 | The DM's card on a hit doesn't offer it; "It misses" is the way | | **missing** |
-| Riposte, Redirect Attack, Protective Magic, Shield Guardian's | p. 345 | p. 290, 304, 314 | The words only | | **missing** |
+| Death Burst (5 · 5), Death Throes | p. 329 | p. 307 | In a fight, a line in the turn order as it drops: who was near ticked, one button asks the players and rolls for the rest; out of one, its words on the hit card (`core/hit_back.gd burst`) | hit_back | **fixed** |
+| Parry (6 · 7): + AC against one melee hit; 2024's pirate captain's Riposte | p. 397 | p. 261 | A button on the DM's card for a hit, only when it would turn it into a miss; its reaction is used (`ui/hit_back.gd offer`) | hit_back | **fixed** |
+| Redirect Attack, Protective Magic, Shield Guardian's | p. 345 | p. 290, 304, 314 | The words only | | **missing** |
 
 ## Traits at a turn's start or end, and auras
 
@@ -157,8 +157,8 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 1. **A lowered hit point maximum** (a wight's Life Drain, a vampire's bite): only words on the card; the app has no lowered maximum.
 2. **What a failed save does with no condition of its own** (Slowing Breath, a stone golem's Slow, Weakening Breath): said and saved against again, but the sheet's Speed and rolls don't change.
 3. **At a turn's start near it:** Stench, Fear Aura, Petrifying Gaze: no save asked by itself. (Done 2026-12-25: Regeneration, a troll that isn't dead yet, the fire auras, Barbed Hide, Swallow's and a stirge's damage.)
-4. **Reactions:** Parry offered on a hit; Heated Body for whoever hits it (Barbed Hide is at the turn's start, for whoever holds it).
-5. **When it drops:** Death Burst; Relentless.
+4. **Reactions** other than Parry (Redirect Attack, Protective Magic). (Done 2026-12-25: Parry, Heated Body for whoever hits it.)
+5. (Done 2026-12-25: Death Burst and Relentless.)
 6. (Done 2026-12-25: a Recharge X–Y action with no damage dice has its row, its d6 and its Used.)
 7. A shape changed with its hit points kept.
 8. 2014 spell slots, not counted. Sunlight is a word: the map doesn't know where the sun shines.

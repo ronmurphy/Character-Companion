@@ -1309,10 +1309,12 @@ static func _monster_hp(c: Dictionary, tk: Dictionary, n: int, why: String, type
 	var was := int(tk.get("hp", mx))
 	var id := str(tk.get("id", ""))
 	var on_table: bool = c.net != null and not c.net.table_token(id).is_empty() and m._table_map(c.rec)
-	var fort := [""]  # a zombie's Undead Fortitude, in words
+	var fort := ["", ""]  # a zombie's Undead Fortitude, in words; and what its Undo goes by (core/table_net.gd hurt_token)
 	var put := func(by: int, w: String, ty: String):
 		if on_table:
-			fort[0] = str(c.net.hurt_token(id, by, w, ty, "", by < 0 and ty != "").get("fort", ""))
+			var hurt: Dictionary = c.net.hurt_token(id, by, w, ty, "", by < 0 and ty != "")
+			fort[0] = str(hurt.get("fort", ""))
+			fort[1] = str(hurt.get("fx", ""))
 		else:
 			var i := _i_of(m, id)
 			if i >= 0:
@@ -1326,7 +1328,9 @@ static func _monster_hp(c: Dictionary, tk: Dictionary, n: int, why: String, type
 	var now := int(m._tokens()[i2].get("hp", mx)) if i2 >= 0 else clampi(was - n, 0, mx)
 	var took := was - now
 	return {"was": was, "now": now, "fort": fort[0], "back": func():
-		if took != 0:
+		if took > 0 and on_table and str(fort[1]) != "":
+			load("res://ui/turn_due.gd").toks_back(c.net, {"toks": [[id, took]], "fx": [[id, fort[1]]]}, "")
+		elif took != 0:
 			put.call(-took, "Undo", "")}
 
 # A save: the monsters roll now (and take their damage), the players are asked on their devices.
