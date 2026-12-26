@@ -100,7 +100,7 @@ static func start(e: Dictionary, from_tk: Dictionary, to_tk: Dictionary) -> Dict
 	var how := str(e.get("how", "hit"))
 	var p := {"kind": k, "a": a, "b": b, "ra": _span(from_tk) * 0.42, "rb": _span(to_tk) * 0.42, "how": how,
 		"crit": e.get("crit", false) == true, "glow": glow, "seed": float(absi(hash(str(e.get("id", "")))) % 1000) / 1000.0,
-		"t0": Time.get_ticks_msec(), "to_id": str(to_tk.get("id", "")), "id": str(e.get("id", ""))}
+		"t0": Time.get_ticks_msec(), "to_id": str(to_tk.get("id", "")), "from_id": str(from_tk.get("id", "")), "id": str(e.get("id", ""))}
 	if k == "spell":
 		var nm := str(e.get("attack", "")).to_lower()
 		p["look"] = "bolt"
