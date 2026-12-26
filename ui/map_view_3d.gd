@@ -13,6 +13,7 @@ const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const AttackFx := preload("res://ui/fx/attack_fx.gd")
 const Area := preload("res://core/area.gd")
 const Walls := preload("res://core/walls.gd")
+const Figures := preload("res://core/figures.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Bodies := preload("res://core/bodies.gd")
 const Fight := preload("res://core/fight.gd")
@@ -28,7 +29,7 @@ static var CFG_PATH := "user://app.cfg"
 static var force_mobile_for_test := false
 static var bake_off := false  # the walls' pieces drawn one by one, as before the merge (tests/render_walls_merge.gd compares)
 const MODES := ["2d", "iso", "orbit", "fps"]
-const TOKEN_STYLES := ["standees", "pucks"]
+const TOKEN_STYLES := ["standees", "pucks", "figures"]  # figures: the hidden one (core/figures.gd)
 const WALL_STYLES := ["cutaway", "low", "full", "off"]
 
 const MONSTER_AREA := Color(0.96, 0.45, 0.12)
@@ -67,13 +68,16 @@ static func clear_caches() -> void:
 	_uv_meshes.clear()
 	_flat_twins.clear()
 	Textures3D.clear()
+	_drop_figures()
+	_figs = []
+	_figs_read = false
 
 static func _is_mobile() -> bool:
 	return force_mobile_for_test or OS.has_feature("mobile")
 
 var mv = null  # parent MapView (ui/map_view.gd)
 var view_mode := "iso"  # "iso" | "orbit" | "fps"
-var token_style := "standees"  # "standees" | "pucks"
+var token_style := "standees"  # "standees" | "pucks" | "figures"
 var wall_style := "cutaway"  # "cutaway" | "low" | "full" | "off"
 
 # Camera state (in grid-square world units: 1.0 = 1 grid square on X and Z, Y = up).
@@ -196,7 +200,25 @@ static func saved_last_3d() -> String:
 
 static func saved_token_style() -> String:
 	var s := pref_get("map_token_3d", "standees")
+	if s == "figures" and not figures_found():
+		return "standees"
 	return s if s in TOKEN_STYLES else "standees"
+
+# The hidden 3D figures (a player's idea, 2026-12-26), found on this device or not yet.
+static func figures_found() -> bool:
+	return pref_get("map_figures", "") == "on"
+
+# Joking, Every day or Boss fight (core/figures.gd LOOKS), on this device.
+static func figures_look() -> int:
+	var n := int(pref_get("map_figures_look", "3"))
+	return n if Figures.LOOKS.has(n) else 3
+
+func set_figures_look(n: int) -> void:
+	if not Figures.LOOKS.has(n) or n == figures_look():
+		return
+	pref_set("map_figures_look", str(n))
+	_forget_scenes()  # the other look's go; their kept copies open again in a moment
+	mark_dirty()
 
 static func saved_wall_style() -> String:
 	var s := pref_get("map_walls_3d", "cutaway")
@@ -269,7 +291,7 @@ func _check_external_changes() -> void:
 	var covered := _is_covered_by_page()
 	var sig := [MP.map_file(rec), mv._sel, tsig, Walls.of(rec).hash(), Walls.rooms_of(rec).hash(), Walls.lights_of(rec).hash(),
 		Walls.fog_on(rec), Walls.place(rec), mv._ruler_on, mv._ruler, mv._bursts.size(), mv._swings.size(), mv._points.size(),
-		mv.avoid, mv.area_place != null, mv._drawing(), covered, fsig]
+		mv.avoid, mv.area_place != null, mv._drawing(), covered, fsig, _fig_count]
 	if sig != _watch_sig:
 		_watch_sig = sig
 		mark_dirty()
@@ -332,6 +354,8 @@ func set_tokens_mode(s: String) -> void:
 		return
 	token_style = s
 	pref_set("map_token_3d", s)
+	_figs_read = false  # a model put in the folder since: look again
+	_forget_scenes()
 	_clear_token_nodes()
 	mark_dirty()
 
@@ -651,6 +675,8 @@ func _process(delta: float) -> void:
 		_compass_draw.queue_redraw()
 
 	_log_slow(_t0, _parts)
+	if token_style == "figures" and _attackers() != _attackers_drawn:
+		mark_dirty()  # a blow began or is over: that figure's pose
 	if not _dirty and not _cam_dirty and not _has_fast_fx() and not _has_ambient_fx():
 		set_process(false)
 
@@ -2584,6 +2610,8 @@ func _sync_tokens(rec: Dictionary, toks: Array) -> void:
 	var cur_turn_id := str(net.fight.get("cur", "")) if in_fight and int(net.fight.get("round", 0)) > 0 else ""
 	var fps_hide_idx := _fps_eye_token_index() if view_mode == "fps" else -1
 	var day := Walls.place(rec) == "day"
+	var fig_look := figures_look() if token_style == "figures" else 0
+	_attackers_drawn = _attackers() if token_style == "figures" else {}
 
 	var seen_keys := {}
 	for i in toks.size():
@@ -2629,12 +2657,15 @@ func _sync_tokens(rec: Dictionary, toks: Array) -> void:
 		var hp_ratio := _token_hp_ratio(tk, net)
 		var torch_k := Walls.token_light(tk)
 
-		var build_sig := [token_style, sp, tiny, shape, pic, col, rim_col.to_html(), is_dead, is_down, is_prone, snappedf(fly_lift, 0.05), snappedf(fade, 0.05), snappedf(hp_ratio, 0.05), is_sel, is_turn, torch_k, day]
+		var fig := _figure_for(tk, fig_look) if token_style == "figures" else {}
+		var moment := "" if fig.is_empty() else "hurt" if is_down else "attack" if _attackers_drawn.has(str(tk.get("id", ""))) else "stand"
+
+		var build_sig := [token_style, fig.get("key", ""), moment, sp, tiny, shape, pic, col, rim_col.to_html(), is_dead, is_down, is_prone, snappedf(fly_lift, 0.05), snappedf(fade, 0.05), snappedf(hp_ratio, 0.05), is_sel, is_turn, torch_k, day]
 		var entry: Dictionary = _token_nodes.get(tkey, {})
 		if entry.is_empty() or not is_instance_valid(entry.get("root")) or entry.get("sig") != build_sig:
 			if is_instance_valid(entry.get("root")):
 				entry.root.queue_free()
-			entry = _build_token_3d(tk, sp, rad, shape, pic, col, rim_col, is_dead, is_down, is_prone, fly_lift, fade, hp_ratio, is_sel or is_turn, torch_k, day, rec)
+			entry = _build_token_3d(tk, sp, rad, shape, pic, col, rim_col, is_dead, is_down, is_prone, fly_lift, fade, hp_ratio, is_sel or is_turn, torch_k, day, rec, fig, moment)
 			entry["sig"] = build_sig
 			_tokens_root.add_child(entry.root)
 			_token_nodes[tkey] = entry
@@ -2646,6 +2677,8 @@ func _sync_tokens(rec: Dictionary, toks: Array) -> void:
 		rnode.position = Vector3(mid.x, steed_lift, mid.y)
 		if is_instance_valid(entry.get("body")):
 			entry.body.visible = (i != fps_hide_idx)
+		if is_instance_valid(entry.get("figure")):
+			entry.figure.rotation.y = _figure_yaw(i, tk, mid, toks, is_mon)
 
 	for k in _token_nodes.keys():
 		if not seen_keys.has(k):
@@ -2764,7 +2797,7 @@ func _token_hp_ratio(tk: Dictionary, net) -> float:
 		return clampf(float(tk.get("hp", 0)) / float(tk.get("hp_max", 1)), 0.0, 1.0)
 	return -1.0
 
-func _build_token_3d(tk: Dictionary, sp: int, rad: float, shape: String, pic: Texture2D, col: Color, rim_col: Color, is_dead: bool, is_down: bool, is_prone: bool, fly_lift: float, fade: float, hp_ratio: float, highlighted: bool, torch_k: String, day: bool, rec: Dictionary) -> Dictionary:
+func _build_token_3d(tk: Dictionary, sp: int, rad: float, shape: String, pic: Texture2D, col: Color, rim_col: Color, is_dead: bool, is_down: bool, is_prone: bool, fly_lift: float, fade: float, hp_ratio: float, highlighted: bool, torch_k: String, day: bool, rec: Dictionary, fig := {}, moment := "stand") -> Dictionary:
 	var mob := _is_mobile()
 	var root_n := Node3D.new()
 	var body_n := Node3D.new()
@@ -2830,7 +2863,13 @@ func _build_token_3d(tk: Dictionary, sp: int, rad: float, shape: String, pic: Te
 		body_n.add_child(smi)
 
 	var initials: String = mv._initials(str(tk.get("name", "?")))
-	if token_style == "pucks":
+	var figure: Node3D = null
+	if not fig.is_empty():
+		_populate_base_3d(body_n, rad, rim_col, fly_lift, fade)
+		figure = _build_figure_3d(fig, moment, sp, rad, is_prone, is_dead, fade)
+		figure.position.y = fly_lift + 0.075
+		body_n.add_child(figure)
+	elif token_style == "pucks":
 		_populate_puck_3d(body_n, rad, sp, pic, col, rim_col, initials, is_dead, is_down, fly_lift, fade)
 	else:
 		_populate_standee_3d(body_n, rad, sp, shape, pic, col, rim_col, initials, is_dead, is_down, is_prone, fly_lift, fade)
@@ -2844,9 +2883,174 @@ func _build_token_3d(tk: Dictionary, sp: int, rad: float, shape: String, pic: Te
 		body_n.add_child(tnode)
 		torch_omni = tnode.get_node_or_null("TorchOmni") as OmniLight3D
 
-	return {"root": root_n, "body": body_n, "torch_omni": torch_omni}
+	return {"root": root_n, "body": body_n, "torch_omni": torch_omni, "figure": figure}
 
-func _populate_standee_3d(body_n: Node3D, rad: float, sp: int, shape: String, pic: Texture2D, col: Color, rim_col: Color, initials: String, is_dead: bool, is_down: bool, is_prone: bool, fly_lift: float, fade: float) -> void:
+# ---------- The hidden 3D figures (core/figures.gd) ----------
+
+static var _figs := []           # what's in the player's folder
+static var _figs_read := false
+static var _fig_scenes := {}     # a figure's key -> its scene, null when its file can't be opened
+static var _fig_busy := ""       # the one being made ready, in a thread: one at a time, a phone has little memory
+static var _fig_task := -1       # …its task
+static var _fig_count := 0       # how many were made ready: each open map draws again when it grows
+var _attackers_drawn := {}       # whose blow was in the air when the tokens were last drawn
+
+# The figure that stands for this token, once it's ready; {} for none (its standee stands meanwhile).
+func _figure_for(tk: Dictionary, look: int) -> Dictionary:
+	if not _figs_read:
+		_figs_read = true
+		_figs = Figures.all()
+		Figures.tidy(_figs)
+	if _figs.is_empty():
+		return {}
+	var fig := Figures.pick(_figs, _figure_names(tk), look)
+	if fig.is_empty():
+		return {}
+	if _fig_scenes.has(fig.key):
+		return fig if _fig_scenes[fig.key] != null else {}
+	if _fig_busy == "":
+		_fig_busy = fig.key
+		_fig_task = WorkerThreadPool.add_task(_ready_figure.bind(fig, weakref(self)), false, "a 3D figure")
+	return {}
+
+# What a figure may be called to stand for this token: what its picture shows, as mv._token_pic picks
+# it. A shaped druid is the beast, and only that. A monster's own kind, under a name the DM gave it,
+# only where its picture tells it too.
+func _figure_names(tk: Dictionary) -> Array:
+	var art := str(tk.get("art", ""))
+	var beast := ""
+	if art == "":
+		var hold = mv._shape_hold(tk)
+		var o := str(tk.get("owner", ""))
+		var net = TableNet.running(get_tree()) if o != "" and is_inside_tree() else null
+		if hold != null:
+			beast = str(hold)
+		elif tk.get("me", false):
+			var shp = mv.ch.get("state", {}).get("shape") if mv.ch.get("state") is Dictionary else null
+			beast = str(shp.get("key", "")) if shp is Dictionary else ""
+		elif net != null:
+			beast = net.shape_of(o)
+	if beast != "":
+		return [beast.replace("-", " ")]
+	var out := [str(tk.get("name", ""))]
+	if art != "" and (mv._dm_here() or mv.monster_pic(art) != null):
+		out.append(art.replace("-", " "))
+	return out
+
+static func _ready_figure(fig: Dictionary, who: WeakRef) -> void:
+	var ps := Figures.ready_scene(fig)
+	_figure_done.call_deferred(fig.key, ps, who)
+
+static func _figure_done(key: String, ps: PackedScene, who: WeakRef) -> void:
+	if key != _fig_busy:
+		return  # the app is closing
+	WorkerThreadPool.wait_for_task_completion(_fig_task)
+	_fig_scenes[key] = ps
+	_fig_busy = ""
+	_fig_task = -1
+	_fig_count += 1
+	var v = who.get_ref()
+	if v != null:
+		v.mark_dirty()
+
+static func _forget_scenes() -> void:
+	_fig_scenes.clear()
+	_fig_mats.clear()
+
+# The app closes. A model being made needs this thread for its work on the graphics card, so waiting for
+# it with folded hands would wait for ever: it's told to give up, and served until it has.
+static func _drop_figures() -> void:
+	if _fig_task >= 0:
+		Figures.Lighten.stop = true
+		var t0 := Time.get_ticks_msec()
+		while not WorkerThreadPool.is_task_completed(_fig_task) and Time.get_ticks_msec() - t0 < 5000:
+			RenderingServer.force_sync()
+			OS.delay_msec(2)
+		if WorkerThreadPool.is_task_completed(_fig_task):
+			WorkerThreadPool.wait_for_task_completion(_fig_task)
+			Figures.Lighten.stop = false
+		_fig_busy = ""
+		_fig_task = -1
+	_forget_scenes()
+
+# The files in the player's folder that couldn't be opened, for Table view.
+static func figures_failed(figs: Array, bad: Array) -> Array:
+	return bad + figs.filter(func(f): return _fig_scenes.has(f.key) and _fig_scenes[f.key] == null).map(func(f): return f.path.get_file())
+
+# Whose blow is in the air now: {token id: true}.
+func _attackers() -> Dictionary:
+	var out := {}
+	for p in mv._swings:
+		if str(p.get("from_id", "")) != "" and not AttackFx.done(p):
+			out[str(p.from_id)] = true
+	return out
+
+# A person is about 1.2 squares tall; a goblin (its file tells its height) shorter; a Large one twice.
+const FIGURE_PERSON := 1.06  # a person's height in Panel Maker's measure
+
+func _build_figure_3d(fig: Dictionary, moment: String, sp: int, rad: float, prone: bool, dead: bool, fade: float) -> Node3D:
+	var turn := Node3D.new()
+	var n := (_fig_scenes[fig.key] as PackedScene).instantiate() as Node3D
+	Figures.pose(n, moment)
+	var tall: float = n.get_meta("tall", 1.0)
+	var told: float = n.get_meta("height", 0.0)
+	var want := 1.2 * float(sp) * (rad / 0.43 if sp == 1 else 1.0)
+	if told > 0.0:
+		want *= clampf(told / FIGURE_PERSON, 0.4, 1.25)
+	var k := want / tall
+	k = minf(k, 1.15 * float(sp) / maxf(0.001, float(n.get_meta("wide", 0.5))))  # never far outside its squares
+	n.scale = Vector3.ONE * k
+	if prone:
+		n.rotation.x = -PI * 0.5
+		n.position = Vector3(0.0, 0.16 * k, tall * k * 0.5)
+	for mi: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			var m := mi.mesh.surface_get_material(s) as BaseMaterial3D
+			if m != null:
+				mi.set_surface_override_material(s, _figure_mat(m, dead, fade))
+	if _is_mobile():
+		for mi: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	turn.add_child(n)
+	return turn
+
+# The map's lights are set for pictures and stone, and burn a model's own colours out (a white skeleton,
+# neon goblins): its colours a step down, no shine. One kept copy of each, shared by all who look alike.
+static var _fig_mats := {}
+const FIGURE_TONE := Color(0.60, 0.60, 0.62)
+
+static func _figure_mat(m: BaseMaterial3D, dead: bool, fade: float) -> BaseMaterial3D:
+	var key := [m, dead, snappedf(fade, 0.02)]
+	if not _fig_mats.has(key):
+		var c: BaseMaterial3D = m.duplicate()
+		c.albedo_color = m.albedo_color * (FIGURE_TONE * Color(0.6, 0.6, 0.66) if dead else FIGURE_TONE)
+		c.albedo_color.a = m.albedo_color.a * fade
+		c.metallic_specular = 0.2
+		if fade < 0.99:
+			c.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
+		_fig_mats[key] = c
+	return _fig_mats[key]
+
+# A figure looks at the nearest foe this screen shows (never at one it hides: that would tell where it
+# is), up to 12 squares away, else towards where the camera starts.
+func _figure_yaw(i: int, tk: Dictionary, mid: Vector2, toks: Array, is_mon: bool) -> float:
+	var to := Vector2.ZERO
+	var near := 12.0
+	for j in toks.size():
+		var o: Dictionary = toks[j]
+		if j == i or mv._is_monster(o) == is_mon or mv._fog_hides(j) or mv._unseen(j) or mv._invisible(o) or mv._body(j) == "bag":
+			continue
+		if mv._is_monster(o) and o.has("hp") and int(o.hp) <= 0:
+			continue
+		var osp: int = mv._span(o)
+		var d := Vector2(int(o.get("c", 0)), int(o.get("r", 0))) + Vector2(osp, osp) * 0.5 - mid
+		if d.length() < near and d.length() > 0.01:
+			near = d.length()
+			to = d
+	return atan2(to.x, to.y) if to != Vector2.ZERO else deg_to_rad(32.0)
+
+# The moulded base a standee or a figure stands on, its rim in the token's colour.
+func _populate_base_3d(body_n: Node3D, rad: float, rim_col: Color, fly_lift: float, fade: float) -> void:
 	var mob := _is_mobile()
 	# Moulded miniature base plinth + slot clip.
 	var base_h := 0.075
@@ -2888,6 +3092,10 @@ func _populate_standee_3d(body_n: Node3D, rad: float, sp: int, shape: String, pi
 		rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body_n.add_child(rmi)
 
+func _populate_standee_3d(body_n: Node3D, rad: float, sp: int, shape: String, pic: Texture2D, col: Color, rim_col: Color, initials: String, is_dead: bool, is_down: bool, is_prone: bool, fly_lift: float, fade: float) -> void:
+	var mob := _is_mobile()
+	var base_h := 0.075
+	_populate_base_3d(body_n, rad, rim_col, fly_lift, fade)
 	var st_tex := _get_standee_texture(shape, pic, col, rim_col, initials, is_dead, is_down)
 	var w := rad * 2.05
 	var h := w * 1.24
@@ -4387,7 +4595,7 @@ func _mid_up(i: int) -> Vector3:
 	var sp: int = mv._span(tk)
 	var sq_pos := _drag_to if i == _drag_token else Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0)))
 	var at := Vector2(sq_pos) + Vector2(sp, sp) * 0.5
-	return Vector3(at.x, (0.62 * float(sp)) if token_style == "standees" else 0.2, at.y)
+	return Vector3(at.x, (0.62 * float(sp)) if token_style != "pucks" else 0.2, at.y)
 
 # The eye under p on this screen: that token's index, -1 for none (as mv._eye_at).
 func _eye_at(p: Vector2) -> int:
@@ -4480,7 +4688,7 @@ func _draw_hud() -> void:
 			var sp: int = mv._span(tk)
 			var sq_pos := _drag_to if i == _drag_token else Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0)))
 			var mid := Vector2(sq_pos) + Vector2(sp, sp) * 0.5
-			var top_y := (1.18 * float(sp)) if token_style == "standees" else 0.34
+			var top_y := (1.18 * float(sp)) if token_style != "pucks" else 0.34
 			var badge_y := top_y + _token_fly_lift(tk, net)
 			if view_mode == "fps" and wall_style != "off":
 				badge_y = _fps_adjust_badge_y(rec, mid, badge_y)
@@ -4503,7 +4711,7 @@ func _draw_hud() -> void:
 			continue
 		var sp: int = mv._span(toks[i])
 		var mid := Vector2(float(toks[i].get("c", 0)), float(toks[i].get("r", 0))) + Vector2(sp, sp) * 0.5
-		var top := world_to_screen(Vector3(mid.x, (1.0 * sp) if token_style == "standees" else 0.2, mid.y))
+		var top := world_to_screen(Vector3(mid.x, (1.0 * sp) if token_style != "pucks" else 0.2, mid.y))
 		var rad := clampf(sq_px * 0.17, 8.0 * K.S, 13.0 * K.S)
 		mv.area_place.draw_tick(_hud, top + Vector2(sq_px * 0.3, 0.0), rad)
 
@@ -4922,7 +5130,7 @@ func pick_token_at(screen_pos: Vector2) -> int:
 		var rad := (0.35 if Monsters.token_size(tk).begins_with("T") else 0.46) if sp == 1 else (float(sp) * 0.48)
 		var mid := Vector2(float(tk.get("c", 0)), float(tk.get("r", 0))) + Vector2(sp, sp) * 0.5
 		var lift := _token_fly_lift(tk, net)
-		var h_max := lift + ((rad * 2.45) if token_style == "standees" else 0.30)
+		var h_max := lift + ((rad * 2.45) if token_style != "pucks" else 0.30)
 
 		if mv._body(i) == "bag":
 			if bag < 0 and _ray_cylinder_y(ray_o, ray_d, mid, 0.36, 0.0, 0.42) > 0.0:

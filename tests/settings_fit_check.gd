@@ -97,5 +97,54 @@ func _run() -> void:
 			ok(tag + "the agent's setup: one scroll, its own", sc.get_v_scroll_bar().max_value <= sc.size.y + 1, [sc.get_v_scroll_bar().max_value, sc.size.y])
 		vp.queue_free()
 		await _frames(2)
+	await _keyboard(out)
 	print("settings fit: %d failed" % fails)
 	quit(1 if fails else 0)
+
+# A phone on its side, a box near the end of a long sheet, and the keyboard: the sheet stays between the
+# screen's top and the keyboard, and the box in sight, whether the keyboard comes at once or slides.
+func _keyboard(out: String) -> void:
+	for steps in [1, 16]:
+		var vp := SubViewport.new()
+		vp.size = Vector2i(Vector2(915, 412) * K.S)
+		root.add_child(vp)
+		var r = Roster.new().setup(Storage.new(out.path_join("none")))
+		vp.add_child(r)
+		r.size = Vector2(vp.size)
+		await _frames()
+		var v := K.VB(8)
+		var box: LineEdit
+		for i in 14:
+			var e := LineEdit.new()
+			e.custom_minimum_size.y = 40 * K.S
+			v.add_child(e)
+			if i == 11:
+				box = e
+		var dim: Control = r._sheet(v)
+		await _frames()
+		var card: Control = dim.get_meta("holder").get_child(0)
+		var tag := "keyboard %s: " % ("at once" if steps == 1 else "in %d steps" % steps)
+		var fits := func(kb: float) -> bool:
+			var c := card.get_global_rect()
+			return c.position.y >= 0.0 and c.end.y <= vp.size.y - kb + 1 and c.end.y >= vp.size.y - kb - 12 * K.S
+		ok(tag + "the sheet fits before", fits.call(0.0), card.get_global_rect())
+		K.keyboard_fake = 0.0
+		box.grab_focus()
+		await _frames()
+		var tall := 220.0 * K.S
+		for i in steps:
+			K.keyboard_fake = tall * (i + 1) / steps
+			await process_frame
+		await _frames(4)
+		ok(tag + "between the screen's top and the keyboard", fits.call(tall), [card.get_global_rect(), vp.size.y - tall])
+		var room: Rect2 = dim.get_meta("scroll").get_global_rect()
+		var at := box.get_global_rect()
+		ok(tag + "the box being typed in is in sight", at.position.y >= room.position.y - 1 and at.end.y <= room.end.y + 1, [at, room])
+		for i in steps:
+			K.keyboard_fake = tall * (steps - i - 1) / steps
+			await process_frame
+		await _frames(4)
+		ok(tag + "gone: the sheet is back at the bottom", fits.call(0.0), card.get_global_rect())
+		K.keyboard_fake = -1.0
+		vp.queue_free()
+		await _frames(2)
