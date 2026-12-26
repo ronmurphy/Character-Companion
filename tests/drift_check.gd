@@ -5,7 +5,9 @@ extends "res://tests/mastery_check.gd"
 const Play := preload("res://core/play.gd")
 const U := preload("res://core/util.gd")
 const Opp := preload("res://core/opp.gd")
-const ALL_OF_THEM := 34
+const RollPad := preload("res://ui/roll_pad.gd")
+const GearUse := preload("res://core/gear_use.gd")
+const ALL_OF_THEM := 63
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -16,6 +18,7 @@ func _run() -> void:
 	await _leaving_upright(net)
 	await _turned(net)
 	_back_again(net)
+	await _still_a_hit(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -258,3 +261,100 @@ func _back_again(net) -> void:
 	net.fight = {}
 	net._buzz_turn()
 	ItemPlay.my_turn = ""
+
+# ---------- a hit called a miss, or its target dropped, while its question is up: nothing is paid ----------
+
+func _still_a_hit(net) -> void:
+	const ClassPlay := preload("res://core/class_play.gd")
+	var axe := weapon("Greataxe", "1d12", "Slashing", ["Heavy", "Two-Handed"])
+	var burn := {"resources": [{"name": "Fire's Burn", "max": 3, "used": 0, "reset": "long"}], "features": [{"name": "Fire's Burn", "kind": "species"}]}
+	var slots := {"standard": [{"level": 1, "max": 4, "used": 0}, {"level": 2, "max": 3, "used": 0}]}
+	var fighter := hero("Fighter", 5, [axe])
+	var monk := hero("Monk", 5, [], "2024", {"features": [{"name": "Stunning Strike", "kind": "class"}], "abilities": {"str": {"base": 10}, "dex": {"base": 18}, "con": {"base": 12}, "wis": {"base": 16}},
+		"resources": [{"name": "Focus Points", "max": 5, "used": 0, "reset": "short"}]})
+	# [the question, its hero, what waits for the DM's word, the chip tapped, who mustn't drop meanwhile ("": it doesn't matter)]
+	var asks := {
+		"Divine Smite": ["_smite", hero("Paladin", 5, [axe], "2014", {"features": [{"name": "Divine Smite"}], "spellSlots": slots}), {"a": {"name": "Greataxe"}, "crit": false}, "1st · 2d8", "g1"],
+		"Fire's Burn": ["_gift", hero("Fighter", 5, [axe], "2024", burn), {"crit": false}, "Use it · 1d10", "g1"],
+		"Brutal Strike": ["_brutal", hero("Barbarian", 9, [axe], "2024", {"features": [{"name": "Rage"}, {"name": "Brutal Strike"}]}), {}, "Forceful Blow · Push it 15 ft", "g1"],
+		"Superior Hunter's Prey": ["_prey", fighter, {"dice": "1d6", "turn": "x"}, "Grik", "g2"],
+		"Potent Spellcasting": ["_vital", fighter, {"n": 5}, "You", ""],
+		"Primal Strike": ["_strike", hero("Druid", 7), {"strike": "Primal Strike", "d": {"dice": "1d8", "type": "thunder", "picks": ["cold", "thunder"]}, "crit": false, "turn": "x"}, "Cold", "g1"],
+		"Cleave": ["_cleave", fighter, {"a": atk(fighter, "Greataxe"), "turn": "x"}, "Grik", "g2"],
+		"Stunning Strike": ["_after", monk, {"a": {"kind": "unarmed", "name": "Greataxe"}, "at": {"turns": true}, "turn": "x"}, "Do_Stun", "g1"]}
+	for nm in asks:
+		var q: Array = asks[nm]
+		for how in ["stands", "miss", "down"]:
+			var me: Dictionary = q[1].duplicate(true)
+			_my_go(net, me)
+			net.lock_off = true
+			var sh = load("res://ui/sheet.gd").new().setup(me)
+			root.add_child(sh)
+			await _frames()
+			var say := func(id: String, more := {}) -> void: net._log_merge({"id": id, "k": "hit", "from": "Greataxe (Eri)", "to": "Goblin", "to_id": "g1", "by_dev": net.device_id(), "miss": false, "down": false, "undone": false, "taken": 6}.merged(more, true))
+			say.call("h1")
+			var used := func() -> String: return JSON.stringify([me.get("resources"), me.get("spellSlots"), Rules.compute(me).hitPoints, net.my_turn().get("free_ft", 0), sh._preyed, sh._cleaved, sh._rider_used, sh._stunned])
+			var before: String = used.call()
+			sent(net)
+			var w: Dictionary = {"name": "Greataxe", "ms": Time.get_ticks_msec(), "seen": [], "tg": net.table_token("g1").duplicate(), "line": "h1", "log": "h1"}.merged(q[2].duplicate(true), true)
+			sh.call(q[0] + "_ask", w)
+			await _frames(8)
+			var chip: Control = root.find_child(q[3], true, false) if str(q[3]).begins_with("Do_") else _up(_label(q[3]))
+			var up := chip != null
+			if how == "miss" and nm != "Stunning Strike":  # (that card goes by itself then: tests/after_hit_check.gd)
+				say.call("h1", {"miss": true})
+			elif how == "down" and q[4] != "":
+				net.table_token(q[4]).hp = 0
+			await _frames()
+			if is_instance_valid(chip):
+				tap(chip)
+				await _frames()
+				tap(root.find_child("Send", true, false))
+			await _frames(12)
+			var went := attacks_in(sent(net)).size() > 0
+			var paid: bool = used.call() != before
+			var stands: bool = how == "stands" or (how == "down" and q[4] == "") or (how == "miss" and nm == "Stunning Strike")
+			ok("%s: %s" % [nm, {"stands": "the hit stands, it goes", "miss": "called a miss while it was up: nothing spent, nothing sent", "down": "somebody dropped it while it was up: nothing spent, nothing sent"}[how]],
+				up and (went or paid) == stands and (how != "miss" or stands or sh._missed.size() == 1), [up, went, paid, sh._missed.size()])
+			sh.queue_free()
+			await _frames()
+	# …or while the player's own dice are typed.
+	RollPad.set_real_dice(true)
+	var rogue := hero("Rogue", 5, [axe], "2024", {"features": [{"name": "Sneak Attack"}]})
+	var poisoned := hero("Fighter", 5, [axe], "2024", {"items": [axe, {"id": "p1", "name": "Poison, Basic", "quantity": 1}]})
+	var coat := GearUse.coat(poisoned, GearUse.poison_of(poisoned, poisoned.items[1]), "Greataxe")
+	var pads := {
+		"Divine Smite": ["_smite_ask"] + asks["Divine Smite"].slice(1),
+		"Fire's Burn": ["_gift_ask"] + asks["Fire's Burn"].slice(1),
+		"Primal Strike": ["_strike_ask"] + asks["Primal Strike"].slice(1),
+		"Sneak Attack": ["_sneak_ask", rogue, {"n": 3, "crit": false, "turn": "x", "typ": "piercing", "why": "Holt is beside it", "iff": false, "wm": ""}, "All"],
+		"Poison": ["_coat_go", poisoned, {"coat": coat, "crit": false}, ""]}
+	for nm in pads:
+		var q: Array = pads[nm]
+		var me: Dictionary = q[1].duplicate(true)
+		_my_go(net, me)
+		net.lock_off = true
+		var sh = load("res://ui/sheet.gd").new().setup(me)
+		root.add_child(sh)
+		await _frames()
+		var line := {"id": "h1", "k": "hit", "from": "Greataxe (Eri)", "to": "Goblin", "to_id": "g1", "by_dev": net.device_id(), "miss": false, "down": false, "undone": false, "taken": 6}
+		net._log_merge(line.duplicate())
+		var before := JSON.stringify([me.get("resources"), me.get("spellSlots"), me.state.get("itemsOn")])
+		sent(net)
+		sh.call(q[0], {"name": "Greataxe", "ms": Time.get_ticks_msec(), "seen": [], "tg": net.table_token("g1").duplicate(), "line": "h1"}.merged(q[2].duplicate(true), true))
+		await _frames(8)
+		tap(root.find_child("All", true, false) if q[3] == "All" else _up(_label(q[3])) if q[3] != "" else null)
+		await _frames(12)
+		var pad: Array = root.get_children().filter(func(x): return x.get_script() == RollPad)
+		net._log_merge(line.merged({"miss": true}, true))
+		for x in pad:
+			x._finish({"n": 9, "total": 9})
+		await _frames(12)
+		ok(nm + ": called a miss while its dice are typed: nothing spent, nothing sent", pad.size() == 1 and attacks_in(sent(net)).is_empty() and JSON.stringify([me.get("resources"), me.get("spellSlots"), me.state.get("itemsOn")]) == before,
+			[pad.size(), me.get("resources"), me.get("spellSlots")])
+		sh.queue_free()
+		await _frames()
+	RollPad.set_real_dice(false)
+	net.fight = {}
+	net.lock_off = false
+	net.combat_log = []

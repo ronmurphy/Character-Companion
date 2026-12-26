@@ -3907,7 +3907,7 @@ func _prey_ask(w: Dictionary) -> void:
 	var nm := "Superior Hunter's Prey"
 	var got := await _ask_type(nm, words.keys(), "", words, "who else does the mark hurt?", "%s force to another creature within 30 ft of %s, once a turn." % [str(w.dice), str(w.tg.name)])
 	_ask_done(w)
-	if got in ["", "no"]:
+	if got in ["", "no"] or not _still_on("_prey_wait", w, nm, got):
 		return
 	_preyed = str(w.turn)
 	var r: Array = await _weaker(await _roll_text_real(str(w.dice), nm, true))
@@ -4062,7 +4062,7 @@ func _vital_ask(w: Dictionary) -> void:
 	var nm := "Potent Spellcasting"
 	var got := await _ask_type(nm, words.keys(), str(U.dg(ch, "state").get("vitalLast", "")), words, "who gets %d temporary hit points?" % int(w.n), "Someone within 60 ft of you. Your last pick first.")
 	_ask_done(w)
-	if got == "" or got == "no":
+	if got == "" or got == "no" or _missed_now("_vital_wait", w):
 		return
 	Play._state(ch)["vitalLast"] = got
 	if got != "me":
@@ -4496,7 +4496,7 @@ func _sneak_ask(w: Dictionary) -> void:
 	if not down and dice != "":
 		r = await _roll_text_real(dice, "Sneak Attack (%s)" % w.name)
 	_ask_done(w)  # (after its dice: with two swings that hit, the second one's card came up over your own dice's pad)
-	if r.is_empty():
+	if r.is_empty() or (not down and not _still_on("_sneak_wait", w, "Sneak Attack")):
 		return
 	if str(w.turn) != "":
 		_sneak = {"turn": w.turn, "from": "%s (%s)" % [w.name, str(U.dg(ch, "identity").get("name", ""))], "seen": w.seen, "line": str(w.get("line", ""))}
@@ -4662,7 +4662,7 @@ func _strike_ask(w: Dictionary) -> void:
 		_ask_done(w)
 		return  # another swing this turn had it
 	var typ := await _strike_type(str(w.strike), w.d, w.crit, str(w.tg.get("name", "it")))
-	if typ == "":
+	if typ == "" or _missed_now("_strike_wait", w):
 		_ask_done(w)
 		return
 	if _fell(w):  # someone else dropped it while this was asked
@@ -4671,7 +4671,7 @@ func _strike_ask(w: Dictionary) -> void:
 		return
 	var r: Array = await _roll_text_real(crit_dice(str(w.d.dice)) if w.crit else str(w.d.dice), "%s (%s)" % [w.strike, w.name])
 	_ask_done(w)  # (after its dice: the next swing's question looks at what this one used)
-	if r.is_empty() or not _strike_pays(w.d):
+	if r.is_empty() or not _still_on("_strike_wait", w, str(w.strike)) or not _strike_pays(w.d):
 		return
 	if str(w.turn) != "":
 		_rider_used[w.strike] = {"turn": w.turn, "from": "%s (%s)" % [w.name, str(U.dg(ch, "identity").get("name", ""))], "seen": w.seen, "line": str(w.get("line", ""))}
@@ -4787,6 +4787,18 @@ func _fell(w: Dictionary) -> bool:
 	var net = _table()
 	var id := str(U.dg(w, "tg").get("id", ""))
 	return net != null and id != "" and net.table_tokens().any(func(tk): return tk is Dictionary and str(tk.get("id", "")) == id and tk.has("hp") and int(tk.hp) <= 0)
+
+# Whether w's hit still stands once its question, or its dice, is answered: the DM hasn't called it a miss and nobody else
+# dropped its target meanwhile. Looked at before anything is paid for it (a smite's slot went on a miss: the audit,
+# 2026-12-26). to: the one picked instead of w's own target.
+func _still_on(key: String, w: Dictionary, what: String, to := "") -> bool:
+	if _missed_now(key, w):
+		return false
+	var tg: Dictionary = U.dg(w, "tg") if to == "" else _table().table_token(to)
+	if _fell({"tg": tg}):
+		_toast(what, "%s is down already: nothing spent" % str(tg.get("name", "it")), "")
+		return false
+	return true
 
 func _ask_done(w: Dictionary) -> void:
 	_asks = _asks.filter(func(q): return not is_same(q.w, w))
@@ -5124,7 +5136,7 @@ func _smite_verdict() -> void:
 func _smite_ask(w: Dictionary) -> void:
 	if not await _ask_turn("_smite_wait", w):
 		return
-	var got := await _smite_roll(w.a, w.crit, _table())
+	var got := await _smite_roll(w.a, w.crit, _table(), func(): return not _still_on("_smite_wait", w, "Divine Smite"))
 	_ask_done(w)
 	if got.is_empty() or int(got.add) <= 0:
 		return  # (no bonus action left: not said after every hit)
@@ -5240,6 +5252,8 @@ func _brutal_ask(w: Dictionary) -> void:
 	_ask_done(w)
 	if not is_inside_tree():
 		return  # asked again on the new sheet (_carry)
+	if got.size() and not _still_on("_brutal_wait", w, "Brutal Strike"):
+		return
 	for x in got:
 		if x == "Forceful Blow":
 			_free_feet(Cunning.half(ch))
@@ -5279,7 +5293,7 @@ func _gift_verdict() -> void:
 func _gift_ask(w: Dictionary) -> void:
 	if not await _ask_turn("_gift_wait", w):
 		return
-	var got := await _gift_roll(str(w.name), w.crit, w.tg)
+	var got := await _gift_roll(str(w.name), w.crit, w.tg, func(): return not _still_on("_gift_wait", w, str(Gifts.on_hit(ch).get("name", ""))))
 	_ask_done(w)
 	if got.is_empty():
 		return
@@ -5327,8 +5341,8 @@ func _drain_ask(w: Dictionary) -> void:
 	_changed()
 	_toast(str(w.name), [["You regain %d hit points: half the damage it dealt" % back, heal_col()]], [["+%d" % back, heal_col()]])
 
-# The question, its dice and its use: {name, lines, add, type, mast}; {} when left for another hit.
-func _gift_roll(attack: String, crit: bool, tg := {}) -> Dictionary:
+# The question, its dice and its use: {name, lines, add, type, mast}; {} when left for another hit. off: as _smite_roll's.
+func _gift_roll(attack: String, crit: bool, tg := {}, off := Callable()) -> Dictionary:
 	var g := Gifts.on_hit(ch)
 	if g.is_empty():
 		return {}
@@ -5337,12 +5351,12 @@ func _gift_roll(attack: String, crit: bool, tg := {}) -> Dictionary:
 		dice = crit_dice(dice)
 	var got := await _ask_type(str(g.name), ["yes", "no"], "", {"yes": "Use it · %s" % (dice if dice != "" else "Prone"), "no": "Not now"}, "on this hit?",
 		"%s. %d left until a long rest." % [str(g.does).substr(0, 1).to_upper() + str(g.does).substr(1) + (" (doubled: a critical hit)" if dice != "" and crit else ""), int(g.left)])
-	if got != "yes":
+	if got != "yes" or (off.is_valid() and off.call()):
 		return {}
 	var out := {"name": str(g.name), "lines": [], "add": 0, "type": str(g.get("type", "")), "mast": str(g.get("mast", ""))}
 	if dice != "":
 		var r: Array = await _roll_text_real(dice, "%s (%s)" % [g.name, attack])
-		if r.is_empty():
+		if r.is_empty() or (off.is_valid() and off.call()):
 			return {}  # tapped away from the dice: nothing spent
 		out.add = int(r[1])
 		out.lines.append(["%s: %s %s" % [g.name, r[0], g.type], t.accent])
@@ -5415,7 +5429,7 @@ func _coat_go(w: Dictionary) -> void:
 		return  # the hit before this one had it
 	var got: Array = await _roll_text_real(crit_dice(str(p.dice)) if w.crit and int(p.dc) <= 0 else str(p.dice), str(p.name)) if str(p.dice) != "" else ["", 0]
 	_ask_done(w)
-	if got.is_empty() or not is_inside_tree():
+	if got.is_empty() or not is_inside_tree() or _missed_now("_coat_wait", w):
 		return
 	if one:
 		ItemPlay.end(ch, str(w.coat.key))
@@ -5511,14 +5525,14 @@ func _after_ask(w: Dictionary) -> void:
 		picks = await _after_pick("%s hits" % str(w.name), str(w.get("said", "")), groups, str(w.tg.get("name", "it")), _called_off.bind(w))
 		if not is_inside_tree():
 			return  # asked again on the new sheet (_carry)
-	if picks.any(func(o): return ItemHit.is_ours(o)) and _fell(w):  # someone else dropped it while this was asked
-		picks = picks.filter(func(o): return not ItemHit.is_ours(o))
+	if picks.size() and _fell(w):  # someone else dropped it while this was asked
+		picks = []
 		_toast(str(w.name), "%s is down already: nothing spent" % str(w.tg.get("name", "it")), "")
 	var r: Array = await _item_dice(picks)  # before it's paid for: a phone turned while the dice are typed asks again
 	if not is_inside_tree():
 		return
 	_ask_done(w)
-	if _missed_now("_after_wait", w):
+	if _missed_now("_after_wait", w) or picks.is_empty() or not _still_on("_after_wait", w, str(w.name)):
 		return
 	picks = _after_paid(picks, str(w.turn))
 	if picks.is_empty():
@@ -5895,7 +5909,7 @@ func _cleave_ask(w: Dictionary) -> void:
 	var got := await _ask_type("Cleave", foes.map(func(x): return str(x.id)) + ["no"], "", words, "who else?",
 		"One more attack with your %s, once a turn: +%d to hit, %s damage." % [str(w.a.name), int(w.a.toHit), str(w.a.cleave).to_lower()])
 	_ask_done(w)
-	if got in ["", "no"]:
+	if got in ["", "no"] or not _still_on("_cleave_wait", w, "Cleave", got):
 		return
 	var was := str(net.my_target().get("id", ""))
 	var x: Dictionary = w.a.duplicate()
@@ -5908,8 +5922,9 @@ func _cleave_ask(w: Dictionary) -> void:
 	await rail_attack(x, "", false, "Cleave")
 	net.aim_my_token(was)
 
-# The question, its dice and what it spends: {lines, add, maybe}; {} when nothing was picked.
-func _smite_roll(a: Dictionary, crit: bool, net) -> Dictionary:
+# The question, its dice and what it spends: {lines, add, maybe}; {} when nothing was picked. off(): the hit doesn't stand
+# any more (_still_on).
+func _smite_roll(a: Dictionary, crit: bool, net, off := Callable()) -> Dictionary:
 	var yr := Play.smite_rules(ch)
 	var out := {"lines": [], "add": 0, "maybe": 0}
 	if yr == "2024" and net != null and net.in_fight():
@@ -5954,11 +5969,13 @@ func _smite_roll(a: Dictionary, crit: bool, net) -> Dictionary:
 	if got == "no":
 		_changed_quiet()
 		return {}
+	if off.is_valid() and off.call():
+		return {}
 	var ctype := _aim_type().to_lower()
 	var uf := ctype.contains("undead") or ctype.contains("fiend")
 	var n := Play.smite_d8(ch, int(level_of.get(got, 1)), uf) * (2 if crit else 1)
 	var r: Array = await _roll_text_real("%dd8" % n, "Divine Smite (%s)" % a.name)
-	if r.is_empty() or not Play.smite_spend(ch, got):
+	if r.is_empty() or (off.is_valid() and off.call()) or not Play.smite_spend(ch, got):
 		return {}  # tapped away from the dice: nothing spent
 	out.lines.append(["Divine Smite: %s radiant%s" % [r[0], " (+1d8: %s)" % ("an undead" if ctype.contains("undead") else "a fiend") if uf else ""], t.accent])
 	out.add = int(r[1])
