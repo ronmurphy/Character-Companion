@@ -1353,7 +1353,7 @@ static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 			continue
 		var d := SaveEdge.best(edge, randi_range(1, 20), randi_range(1, 20)) - SaveEdge.less(edge)  # (Bane, 2024's Exhaustion)
 		var ok: bool = d + b >= s.dc if edge.sure == 0 else edge.sure > 0
-		var bit := "%s %s (%s)" % [w.name, "saves" if ok else "fails", str(d + b) + (", " + SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "") + (", " + SaveEdge.off_said(SaveEdge.less(edge), int(edge.tired)) if SaveEdge.less(edge) > 0 else "") if edge.sure == 0 else edge.why]
+		var bit := "%s %s (%s)" % [w.name, "saves" if ok else "fails", str(d + b) + (", " + SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "") + (", " + SaveEdge.off_said(SaveEdge.less(edge), int(edge.tired), int(edge.get("slow", 0))) if SaveEdge.less(edge) > 0 else "") if edge.sure == 0 else edge.why]
 		var take := 0
 		if dmg > 0:
 			take = (floori(dmg / 2.0) if s.half else 0) if ok else dmg

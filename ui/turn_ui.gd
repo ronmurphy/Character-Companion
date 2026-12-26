@@ -50,6 +50,7 @@ const Monsters := preload("res://core/monsters.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
 const Reminders := preload("res://core/reminders.gd")
 const TurnDue := preload("res://core/turn_due.gd")
+const Lasting := preload("res://core/lasting.gd")
 const TurnHarm := preload("res://core/turn_harm.gd")
 const TurnDueUi := preload("res://ui/turn_due.gd")
 const HitBackUi := preload("res://ui/hit_back.gd")
@@ -606,6 +607,8 @@ func _marks(e: Dictionary) -> Array:
 			out.append({"key": n, "n": n, "left": int(c.get("left", -1)), "tone": "help"})
 		elif n == "Beacon of Hope":  # on a creature (core/table_net.gd send_buff_token)
 			out.append({"key": "effect", "n": n, "more": "Beacon of Hope: advantage on Wisdom saves, and any healing gives the most it can", "left": int(c.get("left", -1)), "tone": "help"})
+		elif Lasting.is_one(n):
+			out.append({"key": Lasting.icon(n), "n": n, "more": "%s: %s" % [n, Lasting.rule(n, Monsters.table_year() == "2024", false)], "left": int(c.get("left", -1)), "tone": "warn"})
 		else:
 			var tired := AttackMode.tired([n])  # a creature's Exhaustion: its level in the corner, as a player's below
 			out.append({"key": n if Icons.ICONS.has(n) else ("Frightened" if n == Channel.TURNED else ("exhaustion" if tired > 0 else "effect")), "n": n, "left": int(c.get("left", -1)),
@@ -1501,7 +1504,7 @@ func _detail(id: String) -> void:
 		var sp := _surprise_chip(e)
 		if sp != null:
 			flow.add_child(sp)
-		for n in Play.CONDITIONS:
+		for n in Play.CONDITIONS + Lasting.of(e.get("conds", [])):
 			var on := have.has(n)
 			var label: String = n + ((" · %d" % have[n]) if on and int(have[n]) > 0 else "")
 			flow.add_child(_chip(label, func():
@@ -1613,7 +1616,7 @@ func cond_pop(id: String) -> void:
 	var sp := _surprise_chip(e)
 	if sp != null:
 		flow.add_child(sp)
-	for n in Play.CONDITIONS:
+	for n in Play.CONDITIONS + Lasting.of(e.get("conds", [])):
 		var on := have.has(n)
 		var label: String = n + ((" · %d" % have[n]) if on and int(have[n]) > 0 else "")
 		var c := _chip(label, func():
@@ -2134,7 +2137,7 @@ func _turn_strip(narrow: bool) -> Control:
 	var others: Array = tu.get("did", []).filter(func(x): return x != "" and not x.begins_with("Bonus:"))
 	var act_sub: Control
 	var act_dots: Control = null
-	var extra: int = net.more_attacks() + net.own_more() + (1 if tu.get("hasteAtk", false) else 0) + int(tu.get("flurry", 0))
+	var extra: int = net.more_attacks() + net.own_more() + (1 if tu.get("hasteAtk", false) else 0) + int(tu.get("flurry", 0)) if not net.one_attack() else 0
 	# A cantrip took the whole action (core/table_net.gd _cantrip_block): its name, used.
 	var by_cantrip: bool = str(tu.get("cantrip", "")) != "" and net.act_block("attack") != ""
 	if by_cantrip:
@@ -2175,8 +2178,9 @@ func _turn_strip(narrow: bool) -> Control:
 	top.add_child(_tile("Bonus action", _tile_words(bn, t.text if not bonus_used and bopts.size() and stop == "" else t.text2, true), BONUS_COL, bonus_used or bopts.is_empty() or stop != "", _bonus_list if stop == "" else why))
 	low.add_child(_move_tile(tu, kit))
 	var ru: bool = net.reaction_used
-	if stop != "":
-		top.add_child(_tile("Reaction", _tile_words(stop, t.text2), Color("#6cc08a"), true, why))
+	var slow := Lasting.slow(Play.conditions(ch)) if not ch.is_empty() else ""  # the Slow spell and its kin
+	if stop != "" or slow != "":
+		top.add_child(_tile("Reaction", _tile_words(stop if stop != "" else slow, t.text2), Color("#6cc08a"), true, why if stop != "" else func(): net.say("turn", "%s: no reactions." % slow, 3.0)))
 	else:
 		top.add_child(_tile("Reaction", _tile_words("Used" if ru else "Ready", t.text if not ru else t.text2), Color("#6cc08a"), ru, func():
 			net.use_reaction(not net.reaction_used)))

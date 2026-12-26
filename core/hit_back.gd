@@ -81,12 +81,12 @@ const TOUGH := "Relentless"
 static func tough_used(tk: Dictionary) -> bool:
 	return tk.get("day") is Dictionary and int(tk.day.get(TOUGH, 0)) > 0
 
-static func day_with(tk: Dictionary, on: bool) -> Dictionary:
+static func day_with(tk: Dictionary, on: bool, what := TOUGH) -> Dictionary:
 	var day: Dictionary = tk.day.duplicate() if tk.get("day") is Dictionary else {}
 	if on:
-		day[TOUGH] = 1
+		day[what] = 1
 	else:
-		day.erase(TOUGH)
+		day.erase(what)
 	return day
 
 # Whether this much, once its resistances are off it, would leave it at 1 instead of 0.

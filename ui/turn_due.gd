@@ -43,7 +43,7 @@ static func _line(tu, r: Dictionary) -> Control:
 	var done: bool = r.has("did")
 	var col: Color = t.success if done else (tu.tone_col(t, "danger") if r.kind == "regen" and r.dies else tu.tone_col(t, "warn"))
 	var said := "%s: %s" % [str(r.lead), str(r.text)] if not done else "%s: %s." % [str(r.lead), str(r.did.t)]
-	var icon: String = "check" if done else {"harm": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "info": "effect", "regen": "hp", "area": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "gulp": "effect", "nap": "effect", "don": "", "burst": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect"}[str(r.kind)]
+	var icon: String = "check" if done else {"harm": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "info": "effect", "regen": "hp", "area": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "gulp": "effect", "nap": "effect", "ask": "effect", "don": "", "burst": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect"}[str(r.kind)]
 	var v := K.VB(5, [K.P({"fill": Color(col, 0.1 if done else 0.16), "radius": 9, "border": Color(col, 0.5 if done else 0.85), "bw": 1.5},
 		K.HB(7, [K.center_v(K.glyph(icon, col, 17, 0.85) if icon != "" else K.icon("shield", col, 15)), K.expand(K.L(said, t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))]), [8, 4, 8, 5])])
 	v.name = "Due_" + str(r.kind)
@@ -97,6 +97,8 @@ static func _line(tu, r: Dictionary) -> Control:
 				elif on.size():
 					fl.add_child(_btn(tu, "Roll and send to %s" % (str(on[0].name) if on.size() == 1 else str(on.size())), "DueRoll", area.bind(tu, r), true))
 				fl.add_child(_btn(tu, "Not this turn" if r.kind == "area" else "No burst", "DueSkip", skip.bind(tu, r)))
+			"ask":
+				fl.add_child(_btn(tu, "Ask %s to save" % str(r.list[0].name) if str(r.list[0].dev) != "" else "Roll its save", "DueRoll", burst.bind(tu, r), true))
 			"don":
 				fl.add_child(_btn(tu, ("Put it on" if r.on else "Take it off") + " · action", "DueDon", don.bind(tu, r), true))
 				fl.add_child(_btn(tu, "Not now", "DueSkip", don_off.bind(tu)))
@@ -392,6 +394,8 @@ static func burst(tu, r: Dictionary) -> void:
 			said.append(_burst_on(net, x, h, got, rec, did, cov, str(str(r.k).hash())))
 	did.t = "; ".join(said)
 	net.due_did(str(r.k), did)
+	if h.get("react", false) == true:
+		net.fight_op({"op": "reacted", "id": str(r.id)})
 	_redraw(tu)
 
 # A creature beside it: its save, then what's left of the damage through its defences, or the condition.
@@ -415,11 +419,15 @@ static func _burst_on(net, x: Dictionary, h: Dictionary, got: Dictionary, rec: D
 		if str(y[0]) == id:
 			took += int(y[1])
 	var on := []
+	if made and rec.get("safe", false) == true:
+		net.token_put(id, {"day": HitBack.day_with(net.table_token(id), true, TurnDue.safe_key(str(h.from_id), str(h.name)))})
 	if not made:
+		if (rec.get("conds", []) as Array).is_empty() and str(rec.get("say", "")) != "":
+			on.append(str(rec.say))
 		for c in rec.get("conds", []):
 			if not c in load("res://ui/hit_card.gd")._immune_to(st):
 				on.append(str(c).to_lower())
-				net.fight_op({"op": "cond", "id": id, "n": c, "on": true, "left": int(rec.get("left", -1)), "uid": uid, "secret": TurnDue.unseen(net, id)}.merged({"again": "%s save, DC %d" % [str(h.ab).to_upper(), int(h.dc)]} if rec.get("again", false) == true else {}))
+				net.fight_op({"op": "cond", "id": id, "n": c, "on": true, "left": int(rec.get("left", -1)), "uid": uid, "secret": TurnDue.unseen(net, id)}.merged({"again": "%s save, DC %d" % [str(h.ab).to_upper(), int(h.dc)]} if rec.get("again", false) == true else {}).merged({"till": "its", "till_by": id} if str(rec.get("till", "")) == "its" else {}))
 	return "%s %s%s" % [str(x.name), "saves" if made else "fails", (", " + " and ".join((["takes %d" % took] if took > 0 else []) + on)) if took > 0 or on.size() else ""]
 
 static func heal(tu, r: Dictionary) -> void:
@@ -539,8 +547,14 @@ static func undo(tu, r: Dictionary) -> void:
 		for e in net.fight.get("list", []):
 			if TurnHarm.from_hit(e, str(str(r.k).hash())):
 				net.harm_off(str(e.id), "", str(str(r.k).hash()))
-	if r.kind == "burst":
+	if r.kind in ["burst", "ask"]:
 		_unburst(net, str(r.k))
+	if r.kind == "ask":
+		var id := str(r.list[0].id)
+		if str(r.list[0].dev) == "":
+			net.token_put(id, {"day": HitBack.day_with(net.table_token(id), false, TurnDue.safe_key(str(r.id), str(r.h.name)))})
+		if r.h.react:
+			net.fight_op({"op": "reacted", "id": str(r.id), "on": false})
 	_oil_back(net, r.did)
 	net.due_did(str(r.k), {})
 	tu.mark_dirty()

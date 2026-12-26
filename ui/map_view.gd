@@ -7081,7 +7081,7 @@ func slowed_ft(tk: Dictionary, ft := -1) -> int:
 	# Its Exhaustion: 2014's level 2 halves its speed, 2024's takes 5 ft a level.
 	var tired: int = DmCard.AttackMode.tired(e.get("conds", []))
 	var y24: bool = Monsters.table_year() == "2024"
-	if Fight.mast_by(e, "Daze").size() or in_spirits(tk) or (tired >= 2 and not y24):
+	if Fight.mast_by(e, "Daze").size() or load("res://core/lasting.gd").slow(e.get("conds", [])) != "" or in_spirits(tk) or (tired >= 2 and not y24):
 		var all := ft if ft >= 0 else speed_feet(str(Monsters.of(tk).get("speed", "30")), false, is_prone(tk))
 		half = all - all / 2
 	return half + (5 * tired if y24 else 0) + (load("res://core/mastery.gd").SLOW_FT * Fight.slows(e)) + (load("res://core/mastery.gd").HAMSTRING_FT if Fight.mast_by(e, "Hamstring").size() else 0)

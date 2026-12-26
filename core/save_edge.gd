@@ -12,6 +12,7 @@ extends RefCounted
 
 const AttackMode := preload("res://core/attack_mode.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
+const Lasting := preload("res://core/lasting.gd")
 
 const HELPLESS := ["Paralyzed", "Petrified", "Stunned", "Unconscious"]
 const ABS := {"str": "strength", "dex": "dexterity", "con": "constitution", "int": "intelligence", "wis": "wisdom", "cha": "charisma"}
@@ -104,6 +105,10 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 		out.dis.append("restrained")
 	if ab == "dex" and "Dodging" in on and not AttackMode.still(on):
 		out.adv.append("dodging")
+	if ab == "str" and Lasting.weak(conds) != "":
+		out.dis.append("weakened")
+	if ab == "dex":
+		out["slow"] = Lasting.less(conds)
 	out["tired"] = tired(on)
 	if tires(on):
 		out.dis.append("exhaustion %d" % AttackMode.tired(on))
@@ -162,13 +167,13 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 
 # Bane, both years: "the target must subtract 1d4 from the attack roll or save". Rolled once for a roll and kept in
 # its edge (e.d4), so a card counted again (its cover) has the same one. Two casters' don't add up. 0 without it.
-# With what 2024's Exhaustion takes off (e.tired).
+# With what 2024's Exhaustion takes off (e.tired), and Slow's 2 off a DEX save (e.slow).
 static func less(e: Dictionary) -> int:
 	if e.get("bane", false) != true:
-		return int(e.get("tired", 0))
+		return int(e.get("tired", 0)) + int(e.get("slow", 0))
 	if not e.has("d4"):
 		e["d4"] = randi_range(1, 4)
-	return int(e.d4) + int(e.get("tired", 0))
+	return int(e.d4) + int(e.get("tired", 0)) + int(e.get("slow", 0))
 
 # A creature's Exhaustion (core/attack_mode.gd tired), by the table's year. 2024: "When you make a D20 Test, the roll is
 # reduced by 2 times your Exhaustion level". 2014: disadvantage on saves (and attacks) from level 3.
@@ -181,13 +186,13 @@ static func tires(conds: Array) -> bool:
 static func tired_at(net, id: String) -> int:
 	return tired(load("res://core/fight.gd").entry(net.fight, id).get("conds", [])) if is_instance_valid(net) and net.in_fight() else 0
 
-# " − 3 Bane", " − 4 exhaustion", for the sum; "" without either. off: exhaustion's part of n.
-static func less_said(n: int, off := 0) -> String:
-	return (" − %d exhaustion" % off if off > 0 else "") + (" − %d Bane" % (n - off) if n > off else "")
+# " − 3 Bane", " − 4 exhaustion", " − 2 Slow", for the sum; "" without any. off, slow: exhaustion's and Slow's part of n.
+static func less_said(n: int, off := 0, slow := 0) -> String:
+	return (" − %d exhaustion" % off if off > 0 else "") + (" − %d Slow" % slow if slow > 0 else "") + (" − %d Bane" % (n - off - slow) if n > off + slow else "")
 
 # "3 off for Bane", "4 off for exhaustion".
-static func off_said(n: int, off := 0) -> String:
-	return ", ".join((["%d off for exhaustion" % off] if off > 0 else []) + (["%d off for Bane" % (n - off)] if n > off else []))
+static func off_said(n: int, off := 0, slow := 0) -> String:
+	return ", ".join((["%d off for exhaustion" % off] if off > 0 else []) + (["%d off for Slow" % slow] if slow > 0 else []) + (["%d off for Bane" % (n - off - slow)] if n > off + slow else []))
 
 # The same for a d20 rolled without an edge (Undead Fortitude, a monster's concentration).
 static func bane_d4(net, id: String) -> int:

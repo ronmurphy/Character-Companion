@@ -13,6 +13,7 @@ const Ammo := preload("res://core/ammo.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const ClassPlay := preload("res://core/class_play.gd")
 const Steed := preload("res://core/steed.gd")
+const Lasting := preload("res://core/lasting.gd")
 
 const ABILS := ["str", "dex", "con", "int", "wis", "cha"]
 const FULL := {"str": "strength", "dex": "dexterity", "con": "constitution", "int": "intelligence", "wis": "wisdom", "cha": "charisma"}
@@ -163,11 +164,11 @@ static func _speed_on(ch: Dictionary, m: Dictionary, armor, shield) -> bool:
 # core/play.gd speed_zero); 2024, 5 ft. less a level (SRD 5.1 and 5.2). Your own and a beast's.
 static func _exhausted(ch: Dictionary, v: float) -> float:
 	var exh := exhaustion_of(ch)
-	if v > 0 and exh > 0:
-		if Edition.is_2024(ch):
-			return maxf(0.0, v - 5.0 * exh)
-		elif exh >= 2:
-			return floorf(v / 10.0) * 5.0  # half, in whole 5 ft. squares
+	var y24 := Edition.is_2024(ch)
+	if v > 0 and ((exh >= 2 and not y24) or Lasting.slow(U.ag(U.dg(ch, "state"), "conditions")) != ""):
+		v = floorf(v / 10.0) * 5.0  # half (once, whatever halves it: the Slow spell too), in whole 5 ft. squares
+	if v > 0 and exh > 0 and y24:
+		v = maxf(0.0, v - 5.0 * exh)
 	return v
 
 # The rules year of the Wild Shape you're in: the one it was taken under (core/play.gd shape_rules:

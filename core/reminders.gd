@@ -13,6 +13,7 @@ const Grapple := preload("res://core/grapple.gd")
 const Gifts := preload("res://core/gifts.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Walls := preload("res://core/walls.gd")
+const Lasting := preload("res://core/lasting.gd")
 const PREFS := "user://app.cfg"
 
 const MOST := 2
@@ -212,6 +213,11 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 		var b := by(net, e, "Restrained", hide)
 		var w := "Restrained" + ((" by %s" % (b.spell if str(b.get("spell", "")) != "" else b.name)) if not b.is_empty() else "")
 		put.call("Restrained", "%s: can't move%s" % [w, left.call("Restrained")], "%s: %s can't move, and %s attacks have disadvantage%s." % [w, it, its, left.call("Restrained")])
+	for n in Lasting.of(e.get("conds", [])):  # the Slow spell, a gold dragon's Weakening Breath
+		if stop == "" or Lasting.slow([n]) == "":
+			var back := str(cond.call(n).get("again", ""))
+			put.call(Lasting.icon(n), "%s: %s%s" % [n, Lasting.short(n, y == "2024"), left.call(n) if back == "" else ". %s as the turn ends" % back],
+				"%s: %s%s%s" % [n, Lasting.rule(n, y == "2024", me), left.call(n), "" if back == "" else " A %s, as the turn ends, ends it." % back])
 	if not calm.call("Frightened") and not cond.call("Frightened").is_empty():
 		var b := by(net, e, "Frightened", hide)
 		var who := str(b.get("name", ""))

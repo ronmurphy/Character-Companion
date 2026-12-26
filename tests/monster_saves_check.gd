@@ -7,7 +7,7 @@ extends "res://tests/channel_check.gd"
 const MS := preload("res://core/monster_saves.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const Power := preload("res://ui/dm_power.gd")
-const ALL := 149
+const ALL := 150
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -60,7 +60,7 @@ func _read() -> void:
 						bad.append("%s %s: %s" % [k, a.name, r])
 					elif a.has("hit") and MS.short(r) == "":
 						bad.append("%s %s: nothing on a failure" % [k, a.name])
-		ok("%s: every hit with a save is read (%d), and every power that asks for one (%d)" % [y, hits, powers], bad.is_empty() and hits == (71 if y == "2014" else 17) and powers == (135 if y == "2014" else 174), [hits, powers, bad.slice(0, 5)])
+		ok("%s: every hit with a save is read (%d), and every power that asks for one (%d)" % [y, hits, powers], bad.is_empty() and hits == (71 if y == "2014" else 17) and powers == (135 if y == "2014" else 175), [hits, powers, bad.slice(0, 5)])  # (2024: with the stone golem that casts Slow)
 	var w := MS.read(act("2014", "wolf", "Bite"))
 	ok("2014's wolf: STR 11, or Prone", w.ab == "str" and w.dc == 11 and w.conds == ["Prone"] and not w.get("half") and not w.has("dice"), w)
 	var g := MS.read(act("2014", "ghoul", "Claws"))
@@ -555,12 +555,14 @@ static func _same(a: Array, b: Array) -> bool:
 
 # ---------- the DM's card ----------
 
-# A power with no condition of its own (2014's Slowing Breath): its words, and the save again each turn.
+# A power with no condition of its own, as an older DM's app sends 2014's Slowing Breath (tests/lasting_check.gd has
+# ours): its words, and the save again each turn.
 func _phone_words() -> void:
 	_fight(cleric(5, "2014"))
 	var slow: Dictionary = MS.modes(act("2014", "adult-copper-dragon", "Breath"))[1]
 	var r := MS.read(slow)
 	var w := MS.wire(r)
+	w.rider.erase("marks")
 	var h := {"id": "slow", "from": "Wolf", "from_id": "w1", "to": "Eri", "to_dev": net.my_id(), "attack": "Slowing Breath", "dmg": 0, "type": "", "save_ab": r.ab, "dc": r.dc, "half": false, "ask": true, "save_only": true, "cond_fail": w.cond, "cond_secs": w.cond_secs, "rider": w.rider}
 	net.log_put(h.merged({"k": "hit"}))
 	net._hit_in(_air(h))
@@ -706,6 +708,11 @@ func _power_card() -> void:
 	ok("…Holt saved, safe from it for a day", "Saved" in l and "rolled 21" in l and l.any(func(x): return str(x).begins_with("Saved: safe from it for 24 hours.")), l)
 	p.free()
 	state.lines = DmCard._roll(st, acts[i], mv, state, tk)
+	Fight.set_cond(net.fight, "eri", "Frightened", false)
+	p = DmCard._send_row(mv, tk, state)
+	ok("used again, once Eri's fear is over: \"or the effect ends for it\", so she's safe too", on.call(p).dev1 == false and "Eri · safe from it" in words.call(p), words.call(p))
+	p.free()
+	Fight.set_cond(net.fight, "eri", "Frightened", true, 10)  # (her phone's, as she failed)
 	p = DmCard._send_row(mv, tk, state)
 	ok("used again: Holt isn't ticked", on.call(p) == {"dev1": true, "dev2": false, "dev3": false} and "Holt · safe from it" in words.call(p), words.call(p))
 	p.free()

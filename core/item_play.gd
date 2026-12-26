@@ -44,6 +44,7 @@ const Clock := preload("res://core/clock.gd")
 #   dawn: once a dawn (state.itemDawn, as an item's spells) · next_dawn: once off, on again only after the next dawn · hidden: listed only while on: something else puts it on
 #   weapon_dice: more damage on weapon hits (Growth's 1d4; "-1d4" less) · pick: a damage type (Resistance)
 #   score: Strength set by the giant in the name · text: what it does, in short
+const Lasting := preload("res://core/lasting.gd")
 const SWITCHES := {
 	"Flame Tongue": {"all": {"on": "bonus", "off": "bonus", "verbs": ["Light", "Put out"], "state": "ablaze", "fire": true,
 		"text": "Ablaze: +2d6 fire on every hit, and bright light 40 ft (dim 40 ft more). Until you put it out (a bonus action), drop it or sheathe it."}},
@@ -744,6 +745,10 @@ static func mods(ch: Dictionary, worn := true) -> Array:
 	if records(ch).any(func(r): return str(r.get("kind", "")) == "switch"):
 		for w in switches(ch):
 			usable[str(w.id)] = true
+	var slow := Lasting.less(U.ag(U.dg(ch, "state"), "conditions"))  # the Slow spell, off AC and DEX saves
+	if slow > 0:
+		for s in ["armor-class", "dexterity-saving-throws"]:
+			out.append(ItemRules._mod(["bonus", s, -slow], "Slow", false))
 	for r in records(ch):
 		if str(r.get("kind", "")) == "switch" and not (worn and usable.has(str(r.get("id", "")))):
 			continue  # its item put away, unattuned or gone (or not asked for)

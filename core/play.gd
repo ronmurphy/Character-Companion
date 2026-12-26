@@ -16,6 +16,7 @@ const Materials := preload("res://core/materials.gd")
 const Clock := preload("res://core/clock.gd")
 const ClassPlay := preload("res://core/class_play.gd")
 const Metamagic := preload("res://core/metamagic.gd")
+const Lasting := preload("res://core/lasting.gd")
 
 # Damage: temporary HP soaks it first; current HP stops at 0. Down at 0 HP, damage is a failed
 # death save (a critical hit two); damage of your hit point maximum or more, left over once you're
@@ -2627,6 +2628,8 @@ static func set_condition(ch: Dictionary, name: String, on: bool, undo := false)
 
 # The same for this character's year: 2024's Grappled does more.
 static func condition_rule(ch: Dictionary, c: String) -> String:
+	if Lasting.is_one(c):
+		return Lasting.rule(c, _rules(ch) == "2024")
 	return str(CONDITION_RULES.get(c, "")) + (" Your attacks have disadvantage against anyone but the one holding you." if c == "Grappled" and _rules(ch) == "2024" else "")
 
 # A condition another's spell holds on this character by their concentration (Entangle, Fear: a failed save
@@ -2969,7 +2972,8 @@ static func time_up_back(ch: Dictionary, undo: Dictionary) -> void:
 # - concentration on a spell of a minute or less cast in that fight, or on such a mark whose
 #   creature is down or gone (mark_gone); a longer one (Hunter's Mark, an hour) goes on, its mark off
 #   a creature that's gone; one cast before the fight (Pass without Trace, say) goes on;
-# - the conditions a fight puts on you that stop with it (FIGHT_CONDITIONS). Poisoned, Blinded,
+# - the conditions a fight puts on you that stop with it (FIGHT_CONDITIONS, and the Slow spell and its kin, a minute at
+#   most: core/lasting.gd). Poisoned, Blinded,
 #   Charmed and the like can last longer: they stay, for the player or the DM to end;
 # - Rage and Reckless Attack.
 # Returns {ended: [names, for the message], said: what came back with it, undo: what undo_end_of_fight puts back}.
@@ -3020,7 +3024,7 @@ static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -
 	# takes only the drop's Unconscious, would leave it behind (Codex, 2026-12-15).
 	var hp: Dictionary = Rules.compute(ch).hitPoints
 	var out := int(hp.max) > 0 and int(hp.current) <= 0
-	var conds: Array = conditions(ch).filter(func(n): return (n in FIGHT_CONDITIONS or (n == "Invisible" and Effects.is_on(ch, "Empty Body"))) and not (out and n == "Prone"))
+	var conds: Array = conditions(ch).filter(func(n): return (n in FIGHT_CONDITIONS or Lasting.is_one(n) or (n == "Invisible" and Effects.is_on(ch, "Empty Body"))) and not (out and n == "Prone"))
 	for n in conds:
 		set_condition(ch, n, false)
 		ended.append(n)
@@ -3091,7 +3095,10 @@ static func undo_end_of_fight(ch: Dictionary, undo: Dictionary) -> void:
 
 # The CON save after taking damage while concentrating: DC 10 or half the damage, whichever is
 # higher (2024 caps it at 30).
+# dmg under 0: no damage, a DC of its own (2014's Sleet Storm: the caster's).
 static func concentration_dc(ch: Dictionary, dmg: int) -> int:
+	if dmg < 0:
+		return -dmg
 	var dc := maxi(10, dmg / 2)
 	return mini(dc, 30) if _rules(ch) == "2024" else dc
 
@@ -3157,6 +3164,8 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", mor
 				if kind == "attack" or (kind == "save" and ab == "dex"): dis.append(c)
 			"Invisible":
 				if kind == "attack": adv.append(c)
+	if ab == "str" and kind in ["attack", "check", "save"] and Lasting.weak(conds) != "":
+		dis.append("Weakened")
 	var fail := ""
 	if kind == "save" and ab in ["str", "dex"]:
 		for c in ["Paralyzed", "Petrified", "Stunned", "Unconscious"]:
