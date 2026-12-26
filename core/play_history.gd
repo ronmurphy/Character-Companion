@@ -15,9 +15,11 @@
 #   walls {walls, rooms, lights, light, fog} (the DM's: doors opened, rooms revealed)  clock {s, w} (the game clock)
 #   face {id, jpg} (a player's picture, base64: id is their device, a token's owner; dev: this device's own)
 #   gear {id, who, worn: [names]} (what a player's character wears and holds, and when that changes)
+#   hero {id, who, kin, cls: ["Rogue 3"]} (species and classes: every player's in the DM's, only its own in a player's)
+#   light {w: "day", "dim" or "dark"} (the place's own light, as every screen at the table shows it)
 #   npc {id, name, who, art, mood} (the DM's: an NPC whose token is on the map; never the DM's notes on them)
 #   art {key, file} (a creature's picture that isn't the app's own, put beside the file)
-#   tok {tk} (a token new or changed)  move {id, c, r}  gone {id}
+#   tok {tk, type} (a token new or changed; type: "undead", "beast", in the DM's)  move {id, c, r}  gone {id}
 #   fight {f} (the turn order: round, whose turn)
 #   log {e, w: [title, the line under it], hurt, hard} (an entry, new or changed: same id = changed; w: as the History
 #     says it; hurt: "Bloodied" or "Barely standing" after it; hard: light, solid, heavy or huge for the target's size)
@@ -45,6 +47,8 @@ var _fight := ""
 var _players := ""
 var _faces := {}  # device → its picture's hash, as last written
 var _worn := {}  # device → what they wear, as last written
+var _heroes := {}  # device → who the character is, as last written
+var _light := ""
 var _npcs := {}  # NPC id → as last written
 var _art := {}  # a creature's key → true once its own picture is beside the file
 var _logs := {}  # entry id → the entry as last written (JSON)
@@ -135,6 +139,7 @@ func _process(d: float) -> void:
 	if _held():
 		return
 	_check_faces()
+	_check_heroes()
 	_check_map()
 	_check_walls()
 	_check_clock()
@@ -174,6 +179,8 @@ func _start() -> void:
 	_faces = {}
 	_logs = {}
 	_worn = {}
+	_heroes = {}
+	_light = ""
 	_npcs = {}
 	_art = {}
 	_walls = 0
@@ -181,6 +188,7 @@ func _start() -> void:
 	_put({"k": "start", "v": VERSION, "table": str(net.table_name), "at": Time.get_datetime_string_from_system(), "by": str(net.device_name()), "dev": str(net.my_id()), "eyes": "dm" if _full else "player"})
 	_check_players()
 	_check_faces()
+	_check_heroes()
 	_check_map()
 	_check_walls()
 	_check_clock()
@@ -230,6 +238,21 @@ func _check_faces() -> void:
 			_faces[d] = h
 			_put({"k": "face", "id": str(d), "jpg": str(pics[d])})
 
+# Who the characters are: the comic can draw a stand-in for one it has no model of (Panel Maker's ask, 2026-12-26).
+func _check_heroes() -> void:
+	var net = _net()
+	for p in net.players():
+		var id := str(p.get("id", ""))
+		var sh: Dictionary = net.ch if id == net.my_id() else net.sheet_for(id)  # (sheet_for: the DM's device only)
+		if sh.is_empty() or net.is_dm_profile(sh) or not (sh.get("identity") is Dictionary):
+			continue
+		var kin = sh.identity.get("species")
+		var x := {"id": id, "who": str(p.get("name", "?")), "kin": str(kin) if kin != null else "",
+			"cls": (sh.classes as Array).filter(func(c): return c is Dictionary).map(func(c): return "%s %d" % [str(c.get("name", "")), int(c.get("level", 0))]) if sh.get("classes") is Array else []}
+		if _heroes.get(id, {}) != x:
+			_heroes[id] = x
+			_put({"k": "hero"}.merged(x))
+
 # The map put up and its tokens: a new map's picture beside the file; each token new, moved,
 # changed or gone since the last look.
 func _check_map() -> void:
@@ -242,6 +265,9 @@ func _check_map() -> void:
 		DirAccess.copy_absolute(ProjectSettings.globalize_path(img), copy)
 		_put({"k": "map", "n": _maps, "file": copy.get_file(), "grid": rec.get("grid", {}), "name": str(rec.get("name", ""))})
 		_toks = {}  # a new map: its tokens all new
+	if _map_key != "" and Walls.place(rec) != _light:
+		_light = Walls.place(rec)
+		_put({"k": "light", "w": _light})
 	var seen := {}
 	for tk in rec.get("tokens", []) if rec.get("tokens") is Array else []:
 		if not (tk is Dictionary) or str(tk.get("id", "")) == "":
@@ -260,7 +286,10 @@ func _check_map() -> void:
 		if was is Dictionary and _only_moved(was, x):
 			_put({"k": "move", "id": id, "c": int(x.get("c", 0)), "r": int(x.get("r", 0))})
 		else:
-			_put({"k": "tok", "tk": x})
+			var line := {"k": "tok", "tk": x}
+			if _full and str(tk.get("owner", "")) == "" and str(tk.get("art", "")) != "":
+				line["type"] = str(Monsters.of(tk).get("type", ""))
+			_put(line)
 			_put_art(x)
 	for id in _toks.keys():
 		if not seen.has(id):
@@ -502,9 +531,10 @@ static func duration(events: Array) -> float:
 
 # The table as it stood at `t` seconds: {map: {n, file, grid, name}, tokens: {id: token}, order: [ids],
 # fight, log: [entries], players: [names], faces: {device: base64 JPEG}, walls: {walls, rooms, lights, …},
-# clock: "Day 2 · 9:40 am", worn: {device: [names]}, npcs: {id: {name, who, art, mood}}, ended}.
+# clock: "Day 2 · 9:40 am", worn: {device: [names]}, npcs: {id: {name, who, art, mood}}, heroes: {device: {who, kin, cls}},
+# light: "day", "dim" or "dark", ended}.
 static func state_at(events: Array, t := INF) -> Dictionary:
-	var s := {"map": {}, "tokens": {}, "order": [], "fight": {}, "log": [], "players": [], "faces": {}, "walls": {}, "clock": "", "worn": {}, "npcs": {}, "ended": false}
+	var s := {"map": {}, "tokens": {}, "order": [], "fight": {}, "log": [], "players": [], "faces": {}, "walls": {}, "clock": "", "worn": {}, "npcs": {}, "heroes": {}, "light": "", "ended": false}
 	for e in events:
 		if float(e.get("t", 0.0)) > t:
 			break
@@ -524,6 +554,8 @@ static func apply(s: Dictionary, e: Dictionary) -> void:
 		"clock": s.clock = str(e.get("w", ""))
 		"gear": s.worn[str(e.get("id", ""))] = e.get("worn", [])
 		"npc": s.npcs[str(e.get("id", ""))] = e
+		"hero": s.heroes[str(e.get("id", ""))] = e
+		"light": s.light = str(e.get("w", ""))
 		"tok":
 			var tk: Dictionary = e.get("tk", {})
 			var id := str(tk.get("id", ""))

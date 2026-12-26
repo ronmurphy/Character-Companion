@@ -115,6 +115,13 @@ func _fuller(net, ch: Dictionary, dir: String) -> void:
 	await _wait(1.2)
 	var file: String = net.history.path
 	net.host_rec().walls[1]["open"] = true
+	net.host_rec()["light"] = "dark"
+	net.peers[91] = {"tcp": null, "state": "in", "device": "dev-eri", "name": "Phone", "char": "Eri", "out": []}
+	net.dm = net.my_id()
+	net.sheets["dev-eri"] = {"identity": {"name": "Eri", "species": "Wood Elf"}, "classes": [{"name": "Rogue", "level": 3}, {"name": "Cleric", "level": 1}]}
+	net.history._check_heroes()
+	net.history._check_heroes()  # nothing new: not written again
+	net.peers.erase(91)
 	net.clock_op({"op": "add", "s": 3600})
 	net.log_put({"id": "h2", "k": "hit", "from": "Longsword (Tamsin Vale)", "to": "Goblin", "to_id": "gob1", "taken": 5, "type": "slashing", "monster": true, "hp": 2, "hp_max": 7, "at": 1.0,
 		"rolls": [{"t": "to hit d20 (12) + 6 = 18", "vs": "AC 15"}]})
@@ -132,6 +139,10 @@ func _fuller(net, ch: Dictionary, dir: String) -> void:
 	eq("how hurt, and how hard for its size", [hit.get("hurt"), hit.get("hard")] == ["Bloodied", "huge"], hit)
 	var npcs := ev.filter(func(e): return e.k == "npc")
 	eq("the NPC on the map: who they are, once; not one who isn't on it", npcs.size() == 1 and [npcs[0].name, npcs[0].who, npcs[0].art] == ["Tamas Rook", "an innkeeper with a limp", "commoner"], npcs)
+	var heroes := ev.filter(func(e): return e.k == "hero" and e.id == "dev-eri")
+	eq("who a player's character is: species and classes, once", heroes.size() == 1 and [heroes[0].who, heroes[0].kin, heroes[0].cls] == ["Eri", "Wood Elf", ["Rogue 3", "Cleric 1"]], heroes)
+	eq("the place's light, and when it changes", ev.filter(func(e): return e.k == "light").map(func(e): return e.w) == ["day", "dark"], ev.filter(func(e): return e.k == "light"))
+	eq("what kind of creature a token is", ev.any(func(e): return e.k == "tok" and e.tk.id == "gob1" and e.get("type", "") == "humanoid"))
 	eq("never the DM's notes", not FileAccess.get_file_as_string(file).contains("murderer"))
 	var arts := ev.filter(func(e): return e.k == "art")
 	eq("the DM's own picture beside the file, not the app's", arts.size() == 1 and arts[0].key == "goblin" and FileAccess.file_exists(file.get_base_dir().path_join(str(arts[0].file))), arts)
@@ -193,6 +204,7 @@ func _players_copy(net, ch: Dictionary, dir: String) -> void:
 	var ev := PH.read(file)
 	var hit: Array = ev.filter(func(e): return e.k == "log" and e.e.id == "h3")
 	eq("a hit in the words the player reads: no HP", hit.size() == 1 and hit[0].w == ["Longsword (Tamsin Vale) → Goblin", "5 slashing · Bloodied"] and hit[0].get("hurt") == "Bloodied", hit)
+	eq("only this device's own character's species and class, and no creature's kind", ev.filter(func(e): return e.k == "hero").map(func(e): return e.id) == [net.my_id()] and not ev.any(func(e): return e.k == "tok" and e.has("type")), ev.filter(func(e): return e.k == "hero"))
 	eq("this device's own character's gear too", ev.any(func(e): return e.k == "gear" and e.id == net.my_id() and "Mace" in e.worn))
 	var gear := ev.filter(func(e): return e.k == "gear" and e.who == "Eri")
 	eq("what Eri wears, and when it changes; not her coming back", gear.map(func(e): return [e.who, e.worn]) == [["Eri", ["Chain Mail", "Shield", "Mace"]], ["Eri", ["Chain Mail", "Warhammer"]]], gear)
