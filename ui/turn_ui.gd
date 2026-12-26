@@ -13,6 +13,7 @@ const U := preload("res://core/util.gd")
 const K := preload("res://ui/kit.gd")
 const Fight := preload("res://core/fight.gd")
 const Play := preload("res://core/play.gd")
+const Ammo := preload("res://core/ammo.gd")
 const Rules := preload("res://core/engine.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const DiceHand := preload("res://ui/dice_hand.gd")
@@ -4549,6 +4550,7 @@ func _attack_list(weapons := false) -> void:
 	# cantrip (core/table_net.gd _cantrip_block); Eldritch Blast's next beam stays.
 	var left_out := ""
 	var ends := ""  # a cantrip now ends the Attack action begun: the swings it leaves
+	var arrows := {}
 	var tu0: Dictionary = net.my_turn()
 	var used0: int = net.main_swings(tu0)  # Haste's one weapon attack isn't the Attack action's
 	var k0: int = net.per_action() if not tu0.is_empty() else 1
@@ -4569,14 +4571,22 @@ func _attack_list(weapons := false) -> void:
 			var go := func(x: Dictionary):
 				_close_pop()
 				sh.rail_attack(x)
-			var amw: String = load("res://core/ammo.gd").mine_words(sh.ch, a)  # "19 arrows", when the DM counts them
+			var amw: String = Ammo.mine_words(sh.ch, a) if not a.has("ammo") else Ammo.with_words(a.ammo, Ammo.player_kind(a))  # "19 arrows", when the DM counts them
 			flow.add_child(_chip("%s · %s%s" % [str(a.name), ("+%d" if int(a.toHit) >= 0 else "%d") % int(a.toHit), (" · " + amw) if amw != "" else ""], go.bind(a), true, 14))
+			var shoots: String = Ammo.player_kind(a)  # its magic arrows (ui/sheet.gd ammo_row): once for two bows
+			if shoots != "" and not arrows.has(shoots):
+				var row: Control = sh.ammo_row(a, func():
+					_close_pop()
+					_attack_list(weapons))
+				if row != null:
+					arrows[shoots] = row
 	var just := func():
 		if _blocked("attack"):
 			return
 		net.turn_use("attack", "")
 		_close_pop()
 	var body: Array = [flow]
+	body.append_array(arrows.values())
 	if left_out != "":
 		body.append(K.L(left_out, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if ends != "":

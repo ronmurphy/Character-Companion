@@ -9,6 +9,7 @@ const Effects := preload("res://core/effects.gd")
 const ItemRules := preload("res://core/item_rules.gd")
 const Mastery := preload("res://core/mastery.gd")
 const ItemPlay := preload("res://core/item_play.gd")
+const Ammo := preload("res://core/ammo.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const ClassPlay := preload("res://core/class_play.gd")
 const Steed := preload("res://core/steed.gd")
@@ -826,7 +827,10 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var mw: int = ItemPlay.weapon_plus(ch, it)  # the spell Magic Weapon
 		if mw > 0:
 			parts.append({"label": "Magic Weapon", "value": mw})
-		var dmg_bonus: float = x.am(ab) + magic + mw
+		var shot: Dictionary = Ammo.picked(ch, Ammo.shoots(str(it.name))) if "Ammunition" in props else {}  # a +1 arrow, a slaying one
+		if int(shot.get("plus", 0)) > 0:
+			parts.append({"label": "+%d %s" % [int(shot.plus), Ammo.shoots(str(it.name)).trim_suffix("s")], "value": int(shot.plus)})
+		var dmg_bonus: float = x.am(ab) + magic + mw + int(shot.get("plus", 0))
 		for m in x.find("bonus", "weapon-damage"):  # Bracers of Archery: +2 with longbows and shortbows
 			if str(U.orv(w.get("baseType"), "")).to_lower() in (m.get("weapons", []) as Array).map(func(n): return str(n).to_lower()):
 				dmg_bonus += x.mval(m)
@@ -890,6 +894,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var atk := {"name": it.name, "kind": "weapon", "toHit": int(total(parts)), "parts": parts, "proficient": is_prof,
 			"damage": (die + (U.signed(dmg_bonus) if dmg_bonus != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))) if die != "" else "—",  # (a Net deals none)
 			"notes": ", ".join(notes), "qty": maxi(1, int(U.num(it.get("quantity")))), "item": str(it.get("id", ""))}  # two daggers in one entry are two weapons
+		if not shot.is_empty():
+			atk["ammo"] = shot
 		if str(U.orv(w.get("baseType"), it.name)).to_lower() == "net":
 			atk["net"] = true  # what its hit does (core/gear_use.gd on_hit)
 		if atk.has("net") and not Edition.is_2024(ch):
@@ -934,7 +940,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var made := str(it.name).to_lower()
 		if sw.size():
 			atk["either"] = sw.map(func(b): return b.type).filter(func(ty): return ty != "")  # its damage's type, your choice (ui/sheet.gd _sacred_hit)
-		if U.truthy(it.get("magic")) or magic != 0 or mw > 0 or pact or sw.any(func(b): return b.name == "Shillelagh") or (not lit.is_empty() and not Edition.is_2024(ch)):
+		if U.truthy(it.get("magic")) or magic != 0 or mw > 0 or pact or not shot.is_empty() or sw.any(func(b): return b.name == "Shillelagh") or (not lit.is_empty() and not Edition.is_2024(ch)):
 			atk["stuff"] = "magic"
 		elif made.contains("silver"):
 			atk["stuff"] = "silvered"

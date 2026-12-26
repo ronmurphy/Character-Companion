@@ -194,6 +194,7 @@ CMD[after_hit]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/after_hit_check.gd -- \
 CMD[monster_saves]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/monster_saves_check.gd -- \$D"
 CMD[turn_start]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/turn_start_check.gd -- \$D"
 CMD[hit_back]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/hit_back_check.gd -- \$D"
+CMD[item_hit]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/item_hit_check.gd -- \$D"
 CMD[hide]="CC_TABLE_PORTS=-18980 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/hide_check.gd -- \$D"
 CMD[cunning]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/cunning_check.gd -- \$D"
 CMD[oath]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/oath_check.gd -- \$D"

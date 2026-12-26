@@ -29,7 +29,7 @@ const RANGED := ["Blowgun", "Dart", "Hand Crossbow", "Heavy Crossbow", "Light Cr
 const SWAPS := ["Push", "Sap", "Slow"]  # a level 9 Fighter's Tactical Master, in place of the weapon's own
 const MAY := ["Push", "Topple"]  # "you can": the player may leave it off
 const NO_DAMAGE := ["Tumble", "Forceful", "Hamstring", "Stagger", "Sunder", "Oil", "Burn"]  # sent alone after a hit: a goliath's Hill's Tumble (core/gifts.gd), Brutal Strike's (core/class_play.gd BRUTAL), a flask of oil (core/gear_use.gd on_hit)
-const KEPT := ["Sap", "Slow", "Vex", "Hamstring", "Stagger", "Sunder", "Stun", "Daze", "Addle", "NoReact", "Dazed", "Oil", "NoHeal", "Grave", "Lit",  # on the creature's fight entry (core/fight.gd mast_put); NoHeal, Grave and Lit: OF_SPELL's; the five before Oil: core/after_hit.gd ("Daze" is Stunning Strike's half Speed, "Dazed" Cunning Strike's)
+const KEPT := ["Sap", "Slow", "Vex", "Hamstring", "Stagger", "Sunder", "Stun", "Daze", "Addle", "NoReact", "Dazed", "Wither", "Oil", "NoHeal", "Grave", "Lit",  # on the creature's fight entry (core/fight.gd mast_put); NoHeal, Grave and Lit: OF_SPELL's; the six before Oil: core/after_hit.gd ("Daze" is Stunning Strike's half Speed, "Dazed" Cunning Strike's)
 	"Guiding", "Outlined", "Baned", "Held"]  # a spell's (data/in_app.json save_cond "mark", "till"): Guiding Bolt, Faerie Fire, Bane, and a condition timed by the caster's turn
 # What a cantrip's hit, or a failed save against it, leaves on the creature: [one of KEPT, when it ends (core/fight.gd mast_put's
 # till)], and what the DM's card says of it. A device with an older build knows Sap and Slow, and leaves out the rest.

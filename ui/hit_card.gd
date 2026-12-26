@@ -26,6 +26,7 @@ const SaveEdge := preload("res://core/save_edge.gd")
 const HpPool := preload("res://core/hp_pool.gd")
 const Channel := preload("res://core/channel.gd")
 const AfterHit := preload("res://core/after_hit.gd")
+const Ammo := preload("res://core/ammo.gd")
 const TurnHarm := preload("res://core/turn_harm.gd")
 const TurnDue := preload("res://core/turn_due.gd")
 const AfterUi := preload("res://ui/after_hit.gd")
@@ -849,6 +850,12 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		edge.none = true
 		edge["seen"] = true  # (a made save is what a spell's wrong target reads as, not a flask's)
 		edge.why = "Holy Water hurts only fiends and undead"
+	# A slaying arrow at a creature of another kind (core/ammo.gd): no save, and nothing more (half on a made one, too).
+	var slays := str(r.get("slays", ""))
+	if slays in Ammo.FOES and str(st.get("type", "")) != "" and not SaveEdge._is(st, slays):
+		edge.none = true
+		edge["seen"] = true
+		edge.why = "it isn't %s" % Ammo.a_foe(slays)
 	if edge.none:  # Hold Monster on a zombie: nothing happens to it; the DM's tap may still say it does
 		s.options = s.options.filter(func(o): return not o.get("undo", false))
 		first = s.options.size()
@@ -1960,7 +1967,7 @@ static func grapple_roll(net, e: Dictionary, d20 := 0, d20b := 0) -> Dictionary:
 		return {}
 	var tk: Dictionary = net.table_token(str(now.get("to_id", "")))
 	var st: Dictionary = load("res://core/monsters.gd").of(tk)
-	var side: Dictionary = G.monster_side(st, now, _conds_of(net, str(now.get("to_id", ""))), _staggered(net, str(now.get("to_id", ""))))
+	var side: Dictionary = G.monster_side(st, now, _conds_of(net, str(now.get("to_id", ""))), _staggered(net, str(now.get("to_id", ""))), withered(net, str(now.get("to_id", ""))))
 	var them: Dictionary = G.them(side, d20 if d20 > 0 else randi_range(1, 20), d20b if d20b > 0 else randi_range(1, 20))
 	SaveEdge.stagger_used(net, str(now.get("to_id", "")), side)
 	var won: bool = int(them.get("sure", 0)) < 0 or G.player_wins(now, int(them.tot))
@@ -1980,6 +1987,10 @@ static func _conds_of(net, id: String) -> Array:
 
 static func _staggered(net, id: String) -> Array:
 	return Fight.staggered(Fight.entry(net.fight, id)) if net != null and net.in_fight() else []
+
+# Whose Staff of Withering is on it (core/item_hit.gd).
+static func withered(net, id: String) -> Array:
+	return Fight.mast_by(Fight.entry(net.fight, id), "Wither") if net != null and net.in_fight() else []
 
 # How far the grappler's token is from the one they hold, in squares (1: side by side), -1 unknown.
 static func _grapple_gap(net, e: Dictionary) -> int:
@@ -2193,7 +2204,7 @@ static func grapple_escape(net, id: String, d20 := 0, d20b := 0) -> Dictionary:
 		return {}
 	var G = load("res://core/grapple.gd")
 	var st: Dictionary = load("res://core/monsters.gd").of(net.table_token(id))
-	var side: Dictionary = G.monster_side(st, {"rules": "2014"}, _conds_of(net, id))  # an escape is a check in both rule sets
+	var side: Dictionary = G.monster_side(st, {"rules": "2014"}, _conds_of(net, id), [], withered(net, id))  # an escape is a check in both rule sets
 	var them: Dictionary = G.them(side, d20 if d20 > 0 else randi_range(1, 20), d20b if d20b > 0 else randi_range(1, 20))
 	var tot: int = int(them.tot)
 	var vs := int(e.get("dc", 0))
@@ -2285,7 +2296,7 @@ static func dm_grapple(tree: SceneTree, t: Dictionary, e: Dictionary, net) -> vo
 	if now.is_empty():
 		return
 	var tk: Dictionary = net.table_token(str(now.get("to_id", "")))
-	var side: Dictionary = load("res://core/grapple.gd").monster_side(load("res://core/monsters.gd").of(tk), now, _conds_of(net, str(now.get("to_id", ""))), _staggered(net, str(now.get("to_id", ""))))
+	var side: Dictionary = load("res://core/grapple.gd").monster_side(load("res://core/monsters.gd").of(tk), now, _conds_of(net, str(now.get("to_id", ""))), _staggered(net, str(now.get("to_id", ""))), withered(net, str(now.get("to_id", ""))))
 	if int(side.sure) < 0:
 		_dm_grapple(tree, t, e, net, 1)  # it fails by itself: no die
 		return

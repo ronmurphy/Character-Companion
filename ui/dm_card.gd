@@ -1269,7 +1269,7 @@ static func _escape_row(mv, tk: Dictionary) -> Control:
 		var d2 := randi_range(1, 20)
 		var hand := DiceHand.new()
 		hand.add(20, d)
-		if int(load("res://core/grapple.gd").monster_side(Monsters.of(tk), {"rules": "2014"}, _fight_conds(net, str(tk.get("id", "")))).mode) != 0:
+		if int(load("res://core/grapple.gd").monster_side(Monsters.of(tk), {"rules": "2014"}, _fight_conds(net, str(tk.get("id", ""))), [], HitCard.withered(net, str(tk.get("id", "")))).mode) != 0:
 			hand.add(20, d2)  # Poisoned, Frightened: two, and the lower counts
 		_dice(mv, st, hand)
 		hand.then(func():
@@ -1366,6 +1366,8 @@ static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 		SaveEdge.stagger_used(net, str(tk.get("id", "")), edge)
 	else:
 		var bad: Array = Checks.monster_bad(_fight_conds(net, str(tk.get("id", ""))))
+		if what == "Athletics":  # the only skill of STR or CON
+			bad = bad + load("res://ui/hit_card.gd").withered(net, str(tk.get("id", ""))).slice(0, 1).map(func(n): return "%s's Staff of Withering" % n)
 		edge = {"adv": [], "dis": bad, "mode": -1 if bad.size() else 0}
 	var name := str(tk.get("name", "It"))
 	if int(edge.get("sure", 0)) < 0:

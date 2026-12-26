@@ -50,11 +50,12 @@ static func athletics(computed: Dictionary) -> Dictionary:
 # Unconscious fail it, Restrained gives DEX disadvantage; it picks the better one. A check: Poisoned and
 # Frightened give disadvantage. {ab, bonus, mode: 1, -1 or 0, adv, dis: [why…], sure: -1 it fails, why}
 # staggered: whose Staggering Blow waits for its next save (core/fight.gd staggered); a check isn't one.
-static func monster_side(st: Dictionary, e: Dictionary, conds: Array = [], staggered: Array = []) -> Dictionary:
+# withered: whose Staff of Withering is on it: disadvantage on STR checks and saves (so its DEX side may be the better).
+static func monster_side(st: Dictionary, e: Dictionary, conds: Array = [], staggered: Array = [], withered: Array = []) -> Dictionary:
 	if str(e.get("rules", "2014")) == "2024":
 		var pick := {}
 		for ab in ["str", "dex"]:
-			var g := SaveEdge.of(st, conds, ab, {"year": "2024", "fight": true, "staggered": staggered})
+			var g := SaveEdge.of(st, conds, ab, {"year": "2024", "fight": true, "staggered": staggered, "withered": withered})
 			var x := {"ab": ab.to_upper() + " save", "bonus": Monsters.save_bonus(st, ab), "mode": int(g.mode), "adv": g.adv, "dis": g.dis, "sure": mini(int(g.sure), 0), "why": str(g.why)}
 			# (Advantage is worth about 5, as for a passive score.)
 			if pick.is_empty() or int(x.bonus) + 5 * int(x.mode) + 99 * int(x.sure) > int(pick.bonus) + 5 * int(pick.mode) + 99 * int(pick.sure):
@@ -64,7 +65,10 @@ static func monster_side(st: Dictionary, e: Dictionary, conds: Array = [], stagg
 	var bad: Array = Checks.monster_bad(conds)
 	var a: int = Checks.monster_bonus(st, {"skill": "athletics", "ability": "str"})
 	var c: int = Checks.monster_bonus(st, {"skill": "acrobatics", "ability": "dex"})
-	return {"ab": "Athletics" if a >= c else "Acrobatics", "bonus": maxi(a, c), "mode": -1 if bad.size() else 0, "adv": [], "dis": bad, "sure": 0, "why": ""}
+	var strong: bool = a - (5 if withered.size() and bad.is_empty() else 0) >= c
+	if strong and withered.size():
+		bad = bad + ["%s's Staff of Withering" % str(withered[0])]
+	return {"ab": "Athletics" if strong else "Acrobatics", "bonus": a if strong else c, "mode": -1 if bad.size() else 0, "adv": [], "dis": bad, "sure": 0, "why": ""}
 
 # Its roll with side (monster_side): d, and d2 when it has advantage or disadvantage. {ab, d, d2, b, tot, why, sure}
 static func them(side: Dictionary, d: int, d2 := 0) -> Dictionary:

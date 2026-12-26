@@ -91,7 +91,7 @@ static func options(ch: Dictionary) -> Array:
 const ACT_WORDS := "(?i)\\b(?:as an action|you can use an action|you use an action|you can use your action|you use your action|(?:applying|using) [^.]{0,40}takes an action|as a magic action|you can take a magic action|you take a magic action|as a utilize action)\\b"
 const BONUS_WORDS := "(?i)\\b(?:as a bonus action|you can use a bonus action|you can take a bonus action)\\b"
 const REACT_WORDS := "(?i)\\b(?:you can use your reaction|as a reaction)\\b"
-const AMMO := ["arrow", "crossbow bolt", "sling bullet", "firearm bullet", "blowgun needle"]
+const AMMO := ["ammunition", "arrow", "crossbow bolt", "sling bullet", "firearm bullet", "blowgun needle"]
 
 static func is_potion(it: Dictionary) -> bool:
 	var n := str(it.get("name", "")).strip_edges().to_lower()

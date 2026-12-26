@@ -73,7 +73,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Item | 2014 | 2024 | What the app does | Check | State |
 |---|---|---|---|---|---|
 | Adamantine Armor | p. 207 | p. 209 | A critical hit is a normal one (`item_rules.gd against_you`) | layer | right |
-| Ammunition, + 1 to + 3 | p. 207 | p. 209 | Used up by hand; the bonus never reaches the attack | | **missing** |
+| Ammunition, + 1 to + 3 | p. 207 | p. 209 | A row under the bow picks it before the shot, and it stays picked: its bonus to hit and to damage, a magic hit, one fewer each shot: `core/ammo.gd` | item_hit | **fixed** |
 | Amulet of Health | p. 207 | p. 209 | CON 19, hit points, saves | item_rules | right |
 | Amulet of Proof against Detection | p. 207 | p. 209 | Text | | at the table |
 | Amulet of the Planes | p. 207 | p. 209 | Casts Plane Shift; the DC 15 check is a note | item_play | **partly** |
@@ -84,7 +84,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | … its 10 minutes of immunity | p. 208 | p. 210 | Text | | **missing** |
 | Armor of Resistance | p. 208 | p. 210 | The DM's type | item_rules | right |
 | Armor of Vulnerability | p. 209 | p. 211 | `core/item_rules.gd curses`, `core/play.gd lift_curse`: the two vulnerabilities stay, worn or not, attuned or not, until "Curse lifted" on its card (Remove Curse or the like), which ends the attunement too | item_rules, magic_items | **fixed** |
-| Arrow, Ammunition of Slaying | p. 209 | p. 209 | Text: no DC 17, no 6d10 | | **missing** |
+| Arrow, Ammunition of Slaying | p. 209 | p. 209 | The same row; once it did damage to one of its kind: 6d10 (2014 piercing, 2024 force), half on a CON save, DC 17. On another kind the DM's card says "No effect" | item_hit | **fixed** |
 | Arrow-Catching Shield: + 2 against ranged attacks | p. 209 | p. 211 | `against_you` | layer | right |
 | … the reaction | p. 209 | p. 211 | Text | | at the table |
 | Bag of Beans, of Devouring | p. 209–210 | p. 211–212 | Text | | at the table |
@@ -326,10 +326,10 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Staffs of Fire and Frost: resistance to their own | p. 243 | p. 245 | `WORN` | item_play, srd_fixes | right |
 | Staff of Charming: an enchantment's failed save succeeds, once a dawn; turned back | p. 243 | p. 245 | Text | | **missing** |
 | Staff of Power: + 2 to hit, damage, AC, saves, spell attacks | p. 243 | p. 245 | `mods`: all of them | | right, no check |
-| Staff of Power, Power Strike: a charge, 1d6 force | p. 244 | | Its charge is its card's Use; the 1d6 is by hand | magic_items | **partly** |
+| Staff of Power, Power Strike: a charge, 1d6 force | p. 244 | | On the hit's card: 1 charge, 1d6 force: `core/item_hit.gd` | item_hit | **fixed** |
 | Staff of Power, the Magi: Retributive Strike | p. 244–245 | p. 246–247 | Text | | at the table |
 | Staff of Striking: + 3 | p. 244 | p. 246 | Yes | | right, no check |
-| Staff of Striking: up to 3 charges on a hit, 1d6 force each | p. 244 | p. 246 | "Use 1" on its card counts charges; no dice, nothing sent with the hit | | **missing** |
+| Staff of Striking: up to 3 charges on a hit, 1d6 force each | p. 244 | p. 246 | On the hit's card: None, 1, 2 or 3; the dice go to the DM as damage of their own: `core/item_hit.gd` | item_hit | **fixed** |
 | Staff of Swarming Insects: the cloud | p. 244 | p. 246 | Its charge is its card's Use; the cloud is text | magic_items | **partly** |
 | Staff of the Magi: + 2 to hit, damage, spell attacks; advantage against spells | p. 244 | p. 246 | `mods`, `WORN` | | right, no check |
 | Staff of the Magi: Spell Absorption | p. 244 | p. 246 | Text | | **missing** |
@@ -337,8 +337,8 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Staff of the Woodlands: + 2 to hit, damage, spell attacks | p. 245 | p. 247 | `mods` | | right, no check |
 | Staff of the Woodlands: the tree, a charge | p. 245 | p. 247 | Its charge is its card's Use | magic_items | at the table |
 | Staff of Thunder and Lightning: + 2 | p. 245 | p. 247 | Yes | | right, no check |
-| Staff of Thunder and Lightning: 2d6 lightning, DC 17 or Stunned on a hit; 9d6 line; 2d6 burst; each once a dawn | p. 245–246 | p. 247–248 | Text: nothing rolled, sent or counted | | **missing** |
-| Staff of Withering: a charge on a hit, 2d10 necrotic, CON DC 15 | p. 246 | p. 248 | "Use 1" counts it; no dice | | **missing** |
+| Staff of Thunder and Lightning: 2d6 lightning, DC 17 or Stunned on a hit; 9d6 line; 2d6 burst; each once a dawn | p. 245–246 | p. 247–248 | Lightning and Thunder on the hit's card, each once a dawn; 2024 also both at once for the bonus action. The 9d6 line and the 2d6 burst are text | item_hit | **partly** |
+| Staff of Withering: a charge on a hit, 2d10 necrotic, CON DC 15 | p. 246 | p. 248 | On the hit's card; the DM's device rolls the save, and Withered is disadvantage on its STR and CON checks and saves: `core/item_hit.gd` | item_hit | **fixed** |
 | Stone of Controlling Earth Elementals | p. 246 | p. 248 | Text: nothing on the map, no once a dawn | | **missing** |
 | Stone of Good Luck: + 1 to checks and saves | p. 246 | p. 248 | `WORN`: initiative and tools too. Only when equipped, not "on your person" | item_rules, srd_fixes | right |
 | Sun Blade: a bonus action, + 2, radiant, Finesse, 1d8 on undead, shortsword training | p. 246 | p. 248 | `SWITCHES`, `RIDERS`, `weapon_of` | item_play, item_rules | right |
@@ -364,7 +364,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Wand of the War Mage: + 1 to + 3 to spell attacks, no half cover | p. 249 | p. 251 | `mods`, `core/cover.gd ignores` | cover | right |
 | Wand of Web: DC 15; 2024 DC 13 | p. 249 | p. 251 | `core/item_spells.gd` | | right, no check |
 | Wand of Wonder | p. 249–250 | p. 251–252 | Charges; the d100 table is text, rolled by hand | | at the table |
-| Wands and staffs: the last charge: a d20, on a 1 it's gone (Power, the Magi on a 20: charges back) | p. 243–250 | p. 245–251 | A line, and only where there are charges to pick (Fireballs, Magic Missiles); a Wand of Web or Staff of Fire says nothing, and nothing is rolled | | **partly** |
+| Wands and staffs: the last charge: a d20, on a 1 it's gone (Power, the Magi on a 20: charges back) | p. 243–250 | p. 245–251 | Asked as soon as it's spent, by the item's own words, whatever spent it: a card with the d20, and what a 1 or a 20 does is done: `core/item_hit.gd last` | item_hit | **fixed** |
 | Wands of Binding (DC 17), Fireballs, Lightning Bolts, Magic Detection, Magic Missiles, Polymorph (DC 15): costs, levels, 7 or 3 charges, back at dawn; 2024 3 charges at most | p. 248–249 | p. 250–251 | `core/item_spells.gd` | item_play | right |
 | Weapon, + 1 to + 3 | p. 250 | p. 253 | To hit and damage, every weapon | item_rules | right |
 | Weapon of Warning: advantage on initiative | | p. 253 | `WORN`, yours | | right, no check |
@@ -388,8 +388,8 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 
 ## What's left, the ones a table meets most often first
 
-1. **Charges spent on a hit**, asked as a smite is: the Staffs of Striking, Withering, Power, Thunder and Lightning. Pictures first.
-2. **+ N ammunition** and slaying ammunition, picked as you shoot. Pictures first.
+1. The Staff of Thunder and Lightning's line and burst (9d6 and 2d6, each once a dawn).
+2. Done 2026-12-25: charges spent on a hit, magic ammunition, the last charge's d20.
 3. The Rod of Lordly Might's Drain Life and Paralyze on a hit. A lasting potion given to another.
 4. An item's reaction: the Staff of Charming, the Acrobat's + 5 AC.
 5. Summons on the map: the Bag of Tricks, the elementals, the Python, the berserkers. The Carpet's speed.
@@ -398,4 +398,4 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 8. The helm's other gifts by its gems, and the DM's own number of gems or Wishes (the app rolls them; nothing to type them in).
 9. The Elixir of Health's and the Potion of Vitality's conditions; the Ring of Elemental Command's resistances and speeds; Regeneration;
    Spell Storing; the Rod of Absorption; the tomes and manuals.
-10. The last charge's d20; copying a scroll to the spellbook with its Arcana check; crafting, and values by rarity.
+10. Copying a scroll to the spellbook with its Arcana check; crafting, and values by rarity.

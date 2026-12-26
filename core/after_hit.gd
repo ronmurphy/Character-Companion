@@ -20,14 +20,15 @@ const Play := preload("res://core/play.gd")
 const Rules := preload("res://core/engine.gd")
 const Edition := preload("res://core/edition.gd")
 const Effects := preload("res://core/effects.gd")
+const ItemHit := preload("res://core/item_hit.gd")
 
 # What the DM's device can be asked for, and the save against it ("": none).
-# The last five: 2024's Cunning Strike (core/cunning.gd).
+# Knock to Obscure: 2024's Cunning Strike (core/cunning.gd). Wither: the Staff of Withering's (core/item_hit.gd).
 const SAVE := {"Stun": "con", "Topple": "dex", "Push": "str", "Addle": "", "NoReact": "",
-	"Knock": "con", "Poison": "con", "Dazed": "con", "Trip": "dex", "Obscure": "dex"}
+	"Knock": "con", "Poison": "con", "Dazed": "con", "Trip": "dex", "Obscure": "dex", "Wither": "con"}
 const PUSH_FT := 15
 const WORDS := {"Stun": "Stunning Strike", "Topple": "Topple", "Push": "Push", "Addle": "Addle", "NoReact": "No reactions",
-	"Knock": "Knock Out", "Poison": "Poison", "Dazed": "Daze", "Trip": "Trip", "Obscure": "Obscure"}
+	"Knock": "Knock Out", "Poison": "Poison", "Dazed": "Daze", "Trip": "Trip", "Obscure": "Obscure", "Wither": "Withering"}
 # The condition a failed save puts on.
 const COND := {"Stun": "Stunned", "Topple": "Prone", "Trip": "Prone", "Knock": "Unconscious", "Poison": "Poisoned", "Obscure": "Blinded"}
 const AGAIN := ["Knock", "Poison"]  # for a minute, and the save again at the end of each of its turns
@@ -73,7 +74,8 @@ static func stuns(ch: Dictionary, a: Dictionary, far := false) -> bool:
 
 # Everything this hit can do, a group a line on the card: [{key, head, most (how many of it), opts: [{p, t (its button),
 # save, dc, y24}]}]. a: the attack. at: {far: it was thrown, turns: there's a turn to count by, flurry: it's one of
-# Flurry of Blows' strikes, stunned: this turn's Stunning Strike is used}.
+# Flurry of Blows' strikes, stunned: this turn's Stunning Strike is used, bonus, crit: core/item_hit.gd's}. An item's
+# charges come last: key "item", its options with item (core/item_hit.gd groups).
 static func groups(ch: Dictionary, a: Dictionary, at := {}) -> Array:
 	var out := []
 	var y24 := Edition.is_2024(ch)
@@ -87,6 +89,7 @@ static func groups(ch: Dictionary, a: Dictionary, at := {}) -> Array:
 		var n := dc(ch)
 		out.append({"key": "hand", "most": 1, "head": "Open Hand · %sfree, pick one" % ("" if at.get("flurry", false) else "if it's Flurry of Blows' · "),
 			"opts": ["Topple", "Push", "Addle" if y24 else "NoReact"].map(func(p): return {"p": p, "t": "Push 15 ft" if p == "Push" else WORDS[p], "save": SAVE[p], "dc": n, "y24": y24})})
+	out.append_array(ItemHit.groups(ch, a, at))
 	return out
 
 # What was picked, in a sentence for the card: "The Bandit saves against your DC 14: CON or Stunned until your next
@@ -94,6 +97,8 @@ static func groups(ch: Dictionary, a: Dictionary, at := {}) -> Array:
 static func sentence(to: String, picks: Array) -> String:
 	if picks.is_empty():
 		return ""
+	var ours := picks.filter(func(o): return ItemHit.is_ours(o))
+	picks = picks.filter(func(o): return not ItemHit.is_ours(o))
 	var saves := picks.filter(func(o): return str(o.save) != "")
 	var said := []
 	if saves.size():
@@ -107,6 +112,7 @@ static func sentence(to: String, picks: Array) -> String:
 				said.append("It can't make opportunity attacks %s." % till("Addle", true))
 			"NoReact":
 				said.append("It can't take reactions %s." % till("NoReact", false))
+	said.append_array(ours.map(func(o): return ItemHit.does(o)))
 	return " ".join(said)
 
 static func or_else(o: Dictionary) -> String:
@@ -138,7 +144,11 @@ static func clean(m) -> Dictionary:
 	var out := []
 	for x in (m.do as Array).slice(0, 12):
 		if x is Dictionary and SAVE.has(str(x.get("p", ""))) and not out.any(func(o): return o.p == str(x.p)):
-			out.append({"p": str(x.p), "dc": clampi(int(U.num(x.get("dc"))), 1, 30), "y24": x.get("y24", false) == true})
+			var one := {"p": str(x.p), "dc": clampi(int(U.num(x.get("dc"))), 1, 30), "y24": x.get("y24", false) == true}
+			if str(x.get("name", "")) != "":  # an item's: its own name, and magic (Magic Resistance counts)
+				one["name"] = str(x.name).left(24)
+				one["magic"] = true
+			out.append(one)
 	out = out.filter(func(o): return o.p == "Knock") + out.filter(func(o): return o.p != "Knock")  # (out cold, it fails the DEX save)
 	return {"on": str(m.get("on", "")).left(16), "do": out} if out.size() else {}
 

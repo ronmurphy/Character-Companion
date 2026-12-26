@@ -149,3 +149,8 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **2014's infernal wound** grows with each hit of that devil on the one it wounded, with no second save. 2024's: one wound, whoever makes it, and a second doesn't start its minute again.
 - **Hit points "lost"** (an infernal wound, a 2014 stirge) aren't damage: nothing resists or halves them.
 - **A troll** that drops to 0 during its own turn isn't dead: its next turn says. Fire or acid on its own turn stops the next turn's Regeneration, not this one's. Chill Touch stops it too.
+- **A staff's charges on a hit** are spent once the hit is known, and their dice are doubled on a critical hit, as a smite's. Called a miss within a minute, they come back; the damage they did is the DM's to undo.
+- **Withered** lasts an hour, so it stays on for the whole fight; the DM's tap takes it off. The player's own second hit with it doesn't add to it.
+- **Magic ammunition** is gone once it's shot, hit or miss, as plain arrows are; the rules only say it's no longer magical once it hits. Gear's + puts one back that missed and was found.
+- **A slaying arrow's 6d10** hang on a save, so a critical hit doesn't double them. Both years' Thunder lasts until the end of the attacker's next turn.
+- **An item's last charge:** the d20 isn't a choice, so a card tapped away is rolled by the app.

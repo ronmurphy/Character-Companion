@@ -106,6 +106,8 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 		out.adv.append("dodging")
 	if how.get("staggered") is Array and (how.staggered as Array).size():  # 2024's Staggering Blow, its next save (stagger_used)
 		out.dis.append("%s's Staggering Blow" % str(how.staggered[0]))
+	if ab in ["str", "con"] and how.get("withered") is Array and (how.withered as Array).size():
+		out.dis.append("%s's Staff of Withering" % str(how.withered[0]))
 	if str(how.get("defied", "")) != "":  # a ghoul near a ghast (_ghast_near)
 		out.adv.append("%s's Turn Defiance" % str(how.defied))
 	if str(how.get("aura", "")) != "":
@@ -235,6 +237,7 @@ static func at(net, tk: Dictionary, ab: String, how := {}) -> Dictionary:
 		conds = e.get("conds", [])
 		h["fight"] = not e.is_empty()
 		h["staggered"] = load("res://core/fight.gd").staggered(e)
+		h["withered"] = load("res://core/fight.gd").mast_by(e, "Wither")
 	if net != null and h.get("turns", false) == true and str(st.get("name", "")).to_lower().contains("ghoul"):
 		if not h.get("defied") is String:
 			h["defied"] = ghast_by(net.table_tokens(), tk, maxi(1, int(net.grid_feet())))

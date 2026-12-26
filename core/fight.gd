@@ -1011,7 +1011,7 @@ static func mast_word(m: Dictionary) -> String:
 		return ""
 	if cantrip(m):
 		return ("%s by %s" if str(m.get("p", "")) != "Grave" else "%s: worse against %s") % [str(m.spell), str(m.get("name", "?"))]
-	return "%s by %s" % [{"Sap": "Sapped", "Slow": "Slowed", "Vex": "Vexed", "Hamstring": "Hamstrung", "Stagger": "Staggered", "Sunder": "Sundered", "Daze": "Half speed", "Addle": "Addled", "NoReact": "No reactions", "Dazed": "Dazed", "Guiding": "Guiding Bolt", "Oil": "Oiled"}.get(str(m.get("p", "")), str(m.get("p", ""))), str(m.get("name", "?"))]
+	return "%s by %s" % [{"Sap": "Sapped", "Slow": "Slowed", "Vex": "Vexed", "Hamstring": "Hamstrung", "Stagger": "Staggered", "Sunder": "Sundered", "Daze": "Half speed", "Addle": "Addled", "NoReact": "No reactions", "Dazed": "Dazed", "Guiding": "Guiding Bolt", "Oil": "Oiled", "Wither": "Withered"}.get(str(m.get("p", "")), str(m.get("p", ""))), str(m.get("name", "?"))]
 
 static func mast_why(m: Dictionary) -> String:
 	var who := str(m.get("name", "?"))
@@ -1027,6 +1027,7 @@ static func mast_why(m: Dictionary) -> String:
 		"Sunder": return "The next attack on it by anyone but %s gets +5, until %s's turn. Tap: off" % [who, who]
 		"Daze": return ("Half its speed until %s's turn. Tap: off" if m.get("saved", false) else "Half its speed, and the next attack on it has advantage, until %s's turn. Tap: off") % who
 		"Oil": return "Fire that hurts it deals 5 more, once, till the oil dries (a minute). Tap: off"
+		"Wither": return "Disadvantage on its Strength and Constitution checks and saves, for an hour. Tap: off"
 		"Addle": return "No opportunity attacks until its own turn starts. Tap: off"
 		"NoReact": return "No reactions until %s's next turn ends. Tap: off" % who
 		"Guiding": return "The next attack roll on it has advantage, until %s's next turn ends. Tap: off" % who

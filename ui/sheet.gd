@@ -68,6 +68,7 @@ const ClassPlay := preload("res://core/class_play.gd")
 const Again := preload("res://core/again.gd")
 const SlotsBack := preload("res://core/slots_back.gd")
 const AfterHit := preload("res://core/after_hit.gd")
+const ItemHit := preload("res://core/item_hit.gd")
 const AfterUi := preload("res://ui/after_hit.gd")
 const Cunning := preload("res://core/cunning.gd")
 const CunningUi := preload("res://ui/cunning.gd")
@@ -1612,7 +1613,21 @@ func _page_sheet(page: VBoxContainer) -> void:
 	var tr := _trackers_card()
 	if tr:
 		page.add_child(tr)
-	page.add_child(_attacks_card())
+	_atk_box = K.VB(0, [_attacks_card()])
+	page.add_child(_atk_box)
+
+# An arrow picked, or the last one of its kind shot: this card alone made again (what a hit asks may be up).
+var _atk_box: Control
+
+func _attacks_again() -> void:
+	s = Rules.compute(ch)
+	if is_instance_valid(_atk_box) and _atk_box.is_inside_tree():
+		for c in _atk_box.get_children():
+			_atk_box.remove_child(c)
+			c.queue_free()
+		_atk_box.add_child(_attacks_card())
+		_refresh_locks()
+	_status_saved()
 
 # While your own dice roll, the card keeps the hit points it showed, so a heal isn't given away before
 # they land (the user's test, 2026-12-21); then this card alone is made again.
@@ -2071,6 +2086,8 @@ func _attacks_card() -> Control:
 		first = false
 		var kind: String = {"weapon": "Weapon", "unarmed": "Melee", "spell": "Cantrip"}.get(a.kind, "")
 		var note := str(a.get("notes", ""))
+		if a.has("ammo"):
+			kind = Ammo.with_words(a.ammo, Ammo.player_kind(a))  # (first: the line is cut short beside a Mastery)
 		var rm := RegEx.create_from_string("Range \\(([^)]*)\\)").search(note)
 		var sub: String = kind + (" · " + rm.get_string(1) + " ft" if rm else (" · " + note if a.kind == "spell" else ""))
 		var amw: String = Ammo.mine_words(ch, a)  # "19 arrows", when the DM counts them
@@ -2107,6 +2124,9 @@ func _attacks_card() -> Control:
 		if a.kind != "spell":
 			K.on_hold(name_col, _pin_menu.bind("a:" + str(a.name), str(a.name)))
 		v.add_child(K.HB(10, [K.expand(name_col), K.center_v(hit), dmg]))
+		var arrows := ammo_row(a)
+		if arrows != null:
+			v.add_child(arrows)
 	# Why they're locked (the turn lock): "Not your turn: Ann is up.", "Both attacks used (2 of 2)."
 	_lock_why = K.L("", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	_lock_why.name = "LockWhy"
@@ -2406,12 +2426,55 @@ func _loading_used(a: Dictionary) -> void:
 		var tu: Dictionary = net.my_turn()
 		tu["loading"] = U.dg(tu, "loading").merged({str(a.name): int(U.dg(tu, "loading").get(str(a.name), 0)) + 1}, true)
 
+# Magic ammunition in Gear for this bow: which one it shoots, picked before the shot, and it stays picked (core/ammo.gd;
+# the user's pick A, 2026-12-25: mockups/shots/app/srd-7-14-options-spend-on-hit.jpg). null with none. In the turn's
+# list too (ui/turn_ui.gd _attack_list): after() once one is tapped.
+func ammo_row(a: Dictionary, after := Callable()) -> Control:
+	var k := Ammo.player_kind(a)
+	var ms := Ammo.magics(ch, k)
+	if ms.is_empty():
+		return null
+	var on := str(a.get("ammo", {}).get("id", ""))
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", int(6 * K.S))
+	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var n := Ammo.have(ch, k)
+	for m in [{"id": "", "t": "Plain", "n": n}] + ms:
+		var c := K.P({"fill": Color(0, 0, 0, 0), "radius": 14}, K.L(str(m.t) + (" (%d)" % int(m.n) if int(m.n) >= 0 else ""), t.fb, 13, t.accent if str(m.id) == on else t.text), [12, 6, 12, 6])
+		c.add_theme_stylebox_override("panel", _chip_box(str(m.id) == on))
+		c.name = "Ammo_" + (str(m.t).replace(" ", "") if str(m.id) != "" else "Plain")
+		K.on_tap(c, func():
+			Ammo.pick(ch, k, str(m.id))
+			_attacks_again()
+			if after.is_valid():
+				after.call())
+		c.mouse_filter = Control.MOUSE_FILTER_STOP
+		flow.add_child(c)
+	var one := k.trim_suffix("s")
+	var v := K.VB(5, [K.L(("%s, and how many are left" % (one.left(1).to_upper() + one.substr(1))).to_upper(), t.fb, 10, t.text2), flow])
+	v.name = "AmmoRow"
+	return v
+
+# A bow with the arrow picked by now: its button (the rail's, the turn's list) may be from before the pick, or from
+# before the last one was shot.
+func _bow_now(a: Dictionary) -> Dictionary:
+	var k := Ammo.player_kind(a)
+	if k == "" or str(a.get("ammo", {}).get("id", "")) == str(Ammo.picked(ch, k).get("id", "")):
+		return a
+	for x in Rules.compute(ch).attacks:
+		if str(x.name) == str(a.name) and str(x.get("item", "")) == str(a.get("item", "-")):
+			var out := a.merged(x, true)
+			if not x.has("ammo"):
+				out.erase("ammo")
+			return out
+	return a
+
 # Ammunition, when the DM counts it (core/ammo.gd, the table's rule; the user, 2026-12-19: "needs
 # to also count for the players if the DM has the option enabled"). Before the shot: with none of
 # that kind in Gear, how many (10 · 20 · 40, put in Gear); with none left, "Roll anyway" (arrows the
 # app doesn't know about). True: nothing rolled.
 func _ammo_block(a: Dictionary) -> bool:
-	var k: String = Ammo.player_kind(a) if Ammo.on() else ""
+	var k: String = Ammo.player_kind(a) if Ammo.on() and not a.has("ammo") else ""  # (a magic one is picked: it's there)
 	if k == "":
 		return false
 	var n: int = Ammo.have(ch, k)
@@ -2432,7 +2495,14 @@ func _ammo_block(a: Dictionary) -> bool:
 # After the to-hit: one fewer, said under the roll ("19 arrows left").
 # The roll card's last line ("18 arrows left"), [] when nothing was counted: under the to-hit and
 # damage, so the numbers keep their place, and not in the table's History (it isn't a roll).
+# A magic one always goes, whether the DM counts or not: "once it hits a target, the ammunition is no longer magical".
 func _ammo_used(a: Dictionary) -> Array:
+	if a.has("ammo"):
+		var m: Dictionary = a.ammo
+		var kd := Ammo.player_kind(a)
+		var left := Ammo.use_magic(ch, str(m.id), kd if kd != "" else str(m.kind))
+		_attacks_again.call_deferred()
+		return [["%s: %s" % [m.t, "%d left" % left if left > 0 else "that was your last one"], t.text2 if left > 0 else t.danger]]
 	var k: String = Ammo.player_kind(a) if Ammo.on() else ""
 	if k == "" or Ammo.have(ch, k) <= 0:
 		return []
@@ -3020,6 +3090,8 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	if a.has("off"):  # a Sun Blade with no blade out (core/engine.gd)
 		_toast(str(a.name), str(a.off), "")
 		return
+	if free in ["", "Nick"]:
+		a = _bow_now(a)
 	if str(a.get("kind", "")) == "spell" and _no_casting(str(a.name), {}, rail_attack.bind(a, bonus, opp)):  # a cantrip on the rail
 		return
 	if opp:
@@ -3138,11 +3210,12 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	await _smite(a, h[2] == 20 or auto, true, rr)
 	await _gift(a, h[2] == 20 or auto, true, rr)
 	_coat(a, h[2] == 20 or auto, rr, coat)
-	await _after(a, true, int(h[1]), int(dm[1]) + int(rr.add), rr)
+	await _slay(a, rr)
+	await _after(a, true, int(h[1]), int(dm[1]) + int(rr.add), rr, h[2] == 20 or auto)
 	if free == "":
 		_cleave_watch(a)
 	_send_attack(str(a.name), int(h[1]), h[2] == 20, int(dm[1]) + int(rr.add), _dmg_type(a), false,
-		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": mast, "critical": h[2] == 20 or auto}.merged({"miss_half": true} if half else {}).merged(GearUse.on_hit("net", _rules() == "2024") if a.has("net") else {}))
+		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": mast, "critical": h[2] == 20 or auto}.merged({"miss_half": true} if half else {}).merged(GearUse.on_hit("net", _rules() == "2024") if a.has("net") else {}).merged({"wm": "magic"} if a.has("ammo") else {}))  # (its last magic arrow is gone from the bow by now)
 	if half:
 		h[3].append(["On a miss, half of it all the same (Potent Cantrip)", t.text2])
 	var ml := Mastery.if_line(ch, a)
@@ -3351,7 +3424,9 @@ func _roll_damage(a: Dictionary) -> void:
 		await _brutal_dice(a, lh.get("crit", false) or lh.get("auto", false), rr)
 	await _smite(a, recent and (lh.get("crit", false) or lh.get("auto", false)), recent and not lh.get("miss", false), rr)
 	await _gift(a, recent and (lh.get("crit", false) or lh.get("auto", false)), recent and not lh.get("miss", false), rr)
-	await _after(a, recent and not lh.get("miss", false), int(lh.get("roll", 0)), int(dm[1]) + int(rr.add), rr)
+	if recent and not lh.get("miss", false):
+		await _slay(a, rr)
+	await _after(a, recent and not lh.get("miss", false), int(lh.get("roll", 0)), int(dm[1]) + int(rr.add), rr, recent and (lh.get("crit", false) or lh.get("auto", false)))
 	_toast("%s damage" % a.name, [[dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])), [[str(dm[1]) if dm.size() < 3 else "—", dmg_col()]] + _rider_right(rr))
 	if not (recent and lh.get("miss", false)):
 		_send_attack(str(a.name), int(lh.roll) if recent else null, recent and lh.get("crit", false), int(dm[1]) + int(rr.add), _dmg_type(a), false,
@@ -3455,7 +3530,8 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 		# (The off hand's and Cleave's own names: ui/turn_ui.gd _offhand_list, _cleave_ask. A review, 2026-12-25.)
 		for a in s.attacks:
 			if str(a.get("name", "")) == what.trim_suffix(" (off-hand)").trim_suffix(" (Cleave)"):
-				r["wm"] = Play.weapon_stuff(ch, a)
+				if not extra.has("wm"):
+					r["wm"] = Play.weapon_stuff(ch, a)
 				if what.begins_with("Vorpal"):
 					r["past"] = "slashing"  # a resistance it ignores (core/monsters.gd after_defences)
 				break
@@ -4547,7 +4623,7 @@ func _drink_heals() -> void:
 const OWED := {"_smite_wait": ["_smite_verdict", "_smite_ask"], "_brutal_wait": ["_brutal_verdict", "_brutal_ask"], "_gift_wait": ["_gift_verdict", "_gift_ask"],
 	"_cleave_wait": ["_cleave_verdict", "_cleave_ask"], "_strike_wait": ["_strike_verdict", "_strike_ask"], "_turn_wait": ["_turn_verdict", "_turn_ask"],
 	"_after_wait": ["_after_verdict", "_after_ask"], "_coat_wait": ["_coat_verdict", "_coat_go"], "_sneak_wait": ["_sneak_verdict", "_sneak_ask"], "_drain_wait": ["_drain_verdict", "_drain_ask"], "_walk_wait": ["_walk_verdict", "_walk_ask"], "_vital_wait": ["_vital_verdict", "_vital_ask"],
-	"_prey_wait": ["_prey_verdict", "_prey_ask"]}
+	"_prey_wait": ["_prey_verdict", "_prey_ask"], "_slay_wait": ["_slay_verdict", "_slay_ask"]}
 var _missed := []  # the swings the DM's device called a miss: [{key, w}], for a minute more
 var _asks := []  # the questions on hits: [{key, w}], the first one up, the others behind it
 
@@ -4573,7 +4649,7 @@ func _line_says(key: String, w: Dictionary, e: Dictionary) -> String:
 	w["down"] = e.get("down", false) == true
 	if w.down and not key in ["_cleave_wait", "_sneak_wait", "_drain_wait", "_walk_wait", "_vital_wait", "_prey_wait"]:
 		return "no"
-	if (key in ["_gift_wait", "_vital_wait", "_prey_wait"] or (key == "_coat_wait" and w.coat.p.once)) and int(e.get("taken", 1)) <= 0:
+	if (key in ["_gift_wait", "_vital_wait", "_prey_wait", "_slay_wait"] or (key == "_coat_wait" and w.coat.p.once)) and int(e.get("taken", 1)) <= 0:
 		return "no"  # ("and deal damage to it"; a poison that needs a wound)
 	return "hit"
 
@@ -4632,7 +4708,7 @@ func _owed(attack: String) -> bool:
 
 # Turning a phone or unfolding one makes the sheet anew (main.gd _on_resize): what a hit still waits for or asks,
 # and what's used this turn, goes over to the new one.
-const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_coat_wait", "_after_told", "_after_spent", "_stunned", "_missed", "_drain_wait", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit", "_walk_wait", "_vital_wait", "_prey_wait", "_preyed", "_studied"]
+const CARRY := ["_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_coat_wait", "_after_told", "_after_spent", "_stunned", "_missed", "_drain_wait", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit", "_walk_wait", "_vital_wait", "_prey_wait", "_preyed", "_studied", "_slay_wait", "_last_due"]
 
 func _hear(net, verdict: Callable) -> void:
 	if not net.combat_changed.is_connected(verdict):
@@ -4676,6 +4752,8 @@ func _carried(over: Dictionary) -> void:
 		_hear(net, _after_heard)
 	if _after_spent.size():
 		_hear(net, _after_back)
+	if _last_due.size():
+		_last_go()
 
 # ---------- a miss that can still be turned (core/again.gd: Stroke of Luck, 2024's Peerless Skill) ----------
 # Only the DM's device knows an attack missed. The attack goes with the id its History line is to have (r.log), so
@@ -5254,14 +5332,14 @@ var _after_wait := []  # [{name, a, at (core/after_hit.gd groups), turn, ms, tg,
 var _after_told := []  # what the DM's device was asked for: [{log, ms, to}], until it says what came of it
 var _stunned := ""  # the turn 2024's Stunning Strike was used in (anyone's: an opportunity attack can stun too)
 
-func _after(a: Dictionary, hit: bool, total: int, dmg: int, rr: Dictionary) -> void:
+func _after(a: Dictionary, hit: bool, total: int, dmg: int, rr: Dictionary, crit := false) -> void:
 	if not hit:
 		return
 	var net = _table()
 	var turn := _any_turn_key(net)
 	var tu: Dictionary = net.my_turn() if net != null and net.role != "" and net.is_my_turn() else {}
 	var nth := int(tu.get("attacks", 0)) - int(tu.get("flurry_at", 0))  # (this swing counted already)
-	var at := {"far": _thrown_far(a), "turns": turn != "", "stunned": turn != "" and _stunned == turn,
+	var at := {"far": _thrown_far(a), "crit": crit, "bonus": _bonus_free(turn), "turns": turn != "", "stunned": turn != "" and _stunned == turn,
 		"flurry": str(tu.get("bonus_by", "")).begins_with("Flurry of Blows") and nth >= 1 and nth <= int(tu.get("flurry", 0))}
 	var groups := AfterHit.groups(ch, a, at)
 	if groups.is_empty():
@@ -5271,8 +5349,23 @@ func _after(a: Dictionary, hit: bool, total: int, dmg: int, rr: Dictionary) -> v
 		_hear(net, _after_verdict)
 		return
 	var picks := await _after_pick("%s: if it hits" % str(a.name), "%d to hit · %s" % [total, ("%d %s" % [dmg, _dmg_type(a)]).strip_edges()], groups, "the target")
+	var r: Array = await _item_dice(picks)
 	for o in _after_paid(picks, turn):
-		rr.lines.append(["%s: %s" % [str(o.t), AfterHit.sentence("the target", [o])], t.accent])
+		if not ItemHit.is_ours(o):
+			rr.lines.append(["%s: %s" % [str(o.t), AfterHit.sentence("the target", [o])], t.accent])
+			continue
+		if str(o.dice) != "":
+			rr.lines.append(["%s: %s %s" % [ItemHit.title([o]), r[0], o.type], t.accent])
+			_rider_add(rr, int(r[1]), str(o.type), _dmg_type(a))
+		var sv := ItemHit.save(o)
+		if not sv.is_empty():
+			rr.lines.append(["%s: a CON save against DC %d, or %s" % [sv.name, int(sv.dc), ItemHit.or_else(o)], t.accent])
+		_last_charge(str(o.id))
+
+# The bonus action is there to take: no turns to count by, or it's mine and it isn't used.
+func _bonus_free(turn: String) -> bool:
+	var net = _table()
+	return turn == "" or net == null or (net.is_my_turn() and net.act_block("bonus") == "")
 
 func _after_verdict() -> void:
 	for w in _after_wait.duplicate():
@@ -5287,38 +5380,200 @@ func _after_ask(w: Dictionary) -> void:
 	if not await _ask_turn("_after_wait", w):
 		return
 	# As it is now: the last point or this turn's Stunning Strike may have gone to the question before it.
-	var groups := AfterHit.groups(ch, w.a, (w.at as Dictionary).merged({"stunned": str(w.turn) != "" and _stunned == str(w.turn)}, true))
+	# (A miss turned into a 20 meanwhile: _turn_asked says crit.)
+	var groups := AfterHit.groups(ch, w.a, (w.at as Dictionary).merged({"stunned": str(w.turn) != "" and _stunned == str(w.turn), "bonus": _bonus_free(str(w.turn)), "crit": w.at.get("crit", false) or w.get("crit", false)}, true))
 	var picks := []
 	if groups.size():
 		picks = await _after_pick("%s hits" % str(w.name), str(w.get("said", "")), groups, str(w.tg.get("name", "it")), _called_off.bind(w))
 		if not is_inside_tree():
 			return  # asked again on the new sheet (_carry)
+	if picks.any(func(o): return ItemHit.is_ours(o)) and _fell(w):  # someone else dropped it while this was asked
+		picks = picks.filter(func(o): return not ItemHit.is_ours(o))
+		_toast(str(w.name), "%s is down already: nothing spent" % str(w.tg.get("name", "it")), "")
+	var r: Array = await _item_dice(picks)  # before it's paid for: a phone turned while the dice are typed asks again
+	if not is_inside_tree():
+		return
 	_ask_done(w)
 	if _missed_now("_after_wait", w):
 		return
 	picks = _after_paid(picks, str(w.turn))
 	if picks.is_empty():
 		return
-	if picks.any(func(o): return str(o.p) == "Stun"):
-		_after_spent.append({"line": str(w.log), "turn": str(w.turn), "name": str(w.name), "off": false, "ms": Time.get_ticks_msec()})
+	var ours := picks.filter(func(o): return ItemHit.is_ours(o))
+	picks = picks.filter(func(o): return not ItemHit.is_ours(o))
+	var stun: bool = picks.any(func(o): return str(o.p) == "Stun")
+	if stun or ours.size():
+		_after_spent.append({"line": str(w.log), "turn": str(w.turn), "name": str(w.name), "off": false, "ms": Time.get_ticks_msec(), "stun": stun, "items": ours, "did": int(r[1])})
 		_hear(_table(), _after_back)
+	if ours.size():
+		_item_strike(ours, r, w)
+	if picks.is_empty():
+		return
 	var names := " and ".join(picks.map(func(o): return str(o.t)))
 	_after_told.append({"log": str(w.log), "ms": Time.get_ticks_msec(), "to": str(w.tg.get("name", "it"))})
 	_hear(_table(), _after_heard)
 	_send_attack(names, null, false, 0, "", false, {"aim": w.tg, "nofx": true, "after": {"on": str(w.log), "do": picks.map(func(o): return {"p": o.p, "dc": o.dc, "y24": o.y24})}})
 
-# What was picked, its point spent; without what there's no point for.
+# An item's dice among the picks, rolled: ["", 0] with none.
+func _item_dice(picks: Array) -> Array:
+	for o in picks:
+		if ItemHit.is_ours(o) and str(o.dice) != "":
+			return await _roll_text_real(str(o.dice), ItemHit.title([o]))
+	return ["", 0]
+
+# What an item's charges add to a hit (core/item_hit.gd), paid already: damage of its own on the DM's device, with its own
+# Undo as Sneak Attack's has, and the save with it. r: its dice.
+func _item_strike(ours: Array, r: Array, w: Dictionary) -> void:
+	var net = _table()
+	var name := ItemHit.title(ours)
+	var typ := ""
+	for o in ours:
+		typ = str(o.type) if str(o.type) != "" else typ
+	var saves := ours.map(func(o): return ItemHit.save(o)).filter(func(x): return not x.is_empty())
+	var lines := [["%s: %s %s" % [name, r[0], typ], t.accent]] if str(r[0]) != "" else []
+	lines.append_array(saves.map(func(x): return ["%s: a CON save against DC %d" % [x.name, int(x.dc)], t.accent]))
+	_toast(name, lines, [[str(r[1]), dmg_col()]] if int(r[1]) > 0 else "")
+	var more := {"rolls": _said_rolls(lines), "aim": w.tg, "wm": "magic", "nofx": true}
+	if saves.size():
+		more.merge({"log": net.new_id(), "after": {"on": "", "do": saves}})
+		_after_told.append({"log": more.log, "ms": Time.get_ticks_msec(), "to": str(w.tg.get("name", "it"))})
+		_hear(net, _after_heard)
+	_send_attack(name, null, false, int(r[1]), typ, false, more)
+	_last_charge(str(ours[0].id))
+
+# ---------- a slaying arrow (core/ammo.gd SLAY) ----------
+# "If a creature of the associated type takes damage from the ammunition": known once the DM's device says so. Whether it's
+# one: its stat block, when this device has it, or the player says. The DM's device has the last word (r.slays: "No effect").
+var _slay_wait := []  # [{name, m (core/ammo.gd magic_of), ms, seen, tg}]
+
+func _slay(a: Dictionary, rr: Dictionary) -> void:
+	var m := U.dg(a, "ammo")
+	if str(m.get("slay", "")) == "":
+		return
+	if _to_dm():
+		var net = _table()
+		_slay_wait.append({"name": str(a.name), "m": m, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
+		_hear(net, _slay_verdict)
+		return
+	if await _ask_type(str(m.name), ["yes", "no"], "", {"yes": "Yes, roll %s" % Ammo.SLAY.dice, "no": "No"}, "is it %s?" % Ammo.a_foe(str(m.slay)), "Only if it hits and does damage.") != "yes":
+		return
+	var r: Array = await _roll_text_real(str(Ammo.SLAY.dice), str(m.name))
+	rr.lines.append(["%s: %s %s if it takes damage, half of it on a CON save against DC %d" % [str(m.name), r[0], _slay_type(), int(Ammo.SLAY.dc)], t.accent])
+	rr.maybe = int(rr.maybe) + int(r[1])
+
+func _slay_type() -> String:
+	return "force" if _rules() == "2024" else "piercing"
+
+func _slay_verdict() -> void:
+	for w in _slay_wait.duplicate():
+		var word := _word("_slay_wait", w)
+		if word == "":
+			continue
+		_slay_wait.erase(w)
+		for o in _slay_wait:
+			(o.seen as Array).append(str(w.get("line", "")))  # that line was this shot's
+		if word == "hit":
+			_slay_ask(w)
+
+func _slay_ask(w: Dictionary) -> void:
+	if not await _ask_turn("_slay_wait", w):
+		return
+	var slay := str(w.m.slay)
+	var to := str(w.tg.get("name", "it"))
+	var st: Dictionary = load("res://core/monsters.gd").of(w.tg)
+	var known: bool = slay in Ammo.FOES and str(st.get("type", "")) != ""
+	if known and not load("res://core/save_edge.gd")._is(st, slay):
+		_ask_done(w)
+		return
+	if not known:
+		var got := await _ask_type(str(w.m.name), ["yes", "no"], "", {"yes": "Yes, roll %s" % Ammo.SLAY.dice, "no": "No"}, "is %s %s?" % [to, Ammo.a_foe(slay)],
+			"It takes %s %s more, or half of it on a CON save against DC %d. On any other creature it's only an arrow." % [Ammo.SLAY.dice, _slay_type(), int(Ammo.SLAY.dc)])
+		if not is_inside_tree():
+			return  # asked again on the new sheet (_carry)
+		if got != "yes":
+			_ask_done(w)
+			return
+	var r: Array = await _roll_text_real(str(Ammo.SLAY.dice), str(w.m.name))
+	if not is_inside_tree():
+		return
+	_ask_done(w)
+	if _missed_now("_slay_wait", w):
+		return
+	if _fell(w):
+		_toast(str(w.m.name), "%s is down already" % to, "")
+		return
+	var lines := [["%s: %s %s" % [str(w.m.name), r[0], _slay_type()], t.accent]]
+	_toast(str(w.m.name), lines + [["%s makes a CON save against DC %d for half" % [_cap(to), int(Ammo.SLAY.dc)], t.text2]], [[str(r[1]), dmg_col()]])
+	_send_attack(str(w.m.name), null, false, int(r[1]), _slay_type(), true, {"save_ab": "con", "dc": int(Ammo.SLAY.dc), "half": true, "magic": true, "aim": w.tg, "nofx": true,
+		"rolls": _said_rolls(lines), "slays": slay})
+
+# ---------- an item's last charge (core/item_hit.gd last) ----------
+# "If you expend the last charge, roll a d20": asked once what it did is done. Tapped away, the app rolls it: the item
+# doesn't leave it out.
+var _last_due := []  # the items' ids, the first one asked now
+
+func _last_charge(id: String) -> void:
+	if ItemHit.last(ch, id).is_empty() or id in _last_due:
+		return
+	_last_due.append(id)
+	if _last_due.size() == 1:
+		_last_go.call_deferred()
+
+func _last_go() -> void:
+	while _last_due.size() and is_inside_tree():
+		var l := ItemHit.last(ch, str(_last_due[0]))
+		if l.is_empty():  # its charge came back meanwhile (that hit was a miss)
+			_last_due.pop_front()
+			continue
+		var how = await _card_ask(func(done: Callable): return AfterUi.last_card(t, l, RollPad.real_dice(), done), "app", func(): return ItemHit.last(ch, str(l.id)).is_empty())
+		if not is_inside_tree():
+			return  # asked again on the new sheet (_carry)
+		if ItemHit.last(ch, str(l.id)).is_empty():
+			continue
+		var d := randi_range(1, 20)
+		if how == "own":
+			var got: Dictionary = await RollPad.ask(get_tree(), t, "%s: its last charge" % str(l.item), "1d20", 0)
+			if not is_inside_tree():
+				return
+			if not got.has("n"):
+				continue  # the pad closed: the question again
+			d = int(got.n)
+		else:
+			_hand.add(20, d)
+			_dice_rolled(d)
+		_last_due.pop_front()
+		_last_done(l, d)
+
+func _last_done(l: Dictionary, d: int) -> void:
+	var said := []
+	if d == 1 and str(l.one) != "":
+		ItemHit.spent_out(ch, str(l.id), l)
+		said.append([_cap(str(l.one)) + ".", t.danger])
+	elif d == 20 and str(l.back) != "":
+		var r := _roll_text(str(l.back))
+		ItemHit.some_back(ch, str(l.id), int(r[1]))
+		said.append(["%s charges back" % r[0], t.success])
+	else:
+		said.append(["Nothing happens to it.", t.text2])
+	_attacks_again()
+	_toast("%s: its last charge" % str(l.item), [["d20: %d" % d, t.text]] + said, [[str(d), t.danger if d == 1 else t.accent]])
+
+# What was picked, its point or its charges spent; without what there's none left for.
 func _after_paid(picks: Array, turn: String) -> Array:
-	var out := picks.filter(func(o): return str(o.p) != "Stun" or AfterHit.spend(ch))
-	if out.any(func(o): return str(o.p) == "Stun"):
+	var out := picks.filter(func(o): return ItemHit.spend(ch, o) if ItemHit.is_ours(o) else (str(o.p) != "Stun" or AfterHit.spend(ch)))
+	if out.any(func(o): return str(o.p) == "Stun" and not ItemHit.is_ours(o)):
 		_stunned = turn
+	for o in out:
+		if o.get("alone", false) and turn != "":  # Thunder and Lightning at once: "as a Bonus Action"
+			_table().turn_use("bonus", "Bonus: " + ItemHit.title([o]))
 	if picks.size():
 		_changed_quiet()
 	return out
 
 # The DM calls that hit a miss within a minute: no Stunning Strike was used, so its point comes back and this turn may
-# still have one. Called a hit again, the DM's device puts it back on: spent again.
-var _after_spent := []  # [{line, turn, name, off, ms}]
+# still have one. Called a hit again, the DM's device puts it back on: spent again. An item's charges the same way; the
+# damage they did has a card of its own, for the DM to undo.
+var _after_spent := []  # [{line, turn, name, off, ms, stun, items: the picks (core/item_hit.gd), did: their damage}]
 
 func _after_back() -> void:
 	var net = _table()
@@ -5331,6 +5586,10 @@ func _after_back() -> void:
 			continue
 		w["off"] = off
 		w["ms"] = Time.get_ticks_msec()
+		if w.get("items", []).size():
+			_items_back(w, off)
+		if not w.get("stun", true):
+			continue
 		if off:
 			AfterHit.unspend(ch)
 			if _stunned == str(w.turn):
@@ -5341,11 +5600,35 @@ func _after_back() -> void:
 		_changed_quiet()
 		_toast("Stunning Strike", [["%s missed after all: your point is back" % str(w.name) if off else "%s hits after all: 1 point" % str(w.name), t.accent]], "")
 
+func _items_back(w: Dictionary, off: bool) -> void:
+	var net = _table()
+	for o in w["items"]:
+		if off:
+			ItemHit.unspend(ch, o)
+		else:
+			ItemHit.spend(ch, o)
+		if o.get("alone", false) and str(w.turn) != "" and str(w.turn) == _any_turn_key(net):
+			var what := "Bonus: " + ItemHit.title([o])
+			var tu: Dictionary = net.my_turn()
+			if not off:
+				net.turn_use("bonus", what)
+			elif (tu.get("did", []) as Array).has(what):
+				tu.did.erase(what)
+				tu.bonus = false
+				tu.erase("bonus_by")
+				net.turn_changed.emit()
+	_status_saved()
+	var its := ItemHit.charges_said(w["items"]) if not w["items"][0].has("dawn") else "its use for today"
+	var said := "%s missed after all: %s back." % [str(w.name), its] if off else "%s hits after all: %s spent." % [str(w.name), its]
+	if off and int(w.get("did", 0)) > 0:
+		said += " The %d it did is on a card of its own: the DM can undo it." % int(w.did)
+	_toast(str(w["items"][0].item), [[said, t.accent]], "")
+
 func _after_pick(title: String, right: String, groups: Array, to: String, off := Callable()) -> Array:
 	var st: Dictionary = ch.get("state", {}) if ch.get("state") is Dictionary else {}
 	var picks: Array = await _card_ask(func(done: Callable): return AfterUi.card(t, title, right, groups, to, str(st.get("handLast", "")), done), [], off)
 	for o in picks:
-		if str(o.p) != "Stun" and ch.get("state") is Dictionary:
+		if str(o.p) != "Stun" and not ItemHit.is_ours(o) and ch.get("state") is Dictionary:
 			ch.state["handLast"] = str(o.p)
 	return picks
 
@@ -9613,6 +9896,8 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 		_changed()
 	if went and o.more.get("bursts") is Array:
 		await _bursts(o)
+	if went:
+		_last_charge(str(o.id))
 
 # A spell that isn't on the sheet, cast by a class feature: the feature's use (key: its counter's, or a slot's) for a
 # slot, no materials, in one action. As an item's is, on the sheet for the cast only.
@@ -10930,6 +11215,7 @@ func _use_item(heal_me: bool) -> void:
 		return
 	_hand.add_all(Play.take_dice())
 	_dice_said = {"n": int(str(r.total).to_int()), "what": ": " + str(r.title)}
+	_last_charge(_item_id)
 	_gear_save()
 	# Rebuild now (not when the pop-up closes) so the roll message lands on the new page.
 	_gear_dirty = false

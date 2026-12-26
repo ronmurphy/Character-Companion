@@ -121,9 +121,12 @@ const NEW := {"arrows": ["Arrows", 0.05], "bolts": ["Crossbow Bolts", 0.075], "s
 static func player_kind(a: Dictionary) -> String:
 	if str(a.get("kind", "")) != "weapon" or not str(a.get("notes", "")).contains("Ammunition"):
 		return ""
-	var n := str(a.get("name", "")).to_lower()
+	return shoots(str(a.get("name", "")))
+
+# By the weapon's name: "Longbow, +1" shoots arrows.
+static func shoots(name: String) -> String:
 	for p in SHOOTS:
-		if p[0] in n:
+		if p[0] in name.to_lower():
 			return p[1]
 	return ""
 
@@ -213,5 +216,118 @@ static func mine_words(ch: Dictionary, a: Dictionary) -> String:
 	var k := player_kind(a) if on() else ""
 	if k == "":
 		return ""
+	if a.has("ammo"):
+		return ""  # a magic one: the row under it says how many (ui/sheet.gd _ammo_row)
 	var n := have(ch, k)
 	return ("no %s in Gear" % k) if n < 0 else (("Out of %s" % k) if n == 0 else words(n, k))
+
+# ---------- magic ammunition, picked before the shot (the user's pick A, 2026-12-25: a row under the bow, and it stays
+# picked: mockups/shots/app/srd-7-14-options-spend-on-hit.jpg) ----------
+# Both years, "+1" to "+3": "You have a bonus to attack and damage rolls made with this piece of magic ammunition … Once it
+# hits a target, the ammunition is no longer magical." It adds to a magic bow's own.
+# Slaying (2014's arrow, 2024's ammunition): a creature of its kind that "takes damage from the ammunition" makes a DC 17
+# CON save, "taking an extra 6d10" piercing (2014) or Force (2024) "damage on a failed save or half as much" on a made one;
+# after that "the ammunition becomes nonmagical".
+# Each one shot goes off its count, whether the DM counts ammunition or not. The pick is by what the bow shoots:
+# state.ammoPick {"arrows": the item's id}.
+const SLAY := {"dc": 17, "dice": "6d10"}
+const KINDS := {"arrow": "arrows", "crossbow bolt": "bolts", "bolt": "bolts", "sling bullet": "sling bullets", "blowgun needle": "needles", "needle": "needles", "firearm bullet": "bullets",
+	"bullet": "", "ammunition": "", "ammo": ""}
+const FOES := ["aberration", "beast", "celestial", "construct", "dragon", "elemental", "fey", "fiend", "giant", "humanoid", "monstrosity", "ooze", "plant", "undead"]
+
+# What makes this item magic ammunition: {} for anything else, or {kind (what it is: "arrows"; "" for any), plus, slay (its
+# kind of creature, "?" when its name doesn't say), t (its button), name}.
+static func magic_of(it: Dictionary) -> Dictionary:
+	var name := str(it.get("name", "")).strip_edges()
+	var n := RegEx.create_from_string("\\s*\\(\\d+\\)\\s*$").sub(name.to_lower(), "")
+	if it.get("armor") is Dictionary or it.get("weapon") is Dictionary:
+		return {}
+	var m := RegEx.create_from_string("^(?:\\+(\\d) )?(?:(walloping|unbreakable|magic) )?(arrow|crossbow bolt|bolt|sling bullet|firearm bullet|bullet|blowgun needle|needle|ammunition|ammo)s?(?:$|,| of | \\(|: | \\+)(.*)$").search(n)
+	if m == null:
+		return {}
+	var rest := m.get_string(4)
+	var plus := m.get_string(1).to_int()
+	if plus == 0:
+		var p := RegEx.create_from_string("\\+(\\d)").search(n)
+		plus = p.get_string(1).to_int() if p != null else 0
+	var slay := ""
+	if n.contains("slaying"):
+		slay = "?"
+		for f in FOES:
+			if RegEx.create_from_string("\\b(?:%s|%s)\\b" % [f, f.trim_suffix("y") + "ies" if f == "monstrosity" else f + "s"]).search(n) != null:
+				slay = f
+	if plus <= 0 and slay == "" and it.get("magic", false) != true:
+		return {}
+	var kind := str(KINDS[m.get_string(3)])
+	if kind == "":  # "Ammunition, +1 (Arrow)"
+		for k in KINDS:
+			if KINDS[k] != "" and RegEx.create_from_string("\\b%ss?\\b" % k).search(rest) != null:
+				kind = KINDS[k]
+	var t := "+%d" % plus if plus > 0 else (("Slaying" if slay == "?" else "%s Slaying" % slay.capitalize()) if slay != "" else name)
+	return {"kind": kind, "plus": plus, "slay": slay, "t": t, "name": name}
+
+# The magic ones in Gear this can shoot, with some left: [{id, n, and magic_of's}].
+static func magics(ch: Dictionary, kind: String) -> Array:
+	var out := []
+	for it in ch.get("items", []) if kind != "" and ch.get("items") is Array else []:
+		if not (it is Dictionary) or int(it.get("quantity", 0) if it.get("quantity", 0) != null else 0) <= 0:
+			continue
+		var m := magic_of(it)
+		if not m.is_empty() and str(m.kind) in ["", kind]:
+			out.append(m.merged({"id": str(it.get("id", "")), "n": int(it.quantity) * bundle(it)}))
+	return out
+
+# The one picked for this kind of bow, {} for plain ones (it's the last of its stack that was shot, too).
+static func picked(ch: Dictionary, kind: String) -> Dictionary:
+	var st = ch.get("state")
+	var p = (st as Dictionary).get("ammoPick") if st is Dictionary else null
+	if not (p is Dictionary) or str(p.get(kind, "")) == "":
+		return {}
+	for m in magics(ch, kind):
+		if str(m.id) == str(p[kind]):
+			return m
+	return {}
+
+static func pick(ch: Dictionary, kind: String, id: String) -> void:
+	var st: Dictionary = load("res://core/play.gd")._state(ch)
+	if not (st.get("ammoPick") is Dictionary):
+		st["ammoPick"] = {}
+	st.ammoPick[kind] = id
+
+# One of these shot: how many are left. Found again after the fight as any other, but plain (_plain): it's spent.
+static func use_magic(ch: Dictionary, id: String, kind: String) -> int:
+	for it in ch.get("items", []) if ch.get("items") is Array else []:
+		if not (it is Dictionary) or str(it.get("id", "")) != id or int(it.get("quantity", 0)) <= 0:
+			continue
+		var b := bundle(it)
+		var left := int(it.quantity) * b - 1
+		it["quantity"] = int(it.quantity) - 1
+		if b > 1:  # "Arrows, +1 (10)", opened: the rest are a loose stack of their own (as use_one), and the pick goes with them
+			var loose := {}
+			var nm := RegEx.create_from_string("\\s*\\(\\d+\\)\\s*$").sub(str(it.name), "")
+			for x in ch.items:
+				if x is Dictionary and str(x.get("name", "")) == nm and int(x.get("quantity", 0)) >= 0:
+					loose = x
+			if loose.is_empty():
+				var Play = load("res://core/play.gd")
+				Play.add_item(ch, {"name": nm, "quantity": b - 1, "weight": 0.05, "type": "Ammunition", "magic": true, "rarity": it.get("rarity"), "description": it.get("description", "")})
+				loose = ch.items[-1]
+			else:
+				loose["quantity"] = int(loose.quantity) + b - 1
+			pick(ch, kind, str(loose.id))
+		if on():
+			var st: Dictionary = load("res://core/play.gd")._state(ch)
+			if not (st.get("ammoSpent") is Dictionary):
+				st["ammoSpent"] = {}
+			st.ammoSpent[kind] = int(st.ammoSpent.get(kind, 0)) + 1
+		return left
+	return 0
+
+# "a dragon", for a slaying one's question and the DM's card.
+static func a_foe(slay: String) -> String:
+	return "the kind it slays" if not (slay in FOES) else ("an " if slay[0] in "aeou" else "a ") + slay
+
+# "with a +1 arrow", for the bow's line.
+static func with_words(m: Dictionary, kind: String) -> String:
+	var one := kind.trim_suffix("s")
+	return "with a +%d %s" % [int(m.plus), one] if int(m.plus) > 0 else ("with %s" % str(m.name) if str(m.slay) == "" else "with %s %s of %s" % ["an" if one[0] in "aeiou" else "a", one, str(m.t)])

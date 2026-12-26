@@ -9,6 +9,7 @@ extends RefCounted
 const K := preload("res://ui/kit.gd")
 const U := preload("res://core/util.gd")
 const AfterHit := preload("res://core/after_hit.gd")
+const ItemHit := preload("res://core/item_hit.gd")
 const Monsters := preload("res://core/monsters.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const Fight := preload("res://core/fight.gd")
@@ -43,15 +44,23 @@ static func _fill(t: Dictionary, v: Control, title: String, right: String, group
 		picks.append_array(on[g.key])
 		v.add_child(K.L(str(g.head).to_upper(), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		var row := _flow()
+		if g.get("none", false):
+			var none := _pill(t, "None", t.accent, (on[g.key] as Array).is_empty(), func():
+				on[g.key] = []
+				_fill(t, v, title, right, groups, to, on, done))
+			none.name = "DoNone"
+			row.add_child(none)
 		for o in g.opts:
 			var up: bool = on[g.key].any(func(x): return is_same(x, o))
 			var b := _pill(t, str(o.t), t.accent, up, func():
 				if up:
 					on[g.key] = on[g.key].filter(func(x): return not is_same(x, o))
+				elif o.get("alone", false):
+					on[g.key] = [o]
 				else:
-					on[g.key] = (on[g.key] + [o]).slice(-int(g.most))
+					on[g.key] = ((on[g.key] as Array).filter(func(x): return not x.get("alone", false)) + [o]).slice(-int(g.most))
 				_fill(t, v, title, right, groups, to, on, done))
-			b.name = "Do_" + str(o.p)
+			b.name = "Do_" + str(o.p) if not ItemHit.is_ours(o) else "Item_%s%s" % [o.k, str(o.n) if int(o.n) > 0 else ""]
 			row.add_child(b)
 		v.add_child(row)
 	var said := K.L(AfterHit.sentence(to, picks) if picks.size() else "Tap what this hit does too. Nothing is spent unless you pick it.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
@@ -59,13 +68,31 @@ static func _fill(t: Dictionary, v: Control, title: String, right: String, group
 	v.add_child(said)
 	var foot := _flow()
 	if picks.size():
-		var send := _pill(t, "Send", t.accent, true, func(): done.call(picks))
+		var dice := picks.filter(func(o): return str(o.get("dice", "")) != "").map(func(o): return str(o.dice))
+		var send := _pill(t, "Roll %s and send" % " and ".join(dice) if dice.size() else "Send", t.accent, true, func(): done.call(picks))
 		send.name = "Send"
 		foot.add_child(send)
 	var no := _pill(t, "Only the damage", t.text, false, func(): done.call([]))
 	no.name = "OnlyDamage"
 	foot.add_child(no)
 	v.add_child(foot)
+
+# An item's last charge is spent (core/item_hit.gd last): the d20 its words ask for. done("app" or "own"): who rolls it.
+static func last_card(t: Dictionary, l: Dictionary, own: bool, done: Callable) -> Control:
+	var says := "Roll a d20."
+	if str(l.one) != "":
+		says += " On a 1, %s." % str(l.one)
+	if str(l.back) != "":
+		says += " On a 20, it gets %s charges back." % str(l.back).replace("+", " + ")
+	var row := _flow()
+	for p in [["Roll the d20", "app"], ["I rolled", "own"]]:
+		var b := _pill(t, p[0], t.accent if own == (p[1] == "own") else t.text, own == (p[1] == "own"), func(): done.call(p[1]))
+		b.name = "Last_" + p[1]
+		row.add_child(b)
+	var v := K.VB(10, [K.L("That was the last charge", t.fh, 20, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
+		K.L(str(l.item), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(says, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), row])
+	v.name = "LastCharge"
+	return v
 
 static func _flow() -> HFlowContainer:
 	var f := HFlowContainer.new()
@@ -128,7 +155,7 @@ static func apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 		for x in todo:
 			var ab := str(AfterHit.SAVE[x.p])
 			if ab != "" and not x.has("edge"):
-				x["edge"] = SaveEdge.at(net, tk, ab, {"cond": [AfterHit.COND[x.p]] if AfterHit.COND.has(x.p) else [], "year": "2024" if x.y24 else "2014"})
+				x["edge"] = SaveEdge.at(net, tk, ab, {"cond": [AfterHit.COND[x.p]] if AfterHit.COND.has(x.p) else [], "year": "2024" if x.y24 else "2014", "magic": x.get("magic", false)})
 	var stunned := ""  # what this same hit left it as, if it can't save against the rest: "stunned", "out cold"
 	var waits := false  # Stunning Strike's own save is still rolling, or Knock Out's
 	var big: bool = not tk.is_empty() and Monsters.squares(Monsters.token_size(tk)) > 2
@@ -140,7 +167,7 @@ static func apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 		x["bad"] = true
 		x["fixed"] = ab == ""
 		var proof: bool = str(AfterHit.COND.get(x.p, "")) in cant
-		var name := str(AfterHit.WORDS[x.p])
+		var name := str(x.get("name", AfterHit.WORDS[x.p]))
 		if not up:
 			_turn(net, s, x, "", tk)
 			continue
@@ -215,6 +242,10 @@ static func apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 				_turn(net, s, x, "Obscure" if fails else "", tk)
 				x.res = "Blinded" if fails else "Not blinded"
 				said.append("blinded until its next turn ends" if fails else "it isn't blinded")
+			"Wither":
+				_turn(net, s, x, "Wither" if fails else "", tk)
+				x.res = "Withered" if fails else "Not withered"
+				said.append("withered: disadvantage on its STR and CON checks and saves for an hour" if fails else "it isn't withered")
 			"Topple", "Trip":
 				_turn(net, s, x, str(x.p) if fails else "", tk)
 				x.res = "Prone" if fails else "Stays up"
@@ -253,7 +284,7 @@ static func _turn(net, s: Dictionary, x: Dictionary, what: String, tk: Dictionar
 		var on: bool = step[1]
 		if p == "":
 			continue
-		var uid: String = str(s.log_id) + {"Stun": "s", "Daze": "d", "Topple": "f", "Addle": "a", "NoReact": "n", "Knock": "k", "Poison": "o", "Dazed": "z", "Trip": "t", "Obscure": "b"}.get(p, "")
+		var uid: String = str(s.log_id) + {"Stun": "s", "Daze": "d", "Topple": "f", "Addle": "a", "NoReact": "n", "Knock": "k", "Poison": "o", "Dazed": "z", "Trip": "t", "Obscure": "b", "Wither": "w"}.get(p, "")
 		if p == "Push":
 			_push(net, s, x, on, tk)
 			continue
