@@ -204,3 +204,11 @@ Look here before reporting or changing one of these. A choice stands until the o
   too. A creature's is a button on the DM's screen, never rolled by itself: the DM may use a Legendary Resistance.
 - **A monster that lost its concentration by being Incapacitated** doesn't get it back by saving on the same turn, only
   when what Incapacitated it is undone.
+- **Three made or three failed** (Flesh to Stone, Contagion): the first save, or 2014 Contagion's hit, isn't one of the
+  three; a Legendary Resistance counts as one made. Each casting has its own count, by the same caster too.
+- **A save each time it takes damage** (Hideous Laughter, the Dominate spells): one for each hit, whatever its dice, and
+  none for a hit that turns out a miss. Damage the DM types is one until it's rolled. 2024's Dominate spells: with
+  advantage when a player's hit or reaction did the damage ("Advantage on the save if you or your allies are fighting
+  it", SRD 5.2.1, pages 125–126), plain when a monster did it or the DM typed it. 2014's: always plain.
+- **Confusion** goes by the spell's year, not the sheet's or the creature's: 2014's takes reactions, 2024's bonus
+  actions too. What the d10 says is told, not enforced.

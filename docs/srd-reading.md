@@ -60,11 +60,11 @@ The class lists (2014 pages 105–113, and each class's list in 2024) go with th
 | 1 | 49 | 57 | 2026-12-25, Claude | [spells-1](srd/spells-1.md) | 57 | 16 | 24 | 14 | 3 |
 | 2 | 54 | 57 | 2026-12-25, Claude | [spells-2](srd/spells-2.md) | 58 | 22 | 18 | 14 | 4 |
 | 3 | 42 | 42 | 2026-12-25, Claude | [spells-3](srd/spells-3.md) | 42 | 8 | 20 | 10 | 4 |
-| 4 | 31 | 34 | 2026-12-25, Claude | [spells-4](srd/spells-4.md) | 34 | 11 | 14 | 4 | 5 |
-| 5 | 37 | 38 | 2026-12-25, Claude | [spells-5](srd/spells-5.md) | 38 | 8 | 10 | 9 | 11 |
+| 4 | 31 | 34 | 2026-12-25, Claude | [spells-4](srd/spells-4.md) | 34 | 10 | 16 | 4 | 4 |
+| 5 | 37 | 38 | 2026-12-25, Claude | [spells-5](srd/spells-5.md) | 38 | 7 | 11 | 9 | 11 |
 | 6 | 31 | 31 | 2026-12-25, Claude | [spells-6](srd/spells-6.md) | 30 | 8 | 4 | 9 | 9 |
 | 7 | 20 | 20 | 2026-12-25, Claude | [spells-7](srd/spells-7.md) | 19 | 5 | 5 | 5 | 4 |
-| 8 and 9 | 31 | 33 | 2026-12-25, Claude | [spells-8](srd/spells-8.md) | 41 | 10 | 15 | 8 | 8 |
+| 8 and 9 | 31 | 33 | 2026-12-25, Claude | [spells-8](srd/spells-8.md) | 41 | 9 | 16 | 8 | 8 |
 
 For each spell: casting time, range, area, targets, save or attack, damage and its type, higher levels,
 duration and concentration, conditions, what it costs, and what ends it.
