@@ -772,7 +772,8 @@ func _down(e: Dictionary) -> bool:
 func _dead(e: Dictionary) -> bool:
 	if str(e.get("dev", "")) != "":
 		return str(_player_death(e).get("state", "")) == "dead"
-	return _down(e) and not TurnDue.clings(net, str(e.id))
+	# (A troll at 0 isn't dead yet: only the DM's screen says so, till its turn comes.)
+	return _down(e) and not (net != null and net.is_dm() and TurnDue.clings(net, str(e.id)))
 
 func _hp(e: Dictionary) -> String:
 	if _map == null or not net.is_dm():

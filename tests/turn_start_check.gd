@@ -8,7 +8,7 @@ const TurnHarm := preload("res://core/turn_harm.gd")
 const TurnDue := preload("res://core/turn_due.gd")
 const TurnDueUi := preload("res://ui/turn_due.gd")
 const MS := preload("res://core/monster_saves.gd")
-const EVERY := 105
+const EVERY := 108
 
 var net = null
 var ui = null
@@ -254,6 +254,11 @@ func _troll() -> void:
 	_next()
 	_hit(net, {"attack": "Longsword", "dmg": 200, "type": "slashing", "to_id": "t", "roll": 25})
 	ok("a sword takes it to 0: not dead yet, and its turn still comes", int(_tok("t").hp) == 0 and TurnDue.clings(net, "t") and not ("t" in net._down_ids()), [_tok("t").hp, net._down_ids()])
+	var e: Dictionary = Fight.entry(net.fight, "t")
+	var dms: bool = ui._dead(e)
+	net.dm = "another"
+	ok("…the DM's turn order shows no skull; a player's does, as for any other", not dms and ui._dead(e) and not net.is_dm(), [dms, ui._dead(e)])
+	net.dm = ""
 	_to("t")
 	r = _rows("regen")
 	ok("…its turn: it heals and gets up, or it's dead", str(net.fight.cur) == "t" and r.size() == 1 and _said(r[0]).contains("and gets up") and _said(r[0]).contains("It's dead"), [net.fight.cur, r.map(_said)])
@@ -418,6 +423,7 @@ func _my_wounds() -> void:
 	# An infernal wound: hit points lost, whatever she resists.
 	await _hero_on("2014", ["d1", "Bearded Devil", "bearded-devil"])
 	var full := _php()
+	Play.concentrate(me, "Bless")
 	net.harm_put("eri", TurnHarm.lasting(act("bearded-devil", "2014", "Glaive")), "h1", net.table_token("d1"))
 	_my_turn()
 	var r: Array = _rows()
@@ -425,6 +431,10 @@ func _my_wounds() -> void:
 	if r.size():
 		await _tap(r[0], "DueRoll")
 	ok("…off her hit points", _php() < full and _php() >= full - 10, [_php(), full])
+	ok("…lost, not damage: no concentration save", Play.conc_due(me).is_empty() and Play.concentration(me) == "Bless", Play.conc_due(me))
+	net.harm_put("eri", TurnHarm.burning("2014"), "h9")
+	await _tap(_rows().filter(func(x): return x.lead == "You're burning")[0], "DueRoll")
+	ok("…burning is damage: one", Play.conc_due(me).size() == 1, Play.conc_due(me))
 	net._fix("h1", -1, "Undo")
 	net.fix_hit("h1", -1, "Undo")
 	await _player_done()

@@ -207,7 +207,7 @@ static func _art(net, h: Dictionary) -> String:
 static func _send(net, h: Dictionary, dev: String, who: String, got: Dictionary) -> String:
 	var from := str(h.get("from", ""))
 	return net.send_hit(dev, {"from": from if from != "" else str(h.name), "from_id": str(h.get("from_id", "")), "art": _art(net, h), "to": who, "attack": str(h.name) if from != "" else "",
-		"dmg": int(got.total), "type": str(h.type), "parts": got.parts, "is_save": true, "rolls": [CombatLog.roll(str(h.name), "%s = %d" % [str(got.text), int(got.total)], "", false, true)]})
+		"dmg": int(got.total), "type": str(h.type), "parts": got.parts, "is_save": true, "lost": str(h.type) == "", "rolls": [CombatLog.roll(str(h.name), "%s = %d" % [str(got.text), int(got.total)], "", false, true)]})
 
 # A creature's hit points, less what it resists. The line's words say what it took.
 static func _token(net, id: String, what: String, h: Dictionary, got: Dictionary, did: Dictionary, name_ := "") -> void:
@@ -237,7 +237,7 @@ static func _token(net, id: String, what: String, h: Dictionary, got: Dictionary
 		did.t = _said(n, h) + (" (%s)" % ", ".join(notes) if notes.size() else "")
 	if n > 0:
 		var was := int(net.table_token(id).get("hp", st.get("hp", 1)))
-		net.hurt_token(id, n, what, str(h.type))
+		net.hurt_token(id, n, what, str(h.type), "", false, "", str(h.type) != "")
 		did.toks.append([id, mini(n, was)])
 
 # An aura's, a barbed hide's: one roll for all of them.

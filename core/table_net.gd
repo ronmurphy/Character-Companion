@@ -1519,7 +1519,8 @@ static func restore_aims(toks: Array, tk: Dictionary) -> void:
 # date as the DM changes the call, instead of a line per change; then only "down" is logged here. That card
 # rolls a zombie's Undead Fortitude too; without a card (Hellish Rebuke, the wizard) it's rolled here.
 # secret: the players weren't told of it (core/channel.gd records): that it falls is the DM's to say too.
-# wakes: false when that hit is older than its sleep (the DM changed the damage of a hit from before it).
+# wakes: false when that hit is older than its sleep (the DM changed the damage of a hit from before it), or when it
+# loses hit points and takes no damage (an infernal wound): no concentration save either.
 func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret := false, by := "", wakes := true) -> Dictionary:
 	if id == "" or n == 0 or not is_dm():
 		return {}
@@ -1573,7 +1574,8 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 			dm_tokens(shared_file, toks)
 		map_changed.emit()
 		if bare:
-			conc_hurt(id, n)
+			if wakes:
+				conc_hurt(id, n)
 			if averse_to(M.of(tk), type):
 				averse(id, true)
 			if TurnHarm.stops(M.of(tk), type):
@@ -1609,7 +1611,7 @@ func due_did(k: String, r: Dictionary) -> void:
 func turn_harm(h: Dictionary, n: int, parts := []) -> String:
 	var from := str(h.get("from", ""))
 	var x := {"id": new_id(), "to_dev": my_id(), "to": char_name(ch), "from": from if from != "" else str(h.name), "from_id": str(h.get("from_id", "")), "art": str(table_token(str(h.get("from_id", ""))).get("art", "")),
-		"attack": str(h.name) if from != "" else "", "dmg": n, "type": str(h.get("type", "")), "parts": parts, "is_save": true}
+		"attack": str(h.name) if from != "" else "", "dmg": n, "type": str(h.get("type", "")), "parts": parts, "is_save": true, "lost": str(h.get("type", "")) == ""}
 	log_put(x.merged({"k": "hit", "at": Time.get_unix_time_from_system()}))
 	_hit_in(x)
 	return str(x.id)
@@ -3420,6 +3422,11 @@ func take_hit(h: Dictionary) -> void:
 	var ds0: Dictionary = Play.death_saves(ch)
 	if image.size():
 		note = "Mirror Image: %s" % image.said + ("; " + note if note != "" and not image.gone else "")
+	# Hit points lost, not damage (an infernal wound, a stirge: core/turn_harm.gd): nobody wakes, no concentration save,
+	# no failed death save.
+	var lost: bool = h.get("lost", false) == true
+	if lost and hp0 <= 0:
+		dmg = 0
 	if only or image.get("gone", false):
 		dmg = 0
 		note = "" if only else note
@@ -3427,7 +3434,8 @@ func take_hit(h: Dictionary) -> void:
 		Play.damage(ch, dmg, h.get("crit", false) == true)
 		if dmg > 0:
 			st["displacedOff"] = true  # a Cloak of Displacement stops until the start of your next turn (my_turn)
-			wake_me(dmg, str(h.get("id", "")))
+			if not lost:
+				wake_me(dmg, str(h.get("id", "")))
 	# If … then … (core/effects.gd): Relentless Endurance at 0 HP, not killed outright (by what got
 	# past the temporary HP, as core/play.gd damage counts it; a review, 2026-12-22).
 	var Effects = load("res://core/effects.gd")
@@ -3454,7 +3462,7 @@ func take_hit(h: Dictionary) -> void:
 	var dstate: String = Play.death_state(ch)
 	# A hit while down: its failed saves (an Undo takes them back, _fix).
 	var fails := int(ds1.fail) - int(ds0.fail) if hp0 <= 0 else 0
-	_hits[str(h.get("id", ""))] = {"conc": dmg, "hp_lost": hp0 - hp1, "temp_lost": temp0 - temp1, "fails": maxi(0, fails), "cond": str(h.get("cond_put", "")), "cond_also": str(h.get("cond_also", "")), "tired": tired, "with": str(h.get("with", "")), "ended": h.get("ended", {}),
+	_hits[str(h.get("id", ""))] = {"conc": dmg if not lost else 0, "hp_lost": hp0 - hp1, "temp_lost": temp0 - temp1, "fails": maxi(0, fails), "cond": str(h.get("cond_put", "")), "cond_also": str(h.get("cond_also", "")), "tired": tired, "with": str(h.get("with", "")), "ended": h.get("ended", {}),
 		"image": image.r if image.get("gone", false) and not image.get("missed", false) else {},
 		"downed": hp0 > 0 and hp1 <= 0, "fired": fired}  # this hit dropped them (an Undo takes the drop's Prone back, _fix)
 	h["taken"] = dmg
@@ -3466,7 +3474,7 @@ func take_hit(h: Dictionary) -> void:
 	h["fails"] = maxi(0, fails)
 	h["saves"] = ds1
 	_saved()
-	_tell_sheets(dmg)
+	_tell_sheets(dmg if not lost else 0)
 	turn_changed.emit()
 	var e := {"id": str(h.get("id", "")), "k": "hit", "taken": dmg, "note": note, "hp": hp1, "hp_max": h.hp_max, "down": hp1 <= 0, "dead": dstate == "dead", "fails": maxi(0, fails)}
 	if h.has("save_made"):
@@ -3483,7 +3491,7 @@ func take_hit(h: Dictionary) -> void:
 				"+" if sb >= 0 else "−", absi(sb), (" + %d Bless" % s4) if s4 > 0 else "", ((" + %d Bardic Inspiration" % si) if si > 0 else "") + str(h.get("_more_said", "")),
 				(" + %d cover" % save_cover(h)) if save_cover(h) > 0 else "", sd + sb + s4 + si + int(h.get("_more", 0)) + save_cover(h)], "DC %d" % int(h.get("dc", 0)), not h.get("hide_dc", false))
 	log_put(e)
-	bond_hurt(0 if h.get("bond", false) == true else dmg)
+	bond_hurt(0 if h.get("bond", false) == true or lost else dmg)
 	if only:
 		load("res://ui/hit_card.gd").save_card(get_tree(), ch, h)
 	elif h.get("then_save", false) == true and hp1 > 0 and ch.get("tester", false) != true and as_dev == "" and load("res://ui/hit_card.gd").reacts_now(get_tree(), ch, h)[0].is_empty():
