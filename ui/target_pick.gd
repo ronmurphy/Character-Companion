@@ -200,10 +200,11 @@ static func walled(walls: Array, a: Dictionary, b: Dictionary, ranged := false) 
 static func _rect(x: Dictionary) -> Rect2i:
 	return Rect2i(int(x.get("c", 0)), int(x.get("r", 0)), _span(x), _span(x))
 
-# The walls of the table's map on this device (the map on screen, else the net's copy).
+# The walls of the table's map on this device (the map on screen, else the net's copy): a portcullis lets a look
+# through, and no reach (walled's ranged).
 static func walls_of(f: Dictionary) -> Array:
 	var rec: Dictionary = f.map.current() if f.map != null else (f.net.host_rec() if f.net != null else {})
-	return Walls.of(rec)
+	return Walls.sight_walls(rec)
 
 # The cover the token to_id has from from_id's (core/cover.gd: {n: 0, 2 or 5, why, by}), or from a point
 # in squares (at: where an area spell lands). {} when the table's rule leaves cover to the DM, or either

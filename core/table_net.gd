@@ -2688,7 +2688,7 @@ func _cut_in(id: String) -> void:
 	var it := table_token(str(e.get("from_id", "")))
 	if not me.is_empty() and not it.is_empty():  # (no map, or one of them not on it: the table's eye)
 		var hid: Callable = TP.hides_of({"map": null, "net": self})
-		if not TP.reaches(me, it, 60, Walls.of(host_rec()), grid_feet()) or (hid.is_valid() and hid.call(str(it.id))) or load("res://core/fight.gd").invisible(it, self, ch):
+		if not TP.reaches(me, it, 60, Walls.sight_walls(host_rec()), grid_feet()) or (hid.is_valid() and hid.call(str(it.id))) or load("res://core/fight.gd").invisible(it, self, ch):
 			return
 	_cuts[id] = true
 	_buzz("hit")

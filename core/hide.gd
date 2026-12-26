@@ -139,7 +139,7 @@ static func gloom_at(rec_: Dictionary, toks: Array, me: Dictionary, ch: Dictiona
 	var at: Vector2 = Shade.mid(me)
 	var a := at - Vector2.ONE
 	var b := at + Vector2.ONE
-	var img := Walls.light_image(Walls.of(rec_), Walls.place(rec_), Shade.light_list(rec_, toks, maxf(1.0, float(load("res://core/table_net.gd").MP.feet(rec_)))), a, b)
+	var img := Walls.light_image(Walls.sight_walls(rec_), Walls.place(rec_), Shade.light_list(rec_, toks, maxf(1.0, float(load("res://core/table_net.gd").MP.feet(rec_)))), a, b)
 	var v := Walls.light_at(img, a, b, at)
 	if v == Walls.BRIGHT or load("res://core/effects.gd").has_feature(ch, "Devil's Sight"):
 		return ""

@@ -9,8 +9,15 @@ const RollPad := preload("res://ui/roll_pad.gd")
 const GearUse := preload("res://core/gear_use.gd")
 const MapStill := preload("res://ui/map_still.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
+const Walls := preload("res://core/walls.gd")
+const Hide := preload("res://core/hide.gd")
+const DmCard := preload("res://ui/dm_card.gd")
+const SenseCard := preload("res://ui/sense_card.gd")
+const MapShade := preload("res://ui/fx/map_shade.gd")
+const Oath := preload("res://core/oath.gd")
+const PlayTest := preload("res://core/play_test.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 75
+const ALL_OF_THEM := 91
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -25,6 +32,7 @@ func _run() -> void:
 	_aura_gone(net)
 	await _caught(net)
 	await _in_the_fog(net)
+	await _portcullis(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -482,4 +490,46 @@ func _in_the_fog(net) -> void:
 		if wide:
 			mv.queue_free()
 			await _frames()
+	net.fight = {}
+
+# ---------- a map whose doors are portcullises: a look and an arrow go through a shut one, a reach doesn't ----------
+
+func _portcullis(net) -> void:
+	for look in ["grate", "oak"]:
+		var through: bool = look == "grate"
+		var bard := hero("Bard", 6, [], "2024", {"features": [{"name": "Cutting Words"}], "resources": [{"name": "Bardic Inspiration", "max": 4, "used": 0, "reset": "long"}]})
+		var toks := _my_go(net, bard)
+		net.map_in = true
+		var rec: Dictionary = net.ch.maps[0]
+		rec.merge({"door_tex": look, "walls": [Walls.make(Vector2(6, 0), Vector2(6, 30), "door")], "light": "dim",
+			"grid": {"x": 0.0, "y": 0.0, "w": 1.0 / 30, "h": 1.0 / 30, "across": 30, "down": 30}}, true)
+		toks[1].merge({"name": "Imp", "art": "imp"}, true)
+		var way := "through a shut portcullis" if through else "not through a shut oak door"
+		ok("%s: the monster past it shows in an upright phone's list" % way, MapShade.hidden_ids(rec, false).has("g1") != through)
+		ok("…a bow can aim at it", TargetPick.can_reach(self, "g1", 60) == through)
+		ok("…a sword never", not TargetPick.can_reach(self, "g1", 5))
+		var dark := rec.duplicate(true)
+		dark.merge({"light": "dark", "lights": [{"at": [8.5, 5.5], "k": "torch"}]}, true)
+		ok("…a torch past it lights your square", (Hide.gloom_at(dark, toks, toks[0], bard) != "dark") == through, Hide.gloom_at(dark, toks, toks[0], bard))
+		net._cuts = {}
+		net._log_merge({"k": "hit", "id": "cut" + look, "from": "Imp", "from_id": "g1", "to": "Holt", "to_dev": "dev2", "attack": "Sting", "roll": 17, "ac": 15, "dmg": 12, "taken": 12, "type": "piercing", "at": Time.get_unix_time_from_system()})
+		await _frames()
+		ok("…Cutting Words on its hit", net._cuts.has("cut" + look) == through, net._cuts)
+		SenseCard.came(self, {"from": "Eri", "from_dev": net.device_id(), "text": Oath.COVER}, net)
+		ok("…Divine Sense: it isn't behind total cover", (_label_with("behind a wall") == null and _label_with("Imp · fiend") != null) == through)
+		root.find_child("SenseCard", true, false).free()
+		var mv = MapView.new().setup(net.ch, Themes.get_theme("obsidian"))
+		root.add_child(mv)
+		await _frames()
+		var mt: Array = mv._tokens()
+		mt[1]["target"] = "eri"
+		var shot: Dictionary = await DmCard._close_in(mv, mt[1], {"name": "Shortbow", "desc": "Ranged Weapon Attack: +4 to hit, range 80/320 ft., one target."}, {})
+		ok("…a monster's bow", shot.ok == through, shot)
+		var pt = PlayTest.new()
+		pt.mv = mv
+		pt.net = net
+		ok("…a monster's bow in a play test, not its sword", pt._can(mt[1], mt[0], 12, true) == through and not pt._can(mt[1], mt[0], 1, false))
+		pt.free()
+		mv.queue_free()
+		await _frames()
 	net.fight = {}

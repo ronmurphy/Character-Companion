@@ -3259,7 +3259,7 @@ static func _close_in(mv, tk: Dictionary, a: Dictionary, state: Dictionary, move
 	# a window lets it through). The user, 2026-12-10.
 	if desc.begins_with("Ranged") or (desc.begins_with("Melee or Ranged") and far0 > reach):
 		var span := func(x: Dictionary) -> Rect2i: return Rect2i(int(x.get("c", 0)), int(x.get("r", 0)), mv._span(x), mv._span(x))
-		if not Walls.sees(Walls.of(mv.current()), span.call(tk), span.call(toks[j]), true):
+		if not Walls.sees(Walls.sight_walls(mv.current()), span.call(tk), span.call(toks[j]), true):
 			out.ok = false
 			state["blocked"] = str(a.name)
 			out.lines.append(["%s is behind a wall (total cover): it can't be targeted. Roll again to roll anyway." % who0, 13, t.accent])
