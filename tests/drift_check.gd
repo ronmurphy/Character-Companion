@@ -5,7 +5,7 @@ extends "res://tests/mastery_check.gd"
 const Play := preload("res://core/play.gd")
 const U := preload("res://core/util.gd")
 const Opp := preload("res://core/opp.gd")
-const ALL_OF_THEM := 22
+const ALL_OF_THEM := 28
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -14,6 +14,7 @@ func _run() -> void:
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	net.save_cb = func(): pass
 	await _leaving_upright(net)
+	await _turned(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -148,3 +149,60 @@ func _leaving_upright(net) -> void:
 	mv.queue_free()
 	net.fight = {}
 	await _frames()
+
+# ---------- the phone turned with a window up: its answer still lands on the sheet ----------
+
+func _turn(to: Vector2i) -> void:  # as main.gd _fit_phone has it on a phone
+	root.content_scale_size = to
+	root.size = to
+
+func _turned(net) -> void:
+	const HoldTurn := preload("res://ui/hold_turn.gd")
+	var size := root.size
+	net.role = ""
+	_turn(Vector2i(412, 915))
+	var main = load("res://main.gd").new()
+	load("res://ui/kit.gd").full(main)
+	root.add_child(main)
+	await _frames(6)
+	var me := hero("Fighter", 5, [weapon("Longsword", "1d8", "Slashing")])
+	main.open_sheet(me)
+	await _frames(6)
+	var was = main.screen
+	var hp0 := int(Rules.compute(me).hitPoints.current)
+	var pad = load("res://ui/hp_pad.gd").open(self, was.t, me, was._hp_pad_done)
+	_turn(Vector2i(915, 412))
+	await _frames(20)
+	var held: bool = main.screen == was and not main._wide
+	for k in ["1", "2"]:
+		pad.press(k)
+	pad._apply()
+	await _frames()
+	ok("turned with the HP pad up: the sheet waits, and 12 damage is taken", held and int(Rules.compute(me).hitPoints.current) == hp0 - 12, [held, hp0, Rules.compute(me).hitPoints])
+	var since := Time.get_ticks_msec()
+	while not main._wide and Time.get_ticks_msec() - since < 3000:
+		await process_frame
+	ok("…then the wide screen", main._wide and main.screen != was)
+	main.queue_free()
+	_turn(size)
+	await _frames()
+	# The others go by the same group: who to attack, who to heal, a beast, the masteries.
+	_my_go(net, hero("Fighter", 5, [weapon("Longsword", "1d8", "Slashing")]))
+	var th: Dictionary = Themes.get_theme("obsidian")
+	var druid := hero("Druid", 5, [], "2014")
+	var ways := {
+		"who to attack": func(): load("res://ui/target_pick.gd").ask(self, th, "Longsword", 5),
+		"who to heal": func(): load("res://ui/heal_pick.gd").ask(self, th, net.ch, "Cure Wounds", 5),
+		"Wild Shape": func(): load("res://ui/wild_shape.gd").open(self, th, druid, func(_r): pass),
+		"Weapon Mastery": func(): load("res://ui/mastery.gd").ask(self, th, net.ch, "Longsword")}
+	for w in ways:
+		var before := HoldTurn.on(self)
+		var had := root.get_children()
+		ways[w].call()
+		await _frames()
+		var up := HoldTurn.on(self)
+		for c in root.get_children().filter(func(x): return not x in had):
+			c.queue_free()
+		await _frames()
+		ok("%s: a turned phone waits while it's up, no longer" % w, not before and up and not HoldTurn.on(self), [before, up, HoldTurn.on(self)])
+	net.fight = {}

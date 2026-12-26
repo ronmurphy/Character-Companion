@@ -9,6 +9,7 @@
 extends Control
 
 const K := preload("res://ui/kit.gd")
+const HoldTurn := preload("res://ui/hold_turn.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Walls := preload("res://core/walls.gd")
 const Cover := preload("res://core/cover.gd")
@@ -29,6 +30,7 @@ var _quit_back := true
 # The phone's Back is "not now" (Cancel), not closing the app; a map under it stays.
 func _enter_tree() -> void:
 	add_to_group("cc_modal")
+	HoldTurn.by(self)  # its answer goes back to the sheet: a turned phone waits for it
 	_quit_back = get_tree().quit_on_go_back
 	get_tree().quit_on_go_back = false
 

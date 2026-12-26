@@ -10,6 +10,7 @@
 extends Control
 
 const K := preload("res://ui/kit.gd")
+const HoldTurn := preload("res://ui/hold_turn.gd")
 const Themes := preload("res://ui/themes.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
@@ -45,6 +46,7 @@ var _own := {}  # a ticked target's own share, by its place in _targets
 # The phone's Back is "not now" (Cancel), not closing the app; a map under it stays.
 func _enter_tree() -> void:
 	add_to_group("cc_modal")
+	HoldTurn.by(self)  # its answer goes back to the sheet: a turned phone waits for it
 	_quit_back = get_tree().quit_on_go_back
 	get_tree().quit_on_go_back = false
 
