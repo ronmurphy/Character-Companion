@@ -8,8 +8,9 @@ const Opp := preload("res://core/opp.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const GearUse := preload("res://core/gear_use.gd")
 const MapStill := preload("res://ui/map_still.gd")
+const TargetPick := preload("res://ui/target_pick.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 71
+const ALL_OF_THEM := 75
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -23,6 +24,7 @@ func _run() -> void:
 	await _still_a_hit(net)
 	_aura_gone(net)
 	await _caught(net)
+	await _in_the_fog(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -453,3 +455,31 @@ func _sides(mons: Array, allies: Array) -> Array:
 		var ids: Array = l.map(func(tk): return str(tk.id))
 		ids.sort()
 		return ids)
+
+# ---------- "right beside you" doesn't name a monster under the fog ----------
+
+func _in_the_fog(net) -> void:
+	for wide in [false, true]:
+		var toks := _my_go(net)
+		net.map_in = true
+		toks[3].c = 25
+		var rec: Dictionary = net.ch.maps[0]
+		rec.merge({"grid": {"x": 0.0, "y": 0.0, "w": 1.0 / 30, "h": 1.0 / 30, "across": 30, "down": 30}}, true)
+		TargetPick._told = {}
+		var mv = null
+		if wide:
+			mv = MapView.new().setup(net.ch, Themes.get_theme("obsidian"))
+			root.add_child(mv)
+			await _frames()
+		var seen := [str(TargetPick.threat_near(self, "g3").get("id", "")), TargetPick.beside_count(self)]
+		rec.merge({"fog": true, "rooms": [{"pts": [[6, 0], [30, 0], [30, 30], [6, 30]], "shown": false}]}, true)  # she's in its open doorway
+		if wide:
+			mv._fog_update(mv._tokens())
+		var got := [TargetPick.threat_near(self, "g3"), TargetPick.beside_count(self)]
+		var on := "on the wide map" if wide else "upright"
+		ok("%s, no fog: the goblin beside you is a threat, two to choose from" % on, seen == ["g1", 2], seen)
+		ok("%s, their room under the fog: neither is named or counted" % on, got == [{}, 0], got)
+		if wide:
+			mv.queue_free()
+			await _frames()
+	net.fight = {}

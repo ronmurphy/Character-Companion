@@ -298,6 +298,7 @@ static func threat_near(tree: SceneTree, target_id: String) -> Dictionary:
 	var me: Dictionary = f.toks[f.mine]
 	var walls := walls_of(f)
 	var mates := _mates(tree, me)
+	var hides := hides_of(f)
 	var best := {}
 	var best_d := 2
 	for tk in f.toks:
@@ -312,7 +313,7 @@ static func threat_near(tree: SceneTree, target_id: String) -> Dictionary:
 			if d <= 1:
 				return {}  # your target is beside you too
 			continue
-		if d < best_d and not _told.has(target_id + "|" + str(tk.id)):
+		if d < best_d and not _told.has(target_id + "|" + str(tk.id)) and not (hides.is_valid() and hides.call(str(tk.id))):  # (nor one this player doesn't see)
 			best = tk
 			best_d = d
 	return best
@@ -326,10 +327,11 @@ static func beside_count(tree: SceneTree) -> int:
 	var me: Dictionary = f.toks[f.mine]
 	var walls := walls_of(f)
 	var mates := _mates(tree, me)
+	var hides := hides_of(f)
 	var n := 0
 	for tk in f.toks:
 		if tk is Dictionary and _monster(tk) and str(tk.get("id", "")) != "" and not _left_out(mates, str(tk.get("id", ""))) and not (tk.has("hp") and int(tk.hp) <= 0) \
-				and gap(me, tk) <= 1 and not walled(walls, me, tk) and not _veiled(f, tk):
+				and gap(me, tk) <= 1 and not walled(walls, me, tk) and not _veiled(f, tk) and not (hides.is_valid() and hides.call(str(tk.id))):
 			n += 1
 	return n
 
