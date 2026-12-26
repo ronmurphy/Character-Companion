@@ -19,7 +19,7 @@ const PlayTest := preload("res://core/play_test.gd")
 const TurnDue := preload("res://core/turn_due.gd")
 const TurnDueUi := preload("res://ui/turn_due.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 109
+const ALL_OF_THEM := 112
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -374,6 +374,30 @@ func _still_a_hit(net) -> void:
 			[pad.size(), me.get("resources"), me.get("spellSlots")])
 		sh.queue_free()
 		await _frames()
+	# A staff's charge, its dice typed while somebody else drops the goblin.
+	var staff := {"id": "sw", "name": "Staff of Withering", "equipped": true, "requiresAttunement": true, "attuned": true, "charges": {"max": 3, "used": 0}}
+	var me2 := hero("Fighter", 5, [staff], "2014")
+	_my_go(net, me2)
+	net.lock_off = true
+	var sh2 = load("res://ui/sheet.gd").new().setup(me2)
+	root.add_child(sh2)
+	await _frames()
+	net._log_merge({"id": "h1", "k": "hit", "from": "Staff of Withering (Eri)", "to": "Goblin", "to_id": "g1", "by_dev": net.device_id(), "miss": false, "down": false, "undone": false, "taken": 6})
+	sent(net)
+	sh2._after_ask({"name": "Staff of Withering", "a": {"kind": "weapon", "name": "Staff of Withering", "item": "sw"}, "at": {"turns": true}, "turn": "x", "ms": Time.get_ticks_msec(), "seen": [], "tg": net.table_token("g1").duplicate(), "line": "h1", "log": "h1"})
+	await _frames(8)
+	tap(root.find_child("Item_wither*", true, false))
+	await _frames()
+	tap(root.find_child("Send", true, false))
+	await _frames(12)
+	var pads2: Array = root.get_children().filter(func(x): return x.get_script() == RollPad)
+	net.table_token("g1").hp = 0
+	for x in pads2:
+		x._finish({"n": 9, "total": 9})
+	await _frames(12)
+	ok("Staff of Withering: the goblin dropped while its dice are typed: no charge spent, nothing sent", pads2.size() == 1 and attacks_in(sent(net)).is_empty() and int(me2["items"][0].charges.used) == 0, [pads2.size(), me2["items"][0].charges])
+	sh2.queue_free()
+	await _frames()
 	RollPad.set_real_dice(false)
 	net.fight = {}
 	net.lock_off = false
@@ -512,6 +536,12 @@ func _portcullis(net) -> void:
 		toks[1].merge({"name": "Imp", "art": "imp"}, true)
 		var way := "through a shut portcullis" if through else "not through a shut oak door"
 		ok("%s: the monster past it shows in an upright phone's list" % way, MapShade.hidden_ids(rec, false).has("g1") != through)
+		var day := rec.duplicate(true)
+		var lit := PackedByteArray()  # all of it seen before
+		lit.resize(3600)
+		lit.fill(1)
+		day.merge({"light": "day", "fog": true, "explore": true, "seen": {"c0": 0, "r0": 0, "w": 60, "h": 60, "d": Marshalls.raw_to_base64(lit.compress(FileAccess.COMPRESSION_DEFLATE))}}, true)
+		ok("…exploring by day too", MapShade.hidden_ids(day, false).has("g1") != through, MapShade.hidden_ids(day, false))
 		ok("…a bow can aim at it", TargetPick.can_reach(self, "g1", 60) == through)
 		ok("…a sword never", not TargetPick.can_reach(self, "g1", 5))
 		var dark := rec.duplicate(true)
