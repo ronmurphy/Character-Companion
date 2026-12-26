@@ -3463,6 +3463,8 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 			r["wm"] = "plain"
 	if extra.get("parts") is Array and (extra.parts as Array).is_empty():
 		extra.erase("parts")  # a hit with no parts reads as before
+	if roll != null and not steed and _melee_now(what):
+		r["melee"] = true  # a Parry, a Heated Body (ui/hit_back.gd)
 	r.merge(extra)
 	_vital_watch(net, r)
 	_prey_watch(net, r)
@@ -3484,6 +3486,16 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 		_turn_watch(net, r)
 	_dice_go()
 	_hand.then(net.send_attack.bind(r))
+
+# A melee attack, a weapon's (not thrown past its reach) or a spell's, as it's made now.
+func _melee_now(what: String) -> bool:
+	var i := _spell_at(what)
+	if i >= 0:
+		return str(s.spells[i].get("attack", "")) == "melee" or not _spell_aim(s.spells[i]).ranged
+	for a in s.get("attacks", []):
+		if a is Dictionary and str(a.get("name", "")) == what.trim_suffix(" (off-hand)").trim_suffix(" (Cleave)"):
+			return a.get("ranged", false) != true and not _thrown_far(a)
+	return false
 
 # An attack goes to the DM's device now: at a table, not the DM, aimed at someone.
 func _to_dm() -> bool:

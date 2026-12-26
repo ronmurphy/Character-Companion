@@ -28,6 +28,7 @@ const Channel := preload("res://core/channel.gd")
 const AfterHit := preload("res://core/after_hit.gd")
 const TurnHarm := preload("res://core/turn_harm.gd")
 const AfterUi := preload("res://ui/after_hit.gd")
+const HitBackUi := preload("res://ui/hit_back.gd")
 
 const SHOW_S := 4.0
 const REACT_S := 8.0
@@ -704,6 +705,9 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	# The dice behind it, for History (ui/combat_log.gd roll_lines): the player's, and here its AC.
 	s["rolls"] = CombatLog.clean_rolls(r.get("rolls", []))
 	var lands := true
+	if r.get("melee", false) == true:  # a Parry, a Heated Body (ui/hit_back.gd)
+		s["melee"] = true
+		s["by_id"] = _from_id(net, r)
 	# 2024's Weapon Mastery (core/mastery.gd): done once it's known whether it hit (_mast_apply).
 	var mast := Mastery.clean(r.get("mastery"))
 	if not mast.is_empty():
@@ -947,10 +951,11 @@ static func _cover_put(s: Dictionary, n: int) -> bool:
 	var was := str(s.get("how", ""))
 	var head := str(c.get("head", ""))
 	c.n = n
-	var with := (" (%s)" % Cover.SHORT[n]) if n > 0 else ""
+	var why_ac := ([Cover.SHORT[n]] if n > 0 else []) + ([str(c.parry_name)] if c.has("parry") else [])
+	var with := (" (%s)" % ", ".join(why_ac)) if why_ac.size() else ""
 	var lands := true
 	if c.has("roll"):
-		var ac := int(c.ac) + n
+		var ac := int(c.ac) + n + int(c.get("parry", 0))
 		var sure: bool = c.get("sure", false) and not c.crit  # 2014's Stroke of Luck: the miss is a hit
 		lands = c.crit or sure or int(c.roll) >= ac
 		c["head"] = "%d%s vs AC %d%s" % [int(c.roll), " (natural 20)" if c.crit else (", Stroke of Luck," if sure else ""), ac, with]
@@ -994,6 +999,7 @@ static func _cover_fits(s: Dictionary) -> bool:
 static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control, k: int, late := false) -> void:
 	if not late and not is_instance_valid(holder):
 		return
+	HitBackUi.settle(tree, t, net, s, holder, k)
 	var want := int(s.options[k].k)
 	var tk: Dictionary = {} if s.missing else net.table_token(s.id)
 	if s.has("harm") and int(s.get("cut", 0)) > 0 and not tk.is_empty():
@@ -1059,6 +1065,7 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 		s["noregen"] = stops
 		net.no_regen(str(s.id), stops, str(s.log_id))
 	_cond_apply(net, s, s.options[k].get("on", false) == true and s.kind in ["save", "roll", "pool"] and not s.options[k].get("undo", false))
+	HitBackUi.heat(net, s)
 	_mast_apply(tree, t, net, s, holder)
 	_dm_log(net, s)
 	if is_instance_valid(holder):
@@ -1074,6 +1081,9 @@ static func _fort(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 	s.rolls.erase(f.get("roll"))
 	f["wait"] = false
 	var st: Dictionary = Monsters.of(tk)
+	var boar := HitBackUi.tough(net, s, hp, dmg, tk, st)
+	if boar != 0:
+		return boar > 0
 	if s.get("gone", false) == true or not Monsters.fort_rolls(st, hp, dmg, str(s.type), s.get("critical", false) == true):
 		return false
 	s["fort"] = f
@@ -1615,6 +1625,7 @@ static func _dm_log(net, s: Dictionary) -> void:
 			e["mast"] = " · ".join([str(s.get("mast_said", "")), str(s.get("after_said", ""))].filter(func(x): return x != ""))
 		if s.has("after") and not s.get("after_wait", false):
 			e["after"] = str(s.get("after_said", ""))  # its player hears it (ui/sheet.gd _after_heard)
+		e["parry"] = HitBackUi.parry_said(s)  # its player's phone says so (core/table_net.gd _log_merge)
 		if s.has("fort") or s.has("ko"):
 			e["fort"] = " · ".join([str(s.get("fort_said", "")), "knocked out, not dead" if s.get("ko_on", false) == true else ""].filter(func(x): return x != ""))
 		if s.get("rolls", []).size():
@@ -1716,6 +1727,16 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		v.add_child(K.L("%s is knocked out%s." % [s.to, ": unconscious and stable" if int(s.hp) <= 0 else ", at 1 hit point"], t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	elif not s.missing and dmg > 0 and int(s.hp) <= 0:
 		v.add_child(K.L("%s is down." % s.to, t.fb, 14, t.danger))
+	for x in _back_lines(net, s):
+		var bk := K.L(x[1], t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		bk.name = x[0]
+		v.add_child(bk)
+	var pw := HitBackUi.word(net, s)
+	if pw != "":
+		var pb := _button(t, pw, "", t.accent, func(): HitBackUi.parry(tree, t, net, s, holder))
+		pb.name = "ParryCall"
+		pb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		v.add_child(K.VB(3, [K.L("ITS REACTION", t.fb, 11, t.text2), pb]))
 	var row := HFlowContainer.new()
 	row.add_theme_constant_override("h_separation", int(8 * K.S))
 	row.add_theme_constant_override("v_separation", int(8 * K.S))
@@ -1763,6 +1784,12 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 	K.on_tap(card, holder.queue_free)
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	return card
+
+# What it did as it was hit, or dropped (ui/hit_back.gd): [[a name, the words]].
+static func _back_lines(net, s: Dictionary) -> Array:
+	if net == null or s.missing:
+		return []
+	return [["ParryLine", HitBackUi.parry_line(s)], ["HeatLine", HitBackUi.heat_line(net, s)], ["BurstLine", HitBackUi.burst_line(net, s) if int(s.applied) > 0 and int(s.hp) <= 0 else ""]].filter(func(x): return x[1] != "")
 
 # Several hits from one player: one card, a row for each (the monster, what the roll said, the
 # damage, and its own button to change the call).
@@ -1853,6 +1880,7 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 		bits.append(str(s.fort_line))
 	if str(s.get("conc_line", "")) != "":
 		bits.append(str(s.conc_line))
+	bits.append_array(_back_lines(net, s).map(func(x): return x[1]))
 	var words := K.VB(0, [K.L(str(s.to), t.fb, 15, t.text), K.L(" · ".join(bits), t.fb, 12, t.danger if down else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var call: Control = K.L(big, t.fh, 20, t.danger if dmg > 0 else t.text2)
@@ -1868,6 +1896,12 @@ static func _dm_row(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 			var label := ("%s: %d" % [x.t, int(x.k)]) if int(x.k) > 0 else str(x.t)
 			var kk: int = k
 			btns.add_child(_chip(t, label, t.danger if int(x.k) > 0 else t.text2, func(): _dm_apply(tree, t, net, s, holder, kk)))
+		var pw := HitBackUi.word(net, s, true)
+		if pw != "":
+			var pc := _chip(t, pw, t.accent, func(): HitBackUi.parry(tree, t, net, s, holder))
+			pc.name = "ParryCall"
+			btns.add_child(pc)
+			btns.move_child(pc, 0)
 		if _mast_word(s) != "":
 			btns.add_child(_chip(t, _mast_word(s), t.accent, func(): _dm_mast(tree, t, net, s, holder)))
 		if _fort_word(s) != "":

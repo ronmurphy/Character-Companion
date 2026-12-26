@@ -383,7 +383,7 @@ static func day_uses(st: Dictionary) -> Array:
 			var m := a_day.search(said)
 			if m != null:
 				put.call(nm, int(m.get_string(1)), false)
-			elif said.contains("recharge") and said.contains(" rest"):
+			elif (said.contains("recharge") and said.contains(" rest")) or str(a.get("desc", "")).contains("it is reduced to 1 hit point instead"):  # (a boar's Relentless: the data has its name without the rest)
 				put.call(nm, 1, true)
 			if nm.to_lower().contains("spellcasting"):
 				for sm in spells.search_all(str(a.get("desc", ""))):

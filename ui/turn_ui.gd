@@ -50,6 +50,7 @@ const Reminders := preload("res://core/reminders.gd")
 const TurnDue := preload("res://core/turn_due.gd")
 const TurnHarm := preload("res://core/turn_harm.gd")
 const TurnDueUi := preload("res://ui/turn_due.gd")
+const HitBackUi := preload("res://ui/hit_back.gd")
 const Moments := preload("res://ui/moments.gd")
 
 var t: Dictionary = {}
@@ -364,6 +365,7 @@ func _build() -> void:
 	_layout.call_deferred()
 	get_tree().process_frame.connect(_layout, CONNECT_ONE_SHOT)
 	_flash_turn()
+	HitBackUi.watch(self)
 	if _on_map and list_mode():
 		_scroll_after(keep_scroll)
 	if _map != null and is_instance_valid(_map._canvas):
@@ -655,7 +657,10 @@ var _due_ticks := {}  # an aura's line → whom the DM ticked or unticked
 var _due_busy := {}  # a line whose dice are rolling
 
 func _due_rows() -> Array:
-	return [] if _waits else TurnDue.rows(net, _hidden_now())
+	if _waits:
+		return []
+	var out: Array = TurnDue.rows(net, _hidden_now())
+	return out if net.is_dm() else out.filter(func(r): return r.at != "now")  # (a player's is a card of its own: HitBackUi.watch)
 
 # The lines that stay all turn, or null.
 func _reminder_lines(e: Dictionary) -> Control:
@@ -1428,6 +1433,8 @@ func _all_down_key(f: Dictionary) -> String:
 		if tk.is_empty() or not tk.has("hp") or (int(tk.hp) > 0 and not load("res://ui/hit_card.gd").knocked(net, str(e.id))) or TurnDue.clings(net, str(e.id)):
 			return ""
 		ids.append(str(e.id))
+	if TurnDue.bursts(net, true).size():
+		return ""  # the last one bursts first
 	return str(f.get("id", "")) + ":" + ",".join(ids)
 
 func _check_all_down() -> void:

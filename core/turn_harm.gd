@@ -155,6 +155,7 @@ static func stops(st: Dictionary, type: String) -> bool:
 	return (regen(st).get("stop", []) as Array).any(func(k): return type.to_lower().contains(k))
 
 # ---------- in the fight: e.harm, a list of such records on the entry of the one it hurts ----------
+# at "now": once, at once (core/hit_back.gd heat: whoever hit an azer up close), gone when it's rolled.
 # Each also says {uid: the hit that put it on, from_id, from: whose, held: tied to that hit's own condition}.
 
 static func of(e: Dictionary) -> Array:
@@ -164,7 +165,7 @@ static func of(e: Dictionary) -> Array:
 static func clean(r) -> Dictionary:
 	if not (r is Dictionary) or _find("^\\d{1,2}d\\d{1,3}(?:[+−-]\\d{1,3})?$", str(r.get("dice", ""))) == null:
 		return {}
-	var out := {"name": str(r.get("name", "")).left(40), "dice": str(r.dice), "type": str(r.get("type", "")).left(16), "at": "end" if str(r.get("at", "")) == "end" else "start",
+	var out := {"name": str(r.get("name", "")).left(40), "dice": str(r.dice), "type": str(r.get("type", "")).left(16), "at": str(r.get("at", "")) if str(r.get("at", "")) in ["end", "now"] else "start",
 		"whose": "mon" if str(r.get("whose", "")) == "mon" else "own", "tie": str(r.get("tie", "")).left(20)}
 	for k in ["uid", "from_id", "from"]:
 		if str(r.get(k, "")) != "":
@@ -185,6 +186,9 @@ static func clean(r) -> Dictionary:
 # On this one. Burning twice is burning once; 2014's infernal wound grows with each hit.
 static func put(e: Dictionary, rec: Dictionary) -> void:
 	var l := of(e).duplicate()
+	if rec.at == "now":  # each hit on an azer burns on its own
+		e["harm"] = l + [rec]
+		return
 	for i in l.size():
 		if str(l[i].name) == str(rec.name) and str(l[i].tie) == str(rec.tie) and (rec.tie == "Burning" or str(l[i].get("from_id", "")) == str(rec.get("from_id", ""))):
 			var was: Dictionary = l[i]

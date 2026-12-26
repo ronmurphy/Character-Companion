@@ -526,6 +526,11 @@ static func _down_switch(mv, tk: Dictionary) -> Control:
 	sw = K.VB(6, [sw, ko])
 	# Its hit points taken off by hand: the app doesn't know the damage or its type, so the save is the DM's.
 	var st := Monsters.of(tk)
+	var HB = load("res://core/hit_back.gd")
+	if HB.tough(st) > 0 and not HB.tough_used(tk):
+		var rl := K.L("Relentless: %d damage or less leaves it at 1 HP instead, once until it rests." % HB.tough(st), mv.t.fb, 13, mv.t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		rl.name = "ToughNote"
+		return K.VB(4, [sw, rl])
 	if not Monsters.fort_rolls(st, 1, 1, "", false):
 		return sw
 	var b := Monsters.save_bonus(st, "con")

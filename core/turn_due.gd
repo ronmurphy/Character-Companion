@@ -8,10 +8,14 @@
 #     "regen": id, n, hp, max, stopped
 #     "area":  h {name, dice, type}, burns, list: [{id, dev, name, far, on}] (an aura, a barbed hide)
 #     "gulp":  id, h, list: [{id, name}] whom it holds (a toad's Swallow, which asks for no save)
+#   and two that wait for no turn, at "now" (the user's pick, 2026-12-25: A of srd-7-14-options-hit-or-drops.jpg):
+#     "harm" for whoever hit an azer up close (core/hit_back.gd heat), gone once it's rolled;
+#     "burst": id, h (core/hit_back.gd burst), list as an area's: a mephit that's down, till the DM has asked who saves
 extends RefCounted
 
 const Fight := preload("res://core/fight.gd")
 const TurnHarm := preload("res://core/turn_harm.gd")
+const HitBack := preload("res://core/hit_back.gd")
 const Reminders := preload("res://core/reminders.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Walls := preload("res://core/walls.gd")
@@ -53,7 +57,9 @@ static func rows(net, hide := {}) -> Array:
 	if net == null or not net.in_fight() or int(net.fight.get("round", 0)) <= 0:
 		return []
 	var now: String = net._turn_key()
-	var out := []
+	var out := _hot(net, hide)
+	if net.is_dm():
+		out.append_array(bursts(net))
 	# As the last turn ended: what nobody did then is the DM's to do still.
 	var last: Dictionary = net.fight.last if net.fight.get("last") is Dictionary else {}
 	if net.is_dm() and str(last.get("t", now)) != now:
@@ -76,6 +82,8 @@ static func _turn(net, e: Dictionary, t: String, hide: Dictionary) -> Array:
 	if not dm and not me:
 		return out
 	for h in harms(net, e):
+		if str(h.at) == "now":
+			continue
 		if str(h.whose) == "own":
 			out.append(_harm(net, e, h, t, me, hide))
 		elif me:
@@ -100,6 +108,51 @@ static func _turn(net, e: Dictionary, t: String, hide: Dictionary) -> Array:
 		# (Undone since from its card or the history: to do again.)
 		if d is Dictionary and not (d.get("hits", []) as Array).any(func(h): return net.log_entry(str(h)).get("undone", false) == true):
 			r["did"] = d
+	return out
+
+# Who hit something hot, and hasn't rolled what that does to them yet: the DM's lines, or this device's own.
+static func _hot(net, hide: Dictionary) -> Array:
+	var out := []
+	for e in net.fight.get("list", []):
+		var me: bool = not net.is_dm() and str(e.get("dev", "")) == net.my_id()
+		if not net.is_dm() and not me:
+			continue
+		for h in TurnHarm.of(e):
+			if str(h.at) == "now":
+				var who := Reminders.short_name(str(e.get("name", "?")))
+				var from := _name(net, str(h.get("from_id", "")), hide)
+				out.append({"k": "hot|%s|%s" % [str(e.id), str(h.get("uid", ""))], "kind": "harm", "at": "now", "id": str(e.id), "dev": str(e.get("dev", "")), "who": who, "h": h, "me": me, "from": from,
+					"lead": "%s hit %s up close" % ["You" if me else who, from if from != "" else "it"], "text": "%s damage (%s)." % [TurnHarm.dice_words(h), str(h.name)], "short": ""})
+	return out
+
+# The dead that burst as they die, with whoever's near: till the DM has asked them, or said there's no burst. waiting:
+# only those not answered yet.
+static var _near := {}  # {"fight|token": who was near as it dropped}: whoever walks up later isn't caught
+
+static func bursts(net, waiting := false) -> Array:
+	var out := []
+	if net == null or not net.in_fight() or int(net.fight.get("round", 0)) <= 0:
+		return out
+	var did: Dictionary = net.fight.did if net.fight.get("did") is Dictionary else {}
+	for e in net.fight.get("list", []):
+		var id := str(e.get("id", ""))
+		var tk: Dictionary = net.table_token(id) if str(e.get("dev", "")) == "" else {}
+		var at := "%s|%s" % [str(net.fight.get("id", "")), id]
+		if not tk.has("hp") or int(tk.hp) > 0 or clings(net, id):
+			_near.erase(at)
+			continue
+		var b := HitBack.burst(Monsters.of(tk))
+		var k := "burst|" + id
+		if b.is_empty() or (did.has(k) and (waiting or str(did[k].get("on", "")) != net._turn_key())) or load("res://ui/hit_card.gd").knocked(net, id):
+			continue
+		if not _near.has(at):
+			_near[at] = near(net, tk, int(b.feet), str(b.type), false)
+		if not (_near[at] as Array).any(func(x): return x.on):
+			continue  # nobody was near it
+		var what := HitBack.dice_words(b)
+		var name_ := Reminders.short_name(str(e.get("name", "?")))
+		out.append({"k": k, "kind": "burst", "at": "now", "id": id, "h": b, "list": _near[at], "lead": "%s bursts" % name_,
+			"text": "%s save, DC %d, for everyone within %d ft%s." % [str(b.ab).to_upper(), int(b.dc), int(b.feet), (": %s%s" % [what, ", half on a success" if b.half else ""]) if what != "" else ""], "short": ""}.merged({"did": did[k]} if did.has(k) else {}))
 	return out
 
 static func _name(net, id: String, hide: Dictionary) -> String:

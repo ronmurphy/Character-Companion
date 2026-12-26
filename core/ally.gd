@@ -161,6 +161,8 @@ static func roll(seat, x: Dictionary, me: Dictionary, foe: Dictionary, foes: Arr
 	var r := {"who": name_of(ch), "attack": str(a.name), "to": str(foe.get("name", "")), "to_id": str(foe.get("id", "")), "type": type,
 		"crit": int(d.d) == 20, "save": false, "spell": str(a.get("kind", "")) == "spell", "roll": total, "rolls": rolls, "dmg": 0}
 	r["wm"] = Play.weapon_stuff(ch, a)
+	if x.melee and not f.far:
+		r["melee"] = true
 	if not mast.is_empty():
 		r["mastery"] = mast
 	var nc: int = Cover.ignores(ch, "spell" if r.spell else ("ranged" if f.far else "melee"))

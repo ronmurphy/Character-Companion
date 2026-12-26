@@ -50,6 +50,7 @@ const U := preload("res://core/util.gd")
 const Eff := preload("res://core/effects.gd")
 const MonsterSaves := preload("res://core/monster_saves.gd")
 const TurnHarm := preload("res://core/turn_harm.gd")
+const HitBack := preload("res://core/hit_back.gd")
 const TurnDue := preload("res://core/turn_due.gd")
 const Clock := preload("res://core/clock.gd")
 const GearUse := preload("res://core/gear_use.gd")
@@ -1548,6 +1549,10 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 				"rolls": [load("res://ui/combat_log.gd").roll("Undead Fortitude, CON save", str(got.dice) + ((", " + str(kept[1])) if str(kept[1]) != "" else ""), "DC %d" % int(got.dc), false, true)]}
 			if got.up:
 				tk["hp"] = 1
+		elif bare and HitBack.holds(M.of(tk), was, n) and not HitBack.tough_used(tk):
+			fort = {"fort": "Relentless: it stays up"}
+			tk["hp"] = 1
+			tk["day"] = HitBack.day_with(tk, true)
 		if log_id != "":
 			pass  # the card keeps its own line
 		elif n > 0:
@@ -1622,6 +1627,8 @@ func _harm_tidy() -> void:
 		for e in f.get("list", []) if f is Dictionary else []:
 			if e.get("slain", false) == true and int(table_token(str(e.id)).get("hp", 1)) > 0:
 				e.erase("slain")
+			if f.get("did") is Dictionary and f.did.has("burst|" + str(e.get("id", ""))) and int(table_token(str(e.id)).get("hp", 1)) > 0:
+				f.did.erase("burst|" + str(e.id))  # up again: the next time it dies, it bursts again
 			for r in TurnHarm.of(e).duplicate():
 				var by := str(r.get("from_id", ""))
 				var tk: Dictionary = table_token(by)
@@ -1675,7 +1682,7 @@ func token_put(id: String, fields: Dictionary) -> void:
 	for tk in toks:
 		if tk is Dictionary and str(tk.get("id", "")) == id:
 			for k in fields:
-				if k in ["lr", "lair", "body", "hp_max"]:
+				if k in ["lr", "lair", "body", "hp_max", "day"]:
 					tk[k] = fields[k]
 			_tokens_put(toks)
 			return
@@ -2157,6 +2164,9 @@ static func _trail_line(e: Dictionary) -> String:
 
 func _log_merge(e: Dictionary) -> void:
 	var have := log_entry(str(e.id))
+	# My attack, turned aside by a monster's Parry (ui/hit_back.gd): said here, once.
+	if str(e.get("parry", "")) != "" and str(e.get("by_dev", "")) == my_id() and not is_dm() and e.get("dm_only", false) != true and str(have.get("parry", "")) == "" and is_inside_tree():
+		load("res://ui/hit_card.gd").note(get_tree(), ch, str(e.parry), "Parried!", true)
 	if have.is_empty():
 		combat_log.append(e.duplicate(true))
 		_came[str(e.id)] = Time.get_unix_time_from_system()
@@ -6244,7 +6254,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				var hr: Dictionary = TurnHarm.clean(op.get("rec"))
 				if hr.is_empty():
 					return
-				if not hr.tie in TurnHarm.OWN and hr.tie != "Grappled":
+				if not hr.tie in TurnHarm.OWN and hr.tie != "Grappled" and hr.at != "now":
 					if not Fight.holds_of(e, str(hr.tie)).any(func(q): return str(q.get("uid", "")) == str(hr.get("uid", ""))):
 						return  # the condition it goes with never took hold (immune)
 					hr["held"] = true
@@ -6276,7 +6286,9 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					"toks": (dr.get("toks", []) as Array).slice(0, 20).filter(func(x): return x is Array and x.size() == 2).map(func(x): return [str(x[0]).left(40), int(U.num(x[1]))]) if dr.get("toks") is Array else []}
 				if dr.get("oil") is Array:
 					dl[dk]["oil"] = (dr.oil as Array).slice(0, 20).filter(func(x): return x is Array and x.size() == 5).map(func(x): return x.slice(0, 4).map(func(y): return str(y).left(40)) + [clampi(int(U.num(x[4])), 1, 10)])
-			for old in dl.keys().slice(0, maxi(0, dl.size() - 30)):
+			# (A burst's stays while the fight lasts: forgotten, the dead mephit would ask again.)
+			var olds := dl.keys().filter(func(x): return not str(x).begins_with("burst|"))
+			for old in olds.slice(0, maxi(0, olds.size() - 30)):
 				dl.erase(old)
 			fight["did"] = dl
 		"slain":
