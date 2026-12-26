@@ -7,6 +7,7 @@
 #     "info":  nothing to do: what's coming, on the player's own turn
 #     "regen": id, n, hp, max, stopped
 #     "area":  h {name, dice, type}, burns, list: [{id, dev, name, far, on}] (an aura, a barbed hide)
+#     "ask":   id (whose), h (core/monster_saves.gd near_start), list: the one whose turn it is: a ghast's Stench
 #     "gulp":  id, h, list: [{id, name}] whom it holds (a toad's Swallow, which asks for no save)
 #     "don":   id, on: a shield to put on or take off with this turn's action (core/don.gd), as its player asked last turn
 #   and two that wait for no turn, at "now" (the user's pick, 2026-12-25: A of srd-7-14-options-hit-or-drops.jpg):
@@ -156,6 +157,8 @@ static func _turn(net, e: Dictionary, t: String, hide: Dictionary) -> Array:
 				out.append(_harm(net, e, h, t, me, hide))
 		elif me:
 			out.append(_info(net, h, hide))
+	if dm and id != "" and t == now:
+		_asks(net, e, t, hide, out)
 	if dm and id != "" and str(e.get("dev", "")) == "":
 		for x in net.fight.get("list", []):
 			if str(x.get("id", "")) != id:
@@ -319,6 +322,60 @@ static func _around(net, e: Dictionary, tk: Dictionary, st: Dictionary, t: Strin
 	if held.size():
 		out.append({"k": "%s|area|%s|%s" % [t, str(e.id), str(b.name)], "kind": "area", "at": "start", "id": str(e.id), "h": b, "burns": false, "list": held,
 			"lead": str(b.name), "text": "%s %s now, to %s." % [str(b.dice), str(b.type), "whoever holds it or is held by it" if b.held == true else "whoever holds it"], "short": "%s: %s %s" % [str(b.name), str(b.dice), str(b.type)]})
+
+# Whoever starts a turn near a ghast, a pit fiend, a medusa… saves (core/monster_saves.gd near_start), once: not one
+# that's safe from it for 24 hours, or that has it still.
+static var _began := {}  # by table: {t: the turn, at: {token id: feet}}, who was near as it started: they walk off, or up, during it
+
+static func _asks(net, e: Dictionary, t: String, hide: Dictionary, out: Array) -> void:
+	var MonsterSaves = load("res://core/monster_saves.gd")
+	var id := str(e.id)
+	var tk: Dictionary = net.table_token(id)
+	if not tk.has("c"):
+		return
+	var was: Dictionary = _began.get(net.get_instance_id(), {})
+	if str(was.get("t", "")) != t:
+		was = {"t": t, "at": {}}
+		for x in near(net, tk, 60, {}, false):
+			if x.get("shut", false) != true:
+				was.at[x.id] = int(x.far)
+		_began[net.get_instance_id()] = was
+	var dev := str(e.get("dev", ""))
+	var sh: Dictionary = net.sheet_for(dev) if dev != "" else {}
+	var st: Dictionary = Monsters.of(tk) if dev == "" else {}
+	var its: Array = (e.get("conds", []) as Array).map(func(c): return str(c.n)) + load("res://core/play.gd").conditions(sh)
+	var dids: Dictionary = net.dids()
+	for x in net.fight.get("list", []):
+		var by := str(x.get("id", ""))
+		var from: Dictionary = net.table_token(by) if was.at.has(by) and str(x.get("dev", "")) == "" else {}
+		if from.is_empty() or (from.has("hp") and int(from.hp) <= 0):
+			continue
+		var on: Array = (x.get("conds", []) as Array).map(func(c): return str(c.n))
+		var out_: bool = load("res://core/play.gd").cant_act_of(on) != ""
+		for h in MonsterSaves.near_start(Monsters.of(from)):
+			var k := "%s|ask|%s|%s|%s" % [t, id, by, str(h.name)]
+			if not dids.has(k):
+				var rec: Dictionary = MonsterSaves.read({"name": h.name, "desc": h.desc})
+				var conds: Array = rec.get("conds", [])
+				if int(was.at[by]) > int(h.feet) or "Unconscious" in its or "Petrified" in its or (h.awake and out_) \
+						or (h.sees and ("Blinded" in its or "Invisible" in on)) or (h.seen and ("Blinded" in on or "Invisible" in its)) \
+						or (h.react and (x.get("reacted", false) == true or Fight.no_opp(x) or Fight.cant_yet(x))) \
+						or ((rec.get("again", false) or rec.get("next", false)) and conds.all(func(c): return c in its)):
+					continue
+				if dev != "":
+					if MonsterSaves.spared(rec, sh) != "" or load("res://ui/dm_power.gd").safe_from(net, from, {"rec": rec, "attack": str(h.name)}, dev):
+						continue
+				elif (h.foe and not net._friend(tk)) or (tk.has("hp") and int(tk.hp) <= 0) or (h.has("kinds") and not h.kinds.any(func(w): return str(st.get("type", "")).to_lower().contains(w))) \
+						or (conds.size() and conds.all(func(c): return c in load("res://ui/hit_card.gd")._immune_to(st))) or (tk.get("day") is Dictionary and tk.day.has(safe_key(by, str(h.name)))):
+					continue
+			var lead := "%s: %s" % [_name(net, by, hide), str(h.name)]
+			var what := "%s save, DC %d" % [str(h.ab).to_upper(), int(h.dc)]
+			out.append({"k": k, "kind": "ask", "at": "start", "id": by, "h": h, "list": [{"id": id, "dev": dev, "name": Reminders.short_name(str(e.get("name", "?"))), "far": int(was.at[by]), "on": true}],
+				"lead": lead, "text": "a %s, for starting its turn within %d ft%s%s." % [what, int(h.feet), ", unless it averts its eyes" if h.away else "", " (its reaction)" if h.react else ""], "short": "%s: a %s" % [str(h.name), what]})
+
+# A creature that saved is safe from it for 24 hours: its token's "day" says so, till a long rest.
+static func safe_key(by: String, what: String) -> String:
+	return ("Safe from %s of %s" % [what, by]).left(60)
 
 # Everyone in this fight round that token, the nearest first: ticked when the aura reaches them (a player just out of
 # reach is there to be ticked by hand). h: its damage; whom none of its types can hurt is left out (a 2024 balor's fire

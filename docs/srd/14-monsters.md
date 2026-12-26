@@ -57,7 +57,7 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | A save with no damage: Frightful Presence, Web (2024), gazes, 2014's metallic breaths: 84 · 113 with the Spellcastings | p. 280, 292 | p. 324, 354 | `ui/dm_power.gd`: a row with Use; who it reaches ticked; "Ask 3 players" | monster_saves | **fixed** |
 | 2014's metallic dragons' Fire, Cold, Lightning or Acid breath | p. 291–299 | | `MonsterSaves.modes`: each breath its own row, one Recharge for both | monster_saves | **fixed** |
 | Effect repeats its save at the end of each turn | p. 312 | p. 288 | The phone asks as their turn ends (`core/table_net.gd _again_turns`), in a fight; with disadvantage while a 2014 quasit or tarrasque is in sight; after a dust mephit's burst too. One hit during your own turn doesn't end as that turn does | monster_saves, duet_monsters | **fixed** |
-| 24 hours' immunity after a success (Frightful Presence, Stench) | p. 280, 311 | p. 288 | Not ticked again for 24 real hours (`ui/dm_power.gd safe_from`, from History). Not when the effect ends by its time; Stench is asked by hand | monster_saves | **partly** |
+| 24 hours' immunity after a success (Frightful Presence, Stench) | p. 280, 311 | p. 288 | Not ticked again for 24 real hours (`ui/dm_power.gd safe_from`, from History), nor, where 2014 says "or the effect ends for it", once it's over. A creature that saved against an aura has it on its token's day, till a long rest | monster_saves, lasting | **fixed** |
 | Extra damage with Advantage (goblins, chimera) | | p. 290, 273 | `ui/dm_card.gd dmg_now` | layer | right |
 | Reach, two ranges, long range | p. 259 | p. 256 | `ui/dm_card.gd adv_rules, out_of_reach` | layer | right |
 | Swallow (5 · 7) | p. 266 | p. 354 | Blinded and Restrained; its damage a line on the monster's turn, for as long as it's up. A toad's, which asks for no save: the DM's tap. Thrown up after 30 damage from inside: the words only | turn_start | **partly** |
@@ -123,7 +123,7 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Stench, Fear Aura, Petrifying Gaze (2014), Horrific Appearance: on who starts a turn near it | p. 311, 265 | p. 287 | No reminder, no save asked | | **missing** |
+| Stench, Fear Aura, Petrifying Gaze (2014), Horrific Appearance: on who starts a turn near it | p. 311, 265 | p. 287 | A line as that turn starts, "Ghast: Stench: a CON save, DC 10…", one button: a player's phone is asked, a creature's save is rolled (`core/turn_due.gd _asks`, `core/monster_saves.gd near_start`). Also a gibbering mouther's two and a chain devil's reaction. Not one that's safe from it, has it still, can't see a gaze or can't be poisoned; 2014's averted eyes are words | lasting | **fixed** |
 | Fire Aura, Heat Aura (1 · 5) | p. 270 | p. 261 | A line as its turn starts (2014) or ends (2024): who's in reach ticked, one roll for all; 2024's fire elemental sets them burning; none from an azer that's Incapacitated. Touching it: the words only | turn_start, duet_monsters | **fixed** |
 | Its reminders at its turn (`core/reminders.gd`) | | | Its conditions only; no trait of its own | reminders | **partly** |
 
@@ -155,8 +155,8 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 ## What's left, the ones a table meets most often first
 
 1. **The hit points a vampire gets back by its bite:** by the DM's hand. (Done 2026-12-25: a lowered hit point maximum, on a player's sheet.)
-2. **What a failed save does with no condition of its own** (Slowing Breath, a stone golem's Slow, Weakening Breath): said and saved against again, but the sheet's Speed and rolls don't change.
-3. **At a turn's start near it:** Stench, Fear Aura, Petrifying Gaze: no save asked by itself. (Done 2026-12-25: Regeneration, a troll that isn't dead yet, the fire auras, Barbed Hide, Swallow's and a stirge's damage.)
+2. (Done 2026-12-26: what a failed save does with no condition of its own, Slowing Breath, a stone golem's Slow, Weakening Breath: a word like a condition's, counted on a sheet and on a creature, `core/lasting.gd`, check `lasting`. "An action or a bonus action, not both" is said as the turn starts, not blocked.)
+3. A look at a basilisk or a medusa by one who averted their eyes, a creature's own disadvantage for averting them, and a mouther's d8: by hand. (Done 2026-12-26: the saves at a turn's start near a ghast, a pit fiend, a medusa. Done 2026-12-25: Regeneration, a troll that isn't dead yet, the fire auras, Barbed Hide, Swallow's and a stirge's damage.)
 4. **Reactions** other than Parry (Redirect Attack, Protective Magic). (Done 2026-12-25: Parry, Heated Body for whoever hits it.)
 5. (Done 2026-12-25: Death Burst and Relentless.)
 6. (Done 2026-12-25: a Recharge X–Y action with no damage dice has its row, its d6 and its Used.)

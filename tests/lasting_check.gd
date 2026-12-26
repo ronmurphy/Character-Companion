@@ -1,6 +1,7 @@
 # What a failed save leaves behind, counted (core/lasting.gd: the Slow spell, a copper dragon's and a stone golem's
 # slowness, a gold dragon's Weakening Breath, Ray of Enfeeblement), both years: read from the words, on a creature on the
-# DM's device, on a player's own phone, and off again as it ends.
+# DM's device, on a player's own phone, and off again as it ends. And who's asked for a save as their turn starts near a
+# ghast, a pit fiend, a medusa (core/turn_due.gd _asks).
 # With tests/turn_start_check.gd's table and helpers. Through tests/all.sh (lasting): its own settings. -- OUT_DIR
 extends "res://tests/turn_start_check.gd"
 
@@ -14,7 +15,7 @@ const Power := preload("res://ui/dm_power.gd")
 const InApp := preload("res://core/in_app.gd")
 const Reactions := preload("res://core/reactions.gd")
 const HitBack := preload("res://ui/hit_back.gd")
-const WHOLE := 88
+const WHOLE := 135
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -30,6 +31,11 @@ func _run() -> void:
 	await _golem()
 	await _on_eri("2014")
 	await _on_eri("2024")
+	_near_words()
+	await _stench("2014")
+	await _stench("2024")
+	await _gazes()
+	await _this_turn()
 	if ran != WHOLE:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or WHOLE is old)" % [ran, WHOLE])
 		failed += 1
@@ -274,4 +280,160 @@ func _on_eri(y: String) -> void:
 	ok(y + ": …not of a Dexterity one's", int(dm[1]) == 9)
 	Play.end_of_fight(me, str(net.fight.id))
 	ok(y + ": the fight over: gone", Lasting.of(Play.conditions(me)).is_empty(), Play.conditions(me))
+	await _player_done()
+
+# ---------- a turn started near a ghast, a pit fiend, a medusa ----------
+
+func _near_words() -> void:
+	for y in ["2014", "2024"]:
+		var all := {}
+		for k in Monsters.all(y):
+			for h in MS.near_start(st(k, y)):
+				all["%s %s" % [k, h.name]] = int(h.feet)
+		ok(y + ": who asks a save at a turn's start, and how near", all == ({"basilisk Petrifying Gaze": 30, "chain-devil Unnerving Mask": 30, "ghast Stench": 5, "gibbering-mouther Aberrant Ground": 10, "gibbering-mouther Gibbering": 20,
+			"hezrou Stench": 10, "medusa Petrifying Gaze": 30, "pit-fiend Fear Aura": 20, "sea-hag Horrific Appearance": 30} if y == "2014" else {"chain-devil Unnerving Gaze": 30, "ghast Stench": 5, "gibbering-mouther Gibbering": 20, "hezrou Stench": 10,
+			"pit-fiend Fear Aura": 20, "sea-hag Vile Appearance": 30}), all)
+	var rd := func(k: String, n: String, y := "2014") -> Dictionary: return MS.read((st(k, y).traits + st(k, y).get("reactions", [])).filter(func(a): return str(a.name) == n)[0])
+	ok("\"unless the pit fiend is incapacitated\": Frightened only", rd.call("pit-fiend", "Fear Aura").conds == ["Frightened"])
+	var m: Dictionary = rd.call("medusa", "Petrifying Gaze")
+	ok("a medusa's: Restrained, stone at the second failure, stone at once by 5", m.conds == ["Restrained"] and m.next == true and m.then.conds == ["Petrified"] and m.five.conds == ["Petrified"], m)
+	ok("a mouther's d8, in words", str(rd.call("gibbering-mouther", "Gibbering").say).begins_with("rolls a d8: 1–4 does nothing") and str(rd.call("gibbering-mouther", "Aberrant Ground").say).begins_with("speed 0 until"))
+
+func _asks() -> Array:
+	return _rows("ask")
+
+# Holt's phone is at the table (one that isn't loses his place in the fight).
+func _holt_in(y: String) -> void:
+	net.sheets = {"dev2": hero("Fighter", 5, [], y)}
+	net.peers = {2: {"tcp": null, "out": [], "device": "dev2", "name": "Holt", "char": "Holt", "state": "in"}}
+
+func _stench(y: String) -> void:
+	await _foes([["gh", "Ghast", "ghast", {"ed": y, "c": 20, "r": 20}], ["holt", "Holt", "", {"dev": "dev2", "owner": "dev2", "c": 21, "r": 20}], ["g1", "Goblin", "goblin", {"ed": y, "c": 20, "r": 21}], ["g2", "Ghoul", "ghoul", {"ed": y, "c": 20, "r": 19}]])
+	_holt_in(y)
+	ok(y + ": Eri starts far from it: nothing, and the ghast's own turn has nothing", _asks().is_empty())
+	_to("gh")
+	ok(y + ": …nor its own", _asks().is_empty())
+	_to("holt")
+	var r := _asks()
+	ok(y + ": Holt starts his turn beside a ghast: one line, one button", r.size() == 1 and _said(r[0]) == "Ghast: Stench: a CON save, DC 10, for starting its turn within 5 ft. / Ask Holt to save", r.map(_said))
+	_tok("holt").c = 30
+	ok(y + ": …still, when he has walked off", _asks().size() == 1)
+	_tok("holt").c = 21
+	await _tap(_asks()[0], "DueRoll")
+	var id := str(_asks()[0].did.hits[0]) if _asks().size() and _asks()[0].has("did") else ""
+	var e: Dictionary = net.log_entry(id)
+	ok(y + ": …his phone is asked, once: Poisoned till his next turn starts", str(e.get("attack", "")) == "Stench" and e.rider.conds == ["Poisoned"] and e.rider.till == "its" and _said(_asks()[0]).contains("Holt asked") and not _said(_asks()[0]).contains("Ask Holt"), [e, _asks().map(_said)])
+	await _tap(_asks()[0], "DueUndo")
+	ok(y + ": …Undo: to ask again", _asks().size() == 1 and not _asks()[0].has("did"))
+	await _tap(_asks()[0], "DueRoll")
+	net.log_put({"id": str(_asks()[0].did.hits[0]), "saved": false, "taken": 0})
+	_to("eri")
+	_to("holt")
+	ok(y + ": …he failed: asked again the next round", _asks().size() == 1 and not _asks()[0].has("did"))
+	await _tap(_asks()[0], "DueRoll")
+	net.log_put({"id": str(_asks()[0].did.hits[0]), "saved": true, "taken": 0})
+	ok(y + ": …he saves: the line stays this turn, with its Undo", _asks().size() == 1 and _asks()[0].has("did"))
+	_to("eri")
+	_to("holt")
+	ok(y + ": …and he's safe from it for 24 hours", _asks().is_empty(), _asks())
+	# The goblin: the DM rolls, and the app keeps what came of it.
+	var failed := false
+	var made := false
+	var undone := []
+	for i in 30:
+		seed(i)
+		_to("g1")
+		if _asks().is_empty():
+			break
+		if failed and _conds(net, "g1").has("Poisoned"):
+			ok(y + ": poisoned past its turn's start", false)
+		await _tap(_asks()[0], "DueRoll")
+		if _conds(net, "g1") == ["Poisoned"]:
+			failed = true
+			if not "failed" in undone:
+				await _tap(_asks()[0], "DueUndo")
+				if _conds(net, "g1").is_empty():
+					undone.append("failed")
+				net.fight_op({"op": "cond", "id": "g1", "n": "Poisoned", "on": false, "left": -1})
+				continue
+			_next()
+			if _conds(net, "g1") != ["Poisoned"]:
+				ok(y + ": poisoned till its next turn", false)
+		else:
+			made = _said(_asks()[0]).contains("Goblin saves")
+			if failed and "saved" in undone:
+				break
+			await _tap(_asks()[0], "DueUndo")
+			if _asks().size() == 1 and not _asks()[0].has("did") and not _tok("g1").get("day", {}).has(TurnDue.safe_key("gh", "Stench")):
+				undone.append("saved")
+	ok(y + ": the goblin: Poisoned till its next turn starts, then it saves", failed and made and _conds(net, "g1").is_empty(), [failed, made, _conds(net, "g1")])
+	ok(y + ": …Undo takes back the one and the other", "failed" in undone and "saved" in undone, undone)
+	_next()
+	_to("g1")
+	ok(y + ": …and is safe from it too, the ghast it was from", _asks().is_empty() and _tok("g1").day.has(TurnDue.safe_key("gh", "Stench")), _tok("g1"))
+	_to("g2")
+	ok(y + ": a ghoul can't be poisoned: not asked", _asks().is_empty())
+	net.log_put({"id": net.combat_log.filter(func(x): return x.get("saved", false) == true and str(x.get("attack", "")) == "Stench" and x.get("undone", false) != true)[0].id, "undone": true})
+	_to("holt")
+	var again := _asks().size()
+	_tok("gh").hp = 0
+	ok(y + ": the ghast is down: nothing", again == 1 and _asks().is_empty(), again)
+	net.peers = {}
+	await _dm_done()
+
+func _gazes() -> void:
+	await _foes([["pf", "Pit Fiend", "pit-fiend", {"ed": "2014", "c": 20, "r": 20}], ["holt", "Holt", "", {"dev": "dev2", "owner": "dev2", "c": 24, "r": 20}], ["g1", "Goblin", "goblin", {"ed": "2014", "c": 20, "r": 23}]])
+	_holt_in("2014")
+	_to("holt")
+	ok("20 ft from a pit fiend: a WIS save", _asks().size() == 1 and _said(_asks()[0]).contains("WIS save, DC 21"), _asks().map(_said))
+	net.fight_op({"op": "cond", "id": "pf", "n": "Stunned", "on": true, "left": -1})
+	ok("…not while it's Incapacitated", _asks().is_empty())
+	net.fight_op({"op": "cond", "id": "pf", "n": "Stunned", "on": false, "left": -1})
+	_to("g1")
+	ok("…its own side isn't asked", _asks().is_empty())
+	_tok("pf").art = "medusa"
+	_to("holt")
+	ok("a medusa: he may avert his eyes", _asks().size() == 1 and _said(_asks()[0]).contains("CON save, DC 14") and _said(_asks()[0]).contains("unless it averts its eyes"), _asks().map(_said))
+	net.fight_op({"op": "cond", "id": "holt", "n": "Blinded", "on": true, "left": -1})
+	ok("…blinded, he can't see it", _asks().is_empty())
+	net.fight_op({"op": "cond", "id": "holt", "n": "Blinded", "on": false, "left": -1})
+	net.fight_op({"op": "cond", "id": "holt", "n": "Restrained", "on": true, "left": -1})
+	ok("…turning to stone already: his phone asks as his turn ends, not this", _asks().is_empty())
+	net.fight_op({"op": "cond", "id": "holt", "n": "Restrained", "on": false, "left": -1})
+	# 2014's hag: safe from her once it's over, too.
+	_tok("pf").art = "sea-hag"
+	_to("g1")
+	ok("a sea hag frightens a goblin too: a humanoid", _asks().size() == 1 and _said(_asks()[0]).contains("Roll its save"), _asks().map(_said))
+	_to("holt")
+	await _tap(_asks()[0], "DueRoll")
+	net.log_put({"id": str(_asks()[0].did.hits[0]), "saved": false, "taken": 0})
+	net.fight_op({"op": "cond", "id": "holt", "n": "Frightened", "on": true, "left": 10})
+	_to("eri")
+	_to("holt")
+	var still := _asks().size()
+	net.fight_op({"op": "cond", "id": "holt", "n": "Frightened", "on": false, "left": -1})
+	ok("…frightened by her: not asked while it lasts, nor once it's over", still == 0 and _asks().is_empty(), [still, _asks().map(_said)])
+	_tok("pf").art = "chain-devil"
+	_to("eri")
+	_to("holt")
+	ok("a chain devil's mask", _asks().size() == 1 and _said(_asks()[0]).contains("(its reaction)"), _asks().map(_said))
+	await _tap(_asks()[0], "DueRoll")
+	ok("…its reaction is spent", Fight.entry(net.fight, "pf").get("reacted", false) == true)
+	await _tap(_asks()[0], "DueUndo")
+	ok("…Undo: it has it back", Fight.entry(net.fight, "pf").get("reacted", false) != true and _asks().size() == 1)
+	net.fight_op({"op": "reacted", "id": "pf"})
+	ok("…spent on something else: not asked", _asks().is_empty())
+	net.peers = {}
+	await _dm_done()
+
+# "Frightened until the end of its turn": the turn that's on, not the next.
+func _this_turn() -> void:
+	await _hero_on("2014", ["d1", "Devil", "chain-devil"])
+	_my_turn()
+	var w := MS.wire(MS.read(st("chain-devil", "2014").reactions[0]))
+	var h := {"id": "s1", "from": "Devil", "from_id": "d1", "to": "Eri", "to_dev": net.my_id(), "attack": "Unnerving Mask", "dmg": 0, "type": "", "save_ab": "wis", "dc": 40, "half": false, "save_only": true, "save_d": 1, "cond_fail": w.cond, "cond_secs": w.cond_secs, "rider": w.rider, "_mine": true}
+	net.take_hit(JSON.parse_string(JSON.stringify(h)))
+	ok("a mask on her turn: Frightened till this turn ends", int(Fight._cond_of(net.my_entry(), "Frightened").get("left", 0)) == 1, net.my_entry())
+	_next()
+	ok("…and off then", Fight._cond_of(net.my_entry(), "Frightened").is_empty(), net.my_entry())
 	await _player_done()

@@ -7,7 +7,7 @@ extends "res://tests/channel_check.gd"
 const MS := preload("res://core/monster_saves.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const Power := preload("res://ui/dm_power.gd")
-const ALL := 149
+const ALL := 150
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -708,6 +708,11 @@ func _power_card() -> void:
 	ok("…Holt saved, safe from it for a day", "Saved" in l and "rolled 21" in l and l.any(func(x): return str(x).begins_with("Saved: safe from it for 24 hours.")), l)
 	p.free()
 	state.lines = DmCard._roll(st, acts[i], mv, state, tk)
+	Fight.set_cond(net.fight, "eri", "Frightened", false)
+	p = DmCard._send_row(mv, tk, state)
+	ok("used again, once Eri's fear is over: \"or the effect ends for it\", so she's safe too", on.call(p).dev1 == false and "Eri · safe from it" in words.call(p), words.call(p))
+	p.free()
+	Fight.set_cond(net.fight, "eri", "Frightened", true, 10)  # (her phone's, as she failed)
 	p = DmCard._send_row(mv, tk, state)
 	ok("used again: Holt isn't ticked", on.call(p) == {"dev1": true, "dev2": false, "dev3": false} and "Holt · safe from it" in words.call(p), words.call(p))
 	p.free()

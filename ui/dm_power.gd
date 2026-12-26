@@ -94,8 +94,12 @@ static func safe_from(net, tk: Dictionary, send: Dictionary, dev: String) -> boo
 	if send.get("rec", {}).get("safe", false) != true:
 		return false
 	var now := Time.get_unix_time_from_system()
+	# "… or the effect ends for it" (2014): one who failed, and has it no more.
+	var rec: Dictionary = send.rec
+	var on: Array = Play.conditions(net.sheet_for(dev)) + net.fight.get("list", []).filter(func(x): return str(x.get("dev", "")) == dev).reduce(func(l, x): return l + x.get("conds", []).map(func(c): return str(c.n)), [])
+	var over: bool = rec.get("over", false) == true and not (rec.get("conds", []) as Array).any(func(c): return c in on)
 	for e in net.combat_log:
-		if str(e.get("k", "")) == "hit" and e.get("saved", false) == true and e.get("undone", false) != true and str(e.get("to_dev", "")) == dev \
+		if str(e.get("k", "")) == "hit" and (e.get("saved", false) == true or (over and e.get("saved", true) == false)) and e.get("undone", false) != true and str(e.get("to_dev", "")) == dev \
 				and str(e.get("from_id", "")) == str(tk.get("id", "")) and str(e.get("attack", "")) == str(send.attack) and now - float(e.get("at", 0)) < 86400.0:
 			return true
 	return false
