@@ -748,6 +748,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	var s := {"who": str(r.get("who", "A player")), "to": str(tk.get("name", r.get("to", "it"))), "art": str(tk.get("art", "")),
 		"what": str(r.get("attack", "")), "type": " and ".join(types), "id": id, "why": "%s (%s)" % [str(r.get("attack", "")), str(r.get("who", ""))],
 		"missing": tk.is_empty(), "applied": 0, "kind": "plain", "how": "", "log_id": log_id if log_id != "" and (again or line.is_empty()) else TableNet.new_id(), "dev": str(r.get("dev", "")),
+		"breaks": r.get("breaks", false) == true, "conc_dc": int(r.get("conc_dc", 0)),  # Sleet Storm, on its concentration (_conc)
 		"critical": r.get("crit", false) == true or r.get("critical", false) == true}  # critical: by a wider range, or on a paralyzed one, if it hits
 	if again:
 		s["again"] = true
@@ -1262,7 +1263,11 @@ static func _conc(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 		return
 	s["mconc"] = c
 	var up := true
-	if int(s.applied) > 0 and int(s.get("hp", 0)) > 0:  # (at 0 it ends without a save: core/table_net.gd _mconc_tick)
+	if s.get("breaks", false) == true and s.kind == "save" and s.options[s.pick].get("on", false) == true and int(tk.get("hp", 1)) > 0:
+		up = c.get("dm", false)
+		c["up"] = up
+		s.conc_line = "Concentration on %s: %s" % [str(c.spell), "it holds (your call)" if up else "it ends with the failed save"]
+	elif (int(s.applied) > 0 and int(s.get("hp", 0)) > 0) or (int(s.get("conc_dc", 0)) > 0 and int(tk.get("hp", 1)) > 0):  # (at 0 it ends without a save: core/table_net.gd _mconc_tick)
 		if not c.has("d"):
 			var rolled := func(d: int):
 				var kept := SaveEdge.staggered_d20(net, str(s.id), d)
@@ -1282,7 +1287,7 @@ static func _conc(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 							_dm_apply(tree, t, net, s, instance_from_id(hid) as Control if hid != 0 else null, int(s.pick), true))
 				return
 			rolled.call(randi_range(1, 20))
-		var got := Monsters.conc_save(Monsters.of(tk), int(s.applied), int(c.d), str(tk.get("ed", Monsters.table_year())), int(c.get("less", 0)), int(c.get("tired", 0)))
+		var got := Monsters.conc_save(Monsters.of(tk), int(s.applied) if int(s.applied) > 0 else -int(s.conc_dc), int(c.d), str(tk.get("ed", Monsters.table_year())), int(c.get("less", 0)), int(c.get("tired", 0)))
 		up = c.dm if c.has("dm") else got.up
 		c["up"] = up
 		s.conc_line = Monsters.conc_said(str(c.spell), got, up, str(c.get("why", ""))) + (" (your call)" if c.has("dm") else "")

@@ -1,7 +1,8 @@
 # What a failed save leaves behind, counted (core/lasting.gd: the Slow spell, a copper dragon's and a stone golem's
 # slowness, a gold dragon's Weakening Breath, Ray of Enfeeblement), both years: read from the words, on a creature on the
 # DM's device, on a player's own phone, and off again as it ends. And who's asked for a save as their turn starts near a
-# ghast, a pit fiend, a medusa (core/turn_due.gd _asks).
+# ghast, a pit fiend, a medusa (core/turn_due.gd _asks); a Web or a Sleet Storm cast where nobody stood (core/table_net.gd
+# _zones_back), and what the sleet does to a concentration.
 # With tests/turn_start_check.gd's table and helpers. Through tests/all.sh (lasting): its own settings. -- OUT_DIR
 extends "res://tests/turn_start_check.gd"
 
@@ -15,7 +16,7 @@ const Power := preload("res://ui/dm_power.gd")
 const InApp := preload("res://core/in_app.gd")
 const Reactions := preload("res://core/reactions.gd")
 const HitBack := preload("res://ui/hit_back.gd")
-const WHOLE := 135
+const WHOLE := 174
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -36,6 +37,10 @@ func _run() -> void:
 	await _stench("2024")
 	await _gazes()
 	await _this_turn()
+	for y in ["2014", "2024"]:
+		await _empty_area(y)
+		await _area_mine(y)
+	await _sleet_on_it()
 	if ran != WHOLE:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or WHOLE is old)" % [ran, WHOLE])
 		failed += 1
@@ -437,3 +442,169 @@ func _this_turn() -> void:
 	_next()
 	ok("…and off then", Fight._cond_of(net.my_entry(), "Frightened").is_empty(), net.my_entry())
 	await _player_done()
+
+# ---------- an area cast where nobody stood; Sleet Storm and concentration ----------
+
+const AREA := {"origin": Vector2(5, 5), "area": {"shape": "sphere", "size": 20, "at": Vector2(5, 5)}, "monsters": [], "allies": [], "safe": {}}
+
+# Eri casts it on her own phone, with nobody in it: its line in History.
+func _cast_empty(spell: String, y: String) -> Dictionary:
+	var sp: Dictionary = load("res://core/srd_spells.gd").find(spell, y).merged({"computed": {"dc": 30, "damage": null}}, true)
+	var sc := InApp.save_cond_of(spell, y)
+	net.combat_log = []
+	mv._send_area(sp, AREA, 0, "", mv._sc_how(sp, sc, sc.get("cond", [])).merged({"save_only": true}))
+	await _frames(6)
+	return net._zone_line(net.my_id(), spell).duplicate(true)
+
+var _cards := []
+
+func _came(r: Dictionary) -> void:
+	_cards.append(r)
+
+func _told(id: String) -> int:
+	_cards = []
+	_to(id)
+	net._dm_turn_told()
+	return _cards.size()
+
+func _empty_area(y: String) -> void:
+	await _hero_on(y)
+	Play.concentrate(me, "Sleet Storm")
+	net._conc_watch()
+	var e: Dictionary = await _cast_empty("Sleet Storm", y)
+	ok(y + ": a Sleet Storm on nobody: its line in History has what it asks", U.dg(e, "zone").get("save_ab", "").to_lower().begins_with("dex") and int(e.zone.dc) == 30 and e.zone.cond == ["Prone"] and e.zone.ed == y
+		and [e.zone.get("breaks", false), int(e.zone.get("conc_dc", 0))] == ([false, 30] if y == "2014" else [true, 0]), e.get("zone"))
+	Play.end_concentration(me)
+	net._conc_watch()
+	ok(y + ": …her concentration over: so is the line", net._zone_line(net.my_id(), "Sleet Storm").get("over", false) == true)
+	Play.concentrate(me, "Web")
+	net._conc_watch()
+	net.peers = {2: {"tcp": null, "out": [], "device": "dev2", "name": "Holt", "char": "Holt", "state": "in"}}
+	var web: Dictionary = await _cast_empty("Web", y)
+	ok(y + ": …everyone at the table hears when it ends, for whoever walks in", net._buff_sent.get("Web", {}).has("dev2"), net._buff_sent)
+	net.peers = {}
+	await _player_done()
+	# The DM's device: Holt holds it, an ogre walks in.
+	await _foes([["o", "Ogre", "ogre", {"ed": y, "c": 20, "r": 20}], ["holt", "Holt", "", {"dev": "dev2", "owner": "dev2", "c": 15, "r": 15}]])
+	_holt_in(y)
+	net._zones = []
+	net._last_key = ""
+	net.attack_came.connect(_came)
+	for x in [web, e]:
+		x.dev = "dev2"
+		x.erase("over")
+		x.zone.map = net.shared_file
+	net.combat_log = [web]
+	Fight.entry(net.fight, "holt")["conc"] = "Web"
+	ok(y + ": a Web on nobody, the ogre's turn starts outside it: nothing", _told("o") == 0)
+	_to("eri")
+	_tok("o").merge({"c": 5, "r": 5}, true)
+	ok(y + ": …in it: it saves", _told("o") == 1 and _cards[0].to_id == "o" and str(_cards[0].attack) == "Web" and _cards[0].cond == ["Restrained"] and int(_cards[0].dc) == 30 and _cards[0].get("save", false) == true and Fight.entry(net.fight, "o").conds.size() == 1, [_cards, Fight.entry(net.fight, "o")])
+	# The app closed and opened, on this very turn: the fight and the history are kept, the rest isn't.
+	net.fight = JSON.parse_string(JSON.stringify(net.fight))
+	net.combat_log = JSON.parse_string(JSON.stringify(net.combat_log))
+	net._zones = []
+	net._last_key = ""
+	net._did_here = {}
+	_put("o", "Restrained", false)
+	_cards = []
+	net._dm_turn_told()
+	ok(y + ": …the DM's app opened again on that turn: not asked twice", _cards.is_empty(), _cards)
+	_to("eri")
+	ok(y + ": …the next one: asked again", _told("o") == 1)
+	_to("eri")
+	ok(y + ": …caught in it: not asked", _told("o") == 0)
+	_put("o", "Restrained", false)
+	Fight.entry(net.fight, "holt")["conc"] = ""
+	_to("eri")
+	ok(y + ": …Holt lets it go: nothing", _told("o") == 0 and net._zones.is_empty(), net._zones)
+	Fight.entry(net.fight, "holt")["conc"] = "Web"
+	net._zone_line("dev2", "Web").zone.map = "other.jpg"
+	_to("eri")
+	ok(y + ": …placed on another map: nothing here", _told("o") == 0)
+	net._zone_line("dev2", "Web").zone.map = net.shared_file
+	net.log_put({"id": str(web.id), "over": true})
+	_to("eri")
+	ok(y + ": …another Web of his, not placed: not the old one's", _told("o") == 0)
+	# Sleet Storm, and what the ogre holds.
+	net.combat_log = [e]
+	Fight.entry(net.fight, "holt")["conc"] = "Sleet Storm"
+	net.conc_put("o", "Hold Person")
+	_to("eri")
+	_put("o", "Prone")
+	ok(y + ": Sleet Storm: it's Prone already, and saves for its concentration", _told("o") == 1 and net.conc_of("o") == "", [_cards.size(), net.conc_of("o")])
+	net.attack_came.disconnect(_came)
+	net.peers = {}
+	await _dm_done()
+
+# On her own phone: she walks into another's.
+func _area_mine(y: String) -> void:
+	await _hero_on(y)
+	me.maps[0].tokens[0].merge({"c": 5, "r": 5}, true)
+	var web: Dictionary = await _cast_empty("Web", y)
+	web.dev = "dev2"
+	net.combat_log = [web]
+	net.fight.list.append({"id": "holt", "name": "Holt", "dev": "dev2", "conc": "Web", "init": 1, "d": 1, "tie": 1, "conds": []})
+	net._turn_saves = []
+	_cards_gone()
+	_my_turn()
+	net._turn_saves_go()
+	await _frames(4)
+	var id: String = net._save_pads.keys().filter(func(k): return is_instance_valid(net._save_pads[k]) and net._save_pads[k] != null).reduce(func(_a, b): return b, "")
+	ok(y + ": Holt's Web, cast before she came: her turn starts in it, and her phone asks", id != "" and str(net.log_entry(id).get("attack", "")) == "Web", [net._save_pads, net.combat_log])
+	if id != "":
+		net._save_pads[id]._finish({"n": 1})
+		await _frames(6)
+	ok(y + ": …she fails: Restrained, till his concentration ends", Play.has_condition(me, "Restrained") and str(me.state.get("heldConds", {}).get("Restrained", {}).get("spell", "")) == "Web", me.state)
+	Play.set_condition(me, "Restrained", false)
+	var n: int = net.combat_log.size()
+	net._turn_saves = []
+	net._turn_saves_go()
+	await _frames(4)
+	ok(y + ": …her app opened again on that turn: not asked twice", net.combat_log.size() == n and not net._save_pads.values().any(func(p): return is_instance_valid(p) and p != null and not p.is_queued_for_deletion()), net._save_pads)
+	net._turn_saves = []
+	_cards_gone()
+	await _player_done()
+
+func _cards_gone() -> void:
+	if root.has_node("HitCards/Box"):
+		for c in root.get_node("HitCards/Box").get_children():
+			c.free()
+
+func _sleet_on_it() -> void:
+	for y in ["2014", "2024"]:
+		var how := {"breaks": true} if y == "2024" else {"conc_dc": 16}
+		# A creature that concentrates.
+		await _foes([["o", "Ogre", "ogre", {"ed": y, "c": 20, "r": 20}]])
+		net.conc_put("o", "Hold Person")
+		var s := _hit(net, {"to_id": "o", "attack": "Sleet Storm", "dmg": 0, "type": "", "save": true, "save_ab": "dex", "dc": 30, "save_only": true, "cond": ["Prone"], "spell": true}.merged(how))
+		if y == "2024":
+			ok("2024: the ogre fails: its concentration ends, and the card says so", net.conc_of("o") == "" and str(s.conc_line).contains("it ends with the failed save"), s.get("conc_line"))
+			_pick(net, s, false)
+			ok("…the DM says it saved: it holds on", net.conc_of("o") == "Hold Person", s.get("conc_line"))
+		else:
+			var up: bool = net.conc_of("o") == "Hold Person"
+			ok("2014: a CON save of its own, against the caster's DC", str(s.conc_line).contains("vs DC 16") and str(s.conc_line).contains("holds" if up else "ends"), s.get("conc_line"))
+		await _dm_done()
+		# A player.
+		await _hero_on(y)
+		Play.concentrate(me, "Bless")
+		net._conc_watch()
+		net.take_hit({"id": "sl1", "from": "Holt's Sleet Storm", "to": "Eri", "to_dev": net.my_id(), "attack": "Sleet Storm", "dmg": 0, "type": "", "save_ab": "dex", "dc": 40, "save_d": 1, "half": false, "save_only": true, "cond_fail": "Prone", "conc": true}.merged(how))
+		await _frames(3)
+		if y == "2024":
+			ok("2024: she fails: Prone, and Bless ends", Play.has_condition(me, "Prone") and Play.concentration(me) == "" and str(net.log_entry("sl1").note).contains("Bless ends"), net.log_entry("sl1"))
+			net._fix("sl1", -1, "Undo")
+			ok("…the DM's Undo: she keeps it", Play.concentration(me) == "Bless" and not Play.has_condition(me, "Prone"), me.state)
+			net.take_hit({"id": "sl2", "from": "Holt's Sleet Storm", "to": "Eri", "to_dev": net.my_id(), "attack": "Sleet Storm", "dmg": 0, "type": "", "save_ab": "dex", "dc": 2, "save_d": 20, "half": false, "save_only": true, "cond_fail": "Prone", "conc": true}.merged(how))
+			ok("…she makes it: Bless goes on", Play.concentration(me) == "Bless")
+		else:
+			ok("2014: a CON save against the caster's DC is owed, and Bless goes on till then", Play.conc_due(me) == [-16] and Play.concentration_dc(me, -16) == 16 and Play.concentration(me) == "Bless", Play.conc_due(me))
+			mv._conc_sheet(Play.conc_due(me))
+			await _frames(3)
+			var txt := " ".join(root.find_children("*", "Label", true, false).map(func(l): return l.text))
+			ok("…asked in words of its own", txt.contains("You're in the sleet while keeping Bless.") and txt.contains("CON save, DC 16."))
+			net._fix("sl1", -1, "Undo")
+			ok("…the DM's Undo: not owed any more", Play.conc_due(me).is_empty(), Play.conc_due(me))
+		_cards_gone()
+		await _player_done()

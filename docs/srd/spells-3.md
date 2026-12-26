@@ -37,8 +37,8 @@ Aura of Vitality isn't in either SRD.
 | Remove Curse | p. 174. All curses; attunement broken | p. 158. The same | `RESTORES` | srd_kinds | right |
 | Revivify | p. 176. A minute dead, 1 hp, 300 gp | p. 159. Druids and rangers too | `core/play.gd REVIVE`, `ui/turn_ui.gd revive`: the DM's NPCs at 0 hit points too (`dead_players`, `_revive_npc`). When an NPC died isn't known: the DM says if it was within a minute | spells_three, revive, materials | **fixed** |
 | Sending | p. 177. 25 words, 1 round | p. 161. Can be blocked for 8 hours | Words | | at the table |
-| Sleet Storm | p. 180. 40-ft radius, 20 ft tall; DEX or Prone; a CON save for concentration | p. 163. 20-ft radius, 40 ft tall; a failure loses concentration | Each year's own radius, Prone. A creature saves as its turn starts there, turn after turn (`core/table_net.gd _zones`). Its lost concentration is only a note | spells_three (the turn's start), srd_kinds, srd_area | **fixed** (the turn), partly |
-| Slow | p. 181. 40-ft cube, six, WIS | p. 163. Bards too; 25% for a somatic spell | Placed, "slowed"; known, not reported | srd_kinds | partly (known) |
+| Sleet Storm | p. 180. 40-ft radius, 20 ft tall; DEX or Prone; a CON save for concentration | p. 163. 20-ft radius, 40 ft tall; a failure loses concentration | Each year's own radius, Prone. A creature saves as its turn starts there, turn after turn (`core/table_net.gd _zones`). So does one that came in later. 2024: a failure ends its concentration; 2014: a CON save of its own against the caster's DC (`core/table_net.gd take_hit`, `ui/hit_card.gd _conc`) | spells_three (the turn's start), srd_kinds, srd_area, lasting | **fixed**, partly |
+| Slow | p. 181. 40-ft cube, six, WIS | p. 163. Bards too; 25% for a somatic spell | Placed; a failure puts Slowed on: half speed, −2 AC and DEX saves, no reactions, one attack, the save again as its turn ends (`core/lasting.gd`). "An action or a bonus action, not both" and the spell that may fail or wait are said, not blocked | srd_kinds, lasting | **fixed** |
 | Speak with Dead | p. 181. 10 days, five questions | p. 164. Wizards too | Words | | at the table |
 | Speak with Plants | p. 181. 10 minutes, 30 ft | p. 164. The same | Words | | at the table |
 | Spirit Guardians | p. 182. 15 ft, WIS, 3d8 radiant or necrotic, half, +1d8; on entering or starting a turn; half speed | p. 164. On entering, being entered or ending a turn, once a turn | Ring, type by alignment, Damage ticks who's in it. A creature's speed is halved on the DM's map (`ui/map_view.gd slowed_ft`), and its caster is told when one starts (2014) or ends (2024) its turn there (`core/table_net.gd _spirit_turns`) | spells_three, srd_damage | **fixed** |
@@ -54,9 +54,10 @@ Aura of Vitality isn't in either SRD.
 
 1. Conjure Animals (2014's beasts; 2024's pack on the map, and advantage on STR saves beside it), Animate Dead (the
    creature and its 24 hours), Phantom Steed (`core/steed.gd` knows Find Steed only): each needs a new screen.
-2. Sleet Storm: a failed save's lost concentration is only a note. Slow: "slowed" in words, nothing counted.
-3. An area that hurts or holds at a turn's start (Web, Stinking Cloud, Sleet Storm): placed with nobody in it, nobody is asked
-   later; and the DM's app closed in between forgets it.
+2. Slow's d20 for a spell with an action (2014) and its 25% (2024): words. (Done 2026-12-26: the rest of Slow, Sleet Storm's
+   lost concentration, both counted.)
+3. Web, Stinking Cloud and Sleet Storm ask as a turn starts there; "enters it for the first time on a turn" is the DM's to ask.
+   (Done 2026-12-26: placed with nobody in it, and the DM's app closed in between.)
 4. Wind Wall's and Plant Growth's ground on the map; a player in the wall; Daylight at a spot, its hour, the darkness it ends.
 5. Dispel Magic on a spell nobody's app knows: the DM ends it by hand. When it ends a buff on somebody, the caster isn't told and keeps concentrating until they end it.
 6. Vampiric Touch's healing stays when the DM takes the hit back. Glyph of Warding's list greys by the caster's distance.

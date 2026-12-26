@@ -468,7 +468,7 @@ static func _title(n: String) -> String:
 # Its Constitution save to keep concentrating, d on its d20: "DC 10 or half the damage, whichever is higher", 2024's
 # no more than 30. {up, dc, tot, dice}, as fort_save.
 static func conc_save(st: Dictionary, dmg: int, d: int, year: String, less := 0, tired := 0) -> Dictionary:
-	var dc := maxi(10, dmg / 2)
+	var dc := maxi(10, dmg / 2) if dmg >= 0 else -dmg  # (under 0: a DC of its own, 2014's Sleet Storm)
 	return fort_save(st, (mini(dc, 30) if year == "2024" else dc) - 5, d, less, tired)
 
 static func conc_said(spell: String, got: Dictionary, up: bool, why := "") -> String:

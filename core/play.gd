@@ -3093,7 +3093,10 @@ static func undo_end_of_fight(ch: Dictionary, undo: Dictionary) -> void:
 
 # The CON save after taking damage while concentrating: DC 10 or half the damage, whichever is
 # higher (2024 caps it at 30).
+# dmg under 0: no damage, a DC of its own (2014's Sleet Storm: the caster's).
 static func concentration_dc(ch: Dictionary, dmg: int) -> int:
+	if dmg < 0:
+		return -dmg
 	var dc := maxi(10, dmg / 2)
 	return mini(dc, 30) if _rules(ch) == "2024" else dc
 

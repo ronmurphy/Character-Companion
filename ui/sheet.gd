@@ -178,7 +178,7 @@ func outside_hit(dmg: int) -> void:
 		return
 	_changed()
 	_shape_dropped_say()  # after the rebuild, which frees the overlay and a toast in it
-	if dmg > 0:
+	if dmg != 0:
 		_conc_hit(dmg)
 
 var _ed_seen := ""  # the rules edition the spells' text was last matched to
@@ -1240,10 +1240,10 @@ func _conc_sheet(hits: Array) -> void:
 	var bonus := int(s.saves.con.total)
 	var said: String
 	if hits.size() == 1:
-		said = "You took %d damage while keeping %s.\nCON save, DC %d (half the damage, at least 10)." % [int(hits[0]), conc, int(dcs[0])]
+		said = "You took %d damage while keeping %s.\nCON save, DC %d (half the damage, at least 10)." % [int(hits[0]), conc, int(dcs[0])] if int(hits[0]) > 0 else "You're in the sleet while keeping %s.\nCON save, DC %d." % [conc, int(dcs[0])]
 	else:
 		said = "You took %s damage while keeping %s: a CON save for each hit, DC %s (half its damage, at least 10)." % [
-			" and ".join(hits.map(func(n): return str(n))), conc, " and ".join(dcs.map(func(n): return str(n)))]
+			" and ".join(hits.map(func(n): return str(n) if int(n) > 0 else "the sleet's")), conc, " and ".join(dcs.map(func(n): return str(n)))]
 	_conc_pop = _info_sheet("Concentration check", t.success, said,
 		[["Roll CON save%s %s" % ["" if hits.size() == 1 else "s", U.signed(bonus)], t.success, _conc_roll.bind(hits, bonus)],
 		["Lost it", t.danger, _status_set.bind("conc", "")], ["Kept it", t.text, func():
@@ -3805,6 +3805,12 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	if later:
 		e["later"] = true
 		e["dice"] = dice  # ui/combat_log.gd: "its damage (2d10 radiant) comes later: Sela rolls it…"
+	if how.get("at_turn", false) == true and how.get("conc", false) == true:
+		# What it asks of whoever starts a turn in it later, or once an app was closed (core/table_net.gd _zones_back).
+		e["zone"] = how.merged({"ed": _rules(), "map": net.shared_file})
+		for pl in net.players():
+			if pl.get("dm", false) != true and str(pl.get("id", "")) != net.my_id():
+				net.hold_on(str(pl.id), str(sp.name))
 	_dice_go()
 	_hand.then(net.log_put.bind(e))
 	if not later or only:
@@ -9700,9 +9706,11 @@ func _sc_how(sp: Dictionary, sc: Dictionary, conds: Array) -> Dictionary:
 	for k in ["mark", "till"]:  # Guiding Bolt's advantage; until the end of your next turn (2024 Ray of Sickness)
 		if sc.has(k):
 			x[k] = str(sc[k])
-	for k in ["not_me", "at_turn", "cond_all"]:
+	for k in ["not_me", "at_turn", "cond_all", "breaks"]:
 		if sc.get(k, false) == true:
 			x[k] = true
+	if sc.get("shakes", false) == true:
+		x["conc_dc"] = dc
 	if sc.get("resave", false) == true:
 		x["cond_again"] = "%s save, DC %d" % [str(sp.save).to_upper(), dc]
 	if sc.get("wake", false) == true:

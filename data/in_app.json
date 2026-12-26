@@ -1600,7 +1600,11 @@
 					"Prone"
 				],
 				"note": "It saves the first time on a turn it enters the sleet, or as its turn starts there. One that's concentrating also saves (CON) or loses it.",
+				"2014": {
+					"shakes": true
+				},
 				"2024": {
+					"breaks": true,
 					"note": "It saves the first time on a turn it enters the sleet, or as its turn starts there. On a failure it loses its concentration too."
 				}
 			}

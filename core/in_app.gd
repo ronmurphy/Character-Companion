@@ -27,7 +27,8 @@
 #     the rules (2024 Phantasmal Force), on the DM's card; fails: the caster picks one of these (Bestow Curse). An area's spell is placed on the map and goes to
 #     each creature in it, a player's save on their own device (ui/sheet.gd _send_area). one: one creature's,
 #     whatever size it names. pick: "of your choice" (2024 Sleep): allies start left out. not_me: not the
-#     caster (2024 Entangle). at_turn: it's for one who starts their turn there (Web), so a player is asked
+#     caster (2024 Entangle). breaks: a failure ends its concentration too, shakes: a CON save of its own for that
+#     (Sleet Storm, 2024 and 2014). at_turn: it's for one who starts their turn there (Web), so a player is asked
 #     then, and a creature's on the DM's device (core/table_net.gd _zones). later: only with the damage that comes later (2014 Black Tentacles); again: with it as well as
 #     at the cast (Sunbeam). mark: what the rolls after it read on the creature (Guiding Bolt "Guiding", Faerie Fire
 #     "Outlined", Bane "Baned": core/fight.gd mast_put). till: "end", a condition that lasts until the end of the

@@ -1625,8 +1625,38 @@ func _conc_of(dev: String) -> String:
 			return str(x.get("conc", ""))
 	return ""
 
+# Their lines in History, each while its caster holds the spell: cast where nobody stood, or before this app was closed
+# and opened again. The line has what it asks ("zone": ui/sheet.gd _send_area; an older app's caster sends none).
+func _zones_back() -> Array:
+	var out := []
+	for x in fight.get("list", []) if in_fight() else []:
+		var e := _zone_line(str(x.dev), str(x.get("conc", ""))) if str(x.get("dev", "")) != "" and str(x.get("conc", "")) != "" else {}
+		if e.get("zone") is Dictionary and e.get("over", false) != true and e.get("undone", false) != true and str(e.zone.get("map", "")) == shared_file:
+			out.append(e)
+	return out
+
+# Its caster's device: it's over (or back, by an Undo), so a later casting that isn't placed doesn't bring it back.
+func _zone_over(spell: String, over: bool) -> void:
+	var e := _zone_line(my_id(), spell) if spell != "" else {}
+	if e.has("zone") and (e.get("over", false) == true) != over:
+		log_put({"id": str(e.id), "over": over})
+
+# What it asks, as its caster's own message has it.
+func _zone_ask(e: Dictionary) -> Dictionary:
+	var r: Dictionary = (e.zone as Dictionary).merged({"who": str(e.get("who", "")), "attack": str(e.name), "dmg": 0, "type": "", "magic": true, "save_only": true}, true)
+	r.erase("map")
+	return r
+
+# Asked for this turn already, by this line (kept with the fight): the hit's id, "" for not.
+func _zone_asked(id: String, line: String) -> String:
+	var hits: Array = U.ag(U.dg(dids(), "%s|zone|%s|%s" % [_turn_key(), id, line]), "hits")
+	return str(hits[0]) if hits.size() else ""
+
 # A creature's turn starts: its save against each that lies where it stands.
 func _zones_turn(id: String) -> void:
+	for e in _zones_back():
+		if not _zones.any(func(z): return z.line == str(e.id)):
+			_zones.append({"dev": str(e.dev), "spell": str(e.name), "line": str(e.id), "area": _zone_shape(e, str(e.zone.get("ed", "2014"))), "of": {}, "conc": true, "held": true, "ask": _zone_ask(e)})
 	for z in _zones.duplicate():
 		var now := _conc_of(z.dev)
 		if now == str(z.spell).left(40):
@@ -1641,14 +1671,19 @@ func _zones_turn(id: String) -> void:
 		elif not tk.is_empty() and not _in_zone(tk, z.area):
 			continue
 		elif r.is_empty():  # come in since
-			r = (z.of.values()[0] as Dictionary).merged({"to_id": id, "to": str(tk.get("name", ""))}, true)
+			r = (z.of.values()[0] if z.of.size() else z.ask.merged({"dev": z.dev, "save": true, "crit": false, "nofx": true}) as Dictionary).merged({"to_id": id, "to": str(tk.get("name", ""))}, true)
+			r.erase("at_turn")
 			r.erase("seen")
 			r["unseen"] = tk.get("hide", false) == true
 		if r.is_empty() or tk.is_empty() or (tk.has("hp") and int(tk.hp) <= 0):
 			continue
 		var on: Array = Fight.entry(fight, id).get("conds", []).map(func(c): return str(c.n))
-		if r.get("cond") is Array and r.cond.size() and r.cond.all(func(c): return c in on):
+		if r.get("cond") is Array and r.cond.size() and r.cond.all(func(c): return c in on) and (conc_of(id) == "" or not (r.has("breaks") or r.has("conc_dc"))):
 			continue  # caught in it already (Web)
+		if str(z.line) != "":
+			if _zone_asked(id, z.line) != "":
+				continue  # (this app was opened again on this very turn)
+			due_did("%s|zone|%s|%s" % [_turn_key(), id, z.line], {"t": "asked", "hits": ["card"]})
 		_attack_ui(r.merged({"id": new_id()}, true))
 
 # The DM: a token on the table's map loses n hit points (n < 0 gives them back), whatever screen is
@@ -2676,6 +2711,7 @@ func hold_on(to_dev: String, spell: String) -> void:
 # what the last casting put on others ends first (the concentration name didn't change, so
 # _conc_watch wouldn't see it).
 func conc_recast(spell: String) -> void:
+	_zone_over(spell, true)
 	if _buff_sent.get(spell) is Dictionary:
 		for dev in _buff_sent[spell]:
 			_route(str(dev), {"t": "buff_end", "spell": spell})
@@ -2728,6 +2764,7 @@ func _conc_watch() -> void:
 		_buff_ended = {"spell": _conc_was, "sent": _buff_sent[_conc_was]}
 		_buff_sent.erase(_conc_was)
 		_held_keep()
+	_zone_over(_conc_was, true)
 	if _conc_was != "" and in_fight():
 		fight_op({"op": "spell_end", "spell": _conc_was})  # its conditions on creatures (Hold Person) come off
 	_conc_was = now
@@ -3515,9 +3552,15 @@ func _turn_saves_go() -> void:
 	var due := _turn_saves
 	_turn_saves = []
 	var me := table_token(str(my_entry().get("id", "")))
+	for e in _zones_back():
+		if not due.any(func(h): return str(h.get("from_dev", "")) == str(e.dev) and str(h.get("attack", "")) == str(e.name)):
+			var r := _zone_ask(e)
+			due.append(r.merged({"from": "%s's %s" % [str(e.get("who", "")), str(e.name)], "to": char_name(ch), "from_dev": str(e.dev), "cond_fail": ", ".join(U.ag(r, "cond")), "asked": true}, true))
+			due[-1].erase("cond")
 	var go := []
 	for h in due:
-		var a := _zone_shape(_zone_line(str(h.get("from_dev", "")), str(h.get("attack", ""))), str(h.get("ed", "2014")))
+		var line := _zone_line(str(h.get("from_dev", "")), str(h.get("attack", "")))
+		var a := _zone_shape(line, str(h.get("ed", "2014")))
 		if a.is_empty() or me.is_empty() or h.get("conc", false) != true:
 			go.append(h)  # aimed at them, with no map: once
 			continue
@@ -3529,11 +3572,18 @@ func _turn_saves_go() -> void:
 			if h.get("asked", false) != true:
 				log_put({"id": str(h.id), "k": "hit", "undone": true, "skipped": true, "why": "Not in it as their turn started"})
 			continue
-		if h.get("asked", false) == true:  # a later turn's: a line of its own
+		var was := _zone_asked(str(me.id), str(line.id))  # (this app was closed on this very turn: not asked twice)
+		if was != "" and log_entry(was).has("taken"):
+			continue
+		if was != "":
+			h["id"] = was
+		elif h.get("asked", false) == true:  # a later turn's: a line of its own
 			h["id"] = new_id()
 			log_put({"id": h.id, "k": "hit", "from": str(h.get("from", "")), "to": str(h.get("to", "")), "to_dev": my_id(), "area": true, "attack": str(h.get("attack", "")),
 				"dmg": int(h.get("dmg", 0)), "type": str(h.get("type", "")), "save_only": h.get("save_only", false) == true, "save_ab": str(h.get("save_ab", "")), "dc": int(h.get("dc", 0)),
 				"at": Time.get_unix_time_from_system()})
+		if was == "":
+			due_did("%s|zone|%s|%s" % [_turn_key(), str(me.id), str(line.id)], {"t": "asked", "hits": [str(h.id)]})
 		go.append(h)
 	for h in go:
 		h.erase("at_turn")
@@ -3842,6 +3892,17 @@ func take_hit(h: Dictionary) -> void:
 		Play.set_condition(ch, "Prone", true)
 		h["cond_put"] = "Prone"
 		lands = "now Prone"
+	# Sleet Storm: a failure ends their concentration (2024), or it's a CON save of its own (2014: core/play.gd concentration_dc).
+	var owed := 0
+	var broke := {}
+	if Play.concentration(ch) != "" and hp0 > 0:
+		if h.get("breaks", false) == true and h.get("save_made", true) == false:
+			for k in ["concentration", "concFight", "concLevel", "concAt", "grown"]:
+				if st.has(k):
+					broke[k] = st[k]
+			h["save_said"] = str(h.get("save_said", "")) + "; %s ends" % Play.end_concentration(ch)
+		elif int(h.get("conc_dc", 0)) > 0 and dmg <= 0:
+			owed = -clampi(int(h.conc_dc), 1, 40)
 	var cut := _lowered(h, each, dmg)
 	if cut.has("said"):
 		note = (note + "; " if note != "" else "") + str(cut.said)
@@ -3854,9 +3915,9 @@ func take_hit(h: Dictionary) -> void:
 	# A hit while down: its failed saves (an Undo takes them back, _fix).
 	var fails := int(ds1.fail) - int(ds0.fail) if hp0 <= 0 else 0
 	_hits.erase(rec.id)
-	_hits[rec.id] = rec.merged({"conc": dmg if not lost else 0, "cond": str(h.get("cond_put", "")), "cond_also": str(h.get("cond_also", "")), "tired": tired, "with": str(h.get("with", "")), "ended": h.get("ended", {}),
+	_hits[rec.id] = rec.merged({"conc": (dmg if dmg > 0 else owed) if not lost else 0, "cond": str(h.get("cond_put", "")), "cond_also": str(h.get("cond_also", "")), "tired": tired, "with": str(h.get("with", "")), "ended": h.get("ended", {}),
 		"image": image.r if image.get("gone", false) and not image.get("missed", false) else {}, "fix": {}, "taken": dmg, "fall": int(h.get("fall", 0)) > 0, "f": str(my_fight().get("id", "")),
-		"drain": str(U.dg(h, "drain").get("type", "")) if h.has("drain") and int(cut.get("n", 0)) > 0 else null, "now": Play.hit_state(ch),
+		"broke": broke, "drain": str(U.dg(h, "drain").get("type", "")) if h.has("drain") and int(cut.get("n", 0)) > 0 else null, "now": Play.hit_state(ch),
 		"shape0": sh0 if Play.shape(ch).is_empty() else {}, "temp0": temp0}, true)  # (a save that put them out ended the shape before the damage)
 	h["taken"] = dmg
 	h["each"] = each
@@ -3871,7 +3932,7 @@ func take_hit(h: Dictionary) -> void:
 	h["fails"] = maxi(0, fails)
 	h["saves"] = ds1
 	_saved()
-	_tell_sheets(dmg if not lost else 0)
+	_tell_sheets((dmg if dmg > 0 else owed) if not lost else 0)
 	turn_changed.emit()
 	var e := {"id": str(h.get("id", "")), "k": "hit", "taken": dmg, "note": "; ".join([note, lands].filter(func(x): return x != "")), "hp": hp1, "hp_max": h.hp_max, "hp_was": hp0, "temp_was": temp0, "down": hp1 <= 0, "dead": dstate == "dead", "fails": maxi(0, fails)}
 	if dmg != int(h.get("dmg", 0)):
@@ -4006,6 +4067,10 @@ func _fix_hp(id: String, back: int, why: String, how := {}) -> void:
 	if int(rec.get("tired", 0)) > 0:
 		Play.set_exhaustion(ch, Play.exhaustion(ch) - 1)
 		said.append("a level of Exhaustion less")
+	if U.dg(rec, "broke").size() and Play.concentration(ch) == "":
+		(ch.state as Dictionary).merge(rec.broke, true)
+		_conc_again()
+		said.append("you keep %s" % str(rec.broke.concentration))
 	var off := _conds_back(id, rec)
 	if off.size():
 		said.push_front("you're not %s any more" % ", ".join(off).to_lower())
@@ -4330,6 +4395,7 @@ func undo_fight_end() -> void:
 # A concentration is back (an Undo): what it held on other players goes to them again.
 func _conc_again() -> void:
 	var back := str(load("res://core/play.gd").concentration(ch))
+	_zone_over(back, false)
 	if back != "" and _conc_was != back and in_fight():
 		fight_op({"op": "spell_again", "spell": back})  # and its conditions on creatures (Hold Person)
 	if back != "" and str(_buff_ended.get("spell", "")) == back and _buff_ended.get("sent") is Dictionary:
@@ -8010,8 +8076,7 @@ func _buzz_turn() -> void:
 				_tell_sheets(0)
 		_buzz("turn")
 		_sound("turn")
-		if _turn_saves.size():
-			_turn_saves_go()
+		_turn_saves_go()
 		return
 	var after: Dictionary = fight.duplicate(true)
 	Fight.next(after, _down_ids())
@@ -8296,7 +8361,7 @@ func _dm_turn_told() -> void:
 		_sound("turn")
 	_last_key = key
 	_last_dev = dev
-	if dev == "" and _zones.size():
+	if dev == "":
 		_zones_turn(str(cur.get("id", "")))
 
 static func get_net(tree: SceneTree) -> Node:
@@ -8349,7 +8414,7 @@ func _tell_sheets(dmg: int) -> void:
 		if is_same(sh.ch, ch) if as_dev != "" else sh.ch.get("tester", false) != true:
 			sh.outside_hit(dmg)
 			heard = true
-	if as_dev != "" and not heard and dmg > 0:
+	if as_dev != "" and not heard and dmg != 0:
 		var Play = load("res://core/play.gd")
 		Play.conc_due_set(ch, Play.conc_due(ch) + [dmg])
 
