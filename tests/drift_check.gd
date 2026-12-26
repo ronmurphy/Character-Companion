@@ -7,7 +7,9 @@ const U := preload("res://core/util.gd")
 const Opp := preload("res://core/opp.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const GearUse := preload("res://core/gear_use.gd")
-const ALL_OF_THEM := 66
+const MapStill := preload("res://ui/map_still.gd")
+const MapView := preload("res://ui/map_view.gd")
+const ALL_OF_THEM := 71
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -20,6 +22,7 @@ func _run() -> void:
 	_back_again(net)
 	await _still_a_hit(net)
 	_aura_gone(net)
+	await _caught(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -386,3 +389,67 @@ func _aura_gone(net) -> void:
 		me.state.erase("aura")
 	ok("opened again away from the table: off too", not me.state.has("aura"), me.state)
 	net.alert = {}
+
+# ---------- who an area spell catches: the same on an upright phone and a wide map ----------
+
+func _caught(net) -> void:
+	var toks := _my_go(net)
+	net.map_in = true
+	toks[2].hp = 0  # Grik lies dead at 6,6
+	toks[3].c = 25
+	toks.append({"id": "holt", "name": "Holt", "owner": "holtdev", "c": 7, "r": 6})
+	toks.append({"id": "horse", "name": "Star", "of": "holtdev", "steed": true, "art": "horse", "hp": 19, "hp_max": 19, "c": 7, "r": 5})
+	toks.append({"id": "blade", "name": "Spiritual Weapon", "of": "holtdev", "c": 5, "r": 6})
+	var spec := {"shape": "sphere", "size": 20, "range": 150, "from_self": false, "title": "Fireball · 8d6 fire"}
+	var th: Dictionary = Themes.get_theme("obsidian")
+	var q = MapStill.new()
+	q.t = th
+	var pic: Control = MapStill.make(net, net.ch, th, {})
+	pic.size = Vector2(300, 300)
+	q._ask_area(self, net, pic, {}, spec)
+	root.add_child(q)
+	await _frames()
+	pic.aim = Vector2(6, 6)
+	var ids: Array = pic.area_ids()
+	ids.sort()
+	ok("upright: the dead goblin and a summoned blade aren't ticked", ids == ["eri", "g1", "holt", "horse"], ids)
+	ok("…nor in the list", _label_with("Star") != null and _label_with("Grik") == null and _label_with("Spiritual Weapon") == null, _labels(q).map(func(l): return l.text))
+	var chosen := {}
+	for id in ids:
+		chosen[id] = true
+	var place: Dictionary = q._result(chosen, pic.me_tok, spec, pic.area_now())
+	var up := _sides(place.monsters, place.allies)
+	var sh = load("res://ui/sheet.gd").new().setup(net.ch)
+	root.add_child(sh)
+	await _frames()
+	sent(net)
+	sh._send_area({"name": "Fireball", "level": 3}, place, 20, "fire", {"save_ab": "dex", "dc": 14, "half": true})
+	await create_timer(1.5).timeout
+	await _frames(8)
+	ok("…the steed's damage goes to the DM", attacks_in(sent(net)).map(func(a): return str(a.to_id)) == ["g1", "horse"], net._out)
+	sh.queue_free()
+	q.queue_free()
+	var mv = MapView.new().setup(net.ch, th)
+	root.add_child(mv)
+	await _frames()
+	var p = load("res://ui/area_place.gd").new()
+	p.mv = mv
+	p.t = th
+	p.spec = spec
+	mv.add_child(p)
+	p._start()
+	p.origin = Vector2(6, 6)
+	var inn: Array = p._inside()
+	var wide := _sides(inn.filter(func(x): return x[2]).map(func(x): return x[1]), inn.filter(func(x): return not x[2]).map(func(x): return x[1]))
+	ok("on the wide map: the dead one and the blade aren't in it", wide[0] == ["g1", "horse"] and wide[1] == ["eri", "holt"], wide)
+	ok("…the same both ways", wide == up, [wide, up])
+	mv.queue_free()
+	net.fight = {}
+	net.alert = {}
+	await _frames()
+
+func _sides(mons: Array, allies: Array) -> Array:
+	return [mons, allies].map(func(l):
+		var ids: Array = l.map(func(tk): return str(tk.id))
+		ids.sort()
+		return ids)

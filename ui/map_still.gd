@@ -735,7 +735,8 @@ func area_ids() -> Array:
 	var skip := toks.find(me_tok) if area_spec.get("from_self", false) == true or str(a.shape) in ["cone", "line"] else -1
 	var out := []
 	for i in Area.in_area(toks, a, sq_feet, func(tk): return _span_of(tk), skip):
-		out.append(str(toks[i].get("id", "")))
+		if not Area.nobody(toks[i]):
+			out.append(str(toks[i].get("id", "")))
 	return out
 
 # The tokens the area covers that this player doesn't see, as on the map sideways (ui/area_place.gd _inside): not
@@ -744,7 +745,7 @@ func area_hid() -> Array:
 	var a := _walled()
 	if a.is_empty():
 		return []
-	return Area.in_area(_hid, a, sq_feet, func(tk): return _span_of(tk), -1).map(func(i): return _hid[i]).filter(func(tk): return not (tk.has("hp") and int(tk.hp) <= 0))
+	return Area.in_area(_hid, a, sq_feet, func(tk): return _span_of(tk), -1).map(func(i): return _hid[i]).filter(func(tk): return not Area.nobody(tk))
 
 # The line at the top while moving ("Walk · 20 ft left · tap a lit square").
 func _draw_banner() -> void:
@@ -945,7 +946,7 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 			me = tk
 	var TP = load("res://ui/target_pick.gd")
 	for tk in pic.toks:
-		if not (tk is Dictionary) or str(tk.get("id", "")) == "" or (tk.has("hp") and int(tk.hp) <= 0):
+		if not (tk is Dictionary) or str(tk.get("id", "")) == "" or Area.nobody(tk):
 			continue
 		var ally: bool = not TP._monster(tk)
 		_rows.append({"tk": tk, "ally": ally, "me": is_same(tk, me), "far": TP.gap(me, tk) * 5 if not me.is_empty() else -1})
@@ -1146,7 +1147,7 @@ func _result(chosen: Dictionary, me: Dictionary, spec: Dictionary, a := {}) -> D
 	var mid := Vector2.ZERO
 	for row in _rows:
 		if chosen.has(str(row.tk.get("id", ""))):
-			(allies if row.ally else mons).append(row.tk)
+			(allies if row.ally and not row.tk.has("of") else mons).append(row.tk)  # (a steed's hit points are the DM's, as in ui/area_place.gd)
 			mid += Vector2(float(row.tk.get("c", 0)) + 0.5, float(row.tk.get("r", 0)) + 0.5)
 	mid /= maxf(1.0, float(mons.size() + allies.size()))
 	if not _later and is_instance_valid(_pic):
