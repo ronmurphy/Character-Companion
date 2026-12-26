@@ -203,7 +203,7 @@ func _unit() -> void:
 	ok("no number a d20 hasn't got, and none for another die", d.frame().n == 0 and d.last_roll.is_empty(), d.frame())
 	var lines: int = net.combat_log.size()
 	net.alert = {}
-	d._moment("down", {"name": "Holt", "color": "#5a96f0", "letter": "H"})  # one from just before the tap
+	d._moment("down", {"name": "Holt", "color": "#5a96f0", "letter": "H"})  # one that comes while it tumbles
 	d._came({"rolled": 17.0, "id": id}, 0)
 	f = d.frame()
 	ok("tapped: the number, on it and in the panel", f.show == "roll" and f.n == 17 and d.last_roll.n == 17, [f, d.last_roll])
@@ -213,9 +213,9 @@ func _unit() -> void:
 	ok("one roll a die: the first number stays", d.frame().n == 17 and d.last_roll.n == 17 and net.combat_log.size() == lines + 1)
 	_hit("h9", twenty)
 	ok("a moment meanwhile waits for the number to go", d.frame().show == "roll" and d._moments.size() == 2 and int(d._moments[1].until) >= int(d.roll.until) + Display.MOMENT_MS, d._moments)
-	d._moments.pop_front()
+	ok("…and the one from while it tumbled has its time after the number, before the other", int(d._moments[0].until) == int(d.roll.until) + Display.MOMENT_MS and int(d._moments[1].until) == int(d._moments[0].until) + Display.MOMENT_MS, [d._moments, d.roll])
 	d.roll.until = Time.get_ticks_msec() - 1
-	ok("…then it comes", d.frame().show == "moment" and d.roll.is_empty(), d.frame())
+	ok("…then it comes", d.frame().show == "moment" and d.frame().who.name == "Holt" and d.roll.is_empty(), d.frame())
 	d._moments.clear()
 	ok("…and what it showed before", d.frame().show == "message", d.frame())
 	net.alert = {"kind": "rest_ask", "text": "Holt rested", "n": 99, "until": 0}
@@ -223,6 +223,40 @@ func _unit() -> void:
 	ok("the next one is another die", d.frame().id != id, d.frame())
 	d._came({"rolled": 1.0, "id": d.roll.id}, 0)
 	ok("a question to the DM stays up: the roll's words don't cover it", net.alert.kind == "rest_ask", net.alert)
+	d._look()
+	ok("…nor later, while it's there", net.alert.kind == "rest_ask", net.alert)
+	net.alert = {}
+	d._look()
+	ok("…and once it's gone, the roll's words come", net.alert.get("kind", "") == "display" and str(net.alert.text).contains("natural 1"), net.alert)
+	net.alert = {}
+	d._look()
+	ok("…once", net.alert.is_empty(), net.alert)
+	for how in ["opened", "late", "off"]:
+		net.alert = {"kind": "turn", "text": "Your turn, DM", "n": 100, "until": 0}
+		d.state = "on"
+		d.roll = {}
+		d.ask_roll()
+		d._came({"rolled": 9.0, "id": d.roll.id}, 0)
+		if how == "opened":
+			d.eager = true
+			d._look()
+			d.eager = false
+		elif how == "late":
+			d._unsaid.until = Time.get_ticks_msec() - 1
+		else:
+			d.turn_off()
+			d.on = true
+			d.state = "on"
+		net.alert = {}
+		d._look()
+		ok({"opened": "the panel opened meanwhile, with the number: not said again", "late": "a minute later it's old news", "off": "the display turned off: not said"}[how], net.alert.is_empty(), net.alert)
+	d.show_message("Stay")
+	d.state = "looking"
+	d.roll = {"id": "aa", "n": 0, "until": 0}
+	d._came({"hello": "display"}, 0)
+	ok("a die waits, and a display with an older program comes: no die for it", d.roll.is_empty() and d.frame().show == "message", d.frame())
+	Display.DmDock.set_pref("display_on", "")  # (the hello had it come on by itself next time)
+	d._hello = {"hello": "display", "d20": 1}
 	net.alert = {}
 	d.ask_roll()
 	d.take_roll_back()
@@ -414,6 +448,20 @@ func _link(dir: String) -> void:
 	var tapped := Time.get_ticks_msec()
 	d.turn_off()
 	ok("off: it says it waits", await _wait(func(): return last.call().get("show", "") == "waiting", 4000), last.call())
+	# Someone else on the Wi-Fi, while no app is there: lines it can't use, then a tap. (The review, 2026-12-26: the tap stopped it.)
+	var rude := StreamPeerTCP.new()
+	rude.connect_to_host("127.0.0.1", Display.PORT)
+	await _wait(func():
+		rude.poll()
+		return rude.get_available_bytes() > 0, 4000)
+	rude.put_data("{\"look\": {\"bg\": \"red\"}}\n{\"show\": \"message\", \"title\": \"T\", \"text\": \"Hi\"}\n".to_utf8_buffer())
+	ok("a colour that isn't one is left out: the next page is drawn", await _wait(func(): return last.call().get("text", "") == "Hi", 3000), last.call())
+	rude.put_data("{\"show\": \"roll\"}\n".to_utf8_buffer())
+	await _wait(func(): return false, 300)
+	finger.call()
+	ok("a die with no name, then a tap: it goes on", await _wait(func(): return not FileAccess.file_exists(board.path_join("tap")), 3000) and last.call().get("text", "") == "Hi", last.call())
+	rude.disconnect_from_host()
+	ok("…and waits for the app again", await _wait(func(): return last.call().get("show", "") == "waiting", 4000), last.call())
 	await _wait(func(): return Time.get_ticks_msec() - tapped > 11000, 12000)  # the tapped message's 10 seconds end with no app to go back to
 	d.set_address("127.0.0.1")
 	d.turn_on()
