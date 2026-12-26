@@ -16,9 +16,9 @@ const DmDock := preload("res://ui/dm_dock.gd")
 # Send a note of its own since the UI audit #18). Call a save and Hurt / heal in Play and the fight (the UI audit #6,
 # the user's pick B, 2026-12-20: before, in the table menu under other names).
 const ON := {
-	"prep": ["+ Token", "Tools", "Loot", "NPCs", "Notes", "Ask"],  # Fit: round, under + and − (the UI audit #14)
-	"play": ["+ Token", "Tools", "Moves", "Fight!", "Call a save", "Hurt / heal", "All targets", "History", "Notes", "Rewards", "Ask"],
-	"fight": ["+ Token", "Tools", "All targets", "Fight!", "Call a save", "Hurt / heal", "History", "Rewards", "Notes", "Ask"],
+	"prep": ["+ Token", "Tools", "Loot", "NPCs", "Notes", "Display", "Ask"],  # Fit: round, under + and − (the UI audit #14)
+	"play": ["+ Token", "Tools", "Moves", "Fight!", "Call a save", "Hurt / heal", "All targets", "History", "Notes", "Display", "Rewards", "Ask"],
+	"fight": ["+ Token", "Tools", "All targets", "Fight!", "Call a save", "Hurt / heal", "History", "Rewards", "Notes", "Display", "Ask"],
 }
 # What stays on the bar whatever the part (unnamed ones, the way back, the map and the table's
 # button, always do): Freeze one tap away, stopping the ruler, and a DM's own token's buttons.

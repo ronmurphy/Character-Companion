@@ -185,7 +185,7 @@ var _refresh_again := false
 # refresh: a player's map refreshes whenever the table's map changes (anyone's token moves) or their
 # own sheet saves, and History closed with it (the user, 2026-12-11: "for a player, the history chip
 # goes away after any click, not so for the dm"). Each fills itself from the table as lines come.
-const DRAWERS := ["CombatLog", "NotesLog", "RewardsLog", "LootPage", "NpcPage"]
+const DRAWERS := ["CombatLog", "NotesLog", "RewardsLog", "LootPage", "NpcPage", "DisplayPage"]
 
 func refresh() -> void:
 	if _refreshing:
@@ -4033,7 +4033,7 @@ func _chip(content: Control, fn: Callable, primary := false) -> Control:
 # When the bar doesn't fit (a phone on its side, a narrow window), buttons go into ••• in this order,
 # the DM's first (the user's pick, 2026-12-08: option B of mockups/shots/app/map-bar-more-options.jpg).
 # The back button, the map, the table and ••• itself always stay; the tablet's bar fits as it is.
-const LEAVE := ["Call a save", "Hurt / heal", "Loot", "NPCs", "All targets", "Tools", "House rules", "Play test", "Rewards", "View", "Ask", "Freeze", "Moves", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
+const LEAVE := ["Call a save", "Hurt / heal", "Loot", "NPCs", "All targets", "Tools", "House rules", "Play test", "Display", "Rewards", "View", "Ask", "Freeze", "Moves", "Show to the table", "+ Token", "Fight!", "My target", "Get maps",
 	"Light", "Back to my token", "History", "Notes", "Send a note", "Test party", "Clock", "Ruler"]  # Ruler × last: the way to stop measuring stays in sight
 
 var _bar_gap := 8
@@ -4273,6 +4273,8 @@ func _top_bar(rec: Dictionary) -> Control:
 				load("res://ui/notes_log.gd").toggle(self)  # one drawer at a time
 			if get_node_or_null("RewardsLog") != null:
 				load("res://ui/rewards_log.gd").toggle(self)
+			if get_node_or_null("DisplayPage") != null:
+				load("res://ui/display_page.gd").toggle(self)
 			load("res://ui/combat_log.gd").toggle(self)
 			if get_node_or_null("CombatLog") != null and on_history.is_valid():
 				on_history.call()  # the DM's wizard's chat shuts: one drawer at a time
@@ -4310,6 +4312,20 @@ func _top_bar(rec: Dictionary) -> Control:
 		var nc := _chip(nl, nts, open_notes)
 		nc.name = "NotesChip"
 		_item(items, nc, "Notes", "handouts, and notes passed by familiar", nts, open_notes)
+		# A small screen on the table (ui/display_page.gd, core/table_display.gd; the user's pick A, 2026-12-25).
+		var open_dp := get_node_or_null("DisplayPage") != null
+		var dps := func():
+			load("res://ui/display_page.gd").toggle(self)
+			if get_node_or_null("DisplayPage") != null and on_history.is_valid():
+				on_history.call()  # the wizard's chat shuts: one drawer at a time
+			_rebuild_bar()
+		var dp := _chip(K.L("Display", t.fb, 13, t.bg.fill2 if open_dp else t.text), dps, open_dp)
+		dp.name = "DisplayChip"
+		dp.tooltip_text = "A small screen on the table: whose turn it is, your message, the clock"
+		_item(items, dp, "Display", "a small screen on the table: turns, messages, the clock", dps, open_dp)
+		items[-1]["more"] = true  # with no rail (a phone) in •••: the bar has no room for it beside the clock
+		if netb != null:
+			load("res://core/table_display.gd").again.call_deferred(netb)
 		# Rewards after a fight (ui/rewards_log.gd): shown while one waits to be given out.
 		var at_one: bool = netb != null and netb.role != ""
 		var waiting: int = netb.rewards_open().size() if at_one else 0

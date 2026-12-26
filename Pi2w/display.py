@@ -1,0 +1,486 @@
+# The table display: the DM's app sends it words and token pictures over the Wi-Fi, and this draws them.
+# In the app: the DM's map, Display. What the app sends is written down in core/table_display.gd.
+# Copy fonts.bin to the Pico beside it: the letters (the app's own, made by tools/pico_fonts.py).
+# secrets.py on the Pico holds the Wi-Fi names and passwords: WIFI = {"name": "password"}
+# To have it start by itself when the Pico gets power, save it on the Pico as main.py.
+from machine import Pin, SPI, RTC
+import framebuf, time, network, socket, json, binascii, math
+import secrets
+
+W, H = 320, 480              # portrait
+
+# Grab the big block of memory first, while it is still in one piece
+buf = bytearray(W * H * 2)   # 2 bytes per pixel
+fb = framebuf.FrameBuffer(buf, W, H, framebuf.RGB565)
+
+NAME = "Table display"       # what the DM reads in the app
+PORT = getattr(secrets, "PORT", 47240)      # the app looks for it here
+APP = "charcompanion-display"
+
+# How big the tokens' pictures are, in pixels: the app makes them this size
+PICS = {"now": 156, "next": 26, "who": 64}
+SEE_THROUGH = 0x1FF8         # this colour isn't drawn: a round picture's corners
+
+# How the Waveshare board is wired to the Pico
+dc, cs = Pin(8, Pin.OUT), Pin(9, Pin.OUT, value=1)
+backlight, rst = Pin(13, Pin.OUT), Pin(15, Pin.OUT)
+touch_cs, touch_irq = Pin(16, Pin.OUT, value=1), Pin(17, Pin.IN, Pin.PULL_UP)
+spi = SPI(1, 40_000_000, sck=Pin(10), mosi=Pin(11), miso=Pin(12))
+
+def rgb(r, g, b):
+    """Squeeze a colour into 16 bits, then swap its two bytes for the screen."""
+    c = (r >> 3) << 11 | (g >> 2) << 5 | (b >> 3)
+    return (c & 0xFF) << 8 | c >> 8
+
+def parts(s):
+    """The app's colours look like "#c83c3c": red, green and blue, 0 to 255."""
+    return int(s[1:3], 16), int(s[3:5], 16), int(s[5:7], 16)
+
+def mix(a, b, k):
+    """A colour between two: k = 0 is a, k = 1 is b."""
+    a, b = parts(a), parts(b)
+    return "#%02x%02x%02x" % tuple(int(a[i] + (b[i] - a[i]) * k) for i in range(3))
+
+def ink(s):
+    return rgb(*parts(s))
+
+# The colours, until the app sends its own: the DM's theme
+look = {"bg": "#10151d", "card": "#1c2430", "accent": "#d8ab57", "text": "#f2efe6", "dim": "#9aa3b2", "bad": "#e65046"}
+
+# ---------- the screen ----------
+def send(is_data, value):
+    cs(1)
+    dc(is_data)              # only change dc while cs is high
+    cs(0)
+    spi.write(bytes([value]))
+    cs(1)                    # cs going high: the screen takes the byte
+
+def command(cmd, *data):
+    send(0, cmd)             # 0: this byte is a command
+    for d in data:
+        send(1, d)           # 1: these bytes are its data
+
+def start_screen():
+    for level in (1, 0, 1):  # reset
+        rst(level)
+        time.sleep_ms(20)
+    command(0x21)            # this panel needs inverted colours
+    command(0x3A, 0x55)      # 16 bits per pixel
+    command(0x36, 0x88)      # portrait, the Pico at the bottom (0x48 = the other way up)
+    command(0x11)            # wake up
+    time.sleep_ms(120)
+    command(0x29)            # display on
+    backlight(1)
+
+def show():
+    """Send the finished picture to the screen."""
+    command(0x2A, 0, 0, (W - 1) >> 8, (W - 1) & 0xFF)
+    command(0x2B, 0, 0, (H - 1) >> 8, (H - 1) & 0xFF)
+    command(0x2C)            # "here come the pixels"
+    dc(1)
+    cs(0)
+    spi.write(buf)
+    cs(1)
+
+# ---------- letters ----------
+# fonts.bin: one line that says where each font is, then the letters, 16 greys a dot.
+# They stay in the file (there are more than fit in memory) and are read as they're drawn.
+font_file = open("fonts.bin", "rb")
+FONTS = json.loads(font_file.readline())
+font_start = font_file.tell()
+for f in FONTS.values():
+    f["starts"], at = [], font_start + f["at"]
+    for w in f["w"]:             # where in the file each letter begins
+        f["starts"].append(at)
+        at += (w + 3) // 2 * f["h"]
+
+def width(s, font):
+    f = FONTS[font]
+    return sum(f["w"][ord(c) - f["from"]] for c in s if 0 <= ord(c) - f["from"] < len(f["w"]))
+
+def words(s, x, y, font, color, on):
+    """Draw words in a colour, on a colour: the greys between make the edges smooth."""
+    f = FONTS[font]
+    greys = framebuf.FrameBuffer(bytearray(32), 16, 1, framebuf.RGB565)
+    for i in range(1, 16):
+        greys.pixel(i, 0, ink(mix(on, color, i / 15)))
+    greys.pixel(0, 0, SEE_THROUGH)
+    for c in s:
+        n = ord(c) - f["from"]
+        if not 0 <= n < len(f["w"]):
+            continue
+        w = f["w"][n]
+        wide = (w + 3) // 2 * 2
+        if c != " ":
+            font_file.seek(f["starts"][n])
+            letter = bytearray(font_file.read(wide // 2 * f["h"]))
+            fb.blit(framebuf.FrameBuffer(letter, wide, f["h"], framebuf.GS4_HMSB), x - 1, y, SEE_THROUGH, greys)
+        x += w
+
+def middle(s, y, font, color, on, x=W // 2):
+    words(s, x - width(s, font) // 2, y, font, color, on)
+
+def short(s, font, wide):
+    """Words that must fit: cut, with dots."""
+    if width(s, font) <= wide:
+        return s
+    while s and width(s + "...", font) > wide:
+        s = s[:-1]
+    return s + "..."
+
+def wrap(s, font, wide):
+    """Cut words into lines that fit."""
+    lines = []
+    for part in s.split("\n"):
+        line = ""
+        for word in part.split():
+            if line and width(line + " " + word, font) > wide:
+                lines.append(line)
+                line = word
+            else:
+                line = line + " " + word if line else word
+        lines.append(line)
+    return lines
+
+def block(s, y, high, fonts, color, on, wide=296):
+    """Words in the middle of a space, as big as they fit: the fonts to try, biggest first."""
+    for font in fonts:
+        lines = wrap(s, font, wide)
+        step = FONTS[font]["h"]
+        if len(lines) * step <= high and max(width(n, font) for n in lines) <= wide:
+            break
+    lines = lines[:max(1, high // step)]
+    top = y + (high - len(lines) * step) // 2
+    for i in range(len(lines)):
+        middle(short(lines[i], font, wide), top + i * step, font, color, on)
+
+# ---------- shapes ----------
+def card(x, y, w, h, r, fill, edge):
+    """A box with round corners and a thin edge."""
+    for color, d in ((edge, 0), (fill, 1)):
+        c, a, b, p, q, k = ink(color), x + d, y + d, w - 2 * d, h - 2 * d, r - d
+        fb.fill_rect(a + k, b, p - 2 * k, q, c)
+        fb.fill_rect(a, b + k, p, q - 2 * k, c)
+        for cx in (a + k, a + p - k - 1):
+            for cy in (b + k, b + q - k - 1):
+                fb.ellipse(cx, cy, k, k, c, True)
+
+def divider(y, color, half=70):
+    """A line with a small diamond in the middle."""
+    c = ink(color)
+    fb.hline(W // 2 - half, y, half - 10, c)
+    fb.hline(W // 2 + 10, y, half - 10, c)
+    for i in range(-5, 6):
+        fb.hline(W // 2 - 5 + abs(i), y + i, 11 - 2 * abs(i), c)
+
+def glow(x, y, r, color, on, far=60):
+    """Light around a token: rings, each a little closer to its colour."""
+    for i in range(12):
+        fb.ellipse(x, y, r + far - i * far // 12, r + far - i * far // 12, ink(mix(on, color, 0.03 * (i + 1))), True)
+
+def d20(x, y, r, color, on, words_in=""):
+    """A twenty-sided die, seen from the front."""
+    c = ink(color)
+    out = [(x + r * math.sin(math.pi * i / 3), y - r * math.cos(math.pi * i / 3)) for i in range(6)]
+    face = [(x + r * 0.62 * math.sin(math.pi * 2 * i / 3), y - r * 0.62 * math.cos(math.pi * 2 * i / 3)) for i in range(3)]
+    lines = [(out[i], out[(i + 1) % 6]) for i in range(6)] + [(face[i], face[(i + 1) % 3]) for i in range(3)]
+    for i in range(3):
+        lines += [(face[i], out[i * 2]), (face[i], out[i * 2 - 1]), (face[i], out[(i * 2 + 1) % 6])]
+    for (a, b), (p, q) in lines:
+        for dx, dy in ((0, 0), (1, 0), (0, 1)):
+            fb.line(round(a) + dx, round(b) + dy, round(p) + dx, round(q) + dy, c)
+    if words_in:
+        middle(words_in, y - FONTS["small"]["h"] // 2 + r // 12, "small" if r < 60 else "name", color, on, x)
+
+def clock_words():
+    now = time.localtime()
+    return "%02d:%02d" % (now[3], now[4])
+
+# ---------- the pages ----------
+page = {"show": "waiting"}   # what the app sent last
+last_words = ""              # the last message: a tap shows it again
+
+def spot(at):
+    """Where a token's picture goes: the middle of it."""
+    n = int(at[-1]) if at[-1] in "0123456789" else 0
+    if at.startswith("next"):
+        return 38, 363 + n * 44
+    if at.startswith("who"):
+        in_row = min(3, len(page["who"]) - n // 3 * 3)
+        return 160 + (n % 3) * 96 - (in_row - 1) * 48, 312 + n // 3 * 100
+    return 160, 146 if page["show"] == "moment" else 138
+
+def token(at, who, ring, font):
+    """A round token with its letter; its picture lands on top when it comes."""
+    x, y = spot(at)
+    r = PICS[at.rstrip("0123456789")] // 2
+    edge = 5 if r > 40 else 2
+    fb.ellipse(x, y, r + edge, r + edge, ink(ring), True)
+    fb.ellipse(x, y, r, r, ink(who["color"]), True)
+    middle(who["letter"], y - FONTS[font]["h"] // 2, font, "#ffffff", who["color"], x)
+
+def draw():
+    kind = page["show"]
+    bg, box, gold, text, dim = look["bg"], look["card"], look["accent"], look["text"], look["dim"]
+    line = mix(bg, gold, 0.4)                   # the thin edges
+    fb.fill(ink(bg))
+    if kind == "turns":
+        now = page["now"]
+        glow(160, 138, 83, now["color"], bg, 50)
+        draw_clock()
+        s = "Round %d" % page["round"]
+        words(s, W - 14 - width(s, "small"), 8, "small", gold, bg)
+        token("now", now, now["color"], "huge")
+        block(now["name"], 230, 78, ("big", "name", "title"), text, bg)
+        middle("is up", 308, "small", dim, bg)
+        for i in range(len(page["next"])):
+            y = 344 + i * 44
+            card(12, y, 296, 39, 10, box, gold if i == 0 else mix(box, gold, 0.25))
+            token("next%d" % i, page["next"][i], mix(box, text, 0.8), "small")
+            words(short(page["next"][i]["name"], "mid", 175 if i == 0 else 235), 62, y + 4, "mid", text, box)
+        if page["next"]:
+            words("next", 300 - width("next", "small"), 350, "small", gold, box)
+    elif kind == "message":
+        card(8, 8, 304, 464, 18, box, gold)
+        card(14, 14, 292, 452, 13, box, mix(box, gold, 0.35))
+        middle(page["title"], 30, "title", gold, box)
+        divider(76, gold)
+        block(page["text"], 92, 320, ("huge", "big", "name", "title"), text, box, 264)
+        draw_clock()
+    elif kind == "moment":
+        down = page["what"] == "down"
+        color = look["bad"] if down else gold
+        back = mix(bg, color, 0.12)
+        fb.fill(ink(back))
+        glow(160, 146, 83, color, back, 120)
+        card_edge = mix(back, color, 0.8)
+        for i in range(3):
+            fb.rect(8 + i, 8 + i, 304 - 2 * i, 464 - 2 * i, ink(card_edge))
+        token("now", page["who"], color, "huge")
+        block(page["who"]["name"], 262, 50, ("big", "name", "title"), text, back, 280)
+        if down:
+            divider(326, color)
+            middle("is down!", 346, "huge", color, back)
+        else:
+            middle("Natural", 312, "title", color, back)
+            d20(160, 402, 56, color, back)
+            middle("20", 402 - FONTS["title"]["h"] // 2, "title", color, back)
+    elif kind == "clock":
+        draw_clock()
+        divider(186, gold, 110)
+        middle(short(page["title"], "title", 296), 200, "title", gold, bg)
+        middle(short(page["under"], "small", 296), 236, "small", dim, bg)
+        for i in range(len(page["who"])):
+            token("who%d" % i, page["who"][i], mix(bg, text, 0.8), "name")
+            x, y = spot("who%d" % i)
+            middle(short(page["who"][i]["name"], "small", 92), y + 36, "small", text, bg, x)
+        if last_words and len(page["who"]) < 4:
+            middle("Tap: the last message", 446, "small", dim, bg)
+    else:
+        d20(160, 130, 78, gold, bg)
+        middle("20", 130 - FONTS["name"]["h"] // 2, "name", gold, bg)
+        middle("Table display", 232, "name", text, bg)
+        divider(290, gold)
+        block(page.get("words", "Starting"), 304, 60, ("small",), dim, bg)
+        middle(page.get("address", ""), 372, "mid", gold, bg)
+        if page.get("address"):
+            middle("On the DM's map: Display", 440, "small", dim, bg)
+    show()
+
+def draw_clock():
+    """Only the clock's own corner, so a new minute doesn't wipe the pictures."""
+    now, kind, bg = clock_words(), page["show"], look["bg"]
+    if kind == "turns":
+        fb.fill_rect(12, 8, 60, 24, ink(bg))
+        words(now, 14, 8, "small", look["dim"], bg)
+    elif kind == "message":
+        fb.fill_rect(120, 428, 80, 26, ink(look["card"]))
+        middle(now, 428, "small", look["dim"], look["card"])
+    elif kind == "clock":
+        fb.fill_rect(10, 70, 300, FONTS["clock"]["h"], ink(bg))
+        middle(now, 70, "clock", look["text"], bg)
+
+def draw_picture(p):
+    """A few rows of a token's picture. The last ones: show it all."""
+    x, y = spot(p["at"])
+    px = bytearray(binascii.a2b_base64(p["px"]))
+    rows = len(px) // (2 * p["w"])
+    part = framebuf.FrameBuffer(px, p["w"], rows, framebuf.RGB565)
+    fb.blit(part, x - p["w"] // 2, y - p["h"] // 2 + p["y"], SEE_THROUGH)
+    if p.get("last"):
+        show()
+
+def waiting(words, address=""):
+    global page
+    page = {"show": "waiting", "words": words, "address": address}
+    draw()
+
+# ---------- Wi-Fi ----------
+wlan = network.WLAN(network.STA_IF)         # STA: join a network, like a phone does
+
+def join(name, password):
+    """Try one network. True if it worked."""
+    print("Wi-Fi: trying", name)
+    wlan.connect(name, password)
+    for _ in range(30):                     # wait up to 15 seconds
+        if wlan.isconnected():
+            return True
+        time.sleep_ms(500)
+    print("Wi-Fi: no luck, status", wlan.status())
+    wlan.disconnect()                       # give up, ready for the next one
+    return False
+
+def connect():
+    """Join the strongest network we know, and keep trying until one works."""
+    waiting("Looking for the Wi-Fi")
+    wlan.active(True)
+    while True:
+        nearby = wlan.scan()                # every network it can hear
+        nearby.sort(key=lambda net: net[3], reverse=True)   # net[3] is the signal strength
+        tried = []
+        for net in nearby:
+            for name, password in secrets.WIFI.items():
+                if net[0] == name.encode() and name not in tried:
+                    tried.append(name)
+                    if join(name, password):
+                        return
+        waiting("No Wi-Fi I know is near. Trying again")
+        time.sleep_ms(5000)
+
+# ---------- talking with the app ----------
+app = None                   # the connection to the DM's app
+inbox = b""                  # what came in, until a whole line is there
+heard = 0                    # when the app last said something
+
+def listen():
+    """Two ears: one for "is there a display?", one for the app itself."""
+    ask = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    ask.bind(("0.0.0.0", PORT))
+    door = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    door.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    door.bind(("0.0.0.0", PORT))
+    door.listen(1)
+    for s in (ask, door):
+        s.setblocking(False)                # never wait: go on when nobody is there
+    return ask, door
+
+def tell(what):
+    try:
+        app.send((json.dumps(what) + "\n").encode())
+    except OSError:
+        pass                                # gone: hang_up() notices soon
+
+def answer(ask):
+    """An app asks if there is a display here: yes, there is."""
+    try:
+        words, who = ask.recvfrom(200)
+        if json.loads(words).get("app") == APP:
+            ask.sendto(json.dumps({"app": APP, "name": NAME}).encode(), who)
+    except (OSError, ValueError, AttributeError):
+        pass                                # nobody asked, or it wasn't for us
+
+def open_door(door):
+    """An app connects. The newest one wins."""
+    global app, inbox, heard
+    try:
+        new, who = door.accept()
+    except OSError:
+        return
+    if app:
+        app.close()
+    app, inbox, heard = new, b"", time.ticks_ms()
+    app.setblocking(False)
+    print("The app is here")
+    tell({"hello": "display", "name": NAME, "pics": PICS})
+
+def hang_up():
+    global app
+    app.close()
+    app = None
+    print("The app is gone")
+    waiting("Waiting for the DM's app", wlan.ifconfig()[0])
+
+def read_app():
+    """Take in what the app sent, and do each whole line."""
+    global inbox, heard
+    try:
+        data = app.recv(2048)
+    except OSError:                         # nothing new
+        if time.ticks_diff(time.ticks_ms(), heard) > 15000:
+            hang_up()                       # it says something every 4 seconds
+        return
+    if not data:                            # it closed the connection
+        hang_up()
+        return
+    heard = time.ticks_ms()
+    inbox += data
+    while b"\n" in inbox:
+        line, inbox = inbox.split(b"\n", 1)
+        try:
+            came(json.loads(line))
+        except (ValueError, KeyError) as e:
+            print("I didn't understand that:", e)
+
+def came(what):
+    global page, last_words, back_at
+    if "look" in what:
+        look.update(what["look"])           # the DM's theme: the page comes after it
+    elif "show" in what:
+        page = what
+        back_at = 0
+        if page["show"] == "message":
+            last_words = page["text"]
+        draw()
+    elif "pic" in what:
+        if not back_at:                     # (not over a message tapped back)
+            draw_picture(what["pic"])
+    elif "time" in what:
+        t = what["time"]
+        RTC().datetime((t[0], t[1], t[2], 0, t[3], t[4], t[5], 0))
+    elif "ping" in what:
+        tell({"pong": 1})
+
+# ---------- a tap: the last message again, for 10 seconds ----------
+back_at = 0                  # when to go back to the page (0: we're on it)
+
+def tapped():
+    global page, back_at
+    if back_at:
+        go_back()
+    elif last_words and app and page["show"] != "message":
+        page = {"show": "message", "title": "The DM said", "text": last_words}
+        back_at = time.ticks_ms() + 10000
+        draw()
+
+def go_back():
+    global back_at
+    back_at = 0
+    tell({"again": 1})                      # the app sends its page once more, pictures and all
+
+start_screen()
+connect()
+ask, door = listen()
+print("Ready at", wlan.ifconfig()[0])
+waiting("Waiting for the DM's app", wlan.ifconfig()[0])
+minute, touched = clock_words(), False
+while True:
+    answer(ask)
+    open_door(door)
+    if app:
+        read_app()
+    if back_at and time.ticks_diff(time.ticks_ms(), back_at) > 0:
+        go_back()
+    if not touch_irq():      # this pin goes low during a touch
+        if not touched:
+            tapped()
+        touched = True
+    else:
+        touched = False
+    if clock_words() != minute:
+        minute = clock_words()
+        draw_clock()
+        show()
+        if not wlan.isconnected() and not app:
+            connect()
+            waiting("Waiting for the DM's app", wlan.ifconfig()[0])
+    time.sleep_ms(5)

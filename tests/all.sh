@@ -233,6 +233,10 @@ CMD[two_device]="(CC_FACES_DIR=\$D/faces-host CC_REPORT_DIR=\$D/reports CC_TABLE
 	sleep 2; CC_FACES_DIR=\$D/faces-guest CC_TABLE_PORTS=-19900 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/table_net_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL|SCRIPT ERROR)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
 CMD[notes]="(CC_TABLE_PORTS=-19200 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/notes_check.gd -- host \$D > \$D/host.txt 2>&1 &
 	sleep 2; CC_TABLE_PORTS=-19200 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/notes_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL|SCRIPT ERROR)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"
+CMD[display_unit]="CC_TABLE_PORTS=-19530 CC_TABLE_CFG=\$D/t.cfg CC_TABLE_ID=aaaa CC_TABLE_ASK=127.0.0.1 $G -s res://tests/display_check.gd -- unit \$D"
+CMD[display]="(mkdir -p \$D/board; (timeout 90 python3 -I tests/pico_board.py Pi2w/display.py \$D/board 27720 85 > \$D/board.log 2>&1 &)
+	CC_TABLE_PORTS=-19520 CC_TABLE_CFG=\$D/t.cfg CC_TABLE_ID=aaaa CC_TABLE_ASK=127.0.0.1 $G -s res://tests/display_check.gd -- link \$D; r=\$?; touch \$D/board/stop; [ \$r = 0 ] || tail -8 \$D/board.log; exit \$r)"
+NEED[display]=python
 CMD[handouts_unit]="CC_TABLE_PORTS=-19320 CC_TABLE_CFG=\$D/t.cfg CC_HANDOUTS_DIR=\$D/ho $G -s res://tests/handouts_check.gd -- unit \$D"
 CMD[handouts_home]="CC_TABLE_PORTS=-19330 CC_TABLE_CFG=\$D/t.cfg CC_HANDOUTS_DIR=\$D/ho $G -s res://tests/handouts_check.gd -- home \$D"
 CMD[handouts]="(CC_HANDOUTS_DIR=\$D/ho-h CC_TABLE_PORTS=-19240 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/handouts_check.gd -- host \$D > \$D/host.txt 2>&1 &
@@ -274,6 +278,7 @@ why_skip() {
 	case "${NEED[$1]}" in
 		own) [ $OWN = 0 ] && echo "needs the owner's test character (../samples isn't public)" ;;
 		pdfs) [ $PDFS = 0 ] && echo "needs D&D Beyond PDFs in ../samples (not public)" ;;
+		python) command -v python3 > /dev/null || echo "needs python3 (the pretend display)" ;;
 		char) [ $HAVE = 0 ] && echo "needs a test character: CC_SAMPLE=<your character file> (tests/test_char.gd)" ;;
 	esac
 }

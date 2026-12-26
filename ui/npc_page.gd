@@ -28,7 +28,7 @@ static func toggle(mv, sel := "") -> void:
 		have.name = "NpcPageClosing"
 		have.queue_free()
 		return
-	for other in [["NotesLog", "res://ui/notes_log.gd"], ["CombatLog", "res://ui/combat_log.gd"], ["RewardsLog", "res://ui/rewards_log.gd"], ["LootPage", "res://ui/loot_page.gd"]]:
+	for other in [["DisplayPage", "res://ui/display_page.gd"], ["NotesLog", "res://ui/notes_log.gd"], ["CombatLog", "res://ui/combat_log.gd"], ["RewardsLog", "res://ui/rewards_log.gd"], ["LootPage", "res://ui/loot_page.gd"]]:
 		if mv.get_node_or_null(other[0]) != null:
 			load(other[1]).toggle(mv)  # one page at a time
 	var t: Dictionary = mv.t

@@ -41,7 +41,7 @@ def start_screen():
         time.sleep_ms(20)
     command(0x21)            # this panel needs inverted colours
     command(0x3A, 0x55)      # 16 bits per pixel
-    command(0x36, 0x48)      # portrait (0x88 = upside down)
+    command(0x36, 0x88)      # portrait, the Pico at the bottom (0x48 = the other way up)
     command(0x11)            # wake up
     time.sleep_ms(120)
     command(0x29)            # display on
@@ -69,8 +69,9 @@ def big_text(s, y, size, color):
                 fb.fill_rect(left + px * size, y + py * size, size, size, color)
 
 # ---------- touch ----------
-# Raw readings at the screen's edges, from the four corner taps
-LEFT, RIGHT, TOP, BOTTOM = 3589, 319, 3771, 281
+# Raw readings at the screen's edges, from the four corner taps (the Pico at the bottom;
+# for the other way up, swap LEFT with RIGHT and TOP with BOTTOM)
+LEFT, RIGHT, TOP, BOTTOM = 319, 3589, 281, 3771
 
 def scale(raw, start, end, size):
     """Turn a raw reading into a pixel: start becomes 0, end becomes size - 1."""

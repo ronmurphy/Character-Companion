@@ -128,6 +128,9 @@ func open_chat() -> void:
 	if is_instance_valid(mv) and mv.get_node_or_null("LootPage") != null:
 		load("res://ui/loot_page.gd").toggle(mv)  # and the loot tables
 		mv._rebuild_bar()
+	if is_instance_valid(mv) and mv.get_node_or_null("DisplayPage") != null:
+		load("res://ui/display_page.gd").toggle(mv)  # and the table display
+		mv._rebuild_bar()
 	if is_instance_valid(mv) and mv.get_node_or_null("NpcPage") != null:
 		load("res://ui/npc_page.gd").toggle(mv)  # and the NPCs
 		mv._rebuild_bar()
@@ -373,6 +376,8 @@ func _log_card() -> Control:
 		lg = mv.get_node_or_null("NotesLog")  # the DM's notes open on the same edge
 	if lg == null and is_instance_valid(mv):
 		lg = mv.get_node_or_null("RewardsLog")  # and the rewards
+	if lg == null and is_instance_valid(mv):
+		lg = mv.get_node_or_null("DisplayPage")  # and the table display
 	if lg == null or lg.is_queued_for_deletion() or lg.get_child_count() == 0:
 		return null
 	return lg.get_child(0) as Control
