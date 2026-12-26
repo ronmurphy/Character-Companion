@@ -1280,7 +1280,7 @@ static func _escape_row(mv, tk: Dictionary) -> Control:
 			if x.is_empty():
 				return
 			st.lines = [["%s tries to escape" % str(tk.get("name", "It")), 13, t.text2],
-				["%s: d20 (%d%s) %s = %d vs %d: %s" % [x.ab, int(x.d), (", not %d: %s" % [int(x.d2), str(x.why)]) if x.has("d2") else "", ("+ %d" % int(x.b)) if int(x.b) >= 0 else ("− %d" % -int(x.b)), int(x.tot), int(x.vs), "free" if x.free else "still grappled"], 16, t.success if x.free else t.text]]
+				["%s: d20 (%d%s) %s%s = %d vs %d: %s" % [x.ab, int(x.d), (", not %d: %s" % [int(x.d2), str(x.why)]) if x.has("d2") else "", ("+ %d" % int(x.b)) if int(x.b) >= 0 else ("− %d" % -int(x.b)), SaveEdge.less_said(int(x.get("less", 0)), int(x.get("tired", 0))), int(x.tot), int(x.vs), "free" if x.free else "still grappled"], 16, t.success if x.free else t.text]]
 			st.erase("send")
 			st.typing = -1
 			mv._show_token_bar()), true)
@@ -1297,7 +1297,13 @@ static func _checks_row(mv, tk: Dictionary, st: Dictionary, state: Dictionary) -
 		var open: Control = mv._chip(K.L("Save or check ›", t.fb, 13, t.accent), func():
 			state["checks"] = true
 			mv._show_token_bar())
-		return K.HB(0, [open, K.expand(K.gap(0))])
+		var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+		if net == null or not net.is_dm() or net.table_token(str(tk.get("id", ""))).is_empty():
+			return K.HB(0, [open, K.expand(K.gap(0))])
+		var fell: Control = mv._chip(K.L("It fell ›", t.fb, 13, t.accent), func(): load("res://ui/hurt_heal.gd").open(mv.get_tree(), t, net, tk))
+		fell.name = "ItFell"
+		fell.tooltip_text = "How many feet: the damage and Prone follow"
+		return K.HB(6, [open, fell, K.expand(K.gap(0))])
 	var v := K.VB(4)
 	var hide := K.L("Hide", t.fb, 12, t.text2)
 	hide.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -1368,7 +1374,7 @@ static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 		var bad: Array = Checks.monster_bad(_fight_conds(net, str(tk.get("id", ""))))
 		if what == "Athletics":  # the only skill of STR or CON
 			bad = bad + load("res://ui/hit_card.gd").withered(net, str(tk.get("id", ""))).slice(0, 1).map(func(n): return "%s's Staff of Withering" % n)
-		edge = {"adv": [], "dis": bad, "mode": -1 if bad.size() else 0}
+		edge = {"adv": [], "dis": bad, "mode": -1 if bad.size() else 0, "tired": SaveEdge.tired(_fight_conds(net, str(tk.get("id", ""))))}
 	var name := str(tk.get("name", "It"))
 	if int(edge.get("sure", 0)) < 0:
 		state.lines = [["%s · %s" % [name, what], 13, t.text2], ["Fails: it's %s" % edge.why, 20, t.text]]
@@ -1386,11 +1392,11 @@ static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 	var why: String = SaveEdge.said(edge)
 	var hand := DiceHand.new()
 	hand.add_d20({"d": d, "dice": [d1, d2] if d2 > 0 else [d1]})
-	var bane: int = SaveEdge.less(edge)  # (saves only: at() alone says it)
-	if bane > 0:
-		hand.add(4, bane)
+	var bane: int = SaveEdge.less(edge)  # (Bane on saves only: at() alone says it)
+	if edge.has("d4"):
+		hand.add(4, int(edge.d4))
 	_dice(mv, state, hand)
-	var said := "%s %s%s" % [SaveEdge.dice(d1, d2), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(bane)]
+	var said := "%s %s%s" % [SaveEdge.dice(d1, d2), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(bane, int(edge.get("tired", 0)))]
 	state.lines = [["%s · %s" % [name, what], 13, t.text2], ["%s = %d" % [said, d + b - bane], 20, t.text]]
 	if why != "":
 		state.lines.append([why.substr(0, 1).to_upper() + why.substr(1), 12, t.text2])
@@ -2066,8 +2072,8 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		crit = d == 20
 		hand.add_d20({"d": d, "dice": [d] if int(am.mode) == 0 else [d1, d2]})
 		var bane := SaveEdge.less(am)
-		if bane > 0:
-			hand.add(4, bane)
+		if am.has("d4"):
+			hand.add(4, int(am.d4))
 		tot = d + int(a.hit) - bane
 		miss = d == 1 or (not crit and ti.has("ac") and tot < int(ti.ac))
 		if not miss and am.get("crit", false) and not crit:
@@ -2077,7 +2083,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 			crit = false  # Adamantine armour: a critical hit becomes a normal hit
 			am.erase("crit_said")
 			out.append(["%s: a normal hit, not a critical one" % am.no_crit, 12, t.text2])
-		var hit_said := "d20 (%s) %s%s = %d" % [dice, signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), SaveEdge.less_said(bane), tot]
+		var hit_said := "d20 (%s) %s%s = %d" % [dice, signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), SaveEdge.less_said(bane, int(am.get("tired", 0))), tot]
 		var word := hit_word(t, d, tot, ti.get("ac"), crit, miss, who)
 		if not word.is_empty():
 			out.append(word)
@@ -2903,6 +2909,7 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		ex["grappler"] = str(held.get("who", "someone"))
 		ex["by_target"] = dev != "" and str(held.get("dev", "")) == dev
 	var its: Array = _fight_conds(net, str(tk.get("id", "")))
+	ex["exhaustion"] = AttackMode.tired(its)
 	if not sh.is_empty() and load("res://core/item_play.gd").sees_invisible(sh):  # See Invisibility: no advantage from being invisible
 		its = its.filter(func(c): return c != "Invisible")
 	var r: Dictionary = AttackMode.mode(its, tc, at, ranged, who, ex)
@@ -2988,7 +2995,8 @@ static func adv_for(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 	var dm := _adv_dm(tk, state)
 	return {"mode": dm if dm != NO_PICK else int(r.get("mode", 0)), "rules": r, "dm": dm != NO_PICK, "crit": r.get("crit", false),
 		"ac_plus": int(r.get("ac_plus", 0)) + cover_n(mv, tk, state, r), "no_crit": str(r.get("no_crit", "")),
-		"cover": cover_n(mv, tk, state, r), "cover_dm": _cover_dm(mv, tk, state) >= 0, "bane": _baned(mv, tk)}
+		"cover": cover_n(mv, tk, state, r), "cover_dm": _cover_dm(mv, tk, state) >= 0, "bane": _baned(mv, tk),
+		"tired": SaveEdge.tired(_fight_conds(TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null, str(tk.get("id", ""))))}
 
 # Bane is on it: 1d4 off this roll (core/save_edge.gd less).
 static func _baned(mv, tk: Dictionary) -> bool:
@@ -3671,9 +3679,10 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		var upd := func(_x: String):
 			var x := d20.text
 			var n := x.to_int()
-			var off := clampi(d4.text.to_int(), 0, 4) if d4 != null else 0
-			hit_out.text = ("%s%s = %d%s" % [signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), SaveEdge.less_said(off), n + int(a.hit) - off,
-				versus(n, n + int(a.hit) - off, ti.get("ac")) if d4 == null or off > 0 or n in [1, 20] else ", less the d4"]) if x.strip_edges() != "" else ""
+			var tired := int(am.get("tired", 0))  # 2024's Exhaustion
+			var off := (clampi(d4.text.to_int(), 0, 4) if d4 != null else 0) + tired
+			hit_out.text = ("%s%s = %d%s" % [signed(int(a.hit)).replace("+", "+ ").replace("−", "− "), SaveEdge.less_said(off, tired), n + int(a.hit) - off,
+				versus(n, n + int(a.hit) - off, ti.get("ac")) if d4 == null or off > tired or n in [1, 20] else ", less the d4"]) if x.strip_edges() != "" else ""
 			var dice := " and ".join(dmg_now(mv, tk, st, a, state, int(am.mode)).map(func(dm): return "%dd%d" % [split(str(dm.dice))[0] * 2, split(str(dm.dice))[1]]))
 			var auto_c: bool = am.get("crit", false) and n > 1 and ti.has("ac") and n + int(a.hit) - off >= int(ti.ac)
 			crit_hint.text = ("A 20: roll %s for the damage." % dice) if n == 20 else (("A hit within 5 ft. of a paralyzed or unconscious creature is a critical hit: roll %s for the damage." % dice) if auto_c else "")
@@ -3733,12 +3742,12 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 			var word := hit_word(t, n, tot, ti.get("ac"), crit, miss, str(state.target))
 			if not word.is_empty():
 				lines.append(word)
-				lines.append(["Hit: d20 (%d%s) %s = %d" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− ") + SaveEdge.less_said(bane), tot], 13, t.text2])
+				lines.append(["Hit: d20 (%d%s) %s = %d" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− ") + SaveEdge.less_said(bane, int(am.get("tired", 0))), tot], 13, t.text2])
 			else:
-				lines.append(["Hit: d20 (%d%s) %s = %d%s" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− ") + SaveEdge.less_said(bane), tot,
+				lines.append(["Hit: d20 (%d%s) %s = %d%s" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− ") + SaveEdge.less_said(bane, int(am.get("tired", 0))), tot,
 					"  critical!" if auto else versus(n, tot, ti.get("ac"))], 15, t.accent if crit else t.text])
 			count_attack(mv, tk, a, str(state.target), word)
-			rolls.append(CombatLog.roll("to hit", "d20 (%d%s, the DM's dice) %s = %d" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− ") + SaveEdge.less_said(bane), tot],
+			rolls.append(CombatLog.roll("to hit", "d20 (%d%s, the DM's dice) %s = %d" % [n, (", " + ADV_WORD[int(am.mode)]) if int(am.mode) != 0 else "", signed(int(a.hit)).replace("+", "+ ").replace("−", "− ") + SaveEdge.less_said(bane, int(am.get("tired", 0))), tot],
 				_ac_said(ti, int(am.get("cover", 0))), false, true))
 			if int(am.get("cover", 0)) > 0:
 				lines.append([cover_said(int(am.cover), (am.rules as Dictionary).get("cover", {}), am.get("cover_dm", false) == true), 12, t.text2])

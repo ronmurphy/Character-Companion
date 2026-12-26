@@ -436,6 +436,8 @@ Don't roll a d20 for a player anywhere else.
   - **exhaustion:** 2014 gives disadvantage on checks, and on attacks and saves from level 3;
     2024 takes 2 off every d20 per level, as `minus` (`minus_why` says what: Exhaustion, or Raise
     Dead's 4 off after a return from the dead). The DM's calls for saves and death saves take it too
+  - A creature's Exhaustion is a condition with its level in the name, "Exhaustion 3" (`core/attack_mode.gd tired`), so an
+    older app shows it. `core/save_edge.gd less` has what 2024's takes off, with Bane's d4.
   - **effects:** Rage and other toggles
   - **the one-roll advantage or disadvantage** (used up by this roll), the roll's own asked-for
     mode, and the target's conditions (`more`, from `core/attack_mode.gd`)
@@ -683,6 +685,7 @@ says "no damage dice on the sheet for <weapon>", and a flat number (a Blowgun's 
 - **Dice strings** like "4d6 fire" can be typed in the HP pad, the DM's hurt and heal
   (`ui/hurt_heal.gd`) and a save call's damage. The DM's are rolled once, and the same roll goes
   to everyone picked.
+  A fall there is feet instead, and each one who fell has their own dice.
 - **`tests/dice_check.gd`** rolls thousands of every die and fails if any is lopsided or stuck
   (Godot's `randi_range` is PCG32, seeded fresh at every start).
 

@@ -741,6 +741,8 @@ static func set_cond(f: Dictionary, id: String, n: String, on: bool, left := -1,
 				c.left = left
 			else:
 				e.conds.erase(c)
+	if on and n.begins_with("Exhaustion "):  # a level of it (core/attack_mode.gd tired): one at a time
+		e.conds = e.conds.filter(func(c): return str(c.n) == n or not str(c.n).begins_with("Exhaustion "))
 	if on and not had:
 		e.conds.append({"n": n, "left": left})
 	return true

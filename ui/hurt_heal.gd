@@ -5,6 +5,8 @@
 # concentration: core/table_net.gd take_hit) or a heal (_heal_in), and the history keeps it with
 # Undo. "Save for half…" hands it to the call for a save (ui/save_call.gd) instead.
 # "Rolls to hit" (a trap's darts, SRD 5.1's "+8 to hit"): a d20 for each of them against their AC first.
+# "Fall" (SRD 5.1 p. 86, 5.2 p. 182): how many feet, and the app rolls 1d6 for every 10, 20d6 at most, for each of them;
+# whoever takes any of it is Prone. A monster's from its card ("It fell ›", ui/dm_card.gd).
 # From the turn list (beside "Call a save") and the DM's table menu (outside a fight too).
 extends Control
 
@@ -12,14 +14,18 @@ const K := preload("res://ui/kit.gd")
 const Play := preload("res://core/play.gd")
 const SaveCall := preload("res://ui/save_call.gd")
 const CombatLog := preload("res://ui/combat_log.gd")
+const Monsters := preload("res://core/monsters.gd")
 
 var t: Dictionary
 var net
 var _mode := "damage"
 var _rolls := false  # it rolls to hit, with _hit
 var _hit := 5
+var _mon := ""  # the monster that fell: its token's id, in _who and _names beside the devices
+var _water := false  # 2024: into water, and its check made
 var _who := {}  # device → ticked
 var _names := {}  # device → name
+var _about: Label
 var _what: LineEdit
 var _amt: LineEdit
 var _modes: HBoxContainer
@@ -28,7 +34,7 @@ var _who_flow: HFlowContainer
 var _go: HBoxContainer
 var _err: Label
 
-static func open(tree: SceneTree, theme: Dictionary, table) -> Control:
+static func open(tree: SceneTree, theme: Dictionary, table, fell := {}) -> Control:
 	var old := tree.root.get_node_or_null("HurtHeal")
 	if old != null:
 		old.name = "HurtHealGone"
@@ -36,6 +42,11 @@ static func open(tree: SceneTree, theme: Dictionary, table) -> Control:
 	var v = load("res://ui/hurt_heal.gd").new()
 	v.t = theme
 	v.net = table
+	if not fell.is_empty():
+		v._mode = "fall"
+		v._mon = str(fell.get("id", ""))
+		v._who[v._mon] = true
+		v._names[v._mon] = str(fell.get("name", "It"))
 	v.name = "HurtHeal"
 	tree.root.add_child(v)
 	return v
@@ -68,11 +79,13 @@ func _ready() -> void:
 		_names[dev] = str(pl.get("name", ""))
 		_who[dev] = false
 	var v := K.VB(10)
-	v.add_child(K.L("Hurt / heal", t.fh, 21, t.accent))
-	v.add_child(K.L("A trap, a fall, a potion: not a monster's attack.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	v.add_child(K.L("Hurt / heal" if _mon == "" else "A fall", t.fh, 21, t.accent))
+	_about = K.L("", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+	_about.name = "About"
+	v.add_child(_about)
 	_what = LineEdit.new()
 	_what.name = "What"
-	_what.placeholder_text = "What is it? A fall, a potion… (optional)"
+	_what.placeholder_text = "What is it? A trap, a potion… (optional)"
 	K.field(_what, t, 15)
 	v.add_child(_what)
 	_modes = K.HB(6)
@@ -81,6 +94,7 @@ func _ready() -> void:
 	_amt.name = "Amount"
 	K.field(_amt, t, 15)
 	_amt.text_submitted.connect(func(_s): _send())
+	_amt.text_changed.connect(func(_s): _say_about())
 	v.add_child(_amt)
 	_hits = K.HB(6)
 	v.add_child(_hits)
@@ -125,12 +139,20 @@ func _fill() -> void:
 		for c in box.get_children():
 			c.name = "Gone%d" % c.get_instance_id()
 			c.queue_free()
-	for m in [["damage", "Damage"], ["heal", "Heal"], ["temp", "Temp HP"]]:
+	for m in [["damage", "Damage"], ["heal", "Heal"], ["temp", "Temp HP"], ["fall", "Fall"]] if _mon == "" else []:
 		var mm: String = m[0]
 		_modes.add_child(_chip(m[1], _mode == mm, func():
 			_mode = mm
 			_fill(), "Mode_" + mm))
-	_amt.placeholder_text = {"damage": "Damage: 4d10 fire, or 10", "heal": "Healing: 2d4+2, or 10", "temp": "Temp HP: 1d8+3, or 9"}[_mode]
+	_amt.placeholder_text = {"damage": "Damage: 4d10 fire, or 10", "heal": "Healing: 2d4+2, or 10", "temp": "Temp HP: 1d8+3, or 9", "fall": "How far, in feet: 30"}[_mode]
+	_amt.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER if _mode == "fall" else LineEdit.KEYBOARD_TYPE_DEFAULT
+	_what.visible = _mode != "fall"
+	_modes.visible = _mon == ""
+	_say_about()
+	if _mode == "fall" and _picked().any(_by_2024):
+		_hits.add_child(_chip("Into water, DC 15 made: half", _water, func():
+			_water = not _water
+			_fill(), "Water"))
 	if _mode == "damage":
 		_hits.add_child(_chip("Rolls to hit" if _rolls else "It hits", _rolls, func():
 			_rolls = not _rolls
@@ -151,13 +173,62 @@ func _fill() -> void:
 			_fill(), "Who_" + d.validate_node_name()))
 	var names := _picked().map(func(d): return str(_names[d]))
 	var to := " and ".join(names) if names.size() <= 2 else "%d players" % names.size()
-	_go.add_child(_chip(("Send to %s ›" % to) if names.size() else "Pick who", names.size() > 0, _send, "SendHurt"))
+	_go.add_child(_chip((("Roll for %s ›" if _mode == "fall" else "Send to %s ›") % to) if names.size() else "Pick who", names.size() > 0, _send, "SendHurt"))
 	if _mode == "damage":
 		_go.add_child(_chip("Save for half…", false, _to_save, "SaveHalf"))
 	_go.add_child(_chip("Cancel", false, close, "CancelHurt"))
 
+func _say_about() -> void:
+	var ft := feet(_amt.text)
+	_about.text = "A trap, a potion: not a monster's attack." if _mode != "fall" \
+		else ("1d6 for every 10 feet, and Prone." + (" A monster's: on its card." if _mon == "" else "") if ft < 0 else ("Under 10 feet: no damage." if ft < 10 else "%dd6 bludgeoning, and Prone." % fall_dice(ft)))
+
+# "30", "30 ft" → 30; -1 when it isn't a number of feet.
+static func feet(text: String) -> int:
+	var m := RegEx.create_from_string("^(\\d{1,5})\\s*(?:ft\\.?|feet|')?$").search(text.strip_edges().to_lower())
+	return int(m.get_string(1)) if m != null else -1
+
+static func fall_dice(ft: int) -> int:
+	return mini(ft / 10, 20)
+
+func _by_2024(who: String) -> bool:
+	var sh: Dictionary = net.sheet_for(who) if who != _mon else {}
+	return (load("res://core/edition.gd").of(sh) if not sh.is_empty() else Monsters.table_year()) == "2024"
+
+# Each one's own dice: a player's through their device as any hit, a monster's here, through its resistances.
+func _fall(who: Array) -> void:
+	var ft := feet(_amt.text)
+	if ft < 10 or who.is_empty():
+		_err.text = "Pick who fell." if ft >= 10 else ("Under 10 feet: no damage." if ft >= 0 else "How far they fell, in feet, like 30.")
+		_err.visible = true
+		return
+	var said := []
+	for id in who:
+		var r: Dictionary = Play.roll("%dd6" % fall_dice(ft))
+		var half: bool = _water and _by_2024(str(id))  # "On a successful check, any damage resulting from the fall is halved."
+		var n := int(r.total) / 2 if half else int(r.total)
+		var from := "A fall of %d ft%s" % [ft, " into water" if half else ""]
+		if str(id) == _mon:
+			var tk: Dictionary = net.table_token(_mon)
+			var got: Array = Monsters.after_defences(Monsters.now(net, tk), n, "bludgeoning")
+			n = int(got[0])
+			var hurt: Dictionary = net.hurt_token(_mon, n, from, "bludgeoning", "", load("res://core/turn_due.gd").unseen(net, _mon))
+			if int(hurt.get("hp", 0)) > 0 and not "Prone" in load("res://ui/hit_card.gd")._immune_to(Monsters.of(tk)) + load("res://ui/dm_card.gd")._fight_conds(net, _mon):
+				net.fight_op({"op": "cond", "id": _mon, "n": "Prone", "on": true, "left": -1})
+			said.append("%s %d%s" % [str(_names[id]), n, (" (%s)" % got[1]) if str(got[1]) != "" else ""])
+			continue
+		if n > 0:
+			net.send_hit(str(id), {"from": from, "to": str(_names[id]), "attack": "", "dmg": n, "type": "bludgeoning", "fall": ft,
+				"dice": str(r.text), "rolls": [CombatLog.roll("damage", "%s = %d%s" % [str(r.text), int(r.total), ", half: %d" % n if half else ""], "", false, true)]})
+		said.append("%s %d" % [str(_names[id]), n])
+	net.say("info", "Fell %d ft, %dd6: %s" % [ft, fall_dice(ft), ", ".join(said)], 7)
+	close()
+
 func _send() -> void:
 	var devs := _picked()
+	if _mode == "fall":
+		_fall(devs)
+		return
 	var d := parse(_amt.text)
 	if d.is_empty() or int(d.n) <= 0:
 		_err.text = "A number or dice, like 4d10 fire, 2d4+2 or 10." + (" The type: acid, cold, fire, force, lightning…" if _mode == "damage" else "")

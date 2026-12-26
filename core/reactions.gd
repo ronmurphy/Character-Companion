@@ -79,7 +79,7 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 	# no Shield, Uncanny Dodge or Parry (seen the same night).
 	var save: bool = str(h.get("save_ab", "")) != "" or h.get("is_save", false) == true \
 		or (h.has("attack") and str(h.attack) == "" and int(h.get("roll", 0)) == 0)
-	var no_creature: bool = h.get("ask", false) == true and h.get("from_card", false) != true
+	var no_creature: bool = (h.get("ask", false) == true and h.get("from_card", false) != true) or h.has("fall")
 	# Shield's +5 AC can't turn this hit into a miss: a crit, or the roll beats the AC by 5 or more.
 	var roll := int(h.get("roll", 0))
 	var ac := int(h.get("ac", 0))

@@ -70,6 +70,7 @@ static func monster_side(st: Dictionary, e: Dictionary, conds: Array = [], stagg
 			if pick.is_empty() or int(x.bonus) + 5 * int(x.mode) + 99 * int(x.sure) > int(pick.bonus) + 5 * int(pick.mode) + 99 * int(pick.sure):
 				pick = x
 		pick["bane"] = baned.size() > 0
+		pick["tired"] = SaveEdge.tired(conds)
 		return pick
 	var Checks = load("res://core/checks.gd")
 	var bad: Array = Checks.monster_bad(conds)
@@ -78,13 +79,14 @@ static func monster_side(st: Dictionary, e: Dictionary, conds: Array = [], stagg
 	var strong: bool = a - (5 if withered.size() and bad.is_empty() else 0) >= c
 	if strong and withered.size():
 		bad = bad + ["%s's Staff of Withering" % str(withered[0])]
-	return {"ab": "Athletics" if strong else "Acrobatics", "bonus": a if strong else c, "mode": -1 if bad.size() else 0, "adv": [], "dis": bad, "sure": 0, "why": ""}
+	return {"ab": "Athletics" if strong else "Acrobatics", "bonus": a if strong else c, "mode": -1 if bad.size() else 0, "adv": [], "dis": bad, "sure": 0, "why": "", "tired": SaveEdge.tired(conds)}
 
 # Its roll with side (monster_side): d, and d2 when it has advantage or disadvantage. {ab, d, d2, b, tot, why, sure}
 static func them(side: Dictionary, d: int, d2 := 0) -> Dictionary:
 	var out := {"ab": str(side.ab), "d": SaveEdge.best(side, d, d2), "b": int(side.bonus), "tot": SaveEdge.best(side, d, d2) + int(side.bonus) - SaveEdge.less(side)}
 	if SaveEdge.less(side) > 0:
 		out["less"] = SaveEdge.less(side)
+		out["tired"] = int(side.get("tired", 0))
 	if int(side.mode) != 0 and d2 > 0:
 		out["d2"] = d2 if int(out.d) == d else d  # the one that doesn't count
 		out["why"] = SaveEdge.said(side)
@@ -146,7 +148,7 @@ static func them_said(e: Dictionary) -> String:
 	if int(th.get("sure", 0)) < 0:
 		return "%s: it fails (%s)" % [str(th.get("ab", "")), str(th.get("why", ""))]
 	var vs := ("DC %d" % int(e.get("dc", 0))) if str(e.get("rules", "2014")) == "2024" else "%s's %d" % [str(e.get("who", "?")), int(e.get("roll", 0))]
-	return "%s: d20 (%d%s) %s%s = %d vs %s" % [str(th.get("ab", "")), int(th.get("d", 0)), (", not %d: %s" % [int(th.d2), str(th.get("why", ""))]) if int(th.get("d2", 0)) > 0 else "", ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(int(th.get("less", 0))), int(th.get("tot", 0)), vs]
+	return "%s: d20 (%d%s) %s%s = %d vs %s" % [str(th.get("ab", "")), int(th.get("d", 0)), (", not %d: %s" % [int(th.d2), str(th.get("why", ""))]) if int(th.get("d2", 0)) > 0 else "", ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(int(th.get("less", 0)), int(th.get("tired", 0))), int(th.get("tot", 0)), vs]
 
 # A win's result in a few words: "Prone", "Grappled", "pushed 5 ft".
 static func won_said(e: Dictionary) -> String:

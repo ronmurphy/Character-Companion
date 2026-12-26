@@ -381,6 +381,43 @@ static func speed_zero(ch: Dictionary) -> String:
 	# over (core/item_play.gd lethargy; Duet's SRD gaps, 2026-12-20, #21).
 	return ItemPlay.lethargy(ch)
 
+# How far they jump, in feet: {long, high (after 10 feet on foot), long0, high0 (standing), why: [[what changes it, by how
+# much]…], leap: what gives 2024's 30 ft for 10}. Both years (SRD 5.1 p. 85, 5.2 p. 183-184): a long jump the Strength score,
+# a high one 3 + its modifier, standing half of either. c: core/engine.gd compute's, a beast's Strength in its shape.
+static func jumps(ch: Dictionary, c: Dictionary) -> Dictionary:
+	var y24 := _rules(ch) == "2024"
+	var st: Dictionary = c.abilities.str
+	var dex: Dictionary = c.abilities.dex
+	var why := []
+	var thief: bool = Effects.has_feature(ch, "Second-Story Work")
+	if thief and y24 and int(dex.score) > int(st.score):  # "using your Dexterity rather than your Strength"
+		st = dex
+		why.append(["Second-Story Work", "by Dexterity"])
+	var out := {"long": int(st.score), "high": maxi(0, 3 + int(st.mod)), "long0": int(st.score) / 2, "high0": maxi(0, 3 + int(st.mod)) / 2, "why": why, "leap": ""}
+	var shp = _state(ch).get("shape")
+	if shp is Dictionary and str(shp.get("key", "")) != "":  # a frog's Standing Leap, a lion's Running Leap
+		var words := JSON.stringify(load("res://core/monsters.gd").stats(str(shp.key), shape_rules(ch)).get("traits", []))
+		var m := RegEx.create_from_string("(?i)long jump is up to (\\d+)[^\"]*?high jump is up to (\\d+)").search(words)
+		if m != null:
+			out.merge({"long": int(m.get_string(1)), "long0": int(m.get_string(1)), "high": int(m.get_string(2)), "high0": int(m.get_string(2))}, true)
+		m = RegEx.create_from_string("(?i)can long jump up to (\\d+)").search(words)
+		if m != null:
+			out.long = int(m.get_string(1))
+	var far := "Jump" if ItemPlay.has_spell(ch, "Jump") else ("Boots of Striding and Springing" if not ItemRules.wearing(ch, "Boots of Striding and Springing").is_empty() else "")
+	if y24:
+		out.leap = far
+		return out
+	# 2014: a running long jump gets longer by a modifier (Champion 7, Thief 3), and then three times as far.
+	for x in [["Remarkable Athlete", int(c.abilities.str.mod)], ["Second-Story Work", int(dex.mod)]]:
+		if int(x[1]) > 0 and Effects.has_feature(ch, x[0]):
+			out.long += int(x[1])
+			why.append([x[0], "+%d ft. running" % int(x[1])])
+	if far != "":
+		for k in ["long", "high", "long0", "high0"]:
+			out[k] = int(out[k]) * 3
+		why.append([far, "× 3"])
+	return out
+
 # No actions, bonus actions or reactions: Incapacitated, or a condition that includes it (both
 # years). The condition's name, or "".
 static func cant_act(ch: Dictionary) -> String:

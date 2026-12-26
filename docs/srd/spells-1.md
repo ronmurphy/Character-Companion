@@ -47,7 +47,7 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 | Identify | p. 155 | p. 142 | Its pearl, as a ritual; the words | materials | at the table |
 | Illusory Script | p. 156 | p. 142 | Its ink; the words |  | at the table |
 | Inflict Wounds | p. 157: melee attack, 3d10 | p. 143: CON save, 2d10, half | Each year its own, +1d10 | spells_low | right |
-| Jump | p. 158: three times as far | p. 143: 30 ft for 10 ft, a Bonus Action | The words; the app has no jump distance |  | **missing** |
+| Jump | p. 158: three times as far | p. 143: 30 ft for 10 ft, a Bonus Action | The sheet's jump distances (`core/play.gd jumps`) | moves | **fixed** |
 | Longstrider | p. 160 | p. 145 | in_app buff: +10 ft, one more a slot level | item_play | right |
 | Mage Armor | p. 160 | p. 145 | in_app buff: 13 + DEX with no armor on | item_play | right |
 | Magic Missile | p. 161 | p. 146 | Three darts, one more a slot level, 1d4 + 1 each; all go to one creature | spellcasting, srd_fixes | **partly** |
@@ -72,4 +72,4 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 5. Players caught in a friend's Faerie Fire or 2014's and 2024's Color Spray: Faerie Fire is only words on them, and Blinded
    ends with their own turn, not the caster's.
 6. 2014's Sanctuary ending with a spell on an enemy: by hand (Status). Goodberries after 24 hours: by hand.
-7. Chromatic Orb's leap when two d8s match, the familiar's token, Jump's distances.
+7. Chromatic Orb's leap when two d8s match; the familiar's token.

@@ -24,6 +24,15 @@ const TGT_ADV := {"Blinded": "%s can't see", "Paralyzed": "%s is paralyzed", "Pe
 # These end what Dodge does: Incapacitated, or a Speed of 0.
 const STILL := ["Incapacitated", "Stunned", "Paralyzed", "Petrified", "Unconscious", "Grappled", "Restrained"]
 
+# A creature's Exhaustion in the fight is a condition with its level in the name, "Exhaustion 3" (an older app shows it and
+# counts nothing): the level, 0 without it. A player's is on their sheet (core/play.gd exhaustion).
+static func tired(conds: Array) -> int:
+	return names(conds).reduce(func(most, n): return maxi(most, str(n).get_slice(" ", 1).to_int()) if str(n).begins_with("Exhaustion ") else most, 0)
+
+# What ends a Dodge is on it (t: names): 2014's Exhaustion 5 is a Speed of 0 too.
+static func still(t: Array) -> bool:
+	return t.any(func(n): return n in STILL) or (tired(t) >= 5 and load("res://core/monsters.gd").table_year() != "2024")
+
 static func names(conds: Array) -> Array:
 	var out := []
 	for c in conds:
@@ -59,7 +68,7 @@ static func mode(att: Array, tgt: Array, gap: int, ranged: bool, who := "the tar
 	if "Invisible" in t:
 		dis.append("%s is invisible" % who)
 	# Dodge: "if you can see the attacker", and lost while Incapacitated or at Speed 0 (both years).
-	if "Dodging" in t and not ("Invisible" in a or "Blinded" in t) and not t.any(func(n): return n in STILL):
+	if "Dodging" in t and not ("Invisible" in a or "Blinded" in t) and not still(t):
 		dis.append("%s is dodging" % who)
 	for why in ex.get("adv_more", []):
 		adv.append(str(why))

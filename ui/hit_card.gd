@@ -142,7 +142,8 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 	box.add_child(holder)
 	_open = holder
 	var red := K.VB(6)
-	var head := K.VB(0, [K.L("%s hits you" % str(h.get("from", "Something")), t.fh, 20, t.text)])
+	var fell := int(h.get("fall", 0))  # feet (ui/hurt_heal.gd)
+	var head := K.VB(0, [K.L("%s hits you" % str(h.get("from", "Something")) if fell <= 0 else "You fell %d ft" % fell, t.fh, 20, t.text)])
 	var sub := []
 	if str(h.get("attack", "")) != "":
 		sub.append(str(h.attack))
@@ -158,7 +159,7 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 		sub.append("critical!")
 	if sub.size():
 		head.add_child(K.L(" · ".join(sub), t.fb, 13, t.text2))
-	red.add_child(K.HB(12, [_face(h, t, 46), K.expand(K.center_v(head))]))
+	red.add_child(K.HB(12, ([_face(h, t, 46)] if fell <= 0 else []) + [K.expand(K.center_v(head))]))
 	var hps := Play.hit_parts(h)
 	var tys := [Play.own_type(h, hps)] + hps.map(func(p): return str(p.type))  # a rider's own type too (take_hit)
 	if int(h.get("dmg2", 0)) > 0 and str(h.get("type2", "")) != "":
@@ -179,6 +180,10 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 		var sl := K.L(said + ".", t.fb, 15, t.success if h.save_made == true else t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		sl.name = "HitSave"
 		red.add_child(sl)
+	elif fell > 0 and str(h.get("cond_put", "")) != "":
+		var pl := K.L("You're prone now (it's on your sheet).", t.fb, 15, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		pl.name = "FellProne"
+		red.add_child(pl)
 	if str(h.get("note", "")) != "":
 		red.add_child(K.L("%d sent · %s" % [int(h.get("dmg", 0)), h.note], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if _open_hits.size() > 1:
@@ -460,7 +465,7 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 				var tot := SaveEdge.best(edge, d, d2) + b - SaveEdge.less(edge)
 				SaveEdge.stagger_used(net, str(r.get("target_id", "")), edge)
 				saved = tot >= dc if int(edge.get("sure", 0)) == 0 else int(edge.sure) > 0
-				rolled = "%s's %s save: %s %s%s = %d vs DC %d" % [str(r.get("target", "It")), str(r.get("save", "")).substr(0, 3).to_upper(), SaveEdge.dice(d, d2), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(SaveEdge.less(edge)), tot, dc]
+				rolled = "%s's %s save: %s %s%s = %d vs DC %d" % [str(r.get("target", "It")), str(r.get("save", "")).substr(0, 3).to_upper(), SaveEdge.dice(d, d2), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(SaveEdge.less(edge), int(edge.get("tired", 0))), tot, dc]
 				if SaveEdge.said(edge) != "":
 					rolled += " (%s)" % SaveEdge.said(edge)
 				if int(edge.get("sure", 0)) != 0:
@@ -984,9 +989,9 @@ static func _cover_put(s: Dictionary, n: int) -> bool:
 		var tot := int(c.d) + b + n - bane
 		lands = tot < int(c.dc)
 		var why := SaveEdge.said(edge)
-		var sum := "%s %s%s%s = %d" % [str(c.get("dice", "d20 (%d)" % int(c.d))), ("+ %d" % b) if b >= 0 else ("− %d" % -b), (" + %d cover" % n) if n > 0 else "", SaveEdge.less_said(bane), tot]
+		var sum := "%s %s%s%s = %d" % [str(c.get("dice", "d20 (%d)" % int(c.d))), ("+ %d" % b) if b >= 0 else ("− %d" % -b), (" + %d cover" % n) if n > 0 else "", SaveEdge.less_said(bane, int(edge.get("tired", 0))), tot]
 		c["head"] = "%s save: %s vs DC %d%s" % [c.ab, sum, int(c.dc), (" (%s)" % why) if why != "" else ""]
-		s["short"] = "%s save %d vs DC %d%s%s%s" % [c.ab, tot, int(c.dc), with, (", %s" % why) if why != "" else "", ", Bane" if bane > 0 else ""]
+		s["short"] = "%s save %d vs DC %d%s%s%s" % [c.ab, tot, int(c.dc), with, (", %s" % why) if why != "" else "", (", exhaustion" if int(edge.get("tired", 0)) > 0 else "") + (", Bane" if bane > int(edge.get("tired", 0)) else "")]
 		if int(edge.get("sure", 0)) != 0:  # paralyzed: no die decides it
 			lands = int(edge.sure) < 0
 			sum = "%s by itself: %s" % ["fails" if lands else "succeeds", edge.why]
@@ -1116,6 +1121,7 @@ static func _fort(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 					f["d"] = kept[0]
 					f["why"] = kept[1]
 					f["less"] = SaveEdge.bane_d4(net, str(s.id))
+					f["tired"] = SaveEdge.tired_at(net, str(s.id))
 					if is_instance_valid(net):
 						_dm_apply(tree, t, net, s, instance_from_id(hid) as Control if hid != 0 else null, int(s.pick), true))
 			return true
@@ -1123,10 +1129,11 @@ static func _fort(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 		f["d"] = got_d[0]
 		f["why"] = got_d[1]
 		f["less"] = SaveEdge.bane_d4(net, str(s.id))
-	var got := Monsters.fort_save(st, dmg, int(f.d), int(f.get("less", 0)))
+		f["tired"] = SaveEdge.tired_at(net, str(s.id))
+	var got := Monsters.fort_save(st, dmg, int(f.d), int(f.get("less", 0)), int(f.get("tired", 0)))
 	f["up"] = f.dm if f.has("dm") else got.up
 	var dis := (", " + str(f.why)) if str(f.get("why", "")) != "" else ""  # Staggering Blow
-	var bane := (", %d off for Bane" % int(got.less)) if int(got.less) > 0 else ""
+	var bane := (", " + SaveEdge.off_said(int(got.less), int(got.tired))) if int(got.less) > 0 else ""
 	f["roll"] = CombatLog.roll("Undead Fortitude, CON save", str(got.dice) + dis, "DC %d" % int(got.dc), false, true)
 	s.rolls.append(f.roll)
 	s.fort_line = "Undead Fortitude: CON save %d%s%s vs DC %d: %s%s" % [int(got.tot), dis, bane, int(got.dc), "it stays up at 1 HP" if f.up else "it goes down", " (your call)" if f.has("dm") else ""]
@@ -1207,6 +1214,7 @@ static func _conc(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 				c["d"] = kept[0]
 				c["why"] = kept[1]
 				c["less"] = SaveEdge.bane_d4(net, str(s.id))
+				c["tired"] = SaveEdge.tired_at(net, str(s.id))
 			if DiceHand.monsters():
 				c["wait"] = true
 				s.conc_line = "Concentration on %s: its CON save…" % str(c.spell)
@@ -1219,7 +1227,7 @@ static func _conc(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 							_dm_apply(tree, t, net, s, instance_from_id(hid) as Control if hid != 0 else null, int(s.pick), true))
 				return
 			rolled.call(randi_range(1, 20))
-		var got := Monsters.conc_save(Monsters.of(tk), int(s.applied), int(c.d), str(tk.get("ed", Monsters.table_year())), int(c.get("less", 0)))
+		var got := Monsters.conc_save(Monsters.of(tk), int(s.applied), int(c.d), str(tk.get("ed", Monsters.table_year())), int(c.get("less", 0)), int(c.get("tired", 0)))
 		up = c.dm if c.has("dm") else got.up
 		c["up"] = up
 		s.conc_line = Monsters.conc_said(str(c.spell), got, up, str(c.get("why", ""))) + (" (your call)" if c.has("dm") else "")
@@ -1429,7 +1437,7 @@ static func _topple(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 	if m.has("d") and not m.get("logged", false):
 		m["logged"] = true
 		SaveEdge.stagger_used(net, str(s.id), edge)
-		s.rolls.append(CombatLog.roll("CON save", "%s %s%s = %d" % [SaveEdge.dice(int(m.d), int(m.get("d2", 0))), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(SaveEdge.less(edge)), tot], "DC %d" % int(m.dc), false, true))
+		s.rolls.append(CombatLog.roll("CON save", "%s %s%s = %d" % [SaveEdge.dice(int(m.d), int(m.get("d2", 0))), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(SaveEdge.less(edge), int(edge.get("tired", 0))), tot], "DC %d" % int(m.dc), false, true))
 	var fell: bool = up and not immune and (m.dm if m.has("dm") else fails)
 	if fell != (m.get("fell", false) == true):
 		m["fell"] = fell
@@ -1442,7 +1450,7 @@ static func _topple(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 		s.mast_said = s.mast_line
 		return
 	var said := "falls prone" if fell else "stays up"
-	s.mast_line = "Topple: CON save %d vs DC %d: %s%s%s%s" % [tot, int(m.dc), said, " (%s)" % SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "", " (%d off for Bane)" % SaveEdge.less(edge) if SaveEdge.less(edge) > 0 else "", " (your call)" if m.has("dm") else ""]
+	s.mast_line = "Topple: CON save %d vs DC %d: %s%s%s%s" % [tot, int(m.dc), said, " (%s)" % SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "", " (%s)" % SaveEdge.off_said(SaveEdge.less(edge), int(edge.get("tired", 0))) if SaveEdge.less(edge) > 0 else "", " (your call)" if m.has("dm") else ""]
 	s.mast_said = "Topple: " + said
 
 # A goliath's Hill's Tumble (core/gifts.gd): "you can give that target the Prone condition", "a Large or smaller
@@ -2300,7 +2308,7 @@ static func grapple_typed(net, e: Dictionary, d: int) -> void:
 		return
 	var them: Dictionary = (now.them as Dictionary).duplicate()
 	them["d"] = clampi(d, 1, 20)
-	them["tot"] = int(them.d) + int(them.get("b", 0)) - int(them.get("less", 0))  # (Bane's d4, as it was rolled)
+	them["tot"] = int(them.d) + int(them.get("b", 0)) - int(them.get("less", 0))  # (Bane's d4, as it was rolled, and 2024's Exhaustion)
 	them["typed"] = true
 	for k in ["d2", "why", "sure"]:
 		them.erase(k)

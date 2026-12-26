@@ -45,7 +45,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Exhaustion: a 2024 speed brought to 0 | | p. 181 | `core/fight.gd turn_kit` | checks_combat | **fixed** |
 | Exhaustion 6 is death; a long rest takes a level off | p. 358 | p. 181, 185 | `core/play.gd death_state`, `long_rest` | srd_fixes | right |
 | Exhaustion: the long rest needs food and drink | p. 358 | p. 181, 185 | Not said | | at the table |
-| Exhaustion on a monster | p. 358 | p. 181 | `core/attack_mode.gd` could; nothing puts it on or passes it | | **missing** |
+| Exhaustion on a monster | p. 358 | p. 181 | The level in its Conditions (`ui/turn_ui.gd _tired_rows`), a condition named "Exhaustion 3"; `core/save_edge.gd tired`, `tires`: its attacks, saves and checks; `ui/map_view.gd slowed_ft`, `held_by`: its speed. 2014's halved hit points and death at 6: said, the DM's to do | moves | **fixed** |
 
 ## Actions
 
@@ -58,7 +58,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Dodge: only from an attacker you can see | p. 93 | p. 181 | `core/attack_mode.gd mode` | checks_combat | **fixed** |
 | Dodge: advantage on DEX saves | p. 93 | p. 181 | `core/table_net.gd save_more` | checks_combat | **fixed** |
 | Dodge ends with Incapacitated or speed 0 | p. 93 | p. 181 | `core/table_net.gd dodging` | srd_fixes | right |
-| Dodge, a monster's | p. 93 | p. 181 | No chip on its card | | **missing** |
+| Dodge, a monster's | p. 93 | p. 181 | Dodge on its card (`ui/dm_card.gd _stance`), over at Speed 0, 2014's Exhaustion 5 too | monster_magic, moves | **fixed** |
 | Help: a check; an attack within 5 ft; until your next turn | p. 93 | p. 182–183 | `core/fight.gd help_add`, `core/help_out.gd` | help, help_out | right |
 | Hide: a Stealth check; 2024 DC 15, then Invisible; what ends it | p. 93 | p. 183 | `core/hide.gd`, `ui/sheet.gd hide_go`; an attack, a spoken spell or being found ends it | hide | **fixed** |
 | Influence, and Friendly, Indifferent, Hostile | | p. 182–184 | Influence is in 2024's Action list. An NPC's mood (`ui/npc_page.gd`) gives no check its DC | turn_ways | **partly** |
@@ -87,10 +87,10 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 |---|---|---|---|---|---|
 | Burning: 1d4 fire each turn until put out | | p. 178 | A line at the start of its turn with Roll, and "Put it out" (its action, Prone); the DM's chip puts it on by hand (`core/turn_harm.gd`) | turn_start | **fixed** |
 | Dehydration, Malnutrition | p. 86 | p. 181, 185 | | | **missing** |
-| Falling: 1d6 for 10 ft, 20d6 at most, Prone; 2024 half into water with a check | p. 86 | p. 182 | The DM's damage and Prone by hand | | **missing** |
+| Falling: 1d6 for 10 ft, 20d6 at most, Prone; 2024 half into water with a check | p. 86 | p. 182 | `ui/hurt_heal.gd` Fall (players; a monster's from its card, "It fell ›"), `core/table_net.gd take_hit` puts Prone; the check over water is the DM's to say | moves | **fixed** |
 | Suffocation: 2024 a level of Exhaustion each turn, all back with air | p. 86 | p. 189 | | | **missing** |
 | Flying: fall when Incapacitated, Prone or with Fly Speed 0, unless hovering | p. 92 | p. 182 | No height, nothing said | | **missing** |
-| High Jump, Long Jump | p. 85 | p. 183–185 | No distances shown | | **missing** |
+| High Jump, Long Jump | p. 85 | p. 183–185 | Where the sheet explains the speeds: `core/play.gd jumps` | moves | **fixed** |
 | Crawling costs double | p. 91 | p. 179 | `core/reminders.gd step_cost` | reminders | right |
 | Special speeds rise and fall with your Speed | | p. 188 | `core/engine.gd compute`: Haste, Large Form and Longstrider raise them too | srd_fixes, checks_combat | **fixed** |
 | Switching speeds mid-move | p. 91 | p. 188 | `ui/turn_ui.gd move_left` | | right, no check |
@@ -134,4 +134,6 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 ## What's left, the ones a table meets most often first
 
 1. (Done 2026-12-25: a monster's concentration.)
-2. Falling damage, exhaustion on a monster. (Burning: done 2026-12-25.)
+2. (Done 2026-12-25 and 26: burning, falling, jumps, a monster's Dodge and Exhaustion.)
+3. Flying creatures that fall: the map has no heights, so the DM says how far ("It fell ›").
+4. Suffocation; Dehydration and Malnutrition: the levels of Exhaustion by hand.

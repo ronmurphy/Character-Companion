@@ -295,13 +295,13 @@ static func roll_monster(tk: Dictionary, c: Dictionary, dc_n: int, d20 := -1, co
 	if monster_bad(conds).size() and d20 < 1:
 		dice.append(randi_range(1, 20))
 		d = dice.min()
-	return {"d": d, "dice": dice, "bonus": b, "total": d + b, "dc": dc_n, "ok": d + b >= dc_n}
+	var off: int = load("res://core/save_edge.gd").tired(conds)  # 2024's Exhaustion
+	return {"d": d, "dice": dice, "bonus": b, "minus": off, "total": d + b - off, "dc": dc_n, "ok": d + b - off >= dc_n}
 
 # What gives a creature disadvantage on ability checks: Poisoned, and Frightened (while it can see what scares it);
-# a flesh golem that took fire damage.
-# Both years.
+# a flesh golem that took fire damage. Both years. 2014's Exhaustion, from its first level.
 static func monster_bad(conds: Array) -> Array:
-	return load("res://core/attack_mode.gd").names(conds).filter(func(n): return n in ["Poisoned", "Frightened", "Aversion To Fire"]).map(func(n): return str(n).to_lower())
+	return load("res://core/attack_mode.gd").names(conds).filter(func(n): return n in ["Poisoned", "Frightened", "Aversion To Fire"] or (str(n).begins_with("Exhaustion ") and Monsters.table_year() != "2024")).map(func(n): return str(n).to_lower())
 
 # "It finds Eri" from "It finds them." (a check on a player, by name).
 static func on_name(words: String, who: String) -> String:

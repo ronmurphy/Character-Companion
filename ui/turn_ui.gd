@@ -12,6 +12,7 @@ extends Control
 const U := preload("res://core/util.gd")
 const K := preload("res://ui/kit.gd")
 const Fight := preload("res://core/fight.gd")
+const AttackMode := preload("res://core/attack_mode.gd")
 const Play := preload("res://core/play.gd")
 const Ammo := preload("res://core/ammo.gd")
 const Rules := preload("res://core/engine.gd")
@@ -602,8 +603,9 @@ func _marks(e: Dictionary) -> Array:
 		elif n == "Beacon of Hope":  # on a creature (core/table_net.gd send_buff_token)
 			out.append({"key": "effect", "n": n, "more": "Beacon of Hope: advantage on Wisdom saves, and any healing gives the most it can", "left": int(c.get("left", -1)), "tone": "help"})
 		else:
-			out.append({"key": n if Icons.ICONS.has(n) else ("Frightened" if n == Channel.TURNED else "effect"), "n": n, "left": int(c.get("left", -1)),
-				"tone": "danger" if n in Play.INCAPACITATING else ("charm" if n == "Charmed" else "warn")})
+			var tired := AttackMode.tired([n])  # a creature's Exhaustion: its level in the corner, as a player's below
+			out.append({"key": n if Icons.ICONS.has(n) else ("Frightened" if n == Channel.TURNED else ("exhaustion" if tired > 0 else "effect")), "n": n, "left": int(c.get("left", -1)),
+				"tone": "danger" if n in Play.INCAPACITATING else ("charm" if n == "Charmed" else "warn")}.merged({"badge": str(tired)} if tired > 0 else {}))
 	for w in TurnHarm.words(e):  # Burning, swallowed (core/turn_harm.gd)
 		out.append({"key": "rage" if w == "Burning" else "effect", "n": w, "tone": "warn"})
 	if int(e.get("exh", 0)) > 0:
@@ -1623,7 +1625,34 @@ func cond_pop(id: String) -> void:
 		flow.add_child(c)
 	for hc in _harm_chips(e):
 		flow.add_child(hc)
-	_popup("Conditions · %s" % str(e.name), [rr, frm, _held_row(id), flow].filter(func(x): return x != null), [])
+	_popup("Conditions · %s" % str(e.name), [rr, frm, _held_row(id), flow, _tired_rows(e)].filter(func(x): return x != null), [])
+
+# A creature's Exhaustion, the level picked as on the sheet's Status: its rolls and its speed follow (core/save_edge.gd
+# tired, ui/map_view.gd slowed_ft). Null for a player: theirs is on their own sheet.
+func _tired_rows(e: Dictionary) -> Control:
+	if str(e.get("dev", "")) != "":
+		return null
+	var id := str(e.id)
+	var now := AttackMode.tired(e.get("conds", []))
+	var row := HFlowContainer.new()
+	row.name = "TiredRow"
+	row.add_theme_constant_override("h_separation", int(6 * K.S))
+	row.add_theme_constant_override("v_separation", int(4 * K.S))
+	row.add_child(K.center_v(K.L("Exhaustion%s:" % (" (immune)" if "Exhaustion" in load("res://ui/hit_card.gd")._immune_to(Monsters.of(net.table_token(id))) else ""), t.fb, 12, t.text2)))
+	for n in 7:
+		var c := _chip(str(n), func():
+			if n > 0 and n != now:
+				net.fight_op({"op": "cond", "id": id, "n": "Exhaustion %d" % n, "on": true, "left": -1})
+			if now > 0 and n != now:
+				net.fight_op({"op": "cond", "id": id, "n": "Exhaustion %d" % now, "on": false, "left": -1, "swap": n > 0})
+			_close_pop(), n == now, 12)
+		c.name = "Tired_%d" % n
+		row.add_child(c)
+	if now <= 0:
+		return row
+	var year := Monsters.table_year()
+	var said := Play.exhaustion_rule({"meta": {"rules": year}}, now).trim_suffix(" A long rest removes a level.")
+	return K.VB(4, [row, K.L(said + (" Its hit points are yours to change." if now >= 6 or (now >= 4 and year != "2024") else ""), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 
 # Burning in the DM's list of conditions, and what else holds on to it now (Swallowed: core/turn_harm.gd).
 func _harm_chips(e: Dictionary) -> Array:

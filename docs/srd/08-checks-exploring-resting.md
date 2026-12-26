@@ -73,8 +73,8 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 | Difficult terrain: 1 ft more a foot, never twice | p. 85 | p. 181 | The DM paints Rough ground beside No-go (`ui/dm_strip.gd`); `core/footing.gd`, `core/walls.gd walk`. Freedom of Movement, a Ring of Free Action and 2014's Land's Stride pay nothing more | rough_ground | **fixed** |
 | Climbing, swimming: 1 ft more, none with that speed | p. 85 | p. 178, 189 | The speeds are on the sheet; the turn has Walk and Fly only | item_rules | **missing** |
 | Crawling: 1 ft more | p. 85 | p. 179 | `core/reminders.gd step_cost` | reminders | right |
-| Long jump, high jump: how far | p. 85 | p. 183–185 | Nothing | | **missing** |
-| Falling: 1d6 for 10 ft, 20d6 at most, Prone | p. 86 | p. 182 | The DM types the dice (`ui/hurt_heal.gd`) and sets Prone | | at the table |
+| Long jump, high jump: how far | p. 85 | p. 183–185 | Where the sheet explains the speeds: `core/play.gd jumps`. Not counted against the turn's movement: the player moves their token | moves | **fixed** |
+| Falling: 1d6 for 10 ft, 20d6 at most, Prone | p. 86 | p. 182 | `ui/hurt_heal.gd` Fall (players; a monster's from its card, "It fell ›"), `core/table_net.gd take_hit` puts Prone; the check over water is the DM's to say | moves | **fixed** |
 | Suffocating | p. 86 | p. 189 | Nothing | | at the table |
 | Food and water | p. 86–87 | p. 181, 185 | Nothing | | at the table |
 | Bright, dim, dark; what a torch, lantern, candle and lamp light | p. 86 | p. 11 | `core/walls.gd LIGHTS`, `light_image` | walls | right |
@@ -112,4 +112,5 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 1. Climbing and swimming at half speed (rough ground can stand in for shallow water).
 2. What an NPC's mood does to 2024's Influence.
 3. A skill with another ability; tools to tap.
-4. Dim light and Perception; jump distances; travel pace.
+4. Dim light and Perception; travel pace.
+5. Suffocating, going without food or water: the DM's, with the level of Exhaustion by hand. (Done 2026-12-26: jumps and falling.)

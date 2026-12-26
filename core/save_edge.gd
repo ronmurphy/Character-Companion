@@ -102,8 +102,11 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 	var out_of_it := on.filter(func(c): return c in HELPLESS)
 	if ab == "dex" and "Restrained" in on:
 		out.dis.append("restrained")
-	if ab == "dex" and "Dodging" in on and not on.any(func(c): return c in AttackMode.STILL):
+	if ab == "dex" and "Dodging" in on and not AttackMode.still(on):
 		out.adv.append("dodging")
+	out["tired"] = tired(on)
+	if tires(on):
+		out.dis.append("exhaustion %d" % AttackMode.tired(on))
 	if how.get("staggered") is Array and (how.staggered as Array).size():  # 2024's Staggering Blow, its next save (stagger_used)
 		out.dis.append("%s's Staggering Blow" % str(how.staggered[0]))
 	if how.get("heavy", false) == true:  # Metamagic (core/metamagic.gd)
@@ -159,23 +162,39 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 
 # Bane, both years: "the target must subtract 1d4 from the attack roll or save". Rolled once for a roll and kept in
 # its edge (e.d4), so a card counted again (its cover) has the same one. Two casters' don't add up. 0 without it.
+# With what 2024's Exhaustion takes off (e.tired).
 static func less(e: Dictionary) -> int:
 	if e.get("bane", false) != true:
-		return 0
+		return int(e.get("tired", 0))
 	if not e.has("d4"):
 		e["d4"] = randi_range(1, 4)
-	return int(e.d4)
+	return int(e.d4) + int(e.get("tired", 0))
 
-# " − 3 Bane", for the sum; "" without it.
-static func less_said(n: int) -> String:
-	return " − %d Bane" % n if n > 0 else ""
+# A creature's Exhaustion (core/attack_mode.gd tired), by the table's year. 2024: "When you make a D20 Test, the roll is
+# reduced by 2 times your Exhaustion level". 2014: disadvantage on saves (and attacks) from level 3.
+static func tired(conds: Array) -> int:
+	return 2 * AttackMode.tired(conds) if load("res://core/monsters.gd").table_year() == "2024" else 0
 
-# The same for a d20 rolled without an edge (Undead Fortitude, a monster's concentration, its attack rolls).
+static func tires(conds: Array) -> bool:
+	return AttackMode.tired(conds) >= 3 and load("res://core/monsters.gd").table_year() != "2024"
+
+static func tired_at(net, id: String) -> int:
+	return tired(load("res://core/fight.gd").entry(net.fight, id).get("conds", [])) if is_instance_valid(net) and net.in_fight() else 0
+
+# " − 3 Bane", " − 4 exhaustion", for the sum; "" without either. off: exhaustion's part of n.
+static func less_said(n: int, off := 0) -> String:
+	return (" − %d exhaustion" % off if off > 0 else "") + (" − %d Bane" % (n - off) if n > off else "")
+
+# "3 off for Bane", "4 off for exhaustion".
+static func off_said(n: int, off := 0) -> String:
+	return ", ".join((["%d off for exhaustion" % off] if off > 0 else []) + (["%d off for Bane" % (n - off)] if n > off else []))
+
+# The same for a d20 rolled without an edge (Undead Fortitude, a monster's concentration).
 static func bane_d4(net, id: String) -> int:
 	if not is_instance_valid(net) or not net.in_fight():
 		return 0
 	var F = load("res://core/fight.gd")
-	return less({"bane": F.mast_by(F.entry(net.fight, id), "Baned").size() > 0})
+	return less({"bane": F.mast_by(F.entry(net.fight, id), "Baned").size() > 0, "tired": tired_at(net, id)})
 
 static func _int(st: Dictionary) -> int:
 	var a = st.get("abilities")
@@ -308,14 +327,16 @@ static func stagger_used(net, id: String, edge: Dictionary) -> void:
 		net.fight_op({"op": "mastery_used", "id": id, "p": "Stagger"})
 
 # A creature's save rolled as one plain d20 (Undead Fortitude, the DM card's Save chips): Staggering Blow's
-# disadvantage counts there too ("the next saving throw it makes"), once. [the die to keep, why ("" for none)].
+# disadvantage counts there too ("the next saving throw it makes"), once, and 2014's Exhaustion 3. [the die to keep, why ("" for none)].
 static func staggered_d20(net, id: String, d: int) -> Array:
 	if not is_instance_valid(net) or not net.in_fight():
 		return [d, ""]
-	var who: Array = load("res://core/fight.gd").staggered(load("res://core/fight.gd").entry(net.fight, id))
-	if who.is_empty():
+	var e: Dictionary = load("res://core/fight.gd").entry(net.fight, id)
+	var who: Array = load("res://core/fight.gd").staggered(e)
+	var worn: bool = tires(e.get("conds", []))
+	if who.is_empty() and not worn:
 		return [d, ""]
-	var edge := {"mode": -1, "dis": ["%s's Staggering Blow" % str(who[0])]}
+	var edge := {"mode": -1, "dis": (["exhaustion %d" % AttackMode.tired(e.conds)] if worn else []) + (["%s's Staggering Blow" % str(who[0])] if who.size() else [])}
 	stagger_used(net, id, edge)
 	return [best(edge, d, randi_range(1, 20)), said(edge)]
 

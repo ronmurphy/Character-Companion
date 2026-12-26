@@ -1688,7 +1688,7 @@ func hurt_token(id: String, n: int, why := "", type := "", log_id := "", secret 
 		var fort := {}
 		if log_id == "" and n > 0 and M.fort_rolls(M.of(tk), was, n, type, false):
 			var kept: Array = load("res://core/save_edge.gd").staggered_d20(self, id, randi_range(1, 20))
-			var got: Dictionary = M.fort_save(M.of(tk), n, int(kept[0]), load("res://core/save_edge.gd").bane_d4(self, id))
+			var got: Dictionary = M.fort_save(M.of(tk), n, int(kept[0]), load("res://core/save_edge.gd").bane_d4(self, id), load("res://core/save_edge.gd").tired_at(self, id))
 			fort = {"fort": "Undead Fortitude: it stays up" if got.up else "Undead Fortitude fails",
 				"rolls": [load("res://ui/combat_log.gd").roll("Undead Fortitude, CON save", str(got.dice) + ((", " + str(kept[1])) if str(kept[1]) != "" else ""), "DC %d" % int(got.dc), false, true)]}
 			if got.up:
@@ -2126,7 +2126,7 @@ func conc_hurt(id: String, n: int) -> void:
 		return  # (dropped: _mconc_tick)
 	var M = load("res://core/monsters.gd")
 	var d: Array = load("res://core/save_edge.gd").staggered_d20(self, id, randi_range(1, 20))
-	var got: Dictionary = M.conc_save(M.of(tk), n, int(d[0]), str(tk.get("ed", M.table_year())), load("res://core/save_edge.gd").bane_d4(self, id))
+	var got: Dictionary = M.conc_save(M.of(tk), n, int(d[0]), str(tk.get("ed", M.table_year())), load("res://core/save_edge.gd").bane_d4(self, id), load("res://core/save_edge.gd").tired_at(self, id))
 	var said: String = M.conc_said(spell, got, got.up, str(d[1]))
 	_fight_log("%s: %s" % [str(tk.get("name", "")), said], true)
 	say("mconc", "%s: %s" % [str(tk.get("name", "")), said], 7.0)
@@ -3748,6 +3748,12 @@ func take_hit(h: Dictionary) -> void:
 			Play.set_exhaustion(ch, Play.exhaustion(ch) + 1)
 			tired = 1
 		h["save_said"] = str(h.save_said) + (" (Exhaustion %d now)" % Play.exhaustion(ch) if tired else " (immune to exhaustion: %s)" % no_tire)
+	# A fall (ui/hurt_heal.gd), both years: "The creature lands prone, unless it avoids taking damage from the fall."
+	var lands := ""
+	if int(h.get("fall", 0)) > 0 and dmg > 0 and not Play.has_condition(ch, "Prone") and Play.immune_to(ch, "Prone") == "":
+		Play.set_condition(ch, "Prone", true)
+		h["cond_put"] = "Prone"
+		lands = "now Prone"
 	var cut := _lowered(h, each, dmg)
 	if cut.has("said"):
 		note = (note + "; " if note != "" else "") + str(cut.said)
@@ -3776,7 +3782,7 @@ func take_hit(h: Dictionary) -> void:
 	_saved()
 	_tell_sheets(dmg if not lost else 0)
 	turn_changed.emit()
-	var e := {"id": str(h.get("id", "")), "k": "hit", "taken": dmg, "note": note, "hp": hp1, "hp_max": h.hp_max, "down": hp1 <= 0, "dead": dstate == "dead", "fails": maxi(0, fails)}
+	var e := {"id": str(h.get("id", "")), "k": "hit", "taken": dmg, "note": "; ".join([note, lands].filter(func(x): return x != "")), "hp": hp1, "hp_max": h.hp_max, "down": hp1 <= 0, "dead": dstate == "dead", "fails": maxi(0, fails)}
 	if h.get("image", false) == true:
 		e["image"] = true
 	if h.has("save_made"):
@@ -6575,6 +6581,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var frees: bool = not on and n == "Grappled" and from != "" and str(Fight.entry(fight, str(Reminders.grip(self, e).get("by_id", ""))).get("dev", "")) == from
 			if e.is_empty() or not (dm_ok or own or frees):
 				return
+			if op.get("swap", false) == true and Fight._cond_of(e, n).is_empty():
+				return  # an Exhaustion's old level: gone as the new one came (core/fight.gd set_cond). An older host has it still
 			var uid := str(op.get("uid", "")).left(40)
 			# Until the end of the caster's next turn (2024 Ray of Sickness): their turn ends it, not its own (core/fight.gd
 			# "Held"). A host older than that goes by "left", the rounds sent with it.

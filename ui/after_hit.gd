@@ -213,7 +213,7 @@ static func apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 		var fails: bool = tot < int(x.dc) if sure == 0 else sure < 0
 		if sure == 0 and not x.get("logged", false):
 			x["logged"] = true
-			s.rolls.append(CombatLog.roll("%s save" % ab.to_upper(), "%s %s%s = %d" % [SaveEdge.dice(int(x.d), int(x.d2)), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(SaveEdge.less(x.edge)), tot], "DC %d" % int(x.dc), false, true))
+			s.rolls.append(CombatLog.roll("%s save" % ab.to_upper(), "%s %s%s = %d" % [SaveEdge.dice(int(x.d), int(x.d2)), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(SaveEdge.less(x.edge), int(x.edge.get("tired", 0))), tot], "DC %d" % int(x.dc), false, true))
 		if x.has("dm"):
 			fails = x.dm
 		x["bad"] = fails
@@ -221,7 +221,7 @@ static func apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 		if sure == 0 and SaveEdge.said(x.edge) != "":
 			x.line += " (%s)" % SaveEdge.said(x.edge)
 		if sure == 0 and SaveEdge.less(x.edge) > 0:
-			x.line += " (%d off for Bane)" % SaveEdge.less(x.edge)
+			x.line += " (%s)" % SaveEdge.off_said(SaveEdge.less(x.edge), int(x.edge.get("tired", 0)))
 		if x.has("dm"):
 			x.line += " (your call)"
 		match str(x.p):

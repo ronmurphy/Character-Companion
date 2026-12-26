@@ -6875,7 +6875,7 @@ func held_by(tk: Dictionary) -> String:
 	for n in Play.SPEED_ZERO + ([] if str(tk.get("ed", Monsters.table_year())) == "2024" else ["Stunned"]):
 		if n in have:
 			return n
-	return ""
+	return "Exhaustion 5" if DmCard.AttackMode.tired(have) >= 5 and Monsters.table_year() != "2024" else ""
 
 # Under its token with no squares left: "Kenny · Grappled: can't move", or "… · no movement left".
 func no_move_text(tk: Dictionary) -> String:
@@ -7009,10 +7009,13 @@ func slowed_ft(tk: Dictionary, ft := -1) -> int:
 		return 0
 	var e := Fight.entry(net.fight, str(tk.get("id", "")))
 	var half := 0
-	if Fight.mast_by(e, "Daze").size() or in_spirits(tk):
+	# Its Exhaustion: 2014's level 2 halves its speed, 2024's takes 5 ft a level.
+	var tired: int = DmCard.AttackMode.tired(e.get("conds", []))
+	var y24: bool = Monsters.table_year() == "2024"
+	if Fight.mast_by(e, "Daze").size() or in_spirits(tk) or (tired >= 2 and not y24):
 		var all := ft if ft >= 0 else speed_feet(str(Monsters.of(tk).get("speed", "30")), false, is_prone(tk))
 		half = all - all / 2
-	return half + (load("res://core/mastery.gd").SLOW_FT * Fight.slows(e)) + (load("res://core/mastery.gd").HAMSTRING_FT if Fight.mast_by(e, "Hamstring").size() else 0)
+	return half + (5 * tired if y24 else 0) + (load("res://core/mastery.gd").SLOW_FT * Fight.slows(e)) + (load("res://core/mastery.gd").HAMSTRING_FT if Fight.mast_by(e, "Hamstring").size() else 0)
 
 # The better of its walking and flying speed: a flier may fly on its turn (SRD 5.1 and 5.2: "all or part of
 # its movement"), so an adult red dragon ("40 ft., climb 40 ft., fly 80 ft.") has 80, a stirge ("10 ft., fly

@@ -99,7 +99,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Boots of Elvenkind | p. 212 | p. 213 | Advantage on Stealth | item_rules | right |
 | Boots of Levitation | p. 212 | p. 213 | Levitate on you, at will | item_play | right |
 | Boots of Speed | p. 212 | p. 214 | Speed doubled, opportunity attacks; the 10 minutes in all aren't counted | item_play | **partly** |
-| Boots of Striding and Springing | p. 212 | p. 214 | Speed 30, never slowed; the jump is text | item_rules | right |
+| Boots of Striding and Springing | p. 212 | p. 214 | Speed 30, never slowed; the jump with the sheet's speeds (`core/play.gd jumps`) | item_rules, moves | right |
 | Boots of the Winterlands | p. 212 | p. 214 | Cold resistance; ice is the DM's | item_rules | right |
 | Bowl, Brazier, Censer: an elemental | p. 212–213 | p. 214–215 | Text: nothing on the map, no once a dawn | | **missing** |
 | Bracers of Archery | p. 212 | p. 214 | Proficiency, + 2 damage | item_rules | right |

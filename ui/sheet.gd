@@ -1885,6 +1885,14 @@ func _speed_parts() -> Array:
 	var out := []
 	for sp in s.speeds:
 		out.append({"label": str(sp.type).capitalize(), "value": "%d ft." % sp.value, "plain": true})
+	var j: Dictionary = Play.jumps(ch, s)
+	out.append({"label": "Long jump · standing %d ft." % j.long0, "value": "%d ft." % j.long})
+	out.append({"label": "High jump · standing %d ft." % j.high0, "value": "%d ft." % j.high})
+	if j.leap != "":
+		out.append({"label": "%s: once a turn, for 10 ft. of movement" % j.leap, "value": "30 ft."})
+	for w in j.why:
+		out.append({"label": "Jumps: %s" % w[0], "value": str(w[1])})
+	out.append({"label": "A jump: after 10 ft. on foot. Each foot of it is a foot of your movement.", "value": ""})
 	return out
 
 func _abilities() -> Control:
