@@ -22,6 +22,7 @@ const MapStill := preload("res://ui/map_still.gd")
 const MP := preload("res://core/map_photo.gd")
 const Fight := preload("res://core/fight.gd")
 const Footing := preload("res://core/footing.gd")
+const Opp := preload("res://core/opp.gd")
 const Reminders := preload("res://core/reminders.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const Rules := preload("res://core/engine.gd")
@@ -501,6 +502,11 @@ func _way(net, me: Dictionary, was: Vector2i, at: Vector2i) -> Dictionary:
 	var w := Walls.walk(Walls.of(rec), was, at, int(g.get("across", 0)), int(g.get("down", 0)), 1, {}, _footing(net, me, at))
 	return w if w.size() else {"steps": Fight.squares_between(was, at), "rough": 0}
 
+# The squares of that walk, for whose reach it leaves.
+func _path(net, me: Dictionary, was: Vector2i, at: Vector2i) -> Array:
+	var g: Dictionary = net.host_rec().get("grid", {}) if net.host_rec().get("grid") is Dictionary else {}
+	return Walls.walk_path(Walls.of(net.host_rec()), was, at, int(g.get("across", 0)), int(g.get("down", 0)), 1, {}, _footing(net, me, at))
+
 # On the map, and nobody else there (core/fight.gd in_the_way: the same rule as the map's drag).
 func _can_stand(net, q: Vector2i, me: Dictionary) -> bool:
 	var g: Dictionary = net.host_rec().get("grid", {}) if net.host_rec().get("grid") is Dictionary else {}
@@ -514,6 +520,20 @@ func _can_stand(net, q: Vector2i, me: Dictionary) -> bool:
 func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 	var rec: Dictionary = net.host_rec()
 	var was := Vector2i(int(me.c), int(me.r))
+	if Opp.waits(net):
+		net.say("turn", "Waiting for the DM: an opportunity attack?", 3.5)
+		return
+	# Leaving an enemy's reach: it stops on the last square in it, and the DM is asked (core/opp.gd, as the map sideways).
+	var hides := TargetPick.hides_of(TargetPick.table_toks(get_tree()))
+	var opp := {}
+	if net.in_fight() and str(me.get("id", "")) != "" and Opp.my_walk(net):
+		opp = Opp.leaving(net, rec, me, was, at, {"mine": true, "steps": _path(net, me, was, at), "ground": _footing.bind(net, me, at), "hid": load("res://core/hide.gd").on_token(me, net, net.ch),
+			"hides": func(k: int) -> bool: return hides.is_valid() and hides.call(str(rec.tokens[k].get("id", ""))), "done": Opp.let_go(net, me, was)})
+		if opp.stop.has("s"):
+			at = opp.stop.at
+			if at == was:
+				Opp.stopped(net, me, opp.stop)
+				return
 	var jp: Dictionary = net.jump_now()
 	if jp.get("walk", false):  # a readied move, paid for first (as ui/map_view.gd has it): rough ground can cost more than is left
 		var rw := _way(net, me, was, at)
@@ -542,9 +562,13 @@ func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 			net.turn_moved(int(way.steps), MP.feet(rec), at, int(way.rough))
 		else:
 			net.free_moved(int(way.steps), MP.feet(rec), int(way.rough))  # the DM's Speed
-	var fear := Reminders.fear_said(net, me, was, true, TargetPick.hides_of(TargetPick.table_toks(get_tree())))
+	var fear := Reminders.fear_said(net, me, was, true, hides)
 	if fear != "":
 		net.say("turn", fear, 5.0)
+	for f in opp.get("quiet", []):
+		Opp.ask(net, me, f, true)
+	if opp.get("stop", {}).has("s"):
+		Opp.stopped(net, me, opp.stop)
 	net.map_changed.emit()  # this picture and the sheet's map
 
 # Reset outside a fight (ui/walk_bar.gd): your token back where the move started, no feet counted.

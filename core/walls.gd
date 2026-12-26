@@ -262,6 +262,29 @@ static func walk(walls: Array, from: Vector2i, to: Vector2i, cols := 0, rows := 
 		at = s.prev[at]
 	return out
 
+# The squares of that walk, after `from`: straight, diagonal first, when that costs no more; else the way round it counts.
+# [] when it's shut off.
+static func walk_path(walls: Array, from: Vector2i, to: Vector2i, cols := 0, rows := 0, n := 1, nogo := {}, foot := {}) -> Array:
+	var w := walk(walls, from, to, cols, rows, n, nogo, foot)
+	if w.is_empty():
+		return []
+	var path := []
+	var at := from
+	var open := true
+	while at != to:
+		var nx := at + Vector2i(signi(to.x - at.x), signi(to.y - at.y))
+		open = open and not (nogo_hits(nogo, nx, n) or nogo_hits(foot.get("shut", {}), nx, n) or blocks(walls, at, nx, n))
+		path.append(nx)
+		at = nx
+	if open and path_cost(path, n, foot) <= int(w.cost):
+		return path
+	var prev: Dictionary = _spread(walls, from, int(w.cost), cols, rows, n, nogo, foot, to).prev
+	path = []
+	while at != from:
+		path.push_front(at)
+		at = prev[at]
+	return path
+
 # What a path (the squares stepped onto) costs, in squares of movement. foot: as reach.
 static func path_cost(path: Array, n := 1, foot := {}) -> int:
 	var out := 0

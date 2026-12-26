@@ -934,7 +934,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 227 checks now (the `CMD[...]` lines of `tests/all.sh`;
+  status (section 12). There are 228 checks now (the `CMD[...]` lines of `tests/all.sh`;
   `maker` is eight of them, parts of one long check: a new part goes in its `for` line), and a run takes
   two and a half minutes on the owner's laptop. The longest start first: a slow new one goes in that list.
   A script error in a check's log fails it too: it ends the function it's in, so the rest never runs
@@ -1032,7 +1032,8 @@ art or code). They should replace the plain roll message while keeping the same 
 - **The two maps are two copies.** The upright phone's `ui/map_still.gd` repeats what
   `ui/map_view.gd` does for tokens: on 2026-12-16 it showed initials, not faces, and a dead player
   looked alive; on 2026-12-17 it counted range its old way. Change both, or the shared function
-  (`core/area.gd feet_from`).
+  (`core/area.gd feet_from`). Until 2026-12-26 a move on the upright phone never asked for opportunity
+  attacks: who may make one is `core/opp.gd` now, for both.
 - **A closed pad that keeps the cost** or still sends a value turned up again and again on
   2026-12-17 (a spell's to-hit pad, Find Steed's attack, a thrown net, a buff's "who?"). Section 3.
 - **A press can land on something you can't see.** A transparent control still takes a press: a

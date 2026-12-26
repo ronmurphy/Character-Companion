@@ -2803,6 +2803,7 @@ func clear_log() -> void:
 # attacker's (a player's, or the DM's for a monster: ui/opp_card.gd); its answer comes back here.
 signal opp_answered(a: Dictionary)  # {id, yes}
 signal opp_asked(q: Dictionary, from: String)  # a test player is asked (core/play_test.gd)
+var opp_walk := {}  # my own move from the upright phone, stopped as it left a reach (core/opp.gd stopped)
 
 # A spell's effect for another player (ui/sheet.gd _buff_cast; data/in_app.json "buff"): their
 # device puts it on their sheet, from its own in_app.json and their rules year; one held by the
@@ -3358,9 +3359,11 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				for k in ["id", "mover", "mover_id", "mover_art", "foe", "foe_id", "foe_art"]:
 					q[k] = str(m.q.get(k, "")).substr(0, 80)
 				q["from_dev"] = from  # the answer goes back to who asked
+				q["quiet"] = m.q.get("quiet", false) == true  # (it was lost here: History told the players of one they don't see)
 				load("res://ui/opp_card.gd").open(get_tree(), self, q)
 		"opp_said":
 			opp_answered.emit({"id": str(m.get("id", "")), "yes": m.get("yes", false) == true})
+			load("res://core/opp.gd").heard(self, str(m.get("id", "")), m.get("yes", false) == true)
 		"buff":
 			_buff_in(from, m.get("rec"))
 		"rested":

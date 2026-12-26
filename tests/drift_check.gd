@@ -1,0 +1,150 @@
+# Copies of one job that had drifted apart (the audit for repeated code, 2026-12-26): each one a player or the DM met.
+# With tests/mastery_check.gd's table and helpers. Through tests/all.sh (drift): its own settings. -- OUT_DIR
+extends "res://tests/mastery_check.gd"
+
+const Play := preload("res://core/play.gd")
+const U := preload("res://core/util.gd")
+const Opp := preload("res://core/opp.gd")
+const ALL_OF_THEM := 22
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	out = args[0] if args.size() else "/tmp"
+	var net = Net.get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.save_cb = func(): pass
+	await _leaving_upright(net)
+	if ran != ALL_OF_THEM:
+		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
+		failed += 1
+	print("drift: %d failed" % failed)
+	quit(1 if failed else 0)
+
+# A guest's phone on its own turn, the DM's device at the table: Eri at 5,5, goblins at 6,5 and 6,6, one farther.
+func _my_go(net, me := {}) -> Array:
+	table_of(net, me if me.size() else hero("Fighter", 5, [], "2014", {"speeds": {"walk": 30}}))
+	Image.create(300, 300, false, Image.FORMAT_RGB8).save_png(out.path_join("m.png"))
+	net.ch.maps[0].map = out.path_join("m.png")
+	net.shared_file = "m.png"
+	net.fight.cur = "eri"
+	net._guest_players = [{"id": "dmdev", "name": "DM", "dm": true}, {"id": net.device_id(), "name": "Eri"}]
+	net.opp_walk = {}
+	net.reaction_used = false
+	net.alert = {}
+	net.my_turn()
+	return net.ch.maps[0].tokens
+
+func _asks(net) -> Array:
+	return sent(net).filter(func(m): return m.get("t") == "relay" and m.m.get("t") == "opp_ask").map(func(m): return m.m.q)
+
+# ---------- a move on the upright phone asks for opportunity attacks as the wide map does ----------
+
+func _leaving_upright(net) -> void:
+	var toks := _my_go(net)
+	var up = load("res://ui/table_map.gd").new()
+	up.t = Themes.get_theme("obsidian")
+	root.add_child(up)
+	var go := func(at: Vector2i) -> Array:  # [where she stands, who's asked about]
+		sent(net)
+		var me: Dictionary = net.ch.maps[0].tokens[0]
+		up._move_to(net, me, at)
+		var ids: Array = _asks(net).map(func(q): return str(q.foe_id) + ("?" if q.get("quiet", false) else ""))
+		ids.sort()
+		return [Vector2i(int(me.c), int(me.r)), ids]
+	var sq := Vector2i(5, 5)
+	toks[3].c = 25
+	var got: Array = go.call(Vector2i(3, 5))
+	ok("walking off from two goblins: she stops on the last square in reach and the DM is asked", got == [sq, ["g1", "g2"]] and int(net.my_turn().moved) == 0 and str(net.alert.text).contains("You're leaving Goblin and Grik's reach"), [got, net.alert])
+	got = go.call(Vector2i(3, 5))
+	ok("…the next move waits for the answer", got == [sq, []] and str(net.alert.text).begins_with("Waiting for the DM"), [got, net.alert])
+	var ids: Array = net.opp_walk.asks.keys()
+	net._combat_in("dmdev", {"t": "opp_said", "id": str(ids[0]), "yes": true})
+	ok("…one answered: still waiting for the other", Opp.waits(net) and str(net.alert.text).contains("opportunity attack on you. Still waiting"), net.alert)
+	net._combat_in("dmdev", {"t": "opp_said", "id": str(ids[1]), "yes": false})
+	ok("…both: carry on", not Opp.waits(net) and str(net.alert.text).contains("lets you go. Carry on."), net.alert)
+	got = go.call(Vector2i(3, 5))
+	ok("…and from there she isn't asked about again", got == [Vector2i(3, 5), []] and int(net.my_turn().moved) == 10, [got, net.turn])
+	# No answer in time.
+	toks = _my_go(net)
+	toks[3].c = 25
+	go.call(Vector2i(3, 5))
+	net.opp_walk.ms = Time.get_ticks_msec() - Opp.WAIT_MS - 1
+	ok("no answer in 90 s: the next move goes on, not asked again", go.call(Vector2i(3, 5)) == [Vector2i(3, 5), []])
+	# The DM's device asleep: asked out loud.
+	toks = _my_go(net)
+	net._guest_players[0]["away"] = true
+	got = go.call(Vector2i(3, 5))
+	ok("the DM's device away: she stops, told to ask out loud, and may go on", got == [sq, []] and str(net.alert.text).contains("ask out loud") and go.call(Vector2i(3, 5))[0] == Vector2i(3, 5), [got, net.alert])
+	# Each of these as on the wide map: the same walk on both.
+	var mv = load("res://ui/map_view.gd").new().setup(net.ch, Themes.get_theme("obsidian"))
+	root.add_child(mv)
+	mv.hide()  # (the phone upright has none on screen)
+	await _frames()
+	var both := func(what: String, want: Array, set_up: Callable, to := Vector2i(3, 5)) -> void:
+		var tk := _my_go(net)
+		tk[3].c = 25
+		set_up.call(tk)
+		mv.ch = net.ch
+		mv._opp_done = {}
+		var w: Dictionary = mv._opp_check(tk[0], sq, to)
+		var wide: Array = w.get("foes", []).map(func(f): return str(f.foe.id)) + mv._opp_quiet.map(func(f): return str(f.foe.id) + "?")
+		var stood: Vector2i = w.get("at", to)
+		wide.sort()
+		var res: Array = go.call(to)
+		ok(what + ": the phone as the wide map", res == [stood, wide] and wide == want, [res, stood, wide, want])
+	both.call("a plain walk", ["g1", "g2"], func(_tk): pass)
+	both.call("a step that stays in Grik's reach", ["g1"], func(tk): tk[2].merge({"c": 5, "r": 7}, true), Vector2i(4, 6))
+	both.call("after a Disengage", [], func(_tk): net.my_turn().did = ["Disengage"])
+	both.call("a teleport", [], func(_tk): net.jump = {"what": "Misty Step", "ft": 30, "at": Time.get_ticks_msec(), "when": net._turn_key()})
+	both.call("Goblin's reaction spent", ["g2"], func(_tk): Fight.entry(net.fight, "g1")["reacted"] = true)
+	both.call("Goblin turned, Grik stunned", [], func(_tk):
+		Fight.entry(net.fight, "g1").conds = [{"n": "Turned"}]
+		Fight.entry(net.fight, "g2").conds = [{"n": "Stunned"}])
+	both.call("Goblin blinded", ["g2"], func(_tk): Fight.entry(net.fight, "g1").conds = [{"n": "Blinded"}])
+	both.call("Eri invisible", [], func(_tk): Fight.entry(net.fight, "eri").conds = [{"n": "Invisible"}])
+	both.call("Goblin hidden by the DM: asked quietly, Grik's stops her", ["g2"], func(tk): tk[1]["hide"] = true)
+	both.call("a wall between her and both", [], func(_tk): net.ch.maps[0]["walls"] = [{"a": [6, 0], "b": [6, 12], "k": "wall"}])
+	both.call("dead ones", [], func(tk):
+		tk[1].hp = 0
+		tk[2].hp = 0)
+	toks = _my_go(net)
+	toks[3].c = 25
+	toks[2].c = 25
+	toks[1]["hide"] = true
+	got = go.call(Vector2i(3, 5))
+	ok("only a hidden one's reach: the move goes on, the DM alone is asked", got == [Vector2i(3, 5), ["g1?"]] and net.alert.is_empty(), [got, net.alert])
+	# Round a wall: it stops on the walk's own squares.
+	toks = _my_go(net)
+	toks[1].merge({"c": 4, "r": 4}, true)
+	toks[2].c = 25
+	toks[3].c = 25
+	net.ch.maps[0]["walls"] = [{"a": [6, 4], "b": [6, 6], "k": "wall"}]
+	got = go.call(Vector2i(7, 5))
+	ok("a way round a wall: she stops on it, never across it", got[1] == ["g1"] and got[0].x <= 5 and int(net.my_turn().moved) <= 5, [got, net.turn])
+	# Outside her turn nothing's asked: the DM's Speed, no fight.
+	toks = _my_go(net)
+	net.fight = {}
+	ok("no fight: no question", go.call(Vector2i(3, 5)) == [Vector2i(3, 5), []])
+	mv.queue_free()
+	up.queue_free()
+	await _frames()
+	# The question reaches the DM with its "quiet", so History doesn't tell the players.
+	net.role = "host"
+	net.dm = ""
+	net.ch = {"id": "dm", "kind": "dm", "identity": {"name": "DM"}, "maps": []}
+	net.shared_file = "m.png"
+	net.fight = fight3()
+	Image.create(400, 400, false, Image.FORMAT_RGB8).save_png(out.path_join("m.png"))
+	net.ch.maps = [{"map": out.path_join("m.png"), "table": true, "grid": {"across": 30, "down": 30}, "tokens": [{"id": "g1", "name": "Goblin", "art": "goblin", "ed": "2014", "hp": 7, "c": 6, "r": 5}, {"id": "eri", "name": "Eri", "owner": "dev1", "c": 5, "r": 5}]}]
+	mv = load("res://ui/map_view.gd").new().setup(net.ch, Themes.get_theme("obsidian"))
+	root.add_child(mv)
+	await _frames()
+	net._combat_in("dev1", {"t": "opp_ask", "q": {"id": "o1", "mover": "Eri", "mover_id": "eri", "foe": "Goblin", "foe_id": "g1", "quiet": true}})
+	var card = root.get_node_or_null("OppCard")
+	net.combat_log = []
+	if card != null:
+		card._answer(false)
+	ok("a hidden one's question comes in as one: its line is the DM's alone", net.combat_log.size() == 1 and net.combat_log[0].get("dm_only") == true, [card, net.combat_log])
+	mv.queue_free()
+	net.fight = {}
+	await _frames()
