@@ -50,7 +50,7 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 | Jump | p. 158: three times as far | p. 143: 30 ft for 10 ft, a Bonus Action | The sheet's jump distances (`core/play.gd jumps`) | moves | **fixed** |
 | Longstrider | p. 160 | p. 145 | in_app buff: +10 ft, one more a slot level | item_play | right |
 | Mage Armor | p. 160 | p. 145 | in_app buff: 13 + DEX with no armor on | item_play | right |
-| Magic Missile | p. 161 | p. 146 | Three darts, one more a slot level, 1d4 + 1 each; all go to one creature | spellcasting, srd_fixes | **partly** |
+| Magic Missile | p. 161 | p. 146 | Three darts, one more a slot level, 1d4 + 1 each; each at one of your choice, picked as Scorching Ray's rays are (`ui/sheet.gd _aim_rays`), from a slot, a wand or a scroll. All the darts at one creature are one hit, so one concentration save | spellcasting, srd_fixes, spells_two, everyday | **fixed** |
 | Protection from Evil and Good | p. 173 | p. 157: druids too | in_app buff; the DM's card gives a creature of those six types disadvantage on its attacks. Charmed and Frightened are in words | item_play, materials, spells_low | **fixed** |
 | Purify Food and Drink | p. 173 | p. 157 | The words, as a ritual too |  | at the table |
 | Ray of Sickness | — | p. 158 | 2d8 poison, +1d8, Poisoned on a hit until the end of the caster's next turn, by the caster's turn | srd_area, srd_review2, spells_low | **fixed** |
@@ -59,17 +59,16 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 | Shield | p. 179 | p. 161 | `core/reactions.gd`: +5 AC till your next turn, no Magic Missile | hit | right |
 | Shield of Faith | p. 179 | p. 162 | in_app buff: +2 AC, 60 ft | item_play, conc | right |
 | Silent Image | p. 179 | p. 162 | Concentration; the words |  | at the table |
-| Sleep | p. 180: 5d8 hit points, +2d8 | p. 163: WIS save, twice | The pool, and 2024's first save; damage wakes. 2024's second save is said on its turn, with its DC; it's rolled, and Unconscious put on, by hand | srd_duet_1224, srd_saves, spells_low | **fixed** |
+| Sleep | p. 180: 5d8 hit points, +2d8 | p. 163: WIS save, twice | The pool, and 2024's first save; damage wakes. 2024's second save is a line on the DM's screen as its next turn ends, with Roll and Undo (`core/turn_due.gd _nap`); a player's own phone asks them. Failed, it's Unconscious while the caster concentrates | srd_duet_1224, srd_saves, spells_low, everyday | **fixed** |
 | Speak with Animals | p. 181 | p. 164: warlocks too | The words, as a ritual too |  | at the table |
 | Thunderwave | p. 187 | p. 169 | 15-ft cube, CON, 2d8 thunder, half, +1d8; the player and the DM's card say it's pushed 10 ft. The token is moved by hand | spellcasting, spells_low | **fixed** |
 | Unseen Servant | p. 189 | p. 171 | The words, as a ritual too |  | at the table |
 ## What's left, the ones a table meets most often first
 
-1. Magic Missile: the darts at more than one creature.
-2. 2024 Sleep's second save: said on the creature's turn, rolled by hand.
-3. Thunderwave's push and Dissonant Whispers' run: said, the token is moved by hand.
-4. Fog Cloud on the map, and 20 ft wider a slot level.
-5. Players caught in a friend's Faerie Fire or 2014's and 2024's Color Spray: Faerie Fire is only words on them, and Blinded
+1. (Done 2026-12-25: Magic Missile's darts at more than one creature; 2026-12-26: 2024 Sleep's second save.)
+2. Thunderwave's push and Dissonant Whispers' run: said, the token is moved by hand.
+3. Fog Cloud on the map, and 20 ft wider a slot level.
+4. Players caught in a friend's Faerie Fire or 2014's and 2024's Color Spray: Faerie Fire is only words on them, and Blinded
    ends with their own turn, not the caster's.
-6. 2014's Sanctuary ending with a spell on an enemy: by hand (Status). Goodberries after 24 hours: by hand.
-7. Chromatic Orb's leap when two d8s match; the familiar's token.
+5. 2014's Sanctuary ending with a spell on an enemy: by hand (Status). Goodberries after 24 hours: by hand.
+6. Chromatic Orb's leap when two d8s match; the familiar's token.

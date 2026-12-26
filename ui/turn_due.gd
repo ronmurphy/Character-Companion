@@ -17,6 +17,7 @@ const SaveEdge := preload("res://core/save_edge.gd")
 const HitBack := preload("res://core/hit_back.gd")
 const Don := preload("res://core/don.gd")
 const MonsterSaves := preload("res://core/monster_saves.gd")
+const U := preload("res://core/util.gd")
 
 # The lines, or null. tu: the turn order (ui/turn_ui.gd), with its theme, its table and its map.
 static func lines(tu, rows: Array) -> Control:
@@ -42,14 +43,14 @@ static func _line(tu, r: Dictionary) -> Control:
 	var done: bool = r.has("did")
 	var col: Color = t.success if done else (tu.tone_col(t, "danger") if r.kind == "regen" and r.dies else tu.tone_col(t, "warn"))
 	var said := "%s: %s" % [str(r.lead), str(r.text)] if not done else "%s: %s." % [str(r.lead), str(r.did.t)]
-	var icon: String = "check" if done else {"harm": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "info": "effect", "regen": "hp", "area": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "gulp": "effect", "don": "", "burst": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect"}[str(r.kind)]
+	var icon: String = "check" if done else {"harm": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "info": "effect", "regen": "hp", "area": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "gulp": "effect", "nap": "effect", "don": "", "burst": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect"}[str(r.kind)]
 	var v := K.VB(5, [K.P({"fill": Color(col, 0.1 if done else 0.16), "radius": 9, "border": Color(col, 0.5 if done else 0.85), "bw": 1.5},
 		K.HB(7, [K.center_v(K.glyph(icon, col, 17, 0.85) if icon != "" else K.icon("shield", col, 15)), K.expand(K.L(said, t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))]), [8, 4, 8, 5])])
 	v.name = "Due_" + str(r.kind)
 	v.set_meta("k", str(r.k))
 	var fl := _flow()
 	if done:
-		if dm:
+		if dm and (r.kind != "nap" or r.did.has("nap")):  # (an older host's app doesn't keep what to put back)
 			fl.add_child(_btn(tu, "Undo", "DueUndo", undo.bind(tu, r)))
 	else:
 		match str(r.kind):
@@ -99,6 +100,8 @@ static func _line(tu, r: Dictionary) -> Control:
 			"don":
 				fl.add_child(_btn(tu, ("Put it on" if r.on else "Take it off") + " · action", "DueDon", don.bind(tu, r), true))
 				fl.add_child(_btn(tu, "Not now", "DueSkip", don_off.bind(tu)))
+			"nap":
+				fl.add_child(_btn(tu, "Roll its %s save" % str(r.ab).to_upper(), "DueRoll", nap.bind(tu, r), true))
 			"gulp":
 				for x in r.list:
 					fl.add_child(_btn(tu, "%s is %s" % [str(x.name), str(r.h.tie).to_lower()], "DueGulp_" + str(x.id).validate_node_name(), gulp.bind(tu, r, x)))
@@ -445,6 +448,46 @@ static func gulp(tu, r: Dictionary, x: Dictionary) -> void:
 	net.harm_put(str(x.id), r.h, uid, tk)
 	tu.mark_dirty()
 
+# 2024's Sleep, the second save: made, it's over; failed, it's Unconscious till the spell ends.
+static func nap(tu, r: Dictionary) -> void:
+	if not _open(tu.net, r):
+		return
+	var net = tu.net
+	_rolling(net, str(r.k), true)
+	var tk: Dictionary = net.table_token(str(r.id))
+	var edge := SaveEdge.at(net, tk, str(r.ab), {"magic": true, "spell": "Sleep", "year": "2024", "cond": ["Unconscious"], "heavy": r.heavy})
+	load("res://ui/hit_card.gd")._monster_d20(tu.get_tree(), tk, "%s save" % str(r.ab).to_upper(), func(d: int, d2 := 0): _napped(tu, net, r, edge, d, d2), int(edge.mode) != 0)
+
+static func _napped(tu, net, r: Dictionary, edge: Dictionary, d: int, d2: int) -> void:
+	if not is_instance_valid(net):
+		return
+	_rolling(net, str(r.k), false)
+	if not _open(net, r):
+		return
+	SaveEdge.stagger_used(net, str(r.id), edge)
+	var st: Dictionary = Monsters.of(net.table_token(str(r.id)))
+	var tot: int = SaveEdge.best(edge, d, d2) + Monsters.save_bonus(st, str(r.ab)) - SaveEdge.less(edge)
+	var made: bool = int(edge.sure) > 0 or (int(edge.sure) == 0 and tot >= int(r.dc))
+	var no: bool = "Unconscious" in load("res://ui/hit_card.gd")._immune_to(st)
+	var c: Dictionary = r.c
+	var op := {"op": "cond", "id": str(r.id), "uid": str(c.get("uid", "")), "secret": c.get("sec", false) == true, "seen": c.get("seen", false) == true}
+	net.fight_op(op.merged({"n": "Incapacitated", "on": false} if made or no else {"n": "Unconscious", "on": true, "left": -1}))  # (the host has it as the spell's: core/fight.gd sleeps_on)
+	net.due_did(str(r.k), {"t": "%s save %s: %s" % [str(r.ab).to_upper(), str(tot) if int(edge.sure) == 0 else str(edge.why), "it's over" if made else ("it can't be Unconscious: over" if no else "Unconscious")],
+		"nap": {"up": made or no, "uid": str(c.get("uid", "")), "by": U.dg(c, "by"), "src": U.dg(c, "src"), "again": str(c.get("again", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true}})
+	_redraw(tu)
+
+# Its Undo: as it was before the save. (Not when its caster has stopped concentrating since.)
+static func _nap_back(net, r: Dictionary) -> void:
+	var n: Dictionary = U.dg(r.did, "nap")
+	if n.get("up", false) != true:
+		if not Fight._cond_of(Fight.entry(net.fight, str(r.id)), "Unconscious").is_empty():  # (damage may have woken it since)
+			net.fight_op({"op": "cond", "id": str(r.id), "n": "Unconscious", "on": false, "uid": str(n.get("uid", "")), "undo": true})
+		return
+	var by := U.dg(n, "by")
+	var c := {"left": -1, "by": str(by.get("dev", "")), "spell": str(by.get("spell", ""))}
+	if net._still_on({"fight": str(net.fight.get("id", "")), "round": int(net.fight.get("round", 0)), "conds": [c]}).size():
+		net.fight_op({"op": "cond", "id": str(r.id), "n": "Incapacitated", "on": true, "wake": true, "again": str(n.again), "since": "", "uid": str(n.uid), "who": str(U.dg(n, "src").get("id", "")), "secret": n.sec, "seen": n.seen}.merged(c))
+
 # Each creature's hit points back, and what their loss set off: a troll heals again, a boar has its Relentless again, "is
 # down" and the hit undone.
 static func toks_back(net, did: Dictionary, key: String) -> void:
@@ -473,6 +516,8 @@ static func undo(tu, r: Dictionary) -> void:
 		return  # a second tap
 	if r.kind == "regen":
 		net.fight_op({"op": "slain", "id": str(r.id), "on": false})
+	if r.kind == "nap":
+		_nap_back(net, r)
 	for id in r.did.get("hits", []):
 		if net.log_entry(str(id)).get("undone", false) != true:
 			net.fix_hit(str(id), -1, "Undo")

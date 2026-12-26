@@ -1,0 +1,229 @@
+# Low-level spells and class features a table meets often, from the "What's left" lists of docs/srd/ (2026-12-26): Magic
+# Missile's darts from a wand or a scroll, 2024 Sleep's second save (core/turn_due.gd _nap, core/table_net.gd).
+# With tests/spells_two_check.gd's caster and helpers. Through tests/all.sh (everyday): its own settings. -- OUT_DIR
+extends "res://tests/spells_two_check.gd"
+
+const TurnDue := preload("res://core/turn_due.gd")
+const TurnDueUi := preload("res://ui/turn_due.gd")
+const ItemSpells := preload("res://core/item_spells.gd")
+const SaveAsk := preload("res://ui/save_ask.gd")
+const EVERY_ONE := 40
+
+# The turn order, for a due line's button (ui/turn_due.gd).
+class Turns extends Node:
+	var net = null
+	var t := {}
+	var ch := {}
+	var _due_ticks := {}
+	func mark_dirty() -> void:
+		pass
+	func tone_col(th: Dictionary, _tone: String) -> Color:
+		return th.accent
+	func _chip(text: String, fn: Callable, _main := false, _px := 13) -> Control:
+		var l := Label.new()
+		l.text = text
+		l.set_meta("fn", fn)
+		return l
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	out = args[0] if args.size() else "/tmp"
+	await _darts()
+	await _nap_foe()
+	await _nap_me()
+	if ran != EVERY_ONE:
+		print("FAIL %d checks ran, not %d: one crashed on the way (or EVERY_ONE is old)" % [ran, EVERY_ONE])
+		failed += 1
+	print("everyday: %d failed" % failed)
+	quit(1 if failed else 0)
+
+func _me() -> Dictionary:
+	return Net.get_net(self).ch
+
+# ---------- Magic Missile from a wand and a scroll: a creature for each dart, as from a slot ----------
+
+func _darts() -> void:
+	for y in ["2014", "2024"]:
+		await at_table(y, [], {"items": [{"id": "w1", "name": "Wand of Magic Missiles", "quantity": 1, "equipped": true, "charges": {"max": 7, "used": 0}},
+			{"id": "s1", "name": "Spell Scroll (Magic Missile)", "type": "Scroll", "quantity": 1}]})
+		var net = Net.get_net(self)
+		for x in [["w1", 3, ["Grik", "Goblin", "The rest at Goblin"], [4, 1]], ["s1", 1, ["Grik", "The rest at Grik"], [1, 2]]]:
+			var o: Dictionary = ItemSpells.options(_me()).filter(func(q): return str(q.id) == x[0])[0]
+			net.turn = {}
+			net._out.clear()
+			sh.cast_from_item(o, x[1])
+			var l := await answered(x[2])
+			var n := l.map(func(r): return str(r.rolls[0].t).get_slice(" = ", 0).split(" + ").size())
+			ok("%s %s: %d darts, one hit for each creature (one concentration save each)" % [y, str(o.item), x[3][0] + x[3][1]], l.map(func(r): return str(r.to_id)) == ["g1", "g2"] and n == x[3] and l.all(func(r): return r.save == false), [l, n])
+
+
+# ---------- 2024's Sleep: the second save ----------
+
+func _host(foes := [["g1", "Goblin", "goblin"], ["g2", "Grik", "goblin"]]) -> Node:
+	var net = Net.get_net(self)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.role = "host"
+	net._dm = ""
+	net.turn = {}
+	net.combat_log = []
+	net._did_here = {}
+	Image.create(400, 400, false, Image.FORMAT_RGB8).save_png(out.path_join("e.png"))
+	var toks := [{"id": "eri", "name": "Eri", "owner": "dev1", "c": 10, "r": 10}]
+	for x in foes:
+		toks.append({"id": x[0], "name": x[1], "art": x[2], "ed": "2024", "hp": 30, "hp_max": 30, "ac": 12, "c": 11, "r": 10 + toks.size()})
+	net.ch = {"id": "dm", "identity": {"name": "DM"}, "maps": [{"map": out.path_join("e.png"), "table": true, "grid": {"across": 40, "down": 40}, "tokens": toks}]}
+	net.shared_file = "e.png"
+	net.fight = fight3()
+	net.sheets["dev1"] = hero("Wizard", 5, [], "2024", {"state": {"concentration": "Sleep"}})
+	return net
+
+func _turn_of(net, id: String) -> void:
+	for i in 12:
+		net.fight_op({"op": "next"})
+		if str(net.fight.cur) == id:
+			return
+
+func _nap_foe() -> void:
+	if sh != null:
+		sh.free()
+		sh = null
+	var net = _host()
+	var th := Themes.get_theme("obsidian")
+	var tu := Turns.new()
+	tu.net = net
+	tu.t = th
+	root.add_child(tu)
+	var naps := func() -> Array: return TurnDue.rows(net).filter(func(r): return r.kind == "nap")
+	var conds := func() -> Array:
+		var l: Array = Fight.entry(net.fight, "g1").conds.map(func(c): return str(c.n))
+		l.sort()
+		return l
+	var sleep := func(dc: int, more := "") -> Dictionary:
+		HitCard.player_attack(self, th, {"who": "Eri", "dev": "dev1", "to_id": "g1", "attack": "Sleep", "dmg": 0, "type": "", "save": true, "save_ab": "wis", "dc": 40, "magic": true, "ed": "2024", "conc": true, "nofx": true,
+			"cond": ["Incapacitated"], "cond_wake": true, "cond_again": "WIS save, DC %d%s" % [dc, more]}, net)
+		return root.get_node("HitCards/Box").get_child(-1).get_meta("s")
+	var fresh := func():
+		net.fight = fight3()
+		net.combat_log = []
+	sleep.call(40)
+	ok("Sleep's first failed save: Incapacitated, nothing to roll on another's turn", conds.call() == ["Incapacitated"] and naps.call().is_empty(), [conds.call(), naps.call()])
+	_turn_of(net, "g1")
+	var l: Array = naps.call()
+	ok("on its next turn, the second save is a line with its button", l.size() == 1 and str(l[0].text).contains("WIS save, DC 40") and l[0].at == "end" and int(l[0].dc) == 40 and l[0].heavy == false, l)
+	var line: Control = TurnDueUi.lines(tu, l)
+	ok("…Roll its WIS save", line.find_children("*", "Label", true, false).any(func(x): return x.text == "Roll its WIS save"))
+	line.free()
+	net.fight_op({"op": "next"})
+	l = naps.call()
+	ok("not rolled as its turn ended: the DM still has it", l.size() == 1 and l[0].get("late", false) == true and str(l[0].text).contains("not rolled yet"), l)
+	TurnDueUi.nap(tu, l[0])
+	ok("failed: Unconscious, and Prone, the spell's still", conds.call() == ["Incapacitated", "Prone", "Unconscious"] and str(Fight.hold(Fight.entry(net.fight, "g1"), "Unconscious").get("by", {}).get("spell", "")) == "Sleep", Fight.entry(net.fight, "g1"))
+	l = naps.call()
+	ok("…the line says it", l.size() == 1 and str(l[0].get("did", {}).get("t", "")).ends_with("Unconscious"), l)
+	TurnDueUi.undo(tu, l[0])
+	ok("…undone: as before that save, and to roll again", conds.call() == ["Incapacitated"] and naps.call().size() == 1 and not naps.call()[0].has("did"), [conds.call(), naps.call()])
+	TurnDueUi.nap(tu, naps.call()[0])
+	_turn_of(net, "g1")
+	ok("…its later turns ask for nothing more", naps.call().is_empty(), naps.call())
+	net._fight_apply("dev1", {"op": "spell_end", "spell": "Sleep"})
+	ok("Eri's concentration ends: it's awake", not "Unconscious" in conds.call() and not "Incapacitated" in conds.call(), conds.call())
+	net._fight_apply("dev1", {"op": "spell_again", "spell": "Sleep"})
+	ok("…kept after all: asleep again, its save with it", "Unconscious" in conds.call() and str(Fight._cond_of(Fight.entry(net.fight, "g1"), "Incapacitated").get("again", "")) == "WIS save, DC 40", Fight.entry(net.fight, "g1"))
+	net.wake("g1", 3, "hit1")
+	ok("damage wakes it", conds.call() == ["Prone"], conds.call())
+	# Made.
+	fresh.call()
+	sleep.call(-20)
+	Fight.entry(net.fight, "g1").conds[0]["again"] = "WIS save, DC 1"
+	_turn_of(net, "g1")
+	var st: Dictionary = net.table_token("g1")
+	st["st"] = {}
+	TurnDueUi._napped(tu, net, naps.call()[0], {"mode": 0, "sure": 0}, 20, 0)
+	ok("the second save made: it's over for that one", conds.call().is_empty() and str(naps.call()[0].did.t).ends_with("it's over"), [conds.call(), naps.call()])
+	TurnDueUi.undo(tu, naps.call()[0])
+	var c: Dictionary = Fight._cond_of(Fight.entry(net.fight, "g1"), "Incapacitated")
+	ok("…undone: Incapacitated by Eri's Sleep again, damage ends it", conds.call() == ["Incapacitated"] and c.get("wake", false) and str(c.get("again", "")) == "WIS save, DC 1" and str(Fight.entry(net.fight, "g1").by_spell.Incapacitated.spell) == "Sleep" and naps.call().size() == 1, [c, naps.call()])
+	TurnDueUi._napped(tu, net, naps.call()[0], {"mode": 0, "sure": 0}, 20, 0)
+	net.sheets["dev1"].state["concentration"] = null
+	TurnDueUi.undo(tu, naps.call()[0])
+	ok("…not when Eri has stopped concentrating since", conds.call().is_empty(), conds.call())
+	net.sheets["dev1"].state["concentration"] = "Sleep"
+	# On its own turn; with Heightened Spell; the first save called made after the second.
+	fresh.call()
+	net.fight.cur = "g1"
+	var s: Dictionary = sleep.call(40, ", disadvantage")
+	ok("put to sleep on its own turn: that turn's end isn't its next one's", naps.call().is_empty(), naps.call())
+	net.fight_op({"op": "next"})
+	ok("…nor as it ends", naps.call().is_empty(), naps.call())
+	_turn_of(net, "g1")
+	ok("…the next one is; Heightened Spell's disadvantage counts for it", naps.call().size() == 1 and naps.call()[0].heavy == true, naps.call())
+	TurnDueUi.nap(tu, naps.call()[0])
+	HitCard._dm_apply(self, th, net, s, root.get_node("HitCards/Box").get_child(-1), 1)
+	ok("the DM's \"It saved\" on the spell's card, later: all of it off", conds.call().is_empty(), conds.call())
+	for x in root.get_node("HitCards/Box").get_children():
+		x.free()
+	tu.queue_free()
+	await _frames()
+
+# The save card on this phone answered with that d20; false when none came.
+func _roll(n: int) -> bool:
+	for i in 60:
+		for c in root.get_children():
+			if c.get_script() == SaveAsk and not c.is_queued_for_deletion():
+				c._finish({"n": n, "app": true})
+				await _frames(6)
+				return true
+		await process_frame
+	return false
+
+func _nap_me() -> void:
+	var net = Net.get_net(self)
+	var turn := func(id: String):  # the fight comes on with that one's turn
+		net._conds_at = -5000
+		net._fight_tick()
+		if id == "eri":
+			net.fight.round = int(net.fight.round) + 1
+		net.fight.cur = id
+		net._again_turns()
+	var start := func(cur: String):
+		_host()
+		net.ch = hero("Fighter", 5, [], "2024")
+		net.ch["maps"] = []
+		net._dm = "dmdev"
+		net._hits = {}
+		net._again_key = ""
+		net.fight.list[0].dev = net.my_id()
+		net.fight.cur = cur
+		net._again_turns()
+		var h := {"id": "z1", "from": "Mira's Sleep", "who": "Mira", "from_dev": "dev2", "to_dev": net.my_id(), "to": "Eri", "attack": "Sleep", "dmg": 0, "type": "", "magic": true, "save_ab": "wis", "dc": 40, "save_only": true, "half": false,
+			"cond_fail": "Incapacitated", "conc": true, "cond_wake": true, "cond_again": "WIS save, DC 40"}
+		net.log_put(h.merged({"k": "hit"}))
+		net._hit_in(h)
+	start.call("g1")
+	await _roll(1)
+	ok("a friend's Sleep on a player: Incapacitated", Play.conditions(net.ch) == ["Incapacitated"], Play.conditions(net.ch))
+	turn.call("eri")
+	turn.call("g1")
+	var asked := await _roll(1)
+	ok("…asked again as their turn ends; failed: Unconscious, not Incapacitated by it any more", asked and Play.has_condition(net.ch, "Unconscious") and not Play.has_condition(net.ch, "Incapacitated") and not net.ch.state.has("turnSaves"), [asked, net.ch.state])
+	ok("…held by Mira's concentration", str(U.dg(net.ch.state, "heldConds").get("Unconscious", {}).get("from", "")) == "dev2", net.ch.state.get("heldConds"))
+	var again_id: String = str(net.combat_log.filter(func(e): return str(e.get("k", "")) == "hit")[-1].id)
+	net._fix(again_id, -1, "Undo")
+	ok("…that save undone by the DM: Incapacitated again, still Mira's, still to save", Play.has_condition(net.ch, "Incapacitated") and not Play.has_condition(net.ch, "Unconscious") and net.ch.state.get("turnSaves", []).size() == 1
+		and str(U.dg(net.ch.state, "heldConds").get("Incapacitated", {}).get("from", "")) == "dev2", net.ch.state)
+	turn.call("eri")
+	turn.call("g1")
+	await _roll(1)
+	ok("…failed anew", Play.has_condition(net.ch, "Unconscious"))
+	Play.free_held(net.ch, "Sleep", "dev2")
+	ok("Mira stops concentrating: awake", not Play.has_condition(net.ch, "Unconscious"), net.ch.state)
+	start.call("eri")
+	await _roll(1)
+	turn.call("g1")
+	ok("put to sleep on their own turn: not asked as that one ends", not await _roll(1) and net.ch.state.get("turnSaves", []).size() == 1, net.ch.state)
+	turn.call("eri")
+	turn.call("g1")
+	ok("…but as the next one does", await _roll(20))
+	if root.has_node("HitCards"):
+		root.get_node("HitCards").queue_free()
+	await _frames()

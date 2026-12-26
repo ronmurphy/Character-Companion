@@ -1399,6 +1399,9 @@ static func _cond_apply(net, s: Dictionary, on: bool) -> void:
 		if on and str(s.get("cond_dev", "")) != "":
 			op["who"] = load("res://core/reminders.gd").id_of_dev(net, str(s.cond_dev))  # "Charmed by Mira", concentrating or not
 		net.fight_op(op)
+		# 2024's Sleep, taken back after its second save too (ui/turn_due.gd nap: the same uid).
+		if not on and s.has("cond_again") and Fight.holds_of(Fight.entry(net.fight, str(s.id)), "Unconscious").any(func(h): return str(h.get("uid", "")) == str(s.log_id)):
+			net.fight_op(op.merged({"n": "Unconscious"}, true))
 
 # ---------- 2024's Weapon Mastery (core/mastery.gd) ----------
 
