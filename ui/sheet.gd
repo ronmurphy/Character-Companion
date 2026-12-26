@@ -3821,7 +3821,19 @@ func feature_acts() -> Array:
 		out.append({"name": "Superior Defense", "left": (int(ki.get("max", 0)) - int(ki.get("used", 0))) / int(Effects.TOGGLES["Superior Defense"].points), "on": "", "turn": "", "go": func():
 			var said := _fx_switch("Superior Defense", true)
 			_toast("Superior Defense", said if said != "" else "For a minute: resistance to all damage but force.", "")})
+	if not Edition.is_2024(ch) and Effects.has_feature(ch, "Countercharm") and net != null and net.is_my_turn():
+		out.append({"name": "Countercharm", "left": -1, "on": "", "turn": "action", "go": countercharm})
 	return out
+
+# 2014's Countercharm (core/table_net.gd my_charm): friends' phones give the advantage by themselves.
+func countercharm() -> void:
+	var net = _table()
+	if net == null or _blocked("action"):
+		return
+	net.charm_on(true)
+	net.turn_use("action", "Countercharm")
+	net.undo_keep({"turn": "action", "what": "Countercharm", "charm": true})
+	_toast("Countercharm", "Until the end of your next turn: you, and friends within 30 ft who hear you, have advantage on saves against being frightened or charmed.", "")
 
 # Uncanny Metabolism (core/class_play.gd metabolism): the points back, and the Martial Arts die + the monk's level healed.
 func metabolize() -> void:
@@ -5285,11 +5297,14 @@ func _drain_ask(w: Dictionary) -> void:
 	if not await _ask_turn("_drain_wait", w):
 		return
 	_ask_done(w)
-	var e: Dictionary = _table().log_entry(str(w.line))
-	var back := int(e.get("taken", 0)) * int(w.own) / maxi(1, int(w.all)) / 2
-	if back <= 0 or Play.heal_blocked(ch) != "":
+	var had := U.dg(Play._state(ch), "drained")  # kept: the DM may change that hit later (core/table_net.gd drained)
+	had[str(w.line)] = {"name": str(w.name), "own": int(w.own), "all": int(w.all), "n": 0}
+	while had.size() > 10:
+		had.erase(had.keys()[0])
+	Play._state(ch)["drained"] = had
+	var back: int = _table().drained(str(w.line), true)
+	if back <= 0:
 		return
-	Play.heal(ch, back)
 	_changed()
 	_toast(str(w.name), [["You regain %d hit points: half the damage it dealt" % back, heal_col()]], [["+%d" % back, heal_col()]])
 
@@ -9435,12 +9450,16 @@ func _stops(sp: Dictionary, foe: Dictionary, lv: int) -> void:
 	match str(foe.get("kind", "")):
 		"me":
 			var d := ItemPlay.dispel(ch, lv)
+			if net != null:
+				net.dispelled(d.held)
 			if d.ended.size():
 				_changed()
 				_toast(str(sp.name), [["Ended on you: %s" % ", ".join(d.ended), t.success]], "")
 			for x in d.left:
 				if await _stop_check(str(sp.name), str(x.name), int(x.level), str(sp.computed.get("ability", "int"))):
-					ItemPlay.dispel(ch, lv, [str(x.key)])
+					var more := ItemPlay.dispel(ch, lv, [str(x.key)])
+					if net != null:
+						net.dispelled(more.held)
 					_changed()
 			if d.ended.size() or d.left.size():
 				return
@@ -10369,9 +10388,15 @@ func _buff_ask(i: int, sp: Dictionary, lv: int, extra := 0) -> Dictionary:
 		if i >= 0:
 			ch.spells[i]["lastType"] = choose
 	if fx.get("choose") is Dictionary:
-		choose = await _ask_type(str(sp.name), (fx.choose as Dictionary).keys(), "", {}, str(fx.get("ask", "which?")), str(fx.get("hint", "Your pick: it lasts as long as the spell.")))
+		var each: bool = fx.get("each", false) == true and targets.size() > 1  # 2024's Enhance Ability: "a different ability for each target"
+		var whose := func(x: Dictionary) -> String: return "which for %s?" % ("you" if str(x.get("kind", "")) == "me" else str(x.get("name", "")))
+		choose = await _ask_type(str(sp.name), (fx.choose as Dictionary).keys(), "", {}, whose.call(targets[0]) if each else str(fx.get("ask", "which?")), str(fx.get("hint", "Your pick: it lasts as long as the spell.")))
 		if choose == "":
 			return {"cancel": true}
+		for x in targets if each else []:
+			x["choose"] = choose if is_same(x, targets[0]) else await _ask_type(str(sp.name), (fx.choose as Dictionary).keys(), choose, {}, whose.call(x), "Your pick for each of them.")
+			if x.choose == "":
+				return {"cancel": true}
 		if fx.choose[choose] == null:  # (Thaumaturgy's other wonders)
 			targets = []
 	return {"targets": targets, "pick": pick, "choose": choose, "weapon": weapon}
@@ -10406,11 +10431,15 @@ func _buff_cast(i: int, sp: Dictionary, got: int, ans := {}) -> Array:
 	if fx.get("bond", false) and net != null:
 		net.bond_over()  # cast again: the last one ends
 	var form: Dictionary = U.dg(U.dg(fx, "choose"), choose)
+	if str(rec.conc) != "":  # on one with no sheet here too (core/table_net.gd _conc_empty)
+		Play._state(ch)["concMore"] = str(rec.conc) if targets.any(func(x): return not str(x.get("kind", "")) in ["me", "player"]) else ""
 	for tg in targets:
 		if fx.has("hp_dice"):  # each their own roll (Heroes' Feast's 2d10)
 			var rh: Array = await _roll_text_real(str(fx.hp_dice), "%s: your hit points" % sp.name) if str(tg.get("kind", "")) == "me" else _roll_text(str(fx.hp_dice))
 			rec = rec.merged({"hp": int(rh[1])}, true)
 			out.append(["%s: %s hit points" % [str(tg.get("name", "")), rh[0]], heal_col()])
+		if str(tg.get("choose", "")) != "":  # (each their own: _buff_ask)
+			rec = rec.merged({"choose": str(tg.choose)}, true)
 		if str(form.get("temp_dice", "")) != "":  # Bear's Endurance
 			var tr: Array = await _roll_text_real(str(form.temp_dice), "%s: temporary hit points" % choose)
 			rec["temp"] = int(tr[1])

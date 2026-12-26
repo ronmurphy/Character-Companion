@@ -37,7 +37,7 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Storm's Thunder: a reaction, 1d8 thunder back, no save | | p. 85 | `core/reactions.gd KNOWN` | gifts | **fixed** |
 | Cloud's Jaunt: teleport 30 ft | | p. 85 | A row in the bonus actions that spends its use; the player moves the token | | right, no check |
 | Breath Weapon: an area, a save, dice by level | p. 5: an action, 2d6 to 5d6, once a rest | p. 84: in place of one attack, 1d10 to 4d10 | `core/breath.gd`, `ui/sheet.gd breathe`: from its counter or the turn's Action list, placed and saved against as an area spell is, but no spell. Another book's dragonborn: its words | class_leftovers | **fixed** |
-| Stonecunning / Artificer's Lore: twice the proficiency bonus on some History checks | p. 4, 6 | (another trait) | The words only | | **missing** |
+| Stonecunning / Artificer's Lore: twice the proficiency bonus on some History checks | p. 4, 6 | (another trait) | Offered on each History check's row, the sheet's and the DM's, over the proficiency that's in it already: the player says whether it's about that (`core/again.gd lore`) | everyday | **fixed** |
 | Stonecunning: tremorsense 60 ft for 10 minutes | | p. 84 | A row in the bonus actions that spends its use | | **partly** |
 | Trance: a long rest in 4 hours | p. 4 | p. 84 | The words; the DM's clock adds 8 hours | | at the table |
 | High Elf: another cantrip after a long rest | (never changes) | p. 85 | Spells can be changed on the sheet at any time | | at the table |
@@ -77,8 +77,7 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 ## What's left, the ones a table meets most often first
 
 1. 2024's Punch and Grab: a hit and a grapple in one. 2014's pin, both Restrained.
-2. 2014's Stonecunning and Artificer's Lore: twice the proficiency bonus on some History checks. 2024's Stonecunning:
-   its tremorsense on the map.
+2. 2024's Stonecunning: its tremorsense on the map.
 3. Alert's swap with a friendly NPC: the players' phones don't know its mood; the DM can move them.
 4. A background of your own; traits, ideals, bonds and flaws with the Acolyte's tables.
 5. The boons' powers, level 19 and up.

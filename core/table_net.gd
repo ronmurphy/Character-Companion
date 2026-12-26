@@ -2129,7 +2129,7 @@ func wake(id: String, n := 0, key := "") -> Array:
 		for c in e.get("conds", []):
 			for h in Fight.holds_of(e, str(c.n)).filter(func(x): return x.get("wake", false) == true and (key == "" or str(x.get("uid", "")) != key + "k")).slice(0, 1):  # (not what this same hit put on: Knock Out, ui/after_hit.gd _turn)
 				var by: Dictionary = h.by if h.get("by") is Dictionary else {}
-				off.append({"n": str(c.n), "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(h.get("again", "")), "only": h.get("only", false) == true})
+				off.append({"n": str(c.n), "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(h.get("again", "")), "since": str(c.get("since", "")), "only": h.get("only", false) == true})
 	if off.size():
 		_woken[id] = _woke_rec(off, _woken.get(id, {}))
 	for c in off:
@@ -2242,7 +2242,7 @@ func _asleep_again(id: String, n: int, key: String) -> void:
 		return
 	_woken.erase(id)
 	for c in _still_on(w):
-		fight_op({"op": "cond", "id": id, "n": c.n, "on": true, "left": c.left, "wake": true, "uid": str(c.get("uid", "")) if str(c.get("uid", "")) != "" else "woke", "by": c.by, "spell": c.spell, "secret": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(c.get("again", "")), "only": c.get("only", false) == true})
+		fight_op({"op": "cond", "id": id, "n": c.n, "on": true, "left": c.left, "wake": true, "uid": str(c.get("uid", "")) if str(c.get("uid", "")) != "" else "woke", "by": c.by, "spell": c.spell, "secret": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(c.get("again", "")), "since": str(c.get("since", "")), "only": c.get("only", false) == true})
 
 # What of it would still be on now: the same fight, rounds left, its caster still concentrating.
 func _still_on(w: Dictionary) -> Array:
@@ -2308,7 +2308,9 @@ func _fix(id: String, back: int, why: String, how := {}) -> void:
 			for c in was.holds:
 				for x in was.holds[c]:
 					load("res://core/play.gd").set_condition(ch, str(c), true)
-					_cond_more(str(c), str(was.rec.uid), "", "", false, int(x.get("left", -1)) > 0)
+					if was.rec.has("conc"):
+						load("res://core/play.gd").hold_cond(ch, str(c), str(was.rec.attack), str(was.rec.conc))
+					_cond_more(str(c), str(was.rec.uid), str(was.rec.attack) if was.rec.has("conc") else "", str(was.rec.get("conc", "")), false, int(x.get("left", -1)) > 0)
 					if in_fight() and not my_entry().is_empty():
 						fight_op({"op": "cond", "id": str(my_entry().id), "n": str(c), "on": true, "left": int(x.get("left", -1)), "wake": x.get("wake", false) == true, "uid": str(was.rec.uid), "again": str(x.get("again", ""))})
 			if ch.get("state") is Dictionary:
@@ -2488,6 +2490,7 @@ func _log_merge(e: Dictionary) -> void:
 		load("res://ui/dice_moment.gd").line(self, log_entry(str(e.id)))  # this player's last blow, for the skins
 	_blessed_by(str(e.id))
 	_cut_in(str(e.id))
+	drained(str(e.id))
 	if str(e.get("k", "")) == "check" and is_inside_tree():
 		_check_line(log_entry(str(e.id)))
 	combat_changed.emit()
@@ -2529,6 +2532,39 @@ func _cut_in(id: String) -> void:
 	_cuts[id] = true
 	_buzz("hit")
 	load("res://ui/hit_card.gd").ally_hit(get_tree(), ch, e, can)
+
+# Vampiric Touch's healing (state.drained: line -> {name, own, all, n: healed for, got: gained}, ui/sheet.gd _drain_ask) goes
+# by what its hit did: the DM calls that a miss, undoes or changes it, and the healing goes with it. What I gained.
+func drained(id: String, first := false) -> int:
+	var Play = load("res://core/play.gd")
+	var r: Dictionary = U.dg(U.dg(Play._state(ch), "drained"), id) if as_dev == "" and not ch.is_empty() else {}
+	var e := log_entry(id)
+	if r.is_empty() or e.is_empty():
+		return 0
+	var n := 0 if e.get("miss", false) or e.get("undone", false) else int(e.get("taken", 0)) * int(r.own) / maxi(1, int(r.all)) / 2
+	var more := n - int(r.n)
+	if more == 0 or (more > 0 and Play.heal_blocked(ch) != ""):
+		return 0
+	var was := int(Play.hit_state(ch).hp)
+	var got := int(r.get("got", 0))
+	if more > 0:
+		Play.heal(ch, more)
+		r["got"] = got + int(Play.hit_state(ch).hp) - was
+	else:
+		r["got"] = mini(got, n)
+		var st: Dictionary = Play._state(ch)
+		st["damage"] = mini(int(Play.hit_state(ch).max), int(U.num(st.get("damage"))) + got - int(r.got))
+		if was > 0:
+			Play.back_down(ch)
+	r["n"] = n
+	_saved()
+	if first or not is_inside_tree():
+		return more
+	_tell_sheets(0)
+	turn_changed.emit()
+	if int(r.got) != got:
+		load("res://ui/hit_card.gd").note(get_tree(), ch, "The DM changed %s's hit, and its healing with it: now %d HP" % [str(r.name), int(Play.hit_state(ch).hp)], "%s%d HP" % ["+" if int(r.got) > got else "−", absi(int(r.got) - got)], int(r.got) < got)
+	return more
 
 # Dark One's Blessing (core/class_play.gd blessing), when a creature falls: its "down" line comes first and the hit's
 # own, which says who did it, right after, so either may be the one that settles it. Once for each fall; one the DM
@@ -2631,6 +2667,7 @@ func _dispel_in(d: Dictionary, from: String) -> void:
 		return
 	var IP = load("res://core/item_play.gd")
 	var got: Dictionary = IP.dispel(ch, clampi(int(d.get("lv", 0)), 0, 9), d.keys if d.get("keys") is Array else [])
+	dispelled(got.held)
 	if got.ended.size():
 		_saved()
 		if is_inside_tree():
@@ -2639,6 +2676,28 @@ func _dispel_in(d: Dictionary, from: String) -> void:
 		say("buff", "%s's Dispel Magic: %s ended." % [str(d.get("by", "")).left(40), _and(got.ended)], 8.0)
 	if d.get("ask", false) == true:
 		_route(from, {"t": "dispel_left", "d": {"left": got.left, "none": got.ended.is_empty() and got.left.is_empty(), "name": char_name(ch).substr(0, 40), "ab": str(d.get("ab", "int")).left(3), "lv": int(d.get("lv", 0))}})
+
+# What a Dispel Magic on me ended (core/item_play.gd dispel's held): its caster hears it, me too when that's me.
+func dispelled(held: Array) -> void:
+	for x in held:
+		if x[0] == "":
+			_conc_empty(x[1], "")
+		else:
+			_route(x[0], {"t": "buff_gone", "spell": x[1]})
+
+# Dispel Magic ended my concentration spell on somebody: "the spell ends", so I stop concentrating, unless it's still on
+# another one: a player, me, a creature it holds, or one only the DM counts (state.concMore: ui/sheet.gd _buff_cast).
+func _conc_empty(spell: String, who: String) -> void:
+	var Play = load("res://core/play.gd")
+	if Play.concentration(ch) != spell or _buff_sent.has(spell) or str(Play._state(ch).get("concMore", "")) == spell \
+			or load("res://core/item_play.gd").records(ch).any(func(r): return str(r.get("conc", "")) == spell and str(r.get("from", "")) == "") \
+			or (in_fight() and (fight.list as Array).any(func(e): return (e.get("conds", []) as Array).any(func(c): return Fight.holds_of(e, str(c.n)).any(func(h): return str(U.dg(h, "by").get("dev", "")) == my_id() and str(U.dg(h, "by").get("spell", "")) == spell)))):
+		return
+	Play.end_concentration(ch)
+	_saved()
+	if is_inside_tree():
+		_tell_sheets(0)
+	say("buff", "Dispel Magic ended your %s%s: you stopped concentrating on it." % [spell, " on " + who if who != "" else ""], 8.0)
 
 func _dispel_tok_in(d: Dictionary) -> void:
 	var lv := clampi(int(d.get("lv", 0)), 0, 9)
@@ -3071,7 +3130,7 @@ func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 	var out := {"t": "relayed", "from": from, "m": m}
 	# Hits, heals, the DM's Undo of a hit, a fight's conditions and Help wait too (the review,
 	# 2026-12-17: a phone asleep past 15 s never got the goblin's 7, though the DM's card said Sent).
-	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "help_end", "help_done", "help_got", "buff", "buff_end", "buff_used", "dispel", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer", "found", "check_ask", "check_off"]
+	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "help_end", "help_done", "help_got", "buff", "buff_end", "buff_used", "buff_gone", "dispel", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer", "found", "check_ask", "check_off", "charm"]
 	for id in peers:
 		if peers[id].state == "in" and str(peers[id].device) == to:
 			if waits and peers[id].get("away", false):
@@ -3135,6 +3194,12 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				say("help", str(m.get("text", "")).substr(0, 200), 10.0)
 		"help_end", "help_done", "help_got":
 			_help_out_in(from, m)
+		"charm":
+			# A friend's save rolled again by my Countercharm (charm_used).
+			if my_charm() == 24:
+				var gone := reaction_spent()
+				use_reaction(true)
+				say("help", "Your Countercharm: %s rolls the failed save again (%s), with advantage. %s" % [str(m.get("who", "a friend")).substr(0, 40), str(m.get("what", "")).substr(0, 60), "Your reaction was spent already: tell the DM." if gone else "That's your reaction."], 10.0)
 		"buff_end":
 			var sp_e := str(m.get("spell", "")).substr(0, 60)
 			_turn_saves = _turn_saves.filter(func(h): return not (str(h.get("attack", "")) == sp_e and str(h.get("from_dev", "")) == from))
@@ -3179,6 +3244,16 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				if is_inside_tree():
 					_tell_sheets(0)
 				say("buff", "Your %s was used, so it's over." % sp_u, 6.0)
+		"buff_gone":
+			# A Dispel Magic ended my spell on that player (dispelled).
+			var sp_g := str(m.get("spell", "")).substr(0, 60)
+			if _buff_sent.get(sp_g) is Dictionary:
+				_buff_sent[sp_g].erase(from)
+				if (_buff_sent[sp_g] as Dictionary).is_empty():
+					_buff_sent.erase(sp_g)
+				_held_keep()
+				var whose: Array = players().filter(func(p): return str(p.get("id", "")) == from)
+				_conc_empty(sp_g, str(whose[0].name) if whose.size() else "them")
 		"buff_tok":
 			# The DM: a player's Beacon of Hope on a creature (send_buff_token).
 			if is_dm() and m.get("b") is Dictionary:
@@ -3444,6 +3519,8 @@ func _again_turns() -> void:
 			h["heavy"] = true  # 2024's Heightened Spell: every save against it
 		if r.get("sight", false) == true and _in_sight(str(h.from_id)):
 			h["sight"] = true
+		if r.has("conc"):  # a spell's, over when its caster stops concentrating
+			h.merge({"conc": true, "from_dev": str(r.conc)})
 		var e: Dictionary = h.duplicate()
 		e.merge({"k": "hit", "at": Time.get_unix_time_from_system()})
 		log_put(e)
@@ -3735,6 +3812,11 @@ func take_hit(h: Dictionary) -> void:
 				_again_drop(str(h.get("id", "")))
 				var rec := {"uid": str(h.get("id", "")), "conds": got, "ab": sab, "dc": int(h.dc), "hide": h.get("hide_dc", false) == true, "from": str(h.get("from", "")), "from_id": str(h.get("from_id", "")),
 					"art": str(h.get("art", "")), "attack": str(h.get("attack", "")), "f": str(my_fight().get("id", ""))}
+				# 2024's Sleep, a friend's: "at the end of its next turn"; a second failure is Unconscious, the spell's still.
+				if h.get("conc", false) == true and h.get("cond_wake", false) == true and got == ["Incapacitated"]:
+					rec.merge({"from": str(h.get("who", h.get("from", ""))), "conc": str(h.get("from_dev", "")), "then": {"conds": ["Unconscious"], "wake": true}}, true)
+					if h.get("_mine", false) == true and is_my_turn():
+						rec["not"] = _turn_key()
 				if got.is_empty():
 					rec["does"] = words
 					rec["till"] = int(my_fight().get("round", 0)) + (int(h.cond_left) if int(h.get("cond_left", 0)) > 0 else 10)
@@ -6722,6 +6804,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				put.erase("wake")
 			if on and str(op.get("again", "")) != "":
 				put["again"] = str(op.again).left(40)  # "CON save, DC 15": it saves again as each of its turns ends (core/reminders.gd)
+				put["since"] = str(op.get("since", _turn_key())).left(100)  # (that turn's end isn't its next one's: core/turn_due.gd _nap)
 			else:
 				put.erase("again")
 			if on and op.get("only", false) == true:
@@ -6803,6 +6886,14 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					dl[dk]["drunk"] = clampi(int(U.num(dr.drunk)), 1, 999)
 				if dr.get("fx") is Array:  # what each creature's damage set off, for the Undo: [its id, that damage's]
 					dl[dk]["fx"] = (dr.fx as Array).slice(0, 20).filter(func(x): return x is Array and x.size() == 2).map(func(x): return [str(x[0]).left(40), str(x[1]).left(60)])
+				if dr.get("nap") is Dictionary:  # 2024's Sleep, the second save (ui/turn_due.gd _nap_back)
+					dl[dk]["nap"] = {"up": dr.nap.get("up", false) == true, "sec": dr.nap.get("sec", false) == true, "seen": dr.nap.get("seen", false) == true}
+					if str(dr.nap.get("n", "")) != "":
+						dl[dk].nap.merge({"n": str(dr.nap.n).left(20), "left": int(U.num(dr.nap.get("left", -1)))})
+					for x in ["uid", "again"]:
+						dl[dk].nap[x] = str(dr.nap.get(x, "")).left(40)
+					for x in ["by", "src"]:
+						dl[dk].nap[x] = U.dg(dr.nap, x)
 				if dr.get("tough") is Array:  # whose Relentless it used up
 					dl[dk]["tough"] = (dr.tough as Array).slice(0, 20).map(func(x): return str(x).left(40))
 				if dr.get("oil") is Array:
@@ -6834,7 +6925,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				for cn in (x.get("conds", []) as Array).map(func(c): return str(c.n)):
 					for h in Fight.holds_of(x, cn).filter(its).slice(0, 1):
 						var had: Dictionary = Fight._cond_of(x, cn)
-						off.append({"id": str(x.id), "n": cn, "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "wake": h.get("wake", false) == true, "sec": had.get("sec", false) == true, "seen": had.get("seen", false) == true, "by": (h.by as Dictionary).duplicate()})
+						off.append({"id": str(x.id), "n": cn, "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "wake": h.get("wake", false) == true, "sec": had.get("sec", false) == true, "seen": had.get("seen", false) == true, "by": (h.by as Dictionary).duplicate(), "again": str(h.get("again", "")), "since": str(had.get("since", ""))})
 						if Fight.hold_off(x, cn, its):
 							continue  # something else holds it still (core/fight.gd hold_two)
 						Fight.set_cond(fight, str(x.id), cn, false)
@@ -6872,6 +6963,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				for k in ["sec", "seen"]:
 					if h.get(k, false):
 						Fight._cond_of(x, str(h.n))[k] = true
+				if str(h.get("again", "")) != "":  # 2024's Sleep: its second save is still to come
+					Fight._cond_of(x, str(h.n)).merge({"again": h.again, "since": h.since}, true)
 				if not (x.get("by_spell") is Dictionary):
 					x["by_spell"] = {}
 				x.by_spell[str(h.n)] = h.by
@@ -7746,12 +7839,77 @@ func dodging() -> bool:
 # Dexterity saving throws with advantage" (SRD 5.1 and 5.2). h: the save asked, for what counts against poison only.
 func save_more(ab: String, h := {}) -> Dictionary:
 	var adv: Array = (["Dodge"] if ab == "dex" and dodging() else []) + (load("res://core/play.gd").poison_adv(ch, ab, h) if not h.is_empty() else [])
+	var bard := charmer(h, 14) if not h.is_empty() else {}
+	if bard.size():
+		adv.append("Countercharm" if str(bard.name) == "Your" else "%s's Countercharm" % str(bard.name))
 	var out := {"adv": adv} if adv.size() else {}
 	if h.get("heavy", false) == true:
 		out["dis"] = ["Heightened Spell"]  # a sorcerer's Metamagic (core/metamagic.gd)
 	if h.get("sight", false) == true:
 		out["dis"] = out.get("dis", []) + ["%s is in sight" % str(h.get("from", "It"))]
 	return out
+
+# ---------- a bard's Countercharm (SRD 5.1 p. 13, 5.2 p. 33) ----------
+# 2014: an action, "a performance that lasts until the end of your next turn", and friends within 30 ft who hear it have
+# advantage on saves against Charmed and Frightened (state.charming: the turn it began in). 2024: a reaction as one of
+# them failed such a save, the whole save again with advantage: asked on the saver's card (ui/again.gd), the bard's player
+# saying yes at the table, as for Alert's swap. Each phone tells the others with its frame (_me_now "charm").
+
+# What this bard has for their friends now: 14 (performing), 24 (a reaction can be taken), 0.
+func my_charm() -> int:
+	if ch.is_empty() or is_dm_profile(ch) or not Eff.has_feature(ch, "Countercharm"):
+		return 0
+	var out: bool = load("res://core/play.gd").cant_act(ch) != "" or my_down() != ""
+	if Edition.is_2024(ch):
+		return 0 if out else 24
+	var key := str(U.dg(ch, "state").get("charming", ""))
+	if key == "":
+		return 0
+	if out:
+		ch.state.erase("charming")  # "The performance ends early if you are incapacitated"
+		_saved()
+		return 0
+	var next := "%s/%d/%s" % [key.get_slice("/", 0), int(key.get_slice("/", 1)) + 1, key.get_slice("/", 2)]
+	var where := _turn_fight(key)
+	return 14 if where == "waits" or (where == "here" and not _turn_past(next)) else 0
+
+# The performance begun, this turn's action (on false: not used after all).
+func charm_on(on: bool) -> void:
+	if on:
+		load("res://core/play.gd")._state(ch)["charming"] = _turn_key()
+	else:
+		U.dg(ch, "state").erase("charming")
+	_saved()
+	_me_check_at = 0  # the others know at once
+
+# The bard whose Countercharm helps this save (h, take_hit's), you too: {dev, name}, {} for none. kind: 14 or 24.
+func charmer(h: Dictionary, kind: int) -> Dictionary:
+	var conds: Array = Array(str(h.get("cond_fail", "")).split(", ", false)) + U.ag(U.dg(h, "rider"), "conds") + U.ag(_again_of(str(h.get("again_of", ""))), "conds")
+	if role == "" or not ("Charmed" in conds or "Frightened" in conds) or (kind == 14 and load("res://core/play.gd").has_condition(ch, "Deafened")):
+		return {}
+	var me: Dictionary = load("res://ui/table_map.gd").my_token(self)
+	for pl in players():
+		var dev := str(pl.get("id", "")) if pl is Dictionary else ""
+		var own := dev == my_id()
+		if dev == "" or pl.get("away", false) or (my_charm() if own else int(U.num(pl.get("charm")))) != kind:
+			continue
+		if own and kind == 24 and (reaction_spent() or surprised()):
+			continue
+		if not own:
+			if kind == 24 and in_fight() and (fight.list as Array).any(func(e): return str(e.get("dev", "")) == dev and (e.get("reacted", false) == true or Fight.cant_yet(e))):
+				continue
+			var it: Array = table_tokens().filter(func(tk): return tk is Dictionary and str(tk.get("owner", "")) == dev)
+			if it.size() and not me.is_empty() and load("res://ui/target_pick.gd").gap(me, it[0]) * grid_feet() > 30:
+				continue  # (no map, or one of them not on it: the table's eye)
+		return {"dev": dev, "name": "Your" if own else str(pl.get("name", "A bard")).left(40)}
+	return {}
+
+# A friend rolled that save again: the bard's reaction, on the bard's own device.
+func charm_used(dev: String, what: String) -> void:
+	if dev == my_id():
+		use_reaction(true)
+	else:
+		_route(dev, {"t": "charm", "who": char_name(ch), "what": what})
 
 # What "Not used after all" gives back (ui/turn_ui.gd _bonus_undo): the bonus action's, or the action's (undo.turn "action").
 # The action's gives back every action of the turn (Action Surge), so what the one before spent is kept under it.
@@ -8579,7 +8737,7 @@ func _me_now() -> Dictionary:
 	var pp: String = load("res://core/portraits.gd").path_for(str(ch.get("id", "")))
 	return {"frame": my_frame(ch), "pic_at": FileAccess.get_modified_time(pp) if FileAccess.file_exists(pp) else 0, "ds": my_down(), "de": _died_e() if not ch.is_empty() and not is_dm_profile(ch) else -1,
 		"aura": [] if ch.is_empty() or is_dm_profile(ch) else Eff.aura_of(ch), "worn": worn_of(ch),
-		"song": 0 if ch.is_empty() or is_dm_profile(ch) else load("res://core/class_play.gd").song(ch),
+		"song": 0 if ch.is_empty() or is_dm_profile(ch) else load("res://core/class_play.gd").song(ch), "charm": my_charm(),
 		"hurt": [] if ch.is_empty() or is_dm_profile(ch) else load("res://core/channel.gd").hurt_of(ch)}  # for a cleric's Preserve Life
 
 # What a character wears and holds, by name, for the night's record (core/play_history.gd; the user,
@@ -8720,10 +8878,11 @@ func _check_me() -> void:
 	var pic_changed: bool = me.get("pic_at") != _sent_me.get("pic_at")
 	var worn_was = _sent_me.get("worn", [])
 	var song_was := int(_sent_me.get("song", 0))
+	var charm_was := int(_sent_me.get("charm", 0))
 	var hurt_was = _sent_me.get("hurt")
 	_sent_me = me
 	if role == "guest" and _tcp != null and status.begins_with("At "):
-		var m := {"t": "me", "frame": me.frame, "ds": me.ds, "de": me.de, "aura": me.aura, "worn": me.worn, "song": me.song, "hurt": me.hurt}
+		var m := {"t": "me", "frame": me.frame, "ds": me.ds, "de": me.de, "aura": me.aura, "worn": me.worn, "song": me.song, "hurt": me.hurt, "charm": me.charm}
 		if pic_changed:
 			m["pic"] = my_pic(ch)
 		_queue(_out, m)
@@ -8745,7 +8904,7 @@ func _check_me() -> void:
 		if me.worn != worn_was or int(me.song) != song_was:
 			_send_players()
 			changed.emit()
-		elif me.hurt != hurt_was:
+		elif me.hurt != hurt_was or int(me.charm) != charm_was:
 			_send_players()
 		map_changed.emit()
 
@@ -9226,7 +9385,7 @@ func _send_players() -> void:
 func players() -> Array:
 	if role == "guest":
 		return _guest_players
-	var list := [{"name": char_name(ch), "device": device_name(), "host": true, "id": my_id(), "worn": _sent_me.get("worn", []), "song": int(_sent_me.get("song", 0)), "hurt": _sent_me.get("hurt", [])}]
+	var list := [{"name": char_name(ch), "device": device_name(), "host": true, "id": my_id(), "worn": _sent_me.get("worn", []), "song": int(_sent_me.get("song", 0)), "hurt": _sent_me.get("hurt", []), "charm": int(_sent_me.get("charm", 0))}]
 	for id in peers:
 		if peers[id].state == "in":
 			list.append({"name": str(peers[id].char), "device": str(peers[id].name), "away": peers[id].get("away", false), "id": str(peers[id].device)})
@@ -9236,6 +9395,8 @@ func players() -> Array:
 				list[-1]["song"] = int(peers[id].song)
 			if peers[id].has("hurt"):
 				list[-1]["hurt"] = Channel.clean_hurt(peers[id].hurt)
+			if int(peers[id].get("charm", 0)) > 0:
+				list[-1]["charm"] = int(peers[id].charm)
 	for d in away:
 		list.append({"name": str(away[d].char), "device": str(away[d].name), "away": true, "id": d})
 	var who := dm_device()
@@ -9507,13 +9668,16 @@ func _host_message(id: int, m: Dictionary) -> void:
 			p.de = int(U.num(m.get("de", -1)))
 			var wears := clean_worn(m.get("worn"))
 			var sings: int = load("res://core/class_play.gd").song_die(m.get("song"))
+			var charms := int(U.num(m.get("charm")))
+			var charmed: bool = charms != int(p.get("charm", 0))
+			p["charm"] = charms
 			if wears != p.get("worn", []) or sings != int(p.get("song", 0)):
 				p["worn"] = wears
 				p["song"] = sings
 				p["hurt"] = m.get("hurt")
 				_send_players()
 				changed.emit()
-			elif Channel.clean_hurt(m.get("hurt")) != Channel.clean_hurt(p.get("hurt")):
+			elif charmed or Channel.clean_hurt(m.get("hurt")) != Channel.clean_hurt(p.get("hurt")):
 				p["hurt"] = m.get("hurt")
 				_send_players()
 			for tk in host_rec().get("tokens", []):

@@ -2581,6 +2581,10 @@ func _action_list() -> void:
 		var sc := _dim("Divine Sense · %d ›" % Channel.left_of(ch, Oath.SENSE), channel.bind(Oath.SENSE), "action")
 		sc.name = "SenseChip"
 		flow.add_child(sc)
+	if Bonus.rules(ch) != "2024" and Effects.has_feature(ch, ClassPlay.DREAD):  # 2024's is in the Bonus list
+		var dc := _dim(ClassPlay.DREAD + " ›", dread, "action")
+		dc.name = "DreadChip"
+		flow.add_child(dc)
 	var bw := Breath.of(ch)
 	if not bw.is_empty() and _sheet() != null:  # a dragonborn's: 2024's in place of one attack
 		var bc := _dim("%s · %d ›" % [Breath.NAME, int(bw.left)], func():
@@ -2589,7 +2593,7 @@ func _action_list() -> void:
 		bc.name = "BreathChip"
 		flow.add_child(bc)
 	for x in _sheet().feature_acts() if _sheet() != null else []:  # Divine Intervention, Wild Companion, Land's Aid
-		var fa := _dim("%s · %d ›" % [x.name, int(x.left)], func():
+		var fa := _dim("%s%s ›" % [x.name, " · %d" % int(x.left) if int(x.left) >= 0 else ""], func():
 			_close_pop()
 			x.go.call(), str(x.turn))
 		fa.name = "FeatureChip"
@@ -3426,6 +3430,9 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 		"sense":
 			channel(Oath.SENSE)
 			return
+		"dread":
+			dread()
+			return
 		"shape":
 			_close_pop()
 			_wild_shape(str(e.get("turn", "bonus")))  # 2014, not a Moon druid: the Action
@@ -3497,6 +3504,14 @@ func _bonus_do(e: Dictionary, b: String) -> void:
 				said = ("Raging." if Effects.heavy_armor(ch) != "" else "Raging: +%d melee damage, resistance to bludgeoning, piercing and slashing." % Effects.rage_bonus(ch)) + ((" " + r) if r != "" else "")
 				undo.rage = true
 				_bonus_mark("bonus", "Rage")
+				# 2024's Instinctive Pounce (Barbarian 7): "you can move up to half your Speed", opportunity attacks and all.
+				var tu: Dictionary = net.my_turn()
+				var leap: int = load("res://core/cunning.gd").half(ch) if not tu.is_empty() and Edition.is_2024(ch) and Effects.has_feature(ch, "Instinctive Pounce") else 0
+				if leap > 0:
+					undo.feet = ["free_at", "free_ft", "free_more"].map(func(k): return int(tu.get(k, 0)))
+					tu["free_more"] = int(tu.get("free_more", 0)) + leap
+					net.turn_changed.emit()
+					said += " Instinctive Pounce: %d ft more to move now." % leap
 		"innate", "form":
 			var pts := Effects.points_for(ch, str(e.name)) if int(undo.n) == 0 else {}  # (no use left: sorcery points)
 			var r := Effects.set_on(ch, str(e.name), true, str(net.fight.get("id", "")) if net.in_fight() else "", int(net.fight.get("round", 0)) if net.in_fight() else -1)
@@ -4362,6 +4377,30 @@ func channel(first := "") -> void:
 	_bonus_saved()
 	_bonus_toast(str(r.do), "%s · %d left" % [line.trim_suffix("."), Channel.left_of(ch, str(r.do))])
 
+# A Berserker's Intimidating Presence (core/class_play.gd DREAD): the DM's screen rolls the saves.
+func dread() -> void:
+	var what: String = ClassPlay.DREAD
+	var kind := Channel.turn_of(ch, what)
+	var fighting: bool = net != null and net.in_fight() and not net.my_entry().is_empty()
+	if fighting and _blocked(kind):
+		return
+	_close_pop()
+	var r: Dictionary = await load("res://ui/channel.gd").ask_at(get_tree(), t, ch, what)
+	if r.get("cancel", false) or not is_inside_tree() or (fighting and _blocked(kind)):
+		return
+	var from := ClassPlay.dread_pool(ch)
+	if not ClassPlay.spend_one(ch, str(from.key)):
+		_bonus_toast(what, "Not used: none left.")
+		return
+	var sent: bool = net != null and str(net.role) != "" and net.dm_here() and (r.foes as Array).size() > 0
+	for x in r.foes if sent else []:
+		net.send_attack(ClassPlay.dread_message(ch, str(U.dg(ch, "identity").get("name", "")), x, r.more))
+	if fighting:
+		_bonus_mark(kind, what)
+		_bonus_undo_keep({"turn": kind, "what": what, "key": str(from.key), "n": 1 if str(from.key) != "" else 0, "ally": "The DM" if sent else ""})
+	_bonus_saved()
+	_bonus_toast(what, "Frightened until the end of your next turn." if r.more else "%s WIS save (DC %d), or Frightened." % ["The DM's screen rolls each one's" if sent else "A", ClassPlay.dread_dc(ch)])
+
 # Divine Sense's question to the DM (core/oath.gd): false with none to ask. While 2024's lasts, its card in Status
 # asks again (ui/sheet.gd _item_on_info).
 func sense_ask() -> bool:
@@ -4504,6 +4543,9 @@ func _bonus_undo_said(u: Dictionary, of: String, tu: Dictionary) -> String:
 			if u.don.get("swap", false):
 				Don.clear(ch)  # the other shield, for next turn: not that either
 			back.append("the %s is %s again" % [str(don.get("name", "")), "off" if u.don.on else "on"])
+	if u.get("charm", false):
+		net.charm_on(false)
+		back.append("the performance is over")
 	if u.get("aim", false):
 		if str(tu.get("aim", "")) == "used":
 			back.append("the attack you aimed keeps its advantage")  # (so no aiming again, and still no moving)

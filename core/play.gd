@@ -1475,6 +1475,7 @@ static func _help_rest(ch: Dictionary) -> void:
 # Short rest: pact slots and short-rest uses come back. Returns what items regained, and Sorcerous Restoration's words.
 static func short_rest(ch: Dictionary) -> Array:
 	_state(ch).erase("healSpent")  # a DM's Undo of a heal from before gives nothing back (core/table_net.gd heal_spent)
+	_state(ch).erase("drained")  # …nor takes any
 	drop_inspired(ch)  # a bard's die lasts 10 minutes (2014) or an hour (2024): a rest is longer
 	_help_rest(ch)
 	Effects.rest(ch, false)
@@ -1513,6 +1514,7 @@ static func short_benefits(ch: Dictionary) -> Array:
 # (at least one), largest dice first. Temporary HP and death saves are cleared.
 static func long_rest(ch: Dictionary) -> Array:
 	_state(ch).erase("healSpent")
+	_state(ch).erase("drained")
 	drop_inspired(ch)  # a bard's die (inspired)
 	_help_rest(ch)
 	Effects.rest(ch, true)

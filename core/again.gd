@@ -13,6 +13,10 @@ extends RefCounted
 #   Guidance, Resistance (2014)  1d4 on a check, or on a save, once: "before or after" the roll (data/in_app.json "d4").
 #   Bardic Inspiration   the die a bard gave this character (core/play.gd inspired).
 #   Seeking Spell        a 2024 sorcerer's Metamagic: 1 point, a spell attack that missed again.
+#   Countercharm         a 2024 bard's within 30 ft (q.charm, a Callable: core/table_net.gd charmer): their reaction,
+#                        the whole save again with advantage, not one d20 of it.
+#   Stonecunning, Artificer's Lore (2014)  a dwarf's and a rock gnome's: twice the proficiency bonus on a History check
+#                        about stonework, or magic items and devices: only the player knows what it's about.
 #   Ring of Evasion, Scarab of Protection  a charge and the reaction: a failed save succeeds instead (both years).
 # ui/again.gd asks and rolls; this only knows the rules.
 #
@@ -169,6 +173,19 @@ static func has(ch: Dictionary, kind: String, busy := {}) -> Array:
 			"btn": "+ d%d Inspiration" % hd, "note": "%s's d%d: once%s." % [str(held.get("from", "the bard")), hd, ", when it fails" if str(held.get("rules", "")) == "2024" else ", before the DM says how it went"]})
 	return out
 
+const LORE := {"Stonecunning": "about where stonework comes from", "Artificer's Lore": "about magic items, alchemical objects or technological devices"}
+
+# What those two add to this check (its title), over the proficiency bonus that's in it already: none with Expertise.
+static func lore(ch: Dictionary, title: String) -> Array:
+	if ch.is_empty() or not title.begins_with("History") or Edition.is_2024(ch):
+		return []
+	var c: Dictionary = load("res://core/engine.gd").compute(ch)
+	var sk: Array = c.skills.filter(func(s): return s.id == "history")
+	var n := 2 * int(c.profBonus) - floori(int(c.profBonus) * U.num(sk[0].prof))
+	var mine := U.ag(ch, "features").map(func(f): return str(f.get("name", "")).replace("’", "'") if f is Dictionary else "")
+	return LORE.keys().filter(func(w): return w in mine and n > 0).map(func(w): return {"id": w, "name": w, "how": "add", "die": n, "flat": true, "key": "", "failed": false,
+		"btn": "%s: + %d" % [w, n], "note": "%s: only if it's %s. Twice your proficiency bonus, so %d more." % [w, LORE[w], n]})
+
 # What to offer on this roll. With its DC known: only on a fail, and only what can still turn it (dice that make it
 # together count together). Not known: everything that isn't pointless on a 20, for the player to say.
 static func options(ch: Dictionary, q: Dictionary) -> Array:
@@ -177,7 +194,15 @@ static func options(ch: Dictionary, q: Dictionary) -> Array:
 	var used: Array = q.get("used", [])
 	if str(q.get("fail", "")) != "" or q.get("sure", false) or q.get("made", false):  # fails on its own (Paralyzed: a STR or DEX save): nothing helps
 		return []
-	var out := has(ch, kind, q.held.call() if q.has("held") else {}).filter(func(o): return not o.id in used)
+	var out := has(ch, kind, q.held.call() if q.has("held") else {})
+	var bard: Dictionary = q.charm.call() if q.has("charm") else {}  # near enough, with a reaction left just now
+	if bard.size():
+		var whose := "Your" if str(bard.name) == "Your" else str(bard.name) + "'s"
+		out.append({"id": "charm", "name": "Countercharm", "how": "fresh", "key": "", "failed": true, "dev": str(bard.dev), "btn": "%s Countercharm: roll again" % whose,
+			"note": "Countercharm: %s. The whole save again, with advantage. The new roll counts." % ("your reaction" if whose == "Your" else "%s reaction, if they say yes" % whose)})
+	if kind == "check":
+		out.append_array(lore(ch, str(q.get("title", ""))))
+	out = out.filter(func(o): return not o.id in used)
 	out = out.filter(func(o): return str(o.get("ab", "")) in ["", str(q.get("ab", ""))])  # the ring: a Dexterity save
 	if not q.get("spell", false):
 		out = out.filter(func(o): return o.get("spells", false) != true)

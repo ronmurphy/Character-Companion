@@ -66,4 +66,4 @@ The class lists (2014 pages 105–113, 2024 in each class) match `data/srd_spell
 3. Time Stop's turns, Antipathy/Sympathy.
 4. 2024 Holy Aura: only while in the aura; its CON save for a fiend or an undead.
 5. A row for "nobody in it" when a wall is cast across an empty corridor: today it's "Someone not on the map".
-6. 2014 Bear's Endurance: its 2d6 temporary hit points are words; one Enhance Ability pick goes to all its targets.
+6. (Done: 2014 Bear's Endurance rolls its 2d6 temporary hit points; 2024's Enhance Ability asks an ability for each.)

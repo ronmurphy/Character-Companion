@@ -34,6 +34,7 @@ var _modes: HBoxContainer = null
 var _pad: Control = null  # the roll pad while I rolled is open
 var _lift: MarginContainer
 var _ch := {}
+var _charm := Callable()  # the bard whose Countercharm can still help (core/table_net.gd charmer)
 var _v: VBoxContainer  # the card's words and buttons (what can still help takes their place: _again)
 
 func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: int, tree: SceneTree = null) -> Control:
@@ -133,6 +134,8 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	# What the conditions give this save (Restrained: a DEX save at disadvantage), picked to start.
 	if not ch.is_empty():
 		var net = load("res://core/table_net.gd").running(tree) if tree != null else null
+		if net != null:
+			_charm = net.charmer.bind(h, 24)
 		var fx: Dictionary = load("res://core/play.gd").d20_effects(ch, "save", ab, "", net.save_more(ab, h) if net != null else {})
 		if (fx.adv.size() > 0) != (fx.dis.size() > 0):
 			_mode = 1 if fx.adv.size() > 0 else 2
@@ -321,11 +324,13 @@ func _finish(r: Dictionary) -> void:
 # on the roll pad. Keep, or the pad closed: the save goes on as it is, nothing spent.
 #   r.n the d20 that counts now, r.how what happened to it, r.insp the bard's die, r.plus [[n, name]…] the rest.
 func _again(r: Dictionary) -> void:
-	if _ch.is_empty() or not is_instance_valid(_v) or Again.has(_ch, _kind()).is_empty():
+	if _ch.is_empty() or not is_instance_valid(_v) or (Again.has(_ch, _kind()).is_empty() and Again.lore(_ch, _title()).is_empty() and (not _charm.is_valid() or _charm.call().is_empty())):
 		return
 	var app: bool = r.get("app", false) == true
 	var q := _question(r)
 	q["real"] = not app
+	if _charm.is_valid():
+		q["charm"] = _charm
 	var was: int = q.plus.size()
 	await AgainUi.offer(get_tree(), t, _ch, q, func(box: Control):
 		for c in _v.get_children():

@@ -32,7 +32,7 @@ made from the books by `tools/srd_classes.py`.
 | Primal Knowledge: a skill, and five skills by Strength while raging | | p. 29 | `core/maker.gd asks`, `core/engine.gd` | srd_duet_1224 | right |
 | Extra Attack, Fast Movement | p. 9 | p. 29 | `core/table_net.gd per_action`, `core/engine.gd` | turn_lock, maker | right |
 | Feral Instinct: advantage on initiative; 2014 acts when surprised by raging | p. 9 | p. 29 | `core/maker.gd class_mods`, `core/table_net.gd feral_instinct` | surprise | right |
-| Instinctive Pounce: half your Speed with the Rage's bonus action | | p. 29 | The words only | | **missing** |
+| Instinctive Pounce: half your Speed with the Rage's bonus action | | p. 29 | The feet added to the turn's, opportunity attacks and all (`ui/turn_ui.gd _bonus_do`) | everyday | **fixed** |
 | Brutal Critical: 1, 2, 3 more dice at 9, 13, 17 | p. 9 | (gone) | `core/play.gd crit_more` | srd_fixes | right |
 | Brutal Strike: no advantage, +1d10 and an effect; 2d10 and two effects at 17 | | p. 29–30 | Built 2026-12-24: a button on the turn's bar, the effect asked after the hit (core/class_play.gd brutal; ui/sheet.gd _brutal_verdict) | channel | **fixed** |
 | Relentless Rage: a CON save at 0 HP, DC 10 and 5 more each time | p. 9 | p. 30 | `core/play.gd zero_hp`; the app rolls it | class_play | **fixed** |
@@ -44,7 +44,7 @@ made from the books by `tools/srd_classes.py`.
 | Berserker, Frenzy: d6s equal to the Rage bonus, once a turn, with Reckless Attack | | p. 30 | `core/class_play.gd frenzy`, `ui/sheet.gd _turn_rider` | class_play | **fixed** |
 | Berserker, Mindless Rage: no Charmed or Frightened while raging | p. 10 | p. 30 | `core/play.gd rage_mind`, `immune_to` | class_play | **fixed** |
 | Berserker, Retaliation: a melee attack as a reaction to damage from within 5 ft | p. 10 | p. 30 | The hit card says it; the swing is made by hand | | **partly** |
-| Berserker, Intimidating Presence: a WIS save or Frightened | p. 10: an action, one creature | p. 30: a bonus action, 30 ft around | The words only | | **missing** |
+| Berserker, Intimidating Presence: a WIS save or Frightened | p. 10: an action, one creature | p. 30: a bonus action, 30 ft around | `ui/turn_ui.gd dread`, in Channel Divinity's window; the DM's screen rolls (`core/class_play.gd DREAD`). 2014: over as the barbarian's next turn ends, an action then keeps it up with no save, one that saved is greyed out; that it ends out of sight or past 60 ft is a word on the DM's card. 2024: the save again as each of its turns ends, a button for the DM (`core/turn_due.gd _calms`); a Rage once its own use is gone | everyday | **fixed** |
 
 ## Bard
 
@@ -57,7 +57,7 @@ made from the books by `tools/srd_classes.py`.
 | Jack of All Trades: half the bonus on other checks; 2014 on initiative too | p. 12 | p. 32 | `core/engine.gd` | srd_fixes | right |
 | Song of Rest: a d6 (d8, d10, d12) more for each who spends Hit Dice | p. 12 | (gone) | `core/class_play.gd song`, `core/table_net.gd song_here`, `ui/sheet.gd _song_roll` | class_play | **fixed** |
 | Expertise at 3 and 10 (2024: 2 and 9) | p. 13 | p. 32 | `core/maker.gd expertise_at` | build_plan | right |
-| Countercharm: 2014 an action, advantage within 30 ft; 2024 a reaction, the failed save again | p. 13 | p. 33 | The words only | | **missing** |
+| Countercharm: 2014 an action, advantage within 30 ft; 2024 a reaction, the failed save again | p. 13 | p. 33 | 2014: an action in the turn's list; friends' phones give the advantage while it lasts (`core/table_net.gd my_charm`, `charmer`). 2024: on the failed save's card, the bard's player saying yes at the table (`core/again.gd`). Players' saves only: a creature on the party's side rolls on the DM's device, which doesn't ask | everyday | **fixed** |
 | Magical Secrets: any class's (2014), Cleric, Druid and Wizard lists (2024) | p. 13 | p. 33 | `core/spell_list.gd` | spell_add, srd_review2 | right; 2014's count of two at 10, 14 and 18 isn't watched |
 | Superior Inspiration: at initiative, one (2024: two) ready | p. 13 | p. 33 | `core/play.gd at_initiative` | class_play | **fixed** |
 | Words of Creation: Power Word Heal and Kill prepared, a second target | | p. 33 | `data/srd_origins.json` class_spells; the second target by hand | | **partly** |
@@ -91,6 +91,3 @@ made from the books by `tools/srd_classes.py`.
 
 1. Cutting Words off an ability check, and off damage with no attack roll (a breath): each creature hurt is a line of
    its own, so the bard's phone doesn't know they were one roll.
-2. Countercharm: 2014 an action, advantage within 30 ft; 2024 a reaction, the failed save again.
-3. A Berserker's Intimidating Presence: a WIS save or Frightened.
-4. Instinctive Pounce: half your Speed with the Rage's bonus action.

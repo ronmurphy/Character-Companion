@@ -24,6 +24,8 @@ const Hurt := preload("res://core/hurt.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const Oath := preload("res://core/oath.gd")
 
+const ClassPlay := preload("res://core/class_play.gd")
+
 const NAME := "Channel Divinity"
 const TURN := "Turn Undead"
 const SPARK := "Divine Spark"
@@ -68,7 +70,7 @@ static func menu(ch: Dictionary) -> Array:
 
 # The counter a use of this comes from.
 static func pool_of(ch: Dictionary, what: String) -> Dictionary:
-	return Oath.pool(ch, what) if what in Oath.ALL else pool(ch)
+	return ClassPlay.dread_pool(ch) if what == ClassPlay.DREAD else Oath.pool(ch, what) if what in Oath.ALL else pool(ch)
 
 static func left_of(ch: Dictionary, what: String) -> int:
 	var tr := pool_of(ch, what)
@@ -76,6 +78,8 @@ static func left_of(ch: Dictionary, what: String) -> int:
 
 # What of the turn it takes (core/table_net.gd act_block's word): a cleric's are all actions.
 static func turn_of(ch: Dictionary, what: String) -> String:
+	if what == ClassPlay.DREAD:  # a barbarian's
+		return "bonus" if Edition.is_2024(ch) else "action"
 	return Oath.turn_of(ch, what) if what in Oath.ALL else "action"
 
 # Uses left in all: a 2024 cleric and paladin has a counter for each.

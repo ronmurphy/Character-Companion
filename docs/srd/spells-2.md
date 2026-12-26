@@ -24,7 +24,7 @@ text on its card. States: [srd-reading.md](../srd-reading.md).
 | Darkvision | p. 133: 60 ft, 8 hours | p. 122: 150 ft | buff, by the year; the longer sense counts | item_play | right |
 | Detect Thoughts | p. 135: WIS when you probe | p. 123: Sense or Read Thoughts; WIS to probe | The words; concentration | | at the table |
 | Dragon's Breath | – | p. 126: 15-ft cone, DEX, 3d6 of a picked type, half; the target's Magic action | Its type and dice; who's in it out to 15 ft (`harm_reach`); on your turn it asks who breathes, and yours takes your action. No cone on the map | sorcerer_warlock_wizard, spells_two | **fixed** |
-| Enhance Ability | p. 139: advantage on one ability's checks; Bear 2d6 temporary hit points | p. 127: five abilities, no temporary hit points; one each | buff, by the year, the ability picked; Bear's 2d6 temporary hit points go with the spell. One creature, a higher slot's too | spells_two | **partly** |
+| Enhance Ability | p. 139: advantage on one ability's checks; Bear 2d6 temporary hit points | p. 127: five abilities, no temporary hit points; one each | buff, by the year, the ability picked; Bear's 2d6 temporary hit points go with the spell. One creature more a level; on several, 2024 asks an ability for each, 2014 one effect for all (`ui/sheet.gd _buff_ask`) | spells_two, everyday | **fixed** |
 | Enlarge/Reduce | p. 140: CON if unwilling; Strength; weapons 1d4 more or less | p. 127: Unarmed Strikes too | buff: 1d4 more, Unarmed Strikes too in 2024, or 1d4 less, never under 1 (`ui/sheet.gd _reduced`); a foe's CON save on the DM's card | item_play, spells_two | **fixed** |
 | Enthrall | p. 140: WIS; no concentration | p. 128: concentration, - 10 to Perception | The words; its missing save is known already | | at the table |
 | Find Steed | p. 143: 10 minutes; a beast's block | p. 130: an action; the Otherworldly Steed | `core/steed.gd`; the 2024 numbers compared one by one | item_play | right |
@@ -70,7 +70,7 @@ text on its card. States: [srd-reading.md](../srd-reading.md).
 
 1. (Done 2026-12-25: a smite spell's dice twice on a critical hit.)
 2. **Darkness and Silence on the map**, and what Silence does to who's in it. A pick of the owner's.
-3. **Enhance Ability** with a higher slot: one more creature a level, and in 2024 an ability for each.
+3. (Done 2026-12-26: Enhance Ability on more creatures, in 2024 an ability for each.)
 4. **Alter Self's** Natural Weapons.
 5. **Shining Smite's** advantage given by the app, not only said; **Dragon's Breath's** cone on the map.
 6. 2014 **Mirror Image:** an attack that misses you may still hit a duplicate. The DM's Undo of a hit under **Warding

@@ -8,16 +8,18 @@
 #   Abjure Foes      the nearest foes in reach picked already, as many as it takes; one more swaps the first out;
 #   Turn the Unholy  as Turn Undead, fiends too;
 #   Divine Sense     what it does, and Sense.
+# A Berserker's Intimidating Presence (core/class_play.gd DREAD) is Abjure Foes' list, with nothing else in the window.
 # Opened by ui/turn_ui.gd channel, from the Action list, the Bonus list and the sheet, in a fight or not.
 #   var r: Dictionary = await load("res://ui/channel.gd").ask_at(get_tree(), t, ch, "what it opens at, or none")
 #   r = {do: "Turn Undead", ids, out} | {do: "Divine Spark", to: a target, as: "heal" | "radiant" | "necrotic"}
 #     | {do: "Preserve Life", give: [[a target, points], …]} | {do: "Sacred Weapon", id, name}
 #     | {do: "Abjure Foes", foes: [{id, name, ft}]} | {do: "Turn the Unholy", ids, out} | {do: "Divine Sense"}
-#     | {cancel: true}
+#     | {do: "Intimidating Presence", foes, more: one that's Frightened already, kept up} | {cancel: true}
 extends "res://ui/lay_hands.gd"
 
 const Channel := preload("res://core/channel.gd")
 const Oath := preload("res://core/oath.gd")
+const DREAD: String = Channel.ClassPlay.DREAD
 
 var _do := ""
 var _undead := []  # core/channel.gd undead
@@ -49,6 +51,8 @@ static func ask(tree: SceneTree, theme: Dictionary, ch: Dictionary) -> Dictionar
 
 # What it offers: this character's uses of Channel Divinity; opened at 2014's Divine Sense, only that.
 static func offers(ch: Dictionary, first := "") -> Array:
+	if first == DREAD:
+		return [DREAD]
 	if first == Oath.SENSE and not Edition.is_2024(ch):
 		return [Oath.SENSE] if not Oath.pool(ch, Oath.SENSE).is_empty() else []
 	return Channel.menu(ch)
@@ -69,6 +73,9 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary) -> void:
 	if Oath.ABJURE in opts:
 		_foes = Oath.foes(f.toks, mine, feet, hides)
 		_picks = _foes.filter(func(x): return int(x.ft) <= Oath.FAR).slice(0, Oath.cha(ch)).map(func(x): return x.id)
+	if DREAD in opts:
+		_foes = _dread_foes(Oath.foes(f.toks, mine, feet, hides))
+		_picks = _foes.filter(func(x): return x.more or (int(x.ft) <= Channel.REACH and not x.safe)).slice(0, 999 if Edition.is_2024(ch) else 1).map(func(x): return x.id)
 	_weapons = Oath.weapons(ch) if Oath.SACRED in opts else []
 	var all := HealTo.targets(_net, ch, 999999)
 	var told := {}
@@ -122,7 +129,10 @@ func _fill() -> void:
 		for c in box.get_children():
 			box.remove_child(c)
 			c.queue_free()
-	_left_l.text = "%d of %d left" % [Channel.left_of(_ch, _do), int(Channel.pool_of(_ch, _do).get("max", 0))]
+	var from := Channel.pool_of(_ch, _do)
+	_left_l.text = "%d of %d left" % [Channel.left_of(_ch, _do), int(from.get("max", 0))]
+	if _do == DREAD:  # 2014's has no count; 2024's takes a Rage once its own is used
+		_left_l.text = "" if str(from.key) == "" else "takes a Rage: " + _left_l.text if str(from.get("name", "")) == "Rage" else _left_l.text
 	var opts := offers(_ch, _first)
 	if opts.size() > 1:
 		var what := _flow()
@@ -142,7 +152,7 @@ func _fill() -> void:
 			_fill_sacred()
 		Oath.UNHOLY:
 			_fill_turn(true)
-		Oath.ABJURE:
+		Oath.ABJURE, DREAD:
 			_fill_abjure()
 		Oath.SENSE:
 			_fill_sense()
@@ -160,7 +170,7 @@ func _grey(text: String, nm: String) -> Control:
 # different parts of the turn, so the window can be open for one of them only.)
 func _why(what: String) -> String:
 	if Channel.left_of(_ch, what) <= 0:
-		return "None left: %s." % ("a long rest brings them back" if what == Oath.SENSE and not Edition.is_2024(_ch) else ("a short rest brings one use back" if Edition.is_2024(_ch) else "a short rest brings it back"))
+		return "None left: %s." % ("a long rest brings it back" if what == DREAD else "a long rest brings them back" if what == Oath.SENSE and not Edition.is_2024(_ch) else ("a short rest brings one use back" if Edition.is_2024(_ch) else "a short rest brings it back"))
 	return str(_net.act_block(Channel.turn_of(_ch, what))) if _net != null and _net.in_fight() and not _net.my_entry().is_empty() else ""
 
 func _go(word: String, can: bool, r: Dictionary) -> Control:
@@ -246,13 +256,16 @@ func _fill_sacred() -> void:
 	_foot.add_child(_go("Light the %s" % str(w.name), true, {"do": Oath.SACRED, "id": str(w.id), "name": str(w.name)}))
 
 func _fill_abjure() -> void:
-	var most := Oath.cha(_ch)
-	var near := _foes.filter(func(x): return int(x.ft) <= Oath.FAR)
+	var dread := _do == DREAD
+	var y24 := Edition.is_2024(_ch)
+	var most := Oath.cha(_ch) if not dread else (999 if y24 else 1)
+	var far := Channel.REACH if dread else Oath.FAR
+	var near := _foes.filter(func(x): return (int(x.ft) <= far or x.get("more", false)) and not x.get("safe", false))
 	if _foes.size():
-		_list.add_child(_head("UP TO %d %s" % [most, "WITHIN 60 FT" if _on_map else "ON THE MAP"]))
+		_list.add_child(_head(("UP TO %d " % most if not dread else "WHO, " if y24 else "ONE ") + ("WITHIN %d FT" % far if _on_map else "ON THE MAP")))
 		var who := _flow()
 		for x in near:
-			who.add_child(_chip(str(x.name), x.id in _picks, func():
+			who.add_child(_chip(str(x.name) + (" · frightened" if x.get("more", false) else ""), x.id in _picks, func():
 				if x.id in _picks:
 					_picks.erase(x.id)
 				else:
@@ -260,14 +273,34 @@ func _fill_abjure() -> void:
 					if _picks.size() > most:
 						_picks.pop_front()
 				_fill(), "Foe_" + str(x.id)))
-		for x in _foes.filter(func(y): return int(y.ft) > Oath.FAR).slice(0, 8):
-			who.add_child(_grey("%s · %d ft" % [x.name, x.ft], "Far_" + str(x.id)))
+		for x in _foes.filter(func(y): return not y in near).slice(0, 8):
+			who.add_child(_grey("%s · %s" % [x.name, "saved" if x.get("safe", false) else "%d ft" % int(x.ft)], "Far_" + str(x.id)))
 		_list.add_child(who)
 	if near.is_empty():
-		_list.add_child(_small("Nobody you can see within 60 ft." if _foes.size() else "Up to %d creature%s you can see within 60 ft of you." % [most, "" if most == 1 else "s"]))
-	_list.add_child(_small("Each makes a WIS save against your DC %d, or is Frightened for 1 minute, or until it takes damage. While it is, its turn is only one of these: move, an action, a bonus action." % Oath.dc(_ch)))
+		_list.add_child(_small("Nobody you can see within %d ft." % far if _foes.size() else "Each creature you choose within 30 ft of you." if dread and y24 else "Up to %d creature%s you can see within %d ft of you." % [most, "" if most == 1 else "s", far]))
+	if not dread:
+		_list.add_child(_small("Each makes a WIS save against your DC %d, or is Frightened for 1 minute, or until it takes damage. While it is, its turn is only one of these: move, an action, a bonus action." % Oath.dc(_ch)))
 	var foes := near.filter(func(x): return x.id in _picks)
+	if dread:
+		var dc := Channel.ClassPlay.dread_dc(_ch)
+		var more: bool = foes.size() == 1 and foes[0].more
+		_list.add_child(_small("Each makes a WIS save against your DC %d, or is Frightened for 1 minute; it saves again as each of its turns ends." % dc if y24 \
+			else "It stays frightened until the end of your next turn: no save." if more \
+			else "It makes a WIS save against your DC %d, or is Frightened until the end of your next turn. An action on that turn keeps it up. One that saves is safe from this for 24 hours." % dc))
+		_foot.add_child(_go(("Keep up the fear" if more else "Frighten %s" % (str(foes[0].name) if foes.size() == 1 else "%d foes" % foes.size() if foes.size() else "them")), foes.size() > 0 or _foes.is_empty(), {"do": DREAD, "foes": foes, "more": more}))
+		return
 	_foot.add_child(_go("Abjure %s" % (str(foes[0].name) if foes.size() == 1 else ("%d foes" % foes.size() if foes.size() else "foes")), foes.size() > 0 or _foes.is_empty(), {"do": Oath.ABJURE, "foes": foes}))
+
+# 2014's: one this Berserker frightened already goes on without a save (more), and one that saved is safe (safe).
+func _dread_foes(l: Array) -> Array:
+	var me := str(_net.my_entry().get("id", "")) if _net != null and _net.in_fight() else ""
+	for x in l:
+		var held: Array = load("res://core/fight.gd").entry(_net.fight, str(x.id)).get("mast", []) if me != "" else []
+		x["more"] = not Edition.is_2024(_ch) and held.any(func(m): return str(m.get("p", "")) == "Held" and str(m.get("cond", "")) == "Frightened" and str(m.get("by", "")) == me)
+		x["safe"] = not Edition.is_2024(_ch) and _net != null and (_net.combat_log as Array).any(func(e): return e.get("saved", false) == true and e.get("undone", false) != true \
+			and str(e.get("to_id", "")) == str(x.id) and str(e.get("by_dev", "")) == _net.my_id() and str(e.get("from", "")).begins_with(DREAD))
+	l.sort_custom(func(a, b): return a.more and not b.more)
+	return l
 
 func _fill_sense() -> void:
 	var y24 := Edition.is_2024(_ch)

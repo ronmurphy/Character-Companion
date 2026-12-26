@@ -29,7 +29,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 # Celestial warlock's Healing Light, the Friday table's).
 const KNOWN := ["Second Wind", "Rage", "Cunning Action", "Healing Light", "Bardic Inspiration",
 	"Flurry of Blows", "Patient Defense", "Step of the Wind", "Innate Sorcery",
-	"Adrenaline Rush", "Large Form", "Draconic Flight", "Dragon Wings", "Holy Nimbus", "Empty Body", "Wholeness of Body", "Steady Aim", "Vanish", "Tireless", "Nature's Veil"]
+	"Adrenaline Rush", "Large Form", "Draconic Flight", "Dragon Wings", "Holy Nimbus", "Empty Body", "Wholeness of Body", "Steady Aim", "Vanish", "Tireless", "Nature's Veil", "Intimidating Presence"]
 
 # Words in a feature's text that make it a bonus action ("As a bonus action, you can…").
 const SNIFF := "(?i)\\b(?:as a|use a|use your|take a|spend a) bonus action\\b"
@@ -427,6 +427,15 @@ static func _known(ch: Dictionary, computed: Dictionary, n: String, res: Diction
 			e.turn = "action"
 			e.ok = int(e.uses.get("left", 0)) >= cost and not Effects.is_on(ch, n)
 			e.note = "On now" if Effects.is_on(ch, n) else ("It takes your Action" if e.ok else "Not enough ki points: it takes %d (%d left)" % [cost, int(e.uses.get("left", 0))])
+			return e
+		"Intimidating Presence":  # a 2024 Berserker's (14; core/class_play.gd DREAD); 2014's is an action (ui/turn_ui.gd)
+			if rules(ch) != "2024":
+				return {}
+			var e := _entry(n, "Features", "Each creature you choose within 30 ft: a WIS save, or Frightened for a minute", "dread", _uses(tr))
+			e.btns = ["Choose ›"]
+			if not e.ok and int(res.get("Rage", {}).get("max", 0)) > int(res.get("Rage", {}).get("used", 0)):
+				e.ok = true
+				e.note = "Used: once more takes a Rage"
 			return e
 		"Nature's Veil":  # a 2024 ranger's (14)
 			var e := _entry(n, "Features", "Invisible until the end of your next turn", "veil", _uses(tr))

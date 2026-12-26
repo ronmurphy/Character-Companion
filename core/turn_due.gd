@@ -9,6 +9,7 @@
 #     "area":  h {name, dice, type}, burns, list: [{id, dev, name, far, on}] (an aura, a barbed hide)
 #     "gulp":  id, h, list: [{id, name}] whom it holds (a toad's Swallow, which asks for no save)
 #     "don":   id, on: a shield to put on or take off with this turn's action (core/don.gd), as its player asked last turn
+#     "nap":   id, c (2024's Sleep on it, the condition), ab, dc, heavy: the save again as its next turn ends
 #   and two that wait for no turn, at "now" (the user's pick, 2026-12-25: A of srd-7-14-options-hit-or-drops.jpg):
 #     "harm" for whoever hit an azer up close (core/hit_back.gd heat), gone once it's rolled;
 #     "burst": id, h (core/hit_back.gd burst), list as an area's: a mephit that's down, till the DM has asked who saves.
@@ -124,7 +125,7 @@ static func rows(net, hide := {}) -> Array:
 	var last: Dictionary = net.fight.last if net.fight.get("last") is Dictionary else {}
 	if net.is_dm() and str(last.get("t", now)) != now:
 		for r in _turn(net, Fight.entry(net.fight, str(last.id)), str(last.t), hide):
-			if r.at == "end" and r.kind in ["harm", "area"] and (not r.has("did") or str(r.did.get("on", "")) == now):
+			if r.at == "end" and r.kind in ["harm", "area", "nap"] and (not r.has("did") or str(r.did.get("on", "")) == now):
 				r["late"] = true
 				if not r.has("did"):
 					r.text = "%s, not rolled yet." % str(r.text).get_slice(" as ", 0).trim_suffix(".")
@@ -170,6 +171,7 @@ static func _turn(net, e: Dictionary, t: String, hide: Dictionary) -> Array:
 			if not down:
 				_around(net, e, tk, st, t, out)
 				_gulps(net, e, st, t, out)
+				_nap(net, e, t, out)
 	var did: Dictionary = net.dids()
 	for r in out:
 		var d = did.get(str(r.get("k", "")))
@@ -361,3 +363,28 @@ static func _gulps(net, e: Dictionary, st: Dictionary, t: String, out: Array) ->
 		if held.size():
 			out.append({"k": "%s|gulp|%s" % [t, str(e.id)], "kind": "gulp", "at": "start", "id": str(e.id), "h": h, "list": held, "lead": str(a.get("name", "")).get_slice(" (", 0),
 				"text": "it can swallow whom it holds: Blinded and Restrained inside it. Tap when it happens.", "short": ""})
+
+# 2024's Sleep (SRD 5.2, page 163): Incapacitated "until the end of its next turn, at which point it must repeat the save. If
+# the target fails the second save, the target has the Unconscious condition for the duration." Put on during its own
+# turn, that turn isn't its next one.
+static func _nap(net, e: Dictionary, t: String, out: Array) -> void:
+	_calms(net, e, t, out)
+	var k := "%s|nap|%s" % [t, str(e.id)]
+	var c: Dictionary = Fight.hold(e, "Incapacitated").merged(Fight._cond_of(e, "Incapacitated"))
+	var said := str(c.get("again", ""))
+	var m := RegEx.create_from_string("^(\\w+) save, DC (\\d+)").search(said)
+	var due: bool = m != null and Fight.sleeps_on(e, "Unconscious") and not str(c.get("since", "")) in [t, net._turn_key()]
+	if due or net.dids().has(k):
+		out.append({"k": k, "kind": "nap", "at": "end", "id": str(e.id), "c": c, "ab": m.get_string(1).to_lower() if m != null else "wis", "dc": int(m.get_string(2)) if m != null else 0, "heavy": said.contains("disadvantage"),
+			"lead": "Sleep", "text": "a %s, or it's Unconscious as its turn ends." % said, "short": ""})
+
+# A 2024 Berserker's Intimidating Presence (core/class_play.gd DREAD): "At the end of each of the Frightened creature's
+# turns, the creature repeats the save, ending the effect on itself on a success."
+static func _calms(net, e: Dictionary, t: String, out: Array) -> void:
+	var k := "%s|nap|%s|Frightened" % [t, str(e.id)]
+	var c: Dictionary = Fight.hold(e, "Frightened").merged(Fight._cond_of(e, "Frightened"))
+	var said := str(c.get("again", ""))
+	var m := RegEx.create_from_string("^(\\w+) save, DC (\\d+)").search(said)
+	if m != null or net.dids().has(k):
+		out.append({"k": k, "kind": "nap", "n": "Frightened", "at": "end", "id": str(e.id), "c": c, "ab": m.get_string(1).to_lower() if m != null else "wis", "dc": int(m.get_string(2)) if m != null else 0, "heavy": false,
+			"lead": "Frightened", "text": "a %s, ends it." % said, "short": ""})

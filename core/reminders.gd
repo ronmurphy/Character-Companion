@@ -217,6 +217,8 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 		var who := str(b.get("name", ""))
 		var only: bool = cond.call("Frightened").get("only", false) == true  # a paladin's Abjure Foes (core/oath.gd)
 		var one := " On its turn it does one of these: move, take an action, or take a bonus action. Damage ends it." if only else ""
+		if str(cond.call("Frightened").get("again", "")) != "":  # a Berserker's Intimidating Presence
+			one += " A %s, as the turn ends, ends it." % cond.call("Frightened").again
 		if who != "":
 			put.call("Frightened", ("Frightened of %s: move, or an action, or a bonus action%s" if only else "Frightened of %s: can't go closer%s") % [who, left.call("Frightened")], "Frightened of %s: %s can't move closer, and %s attacks and checks have disadvantage while %s in sight%s." % [who, it, its, "it's" if who == "something" else who + " is", left.call("Frightened")] + one)
 		else:
