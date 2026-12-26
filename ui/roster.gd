@@ -263,8 +263,6 @@ func _welcome_back() -> Control:
 
 # ---------- bottom sheets ----------
 
-var _lift: MarginContainer  # the open sheet's holder, lifted above the on-screen keyboard
-
 # A sheet sliding up from the bottom over a dimmed list; tap outside to close.
 func _sheet(v: Control, tap_out := true) -> ColorRect:
 	var dim := ColorRect.new()
@@ -275,7 +273,15 @@ func _sheet(v: Control, tap_out := true) -> ColorRect:
 	if tap_out:
 		K.on_tap(dim, dim.queue_free)
 		load("res://ui/back_rule.gd").claim(dim, dim.queue_free)  # the phone's Back too
-	var card := K.P(t.sheet, v, [20, 18, 20, 22])
+	# Taller than the screen (Settings on a phone): it scrolls. Its top used to be cut off, out of reach.
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.mouse_filter = Control.MOUSE_FILTER_PASS
+	sc.follow_focus = true
+	K.slim_scrollbar(sc, t)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(v)
+	var card := K.P(t.sheet, sc, [20, 18, 20, 22])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	var holder := MarginContainer.new()
 	holder.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -285,16 +291,30 @@ func _sheet(v: Control, tap_out := true) -> ColorRect:
 		holder.add_theme_constant_override("margin_" + side, K.sheet_side(size.x))
 	holder.add_child(card)
 	dim.add_child(holder)
-	_lift = holder
+	dim.set_meta("holder", holder)
+	dim.set_meta("scroll", sc)
+	v.minimum_size_changed.connect(_fit_sheet.bind(dim))
+	_fit_sheet(dim)
 	return dim
 
-# Keep the open sheet above the on-screen keyboard (phones); 0 on the laptop.
-func _process(_d: float) -> void:
-	if not is_instance_valid(_lift):
+# Keeps an open sheet above the on-screen keyboard (phones; 0 on the laptop) and below the screen's top.
+func _fit_sheet(dim: Control) -> void:
+	var holder: MarginContainer = dim.get_meta("holder")
+	var sc: ScrollContainer = dim.get_meta("scroll")
+	if sc.get_child_count() == 0:
 		return
-	var want := int(K.keyboard(self) + 8 * K.S)
-	if _lift.get_theme_constant("margin_bottom") != want:
-		_lift.add_theme_constant_override("margin_bottom", want)
+	var low := int(K.keyboard(self) + 8 * K.S)
+	if holder.get_theme_constant("margin_bottom") != low:
+		holder.add_theme_constant_override("margin_bottom", low)
+	var room := size.y - low - (30 + 18 + 22) * K.S  # under the status bar, less the card's own edges
+	var high := maxf(80 * K.S, minf(room, ceilf((sc.get_child(0) as Control).get_combined_minimum_size().y)))
+	if not is_equal_approx(sc.custom_minimum_size.y, high):
+		sc.custom_minimum_size.y = high
+
+func _process(_d: float) -> void:
+	for dim in overlay.get_children():
+		if dim.has_meta("holder") and not dim.is_queued_for_deletion():
+			_fit_sheet(dim)
 
 func _ask_remove(ch: Dictionary, name: String) -> void:
 	var v := K.VB(12)
@@ -398,7 +418,18 @@ func _gear_menu() -> void:
 	# Which build this is (the user, 2026-12-07: "which build was the laptop running?").
 	var stamp = JSON.parse_string(FileAccess.get_file_as_string("res://build_stamp.json")) if FileAccess.file_exists("res://build_stamp.json") else null
 	v.add_child(K.L("Build " + (str(stamp.get("built", "?")) if stamp is Dictionary else "from the editor"), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
+	# A row flipped near the bottom stays in view: Settings is made again after each tap.
+	var was := 0
+	for d in overlay.get_children():
+		if d.has_meta("settings"):
+			was = d.get_meta("scroll").scroll_vertical
 	dim[0] = _sheet(v)
+	dim[0].set_meta("settings", true)
+	if was > 0:
+		for i in 3:  # its rows get their height over a frame or two
+			await get_tree().process_frame
+		if is_instance_valid(dim[0]):
+			dim[0].get_meta("scroll").scroll_vertical = was
 
 func _update_changed() -> void:
 	if is_inside_tree():
