@@ -22,6 +22,7 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Font of Magic: the points | p. 43 | p. 66 | `core/maker.gd class_uses` | maker | right |
 | Font of Magic: slots into points, points into slots | p. 43 | p. 66 | `core/slots_back.gd magic`: 2024 asks a sorcerer level for each slot, and a slot into points is free; under the points on the sheet, and in the bonus actions | slots_back | **fixed** |
 | Metamagic: which options, how many | p. 44 | p. 66–67 | `core/maker.gd asks` | maker | right |
+| Metamagic: one given up for another at a Sorcerer level | not in it | p. 66 | `core/swap_option.gd`, the level-up window's "Swap one you know" (`ui/level_up.gd _swap_part`) | swap_option | **fixed** |
 | Metamagic, Quickened Spell | p. 44 | p. 67 | `core/bonus.gd`, `ui/sheet.gd _cast` | srd_fixes | right |
 | Metamagic, Subtle Spell | p. 44 | p. 67 | `core/materials.gd`: past what stops a casting | materials | right |
 | Metamagic, the other options, asked as the spell is cast | p. 44 | p. 66–67 | `core/metamagic.gd` (which spell takes which, the points, what each does), the buttons in the opened spell (`ui/sheet.gd _meta_box`), `ui/empower.gd` after the damage, Seeking after a miss (`core/again.gd`) | metamagic | **fixed** |
@@ -45,6 +46,7 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 |---|---|---|---|---|---|
 | Pact Magic: its slots, back on a short rest | p. 46 | p. 71–72 | `core/play.gd short_rest` | hp_rest | right |
 | Eldritch Invocations: which, their prerequisites, what they do | p. 48–50 | p. 71–74 | `core/invocations.gd` | invocations | right |
+| Eldritch Invocations: one given up for another at a Warlock level (2024: not one that another needs) | p. 48 | p. 71 | `core/swap_option.gd`, the same button | swap_option | **fixed** |
 | Repelling Blast: 10 ft away | p. 49 | p. 74 | `core/class_play.gd repels`: the DM's device moves it, as the Push mastery; 2014 any size | class_leftovers | **fixed** |
 | Lifedrinker: 2014 CHA necrotic on each hit; 2024 1d6 once a turn, a type picked | p. 49 | p. 73 | `core/class_play.gd lifedrinker`; 2024 also asks for a Hit Die to heal (`ui/sheet.gd _drink_heals`) | sorcerer_warlock_wizard | **fixed** |
 | Eldritch Smite: a pact slot, 1d8 and 1d8 a slot level, Prone | | p. 72 | `core/class_play.gd eldritch_smite`; Prone is said on the DM's card and set by the DM | sorcerer_warlock_wizard | **fixed** |
@@ -85,5 +87,4 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 1. Metamagic on Eldritch Blast's beams (Distant, Empowered, Quickened, Seeking), and on 2024's True Strike.
 2. High levels: Overchannel, Spell Mastery, Signature Spells, Draconic Presence, Dragon Companion, Arcane Apotheosis,
    2014's Elemental Affinity resistance for a point.
-3. Giving one up for another at a level-up: an Eldritch Invocation (both years), 2024's Metamagic, and a 2024 Fighter's
-   Fighting Style. The level-up only adds.
+3. (Done 2026-12-26: giving an invocation, a Metamagic option or a 2024 Fighter's style up for another, `core/swap_option.gd`.)

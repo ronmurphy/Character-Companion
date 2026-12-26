@@ -51,6 +51,7 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Fighting styles (2024: feats) | p. 24 | p. 47 | `core/engine.gd`, `core/play.gd gwf_die` | srd_fixes, srd_duet_1223 | right |
+| The Fighter's style given up for another at a Fighter level (2024; not a Champion's second, nor one taken as a feat) | | p. 47 | `core/swap_option.gd`, `ui/level_up.gd _swap_part` | swap_option | **fixed** |
 | Second Wind: 1d10 + level; 2024 two to four uses, one back on a short rest | p. 24 | p. 48 | `core/bonus.gd`, `core/play.gd short_rest` | bonus | right |
 | Weapon Mastery: 3 kinds, to 6; Tactical Master | | p. 47–48 | `core/mastery.gd` | mastery | right |
 | Action Surge: one more action, twice at 17 | p. 25 | p. 48 | `core/table_net.gd attack_acts` | turn_lock | right |

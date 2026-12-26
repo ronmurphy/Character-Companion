@@ -14,6 +14,7 @@ const Edition := preload("res://core/edition.gd")
 const Rewards := preload("res://core/rewards.gd")
 const Multi := preload("res://core/multiclass.gd")
 const Book := preload("res://core/my_book.gd")
+const Swap := preload("res://core/swap_option.gd")
 const MC_SLOTS: Array = preload("res://core/import_ddb.gd").MC_SLOTS
 
 static var _data := {}
@@ -425,7 +426,8 @@ static func feat_cap(ch: Dictionary, name: String) -> int:
 # choice: {die (what the hit die gave), how ("roll" | "own" | "avg" | "max"), text (the roll, said),
 # up: {strength: 2} (the ability scores), feat: {name, text} | {}, why (the scores' source), join (a
 # class the character hasn't got, taken now: ci isn't looked at), skill and tool (the one that class's
-# first level lets you pick; none: the app's pick), picks: {style: ["Defense"], …} (core/maker.gd asks)}
+# first level lets you pick; none: the app's pick), picks: {style: ["Defense"], …} (core/maker.gd asks),
+# swap: {gone, new, picks} (core/swap_option.gd)}
 static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 	var join := str(choice.get("join", ""))
 	if join != "":
@@ -481,7 +483,13 @@ static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 	# A character made in the app (core/maker.gd): what the level's features add as numbers and uses, and
 	# its species' spells. D&D Beyond's characters get theirs from D&D Beyond, but for a class taken here.
 	if ch.get("made") is Dictionary or ch.classes[ci].get("joined", false):
-		load("res://core/maker.gd").grow(ch, rec)
+		# One option given up for another first: the level's own choices are made without it.
+		var swap := Swap.good(ch, ci, to, choice.get("swap"), U.ag(U.dg(choice, "picks"), "pact"))
+		var now := ch
+		if swap.size():
+			rec["swap"] = swap
+			now = Swap.done(ch, ci, swap, rec)
+		load("res://core/maker.gd").grow(now, rec)
 	# With this level's scores in: an ASI's +2 CON gives one more a level, all levels (both years;
 	# Duet's six-area check, 2026-12-17: a hand-set maximum missed it, and the toast said less).
 	rec["hp_add"] = int(max_after(ch, ci, counts, rec.mods)[2])
@@ -577,6 +585,8 @@ static func do_record(ch: Dictionary, rec: Dictionary) -> bool:
 		Book.carry(ch, rec.sub_book)
 	if ch.classes[ci].get("joined", false):
 		load("res://core/maker.gd").casting(ch, ci)
+	if rec.get("swap") is Dictionary:
+		rec.swap["took"] = Swap.off(ch, str(rec.swap.key), str(rec.swap.gone))
 	_set_uses(ch, rec.get("res", []), "to")
 	if not (ch.get("hp") is Dictionary):
 		ch["hp"] = {"base": 0, "bonus": 0, "override": null}
@@ -681,6 +691,8 @@ static func undo(ch: Dictionary, ci: int) -> bool:
 	ch["features"] = U.ag(ch, "features").filter(func(f): return str(f.get("levelUp", "")) != id)
 	ch["resources"] = U.ag(ch, "resources").filter(func(r): return str(r.get("levelUp", "")) != id)
 	ch["spells"] = U.ag(ch, "spells").filter(func(x): return str(x.get("levelUp", "")) != id)
+	if r.get("swap") is Dictionary:
+		Swap.back(ch, r.swap)
 	FillIn.regrow(ch)
 	if r.get("slots_after") is Dictionary and r.get("slots_before") is Dictionary:
 		var before: Dictionary = r.slots_before

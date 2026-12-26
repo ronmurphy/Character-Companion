@@ -1234,9 +1234,7 @@ static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Arra
 	if sub == "":
 		sub = _sub_of(ch.classes[ci])
 	var out := []
-	var ask := func(key: String, title: String, n: int, from: Array, pick: Array) -> void:
-		var ids: Array = from.map(func(e): return e.id)
-		out.append({"key": key, "title": title, "n": mini(n, from.size()), "from": from, "pick": pick.filter(func(x): return x in ids).slice(0, n), "cn": cn})
+	var ask := _asker(out, cn)
 	var mods := U.ag(ch, "modifiers") + U.ag(rec, "mods")
 	var subs := func(type: String) -> Array: return mods.filter(func(m): return m.type == type).map(func(m): return m.subType)
 	var skills := func(good: Callable) -> Array: return Rules.SKILLS.filter(func(s): return good.call(s[0])).map(func(s): return {"id": s[0], "name": s[2], "text": ""})
@@ -1307,6 +1305,17 @@ static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Arra
 		ask.call("tongues", "A language your favored enemies speak" if y == "2014" else ("One more language" if tn == 1 else "Two more languages"), tn, l, l.map(func(e): return e.id))
 	_inside(ch, y, cn, rec, out, ask)
 	return out.filter(func(a): return int(a.n) > 0)
+
+static func _asker(out: Array, cn: String) -> Callable:
+	return func(key: String, title: String, n: int, from: Array, pick: Array) -> void:
+		var ids: Array = from.map(func(e): return e.id)
+		out.append({"key": key, "title": title, "n": mini(n, from.size()), "from": from, "pick": pick.filter(func(x): return x in ids).slice(0, n), "cn": cn})
+
+# Only the choices inside one option (core/swap_option.gd), with the picks made in them so far.
+static func inside(ch: Dictionary, cn: String, key: String, id: String, picks: Dictionary) -> Array:
+	var out := [{"key": key, "n": 1, "from": [{"id": id}], "pick": [id]}]
+	_inside(ch, _year(ch), cn, {"picks": picks}, out, _asker(out, cn))
+	return out.slice(1).filter(func(a): return int(a.n) > 0)
 
 static func _listed(all: Dictionary, names: Array) -> Array:
 	var by_name := names.duplicate()
@@ -1454,10 +1463,10 @@ static func _choose(ch: Dictionary, rec: Dictionary, a: Dictionary, ids: Array, 
 				_put(ch, rec, "features", f, "Eldritch Invocations", text if of == "" or _year(ch) == "2014" else "For %s.\n%s" % [of, text])
 				_invoked(ch, rec, id, of)
 			"tome", "warrior":
-				_sub_spell(ch, rec, id, a.cn)
+				_sub_spell(ch, rec, id, a.cn, {"of": "Pact of the Tome"} if a.key == "tome" else {})
 			"tome_rituals":
 				if _year(ch) == "2024":
-					_sub_spell(ch, rec, id, a.cn)
+					_sub_spell(ch, rec, id, a.cn, {"of": "Pact of the Tome"})
 				else:  # Book of Ancient Secrets: "You can't cast the spells except as rituals"
 					var x := _class_spell(SrdSpells.find(id, "2014"), a.cn)
 					x.merge({"source": "Book of Ancient Secrets", "apart": true, "usesSlot": false, "castingTime": str(x.castingTime) + " + 10 minutes",

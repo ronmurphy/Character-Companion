@@ -22,6 +22,7 @@ const FillCard := preload("res://ui/fill_card.gd")
 const AgentLink := preload("res://core/agent_link.gd")
 const Maker := preload("res://core/maker.gd")
 const Build := preload("res://core/build_plan.gd")
+const Swap := preload("res://core/swap_option.gd")
 
 var s  # the sheet (ui/sheet.gd)
 var t: Dictionary
@@ -44,6 +45,7 @@ static func open_level(sheet, ci: int) -> void:
 	w._start(sheet)
 	w.st = {"ci": maxi(0, ci), "how": "", "die": 0, "text": "", "pick": "", "up": {}, "other": "", "sub": "", "sub_text": "", "wz": "", "wz_ids": [], "wz_off": {}, "wz_note": "",
 		"rolls": {}, "other_class": false, "join": "", "skill": "", "tool": "",  # another class: the row open, the one taken, what it lets you pick
+		"swap": {"open": false, "gone": "", "new": ""},  # an option given up for another
 		"picks": {}, "read": {}, "rest": Build.rest(w.ch), "by_plan": false}  # the choices inside the level; the build's levels to come
 	if st_follows(w, ci):
 		w._by_plan()
@@ -188,6 +190,8 @@ func _fill_xp() -> void:
 			var r := LevelUp.last_of(ch, ci)
 			v.add_child(_small("Take back %s %d%s? Its %d hit points, and what it added (scores, a feat, features, slots), go too." % [str(c.get("name", "")), int(r.get("to", 0)),
 				", and the class with it" if int(r.get("from", 1)) == 0 else "", int(r.get("hp_add", 0))], t.text))
+			if r.get("swap") is Dictionary:
+				v.add_child(_small("%s comes back, and %s goes." % [r.swap.gone, r.swap.new], t.text))
 			v.add_child(K.HB(10, [s._button("Keep it", t.roll_btn, t.text, func():
 				st.undo = -1
 				_fill_xp()), s._button("Take it back", t.roll_btn, t.danger, func():
@@ -291,6 +295,7 @@ func _fill_level() -> void:
 		_asi_part(p)
 	for a in _asks(p):
 		_ask_part(a)
+	_swap_part(p)
 	_new_part(p)
 	_wizard_part(p)
 	_auto_part(p)
@@ -371,6 +376,7 @@ func _reset(ci: int, other: bool, join: String) -> void:
 	st.other = ""
 	st.picks = {}
 	st.read = {}
+	st.swap = {"open": false, "gone": "", "new": ""}
 	st.by_plan = false
 	st.how = ""  # another class's hit die may be another size; one rolled is remembered by its size (_hp_part)
 	st.die = 0
@@ -478,7 +484,103 @@ func _asks(p: Dictionary) -> Array:
 	var of_feat := Maker.feat_asks(_who(), str(st.pick) if str(p.asi) != "" else "", gained)  # Skilled's three skills
 	if not (ch.get("made") is Dictionary or p.joins or U.ag(ch, "classes")[int(st.ci)].get("joined", false)):
 		return of_feat
-	return of_feat + Maker.asks(_who(), _ci(), int(p.to), "" if str(st.sub) in ["", "other"] else str(st.sub), gained)
+	var now := _who()
+	var swap := _swap(p)  # with one given up for another, the level's own choices are the ones left then
+	if swap.size():
+		now = Swap.done(now, _ci(), swap)
+	return of_feat + Maker.asks(now, _ci(), int(p.to), "" if str(st.sub) in ["", "other"] else str(st.sub), gained)
+
+# ---------- one you know for another (core/swap_option.gd; the user's pick A, 2026-12-26) ----------
+
+# The swap as it stands, {} until both are picked (or when the rules don't allow it any more).
+func _swap(p: Dictionary) -> Dictionary:
+	if not st.swap.open:
+		return {}
+	var picks := {}
+	for k in st.picks:
+		if str(k).begins_with("swap_"):
+			picks[str(k).trim_prefix("swap_")] = st.picks[k]
+	return Swap.good(_who(), _ci(), int(p.to), {"gone": st.swap.gone, "new": st.swap.new, "picks": picks}, U.ag(st.picks, "pact"))
+
+func _swap_to(gone: String, new_one: String, open := true) -> void:
+	st.swap = {"open": open, "gone": gone, "new": new_one}
+	for box in [st.picks, st.read]:  # the choices inside the one that was lit
+		for k in box.keys():
+			if str(k).begins_with("swap_"):
+				box.erase(k)
+	_refill()
+
+func _swap_part(p: Dictionary) -> void:
+	var mine := Swap.mine(_who(), _ci())
+	if mine.is_empty():
+		return
+	var k := Swap.kind(_who(), _ci())
+	var one: bool = k.key == "style"
+	if not st.swap.open:
+		var more: Control = s._toggle(("Swap your fighting style" if one else "Swap one you know") + "  ▾", false, t.accent, _swap_to.bind(str(mine[0].id) if one else "", ""))
+		more.name = "SwapOpen"
+		v.add_child(s._chip_flow([more]))
+		return
+	var gone := str(st.swap.gone)
+	v.add_child(K.gap(2))
+	v.add_child(_head("SWAP YOUR FIGHTING STYLE" if one else "SWAP ONE YOU KNOW: WHICH ONE GOES?"))
+	var chips := []
+	var kept := []
+	for m in mine:
+		var chip: Control
+		if m.id == gone:
+			chip = _gone_chip(str(m.name), _swap_to.bind("", "") if not one else Callable())
+		elif m.why != "":
+			chip = s._toggle(str(m.name), false, t.accent, func(): pass)
+			chip.modulate.a = 0.45
+			kept.append("%s stays: %s needs it." % [m.name, m.why])
+		else:
+			chip = s._toggle(str(m.name), false, t.accent, _swap_to.bind(str(m.id), ""))
+		chip.name = "Gone_" + _plain(str(m.id))
+		chips.append(chip)
+	v.add_child(s._chip_flow(chips))
+	for x in kept:
+		v.add_child(_small(x))
+	if gone != "":
+		v.add_child(_head("AND WHAT COMES INSTEAD?"))
+		var from := Swap.instead(_who(), _ci(), int(p.to), gone, U.ag(st.picks, "pact"))
+		var text := ""
+		chips = []
+		for e in from:
+			var lit: bool = e.id == st.swap.new
+			var chip: Control = s._toggle(str(e.name), lit, t.accent, _swap_to.bind(gone, "" if lit else str(e.id)))
+			chip.name = "New_" + _plain(str(e.id))
+			chips.append(chip)
+			if lit:
+				text = "%s: %s" % [e.name, e.text]
+		v.add_child(s._chip_flow(chips))
+		v.add_child(_small(text, t.text) if text != "" else _small("Tap the one you want. Until then, nothing is swapped."))
+		var swap := _swap(p)
+		if swap.size():
+			for a in Swap.inner(_who(), _ci(), gone, str(swap.new), swap.picks):
+				a.key = "swap_" + str(a.key)
+				_ask_part(a)
+	var keep: Control = s._toggle("Keep it" if one else "Keep them all", false, t.accent, _swap_to.bind("", "", false))
+	keep.name = "SwapKeep"
+	v.add_child(s._chip_flow([keep]))
+
+static func _plain(id: String) -> String:
+	return id.replace(" ", "").replace("'", "").replace(":", "")
+
+# The one that goes: struck through, a tap keeps it after all.
+func _gone_chip(text: String, fn: Callable) -> Control:
+	var l := K.L(text, t.fb, 14, t.danger)
+	var line := ColorRect.new()
+	line.color = t.danger
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.add_child(line)
+	line.set_anchors_and_offsets_preset(Control.PRESET_HCENTER_WIDE)
+	line.offset_top = -0.75 * K.S
+	line.offset_bottom = 0.75 * K.S
+	var c: Control = K.P({"fill": Color(t.danger, 0.10), "radius": 14, "border": t.danger, "bw": 1.4}, l, [12, 6, 12, 6])
+	if fn.is_valid():
+		K.on_tap(c, fn)
+	return c
 
 # One of them: the app's pick lit until the player taps another (as many as the rules give; the oldest lets
 # go), and the words of what's lit, or of the last one tapped.
@@ -878,8 +980,13 @@ func _apply(p: Dictionary) -> void:
 	var sub := str(st.sub_text).strip_edges() if st.sub == "other" else str(st.sub)
 	var fills := _ticked()
 	var learned := []
+	var swap := _swap(p)
+	var picks: Dictionary = st.picks.duplicate(true)
+	for k in st.picks:
+		if str(k).begins_with("swap_"):  # the swap has those
+			picks.erase(k)
 	var rec := LevelUp.apply(ch, int(st.ci), {"die": int(st.die), "how": str(st.how), "text": str(st.text), "up": st.up.duplicate(), "feat": feat, "why": why, "sub": sub,
-		"join": str(st.join), "skill": str(st.skill), "tool": str(st.tool), "picks": st.picks.duplicate(true),
+		"join": str(st.join), "skill": str(st.skill), "tool": str(st.tool), "picks": picks, "swap": swap,
 		"fills": fills.map(func(x): return x.built)})
 	if not rec.is_empty():
 		_wizard_settle(fills, int(rec.to))
@@ -890,6 +997,7 @@ func _apply(p: Dictionary) -> void:
 		return
 	var name := str(U.dg(ch, "identity").get("name", ""))
 	s._toast("Level up", [["%s is level %d: %s %d" % [name, int(rec.total), str(rec["class"]), int(rec.to)], t.text], ["+%d hit points" % int(rec.hp_add), t.success]]
+		+ ([["%s instead of %s" % [swap.new, swap.gone], t.text]] if swap.size() else [])
 		+ ([["Your build's spells: " + ", ".join(learned), t.text]] if learned.size() else []), str(int(rec.total)))
 	# Enough XP for one more: the next one now.
 	if LevelUp.due(ch) > 0:
