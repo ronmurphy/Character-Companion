@@ -52,6 +52,7 @@ const TurnDue := preload("res://core/turn_due.gd")
 const TurnHarm := preload("res://core/turn_harm.gd")
 const TurnDueUi := preload("res://ui/turn_due.gd")
 const HitBackUi := preload("res://ui/hit_back.gd")
+const Don := preload("res://core/don.gd")
 const Moments := preload("res://ui/moments.gd")
 
 var t: Dictionary = {}
@@ -3665,9 +3666,14 @@ func _item_ready(id: String) -> void:
 		if att and not Play.set_attuned(ch, id, true):
 			_bonus_toast(str(it.get("name", "")), "You're attuned to another one of these: one copy at a time." if Play.copy_attuned(ch, id) else "Three items are attuned already: end one's attunement on the Gear tab first.")
 			return
+		var sh = _sheet()
+		if hand and Don.kind(it) != "" and sh != null and sh._don_asks():  # an Animated Shield in a fight: with your action, as any shield
+			if att:
+				sh._changed()
+			sh._don(id, true)
+			return
 		if hand:
 			Play.set_equipped(ch, id, true)
-		var sh = _sheet()
 		if sh != null:
 			sh._changed()
 		net.turn_changed.emit()
@@ -4346,9 +4352,7 @@ func wild_trade() -> void:
 # healing, Rage. Healing that went to another player stays theirs (the DM can fix it).
 # The Action's (undo.turn "action": Tireless, a potion with it) is kept apart from the bonus action's: a turn has both.
 func _bonus_undo_keep(undo: Dictionary) -> void:
-	var tu: Dictionary = net.my_turn()
-	if not tu.is_empty():
-		tu["act_undo" if str(undo.get("turn", "")) == "action" else "bonus_undo"] = undo
+	net.undo_keep(undo)
 
 func _bonus_undo(of := "bonus_undo") -> String:
 	var tu: Dictionary = net.my_turn()
@@ -4416,6 +4420,8 @@ func _bonus_undo_said(u: Dictionary, of: String, tu: Dictionary) -> String:
 		var don = Play.item(ch, str(u.don.id))
 		if don is Dictionary:
 			Play.set_equipped(ch, str(u.don.id), not u.don.on)
+			if u.don.get("swap", false):
+				Don.clear(ch)  # the other shield, for next turn: not that either
 			back.append("the %s is %s again" % [str(don.get("name", "")), "off" if u.don.on else "on"])
 	if u.get("aim", false):
 		if str(tu.get("aim", "")) == "used":

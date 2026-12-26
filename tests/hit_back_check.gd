@@ -6,7 +6,7 @@ extends "res://tests/turn_start_check.gd"
 
 const HitBack := preload("res://core/hit_back.gd")
 const HitBackUi := preload("res://ui/hit_back.gd")
-const COUNT := 117
+const COUNT := 120
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -230,6 +230,19 @@ func _burst() -> void:
 	net._harm_tidy()
 	net.hurt_token("mm", 5, "Goblin", "slashing")
 	ok("up again and down again: it bursts again", _rows("burst").size() == 1, [_rows("burst"), net.fight.get("did")])
+	net.role = "guest"  # the DM at a player's table: their own mark holds till the host has it, though this line had one before
+	net.due_did("burst|mm", {"t": "no burst"})
+	ok("…a guest DM's tap counts at once", str(net.dids().get("burst|mm", {}).get("t", "")) == "no burst" and not net.dids()["burst|mm"].has("up"), net.dids())
+	net.fight.did["burst|mm"] = {"t": "no burst", "on": "later"}
+	ok("…and the host's own word after it", str(net.dids()["burst|mm"].get("on", "")) == "later" and net._did_here.is_empty(), [net.dids(), net._did_here])
+	net.role = "host"
+	# Another map on the DM's screen: a creature with no token there is no less dead.
+	Fight.entry(net.fight, "mm")["slain"] = true
+	var toks: Array = net.host_rec().tokens
+	net.host_rec()["tokens"] = toks.filter(func(x): return x.id != "mm")
+	net._harm_tidy()
+	ok("no token on the map shown: still dead, its burst still done", Fight.entry(net.fight, "mm").get("slain") == true and not net.fight.did["burst|mm"].has("up"), [Fight.entry(net.fight, "mm"), net.fight.did])
+	net.host_rec()["tokens"] = toks
 	await _dm_done()
 
 func _burst_more() -> void:

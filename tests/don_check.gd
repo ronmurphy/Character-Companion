@@ -4,7 +4,7 @@
 extends "res://tests/turn_start_check.gd"
 
 const Don := preload("res://core/don.gd")
-const ALL_DON := 55
+const ALL_DON := 82
 const LEATHER := {"id": "le", "name": "Leather Armor", "equipped": true, "quantity": 1, "armor": {"type": "light", "ac": 11}}
 const SCALE := {"id": "sc", "name": "Scale Mail", "equipped": false, "quantity": 1, "armor": {"type": "medium", "ac": 14}}
 const PLATE := {"id": "pl", "name": "Plate Armor", "equipped": false, "quantity": 1, "armor": {"type": "heavy", "ac": 18}}
@@ -22,6 +22,11 @@ func _run() -> void:
 	await _swap()
 	await _armor()
 	await _no_fight()
+	await _surge()
+	await _split()
+	await _missed_end()
+	await _under_the_card()
+	await _other_ways()
 	if ran != ALL_DON:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_DON is old)" % [ran, ALL_DON])
 		failed += 1
@@ -96,6 +101,7 @@ func _a_shield(y: String) -> void:
 	c = await _card()
 	ok("…the action's gone: no Use my action, but a reminder", c != null and c.find_child("Don_act", true, false) == null and _words_of(c).contains("Your action is used this turn. / Remind me next turn"), _words_of(c))
 	ok("…taken: still off, and no line yet to say it's done", await _press(c, "turn") and not _is_on("sh") and Don.later(me).get("at") == "turn", Don.later(me))
+	ok("…nor in this same turn, with no action left to put it on", _rows("don").is_empty(), _rows("don").map(_said))
 	net.fight.cur = "w1"
 	ok("…the wolf's turn: no line", _rows("don").is_empty())
 	_my_turn()
@@ -136,6 +142,7 @@ func _swap() -> void:
 	ok("another shield: the one held comes off first, an action each", _words_of(c).contains("The Shield comes off first, and each takes an action"), _words_of(c))
 	await _press(c, "act")
 	ok("…this turn: the old one off, the new one not on yet", not _is_on("sh") and not _is_on("s2") and net.my_turn().get("action", false) == true)
+	ok("…and its line waits for the next one", _rows("don").is_empty() and str(Don.later(me).get("id", "")) == "s2", _rows("don").map(_said))
 	_my_turn()
 	await _tap(_rows("don")[0], "DueDon")
 	await _frames(4)
@@ -161,8 +168,11 @@ func _armor() -> void:
 	await _press(c, "was")
 	ok("It was off already: off at once", not _is_on("pl"))
 	Don.set_later(me, "pl", true, "another fight", "end")
+	net.held = [{"id": "another fight", "on": true, "round": 2, "cur": "", "list": []}]
 	net._my_fight_over(was)
-	ok("what waited in another fight isn't put on by this one's end", not _is_on("pl") and Don.later(me).is_empty())
+	ok("what waited in another fight that's still on isn't put on by this one's end", not _is_on("pl") and not Don.later(me).is_empty())
+	net.held = []
+	Don.clear(me)
 	Don.set_later(me, "pl", true, str(was.id), "end")
 	me.items = me.items.filter(func(i): return i.id != "pl")
 	ok("sold meanwhile: nothing waits", Don.due(me, str(was.id), "end").is_empty() and Don.fight_over(me, str(was.id)) == "")
@@ -183,4 +193,128 @@ func _no_fight() -> void:
 	sh._toggle_equip("pl")
 	await _frames(4)
 	ok("no fight: one tap", not _is_on("pl"))
+	await _player_done()
+
+# ---------- the review of 2026-12-25 ----------
+
+# Two actions in a turn: the swap done in one, and "Not used after all" gives both back.
+func _surge() -> void:
+	var sh: Control = await _with("2024", [SHIELD, SHIELD.merged({"id": "s2", "name": "Shield, +1", "equipped": false, "armor": {"type": "shield", "ac": 3}}, true)])
+	_my_turn()
+	sh._toggle_equip("s2")
+	await _press(await _card(), "act")
+	net.turn_use("surge")
+	sh._toggle_equip("s2")
+	var c: Control = await _card()
+	ok("Action Surge after the old shield came off: Use my action, or Never mind", c != null and c.find_child("Don_act", true, false) != null and c.find_child("Don_never", true, false) != null, _words_of(c))
+	await _press(c, "act")
+	ok("…on, the same turn", _is_on("s2") and not _is_on("sh") and int(net.my_turn().get("acts", 0)) == 2, net.my_turn())
+	var said: String = ui._bonus_undo("act_undo")
+	ok("…Not used after all: the new one off, the old one on again, nothing waiting", _is_on("sh") and not _is_on("s2") and Don.later(me).is_empty() and said.contains("the Shield, +1 is off again") and said.contains("the Shield is on again"), said)
+	ok("…and both actions there again", int(net.my_turn().get("acts", 0)) == 0 and not net.my_turn().get("action", false), net.my_turn())
+	await _player_done()
+
+# The DM is with the others: this player's fight waits, and still counts.
+func _split() -> void:
+	var sh: Control = await _with("2014", [PLATE, SHIELD.merged({"equipped": false}, true)])
+	_my_turn()
+	var mine: Dictionary = net.fight
+	mine["id"] = "mine"
+	net.fight = {"id": "theirs", "on": true, "round": 1, "cur": "x1", "list": [{"id": "x1", "name": "Rat", "dev": "", "init": 3, "d": 3, "tie": 1, "conds": []}]}
+	net.held = [mine]
+	sh._toggle_equip("pl")
+	var c: Control = await _card()
+	ok("a fight that waits for the DM: plate asks too", c != null and not _is_on("pl"))
+	await _press(c, "end")
+	ok("…and waits for that fight's end, not the other one's", str(Don.later(me).get("fight", "")) == "mine", Don.later(me))
+	net._my_fight_over(net.fight)
+	ok("…the others' fight ends: not on yet", not _is_on("pl") and not Don.later(me).is_empty())
+	sh._toggle_equip("sh")
+	c = await _card()
+	ok("…a shield: a reminder, no action to use", c != null and c.find_child("Don_act", true, false) == null and c.find_child("Don_turn", true, false) != null, _words_of(c))
+	await _press(c, "cancel")
+	net.fight = {}
+	net.held = []
+	net._my_fight_over(mine)
+	ok("…her own fight is over: on", _is_on("pl") and Don.later(me).is_empty())
+	await _player_done()
+
+# Its end is never heard of as hers: the DM took her out of it, or the app was closed.
+func _missed_end() -> void:
+	var sh: Control = await _with("2014", [PLATE])
+	_my_turn()
+	sh._toggle_equip("pl")
+	await _press(await _card(), "end")
+	net.fight.list = net.fight.list.slice(1)
+	net._don_late()
+	ok("taken out of the fight: the plate still waits for its end", not _is_on("pl") and not Don.later(me).is_empty())
+	var was: Dictionary = net.fight
+	net.fight = {}
+	net._my_fight_over(was)
+	ok("…over: on", _is_on("pl") and Don.later(me).is_empty())
+	Play.set_equipped(me, "pl", false)
+	Don.set_later(me, "pl", true, "last week's", "end")
+	net.role = "guest"
+	net._guest_message({"t": "fight", "f": {}, "held": []})
+	ok("the app was closed as it ended: on as the table says there's no fight", _is_on("pl") and Don.later(me).is_empty())
+	net.role = "host"
+	await _player_done()
+
+# The fight ends while the card is up.
+func _under_the_card() -> void:
+	var sh: Control = await _with("2024", [PLATE, SHIELD, SHIELD.merged({"id": "s2", "name": "Shield, +1", "equipped": false, "armor": {"type": "shield", "ac": 3}}, true)])
+	for x in [["pl", "end"], ["s2", "act"]]:
+		_my_turn()
+		var was: Dictionary = net.fight
+		sh._toggle_equip(x[0])
+		var c: Control = await _card()
+		net.fight = {}
+		await _press(c, x[1])
+		ok("the fight ends under the card, then \"%s\": on at once, nothing left waiting" % x[1], _is_on(x[0]) and Don.later(me).is_empty(), Don.later(me))
+		net.fight = was
+	ok("…and one shield, not none", _is_on("s2") and not _is_on("sh"))
+	await _player_done()
+
+# An Animated Shield's own Equip, the assistant, a bag, a shield she isn't trained with.
+func _other_ways() -> void:
+	var bag := {"id": "bg", "name": "Backpack", "equipped": false, "quantity": 1, "isContainer": true}
+	var sh: Control = await _with("2024", [SHIELD.merged({"id": "as", "name": "Animated Shield", "equipped": false, "attuned": true, "requiresAttunement": true}, true), SHIELD, ROPE, bag, LEATHER])
+	_my_turn()
+	ui._item_ready("as")
+	await _frames(3)
+	var b := root.find_children("*", "Label", true, false).filter(func(l): return l.text == "Equip" and l.is_visible_in_tree())
+	ok("an Animated Shield not in hand: Equip, in the turn's own window", b.size() == 1, b.size())
+	tap(_up(b[0]))
+	var c: Control = await _card()
+	ok("…asks for the action, as any shield", c != null and not _is_on("as") and _words_of(c).contains("each takes an action"), _words_of(c))
+	await _press(c, "cancel")
+	var desk = load("res://core/agent_desk.gd").new()
+	desk.ch = me
+	var no: Dictionary = desk.propose([{"op": "equip", "item": "Leather Armor", "on": false}])
+	ok("the assistant, in a fight: not armor", no.get("ok") == false and no.get("error") == "in_fight" and str(no.get("why", "")) == Don.IN_A_FIGHT, no)
+	ok("…a rope, yes", desk.propose([{"op": "equip", "item": "Rope"}]).get("ok") == true)
+	var was: Dictionary = net.fight
+	net.fight = {}
+	var p: Dictionary = desk.propose([{"op": "equip", "item": "Leather Armor", "on": false}])
+	net.fight = was
+	ok("…asked before the fight, Yes in it: not changed, and why", p.get("ok") == true and desk.answer(str(p.id), true) == "in_fight" and _is_on("le") and str(load("res://core/agent_tools.gd").outcome(desk, str(p.id)).content[0].text).contains(Don.IN_A_FIGHT), p)
+	sh._item_id = "sh"
+	sh._move_to("box:bg")
+	await _press(await _card(), "act")
+	ok("a shield into the backpack: off with the action, and in it", not _is_on("sh") and str(Play.item(me, "sh").get("containerId")) == "bg", Play.item(me, "sh"))
+	sh._item_id = "le"
+	sh._move_to("box:bg")
+	await _press(await _card(), "end")
+	ok("…armor: still worn", _is_on("le") and Play.item(me, "le").get("containerId") != "bg")
+	net.fight = {}
+	net._my_fight_over(was)
+	ok("…off and in it once the fight's over", not _is_on("le") and str(Play.item(me, "le").get("containerId")) == "bg", Play.item(me, "le"))
+	net.fight = was
+	me.modifiers = me.modifiers.filter(func(m): return str(m.get("subType", "")) != "shields")
+	mv._changed()
+	_my_turn()
+	sh._toggle_equip("sh")
+	c = await _card()
+	ok("2024, not trained with shields: the card says why the AC stays", _words_of(c).contains("You aren't trained with shields, so it adds nothing to your AC."), _words_of(c))
+	await _press(c, "cancel")
 	await _player_done()

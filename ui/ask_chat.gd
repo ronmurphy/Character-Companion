@@ -860,7 +860,7 @@ func _change(p: Dictionary) -> Control:
 		"stale":
 			v.add_child(K.L("Not changed: the character changed since this was asked. The agent will need to ask again.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		"in_fight":
-			v.add_child(K.L("Not changed: a fight began, and there's no rest during a fight.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+			v.add_child(K.L("Not changed: a fight began. In a fight armor and shields take time: tap it in Gear." if p.get("don", false) else "Not changed: a fight began, and there's no rest during a fight.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		_:
 			v.add_child(K.L("Not changed (%s)" % str(p.status), t.fb, 13, t.text2))
 	var on: bool = p.status == "pending"

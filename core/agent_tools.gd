@@ -571,6 +571,7 @@ static func outcome(desk, id: String) -> Dictionary:
 			return text("applied: the player said Yes. Changed: " + lines + (". That's ONLY words on the Notes tab: the race, skills, features and numbers on the sheet are as they were. Tell the player so; if they asked for more, propose that change now (species, fill_in, …)." if desk.only_notes(p) else ""))
 		"rejected": return text("rejected: the player said No. Nothing changed.")
 		"stale": return text("stale: the character changed before the player answered; nothing changed. Read the sheet again and ask again if still needed.")
+		"in_fight" when p.get("don", false): return text("in_fight: a fight began before the player answered; nothing changed. " + load("res://core/don.gd").IN_A_FIGHT)
 		"in_fight": return text("in_fight: a fight began before the player answered, and there's no rest during a fight; nothing changed. " + Play.NO_REST)
 	return text("pending (id %s): the player hasn't answered yet. Tell them it's waiting in the chat; check later with change_status." % id)
 

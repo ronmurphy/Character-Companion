@@ -135,16 +135,35 @@ static func charges_said(ours: Array) -> String:
 static func save(o: Dictionary) -> Dictionary:
 	return {} if str(o.get("save", "")) == "" else {"p": o.p, "dc": int(o.dc), "y24": o.y24 and str(o.p) != "Stun", "name": "Thunder" if str(o.p) == "Stun" else "Withering"}
 
-# Its charges or its use, spent: false when they're gone meanwhile.
+# Its charges or its use, spent: false when they're gone meanwhile. Spent again (the DM calls that hit a hit after all):
+# what its last charge's d20 did stands again too.
 static func spend(ch: Dictionary, o: Dictionary) -> bool:
 	var it := _item(ch, str(o.id))
 	if it.is_empty():
 		return false
-	return ItemSpells.spend(ch, {"id": o.id, "n": int(o.get("n", 0))}.merged({"dawn": true, "key": str(o.dawn)} if o.has("dawn") else {}))
+	if not ItemSpells.spend(ch, {"id": o.id, "n": int(o.get("n", 0))}.merged({"dawn": true, "key": str(o.dawn)} if o.has("dawn") else {})):
+		return false
+	_swap(it, o, "broken", "whole")
+	some_back(ch, str(o.id), int(o.get("gave", 0)))
+	return true
 
-# …and given back: nothing came of it.
+# …and given back: nothing came of it. Nor of the d20 its last charge asked for: a staff that 1 destroyed is whole again
+# (o.whole, kept by before_last), and a 20's charges (o.gave) go.
 static func unspend(ch: Dictionary, o: Dictionary) -> void:
+	var it := _item(ch, str(o.id))
+	_swap(it, o, "whole", "broken")
+	if int(o.get("gave", 0)) > 0 and it.get("charges") is Dictionary:
+		it.charges["used"] = mini(int(U.num(it.charges.get("max"))), int(U.num(it.charges.get("used"))) + int(o.gave))
 	ItemSpells.unspend(ch, {"id": o.id, "n": int(o.get("n", 0))}.merged({"dawn": true, "key": str(o.dawn)} if o.has("dawn") else {}))
+
+# The item as o[from] has it, and what it was till now in o[to].
+static func _swap(it: Dictionary, o: Dictionary, from: String, to: String) -> void:
+	if it.is_empty() or not (o.get(from) is Dictionary):
+		return
+	o[to] = it.duplicate(true)
+	it.clear()
+	it.merge(o[from])
+	o.erase(from)
 
 # ---------- the last charge ----------
 
@@ -175,6 +194,10 @@ static func last(ch: Dictionary, id: String) -> Dictionary:
 		return {}
 	var w := one.get_string(1) if one != null else ""
 	return {"id": id, "item": str(it.name), "one": w, "how": "" if w == "" else ("weak" if w.contains("retains") else ("plain" if w.contains("nonmagical") else "gone")), "back": "%s+%s" % [back.get_string(1), back.get_string(2)] if back != null else ""}
+
+# Before that d20 does anything: the item as it is, with the hit that spent its last charge (o, for unspend).
+static func before_last(ch: Dictionary, o: Dictionary) -> void:
+	o["whole"] = _item(ch, str(o.id)).duplicate(true)
 
 # The d20 came up a 1.
 static func spent_out(ch: Dictionary, id: String, l: Dictionary) -> void:

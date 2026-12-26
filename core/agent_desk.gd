@@ -11,6 +11,7 @@ const U := preload("res://core/util.gd")
 const Portraits := preload("res://core/portraits.gd")
 const Rules := preload("res://core/engine.gd")
 const Play := preload("res://core/play.gd")
+const Don := preload("res://core/don.gd")
 const SRDItems := preload("res://core/srd_items.gd")
 const Voice := preload("res://core/agent_voice.gd")
 const FillIn := preload("res://core/fill_in.gd")
@@ -318,6 +319,8 @@ func propose(ops: Array, note := "") -> Dictionary:
 	ops = checked
 	if ops.any(func(o): return o is Dictionary and str(o.get("op", "")) == "rest") and load("res://core/table_net.gd").fight_now():
 		return {"ok": false, "error": "in_fight", "why": Play.NO_REST}
+	if _dons(ops):
+		return {"ok": false, "error": "in_fight", "why": Don.IN_A_FIGHT}
 	var trial: Dictionary = ch.duplicate(true)
 	var before := snapshot(trial)
 	for o in ops:
@@ -366,6 +369,13 @@ static func only_notes(p: Dictionary) -> bool:
 
 # The player's answer. Yes applies it, unless the character changed since it was asked
 # (then it's "stale" and the agent has to ask again with fresh numbers).
+# Armor or a shield on or off, for a player in a fight: it takes time, and their own Gear asks (core/don.gd).
+func _dons(ops: Array) -> bool:
+	var net = load("res://core/table_net.gd").running(Engine.get_main_loop())
+	if net == null or Don.fight(net).is_empty() or not (is_same(net.ch, ch) or (str(ch.get("id", "")) != "" and str(net.ch.get("id", "")) == str(ch.id))):
+		return false
+	return ops.any(func(o): return o is Dictionary and str(o.get("op", "")) == "equip" and Don.kind(Play.item(ch, _find_item(ch, o.get("item", "")))) != "")
+
 func answer(id: String, yes: bool) -> String:
 	var p = proposals.get(id)
 	if p == null or p.status != "pending":
@@ -378,6 +388,9 @@ func answer(id: String, yes: bool) -> String:
 		p.status = "stale"
 	elif p.ops.any(func(o): return o is Dictionary and str(o.get("op", "")) == "rest") and load("res://core/table_net.gd").fight_now():
 		p.status = "in_fight"  # asked before the fight began (Antigravity's review, 2026-12-13)
+	elif _dons(p.ops):
+		p.status = "in_fight"
+		p["don"] = true
 	else:
 		last_damage = 0
 		var tie: bool = not levelup_tie.is_empty() and only_fills(p.ops) and int(id.substr(1)) >= int(levelup_tie.get("from", 1 << 30))
@@ -393,7 +406,7 @@ func answer(id: String, yes: bool) -> String:
 				Portraits.save_bytes(str(ch.get("id", "")), portrait_offers[str(o.url)])
 				portrait_offers.erase(str(o.url))
 		p.status = "applied"
-	_log("change", "%s: %s" % [{"applied": "Yes, done", "rejected": "No", "stale": "Not changed (the sheet changed first)", "in_fight": "Not changed (no rest during a fight)"}.get(p.status, str(p.status)), "; ".join(p.lines)])
+	_log("change", "%s: %s" % [{"applied": "Yes, done", "rejected": "No", "stale": "Not changed (the sheet changed first)", "in_fight": "Not changed (armor and shields take time in a fight)" if p.get("don", false) else "Not changed (no rest during a fight)"}.get(p.status, str(p.status)), "; ".join(p.lines)])
 	changed.emit()
 	if p.status == "applied":
 		applied.emit()

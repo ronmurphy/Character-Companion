@@ -132,7 +132,7 @@ static func rows(net, hide := {}) -> Array:
 				out.append(r)
 	out.append_array(_turn(net, Fight.entry(net.fight, str(net.fight.get("cur", ""))), now, hide))
 	if not net.is_dm() and net.is_my_turn():  # a shield that waited for this turn (core/don.gd)
-		var d: Dictionary = Don.due(net.ch, str(net.fight.get("id", "")), "turn")
+		var d: Dictionary = Don.due(net.ch, str(net.fight.get("id", "")), "turn", now)
 		if d.size():
 			out.append({"k": "don|" + str(d.id), "kind": "don", "at": "start", "id": str(d.id), "on": d.on, "lead": str(d.name), "text": "you wanted to %s: it takes your action." % ("put it on" if d.on else "take it off"),
 				"short": ("%s: put it on?" if d.on else "%s: take it off?") % str(d.name)})

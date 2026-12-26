@@ -1623,10 +1623,15 @@ const DID_WAIT := 10000  # ms: no answer by then, and the line is to do again
 
 func due_did(k: String, r: Dictionary) -> void:
 	if role == "guest":
-		_did_here[k] = {"r": r, "at": Time.get_ticks_msec()}
+		_did_here[k] = {"r": r, "at": Time.get_ticks_msec(), "had": _did_said(k)}
 	fight_op({"op": "did", "k": k, "r": r})
 
-# What's done of what's due: the fight's own, and this device's till the host has it too.
+# What the host has said of that line: "" for nothing.
+func _did_said(k: String) -> String:
+	return JSON.stringify(fight.did[k]) if fight.get("did") is Dictionary and fight.did.has(k) else ""
+
+# What's done of what's due: the fight's own, and this device's till the host has it too (what it says of that line has
+# changed: a creature that died again already had one, from the first time it burst).
 func dids() -> Dictionary:
 	var l: Dictionary = fight.did if fight.get("did") is Dictionary else {}
 	if _did_here.is_empty():
@@ -1634,7 +1639,7 @@ func dids() -> Dictionary:
 	l = l.duplicate()
 	for k in _did_here.keys():
 		var x: Dictionary = _did_here[k]
-		if Time.get_ticks_msec() - int(x.at) > DID_WAIT or l.has(k) != (x.r as Dictionary).is_empty():
+		if Time.get_ticks_msec() - int(x.at) > DID_WAIT or _did_said(k) != str(x.get("had", "")):
 			_did_here.erase(k)
 		elif (x.r as Dictionary).is_empty():
 			l.erase(k)
@@ -1668,9 +1673,11 @@ func _harm_tidy() -> void:
 			if not up.is_empty():
 				TurnDue.begins(self, f, up)
 		for e in f.get("list", []) if f is Dictionary else []:
-			if e.get("slain", false) == true and int(table_token(str(e.id)).get("hp", 1)) > 0:
+			var own: Dictionary = table_token(str(e.get("id", "")))
+			var alive: bool = not own.is_empty() and int(own.get("hp", 1)) > 0  # (no token: another map is on screen, and it's as dead as it was)
+			if e.get("slain", false) == true and alive:
 				e.erase("slain")
-			if f.get("did") is Dictionary and f.did.get("burst|" + str(e.get("id", ""))) is Dictionary and int(table_token(str(e.id)).get("hp", 1)) > 0:
+			if f.get("did") is Dictionary and f.did.get("burst|" + str(e.get("id", ""))) is Dictionary and alive:
 				f.did["burst|" + str(e.id)]["up"] = true  # up again: the next time it dies, it bursts again (core/turn_due.gd bursts)
 			var all := []
 			for r in TurnHarm.of(e):
@@ -3846,6 +3853,7 @@ func _my_fight_over(was: Dictionary) -> void:
 	if role == "" or ch.is_empty() or is_dm_profile(ch):
 		return
 	if not (_dev_in(was, my_id()) or _mine_in(was.get("went"))):
+		_don_late()  # (the DM took them out of it: their armor waited all the same)
 		return  # another room's fight (the party split): nothing of this player's ends with it
 	var Play = load("res://core/play.gd")
 	var conc: String = Play.concentration(ch)
@@ -3862,7 +3870,7 @@ func _my_fight_over(was: Dictionary) -> void:
 	var back := []
 	for k in got:
 		back.append("%d of the %d %s you shot" % [int(got[k][0]), int(got[k][1]), k])
-	var don: String = load("res://core/don.gd").fight_over(ch, str(was.get("id", "")))  # armor that waited for this
+	var don := _don_over(str(was.get("id", "")))  # armor that waited for this
 	if don != "":
 		don = " " + don
 	if (r.ended as Array).is_empty():  # (a Rage that ended is in it)
@@ -3881,6 +3889,29 @@ func _my_fight_over(was: Dictionary) -> void:
 	turn_changed.emit()
 	say("fight_over", "The fight is over. Ended with it: %s.%s%s" % [_and(r.ended), (" " + str(r.said)) if str(r.said) != "" else "",
 		((" You pick up %s." % _and(back)) if not back.is_empty() else "") + don], 12, {"undo_fx": true})
+
+# Armor that waits for a fight's end (core/don.gd), once that fight isn't on any more: this one (id), or one whose end this
+# device missed. In words; "" for none.
+func _don_over(id := "") -> String:
+	var Don = load("res://core/don.gd")
+	var f := str(Don.later(ch).get("fight", ""))
+	if Don.later(ch).is_empty() or (f != id and _busy_fight_ids().has(f)):
+		return ""
+	return Don.fight_over(ch, f)
+
+# The same with nothing else to say: taken out of the fight before it ended, or the app was closed then.
+func _don_late() -> void:
+	var Don = load("res://core/don.gd")
+	if role == "" or ch.is_empty() or is_dm_profile(ch) or Don.later(ch).is_empty():
+		return
+	var said := _don_over()
+	if not Don.later(ch).is_empty():
+		return
+	_saved()
+	if is_inside_tree():
+		_tell_sheets(0)
+	if said != "":
+		say("fight_over", "The fight is over. " + said, 10)
 
 # What ended with the last fight, for 10 minutes after it (the sheet's status row: Keep them;
 # the banner's Undo goes after 12 seconds). [] when nothing, kept or forgotten.
@@ -4877,6 +4908,7 @@ func fight_forget() -> void:
 		for pid in peers:
 			if peers[pid].state == "in":
 				_send_to(peers[pid], {"t": "fight", "f": {}, "held": [], "dropped": true})
+		_don_late()
 
 # A map replaced by an imported copy, or removed (ui/map_view.gd): a fight saved on it goes too, or
 # hosting it again would offer to pick up a fight whose tokens aren't there (the user, 2026-12-21:
@@ -7278,6 +7310,18 @@ func dodging() -> bool:
 func save_more(ab: String, h := {}) -> Dictionary:
 	var adv: Array = (["Dodge"] if ab == "dex" and dodging() else []) + (load("res://core/play.gd").poison_adv(ch, ab, h) if not h.is_empty() else [])
 	return {"adv": adv} if adv.size() else {}
+
+# What "Not used after all" gives back (ui/turn_ui.gd _bonus_undo): the bonus action's, or the action's (undo.turn "action").
+# The action's gives back every action of the turn (Action Surge), so what the one before spent is kept under it.
+func undo_keep(undo: Dictionary) -> void:
+	var tu := my_turn()
+	if tu.is_empty():
+		return
+	var act: bool = str(undo.get("turn", "")) == "action"
+	var had = tu.get("act_undo")
+	if act and had is Dictionary and not is_same(had, undo) and not undo.has("before"):
+		undo["before"] = had
+	tu["act_undo" if act else "bonus_undo"] = undo
 
 # A step of the turn: "attack", "action" (what: Dash, Dodge…), "bonus", "reaction", "surge".
 func turn_use(kind: String, what := "") -> void:
@@ -9982,6 +10026,7 @@ func _guest_message(m: Dictionary) -> void:
 					if m.get("dropped", false) != true:  # the host's No to a saved fight: no rewards
 						_fight_over(w)  # a DM who isn't the host: its rewards
 					_my_fight_over(w)  # a player: what ends with the fight
+			_don_late()  # (one that ended while this app was closed)
 			if in_fight() and str(was.get("id", "")) == str(fight.get("id", "")) and my_entry().is_empty() and _mine_in(was.get("list")) \
 					and _mine_in(fight.get("went")):
 				_walked_out_note()  # out of the room: out of the fight

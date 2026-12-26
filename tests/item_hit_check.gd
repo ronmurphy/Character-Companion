@@ -7,7 +7,7 @@ extends "res://tests/after_hit_check.gd"
 const ItemHit := preload("res://core/item_hit.gd")
 const Ammo := preload("res://core/ammo.gd")
 const Items := preload("res://core/srd_items.gd")
-const Mine := 82
+const Mine := 91
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -17,6 +17,8 @@ func _run() -> void:
 	_arrows()
 	await _dm()
 	await _charges_asked()
+	await _last_undone()
+	await _free_cast()
 	await _bow()
 	if ran != Mine:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or Mine is old)" % [ran, Mine])
@@ -270,7 +272,7 @@ func _charges_asked() -> void:
 	await _frames()
 	tap(_name("Item_thunder"))
 	await _frames()
-	ok("…the two of them together", _label_with("Stunned until your next turn ends") != null and _label_with(" lightning.") != null, (_name("Said") as Label).text)
+	ok("…the two of them together", _label_with("Stunned until your next turn ends") != null and _label_with("d6 lightning") != null, (_name("Said") as Label).text)
 	tap(_name("Item_storm"))
 	await _frames()
 	ok("…or the one that's both, not all three", str((_name("Said") as Label).text).count("lightning") == 1, (_name("Said") as Label).text)
@@ -295,6 +297,72 @@ func _charges_asked() -> void:
 	tap(_name("Send"))
 	await _frames(12)
 	ok("no table: asked right after the roll, its damage on the same message", _label_with("Staff of Thunder and Lightning: Lightning: ") != null, _labels(root).map(func(l): return l.text).slice(-12))
+	sh.queue_free()
+	await _frames()
+
+# The last charge's d20 did something, then the DM calls that hit a miss: no charge was spent, so no d20 either.
+func _last_undone() -> void:
+	var net = Net.get_net(self)
+	var me := armed(["Staff of Striking"], "2014")
+	me.identity["name"] = "Eri"
+	table_of(net, me)
+	net.lock_off = true
+	var sh = load("res://ui/sheet.gd").new().setup(me)
+	root.add_child(sh)
+	await _frames()
+	var it := it_of(me, "Staff of Striking")
+	var top := int(it.charges.max)
+	for d in [1, 20]:
+		it.charges["used"] = top - 1
+		var r: Dictionary = await _shot(net, sh, atk(me, "Staff of Striking"))
+		await _line(net, sh, r, "Staff of Striking")
+		tap(_name("Item_force1"))
+		await _frames()
+		tap(_name("Send"))
+		await _frames(20)
+		var l := {"id": str(it.id), "item": "Staff of Striking", "one": "it's a plain staff", "how": "plain", "back": "1d8+2"}
+		sh._last_done(l, d)
+		sh._last_due.clear()
+		var after := it.duplicate(true)
+		ok("its last charge's d20: %d" % d, str(it.name) == "Quarterstaff" if d == 1 else int(it.charges.used) < top, it)
+		await _line(net, sh, r, "Staff of Striking", {"miss": true})
+		ok("…the DM calls the hit a miss: the staff as it was, that charge back", str(it.name) == "Staff of Striking" and it.charges is Dictionary and int(it.charges.used) == top - 1, it)
+		await _line(net, sh, r, "Staff of Striking")
+		ok("…a hit after all: what the d20 did stands", it == after, [it, after])
+		await _line(net, sh, r, "Staff of Striking", {"miss": true})
+		sh._after_spent.clear()
+	for c in root.get_children():  # (the d20's own card, up since the charge went)
+		if c is Control and c.find_child("LastCharge", true, false) != null:
+			c.queue_free()
+	sh.queue_free()
+	await _frames()
+
+# A spell that costs no charge, from a staff with none left: nothing was its last.
+func _free_cast() -> void:
+	var net = Net.get_net(self)
+	var me := armed(["Staff of the Woodlands"], "2014")
+	table_of(net, me)
+	net.lock_off = true
+	var sh = load("res://ui/sheet.gd").new().setup(me)
+	root.add_child(sh)
+	await _frames()
+	var it := it_of(me, "Staff of the Woodlands")
+	it.charges["used"] = int(it.charges.max)
+	ok("an empty Staff of the Woodlands has a d20 for its last charge", not ItemHit.last(me, str(it.id)).is_empty(), it)
+	var free: Array = load("res://core/item_spells.gd").options(me).filter(func(o): return str(o.spell) == "Pass without Trace")
+	ok("…and Pass without Trace for nothing", free.size() == 1 and int(free[0].cost) == 0, free)
+	sh.cast_from_item(free[0], 0)
+	for i in 60:  # "Who is it for?": you
+		await process_frame
+		var who := root.get_children().filter(func(c): return c.get_script() == load("res://ui/heal_pick.gd") and not c.is_queued_for_deletion())
+		if who.size():
+			await _frames(3)
+			tap(_up(_label("You")))
+			await _frames(3)
+			tap(who[0]._btn)
+			break
+	await _frames(40)
+	ok("…cast: no d20 asked, and the staff is whole", Play.concentration(me) == "Pass without Trace" and sh._last_due.is_empty() and _name("LastCharge") == null and str(it.name) == "Staff of the Woodlands", [Play.concentration(me), sh._last_due])
 	sh.queue_free()
 	await _frames()
 
