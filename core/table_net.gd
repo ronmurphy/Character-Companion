@@ -11117,7 +11117,7 @@ func _got_map(m: Dictionary) -> void:
 	var maps: Array = ch.maps
 	for r in maps:
 		if r is Dictionary and MP.map_file(r) == file:
-			_keep_enc(r.get("tokens", []), mine.tokens)  # sent again (a reconnect): the encounters stay
+			_keep_enc(r.get("tokens", []), mine.tokens, is_dm())  # sent again (a reconnect): the encounters stay
 			break
 	_remember_seen(mine.tokens)
 	for i in maps.size():
@@ -11148,7 +11148,7 @@ func _got_tokens(file: String, toks, feet := 0) -> void:
 			# loot table is rolled when they're beaten (Antigravity, 2026-12-14).
 			var was = r.get("tokens", [])
 			r["tokens"] = _mark_mine(toks)
-			_keep_enc(was, r.tokens)
+			_keep_enc(was, r.tokens, is_dm())
 			_remember_seen(r.tokens)
 			if feet > 0 and r.get("grid") is Dictionary:
 				r.grid["feet"] = feet  # the host changed the square size
@@ -11160,13 +11160,24 @@ func _got_tokens(file: String, toks, feet := 0) -> void:
 # Which encounter each creature came in with: the DM's own device keeps it (at someone else's table the
 # host sends the tokens back without it), whole map or tokens, so the encounter's loot table is rolled
 # when they're beaten (Antigravity, 2026-12-14 and batch 7). Only this device ever set it; one the
-# host sends wins.
-static func _keep_enc(was, toks: Array) -> void:
+# host sends wins. The same for hit points set by hand (hp_set), and, on the DM's, who aimed at whom before one fell
+# (drop_aims): there only this device's word counts, so what restore_aims took off doesn't come back either.
+static func _keep_enc(was, toks: Array, dm := false) -> void:
 	var encs := {}
+	var mine := {}
 	for tk in was if was is Array else []:
+		if tk is Dictionary:
+			mine[str(tk.get("id", ""))] = tk
 		if tk is Dictionary and str(tk.get("enc", "")) != "":
 			encs[str(tk.get("id", ""))] = str(tk.enc)
 	for tk in toks:
+		var had: Dictionary = mine.get(str(tk.get("id", "")), {}) if tk is Dictionary else {}
+		if had.has("hp_set"):
+			tk["hp_set"] = had.hp_set
+		if dm and not had.is_empty():
+			tk.erase("aims_was")
+			if had.has("aims_was"):
+				tk["aims_was"] = had.aims_was
 		if tk is Dictionary and encs.has(str(tk.get("id", ""))) and str(tk.get("enc", "")) == "":
 			tk["enc"] = encs[str(tk.id)]
 

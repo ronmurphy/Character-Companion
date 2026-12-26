@@ -19,7 +19,7 @@ const PlayTest := preload("res://core/play_test.gd")
 const TurnDue := preload("res://core/turn_due.gd")
 const TurnDueUi := preload("res://ui/turn_due.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 105
+const ALL_OF_THEM := 109
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -38,6 +38,7 @@ func _run() -> void:
 	await _not_here(net)
 	await _con_saves(net)
 	_turn_harm(net)
+	_aims_back(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -650,4 +651,32 @@ func _turn_harm(net) -> void:
 	ok("…the DM's Undo takes them off again", int(g.hp) == 100, g.hp)
 	ok("…and it's in a fire aura's list", TurnDue.near(net, toks[2], 5, {"type": "fire"}, false).any(func(x): return x.id == "g1"), TurnDue.near(net, toks[2], 5, {"type": "fire"}, false))
 	net.role = "guest"
+	net.fight = {}
+
+# ---------- a DM who isn't the host: a monster back from 0 HP has its arrows again ----------
+
+func _aims_back(net) -> void:
+	var toks := _my_go(net, hero("Fighter", 5))
+	net._dm = net.my_id()  # the DM, at a player's table
+	toks[0].erase("me")
+	toks[0]["owner"] = "dev1"
+	toks[1].merge({"target": "eri", "hp_set": true}, true)
+	var echo := func() -> Dictionary:  # the host's copy comes back, without what it doesn't know of
+		var l: Array = net.ch.maps[0].tokens.map(func(tk):
+			var x: Dictionary = tk.duplicate(true)
+			for k in ["aims_was", "hp_set", "enc"]:
+				x.erase(k)
+			return x)
+		net._got_tokens("m.png", l)
+		return net.ch.maps[0].tokens[1]
+	net.hurt_token("g1", 20, "Fire", "fire")
+	var g: Dictionary = echo.call()
+	ok("down: nobody aims at it, nor it at anybody", int(g.hp) == 0 and str(g.target) == "" and str(net.ch.maps[0].tokens[0].target) == "", net.ch.maps[0].tokens)
+	ok("…its hit points set by hand still count as set", g.get("hp_set", false) == true, g)
+	net.hurt_token("g1", -7, "Undo")
+	g = echo.call()
+	ok("…the kill undone: both arrows are back", str(g.target) == "eri" and str(net.ch.maps[0].tokens[0].target) == "g1", net.ch.maps[0].tokens)
+	net._got_tokens("m.png", net.ch.maps[0].tokens.map(func(tk): return tk.merged({"aims_was": {"own": "holt", "at": []}})))
+	ok("…and what they were before is forgotten, whatever the host still has", not net.ch.maps[0].tokens[1].has("aims_was"), net.ch.maps[0].tokens[1])
+	net._dm = "dmdev"
 	net.fight = {}
