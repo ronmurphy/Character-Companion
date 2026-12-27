@@ -35,6 +35,7 @@ var _stops: Array = []  # the same, its grates known, for an area spell (core/ar
 var dm_here := false
 var g0 := Vector2.ZERO  # the grid's corner on the picture, px
 var sq := Vector2(64, 64)  # a square on the picture, px
+var _net = null  # the table, from renew()
 var toks: Array = []  # a copy, as they stood when it opened (renew() takes them again)
 var picked: Dictionary = {}  # token id → true: drawn in gold (the list's ticks)
 var _scale := 1.0
@@ -80,6 +81,7 @@ var _map_key := ""  # the map file and when it was written: a new map is loaded 
 # The table's map and tokens as they are now (the open Map screen follows the table, ui/table_map.gd);
 # false when the table has no map. Zoom and where it looks stay, unless the map itself changed.
 func renew(net) -> bool:
+	_net = net
 	if not net.map_here():
 		return false  # just joined, or back from a long sleep: not last week's map, or the one before
 	var rec: Dictionary = net.host_rec()
@@ -101,8 +103,9 @@ func renew(net) -> bool:
 		g0 = Vector2(float(g.get("x", 0)) * ts.x, float(g.get("y", 0)) * ts.y)
 		sq = Vector2(float(g.w) * ts.x, float(g.get("h", g.w)) * ts.y)
 	dm_here = net.is_dm()
-	# A dead enemy that's off this screen's map isn't drawn, named or tapped here either (core/bodies.gd).
-	toks = (rec.get("tokens", []) as Array).filter(func(tk): return not (tk is Dictionary) or Bodies.look(tk, dm_here) != "gone").duplicate(true)
+	# A dead enemy that's off this screen's map isn't drawn, named or tapped here either (core/bodies.gd), nor on the
+	# host's a player who isn't at the table (the map sideways has them at its edge, ui/map_view.gd _bench).
+	toks = (rec.get("tokens", []) as Array).filter(func(tk): return not (tk is Dictionary) or (Bodies.look(tk, dm_here) != "gone" and (net.role != "host" or net.present(tk)))).duplicate(true)
 	walls = MapShade.Walls.of(rec)
 	_rough = MapShade.Walls.rough_of(rec)
 	_stops = MapShade.Walls.sight_walls(rec)
@@ -735,7 +738,8 @@ func area_ids() -> Array:
 	var skip := toks.find(me_tok) if area_spec.get("from_self", false) == true or str(a.shape) in ["cone", "line"] else -1
 	var out := []
 	for i in Area.in_area(toks, a, sq_feet, func(tk): return _span_of(tk), skip):
-		out.append(str(toks[i].get("id", "")))
+		if not Area.nobody(_net, toks[i]):
+			out.append(str(toks[i].get("id", "")))
 	return out
 
 # The tokens the area covers that this player doesn't see, as on the map sideways (ui/area_place.gd _inside): not
@@ -744,7 +748,7 @@ func area_hid() -> Array:
 	var a := _walled()
 	if a.is_empty():
 		return []
-	return Area.in_area(_hid, a, sq_feet, func(tk): return _span_of(tk), -1).map(func(i): return _hid[i]).filter(func(tk): return not (tk.has("hp") and int(tk.hp) <= 0))
+	return Area.in_area(_hid, a, sq_feet, func(tk): return _span_of(tk), -1).map(func(i): return _hid[i]).filter(func(tk): return not Area.nobody(_net, tk))
 
 # The line at the top while moving ("Walk · 20 ft left · tap a lit square").
 func _draw_banner() -> void:
@@ -945,7 +949,7 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 			me = tk
 	var TP = load("res://ui/target_pick.gd")
 	for tk in pic.toks:
-		if not (tk is Dictionary) or str(tk.get("id", "")) == "" or (tk.has("hp") and int(tk.hp) <= 0):
+		if not (tk is Dictionary) or str(tk.get("id", "")) == "" or Area.nobody(net, tk):
 			continue
 		var ally: bool = not TP._monster(tk)
 		_rows.append({"tk": tk, "ally": ally, "me": is_same(tk, me), "far": TP.gap(me, tk) * 5 if not me.is_empty() else -1})
@@ -1146,7 +1150,7 @@ func _result(chosen: Dictionary, me: Dictionary, spec: Dictionary, a := {}) -> D
 	var mid := Vector2.ZERO
 	for row in _rows:
 		if chosen.has(str(row.tk.get("id", ""))):
-			(allies if row.ally else mons).append(row.tk)
+			(allies if row.ally and not row.tk.has("of") else mons).append(row.tk)  # (a steed's hit points are the DM's, as in ui/area_place.gd)
 			mid += Vector2(float(row.tk.get("c", 0)) + 0.5, float(row.tk.get("r", 0)) + 0.5)
 	mid /= maxf(1.0, float(mons.size() + allies.size()))
 	if not _later and is_instance_valid(_pic):

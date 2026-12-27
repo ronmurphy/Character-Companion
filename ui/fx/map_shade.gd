@@ -369,10 +369,10 @@ static func hidden_ids(rec: Dictionary, dm: bool, vision := 0) -> Dictionary:
 		for tk in toks:
 			if tk is Dictionary and tk.get("me", false) and tk.has("c"):
 				light = all_bright()
-				los = los_for(Walls.of(rec), tk, Vector2.ZERO, to_, 4, rec)
+				los = los_for(Walls.sight_walls(rec), tk, Vector2.ZERO, to_, 4, rec)
 	elif base != "day":
 		var feet := float(MP.feet(rec))
-		var walls := Walls.of(rec)
+		var walls := Walls.sight_walls(rec)
 		var lights := light_list(rec, toks, feet)
 		light = Walls.light_image(walls, base, lights, Vector2.ZERO, to_, 4)
 		for tk in toks:

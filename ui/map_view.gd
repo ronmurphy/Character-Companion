@@ -33,6 +33,7 @@ const NpcPage := preload("res://ui/npc_page.gd")
 const MapNotes := preload("res://ui/map_notes.gd")
 const Fight := preload("res://core/fight.gd")
 const Footing := preload("res://core/footing.gd")
+const Opp := preload("res://core/opp.gd")
 const TablePanel := preload("res://ui/table_panel.gd")
 const MapMenu := preload("res://ui/map_menu.gd")
 const Checks := preload("res://core/checks.gd")
@@ -2707,6 +2708,7 @@ func turn_reset_token(c: int, r: int) -> void:
 	var tk: Dictionary = _tokens()[i]
 	tk.c = c
 	tk.r = r
+	_opp_over()
 	_changed()
 	_canvas.queue_redraw()
 
@@ -2859,7 +2861,7 @@ func untarget(id: String) -> void:
 			x["target"] = ""
 
 func _is_monster(tk: Dictionary) -> bool:
-	return str(tk.get("art", "")) != "" and not tk.get("me", false) and str(tk.get("owner", "")) == "" and not tk.has("of")  # of: a player's (a steed)
+	return Opp.is_monster(tk)
 
 func _arrow(c: Control, a: Vector2, ra: float, b: Vector2, rb: float, col: Color) -> void:
 	var d := b - a
@@ -6828,6 +6830,8 @@ func _net_fight_changed() -> void:
 	elif net != null:
 		WalkBar.put(self)  # who's in the fight changed: who takes turns, or moves by Speed, outside it
 	_monster_turn(net)
+	if net != null and str(_opp_wait.get("key", "")) != net._turn_key():
+		_opp_over()
 	_leg_refresh()
 	FightChips.watch(self)  # a round over with other fights waiting: the next one's round
 
@@ -7171,22 +7175,14 @@ func stand_up(tk: Dictionary, back := false) -> bool:
 # monster on its turn, leaving an enemy's reach by its own move (not a teleport, not after a
 # Disengage): it stops on the last square in reach and the enemy's device is asked; the next drag
 # waits for the answer (or OPP_WAIT_MS; the DM's note has Go on, for a player who answers out loud).
-const OPP_WAIT_MS := 90000
+const OPP_WAIT_MS := Opp.WAIT_MS
 var _opp_wait := {}  # {mover_id, mover, me, at, sq, asks: {id: {foe_id, foe}}}: the answers still to come
 var _opp_used := {}  # foe id → the round its reaction went (as this device heard it first; till its turn)
 var _opp_done := {}  # {mover_id, at, foes}: answered (or not asked); leaving from there again isn't asked
 
 # Flyby ("when it flies out of an enemy's reach": not while it's Prone) and 2024's Agile: no opportunity attack.
 func slips_by(tk: Dictionary) -> bool:
-	var st := Monsters.of(tk)
-	var down := is_prone(tk)
-	if tk.get("me", false):  # a druid as an owl: the shape's own (a shape keeps the beast's traits, both years)
-		var net = TableNet.running(get_tree()) if is_inside_tree() else null
-		var Play = load("res://core/play.gd")
-		var sh: Dictionary = Play.shape(net.ch) if net != null else {}
-		st = Monsters.stats(str(sh.get("key", "")), "2024" if Play.shape_rules(net.ch) == "2024" else "2014") if not sh.is_empty() else {}
-		down = down or (net != null and Play.has_condition(net.ch, "Prone"))
-	return Monsters.has_trait(st, "Agile") or (Monsters.has_trait(st, "Flyby") and not down)
+	return Opp.slips_by(TableNet.running(get_tree()) if is_inside_tree() else null, tk, tk.get("me", false))
 
 # Every enemy whose reach it leaves at the earliest step: {s, at (the last square in reach), foes:
 # [{foe, dev}]} (two goblins either side: both are asked), or {}. s counts the steps from was.
@@ -7199,84 +7195,15 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 	var me_i := _token_index(str(tk.get("id", "")))
 	if net == null or not net.in_fight() or was == to or me_i < 0 or _bench().has(me_i):
 		return {}
-	var tu: Dictionary = net.my_turn() if tk.get("me", false) else {}
-	var mine: bool = tk.get("me", false) and (net.jump_now().is_empty() if net.is_my_turn() else net.jump_now().get("walk", false)) \
-		and not load("res://core/bonus.gd").did(tu.get("did", []), "Disengage")
+	var mine: bool = tk.get("me", false) and Opp.my_walk(net)
 	var turn := is_turn_of(tk)
 	var mon: bool = net.is_dm() and (turn or own_move) and token_jump_now().is_empty() and not (turn and monster_turn.get("disengage", false) == true)
 	if not (mine or mon):
 		return {}
-	var path := [was]  # its steps, diagonal first (as a walk counts them)
-	if steps.size():
-		path.append_array(steps)
-	var at := was
-	while steps.is_empty() and at != to:
-		at += Vector2i(signi(to.x - at.x), signi(to.y - at.y))
-		path.append(at)
-	# Forceful Blow's free feet: what it leaves within them isn't asked; the rest of the same drag is.
-	var free := 0
-	if mine and net.free_walk():
-		var ft: int = net.free_walk_ft()
-		var ground := footing(tk, to)
-		while free + 1 < path.size() and ft > 0:
-			free += 1
-			ft -= maxi(1, int(net.grid_feet())) * int(net.step_cost(path[free], Walls.nogo_hits(ground.get("rough", {}), path[free], _span(tk))))
-	var n := _span(tk)
-	var walls: Array = Walls.of(current())
-	var best := {}
-	var toks := _tokens()
-	var done: Array = _opp_done.get("foes", []) if str(_opp_done.get("mover_id", "")) == str(tk.get("id", "")) and _opp_done.get("at") == was else []
-	var away: Dictionary = net.elsewhere_ids(str(tk.get("id", "")))  # in another room's fight: no reach across
-	# 2014: only a hostile creature leaving draws one (SRD 5.1), so not an NPC the DM marked Friendly or
-	# Indifferent; 2024: any creature (SRD 5.2). (Codex's SRD check, 2026-12-17.)
-	if str(tk.get("npc", "")) != "" and Monsters.table_year() != "2024":
-		var npc: Dictionary = MapPrep.npc(current(), str(tk.npc))
-		if not npc.is_empty() and str(npc.get("mood", "indifferent")) != "hostile":
-			return {}
-	# Both years: "a creature that you can see": not an invisible one leaving, nor from a blinded one.
-	if "Invisible" in DmCard._fight_conds(net, str(tk.get("id", ""))) or MapShade.veiled(tk):
-		return {}
-	if slips_by(tk):
-		return {}
-	# Whoever it holds comes along: they never leave each other's reach (Let go first, to walk off alone).
-	var held: Array = Reminders.holds(net, Fight.entry(net.fight, str(tk.get("id", "")))).map(func(h): return str(h.id))
-	var hidn := _hid_n(tk) if not mon else 0
-	for k in toks.size():
-		var o: Dictionary = toks[k]
-		if str(o.get("id", "")) in held:
-			continue
-		if hidn > 0 and _is_monster(o) and load("res://core/hide.gd").from(hidn, o, DmCard._fight_conds(net, str(o.get("id", "")))):
-			continue  # 2014, hidden from this one (2024's is Invisible, above)
-		if k == me_i or _bench().has(k) or o.has("of") or (o.has("hp") and int(o.hp) <= 0) or _opp_reacted(net, o) or away.has(str(o.get("id", ""))):
-			continue
-		var oc := DmCard._fight_conds(net, str(o.get("id", "")))
-		# (Turned, 2014: "it also can't take reactions"; Incapacitated: none either; 2024's Staggering Blow and Open Hand.)
-		if "Blinded" in oc or oc.any(func(c): return c == "Turned" or c in load("res://core/play.gd").INCAPACITATING) or Fight.no_opp(Fight.entry(net.fight, str(o.get("id", "")))):
-			continue
-		if done.has(str(o.get("id", ""))):
-			continue  # let go (or attacked) as it left from this very square: on it goes
-		var dev: String = net.dm_device() if mine else str(o.get("owner", ""))
-		# A player's token with no phone (the game, 2026-12-11: the DM dragged, nothing was asked):
-		# still in reach; asked out loud (_opp_send).
-		if (mine and not _is_monster(o)) or (mon and _is_monster(o)):
-			continue
-		var orect := Rect2i(int(o.c), int(o.r), _span(o), _span(o))
-		var reach := _opp_reach(o)
-		var hid: bool = mine and _fog_hides(k)
-		for s in range(1 + free, path.size()):
-			if best.has("s") and s > int(best.s):
-				break
-			if Walls.in_reach(walls, Rect2i(path[s - 1], Vector2i(n, n)), orect, reach) and not Walls.in_reach(walls, Rect2i(path[s], Vector2i(n, n)), orect, reach):
-				if hid:
-					_opp_quiet.append({"s": s, "foe": o, "dev": dev})
-				elif best.has("s") and s == int(best.s):
-					best.foes.append({"foe": o, "dev": dev})
-				else:
-					best = {"s": s, "at": path[s - 1], "foes": [{"foe": o, "dev": dev}]}
-				break
-	if best.has("s"):  # stopped before it left that one's: asked when they go on
-		_opp_quiet = _opp_quiet.filter(func(x): return int(x.s) < int(best.s))
-	return best
+	var got := Opp.leaving(net, current(), tk, was, to, {"mine": mine, "mon": mon, "steps": steps, "hides": _fog_hides, "ground": footing.bind(tk, to), "used": _opp_used,
+		"hid": _hid_n(tk) if not mon else 0, "done": (_opp_done.get("foes", []) if str(_opp_done.get("mover_id", "")) == str(tk.get("id", "")) and _opp_done.get("at") == was else []) + (Opp.let_go(net, tk, was) if mine else [])})  # (let go upright, and the phone turned)
+	_opp_quiet = got.quiet
+	return got.stop
 
 # The foes whose reach my token just left without my seeing them (the fog, the dark, hidden by the DM): the DM is asked
 # as ever, but my move isn't stopped and nothing here says so (a review, 2026-12-25: "You're leaving Grik's reach").
@@ -7285,39 +7212,14 @@ var _opp_quiet := []  # [{s, foe, dev}]
 func _opp_hush(tk: Dictionary) -> void:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	for f in _opp_quiet if net != null else []:
-		if str(f.dev) != "" and net.device_here(str(f.dev)):
-			net.opp_ask(str(f.dev), {"id": "opp%d-%s" % [Time.get_ticks_msec(), str(f.foe.get("id", ""))], "mover": str(tk.get("name", "?")), "mover_id": str(tk.get("id", "")),
-				"mover_art": str(tk.get("art", "")), "foe": str(f.foe.get("name", "?")), "foe_id": str(f.foe.get("id", "")), "foe_art": str(f.foe.get("art", "")), "quiet": true})
+		Opp.ask(net, tk, f, true)
 	_opp_quiet = []
 
-# A reaction already spent: marked in the fight (core/table_net.gd "reacted", for every device), a
-# monster's by the DM's card or heard here first, a player's by their own device (use_reaction: the
-# turn strip's Reaction tile, an opportunity attack, a reaction to a hit). It's back at its own turn.
 func _opp_reacted(net, o: Dictionary) -> bool:
-	var id := str(o.get("id", ""))
-	var fe: Dictionary = Fight.entry(net.fight, id)
-	if fe.get("reacted", false) == true or Fight.cant_yet(fe):  # cant_yet: surprised (2014), no reaction yet
-		return true
-	return _is_monster(o) and str(_opp_used.get(id, "-")) == str(net.fight.get("round", ""))
+	return Opp.reacted(net, o, _opp_used)
 
-# How far it reaches, in squares: a monster's longest melee attack ("reach 10 ft."); a player's
-# longest melee weapon on their sheet as this device has it (a glaive's Reach: 10 ft.), else 5 ft.
 func _opp_reach(o: Dictionary) -> int:
-	var ft := 5
-	if _is_monster(o):
-		for a in Monsters.of(o).get("actions", []):
-			var m := RegEx.create_from_string("reach (\\d+) ft").search(str(a.get("desc", "")))
-			if str(a.get("desc", "")).begins_with("Melee") and m != null:
-				ft = maxi(ft, int(m.get_string(1)))
-	else:
-		var net = TableNet.running(get_tree()) if is_inside_tree() else null
-		var sh: Dictionary = net.sheet_for(str(o.get("owner", ""))) if net != null and str(o.get("owner", "")) != "" else {}
-		if not sh.is_empty():
-			var TP = load("res://ui/target_pick.gd")
-			for a in load("res://core/engine.gd").compute(sh).get("attacks", []):
-				if str(a.get("kind", "")) != "spell" and TP.attack_reach(a) <= 10:
-					ft = maxi(ft, TP.attack_reach(a))  # a bow's 80 ft. isn't a reach
-	return maxi(1, ft / maxi(1, MP.feet(current())))
+	return Opp.reach(TableNet.running(get_tree()) if is_inside_tree() else null, o, MP.feet(current()))
 
 # "Eri", "Eri and Ann", "Eri, Ann and Sela".
 static func _names(list: Array) -> String:
@@ -7331,6 +7233,8 @@ func _opp_send(tk: Dictionary, opp: Dictionary) -> void:
 	var me: bool = tk.get("me", false)
 	var sq := Vector2i(int(tk.c), int(tk.r))
 	_opp_done = {"mover_id": str(tk.get("id", "")), "at": sq, "foes": []}
+	if me:
+		net.opp_walk = {}  # the phone turned while it waited upright: this question takes that one's place
 	var asks := {}
 	var away := []
 	var no_phone := []
@@ -7347,10 +7251,7 @@ func _opp_send(tk: Dictionary, opp: Dictionary) -> void:
 			away.append(foe)
 			_opp_done.foes.append(str(o.get("id", "")))
 			continue
-		var id := "opp%d-%s" % [Time.get_ticks_msec(), str(o.get("id", ""))]
-		asks[id] = {"foe_id": str(o.get("id", "")), "foe": foe}
-		net.opp_ask(str(f.dev), {"id": id, "mover": mover, "mover_id": str(tk.get("id", "")), "mover_art": str(tk.get("art", "")),
-			"foe": foe, "foe_id": str(o.get("id", "")), "foe_art": str(o.get("art", ""))})
+		asks[Opp.ask(net, tk, f)] = {"foe_id": str(o.get("id", "")), "foe": foe}
 	var out_loud := ""
 	if away.size():
 		out_loud = ("The DM's device is away: ask out loud, then drag on." if me
@@ -7361,10 +7262,11 @@ func _opp_send(tk: Dictionary, opp: Dictionary) -> void:
 	if asks.is_empty():
 		map_note(("You're leaving %s's reach (an opportunity attack?). " % _names(away) if me else "%s is leaving %s's reach (an opportunity attack?). " % [mover, _names(away)]) + out_loud, Callable(), 8.0)
 		return
-	_opp_wait = {"mover_id": str(tk.get("id", "")), "mover": mover, "me": me, "at": Time.get_ticks_msec(), "sq": sq, "asks": asks}
+	_opp_wait = {"mover_id": str(tk.get("id", "")), "mover": mover, "me": me, "at": Time.get_ticks_msec(), "sq": sq, "asks": asks, "key": net._turn_key()}
 	var foes := _names(asks.values().map(func(x): return str(x.foe)))
 	if me:
 		map_note(("You're leaving %s's reach: the DM may make an opportunity attack. Waiting…" % foes) + ((" " + out_loud) if out_loud != "" else ""), Callable(), OPP_WAIT_MS / 1000.0)
+		_opp_note = _note_node
 	else:
 		map_note(("%s is leaving %s's reach. Waiting for %s: an opportunity attack?" % [mover, foes, foes]) + ((" " + out_loud) if out_loud != "" else ""), _opp_go_on, OPP_WAIT_MS / 1000.0, "Go on")
 
@@ -7377,6 +7279,16 @@ func _opp_go_on() -> void:
 		for x in _opp_wait.asks.values():
 			_opp_done.foes.append(str(x.foe_id))
 	_opp_wait = {}
+
+# My own question still open at ↺ Reset, or as that turn ends: nothing to wait for any more, and its note goes.
+var _opp_note: Control
+
+func _opp_over() -> void:
+	if not _opp_wait.get("me", false):
+		return
+	_opp_wait = {}
+	if is_instance_valid(_opp_note):
+		_opp_note.queue_free()
 
 # Who it's still waiting for: "the DM" (my own move), or the players' names.
 func _opp_waiting_for() -> String:
@@ -7404,6 +7316,7 @@ func _opp_answered(a: Dictionary) -> void:
 		map_note(said + " Carry on.", Callable(), 4.0)
 	else:
 		map_note(said + " Still waiting for %s." % _opp_waiting_for(), _opp_go_on if not _opp_wait.me else Callable(), OPP_WAIT_MS / 1000.0, "Go on")
+		_opp_note = _note_node
 
 # Its squares this turn: its speed, once more for each Dash on its card (ui/dm_card.gd move_line).
 func allowed_squares(tk: Dictionary, best := false) -> int:

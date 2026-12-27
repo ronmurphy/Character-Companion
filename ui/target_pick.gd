@@ -9,6 +9,7 @@
 extends Control
 
 const K := preload("res://ui/kit.gd")
+const HoldTurn := preload("res://ui/hold_turn.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Walls := preload("res://core/walls.gd")
 const Cover := preload("res://core/cover.gd")
@@ -29,6 +30,7 @@ var _quit_back := true
 # The phone's Back is "not now" (Cancel), not closing the app; a map under it stays.
 func _enter_tree() -> void:
 	add_to_group("cc_modal")
+	HoldTurn.by(self)  # its answer goes back to the sheet: a turned phone waits for it
 	_quit_back = get_tree().quit_on_go_back
 	get_tree().quit_on_go_back = false
 
@@ -198,10 +200,11 @@ static func walled(walls: Array, a: Dictionary, b: Dictionary, ranged := false) 
 static func _rect(x: Dictionary) -> Rect2i:
 	return Rect2i(int(x.get("c", 0)), int(x.get("r", 0)), _span(x), _span(x))
 
-# The walls of the table's map on this device (the map on screen, else the net's copy).
+# The walls of the table's map on this device (the map on screen, else the net's copy): a portcullis lets a look
+# through, and no reach (walled's ranged).
 static func walls_of(f: Dictionary) -> Array:
 	var rec: Dictionary = f.map.current() if f.map != null else (f.net.host_rec() if f.net != null else {})
-	return Walls.of(rec)
+	return Walls.sight_walls(rec)
 
 # The cover the token to_id has from from_id's (core/cover.gd: {n: 0, 2 or 5, why, by}), or from a point
 # in squares (at: where an area spell lands). {} when the table's rule leaves cover to the DM, or either
@@ -296,6 +299,7 @@ static func threat_near(tree: SceneTree, target_id: String) -> Dictionary:
 	var me: Dictionary = f.toks[f.mine]
 	var walls := walls_of(f)
 	var mates := _mates(tree, me)
+	var hides := hides_of(f)
 	var best := {}
 	var best_d := 2
 	for tk in f.toks:
@@ -310,7 +314,7 @@ static func threat_near(tree: SceneTree, target_id: String) -> Dictionary:
 			if d <= 1:
 				return {}  # your target is beside you too
 			continue
-		if d < best_d and not _told.has(target_id + "|" + str(tk.id)):
+		if d < best_d and not _told.has(target_id + "|" + str(tk.id)) and not (hides.is_valid() and hides.call(str(tk.id))):  # (nor one this player doesn't see)
 			best = tk
 			best_d = d
 	return best
@@ -324,10 +328,11 @@ static func beside_count(tree: SceneTree) -> int:
 	var me: Dictionary = f.toks[f.mine]
 	var walls := walls_of(f)
 	var mates := _mates(tree, me)
+	var hides := hides_of(f)
 	var n := 0
 	for tk in f.toks:
 		if tk is Dictionary and _monster(tk) and str(tk.get("id", "")) != "" and not _left_out(mates, str(tk.get("id", ""))) and not (tk.has("hp") and int(tk.hp) <= 0) \
-				and gap(me, tk) <= 1 and not walled(walls, me, tk) and not _veiled(f, tk):
+				and gap(me, tk) <= 1 and not walled(walls, me, tk) and not _veiled(f, tk) and not (hides.is_valid() and hides.call(str(tk.id))):
 			n += 1
 	return n
 
@@ -350,7 +355,7 @@ static func ally_by(tree: SceneTree, target_id: String):
 	var Fight = load("res://core/fight.gd")
 	for i in f.toks.size():
 		var tk = f.toks[i]
-		if i == f.mine or not (tk is Dictionary) or _monster(tk) or gap(tk, tg) > 1 or (tk.has("hp") and int(tk.hp) <= 0):
+		if i == f.mine or not (tk is Dictionary) or _monster(tk) or gap(tk, tg) > 1 or (tk.has("hp") and int(tk.hp) <= 0) or (f.net != null and f.net.role == "host" and not f.net.present(tk)):
 			continue
 		var steed: bool = tk.get("steed", false) == true
 		if (tk.has("of") and not steed) or (not steed and _left_out(mates, str(tk.get("id", "")))):

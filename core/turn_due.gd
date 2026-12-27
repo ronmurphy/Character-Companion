@@ -572,7 +572,7 @@ static func safe_key(by: String, what: String) -> String:
 
 # Everyone in this fight round that token, the nearest first: ticked when the aura reaches them (a player just out of
 # reach is there to be ticked by hand). h: its damage; whom none of its types can hurt is left out (a 2024 balor's fire
-# and force reach a hell hound). choice: only whom it likes: its own side isn't ticked.
+# and force reach a hell hound; a golem that gets it back isn't). choice: only whom it likes: its own side isn't ticked.
 static func near(net, tk: Dictionary, feet: int, h: Dictionary, choice: bool) -> Array:
 	var types: Array = [str(h.get("type", ""))] + (h.get("plus", []) as Array).map(func(p): return str(p.type))
 	var TP = load("res://ui/target_pick.gd")
@@ -586,7 +586,7 @@ static func near(net, tk: Dictionary, feet: int, h: Dictionary, choice: bool) ->
 		if id == str(tk.get("id", "")) or not x.has("c") or not tk.has("c"):
 			continue
 		var player: bool = str(e.get("dev", "")) != ""
-		if not player and ((x.has("hp") and int(x.hp) <= 0) or types.all(func(y): return int(Monsters.after_defences(Monsters.of(x), 10, y)[0]) <= 0)):
+		if not player and ((x.has("hp") and int(x.hp) <= 0 and not clings(net, id)) or types.all(func(y): return int(Monsters.after_defences(Monsters.now(net, x), 10, y)[0]) <= 0 and Monsters.absorbed(Monsters.of(x), 10, y) <= 0)):
 			continue
 		var far: int = TP.gap(tk, x) * sq
 		if far > feet + (10 if player else 0):

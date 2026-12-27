@@ -2697,7 +2697,7 @@ func _cut_in(id: String) -> void:
 	var it := table_token(str(e.get("from_id", "")))
 	if not me.is_empty() and not it.is_empty():  # (no map, or one of them not on it: the table's eye)
 		var hid: Callable = TP.hides_of({"map": null, "net": self})
-		if not TP.reaches(me, it, 60, Walls.of(host_rec()), grid_feet()) or (hid.is_valid() and hid.call(str(it.id))) or load("res://core/fight.gd").invisible(it, self, ch):
+		if not TP.reaches(me, it, 60, Walls.sight_walls(host_rec()), grid_feet()) or (hid.is_valid() and hid.call(str(it.id))) or load("res://core/fight.gd").invisible(it, self, ch):
 			return
 	_cuts[id] = true
 	_buzz("hit")
@@ -2812,6 +2812,7 @@ func clear_log() -> void:
 # attacker's (a player's, or the DM's for a monster: ui/opp_card.gd); its answer comes back here.
 signal opp_answered(a: Dictionary)  # {id, yes}
 signal opp_asked(q: Dictionary, from: String)  # a test player is asked (core/play_test.gd)
+var opp_walk := {}  # my own move from the upright phone, stopped as it left a reach (core/opp.gd stopped)
 
 # A spell's effect for another player (ui/sheet.gd _buff_cast; data/in_app.json "buff"): their
 # device puts it on their sheet, from its own in_app.json and their rules year; one held by the
@@ -3367,9 +3368,11 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				for k in ["id", "mover", "mover_id", "mover_art", "foe", "foe_id", "foe_art"]:
 					q[k] = str(m.q.get(k, "")).substr(0, 80)
 				q["from_dev"] = from  # the answer goes back to who asked
+				q["quiet"] = m.q.get("quiet", false) == true  # (it was lost here: History told the players of one they don't see)
 				load("res://ui/opp_card.gd").open(get_tree(), self, q)
 		"opp_said":
 			opp_answered.emit({"id": str(m.get("id", "")), "yes": m.get("yes", false) == true})
+			load("res://core/opp.gd").heard(self, str(m.get("id", "")), m.get("yes", false) == true)
 		"buff":
 			_buff_in(from, m.get("rec"))
 		"rested":
@@ -8548,7 +8551,10 @@ func _buzz_turn() -> void:
 	_rage_turns()
 	_again_turns()
 	_nimbus_turn()
-	if ch.get("state") is Dictionary and ch.state.has("hunterGuard") and str(ch.state.get("hunterTurn", "")) != _turn_key():
+	if str(opp_walk.get("key", "")) != _turn_key():
+		load("res://core/opp.gd").over(self)
+	var guard := str(ch.state.get("hunterTurn", "")) if ch.get("state") is Dictionary else ""
+	if ch.get("state") is Dictionary and ch.state.has("hunterGuard") and guard != _turn_key() and (_turn_fight(guard) != "here" or _turn_past(guard)):
 		ch.state.erase("hunterGuard")  # Superior Hunter's Defense: to the end of that turn (core/effects.gd resists)
 		ch.state.erase("hunterTurn")
 		_saved()
@@ -8669,6 +8675,8 @@ func _rage_turns() -> void:
 		var wf := _turn_fight(_rage_key)
 		if wf == "waits":
 			return  # another fight runs now: yours waits, your turn with it
+		if wf == "here" and not _turn_past(_rage_key):
+			return  # the DM's ‹ Back, to before it: it hasn't ended, and goes on when the order comes to it again
 		if wf == "here":
 			said = Eff.rage_turn_end(ch, _rage_key)
 	_rage_key = mine
@@ -8802,13 +8810,17 @@ func _leth_turns() -> void:
 	var IP = load("res://core/item_play.gd")
 	var mine := _turn_key() if is_my_turn() else ""
 	if mine == _leth_key:
+		if mine != "":
+			IP.my_turn = mine  # (in it again after the DM's ‹ Back)
 		return
 	var wf := _turn_fight(_leth_key) if _leth_key != "" else ""
 	if wf == "waits":
 		return  # another fight runs now: yours waits, your turn with it
+	IP.my_turn = mine
+	if wf == "here" and not _turn_past(_leth_key):
+		return  # the DM's ‹ Back, as in _rage_turns
 	var over: Array = IP.lethargy_turn_end(ch, _leth_key) if wf == "here" else []
 	_leth_key = mine
-	IP.my_turn = mine
 	if mine != "":
 		over.append_array(IP.lethargy_turn_start(ch, mine))
 	if IP.records(ch).any(func(r): return r.has("armed")):
@@ -10357,6 +10369,7 @@ func watch(c: Dictionary, save: Callable, by: Object) -> void:
 	if role == "":
 		ch = c
 		save_cb = save
+		_aura_put({})  # (the app closed at the table, in one)
 		_open_finder()
 
 func unwatch(by: Object) -> void:
@@ -11141,7 +11154,7 @@ func _got_map(m: Dictionary) -> void:
 	var maps: Array = ch.maps
 	for r in maps:
 		if r is Dictionary and MP.map_file(r) == file:
-			_keep_enc(r.get("tokens", []), mine.tokens)  # sent again (a reconnect): the encounters stay
+			_keep_enc(r.get("tokens", []), mine.tokens, is_dm())  # sent again (a reconnect): the encounters stay
 			break
 	_remember_seen(mine.tokens)
 	for i in maps.size():
@@ -11172,7 +11185,7 @@ func _got_tokens(file: String, toks, feet := 0) -> void:
 			# loot table is rolled when they're beaten (Antigravity, 2026-12-14).
 			var was = r.get("tokens", [])
 			r["tokens"] = _mark_mine(toks)
-			_keep_enc(was, r.tokens)
+			_keep_enc(was, r.tokens, is_dm())
 			_remember_seen(r.tokens)
 			if feet > 0 and r.get("grid") is Dictionary:
 				r.grid["feet"] = feet  # the host changed the square size
@@ -11184,13 +11197,24 @@ func _got_tokens(file: String, toks, feet := 0) -> void:
 # Which encounter each creature came in with: the DM's own device keeps it (at someone else's table the
 # host sends the tokens back without it), whole map or tokens, so the encounter's loot table is rolled
 # when they're beaten (Antigravity, 2026-12-14 and batch 7). Only this device ever set it; one the
-# host sends wins.
-static func _keep_enc(was, toks: Array) -> void:
+# host sends wins. The same for hit points set by hand (hp_set), and, on the DM's, who aimed at whom before one fell
+# (drop_aims): there only this device's word counts, so what restore_aims took off doesn't come back either.
+static func _keep_enc(was, toks: Array, dm := false) -> void:
 	var encs := {}
+	var mine := {}
 	for tk in was if was is Array else []:
+		if tk is Dictionary:
+			mine[str(tk.get("id", ""))] = tk
 		if tk is Dictionary and str(tk.get("enc", "")) != "":
 			encs[str(tk.get("id", ""))] = str(tk.enc)
 	for tk in toks:
+		var had: Dictionary = mine.get(str(tk.get("id", "")), {}) if tk is Dictionary else {}
+		if had.has("hp_set"):
+			tk["hp_set"] = had.hp_set
+		if dm and not had.is_empty():
+			tk.erase("aims_was")
+			if had.has("aims_was"):
+				tk["aims_was"] = had.aims_was
 		if tk is Dictionary and encs.has(str(tk.get("id", ""))) and str(tk.get("enc", "")) == "":
 			tk["enc"] = encs[str(tk.id)]
 
@@ -11249,6 +11273,7 @@ func _leave_quietly() -> void:
 	if _tcp != null:
 		_tcp.disconnect_from_host()
 	_tcp = null
+	_aura_put({})  # no paladin near you away from the table (as stop has it: the host ending it left the bonus on every save)
 	role = ""
 	map_in = false
 	greet = false

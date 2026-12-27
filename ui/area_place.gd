@@ -160,8 +160,12 @@ func _radius_px() -> float:
 func _inside() -> Array:
 	var toks: Array = mv._tokens()
 	var out := []
+	var bench: Dictionary = mv._bench()  # not at the table
+	var net = load("res://core/table_net.gd").at(get_tree())
 	for i in Area.in_area(toks, _walled(), _feet(), func(tk): return mv._span(tk), _caster_index() if _from_self() else -1):
 		var tk: Dictionary = toks[i]
+		if Area.nobody(net, tk) or bench.has(i):
+			continue
 		out.append([i, tk, mv._is_monster(tk) or (str(tk.get("owner", "")) == "" and not tk.get("me", false))])
 	return out
 

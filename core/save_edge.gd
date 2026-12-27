@@ -333,17 +333,13 @@ static func stagger_used(net, id: String, edge: Dictionary) -> void:
 			load("res://core/fight.gd").mast_use(net.fight, id, "Stagger")
 		net.fight_op({"op": "mastery_used", "id": id, "p": "Stagger"})
 
-# A creature's save rolled as one plain d20 (Undead Fortitude, the DM card's Save chips): Staggering Blow's
-# disadvantage counts there too ("the next saving throw it makes"), once, and 2014's Exhaustion 3. [the die to keep, why ("" for none)].
+# A creature's CON save rolled as one plain d20 (Undead Fortitude, its concentration), with all that counts for any
+# other (at): a Staff of Withering, an Aura of Authority, 2014's Exhaustion 3, and Staggering Blow's disadvantage ("the
+# next saving throw it makes"), once. [the die to keep, why ("" for none)].
 static func staggered_d20(net, id: String, d: int) -> Array:
-	if not is_instance_valid(net) or not net.in_fight():
+	if not is_instance_valid(net):
 		return [d, ""]
-	var e: Dictionary = load("res://core/fight.gd").entry(net.fight, id)
-	var who: Array = load("res://core/fight.gd").staggered(e)
-	var worn: bool = tires(e.get("conds", []))
-	if who.is_empty() and not worn:
-		return [d, ""]
-	var edge := {"mode": -1, "dis": (["exhaustion %d" % AttackMode.tired(e.conds)] if worn else []) + (["%s's Staggering Blow" % str(who[0])] if who.size() else [])}
+	var edge := at(net, net.table_token(id), "con")
 	stagger_used(net, id, edge)
 	return [best(edge, d, randi_range(1, 20)), said(edge)]
 
