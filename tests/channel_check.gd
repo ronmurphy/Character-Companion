@@ -719,7 +719,7 @@ func _brutal_player() -> void:
 	mv.queue_free()
 	tu.brutal = "on"
 	tu.erase("free_ft")
-	sh._brutal_wait = {"name": "Greataxe", "ms": Time.get_ticks_msec(), "seen": sh._smite_seen(net), "tg": net.my_target()}
+	sh._brutal_wait = [{"name": "Greataxe", "ms": Time.get_ticks_msec(), "seen": sh._smite_seen(net), "tg": net.my_target()}]
 	said.call("b2", true)
 	await _frames(12)
 	ok("a miss: nothing asked", sh._brutal_wait.is_empty() and _label("Forceful Blow · Push it 15 ft") == null)

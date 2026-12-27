@@ -38,9 +38,9 @@ func _initialize() -> void:
 		await process_frame
 	match a[1]:
 		"ask":
-			sh._gift_wait = {"name": "Greatsword", "crit": false, "ms": Time.get_ticks_msec(), "seen": [], "tg": net.my_target().duplicate()}
+			sh._gift_wait = [{"name": "Greatsword", "crit": false, "ms": Time.get_ticks_msec(), "seen": [], "tg": net.my_target().duplicate()}]
 			net._log_merge({"id": "c2", "k": "hit", "from": "Greatsword (Eri)", "to": "Goblin", "by_dev": net.device_id(), "miss": false, "down": false, "undone": false, "dmg": 9, "taken": 9})
-			sh._gift_verdict()
+			sh._verdict("_gift_wait")
 		"roll":
 			net.role = ""
 			seed(11)

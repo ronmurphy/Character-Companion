@@ -3125,7 +3125,7 @@ var _last_d20 := {}  # the last d20 roll, for 2024's Heroic Inspiration reroll
 # reaction (not the turn's Attack).
 # free: 2024's Weapon Mastery (core/mastery.gd), an attack that takes neither an attack of the Action nor
 # the bonus action: "Nick" (the off-hand attack as part of the Attack action), "Cleave" (at a second
-# creature beside the one just hit, aimed at already: _cleave_verdict). And "Throw", a flask of 2014's: the whole
+# creature beside the one just hit, aimed at already: _cleave_ask). And "Throw", a flask of 2014's: the whole
 # action (ui/turn_ui.gd _gear_do asked for it already).
 func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	if a.has("off"):  # a Sun Blade with no blade out (core/engine.gd)
@@ -3249,7 +3249,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	_reduced(dm, rr)
 	if brutal:
 		await _brutal_dice(a, h[2] == 20 or auto, rr)
-	# Divine Smite: at a table it waits for the DM's device to say it hit (_smite_verdict); the user's
+	# Divine Smite: at a table it waits for the DM's device to say it hit (_smite_ask); the user's
 	# test, 2026-12-16: this one-tap attack never asked.
 	await _smite(a, h[2] == 20 or auto, true, rr)
 	await _gift(a, h[2] == 20 or auto, true, rr)
@@ -3868,23 +3868,14 @@ func metabolize() -> void:
 
 # 2024's Superior Hunter's Prey (core/class_play.gd prey): once the DM's device says the marked one took damage, the mark's
 # dice to another within 30 ft of it, once a turn.
-var _prey_wait := {}  # as _smite_wait
+var _prey_wait := []  # as _smite_wait
 var _preyed := ""  # the turn it was used in
 
 func _prey_watch(net, r: Dictionary) -> void:
 	var dice := ClassPlay.prey(ch, str(r.to_id))
 	if dice != "" and not (_preyed != "" and _preyed == _turn_now(net)):
-		_prey_wait = {"name": str(r.attack), "dice": dice, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": {"id": r.to_id, "name": r.to}, "turn": _turn_now(net)}
-		_hear(net, _prey_verdict)
-
-func _prey_verdict() -> void:
-	var w := _prey_wait
-	var word := _word("_prey_wait", w) if not w.is_empty() else ""
-	if word == "":
-		return
-	_prey_wait = {}
-	if word == "hit":
-		_prey_ask(w)
+		_prey_wait.append({"name": str(r.attack), "dice": dice, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": {"id": r.to_id, "name": r.to}, "turn": _turn_now(net)})
+		_hear(net, _verdicts)
 
 func _prey_ask(w: Dictionary) -> void:
 	if not await _ask_turn("_prey_wait", w):
@@ -4032,23 +4023,14 @@ func lands_aid() -> void:
 
 # Improved Blessed Strikes' temporary hit points (core/class_play.gd vitality): asked once the DM's device says the cantrip
 # dealt damage.
-var _vital_wait := {}  # as _smite_wait
+var _vital_wait := []  # as _smite_wait
 
 func _vital_watch(net, r: Dictionary) -> void:
 	var i := _spell_at(str(r.attack))
 	var n := ClassPlay.vitality(ch, ch.spells[i]) if i >= 0 else 0
 	if n > 0:
-		_vital_wait = {"name": str(r.attack), "n": n, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": {"id": r.to_id, "name": r.to}}
-		_hear(net, _vital_verdict)
-
-func _vital_verdict() -> void:
-	var w := _vital_wait
-	var word := _word("_vital_wait", w) if not w.is_empty() else ""
-	if word == "":
-		return
-	_vital_wait = {}
-	if word == "hit":
-		_vital_ask(w)
+		_vital_wait.append({"name": str(r.attack), "n": n, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": {"id": r.to_id, "name": r.to}})
+		_hear(net, _verdicts)
 
 func _vital_ask(w: Dictionary) -> void:
 	if not await _ask_turn("_vital_wait", w):
@@ -4360,7 +4342,7 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?", nat := true) -> Diction
 			var does := "a %s save, DC %d, or %s %s and %s" % [str(sv.save_ab).to_upper(), int(sv.dc), now.dice, rd.type, " and ".join(sv.cond).to_lower()]
 			if _to_dm():
 				_strike_wait.append({"strike": label, "name": str(a.name), "d": {"dice": now.dice, "type": rd.type, "save": sv, "item": rd.id}, "crit": false, "turn": "", "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
-				_hear(net, _strike_verdict)
+				_hear(net, _verdicts)
 			out.lines.append(["%s: %s" % [label, does if not _to_dm() else "once it hits, " + does], t.accent])
 			continue
 		if rd.get("once", false):
@@ -4432,7 +4414,7 @@ func _sneak_roll(a: Dictionary, crit: bool, mode: String, out: Dictionary, net, 
 	if waits:  # 2024's Cunning Strike is picked before the dice, once the DM's device says it hit (_sneak_ask)
 		_sneak_wait.append({"name": str(a.name), "n": n, "crit": crit, "typ": typ, "why": str(now.why), "iff": now.go == "if", "wm": Play.weapon_stuff(ch, a), "turn": turn,
 			"off": turn != "" and not net.is_my_turn(), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
-		_hear(net, _sneak_verdict)
+		_hear(net, _verdicts)
 		out.lines.append(["Sneak Attack: %s once it hits (%s%s)" % [Cunning.dice(n, crit), "if " if now.go == "if" else "", now.why], t.accent])
 		return
 	var picks := []
@@ -4460,17 +4442,6 @@ func _sneak_roll(a: Dictionary, crit: bool, mode: String, out: Dictionary, net, 
 # At a table Sneak Attack's dice wait for the DM's device to say it hit, by the hit's own words (as Divine Strike's
 # question does, so with any version of the DM's app), then go to it as damage of their own with what was picked.
 var _sneak_wait := []  # [{name, n (its d6), crit, typ, why, iff (the app can't tell that it counts), wm, turn, off, ms, seen, tg}]
-
-func _sneak_verdict() -> void:
-	for w in _sneak_wait.duplicate():
-		var word := _word("_sneak_wait", w)
-		if word == "":
-			continue
-		_sneak_wait.erase(w)
-		for o in _sneak_wait:  # that line is this swing's, not the next one's with the same weapon
-			(o.seen as Array).append(str(w.get("line", "")))
-		if word == "hit":
-			_sneak_ask(w)
 
 func _sneak_ask(w: Dictionary) -> void:
 	var net = _table()
@@ -4569,7 +4540,7 @@ func _free_feet(ft: int) -> void:
 # d.picks: a choice of type ("choose when you hit"), asked as Chromatic Orb's is, the last pick lit
 # (state.strikeLast, by the feature's name). Closed: kept for a later hit this turn. At a table, aimed at
 # someone, it's asked once the DM's device says it hit, and goes to it as its own damage, as Divine Smite does
-# (_strike_verdict): the swing never waits on the question (the review, 2026-12-24: a phone turned with it open
+# (_strike_ask): the swing never waits on the question (the review, 2026-12-24: a phone turned with it open
 # lost the whole attack).
 var _rider_used := {}  # name: as _sneak
 
@@ -4584,7 +4555,7 @@ func _turn_rider(a: Dictionary, crit: bool, out: Dictionary, net, name: String, 
 	if d.get("picks") is Array:
 		if _to_dm():
 			_strike_wait.append({"strike": name, "name": str(a.name), "d": d, "crit": crit, "turn": turn, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
-			_hear(net, _strike_verdict)
+			_hear(net, _verdicts)
 			return
 		typ = await _strike_type(name, d, crit)
 		if typ == "":
@@ -4641,18 +4612,6 @@ func _strike_type(name: String, d: Dictionary, crit: bool, to := "") -> String:
 # The swings whose strike waits for the DM's device's word: [{strike, name (the attack's), d, crit, turn, ms, seen, tg}].
 # More than one: a second swing before the DM has said how the first went.
 var _strike_wait := []
-
-func _strike_verdict() -> void:
-	for w in _strike_wait.duplicate():
-		var word := _word("_strike_wait", w)
-		if word == "":
-			continue
-		_strike_wait.erase(w)
-		for o in _strike_wait:  # that line is this swing's, not the next one's with the same weapon
-			if str(o.strike) == str(w.strike):  # (another strike of this same swing waits on it too: Lifedrinker, Eldritch Smite)
-				(o.seen as Array).append(str(w.get("line", "")))
-		if word == "hit":
-			_strike_ask(w)
 
 func _strike_ask(w: Dictionary) -> void:
 	var net = _table()
@@ -4714,12 +4673,37 @@ func _drink_heals() -> void:
 # ---------- what a hit still owes ----------
 # What waits for the DM's device to say a swing hit (Divine Smite, Brutal Strike, a goliath's gift, Cleave, a strike
 # with a type to pick), and the question each asks then, one at a time.
-const OWED := {"_smite_wait": ["_smite_verdict", "_smite_ask"], "_brutal_wait": ["_brutal_verdict", "_brutal_ask"], "_gift_wait": ["_gift_verdict", "_gift_ask"],
-	"_cleave_wait": ["_cleave_verdict", "_cleave_ask"], "_strike_wait": ["_strike_verdict", "_strike_ask"], "_turn_wait": ["_turn_verdict", "_turn_ask"],
-	"_after_wait": ["_after_verdict", "_after_ask"], "_coat_wait": ["_coat_verdict", "_coat_go"], "_sneak_wait": ["_sneak_verdict", "_sneak_ask"], "_drain_wait": ["_drain_verdict", "_drain_ask"], "_walk_wait": ["_walk_verdict", "_walk_ask"], "_vital_wait": ["_vital_verdict", "_vital_ask"],
-	"_prey_wait": ["_prey_verdict", "_prey_ask"], "_slay_wait": ["_slay_verdict", "_slay_ask"]}
+# down: asked too when that hit dropped its target. wound: only when it took damage. no: what's done when it isn't asked.
+# In the order one swing makes them.
+const OWED := {"_sneak_wait": {"ask": "_sneak_ask", "down": true}, "_strike_wait": {"ask": "_strike_ask"}, "_brutal_wait": {"ask": "_brutal_ask"},
+	"_smite_wait": {"ask": "_smite_ask"}, "_gift_wait": {"ask": "_gift_ask", "wound": true}, "_coat_wait": {"ask": "_coat_go", "no": "_coat_off"},
+	"_slay_wait": {"ask": "_slay_ask", "wound": true}, "_drain_wait": {"ask": "_drain_ask", "down": true}, "_after_wait": {"ask": "_after_ask"},
+	"_cleave_wait": {"ask": "_cleave_ask", "down": true}, "_vital_wait": {"ask": "_vital_ask", "down": true, "wound": true},
+	"_prey_wait": {"ask": "_prey_ask", "down": true, "wound": true}, "_walk_wait": {"ask": "_walk_ask", "down": true}, "_turn_wait": {"ask": "_turn_ask"}}
 var _missed := []  # the swings the DM's device called a miss: [{key, w}], for a minute more
 var _asks := []  # the questions on hits: [{key, w}], the first one up, the others behind it
+
+# The history changed: the DM's device's line for each swing waited on.
+func _verdicts() -> void:
+	for k in OWED:
+		if k != "_turn_wait":  # (that one waits for a miss: _turn_verdict)
+			_verdict(k)
+
+# A hit: its question. A miss, a creature the hit dropped already, or no word in a minute: nothing asked, nothing spent.
+func _verdict(key: String) -> void:
+	var waits: Array = get(key)
+	for w in waits.duplicate():
+		var word := _word(key, w)
+		if word == "":
+			continue
+		waits.erase(w)
+		for o in waits:  # that line is this swing's, not the next one's with the same weapon
+			if str(o.get("strike", "")) == str(w.get("strike", "")):  # (another strike of this same swing waits on it too: Lifedrinker, Eldritch Smite)
+				(o.seen as Array).append(str(w.get("line", "")))
+		if word == "hit":
+			call(OWED[key].ask, w)
+		elif OWED[key].has("no"):
+			call(OWED[key].no, w)
 
 # What the DM's device says of the swing w waits on: "" (nothing yet), "hit" or "no" (a miss, a creature it dropped
 # already, or no word in a minute).
@@ -4741,9 +4725,9 @@ func _line_says(key: String, w: Dictionary, e: Dictionary) -> String:
 		_hear(_table(), _missed_verdict)
 		return "no"
 	w["down"] = e.get("down", false) == true
-	if w.down and not key in ["_cleave_wait", "_sneak_wait", "_drain_wait", "_walk_wait", "_vital_wait", "_prey_wait"]:
+	if w.down and not OWED[key].get("down", false):
 		return "no"
-	if (key in ["_gift_wait", "_vital_wait", "_prey_wait", "_slay_wait"] or (key == "_coat_wait" and w.coat.p.once)) and int(e.get("taken", 1)) <= 0:
+	if (OWED[key].get("wound", false) or (key == "_coat_wait" and w.coat.p.once)) and int(e.get("taken", 1)) <= 0:
 		return "no"  # ("and deal damage to it"; a poison that needs a wound)
 	return "hit"
 
@@ -4756,7 +4740,7 @@ func _missed_verdict() -> void:
 		elif not (e.get("miss", false) or e.get("undone", false)):
 			_missed.erase(m)
 			if _line_says(m.key, m.w, e) == "hit":
-				call(OWED[m.key][1], m.w)
+				call(OWED[m.key].ask, m.w)
 
 # w's question's turn: behind the ones up already. False when the sheet went meanwhile (asked on the new one: _carry).
 func _ask_turn(key: String, w: Dictionary) -> bool:
@@ -4764,7 +4748,7 @@ func _ask_turn(key: String, w: Dictionary) -> bool:
 	await get_tree().process_frame
 	while is_inside_tree() and not is_same(_asks[0].w, w):
 		await get_tree().process_frame
-	if is_inside_tree() and (_missed_now(key, w) or (not key in ["_cleave_wait", "_sneak_wait", "_drain_wait", "_vital_wait", "_prey_wait"] and _fell(w))):  # (the question before this one's dice dropped it)
+	if is_inside_tree() and (_missed_now(key, w) or (not OWED[key].get("down", false) and _fell(w))):  # (the question before this one's dice dropped it)
 		_ask_done(w)
 		return false
 	return is_inside_tree()
@@ -4807,8 +4791,7 @@ func _ask_done(w: Dictionary) -> void:
 # what's waited for. The review, 2026-12-24: unsent, the next hit's line was taken for its own.
 func _owed(attack: String) -> bool:
 	for k in OWED:
-		var x = get(k)
-		if (x if x is Array else [x]).any(func(w): return str(w.get("name", "")) == attack):
+		if get(k).any(func(w): return str(w.get("name", "")) == attack):
 			return true
 	return false
 
@@ -4842,18 +4825,18 @@ func _carried(over: Dictionary) -> void:
 	if net == null or net.role == "":
 		return
 	for q in over.get("_asks", []):  # every question, the one that was up first
-		call(OWED[q.key][1], q.w)
+		call(OWED[q.key].ask, q.w)
 	for m in _missed:
 		m.w["ms"] = Time.get_ticks_msec()
 		_hear(net, _missed_verdict)
 	for k in OWED:
-		var w = get(k)
-		if w.is_empty():
-			continue
-		for one in w if w is Array else [w]:
-			one["ms"] = Time.get_ticks_msec()
-		_hear(net, Callable(self, OWED[k][0]))
-		call(OWED[k][0])
+		for w in get(k):
+			w["ms"] = Time.get_ticks_msec()
+	_hear(net, _verdicts)
+	_verdicts()
+	if _turn_wait.size():
+		_hear(net, _turn_verdict)
+		_turn_verdict()
 	if _emp_wait.size():
 		_hear(net, _emp_verdict)
 	if _after_told.size():
@@ -5092,7 +5075,7 @@ func _savage_note(attack: String) -> void:
 # _rider_roll's). An undead or a fiend aimed at: +1d8; nobody aimed at: that d8 rolled "if it's an
 # undead or a fiend", not counted. 2024: the bonus action, so not when it's used.
 # At a table, aimed at someone: only the DM's device knows its AC, so the question waits until it
-# says the hit landed (_smite_verdict), and the Smite goes to the DM as its own radiant damage (the
+# says the hit landed (_smite_ask), and the Smite goes to the DM as its own radiant damage (the
 # user's test, 2026-12-16: Bee's swing missed AC 12, and a slot picked before that would have been
 # spent on the miss).
 func _smite(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
@@ -5104,9 +5087,8 @@ func _smite(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
 		return
 	var net = _table()
 	if net != null and net.role != "" and not net.is_dm() and not net.my_target().is_empty():
-		_smite_wait = {"name": str(a.name), "a": a.duplicate(), "crit": crit, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()}
-		if not net.combat_changed.is_connected(_smite_verdict):
-			net.combat_changed.connect(_smite_verdict)
+		_smite_wait.append({"name": str(a.name), "a": a.duplicate(), "crit": crit, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
+		_hear(net, _verdicts)
 		return
 	var got := await _smite_roll(a, crit, net)
 	if not got.is_empty():
@@ -5114,25 +5096,14 @@ func _smite(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
 		_rider_add(rr, int(got.add), "radiant", _dmg_type(a))
 		rr.maybe += int(got.maybe)
 
-# The Smite waiting for the DM's device to say whether the hit landed: {name, a, crit, ms, seen (the
-# history's hit lines there were), tg (who the swing was aimed at)}; {} when none.
-var _smite_wait := {}
+# The swings whose Smite waits for the DM's device to say whether they landed: [{name, a, crit, ms, seen (the history's
+# hit lines there were), tg (who the swing was aimed at)}]. More than one: a second swing before the DM's word on the first.
+var _smite_wait := []
 
 func _smite_seen(net) -> Array:
 	return (net.combat_log as Array).filter(func(e): return e is Dictionary and str(e.get("k", "")) == "hit").map(func(e): return str(e.get("id", "")))
 
-# The history changed: the DM's device's line for the hit the Smite waits on. A hit: the question,
-# then its radiant damage to the DM, for the one the swing hit. A miss, a creature the hit dropped
-# already (a slot spent on nothing), or none in a minute: nothing asked, nothing spent.
-func _smite_verdict() -> void:
-	var w := _smite_wait
-	var word := _word("_smite_wait", w) if not w.is_empty() else ""
-	if word == "":
-		return
-	_smite_wait = {}
-	if word == "hit":
-		_smite_ask(w)
-
+# The question, then its radiant damage to the DM, for the one the swing hit.
 func _smite_ask(w: Dictionary) -> void:
 	if not await _ask_turn("_smite_wait", w):
 		return
@@ -5171,21 +5142,12 @@ func _studies(net) -> bool:
 # 2024's Remarkable Athlete: "immediately after you score a Critical Hit, you can move up to half your Speed without
 # provoking Opportunity Attacks": once the DM's device says it hit (a 19 may miss). Off my turn (an opportunity attack's)
 # before the turn moves on, on the map as a readied move goes (core/table_net.gd off_walk).
-var _walk_wait := {}  # as _smite_wait
+var _walk_wait := []  # as _smite_wait
 
 func _walk_watch(net, r: Dictionary) -> void:
 	if (r.get("crit", false) or r.get("critical", false)) and net.in_fight() and Edition.is_2024(ch) and Effects.has_feature(ch, "Remarkable Athlete"):
-		_walk_wait = {"name": str(r.attack), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": {"id": r.to_id, "name": r.to}}
-		_hear(net, _walk_verdict)
-
-func _walk_verdict() -> void:
-	var w := _walk_wait
-	var word := _word("_walk_wait", w) if not w.is_empty() else ""
-	if word == "":
-		return
-	_walk_wait = {}
-	if word == "hit":
-		_walk_ask(w)
+		_walk_wait.append({"name": str(r.attack), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": {"id": r.to_id, "name": r.to}})
+		_hear(net, _verdicts)
 
 func _walk_ask(_w: Dictionary) -> void:
 	var net = _table()
@@ -5203,7 +5165,7 @@ func _walk_ask(_w: Dictionary) -> void:
 # a Divine Smite is, and goes to the DM's device as a hit with no damage (ui/hit_card.gd _mast_apply).
 var _gave_up := false  # the last d20 gave up its advantage for one (core/play.gd roll_d20)
 var _brutal := ""  # the attack just rolled as one
-var _brutal_wait := {}  # as _smite_wait
+var _brutal_wait := []  # as _smite_wait
 
 func _brutal_dice(a: Dictionary, crit: bool, rr: Dictionary) -> void:
 	_brutal = ""
@@ -5219,18 +5181,8 @@ func _brutal_dice(a: Dictionary, crit: bool, rr: Dictionary) -> void:
 	if net == null or net.role == "" or net.my_target().is_empty():
 		rr.lines.append(["If it hits: " + " or ".join((b.effects as Array).map(func(x): return str(x))), t.text2])
 		return
-	_brutal_wait = {"name": str(a.name), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()}
-	if not net.combat_changed.is_connected(_brutal_verdict):
-		net.combat_changed.connect(_brutal_verdict)
-
-func _brutal_verdict() -> void:
-	var w := _brutal_wait
-	var word := _word("_brutal_wait", w) if not w.is_empty() else ""
-	if word == "":
-		return
-	_brutal_wait = {}
-	if word == "hit":
-		_brutal_ask(w)
+	_brutal_wait.append({"name": str(a.name), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
+	_hear(net, _verdicts)
 
 func _brutal_ask(w: Dictionary) -> void:
 	var net = _table()
@@ -5265,30 +5217,20 @@ func _brutal_ask(w: Dictionary) -> void:
 # "When you hit a target with an attack roll and deal damage to it, you can also…" (SRD 5.2): any attack
 # roll, a spell's too, as often a day as the proficiency bonus. Asked as Divine Smite is: at a table once the
 # DM's device says it hit, so a miss spends nothing; with no table, at once, its dice beside the attack's.
-var _gift_wait := {}  # as _smite_wait
+var _gift_wait := []  # as _smite_wait
 
 func _gift(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
 	if not hit or Gifts.on_hit(ch).is_empty():
 		return
 	var net = _table()
 	if net != null and net.role != "" and not net.is_dm() and not net.my_target().is_empty():
-		_gift_wait = {"name": str(a.name), "crit": crit, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()}
-		if not net.combat_changed.is_connected(_gift_verdict):
-			net.combat_changed.connect(_gift_verdict)
+		_gift_wait.append({"name": str(a.name), "crit": crit, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
+		_hear(net, _verdicts)
 		return
 	var got := await _gift_roll(str(a.name), crit)
 	if not got.is_empty():
 		rr.lines.append_array(got.lines)
 		_rider_add(rr, int(got.add), str(got.type), _dmg_type(a) if a.has("damage") else str(a.get("type", "")).to_lower())
-
-func _gift_verdict() -> void:
-	var w := _gift_wait
-	var word := _word("_gift_wait", w) if not w.is_empty() else ""
-	if word == "":
-		return
-	_gift_wait = {}
-	if word == "hit":
-		_gift_ask(w)
 
 func _gift_ask(w: Dictionary) -> void:
 	if not await _ask_turn("_gift_wait", w):
@@ -5305,7 +5247,7 @@ func _gift_ask(w: Dictionary) -> void:
 # "On a hit, the target takes 3d6 necrotic damage, and you regain hit points equal to half the amount of necrotic
 # damage dealt" (both years): once the DM's device says it hit, by what it took after its resistances. own: the
 # spell's own damage; rr's (Hex) isn't the spell's, so its share of what was taken is left out.
-var _drain_wait := {}  # as _smite_wait, with own and all (the whole hit)
+var _drain_wait := []  # as _smite_wait, with own and all (the whole hit)
 
 func _drain(sp: Dictionary, own: int, rr: Dictionary) -> void:
 	if SrdSpells.called(str(sp.name)) != "Vampiric Touch":
@@ -5314,17 +5256,8 @@ func _drain(sp: Dictionary, own: int, rr: Dictionary) -> void:
 	if not _to_dm():
 		rr.lines.append(["If it hits, you regain %d hit points: half its damage" % (own / 2), heal_col()])
 		return
-	_drain_wait = {"name": str(sp.name), "own": own, "all": own + int(rr.add), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()}
-	_hear(net, _drain_verdict)
-
-func _drain_verdict() -> void:
-	var w := _drain_wait
-	var word := _word("_drain_wait", w) if not w.is_empty() else ""
-	if word == "":
-		return
-	_drain_wait = {}
-	if word == "hit":
-		_drain_ask(w)
+	_drain_wait.append({"name": str(sp.name), "own": own, "all": own + int(rr.add), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
+	_hear(net, _verdicts)
 
 func _drain_ask(w: Dictionary) -> void:
 	if not await _ask_turn("_drain_wait", w):
@@ -5402,22 +5335,14 @@ func _coat(a: Dictionary, crit: bool, rr: Dictionary, coat: Dictionary) -> void:
 		rr.lines.append(["If it hits, %s: %s%s" % [coat.p.name, coat.p.does, ". Then take it off in Status" if coat.p.once and int(coat.shots) == 0 else ""], t.accent])
 		return
 	_coat_wait.append({"name": str(a.name), "coat": coat, "crit": crit, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
-	_hear(net, _coat_verdict)
+	_hear(net, _verdicts)
 
-func _coat_verdict() -> void:
-	for w in _coat_wait.duplicate():
-		var word := _word("_coat_wait", w)
-		if word == "":
-			continue
-		_coat_wait.erase(w)
-		for o in _coat_wait:
-			(o.seen as Array).append(str(w.get("line", "")))  # that line was this swing's
-		if word == "hit":
-			_coat_go(w)
-		elif w.get("down", false) == true and w.coat.p.once and int(w.coat.shots) == 0 and int(_table().log_entry(str(w.line)).get("taken", 1)) > 0:
-			ItemPlay.end(ch, str(w.coat.key))  # it dropped, with the poison in the wound: nothing to roll, and the blade is clean
-			_status_saved()
-			_changed_quiet()
+# The poisoned swing asks nothing: when it dropped its target, with the poison in the wound, the blade is clean all the same.
+func _coat_off(w: Dictionary) -> void:
+	if w.get("down", false) == true and w.coat.p.once and int(w.coat.shots) == 0 and int(_table().log_entry(str(w.line)).get("taken", 1)) > 0:
+		ItemPlay.end(ch, str(w.coat.key))
+		_status_saved()
+		_changed_quiet()
 
 func _coat_go(w: Dictionary) -> void:
 	if not await _ask_turn("_coat_wait", w):
@@ -5484,7 +5409,7 @@ func _after(a: Dictionary, hit: bool, total: int, dmg: int, rr: Dictionary, crit
 		return
 	if net != null and net.role != "" and not net.is_dm() and not net.my_target().is_empty():
 		_after_wait.append({"name": str(a.name), "a": a.duplicate(), "at": at, "turn": turn, "ms": Time.get_ticks_msec(), "seen": [], "tg": net.my_target().duplicate(), "log": net.new_id()})
-		_hear(net, _after_verdict)
+		_hear(net, _verdicts)
 		return
 	var picks := await _after_pick("%s: if it hits" % str(a.name), "%d to hit · %s" % [total, ("%d %s" % [dmg, _dmg_type(a)]).strip_edges()], groups, "the target")
 	var r: Array = await _item_dice(picks)
@@ -5504,15 +5429,6 @@ func _after(a: Dictionary, hit: bool, total: int, dmg: int, rr: Dictionary, crit
 func _bonus_free(turn: String) -> bool:
 	var net = _table()
 	return turn == "" or net == null or (net.is_my_turn() and net.act_block("bonus") == "")
-
-func _after_verdict() -> void:
-	for w in _after_wait.duplicate():
-		var word := _word("_after_wait", w)
-		if word == "":
-			continue
-		_after_wait.erase(w)
-		if word == "hit":
-			_after_ask(w)
 
 func _after_ask(w: Dictionary) -> void:
 	if not await _ask_turn("_after_wait", w):
@@ -5591,7 +5507,7 @@ func _slay(a: Dictionary, rr: Dictionary) -> void:
 	if _to_dm():
 		var net = _table()
 		_slay_wait.append({"name": str(a.name), "m": m, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
-		_hear(net, _slay_verdict)
+		_hear(net, _verdicts)
 		return
 	if await _ask_type(str(m.name), ["yes", "no"], "", {"yes": "Yes, roll %s" % Ammo.SLAY.dice, "no": "No"}, "is it %s?" % Ammo.a_foe(str(m.slay)), "Only if it hits and does damage.") != "yes":
 		return
@@ -5601,17 +5517,6 @@ func _slay(a: Dictionary, rr: Dictionary) -> void:
 
 func _slay_type() -> String:
 	return "force" if _rules() == "2024" else "piercing"
-
-func _slay_verdict() -> void:
-	for w in _slay_wait.duplicate():
-		var word := _word("_slay_wait", w)
-		if word == "":
-			continue
-		_slay_wait.erase(w)
-		for o in _slay_wait:
-			(o.seen as Array).append(str(w.get("line", "")))  # that line was this shot's
-		if word == "hit":
-			_slay_ask(w)
 
 func _slay_ask(w: Dictionary) -> void:
 	if not await _ask_turn("_slay_wait", w):
@@ -5858,7 +5763,7 @@ func throw_back(b: Dictionary, to: Dictionary) -> void:
 # the weapon against a second creature within 5 feet of the first that is also within your reach. … You
 # can make this extra attack only once per turn." Whether it hit is the DM's device's to say, so it
 # waits for its line, as Divine Smite does; then asks who, when there's a second one there.
-var _cleave_wait := {}  # {name, a, ms, seen, tg (the first one)}
+var _cleave_wait := []  # [{name, a, ms, seen, tg (the first one), turn}]
 var _cleaved := ""  # the turn it was used in (anyone's: an opportunity attack can cleave too)
 
 func _turn_now(net) -> String:
@@ -5868,9 +5773,8 @@ func _cleave_watch(a: Dictionary) -> void:
 	var net = _table()
 	if str(a.get("mastery", "")) != "Cleave" or not a.has("cleave") or not _to_dm() or (_cleaved != "" and _cleaved == _turn_now(net)):
 		return
-	_cleave_wait = {"name": str(a.name), "a": a.duplicate(), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate(), "turn": _turn_now(net)}
-	if not net.combat_changed.is_connected(_cleave_verdict):
-		net.combat_changed.connect(_cleave_verdict)
+	_cleave_wait.append({"name": str(a.name), "a": a.duplicate(), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate(), "turn": _turn_now(net)})
+	_hear(net, _verdicts)
 
 # Those it could go on to: alive, beside the first one, in this weapon's reach, no wall between, in my fight.
 func _cleave_foes(net, first: Dictionary, a: Dictionary) -> Array:
@@ -5886,15 +5790,6 @@ func _cleave_foes(net, first: Dictionary, a: Dictionary) -> Array:
 		and not (x.has("hp") and int(x.hp) <= 0) and (mates.is_empty() or mates.has(str(x.get("id", "")))) \
 		and TargetPick.gap(first, x) <= 1 and TargetPick.gap(me, x) * sq <= TargetPick.attack_reach(a) and not TargetPick.walled(walls, me, x))
 
-func _cleave_verdict() -> void:
-	var w := _cleave_wait
-	var word := _word("_cleave_wait", w) if not w.is_empty() else ""
-	if word == "":
-		return
-	_cleave_wait = {}
-	if word == "hit":
-		_cleave_ask(w)
-
 func _cleave_ask(w: Dictionary) -> void:
 	var net = _table()
 	if not await _ask_turn("_cleave_wait", w):
@@ -5908,8 +5803,8 @@ func _cleave_ask(w: Dictionary) -> void:
 		words[str(x.id)] = str(x.get("name", "?"))
 	var got := await _ask_type("Cleave", foes.map(func(x): return str(x.id)) + ["no"], "", words, "who else?",
 		"One more attack with your %s, once a turn: +%d to hit, %s damage." % [str(w.a.name), int(w.a.toHit), str(w.a.cleave).to_lower()])
-	_ask_done(w)
 	if got in ["", "no"] or not _still_on("_cleave_wait", w, "Cleave", got):
+		_ask_done(w)
 		return
 	var was := str(net.my_target().get("id", ""))
 	var x: Dictionary = w.a.duplicate()
@@ -5921,6 +5816,7 @@ func _cleave_ask(w: Dictionary) -> void:
 	net.aim_my_token(got)
 	await rail_attack(x, "", false, "Cleave")
 	net.aim_my_token(was)
+	_ask_done(w)  # (after its roll: another swing that hit looks at whether this one used it)
 
 # The question, its dice and what it spends: {lines, add, maybe}; {} when nothing was picked. off(): the hit doesn't stand
 # any more (_still_on).

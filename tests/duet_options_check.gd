@@ -127,10 +127,10 @@ func _thrown_smite() -> void:
 		var gob: Dictionary = net.my_target()
 		gob.c = int(net.host_rec().tokens[0].c) + 4
 		var a := atk(c, "Javelin")
-		sh._smite_wait = {}
+		sh._smite_wait = []
 		sh._smite(a, false, true, {"lines": [], "maybe": 0, "add": 0})
 		ok("%s: a javelin thrown 20 ft: %s" % [y, "no smite, a melee weapon attack only" if y == "2014" else "Divine Smite waits on the hit"], sh._thrown_far(a) and sh._smite_wait.is_empty() == (y == "2014"), sh._smite_wait)
-		sh._smite_wait = {}
+		sh._smite_wait = []
 		sh._smite(atk(c, "Longbow"), false, true, {"lines": [], "maybe": 0, "add": 0})
 		ok("…a bow: none", sh._smite_wait.is_empty())
 		if y == "2024":
