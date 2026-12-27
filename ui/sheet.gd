@@ -5223,8 +5223,8 @@ func _gift(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
 	if not hit or Gifts.on_hit(ch).is_empty():
 		return
 	var net = _table()
-	if net != null and net.role != "" and not net.is_dm() and not net.my_target().is_empty():
-		_gift_wait.append({"name": str(a.name), "crit": crit, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
+	if net != null and net.role != "" and not net.is_dm() and not _aimed(net).is_empty():  # (a ray's own target)
+		_gift_wait.append({"name": str(a.name), "crit": crit, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": _aimed(net).duplicate()})
 		_hear(net, _verdicts)
 		return
 	var got := await _gift_roll(str(a.name), crit)
@@ -8493,6 +8493,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			var auto: bool = d != 20 and _target_fx(_spell_aim(sp)).get("crit", false) == true  # within 5 ft of a paralyzed one
 			var r: Array = _roll_text(crit_dice(dice) if d == 20 or auto else dice)
 			var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": typ}, d == 20 or auto)
+			await _gift({"kind": "spell", "name": str(sp.name), "type": typ}, d == 20 or auto, true, rr)  # (any attack roll: each ray's)
 			riders.append_array(rr.lines)
 			each.append(str(r[1]) + (" (critical)" if d == 20 else (" (critical if it hits)" if auto else "")))
 			sum += int(r[1]) + int(rr.add)

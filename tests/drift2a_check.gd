@@ -4,7 +4,8 @@ extends "res://tests/mastery_check.gd"
 
 const Play := preload("res://core/play.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
-const ALL_OF_THEM := 9
+const SrdSpells := preload("res://core/srd_spells.gd")
+const ALL_OF_THEM := 12
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -13,6 +14,7 @@ func _run() -> void:
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	net.save_cb = func(): pass
 	await _two_swings(net)
+	await _rays(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -119,4 +121,37 @@ func _two_swings(net) -> void:
 	await _frames(8)
 	ok("the phone turned with two waiting: the second one is still asked, with its critical hit's dice", _label("Use it · 2d10") != null, sh2._gift_wait)
 	sh2.queue_free()
+	await _frames()
+
+# ---------- Scorching Ray and a goliath's gift: "when you hit a target with an attack roll" ----------
+
+func _rays(net) -> void:
+	var ray: Dictionary = SrdSpells.find("Scorching Ray", "2024").duplicate(true)
+	ray.merge({"source": "Sorcerer", "ability": "cha", "prepared": true}, true)
+	var me := hero("Sorcerer", 5, [], "2024", {"spells": [ray], "spellSlots": {"standard": [{"level": 1, "max": 4, "used": 0}, {"level": 2, "max": 9, "used": 0}]},
+		"resources": [{"name": "Fire's Burn", "max": 3, "used": 0, "reset": "long"}], "features": [{"name": "Fire's Burn", "kind": "species"}]})
+	var sh = await _sheet(net, me)
+	var went := []
+	for i in 20:  # (a ray's natural 1 sends nothing)
+		seed(40 + i)
+		sh._cast(0, 2)
+		await _frames(8)
+		for w in ["Grik", "Far one"]:
+			var all := _labels(root).filter(func(l): return l.text == w and l.is_visible_in_tree())
+			tap(_up(all[-1]) if all.size() else null)
+			await _frames(6)
+		went = attacks_in(sent(net))
+		if went.size() == 3:
+			break
+		sh._gift_wait.clear()
+	ok("three rays at three of them: each waits for its own word", went.map(func(r): return str(r.to_id)) == ["g1", "g2", "g3"] and sh._gift_wait.map(func(w): return str(w.tg.id)) == ["g1", "g2", "g3"], [went.size(), sh._gift_wait])
+	_said(net, "r1", "Scorching Ray", {"miss": true, "taken": 0})
+	_said(net, "r2", "Scorching Ray", {"to": "Grik", "to_id": "g2"})
+	await _frames(8)
+	ok("…the second one hits: Fire's Burn is asked", _label("Fire's Burn · on this hit?") != null)
+	tap(_up(_label("Use it · 1d10")))
+	await _frames(12)
+	went = attacks_in(sent(net))
+	ok("…and goes at that one, for one use", went.size() == 1 and str(went[0].attack) == "Fire's Burn" and str(went[0].to_id) == "g2" and int(me.resources[0].used) == 1, went)
+	sh.queue_free()
 	await _frames()
