@@ -41,13 +41,13 @@ Beyond. The page numbers here are the PDF's. Only these two: nothing from the PH
 | 4 | [Druid, Fighter, Monk](srd/04-druid-fighter-monk.md) | 19–29 | 41–52 | 2026-12-24, Claude | 72 | 28 | 35 | 6 | 3 |
 | 5 | [Paladin, Ranger, Rogue](srd/05-paladin-ranger-rogue.md) | 30–41 | 53–64 | 2026-12-24, Claude | 79 | 26 | 35 | 9 | 9 |
 | 6 | [Sorcerer, Warlock, Wizard](srd/06-sorcerer-warlock-wizard.md) | 42–55 | 64–82 | 2026-12-25, Claude | 57 | 20 | 26 | 3 | 8 |
-| 7 | [Equipment](srd/07-equipment.md): coins, weapons, armor, tools, gear, mounts, expenses, crafting | 62–74 | 89–103 | 2026-12-25, Claude | 76 | 29 | 27 | 8 | 12 |
+| 7 | [Equipment](srd/07-equipment.md): coins, weapons, armor, tools, gear, mounts, expenses, crafting | 62–74 | 89–103 | 2026-12-25, Claude | 76 | 29 | 28 | 8 | 11 |
 | 8 | [Checks, saves, advantage, actions, exploring, moving, light, resting, downtime](srd/08-checks-exploring-resting.md) | 76–89 | 5–12 | 2026-12-25, Claude | 72 | 34 | 22 | 9 | 7 |
 | 9 | [Combat, damage, healing, dying](srd/09-combat.md) | 90–99 | 13–18 | 2026-12-25, Claude | 50 | 26 | 16 | 0 | 8 |
 | 10 | [How spellcasting works](srd/10-spellcasting.md) | 100–104 | 104–107 | 2026-12-25, Claude | 58 | 35 | 13 | 6 | 4 |
 | 11 | [Conditions and the rules glossary](srd/11-conditions-glossary.md) | 358–359 | 176–191 | 2026-12-25, Claude | 96 | 56 | 23 | 7 | 10 |
 | 12 | [The DM's part](srd/12-dms-part.md): travel, traps, poisons, diseases, madness, objects, environment, encounters | 195–205 | 192–203 | 2026-12-25, Claude | 68 | 13 | 14 | 26 | 15 |
-| 13 | [Magic items](srd/13-magic-items.md): the rules, then A–Z | 206–253 | 204–253 | 2026-12-25, Claude | 352 | 135 | 77 | 57 | 83 |
+| 13 | [Magic items](srd/13-magic-items.md): the rules, then A–Z | 206–253 | 204–253 | 2026-12-25, Claude | 352 | 135 | 79 | 57 | 81 |
 | 14 | [Monsters](srd/14-monsters.md): the stat block's rules, then A–Z (the numbers by a tool, the traits by reading) | 254–357, 366–403 | 254–364 | 2026-12-25, Claude | 110 | 37 | 43 | 6 | 24 |
 
 Not read: 2014's pantheons and planes (360–365), which have no rules.

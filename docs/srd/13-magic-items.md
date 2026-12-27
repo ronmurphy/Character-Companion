@@ -155,7 +155,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Figurine, Obsidian Steed | p. 222 | p. 222 | 2024's was "Obsidian Stead" | magic_items | **fixed** |
 | Figurines of Wondrous Power: what they become, how long, how long until again | p. 221–223 | p. 221–222 | The words; the creatures are the DM's (`data/srd_monsters.json`), but for the giant fly, in neither year's monsters nor, in 2014, in the item's text |  | **partly**: No token put on the map, no count of how long it stays or of the days until again; the giant fly has no stat block in 2014. [M · sometimes · summon tokens] |
 | Flame Tongue: lit with a bonus action, + 2d6 fire | p. 223 | p. 223 | `core/item_play.gd SWITCHES`, `core/item_rules.gd RIDERS` | item_play, riders | right |
-| Flame Tongue, its light (40 ft and 40 more) | p. 223 | p. 223 | The words only: not a light on the map |  | **missing**: Lit, it isn't offered as a light of the token (40 ft bright, 40 dim): gear_lights reads Sacred Weapon from what's on, not the item switches. [S · often · item lights] |
+| Flame Tongue, its light (40 ft and 40 more) | p. 223 | p. 223 | `core/walls.gd GLOWS`, `core/table_net.gd blade_light`: on your token while it's ablaze | gear_in_use | **fixed** |
 | Folding Boat, Horseshoes (both), Immovable Rod | p. 223, 226 | p. 223, 226–227 | |  | at the table |
 | Frost Brand: + 1d6 cold, resistance to fire | p. 223 | p. 223 | `RIDERS`, `WORN` | | right, no check |
 | Frost Brand: light in the cold, puts out flames | p. 223 | p. 223 | |  | at the table |
@@ -205,7 +205,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Luck Blade, Luck: a reroll a dawn | p. 229 | p. 229 | The words only |  | **missing**: No Luck Blade on the reroll card: one reroll a dawn of an attack, check or save (2024 only a failed one). [S · rare · item on the reroll card] |
 | Luck Blade, Wish: 1d4 − 1 charges (2024 1d3), never back | p. 229 | p. 229 | `core/item_spells.gd _rolled`: rolled once from the item itself (every device the same); no rest brings them back | magic_items | **fixed** |
 | Mace of Disruption: 2d6 radiant on a fiend or undead; at 25 hit points WIS DC 15 or destroyed | p. 229 | p. 229 | `RIDERS`; the save is said on the hit | riders | right |
-| Mace of Disruption, its light (20 ft and 20 more) | p. 229 | p. 229 | Not a light on the map |  | **missing**: Not offered as a light of the token while held (20 ft bright, 20 dim). [S · rare · item lights] |
+| Mace of Disruption, its light (20 ft and 20 more) | p. 229 | p. 229 | `core/walls.gd gear_lights`: in the Light button while it's held | gear_in_use | **fixed** |
 | Mace of Smiting: + 1, + 3 against a construct | p. 229 | p. 229 | `HIT_VS`, `RIDERS` | riders | right |
 | Mace of Smiting: "when you roll a 20", 2d6 (2024 7), a construct 4d6 (14) | p. 229 | p. 229 | `nat` in `RIDERS`: only a 20 on the d20 | riders, magic_items | **fixed** |
 | Mace of Terror: a charge, 30 ft, WIS DC 15 or Frightened, a minute | p. 229 | p. 229 | `POWERS`: the save goes to the DM's card, the creatures of your choice | item_powers | **fixed** |
@@ -394,7 +394,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 4. An item's reaction: the Staff of Charming, the Acrobat's + 5 AC.
 5. Summons on the map: the Bag of Tricks, the elementals, the Python, the berserkers. The Carpet's speed.
 6. The other curses (the Berserker Axe, Demon Armor), and who may attune.
-7. The Defender's AC; Boots of Speed's 10 minutes; the lights of the Flame Tongue, the Sun Blade and the Mace of Disruption.
+7. The Defender's AC; Boots of Speed's 10 minutes.
 8. The helm's other gifts by its gems, and the DM's own number of gems or Wishes (the app rolls them; nothing to type them in).
 9. The Elixir of Health's and the Potion of Vitality's conditions; the Ring of Elemental Command's resistances and speeds; Regeneration;
    Spell Storing; the Rod of Absorption; the tomes and manuals.

@@ -132,6 +132,7 @@ func _fuller(net, ch: Dictionary, dir: String) -> void:
 	eq("the DM's own copy says so", ev[0].get("eyes", "") == "dm", ev[0])
 	var ws := ev.filter(func(e): return e.k == "walls")
 	eq("the walls once, and again when a door opens", ws.size() == 2 and ws[0].walls.size() == 2 and not ws[0].walls[1].get("open", false) and ws[1].walls[1].get("open", false) == true, ws)
+	eq("the map's own wall and door look with them", ws.all(func(w): return w.get("wall_tex", "") == "auto" and w.get("door_tex", "") == "oak"), ws)
 	var cl := ev.filter(func(e): return e.k == "clock")
 	eq("the game clock, before and after an hour", cl.size() == 2 and int(cl[1].s) - int(cl[0].s) == 3600 and str(cl[1].w).begins_with("Day "), cl)
 	var hit: Dictionary = ev.filter(func(e): return e.k == "log" and e.e.id == "h2")[0]

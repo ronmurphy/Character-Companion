@@ -357,7 +357,8 @@ func _check_walls() -> void:
 	var rec: Dictionary = _net().host_rec()
 	if not _full or rec.is_empty():
 		return
-	var now := {"walls": Walls.of(rec), "rooms": Walls.rooms_of(rec), "lights": Walls.lights_of(rec), "light": Walls.place(rec), "fog": Walls.fog_on(rec)}
+	var now := {"walls": Walls.of(rec), "rooms": Walls.rooms_of(rec), "lights": Walls.lights_of(rec), "light": Walls.place(rec), "fog": Walls.fog_on(rec),
+		"wall_tex": Walls.wall_tex(rec), "door_tex": Walls.door_tex(rec)}  # the map's own look; a room's or a wall's is on it
 	var h := hash([_map_key, now])
 	if h != _walls:
 		_walls = h

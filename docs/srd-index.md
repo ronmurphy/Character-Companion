@@ -2,15 +2,12 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1599 rules: 1130 done, 224 at the table (nothing to build), 245 left. 82% done.**
+**1599 rules: 1133 done, 224 at the table (nothing to build), 242 left. 82% done.**
 
 ## What's left, the ones a table meets most first
 
-### Often (15)
+### Often (12)
 
-- [ ] **Lighting one: 2014 an action; 2024 a bonus action** (missing, small, with: light): In a fight lighting a torch or lantern costs nothing: take the action (2014), or the bonus action with a Tinderbox (2024). [07-equipment](srd/07-equipment.md)
-- [ ] **Flame Tongue, its light (40 ft and 40 more)** (missing, small, with: item lights): Lit, it isn't offered as a light of the token (40 ft bright, 40 dim): gear_lights reads Sacred Weapon from what's on, not the item switches. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Light** (partly, small, with: light on cast): Casting Light lights nothing: copy what Daylight's cast does (light_my_token) for an object you hold, at 20 ft bright and 20 dim; and in 2014 a hostile holder's DEX save isn't sent. [spells-0](srd/spells-0.md)
 - [ ] **2024's four, six, eight known forms** (partly, medium): Every allowed beast is listed; keep the druid's 4, 6 or 8 known forms (one can be changed on a long rest) and list those only. [04-druid-fighter-monk](srd/04-druid-fighter-monk.md)
 - [ ] **Heroic Inspiration: reroll any die just rolled, the new one stands** (partly, medium): Can't reroll a save the DM calls (ui/save_ask.gd never offers it) nor a die that isn't a d20, as a damage die. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
 - [ ] **Climbing, swimming: 1 ft more, none with that speed** (missing, medium, with: movement): A Climb and a Swim choice for the turn: 1 extra foot for each foot, none with that speed (core/fight.gd:1302 already has the speeds). [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
@@ -103,7 +100,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Fog Cloud** (missing, large, with: darkness): The 20-ft sphere (20 ft more a slot level) can't be placed at the cast, isn't drawn, and nobody in it is heavily obscured (sight and attack rolls). [spells-1](srd/spells-1.md)
 - [ ] **Animate Dead** (missing, large, with: summon tokens): The cast makes no skeleton or zombie token (two more a slot level) under the caster's orders, and the 24 hours of control and its renewal aren't kept. [spells-3](srd/spells-3.md)
 - [ ] **Polymorph** (partly, large, with: beast shape): The save and words are right; a player (or a creature) made a beast doesn't get its stat block, attacks, hit points and token: open the Wild Shape list by CR for whoever it's cast on, no use spent, and end it at 0 HP (2014) or no temporary HP (2024). [spells-4](srd/spells-4.md)
-- [ ] **Wall of Fire** (partly, large, with: wall on the map): Everyone it appears on is ticked now, not one; still lacking: the line or ring placed and drawn on the map, and players' own characters among those caught (only creatures are taken). [spells-4](srd/spells-4.md)
+- [ ] **Wall of Fire** (partly, large, with: wall on the map): Everyone it appears on is ticked now, not one; the players too, each with their own save (2026-12-27); still lacking: the line or ring placed and drawn on the map. [spells-4](srd/spells-4.md)
 
 ### Rare (152)
 
@@ -141,7 +138,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Ioun Stone, Regeneration: 15 hit points an hour** (missing, small, with: healing by the clock): No 15 hit points for each hour of the DM's clock or of a rest. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Iron Bands (of Binding): a roll with DEX and proficiency, Restrained; STR DC 20** (missing, small, with: item powers): No ranged attack with DEX and proficiency out to 60 ft, Restrained on a hit, once a dawn (a POWERS row); getting free, STR DC 20, can be its words. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Luck Blade, Luck: a reroll a dawn** (missing, small, with: item on the reroll card): No Luck Blade on the reroll card: one reroll a dawn of an attack, check or save (2024 only a failed one). [13-magic-items](srd/13-magic-items.md)
-- [ ] **Mace of Disruption, its light (20 ft and 20 more)** (missing, small, with: item lights): Not offered as a light of the token while held (20 ft bright, 20 dim). [13-magic-items](srd/13-magic-items.md)
 - [ ] **Manuals of Bodily Health, Gainful Exercise, Quickness of Action: + 2 and the most goes up 2 (2024 30 at most)** (missing, small, with: score books): No "read it" that adds 2 to the score and raises its most by 2 (2024: 30 at most); the player changes the score by hand. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Necklace of Prayer Beads: the spells, your own DC, each once a dawn** (partly, small): Every necklace has one of each bead: which 1d4 + 2 beads it has, some the same, isn't rolled or picked. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Nine Lives Stealer: 1d8 + 1 charges** (missing, small): Its 1d8 + 1 charges aren't on the item, nor taken when it slays; with none left the save should go away. [13-magic-items](srd/13-magic-items.md)
@@ -164,6 +160,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Steadfast, Dark Devotion, Brave (frightened)** (partly, small): Brave and Dark Devotion count in the save; Steadfast doesn't: a 2014 bearded devil can still be Frightened with an ally within 30 ft that it sees. [14-monsters](srd/14-monsters.md)
 - [ ] **Incorporeal Movement: 1d10 force if it ends inside something** (partly, small, with: trait reminders): It passes through creatures and the DM may drag it through walls; the 5 (1d10) force when its turn ends inside something isn't said or rolled. [14-monsters](srd/14-monsters.md)
 - [ ] **Sunlight's disadvantage on Perception; 2024 all checks** (missing, small, with: sunlight): In sunlight its Perception check (2014, sight) or every check (2024) is rolled plain, and the word on its card speaks of attacks only. [14-monsters](srd/14-monsters.md)
+- [ ] **Light** (partly, small, with: light on cast): in 2014 a hostile holder's DEX save isn't sent, and the hour isn't counted. [spells-0](srd/spells-0.md)
 - [ ] **Antilife Shell** (missing, small, with: aura ring): No 10-ft ring round the caster's token (core/srd_spells.gd:157 AURAS has two spells), and nothing says who may not come in or reach through. [spells-5](srd/spells-5.md)
 - [ ] **Reincarnate** (partly, small): The cast only takes the slot and materials: it isn't among the spells that bring a dead player back, and the new body isn't rolled (2014 d100, 2024's own table). The new species' traits are for the DM and player. [spells-5](srd/spells-5.md)
 - [ ] **Flesh to Stone** (partly, small): 2024: a first save made doesn't put Speed 0 on it until the caster's next turn, only a note; both years: stone for good after the full minute of concentration is by hand. [spells-6](srd/spells-6.md)
@@ -270,7 +267,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - darkness: 6
 - character details: 5
 - movement: 5
-- item lights: 4
 - item time used up: 4
 - mounts: 4
 - tools: 4
@@ -299,8 +295,8 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - healing by the clock: 2
 - initiative: 2
 - item hit powers: 2
+- item lights: 2
 - item switches: 2
-- light: 2
 - long casts: 2
 - score books: 2
 - stored spells: 2
@@ -713,13 +709,12 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [7. Equipment](srd/07-equipment.md)
 
-56 done, 8 at the table, 12 left.
+57 done, 8 at the table, 11 left.
 
 - [ ] Proficiency on the check; 2024 advantage with the skill too
 - [ ] 2024: each tool's ability, what Utilize does and its DC
 - [ ] 2024: what each tool crafts
 - [ ] Bullseye Lantern: a 60 ft cone, 60 more dim
-- [ ] Lighting one: 2014 an action; 2024 a bonus action
 - [ ] 2024 Chain, Manacles, Rope: bind a held creature, the DCs to escape
 - [ ] Mounts: price, speed, what they carry
 - [ ] Barding: four times the price, twice the weight
@@ -776,6 +771,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Potion of Healing: 2d4 + 2; 2014 an action, 2024 a bonus action; to another within 5 ft
 - [x] Torch, Candle, Lamp, Hooded Lantern: how far
 - [x] Hooded Lantern: the hood down, 5 ft dim
+- [x] Lighting one: 2014 an action; 2024 a bonus action
 - [x] A torch lasts an hour, a flask of oil 6
 - [x] A burning torch as a weapon: 1 fire
 - [x] Rations: used up one a day
@@ -1163,7 +1159,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [13. Magic items: the rules, the list, A to Z, sentient items, the artifact](srd/13-magic-items.md)
 
-212 done, 57 at the table, 83 left.
+214 done, 57 at the table, 81 left.
 
 - [ ] Who may: a class, a spellcaster, a dwarf
 - [ ] You can't end a cursed item's
@@ -1196,7 +1192,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Elixir of Health: ends Blinded, Deafened, Paralyzed, Poisoned
 - [ ] … its three special arrows
 - [ ] Figurines of Wondrous Power: what they become, how long, how long until again
-- [ ] Flame Tongue, its light (40 ft and 40 more)
 - [ ] Gem of Brightness: 50 charges; the light; a beam and a cone, CON DC 15 or Blinded
 - [ ] Gloves of Swimming and Climbing: + 5 to Athletics to climb or swim
 - [ ] Hammer of Thunderbolts, Giant's Bane: + 4 Strength (30 at most); on a 20 a giant, CON DC 17 or dead
@@ -1209,7 +1204,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Ioun Stone, Reserve: 3 spell levels (2024 4)
 - [ ] Iron Bands (of Binding): a roll with DEX and proficiency, Restrained; STR DC 20
 - [ ] Luck Blade, Luck: a reroll a dawn
-- [ ] Mace of Disruption, its light (20 ft and 20 more)
 - [ ] Manuals of Bodily Health, Gainful Exercise, Quickness of Action: + 2 and the most goes up 2 (2024 30 at most)
 - [ ] Necklace of Prayer Beads: the spells, your own DC, each once a dawn
 - [ ] Nine Lives Stealer: 1d8 + 1 charges
@@ -1320,6 +1314,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Figurine, Silver Raven: Animal Messenger
 - [x] Figurine, Obsidian Steed
 - [x] Flame Tongue: lit with a bonus action, + 2d6 fire
+- [x] Flame Tongue, its light (40 ft and 40 more)
 - [x] Frost Brand: + 1d6 cold, resistance to fire
 - [x] Gauntlets of Ogre Power: Strength 19
 - [x] Gem of Seeing: a charge, truesight 120 ft, 10 minutes
@@ -1350,6 +1345,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Luck Blade: + 1 to saves while it's on your person
 - [x] Luck Blade, Wish: 1d4 − 1 charges (2024 1d3), never back
 - [x] Mace of Disruption: 2d6 radiant on a fiend or undead; at 25 hit points WIS DC 15 or destroyed
+- [x] Mace of Disruption, its light (20 ft and 20 more)
 - [x] Mace of Smiting: + 1, + 3 against a construct
 - [x] Mace of Smiting: "when you roll a 20", 2d6 (2024 7), a construct 4d6 (14)
 - [x] Mace of Terror: a charge, 30 ft, WIS DC 15 or Frightened, a minute

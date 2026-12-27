@@ -11,7 +11,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 const Steed := preload("res://core/steed.gd")
 const U := preload("res://core/util.gd")
 const Walls := preload("res://core/walls.gd")
-const ALL_OF_THEM := 146
+const ALL_OF_THEM := 166
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -21,6 +21,8 @@ func _run() -> void:
 	await _net("2014")
 	await _net("2024")
 	await _on_them()
+	for y in ["2014", "2024"]:
+		await _light_costs(Net.get_net(self), y)
 	for y in ["2014", "2024"]:
 		await _antitoxin(y)
 		await _poison(y)
@@ -424,6 +426,54 @@ func _light(y: String) -> void:
 	ok("…no oil: it says so and doesn't light", str(me.light) == "", me)
 	pick.queue_free()
 	await _dm_leave(net, table[0])
+
+# Lighting one in a fight: 2014 the action, 2024 the bonus action (SRD 5.1 and 5.2, Tinderbox); the Light cantrip the
+# action, both years. A Flame Tongue's light comes and goes with its flames.
+func _light_costs(net, y: String) -> void:
+	var c := hero("Fighter", 5, [{"id": "to", "name": "Torch", "quantity": 2}, {"id": "ft", "name": "Flame Tongue Longsword", "quantity": 1, "equipped": true, "attuned": true, "requiresAttunement": true, "weapon": {"damageType": "Slashing"}}], y)
+	c["spells"] = [{"id": "li", "name": "Light", "level": 0, "castingTime": "1 action"}]
+	var s: Array = await _seat(net, c)
+	var me: Dictionary = net.table_tokens().filter(func(tk): return net._mine_tk(tk))[0]
+	var lit := func(k: String) -> void:
+		for old in root.get_children():
+			if old.name.begins_with("LightPick"):
+				old.free()
+		me.light = ""
+		var p := await _light_card(net, c, me)
+		tap(p.find_child("Light_" + k, true, false))
+		await _frames()
+	var want := "bonus" if y == "2024" else "action"
+	var other := "action" if y == "2024" else "bonus"
+	net.turn = {}
+	await lit.call("torch")
+	ok("%s: a torch lit on your turn takes the %s, no more" % [y, want], str(me.light) == "torch" and net.my_turn().get(want, false) == true and net.my_turn().get(other, false) != true, net.my_turn())
+	await lit.call("torch")
+	ok("…a second one the same turn: not lit", str(me.light) == "", net.my_turn())
+	net.turn = {}
+	await lit.call("spell")
+	ok("…the Light cantrip takes the action, and counts as a spell cast", str(me.light) == "spell" and net.my_turn().get("action", false) == true and (net.my_turn().get("spells", []) as Array).size() == 1, net.my_turn())
+	net.fight.cur = "gob"
+	await lit.call("torch")
+	ok("…not your turn: not lit", str(me.light) == "", me)
+	net.fight = {}
+	await lit.call("torch")
+	ok("…out of a fight: lit, free", str(me.light) == "torch", me)
+	s[0].item_switch("ft", true)
+	await _frames()
+	ok("…the Flame Tongue ablaze: its light, 40 ft and 40 more", str(me.light) == "flame tongue" and Walls.LIGHTS["flame tongue"] == [40, 80], me)
+	load("res://ui/light_pick.gd").tap(root.get_child(0), Themes.get_theme("obsidian"), c, net, Rect2(20, 20, 100, 30), str(me.light))
+	ok("…the Light button doesn't hide it while it burns", str(me.light) == "flame tongue", me)
+	s[0].item_switch("ft", false)
+	await _frames()
+	ok("…put out: the torch still in your hand shines again", str(me.light) == "torch", me)
+	net.light_my_token("")
+	s[0].item_switch("ft", true)
+	s[0].item_switch("ft", false)
+	await _frames()
+	ok("…with no torch: dark again", str(me.light) == "", me)
+	var mace := {"items": [{"name": "Mace of Disruption", "quantity": 1, "equipped": true, "attuned": true, "requiresAttunement": true}]}
+	ok("…a Mace of Disruption shines while it's held, not in the pack", Walls.gear_lights(mace).map(func(g): return g.k) == ["spell"] and Walls.gear_lights({"items": [mace.items[0].merged({"equipped": false}, true)]}).is_empty(), Walls.gear_lights(mace))
+	await _leave(net, s)
 
 func _light_card(net, c: Dictionary, me: Dictionary) -> Control:
 	load("res://ui/light_pick.gd").tap(root.get_child(0), Themes.get_theme("obsidian"), c, net, Rect2(20, 20, 100, 30), str(me.get("light", "")))

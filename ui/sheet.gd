@@ -281,6 +281,8 @@ func _changed() -> void:
 	# A switched-on item just put away, unattuned or removed (the Gear tab): off now, with its
 	# Invisible, not when the Sheet tab is next opened (Antigravity's read).
 	ItemPlay.prune(ch, _fight_id(), _fight_round())
+	if _table() != null:
+		_table().blade_light(ch)  # a Flame Tongue lit or put out: your token's light
 	if storage != null:
 		storage.save(ch)
 	rebuild()
@@ -3815,7 +3817,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 				if h.get("conc", false) == true:
 					net.hold_on(dev, str(h.get("conc_sp", sp.name)))  # off when this concentration ends
 			h.erase("cond")
-		if str(how.get("save_ab", "")).to_lower().begins_with("dex"):
+		if str(how.get("save_ab", "")).to_lower().begins_with("dex") and place.get("listed", false) != true:
 			var cov := int(TargetPick.cover_of(get_tree(), "" if at is Vector2 else _my_token_id(net), str(tk.get("id", "")), at).get("n", 0))
 			if cov > nc:
 				h["cover"] = cov
@@ -3836,6 +3838,10 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 		hits = []
 		attacks = [{"who": who, "attack": str(sp.name), "to_id": "", "dmg": 0, "type": "", "crit": false, "save": false, "magic": true, "ed": _rules(),
 			"lv": int(_lv_of.get(str(sp.name), 0)), "nofx": true, "ids": all.map(func(tk): return str(tk.get("id", ""))), "marks": marks}.merged(how)] if all.size() else []
+	if place.get("listed", false) == true:  # ticked in a list (a wall): no spot on the map for a look of its own
+		_dice_go()
+		_hand.then(net.area_after.bind(0.0, attacks, hits))
+		return
 	# The effect plays on every screen first (ui/map_view.gd _area_landed); the damage after it.
 	# Its look (ui/fx/spell_fx.gd) in the area's shape, coloured by the damage type (dt).
 	var a: Dictionary = place.get("area", {})
@@ -8044,7 +8050,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var kr: Dictionary = await HealPick.ask(get_tree(), t, ch, str(sp.name), HealPick.reach_of(sp), 99, true, 0, false, true, true)
 		if kr.has("cancel"):
 			return
-		ticked = (kr.get("to", []) as Array).filter(func(x): return str(x.get("kind", "")) == "token")
+		ticked = (kr.get("to", []) as Array).filter(func(x): return str(x.get("kind", "")) in ["token", "player", "me"]).map(_ticked_one)
 	var swarm := []  # Meteor Swarm's other points: the creatures no earlier one has (both years: "affected only once")
 	# Not one about you or on what you touch (Fire Shield, Glyph of Warding, Symbol): nothing to place.
 	if not tick_on and (sc_on or pool_on or sp.computed.damage != null) and when != "special" and not (when == "later" and HealPick.reach_of(sp) <= 5 and not sc_on) and sc.get("one", false) != true and _area_wanted() and Play.can_cast(ch, i, at_level):
@@ -8210,10 +8216,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		if storm == "" or i < 0:
 			return
 		ch.spells[i]["storm"] = storm == "yes"
-	# Daylight on a dim or dark map: on something you hold, its light is your token's (as the Light cantrip's).
+	# Daylight or Light on a dim or dark map: on something you hold, its light is your token's.
 	var lit := ""
-	if str(sp.name) == "Daylight" and Play.can_cast(ch, i, at_level) and _table() != null and _table().role != "" and _my_token_id(_table()) != "" and load("res://core/walls.gd").place(_table().host_rec()) != "day":
-		lit = await _ask_type(str(sp.name), ["me", "spot"], "", {"me": "On something I hold", "spot": "At a spot: the DM's to light"}, "where does it shine from?", "60 ft of bright light, 60 ft more of dim.")
+	if str(sp.name) in ["Daylight", "Light"] and Play.can_cast(ch, i, at_level) and _table() != null and _table().role != "" and _my_token_id(_table()) != "" and load("res://core/walls.gd").place(_table().host_rec()) != "day":
+		lit = await _ask_type(str(sp.name), ["me", "spot"], "", {"me": "On something I hold", "spot": "At a spot: the DM's to light" if str(sp.name) == "Daylight" else "On something else: the DM's to light"}, "where does it shine from?", "%d ft of bright light, %d ft more of dim." % ([60, 60] if str(sp.name) == "Daylight" else [20, 20]))
 		if lit == "":
 			return
 	# Magic Missile's darts and Scorching Ray's rays: "at one target or several" (both years; the SRD read,
@@ -8879,7 +8885,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		lines.append([("If it hits, also: %s" % sc_w) if sp.get("attack") != null else ("On a failed %s save, also: %s" % [str(sp.save).to_upper(), sc_w]), t.text2])
 	var sc_send: bool = sc_conds.size() > 0 or (sc_on and str(sc.get("fail", "")) != "")
 	if lit == "me" and _table() != null:
-		_table().light_my_token("daylight")
+		_table().light_my_token("daylight" if str(sp.name) == "Daylight" else "spell")
 		lines.append(["Its light is on your token on the map; your Light button puts it out.", t.success])
 	if str(sp.name) in ["Counterspell", "Dispel Magic"]:
 		lines.append_array(_stops_words(sp, foe, maxi(got, int(sp.level))))
@@ -8969,7 +8975,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				how["miss_half"] = true  # the DM's card: half of it on "It misses"
 				if spell_nat1:
 					how["nat1"] = true
-			for tk in ticked if tick_on else [{}] + leap_to + (sc_more if sc_dmg else []):  # Chain Lightning: the same roll for each, each with a save of its own
+			var pals := ticked.filter(func(x): return x.get("pal", false) == true)
+			if pals.size():  # the players in it, you too: their own save on their own device, as in a Fireball
+				_send_area(sp, {"listed": true, "monsters": [], "allies": pals, "safe": {}}, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), how)
+			for tk in ticked.filter(func(x): return x.get("pal", false) != true) if tick_on else [{}] + leap_to + (sc_more if sc_dmg else []):  # Chain Lightning: the same roll for each, each with a save of its own
 				_send_attack(str(sp.name), int(hit_total) if hit_total != null else null, spell_crit, int(dmg_total), str(U.orv(sp.computed.damage.get("type"), "")).to_lower(), saves, how.merged({"aim": tk}))
 	if sc_hit and hit_total != null and not spell_nat1 and not sc.get("choose") is Dictionary:  # (2014 Contagion asks which first, below)
 		var sc_h := _sc_how(sp, sc, sc.get("cond", []))
@@ -9107,6 +9116,15 @@ func _careful_ask(what: String, place: Dictionary, n: int) -> bool:
 		left = left.filter(func(tk): return str(tk.id) != got)
 	place["safe"] = safe
 	return true
+
+# One ticked as caught by a wall (ui/heal_pick.gd's rows): a creature as it is, a player (you too: "pal") as their
+# token, for _send_area. (Found 2026-12-27: a ticked player was dropped, and took nothing.)
+func _ticked_one(x: Dictionary) -> Dictionary:
+	if str(x.kind) == "token":
+		return x
+	var me: bool = str(x.kind) == "me"
+	var tk: Dictionary = x.get("tk", {}) if x.get("tk") is Dictionary else {}
+	return {"pal": true, "me": me, "id": str(tk.get("id", "")), "owner": "" if me else str(x.get("id", "")), "name": str(U.dg(ch, "identity").get("name", "You")) if me else str(x.get("name", "?"))}
 
 # Heightened Spell: which one of those it's cast on. {to: [id, name]}, {} with nobody known, or {cancel: true}.
 func _heavy_ask(sp: Dictionary, place: Dictionary, swarm: Array, ticked: Array, more: Array, aimed: bool, not_me: bool) -> Dictionary:

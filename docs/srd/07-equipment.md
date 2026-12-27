@@ -91,7 +91,7 @@ Add an item, loot). `equipment` is this section's own. 2024's Attunement and wea
 | Torch, Candle, Lamp, Hooded Lantern: how far | p. 67–68 | p. 96, 98, 100 | `core/walls.gd LIGHTS` | unit | right |
 | Bullseye Lantern: a 60 ft cone, 60 more dim | p. 68 | p. 98 | A hooded lantern's circle, 30 and 30 | unit | **partly**: A bullseye lantern is lit as a circle of 30 ft and 30 dim; needs a cone of light, 60 and 60 more dim, that points somewhere. [M · rare · light] |
 | Hooded Lantern: the hood down, 5 ft dim | p. 68 | p. 98 | A light of its own in the Light list; the action or bonus action isn't taken from the turn | gear_in_use | **fixed** |
-| Lighting one: 2014 an action; 2024 a bonus action | p. 68 | p. 100 | Free, with or without a Tinderbox |  | **missing**: In a fight lighting a torch or lantern costs nothing: take the action (2014), or the bonus action with a Tinderbox (2024). [S · often · light] |
+| Lighting one: 2014 an action; 2024 a bonus action | p. 68 | p. 100 | `ui/light_pick.gd takes`: on your turn it spends the action or the bonus action; nobody is asked for the Tinderbox itself | gear_in_use | **fixed** |
 | A torch lasts an hour, a flask of oil 6 | p. 68 | p. 99–100 | By the DM's game clock (`core/gear_use.gd light_on`): the torch or the flask is used up, one put out keeps what's left | gear_in_use | **fixed** |
 | A burning torch as a weapon: 1 fire | p. 68 | p. 100 | An attack while it's lit, 1 fire (`core/engine.gd`) | gear_in_use | **fixed** |
 | Rations: used up one a day | p. 68 | p. 99 | `Use 1`, free in a fight | bonus_ui | right |

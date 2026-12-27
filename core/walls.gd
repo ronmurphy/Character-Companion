@@ -1949,8 +1949,10 @@ const BRIGHT := 255
 
 # The lights a token can carry or the DM can put down, [bright, dim (the whole reach)] in feet:
 # the free rules' (a torch: 20 ft bright and 20 ft more dim; a lamp 15 and 30 more; the Light
-# cantrip, "spell", as a torch); a brazier is ours. "hood": a Hooded Lantern with its hood down.
-const LIGHTS := {"torch": [20, 40], "lantern": [30, 60], "candle": [5, 10], "brazier": [10, 20], "lamp": [15, 45], "spell": [20, 40], "hood": [0, 5], "daylight": [60, 120], "invocation": [0, 30]}
+# cantrip, "spell", as a torch); a brazier is ours. "hood": a Hooded Lantern with its hood down. A Flame Tongue
+# ablaze and a Sun Blade out (both years, GLOWS).
+const LIGHTS := {"torch": [20, 40], "lantern": [30, 60], "candle": [5, 10], "brazier": [10, 20], "lamp": [15, 45], "spell": [20, 40], "hood": [0, 5], "daylight": [60, 120], "invocation": [0, 30], "flame tongue": [40, 80], "sun blade": [15, 30]}
+const GLOWS := {"Flame Tongue": "flame tongue", "Sun Blade": "sun blade"}  # core/item_play.gd SWITCHES: lit while they're on
 const PLACES := ["day", "dim", "dark"]  # the place's own light (rec.light): daylight, dim, dark
 
 static func place(rec: Dictionary) -> String:
@@ -2011,6 +2013,13 @@ static func gear_lights(ch: Dictionary) -> Array:
 		if sp is Dictionary and str(sp.get("name", "")).strip_edges().to_lower() == "daylight":
 			out.append({"k": "daylight", "name": "Daylight (cast)", "n": 0})
 			break
+	# A Flame Tongue ablaze, a Sun Blade out; a Mace of Disruption shines while it's held (both years, as the cantrip).
+	out.append_array(_glowing(ch))
+	for it in ch.get("items", []) if ch.get("items") is Array else []:
+		if it is Dictionary and str(it.get("name", "")).strip_edges().begins_with("Mace of Disruption") and it.get("equipped", false) == true \
+				and (it.get("attuned", false) == true or it.get("requiresAttunement", false) != true):
+			out.append({"k": "spell", "name": str(it.name), "n": 0})
+			break
 	# A paladin's Sacred Weapon while it's on: bright 20 ft, dim 20 ft more, as the cantrip's.
 	var st = ch.get("state")
 	for r in st.get("itemsOn", []) if st is Dictionary and st.get("itemsOn") is Array else []:
@@ -2018,6 +2027,23 @@ static func gear_lights(ch: Dictionary) -> Array:
 			out.append({"k": "spell", "name": "Sacred Weapon (%s)" % str(r.get("weapon", "")), "n": 0})
 		elif r is Dictionary and str(r.get("kind", "")) == "spell" and str(r.get("name", "")) == "Produce Flame":  # 2014: 10 ft and 10 more; 2024: 20 and 20
 			out.append({"k": "spell" if str(r.get("year", "")) == "2024" else "brazier", "name": "Produce Flame", "n": 0})
+	return out
+
+# The light of a blade that's switched on now (a LIGHTS kind), "" for none; the one that reaches furthest.
+static func glow_of(ch: Dictionary) -> String:
+	var out := ""
+	for w in _glowing(ch):
+		if out == "" or int(LIGHTS[w.k][1]) > int(LIGHTS[out][1]):
+			out = str(w.k)
+	return out
+
+static func _glowing(ch: Dictionary) -> Array:
+	var out := []
+	if not (ch.get("items") is Array):
+		return out
+	for w in load("res://core/item_play.gd").switches(ch):
+		if w.on and GLOWS.has(str(w.fam)):
+			out.append({"k": GLOWS[str(w.fam)], "name": str(w.name), "n": 0})
 	return out
 
 # A token's light ("" none), as kept: only a LIGHTS kind.

@@ -11,7 +11,7 @@ const Checks := preload("res://core/checks.gd")
 const CombatLog := preload("res://ui/combat_log.gd")
 const PlayHistory := preload("res://core/play_history.gd")
 const HitCard := preload("res://ui/hit_card.gd")
-const CHECKS := 91
+const CHECKS := 95
 
 var ran := 0
 var th: Dictionary
@@ -222,6 +222,15 @@ func _wall() -> void:
 		await _frames()
 		var a := _sent(net, "attack")
 		ok("%s %s: one roll for each one ticked" % [x[0], x[1]], got and a.size() == 2 and [a[0].to_id, a[1].to_id] == ["b1", "b2"] and int(a[0].dmg) == int(a[1].dmg) and a[0].save, a)
+		# Players ticked: their own save on their own device, the caster too (found 2026-12-27: they were dropped).
+		net._out.clear()
+		ss._cast(0, x[2])
+		await _frames()
+		got = await _answer([{"kind": "token", "id": "b1", "name": "Sorrel"}, {"kind": "player", "id": "dev-ash", "name": "Ash", "tk": {"id": "ash1", "name": "Ash"}}])
+		await _frames()
+		a = _sent(net, "attack")
+		var hs := _sent(net, "hit")
+		ok("%s %s: a player ticked gets it on their own device, with the save" % [x[0], x[1]], got and a.size() == 1 and a[0].to_id == "b1" and hs.size() == 1 and str(hs[0].h.to_dev) == "dev-ash" and str(hs[0].h.save_ab) == str(a[0].save_ab) and int(hs[0].h.dmg) == int(a[0].dmg) and hs[0].h.half == true, [a, hs])
 		await _bye(ss)
 
 # The map on this screen, for ui/area_place.gd.

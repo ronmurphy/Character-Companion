@@ -10609,6 +10609,27 @@ func light_my_token(kind: String, from := "") -> void:
 		_send_tokens()
 		map_changed.emit()
 
+# Your Flame Tongue ablaze or your Sun Blade out: its light is your token's by itself, unless you carry one that
+# reaches further; put out, a torch still burning shines again. The sheet asks after each change (ui/sheet.gd _changed).
+var _glow := ""
+
+func blade_light(of: Dictionary) -> void:
+	if role == "" or is_dm() or not is_same(of, ch):
+		return
+	var now: String = Walls.glow_of(of)
+	if now == _glow:
+		return
+	var was := _glow
+	_glow = now
+	var mine := ""
+	for tk in table_tokens():
+		if tk is Dictionary and _mine_tk(tk):
+			mine = Walls.token_light(tk)
+	if now != "" and (mine == "" or mine == was or int(Walls.LIGHTS[mine][1]) < int(Walls.LIGHTS[now][1])):
+		light_my_token(now)
+	elif now == "" and mine == was:
+		light_my_token(str(GearUse.light_of(of).get("k", "")))
+
 func _mine_tk(tk: Dictionary) -> bool:
 	return tk.get("me", false) or (role == "guest" and str(tk.get("owner", "")) == my_id())
 

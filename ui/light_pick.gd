@@ -22,8 +22,10 @@ const GearUse := preload("res://core/gear_use.gd")
 const Clock := preload("res://core/clock.gd")
 const U := preload("res://core/util.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
+const Edition := preload("res://core/edition.gd")
+const Fight := preload("res://core/fight.gd")
 
-const NAMES := {"torch": "Torch", "lantern": "Lantern", "candle": "Candle", "lamp": "Lamp", "brazier": "Brazier", "spell": "Light spell", "hood": "Hood down", "daylight": "Daylight", "invocation": "Candle of Invocation"}
+const NAMES := {"torch": "Torch", "lantern": "Lantern", "candle": "Candle", "lamp": "Lamp", "brazier": "Brazier", "spell": "Light spell", "hood": "Hood down", "daylight": "Daylight", "invocation": "Candle of Invocation", "flame tongue": "Flame Tongue", "sun blade": "Sun Blade"}
 
 var t: Dictionary
 var _quit_back := true
@@ -51,12 +53,50 @@ static func content(t: Dictionary, lit: String, dv := 0, sense := "Darkvision") 
 	var words := "Light" if lit == "" else "Light · " + str(NAMES.get(lit, "on"))
 	return K.HB(5, [K.center_v(fl), K.center_v(K.L(words, t.fb, 13, col))])
 
+# What lighting this one takes on your turn: SRD 5.1's Tinderbox "to light a torch ... takes an action", SRD 5.2's "to
+# light a Candle, Lamp, Lantern, or Torch ... takes a Bonus Action" (nobody's asked for the Tinderbox itself). "cast": the
+# Light cantrip, cast here. "": it shines already (a blade ablaze, Daylight cast from the sheet).
+static func takes(ch: Dictionary, k: String, name: String) -> String:
+	if k in ["torch", "candle", "lamp", "lantern", "hood"]:
+		return "bonus" if Edition.of(ch) == "2024" else "action"
+	if k == "invocation":
+		return "action"
+	return "cast" if k == "spell" and name == "Light (cantrip)" else ""
+
+static func _cantrip(ch: Dictionary) -> Dictionary:
+	for sp in U.ag(ch, "spells"):
+		if sp is Dictionary and str(sp.get("name", "")).strip_edges().to_lower() == "light":
+			return sp
+	return {}
+
+# Why it can't be lit now (the turn lock), or "".
+static func _why(net, ch: Dictionary, cost: String) -> String:
+	return "" if cost == "" else net.act_block(cost, 0, {"spell": _cantrip(ch)} if cost == "cast" else {})
+
+# Lit in a fight, on your turn: what it takes is spent, and the history says so.
+static func _spend(net, ch: Dictionary, cost: String, name: String) -> void:
+	if cost == "" or not net.is_my_turn():
+		return
+	var bonus := cost == "bonus"
+	net.turn_use("bonus" if bonus else "action", ("Bonus: " if bonus else "") + "Light: " + name)
+	if bonus:
+		net.my_turn()["bonus_by"] = "Light: " + name
+	if cost == "cast":
+		net.spell_cast(Fight.spell_info(_cantrip(ch), ch))
+	net.log_put({"k": "gear", "who": net.char_name(ch), "name": name, "to": "", "said": "lit: it takes the %s" % ("bonus action" if bonus else "action"), "at": Time.get_unix_time_from_system()})
+
 # Lit: out. Out: the card with your gear's lights, under the button (over it near the bottom).
 static func tap(host: Node, theme: Dictionary, ch: Dictionary, net, rect: Rect2, lit: String, after := Callable()) -> void:
 	if net == null:
 		return
 	if lit != "":
+		var glow := Walls.glow_of(ch)
+		if glow != "" and lit == glow:
+			net.say("light", "Your %s lights the way while it's on. Put it out in Status, or with a bonus action on your turn." % NAMES[glow], 5.0)
+			return
 		net.light_my_token("")
+		if glow != "":
+			net.light_my_token(glow)  # the blade under it
 		if after.is_valid():
 			after.call()
 		return
@@ -88,7 +128,10 @@ func _build(ch: Dictionary, net, rect: Rect2, after: Callable) -> void:
 	var v := K.VB(4)
 	v.name = "LightList"
 	var dv := vision(ch)
-	v.add_child(K.P({"fill": Color(0, 0, 0, 0)}, K.VB(0, [K.L("Light", t.fh, 17, t.text), K.L("how you see in the dark" if dv > 0 else "from your gear", t.fb, 12, t.text2)]), [8, 2, 8, 6]))
+	var head := "how you see in the dark" if dv > 0 else "from your gear"
+	if net.is_my_turn():
+		head = "lighting one takes %s" % ("a bonus action" if Edition.of(ch) == "2024" else "your action")
+	v.add_child(K.P({"fill": Color(0, 0, 0, 0)}, K.VB(0, [K.L("Light", t.fh, 17, t.text), K.L(head, t.fb, 12, t.text2)]), [8, 2, 8, 6]))
 	# Darkvision first: no light, the dark in grey out to its range (gold-edged while nothing's lit:
 	# the card opens only then).
 	if dv > 0:
@@ -123,12 +166,18 @@ func _build(ch: Dictionary, net, rect: Rect2, after: Callable) -> void:
 		var fl := K.drawn(Vector2(16, 18), func(c: Control): MapShade.flame(c, c.size / 2, 11 * K.S, false))
 		var row := K.P({"fill": Color(t.text, 0.04), "radius": 8}, K.HB(8, [K.center_v(fl), K.expand(K.L(name, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})), K.center_v(K.L(sub, t.fb, 12, t.text2))]), [10, 9, 10, 9])
 		row.name = "Light_" + k
-		if dry:
+		var cost := takes(ch, k, str(g.name))
+		if dry or _why(net, ch, cost) != "":
 			row.modulate.a = 0.5
 		K.on_tap(row, func():
 			if dry:
 				return
+			var why := _why(net, ch, cost)
+			if why != "":
+				net.say("turn", why, net.read_secs(why))
+				return
 			net.light_my_token(k, str(g.name))
+			_spend(net, ch, cost, str(g.name))
 			queue_free()
 			if after.is_valid():
 				after.call())

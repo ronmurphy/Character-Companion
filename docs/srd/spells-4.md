@@ -40,7 +40,7 @@ The states are those of [srd-reading.md](../srd-reading.md).
 | Stone Shape | p. 183 | p. 165 | The words | | at the table |
 | Stoneskin | p. 183; nonmagical only | p. 165; any | in_app buff, `core/play.gd after_defenses` | item_play | right |
 | Vitriolic Sphere | – | p. 172; 10d4, then 5d4 for those who failed | Placed, half; the 5d4 from the status row | srd_second | right |
-| Wall of Fire | p. 190; DEX as it appears; later 5d8 with NO save | p. 172; the same | The later damage asks no save. Not placed: one creature at the cast | srd_damage, spells_mid | **partly**: Everyone it appears on is ticked now, not one; still lacking: the line or ring placed and drawn on the map, and players' own characters among those caught (only creatures are taken). [L · sometimes · wall on the map] |
+| Wall of Fire | p. 190; DEX as it appears; later 5d8 with NO save | p. 172; the same | The later damage asks no save. Not placed: one creature at the cast | srd_damage, spells_mid | **partly**: Everyone it appears on is ticked now, not one; the players too, each with their own save (2026-12-27); still lacking: the line or ring placed and drawn on the map. [L · sometimes · wall on the map] |
 
 ## What's left, the ones a table meets most often first
 
