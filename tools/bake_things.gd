@@ -2,9 +2,14 @@ extends SceneTree
 # The furniture (core/things.gd) made ready for the app from Panel Maker's clay pieces, in our colours (the pick of
 # 2026-12-27: stone as grey as our walls, a deeper wood, the rest a little quieter): art/things/ID.res, one mesh with its
 # colours on the corners; ID.png, seen from above, 128 px a square; ID-icon.png, at an angle, for the DM's list.
-# Args: GLBDIR OUTDIR. It needs a window for the pictures: godot-offscreen.sh, with --path the app and a HOME of its own.
+# Args: GLBDIR OUTDIR (the GLBs: Panel Maker's clay pieces, and its plants, app/wild.gd plant, as tree-2, fir, bush and so on). It needs a window for the pictures: godot-offscreen.sh, with --path the app and a HOME of its own.
 # Then `godot --headless --import`, for the pictures' .import files.
+# Each model carries coarser sets of its triangles too (core/lighten.gd): Godot draws those when it's small on the screen.
+const Lighten := preload("res://core/lighten.gd")
 const PX := 128.0
+# These look the same with half their triangles (the user, 2026-12-27: "with our polygon optimizer"). Not tree-2 and tree-3
+# (a dent in the trunk) or bush-2 (its berries go).
+const HALF := ["tree", "fir", "fir-2", "bush"]
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -25,9 +30,10 @@ func _run() -> void:
 		root.add_child(n)
 		var mesh := one_mesh(n)
 		n.queue_free()
-		var err := ResourceSaver.save(mesh, a[1].path_join(id + ".res"), ResourceSaver.FLAG_COMPRESS)
+		var light := Lighten.mesh(mesh, 0.5 if id in HALF else 1.0)
+		var err := ResourceSaver.save(light, a[1].path_join(id + ".res"), ResourceSaver.FLAG_COMPRESS)
 		var box := mesh.get_aabb()
-		print("%s: saved %s, %d corners, %s at %s" % [id, error_string(err), mesh.surface_get_array_len(0), box.size.snapped(Vector3.ONE * 0.01), box.position.snapped(Vector3.ONE * 0.01)])
+		print("%s: saved %s, %d triangles of %d, %s at %s" % [id, error_string(err), Lighten.count(light), Lighten.count(mesh), box.size.snapped(Vector3.ONE * 0.01), box.position.snapped(Vector3.ONE * 0.01)])
 		await _picture(mesh, a[1].path_join(id + ".png"), id, true)
 		await _picture(mesh, a[1].path_join(id + "-icon.png"), id, false)
 	quit()

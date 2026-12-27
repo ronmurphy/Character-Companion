@@ -278,8 +278,10 @@ using it. Reliability matters more than new features: a bad night can lose the t
   nothing yet). A fire that burns is a light in `MapShade.light_list`, not in `Walls.lights_of`. Anything new that
   lies on the 2D map must also be drawn in `MapShade.under`, or a player with darkvision never sees it.
   The DM's hands on it are `ui/map_furnish.gd`: Tools › Furniture, or hold a square, "Put here"; the tapped piece has a
-  ring, a knob to turn it and a card. In 3D, four or more alike in a block are one MultiMesh (a wood), and a tall piece in
+  ring, a knob to turn it and a card. In 3D, two or more with the same art in a block are one MultiMesh (a wood), and a tall piece in
   front of a token this screen shows is drawn as a net, so never thin one for a token the player can't see.
+  Trees, firs and bushes come in a few shapes (`Things.art`, from the piece's id): ask for a mesh or a picture by its art,
+  never by its kind. Each model has coarser ones inside (`tools/bake_things.gd`, `core/lighten.gd`).
 - **Cards over every screen:** `ui/hit_card.gd`, `ui/target_pick.gd`, `ui/heal_pick.gd`,
   `ui/opp_card.gd`, `ui/save_ask.gd`, `ui/check_ask.gd`, `ui/check_card.gd`, `ui/save_call.gd`, `ui/door_card.gd`,
   `ui/familiar_note.gd`, `ui/handout_view.gd`.

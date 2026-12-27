@@ -12,7 +12,7 @@ const Net := preload("res://core/table_net.gd")
 const MP := preload("res://core/map_photo.gd")
 const K := preload("res://ui/kit.gd")
 const Furnish := preload("res://ui/map_furnish.gd")
-const ALL := 95
+const ALL := 99
 
 var ran := 0
 var failed := 0
@@ -203,9 +203,14 @@ func _night() -> void:
 
 func _art() -> void:
 	var bad := []
+	var arts := []  # every shape of every kind
 	for k in Things.ALL:
+		for n in int(Things.ALL[k].get("looks", 1)):
+			arts.append([k, k if n == 0 else "%s-%d" % [k, n + 1]])
+	for a in arts:
+		var s := Things.size_of(a[0])
+		var k: String = a[1]
 		var m := MapThings.mesh(k)
-		var s := Things.size_of(k)
 		if MapThings.picture(k) == null or MapThings.icon(k) == null or m == null or m.get_surface_count() != 1:
 			bad.append(k)
 			continue
@@ -214,7 +219,20 @@ func _art() -> void:
 			bad.append([k, b])
 		if absf(MapThings.picture(k).get_width() / MapThings.PX - s.x) > 0.01:
 			bad.append([k, MapThings.picture(k).get_size()])
-	ok("7. every kind has its picture, its icon and its model: one piece, in colour, on the floor, within its squares", bad.is_empty() and Things.ALL.size() == 15, bad)
+	ok("7. every kind has its picture, its icon and its model: one piece, in colour, on the floor, within its squares", bad.is_empty() and Things.ALL.size() == 17 and arts.size() == 21, bad)
+	var whole := arts.filter(func(a): return RenderingServer.mesh_get_surface(MapThings.mesh(a[1]).get_rid(), 0).get("lods", []).is_empty())
+	ok("7. each model has coarser ones for when it's small on the screen", whole.is_empty(), whole)
+	# A tree's shape comes from its id: every one of them turns up, and it's the same after a move and on the other screens.
+	var seen := {}
+	var same := true
+	for i in 60:
+		var x := Things.make(["tree", "fir", "bush"][i % 3], Vector2(4, 4))
+		seen[Things.art(x)] = true
+		var there: Dictionary = Things.clean(JSON.parse_string(JSON.stringify([x])))[0]
+		there.at = [9.0, 9.0]
+		same = same and Things.art(there) == Things.art(x)
+	ok("7. trees, firs and bushes come in every shape, each piece's own on every screen", seen.size() == 7 and same, seen.keys())
+	ok("7. …a bed is a bed", Things.art(Things.make("bed", Vector2(4, 4))) == "bed")
 
 func _on_the_map() -> void:
 	K.S = 1.0
@@ -486,19 +504,27 @@ func _tool_3d(mv, v3) -> void:
 	var top: Vector2 = v3.world_to_screen(Vector3(5, 1.6, 10))
 	ok("14. …a tap on a tree's top is that tree, not the floor behind it", v3.pick_thing_at(top) == 3 and Things.under(mv.current(), v3.screen_to_floor(top)) != 3, [v3.pick_thing_at(top), v3.screen_to_floor(top)])
 	mv.current()["things"].remove_at(3)
+	var alike := range(100).map(func(i): return "w%d" % i).filter(func(id): return Things.art(_thing(id, "tree", 0, 0)) == "tree")
 	for i in 6:
-		mv.current()["things"].append(_thing("w%d" % i, "tree", 1 + i % 3 * 2, 9 + i / 3 * 2, i * 45))
+		mv.current()["things"].append(_thing(alike[i], "tree", 1 + i % 3 * 2, 9 + i / 3 * 2, i * 45))
 	v3.mark_dirty()
 	await frames(3)
 	var wood: Array = v3._things_root.get_children().filter(func(n): return n is MultiMeshInstance3D)
-	ok("15. a wood: its trees drawn as one, the rest by themselves", wood.size() == 1 and wood[0].multimesh.instance_count == 6 and v3._things_root.get_child_count() == 4, v3._things_root.get_child_count())
-	Furnish.select(mv, "w1")
+	ok("15. a wood: its trees of one shape drawn as one, the rest by themselves", wood.size() == 1 and wood[0].multimesh.instance_count == 6 and v3._things_root.get_child_count() == 4, v3._things_root.get_child_count())
+	Furnish.select(mv, alike[1])
 	await frames(3)
 	wood = v3._things_root.get_children().filter(func(n): return n is MultiMeshInstance3D)
 	ok("15. …the one tapped comes out of it, with its ring", wood.size() == 1 and wood[0].multimesh.instance_count == 5 and v3._things_root.get_child_count() == 5, v3._things_root.get_child_count())
-	Furnish.do_remove(mv, "w1")
+	Furnish.do_remove(mv, alike[1])
 	await frames(3)
 	ok("15. …and taken away, the others stay", Things.of(mv.current()).size() == 8 and v3._things_root.get_child_count() == 4, Things.of(mv.current()).size())
+	var other: String = range(100).map(func(i): return "w%d" % i).filter(func(id): return Things.art(_thing(id, "tree", 0, 0)) == "tree-2")[0]
+	mv.current()["things"].append(_thing(other, "tree", 3, 9))
+	v3.mark_dirty()
+	await frames(3)
+	wood = v3._things_root.get_children().filter(func(n): return n is MultiMeshInstance3D)
+	var lone: Array = v3._things_root.get_children().filter(func(n): return n is MeshInstance3D and n.mesh == MapThings.mesh("tree-2"))
+	ok("15. …one of another shape among them is drawn as its own", wood.size() == 1 and wood[0].multimesh.instance_count == 5 and lone.size() == 1, [wood.size(), lone.size()])
 	mv.current()["things"].resize(3)
 	# A tree between the camera and Eri (3.5, 4.5), and one the other way.
 	var to_eye := Vector2(v3._cam.global_position.x - 3.5, v3._cam.global_position.z - 4.5).normalized()

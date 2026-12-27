@@ -986,7 +986,7 @@ func pick_thing_at(p: Vector2) -> int:
 	for i in range(12, -1, -1):
 		var y := i * 0.2
 		var at := Things.under(mv.current(), screen_to_floor(p, y))
-		if at >= 0 and MapThings.mesh(str(list[at].k)).get_aabb().end.y >= y:
+		if at >= 0 and MapThings.mesh(Things.art(list[at])).get_aabb().end.y >= y:
 			return at
 	return -1
 
@@ -1691,8 +1691,8 @@ func _sync_walls(rec: Dictionary) -> void:
 			_torch_omni_entries.append({"omni": omni, "pos": at2, "owner": "wall"})
 
 # The furniture (core/things.gd): a model each, as bright as that player sees it, with its flame while it burns.
-const THINGS_MANY := 4  # this many alike in a block are drawn as one
-const THINGS_BLOCK := 8.0  # squares: what of a wood the camera doesn't look at is still left out. (150 trees: 153 things for the card to draw, not 622.)
+const THINGS_MANY := 2  # this many alike in a block are drawn as one
+const THINGS_BLOCK := 8.0  # squares: what of a wood the camera doesn't look at is still left out
 func _sync_things(rec: Dictionary) -> void:
 	var shade = mv._shade if is_instance_valid(mv._shade) and mv._shade.visible else null
 	var list := Things.good(rec)
@@ -1712,7 +1712,7 @@ func _sync_things(rec: Dictionary) -> void:
 	var many := {}
 	for i in list.size():
 		if looks[i] != "" and not Things.ALL[list[i].k].has("fire") and not _thin.has(str(list[i].id)) and (picked == "" or str(list[i].id) != picked):
-			var block := [list[i].k, looks[i], (Things.at_of(list[i]) / THINGS_BLOCK).floor()]
+			var block := [Things.art(list[i]), looks[i], (Things.at_of(list[i]) / THINGS_BLOCK).floor()]
 			if not many.has(block):
 				many[block] = []
 			many[block].append(i)
@@ -1750,7 +1750,7 @@ const THING_TALL := 1.3
 func _thin_things() -> void:
 	var now := {}
 	var rec: Dictionary = mv.current()
-	var tall := Things.good(rec).filter(func(x): return MapThings.mesh(str(x.k)).get_aabb().end.y >= THING_TALL)
+	var tall := Things.good(rec).filter(func(x): return MapThings.mesh(Things.art(x)).get_aabb().end.y >= THING_TALL)
 	if not tall.is_empty() and view_mode != "fps" and is_instance_valid(_cam):
 		var eye := _cam.global_position
 		for k in _token_nodes:
@@ -1761,7 +1761,7 @@ func _thin_things() -> void:
 				var on: Vector3 = root.position + (eye - root.position) * ((y - 0.4) / (eye.y - 0.4))
 				for x in tall:
 					var s := Things.size_of(str(x.k)) / 2.0
-					if Things.at_of(x).distance_to(Vector2(on.x, on.z)) < minf(s.x, s.y) + 0.15 and MapThings.mesh(str(x.k)).get_aabb().end.y >= y:
+					if Things.at_of(x).distance_to(Vector2(on.x, on.z)) < minf(s.x, s.y) + 0.15 and MapThings.mesh(Things.art(x)).get_aabb().end.y >= y:
 						now[str(x.id)] = true
 	if now != _thin:
 		_thin = now

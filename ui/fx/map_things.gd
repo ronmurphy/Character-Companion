@@ -9,10 +9,11 @@ static var _pics := {}
 static var _meshes := {}
 static var _mats := {}
 
-static func picture(k: String) -> Texture2D:
-	if not _pics.has(k):
-		_pics[k] = load("res://art/things/%s.png" % k)
-	return _pics[k]
+# a: its art's name (Things.art), as for mesh.
+static func picture(a: String) -> Texture2D:
+	if not _pics.has(a):
+		_pics[a] = load("res://art/things/%s.png" % a)
+	return _pics[a]
 
 static func icon(k: String) -> Texture2D:
 	return load("res://art/things/%s-icon.png" % k)
@@ -23,7 +24,7 @@ static func draw(c: CanvasItem, list: Array, o: Vector2, one: Vector2, view: Rec
 	if list.is_empty():
 		return
 	for x in list:
-		var tex := picture(str(x.k))
+		var tex := picture(Things.art(x))
 		var s := tex.get_size() / PX
 		var at: Vector2 = o + Things.at_of(x) * one
 		if not view.grow(s.length() * maxf(one.x, one.y) / 2.0).has_point(at):
@@ -38,10 +39,10 @@ static func draw(c: CanvasItem, list: Array, o: Vector2, one: Vector2, view: Rec
 
 # ---------- in 3D ----------
 
-static func mesh(k: String) -> Mesh:
-	if not _meshes.has(k):
-		_meshes[k] = load("res://art/things/%s.res" % k)
-	return _meshes[k]
+static func mesh(a: String) -> Mesh:
+	if not _meshes.has(a):
+		_meshes[a] = load("res://art/things/%s.res" % a)
+	return _meshes[a]
 
 # How it stands there: "clear", "dim", "grey" (darkvision) or "memo" (Explore's memory: seen before, not now).
 const LOOKS := {"clear": [0.0, 1.0], "dim": [0.0, 0.6], "grey": [1.0, 0.62], "memo": [1.0, 0.3]}
@@ -81,7 +82,7 @@ static func material(look: String, thin := false) -> ShaderMaterial:
 static func model(x: Dictionary, look: String, shadow: bool, thin := false) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = "Thing"
-	mi.mesh = mesh(str(x.k))
+	mi.mesh = mesh(Things.art(x))
 	mi.material_override = material(look, thin)
 	mi.position = Vector3(Things.at_of(x).x, 0.0, Things.at_of(x).y)
 	mi.rotation.y = -Things.turn_of(x)
@@ -89,11 +90,11 @@ static func model(x: Dictionary, look: String, shadow: bool, thin := false) -> M
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 
-# Many of one kind with one look, drawn in one go.
+# Many with the same art and one look, drawn in one go.
 static func models(list: Array, look: String, shadow: bool) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh(str(list[0].k))
+	mm.mesh = mesh(Things.art(list[0]))
 	mm.instance_count = list.size()
 	for i in list.size():
 		var at: Vector2 = Things.at_of(list[i])

@@ -97,6 +97,8 @@ static func put(mv, k: String, sq: Vector2, card := false) -> void:
 		mv.map_note("That's %d pieces of furniture on this map: the most." % Things.MOST, Callable(), 4.0)
 		return
 	var turn := float(turns.get(k, 0))
+	if Things.ALL[k].has("looks"):
+		turn = 90.0 * (randi() % 4)  # trees and bushes: any way round, so a wood looks grown
 	var x := Things.make(k, _spot(mv, k, turn, sq, snaps()), turn)
 	_change(mv, x.id, "%s put down." % Things.name_of(x), func(l: Array): l.append(x))
 	select(mv, x.id, card)

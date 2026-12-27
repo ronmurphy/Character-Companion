@@ -10,7 +10,8 @@ extends RefCounted
 const Walls := preload("res://core/walls.gd")
 
 # w, h: how many squares it takes, not turned (its front to the bottom of the map, a bed's head to the top).
-# fire: where its flame is, in squares (across, up, to the front).
+# fire: where its flame is, in squares (across, up, to the front). looks: how many shapes it comes in (art), so a wood isn't
+# one tree over and over.
 const ALL := {
 	"campfire": {"name": "Campfire", "w": 1, "h": 1, "fire": [0.0, 0.30, 0.0]},
 	"fireplace": {"name": "Fireplace", "w": 2, "h": 1, "fire": [0.0, 0.36, 0.05]},
@@ -26,11 +27,13 @@ const ALL := {
 	"tent": {"name": "Tent", "w": 2, "h": 2},
 	"log": {"name": "Log", "w": 2, "h": 1},
 	"cart": {"name": "Cart", "w": 2, "h": 3},
-	"tree": {"name": "Tree", "w": 2, "h": 2},
+	"tree": {"name": "Tree", "w": 2, "h": 2, "looks": 3},
+	"fir": {"name": "Fir", "w": 2, "h": 2, "looks": 2},
+	"bush": {"name": "Bush", "w": 1, "h": 1, "looks": 2},
 }
 # The order they're picked from (ui/map_furnish.gd).
 const GROUPS := [["Indoors", ["bed", "table", "chair", "bookshelf", "chest", "barrel", "crate", "altar"]],
-	["Outdoors", ["tent", "bedroll", "log", "cart", "tree"]], ["Fires", ["fireplace", "campfire"]]]
+	["Outdoors", ["tent", "bedroll", "log", "cart", "tree", "fir", "bush"]], ["Fires", ["fireplace", "campfire"]]]
 # A fire's light, a core/walls.gd LIGHTS kind. Neither year's free rules give a campfire's, so this is ours: a torch's
 # (20 ft bright and 20 more dim), since a campfire is no dimmer than a torch.
 const FIRE := "torch"
@@ -82,6 +85,13 @@ static func turn_of(x: Dictionary) -> float:
 
 static func name_of(x: Dictionary) -> String:
 	return str(ALL.get(str(x.get("k", "")), {}).get("name", "Object"))
+
+# Its picture's and its model's name in art/things: tree, tree-2, tree-3. Its id says which, so it's the same on every screen
+# and stays when it's moved.
+static func art(x: Dictionary) -> String:
+	var k := str(x.k)
+	var n := posmod(str(x.get("id", "")).hash(), int(ALL[k].get("looks", 1)))
+	return k if n == 0 else "%s-%d" % [k, n + 1]
 
 static func size_of(k: String) -> Vector2:
 	return Vector2(ALL[k].w, ALL[k].h)
