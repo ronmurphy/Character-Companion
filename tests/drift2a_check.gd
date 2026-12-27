@@ -6,7 +6,7 @@ const Play := preload("res://core/play.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const DmDo := preload("res://core/dm_do.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
-const ALL_OF_THEM := 53
+const ALL_OF_THEM := 54
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -198,6 +198,15 @@ func _by_id(net) -> void:
 	HitCard.player_attack(self, Themes.get_theme("obsidian"), {"who": "Eri", "dev": "dev1", "to_id": "g1", "attack": "Sacred Flame", "dmg": 3, "type": "radiant", "save": true, "save_ab": "dex", "dc": 10, "nofx": true, "log": "sf1"}, net)
 	await _frames()
 	ok("on the DM's device: a save's line has its attack's id", str(net.log_entry("sf1").get("from", "")) == "Sacred Flame (Eri)", net.combat_log)
+	# What a miss did is kept for the same attack come again (Stroke of Luck): every attack has an id now, so for the last 40.
+	HitCard._judged.clear()
+	var kept := []
+	for i in 45:
+		HitCard.player_attack(self, Themes.get_theme("obsidian"), {"who": "Eri", "dev": "dev1", "to_id": "g1", "attack": "Longsword", "dmg": 3, "type": "slashing", "roll": 2, "nofx": true, "log": "m%d" % i}, net)
+		if i in [39, 44]:
+			kept.append([HitCard._judged.has("m0"), HitCard._judged.size()])
+	ok("the 40 attacks before this one are kept for a miss turned, no more", kept == [[true, 40], [false, 40]], kept)
+	await _frames()
 	# Divine Smite: an undead by the one the swing hit, not by who's aimed at once it's asked.
 	var pal := hero("Paladin", 5, [weapon("Longsword", "1d8", "Slashing")], "2014", {"features": [{"name": "Divine Smite"}], "spellSlots": {"standard": [{"level": 1, "max": 4, "used": 0}]}})
 	sh = await _sheet(net, pal)
