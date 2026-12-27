@@ -2441,8 +2441,8 @@ func _computed() -> Dictionary:
 # oppurtunity or risk areas for the players and dm"; their pick A, mockups/shots/app/
 # risk-area-options.jpg): in a fight, on your own turn every monster's reach in crimson stripes, and
 # on the DM's map on a monster's turn every player's (a glaive's 10 ft from their sheet, as _opp_reach
-# has it). Not for a foe at 0 HP, one whose reaction is spent, one under the fog, nor after Disengage
-# or for a teleport, as _opp_check doesn't ask then. Round the walls (a reach doesn't go through one).
+# has it). Only round those _opp_check would ask (core/opp.gd able) and this player sees, nor after Disengage
+# or for a teleport. Round the walls (a reach doesn't go through one).
 # The stripes lean the other way from the DM's No-go paint, and aren't filled.
 const RISK := Color(0.91, 0.14, 0.28)
 var _risk_key := []
@@ -2511,19 +2511,10 @@ func risk_zones(toks: Array, bench: Dictionary) -> Array:
 	var walls: Array = Walls.of(current())
 	var key := [walls.hash()]
 	var foes := []
-	# Another room's fight (the party split): its creatures take no opportunity attack on this
-	# one's turn, as _opp_check says (Antigravity's review, 2026-12-14: their stripes still showed).
-	var other: Dictionary = net.elsewhere_ids(str(toks[me_i].get("id", ""))) if me_i >= 0 and me_i < toks.size() else {}
-	for k in toks.size():
+	for k in Opp.able(net, current(), toks[me_i], _opp_how(toks[me_i], players)):
 		var o: Dictionary = toks[k]
-		if k == me_i or bench.has(k) or _fog_hides(k) or o.has("of") or (o.has("hp") and int(o.hp) <= 0) or _opp_reacted(net, o) \
-				or other.has(str(o.get("id", ""))):
-			continue
-		var is_player := not _is_monster(o) and str(o.get("owner", "")) != ""
-		if (players and not is_player) or (not players and not _is_monster(o)):
-			continue  # as _opp_check: a player's turn fears the monsters, a monster's the players
-		if players and _player_down(o) != "":
-			continue
+		if bench.has(k) or _fog_hides(k):
+			continue  # (one this player doesn't see: the question keeps it quiet too)
 		var id := str(o.get("id", ""))
 		if not _risk_reach.has(id):
 			_risk_reach[id] = _opp_reach(o)
@@ -7200,10 +7191,14 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 	var mon: bool = net.is_dm() and (turn or own_move) and token_jump_now().is_empty() and not (turn and monster_turn.get("disengage", false) == true)
 	if not (mine or mon):
 		return {}
-	var got := Opp.leaving(net, current(), tk, was, to, {"mine": mine, "mon": mon, "steps": steps, "hides": _fog_hides, "ground": footing.bind(tk, to), "used": _opp_used,
-		"hid": _hid_n(tk) if not mon else 0, "done": (_opp_done.get("foes", []) if str(_opp_done.get("mover_id", "")) == str(tk.get("id", "")) and _opp_done.get("at") == was else []) + (Opp.let_go(net, tk, was) if mine else [])})  # (let go upright, and the phone turned)
+	var got := Opp.leaving(net, current(), tk, was, to, _opp_how(tk, mon).merged({"mine": mine, "steps": steps, "hides": _fog_hides, "ground": footing.bind(tk, to),
+		"done": (_opp_done.get("foes", []) if str(_opp_done.get("mover_id", "")) == str(tk.get("id", "")) and _opp_done.get("at") == was else []) + (Opp.let_go(net, tk, was) if mine else [])}, true))  # (let go upright, and the phone turned)
 	_opp_quiet = got.quiet
 	return got.stop
+
+# What this screen knows of who may make one (core/opp.gd able), for the question and the stripes alike.
+func _opp_how(tk: Dictionary, mon: bool) -> Dictionary:
+	return {"mine": not mon, "mon": mon, "used": _opp_used, "hid": _hid_n(tk) if not mon else 0, "down": _player_down}
 
 # The foes whose reach my token just left without my seeing them (the fog, the dark, hidden by the DM): the DM is asked
 # as ever, but my move isn't stopped and nothing here says so (a review, 2026-12-25: "You're leaving Grik's reach").
