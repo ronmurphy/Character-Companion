@@ -25,8 +25,8 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Incapacitated: concentration ends | p. 358 | p. 184 | `core/play.gd set_condition` | conc | right |
 | Incapacitated: can't speak; disadvantage on initiative | | p. 184 | `core/play.gd d20_effects` ("init") | srd_fixes | right |
 | Invisible: attacks by it at advantage, against it at disadvantage | p. 359 | p. 184 | `core/play.gd`, `core/attack_mode.gd` | unit | right |
-| Invisible: not against one that can see it (Blindsight, Truesight) | | p. 177, 184, 190 | Senses are never read: the DM's switch, a player's one-roll advantage | | **partly** |
-| Invisible: advantage on initiative | | p. 184 | A player's, yes. A monster has no conditions before the fight | srd_fixes | **partly** |
+| Invisible: not against one that can see it (Blindsight, Truesight) |  | p. 177, 184, 190 | Senses are never read: the DM's switch, a player's one-roll advantage |  | **partly**: A character's See Invisibility counts both ways; a monster's own Blindsight or Truesight (its senses line and range) and a character's Truesight or Blindsight still don't take the Invisible edge off an attack. [S · sometimes · senses] |
+| Invisible: advantage on initiative |  | p. 184 | A player's, yes. A monster has no conditions before the fight | srd_fixes | **partly**: A player's initiative has it; a monster made Invisible gets no second d20, because entry_for looks at no condition and a creature has none before the fight. [S · rare · initiative] |
 | Paralyzed: Incapacitated, can't move, STR and DEX saves fail, advantage against, a hit within 5 ft is critical | p. 358–359 | p. 186 | `core/play.gd`, `core/save_edge.gd`, `core/attack_mode.gd` | srd_kinds, hit, unit | right |
 | Petrified: Incapacitated, can't move, STR and DEX saves fail, advantage against | p. 359 | p. 186 | The same | srd_duet_1224 | right |
 | Petrified: resistance to all damage; 2014 immune to poison, 2024 to Poisoned | p. 359 | p. 186 | `core/play.gd after_defenses`, `core/monsters.gd`: damage with no type too | srd_duet_1224, checks_combat | **fixed** |
@@ -61,10 +61,10 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Dodge, a monster's | p. 93 | p. 181 | Dodge on its card (`ui/dm_card.gd _stance`), over at Speed 0, 2014's Exhaustion 5 too | monster_magic, moves | **fixed** |
 | Help: a check; an attack within 5 ft; until your next turn | p. 93 | p. 182–183 | `core/fight.gd help_add`, `core/help_out.gd` | help, help_out | right |
 | Hide: a Stealth check; 2024 DC 15, then Invisible; what ends it | p. 93 | p. 183 | `core/hide.gd`, `ui/sheet.gd hide_go`; an attack, a spoken spell or being found ends it | hide | **fixed** |
-| Influence, and Friendly, Indifferent, Hostile | | p. 182–184 | Influence is in 2024's Action list. An NPC's mood (`ui/npc_page.gd`) gives no check its DC | turn_ways | **partly** |
+| Influence, and Friendly, Indifferent, Hostile |  | p. 182–184 | Influence is in 2024's Action list. An NPC's mood (`ui/npc_page.gd`) gives no check its DC | turn_ways | **partly**: Influence only marks the action: it should offer the five checks (Deception, Intimidation, Performance, Persuasion, Animal Handling) and set the DC at 15 or the creature's Intelligence, with advantage when the NPC is Friendly and disadvantage when Hostile. [M · sometimes · action checks] |
 | Magic: a casting of a minute or more holds concentration | | p. 185 | `core/play.gd long_cast` | srd_second | right |
 | Ready: a trigger, then the reaction; a spell held by concentration | p. 93 | p. 186–187 | `ui/turn_ui.gd _ready_list`, `ui/sheet.gd ready_spell`, `core/table_net.gd ready_walk` ([section 9](09-combat.md)) | spellcasting, turn_ways | **fixed** |
-| Search | p. 94 | p. 187 | Marked; the check is rolled from the sheet | | **partly** |
+| Search | p. 94 | p. 187 | Marked; the check is rolled from the sheet |  | **partly**: Search only marks the action: a tap should offer the check (2024: Insight, Medicine, Perception, Survival; 2014: Perception or Investigation) and roll it, as Hide rolls Stealth. [S · sometimes · action checks] |
 | Study | | p. 189 | In 2024's Action list; the checks are on the sheet | turn_ways | **fixed** |
 | Utilize | | p. 191 | "Utilize: use an object ›" in 2024's Action list (`ui/turn_ui.gd`) | bonus_ui, turn_ways | right |
 | Opportunity attacks: a reaction, as it leaves the reach; not by teleport | p. 95 | p. 185, 190 | `ui/map_view.gd _opp_check`, `ui/opp_card.gd` | move | right |
@@ -76,7 +76,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 |---|---|---|---|---|---|
 | Unarmed Strike's damage: 1 + STR, proficient | p. 95 | p. 190 | `core/engine.gd` | unit | right |
 | Grapple and Shove: a contest (2014), a save against 8 + STR + PB (2024); one size larger at most | p. 95–96 | p. 190 | `core/grapple.gd`, `ui/turn_ui.gd _grapple` | grapple | right |
-| A free hand; one creature a hand | p. 95 | p. 182 | Not asked, not said | | **missing** |
+| A free hand; one creature a hand | p. 95 | p. 182 | Not asked, not said |  | **missing**: Grapple never asks for or mentions a free hand (weapon and shield, a two-handed weapon), nor counts one held creature a hand. [S · sometimes] |
 | Escape, a monster's: its action | p. 95 | p. 182 | `ui/dm_card.gd _escape_row` | grapple | right |
 | Escape, a player's: their action, Athletics or Acrobatics | p. 95 | p. 182 | "Escape the grapple ›" in the Action list (`ui/turn_ui.gd _escape_list`): Athletics or Acrobatics; the DM's device settles it (`ui/hit_card.gd player_escape`, `core/grapple.gd escape_dc`): the attack's own DC, else a contest (2014) or 8 + STR + PB (2024). A holder the app doesn't know: the DM is told the number | turn_ways | **fixed** |
 | Letting go: no action | p. 95 | p. 182 | `core/reminders.gd let_go` | reminders | right |
@@ -86,10 +86,10 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Burning: 1d4 fire each turn until put out | | p. 178 | A line at the start of its turn with Roll, and "Put it out" (its action, Prone); the DM's chip puts it on by hand (`core/turn_harm.gd`) | turn_start | **fixed** |
-| Dehydration, Malnutrition | p. 86 | p. 181, 185 | | | **missing** |
+| Dehydration, Malnutrition | p. 86 | p. 181, 185 |  |  | **missing**: Nothing counts food or water by the day: the DM adds the Exhaustion by hand (no day's need, no CON save, no level that can't be rested off until they eat or drink). [M · rare · survival] |
 | Falling: 1d6 for 10 ft, 20d6 at most, Prone; 2024 half into water with a check | p. 86 | p. 182 | `ui/hurt_heal.gd` Fall (players; a monster's from its card, "It fell ›"), `core/table_net.gd take_hit` puts Prone; the check over water is the DM's to say | moves | **fixed** |
-| Suffocation: 2024 a level of Exhaustion each turn, all back with air | p. 86 | p. 189 | | | **missing** |
-| Flying: fall when Incapacitated, Prone or with Fly Speed 0, unless hovering | p. 92 | p. 182 | No height, nothing said | | **missing** |
+| Suffocation: 2024 a level of Exhaustion each turn, all back with air | p. 86 | p. 189 |  |  | **missing**: Nothing for holding breath: no 1 + CON modifier minutes, no 2014 drop to 0 HP after CON modifier rounds, no 2024 level of Exhaustion at each turn's end that comes back with air. [M · rare · survival] |
+| Flying: fall when Incapacitated, Prone or with Fly Speed 0, unless hovering | p. 92 | p. 182 | No height, nothing said |  | **missing**: When a creature that's flying goes Prone, Incapacitated or to Speed 0 without hover, nothing says it falls; the DM must think of "It fell" himself (a word with that button would do, since the map has no heights). [M · sometimes · flying falls] |
 | High Jump, Long Jump | p. 85 | p. 183–185 | Where the sheet explains the speeds: `core/play.gd jumps` | moves | **fixed** |
 | Crawling costs double | p. 91 | p. 179 | `core/reminders.gd step_cost` | reminders | right |
 | Special speeds rise and fall with your Speed | | p. 188 | `core/engine.gd compute`: Haste, Large Form and Longstrider raise them too | srd_fixes, checks_combat | **fixed** |
@@ -114,7 +114,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Long Rest: 16 hours before another | | p. 185 | `core/clock.gd rest_soon`, with the DM's clock | clock | right |
 | Short Rest: Hit Dice one at a time, 1 hit point least from each | p. 87 | p. 187 | `core/play.gd hit_die_hp` | hp_rest | right |
 | A rest interrupted | p. 87 | p. 185, 187 | None during a fight; the rest by talking | rest_fight | at the table |
-| Breaking objects: AC and hit points by material and size; damage threshold | p. 203 | p. 177–178, 180 | A door's DC only (`core/checks.gd`) | | **missing** |
+| Breaking objects: AC and hit points by material and size; damage threshold | p. 203 | p. 177–178, 180 | A door's DC only (`core/checks.gd`) |  | **missing**: Objects have no AC, hit points, damage threshold or immunity to poison and psychic; a door has a DC only, so it can't be attacked. [M · sometimes · objects] |
 
 ## Other entries
 
@@ -124,8 +124,8 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Cover, half and three-quarters: AC and DEX saves | p. 96 | p. 179 | `core/cover.gd`, `core/table_net.gd save_cover` | cover | right |
 | Passive Perception: 10 + the bonus, 5 for advantage or disadvantage | p. 78 | p. 186 | `core/engine.gd _passive_edge` | srd_making | right |
 | Initiative; Surprise: 2014 no first turn, 2024 disadvantage | p. 90 | p. 184, 189 | `core/fight.gd`, `ui/turn_ui.gd` | surprise | right |
-| Initiative score instead of a roll (the DM's option) | | p. 184 | | | **missing** |
-| Improvised weapons: 1d4, no proficiency, 20/60 ft | p. 64–65 | p. 183 | Thrown gear, yes; nothing for a chair leg | | **partly** |
+| Initiative score instead of a roll (the DM's option) |  | p. 184 |  |  | **missing**: No choice to use 10 + the initiative bonus (5 more with advantage, 5 less with disadvantage) in place of rolling, for monsters or players; the score is only printed on the stat block. [S · rare · initiative] |
+| Improvised weapons: 1d4, no proficiency, 20/60 ft | p. 64–65 | p. 183 | "Improvised Weapon" can be added from Add an item: 1d4, thrown 20/60, no proficiency, both years; the damage type stays the DM's: `core/srd_items.gd`, `core/engine.gd` | gear_in_use | **fixed** (seen 2026-12-27) |
 | Attunement: three at most | p. 206 | p. 177 | `core/play.gd set_attuned` | item_rules | right |
 | Armor Training | p. 62 | p. 177 | `core/item_rules.gd untrained` | item_rules | right |
 | Curses, Illusions, Possession, Shape-Shifting, Simultaneous Effects, Telepathy, Tremorsense | | p. 179, 183–190 | The spell's or the trait's words | | at the table |

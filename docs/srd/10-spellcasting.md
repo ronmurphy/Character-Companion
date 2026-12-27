@@ -27,7 +27,7 @@ one by one are Duet's; here they are only examples.
 |---|---|---|---|---|---|
 | No slot, not at a higher level | p. 101 | p. 104 | `ui/sheet.gd _cast` (ritual) | unit | right |
 | Who may: 2014 with the feature, 2024 anyone with it prepared; a wizard from the book | p. 101 | p. 104 | `core/play.gd can_ritual`; 2014 not a Fighter's or Rogue's spells either | srd_fixes, unit | **fixed** |
-| 10 minutes longer, with concentration all the while | p. 101 | p. 104 | Said, and the spell held ends (`long_cast`); it works at the tap, any time in a fight | srd_second | **partly** |
+| 10 minutes longer, with concentration all the while | p. 101 | p. 104 | Said, and the spell held ends (`long_cast`); it works at the tap, any time in a fight | srd_second | **partly**: A ritual still works at one tap in the middle of a fight: say it takes 10 minutes more, or cast it over the turns. [S · sometimes · long casts] |
 | It is a casting: not while Incapacitated | p. 101–102 | p. 105 | `ui/sheet.gd _cast` asks `_blocked`: not while Stunned or down, nor on someone else's turn | spellcasting | **fixed** |
 
 ## Casting time
@@ -38,7 +38,7 @@ one by one are Duet's; here they are only examples.
 | 2014: with a bonus-action spell, only a cantrip of 1 action in the turn | p. 101 | | `core/fight.gd spell_block`; a reaction spell on your own turn is asked and counted (`core/table_net.gd spell_why`, `ui/hit_card.gd`) | srd_casts, srd_fixes, spellcasting | **fixed** |
 | 2024: one spell slot a turn | | p. 105 | `core/fight.gd spell_block`, Divine Smite and a reaction spell on your own turn too | srd_casts, srd_fixes, spellcasting | **fixed** |
 | A reaction when its trigger comes | p. 101 | p. 105 | `core/reactions.gd for_hit`, on the hit card | hit, srd_fixes | right |
-| A minute or more: the action each turn, concentration, no slot spent if it breaks | p. 101 | p. 105 | The spell held ends (`long_cast`); else cast at one tap, no action spent, the slot at once | srd_second | **partly** |
+| A minute or more: the action each turn, concentration, no slot spent if it breaks | p. 101 | p. 105 | The spell held ends (`long_cast`); else cast at one tap, no action spent, the slot at once | srd_second | **partly**: In a fight a cast of a minute or more is over at one tap: no action each turn, and the slot goes at once though it should stay if concentration breaks. [M · rare · long casts] |
 
 ## Range and components
 
@@ -73,13 +73,13 @@ one by one are Duet's; here they are only examples.
 | The same for a heal or a spell on friends | p. 102 | p. 106 | `core/heal_to.gd targets`, `ui/heal_pick.gd`: greyed, "behind a wall"; not for a spell round a point you pick (Mass Cure Wounds) | spellcasting | **fixed** |
 | An area stops where a wall is between it and its point of origin | p. 103 | p. 179 | `core/area.gd walled`, `open_to`: a wall or a shut door stops it, a window or a grate doesn't, as for cover. A player's area, a breath's list and Auto's; what's coloured on the map is what it hits | spellcasting | **fixed** |
 | "Spreads around corners": Fireball, fogs and the like | (the spells) | | `core/area.gd goes_round`, from the spell's own words; 2024 hasn't got them, so they go straight | spellcasting | **fixed** |
-| A point out of sight behind a wall lands on the near side | p. 102 | | `ui/area_place.gd` takes any point in range. One on the wall itself counts on the caster's side | spellcasting | **partly** |
+| A point out of sight behind a wall lands on the near side | p. 102 |  | A sphere or a cube aimed past a wall starts on the caster's side of it, and the bar says so: `core/area.gd` (placed), `core/walls.gd` (near_side), called at `ui/area_place.gd` and `ui/map_still.gd` | walls_shots | **fixed** (seen 2026-12-27) |
 | You may pick yourself; you can be in your own area | p. 102 | p. 106 | `ui/heal_pick.gd`, `ui/area_place.gd _inside` | srd_area | right |
 | Cone: as wide as it's far; its origin left out | p. 103 | p. 179 | `core/area.gd covers` | unit | right |
 | Cube: the origin on a face; left out | p. 103 | p. 179 | `core/area.gd cube_beside`, `feet_from` | unit, move | right |
 | Cylinder, sphere: from the middle | p. 103 | p. 180, 188 | `core/area.gd` (a cylinder is flat) | unit | right |
 | Line: its length and width | p. 103 | p. 184 | `core/area.gd line_share` | unit | right |
-| Emanation: so far out from the creature, all round | | p. 181 | Measured from the caster's middle: 5 ft leaves out the diagonals, a Large caster is 5 ft short. No SRD spell is placed so; an imported one can be | | **partly** |
+| Emanation: so far out from the creature, all round |  | p. 181 | Measured from the caster's middle: 5 ft leaves out the diagonals, a Large caster is 5 ft short. No SRD spell is placed so; an imported one can be |  | **partly**: Still measured from the caster's middle: 5 ft leaves out the diagonal squares; measure from the edge of their space. No free-rules spell is placed so. [S · rare] |
 | The area from the spell's own words | p. 102 | p. 106 | `core/area.gd _from_text`; 2014 Shatter's hyphens and 2024 Moonbeam's first paragraph put right in the data (`tools/srd_spells.py`) | spellcasting | **fixed** |
 | A creature may not know it was targeted | p. 102 | p. 106 | | | at the table |
 | 2024: an invalid target seems to have made its save; the slot is spent | | p. 106 | The slot is spent; the players' History says it saved, the DM's "no effect" (`ui/combat_log.gd`) | spellcasting | **fixed** |
@@ -101,7 +101,7 @@ one by one are Duet's; here they are only examples.
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Their spells, slots, uses a day | p. 100 | p. 104 | Uses a day are counted, a chip each on its card (`core/monsters.gd day_uses`); 2014's slots aren't, and only a teleport is played (`core/in_app.gd`) | monster_magic | **partly** |
+| Their spells, slots, uses a day | p. 100 | p. 104 | Uses a day are counted, a chip each on its card (`core/monsters.gd day_uses`); 2014's slots aren't, and only a teleport is played (`core/in_app.gd`) | monster_magic | **partly**: 2014's casters (12 blocks) have no count of slots by level on the card; and spells are played only as a teleport or a called save. [M · often · monster spells] |
 
 ## What's left, the ones a table meets most often first
 

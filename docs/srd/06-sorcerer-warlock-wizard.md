@@ -26,19 +26,19 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Metamagic, Quickened Spell | p. 44 | p. 67 | `core/bonus.gd`, `ui/sheet.gd _cast` | srd_fixes | right |
 | Metamagic, Subtle Spell | p. 44 | p. 67 | `core/materials.gd`: past what stops a casting | materials | right |
 | Metamagic, the other options, asked as the spell is cast | p. 44 | p. 66–67 | `core/metamagic.gd` (which spell takes which, the points, what each does), the buttons in the opened spell (`ui/sheet.gd _meta_box`), `ui/empower.gd` after the damage, Seeking after a miss (`core/again.gd`) | metamagic | **fixed** |
-| Metamagic on Eldritch Blast's beams, and on 2024's True Strike beyond Quickened | p. 44 | p. 66–67 | The words only | | **missing** |
+| Metamagic on Eldritch Blast's beams, and on 2024's True Strike beyond Quickened | p. 44 | p. 66–67 | The words only |  | **missing**: Both are refused with a message: let Distant, Empowered, Quickened and Seeking go on the beams, and the others that fit on 2024's True Strike. [M · sometimes] |
 | Heightened on damage that comes later (Moonbeam); any on a ritual or a readied spell; Empowered on Prismatic Spray's rays | p. 44 | p. 66–67 | The first says "Tell the DM who"; the others aren't asked | | at the table |
 | Sorcerous Restoration: 2014 4 points a short rest (20); 2024 half the level, once a long rest (5) | p. 44 | p. 66 | `core/class_play.gd restoration` | sorcerer_warlock_wizard | **fixed** |
-| Arcane Apotheosis | | p. 66 | The words only | | **missing** |
+| Arcane Apotheosis |  | p. 66 | The words only |  | **missing**: 2024: while Innate Sorcery is on, one Metamagic option a turn costs no points. [S · rare] |
 | Draconic, Dragon Ancestor: a dragon picked, Draconic spoken | p. 44 | | `core/maker.gd asks`: it was never asked. One made before is asked when the sheet opens | sorcerer_warlock_wizard | **fixed** |
 | Draconic, twice the proficiency on Charisma checks with dragons | p. 44 | | The words only | | at the table |
 | Draconic Resilience: hit points, AC | p. 45 | p. 69 | `core/maker.gd class_mods` | maker | right |
 | Draconic Spells | | p. 70 | `data/srd_origins.json` sub_spells | spell_add | right |
 | Elemental Affinity: CHA on one damage roll | p. 45 | p. 70 | `core/class_play.gd spell_more`, `ui/sheet.gd` | sorcerer_warlock_wizard | **fixed** |
-| Elemental Affinity: 2024 resistance; 2014 for a point, an hour | p. 45 | p. 70 | 2024's, yes; 2014's is the words only | srd_duet_1224 | **partly** |
+| Elemental Affinity: 2024 resistance; 2014 for a point, an hour | p. 45 | p. 70 | 2024's, yes; 2014's is the words only | srd_duet_1224 | **partly**: 2014: when such a spell is cast, offer 1 sorcery point for resistance to its type for an hour. [S · sometimes] |
 | Dragon Wings: 2014 as fast as you walk; 2024 60 ft, an hour, 3 points for another | p. 45 | p. 70 | `core/effects.gd`, `core/bonus.gd`, `core/engine.gd` | sorcerer_warlock_wizard | **fixed** |
-| Draconic Presence | p. 45 | | The words only | | **missing** |
-| Dragon Companion: Summon Dragon without its material, once free | | p. 70 | The material, yes (`core/materials.gd`) | materials | **partly** |
+| Draconic Presence | p. 45 |  | The words only |  | **missing**: 2014, level 18: 5 points for a 60 ft aura of awe or fear, WIS saves, concentration a minute. [M · rare] |
+| Dragon Companion: Summon Dragon without its material, once free |  | p. 70 | The material, yes (`core/materials.gd`) | materials | **partly**: No free cast a long rest (core/maker.gd sub_uses hasn't it), and no choice to cast it without concentration for 1 minute. [S · rare] |
 
 ## Warlock
 
@@ -73,14 +73,14 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Arcane Recovery: slots back, half the level in all | p. 53 | p. 78 | `core/slots_back.gd recovery`: asked as a short rest ends, or from its counter | slots_back | **fixed** |
 | Scholar: an Expertise | | p. 78 | `core/maker.gd expertise_at` | maker | right |
 | Memorize Spell: one prepared spell changed on a short rest | | p. 79 | The Book's diamonds, by hand | | at the table |
-| Spell Mastery | p. 53 | p. 79 | The words only | | **missing** |
-| Signature Spells | p. 54 | p. 79 | The words only | | **missing** |
+| Spell Mastery | p. 53 | p. 79 | The words only |  | **missing**: Pick a level 1 and a level 2 spell of the book, castable at that level without a slot. [M · rare · high wizard] |
+| Signature Spells | p. 54 | p. 79 | The words only |  | **missing**: Pick two level 3 spells: always prepared, each once without a slot until a short or long rest. [M · rare · high wizard] |
 | Evocation Savant: 2014 copying for half | p. 54 | | `core/spell_list.gd copy_half` | sorcerer_warlock_wizard | **fixed** |
 | Evocation Savant: 2024 two evocation spells free, one more at each new slot level | | p. 82 | `core/spell_list.gd casters` | sorcerer_warlock_wizard | **fixed** |
 | Sculpt Spells | p. 54 | p. 82 | `core/area.gd sculpt_max`, `ui/area_place.gd` | run_tests | right |
 | Potent Cantrip: half on a save made; 2024 on a miss too | p. 54 | p. 82 | `core/class_play.gd potent_cantrip` | sorcerer_warlock_wizard | **fixed** |
 | Empowered Evocation: INT on one damage roll | p. 54 | p. 82 | `core/class_play.gd spell_more` | sorcerer_warlock_wizard | **fixed** |
-| Overchannel | p. 54 | p. 82 | The words only | | **missing** |
+| Overchannel | p. 54 | p. 82 | The words only |  | **missing**: Offer the most damage on a wizard spell of level 1 to 5, and the growing necrotic damage from its second use on. [M · rare · high wizard] |
 
 ## What's left, the ones a table meets most often first
 

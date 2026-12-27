@@ -12,7 +12,7 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 | Bless | p. 122 | p. 113: a Holy Symbol worth 5 GP | in_app buff: 1d4 on players' attacks and saves; on an NPC the DM counts it | item_play, class_play | right |
 | Burning Hands | p. 123 | p. 114 | 15-ft cone, DEX, 3d6 fire, half, +1d6 | srd_saves, item_play | right |
 | Charm Person | p. 124: ends at anything harmful | p. 115: ends at damage | Charmed, humanoids only, advantage in a fight, one more a slot level; the DM's note says what ends it, each year's own | srd_kinds, spells_low | **fixed** |
-| Chromatic Orb | — | p. 115 | The type asked, 3d8, +1d8; no leap when two d8s match | srd_spells | **partly** |
+| Chromatic Orb | — | p. 115 | The type asked, 3d8, +1d8; no leap when two d8s match | srd_spells | **partly**: 2024: when two or more of the damage d8s match, offer a new target within 30 ft with a new attack and damage roll; as many leaps as the slot's level, each creature once. [M · sometimes] |
 | Color Spray | p. 125: 6d10 hit points, a round | p. 116: CON save, until the end of your next turn | The pool and the save; Blinded until the end of the caster's next turn, by the caster's turn (`core/fight.gd` "Held") | srd_duet_1224, srd_area, spells_low | **fixed** |
 | Command | p. 125: not on undead | p. 116 | WIS on the DM's card, one more a slot level; obeying is the DM's. 2024's text has Approach again | srd_kinds, spells_low | **fixed** |
 | Comprehend Languages | p. 126 | p. 117 | The words, as a ritual too |  | at the table |
@@ -31,9 +31,9 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 | Faerie Fire | p. 141 | p. 129 | 20-ft cube, DEX on the DM's card; a creature that fails is "Outlined by …" while the caster concentrates: advantage on each attack on it by one who isn't blinded, and Invisible does nothing for it. A player caught in it: words only | srd_kinds, spells_low | **fixed** |
 | False Life | p. 141: 1d4 + 4 | p. 129: 2d4 + 4 | in_app buff "temp": rolled at the cast, +5 a slot level; 2014's go after the hour | spells_low | **fixed** |
 | Feather Fall | p. 142 | p. 130 | Its reaction; the words |  | at the table |
-| Find Familiar | p. 142 | p. 130: any CR 0 Beast | Its material (`core/materials.gd`), as a ritual; no token on the map | materials | **partly** |
+| Find Familiar | p. 142 | p. 130: any CR 0 Beast | Its material (`core/materials.gd`), as a ritual; no token on the map | materials | **partly**: The cast makes no creature: no familiar token with a form's stat block (Beast of CR 0 in 2024), its own initiative, and no way to dismiss it or attack through it. [L · often · summon tokens] |
 | Floating Disk | p. 146 | p. 133 | The words |  | at the table |
-| Fog Cloud | p. 146 | p. 133 | Concentration; not placed or drawn on the map, nor 20 ft wider a slot level |  | **missing** |
+| Fog Cloud | p. 146 | p. 133 | Concentration; not placed or drawn on the map, nor 20 ft wider a slot level |  | **missing**: The 20-ft sphere (20 ft more a slot level) can't be placed at the cast, isn't drawn, and nobody in it is heavily obscured (sight and attack rolls). [L · sometimes · darkness] |
 | Goodberry | p. 150: an action to eat one | p. 137: a Bonus Action | Ten in your Gear, each heals 1 hit point, for you or one next to you: the action in 2014, the bonus action in 2024. They aren't taken away after 24 hours | spells_low | **fixed** |
 | Grease | p. 150 | p. 137: sorcerers too | 10-ft square, DEX, Prone; entering it later is in the note | srd_kinds, srd_review2 | right |
 | Guiding Bolt | p. 151 | p. 138 | 4d6 radiant, +1d6; "Guiding Bolt by …" on the creature: advantage on the next attack on it, a player's or the DM's, which uses it up; gone as the caster's next turn ends | spellcasting, srd_fixes, spells_low | **fixed** |

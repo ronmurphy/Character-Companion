@@ -14,12 +14,12 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | 27 points, 8 to 15, and what each costs | (2024's used) | p. 21 | `core/maker.gd COST`, `core/build_plan.gd POINTS` | srd_making | right |
 | The background raises its three scores: +2 and +1, or +1 each; 20 at most | the species does (section 2) | p. 21 | `core/maker.gd up_ways` | maker | right |
 | The modifier: (score − 10) / 2, rounded down; −5 to +10 | p. 76 | p. 21 | `core/util.gd mod_of` | srd_making | right |
-| Alignment: one of nine, or unaligned | p. 58–59 | p. 21–22 | Kept from an import and used by Spirit Guardians; the creator doesn't ask, no page shows it | | **missing** |
+| Alignment: one of nine, or unaligned | p. 58–59 | p. 21–22 | Kept from an import and used by Spirit Guardians; the creator doesn't ask, no page shows it |  | **missing**: The creator writes alignment null and never asks; needs a pick of the nine or unaligned, shown on the sheet (only Spirit Guardians reads it, core/srd_spells.gd:172). [S · sometimes · character details] |
 | Common and two standard languages, picked or rolled | the species says which | p. 20 | `core/maker.gd _languages`, `LANGUAGES` | srd_making | right |
-| An exotic or secret language, if the DM allows it | p. 59 | rare ones come from features (p. 20) | The creator offers the standard ones only | | **missing** |
+| An exotic or secret language, if the DM allows it | p. 59 | rare ones come from features (p. 20) | The creator offers the standard ones only |  | **missing**: The creator's language picks are the standard ones only; offer RARE's list too, marked "if the DM allows it" (class features already do, core/maker.gd:1354). [S · sometimes · character details] |
 | Primordial's four dialects understand each other | p. 59 | p. 20 | | | at the table |
 | Starting gear from class and background, or (2024) coins | section 7 | p. 20 | `core/maker.gd kit_of`, `_gear`, `COINS`: CARRIES on the creator's last page. SRD 5.1 gives no coins to start with instead | maker, table_rules | **fixed** |
-| A trinket: a roll on a d100 | (not in the SRD) | p. 26–27 | | | **missing** |
+| A trinket: a roll on a d100 | (not in the SRD) | p. 26–27 |  |  | **missing**: No trinket: a table of 100 to roll or pick from in the creator, added to Gear. [M · rare · character details] |
 
 ## The numbers on the sheet
 
@@ -46,8 +46,8 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Two scores by 1 or one by 2, never over 20 | p. 56 | class pages | `ui/level_up.gd`, `core/maker.gd improve`, `choice_of` | level_up, srd_making | **fixed** (went by the score shown: with Gauntlets of Ogre Power's 19, a STR 16 fighter could add only 1) |
 | New features, and the choices in them | p. 56 | p. 23 | `core/level_up.gd plan`, `core/maker.gd asks` | level_up, build_level | right |
 | Made at a higher level: that level's least XP | | p. 24 | `core/maker.gd make` | srd_making | right |
-| …with more coins and magic items from level 5 (a guide for the DM) | | p. 24 | Made at any level with level 1's gear | | **missing** |
-| After level 20: a feat for every 30,000 XP (the DM may) | | p. 24 | | | **missing** |
+| …with more coins and magic items from level 5 (a guide for the DM) |  | p. 24 | Made at any level with level 1's gear |  | **missing**: A character made at level 5+ gets level 1's gear only; offer 2024's table (500 GP + 1d10 x 25 at 5-10, 5,000 and 20,000 higher, and how many magic items) as a DM's guide. [M · sometimes] |
+| After level 20: a feat for every 30,000 XP (the DM may) |  | p. 24 |  |  | **missing**: Nothing counts 30,000 XP steps above 355,000 or offers the feat. [S · rare] |
 | Tiers of play | | p. 23–24 | | | at the table |
 
 ## Several classes

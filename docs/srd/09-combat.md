@@ -23,15 +23,15 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 |---|---|---|---|---|---|
 | Breaking up a move; switching walk and fly | p. 91 | p. 14 | `ui/turn_ui.gd move_left` | move | right |
 | Standing up costs half the speed; crawling costs double | p. 91 | p. 14 | `ui/turn_ui.gd`, `ui/map_view.gd stand_up`, `core/reminders.gd step_cost` | reminders, move | right |
-| Dropping Prone for free | p. 91 | p. 14 | No button of its own seen | | partly |
+| Dropping Prone for free | p. 91 | p. 14 | No button of its own seen |  | **partly**: A player can only turn Prone on by hand in Status; the Move tile needs a "Drop prone" that costs nothing, not at Speed 0 (2024). [S · sometimes · movement] |
 | Difficult terrain costs double | p. 91 | p. 14 | `core/footing.gd`: the DM's Rough ground; crawling over it, three | rough_ground | **fixed** |
 | Moving through others: an ally yes; a hostile one only if two sizes apart (2024 also Incapacitated or Tiny) | p. 92 | p. 14 | `core/footing.gd passes`, for players and monsters; Halfling Nimbleness, a swarm, a ghost, the elementals' Forms | rough_ground | **fixed** |
 | Another's space is difficult terrain (2024: not an ally's or a Tiny one's) | p. 92 | p. 14 | `core/footing.gd passes` | rough_ground | **fixed** |
 | Not ending a move in another's space | p. 92 | p. 14 | `core/fight.gd`; the DM is only told | move | right |
-| 2024: Prone if a turn ends in another's space | | p. 14 | | | **missing** |
-| A flyer knocked Prone or stopped falls | p. 92 | glossary | | | **missing** |
+| 2024: Prone if a turn ends in another's space |  | p. 14 |  |  | **missing**: 2024: a turn that ends in another creature's space puts Prone on it, unless it's Tiny or larger than the other; the app only refuses the stop. [S · rare · movement] |
+| A flyer knocked Prone or stopped falls | p. 92 | glossary |  |  | **missing**: One flying that goes Prone or to Speed 0 falls: the app knows no height, so at least ask the DM for the feet and roll the fall (hover doesn't fall). [M · sometimes · movement] |
 | Sizes on the grid, corners, diagonals | p. 92 | p. 13–14 | `core/monsters.gd squares`, `core/walls.gd` | walls | right |
-| Squeezing | p. 92 | | | | **missing** |
+| Squeezing | p. 92 |  |  |  | **missing**: 2014: through a gap one size smaller, 1 extra foot a foot, disadvantage on attacks and DEX saves, advantage against it. [M · rare · movement] |
 
 ## Actions
 
@@ -43,7 +43,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 | Dodge, for a monster | p. 93 | glossary | A "Dodge" chip on its turn (`ui/dm_card.gd _stance`), till its next; lost while Incapacitated or at Speed 0 | monster_magic | **fixed** |
 | Help | p. 93 | glossary | `core/fight.gd help_add` | help | right |
 | Ready: a trigger, then the reaction; a held spell needs concentration | p. 93 | glossary | Ready › asks what: an attack, a spell, a move, another action. A spell is cast as it's readied: its slot and the concentration go then (`ui/sheet.gd ready_spell`, `core/play.gd held_spell`), and it goes off with the reaction. A move, up to the Speed, round walls and past opportunity attacks (`core/table_net.gd ready_walk`) | turn_ways, spellcasting, turn_lock | **fixed** |
-| Hide, unseen attackers and targets | p. 94 | p. 14 | Invisible and Blinded count, and hidden (`core/hide.gd`: 2014's by passive Perception, 2024's as Invisible); darkness doesn't | unit, hide | **partly** |
+| Hide, unseen attackers and targets | p. 94 | p. 14 | Invisible and Blinded count, and hidden (`core/hide.gd`: 2014's by passive Perception, 2024's as Invisible); darkness doesn't | unit, hide | **partly**: Darkness doesn't count in attacks: put advantage and disadvantage on by who sees whom in the map's light, with darkvision and blindsight, both on the sheet and the DM's card. [L · often · darkness] |
 
 ## Attacks
 
@@ -68,7 +68,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 | Resistance, vulnerability, immunity of a player: one type of damage | p. 97 | p. 17 | `core/play.gd after_defenses` | unit, hit | right |
 | The same, for a monster's attack with two damage types | p. 97 | p. 17 | `ui/dm_card.gd` sends each type as its own part (docs/srd-rulings.md) | checks_combat | **fixed** |
 | A monster's resistance to nonmagical weapons (2014) | p. 97 | | `core/monsters.gd after_defences`, by what the attack is made of (`core/play.gd weapon_stuff`: plain, silvered, adamantine, magic, a spell). The DM's card has the other call as a button (`weapon_call`) | checks_combat | **fixed** |
-| A monster both resistant and vulnerable | p. 97 | p. 17 | Only the resistance; no SRD monster has both. Tried | | partly |
+| A monster both resistant and vulnerable | p. 97 | p. 17 | Only the resistance; no SRD monster has both. Tried |  | **wrong**: With both, resistance alone counts (21 fire gives 10): halve, then double, as core/play.gd:1040 does for a character. No free-rules monster has both. [S · rare] |
 | Healing stops at the maximum; the dead can't be healed | p. 97 | p. 17 | `core/play.gd` | unit, hp_rest | right |
 | 0 HP: Unconscious; massive damage kills | p. 98 | p. 17 | `core/play.gd` | unit, hp_rest | right |
 | Death saves; damage at 0 HP, a critical is two failures | p. 98 | p. 17–18 | `core/play.gd`, `ui/death_saves.gd` | unit, hp_rest | right |
@@ -82,8 +82,8 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Mounting costs half the speed; the DC 10 save to stay on; the mount's turn and its three actions | p. 99 | p. 15–16 | Only Find Steed, and only its speed (`core/steed.gd ride`) | | **partly** |
-| Underwater: melee and ranged disadvantage, resistance to fire | p. 99 | p. 16 | | | **missing** |
+| Mounting costs half the speed; the DC 10 save to stay on; the mount's turn and its three actions | p. 99 | p. 15–16 | Only Find Steed, and only its speed (`core/steed.gd ride`) |  | **partly**: Ride and Get off cost no movement; no DC 10 DEX save when moved or knocked Prone; the mount's Dash, Disengage and Dodge aren't offered; no mount but Find Steed's. [L · sometimes · mounts] |
+| Underwater: melee and ranged disadvantage, resistance to fire | p. 99 | p. 16 |  |  | **missing**: A DM's "underwater" switch for the map: weapon attacks at disadvantage by weapon and swim speed, ranged ones miss past normal range, resistance to fire. [M · rare] |
 
 ## What's left, the ones a table meets most often first
 

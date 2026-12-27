@@ -14,15 +14,15 @@ SRD 5.1 (2014) and SRD 5.2.1 (2024), 20 spells in each, the same names in both. 
 | Forcecage | p. 147: 100 ft, 1 hour, no concentration; CHA to teleport out | p. 134: concentration; the dust used up | Concentration by the year, material; asks for a target, sends nothing |  | at the table |
 | Magnificent Mansion | p. 162: 1 minute, 24 hours | p. 147: the same | The words |  | at the table |
 | Mirage Arcane | p. 165: 10 minutes, 10 days | p. 149: 10 minutes | The words | spells_high | at the table; 2024's time **fixed** |
-| Plane Shift | p. 168: you and 8 willing; or a melee spell attack and a CHA save to banish one | p. 153: willing only | 2014: always aims and rolls to hit, then sends nothing: no save. 2024: the words |  | 2014 **partly** · 2024 at the table |
+| Plane Shift | p. 168: you and 8 willing; or a melee spell attack and a CHA save to banish one | p. 153: willing only | 2014: always aims and rolls to hit, then sends nothing: no save. 2024: the words |  | **partly**: 2014: it always aims and rolls to hit, even to travel with friends, and a hit sends the DM nothing: ask travel or banish first, then send the hit with its CHA save. 2024 is the table's. [M · rare · save to the DM's card] |
 | Prismatic Spray | p. 170: 60-ft cone, DEX, a d8 each: 10d6 half, Restrained, Blinded, or two | p. 154: 12d6; bards too | `ui/sheet.gd _prismatic`, `SrdSpells.RAYS`; Indigo's and Violet's later saves in a note | srd_duet_1223, review5 | right |
 | Project Image | p. 172: 500 miles, conc. 24 hours | p. 156: conc. 1 day | Concentration |  | at the table |
-| Regenerate | p. 174: 1 min, 4d8 + 15; 1 HP a turn for an hour | p. 158: the same | `core/heal_to.gd`; the 1 HP a turn isn't done | srd_data | **partly** |
+| Regenerate | p. 174: 1 min, 4d8 + 15; 1 HP a turn for an hour | p. 158: the same | `core/heal_to.gd`; the 1 HP a turn isn't done | srd_data | **partly**: Only the 4d8 + 15 is given: put a record on the target for the hour that heals 1 hit point as each of its turns starts. [S · rare] |
 | Resurrection | p. 175: 1 hour, all hit points, −4 for four long rests | p. 158: the same | `core/play.gd REVIVE`; the caster's tiredness after a year dead: words. 2014 asks for a target first (its words say "saving throws") | revive, magic_items | right |
-| Reverse Gravity | p. 175: 100 ft, 50-ft cylinder, DEX to hold on | p. 159: the same | No save on the DM's card (known) |  | **partly** (known) |
+| Reverse Gravity | p. 175: 100 ft, 50-ft cylinder, DEX to hold on | p. 159: the same | No save on the DM's card (known) |  | **partly**: The 50-ft-radius cylinder can't be placed and no DEX save (to hold on) or fall goes to the DM's card. [M · rare · save to the DM's card] |
 | Sequester | p. 178: till dispelled | p. 161: Unconscious, Invisible | The words |  | at the table |
 | Simulacrum | p. 180: 12 hours | p. 162: 12 hours | The words | spells_high | at the table; 2024's time **fixed** |
-| Symbol | p. 184: 60-ft sphere; eight glyphs | p. 167: six glyphs; Discord is WIS | `SrdSpells.start_later`: Death's 10d10 only; the others' saves and conditions are words | srd_data, materials | **partly** |
+| Symbol | p. 184: 60-ft sphere; eight glyphs | p. 167: six glyphs; Discord is WIS | `SrdSpells.start_later`: Death's 10d10 only; the others' saves and conditions are words | srd_data, materials | **partly**: Only Death's 10d10 is there: ask which glyph at the cast (eight in 2014, six in 2024) and send its own save and condition when it goes off. [M · rare · save to the DM's card] |
 | Teleport | p. 185: 10 ft, you and 8; a d100 table; mishap 3d10 | p. 168: another table; 2d12 miles off | The words, 2014's d100 table too | srd_data | at the table; 2014's text **fixed** |
 
 ## What's left, the ones a table meets most often first

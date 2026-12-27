@@ -23,7 +23,7 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Primal Order: Magician or Warden | | p. 42 | `core/maker.gd ORDERS` | build_plan | right |
 | Wild Shape: 2014 an action, twice a rest; 2024 a bonus action, one back on a short rest | p. 20 | p. 42 | `core/play.gd take_shape`, `core/bonus.gd`. A beast's second kind of damage (a spider's poison) is rolled with the hit | srd_druid, hp_rest, duet_options | **fixed** |
 | Which beasts: CR 1/4, 1/2, 1; swimming and flying | p. 20 | p. 42 | `core/play.gd wild_limits` | srd_druid | right |
-| 2024's four, six, eight known forms | | p. 42 | Every beast allowed is listed; the ones you know aren't kept | | **partly** |
+| 2024's four, six, eight known forms |  | p. 42 | Every beast allowed is listed; the ones you know aren't kept |  | **partly**: Every allowed beast is listed; keep the druid's 4, 6 or 8 known forms (one can be changed on a long rest) and list those only. [M · often] |
 | In the shape: its numbers, your mind, the higher skill and save, its senses, no spells | p. 20–21 | p. 43 | `core/engine.gd`, `core/effects.gd no_casting` | srd_druid | right |
 | Hit points: 2014 the beast's, the rest carries over; 2024 temporary, your level | p. 20 | p. 43 | `core/play.gd wild_temp`, `leave_shape` | srd_druid, hp_rest | right |
 | 2014: Preserve Life heals to half of the beast's hit points while in its shape | p. 20 (17) | | `core/channel.gd hurt_of` | druid_fighter_monk | **fixed** |
@@ -81,7 +81,7 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | …throwing it back for a point, once nothing gets through | p. 27 | p. 51 | `core/after_hit.gd throw_back`, on the hit's own card. 2014: a ranged attack, 20/60 ft; 2024: a DEX save, 5 ft for a melee attack, 60 ft for a ranged one | after_hit | **fixed** |
 | Slow Fall: 5 × monk level off a fall's damage | p. 27 | p. 51 | `core/reactions.gd KNOWN`, on the card of a fall that hurt; nothing left of it: not Prone either | table_rules | **fixed** |
 | Stunning Strike: a CON save or Stunned (2024: once a turn; a save made: half its Speed, advantage on the next attack) | p. 28 | p. 51 | `core/after_hit.gd`: asked once it hits, saved on the DM's device | after_hit | **fixed** |
-| Ki-Empowered / Empowered Strikes: magical (2014), Force if you like (2024) | p. 28 | p. 51 | The DM decides about "nonmagical" by hand | | **partly** |
+| Ki-Empowered / Empowered Strikes: magical (2014), Force if you like (2024) | p. 28 | p. 51 | The DM decides about "nonmagical" by hand |  | **partly**: The 2014 half works: the strike counts as magical by itself (core/monsters.gd:521); 2024's choice of Force instead of bludgeoning isn't offered. [S · sometimes] |
 | Evasion | p. 28 | p. 51 | `core/play.gd evasion` | srd_fixes | right |
 | Stillness of Mind; Self-Restoration | p. 28 | p. 52 | A tap on the condition takes it off | | at the table |
 | Acrobatic Movement: up walls, over water | p. 27 | p. 51 | | | at the table |
@@ -95,4 +95,4 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Wholeness of Body: 3 × level (2024: the die + WIS) | p. 28 | p. 52 | `core/bonus.gd`, its counter `core/maker.gd sub_uses` | druid_fighter_monk | **fixed** |
 | Tranquility | p. 29 | | | | at the table |
 | Fleet Step: Step of the Wind after another bonus action | | p. 52 | `core/class_play.gd fleet`; both undone together | class_leftovers | **fixed** |
-| Quivering Palm | p. 29 | p. 52 | The words only | | **missing** |
+| Quivering Palm | p. 29 | p. 52 | The words only |  | **missing**: Words only: 3 ki (2024: 4 focus) on an unarmed hit, the vibrations kept for days, then the action to end them with a CON save and its damage. [M · rare] |

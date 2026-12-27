@@ -30,7 +30,7 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Powerful Build: advantage to end Grappled | | p. 85 | `core/grapple.gd escape_adv`, on "Escape the grapple" | turn_ways | **fixed** |
 | Resourceful: Heroic Inspiration on a long rest | | p. 86 | `core/play.gd long_rest` | srd_origins | **fixed** |
 | Adrenaline Rush: Dash as a bonus action, temporary HP = proficiency bonus | | p. 86 | `core/bonus.gd _known`; it only spent a use | bonus_ui | **fixed** |
-| Large Form: Large, advantage on Strength checks, 10 ft more, 10 minutes | | p. 85 | `core/effects.gd TOGGLES`, `core/engine.gd`; the token keeps its size on the map | gifts | **fixed**, the token partly |
+| Large Form: Large, advantage on Strength checks, 10 ft more, 10 minutes |  | p. 85 | `core/effects.gd TOGGLES`, `core/engine.gd`; the token keeps its size on the map | gifts | **partly**: The token stays Medium on the map: a player's token takes its size from its art, not from core/grapple.gd size_now, so its space and reach don't grow (Enlarge and Reduce the same). [M · sometimes · token size] |
 | Draconic Flight: a fly speed for 10 minutes | | p. 84 | `core/effects.gd TOGGLES`, `core/engine.gd` | gifts | **fixed** |
 | Stone's Endurance: a reaction, 1d12 + CON off the damage | (not in the SRD) | p. 85 | `core/reactions.gd KNOWN` | hit | right |
 | Fire's Burn, Frost's Chill, Hill's Tumble: more on a hit | | p. 85 | `core/gifts.gd ON_HIT`, asked once the DM's device says it hit | gifts | **fixed** |
@@ -38,7 +38,7 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Cloud's Jaunt: teleport 30 ft | | p. 85 | A row in the bonus actions that spends its use; the player moves the token | | right, no check |
 | Breath Weapon: an area, a save, dice by level | p. 5: an action, 2d6 to 5d6, once a rest | p. 84: in place of one attack, 1d10 to 4d10 | `core/breath.gd`, `ui/sheet.gd breathe`: from its counter or the turn's Action list, placed and saved against as an area spell is, but no spell. Another book's dragonborn: its words | class_leftovers | **fixed** |
 | Stonecunning / Artificer's Lore: twice the proficiency bonus on some History checks | p. 4, 6 | (another trait) | Offered on each History check's row, the sheet's and the DM's, over the proficiency that's in it already: the player says whether it's about that (`core/again.gd lore`) | everyday | **fixed** |
-| Stonecunning: tremorsense 60 ft for 10 minutes | | p. 84 | A row in the bonus actions that spends its use | | **partly** |
+| Stonecunning: tremorsense 60 ft for 10 minutes |  | p. 84 | A row in the bonus actions that spends its use |  | **partly**: Using it spends the use and gives nothing: no 10-minute effect on the sheet and the map shows no creatures within 60 ft (map_shade knows darkvision, blindsight and truesight only). [M · sometimes] |
 | Trance: a long rest in 4 hours | p. 4 | p. 84 | The words; the DM's clock adds 8 hours | | at the table |
 | High Elf: another cantrip after a long rest | (never changes) | p. 85 | Spells can be changed on the sheet at any time | | at the table |
 | Halfling Nimbleness, Naturally Stealthy, Mask of the Wild, Speak with Small Beasts, Tinker | p. 4–6 | p. 85 | The words | | at the table |
@@ -50,8 +50,8 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Two skills, a tool or languages, gear and coins | p. 60–61 | p. 83 | `core/maker.gd`, `data/srd_origins.json` | maker | right |
 | Three scores to raise, and an origin feat | | p. 83 | `core/maker.gd up_ways`, `_origin_feat` | maker | right |
 | 50 GP instead of the gear | (no such choice) | p. 83 | `core/maker.gd COINS`, `ui/make_quick.gd _kit_win` | table_rules | **fixed** |
-| A background of your own: any two skills, any two tools or languages | p. 60 | (the DM's, p. 83) | A player's own book's background only (`own_background`) | | **missing** |
-| Traits, ideals, bonds, flaws, with the Acolyte's tables | p. 60–61 | | Fields on the sheet; no tables to roll on | | **missing** |
+| A background of your own: any two skills, any two tools or languages | p. 60 | (the DM's, p. 83) | A player's own book's background only (`own_background`) |  | **missing**: 2014: let the creator build a background from any two skills and any two tools or languages. [M · sometimes · character details] |
+| Traits, ideals, bonds, flaws, with the Acolyte's tables | p. 60–61 |  | Fields on the sheet; no tables to roll on |  | **missing**: The Notes pages are there; no tables to roll or pick traits, ideals, bonds and flaws from (the Acolyte's are the only ones in the free rules). [S · rare · character details] |
 
 ## Feats
 
@@ -66,13 +66,13 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Skilled: any three skills or tools | | p. 87 | `core/maker.gd` | tool_picks | right |
 | Ability Score Increase: +2 or +1 and +1, 20 at most | p. 60, 75 | p. 87 | `core/level_up.gd` | level_up | right |
 | Grappler: advantage against the one you hold | p. 75 | p. 87 | `ui/sheet.gd _target_fx`; a mimic's in `ui/dm_card.gd` | gifts | **fixed** |
-| Grappler: pin, both Restrained | p. 75 | (gone) | | | **missing** |
-| Grappler: Punch and Grab, a hit and a grapple in one | | p. 87 | | | **missing** |
+| Grappler: pin, both Restrained | p. 75 | (gone) |  |  | **missing**: 2014: an action on a creature you hold, another grapple check, that puts Restrained on both. [M · rare · Grappler] |
+| Grappler: Punch and Grab, a hit and a grapple in one |  | p. 87 |  |  | **missing**: 2024: once a turn, when an Unarmed Strike of the Attack action hits, offer the grapple as well as the damage. [M · sometimes · Grappler] |
 | Grappler: Fast Wrestler, no extra feet to drag | | p. 87 | `core/reminders.gd holds` | gifts | **fixed** |
 | Fighting styles: Archery, Defense, Great Weapon, Two-Weapon | (class pages) | p. 87–88 | `core/maker.gd`, `core/play.gd gwf_die`, `core/engine.gd` | maker, srd_fixes | right |
 | Epic boons: a score +1, to 30, only the ones each allows | | p. 88 | `data/srd_classes.json` | srd_origins | **fixed** |
 | Boon of Truesight: 60 ft | | p. 88 | `core/engine.gd` senses | srd_origins | **fixed** |
-| The other boons' powers (Peerless Aim, Blink Steps, Improve Fate, Overcome Defenses, Free Casting, Merge with Shadows) | | p. 88 | The words only; level 19 and up | | **missing** |
+| The other boons' powers (Peerless Aim, Blink Steps, Improve Fate, Overcome Defenses, Free Casting, Merge with Shadows) |  | p. 88 | The words only; level 19 and up |  | **missing**: None of the six powers does anything; each needs its own hook (level 19+). [L · rare · boons] |
 
 ## What's left, the ones a table meets most often first
 

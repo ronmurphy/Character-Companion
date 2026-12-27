@@ -27,13 +27,13 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Multiattack: how many | p. 259 | p. 257 | `core/monsters.gd attacks_per_turn`: a count, and a flag for one more | tracker_b | right |
 | An opportunity attack is a single melee attack | p. 259 | | `ui/opp_card.gd` | checks_combat | right |
 | Ammunition: 2d4 thrown, 2d10 shots; 2024 what it needs | p. 259 | p. 255 | `core/ammo.gd`: off unless the DM counts; then 10, 20 or 40 | ammo | at the table |
-| Reactions, as printed | p. 259 | p. 257 | Parry (below); the others the words only | hit_back | **partly** |
+| Reactions, as printed | p. 259 | p. 257 | Parry (below); the others the words only | hit_back | **partly**: Only Parry and Riposte are offered; the rest are words with no button and don't use up its reaction by themselves: 2014 Shield, Split, Rock Catching, Unnerving Mask, Shriek; 2024 Protection, Protective Magic, Redirect Attack, Deflect Missile, Pursuit, Ink Cloud, Split and more. [M · sometimes · reactions] |
 | X/Day: spent, back on a long rest | p. 259 | p. 257 | `core/monsters.gd day_uses`, `ui/dm_card.gd _day_uses`: a chip each on its card with what's left ("Healing Touch 2/3"), its spells a day too; an attack with dice counts itself. Back with "New day", or when the DM moves the clock on for a long rest | monster_magic | **fixed** |
 | Recharge X–Y: a d6 at the start of its turn | p. 259 | p. 257 | `core/fight.gd turn_start`, for the DM only | dm_column | right |
-| Recharge, for an action with no damage dice | p. 259 | p. 257 | No row, so it's never spent and no d6 (2014 metallic breaths, Web 2024, Petrifying Breath) | | **missing** |
+| Recharge, for an action with no damage dice | p. 259 | p. 257 | No row, so it's never spent and no d6 (2014 metallic breaths, Web 2024, Petrifying Breath) |  | **partly**: the ones that ask a save now have a row, Used and a d6 (metallic breaths, Web, Petrifying Breath), but 13 with no save still have none: Teleport (blink dog, marilith), Haste/Hasten (clay golem), War Cry, Swoop, Ice Wall, a vampire's Charm (3 forms), a drider's and a pit fiend's spells. [S · sometimes] |
 | Recharge after a rest | p. 259 | p. 257 | The same chips; back with a short rest on the clock too (`core/monsters.gd rested`) | monster_magic | **fixed** |
-| Grapple on a hit: no check, its escape DC (else 10 + Athletics) | p. 259 |  | "Escape DC 12 (grappled)" under the roll, 2014's too where its words give one. The app doesn't put Grappled on | monsters_play | **partly** |
-| Escaping it, a player's action | p. 259 | p. 182 | No button (section 11 has it too) | | **missing** |
+| Grapple on a hit: no check, its escape DC (else 10 + Athletics) | p. 259 |  | "Escape DC 12 (grappled)" under the roll, 2014's too where its words give one. The app doesn't put Grappled on | monsters_play | **partly**: A hit that grapples shows its escape DC, but Grappled (and the Restrained that comes with it) isn't put on with the hit: the DM adds it by hand, and picks who holds. [M · often · grapple on a hit] |
+| Escaping it, a player's action | p. 259 | p. 182 | "Escape the grapple" in the Action list rolls Athletics or Acrobatics, uses the action, and the DM's device takes Grappled off against the escape DC (or 2014's contest): `ui/turn_ui.gd`, :3128; `ui/hit_card.gd` | turn_ways | **fixed** (seen 2026-12-27) |
 | Legendary actions: how many; back at its turn's start; what each costs | p. 260 | p. 257 | `core/monsters.gd leg_left, leg_cost`, `core/table_net.gd "leg"` | dm_column | right |
 | Legendary actions: 2024's "4 in lair", once a round ones | | p. 257 | The card's tick box; `leg_once` | dm_column | right |
 | Legendary actions: only after another creature's turn; none while Incapacitated | p. 260 | p. 257 | "After another's turn" on its own, "Can't: it's incapacitated" | monsters_play | **fixed** |
@@ -60,10 +60,10 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | 24 hours' immunity after a success (Frightful Presence, Stench) | p. 280, 311 | p. 288 | Not ticked again for 24 real hours (`ui/dm_power.gd safe_from`, from History), nor, where 2014 says "or the effect ends for it", once it's over. A creature that saved against an aura has it on its token's day, till a long rest | monster_saves, lasting | **fixed** |
 | Extra damage with Advantage (goblins, chimera) | | p. 290, 273 | `ui/dm_card.gd dmg_now` | layer | right |
 | Reach, two ranges, long range | p. 259 | p. 256 | `ui/dm_card.gd adv_rules, out_of_reach` | layer | right |
-| Swallow (5 · 7) | p. 266 | p. 354 | Blinded and Restrained; its damage a line on the monster's turn, for as long as it's up. A toad's, which asks for no save: the DM's tap. Thrown up after 30 damage from inside: the words only | turn_start | **partly** |
-| Engulf, Whelm | p. 338, 307 | p. 323 | The save and damage; its damage each turn too (`core/turn_harm.gd lasting`); pushed out, no breath: the words only | turn_start | **partly** |
+| Swallow (5 · 7) | p. 266 | p. 354 | Blinded and Restrained; its damage a line on the monster's turn, for as long as it's up. A toad's, which asks for no save: the DM's tap. Thrown up after 30 damage from inside: the words only | turn_start | **partly**: Still by hand: being thrown up, Prone, after 30 damage (each creature's number) from inside in one turn with its CON save; and the swallowed one's total cover from outside. [M · rare · swallow and engulf] |
+| Engulf, Whelm | p. 338, 307 | p. 323 | The save and damage; its damage each turn too (`core/turn_harm.gd lasting`); pushed out, no breath: the words only | turn_start | **partly**: 2014's gelatinous cube puts no Restrained on whom it engulfs ; getting out (an action and its STR check) and no breath inside are the words only. [M · rare · swallow and engulf] |
 | Life Drain, a vampire's bite, a succubus's kiss, a clay golem's Slam: hit point maximum down by the damage taken | p. 347 | p. 327 | On a player's sheet by itself: after the failed save, or with the hit when there's none, and only the necrotic or acid part where the words say so (`core/monster_saves.gd drain_of`, `core/table_net.gd _lowered`). Back with a long rest, Greater Restoration or the DM's Undo (2014's clay golem: not with a rest); dead at 0. Those of every 24 hours (mummy, otyugh, death dog) and the vampire's own healing: the DM's | monster_saves | **fixed** |
-| Attached: stirge, cloaker, darkmantle | p. 349, 268 | p. 329, 279 | Blood Drain a line on the stirge's turn, from its next one; 2014's lets go after 10; "Pull it off" on the player's takes one of them. A cloaker's and a darkmantle's other effects: the words only | turn_start | **partly** |
+| Attached: stirge, cloaker, darkmantle | p. 349, 268 | p. 329, 279 | Blood Drain a line on the stirge's turn, from its next one; 2014's lets go after 10; "Pull it off" on the player's takes one of them. A cloaker's and a darkmantle's other effects: the words only | turn_start | **partly**: The stirge is whole, and a 2024 cloaker's and darkmantle's Blinded goes on with the hit; still missing: the 2014 ones' blinding and no breath, any Attached for those two, and the check to pull them off. [M · rare · attached] |
 
 ## Traits that change its attacks
 
@@ -71,8 +71,8 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 |---|---|---|---|---|---|
 | Pack Tactics (17 · 20): advantage | p. 393 | p. 302 | `ui/dm_card.gd adv_rules` | layer | right |
 | Pack Tactics: the ally isn't Incapacitated | p. 393 | p. 302 | An ally on its feet, on its own side: not a friendly or indifferent NPC | monsters_play | **fixed** |
-| Charge (14 · 14 as a rider) | p. 373 | p. 346 | 2024: `charge_read`, dice and Prone by themselves. 2014: the words only | dm_column | **partly** |
-| Pounce (6), Trampling Charge (5 · 1): STR save or Prone, then a bonus attack | p. 383, 318 | p. 272 | 2014: the words only. 2024 centaur: its row, but no Prone, and half on a save | | **partly** |
+| Charge (14 · 14 as a rider) | p. 373 | p. 346 | 2024: `charge_read`, dice and Prone by themselves. 2014: the words only | dm_column | **partly**: 2024's 14 count by themselves; 2014's Charge is a trait the app doesn't read, so its extra dice and its STR save or Prone (or a push) don't come (14 blocks: boar, centaur, elk, minotaur, unicorn...). [M · sometimes · charge 2014] |
+| Pounce (6), Trampling Charge (5 · 1): STR save or Prone, then a bonus attack | p. 383, 318 | p. 272 | 2014: the words only. 2024 centaur: its row, but no Prone, and half on a save |  | **partly**: 2024's centaur is right now ; 2014's Pounce and Trampling Charge (8 blocks: lion, panther, tigers, elephant, gorgon, mammoth, triceratops) still ask no STR save after the move and hit, and don't offer the bonus attack on a Prone target. [M · sometimes · charge 2014] |
 | Martial Advantage: 2d6 once a turn | p. 322 | | `ui/dm_card.gd trait_rider`: in the hit when an ally of its that can act is within 5 ft of the target, once a turn; a tap takes it off | monster_magic | **fixed** |
 | Sneak Attack (spy, assassin) | p. 402 | | The same: with advantage, or such an ally and no disadvantage | monster_magic | **fixed** |
 | Blood Frenzy; 2024 "(with Advantage if the target doesn't have all its Hit Points)" | p. 343 | p. 321, 356 | `ui/dm_card.gd adv_rules`: advantage at a target that has lost hit points | monster_magic | **fixed** |
@@ -81,14 +81,14 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Reckless (berserker, minotaur), both ways | p. 397, 333 | | A "Reckless" chip on its turn, till its next: advantage on its melee attacks, and on attacks against it | monster_magic | **fixed** |
 | Grappler, "with Advantage if Grappled by it" (mimic, ankheg, bugbears) | p. 333 | p. 309, 271 | Its own hold, both years | checks_combat, monsters_play | **fixed** |
 | 2024 mimic's bite, 2d8 on one it grapples |  | p. 309 | 2d8 on one it holds itself (or when nobody noted whose hold it is) | monsters_play | **fixed** |
-| Sunlight Sensitivity (7 · 5), Sunlight, Light Sensitivity | p. 324 | p. 302 | A word above its attacks (`ui/dm_card.gd sun_word`): the app doesn't know where the sun shines, so it's the DM's Disadvantage switch | monster_magic | **partly** |
+| Sunlight Sensitivity (7 · 5), Sunlight, Light Sensitivity | p. 324 | p. 302 | A word above its attacks (`ui/dm_card.gd sun_word`): the app doesn't know where the sun shines, so it's the DM's Disadvantage switch | monster_magic | **partly**: A word on its card on a day map only; the disadvantage is the DM's tap. A "direct sunlight" switch on the map would make it count by itself (our own reading in srd-rulings.md: "Sunlight is the DM's switch"). [M · sometimes · sunlight] |
 | Surprise Attack, Ambusher, Assassinate | p. 266, 280, 396 | | `dmg_now`, `adv_rules` | surprise | right |
 | Magic Weapons (12): past nonmagical resistance | p. 269 | | `ui/dm_card.gd magic_hits` | | right, no check |
 | Angelic Weapons (3), Hellish Weapons: "weapon attacks are magical" | p. 262, 276 |  | `ui/dm_card.gd magic_hits` reads the words | monsters_play | **fixed** |
 | Brute, Heated Weapons, Angelic's 4d8: "included in the attack" | p. 266, 265 | | In the dice | monster_book | right |
 | Aversion to Fire: disadvantage after fire | p. 316 | p. 285 | `core/table_net.gd averse`: disadvantage till the end of its next turn, after fire damage | monster_magic | **fixed** |
 | Blurred Form: attacks on it at disadvantage | | p. 308 | `ui/sheet.gd _target_fx`: disadvantage, unless it's Incapacitated | monster_magic | **fixed** |
-| Steadfast, Dark Devotion, Brave (frightened) | p. 274 | | The saves, yes; Steadfast the words only | srd_kinds | **partly** |
+| Steadfast, Dark Devotion, Brave (frightened) | p. 274 |  | The saves, yes; Steadfast the words only | srd_kinds | **partly**: Brave and Dark Devotion count in the save; Steadfast doesn't: a 2014 bearded devil can still be Frightened with an ally within 30 ft that it sees. [S · rare] |
 
 ## Traits when it's hit, or makes a save
 
@@ -109,15 +109,15 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Swarm: half its dice at half its hit points | p. 389 | p. 361 | Both years | layer, monsters_play | **fixed** |
 | Swarm: no healing, no temporary hit points | p. 389 | p. 361 | `core/monsters.gd no_heal`: a heal does nothing and the history says why. No monster can be given temporary hit points in the app. The DM's own + on its hit points still works | monster_magic | **fixed** |
 | Swarm: can't be grappled, prone and so on | p. 389 | p. 361 | Its condition immunities | srd_kinds | right |
-| Heated Body, Corrosive Form, Fire Form: hurts who touches or hits it | p. 265, 274 | p. 262 | In a fight, whoever hit it up close gets a card to roll it, or the DM rolls; "Not this time" takes it off (`core/hit_back.gd heat`). Only touching it: the words only | hit_back | **partly** |
+| Heated Body, Corrosive Form, Fire Form: hurts who touches or hits it | p. 265, 274 | p. 262 | In a fight, whoever hit it up close gets a card to roll it, or the DM rolls; "Not this time" takes it off (`core/hit_back.gd heat`). Only touching it: the words only | hit_back | **partly**: Hitting it up close is done (azer, remorhaz, salamander, fire elemental, black pudding, balor); touching or grappling it isn't, nor a fire elemental entering someone's space (its damage, and 2014's catching fire). [M · rare] |
 | Barbed Hide: hurts whoever holds the devil (or is held by it, 2024), at the start of its own turn | p. 274 | p. 262 | A line as its turn starts while someone holds it (2024: or it holds someone) | turn_start | **fixed** |
-| Rust Metal, Corrode Metal | p. 343 | p. 265 | The words only | | **missing** |
-| Damage Transfer, 2024's Attach | p. 264, 268 | p. 279 | The words only | | **missing** |
-| Split (puddings, ochre jelly) | p. 337 | p. 265 | The words only | | **missing** |
-| Freeze, Berserk, Loathsome Limbs, hydra's heads | p. 316 | p. 333 | The words only | | **missing** |
+| Rust Metal, Corrode Metal | p. 343 | p. 265 | The words only |  | **missing**: A nonmagical metal weapon that hits it (or armor its touch reaches) gets no lasting -1 that destroys it at -5 (armor: at AC 10), and ammunition isn't destroyed; the 2024 oozes' Corrosive Form too. [M · rare · corroded gear] |
+| Damage Transfer, 2024's Attach | p. 264, 268 | p. 279 | The words only |  | **missing**: A hit on a cloaker or rug holding someone isn't halved with the other half sent to whom it holds. [M · rare · attached] |
+| Split (puddings, ochre jelly) | p. 337 | p. 265 | The words only |  | **missing**: Lightning or slashing on a black pudding or ochre jelly doesn't offer to split it in two tokens with half its hit points each, a size smaller. [M · rare · reactions] |
+| Freeze, Berserk, Loathsome Limbs, hydra's heads | p. 316 | p. 333 | The words only |  | **missing**: None happens or is said when due: Freeze's 20 ft less after cold, a golem's d6 for Berserk as its turn starts, a troll's severed limbs, a hydra's heads lost and regrown (and its attacks by heads). [L · rare · trait reminders] |
 | Death Burst (5 · 5), Death Throes | p. 329 | p. 307 | In a fight, a line in the turn order as it drops: who was near ticked, one button asks the players and rolls for the rest, and all of it goes back if the hit that dropped it was a miss; out of one, its words on the hit card (`core/hit_back.gd burst`) | hit_back | **fixed** |
 | Parry (6 · 7): + AC against one melee hit; 2024's pirate captain's Riposte | p. 397 | p. 261 | A button on the DM's card for a hit, only when it would turn it into a miss; its reaction is used, and dice that rode on that hit go with it (`ui/hit_back.gd offer`, `_riders`) | hit_back | **fixed** |
-| Redirect Attack, Protective Magic, Shield Guardian's | p. 345 | p. 290, 304, 314 | The words only | | **missing** |
+| Redirect Attack, Protective Magic, Shield Guardian's | p. 345 | p. 290, 304, 314 | The words only |  | **missing**: No button on the hit card for a 2024 goblin boss's Redirect Attack (swap with an ally), Protective Magic (Shield, Counterspell), or a shield guardian's +2 AC (2014) and Protection (2024), nor is the reaction spent. [M · sometimes · reactions] |
 
 ## Traits at a turn's start or end, and auras
 
@@ -125,29 +125,29 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 |---|---|---|---|---|---|
 | Stench, Fear Aura, Petrifying Gaze (2014), Horrific Appearance: on who starts a turn near it | p. 311, 265 | p. 287 | A line as that turn starts, "Ghast: Stench: a CON save, DC 10…", one button: a player's phone is asked, a creature's save is rolled (`core/turn_due.gd _asks`, `core/monster_saves.gd near_start`). Also a gibbering mouther's two and a chain devil's reaction. Not one that's safe from it, has it still, can't see a gaze or can't be poisoned; 2014's averted eyes are words. A gaze's Restrained is saved against once more as its next turn ends, or it's Petrified (`then`) | lasting, resave | **fixed** |
 | Fire Aura, Heat Aura (1 · 5) | p. 270 | p. 261 | A line as its turn starts (2014) or ends (2024): who's in reach ticked, one roll for all; 2024's fire elemental sets them burning; none from an azer that's Incapacitated. Touching it: the words only | turn_start, duet_monsters | **fixed** |
-| Its reminders at its turn (`core/reminders.gd`) | | | Its conditions only; no trait of its own | reminders | **partly** |
+| Its reminders at its turn (`core/reminders.gd`) |  |  | Its traits now come as its turn starts or ends, as a line and in the token's flash: Regeneration, fire auras, Barbed Hide, whom it can swallow, saves near it; Berserk and hydra heads are row 117's: `core/turn_due.gd`, `ui/turn_ui.gd`, :738 | turn_start | **fixed** (seen 2026-12-27) |
 
 ## Moving
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Flyby (3 · 7), Agile (2): no opportunity attack | p. 385 | p. 286, 347 | No opportunity attack asked, no red stripes, unless a flier is Prone; a druid in an owl's shape too (`ui/map_view.gd slips_by`) | monsters_play, monster_magic | **fixed** |
-| Nimble Escape (1 · 6), Cunning Action: Disengage or Hide as a bonus action | p. 315, 402 | p. 290 | The Disengage chip works and takes no action away; Hide isn't there | move | **partly** |
-| Aggressive, Rampage, 2024 Charge, Leap: a move as a bonus action | p. 339, 315 | p. 289 | Dash gives the feet; the words only | | **partly** |
+| Nimble Escape (1 · 6), Cunning Action: Disengage or Hide as a bonus action | p. 315, 402 | p. 290 | The Disengage chip works and takes no action away; Hide isn't there | move | **partly**: Disengage is there; Hide isn't: no chip rolls its Stealth, keeps the total, and gives its next attack advantage ("Hide from players" only takes its token off their maps). [M · often · monster hides] |
+| Aggressive, Rampage, 2024 Charge, Leap: a move as a bonus action | p. 339, 315 | p. 289 | Dash gives the feet; the words only |  | **partly**: Dash gives the feet, with no limit: Aggressive isn't tied to going toward a foe, Rampage and Charge don't give half its Speed, and nothing offers Rampage and its attack when it's due (2014: it drops one to 0; 2024: it hurts a Bloodied one, once a day). [M · sometimes · bonus moves] |
 | Spider Climb, Web Walker, Ice Walk, Earth Glide, Standing Leap, Hold Breath, Amphibious, Water Breathing, Sure-Footed | p. 304 | p. 281 | The words only | | at the table |
-| Incorporeal Movement: 1d10 force if it ends inside something | p. 311 | p. 287 | The DM may drag it through; the damage isn't said | | **partly** |
+| Incorporeal Movement: 1d10 force if it ends inside something | p. 311 | p. 287 | The DM may drag it through; the damage isn't said |  | **partly**: It passes through creatures and the DM may drag it through walls; the 5 (1d10) force when its turn ends inside something isn't said or rolled. [S · rare · trait reminders] |
 | Teleport, Misty Step | p. 263 | p. 304 | `core/in_app.gd teleports_in`: in its token's menu | move | right |
 
 ## Spells and the rest
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack | p. 258 | p. 257 | Its spells a day are counted (above); 2014's slots, and the casting itself, are the words only | monster_magic | **partly** |
+| Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack | p. 258 | p. 257 | Its spells a day are counted (above); 2014's slots, and the casting itself, are the words only | monster_magic | **partly**: Uses a day are counted, and Call a save fills in its save spells with the DC; 2014's spell slots aren't counted, and a spell attack or a spell with no save can't be cast from its card. [L · sometimes · monster spells] |
 | Its concentration | p. 258 | p. 257 | The DM says on what ("Concentrating ›" on its card); a hit rolls its CON save, and what it held ends with it (`core/table_net.gd conc_put`, `ui/hit_card.gd _conc`) | monster_magic | **fixed** |
-| Divine Eminence, Divine Aid | p. 401 | p. 278 | The words only | | **missing** |
-| Shapechanger, Shape-Shift (23 · 22) | p. 326 | p. 285 | A form is a block of its own; no way to change to it and keep the hit points. As a kind (Moonbeam, Polymorph): right | srd_kinds | **partly** |
-| Keen senses: advantage on Perception | p. 393 | | "Save or check ›" rolls one d20 | | **missing** |
-| Sunlight's disadvantage on Perception; 2024 all checks | p. 324 | p. 302 | The words only | | **missing** |
+| Divine Eminence, Divine Aid | p. 401 | p. 278 | The words only |  | **missing**: A 2014 priest's Divine Eminence (a slot for 3d6 radiant on its melee hits that turn) and 2024's Divine Aid (a spell as a bonus action, so many a day) have no button or effect; Divine Aid's uses aren't shown as a row. [M · rare · monster spells] |
+| Shapechanger, Shape-Shift (23 · 22) | p. 326 | p. 285 | A form is a block of its own; no way to change to it and keep the hit points. As a kind (Moonbeam, Polymorph): right | srd_kinds | **partly**: Its forms are blocks of their own; there's no way to change a token on the map to another form's block and keep its hit points, conditions and place in the fight. [M · sometimes] |
+| Keen senses: advantage on Perception | p. 393 |  | "Save or check ›" rolls one d20 |  | **missing**: Keen Smell, Hearing or Sight gives no advantage on a Perception roll, neither from "Save or check" nor when it Searches for someone hidden. [S · sometimes · monster Perception] |
+| Sunlight's disadvantage on Perception; 2024 all checks | p. 324 | p. 302 | The words only |  | **missing**: In sunlight its Perception check (2014, sight) or every check (2024) is rolled plain, and the word on its card speaks of attacks only. [S · rare · sunlight] |
 | Illumination | p. 265 | p. 261 | The DM gives the token a light by hand | | at the table |
 | False Appearance, Mimicry, Rejuvenation, the 2024 Restorations, Immutable Form, Telepathic Bond, Siege Monster, Antimagic Susceptibility, vampire weaknesses | p. 264, 278 | p. 262 | The words only | | at the table |
 | 2024's bonus actions with dice: a row of their own | | p. 257 | `ui/dm_card.gd _acts` | layer | right |

@@ -25,22 +25,22 @@ The states are those of [srd-reading.md](../srd-reading.md).
 | Fabricate | p. 141; 10 minutes, a 10-ft cube | p. 129; 10 minutes | 2014's cube is 10 ft. 2024 says 1 minute | spells_mid (the cube) | **fixed** (2014), **wrong** (2024's casting time) |
 | Faithful Hound | p. 142; its bite is an attack roll, 4d8 piercing | p. 129; DEX, 4d8 force | Damage on the status row; 2014's bite rolls to hit with your spell attack (`core/srd_spells.gd BITES`) | spells_mid | **fixed** |
 | Fire Shield | p. 144; cold or fire resistance, 2d8 back at a melee hit | p. 132; the same | Asks warm or chill, ring, 2d8; the resistance counts (`core/srd_spells.gd shield_resist`); 2014's text is the book's | fight_end, spells_mid | **fixed** |
-| Freedom of Movement | p. 147 | p. 134; a swim speed, one more a slot level | One target, words only | item_play (that it's on) | **partly** |
-| Giant Insect | p. 149; insects made giant | p. 135–136; one, with its own stat block | The words; 2024's stat block is nowhere in the app | | **missing** |
+| Freedom of Movement | p. 147 | p. 134; a swim speed, one more a slot level | One target, words only | item_play (that it's on) | **partly**: Now more than words, but a spell can still make them Paralyzed or Restrained or slow them (core/play.gd:2708 doesn't look), and there's no 5-ft-of-movement escape from a grapple or manacles. [M · rare] |
+| Giant Insect | p. 149; insects made giant | p. 135–136; one, with its own stat block | The words; 2024's stat block is nowhere in the app |  | **missing**: 2014: no giant centipedes, spiders, wasps or scorpion on the map. 2024: no Giant Insect stat block or token, nor its attacks by the slot's level. [L · rare · summon tokens] |
 | Greater Invisibility | p. 150 | p. 137 | in_app buff: Invisible, attacks don't end it | item_play | right |
 | Guardian of Faith | p. 151; as it moves within 10 ft | p. 137; as it starts a turn there too | 20 radiant later, DEX, half, both years; gone from the status row at 60 dealt, by the hits the DM's device settled (`GONE_AT`) | fight_end, spells_mid | **fixed** |
 | Hallucinatory Terrain | p. 152; 10 minutes | p. 139; 10 minutes | The data has the book's time in both years | spells_high | **fixed** |
 | Ice Storm | p. 155; 2d8 and 4d6 cold | p. 141; 2d10 and 4d6 cold | Placed, both parts, the higher slot right; the hail's difficult terrain is the words only | srd_damage | right |
 | Locate Creature | p. 159 | p. 145 | Concentration, the words | | at the table |
 | Phantasmal Killer | p. 167; Frightened, a save at the END of its turns | p. 152; damage at once, disadvantage, saves at the end | 2014's text and note say the END of its turns: a line and a button for the DM (`core/turn_due.gd _again`). 2024's leaves no condition, so it has no line | srd_area, srd_second, spells_mid, resave | **fixed** |
-| Polymorph | p. 169; the beast's HP, ends at 0; nothing to a shapechanger or one at 0 HP | p. 153; keeps its HP, gains temporary ones, ends when they're gone | The save; each year's own end in the note; 2014 does nothing to a shapechanger (`core/save_edge.gd`). No beast for a player who isn't a druid | srd_kinds, spells_mid | **fixed** (words), **partly** (the beast) |
+| Polymorph | p. 169; the beast's HP, ends at 0; nothing to a shapechanger or one at 0 HP | p. 153; keeps its HP, gains temporary ones, ends when they're gone | The save; each year's own end in the note; 2014 does nothing to a shapechanger (`core/save_edge.gd`). No beast for a player who isn't a druid | srd_kinds, spells_mid | **partly**: The save and words are right; a player (or a creature) made a beast doesn't get its stat block, attacks, hit points and token: open the Wild Shape list by CR for whoever it's cast on, no use spent, and end it at 0 HP (2014) or no temporary HP (2024). [L · sometimes · beast shape] |
 | Private Sanctum | p. 172; 10 minutes | p. 156; 10 minutes | The data has the book's time in both years | spells_high | **fixed** |
 | Resilient Sphere | p. 175; DEX | p. 158; the same | save_cond "fail", in words | srd_kinds | right |
 | Secret Chest | p. 177 | p. 160 | The words, the materials | | at the table |
 | Stone Shape | p. 183 | p. 165 | The words | | at the table |
 | Stoneskin | p. 183; nonmagical only | p. 165; any | in_app buff, `core/play.gd after_defenses` | item_play | right |
 | Vitriolic Sphere | – | p. 172; 10d4, then 5d4 for those who failed | Placed, half; the 5d4 from the status row | srd_second | right |
-| Wall of Fire | p. 190; DEX as it appears; later 5d8 with NO save | p. 172; the same | The later damage asks no save. Not placed: one creature at the cast | srd_damage, spells_mid | **fixed** (the save), **partly** (the map) |
+| Wall of Fire | p. 190; DEX as it appears; later 5d8 with NO save | p. 172; the same | The later damage asks no save. Not placed: one creature at the cast | srd_damage, spells_mid | **partly**: Everyone it appears on is ticked now, not one; still lacking: the line or ring placed and drawn on the map, and players' own characters among those caught (only creatures are taken). [L · sometimes · wall on the map] |
 
 ## What's left, the ones a table meets most often first
 

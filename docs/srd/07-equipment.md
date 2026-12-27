@@ -63,9 +63,9 @@ Add an item, loot). `equipment` is this section's own. 2024's Attunement and wea
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | The table: price and weight | p. 70 | p. 93–94 | `core/srd_items.gd GEAR`: all equal | | right, no check |
-| Proficiency on the check; 2024 advantage with the skill too | p. 70 | p. 93 | `core/checks.gd`, for thieves' tools at a door only | | **partly** |
-| 2024: each tool's ability, what Utilize does and its DC | | p. 93–94 | None but the lock (DC 15) | | **missing** |
-| 2024: what each tool crafts | | p. 93–94 | None | | **missing** |
+| Proficiency on the check; 2024 advantage with the skill too | p. 70 | p. 93 | `core/checks.gd`, for thieves' tools at a door only |  | **partly**: Works for thieves' tools at a door only; other tools have no check to tap that adds the proficiency, or 2024's advantage with the skill. [M · sometimes · tools] |
+| 2024: each tool's ability, what Utilize does and its DC |  | p. 93–94 | None but the lock (DC 15) |  | **missing**: 2024: each tool's ability and its Utilize acts with their DC, as checks to tap. [M · sometimes · tools] |
+| 2024: what each tool crafts |  | p. 93–94 | None |  | **missing**: 2024: the list of what each tool makes isn't in the data or shown. [M · rare · crafting] |
 
 ## Adventuring gear
 
@@ -89,14 +89,14 @@ Add an item, loot). `equipment` is this section's own. 2024's Attunement and wea
 | Basic Poison: 2014 an action, a DC 10 save or 1d4; 2024 a bonus action, 1d4 more | p. 68 | p. 99 | Use one asks which weapon; on it for a minute; a hit sends the save (2014) or the 1d4 (2024) to the DM's card (`ui/sheet.gd _coat`) | gear_in_use | **fixed** |
 | Potion of Healing: 2d4 + 2; 2014 an action, 2024 a bonus action; to another within 5 ft | p. 68 | p. 99 | `core/bonus.gd`, `core/srd_items.gd USES` | bonus | right |
 | Torch, Candle, Lamp, Hooded Lantern: how far | p. 67–68 | p. 96, 98, 100 | `core/walls.gd LIGHTS` | unit | right |
-| Bullseye Lantern: a 60 ft cone, 60 more dim | p. 68 | p. 98 | A hooded lantern's circle, 30 and 30 | unit | **partly** |
+| Bullseye Lantern: a 60 ft cone, 60 more dim | p. 68 | p. 98 | A hooded lantern's circle, 30 and 30 | unit | **partly**: A bullseye lantern is lit as a circle of 30 ft and 30 dim; needs a cone of light, 60 and 60 more dim, that points somewhere. [M · rare · light] |
 | Hooded Lantern: the hood down, 5 ft dim | p. 68 | p. 98 | A light of its own in the Light list; the action or bonus action isn't taken from the turn | gear_in_use | **fixed** |
-| Lighting one: 2014 an action; 2024 a bonus action | p. 68 | p. 100 | Free, with or without a Tinderbox | | **missing** |
+| Lighting one: 2014 an action; 2024 a bonus action | p. 68 | p. 100 | Free, with or without a Tinderbox |  | **missing**: In a fight lighting a torch or lantern costs nothing: take the action (2014), or the bonus action with a Tinderbox (2024). [S · often · light] |
 | A torch lasts an hour, a flask of oil 6 | p. 68 | p. 99–100 | By the DM's game clock (`core/gear_use.gd light_on`): the torch or the flask is used up, one put out keeps what's left | gear_in_use | **fixed** |
 | A burning torch as a weapon: 1 fire | p. 68 | p. 100 | An attack while it's lit, 1 fire (`core/engine.gd`) | gear_in_use | **fixed** |
 | Rations: used up one a day | p. 68 | p. 99 | `Use 1`, free in a fight | bonus_ui | right |
 | Focuses and the Component Pouch | p. 66–67 | p. 96–97 | `core/materials.gd` | materials | right |
-| 2024 Chain, Manacles, Rope: bind a held creature, the DCs to escape | | p. 96, 98–99 | None; not in Use an object | | **missing** |
+| 2024 Chain, Manacles, Rope: bind a held creature, the DCs to escape |  | p. 96, 98–99 | None; not in Use an object |  | **missing**: Use an object on a held, Incapacitated or Restrained creature: the check to bind it, Restrained, and the DCs to escape or burst it. [M · sometimes] |
 | Crowbar, Ram, Climber's Kit, Magnifying Glass; 2024 Book and Map + 5, Costume, Perfume, Pole, Grappling Hook, Blanket, Bedroll | p. 67–68 | p. 96–99 | The Map's note only; a roll takes advantage by hand | | at the table |
 | 2024 Spell Scroll, cantrip and level 1: DC 13, + 5 | | p. 99 | `core/item_spells.gd SCROLL` | | right, no check |
 
@@ -111,16 +111,16 @@ Add an item, loot). `equipment` is this section's own. 2024's Attunement and wea
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Mounts: price, speed, what they carry | p. 71–72 | p. 100 | None | | **missing** |
-| Barding: four times the price, twice the weight | p. 71 | p. 100 | None | | **missing** |
-| Tack and drawn vehicles | p. 72 | p. 100 | Three saddles; no pack saddle, saddlebags, bit and bridle, cart, wagon or feed | | **partly** |
+| Mounts: price, speed, what they carry | p. 71–72 | p. 100 | None |  | **missing**: No mounts in the item list: price, speed and what each carries. [S · rare · mounts] |
+| Barding: four times the price, twice the weight | p. 71 | p. 100 | None |  | **missing**: No barding to add: an armor at four times its price and twice its weight. [S · rare · mounts] |
+| Tack and drawn vehicles | p. 72 | p. 100 | Three saddles; no pack saddle, saddlebags, bit and bridle, cart, wagon or feed |  | **partly**: Three saddles only: add the pack saddle, saddlebags, bit and bridle, feed, stabling, carts, wagon and the rest. [S · rare · mounts] |
 | A Military Saddle: advantage to stay mounted | p. 71 | p. 100 | None | | at the table |
 | Ships; 2024 crew, HP, repairs | p. 72 | p. 100–101 | None | | at the table |
 | Lifestyle, food, lodging, hirelings, services | p. 72–74 | p. 101–102 | None | | at the table |
 | A caster hired: 2024 prices by level | p. 74 | p. 102 | None | | at the table |
-| Crafting: half the price, a day for each 10 gp | | p. 103 | None | | **missing** |
-| Brewing a Potion of Healing: 25 gp, a day | | p. 103 | None | | **missing** |
-| Scribing a scroll: days and gp by level | | p. 103 | None | | **missing** |
+| Crafting: half the price, a day for each 10 gp |  | p. 103 | None |  | **missing**: 2024: make an item for half its price, a day for each 10 gp, by the clock, with the tool's proficiency. [M · sometimes · crafting] |
+| Brewing a Potion of Healing: 25 gp, a day |  | p. 103 | None |  | **missing**: 2024: a Herbalism Kit's proficiency, 25 gp and a day make a Potion of Healing. [S · sometimes · crafting] |
+| Scribing a scroll: days and gp by level |  | p. 103 | None |  | **missing**: 2024: a prepared spell written as a scroll: Arcana or the supplies, days and gp by its level. [S · sometimes · crafting] |
 
 ## What's left, the ones a table meets most often first
 

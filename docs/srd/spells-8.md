@@ -9,7 +9,7 @@ The class lists (2014 pages 105–113, 2024 in each class) match `data/srd_spell
 |---|---|---|---|---|---|
 | Animal Shapes | p. 115: concentration, 24 h; beasts of CR 4 or lower, their hit points | p. 108: no concentration; temporary hit points instead | The words; concentration in 2014 only |  | at the table |
 | Antimagic Field | p. 117: 10-ft sphere round you | p. 109: 10-ft Emanation | The words; concentration |  | at the table |
-| Antipathy/Sympathy | p. 117: 60 ft, WIS | p. 109: 120 ft, WIS; Bard too | The words; no save on the DM's card |  | **missing** |
+| Antipathy/Sympathy | p. 117: 60 ft, WIS | p. 109: 120 ft, WIS; Bard too | The words; no save on the DM's card |  | **missing**: Antipathy or sympathy isn't asked, and no WIS save (Frightened, or drawn to it) goes to the DM's card. [M · rare · save to the DM's card] |
 | Befuddlement | — | p. 112: INT, 10d12 psychic, half; no spells or Magic action on a failure | Damage and half; the card says no spells and no Magic action, in words |  | right; the words **fixed**, no check of their own |
 | Clone | p. 125 | p. 115 | The words, its material |  | at the table |
 | Control Weather | p. 131: 10 minutes | p. 120: 10 minutes | The words; 2014's three tables in the text now, 2024's time 10 minutes | spells_high | at the table; **fixed** |
@@ -18,13 +18,13 @@ The class lists (2014 pages 105–113, 2024 in each class) match `data/srd_spell
 | Earthquake | p. 139: DEX or Prone; CON for concentration; 5d6 from a building | p. 127: one DEX save for Prone and concentration; 12d6 | 2024's note: one failed save breaks concentration too | srd_area, review5 | **fixed** (2024's words) |
 | Feeblemind | p. 142: 4d6 psychic, then an INT save | — | The damage made save or not (`ui/hit_card.gd player_attack`); what a failure does, in words | spells_high | **fixed** |
 | Glibness | p. 149 | p. 136 | A lower d20 counts as 15 on Charisma checks (`core/play.gd least`) | spells_high | **fixed** |
-| Holy Aura | p. 155: chosen when cast; a fiend or undead blinded until it ends | p. 141: while in the aura; blinded to the end of its next turn | On each one's sheet: advantage on saves, attackers at disadvantage; the Blinded fiend in words. 2024: leaving the aura isn't followed | spells_high | **fixed**; the CON save **partly** |
+| Holy Aura | p. 155: chosen when cast; a fiend or undead blinded until it ends | p. 141: while in the aura; blinded to the end of its next turn | On each one's sheet: advantage on saves, attackers at disadvantage; the Blinded fiend in words. 2024: leaving the aura isn't followed | spells_high | **partly**: A fiend or undead that hits one of them in melee isn't asked its CON save or Blinded (words); 2024: leaving the 30-ft aura doesn't end it for them. [M · rare · aura ring] |
 | Incendiary Cloud | p. 157: 20 ft, DEX, 10d8 fire, half | p. 142: once a turn; Druid too | Placed, rolled, and again later |  | right, no check |
-| Maze | p. 163: INT check, DC 20 | p. 148: Investigation, DC 20 | The words; nothing on the DM's card |  | **missing** |
+| Maze | p. 163: INT check, DC 20 | p. 148: Investigation, DC 20 | The words; nothing on the DM's card |  | **missing**: The target isn't sent to the DM's card as gone (off the map, no save), nor its action for the DC 20 INT check (2024 Investigation) to come back; it returns when concentration ends. [M · rare · save to the DM's card] |
 | Mind Blank | p. 164: immune to psychic and Charmed, 24 h | p. 149: the same | Immune to psychic damage and Charmed, on the target's sheet | spells_high | **fixed** |
 | Power Word Stun | p. 170: 150 hit points | p. 154: over 150, Speed 0 | The DM's card compares with 150 (`ui/hit_card.gd _by_hp`). The save: as each of its turns ends a line and a button for the DM, with an Undo (`core/turn_due.gd _again`) | spells_high, resave | **fixed** |
 | Sunburst | p. 184: 60 ft, CON, 12d6 radiant, half; Blinded; undead and oozes at disadvantage | p. 167: no such disadvantage; Cleric too | `in_app.json`, `save_edge.gd`. The save against Blinded again: as each of its turns ends a line and a button for the DM, with an Undo (`core/turn_due.gd _again`) | srd_area, srd_kinds, resave | right |
-| Tsunami | — | p. 171: STR, 6d10, half; then 5d10, 1d10 less a turn | Everyone ticked at the cast; the wall isn't placed; the stray heading gone from its text | spells_high, srd_second | damage **fixed**; the wall not drawn: **partly** |
+| Tsunami | — | p. 171: STR, 6d10, half; then 5d10, 1d10 less a turn | Everyone ticked at the cast; the wall isn't placed; the stray heading gone from its text | spells_high, srd_second | **partly**: 2024 only: the wall isn't placed, drawn or moved 50 ft each turn, so who it reaches is ticked by hand. [L · rare · wall on the map] |
 
 ## Level 9
 
@@ -33,16 +33,16 @@ The class lists (2014 pages 105–113, 2024 in each class) match `data/srd_spell
 | Astral Projection | p. 119 | p. 111 | The words; its materials for each creature | materials | at the table |
 | Foresight | p. 147: advantage on attacks, checks and saves; attacks on you at disadvantage; no surprise | p. 134: D20 Tests | Advantage on the target's sheet, attackers at disadvantage | spells_high | **fixed** |
 | Gate | p. 148 | p. 135: Warlock too | The words; concentration, material |  | at the table |
-| Imprisonment | p. 156: WIS | p. 142: WIS | The words, its material; no save on the DM's card | materials | **missing** |
+| Imprisonment | p. 156: WIS | p. 142: WIS | The words, its material; no save on the DM's card | materials | **missing**: No WIS save to the DM's card, nor which prison was chosen as what a failure does. [S · rare · save to the DM's card] |
 | Mass Heal | p. 163: 700 divided; ends blindness, deafness, diseases; not undead or constructs | p. 147: Poisoned too | `heal_to.gd pool_of`, `srd_spells.gd ENDS` | srd_duet_1223, srd_second | right |
 | Meteor Swarm | p. 164: four 40-ft spheres, 20d6 fire and 20d6 bludgeoning, half | p. 149: the same | Up to four points placed, each creature hit once, one roll. On a phone held upright: who's in it is ticked, once | spells_high, srd_damage | **fixed** |
 | Power Word Heal | — | p. 154: all hit points; five conditions; a Reaction to stand | All but the Reaction to stand | srd_second | right |
 | Power Word Kill | p. 170: 100 hit points or fewer dies | p. 154: else 12d12 psychic | The DM's card compares with 100: it dies, or 2014 nothing, 2024 the 12d12 (`ui/hit_card.gd _by_hp`); the caster isn't told its hit points | spells_high | **fixed** |
-| Prismatic Wall | p. 171: 10d6 a layer | p. 155: 12d6; Bard too | The five damage layers, half on a save; indigo, violet and the CON save near it are words | srd_duet_1223, review5 | **partly** |
+| Prismatic Wall | p. 171: 10d6 a layer | p. 155: 12d6; Bard too | The five damage layers, half on a save; indigo, violet and the CON save near it are words | srd_duet_1223, review5 | **partly**: The five damage layers work; indigo (Restrained, then stone by three saves) and violet (Blinded, then another plane) can't be picked, and the CON save or Blinded for being within 20 ft isn't asked. The wall isn't drawn. [M · rare] |
 | Shapechange | p. 178: the form's hit points | p. 161: temporary hit points | The words; concentration | srd_fixes | at the table |
 | Storm of Vengeance | p. 183: 360 ft; 1d6 acid on turn 2; Deafened 5 minutes | p. 165: 300 ft; 4d6 acid; Deafened for the spell | `srd_spells.gd SECOND`, `in_app.json` | srd_second, srd_area | right |
-| Time Stop | p. 187: 1d4 + 1 turns | p. 169: the same | The words; no roll for the turns |  | **missing** |
-| True Polymorph | p. 188: WIS; not a shapechanger | p. 170: WIS | The words; `save_edge.gd` knows its kind, but the cast sends no save |  | **missing** |
+| Time Stop | p. 187: 1d4 + 1 turns | p. 169: the same | The words; no roll for the turns |  | **missing**: The 1d4 + 1 isn't rolled, and the caster doesn't get those turns in a row in the turn order. [M · rare] |
+| True Polymorph | p. 188: WIS; not a shapechanger | p. 170: WIS | The words; `save_edge.gd` knows its kind, but the cast sends no save |  | **missing**: No WIS save goes to the DM's card (2014 not a shapechanger), and nobody takes the new form: the save is small, the form is Polymorph's work. [L · rare · beast shape] |
 | True Resurrection | p. 189 | p. 170 | `play.gd REVIVE` | revive | right |
 | Weird | p. 192: WIS, Frightened; 4d10 at its turn's start | p. 174: 10d10, half; then 5d10 at its turn's end; Warlock too | `in_app.json`, `srd_spells.gd SECOND`; 2014 saves at its turn's end: the text said its start. The save again: as each of its turns ends a line and a button for the DM, with an Undo (`core/turn_due.gd _again`) | srd_area, srd_second, resave | right; 2014's text **fixed** |
 | Wish | p. 193 | p. 175 | The words; its 1d10 a level kept for later | srd_duet_1223 | at the table |

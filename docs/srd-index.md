@@ -1,0 +1,2029 @@
+# The SRD, rule by rule
+
+Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
+
+**1599 rules: 1130 done, 224 at the table (nothing to build), 245 left. 82% done.**
+
+## What's left, the ones a table meets most first
+
+### Often (15)
+
+- [ ] **Lighting one: 2014 an action; 2024 a bonus action** (missing, small, with: light): In a fight lighting a torch or lantern costs nothing: take the action (2014), or the bonus action with a Tinderbox (2024). [07-equipment](srd/07-equipment.md)
+- [ ] **Flame Tongue, its light (40 ft and 40 more)** (missing, small, with: item lights): Lit, it isn't offered as a light of the token (40 ft bright, 40 dim): gear_lights reads Sacred Weapon from what's on, not the item switches. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Light** (partly, small, with: light on cast): Casting Light lights nothing: copy what Daylight's cast does (light_my_token) for an object you hold, at 20 ft bright and 20 dim; and in 2014 a hostile holder's DEX save isn't sent. [spells-0](srd/spells-0.md)
+- [ ] **2024's four, six, eight known forms** (partly, medium): Every allowed beast is listed; keep the druid's 4, 6 or 8 known forms (one can be changed on a long rest) and list those only. [04-druid-fighter-monk](srd/04-druid-fighter-monk.md)
+- [ ] **Heroic Inspiration: reroll any die just rolled, the new one stands** (partly, medium): Can't reroll a save the DM calls (ui/save_ask.gd never offers it) nor a die that isn't a d20, as a damage die. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
+- [ ] **Climbing, swimming: 1 ft more, none with that speed** (missing, medium, with: movement): A Climb and a Swim choice for the turn: 1 extra foot for each foot, none with that speed (core/fight.gd:1302 already has the speeds). [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
+- [ ] **Their spells, slots, uses a day** (partly, medium, with: monster spells): 2014's casters (12 blocks) have no count of slots by level on the card; and spells are played only as a teleport or a called save. [10-spellcasting](srd/10-spellcasting.md)
+- [ ] **XP Budget per Character: levels 1–20, Low, Moderate, High** (missing, medium, with: encounter budget): An encounter counts heads only ("7 in it"): no XP total and no Low, Moderate or High against the party's 2024 budget. [12-dms-part](srd/12-dms-part.md)
+- [ ] **Grapple on a hit: no check, its escape DC (else 10 + Athletics)** (partly, medium, with: grapple on a hit): A hit that grapples shows its escape DC, but Grappled (and the Restrained that comes with it) isn't put on with the hit: the DM adds it by hand, and picks who holds. [14-monsters](srd/14-monsters.md)
+- [ ] **Nimble Escape (1 · 6), Cunning Action: Disengage or Hide as a bonus action** (partly, medium, with: monster hides): Disengage is there; Hide isn't: no chip rolls its Stealth, keeps the total, and gives its next attack advantage ("Hide from players" only takes its token off their maps). [14-monsters](srd/14-monsters.md)
+- [ ] **Hide, unseen attackers and targets** (partly, large, with: darkness): Darkness doesn't count in attacks: put advantage and disadvantage on by who sees whom in the map's light, with darkvision and blindsight, both on the sheet and the DM's card. [09-combat](srd/09-combat.md)
+- [ ] **Find Familiar** (partly, large, with: summon tokens): The cast makes no creature: no familiar token with a form's stat block (Beast of CR 0 in 2024), its own initiative, and no way to dismiss it or attack through it. [spells-1](srd/spells-1.md)
+- [ ] **Darkness** (missing, large, with: darkness): No 15-ft darkness can be placed or carried on a token, and nothing blocks sight in it, darkvision included. [spells-2](srd/spells-2.md)
+- [ ] **Silence** (missing, large, with: darkness): The 20-ft sphere can't be placed or drawn; who's wholly in it isn't Deafened or immune to thunder, and a spell with a V component isn't stopped there. [spells-2](srd/spells-2.md)
+- [ ] **Conjure Animals** (partly, large, with: summon tokens): 2014: no beasts are chosen or put on the map (1, 2, 4 or 8, more with higher slots). 2024: no Large pack token to move 30 ft with you, and no advantage on STR saves within 5 ft of it. [spells-3](srd/spells-3.md)
+
+### Sometimes (78)
+
+- [ ] **Alignment: one of nine, or unaligned** (missing, small, with: character details): The creator writes alignment null and never asks; needs a pick of the nine or unaligned, shown on the sheet (only Spirit Guardians reads it, core/srd_spells.gd:172). [01-making-a-character](srd/01-making-a-character.md)
+- [ ] **An exotic or secret language, if the DM allows it** (missing, small, with: character details): The creator's language picks are the standard ones only; offer RARE's list too, marked "if the DM allows it" (class features already do, core/maker.gd:1354). [01-making-a-character](srd/01-making-a-character.md)
+- [ ] **Ki-Empowered / Empowered Strikes: magical (2014), Force if you like (2024)** (partly, small): The 2014 half works: the strike counts as magical by itself (core/monsters.gd:521); 2024's choice of Force instead of bludgeoning isn't offered. [04-druid-fighter-monk](srd/04-druid-fighter-monk.md)
+- [ ] **Favored Enemy: a language each time; advantage to track and recall** (partly, small): No advantage on Survival to track or Intelligence to recall about them; ask it on those checks, as core/again.gd LORE does for Stonecunning. [05-paladin-ranger-rogue](srd/05-paladin-ranger-rogue.md)
+- [ ] **Elemental Affinity: 2024 resistance; 2014 for a point, an hour** (partly, small): 2014: when such a spell is cast, offer 1 sorcery point for resistance to its type for an hour. [06-sorcerer-warlock-wizard](srd/06-sorcerer-warlock-wizard.md)
+- [ ] **Brewing a Potion of Healing: 25 gp, a day** (missing, small, with: crafting): 2024: a Herbalism Kit's proficiency, 25 gp and a day make a Potion of Healing. [07-equipment](srd/07-equipment.md)
+- [ ] **Scribing a scroll: days and gp by level** (missing, small, with: crafting): 2024: a prepared spell written as a scroll: Arcana or the supplies, days and gp by its level. [07-equipment](srd/07-equipment.md)
+- [ ] **A skill with another ability (Strength (Intimidation))** (missing, small, with: tools): A roll of a skill with another ability picked for that check: its modifier and the skill's proficiency. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
+- [ ] **A tool's proficiency on a check** (partly, small, with: tools): Only at a lock; the Skills tab's Tools line has nothing to tap: a tool, then an ability, rolls with the proficiency. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
+- [ ] **An NPC's attitude: Friendly, Indifferent, Hostile** (partly, small): 2024: Influence rolls the same whatever the mood: a Friendly NPC gives advantage, a Hostile one disadvantage; tell the DM or put it on. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
+- [ ] **Dropping Prone for free** (partly, small, with: movement): A player can only turn Prone on by hand in Status; the Move tile needs a "Drop prone" that costs nothing, not at Speed 0 (2024). [09-combat](srd/09-combat.md)
+- [ ] **10 minutes longer, with concentration all the while** (partly, small, with: long casts): A ritual still works at one tap in the middle of a fight: say it takes 10 minutes more, or cast it over the turns. [10-spellcasting](srd/10-spellcasting.md)
+- [ ] **Invisible: not against one that can see it (Blindsight, Truesight)** (partly, small, with: senses): A character's See Invisibility counts both ways; a monster's own Blindsight or Truesight (its senses line and range) and a character's Truesight or Blindsight still don't take the Invisible edge off an attack. [11-conditions-glossary](srd/11-conditions-glossary.md)
+- [ ] **Search** (partly, small, with: action checks): Search only marks the action: a tap should offer the check (2024: Insight, Medicine, Perception, Survival; 2014: Perception or Investigation) and roll it, as Hide rolls Stealth. [11-conditions-glossary](srd/11-conditions-glossary.md)
+- [ ] **A free hand; one creature a hand** (missing, small): Grapple never asks for or mentions a free hand (weapon and shield, a two-handed weapon), nor counts one held creature a hand. [11-conditions-glossary](srd/11-conditions-glossary.md)
+- [ ] **Save DCs and damage by level: 10–11, 12–15, 16–20; 1d10 to 24d10** (missing, small, with: traps): Call a save and Hurt offer no trap severity (setback, dangerous, deadly) that fills in the DC and the damage dice for the party's level (2014). [12-dms-part](srd/12-dms-part.md)
+- [ ] **Disarming: thieves' tools (2014); Sleight of Hand (2024's needle)** (partly, small, with: traps): The DM can call a DEX (Sleight of Hand) check, but not one with thieves' tools: the tools' proficiency (and 2024's advantage for both) counts only at a lock, not to disarm a trap. [12-dms-part](srd/12-dms-part.md)
+- [ ] **Warnings: over two creatures a character; a CR above the party's level; many CR 0; over three stat blocks** (missing, small, with: encounter budget): No warning when an encounter has over two creatures a character, one above the party's level, many of CR 0, or over three kinds of stat block. [12-dms-part](srd/12-dms-part.md)
+- [ ] **Worn or wielded for its magic** (partly, small, with: worn to cast): options() asks for attunement but never for equipped, so a worn item (circlet, cape, helm, ring, cloak, boots) casts from the pack; ask that they are worn, wands and staffs in hand. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Values by rarity (100 to 200,000 gp)** (missing, small, with: item values): No value by rarity is shown or used: sells_for gives nothing for a magic item (2024 p. 206: 100, 400, 4,000, 40,000, 200,000 gp; half for one used up). [13-magic-items](srd/13-magic-items.md)
+- [ ] **Boots of Speed** (partly, small, with: item time used up): The 10 minutes in all aren't counted: the switch can go on again and again before a long rest. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Carpet of Flying** (missing, small, with: item switches): No switch that gives a flying speed (80, 60, 40 or 30 ft) by the size the DM picks. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Circlet of Blasting** (partly, small, with: worn to cast): It casts from the pack: only while worn. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Gloves of Swimming and Climbing: + 5 to Athletics to climb or swim** (missing, small): No +5 on Athletics to climb or swim (a check's own line, as the Potion of Climbing's advantage has). [13-magic-items](srd/13-magic-items.md)
+- [ ] **Potion of Animal Friendship: 2014 the spell at will for an hour, DC 13; 2024 once, at level 3** (missing, small): Drinking it gives nothing to cast: 2014 Animal Friendship, DC 13, at will for an hour; 2024 once, as level 3. [13-magic-items](srd/13-magic-items.md)
+- [ ] **… a jar has 1d4 + 1 doses; ends Poisoned, cures disease** (partly, small, with: potions that end conditions): One jar is one dose (it should have 1d4 + 1), and Poisoned stays on after it. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Ring of Free Action: difficult terrain; no magic slows, paralyzes or restrains you** (partly, small, with: Freedom of Movement): Rough ground works; magic that paralyzes, restrains or slows its wearer is still put on without a word (the oil and the spell Freedom of Movement lack the same). [13-magic-items](srd/13-magic-items.md)
+- [ ] **Spell Scroll copied to the spellbook: Arcana, DC 10 + its level; the scroll is destroyed** (missing, small): Gold and hours only: copying from a scroll asks for no Arcana check of DC 10 + its level, and the scroll stays in Gear, made or failed. [13-magic-items](srd/13-magic-items.md)
+- [ ] **… its sunlight, 15 ft and 15 more** (missing, small, with: item lights): With the blade out it isn't offered as a light of the token (15 ft of sunlight, 15 dim). [13-magic-items](srd/13-magic-items.md)
+- [ ] **… 2014's 4 hours in all, 2 back for every 12** (partly, small, with: item time used up): 2014: the 4 hours of flight, and the 2 that come back for every 12 unused, aren't counted. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Recharge, for an action with no damage dice** (partly, small): the ones that ask a save now have a row, Used and a d6 (metallic breaths, Web, Petrifying Breath), but 13 with no save still have none: Teleport (blink dog, marilith), Haste/Hasten (clay golem), War Cry, Swoop, Ice Wall, a vampire's Charm (3 forms), a drider's and a pit fiend's spells. [14-monsters](srd/14-monsters.md)
+- [ ] **Keen senses: advantage on Perception** (missing, small, with: monster Perception): Keen Smell, Hearing or Sight gives no advantage on a Perception roll, neither from "Save or check" nor when it Searches for someone hidden. [14-monsters](srd/14-monsters.md)
+- [ ] **Shining Smite** (partly, small, with: dice marks): Advantage on attacks against the target is only words: put a mark on it as Faerie Fire's Outlined does (core/fight.gd:1066) while the caster concentrates; the 5 ft of light isn't on its token. [spells-2](srd/spells-2.md)
+- [ ] **…with more coins and magic items from level 5 (a guide for the DM)** (missing, medium): A character made at level 5+ gets level 1's gear only; offer 2024's table (500 GP + 1d10 x 25 at 5-10, 5,000 and 20,000 higher, and how many magic items) as a DM's guide. [01-making-a-character](srd/01-making-a-character.md)
+- [ ] **Large Form: Large, advantage on Strength checks, 10 ft more, 10 minutes** (partly, medium, with: token size): The token stays Medium on the map: a player's token takes its size from its art, not from core/grapple.gd size_now, so its space and reach don't grow (Enlarge and Reduce the same). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
+- [ ] **Stonecunning: tremorsense 60 ft for 10 minutes** (partly, medium): Using it spends the use and gives nothing: no 10-minute effect on the sheet and the map shows no creatures within 60 ft (map_shade knows darkvision, blindsight and truesight only). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
+- [ ] **A background of your own: any two skills, any two tools or languages** (missing, medium, with: character details): 2014: let the creator build a background from any two skills and any two tools or languages. [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
+- [ ] **Grappler: Punch and Grab, a hit and a grapple in one** (missing, medium, with: Grappler): 2024: once a turn, when an Unarmed Strike of the Attack action hits, offer the grapple as well as the damage. [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
+- [ ] **Lore, Cutting Words: a reaction, the die off an attack, check or damage roll** (partly, medium): Not offered on a creature's ability check, nor on damage with no attack roll (line 185 needs roll > 0). [03-barbarian-bard-cleric](srd/03-barbarian-bard-cleric.md)
+- [ ] **Metamagic on Eldritch Blast's beams, and on 2024's True Strike beyond Quickened** (missing, medium): Both are refused with a message: let Distant, Empowered, Quickened and Seeking go on the beams, and the others that fit on 2024's True Strike. [06-sorcerer-warlock-wizard](srd/06-sorcerer-warlock-wizard.md)
+- [ ] **Proficiency on the check; 2024 advantage with the skill too** (partly, medium, with: tools): Works for thieves' tools at a door only; other tools have no check to tap that adds the proficiency, or 2024's advantage with the skill. [07-equipment](srd/07-equipment.md)
+- [ ] **2024: each tool's ability, what Utilize does and its DC** (missing, medium, with: tools): 2024: each tool's ability and its Utilize acts with their DC, as checks to tap. [07-equipment](srd/07-equipment.md)
+- [ ] **2024 Chain, Manacles, Rope: bind a held creature, the DCs to escape** (missing, medium): Use an object on a held, Incapacitated or Restrained creature: the check to bind it, Restrained, and the DCs to escape or burst it. [07-equipment](srd/07-equipment.md)
+- [ ] **Crafting: half the price, a day for each 10 gp** (missing, medium, with: crafting): 2024: make an item for half its price, a day for each 10 gp, by the clock, with the tool's proficiency. [07-equipment](srd/07-equipment.md)
+- [ ] **Travel pace: feet, miles, what each does** (missing, medium): A travel card for the DM: Slow, Normal or Fast, the miles an hour and a day, what each does (Stealth, Perception), and the clock moved by it. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
+- [ ] **A lowered hit point maximum or score comes back** (partly, medium): A lowered ability score (a shadow's Strength Drain) isn't kept, so the player lowers it and a rest doesn't bring it back. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
+- [ ] **A flyer knocked Prone or stopped falls** (missing, medium, with: movement): One flying that goes Prone or to Speed 0 falls: the app knows no height, so at least ask the DM for the feet and roll the fall (hover doesn't fall). [09-combat](srd/09-combat.md)
+- [ ] **Influence, and Friendly, Indifferent, Hostile** (partly, medium, with: action checks): Influence only marks the action: it should offer the five checks (Deception, Intimidation, Performance, Persuasion, Animal Handling) and set the DC at 15 or the creature's Intelligence, with advantage when the NPC is Friendly and disadvantage when Hostile. [11-conditions-glossary](srd/11-conditions-glossary.md)
+- [ ] **Flying: fall when Incapacitated, Prone or with Fly Speed 0, unless hovering** (missing, medium, with: flying falls): When a creature that's flying goes Prone, Incapacitated or to Speed 0 without hover, nothing says it falls; the DM must think of "It fell" himself (a word with that button would do, since the map has no heights). [11-conditions-glossary](srd/11-conditions-glossary.md)
+- [ ] **Breaking objects: AC and hit points by material and size; damage threshold** (missing, medium, with: objects): Objects have no AC, hit points, damage threshold or immunity to poison and psychic; a door has a DC only, so it can't be attacked. [11-conditions-glossary](srd/11-conditions-glossary.md)
+- [ ] **Pace itself: Fast, Normal, Slow** (missing, medium, with: travel): No Fast, Normal or Slow pace: nothing gives miles by hour and day or what each does (Perception, Survival, Stealth); the DM moves the clock by hand. [12-dms-part](srd/12-dms-part.md)
+- [ ] **The example traps, with their higher levels: 2014 Collapsing Roof, Falling Net, Fire-Breathing Statue, 4 pits, Poison Darts, Poison Needle, Rolling Sphere, Sphere of Annihilation; 2024 Collapsing Roof, Falling Net, Fire-Casting Statue, Hidden Pit, Poisoned Darts, Poisoned Needle, Rolling Stone, Spiked Pit** (missing, medium, with: traps): No list of each year's example traps to pick that fills in the save, DC, damage, condition or attack roll, and the 2024 higher-level numbers. [12-dms-part](srd/12-dms-part.md)
+- [ ] **AC by material: 11, 13, 15, 17, 19, 21, 23** (missing, medium, with: objects): No AC by material (cloth 11 to adamantine 23) for a door or an object. [12-dms-part](srd/12-dms-part.md)
+- [ ] **Hit points by size: fragile 2, 3, 4, 5; resilient 5, 10, 18, 27** (missing, medium, with: objects): No hit points by size, fragile or resilient, for a door or an object. [12-dms-part](srd/12-dms-part.md)
+- [ ] **Who may: a class, a spellcaster, a dwarf** (missing, medium, with: who may attune): set_attuned asks nothing about who: attuning to an item "by a paladin / a spellcaster / a dwarf" should say so when the sheet is neither (the item keeps only yes or no, so its words must be kept too). [13-magic-items](srd/13-magic-items.md)
+- [ ] **Potions: or to give another creature** (partly, medium, with: potion to a friend): A lasting potion (POTIONS) is "for you only": let it be given to a player within 5 ft, its effect put on their sheet as a friend's spell is (send_buff). [13-magic-items](srd/13-magic-items.md)
+- [ ] **Bag of Tricks** (missing, medium, with: summon tokens): No drawing of a beast (a d8 on the bag's table), no token for it on the map, no count of three a dawn. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Dust of Disappearance** (partly, medium): Used up only: you and those within 10 ft should turn Invisible for 2d4 minutes, until they attack or cast (2024 deal damage too). (Its 2024 text says "take a Utilize action", which the app's action words miss.). [13-magic-items](srd/13-magic-items.md)
+- [ ] **Elemental Gem** (missing, medium, with: summon tokens): No "Use one" (it isn't in CONSUMABLE) and no elemental put on the map. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Figurines of Wondrous Power: what they become, how long, how long until again** (partly, medium, with: summon tokens): No token put on the map, no count of how long it stays or of the days until again; the giant fly has no stat block in 2014. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Potion of Gaseous Form: only a flying speed of 10 ft; no attacks, no spells** (partly, medium, with: Gaseous Form): Said only: the sheet should show fly 10 ft and no walking speed, and attacks and casting should be stopped while it's on (the spell Gaseous Form in data/in_app.json lacks the same). [13-magic-items](srd/13-magic-items.md)
+- [ ] **Staff of the Python: a giant constrictor snake** (missing, medium, with: summon tokens): No action that puts the giant constrictor snake on the map, yours to move, and back to a staff. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Reactions, as printed** (partly, medium, with: reactions): Only Parry and Riposte are offered; the rest are words with no button and don't use up its reaction by themselves: 2014 Shield, Split, Rock Catching, Unnerving Mask, Shriek; 2024 Protection, Protective Magic, Redirect Attack, Deflect Missile, Pursuit, Ink Cloud, Split and more. [14-monsters](srd/14-monsters.md)
+- [ ] **Charge (14 · 14 as a rider)** (partly, medium, with: charge 2014): 2024's 14 count by themselves; 2014's Charge is a trait the app doesn't read, so its extra dice and its STR save or Prone (or a push) don't come (14 blocks: boar, centaur, elk, minotaur, unicorn...). [14-monsters](srd/14-monsters.md)
+- [ ] **Pounce (6), Trampling Charge (5 · 1): STR save or Prone, then a bonus attack** (partly, medium, with: charge 2014): 2024's centaur is right now ; 2014's Pounce and Trampling Charge (8 blocks: lion, panther, tigers, elephant, gorgon, mammoth, triceratops) still ask no STR save after the move and hit, and don't offer the bonus attack on a Prone target. [14-monsters](srd/14-monsters.md)
+- [ ] **Sunlight Sensitivity (7 · 5), Sunlight, Light Sensitivity** (partly, medium, with: sunlight): A word on its card on a day map only; the disadvantage is the DM's tap. A "direct sunlight" switch on the map would make it count by itself (our own reading in srd-rulings.md: "Sunlight is the DM's switch"). [14-monsters](srd/14-monsters.md)
+- [ ] **Redirect Attack, Protective Magic, Shield Guardian's** (missing, medium, with: reactions): No button on the hit card for a 2024 goblin boss's Redirect Attack (swap with an ally), Protective Magic (Shield, Counterspell), or a shield guardian's +2 AC (2014) and Protection (2024), nor is the reaction spent. [14-monsters](srd/14-monsters.md)
+- [ ] **Aggressive, Rampage, 2024 Charge, Leap: a move as a bonus action** (partly, medium, with: bonus moves): Dash gives the feet, with no limit: Aggressive isn't tied to going toward a foe, Rampage and Charge don't give half its Speed, and nothing offers Rampage and its attack when it's due (2014: it drops one to 0; 2024: it hurts a Bloodied one, once a day). [14-monsters](srd/14-monsters.md)
+- [ ] **Shapechanger, Shape-Shift (23 · 22)** (partly, medium): Its forms are blocks of their own; there's no way to change a token on the map to another form's block and keep its hit points, conditions and place in the fight. [14-monsters](srd/14-monsters.md)
+- [ ] **Chromatic Orb** (partly, medium): 2024: when two or more of the damage d8s match, offer a new target within 30 ft with a new attack and damage roll; as many leaps as the slot's level, each creature once. [spells-1](srd/spells-1.md)
+- [ ] **Phantom Steed** (missing, medium, with: summon tokens): No horse token to ride: a riding horse at 100 ft for an hour, that ends when it takes damage (2014 also by an action). [spells-3](srd/spells-3.md)
+- [ ] **Sleet Storm** (partly, medium, with: darkness): Prone, the lost concentration and whoever came in later are done at a turn's start; still lacking: the save as one enters the area mid-turn, its ground as difficult terrain, and being heavily obscured in it. [spells-3](srd/spells-3.md)
+- [ ] **Mounting costs half the speed; the DC 10 save to stay on; the mount's turn and its three actions** (partly, large, with: mounts): Ride and Get off cost no movement; no DC 10 DEX save when moved or knocked Prone; the mount's Dash, Disengage and Dodge aren't offered; no mount but Find Steed's. [09-combat](srd/09-combat.md)
+- [ ] **Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack** (partly, large, with: monster spells): Uses a day are counted, and Call a save fills in its save spells with the DC; 2014's spell slots aren't counted, and a spell attack or a spell with no save can't be cast from its card. [14-monsters](srd/14-monsters.md)
+- [ ] **Fog Cloud** (missing, large, with: darkness): The 20-ft sphere (20 ft more a slot level) can't be placed at the cast, isn't drawn, and nobody in it is heavily obscured (sight and attack rolls). [spells-1](srd/spells-1.md)
+- [ ] **Animate Dead** (missing, large, with: summon tokens): The cast makes no skeleton or zombie token (two more a slot level) under the caster's orders, and the 24 hours of control and its renewal aren't kept. [spells-3](srd/spells-3.md)
+- [ ] **Polymorph** (partly, large, with: beast shape): The save and words are right; a player (or a creature) made a beast doesn't get its stat block, attacks, hit points and token: open the Wild Shape list by CR for whoever it's cast on, no use spent, and end it at 0 HP (2014) or no temporary HP (2024). [spells-4](srd/spells-4.md)
+- [ ] **Wall of Fire** (partly, large, with: wall on the map): Everyone it appears on is ticked now, not one; still lacking: the line or ring placed and drawn on the map, and players' own characters among those caught (only creatures are taken). [spells-4](srd/spells-4.md)
+
+### Rare (152)
+
+- [ ] **After level 20: a feat for every 30,000 XP (the DM may)** (missing, small): Nothing counts 30,000 XP steps above 355,000 or offers the feat. [01-making-a-character](srd/01-making-a-character.md)
+- [ ] **Traits, ideals, bonds, flaws, with the Acolyte's tables** (missing, small, with: character details): The Notes pages are there; no tables to roll or pick traits, ideals, bonds and flaws from (the Acolyte's are the only ones in the free rules). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
+- [ ] **Words of Creation: Power Word Heal and Kill prepared, a second target** (partly, small): Always prepared, yes; the cast doesn't ask for a second creature within 10 ft of the first. [03-barbarian-bard-cleric](srd/03-barbarian-bard-cleric.md)
+- [ ] **Feral Senses: 2014 no disadvantage against what you can't see** (missing, small, with: darkness): 2014: leave the disadvantage off the ranger's own attacks when it comes from not seeing the target (Invisible). [05-paladin-ranger-rogue](srd/05-paladin-ranger-rogue.md)
+- [ ] **Foe Slayer: 2014 WIS on one attack or damage roll a turn** (missing, small): 2014: once a turn, offer Wisdom's modifier on an attack or damage roll against a favored enemy. [05-paladin-ranger-rogue](srd/05-paladin-ranger-rogue.md)
+- [ ] **Thief, Supreme Sneak: 2014 advantage on Stealth at half Speed** (missing, small): 2014: advantage on Stealth when no more than half the Speed was moved this turn (tu.moved is there to ask). [05-paladin-ranger-rogue](srd/05-paladin-ranger-rogue.md)
+- [ ] **Arcane Apotheosis** (missing, small): 2024: while Innate Sorcery is on, one Metamagic option a turn costs no points. [06-sorcerer-warlock-wizard](srd/06-sorcerer-warlock-wizard.md)
+- [ ] **Dragon Companion: Summon Dragon without its material, once free** (partly, small): No free cast a long rest (core/maker.gd sub_uses hasn't it), and no choice to cast it without concentration for 1 minute. [06-sorcerer-warlock-wizard](srd/06-sorcerer-warlock-wizard.md)
+- [ ] **Mounts: price, speed, what they carry** (missing, small, with: mounts): No mounts in the item list: price, speed and what each carries. [07-equipment](srd/07-equipment.md)
+- [ ] **Barding: four times the price, twice the weight** (missing, small, with: mounts): No barding to add: an armor at four times its price and twice its weight. [07-equipment](srd/07-equipment.md)
+- [ ] **Tack and drawn vehicles** (partly, small, with: mounts): Three saddles only: add the pack saddle, saddlebags, bit and bridle, feed, stabling, carts, wagon and the rest. [07-equipment](srd/07-equipment.md)
+- [ ] **2024: Prone if a turn ends in another's space** (missing, small, with: movement): 2024: a turn that ends in another creature's space puts Prone on it, unless it's Tiny or larger than the other; the app only refuses the stop. [09-combat](srd/09-combat.md)
+- [ ] **A monster both resistant and vulnerable** (wrong, small): With both, resistance alone counts (21 fire gives 10): halve, then double, as core/play.gd:1040 does for a character. No free-rules monster has both. [09-combat](srd/09-combat.md)
+- [ ] **Emanation: so far out from the creature, all round** (partly, small): Still measured from the caster's middle: 5 ft leaves out the diagonal squares; measure from the edge of their space. No free-rules spell is placed so. [10-spellcasting](srd/10-spellcasting.md)
+- [ ] **Invisible: advantage on initiative** (partly, small, with: initiative): A player's initiative has it; a monster made Invisible gets no second d20, because entry_for looks at no condition and a creature has none before the fight. [11-conditions-glossary](srd/11-conditions-glossary.md)
+- [ ] **Initiative score instead of a roll (the DM's option)** (missing, small, with: initiative): No choice to use 10 + the initiative bonus (5 more with advantage, 5 less with disadvantage) in place of rolling, for monsters or players; the score is only printed on the stat block. [11-conditions-glossary](srd/11-conditions-glossary.md)
+- [ ] **…for 1 hour, 8, 24; until damage or a shake** (partly, small, with: call lengths): 1 minute and 1 hour end by themselves; still no 8 or 24 hours, and "Damage ends it" shows only for a spell, not for a poison typed in (Essence of Ether, Torpor). [12-dms-part](srd/12-dms-part.md)
+- [ ] **Prolonged: Frightened, Incapacitated or Stunned for 1d10 minutes** (partly, small, with: call lengths): All three conditions can be called and end after a minute or an hour; there's no 1d10 minutes, rolled as it's sent (the monsters' powers have it: core/monster_saves.gd:463). [12-dms-part](srd/12-dms-part.md)
+- [ ] **You can't end a cursed item's** (partly, small, with: cursed items): curses() knows only the Armor of Vulnerability: the Berserker Axe and Demon Armor need the same, so ending the attunement (or taking the armor off) is refused until "Curse lifted". [13-magic-items](srd/13-magic-items.md)
+- [ ] **2014 Deck of Many Things: the avatar's stat block** (partly, small, with: stat blocks the items name): The text says "see the accompanying stat block" for the Avatar of Death, and neither the item nor data/srd_monsters.json has it: add the block. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Rarity, 2024's Horn of Valhalla** (partly, small, with: item list rows): 2024 has one legendary row: make four, as 2014 has (silver and brass rare, bronze very rare, iron legendary), in _fixed. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Attunement, 2024's Holy Avenger: by a paladin** (partly, small, with: who may attune): 2024's rows say only that it needs attunement; the book says "by a Paladin" (2014's rows have it). [13-magic-items](srd/13-magic-items.md)
+- [ ] **Amulet of the Planes** (partly, small, with: a check before an item casts): Plane Shift is cast at once: the DC 15 Intelligence check (2024 Arcana) before it is only a note; roll it, and a failure sends them somewhere random. [13-magic-items](srd/13-magic-items.md)
+- [ ] **… its 10 minutes of immunity** (missing, small, with: item switches): Nothing for the action, once a dawn, that makes you immune for 10 minutes (2014 nonmagical damage, 2024 bludgeoning, piercing and slashing): a SWITCHES row. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Bead of Force** (missing, small, with: item powers): Used up only: no 10-ft area out to 60 ft with a DC 15 DEX save and 5d4 force sent to the DM (a POWERS row that uses one up); the sphere itself can be words. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Belt of Dwarvenkind** (partly, small): 2014's belt doesn't add Dwarvish (only 2024's row does), and 2024's advantage says "against poison", not "to avoid or end Poisoned". A dwarf shouldn't get the second half either. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Cape of the Mountebank** (partly, small, with: worn to cast): It casts from the pack: only while worn. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Cloak of Displacement** (partly, small): 2024 suspends it only at Speed 0: the app also stops it for Incapacitated and Stunned, which don't bring Speed 0 in 2024, and misses a Speed of 0 from something else. [13-magic-items](srd/13-magic-items.md)
+- [ ] **… the curse: disadvantage on demons** (missing, small, with: cursed items): No disadvantage on attacks against demons, nor on saves against their spells and abilities. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Elixir of Health: ends Blinded, Deafened, Paralyzed, Poisoned** (missing, small, with: potions that end conditions): Drinking it uses one up and nothing more: end Blinded, Deafened, Paralyzed and Poisoned. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Gem of Brightness: 50 charges; the light; a beam and a cone, CON DC 15 or Blinded** (partly, small, with: item powers): No beam (60 ft, 1 charge) or cone (30 ft, 5 charges) with the CON DC 15 or Blinded sent to the DM, and no light of 30 and 30. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Ioun Stone, Regeneration: 15 hit points an hour** (missing, small, with: healing by the clock): No 15 hit points for each hour of the DM's clock or of a rest. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Iron Bands (of Binding): a roll with DEX and proficiency, Restrained; STR DC 20** (missing, small, with: item powers): No ranged attack with DEX and proficiency out to 60 ft, Restrained on a hit, once a dawn (a POWERS row); getting free, STR DC 20, can be its words. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Luck Blade, Luck: a reroll a dawn** (missing, small, with: item on the reroll card): No Luck Blade on the reroll card: one reroll a dawn of an attack, check or save (2024 only a failed one). [13-magic-items](srd/13-magic-items.md)
+- [ ] **Mace of Disruption, its light (20 ft and 20 more)** (missing, small, with: item lights): Not offered as a light of the token while held (20 ft bright, 20 dim). [13-magic-items](srd/13-magic-items.md)
+- [ ] **Manuals of Bodily Health, Gainful Exercise, Quickness of Action: + 2 and the most goes up 2 (2024 30 at most)** (missing, small, with: score books): No "read it" that adds 2 to the score and raises its most by 2 (2024: 30 at most); the player changes the score by hand. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Necklace of Prayer Beads: the spells, your own DC, each once a dawn** (partly, small): Every necklace has one of each bead: which 1d4 + 2 beads it has, some the same, isn't rolled or picked. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Nine Lives Stealer: 1d8 + 1 charges** (missing, small): Its 1d8 + 1 charges aren't on the item, nor taken when it slays; with none left the save should go away. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Potion of Vitality: no Exhaustion, no Poisoned; Hit Dice give their most for 24 hours** (missing, small, with: potions that end conditions): Drinking it uses one up and nothing more: end Poisoned and all Exhaustion, and Hit Dice give their most for 24 hours. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Quarterstaff of the Acrobat: + 2, Acrobatics, + 5 AC as a reaction, thrown 30/120** (partly, small, with: item reaction on a hit): No +5 AC as a reaction on the hit's card (core/reactions.gd), once a rest; its green light isn't a light either. [13-magic-items](srd/13-magic-items.md)
+- [ ] **… what it gives while worn: 2014 fire resists, air and the rest once an elemental is slain; 2024 resist lightning or acid, immune to fire, fly, swim 60** (missing, small, with: elemental ring, worn): Nothing worn by the ring's plane: 2014 fire resists fire (air, earth, water once an elemental is slain); 2024 air resists lightning and flies, earth resists acid, fire immune to fire, water swims 60. [13-magic-items](srd/13-magic-items.md)
+- [ ] **… advantage on elementals, they have disadvantage on you** (missing, small, with: elemental ring, worn): No advantage on attacks against elementals (2014 its own plane's), and none of theirs at disadvantage in against_you. [13-magic-items](srd/13-magic-items.md)
+- [ ] **… 2024 Elemental Compulsion, WIS DC 18** (missing, small, with: item powers): No action that sends an elemental within 60 ft a DC 18 WIS save or Charmed until your next turn (a POWERS row, 2024). [13-magic-items](srd/13-magic-items.md)
+- [ ] **Ring of Regeneration: 1d6 each 10 minutes** (missing, small, with: healing by the clock): No 1d6 hit points for each 10 minutes of the DM's clock or of a rest. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Ring of X-ray Vision: a minute** (partly, small, with: item time used up): On again before a long rest asks for nothing: a CON DC 15 or 1 Exhaustion. [13-magic-items](srd/13-magic-items.md)
+- [ ] **… WIS DC 15 or Stunned** (partly, small, with: item powers): Switching it on doesn't send the WIS DC 15 or Stunned for those in the 30 ft of bright light to the DM. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Rod of Lordly Might: a + 3 mace, battleaxe, spear; a flaming blade** (partly, small, with: item lights): The forms work; going straight from one button to another takes a bonus action more (by way of the mace), and the fiery blade's 40 and 40 ft isn't a light. [13-magic-items](srd/13-magic-items.md)
+- [ ] **… spell attacks have disadvantage against you** (partly, small): The card tells it now for 2014's "Spell Attack"; a 2024 block's "Ranged Attack Roll" isn't seen as one there, though spell_hit (ui/dm_card.gd:823) already works it out by the ruling in srd-rulings.md: use it. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Staff of Charming: an enchantment's failed save succeeds, once a dawn; turned back** (missing, small, with: item on the reroll card): The Staff of Charming isn't on a failed save's card (an enchantment that targets only you, once a dawn); turning it back for a charge can be words. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Staff of Thunder and Lightning: 2d6 lightning, DC 17 or Stunned on a hit; 9d6 line; 2d6 burst; each once a dawn** (partly, small, with: item powers): The hit's two powers work; the line (120 ft, 9d6 lightning, DEX DC 17, half) and the burst (60 ft, 2d6 thunder, CON DC 17 or Deafened), each once a dawn, aren't POWERS rows. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Thunderous Greatclub: Strength 20, 1d8 thunder** (partly, small, with: item powers): Strength 20 and the 1d8 work; the clap (30-ft cone, STR DC 15 or Prone) and the quake (50 ft, DEX DC 20 or Prone) aren't POWERS rows. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Tomes of Clear Thought, Leadership, Understanding: + 2 (2014 the most too; 2024 30 at most)** (missing, small, with: score books): No "read it" that adds 2 to the score (2014 its most goes up 2 too; 2024 30 at most); by hand. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Wand of Binding, 2014: a charge for advantage on a save or an escape** (partly, small, with: item on the reroll card): The charge and the reaction go; the advantage on the save or the check to escape is by hand: offer it on that save's card. [13-magic-items](srd/13-magic-items.md)
+- [ ] **… then not for 1d12 hours** (partly, small, with: item time used up): Folded, the wings can come out again at once: roll 1d12 hours and refuse until then. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Steadfast, Dark Devotion, Brave (frightened)** (partly, small): Brave and Dark Devotion count in the save; Steadfast doesn't: a 2014 bearded devil can still be Frightened with an ally within 30 ft that it sees. [14-monsters](srd/14-monsters.md)
+- [ ] **Incorporeal Movement: 1d10 force if it ends inside something** (partly, small, with: trait reminders): It passes through creatures and the DM may drag it through walls; the 5 (1d10) force when its turn ends inside something isn't said or rolled. [14-monsters](srd/14-monsters.md)
+- [ ] **Sunlight's disadvantage on Perception; 2024 all checks** (missing, small, with: sunlight): In sunlight its Perception check (2014, sight) or every check (2024) is rolled plain, and the word on its card speaks of attacks only. [14-monsters](srd/14-monsters.md)
+- [ ] **Antilife Shell** (missing, small, with: aura ring): No 10-ft ring round the caster's token (core/srd_spells.gd:157 AURAS has two spells), and nothing says who may not come in or reach through. [spells-5](srd/spells-5.md)
+- [ ] **Reincarnate** (partly, small): The cast only takes the slot and materials: it isn't among the spells that bring a dead player back, and the new body isn't rolled (2014 d100, 2024's own table). The new species' traits are for the DM and player. [spells-5](srd/spells-5.md)
+- [ ] **Flesh to Stone** (partly, small): 2024: a first save made doesn't put Speed 0 on it until the caster's next turn, only a note; both years: stone for good after the full minute of concentration is by hand. [spells-6](srd/spells-6.md)
+- [ ] **Harm** (partly, small): On a player: 2014 doesn't stop at 1 hit point, and in both years a failed save doesn't lower their maximum by the damage taken, never under 1. [spells-6](srd/spells-6.md)
+- [ ] **Wind Walk** (missing, small): Nothing is put on the caster and up to ten others: a fly speed of 300 and resistance (2014 nonmagical weapons, 2024 B/P/S) for 8 hours, and the minute to change back. [spells-6](srd/spells-6.md)
+- [ ] **Regenerate** (partly, small): Only the 4d8 + 15 is given: put a record on the target for the hour that heals 1 hit point as each of its turns starts. [spells-7](srd/spells-7.md)
+- [ ] **Imprisonment** (missing, small, with: save to the DM's card): No WIS save to the DM's card, nor which prison was chosen as what a failure does. [spells-8](srd/spells-8.md)
+- [ ] **A trinket: a roll on a d100** (missing, medium, with: character details): No trinket: a table of 100 to roll or pick from in the creator, added to Gear. [01-making-a-character](srd/01-making-a-character.md)
+- [ ] **Grappler: pin, both Restrained** (missing, medium, with: Grappler): 2014: an action on a creature you hold, another grapple check, that puts Restrained on both. [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
+- [ ] **Berserker, Retaliation: a melee attack as a reaction to damage from within 5 ft** (partly, medium, with: reaction attack): The hit card offers it and spends the reaction, but doesn't check the 5 ft nor open a melee attack on that creature as the opportunity attack's card does. [03-barbarian-bard-cleric](srd/03-barbarian-bard-cleric.md)
+- [ ] **Quivering Palm** (missing, medium): Words only: 3 ki (2024: 4 focus) on an unarmed hit, the vibrations kept for days, then the action to end them with a CON save and its damage. [04-druid-fighter-monk](srd/04-druid-fighter-monk.md)
+- [ ] **Devotion, Purity of Spirit: always Protection from Evil and Good** (partly, medium): The attacks' disadvantage works; the six kinds can still charm, frighten or possess the paladin, as nothing looks at the creature's type (the spell itself has the same gap). [05-paladin-ranger-rogue](srd/05-paladin-ranger-rogue.md)
+- [ ] **Hunter, Volley and Whirlwind Attack** (missing, medium): One action that makes a separate attack roll on each creature picked: within 10 ft of a point (Volley, an arrow each) or within 5 ft (Whirlwind). [05-paladin-ranger-rogue](srd/05-paladin-ranger-rogue.md)
+- [ ] **Hunter, Superior Hunter's Defense: 2024 resistance for the turn; 2014 Stand Against the Tide** (partly, medium): 2014's Stand Against the Tide isn't offered when a melee attack misses: a reaction that repeats it on another creature. [05-paladin-ranger-rogue](srd/05-paladin-ranger-rogue.md)
+- [ ] **Thief, Use Magic Device: any item (2014); a 6 keeps the charge, any scroll (2024)** (missing, medium): 2014: ignore an item's class, race and level needs; 2024: a d6 when charges are spent (a 6 keeps them), and any Spell Scroll by INT, with an Arcana check above level 1. [05-paladin-ranger-rogue](srd/05-paladin-ranger-rogue.md)
+- [ ] **Thief's Reflexes: two turns in the first round** (missing, medium): A second turn at initiative -10 in round 1; the turn order holds one place for each. [05-paladin-ranger-rogue](srd/05-paladin-ranger-rogue.md)
+- [ ] **Draconic Presence** (missing, medium): 2014, level 18: 5 points for a 60 ft aura of awe or fear, WIS saves, concentration a minute. [06-sorcerer-warlock-wizard](srd/06-sorcerer-warlock-wizard.md)
+- [ ] **Spell Mastery** (missing, medium, with: high wizard): Pick a level 1 and a level 2 spell of the book, castable at that level without a slot. [06-sorcerer-warlock-wizard](srd/06-sorcerer-warlock-wizard.md)
+- [ ] **Signature Spells** (missing, medium, with: high wizard): Pick two level 3 spells: always prepared, each once without a slot until a short or long rest. [06-sorcerer-warlock-wizard](srd/06-sorcerer-warlock-wizard.md)
+- [ ] **Overchannel** (missing, medium, with: high wizard): Offer the most damage on a wizard spell of level 1 to 5, and the growing necrotic damage from its second use on. [06-sorcerer-warlock-wizard](srd/06-sorcerer-warlock-wizard.md)
+- [ ] **2024: what each tool crafts** (missing, medium, with: crafting): 2024: the list of what each tool makes isn't in the data or shown. [07-equipment](srd/07-equipment.md)
+- [ ] **Bullseye Lantern: a 60 ft cone, 60 more dim** (partly, medium, with: light): A bullseye lantern is lit as a circle of 30 ft and 30 dim; needs a cone of light, 60 and 60 more dim, that points somewhere. [07-equipment](srd/07-equipment.md)
+- [ ] **Squeezing** (missing, medium, with: movement): 2014: through a gap one size smaller, 1 extra foot a foot, disadvantage on attacks and DEX saves, advantage against it. [09-combat](srd/09-combat.md)
+- [ ] **Underwater: melee and ranged disadvantage, resistance to fire** (missing, medium): A DM's "underwater" switch for the map: weapon attacks at disadvantage by weapon and swim speed, ranged ones miss past normal range, resistance to fire. [09-combat](srd/09-combat.md)
+- [ ] **A minute or more: the action each turn, concentration, no slot spent if it breaks** (partly, medium, with: long casts): In a fight a cast of a minute or more is over at one tap: no action each turn, and the slot goes at once though it should stay if concentration breaks. [10-spellcasting](srd/10-spellcasting.md)
+- [ ] **Dehydration, Malnutrition** (missing, medium, with: survival): Nothing counts food or water by the day: the DM adds the Exhaustion by hand (no day's need, no CON save, no level that can't be rested off until they eat or drink). [11-conditions-glossary](srd/11-conditions-glossary.md)
+- [ ] **Suffocation: 2024 a level of Exhaustion each turn, all back with air** (missing, medium, with: survival): Nothing for holding breath: no 1 + CON modifier minutes, no 2014 drop to 0 HP after CON modifier rounds, no 2024 level of Exhaustion at each turn's end that comes back with air. [11-conditions-glossary](srd/11-conditions-glossary.md)
+- [ ] **Travel Terrain: 11 terrains' fastest pace, encounter distance, foraging, navigation and search DCs** (missing, medium, with: travel): The Travel Terrain table is nowhere: fastest pace, encounter distance, foraging, navigation and search DCs for the 11 terrains. [12-dms-part](srd/12-dms-part.md)
+- [ ] **Short-term (1d10 minutes), long-term (1d10 × 10 hours), indefinite: the d100 tables** (missing, medium, with: fear and madness): The 2014 short-term, long-term and indefinite madness tables aren't in the app, so there's no d100 roll and no length. [12-dms-part](srd/12-dms-part.md)
+- [ ] **Heavy rain or snow: Lightly Obscured, disadvantage on Perception; flames out** (missing, medium, with: weather): No weather on a map: heavy rain or snow doesn't make it Lightly Obscured, give disadvantage on Perception or put out open flames. [12-dms-part](srd/12-dms-part.md)
+- [ ] **Strong wind: disadvantage on ranged weapon attacks; flames out; flyers land** (missing, medium, with: weather): No strong wind to switch on: no disadvantage on ranged weapon attacks, flames stay lit, flyers aren't told to land. [12-dms-part](srd/12-dms-part.md)
+- [ ] **Crafting: tools, days, cost; helpers** (missing, medium, with: crafting): Nothing for making a magic item: which tools, days and gp by rarity, fewer days with helpers (2024 p. 206-207); a table to look up, or a downtime window that takes the gold. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Scribing scrolls, brewing** (missing, medium, with: crafting): Nothing for scribing a Spell Scroll (days and gp by level) or brewing a Potion of Healing (2024 p. 103); section 7 has the same missing row (07-equipment.md:123). [13-magic-items](srd/13-magic-items.md)
+- [ ] **… the curse: disadvantage with other weapons, DC 15 or berserk** (missing, medium, with: cursed items): No disadvantage on attacks with other weapons, and no DC 15 Wisdom save, asked when another creature damages you, or you go berserk. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Bowl, Brazier, Censer: an elemental** (missing, medium, with: summon tokens): No action that puts the elemental on the map for an hour, and no once a dawn (Bowl, Brazier, Censer). [13-magic-items](srd/13-magic-items.md)
+- [ ] **Candle of Invocation** (partly, medium): Its light and burning time work now; Gate still never uses the candle up, nobody gets advantage in its light, and a cleric's or druid's level 1 spells aren't free there. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Cube of Force** (partly, medium): 2014: only the charges are taken: which face is up and what it keeps out for the minute isn't kept or shown, nor the extra charges some spells drain. [13-magic-items](srd/13-magic-items.md)
+- [ ] **… moving the bonus to AC** (missing, medium): No way to move some of the +3 from the attack and damage to AC until your next turn starts. [13-magic-items](srd/13-magic-items.md)
+- [ ] **… its three special arrows** (missing, medium, with: item hit powers): No choice of the Arrow of Restraint instead of damage (on a hit STR DC 15 or Restrained a minute); Transport and the Ladder can stay words. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Hammer of Thunderbolts, Giant's Bane: + 4 Strength (30 at most); on a 20 a giant, CON DC 17 or dead** (missing, medium): No +4 Strength (30 at most) with the belt and gauntlets on, and on a 20 against a giant no CON DC 17 or dead said or sent. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Hammer of Thunderbolts, a charge to throw it 20/60 ft, CON DC 17 or Stunned within 30 ft** (missing, medium, with: item powers): No throw at 20/60 ft for a charge, and no CON DC 17 or Stunned for the target and those within 30 ft on a hit. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Hat of Many Spells** (partly, medium, with: a check before an item casts): No way to try a wizard spell you don't know: spend the slot, roll Arcana DC 10 + its level, cast it or roll the d100; once a rest. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Helm of Brilliance: a ruby's fire resistance, an opal's flaming weapon (1d6 fire), a diamond's light** (missing, medium): With a ruby left no fire resistance, with a fire opal no flaming weapon (1d6 fire), with a diamond no light that hurts undead (1d6). [13-magic-items](srd/13-magic-items.md)
+- [ ] **Holy Avenger: advantage on saves against magic, friends within 10 ft (30 at paladin 17) too** (partly, medium, with: friends in an item's aura): The wielder's own save card says it; friends within 10 ft aren't told, and it never says 30 ft at paladin 17: carry it on the token as Aura of Protection is. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Ioun Stone, Absorption: a reaction, 20 levels (Greater: 2014 50, 2024 20)** (missing, medium, with: absorb a spell): No reaction on a spell aimed only at you that cancels it, and no count of the levels it has left. [13-magic-items](srd/13-magic-items.md)
+- [ ] **… Lightning Spheres (2 charges), Shooting Stars (5d4, DC 15; 2014 fire, 2024 radiant)** (partly, medium, with: item powers): The charges go, no more: Shooting Stars needs its 15-ft cubes with 5d4 and a DEX DC 15 sent to the DM, Lightning Spheres their damage by how many. [13-magic-items](srd/13-magic-items.md)
+- [ ] **… Protective Aura: + 1 AC and saves for you and friends, 10 minutes, once a dawn** (missing, medium, with: friends in an item's aura): No action, once a dawn, that gives you and friends in its 60 ft of light +1 AC and saves for 10 minutes. [13-magic-items](srd/13-magic-items.md)
+- [ ] **… Drain Life (4d6), Paralyze (2014 STR, 2024 CON), Terrify, DC 17** (partly, medium, with: item hit powers): Drain Life (CON DC 17, 4d6 necrotic, half of it healed) and Paralyze (2014 STR, 2024 CON) aren't offered on the hit's card, each once a dawn. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Shield of the Cavalier: + 2, a bash of 2d6 + 2, a field** (partly, medium): The bash isn't an attack (STR and proficiency, 2d6 + 2 + STR force, push 10 ft or Prone); the field, a reaction, is words. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Staff of Swarming Insects: the cloud** (partly, medium): The charge goes, no more: no 30-ft cloud round your token that hides what's in it for 10 minutes. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Staff of the Magi: Spell Absorption** (missing, medium, with: absorb a spell): No reaction that cancels a spell aimed only at you and gives the staff its level in charges (over 50: it explodes). [13-magic-items](srd/13-magic-items.md)
+- [ ] **Stone of Controlling Earth Elementals** (missing, medium, with: summon tokens): No action that puts an earth elemental on the map for an hour, and no once a dawn. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Sword of Wounding, 2014: 1d4 necrotic a wound each turn, CON DC 15; no healing but rests** (partly, medium): 2014: only said on the hit: no 1d4 a wound as each of its turns starts, no CON DC 15 to end it (core/turn_due.gd could ask), and no healing kept away. [13-magic-items](srd/13-magic-items.md)
+- [ ] **… friends within 30 ft too; nobody sleeps through it** (missing, medium, with: friends in an item's aura): Friends within 30 ft get no advantage on initiative; waking the sleepers can stay the DM's. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Swallow (5 · 7)** (partly, medium, with: swallow and engulf): Still by hand: being thrown up, Prone, after 30 damage (each creature's number) from inside in one turn with its CON save; and the swallowed one's total cover from outside. [14-monsters](srd/14-monsters.md)
+- [ ] **Engulf, Whelm** (partly, medium, with: swallow and engulf): 2014's gelatinous cube puts no Restrained on whom it engulfs ; getting out (an action and its STR check) and no breath inside are the words only. [14-monsters](srd/14-monsters.md)
+- [ ] **Attached: stirge, cloaker, darkmantle** (partly, medium, with: attached): The stirge is whole, and a 2024 cloaker's and darkmantle's Blinded goes on with the hit; still missing: the 2014 ones' blinding and no breath, any Attached for those two, and the check to pull them off. [14-monsters](srd/14-monsters.md)
+- [ ] **Heated Body, Corrosive Form, Fire Form: hurts who touches or hits it** (partly, medium): Hitting it up close is done (azer, remorhaz, salamander, fire elemental, black pudding, balor); touching or grappling it isn't, nor a fire elemental entering someone's space (its damage, and 2014's catching fire). [14-monsters](srd/14-monsters.md)
+- [ ] **Rust Metal, Corrode Metal** (missing, medium, with: corroded gear): A nonmagical metal weapon that hits it (or armor its touch reaches) gets no lasting -1 that destroys it at -5 (armor: at AC 10), and ammunition isn't destroyed; the 2024 oozes' Corrosive Form too. [14-monsters](srd/14-monsters.md)
+- [ ] **Damage Transfer, 2024's Attach** (missing, medium, with: attached): A hit on a cloaker or rug holding someone isn't halved with the other half sent to whom it holds. [14-monsters](srd/14-monsters.md)
+- [ ] **Split (puddings, ochre jelly)** (missing, medium, with: reactions): Lightning or slashing on a black pudding or ochre jelly doesn't offer to split it in two tokens with half its hit points each, a size smaller. [14-monsters](srd/14-monsters.md)
+- [ ] **Divine Eminence, Divine Aid** (missing, medium, with: monster spells): A 2014 priest's Divine Eminence (a slot for 3d6 radiant on its melee hits that turn) and 2024's Divine Aid (a spell as a bonus action, so many a day) have no button or effect; Divine Aid's uses aren't shown as a row. [14-monsters](srd/14-monsters.md)
+- [ ] **Spare the Dying** (partly, medium): Only players at 0 HP can be picked: a creature or NPC token at 0 HP that isn't dead can't be made Stable (the app has no dying creature, a token at 0 is just down). [spells-0](srd/spells-0.md)
+- [ ] **Alter Self** (missing, medium): The option isn't asked at the cast: Natural Weapons should change the Unarmed Strike (1d6, 2014 magic +1, 2024 your casting ability), Aquatic Adaptation should give a swim speed, and an action should swap the option. [spells-2](srd/spells-2.md)
+- [ ] **Freedom of Movement** (partly, medium): Now more than words, but a spell can still make them Paralyzed or Restrained or slow them (core/play.gd:2708 doesn't look), and there's no 5-ft-of-movement escape from a grapple or manacles. [spells-4](srd/spells-4.md)
+- [ ] **Arcane Hand** (partly, medium, with: summon tokens): The hand's token has no AC 20 or hit points and can't be targeted or destroyed (only a steed's gets them, core/table_net.gd:10693); its half cover is words. [spells-5](srd/spells-5.md)
+- [ ] **Telekinesis** (partly, medium): 2014: after your check, the DM's card should roll the creature's Strength check and put Restrained on it until the end of your next turn; today both are words. [spells-5](srd/spells-5.md)
+- [ ] **Eyebite** (partly, medium, with: save to the DM's card): No choice of asleep, panicked or sickened and no WIS save sent to the DM's card (2014 and 2024), at the cast or with the action on later turns. [spells-6](srd/spells-6.md)
+- [ ] **Globe of Invulnerability** (missing, medium, with: aura ring): No 10-ft ring round the caster, and the DM's card doesn't say that a spell of level 5 or lower (one more a slot level) cast from outside does nothing to those in it. [spells-6](srd/spells-6.md)
+- [ ] **Irresistible Dance** (partly, medium, with: dice marks): The dancer's disadvantage on attacks and DEX saves and the advantage on attacks against it aren't given to the rolls (a mark, as Faerie Fire's), and 2024's made save (dances till its next turn ends) is a note. [spells-6](srd/spells-6.md)
+- [ ] **Plane Shift** (partly, medium, with: save to the DM's card): 2014: it always aims and rolls to hit, even to travel with friends, and a hit sends the DM nothing: ask travel or banish first, then send the hit with its CHA save. 2024 is the table's. [spells-7](srd/spells-7.md)
+- [ ] **Reverse Gravity** (partly, medium, with: save to the DM's card): The 50-ft-radius cylinder can't be placed and no DEX save (to hold on) or fall goes to the DM's card. [spells-7](srd/spells-7.md)
+- [ ] **Symbol** (partly, medium, with: save to the DM's card): Only Death's 10d10 is there: ask which glyph at the cast (eight in 2014, six in 2024) and send its own save and condition when it goes off. [spells-7](srd/spells-7.md)
+- [ ] **Antipathy/Sympathy** (missing, medium, with: save to the DM's card): Antipathy or sympathy isn't asked, and no WIS save (Frightened, or drawn to it) goes to the DM's card. [spells-8](srd/spells-8.md)
+- [ ] **Holy Aura** (partly, medium, with: aura ring): A fiend or undead that hits one of them in melee isn't asked its CON save or Blinded (words); 2024: leaving the 30-ft aura doesn't end it for them. [spells-8](srd/spells-8.md)
+- [ ] **Maze** (missing, medium, with: save to the DM's card): The target isn't sent to the DM's card as gone (off the map, no save), nor its action for the DC 20 INT check (2024 Investigation) to come back; it returns when concentration ends. [spells-8](srd/spells-8.md)
+- [ ] **Prismatic Wall** (partly, medium): The five damage layers work; indigo (Restrained, then stone by three saves) and violet (Blinded, then another plane) can't be picked, and the CON save or Blinded for being within 20 ft isn't asked. The wall isn't drawn. [spells-8](srd/spells-8.md)
+- [ ] **Time Stop** (missing, medium): The 1d4 + 1 isn't rolled, and the caster doesn't get those turns in a row in the turn order. [spells-8](srd/spells-8.md)
+- [ ] **The other boons' powers (Peerless Aim, Blink Steps, Improve Fate, Overcome Defenses, Free Casting, Merge with Shadows)** (missing, large, with: boons): None of the six powers does anything; each needs its own hook (level 19+). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
+- [ ] **Cackle Fever, Sewer Plague, Sight Rot** (missing, large, with: diseases): No disease is kept on a character: no Cackle Fever, Sewer Plague or Sight Rot, with their start, their save after each long rest, and their cure. [12-dms-part](srd/12-dms-part.md)
+- [ ] **Ioun Stone, Reserve: 3 spell levels (2024 4)** (missing, large, with: stored spells): No spells put in the stone (3 levels, 2024 4) and cast from it. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Ring of Spell Storing: 5 levels** (missing, large, with: stored spells): No spells of anyone's put in the ring (5 levels in all) with their DC and attack, and cast from it. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Rod of Absorption: a reaction, 50 levels, slots from them** (missing, large, with: absorb a spell): No reaction that cancels a spell aimed only at you and stores its levels (50 in all), and no slots made of them. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Freeze, Berserk, Loathsome Limbs, hydra's heads** (missing, large, with: trait reminders): None happens or is said when due: Freeze's 20 ft less after cold, a golem's d6 for Berserk as its turn starts, a troll's severed limbs, a hydra's heads lost and regrown (and its attacks by heads). [14-monsters](srd/14-monsters.md)
+- [ ] **Giant Insect** (missing, large, with: summon tokens): 2014: no giant centipedes, spiders, wasps or scorpion on the map. 2024: no Giant Insect stat block or token, nor its attacks by the slot's level. [spells-4](srd/spells-4.md)
+- [ ] **Animate Objects** (missing, large, with: summon tokens): No objects as tokens with their stats (2014 by size, up to ten; 2024 as many as the casting modifier) and no bonus action to send them in to attack. [spells-5](srd/spells-5.md)
+- [ ] **Conjure Elemental** (partly, large, with: summon tokens): 2014: no CR 5 elemental on the map, nor its turning hostile when concentration breaks. 2024: no spirit token, and the Restrained one's save at each turn's start for 4d8 is only words. [spells-5](srd/spells-5.md)
+- [ ] **Summon Dragon** (missing, large, with: summon tokens): 2024 only: no Draconic Spirit token with its stat block (AC 14 + level, 50 HP + 10, as the page has it) that acts right after the caster. [spells-5](srd/spells-5.md)
+- [ ] **Wall Of Force** (missing, large, with: wall on the map): The panels, dome or sphere can't be placed or drawn, and nothing stops movement through it on the map. [spells-5](srd/spells-5.md)
+- [ ] **Wall Of Stone** (missing, large, with: wall on the map): The ten panels can't be placed or drawn as walls that block movement and sight, with AC 15 and 30 HP an inch; no DEX save for one closed in. [spells-5](srd/spells-5.md)
+- [ ] **Blade Barrier** (partly, large, with: wall on the map): The wall (line or ring) isn't placed or drawn, so who enters it, its difficult terrain and its three-quarters cover are by hand. [spells-6](srd/spells-6.md)
+- [ ] **Wall of Ice** (partly, large, with: wall on the map): The panels aren't placed or drawn, nor their AC 12 and 30 HP, so breaking one and the cold air it leaves are by hand. [spells-6](srd/spells-6.md)
+- [ ] **Wall of Thorns** (partly, large, with: wall on the map): The wall isn't placed or drawn, so who enters it or ends a turn there, the blocked sight and the slow going are by hand. [spells-6](srd/spells-6.md)
+- [ ] **Tsunami** (partly, large, with: wall on the map): 2024 only: the wall isn't placed, drawn or moved 50 ft each turn, so who it reaches is ticked by hand. [spells-8](srd/spells-8.md)
+- [ ] **True Polymorph** (missing, large, with: beast shape): No WIS save goes to the DM's card (2014 not a shapechanger), and nobody takes the new form: the save is small, the form is Polymorph's work. [spells-8](srd/spells-8.md)
+
+### Rows one change would settle
+
+- summon tokens: 15
+- item powers: 9
+- save to the DM's card: 7
+- wall on the map: 7
+- crafting: 6
+- darkness: 6
+- character details: 5
+- movement: 5
+- item lights: 4
+- item time used up: 4
+- mounts: 4
+- tools: 4
+- absorb a spell: 3
+- aura ring: 3
+- cursed items: 3
+- friends in an item's aura: 3
+- high wizard: 3
+- item on the reroll card: 3
+- monster spells: 3
+- objects: 3
+- potions that end conditions: 3
+- reactions: 3
+- traps: 3
+- worn to cast: 3
+- Grappler: 2
+- a check before an item casts: 2
+- action checks: 2
+- attached: 2
+- beast shape: 2
+- call lengths: 2
+- charge 2014: 2
+- dice marks: 2
+- elemental ring, worn: 2
+- encounter budget: 2
+- healing by the clock: 2
+- initiative: 2
+- item hit powers: 2
+- item switches: 2
+- light: 2
+- long casts: 2
+- score books: 2
+- stored spells: 2
+- sunlight: 2
+- survival: 2
+- swallow and engulf: 2
+- trait reminders: 2
+- travel: 2
+- weather: 2
+- who may attune: 2
+
+# Every rule, by section
+
+## [1. Making a character](srd/01-making-a-character.md)
+
+41 done, 2 at the table, 5 left.
+
+- [ ] Alignment: one of nine, or unaligned
+- [ ] An exotic or secret language, if the DM allows it
+- [ ] A trinket: a roll on a d100
+- [ ] …with more coins and magic items from level 5 (a guide for the DM)
+- [ ] After level 20: a feat for every 30,000 XP (the DM may)
+- [x] The order: class, origin, scores, alignment, details
+- [x] The standard array: 15, 14, 13, 12, 10, 8, and where each class puts it
+- [x] Rolled: 4d6, the lowest left out, six times
+- [x] 27 points, 8 to 15, and what each costs
+- [x] The background raises its three scores: +2 and +1, or +1 each; 20 at most
+- [x] The modifier: (score − 10) / 2, rounded down; −5 to +10
+- [x] Common and two standard languages, picked or rolled
+- [x] Starting gear from class and background, or (2024) coins
+- [x] Hit points at level 1: the whole die and CON
+- [x] Saves and skills: the modifier, and the proficiency bonus if trained
+- [x] Passive scores: 10 and the check's bonus
+- [x] …5 more with advantage on that check, 5 less with disadvantage
+- [x] Initiative is a Dexterity check
+- [x] Armor Class with no armor: 10 and DEX
+- [x] Attack and damage: STR for melee, DEX for ranged, unless the weapon says
+- [x] Spell save DC 8, spell attack: the ability and the proficiency bonus
+- [x] The XP for each level
+- [x] The proficiency bonus: +2 to +6 by total level
+- [x] One more hit die; roll it or take the average rounded up; add CON
+- [x] …at least 1 hit point a level
+- [x] CON's modifier goes up: 1 more hit point for every level you have
+- [x] Two scores by 1 or one by 2, never over 20
+- [x] New features, and the choices in them
+- [x] Made at a higher level: that level's least XP
+- [x] 13 in the main scores of the new class and every class you have
+- [x] XP and the proficiency bonus go by total level
+- [x] Hit points as for a level after 1; hit dice kept by size
+- [x] Only some of the new class's training; no gear
+- [x] Channel Divinity from two classes
+- [x] Extra Attack twice is still two attacks; Thirsting Blade too
+- [x] Unarmored Defense
+- [x] Spells known and prepared: each class as if it were alone
+- [x] Each spell uses its own class's ability and focus
+- [x] Cantrips grow by total level
+- [x] Slots: full casters' levels and half a paladin's and ranger's
+- [x] One casting class only: its own table
+- [x] Pact Magic's slots are apart, and either kind casts either's spells
+- [x] Inspiration: you have it or you don't; spend it for advantage on one attack, save or check
+- [x] Give your Inspiration to another player; 2024: a new one, when you have one
+- [x] Advantage and disadvantage: two d20s at most; both cancel out
+- [x] A reroll (a halfling's Lucky) rolls one of the two again
+- Primordial's four dialects understand each other (at the table)
+- Tiers of play (at the table)
+
+## [2. Species, backgrounds and feats](srd/02-species-backgrounds-feats.md)
+
+39 done, 4 at the table, 7 left.
+
+- [ ] Large Form: Large, advantage on Strength checks, 10 ft more, 10 minutes
+- [ ] Stonecunning: tremorsense 60 ft for 10 minutes
+- [ ] A background of your own: any two skills, any two tools or languages
+- [ ] Traits, ideals, bonds, flaws, with the Acolyte's tables
+- [ ] Grappler: pin, both Restrained
+- [ ] Grappler: Punch and Grab, a hit and a grapple in one
+- [ ] The other boons' powers (Peerless Aim, Blink Steps, Improve Fate, Overcome Defenses, Free Casting, Merge with Shadows)
+- [x] Each one's size, speed, darkvision, languages (2014) and scores (2014)
+- [x] 2024's species raise no score and give no language
+- [x] The same skill or tool from two sources: pick another of the same kind
+- [x] Traits, spells and uses that come at a later character level
+- [x] Resistances (dragonborn, dwarf, tiefling)
+- [x] Advantage on some saves: poison, charmed, frightened, magic (Gnome Cunning)
+- [x] An elf can't be put to sleep by magic
+- [x] Dwarven Toughness: 1 more hit point a level
+- [x] A dwarf isn't slowed by heavy armor
+- [x] Lucky / Luck: a 1 on the d20 is rolled again
+- [x] Relentless Endurance: 1 HP instead of 0, once a long rest
+- [x] Savage Attacks: one more weapon die on a critical hit
+- [x] Powerful Build: carries as one size larger
+- [x] Powerful Build: advantage to end Grappled
+- [x] Resourceful: Heroic Inspiration on a long rest
+- [x] Adrenaline Rush: Dash as a bonus action, temporary HP = proficiency bonus
+- [x] Draconic Flight: a fly speed for 10 minutes
+- [x] Stone's Endurance: a reaction, 1d12 + CON off the damage
+- [x] Fire's Burn, Frost's Chill, Hill's Tumble: more on a hit
+- [x] Storm's Thunder: a reaction, 1d8 thunder back, no save
+- [x] Cloud's Jaunt: teleport 30 ft
+- [x] Breath Weapon: an area, a save, dice by level
+- [x] Stonecunning / Artificer's Lore: twice the proficiency bonus on some History checks
+- [x] Two skills, a tool or languages, gear and coins
+- [x] Three scores to raise, and an origin feat
+- [x] 50 GP instead of the gear
+- [x] Which feats when: level, a score, a feature; once unless it says so
+- [x] A score that drops under the need takes the feat's benefit away
+- [x] Alert: the proficiency bonus on initiative
+- [x] Alert: swap initiative with an ally
+- [x] Magic Initiate: two cantrips and a level 1 spell, free once a long rest
+- [x] Savage Attacker: a weapon's dice twice, once a turn
+- [x] Skilled: any three skills or tools
+- [x] Ability Score Increase: +2 or +1 and +1, 20 at most
+- [x] Grappler: advantage against the one you hold
+- [x] Grappler: Fast Wrestler, no extra feet to drag
+- [x] Fighting styles: Archery, Defense, Great Weapon, Two-Weapon
+- [x] Epic boons: a score +1, to 30, only the ones each allows
+- [x] Boon of Truesight: 60 ft
+- Age, height, weight (at the table)
+- Trance: a long rest in 4 hours (at the table)
+- High Elf: another cantrip after a long rest (at the table)
+- Halfling Nimbleness, Naturally Stealthy, Mask of the Wild, Speak with Small Beasts, Tinker (at the table)
+
+## [3. Barbarian, Bard, Cleric](srd/03-barbarian-bard-cleric.md)
+
+58 done, 0 at the table, 3 left.
+
+- [ ] Berserker, Retaliation: a melee attack as a reaction to damage from within 5 ft
+- [ ] Words of Creation: Power Word Heal and Kill prepared, a second target
+- [ ] Lore, Cutting Words: a reaction, the die off an attack, check or damage roll
+- [x] The class tables, levels 1–20
+- [x] Hit Die, saves, armor, weapons, skills
+- [x] Starting gear
+- [x] Coins instead of the gear
+- [x] What a second class trains you in
+- [x] Rage: resistance, advantage on Strength checks and saves, more damage, no spells, no heavy armor
+- [x] Rage damage: 2014 melee only, 2024 a thrown weapon and an Unarmed Strike too
+- [x] How long a Rage lasts and what keeps it going
+- [x] One Rage back on a short rest
+- [x] Unlimited Rages at 20
+- [x] Unarmored Defense: 10 + DEX + CON, shield allowed
+- [x] Weapon Mastery: 2 kinds, 3 at 4, 4 at 10
+- [x] Reckless Attack: advantage both ways; 2014 melee, 2024 any Strength attack
+- [x] Danger Sense: advantage on DEX saves (2014: against what you can see)
+- [x] Primal Knowledge: a skill, and five skills by Strength while raging
+- [x] Extra Attack, Fast Movement
+- [x] Feral Instinct: advantage on initiative; 2014 acts when surprised by raging
+- [x] Instinctive Pounce: half your Speed with the Rage's bonus action
+- [x] Brutal Critical: 1, 2, 3 more dice at 9, 13, 17
+- [x] Brutal Strike: no advantage, +1d10 and an effect; 2d10 and two effects at 17
+- [x] Relentless Rage: a CON save at 0 HP, DC 10 and 5 more each time
+- [x] Persistent Rage: doesn't end early
+- [x] Persistent Rage: all Rages back at initiative, once a long rest
+- [x] Indomitable Might: a Strength check (2024: a save too) is never under the score
+- [x] Primal Champion: STR and CON +4, to 24 (2024: 25)
+- [x] Berserker, Frenzy: a melee attack as a bonus action; Exhaustion after
+- [x] Berserker, Frenzy: d6s equal to the Rage bonus, once a turn, with Reckless Attack
+- [x] Berserker, Mindless Rage: no Charmed or Frightened while raging
+- [x] Berserker, Intimidating Presence: a WIS save or Frightened
+- [x] Spellcasting: known (2014) or prepared (2024), ritual, focus
+- [x] Bardic Inspiration: d6, d8, d10, d12; one die each; 10 minutes or an hour; before or after the roll
+- [x] Its uses: CHA, at least 1; back on a long rest, from 5 on a short one
+- [x] Font of Inspiration: a spell slot for one use, no action
+- [x] Jack of All Trades: half the bonus on other checks; 2014 on initiative too
+- [x] Song of Rest: a d6 (d8, d10, d12) more for each who spends Hit Dice
+- [x] Expertise at 3 and 10 (2024: 2 and 9)
+- [x] Countercharm: 2014 an action, advantage within 30 ft; 2024 a reaction, the failed save again
+- [x] Magical Secrets: any class's (2014), Cleric, Druid and Wizard lists (2024)
+- [x] Superior Inspiration: at initiative, one (2024: two) ready
+- [x] Lore, three skills
+- [x] Lore, Additional Magical Secrets / Magical Discoveries at 6
+- [x] Lore, Peerless Skill: the die on your own check (2024: an attack too, kept on a failure)
+- [x] Spellcasting: prepared, WIS + level (2024: the table)
+- [x] Divine Order: Protector or Thaumaturge
+- [x] Channel Divinity: uses, and what brings them back
+- [x] Turn Undead: a WIS save, turned a minute (2024: Frightened and Incapacitated)
+- [x] Destroy Undead: CR 1/2, 1, 2, 3, 4 at 5, 8, 11, 14, 17
+- [x] Sear Undead: WIS d8s radiant to those who fail
+- [x] Divine Spark: 1d8 + WIS (2, 3, 4 dice at 7, 13, 18), heal or a CON save
+- [x] Blessed Strikes: Divine Strike or Potent Spellcasting
+- [x] Divine Strike: 1d8 once a turn, 2d8 at 14; 2024 radiant or necrotic, asked
+- [x] Potent Spellcasting: WIS on a cleric cantrip's damage
+- [x] Improved: temporary HP, twice WIS, to someone within 60 ft
+- [x] Divine Intervention: d100 under the level (2024: a spell of level 5 or lower, free)
+- [x] Life, domain spells
+- [x] Life, heavy armor
+- [x] Life, Disciple of Life, Blessed Healer, Supreme Healing
+- [x] Life, Preserve Life: 5 × level among the hurt within 30 ft, none above half
+
+## [4. Druid, Fighter, Monk](srd/04-druid-fighter-monk.md)
+
+63 done, 6 at the table, 3 left.
+
+- [ ] 2024's four, six, eight known forms
+- [ ] Ki-Empowered / Empowered Strikes: magical (2014), Force if you like (2024)
+- [ ] Quivering Palm
+- [x] The class tables, levels 1–20
+- [x] Hit Die, saves, armor, weapons, skills, starting gear
+- [x] What a second class trains you in
+- [x] Extra Attack (a fighter's 2 at 11, 3 at 20)
+- [x] Druidic; 2024: Speak with Animals always prepared
+- [x] Spellcasting: prepared, WIS + level (2024: the table), ritual, focus
+- [x] Primal Order: Magician or Warden
+- [x] Wild Shape: 2014 an action, twice a rest; 2024 a bonus action, one back on a short rest
+- [x] Which beasts: CR 1/4, 1/2, 1; swimming and flying
+- [x] In the shape: its numbers, your mind, the higher skill and save, its senses, no spells
+- [x] Hit points: 2014 the beast's, the rest carries over; 2024 temporary, your level
+- [x] 2014: Preserve Life heals to half of the beast's hit points while in its shape
+- [x] What ends it: 0 HP or unconscious (2014), Incapacitated (2024)
+- [x] Wild Companion: Find Familiar for a slot or a Wild Shape
+- [x] Wild Resurgence: a slot for a Wild Shape; a Wild Shape for a level 1 slot
+- [x] Elemental Fury, asked at 7
+- [x] Primal Strike: 1d8 once a turn, a weapon's hit or a beast's, its type asked; 2d8 at 15
+- [x] Potent Spellcasting: WIS on a druid cantrip; 300 ft farther at 15
+- [x] Beast Spells at 18
+- [x] Archdruid: 2014 endless Wild Shape, no V, S or cheap M
+- [x] Archdruid: one Wild Shape back at initiative with none left
+- [x] Archdruid, Nature Magician: Wild Shapes into a slot
+- [x] Land, a bonus cantrip
+- [x] Land, Natural Recovery: slots back on a short rest, half your level
+- [x] Land, the circle's spells
+- [x] Land's Aid: 2d6 to those you choose in 10 ft, 2d6 back to one
+- [x] Land's Stride: no extra cost, advantage against magic plants
+- [x] Nature's Ward: 2014 poison and disease; 2024 Poisoned, and the land's damage
+- [x] Fighting styles (2024: feats)
+- [x] The Fighter's style given up for another at a Fighter level (2024; not a Champion's second, nor one taken as a feat)
+- [x] Second Wind: 1d10 + level; 2024 two to four uses, one back on a short rest
+- [x] Weapon Mastery: 3 kinds, to 6; Tactical Master
+- [x] Action Surge: one more action, twice at 17
+- [x] Action Surge, 2024: "except the Magic action"
+- [x] Tactical Mind: a Second Wind's d10 on a failed check
+- [x] Tactical Shift: half your Speed with Second Wind, no opportunity attacks
+- [x] Indomitable: a failed save again (2024: + your level)
+- [x] Studied Attacks: advantage after a miss
+- [x] Champion, critical on 19, on 18 at 15
+- [x] Champion, Remarkable Athlete: 2014 half your bonus; 2024 advantage
+- [x] Champion, 2024: half your Speed after a critical hit
+- [x] Champion, a second style
+- [x] Champion, Heroic Warrior: Heroic Inspiration as your turn starts
+- [x] Champion, Survivor: 5 + CON hit points as your turn starts, at half or less
+- [x] Champion, Defy Death: advantage on death saves, 18–20 is a 20
+- [x] Unarmored Defense, Unarmored Movement
+- [x] Martial Arts: the die, Dexterity, a strike as a bonus action
+- [x] Ki and Focus Points; Flurry of Blows, Patient Defense, Step of the Wind
+- [x] Heightened Focus
+- [x] Uncanny Metabolism: all points back at initiative, and hit points
+- [x] Deflect Missiles / Attacks: 1d10 + DEX + level off; Deflect Energy
+- [x] …throwing it back for a point, once nothing gets through
+- [x] Slow Fall: 5 × monk level off a fall's damage
+- [x] Stunning Strike: a CON save or Stunned (2024: once a turn; a save made: half its Speed, advantage on the next attack)
+- [x] Evasion
+- [x] Purity of Body
+- [x] Diamond Soul, Disciplined Survivor: every save
+- [x] Empty Body; Superior Defense: resistance to all but Force for a minute
+- [x] Perfect Self (2014, 20), Perfect Focus (2024, 15): 4 points at initiative
+- [x] Body and Mind: DEX and WIS +4, to 25
+- [x] Open Hand Technique: prone, pushed 15 ft, or no reactions (2024: no opportunity attacks)
+- [x] Wholeness of Body: 3 × level (2024: the die + WIS)
+- [x] Fleet Step: Step of the Wind after another bonus action
+- Timeless Body, Longevity (at the table)
+- Nature's Sanctuary (at the table)
+- Stillness of Mind; Self-Restoration (at the table)
+- Acrobatic Movement: up walls, over water (at the table)
+- Tongue of the Sun and Moon, Timeless Body (at the table)
+- Tranquility (at the table)
+
+## [5. Paladin, Ranger, Rogue](srd/05-paladin-ranger-rogue.md)
+
+61 done, 9 at the table, 9 left.
+
+- [ ] Devotion, Purity of Spirit: always Protection from Evil and Good
+- [ ] Favored Enemy: a language each time; advantage to track and recall
+- [ ] Feral Senses: 2014 no disadvantage against what you can't see
+- [ ] Foe Slayer: 2014 WIS on one attack or damage roll a turn
+- [ ] Hunter, Volley and Whirlwind Attack
+- [ ] Hunter, Superior Hunter's Defense: 2024 resistance for the turn; 2014 Stand Against the Tide
+- [ ] Thief, Supreme Sneak: 2014 advantage on Stealth at half Speed
+- [ ] Thief, Use Magic Device: any item (2014); a 6 keeps the charge, any scroll (2024)
+- [ ] Thief's Reflexes: two turns in the first round
+- [x] The class tables, levels 1–20
+- [x] Hit Die, saves, armor, weapons, skills, starting gear
+- [x] What a second class trains you in
+- [x] Extra Attack
+- [x] Fighting styles; 2024's Blessed Warrior and Druidic Warrior
+- [x] Divine Sense: 2014 an action, 1 + CHA times
+- [x] Divine Sense: 2024 a use of Channel Divinity, 10 minutes. Both years: which are near is the DM's to say
+- [x] Lay on Hands: 5 × level; poison (and 2014's disease) for 5
+- [x] Spellcasting: prepared, CHA, focus
+- [x] Divine Smite: 2d8 + 1d8 a slot level, 1d8 more on undead and fiends; 2014 5d8 at most
+- [x] Paladin's Smite: prepared, once free
+- [x] Divine Health: immune to disease
+- [x] Channel Divinity: 2014 once a rest; 2024 two, three at 11, one back on a short rest
+- [x] Faithful Steed: Find Steed prepared, once free
+- [x] Aura of Protection, 30 ft at 18; one at a time
+- [x] Aura of Courage: you and your allies can't be frightened in it
+- [x] Abjure Foes: CHA creatures, a WIS save or Frightened, and one of move, action, bonus action
+- [x] Improved Divine Smite; Radiant Strikes
+- [x] Cleansing Touch: CHA times, ends a spell
+- [x] Restoring Touch: more conditions for 5 points each
+- [x] Devotion, the oath's spells
+- [x] Devotion, Sacred Weapon: CHA on attack rolls; 2014 magical, 2024 radiant if you like
+- [x] Devotion, Turn the Unholy: fiends and undead
+- [x] Devotion, Aura of Devotion: not charmed
+- [x] Devotion, Smite of Protection: Half Cover in the aura
+- [x] Devotion, Holy Nimbus
+- [x] Spellcasting: 2014 known, 2024 prepared; WIS; 2024's focus
+- [x] Favored Enemy: Hunter's Mark prepared, free casts
+- [x] Deft Explorer: an Expertise, two languages; Expertise at 9
+- [x] Roving: 10 ft more, climb and swim
+- [x] Land's Stride
+- [x] Tireless: 1d8 + WIS temporary HP; a short rest takes a level of Exhaustion
+- [x] Relentless Hunter: damage can't end Hunter's Mark
+- [x] Vanish: Hide as a bonus action
+- [x] Nature's Veil: Invisible until the end of your next turn
+- [x] Precise Hunter: advantage on the marked creature
+- [x] Feral Senses: 2024 blindsight 30 ft
+- [x] Foe Slayer: 2024 Hunter's Mark's d10
+- [x] Hunter, its choices at 3 and 7 (2014: 11 and 15 too)
+- [x] Hunter, Colossus Slayer: 1d8 once a turn on a hurt creature
+- [x] Hunter, Horde Breaker
+- [x] Hunter, Escape the Horde: disadvantage on opportunity attacks
+- [x] Hunter, Multiattack Defense: 2014 + 4 AC, 2024 disadvantage, after a first hit
+- [x] Hunter, Steel Will
+- [x] Hunter, Superior Hunter's Prey: the mark's damage to a second creature
+- [x] Hunter, Superior Hunter's Defense: 2014 Evasion, Uncanny Dodge
+- [x] Expertise, at 1 and 6; 2014 with thieves' tools
+- [x] Sneak Attack
+- [x] Thieves' Cant, and 2024's one more language
+- [x] Cunning Action
+- [x] Steady Aim: advantage on the next attack, no moving
+- [x] Uncanny Dodge
+- [x] Cunning Strike (5), two at once (11), Devious Strikes (14)
+- [x] Evasion
+- [x] Reliable Talent: 9 or lower is a 10; 2014 from 11, 2024 from 7
+- [x] Slippery Mind
+- [x] Elusive: no advantage against you
+- [x] Stroke of Luck: a miss is a hit, a failed roll a 20
+- [x] Thief, Second-Story Work: 2024 a Climb Speed; 2014 no extra cost
+- [x] Thief, Supreme Sneak: 2024's Stealth Attack, a Cunning Strike
+- [x] Thief, Use Magic Device: 2024 four attunements
+- Protection: your reaction, disadvantage on the attack (at the table)
+- Breaking your oath (at the table)
+- Natural Explorer (at the table)
+- Primeval Awareness: a slot, a minute a level (at the table)
+- Hide in Plain Sight: + 10 to Stealth (at the table)
+- Hunter, Hunter's Lore: its immunities, resistances and vulnerabilities (at the table)
+- Hunter, Giant Killer (at the table)
+- Blindsense: what's hidden within 10 ft (at the table)
+- Thief, Fast Hands (at the table)
+
+## [6. Sorcerer, Warlock, Wizard](srd/06-sorcerer-warlock-wizard.md)
+
+46 done, 3 at the table, 8 left.
+
+- [ ] Metamagic on Eldritch Blast's beams, and on 2024's True Strike beyond Quickened
+- [ ] Arcane Apotheosis
+- [ ] Elemental Affinity: 2024 resistance; 2014 for a point, an hour
+- [ ] Draconic Presence
+- [ ] Dragon Companion: Summon Dragon without its material, once free
+- [ ] Spell Mastery
+- [ ] Signature Spells
+- [ ] Overchannel
+- [x] The class tables, levels 1–20
+- [x] Hit Die, saves, armor, weapons, skills, starting gear
+- [x] Spellcasting: known, prepared or from the book; the ability; the focus
+- [x] Innate Sorcery: a minute of advantage and + 1 to the DC, twice a long rest
+- [x] Sorcery Incarnate: again for 2 points; two Metamagic options at once
+- [x] Font of Magic: the points
+- [x] Font of Magic: slots into points, points into slots
+- [x] Metamagic: which options, how many
+- [x] Metamagic: one given up for another at a Sorcerer level
+- [x] Metamagic, Quickened Spell
+- [x] Metamagic, Subtle Spell
+- [x] Metamagic, the other options, asked as the spell is cast
+- [x] Sorcerous Restoration: 2014 4 points a short rest (20); 2024 half the level, once a long rest (5)
+- [x] Draconic, Dragon Ancestor: a dragon picked, Draconic spoken
+- [x] Draconic Resilience: hit points, AC
+- [x] Draconic Spells
+- [x] Elemental Affinity: CHA on one damage roll
+- [x] Dragon Wings: 2014 as fast as you walk; 2024 60 ft, an hour, 3 points for another
+- [x] Pact Magic: its slots, back on a short rest
+- [x] Eldritch Invocations: which, their prerequisites, what they do
+- [x] Eldritch Invocations: one given up for another at a Warlock level (2024: not one that another needs)
+- [x] Repelling Blast: 10 ft away
+- [x] Lifedrinker: 2014 CHA necrotic on each hit; 2024 1d6 once a turn, a type picked
+- [x] Eldritch Smite: a pact slot, 1d8 and 1d8 a slot level, Prone
+- [x] Pact of the Blade: proficient with the pact weapon; 2024 CHA to attack with it
+- [x] Pact of the Blade: 2014 a magic weapon; 2024 a damage type of your choice
+- [x] Pact of the Chain, Pact of the Tome
+- [x] Magical Cunning: half the pact slots back, a minute
+- [x] Contact Patron
+- [x] Mystic Arcanum
+- [x] Eldritch Master: all the pact slots
+- [x] Fiend, Expanded Spell List
+- [x] Fiend Spells, always prepared
+- [x] Fiend, Dark One's Blessing: temporary hit points when a creature falls; 2024 within 10 ft of you too
+- [x] Fiend, Dark One's Own Luck: a d10 on a check or save
+- [x] Fiend, Fiendish Resilience: a resistance picked after a rest
+- [x] Fiend, Hurl Through Hell
+- [x] Rituals from the book, not prepared
+- [x] The spellbook: six spells and two a level; copying one, 50 gp and 2 hours a level
+- [x] Arcane Recovery: slots back, half the level in all
+- [x] Scholar: an Expertise
+- [x] Evocation Savant: 2014 copying for half
+- [x] Evocation Savant: 2024 two evocation spells free, one more at each new slot level
+- [x] Sculpt Spells
+- [x] Potent Cantrip: half on a save made; 2024 on a miss too
+- [x] Empowered Evocation: INT on one damage roll
+- Heightened on damage that comes later (Moonbeam); any on a ritual or a readied spell; Empowered on Prismatic Spray's rays (at the table)
+- Draconic, twice the proficiency on Charisma checks with dragons (at the table)
+- Memorize Spell: one prepared spell changed on a short rest (at the table)
+
+## [7. Equipment](srd/07-equipment.md)
+
+56 done, 8 at the table, 12 left.
+
+- [ ] Proficiency on the check; 2024 advantage with the skill too
+- [ ] 2024: each tool's ability, what Utilize does and its DC
+- [ ] 2024: what each tool crafts
+- [ ] Bullseye Lantern: a 60 ft cone, 60 more dim
+- [ ] Lighting one: 2014 an action; 2024 a bonus action
+- [ ] 2024 Chain, Manacles, Rope: bind a held creature, the DCs to escape
+- [ ] Mounts: price, speed, what they carry
+- [ ] Barding: four times the price, twice the weight
+- [ ] Tack and drawn vehicles
+- [ ] Crafting: half the price, a day for each 10 gp
+- [ ] Brewing a Potion of Healing: 25 gp, a day
+- [ ] Scribing a scroll: days and gp by level
+- [x] What each coin is worth
+- [x] Fifty coins weigh a pound
+- [x] Equipment sells for half; gems, art and trade goods for all of it
+- [x] The table: AC, Strength, Stealth, weight, price (13 rows)
+- [x] Light, medium (DEX to 2), heavy (no DEX, a negative one neither)
+- [x] Too little Strength: 10 ft slower
+- [x] Stealth at disadvantage
+- [x] Worn untrained: disadvantage with STR and DEX, no spells
+- [x] An untrained shield: 2014 as armor; 2024 no AC
+- [x] One suit, one shield
+- [x] Don and doff: 1, 5, 10 minutes; 1, 1, 5 minutes; a shield an action
+- [x] A shield takes a hand (not with a Two-Handed weapon)
+- [x] The table, 2014 (37 rows)
+- [x] The table, 2024 (38 rows)
+- [x] The Net
+- [x] Proficiency adds the bonus
+- [x] Ammunition: one a shot; half back after the fight
+- [x] Finesse: STR or DEX
+- [x] Heavy: 2014 Small creatures; 2024 STR or DEX 13
+- [x] Light: the other weapon as a bonus action, no modifier to damage
+- [x] Light, 2024: any Light weapon, a Hand Crossbow too
+- [x] Loading: one shot an action
+- [x] Range: disadvantage past normal, none past long
+- [x] Reach: 5 ft more
+- [x] Thrown: the melee ability
+- [x] Versatile: the bigger die in two hands
+- [x] The Lance, 2014: disadvantage within 5 ft; two hands on foot
+- [x] Improvised weapons: 1d4, thrown 20/60
+- [x] Each weapon's property (38)
+- [x] Cleave, Graze, Nick, Push, Sap, Slow, Topple, Vex
+- [x] The table: price and weight
+- [x] The table: price and weight
+- [x] Packs: price, weight, contents
+- [x] What's in a pack, used
+- [x] Acid, Alchemist's Fire, Holy Water, Oil, Net, 2024: in place of one attack, a DEX save
+- [x] The same, 2014: an action
+- [x] The same, 2014: a ranged attack roll
+- [x] Alchemist's Fire: 2014 1d4 at the start of its turns; 2024 1d4 and burning
+- [x] Holy Water: only fiends and undead
+- [x] Holy Water, 2024: 2d8
+- [x] Net: Restrained until freed
+- [x] Healer's Kit: stabilizes, no check
+- [x] Healer's Kit: ten uses
+- [x] Ball Bearings, Caltrops, Hunting Trap
+- [x] Antitoxin: 2014 an action, 2024 a bonus action; an hour of advantage
+- [x] Basic Poison: 2014 an action, a DC 10 save or 1d4; 2024 a bonus action, 1d4 more
+- [x] Potion of Healing: 2d4 + 2; 2014 an action, 2024 a bonus action; to another within 5 ft
+- [x] Torch, Candle, Lamp, Hooded Lantern: how far
+- [x] Hooded Lantern: the hood down, 5 ft dim
+- [x] A torch lasts an hour, a flask of oil 6
+- [x] A burning torch as a weapon: 1 fire
+- [x] Rations: used up one a day
+- [x] Focuses and the Component Pouch
+- [x] 2024 Spell Scroll, cantrip and level 1: DC 13, + 5
+- [x] What everything weighs, bags in bags
+- [x] Too much carried (the rule itself: section 8)
+- Trade goods' prices (at the table)
+- Silvered weapons: 100 gp (at the table)
+- Containers: how much they hold (at the table)
+- Crowbar, Ram, Climber's Kit, Magnifying Glass; 2024 Book and Map + 5, Costume, Perfume, Pole, Grappling Hook, Blanket, Bedroll (at the table)
+- A Military Saddle: advantage to stay mounted (at the table)
+- Ships; 2024 crew, HP, repairs (at the table)
+- Lifestyle, food, lodging, hirelings, services (at the table)
+- A caster hired: 2024 prices by level (at the table)
+
+## [8. Checks, saves, exploring, resting, between adventures](srd/08-checks-exploring-resting.md)
+
+56 done, 9 at the table, 7 left.
+
+- [ ] Heroic Inspiration: reroll any die just rolled, the new one stands
+- [ ] A skill with another ability (Strength (Intimidation))
+- [ ] A tool's proficiency on a check
+- [ ] An NPC's attitude: Friendly, Indifferent, Hostile
+- [ ] Travel pace: feet, miles, what each does
+- [ ] Climbing, swimming: 1 ft more, none with that speed
+- [ ] A lowered hit point maximum or score comes back
+- [x] Ability modifiers, scores 1 to 30
+- [x] Proficiency bonus by level
+- [x] The bonus once only, doubled or halved once
+- [x] Advantage, disadvantage: two d20s, never more; both cancel
+- [x] …used once, then gone (the one-roll advantage; 2014's Inspiration goes through it)
+- [x] A reroll with two dice: only one of them, your choice
+- [x] …one at a time; a second may go to someone without
+- [x] Checks and saves: d20, the modifier, proficiency, against a DC
+- [x] A tie with the DC succeeds
+- [x] Typical DCs, 5 to 30
+- [x] Choosing to fail a save
+- [x] The skills and their abilities
+- [x] Skill and tool both: advantage
+- [x] Loud armor, items: a skill's own disadvantage and advantage
+- [x] A monster's check: its conditions
+- [x] Real dice at a door: disadvantage said
+- [x] Contests: the higher total; a tie changes nothing
+- [x] Passive checks: 10 and the bonus, 5 more or less
+- [x] Working together: advantage; only what you could try alone (a lock: thieves' tools)
+- [x] Help on a check: a skill or tool you're proficient in
+- [x] The DM asks for a check: a skill or an ability, its DC shown or hidden
+- [x] Group checks: half of them succeed
+- [x] Constitution changed: hit points as if always so
+- [x] 15 × Strength, by size; twice that to push, drag, lift
+- [x] Over it: 5 ft
+- [x] Variant encumbrance: 5 ×, 10 ×, 10 and 20 ft slower, disadvantage
+- [x] …and then the armor's Strength column is ignored
+- [x] A speed brought down to 0
+- [x] One action, one bonus action, one reaction
+- [x] Dash
+- [x] Disengage, Ready, Search
+- [x] Dodge: attacks have disadvantage
+- [x] Dodge: DEX saves with advantage
+- [x] Help: a check, an attack, first aid
+- [x] Hide: a Stealth check
+- [x] Hide: DC 15, then Invisible until found, an attack, a spoken spell
+- [x] Influence, Study, Magic, Utilize
+- [x] Time: minutes, hours, days; a round 6 seconds
+- [x] Marching order
+- [x] Difficult terrain: 1 ft more a foot, never twice
+- [x] Crawling: 1 ft more
+- [x] Long jump, high jump: how far
+- [x] Falling: 1d6 for 10 ft, 20d6 at most, Prone
+- [x] Bright, dim, dark; what a torch, lantern, candle and lamp light
+- [x] Darkness and walls stop sight
+- [x] Darkvision, to its range
+- [x] Blindsight, truesight on the map
+- [x] Dim light: disadvantage on Perception by sight; the dark: it fails
+- [x] An object: one free a turn, a second takes the action
+- [x] Forcing, picking a door
+- [x] Short rest: Hit Dice one by one, each with CON; 2024 at least 1 each
+- [x] At 0 hit points: 2014 no long rest, 2024 neither
+- [x] Long rest: all hit points; 2014 half the Hit Dice, 2024 all
+- [x] One level of Exhaustion less (2014: with food and drink)
+- [x] One a day: 24 hours (2014), 16 between (2024)
+- [x] No rest in a fight
+- Forced march: a CON save each hour past 8 (at the table)
+- Mounts for an hour, vehicles (at the table)
+- Suffocating (at the table)
+- Food and water (at the table)
+- Breaking and hurting objects (at the table)
+- Finding hidden things (at the table)
+- Interrupted: begin again (2014); an hour more, or a short rest's good (2024) (at the table)
+- Lifestyle, crafting, a profession, research, training (at the table)
+- Recuperating: a DC 15 CON save after three days (at the table)
+
+## [9. Combat](srd/09-combat.md)
+
+42 done, 0 at the table, 8 left.
+
+- [ ] Dropping Prone for free
+- [ ] 2024: Prone if a turn ends in another's space
+- [ ] A flyer knocked Prone or stopped falls
+- [ ] Squeezing
+- [ ] Hide, unseen attackers and targets
+- [ ] A monster both resistant and vulnerable
+- [ ] Mounting costs half the speed; the DC 10 save to stay on; the mount's turn and its three actions
+- [ ] Underwater: melee and ranged disadvantage, resistance to fire
+- [x] Rounds and turns
+- [x] Initiative: a DEX check, one roll for identical creatures; 2024 stat blocks have their own bonus
+- [x] Ties: the DM or the players decide
+- [x] Surprise: 2014 no move, action or reaction on the first turn; 2024 disadvantage on initiative
+- [x] One action and one bonus action, on your turn
+- [x] One reaction, back at your own turn's start
+- [x] One free object interaction
+- [x] Breaking up a move; switching walk and fly
+- [x] Standing up costs half the speed; crawling costs double
+- [x] Difficult terrain costs double
+- [x] Moving through others: an ally yes; a hostile one only if two sizes apart (2024 also Incapacitated or Tiny)
+- [x] Another's space is difficult terrain (2024: not an ally's or a Tiny one's)
+- [x] Not ending a move in another's space
+- [x] Sizes on the grid, corners, diagonals
+- [x] Dash, Disengage
+- [x] Dodge: attacks have disadvantage if you can see the attacker
+- [x] Dodge: DEX saves; lost when Incapacitated or at speed 0
+- [x] Dodge, for a monster
+- [x] Help
+- [x] Ready: a trigger, then the reaction; a held spell needs concentration
+- [x] Natural 20 hits and is critical, natural 1 misses
+- [x] Long range: disadvantage; past it, no attack
+- [x] A monster's single range ("range 120 ft."): no attack past it
+- [x] Ranged with an enemy within 5 ft that sees you and isn't Incapacitated: disadvantage
+- [x] Opportunity attacks: what sets one off (leaving reach, seen, not Disengage, teleport or forced)
+- [x] A monster's opportunity attack: advantage, cover, effects
+- [x] A player's opportunity attack: the target's conditions
+- [x] Two light weapons: the bonus attack, no modifier unless negative
+- [x] Grapple and shove, escape, drag, size limits
+- [x] Half, three-quarters and total cover
+- [x] Critical hit: the dice twice; one damage roll for many targets
+- [x] Resistance, vulnerability, immunity of a player: one type of damage
+- [x] The same, for a monster's attack with two damage types
+- [x] A monster's resistance to nonmagical weapons (2014)
+- [x] Healing stops at the maximum; the dead can't be healed
+- [x] 0 HP: Unconscious; massive damage kills
+- [x] Death saves; damage at 0 HP, a critical is two failures
+- [x] Stabilizing: Medicine, DC 10
+- [x] Stable: 1 HP after 1d4 hours
+- [x] Monsters die at 0 HP, the DM may choose otherwise
+- [x] Knocking out: 2014 Unconscious and stable; 2024 1 HP, Unconscious, a Short Rest
+- [x] Temporary HP: lost first, never added together, gone after a Long Rest
+
+## [10. How spellcasting works](srd/10-spellcasting.md)
+
+48 done, 6 at the table, 4 left.
+
+- [ ] 10 minutes longer, with concentration all the while
+- [ ] A minute or more: the action each turn, concentration, no slot spent if it breaks
+- [ ] Emanation: so far out from the creature, all round
+- [ ] Their spells, slots, uses a day
+- [x] Spell levels 0–9; a cantrip is 0, at will
+- [x] Only a spell known or prepared can be cast
+- [x] How many are known or prepared
+- [x] An always-prepared spell doesn't count
+- [x] A cast spends a slot of its level or higher
+- [x] Slots and Pact Magic both of one level: the player picks
+- [x] Long rest: all slots back
+- [x] A spell without a slot: a feature's, an item's uses
+- [x] With a higher slot the spell is of that level; more dice, darts, targets, time
+- [x] Armor worn without its training: no casting (2024 not for a Shield)
+- [x] No slot, not at a higher level
+- [x] Who may: 2014 with the feature, 2024 anyone with it prepared; a wizard from the book
+- [x] It is a casting: not while Incapacitated
+- [x] An action (2024 the Magic action), a bonus action, a reaction
+- [x] 2014: with a bonus-action spell, only a cantrip of 1 action in the turn
+- [x] 2024: one spell slot a turn
+- [x] A reaction when its trigger comes
+- [x] The target within range; touch; self
+- [x] Once cast, its effects aren't held to its range
+- [x] Material: a pouch or the class's focus for what has no cost
+- [x] One with a cost: that very thing; used up when the spell says so
+- [x] Rounds, minutes, hours, until dispelled
+- [x] 2024: end your own time-span spell, no action, not Incapacitated
+- [x] Concentration ended at will
+- [x] Another concentration spell ends the first
+- [x] Damage: a CON save, 10 or half; 2024 no more than 30; one for each hit
+- [x] Incapacitated or dead ends it
+- [x] When it ends, what it did to others ends too
+- [x] A monster's concentration: all of the above
+- [x] A clear path: not one behind total cover
+- [x] The same for a heal or a spell on friends
+- [x] An area stops where a wall is between it and its point of origin
+- [x] "Spreads around corners": Fireball, fogs and the like
+- [x] A point out of sight behind a wall lands on the near side
+- [x] You may pick yourself; you can be in your own area
+- [x] Cone: as wide as it's far; its origin left out
+- [x] Cube: the origin on a face; left out
+- [x] Cylinder, sphere: from the middle
+- [x] Line: its length and width
+- [x] The area from the spell's own words
+- [x] 2024: an invalid target seems to have made its save; the slot is spent
+- [x] Save DC 8 + ability + proficiency (+ special)
+- [x] Attack: ability + proficiency
+- [x] A ranged spell attack with an enemy within 5 ft: disadvantage
+- [x] Different spells add up
+- [x] The same spell twice: once only
+- [x] … and the more potent one counts; the other goes on when it ends
+- [x] Schools: no rules of their own
+- Which class changes its list when, and how many (one or any) (at the table)
+- Verbal: not gagged or in magical silence (at the table)
+- Somatic and material: a free hand; a focus is held (at the table)
+- The DM's DC 10 save for a wave or the like (at the table)
+- A creature may not know it was targeted (at the table)
+- 2024: know an ongoing spell, Study and DC 15 Arcana (at the table)
+
+## [11. Conditions and the rules glossary](srd/11-conditions-glossary.md)
+
+79 done, 7 at the table, 10 left.
+
+- [ ] Invisible: not against one that can see it (Blindsight, Truesight)
+- [ ] Invisible: advantage on initiative
+- [ ] Influence, and Friendly, Indifferent, Hostile
+- [ ] Search
+- [ ] A free hand; one creature a hand
+- [ ] Dehydration, Malnutrition
+- [ ] Suffocation: 2024 a level of Exhaustion each turn, all back with air
+- [ ] Flying: fall when Incapacitated, Prone or with Fly Speed 0, unless hovering
+- [ ] Breaking objects: AC and hit points by material and size; damage threshold
+- [ ] Initiative score instead of a roll (the DM's option)
+- [x] A condition doesn't stack; each instance keeps its own duration
+- [x] Blinded: own attacks at disadvantage, attacks against at advantage
+- [x] Blinded, Invisible: no opportunity attack on what you can't see
+- [x] Charmed: can't attack or harm the charmer
+- [x] Frightened: disadvantage on attacks and checks while the source is in sight
+- [x] Frightened: can't move closer
+- [x] Grappled: speed 0
+- [x] Grappled: disadvantage against anyone but the grappler
+- [x] Grappled: dragged along, 1 extra foot a foot (2024), half speed (2014), free for one two sizes smaller (2024 Tiny too)
+- [x] Grappled ends: the grappler Incapacitated, or out of reach
+- [x] Incapacitated: no action, bonus action or reaction
+- [x] Incapacitated: concentration ends
+- [x] Incapacitated: can't speak; disadvantage on initiative
+- [x] Invisible: attacks by it at advantage, against it at disadvantage
+- [x] Paralyzed: Incapacitated, can't move, STR and DEX saves fail, advantage against, a hit within 5 ft is critical
+- [x] Petrified: Incapacitated, can't move, STR and DEX saves fail, advantage against
+- [x] Petrified: resistance to all damage; 2014 immune to poison, 2024 to Poisoned
+- [x] Poisoned: disadvantage on attacks and checks
+- [x] Prone: own attacks at disadvantage; against it advantage within 5 ft, else disadvantage
+- [x] Prone: crawling, or half the speed to stand; not with speed 0
+- [x] Restrained: speed 0, attacks, DEX saves
+- [x] Stunned: Incapacitated, saves fail, advantage against; 2014 can't move, 2024 can
+- [x] Unconscious: Incapacitated, Prone (which stays), saves fail, advantage, critical within 5 ft
+- [x] A monster's conditions on its saves: against a spell, a player's attack, the DM's agent
+- [x] A monster's conditions on "Save or check ›" on its card
+- [x] A target's conditions on a player's attack on their own turn
+- [x] A target's conditions on a player's opportunity attack
+- [x] Exhaustion, a player's: 2014 six levels; 2024 −2 a level on d20s, −5 ft a level
+- [x] Exhaustion: a 2024 speed brought to 0
+- [x] Exhaustion 6 is death; a long rest takes a level off
+- [x] Exhaustion on a monster
+- [x] Attack, with moves between
+- [x] Dash: the speed after modifiers again
+- [x] Disengage
+- [x] Dodge: attacks against you at disadvantage
+- [x] Dodge: only from an attacker you can see
+- [x] Dodge: advantage on DEX saves
+- [x] Dodge ends with Incapacitated or speed 0
+- [x] Dodge, a monster's
+- [x] Help: a check; an attack within 5 ft; until your next turn
+- [x] Hide: a Stealth check; 2024 DC 15, then Invisible; what ends it
+- [x] Magic: a casting of a minute or more holds concentration
+- [x] Ready: a trigger, then the reaction; a spell held by concentration
+- [x] Study
+- [x] Utilize
+- [x] Opportunity attacks: a reaction, as it leaves the reach; not by teleport
+- [x] Reaction: one until your next turn
+- [x] Unarmed Strike's damage: 1 + STR, proficient
+- [x] Grapple and Shove: a contest (2014), a save against 8 + STR + PB (2024); one size larger at most
+- [x] Escape, a monster's: its action
+- [x] Escape, a player's: their action, Athletics or Acrobatics
+- [x] Letting go: no action
+- [x] Burning: 1d4 fire each turn until put out
+- [x] Falling: 1d6 for 10 ft, 20d6 at most, Prone; 2024 half into water with a check
+- [x] High Jump, Long Jump
+- [x] Crawling costs double
+- [x] Special speeds rise and fall with your Speed
+- [x] Switching speeds mid-move
+- [x] Carrying capacity by size; 5 ft over it
+- [x] Teleportation: no movement spent, no opportunity attack
+- [x] Bloodied: half the hit points or fewer
+- [x] Critical Hit: a 20 hits, the dice twice
+- [x] Concentration: another one ends it; the save, DC 10 or half (30 at most in 2024)
+- [x] Concentration, a monster's
+- [x] Dead: back with 1 Exhaustion less, attunement gone
+- [x] Death saves, Stable
+- [x] Resistance, then vulnerability, each once; immunity
+- [x] Knocking out: 2014 stable at 0; 2024 1 hit point, Unconscious, a short rest
+- [x] Temporary hit points don't add up
+- [x] Long Rest: hit points, Hit Dice, Exhaustion, 1 hit point to start
+- [x] Long Rest: 16 hours before another
+- [x] Short Rest: Hit Dice one at a time, 1 hit point least from each
+- [x] Area of effect: a place with Total Cover from its point of origin isn't in it
+- [x] Cover, half and three-quarters: AC and DEX saves
+- [x] Passive Perception: 10 + the bonus, 5 for advantage or disadvantage
+- [x] Initiative; Surprise: 2014 no first turn, 2024 disadvantage
+- [x] Improvised weapons: 1d4, no proficiency, 20/60 ft
+- [x] Attunement: three at most
+- [x] Armor Training
+- Blinded, Deafened: checks that need sight or hearing fail (at the table)
+- Charmed: the charmer has advantage on social checks (at the table)
+- Unconscious: drops what it holds (at the table)
+- Exhaustion: the long rest needs food and drink (at the table)
+- A rest interrupted (at the table)
+- Curses, Illusions, Possession, Shape-Shifting, Simultaneous Effects, Telepathy, Tremorsense (at the table)
+- Plain meanings (Action, Ally, Campaign, Creature, Monster, Object, Skill, Target, Weapon and so on) (at the table)
+
+## [12. The DM's part: travel, traps, poisons, diseases, madness, objects, environment, encounters](srd/12-dms-part.md)
+
+27 done, 26 at the table, 15 left.
+
+- [ ] Pace itself: Fast, Normal, Slow
+- [ ] Travel Terrain: 11 terrains' fastest pace, encounter distance, foraging, navigation and search DCs
+- [ ] Save DCs and damage by level: 10–11, 12–15, 16–20; 1d10 to 24d10
+- [ ] The example traps, with their higher levels: 2014 Collapsing Roof, Falling Net, Fire-Breathing Statue, 4 pits, Poison Darts, Poison Needle, Rolling Sphere, Sphere of Annihilation; 2024 Collapsing Roof, Falling Net, Fire-Casting Statue, Hidden Pit, Poisoned Darts, Poisoned Needle, Rolling Stone, Spiked Pit
+- [ ] Disarming: thieves' tools (2014); Sleight of Hand (2024's needle)
+- [ ] …for 1 hour, 8, 24; until damage or a shake
+- [ ] Cackle Fever, Sewer Plague, Sight Rot
+- [ ] Short-term (1d10 minutes), long-term (1d10 × 10 hours), indefinite: the d100 tables
+- [ ] Prolonged: Frightened, Incapacitated or Stunned for 1d10 minutes
+- [ ] AC by material: 11, 13, 15, 17, 19, 21, 23
+- [ ] Hit points by size: fragile 2, 3, 4, 5; resilient 5, 10, 18, 27
+- [ ] Heavy rain or snow: Lightly Obscured, disadvantage on Perception; flames out
+- [ ] Strong wind: disadvantage on ranged weapon attacks; flames out; flyers land
+- [ ] XP Budget per Character: levels 1–20, Low, Moderate, High
+- [ ] Warnings: over two creatures a character; a CR above the party's level; many CR 0; over three stat blocks
+- [x] Three abilities, an Origin feat, two skills, one tool
+- [x] Bestow Curse as the measure; ended by Remove Curse
+- [x] A save, damage on a fail, half on a success, a condition too
+- [x] …two kinds of damage (a pit's fall and its spikes; the needle's 1 piercing and 2d10 poison)
+- [x] …damage with no save at all (the pit's fall)
+- [x] …a misspelled kind of damage
+- [x] …the conditions a trap gives: Prone, Restrained, Poisoned
+- [x] …a condition for a minute or an hour
+- [x] A monster caught in it
+- [x] A trap's attack roll (darts + 8; setback + 3 to + 5, dangerous + 6 to + 8, deadly + 9 to + 12)
+- [x] A set trap of a player's: the Hunting Trap
+- [x] The 14 poisons: price, kind, DC, dice
+- [x] The 14 poisons of 2024
+- [x] …what 2024 changed: Purple Worm DC 21, 35 (10d6), was DC 19, 42 (12d6); Wyvern DC 14, was 15; Torpor halves Speed, was Incapacitated; Spider's Sting for Drow Poison
+- [x] Four kinds: contact, ingested, inhaled (a 5-ft cube), injury
+- [x] Injury poison on a weapon or ammunition, until a wound
+- [x] …2024: a Bonus Action
+- [x] Poisoned, with Unconscious, Paralyzed or Blinded for as long
+- [x] Advantage against poison (a dwarf) on such a save
+- [x] Cured by Lesser Restoration, Heal; Lay on Hands (2014)
+- [x] Fear: a WIS save, DC 10, 15 or 20, or Frightened
+- [x] Mental stress: DC 10, 15, 20 for 1d6, 3d6, 9d6 Psychic
+- [x] Extreme cold: DC 10 CON each hour, or 1 Exhaustion
+- [x] Extreme heat: DC 5 + 1 an hour; disadvantage in Medium or Heavy armor
+- [x] Frigid water: CON score in minutes, then DC 10 a minute; deep water: DC 10 an hour
+- [x] Slippery ice: DC 10 DEX or Prone; Difficult Terrain
+- [x] The creatures' XP that the budget spends
+- Good road: one pace faster; a member at half Speed: Slow (at the table)
+- Past 8 hours: a CON save at each hour's end, DC 10 + 1 an hour past 8, or 1 Exhaustion (at the table)
+- Special movement: miles an hour = Speed ÷ 10; Fast × 1⅓, Slow × ⅔ (at the table)
+- Vehicles: their own speed, no pace (at the table)
+- 50 GP of equipment, no Martial weapons or armor (at the table)
+- Cursed creatures, narrative curses (at the table)
+- Demonic Possession: DC 15 CHA; a 1 on a D20 Test gives it control; a save after each Long Rest (at the table)
+- Finding it: Perception or Investigation, or the passive score (at the table)
+- Dispel Magic on a magic trap, Arcana (at the table)
+- A trap with a turn (complex traps; the rolling sphere: initiative + 8) (at the table)
+- A trap's place on the map (at the table)
+- 2024 Set the Trap: a net trap, 10 minutes, DC 13 Sleight of Hand (at the table)
+- A save again at the end of each turn (Crawler Mucus), or the start (Burnt Othur Fumes) (at the table)
+- Pale Tincture's damage can't be healed; Midnight Tears waits (at the table)
+- Harvesting: 1d6 minutes, DC 20 Nature with a Poisoner's Kit; 5 short, you're poisoned (at the table)
+- Cackle Fever: its Exhaustion stays until cured (at the table)
+- Sewer Plague: Hit Dice heal half; a long rest no hit points; 2024 no level off either (at the table)
+- Sight Rot 2014: − 1 a day on attacks and checks by sight, to − 5, then blind (at the table)
+- 3 days' rest: DC 15 CON for advantage (at the table)
+- …a save again each turn; the optional extras (at the table)
+- Lesser Restoration ends short and long ones, Greater the indefinite; Calm Emotions holds them off (at the table)
+- Immune to poison and psychic; damage threshold; Huge ones in parts (at the table)
+- Resistance or Immunity to Cold (or Fire): the save made by itself (at the table)
+- High altitude: an hour counts as two (at the table)
+- Thin ice: 3d10 × 10 pounds (at the table)
+- Elevation, defensive places, mixed groups, reasons to move (at the table)
+
+## [13. Magic items: the rules, the list, A to Z, sentient items, the artifact](srd/13-magic-items.md)
+
+212 done, 57 at the table, 83 left.
+
+- [ ] Who may: a class, a spellcaster, a dwarf
+- [ ] You can't end a cursed item's
+- [ ] Worn or wielded for its magic
+- [ ] Potions: or to give another creature
+- [ ] Values by rarity (100 to 200,000 gp)
+- [ ] Crafting: tools, days, cost; helpers
+- [ ] Scribing scrolls, brewing
+- [ ] 2014 Deck of Many Things: the avatar's stat block
+- [ ] Rarity, 2024's Horn of Valhalla
+- [ ] Attunement, 2024's Holy Avenger: by a paladin
+- [ ] Amulet of the Planes
+- [ ] … its 10 minutes of immunity
+- [ ] Bag of Tricks
+- [ ] Bead of Force
+- [ ] Belt of Dwarvenkind
+- [ ] … the curse: disadvantage with other weapons, DC 15 or berserk
+- [ ] Boots of Speed
+- [ ] Bowl, Brazier, Censer: an elemental
+- [ ] Candle of Invocation
+- [ ] Cape of the Mountebank
+- [ ] Carpet of Flying
+- [ ] Circlet of Blasting
+- [ ] Cloak of Displacement
+- [ ] Cube of Force
+- [ ] … moving the bonus to AC
+- [ ] … the curse: disadvantage on demons
+- [ ] Dust of Disappearance
+- [ ] Elemental Gem
+- [ ] Elixir of Health: ends Blinded, Deafened, Paralyzed, Poisoned
+- [ ] … its three special arrows
+- [ ] Figurines of Wondrous Power: what they become, how long, how long until again
+- [ ] Flame Tongue, its light (40 ft and 40 more)
+- [ ] Gem of Brightness: 50 charges; the light; a beam and a cone, CON DC 15 or Blinded
+- [ ] Gloves of Swimming and Climbing: + 5 to Athletics to climb or swim
+- [ ] Hammer of Thunderbolts, Giant's Bane: + 4 Strength (30 at most); on a 20 a giant, CON DC 17 or dead
+- [ ] Hammer of Thunderbolts, a charge to throw it 20/60 ft, CON DC 17 or Stunned within 30 ft
+- [ ] Hat of Many Spells
+- [ ] Helm of Brilliance: a ruby's fire resistance, an opal's flaming weapon (1d6 fire), a diamond's light
+- [ ] Holy Avenger: advantage on saves against magic, friends within 10 ft (30 at paladin 17) too
+- [ ] Ioun Stone, Absorption: a reaction, 20 levels (Greater: 2014 50, 2024 20)
+- [ ] Ioun Stone, Regeneration: 15 hit points an hour
+- [ ] Ioun Stone, Reserve: 3 spell levels (2024 4)
+- [ ] Iron Bands (of Binding): a roll with DEX and proficiency, Restrained; STR DC 20
+- [ ] Luck Blade, Luck: a reroll a dawn
+- [ ] Mace of Disruption, its light (20 ft and 20 more)
+- [ ] Manuals of Bodily Health, Gainful Exercise, Quickness of Action: + 2 and the most goes up 2 (2024 30 at most)
+- [ ] Necklace of Prayer Beads: the spells, your own DC, each once a dawn
+- [ ] Nine Lives Stealer: 1d8 + 1 charges
+- [ ] Potion of Animal Friendship: 2014 the spell at will for an hour, DC 13; 2024 once, at level 3
+- [ ] Potion of Gaseous Form: only a flying speed of 10 ft; no attacks, no spells
+- [ ] Potion of Vitality: no Exhaustion, no Poisoned; Hit Dice give their most for 24 hours
+- [ ] Quarterstaff of the Acrobat: + 2, Acrobatics, + 5 AC as a reaction, thrown 30/120
+- [ ] … a jar has 1d4 + 1 doses; ends Poisoned, cures disease
+- [ ] … what it gives while worn: 2014 fire resists, air and the rest once an elemental is slain; 2024 resist lightning or acid, immune to fire, fly, swim 60
+- [ ] … advantage on elementals, they have disadvantage on you
+- [ ] … 2024 Elemental Compulsion, WIS DC 18
+- [ ] Ring of Free Action: difficult terrain; no magic slows, paralyzes or restrains you
+- [ ] Ring of Regeneration: 1d6 each 10 minutes
+- [ ] … Lightning Spheres (2 charges), Shooting Stars (5d4, DC 15; 2014 fire, 2024 radiant)
+- [ ] Ring of Spell Storing: 5 levels
+- [ ] Ring of X-ray Vision: a minute
+- [ ] … WIS DC 15 or Stunned
+- [ ] Rod of Absorption: a reaction, 50 levels, slots from them
+- [ ] … Protective Aura: + 1 AC and saves for you and friends, 10 minutes, once a dawn
+- [ ] Rod of Lordly Might: a + 3 mace, battleaxe, spear; a flaming blade
+- [ ] … Drain Life (4d6), Paralyze (2014 STR, 2024 CON), Terrify, DC 17
+- [ ] Shield of the Cavalier: + 2, a bash of 2d6 + 2, a field
+- [ ] Spell Scroll copied to the spellbook: Arcana, DC 10 + its level; the scroll is destroyed
+- [ ] … spell attacks have disadvantage against you
+- [ ] Staff of Charming: an enchantment's failed save succeeds, once a dawn; turned back
+- [ ] Staff of Swarming Insects: the cloud
+- [ ] Staff of the Magi: Spell Absorption
+- [ ] Staff of the Python: a giant constrictor snake
+- [ ] Staff of Thunder and Lightning: 2d6 lightning, DC 17 or Stunned on a hit; 9d6 line; 2d6 burst; each once a dawn
+- [ ] Stone of Controlling Earth Elementals
+- [ ] … its sunlight, 15 ft and 15 more
+- [ ] Sword of Wounding, 2014: 1d4 necrotic a wound each turn, CON DC 15; no healing but rests
+- [ ] Thunderous Greatclub: Strength 20, 1d8 thunder
+- [ ] Tomes of Clear Thought, Leadership, Understanding: + 2 (2014 the most too; 2024 30 at most)
+- [ ] Wand of Binding, 2014: a charge for advantage on a save or an escape
+- [ ] … friends within 30 ft too; nobody sleeps through it
+- [ ] … 2014's 4 hours in all, 2 back for every 12
+- [ ] … then not for 1d12 hours
+- [x] Attunement: without it only the item's nonmagical benefits
+- [x] Three at most
+- [x] Never two copies of one item
+- [x] It ends when you die
+- [x] One of a kind: one armor (and one shield)
+- [x] Potions: a bonus action to drink
+- [x] Oils: applied, in the time they say
+- [x] Used up when used; an item a charge short does nothing
+- [x] Spells from items: no slot, no components, lowest level, concentration kept
+- [x] No spellcasting ability: + 0, and the proficiency bonus
+- [x] Charges: counted, back at dawn by the item's dice
+- [x] Scrolls: only a spell on your list
+- [x] Scrolls: the level's DC and attack bonus, 0 to 9
+- [x] Scrolls: too high a level, a check of 10 + its level
+- [x] Scrolls: the spell's own casting time
+- [x] Ammunition from a magic weapon is magical
+- [x] Rods, staffs and wands as an arcane focus
+- [x] A staff is a Quarterstaff too
+- [x] Charges spent on a power that isn't a spell, on an item that has spells too
+- [x] Every item is there
+- [x] Their texts
+- [x] Rarity
+- [x] Which weapons
+- [x] Attunement
+- [x] Adamantine Armor
+- [x] Ammunition, + 1 to + 3
+- [x] Amulet of Health
+- [x] Animated Shield
+- [x] Armor, + N
+- [x] Armor of Invulnerability: the resistance
+- [x] Armor of Resistance
+- [x] Armor of Vulnerability
+- [x] Arrow, Ammunition of Slaying
+- [x] Arrow-Catching Shield: + 2 against ranged attacks
+- [x] Bag of Holding: weighs 15 lb (2024 5), whatever is in it
+- [x] Belts of Giant Strength
+- [x] Berserker Axe: + 1, a hit point a level
+- [x] Boots of Elvenkind
+- [x] Boots of Levitation
+- [x] Boots of Striding and Springing
+- [x] Boots of the Winterlands
+- [x] Bracers of Archery
+- [x] Bracers of Defense
+- [x] Brooch of Shielding: resists force
+- [x] … no damage from Magic Missile
+- [x] Broom of Flying
+- [x] Chime of Opening
+- [x] Cloak of Arachnida
+- [x] Cloak of Elvenkind: Stealth
+- [x] Cloak of Invisibility: a charge, an hour
+- [x] Cloak of Protection
+- [x] Cloak of the Bat
+- [x] Cloak of the Manta Ray
+- [x] Crystal Balls, all four
+- [x] Cubic Gate
+- [x] Dagger of Venom: + 1
+- [x] … the poison, DC 15, 2d10, once a dawn
+- [x] Dancing Sword
+- [x] Defender: + 3
+- [x] Demon Armor: + 1, claws 1d8 + 1, Abyssal
+- [x] Dragon Orb
+- [x] Dragon Scale Mail
+- [x] Dragon Slayer: + 3d6 on dragons
+- [x] Dwarven Plate
+- [x] Dwarven Thrower
+- [x] Elven Chain
+- [x] Energy Bow: + 1, Force damage, no ammunition
+- [x] Eyes of Charming
+- [x] Eyes of the Eagle
+- [x] Figurine, Silver Raven: Animal Messenger
+- [x] Figurine, Obsidian Steed
+- [x] Flame Tongue: lit with a bonus action, + 2d6 fire
+- [x] Frost Brand: + 1d6 cold, resistance to fire
+- [x] Gauntlets of Ogre Power: Strength 19
+- [x] Gem of Seeing: a charge, truesight 120 ft, 10 minutes
+- [x] Giant Slayer: + 1; a giant takes 2d6 more, STR DC 15 or Prone
+- [x] Glamoured Studded Leather: + 1 AC; it looks like what you want
+- [x] Gloves of Missile Snaring: a reaction, 1d10 + DEX off a ranged hit
+- [x] Gloves of Swimming and Climbing: the speeds
+- [x] Gloves of Thievery: + 5 to Sleight of Hand
+- [x] Goggles of Night: darkvision 60 ft, or 60 more
+- [x] Hammer of Thunderbolts: + 1
+- [x] Handy Haversack: 5 lb whatever's in it
+- [x] Hat of Disguise: Disguise Self at will
+- [x] Headband of Intellect: Intelligence 19
+- [x] Helm of Brilliance: its four spells, DC 18
+- [x] Helm of Brilliance: each cast destroys a gem
+- [x] Helm of Comprehending Languages: at will
+- [x] Helm of Telepathy: Detect Thoughts and Suggestion, DC 13 (2024 each once a dawn)
+- [x] Helm of Teleportation: 3 charges, Teleport
+- [x] Holy Avenger: + 3; 2d10 radiant on a fiend or undead
+- [x] Horn of Blasting: 30 ft cone, CON DC 15, 5d6 (2024 5d8) thunder and Deafened, half; 20% it explodes, 10d6
+- [x] Ioun Stone, Awareness: 2014 never surprised; 2024 advantage on initiative and Perception
+- [x] Ioun Stones, the six scores, 20 at most
+- [x] Ioun Stones, Mastery + 1 proficiency, Protection + 1 AC
+- [x] Javelin of Lightning, 2014: a line, DEX DC 13, 4d6 (half); the target hit takes 4d6 more; once a dawn
+- [x] Javelin of Lightning, 2024: lightning instead of piercing; or the bolt, DEX DC 13, 4d6 (half), once a dawn
+- [x] Lantern of Revealing: a light, 30 ft and 30 more
+- [x] Luck Blade: + 1 to hit and damage
+- [x] Luck Blade: + 1 to saves while it's on your person
+- [x] Luck Blade, Wish: 1d4 − 1 charges (2024 1d3), never back
+- [x] Mace of Disruption: 2d6 radiant on a fiend or undead; at 25 hit points WIS DC 15 or destroyed
+- [x] Mace of Smiting: + 1, + 3 against a construct
+- [x] Mace of Smiting: "when you roll a 20", 2d6 (2024 7), a construct 4d6 (14)
+- [x] Mace of Terror: a charge, 30 ft, WIS DC 15 or Frightened, a minute
+- [x] Mantle of Spell Resistance: advantage on saves against spells
+- [x] Medallion of Thoughts: 3 charges, 1d3 back (2024 5 and 1d4)
+- [x] Mithral Armor: no Stealth disadvantage, no Strength needed
+- [x] Necklace of Adaptation: advantage against gases (2024 against Poisoned)
+- [x] Necklace of Fireballs: 1d6 + 3 beads, Fireball DC 15; more beads, a level each (2024 1d6 each, 12d6 at most)
+- [x] Necklace of Prayer Beads: cast as a bonus action
+- [x] Nine Lives Stealer: + 2; under 100 hit points CON DC 15 or slain
+- [x] Oathbow: 3d6 more on the sworn enemy
+- [x] Oathbow: advantage on it, no cover, no long range; disadvantage with other weapons while it lives
+- [x] Oil of Etherealness, an hour; Oil of Slipperiness, 8 hours
+- [x] Oil of Sharpness: 2014 + 3 for an hour; 2024 a + 3 weapon from then on
+- [x] Pearl of Power: an action, a slot back (3rd at most), once a dawn
+- [x] Periapt of Health: 2014 no disease; 2024 2d4 + 2 once a dawn, advantage against Poisoned
+- [x] Periapt of Proof against Poison: immune to poison and Poisoned
+- [x] Periapt of Wound Closure: 2014 stable at your turn; 2024 a 9 or lower is a 10; Hit Dice doubled
+- [x] Pipes of Haunting: 3 charges, 30 ft, WIS DC 15 or Frightened
+- [x] Potion of Climbing: a climbing speed as you walk, an hour
+- [x] Potion of Climbing: advantage on Athletics "to climb"
+- [x] Potion of Diminution: Reduce, 1d4 hours; disadvantage on Strength
+- [x] Potion of Diminution: 1d4 less weapon damage
+- [x] Potion of Flying: a flying speed as you walk, an hour
+- [x] Potion of Gaseous Form: an hour; resistance, advantage on STR, DEX, CON saves
+- [x] Potion of Giant Strength: 21, 23, 23, 25, 27, 29; an hour; nothing if yours is as high
+- [x] Potion of Growth: Enlarge; 2014 1d4 hours, 2024 10 minutes; + 1d4 damage
+- [x] Potion of Healing: 2d4 + 2, 4d4 + 4, 8d4 + 8, 10d4 + 20
+- [x] Potion of Heroism: 10 temporary hit points and Bless, an hour
+- [x] Potion of Heroism: the temporary hit points "last for 1 hour"
+- [x] Potion of Invisibility: an hour; an attack or a spell ends it (2024 damage too)
+- [x] Potion of Invulnerability: resistance to all damage, a minute
+- [x] Potion of Mind Reading: Detect Thoughts, DC 13 (2024 10 minutes)
+- [x] Potion of Poison: 2014 3d6, CON DC 13 or Poisoned, 3d6 a turn; 2024 4d6, CON DC 13 or Poisoned an hour
+- [x] Potion of Resistance: one of ten types, an hour; the DM's pick or a d10
+- [x] Potion of Speed: Haste, a minute; 2014 its lethargy, 2024 none
+- [x] Potion of Water Breathing: 2014 an hour, 2024 24 hours
+- [x] Potions: drinking one
+- [x] Restorative Ointment: 2d8 + 2, an action
+- [x] Ring of Animal Influence: 3 charges, three spells, DC 13
+- [x] Ring of Elemental Command: its plane's spells, 5 charges, DC 17 (2024 18)
+- [x] Ring of Evasion: a reaction, a failed DEX save succeeds
+- [x] Ring of Invisibility: by year what ends it
+- [x] Ring of Jumping: Jump on you
+- [x] Ring of Protection: + 1 AC and saves
+- [x] Ring of Resistance: one of ten types
+- [x] Ring of Shooting Stars: three spells
+- [x] Ring of Spell Turning: advantage
+- [x] Ring of Swimming: 40 ft
+- [x] Ring of Telekinesis
+- [x] Ring of the Ram: + 7, 2d10 force a charge, pushed 5 ft a charge
+- [x] Ring of Three Wishes: 3 charges, never back
+- [x] Ring of Warmth: 2014 resists cold; 2024 2d8 off cold damage
+- [x] Ring of Water Walking: 2014 you stand on liquid; 2024 the spell on you
+- [x] Robe of Eyes: Perception, darkvision 120; 2024 truesight 120
+- [x] Robe of Scintillating Colors: a charge, disadvantage against you
+- [x] … "until the end of your next turn"
+- [x] Robe of Stars: + 1 to saves; six stars, Magic Missile at level 5, 1d6 back
+- [x] Robe of the Archmagi: AC 15 + DEX, + 2 DC and spell attacks, advantage
+- [x] Rod of Alertness: Perception, initiative, four spells
+- [x] Rod of Resurrection: 5 charges, Heal 1, Resurrection 5
+- [x] Rod of Rulership: WIS DC 15 or Charmed 8 hours
+- [x] Rope of Entanglement: DEX DC 15 or Restrained
+- [x] Scarab of Protection: advantage against spells; 2024 + 1 AC
+- [x] … 12 charges, a failed save succeeds
+- [x] Scimitar of Speed: + 2
+- [x] … an attack as a bonus action each turn
+- [x] Sending Stones: Sending
+- [x] Sentinel Shield: advantage on initiative and Perception
+- [x] Shield, + 1 to + 3
+- [x] Shield of Missile Attraction: resists ranged weapon attacks
+- [x] Slippers of Spider Climbing
+- [x] Spellguard Shield: advantage on saves against magic; spell attacks against you at disadvantage
+- [x] Staffs: the spells, charges and dawns of Charming, Fire, Frost, Healing, Power, Swarming Insects, the Magi, the Woodlands
+- [x] Staffs of Charming and Withering: a magic quarterstaff (2024 every staff, p. 205)
+- [x] Staffs of Fire and Frost: resistance to their own
+- [x] Staff of Power: + 2 to hit, damage, AC, saves, spell attacks
+- [x] Staff of Power, Power Strike: a charge, 1d6 force
+- [x] Staff of Striking: + 3
+- [x] Staff of Striking: up to 3 charges on a hit, 1d6 force each
+- [x] Staff of the Magi: + 2 to hit, damage, spell attacks; advantage against spells
+- [x] Staff of the Woodlands: + 2 to hit, damage, spell attacks
+- [x] Staff of Thunder and Lightning: + 2
+- [x] Staff of Withering: a charge on a hit, 2d10 necrotic, CON DC 15
+- [x] Stone of Good Luck: + 1 to checks and saves
+- [x] Sun Blade: a bonus action, + 2, radiant, Finesse, 1d8 on undead, shortsword training
+- [x] Sword of Life Stealing: on a 20, 3d6 (2024 15) necrotic, as many temporary hit points
+- [x] Sword of Sharpness: on a 20, 4d6 (2024 14 and 1 Exhaustion)
+- [x] Sword of Wounding, 2024: 2d6 necrotic, CON DC 15 or no healing for an hour
+- [x] Swords that say "when you roll a 20" (Vicious 2014, Life Stealing, Sharpness, Vorpal)
+- [x] Talismans of Pure Good, Ultimate Evil: + 2 spell attacks
+- [x] … a charge, DEX DC 20 or destroyed; 2024 4d6 psychic on a success
+- [x] Trident of Fish Command: Dominate Beast, DC 15, 3 charges
+- [x] Vicious Weapon: 2014 2d6 on a 20; 2024 on every hit
+- [x] Vorpal Sword: + 3; on a 20 the head, or 6d8 (2024 30)
+- [x] … it ignores resistance to slashing
+- [x] Wand of Fear: Command, a charge; 2024 Fear, 3 charges, 60 ft
+- [x] Wand of Fear, 2014: Cone of Fear, 2 charges, WIS DC 15 or Frightened
+- [x] Wand of Paralysis: a charge, CON DC 15 or Paralyzed
+- [x] Wand of the War Mage: + 1 to + 3 to spell attacks, no half cover
+- [x] Wand of Web: DC 15; 2024 DC 13
+- [x] Wands and staffs: the last charge: a d20, on a 1 it's gone (Power, the Magi on a 20: charges back)
+- [x] Wands of Binding (DC 17), Fireballs, Lightning Bolts, Magic Detection, Magic Missiles, Polymorph (DC 15): costs, levels, 7 or 3 charges, back at dawn; 2024 3 charges at most
+- [x] Weapon, + 1 to + 3
+- [x] Weapon of Warning: advantage on initiative
+- [x] Wind Fan: Gust of Wind, DC 13
+- [x] … again before dawn, 20% more each time that it tears
+- [x] Winged Boots: 2014 as you walk; 2024 a charge, 30 ft, an hour
+- [x] Wings of Flying: 60 ft, an hour
+- [x] Orb of Dragonkind: 7 charges, 1d4 + 3 back, DC 18, its five spells
+- A short rest to attune (at the table)
+- It ends: 100 ft for a day, someone else attunes (at the table)
+- One of a kind: boots, gloves, bracers, hat, cloak (at the table)
+- Pairs worn together; fit; odd anatomy (at the table)
+- A magic item's action isn't Use an Object (2014 Fast Hands) (at the table)
+- Command words, not in silence (at the table)
+- Mixing potions, d100 (at the table)
+- Curses: Identify doesn't show them (at the table)
+- Identifying: the spell, a short rest, a taste (at the table)
+- Resilience; artifacts (at the table)
+- Amulet of Proof against Detection (at the table)
+- Apparatus of the Crab (at the table)
+- … the reaction (at the table)
+- Bag of Beans, of Devouring (at the table)
+- Bead of Nourishment (at the table)
+- … disadvantage to see you (at the table)
+- Decanter of Endless Water (at the table)
+- Decks (at the table)
+- Dimensional Shackles (at the table)
+- Dust of Dryness, Sneezing and Choking (at the table)
+- Efficient Quiver (at the table)
+- Efreeti Bottle, Eversmoking Bottle (at the table)
+- Eyes of Minute Seeing (at the table)
+- Feather Tokens (the whip: + 9, 1d6 + 5 force) (at the table)
+- Folding Boat, Horseshoes (both), Immovable Rod (at the table)
+- Frost Brand: light in the cold, puts out flames (at the table)
+- Horn of Valhalla: the berserkers, by its metal (at the table)
+- Instant Fortress: 2014 DEX DC 15, 10d10, half (at the table)
+- Ioun Stone, Sustenance (at the table)
+- Iron Flask, Mirror of Life Trapping, Portable Hole, Marvelous Pigments, Manual of Golems (at the table)
+- Lantern of Revealing: the invisible are seen in it (at the table)
+- Mysterious Deck (at the table)
+- Philter of Love (at the table)
+- Pipes of the Sewers: 3 charges, swarms of rats (at the table)
+- Plate Armor of Etherealness: Etherealness, 10 minutes (2024: as the spell), once a dawn (at the table)
+- Potion of Clairvoyance (at the table)
+- Potion of Longevity (at the table)
+- Ring of Djinni Summoning (at the table)
+- Ring of Feather Falling (at the table)
+- Ring of Mind Shielding (at the table)
+- … the spell turned back (at the table)
+- … 2014 sees the invisible, 120 ft (at the table)
+- … the Astral Plane (at the table)
+- Robe of Useful Items (at the table)
+- Rod of Security (at the table)
+- Rope of Climbing (at the table)
+- … the curse (at the table)
+- Sovereign Glue, Universal Solvent (at the table)
+- Sphere of Annihilation, Talisman of the Sphere (at the table)
+- Staff of Power, the Magi: Retributive Strike (at the table)
+- Staff of the Woodlands: the tree, a charge (at the table)
+- Wand of Enemy Detection, Secrets (at the table)
+- Wand of Wonder (at the table)
+- Well of Many Worlds (at the table)
+- Sentient items: scores, speech, senses, alignment, purpose, demands (at the table)
+- Conflict: 2014 a Charisma contest; 2024 a CHA save, DC 12 + the item's Charisma; Charmed 1d12 hours (at the table)
+- … CHA DC 15 to control it, the call, the random properties (at the table)
+
+## [14. Monsters: how the app plays them](srd/14-monsters.md)
+
+80 done, 6 at the table, 24 left.
+
+- [ ] Reactions, as printed
+- [ ] Recharge, for an action with no damage dice
+- [ ] Grapple on a hit: no check, its escape DC (else 10 + Athletics)
+- [ ] Swallow (5 · 7)
+- [ ] Engulf, Whelm
+- [ ] Attached: stirge, cloaker, darkmantle
+- [ ] Charge (14 · 14 as a rider)
+- [ ] Pounce (6), Trampling Charge (5 · 1): STR save or Prone, then a bonus attack
+- [ ] Sunlight Sensitivity (7 · 5), Sunlight, Light Sensitivity
+- [ ] Steadfast, Dark Devotion, Brave (frightened)
+- [ ] Heated Body, Corrosive Form, Fire Form: hurts who touches or hits it
+- [ ] Rust Metal, Corrode Metal
+- [ ] Damage Transfer, 2024's Attach
+- [ ] Split (puddings, ochre jelly)
+- [ ] Freeze, Berserk, Loathsome Limbs, hydra's heads
+- [ ] Redirect Attack, Protective Magic, Shield Guardian's
+- [ ] Nimble Escape (1 · 6), Cunning Action: Disengage or Hide as a bonus action
+- [ ] Aggressive, Rampage, 2024 Charge, Leap: a move as a bonus action
+- [ ] Incorporeal Movement: 1d10 force if it ends inside something
+- [ ] Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack
+- [ ] Divine Eminence, Divine Aid
+- [ ] Shapechanger, Shape-Shift (23 · 22)
+- [ ] Keen senses: advantage on Perception
+- [ ] Sunlight's disadvantage on Perception; 2024 all checks
+- [x] Size: squares on the map
+- [x] Type and tags: what spells and features look at
+- [x] Hit points: the average, or rolled; not both
+- [x] Initiative: a modifier of its own, or its score
+- [x] Walking speed counted on its turn
+- [x] Fly: "all or part of its movement to fly"; swim, burrow
+- [x] Saving throws: the listed bonus, else the ability's
+- [x] Skills: the listed bonus
+- [x] Damage vulnerabilities, resistances, immunities
+- [x] Condition immunities
+- [x] XP by challenge
+- [x] Average damage or rolled
+- [x] Multiattack: how many
+- [x] An opportunity attack is a single melee attack
+- [x] X/Day: spent, back on a long rest
+- [x] Recharge X–Y: a d6 at the start of its turn
+- [x] Recharge after a rest
+- [x] Escaping it, a player's action
+- [x] Legendary actions: how many; back at its turn's start; what each costs
+- [x] Legendary actions: 2024's "4 in lair", once a round ones
+- [x] Legendary actions: only after another creature's turn; none while Incapacitated
+- [x] Legendary actions: 2014, surprised: none till its first turn is over
+- [x] Taking a legendary creature's form gives none of its legendary actions
+- [x] 2024: "Half damage only" on a success, only where the block says it
+- [x] An attack's hit and damage, second type apart, critical
+- [x] A hit, then a save (wolf, ghoul, giant spider, giant wasp…): 73 attacks · 18
+- [x] Poison with its own save, half on a success: the assassin
+- [x] The same: giant spider, wasp, scorpion, centipede, snakes, wyvern, imp
+- [x] Aboleth's tentacle: 1d12 acid only "every 10 minutes" out of water, once diseased
+- [x] A save for damage, half on a success (breaths)
+- [x] A save with nothing on a success: Wing Attack (20), Whelm, Engulf · 51: Constrict, Life Drain, Shield Bash, Sting, Mockery, Death Glare
+- [x] The condition a failed save puts on, beside damage: 20 · 43
+- [x] A save with no damage: Frightful Presence, Web (2024), gazes, 2014's metallic breaths: 84 · 113 with the Spellcastings
+- [x] 2014's metallic dragons' Fire, Cold, Lightning or Acid breath
+- [x] Effect repeats its save at the end of each turn
+- [x] 24 hours' immunity after a success (Frightful Presence, Stench)
+- [x] Extra damage with Advantage (goblins, chimera)
+- [x] Reach, two ranges, long range
+- [x] Life Drain, a vampire's bite, a succubus's kiss, a clay golem's Slam: hit point maximum down by the damage taken
+- [x] Pack Tactics (17 · 20): advantage
+- [x] Pack Tactics: the ally isn't Incapacitated
+- [x] Martial Advantage: 2d6 once a turn
+- [x] Sneak Attack (spy, assassin)
+- [x] Blood Frenzy; 2024 "(with Advantage if the target doesn't have all its Hit Points)"
+- [x] Bloodied Fury (boars), Bloodied Frenzy (berserker) on attacks
+- [x] Aura of Authority: it and allies, attacks and saves
+- [x] Reckless (berserker, minotaur), both ways
+- [x] Grappler, "with Advantage if Grappled by it" (mimic, ankheg, bugbears)
+- [x] 2024 mimic's bite, 2d8 on one it grapples
+- [x] Surprise Attack, Ambusher, Assassinate
+- [x] Magic Weapons (12): past nonmagical resistance
+- [x] Angelic Weapons (3), Hellish Weapons: "weapon attacks are magical"
+- [x] Brute, Heated Weapons, Angelic's 4d8: "included in the attack"
+- [x] Aversion to Fire: disadvantage after fire
+- [x] Blurred Form: attacks on it at disadvantage
+- [x] Magic Resistance (31 · 34)
+- [x] Gnome Cunning, Duergar Resilience, Brave, Two Heads, Fey Ancestry, Dark Devotion
+- [x] Turn Resistance, Turn Defiance
+- [x] Evasion
+- [x] Limited, Greater Magic Resistance (rakshasa)
+- [x] Legendary Resistance (25 · 34), more in its lair
+- [x] Undead Fortitude
+- [x] Relentless (boars, wereboars): at 1 instead
+- [x] Regeneration (7 · 4): hit points at its turn's start, not after acid or fire
+- [x] A troll dies only if it starts its turn at 0 and doesn't regenerate
+- [x] Lightning, Fire, Acid Absorption: healed
+- [x] Swarm: shares a space
+- [x] Swarm: half its dice at half its hit points
+- [x] Swarm: no healing, no temporary hit points
+- [x] Swarm: can't be grappled, prone and so on
+- [x] Barbed Hide: hurts whoever holds the devil (or is held by it, 2024), at the start of its own turn
+- [x] Death Burst (5 · 5), Death Throes
+- [x] Parry (6 · 7): + AC against one melee hit; 2024's pirate captain's Riposte
+- [x] Stench, Fear Aura, Petrifying Gaze (2014), Horrific Appearance: on who starts a turn near it
+- [x] Fire Aura, Heat Aura (1 · 5)
+- [x] Its reminders at its turn (`core/reminders.gd`)
+- [x] Flyby (3 · 7), Agile (2): no opportunity attack
+- [x] Teleport, Misty Step
+- [x] Its concentration
+- [x] 2024's bonus actions with dice: a row of their own
+- Senses, passive Perception, languages, telepathy (at the table)
+- Ammunition: 2d4 thrown, 2d10 shots; 2024 what it needs (at the table)
+- Lair actions (initiative 20), regional effects (at the table)
+- Spider Climb, Web Walker, Ice Walk, Earth Glide, Standing Leap, Hold Breath, Amphibious, Water Breathing, Sure-Footed (at the table)
+- Illumination (at the table)
+- False Appearance, Mimicry, Rejuvenation, the 2024 Restorations, Immutable Form, Telepathic Bond, Siege Monster, Antimagic Susceptibility, vampire weaknesses (at the table)
+
+## [Spells: cantrips](srd/spells-0.md)
+
+21 done, 8 at the table, 2 left.
+
+- [ ] Light
+- [ ] Spare the Dying
+- [x] Dice at character levels 5, 11, 17, all classes together
+- [x] Eldritch Blast's beams: 2, 3, 4
+- [x] Which class has which cantrip
+- [x] The heading over what grows
+- [x] Acid Splash
+- [x] Chill Touch
+- [x] Eldritch Blast
+- [x] Fire Bolt
+- [x] Guidance
+- [x] Poison Spray
+- [x] Produce Flame
+- [x] Ray of Frost
+- [x] Resistance
+- [x] Sacred Flame
+- [x] Shillelagh
+- [x] Shocking Grasp
+- [x] Sorcerous Burst
+- [x] Starry Wisp
+- [x] Thaumaturgy
+- [x] True Strike
+- [x] Vicious Mockery
+- Dancing Lights (at the table)
+- Druidcraft (at the table)
+- Elementalism (at the table)
+- Mage Hand (at the table)
+- Mending (at the table)
+- Message (at the table)
+- Minor Illusion (at the table)
+- Prestidigitation (at the table)
+
+## [Spells: level 1](srd/spells-1.md)
+
+40 done, 14 at the table, 3 left.
+
+- [ ] Chromatic Orb
+- [ ] Find Familiar
+- [ ] Fog Cloud
+- [x] Animal Friendship
+- [x] Bane
+- [x] Bless
+- [x] Burning Hands
+- [x] Charm Person
+- [x] Color Spray
+- [x] Command
+- [x] Create or Destroy Water
+- [x] Cure Wounds
+- [x] Dissonant Whispers
+- [x] Divine Favor
+- [x] Divine Smite
+- [x] Ensnaring Strike
+- [x] Entangle
+- [x] Expeditious Retreat
+- [x] Faerie Fire
+- [x] False Life
+- [x] Goodberry
+- [x] Grease
+- [x] Guiding Bolt
+- [x] Healing Word
+- [x] Hellish Rebuke
+- [x] Heroism
+- [x] Hex
+- [x] Hideous Laughter
+- [x] Hunter's Mark
+- [x] Ice Knife
+- [x] Inflict Wounds
+- [x] Jump
+- [x] Longstrider
+- [x] Mage Armor
+- [x] Magic Missile
+- [x] Protection from Evil and Good
+- [x] Ray of Sickness
+- [x] Sanctuary
+- [x] Searing Smite
+- [x] Shield
+- [x] Shield of Faith
+- [x] Sleep
+- [x] Thunderwave
+- Alarm (at the table)
+- Comprehend Languages (at the table)
+- Detect Evil and Good (at the table)
+- Detect Magic (at the table)
+- Detect Poison and Disease (at the table)
+- Disguise Self (at the table)
+- Feather Fall (at the table)
+- Floating Disk (at the table)
+- Identify (at the table)
+- Illusory Script (at the table)
+- Purify Food and Drink (at the table)
+- Silent Image (at the table)
+- Speak with Animals (at the table)
+- Unseen Servant (at the table)
+
+## [Spells: level 2](srd/spells-2.md)
+
+40 done, 14 at the table, 4 left.
+
+- [ ] Alter Self
+- [ ] Darkness
+- [ ] Shining Smite
+- [ ] Silence
+- [x] Acid Arrow
+- [x] Aid
+- [x] Barkskin
+- [x] Blindness/Deafness
+- [x] Blur
+- [x] Branding Smite
+- [x] Calm Emotions
+- [x] Darkvision
+- [x] Dragon's Breath
+- [x] Enhance Ability
+- [x] Enlarge/Reduce
+- [x] Find Steed
+- [x] Flame Blade
+- [x] Flaming Sphere
+- [x] Gust of Wind
+- [x] Heat Metal
+- [x] Hold Person
+- [x] Invisibility
+- [x] Lesser Restoration
+- [x] Levitate
+- [x] Magic Weapon
+- [x] Mind Spike
+- [x] Mirror Image
+- [x] Misty Step
+- [x] Moonbeam
+- [x] Pass without Trace
+- [x] Phantasmal Force
+- [x] Prayer of Healing
+- [x] Protection from Poison
+- [x] Ray of Enfeeblement
+- [x] Scorching Ray
+- [x] See Invisibility
+- [x] Shatter
+- [x] Spider Climb
+- [x] Spike Growth
+- [x] Spiritual Weapon
+- [x] Suggestion
+- [x] Warding Bond
+- [x] Web
+- [x] Zone of Truth
+- Animal Messenger (at the table)
+- Arcane Lock (at the table)
+- Arcanist's Magic Aura (at the table)
+- Augury (at the table)
+- Continual Flame (at the table)
+- Detect Thoughts (at the table)
+- Enthrall (at the table)
+- Find Traps (at the table)
+- Gentle Repose (at the table)
+- Knock (at the table)
+- Locate Animals or Plants (at the table)
+- Locate Object (at the table)
+- Magic Mouth (at the table)
+- Rope Trick (at the table)
+
+## [Spells: level 3](srd/spells-3.md)
+
+28 done, 10 at the table, 4 left.
+
+- [ ] Animate Dead
+- [ ] Conjure Animals
+- [ ] Phantom Steed
+- [ ] Sleet Storm
+- [x] Beacon of Hope
+- [x] Bestow Curse
+- [x] Blink
+- [x] Call Lightning
+- [x] Clairvoyance
+- [x] Counterspell
+- [x] Daylight
+- [x] Dispel Magic
+- [x] Fear
+- [x] Fireball
+- [x] Fly
+- [x] Gaseous Form
+- [x] Glyph of Warding
+- [x] Haste
+- [x] Hypnotic Pattern
+- [x] Lightning Bolt
+- [x] Magic Circle
+- [x] Major Image
+- [x] Mass Healing Word
+- [x] Plant Growth
+- [x] Protection from Energy
+- [x] Remove Curse
+- [x] Revivify
+- [x] Slow
+- [x] Spirit Guardians
+- [x] Stinking Cloud
+- [x] Vampiric Touch
+- [x] Wind Wall
+- Create Food and Water (at the table)
+- Meld into Stone (at the table)
+- Nondetection (at the table)
+- Sending (at the table)
+- Speak with Dead (at the table)
+- Speak with Plants (at the table)
+- Tiny Hut (at the table)
+- Tongues (at the table)
+- Water Breathing (at the table)
+- Water Walk (at the table)
+
+## [Spells: level 4](srd/spells-4.md)
+
+26 done, 4 at the table, 4 left.
+
+- [ ] Freedom of Movement
+- [ ] Giant Insect
+- [ ] Polymorph
+- [ ] Wall of Fire
+- [x] Aura of Life
+- [x] Banishment
+- [x] Black Tentacles
+- [x] Blight
+- [x] Charm Monster
+- [x] Compulsion
+- [x] Confusion
+- [x] Conjure Minor Elementals
+- [x] Conjure Woodland Beings
+- [x] Control Water
+- [x] Death Ward
+- [x] Dimension Door
+- [x] Divination
+- [x] Dominate Beast
+- [x] Fabricate
+- [x] Faithful Hound
+- [x] Fire Shield
+- [x] Greater Invisibility
+- [x] Guardian of Faith
+- [x] Hallucinatory Terrain
+- [x] Ice Storm
+- [x] Phantasmal Killer
+- [x] Private Sanctum
+- [x] Resilient Sphere
+- [x] Stoneskin
+- [x] Vitriolic Sphere
+- Arcane Eye (at the table)
+- Locate Creature (at the table)
+- Secret Chest (at the table)
+- Stone Shape (at the table)
+
+## [Spells: level 5](srd/spells-5.md)
+
+20 done, 9 at the table, 9 left.
+
+- [ ] Animate Objects
+- [ ] Antilife Shell
+- [ ] Arcane Hand
+- [ ] Conjure Elemental
+- [ ] Reincarnate
+- [ ] Summon Dragon
+- [ ] Telekinesis
+- [ ] Wall Of Force
+- [ ] Wall Of Stone
+- [x] Awaken
+- [x] Cloudkill
+- [x] Cone Of Cold
+- [x] Contact Other Plane
+- [x] Contagion
+- [x] Dispel Evil And Good
+- [x] Dominate Person
+- [x] Dream
+- [x] Flame Strike
+- [x] Geas
+- [x] Greater Restoration
+- [x] Hallow
+- [x] Hold Monster
+- [x] Insect Plague
+- [x] Legend Lore
+- [x] Mass Cure Wounds
+- [x] Mislead
+- [x] Modify Memory
+- [x] Raise Dead
+- [x] Scrying
+- Commune (at the table)
+- Commune With Nature (at the table)
+- Creation (at the table)
+- Passwall (at the table)
+- Planar Binding (at the table)
+- Seeming (at the table)
+- Telepathic Bond (at the table)
+- Teleportation Circle (at the table)
+- Tree Stride (at the table)
+
+## [Spells: level 6](srd/spells-6.md)
+
+12 done, 9 at the table, 9 left.
+
+- [ ] Blade Barrier
+- [ ] Eyebite
+- [ ] Flesh to Stone
+- [ ] Globe of Invulnerability
+- [ ] Harm
+- [ ] Irresistible Dance
+- [ ] Wall of Ice
+- [ ] Wall of Thorns
+- [ ] Wind Walk
+- [x] Chain Lightning
+- [x] Circle of Death
+- [x] Contingency
+- [x] Disintegrate
+- [x] Forbiddance
+- [x] Freezing Sphere
+- [x] Heal
+- [x] Heroes' Feast
+- [x] Mass Suggestion
+- [x] Planar Ally
+- [x] Sunbeam
+- [x] True Seeing
+- Create Undead (at the table)
+- Find the Path (at the table)
+- Guards and Wards (at the table)
+- Instant Summons (at the table)
+- Magic Jar (at the table)
+- Move Earth (at the table)
+- Programmed Illusion (at the table)
+- Transport via Plants (at the table)
+- Word of Recall (at the table)
+
+## [Spells: level 7](srd/spells-7.md)
+
+10 done, 5 at the table, 4 left.
+
+- [ ] Plane Shift
+- [ ] Regenerate
+- [ ] Reverse Gravity
+- [ ] Symbol
+- [x] Arcane Sword
+- [x] Delayed Blast Fireball
+- [x] Divine Word
+- [x] Finger of Death
+- [x] Fire Storm
+- [x] Mirage Arcane
+- [x] Prismatic Spray
+- [x] Resurrection
+- [x] Simulacrum
+- [x] Teleport
+- Etherealness (at the table)
+- Forcecage (at the table)
+- Magnificent Mansion (at the table)
+- Project Image (at the table)
+- Sequester (at the table)
+
+## [Spells: levels 8 and 9](srd/spells-8.md)
+
+25 done, 8 at the table, 8 left.
+
+- [ ] Antipathy/Sympathy
+- [ ] Holy Aura
+- [ ] Maze
+- [ ] Tsunami
+- [ ] Imprisonment
+- [ ] Prismatic Wall
+- [ ] Time Stop
+- [ ] True Polymorph
+- [x] Befuddlement
+- [x] Control Weather
+- [x] Dominate Monster
+- [x] Earthquake
+- [x] Feeblemind
+- [x] Glibness
+- [x] Incendiary Cloud
+- [x] Mind Blank
+- [x] Power Word Stun
+- [x] Sunburst
+- [x] Foresight
+- [x] Mass Heal
+- [x] Meteor Swarm
+- [x] Power Word Heal
+- [x] Power Word Kill
+- [x] Storm of Vengeance
+- [x] True Resurrection
+- [x] Weird
+- [x] Damage and healing steps, cantrip steps
+- [x] Conjure Minor Elementals: 1d8 more a slot level
+- [x] Freedom of Movement: one more creature a slot level
+- [x] Confusion: 5 ft more radius a slot level
+- [x] Geas: a year with a 7th-level slot, no end with a 9th
+- [x] Flame Strike: fire or radiant, your choice
+- [x] Chain Lightning: one more bolt a slot level
+- Animal Shapes (at the table)
+- Antimagic Field (at the table)
+- Clone (at the table)
+- Demiplane (at the table)
+- Astral Projection (at the table)
+- Gate (at the table)
+- Shapechange (at the table)
+- Wish (at the table)
