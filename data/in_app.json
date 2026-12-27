@@ -620,6 +620,7 @@
 									"dex"
 								]
 							],
+							"soft_fall": true,
 							"text": "Cat's Grace: advantage on Dexterity checks, and no damage from a fall of 20 ft or less (unless you're incapacitated)."
 						},
 						"Eagle's Splendor": {

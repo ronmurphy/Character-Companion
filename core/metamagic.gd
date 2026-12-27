@@ -308,7 +308,19 @@ static func again(text: String, got: Dictionary) -> Array:
 	for k in got:
 		vals[int(k)] = int(got[k])
 	var sum: int = vals.reduce(func(a, b): return a + b, 0) + int(d.plus)
-	return ["%dd%d (%s)%s = %d%s" % [d.n, d.die, ", ".join(vals.map(func(x): return str(x))), " %s %d" % ["+" if int(d.plus) > 0 else "−", absi(int(d.plus))] if int(d.plus) != 0 else "", sum, d.rest], sum]
+	var rest := still_less(str(d.rest), sum)
+	return ["%dd%d (%s)%s = %d%s" % [d.n, d.die, ", ".join(vals.map(func(x): return str(x))), " %s %d" % ["+" if int(d.plus) > 0 else "−", absi(int(d.plus))] if int(d.plus) != 0 else "", sum, rest[0]], rest[1]]
+
+# What Weakened took off the roll (ui/sheet.gd _weaker: ", less 1d8 (4) = 4 (Weakened): 23") stays off the new one:
+# [those words with their new total, the total].
+static func still_less(rest: String, sum: int) -> Array:
+	var out := ""
+	var at := 0
+	for m in RegEx.create_from_string("(, less [^=]*= (\\d+) \\(Weakened\\): )\\d+").search_all(rest):
+		sum = maxi(0, sum - int(m.get_string(2)))
+		out += rest.substr(at, m.get_start() - at) + m.get_string(1) + str(sum)
+		at = m.get_end()
+	return [out + rest.substr(at), sum]
 
 # The dice to light up first: the lowest, those under the die's average only.
 static func worst(vals: Array, die: int, most_of: int) -> Array:

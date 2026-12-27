@@ -23,7 +23,7 @@ const Clock := preload("res://core/clock.gd")
 const U := preload("res://core/util.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
 
-const NAMES := {"torch": "Torch", "lantern": "Lantern", "candle": "Candle", "lamp": "Lamp", "brazier": "Brazier", "spell": "Light spell", "hood": "Hood down", "daylight": "Daylight"}
+const NAMES := {"torch": "Torch", "lantern": "Lantern", "candle": "Candle", "lamp": "Lamp", "brazier": "Brazier", "spell": "Light spell", "hood": "Hood down", "daylight": "Daylight", "invocation": "Candle of Invocation"}
 
 var t: Dictionary
 var _quit_back := true
@@ -108,6 +108,8 @@ func _build(ch: Dictionary, net, rect: Rect2, after: Callable) -> void:
 		var sz: Array = Walls.LIGHTS.get(k, [0, 0])
 		var name := str(g.name) + (" ×%d" % int(g.n) if int(g.n) > 1 else "")
 		var sub := "%d ft bright, %d dim" % [int(sz[0]), int(sz[1]) - int(sz[0])] if int(sz[0]) > 0 else "%d ft, dim" % int(sz[1])
+		if k == "invocation":
+			sub += ", an action to light"
 		# By the DM's game clock it burns down (core/gear_use.gd light_on): a started one says what's left of it, a
 		# lamp needs oil.
 		var dry := false

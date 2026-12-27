@@ -8,7 +8,8 @@
 #      the monster's next turn) or "its" (the start of the target's own), again (it saves again as each of its turns
 #      ends), sight (that one with disadvantage while it can see the monster), wake (damage ends it), upto: 20 (what it
 #      puts on is for one with so many hit points or fewer, the damage for the others),
-#      safe: made, it can't happen again for 24 hours, alt: "dex" (the target's choice of the two saves),
+#      fits: "Medium" (its conditions are for that size or smaller, its damage for any: fit()),
+#      safe: made, it can't happen again for 24 hours (safe_all: ["mummy"], nor from another of these), alt: "dex" (the target's choice of the two saves),
 #      five: {conds, left, secs, wake} (failed by 5 or more), then: {conds, left, again} (failed a second time,
 #      at the end of its next turn), move: "pushed up to 10 feet away", say: what's left to say of a failure,
 #      marks: ["Half speed"] what it leaves that is no condition (core/lasting.gd; say has it in words, for an older
@@ -25,6 +26,7 @@ const SrdSpells := preload("res://core/srd_spells.gd")
 const U := preload("res://core/util.gd")
 const CONDS := ["Blinded", "Charmed", "Deafened", "Frightened", "Incapacitated", "Paralyzed", "Petrified", "Poisoned", "Prone", "Restrained", "Stunned", "Unconscious"]
 const KINDS := ["undead", "construct", "elf", "demon", "devil", "fiend", "humanoid", "elemental", "plant", "dwarf"]
+const SIZES := ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan"]
 const ABS := "Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma"
 static var _re := {}
 
@@ -80,7 +82,8 @@ static func with_dice(a: Dictionary) -> Dictionary:
 	return out
 
 # Who a power reaches, by its words: {kind: "near" (each within feet of it) | "cone" | "line" (width) | "burst"
-# (each within feet of where it lands) | "one", feet: -1 where they don't say}. {}: not said.
+# (each within feet of where it lands) | "one", feet: -1 where they don't say, held: one it's grappling (a Swallow)}.
+# {}: not said.
 static func where(a: Dictionary) -> Dictionary:
 	for s in [str(a.get("desc", "")), str(a.get("intro", ""))]:
 		var got := _where(" ".join(s.replace("’", "'").replace("\n", " ").to_lower().split(" ", false)))
@@ -89,6 +92,7 @@ static func where(a: Dictionary) -> Dictionary:
 	return {}
 
 static func _where(d: String) -> Dictionary:
+	d = d.get_slice(" failure:", 0)  # 2024: who it reaches is said before that (a worm's Swallow: where they come out again, after)
 	if d.contains("casts the slow spell"):
 		return {"kind": "burst", "feet": 20}  # "in a 40-foot Cube": up to six, round whom it's going for
 	var m := _find("(\\d+)[- ]?(?:foot|ft\\.?)[- ]cone", d)
@@ -100,7 +104,7 @@ static func _where(d: String) -> Dictionary:
 		for i in range(1, 9):
 			n[(i + 1) % 2] += m.get_string(i)
 		return {"kind": "line", "feet": int(n[0]), "width": int(n[1])}
-	m = _find("(\\d+)-foot emanation|(\\d+)-foot-radius cloud [a-z ]*extends out from", d)
+	m = _find("(\\d+)-foot emanation|(\\d+)-foot[- ]radius (?:cloud )?[a-z ]*extends out from", d)
 	if m != null:
 		return {"kind": "near", "feet": int(m.get_string(1) + m.get_string(2))}
 	m = _find("(\\d+)-foot[- ]radius", d)
@@ -114,7 +118,9 @@ static func _where(d: String) -> Dictionary:
 		return {"kind": "near", "feet": int(m.get_string(1))}
 	if _find("\\beach creature in the [a-z ]+'s space", d) != null:
 		return {"kind": "near", "feet": 0}
-	m = _find("\\bone (?:[a-z]+ ){0,4}?(?:creature|humanoid|beast|target|giant|enemy)\\b", d)
+	m = _find("\\bone (?:[a-z]+ ){0,4}?(?:creature|humanoid|beast|target|giant|enemy)\\b( grappled by the)?", d)
+	if m != null and m.get_string(1) != "":
+		return {"kind": "one", "feet": -1, "held": true}
 	if m != null:
 		var f := _rx("within (\\d+) (?:feet|ft\\.?)").search(d, m.get_start())
 		return {"kind": "one", "feet": int(f.get_string(1)) if f != null and f.get_start() - m.get_start() < 90 else -1}
@@ -192,6 +198,7 @@ static func read(a: Dictionary) -> Dictionary:
 		var f := _find("(?:First )?Failure: ", after)
 		if f == null:
 			return {}
+		_who(out, after.left(f.get_start()))  # "one Medium or smaller creature in the elemental's space"
 		fail = after.substr(f.get_end())
 		for p in [["Failure or Success:", "x"], ["Success:", "made"], ["Second Failure:", "second"], ["Subsequent Failures:", "x"], ["Failure by 5 or More:", "five"]]:
 			var at := fail.find(p[0])
@@ -242,6 +249,10 @@ static func read(a: Dictionary) -> Dictionary:
 			out["swallow"] = true
 		made = tail
 	out.merge(_effect(fail, new), true)
+	# "If the target is a Medium or smaller creature, it has the Prone condition": the damage is for any size.
+	var fits := _find("(?i)\\bIf (?:the target|it) is (?:a )?(Tiny|Small|Medium|Large|Huge) or smaller(?: creature)?, it (?:has the|is swallowed)", fail) if new else null
+	if fits != null:
+		out["fits"] = fits.get_string(1).capitalize()
 	if five != "":
 		# "Also unconscious while poisoned in this way", "unconscious for the same duration": the first effect too, as long.
 		var fe := _effect(five, new)
@@ -284,6 +295,9 @@ static func read(a: Dictionary) -> Dictionary:
 		out.say = drain_words(low)
 	if _find("(?i)immune to [^.]* 24 hours", after) != null:
 		out["safe"] = true
+		var kin := _find("(?i)immune to the [^.]* of all ([a-z ]+?)(?: \\(| for)", after)
+		if kin != null:  # 2014's mummies: "of all mummies and mummy lords"
+			out["safe_all"] = Array(kin.get_string(1).to_lower().split(" and ")).map(func(w): return w.trim_suffix("mies") + "my" if w.ends_with("mies") else w.trim_suffix("s"))
 		if after.contains("or the effect ends for it"):
 			out["over"] = true  # and so is one who failed, once it's over (2014)
 	out["half"] = _find("(?i)half as much damage|half damage", after) != null
@@ -298,6 +312,11 @@ static func read(a: Dictionary) -> Dictionary:
 			to["sight"] = true  # a quasit's Scare, a tarrasque
 		if _find("After 1 minute, it succeeds", after) != null and int(to.get("left", -1)) < 0:
 			to["left"] = 10
+		# By 5 or more, the first effect all the same, and more: that save again too (2014's ghost).
+		if out.has("five") and not out.has("then") and out.conds.size() and out.conds.all(func(c): return c in out.five.conds):
+			for k in ["again", "sight"]:
+				if to.has(k):
+					out.five[k] = to[k]
 	if out.has("marks") and not (out.has("left") or out.has("secs") or out.has("till")):
 		out["left"] = 10  # "These effects last for 1 minute", in a sentence of its own
 	if desc.contains("isn't currently affected by"):
@@ -480,15 +499,24 @@ static func spared(r: Dictionary, ch: Dictionary) -> String:
 		var is_it: bool = (sp.contains("elf") and not sp.contains("half")) or sp.contains("drow") if k == "elf" else sp.contains(str(k))
 		if is_it:
 			return ("an " if str(k).left(1) in ["a", "e", "i", "o", "u"] else "a ") + str(k)
-	var sizes := ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan"]
 	var mine: int = load("res://core/grapple.gd").size_now(ch)  # Enlarge, a beast's shape: as it is now (-1: the sheet doesn't say)
-	if r.has("size") and mine > sizes.find(str(r.size)):
-		return sizes[mine]
+	if r.has("size") and mine > SIZES.find(str(r.size)):
+		return SIZES[mine]
 	if r.get("fresh", false) == true and (r.get("marks", []) as Array).any(func(n): return load("res://core/play.gd").has_condition(ch, n)):
 		return "affected by it already"
 	if int(r.get("hp", 0)) > 0 and int(load("res://core/engine.gd").compute(ch).hitPoints.current) > int(r.hp):
 		return "more than %d hit points" % int(r.hp)
 	return ""
+
+# The same save for this character: without what it only puts on someone smaller (fits: a gladiator's Shield Bash knocks
+# down a Medium or smaller one, and hurts the others all the same).
+static func fit(r: Dictionary, ch: Dictionary) -> Dictionary:
+	if not r.has("fits") or ch.is_empty() or load("res://core/grapple.gd").size_now(ch) <= SIZES.find(str(r.fits)):
+		return r
+	var out := r.duplicate(true)
+	for k in ["left", "secs", "till", "again", "sight", "wake", "harm", "then", "next", "five", "marks", "move"]:
+		out.erase(k)
+	return out.merged({"conds": [], "say": ""}, true)
 
 # 2024's Nightmare (upto): whether this one has so few hit points that it puts them to sleep, with no damage.
 static func few(r: Dictionary, ch: Dictionary) -> bool:
@@ -622,6 +650,7 @@ static func put(a: Dictionary) -> Dictionary:
 		return {}
 	var desc := " ".join(str(a.get("desc", "")).replace("’", "'").replace("\n", " ").split(" ", false))
 	desc = desc.get_slice(" Whenever the Poisoned target finishes a Long Rest", 0)  # 2024's otyugh: that save is the DM's
+	desc = desc.get_slice(" The target dies if it is reduced to 0 Hit Points", 0)  # a gibbering mouther's
 	var at := desc.find("Hit:")
 	var low := drain_of(desc)
 	if low.size():

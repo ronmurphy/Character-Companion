@@ -3279,6 +3279,8 @@ func _bonus_opts() -> Array:
 func _nick_ready(e: Dictionary, tu: Dictionary) -> Array:
 	if tu.is_empty() or not tu.get("light_swung", false) or tu.get("nicked", false) or (tu.get("bonus", false) and bonus_by(tu).contains("Off-hand")):
 		return []
+	if load("res://core/lasting.gd").one_attack(U.ag(U.dg(ch, "state"), "conditions"), true):
+		return []  # Slowed: one attack in its Attack action, and Nick's would be the second
 	return (e.get("weapons", []) as Array).filter(func(a): return str(a.get("mastery", "")) == "Nick")
 
 func _bonus_list() -> void:

@@ -153,6 +153,19 @@ func _run() -> void:
 	_up(les, {"gone": "Lessons of the First Ones", "new": "Lessons of the First Ones", "picks": {"lessons": ["Alert"]}})
 	ok("Alert now, and Skilled's three gone", _names(les, "Lessons of the First Ones") == ["Alert"] and _from(les, "modifiers", "Lessons of the First Ones").is_empty() and _from(les, "modifiers", "Alert").size() == 1, _names(les, "Lessons of the First Ones"))
 
+	# A spell they had always ready already, that Lessons' feat only gave a free casting: that goes, the spell stays.
+	var its: Dictionary = _from(_one("2024", "Warlock", 2, {2: {"invocations": ["Lessons of the First Ones", "Devil's Sight"], "lessons": ["Magic Initiate (Cleric)"]}}, {"background": "Soldier"}), "spells", "Magic Initiate (Cleric)").filter(func(x): return x.get("uses") != null)[0]
+	var had2 := _one("2024", "Warlock", 1, {}, {"background": "Soldier"})
+	had2.spells.append(its.merged({"source": "Cleric", "uses": null, "levelUp": ""}, true))
+	Maker.level(had2, {"class": "Warlock", "picks": {"invocations": ["Lessons of the First Ones", "Devil's Sight"], "lessons": ["Magic Initiate (Cleric)"]}})
+	var row := func() -> Dictionary: return had2.spells.filter(func(x): return x.name == its.name)[0]
+	ok("the feat's free casting is on the spell they had", row.call().source == "Cleric" and row.call().get("uses") != null, row.call())
+	var with_it := _sheet(had2)
+	_up(had2, {"gone": "Lessons of the First Ones", "new": "Misty Visions"})
+	ok("…it goes with Lessons, the spell stays", row.call().get("uses") == null and not row.call().has("usesBy") and row.call().alwaysPrepared, row.call())
+	LevelUp.undo(had2, 0)
+	ok("…and comes back", _sheet(had2) == with_it, row.call())
+
 	# Metamagic: 2024's only.
 	var sorc := _one("2024", "Sorcerer", 4)
 	var known: Array = _names(sorc, "Metamagic")

@@ -976,8 +976,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 				var need := "dex" if w.get("attack") == "ranged" else "str"
 				if int(abilities[need].score) < 13:
 					hv = "a Heavy weapon, %s under 13" % ("Dexterity" if need == "dex" else "Strength")
-			elif str(U.dg(ch, "identity").get("size", "")) in ["Small", "Tiny"]:
-				hv = "a Heavy weapon, and you're %s" % str(U.dg(ch, "identity").size)
+			elif load("res://core/grapple.gd").size_now(ch) in [0, 1]:  # (as they are now: Enlarge, Reduce)
+				hv = "a Heavy weapon, and you're %s" % ["Tiny", "Small"][load("res://core/grapple.gd").size_now(ch)]
 			if hv != "":
 				atk["disFrom"] = [hv]
 		var rides := ItemRules.riders(it, Edition.of(ch))  # Flame Tongue's fire, Holy Avenger on undead (ui/sheet.gd _rider_roll)
@@ -1108,6 +1108,11 @@ static func compute(ch: Dictionary) -> Dictionary:
 					"proficient": true, "damage": "%s %s" % [str(a.dmg[0].get("dice", "")), str(a.dmg[0].get("type", "")).capitalize()], "notes": note, "beast": bname})
 				if Lasting.by_str(bm, a):
 					attacks[-1]["ab"] = "str"  # its Strength's (Weakened, Enfeebled)
+					# 2014's Rage: "when you make a melee weapon attack using Strength", which a beast's bite is. 2024's: "with
+					# either a weapon or an Unarmed Strike", which it isn't.
+					var rage := Effects.melee_bonus(ch) if not Edition.is_2024(ch) and desc.begins_with("Melee") else 0
+					if rage > 0:
+						attacks[-1].damage = "%s %s" % [SrdSpells.with_plus(str(a.dmg[0].get("dice", "")), rage), str(a.dmg[0].get("type", "")).capitalize()]
 				# "… plus 7 (2d6) poison damage" (a Giant Spider's Bite): rolled with the hit, as a Flame Tongue's fire (ui/sheet.gd _rider_roll).
 				if a.dmg.size() > 1:
 					attacks[-1]["riders"] = a.dmg.slice(1).map(func(d): return {"name": str(a.name), "dice": str(d.get("dice", "")), "type": str(d.get("type", ""))})

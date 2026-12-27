@@ -14110,6 +14110,10 @@
 						{
 							"dice": "2d6+8",
 							"type": "bludgeoning"
+						},
+						{
+							"dice": "6d6",
+							"type": "fire"
 						}
 					]
 				},
@@ -18148,7 +18152,7 @@
 		},
 		"vampire-bat": {
 			"name": "Vampire, Bat Form",
-			"size": "Medium",
+			"size": "Tiny",
 			"type": "undead",
 			"alignment": "lawful evil",
 			"ac": 16,
@@ -18826,7 +18830,7 @@
 		},
 		"werebear-bear": {
 			"name": "Werebear, Bear Form",
-			"size": "Medium",
+			"size": "Large",
 			"type": "humanoid",
 			"alignment": "neutral good",
 			"ac": 11,
@@ -18943,7 +18947,7 @@
 		},
 		"werebear-hybrid": {
 			"name": "Werebear, Hybrid Form",
-			"size": "Medium",
+			"size": "Large",
 			"type": "humanoid",
 			"alignment": "neutral good",
 			"ac": 11,
@@ -19331,7 +19335,7 @@
 		},
 		"wererat-rat": {
 			"name": "Wererat, Rat Form",
-			"size": "Medium",
+			"size": "Small",
 			"type": "humanoid",
 			"alignment": "lawful evil",
 			"ac": 12,
@@ -19534,7 +19538,7 @@
 		},
 		"weretiger-tiger": {
 			"name": "Weretiger, Tiger Form",
-			"size": "Medium",
+			"size": "Large",
 			"type": "humanoid",
 			"alignment": "neutral",
 			"ac": 12,

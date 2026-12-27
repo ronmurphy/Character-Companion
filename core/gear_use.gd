@@ -209,7 +209,7 @@ static func coat_shot(ch: Dictionary, attack: String) -> void:
 # lit again "until it has burned for a total of 6 hours"). Only by the DM's game clock (core/clock.gd): what burns is
 # in play beside the potions (kind "light"); what's put out keeps its seconds burnt on the item.
 
-const BURNS := {"torch": 3600, "candle": 3600, "lamp": 6 * 3600, "lantern": 6 * 3600, "hood": 6 * 3600}
+const BURNS := {"torch": 3600, "candle": 3600, "lamp": 6 * 3600, "lantern": 6 * 3600, "hood": 6 * 3600, "invocation": 4 * 3600}  # (a Candle of Invocation, both years)
 
 # What light k burns: the torch or candle itself (its name on the sheet), for a lamp a flask of oil, a started one
 # first. {} for none.
@@ -217,7 +217,7 @@ static func fuel(ch: Dictionary, k: String, name: String) -> Dictionary:
 	var out := {}
 	for it in U.ag(ch, "items"):
 		var n := str(it.get("name", "")).strip_edges()
-		var is_it: bool = n.to_lower() == name.to_lower() if k in ["torch", "candle"] else (BURNS.has(k) and RegEx.create_from_string("(?i)\\boil\\b(?! of)").search(n) != null)
+		var is_it: bool = n.to_lower() == name.to_lower() if k in ["torch", "candle", "invocation"] else (BURNS.has(k) and RegEx.create_from_string("(?i)\\boil\\b(?! of)").search(n) != null)
 		if is_it and int(U.num(it.get("quantity", 1))) > 0 and (out.is_empty() or int(U.num(it.get("burnt", 0))) > int(U.num(out.get("burnt", 0)))):
 			out = it
 	return out

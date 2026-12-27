@@ -183,7 +183,8 @@ static func off(ch: Dictionary, key: String, gone: String) -> Dictionary:
 	var took := {}
 	if at.is_empty():
 		return took
-	# A spell of theirs that it only made always ready (core/maker.gd _give_spell) is as it was again.
+	# A spell of theirs that it only made always ready, or gave a free casting (core/maker.gd _give_spell), is as it was
+	# again.
 	var from := [base(gone)] + ([str(_lesson(ch, gone).get("name", ""))] if base(gone) == LESSONS else [])
 	var ready := []
 	for i in U.ag(ch, "spells").size():
@@ -193,6 +194,13 @@ static func off(ch: Dictionary, key: String, gone: String) -> Dictionary:
 			ready.append([str(e.name), {"readyBy": by, "uses": e.get("uses"), "prepared": e.get("prepared"), "alwaysPrepared": true}])
 			e.merge({"alwaysPrepared": false, "prepared": by.get("prepared", false), "uses": null}, true)
 			e.erase("readyBy")
+			ch.spells[i] = e
+		var free = ch.spells[i].get("usesBy")
+		if free is Dictionary and str(free.get("from", "")) in from:
+			var e: Dictionary = ch.spells[i].duplicate(true)
+			ready.append([str(e.name), {"usesBy": free, "uses": e.get("uses")}])
+			e["uses"] = null
+			e.erase("usesBy")
 			ch.spells[i] = e
 	for l in at:
 		took[l] = at[l].map(func(i): return [i, ch[l][i]])

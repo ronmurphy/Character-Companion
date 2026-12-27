@@ -569,7 +569,7 @@ const SPELLS := {
 			"dc": 17,
 			"spells": [
 				["Scrying", 0, {"note": "while touching the ball"}],
-				["Detect Thoughts", 0, {"note": "only while scrying with the ball, on creatures you can see within 30 feet of the spell's sensor; no concentration needed, ends when scrying ends"}],
+				["Detect Thoughts", 0, {"held": "Scrying", "note": "only while scrying with the ball, on creatures you can see within 30 feet of the spell's sensor; no concentration needed, ends when scrying ends"}],
 			],
 		},
 	},
@@ -579,7 +579,7 @@ const SPELLS := {
 			"dc": 17,
 			"spells": [
 				["Scrying", 0, {"note": "while touching the ball"}],
-				["Suggestion", 0, {"dawn": true, "note": "only while scrying with the ball, through the sensor on a creature you can see within 30 feet of it; no concentration needed, ends when scrying ends"}],
+				["Suggestion", 0, {"dawn": true, "held": "Scrying", "note": "only while scrying with the ball, through the sensor on a creature you can see within 30 feet of it; no concentration needed, ends when scrying ends"}],
 			],
 		},
 	},
@@ -1134,6 +1134,8 @@ static func why_not(ch: Dictionary, o: Dictionary) -> String:
 		var used := int(U.dg(U.dg(ch, "state"), "itemDawn").get(str(o.key), 0))
 		if used >= maxi(1, int(o.more.get("times", 1))):
 			return "Used: it comes back at dawn (a long rest)."
+	if o.more.has("held") and str(U.orv(U.dg(ch, "state").get("concentration"), "")) != str(o.more.held):
+		return "Only while you're scrying with it: cast %s first." % str(o.more.held)
 	if int(o.more.get("gems", 1)) <= 0:
 		return "None left in the helm: it takes a %s." % str(o.more.gem)
 	if int(o.cost) > 0 and int(o.left) < least(o):
@@ -1150,6 +1152,9 @@ static func spell_entry(ch: Dictionary, o: Dictionary, n: int) -> Dictionary:
 	e["prepared"] = true
 	e["usesSlot"] = false
 	e["source"] = "item"
+	if o.more.has("held"):  # no concentration of its own: it ends with the one it goes by (a Crystal Ball's Scrying)
+		e["concentration"] = false
+		e["held"] = str(o.more.held)
 	if o.more.get("self", false):
 		e["range"] = {"origin": "Self"}  # only on you (Boots of Levitation): nothing to aim at
 	if o.more.get("each", false):  # each charge, its dice again, and 5 ft further (the Ring of the Ram)

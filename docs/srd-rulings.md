@@ -166,7 +166,7 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **Magic ammunition** is gone once it's shot, hit or miss, as plain arrows are; the rules only say it's no longer magical once it hits. Gear's + puts one back that missed and was found.
 - **A slaying arrow's 6d10** hang on a save, so a critical hit doesn't double them. Both years' Thunder lasts until the end of the attacker's next turn.
 - **An item's last charge:** the d20 isn't a choice, so a card tapped away is rolled by the app.
-- **"On your later turns"** (Heat Metal, Arcane Hand; 2024's Arcane Sword and Conjure Fey): not on the turn it was cast, though the bonus action is free. 2014's Arcane Sword says "on each of your turns", so it may.
+- **"On your later turns"** (Heat Metal, Arcane Hand; 2024's Arcane Sword and Conjure Fey): not on the turn it was cast, though the bonus action is free. 2014's Arcane Sword says "on each of your turns", so it may. The Arcane Hand's crush may too, in both years (the user's ruling, 2026-12-27): "while the hand is grappling the target, you can use a bonus action to have the hand crush it" names no later turn. Its fist, push and grapple still wait.
 - **A player in a Web or another area that asks as a turn starts** is asked at each turn begun in it. Once Restrained by it, no more: getting free is the check on their own turn.
 - **A hit a Mirror Image's duplicate took** puts nothing on you either (2024's wolf: Prone).
 - **Dispel Magic on a spell cast higher:** the level is the slot's. The app knows it while the caster concentrates on it; else the DM says.
@@ -174,6 +174,17 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **An Oathbow's next enemy** waits for the dawn after the last one died, or was let go; switched off within a minute, it was a mistake, and another can be sworn at once.
 - **The size that counts** for grapples, pushes, carrying and squeezing past is the one now: Enlarge, Reduce, their potions, Wild Shape and Large Form in it.
 - **Slowed by two different things (2024):** the Slow mastery's 10 ft at most is said of weapons, so Ray of Frost and a goliath's Frost's Chill come on top, once each.
+- **2024's Weakened, "subtracts 1d8 from all its damage rolls":** each Magic Missile dart and each Scorching Ray is a roll of its own, so each loses a die. Empowered Spell's new dice keep the one that was taken off.
+- **2024's Sleep** does nothing to an elf ("You don't need to sleep"), nor to one immune to Exhaustion.
+- **Hidden, 2024:** a monster whose passive Perception reaches the Stealth total has found them, so it sees them and may make its opportunity attack. Really invisible, nobody may.
+- **A spell's attack in a 2024 stat block** only says "Ranged Attack Roll". The app takes it for a spell's when none of its damage is bludgeoning, piercing or slashing: Deflect Missiles (2014) and the Gloves of Missile Snaring aren't offered then.
+- **Two potions or oils of one name** work side by side when they do different things: resistance to another damage type, oil on another weapon, another giant's Strength (the higher score counts). The same again starts over.
+- **What a shapechanger's text says of its size** counts over its stat block's one line (2014's werebears, the weretiger's tiger, a vampire's bat); a wererat's rat is Small, as the giant rat is.
+- **2024's half-dragon:** the type of its claw's second 2d6 is the DM's to say (the Draconic Origin it chose), so no resistance is counted for that part.
+- **"Immune for 24 hours":** from that one creature. Only 2014's mummies say "of all mummies", and a mummy lord's "of all mummies and mummy lords", so there a save against one counts for the others.
+- **A Swallow with a save (2024)** asks the one it's grappling. When the app doesn't know whom it holds: the one it's going for.
+- **"If the target is a Medium or smaller creature, it has the Prone condition"** (a gladiator's Shield Bash): a bigger one still saves for the damage, and stays up.
+- **A Crystal Ball's second spell** is offered only while the Scrying is held, and ends with it.
 - **Two clubs on one row with Shillelagh:** it's on one of them, so the other hand's die is the plain one.
 - **A Land druid's free circle spell (2024)** is asked for, never used by itself: it's one a long rest for all of them.
 - **Remarkable Athlete's move after an opportunity attack (2024),** "immediately after": until the turn moves on.

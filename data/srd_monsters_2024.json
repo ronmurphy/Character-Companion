@@ -7733,6 +7733,10 @@
 						{
 							"dice": "1d4+4",
 							"type": "slashing"
+						},
+						{
+							"dice": "2d6",
+							"type": ""
 						}
 					]
 				},
@@ -16901,7 +16905,7 @@
 			"senses": "darkvision 120 ft., blindsight 30 ft., passive perception 16",
 			"languages": "Common, Draconic",
 			"immune": "cold",
-			"saves": "DEX +3, INT +2, WIS +3",
+			"saves": "DEX +3, WIS +3",
 			"skills": "Perception +6, Stealth +3",
 			"traits": [
 				{

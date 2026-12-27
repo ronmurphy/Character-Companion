@@ -1698,9 +1698,9 @@ func _zones_turn(id: String) -> void:
 			r["unseen"] = tk.get("hide", false) == true
 		if r.is_empty() or tk.is_empty() or (tk.has("hp") and int(tk.hp) <= 0):
 			continue
-		var on: Array = Fight.entry(fight, id).get("conds", []).map(func(c): return str(c.n))
-		if r.get("cond") is Array and r.cond.size() and r.cond.all(func(c): return c in on) and (conc_of(id) == "" or not (r.has("breaks") or r.has("conc_dc"))):
-			continue  # caught in it already (Web)
+		var fe := Fight.entry(fight, id)
+		if r.get("cond") is Array and r.cond.size() and r.cond.all(func(c): return (c == "Prone" and not Fight._cond_of(fe, c).is_empty()) or Fight.held_from(fe, str(c), str(z.spell))) and (conc_of(id) == "" or not (r.has("breaks") or r.has("conc_dc"))):
+			continue  # caught in it already (Web); Restrained by something else, it saves all the same
 		if str(z.line) != "":
 			if _zone_asked(id, z.line) != "":
 				continue  # (this app was opened again on this very turn)
@@ -3608,6 +3608,10 @@ func _hit_in(h: Dictionary) -> void:
 	# no pad to roll on (take_hit says why; Codex's review, 2026-12-15).
 	if rolls and (as_dev != "" or str(load("res://core/play.gd").d20_effects(ch, "save", sab).fail) != ""):
 		rolls = false  # a test player's: the app rolls it
+	# 2024's Sleep: "Creatures that don't sleep, such as elves, or that have Immunity to the Exhaustion condition
+	# automatically succeed" (2014's has no save: core/hp_pool.gd).
+	if sab != "" and load("res://core/srd_spells.gd").called(str(h.get("attack", ""))) == "Sleep" and str(h.get("save_by", "")) == "" and load("res://core/hp_pool.gd").no_sleep(ch) != "":
+		h["save_by"] = load("res://core/hp_pool.gd").no_sleep(ch)
 	if str(h.get("save_by", "")) != "":  # Careful Spell: it succeeds, nothing to roll
 		rolls = false
 	if asked and not await _with_hit(h, rolls):
@@ -3941,7 +3945,7 @@ func _turn_saves_go() -> void:
 		next["asked"] = true
 		_turn_saves.append(next)
 		var conds := Array(str(h.get("cond_fail", "")).split(", ", false)).filter(func(c): return c != "Prone")
-		if not _in_zone(me, a) or (conds.size() and conds.all(func(c): return load("res://core/play.gd").has_condition(ch, c))):  # out of it, or caught in it already (Web)
+		if not _in_zone(me, a) or (conds.size() and conds.all(_caught_by.bind(str(h.get("attack", ""))))):  # out of it, or caught in it already (Web)
 			if h.get("asked", false) != true:
 				log_put({"id": str(h.id), "k": "hit", "undone": true, "skipped": true, "why": "Not in it as their turn started"})
 			continue
@@ -3962,6 +3966,14 @@ func _turn_saves_go() -> void:
 		h.erase("at_turn")
 		h.erase("asked")
 		await _hit_in(h)
+
+# This player has that condition from this very spell: not one something else put on.
+func _caught_by(c: String, spell: String) -> bool:
+	var Play = load("res://core/play.gd")
+	if not Play.has_condition(ch, c):
+		_cond_by.erase(c)  # (broken free: what held them then says nothing of the next time)
+		return false
+	return Fight.held_from(my_entry(), c, spell) or (Play.holds(ch, c) + _cond_by.get(c, [])).any(func(h): return str(h.get("spell", "")) == spell)
 
 var _save_pads := {}  # hit id → the roll pad open for its save (_hit_in), for the DM's number
 
@@ -4144,7 +4156,7 @@ func take_hit(h: Dictionary) -> void:
 		if h.get("cond_all", false) == true and cfs.size() and Play.immune_to(ch, cfs[0]) != "":
 			cfs = [cfs[0]]  # Hypnotic Pattern: Incapacitated only while Charmed by it
 		for cf in cfs:
-			var by_sp := str(h.get("attack", "")).substr(0, 60) if h.get("conc", false) == true and not (h.get("cond_stays") is Array and cf in h.cond_stays) else ""
+			var by_sp := str(h.get("conc_sp", h.get("attack", ""))).substr(0, 60) if h.get("conc", false) == true and not (h.get("cond_stays") is Array and cf in h.cond_stays) else ""
 			var timed: bool = int(h.get("cond_left", -1)) > 0 and h.get("conc", false) != true and not (cf == "Prone" and h.has("rider"))
 			if not made and Play.has_condition(ch, cf):
 				_cond_more(cf, str(h.get("id", "")), by_sp, str(h.get("from_dev", "")), true, timed)
@@ -4174,7 +4186,7 @@ func take_hit(h: Dictionary) -> void:
 				# Another player's spell: off when their concentration ends (buff_end), or after so many of this
 				# player's turns (2024 Color Spray); one that stays (Earthquake's Prone) is theirs to end.
 				if h.get("conc", false) == true and not (h.get("cond_stays") is Array and cf in h.cond_stays):
-					Play.hold_cond(ch, cf, str(h.get("attack", "")).substr(0, 60), str(h.get("from_dev", "")))
+					Play.hold_cond(ch, cf, by_sp, str(h.get("from_dev", "")))
 				var naps: bool = h.get("cond_wake", false) == true  # 2024 Sleep: damage ends it (wake_me)
 				if (int(h.get("cond_left", -1)) > 0 or naps or h.has("cond_again") or h.has("rider")) and in_fight() and not my_entry().is_empty():
 					fight_op(_rider_op(h, cf))
@@ -4247,6 +4259,9 @@ func take_hit(h: Dictionary) -> void:
 	elif dmg > 0 and load("res://core/reactions.gd").magic_missile(h) and not load("res://core/item_rules.gd").wearing(ch, "Brooch of Shielding").is_empty():
 		dmg = 0
 		note = "Brooch of Shielding: no damage from Magic Missile"
+	elif dmg > 0 and load("res://core/item_play.gd").soft_fall(ch, int(h.get("fall", 0))):
+		dmg = 0
+		note = "Cat's Grace: no damage from a fall of 20 ft or less"
 	# Immunity, a cut by a roll (2024's Ring of Warmth), resistance (2014's Armor of Invulnerability
 	# against a hit that isn't magic), vulnerability: core/play.gd after_defenses, as the HP pad has it.
 	# A Shield of Missile Attraction (both years): resistance to a ranged weapon attack's damage, all of it.

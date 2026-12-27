@@ -281,7 +281,7 @@ const RIDERS := {
 	"Sharpness": {"2014": [["4d6", "slashing", {"crit": true, "nat": true, "note": "Roll another d20: on a 20 it loses a limb (the DM says what that does)"}]],
 		"2024": [["14", "slashing", {"crit": true, "nat": true, "note": "It also gains 1 Exhaustion level"}]]},
 	"Wounding": {"2014": [["", "", {"note": "Once a turn you may wound it: 1d4 necrotic per wound at the start of each of its turns, until a DC 15 Constitution save"}]],
-		"2024": [["2d6", "necrotic", {"note": "DC 15 Constitution save or it can't regain hit points for 1 hour"}]]},
+		"2024": [["2d6", "necrotic", {"note": "DC 15 Constitution save or it can't regain hit points for 1 hour; it saves again at the end of each of its turns"}]]},
 	"Mace of Smiting": {"2014": [["2", "", {"vs": ["construct"]}], ["2d6", "bludgeoning", {"crit": true, "nat": true, "instead": {"construct": "4d6"},
 			"note": "A construct at 25 HP or fewer now is destroyed"}]],
 		"2024": [["2", "", {"vs": ["construct"]}], ["7", "bludgeoning", {"crit": true, "nat": true, "instead": {"construct": "14"},

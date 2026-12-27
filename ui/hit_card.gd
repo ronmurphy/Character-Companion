@@ -1339,7 +1339,7 @@ static func _conds_put(r: Dictionary, s: Dictionary, st: Dictionary, when: Strin
 		if r.get("turns", false) == true:
 			s["turned"] = true  # (a card's word for it, _cond_words)
 		s["cond_dev"] = str(r.get("dev", ""))
-		s["cond_by"] = {"dev": str(r.get("dev", "")), "spell": str(r.get("attack", "")).substr(0, 60)} if r.get("conc", false) == true or (r.get("turns", false) == true and str(r.get("ed", "")) == "2024") else {}
+		s["cond_by"] = {"dev": str(r.get("dev", "")), "spell": str(r.get("conc_sp", r.get("attack", ""))).substr(0, 60)} if r.get("conc", false) == true or (r.get("turns", false) == true and str(r.get("ed", "")) == "2024") else {}
 		# A spell with no concentration to end it (2024 Color Spray): off after its own turns, else it
 		# stayed until the DM took it off (Duet's SRD gaps, 2026-12-20, #1).
 		s["cond_left"] = clampi(int(r.get("cond_left", -1)), 1, 100) if int(r.get("cond_left", -1)) > 0 else -1

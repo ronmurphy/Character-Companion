@@ -818,6 +818,14 @@ static func attack_kind(a: Dictionary) -> String:
 		return "melee"
 	return ""
 
+# A spell attack, not a weapon's: 2014's stat blocks say so ("Ranged Spell Attack"); 2024's only say "Ranged Attack
+# Roll", so there it's one whose damage has nothing bludgeoning, piercing or slashing (Hurl Flame, a Priest's Radiant Flame).
+static func spell_hit(a: Dictionary, by: Dictionary) -> bool:
+	var desc := str(a.get("desc", "")).strip_edges()
+	if desc.contains(" Attack Roll:"):
+		return desc.begins_with("Ranged") and by.size() > 0 and not by.keys().any(func(x): return str(x).to_lower() in ["bludgeoning", "piercing", "slashing"])
+	return desc.contains(" Spell Attack:")
+
 # A melee attack's reach, in squares ("reach 10 ft." on the attack; 5 ft. without).
 static func attack_reach(mv, a: Dictionary) -> int:
 	var m := RegEx.create_from_string("reach (\\d+) ft").search(str(a.get("desc", "")))
@@ -1095,7 +1103,7 @@ static func _legendary(mv, tk: Dictionary, st: Dictionary, state: Dictionary) ->
 		if a.has("dc"):
 			info.append("DC %d %s" % [int(a.dc.n), str(a.dc.ab)])
 		for d in a.get("dmg", []):
-			info.append("%s %s" % [d.dice, d.type])
+			info.append(("%s %s" % [d.dice, d.type]).strip_edges())
 		if not a.has("hit") and not a.has("dmg"):
 			var rec := MonsterSaves.read(a)
 			if rec.is_empty() or MonsterSaves.short(rec) == "":
@@ -2164,8 +2172,8 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	state.erase("asked")
 	state.erase("goes_sent")
 	if total > 0 or not goes.is_empty() or not rec.is_empty():  # (a hit of nothing still puts its Prone on: a weakened wolf's)
-		var send := {"attack": str(a.name), "dmg": total, "type": " and ".join(by.keys()), "by": by, "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
-			"magic": magic_hits(st), "kind": attack_kind(a)}
+		var send := {"attack": str(a.name), "dmg": total, "type": types_said(by), "by": by, "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
+			"magic": magic_hits(st), "kind": attack_kind(a), "spell_hit": spell_hit(a, by)}
 		if a.has("dc"):
 			send["dc_n"] = int(a.dc.n)
 			send["dc_ab"] = str(a.dc.ab)
@@ -2309,7 +2317,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": to_name,
 			"attack": str(send.attack), "dmg": int(d.dmg), "type": str(d.type), "parts": d.parts, "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
 			"rolls": send.get("rolls", []), "id": str(state.get("log_id", "")), "magic": send.get("magic", false),  # a miss line becomes this hit
-			"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk), "sees": sees_true(mv, tk), "cover": int(send.get("cover", 0)), "nat20": send.get("nat20", false) == true}  # for its reactions (core/reactions.gd for_hit)
+			"kind": str(send.get("kind", "")), "spell_hit": send.get("spell_hit", false) == true, "unseen": unseen(mv, tk), "sees": sees_true(mv, tk), "cover": int(send.get("cover", 0)), "nat20": send.get("nat20", false) == true}  # for its reactions (core/reactions.gd for_hit)
 		if send.get("dc", false) and not send.has("roll"):
 			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
 		_lowers(h, send, d.get("fail", false) == true)
@@ -2324,7 +2332,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 				if not state.has("sent"):
 					state["sent"] = gid
 		elif d.get("fail", false) == true and send.get("rec") is Dictionary and (few or not send.rec.has("upto")) and _spared_by(net, send.rec, to_dev) == "":
-			_put_on(net, tk, send.rec, to_id, str(state.sent))  # the DM's own "Failed": Wing Attack's Prone too
+			_put_on(net, tk, MonsterSaves.fit(send.rec, net.sheet_for(to_dev)), to_id, str(state.sent))  # the DM's own "Failed": Wing Attack's Prone too
 		if send.has("roll"):
 			CP.struck(net._turn_key(), str(tk.get("id", "")), to_dev)
 		state.erase("log_id")
@@ -2390,6 +2398,10 @@ static func _lowers(h: Dictionary, send: Dictionary, failed: bool) -> void:
 # immunity or vulnerability to either counts for that one only (SRD 5.1 and 5.2: "damage of that type is halved";
 # the SRD read, 2026-12-25: a raging barbarian took a "piercing and fire" bite in full). half: the DM's Saved, each
 # type halved and rounded down on its own, as a player's own save has it (core/table_net.gd take_hit).
+# (2024's half-dragon: 2d6 of a type the DM chose, which the app doesn't know: "slashing".)
+static func types_said(by: Dictionary) -> String:
+	return " and ".join(by.keys().filter(func(k): return str(k) != ""))
+
 static func hit_dmg(send: Dictionary, half := false) -> Dictionary:
 	var by: Dictionary = send.by if send.get("by") is Dictionary else {}
 	var cut := 2 if half else 1
@@ -2435,7 +2447,7 @@ static func send_parked(mv, tk: Dictionary, d: Dictionary) -> void:
 	var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": str(send.to),
 		"attack": str(send.attack), "dmg": int(send.dmg), "type": str(send.type), "parts": hit_dmg(send).parts, "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
 		"rolls": send.get("rolls", []), "id": str(send.get("log_id", "")), "magic": send.get("magic", false),
-		"kind": str(send.get("kind", "")), "unseen": unseen(mv, tk), "cover": int(send.get("cover", 0)), "nat20": send.get("nat20", false) == true}
+		"kind": str(send.get("kind", "")), "spell_hit": send.get("spell_hit", false) == true, "unseen": unseen(mv, tk), "cover": int(send.get("cover", 0)), "nat20": send.get("nat20", false) == true}
 	var asks := _asks(mv, send, str(send.to_dev))
 	h["then_save"] = asks
 	_lowers(h, send, false)
@@ -2646,6 +2658,7 @@ static func _ask(mv, tk: Dictionary, state: Dictionary, dev: String) -> void:
 	var cov := int(save_cover(mv, tk, state, send, _token_of(mv, dev)).n)
 	var rec: Dictionary = send.get("rec", {})
 	var ab: String = MonsterSaves.ab_for(rec, net.sheet_for(dev)) if rec.has("alt") else str(send.dc_ab)
+	rec = MonsterSaves.fit(rec, net.sheet_for(dev))
 	var few := MonsterSaves.few(rec, net.sheet_for(dev))
 	var ids: Array = net.call_save([dev], {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")),
 		"what": str(send.attack), "ab": ab, "dc": int(send.dc_n), "dmg": int(send.dmg) if not few else 0, "type": str(send.type), "parts": hit_dmg(send).parts if not few else [], "half": send.get("half", true), "cover": cov,
@@ -3798,10 +3811,10 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		if low != "":
 			total = Play.parts_sum(by.values().map(func(n): return {"n": n}))
 			lines.append([low, 13, t.text2])
-		var types := by.keys()
+		var types := types_said(by)
 		if total > 0:
-			lines.append(["Damage: %d %s" % [total, " and ".join(types)], 15, t.text])
-			rolls.append(CombatLog.roll("damage", "%d %s (the DM's dice)" % [total, " and ".join(types)], "", false, true))
+			lines.append(["Damage: %d %s" % [total, types], 15, t.text])
+			rolls.append(CombatLog.roll("damage", "%d %s (the DM's dice)" % [total, types], "", false, true))
 		if not miss:
 			lines.append_array(save_lines(t, goes, str(state.target), rolls, "the app's dice"))
 		state.lines = lines
@@ -3811,8 +3824,8 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		state.erase("goes_sent")
 		state.erase("asked")
 		if total > 0 or not goes.is_empty():
-			state["send"] = {"attack": str(a.name), "dmg": total, "type": " and ".join(types), "by": by, "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
-				"magic": magic_hits(st), "kind": attack_kind(a)}
+			state["send"] = {"attack": str(a.name), "dmg": total, "type": types, "by": by, "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
+				"magic": magic_hits(st), "kind": attack_kind(a), "spell_hit": spell_hit(a, by)}
 			if a.has("dc"):
 				state.send["half"] = saves_half(a)
 			_power_put(state.send, a, rec)

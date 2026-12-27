@@ -471,7 +471,7 @@ func _init() -> void:
 		ok(y + " Resistance (Fire): resistance to fire", "Fire" in Rules.compute(ch).defenses.resistances, Rules.compute(ch).defenses.resistances)
 		var pr2 := {"name": "Potion of Resistance", "id": "pr2", "type": "Potion", "quantity": 1}
 		ItemPlay.drink(ch, pr2, "Cold")
-		ok(y + " Resistance, the DM's pick (Cold): only the last one drunk", "Cold" in Rules.compute(ch).defenses.resistances and not ("Fire" in Rules.compute(ch).defenses.resistances), Rules.compute(ch).defenses.resistances)
+		ok(y + " Resistance, the DM's pick (Cold): beside the fire's (Duet's list, 2026-12-27, #25)", "Cold" in Rules.compute(ch).defenses.resistances and "Fire" in Rules.compute(ch).defenses.resistances, Rules.compute(ch).defenses.resistances)
 		Play.long_rest(ch)
 
 		var ac0 := int(Rules.compute(ch).armorClass.total)

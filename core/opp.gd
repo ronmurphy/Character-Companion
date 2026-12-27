@@ -77,8 +77,10 @@ static func able(net, rec: Dictionary, tk: Dictionary, how := {}) -> Array:
 		if not npc.is_empty() and str(npc.get("mood", "indifferent")) != "hostile":
 			return []
 	# Both years: "a creature that you can see": not an invisible one leaving, nor from a blinded one.
+	# 2024's hidden is Invisible too, but one whose passive Perception finds them sees them: judged one by one below.
 	var id := str(tk.get("id", ""))
-	if "Invisible" in _conds(net, id) or load("res://ui/fx/map_shade.gd").veiled(tk):
+	var hidden: bool = how.get("mine", false) and load("res://core/hide.gd").only(net.ch)
+	if ("Invisible" in _conds(net, id) and not hidden) or load("res://ui/fx/map_shade.gd").veiled(tk):
 		return []
 	if slips_by(net, tk, how.get("mine", false) or tk.get("me", false)):
 		return []
@@ -97,7 +99,7 @@ static func able(net, rec: Dictionary, tk: Dictionary, how := {}) -> Array:
 		if oid in held or oid == id or (net.role == "host" and not net.present(o)):
 			continue
 		if hid > 0 and is_monster(o) and load("res://core/hide.gd").from(hid, o, _conds(net, oid)):
-			continue  # 2014, hidden from this one (2024's is Invisible, above)
+			continue  # hidden from this one (both years)
 		if o.has("of") or (o.has("hp") and int(o.hp) <= 0) or reacted(net, o, used) or away.has(oid) or (how.has("down") and how.down.call(o) != ""):
 			continue
 		var oc := _conds(net, oid)

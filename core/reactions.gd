@@ -144,7 +144,8 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 		if k.get("fall", false) and (not h.has("fall") or int(h.get("taken", 0)) <= 0):
 			continue
 		# A ranged weapon attack only (2014 Deflect Missiles): not a melee one. Unknown kind: offered.
-		if k.get("ranged", false) and str(h.get("kind", "")) == "melee":
+		# Nor a spell's (a barbed devil's Hurl Flame).
+		if k.get("ranged", false) and (str(h.get("kind", "")) == "melee" or h.get("spell_hit", false) == true):
 			continue
 		# "An attacker that you can see" (Uncanny Dodge, both years; Duet's SRD gaps, 2026-12-20, #19).
 		if name == "Uncanny Dodge" and (Play.has_condition(ch, "Blinded") or h.get("unseen", false) == true):
@@ -167,7 +168,7 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 		out.append(e)
 		seen[name] = true
 	# Gloves of Missile Snaring (both years): "a ranged weapon attack hits you", 1d10 + your Dexterity modifier less. Unknown kind: offered.
-	if not save and str(h.get("kind", "")) != "melee" and _type_ok(KNOWN["Deflect Attacks"], dmg_type) and not ItemRules.wearing(ch, "Gloves of Missile Snaring").is_empty():
+	if not save and str(h.get("kind", "")) != "melee" and h.get("spell_hit", false) != true and _type_ok(KNOWN["Deflect Attacks"], dmg_type) and not ItemRules.wearing(ch, "Gloves of Missile Snaring").is_empty():
 		out.append({"name": "Gloves of Missile Snaring", "kind": "feature", "effect": "reduce", "roll": "1d10", "plus": "dex", "cost": "your reaction"})
 	out.append_array(cutting(ch, h, true))
 	return out

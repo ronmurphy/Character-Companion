@@ -53,7 +53,7 @@ const SWITCHES := {
 	"Boots of Speed": {"all": {"on": "bonus", "off": "bonus", "verbs": ["Click the heels", "Click them again"], "state": "on",
 		"mods": [["multiply", "speed-walking", 2]], "opp_dis": true,
 		"text": "Your walking speed doubles, and opportunity attacks against you have disadvantage. 10 minutes of it in all, then not again until a long rest."}},
-	"Animated Shield": {"all": {"on": "bonus", "off": "bonus", "verbs": ["Animate", "Take it back"], "state": "hovering", "rounds": 10,
+	"Animated Shield": {"all": {"on": "bonus", "off": "bonus", "verbs": ["Animate", "Take it back"], "state": "hovering", "rounds": 10, "out": "Incapacitated",
 		"text": "It hovers in your space and protects you as if you held it: your hands are free. For 1 minute, until you end it (a bonus action), or until you're incapacitated."}},
 	"Winged Boots": {"2014": {"on": "free", "off": "free", "verbs": ["Fly", "Land"], "state": "flying", "mods": [["set", "innate-speed-flying", "walk"]],
 			"text": "A flying speed equal to your walking speed. 4 hours of flight in all (each flight uses at least 1 minute); 2 hours come back for every 12 the boots aren't used."},
@@ -466,9 +466,13 @@ static func set_switch(ch: Dictionary, it: Dictionary, on: bool, fight_id := "",
 	_put(ch, all_on(ch) + [r])
 	return _cond_on(ch, e)
 
+# Two potions of one kind that do the same: the same damage type, Strength or weapon.
+static func _does_same(a: Dictionary, b: Dictionary) -> bool:
+	return ["pick", "score", "blade"].all(func(k): return a.get(k) == b.get(k))
+
 # Drink a potion that lasts (one is used up by the caller): in play from now. pick: the damage type
-# for Resistance (the DM's choice). Returns {said, temp (temporary HP to give), hours (rolled), rec}.
-static func drink(ch: Dictionary, it: Dictionary, pick := "", fight_id := "", round := 0) -> Dictionary:
+# for Resistance (the DM's choice). blade: an Oil of Sharpness's weapon. Returns {said, temp (temporary HP to give), hours (rolled), rec}.
+static func drink(ch: Dictionary, it: Dictionary, pick := "", fight_id := "", round := 0, blade := "") -> Dictionary:
 	var name := str(it.get("name", ""))
 	var fam := potion_fam(name)
 	var e := potion_entry(fam, year_of(ch))
@@ -482,12 +486,16 @@ static func drink(ch: Dictionary, it: Dictionary, pick := "", fight_id := "", ro
 		r["pick"] = pick if pick != "" else ItemRules.picked(it)
 	if e.get("score", false):
 		r["score"] = giant_score(name)
+	if blade != "":
+		r["blade"] = blade
 	var out := {"said": _cond_on(ch, e), "temp": 0, "hours": r.hours, "rec": r}
-	# One of a kind at a time: drinking the same potion again starts it over, and what's left of its temporary hit
-	# points goes with the new one.
-	if all_on(ch).any(func(x): return str(x.get("kind", "")) == "potion" and str(x.get("fam", "")) == fam and str(x.get("key", "")) == str(_st(ch).get("tempFrom", "-"))):
+	# The same potion again starts it over, and what's left of its temporary hit points goes with the new one. Not one
+	# that does something else: resistance to another damage type, another giant's Strength (the higher one counts), oil
+	# on another weapon.
+	var same := func(x) -> bool: return str(x.get("kind", "")) == "potion" and str(x.get("fam", "")) == fam and _does_same(x, r)
+	if all_on(ch).any(func(x): return same.call(x) and str(x.get("key", "")) == str(_st(ch).get("tempFrom", "-"))):
 		ch.state["tempFrom"] = r.key
-	_put(ch, all_on(ch).filter(func(x): return not (str(x.get("kind", "")) == "potion" and str(x.get("fam", "")) == fam)) + [r])
+	_put(ch, all_on(ch).filter(func(x): return not same.call(x)) + [r])
 	if int(e.get("temp", 0)) > 0:
 		out.temp = int(e.temp)
 	return out
@@ -700,10 +708,11 @@ static func end_these(ch: Dictionary, gone: Array) -> String:
 	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
 	return _conds_after(ch, gone, my_turn != "")
 
-# An Undo of an end. What's on again by now (cast or drunk since) stays the new one. The lethargy a Haste's
+# An Undo of an end. What's on again by now (cast or drunk since) stays the new one; a potion that does something else
+# (drink) isn't that one. The lethargy a Haste's
 # end brought goes with it.
 static func undo_end(ch: Dictionary, back: Array) -> void:
-	back = back.filter(func(r): return not all_on(ch).any(func(x): return str(x.get("key", "")) == str(r.get("key", "")) or (str(x.get("kind", "")) == str(r.get("kind", "")) and str(r.get("kind", "")) != "switch" and str(x.get("fam", x.get("name", ""))) == str(r.get("fam", r.get("name", ""))) and str(x.get("from", "")) == str(r.get("from", "")))))
+	back = back.filter(func(r): return not all_on(ch).any(func(x): return str(x.get("key", "")) == str(r.get("key", "")) or (str(x.get("kind", "")) == str(r.get("kind", "")) and str(r.get("kind", "")) != "switch" and str(x.get("fam", x.get("name", ""))) == str(r.get("fam", r.get("name", ""))) and str(x.get("from", "")) == str(r.get("from", "")) and (str(r.get("kind", "")) != "potion" or _does_same(x, r)))))
 	var tired := records(ch).filter(func(x): return x.get("tired", false) and back.any(func(r): return str(x.name) == "Lethargy (%s ended)" % str(r.get("name", ""))))
 	_put(ch, all_on(ch).filter(func(x): return not (x in tired)) + back)
 	_conds_after(ch, tired, false)
@@ -940,10 +949,10 @@ static func lit(ch: Dictionary, it: Dictionary) -> Dictionary:
 			return r
 	return {}
 
-# A condition came on: a paladin's own that end with it (2014's Sacred Weapon with Unconscious, 2024's Divine Sense
-# with Incapacitated or any that has it: incap). The records ended, for an undo.
+# A condition came on: what ends with it (2014's Sacred Weapon with Unconscious; 2024's Divine Sense and an Animated
+# Shield with Incapacitated or any that has it: incap). The records ended, for an undo.
 static func cond_ends(ch: Dictionary, name: String, incap: bool) -> Array:
-	var gone := records(ch).filter(func(r): return str(r.get("kind", "")) == "feature" and str(entry_of(ch, r).get("out", "")) in [name, "Incapacitated" if incap else name])
+	var gone := records(ch).filter(func(r): return str(r.get("kind", "")) in ["feature", "switch"] and str(entry_of(ch, r).get("out", "")) in [name, "Incapacitated" if incap else name])
 	if gone.size():
 		_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
 	return gone
@@ -954,6 +963,11 @@ static func fire_on(ch: Dictionary, it: Dictionary) -> bool:
 	if fam == "" or not switch_entry(fam, year_of(ch)).get("fire", false):
 		return true
 	return is_on(ch, str(it.get("id", "")))
+
+# 2014's Enhance Ability, Cat's Grace: "it also doesn't take damage from falling 20 feet or less if it isn't
+# incapacitated". ft: how far they fell (0: no fall).
+static func soft_fall(ch: Dictionary, ft: int) -> bool:
+	return ft > 0 and ft <= 20 and load("res://core/play.gd").cant_act(ch) == "" and records(ch).any(func(r): return entry_of(ch, r).get("soft_fall", false) == true)
 
 # ---------- words ----------
 

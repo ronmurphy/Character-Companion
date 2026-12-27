@@ -5,6 +5,7 @@
 # shares them out here and shows a row each on its card (ui/hit_card.gd pool_attack).
 extends RefCounted
 
+const U := preload("res://core/util.gd")
 const Rules := preload("res://core/engine.gd")
 const Play := preload("res://core/play.gd")
 const Fight := preload("res://core/fight.gd")
@@ -90,6 +91,14 @@ static func seen(net, id: String, unmoved: Array, conds: Array) -> Dictionary:
 # Fey Ancestry and the like: "magic can't put you to sleep".
 static func _sleepless(sh: Dictionary) -> bool:
 	return _says(sh.get("features", []), "description")
+
+# Why 2024's Sleep does nothing to them: an elf's Trance ("You don't need to sleep"), a Fey Ancestry of 2014's, or an
+# Immunity to Exhaustion. "" when it can.
+static func no_sleep(sh: Dictionary) -> String:
+	if _sleepless(sh) or U.ag(sh, "features").any(func(f): return f is Dictionary and RegEx.create_from_string("(?i)(don.{1,7}t|no longer) need to sleep").search(str(f.get("description", ""))) != null) \
+			or RegEx.create_from_string("(?i)\\b(elf|drow)\\b").search(str(U.dg(sh, "identity").get("species", ""))) != null:
+		return "you don't sleep"
+	return "you can't be exhausted" if Play.immune_to(sh, "Exhaustion") != "" else ""
 
 static func _says(list, field: String) -> bool:
 	return list is Array and (list as Array).any(func(x): return x is Dictionary and (str(x.get("name", "")) == "Fey Ancestry" \

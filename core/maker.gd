@@ -671,14 +671,17 @@ static func _grown(ch: Dictionary, rec: Dictionary, total: int, ci: int) -> void
 		_species_grown(ch, rec, total)
 	_class_grown(ch, rec, ci)
 
+# What a species' own spells are cast with: the ability it says, or the best of the three.
+static func _species_ability(ch: Dictionary, sp: Dictionary) -> String:
+	var ab := str(sp.get("spell_ability", ""))
+	return ab if ab != "" else _best_of(ch, ["int", "wis", "cha"])
+
 static func _species_grown(ch: Dictionary, rec: Dictionary, total: int) -> void:
 	var c: Dictionary = ch.made
 	var sp := species_of(c)
 	var sname := str(ch.identity.species)
 	var lin := lineage_of(c)
-	var ab := str(sp.get("spell_ability", ""))
-	if ab == "":
-		ab = _best_of(ch, ["int", "wis", "cha"])
+	var ab := _species_ability(ch, sp)
 	for s in sp.get("spells", []) + lin.get("spells", []):
 		if int(s.level) == total:
 			_own_spell(ch, s, sname, ab, rec)
@@ -1018,6 +1021,33 @@ static func catch_up(ch: Dictionary) -> int:
 				ch["modifiers"] = U.ag(ch, "modifiers") + [e]
 				n += 1
 		n += _late_uses(ch, cls)
+	return n + _late_free(ch)
+
+# A species' own spell that the class had always ready first (a High Elf's Misty Step, on a temperate land): its free
+# casting was lost until 2026-12-27, and with a change of land the spell itself. How many came back.
+static func _late_free(ch: Dictionary) -> int:
+	if not (ch.get("made") is Dictionary):
+		return 0
+	var sp := species_of(ch.made)
+	var sname := str(U.dg(ch, "identity").get("species", ""))
+	var moved: bool = U.dg(ch, "state").has("land") and land_class(ch) >= 0
+	var n := 0
+	for s in sp.get("spells", []) + lineage_of(ch.made).get("spells", []):
+		if int(s.level) > Rewards.level_of(ch) or not (s.get("once", false) or s.get("prof", false)):
+			continue
+		var rows: Array = U.ag(ch, "spells").filter(func(x): return str(x.get("name", "")) == str(s.name) and not x.get("apart", false))
+		if rows.any(func(x): return sname in [str(x.get("source", "")), str(U.dg(x, "readyBy").get("from", "")), str(U.dg(x, "usesBy").get("from", ""))]):
+			continue
+		var ready: bool = rows.size() > 0 and rows[0].get("alwaysPrepared", false) == true
+		if (ready and rows[0].get("uses") != null) or (not ready and not moved):
+			continue  # (gone or not ready with no change of land: that was somebody's choice)
+		var rec := {}
+		for r in U.ag(ch, "levelUps"):
+			if int(U.num(r.get("total", 0))) == int(s.level):
+				rec = {"id": str(r.get("id", ""))}
+		_own_spell(ch, s, sname, _species_ability(ch, sp), rec)
+		ch.spells.append_array(U.ag(rec, "spells"))
+		n += 1
 	return n
 
 # The uses `class_uses` and `sub_uses` learned to count from 2026-12-24 on, for one made before: with the level each comes at.
@@ -1589,9 +1619,19 @@ static func change_land(ch: Dictionary, to: String) -> void:
 		return
 	var was: Array = land_at("2024", land(ch)).values().reduce(func(a, b): return a + b, [])
 	for sp in ch.spells.duplicate():
-		if not (str(sp.name) in was) or not sp.get("alwaysPrepared", false) or not "Druid" in [str(sp.get("source", "")), str(U.dg(sp, "readyBy").get("from", ""))]:
-			continue
-		if sp.get("readyBy") is Dictionary:
+		if not (str(sp.name) in was) or not sp.get("alwaysPrepared", false) or str(U.dg(sp, "readyBy").get("from", sp.get("source", ""))) != "Druid":
+			continue  # (one the druid picked, made ready by their species: not the land's)
+		if sp.get("usesBy") is Dictionary:  # a species' spell too: that, on its own, from here on
+			if sp.get("readyBy") is Dictionary:
+				sp["readyBy"] = {"id": sp.usesBy.id, "prepared": sp.readyBy.get("prepared", false), "from": sp.usesBy.from}
+			else:
+				sp.merge({"source": sp.usesBy.from, "ability": sp.usesBy.ability}, true)
+				if str(sp.usesBy.id) != "":
+					sp["levelUp"] = str(sp.usesBy.id)
+				else:
+					sp.erase("levelUp")
+			sp.erase("usesBy")
+		elif sp.get("readyBy") is Dictionary:
 			sp.alwaysPrepared = false
 			sp.prepared = sp.readyBy.prepared
 			sp.uses = null
@@ -1607,9 +1647,28 @@ static func change_land(ch: Dictionary, to: String) -> void:
 		var rec := {"id": by[lv]} if by.has(lv) else {}
 		_sub_spells(ch, rec, "2024", "Druid", _sub_of(ch.classes[ci]), lv)
 		ch.spells.append_array(U.ag(rec, "spells"))
+		for sp in ch.spells:
+			if str(sp.name) in land_at("2024", to).get(str(lv), []) and not sp.get("apart", false):
+				_land_first(ch, sp, str(rec.get("id", "")))
 	for m in U.ag(ch, "modifiers"):
 		if str(m.get("type", "")) == "resistance" and str(m.get("source", m.get("from", ""))) == "Nature's Ward":
 			m.subType = LAND_WARD[to]
+
+# A land's spell that's on the sheet as their species' own (or a feat's), from a later level than the land's (id: its
+# level-up): the land's again, with the free casting on it (`usesBy`), so − takes back only that.
+static func _land_first(ch: Dictionary, sp: Dictionary, id: String) -> void:
+	var by = sp.get("readyBy")
+	var its := str(by.id) if by is Dictionary else str(sp.get("levelUp", ""))
+	var order := [""] + U.ag(ch, "levelUps").map(func(r): return str(r.get("id", "")))
+	if not sp.get("alwaysPrepared", false) or sp.get("uses") == null or sp.has("usesBy") or order.find(its) <= order.find(id):
+		return
+	sp["usesBy"] = {"id": its, "from": str(by.from if by is Dictionary else sp.get("source", "")), "ability": sp.get("ability")}
+	if by is Dictionary:
+		sp["readyBy"] = {"id": id, "prepared": by.get("prepared", false), "from": "Druid"}
+		return
+	sp.merge({"source": "Druid", "ability": "wis", "levelUp": id}, true)
+	if id == "":
+		sp.erase("levelUp")
 
 static func _sub_spell(ch: Dictionary, rec: Dictionary, name: String, cn: String, more := {}) -> void:
 	var e := SrdSpells.find(name, _year(ch))
@@ -1628,7 +1687,8 @@ static func _class_spell(e: Dictionary, cn: String) -> Dictionary:
 	return x
 
 # A spell that's always ready from now on. One the class had picked already is that spell, made ready
-# (its place is free again), not a second row; `readyBy` is the level-up it came with (shrink).
+# (its place is free again), not a second row; `readyBy` is the level-up it came with (shrink). Always ready already (a
+# circle's Misty Step, then a High Elf's own): the free casting comes on it, `usesBy` whose (2026-12-27: it was lost).
 static func _give_spell(ch: Dictionary, rec: Dictionary, x: Dictionary, source: String) -> void:
 	for old in ch.spells:
 		if old.name == x.name and not old.get("apart", false):
@@ -1637,6 +1697,9 @@ static func _give_spell(ch: Dictionary, rec: Dictionary, x: Dictionary, source: 
 				old["alwaysPrepared"] = true
 				old["prepared"] = true
 				old["uses"] = x.uses
+			elif x.get("uses") != null and old.get("uses") == null:
+				old["uses"] = x.uses
+				old["usesBy"] = {"id": str(rec.get("id", "")), "from": source, "ability": x.get("ability")}
 			return
 	_put(ch, rec, "spells", x, source)
 
@@ -1847,6 +1910,10 @@ static func shrink(ch: Dictionary) -> void:
 	var made: bool = ch.get("made") is Dictionary
 	var still := U.ag(ch, "levelUps").map(func(x): return str(x.get("id", "")))
 	for sp in U.ag(ch, "spells"):
+		var free = sp.get("usesBy")
+		if free is Dictionary and str(free.id) != "" and not str(free.id) in still:
+			sp.uses = null
+			sp.erase("usesBy")
 		var by = sp.get("readyBy")
 		if by is Dictionary and str(by.id) != "" and not str(by.id) in still:
 			sp.alwaysPrepared = false
@@ -1892,6 +1959,9 @@ static func species_off(ch: Dictionary) -> void:
 	for k in ["modifiers", "resources", "spells"]:
 		ch[k] = ch[k].filter(stays)
 	for sp in ch.spells:
+		if sp.get("usesBy") is Dictionary and str(sp.usesBy.get("from", "")) in marks:
+			sp.uses = null
+			sp.erase("usesBy")
 		if sp.get("readyBy") is Dictionary and str(sp.readyBy.get("from", "")) in marks:
 			sp.alwaysPrepared = false
 			sp.prepared = sp.readyBy.prepared

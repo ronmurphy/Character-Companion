@@ -1156,9 +1156,7 @@ func drink_item(id: String) -> bool:
 		_changed()
 		_toast(str(it.name), "It's a %s now, for good." % str(blade.name), "", 6.0)
 		return true
-	var r: Dictionary = ItemPlay.drink(ch, it, pick, _fight_id(), maxi(0, _fight_round()))
-	if blade is Dictionary:
-		r.rec["blade"] = str(blade.id)
+	var r: Dictionary = ItemPlay.drink(ch, it, pick, _fight_id(), maxi(0, _fight_round()), str(blade.id) if blade is Dictionary else "")
 	var lines := [[ItemPlay.text_of(ch, r.rec), t.text]]
 	if int(r.temp) > 0:
 		lines.append(["You gain %d temporary HP" % int(r.temp) if Play.give_temp(ch, int(r.temp), str(r.rec.key)) else "Your temporary HP are already %d or more: they stay" % int(r.temp), t.accent])
@@ -3815,7 +3813,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 				h["save_only"] = int(h.dmg) <= 0
 				h["from_dev"] = net.my_id()
 				if h.get("conc", false) == true:
-					net.hold_on(dev, str(sp.name))  # off when this concentration ends
+					net.hold_on(dev, str(h.get("conc_sp", sp.name)))  # off when this concentration ends
 			h.erase("cond")
 		if str(how.get("save_ab", "")).to_lower().begins_with("dex"):
 			var cov := int(TargetPick.cover_of(get_tree(), "" if at is Vector2 else _my_token_id(net), str(tk.get("id", "")), at).get("n", 0))
@@ -6075,9 +6073,10 @@ func _damage_roll(a: Dictionary, crit: bool) -> Array:
 
 # What takes a die off each of your damage rolls (core/lasting.gd: 2024's Weakening Breath, Ray of Enfeeblement), and
 # half of a Strength weapon's (2014's ray). r: the damage as rolled, [words, total].
-func _weaker(r: Array) -> Array:
+# ours: rolled by the app, as Magic Missile's darts and Scorching Ray's rays are.
+func _weaker(r: Array, ours := false) -> Array:
 	for d in Lasting.dice(Play.conditions(ch)):
-		var off: Array = await _roll_text_real(d, "Weakened: off your damage")
+		var off: Array = _roll_text(d) if ours else await _roll_text_real(d, "Weakened: off your damage")
 		r[1] = maxi(0, int(r[1]) - int(off[1]))
 		r[0] = "%s, less %s (Weakened): %d" % [r[0], off[0], r[1]]
 	return r
@@ -8511,6 +8510,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				var r0: Array = darts0[k].duplicate()
 				if once > 0 and k == 0:
 					r0[1] = int(r0[1]) + once
+				r0 = await _weaker(r0, true)
 				each.append(str(r0[1]))
 				sum += int(r0[1])
 				if not to.is_empty():
@@ -8560,6 +8560,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				var now_r: Array = em1.rolls[q]
 				if not (q in em1.did):
 					continue
+				rays[q].r = now_r
 				rays[q].dmg += int(now_r[1]) - int(was_r[1])
 				sum += int(now_r[1]) - int(was_r[1])
 				each[int(rays[q].at)] = str(each[int(rays[q].at)]).replace(str(was_r[1]), str(now_r[1]))
@@ -8574,7 +8575,22 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 					best = ray
 			best.dmg = int(best.dmg) + once
 			best.rolls = best.rolls + [CombatLog.roll("damage", "+%d %s" % [once, str(sp.computed.damage.onceWhy)])]
+			best["once"] = once
 			sum += once
+		var weak := []
+		for ray in rays:  # Weakened: a die off each ray's damage (what goes with it, Hex's, is no roll of the spell's)
+			var own := int(ray.r[1]) + int(ray.get("once", 0))
+			var w0: Array = await _weaker([str(ray.r[0]), own], true)
+			if int(w0[1]) == own:
+				continue
+			ray.dmg = int(ray.dmg) - own + int(w0[1])
+			sum += int(w0[1]) - own
+			weak.append(own - int(w0[1]))
+			ray.rolls = ray.rolls + [CombatLog.roll("damage", "−%d Weakened" % weak[-1])]
+		if weak.size():
+			lines.append(["Weakened: %s off" % ", ".join(weak), t.text2])
+		elif sp.get("attack") == null and Lasting.dice(Play.conditions(ch)).size():
+			lines.append(["Weakened: %s off each, in these" % ", ".join(Lasting.dice(Play.conditions(ch))), t.text2])
 		if sp.get("attack") != null:
 			lines.append(["To hit: " + ", ".join(hits), hit_col()])
 			lines.append(["Damage: %s each: %s %s, for the rays that hit" % [dice, " + ".join(each), typ], dmg_col()])
@@ -9282,9 +9298,10 @@ func _empower(sp: Dictionary, typ: String, rolls: Array, titles := [], whole := 
 		HoldTurn.let_go(hold)
 		if again.is_empty():
 			return out
-		out.rolls = [[str(again[0]) + str(d.rest), again[1]]]
+		var less := Metamagic.still_less(str(d.rest), int(again[1]))
+		out.rolls = [[str(again[0]) + str(less[0]), less[1]]]
 		out.cost = 1
-		out.lines = [["Empowered Spell: %d, not %d" % [int(again[1]), int(rolls[0][1])], t.accent]]
+		out.lines = [["Empowered Spell: %d, not %d" % [int(less[1]), int(rolls[0][1])], t.accent]]
 	else:
 		var was := []
 		var now := []
@@ -9690,6 +9707,8 @@ func _sc_how(sp: Dictionary, sc: Dictionary, conds: Array) -> Dictionary:
 		x["fate"] = {"hit": true, "how": ""}  # the DM's card settles it (ui/hit_card.gd _by_hp)
 	x.merge({"cond": conds, "conc": sp.get("concentration") == true,
 		"cond_note": str(sc.get("note", "")).replace("your spell save DC", "DC %d" % dc)})
+	if sp.has("held"):  # a Crystal Ball's Suggestion: over when that concentration is
+		x.merge({"conc": true, "conc_sp": str(sp.held)}, true)
 	if str(sc.get("fail", "")) != "":
 		x["fail"] = str(sc.fail)
 	if sc.get("stays") is Array and (sc.stays as Array).size():
@@ -9884,8 +9903,8 @@ func summon_turn(n: String, form := "") -> void:
 	for x in SrdSpells.summons_on(ch):
 		if str(x.name) == n:
 			rec = x
-	if i < 0 or rec.is_empty() or not is_inside_tree() or s.spells[i].computed.damage == null or _too_soon(n, str(rec.on)):
-		return
+	if i < 0 or rec.is_empty() or not is_inside_tree() or s.spells[i].computed.damage == null or (form != "Crush" and _too_soon(n, str(rec.on))):
+		return  # (its crush may come on the turn it's cast, both years: the user's ruling, 2026-12-27)
 	var sp: Dictionary = s.spells[i]
 	var move := SrdSpells.summon_move(sp)
 	var net = _table()

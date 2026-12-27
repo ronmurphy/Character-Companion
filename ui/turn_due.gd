@@ -456,7 +456,8 @@ static func _burst_on(net, x: Dictionary, h: Dictionary, got: Dictionary, rec: D
 	var id := str(x.id)
 	var tk: Dictionary = net.table_token(id)
 	var st: Dictionary = Monsters.now(net, tk)
-	var edge := SaveEdge.at(net, tk, str(h.ab), {"half": h.half == true, "type": str(h.type)})
+	var edge := SaveEdge.at(net, tk, str(h.ab), {"half": h.half == true, "type": str(h.type), "cond": rec.get("conds", []),  # (Brave, Fey Ancestry, Magic Resistance)
+		"magic": RegEx.create_from_string("(?i)\\bmagic(al|ally)?\\b").search(str(h.get("desc", ""))) != null})
 	var saved := SaveEdge.roll(edge, st, str(h.ab), int(h.dc), 0, 0, cov)
 	SaveEdge.stagger_used(net, id, edge)
 	var tot: int = saved.tot

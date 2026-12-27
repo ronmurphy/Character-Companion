@@ -322,6 +322,7 @@ static func attacks_per_turn(st: Dictionary) -> int:
 	if desc == "":
 		return 1
 	desc = RegEx.create_from_string("(replace|in place of) (one|two)[^.]*").sub(desc, "", true)
+	desc = RegEx.create_from_string("only one of which[^.]*").sub(desc, "", true)  # 2014's vampires: "can be a bite attack"
 	desc = RegEx.create_from_string("--[^-]*--").sub(desc, " ", true)
 	desc = RegEx.create_from_string("attacks:[^.]*").sub(desc, "attacks", true)
 	var nums := "|".join(_NUM.keys())

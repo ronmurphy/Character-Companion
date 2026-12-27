@@ -800,6 +800,10 @@ static func holds_of(e: Dictionary, n: String) -> Array:
 	var c := _cond_of(e, n)
 	return [] if c.is_empty() else [hold(e, n)] + (c.get("more", []) if c.get("more") is Array else [])
 
+# It has that condition from this very spell (a second Restrained of another's isn't the Web's).
+static func held_from(e: Dictionary, n: String, spell: String) -> bool:
+	return holds_of(e, n).any(func(h): return spell in [str(U.dg(h, "by").get("spell", "")), str(U.dg(h, "of").get("n", ""))])
+
 static func _more_put(c: Dictionary, l: Array) -> void:
 	if l.is_empty():
 		c.erase("more")

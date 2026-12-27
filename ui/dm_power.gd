@@ -14,6 +14,10 @@ const TargetPick := preload("res://ui/target_pick.gd")
 const Play := preload("res://core/play.gd")
 const Rules := preload("res://core/engine.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
+const Monsters := preload("res://core/monsters.gd")
+const Reminders := preload("res://core/reminders.gd")
+const Fight := preload("res://core/fight.gd")
+const U := preload("res://core/util.gd")
 
 static func _card():
 	return load("res://ui/dm_card.gd")
@@ -30,6 +34,10 @@ static func who(mv, tk: Dictionary, send: Dictionary, net) -> Array:
 	for r in _card().targets_for(mv, tk):
 		there[str(r.tk.get("id", ""))] = r
 	var aim: Dictionary = there.get(str(tk.get("target", "")), {})
+	var prey := ""  # a Swallow: the one it's grappling, the one it's going for if it holds more
+	if w.get("held", false) == true and net.in_fight():
+		var grip: Array = Reminders.holds(net, Fight.entry(net.fight, str(tk.get("id", "")))).map(func(h): return str(h.id))
+		prey = str(tk.target) if str(tk.get("target", "")) in grip else str((grip + [""])[0])
 	var inside := {}
 	if kind in ["cone", "line"] and not aim.is_empty() and not aim.out:
 		inside = _in_front(mv, tk, aim.tk, w, sq, walls)
@@ -55,7 +63,9 @@ static func who(mv, tk: Dictionary, send: Dictionary, net) -> Array:
 			"burst":
 				x.on = aimed or (not aim.is_empty() and not aim.out and _card().gap(aim.tk, r.tk, mv) * sq <= feet)
 			_:  # one creature, or words that don't say: who it's going for
-				x.on = aimed and (feet < 0 or x.far <= feet)
+				x.on = (aimed and (feet < 0 or x.far <= feet)) if prey == "" else id == prey
+				if prey != "" and not x.on:
+					x.why = "not in its grip"
 		if not x.on and kind != "burst" and feet >= 0 and x.far > feet:
 			x.why = "%d ft" % x.far
 		var spared := MonsterSaves.spared(send.get("rec", {}), net.sheet_for(dev))
@@ -100,8 +110,18 @@ static func safe_from(net, tk: Dictionary, send: Dictionary, dev: String) -> boo
 	var over: bool = rec.get("over", false) == true and not (rec.get("conds", []) as Array).any(func(c): return c in on)
 	for e in net.combat_log:
 		if str(e.get("k", "")) == "hit" and (e.get("saved", false) == true or (over and e.get("saved", true) == false)) and e.get("undone", false) != true and str(e.get("to_dev", "")) == dev \
-				and str(e.get("from_id", "")) == str(tk.get("id", "")) and str(e.get("attack", "")) == str(send.attack) and now - float(e.get("at", 0)) < 86400.0:
+				and (str(e.get("from_id", "")) == str(tk.get("id", "")) or _kin(net, e, tk, str(send.attack))) and str(e.get("attack", "")) == str(send.attack) and now - float(e.get("at", 0)) < 86400.0:
 			return true
+	return false
+
+# Saved against another one's that says "of all mummies" (2014): safe from this mummy's too.
+static func _kin(net, e: Dictionary, tk: Dictionary, attack: String) -> bool:
+	if str(e.get("attack", "")) != attack:
+		return false
+	var by: Dictionary = net.table_token(str(e.get("from_id", "")))
+	var st: Dictionary = Monsters.of(by if not by.is_empty() else {"art": str(e.get("art", "")), "ed": str(tk.get("ed", ""))})
+	for a in U.ag(st, "actions").filter(func(x): return str(x.get("name", "")) == attack):
+		return str(Monsters.of(tk).get("name", "")).to_lower() in U.ag(MonsterSaves.read(a), "safe_all")
 	return false
 
 static func ticked(send: Dictionary, x: Dictionary) -> bool:
@@ -169,7 +189,7 @@ static func _flow() -> HFlowContainer:
 # One player asked: their phone's card says what a failure does and puts it on (core/table_net.gd take_hit).
 static func ask(mv, tk: Dictionary, state: Dictionary, net, x: Dictionary) -> void:
 	var send: Dictionary = state.send
-	var rec: Dictionary = send.rec
+	var rec := MonsterSaves.fit(send.rec, net.sheet_for(str(x.dev)))
 	var cov := int(_card().save_cover(mv, tk, state, send, str(x.id)).n)
 	var ab := MonsterSaves.ab_for(rec, net.sheet_for(str(x.dev)))
 	var by := str(tk.get("id", ""))

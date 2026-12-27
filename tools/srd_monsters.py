@@ -398,6 +398,14 @@ FIXES = {
         "steam-mephit": _mephit,
         "swarm-of-ravens": {"skills": "Perception +5"},
         "violet-fungus": {"cond_immune": "Blinded, Deafened, Frightened"},
+        "pit-fiend": _entry("Mace", dmg=[{"dice": "2d6+8", "type": "bludgeoning"}, {"dice": "6d6", "type": "fire"}]),  # "plus 21 (6d6) fire damage"
+        # the shapes' own sizes, which 5e-bits has all Medium: "a Large bear", "a Large tiger", "a Tiny bat"; the giant
+        # rat's is that stat block's own, Small
+        "vampire-bat": {"size": "Tiny"},
+        "werebear-bear": {"size": "Large"},
+        "werebear-hybrid": {"size": "Large"},
+        "wererat-rat": {"size": "Small"},
+        "weretiger-tiger": {"size": "Large"},
         "werewolf-human": {"skills": "Perception +4, Stealth +3"},
         "werewolf-hybrid": {"skills": "Perception +4, Stealth +3"},
         "werewolf-wolf": {"skills": "Perception +4, Stealth +3"},
@@ -409,6 +417,8 @@ FIXES = {
         "swarm-of-insects": {"speed": "20 ft., climb or fly 20 ft. (GM\u2019s choice)"},
         "cultist": _sickle_necrotic,
         "mule": _mule,
+        "young-white-dragon": {"saves": "DEX +3, WIS +3"},  # its INT save is its modifier, \u22122 (5e-bits: +2)
+        "half-dragon": _entry("Claw", dmg=[{"dice": "1d4+4", "type": "slashing"}, {"dice": "2d6", "type": ""}]),  # "7 (2d6) damage of the type chosen"
     },
 }
 
