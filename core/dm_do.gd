@@ -1340,6 +1340,13 @@ static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 	var back := []
 	var dmg := int(s.dmg.get("n", 0))
 	var type := str(s.dmg.get("type", ""))
+	var lines := []  # what History has of it: the DM's alone, as a save from its card (ui/dm_card.gd)
+	var told := func(w: Dictionary, bit: String) -> void:
+		said.append(w.name + bit)
+		if c.net != null:
+			lines.append(c.net.new_id())
+			c.net.log_put({"id": lines[-1], "k": "check", "who": w.name, "what": "%s save" % str(s.ab).to_upper(), "said": "%s%s · DC %d" % [s.why + " · " if s.why != "" else "", bit.trim_prefix(":").strip_edges(), s.dc],
+				"art": str(w.tk.get("art", "")), "dm_only": true, "at": Time.get_unix_time_from_system()})
 	for w in who:
 		if w.player:
 			continue
@@ -1349,11 +1356,11 @@ static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 		var edge := SaveEdge.at(c.net, w.tk, s.ab, {"magic": sp_name != "", "spell": sp_name, "half": s.half, "type": type, "year": Monsters.table_year()})
 		SaveEdge.stagger_used(c.net, str(w.tk.get("id", "")), edge)
 		if edge.none:
-			said.append("%s: nothing happens (%s)" % [w.name, edge.why])
+			told.call(w, ": nothing happens (%s)" % edge.why)
 			continue
 		var d := SaveEdge.best(edge, randi_range(1, 20), randi_range(1, 20)) - SaveEdge.less(edge)  # (Bane, 2024's Exhaustion)
 		var ok: bool = d + b >= s.dc if edge.sure == 0 else edge.sure > 0
-		var bit := "%s %s (%s)" % [w.name, "saves" if ok else "fails", str(d + b) + (", " + SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "") + (", " + SaveEdge.off_said(SaveEdge.less(edge), int(edge.tired), int(edge.get("slow", 0))) if SaveEdge.less(edge) > 0 else "") if edge.sure == 0 else edge.why]
+		var bit := " %s (%s)" % ["saves" if ok else "fails", str(d + b) + (", " + SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "") + (", " + SaveEdge.off_said(SaveEdge.less(edge), int(edge.tired), int(edge.get("slow", 0))) if SaveEdge.less(edge) > 0 else "") if edge.sure == 0 else edge.why]
 		var take := 0
 		if dmg > 0:
 			take = (floori(dmg / 2.0) if s.half else 0) if ok else dmg
@@ -1371,7 +1378,10 @@ static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 			var r := _monster_hp(c, w.tk, take, s.why if s.why != "" else "The DM", type)
 			back.append(r.back)
 			bit += ", takes %d%s" % [take, ": down" if r.now <= 0 and r.was > 0 else " (%d left%s)" % [r.now, "; " + r.fort if r.fort != "" else ""]]
-		said.append(bit)
+		var lr := Monsters.lr_left(Monsters.of(w.tk), int(w.tk.get("lr", 0)), w.tk.get("lair", false) == true)
+		if not ok and lr.size() and int(lr[0]) > 0:
+			bit += " (it may succeed instead: Legendary Resistance, %d of %d left)" % lr
+		told.call(w, bit)
 	var pl := who.filter(func(w): return w.player)
 	if pl.size():
 		if c.net == null:
@@ -1386,6 +1396,8 @@ static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 		r["undo"] = func():
 			for i in range(back.size() - 1, -1, -1):
 				back[i].call()
+			for id in lines:
+				c.net.log_put({"id": id, "undone": true})
 	return r
 
 # The turn order.

@@ -492,8 +492,9 @@ func _attacks() -> void:
 	await _dm(b)
 	ok("sent twice: it hits once", int(foe.hp) == 163, foe.hp)
 	a = await _swing(9, 7, dice.slice(0, 1))
-	e = await _dm(a if a.has("log") else a.merged({"log": "x1"}))
-	ok("none left: nothing asked", not a.has("log") and _label(root, "YOU CAN STILL") == null, a)
+	var left: Array = sheet._turn_wait.duplicate()  # (every attack has an id since 2026-12-26, so r.log doesn't tell)
+	e = await _dm(a)
+	ok("none left: nothing asked", left.is_empty() and _label(root, "YOU CAN STILL") == null, [a, left])
 	# 2024: a 20, a critical hit: only its dice once more.
 	var r24 := _pc("2024", "Rogue", 20, ["Stroke of Luck"], {"Stroke of Luck": [1, 0, "short"]})
 	foe = await _at_table(r24, 25)
@@ -579,10 +580,11 @@ func _attacks() -> void:
 	await _frames()
 	ok("…2014: a hit whatever its total, not read as a 1, nor a critical hit", got.size() == 1 and int(got[0][2]) == 2 and int(got[0][1]) == 9 and got[0][5] == true, got)
 	net._out.clear()
+	r14.resources[0].used = 0  # (one left, and still nothing to wait for)
 	sheet._send_attack("Rapier", 9, false, 7, "piercing", false, {"rolls": sheet._hit_rolls(got[0]) + dice.slice(0, 1)})
 	await _frames()
 	b = _sent(net, "attack")[-1]
-	ok("…sent as sure to hit", b.get("sure", false) and not b.has("log"), b)
+	ok("…sent as sure to hit", b.get("sure", false) and sheet._turn_wait.is_empty(), [b, sheet._turn_wait])
 	# Peerless Skill: the DM's device says whether the die made it.
 	var bard := _pc("2024", "Bard", 14, ["Peerless Skill"], {"Bardic Inspiration": [3, 0, "short"]})
 	foe = await _at_table(bard, 18)

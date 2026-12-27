@@ -117,9 +117,9 @@ func _run() -> void:
 			ui._folded = what == "fold"
 			ui.mark_dirty()
 		"ask":
-			sh._brutal_wait = {"name": "Greataxe", "ms": Time.get_ticks_msec(), "seen": [], "tg": net.my_target().duplicate()}
+			sh._brutal_wait = [{"name": "Greataxe", "ms": Time.get_ticks_msec(), "seen": [], "tg": net.my_target().duplicate()}]
 			net._log_merge({"id": "c2", "k": "hit", "from": "Greataxe (Eri)", "to": "Goblin", "by_dev": net.device_id(), "miss": false, "down": false, "undone": false, "dmg": 21, "taken": 21})
-			sh._brutal_verdict()
+			sh._verdict("_brutal_wait")
 		"pdm", "pcard", "phorde":
 			sh.queue_free()
 			ui.queue_free()

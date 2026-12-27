@@ -14,7 +14,7 @@
 # Who does what: the sheet sends the property with the attack (sent), the DM's device says whether it hit
 # and does Graze, Push, Sap, Slow, Topple and Vex (ui/hit_card.gd _mast_apply); Sap, Slow and Vex are kept
 # on the creature's fight entry (core/fight.gd mast_put). Cleave and Nick are more attacks, so they're the
-# player's own (ui/sheet.gd _cleave_verdict, ui/turn_ui.gd _nick_ready).
+# player's own (ui/sheet.gd _cleave_ask, ui/turn_ui.gd _nick_ready).
 extends RefCounted
 
 const U := preload("res://core/util.gd")

@@ -205,6 +205,8 @@ static func words(e: Dictionary, t: Dictionary, dm := false, hurt := false) -> A
 				title = "%s: damage on their sheet" % str(e.get("to", "?"))  # the HP pad (core/table_net.gd hurt_said)
 			var n := int(e.get("taken", e.get("dmg", 0)))
 			sub = ("%d %s" % [n, str(e.get("type", ""))]).strip_edges()
+			if n <= 0 and e.get("dm_away", false):
+				sub = "an attack" if str(e.get("note", "")) == "" else "a spell"  # (Hold Person: no damage to tell of)
 			if e.get("dies", false) == true and not e.get("undone", false):
 				sub = "it dies"  # Power Word Kill, Divine Word (ui/hit_card.gd _by_hp)
 			if e.get("save_only", false):
@@ -241,7 +243,9 @@ static func words(e: Dictionary, t: Dictionary, dm := false, hurt := false) -> A
 				sub += " · HP %d/%d" % [int(e.hp), int(e.hp_max)]
 			if hurt and Hurt.of_line(e) != "":
 				sub += " · " + Hurt.of_line(e)
-			if not e.has("taken") and not e.get("miss", false):
+			if e.get("dm_away", false):
+				sub += " · not delivered: the DM was away, tell them"
+			elif not e.has("taken") and not e.get("miss", false):
 				sub += " · sent"
 			if e.get("dead", false):
 				sub += " · dead"

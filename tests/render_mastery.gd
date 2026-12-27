@@ -49,9 +49,9 @@ func _initialize() -> void:
 		"window":
 			load("res://ui/mastery.gd").ask(self, Themes.get_theme(th), me, "Maul")
 		"cleave":
-			sh._cleave_wait = {"name": "Greataxe", "a": ck.atk(me, "Greataxe"), "ms": Time.get_ticks_msec(), "seen": [], "tg": net.my_target().duplicate()}
+			sh._cleave_wait = [{"name": "Greataxe", "a": ck.atk(me, "Greataxe"), "ms": Time.get_ticks_msec(), "seen": [], "tg": net.my_target().duplicate()}]
 			net._log_merge({"id": "c2", "k": "hit", "from": "Greataxe (Eri)", "to": "Goblin", "by_dev": net.device_id(), "miss": false, "down": false, "undone": false, "taken": 6})
-			sh._cleave_verdict()
+			sh._verdict("_cleave_wait")
 		"nick":
 			net.my_turn()["light_swung"] = true
 			net.my_turn()["attacks"] = 1
