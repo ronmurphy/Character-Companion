@@ -193,7 +193,7 @@ func _initialize() -> void:
 	tap(named(mv, "HouseRulesRow"))
 	await frames()
 	var w = root.get_node_or_null("HouseRules")
-	ok("the table menu's House rules opens the window: the edition, the main switch, eight rules, cover", w != null and ["EditionRule", "UseRule", "Rule_mon_init", "Rule_init", "Rule_potion", "Rule_ammo", "Rule_weight", "Rule_materials", "Rule_max_hp", "Rule_hurt", "CoverRule"].all(func(n): return named(w, n) != null))
+	ok("the table menu's House rules opens the window: the edition, the main switch, eight rules, cover, the dark", w != null and ["EditionRule", "UseRule", "Rule_mon_init", "Rule_init", "Rule_potion", "Rule_ammo", "Rule_weight", "Rule_materials", "Rule_max_hp", "Rule_hurt", "CoverRule", "DarkRule"].all(func(n): return named(w, n) != null))
 	ok("one roll a kind is the free rules: its switch is off", named(w, "Rule_mon_init").get_meta("on") == false and named(w, "Rule_potion").get_meta("on") == true)
 	tap(named(w, "Rule_mon_init"))
 	await frames()

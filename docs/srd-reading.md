@@ -39,11 +39,11 @@ Beyond. The page numbers here are the PDF's. Only these two: nothing from the PH
 | 2 | [Species, backgrounds, feats](srd/02-species-backgrounds-feats.md) | 3–7, 60–61, 75 | 83–88 | 2026-12-24, Claude | 50 | 21 | 18 | 4 | 7 |
 | 3 | [Barbarian, Bard, Cleric](srd/03-barbarian-bard-cleric.md) | 8–18 | 28–40 | 2026-12-24, Claude | 61 | 31 | 27 | 0 | 3 |
 | 4 | [Druid, Fighter, Monk](srd/04-druid-fighter-monk.md) | 19–29 | 41–52 | 2026-12-24, Claude | 72 | 28 | 35 | 6 | 3 |
-| 5 | [Paladin, Ranger, Rogue](srd/05-paladin-ranger-rogue.md) | 30–41 | 53–64 | 2026-12-24, Claude | 79 | 26 | 35 | 9 | 9 |
+| 5 | [Paladin, Ranger, Rogue](srd/05-paladin-ranger-rogue.md) | 30–41 | 53–64 | 2026-12-24, Claude | 79 | 26 | 36 | 9 | 8 |
 | 6 | [Sorcerer, Warlock, Wizard](srd/06-sorcerer-warlock-wizard.md) | 42–55 | 64–82 | 2026-12-25, Claude | 57 | 20 | 26 | 3 | 8 |
 | 7 | [Equipment](srd/07-equipment.md): coins, weapons, armor, tools, gear, mounts, expenses, crafting | 62–74 | 89–103 | 2026-12-25, Claude | 76 | 29 | 28 | 8 | 11 |
 | 8 | [Checks, saves, advantage, actions, exploring, moving, light, resting, downtime](srd/08-checks-exploring-resting.md) | 76–89 | 5–12 | 2026-12-25, Claude | 72 | 34 | 22 | 9 | 7 |
-| 9 | [Combat, damage, healing, dying](srd/09-combat.md) | 90–99 | 13–18 | 2026-12-25, Claude | 50 | 26 | 16 | 0 | 8 |
+| 9 | [Combat, damage, healing, dying](srd/09-combat.md) | 90–99 | 13–18 | 2026-12-25, Claude | 50 | 26 | 17 | 0 | 7 |
 | 10 | [How spellcasting works](srd/10-spellcasting.md) | 100–104 | 104–107 | 2026-12-25, Claude | 58 | 35 | 13 | 6 | 4 |
 | 11 | [Conditions and the rules glossary](srd/11-conditions-glossary.md) | 358–359 | 176–191 | 2026-12-25, Claude | 96 | 56 | 23 | 7 | 10 |
 | 12 | [The DM's part](srd/12-dms-part.md): travel, traps, poisons, diseases, madness, objects, environment, encounters | 195–205 | 192–203 | 2026-12-25, Claude | 68 | 13 | 14 | 26 | 15 |

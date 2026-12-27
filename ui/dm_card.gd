@@ -19,6 +19,7 @@ const RollPad := preload("res://ui/roll_pad.gd")
 const DiceHand := preload("res://ui/dice_hand.gd")
 const MP := preload("res://core/map_photo.gd")
 const AttackMode := preload("res://core/attack_mode.gd")
+const Sight := preload("res://core/sight.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const Lasting := preload("res://core/lasting.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
@@ -2806,6 +2807,14 @@ static func _roll_used(mv, tk: Dictionary, am: Dictionary) -> void:
 			Fight.mast_use(net.fight, str(tk.get("id", "")), "Sap")
 		net.fight_op({"op": "mastery_used", "id": str(tk.get("id", "")), "p": "Sap"})
 
+# How a token on the DM's map sees (core/sight.gd): a player's from their sheet, a creature's from its stat block.
+static func _eyes(net, x: Dictionary) -> Dictionary:
+	var dev := TableNet.device_id() if x.get("me", false) else str(x.get("owner", ""))
+	if dev == "" or x.has("of"):
+		return Sight.of_block(Monsters.of(x))
+	var sh: Dictionary = net.sheet_for(dev)
+	return Sight.of_sheet(sh, Rules.compute(sh)) if not sh.is_empty() else {}
+
 # What the rules say for attack a on the token's target: core/attack_mode.gd's answer, {} with no target.
 static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dictionary:
 	var aim := str(tk.get("target", ""))
@@ -2887,6 +2896,15 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	# "a hostile creature who can see you and who isn't incapacitated" (SRD 5.1 and 5.2): not a stunned or blinded one,
 	# not while it's invisible.
 	var hid: bool = "Invisible" in _fight_conds(net, str(tk.get("id", "")))
+	# In the map's light (core/sight.gd). A melee attack still out of reach walks first: looked at then, as cover is.
+	var by_light: bool = Sight.on(net)
+	if by_light and (ranged or far <= reach):
+		var sees: Dictionary = Sight.between(mv.current(), toks, tk, tgt, Sight.of_block(st), _eyes(net, tgt), far * MP.feet(mv.current()), net.fight, true)
+		if sees.no_see != "":
+			ex["no_see"] = "it can't see %s %s" % [who, "in the dark" if sees.no_see == "dark" else "from that far"]
+		if sees.not_seen != "":
+			ex["not_seen"] = "%s can't see it in the dark" % who
+	var here: int = Sight.light_at(mv.current(), toks, tk, true) if by_light and ranged else Walls.BRIGHT
 	var unseen_by := func(c: Array) -> bool: return hid or c.any(func(n): return n == "Blinded" or n in Play.INCAPACITATING)
 	for i in toks.size():
 		var x: Dictionary = toks[i]
@@ -2895,7 +2913,7 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		# A hostile one: for a friendly NPC that shoots it's the monsters, for the rest the party, its NPCs too.
 		var foe: bool = _side(mv, x) == ("foes" if _side(mv, tk) == "party" else "party")
 		if foe and ranged and not ex.foe_near and gap(tk, x, mv) <= 1 and not _down(mv, net, x) and int(x.get("hp", 1)) > 0 and not unseen_by.call(_fight_conds(net, str(x.get("id", "")))) \
-				and not TargetPick.walled(Walls.of(mv.current()), tk, x):
+				and not TargetPick.walled(Walls.of(mv.current()), tk, x) and not (by_light and Sight.unseen(_eyes(net, x), here, MP.feet(mv.current())) != ""):
 			ex.foe_near = true  # a ranged attack with an enemy next to it (the target too), one who isn't down
 	# The target's worn items (core/item_rules.gd against_you): a Cloak of Displacement's
 	# disadvantage, an Arrow-Catching Shield's +2 AC against ranged attacks, Adamantine armour.

@@ -1,0 +1,69 @@
+# Fighting in the dark: who sees whom in the map's light, for attack rolls (SRD 5.1 pages 65, 86 and 94;
+# SRD 5.2 pages 11 and 14: the same). "When you attack a target that you can't see, you have disadvantage on the
+# attack roll", "when a creature can't see you, you have advantage on attack rolls against it"; both at once cancel
+# (core/attack_mode.gd). A creature in the dark isn't seen but with darkvision, blindsight or truesight that reaches it,
+# or Devil's Sight. Dim light takes nothing off an attack.
+# What counts is the light where the one looked at stands, by its middle, as the map draws it (ui/fx/map_shade.gd hides).
+# Night eyes (the grey 5 ft round a token without darkvision) show where a creature is; they don't see it.
+# Magical darkness and fog aren't on the map: the DM's to say, on the card. The table's switch: the rule "dark"
+# (core/table_net.gd HOUSE_DEFAULT; "Light from the map" in ui/house_rules.gd).
+extends RefCounted
+
+const Walls := preload("res://core/walls.gd")
+const MP := preload("res://core/map_photo.gd")
+
+const DEVIL_FT := 120
+
+# How a creature sees: {dark: how far into the dark, in feet; only: past this it sees nothing at all, in any light
+# (0: no such thing)}. {}: not known (no stat block), so nothing's said of it.
+static func of_block(st: Dictionary) -> Dictionary:
+	if st.is_empty():
+		return {}
+	var s := str(st.get("senses", "")).to_lower()
+	var out := {"dark": 0, "only": 0}
+	for m in RegEx.create_from_string("(darkvision|blindsight|truesight) (\\d+)").search_all(s):
+		out.dark = maxi(out.dark, m.get_string(2).to_int())
+	if s.contains("blind beyond"):
+		out.only = out.dark
+	return out
+
+# A player's: their sheet as it's worked out (core/engine.gd compute: its senses, a Wild Shape's too).
+static func of_sheet(ch: Dictionary, computed: Dictionary) -> Dictionary:
+	if ch.is_empty():
+		return {}
+	var ft := int(load("res://ui/fx/map_shade.gd").dark_of(computed.get("senses", []) if computed.get("senses") is Array else []).ft)
+	return {"dark": maxi(ft, DEVIL_FT) if load("res://core/effects.gd").has_feature(ch, "Devil's Sight") else ft, "only": 0}
+
+# The light where a token stands: Walls.BRIGHT, DIM or DARK. dm: the DM's map (a torch on a monster the players don't
+# see lights nothing on theirs).
+static func light_at(rec: Dictionary, toks: Array, tk: Dictionary, dm := false) -> int:
+	if Walls.place(rec) == "day" or not tk.has("c"):
+		return Walls.BRIGHT
+	var Shade = load("res://ui/fx/map_shade.gd")
+	var at: Vector2 = Shade.mid(tk)
+	var a := at - Vector2.ONE
+	var b := at + Vector2.ONE
+	return Walls.light_at(Walls.light_image(Walls.sight_walls(rec), Walls.place(rec), Shade.light_list(rec, toks, maxf(1.0, float(MP.feet(rec))), dm), a, b), a, b, at)
+
+# Why a looker with these eyes doesn't see a token this many feet away: "dark", "far" (blind past its blindsight), or
+# "" (it sees it, or that isn't known).
+static func unseen(eyes: Dictionary, light: int, ft: int) -> String:
+	if eyes.is_empty():
+		return ""
+	if int(eyes.only) > 0 and ft > int(eyes.only):
+		return "far"
+	return "dark" if light == Walls.DARK and ft > int(eyes.dark) else ""
+
+# For one attack: {no_see: why the attacker doesn't see the target, not_seen: why the target doesn't see the attacker},
+# each "dark", "far" or "". ae, te: the attacker's and the target's eyes; ft: between them; fight: the one they're in.
+static func between(rec: Dictionary, toks: Array, att: Dictionary, tgt: Dictionary, ae: Dictionary, te: Dictionary, ft: int, fight = null, dm := false) -> Dictionary:
+	return {"no_see": unseen(ae, _on(rec, toks, tgt, fight, dm), ft), "not_seen": unseen(te, _on(rec, toks, att, fight, dm), ft)}
+
+# The light on a token, its own glow too: Faerie Fire and Starry Wisp have it "shed dim light" (core/fight.gd lit).
+static func _on(rec: Dictionary, toks: Array, tk: Dictionary, fight, dm: bool) -> int:
+	var v := light_at(rec, toks, tk, dm)
+	var Fight = load("res://core/fight.gd")
+	return Walls.DIM if v == Walls.DARK and fight is Dictionary and Fight.lit(Fight.entry(fight, str(tk.get("id", "")))) else v
+
+static func on(net) -> bool:
+	return net != null and net.map_here() and str(net.house_rule("dark")) == "map"

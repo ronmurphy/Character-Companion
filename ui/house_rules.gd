@@ -119,6 +119,9 @@ func _fill() -> void:
 	var cv: bool = net.house_rule("cover") == "map"
 	_list.add_child(_row("CoverRule", "Cover from the map", "The app looks at the walls and who stands between, adds the +2 or +5, and says why. A tap on the card changes it" if cv else \
 		"Nothing's added until you tap Cover on the card", cv, (func(): net.set_house("cover", "off" if cv else "map")) if dm else Callable()))
+	var dk: bool = net.house_rule("dark") == "map"
+	_list.add_child(_row("DarkRule", "Fighting in the dark", "On a dark map, whoever can't see their target attacks with disadvantage, and with advantage when the target can't see them. Darkvision and lights count" if dk else \
+		"The dark changes no attack. The DM says when it does", dk, (func(): net.set_house("dark", "off" if dk else "map")) if dm else Callable()))
 	_fit()
 
 func _words(title: String, sub: String) -> Control:

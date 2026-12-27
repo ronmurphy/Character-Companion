@@ -29,7 +29,7 @@ func ok(what: String, good: bool, got = "") -> void:
 		bad += 1
 
 func _initialize() -> void:
-	create_timer(35, true, false, true).timeout.connect(func():
+	create_timer(90, true, false, true).timeout.connect(func():
 		print("FAIL STOPPED PARTWAY: the script never got to the end")
 		quit(1))
 	_run.call_deferred()

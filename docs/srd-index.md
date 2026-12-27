@@ -2,11 +2,11 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1599 rules: 1133 done, 224 at the table (nothing to build), 242 left. 82% done.**
+**1599 rules: 1135 done, 224 at the table (nothing to build), 240 left. 82% done.**
 
 ## What's left, the ones a table meets most first
 
-### Often (12)
+### Often (11)
 
 - [ ] **2024's four, six, eight known forms** (partly, medium): Every allowed beast is listed; keep the druid's 4, 6 or 8 known forms (one can be changed on a long rest) and list those only. [04-druid-fighter-monk](srd/04-druid-fighter-monk.md)
 - [ ] **Heroic Inspiration: reroll any die just rolled, the new one stands** (partly, medium): Can't reroll a save the DM calls (ui/save_ask.gd never offers it) nor a die that isn't a d20, as a damage die. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
@@ -15,7 +15,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **XP Budget per Character: levels 1–20, Low, Moderate, High** (missing, medium, with: encounter budget): An encounter counts heads only ("7 in it"): no XP total and no Low, Moderate or High against the party's 2024 budget. [12-dms-part](srd/12-dms-part.md)
 - [ ] **Grapple on a hit: no check, its escape DC (else 10 + Athletics)** (partly, medium, with: grapple on a hit): A hit that grapples shows its escape DC, but Grappled (and the Restrained that comes with it) isn't put on with the hit: the DM adds it by hand, and picks who holds. [14-monsters](srd/14-monsters.md)
 - [ ] **Nimble Escape (1 · 6), Cunning Action: Disengage or Hide as a bonus action** (partly, medium, with: monster hides): Disengage is there; Hide isn't: no chip rolls its Stealth, keeps the total, and gives its next attack advantage ("Hide from players" only takes its token off their maps). [14-monsters](srd/14-monsters.md)
-- [ ] **Hide, unseen attackers and targets** (partly, large, with: darkness): Darkness doesn't count in attacks: put advantage and disadvantage on by who sees whom in the map's light, with darkvision and blindsight, both on the sheet and the DM's card. [09-combat](srd/09-combat.md)
 - [ ] **Find Familiar** (partly, large, with: summon tokens): The cast makes no creature: no familiar token with a form's stat block (Beast of CR 0 in 2024), its own initiative, and no way to dismiss it or attack through it. [spells-1](srd/spells-1.md)
 - [ ] **Darkness** (missing, large, with: darkness): No 15-ft darkness can be placed or carried on a token, and nothing blocks sight in it, darkvision included. [spells-2](srd/spells-2.md)
 - [ ] **Silence** (missing, large, with: darkness): The 20-ft sphere can't be placed or drawn; who's wholly in it isn't Deafened or immune to thunder, and a spell with a V component isn't stopped there. [spells-2](srd/spells-2.md)
@@ -102,12 +101,11 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Polymorph** (partly, large, with: beast shape): The save and words are right; a player (or a creature) made a beast doesn't get its stat block, attacks, hit points and token: open the Wild Shape list by CR for whoever it's cast on, no use spent, and end it at 0 HP (2014) or no temporary HP (2024). [spells-4](srd/spells-4.md)
 - [ ] **Wall of Fire** (partly, large, with: wall on the map): Everyone it appears on is ticked now, not one; the players too, each with their own save (2026-12-27); still lacking: the line or ring placed and drawn on the map. [spells-4](srd/spells-4.md)
 
-### Rare (152)
+### Rare (151)
 
 - [ ] **After level 20: a feat for every 30,000 XP (the DM may)** (missing, small): Nothing counts 30,000 XP steps above 355,000 or offers the feat. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Traits, ideals, bonds, flaws, with the Acolyte's tables** (missing, small, with: character details): The Notes pages are there; no tables to roll or pick traits, ideals, bonds and flaws from (the Acolyte's are the only ones in the free rules). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
 - [ ] **Words of Creation: Power Word Heal and Kill prepared, a second target** (partly, small): Always prepared, yes; the cast doesn't ask for a second creature within 10 ft of the first. [03-barbarian-bard-cleric](srd/03-barbarian-bard-cleric.md)
-- [ ] **Feral Senses: 2014 no disadvantage against what you can't see** (missing, small, with: darkness): 2014: leave the disadvantage off the ranger's own attacks when it comes from not seeing the target (Invisible). [05-paladin-ranger-rogue](srd/05-paladin-ranger-rogue.md)
 - [ ] **Foe Slayer: 2014 WIS on one attack or damage roll a turn** (missing, small): 2014: once a turn, offer Wisdom's modifier on an attack or damage roll against a favored enemy. [05-paladin-ranger-rogue](srd/05-paladin-ranger-rogue.md)
 - [ ] **Thief, Supreme Sneak: 2014 advantage on Stealth at half Speed** (missing, small): 2014: advantage on Stealth when no more than half the Speed was moved this turn (tu.moved is there to ask). [05-paladin-ranger-rogue](srd/05-paladin-ranger-rogue.md)
 - [ ] **Arcane Apotheosis** (missing, small): 2024: while Innate Sorcery is on, one Metamagic option a turn costs no points. [06-sorcerer-warlock-wizard](srd/06-sorcerer-warlock-wizard.md)
@@ -264,9 +262,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - save to the DM's card: 7
 - wall on the map: 7
 - crafting: 6
-- darkness: 6
 - character details: 5
 - movement: 5
+- darkness: 4
 - item time used up: 4
 - mounts: 4
 - tools: 4
@@ -563,11 +561,10 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [5. Paladin, Ranger, Rogue](srd/05-paladin-ranger-rogue.md)
 
-61 done, 9 at the table, 9 left.
+62 done, 9 at the table, 8 left.
 
 - [ ] Devotion, Purity of Spirit: always Protection from Evil and Good
 - [ ] Favored Enemy: a language each time; advantage to track and recall
-- [ ] Feral Senses: 2014 no disadvantage against what you can't see
 - [ ] Foe Slayer: 2014 WIS on one attack or damage roll a turn
 - [ ] Hunter, Volley and Whirlwind Attack
 - [ ] Hunter, Superior Hunter's Defense: 2024 resistance for the turn; 2014 Stand Against the Tide
@@ -611,6 +608,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Nature's Veil: Invisible until the end of your next turn
 - [x] Precise Hunter: advantage on the marked creature
 - [x] Feral Senses: 2024 blindsight 30 ft
+- [x] Feral Senses: 2014 no disadvantage against what you can't see
 - [x] Foe Slayer: 2024 Hunter's Mark's d10
 - [x] Hunter, its choices at 3 and 7 (2014: 11 and 15 too)
 - [x] Hunter, Colossus Slayer: 1d8 once a turn on a hurt creature
@@ -867,13 +865,12 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [9. Combat](srd/09-combat.md)
 
-42 done, 0 at the table, 8 left.
+43 done, 0 at the table, 7 left.
 
 - [ ] Dropping Prone for free
 - [ ] 2024: Prone if a turn ends in another's space
 - [ ] A flyer knocked Prone or stopped falls
 - [ ] Squeezing
-- [ ] Hide, unseen attackers and targets
 - [ ] A monster both resistant and vulnerable
 - [ ] Mounting costs half the speed; the DC 10 save to stay on; the mount's turn and its three actions
 - [ ] Underwater: melee and ranged disadvantage, resistance to fire
@@ -897,6 +894,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Dodge, for a monster
 - [x] Help
 - [x] Ready: a trigger, then the reaction; a held spell needs concentration
+- [x] Hide, unseen attackers and targets
 - [x] Natural 20 hits and is critical, natural 1 misses
 - [x] Long range: disadvantage; past it, no attack
 - [x] A monster's single range ("range 120 ft."): no attack past it

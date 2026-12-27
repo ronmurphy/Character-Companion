@@ -885,12 +885,13 @@ func _heal_fix_in(id: String) -> void:
 # the user, 2026-12-22: "carrying weight, counting ammo is definitely a house rules, on or off thing").
 # materials: what a spell needs in the gear (core/materials.gd): nothing, what has a cost or is used up
 # (Revivify's diamond), or by the rules (a pouch or a focus for the rest too).
+# dark: who sees whom in the map's light counts in attacks (core/sight.gd), or it's the DM's to say.
 # hurt: the History says Bloodied and Barely standing to everyone (core/hurt.gd; the user, 2026-12-24).
 # use: the House rules window's main switch (ui/house_rules.gd; the user, 2026-12-22: "use house rules is
 # the main slide toggle, if this is off, then the game runs by the srd rules always"). Off sets every
 # rule in HOUSE_SRD to the free rules' way, and house.kept holds the DM's own for when it's on again.
-const HOUSE_DEFAULT := {"use": "on", "potion": "bonus", "rules": "own", "ammo": "off", "init": "roll", "cover": "map", "mon_init": "group", "max_hp": "on", "weight": "own", "materials": "off", "hurt": "on"}
-const HOUSE_CHOICES := {"use": ["on", "off"], "potion": ["bonus", "action", "srd"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"], "init": ["roll", "order"], "cover": ["map", "off"], "mon_init": ["group", "all", "each"], "max_hp": ["on", "off"], "weight": ["own", "off", "on"], "materials": ["off", "costly", "all"], "hurt": ["on", "off"]}
+const HOUSE_DEFAULT := {"use": "on", "potion": "bonus", "rules": "own", "ammo": "off", "init": "roll", "cover": "map", "dark": "map", "mon_init": "group", "max_hp": "on", "weight": "own", "materials": "off", "hurt": "on"}
+const HOUSE_CHOICES := {"use": ["on", "off"], "potion": ["bonus", "action", "srd"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"], "init": ["roll", "order"], "cover": ["map", "off"], "dark": ["map", "off"], "mon_init": ["group", "all", "each"], "max_hp": ["on", "off"], "weight": ["own", "off", "on"], "materials": ["off", "costly", "all"], "hurt": ["on", "off"]}
 const HOUSE_SRD := {"potion": "srd", "ammo": "on", "init": "roll", "mon_init": "group", "max_hp": "off", "weight": "on", "materials": "all", "hurt": "off"}
 var house := {}
 

@@ -63,7 +63,7 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Nature's Veil: Invisible until the end of your next turn | | p. 59 | Its row puts Invisible on, off again after the next turn (`ui/turn_ui.gd`) | paladin_ranger_rogue, class_leftovers | **fixed** |
 | Precise Hunter: advantage on the marked creature | | p. 59 | `core/class_play.gd precise` | paladin_ranger_rogue | **fixed** |
 | Feral Senses: 2024 blindsight 30 ft | | p. 59 | `core/maker.gd class_mods` | paladin_ranger_rogue | **fixed** |
-| Feral Senses: 2014 no disadvantage against what you can't see | p. 37 |  | The words only |  | **missing**: 2014: leave the disadvantage off the ranger's own attacks when it comes from not seeing the target (Invisible). [S · rare · darkness] |
+| Feral Senses: 2014 no disadvantage against what you can't see | p. 37 |  | The ranger's own attacks take none from the dark or an invisible target (`ui/sheet.gd _target_fx`) | dark_fight | **fixed** |
 | Foe Slayer: 2024 Hunter's Mark's d10 | | p. 59 | `core/srd_spells.gd rider_of` | paladin_ranger_rogue | **fixed** |
 | Foe Slayer: 2014 WIS on one attack or damage roll a turn | p. 37 |  | The words only |  | **missing**: 2014: once a turn, offer Wisdom's modifier on an attack or damage roll against a favored enemy. [S · rare] |
 | Hunter, its choices at 3 and 7 (2014: 11 and 15 too) | p. 37–38 | p. 61 | `core/maker.gd HUNTER`: they were never asked. A Hunter made before is asked when the sheet opens (`hunter_due`). 2024: the other one can be taken as any rest ends (`hunter_swaps`), for one made in the app | paladin_ranger_rogue, duet_options | **fixed** |

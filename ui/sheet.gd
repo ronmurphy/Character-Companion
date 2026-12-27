@@ -2736,7 +2736,25 @@ func _target_fx(a := {}) -> Dictionary:
 		gap = 1  # a Dancing Sword is beside it, wherever you stand
 	if opp and a.get("ranged", false) != true:  # "right before the creature leaves your reach": its token may have moved on already (a caught missile thrown back isn't one)
 		gap = clampi(gap, 1, maxi(1, (10 if str(a.get("notes", "")).contains("Reach") else 5) / maxi(1, int(net.grid_feet()))))
-	var r: Dictionary = load("res://core/attack_mode.gd").mode([], conds, gap, false, str(tg.get("name", "the target")))
+	# 2014's Feral Senses: "your inability to see it doesn't impose disadvantage on your attack rolls against it".
+	var feral: bool = not steed and not Edition.is_2024(ch) and load("res://core/effects.gd").has_feature(ch, "Feral Senses")
+	if feral:
+		conds = conds.filter(func(c): return str(c.get("n", "") if c is Dictionary else c) != "Invisible")
+	# Who sees whom in the map's light (core/sight.gd): from my token, or my steed's for its own attack.
+	var Sight = load("res://core/sight.gd")
+	var lit: Dictionary = f.map.current() if f.map != null else net.host_rec()
+	var by_light: bool = f.mine >= 0 and Sight.on(net)
+	var from_tk: Dictionary = {} if f.mine < 0 else _steed_tok() if steed else f.toks[f.mine]
+	var ex := {"unseen": not steed and "Invisible" in Play.conditions(ch)}
+	if by_light and from_tk.size():
+		var eyes: Dictionary = Sight.of_block(load("res://core/monsters.gd").of(from_tk)) if steed else Sight.of_sheet(ch, s)
+		var sees: Dictionary = Sight.between(lit, f.toks, from_tk, tg, eyes, Sight.of_block(load("res://core/monsters.gd").of(tg)), gap * int(net.grid_feet()), net.fight)
+		var its_name := str(tg.get("name", "the target"))
+		if sees.no_see != "" and not feral and (steed or not "Blinded" in Play.conditions(ch)):
+			ex["no_see"] = "%s can't see %s in the dark" % ["it" if steed else "you", its_name]
+		if sees.not_seen != "" and not ex.unseen:
+			ex["not_seen"] = "%s can't see %s %s" % [its_name, "it" if steed else "you", "in the dark" if sees.not_seen == "dark" else "from that far"]
+	var r: Dictionary = load("res://core/attack_mode.gd").mode([], conds, gap, false, str(tg.get("name", "the target")), ex)
 	var dis: Array = own + r.dis
 	if load("res://core/monsters.gd").blurred(tg, conds.map(func(c): return str(c.n))):
 		dis.append("%s is blurred" % str(tg.get("name", "the target")))
@@ -2799,6 +2817,8 @@ func _target_fx(a := {}) -> Dictionary:
 			var tc: Array = Fight.entry(net.fight, str(tk.get("id", ""))).get("conds", []).map(func(c): return str(c.get("n", "")) if c is Dictionary else str(c))
 			if tc.any(func(c): return c in Play.INCAPACITATING or c == "Blinded"):
 				continue
+			if by_light and Sight.unseen(Sight.of_block(load("res://core/monsters.gd").of(tk)), Sight.light_at(lit, f.toks, me), int(net.grid_feet())) != "":
+				continue  # it can't see you in the dark
 			dis.append("%s is within 5 ft of you (a ranged attack)" % (str(tk.get("name", "an enemy")) if not _sightless().call(tk) else "A creature you can't see"))
 			break
 	if adv.is_empty() and dis.is_empty() and not r.crit:

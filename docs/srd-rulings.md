@@ -240,3 +240,9 @@ Look here before reporting or changing one of these. A choice stands until the o
   again).
 - **Confusion** goes by the spell's year, not the sheet's or the creature's: 2014's takes reactions, 2024's bonus
   actions too. What the d10 says is told, not enforced.
+- **Fighting in the dark** (`core/sight.gd`): only on a map the DM made dark, by the light on the square of the one
+  looked at. Dim light takes nothing off an attack. Darkvision counts to the sheet's or the stat block's full range,
+  also when the DM's map shows only 10 ft of it. Night eyes (the grey 5 ft round a human) show where a creature is, but
+  aren't seeing it. A creature with no stat block is taken to see, so no advantage is given away. A monster that walks
+  up first is looked at from where it ends up. The Darkness spell and Fog Cloud aren't on the map yet: the DM says.
+- **Blind past its blindsight** (a grimlock, an ooze): from farther off it doesn't see you in daylight either.

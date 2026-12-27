@@ -43,7 +43,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 | Dodge, for a monster | p. 93 | glossary | A "Dodge" chip on its turn (`ui/dm_card.gd _stance`), till its next; lost while Incapacitated or at Speed 0 | monster_magic | **fixed** |
 | Help | p. 93 | glossary | `core/fight.gd help_add` | help | right |
 | Ready: a trigger, then the reaction; a held spell needs concentration | p. 93 | glossary | Ready › asks what: an attack, a spell, a move, another action. A spell is cast as it's readied: its slot and the concentration go then (`ui/sheet.gd ready_spell`, `core/play.gd held_spell`), and it goes off with the reaction. A move, up to the Speed, round walls and past opportunity attacks (`core/table_net.gd ready_walk`) | turn_ways, spellcasting, turn_lock | **fixed** |
-| Hide, unseen attackers and targets | p. 94 | p. 14 | Invisible and Blinded count, and hidden (`core/hide.gd`: 2014's by passive Perception, 2024's as Invisible); darkness doesn't | unit, hide | **partly**: Darkness doesn't count in attacks: put advantage and disadvantage on by who sees whom in the map's light, with darkvision and blindsight, both on the sheet and the DM's card. [L · often · darkness] |
+| Hide, unseen attackers and targets | p. 94 | p. 14 | Invisible, Blinded and hidden count (`core/hide.gd`: 2014's by passive Perception, 2024's as Invisible), and on a dark map who sees whom in its light (`core/sight.gd`), with darkvision, blindsight, truesight and Devil's Sight to their range: on the sheet, the DM's card and the test party. The table's switch: Fighting in the dark | unit, hide, dark_fight | **fixed** |
 
 ## Attacks
 

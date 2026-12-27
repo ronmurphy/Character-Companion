@@ -86,7 +86,19 @@ static func fx(seat, x: Dictionary, me: Dictionary, foe: Dictionary, foes: Array
 	var fe: Dictionary = Fight.entry(seat.fight, id) if seat.fight is Dictionary else {}
 	var gap: int = TP.gap(me, foe)
 	var sq := maxi(1, int(seat.grid_feet()))
-	var r: Dictionary = load("res://core/attack_mode.gd").mode([], fe.get("conds", []), gap, false, str(foe.get("name", "the target")))
+	# Who sees whom in the map's light (core/sight.gd).
+	var Sight = load("res://core/sight.gd")
+	var Monsters = load("res://core/monsters.gd")
+	var by_light: bool = Sight.on(seat)
+	var lit: Dictionary = seat.host_rec() if by_light else {}
+	var ex := {}
+	if by_light:
+		var sees: Dictionary = Sight.between(lit, seat.table_tokens(), me, foe, Sight.of_sheet(seat.ch, Rules.compute(seat.ch)), Sight.of_block(Monsters.of(foe)), gap * sq, seat.fight)
+		if sees.no_see != "":
+			ex["no_see"] = "she can't see %s in the dark" % str(foe.get("name", "it"))
+		if sees.not_seen != "":
+			ex["not_seen"] = "%s can't see her %s" % [str(foe.get("name", "it")), "in the dark" if sees.not_seen == "dark" else "from that far"]
+	var r: Dictionary = load("res://core/attack_mode.gd").mode([], fe.get("conds", []), gap, false, str(foe.get("name", "the target")), ex)
 	var adv: Array = (r.adv as Array).duplicate()
 	var dis: Array = (a.get("disFrom", []) if a.get("disFrom") is Array else []) + r.dis
 	if a.get("advFrom") is Array:
@@ -106,7 +118,7 @@ static func fx(seat, x: Dictionary, me: Dictionary, foe: Dictionary, foes: Array
 		if str(a.get("kind", "")) == "weapon" and gap * sq > int(x.range):
 			dis.append("%s is past the normal range (%d ft)" % [str(foe.get("name", "it")), int(x.range)])
 		for tk in foes:
-			if TP.gap(me, tk) > 1 or TP.walled(walls, me, tk) or _stopped(seat, tk):
+			if TP.gap(me, tk) > 1 or TP.walled(walls, me, tk) or _stopped(seat, tk) or (by_light and Sight.unseen(Sight.of_block(Monsters.of(tk)), Sight.light_at(lit, seat.table_tokens(), me), sq) != ""):
 				continue
 			dis.append("%s is within 5 ft (a ranged attack)" % str(tk.get("name", "an enemy")))
 			break

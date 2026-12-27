@@ -8,7 +8,8 @@
 #   "2024", foe_near: a ranged attacker has an enemy within 5 ft. of it, adv_more: more reasons for
 #   advantage, from its traits (Pack Tactics: an ally of it next to the target), dis_more: more for
 #   disadvantage (a ranged attack past its normal range), grappler: who holds it (2024's Grappled), when
-#   known, by_target: that's the target}
+#   known, by_target: that's the target, no_see: why the attacker can't see the target in this light (core/sight.gd;
+#   "" it can), not_seen: why the target can't see the attacker, unseen: it can't for another reason, said elsewhere}
 # Returns {mode: 1 advantage, -1 disadvantage, 0 neither (or both, which cancel), adv: [why…],
 #   dis: [why…], crit: a hit is a critical hit (paralyzed or unconscious, within 5 ft.),
 #   minus: what exhaustion takes off the roll (2024: 2 a level)}.
@@ -67,8 +68,15 @@ static func mode(att: Array, tgt: Array, gap: int, ranged: bool, who := "the tar
 			dis.append("%s is prone, more than 5 ft. away" % who)
 	if "Invisible" in t:
 		dis.append("%s is invisible" % who)
+	# In the dark (core/sight.gd): once, when neither Blinded nor Invisible is why already.
+	var no_see := str(ex.get("no_see", ""))
+	if no_see != "" and not ("Blinded" in a or "Invisible" in t):
+		dis.append(no_see)
+	var not_seen := str(ex.get("not_seen", ""))
+	if not_seen != "" and not ("Invisible" in a or "Blinded" in t):
+		adv.append(not_seen)
 	# Dodge: "if you can see the attacker", and lost while Incapacitated or at Speed 0 (both years).
-	if "Dodging" in t and not ("Invisible" in a or "Blinded" in t) and not still(t):
+	if "Dodging" in t and not ("Invisible" in a or "Blinded" in t or not_seen != "" or ex.get("unseen", false) == true) and not still(t):
 		dis.append("%s is dodging" % who)
 	for why in ex.get("adv_more", []):
 		adv.append(str(why))

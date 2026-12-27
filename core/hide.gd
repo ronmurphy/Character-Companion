@@ -135,12 +135,7 @@ static func gloom(tree: SceneTree, ch: Dictionary) -> String:
 static func gloom_at(rec_: Dictionary, toks: Array, me: Dictionary, ch: Dictionary) -> String:
 	if Walls.place(rec_) == "day" or not me.has("c"):
 		return ""
-	var Shade = load("res://ui/fx/map_shade.gd")
-	var at: Vector2 = Shade.mid(me)
-	var a := at - Vector2.ONE
-	var b := at + Vector2.ONE
-	var img := Walls.light_image(Walls.sight_walls(rec_), Walls.place(rec_), Shade.light_list(rec_, toks, maxf(1.0, float(load("res://core/table_net.gd").MP.feet(rec_)))), a, b)
-	var v := Walls.light_at(img, a, b, at)
+	var v: int = load("res://core/sight.gd").light_at(rec_, toks, me)
 	if v == Walls.BRIGHT or load("res://core/effects.gd").has_feature(ch, "Devil's Sight"):
 		return ""
 	var eyes: Array = load("res://core/engine.gd").compute(ch).get("senses", [])
