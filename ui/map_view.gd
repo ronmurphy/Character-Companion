@@ -3887,6 +3887,13 @@ func _sync_view_mode() -> void:
 		if is_instance_valid(_canvas):
 			_canvas.queue_redraw()
 
+# The 3D view's own buttons, where they are on the map; no size when they aren't out.
+func cam_pad_rect() -> Rect2:
+	var pad = _view3d._cam_pad if is_3d() and is_instance_valid(_view3d) else null
+	if not is_instance_valid(pad) or not pad.is_visible_in_tree():
+		return Rect2()
+	return Rect2(pad.global_position - global_position, pad.size)
+
 func set_view_mode(m: String) -> void:
 	if not (m in MapView3D.MODES):
 		return
@@ -3896,6 +3903,8 @@ func set_view_mode(m: String) -> void:
 		MapView3D.pref_set("map_last_3d", m)
 	_sync_view_mode()
 	_rebuild_bar()
+	if is_instance_valid(walls_edit):
+		walls_edit._place_fog_bar.call_deferred()
 
 func _view_label_short() -> String:
 	match view_mode():

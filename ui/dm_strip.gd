@@ -1147,7 +1147,18 @@ func _place_fog_bar() -> void:
 	# Right of the DM's rail when it reaches down this far.
 	var rr: Rect2 = mv.rail_rect()
 	var lo: float = rr.end.x + 8 * K.S if rr.size.x > 0 and rr.end.y > y else 4 * K.S
-	_fog_bar.position = Vector2(clampf(x, lo, maxf(lo, mv.size.x - sz.x - 4 * K.S)), y)
+	x = clampf(x, lo, maxf(lo, mv.size.x - sz.x - 4 * K.S))
+	# Not over the 3D view's own buttons (2D, turn, tilt, zoom): left of them, or above where there's no room (the user's
+	# Christmas, 2026-12-27: it lay on "2D", the way back to painting).
+	var pad: Rect2 = mv.cam_pad_rect()
+	if pad.size.x > 0 and pad.grow(8 * K.S).intersects(Rect2(x, y, sz.x, sz.y)):
+		if pad.position.x - 10 * K.S - sz.x >= lo:
+			x = pad.position.x - 10 * K.S - sz.x
+		else:
+			y = maxf(4 * K.S, pad.position.y - 8 * K.S - sz.y)
+			lo = rr.end.x + 8 * K.S if rr.size.x > 0 and rr.end.y > y else 4 * K.S
+			x = clampf(x, lo, maxf(lo, mv.size.x - sz.x - 4 * K.S))
+	_fog_bar.position = Vector2(x, y)
 
 func _fog_switch() -> void:
 	var rec: Dictionary = mv.current()

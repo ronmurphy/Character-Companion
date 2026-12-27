@@ -5102,6 +5102,8 @@ func _place_overlays() -> void:
 		var ps := _cam_pad.get_combined_minimum_size()
 		_cam_pad.size = ps
 		_cam_pad.position = Vector2(maxf(span.x + 8 * K.S, span.y - ps.x - 12 * K.S), maxf(54 * K.S, bottom_y - ps.y))
+		if is_instance_valid(mv.walls_edit):
+			mv.walls_edit._place_fog_bar()  # the DM tool's bar makes room for it
 	if is_instance_valid(_compass_card):
 		_compass_card.reset_size()
 		var cs := _compass_card.get_combined_minimum_size()

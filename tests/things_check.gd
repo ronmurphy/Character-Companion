@@ -12,7 +12,7 @@ const Net := preload("res://core/table_net.gd")
 const MP := preload("res://core/map_photo.gd")
 const K := preload("res://ui/kit.gd")
 const Furnish := preload("res://ui/map_furnish.gd")
-const ALL := 161
+const ALL := 164
 
 var ran := 0
 var failed := 0
@@ -353,6 +353,7 @@ func _on_the_map() -> void:
 	ok("9. …where it stands", fire.position == Vector3(5.5, 0, 5.5) and is_equal_approx(v3._things_root.get_child(1).rotation.y, -PI / 2.0), fire.position)
 	ok("9. …the fire with its flame and its light, in the lights' budget", fire.has_node("Fire") and fire.has_node("TorchOmni") and v3._torch_omni_entries.size() == 1, v3._torch_omni_entries)
 	await _tool_3d(mv, v3)
+	await _bar_and_pad(mv)
 	mv.current().walls[8]["open"] = true
 	mv.current()["things"][0]["out"] = true
 	await frames(3)
@@ -797,6 +798,39 @@ func _tool(mv, net) -> void:
 	rec.things = was
 	mv._canvas.queue_redraw()
 	await frames(2)
+
+# The tool's bar keeps clear of the 3D view's own buttons: on Christmas it lay on "2D" (the user's screen, 2026-12-27).
+func _bar_and_pad(mv) -> void:
+	var open := is_instance_valid(mv.walls_edit)
+	if not open:
+		load("res://ui/dm_strip.gd").toggle(mv)
+		await frames(3)
+	var st = mv.walls_edit
+	var size0: Vector2 = mv.size
+	var was: String = st.tool
+	if was != "things":
+		st.pick("things")
+		await frames(2)
+	st.many.set_how("fill")  # (which goes to 2D)
+	mv.set_view_mode("orbit")  # and back, to look at the wood
+	await frames(4)
+	for wh in [Vector2(1600, 980), Vector2(1280, 800), Vector2(420, 900)]:
+		mv.size = wh
+		await frames(4)
+		st._place()
+		mv._view3d._place_overlays()
+		await frames(3)
+		var bar := Rect2(st._fog_bar.position, st._fog_bar.size)
+		var pad: Rect2 = mv.cam_pad_rect()
+		ok("17. %d × %d in 3D: the furniture bar isn't on the view's buttons" % [wh.x, wh.y], pad.size.x > 0 and not bar.intersects(pad) and bar.position.y >= 0 and bar.end.y <= wh.y, [bar, pad])
+	mv.size = size0
+	st.many.set_how("one")
+	if was != "things":
+		st.pick("things")  # (off again)
+	if not open:
+		load("res://ui/dm_strip.gd").toggle(mv)
+	mv.set_view_mode("orbit")
+	await frames(3)
 
 func _tool_3d(mv, v3) -> void:
 	var tap := func(sq: Vector2):
