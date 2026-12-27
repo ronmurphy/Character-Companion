@@ -41,7 +41,7 @@ static func _line(tu, r: Dictionary) -> Control:
 	var done: bool = r.has("did")
 	var col: Color = t.success if done else (tu.tone_col(t, "danger") if r.kind == "regen" and r.dies else tu.tone_col(t, "warn"))
 	var said := "%s: %s" % [str(r.lead), str(r.text)] if not done else "%s: %s." % [str(r.lead), str(r.did.t) if r.kind != "save" else TurnDue.asked_said(r)]
-	var icon: String = "check" if done else {"harm": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "info": "effect", "regen": "hp", "area": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "gulp": "effect", "nap": "effect", "save": "effect", "wild": "effect", "ask": "effect", "don": "", "burst": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect"}[str(r.kind)]
+	var icon: String = "check" if done else {"harm": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "info": "effect", "regen": "hp", "area": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "gulp": "effect", "nap": "effect", "save": "effect", "wild": "effect", "ask": "effect", "fall": "effect", "don": "", "burst": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect"}[str(r.kind)]
 	var v := K.VB(5, [K.P({"fill": Color(col, 0.1 if done else 0.16), "radius": 9, "border": Color(col, 0.5 if done else 0.85), "bw": 1.5},
 		K.HB(7, [K.center_v(K.glyph(icon, col, 17, 0.85) if icon != "" else K.icon("shield", col, 15)), K.expand(K.L(said, t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))]), [8, 4, 8, 5])])
 	v.name = "Due_" + str(r.kind)
@@ -117,6 +117,11 @@ static func _line(tu, r: Dictionary) -> Control:
 				fl.add_child(b)
 				if r.me:
 					fl.add_child(_btn(tu, "I rolled", "DueTyped", wild.bind(tu, r, true)))
+			"fall":
+				for ft in [10, 20, 30, 40, 60]:
+					fl.add_child(_btn(tu, "%d ft" % ft, "DueFall_%d" % ft, fall.bind(tu, r, ft)))
+				fl.add_child(_btn(tu, "Other ›", "DueFall", fall.bind(tu, r, 0)))
+				fl.add_child(_btn(tu, "On the ground", "DueSkip", skip.bind(tu, r)))
 			"gulp":
 				for x in r.list:
 					fl.add_child(_btn(tu, "%s is %s" % [str(x.name), str(r.h.tie).to_lower()], "DueGulp_" + str(x.id).validate_node_name(), gulp.bind(tu, r, x)))
@@ -348,7 +353,17 @@ static func area(tu, r: Dictionary) -> void:
 
 static func skip(tu, r: Dictionary) -> void:
 	if _open(tu.net, r):
-		tu.net.due_did(str(r.k), {"t": "not this time" if (r.at == "now" and r.kind == "nap") or r.kind == "save" else ("not this turn" if r.kind != "burst" else "no burst")})
+		tu.net.due_did(str(r.k), {"t": "not this time" if (r.at == "now" and r.kind == "nap") or r.kind == "save" else ("no burst" if r.kind == "burst" else "it was on the ground" if r.kind == "fall" else "not this turn")})
+
+# It fell that far: the DM's Fall rolls it (ui/hurt_heal.gd), and says so on this line. ft 0: that window asks.
+static func fall(tu, r: Dictionary, ft: int) -> void:
+	if not _open(tu.net, r):
+		return
+	var v = load("res://ui/hurt_heal.gd").open(tu.get_tree(), tu.t, tu.net, {"id": r.dev if str(r.dev) != "" else r.id, "name": r.lead, "dev": r.dev, "k": r.k})
+	if ft > 0:
+		v._amt.text = str(ft)
+		v._send()
+	tu.mark_dirty()
 
 # Confusion's d10, and on a 1 the die for which way: the app's dice, or typed from real ones.
 static func wild(tu, r: Dictionary, typed: bool) -> void:

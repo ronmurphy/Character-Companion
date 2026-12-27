@@ -3169,7 +3169,7 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", mor
 			"Restrained":
 				if kind == "attack" or (kind == "save" and ab == "dex"): dis.append(c)
 			"Invisible":
-				if kind == "attack": adv.append(c)
+				if kind == "attack" and not more.get("seen", false): adv.append(c)  # (seen: ui/sheet.gd _target_fx)
 	if ab == "str" and kind in ["attack", "check", "save"] and Lasting.weak(conds) != "":
 		dis.append("Weakened")
 	var fail := ""

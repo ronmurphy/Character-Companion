@@ -290,16 +290,27 @@ static func can_bash(tk: Dictionary) -> bool:
 		return Monsters.squares(Monsters.token_size(tk)) >= Monsters.squares(str(rule.get("beasts_from", "Large")))
 	return true
 
-# A monster's roll for a check against dc, with its conditions in the fight (monster_bad). {d, dice, bonus, total, dc, ok}.
+# A monster's roll for a check against dc, with its conditions in the fight (monster_bad) and its keen senses. {d, dice, bonus, total, dc, ok, why}.
 static func roll_monster(tk: Dictionary, c: Dictionary, dc_n: int, d20 := -1, conds: Array = []) -> Dictionary:
 	var b := monster_bonus(Monsters.of(tk), c)
 	var d := d20 if d20 >= 1 else randi_range(1, 20)
 	var dice := [d]
-	if monster_bad(conds, str(c.get("ability", ""))).size() and d20 < 1:
+	var bad := monster_bad(conds, str(c.get("ability", "")))
+	var good := keen(Monsters.of(tk), conds) if str(c.get("skill", "")) == "perception" else []
+	if bad.is_empty() != good.is_empty() and d20 < 1:
 		dice.append(randi_range(1, 20))
-		d = dice.min()
+		d = dice.max() if good.size() else dice.min()
 	var off: int = load("res://core/save_edge.gd").tired(conds)  # 2024's Exhaustion
-	return {"d": d, "dice": dice, "bonus": b, "minus": off, "total": d + b - off, "dc": dc_n, "ok": d + b - off >= dc_n}
+	return {"d": d, "dice": dice, "bonus": b, "minus": off, "total": d + b - off, "dc": dc_n, "ok": d + b - off >= dc_n,
+		"why": load("res://core/save_edge.gd").said({"mode": signi(good.size()) - signi(bad.size()), "adv": good, "dis": bad})}
+
+# What gives a creature advantage on Perception checks: Keen Smell and its kin ("Wisdom (Perception) checks that rely on
+# smell"; an ettin's Two Heads on all of them). Which sense a check goes by is the DM's to say, so it counts, with its name;
+# not sight alone while it's Blinded.
+static func keen(st: Dictionary, conds: Array = []) -> Array:
+	var blind: bool = "Blinded" in load("res://core/attack_mode.gd").names(conds)
+	return (st.get("traits", []) as Array).filter(func(x): return x is Dictionary and str(x.get("desc", "")).contains("has advantage on Wisdom (Perception) checks") \
+		and not (blind and str(x.get("name", "")) == "Keen Sight")).map(func(x): return str(x.name)) if st.get("traits") is Array else []
 
 # What gives a creature disadvantage on ability checks: Poisoned, and Frightened (while it can see what scares it);
 # a flesh golem that took fire damage. Both years. 2014's Exhaustion, from its first level.
@@ -307,6 +318,11 @@ static func roll_monster(tk: Dictionary, c: Dictionary, dc_n: int, d20 := -1, co
 static func monster_bad(conds: Array, ab := "") -> Array:
 	var bad: String = load("res://core/lasting.gd").bad(conds, ab, true)
 	return ([bad] if bad != "" else []) + load("res://core/attack_mode.gd").names(conds).filter(func(n): return n in ["Poisoned", "Frightened", "Aversion To Fire"] or (str(n).begins_with("Exhaustion ") and Monsters.table_year() != "2024")).map(func(n): return str(n).to_lower())
+
+# What the Search and Influence actions are rolled with, by year: 2014's Search "a Wisdom (Perception) check or an
+# Intelligence (Investigation) check"; 2024's own tables. Influence is 2024's.
+const ACTION_SKILLS := {"2014": {"Search": ["perception", "investigation"]},
+	"2024": {"Search": ["perception", "insight", "medicine", "survival"], "Influence": ["persuasion", "deception", "intimidation", "performance", "animal-handling"]}}
 
 # "It finds Eri" from "It finds them." (a check on a player, by name).
 static func on_name(words: String, who: String) -> String:

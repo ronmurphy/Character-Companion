@@ -1376,7 +1376,8 @@ static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 		var bad: Array = Checks.monster_bad(_fight_conds(net, str(tk.get("id", ""))), str(sk[0][1]) if sk.size() else what.left(3).to_lower())
 		if what == "Athletics":  # the only skill of STR or CON
 			bad = bad + load("res://ui/hit_card.gd").withered(net, str(tk.get("id", ""))).slice(0, 1).map(func(n): return "%s's Staff of Withering" % n)
-		edge = {"adv": [], "dis": bad, "mode": -1 if bad.size() else 0, "tired": SaveEdge.tired(_fight_conds(net, str(tk.get("id", ""))))}
+		var good: Array = Checks.keen(Monsters.of(tk), _fight_conds(net, str(tk.get("id", "")))) if what == "Perception" else []
+		edge = {"adv": good, "dis": bad, "mode": signi(good.size()) - signi(bad.size()), "tired": SaveEdge.tired(_fight_conds(net, str(tk.get("id", ""))))}
 	var name := str(tk.get("name", "It"))
 	if int(edge.get("sure", 0)) < 0:
 		state.lines = [["%s · %s" % [name, what], 13, t.text2], ["Fails: it's %s" % edge.why, 20, t.text]]
@@ -2977,10 +2978,18 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	if Lasting.weak(its) != "" and Lasting.by_str(st, a):
 		ex.dis_more.append("%s: a Strength attack" % Lasting.weak(its).get_slice(" −", 0))
 	ex["exhaustion"] = AttackMode.tired(its)
-	if not sh.is_empty() and load("res://core/item_play.gd").sees_invisible(sh):  # See Invisibility: no advantage from being invisible
+	# See Invisibility, blindsight and truesight within their range: no advantage from being invisible, and none on it.
+	var ft := at * MP.feet(mv.current())
+	var seen := []
+	if "Invisible" in tc and Sight.sees_unseen(Sight.of_block(st), ft, "Blinded" in its):
+		tc.erase("Invisible")
+		seen.append("It sees %s, Invisible or not" % who)
+	if "Invisible" in its and ((not sh.is_empty() and load("res://core/item_play.gd").sees_invisible(sh)) or Sight.sees_unseen(_eyes(net, tgt), ft, "Blinded" in tc)):
+		seen.append("%s sees it, Invisible or not" % who)
 		its = its.filter(func(c): return c != "Invisible")
 	var r: Dictionary = AttackMode.mode(its, tc, at, ranged, who, ex)
 	CP.elusive(sh, r, who)
+	r["sees"] = ". ".join(seen)
 	r["help"] = hlp
 	r["sapped"] = sap.size() > 0
 	if not sh.is_empty() and load("res://core/item_play.gd").records(sh).any(func(x): return str(x.get("name", "")) == "Sanctuary"):
@@ -3136,6 +3145,8 @@ static func adv_said(am: Dictionary) -> String:
 	var said := AttackMode.said(r) if not r.is_empty() else ""
 	if str(r.get("elusive", "")) != "":  # a rogue 18's (core/class_play.gd)
 		said = (str(r.elusive) + ". " + said).strip_edges()
+	if str(r.get("sees", "")) != "":
+		said = (str(r.sees) + ". " + said).strip_edges()
 	if str(r.get("ward", "")) != "":
 		said = (str(r.ward) + ". " + said).strip_edges()
 	if am.get("dm", false):
@@ -3165,7 +3176,7 @@ static func _adv_box(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dic
 	var v := K.VB(6)
 	v.name = "AdvBox"
 	var r0: Dictionary = rolls[0][1]
-	var any: bool = rolls.any(func(x): return not x[1].get("adv", []).is_empty() or not x[1].get("dis", []).is_empty() or x[1].get("crit", false)) and not compact
+	var any: bool = rolls.any(func(x): return not x[1].get("adv", []).is_empty() or not x[1].get("dis", []).is_empty() or x[1].get("crit", false) or str(x[1].get("sees", "")) != "") and not compact
 	# The first attack that has cover speaks for the box (each rolls its own: a scimitar in reach has none).
 	var cov_r: Dictionary = r0
 	for x in rolls:
@@ -3645,6 +3656,24 @@ static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 	fl.add_child(dg)
 	_stance(mv, tk, fl, "Dodging", redraw)
 	_stance(mv, tk, fl, "Reckless", redraw)
+	# Down by choice (map_view.gd drop_prone); a tap again, before it moves on, takes it back.
+	var fell: bool = mv.is_prone(tk) and int(turn.get("dropped", -1)) == int(turn.get("moved", 0))
+	if fell or (not mv.is_prone(tk) and not "Prone" in load("res://ui/hit_card.gd")._immune_to(Monsters.of(tk)) and (mv.allowed_squares(tk) > 0 or str(tk.get("ed", Monsters.table_year())) != "2024")):
+		var dp: Control = mv._chip(K.L("Dropped prone ✓" if fell else "Drop prone · free", t.fb, 12, t.bg.fill2 if fell else t.accent), func():
+			mv.drop_prone(tk, fell)
+			redraw.call(), fell)
+		dp.name = "DropProne"
+		dp.tooltip_text = "Take it back" if fell else "No action and no movement. Getting up again takes half its speed"
+		fl.add_child(dp)
+	# Climbing or swimming, both years: each foot costs one more, or its own speed for it is what counts.
+	for w in ["climb", "swim"] if not mv.is_prone(tk) else []:
+		var on: bool = mv.way_of(tk) == w
+		var wc: Control = mv._chip(K.L(w.capitalize() + (" ✓" if on else ""), t.fb, 12, t.bg.fill2 if on else t.accent), func():
+			turn["way"] = "" if on else w
+			redraw.call(), on)
+		wc.name = w.capitalize()
+		wc.tooltip_text = ("Its %s speed: %d ft" % [w, mv.way_ft(tk, w)]) if mv.way_ft(tk, w) > 0 else "Each foot costs it one more"
+		fl.add_child(wc)
 	return fl
 
 # A chip that lasts till its next turn starts (core/fight.gd _begins). Dodge: attacks on it have disadvantage and its

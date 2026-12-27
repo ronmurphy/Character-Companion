@@ -2,15 +2,14 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1599 rules: 1135 done, 224 at the table (nothing to build), 240 left. 82% done.**
+**1599 rules: 1144 done, 224 at the table (nothing to build), 231 left. 83% done.**
 
 ## What's left, the ones a table meets most first
 
-### Often (11)
+### Often (10)
 
 - [ ] **2024's four, six, eight known forms** (partly, medium): Every allowed beast is listed; keep the druid's 4, 6 or 8 known forms (one can be changed on a long rest) and list those only. [04-druid-fighter-monk](srd/04-druid-fighter-monk.md)
 - [ ] **Heroic Inspiration: reroll any die just rolled, the new one stands** (partly, medium): Can't reroll a save the DM calls (ui/save_ask.gd never offers it) nor a die that isn't a d20, as a damage die. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
-- [ ] **Climbing, swimming: 1 ft more, none with that speed** (missing, medium, with: movement): A Climb and a Swim choice for the turn: 1 extra foot for each foot, none with that speed (core/fight.gd:1302 already has the speeds). [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
 - [ ] **Their spells, slots, uses a day** (partly, medium, with: monster spells): 2014's casters (12 blocks) have no count of slots by level on the card; and spells are played only as a teleport or a called save. [10-spellcasting](srd/10-spellcasting.md)
 - [ ] **XP Budget per Character: levels 1–20, Low, Moderate, High** (missing, medium, with: encounter budget): An encounter counts heads only ("7 in it"): no XP total and no Low, Moderate or High against the party's 2024 budget. [12-dms-part](srd/12-dms-part.md)
 - [ ] **Grapple on a hit: no check, its escape DC (else 10 + Athletics)** (partly, medium, with: grapple on a hit): A hit that grapples shows its escape DC, but Grappled (and the Restrained that comes with it) isn't put on with the hit: the DM adds it by hand, and picks who holds. [14-monsters](srd/14-monsters.md)
@@ -20,7 +19,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Silence** (missing, large, with: darkness): The 20-ft sphere can't be placed or drawn; who's wholly in it isn't Deafened or immune to thunder, and a spell with a V component isn't stopped there. [spells-2](srd/spells-2.md)
 - [ ] **Conjure Animals** (partly, large, with: summon tokens): 2014: no beasts are chosen or put on the map (1, 2, 4 or 8, more with higher slots). 2024: no Large pack token to move 30 ft with you, and no advantage on STR saves within 5 ft of it. [spells-3](srd/spells-3.md)
 
-### Sometimes (78)
+### Sometimes (71)
 
 - [ ] **Alignment: one of nine, or unaligned** (missing, small, with: character details): The creator writes alignment null and never asks; needs a pick of the nine or unaligned, shown on the sheet (only Spirit Guardians reads it, core/srd_spells.gd:172). [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **An exotic or secret language, if the DM allows it** (missing, small, with: character details): The creator's language picks are the standard ones only; offer RARE's list too, marked "if the DM allows it" (class features already do, core/maker.gd:1354). [01-making-a-character](srd/01-making-a-character.md)
@@ -31,11 +30,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Scribing a scroll: days and gp by level** (missing, small, with: crafting): 2024: a prepared spell written as a scroll: Arcana or the supplies, days and gp by its level. [07-equipment](srd/07-equipment.md)
 - [ ] **A skill with another ability (Strength (Intimidation))** (missing, small, with: tools): A roll of a skill with another ability picked for that check: its modifier and the skill's proficiency. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
 - [ ] **A tool's proficiency on a check** (partly, small, with: tools): Only at a lock; the Skills tab's Tools line has nothing to tap: a tool, then an ability, rolls with the proficiency. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
-- [ ] **An NPC's attitude: Friendly, Indifferent, Hostile** (partly, small): 2024: Influence rolls the same whatever the mood: a Friendly NPC gives advantage, a Hostile one disadvantage; tell the DM or put it on. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
-- [ ] **Dropping Prone for free** (partly, small, with: movement): A player can only turn Prone on by hand in Status; the Move tile needs a "Drop prone" that costs nothing, not at Speed 0 (2024). [09-combat](srd/09-combat.md)
 - [ ] **10 minutes longer, with concentration all the while** (partly, small, with: long casts): A ritual still works at one tap in the middle of a fight: say it takes 10 minutes more, or cast it over the turns. [10-spellcasting](srd/10-spellcasting.md)
-- [ ] **Invisible: not against one that can see it (Blindsight, Truesight)** (partly, small, with: senses): A character's See Invisibility counts both ways; a monster's own Blindsight or Truesight (its senses line and range) and a character's Truesight or Blindsight still don't take the Invisible edge off an attack. [11-conditions-glossary](srd/11-conditions-glossary.md)
-- [ ] **Search** (partly, small, with: action checks): Search only marks the action: a tap should offer the check (2024: Insight, Medicine, Perception, Survival; 2014: Perception or Investigation) and roll it, as Hide rolls Stealth. [11-conditions-glossary](srd/11-conditions-glossary.md)
 - [ ] **A free hand; one creature a hand** (missing, small): Grapple never asks for or mentions a free hand (weapon and shield, a two-handed weapon), nor counts one held creature a hand. [11-conditions-glossary](srd/11-conditions-glossary.md)
 - [ ] **Save DCs and damage by level: 10–11, 12–15, 16–20; 1d10 to 24d10** (missing, small, with: traps): Call a save and Hurt offer no trap severity (setback, dangerous, deadly) that fills in the DC and the damage dice for the party's level (2014). [12-dms-part](srd/12-dms-part.md)
 - [ ] **Disarming: thieves' tools (2014); Sleight of Hand (2024's needle)** (partly, small, with: traps): The DM can call a DEX (Sleight of Hand) check, but not one with thieves' tools: the tools' proficiency (and 2024's advantage for both) counts only at a lock, not to disarm a trap. [12-dms-part](srd/12-dms-part.md)
@@ -53,7 +48,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **… its sunlight, 15 ft and 15 more** (missing, small, with: item lights): With the blade out it isn't offered as a light of the token (15 ft of sunlight, 15 dim). [13-magic-items](srd/13-magic-items.md)
 - [ ] **… 2014's 4 hours in all, 2 back for every 12** (partly, small, with: item time used up): 2014: the 4 hours of flight, and the 2 that come back for every 12 unused, aren't counted. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Recharge, for an action with no damage dice** (partly, small): the ones that ask a save now have a row, Used and a d6 (metallic breaths, Web, Petrifying Breath), but 13 with no save still have none: Teleport (blink dog, marilith), Haste/Hasten (clay golem), War Cry, Swoop, Ice Wall, a vampire's Charm (3 forms), a drider's and a pit fiend's spells. [14-monsters](srd/14-monsters.md)
-- [ ] **Keen senses: advantage on Perception** (missing, small, with: monster Perception): Keen Smell, Hearing or Sight gives no advantage on a Perception roll, neither from "Save or check" nor when it Searches for someone hidden. [14-monsters](srd/14-monsters.md)
 - [ ] **Shining Smite** (partly, small, with: dice marks): Advantage on attacks against the target is only words: put a mark on it as Faerie Fire's Outlined does (core/fight.gd:1066) while the caster concentrates; the 5 ft of light isn't on its token. [spells-2](srd/spells-2.md)
 - [ ] **…with more coins and magic items from level 5 (a guide for the DM)** (missing, medium): A character made at level 5+ gets level 1's gear only; offer 2024's table (500 GP + 1d10 x 25 at 5-10, 5,000 and 20,000 higher, and how many magic items) as a DM's guide. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Large Form: Large, advantage on Strength checks, 10 ft more, 10 minutes** (partly, medium, with: token size): The token stays Medium on the map: a player's token takes its size from its art, not from core/grapple.gd size_now, so its space and reach don't grow (Enlarge and Reduce the same). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
@@ -68,8 +62,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Crafting: half the price, a day for each 10 gp** (missing, medium, with: crafting): 2024: make an item for half its price, a day for each 10 gp, by the clock, with the tool's proficiency. [07-equipment](srd/07-equipment.md)
 - [ ] **Travel pace: feet, miles, what each does** (missing, medium): A travel card for the DM: Slow, Normal or Fast, the miles an hour and a day, what each does (Stealth, Perception), and the clock moved by it. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
 - [ ] **A lowered hit point maximum or score comes back** (partly, medium): A lowered ability score (a shadow's Strength Drain) isn't kept, so the player lowers it and a rest doesn't bring it back. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
-- [ ] **A flyer knocked Prone or stopped falls** (missing, medium, with: movement): One flying that goes Prone or to Speed 0 falls: the app knows no height, so at least ask the DM for the feet and roll the fall (hover doesn't fall). [09-combat](srd/09-combat.md)
-- [ ] **Influence, and Friendly, Indifferent, Hostile** (partly, medium, with: action checks): Influence only marks the action: it should offer the five checks (Deception, Intimidation, Performance, Persuasion, Animal Handling) and set the DC at 15 or the creature's Intelligence, with advantage when the NPC is Friendly and disadvantage when Hostile. [11-conditions-glossary](srd/11-conditions-glossary.md)
 - [ ] **Flying: fall when Incapacitated, Prone or with Fly Speed 0, unless hovering** (missing, medium, with: flying falls): When a creature that's flying goes Prone, Incapacitated or to Speed 0 without hover, nothing says it falls; the DM must think of "It fell" himself (a word with that button would do, since the map has no heights). [11-conditions-glossary](srd/11-conditions-glossary.md)
 - [ ] **Breaking objects: AC and hit points by material and size; damage threshold** (missing, medium, with: objects): Objects have no AC, hit points, damage threshold or immunity to poison and psychic; a door has a DC only, so it can't be attacked. [11-conditions-glossary](srd/11-conditions-glossary.md)
 - [ ] **Pace itself: Fast, Normal, Slow** (missing, medium, with: travel): No Fast, Normal or Slow pace: nothing gives miles by hour and day or what each does (Perception, Survival, Stealth); the DM moves the clock by hand. [12-dms-part](srd/12-dms-part.md)
@@ -101,7 +93,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Polymorph** (partly, large, with: beast shape): The save and words are right; a player (or a creature) made a beast doesn't get its stat block, attacks, hit points and token: open the Wild Shape list by CR for whoever it's cast on, no use spent, and end it at 0 HP (2014) or no temporary HP (2024). [spells-4](srd/spells-4.md)
 - [ ] **Wall of Fire** (partly, large, with: wall on the map): Everyone it appears on is ticked now, not one; the players too, each with their own save (2026-12-27); still lacking: the line or ring placed and drawn on the map. [spells-4](srd/spells-4.md)
 
-### Rare (151)
+### Rare (150)
 
 - [ ] **After level 20: a feat for every 30,000 XP (the DM may)** (missing, small): Nothing counts 30,000 XP steps above 355,000 or offers the feat. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Traits, ideals, bonds, flaws, with the Acolyte's tables** (missing, small, with: character details): The Notes pages are there; no tables to roll or pick traits, ideals, bonds and flaws from (the Acolyte's are the only ones in the free rules). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
@@ -113,7 +105,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Mounts: price, speed, what they carry** (missing, small, with: mounts): No mounts in the item list: price, speed and what each carries. [07-equipment](srd/07-equipment.md)
 - [ ] **Barding: four times the price, twice the weight** (missing, small, with: mounts): No barding to add: an armor at four times its price and twice its weight. [07-equipment](srd/07-equipment.md)
 - [ ] **Tack and drawn vehicles** (partly, small, with: mounts): Three saddles only: add the pack saddle, saddlebags, bit and bridle, feed, stabling, carts, wagon and the rest. [07-equipment](srd/07-equipment.md)
-- [ ] **2024: Prone if a turn ends in another's space** (missing, small, with: movement): 2024: a turn that ends in another creature's space puts Prone on it, unless it's Tiny or larger than the other; the app only refuses the stop. [09-combat](srd/09-combat.md)
 - [ ] **A monster both resistant and vulnerable** (wrong, small): With both, resistance alone counts (21 fire gives 10): halve, then double, as core/play.gd:1040 does for a character. No free-rules monster has both. [09-combat](srd/09-combat.md)
 - [ ] **Emanation: so far out from the creature, all round** (partly, small): Still measured from the caster's middle: 5 ft leaves out the diagonal squares; measure from the edge of their space. No free-rules spell is placed so. [10-spellcasting](srd/10-spellcasting.md)
 - [ ] **Invisible: advantage on initiative** (partly, small, with: initiative): A player's initiative has it; a monster made Invisible gets no second d20, because entry_for looks at no condition and a creature has none before the fight. [11-conditions-glossary](srd/11-conditions-glossary.md)
@@ -263,7 +254,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - wall on the map: 7
 - crafting: 6
 - character details: 5
-- movement: 5
 - darkness: 4
 - item time used up: 4
 - mounts: 4
@@ -282,7 +272,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - worn to cast: 3
 - Grappler: 2
 - a check before an item casts: 2
-- action checks: 2
 - attached: 2
 - beast shape: 2
 - call lengths: 2
@@ -788,14 +777,12 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [8. Checks, saves, exploring, resting, between adventures](srd/08-checks-exploring-resting.md)
 
-56 done, 9 at the table, 7 left.
+58 done, 9 at the table, 5 left.
 
 - [ ] Heroic Inspiration: reroll any die just rolled, the new one stands
 - [ ] A skill with another ability (Strength (Intimidation))
 - [ ] A tool's proficiency on a check
-- [ ] An NPC's attitude: Friendly, Indifferent, Hostile
 - [ ] Travel pace: feet, miles, what each does
-- [ ] Climbing, swimming: 1 ft more, none with that speed
 - [ ] A lowered hit point maximum or score comes back
 - [x] Ability modifiers, scores 1 to 30
 - [x] Proficiency bonus by level
@@ -834,9 +821,11 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Hide: a Stealth check
 - [x] Hide: DC 15, then Invisible until found, an attack, a spoken spell
 - [x] Influence, Study, Magic, Utilize
+- [x] An NPC's attitude: Friendly, Indifferent, Hostile
 - [x] Time: minutes, hours, days; a round 6 seconds
 - [x] Marching order
 - [x] Difficult terrain: 1 ft more a foot, never twice
+- [x] Climbing, swimming: 1 ft more, none with that speed
 - [x] Crawling: 1 ft more
 - [x] Long jump, high jump: how far
 - [x] Falling: 1d6 for 10 ft, 20d6 at most, Prone
@@ -865,11 +854,8 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [9. Combat](srd/09-combat.md)
 
-43 done, 0 at the table, 7 left.
+46 done, 0 at the table, 4 left.
 
-- [ ] Dropping Prone for free
-- [ ] 2024: Prone if a turn ends in another's space
-- [ ] A flyer knocked Prone or stopped falls
 - [ ] Squeezing
 - [ ] A monster both resistant and vulnerable
 - [ ] Mounting costs half the speed; the DC 10 save to stay on; the mount's turn and its three actions
@@ -883,10 +869,13 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] One free object interaction
 - [x] Breaking up a move; switching walk and fly
 - [x] Standing up costs half the speed; crawling costs double
+- [x] Dropping Prone for free
 - [x] Difficult terrain costs double
 - [x] Moving through others: an ally yes; a hostile one only if two sizes apart (2024 also Incapacitated or Tiny)
 - [x] Another's space is difficult terrain (2024: not an ally's or a Tiny one's)
 - [x] Not ending a move in another's space
+- [x] 2024: Prone if a turn ends in another's space
+- [x] A flyer knocked Prone or stopped falls
 - [x] Sizes on the grid, corners, diagonals
 - [x] Dash, Disengage
 - [x] Dodge: attacks have disadvantage if you can see the attacker
@@ -983,12 +972,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [11. Conditions and the rules glossary](srd/11-conditions-glossary.md)
 
-79 done, 7 at the table, 10 left.
+82 done, 7 at the table, 7 left.
 
-- [ ] Invisible: not against one that can see it (Blindsight, Truesight)
 - [ ] Invisible: advantage on initiative
-- [ ] Influence, and Friendly, Indifferent, Hostile
-- [ ] Search
 - [ ] A free hand; one creature a hand
 - [ ] Dehydration, Malnutrition
 - [ ] Suffocation: 2024 a level of Exhaustion each turn, all back with air
@@ -1009,6 +995,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Incapacitated: concentration ends
 - [x] Incapacitated: can't speak; disadvantage on initiative
 - [x] Invisible: attacks by it at advantage, against it at disadvantage
+- [x] Invisible: not against one that can see it (Blindsight, Truesight)
 - [x] Paralyzed: Incapacitated, can't move, STR and DEX saves fail, advantage against, a hit within 5 ft is critical
 - [x] Petrified: Incapacitated, can't move, STR and DEX saves fail, advantage against
 - [x] Petrified: resistance to all damage; 2014 immune to poison, 2024 to Poisoned
@@ -1036,8 +1023,10 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Dodge, a monster's
 - [x] Help: a check; an attack within 5 ft; until your next turn
 - [x] Hide: a Stealth check; 2024 DC 15, then Invisible; what ends it
+- [x] Influence, and Friendly, Indifferent, Hostile
 - [x] Magic: a casting of a minute or more holds concentration
 - [x] Ready: a trigger, then the reaction; a spell held by concentration
+- [x] Search
 - [x] Study
 - [x] Utilize
 - [x] Opportunity attacks: a reaction, as it leaves the reach; not by teleport
@@ -1514,7 +1503,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [14. Monsters: how the app plays them](srd/14-monsters.md)
 
-80 done, 6 at the table, 24 left.
+81 done, 6 at the table, 23 left.
 
 - [ ] Reactions, as printed
 - [ ] Recharge, for an action with no damage dice
@@ -1538,7 +1527,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack
 - [ ] Divine Eminence, Divine Aid
 - [ ] Shapechanger, Shape-Shift (23 · 22)
-- [ ] Keen senses: advantage on Perception
 - [ ] Sunlight's disadvantage on Perception; 2024 all checks
 - [x] Size: squares on the map
 - [x] Type and tags: what spells and features look at
@@ -1619,6 +1607,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Flyby (3 · 7), Agile (2): no opportunity attack
 - [x] Teleport, Misty Step
 - [x] Its concentration
+- [x] Keen senses: advantage on Perception
 - [x] 2024's bonus actions with dice: a row of their own
 - Senses, passive Perception, languages, telepathy (at the table)
 - Ammunition: 2d4 thrown, 2d10 shots; 2024 what it needs (at the table)

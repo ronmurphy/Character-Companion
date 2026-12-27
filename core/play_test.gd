@@ -716,7 +716,7 @@ func _world(tk: Dictionary, foes: Array) -> Dictionary:
 		"foes": [], "others": others}
 	if foes.size():  # (exploring, nobody counts feet)
 		var here := range(toks.size()).filter(func(k): return not bench.has(k)).map(func(k): return toks[k])
-		w["foot"] = Footing.of(net, rec, tk, here, {}, Footing.monster_flies(tk, mv.is_prone(tk)))
+		w["foot"] = Footing.of(net, rec, tk, here, {}, mv.way_of(tk) == "" and Footing.monster_flies(tk, mv.is_prone(tk)))
 	var who := seat_of(str(tk.get("owner", "")))
 	if who != "":
 		w["sight"] = w.walls

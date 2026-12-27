@@ -98,7 +98,10 @@ static func fx(seat, x: Dictionary, me: Dictionary, foe: Dictionary, foes: Array
 			ex["no_see"] = "she can't see %s in the dark" % str(foe.get("name", "it"))
 		if sees.not_seen != "":
 			ex["not_seen"] = "%s can't see her %s" % [str(foe.get("name", "it")), "in the dark" if sees.not_seen == "dark" else "from that far"]
-	var r: Dictionary = load("res://core/attack_mode.gd").mode([], fe.get("conds", []), gap, false, str(foe.get("name", "the target")), ex)
+	var conds: Array = fe.get("conds", [])
+	if Sight.sees_unseen(Sight.of_sheet(seat.ch, Rules.compute(seat.ch)), gap * sq):
+		conds = conds.filter(func(c): return str(c.get("n", "")) != "Invisible")
+	var r: Dictionary = load("res://core/attack_mode.gd").mode([], conds, gap, false, str(foe.get("name", "the target")), ex)
 	var adv: Array = (r.adv as Array).duplicate()
 	var dis: Array = (a.get("disFrom", []) if a.get("disFrom") is Array else []) + r.dis
 	if a.get("advFrom") is Array:
@@ -125,7 +128,7 @@ static func fx(seat, x: Dictionary, me: Dictionary, foe: Dictionary, foes: Array
 	var load_dis: String = Play.heavy_load(seat.ch) if str(a.get("ab", "")) in ["str", "dex"] else ""
 	if load_dis != "":
 		dis.append(load_dis)
-	out.merge({"adv": adv, "dis": dis, "crit": r.crit and gap * sq <= 5, "far": far})
+	out.merge({"seen": Sight.sees_unseen(Sight.of_block(Monsters.of(foe)), gap * sq), "adv": adv, "dis": dis, "crit": r.crit and gap * sq <= 5, "far": far})
 	return out
 
 # Incapacitated in the fight: no threat, and no friend to flank with.
@@ -152,7 +155,7 @@ static func roll(seat, x: Dictionary, me: Dictionary, foe: Dictionary, foes: Arr
 		for by in f.help.bys:
 			Fight.help_use(seat.fight, str(f.help.id), "help", str(by))
 			seat.fight_op({"op": "help_used", "id": str(f.help.id), "kind": str(f.help.kind), "by": str(by)})
-	var d := Play.roll_d20(ch, "attack", "", "", {"adv": f.adv, "dis": f.dis})
+	var d := Play.roll_d20(ch, "attack", "", "", {"adv": f.adv, "dis": f.dis, "seen": f.seen})
 	var bonus := int(a.get("toHit", 0))
 	var total := int(d.d) + bonus - int(d.minus)
 	var said := "d20 (%s) %s %d" % [str(d.d) if d.dice.size() == 1 else "%d, %d" % [d.dice[0], d.dice[1]], "+" if bonus >= 0 else "−", absi(bonus)]

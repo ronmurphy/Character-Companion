@@ -246,3 +246,13 @@ Look here before reporting or changing one of these. A choice stands until the o
   aren't seeing it. A creature with no stat block is taken to see, so no advantage is given away. A monster that walks
   up first is looked at from where it ends up. The Darkness spell and Fog Cloud aren't on the map yet: the DM says.
 - **Blind past its blindsight** (a grimlock, an ooze): from farther off it doesn't see you in daylight either.
+- **A turn that ends in another's space** (2024: Prone): not for a smaller creature on a bigger one of its own side (a
+  rider), one flying over them (the map has no heights), one swallowed or engulfed, or a body. In a hidden creature's
+  space the player is told nothing: the DM reads it and decides.
+- **A flier that goes Prone or can't move**: the app can't know how high it was, or that it was up at all, so the DM is
+  asked once, in the turn order, and may leave it. A player is asked about only after picking Fly. What hovers doesn't
+  fall, nor does one held up by the Fly spell (2014: "held aloft by magic"; 2024's says it can hover).
+- **Invisible against Blindsight or Truesight**: no edge either way within that sense's range. The player's own roll says
+  "It sees you", never which sense or how far: the one d20 would show it anyway (as with hiding).
+- **Keen senses** (Keen Smell and its kin) count on every Perception check of that creature, with the trait's name; Keen
+  Sight not while Blinded. Which sense a check goes by is the DM's to say.

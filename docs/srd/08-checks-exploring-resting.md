@@ -52,14 +52,14 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 |---|---|---|---|---|---|
 | One action, one bonus action, one reaction | | p. 10 | `core/table_net.gd turn_use`, `act_block` | turn_lock, bonus | right |
 | Dash | | p. 9, 180 | `ui/turn_ui.gd move_left` | hp_rest | right |
-| Disengage, Ready, Search | | p. 10 | Marked in the Action list; Ready asks what ([section 9](09-combat.md)) | turn_ways | right |
+| Disengage, Ready, Search | | p. 10 | Disengage is marked; Ready asks what ([section 9](09-combat.md)); Search rolls its check ([section 11](11-conditions-glossary.md)) | turn_ways, fight_moves | right |
 | Dodge: attacks have disadvantage | | p. 10 | `core/table_net.gd dodging` | hp_rest | right |
 | Dodge: DEX saves with advantage | | p. 10 | `core/table_net.gd save_more`: a called save and the sheet's own; a monster's counts | checks_combat | **fixed** |
 | Help: a check, an attack, first aid | | p. 10 | `ui/turn_ui.gd _help_list`, `_stable_list` | help | right |
 | Hide: a Stealth check | p. 80 | p. 10, 183 | `ui/sheet.gd hide_go`: the Action list, Cunning Action, the token's menu on the map, and the Skills tab's Stealth; 2014 has no DC, the total is against each creature's passive Perception (`core/hide.gd`) | hide | **fixed** |
 | Hide: DC 15, then Invisible until found, an attack, a spoken spell | | p. 183 | `core/hide.gd`, shown on the token; the DM's Search or Found ends it (`ui/dm_card.gd search_for`) | hide | **fixed** |
 | Influence, Study, Magic, Utilize | | p. 10 | Influence, Study and "Utilize: use an object" in 2024's Action list; Magic is Cast a spell | turn_ways | **fixed** |
-| An NPC's attitude: Friendly, Indifferent, Hostile |  | p. 10 | `ui/npc_page.gd`; its advantage or disadvantage is said by nobody | npc | **partly**: 2024: Influence rolls the same whatever the mood: a Friendly NPC gives advantage, a Hostile one disadvantage; tell the DM or put it on. [S · sometimes] |
+| An NPC's attitude: Friendly, Indifferent, Hostile |  | p. 10 | The DM picks it on the card for 2024's Influence, an NPC's own mood ticked (`ui/check_card.gd influence`): Friendly gives advantage, Hostile disadvantage. On a check the DM calls by hand it isn't asked | npc, fight_moves | **fixed** |
 
 ## Exploring
 
@@ -71,7 +71,7 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 | Mounts for an hour, vehicles | p. 84 | p. 12 | | | at the table |
 | Marching order | | p. 12 | `ui/party_order.gd` | party_order | right |
 | Difficult terrain: 1 ft more a foot, never twice | p. 85 | p. 181 | The DM paints Rough ground beside No-go (`ui/dm_strip.gd`); `core/footing.gd`, `core/walls.gd walk`. Freedom of Movement, a Ring of Free Action and 2014's Land's Stride pay nothing more | rough_ground | **fixed** |
-| Climbing, swimming: 1 ft more, none with that speed | p. 85 | p. 178, 189 | The speeds are on the sheet; the turn has Walk and Fly only | item_rules | **missing**: A Climb and a Swim choice for the turn: 1 extra foot for each foot, none with that speed (core/fight.gd:1302 already has the speeds). [M · often · movement] |
+| Climbing, swimming: 1 ft more, none with that speed | p. 85 | p. 178, 189 | Climb and Swim beside Walk and Fly on the Move tile (`core/table_net.gd climbs`) and on the DM's line for a creature (`ui/map_view.gd goes_slow`), till the turn ends; with that speed it's the one that counts. Only on a turn: outside a fight nobody's feet are counted by it | fight_moves | **fixed** |
 | Crawling: 1 ft more | p. 85 | p. 179 | `core/reminders.gd step_cost` | reminders | right |
 | Long jump, high jump: how far | p. 85 | p. 183–185 | Where the sheet explains the speeds: `core/play.gd jumps`. Not counted against the turn's movement: the player moves their token | moves | **fixed** |
 | Falling: 1d6 for 10 ft, 20d6 at most, Prone | p. 86 | p. 182 | `ui/hurt_heal.gd` Fall (players; a monster's from its card, "It fell ›"), `core/table_net.gd take_hit` puts Prone; the check over water is the DM's to say | moves | **fixed** |
@@ -109,8 +109,8 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 
 ## What's left, the ones a table meets most often first
 
-1. Climbing and swimming at half speed (rough ground can stand in for shallow water).
-2. What an NPC's mood does to 2024's Influence.
+1. (Done 2026-12-27: climbing and swimming, on a turn.)
+2. (Done 2026-12-27: what an NPC's attitude does to 2024's Influence.)
 3. A skill with another ability; tools to tap.
 4. Travel pace; dim light on passive Perception. (Done 2026-12-26: dim light on a Perception roll.)
 5. Suffocating, going without food or water: the DM's, with the level of Exhaustion by hand. (Done 2026-12-26: jumps and falling.)

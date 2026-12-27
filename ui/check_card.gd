@@ -9,6 +9,7 @@ const Call := preload("res://core/check_call.gd")
 const HitCard := preload("res://ui/hit_card.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const Play := preload("res://core/play.gd")
+const Monsters := preload("res://core/monsters.gd")
 
 static func open(tree: SceneTree, t: Dictionary, net, group: String) -> Control:
 	var box := HitCard._layer(tree)
@@ -28,6 +29,79 @@ static func open(tree: SceneTree, t: Dictionary, net, group: String) -> Control:
 			if s.is_connected(again):
 				s.disconnect(again))
 	_draw(tree, t, net, group, holder)
+	return holder
+
+# A player Influences someone (2024): how that creature feels about them, the DM's pick, sends the check. Friendly:
+# advantage, Hostile: disadvantage. The DC is 15 or its Intelligence, the higher, so only one past 15 is listed; the
+# player's target is picked already, with its mood when it's an NPC of the map.
+static func influence(tree: SceneTree, t: Dictionary, net, id: String) -> Control:
+	var e: Dictionary = net.log_entry(id)
+	var box := HitCard._layer(tree)
+	for c in box.get_children():
+		if str(c.get_meta("check", "")) == id and not c.is_queued_for_deletion():
+			return c
+	if not net.influence_waits(e):
+		return null
+	var at := ""
+	for tk in net.table_tokens():
+		if str(tk.get("owner", "")) == str(e.dev):
+			at = str(tk.get("target", ""))
+	var mood := str(load("res://core/map_prep.gd").npc(net.host_rec(), str(net.table_token(at).get("npc", "-"))).get("mood", ""))
+	var dcs := [[15, ""]]
+	for tk in net.table_tokens():
+		var wits: Array = Monsters.of(tk).get("abilities", [])
+		if wits.size() > 3 and int(wits[3]) > 15 and int(tk.get("hp", 1)) > 0:
+			dcs.append([int(wits[3]), str(tk.get("name", "It"))])
+			if str(tk.get("id", "")) == at:
+				dcs.push_front(dcs.pop_back())
+	var pick := {"dc": int(dcs[0][0])}
+	var holder := K.VB(0)
+	holder.name = "InfluenceCard"
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.set_meta("check", id)
+	box.add_child(holder)
+	var over := func():  # rolled without the DM, or taken back
+		if not net.influence_waits(net.log_entry(id)):
+			holder.queue_free()
+	net.combat_changed.connect(over)
+	holder.tree_exiting.connect(func():
+		if net.combat_changed.is_connected(over):
+			net.combat_changed.disconnect(over))
+	var v := K.VB(8, [K.HB(10, [K.center_v(HitCard._player_face(net, str(e.who), t, 32)), K.expand(K.L("%s: %s" % [str(e.who), str(e.what)], t.fh, 18, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))]),
+		K.L("How does it feel about them? Your tap asks for the roll.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	if dcs.size() > 1:
+		var row := K.flow(6, 6)
+		var fill := func(again_fill: Callable):
+			for c in row.get_children():
+				row.remove_child(c)
+				c.queue_free()
+			for d in dcs:
+				var on: bool = pick.dc == int(d[0])
+				var chip := HitCard._chip(t, "DC %d%s" % [int(d[0]), " · " + str(d[1]) if str(d[1]) != "" else ""], t.accent if on else t.text2, func():
+					pick.dc = int(d[0])
+					again_fill.call(again_fill))
+				chip.name = "Dc_%d" % int(d[0])
+				row.add_child(chip)
+		fill.call(fill)
+		v.add_child(row)
+	var fl := K.flow(6, 6)
+	for m in [["friendly", "Friendly · advantage", "adv", t.success], ["indifferent", "Indifferent", "", t.text], ["hostile", "Hostile · disadvantage", "dis", t.danger]]:
+		var b := HitCard._chip(t, str(m[1]) + (" ✓" if mood == m[0] else ""), m[3], func():
+			holder.queue_free()
+			var group: String = net.influence_call(id, str(m[2]), int(pick.dc))
+			if group != "":
+				open(tree, t, net, group))
+		b.name = "Mood_" + str(m[0])
+		fl.add_child(b)
+	var none := HitCard._chip(t, "No roll needed", t.text2, func():
+		holder.queue_free()
+		net.influence_none(id))
+	none.name = "NoRoll"
+	fl.add_child(none)
+	v.add_child(fl)
+	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": t.accent, "bw": 2.0, "shadow": true}, v, [16, 12, 16, 12])
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	holder.add_child(card)
 	return holder
 
 static func _asleep(net) -> Dictionary:

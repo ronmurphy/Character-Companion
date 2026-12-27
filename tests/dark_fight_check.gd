@@ -29,7 +29,7 @@ func _run() -> void:
 func _eyes() -> void:
 	var of := func(k: String, y := "2014") -> Dictionary: return Sight.of_block(Monsters.stats(k, y))
 	ok("a goblin's darkvision: 60 ft; a bandit has none", of.call("goblin") == {"dark": 60, "only": 0} and of.call("bandit") == {"dark": 0, "only": 0}, [of.call("goblin"), of.call("bandit")])
-	ok("a grimlock: by blindsight, and blind past it", of.call("grimlock") == {"dark": 30, "only": 30}, of.call("grimlock"))
+	ok("a grimlock: by blindsight, and blind past it", of.call("grimlock") == {"dark": 30, "only": 30, "blindsight": 30}, of.call("grimlock"))
 	ok("no stat block: not known, so it sees", Sight.of_block({}) == {} and Sight.unseen({}, Walls.DARK, 5) == "")
 	ok("in the dark: seen within its reach, not past it", Sight.unseen({"dark": 60, "only": 0}, Walls.DARK, 60) == "" and Sight.unseen({"dark": 60, "only": 0}, Walls.DARK, 65) == "dark")
 	ok("dim or bright: seen", Sight.unseen({"dark": 0, "only": 0}, Walls.DIM, 5) == "" and Sight.unseen({"dark": 0, "only": 0}, Walls.BRIGHT, 200) == "")

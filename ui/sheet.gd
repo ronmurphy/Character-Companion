@@ -2634,6 +2634,8 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 		return []
 	if fx.get("noticed", false):
 		(r[3] as Array).append(["It notices you there: no advantage for hiding", t.text2])
+	if fx.get("seen", false):
+		(r[3] as Array).append(["It sees you: no advantage for being Invisible", t.text2])
 	if aimed:
 		net.turn["aim"] = "used"
 	if studied:
@@ -2745,9 +2747,13 @@ func _target_fx(a := {}) -> Dictionary:
 	var lit: Dictionary = f.map.current() if f.map != null else net.host_rec()
 	var by_light: bool = f.mine >= 0 and Sight.on(net)
 	var from_tk: Dictionary = {} if f.mine < 0 else _steed_tok() if steed else f.toks[f.mine]
-	var ex := {"unseen": not steed and "Invisible" in Play.conditions(ch)}
+	# Blindsight or truesight that reaches sees the Invisible one all the same, either way round (Sight.sees_unseen).
+	var eyes: Dictionary = Sight.of_block(load("res://core/monsters.gd").of(from_tk)) if steed else Sight.of_sheet(ch, s)
+	if Sight.sees_unseen(eyes, gap * int(net.grid_feet()), not steed and "Blinded" in Play.conditions(ch)):
+		conds = conds.filter(func(c): return str(c.get("n", "") if c is Dictionary else c) != "Invisible")
+	var seen: bool = not steed and "Invisible" in Play.conditions(ch) and Sight.sees_unseen(Sight.of_block(load("res://core/monsters.gd").of(tg)), gap * int(net.grid_feet()), conds.any(func(c): return str(c.get("n", "") if c is Dictionary else c) == "Blinded"))
+	var ex := {"unseen": not steed and "Invisible" in Play.conditions(ch) and not seen}
 	if by_light and from_tk.size():
-		var eyes: Dictionary = Sight.of_block(load("res://core/monsters.gd").of(from_tk)) if steed else Sight.of_sheet(ch, s)
 		var sees: Dictionary = Sight.between(lit, f.toks, from_tk, tg, eyes, Sight.of_block(load("res://core/monsters.gd").of(tg)), gap * int(net.grid_feet()), net.fight)
 		var its_name := str(tg.get("name", "the target"))
 		if sees.no_see != "" and not feral and (steed or not "Blinded" in Play.conditions(ch)):
@@ -2805,8 +2811,8 @@ func _target_fx(a := {}) -> Dictionary:
 		var me: Dictionary = f.toks[f.mine]
 		var walls := TargetPick.walls_of(f)
 		for tk in f.toks:
-			if "Invisible" in Play.conditions(ch):
-				break  # "who can see you"
+			if "Invisible" in Play.conditions(ch) and tk is Dictionary and not Sight.sees_unseen(Sight.of_block(load("res://core/monsters.gd").of(tk)), int(net.grid_feet())):
+				continue  # "who can see you"
 			if Hide.from(Hide.total(ch), tk):
 				continue  # hidden from this one (2014)
 			# An NPC's mood stays with the DM: it's an enemy here once it goes for one of the party.
@@ -2821,11 +2827,13 @@ func _target_fx(a := {}) -> Dictionary:
 				continue  # it can't see you in the dark
 			dis.append("%s is within 5 ft of you (a ranged attack)" % (str(tk.get("name", "an enemy")) if not _sightless().call(tk) else "A creature you can't see"))
 			break
-	if adv.is_empty() and dis.is_empty() and not r.crit:
+	if adv.is_empty() and dis.is_empty() and not r.crit and not seen:
 		return {}
 	# crit: it's paralyzed or unconscious and you're within 5 ft: a hit is a critical hit (both years;
 	# the DM's card still says whether it hits).
 	var out := {"adv": adv, "dis": dis, "crit": r.crit and not ranged_far(a, gap, sq)}
+	if seen:
+		out["seen"] = true
 	if not hf.is_empty():
 		out["help"] = hf.help
 	if not vx.is_empty():
@@ -3346,6 +3354,8 @@ func _roll_check(title: String, bonus: int, kind := "check", ab := "", more := {
 	if r.is_empty():
 		return false
 	var hid := _hide_done(int(r[1]), more.hide) if more.has("hide") and not practice and _table() != null and _table().role != "" else {}
+	if more.has("act") and not practice and _table() != null:
+		hid = _act_done(str(more.act[0]), str(more.act[1]))
 	if practice:
 		pass
 	elif kind == "init":
@@ -3395,6 +3405,53 @@ func hide_go(cost := hide_cost()) -> bool:
 		if str(sk.get("id", "")) == "stealth":
 			return await _roll_check("Stealth: hide", int(sk.total), "check", str(sk.get("ability", "dex")), {"adv": sk.get("advFrom", []), "dis": sk.get("disFrom", []), "prof": U.num(sk.get("prof")) >= 1, "hide": cost})
 	return false
+
+# The Search and Influence actions (core/checks.gd ACTION_SKILLS): the skill first, then its roll, and the action with it.
+# Influence waits for the DM, who says how the creature feels (core/table_net.gd influence); with no DM on another
+# device it's rolled at once.
+func act_check(what: String) -> bool:
+	if _blocked("action"):
+		return false
+	var words := {}
+	for sk in s.get("skills", []):
+		if str(sk.get("id", "")) in Checks.ACTION_SKILLS[Edition.of(ch)].get(what, []):
+			words[str(sk.id)] = "%s %s" % [str(sk.name), U.signed(int(sk.total))]
+	var got := await _ask_type(what, Checks.ACTION_SKILLS[Edition.of(ch)].get(what, []).filter(func(k): return words.has(k)), "", words, "with which skill?",
+		"A tap rolls it." if what == "Search" else "Say whom, and what you want. The DM says how they feel about you, then you roll.")
+	var net = _table()
+	if got == "" or net == null or _blocked("action"):  # (the turn may have gone on while it was asked)
+		return false
+	if what == "Influence" and net.role != "" and not net.is_dm() and net.dm_device() != "":
+		net.turn_use("action", what)
+		net.influence(str(_skill_of(got).get("ability", "cha")), got)
+		return true
+	return await act_roll(what, got)
+
+func _skill_of(id: String) -> Dictionary:
+	for sk in s.get("skills", []):
+		if str(sk.get("id", "")) == id:
+			return sk
+	return {}
+
+# line: the Influence that nobody answered ("Roll it now" in the history): its action is used already.
+func act_roll(what: String, skill: String, line := "") -> bool:
+	var sk := _skill_of(skill)
+	if sk.is_empty():
+		return false
+	return await _roll_check("%s: %s" % [str(sk.name), what.to_lower()], int(sk.total), "check", str(sk.get("ability", "")), {"adv": sk.get("advFrom", []), "dis": sk.get("disFrom", []), "prof": U.num(sk.get("prof")) >= 1, "act": [what, line]} \
+		.merged({"sight": true} if skill == "perception" else {}))
+
+# It's rolled: the action goes, with no "Not used after all" and another try.
+func _act_done(what: String, line: String) -> Dictionary:
+	var net = _table()
+	if line != "":
+		net.log_put({"id": line, "answered": true, "said": "rolled"})
+		return {}
+	if net.my_turn().is_empty():
+		return {}
+	net.turn_use("action", what)
+	net.my_turn()["rolls"] = int(net.my_turn().get("rolls", 0)) + 1
+	return {"lines": [["Your action", t.text2]], "e": {"cost": "action"}}
 
 # A Stealth roll came to n: hidden or not, what the turn paid, and what's said: {lines, e: for its History line,
 # undo: the Skills tab's, for a roll that was for something else}.
