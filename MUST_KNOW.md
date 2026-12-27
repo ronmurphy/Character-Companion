@@ -1033,7 +1033,8 @@ art or code). They should replace the plain roll message while keeping the same 
   `ui/map_view.gd` does for tokens: on 2026-12-16 it showed initials, not faces, and a dead player
   looked alive; on 2026-12-17 it counted range its old way. Change both, or the shared function
   (`core/area.gd feet_from`). Until 2026-12-26 a move on the upright phone never asked for opportunity
-  attacks: who may make one is `core/opp.gd` now, for both.
+  attacks: who may make one is `core/opp.gd` now, for both. A monster's attack is still rolled on the
+  sideways map only (`ui/dm_card.gd`), so an upright DM's pick waits on `ui/opp_card.gd` for the turn.
 - **A closed pad that keeps the cost** or still sends a value turned up again and again on
   2026-12-17 (a spell's to-hit pad, Find Steed's attack, a thrown net, a buff's "who?"). Section 3.
 - **A press can land on something you can't see.** A transparent control still takes a press: a

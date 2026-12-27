@@ -19,7 +19,7 @@ const PlayTest := preload("res://core/play_test.gd")
 const TurnDue := preload("res://core/turn_due.gd")
 const TurnDueUi := preload("res://ui/turn_due.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 131
+const ALL_OF_THEM := 140
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -29,6 +29,7 @@ func _run() -> void:
 	net.save_cb = func(): pass
 	await _leaving_upright(net)
 	await _turned(net)
+	await _dm_upright(net)
 	_back_again(net)
 	await _still_a_hit(net)
 	_aura_gone(net)
@@ -234,6 +235,137 @@ func _turned(net) -> void:
 		await _frames()
 		ok("%s: a turned phone waits while it's up, no longer" % w, not before and up and not HoldTurn.on(self), [before, up, HoldTurn.on(self)])
 	net.fight = {}
+
+# ---------- a DM whose own device is upright is asked about an opportunity attack too ----------
+
+func _press(n: Node) -> void:
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.position = Vector2(4, 4)
+		n.gui_input.emit(ev)
+
+func _dm_upright(net) -> void:
+	var size := root.size
+	_turn(Vector2i(412, 915))
+	for f in ["m.png", "other.png"]:
+		Image.create(400, 400, false, Image.FORMAT_RGB8).save_png(out.path_join(f))
+	var toks := func() -> Array: return [{"id": "g1", "name": "Goblin", "art": "goblin", "ed": "2014", "hp": 7, "c": 6, "r": 5}, {"id": "eri", "name": "Eri", "owner": "dev1", "c": 5, "r": 5}]
+	var dm := hero("Fighter", 5, [weapon("Longsword", "1d8", "Slashing")])  # they play too, and run the game
+	dm.maps = [{"map": out.path_join("m.png"), "table": true, "grid": {"across": 30, "down": 30}, "tokens": toks.call()},
+		{"map": out.path_join("other.png"), "grid": {"across": 30, "down": 30}, "tokens": []}]
+	net.role = "host"
+	net.dm = ""
+	net.ch = dm
+	net.shared_file = "m.png"
+	var peers0: Dictionary = net.peers
+	net.peers = {99: {"state": "in", "device": "dev1", "name": "Eri", "char": "", "out": []}}  # her phone at the table
+	var main = load("res://main.gd").new()
+	load("res://ui/kit.gd").full(main)
+	root.add_child(main)
+	await _frames(6)
+	main.open_sheet(dm)
+	await _frames(6)
+	var n := [0]
+	var ask := func() -> Control:
+		n[0] += 1
+		net.fight = fight3()
+		net.combat_log = []
+		net.peers[99].out = []
+		net.ch.maps[0].tokens = toks.call()
+		net._combat_in("dev1", {"t": "opp_ask", "q": {"id": "up%d" % n[0], "mover": "Eri", "mover_id": "eri", "foe": "Goblin", "foe_id": "g1"}})
+		return root.get_node_or_null("OppCard")
+	var lines := func() -> Array: return net.combat_log.map(func(e): return str(e.get("text", ""))).filter(func(x): return x.contains("opportunity"))
+	var reacted := func() -> bool: return Fight.entry(net.fight, "g1").get("reacted", false)
+	var said := func() -> Array:  # what her phone heard back
+		var b := PackedByteArray()
+		for part in net.peers[99].out:
+			b.append_array(part)
+		return Array(b.get_string_from_utf8().split("\n", false)).map(func(l): return JSON.parse_string(l)).filter(func(m): return m is Dictionary and str(m.get("t", "")) == "relayed" and str(m.m.get("t", "")) == "opp_said").map(func(m): return m.m.yes)
+	var wait := func(c) -> void:
+		var since := Time.get_ticks_msec()
+		while is_instance_valid(c) and Time.get_ticks_msec() - since < 4000:
+			await process_frame
+	var card = ask.call()
+	ok("the DM's phone upright, no map up: asked, with the goblin's Scimitar", get_nodes_in_group("cc_maps").is_empty() and card != null and card.find_child("OppAttack0", true, false) != null, [get_nodes_in_group("cc_maps"), card])
+	if card == null:
+		return
+	await _frames(4)
+	var box: Rect2 = card._card.get_global_rect()
+	ok("…the whole card on the upright screen, both sides", box.position.x > 0 and box.end.x < 412 and box.size.x > 300, box)
+	_press(card.find_child("OppAttack0", true, false))
+	await _frames(30)
+	ok("…picked: it waits for the map, nothing rolled or answered yet, and says so", is_instance_valid(card) and not card._sent and not reacted.call() and lines.call().is_empty() and said.call().is_empty()
+		and str(card._hint.text).ends_with("Scimitar rolls on the map.") and str(card._hint.text).contains(":"), [card, lines.call()])
+	_turn(Vector2i(915, 412))
+	await wait.call(card)
+	var maps := get_nodes_in_group("cc_maps")
+	var mv = maps[0] if maps.size() else null
+	ok("…turned: the Scimitar is rolled on the map at Eri, and only then she hears yes", mv != null and lines.call() == ["Goblin makes an opportunity attack on Eri."] and said.call() == [true] and reacted.call()
+		and str(net.ch.maps[0].tokens[0].get("target", "")) == "eri" and mv._sel == 0 and str(DmCard._state(mv, net.ch.maps[0].tokens[0]).lines[0][0]) == "Scimitar → Eri", [mv, lines.call(), said.call(), reacted.call(), mv._sel if mv != null else ""])
+	if mv == null:
+		return
+	# The map up, but on another one of the DM's: asked, and it goes back to the table's to roll.
+	mv._opp_used.clear()
+	mv.card_state.clear()
+	mv._peek = true
+	mv._which = "other.png"
+	mv.refresh()
+	await _frames()
+	card = ask.call()
+	var asked: bool = card != null
+	if asked:
+		_press(card.find_child("OppAttack0", true, false))
+		await wait.call(card)
+	ok("the DM looking at another map: asked too, and it rolls back on the table's", asked and said.call() == [true] and reacted.call() and mv._which == "m.png" and net.shared_file == "m.png"
+		and (DmCard._state(mv, net.ch.maps[0].tokens[0]).lines as Array).size() > 0, [asked, lines.call(), mv._which, net.shared_file])
+	# Upright again: stunned while it waited, then one let go while it waited, then none to ask.
+	_turn(Vector2i(412, 915))
+	await _frames(10)
+	var no := ["Goblin lets Eri go: no opportunity attack."]
+	card = ask.call()
+	_press(card.find_child("OppAttack0", true, false))
+	Fight.entry(net.fight, "g1").conds.append({"n": "Stunned"})
+	_turn(Vector2i(915, 412))
+	await wait.call(card)
+	ok("stunned while the phone was turned: no attack", lines.call() == no and said.call() == [false] and not reacted.call(), [lines.call(), said.call()])
+	_turn(Vector2i(412, 915))
+	await _frames(10)
+	card = ask.call()
+	_press(card.find_child("OppAttack0", true, false))
+	_press(card.find_child("OppNo", true, false))
+	await _frames()
+	ok("Let it go still works while it waits", lines.call() == no and said.call() == [false] and not is_instance_valid(card), [lines.call(), said.call()])
+	net.fight = fight3()
+	Fight.entry(net.fight, "g1")["reacted"] = true
+	net._combat_in("dev1", {"t": "opp_ask", "q": {"id": "up9", "mover": "Eri", "mover_id": "eri", "foe": "Goblin", "foe_id": "g1"}})
+	ok("its reaction spent: not asked, upright or not", root.get_node_or_null("OppCard") == null)
+	main.queue_free()
+	await _frames(4)
+	# The DM's own screen on its first page: picking an attack opens the map there.
+	var DmHome = load("res://ui/dm_home.gd")
+	var path0: String = DmHome.PATH
+	DmHome.PATH = out.path_join("dm_up.json")
+	var home = DmHome.new().setup(null)
+	load("res://ui/kit.gd").full(home)
+	root.add_child(home)
+	await _frames(4)
+	home.dm.maps = dm.maps
+	net.ch = home.dm
+	card = ask.call()
+	var first: bool = card != null and home.mv == null
+	if card != null:
+		_press(card.find_child("OppAttack0", true, false))
+		await wait.call(card)
+	ok("the DM's first page: the map opens and it's rolled", first and is_instance_valid(home.mv) and said.call() == [true] and reacted.call(), [first, home.mv, said.call()])
+	home.queue_free()
+	DmHome.PATH = path0
+	net.fight = {}
+	net.ch = {}
+	net.peers = peers0
+	_turn(size)
+	await _frames()
 
 # ---------- the DM's ‹ Back out of a player's turn doesn't end it ----------
 

@@ -89,6 +89,7 @@ func _gather_maps() -> void:
 	_save()
 
 func _ready() -> void:
+	add_to_group("cc_dm_home")  # ui/opp_card.gd to_map
 	K.full(self)
 	dm = load_profile()
 	var net = TableNet.running(get_tree())
@@ -264,6 +265,11 @@ func _host() -> void:
 func _join() -> void:
 	_open_map()
 	mv.call_deferred("_table_menu")  # the tables on this Wi-Fi, to join as the DM
+
+# The map, when this screen shows its first page or the wizard's (an attack to roll: ui/opp_card.gd).
+func to_map() -> void:
+	if not is_instance_valid(mv):
+		_open_map()
 
 func _open_map() -> void:
 	_clear()

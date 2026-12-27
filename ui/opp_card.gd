@@ -5,7 +5,9 @@
 #   a player's: "Bandit 3 is leaving your reach", their melee weapons (a tap: the sheet on screen
 #     rolls it at the bandit, to hit and damage to the DM as any attack, with their reaction);
 #   the DM's: "Eri is leaving Goblin 2's reach", its melee attacks (a tap: its card opens aimed at
-#     her with that attack rolled: Hit + Send as always).
+#     her with that attack rolled: Hit + Send as always). A monster's attack is rolled on the map, and a DM
+#     whose device is upright has none: they're asked all the same (until 2026-12-26 it answered "no" for them),
+#     and the attack they pick waits on the card till the map is up (_wait_map), the mover's move with it.
 # Let it go, or an attack: the answer goes back to the mover's device, whose move waits (ui/map_view.gd).
 #   q = {id, mover, mover_id, foe, foe_id, foe_art, from_dev, quiet}
 # quiet: a foe the mover doesn't see (the fog, the dark, hidden by the DM's hand): only the DM is asked, the move goes on,
@@ -19,6 +21,10 @@ const Monsters := preload("res://core/monsters.gd")
 const Fight := preload("res://core/fight.gd")
 const Reminders := preload("res://core/reminders.gd")
 const DmCard := preload("res://ui/dm_card.gd")
+const Opp := preload("res://core/opp.gd")
+const U := preload("res://core/util.gd")
+
+const MAP_MS := 300  # the map up this long, before the attack's dice go on it
 
 var t: Dictionary
 var net
@@ -28,6 +34,9 @@ var later := []  # questions that came while this one was up: shown next, one at
 var _list: Control
 var _sc: ScrollContainer
 var _card: Control
+var _picked := ""  # the DM's attack that waits for the map ("" none)
+var _map_since := 0  # since when a map that can roll it is up
+var _hint: Label
 
 static func open(tree: SceneTree, n, qq: Dictionary) -> Control:
 	var old = tree.root.get_node_or_null("OppCard")
@@ -58,39 +67,26 @@ static func _next(tree: SceneTree, n, list: Array) -> void:
 			c.later.append_array(list)
 			return
 
-# The attacks it could make: [[name, line, Callable]].
+# The attacks it could make: [[name, line, Callable]]. The Callable says whether it rolled (false: it waits for the map).
 func _rows(tree: SceneTree) -> Array:
 	var out := []
 	if net.is_dm():
 		var mv = _dm_map(tree)
-		if mv == null:
+		var toks: Array = mv._tokens() if _rolls_on(mv) else net.table_tokens()
+		var tk := _tok(toks, "foe_id")
+		if tk.is_empty() or _tok(toks, "mover_id").is_empty():
 			return out
-		var i: int = mv._token_index(str(q.get("foe_id", "")))
-		var j: int = mv._token_index(str(q.get("mover_id", "")))
-		if i < 0 or j < 0:
-			return out
-		var tk: Dictionary = mv._tokens()[i]
-		var round_ := str(net.fight.get("round", ""))
-		if mv._opp_reacted(net, tk):
+		if Opp.reacted(net, tk, mv._opp_used if mv != null else {}):
 			return out  # its reaction went on someone already
 		if load("res://core/play.gd").cant_act_of(DmCard._fight_conds(net, str(tk.get("id", "")))) != "":
 			return out  # Stunned, Paralyzed, Unconscious…: no reactions
 		if str(Reminders.from_whom(net, Fight.entry(net.fight, str(tk.get("id", ""))), "Charmed").get("id", "")) == str(q.get("mover_id", "-")):
 			return out  # Charmed by the one leaving: it can't attack them
-		var st := Monsters.of(tk)
-		for a in st.get("actions", []):
+		for a in Monsters.of(tk).get("actions", []):
 			if not str(a.get("desc", "")).begins_with("Melee") or not (a.has("hit") or a.has("dmg")):
 				continue
 			var dmg: Array = (a.get("dmg", []) as Array).map(func(d): return "%s %s" % [str(d.get("dice", "")), str(d.get("type", ""))]) if a.get("dmg") is Array else []
-			out.append([str(a.name), " · ".join(["%+d to hit" % int(a.get("hit", 0))] + dmg), func():
-				# Its card, aimed at the mover, with this attack rolled (the DM sends it as any hit).
-				mv._opp_used[str(tk.get("id", ""))] = round_
-				net.fight_op({"op": "reacted", "id": str(tk.get("id", ""))})  # for every device, till its turn
-				mv.aim(i, j)
-				var state: Dictionary = DmCard._state(mv, tk)
-				state.lines = DmCard._roll(st, a, mv, state, tk)  # (tk: the one attacking; the mover is its target)
-				mv._sel = i
-				mv._show_token_bar()])
+			out.append([str(a.name), " · ".join(["%+d to hit" % int(a.get("hit", 0))] + dmg), _dm_roll.bind(a, tree)])
 		return out
 	if net.reaction_used or net.surprised() or load("res://core/play.gd").cant_act(net.ch) != "" or load("res://core/lasting.gd").no_react(load("res://core/play.gd").conditions(net.ch)) != "":
 		return out  # spent, or Stunned, Paralyzed, Unconscious…: no reactions
@@ -106,8 +102,73 @@ func _rows(tree: SceneTree) -> Array:
 		out.append([str(a.name), line, func():
 			_aim_at_mover()
 			net.turn_use("reaction")
-			sh.rail_attack(a, "", true)])
+			sh.rail_attack(a, "", true)
+			return true])
 	return out
+
+# The token the question names (key: "foe_id" or "mover_id") among these, {} when it's gone.
+func _tok(toks: Array, key: String) -> Dictionary:
+	var id := str(q.get(key, ""))
+	for x in toks:
+		if id != "" and x is Dictionary and str(x.get("id", "")) == id:
+			return x
+	return {}
+
+# Whether that map has both of them on it (not another map the DM looks at meanwhile; null: none is up).
+func _rolls_on(mv) -> bool:
+	return mv != null and not _tok(mv._tokens(), "foe_id").is_empty() and not _tok(mv._tokens(), "mover_id").is_empty()
+
+# The DM's pick: its card on the map, aimed at the mover, with this attack rolled (the DM sends it as any hit).
+func _dm_roll(a: Dictionary, tree: SceneTree) -> bool:
+	var mv = _dm_map(tree)
+	if not _rolls_on(mv):
+		return false
+	var i: int = mv._token_index(str(q.get("foe_id", "")))
+	var tk: Dictionary = mv._tokens()[i]
+	mv._opp_used[str(tk.get("id", ""))] = str(net.fight.get("round", ""))
+	net.fight_op({"op": "reacted", "id": str(tk.get("id", ""))})  # for every device, till its turn
+	mv.aim(i, mv._token_index(str(q.get("mover_id", ""))))
+	var state: Dictionary = DmCard._state(mv, tk)
+	state.lines = DmCard._roll(Monsters.of(tk), a, mv, state, tk)  # (tk: the one attacking; the mover is its target)
+	mv._sel = i
+	mv._show_token_bar()
+	return true
+
+# No map to roll it on: the DM's own screen opens theirs, another map goes back to the table's, and an upright device
+# is turned by hand. The card stays, with Let it go, and the attack rolls as the map is up (_process).
+func _wait_map(what: String) -> void:
+	_picked = what
+	_map_since = 0
+	var mv = _dm_map(get_tree())
+	var turn: bool = mv == null and get_tree().get_nodes_in_group("cc_dm_home").is_empty()
+	if mv != null:
+		mv.to_table_map()
+	else:
+		get_tree().call_group("cc_dm_home", "to_map")
+	if _hint == null:
+		_hint = K.L("", t.fb, 15, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		_hint.name = "OppTurn"
+		_sc.add_sibling(_hint)
+	_hint.text = "%s rolls on the map." % what
+	if turn:
+		_hint.text = ("Turn your %s on its side: " % ("tablet" if U.is_tablet() else "phone") if OS.has_feature("mobile") else "Make the window wider: ") + _hint.text
+	_fit.call_deferred()
+
+func _process(_d: float) -> void:
+	if _picked == "" or _sent:
+		return
+	var mv = _dm_map(get_tree())
+	if not _rolls_on(mv) or not mv.is_visible_in_tree() or mv.size.x <= 0:
+		_map_since = 0
+		return
+	if _map_since == 0:
+		_map_since = Time.get_ticks_msec()
+	if Time.get_ticks_msec() - _map_since < MAP_MS:
+		return
+	# Read again: it may have been stunned, or its reaction spent, while the device was turned.
+	var row: Array = _rows(get_tree()).filter(func(r): return str(r[0]) == _picked)
+	_picked = ""
+	_answer(row.size() > 0 and row[0][2].call())
 
 static func _dm_map(tree: SceneTree):
 	for m in tree.get_nodes_in_group("cc_maps"):
@@ -167,8 +228,10 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 		K.on_tap(row, func():
 			if _sent:
 				return
-			go.call()  # its roll first, then the answer (and any next question over it)
-			_answer(true))
+			if go.call():  # its roll first, then the answer (and any next question over it)
+				_answer(true)
+			else:
+				_wait_map(str(r[0])))
 		_list.add_child(row)
 	var no := K.P({"fill": Color(t.text, 0.06), "radius": 12}, K.L("Let it go", t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_CENTER), [16, 10, 16, 10])
 	no.name = "OppNo"
@@ -182,7 +245,7 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 	lift.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	lift.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	lift.grow_vertical = Control.GROW_DIRECTION_BOTH
-	card.custom_minimum_size.x = 440 * K.S
+	card.custom_minimum_size.x = 440 * K.S  # (or the screen's width: _wide)
 	lift.add_child(card)
 	add_child(lift)
 	modulate.a = 0.0
@@ -190,13 +253,19 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 	return true
 
 func _ready() -> void:
+	_wide()
 	_fit.call_deferred()
 	get_viewport().size_changed.connect(_fit)
+
+# An upright phone is narrower than the card: its sides were cut off there (until 2026-12-26).
+func _wide() -> void:
+	_card.custom_minimum_size.x = minf(440 * K.S, get_viewport_rect().size.x - 24 * K.S)
 
 # The attacks' height: all of them, or what the screen has room for beside the rest of the card.
 func _fit() -> void:
 	if not is_inside_tree() or _sc == null:
 		return
+	_wide()
 	var want := _list.get_combined_minimum_size().y
 	_sc.custom_minimum_size.y = 0
 	var room := get_viewport_rect().size.y - 24 * K.S - _card.get_combined_minimum_size().y
