@@ -3354,6 +3354,8 @@ func _roll_check(title: String, bonus: int, kind := "check", ab := "", more := {
 	if r.is_empty():
 		return false
 	var hid := _hide_done(int(r[1]), more.hide) if more.has("hide") and not practice and _table() != null and _table().role != "" else {}
+	if more.has("act") and not practice and _table() != null:
+		hid = _act_done(str(more.act[0]), str(more.act[1]))
 	if practice:
 		pass
 	elif kind == "init":
@@ -3403,6 +3405,53 @@ func hide_go(cost := hide_cost()) -> bool:
 		if str(sk.get("id", "")) == "stealth":
 			return await _roll_check("Stealth: hide", int(sk.total), "check", str(sk.get("ability", "dex")), {"adv": sk.get("advFrom", []), "dis": sk.get("disFrom", []), "prof": U.num(sk.get("prof")) >= 1, "hide": cost})
 	return false
+
+# The Search and Influence actions (core/checks.gd ACTION_SKILLS): the skill first, then its roll, and the action with it.
+# Influence waits for the DM, who says how the creature feels (core/table_net.gd influence); with no DM on another
+# device it's rolled at once.
+func act_check(what: String) -> bool:
+	if _blocked("action"):
+		return false
+	var words := {}
+	for sk in s.get("skills", []):
+		if str(sk.get("id", "")) in Checks.ACTION_SKILLS[Edition.of(ch)].get(what, []):
+			words[str(sk.id)] = "%s %s" % [str(sk.name), U.signed(int(sk.total))]
+	var got := await _ask_type(what, Checks.ACTION_SKILLS[Edition.of(ch)].get(what, []).filter(func(k): return words.has(k)), "", words, "with which skill?",
+		"A tap rolls it." if what == "Search" else "Say whom, and what you want. The DM says how they feel about you, then you roll.")
+	var net = _table()
+	if got == "" or net == null or _blocked("action"):  # (the turn may have gone on while it was asked)
+		return false
+	if what == "Influence" and net.role != "" and not net.is_dm() and net.dm_device() != "":
+		net.turn_use("action", what)
+		net.influence(str(_skill_of(got).get("ability", "cha")), got)
+		return true
+	return await act_roll(what, got)
+
+func _skill_of(id: String) -> Dictionary:
+	for sk in s.get("skills", []):
+		if str(sk.get("id", "")) == id:
+			return sk
+	return {}
+
+# line: the Influence that nobody answered ("Roll it now" in the history): its action is used already.
+func act_roll(what: String, skill: String, line := "") -> bool:
+	var sk := _skill_of(skill)
+	if sk.is_empty():
+		return false
+	return await _roll_check("%s: %s" % [str(sk.name), what.to_lower()], int(sk.total), "check", str(sk.get("ability", "")), {"adv": sk.get("advFrom", []), "dis": sk.get("disFrom", []), "prof": U.num(sk.get("prof")) >= 1, "act": [what, line]} \
+		.merged({"sight": true} if skill == "perception" else {}))
+
+# It's rolled: the action goes, with no "Not used after all" and another try.
+func _act_done(what: String, line: String) -> Dictionary:
+	var net = _table()
+	if line != "":
+		net.log_put({"id": line, "answered": true, "said": "rolled"})
+		return {}
+	if net.my_turn().is_empty():
+		return {}
+	net.turn_use("action", what)
+	net.my_turn()["rolls"] = int(net.my_turn().get("rolls", 0)) + 1
+	return {"lines": [["Your action", t.text2]], "e": {"cost": "action"}}
 
 # A Stealth roll came to n: hidden or not, what the turn paid, and what's said: {lines, e: for its History line,
 # undo: the Skills tab's, for a roll that was for something else}.

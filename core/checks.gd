@@ -319,6 +319,11 @@ static func monster_bad(conds: Array, ab := "") -> Array:
 	var bad: String = load("res://core/lasting.gd").bad(conds, ab, true)
 	return ([bad] if bad != "" else []) + load("res://core/attack_mode.gd").names(conds).filter(func(n): return n in ["Poisoned", "Frightened", "Aversion To Fire"] or (str(n).begins_with("Exhaustion ") and Monsters.table_year() != "2024")).map(func(n): return str(n).to_lower())
 
+# What the Search and Influence actions are rolled with, by year: 2014's Search "a Wisdom (Perception) check or an
+# Intelligence (Investigation) check"; 2024's own tables. Influence is 2024's.
+const ACTION_SKILLS := {"2014": {"Search": ["perception", "investigation"]},
+	"2024": {"Search": ["perception", "insight", "medicine", "survival"], "Influence": ["persuasion", "deception", "intimidation", "performance", "animal-handling"]}}
+
 # "It finds Eri" from "It finds them." (a check on a player, by name).
 static func on_name(words: String, who: String) -> String:
 	return words.trim_suffix(".").replace("them", who)

@@ -2581,6 +2581,11 @@ func _action_list() -> void:
 				_close_pop()
 				_sheet().hide_go(["action", ""]), "action"))  # the Stealth roll (core/hide.gd), and the action with it
 			continue
+		if a in ["Search", "Influence"] and _sheet() != null:
+			flow.add_child(_dim(a + " ›", func():
+				_close_pop()
+				_sheet().act_check(a), "action"))  # the skill, its roll, and the action with it
+			continue
 		flow.add_child(_dim(a, mark.bind("action", a), "action"))
 	if net.in_fight() and Play.has_condition(ch, "Grappled") and _sheet() != null:
 		var ec := _dim("Escape the grapple ›", _escape_list, "action")

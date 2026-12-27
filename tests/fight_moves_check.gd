@@ -1,13 +1,13 @@
 # Small rules of a turn (SRD 5.1 pages 91-94, 5.2.1 pages 14-15 and the glossary; the pages in docs/srd/): dropping Prone,
 # ending a turn in another's space, a flier that falls, climbing and swimming, Invisible against eyes that see it, keen
-# senses. With tests/turn_start_check.gd's table and helpers. Through tests/all.sh (fight_moves): its own settings. -- OUT_DIR
+# senses, Search and Influence. With tests/turn_start_check.gd's table and helpers. Through tests/all.sh (fight_moves): its own settings. -- OUT_DIR
 extends "res://tests/turn_start_check.gd"
 
 const Checks := preload("res://core/checks.gd")
 const Sight := preload("res://core/sight.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const MapView := preload("res://ui/map_view.gd")
-const THESE := 90
+const THESE := 118
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -26,6 +26,10 @@ func _run() -> void:
 	await _unseen_her()
 	await _unseen_it()
 	_keen()
+	for y in ["2014", "2024"]:
+		await _search(y)
+	await _influence_hers()
+	await _influence_dms()
 	if ran != THESE:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or THESE is old)" % [ran, THESE])
 		failed += 1
@@ -337,3 +341,119 @@ func _keen() -> void:
 	ok("Keen Sight: not while Blinded", Checks.keen(Monsters.of(eagle)) == ["Keen Sight"] and Checks.keen(Monsters.of(eagle), [{"n": "Blinded"}]).is_empty(), Checks.keen(Monsters.of(eagle)))
 	var th := Checks.roll_monster({"id": "w", "name": "Wolf", "art": "wolf", "ed": "2014"}, Checks.of("bash"), 15)
 	ok("a wolf on a door: its nose doesn't help", th.dice.size() == 1, th)
+
+# ---------- the Search and Influence actions ----------
+
+# The Action list's button, then a skill's chip.
+func _act(n: String) -> void:
+	ui._action_list()
+	await _frames(6)
+	tap(_up(_label(n + " ›")))
+	await _frames(10)
+
+func _checks() -> Array:
+	return net.combat_log.filter(func(e): return str(e.get("k", "")) == "check")
+
+func _search(y: String) -> void:
+	await _hero_on(y)
+	_my_turn()
+	await _act("Search")
+	var there := ["Perception", "Investigation", "Insight", "Medicine", "Survival"].filter(func(n): return _label_with(n + " +") != null and _up(_label_with(n + " +")) != null)
+	ok("%s: Search asks which skill" % y, _label("Search · with which skill?") != null and there.has("Perception") and there.has("Investigation") == (y == "2014") and there.has("Survival") == (y == "2024"), there)
+	ok("…nothing spent yet", net.my_turn().action == false and _checks().is_empty())
+	tap(_up(_pick_chip("Perception")))
+	await _frames(20)
+	ok("…rolled: in the history, the action used", _checks().size() == 1 and _checks()[0].what == "Perception: search" and _checks()[0].cost == "action" and net.my_turn().action and "Search" in net.my_turn().did, [_checks(), net.my_turn()])
+	ok("…a roll can't be taken back and tried again", int(net.my_turn().get("rolls", 0)) == 1)
+	await _act("Search")
+	ok("…a second one: the action's gone", _checks().size() == 1 and _label("Search · with which skill?") == null)
+	await _player_done()
+
+func _pick_chip(n: String) -> Control:
+	var hits := _labels(root).filter(func(l): return str(l.text).begins_with(n + " ") and l.is_visible_in_tree() and str(l.text).length() <= n.length() + 4)
+	return hits[-1] if hits.size() else null
+
+func _influence_hers() -> void:
+	await _hero_on("2014")
+	_my_turn()
+	ui._action_list()
+	await _frames(6)
+	ok("2014 has no Influence action", _label("Influence ›") == null and _label("Search ›") != null)
+	ui._close_pop()
+	await _player_done()
+	await _hero_on("2024")
+	_my_turn()
+	await _act("Influence")
+	ok("2024: Influence asks which of the five", ["Persuasion", "Deception", "Intimidation", "Performance", "Animal Handling"].all(func(n): return _pick_chip(n) != null))
+	tap(_up(_pick_chip("Persuasion")))
+	await _frames(20)
+	var l := _checks()
+	ok("…it waits for the DM: a line in the history, the action used, no roll", l.size() == 1 and net.influence_waits(l[0]) and l[0].what == "Influence (Persuasion)" and not l[0].has("total") and net.my_turn().action, l)
+	ui._action_list()
+	await _frames(6)
+	tap(_up(_label("Not used after all")))
+	await _frames(6)
+	ok("…taken back: the line too", net.log_entry(str(l[0].id)).get("undone", false) == true and not net.influence_waits(l[0]) and not net.my_turn().action, [l, net.my_turn()])
+	net.combat_log = []
+	mv.act_check("Influence")
+	await _frames(10)
+	tap(_up(_pick_chip("Deception")))
+	await _frames(20)
+	var id := str(_checks()[-1].id)
+	# An older DM's app, or nobody looking.
+	await mv.act_roll("Influence", "deception", id)
+	ok("…Roll it now, without the DM: rolled, and it waits no more", _checks().size() == 2 and _checks()[-1].what == "Deception: influence" and _checks()[-1].has("total") and not net.influence_waits(net.log_entry(id)), _checks())
+	# The DM's answer, on her phone.
+	net.combat_log = []
+	net.influence("cha", "persuasion")
+	net._log_merge({"id": str(_checks()[0].id), "answered": true, "said": "no roll needed"})
+	net._check_put({"id": "q1", "k": "check", "ask": true, "group": "g", "to_dev": net.my_id(), "why": "Influence", "ab": "cha", "skill": "persuasion", "dc": 17, "hide_dc": true}, {"total": 12, "sum": "10 + 2", "note": "", "d": 10}, net.my_id())
+	var words: Array = CombatLog.words(net.log_entry("q1"), Themes.get_theme("obsidian"))
+	ok("her history has the total, not the DC, nor whether it made it", str(words).contains("12") and not str(words).contains("17") and not str(words).contains("missed"), words)
+	ok("No roll needed: she's told", str(net.alert.get("text", "")).contains("needs no roll") and not net.influence_waits(_checks()[0]), net.alert)
+	await _player_done()
+	for w in [["adv", "adv"], ["dis", "dis"], ["", ""], ["nonsense", ""]]:
+		var c := hero("Fighter", 5, [], "2024")
+		var got: Dictionary = load("res://core/check_call.gd").rolls_with(c, {"ab": "cha", "skill": "persuasion", "edge": w[0]})
+		ok("asked with \"%s\": %s" % [w[0], w[1] if w[1] != "" else "an ordinary roll"], str(got.mode) == w[1] and str(got.why).contains("how it feels about you") == (w[1] != ""), got)
+
+func _influence_dms() -> void:
+	await _foes([["g1", "Goblin", "goblin"], ["mg", "Mage", "archmage"]])
+	_her_sheet("2024")
+	var ask := func(id: String) -> Control:
+		net.log_put({"id": id, "k": "check", "influence": true, "who": "Eri", "what": "Influence (Persuasion)", "ab": "cha", "skill": "persuasion", "dev": "dev1", "said": "the DM says how it feels", "at": Time.get_unix_time_from_system()})
+		await _frames(4)
+		return root.find_child("InfluenceCard", true, false)
+	var card: Control = await ask.call("i1")
+	var wits := int(Monsters.stats("archmage", "2024").abilities[3])
+	ok("the DM's card: the three attitudes, and a DC past 15 only for one that clever", card != null and card.find_child("Mood_friendly", true, false) != null and card.find_child("Mood_indifferent", true, false) != null and card.find_child("Mood_hostile", true, false) != null \
+		and card.find_child("Dc_15", true, false) != null and card.find_child("Dc_%d" % wits, true, false) != null and wits > 15, wits)
+	var asked := func() -> Array: return _checks().filter(func(e): return e.get("ask", false) == true)
+	tap(card.find_child("Mood_friendly", true, false))
+	await _frames(4)
+	var q: Dictionary = asked.call()[-1] if asked.call().size() else {}
+	ok("Friendly: Eri's asked, with advantage, DC 15, hidden", str(q.get("edge", "")) == "adv" and int(q.get("dc", 0)) == 15 and q.get("hide_dc", false) == true and str(q.get("to_dev", "")) == "dev1" and str(q.get("skill", "")) == "persuasion", q)
+	ok("…her line's answered, and the card's gone", not net.influence_waits(net.log_entry("i1")) and root.find_child("InfluenceCard", true, false) == null)
+	_tok("eri")["target"] = "mg"
+	card = await ask.call("i2")
+	tap(card.find_child("Mood_hostile", true, false))
+	await _frames(4)
+	q = asked.call()[-1]
+	ok("the mage she aims at, Hostile: disadvantage, and its Intelligence", str(q.get("edge", "")) == "dis" and int(q.dc) == wits, q)
+	card = await ask.call("i3")
+	tap(card.find_child("Dc_15", true, false))
+	await _frames(2)
+	tap(card.find_child("Mood_indifferent", true, false))
+	await _frames(4)
+	q = asked.call()[-1]
+	ok("…someone else after all, Indifferent: 15, a plain roll", not q.has("edge") and int(q.dc) == 15, q)
+	var n: int = asked.call().size()
+	card = await ask.call("i4")
+	tap(card.find_child("NoRoll", true, false))
+	await _frames(4)
+	ok("No roll needed: nobody's asked, and the line says so", asked.call().size() == n and str(net.log_entry("i4").said) == "no roll needed")
+	card = await ask.call("i5")
+	net.log_put({"id": "i5", "undone": true})
+	await _frames(4)
+	ok("taken back: the card goes", root.find_child("InfluenceCard", true, false) == null)
+	await _dm_done()

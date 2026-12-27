@@ -507,6 +507,15 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 		row.add_child(K.center_v(mv._chip(K.L("Roll my save", t.fb, 12, t.text), func(): net.roll_missed(str(e.id)))))
 	elif not dm and net.check_missed(e):
 		row.add_child(K.center_v(mv._chip(K.L("Roll my check", t.fb, 12, t.text), func(): net.roll_check(str(e.id)))))
+	# 2024's Influence, still without the DM's answer: their card again, or the player rolls it plain.
+	elif net.influence_waits(e) and (dm or str(e.get("dev", "")) == net.my_id()):
+		var inf: Control = mv._chip(K.L("Show the card" if dm else "Roll it now", t.fb, 12, t.text), func():
+			if dm:
+				load("res://ui/check_card.gd").influence(mv.get_tree(), t, net, str(e.id))
+			else:
+				load("res://ui/turn_ui.gd").pick_sheet(mv.get_tree(), net.ch).act_roll("Influence", str(e.skill), str(e.id)))
+		inf.name = "Influence"
+		row.add_child(K.center_v(inf))
 	if not is_mark and str(e.get("id", "")) != "" and not (str(e.get("k", "")) == "fight" and str(e.get("text", "")).begins_with("Round ")):
 		row.add_child(K.center_v(Moments.heart(t, func(): Moments.open(mv.get_tree(), t, net, str(e.id)), hearts.size() > 0, 17.0, [9, 6, 9, 6])))
 	elif is_mark and str(e.get("dev", "")) == net.my_id():

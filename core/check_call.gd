@@ -4,7 +4,7 @@
 # the whole group succeeds. Otherwise, the group fails."
 # The call is in the history and nowhere else, one line for each player asked (core/table_net.gd call_check):
 #   {k "check", ask, group: the call's id, to_dev, who, what: "Stealth", ab, skill, why: "Sneak past the guards", dc,
-#    hide_dc, together}, and once it's rolled {total, d, sum: "12 + 5", made, typed: the DM typed the number}
+#    hide_dc, together, edge: "adv" or "dis" with 2024's Influence}, and once it's rolled {total, d, sum: "12 + 5", made, typed: the DM typed the number}
 # made isn't "ok" (the door's word), so that an older app doesn't colour it by a DC the DM keeps hidden.
 # A group's end is a line of its own, whose id is the call's: {k "check", group_end, said: "2 of 3 made it: …"}.
 # The player's card: ui/check_ask.gd. The DM's: ui/check_card.gd.
@@ -37,6 +37,8 @@ static func rolls_with(ch: Dictionary, q: Dictionary, help := "", worse := "") -
 	var pb := Checks.player_bonus(ch, {"ability": str(q.get("ab", "")), "skill": str(q.get("skill", ""))})
 	if worse != "":
 		pb.more.dis = (pb.more.dis as Array) + [worse]
+	if str(q.get("edge", "")) in ["adv", "dis"]:  # 2024's Influence: Friendly or Hostile, the DM's pick (influence_call)
+		pb.more[q.edge] = (pb.more[q.edge] as Array) + ["how it feels about you"]
 	var how := Checks.player_mode(ch, pb, help)
 	return {"bonus": int(pb.bonus), "minus": int(how.minus), "minus_why": str(Play.d20_effects(ch, "check", str(pb.ab)).minus_why),
 		"mode": str(how.mode), "why": str(how.why), "ab": str(pb.ab), "prof": pb.more.prof == true,

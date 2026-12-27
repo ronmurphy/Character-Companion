@@ -338,7 +338,7 @@ func call_save(devs: Array, c: Dictionary) -> Array:
 # ---------- the DM asks for a check (core/check_call.gd; the user's pick, 2026-12-25) ----------
 
 # Each player in devs is asked for it on their own phone (ui/check_ask.gd). c: {ab: "dex", skill: "stealth" or "", why,
-# dc, hide_dc, together}. Returns the call's id, for the DM's card (ui/check_card.gd). Never sent as a "hit": an
+# dc, hide_dc, together, edge (core/check_call.gd)}. Returns the call's id, for the DM's card (ui/check_card.gd). Never sent as a "hit": an
 # older app would roll a save for it. (That one shows the line in the history, and the DM can type their number.)
 func call_check(devs: Array, c: Dictionary) -> String:
 	var CC = load("res://core/check_call.gd")
@@ -351,9 +351,38 @@ func call_check(devs: Array, c: Dictionary) -> String:
 			"ab": str(c.get("ab", "dex")).substr(0, 3).to_lower(), "skill": str(c.get("skill", "")), "why": str(c.get("why", "")).left(120), "said": "asked to roll",
 			"dc": clampi(int(c.get("dc", 10)), 1, 40), "hide_dc": c.get("hide_dc", false) == true, "together": c.get("together", false) == true and devs.size() > 1,
 			"at": Time.get_unix_time_from_system()}
+		if str(c.get("edge", "")) != "":
+			e["edge"] = str(c.edge)
 		log_put(e)
 		_route(str(dev), {"t": "check_ask", "q": e.duplicate(true)})
 	return group
+
+# 2024's Influence: the player picked the skill, and the DM says how the creature feels about them (ui/check_card.gd
+# influence), which sends the check. A line in the history, so an older DM's app shows it too: there, and with a DM who
+# isn't looking, "Roll it now" on the line is the player's way on.
+func influence(ab: String, skill: String) -> void:
+	var id := new_id()
+	if my_turn().size():
+		my_turn()["grapple_ids"] = my_turn().get("grapple_ids", []) + [id]  # "Not used after all" takes this line back too (ui/turn_ui.gd _grapple_undo)
+	log_put({"id": id, "k": "check", "influence": true, "who": str(ch.get("identity", {}).get("name", "")), "what": "Influence (%s)" % load("res://core/checks.gd").skill_name(skill),
+		"ab": ab, "skill": skill, "dev": my_id(), "said": "the DM says how it feels", "at": Time.get_unix_time_from_system()})
+
+# One the DM hasn't answered.
+func influence_waits(e: Dictionary) -> bool:
+	return e.get("influence", false) == true and e.get("answered", false) != true and e.get("undone", false) != true
+
+# The DM's answer. edge: "adv" (Friendly), "dis" (Hostile) or "". dc: hidden, since past 15 it's the creature's
+# Intelligence. Returns the check's id. influence_none: no check, the creature is willing or never will be.
+func influence_call(id: String, edge: String, dc: int) -> String:
+	var e := log_entry(id)
+	if not is_dm() or not influence_waits(e):
+		return ""
+	log_put({"id": id, "answered": true, "said": "asked to roll"})
+	return call_check([str(e.dev)], {"ab": str(e.ab), "skill": str(e.skill), "why": "Influence", "dc": dc, "hide_dc": true, "edge": edge})
+
+func influence_none(id: String) -> void:
+	if is_dm() and influence_waits(log_entry(id)):
+		log_put({"id": id, "answered": true, "said": "no roll needed"})
 
 var _check_pads := {}  # a check's id → its card on this device, open now
 
@@ -393,6 +422,8 @@ func _check_in(q: Dictionary) -> void:
 	have = log_entry(id)  # the DM may have typed it, or gone on, while something that could still help was asked
 	if r.has("n") and not have.has("total") and have.get("undone", false) != true:
 		_check_put(q, CC.result(ch, q, w, r), my_id())
+		if str(q.get("why", "")) == "Influence" and my_turn().size():
+			my_turn()["rolls"] = int(my_turn().get("rolls", 0)) + 1  # rolled: no "Not used after all"
 	have = log_entry(id)
 	if as_dev == "" and have.has("total"):
 		_check_note(have)
@@ -2632,6 +2663,8 @@ func _log_merge(e: Dictionary) -> void:
 		# A held player's try to get free: against the stat block of what holds them.
 		if e.get("free") is Dictionary and is_dm() and as_dev == "" and in_fight() and not e.has("won") and absf(Time.get_unix_time_from_system() - float(e.get("at", 0))) < 900.0:
 			load("res://ui/hit_card.gd").player_escape(self, e)
+		if influence_waits(e) and is_dm() and as_dev == "" and str(e.get("dev", "")) != my_id() and is_inside_tree() and absf(Time.get_unix_time_from_system() - float(e.get("at", 0))) < 900.0:
+			load("res://ui/check_card.gd").influence(get_tree(), _my_theme(), self, str(e.id))
 		# Its sound, on the device of whoever acted (core/sfx.gd).
 		if as_dev == "":
 			load("res://core/sfx.gd").for_line(self, e)
@@ -2657,11 +2690,14 @@ func _log_merge(e: Dictionary) -> void:
 		# My check, rolled just as the DM typed a number for it: theirs counts, and I hear so.
 		var c_typed: bool = str(have.get("k", "")) == "check" and str(have.get("to_dev", "")) == my_id() and as_dev == "" and have.has("total") \
 				and e.get("typed", false) == true and have.get("typed", false) != true and int(e.get("total", 0)) != int(have.total)
+		var no_roll: bool = influence_waits(have) and str(have.get("dev", "")) == my_id() and str(e.get("said", "")) == "no roll needed"
 		var got_free: bool = have.get("free") is Dictionary and e.has("won") and not have.has("won") and str(have.get("dev", "")) == my_id()
 		for k in e:
 			have[k] = e[k]
 		if c_typed and is_inside_tree():
 			_check_note(have, "The DM's number counts. ")
+		if no_roll:
+			say("info", "Influence: the DM needs no roll.", 5)
 		if got_free and is_inside_tree():
 			load("res://ui/hit_card.gd").note(get_tree(), ch, "%s %d to get free:" % [str(have.free.get("ab", "")), int(have.free.get("tot", 0))], "You're free" if have.won == true else "Still held", have.won != true)
 		if g_new and is_inside_tree():
