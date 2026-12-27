@@ -51,6 +51,8 @@ static func reset_all(tree: SceneTree) -> void:
 	for n in tree.root.get_children():
 		if str(n.name).begins_with("AgentLink_") or str(n.name).begins_with("AgentApi_") or str(n.name).begins_with("AgentRelay_"):
 			n.stop()
+			if n.desk != null and n.desk.busy:
+				n.desk.end_turn()  # stopped in the middle of an answer: the chat isn't left "thinking"
 			n.queue_free()
 
 # The model chooser (ui/free_wizard.gd, ui/ask_chat.gd): this model from the next question on.

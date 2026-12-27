@@ -8,7 +8,7 @@ const Hide := preload("res://core/hide.gd")
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
-const ALL_OF_THEM := 47
+const ALL_OF_THEM := 57
 
 var mv  # the wide map (a member: a lambda keeps a local's value from when it was made)
 
@@ -26,6 +26,7 @@ func _run() -> void:
 	await _healing(net)
 	await _goggles(net)
 	await _small_ones(net)
+	await _no_answer()
 	net.fight = {}
 	net.role = ""
 	await _frames()
@@ -407,4 +408,136 @@ func _small_ones(net) -> void:
 	pic._process(0.5)
 	ok("…one from the caster (a cone): at once", pic._flashes.size() == 2 and pic._flashes[1].rect.visible, pic._flashes)
 	pic.queue_free()
+	await _frames()
+
+# ---------- a question in a character's chat, and the link to the agent goes ----------
+
+# In the place of a link: nothing is started, nothing leaves this check.
+class NoAgent extends Node:
+	var desk
+	var state := "ready"
+	var error := ""
+	var asked := []
+	func stop() -> void: state = "off"
+	func start() -> void: state = "ready"
+	func char_dir() -> String: return "x"
+	func put_file(_n: String, _b: PackedByteArray, _done: Callable) -> void: pass
+	func prompt(text: String) -> void:
+		asked.append(text)
+		state = "busy"
+		desk.set_busy(true)
+	func fail(why: String) -> void:  # as the links' own _fail: no turn ends
+		state = "failed"
+		desk.set_busy(false)
+		desk.say("note", why)
+	func answer(text: String) -> void:
+		desk.agent_chunk(text)
+		desk.end_turn()
+		state = "ready"
+
+func _stand_in(d, prefix := "AgentApi_") -> NoAgent:
+	var l := NoAgent.new()
+	l.desk = d
+	l.name = prefix + str(d.ch.id)
+	root.add_child(l)
+	return l
+
+func _no_answer() -> void:
+	const Prefs := preload("res://core/agent_prefs.gd")
+	const Reader := preload("res://core/page_reader.gd")
+	if OS.get_environment("CC_AGENT_CFG") == "":
+		ok("run through tests/all.sh drift2b (its own agent settings)", false)
+		return
+	Prefs.set_values({"kind": "api"})
+	var d = load("res://core/agent_desk.gd").new()
+	d.ch = hero()
+	var got := []
+	var end := func(r: Dictionary) -> void: got.append([r.ok, str(r.get("last", "")), str(r.why)])
+	var l := _stand_in(d)
+	Reader.wait(d, l, end)
+	l.prompt("?")
+	l.answer("Here it is.")
+	await _frames()
+	ok("asked in a chat, answered: the answer", got == [[true, "Here it is.", ""]], got)
+	got.clear()
+	Reader.wait(d, l, end)
+	l.prompt("?")
+	l.fail("No key.")
+	await _frames()
+	ok("the link fails: said at once, with its own reason", got == [[false, "", "No key."]], got)
+	l.state = "ready"
+	l.prompt("something else")
+	l.answer("An answer to something else.")
+	await _frames()
+	ok("…and the chat's next answer isn't taken for it", got.size() == 1, got)
+	got.clear()
+	Reader.wait(d, l, end, 60)
+	l.prompt("?")
+	await create_timer(0.3).timeout
+	ok("no answer at all: too long", got.size() == 1 and got[0][2].contains("too long"), got)
+	got.clear()
+	Reader.wait(d, l, end)
+	l.prompt("?")
+	d.agent_chunk("Half an ans")
+	load("res://core/agent_link.gd").reset_all(self)  # the agent's settings changed
+	await _frames()
+	ok("the agent's settings changed meanwhile: it ends, and the chat isn't left thinking", got.size() == 1 and not d.busy and not d.messages[-1].has("open"), [got, d.busy, d.messages[-1]])
+	var acp = load("res://core/acp_link.gd").new()  # never started: only its way of failing
+	acp.desk = d
+	acp.state = "busy"
+	d.set_busy(true)
+	d.agent_chunk("Half of ano")
+	var turns := [0]
+	d.turn_ended.connect(func(): turns[0] += 1)
+	acp._fail("It stopped.")
+	ok("an agent here that stops in the middle of an answer: the turn ends, then the note", turns[0] == 1 and not d.messages[-2].has("open") and d.messages[-1].text == "It stopped.", [turns, d.messages.slice(-2)])
+	acp.free()
+	# Level up's wizard.
+	var me := hero("Warlock", 5, [], "2014", {"id": "wren", "state": {}})
+	me.classes[0]["subclass"] = "The Celestial"  # not in the free rules: the wizard can be asked
+	me.identity["levelAsked"] = 6
+	var sh = load("res://ui/sheet.gd").new().setup(me)
+	root.add_child(sh)
+	sh.size = Vector2(412, 915)
+	await _frames()
+	d = sh.desk()
+	l = _stand_in(d)
+	load("res://ui/level_up.gd").open_level(sh, 0)
+	await _frames()
+	var win: Node = root.find_child("LevelUpWindow", true, false)
+	tap(win.find_child("WizardAsk", true, false))
+	await _frames()
+	var w = win.get_meta("w")
+	var asking: bool = w.st.wz == "asking" and l.asked.size() == 1
+	l.fail("The key was turned down.")
+	await _frames()
+	ok("level up, the wizard can't be reached: the window says why, not \"reading…\" for ever", asking and w.st.wz == "done" and _label("The key was turned down.") != null, [asking, w.st.wz, w.st.wz_note])
+	l.state = "ready"
+	l.prompt("something else")
+	l.answer("An answer to something else.")
+	await _frames()
+	ok("…and the chat's next answer isn't put there", w.st.wz_note == "The key was turned down.", w.st.wz_note)
+	# A map's photo.
+	var img := Image.create(40, 30, false, Image.FORMAT_RGB8)
+	var told := []
+	sh._map_ask_border(img, func(txt: String, err: String): told.append([txt, err]))
+	await _frames()
+	var kept: String = load("res://core/agent_tools.gd").files_dir(me).path_join("map photo.jpg")
+	var there := FileAccess.file_exists(kept)
+	l.fail("Too many questions.")
+	await _frames()
+	ok("a map's photo, and the link fails: said, and its copy is gone", told == [["", "Too many questions."]] and there and not FileAccess.file_exists(kept), [told, there])
+	Prefs.set_values({"kind": "relay"})
+	var far := _stand_in(d, "AgentRelay_")
+	told.clear()
+	sh._map_ask_border(img, func(txt: String, err: String): told.append([txt, err]))
+	await _frames()
+	var waits := told.is_empty()
+	far.state = "off"  # the connection closed with the picture on its way
+	await _frames()
+	ok("the picture on its way to the computer, and the connection goes: said", waits and told.size() == 1 and told[0][1].begins_with("Couldn't send the picture"), [waits, told])
+	Prefs.set_values({"kind": "none"})
+	l.free()
+	far.free()
+	sh.queue_free()
 	await _frames()

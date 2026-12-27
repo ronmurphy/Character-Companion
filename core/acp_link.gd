@@ -337,6 +337,8 @@ func _on_prompt_done(_r: Dictionary, err) -> void:
 		prompt(_queue.pop_front())
 
 func _fail(msg: String) -> void:
+	if desk.busy:
+		desk.end_turn()  # it stopped in the middle of an answer: what came is closed off, and whoever waits for its end hears it
 	state = "failed"
 	error = msg
 	desk.set_busy(false)
