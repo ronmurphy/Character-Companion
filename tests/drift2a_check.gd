@@ -401,7 +401,8 @@ func _steed(net) -> void:
 	root.add_child(map)
 	toks[0].erase("target")
 	var at := ["?"]
-	(func(): at[0] = await sh._aim_first("Steed's Hooves", 5, -1, false, "st1")).call()
+	sh._aim_stand = "st1"
+	(func(): at[0] = await sh._aim_first("Steed's Hooves", 5)).call()
 	await _frames(4)
 	ok("…tapped on the map, beside the steed: no list after it", at[0] == " → Grik" and _label("Who are you attacking?") == null, at)
 	map.free()

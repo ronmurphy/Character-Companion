@@ -10604,7 +10604,8 @@ func steed_info() -> void:
 # damage to the DM's card as yours is. Aimed from its own token: sent in, it may be far from yours.
 func steed_attack(a: Dictionary) -> void:
 	var nm := "Steed's %s" % str(a.name)
-	var at: String = await _aim_first(nm, 5, -1, false, str(Steed.of(ch).get("id", "")))
+	_aim_stand = str(Steed.of(ch).get("id", ""))
+	var at: String = await _aim_first(nm, 5)
 	if at == "-":
 		return
 	# Real dice: the number pad; tapped away, no attack (as yours: _d20). "Roll it for me": the app's
@@ -10839,11 +10840,15 @@ func _start_jump(what: String, ft: int) -> void:
 		return
 	await load("res://ui/table_map.gd").move_now(self, t)
 
+var _aim_stand := ""  # my steed's token, while it's the one attacking: the next question measures from it
+
 # On your turn in a fight: "Who are you attacking?" first (ui/target_pick.gd; the user,
 # 2026-12-07). " → Goblin" for the roll's title, "" (no question, or nobody), "-" tapped away.
 # many: ask even with a target in reach when more than one enemy is beside you (Grapple, Shove:
-# the user, 2026-12-11, "asking who if more than one enemy"). stand: my steed's token, when it's the one attacking.
-func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false, stand := "") -> String:
+# the user, 2026-12-11, "asking who if more than one enemy").
+func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> String:
+	var stand := _aim_stand
+	_aim_stand = ""
 	if not is_inside_tree() or not TargetPick.wanted(get_tree()):
 		return ""
 	# Still standing from the last attack and still in reach: the same target, no question (the user,
