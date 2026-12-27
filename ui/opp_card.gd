@@ -86,7 +86,7 @@ func _rows(tree: SceneTree) -> Array:
 			if not str(a.get("desc", "")).begins_with("Melee") or not (a.has("hit") or a.has("dmg")):
 				continue
 			var dmg: Array = (a.get("dmg", []) as Array).map(func(d): return "%s %s" % [str(d.get("dice", "")), str(d.get("type", ""))]) if a.get("dmg") is Array else []
-			out.append([str(a.name), " · ".join(["%+d to hit" % int(a.get("hit", 0))] + dmg), _dm_roll.bind(a)])
+			out.append([str(a.name), " · ".join(["%+d to hit" % int(a.get("hit", 0))] + dmg), _dm_roll.bind(a, tree)])
 		return out
 	if net.reaction_used or net.surprised() or load("res://core/play.gd").cant_act(net.ch) != "" or load("res://core/lasting.gd").no_react(load("res://core/play.gd").conditions(net.ch)) != "":
 		return out  # spent, or Stunned, Paralyzed, Unconscious…: no reactions
@@ -119,8 +119,8 @@ func _rolls_on(mv) -> bool:
 	return mv != null and not _tok(mv._tokens(), "foe_id").is_empty() and not _tok(mv._tokens(), "mover_id").is_empty()
 
 # The DM's pick: its card on the map, aimed at the mover, with this attack rolled (the DM sends it as any hit).
-func _dm_roll(a: Dictionary) -> bool:
-	var mv = _dm_map(get_tree())
+func _dm_roll(a: Dictionary, tree: SceneTree) -> bool:
+	var mv = _dm_map(tree)
 	if not _rolls_on(mv):
 		return false
 	var i: int = mv._token_index(str(q.get("foe_id", "")))
