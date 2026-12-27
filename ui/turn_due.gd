@@ -282,10 +282,10 @@ static func _token(net, id: String, what: String, h: Dictionary, got: Dictionary
 	if h.has("save"):
 		# (A save as any other, core/save_edge.gd: this was a plain d20.)
 		var edge := SaveEdge.at(net, net.table_token(id), str(h.save.ab), {"type": str(h.type)})
-		var tot := SaveEdge.best(edge, randi_range(1, 20), randi_range(1, 20)) + Monsters.save_bonus(st, str(h.save.ab)) - SaveEdge.less(edge)
+		var saved := SaveEdge.roll(edge, st, str(h.save.ab), int(h.save.dc))
 		SaveEdge.stagger_used(net, id, edge)
-		if int(edge.sure) > 0 or (int(edge.sure) == 0 and tot >= int(h.save.dc)):
-			did.t = "%s save %d: no damage" % [str(h.save.ab).to_upper(), tot] if int(edge.sure) == 0 else "%s save made (%s): no damage" % [str(h.save.ab).to_upper(), edge.why]
+		if saved.made:
+			did.t = "%s save %d: no damage" % [str(h.save.ab).to_upper(), saved.tot] if int(edge.sure) == 0 else "%s save made (%s): no damage" % [str(h.save.ab).to_upper(), edge.why]
 			return
 	var n := 0
 	var up := 0  # a golem's Absorption: back, not off
@@ -459,10 +459,10 @@ static func _burst_on(net, x: Dictionary, h: Dictionary, got: Dictionary, rec: D
 	var tk: Dictionary = net.table_token(id)
 	var st: Dictionary = Monsters.now(net, tk)
 	var edge := SaveEdge.at(net, tk, str(h.ab), {"half": h.half == true, "type": str(h.type)})
-	var d := SaveEdge.best(edge, randi_range(1, 20), randi_range(1, 20) if int(edge.mode) != 0 else 0)
+	var saved := SaveEdge.roll(edge, st, str(h.ab), int(h.dc), 0, 0, cov)
 	SaveEdge.stagger_used(net, id, edge)
-	var tot: int = d + Monsters.save_bonus(st, str(h.ab)) + cov - SaveEdge.less(edge)
-	var made: bool = int(edge.sure) > 0 or (int(edge.sure) == 0 and tot >= int(h.dc))
+	var tot: int = saved.tot
+	var made: bool = saved.made
 	var share := func(n: int) -> int:
 		return (0 if made else n / 2) if edge.evade else ((n / 2 if h.half else 0) if made else n)
 	var parts: Array = (got.parts as Array).map(func(p): return {"n": share.call(int(p.n)), "type": str(p.type)})
@@ -537,8 +537,8 @@ static func _napped(tu, net, r: Dictionary, edge: Dictionary, d: int, d2: int) -
 		return
 	SaveEdge.stagger_used(net, str(r.id), edge)
 	var st: Dictionary = Monsters.of(net.table_token(str(r.id)))
-	var tot: int = SaveEdge.best(edge, d, d2) + Monsters.save_bonus(st, str(r.ab)) - SaveEdge.less(edge)
-	_nap_end(net, r, int(edge.sure) > 0 or (int(edge.sure) == 0 and tot >= int(r.dc)), "%s save %s" % [str(r.ab).to_upper(), str(tot) if int(edge.sure) == 0 else str(edge.why)])
+	var saved := SaveEdge.roll(edge, st, str(r.ab), int(r.dc), d, d2)
+	_nap_end(net, r, saved.made, "%s save %s" % [str(r.ab).to_upper(), str(saved.tot) if int(edge.sure) == 0 else str(edge.why)])
 	_redraw(tu)
 
 # A player's: their phone asks them, with what the spell gives it (core/table_net.gd _hit_in), and does what comes of it.

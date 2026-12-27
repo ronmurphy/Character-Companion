@@ -262,6 +262,26 @@ static func best(e: Dictionary, a: int, b := 0) -> int:
 		return a
 	return maxi(a, b) if int(e.mode) > 0 else mini(a, b)
 
+# A creature's save against dc, edge as at() has it. d 0: its dice are rolled here. d given: it and d2 stay as they were
+# thrown (one die is one die, though the edge changed since: a card reckons it again each time it's drawn). plus: its cover.
+# {d, d2, b (its bonus), tot, made, sum ("d20 (5, 17) + 3 − 2 Bane = 18")}. (Staggering Blow used up: stagger_used, apart.)
+static func roll(edge: Dictionary, st: Dictionary, ab: String, dc: int, d := 0, d2 := 0, plus := 0) -> Dictionary:
+	if d <= 0:
+		d = randi_range(1, 20)
+		d2 = randi_range(1, 20) if int(edge.get("mode", 0)) != 0 else 0
+	var b: int = load("res://core/monsters.gd").save_bonus(st, ab)
+	var tot := best(edge, d, d2) + b + plus - less(edge)
+	var sure := int(edge.get("sure", 0))  # (Paralyzed and the like: no die decides it)
+	return {"d": d, "d2": d2, "b": b, "tot": tot, "made": tot >= dc if sure == 0 else sure > 0, "sum": "%s = %d" % [sum_said(edge, dice(d, d2), b, plus), tot]}
+
+# "d20 (12) + 3 + 2 cover − 4 exhaustion": all of a sum but its total. rolled: the dice's words (dice).
+static func sum_said(e: Dictionary, rolled: String, b: int, plus := 0) -> String:
+	return "%s %s%s%s" % [rolled, ("+ %d" % b) if b >= 0 else ("− %d" % -b), (" + %d cover" % plus) if plus > 0 else "", less_said(less(e), int(e.get("tired", 0)), int(e.get("slow", 0)))]
+
+# "3 off for Bane", as this edge has it; "" with nothing off.
+static func off(e: Dictionary) -> String:
+	return off_said(less(e), int(e.get("tired", 0)), int(e.get("slow", 0)))
+
 # "advantage: Magic Resistance", "disadvantage: restrained", "advantage and disadvantage cancel out (…)", "".
 static func said(e: Dictionary) -> String:
 	if int(e.get("mode", 0)) > 0:

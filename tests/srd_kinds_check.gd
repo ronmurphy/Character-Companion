@@ -113,6 +113,19 @@ func _conditions() -> void:
 	var e := _of("Stone Golem", "2014", "dex", SPELL, [{"n": "Restrained"}])
 	ok("Restrained with Magic Resistance: they cancel out", e.mode == 0 and SaveEdge.said(e).contains("cancel out"), e)
 	ok("two dice: the higher, the lower, or the first", SaveEdge.best({"mode": 1}, 5, 17) == 17 and SaveEdge.best({"mode": -1}, 5, 17) == 5 and SaveEdge.best({"mode": 0}, 5, 17) == 5)
+	# A save reckoned in one place (SaveEdge.roll, round 3 of the audit for repeated code, 2026-12-26).
+	var st := {"abilities": [10, 14, 16, 10, 10, 10]}
+	var got := SaveEdge.roll({"mode": -1, "dis": ["restrained"]}, st, "dex", 8, 5, 17, 2)
+	ok("a save: the lower die, its bonus and its cover", got.tot == 9 and got.made and got.sum == "d20 (5, 17) + 2 + 2 cover = 9", got)
+	got = SaveEdge.roll({"mode": 0, "bane": true, "d4": 3, "tired": 4}, st, "con", 10, 12)
+	ok("…with Bane and exhaustion off it", got.tot == 8 and not got.made and got.sum == "d20 (12) + 3 − 4 exhaustion − 3 Bane = 8", got)
+	ok("…Paralyzed: no die decides it", not SaveEdge.roll({"mode": 0, "sure": -1}, st, "dex", 5, 20).made and SaveEdge.roll({"mode": 0, "sure": 1}, st, "dex", 25, 1).made)
+	# One die in the air as its disadvantage goes or an advantage comes (Staggering Blow used up by the save before it):
+	# the card reckons it again each time it's drawn, and it mustn't change.
+	ok("…one die thrown stays one die", range(40).all(func(_i): return SaveEdge.roll({"mode": 1, "adv": ["x"]}, st, "con", 10, 4).tot == 7))
+	ok("…none given: rolled here, two for an advantage", range(40).all(func(_i):
+		var g := SaveEdge.roll({"mode": 1, "adv": ["x"]}, st, "con", 10)
+		return g.d in range(1, 21) and g.d2 in range(1, 21) and g.tot == maxi(g.d, g.d2) + 3))
 	ends += 1
 
 # ---------- its kind ----------

@@ -1403,7 +1403,7 @@ static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 	if edge.has("d4"):
 		hand.add(4, int(edge.d4))
 	_dice(mv, state, hand)
-	var said := "%s %s%s" % [SaveEdge.dice(d1, d2), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(bane, int(edge.get("tired", 0)), int(edge.get("slow", 0)))]
+	var said := SaveEdge.sum_said(edge, SaveEdge.dice(d1, d2), b)
 	state.lines = [["%s · %s" % [name, what], 13, t.text2], ["%s = %d" % [said, d + b - bane], 20, t.text]]
 	if why != "":
 		state.lines.append([why.substr(0, 1).to_upper() + why.substr(1), 12, t.text2])
