@@ -5,7 +5,7 @@ extends "res://tests/mastery_check.gd"
 const Play := preload("res://core/play.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
-const ALL_OF_THEM := 21
+const ALL_OF_THEM := 26
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -17,6 +17,7 @@ func _run() -> void:
 	await _rays(net)
 	await _near(net)
 	await _steed(net)
+	await _dm_away(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -236,5 +237,44 @@ func _steed(net) -> void:
 	RollPad.set_real_dice(false)
 	var typed := attacks_in(sent(net))
 	ok("…with their own dice: the pad says two d20s, and the one they kept counts", says and typed.size() == 1 and int(typed[0].roll) == 19 and str(typed[0].rolls).contains("you kept 14"), [says, typed])
+	sh.queue_free()
+	await _frames()
+
+# ---------- a guest DM's phone asleep: an attack says so, as a heal does ----------
+
+func _dm_away(net) -> void:
+	var me := hero("Paladin", 5, [weapon("Longsword", "1d8", "Slashing")], "2014", {"features": [{"name": "Divine Smite"}], "spellSlots": {"standard": [{"level": 1, "max": 4, "used": 0}]}})
+	var sh = await _sheet(net, me)
+	net._guest_players = [{"id": "dmdev", "name": "DM", "dm": true}, {"id": net.device_id(), "name": "Eri"}]
+	var swing := func() -> Array:  # what's in the queue for the DM's device after one that isn't a natural 1
+		net.combat_log = []
+		sent(net)
+		for i in 40:
+			seed(700 + i)
+			await sh.rail_attack(atk(me, "Longsword"))
+			await _frames()
+			if not sh._smite_wait.is_empty() or net.combat_log.any(func(e): return e.get("dm_away", false)):
+				break
+			net.combat_log = []
+		return attacks_in(sent(net))
+	net.alert = {}
+	var here: Array = await swing.call()
+	ok("the DM's phone awake: the attack goes there, nothing said", here.size() == 1 and net.alert.is_empty(), [here.size(), net.alert])
+	sh._smite_wait.clear()
+	net._guest_players[0]["away"] = true
+	var gone: Array = await swing.call()
+	ok("asleep: nothing goes to it, and the player's told", gone.is_empty() and str(net.alert.get("text", "")) == "The DM is away: tell them about your Longsword (it's in the history).", [gone.size(), net.alert])
+	var e: Dictionary = net.combat_log[-1] if net.combat_log.size() else {}
+	ok("…its line in History has the roll and the damage, and says it wasn't delivered", str(e.get("to", "")) == "Goblin" and int(e.get("dmg", 0)) > 0 and str(e.get("rolls", "")).contains("to hit")
+		and str(CombatLog.words(e, sh.t, false)[1]).ends_with("slashing · not delivered: the DM was away, tell them"), [e, CombatLog.words(e, sh.t, false)])
+	net.combat_changed.emit()
+	await _frames(8)
+	ok("…and Divine Smite isn't asked on it", sh._smite_wait.is_empty() and sh._asks.is_empty() and _label("No smite") == null, sh._smite_wait)
+	net.alert = {}
+	sent(net)
+	net.send_react({"name": "Shield", "who": "Eri", "hit": "x1"})
+	ok("a reaction the same", str(net.alert.get("text", "")).contains("your Shield") and not sent(net).any(func(m): return m.get("t") == "relay"), net.alert)
+	net._guest_players = []
+	net.reaction_used = false
 	sh.queue_free()
 	await _frames()

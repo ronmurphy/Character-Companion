@@ -4721,6 +4721,8 @@ func _word(key: String, w: Dictionary) -> String:
 
 # A miss is kept: the DM can still call it a hit ("It hits" on their card), and then it's asked (_missed_verdict).
 func _line_says(key: String, w: Dictionary, e: Dictionary) -> String:
+	if e.get("dm_away", false):
+		return "no"  # it never reached the DM's device (core/table_net.gd send_attack)
 	if e.get("miss", false) or e.get("undone", false):
 		w["ms"] = Time.get_ticks_msec()
 		_missed.append({"key": key, "w": w})

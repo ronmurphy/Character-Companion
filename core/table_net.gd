@@ -1556,7 +1556,7 @@ func send_react(r: Dictionary) -> void:
 	log_put({"id": r.id, "k": "react", "who": str(r.get("who", "")), "name": str(r.get("name", "")), "lines": r.get("lines", []), "hit": str(r.get("hit", "")), "at": Time.get_unix_time_from_system()})
 	if dm_device() == my_id():
 		_react_ui(r)
-	else:
+	elif not _dm_asleep(str(r.get("name", "reaction"))):
 		_route(dm_device(), {"t": "react", "r": r})
 
 # A player's attack or spell on a monster (the user, 2026-12-07: Sela's Magic Missile hit the
@@ -1570,8 +1570,21 @@ func send_attack(r: Dictionary) -> void:
 	r["dev"] = my_id()
 	if dm_device() == my_id():
 		_attack_ui(r)
+	elif _dm_asleep(str(r.get("attack", "attack"))):
+		# Nothing can take it there, so its line says "not delivered" (as send_heal_token's), and the player says it.
+		var note := "%s save, DC %d" % [str(r.save_ab).to_upper(), int(r.get("dc", 0))] if r.get("save", false) == true and str(r.get("save_ab", "")) != "" else ""
+		log_put({"id": str(r.log) if str(r.get("log", "")) != "" and not r.get("again", false) else r.id, "k": "hit", "from": "%s (%s)" % [str(r.get("attack", "")), str(r.get("who", ""))], "to": str(r.get("to", "")), "to_id": str(r.get("to_id", "")),
+			"by_dev": my_id(), "dmg": int(r.get("dmg", 0)), "type": str(r.get("type", "")), "note": note, "rolls": r.get("rolls", []), "told": true, "dm_away": true, "at": Time.get_unix_time_from_system()})
 	elif dm_device() != "":
 		_route(dm_device(), {"t": "attack", "r": r})
+
+# The DM plays from a phone of their own, not the host's, and it's asleep or in another app: what goes there now is lost,
+# so the player's told to say it. (A host that's away gets it once it's back.)
+func _dm_asleep(what: String) -> bool:
+	if not players().any(func(pl): return str(pl.get("id", "")) == dm_device() and pl.get("away", false) == true):
+		return false
+	say("turn", "The DM is away: tell them about your %s (it's in the history)." % what, 8.0)
+	return true
 
 func _attack_ui(r: Dictionary) -> void:
 	await _fx_wait(r)
