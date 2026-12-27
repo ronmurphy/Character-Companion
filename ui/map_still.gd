@@ -35,6 +35,7 @@ var _stops: Array = []  # the same, its grates known, for an area spell (core/ar
 var dm_here := false
 var g0 := Vector2.ZERO  # the grid's corner on the picture, px
 var sq := Vector2(64, 64)  # a square on the picture, px
+var _net = null  # the table, from renew()
 var toks: Array = []  # a copy, as they stood when it opened (renew() takes them again)
 var picked: Dictionary = {}  # token id → true: drawn in gold (the list's ticks)
 var _scale := 1.0
@@ -80,6 +81,7 @@ var _map_key := ""  # the map file and when it was written: a new map is loaded 
 # The table's map and tokens as they are now (the open Map screen follows the table, ui/table_map.gd);
 # false when the table has no map. Zoom and where it looks stay, unless the map itself changed.
 func renew(net) -> bool:
+	_net = net
 	if not net.map_here():
 		return false  # just joined, or back from a long sleep: not last week's map, or the one before
 	var rec: Dictionary = net.host_rec()
@@ -736,7 +738,7 @@ func area_ids() -> Array:
 	var skip := toks.find(me_tok) if area_spec.get("from_self", false) == true or str(a.shape) in ["cone", "line"] else -1
 	var out := []
 	for i in Area.in_area(toks, a, sq_feet, func(tk): return _span_of(tk), skip):
-		if not Area.nobody(toks[i]):
+		if not Area.nobody(_net, toks[i]):
 			out.append(str(toks[i].get("id", "")))
 	return out
 
@@ -746,7 +748,7 @@ func area_hid() -> Array:
 	var a := _walled()
 	if a.is_empty():
 		return []
-	return Area.in_area(_hid, a, sq_feet, func(tk): return _span_of(tk), -1).map(func(i): return _hid[i]).filter(func(tk): return not Area.nobody(tk))
+	return Area.in_area(_hid, a, sq_feet, func(tk): return _span_of(tk), -1).map(func(i): return _hid[i]).filter(func(tk): return not Area.nobody(_net, tk))
 
 # The line at the top while moving ("Walk · 20 ft left · tap a lit square").
 func _draw_banner() -> void:
@@ -947,7 +949,7 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 			me = tk
 	var TP = load("res://ui/target_pick.gd")
 	for tk in pic.toks:
-		if not (tk is Dictionary) or str(tk.get("id", "")) == "" or Area.nobody(tk):
+		if not (tk is Dictionary) or str(tk.get("id", "")) == "" or Area.nobody(net, tk):
 			continue
 		var ally: bool = not TP._monster(tk)
 		_rows.append({"tk": tk, "ally": ally, "me": is_same(tk, me), "far": TP.gap(me, tk) * 5 if not me.is_empty() else -1})

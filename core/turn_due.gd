@@ -586,7 +586,7 @@ static func near(net, tk: Dictionary, feet: int, h: Dictionary, choice: bool) ->
 		if id == str(tk.get("id", "")) or not x.has("c") or not tk.has("c"):
 			continue
 		var player: bool = str(e.get("dev", "")) != ""
-		if not player and ((x.has("hp") and int(x.hp) <= 0) or types.all(func(y): return int(Monsters.after_defences(Monsters.now(net, x), 10, y)[0]) <= 0 and Monsters.absorbed(Monsters.of(x), 10, y) <= 0)):
+		if not player and ((x.has("hp") and int(x.hp) <= 0 and not clings(net, id)) or types.all(func(y): return int(Monsters.after_defences(Monsters.now(net, x), 10, y)[0]) <= 0 and Monsters.absorbed(Monsters.of(x), 10, y) <= 0)):
 			continue
 		var far: int = TP.gap(tk, x) * sq
 		if far > feet + (10 if player else 0):

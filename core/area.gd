@@ -177,9 +177,11 @@ static func in_area(toks: Array, a: Dictionary, sq_feet: int, span: Callable, sk
 			out.append(i)
 	return out
 
-# In the area, and yet nobody a spell can hurt: a dead monster (a player at 0 is still hit), or a summoned weapon.
-static func nobody(tk: Dictionary) -> bool:
-	return (tk.has("of") and tk.get("steed", false) != true) or (str(tk.get("owner", "")) == "" and not tk.get("me", false) and tk.has("hp") and int(tk.hp) <= 0)
+# In the area, and yet nobody a spell can hurt: a dead monster (a player at 0 is still hit, and so is a troll: fire stops
+# its Regeneration, core/turn_due.gd clings), or a summoned weapon.
+static func nobody(net, tk: Dictionary) -> bool:
+	return (tk.has("of") and tk.get("steed", false) != true) or (str(tk.get("owner", "")) == "" and not tk.get("me", false) and tk.has("hp") and int(tk.hp) <= 0 \
+		and not load("res://core/turn_due.gd").clings(net, str(tk.get("id", ""))))
 
 # ---------- walls (both years: "If no unblocked straight line extends from the point of origin to a location within the
 # area of effect, that location isn't included"; 2024 the same in its glossary) ----------
