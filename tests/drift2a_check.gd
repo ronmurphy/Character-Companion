@@ -6,7 +6,7 @@ const Play := preload("res://core/play.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const DmDo := preload("res://core/dm_do.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
-const ALL_OF_THEM := 56
+const ALL_OF_THEM := 63
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -28,6 +28,25 @@ func _run() -> void:
 		failed += 1
 	print("drift2a: %d failed" % failed)
 	quit(1 if failed else 0)
+
+# Dice in the air till they're said to be down.
+class FakeTray extends CanvasLayer:
+	signal landed
+	var down := false
+	func is_down() -> bool:
+		return down
+
+# A map on screen: Grik is who's tapped.
+class FakeMap extends Control:
+	var toks := []
+	func current() -> Dictionary:
+		return {}
+	func _table_map(_rec) -> bool:
+		return true
+	func _tokens() -> Array:
+		return toks
+	func ask_who_on_map_for(_what: String) -> Dictionary:
+		return {"id": "g2", "name": "Grik"}
 
 func _sheet(net, me: Dictionary) -> Node:
 	table_of(net, me)
@@ -369,6 +388,23 @@ func _steed(net) -> void:
 	tap(_up(_label("Grik")))
 	await _frames(6)
 	ok("…its target gone, another beside it: asked, measured from the steed, and that one's yours", near and str(toks[0].target) == "g2", [near, toks[0]])
+	# The steed is in no fight of its own: its rider's says who counts.
+	var list: Array = net.fight.list
+	net.fight.list = list.filter(func(x): return not str(x.id) in ["g2", "g3"])
+	load("res://ui/target_pick.gd")._told.clear()
+	ok("…not about those that aren't in its rider's fight", load("res://ui/target_pick.gd").threat_near(self, "g1", "st1").is_empty())
+	net.fight.list = list
+	# On a map its target is tapped: beside the steed, that's settled.
+	var map := FakeMap.new()
+	map.toks = toks
+	map.add_to_group("cc_maps")
+	root.add_child(map)
+	toks[0].erase("target")
+	var at := ["?"]
+	(func(): at[0] = await sh._aim_first("Steed's Hooves", 5, -1, false, "st1")).call()
+	await _frames(4)
+	ok("…tapped on the map, beside the steed: no list after it", at[0] == " → Grik" and _label("Who are you attacking?") == null, at)
+	map.free()
 	toks[0]["target"] = "g1"
 	toks[1].merge({"c": 6, "r": 5}, true)
 	toks[2].merge({"c": 6, "r": 6}, true)
@@ -488,6 +524,28 @@ func _away_rest(net) -> void:
 	tap(_up(_label("Radiant")))
 	await _frames(8)
 	ok("…a slaying arrow and Divine Strike's type: asked at once", up and int(rr.add) > 0 and sh._slay_wait.is_empty() and sh._strike_wait.is_empty(), [up, rr])
+	rr = {"lines": [], "add": 0, "maybe": 0}
+	sh._rider_used["Eldritch Smite"] = {"turn": sh._any_turn_key(net), "from": "x", "seen": []}
+	sh._turn_rider(axe, false, rr, net, "Eldritch Smite", {"dice": "2d8", "type": "force", "slot": "1", "any": true}, "slashing")
+	await _frames()
+	ok("…no slot for a second one while nobody has said how the first went", rr.lines.is_empty(), rr)
+	var got: Dictionary = await sh._rider_roll(axe.merged({"riders": [{"id": "x", "name": "Dagger of Venom", "dice": "2d10", "type": "poison", "save": {"save_ab": "con", "dc": 15, "cond": ["Poisoned"]}}]}, true), false)
+	ok("…a weapon's own save: said in its lines, not \"once it hits\"", sh._strike_wait.is_empty() and got.lines.any(func(l): return str(l[0]).contains("CON save, DC 15") and not str(l[0]).contains("once it hits")), [got.lines, sh._strike_wait])
+	sh.queue_free()
+	await _frames()
+	me = hero("Barbarian", 9, [weapon("Greataxe", "1d12", "Slashing")], "2024", {"features": [{"name": "Brutal Strike"}]})
+	sh = await _sheet(net, me)
+	rr = {"lines": [], "add": 0, "maybe": 0}
+	sh._brutal_dice(atk(me, "Greataxe"), false, rr)
+	await _frames()
+	ok("…Brutal Strike: what it may do is in its lines", sh._brutal_wait.is_empty() and rr.lines.any(func(l): return str(l[0]).begins_with("If it hits: ")), [rr.lines, sh._brutal_wait])
+	sh.queue_free()
+	await _frames()
+	me = hero("Monk", 5, [], "2014", {"features": [{"name": "Stunning Strike"}], "resources": [{"name": "Ki Points", "max": 5, "used": 0, "reset": "short"}]})
+	sh = await _sheet(net, me)
+	sh._after({"name": "Unarmed Strike", "kind": "unarmed", "damage": "1d6 Bludgeoning"}, true, 15, 5, {"lines": [], "add": 0})
+	await _frames(8)
+	ok("…a monk's Stunning Strike: asked at once", sh._after_wait.is_empty() and _label("Unarmed Strike: if it hits") != null, [sh._after_wait, _labels(root).map(func(l): return l.text)])
 	sh.queue_free()
 	await _frames()
 	me = hero("Rogue", 5, [weapon("Shortsword", "1d6", "Piercing", ["Finesse", "Light"])], "2024", {"features": [{"name": "Sneak Attack"}, {"name": "Cunning Strike"}]})
@@ -533,6 +591,19 @@ func _away_rest(net) -> void:
 	await _frames(8)
 	ok("…a Champion's walk after a critical hit: theirs at once, and the line still says to tell the DM", had == 0 and net.free_walk_ft() == 15 and sh._walk_wait.is_empty()
 		and str(net.alert.get("text", "")).begins_with("The DM is away: tell them about your Longsword. If that critical hit lands, Remarkable Athlete: you can move 15 ft"), [had, net.free_walk_ft(), net.alert])
+	# Its dice still in the air: both are said once they lie still, the walk's line last.
+	var tray := FakeTray.new()
+	root.add_child(tray)
+	sh._hand.tray = tray
+	net.alert = {}
+	sh._send_attack("Longsword", 25, true, 6, "slashing", false)
+	await _frames(8)
+	up = net.alert.is_empty()
+	tray.down = true
+	tray.landed.emit()
+	await _frames()
+	ok("…with 3D dice, not before they land", up and str(net.alert.get("text", "")).contains("Remarkable Athlete"), [up, net.alert])
+	tray.queue_free()
 	sh.queue_free()
 	net._guest_players = []
 	net.alert = {}
