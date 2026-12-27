@@ -12,7 +12,7 @@ const Net := preload("res://core/table_net.gd")
 const MP := preload("res://core/map_photo.gd")
 const K := preload("res://ui/kit.gd")
 const Furnish := preload("res://ui/map_furnish.gd")
-const ALL := 99
+const ALL := 146
 
 var ran := 0
 var failed := 0
@@ -40,6 +40,7 @@ func _run() -> void:
 	dir = a[0] if a.size() else OS.get_user_data_dir()
 	_list()
 	_places()
+	_many()
 	_light()
 	_table()
 	_seen()
@@ -89,6 +90,62 @@ func _places() -> void:
 	ok("2. its squares, as it's turned", m.size() == 2 and m.any(func(p): return p.distance_to(Vector2(3.5, 6.5)) < 0.01) and m.any(func(p): return p.distance_to(Vector2(4.5, 6.5)) < 0.01), m)
 	var rec := {"things": [bed, _thing("b", "chest", 4.5, 6.5)]}
 	ok("2. a tap finds the one on top, the one under it beside that, and none on the floor", [Things.under(rec, Vector2(4.6, 6.4)), Things.under(rec, Vector2(3.2, 6.4)), Things.under(rec, Vector2(3.5, 5.4))] == [1, 0, -1])
+
+# Many at once (the user, 2026-12-27: "drag to paint", "select an area and it does a random fill").
+func _many() -> void:
+	var rng := RandomNumberGenerator.new()
+	var area := PackedVector2Array([Vector2(0, 0), Vector2(20, 0), Vector2(20, 12), Vector2(0, 12)])
+	var wall := {"k": "wall", "a": [10, 0], "b": [10, 12]}
+	var keep := [Rect2(4, 4, 1, 1), Rect2(14, 6, 2, 2)]
+	var n := {}
+	var wrong := {"token": 0, "piece": 0, "edge": 0, "wall": 0, "area": 0, "way": 0}
+	for how in ["thin", "some", "thick"]:
+		n[how] = 0
+		for turn in 5:
+			rng.seed = 100 + turn
+			var rec := {"walls": [wall], "things": [_thing("cart", "cart", 6, 8)]}
+			var l := Things.fill(rec, ["tree", "fir", "bush"], area, how, keep, 20, 12, rng)
+			n[how] += l.size()
+			for x in l:
+				var s := Things.size_of(x.k)
+				var me := Rect2(Things.at_of(x) - s / 2.0, s).grow(-0.06)
+				wrong.token += int(keep.any(func(q): return me.intersects(q)))
+				wrong.piece += int(me.intersects(Rect2(5, 6.5, 2, 3)))
+				wrong.edge += int(not Rect2(0, 0, 20, 12).encloses(me))
+				wrong.wall += int(me.position.x < 10 and me.end.x > 10)
+				wrong.way += int(int(x.turn) % 90 != 0)
+	ok("filled: no tree on a token", wrong.token == 0, wrong)
+	ok("filled: none on another piece, over the edge or through a wall", wrong.piece + wrong.edge + wrong.wall + wrong.way == 0, wrong)
+	ok("filled: thin, some and thick are more each time", n.thin > 0 and n.some > n.thin * 1.3 and n.thick > n.some * 1.3, n)
+	rng.seed = 3
+	var tri := PackedVector2Array([Vector2(2, 2), Vector2(12, 2), Vector2(2, 10)])
+	var inner := Things.fill({}, ["bush"], tri, "thick", [], 20, 12, rng)
+	ok("filled: only in the area drawn", inner.size() > 10 and inner.all(func(x): return Geometry2D.is_point_in_polygon(Things.at_of(x), tri)), inner.size())
+	var mixed := Things.fill({}, ["bush", "tree"], area, "thick", [], 20, 12, rng)
+	var bushes := mixed.filter(func(x): return x.k == "bush").size()
+	ok("filled: a mixed wood isn't mostly bushes", bushes > 0 and bushes * 2 <= mixed.size() + 1, [bushes, mixed.size()])
+	var barrels := Things.fill({}, ["barrel"], area, "some", keep, 20, 12, rng)
+	var at := {}
+	for x in barrels:
+		at[x.at] = true
+	ok("filled: barrels each on a square of its own", barrels.size() > 40 and at.size() == barrels.size() and barrels.all(func(x): return fposmod(float(x.at[0]), 1.0) == 0.5 and fposmod(float(x.at[1]), 1.0) == 0.5), barrels.size())
+	var big := PackedVector2Array([Vector2(0, 0), Vector2(90, 0), Vector2(90, 90), Vector2(0, 90)])
+	var full := {"things": Things.fill({}, ["bush"], big, "thick", [], 90, 90, rng)}
+	ok("filled: not more than a map takes", full.things.size() == Things.MOST and Things.fill(full, ["bush"], big, "thick", [], 90, 90, rng).is_empty(), full.things.size())
+	var rec2 := {"things": []}
+	var x1 = Things.next(rec2, [], ["fir"], Vector2(5, 5), "some", keep, 20, 12, rng)
+	ok("painted: none on a token beside the finger", x1 == null, x1)
+	x1 = Things.next(rec2, [], ["fir"], Vector2(8, 5), "some", keep, 20, 12, rng)
+	rec2.things.append(x1)
+	ok("painted: the next one only once the finger is far enough", x1 != null and Things.next(rec2, rec2.things, ["fir"], Vector2(9, 5), "some", keep, 20, 12, rng) == null and Things.next(rec2, rec2.things, ["fir"], Vector2(10.5, 5), "some", keep, 20, 12, rng) != null)
+	ok("painted: none once the map is full", Things.next(full, full.things, ["fir"], Vector2(95, 95), "some", [], 200, 200, rng) == null)
+	var ring := PackedVector2Array(range(0, 200).map(func(i): return Vector2(8, 6) + Vector2.from_angle(TAU * i / 190.0) * (4.0 + 0.03 * (i % 3))))
+	var lp := Walls.loop_pts(ring)
+	ok("a loop drawn a little past its start: one area, few corners", lp.size() >= 8 and lp.size() <= 80 and absf(absf(Walls._area(lp)) - PI * 16.0) < 1.5, [lp.size(), Walls._area(lp)])
+	var eight := PackedVector2Array([Vector2(0, 0), Vector2(8, 6), Vector2(8, 0), Vector2(0, 2)])
+	ok("…one that crosses itself: its bigger side", Walls.loop_pts(eight).size() == 3 and Geometry2D.is_point_in_polygon(Vector2(7.5, 2.5), Walls.loop_pts(eight)), Walls.loop_pts(eight))
+	ok("…a scratch is no area", Walls.loop_pts(PackedVector2Array([Vector2(1, 1), Vector2(3, 1), Vector2(5, 1.1)])).is_empty() and Walls.loop_pts(PackedVector2Array([Vector2(1, 1)])).is_empty())
+	ok("the kinds' names, many", ["bookshelf", "bush", "fir"].map(func(k): return load("res://ui/map_many.gd").many_of(k)) == ["bookshelves", "bushes", "firs"])
 
 func _light() -> void:
 	var rec := _map()
@@ -267,6 +324,7 @@ func _on_the_map() -> void:
 	ok("8. the DM's Undo brings them back", Things.of(mv.current()).map(func(x): return x.id) == ["fire", "chest", "bed"], Things.of(mv.current()))
 	load("res://ui/dm_strip.gd").toggle(mv)
 	await _tool(mv, net)
+	await _many_tool(mv, net)
 	mv.set_view_mode("orbit")
 	await frames(4)
 	var v3 = mv._view3d
@@ -327,6 +385,157 @@ func _press(c: Control) -> void:  # a button
 
 func _card(mv) -> Control:
 	return Furnish.of(mv)._card if Furnish.of(mv) != null and is_instance_valid(Furnish.of(mv)._card) else null
+
+# The finger along these points (squares).
+func _way(mv, pts: Array, up := true) -> void:
+	var last: Vector2 = mv._sq_px(pts[0])
+	mv._down(last)
+	for q in pts.slice(1):
+		var p: Vector2 = mv._sq_px(q)
+		for i in range(1, 5):
+			var to := last.lerp(p, i / 4.0)
+			mv._move(to, to - last)
+			last = to
+	if up:
+		mv._up(last)
+	await frames(2)
+
+func _round(o: Vector2, r: Vector2) -> Array:
+	return range(0, 24).map(func(i): return o + Vector2(cos(TAU * i / 24.0), sin(TAU * i / 24.0)) * r)
+
+# Paint, Fill an area, several kinds and Clear (ui/map_many.gd; the user's pick, A, C and D together, 2026-12-27).
+func _many_tool(mv, net) -> void:
+	var rec: Dictionary = mv.current()
+	var was: Array = Things.of(rec).duplicate(true)
+	var base := was.size()
+	load("res://ui/dm_strip.gd").toggle(mv)
+	await frames(2)
+	var st = mv.walls_edit
+	var hit := func(nm: String):
+		var c = st._fog_bar.find_child(nm, true, false)
+		if c == null:
+			ok("11. no button " + nm, false)
+			return
+		_press(c)
+		await frames(2)
+	st.pick("things")
+	await frames(2)
+	ok("11. One to begin with: no Thin or Thick, no area to draw", st.many.how == "one" and st._fog_bar.find_child("Much_thin", true, false) == null and st._fog_bar.find_child("FillArea_loop", true, false) == null and not st.drags())
+	await hit.call("How_paint")
+	await hit.call("Piece_fir")
+	ok("11. Paint, a fir picked: a finger's drag draws", st.many.kinds == ["fir"] and st.drags() and st._fog_bar.find_child("Much_thin", true, false) != null, st.many.kinds)
+	await hit.call("Much_thick")
+	var undos: int = st._undo.size()
+	net.peers[99].out.clear()
+	await _way(mv, [Vector2(1.5, 10), Vector2(9, 10), Vector2(17, 10)], false)
+	var mid := Things.of(rec).size()
+	ok("11. …they're there behind the finger, before it's up; the table hears nothing yet", mid > base + 5 and _last(net.peers[99].out) == null, mid - base)
+	mv._up(mv._sq_px(Vector2(17, 10)))
+	await frames(2)
+	var new := Things.of(rec).slice(base)
+	ok("11. …firs, all along the way", new.all(func(x): return x.k == "fir") and new.any(func(x): return x.at[0] < 4) and new.any(func(x): return x.at[0] > 14) and new.all(func(x): return absf(x.at[1] - 10) <= 1.2), new.map(func(x): return x.at))
+	ok("11. …none over another by half", new.all(func(x): return new.all(func(o): return is_same(o, x) or Things.at_of(o).distance_to(Things.at_of(x)) >= 1.49)))
+	ok("11. …the table hears it once, with all of them", _last(net.peers[99].out) != null and JSON.stringify(_last(net.peers[99].out)).contains(str(new.back().id)))
+	ok("11. …the stroke is one step for Undo", st._undo.size() == undos + 1, st._undo.size() - undos)
+	st.undo()
+	ok("11. one Undo: the whole stroke gone", Things.of(rec).size() == base, Things.of(rec).size() - base)
+	await _way(mv, [Vector2(8.5, 3.5), Vector2(8.5, 6.5)])
+	ok("11. a stroke that starts on a piece paints, and leaves the piece where it was", _at(mv, "chest") == [8.5, 3.5, 90] and Furnish.of(mv) == null, _at(mv, "chest"))
+	ok("11. …and nothing over the chest, the token or a wall", Things.of(rec).slice(base).all(func(x): return not Rect2(Things.at_of(x) - Vector2.ONE, Vector2(2, 2)).grow(-0.01).intersects(Rect2(8, 3, 1, 1)) and x.at[0] < 9.6))
+	while Things.of(rec).size() > base:
+		st.undo()
+	# A second finger comes in the middle of a stroke: the map moves, what's painted stays, one Undo takes it.
+	await _way(mv, [Vector2(1.5, 10), Vector2(9, 10)], false)
+	st.cancel()
+	await frames(2)
+	ok("11. a second finger mid-stroke: what's painted stays, in one Undo", Things.of(rec).size() > base and not st.many.painting)
+	st.undo()
+	ok("11. …back", Things.of(rec).size() == base)
+	mv._drag_token = -1
+	# Furniture painted: on the squares, side by side when Thick.
+	await hit.call("Piece_barrel")
+	ok("11. a barrel ticked after a fir: alone, trees and furniture don't mix", st.many.kinds == ["barrel"], st.many.kinds)
+	await _way(mv, [Vector2(1.5, 10.5), Vector2(8.5, 10.5)])
+	ok("11. …painted Thick: one on each square of the way", Things.of(rec).slice(base).map(func(x): return x.at) == range(1, 9).map(func(c): return [c + 0.5, 10.5]), Things.of(rec).slice(base).map(func(x): return x.at))
+	await hit.call("Much_none")
+	await _way(mv, [Vector2(1.5, 10.5), Vector2(4.5, 10.5)])
+	ok("11. Clear, painted: those under the finger go", Things.of(rec).slice(base).map(func(x): return x.at[0]) == [5.5, 6.5, 7.5, 8.5], Things.of(rec).size() - base)
+	st.undo()
+	ok("11. …Undo: back", Things.of(rec).size() == base + 8)
+	st.undo()
+	# Fill: a loop drawn round the area by finger, trees and bushes mixed.
+	await hit.call("Much_thick")
+	await hit.call("Piece_tree")
+	await hit.call("Piece_bush")
+	await hit.call("How_fill")
+	ok("11. Fill: the tree and the bush ticked both, and the loop to draw with", st.many.kinds == ["tree", "bush"] and st.area_way() == "loop" and st._fog_bar.find_child("FillArea_shape", true, false) != null, [st.many.kinds, st.area_way()])
+	undos = st._undo.size()
+	await _way(mv, _round(Vector2(14, 5), Vector2(3.4, 2.8)))
+	new = Things.of(rec).slice(base)
+	var in_it := func(x): return ((Things.at_of(x) - Vector2(14, 5)) / Vector2(3.45, 2.85)).length() <= 1.0
+	ok("11. …it fills the loop, both kinds, one Undo", new.size() > 4 and new.all(in_it) and new.any(func(x): return x.k == "tree") and new.any(func(x): return x.k == "bush") and st._undo.size() == undos + 1, new.map(func(x): return [x.k, x.at]))
+	ok("11. …none over the bed in there", new.all(func(x): return not Rect2(Things.at_of(x) - Things.size_of(x.k) / 2.0, Things.size_of(x.k)).grow(-0.01).intersects(Rect2(14, 4, 1, 2))), [was, new.map(func(x): return [x.k, x.at])])
+	var card = st.many.find_child("FillCard", true, false)
+	ok("11. …its card: Again, Thinner, Thicker, Undo", card != null and ["Again", "Thinner", "Thicker", "Undo"].all(func(w): return card.find_child("Fill_" + w, true, false) != null))
+	var ids := new.map(func(x): return x.id)
+	_press(card.find_child("Fill_Again", true, false))
+	await frames(2)
+	new = Things.of(rec).slice(base)
+	ok("11. Again: others in their place, still one Undo", new.size() > 4 and new.all(func(x): return not ids.has(x.id)) and st._undo.size() == undos + 1 and new.all(in_it), new.size())
+	var thick := new.size()
+	for i in 2:
+		_press(st.many.find_child("FillCard", true, false).find_child("Fill_Thinner", true, false))
+		await frames(2)
+	ok("11. Thinner, twice: fewer, and the bar says Thin", Things.of(rec).size() - base < thick and st.many.much == "thin", [Things.of(rec).size() - base, thick])
+	_press(st.many.find_child("FillCard", true, false).find_child("Fill_Undo", true, false))
+	await frames(2)
+	ok("11. Undo on the card: the map as it was before the fill, the card gone", Things.of(rec) == was and st.many.find_child("FillCard", true, false) == null, Things.of(rec).size() - base)
+	# The Fog tool's other ways, for furniture too.
+	await hit.call("Much_thick")
+	await hit.call("FillArea_box")
+	await _way(mv, [Vector2(11, 3), Vector2(13.8, 7.4)])
+	ok("11. Fill, a box dragged", Things.of(rec).size() > base and Things.of(rec).slice(base).all(func(x): return Rect2(11, 3, 3, 4).has_point(Things.at_of(x))), Things.of(rec).slice(base))
+	st._push()
+	st.many.place()
+	ok("11. something else done since: the card goes", st.many.last.is_empty())
+	st.undo()
+	st.undo()
+	await hit.call("FillArea_shape")
+	for q in [Vector2(11, 3), Vector2(14, 3), Vector2(11, 8)]:
+		await _tap(mv, q)
+	_press(st.find_child("CloseArea", true, false))
+	await frames(2)
+	ok("11. Fill, a shape tapped and closed: no walls, no fog", Things.of(rec).size() > base and Walls.of(rec).size() == 9 and Walls.fog_areas_of(rec).is_empty() and st.run.is_empty(), Things.of(rec).size() - base)
+	await hit.call("Much_none")
+	await hit.call("FillArea_round")
+	var there := Things.of(rec).duplicate()
+	var in_ring := func(x): return Things.at_of(x).distance_to(Vector2(14, 5)) < 3.45
+	await _way(mv, [Vector2(14, 5), Vector2(17.5, 5)])
+	ok("11. Clear, a round area: all the furniture in it, the bed too, and no more", Things.of(rec).map(func(x): return x.id) == there.filter(func(x): return not in_ring.call(x)).map(func(x): return x.id) and in_ring.call(was[2]) and there.filter(in_ring).size() > 3, Things.of(rec).map(func(x): return x.at))
+	st.undo()
+	st.undo()
+	ok("11. …two Undos: as at first", Things.of(rec) == was)
+	# A phone, sideways and upright: the card is in the bar, whose rows fit beside the strip.
+	var size_was: Vector2 = mv.size
+	for sz in [Vector2(800, 370), Vector2(380, 750)]:
+		mv.size = sz
+		await frames(2)
+		st.fill()
+		await frames(2)
+		await hit.call("Much_thick")
+		var rows_fit: bool = st._fog_bar.get_rect().end.x <= st._strip.position.x + 1.0
+		st.many.area(PackedVector2Array([Vector2(11, 3), Vector2(14, 3), Vector2(14, 7), Vector2(11, 7)]))
+		await frames(2)
+		ok("11. a phone, %d wide: the rows beside the strip, the card in them" % sz.x, rows_fit and st.many.find_child("FillCard", true, false) == null and st._fog_bar.find_child("Fill_Again", true, false) != null and st._fog_bar.get_rect().end.x <= st._strip.position.x + 1.0, [st._fog_bar.get_rect(), st._strip.position, rows_fit])
+		await hit.call("Fill_Undo")
+		ok("11. …Undo there: the rows are back", Things.of(rec) == was and st._fog_bar.find_child("How_fill", true, false) != null)
+	mv.size = size_was
+	await frames(2)
+	await hit.call("Piece_campfire")
+	ok("11. a fire: One again, for each lights the map", st.many.how == "one" and st.thing == "campfire" and not st.drags())
+	mv.current()["things"] = was
+	load("res://ui/dm_strip.gd").toggle(mv)
+	await frames(2)
 
 func _tool(mv, net) -> void:
 	var Strip = load("res://ui/dm_strip.gd")

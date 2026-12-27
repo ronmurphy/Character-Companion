@@ -151,6 +151,113 @@ static func beside(rec: Dictionary, x: Dictionary, across: int, down: int) -> Va
 				return at
 	return null
 
+# ---------- many at once: painted with the finger, or an area filled (ui/map_many.gd) ----------
+
+# How far apart their middles are, in their own widths. Under 1, a wood's crowns touch.
+const APART := {"thin": 1.7, "some": 1.1, "thick": 0.75}
+# What stands on the squares (barrels, crates) has no crowns to overlap: how many of the free places are taken instead.
+const TAKEN := {"thin": 0.2, "some": 0.45, "thick": 0.8}
+const FREE := {"thin": 2, "some": 1, "thick": 0}  # painted: the squares left between two
+
+# Trees and bushes: anywhere and any way round. The others stand on the squares, turned as they're put down one by one.
+static func grows(k: String) -> bool:
+	return ALL[k].has("looks")
+
+# The area's pieces, by chance: none over another piece, a token (keep: Rect2s in squares) or the map's edge, no wall
+# through one. pts: the area. Not more than the map still takes (MOST).
+static func fill(rec: Dictionary, kinds: Array, pts: PackedVector2Array, how: String, keep: Array, across: int, down: int, rng: RandomNumberGenerator, turns := {}) -> Array:
+	var out := []
+	var room := MOST - of(rec).size()
+	if kinds.is_empty() or pts.size() < 3 or room <= 0:
+		return out
+	var box := Rect2(pts[0], Vector2.ZERO)
+	for p in pts:
+		box = box.expand(p)
+	var there := good(rec)
+	if kinds.all(grows):
+		# Points thrown at it until many in a row find no place: as many as fit, evenly but not in rows. The big ones first,
+		# then no more small ones than those, or a mixed wood would be nearly all bushes.
+		var big := 0.0
+		for k in kinds:
+			big = maxf(big, size_of(str(k)).x)
+		for small in [false, true]:
+			var some := []
+			for k in kinds:
+				if (size_of(str(k)).x < big) == small:
+					some.append(str(k))
+			var most := mini(room, out.size() * 2) if small else room
+			var missed := 0
+			while some.size() and missed < 200 and out.size() < most:
+				var k := str(some[rng.randi() % some.size()])
+				var at := box.position + Vector2(rng.randf(), rng.randf()) * box.size
+				var one = _one(rec, there + out, k, at, 90.0 * (rng.randi() % 4), how, keep, across, down) if Geometry2D.is_point_in_polygon(at, pts) else null
+				if one == null:
+					missed += 1
+				else:
+					missed = 0
+					out.append(one)
+		return out
+	var spots := []
+	for r in range(floori(box.position.y), ceili(box.end.y)):
+		for c in range(floori(box.position.x), ceili(box.end.x)):
+			spots.append(Vector2(c, r))
+	for i in range(spots.size() - 1, 0, -1):
+		var j := rng.randi() % (i + 1)
+		var was = spots[i]
+		spots[i] = spots[j]
+		spots[j] = was
+	for s in spots:
+		if out.size() >= room:
+			break
+		var k := str(kinds[rng.randi() % kinds.size()])
+		var turn := float(turns.get(k, 0)) if not grows(k) else 90.0 * (rng.randi() % 4)
+		var at: Vector2 = s + sides(k, turn) / 2.0
+		var over := Rect2(s, sides(k, turn)).grow(-0.1)
+		var inside_it := [over.position, over.end, Vector2(over.position.x, over.end.y), Vector2(over.end.x, over.position.y)].all(func(p): return Geometry2D.is_point_in_polygon(p, pts))
+		if not inside_it or rng.randf() > TAKEN[how]:
+			continue
+		var one = _one(rec, there + out, k, at, turn, how, keep, across, down)
+		if one != null:
+			out.append(one)
+	return out
+
+# The next one of a stroke, where the finger is now (there: the pieces so far, good()'s); null: too near another, or no room.
+static func next(rec: Dictionary, there: Array, kinds: Array, at: Vector2, how: String, keep: Array, across: int, down: int, rng: RandomNumberGenerator, turns := {}) -> Variant:
+	if kinds.is_empty() or of(rec).size() >= MOST:
+		return null
+	var k := str(kinds[rng.randi() % kinds.size()])
+	if grows(k):
+		return _one(rec, there, k, at, 90.0 * (rng.randi() % 4), how, keep, across, down)
+	var turn := float(turns.get(k, 0))
+	var mid := spot(k, turn, at)
+	var near := Rect2(mid, Vector2.ZERO).grow_individual(FREE[how], FREE[how], FREE[how], FREE[how])
+	near = Rect2(near.position - sides(k, turn) / 2.0, near.size + sides(k, turn)).grow(-0.05)
+	if FREE[how] and there.any(func(o): return not grows(str(o.k)) and near.intersects(Rect2(at_of(o) - sides(str(o.k), float(o.get("turn", 0))) / 2.0, sides(str(o.k), float(o.get("turn", 0)))).grow(-0.05))):
+		return null
+	return _one(rec, there, k, mid, turn, how, keep, across, down)
+
+static func _one(rec: Dictionary, there: Array, k: String, at: Vector2, turn: float, how: String, keep: Array, across: int, down: int) -> Variant:
+	if across > 0 and down > 0 and not inside(k, turn, at, across, down).is_equal_approx(at):
+		return null
+	var s := sides(k, turn)
+	var slack := 0.0 if grows(k) else -0.05  # on the squares, two side by side only touch
+	var mine := Rect2(at - s / 2.0, s).grow(slack)
+	if keep.any(func(q): return mine.intersects(q)):
+		return null
+	for o in there:
+		var ko := str(o.k)
+		if grows(k) and grows(ko):
+			if at.distance_to(at_of(o)) < (size_of(k).x + size_of(ko).x) / 2.0 * APART[how]:
+				return null
+		else:
+			var so := sides(ko, float(o.get("turn", 0)))
+			if mine.intersects(Rect2(at_of(o) - so / 2.0, so).grow(slack)):
+				return null
+	var walls := Walls.of(rec)
+	if walls.size() and (Walls.line_blocked(walls, mine.position, mine.end, true) or Walls.line_blocked(walls, Vector2(mine.end.x, mine.position.y), Vector2(mine.position.x, mine.end.y), true)):
+		return null
+	return make(k, at, turn)
+
 # The middles of its squares, as it's turned: what's asked for whether someone sees it.
 static func mids(x: Dictionary) -> Array:
 	var s := size_of(str(x.k))

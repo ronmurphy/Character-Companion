@@ -280,6 +280,10 @@ using it. Reliability matters more than new features: a bad night can lose the t
   The DM's hands on it are `ui/map_furnish.gd`: Tools › Furniture, or hold a square, "Put here"; the tapped piece has a
   ring, a knob to turn it and a card. In 3D, two or more with the same art in a block are one MultiMesh (a wood), and a tall piece in
   front of a token this screen shows is drawn as a net, so never thin one for a token the player can't see.
+  Many at once (Paint, Fill an area, Clear, several kinds ticked): `ui/map_many.gd`, on the strip; where they land is
+  `Things.fill` and `Things.next`. An area is drawn one way for the Fog tool and for Fill: `ui/dm_strip.gd` `area_way`,
+  `area_chips`, `_area_done` (Box, Shape, Round, and the loop: `Walls.loop_pts`). Use those for the next tool that needs one.
+  A row's width: `dm_strip.gd` `wide(row)`, since Godot leaves out margins and gaps until the row is on the screen.
   Trees, firs and bushes come in a few shapes (`Things.art`, from the piece's id): ask for a mesh or a picture by its art,
   never by its kind. Each model has coarser ones inside (`tools/bake_things.gd`, `core/lighten.gd`).
 - **Cards over every screen:** `ui/hit_card.gd`, `ui/target_pick.gd`, `ui/heal_pick.gd`,

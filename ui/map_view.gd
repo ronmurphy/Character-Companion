@@ -1159,8 +1159,7 @@ func _unseen(i: int) -> bool:
 	var toks := _tokens()
 	return i >= 0 and i < toks.size() and MapShade.veiled(toks[i])
 
-# The fog areas in the Fog tool (Explore; Gabe's grove): a pale blue dashed edge, no walls; and a
-# Shape being drawn for one, its corners joined so far (it has no walls to show it).
+# The fog areas in the Fog tool (Explore; Gabe's grove): a pale blue dashed edge, no walls.
 const AREA_INK := Color(0.63, 0.71, 0.9)
 
 func _draw_fog_areas(c: Control, we) -> void:
@@ -1174,9 +1173,6 @@ func _draw_fog_areas(c: Control, we) -> void:
 		for i in pts.size():
 			c.draw_dashed_line(_sq_px(pts[i]), _sq_px(pts[(i + 1) % pts.size()]), Color(0, 0, 0, 0.5), lw + 2 * K.S, 9 * K.S, true)
 			c.draw_dashed_line(_sq_px(pts[i]), _sq_px(pts[(i + 1) % pts.size()]), AREA_INK, lw, 9 * K.S, true)
-	if we.fog_draw == "shape" and we.run.size() >= 2:
-		for i in we.run.size() - 1:
-			c.draw_line(_sq_px(Vector2(we.run[i])), _sq_px(Vector2(we.run[i + 1])), AREA_INK, lw, true)
 
 # The Fog tool's Reveal (hidden room) and Hide (revealed room) in each room's middle, over the
 # tokens; in Explore, "Fog area ✕" in each fog area's.
@@ -1381,6 +1377,15 @@ func _draw_walls(c: Control) -> void:
 			var lp := _sq_px(q)
 			c.draw_circle(lp, 6.5 * K.S, Color(0, 0, 0, 0.6))
 			c.draw_circle(lp, 5 * K.S, Color(0.92, 0.27, 0.22))
+	var area_ink: Color = AREA_INK if we.tool == "fog" else t.accent
+	if we.tool == "things" and not we.many.last.is_empty():
+		# The area just filled, while its card is up (Again, Thinner, Thicker).
+		var pts: PackedVector2Array = we.many.last.pts
+		for i in pts.size():
+			c.draw_dashed_line(_sq_px(pts[i]), _sq_px(pts[(i + 1) % pts.size()]), Color(area_ink, 0.8), 2 * K.S, 8 * K.S, true)
+	if we.area_way() == "shape":
+		for i in we.run.size() - 1:  # an area has no walls to show its corners joined so far
+			c.draw_line(_sq_px(Vector2(we.run[i])), _sq_px(Vector2(we.run[i + 1])), area_ink, maxf(1.5, 2.5 * K.S), true)
 	if we.run.size() > 0:
 		# Shape: the first corner ringed (back to it closes the room), the last one where the next
 		# piece starts, and (a mouse) the line to the pointer.
@@ -1396,7 +1401,17 @@ func _draw_walls(c: Control) -> void:
 			c.draw_arc(to, 9 * K.S, 0, TAU, 20, Color.WHITE, 2 * K.S, true)
 	if we.press != we.NONE:
 		var ink := Color(1, 1, 1, 0.9)
-		match str(we.fog_draw if we.tool == "fog" else we.tool):
+		if we.painting():
+			c.draw_arc(_sq_px(we.now), we.many.reach() * (_sq_px(Vector2(1, 0)) - _sq_px(Vector2.ZERO)).x, 0, TAU, 40, area_ink, 2 * K.S, true)
+		match str(we.area_way() if we.tool in ["fog", "things"] else we.tool):
+			"loop":
+				var line := PackedVector2Array()
+				for q in we.path:
+					line.append(_sq_px(q))
+				if line.size() >= 2:
+					c.draw_polyline(line, Color(0, 0, 0, 0.5), 5 * K.S, true)
+					c.draw_polyline(line, area_ink, 2.5 * K.S, true)
+					c.draw_dashed_line(line[line.size() - 1], line[0], area_ink, 2 * K.S, 6 * K.S, true)
 			"box":
 				var a := _sq_px(we.pt(we.press))
 				var b := _sq_px(we.pt(we.now))
@@ -3225,8 +3240,8 @@ func _down(p: Vector2) -> void:
 		_drag_token = -1  # a DM tool: a tap draws; for Box, Round, Door, Window a drag draws too
 		if walls_edit.tool == "note" and _note_press(p):
 			return  # the Note tool: a press on a note takes it (a drag moves it, a tap opens it)
-		if walls_edit.tool == "things" and _thing_press(p, true):
-			return  # the Furniture tool: a press on a piece takes it
+		if walls_edit.tool == "things" and _thing_press(p, walls_edit.many.how == "one"):
+			return  # the Furniture tool: a press on a piece takes it (Paint and Fill go over them)
 		if walls_edit.drags() or walls_edit.tool in ["handles", "light"]:
 			walls_edit.press_at(p)  # Handles: a press on a wall's end grabs it; Light: on a light (else the drag moves the map)
 		return

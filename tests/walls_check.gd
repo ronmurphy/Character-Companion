@@ -367,6 +367,22 @@ func _run() -> void:
 	eq("✕: the second area taken away", Walls.fog_areas_of(mv.current()).size(), 1)
 	st.undo()
 	eq("Undo: back", Walls.fog_areas_of(mv.current()).size(), 2)
+	# The loop (the user, 2026-12-27: the furniture's way to draw an area, "back to the fog tool").
+	await frames(1)
+	_tapc(st.find_child("FogArea_loop", true, false))
+	await frames(1)
+	var at: Vector2 = mv._sq_px(Vector2(15, 3))
+	mv._down(at)
+	for i in range(1, 41):
+		var to: Vector2 = mv._sq_px(Vector2(13, 3) + Vector2.from_angle(TAU * i / 40.0) * 2.0)
+		mv._move(to, to - at)
+		at = to
+	mv._up(at)
+	await frames(2)
+	var loop_pts := Walls.pts_of(Walls.fog_areas_of(mv.current()).back())
+	eq("the loop: a fog area drawn round by finger, no walls", [Walls.fog_areas_of(mv.current()).size(), Walls.of(mv.current()).size(), loop_pts.size() >= 6 and loop_pts.size() <= 80, Geometry2D.is_point_in_polygon(Vector2(13, 3), loop_pts), absf(absf(Walls._area(loop_pts)) - PI * 4.0) < 1.0], [3, walls_before, true, true, true])
+	st.undo()
+	eq("Undo: the loop's area gone", Walls.fog_areas_of(mv.current()).size(), 2)
 	st.pick("erase")
 	var keep_walls: Array = Walls.of(mv.current()).duplicate(true)  # the earlier rooms' walls out of the way a moment
 	var keep_rooms: Array = Walls.rooms_of(mv.current()).duplicate(true)

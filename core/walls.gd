@@ -770,6 +770,51 @@ static func ring_pts(o: Vector2, rad: float) -> PackedVector2Array:
 		out.append(o + Vector2(cos(a), sin(a)) * rad)
 	return out
 
+# An area drawn round with the finger (the user, 2026-12-27), its end joined to its start: crossings and wobbles taken out, at
+# most `most` corners. Empty when it's under a square in all.
+static func loop_pts(way: PackedVector2Array, most := 80) -> PackedVector2Array:
+	var best := PackedVector2Array()
+	if way.size() < 3:
+		return best
+	for part in Geometry2D.merge_polygons(way, PackedVector2Array()):  # one that crosses itself comes apart: the biggest
+		if absf(_area(part)) > absf(_area(best)):
+			best = part
+	if absf(_area(best)) < 1.0:
+		return PackedVector2Array()
+	var off := 0.08  # how far a corner may be from the line without it (squares)
+	var out := _fewer(best, off)
+	while out.size() > most:
+		off *= 1.5
+		out = _fewer(best, off)
+	for i in out.size():
+		out[i] = out[i].snapped(Vector2(0.05, 0.05))
+	return out if out.size() >= 3 else PackedVector2Array()
+
+# An outline with only the corners it needs (Douglas and Peucker's way).
+static func _fewer(pts: PackedVector2Array, off: float) -> PackedVector2Array:
+	var line := pts.duplicate()
+	line.append(pts[0])
+	var keep := {0: true}
+	var todo := [[0, line.size() - 1]]
+	while todo.size():
+		var s: Array = todo.pop_back()
+		var far := off
+		var at := -1
+		for i in range(s[0] + 1, s[1]):
+			var d := line[i].distance_to(Geometry2D.get_closest_point_to_segment(line[i], line[s[0]], line[s[1]]))
+			if d > far:
+				far = d
+				at = i
+		if at > 0:
+			keep[at] = true
+			todo.append([s[0], at])
+			todo.append([at, s[1]])
+	var out := PackedVector2Array()
+	for i in pts.size():
+		if keep.has(i):
+			out.append(pts[i])
+	return out
+
 # A room's walls, all the way round (the stretches already walled are left as they are).
 static func outline(walls: Array, pts: PackedVector2Array, room_id: String, tex := "") -> void:
 	for i in pts.size():
