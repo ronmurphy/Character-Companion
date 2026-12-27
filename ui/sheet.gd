@@ -3881,16 +3881,13 @@ func _prey_ask(w: Dictionary) -> void:
 	if not await _ask_turn("_prey_wait", w):
 		return
 	var net = _table()
-	var f := TargetPick.table_toks(get_tree())
-	var hid := _sightless()
-	var first: Array = f.toks.filter(func(x): return x is Dictionary and str(x.get("id", "")) == str(w.tg.id))
+	var first: Array = TargetPick.table_toks(get_tree()).toks.filter(func(x): return x is Dictionary and str(x.get("id", "")) == str(w.tg.id))
 	if first.is_empty() or (_preyed != "" and _preyed == str(w.turn)):
 		_ask_done(w)
 		return
 	var words := {}
-	for x in f.toks:
-		if x is Dictionary and TargetPick._monster(x) and not hid.call(x) and str(x.get("id", "")) != str(w.tg.id) and not (x.has("hp") and int(x.hp) <= 0) and TargetPick.gap(first[0], x) * int(net.grid_feet()) <= 30:
-			words[str(x.id)] = str(x.get("name", "?"))
+	for x in _foes_near(first[0], 30, str(w.tg.id)):
+		words[str(x.id)] = str(x.get("name", "?"))
 	if words.is_empty():
 		_ask_done(w)
 		return
@@ -4502,13 +4499,7 @@ func _aiming(net) -> bool:
 # take, asked only with another foe within 10 ft.
 func _sneak_away(w: Dictionary, to: String) -> Array:
 	var o: Array = Cunning.options(ch, {"off": w.off, "still": _aiming(_table())}).filter(func(x): return x.p == "Withdraw" and x.no == "")
-	var f := TargetPick.table_toks(get_tree())
-	if o.is_empty() or w.iff or str(w.turn) == "" or f.mine < 0:
-		return []
-	var sq := maxi(1, int(_table().grid_feet()))
-	var hid := _sightless()
-	if not f.toks.any(func(x): return x is Dictionary and TargetPick._monster(x) and str(x.get("id", "")) != str(w.tg.get("id", "")) and not (x.has("hp") and int(x.hp) <= 0) \
-			and TargetPick.gap(f.toks[f.mine], x) * sq <= 10 and not hid.call(x)):
+	if o.is_empty() or w.iff or str(w.turn) == "" or _foes_near({}, 10, str(w.tg.get("id", ""))).is_empty():
 		return []
 	var got := await _ask_type("Cunning Strike", ["yes", "no"], "", {"yes": "Withdraw · up to %d ft" % int(o[0].ft), "no": "Stay here"}, "step away?",
 		"Your %s dropped %s. For 1d6 of your Sneak Attack you can walk away, and nobody gets an opportunity attack." % [str(w.name).to_lower(), to])
@@ -5776,19 +5767,26 @@ func _cleave_watch(a: Dictionary) -> void:
 	_cleave_wait.append({"name": str(a.name), "a": a.duplicate(), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate(), "turn": _turn_now(net)})
 	_hear(net, _verdicts)
 
-# Those it could go on to: alive, beside the first one, in this weapon's reach, no wall between, in my fight.
-func _cleave_foes(net, first: Dictionary, a: Dictionary) -> Array:
+# The foes within feet of from (a token; {}: my own) that a hit can go on to: alive, in my fight, seen, no wall between
+# them and me. Not not_id, the one it hit.
+func _foes_near(from: Dictionary, feet: int, not_id: String) -> Array:
 	var f := TargetPick.table_toks(get_tree())
 	if f.mine < 0:
 		return []
 	var me: Dictionary = f.toks[f.mine]
-	var sq := maxi(1, int(net.grid_feet()))
+	var sq := maxi(1, int(f.net.grid_feet()))
 	var walls := TargetPick.walls_of(f)
-	var mates: Dictionary = net.fight_mates(str(me.get("id", "")))
+	var mates: Dictionary = f.net.fight_mates(str(me.get("id", "")))
 	var hid := _sightless()
-	return f.toks.filter(func(x): return x is Dictionary and TargetPick._monster(x) and not hid.call(x) and str(x.get("id", "")) != str(first.get("id", "")) \
+	return f.toks.filter(func(x): return x is Dictionary and TargetPick._monster(x) and not hid.call(x) and str(x.get("id", "")) != not_id \
 		and not (x.has("hp") and int(x.hp) <= 0) and (mates.is_empty() or mates.has(str(x.get("id", "")))) \
-		and TargetPick.gap(first, x) <= 1 and TargetPick.gap(me, x) * sq <= TargetPick.attack_reach(a) and not TargetPick.walled(walls, me, x))
+		and TargetPick.gap(me if from.is_empty() else from, x) * sq <= feet and not TargetPick.walled(walls, me, x))
+
+# Cleave's: beside the first one, in this weapon's reach.
+func _cleave_foes(net, first: Dictionary, a: Dictionary) -> Array:
+	var id := str(first.get("id", ""))
+	var mine := _foes_near({}, TargetPick.attack_reach(a), id)
+	return _foes_near(first, maxi(1, int(net.grid_feet())), id).filter(func(x): return x in mine)
 
 func _cleave_ask(w: Dictionary) -> void:
 	var net = _table()

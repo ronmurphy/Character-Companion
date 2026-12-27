@@ -5,7 +5,7 @@ extends "res://tests/mastery_check.gd"
 const Play := preload("res://core/play.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
-const ALL_OF_THEM := 12
+const ALL_OF_THEM := 15
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -15,6 +15,7 @@ func _run() -> void:
 	net.save_cb = func(): pass
 	await _two_swings(net)
 	await _rays(net)
+	await _near(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -155,3 +156,35 @@ func _rays(net) -> void:
 	ok("…and goes at that one, for one use", went.size() == 1 and str(went[0].attack) == "Fire's Burn" and str(went[0].to_id) == "g2" and int(me.resources[0].used) == 1, went)
 	sh.queue_free()
 	await _frames()
+
+# ---------- who else is near: my fight's, and not behind a wall ----------
+
+func _near(net) -> void:
+	var asks := {
+		"Superior Hunter's Prey": ["_prey_ask", hero("Fighter", 5), {"dice": "1d6"}, "Far one"],
+		"Cleave": ["_cleave_ask", hero("Fighter", 5, [weapon("Greataxe", "1d12", "Slashing", ["Heavy", "Two-Handed"])]), {}, "Far one"],
+		"Withdraw": ["_sneak_ask", hero("Rogue", 5, [weapon("Shortsword", "1d6", "Piercing", ["Finesse", "Light"])], "2024", {"features": [{"name": "Sneak Attack"}, {"name": "Cunning Strike"}]}),
+			{"n": 3, "crit": false, "typ": "piercing", "why": "", "iff": false, "wm": "", "off": false, "down": true}, "Withdraw · up to 15 ft"]}
+	for nm in asks:
+		var q: Array = asks[nm]
+		var got := []
+		for how in ["", "fight", "wall"]:
+			var me: Dictionary = q[1].duplicate(true)
+			var sh = await _sheet(net, me)
+			var toks: Array = me.maps[0].tokens
+			toks[2].hp = 0  # Grik's out of it: the Far one is who's asked about, beside the Goblin and within 10 ft of her
+			toks[3].merge({"c": 6, "r": 6}, true)
+			toks[2].merge({"c": 20, "r": 20}, true)
+			if how == "fight":
+				net.fight.list = net.fight.list.filter(func(e): return str(e.id) != "g3")
+			elif how == "wall":
+				me.maps[0]["walls"] = [{"a": [0, 6], "b": [30, 6], "k": "wall"}]
+			var w: Dictionary = {"name": "Greataxe", "turn": "x", "ms": Time.get_ticks_msec(), "seen": [], "tg": toks[1].duplicate(), "line": "h1"}.merged(q[2].duplicate(true), true)
+			if nm == "Cleave":
+				w["a"] = atk(me, "Greataxe")
+			sh.call(q[0], w)
+			await _frames(8)
+			got.append(_label(q[3]) != null)
+			sh.queue_free()
+			await _frames()
+		ok("%s: the one near by, but not another fight's, nor one behind a wall" % nm, got == [true, false, false], got)
