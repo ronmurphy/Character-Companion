@@ -357,10 +357,8 @@ static func _editor(mv, n: Dictionary, save: Callable, redo: Callable) -> Contro
 		find.name = "NpcBlockFind"
 		find.placeholder_text = "Any creature: type its name (Dragon, Hag, Wolf…)"
 		v.add_child(find)
-		var flow := HFlowContainer.new()
+		var flow := K.flow()
 		flow.name = "NpcBlocks"
-		flow.add_theme_constant_override("h_separation", int(6 * K.S))
-		flow.add_theme_constant_override("v_separation", int(6 * K.S))
 		var pick_block := func(key: String):
 			commit.call()
 			var cur := MapPrep.npc(mv.current(), id)

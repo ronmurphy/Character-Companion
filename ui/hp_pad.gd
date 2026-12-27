@@ -77,9 +77,7 @@ func setup(theme: Dictionary, character: Dictionary, done: Callable, start_mode 
 		_types.visible = not _types.visible)
 	var box := K.P({"fill": Color(t.bg.fill, 0.9), "radius": 10, "border": t.accent, "bw": 2.0}, K.HB(8, [_shown, K.center_v(_type_l)]), [14, 6, 14, 6])
 	v.add_child(box)
-	_types = HFlowContainer.new()
-	_types.add_theme_constant_override("h_separation", int(6 * K.S))
-	_types.add_theme_constant_override("v_separation", int(6 * K.S))
+	_types = K.flow()
 	_types.visible = false
 	v.add_child(_types)
 	var grid := GridContainer.new()

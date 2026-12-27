@@ -419,9 +419,7 @@ var _status_flow: HFlowContainer
 var _rings := []  # the portrait rings (header and the table's rail) to redraw
 
 func _status_row() -> Control:
-	_status_flow = HFlowContainer.new()
-	_status_flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	_status_flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	_status_flow = K.flow()
 	_fill_status(_status_flow)
 	return _status_flow
 
@@ -796,9 +794,7 @@ func _small(text: String) -> Control:
 	return K.L(text, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 
 func _chip_flow(kids: Array) -> Control:
-	var f := HFlowContainer.new()
-	f.add_theme_constant_override("h_separation", int(6 * K.S))
-	f.add_theme_constant_override("v_separation", int(6 * K.S))
+	var f := K.flow()
 	for k in kids:
 		f.add_child(k)
 	return f
@@ -2467,9 +2463,7 @@ func ammo_row(a: Dictionary, after := Callable()) -> Control:
 	if ms.is_empty():
 		return null
 	var on := str(a.get("ammo", {}).get("id", ""))
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var flow := K.flow()
 	var n := Ammo.have(ch, k)
 	for m in [{"id": "", "t": "Plain", "n": n}] + ms:
 		var c := K.P({"fill": Color(0, 0, 0, 0), "radius": 14}, K.L(str(m.t) + (" (%d)" % int(m.n) if int(m.n) >= 0 else ""), t.fb, 13, t.accent if str(m.id) == on else t.text), [12, 6, 12, 6])
@@ -7428,9 +7422,7 @@ func _spell_open(i: int) -> Control:
 	if meta_v != null:
 		v.add_child(meta_v)
 	# The level buttons wrap onto more rows (a high-level wizard has up to nine).
-	var hb := HFlowContainer.new()
-	hb.add_theme_constant_override("h_separation", int(8 * K.S))
-	hb.add_theme_constant_override("v_separation", int(8 * K.S))
+	var hb := K.flow(8)
 	# Spent levels are left out (a rest brings them back), unless "show spent" was tapped.
 	var spent := 0
 	for o in Play.cast_options(ch, i):
@@ -7579,9 +7571,7 @@ func _ask_type_once(name: String, picks: Array, last: String, words: Dictionary,
 		order.erase(last)
 		order.push_front(last)
 	var v := K.VB(10, [K.L("%s · %s" % [name, ask], t.fh, 20, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(8 * K.S))
-	flow.add_theme_constant_override("v_separation", int(8 * K.S))
+	var flow := K.flow(8)
 	v.add_child(flow)
 	v.add_child(K.L(hint, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var holder := _sheet(v)
@@ -7655,9 +7645,7 @@ const DMG_TYPES := ["acid", "bludgeoning", "cold", "fire", "force", "lightning",
 
 # A row of chips to pick one (or none) from: pick holds the value under `key`.
 func _pick_row(opts: Array, pick: Dictionary, key: String) -> HFlowContainer:
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var flow := K.flow()
 	var chips := []
 	for o in opts:  # [label, value]
 		var c := K.P({"fill": Color(t.accent, 0.0), "radius": 14, "border": t.text2, "bw": 1.2}, K.L(str(o[0]), t.fb, 13, t.text2), [10, 4, 10, 4])
@@ -9054,9 +9042,7 @@ func _meta_box(i: int) -> Control:
 	var v := K.VB(6)
 	v.name = "Metamagic"
 	v.add_child(K.HB(8, [K.expand(K.L("METAMAGIC", t.fb, 12, t.accent)), K.L("%d of %d points" % [int(pts.left), int(pts.max)], t.fb, 13, t.text2)]))
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(8 * K.S))
-	flow.add_theme_constant_override("v_separation", int(8 * K.S))
+	var flow := K.flow(8)
 	for n in known:
 		var why := _meta_no(i, [n], lv)
 		var on: bool = n in picks
@@ -11321,9 +11307,7 @@ func _gear_row(it: Dictionary) -> Control:
 	# a first guess from the sheet's width before that, on the small side.
 	var fits := []
 	if tags.size():
-		var tf := HFlowContainer.new()
-		tf.add_theme_constant_override("h_separation", int(4 * K.S))
-		tf.add_theme_constant_override("v_separation", int(3 * K.S))
+		var tf := K.flow(4, 3)
 		var guess := size.x - (182 + 60) * K.S
 		for tg in tags:
 			var tl := K.L(str(tg), t.fb, 11, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
@@ -11562,9 +11546,7 @@ func don_now(id: String, on: bool, swap := false) -> void:
 	net.undo_keep({"what": what, "turn": "action", "don": {"id": id, "on": on, "swap": swap}, "log": line})  # "Not used after all"
 
 func _don_card(title: String, right: String, says: String, btns: Array, done: Callable) -> Control:
-	var row := HFlowContainer.new()
-	row.add_theme_constant_override("h_separation", int(8 * K.S))
-	row.add_theme_constant_override("v_separation", int(8 * K.S))
+	var row := K.flow(8)
 	for i in btns.size():
 		var b := AfterUi._pill(t, btns[i][0], t.accent if i == 0 else t.text, i == 0, func(): done.call(btns[i][1]))
 		b.name = "Don_" + (str(btns[i][1]) if btns[i][1] != "" else "cancel")
@@ -11814,9 +11796,7 @@ func _add_pop() -> void:
 	_gear_pop(_add_build)
 
 func _where_choices(current: String, skip_id: String, fn: Callable) -> Control:
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var flow := K.flow()
 	var opts := [["eq", "Equipped"], ["carried", "Carried"]]
 	for it in U.ag(ch, "items"):
 		if U.truthy(it.get("isContainer")) and str(it.id) != skip_id and not _inside(str(it.id), skip_id):
@@ -12205,9 +12185,7 @@ func _page_notes(page: VBoxContainer) -> void:
 		net.handouts_changed.connect(_handouts_again)
 	if note_tab == "":
 		note_tab = "mine" if note_text("mine") != "" else "backstory"
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var flow := K.flow()
 	var title := ""
 	for kv in NOTE_KEYS:
 		var on: bool = kv[0] == note_tab

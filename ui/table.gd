@@ -490,10 +490,8 @@ func _build_rail() -> void:
 	if is_instance_valid(panel_sheet):
 		var sts: Array = panel_sheet.status_list()
 		if sts.size():
-			var fl := HFlowContainer.new()
+			var fl := K.flow(4)
 			fl.alignment = FlowContainer.ALIGNMENT_CENTER
-			fl.add_theme_constant_override("h_separation", int(4 * K.S))
-			fl.add_theme_constant_override("v_separation", int(4 * K.S))
 			for st in sts:
 				# A tap slides the sheet out with that status's details (the user, 2026-12-06).
 				var chip: Control = panel_sheet._status_chip(st, 28, false)

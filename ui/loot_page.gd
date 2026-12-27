@@ -128,10 +128,8 @@ static func fill(mv) -> void:
 	close.mouse_filter = Control.MOUSE_FILTER_STOP
 	v.add_child(K.HB(8, [K.expand(K.L("Loot on this map", t.fh, 19, t.accent)), close]))
 	# The tables, one chip each; + makes another.
-	var tabs := HFlowContainer.new()
+	var tabs := K.flow()
 	tabs.name = "LootTabs"
-	tabs.add_theme_constant_override("h_separation", int(6 * K.S))
-	tabs.add_theme_constant_override("v_separation", int(6 * K.S))
 	for lt in tables:
 		var on: bool = lt.id == sel
 		var c: Control = mv._chip(K.L(str(lt.name), t.fb, 13, t.bg.fill2 if on else t.text), func():

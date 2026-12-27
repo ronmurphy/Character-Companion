@@ -85,9 +85,7 @@ func _chip(text: String, on: bool, fn: Callable, nm := "") -> Control:
 	return p
 
 func _flow(kids: Array) -> Control:
-	var f := HFlowContainer.new()
-	f.add_theme_constant_override("h_separation", int(6 * K.S))
-	f.add_theme_constant_override("v_separation", int(6 * K.S))
+	var f := K.flow()
 	for k in kids:
 		f.add_child(k)
 	return f

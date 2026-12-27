@@ -31,9 +31,7 @@ static func build(mv, tk: Dictionary, close: Control) -> Control:
 		mv._sel = -1
 		mv._show_token_bar()
 		mv._canvas.queue_redraw()
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var flow := K.flow()
 	var back: Control = mv._chip(K.L("Put back", t.fb, 13, t.text), put.bind("stay"))
 	back.name = "PutBack"
 	back.tooltip_text = "Its token again, with the skull, where it fell"

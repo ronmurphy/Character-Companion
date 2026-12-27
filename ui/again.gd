@@ -174,10 +174,7 @@ static func made_card(t: Dictionary, q: Dictionary, owed: Array, pick: Callable)
 	return v
 
 static func _flow() -> HFlowContainer:
-	var f := HFlowContainer.new()
-	f.add_theme_constant_override("h_separation", int(8 * K.S))
-	f.add_theme_constant_override("v_separation", int(8 * K.S))
-	return f
+	return K.flow(8)
 
 static func _btn(t: Dictionary, text: String, look: String, fn: Callable) -> Control:
 	var edge: Color = {"main": t.accent, "bard": t.success, "keep": Color(t.text, 0.25)}.get(look, t.accent)

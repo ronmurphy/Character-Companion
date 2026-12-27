@@ -143,6 +143,13 @@ static func HB(sep := 0.0, kids := []) -> HBoxContainer:
 		b.add_child(k)
 	return b
 
+# A row that wraps: buttons, chips. v: between its lines (as h when it isn't given).
+static func flow(h := 6.0, v := -1.0) -> HFlowContainer:
+	var b := HFlowContainer.new()
+	b.add_theme_constant_override("h_separation", int(h * S))
+	b.add_theme_constant_override("v_separation", int((v if v >= 0.0 else h) * S))
+	return b
+
 static func gap(h: float, w := 0.0) -> Control:
 	var c := Control.new()
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE

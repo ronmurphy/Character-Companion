@@ -1216,9 +1216,7 @@ func _clock_go(c: Dictionary) -> void:
 		for f in [fight] + held:
 			_clock_anchor(f)
 	_clock_keep(_clock_dev)
-	for id in peers:
-		if peers[id].state == "in":
-			_send_to(peers[id], {"t": "clock", "c": clock})
+	_to_all({"t": "clock", "c": clock})
 	_clock_moved(was)
 
 # A guest's copy; on the DM's own device it's kept too, for the next table (_clock_to_table).
@@ -2571,9 +2569,7 @@ func log_put(e: Dictionary) -> void:
 	if role == "guest":
 		_queue(_out, {"t": "log", "e": e})
 	elif role == "host":
-		for id in peers:
-			if peers[id].state == "in":
-				_send_to(peers[id], {"t": "log", "e": e})
+		_to_all({"t": "log", "e": e})
 
 # When each history line reached this device, by this device's own clock: its effect on the map and
 # its sound play by when it came, not by the clock of the device that made it (the user,
@@ -2820,9 +2816,7 @@ func clear_log() -> void:
 	if role == "guest":
 		_queue(_out, {"t": "log_clear"})
 	elif role == "host":
-		for id in peers:
-			if peers[id].state == "in":
-				_send_to(peers[id], {"t": "log_all", "list": []})
+		_to_all({"t": "log_all", "list": []})
 
 # Opportunity attacks (the user's pick A, 2026-12-11): the mover's device (ui/map_view.gd) asks the
 # attacker's (a player's, or the DM's for a monster: ui/opp_card.gd); its answer comes back here.
@@ -5193,9 +5187,7 @@ func _claim_tick() -> void:
 
 func _claim_send() -> void:
 	if role == "host":
-		for pid in peers:
-			if peers[pid].state == "in":
-				_send_to(peers[pid], {"t": "claim", "c": claim})
+		_to_all({"t": "claim", "c": claim})
 	_claim_here()
 
 # The claim changed (sent by the host, or this device is the host): the DM's record keeps it; a
@@ -5756,9 +5748,7 @@ func _fight_back_in(s: Dictionary, join: bool) -> void:
 		if combat_log.size() > LOG_MAX:
 			combat_log = combat_log.slice(combat_log.size() - LOG_MAX)
 	_fight_away([fight] + held)
-	for pid in peers:
-		if peers[pid].state == "in":
-			_send_to(peers[pid], {"t": "log_all", "list": combat_log})
+	_to_all({"t": "log_all", "list": combat_log})
 	combat_changed.emit()
 	_fight_log(_on_to_line(fight, "Picked up"))
 	_send_players()
@@ -5794,9 +5784,7 @@ func fight_forget() -> void:
 	if str(alert.get("kind", "")) == "fight_saved":
 		dismiss()
 	if role == "host" and not in_fight():
-		for pid in peers:
-			if peers[pid].state == "in":
-				_send_to(peers[pid], {"t": "fight", "f": {}, "held": [], "dropped": true})
+		_to_all({"t": "fight", "f": {}, "held": [], "dropped": true})
 		_don_late()
 
 # A map replaced by an imported copy, or removed (ui/map_view.gd): a fight saved on it goes too, or
@@ -7699,9 +7687,7 @@ func _fight_send() -> void:
 	if role != "guest":
 		_harm_tidy()
 	if role == "host":
-		for pid in peers:
-			if peers[pid].state == "in":
-				_send_to(peers[pid], {"t": "fight", "f": fight, "held": held})
+		_to_all({"t": "fight", "f": fight, "held": held})
 		if _pace_check():
 			_send_players()
 			_walk_here()
@@ -9537,9 +9523,7 @@ func walls_changed(rec: Dictionary) -> void:
 		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])), "rough": Walls.clean_nogo(rec.get("rough", [])),
 			"explore": rec.get("explore", false) == true, "seen": Walls.clean_seen(rec.get("seen")), "fog_areas": Walls.clean_fog_areas(Walls.fog_areas_of(rec)), "fog_see": Walls.fog_see(rec),
 			"wall_tex": Walls.wall_tex(rec), "door_tex": Walls.door_tex(rec)}
-		for id in peers:
-			if peers[id].state == "in":
-				_send_to(peers[id], msg)
+		_to_all(msg)
 	elif role == "guest" and is_dm() and file == shared_file:
 		var msg := {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])), "rough": Walls.clean_nogo(rec.get("rough", [])),
 			"explore": rec.get("explore", false) == true, "fog_areas": Walls.clean_fog_areas(Walls.fog_areas_of(rec)), "fog_see": Walls.fog_see(rec),
@@ -9601,9 +9585,7 @@ func _peer_dv(device: String) -> int:
 # What's lifted, to every screen (and the host's own).
 func _send_seen(rec: Dictionary) -> void:
 	var msg := {"t": "seen", "file": shared_file, "seen": Walls.clean_seen(rec.get("seen"))}
-	for id in peers:
-		if peers[id].state == "in":
-			_send_to(peers[id], msg)
+	_to_all(msg)
 	_saved()
 	map_changed.emit()
 
@@ -9813,9 +9795,7 @@ func _send_tokens() -> void:
 			tk["target"] = ""  # its target was removed (a goblin down): nobody to attack
 	var lifted := _lift_seen(rec)
 	var msg := {"t": "tokens", "file": shared_file, "tokens": _tokens_for_guests(rec), "feet": MP.feet(rec)}
-	for id in peers:
-		if peers[id].state == "in":
-			_send_to(peers[id], msg)
+	_to_all(msg)
 	if lifted:
 		_send_seen(rec)
 	_fight_follow()
@@ -9826,15 +9806,14 @@ func _send_pics() -> void:
 	for d in pics:
 		if d == my_id() or peers.values().any(func(q): return q.state == "in" and str(q.device) == d):
 			out[d] = pics[d]
-	for id in peers:
-		if peers[id].state == "in":
-			_send_to(peers[id], {"t": "pics", "pics": out})
+	_to_all({"t": "pics", "pics": out})
 
 func _send_players() -> void:
 	if _pace_check():
 		_walk_here()
 	var list := players()
 	house_rule("potion")  # the host's table rules, read from its settings the first time
+	# (Not _to_all: the clock and the party's order are read from the settings as they're first asked for.)
 	for id in peers:
 		if peers[id].state == "in":
 			_send_to(peers[id], {"t": "players", "list": list, "dm": dm_device(), "house": house, "frozen": frozen, "walk": walk, "pace": pace, "porder": party_order(), "clock": the_clock()})
@@ -10026,9 +10005,7 @@ func _host_message(id: int, m: Dictionary) -> void:
 			if load("res://core/check_call.gd").late(log_entry(str(m.e.id)), m.e):
 				return  # (nor passed on: an older app would take it)
 			_log_merge(m.e)
-			for other in peers:
-				if other != id and peers[other].state == "in":
-					_send_to(peers[other], {"t": "log", "e": m.e})
+			_to_all({"t": "log", "e": m.e}, str(p.device))
 		"porder":
 			# The DM at someone else's table set the party's order (set_party_order).
 			if p.state == "in" and str(p.device) == dm_device() and m.get("list") is Array:
@@ -10051,9 +10028,7 @@ func _host_message(id: int, m: Dictionary) -> void:
 			if p.state == "in" and str(p.device) == dm_device():
 				combat_log = []
 				combat_changed.emit()
-				for other in peers:
-					if other != id and peers[other].state == "in":
-						_send_to(peers[other], {"t": "log_all", "list": []})
+				_to_all({"t": "log_all", "list": []}, str(p.device))
 		"fight_op":
 			if p.state == "in" and m.get("op") is Dictionary:
 				_fight_apply(str(p.device), m.op)
@@ -10485,9 +10460,7 @@ func point_at(file: String, sq: Vector2i, who: String, from := "") -> void:
 	if role == "guest" and _tcp != null:
 		_queue(_out, m)
 	elif role == "host":
-		for id in peers:
-			if peers[id].state == "in" and str(peers[id].device) != from:
-				_send_to(peers[id], m)
+		_to_all(m, from)
 		if from != "":
 			pointed.emit(file, sq, who)
 
@@ -10510,9 +10483,7 @@ func show_dice(who: String, dice: Array, look: String, said: Dictionary) -> void
 		_dice_on(clean_dice(m), "")
 
 func _dice_on(m: Dictionary, from: String) -> void:
-	for id in peers:
-		if peers[id].state == "in" and str(peers[id].device) != from:
-			_send_to(peers[id], m)
+	_to_all(m, from)
 	if from != "" and is_inside_tree():
 		load("res://ui/dice_hand.gd").came(get_tree(), m)
 
@@ -10544,9 +10515,7 @@ func show_aims(who: String) -> void:
 	if role == "guest" and _tcp != null:
 		_queue(_out, {"t": "show_aim", "who": who})
 	elif role == "host":
-		for id in peers:
-			if peers[id].state == "in":
-				_send_to(peers[id], {"t": "show_aim", "who": who})
+		_to_all({"t": "show_aim", "who": who})
 		_set_aim_show(who)
 
 func _set_aim_show(who: String, ms := AIM_SHOW_MS) -> void:
@@ -11434,6 +11403,12 @@ static func keep_char(ch: Dictionary) -> void:
 
 func _send_to(p: Dictionary, m: Dictionary) -> void:
 	_queue(p.out, m)
+
+# The host's word to everyone who's in (but: a device left out, the one it came from).
+func _to_all(m: Dictionary, but := "") -> void:
+	for id in peers:
+		if peers[id].state == "in" and (but == "" or str(peers[id].device) != but):
+			_send_to(peers[id], m)
 
 static func _queue(out: Array, m: Dictionary) -> void:
 	var b := (JSON.stringify(m) + "\n").to_utf8_buffer()

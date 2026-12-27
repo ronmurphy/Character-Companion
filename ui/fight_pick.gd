@@ -349,10 +349,8 @@ func _build_bar() -> void:
 		var sl := K.L(sw, t.fb, 13, load("res://ui/dm_card.gd")._amber(t), HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		sl.name = "SurpriseWords"
 		v.add_child(sl)
-	var btns := HFlowContainer.new()
+	var btns := K.flow(8, 6)
 	btns.alignment = FlowContainer.ALIGNMENT_END
-	btns.add_theme_constant_override("h_separation", int(8 * K.S))
-	btns.add_theme_constant_override("v_separation", int(6 * K.S))
 	btns.add_child(_btn("Cancel", false, func(): _finish()))
 	if not (area.is_empty() and n == _choosable().size()):
 		btns.add_child(_btn("Whole map", false, func(): _whole_map()))

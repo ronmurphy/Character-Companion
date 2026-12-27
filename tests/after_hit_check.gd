@@ -8,7 +8,7 @@ const AfterHit := preload("res://core/after_hit.gd")
 const AfterUi := preload("res://ui/after_hit.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const RP := preload("res://ui/roll_pad.gd")
-const ALL := 95
+const ALL := 96
 const FIST := {"kind": "unarmed", "name": "Unarmed Strike"}
 
 func _run() -> void:
@@ -222,6 +222,19 @@ func _dm_card() -> void:
 	s = hit.call(["Stun", "Topple"])
 	var two: Array = s.after["do"]
 	ok("stunned by the same hit: the DEX save fails by itself, with no roll", conds(net, "og") == ["Stunned", "Prone"] and not two[1].has("d") and str(two[1].line) == "Topple: DEX save, it fails: stunned", [two, conds(net, "og")])
+	# (At a DC it could make: 30 hid a stunned one getting up again by a die of its own, the review, 2026-12-26.)
+	var stuns := 0
+	var up_again := []
+	for i in 60:
+		var x: Array = hit.call(["Stun", "Topple"], 12).after["do"]
+		if x[0].res == "Stunned":
+			stuns += 1
+			if not x[1].bad or x[1].res != "Prone" or not "Prone" in conds(net, "og"):
+				up_again.append(x[1])
+	ok("…whatever the DC", stuns > 0 and up_again.is_empty(), [stuns, up_again.size(), up_again.slice(0, 1)])
+	s = hit.call(["Stun", "Topple"])
+	two = s.after["do"]
+	await _frames()
 	tap(_name("After_Stun"))
 	await _frames()
 	ok("…the DM says it isn't stunned: then it rolls", two[1].has("d") and "Prone" in conds(net, "og") and not "Stunned" in conds(net, "og"), [two, conds(net, "og")])

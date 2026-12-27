@@ -1350,7 +1350,6 @@ static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 	for w in who:
 		if w.player:
 			continue
-		var b: int = Monsters.save_bonus(Monsters.of(w.tk), s.ab)
 		# What changes it (core/save_edge.gd): its conditions and traits; against magic when s.why is a spell's name.
 		var sp_name := str(SrdSpells.find(str(s.why), Monsters.table_year()).get("name", ""))
 		var edge := SaveEdge.at(c.net, w.tk, s.ab, {"magic": sp_name != "", "spell": sp_name, "half": s.half, "type": type, "year": Monsters.table_year()})
@@ -1358,9 +1357,9 @@ static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 		if edge.none:
 			told.call(w, ": nothing happens (%s)" % edge.why)
 			continue
-		var d := SaveEdge.best(edge, randi_range(1, 20), randi_range(1, 20)) - SaveEdge.less(edge)  # (Bane, 2024's Exhaustion)
-		var ok: bool = d + b >= s.dc if edge.sure == 0 else edge.sure > 0
-		var bit := " %s (%s)" % ["saves" if ok else "fails", str(d + b) + (", " + SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "") + (", " + SaveEdge.off_said(SaveEdge.less(edge), int(edge.tired), int(edge.get("slow", 0))) if SaveEdge.less(edge) > 0 else "") if edge.sure == 0 else edge.why]
+		var got := SaveEdge.roll(edge, Monsters.of(w.tk), s.ab, s.dc)
+		var ok: bool = got.made
+		var bit := " %s (%s)" % ["saves" if ok else "fails", ", ".join([str(got.tot), SaveEdge.said(edge), SaveEdge.off(edge)].filter(func(x): return x != "")) if edge.sure == 0 else edge.why]
 		var take := 0
 		if dmg > 0:
 			take = (floori(dmg / 2.0) if s.half else 0) if ok else dmg

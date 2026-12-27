@@ -297,9 +297,7 @@ static func save_card(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 
 static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: Array, t: Dictionary, holder: Control) -> Control:
 	var v := K.VB(8, [K.L("You could react", t.fh, 18, t.accent)])
-	var row := HFlowContainer.new()
-	row.add_theme_constant_override("h_separation", int(8 * K.S))
-	row.add_theme_constant_override("v_separation", int(8 * K.S))
+	var row := K.flow(8)
 	v.add_child(row)
 	var gold := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": t.accent, "bw": 2.0, "shadow": true}, v, [14, 10, 14, 12])
 	for r in reacts:
@@ -507,13 +505,11 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 			var dc := int(r.get("dc", 0))
 			var rolled := ""
 			if not st.is_empty() and dc > 0:
-				var d := d20 if d20 > 0 else randi_range(1, 20)
 				var d2 := (d20b if d20b > 0 else randi_range(1, 20)) if int(edge.get("mode", 0)) != 0 else 0
-				var b: int = M.save_bonus(st, str(r.get("save", "")))
-				var tot := SaveEdge.best(edge, d, d2) + b - SaveEdge.less(edge)
+				var got := SaveEdge.roll(edge, st, str(r.get("save", "")), dc, d20, d2)
 				SaveEdge.stagger_used(net, str(r.get("target_id", "")), edge)
-				saved = tot >= dc if int(edge.get("sure", 0)) == 0 else int(edge.sure) > 0
-				rolled = "%s's %s save: %s %s%s = %d vs DC %d" % [str(r.get("target", "It")), str(r.get("save", "")).substr(0, 3).to_upper(), SaveEdge.dice(d, d2), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(SaveEdge.less(edge), int(edge.get("tired", 0)), int(edge.get("slow", 0))), tot, dc]
+				saved = got.made
+				rolled = "%s's %s save: %s vs DC %d" % [str(r.get("target", "It")), str(r.get("save", "")).substr(0, 3).to_upper(), got.sum, dc]
 				if SaveEdge.said(edge) != "":
 					rolled += " (%s)" % SaveEdge.said(edge)
 				if int(edge.get("sure", 0)) != 0:
@@ -1045,10 +1041,10 @@ static func _cover_put(s: Dictionary, n: int) -> bool:
 		var b := int(c.b)
 		var edge: Dictionary = c.get("edge", {})
 		var bane := SaveEdge.less(edge)
-		var tot := int(c.d) + b + n - bane
+		var tot := int(c.d) + b + n - bane  # (c.d: the die that counts already)
 		lands = tot < int(c.dc)
 		var why := SaveEdge.said(edge)
-		var sum := "%s %s%s%s = %d" % [str(c.get("dice", "d20 (%d)" % int(c.d))), ("+ %d" % b) if b >= 0 else ("− %d" % -b), (" + %d cover" % n) if n > 0 else "", SaveEdge.less_said(bane, int(edge.get("tired", 0)), int(edge.get("slow", 0))), tot]
+		var sum := "%s = %d" % [SaveEdge.sum_said(edge, str(c.get("dice", "d20 (%d)" % int(c.d))), b, n), tot]
 		c["head"] = "%s save: %s vs DC %d%s" % [c.ab, sum, int(c.dc), (" (%s)" % why) if why != "" else ""]
 		s["short"] = "%s save %d vs DC %d%s%s%s" % [c.ab, tot, int(c.dc), with, (", %s" % why) if why != "" else "", (", exhaustion" if int(edge.get("tired", 0)) > 0 else "") + (", Slow" if int(edge.get("slow", 0)) > 0 else "") + (", Bane" if bane > int(edge.get("tired", 0)) + int(edge.get("slow", 0)) else "")]
 		if int(edge.get("sure", 0)) != 0:  # paralyzed: no die decides it
@@ -1508,13 +1504,12 @@ static func _topple(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 		m["d"] = randi_range(1, 20)
 		m["d2"] = randi_range(1, 20) if two else 0
 	var edge: Dictionary = m.get("edge", {})
-	var b: int = Monsters.save_bonus(st, "con")
-	var tot := SaveEdge.best(edge, int(m.get("d", 0)), int(m.get("d2", 0))) + b - SaveEdge.less(edge)
-	var fails: bool = tot < int(m.dc) if int(edge.get("sure", 0)) == 0 else int(edge.sure) < 0
+	var got := SaveEdge.roll(edge, st, "con", int(m.dc), int(m.get("d", 0)), int(m.get("d2", 0)))
+	var fails: bool = not got.made
 	if m.has("d") and not m.get("logged", false):
 		m["logged"] = true
 		SaveEdge.stagger_used(net, str(s.id), edge)
-		s.rolls.append(CombatLog.roll("CON save", "%s %s%s = %d" % [SaveEdge.dice(int(m.d), int(m.get("d2", 0))), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(SaveEdge.less(edge), int(edge.get("tired", 0))), tot], "DC %d" % int(m.dc), false, true))
+		s.rolls.append(CombatLog.roll("CON save", got.sum, "DC %d" % int(m.dc), false, true))
 	var fell: bool = up and not immune and (m.dm if m.has("dm") else fails)
 	if fell != (m.get("fell", false) == true):
 		m["fell"] = fell
@@ -1527,7 +1522,7 @@ static func _topple(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: 
 		s.mast_said = s.mast_line
 		return
 	var said := "falls prone" if fell else "stays up"
-	s.mast_line = "Topple: CON save %d vs DC %d: %s%s%s%s" % [tot, int(m.dc), said, " (%s)" % SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "", " (%s)" % SaveEdge.off_said(SaveEdge.less(edge), int(edge.get("tired", 0))) if SaveEdge.less(edge) > 0 else "", " (your call)" if m.has("dm") else ""]
+	s.mast_line = "Topple: CON save %d vs DC %d: %s%s%s%s" % [got.tot, int(m.dc), said, " (%s)" % SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "", " (%s)" % SaveEdge.off(edge) if SaveEdge.off(edge) != "" else "", " (your call)" if m.has("dm") else ""]
 	s.mast_said = "Topple: " + said
 
 # A goliath's Hill's Tumble (core/gifts.gd): "you can give that target the Prone condition", "a Large or smaller
@@ -1852,9 +1847,7 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		pb.name = "ParryCall"
 		pb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		v.add_child(K.VB(3, [K.L("ITS REACTION", t.fb, 11, t.text2), pb]))
-	var row := HFlowContainer.new()
-	row.add_theme_constant_override("h_separation", int(8 * K.S))
-	row.add_theme_constant_override("v_separation", int(8 * K.S))
+	var row := K.flow(8)
 	for k in s.options.size():
 		if k == int(s.pick):
 			continue

@@ -95,10 +95,7 @@ static func last_card(t: Dictionary, l: Dictionary, own: bool, done: Callable) -
 	return v
 
 static func _flow() -> HFlowContainer:
-	var f := HFlowContainer.new()
-	f.add_theme_constant_override("h_separation", int(8 * K.S))
-	f.add_theme_constant_override("v_separation", int(8 * K.S))
-	return f
+	return K.flow(8)
 
 static func _pill(t: Dictionary, text: String, col: Color, full: bool, fn: Callable) -> Control:
 	var b := K.P({"fill": col if full else Color(col, 0.08), "radius": 14, "border": col if full else Color(col, 0.45), "bw": 1.5},
@@ -208,20 +205,19 @@ static func apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 			x["d2"] = randi_range(1, 20) if two else 0
 			x["d"] = randi_range(1, 20)
 			_used(net, s, todo, x)
-		var b: int = Monsters.save_bonus(st, ab)
-		var tot: int = SaveEdge.best(x.edge, int(x.get("d", 0)), int(x.get("d2", 0))) + b - SaveEdge.less(x.edge)
-		var fails: bool = tot < int(x.dc) if sure == 0 else sure < 0
+		var got := SaveEdge.roll(x.edge, st, ab, int(x.dc), int(x.get("d", 0)), int(x.get("d2", 0)))
+		var fails: bool = not got.made if sure == 0 else sure < 0  # (sure: with what this hit did to it, which its edge doesn't know)
 		if sure == 0 and not x.get("logged", false):
 			x["logged"] = true
-			s.rolls.append(CombatLog.roll("%s save" % ab.to_upper(), "%s %s%s = %d" % [SaveEdge.dice(int(x.d), int(x.d2)), ("+ %d" % b) if b >= 0 else ("− %d" % -b), SaveEdge.less_said(SaveEdge.less(x.edge), int(x.edge.get("tired", 0)), int(x.edge.get("slow", 0))), tot], "DC %d" % int(x.dc), false, true))
+			s.rolls.append(CombatLog.roll("%s save" % ab.to_upper(), got.sum, "DC %d" % int(x.dc), false, true))
 		if x.has("dm"):
 			fails = x.dm
 		x["bad"] = fails
-		x.line = "%s: %s save, %s" % [name, ab.to_upper(), "%d vs DC %d" % [tot, int(x.dc)] if sure == 0 else ("it fails: %s" % (stunned if auto else str(x.edge.why)) if sure < 0 else "it succeeds: %s" % str(x.edge.why))]
+		x.line = "%s: %s save, %s" % [name, ab.to_upper(), "%d vs DC %d" % [got.tot, int(x.dc)] if sure == 0 else ("it fails: %s" % (stunned if auto else str(x.edge.why)) if sure < 0 else "it succeeds: %s" % str(x.edge.why))]
 		if sure == 0 and SaveEdge.said(x.edge) != "":
 			x.line += " (%s)" % SaveEdge.said(x.edge)
-		if sure == 0 and SaveEdge.less(x.edge) > 0:
-			x.line += " (%s)" % SaveEdge.off_said(SaveEdge.less(x.edge), int(x.edge.get("tired", 0)), int(x.edge.get("slow", 0)))
+		if sure == 0 and SaveEdge.off(x.edge) != "":
+			x.line += " (%s)" % SaveEdge.off(x.edge)
 		if x.has("dm"):
 			x.line += " (your call)"
 		match str(x.p):

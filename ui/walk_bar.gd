@@ -82,9 +82,7 @@ static func row(net, t: Dictionary, narrow := false, put_back := Callable()) -> 
 	var dm: bool = net.is_dm()
 	var me: String = net.device_id()
 	var now: String = net.walk_mover()
-	var names := HFlowContainer.new()
-	names.add_theme_constant_override("h_separation", int(6 * K.S))
-	names.add_theme_constant_override("v_separation", int(4 * K.S))
+	var names := K.flow(6, 4)
 	for d in net.walk_order():
 		var on: bool = d == now
 		var c := K.P({"fill": t.accent if on else Color(0, 0, 0, 0), "radius": 12, "border": t.accent if on else Color(t.text2, 0.5), "bw": 1.0},
@@ -200,9 +198,7 @@ static func _rounds_row(net, t: Dictionary, narrow: bool, put_back: Callable) ->
 			said = "Waiting: round %d of %s" % [maxi(1, r), Fight.label(net.fight)]
 			var cur: String = net.turn_name(Fight.entry(net.fight, str(net.fight.get("cur", ""))), true, "")
 			sub = ("%s's turn. " % cur if cur != "" else "") + "Your move comes after the round."
-	var names := HFlowContainer.new()
-	names.add_theme_constant_override("h_separation", int(6 * K.S))
-	names.add_theme_constant_override("v_separation", int(4 * K.S))
+	var names := K.flow(6, 4)
 	for d in net.walk_order():
 		var on: bool = d == now
 		var still: bool = d in left
@@ -237,9 +233,7 @@ static func _rounds_row(net, t: Dictionary, narrow: bool, put_back: Callable) ->
 static func _pace_row(net, t: Dictionary, narrow: bool, put_back: Callable) -> Control:
 	var dm: bool = net.is_dm()
 	var done: Array = net.pace.get("done", [])
-	var names := HFlowContainer.new()
-	names.add_theme_constant_override("h_separation", int(6 * K.S))
-	names.add_theme_constant_override("v_separation", int(4 * K.S))
+	var names := K.flow(6, 4)
 	for d in net.walk_order():
 		var did: bool = d in done
 		var c := K.P({"fill": Color(t.accent, 0.18) if did else Color(0, 0, 0, 0), "radius": 12, "border": t.accent if did else Color(t.text2, 0.5), "bw": 1.0},

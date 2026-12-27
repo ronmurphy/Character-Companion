@@ -38,10 +38,8 @@ static func card(t: Dictionary, title: String, keep: String, groups: Array, most
 	for k in groups.size():
 		if str(groups[k].title) != "":
 			v.add_child(K.L(str(groups[k].title), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
-		var flow := HFlowContainer.new()
+		var flow := K.flow(5, 8)
 		flow.alignment = FlowContainer.ALIGNMENT_CENTER
-		flow.add_theme_constant_override("h_separation", int(5 * K.S))
-		flow.add_theme_constant_override("v_separation", int(8 * K.S))
 		for d in (groups[k].vals as Array).size():
 			flow.add_child(_die(t, int(groups[k].vals[d]), k, d, on, func() -> bool:
 				if on[k].has(d):

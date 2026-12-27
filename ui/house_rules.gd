@@ -141,9 +141,7 @@ func _row(nm: String, title: String, sub: String, on: bool, flip: Callable, main
 	return p
 
 func _chips(ways: Array, cur: String, live: bool, pick: Callable) -> Control:
-	var fl := HFlowContainer.new()
-	fl.add_theme_constant_override("h_separation", int(6 * K.S))
-	fl.add_theme_constant_override("v_separation", int(6 * K.S))
+	var fl := K.flow()
 	for w in ways:
 		var v := str(w[0])
 		var on := v == cur

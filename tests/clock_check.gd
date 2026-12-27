@@ -99,6 +99,13 @@ func _run() -> void:
 	ok("the DM's +10 min: 10 minutes on, in use, can be undone", e() == 600 and net.clock.on == true and int(net.clock.undo) == 1 and int(net.clock.u) == 600, net.clock)
 	ok("…and in History", net.combat_log.any(func(x): return str(x.get("text", "")) == "10 minutes passed: Day 1 · 8:10 am."), net.combat_log)
 	ok("…every device is told", sent(net.peers[3], "clock").size() == 1 and int(sent(net.peers[3], "clock")[0].c.e) == 600, net.peers[3].out)
+	# The host's word to everyone who's in (table_net.gd _to_all, round 3 of the audit for repeated code, 2026-12-26).
+	net.peers[7] = _peer("devW", "Wren").merged({"state": "waiting"}, true)
+	net._to_all({"t": "to_all_a"})
+	net._to_all({"t": "to_all_b"}, "devJ")
+	ok("the host's word: to who's in, not who waits at the door, nor who it came from",
+		[1, 3, 7].map(func(k): return [sent(net.peers[k], "to_all_a").size(), sent(net.peers[k], "to_all_b").size()]) == [[1, 1], [1, 0], [0, 0]])
+	net.peers.erase(7)
 	dm({"op": "set", "to": 2 * 86400 + 21 * H})
 	ok("Set: Day 3 · 9:00 pm, and no time passed", Clock.words(net.clock) == "Day 3 · 9:00 pm" and e() == 600, net.clock)
 	dm({"op": "add", "s": 86400})

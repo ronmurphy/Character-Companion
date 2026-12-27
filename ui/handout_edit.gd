@@ -140,9 +140,7 @@ func _edit() -> void:
 	if h.get("shown") is Array and h.shown.size() > 0:
 		_body.add_child(K.L("The players keep the one they were shown. Show it again to change theirs.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	_body.add_child(_said())
-	var row := HFlowContainer.new()
-	row.add_theme_constant_override("h_separation", int(8 * K.S))
-	row.add_theme_constant_override("v_separation", int(8 * K.S))
+	var row := K.flow(8)
 	for b in [_btn("Save", _save, true), _btn("Cancel", _shut, false, t.text2), _btn("See it", _see)]:
 		row.add_child(b)
 	if not fresh:
@@ -275,9 +273,7 @@ func _show() -> void:
 		return
 	if not opts.any(func(o): return o[0] == to):
 		to = opts[0][0]
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(8 * K.S))
-	flow.add_theme_constant_override("v_separation", int(8 * K.S))
+	var flow := K.flow(8)
 	for o in opts:
 		var on: bool = o[0] == to
 		var chip := K.P({"fill": t.accent if on else Color(0, 0, 0, 0), "radius": 16, "border": t.accent if on else t.text2, "bw": 1.5},

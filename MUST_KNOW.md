@@ -225,7 +225,7 @@ using it. Reliability matters more than new features: a bad night can lose the t
 - **Base viewport 412 × 915** (a phone held upright), stretch `canvas_items` and `expand`.
   Sizes are in dp, and `K.S` (`ui/kit.gd`) is 1 in the app and 2 when a test renders pictures.
 - **Everything is built in code.** The only scene is `main.tscn`. `ui/kit.gd` (`K`) has the
-  building blocks: `K.P` panel, `K.L` label, `K.VB`/`K.HB` boxes, `K.on_tap`, `K.on_hold`,
+  building blocks: `K.P` panel, `K.L` label, `K.VB`/`K.HB` boxes, `K.flow` a row that wraps, `K.on_tap`, `K.on_hold`,
   `K.icon`. They use one panel shader (`ui/panel.gdshader`) and free OFL fonts (`fonts/`).
   Icons come from `fonts/AppIcons.ttf`, mapped in `ui/icons.gd`, which
   `tools/make_icons.py` generates.
@@ -438,6 +438,7 @@ Don't roll a d20 for a player anywhere else.
     Dead's 4 off after a return from the dead). The DM's calls for saves and death saves take it too
   - A creature's Exhaustion is a condition with its level in the name, "Exhaustion 3" (`core/attack_mode.gd tired`), so an
     older app shows it. `core/save_edge.gd less` has what 2024's takes off, with Bane's d4.
+    A creature's save is rolled with `SaveEdge.at` then `SaveEdge.roll` (2026-12-26: it was written out in seven places).
   - **effects:** Rage and other toggles
   - **the one-roll advantage or disadvantage** (used up by this roll), the roll's own asked-for
     mode, and the target's conditions (`more`, from `core/attack_mode.gd`)

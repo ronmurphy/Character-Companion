@@ -1139,10 +1139,8 @@ func _list(f: Dictionary, strip: Control = null) -> Control:
 		elif marks.is_empty() and hp != "":
 			info.add_child(K.L(hp, t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
 		elif marks.size():
-			var flow := HFlowContainer.new()
+			var flow := K.flow(4, 3)
 			flow.name = "Marks"
-			flow.add_theme_constant_override("h_separation", int(4 * K.S))
-			flow.add_theme_constant_override("v_separation", int(3 * K.S))
 			flow.mouse_filter = Control.MOUSE_FILTER_PASS
 			if hp != "":
 				flow.add_child(K.L(hp, t.fb, 11, t.text2))
@@ -1517,9 +1515,7 @@ func _detail(id: String) -> void:
 		var frm := _from_row(e, _detail.bind(id))
 		if frm != null:
 			body.append(frm)
-		var flow := HFlowContainer.new()
-		flow.add_theme_constant_override("h_separation", int(6 * K.S))
-		flow.add_theme_constant_override("v_separation", int(6 * K.S))
+		var flow := K.flow()
 		var sp := _surprise_chip(e)
 		if sp != null:
 			flow.add_child(sp)
@@ -1534,9 +1530,7 @@ func _detail(id: String) -> void:
 			flow.add_child(hc)
 		body.append(flow)
 	else:
-		var flow2 := HFlowContainer.new()
-		flow2.add_theme_constant_override("h_separation", int(6 * K.S))
-		flow2.add_theme_constant_override("v_separation", int(6 * K.S))
+		var flow2 := K.flow()
 		for m in _marks(e):
 			flow2.add_child(_mark_pill(m))
 		body.append(flow2)
@@ -1628,10 +1622,8 @@ func cond_pop(id: String) -> void:
 			_rounds = n
 			cond_pop(id), _rounds == n, 12))
 	var frm := _from_row(e, cond_pop.bind(id))
-	var flow := HFlowContainer.new()
+	var flow := K.flow()
 	flow.name = "CondList"
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
 	var sp := _surprise_chip(e)
 	if sp != null:
 		flow.add_child(sp)
@@ -1660,10 +1652,8 @@ func _tired_rows(e: Dictionary) -> Control:
 		return null
 	var id := str(e.id)
 	var now := AttackMode.tired(e.get("conds", []))
-	var row := HFlowContainer.new()
+	var row := K.flow(6, 4)
 	row.name = "TiredRow"
-	row.add_theme_constant_override("h_separation", int(6 * K.S))
-	row.add_theme_constant_override("v_separation", int(4 * K.S))
 	row.add_child(K.center_v(K.L("Exhaustion%s:" % (" (immune)" if "Exhaustion" in load("res://ui/hit_card.gd")._immune_to(Monsters.of(net.table_token(id))) else ""), t.fb, 12, t.text2)))
 	for n in 7:
 		var c := _chip(str(n), func():
@@ -1700,10 +1690,8 @@ func _harm_chips(e: Dictionary) -> Array:
 # What a monster can concentrate on (core/monsters.gd conc_spells): a tap and it does.
 func conc_pop(id: String) -> void:
 	var tk: Dictionary = net.table_token(id)
-	var flow := HFlowContainer.new()
+	var flow := K.flow()
 	flow.name = "ConcList"
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
 	for sp in Monsters.conc_spells(Monsters.of(tk), str(tk.get("ed", Monsters.table_year()))):
 		flow.add_child(_chip(sp, func():
 			net.conc_put(id, sp)
@@ -1725,10 +1713,8 @@ func _held_row(id: String) -> Control:
 	var on: Array = net.fight.get("list", []).filter(func(x): return str(x.get("mconc", "")) != "")
 	if on.is_empty():
 		return null
-	var row := HFlowContainer.new()
+	var row := K.flow(6, 4)
 	row.name = "HeldRow"
-	row.add_theme_constant_override("h_separation", int(6 * K.S))
-	row.add_theme_constant_override("v_separation", int(4 * K.S))
 	var lab := K.L("Ends with:", t.fb, 12, t.text2)
 	lab.tooltip_text = "The spell that holds it: when the caster stops concentrating, the condition goes"
 	row.add_child(K.center_v(lab))
@@ -1752,10 +1738,8 @@ func _from_row(e: Dictionary, again: Callable) -> Control:
 	var others: Array = net.fight.get("list", []).filter(func(x): return (str(x.get("dev", "")) == "") != (str(e.get("dev", "")) == "") and not _dead(x))
 	if others.is_empty() or not Reminders.on():
 		return null
-	var row := HFlowContainer.new()
+	var row := K.flow(6, 4)
 	row.name = "FromRow"
-	row.add_theme_constant_override("h_separation", int(6 * K.S))
-	row.add_theme_constant_override("v_separation", int(4 * K.S))
 	var lab := K.L("From:", t.fb, 12, t.text2)
 	lab.tooltip_text = "Who holds, charms or scares it: the reminders say so when its turn starts"
 	row.add_child(K.center_v(lab))
@@ -1881,9 +1865,7 @@ func _popup(title: String, body: Array, btns: Array, first_main := true, side :=
 	for b in body:
 		v.add_child(b)
 	if btns.size():
-		var flow := HFlowContainer.new()
-		flow.add_theme_constant_override("h_separation", int(8 * K.S))
-		flow.add_theme_constant_override("v_separation", int(8 * K.S))
+		var flow := K.flow(8)
 		for b in btns:
 			flow.add_child(_chip(b[0], b[1], first_main and b == btns[0], 14))
 		v.add_child(flow)
@@ -2004,9 +1986,7 @@ func _swap_card(f: Dictionary, me: Dictionary) -> Control:
 	var l := K.L(said, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	l.custom_minimum_size.x = minf(320 * K.S, _area.size.x - 60 * K.S)
 	v.add_child(l)
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(8 * K.S))
-	flow.add_theme_constant_override("v_separation", int(8 * K.S))
+	var flow := K.flow(8)
 	for e in Fight.swap_with(f, str(me.id)):
 		flow.add_child(_chip("%s · %d" % [str(e.name), int(e.init)], func():
 			_no_swap = key
@@ -2555,9 +2535,7 @@ func _action_list() -> void:
 	var kit := _turn_kit()
 	var tu: Dictionary = net.my_turn()
 	var body := [K.L("Attack or cast a spell: you pick what with, then who. Rolls from your sheet count here too.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var flow := K.flow()
 	var mark := func(kind: String, what: String):
 		if kind == "action" and _blocked("action"):
 			return
@@ -2708,9 +2686,7 @@ func _help_list() -> void:
 	if _blocked("action"):
 		return
 	var y14 := Bonus.rules(ch) == "2014"
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var flow := K.flow()
 	flow.add_child(_chip("An attack ›", _help_attack, true, 14))
 	flow.add_child(_chip("A check ›", _help_check_ally, true, 14))
 	var body := [K.L("An ally gets advantage, until your next turn starts.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow,
@@ -2749,14 +2725,10 @@ func _help_check_ally() -> void:
 # 2014: the task you help with, as the check it needs (Codex's review, 2026-12-15: it was any
 # check): a skill's, or a plain ability check (a lock with thieves' tools is Dexterity).
 func _help_task(al: Dictionary) -> void:
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var flow := K.flow()
 	for sk in Rules.SKILLS:
 		flow.add_child(_chip(str(sk[2]), _help_send.bind("check", al, {}, str(sk[2])), true, 14))
-	var abs_ := HFlowContainer.new()
-	abs_.add_theme_constant_override("h_separation", int(6 * K.S))
-	abs_.add_theme_constant_override("v_separation", int(6 * K.S))
+	var abs_ := K.flow()
 	for ab in ["str", "dex", "con", "int", "wis", "cha"]:
 		abs_.add_child(_chip(str(Rules.FULL[ab]).capitalize(), _help_send.bind("check", al, {}, "", ab), false, 14))
 	var sh = _sheet()
@@ -2782,9 +2754,7 @@ func _stable_pick(q: String, note: String, fn: Callable, reach: int, ranged: boo
 	if down.is_empty():
 		net.say("turn", "Nobody in this fight is down.", 3.0)
 		return false
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var flow := K.flow()
 	var far := []
 	for e in down:
 		var why := _out_of_reach(e, reach, ranged)
@@ -2869,9 +2839,7 @@ func _spare_out() -> bool:
 	if int(f.mine) < 0:
 		return false
 	var r := _spare_reach()
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var flow := K.flow()
 	for tk in f.toks:
 		if not (tk is Dictionary) or tk.get("me", false) or str(tk.get("owner", "")) in ["", net.device_id()]:
 			continue
@@ -2894,10 +2862,8 @@ func revive(spell: String) -> bool:
 	if dead_players().is_empty():
 		return false
 	var who := _revive_who(spell)
-	var flow := HFlowContainer.new()
+	var flow := K.flow()
 	flow.name = "ReviveWho"
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
 	var unsure := []
 	for e in who.ok:
 		var sub := ""
@@ -3059,9 +3025,7 @@ func _help_npcs(foe: String) -> Array:
 
 # foe: a 2014 attack's foe; the NPCs are listed too, after the players.
 func _help_ally(q: String, fn: Callable, foe := "") -> void:
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var flow := K.flow()
 	for e in _help_allies() + (_help_npcs(foe) if foe != "" else []):
 		# How far they are (Codex's review, 2026-12-15): a check Help needs them near enough to help,
 		# the DM's call (no number in either year's rules).
@@ -3075,9 +3039,7 @@ func _help_ally(q: String, fn: Callable, foe := "") -> void:
 # 2024: one of your skill proficiencies; their next check with it has advantage.
 func _help_skill(al: Dictionary) -> void:
 	var sh = _sheet()
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var flow := K.flow()
 	for sk in (sh.s.get("skills", []) if sh != null else []):
 		if sk is Dictionary and float(sk.get("prof", 0)) >= 1:
 			flow.add_child(_chip(str(sk.get("name", "")), _help_send.bind("check", al, {}, str(sk.get("name", ""))), true, 14))
@@ -3126,9 +3088,7 @@ func _help_send(kind: String, tgt: Dictionary, ally: Dictionary, skill := "", ab
 # each year's: SRD 5.1 "the Attack (one weapon attack only)", SRD 5.2 "the Attack (one attack only)".
 func _haste_list() -> void:
 	var tu: Dictionary = net.my_turn()
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var flow := K.flow()
 	var y24: bool = Bonus.rules(ch) == "2024"
 	var go := func(what: String):
 		tu["haste"] = true
@@ -3850,9 +3810,7 @@ func _drink_lasting(e: Dictionary) -> bool:
 # and all (ui/sheet.gd rail_attack), marked as the bonus action, not an attack of the Action.
 func _offhand_list(e: Dictionary) -> void:
 	var sh = _sheet()
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var flow := K.flow()
 	for a in e.get("weapons", []):
 		var x: Dictionary = a.duplicate()
 		x.name = str(a.name) + " (off-hand)"
@@ -4123,9 +4081,7 @@ func _bonus_step(e: Dictionary) -> void:
 	elif kind == "give":
 		body.append(K.L(str(e.line) + ".", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	body.append(K.L("Who is it for?", t.fb, 13, t.text2))
-	var who := HFlowContainer.new()
-	who.add_theme_constant_override("h_separation", int(8 * K.S))
-	who.add_theme_constant_override("v_separation", int(8 * K.S))
+	var who := K.flow(8)
 	# You, the players (greyed past the reach, or away), the creatures in reach: an NPC, a familiar
 	# (the user, 2026-12-08).
 	var tgs: Array = HealTo.targets(net, ch, int(e.get("reach", 9999)), e.get("only_ally", false))
@@ -4704,9 +4660,7 @@ const HASTE_WEAPON := "Haste's attack is one weapon attack, not a spell."
 # weapons: Haste's one attack, a weapon attack only (not a spell; Codex, 2026-12-15).
 func _attack_list(weapons := false) -> void:
 	var sh = _sheet()
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var flow := K.flow()
 	# What the turn lock won't take now is left out, with its reason: a cantrip after a swing (the
 	# gauntlet, 2026-12-15: Holt's second swing offered Fire Bolt), a swing after a cantrip, a second
 	# cantrip (core/table_net.gd _cantrip_block); Eldritch Blast's next beam stays.
@@ -4795,9 +4749,7 @@ func _spell_list(kind: String) -> void:
 	var sh = _sheet()
 	var quick := kind == "quick"
 	var held := kind == "ready"  # to hold until it's time (_ready_list)
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	var flow := K.flow()
 	for x in _spells("action" if quick or held else kind):
 		var sp: Dictionary = x[1]
 		if quick and (not Bonus.quick_ok(sp) or not sh._beam_attack(sp).is_empty()):

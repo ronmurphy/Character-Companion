@@ -104,11 +104,7 @@ func _steps(say := "", bad := false) -> void:
 	place()
 
 func _flow() -> HFlowContainer:
-	var f := HFlowContainer.new()
-	f.mouse_filter = Control.MOUSE_FILTER_PASS
-	f.add_theme_constant_override("h_separation", int(6 * K.S))
-	f.add_theme_constant_override("v_separation", int(6 * K.S))
-	return f
+	return K.flow()
 
 # The card beside the strip, as the tools' bubble; its words wrap, so its height settles a frame later.
 func place() -> void:

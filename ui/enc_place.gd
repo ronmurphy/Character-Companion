@@ -143,10 +143,8 @@ static func edit(map, id: String) -> void:
 	if tables.is_empty():
 		v.add_child(K.L("Its loot: none. Loot (on Prep's rail, or in •••) makes a table for this map.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	else:
-		var lf := HFlowContainer.new()
+		var lf := K.flow()
 		lf.name = "EncLoot"
-		lf.add_theme_constant_override("h_separation", int(6 * K.S))
-		lf.add_theme_constant_override("v_separation", int(6 * K.S))
 		var fill := {}
 		fill["f"] = func():
 			for c in lf.get_children():
@@ -169,10 +167,8 @@ static func edit(map, id: String) -> void:
 		K.on_tap(b, fn)
 		b.mouse_filter = Control.MOUSE_FILTER_STOP
 		return b
-	var row_b := HFlowContainer.new()
+	var row_b := K.flow(8, 6)
 	row_b.alignment = FlowContainer.ALIGNMENT_END
-	row_b.add_theme_constant_override("h_separation", int(8 * K.S))
-	row_b.add_theme_constant_override("v_separation", int(6 * K.S))
 	if not is_new:
 		row_b.add_child(btn.call("Remove", false, func():
 			var was := MapPrep.encounter(mrec, id)
@@ -391,10 +387,8 @@ func _build_bar() -> void:
 		where += " Brought in already: again adds them again."
 	v.add_child(K.L(where, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var ready: bool = n > 0 and who != ""
-	var btns := HFlowContainer.new()
+	var btns := K.flow(8, 6)
 	btns.alignment = FlowContainer.ALIGNMENT_END
-	btns.add_theme_constant_override("h_separation", int(8 * K.S))
-	btns.add_theme_constant_override("v_separation", int(6 * K.S))
 	btns.add_child(_btn("Cancel", false, func(): _finish()))
 	btns.add_child(_btn("Edit", false, func():
 		_finish()
