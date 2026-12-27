@@ -34,7 +34,7 @@ made from the books by `tools/srd_classes.py`.
 | Feral Instinct: advantage on initiative; 2014 acts when surprised by raging | p. 9 | p. 29 | `core/maker.gd class_mods`, `core/table_net.gd feral_instinct` | surprise | right |
 | Instinctive Pounce: half your Speed with the Rage's bonus action | | p. 29 | The feet added to the turn's, opportunity attacks and all (`ui/turn_ui.gd _bonus_do`) | everyday | **fixed** |
 | Brutal Critical: 1, 2, 3 more dice at 9, 13, 17 | p. 9 | (gone) | `core/play.gd crit_more` | srd_fixes | right |
-| Brutal Strike: no advantage, +1d10 and an effect; 2d10 and two effects at 17 | | p. 29–30 | Built 2026-12-24: a button on the turn's bar, the effect asked after the hit (core/class_play.gd brutal; ui/sheet.gd _brutal_verdict) | channel | **fixed** |
+| Brutal Strike: no advantage, +1d10 and an effect; 2d10 and two effects at 17 | | p. 29–30 | Built 2026-12-24: a button on the turn's bar, the effect asked after the hit (core/class_play.gd brutal; ui/sheet.gd _brutal_ask) | channel | **fixed** |
 | Relentless Rage: a CON save at 0 HP, DC 10 and 5 more each time | p. 9 | p. 30 | `core/play.gd zero_hp`; the app rolls it | class_play | **fixed** |
 | Persistent Rage: doesn't end early | p. 9 | p. 30 | `core/effects.gd persistent` | class_play | **fixed** |
 | Persistent Rage: all Rages back at initiative, once a long rest | | p. 30 | `core/play.gd at_initiative`, when none is left | class_play | **fixed** |
