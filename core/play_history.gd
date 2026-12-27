@@ -7,12 +7,14 @@
 # else's table, and on a player's who asked for it (NIGHT_KEY): the group's weekly comic is drawn from it
 # (the user, 2026-12-24: "a detailed enough history log ... would make the comic accurate").
 # The DM's device writes everything. Any other writes what its player may know ("eyes": "player"): the
-# History's lines in the words that player reads, no creature's hit points, no secret rolls, no walls or
-# rooms, and a creature's square only when a line names it: every device gets all the tokens, those under
-# the fog too (only the drawing hides them), so the file must not give them away.
+# History's lines in the words that player reads, no creature's hit points, no secret rolls, a creature's
+# square only when a line names it, and of the walls and rooms only what their own token has had in sight
+# (core/seen_walls.gd; the user's yes, 2026-12-27), never a secret door: every device gets all the tokens and
+# walls, those under the fog too (only the drawing hides them), so the file must not give them away.
 # Events ({"k": kind, "t": seconds from the start, …}):
 #   start {v, table, at, by, dev, eyes}  players {list: [names], who: {device: name}}  map {n, file, grid, name}
-#   walls {walls, rooms, lights, light, fog} (the DM's: doors opened, rooms revealed)  clock {s, w} (the game clock)
+#   walls {walls, rooms, lights, light, fog, wall_tex, door_tex} (the DM's: all of it, doors opened, rooms revealed; a
+#     player's: what they've seen so far, a piece of a wall too)  clock {s, w} (the game clock)
 #   face {id, jpg} (a player's picture, base64: id is their device, a token's owner; dev: this device's own)
 #   gear {id, who, worn: [names]} (what a player's character wears and holds, and when that changes)
 #   hero {id, who, kin, cls: ["Rogue 3"]} (species and classes: every player's in the DM's, only its own in a player's)
@@ -34,6 +36,7 @@ const Clock := preload("res://core/clock.gd")
 const Hurt := preload("res://core/hurt.gd")
 const MapPrep := preload("res://core/map_prep.gd")
 const Monsters := preload("res://core/monsters.gd")
+const SeenWalls := preload("res://core/seen_walls.gd")
 const NIGHT_KEY := "keep_the_night"  # user://app.cfg: a player's device keeps a copy too ("1")
 const CHECK_EVERY := 0.5  # tokens and maps are compared this often; the rest comes by signal
 
@@ -56,6 +59,12 @@ var _wait := 0.0
 var _full := true  # the DM's device: everything; else only what its player may know
 var _walls := 0  # the walls, rooms and lights as last written (their hash)
 var _clock := ""
+var _seen := {}  # a player's copy: a map's picture → what they've seen of its walls (SeenWalls)
+var seen_every := 20.0  # seconds between two lines of them, while they walk on (a check: 0)
+var _seen_at := -INF  # when the last was written
+var _seen_n := 0  # …and how many walls it had
+var _dv := 0  # their darkvision in feet, looked up now and then in the dark
+var _dv_at := -INF
 
 static func dir() -> String:
 	if OS.get_environment("CC_HISTORY_DIR") != "":
@@ -125,6 +134,9 @@ func _ready() -> void:
 	net.turn_changed.connect(_check_fight)
 
 func _process(d: float) -> void:
+	var sw = _seen.get(_map_key)
+	if sw != null and sw.busy():
+		sw.step(2000)  # 2 ms a frame: a big map on a phone takes some frames
 	_wait -= d
 	if _wait > 0.0:
 		return
@@ -185,6 +197,8 @@ func _start() -> void:
 	_art = {}
 	_walls = 0
 	_clock = ""
+	_seen = {}
+	_seen_at = -INF
 	_put({"k": "start", "v": VERSION, "table": str(net.table_name), "at": Time.get_datetime_string_from_system(), "by": str(net.device_name()), "dev": str(net.my_id()), "eyes": "dm" if _full else "player"})
 	_check_players()
 	_check_faces()
@@ -197,6 +211,7 @@ func _start() -> void:
 
 func _stop() -> void:
 	if _f != null:
+		_put_seen(true)
 		_put({"k": "end"})
 		_f.close()
 	_f = null
@@ -259,12 +274,16 @@ func _check_map() -> void:
 	var rec: Dictionary = _net().host_rec()
 	var img := str(rec.get("map", ""))
 	if img != "" and img != _map_key and FileAccess.file_exists(img):
+		_put_seen(true)  # (the map they leave)
 		_map_key = img
 		_maps += 1
 		var copy := path.trim_suffix(".jsonl") + ".map-%d.%s" % [_maps, img.get_extension().to_lower()]
 		DirAccess.copy_absolute(ProjectSettings.globalize_path(img), copy)
 		_put({"k": "map", "n": _maps, "file": copy.get_file(), "grid": rec.get("grid", {}), "name": str(rec.get("name", ""))})
 		_toks = {}  # a new map: its tokens all new
+		if _seen.has(img):
+			_seen[img].changed = true  # back on a map they know: what they knew of it, at once
+			_seen_at = -INF
 	if _map_key != "" and Walls.place(rec) != _light:
 		_light = Walls.place(rec)
 		_put({"k": "light", "w": _light})
@@ -355,7 +374,11 @@ func _put_npc(rec: Dictionary, id: String) -> void:
 # The DM's: walls and doors, rooms and what's lifted, the lights. By hash: a big map has hundreds.
 func _check_walls() -> void:
 	var rec: Dictionary = _net().host_rec()
-	if not _full or rec.is_empty():
+	if rec.is_empty():
+		return
+	if not _full:
+		_look_round(rec)
+		_put_seen()
 		return
 	var now := {"walls": Walls.of(rec), "rooms": Walls.rooms_of(rec), "lights": Walls.lights_of(rec), "light": Walls.place(rec), "fog": Walls.fog_on(rec),
 		"wall_tex": Walls.wall_tex(rec), "door_tex": Walls.door_tex(rec)}  # the map's own look; a room's or a wall's is on it
@@ -363,6 +386,40 @@ func _check_walls() -> void:
 	if h != _walls:
 		_walls = h
 		_put({"k": "walls"}.merged(now))
+
+# A player's copy: what their own token sees of the walls from where it stands now (core/seen_walls.gd).
+func _look_round(rec: Dictionary) -> void:
+	var net = _net()
+	if _map_key == "" or str(rec.get("map", "")) != _map_key:
+		return
+	var me := {}
+	for tk in net.table_tokens():
+		if tk is Dictionary and tk.has("c") and (tk.get("me", false) or str(tk.get("owner", "")) == net.my_id()):
+			me = tk
+			break
+	if me.is_empty():
+		return
+	if not _seen.has(_map_key):
+		_seen[_map_key] = SeenWalls.new()
+	var now := Time.get_ticks_msec() / 1000.0
+	if Walls.place(rec) == "dark" and now - _dv_at > 30.0:
+		_dv_at = now
+		_dv = load("res://ui/fx/map_shade.gd").darkvision(net.ch)
+	_seen[_map_key].look(rec, me, _dv)
+
+# …written when there's more of it: at most every seen_every seconds while they walk (all of it each time, so a
+# replay needs only the last), and before a fight, another map or the end (now).
+func _put_seen(at_once := false) -> void:
+	var sw = _seen.get(_map_key)
+	if sw == null or _full or not sw.changed or (sw.busy() and not at_once):
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if not at_once and now - _seen_at < seen_every * maxf(1.0, _seen_n / 200.0):
+		return  # (a map of 600 walls is 36 KB a line: a minute apart)
+	_seen_at = now
+	var x: Dictionary = sw.out()
+	_seen_n = x.walls.size()
+	_put({"k": "walls"}.merged(x))
 
 # The game clock, when the minute it shows changes, once the DM has used it.
 func _check_clock() -> void:
@@ -390,6 +447,8 @@ func _check_fight() -> void:
 		f = {"id": f.get("id", ""), "round": f.get("round", 0)} if not f.is_empty() else {}
 	var key := JSON.stringify(f)
 	if key != _fight:
+		if not _full and str(f.get("id", "")) != "" and not _fight.contains(str(f.id)):
+			_put_seen(true)  # a fight begins: where, as far as they know it
 		_fight = key
 		_put({"k": "fight", "f": f})
 

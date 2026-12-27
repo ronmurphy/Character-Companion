@@ -245,7 +245,7 @@ using it. Reliability matters more than new features: a bad night can lose the t
 | `ui/map_view.gd` | ~5700 | The battle map, sideways or tablet: tokens, drag, reach, opportunity attacks, the DM's tools and rail on the map |
 | `core/table_net.gd` | ~6100 | Play together: finding, joining, every message, the fight, the turn lock, the loot claim, History |
 | `ui/turn_ui.gd` | ~3000 | The turn order, the initiative card, your turn's strip (Action, Bonus, Move, Reaction, End turn), Help, Stabilize, revive |
-| `core/walls.gd` | ~1900 | Walls, doors, windows, rooms, fog (Explore too) and light, paths round walls |
+| `core/walls.gd` | ~1900 | Walls, doors, windows, rooms, fog (Explore too) and light, paths round walls. Before a player's screen names or marks a door: `secret_shut` (it's wall to them) |
 | `core/map_colours.gd` | ~560 | Walls, doors and rooms read from an AI's five-colour copy of a map |
 | `ui/dm_card.gd` | ~2100 | The DM's monster card: HP, attacks, Roll or I rolled, Send; an NPC's box; Bring back |
 
@@ -406,7 +406,8 @@ later damage asks for, whatever the sheet's copy says: `engine.gd` puts it on). 
   File names have no `:`, because Windows forbids it. On Android: `Documents/CharacterCompanion/History`.
   The group's weekly comic is drawn from it. The DM's device writes everything; any other writes only what
   its player may know (`for_player`, `_show_named`): every device gets all the tokens, those under the fog
-  too, so a new event or field must not give them away. A player's device keeps a copy only when asked
+  too, so a new event or field must not give them away. Of the walls it has what their own token has had in
+  sight (`core/seen_walls.gd`, 2026-12-27), never a secret door. A player's device keeps a copy only when asked
   (`NIGHT_KEY`). `ui/nights.gd` lists them ("Saved nights") and sends one to the player's own computer.
 - **The players' faces** (`core/faces.gd`): every device at a table keeps the others' pictures, one JPEG by
   character name, in `Documents/CharacterCompanion/Players`; the session file has them too (`face`). They stay

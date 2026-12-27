@@ -32,6 +32,7 @@ signal tapped(at: Vector2i, tk: Dictionary)  # a tap (not a drag): the square, a
 var t: Dictionary
 var tex: Texture2D
 var walls: Array = []  # the map's walls: its doors drawn for a player (MapShade.draw_doors)
+var door_look := ""  # the map's own door look
 var _stops: Array = []  # the same, its grates known, for an area spell (core/area.gd walled)
 var dm_here := false
 var g0 := Vector2.ZERO  # the grid's corner on the picture, px
@@ -109,6 +110,7 @@ func renew(net) -> bool:
 	# host's a player who isn't at the table (the map sideways has them at its edge, ui/map_view.gd _bench).
 	toks = (rec.get("tokens", []) as Array).filter(func(tk): return not (tk is Dictionary) or (Bodies.look(tk, dm_here) != "gone" and (net.role != "host" or net.present(tk)))).duplicate(true)
 	walls = MapShade.Walls.of(rec)
+	door_look = MapShade.Walls.door_tex(rec)
 	_rough = MapShade.Walls.rough_of(rec)
 	_stops = MapShade.Walls.sight_walls(rec)
 	sq_feet = MP.feet(rec)
@@ -548,7 +550,7 @@ func _draw() -> void:
 		draw_rect(r, Color(lc, 0.6), false, 1.5 * K.S)
 	if not dm_here and not walls.is_empty():
 		MapShade.draw_doors(self, walls, func(p: Vector2) -> Vector2: return _off + (g0 + p * sq) * _scale,
-			Color(t.accent if t.has("accent") else Color("#d9a84f"), 0.95), _shade if _shade != null and _shade.visible else null)
+			Color(t.accent if t.has("accent") else Color("#d9a84f"), 0.95), _shade if _shade != null and _shade.visible else null, door_look)
 	_draw_area()
 	_draw_flashes()
 	_draw_auras()

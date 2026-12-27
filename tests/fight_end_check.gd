@@ -716,6 +716,16 @@ func _run() -> void:
 		# above left a line each for every screen, not shown in the history list: the upright phone's (+6) first.
 		var fxs: Array = net.combat_log.filter(func(e): return str(e.get("k", "")) == "fx")
 		eq("each teleport: an fx line, Misty Step's look, where it left and landed", fxs.map(func(e): return [e.fx, int(e.c2) - int(e.c)]), [["mist_step", 6], ["mist_step", -6], ["mist_step", 5]])
+		# When each line came is set here: the map plays only those of the last 8 seconds, and a busy
+		# laptop took longer than that to get here (2026-12-27: the first teleport was too old).
+		for e in fxs:
+			net._came[str(e.id)] = Time.get_unix_time_from_system() - 9.0
+		mv._bursts = []
+		mv._burst_seen = {}
+		mv._area_landed()
+		eq("teleports of 9 seconds ago: not played again", mv._bursts.filter(func(b): return b.has("tok")).size(), 0)
+		for e in fxs:
+			net._came[str(e.id)] = Time.get_unix_time_from_system()
 		mv._bursts = []
 		mv._burst_seen = {}
 		mv._area_landed()

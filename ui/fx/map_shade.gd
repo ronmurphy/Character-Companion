@@ -294,10 +294,11 @@ static func seen_part(walls: Array, shade) -> Array:
 				from_n = -1
 	return out
 
-static func draw_doors(c: CanvasItem, walls: Array, px: Callable, gold: Color, shade = null) -> void:
+# look: the map's own door look (Walls.door_tex). A secret door isn't drawn while it's shut.
+static func draw_doors(c: CanvasItem, walls: Array, px: Callable, gold: Color, shade = null, look := "") -> void:
 	var lw := maxf(1.5, 2.0 * K.S)
 	for w in walls:
-		if not (w is Dictionary) or str(w.get("k", "")) != "door":
+		if not (w is Dictionary) or str(w.get("k", "")) != "door" or Walls.secret_shut(w, look):
 			continue
 		var a: Vector2 = Walls.a_of(w)
 		var b: Vector2 = Walls.b_of(w)

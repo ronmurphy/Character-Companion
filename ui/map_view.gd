@@ -1316,7 +1316,7 @@ func _draw_walls(c: Control) -> void:
 		walls_edit.copy.draw(c)  # the colour copy's walls, up for the check, in place of the map's own
 		return
 	if not walls.is_empty() and not editing and not _dm_here():
-		MapShade.draw_doors(c, walls, _sq_px, Color(t.accent, 0.95), _shade if is_instance_valid(_shade) else null)
+		MapShade.draw_doors(c, walls, _sq_px, Color(t.accent, 0.95), _shade if is_instance_valid(_shade) else null, Walls.door_tex(current()))
 		return
 	if (walls.is_empty() and not editing) or not (editing or _dm_here()):
 		return

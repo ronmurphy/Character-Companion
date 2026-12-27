@@ -162,7 +162,9 @@ func _players_copy(net, ch: Dictionary, dir: String) -> void:
 		{"name": "Lurker", "art": "ghoul", "c": 1, "r": 1, "id": "lurk1", "hp": 22, "hp_max": 22},
 		{"name": "Tamsin Vale", "c": 3, "r": 3, "id": "tam1", "owner": net.my_id(), "hp": 9, "npc": "np9"}]
 	ch.maps[0]["npcs"] = [{"id": "np9", "name": "Really a Spy", "who": "the baron's spy", "key": "commoner"}]  # an NPC a player was given to play: still the DM's words
-	ch.maps[0]["walls"] = [Walls.make(Vector2(2, 0), Vector2(2, 3), "secret")]
+	# Tamsin at (3, 3): the wall on her left has a secret door in it, and behind it there's one she can't see.
+	ch.maps[0]["walls"] = [Walls.make(Vector2(2, 0), Vector2(2, 3)), Walls.make(Vector2(2, 3), Vector2(2, 4), "door").merged({"tex": "secret", "locked": true, "dc": 17}), Walls.make(Vector2(2, 4), Vector2(2, 8)),
+		Walls.make(Vector2(1, 0), Vector2(1, 8))]
 	net.combat_log = []
 	net.host(ch, func(): pass)
 	net.dm = "gabes-laptop"  # somebody else runs the game
@@ -177,7 +179,8 @@ func _players_copy(net, ch: Dictionary, dir: String) -> void:
 	eq("a player who hosts: the copy says so", before.contains("\"eyes\":\"player\""), before.left(300))
 	eq("nothing of a creature the History hasn't named, nor its secret check", not before.contains("Lurker") and not before.contains("lurk1") and not before.contains("Goblin"), before)
 	eq("the players' own tokens, without hit points", before.contains("tam1") and not before.contains("\"hp\""), before)
-	eq("no walls: a secret door would be among them", not before.contains("\"walls\"") and not before.contains("secret"))
+	var saw: Array = PH.state_at(PH.read(file)).walls.get("walls", [])
+	eq("the wall she sees, in one piece: not a word of its secret door, nor of the wall behind it", saw.size() == 1 and str(saw[0].k) == "wall" and [saw[0].a, saw[0].b].map(func(p): return [int(p[0]), int(p[1])]) == [[2, 0], [2, 8]] and not before.contains("secret") and not before.contains("\"dc\"") and not before.contains("locked"), saw)
 	eq("the round, not the list", before.contains("\"round\":1") and not before.contains("\"init\""))
 	net.log_put({"id": "h3", "k": "hit", "from": "Longsword (Tamsin Vale)", "to": "Goblin", "to_id": "gob1", "taken": 5, "type": "slashing", "monster": true, "hp": 2, "hp_max": 7, "how": "18 vs AC 15", "at": 1.0, "new_secret": 3,
 		"rolls": [{"t": "to hit d20 (12) + 6 = 18", "vs": "AC 15"}, {"t": "its save d20 (3) + 1 = 4", "dm": true}]})
@@ -200,9 +203,18 @@ func _players_copy(net, ch: Dictionary, dir: String) -> void:
 	net.log_put({"id": "ht", "k": "heal", "who": "Eri", "to": "Goblin", "tok": "gob1", "n": 2, "at": 3.6})
 	net.log_put({"id": "mk", "k": "mark", "by": "Eri", "dev": "dev-eri", "of": "h4", "about": "Longsword (Tamsin Vale) → Goblin", "text": "take that", "at": 4.0})
 	await _wait(0.3)
+	# She steps through to the other side: what she sees there is in it by the end, not a line for each step.
+	for tk in net.host_rec().tokens:
+		if tk.get("id", "") == "tam1":
+			tk.c = 1
+	net.tokens_changed(net.host_rec())
+	await _wait(1.2)
+	var so_far := PH.read(file).filter(func(e): return e.k == "walls").size()
 	net.stop()
 	await _wait(0.7)
 	var ev := PH.read(file)
+	var ws := ev.filter(func(e): return e.k == "walls")
+	eq("the walls again before the end, the one behind too; not at each step", so_far == 1 and ws.size() == 2 and ws[1].walls.size() == 2 and not JSON.stringify(ws).contains("secret"), [so_far, ws])
 	var hit: Array = ev.filter(func(e): return e.k == "log" and e.e.id == "h3")
 	eq("a hit in the words the player reads: no HP", hit.size() == 1 and hit[0].w == ["Longsword (Tamsin Vale) → Goblin", "5 slashing · Bloodied"] and hit[0].get("hurt") == "Bloodied", hit)
 	eq("only this device's own character's species and class, and no creature's kind", ev.filter(func(e): return e.k == "hero").map(func(e): return e.id) == [net.my_id()] and not ev.any(func(e): return e.k == "tok" and e.has("type")), ev.filter(func(e): return e.k == "hero"))

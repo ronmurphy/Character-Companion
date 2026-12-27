@@ -107,6 +107,14 @@ static func _keep_lock(x: Dictionary, w: Dictionary) -> void:
 	if str(x.get("k", "")) == "door" and (w.get("dc") is int or w.get("dc") is float):
 		x["dc"] = clampi(int(w.dc), 1, 40)
 
+# A secret door that's shut (the DM's Secret look, its own or the map's): to a player it's wall. No outline, no
+# card, no mark: the 3D view already hid it, the 2D map drew it in gold like any door (2026-12-27).
+static func secret_shut(w: Dictionary, def_door_tex := "") -> bool:
+	if str(w.get("k", "")) != "door" or not shut(w):
+		return false
+	var look := seg_tex(w)
+	return (look if look != "" else def_door_tex) == "secret"
+
 # Which side of a door (or any wall) a point is on, in squares: 1 or -1 (0: on its line).
 static func side_of(w: Dictionary, p: Vector2) -> int:
 	var a := a_of(w)

@@ -34,7 +34,7 @@ func _init(c := 0, r := 0) -> void:
 	rows = r
 
 static func secret(w: Dictionary) -> bool:
-	return Walls.seg_tex(w) == "secret" and Walls.shut(w)
+	return Walls.secret_shut(w)
 
 # The walls with the shut doors she'd open on her way open (locked: the locked ones too). A secret one is a
 # wall, because she can't see it.

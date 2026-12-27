@@ -4980,6 +4980,7 @@ func _draw_room_compass(c: Control) -> void:
 	# camera turned, held a tablet's 1st person at 28 fps on a 100-room map (Christmas, 2026-12-19).
 	var reach := (rad - 2.0 * K.S) / sc + 0.01
 	compass_checked = 0
+	var dm: bool = mv._dm_here()
 	for w in Walls.of(rec):
 		if not (w is Dictionary):
 			continue
@@ -4995,7 +4996,7 @@ func _draw_room_compass(c: Control) -> void:
 		var clipped := _clip_seg_to_circle(a, b, mid_px, rad - 2.0 * K.S)
 		if clipped.size() < 2:
 			continue
-		var wcol := Color(0.45, 0.78, 1.0, 0.9) if str(w.get("k", "")) == "door" else Color(t.text2, 0.75)
+		var wcol := Color(0.45, 0.78, 1.0, 0.9) if str(w.get("k", "")) == "door" and (dm or not Walls.secret_shut(w, Walls.door_tex(rec))) else Color(t.text2, 0.75)
 		c.draw_line(clipped[0], clipped[1], wcol, 2.0 * K.S, true)
 
 	var toks: Array = mv._tokens()

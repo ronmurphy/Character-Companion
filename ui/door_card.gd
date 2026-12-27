@@ -61,12 +61,13 @@ static func door_near(mv, p: Vector2, reach := 0.5) -> int:
 	var walls: Array = Walls.of(mv.current())
 	if walls.is_empty():
 		return -1
+	var look: String = Walls.door_tex(mv.current())
 	var q: Vector2 = mv.squares_at(p)
 	var best := -1
 	var best_d := reach  # squares: the outline is a third of a square across; a finger is wider
 	for k in walls.size():
 		var w = walls[k]
-		if not (w is Dictionary) or str(w.get("k", "")) != "door":
+		if not (w is Dictionary) or str(w.get("k", "")) != "door" or Walls.secret_shut(w, look):
 			continue
 		var d := q.distance_to(Geometry2D.get_closest_point_to_segment(q, Walls.a_of(w), Walls.b_of(w)))
 		if d < best_d and seen(mv, w):
