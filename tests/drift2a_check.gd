@@ -6,7 +6,7 @@ const Play := preload("res://core/play.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const DmDo := preload("res://core/dm_do.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
-const ALL_OF_THEM := 54
+const ALL_OF_THEM := 56
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -471,6 +471,23 @@ func _away_rest(net) -> void:
 	tap(_up(_label("Use it · 1d10")))
 	await _frames(8)
 	ok("asleep, a goliath's gift: asked at once, its dice in the attack's own", up and int(rr.add) > 0 and int(me.resources[0].used) == 1, [up, rr, sh._gift_wait])
+	var axe := atk(me, "Greataxe")
+	rr = {"lines": [], "add": 0, "maybe": 0}
+	sh._drain({"name": "Vampiric Touch"}, 6, rr)
+	sh._coat(axe, false, rr, {"key": "x", "shots": 0, "p": {"name": "Poison", "does": "a CON save", "once": true}})
+	sh._cleave_watch(axe.merged({"mastery": "Cleave", "cleave": "1d12 Slashing"}, true))
+	ok("…Vampiric Touch and a poisoned blade: said in the attack's own lines; Cleave: nothing left waiting", rr.lines.size() == 2 and rr.lines.all(func(l): return str(l[0]).begins_with("If it hits, ")) and [sh._drain_wait, sh._coat_wait, sh._cleave_wait] == [[], [], []], [rr.lines, sh._cleave_wait])
+	sh._slay({"name": "Longbow", "ammo": {"name": "Arrow of Slaying", "slay": "dragon"}}, rr)
+	await _frames(8)
+	up = _label("Yes, roll %s" % load("res://core/ammo.gd").SLAY.dice) != null
+	tap(_up(_label("No")))
+	await _frames(8)
+	sh._turn_rider(axe, false, rr, net, "Divine Strike", {"dice": "1d8", "type": "radiant", "picks": ["radiant", "necrotic"], "any": true}, "slashing")
+	await _frames(8)
+	up = up and _label_with("Divine Strike · ") != null
+	tap(_up(_label("Radiant")))
+	await _frames(8)
+	ok("…a slaying arrow and Divine Strike's type: asked at once", up and int(rr.add) > 0 and sh._slay_wait.is_empty() and sh._strike_wait.is_empty(), [up, rr])
 	sh.queue_free()
 	await _frames()
 	me = hero("Rogue", 5, [weapon("Shortsword", "1d6", "Piercing", ["Finesse", "Light"])], "2024", {"features": [{"name": "Sneak Attack"}, {"name": "Cunning Strike"}]})
