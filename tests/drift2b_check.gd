@@ -8,7 +8,7 @@ const Hide := preload("res://core/hide.gd")
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
-const ALL_OF_THEM := 60
+const ALL_OF_THEM := 61
 
 var mv  # the wide map (a member: a lambda keeps a local's value from when it was made)
 
@@ -28,6 +28,7 @@ func _run() -> void:
 	await _small_ones(net)
 	await _no_answer()
 	_screen_on()
+	_two_hands()
 	net.fight = {}
 	net.role = ""
 	await _frames()
@@ -564,3 +565,12 @@ func _screen_on() -> void:
 				l.stop()
 		ok("the screen is kept on for an answer, and let go: %s" % x, on[-1] and not l._awake, [on, l._awake])
 	l.free()
+
+# ---------- a PDF's own Versatile weapon ----------
+
+func _two_hands() -> void:
+	var it: Dictionary = load("res://core/import_pdf.gd")._item({"name": "Oathkeeper", "qty": 1, "weight": 3.0, "attuned": false}, 0,
+		{"name": "Oathkeeper", "damage": "1d8+3 Slashing", "notes": "Martial, Versatile (1d10)"})
+	it["equipped"] = true
+	var a := atk(hero("Fighter", 5, [it]), "Oathkeeper")
+	ok("a PDF's weapon the free lists don't have keeps its two-handed die", it.weapon.versatile == "1d10" and str(a.get("damage", "")).contains("1d10"), [it.weapon, a])
