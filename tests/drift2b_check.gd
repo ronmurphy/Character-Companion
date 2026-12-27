@@ -8,7 +8,7 @@ const Hide := preload("res://core/hide.gd")
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
-const ALL_OF_THEM := 82
+const ALL_OF_THEM := 83
 
 var mv  # the wide map (a member: a lambda keeps a local's value from when it was made)
 
@@ -20,6 +20,7 @@ func _run() -> void:
 	net.save_cb = func(): pass
 	await _stripes(net)
 	await _drag_3d(net)
+	_one_look()
 	await _fog_3d(net)
 	await _swirl(net)
 	await _pinched(net)
@@ -204,6 +205,25 @@ func _drag_3d(net) -> void:
 	mv.set_view_mode("2d")
 	mv.queue_free()
 	await _frames()
+
+# The way round a long wall, asked again at every square of a drag: found with one search, as its feet are, not two.
+func _one_look() -> void:
+	var walls := Walls.clean([{"a": [15, 0], "b": [15, 24], "k": "wall"}, {"a": [4, 8], "b": [12, 8], "k": "wall"}])
+	var from := Vector2i(4, 5)
+	var to := Vector2i(24, 5)
+	var best := [1 << 40, 1 << 40]  # the feet, the way: the best of eight, turn about (other checks run beside this one)
+	var way := []
+	for i in 8:
+		var t0 := Time.get_ticks_usec()
+		var feet := Walls.walk(walls, from, to, 30, 30, 2)
+		var t1 := Time.get_ticks_usec()
+		way = Walls.walk_path(walls, from, to, 30, 30, 2)
+		best = [mini(best[0], t1 - t0), mini(best[1], Time.get_ticks_usec() - t1)]
+		if way.size() != int(feet.steps):
+			way = []
+	var at := [from] + way
+	var walked := range(way.size()).all(func(i): return Fight.squares_between(at[i], at[i + 1]) == 1 and not Walls.blocks(walls, at[i], at[i + 1], 2))
+	ok("a drag round a long wall: the way takes one search, and it's a walk as long as its feet", way.size() > 20 and way[-1] == to and walked and best[1] < best[0] * 1.5, [best, way])
 
 # ---------- the Fog tool's buttons in 3D: the same as on the flat map ----------
 

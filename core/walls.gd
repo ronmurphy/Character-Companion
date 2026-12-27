@@ -243,8 +243,8 @@ static func walk_steps(walls: Array, from: Vector2i, to: Vector2i, cols := 0, ro
 	return int(walk(walls, from, to, cols, rows, n, nogo).get("steps", -1))
 
 # The cheapest walk there: {steps, rough (how many of them are rough), cost (in squares of movement)}, {} when it's
-# shut off. foot: as reach.
-static func walk(walls: Array, from: Vector2i, to: Vector2i, cols := 0, rows := 0, n := 1, nogo := {}, foot := {}) -> Dictionary:
+# shut off. foot: as reach. way: filled with its squares after `from`, when it had to look for one (walk_path).
+static func walk(walls: Array, from: Vector2i, to: Vector2i, cols := 0, rows := 0, n := 1, nogo := {}, foot := {}, way := []) -> Dictionary:
 	var plain := maxi(1, int(foot.get("a", 1)))
 	var straight := maxi(absi(to.x - from.x), absi(to.y - from.y))
 	var rough: Dictionary = foot.get("rough", {})
@@ -257,6 +257,7 @@ static func walk(walls: Array, from: Vector2i, to: Vector2i, cols := 0, rows := 
 	var out := {"steps": 0, "rough": 0, "cost": int(s.got[to])}
 	var at := to
 	while at != from:
+		way.push_front(at)
 		out.steps += 1
 		out.rough += 1 if nogo_hits(rough, at, n) else 0
 		at = s.prev[at]
@@ -265,7 +266,8 @@ static func walk(walls: Array, from: Vector2i, to: Vector2i, cols := 0, rows := 
 # The squares of that walk, after `from`: straight, diagonal first, when that costs no more; else the way round it counts.
 # [] when it's shut off.
 static func walk_path(walls: Array, from: Vector2i, to: Vector2i, cols := 0, rows := 0, n := 1, nogo := {}, foot := {}) -> Array:
-	var w := walk(walls, from, to, cols, rows, n, nogo, foot)
+	var way := []
+	var w := walk(walls, from, to, cols, rows, n, nogo, foot, way)
 	if w.is_empty():
 		return []
 	var path := []
@@ -278,12 +280,7 @@ static func walk_path(walls: Array, from: Vector2i, to: Vector2i, cols := 0, row
 		at = nx
 	if open and path_cost(path, n, foot) <= int(w.cost):
 		return path
-	var prev: Dictionary = _spread(walls, from, int(w.cost), cols, rows, n, nogo, foot, to).prev
-	path = []
-	while at != from:
-		path.push_front(at)
-		at = prev[at]
-	return path
+	return way
 
 # What a path (the squares stepped onto) costs, in squares of movement. foot: as reach.
 static func path_cost(path: Array, n := 1, foot := {}) -> int:
