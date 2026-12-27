@@ -459,7 +459,8 @@ func _empowered() -> void:
 		for y in x.rolls:
 			t = str(y.t) if str(y.t).begins_with("damage") else t
 		return Meta.dice_in(t.trim_prefix("damage ")).vals.reduce(func(a, b): return a + b, 0) == int(x.dmg)), r)
-	var logged: Array = r.sent.filter(func(x): return str(x.get("log", "")) != "")
+	# (Every attack has an id since 2026-12-26: the one its point waits on.)
+	var logged: Array = r.sent.filter(func(x): return ss._emp_wait.any(func(w): return str(w.log) == str(x.get("log", "-"))))
 	ok("…the ray it went on goes with its History line's id", logged.size() == 1, logged)
 	# The attack missed: the point back; a hit after all: spent again.
 	var id := str(logged[0].log) if logged.size() else ""
