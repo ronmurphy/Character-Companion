@@ -6985,7 +6985,7 @@ func _wait_note() -> void:
 # 2024: "If you somehow end a turn in a space with another creature, you have the Prone condition … unless you are Tiny or
 # are of a larger size than the other creature." e: whose turn ends; its id when it went down so, else "". Not one that
 # flies over them (the map has no heights), one that may share a space (a ghost, a swarm), nor a smaller one with a
-# bigger one of its own side: a rider. One the players don't see tells them nothing: the DM reads it.
+# bigger one of its own side: a rider; nor one that's been swallowed or engulfed. One the players don't see tells them nothing: the DM reads it.
 func _shares_space(e: Dictionary, fly: bool) -> String:
 	var id := str(e.get("id", ""))
 	var tk := table_token(id)
@@ -6994,6 +6994,8 @@ func _shares_space(e: Dictionary, fly: bool) -> String:
 		return ""
 	var mine: int = Footing.rank(self, tk)
 	if mine == 0 or fly or Footing._through(tk) or Footing.monster_flies(tk, false) or "Prone" in load("res://ui/hit_card.gd")._immune_to(Monsters.of(tk)):
+		return ""
+	if TurnHarm.of(e).any(func(h): return str(h.get("tie", "")) in ["Swallowed", "Engulfed"]):
 		return ""
 	var rec := host_rec()
 	var on_it := table_tokens().filter(func(o): return o is Dictionary and (role != "host" or present(o)) and Footing.rank(self, o) >= mine \

@@ -7,7 +7,7 @@ const Checks := preload("res://core/checks.gd")
 const Sight := preload("res://core/sight.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const MapView := preload("res://ui/map_view.gd")
-const THESE := 118
+const THESE := 120
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -188,6 +188,10 @@ func _shared() -> void:
 	ok("…a rat under Eri's feet: no", not ends.call("rat") and not ends.call("eri"), [_conds(net, "rat"), _conds(net, "eri")])
 	at.call("eri", 11, 11)
 	ok("Eri in an ogre's space: Prone, her turn over", ends.call("eri"), _conds(net, "eri"))
+	for tie in ["Swallowed", "Engulfed"]:
+		Fight.entry(net.fight, "eri")["harm"] = [{"name": tie, "dice": "3d6", "type": "acid", "at": "start", "tie": tie}]
+		ok("…%s: she's in there for a reason, no" % tie.to_lower(), not ends.call("eri"), _conds(net, "eri"))
+		Fight.entry(net.fight, "eri").erase("harm")
 	by.og["hide"] = true
 	net.combat_log = []
 	ok("…a hidden ogre: nothing on her, and a line for the DM alone", not ends.call("eri") and net.combat_log.any(func(e): return str(e.get("text", "")).contains("Ogre's space") and e.get("dm_only", false) == true) \
