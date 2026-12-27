@@ -5,7 +5,7 @@ extends "res://tests/mastery_check.gd"
 const Play := preload("res://core/play.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
-const ALL_OF_THEM := 15
+const ALL_OF_THEM := 21
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -16,6 +16,7 @@ func _run() -> void:
 	await _two_swings(net)
 	await _rays(net)
 	await _near(net)
+	await _steed(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -188,3 +189,52 @@ func _near(net) -> void:
 			sh.queue_free()
 			await _frames()
 		ok("%s: the one near by, but not another fight's, nor one behind a wall" % nm, got == [true, false, false], got)
+
+# ---------- the steed's attack ----------
+
+func _steed(net) -> void:
+	var me := hero("Fighter", 13, [], "2024", {"features": [{"name": "Studied Attacks"}]})
+	var sh = await _sheet(net, me)
+	var hooves := {"name": "Hooves", "hit": 5, "dice": "1d8 + 3", "type": "bludgeoning"}
+	var attack := func(want: Callable) -> Dictionary:  # what went to the DM, or its line in History for a natural 1
+		for i in 80:
+			seed(300 + i)
+			net.combat_log = []
+			sent(net)
+			await sh.steed_attack(hooves)
+			await _frames(3)
+			var a := attacks_in(sent(net))
+			var x: Dictionary = a[0] if a.size() else (net.combat_log[0] if net.combat_log.size() else {})
+			if want.call(x, a.size() > 0):
+				return x
+		return {}
+	var one: Dictionary = await attack.call(func(_x, went): return not went)
+	ok("the steed's natural 1: a line in History, as any other's", str(one.get("from", "")) == "Steed's Hooves (Eri)" and one.get("miss", false) == true and str(one.rolls).contains("d20 (1) + 5 = 6"), one)
+	ok("…and no Studied Attacks for its rider", sh._studied.is_empty(), sh._studied)
+	var plain: Dictionary = await attack.call(func(x, went): return went and not x.crit)
+	ok("nothing on the target: one d20, its dice once", not str(plain.rolls).contains("dvantage") and str(plain.rolls).contains("1d8") and plain.critical == false, plain.get("rolls"))
+	Fight.set_cond(net.fight, "g1", "Paralyzed", true)
+	var held: Dictionary = await attack.call(func(x, went): return went and not x.crit)
+	ok("a paralyzed target: advantage, and a critical hit if it hits", str(held.rolls).contains("Advantage: ") and str(held.rolls).contains("Goblin is paralyzed") and str(held.rolls).contains("2d8") and held.critical == true, held.get("rolls"))
+	Fight.entry(net.fight, "g1").conds = []
+	Fight.mast_put(net.fight, "g1", {"p": "Vex", "by": "eri", "uid": "v1"})
+	Play.set_condition(me, "Poisoned", true)
+	var mine: Dictionary = await attack.call(func(x, went): return went and not x.crit)
+	ok("what's the rider's own isn't the steed's: Vex, their Poisoned", not str(mine.rolls).contains("dvantage") and not sh._target_fx({"steed": true}).get("adv", []).size(), mine.get("rolls"))
+	# With the player's own dice: the pad says to roll two.
+	Fight.set_cond(net.fight, "g1", "Paralyzed", true)
+	RollPad.set_real_dice(true)
+	sent(net)
+	sh.steed_attack(hooves)
+	await _frames()
+	var says := _label_with("roll two d20s and keep the higher") != null
+	for i in 2:
+		for p in root.get_children():
+			if p.get_script() == RollPad:
+				p._finish({"n": 14} if i == 0 else {"app": true})
+		await _frames(6)
+	RollPad.set_real_dice(false)
+	var typed := attacks_in(sent(net))
+	ok("…with their own dice: the pad says two d20s, and the one they kept counts", says and typed.size() == 1 and int(typed[0].roll) == 19 and str(typed[0].rolls).contains("you kept 14"), [says, typed])
+	sh.queue_free()
+	await _frames()

@@ -2707,7 +2707,10 @@ func _target_fx(a := {}) -> Dictionary:
 	var own: Array = a.get("disFrom", []) if a.get("disFrom") is Array else []
 	var net = _table()
 	var opp: bool = a.get("opp", false) == true
+	var steed: bool = a.get("steed", false) == true  # its attack (steed_attack): what's on the target only, nothing of mine
 	if net == null or not (net.fight is Dictionary) or net.fight.is_empty() or not (opp or a.get("readied", false) == true or TargetPick.wanted(get_tree())):
+		if steed:
+			return {}
 		# Off my turn: not my last target's conditions (an opportunity attack's are the one leaving's, aimed at by
 		# ui/opp_card.gd: the SRD read, 2026-12-25, a Prone one crawling off gave no advantage); an ally's Help on it
 		# still counts.
@@ -2728,7 +2731,7 @@ func _target_fx(a := {}) -> Dictionary:
 	var conds: Array = Fight.entry(net.fight, str(tg.get("id", ""))).get("conds", [])
 	if Fight.lit(Fight.entry(net.fight, str(tg.get("id", "")))):
 		conds = conds.filter(func(c): return str(c.get("n", "") if c is Dictionary else c) != "Invisible")  # Faerie Fire, Starry Wisp: it "can't benefit" from it
-	if ItemPlay.sees_invisible(ch):
+	if ItemPlay.sees_invisible(ch) and not steed:
 		conds = conds.filter(func(c): return (str(c.get("n", "")) if c is Dictionary else str(c)) != "Invisible")
 	var f := TargetPick.table_toks(get_tree())
 	var gap := TargetPick.gap(f.toks[f.mine], tg) if f.mine >= 0 else 1
@@ -2740,6 +2743,8 @@ func _target_fx(a := {}) -> Dictionary:
 	var dis: Array = own + r.dis
 	if load("res://core/monsters.gd").blurred(tg, conds.map(func(c): return str(c.n))):
 		dis.append("%s is blurred" % str(tg.get("name", "the target")))
+	if steed:
+		return {"adv": r.adv, "dis": dis, "crit": r.crit}
 	# An ally's Help on it (core/fight.gd help_for): advantage on my first attack on it.
 	var adv: Array = (r.adv as Array).duplicate()
 	var hf := _help_fx(net)
@@ -2980,6 +2985,13 @@ func _ready_held() -> Array:
 	var was: String = Play.end_concentration(ch) if Play.concentration(ch) != "" else ""
 	return [["%s ends: holding a readied spell takes your concentration" % was, t.text2]] if was != "" else []
 
+# With real dice, two d20s: what the pad asks for, and what to say of the one they kept. r: core/play.gd roll_d20's.
+static func _two_dice(r: Dictionary) -> String:
+	return "%s: roll two d20s and keep the %s. (%s)" % ["Advantage" if r.mode == "adv" else "Disadvantage", "higher" if r.mode == "adv" else "lower", r.why] if r.mode != "" else ""
+
+static func _kept(r: Dictionary, n: int) -> String:
+	return "%s (%s): you kept %d" % ["Advantage" if r.mode == "adv" else "Disadvantage", r.why, n] if r.mode != "" else ""
+
 # A d20 roll: [text "d20 (14) + 5 = 19", total, the d20 that counts, lines [[text, Color]...]
 # to show before it (advantage, disadvantage, exhaustion, an automatic fail), its mode].
 # With real dice (Settings → Dice), the number pad asks what the d20 showed (ui/roll_pad.gd);
@@ -2998,10 +3010,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	var r := Play.roll_d20(ch, kind, ab, extra, more)
 	_gave_up = r.get("brutal", false) == true
 	if RollPad.real_dice():
-		var note := ""
-		if r.mode != "":
-			note = "%s: roll two d20s and keep the %s. (%s)" % ["Advantage" if r.mode == "adv" else "Disadvantage", "higher" if r.mode == "adv" else "lower", r.why]
-		var got: Dictionary = await RollPad.ask(get_tree(), t, title if title != "" else kind.capitalize(), "d20", bonus - int(r.minus), note)
+		var got: Dictionary = await RollPad.ask(get_tree(), t, title if title != "" else kind.capitalize(), "d20", bonus - int(r.minus), _two_dice(r))
 		# A halfling's 1: rolled again, and the new roll counts (core/play.gd lucky).
 		got = await RollPad.lucky_again(get_tree(), t, title if title != "" else kind.capitalize(), bonus - int(r.minus), got, Play.lucky(ch), str(r.mode))
 		if got.has("cancel"):
@@ -3010,7 +3019,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 		if got.has("n"):
 			r.d = int(got.n)
 			r.dice = [r.d]
-			r.line = ("%s (%s): you kept %d" % ["Advantage" if r.mode == "adv" else "Disadvantage", r.why, r.d]) if r.mode != "" else ""
+			r.line = _kept(r, r.d)
 			if got.has("luck"):
 				r.line = (str(r.line) + ". " if str(r.line) != "" else "") + str(got.luck)
 			if kind == "check" and more.get("prof", false) == true:
@@ -3519,14 +3528,16 @@ static func _hit_rolls(h: Array) -> Array:
 
 # A natural 1 never reaches the DM (a miss the player's own dice settle): its History line from here,
 # "Scimitar (Sela) → Goblin 1 · missed", with the d20.
-func _nat1_said(what: String, h: Array, at := {}) -> void:
+# mine: not the steed's, whose miss gives no Studied Attacks.
+func _nat1_said(what: String, h: Array, at := {}, mine := true) -> void:
 	var net = _table()
 	if net == null or net.role == "" or net.is_dm():
 		return
 	var tg: Dictionary = net.my_target() if at.is_empty() else at
 	if tg.is_empty():
 		return
-	_studied_miss(net, {"to_id": str(tg.get("id", "")), "nat1": true})
+	if mine:
+		_studied_miss(net, {"to_id": str(tg.get("id", "")), "nat1": true})
 	_dice_go()
 	_hand.then(net.log_put.bind({"k": "hit", "from": "%s (%s)" % [what, str(U.dg(ch, "identity").get("name", ""))], "to": str(tg.get("name", "")), "art": str(tg.get("art", "")),
 		"monster": true, "miss": true, "undone": false, "rolls": _hit_rolls(h), "at": Time.get_unix_time_from_system()}))
@@ -10543,31 +10554,38 @@ func steed_attack(a: Dictionary) -> void:
 		return
 	# Real dice: the number pad; tapped away, no attack (as yours: _d20). "Roll it for me": the app's
 	# d20 (the sweep, 2026-12-17: a closed pad rolled the app's d20 and sent the attack all the same).
-	var d := 0
+	var fx := _target_fx({"steed": true})
+	var r := Play.roll_d20({}, "attack", "", "", fx)  # ({}: nobody's sheet, its own roll)
 	if RollPad.real_dice():
-		var got: Dictionary = await RollPad.ask(get_tree(), t, nm + " to hit", "d20", int(a.hit))
+		var got: Dictionary = await RollPad.ask(get_tree(), t, nm + " to hit", "d20", int(a.hit), _two_dice(r))
 		if got.has("cancel"):
 			return
-		d = clampi(int(got.get("n", 0)), 0, 20)
-	if d <= 0:
-		d = randi_range(1, 20)
-		_hand.add_d20({"d": d, "dice": [d]})
-		_dice_go.call_deferred()
+		var n := clampi(int(got.get("n", 0)), 0, 20)
+		if n > 0:
+			r.merge({"d": n, "dice": [n], "real": true, "line": _kept(r, n)}, true)
+	var d := int(r.d)
+	_hand.add_d20(r)
+	_dice_go.call_deferred()
 	DiceMoment.d20(get_tree(), ch, _hand, d, "attack")
 	var hit := d + int(a.hit)
 	_dice_said = _said_for("attack", nm, hit)
+	var pre := [[str(r.line), t.success if r.mode == "adv" else (t.danger if r.mode == "dis" else t.text2)]] if str(r.line) != "" else []
+	var h := ["To hit: d20 (%d) %s %d = %d%s" % [d, "+" if int(a.hit) >= 0 else "−", absi(int(a.hit)), hit, "  natural 20!" if d == 20 else ""], hit, d, pre, str(r.mode), false, r.dice]
 	if d == 1:
-		_toast(nm + at, [["d20 (1): a miss", hit_col()]], [[str(hit), hit_col()]])
+		_toast(nm + at, pre + [["d20 (1): a miss", hit_col()]], [[str(hit), hit_col()]])
+		_nat1_said(nm, h, {}, false)
 		return
+	var auto: bool = d != 20 and fx.get("crit", false) == true
 	var dice := str(a.dice)
-	if d == 20:
+	if d == 20 or auto:
 		var m := RegEx.create_from_string("^(\\d+)d(\\d+)").search(dice)
 		if m != null:
 			dice = "%dd%s" % [int(m.get_string(1)) * 2, m.get_string(2)] + dice.substr(m.get_end())
 	var dm: Array = await _roll_text_real(dice, nm + " damage")
-	_send_attack(nm, hit, d == 20, int(dm[1]), str(a.type), false, {"steed": true, "rolls": [CombatLog.roll("to hit", "d20 (%d) %s %d = %d" % [d, "+" if int(a.hit) >= 0 else "−", absi(int(a.hit)), hit]),
-		CombatLog.roll("damage", str(dm[0]))]})
-	_toast(nm + at, [["To hit: d20 (%d) + %d = %d%s" % [d, int(a.hit), hit, "  natural 20!" if d == 20 else ""], hit_col()], ["Damage: %s %s" % [dm[0], str(a.type)], dmg_col()]],
+	_send_attack(nm, hit, d == 20, int(dm[1]), str(a.type), false, {"steed": true, "critical": d == 20 or auto, "rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))]})
+	if auto:
+		pre.append(["A critical hit if it hits: it can't move and it's within 5 ft (its dice doubled)", t.accent])
+	_toast(nm + at, pre + [[h[0], hit_col()], ["Damage: %s %s" % [dm[0], str(a.type)], dmg_col()]],
 		[[str(hit), hit_col()], [" / ", t.text2], [str(dm[1]), dmg_col()]])
 
 # Cast a spell from an item (core/item_spells.gd; the user's picks A and C, 2026-12-13): the free
