@@ -8,7 +8,7 @@ const Hide := preload("res://core/hide.gd")
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
-const ALL_OF_THEM := 42
+const ALL_OF_THEM := 47
 
 var mv  # the wide map (a member: a lambda keeps a local's value from when it was made)
 
@@ -25,6 +25,7 @@ func _run() -> void:
 	await _pinched(net)
 	await _healing(net)
 	await _goggles(net)
+	await _small_ones(net)
 	net.fight = {}
 	net.role = ""
 	await _frames()
@@ -351,4 +352,59 @@ func _goggles(net) -> void:
 	ok("Darkvision put on with the map open: the goblins there are seen", seen.call() == ["eri", "g1", "g2", "g3"], seen.call())
 	ok("…and the button says so", chip.call())
 	up.queue_free()
+	await _frames()
+
+# ---------- the smaller ones: aims and closed squares in 3D, the bead on the upright phone ----------
+
+func _small_ones(net) -> void:
+	_my_go(net)
+	var toks: Array = net.ch.maps[0].tokens
+	net.ch.maps[0].grid = {"x": 0.0, "y": 0.0, "w": 1.0 / 30, "h": 1.0 / 30, "across": 30, "down": 30}
+	toks[0].erase("target")
+	toks[1]["target"] = "eri"
+	toks[3].c = 25
+	await _wide(net)
+	mv.size = Vector2(1280, 760)
+	mv.set_view_mode("2d")
+	await _frames(6)
+	var flat: Array = mv._shut_marks.duplicate()
+	mv.set_view_mode("iso")
+	await _frames(6)
+	var v3 = mv._view3d
+	var arrows := func(sel: int) -> int:
+		mv._sel = sel
+		v3._sync_targets_and_overlays(mv.current(), mv._tokens())
+		await _frames()
+		return v3._targets_root.get_child_count()
+	var n := [await arrows.call(1), await arrows.call(0), await arrows.call(2)]
+	ok("3D: an arrow with who aims selected, and with who's aimed at; none for another", n == [1, 1, 0], n)
+	var shut: Array = v3._compute_active_reach(mv.current(), mv._tokens()).get("shut", [])
+	ok("3D: the goblins' closed squares have the flat map's sign", flat == [Vector2i(6, 5)] and shut == flat, [flat, shut])
+	mv.set_view_mode("2d")
+	mv.queue_free()
+	await _frames()
+	# The bead.
+	net.map_in = true
+	net.combat_log = []
+	var pic: Control = load("res://ui/map_still.gd").make(net, net.ch, Themes.get_theme("obsidian"))
+	root.add_child(pic)
+	pic.size = Vector2(400, 400)
+	await _frames()
+	var e := {"id": "a1", "k": "area", "who": "Eri", "name": "Fireball", "fx": "fire_ball", "dt": "fire", "at": Time.get_unix_time_from_system(), "shape": "sphere", "feet": 20, "c": 12.0, "r": 9.0, "mx": 12.0, "my": 9.0, "fc": 5.5, "fr": 5.5}
+	net.combat_log.append(e)
+	pic._process(0.5)
+	await _frames(2)
+	var f: Dictionary = pic._flashes[0] if pic._flashes.size() else {}
+	ok("upright, a Fireball: the bead flies from the caster first, no fire yet", f.get("from") == Vector2(5.5, 5.5) and is_instance_valid(f.get("rect")) and not f.rect.visible, f)
+	if f.has("rect"):
+		f.t0 = int(f.t0) - 700
+	pic.queue_redraw()
+	await _frames(2)
+	var age: float = (f.rect.material as ShaderMaterial).get_shader_parameter("age") if f.has("rect") else -1.0
+	ok("…then the fire, from its start", f.has("rect") and f.rect.visible and age < 0.5, [age, f])
+	net.combat_log = [e.merged({"id": "a2"}, true)]
+	net.combat_log[0].erase("fc")
+	pic._process(0.5)
+	ok("…one from the caster (a cone): at once", pic._flashes.size() == 2 and pic._flashes[1].rect.visible, pic._flashes)
+	pic.queue_free()
 	await _frames()

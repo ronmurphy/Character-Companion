@@ -1834,17 +1834,7 @@ func _draw_bursts(c: Control) -> void:
 		if age < 0.0 and b.from == null:
 			continue  # waiting its turn (a teleport's arrival)
 		if age < 0.0:
-			# The bead: an arc from the caster, a short trail behind it.
-			var a0: Vector2 = _off + (g[0] + b.from * g[1]) * _scale
-			var hgt := a0.distance_to(at) * 0.18
-			for k in 10:
-				var f := clampf(el / fly - k * 0.03, 0.0, 1.0)
-				var pp := a0.lerp(at, f) + Vector2(0, -sin(f * PI) * hgt)
-				c.draw_circle(pp, maxf(1.0, (11.0 - k) * K.S), Color(1, 0.55, 0.15, 0.55 - k * 0.05))
-			var f0 := clampf(el / fly, 0.0, 1.0)
-			var pos := a0.lerp(at, f0) + Vector2(0, -sin(f0 * PI) * hgt)
-			c.draw_circle(pos, 13 * K.S, Color(1, 0.6, 0.2, 0.6))
-			c.draw_circle(pos, 8 * K.S, Color(1, 0.95, 0.8))
+			SpellFx.bead(c, _off + (g[0] + b.from * g[1]) * _scale, at, el / fly, K.S)
 		elif has_fx:
 			var rect := _fx_rect(b)
 			var to_px := func(q: Vector2) -> Vector2: return _off + (g[0] + q * g[1]) * _scale
@@ -2275,12 +2265,7 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 			inside[q] = true
 			var ctr := _square_center(q)
 			c.draw_rect(Rect2(ctr - side / 2.0 + Vector2.ONE, side - Vector2.ONE * 2), col)
-	if mt < 0 and foot.size():  # your own turn: an enemy you'd walk through but for the rules wears a "no way" sign
-		for q in foot.shut:
-			for d in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
-				if inside.has(q + d) and not foot.shut.has(q + Vector2i.UP) and not foot.shut.has(q + Vector2i.RIGHT):
-					_shut_marks.append(q)
-					break
+	_shut_marks = shut_marks(foot, inside) if mt < 0 else []
 	# Its edge goes round the squares it can reach, not one square across the walls (the user,
 	# 2026-12-11: "it's just a blue 'frame'": outside a room the old frame had nothing in it).
 	var edge := Color(col, 0.7)
@@ -2317,14 +2302,26 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 # right of their squares, over the tokens.
 var _shut_marks := []
 
+# Your own turn: an enemy you'd walk through but for the rules wears a "no way" sign. foot: footing's; inside: the lit squares.
+static func shut_marks(foot: Dictionary, inside: Dictionary) -> Array:
+	var out := []
+	for q in foot.get("shut", {}):
+		for d in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+			if inside.has(q + d) and not foot.shut.has(q + Vector2i.UP) and not foot.shut.has(q + Vector2i.RIGHT):
+				out.append(q)
+				break
+	return out
+
+static func shut_sign(c: Control, at: Vector2, r: float) -> void:
+	c.draw_circle(at, r, Color(0.1, 0.08, 0.08, 0.95))
+	c.draw_arc(at, r, 0, TAU, 20, Color(0.92, 0.33, 0.27), r * 0.28, true)
+	c.draw_line(at + Vector2(-r, r) * 0.6, at + Vector2(r, -r) * 0.6, Color(0.92, 0.33, 0.27), r * 0.28, true)
+
 func _draw_shut(c: Control) -> void:
 	var side: Vector2 = _grid()[1] * _scale
 	var r := clampf(side.x * 0.13, 4 * K.S, 9 * K.S)
 	for q in _shut_marks:
-		var at := _square_center(q) + Vector2(side.x, -side.y) * 0.36
-		c.draw_circle(at, r, Color(0.1, 0.08, 0.08, 0.95))
-		c.draw_arc(at, r, 0, TAU, 20, Color(0.92, 0.33, 0.27), r * 0.28, true)
-		c.draw_line(at + Vector2(-r, r) * 0.6, at + Vector2(r, -r) * 0.6, Color(0.92, 0.33, 0.27), r * 0.28, true)
+		shut_sign(c, _square_center(q) + Vector2(side.x, -side.y) * 0.36, r)
 
 # A label over a token's squares (centred on `mid`, just above `top`; below them, `tall` down, when
 # the turn order's bar is there).

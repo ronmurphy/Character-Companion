@@ -183,7 +183,7 @@ func _ready() -> void:
 # none: the shape flashes and fades.
 const FLASH_S := 2.2
 var _back: Control  # the map's picture, behind the effects
-var _flashes: Array = []  # [{area, t0, fx, dt, feet, mid, rect}]
+var _flashes: Array = []  # [{area, t0, fx, dt, feet, mid, rect, from}]
 var _swings: Array = []  # attacks playing (ui/fx/attack_fx.gd start)
 var _flash_seen := {}
 var _flash_check := 0.0
@@ -216,10 +216,13 @@ func _process(d: float) -> void:
 							"dt": str(e.get("dt", "")), "feet": int(e.get("feet", 20))}
 						if e.has("mx"):
 							f["mid"] = Vector2(float(e.mx), float(e.my))
+							if e.has("fc"):
+								f["from"] = Vector2(float(e.fc), float(e.get("fr", 0)))  # it flies there first
 						if SpellFx.shader(f.fx) != null:
 							var r := ColorRect.new()
 							r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 							r.show_behind_parent = true
+							r.visible = not f.has("from")
 							r.material = SpellFx.material(f.fx, f.dt, f.area)
 							add_child(r, false, Node.INTERNAL_MODE_FRONT)
 							f["rect"] = r
@@ -354,6 +357,14 @@ func _draw_flashes() -> void:
 				rect.size = Vector2(side, side)
 				(rect.material as ShaderMaterial).set_shader_parameter("age", maxf(age, 0.0))
 			continue
+		if f.has("from"):  # the bead first, as on the map sideways
+			age -= SpellFx.FLY
+			if is_instance_valid(rect):
+				rect.visible = age >= 0.0
+			if age < 0.0:
+				keep.append(f)
+				SpellFx.bead(self, _off + (g0 + f.from * sq) * _scale, _off + (g0 + f.mid * sq) * _scale, 1.0 + age / SpellFx.FLY, K.S)
+				continue
 		if age > (SpellFx.LIFE if rect != null else FLASH_S):
 			if rect != null and is_instance_valid(rect):
 				rect.queue_free()

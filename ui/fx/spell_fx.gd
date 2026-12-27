@@ -233,6 +233,16 @@ static func rect_for(area: Dictionary, sq_feet: int, to_px: Callable, sq_px: flo
 	var s := Vector2(half, half) * 2.4
 	return Rect2(at - s / 2.0, s)
 
+# The bead to where an area lands (the wide map's and the upright phone's): an arc from the caster, a short trail behind
+# it. f: how far it is, 0 to 1; k_s: the screen's scale (ui/kit.gd S).
+static func bead(c: CanvasItem, a: Vector2, b: Vector2, f: float, k_s: float) -> void:
+	var on := func(x: float) -> Vector2: return a.lerp(b, x) + Vector2(0, -sin(x * PI) * a.distance_to(b) * 0.18)
+	for k in 10:
+		c.draw_circle(on.call(clampf(f - k * 0.03, 0.0, 1.0)), maxf(1.0, (11.0 - k) * k_s), Color(1, 0.55, 0.15, 0.55 - k * 0.05))
+	var at: Vector2 = on.call(clampf(f, 0.0, 1.0))
+	c.draw_circle(at, 13 * k_s, Color(1, 0.6, 0.2, 0.6))
+	c.draw_circle(at, 8 * k_s, Color(1, 0.95, 0.8))
+
 # How long before the damage shows: the bead, then the effect.
 static func delay(fx: String, flies: bool) -> float:
 	return (FLY if flies else 0.0) + (LIFE if fx != "" else 0.8)

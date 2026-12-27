@@ -2407,7 +2407,7 @@ func _compute_active_reach(rec: Dictionary, toks: Array) -> Dictionary:
 		label = mv.reach_words(tk)
 		edge_col = Color(MONSTER_AREA, 0.85)
 		ink_col = MONSTER_INK
-	return {"idx": i, "at": at, "inside": inside, "col": col, "label": label, "edge": edge_col, "ink": ink_col}
+	return {"idx": i, "at": at, "inside": inside, "col": col, "label": label, "edge": edge_col, "ink": ink_col, "shut": mv.shut_marks(foot, inside) if mt < 0 else []}
 
 var _last_reach_info := {}
 var _can_key := []  # what _can was worked out for (_compute_active_reach)
@@ -3670,10 +3670,10 @@ func _sync_targets_and_overlays(rec: Dictionary, toks: Array) -> void:
 		if tid == "":
 			continue
 		var my_id := str(tk.get("id", ""))
-		var show_it: bool = (shown == "all") or (shown != "" and shown == my_id) or (i == mv._sel) or (tk.get("me", false) and mv._sel < 0)
+		var j: int = mv._token_index(tid)
+		var show_it: bool = (shown == "all") or (shown != "" and shown == my_id) or (i == mv._sel) or (j >= 0 and j == mv._sel) or (tk.get("me", false) and mv._sel < 0)
 		if not show_it:
 			continue
-		var j: int = mv._token_index(tid)
 		if j < 0 or j == i or bench.has(j) or mv._fog_hides(j):
 			continue
 		var from_m: Vector2 = Vector2(float(tk.get("c", 0)), float(tk.get("r", 0))) + Vector2.ONE * float(mv._span(tk)) * 0.5
@@ -4699,6 +4699,11 @@ func _draw_hud() -> void:
 		var gp := world_to_screen(Vector3(gm.x, 0.1, gm.y))
 		if gp.x > -200 and gp.y > -200:
 			mv.ghost_mark(_hud, g, gp, clampf(sq_px * 0.36 * gs, 10.0 * K.S, 54.0 * K.S))
+
+	for q in _last_reach_info.get("shut", []):  # the enemies whose space is closed to you, as on the flat map
+		var sp3 := world_to_screen(Vector3(q.x + 0.5, 0.1, q.y + 0.5))
+		if sp3.x > 0 and sp3.y > 0:
+			mv.shut_sign(_hud, sp3 + Vector2(sq_px, -sq_px) * 0.36, clampf(sq_px * 0.13, 4 * K.S, 9 * K.S))
 
 	# 3. Reach / Teleport / Monster speed counter pill.
 	var rlabel := str(_last_reach_info.get("label", ""))
