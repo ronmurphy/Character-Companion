@@ -329,7 +329,7 @@ func prompt(text: String) -> void:
 		return
 	state = "busy"
 	desk.set_busy(true)
-	DisplayServer.screen_set_keep_on(true)
+	_keep_on(true)
 	# How the player answered the change cards of the last answer.
 	if _asked.size():
 		var said := []
@@ -349,7 +349,7 @@ func cancel() -> void:
 		_notify("session/cancel", {"sessionId": _session})
 
 func _on_prompt_done(_r: Dictionary, err) -> void:
-	DisplayServer.screen_set_keep_on(false)
+	_keep_on(false)
 	_finish_turn()
 	desk.end_turn()
 	desk.set_status(desk.ready_text)
@@ -398,8 +398,7 @@ func _in_tab(r: Dictionary) -> void:
 func leave() -> void:
 	_queue.clear()
 	_leaving = Time.get_ticks_msec() + 20000
-	if state == "busy":
-		DisplayServer.screen_set_keep_on(false)
+	_keep_on(false)
 	if _ws == null:
 		_gone()
 	elif _tab != "":
@@ -422,11 +421,23 @@ func stop() -> void:
 		_ws.close()
 	_ws = null
 	state = "off"
+	_keep_on(false)
+
+# The phone's screen stays on for an answer, and only for one: however it ends, the lock is let go (a connection lost in
+# the middle of one kept the screen on until another answer had ended).
+var _awake := false
+
+func _keep_on(on: bool) -> void:
+	if on != _awake:
+		_awake = on
+		DisplayServer.screen_set_keep_on(on)
 
 func _fail(msg: String) -> void:
 	stop()
 	state = "failed"
 	error = msg
+	_queue.clear()  # said to have failed: not asked again in front of the next question
+	load("res://core/agent_journal.gd").cancel(desk)  # one it was to write: the next answer is the chat's again
 	desk.set_busy(false)
 	desk.set_status("Not connected")
 	desk.say("note", msg)
@@ -708,6 +719,7 @@ func _process(_d: float) -> void:
 			var was := state
 			_ws_code = _ws.get_close_code()
 			_ws = null
+			_keep_on(false)
 			if was == "busy":
 				desk.end_turn()
 			if was in ["connecting", "ready", "busy"]:

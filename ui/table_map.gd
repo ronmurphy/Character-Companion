@@ -196,6 +196,7 @@ func _on_map() -> void:
 		return
 	_pic.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_pic.tapped.connect(_on_tap)
+	_pic.sight_changed.connect(func(): _light_put(TableNet.running(get_tree())))  # (the button says Darkvision while nothing's lit)
 	_moving = false
 	# Dash, at the map's bottom right while you move on your turn with the Action free (the
 	# strip is folded here): the same as the Action list's Dash, and more squares light at once.
@@ -258,7 +259,6 @@ func _hp_changed() -> void:
 # ---------- your light: a torch from your gear (ui/light_pick.gd) ----------
 
 var _light: Control  # the Light button, at the map's bottom left (Dash is at its right)
-var _dv := -1  # your darkvision in feet, from the sheet (-1: not read yet): the button says Darkvision while nothing's lit
 
 # Put again on every change: shown where it's dim or dark or while you carry a light, gold while lit.
 func _light_put(net) -> void:
@@ -271,10 +271,8 @@ func _light_put(net) -> void:
 	if not LightPick.wanted(net, net.host_rec(), me):
 		return
 	var lit := Walls.token_light(me)
-	if _dv < 0:
-		_dv = LightPick.vision(net.ch)
 	var holder := {}
-	var c := TablePanel.chip_of(t, LightPick.content(t, lit, _dv), func():
+	var c := TablePanel.chip_of(t, LightPick.content(t, lit, _pic._vision), func():
 		var n = TableNet.running(get_tree())
 		var b: Control = holder.get("c")
 		if n != null and is_instance_valid(b):
@@ -561,6 +559,7 @@ func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 	if jp.get("walk", false):
 		pass  # (counted above)
 	elif not jp.is_empty() and Fight.squares_between(was, at) * MP.feet(rec) <= int(jp.ft):
+		load("res://ui/fx/spell_fx.gd").jumped(net, me, was, at, str(jp.get("what", "")))
 		net.jump_done(true)  # a teleport: no feet spent
 	elif net.is_my_turn() or net.pace_counts():
 		if net.is_my_turn():

@@ -6993,7 +6993,7 @@ func _map_ask(img: Image, name: String, what: String, prompt_fn: Callable, done:
 				return
 		var res := []
 		link.put_file(name, bytes, func(e: String): res.append(e))
-		while res.is_empty() and is_inside_tree():
+		while res.is_empty() and is_inside_tree() and is_instance_valid(link) and link.state in ["ready", "busy"]:  # (a connection lost meanwhile never says)
 			await get_tree().process_frame
 		if res.is_empty() or res[0] != "":
 			done.call("", "Couldn't send the picture to your computer: " + (res[0] if res.size() else "gone"))
@@ -7008,15 +7008,10 @@ func _map_ask(img: Image, name: String, what: String, prompt_fn: Callable, done:
 		f.store_buffer(bytes)
 		f.close()
 		where = "the file " + ProjectSettings.globalize_path(local)
-	var n_before: int = d.messages.size()
-	d.turn_ended.connect(func():
-		var txt := ""
-		for i in range(n_before, d.messages.size()):
-			if d.messages[i].get("who") == "agent":
-				txt = str(d.messages[i].text)
+	load("res://core/page_reader.gd").wait(d, link, func(r: Dictionary):
 		if local != "":
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(local))
-		done.call(txt, "" if txt != "" else "No answer came back."), CONNECT_ONE_SHOT)
+		done.call(str(r.get("last", "")), str(r.why)))
 	d.say("app", "Asked %s to %s" % [AgentMemory.name_of(ch), what])
 	link.prompt(prompt_fn.call(where))
 

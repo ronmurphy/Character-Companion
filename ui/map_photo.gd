@@ -449,17 +449,14 @@ func _open_photo(path: String) -> void:
 	_clear("Choose a photo", _show_browser)
 	_body.add_child(_note("Opening the photo…"))
 	var th := Thread.new()
-	th.start(func(): return Image.load_from_file(path))
+	# Very big photos are cut down to 4096 on the long side (the phone's own camera makes 12–50 MP).
+	th.start(func(): return MP.Portraits.image_from_bytes(FileAccess.get_file_as_bytes(path), 4096))
 	while th.is_alive():
 		await get_tree().process_frame
 	var img = th.wait_to_finish()
 	if not (img is Image) or img.is_empty():
 		_show_browser()
 		return
-	# Very big photos are cut down to 4096 on the long side (the phone's own camera makes 12–50 MP).
-	var k := 4096.0 / maxf(img.get_width(), img.get_height())
-	if k < 1.0:
-		img.resize(int(img.get_width() * k), int(img.get_height() * k), Image.INTERPOLATE_LANCZOS)
 	img.convert(Image.FORMAT_RGB8)
 	# A photo from elsewhere is kept as it was; one already in the maps folder is used in place.
 	_start_straighten(img, path)

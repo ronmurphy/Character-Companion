@@ -66,6 +66,47 @@ static func reach(net, o: Dictionary, feet: int) -> int:
 					ft = maxi(ft, TP.attack_reach(a))  # a bow's 80 ft. isn't a reach
 	return maxi(1, ft / maxi(1, feet))
 
+# Who may make one on this token now, wherever it goes: their places in rec.tokens. The question (leaving) and the wide
+# maps' stripes (ui/map_view.gd risk_zones, which had an older list: a stunned ogre's reach was striped; 2026-12-26)
+# both go by it. how: as leaving's; the one asking hides those the player doesn't see.
+static func able(net, rec: Dictionary, tk: Dictionary, how := {}) -> Array:
+	# 2014: only a hostile creature leaving draws one (SRD 5.1), so not an NPC the DM marked Friendly or
+	# Indifferent; 2024: any creature (SRD 5.2). (Codex's SRD check, 2026-12-17.)
+	if str(tk.get("npc", "")) != "" and Monsters.table_year() != "2024":
+		var npc: Dictionary = load("res://core/map_prep.gd").npc(rec, str(tk.npc))
+		if not npc.is_empty() and str(npc.get("mood", "indifferent")) != "hostile":
+			return []
+	# Both years: "a creature that you can see": not an invisible one leaving, nor from a blinded one.
+	var id := str(tk.get("id", ""))
+	if "Invisible" in _conds(net, id) or load("res://ui/fx/map_shade.gd").veiled(tk):
+		return []
+	if slips_by(net, tk, how.get("mine", false) or tk.get("me", false)):
+		return []
+	var used: Dictionary = how.get("used", {})
+	var hid: int = how.get("hid", 0)
+	var away: Dictionary = net.elsewhere_ids(id)  # in another room's fight: no reach across
+	# Whoever it holds comes along: they never leave each other's reach (Let go first, to walk off alone).
+	var held: Array = Reminders.holds(net, Fight.entry(net.fight, id)).map(func(h): return str(h.id))
+	var out := []
+	var toks: Array = rec.get("tokens", [])
+	for k in toks.size():
+		var o: Dictionary = toks[k]
+		var oid := str(o.get("id", ""))
+		if (how.get("mine", false) and not is_monster(o)) or (how.get("mon", false) and is_monster(o)):
+			continue
+		if oid in held or oid == id or (net.role == "host" and not net.present(o)):
+			continue
+		if hid > 0 and is_monster(o) and load("res://core/hide.gd").from(hid, o, _conds(net, oid)):
+			continue  # 2014, hidden from this one (2024's is Invisible, above)
+		if o.has("of") or (o.has("hp") and int(o.hp) <= 0) or reacted(net, o, used) or away.has(oid) or (how.has("down") and how.down.call(o) != ""):
+			continue
+		var oc := _conds(net, oid)
+		# (Turned, 2014: "it also can't take reactions"; Incapacitated: none either; 2024's Staggering Blow and Open Hand.)
+		if "Blinded" in oc or oc.any(func(c): return c == "Turned" or c in load("res://core/play.gd").INCAPACITATING) or Fight.no_opp(Fight.entry(net.fight, oid)):
+			continue
+		out.append(k)
+	return out
+
 # Every enemy whose reach it leaves at the earliest step: {stop: {s, at (the last square in reach), foes: [{foe, dev}]}
 # (two goblins either side: both are asked) or {}, quiet: [{s, foe, dev}], the ones it left before that without this
 # player seeing them}. s counts the steps from was. Whether it's a move that asks at all is the caller's: my_walk, or the
@@ -74,6 +115,7 @@ static func reach(net, o: Dictionary, feet: int) -> int:
 #   steps: the walk's own squares after was, else straight, diagonal first.   done: ids of those who let it go from there.
 #   hides: Callable(k) -> bool, whether this player doesn't see token k.      used: as reacted.
 #   ground: Callable() -> its footing (core/footing.gd), for Forceful Blow's free feet.   hid: its Stealth total, hidden.
+#   down: Callable(o) -> String, "" while that player is up (ui/map_view.gd _player_down).
 static func leaving(net, rec: Dictionary, tk: Dictionary, was: Vector2i, to: Vector2i, how := {}) -> Dictionary:
 	var out := {"stop": {}, "quiet": []}
 	var mine: bool = how.get("mine", false)
@@ -94,48 +136,18 @@ static func leaving(net, rec: Dictionary, tk: Dictionary, was: Vector2i, to: Vec
 		while free + 1 < path.size() and ft > 0:
 			free += 1
 			ft -= maxi(1, int(net.grid_feet())) * int(net.step_cost(path[free], Walls.nogo_hits(ground.get("rough", {}), path[free], n)))
-	# 2014: only a hostile creature leaving draws one (SRD 5.1), so not an NPC the DM marked Friendly or
-	# Indifferent; 2024: any creature (SRD 5.2). (Codex's SRD check, 2026-12-17.)
-	if str(tk.get("npc", "")) != "" and Monsters.table_year() != "2024":
-		var npc: Dictionary = load("res://core/map_prep.gd").npc(rec, str(tk.npc))
-		if not npc.is_empty() and str(npc.get("mood", "indifferent")) != "hostile":
-			return out
-	# Both years: "a creature that you can see": not an invisible one leaving, nor from a blinded one.
-	var id := str(tk.get("id", ""))
-	if "Invisible" in _conds(net, id) or load("res://ui/fx/map_shade.gd").veiled(tk):
-		return out
-	if slips_by(net, tk, mine or tk.get("me", false)):
-		return out
 	var walls: Array = Walls.of(rec)
 	var feet: int = MP.feet(rec)
 	var best := {}
 	var done: Array = how.get("done", [])
-	var used: Dictionary = how.get("used", {})
-	var hid: int = how.get("hid", 0)
-	var away: Dictionary = net.elsewhere_ids(id)  # in another room's fight: no reach across
-	# Whoever it holds comes along: they never leave each other's reach (Let go first, to walk off alone).
-	var held: Array = Reminders.holds(net, Fight.entry(net.fight, id)).map(func(h): return str(h.id))
 	var toks: Array = rec.get("tokens", [])
-	for k in toks.size():
+	for k in able(net, rec, tk, how):
 		var o: Dictionary = toks[k]
-		var oid := str(o.get("id", ""))
-		if oid in held or oid == id or (net.role == "host" and not net.present(o)):
-			continue
-		if hid > 0 and is_monster(o) and load("res://core/hide.gd").from(hid, o, _conds(net, oid)):
-			continue  # 2014, hidden from this one (2024's is Invisible, above)
-		if o.has("of") or (o.has("hp") and int(o.hp) <= 0) or reacted(net, o, used) or away.has(oid):
-			continue
-		var oc := _conds(net, oid)
-		# (Turned, 2014: "it also can't take reactions"; Incapacitated: none either; 2024's Staggering Blow and Open Hand.)
-		if "Blinded" in oc or oc.any(func(c): return c == "Turned" or c in load("res://core/play.gd").INCAPACITATING) or Fight.no_opp(Fight.entry(net.fight, oid)):
-			continue
-		if done.has(oid):
+		if done.has(str(o.get("id", ""))):
 			continue  # let go (or attacked) as it left from this very square: on it goes
 		# A player's token with no phone (the game, 2026-12-11: the DM dragged, nothing was asked):
 		# still in reach; asked out loud (the caller).
 		var dev: String = net.dm_device() if mine else str(o.get("owner", ""))
-		if (mine and not is_monster(o)) or (mon and is_monster(o)):
-			continue
 		var orect := Rect2i(int(o.c), int(o.r), _span(o), _span(o))
 		var far := reach(net, o, feet)
 		var unseen: bool = mine and how.has("hides") and how.hides.call(k)

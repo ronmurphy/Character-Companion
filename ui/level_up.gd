@@ -1113,10 +1113,9 @@ func _wizard_ask(p: Dictionary, asks: Array) -> void:
 	d.levelup_tie = {"from": d._next, "class": str(p["class"]), "to": int(p.to)}  # a Yes in the chat later: with this level
 	_wz_desk = d
 	d.asking = "levelup"
-	var n_before: int = d.messages.size()
 	if not d.changed.is_connected(_wizard_changed):
 		d.changed.connect(_wizard_changed)
-	d.turn_ended.connect(_wizard_done.bind(n_before), CONNECT_ONE_SHOT)
+	load("res://core/page_reader.gd").wait(d, link, _wizard_done)
 	d.say("app", "Asked %s what's new at %s %d" % [_wizard_name(), p["class"], int(p.to)])
 	var also := asks.filter(func(a): return a != "sub")
 	link.prompt(FillIn.levelup_question(ch, p, also))
@@ -1135,19 +1134,16 @@ func _wizard_changed() -> void:
 	if added or str(st.wz) == "done":
 		_refill()
 
-func _wizard_done(n_before: int) -> void:
+# r: core/page_reader.gd wait's.
+func _wizard_done(r: Dictionary) -> void:
 	if _wz_desk == null:
 		return
 	_wizard_changed()
-	var txt := ""
-	for i in range(n_before, _wz_desk.messages.size()):
-		if str(_wz_desk.messages[i].get("who", "")) == "agent":
-			txt = str(_wz_desk.messages[i].text)
-	txt = txt.strip_edges()
+	var txt := str(r.get("last", ""))
 	if txt.length() > 320:
 		txt = txt.substr(0, 320) + "…"
 	st.wz = "done"
-	st.wz_note = txt if txt != "" else ("Nothing came back." if (st.wz_ids as Array).is_empty() else "")
+	st.wz_note = txt if txt != "" else (str(r.why) if (st.wz_ids as Array).is_empty() else "")
 	_wizard_stop()
 	_refill()
 

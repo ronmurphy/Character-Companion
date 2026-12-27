@@ -4,6 +4,7 @@
 #
 #   fetch(parent, url, done)               done({ok, why, url, title, markdown})
 #   ask(parent, brief, question, done)     done({ok, why, text}); → the asking, with cancel()
+#   wait(desk, link, done)                 the same for a question put in a character's own chat; last: its last words
 extends Node
 
 const Web := preload("res://core/web.gd")
@@ -14,6 +15,7 @@ const Helper := preload("res://core/page_helper.gd")
 
 const ID := "page-reader"
 const LONGEST_MS := 4 * 60 * 1000
+const CHAT_MS := 15 * 60 * 1000  # in a chat: signing in to the agent alone may take ten minutes (core/acp_link.gd)
 
 var _desk
 var _link: Node
@@ -21,6 +23,7 @@ var _helper: Node  # the one agent on a computer that reads every page; none wit
 var _from := 0  # its messages before this question
 var _done: Callable
 var _until := 0
+var _lent := false  # the chat is somebody else's: it stays when this has its answer
 
 # ---------- the page ----------
 
@@ -88,10 +91,26 @@ func _start(brief: String, question: String, done: Callable) -> void:
 		_desk = {}
 		_end.call_deferred({"ok": false, "why": AgentLink.why_not()})
 		return
-	_from = _desk.messages.size()
-	_until = Time.get_ticks_msec() + LONGEST_MS
-	_desk.turn_ended.connect(_turn_over)
+	_hear(LONGEST_MS)
 	_link.prompt(question)
+
+# The answer to what's asked next in a chat (level up's wizard, a map's photo): call it just before link.prompt. A link
+# that fails, is stopped or never answers says so here; those two waited for the turn's end alone, which never came, and
+# took the chat's next answer for theirs (the audit for repeated code, 2026-12-26).
+static func wait(desk, link: Node, done: Callable, longest_ms := CHAT_MS) -> Node:
+	var r = load("res://core/page_reader.gd").new()
+	r._lent = true
+	r._desk = desk
+	r._link = link
+	r._done = done
+	link.get_parent().add_child(r)
+	r._hear(longest_ms)
+	return r
+
+func _hear(longest_ms: int) -> void:
+	_from = _desk.messages.size()
+	_until = Time.get_ticks_msec() + longest_ms
+	_desk.turn_ended.connect(_turn_over)
 
 func _turn_over() -> void:
 	_over.call_deferred()
@@ -111,13 +130,15 @@ func _over() -> void:
 	if _desk == null:
 		return
 	var said := ""
+	var last := ""
 	var note := ""
 	for m in _desk.messages.slice(_from):
 		if str(m.who) == "agent":
 			said += str(m.text) + "\n"
+			last = str(m.text)
 		elif str(m.who) == "note":
 			note = str(m.text)
-	_end({"ok": said.strip_edges() != "", "why": "" if said.strip_edges() != "" else (note if note != "" else "Nothing came back from the wizard. Try again."), "text": said.strip_edges()})
+	_end({"ok": said.strip_edges() != "", "why": "" if said.strip_edges() != "" else (note if note != "" else "Nothing came back from the wizard. Try again."), "text": said.strip_edges(), "last": last.strip_edges()})
 
 func cancel() -> void:
 	_done = Callable()
@@ -141,6 +162,9 @@ func _exit_tree() -> void:
 
 # well: it answered, so the helper can take the next page. Stopped, too slow or broken: a new one then.
 func _let_go(well := false) -> void:
+	if _lent:
+		_link = null
+		return
 	if _helper != null:
 		if is_instance_valid(_helper) and _link != null and is_same(_helper.link, _link):
 			if well:

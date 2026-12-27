@@ -435,10 +435,12 @@ static func _weapon_from_row(a: Dictionary) -> Dictionary:
 	var m := RegEx.create_from_string("^(\\d+d\\d+)?(?:[+-]\\d+)?\\s*([A-Za-z]+)?").search(str(a.damage))
 	var notes := str(a.notes)
 	var rng := RegEx.create_from_string("Range \\((\\d+)/(\\d+)\\)").search(notes)
+	var two := RegEx.create_from_string("Versatile \\((\\d+d\\d+)\\)").search(notes)
 	return {"category": "martial" if notes.begins_with("Martial") else "simple",
 		"attack": "ranged" if notes.contains("Ammunition") else "melee", "baseType": null,
 		"damage": m.get_string(1) if m != null else "", "damageType": m.get_string(2) if m != null else "", "properties": [],
-		"range": int(rng.get_string(1)) if rng != null else null, "longRange": int(rng.get_string(2)) if rng != null else null, "versatile": null}
+		"range": int(rng.get_string(1)) if rng != null else null, "longRange": int(rng.get_string(2)) if rng != null else null,
+		"versatile": two.get_string(1) if two != null else null}
 
 static func _spell(r: Dictionary, cls: Dictionary, attacks: Array, mods: Array) -> Dictionary:
 	var hit := str(r.hit)

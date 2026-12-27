@@ -1681,12 +1681,7 @@ func _shape_hold(tk: Dictionary):
 
 # A teleport made on this device (Misty Step, the DM's monster's): its line for every screen.
 func _jump_said(tk: Dictionary, was: Vector2i, to: Vector2i, what: String) -> void:
-	var net = TableNet.running(get_tree()) if is_inside_tree() else null
-	var fx := SpellFx.pick(what, "teleport")
-	if net == null or SpellFx.shader(fx) == null or MapShade.veiled(tk):
-		return  # (one the DM hides: no swirl, no line)
-	net.log_put({"k": "fx", "fx": fx, "what": what, "who": str(tk.get("name", "")), "tid": str(tk.get("id", "")),
-		"c": was.x, "r": was.y, "c2": to.x, "r2": to.y, "at": Time.get_unix_time_from_system()})
+	SpellFx.jumped(TableNet.running(get_tree()) if is_inside_tree() else null, tk, was, to, what)
 
 func _fx_rect(b: Dictionary) -> ColorRect:
 	if is_instance_valid(b.get("rect")) and b.get("rect") is ColorRect:
@@ -1839,17 +1834,7 @@ func _draw_bursts(c: Control) -> void:
 		if age < 0.0 and b.from == null:
 			continue  # waiting its turn (a teleport's arrival)
 		if age < 0.0:
-			# The bead: an arc from the caster, a short trail behind it.
-			var a0: Vector2 = _off + (g[0] + b.from * g[1]) * _scale
-			var hgt := a0.distance_to(at) * 0.18
-			for k in 10:
-				var f := clampf(el / fly - k * 0.03, 0.0, 1.0)
-				var pp := a0.lerp(at, f) + Vector2(0, -sin(f * PI) * hgt)
-				c.draw_circle(pp, maxf(1.0, (11.0 - k) * K.S), Color(1, 0.55, 0.15, 0.55 - k * 0.05))
-			var f0 := clampf(el / fly, 0.0, 1.0)
-			var pos := a0.lerp(at, f0) + Vector2(0, -sin(f0 * PI) * hgt)
-			c.draw_circle(pos, 13 * K.S, Color(1, 0.6, 0.2, 0.6))
-			c.draw_circle(pos, 8 * K.S, Color(1, 0.95, 0.8))
+			SpellFx.bead(c, _off + (g[0] + b.from * g[1]) * _scale, at, el / fly, K.S)
 		elif has_fx:
 			var rect := _fx_rect(b)
 			var to_px := func(q: Vector2) -> Vector2: return _off + (g[0] + q * g[1]) * _scale
@@ -2280,12 +2265,7 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 			inside[q] = true
 			var ctr := _square_center(q)
 			c.draw_rect(Rect2(ctr - side / 2.0 + Vector2.ONE, side - Vector2.ONE * 2), col)
-	if mt < 0 and foot.size():  # your own turn: an enemy you'd walk through but for the rules wears a "no way" sign
-		for q in foot.shut:
-			for d in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
-				if inside.has(q + d) and not foot.shut.has(q + Vector2i.UP) and not foot.shut.has(q + Vector2i.RIGHT):
-					_shut_marks.append(q)
-					break
+	_shut_marks = shut_marks(foot, inside) if mt < 0 else []
 	# Its edge goes round the squares it can reach, not one square across the walls (the user,
 	# 2026-12-11: "it's just a blue 'frame'": outside a room the old frame had nothing in it).
 	var edge := Color(col, 0.7)
@@ -2322,14 +2302,26 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 # right of their squares, over the tokens.
 var _shut_marks := []
 
+# Your own turn: an enemy you'd walk through but for the rules wears a "no way" sign. foot: footing's; inside: the lit squares.
+static func shut_marks(foot: Dictionary, inside: Dictionary) -> Array:
+	var out := []
+	for q in foot.get("shut", {}):
+		for d in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+			if inside.has(q + d) and not foot.shut.has(q + Vector2i.UP) and not foot.shut.has(q + Vector2i.RIGHT):
+				out.append(q)
+				break
+	return out
+
+static func shut_sign(c: Control, at: Vector2, r: float) -> void:
+	c.draw_circle(at, r, Color(0.1, 0.08, 0.08, 0.95))
+	c.draw_arc(at, r, 0, TAU, 20, Color(0.92, 0.33, 0.27), r * 0.28, true)
+	c.draw_line(at + Vector2(-r, r) * 0.6, at + Vector2(r, -r) * 0.6, Color(0.92, 0.33, 0.27), r * 0.28, true)
+
 func _draw_shut(c: Control) -> void:
 	var side: Vector2 = _grid()[1] * _scale
 	var r := clampf(side.x * 0.13, 4 * K.S, 9 * K.S)
 	for q in _shut_marks:
-		var at := _square_center(q) + Vector2(side.x, -side.y) * 0.36
-		c.draw_circle(at, r, Color(0.1, 0.08, 0.08, 0.95))
-		c.draw_arc(at, r, 0, TAU, 20, Color(0.92, 0.33, 0.27), r * 0.28, true)
-		c.draw_line(at + Vector2(-r, r) * 0.6, at + Vector2(r, -r) * 0.6, Color(0.92, 0.33, 0.27), r * 0.28, true)
+		shut_sign(c, _square_center(q) + Vector2(side.x, -side.y) * 0.36, r)
 
 # A label over a token's squares (centred on `mid`, just above `top`; below them, `tall` down, when
 # the turn order's bar is there).
@@ -2441,8 +2433,8 @@ func _computed() -> Dictionary:
 # oppurtunity or risk areas for the players and dm"; their pick A, mockups/shots/app/
 # risk-area-options.jpg): in a fight, on your own turn every monster's reach in crimson stripes, and
 # on the DM's map on a monster's turn every player's (a glaive's 10 ft from their sheet, as _opp_reach
-# has it). Not for a foe at 0 HP, one whose reaction is spent, one under the fog, nor after Disengage
-# or for a teleport, as _opp_check doesn't ask then. Round the walls (a reach doesn't go through one).
+# has it). Only round those _opp_check would ask (core/opp.gd able) and this player sees, nor after Disengage
+# or for a teleport. Round the walls (a reach doesn't go through one).
 # The stripes lean the other way from the DM's No-go paint, and aren't filled.
 const RISK := Color(0.91, 0.14, 0.28)
 var _risk_key := []
@@ -2511,19 +2503,13 @@ func risk_zones(toks: Array, bench: Dictionary) -> Array:
 	var walls: Array = Walls.of(current())
 	var key := [walls.hash()]
 	var foes := []
-	# Another room's fight (the party split): its creatures take no opportunity attack on this
-	# one's turn, as _opp_check says (Antigravity's review, 2026-12-14: their stripes still showed).
-	var other: Dictionary = net.elsewhere_ids(str(toks[me_i].get("id", ""))) if me_i >= 0 and me_i < toks.size() else {}
-	for k in toks.size():
+	var how := _opp_how(toks[me_i], players)
+	if not _dm_here():
+		how["hid"] = 0  # hidden, 2014: stripes gone from round a monster told its player that it hasn't noticed them; the question keeps the rule
+	for k in Opp.able(net, current(), toks[me_i], how):
 		var o: Dictionary = toks[k]
-		if k == me_i or bench.has(k) or _fog_hides(k) or o.has("of") or (o.has("hp") and int(o.hp) <= 0) or _opp_reacted(net, o) \
-				or other.has(str(o.get("id", ""))):
-			continue
-		var is_player := not _is_monster(o) and str(o.get("owner", "")) != ""
-		if (players and not is_player) or (not players and not _is_monster(o)):
-			continue  # as _opp_check: a player's turn fears the monsters, a monster's the players
-		if players and _player_down(o) != "":
-			continue
+		if bench.has(k) or _fog_hides(k):
+			continue  # (one this player doesn't see: the question keeps it quiet too)
 		var id := str(o.get("id", ""))
 		if not _risk_reach.has(id):
 			_risk_reach[id] = _opp_reach(o)
@@ -3091,7 +3077,7 @@ func _on_input_inner(ev: InputEvent) -> void:
 				if _drawing():
 					walls_edit.cancel()  # and not drawing: two fingers move the map
 				if area_place != null and is_instance_valid(area_place) and area_place.has_method("two_fingers"):
-					area_place.two_fingers()  # an encounter's area stays as it was
+					area_place.two_fingers()  # a spell's or an encounter's area stays as it was
 				_hold_stop()
 				_pinch = _spread()
 		else:
@@ -7200,10 +7186,14 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 	var mon: bool = net.is_dm() and (turn or own_move) and token_jump_now().is_empty() and not (turn and monster_turn.get("disengage", false) == true)
 	if not (mine or mon):
 		return {}
-	var got := Opp.leaving(net, current(), tk, was, to, {"mine": mine, "mon": mon, "steps": steps, "hides": _fog_hides, "ground": footing.bind(tk, to), "used": _opp_used,
-		"hid": _hid_n(tk) if not mon else 0, "done": (_opp_done.get("foes", []) if str(_opp_done.get("mover_id", "")) == str(tk.get("id", "")) and _opp_done.get("at") == was else []) + (Opp.let_go(net, tk, was) if mine else [])})  # (let go upright, and the phone turned)
+	var got := Opp.leaving(net, current(), tk, was, to, _opp_how(tk, mon).merged({"mine": mine, "steps": steps, "hides": _fog_hides, "ground": footing.bind(tk, to),
+		"done": (_opp_done.get("foes", []) if str(_opp_done.get("mover_id", "")) == str(tk.get("id", "")) and _opp_done.get("at") == was else []) + (Opp.let_go(net, tk, was) if mine else [])}, true))  # (let go upright, and the phone turned)
 	_opp_quiet = got.quiet
 	return got.stop
+
+# What this screen knows of who may make one (core/opp.gd able), for the question and the stripes alike.
+func _opp_how(tk: Dictionary, mon: bool) -> Dictionary:
+	return {"mine": not mon, "mon": mon, "used": _opp_used, "hid": _hid_n(tk) if not mon else 0, "down": _player_down}
 
 # The foes whose reach my token just left without my seeing them (the fog, the dark, hidden by the DM): the DM is asked
 # as ever, but my move isn't stopped and nothing here says so (a review, 2026-12-25: "You're leaving Grik's reach").

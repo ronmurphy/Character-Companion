@@ -26,19 +26,17 @@ var pick := false  # "each creature of your choice" (2024 Sleep: spec.pick): all
 var _met := {}  # pick: the allies left out once already
 var sculpt := 0  # how many may be kept safe (0: not an evoker, or not an evocation)
 var _bar: Control
+var _short := false  # a phone on its side
 var _hid: Array = []  # the turn strip and round counter, out of the way while placing
 var _grab := false
 var _moved := false
 var _press := Vector2.ZERO
+var _at_press := []  # origin and aim as they were then
 
 # Puts the placing on the table's map on screen; {} back when it's cancelled ({cancel: true}),
 # {skip: true} when there's no map to place it on (the spell goes to the target, as before).
 static func ask(tree: SceneTree, theme: Dictionary, spec_: Dictionary, sculpt_max: int) -> Dictionary:
-	var map = null
-	for m in tree.get_nodes_in_group("cc_maps"):
-		if m.is_inside_tree() and m.is_visible_in_tree() and m.has_method("_table_map") and m._table_map(m.current()):
-			map = m
-			break
+	var map = load("res://ui/target_pick.gd").map_on(tree)
 	if map == null or not (str(spec_.get("shape", "")) in ["sphere", "cone", "cube", "line"]):
 		return {"skip": true}
 	var p = load("res://ui/area_place.gd").new()
@@ -72,10 +70,8 @@ func _start() -> void:
 			aim = _sq(mv.size / 2.0)
 	# On a short screen (a phone on its side) the turn strip and the round counter step aside
 	# while it's placed: little map was left between them and the bar. They come back after.
-	for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
-		if tu.visible and mv.size.y < 560 * K.S:
-			tu.visible = false
-			_hid.append(tu)
+	_short = mv.size.y < 560 * K.S
+	make_way(get_tree(), _hid, _short)
 	_build_bar()
 	mv._canvas.queue_redraw()
 	if mv.has_method("mark_3d_dirty"):
@@ -240,6 +236,7 @@ func _far() -> bool:
 func press(p: Vector2) -> void:
 	_press = p
 	_moved = false
+	_at_press = [origin, aim]
 	if _from_self():
 		_grab = true  # any drag turns it
 	elif _shape() == "cube":
@@ -255,6 +252,16 @@ func _point(p: Vector2) -> bool:
 	else:
 		aim = _sq(p)
 	return before != [origin, aim]
+
+# A second finger: the map moves and zooms, the area stays as it was aimed before the first (as ui/enc_place.gd; a cone
+# turned to where the last finger was lifted, until 2026-12-26).
+func two_fingers() -> void:
+	_moved = true
+	_grab = false
+	if _at_press.size() and [origin, aim] != _at_press:
+		origin = _at_press[0]
+		aim = _at_press[1]
+		_build_bar()
 
 # True when it took the drag (moving the area); false lets the map pan.
 func drag(p: Vector2) -> bool:
@@ -350,6 +357,9 @@ var _beside_was := []
 func _process(_d: float) -> void:
 	if not is_instance_valid(_bar) or not is_instance_valid(mv):
 		return
+	if (mv.size.y < 560 * K.S) != _short:  # turned meanwhile, or the window
+		_short = not _short
+		make_way(get_tree(), _hid, _short)
 	var now := [mv.size, mv.avoid, mv.free_span()]
 	if now != _beside_was:
 		_beside_was = now
@@ -384,15 +394,22 @@ func _btn(text: String, main: bool, fn: Callable) -> Control:
 
 var _over := false
 
-# Gone without an answer (the map closed, the character changed): the cast waits no longer.
-func _show_turn() -> void:
-	for tu in _hid:
+# On a short screen the turn strip and the round counter make way for the bar (ui/enc_place.gd's too); on any other, and
+# when it closes, they're back. hid: the bar's own list of what it put away.
+static func make_way(tree: SceneTree, hid: Array, short: bool) -> void:
+	for tu in hid:
 		if is_instance_valid(tu):
 			tu.visible = true
-	_hid.clear()
+	hid.clear()
+	if short:
+		for tu in tree.get_nodes_in_group("cc_turn_ui"):
+			if tu.visible:
+				tu.visible = false
+				hid.append(tu)
 
+# Gone without an answer (the map closed, the character changed): the cast waits no longer.
 func _exit_tree() -> void:
-	_show_turn()
+	make_way(get_tree(), _hid, false)
 	if not _over:
 		_over = true
 		if is_instance_valid(mv) and mv.area_place == self:
@@ -403,7 +420,7 @@ func _finish(r: Dictionary) -> void:
 	if _over:
 		return
 	_over = true
-	_show_turn()
+	make_way(get_tree(), _hid, false)
 	if is_instance_valid(mv):
 		mv.area_place = null
 		mv._canvas.queue_redraw()

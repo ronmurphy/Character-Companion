@@ -166,6 +166,7 @@ var _drag_token := -1
 var _drag_to := Vector2i.ZERO
 var _grab := Vector2i.ZERO
 var _drag_path: Array = []  # Array[Vector2i] stepping stones during token drag
+var _drag_ft := 0  # what that way costs
 var _dirty := true
 var _cam_dirty := false
 var _active := false
@@ -2406,7 +2407,7 @@ func _compute_active_reach(rec: Dictionary, toks: Array) -> Dictionary:
 		label = mv.reach_words(tk)
 		edge_col = Color(MONSTER_AREA, 0.85)
 		ink_col = MONSTER_INK
-	return {"idx": i, "at": at, "inside": inside, "col": col, "label": label, "edge": edge_col, "ink": ink_col}
+	return {"idx": i, "at": at, "inside": inside, "col": col, "label": label, "edge": edge_col, "ink": ink_col, "shut": mv.shut_marks(foot, inside) if mt < 0 else []}
 
 var _last_reach_info := {}
 var _can_key := []  # what _can was worked out for (_compute_active_reach)
@@ -2550,49 +2551,25 @@ static func _add_thick_line_3d(st: SurfaceTool, a: Vector3, b: Vector3) -> void:
 	st.add_vertex(a + Vector3(0.0, 0.004, 0.0))
 	st.add_vertex(b + Vector3(0.0, 0.004, 0.0))
 
-# Shortest BFS path around walls from `from` to `to` for the 3D stepping-stone drag preview.
-func _shortest_walk_path(rec: Dictionary, tk: Dictionary, from: Vector2i, to: Vector2i) -> Array:
-	if from == to:
-		return [from]
-	var walls: Array = Walls.of(rec)
-	var gr: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
-	var cols := int(gr.get("across", 0))
-	var rows := int(gr.get("down", 0))
+# The way a dragged token goes and its feet, as the drop counts them (ui/map_view.gd _drop; core/walls.gd walk_path): over
+# rough ground and round whoever's in the way while its feet count, straight for a teleport. (A walk of its own here
+# knew only the walls: 20 ft shown through mud, 40 taken: the audit for repeated code, 2026-12-26.)
+func _drag_along(tk: Dictionary, to: Vector2i) -> void:
+	var from := Vector2i(int(tk.c), int(tk.r))
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	var me: bool = net != null and tk.get("me", false)
+	var jp: Dictionary = net.jump_now() if me else {}
+	var tj: Dictionary = mv.token_jump_now()
+	var feet: int = MP.feet(mv.current())
+	var far := Fight.squares_between(from, to)
+	var hop: bool = far * feet <= (int(tj.ft) if not tj.is_empty() and str(tj.id) == str(tk.get("id", "-")) else int(jp.ft) if not jp.is_empty() and not jp.get("walk", false) else -1)
+	var counts: bool = mv.is_turn_of(tk) or (me and (net.is_my_turn() or net.pace_counts() or jp.get("walk", false)))
+	var foot: Dictionary = mv.footing(tk, to) if counts and not hop else {}
+	var gd: Dictionary = mv.current().get("grid", {}) if mv.current().get("grid") is Dictionary else {}
 	var n: int = mv._span(tk)
-	var max_steps := mini(24, maxi(absi(to.x - from.x), absi(to.y - from.y)) * 2 + 6)
-	var parent := {from: from}
-	var dist := {from: 0}
-	var q := [from]
-	var head := 0
-	while head < q.size():
-		var at: Vector2i = q[head]
-		head += 1
-		if at == to:
-			break
-		if int(dist[at]) >= max_steps:
-			continue
-		for dy in [-1, 0, 1]:
-			for dx in [-1, 0, 1]:
-				if dx == 0 and dy == 0:
-					continue
-				var nx := at + Vector2i(dx, dy)
-				if parent.has(nx) or nx.x < 0 or nx.y < 0:
-					continue
-				if (cols > 0 and nx.x + n > cols) or (rows > 0 and nx.y + n > rows):
-					continue
-				if not walls.is_empty() and Walls.blocks(walls, at, nx, n):
-					continue
-				parent[nx] = at
-				dist[nx] = int(dist[at]) + 1
-				q.append(nx)
-	if not parent.has(to):
-		return [from, to]
-	var out := [to]
-	var cur := to
-	while cur != from:
-		cur = parent[cur]
-		out.push_front(cur)
-	return out
+	var path := Walls.walk_path([] if hop else Walls.of(mv.current()), from, to, int(gd.get("across", 0)), int(gd.get("down", 0)), n, {}, foot)
+	_drag_path = [from] + (path if path.size() or far == 0 else [to])  # shut off: only where it would land
+	_drag_ft = (Walls.path_cost(path, n, foot) if path.size() else far * int(foot.get("a", 1))) * feet
 
 # ---------- 3D Tokens: Billboard Sprite Standees & Bevelled 3D Pucks ----------
 
@@ -3693,10 +3670,10 @@ func _sync_targets_and_overlays(rec: Dictionary, toks: Array) -> void:
 		if tid == "":
 			continue
 		var my_id := str(tk.get("id", ""))
-		var show_it: bool = (shown == "all") or (shown != "" and shown == my_id) or (i == mv._sel) or (tk.get("me", false) and mv._sel < 0)
+		var j: int = mv._token_index(tid)
+		var show_it: bool = (shown == "all") or (shown != "" and shown == my_id) or (i == mv._sel) or (j >= 0 and j == mv._sel) or (tk.get("me", false) and mv._sel < 0)
 		if not show_it:
 			continue
-		var j: int = mv._token_index(tid)
 		if j < 0 or j == i or bench.has(j) or mv._fog_hides(j):
 			continue
 		var from_m: Vector2 = Vector2(float(tk.get("c", 0)), float(tk.get("r", 0))) + Vector2.ONE * float(mv._span(tk)) * 0.5
@@ -4723,6 +4700,11 @@ func _draw_hud() -> void:
 		if gp.x > -200 and gp.y > -200:
 			mv.ghost_mark(_hud, g, gp, clampf(sq_px * 0.36 * gs, 10.0 * K.S, 54.0 * K.S))
 
+	for q in _last_reach_info.get("shut", []):  # the enemies whose space is closed to you, as on the flat map
+		var sp3 := world_to_screen(Vector3(q.x + 0.5, 0.1, q.y + 0.5))
+		if sp3.x > 0 and sp3.y > 0:
+			mv.shut_sign(_hud, sp3 + Vector2(sq_px, -sq_px) * 0.36, clampf(sq_px * 0.13, 4 * K.S, 9 * K.S))
+
 	# 3. Reach / Teleport / Monster speed counter pill.
 	var rlabel := str(_last_reach_info.get("label", ""))
 	if rlabel != "" and _last_reach_info.has("at"):
@@ -4733,8 +4715,7 @@ func _draw_hud() -> void:
 
 	# 4. Live drag distance pill ("20 ft") while moving a token!
 	if _drag_token >= 0 and _drag_token < toks.size() and _drag_path.size() >= 2:
-		var steps := _drag_path.size() - 1
-		var ft_txt := "%d ft" % (steps * MP.feet(rec))
+		var ft_txt := "%d ft" % _drag_ft
 		var sp_d: int = mv._span(toks[_drag_token])
 		var dmid := Vector2(_drag_to) + Vector2(sp_d, sp_d) * 0.5
 		var dscr := world_to_screen(Vector3(dmid.x, 1.35, dmid.y))
@@ -4782,42 +4763,33 @@ func _draw_hud() -> void:
 				pill_x0 = maxf(pill_x0, sx1 + 10.0 * K.S)
 			else:
 				pill_x1 = minf(pill_x1, sx0 - 10.0 * K.S)
-		var rooms: Array = Walls.rooms_of(rec)
-		for ri in rooms.size():
-			var rm = rooms[ri]
-			if not (rm is Dictionary):
+		# The buttons are the strip's (ui/dm_strip.gd): a room's in its middle, none in Explore, a fog area's ✕.
+		var px := func(q: Vector2) -> Vector2: return world_to_screen(Vector3(q.x, 0.35, q.y))
+		var pills := []  # [text, its box, the ground, the rim, the ink, the tap]
+		var pfs := int(14 * K.S)
+		for ap in mv.walls_edit.area_pills(px):
+			pills.append([mv.walls_edit.AREA_PILL, mv.walls_edit.area_pill_rect(ap), Color(mv.t.bg.fill2, 0.94), Color(mv.AREA_INK, 0.9), mv.t.text, mv.walls_edit._area_remove.bind(ap[0]), ap[1]])
+		for pl in mv.walls_edit.fog_pills(px):
+			var txt := "Hide" if pl[2] else "Reveal"
+			var sz := Vector2(f_bold.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, pfs).x + 28 * K.S, pfs * 1.8)
+			pills.append([txt, Rect2(Vector2(pl[1].x - sz.x * 0.5, pl[1].y - pfs * 0.9), sz), Color(mv.t.bg.fill2, 0.94) if pl[2] else Color(mv.t.accent, 0.96), Color(0, 0, 0, 0.75),
+				mv.t.text if pl[2] else mv.t.bg.fill2, mv.walls_edit.fog_flip.bind(pl), pl[1]])
+		for x in pills:
+			var at: Vector2 = x[6]
+			if at.x < 10 or at.x > size.x - 10 or at.y < 40 or at.y > size.y - 20:
 				continue
-			var pts := Walls.pts_of(rm)
-			if pts.size() < 3:
-				continue
-			var c_rm := Vector2.ZERO
-			for p in pts:
-				c_rm += p
-			c_rm /= float(pts.size())
-			var shown_rm: bool = rm.get("shown", false) == true
-			var scr_rm := world_to_screen(Vector3(c_rm.x, 0.35, c_rm.y))
-			if scr_rm.x < 10 or scr_rm.x > size.x - 10 or scr_rm.y < 40 or scr_rm.y > size.y - 20:
-				continue
-			var txt := "Hide" if shown_rm else "Reveal"
-			var pfs := int(14 * K.S)
-			var tw := f_bold.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, pfs).x
-			var pw := tw + 28 * K.S
-			var px := clampf(scr_rm.x - pw * 0.5, pill_x0, maxf(pill_x0, pill_x1 - pw))
-			var pr := Rect2(Vector2(px, scr_rm.y - pfs * 0.9), Vector2(pw, pfs * 1.8))
+			var pr: Rect2 = x[1]
+			pr.position.x = clampf(pr.position.x, pill_x0, maxf(pill_x0, pill_x1 - pr.size.x))
 			if _hud_fog_sb == null:
 				_hud_fog_sb = StyleBoxFlat.new()
-			_hud_fog_sb.bg_color = Color(mv.t.bg.fill2, 0.94) if shown_rm else Color(mv.t.accent, 0.96)
+			_hud_fog_sb.bg_color = x[2]
 			_hud_fog_sb.set_corner_radius_all(int(pr.size.y * 0.5))
-			_hud_fog_sb.border_color = Color(0, 0, 0, 0.75)
+			_hud_fog_sb.border_color = x[3]
 			_hud_fog_sb.set_border_width_all(maxi(1, int(1.5 * K.S)))
 			_hud.draw_style_box(_hud_fog_sb, pr)
-			_hud.draw_string(f_bold, Vector2(pr.get_center().x - tw * 0.5, pr.get_center().y + pfs * 0.35), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, pfs, mv.t.text if shown_rm else mv.t.bg.fill2)
-			var room_idx := ri
-			var next_state: bool = not shown_rm
-			_fog_pill_rects.append([pr, func():
-				Walls.reveal(rec, room_idx, next_state)
-				mv.walls_saved()
-				mark_dirty()])
+			var tw := f_bold.get_string_size(x[0], HORIZONTAL_ALIGNMENT_LEFT, -1, pfs).x
+			_hud.draw_string(f_bold, Vector2(pr.get_center().x - tw * 0.5, pr.get_center().y + pfs * 0.35), x[0], HORIZONTAL_ALIGNMENT_LEFT, -1, pfs, x[4])
+			_fog_pill_rects.append([pr, x[5]])
 
 func _draw_pill_hud(txt: String, center_top: Vector2, border_col: Color, ink_col: Color) -> void:
 	var f: Font = mv.t.fb
@@ -5299,6 +5271,8 @@ func _on_gui_input(ev: InputEvent) -> void:
 				_drag_token = -1
 				_drag_path.clear()
 				_moved = true
+				if mv.area_place != null and is_instance_valid(mv.area_place) and mv.area_place.has_method("two_fingers"):
+					mv.area_place.two_fingers()  # as the flat map's
 				_stop_hold()
 				_pinch_dist = _touch_spread()
 				_pinch_ang = _touch_angle()
@@ -5522,7 +5496,7 @@ func _pointer_move(p: Vector2, rel: Vector2) -> void:
 			next_to = Vector2i(clampi(next_to.x, 0, maxi(0, int(gd.across) - sp)), clampi(next_to.y, 0, maxi(0, int(gd.down) - sp)))
 		if next_to != _drag_to:
 			_drag_to = next_to
-			_drag_path = _shortest_walk_path(mv.current(), tk, Vector2i(int(tk.c), int(tk.r)), _drag_to)
+			_drag_along(tk, _drag_to)
 			mark_dirty()
 		return
 

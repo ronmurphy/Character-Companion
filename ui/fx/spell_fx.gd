@@ -233,12 +233,31 @@ static func rect_for(area: Dictionary, sq_feet: int, to_px: Callable, sq_px: flo
 	var s := Vector2(half, half) * 2.4
 	return Rect2(at - s / 2.0, s)
 
+# The bead to where an area lands (the wide map's and the upright phone's): an arc from the caster, a short trail behind
+# it. f: how far it is, 0 to 1; k_s: the screen's scale (ui/kit.gd S).
+static func bead(c: CanvasItem, a: Vector2, b: Vector2, f: float, k_s: float) -> void:
+	var on := func(x: float) -> Vector2: return a.lerp(b, x) + Vector2(0, -sin(x * PI) * a.distance_to(b) * 0.18)
+	for k in 10:
+		c.draw_circle(on.call(clampf(f - k * 0.03, 0.0, 1.0)), maxf(1.0, (11.0 - k) * k_s), Color(1, 0.55, 0.15, 0.55 - k * 0.05))
+	var at: Vector2 = on.call(clampf(f, 0.0, 1.0))
+	c.draw_circle(at, 13 * k_s, Color(1, 0.6, 0.2, 0.6))
+	c.draw_circle(at, 8 * k_s, Color(1, 0.95, 0.8))
+
 # How long before the damage shows: the bead, then the effect.
 static func delay(fx: String, flies: bool) -> float:
 	return (FLY if flies else 0.0) + (LIFE if fx != "" else 0.8)
 
 static func shader(fx: String) -> Shader:
 	return load("res://ui/fx/%s.gdshader" % fx) if fx != "" and ResourceLoader.exists("res://ui/fx/%s.gdshader" % fx) else null
+
+# A teleport's line for every screen, from the map it was made on: the wide one, or the upright phone's (which said
+# nothing until 2026-12-26: no swirl anywhere).
+static func jumped(net, tk: Dictionary, was: Vector2i, to: Vector2i, what: String) -> void:
+	var fx := pick(what, "teleport")
+	if net == null or shader(fx) == null or load("res://ui/fx/map_shade.gd").veiled(tk):
+		return  # (one the DM hides: no swirl, no line)
+	net.log_put({"k": "fx", "fx": fx, "what": what, "who": str(tk.get("name", "")), "tid": str(tk.get("id", "")),
+		"c": was.x, "r": was.y, "c2": to.x, "r2": to.y, "at": Time.get_unix_time_from_system()})
 
 # The effects a history line plays on single tokens (ui/map_view.gd, ui/map_still.gd): a heal on
 # who got it (not a tap on the sheet's +, nor something to remember), a teleport where it left and

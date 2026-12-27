@@ -2674,7 +2674,7 @@ static func _ask(mv, tk: Dictionary, state: Dictionary, dev: String) -> void:
 	for pl in net.players():
 		if str(pl.get("id", "")) == dev:
 			who = str(pl.get("name", ""))
-	state.asked.append({"id": str(ids[0]) if ids.size() else "", "dev": dev, "to": who, "cover": cov})
+	state.asked.append({"id": str(ids[0]) if ids.size() else "", "dev": dev, "to": who, "cover": cov, "ab": ab.left(3).to_lower()})  # ab: the one they were asked for, of two
 	mv._show_token_bar()
 
 # The saves asked for: each player's answer (rolling, or what they took and their roll) with Undo,
@@ -2698,14 +2698,14 @@ static func _asked_rows(mv, tk: Dictionary, state: Dictionary, net) -> Control:
 			line = "%s took %d %s · %s" % [x.to, int(e.taken), str(send.get("type", "")), said.substr(said.find(":") + 2) if said.find(":") >= 0 else said]
 			c = t.success if e.get("saved", false) else t.danger
 		else:
-			line = "%s: rolling their %s save…" % [x.to, str(send.get("dc_ab", ""))]
+			line = "%s: rolling their %s save…" % [x.to, str(x.ab).to_upper()]
 		var r := K.HB(6, [K.expand(K.center_v(K.L(line, t.fb, 13, c, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))])
 		if not e.has("taken") and not undone and not x.has("typed"):
 			# They say their roll out loud: the DM types it (as the floating card's, ui/hit_card.gd save_wait).
 			var xx: Dictionary = x
 			var ty: Control = mv._chip(K.L("Type the number", t.fb, 12, t.accent), func():
 				var sh: Dictionary = net.sheet_for(str(xx.dev))
-				var ab := str(send.get("dc_ab", "")).substr(0, 3).to_lower()
+				var ab := str(xx.ab)
 				var b := int(Rules.compute(sh).get("saves", {}).get(ab, {}).get("total", 0)) if not sh.is_empty() else 0
 				b += int(xx.get("cover", 0))
 				# Evasion's words on a DEX save, a halfling's 1 (ui/hit_card.gd save_pad_note).

@@ -187,7 +187,7 @@ static func ask(mv, tk: Dictionary, state: Dictionary, net, x: Dictionary) -> vo
 		net.conc_asked(ids, by, rec.get("marks", []))
 	if not state.has("asked"):
 		state["asked"] = []
-	state.asked.append({"id": str(ids[0]) if ids.size() else "", "dev": str(x.dev), "to": str(x.name), "cover": cov})
+	state.asked.append({"id": str(ids[0]) if ids.size() else "", "dev": str(x.dev), "to": str(x.name), "cover": cov, "ab": ab})
 
 # What an answer says on its pill: ["Saved", made], ["Frightened", failed].
 static func answer(e: Dictionary, rec: Dictionary) -> String:
@@ -287,9 +287,9 @@ static func _waiting(mv, net, x: Dictionary, rec: Dictionary) -> Array:
 	here.tooltip_text = "The app rolls the d20 for them, with their own bonus"
 	var ty: Control = mv._chip(K.L("Type it", t.fb, 12, t.text), func():
 		var sh: Dictionary = net.sheet_for(dev)
-		var b := (int(Rules.compute(sh).get("saves", {}).get(str(rec.ab), {}).get("total", 0)) if not sh.is_empty() else 0) + int(x.get("cover", 0))
+		var b := (int(Rules.compute(sh).get("saves", {}).get(str(x.ab), {}).get("total", 0)) if not sh.is_empty() else 0) + int(x.get("cover", 0))
 		var luck: String = Play.lucky(sh) if not sh.is_empty() else ""
-		var said := "%s's %s save" % [str(x.to), str(rec.ab).to_upper()]
+		var said := "%s's %s save" % [str(x.to), str(x.ab).to_upper()]
 		var rr: Dictionary = await RollPad.ask(mv.get_tree(), t, said, "d20", b, load("res://ui/hit_card.gd").save_pad_note(int(rec.dc), true, false, "", luck), str(x.to))
 		rr = await RollPad.lucky_again(mv.get_tree(), t, said, b, rr, luck, "", str(x.to))
 		if rr.has("n"):

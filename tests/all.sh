@@ -211,6 +211,7 @@ CMD[resave_three]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/resave_three_check.g
 CMD[save_spell]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/save_spell_check.gd -- \$D"
 CMD[drift]="CC_TABLE_PORTS=-18890 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/drift_check.gd -- \$D"  # copies of one job that had drifted apart
 CMD[drift2a]="CC_TABLE_PORTS=-18870 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/drift2a_check.gd -- \$D"  # …round 2: the sheet and the table
+CMD[drift2b]="CC_TABLE_PORTS=-18850 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/drift2b_check.gd -- \$D"  # its second round: maps, links, makers
 CMD[lasting_fixes]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/lasting_fixes_check.gd -- \$D"
 CMD[hit_back]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/hit_back_check.gd -- \$D"
 CMD[don]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/don_check.gd -- \$D"

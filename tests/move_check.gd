@@ -412,7 +412,7 @@ func _run() -> void:
 	mv._changed()
 	# The downsides, fixed the same night (2026-12-11). a: her glaive (Reach), from her sheet as the
 	# DM's device has it: 10 ft., so the stop comes a square later.
-	net.sheets["dev-eri"] = {"identity": {"name": "Eri"}, "items": [{"name": "Glaive", "equipped": true, "weapon": {"properties": ["Heavy", "Reach", "Two-Handed"],
+	net.sheets["dev-eri"] = {"identity": {"name": "Eri"}, "hp": {"base": 20}, "items": [{"name": "Glaive", "equipped": true, "weapon": {"properties": ["Heavy", "Reach", "Two-Handed"],
 		"attack": "melee", "damage": "1d10", "damageType": "Slashing", "category": "martial"}}]}
 	gob.c = 7
 	gob.r = 6

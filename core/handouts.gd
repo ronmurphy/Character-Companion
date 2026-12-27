@@ -82,47 +82,13 @@ static func ext_of(b: PackedByteArray) -> String:
 # A picture made ready to send: at most SIDE long, a JPEG (WebP when parts of it are see-through, a
 # torn map's edge). Empty when the bytes aren't a picture the app reads. Safe on a worker thread.
 static func shrink(b: PackedByteArray) -> PackedByteArray:
-	var img: Image = Portraits.image_from_bytes(b)
+	var img: Image = Portraits.image_from_bytes(b, SIDE)
 	if img == null:
 		return PackedByteArray()
-	match turned(b):
-		3: img.rotate_180()
-		6: img.rotate_90(CLOCKWISE)
-		8: img.rotate_90(COUNTERCLOCKWISE)
-	var k := float(SIDE) / maxi(img.get_width(), img.get_height())
-	if k < 1.0:
-		img.resize(maxi(1, int(img.get_width() * k)), maxi(1, int(img.get_height() * k)), Image.INTERPOLATE_LANCZOS)
 	if img.detect_alpha() != Image.ALPHA_NONE:
 		return img.save_webp_to_buffer(true, 0.85)
 	img.convert(Image.FORMAT_RGB8)
 	return img.save_jpg_to_buffer(0.85)
-
-# How a phone's camera held the picture (EXIF's orientation, 1 to 8; 1 when it doesn't say): Godot
-# reads the dots as stored, so a photo taken upright came out on its side.
-static func turned(b: PackedByteArray) -> int:
-	if b.size() < 4 or b[0] != 0xFF or b[1] != 0xD8:
-		return 1
-	var i := 2
-	while i + 4 <= b.size() and b[i] == 0xFF and b[i + 1] != 0xDA:
-		var n := (b[i + 2] << 8) | b[i + 3]
-		if b[i + 1] == 0xE1 and i + 18 <= b.size() and b.slice(i + 4, i + 8).get_string_from_ascii() == "Exif":
-			var at := i + 10  # the TIFF part: its byte order, then where the first list of tags is
-			var end := mini(i + 2 + n, b.size())
-			var little := b[at] == 0x49
-			var num := func(p: int, len_: int) -> int:
-				var v := 0
-				for k in len_:
-					if p + k < end:
-						v |= b[p + k] << (8 * (k if little else len_ - 1 - k))
-				return v
-			var dir_ := at + int(num.call(at + 4, 4))
-			for k in mini(int(num.call(dir_, 2)), 200):
-				var tag := dir_ + 2 + k * 12
-				if tag + 12 <= end and num.call(tag, 2) == 0x0112:
-					return clampi(num.call(tag + 8, 2), 1, 8)
-			return 1
-		i += 2 + maxi(2, n)
-	return 1
 
 # The picture as a texture, at most `side` long (0: as it is), or null. Small ones are remembered.
 static var _small := {}
@@ -135,13 +101,9 @@ static func texture(h: Dictionary, side := 0) -> Texture2D:
 	var p := path_of(h)
 	if not (b is PackedByteArray) and p == "":
 		return null
-	var img: Image = Portraits.image_from_bytes(b if b is PackedByteArray else FileAccess.get_file_as_bytes(p))
+	var img: Image = Portraits.image_from_bytes(b if b is PackedByteArray else FileAccess.get_file_as_bytes(p), side)
 	if img == null:
 		return null
-	if side > 0:
-		var k := float(side) / maxi(img.get_width(), img.get_height())
-		if k < 1.0:
-			img.resize(maxi(1, int(img.get_width() * k)), maxi(1, int(img.get_height() * k)), Image.INTERPOLATE_LANCZOS)
 	var tex := ImageTexture.create_from_image(img)
 	if side > 0:
 		if _small.size() > 60:
