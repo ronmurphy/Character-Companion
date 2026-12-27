@@ -3331,7 +3331,7 @@ func footing(tk: Dictionary, at := Vector2i(-1, -1)) -> Dictionary:
 	var toks := _tokens()
 	var here := range(toks.size()).filter(func(i): return not bench.has(i)).map(func(i): return toks[i])
 	if not tk.get("me", false):
-		return Footing.priced(Footing.of(net, current(), tk, here, {}, Footing.monster_flies(tk, is_prone(tk))), step_cost(tk, at), step_cost(tk, at, true))
+		return Footing.priced(Footing.of(net, current(), tk, here, {}, way_of(tk) == "" and Footing.monster_flies(tk, is_prone(tk))), step_cost(tk, at), step_cost(tk, at, true))
 	var hide := {}
 	if not _dm_here():
 		for i in toks.size():
@@ -3441,7 +3441,7 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 						Reminders.let_go(netm, h), 6.0, "Let go")
 				_canvas.queue_redraw()
 				return
-			map_note(("That's %d ft away: you can crawl %d ft, or stand up first." % [steps * MP.feet(current()), left]) if left > 0 and netm.step_cost() > 1 else ("That's %d ft away: you have %d ft left this turn." % [steps * MP.feet(current()), left]) if left > 0 else "No movement left this turn.", Callable(), 3.5)
+			map_note((("That's %d ft away: climbing or swimming, you can go %d ft." if netm.climbs() and not load("res://core/play.gd").has_condition(ch, "Prone") else "That's %d ft away: you can crawl %d ft, or stand up first.") % [steps * MP.feet(current()), left]) if left > 0 and netm.step_cost() > 1 else ("That's %d ft away: you have %d ft left this turn." % [steps * MP.feet(current()), left]) if left > 0 else "No movement left this turn.", Callable(), 3.5)
 			_canvas.queue_redraw()
 			return
 		netm.turn_moved(steps, MP.feet(current()), to, int(way.rough))
@@ -6983,11 +6983,26 @@ func _sync_turn() -> void:
 func speed_squares(tk: Dictionary, best := false, walk := false) -> int:
 	if held_by(tk) != "":
 		return 0
-	var ft := speed_feet(str(Monsters.of(tk).get("speed", "30")), best, walk or is_prone(tk))
+	var way := way_of(tk) if not walk and not is_prone(tk) else ""
+	var ft := speed_feet(str(Monsters.of(tk).get("speed", "30")), best and way == "", walk or is_prone(tk) or way != "")
+	if way != "" and way_ft(tk, way) > 0:
+		ft = way_ft(tk, way)
 	var slow := slowed_ft(tk, ft)
 	if slow > 0:
 		return maxi(0, ft - slow) / maxi(1, MP.feet(current()))
 	return maxi(1, ft / maxi(1, MP.feet(current())))
+
+# Climb or Swim, picked on its turn (ui/dm_card.gd move_line): "climb", "swim" or "". way_ft: its speed for it, 0 without.
+func way_of(tk: Dictionary) -> String:
+	return str(monster_turn.get("way", "")) if is_turn_of(tk) else ""
+
+static func way_ft(tk: Dictionary, way: String) -> int:
+	var m := RegEx.create_from_string("(?i)\\b%s (\\d+)" % way).search(str(Monsters.of(tk).get("speed", "")))
+	return int(m.get_string(1)) if m != null else 0
+
+# Each foot costs it one more: crawling, or climbing or swimming without that speed (both years).
+func goes_slow(tk: Dictionary) -> bool:
+	return is_prone(tk) or (way_of(tk) != "" and way_ft(tk, way_of(tk)) <= 0)
 
 # What stops it moving: Grappled, Restrained, Paralyzed, Petrified, Unconscious (speed 0, both years) or a
 # 2014 monster's Stunned, as a player's (core/play.gd speed_zero). The condition's name, or "". Only its own
@@ -7013,7 +7028,7 @@ func no_move_text(tk: Dictionary) -> String:
 func reach_words(tk: Dictionary) -> String:
 	var ft := MP.feet(current())
 	var along := dragged(tk)
-	return "%s · %d of %d ft left%s%s" % [str(tk.get("name", "It")), spare_squares(tk) * ft, allowed_squares(tk) * ft, " · crawling" if is_prone(tk) else "", " · dragging " + Reminders.names(along) if along.size() else ""]
+	return "%s · %d of %d ft left%s%s" % [str(tk.get("name", "It")), spare_squares(tk) * ft, allowed_squares(tk) * ft, " · crawling" if is_prone(tk) else {"climb": " · climbing", "swim": " · swimming"}.get(way_of(tk), ""), " · dragging " + Reminders.names(along) if along.size() else ""]
 
 # ---------- reminders (core/reminders.gd; the user's pick D, 2026-12-24) ----------
 
@@ -7180,7 +7195,7 @@ func step_cost(tk: Dictionary, at := Vector2i(-1, -1), rough := false) -> int:
 	if not is_turn_of(tk):
 		return 2 if rough else 1
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
-	return Reminders.step_cost(net, Fight.entry(net.fight, str(tk.id)), is_prone(tk), at, rough) if net != null else (2 if rough else 1)
+	return Reminders.step_cost(net, Fight.entry(net.fight, str(tk.id)), goes_slow(tk), at, rough) if net != null else (2 if rough else 1)
 
 # It walked that many squares, to at, rough of them on rough ground. drag: the squares that dragging cost since they were
 # last together.
@@ -7188,7 +7203,7 @@ func _walked(tk: Dictionary, steps: int, at: Vector2i, rough := 0) -> void:
 	var cost := (steps - rough) * step_cost(tk, at) + (rough * step_cost(tk, at, true) if rough > 0 else 0)
 	monster_turn["extra"] = int(monster_turn.get("extra", 0)) + cost - steps
 	monster_turn.moved = int(monster_turn.moved) + steps
-	var more := cost - rough - steps * (2 if is_prone(tk) else 1)
+	var more := cost - rough - steps * (2 if goes_slow(tk) else 1)
 	if more > 0:
 		monster_turn["drag"] = int(monster_turn.get("drag", 0)) + more
 
@@ -7220,6 +7235,19 @@ func stand_up(tk: Dictionary, back := false) -> bool:
 	net.fight_op({"op": "cond", "id": str(tk.id), "n": "Prone", "on": back, "left": -1})
 	_canvas.queue_redraw()
 	return true
+
+# Down by choice: no action, no movement (both years; 2024 not at Speed 0). back: up again, before it has moved on.
+func drop_prone(tk: Dictionary, back := false) -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or not is_turn_of(tk) or is_prone(tk) != back:
+		return
+	if back:
+		monster_turn.erase("dropped")
+	else:
+		monster_turn["dropped"] = int(monster_turn.get("moved", 0))
+		monster_turn.erase("stood")
+	net.fight_op({"op": "cond", "id": str(tk.id), "n": "Prone", "on": not back, "left": -1, "own": true})
+	_canvas.queue_redraw()
 
 # ---------- opportunity attacks (the user's pick A, 2026-12-11: mockups/shots/app/opp-attack-options.jpg) ----------
 # "when a oppurtunity attack is able to happen, stop the drag for whoever is doing it, and then show
@@ -7406,7 +7434,7 @@ func walk_into_reach(i: int, j: int, reach: int, budget := -1) -> Dictionary:
 	# Not through a player's square (core/footing.gd: two sizes apart, it may), and rough ground costs double. One that
 	# flies has only the squares closed: a doorway with somebody in it is no way over.
 	var foot := Footing.of(TableNet.running(get_tree()) if is_inside_tree() else null, current(), tk, here)
-	if Footing.monster_flies(tk, is_prone(tk)):
+	if way_of(tk) == "" and Footing.monster_flies(tk, is_prone(tk)):
 		foot = {"shut": foot.get("shut", {})}
 	foot = Footing.priced(foot, step_cost(tk), step_cost(tk, Vector2i(-1, -1), true))
 	var g: Dictionary = current().get("grid", {})

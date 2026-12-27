@@ -372,7 +372,7 @@ static func dm_search(mv, tk: Dictionary, who: String, r: Dictionary, at: Vector
 	var v := K.VB(6)
 	v.name = "SearchCard"
 	v.add_child(K.L("%s searches for %s" % [str(tk.get("name", "It")), who], t.fh, 17, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	v.add_child(K.L("%s: %s vs %s's %d" % [Checks.said(c), Checks.sum_said(r), who, int(r.dc)], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	v.add_child(K.L("%s: %s vs %s's %d" % [Checks.said(c), Checks.sum_said(r), who, int(r.dc)] + ((" (%s)" % str(r.why)) if str(r.get("why", "")) != "" else ""), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	return await _dm_pick(mv, v, r, [[true, Checks.on_name(str(c.ok), who) + ".", "not hidden any more"], [false, Checks.on_name(str(c.fail), who) + ".", "still hidden"]], at, "Search_")
 
 # The two ways it can go, the dice's ticked; the DM's tap, or the dice's own when the card is closed.

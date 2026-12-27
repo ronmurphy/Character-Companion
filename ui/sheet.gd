@@ -2634,6 +2634,8 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 		return []
 	if fx.get("noticed", false):
 		(r[3] as Array).append(["It notices you there: no advantage for hiding", t.text2])
+	if fx.get("seen", false):
+		(r[3] as Array).append(["It sees you: no advantage for being Invisible", t.text2])
 	if aimed:
 		net.turn["aim"] = "used"
 	if studied:
@@ -2745,9 +2747,13 @@ func _target_fx(a := {}) -> Dictionary:
 	var lit: Dictionary = f.map.current() if f.map != null else net.host_rec()
 	var by_light: bool = f.mine >= 0 and Sight.on(net)
 	var from_tk: Dictionary = {} if f.mine < 0 else _steed_tok() if steed else f.toks[f.mine]
-	var ex := {"unseen": not steed and "Invisible" in Play.conditions(ch)}
+	# Blindsight or truesight that reaches sees the Invisible one all the same, either way round (Sight.sees_unseen).
+	var eyes: Dictionary = Sight.of_block(load("res://core/monsters.gd").of(from_tk)) if steed else Sight.of_sheet(ch, s)
+	if Sight.sees_unseen(eyes, gap * int(net.grid_feet()), not steed and "Blinded" in Play.conditions(ch)):
+		conds = conds.filter(func(c): return str(c.get("n", "") if c is Dictionary else c) != "Invisible")
+	var seen: bool = not steed and "Invisible" in Play.conditions(ch) and Sight.sees_unseen(Sight.of_block(load("res://core/monsters.gd").of(tg)), gap * int(net.grid_feet()), conds.any(func(c): return str(c.get("n", "") if c is Dictionary else c) == "Blinded"))
+	var ex := {"unseen": not steed and "Invisible" in Play.conditions(ch) and not seen}
 	if by_light and from_tk.size():
-		var eyes: Dictionary = Sight.of_block(load("res://core/monsters.gd").of(from_tk)) if steed else Sight.of_sheet(ch, s)
 		var sees: Dictionary = Sight.between(lit, f.toks, from_tk, tg, eyes, Sight.of_block(load("res://core/monsters.gd").of(tg)), gap * int(net.grid_feet()), net.fight)
 		var its_name := str(tg.get("name", "the target"))
 		if sees.no_see != "" and not feral and (steed or not "Blinded" in Play.conditions(ch)):
@@ -2805,8 +2811,8 @@ func _target_fx(a := {}) -> Dictionary:
 		var me: Dictionary = f.toks[f.mine]
 		var walls := TargetPick.walls_of(f)
 		for tk in f.toks:
-			if "Invisible" in Play.conditions(ch):
-				break  # "who can see you"
+			if "Invisible" in Play.conditions(ch) and tk is Dictionary and not Sight.sees_unseen(Sight.of_block(load("res://core/monsters.gd").of(tk)), int(net.grid_feet())):
+				continue  # "who can see you"
 			if Hide.from(Hide.total(ch), tk):
 				continue  # hidden from this one (2014)
 			# An NPC's mood stays with the DM: it's an enemy here once it goes for one of the party.
@@ -2821,11 +2827,13 @@ func _target_fx(a := {}) -> Dictionary:
 				continue  # it can't see you in the dark
 			dis.append("%s is within 5 ft of you (a ranged attack)" % (str(tk.get("name", "an enemy")) if not _sightless().call(tk) else "A creature you can't see"))
 			break
-	if adv.is_empty() and dis.is_empty() and not r.crit:
+	if adv.is_empty() and dis.is_empty() and not r.crit and not seen:
 		return {}
 	# crit: it's paralyzed or unconscious and you're within 5 ft: a hit is a critical hit (both years;
 	# the DM's card still says whether it hits).
 	var out := {"adv": adv, "dis": dis, "crit": r.crit and not ranged_far(a, gap, sq)}
+	if seen:
+		out["seen"] = true
 	if not hf.is_empty():
 		out["help"] = hf.help
 	if not vx.is_empty():

@@ -15,7 +15,7 @@ const MP := preload("res://core/map_photo.gd")
 const DEVIL_FT := 120
 
 # How a creature sees: {dark: how far into the dark, in feet; only: past this it sees nothing at all, in any light
-# (0: no such thing)}. {}: not known (no stat block), so nothing's said of it.
+# (0: no such thing), blindsight, truesight: how far, when it has it}. {}: not known (no stat block), so nothing's said of it.
 static func of_block(st: Dictionary) -> Dictionary:
 	if st.is_empty():
 		return {}
@@ -23,6 +23,8 @@ static func of_block(st: Dictionary) -> Dictionary:
 	var out := {"dark": 0, "only": 0}
 	for m in RegEx.create_from_string("(darkvision|blindsight|truesight) (\\d+)").search_all(s):
 		out.dark = maxi(out.dark, m.get_string(2).to_int())
+		if m.get_string(1) != "darkvision":
+			out[m.get_string(1)] = m.get_string(2).to_int()
 	if s.contains("blind beyond"):
 		out.only = out.dark
 	return out
@@ -32,7 +34,17 @@ static func of_sheet(ch: Dictionary, computed: Dictionary) -> Dictionary:
 	if ch.is_empty():
 		return {}
 	var ft := int(load("res://ui/fx/map_shade.gd").dark_of(computed.get("senses", []) if computed.get("senses") is Array else []).ft)
-	return {"dark": maxi(ft, DEVIL_FT) if load("res://core/effects.gd").has_feature(ch, "Devil's Sight") else ft, "only": 0}
+	var out := {"dark": maxi(ft, DEVIL_FT) if load("res://core/effects.gd").has_feature(ch, "Devil's Sight") else ft, "only": 0}
+	for s in computed.get("senses", []) if computed.get("senses") is Array else []:
+		if s is Dictionary and str(s.get("name", "")).to_lower() in ["blindsight", "truesight"] and int(s.get("value", 0)) > 0:
+			out[str(s.name).to_lower()] = int(s.value)
+	return out
+
+# Whether these eyes see something Invisible this many feet away: blindsight, and truesight unless blinded (2024's
+# Invisible: "If a creature can somehow see you, you don't gain this benefit against that creature"; 2014: "impossible to
+# see without the aid of magic or a special sense").
+static func sees_unseen(eyes: Dictionary, ft: int, blinded := false) -> bool:
+	return ft <= int(eyes.get("blindsight", 0)) or (not blinded and ft <= int(eyes.get("truesight", 0)))
 
 # The light where a token stands: Walls.BRIGHT, DIM or DARK. dm: the DM's map (a torch on a monster the players don't
 # see lights nothing on theirs).

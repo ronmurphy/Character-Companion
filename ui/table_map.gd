@@ -389,7 +389,7 @@ func _start(net, zoom: bool) -> void:
 		var n: int = int(ml[0]) / net.step_cost() / maxi(1, MP.feet(rec))
 		var mode := str(tu.get("mode", "walk"))
 		var along: Array = load("res://core/reminders.gd").drags(net, net.my_entry(), Vector2i(-1, -1), load("res://ui/fx/map_shade.gd").hidden_ids(rec, false, load("res://ui/fx/map_shade.gd").darkvision(net.ch)) if net.role != "" and not net.is_dm() else {})
-		var how: String = "Dragging " + load("res://core/reminders.gd").names(along) if along.size() else ("Crawl" if net.step_cost() > 1 else mode.capitalize())
+		var how: String = "Dragging " + load("res://core/reminders.gd").names(along) if along.size() else ("Crawl" if load("res://core/play.gd").has_condition(net.ch, "Prone") else mode.capitalize())
 		text = "%s · %d ft left · tap a lit square" % [how, int(ml[0])] if n > 0 else "No movement left this turn"
 		var walls: Array = Walls.of(rec)  # round the walls and closed doors (core/walls.gd)
 		var gw: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}

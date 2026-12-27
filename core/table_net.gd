@@ -4322,6 +4322,8 @@ func take_hit(h: Dictionary) -> void:
 		h["save_said"] = str(h.save_said) + (" (Exhaustion %d now)" % Play.exhaustion(ch) if tired else " (immune to exhaustion: %s)" % no_tire)
 	# A fall (ui/hurt_heal.gd), both years: "The creature lands prone, unless it avoids taking damage from the fall."
 	var lands := ""
+	if int(h.get("fall", 0)) > 0 and str(turn.get("mode", "walk")) == "fly":
+		turn["mode"] = "walk"  # down on the ground (the DM isn't asked how high they were)
 	if int(h.get("fall", 0)) > 0 and dmg > 0 and not Play.has_condition(ch, "Prone") and Play.immune_to(ch, "Prone") == "":
 		Play.set_condition(ch, "Prone", true)
 		h["cond_put"] = "Prone"
@@ -6777,6 +6779,8 @@ func _turn_back() -> bool:
 		step = _fight_undo.pop_back()
 		if step.get("g") is Dictionary:
 			Fight.unstep(fight, step.f, step.g)
+		if str(step.get("fell", "")) != "":
+			_fight_apply_one(dm_device(), {"op": "cond", "id": str(step.fell), "n": "Prone", "on": false, "undo": true, "secret": TurnDue.unseen(self, str(step.fell))})
 		_clock_unround(int(step.get("sec", 0)))
 		for x in step.get("x", []):
 			if str(x.get("dev", "")) != "":
@@ -6942,6 +6946,36 @@ func _wait_note() -> void:
 		say("fight_back", "The DM is back with your fight.", 6.0)
 	_was_waiting = w
 
+# 2024: "If you somehow end a turn in a space with another creature, you have the Prone condition … unless you are Tiny or
+# are of a larger size than the other creature." e: whose turn ends; its id when it went down so, else "". Not one that
+# flies over them (the map has no heights), one that may share a space (a ghost, a swarm), nor a smaller one with a
+# bigger one of its own side: a rider. One the players don't see tells them nothing: the DM reads it.
+func _shares_space(e: Dictionary, fly: bool) -> String:
+	var id := str(e.get("id", ""))
+	var tk := table_token(id)
+	var Footing = load("res://core/footing.gd")
+	if tk.is_empty() or not tk.has("c") or Footing.year(self, tk) != "2024" or not Fight._cond_of(e, "Prone").is_empty():
+		return ""
+	var mine: int = Footing.rank(self, tk)
+	if mine == 0 or fly or Footing._through(tk) or Footing.monster_flies(tk, false) or "Prone" in load("res://ui/hit_card.gd")._immune_to(Monsters.of(tk)):
+		return ""
+	var rec := host_rec()
+	var on_it := table_tokens().filter(func(o): return o is Dictionary and (role != "host" or present(o)) and Footing.rank(self, o) >= mine \
+		and not (Footing.rank(self, o) > mine and Footing.side(rec, o) == Footing.side(rec, tk)) and not Fight.in_the_way([o], tk, Vector2i(int(tk.c), int(tk.r))).is_empty())
+	if on_it.is_empty():
+		return ""
+	if str(e.get("dev", "")) != "" and on_it.all(func(o): return TurnDue.unseen(self, str(o.get("id", "")))):
+		_fight_log("%s ended the turn in %s's space, unseen there: Prone by the rules, if you say so." % [str(e.get("name", "?")), str(on_it[0].get("name", "?"))], true)
+		return ""
+	_fight_apply_one(dm_device(), {"op": "cond", "id": id, "n": "Prone", "on": true, "left": -1, "secret": TurnDue.unseen(self, id), "why": "Your turn ended in another's space"})
+	return "" if Fight._cond_of(e, "Prone").is_empty() else id
+
+# Something that flies is Prone, or can't move, and wasn't before (down): the turn it came in, for the DM's line
+# (core/turn_due.gd _falls).
+func _air(e: Dictionary, down: bool) -> void:
+	if not down and TurnDue.drops(e, Reminders.year_of(self, e)).size():
+		e["air"] = {"t": _turn_key()}
+
 func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 	var dm_ok := from == dm_device()
 	var o := str(op.get("op", ""))
@@ -7050,6 +7084,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var was_up: Dictionary = Fight.entry(fight, str(fight.get("cur", "")))
 			if TurnDue.dies(self, was_up):
 				was_up["slain"] = true
+			_fight_undo[-1]["fell"] = _shares_space(was_up, op.get("fly", false) == true)
 			# 2014's stirge: "It does so after it drains 10 hit points of blood".
 			for x in fight.get("list", []):
 				for h in TurnHarm.of(x).duplicate():
@@ -7223,9 +7258,12 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			# seen: the players may see the chip all the same: a Skeleton that only the fog hid (its name says what it
 			# is), or a Frightened they saw before this one (taking its chip away would tell them).
 			var was_c: Dictionary = Fight._cond_of(e, n)
+			var down: bool = TurnDue.drops(e, Reminders.year_of(self, e)).size() > 0
 			var sec: bool = op.get("secret", false) == true or (not on and was_c.get("sec", false) == true)
 			var seen: bool = op.get("seen", false) == true or (not was_c.is_empty() and (was_c.get("sec", false) != true or was_c.get("seen", false) == true))
 			Fight.set_cond(fight, id, n, on, int(op.get("left", -1)), not ("Prone" in load("res://ui/hit_card.gd")._immune_to(Monsters.of(table_token(id)))), op.get("undo", false) == true)
+			if on and str(e.get("dev", "")) == "" and op.get("own", false) != true and TurnDue.flier(table_token(id)):
+				_air(e, down)
 			var put: Dictionary = Fight._cond_of(e, n)
 			if on and op.get("wake", false) == true:
 				put["wake"] = true  # damage ends it (wake)
@@ -7556,7 +7594,10 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					if op.get("left") is Dictionary:
 						for n in op.left:
 							lefts[str(n)] = int(U.num(op.left[n]))
+					var was_down: bool = TurnDue.drops(x, Reminders.year_of(self, x)).size() > 0
 					any = Fight.sheet_conds(fight, str(x.id), names.map(func(q): return str(q)), lefts) or any
+					if op.get("air", false) == true:
+						_air(x, was_down)
 					# Whose they are, when the save said so (take_hit), and none for the ones that are gone.
 					var from_who: Dictionary = op.get("src", {}) if op.get("src") is Dictionary else {}
 					for n in Reminders.FROM:
@@ -7934,7 +7975,7 @@ func _fight_tick() -> void:
 	var s := JSON.stringify([names, ds, beast, conc, exh, _cond_src])
 	if s != _conds_sent:
 		_conds_sent = s
-		fight_op({"op": "sheet_conds", "names": names, "ds": ds, "shape": beast, "conc": conc, "exh": exh, "src": _cond_src.duplicate()}.merged({"left": lefts} if lefts.size() else {}))
+		fight_op({"op": "sheet_conds", "names": names, "ds": ds, "shape": beast, "conc": conc, "exh": exh, "src": _cond_src.duplicate()}.merged({"left": lefts} if lefts.size() else {}).merged({"air": true} if TurnDue.aloft(ch, turn) else {}))
 
 # A timed Charmed or Frightened that a 2014 Rage holds off (core/play.gd rage_mind, state.rageMind) runs on
 # meanwhile (SRD 5.1: only "suspended"). The turn order had its rounds: kept as the Rage takes it off there, and
@@ -8445,10 +8486,16 @@ func spell_cast(info: Dictionary) -> void:
 		tu["spells"] = []
 	tu.spells.append(info)
 
-# What a square costs this player: crawling while Prone, and whoever they drag along (core/reminders.gd
-# step_cost). at: the square they go to. rough: onto rough ground.
+# What a square costs this player: crawling while Prone, climbing or swimming, and whoever they drag along
+# (core/reminders.gd step_cost). at: the square they go to. rough: onto rough ground.
 func step_cost(at := Vector2i(-1, -1), rough := false) -> int:
-	return Reminders.step_cost(self, my_entry(), not ch.is_empty() and load("res://core/play.gd").has_condition(ch, "Prone"), at, rough)
+	return Reminders.step_cost(self, my_entry(), not ch.is_empty() and (load("res://core/play.gd").has_condition(ch, "Prone") or climbs()), at, rough)
+
+# "While climbing or swimming, each foot of movement costs 1 extra foot, unless a creature has a climbing or swimming
+# speed" (both years): Climb or Swim picked this turn (ui/turn_ui.gd _move_tile; a move readied in it too), without that speed.
+func climbs() -> bool:
+	var m := str((my_turn() if is_my_turn() else turn if ready_walk_ft() > 0 else {}).get("mode", "walk"))
+	return m in ["climb", "swim"] and int(Fight.turn_kit(ch, load("res://core/engine.gd").compute(ch)).get(m, 0)) <= 0
 
 # Flying now, over the ground and whoever's on it: Fly picked this turn (a move readied in it too), or outside a fight the
 # faster of the two (free_speed). kit: core/fight.gd turn_kit's speeds.
@@ -8481,7 +8528,7 @@ func _my_square() -> Array:
 # End turn: what the player did goes in the history, and the next one's turn starts.
 func end_my_turn(summary: String) -> void:
 	if is_my_turn():
-		fight_op({"op": "next", "said": summary})
+		fight_op({"op": "next", "said": summary}.merged({"fly": true} if str(my_turn().get("mode", "walk")) == "fly" else {}))
 
 # The DM (or a condition wearing off) changed this player's condition: on their sheet too.
 func _fight_cond_in(n: String, on: bool, undo := false, why := "") -> void:

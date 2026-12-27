@@ -2416,15 +2416,19 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 	var left: int = ml[0]
 	var allowed: int = ml[1]
 	var head := K.HB(6, [K.expand(K.L("Move", t.fb, 11, t.text2))])
-	if int(kit.fly) > 0:
-		for m in ["walk", "fly"]:
-			var on: bool = str(tu.get("mode", "walk")) == m
-			var l := K.L(m.capitalize(), t.fb, 11, t.accent if on else t.text2)
-			l.mouse_filter = Control.MOUSE_FILTER_STOP
-			K.on_tap(l, func():
-				tu.mode = m
-				net.turn_changed.emit())
-			head.add_child(l)
+	# Climb and Swim, both years: each foot costs one more, unless they have that speed: then it's what counts
+	# (core/table_net.gd climbs). A new turn walks again.
+	for m in ["walk"] + (["fly"] if int(kit.fly) > 0 else []) + ["climb", "swim"]:
+		var on: bool = str(tu.get("mode", "walk")) == m
+		var l := K.L(m.capitalize(), t.fb, 11, t.accent if on else t.text2)
+		l.name = "Mode_" + m
+		l.mouse_filter = Control.MOUSE_FILTER_STOP
+		if m in ["climb", "swim"]:
+			l.tooltip_text = ("Your %s speed: %d ft" % [m, int(kit.get(m, 0))]) if int(kit.get(m, 0)) > 0 else "Each foot costs one more"
+		K.on_tap(l, func():
+			tu.mode = m if not on else "walk"
+			net.turn_changed.emit())
+		head.add_child(l)
 	var bar := K.bar(float(left) / maxf(1.0, allowed), Color(t.text2, 0.22), Color("#5a96e6"), 14.0)
 	bar.custom_minimum_size.x = 0.0 if _narrow else 150 * K.S
 	var txt := K.L("%d of %d ft left" % [left, allowed], t.fb, 12, t.text)
@@ -2449,6 +2453,11 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 			if left >= half:
 				_stand_up(half))
 		extras.add_child(su)
+	elif not ch.is_empty() and Play.immune_to(ch, "Prone") == "" and (allowed > 0 or Bonus.rules(ch) != "2024"):  # 2024: "you can't do so if your Speed is 0"
+		var dp := _chip("Drop prone · free", _drop_prone, false, 12)
+		dp.name = "DropProne"
+		dp.tooltip_text = "No action and no movement. Getting up again takes half your speed"
+		extras.add_child(dp)
 	for lg in _let_go_chips():
 		extras.add_child(lg)
 	if extras.get_child_count():
@@ -2509,10 +2518,12 @@ func _reset_move() -> void:
 		else:
 			load("res://ui/table_map.gd").put_back(net, Vector2i(int(tu.from[0]), int(tu.from[1])))  # the phone's upright map
 	tu.moved = 0
-	# Stood up from prone this turn: prone again, with the feet back (_stand_up).
-	if int(tu.get("stood", 0)) > 0:
+	# Stood up from prone this turn: prone again, with the feet back (_stand_up). Dropped by choice: up again.
+	if int(tu.get("stood", 0)) > 0 or tu.get("dropped", false):
+		Play.set_condition(ch, "Prone", not tu.get("dropped", false))
 		tu.erase("stood")
-		Play.set_condition(ch, "Prone", true)
+		tu.erase("dropped")
+		tu.did.erase("Dropped prone")
 		_bonus_saved()
 	net.turn_changed.emit()
 
@@ -2526,6 +2537,18 @@ func _stand_up(half: int) -> void:
 	tu.moved = int(tu.get("moved", 0)) + half
 	tu["stood"] = half
 	tu.did.append("Stood up")
+	_bonus_saved()
+	net.turn_changed.emit()
+
+# "You can drop prone without using any of your speed" (2014), "without using an action or any of your Speed" (2024).
+func _drop_prone() -> void:
+	var tu: Dictionary = net.my_turn()
+	if tu.is_empty() or Play.has_condition(ch, "Prone"):
+		return
+	Play.set_condition(ch, "Prone", true)
+	if int(tu.get("stood", 0)) <= 0:
+		tu["dropped"] = true
+	tu.did.append("Dropped prone")
 	_bonus_saved()
 	net.turn_changed.emit()
 
@@ -2662,7 +2685,7 @@ func _action_list() -> void:
 		tu.erase("ready")
 		tu.action = false
 		tu.acts = 0  # every action of the turn (core/table_net.gd attack_acts)
-		tu.did = tu.did.filter(func(x): return x.begins_with("Bonus:") or x == "Stood up")
+		tu.did = tu.did.filter(func(x): return x.begins_with("Bonus:") or x in ["Stood up", "Dropped prone"])
 		tu.dash = 0
 		net.turn_changed.emit()
 		_close_pop()

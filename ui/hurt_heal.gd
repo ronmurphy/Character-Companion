@@ -22,6 +22,7 @@ var _mode := "damage"
 var _rolls := false  # it rolls to hit, with _hit
 var _hit := 5
 var _mon := ""  # the monster that fell: its token's id, in _who and _names beside the devices
+var _due := ""  # the turn order's line that asked how high it was (core/turn_due.gd _falls)
 var _water := false  # 2024: into water, and its check made
 var _who := {}  # device → ticked
 var _names := {}  # device → name
@@ -44,9 +45,10 @@ static func open(tree: SceneTree, theme: Dictionary, table, fell := {}) -> Contr
 	v.net = table
 	if not fell.is_empty():
 		v._mode = "fall"
-		v._mon = str(fell.get("id", ""))
-		v._who[v._mon] = true
-		v._names[v._mon] = str(fell.get("name", "It"))
+		v._mon = str(fell.get("id", "")) if str(fell.get("dev", "")) == "" else ""
+		v._due = str(fell.get("k", ""))
+		v._who[str(fell.get("id", ""))] = true
+		v._names[str(fell.get("id", ""))] = str(fell.get("name", "It"))
 	v.name = "HurtHeal"
 	tree.root.add_child(v)
 	return v
@@ -77,7 +79,7 @@ func _ready() -> void:
 			continue
 		var dev := str(pl.get("id", ""))
 		_names[dev] = str(pl.get("name", ""))
-		_who[dev] = false
+		_who[dev] = _who.get(dev, false)
 	var v := K.VB(10)
 	v.add_child(K.L("Hurt / heal" if _mon == "" else "A fall", t.fh, 21, t.accent))
 	_about = K.L("", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
@@ -201,6 +203,7 @@ func _fall(who: Array) -> void:
 		_err.visible = true
 		return
 	var said := []
+	var did := {"hits": [], "toks": [], "fx": []}
 	for id in who:
 		var r: Dictionary = Play.roll("%dd6" % fall_dice(ft))
 		var half: bool = _water and _by_2024(str(id))  # "On a successful check, any damage resulting from the fall is halved."
@@ -212,13 +215,18 @@ func _fall(who: Array) -> void:
 			n = int(got[0])
 			var hurt: Dictionary = net.hurt_token(_mon, n, from, "bludgeoning", "", load("res://core/turn_due.gd").unseen(net, _mon))
 			if int(hurt.get("hp", 0)) > 0 and not "Prone" in load("res://ui/hit_card.gd")._immune_to(Monsters.of(tk)) + load("res://ui/dm_card.gd")._fight_conds(net, _mon):
-				net.fight_op({"op": "cond", "id": _mon, "n": "Prone", "on": true, "left": -1})
+				net.fight_op({"op": "cond", "id": _mon, "n": "Prone", "on": true, "left": -1, "own": true})
+			if hurt.size():
+				did.toks.append([_mon, int(hurt.was) - int(hurt.hp)])
+				did.fx.append([_mon, str(hurt.fx)])
 			said.append("%s %d%s" % [str(_names[id]), n, (" (%s)" % got[1]) if str(got[1]) != "" else ""])
 			continue
 		if n > 0:
-			net.send_hit(str(id), {"from": from, "to": str(_names[id]), "attack": "", "dmg": n, "type": "bludgeoning", "fall": ft,
-				"dice": str(r.text), "rolls": [CombatLog.roll("damage", "%s = %d%s" % [str(r.text), int(r.total), ", half: %d" % n if half else ""], "", false, true)]})
+			did.hits.append(net.send_hit(str(id), {"from": from, "to": str(_names[id]), "attack": "", "dmg": n, "type": "bludgeoning", "fall": ft,
+				"dice": str(r.text), "rolls": [CombatLog.roll("damage", "%s = %d%s" % [str(r.text), int(r.total), ", half: %d" % n if half else ""], "", false, true)]}))
 		said.append("%s %d" % [str(_names[id]), n])
+	if _due != "":
+		net.due_did(_due, did.merged({"t": "fell %d ft: %s" % [ft, str(said[0]).trim_prefix(str(_names[who[0]]) + " ")]}))
 	net.say("info", "Fell %d ft, %dd6: %s" % [ft, fall_dice(ft), ", ".join(said)], 7)
 	close()
 

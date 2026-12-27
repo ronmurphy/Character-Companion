@@ -19,6 +19,7 @@
 #     "save" for a player who did: rec (what holds them, core/table_net.gd state.turnSaves), for (that hit's line), adv (why
 #       it has advantage, "" for none), line (the save as asked): their phone is asked, once the DM says so (_players). At
 #       "end" for the save of a turn that's over, which their phone never asked for: asleep, or skipped (_missed);
+#     "fall": id, dev: one that may have been flying is Prone or can't move (falls): the DM says how high it was, once;
 #     "burst": id, h (core/hit_back.gd burst), list as an area's: a mephit that's down, till the DM has asked who saves.
 #       Called a miss after all, the hit that dropped it takes the burst back (ui/turn_due.gd burst_back)
 extends RefCounted
@@ -133,6 +134,7 @@ static func rows(net, hide := {}) -> Array:
 		out.append_array(_hurts(net))
 		out.append_array(_players(net))
 		out.append_array(bursts(net))
+		out.append_array(_falls(net))
 	# As the last turn ended: what nobody did then is the DM's to do still.
 	var last: Dictionary = net.fight.last if net.fight.get("last") is Dictionary else {}
 	if net.is_dm() and str(last.get("t", now)) != now:
@@ -427,6 +429,48 @@ static func bursts(net, waiting := false) -> Array:
 		var name_ := Reminders.short_name(str(e.get("name", "?")))
 		out.append({"k": k, "kind": "burst", "at": "now", "id": id, "h": b, "list": _near[at], "lead": "%s bursts" % name_,
 			"text": "%s save, DC %d, for everyone within %d ft%s." % [str(b.ab).to_upper(), int(b.dc), int(b.feet), (": %s%s" % [what, ", half on a success" if b.half else ""]) if what != "" else ""], "short": ""}.merged({"did": did[k]} if done else {}))
+	return out
+
+# What brings a flier down. 2014: "knocked prone, has its speed reduced to 0, or is otherwise deprived of the ability to
+# move"; 2024: Incapacitated or Prone, or its Fly Speed 0. The conditions of this entry that do, y its year.
+static func drops(e: Dictionary, y: String) -> Array:
+	var P = load("res://core/play.gd")
+	return (e.get("conds", []) as Array).map(func(c): return str(c.get("n", ""))).filter(func(n): return n in P.SPEED_ZERO + ["Prone", "Stunned"] or (y == "2024" and n == "Incapacitated"))
+
+# A creature that can fly and doesn't hover, by its stat block.
+static func flier(tk: Dictionary) -> bool:
+	var sp := str(Monsters.of(tk).get("speed", "")).to_lower()
+	return RegEx.create_from_string("\\bfly [1-9]").search(sp) != null and not sp.contains("hover")
+
+# A player's in the air as this device knows it: they picked Fly on their last turn, and nothing holds them up there
+# (2014's Fly spell "held aloft by magic", what says you can hover).
+static func aloft(ch: Dictionary, turn: Dictionary) -> bool:
+	if str(turn.get("mode", "walk")) != "fly":
+		return false
+	var ItemPlay = load("res://core/item_play.gd")
+	var beast: Dictionary = load("res://core/play.gd").shape(ch)
+	return not ItemPlay.records(ch).any(func(r): return str(r.get("name", "")) == "Fly" or RegEx.create_from_string("(?i)you (can )?hover").search(str(ItemPlay.entry_of(ch, r).get("text", ""))) != null) \
+		and not str(Monsters.stats(str(beast.get("key", "")), str(beast.get("rules", ""))).get("speed", "") if beast.size() else "").contains("hover")
+
+# The map knows no heights, and not whether a harpy was in the air: a line to answer or leave, this turn and the next
+# (its "air": core/table_net.gd _air).
+static func _falls(net) -> Array:
+	var out := []
+	var did: Dictionary = net.dids()
+	var now: String = net._turn_key()
+	var last: Dictionary = net.fight.last if net.fight.get("last") is Dictionary else {}
+	for e in net.fight.get("list", []):
+		var at := str(U.dg(e, "air").get("t", ""))
+		if at == "" or not at in [now, str(last.get("t", ""))]:
+			continue
+		var id := str(e.get("id", ""))
+		var k := "fall|%s|%s" % [id, at]
+		var by := drops(e, Reminders.year_of(net, e))
+		var tk: Dictionary = net.table_token(id)
+		if by.is_empty() or (tk.has("hp") and int(tk.hp) <= 0 and not did.has(k)):
+			continue
+		out.append({"k": k, "kind": "fall", "at": "now", "id": id, "dev": str(e.get("dev", "")), "lead": Reminders.short_name(str(e.get("name", "?"))),
+			"text": "%s. In the air, it falls: how high was it?" % by[0], "short": ""}.merged({"did": did[k]} if did.has(k) else {}))
 	return out
 
 static func _name(net, id: String, hide: Dictionary) -> String:
