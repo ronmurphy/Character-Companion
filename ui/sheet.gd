@@ -3691,6 +3691,16 @@ func _to_dm() -> bool:
 func _dm_hears() -> bool:
 	return _to_dm() and not _table().dm_asleep()
 
+# What an attack being sent has waiting on it (w, in the list key: OWED), for the DM's device to say it hit. Asleep: asked
+# once it's sent, "if it hits" (w.iff).
+func _wait_on(key: String, w: Dictionary) -> void:
+	if _table().dm_asleep():
+		w["iff"] = true
+		call_deferred(OWED[key].ask, w)
+		return
+	get(key).append(w)
+	_hear(_table(), _verdicts)
+
 # Cover this attack or spell pays no heed to (core/cover.gd ignores, spell_ignores): 0, 2 or 5. The
 # DM's card leaves it out.
 func _no_cover(what: String, save: bool) -> int:
@@ -3919,8 +3929,7 @@ var _preyed := ""  # the turn it was used in
 func _prey_watch(net, r: Dictionary) -> void:
 	var dice := ClassPlay.prey(ch, str(r.to_id))
 	if dice != "" and not (_preyed != "" and _preyed == _turn_now(net)):
-		_prey_wait.append({"name": str(r.attack), "dice": dice, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": {"id": r.to_id, "name": r.to}, "turn": _turn_now(net)})
-		_hear(net, _verdicts)
+		_wait_on("_prey_wait", {"name": str(r.attack), "dice": dice, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": {"id": r.to_id, "name": r.to}, "turn": _turn_now(net)})
 
 func _prey_ask(w: Dictionary) -> void:
 	if not await _ask_turn("_prey_wait", w):
@@ -3938,13 +3947,14 @@ func _prey_ask(w: Dictionary) -> void:
 		return
 	words["no"] = "Nobody"
 	var nm := "Superior Hunter's Prey"
-	var got := await _ask_type(nm, words.keys(), "", words, "who else does the mark hurt?", "%s force to another creature within 30 ft of %s, once a turn." % [str(w.dice), str(w.tg.name)])
+	var got := await _ask_type(nm, words.keys(), "", words, "if it does damage, who else does the mark hurt?" if w.get("iff", false) else "who else does the mark hurt?", "%s force to another creature within 30 ft of %s, once a turn." % [str(w.dice), str(w.tg.name)])
 	_ask_done(w)
 	if got in ["", "no"] or not _still_on("_prey_wait", w, nm, got):
 		return
-	_preyed = str(w.turn)
+	if not w.get("iff", false):  # (nobody has said whether that one hit: the next may)
+		_preyed = str(w.turn)
 	var r: Array = await _weaker(await _roll_text_real(str(w.dice), nm, true))
-	_toast(nm + " → " + words[got], [["Damage: %s force" % r[0], dmg_col()], ["Sent to the DM", t.text2]], [[str(r[1]), dmg_col()]])
+	_toast(nm + " → " + words[got], [["Damage: %s force" % r[0], dmg_col()], ["If your %s does damage" % str(w.name) if w.get("iff", false) else "Sent to the DM", t.text2]], [[str(r[1]), dmg_col()]])
 	_hand.then(net.send_attack.bind({"who": str(U.dg(ch, "identity").get("name", "")), "attack": nm, "to": words[got], "to_id": got, "dmg": int(r[1]), "type": "force", "crit": false, "save": false, "magic": true, "nofx": true,
 		"rolls": [CombatLog.roll("damage", "%s force" % r[0])]}))
 
@@ -4071,8 +4081,7 @@ func _vital_watch(net, r: Dictionary) -> void:
 	var i := _spell_at(str(r.attack))
 	var n := ClassPlay.vitality(ch, ch.spells[i]) if i >= 0 else 0
 	if n > 0:
-		_vital_wait.append({"name": str(r.attack), "n": n, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": {"id": r.to_id, "name": r.to}})
-		_hear(net, _verdicts)
+		_wait_on("_vital_wait", {"name": str(r.attack), "n": n, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": {"id": r.to_id, "name": r.to}})
 
 func _vital_ask(w: Dictionary) -> void:
 	if not await _ask_turn("_vital_wait", w):
@@ -4084,7 +4093,7 @@ func _vital_ask(w: Dictionary) -> void:
 			words[str(pl.id)] = str(pl.name)
 	words["no"] = "Nobody"
 	var nm := "Potent Spellcasting"
-	var got := await _ask_type(nm, words.keys(), str(U.dg(ch, "state").get("vitalLast", "")), words, "who gets %d temporary hit points?" % int(w.n), "Someone within 60 ft of you. Your last pick first.")
+	var got := await _ask_type(nm, words.keys(), str(U.dg(ch, "state").get("vitalLast", "")), words, ("if it does damage, " if w.get("iff", false) else "") + "who gets %d temporary hit points?" % int(w.n), "Someone within 60 ft of you. Your last pick first.")
 	_ask_done(w)
 	if got == "" or got == "no" or _missed_now("_vital_wait", w):
 		return
@@ -5183,10 +5192,11 @@ var _walk_wait := []  # as _smite_wait
 
 func _walk_watch(net, r: Dictionary) -> void:
 	if (r.get("crit", false) or r.get("critical", false)) and net.in_fight() and Edition.is_2024(ch) and Effects.has_feature(ch, "Remarkable Athlete"):
-		_walk_wait.append({"name": str(r.attack), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": {"id": r.to_id, "name": r.to}})
-		_hear(net, _verdicts)
+		_wait_on("_walk_wait", {"name": str(r.attack), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": {"id": r.to_id, "name": r.to}})
 
-func _walk_ask(_w: Dictionary) -> void:
+func _walk_ask(w: Dictionary) -> void:
+	if w.get("iff", false):
+		await _dice_wait()  # (said after "the DM is away", with it: there's one line for both)
 	var net = _table()
 	if net == null or not net.in_fight() or Cunning.half(ch) <= 0:
 		return
@@ -5195,6 +5205,9 @@ func _walk_ask(_w: Dictionary) -> void:
 	else:
 		net.off_walk = {"ft": Cunning.half(ch), "when": net._turn_key()}
 		net.map_changed.emit()
+	if w.get("iff", false):
+		net.say("turn", "The DM is away: tell them about your %s. If that critical hit lands, Remarkable Athlete: you can move %d ft more now, with no opportunity attacks." % [str(w.name), Cunning.half(ch)], 8.0)
+		return
 	net.say("turn", "Remarkable Athlete: a critical hit, so you can move %d ft more now, with no opportunity attacks." % Cunning.half(ch), 5.0)
 
 # ---------- 2024's Brutal Strike (core/class_play.gd brutal; armed on the turn's bar) ----------

@@ -6,7 +6,7 @@ const Play := preload("res://core/play.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const DmDo := preload("res://core/dm_do.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
-const ALL_OF_THEM := 45
+const ALL_OF_THEM := 50
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -21,6 +21,7 @@ func _run() -> void:
 	await _near(net)
 	await _steed(net)
 	await _dm_away(net)
+	await _away_rest(net)
 	_word_saves(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
@@ -424,6 +425,69 @@ func _dm_away(net) -> void:
 	net._guest_players = []
 	net.reaction_used = false
 	sh.queue_free()
+	await _frames()
+
+# …and the rest of what a hit brings: at once, "if it hits", nothing left waiting.
+func _away_rest(net) -> void:
+	net._guest_players = [{"id": "dmdev", "name": "DM", "dm": true, "away": true}, {"id": net.device_id(), "name": "Eri"}]
+	var me := hero("Fighter", 5, [weapon("Greataxe", "1d12", "Slashing", [], {"baseType": "Club"})], "2024",
+		{"resources": [{"name": "Fire's Burn", "max": 3, "used": 0, "reset": "long"}], "features": [{"name": "Fire's Burn", "kind": "species"}]})
+	var sh = await _sheet(net, me)
+	var rr := {"lines": [], "add": 0}
+	sh._gift(atk(me, "Greataxe"), false, true, rr)
+	await _frames(8)
+	var up: bool = _label("Fire's Burn · on this hit?") != null and sh._gift_wait.is_empty()
+	tap(_up(_label("Use it · 1d10")))
+	await _frames(8)
+	ok("asleep, a goliath's gift: asked at once, its dice in the attack's own", up and int(rr.add) > 0 and int(me.resources[0].used) == 1, [up, rr, sh._gift_wait])
+	sh.queue_free()
+	await _frames()
+	me = hero("Rogue", 5, [weapon("Shortsword", "1d6", "Piercing", ["Finesse", "Light"])], "2024", {"features": [{"name": "Sneak Attack"}, {"name": "Cunning Strike"}]})
+	sh = await _sheet(net, me)
+	rr = {"lines": [], "add": 0, "maybe": 0}
+	sh._sneak_roll(atk(me, "Shortsword"), false, "adv", rr, net, net.my_target())
+	await _frames(8)
+	up = _label("Shortsword: if it hits") != null and sh._sneak_wait.is_empty()
+	tap(_up(_label_with("Roll")))
+	await _frames(8)
+	ok("…Sneak Attack with its Cunning Strike the same", up and int(rr.add) > 0, [up, rr, sh._sneak_wait, _labels(root).map(func(l): return l.text)])
+	sh.queue_free()
+	await _frames()
+	me = hero("Ranger", 11, [weapon("Longsword", "1d8", "Slashing")], "2024", {"features": [{"name": "Superior Hunter's Prey"}],
+		"spells": [SrdSpells.find("Hunter's Mark", "2024").duplicate(true).merged({"prepared": true, "source": "Ranger", "ability": "wis"}, true)],
+		"state": {"concentration": "Hunter's Mark", "mark": {"spell": "Hunter's Mark", "id": "g1", "name": "Goblin"}}})
+	sh = await _sheet(net, me)
+	sh._send_attack("Longsword", 15, false, 6, "slashing", false)
+	await _frames(8)
+	up = _label("Superior Hunter's Prey · if it does damage, who else does the mark hurt?") != null and sh._prey_wait.is_empty()
+	tap(_up(_label("Grik")))
+	await _frames(12)
+	var e: Dictionary = net.combat_log[-1] if net.combat_log.size() else {}
+	ok("…Superior Hunter's Prey: its damage in History too, not delivered; the next hit may still have it", up and str(e.get("from", "")).begins_with("Superior Hunter's Prey") and str(e.get("to_id", "")) == "g2" and e.get("dm_away", false) == true and sh._preyed == "", [up, e, sh._preyed])
+	sh.queue_free()
+	await _frames()
+	me = hero("Cleric", 14, [], "2024", {"features": [{"name": "Potent Spellcasting"}], "abilities": {"wis": {"base": 16}},
+		"spells": [SrdSpells.find("Sacred Flame", "2024").duplicate(true).merged({"prepared": true, "source": "Cleric", "ability": "wis"}, true)]})
+	sh = await _sheet(net, me)
+	sh._send_attack("Sacred Flame", null, false, 6, "radiant", true, {"save_ab": "dex", "dc": 15})
+	await _frames(8)
+	up = _label("Potent Spellcasting · if it does damage, who gets 6 temporary hit points?") != null and sh._vital_wait.is_empty()
+	tap(_up(_label("You")))
+	await _frames(8)
+	ok("…a cleric's temporary hit points", up and int(me.state.get("tempHp", 0)) == 6, [up, me.state])
+	sh.queue_free()
+	await _frames()
+	me = hero("Fighter", 5, [weapon("Longsword", "1d8", "Slashing")], "2024", {"features": [{"name": "Remarkable Athlete"}]})
+	sh = await _sheet(net, me)
+	net.alert = {}
+	var had: int = net.free_walk_ft()
+	sh._send_attack("Longsword", 25, true, 6, "slashing", false)
+	await _frames(8)
+	ok("…a Champion's walk after a critical hit: theirs at once, and the line still says to tell the DM", had == 0 and net.free_walk_ft() == 15 and sh._walk_wait.is_empty()
+		and str(net.alert.get("text", "")).begins_with("The DM is away: tell them about your Longsword. If that critical hit lands, Remarkable Athlete: you can move 15 ft"), [had, net.free_walk_ft(), net.alert])
+	sh.queue_free()
+	net._guest_players = []
+	net.alert = {}
 	await _frames()
 
 # ---------- a save the DM asks for in words (core/dm_do.gd) ----------
