@@ -30,10 +30,8 @@ static func lines(tu, rows: Array) -> Control:
 	return v
 
 static func _flow() -> HFlowContainer:
-	var fl := HFlowContainer.new()
+	var fl := K.flow()
 	fl.name = "Buttons"
-	fl.add_theme_constant_override("h_separation", int(6 * K.S))
-	fl.add_theme_constant_override("v_separation", int(6 * K.S))
 	return fl
 
 static func _line(tu, r: Dictionary) -> Control:

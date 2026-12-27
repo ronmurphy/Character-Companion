@@ -218,10 +218,8 @@ static func edit(mv, id: String, sq := Vector2.ZERO) -> void:
 		K.on_tap(b, fn)
 		b.mouse_filter = Control.MOUSE_FILTER_STOP
 		return b
-	var row := HFlowContainer.new()
+	var row := K.flow(8, 6)
 	row.alignment = FlowContainer.ALIGNMENT_END
-	row.add_theme_constant_override("h_separation", int(8 * K.S))
-	row.add_theme_constant_override("v_separation", int(6 * K.S))
 	if have.size():
 		row.add_child(btn.call("Hide all my notes", false, func():
 			set_hidden(true)

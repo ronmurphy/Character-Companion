@@ -65,9 +65,7 @@ func _ready() -> void:
 	var v := K.VB(10)
 	v.add_child(K.L("Send a note", t.fh, 22, t.accent))
 	v.add_child(K.L("TO", t.fb, 11, t.text2))
-	_chips = HFlowContainer.new()
-	_chips.add_theme_constant_override("h_separation", int(8 * K.S))
-	_chips.add_theme_constant_override("v_separation", int(8 * K.S))
+	_chips = K.flow(8)
 	v.add_child(_chips)
 	field = TextEdit.new()
 	field.name = "Text"

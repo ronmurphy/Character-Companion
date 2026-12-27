@@ -147,10 +147,7 @@ func _link(s: String, fn: Callable) -> Control:
 	return K.center(K.on_tap(x, fn))
 
 func _flow(kids: Array, sep := 8.0) -> Control:
-	var f := HFlowContainer.new()
-	f.mouse_filter = Control.MOUSE_FILTER_PASS
-	f.add_theme_constant_override("h_separation", int(sep * K.S))
-	f.add_theme_constant_override("v_separation", int(sep * K.S))
+	var f := K.flow(sep)
 	for k in kids:
 		f.add_child(k)
 	return f

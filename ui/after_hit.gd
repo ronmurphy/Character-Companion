@@ -95,10 +95,7 @@ static func last_card(t: Dictionary, l: Dictionary, own: bool, done: Callable) -
 	return v
 
 static func _flow() -> HFlowContainer:
-	var f := HFlowContainer.new()
-	f.add_theme_constant_override("h_separation", int(8 * K.S))
-	f.add_theme_constant_override("v_separation", int(8 * K.S))
-	return f
+	return K.flow(8)
 
 static func _pill(t: Dictionary, text: String, col: Color, full: bool, fn: Callable) -> Control:
 	var b := K.P({"fill": col if full else Color(col, 0.08), "radius": 14, "border": col if full else Color(col, 0.45), "bw": 1.5},

@@ -4784,9 +4784,7 @@ func _maps_menu() -> void:
 		# Export this map (the DM's, into a file for another device: core/map_pack.gd; the user's pick A,
 		# 2026-12-21, mockups/shots/app/map-export-options.jpg), beside Remove. A flow: on an upright
 		# phone the three wrap rather than widen the list past the screen.
-		var acts := HFlowContainer.new()
-		acts.add_theme_constant_override("h_separation", int(6 * K.S))
-		acts.add_theme_constant_override("v_separation", int(6 * K.S))
+		var acts := K.flow()
 		# Rename: any map that's yours (not the table's own on a guest's device), on its row.
 		if on and not typing and not _guest_map(r):
 			var rn := _chip(K.L("Rename" if named else "Name this map", t.fb, 13, t.accent), func():
@@ -5509,10 +5507,8 @@ func _build_picker() -> Control:
 	# table: the table's year when the switch was last set by it.
 	var f := {"kind": "", "cr": 0, "q": "", "give": false, "year": Monsters.table_year(), "table": Monsters.table_year(), "tab": "tokens"}
 	# A flow, so "This map" doesn't widen the picker past an upright phone: the chips wrap.
-	var chips := HFlowContainer.new()
+	var chips := K.flow()
 	chips.name = "KindChips"
-	chips.add_theme_constant_override("h_separation", int(6 * K.S))
-	chips.add_theme_constant_override("v_separation", int(6 * K.S))
 	v.add_child(chips)
 	var cr_row := K.HB(6)
 	cr_row.name = "CrRow"
@@ -5530,10 +5526,8 @@ func _build_picker() -> Control:
 	map_grid.visible = false
 	# The map's encounters above its creatures (ui/enc_place.gd): a tap opens one on the map (where
 	# they wait, Bring them in); + Encounter makes one from the creatures below.
-	var enc_row := HFlowContainer.new()
+	var enc_row := K.flow()
 	enc_row.name = "MapEncounters"
-	enc_row.add_theme_constant_override("h_separation", int(6 * K.S))
-	enc_row.add_theme_constant_override("v_separation", int(6 * K.S))
 	enc_row.visible = false
 	v.add_child(enc_row)
 	var enc_hint := K.L("A group of this map's creatures waits in a room or a box until you bring them in. Tap one to see where it waits.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})

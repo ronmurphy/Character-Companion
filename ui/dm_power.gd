@@ -164,10 +164,7 @@ static func panel(mv, tk: Dictionary, state: Dictionary, net) -> Control:
 	return col
 
 static func _flow() -> HFlowContainer:
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
-	return flow
+	return K.flow()
 
 # One player asked: their phone's card says what a failure does and puts it on (core/table_net.gd take_hit).
 static func ask(mv, tk: Dictionary, state: Dictionary, net, x: Dictionary) -> void:

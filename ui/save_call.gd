@@ -212,10 +212,7 @@ func _ready() -> void:
 	add_child(center)
 
 static func _flow() -> HFlowContainer:
-	var f := HFlowContainer.new()
-	f.add_theme_constant_override("h_separation", int(6 * K.S))
-	f.add_theme_constant_override("v_separation", int(6 * K.S))
-	return f
+	return K.flow()
 
 func _chip(text: String, on: bool, fn: Callable, nm := "") -> Control:
 	var p := K.P({"fill": Color(t.accent, 0.9) if on else Color(t.text, 0.05), "radius": 12, "border": Color(t.accent, 0.55), "bw": 1.0},

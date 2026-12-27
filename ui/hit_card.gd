@@ -297,9 +297,7 @@ static func save_card(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 
 static func _react_card(tree: SceneTree, ch: Dictionary, h: Dictionary, reacts: Array, t: Dictionary, holder: Control) -> Control:
 	var v := K.VB(8, [K.L("You could react", t.fh, 18, t.accent)])
-	var row := HFlowContainer.new()
-	row.add_theme_constant_override("h_separation", int(8 * K.S))
-	row.add_theme_constant_override("v_separation", int(8 * K.S))
+	var row := K.flow(8)
 	v.add_child(row)
 	var gold := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 16, "border": t.accent, "bw": 2.0, "shadow": true}, v, [14, 10, 14, 12])
 	for r in reacts:
@@ -1849,9 +1847,7 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 		pb.name = "ParryCall"
 		pb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		v.add_child(K.VB(3, [K.L("ITS REACTION", t.fb, 11, t.text2), pb]))
-	var row := HFlowContainer.new()
-	row.add_theme_constant_override("h_separation", int(8 * K.S))
-	row.add_theme_constant_override("v_separation", int(8 * K.S))
+	var row := K.flow(8)
 	for k in s.options.size():
 		if k == int(s.pick):
 			continue

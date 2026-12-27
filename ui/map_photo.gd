@@ -890,9 +890,7 @@ func _figures_card() -> Control:
 				_show_grid())
 			seg.add_child(b)
 	v.add_child(K.HB(8, [K.expand(K.L("%s found %d figure%s" % [agent_name, _figures.size(), "" if _figures.size() == 1 else "s"], t.fb, 15, t.text)), K.center_v(seg)]))
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(4 * K.S))
+	var flow := K.flow(6, 4)
 	for tk in MP.figure_tokens(_figs_on_map(), _sq):
 		var col := Color(str(tk.color))
 		var dot := K.drawn(Vector2(12, 12), func(c: Control): c.draw_circle(c.size / 2, c.size.x / 2, col))
@@ -945,9 +943,7 @@ func _make_clean() -> void:
 func _count_row() -> Control:
 	_fields = {}
 	_down_label = null
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", int(14 * K.S))
-	flow.add_theme_constant_override("v_separation", int(8 * K.S))
+	var flow := K.flow(14, 8)
 	var one := _flat and _square
 	var kids := [_stepper("Squares across" if one else "across", true)]
 	if one:

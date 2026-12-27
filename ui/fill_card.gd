@@ -36,9 +36,7 @@ static func uses(t: Dictionary, chips: Array, site: String, read := true) -> Con
 		v.add_child(K.L("Words only: nothing here the app can run by itself.", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	else:
 		v.add_child(K.L("THE APP WILL USE", t.fb, 10, t.text2))
-		var f := HFlowContainer.new()
-		f.add_theme_constant_override("h_separation", int(6 * K.S))
-		f.add_theme_constant_override("v_separation", int(6 * K.S))
+		var f := K.flow()
 		for c in chips:
 			f.add_child(chip(t, str(c)))
 		v.add_child(f)

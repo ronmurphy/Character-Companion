@@ -99,9 +99,7 @@ func _ready() -> void:
 	_hits = K.HB(6)
 	v.add_child(_hits)
 	v.add_child(K.L("WHO", t.fb, 11, t.accent))
-	_who_flow = HFlowContainer.new()
-	_who_flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	_who_flow.add_theme_constant_override("v_separation", int(6 * K.S))
+	_who_flow = K.flow()
 	v.add_child(_who_flow)
 	_err = K.L("", t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	_err.visible = false

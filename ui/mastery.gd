@@ -168,10 +168,7 @@ func _toggle(k: String) -> void:
 	_touched()
 
 func _flow() -> HFlowContainer:
-	var f := HFlowContainer.new()
-	f.add_theme_constant_override("h_separation", int(7 * K.S))
-	f.add_theme_constant_override("v_separation", int(7 * K.S))
-	return f
+	return K.flow(7)
 
 func _head(s: String) -> Control:
 	return K.L(s, t.fb, 11, t.text2)

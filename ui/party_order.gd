@@ -55,14 +55,10 @@ func _ready() -> void:
 	v.add_child(K.L("The party's order", t.fh, 21, t.accent))
 	_hint = K.L("", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	v.add_child(_hint)
-	_faces = HFlowContainer.new()
-	_faces.add_theme_constant_override("h_separation", int(10 * K.S))
-	_faces.add_theme_constant_override("v_separation", int(8 * K.S))
+	_faces = K.flow(10, 8)
 	_faces.alignment = FlowContainer.ALIGNMENT_CENTER
 	v.add_child(_faces)
-	_nums = HFlowContainer.new()
-	_nums.add_theme_constant_override("h_separation", int(10 * K.S))
-	_nums.add_theme_constant_override("v_separation", int(8 * K.S))
+	_nums = K.flow(10, 8)
 	_nums.alignment = FlowContainer.ALIGNMENT_CENTER
 	v.add_child(_nums)
 	var foot := K.HB(8)

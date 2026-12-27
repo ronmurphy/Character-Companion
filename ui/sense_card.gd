@@ -94,10 +94,7 @@ static func _fill(holder: Control, t: Dictionary, net, who: String, dev: String,
 	holder.add_child(card)
 
 static func _flow() -> HFlowContainer:
-	var f := HFlowContainer.new()
-	f.add_theme_constant_override("h_separation", int(7 * K.S))
-	f.add_theme_constant_override("v_separation", int(7 * K.S))
-	return f
+	return K.flow(7)
 
 static func _chip(t: Dictionary, text: String, on: bool, fn: Callable, nm: String) -> Control:
 	var p := K.P({"fill": Color(t.accent, 0.92) if on else Color(t.bg.fill2, 0.95), "radius": 14, "border": Color(t.accent, 0.9 if on else 0.4), "bw": 1.0},

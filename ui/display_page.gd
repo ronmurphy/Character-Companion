@@ -82,9 +82,7 @@ static func toggle(mv) -> void:
 			mv.resized.disconnect(place))
 
 static func _flow(list: Array) -> HFlowContainer:
-	var h := HFlowContainer.new()
-	h.add_theme_constant_override("h_separation", int(6 * K.S))
-	h.add_theme_constant_override("v_separation", int(6 * K.S))
+	var h := K.flow()
 	for c in list:
 		h.add_child(c)
 	return h

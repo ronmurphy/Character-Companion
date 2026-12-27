@@ -661,10 +661,8 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 		# Its buttons under it: the column is narrow (they wrap rather than widen it). Out of reach,
 		# no Move of its own: the one Move is under who it's attacking (move_line; the UI audit #2,
 		# the user's pick C, 2026-12-20: Move was there, here and in the bar's Attack ▾).
-		var fl := HFlowContainer.new()
+		var fl := K.flow(6, 4)
 		fl.alignment = FlowContainer.ALIGNMENT_END
-		fl.add_theme_constant_override("h_separation", int(6 * K.S))
-		fl.add_theme_constant_override("v_separation", int(4 * K.S))
 		btns = fl
 	# Roll anyway / I rolled out of reach: it rolls where it stands (_close_in walks nowhere).
 	var anyway := func():
@@ -753,9 +751,7 @@ static func _ammo_line(mv, tk: Dictionary, a: Dictionary, ak: String, n: int, st
 	var open := n < 0 or str(state.get("ammo_fix", "")) == str(a.name)
 	var col: Color = t.danger if n == 0 else t.text2
 	var say := K.L(("Out of %s" % ak) if n == 0 else Ammo.words(n, ak), t.fb, 11, col)
-	var line := HFlowContainer.new()
-	line.add_theme_constant_override("h_separation", int(4 * K.S))
-	line.add_theme_constant_override("v_separation", int(3 * K.S))
+	var line := K.flow(4, 3)
 	line.name = "Ammo"
 	line.set_meta("said", say.text)
 	var redo := func():
@@ -917,10 +913,8 @@ static func fight_rows(mv, tk: Dictionary) -> Control:
 	var v := K.VB(6)
 	v.name = "FightRows"
 	v.set_meta("key", rows_key(mv, tk))  # map_view._leg_refresh: this box again when it changes
-	var fl := HFlowContainer.new()
+	var fl := K.flow(6, 4)
 	fl.name = "Conditions"
-	fl.add_theme_constant_override("h_separation", int(6 * K.S))
-	fl.add_theme_constant_override("v_separation", int(4 * K.S))
 	fl.add_child(K.center_v(K.L("Conditions", t.fb, 12, t.text2)))
 	var conds: Array = e.get("conds", []) if e.get("conds") is Array else []
 	for c in conds:
@@ -972,10 +966,8 @@ static func fight_rows(mv, tk: Dictionary) -> Control:
 		fl.add_child(add)
 	v.add_child(fl)
 	var place := "waiting for initiative" if e.get("init") == null else "%s · %d" % [_nth_word(Fight.place(net.fight, id)), int(e.init)]
-	var row := HFlowContainer.new()
+	var row := K.flow(6, 4)
 	row.name = "InTheOrder"
-	row.add_theme_constant_override("h_separation", int(6 * K.S))
-	row.add_theme_constant_override("v_separation", int(4 * K.S))
 	row.add_child(K.center_v(K.L("In the order: " + place, t.fb, 12, t.text2)))
 	if e.get("init") != null and str(net.fight.get("cur", "")) != id and int(net.fight.get("round", 0)) > 0:
 		# One tap, as the row's pop-up had it (Gabe at the game, 2026-12-11: "click on a enemy and then
@@ -1154,10 +1146,8 @@ static func _day_uses(mv, tk: Dictionary, st: Dictionary) -> Control:
 	var uses := Monsters.day_uses(st)
 	if uses.is_empty():
 		return null
-	var fl := HFlowContainer.new()
+	var fl := K.flow(6, 4)
 	fl.name = "DayUses"
-	fl.add_theme_constant_override("h_separation", int(6 * K.S))
-	fl.add_theme_constant_override("v_separation", int(4 * K.S))
 	fl.add_child(K.center_v(K.L("Uses left today", t.fb, 12, t.text2)))
 	for x in uses:
 		var used := _day_used(tk, x.name)
@@ -1317,18 +1307,14 @@ static func _checks_row(mv, tk: Dictionary, st: Dictionary, state: Dictionary) -
 		state.erase("checks")
 		mv._show_token_bar())
 	v.add_child(K.HB(8, [K.expand(K.L("SAVES", t.fb, 11, t.accent)), hide]))
-	var saves := HFlowContainer.new()
-	saves.add_theme_constant_override("h_separation", int(5 * K.S))
-	saves.add_theme_constant_override("v_separation", int(5 * K.S))
+	var saves := K.flow(5)
 	for ab in ["str", "dex", "con", "int", "wis", "cha"]:
 		var b: int = Monsters.save_bonus(st, ab)
 		var listed := str(st.get("saves", "")).to_lower().contains(ab)
 		saves.add_child(_check_chip(mv, tk, state, "%s save" % ab.to_upper(), b, listed))
 	v.add_child(saves)
 	v.add_child(K.L("CHECKS", t.fb, 11, t.accent))
-	var skills := HFlowContainer.new()
-	skills.add_theme_constant_override("h_separation", int(5 * K.S))
-	skills.add_theme_constant_override("v_separation", int(5 * K.S))
+	var skills := K.flow(5)
 	var listed_sk := []
 	var rest := []
 	for sk in Rules.SKILLS:
@@ -1723,10 +1709,8 @@ static func look_button(mv, tk: Dictionary, parts_fn: Callable) -> Control:
 # device brings them back (core/table_net.gd send_revive); the history's Undo takes it back.
 static func _bring_back(mv, net, dev: String) -> Control:
 	var t: Dictionary = mv.t
-	var flow := HFlowContainer.new()
+	var flow := K.flow()
 	flow.name = "BringBack"
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
 	for o in [["1 HP", "Revivify"], ["1 HP, −4", "Raise Dead"], ["All HP, −4", "Resurrection"], ["All HP", "True Resurrection"]]:
 		var b: Control = mv._chip(K.L(str(o[0]), t.fb, 13, t.text), func():
 			if net != null:
@@ -2600,10 +2584,8 @@ static func _goes_row(mv, state: Dictionary, net, to_name: String) -> Control:
 	var id := str(state.goes_sent.id)
 	var dev := str(state.goes_sent.dev)
 	var e: Dictionary = net.log_entry(id)
-	var flow := HFlowContainer.new()
+	var flow := K.flow()
 	flow.name = "GoesRow"
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
 	if e.get("undone", false) == true:
 		flow.add_child(K.center_v(K.L(("No %s save: %s" % [ab, str(e.get("why", "skipped")).to_lower()]) if e.get("skipped", false) == true else "The %s save: undone" % ab, t.fb, 13, t.text2)))
 		return flow
@@ -2732,9 +2714,7 @@ static func _asked_rows(mv, tk: Dictionary, state: Dictionary, net) -> Control:
 		if not pl.get("dm", false) and not done_.has(str(pl.get("id", ""))):
 			others.append(pl)
 	if others.size():
-		var flow := HFlowContainer.new()
-		flow.add_theme_constant_override("h_separation", int(6 * K.S))
-		flow.add_theme_constant_override("v_separation", int(6 * K.S))
+		var flow := K.flow()
 		flow.add_child(K.center_v(K.L("Also ask:", t.fb, 12, t.text2)))
 		for pl in others:
 			var dev := str(pl.get("id", ""))
@@ -3465,10 +3445,8 @@ static func target_chips(mv, me: Dictionary, after: Callable) -> Control:
 	var now := str(me.get("target", ""))
 	var id := str(me.get("id", ""))
 	var rows := targets_for(mv, me)
-	var flow := HFlowContainer.new()
+	var flow := K.flow()
 	flow.name = "TargetChips"
-	flow.add_theme_constant_override("h_separation", int(6 * K.S))
-	flow.add_theme_constant_override("v_separation", int(6 * K.S))
 	var none_at := -1
 	var lost := []  # those it can't find: [id, name, their total]
 	for pass_out in [false, true]:
@@ -3569,10 +3547,8 @@ static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 		mv._canvas.queue_redraw()
 		if after.is_valid():
 			after.call()
-	var fl := HFlowContainer.new()
+	var fl := K.flow(6, 4)
 	fl.name = "MoveLine"
-	fl.add_theme_constant_override("h_separation", int(6 * K.S))
-	fl.add_theme_constant_override("v_separation", int(4 * K.S))
 	var held: String = mv.held_by(tk)
 	if held != "":
 		var no := K.L("%s: it can't move" % held, t.fb, 12, t.accent)
