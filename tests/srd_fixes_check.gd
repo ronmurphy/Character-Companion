@@ -2224,7 +2224,7 @@ func _review_22d() -> void:
 	root.add_child(mv)
 	await _frames()
 	var rows: Control = load("res://ui/dm_card.gd")._asked_rows(mv, {"id": "m1", "name": "Hell Hound"}, {"send": {"dc_ab": "DEX", "dc_n": 12, "type": "fire", "attack": "Fire Breath", "dmg": 21},
-		"asked": [{"id": "s22d3", "dev": "dev-ro", "to": "Wren"}]}, rnet)
+		"asked": [{"id": "s22d3", "dev": "dev-ro", "to": "Wren", "ab": "dex"}]}, rnet)
 	mv.chips[0].call()
 	await _frames()
 	dmp = pads.call()

@@ -7,7 +7,7 @@ extends "res://tests/channel_check.gd"
 const MS := preload("res://core/monster_saves.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const Power := preload("res://ui/dm_power.gd")
-const ALL := 151
+const ALL := 154
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -754,6 +754,33 @@ func _power_card() -> void:
 	state.lines = DmCard._roll(st, fire, mv, state, tk)
 	DmCard._ask(mv, tk, state, "dev1")
 	ok("…a plain breath asks as it did", not net.log_entry(str(state.asked[0].id)).has("rider") and net.log_entry(str(state.asked[0].id)).half == true, net.log_entry(str(state.asked[0].id)))
+	# 2014's bulette, STR or DEX: the DM's card reads, and adds up, the one the phone was asked for.
+	net.sheets["dev2"] = hero("Rogue", 5, [], "2014", {"abilities": {"str": {"base": 8}, "dex": {"base": 18}}})
+	var pad := func(p1: Control, chip: String) -> Array:  # what the pad behind this chip says
+		root.add_child(p1)
+		_press(p1, chip)
+		p1.free()
+		var pads := root.get_children().filter(func(c): return c.get_script() == load("res://ui/roll_pad.gd"))
+		var said := pads.map(func(c): return " ".join(words.call(c)))
+		for c in pads:
+			c.free()
+		return said
+	for how in [[MS.with_dice(act("2014", "bulette", "Deadly")), "Type the number"], [act("2014", "bulette", "Deadly"), "Type it"]]:  # (the second: as a power with no damage)
+		state.erase("asked")
+		state.lines = DmCard._roll(st, how[0], mv, state, tk)
+		if how[1] == "Type it":
+			Power.ask(mv, tk, state, net, {"id": "t2", "dev": "dev2", "name": "Holt"})
+		else:
+			DmCard._ask(mv, tk, state, "dev1")
+			DmCard._ask(mv, tk, state, "dev2")
+			p = DmCard._send_row(mv, tk, state)
+			root.add_child(p)
+			ok("Deadly Leap, a rogue's better save is DEX: the DM's card says so", net.log_entry(str(state.asked[1].id)).save_ab == "dex" and "Eri: rolling their STR save…" in words.call(p) and "Holt: rolling their DEX save…" in words.call(p), words.call(p))
+			p.free()
+		state.asked = [state.asked[-1]]
+		var said: Array = pad.call(DmCard._send_row(mv, tk, state), how[1])
+		ok("…and %s is for that one" % how[1], said.size() == 1 and str(said[0]).contains("Holt's DEX save"), said)
+	state.erase("asked")
 	# Every power of both books makes its panel.
 	var bad := []
 	for y in ["2014", "2024"]:
