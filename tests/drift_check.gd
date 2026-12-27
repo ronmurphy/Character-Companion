@@ -19,7 +19,7 @@ const PlayTest := preload("res://core/play_test.gd")
 const TurnDue := preload("res://core/turn_due.gd")
 const TurnDueUi := preload("res://ui/turn_due.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 153
+const ALL_OF_THEM := 154
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -354,6 +354,31 @@ func _dm_upright(net) -> void:
 	_press(card.find_child("OppNo", true, false))
 	await _frames()
 	ok("Let it go still works while it waits", lines.call() == no and said.call() == [false] and not is_instance_valid(card), [lines.call(), said.call()])
+	# The phone's Back, with a window open under the card: both stay, asked, waiting, and back from stepping aside.
+	var below := ColorRect.new()
+	below.add_to_group("cc_popup")
+	root.add_child(below)
+	card = ask.call()
+	var stays := func() -> bool:
+		root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+		await _frames(2)
+		return is_instance_valid(below) and is_instance_valid(card) and not card._sent
+	var held := [await stays.call()]
+	_press(card.find_child("OppAttack0", true, false))
+	await _frames()
+	held.append(await stays.call())
+	var busy: Node = load("res://ui/hold_turn.gd").start(root)
+	await _frames(2)
+	var stepped: bool = card.find_child("OppWaits", true, false) != null
+	busy.free()
+	await _frames(2)
+	held.append(await stays.call())
+	ok("Back: the card stays up, and what's under it", stepped and held == [true, true, true], [stepped, held])
+	if is_instance_valid(below):
+		below.queue_free()
+	if is_instance_valid(card):
+		_press(card.find_child("OppNo", true, false))
+	await _frames()
 	net.fight = fight3()
 	Fight.entry(net.fight, "g1")["reacted"] = true
 	net._combat_in("dev1", {"t": "opp_ask", "q": {"id": "up9", "mover": "Eri", "mover_id": "eri", "foe": "Goblin", "foe_id": "g1"}})

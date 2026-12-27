@@ -24,7 +24,6 @@ const DmCard := preload("res://ui/dm_card.gd")
 const Opp := preload("res://core/opp.gd")
 const U := preload("res://core/util.gd")
 const HoldTurn := preload("res://ui/hold_turn.gd")
-const BackRule := preload("res://ui/back_rule.gd")
 
 const MAP_MS := 300  # the map up this long, before the attack's dice go on it
 
@@ -194,7 +193,7 @@ func _aside(on: bool) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE if on else Control.MOUSE_FILTER_STOP
 	if not on:
 		_strip.free()
-		BackRule.hold(self)
+		load("res://ui/back_rule.gd").hold(self)
 		return
 	remove_from_group("cc_back")  # Back is for what's open under it
 	var line := K.P({"fill": Color(t.sheet.fill, 0.98), "radius": 12, "border": t.accent, "bw": 1.5},
@@ -245,7 +244,7 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 	K.full(dim)
 	add_child(dim)
 	_dim = dim
-	BackRule.hold(self)  # Back leaves it up (Attack or No), and the map under it stays
+	load("res://ui/back_rule.gd").hold(self)  # Back leaves it up (Attack or No), and the map under it stays
 	var v := K.VB(10)
 	var dm: bool = net.is_dm()
 	var mover := str(q.get("mover", "?"))
