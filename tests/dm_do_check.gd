@@ -212,6 +212,8 @@ func _run() -> void:
 	ok("4. the wolves fail DC 30 and take 40: down", int(_tok("Wolf").hp) == 0 and int(_tok("Wolf 2").hp) == 0 and said.contains("fails"), said)
 	desk.undo_plan(desk.last_plan)
 	ok("4. undone: up again", int(_tok("Wolf").hp) == int(_tok("Wolf").hp_max))
+	var lines: Array = net.combat_log.filter(func(e): return str(e.get("what", "")) == "DEX save")
+	ok("4. …and their two lines in History with it", lines.size() == 2 and lines.all(func(e): return e.get("undone", false) == true and str(e.said).contains("Fireball · fails")), lines)
 	var hits: int = net.combat_log.filter(func(e): return str(e.get("to_dev", "")) == "devE").size()
 	said = _yes([{"do": "save", "who": "Eri", "ability": "Wisdom", "dc": 13}, {"do": "damage", "who": "party", "amount": "4 cold"}])
 	var mine: Array = net.combat_log.filter(func(e): return str(e.get("to_dev", "")) == "devE")

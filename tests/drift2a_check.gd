@@ -4,8 +4,9 @@ extends "res://tests/mastery_check.gd"
 
 const Play := preload("res://core/play.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
+const DmDo := preload("res://core/dm_do.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
-const ALL_OF_THEM := 26
+const ALL_OF_THEM := 35
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -18,6 +19,7 @@ func _run() -> void:
 	await _near(net)
 	await _steed(net)
 	await _dm_away(net)
+	_word_saves(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -278,3 +280,34 @@ func _dm_away(net) -> void:
 	net.reaction_used = false
 	sh.queue_free()
 	await _frames()
+
+# ---------- a save the DM asks for in words (core/dm_do.gd) ----------
+
+func _word_saves(net) -> void:
+	table_of(net, hero())
+	net.role = "host"
+	net.dm = ""
+	net.combat_log = []
+	var toks: Array = net.host_rec().tokens
+	var who := func(k: int) -> Dictionary: return {"tk": toks[k], "dev": "", "name": str(toks[k].name), "player": false}
+	var c := {"net": net, "m": null, "rec": net.host_rec(), "new": []}
+	var step := {"ab": "dex", "dc": 30, "dmg": {}, "half": false, "why": "Fire Breath", "from": ""}
+	var r: Dictionary = DmDo._save(c, step, [who.call(1), who.call(2)])
+	var mine: Array = net.combat_log.filter(func(e): return str(e.get("k", "")) == "check")
+	ok("each creature's save is a line in the DM's History", mine.map(func(e): return str(e.who)) == ["Goblin", "Grik"] and mine.all(func(e): return str(e.what) == "DEX save" and str(e.said).begins_with("Fire Breath · fails (") and str(e.said).ends_with("DC 30") and e.dm_only == true), mine)
+	ok("…a goblin has no Legendary Resistance to name", not str(r.said).contains("Legendary"), r)
+	# Cover: the Goblin at 6,5 stands between the one it comes from (Eri's square) and the Far one.
+	toks[2].merge({"c": 20, "r": 20}, true)
+	for how in [["dex", "eri", true], ["dex", "", false], ["wis", "eri", false]]:
+		r = DmDo._save(c, step.merged({"ab": how[0], "from": how[1]}, true), [who.call(3)])
+		ok("a %s save %s: %s" % [str(how[0]).to_upper(), "from Eri, a goblin between them" if how[1] != "" else "from nobody named", "+2 cover" if how[2] else "no cover"], str(r.said).contains(", +2 cover") == how[2], r.said)
+	for x in [["Eri", "eri"], ["a trap", ""]]:
+		var st: Dictionary = DmDo._check(c, {"do": "save", "who": "Far one", "ability": "dex", "dc": 30, "from": x[0]})
+		ok("the step's from: %s" % x[0], str(st.get("from", "?")) == x[1] and not st.has("err"), st)
+	toks[3].merge({"name": "Adult Red Dragon", "art": "adult-red-dragon", "hp": 200, "hp_max": 256, "lr": 1}, true)
+	r = DmDo._save(c, step, [who.call(3)])
+	ok("a dragon that fails: its Legendary Resistance is named, with what's left", str(r.said).contains("Legendary Resistance, 2 of 3 left"), r.said)
+	toks[3]["lr"] = 3
+	r = DmDo._save(c, step, [who.call(3)])
+	ok("…none left: not named", not str(r.said).contains("Legendary"), r.said)
+	net.role = "guest"

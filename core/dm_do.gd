@@ -42,7 +42,7 @@ const STEPS := {
 	"damage": ["play fight", "{who, amount: 7 or \"2d6 fire\", why?} (a monster's hit points, or sent to a player's device)"],
 	"heal": ["play fight", "{who, amount: 5 or \"1d8+3\", why?}"],
 	"temp_hp": ["play fight", "{who: players, amount}"],
-	"save": ["play fight", "{who, ability: dex, dc: 13, damage?: \"8d6 fire\", half?: true, what?: \"Fireball\"} (monsters roll here at once; players are asked on their devices)"],
+	"save": ["play fight", "{who, ability: dex, dc: 13, damage?: \"8d6 fire\", half?: true, what?: \"Fireball\", from?: whose it is, for cover} (monsters roll here at once; players are asked on their devices)"],
 	"condition": ["fight", "{who, condition, on?: true, rounds?}"],
 	"aim": ["fight", "{who, at: a name (\"\" = nobody)} (who a monster is going for)"],
 	"start_fight": ["play", "{who?: [names], room?: number, surprised?: \"party\" | \"monsters\" | [names]} (without who or room, everyone on the map; monsters roll, players are asked; surprised: those who didn't see it coming)"],
@@ -674,6 +674,8 @@ static func _check(c: Dictionary, x) -> Dictionary:
 			s["dc"] = dc
 			s["half"] = _on(x, "half")
 			s["why"] = str(x.get("what", x.get("why", ""))).strip_edges().left(60)
+			var src = _who(c, x.get("from", ""))  # (nobody here by that name, a trap: no cover)
+			s["from"] = str(src[0].tk.get("id", "")) if src is Array and src.size() == 1 else ""
 			s["stays"] = who.any(func(w): return w.player)
 			s["line"] = "%s: %s save, DC %d" % [_said_who(who), AB[ab], dc]
 			var sub := []
@@ -1340,6 +1342,15 @@ static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 	var back := []
 	var dmg := int(s.dmg.get("n", 0))
 	var type := str(s.dmg.get("type", ""))
+	# On a DEX save, the cover it has from who's named (as ui/turn_due.gd's bursts).
+	var cover := func(w: Dictionary) -> int: return int(load("res://ui/target_pick.gd").cover_of(c.net.get_tree(), s.from, str(w.tk.get("id", ""))).get("n", 0)) if s.ab == "dex" and str(s.get("from", "")) != "" and c.net != null else 0
+	var lines := []  # what History has of it: the DM's alone, as a save from its card (ui/dm_card.gd)
+	var told := func(w: Dictionary, bit: String) -> void:
+		said.append(w.name + bit)
+		if c.net != null:
+			lines.append(c.net.new_id())
+			c.net.log_put({"id": lines[-1], "k": "check", "who": w.name, "what": "%s save" % str(s.ab).to_upper(), "said": "%s%s · DC %d" % [s.why + " · " if s.why != "" else "", bit.trim_prefix(":").strip_edges(), s.dc],
+				"art": str(w.tk.get("art", "")), "dm_only": true, "at": Time.get_unix_time_from_system()})
 	for w in who:
 		if w.player:
 			continue
@@ -1349,11 +1360,12 @@ static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 		var edge := SaveEdge.at(c.net, w.tk, s.ab, {"magic": sp_name != "", "spell": sp_name, "half": s.half, "type": type, "year": Monsters.table_year()})
 		SaveEdge.stagger_used(c.net, str(w.tk.get("id", "")), edge)
 		if edge.none:
-			said.append("%s: nothing happens (%s)" % [w.name, edge.why])
+			told.call(w, ": nothing happens (%s)" % edge.why)
 			continue
-		var d := SaveEdge.best(edge, randi_range(1, 20), randi_range(1, 20)) - SaveEdge.less(edge)  # (Bane, 2024's Exhaustion)
+		var cov: int = cover.call(w)
+		var d := cov + SaveEdge.best(edge, randi_range(1, 20), randi_range(1, 20)) - SaveEdge.less(edge)  # (Bane, 2024's Exhaustion)
 		var ok: bool = d + b >= s.dc if edge.sure == 0 else edge.sure > 0
-		var bit := "%s %s (%s)" % [w.name, "saves" if ok else "fails", str(d + b) + (", " + SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "") + (", " + SaveEdge.off_said(SaveEdge.less(edge), int(edge.tired), int(edge.get("slow", 0))) if SaveEdge.less(edge) > 0 else "") if edge.sure == 0 else edge.why]
+		var bit := " %s (%s)" % ["saves" if ok else "fails", str(d + b) + (", +%d cover" % cov if cov > 0 else "") + (", " + SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "") + (", " + SaveEdge.off_said(SaveEdge.less(edge), int(edge.tired), int(edge.get("slow", 0))) if SaveEdge.less(edge) > 0 else "") if edge.sure == 0 else edge.why]
 		var take := 0
 		if dmg > 0:
 			take = (floori(dmg / 2.0) if s.half else 0) if ok else dmg
@@ -1371,13 +1383,17 @@ static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 			var r := _monster_hp(c, w.tk, take, s.why if s.why != "" else "The DM", type)
 			back.append(r.back)
 			bit += ", takes %d%s" % [take, ": down" if r.now <= 0 and r.was > 0 else " (%d left%s)" % [r.now, "; " + r.fort if r.fort != "" else ""]]
-		said.append(bit)
+		var lr := Monsters.lr_left(Monsters.of(w.tk), int(w.tk.get("lr", 0)), w.tk.get("lair", false) == true)
+		if not ok and lr.size() and int(lr[0]) > 0:
+			bit += " (it may succeed instead: Legendary Resistance, %d of %d left)" % lr
+		told.call(w, bit)
 	var pl := who.filter(func(w): return w.player)
 	if pl.size():
 		if c.net == null:
 			return {"err": TABLE}
-		c.net.call_save(pl.map(func(w): return w.dev), {"what": s.why if s.why != "" else "The DM", "ab": s.ab, "dc": s.dc, "dmg": dmg, "type": type, "half": s.half,
-			"hide_dc": load("res://ui/save_call.gd").hides_dc()})  # the DM's own setting (the review, 2026-12-23: it went out all the same)
+		for w in pl:
+			c.net.call_save([w.dev], {"cover": cover.call(w), "what": s.why if s.why != "" else "The DM", "ab": s.ab, "dc": s.dc, "dmg": dmg, "type": type, "half": s.half,
+				"hide_dc": load("res://ui/save_call.gd").hides_dc()})  # the DM's own setting (the review, 2026-12-23: it went out all the same)
 		said.append("%s asked for a %s save" % [_said_who(pl), AB[s.ab]])
 	var r := {"said": "; ".join(said)}
 	if pl.size():
@@ -1386,6 +1402,8 @@ static func _save(c: Dictionary, s: Dictionary, who: Array) -> Dictionary:
 		r["undo"] = func():
 			for i in range(back.size() - 1, -1, -1):
 				back[i].call()
+			for id in lines:
+				c.net.log_put({"id": id, "undone": true})
 	return r
 
 # The turn order.
