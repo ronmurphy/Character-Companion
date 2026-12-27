@@ -7,7 +7,8 @@ const Opp := preload("res://core/opp.gd")
 const Hide := preload("res://core/hide.gd")
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 16
+const MapView3D := preload("res://ui/map_view_3d.gd")
+const ALL_OF_THEM := 23
 
 var mv  # the wide map (a member: a lambda keeps a local's value from when it was made)
 
@@ -18,6 +19,7 @@ func _run() -> void:
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	net.save_cb = func(): pass
 	await _stripes(net)
+	await _drag_3d(net)
 	net.fight = {}
 	net.role = ""
 	await _frames()
@@ -113,3 +115,70 @@ func _stripes(net) -> void:
 	net.away = {}
 	net.sheets = {}
 	Monsters.dm_year = ""
+
+# ---------- the 3D map's drag: the way and the feet the drop counts ----------
+
+func _drag_3d(net) -> void:
+	MapView3D.CFG_PATH = out.path_join("view_prefs.cfg")
+	_my_go(net)
+	await _wide(net)
+	mv.size = Vector2(1280, 760)
+	mv.set_view_mode("iso")
+	await _frames()
+	var v3 = mv._view3d
+	# [the label's feet, its squares, the feet the drop took, the column she's in then], Eri dragged from 5,5 to `to`.
+	var go := func(to: Vector2i, set_up: Callable) -> Array:
+		var toks := _my_go(net)
+		for i in [1, 2, 3]:
+			toks[i].c = 25
+		net.map_in = true
+		set_up.call(toks)
+		mv.ch = net.ch
+		mv._opp_wait = {}
+		v3._drag_token = 0
+		v3._drag_to = Vector2i(5, 5)
+		v3._drag_path = [Vector2i(5, 5)]
+		v3._grab = Vector2i.ZERO
+		v3._moved = true
+		v3._pointer_move(v3.world_to_screen(Vector3(to.x + 0.5, 0, to.y + 0.5)), Vector2.ONE)
+		var path: Array = v3._drag_path.duplicate()
+		var ft: int = v3._drag_ft
+		v3._pointer_up(Vector2.ZERO)
+		return [ft, path, int(net.my_turn().get("moved", 0)), int(net.ch.maps[0].tokens[0].c)]
+	var line := [Vector2i(5, 5), Vector2i(6, 5), Vector2i(7, 5), Vector2i(8, 5)]
+	var mud := func(_tk): net.ch.maps[0]["rough"] = range(3, 9).map(func(r): return [6, r]) + range(3, 9).map(func(r): return [7, r])
+	var got: Array = go.call(Vector2i(8, 5), func(_tk): pass)
+	ok("3D: a drag over plain ground says 15 ft, and takes 15", got == [15, line, 15, 8], got)
+	got = go.call(Vector2i(8, 5), mud)
+	ok("…two squares of mud: 25 ft, and takes 25", got[0] == 25 and got[2] == 25, got)
+	got = go.call(Vector2i(8, 5), func(tk): tk[1].c = 6)
+	ok("…a goblin in the way: round it, not through", got[0] == 15 and got[1].size() == 4 and not Vector2i(6, 5) in got[1], got)
+	got = go.call(Vector2i(8, 5), func(tk):
+		mud.call(tk)
+		tk[1].c = 6
+		net.ch.maps[0]["walls"] = [{"a": [7, 0], "b": [7, 12], "k": "wall"}]
+		net.jump = {"what": "Misty Step", "ft": 30, "at": Time.get_ticks_msec(), "when": net._turn_key()})
+	ok("…a teleport: straight there, 15 ft, through mud, goblin and wall", got == [15, line, 0, 8], got)
+	got = go.call(Vector2i(8, 5), func(_tk): net.ch.maps[0]["walls"] = [{"a": [7, 0], "b": [7, 30], "k": "wall"}])
+	ok("…walled off: only where it would land, 15 ft, and it goes back", got == [15, [Vector2i(5, 5), Vector2i(8, 5)], 0, 5], got)
+	got = go.call(Vector2i(8, 5), func(_tk): Fight.entry(net.fight, "eri").conds = [{"n": "Prone"}]; net.ch.state["conditions"] = [{"name": "Prone"}])
+	ok("…crawling: 30 ft, and takes 30", got[0] == 30 and got[2] == 30, got)
+	mv.set_view_mode("2d")
+	mv.queue_free()
+	await _frames()
+	# The DM's own drag of a monster that isn't on its turn: no feet are counted, so it's the distance.
+	_my_go(net)
+	net.fight.cur = "eri"
+	net.role = "host"
+	net.dm = ""
+	mud.call([])
+	await _wide(net)
+	mv.size = Vector2(1280, 760)
+	mv.set_view_mode("iso")
+	await _frames()
+	mv._tokens()[1].merge({"c": 5, "r": 9}, true)
+	mv._view3d._drag_along(mv._tokens()[1], Vector2i(8, 9))
+	ok("…the DM's drag off its turn: 15 ft, mud or not", mv._view3d._drag_ft == 15, [mv._view3d._drag_ft, mv._view3d._drag_path])
+	mv.set_view_mode("2d")
+	mv.queue_free()
+	await _frames()

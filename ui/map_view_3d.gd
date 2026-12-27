@@ -166,6 +166,7 @@ var _drag_token := -1
 var _drag_to := Vector2i.ZERO
 var _grab := Vector2i.ZERO
 var _drag_path: Array = []  # Array[Vector2i] stepping stones during token drag
+var _drag_ft := 0  # what that way costs
 var _dirty := true
 var _cam_dirty := false
 var _active := false
@@ -2550,49 +2551,25 @@ static func _add_thick_line_3d(st: SurfaceTool, a: Vector3, b: Vector3) -> void:
 	st.add_vertex(a + Vector3(0.0, 0.004, 0.0))
 	st.add_vertex(b + Vector3(0.0, 0.004, 0.0))
 
-# Shortest BFS path around walls from `from` to `to` for the 3D stepping-stone drag preview.
-func _shortest_walk_path(rec: Dictionary, tk: Dictionary, from: Vector2i, to: Vector2i) -> Array:
-	if from == to:
-		return [from]
-	var walls: Array = Walls.of(rec)
-	var gr: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
-	var cols := int(gr.get("across", 0))
-	var rows := int(gr.get("down", 0))
+# The way a dragged token goes and its feet, as the drop counts them (ui/map_view.gd _drop; core/walls.gd walk_path): over
+# rough ground and round whoever's in the way while its feet count, straight for a teleport. (A walk of its own here
+# knew only the walls: 20 ft shown through mud, 40 taken: the audit for repeated code, 2026-12-26.)
+func _drag_along(tk: Dictionary, to: Vector2i) -> void:
+	var from := Vector2i(int(tk.c), int(tk.r))
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	var me: bool = net != null and tk.get("me", false)
+	var jp: Dictionary = net.jump_now() if me else {}
+	var tj: Dictionary = mv.token_jump_now()
+	var feet: int = MP.feet(mv.current())
+	var far := Fight.squares_between(from, to)
+	var hop: bool = far * feet <= (int(tj.ft) if not tj.is_empty() and str(tj.id) == str(tk.get("id", "-")) else int(jp.ft) if not jp.is_empty() and not jp.get("walk", false) else -1)
+	var counts: bool = mv.is_turn_of(tk) or (me and (net.is_my_turn() or net.pace_counts() or jp.get("walk", false)))
+	var foot: Dictionary = mv.footing(tk, to) if counts and not hop else {}
+	var gd: Dictionary = mv.current().get("grid", {}) if mv.current().get("grid") is Dictionary else {}
 	var n: int = mv._span(tk)
-	var max_steps := mini(24, maxi(absi(to.x - from.x), absi(to.y - from.y)) * 2 + 6)
-	var parent := {from: from}
-	var dist := {from: 0}
-	var q := [from]
-	var head := 0
-	while head < q.size():
-		var at: Vector2i = q[head]
-		head += 1
-		if at == to:
-			break
-		if int(dist[at]) >= max_steps:
-			continue
-		for dy in [-1, 0, 1]:
-			for dx in [-1, 0, 1]:
-				if dx == 0 and dy == 0:
-					continue
-				var nx := at + Vector2i(dx, dy)
-				if parent.has(nx) or nx.x < 0 or nx.y < 0:
-					continue
-				if (cols > 0 and nx.x + n > cols) or (rows > 0 and nx.y + n > rows):
-					continue
-				if not walls.is_empty() and Walls.blocks(walls, at, nx, n):
-					continue
-				parent[nx] = at
-				dist[nx] = int(dist[at]) + 1
-				q.append(nx)
-	if not parent.has(to):
-		return [from, to]
-	var out := [to]
-	var cur := to
-	while cur != from:
-		cur = parent[cur]
-		out.push_front(cur)
-	return out
+	var path := Walls.walk_path([] if hop else Walls.of(mv.current()), from, to, int(gd.get("across", 0)), int(gd.get("down", 0)), n, {}, foot)
+	_drag_path = [from] + (path if path.size() or far == 0 else [to])  # shut off: only where it would land
+	_drag_ft = (Walls.path_cost(path, n, foot) if path.size() else far * int(foot.get("a", 1))) * feet
 
 # ---------- 3D Tokens: Billboard Sprite Standees & Bevelled 3D Pucks ----------
 
@@ -4733,8 +4710,7 @@ func _draw_hud() -> void:
 
 	# 4. Live drag distance pill ("20 ft") while moving a token!
 	if _drag_token >= 0 and _drag_token < toks.size() and _drag_path.size() >= 2:
-		var steps := _drag_path.size() - 1
-		var ft_txt := "%d ft" % (steps * MP.feet(rec))
+		var ft_txt := "%d ft" % _drag_ft
 		var sp_d: int = mv._span(toks[_drag_token])
 		var dmid := Vector2(_drag_to) + Vector2(sp_d, sp_d) * 0.5
 		var dscr := world_to_screen(Vector3(dmid.x, 1.35, dmid.y))
@@ -5522,7 +5498,7 @@ func _pointer_move(p: Vector2, rel: Vector2) -> void:
 			next_to = Vector2i(clampi(next_to.x, 0, maxi(0, int(gd.across) - sp)), clampi(next_to.y, 0, maxi(0, int(gd.down) - sp)))
 		if next_to != _drag_to:
 			_drag_to = next_to
-			_drag_path = _shortest_walk_path(mv.current(), tk, Vector2i(int(tk.c), int(tk.r)), _drag_to)
+			_drag_along(tk, _drag_to)
 			mark_dirty()
 		return
 
