@@ -128,7 +128,7 @@ static func open(mv, p: Vector2) -> void:
 		var th := Things.under(rec, spot) if mv._dm_here() and dk < 0 and wk < 0 else -1
 		if th >= 0:
 			var x: Dictionary = Things.of(rec)[th]
-			var r := row(mv, "The %s…" % Things.name_of(x).to_lower(), func(): Furnish.select(mv, str(x.id)), t.accent, "turn, copy, remove")
+			var r := row(mv, "The %s…" % Things.name_of(x).to_lower(), func(): Furnish.select(mv, str(x.id)), t.accent, "size, turn, copy, remove")
 			r.name = "Menu_Thing"
 			v.add_child(r)
 		if dm:

@@ -983,10 +983,16 @@ func pick_thing_at(p: Vector2) -> int:
 	var list := Things.of(mv.current())
 	if list.is_empty():
 		return -1
-	for i in range(12, -1, -1):
+	var high := 2.4
+	for x in list:
+		if Things.fits(x) and Things.big(x) > 1.0:
+			high = maxf(high, MapThings.top(x))
+	for i in range(ceili(high / 0.2), -1, -1):
 		var y := i * 0.2
+		if y >= _cam.global_position.y and y > 2.4:
+			continue  # (over the camera: no floor of that height under the finger)
 		var at := Things.under(mv.current(), screen_to_floor(p, y))
-		if at >= 0 and MapThings.mesh(Things.art(list[at])).get_aabb().end.y >= y:
+		if at >= 0 and MapThings.top(list[at]) >= y:
 			return at
 	return -1
 
@@ -1729,7 +1735,9 @@ func _sync_things(rec: Dictionary) -> void:
 		var n := MapThings.model(x, looks[i], not _is_mobile(), _thin.has(str(x.id)))
 		_things_root.add_child(n)
 		if picked != "" and str(x.id) == picked:
-			n.add_child(_thing_ring(Things.size_of(x.k).length() / 2.0))
+			var ring := _thing_ring(Things.takes(x).length() / 2.0)
+			ring.scale /= Things.big(x)  # (n has its size already: the ring stays as thin)
+			n.add_child(ring)
 		if not Things.burns(x) or looks[i] == "memo":
 			continue
 		var f: Array = Things.ALL[x.k].fire
@@ -1739,6 +1747,7 @@ func _sync_things(rec: Dictionary) -> void:
 		if not day:
 			var omni := _torch_omni(float(Walls.LIGHTS[Things.FIRE][1]) / maxf(5.0, float(MP.feet(rec))))
 			omni.position = Vector3(f[0], float(f[1]) + 0.5, float(f[2]) + 0.3)
+			omni.scale /= Things.big(x)  # (it lights as far at any size)
 			n.add_child(omni)
 			_torch_omni_entries.append({"omni": omni, "pos": Things.at_of(x), "owner": "thing"})
 
@@ -1750,18 +1759,24 @@ const THING_TALL := 1.3
 func _thin_things() -> void:
 	var now := {}
 	var rec: Dictionary = mv.current()
-	var tall := Things.good(rec).filter(func(x): return MapThings.mesh(Things.art(x)).get_aabb().end.y >= THING_TALL)
+	var tall := Things.good(rec).filter(func(x): return MapThings.top(x) >= THING_TALL)
+	var ys := [0.6, 1.2, 1.8, 2.3]
+	var high: float = tall.reduce(func(h, x): return maxf(h, MapThings.top(x)), 0.0)
+	while ys.back() + 0.6 < high and Things.good(rec).any(func(x): return Things.big(x) > 1.0):  # one made bigger
+		ys.append(ys.back() + 0.6)
 	if not tall.is_empty() and view_mode != "fps" and is_instance_valid(_cam):
 		var eye := _cam.global_position
 		for k in _token_nodes:
 			var root := _token_nodes[k].get("root") as Node3D
 			if not is_instance_valid(root) or root.is_queued_for_deletion() or eye.y < 1.0:
 				continue
-			for y in [0.6, 1.2, 1.8, 2.3]:  # where the line from its middle to the eye goes through the tree's heights
+			for y in ys:  # where the line from its middle to the eye goes through the tree's heights
+				if y > 2.3 and y >= eye.y:
+					break
 				var on: Vector3 = root.position + (eye - root.position) * ((y - 0.4) / (eye.y - 0.4))
 				for x in tall:
-					var s := Things.size_of(str(x.k)) / 2.0
-					if Things.at_of(x).distance_to(Vector2(on.x, on.z)) < minf(s.x, s.y) + 0.15 and MapThings.mesh(Things.art(x)).get_aabb().end.y >= y:
+					var s := Things.takes(x) / 2.0
+					if Things.at_of(x).distance_to(Vector2(on.x, on.z)) < minf(s.x, s.y) + 0.15 and MapThings.top(x) >= y:
 						now[str(x.id)] = true
 	if now != _thin:
 		_thin = now

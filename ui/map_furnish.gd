@@ -2,7 +2,7 @@
 # mockups/shots/app/furniture-tool-options.jpg):
 #   A: Tools › Furniture (ui/dm_strip.gd): pick a piece from its pictures, tap the map.
 #   C: hold a square (or right-click it), "Put here", the same pictures (ui/map_menu.gd).
-# One tapped has a ring, a knob and a card: Put out or Light, Turn, Copy, Remove. The ring's piece is dragged to move it,
+# One tapped has a ring, a knob and a card: Size − and +, Put out or Light, Turn, Copy, Remove. The ring's piece is dragged to move it,
 # the knob to turn it (tapped: a quarter). With the tool out any piece can be dragged; without it only the ringed one, so
 # a drag over a room full of furniture still moves the map. Undo: the tool strip's while it's out, else the note's.
 # One of these sits on the map view while a piece is tapped. Only the DM has it; the players just see the furniture.
@@ -30,6 +30,7 @@ var _pivot := Vector2.ZERO  # where it was put, before the turns moved it onto t
 var _was := {}  # as it was before the drag
 var _flip := false  # the knob below it: no room above
 var _snap := true
+var _held := []  # while its size is changed: how the map lay and where the card was, so − and + stay under the finger
 
 static func of(mv):
 	var f = mv.get_node_or_null("Furnish")
@@ -54,6 +55,7 @@ static func select(mv, pid: String, card := true) -> void:
 	f.id = pid
 	f.for_map = MP.map_file(mv.current())
 	f._how = ""
+	f._held = []
 	var x: Dictionary = f._piece()
 	if x.is_empty():
 		close(mv)
@@ -113,6 +115,28 @@ static func do_turn(mv, pid: String) -> void:
 	_change(mv, pid, "", func(_l): _lay(mv, x, from, to, snaps()))
 	turns[str(x.k)] = to
 	if f != null:
+		f._held = []
+		f._show()
+
+# A size up (1) or down (-1), round its middle; one that lies on the squares stays on them. The user, 2026-12-27: "a object's
+# size adjuster is a good idea".
+static func do_size(mv, pid: String, way: int) -> void:
+	var f = of(mv)
+	var x := _find(mv, pid)
+	if x.is_empty() or is_equal_approx(Things.next_size(x, way), Things.big(x)):
+		return
+	var mine: bool = f != null and f.id == pid
+	var at := Things.at_of(x)
+	var turn := int(x.get("turn", 0))
+	var on := snaps() and at.distance_to(_spot(mv, str(x.k), turn, at, true, Things.big(x))) < 0.02
+	var from: Vector2 = f._pivot if mine and on else at
+	if mine and is_instance_valid(f._card):
+		f._held = [f._lies(), f._card.position]
+	_change(mv, pid, "", func(_l):
+		Things.resize(x, Things.next_size(x, way))
+		_lay(mv, x, from, turn, on))
+	if mine:
+		f._fill(true)
 		f._show()
 
 static func do_light(mv, pid: String) -> void:
@@ -142,6 +166,7 @@ static func do_copy(mv, pid: String) -> void:
 		mv.map_note("No free spot near the %s for a copy." % Things.name_of(x).to_lower(), Callable(), 4.0)
 		return
 	var two := Things.make(str(x.k), at, float(x.get("turn", 0)))
+	Things.resize(two, Things.big(x))
 	if x.get("out", false):
 		two["out"] = true
 	_change(mv, two.id, "A copy of the %s." % Things.name_of(x).to_lower(), func(l: Array): l.append(two))
@@ -205,12 +230,12 @@ static func _grid(mv) -> Vector2i:
 static func snaps() -> bool:
 	return load("res://ui/dm_strip.gd")._pref("dm_snap", "1") != "0"  # (it preloads this one)
 
-static func _spot(mv, k: String, turn: float, sq: Vector2, snap: bool) -> Vector2:
+static func _spot(mv, k: String, turn: float, sq: Vector2, snap: bool, by := 1.0) -> Vector2:
 	var g := _grid(mv)
-	return Things.inside(k, turn, Things.spot(k, turn, sq, snap), g.x, g.y)
+	return Things.inside(k, turn, Things.spot(k, turn, sq, snap, by), g.x, g.y, by)
 
 static func _lay(mv, x: Dictionary, sq: Vector2, turn: int, snap: bool) -> void:
-	var at := _spot(mv, str(x.k), turn, sq, snap)
+	var at := _spot(mv, str(x.k), turn, sq, snap, Things.big(x))
 	x["at"] = [snappedf(at.x, 0.01), snappedf(at.y, 0.01)]
 	x["turn"] = turn
 
@@ -254,6 +279,7 @@ static func press_piece(mv, i: int, sq: Vector2) -> bool:
 
 func _take(how: String, sq: Vector2) -> void:
 	_how = how
+	_held = []
 	_was = {}
 	_snap = snaps()
 	_grab = sq - Things.at_of(_piece())
@@ -329,7 +355,7 @@ func _show() -> void:
 # Half of what it takes up on the screen, as it's turned.
 func _half() -> Vector2:
 	var x := _piece()
-	var s := Things.size_of(str(x.k)) / 2.0
+	var s := Things.takes(x) / 2.0
 	var a := Things.turn_of(x)
 	var one: Vector2 = mv._sq_px(Vector2.ONE) - mv._sq_px(Vector2.ZERO)
 	return Vector2(absf(cos(a)) * s.x + absf(sin(a)) * s.y, absf(sin(a)) * s.x + absf(cos(a)) * s.y) * one
@@ -339,7 +365,7 @@ func _knob() -> Vector2:
 	if x.is_empty():
 		return Vector2(-9999, -9999)
 	var one: float = (mv._sq_px(Vector2(1, 0)) - mv._sq_px(Vector2.ZERO)).x
-	var up := Vector2.UP.rotated(Things.turn_of(x)) * (Things.size_of(str(x.k)).y / 2.0 * one + KNOB * K.S)
+	var up := Vector2.UP.rotated(Things.turn_of(x)) * (Things.takes(x).y / 2.0 * one + KNOB * K.S)
 	var mid: Vector2 = mv._sq_px(Things.at_of(x))
 	if _how != "turn":
 		_flip = (mid + up).y < TOP * K.S and (mid - up).y < mv.size.y - 30.0 * K.S
@@ -353,7 +379,7 @@ static func paint(mv, c: CanvasItem) -> void:
 	var ink: Color = mv.t.accent
 	var one: Vector2 = mv._sq_px(Vector2.ONE) - mv._sq_px(Vector2.ZERO)
 	var mid: Vector2 = mv._sq_px(Things.at_of(x))
-	var h := Things.size_of(str(x.k)) / 2.0 * one
+	var h := Things.takes(x) / 2.0 * one
 	var pts := PackedVector2Array()
 	for v in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1)]:
 		pts.append(mid + (v * h).rotated(Things.turn_of(x)))
@@ -369,7 +395,7 @@ static func paint(mv, c: CanvasItem) -> void:
 
 func _says() -> Array:
 	var x := _piece()
-	return [id, x.get("out", false), Walls.place(mv.current())]
+	return [id, x.get("out", false), Things.big(x), Walls.place(mv.current())]
 
 func _fill(show: bool) -> void:
 	if is_instance_valid(_card):
@@ -395,13 +421,30 @@ func _fill(show: bool) -> void:
 		var c: Control = mv._chip(K.L(ch[0], t.fb, 14, t.danger if ch[0] == "Remove" else t.text), func(): fn.call(mv, id))
 		c.name = "Thing_" + str(ch[0]).replace(" ", "")
 		row.add_child(c)
+	var by := K.HB(6, [K.center_v(K.L("Size", t.fb, 14, t.text2))])
+	for way in [-1, 1]:
+		var end := is_equal_approx(Things.next_size(x, way), Things.big(x))
+		var c: Control = mv._chip(K.L("−" if way < 0 else "+", t.fb, 14, Color(t.text, 0.3) if end else t.text, HORIZONTAL_ALIGNMENT_CENTER), func(): do_size(mv, id, way))
+		c.name = "Thing_Smaller" if way < 0 else "Thing_Bigger"
+		c.custom_minimum_size.x = 44 * K.S
+		if way > 0:
+			var now := K.L("%d%%" % roundi(Things.big(x) * 100), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_CENTER)
+			now.name = "ThingSize"
+			now.custom_minimum_size.x = 44 * K.S  # (as wide at 50% as at 300%: the + stays where it is)
+			by.add_child(K.center_v(now))
+		by.add_child(c)
 	var st: Dictionary = (t.sheet as Dictionary).duplicate()
 	st["radius"] = 12
-	_card = K.P(st, K.VB(7, [K.HB(8, title), row]), [12, 8, 12, 10])
+	_card = K.P(st, K.VB(7, [K.HB(8, title), by, row]), [12, 8, 12, 10])
 	_card.name = "ThingCard"
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_card)
 	_place_card()
+
+# How the map lies on the screen now.
+func _lies() -> Array:
+	var v3 = mv._view3d if mv.is_3d() and is_instance_valid(mv._view3d) else null
+	return [mv.size] + [Vector2.ZERO, Vector2.ONE].map(func(p): return v3.sq_to_screen(p) if v3 != null else mv._sq_px(p))
 
 # Under it, else over it: on the screen, clear of the knob, the tools' bar and what's docked beside the map.
 func _place_card() -> void:
@@ -409,6 +452,10 @@ func _place_card() -> void:
 		return
 	var sz := _card.get_combined_minimum_size()
 	_card.size = sz
+	if _held.size() and _held[0] == _lies() and (mv.is_3d() or not Rect2(_held[1], sz).has_point(_knob())):
+		_card.position = _held[1]
+		return
+	_held = []
 	var mid: Vector2 = mv._sq_px(Things.at_of(_piece()))
 	var half := _half()
 	var knob := _knob()

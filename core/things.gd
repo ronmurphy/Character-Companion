@@ -1,8 +1,8 @@
 # Furniture and other objects the DM puts down on a map (the user's idea, 2026-12-21: "rendered textures for things like
 # beds, bed rolls, chests, alters, etc, as objects or tokens that can be placed down in 2d and 3d"; "if a fire place,
 # camp fire, etc is placed, it can place a light there"). Kept with the map and sent to every screen beside its lights:
-#   rec.things = [{"id", "k": an ALL kind, "at": [c, r] its middle (squares), "turn": degrees clockwise, "out": true}]
-# out: a fire that's been put out. A burning one lights the map (lights; ui/fx/map_shade.gd light_list), so nobody has to
+#   rec.things = [{"id", "k": an ALL kind, "at": [c, r] its middle (squares), "turn": degrees clockwise, "scale": 1.5, "out": true}]
+# scale: how big the DM made it (SIZES; none: as it comes). out: a fire that's been put out. A burning one lights the map (lights; ui/fx/map_shade.gd light_list), so nobody has to
 # put a light down too. In this first version they're only seen: they don't block a walk or a line, give no cover, and a
 # chest holds nothing. Pictures and models: art/things (tools/bake_things.gd), drawn by ui/fx/map_things.gd.
 extends RefCounted
@@ -38,6 +38,9 @@ const GROUPS := [["Indoors", ["bed", "table", "chair", "bookshelf", "chest", "ba
 # (20 ft bright and 20 more dim), since a campfire is no dimmer than a torch.
 const FIRE := "torch"
 const MOST := 200  # on one map
+# What the DM can make a piece (the user, 2026-12-27: "a object's size adjuster is a good idea"), so it covers the one drawn
+# on the map's picture. A fire lights as far at any size.
+const SIZES := [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0]
 
 # The list as it's kept, to change; {} or an old map: none.
 static func of(rec: Dictionary) -> Array:
@@ -69,6 +72,7 @@ static func clean(list) -> Array:
 		if id != "" and not ids.has(id):
 			one.id = id
 		ids[one.id] = true
+		resize(one, big(x))
 		if x.get("out", false) is bool and x.get("out", false) and ALL[one.k].has("fire"):
 			one["out"] = true
 		out.append(one)
@@ -76,6 +80,23 @@ static func clean(list) -> Array:
 
 static func make(k: String, at: Vector2, turn := 0.0) -> Dictionary:
 	return {"id": "t%08x" % randi(), "k": k, "at": [snappedf(at.x, 0.01), snappedf(at.y, 0.01)], "turn": roundi(fposmod(turn, 360.0)) % 360}
+
+# How big it was made: 1 as it comes (and for anything that's no size).
+static func big(x: Dictionary) -> float:
+	var v = x.get("scale", 1.0)
+	return clampf(float(v), SIZES[0], SIZES.back()) if (v is float or v is int) and is_finite(float(v)) else 1.0
+
+static func resize(x: Dictionary, to: float) -> void:
+	if is_equal_approx(to, 1.0):
+		x.erase("scale")
+	else:
+		x["scale"] = snappedf(to, 0.01)
+
+# The next size up (1) or down (-1); the same at the end.
+static func next_size(x: Dictionary, way: int) -> float:
+	var now := big(x)
+	var on := SIZES.filter(func(s): return s > now + 0.001 if way > 0 else s < now - 0.001)
+	return now if on.is_empty() else float(on[0] if way > 0 else on.back())
 
 static func at_of(x: Dictionary) -> Vector2:
 	return Vector2(float(x.at[0]), float(x.at[1]))
@@ -96,6 +117,13 @@ static func art(x: Dictionary) -> String:
 static func size_of(k: String) -> Vector2:
 	return Vector2(ALL[k].w, ALL[k].h)
 
+# This one's: as big as it was made; and as it lies (sides).
+static func takes(x: Dictionary) -> Vector2:
+	return size_of(str(x.k)) * big(x)
+
+static func lies(x: Dictionary) -> Vector2:
+	return sides(str(x.k), float(x.get("turn", 0)), big(x))
+
 static func burns(x: Dictionary) -> bool:
 	return ALL.get(str(x.get("k", "")), {}).has("fire") and x.get("out", false) != true
 
@@ -108,8 +136,9 @@ static func lights(rec: Dictionary) -> Array:
 	return out
 
 # How many squares across and down as it lies: turned a quarter, its sides swap; at a slant, what it reaches over (to half a square).
-static func sides(k: String, turn: float) -> Vector2:
-	var s := size_of(k)
+# by: how big it was made.
+static func sides(k: String, turn: float, by := 1.0) -> Vector2:
+	var s := size_of(k) * by
 	if square_on(turn):
 		return Vector2(s.y, s.x) if posmod(roundi(turn / 90.0), 2) == 1 else s
 	var a := deg_to_rad(turn)
@@ -119,20 +148,21 @@ static func square_on(turn: float) -> bool:
 	return posmod(roundi(turn), 90) == 0
 
 # Where it goes for a point: with snap its squares on the map's squares (at a slant they can't be: its middle on a corner, an
-# edge's middle or a square's), else there.
-static func spot(k: String, turn: float, p: Vector2, snap := true) -> Vector2:
+# edge's middle or a square's), else there. One of another size: as the nearest number of whole squares (2½: 2, so a size
+# up from its own it stays where it is).
+static func spot(k: String, turn: float, p: Vector2, snap := true, by := 1.0) -> Vector2:
 	if not snap:
 		return p
 	if not square_on(turn):
 		return (p * 2.0).round() / 2.0
-	var s := sides(k, turn)
+	var s := (sides(k, turn, by) - Vector2(0.01, 0.01)).round().max(Vector2.ONE)
 	return (p - s / 2.0).round() + s / 2.0
 
 # The same, moved in from the map's edge until all of it is on the map (one with no grid's size: as it is).
-static func inside(k: String, turn: float, p: Vector2, across: int, down: int) -> Vector2:
+static func inside(k: String, turn: float, p: Vector2, across: int, down: int, by := 1.0) -> Vector2:
 	if across <= 0 or down <= 0:
 		return p
-	var h := sides(k, turn) / 2.0
+	var h := sides(k, turn, by) / 2.0
 	var m := Vector2(across, down) / 2.0
 	return p.clamp(h.min(m), (m * 2.0 - h).max(m))
 
@@ -140,14 +170,14 @@ static func inside(k: String, turn: float, p: Vector2, across: int, down: int) -
 static func beside(rec: Dictionary, x: Dictionary, across: int, down: int) -> Variant:
 	var k := str(x.k)
 	var turn := float(x.get("turn", 0))
-	var s := sides(k, turn)
+	var s := lies(x)
 	for n in range(1, 4):
 		for d in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP]:
 			var at: Vector2 = at_of(x) + d * s * n
-			if not inside(k, turn, at, across, down).is_equal_approx(at) or Walls.line_blocked(Walls.of(rec), at_of(x), at):
+			if not inside(k, turn, at, across, down, big(x)).is_equal_approx(at) or Walls.line_blocked(Walls.of(rec), at_of(x), at):
 				continue
 			var room := Rect2(at - s / 2.0, s).grow(-0.05)
-			if not good(rec).any(func(o): return room.intersects(Rect2(at_of(o) - sides(str(o.k), float(o.get("turn", 0))) / 2.0, sides(str(o.k), float(o.get("turn", 0)))).grow(-0.05))):
+			if not good(rec).any(func(o): return room.intersects(Rect2(at_of(o) - lies(o) / 2.0, lies(o)).grow(-0.05))):
 				return at
 	return null
 
@@ -255,7 +285,7 @@ static func next(rec: Dictionary, there: Array, kinds: Array, at: Vector2, how: 
 	var mid := spot(k, turn, at)
 	var near := Rect2(mid, Vector2.ZERO).grow_individual(FREE[how], FREE[how], FREE[how], FREE[how])
 	near = Rect2(near.position - sides(k, turn) / 2.0, near.size + sides(k, turn)).grow(-0.05)
-	if FREE[how] and there.any(func(o): return not grows(str(o.k)) and near.intersects(Rect2(at_of(o) - sides(str(o.k), float(o.get("turn", 0))) / 2.0, sides(str(o.k), float(o.get("turn", 0)))).grow(-0.05))):
+	if FREE[how] and there.any(func(o): return not grows(str(o.k)) and near.intersects(Rect2(at_of(o) - lies(o) / 2.0, lies(o)).grow(-0.05))):
 		return null
 	return _one(Walls.of(rec), there, k, mid, turn, how, keep, across, down)
 
@@ -290,10 +320,10 @@ static func _one(walls: Array, there: Array, k: String, at: Vector2, turn: float
 	for o in there:
 		var ko := str(o.k)
 		if grows(k) and grows(ko):
-			if at.distance_to(at_of(o)) < (size_of(k).x + size_of(ko).x) / 2.0 * APART[how]:
+			if at.distance_to(at_of(o)) < (size_of(k).x + takes(o).x) / 2.0 * APART[how]:
 				return null
 		else:
-			var so := sides(ko, float(o.get("turn", 0)))
+			var so := lies(o)
 			if mine.intersects(Rect2(at_of(o) - so / 2.0, so).grow(slack)):
 				return null
 	if walls.size() and _in_wall(walls, mine.grow(-0.02) if grows(k) else mine):  # (one that grows may touch it)
@@ -302,11 +332,12 @@ static func _one(walls: Array, there: Array, k: String, at: Vector2, turn: float
 
 # The middles of its squares, as it's turned: what's asked for whether someone sees it.
 static func mids(x: Dictionary) -> Array:
-	var s := size_of(str(x.k))
+	var s := takes(x)
+	var n := (s - Vector2(0.01, 0.01)).ceil()  # (one and a quarter: two, side by side)
 	var out := []
-	for r in int(s.y):
-		for c in int(s.x):
-			out.append(at_of(x) + (Vector2(c + 0.5, r + 0.5) - s / 2.0).rotated(turn_of(x)))
+	for r in int(n.y):
+		for c in int(n.x):
+			out.append(at_of(x) + (Vector2(c + 0.5, r + 0.5) / n * s - s / 2.0).rotated(turn_of(x)))
 	return out
 
 # The one under a point (squares), the last put down first; -1: none.
@@ -319,5 +350,5 @@ static func under(rec: Dictionary, p: Vector2) -> int:
 
 static func covers(x: Dictionary, p: Vector2) -> bool:
 	var q := (p - at_of(x)).rotated(-turn_of(x)).abs()
-	var s := size_of(str(x.k)) / 2.0
+	var s := takes(x) / 2.0
 	return q.x <= s.x and q.y <= s.y

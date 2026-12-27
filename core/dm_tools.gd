@@ -182,8 +182,8 @@ static func map_text(ch: Dictionary) -> String:
 		W.lights_of(rec).size(), "by the rules" if W.dv_mode(rec) == "rules" else "10 ft", W.nogo_of(rec).size(), W.rough_of(rec).size()])
 	var put: Array = load("res://core/things.gd").good(rec)
 	if put.size():
-		L.append("Furniture put down (only seen: it blocks nothing and holds nothing): %s." % ", ".join(put.map(func(x): return "%s at (%d, %d)%s" % [
-			load("res://core/things.gd").name_of(x).to_lower(), floori(float(x.at[0])), floori(float(x.at[1])), ", out" if x.get("out", false) else ""])))
+		L.append("Furniture put down (only seen: it blocks nothing and holds nothing): %s." % ", ".join(put.map(func(x): return "%s at (%d, %d)%s%s" % [
+			load("res://core/things.gd").name_of(x).to_lower(), floori(float(x.at[0])), floori(float(x.at[1])), ", %d%% of its size" % roundi(load("res://core/things.gd").big(x) * 100) if x.has("scale") else "", ", out" if x.get("out", false) else ""])))
 	var room_name := func(i: int) -> String: return "outside" if i < 0 else "room %d" % (i + 1)
 	if rooms.size():
 		var rl := []

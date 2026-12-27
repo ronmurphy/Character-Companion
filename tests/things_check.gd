@@ -12,7 +12,7 @@ const Net := preload("res://core/table_net.gd")
 const MP := preload("res://core/map_photo.gd")
 const K := preload("res://ui/kit.gd")
 const Furnish := preload("res://ui/map_furnish.gd")
-const ALL := 164
+const ALL := 192
 
 var ran := 0
 var failed := 0
@@ -41,6 +41,7 @@ func _run() -> void:
 	_list()
 	_places()
 	_many()
+	_sizes()
 	_light()
 	_table()
 	_seen()
@@ -160,6 +161,38 @@ func _many() -> void:
 	ok("…one that crosses itself: its bigger side", Walls.loop_pts(eight).size() == 3 and Geometry2D.is_point_in_polygon(Vector2(7.5, 2.5), Walls.loop_pts(eight)), Walls.loop_pts(eight))
 	ok("…a scratch is no area", Walls.loop_pts(PackedVector2Array([Vector2(1, 1), Vector2(3, 1), Vector2(5, 1.1)])).is_empty() and Walls.loop_pts(PackedVector2Array([Vector2(1, 1)])).is_empty())
 	ok("the kinds' names, many", ["bookshelf", "bush", "fir"].map(func(k): return load("res://ui/map_many.gd").many_of(k)) == ["bookshelves", "bushes", "firs"])
+
+# How big the DM made one (the user, 2026-12-27: "a object's size adjuster is a good idea").
+func _sizes() -> void:
+	var got := Things.clean([_thing("a", "chest", 4.5, 4.5).merged({"scale": 1.25}), _thing("b", "bed", 4.5, 5).merged({"scale": 99}), _thing("c", "bed", 4.5, 5).merged({"scale": "big"}),
+		_thing("d", "bed", 4.5, 5).merged({"scale": NAN}), _thing("e", "bed", 4.5, 5).merged({"scale": 1}), _thing("f", "bed", 4.5, 5).merged({"scale": -2})])
+	ok("18. a piece's size comes along: within the sizes there are, and none when it's no size", got.map(func(x): return x.get("scale")) == [1.25, 3.0, null, null, null, 0.5], got)
+	ok("18. …through the table's own words and back: the same", Things.clean(JSON.parse_string(JSON.stringify(got))) == got)
+	var x := _thing("a", "chest", 4.5, 4.5)
+	var up := []
+	for i in 7:
+		Things.resize(x, Things.next_size(x, 1))
+		up.append(Things.big(x))
+	var down := []
+	for i in 9:
+		Things.resize(x, Things.next_size(x, -1))
+		down.append(Things.big(x))
+	ok("18. …step by step up to three times and down to half, no further", up == [1.25, 1.5, 2.0, 2.5, 3.0, 3.0, 3.0] and down == [2.5, 2.0, 1.5, 1.25, 1.0, 0.75, 0.5, 0.5, 0.5], [up, down])
+	var bed := _thing("b", "bed", 4, 6.5, 90).merged({"scale": 1.5})
+	ok("18. a bed half as big again, on its side: 3 squares by 1½", Things.takes(bed) == Vector2(1.5, 3) and Things.lies(bed) == Vector2(3, 1.5), Things.lies(bed))
+	ok("18. …a tap finds all of it and nothing beside it", Things.covers(bed, Vector2(2.6, 7.2)) and not Things.covers(bed, Vector2(2.4, 6.5)) and not Things.covers(bed, Vector2(4, 7.3)))
+	var m := Things.mids(bed)
+	ok("18. …who sees any part of it sees it: a point in each of its squares", m.size() == 6 and m.all(func(p): return Things.covers(bed, p)), m)
+	ok("18. …a small one: its middle", Things.mids(_thing("c", "chest", 4.5, 4.5).merged({"scale": 0.5})) == [Vector2(4.5, 4.5)])
+	ok("18. on the squares: 1¼ on one square, 2 on two by two", Things.spot("chest", 0, Vector2(4.4, 4.6), true, 1.25) == Vector2(4.5, 4.5) and Things.spot("chest", 0, Vector2(4.6, 4.7), true, 2.0) == Vector2(5, 5), Things.spot("chest", 0, Vector2(4.6, 4.7), true, 2.0))
+	ok("18. …a bed at 1¼ stays where it was", Things.spot("bed", 0, Vector2(4.5, 5), true, 1.25) == Vector2(4.5, 5), Things.spot("bed", 0, Vector2(4.5, 5), true, 1.25))
+	ok("18. at the map's edge: all of it on the map", Things.inside("chest", 0, Vector2(0.5, 11.5), 20, 12, 2.0) == Vector2(1, 11))
+	var rec := {"things": [_thing("a", "crate", 4, 4).merged({"scale": 2.0})]}
+	ok("18. a copy of a big one stands clear of it", Things.beside(rec, rec.things[0], 20, 12) == Vector2(6, 4), Things.beside(rec, rec.things[0], 20, 12))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	var near := Things.fill(rec, ["crate"], PackedVector2Array([Vector2(1, 1), Vector2(8, 1), Vector2(8, 8), Vector2(1, 8)]), "thick", [], 20, 12, rng)
+	ok("18. an area filled round a big one: none of them in it", near.size() > 10 and near.all(func(o): return not Rect2(3, 3, 2, 2).grow(-0.05).intersects(Rect2(Things.at_of(o) - Vector2(0.5, 0.5), Vector2.ONE))), near.size())
 
 func _light() -> void:
 	var rec := _map()
@@ -345,6 +378,7 @@ func _on_the_map() -> void:
 	load("res://ui/dm_strip.gd").toggle(mv)
 	await _tool(mv, net)
 	await _many_tool(mv, net)
+	await _size_tool(mv, net)
 	mv.set_view_mode("orbit")
 	await frames(4)
 	var v3 = mv._view3d
@@ -353,6 +387,7 @@ func _on_the_map() -> void:
 	ok("9. …where it stands", fire.position == Vector3(5.5, 0, 5.5) and is_equal_approx(v3._things_root.get_child(1).rotation.y, -PI / 2.0), fire.position)
 	ok("9. …the fire with its flame and its light, in the lights' budget", fire.has_node("Fire") and fire.has_node("TorchOmni") and v3._torch_omni_entries.size() == 1, v3._torch_omni_entries)
 	await _tool_3d(mv, v3)
+	await _size_3d(mv, v3)
 	await _bar_and_pad(mv)
 	mv.current().walls[8]["open"] = true
 	mv.current()["things"][0]["out"] = true
@@ -705,7 +740,7 @@ func _tool(mv, net) -> void:
 	await _pull(mv, mv._sq_px(Vector2(14.5, 5)), mv._sq_px(Vector2(14.5, 5)) + Vector2(40, 0))
 	ok("11. no tool: a drag that starts on a piece moves the map", _at(mv, "bed") == [14.5, 5.0, 0] and mv._off != off, _at(mv, "bed"))
 	await _tap(mv, Vector2(14.5, 5))
-	ok("11. …a tap: its card, with Turn, Copy and Remove", _card(mv) != null and _card(mv).find_children("Thing_*", "", true, false).map(func(c): return str(c.name)) == ["Thing_Turn", "Thing_Copy", "Thing_Remove"])
+	ok("11. …a tap: its card, with Size, Turn, Copy and Remove", _card(mv) != null and _card(mv).find_children("Thing_*", "", true, false).map(func(c): return str(c.name)) == ["Thing_Smaller", "Thing_Bigger", "Thing_Turn", "Thing_Copy", "Thing_Remove"])
 	var knob: Vector2 = Furnish.of(mv)._knob()
 	var mid: Vector2 = mv._sq_px(Vector2(14.5, 5))
 	ok("11. …its knob is over its head", is_equal_approx(knob.x, mid.x) and knob.y < mid.y, [knob, mid])
@@ -798,6 +833,91 @@ func _tool(mv, net) -> void:
 	rec.things = was
 	mv._canvas.queue_redraw()
 	await frames(2)
+
+# − and + on a piece's card.
+func _size_tool(mv, net) -> void:
+	var rec: Dictionary = mv.current()
+	var was: Array = Things.of(rec).duplicate(true)
+	var Strip = load("res://ui/dm_strip.gd")
+	Strip._pref_set("dm_snap", "1")
+	await _tap(mv, Vector2(14.5, 5))
+	var size_now := func() -> String: return str(_card(mv).find_child("ThingSize", true, false).text)
+	ok("19. a piece's card says its size", size_now.call() == "100%", size_now.call())
+	net.peers[99].out.clear()
+	var at0: Vector2 = _card(mv).position
+	_press(_card(mv).find_child("Thing_Bigger", true, false))
+	await frames(2)
+	ok("19. +: a size up, round its middle, and the card says so", Things.big(Furnish._find(mv, "bed")) == 1.25 and _at(mv, "bed") == [14.5, 5.0, 0] and size_now.call() == "125%", [_at(mv, "bed"), size_now.call()])
+	var sent = _last(net.peers[99].out)
+	ok("19. …the table is told", sent is Dictionary and Things.clean(sent.get("things")).any(func(x): return x.id == "bed" and Things.big(x) == 1.25), sent)
+	for i in 5:
+		_press(_card(mv).find_child("Thing_Bigger", true, false))
+		await frames(2)
+	ok("19. …on to three times, and no further", Things.big(Furnish._find(mv, "bed")) == 3.0 and size_now.call() == "300%", size_now.call())
+	ok("19. …− and + stay where they were under the finger", _card(mv).position == at0, [_card(mv).position, at0])
+	ok("19. …all of it on the map, and its knob over its head", Rect2(0, 0, 20, 12).encloses(Rect2(Things.at_of(Furnish._find(mv, "bed")) - Vector2(1.5, 3), Vector2(3, 6))) and Furnish.of(mv)._knob().y < mv._sq_px(Things.at_of(Furnish._find(mv, "bed")) - Vector2(0, 3)).y, _at(mv, "bed"))
+	for i in 5:
+		_press(_card(mv).find_child("Thing_Smaller", true, false))
+		await frames(2)
+	ok("19. …− back to its own size: where it was, and nothing left of it", _at(mv, "bed") == [14.5, 5.0, 0] and not Furnish._find(mv, "bed").has("scale"), Furnish._find(mv, "bed"))
+	mv._off += Vector2(30, 0)
+	Furnish.place(mv)
+	ok("19. …the map moved: the card goes with its piece", absf(_card(mv).position.x - at0.x) > 1.0, [_card(mv).position, at0])
+	mv._off -= Vector2(30, 0)
+
+	# One laid between the squares (snap was off): it grows right there.
+	Furnish._find(mv, "bed")["at"] = [14.7, 5.2]
+	Furnish.select(mv, "bed")
+	Furnish.do_size(mv, "bed", 1)
+	ok("19. one between the squares grows where it is", Things.at_of(Furnish._find(mv, "bed")).is_equal_approx(Vector2(14.7, 5.2)) and Things.big(Furnish._find(mv, "bed")) == 1.25, _at(mv, "bed"))
+	Furnish.do_copy(mv, "bed")
+	ok("19. a copy is as big", Things.of(rec).back().k == "bed" and Things.big(Things.of(rec).back()) == 1.25, Things.of(rec).back())
+	Furnish.do_remove(mv, str(Things.of(rec).back().id))
+	Strip.toggle(mv)
+	await frames(2)
+	mv.walls_edit.pick("things")
+	await frames(2)
+	Furnish.select(mv, "bed")
+	Furnish.do_size(mv, "bed", 1)
+	mv.walls_edit.undo()
+	ok("19. with the tool out: Undo takes one step back", Things.big(Furnish._find(mv, "bed")) == 1.25, Furnish._find(mv, "bed"))
+	Strip.toggle(mv)
+	Furnish.close(mv)
+	rec.things = was
+	mv._canvas.queue_redraw()
+	await frames(2)
+
+func _size_3d(mv, v3) -> void:
+	var fire: Dictionary = mv.current()["things"][0]
+	var reach: float = v3._things_root.get_child(0).get_node("TorchOmni").omni_range
+	fire["scale"] = 2.0
+	mv.current()["things"].append(_thing("tree", "tree", 5, 9).merged({"scale": 2.0}))
+	v3.mark_dirty()
+	await frames(3)
+	var big: Node3D = v3._things_root.get_children().filter(func(n): return n is MeshInstance3D and n.position == Vector3(5, 0, 9))[0]
+	var n: Node3D = v3._things_root.get_child(0)
+	ok("20. in 3D: twice as big", big.scale.is_equal_approx(Vector3.ONE * 2) and n.scale.is_equal_approx(Vector3.ONE * 2), [big.scale, n.scale])
+	var omni: OmniLight3D = n.get_node("TorchOmni")
+	ok("20. …a big fire lights as far as a small one", omni.omni_range == reach and omni.global_basis.get_scale().is_equal_approx(Vector3.ONE) and Things.lights(mv.current()) == [{"at": fire.at, "k": Things.FIRE}], [omni.omni_range, omni.global_basis.get_scale()])
+	var high: float = MapThings.top(mv.current()["things"].back())
+	var tip: Vector2 = v3.world_to_screen(Vector3(5, high - 0.3, 9))
+	ok("20. …a tap on a big tree's top is that tree", high > 3.0 and v3.pick_thing_at(tip) == 3, [high, v3.pick_thing_at(tip)])
+	Furnish.select(mv, "tree")
+	await frames(3)
+	var ring: Node3D = v3._things_root.find_child("Ring", true, false) if v3._things_root.find_child("Ring", true, false) != null else v3._things_root.find_children("Ring", "", true, false)[0]
+	ok("20. …its ring goes round all of it", ring.global_basis.get_scale().is_equal_approx(Vector3.ONE) and is_equal_approx((ring as MeshInstance3D).mesh.inner_radius, Vector2(4, 4).length() / 2.0), ring.global_basis.get_scale())
+	Furnish.close(mv)
+	fire.erase("scale")
+	var alike := range(200).map(func(i): return "w%d" % i).filter(func(id): return Things.art(_thing(id, "tree", 0, 0)) == "tree")
+	mv.current()["things"].resize(3)
+	mv.current()["things"].append_array([_thing(alike[0], "tree", 2, 9), _thing(alike[1], "tree", 5, 9).merged({"scale": 1.5})])
+	v3.mark_dirty()
+	await frames(3)
+	var wood: Array = v3._things_root.get_children().filter(func(c): return c is MultiMeshInstance3D)
+	ok("20. …drawn as one with the others of its kind, at its own size", wood.size() == 1 and wood[0].multimesh.instance_count == 2 and mv.current()["things"].slice(3).map(func(x): return snappedf(MapThings.stands(x).basis.get_scale().x, 0.01)) == [1.0, 1.5], wood.size())
+	mv.current()["things"].resize(3)
+	v3.mark_dirty()
+	await frames(3)
 
 # The tool's bar keeps clear of the 3D view's own buttons: on Christmas it lay on "2D" (the user's screen, 2026-12-27).
 func _bar_and_pad(mv) -> void:

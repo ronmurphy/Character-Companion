@@ -25,7 +25,7 @@ static func draw(c: CanvasItem, list: Array, o: Vector2, one: Vector2, view: Rec
 		return
 	for x in list:
 		var tex := picture(Things.art(x))
-		var s := tex.get_size() / PX
+		var s := tex.get_size() / PX * Things.big(x)
 		var at: Vector2 = o + Things.at_of(x) * one
 		if not view.grow(s.length() * maxf(one.x, one.y) / 2.0).has_point(at):
 			continue
@@ -35,7 +35,7 @@ static func draw(c: CanvasItem, list: Array, o: Vector2, one: Vector2, view: Rec
 	if fires:
 		for x in list:
 			if Things.burns(x) and view.grow(one.x).has_point(o + Things.at_of(x) * one):
-				load("res://ui/fx/map_shade.gd").flame(c, o + Things.at_of(x) * one, one.x * 0.3, false)
+				load("res://ui/fx/map_shade.gd").flame(c, o + Things.at_of(x) * one, one.x * 0.3 * Things.big(x), false)
 
 # ---------- in 3D ----------
 
@@ -79,13 +79,21 @@ static func material(look: String, thin := false) -> ShaderMaterial:
 		_mats[key] = m
 	return _mats[key]
 
+# How high its top is, in squares.
+static func top(x: Dictionary) -> float:
+	return mesh(Things.art(x)).get_aabb().end.y * Things.big(x)
+
+# Where it stands, how it's turned and how big it is.
+static func stands(x: Dictionary) -> Transform3D:
+	var at := Things.at_of(x)
+	return Transform3D(Basis(Vector3.UP, -Things.turn_of(x)).scaled(Vector3.ONE * Things.big(x)), Vector3(at.x, 0.0, at.y))
+
 static func model(x: Dictionary, look: String, shadow: bool, thin := false) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = "Thing"
 	mi.mesh = mesh(Things.art(x))
 	mi.material_override = material(look, thin)
-	mi.position = Vector3(Things.at_of(x).x, 0.0, Things.at_of(x).y)
-	mi.rotation.y = -Things.turn_of(x)
+	mi.transform = stands(x)
 	if not shadow:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
@@ -97,8 +105,7 @@ static func models(list: Array, look: String, shadow: bool) -> MultiMeshInstance
 	mm.mesh = mesh(Things.art(list[0]))
 	mm.instance_count = list.size()
 	for i in list.size():
-		var at: Vector2 = Things.at_of(list[i])
-		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, -Things.turn_of(list[i])), Vector3(at.x, 0.0, at.y)))
+		mm.set_instance_transform(i, stands(list[i]))
 	var mi := MultiMeshInstance3D.new()
 	mi.name = "Things"
 	mi.multimesh = mm
