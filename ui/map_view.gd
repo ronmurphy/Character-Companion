@@ -3077,7 +3077,7 @@ func _on_input_inner(ev: InputEvent) -> void:
 				if _drawing():
 					walls_edit.cancel()  # and not drawing: two fingers move the map
 				if area_place != null and is_instance_valid(area_place) and area_place.has_method("two_fingers"):
-					area_place.two_fingers()  # an encounter's area stays as it was
+					area_place.two_fingers()  # a spell's or an encounter's area stays as it was
 				_hold_stop()
 				_pinch = _spread()
 		else:

@@ -30,6 +30,7 @@ var _hid: Array = []  # the turn strip and round counter, out of the way while p
 var _grab := false
 var _moved := false
 var _press := Vector2.ZERO
+var _at_press := []  # origin and aim as they were then
 
 # Puts the placing on the table's map on screen; {} back when it's cancelled ({cancel: true}),
 # {skip: true} when there's no map to place it on (the spell goes to the target, as before).
@@ -240,6 +241,7 @@ func _far() -> bool:
 func press(p: Vector2) -> void:
 	_press = p
 	_moved = false
+	_at_press = [origin, aim]
 	if _from_self():
 		_grab = true  # any drag turns it
 	elif _shape() == "cube":
@@ -255,6 +257,16 @@ func _point(p: Vector2) -> bool:
 	else:
 		aim = _sq(p)
 	return before != [origin, aim]
+
+# A second finger: the map moves and zooms, the area stays as it was aimed before the first (as ui/enc_place.gd; a cone
+# turned to where the last finger was lifted, until 2026-12-26).
+func two_fingers() -> void:
+	_moved = true
+	_grab = false
+	if _at_press.size() and [origin, aim] != _at_press:
+		origin = _at_press[0]
+		aim = _at_press[1]
+		_build_bar()
 
 # True when it took the drag (moving the area); false lets the map pan.
 func drag(p: Vector2) -> bool:

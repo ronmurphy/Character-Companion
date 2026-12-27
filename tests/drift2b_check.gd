@@ -8,7 +8,7 @@ const Hide := preload("res://core/hide.gd")
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
-const ALL_OF_THEM := 29
+const ALL_OF_THEM := 37
 
 var mv  # the wide map (a member: a lambda keeps a local's value from when it was made)
 
@@ -22,6 +22,7 @@ func _run() -> void:
 	await _drag_3d(net)
 	await _fog_3d(net)
 	await _swirl(net)
+	await _pinched(net)
 	net.fight = {}
 	net.role = ""
 	await _frames()
@@ -249,4 +250,54 @@ func _swirl(net) -> void:
 	got = go.call(false)
 	ok("…a walk: none", got.is_empty(), got)
 	up.queue_free()
+	await _frames()
+
+# ---------- two fingers while a spell's area is aimed: the map zooms, the area stays ----------
+
+func _finger(to: Control, i: int, at: Vector2, down := true) -> void:
+	var ev := InputEventScreenTouch.new()
+	ev.index = i
+	ev.position = at
+	ev.pressed = down
+	to._on_input(ev) if to == mv else to._on_gui_input(ev)
+
+func _slide(to: Control, i: int, at: Vector2) -> void:
+	var ev := InputEventScreenDrag.new()
+	ev.index = i
+	ev.position = at
+	ev.relative = Vector2(2, 2)
+	to._on_input(ev) if to == mv else to._on_gui_input(ev)
+
+func _pinched(net) -> void:
+	const AreaPlace := preload("res://ui/area_place.gd")
+	_my_go(net)
+	net.ch.maps[0].grid = {"x": 0.0, "y": 0.0, "w": 1.0 / 30, "h": 1.0 / 30, "across": 30, "down": 30}
+	await _wide(net)
+	mv.size = Vector2(1280, 760)
+	await _frames()
+	for view in ["2d", "iso"]:
+		mv.set_view_mode(view)
+		await _frames(6)
+		var on: Control = mv if view == "2d" else mv._view3d
+		for x in [{"shape": "cone", "size": 15, "title": "Burning Hands"}, {"shape": "sphere", "size": 20, "range": 150, "title": "Fireball"}]:
+			AreaPlace.ask(self, Themes.get_theme("obsidian"), x, 0)
+			await _frames()
+			var pl = mv.area_place
+			var was := [pl.origin, pl.aim]
+			var a: Vector2 = pl._to_screen(pl.origin if x.shape == "sphere" else pl.aim)
+			_finger(on, 0, a)
+			_slide(on, 0, a + Vector2(0, 60))  # (the first finger moved a little before the second came)
+			_finger(on, 1, a + Vector2(200, 0))
+			_slide(on, 1, a + Vector2(260, 0))
+			_finger(on, 1, a + Vector2(260, 0), false)
+			_slide(on, 0, a + Vector2(0, 160))
+			_finger(on, 0, a + Vector2(0, 160), false)
+			ok("%s, %s: two fingers leave it where it was aimed" % [x.title, view], [pl.origin, pl.aim] == was, [was, pl.origin, pl.aim])
+			_finger(on, 0, a + Vector2(-90, 90))
+			_finger(on, 0, a + Vector2(-90, 90), false)
+			ok("…and a tap still aims it", [pl.origin, pl.aim] != was, [was, pl.origin, pl.aim])
+			pl._finish({"cancel": true})
+			await _frames()
+	mv.set_view_mode("2d")
+	mv.queue_free()
 	await _frames()

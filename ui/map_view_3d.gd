@@ -5266,6 +5266,8 @@ func _on_gui_input(ev: InputEvent) -> void:
 				_drag_token = -1
 				_drag_path.clear()
 				_moved = true
+				if mv.area_place != null and is_instance_valid(mv.area_place) and mv.area_place.has_method("two_fingers"):
+					mv.area_place.two_fingers()  # as the flat map's
 				_stop_hold()
 				_pinch_dist = _touch_spread()
 				_pinch_ang = _touch_angle()
