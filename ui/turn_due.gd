@@ -489,7 +489,7 @@ static func _burst_on(net, x: Dictionary, h: Dictionary, got: Dictionary, rec: D
 			if not c in load("res://ui/hit_card.gd")._immune_to(st):
 				on.append(str(c).to_lower())
 				net.fight_op({"op": "cond", "id": id, "n": c, "on": true, "left": int(rec.get("left", -1)), "uid": uid, "secret": TurnDue.unseen(net, id)}.merged(back).merged({"till": "its", "till_by": id} if str(rec.get("till", "")) == "its" else {}))
-	return "%s %s%s" % [str(x.name), "saves" if made else "fails", (", " + " and ".join((["takes %d" % took] if took > 0 else []) + on)) if took > 0 or on.size() else ""]
+	return "%s %s%s" % [str(x.name), "saves" if made else "fails", (", " + " and ".join((["takes %d" % took] if took > 0 else ["gets %d HP back (Absorption)" % -took] if took < 0 else []) + on)) if took != 0 or on.size() else ""]
 
 static func heal(tu, r: Dictionary) -> void:
 	if not _open(tu.net, r):

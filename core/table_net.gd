@@ -8551,6 +8551,8 @@ func _buzz_turn() -> void:
 	_rage_turns()
 	_again_turns()
 	_nimbus_turn()
+	if str(opp_walk.get("key", "")) != _turn_key():
+		load("res://core/opp.gd").over(self)
 	var guard := str(ch.state.get("hunterTurn", "")) if ch.get("state") is Dictionary else ""
 	if ch.get("state") is Dictionary and ch.state.has("hunterGuard") and guard != _turn_key() and (_turn_fight(guard) != "here" or _turn_past(guard)):
 		ch.state.erase("hunterGuard")  # Superior Hunter's Defense: to the end of that turn (core/effects.gd resists)

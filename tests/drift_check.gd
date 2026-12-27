@@ -19,7 +19,7 @@ const PlayTest := preload("res://core/play_test.gd")
 const TurnDue := preload("res://core/turn_due.gd")
 const TurnDueUi := preload("res://ui/turn_due.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 112
+const ALL_OF_THEM := 131
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -39,6 +39,10 @@ func _run() -> void:
 	await _con_saves(net)
 	_turn_harm(net)
 	_aims_back(net)
+	await _clinging(net)
+	await _host_walks(net)
+	await _wait_over(net)
+	_golem_burst(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -709,4 +713,174 @@ func _aims_back(net) -> void:
 	net._got_tokens("m.png", net.ch.maps[0].tokens.map(func(tk): return tk.merged({"aims_was": {"own": "holt", "at": []}})))
 	ok("…and what they were before is forgotten, whatever the host still has", not net.ch.maps[0].tokens[1].has("aims_was"), net.ch.maps[0].tokens[1])
 	net._dm = "dmdev"
+	net.fight = {}
+
+# ---------- a troll at 0 isn't dead yet: fire over it stops its Regeneration ----------
+
+func _clinging(net) -> void:
+	for y in ["2014", "2024"]:
+		var toks := _my_go(net)
+		net.map_in = true
+		toks[1].merge({"name": "Troll", "art": "troll", "ed": y, "hp": 0, "hp_max": 84}, true)
+		toks[2].hp = 0  # Grik lies dead beside it
+		toks[3].c = 25
+		var spec := {"shape": "sphere", "size": 20, "range": 150, "from_self": false, "title": "Fireball · 8d6 fire"}
+		var th: Dictionary = Themes.get_theme("obsidian")
+		var q = MapStill.new()
+		q.t = th
+		var pic: Control = MapStill.make(net, net.ch, th, {})
+		pic.size = Vector2(300, 300)
+		q._ask_area(self, net, pic, {}, spec)
+		root.add_child(q)
+		await _frames()
+		pic.aim = Vector2(6, 6)
+		var ids: Array = pic.area_ids()
+		ids.sort()
+		ok("%s, upright: a troll at 0 is in the Fireball, dead Grik isn't" % y, ids == ["eri", "g1"] and _label_with("Troll") != null and _label_with("Grik") == null, ids)
+		pic._hid = [toks[1], toks[2]]
+		ok("…one she doesn't see too", pic.area_hid().map(func(tk): return str(tk.id)) == ["g1"], pic.area_hid())
+		q.queue_free()
+		var mv = MapView.new().setup(net.ch, th)
+		root.add_child(mv)
+		await _frames()
+		var p = load("res://ui/area_place.gd").new()
+		p.mv = mv
+		p.t = th
+		p.spec = spec
+		mv.add_child(p)
+		p._start()
+		p.origin = Vector2(6, 6)
+		ok("…and on the wide map", _sides(p._inside().map(func(x): return x[1]), [])[0] == ["eri", "g1"], p._inside())
+		mv.queue_free()
+		# On the DM's card, then its turn.
+		net.role = "host"
+		net._guest_players = []
+		net.away = {"dev1": {"char": "Eri", "name": "", "until": Time.get_ticks_msec() + 60000}}
+		net.make_dm(net.my_id())
+		toks[0].merge({"owner": "dev1"})
+		toks[0].erase("me")
+		net.fight.list[0].dev = "dev1"
+		ok("…in a fire aura's list too", TurnDue.near(net, toks[2], 5, {"type": "fire"}, false).any(func(x): return x.id == "g1"))
+		HitCard.player_attack(self, th, {"who": "Eri", "dev": "dev1", "to_id": "g1", "attack": "Fireball", "dmg": 28, "type": "fire", "save": true, "save_ab": "dex", "dc": 15, "half": true, "magic": true, "ed": y, "lv": 3, "nofx": true}, net)
+		net.fight.cur = "g1"
+		var r: Array = TurnDue.rows(net).filter(func(x): return x.kind == "regen")
+		ok("…the DM's card, then its turn: no Regeneration, it dies", r.size() == 1 and r[0].dies and r[0].stopped, r)
+		for c in root.get_node("HitCards/Box").get_children():
+			c.free()
+		net.role = "guest"
+		net.away = {}
+		await _frames()
+	net.fight = {}
+
+# ---------- a player who isn't at the table doesn't stand in the way on the host's upright map ----------
+
+func _host_walks(net) -> void:
+	var toks := _my_go(net)
+	net.map_in = true
+	net.role = "host"
+	net.fight = {}
+	for i in [1, 2, 3]:
+		toks[i].c = 25
+	toks.append({"id": "holt", "name": "Holt", "owner": "dev2", "c": 4, "r": 5})
+	var up = load("res://ui/table_map.gd").new()
+	up.t = Themes.get_theme("obsidian")
+	root.add_child(up)
+	await _frames()
+	var me: Dictionary = net.ch.maps[0].tokens[0]
+	var sq := Vector2i(4, 5)
+	var rough := func() -> bool: return JSON.stringify(up._footing(net, me, sq)).contains("4, 5")
+	var gone := [up._can_stand(net, sq, me), rough.call()]
+	net.away = {"dev2": {"char": "Holt", "name": "", "until": Time.get_ticks_msec() + 60000}}
+	var here := [up._can_stand(net, sq, me), rough.call()]
+	ok("an absent player's square on the host's upright map: free, and no rough ground", gone == [true, false] and here == [false, true], [gone, here])
+	net.away = {}
+	up._free = true
+	up._moving = true
+	up._on_tap(sq, {})
+	ok("…a tap goes there", Vector2i(int(me.c), int(me.r)) == sq, [me.c, me.r, net.alert])
+	up.queue_free()
+	net.role = "guest"
+	net.alert = {}
+	await _frames()
+
+# ---------- the opportunity question: heard upright, it counts on the wide map; ↺ Reset and the turn's end close it ----------
+
+func _wait_over(net) -> void:
+	var th: Dictionary = Themes.get_theme("obsidian")
+	var up = load("res://ui/table_map.gd").new()
+	up.t = th
+	root.add_child(up)
+	var toks := _my_go(net)
+	net.map_in = true
+	toks[3].c = 25
+	up._move_to(net, toks[0], Vector2i(3, 5))
+	for id in net.opp_walk.asks.keys():
+		net._combat_in("dmdev", {"t": "opp_said", "id": str(id), "yes": false})
+	var mv = MapView.new().setup(net.ch, th)
+	root.add_child(mv)
+	await _frames()
+	ok("let go upright, then the phone turned: the wide map doesn't ask again", mv._opp_check(net.ch.maps[0].tokens[0], Vector2i(5, 5), Vector2i(3, 5)).is_empty(), net.opp_walk)
+	mv.queue_free()
+	await _frames()
+	var tui = load("res://ui/turn_ui.gd").new()
+	tui.net = net
+	tui.process_mode = Node.PROCESS_MODE_DISABLED
+	root.add_child(tui)
+	for how in ["↺ Reset", "the turn's end"]:
+		toks = _my_go(net)
+		toks[3].c = 25
+		tui.ch = net.ch
+		up._move_to(net, toks[0], Vector2i(3, 5))
+		var was: bool = Opp.waits(net) and str(net.alert.text).ends_with("Waiting…")
+		if how == "↺ Reset":
+			tui._reset_move()
+		else:
+			net.fight.cur = "g1"
+			net._buzz_turn()
+		ok("%s, upright, the question still open: nothing waits, its line goes" % how, was and not Opp.waits(net) and not str(net.alert.get("text", "")).contains("Waiting"), [was, net.opp_walk, net.alert])
+		toks = _my_go(net)
+		toks[3].c = 25
+		tui.ch = net.ch
+		mv = MapView.new().setup(net.ch, th)
+		root.add_child(mv)
+		await _frames()
+		mv._drop(mv._tokens()[0], Vector2i(3, 5))
+		await _frames()
+		was = not mv._opp_wait.is_empty() and _label_with("Waiting…") != null
+		if how == "↺ Reset":
+			tui._map = mv
+			tui._reset_move()
+			tui._map = null
+		else:
+			net.fight.cur = "g1"
+			net.fight_changed.emit()
+		await _frames()
+		ok("…on the wide map too", was and mv._opp_wait.is_empty() and _label_with("Waiting…") == null, [was, mv._opp_wait])
+		mv.queue_free()
+		await _frames()
+	# Another line up meanwhile stays.
+	toks = _my_go(net)
+	toks[3].c = 25
+	up._move_to(net, toks[0], Vector2i(3, 5))
+	net.say("rest", "A short rest?")
+	net.fight.cur = "g1"
+	net._buzz_turn()
+	ok("…another message that came up meanwhile stays", not Opp.waits(net) and str(net.alert.get("text", "")) == "A short rest?", net.alert)
+	tui.queue_free()
+	up.queue_free()
+	net.fight = {}
+	net.alert = {}
+	await _frames()
+
+# ---------- a burst's line says a golem's Absorption ----------
+
+func _golem_burst(net) -> void:
+	var g: Dictionary = _my_go(net)[1]
+	net.role = "host"
+	net._guest_players = []
+	net.make_dm(net.my_id())
+	g.merge({"name": "Iron Golem", "art": "iron-golem", "ed": "2014", "hp": 100, "hp_max": 210}, true)
+	var said: String = TurnDueUi._burst_on(net, {"id": "g1", "name": "Iron Golem", "dev": ""}, {"name": "Death Burst", "from": "Magmin", "from_id": "g2", "ab": "dex", "dc": 40, "half": true, "type": "fire"}, {"total": 10, "parts": []}, {}, {"t": "", "hits": [], "toks": []}, 0, "u1")
+	ok("a Death Burst on an iron golem: its line says what it gets back", int(g.hp) == 110 and said == "Iron Golem fails, gets 10 HP back (Absorption)", [g.hp, said])
+	net.role = "guest"
 	net.fight = {}

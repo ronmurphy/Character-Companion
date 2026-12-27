@@ -2522,6 +2522,7 @@ func _reset_move() -> void:
 	var tu: Dictionary = net.my_turn()
 	if tu.is_empty():
 		return
+	load("res://core/opp.gd").over(net)
 	if tu.get("from") is Array and tu.from.size() == 2:
 		if _map != null:
 			_map.turn_reset_token(int(tu.from[0]), int(tu.from[1]))

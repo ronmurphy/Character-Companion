@@ -199,7 +199,15 @@ static func stopped(net, tk: Dictionary, stop: Dictionary) -> void:
 	if w.asks.is_empty():
 		net.say("turn", "You're leaving %s's reach (an opportunity attack?). The DM's device is away: ask out loud, then move on." % who, 8.0)
 	else:
-		net.say("turn", "You're leaving %s's reach: the DM may make an opportunity attack. Waiting…" % who, WAIT_MS / 1000.0)
+		net.say("turn", "You're leaving %s's reach: the DM may make an opportunity attack. Waiting…" % who, WAIT_MS / 1000.0, {"opp": true})
+
+# Nothing to wait for any more, with the question still open (↺ Reset, or that turn is over): its line goes too.
+static func over(net) -> void:
+	if net.opp_walk.get("asks", {}).is_empty():
+		return
+	net.opp_walk = {}
+	if net.alert.get("opp", false):
+		net.dismiss()
 
 # The DM's answer to one of them (core/table_net.gd "opp_said"); an answer to the wide map's question isn't in here.
 static func heard(net, id: String, yes: bool) -> void:
@@ -209,4 +217,4 @@ static func heard(net, id: String, yes: bool) -> void:
 	var x: Dictionary = w.asks[id]
 	w.asks.erase(id)
 	w.foes.append(str(x.foe_id))
-	net.say("turn", (("%s makes an opportunity attack on you." if yes else "%s lets you go.") % str(x.foe)) + (" Carry on." if w.asks.is_empty() else " Still waiting for the DM."), 4.0 if w.asks.is_empty() else WAIT_MS / 1000.0)
+	net.say("turn", (("%s makes an opportunity attack on you." if yes else "%s lets you go.") % str(x.foe)) + (" Carry on." if w.asks.is_empty() else " Still waiting for the DM."), 4.0 if w.asks.is_empty() else WAIT_MS / 1000.0, {} if w.asks.is_empty() else {"opp": true})

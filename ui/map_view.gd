@@ -2708,6 +2708,7 @@ func turn_reset_token(c: int, r: int) -> void:
 	var tk: Dictionary = _tokens()[i]
 	tk.c = c
 	tk.r = r
+	_opp_over()
 	_changed()
 	_canvas.queue_redraw()
 
@@ -6829,6 +6830,8 @@ func _net_fight_changed() -> void:
 	elif net != null:
 		WalkBar.put(self)  # who's in the fight changed: who takes turns, or moves by Speed, outside it
 	_monster_turn(net)
+	if net != null and str(_opp_wait.get("key", "")) != net._turn_key():
+		_opp_over()
 	_leg_refresh()
 	FightChips.watch(self)  # a round over with other fights waiting: the next one's round
 
@@ -7198,7 +7201,7 @@ func _opp_check(tk: Dictionary, was: Vector2i, to: Vector2i, steps: Array = [], 
 	if not (mine or mon):
 		return {}
 	var got := Opp.leaving(net, current(), tk, was, to, {"mine": mine, "mon": mon, "steps": steps, "hides": _fog_hides, "ground": footing.bind(tk, to), "used": _opp_used,
-		"hid": _hid_n(tk) if not mon else 0, "done": _opp_done.get("foes", []) if str(_opp_done.get("mover_id", "")) == str(tk.get("id", "")) and _opp_done.get("at") == was else []})
+		"hid": _hid_n(tk) if not mon else 0, "done": (_opp_done.get("foes", []) if str(_opp_done.get("mover_id", "")) == str(tk.get("id", "")) and _opp_done.get("at") == was else []) + (Opp.let_go(net, tk, was) if mine else [])})  # (let go upright, and the phone turned)
 	_opp_quiet = got.quiet
 	return got.stop
 
@@ -7259,10 +7262,11 @@ func _opp_send(tk: Dictionary, opp: Dictionary) -> void:
 	if asks.is_empty():
 		map_note(("You're leaving %s's reach (an opportunity attack?). " % _names(away) if me else "%s is leaving %s's reach (an opportunity attack?). " % [mover, _names(away)]) + out_loud, Callable(), 8.0)
 		return
-	_opp_wait = {"mover_id": str(tk.get("id", "")), "mover": mover, "me": me, "at": Time.get_ticks_msec(), "sq": sq, "asks": asks}
+	_opp_wait = {"mover_id": str(tk.get("id", "")), "mover": mover, "me": me, "at": Time.get_ticks_msec(), "sq": sq, "asks": asks, "key": net._turn_key()}
 	var foes := _names(asks.values().map(func(x): return str(x.foe)))
 	if me:
 		map_note(("You're leaving %s's reach: the DM may make an opportunity attack. Waiting…" % foes) + ((" " + out_loud) if out_loud != "" else ""), Callable(), OPP_WAIT_MS / 1000.0)
+		_opp_note = _note_node
 	else:
 		map_note(("%s is leaving %s's reach. Waiting for %s: an opportunity attack?" % [mover, foes, foes]) + ((" " + out_loud) if out_loud != "" else ""), _opp_go_on, OPP_WAIT_MS / 1000.0, "Go on")
 
@@ -7275,6 +7279,16 @@ func _opp_go_on() -> void:
 		for x in _opp_wait.asks.values():
 			_opp_done.foes.append(str(x.foe_id))
 	_opp_wait = {}
+
+# My own question still open at ↺ Reset, or as that turn ends: nothing to wait for any more, and its note goes.
+var _opp_note: Control
+
+func _opp_over() -> void:
+	if not _opp_wait.get("me", false):
+		return
+	_opp_wait = {}
+	if is_instance_valid(_opp_note):
+		_opp_note.queue_free()
 
 # Who it's still waiting for: "the DM" (my own move), or the players' names.
 func _opp_waiting_for() -> String:
@@ -7302,6 +7316,7 @@ func _opp_answered(a: Dictionary) -> void:
 		map_note(said + " Carry on.", Callable(), 4.0)
 	else:
 		map_note(said + " Still waiting for %s." % _opp_waiting_for(), _opp_go_on if not _opp_wait.me else Callable(), OPP_WAIT_MS / 1000.0, "Go on")
+		_opp_note = _note_node
 
 # Its squares this turn: its speed, once more for each Dash on its card (ui/dm_card.gd move_line).
 func allowed_squares(tk: Dictionary, best := false) -> int:
