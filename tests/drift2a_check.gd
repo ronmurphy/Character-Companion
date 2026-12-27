@@ -525,10 +525,11 @@ func _away_rest(net) -> void:
 	await _frames(8)
 	ok("…a slaying arrow and Divine Strike's type: asked at once", up and int(rr.add) > 0 and sh._slay_wait.is_empty() and sh._strike_wait.is_empty(), [up, rr])
 	rr = {"lines": [], "add": 0, "maybe": 0}
+	me["spellSlots"] = {"standard": [{"level": 1, "max": 4, "used": 0}]}
 	sh._rider_used["Eldritch Smite"] = {"turn": sh._any_turn_key(net), "from": "x", "seen": []}
-	sh._turn_rider(axe, false, rr, net, "Eldritch Smite", {"dice": "2d8", "type": "force", "slot": "1", "any": true}, "slashing")
+	sh._turn_rider(axe, false, rr, net, "Eldritch Smite", {"dice": "2d8", "type": "force", "slot": "slot:1", "any": true}, "slashing")
 	await _frames()
-	ok("…no slot for a second one while nobody has said how the first went", rr.lines.is_empty(), rr)
+	ok("…no slot for a second one while nobody has said how the first went", rr.lines.is_empty() and int(me.spellSlots.standard[0].used) == 0, [rr, me.spellSlots])
 	var got: Dictionary = await sh._rider_roll(axe.merged({"riders": [{"id": "x", "name": "Dagger of Venom", "dice": "2d10", "type": "poison", "save": {"save_ab": "con", "dc": 15, "cond": ["Poisoned"]}}]}, true), false)
 	ok("…a weapon's own save: said in its lines, not \"once it hits\"", sh._strike_wait.is_empty() and got.lines.any(func(l): return str(l[0]).contains("CON save, DC 15") and not str(l[0]).contains("once it hits")), [got.lines, sh._strike_wait])
 	sh.queue_free()
