@@ -2503,7 +2503,10 @@ func risk_zones(toks: Array, bench: Dictionary) -> Array:
 	var walls: Array = Walls.of(current())
 	var key := [walls.hash()]
 	var foes := []
-	for k in Opp.able(net, current(), toks[me_i], _opp_how(toks[me_i], players)):
+	var how := _opp_how(toks[me_i], players)
+	if not _dm_here():
+		how["hid"] = 0  # hidden, 2014: stripes gone from round a monster told its player that it hasn't noticed them; the question keeps the rule
+	for k in Opp.able(net, current(), toks[me_i], how):
 		var o: Dictionary = toks[k]
 		if bench.has(k) or _fog_hides(k):
 			continue  # (one this player doesn't see: the question keeps it quiet too)

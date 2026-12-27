@@ -122,6 +122,8 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **Hiding, both years** (`core/hide.gd`): a passive Perception equal to the Stealth total notices you. One finder ends it for everyone. In
   2024 a monster that notices you attacks without disadvantage, and you keep your advantage until it finds you. A spell with spoken words
   ends it before its own attack roll; a Subtle one and an item's don't, a scroll's does.
+- **The striped squares while you're hidden, 2014:** on a player's screen they stay round every monster the player sees, so they don't tell which
+  ones haven't noticed. The opportunity attack itself goes by who has, and the DM's screen shows it.
 - **Hiding from the Skills tab:** on your own turn in a fight it costs the action (or the bonus action a feature gives); on another's it's a roll only.
 - **A readied spell** takes the lowest slot that fits, spent even when it's never let go.
 - **Frightened and moving closer:** said, never stopped. The app can't know what they can see.

@@ -8,7 +8,7 @@ const Hide := preload("res://core/hide.gd")
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
-const ALL_OF_THEM := 79
+const ALL_OF_THEM := 82
 
 var mv  # the wide map (a member: a lambda keeps a local's value from when it was made)
 
@@ -66,7 +66,7 @@ func _stripes(net) -> void:
 	_my_go(net)
 	await _wide(net)
 	# Who's striped, by the middle of each reach, and who's asked about as it walks to `to`.
-	var both := func(what: String, want: Array) -> void:
+	var both := func(what: String, want: Array, ask := want) -> void:
 		var toks: Array = mv._tokens()
 		var on: Dictionary = toks[0]
 		mv._sync_turn()
@@ -78,15 +78,15 @@ func _stripes(net) -> void:
 				if tk != on and (z as Dictionary).size() == 9 and range(9).all(func(i): return z.has(Vector2i(int(tk.c) - 1 + i % 3, int(tk.r) - 1 + i / 3))):
 					striped.append(str(tk.id))
 		var asked: Array = mv._opp_check(on, Vector2i(5, 5), Vector2i(5, 9)).get("foes", []).map(func(f): return str(f.foe.id))
-		ok(what, striped == want and asked == want, [striped, asked])
-	var mine := func(what: String, want: Array, set_up: Callable) -> void:
+		ok(what, striped == want and asked == ask, [striped, asked])
+	var mine := func(what: String, want: Array, set_up: Callable, ask := want) -> void:
 		var toks := _my_go(net)
 		toks[1].c = 4
 		toks[2].merge({"c": 6, "r": 5}, true)
 		toks[3]["hp"] = 0
 		set_up.call(toks)
 		mv.ch = net.ch
-		both.call(what, want)
+		both.call(what, want, ask)
 	var cond := func(id: String, n: String) -> void: Fight.entry(net.fight, id).conds = [{"n": n}]
 	mine.call("your turn, a goblin either side: both striped, both asked", ["g1", "g2"], func(_tk): pass)
 	for c in ["Stunned", "Blinded", "Turned"]:
@@ -96,7 +96,18 @@ func _stripes(net) -> void:
 		cond.call("g1", "Grappled")
 		Fight.entry(net.fight, "g1")["src"] = {"Grappled": {"id": "eri"}})
 	mine.call("…you're invisible: none", [], func(_tk): cond.call("eri", "Invisible"))
-	mine.call("…2014, hidden from both: none", [], func(_tk): Hide.start(net.ch, 25))
+	# Hidden, 2014: her stripes don't tell who has noticed her; the question knows.
+	var one_sees := func(tk):  # a goblin's passive Perception is 9, a scout's 15
+		Hide.start(net.ch, 12)
+		tk[2]["art"] = "scout"
+	mine.call("…2014, hidden from both: both striped, neither asked", ["g1", "g2"], func(_tk): Hide.start(net.ch, 25), [])
+	mine.call("…hidden from one of them: both striped, the one that noticed asked", ["g1", "g2"], one_sees, ["g2"])
+	mine.call("…hidden, and one the DM hides: no stripes round that one", ["g2"], func(tk):
+		Hide.start(net.ch, 25)
+		tk[1]["hide"] = true, [])
+	mine.call("…a DM who plays along: the stripes go by who has noticed", ["g2"], func(tk):
+		one_sees.call(tk)
+		net._dm = net.my_id())
 	mine.call("…a reaction spent", ["g1"], func(_tk): Fight.entry(net.fight, "g2")["reacted"] = true)
 	mine.call("…one the DM hides: no stripes to tell of it, nor a word", ["g2"], func(tk): tk[1]["hide"] = true)
 	mv.queue_free()
