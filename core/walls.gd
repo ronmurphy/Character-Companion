@@ -106,14 +106,31 @@ static func _keep_lock(x: Dictionary, w: Dictionary) -> void:
 			x["lock_side"] = int(w.lock_side)
 	if str(x.get("k", "")) == "door" and (w.get("dc") is int or w.get("dc") is float):
 		x["dc"] = clampi(int(w.dc), 1, 40)
+	if str(x.get("k", "")) == "door" and w.get("found", false) == true:
+		x["found"] = true
 
 # A secret door that's shut (the DM's Secret look, its own or the map's): to a player it's wall. No outline, no
-# card, no mark: the 3D view already hid it, the 2D map drew it in gold like any door (2026-12-27).
+# card, no mark: the 3D view already hid it, the 2D map drew it in gold like any door (2026-12-27). Not one a player
+# shut themselves ("found", core/checks.gd apply): they know where it is, and can open it again.
 static func secret_shut(w: Dictionary, def_door_tex := "") -> bool:
-	if str(w.get("k", "")) != "door" or not shut(w):
+	if str(w.get("k", "")) != "door" or not shut(w) or w.get("found", false) == true:
 		return false
 	var look := seg_tex(w)
 	return (look if look != "" else def_door_tex) == "secret"
+
+# The wall that piece i runs on into, in a straight line ({} none): a shut secret door looks like that one.
+static func runs_on(walls: Array, i: int) -> Dictionary:
+	var a := a_of(walls[i])
+	var b := b_of(walls[i])
+	var u := (b - a).normalized()
+	for j in walls.size():
+		if j == i or not (walls[j] is Dictionary) or str(walls[j].get("k", "wall")) != "wall":
+			continue
+		var xa := a_of(walls[j])
+		var xb := b_of(walls[j])
+		if absf(u.cross(xa - a)) <= 0.02 and absf(u.cross(xb - a)) <= 0.02 and minf(minf(xa.distance_to(a), xa.distance_to(b)), minf(xb.distance_to(a), xb.distance_to(b))) <= 0.02:
+			return walls[j]
+	return {}
 
 # Which side of a door (or any wall) a point is on, in squares: 1 or -1 (0: on its line).
 static func side_of(w: Dictionary, p: Vector2) -> int:

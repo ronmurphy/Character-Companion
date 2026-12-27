@@ -8,7 +8,7 @@ const Walls := preload("res://core/walls.gd")
 const Hide := preload("res://core/hide.gd")
 const AttackMode := preload("res://core/attack_mode.gd")
 const DmCard := preload("res://ui/dm_card.gd")
-const ALL := 50
+const ALL := 52
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -170,6 +170,7 @@ func _dm_rolls() -> void:
 	var net = Net.get_net(self)
 	var gob := tok("g", "Goblin", "goblin", 11, 10, {"target": "eri"})
 	_dm_table(net, [gob])
+	net.away["dev1"] = {"char": "Eri", "name": "", "until": Time.get_ticks_msec() + 600000}  # she's at the table (her torch counts)
 	var me := hero("Fighter", 5, [], "2014")
 	net.sheets["dev1"] = me
 	var mv = load("res://ui/map_view.gd").new().setup(net.ch, Themes.get_theme("obsidian"))
@@ -202,5 +203,13 @@ func _dm_rolls() -> void:
 	net.house = {"dark": "off"}
 	ok("the switch off: an ordinary roll", int(r.call().mode) == 0 and r.call().dis.is_empty(), r.call())
 	net.house = {}
+	# A player who isn't here tonight: their torch burns on nobody's map (the host alone still has their token).
+	net.sheets["dev1"] = hero("Fighter", 5, [], "2014")
+	gob.art = "goblin"
+	var toks: Array = mv._tokens() + [{"id": "holt", "name": "Holt", "owner": "dev9", "c": int(eri.c) + 1, "r": int(eri.r), "light": "torch"}]
+	ok("Holt isn't here: his torch lights nothing", Sight.light_at(rec, toks, eri, true) == Walls.DARK, Sight.light_at(rec, toks, eri, true))
+	net.away["dev9"] = {"char": "Holt", "name": "", "until": Time.get_ticks_msec() + 600000}
+	ok("…only his phone is asleep: it does", Sight.light_at(rec, toks, eri, true) == Walls.BRIGHT, Sight.light_at(rec, toks, eri, true))
+	net.away.erase("dev9")
 	mv.queue_free()
 	await _frames()

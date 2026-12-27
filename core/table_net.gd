@@ -1368,9 +1368,8 @@ func _clock_tick() -> void:
 
 # Your torch burnt down, or the time came back: your token's light with it.
 func _light_after(was: Dictionary) -> void:
-	var now: Dictionary = GearUse.light_of(ch)
-	if str(now.get("key", "")) != str(was.get("key", "")):
-		light_my_token(str(now.get("k", "")))
+	if str(GearUse.light_of(ch).get("key", "")) != str(was.get("key", "")):
+		light_my_token(_own_light(ch))
 
 # "Keep it" on that message (ui/table_banner.gd): the DM lets it go on.
 func clock_keep() -> void:
@@ -9355,6 +9354,7 @@ func _check_me() -> void:
 	_me_check_at = now
 	_died_watch(my_down())
 	_turning_watch()
+	blade_light(ch)
 	var me := _me_now()
 	_aura_check()
 	if me == _sent_me or (role == "guest" and not status.begins_with("At ")):
@@ -9646,7 +9646,7 @@ func _door_in(m: Dictionary) -> void:
 	var k: int = load("res://core/checks.gd").find_door(walls, m.get("a"), m.get("b"))
 	if k < 0:
 		return
-	load("res://core/checks.gd").apply(walls[k], str(m.does), int(m.get("side", 0)))
+	load("res://core/checks.gd").apply(walls[k], str(m.does), int(m.get("side", 0)), true)
 	MP.touch(rec)
 	_saved()
 	walls_changed(rec)
@@ -9879,6 +9879,8 @@ func players() -> Array:
 				list[-1]["cls"] = str(peers[id].cls)
 	for d in away:
 		list.append({"name": str(away[d].char), "device": str(away[d].name), "away": true, "id": d})
+		if str(away[d].get("cls", "")) != "":
+			list[-1]["cls"] = str(away[d].cls)  # their figure stays who it was
 	var who := dm_device()
 	for pl in list:
 		if str(pl.id) == who:
@@ -10337,7 +10339,7 @@ func _drop(id: int) -> void:
 	if was_in and not p.get("said_bye", false):
 		# Asleep, another app, or gone quiet: their spot is kept a while (token stays, marked).
 		var said: bool = p.get("away", false)
-		away[str(p.device)] = {"char": str(p.char), "name": str(p.name), "until": Time.get_ticks_msec() + (AWAY_SAID_MS if said else AWAY_QUIET_MS), "said": said}
+		away[str(p.device)] = {"char": str(p.char), "name": str(p.name), "cls": str(p.get("cls", "")), "until": Time.get_ticks_msec() + (AWAY_SAID_MS if said else AWAY_QUIET_MS), "said": said}
 		if not said:
 			say("left", "%s (%s) went quiet. Keeping their spot for a few minutes." % [p.char, p.name], 6)
 		_send_players()
@@ -10611,25 +10613,53 @@ func light_my_token(kind: String, from := "") -> void:
 		map_changed.emit()
 
 # Your Flame Tongue ablaze or your Sun Blade out: its light is your token's by itself, unless you carry one that
-# reaches further; put out, a torch still burning shines again. The sheet asks after each change (ui/sheet.gd _changed).
-var _glow := ""
+# reaches further; put out, what shone before it shines again. The sheet asks after each change (ui/sheet.gd _changed),
+# and _check_me now and then: a new map's token has no light yet.
+var _glow := ""  # the blade's, as last looked
+var _under := ""  # what your token carried when the blade was lit, if it doesn't burn down (a Light spell, the DM's lantern)
+var _lit_on := ""  # the map and the token last looked at
 
 func blade_light(of: Dictionary) -> void:
 	if role == "" or is_dm() or not is_same(of, ch):
 		return
+	var tk := {}
+	for x in table_tokens():
+		if x is Dictionary and _mine_tk(x):
+			tk = x
+			break
+	if tk.is_empty():
+		return
+	var mine: String = Walls.token_light(tk)
 	var now: String = Walls.glow_of(of)
+	var on := "%s|%s" % [shared_file, tk.get("id", "")]
+	if on != _lit_on:  # another map, or the app was closed meanwhile
+		_lit_on = on
+		_under = ""
+		if mine == "":
+			_glow = now
+			var has := _own_light(of)
+			if has != "":
+				light_my_token(has)
+			return
+		_glow = mine if mine in Walls.GLOWS.values() else ""
 	if now == _glow:
 		return
 	var was := _glow
 	_glow = now
-	var mine := ""
-	for tk in table_tokens():
-		if tk is Dictionary and _mine_tk(tk):
-			mine = Walls.token_light(tk)
+	var burns := str(GearUse.light_of(of).get("k", ""))
 	if now != "" and (mine == "" or mine == was or int(Walls.LIGHTS[mine][1]) < int(Walls.LIGHTS[now][1])):
+		if mine != was:
+			_under = "" if mine == burns else mine
 		light_my_token(now)
 	elif now == "" and mine == was:
-		light_my_token(str(GearUse.light_of(of).get("k", "")))
+		light_my_token(burns if burns != "" else _under)
+		_under = ""
+
+# The light your own things give now: what burns, or a glowing blade when that reaches as far ("" none).
+func _own_light(of: Dictionary) -> String:
+	var burns := str(GearUse.light_of(of).get("k", ""))
+	var glow: String = Walls.glow_of(of)
+	return glow if glow != "" and (burns == "" or int(Walls.LIGHTS[glow][1]) >= int(Walls.LIGHTS[burns][1])) else burns
 
 func _mine_tk(tk: Dictionary) -> bool:
 	return tk.get("me", false) or (role == "guest" and str(tk.get("owner", "")) == my_id())

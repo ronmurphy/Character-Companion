@@ -9,7 +9,8 @@ const Walls := preload("res://core/walls.gd")
 const SeenWalls := preload("res://core/seen_walls.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
 const DoorCard := preload("res://ui/door_card.gd")
-const ALL := 42
+const Checks := preload("res://core/checks.gd")
+const ALL := 52
 
 var ran := 0
 var failed := 0
@@ -28,6 +29,8 @@ func _initialize() -> void:
 	_later()
 	_proof()
 	await _own_map()
+	_in_3d()
+	_cave()
 	if ran != ALL:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL is old)" % [ran, ALL])
 		failed += 1
@@ -300,6 +303,74 @@ func _own_map() -> void:
 	ok("a tap on the plain door finds it, on the secret one nothing", DoorCard.door_near(mv, Vector2(8, 5.5)) >= 0 and DoorCard.door_near(mv, Vector2(4.5, 8)) == -1, [DoorCard.door_near(mv, Vector2(8, 5.5)), DoorCard.door_near(mv, Vector2(4.5, 8))])
 	rec["door_tex"] = "secret"
 	ok("…the map's own look Secret: nothing", DoorCard.door_near(mv, Vector2(8, 5.5)) == -1)
+	# One they've found, and shut themselves: still a door to them (it was wall for good; the review, 2026-12-27).
+	rec.erase("door_tex")
+	var d := _door(rec, Vector2(4, 8))
+	Checks.apply(d, "open")
+	Checks.apply(d, "shut", 0, true)
+	ok("a player shuts the secret door they found: a tap finds it again", DoorCard.door_near(mv, Vector2(4.5, 8)) >= 0, d)
+	ok("…it's a door in their copy, without the word", _has(_look(SeenWalls.new(), rec, 4, 4), Vector2(4.5, 8), "door") and not JSON.stringify(_look(SeenWalls.new(), rec, 4, 4)).contains("secret"))
+	ok("…kept over the network, a plain wall's isn't", Walls.clean([d])[0].get("found", false) == true and not Walls.clean([{"k": "wall", "a": [0, 0], "b": [1, 0], "found": true}])[0].has("found"))
+	d.erase("found")
+	Checks.apply(d, "open")
+	Checks.apply(d, "shut")
+	ok("…the DM shuts it: wall to them, as before", DoorCard.door_near(mv, Vector2(4.5, 8)) == -1, d)
+
+# In 3D a shut secret door has the look of the wall it's in, whatever that is (it drew plain stone there).
+func _in_3d() -> void:
+	var v3 = load("res://ui/map_view_3d.gd").new()
+	var face := func(rec: Dictionary, w: Dictionary) -> Array:
+		var rooms := {}
+		for r in rec.rooms:
+			if Walls.room_wall_tex(r) != "":
+				rooms[str(r.id)] = Walls.room_wall_tex(r)
+		var a := Walls.a_of(w)
+		var b := Walls.b_of(w)
+		return v3._resolve_wall_faces(rec, w, a, b, (b - a).normalized().orthogonal(), 1.0, rooms, false, null).map(func(l): return [l[0], l[1], l[2]])
+	for kind in ["", "brick", "room", "map"]:
+		var rec := _map()
+		match kind:
+			"brick":
+				for w in rec.walls:
+					if str(w.k) == "wall":
+						w["tex"] = "brick"
+			"room":
+				for r in rec.rooms:
+					r["wall_tex"] = "tavern"
+			"map":
+				rec["wall_tex"] = "marble"
+		var d := _door(rec, Vector2(4, 8))
+		var by := Walls.runs_on(rec.walls, rec.walls.find(d))
+		ok("3D, %s: the secret door looks like the wall it's in" % (kind if kind != "" else "no look of its own"), not by.is_empty() and face.call(rec, d) == face.call(rec, by), [face.call(rec, d), face.call(rec, by)])
+	v3.free()
+
+# A cave of many corners is looked at a little a frame, and comes to the same.
+func _cave() -> void:
+	var pts := []
+	for i in 400:
+		var a := TAU * i / 400.0
+		pts.append(Vector2(15, 10) + Vector2.from_angle(a) * (7.0 + 0.8 * sin(a * 9.0)))
+	var rec := {"map": "p.png", "grid": {"across": 30, "down": 20, "x": 0.0, "y": 0.0, "w": 1.0 / 30.0, "h": 1.0 / 20.0, "feet": 5}, "walls": [], "rooms": [], "tokens": []}
+	rec.rooms.append(Walls.new_room(PackedVector2Array(pts), []))
+	Walls.outline(rec.walls, Walls.pts_of(rec.rooms[0]), str(rec.rooms[0].id))
+	var at_once := func() -> Dictionary: return _look(SeenWalls.new(), rec, 15, 10)
+	var by_bits := func() -> Array:
+		var s = SeenWalls.new()
+		s.look(rec, _me(15, 10), 0)
+		var n := 0
+		while s.busy() and n < 20000:
+			s.step(1)
+			n += 1
+			if n % 50 == 0:
+				OS.delay_msec(1)
+		return [n, s.out()]
+	var o: Dictionary = at_once.call()
+	var got: Array = by_bits.call()
+	ok("a cave of 400 corners, a bit at a time: the same as at once, in many steps", got[0] > 500 and got[1] == o and o.rooms.size() == 1, [got[0], o.rooms.size()])
+	rec.walls.append(Walls.make(Vector2(18, 8), Vector2(18, 12), "wall"))
+	o = at_once.call()
+	got = by_bits.call()
+	ok("…with a part of it behind a wall: its shape isn't told, at once or bit by bit", o.rooms.is_empty() and got[1].rooms.is_empty() and got[1].walls.size() == o.walls.size(), [o.rooms.size(), got[1].rooms.size(), o.walls.size(), got[1].walls.size()])
 
 class FakeMap:
 	var rec := {}

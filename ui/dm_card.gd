@@ -2421,6 +2421,14 @@ static func _send_to_now(tk: Dictionary, state: Dictionary, send: Dictionary, mv
 	send["to"] = str(state.get("target", ""))
 	send["to_dev"] = str(state.get("target_dev", ""))
 	send["to_id"] = str(tk.get("target", ""))
+	if send.get("where", {}).get("held", false) == true and mv != null and mv.is_inside_tree():
+		# A 2024 kraken's Swallow, a glabrezu's Pummel: at the one in its grip, whoever it's aimed at (the review, 2026-12-27).
+		var prey: String = Power.prey_of(TableNet.running(mv.get_tree()), tk)
+		for x in mv._tokens():
+			if prey != "" and prey != str(send.to_id) and x is Dictionary and str(x.get("id", "")) == prey:
+				send["to"] = str(x.get("name", ""))
+				send["to_dev"] = TableNet.device_id() if x.get("me", false) else str(x.get("owner", ""))
+				send["to_id"] = prey
 	# Its line in the turn's attacks (count_attack), where it waits if another roll comes first.
 	if mv != null and mv.is_inside_tree() and mv.is_turn_of(tk) and mv.monster_turn.get("done") is Array and send.has("roll"):
 		send["done_at"] = (mv.monster_turn.done as Array).size() - 1

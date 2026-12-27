@@ -6,7 +6,7 @@
 extends "res://tests/duet_monsters_check.gd"
 
 const TurnDueUi := preload("res://ui/turn_due.gd")
-const OF_THESE := 38
+const OF_THESE := 42
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -105,6 +105,20 @@ func _swallow() -> void:
 	ok("…the others say why", _use("pw", "Swallow").filter(func(x): return not x.on).all(func(x): return x.why == "not in its grip"), _use("pw", "Swallow"))
 	net.fight_op({"op": "cond", "id": "holt", "n": "Grappled", "on": false})
 	ok("…holding nobody by the app: the one it's going for, at most", who.call().size() <= 1 and not "mira" in who.call(), who.call())
+	# Those that do damage on the failed save go by the card's own Send: at the one held too (the review, 2026-12-27).
+	for x in [["kraken", "Swallow"], ["glabrezu", "Pummel"]]:
+		await _foes_on([tok("kr", "Beast", x[0], 14, 10, {"ed": "2024", "target": "eri"})] + near, "2024")
+		for y in [["holt", "dev2"], ["mira", "dev3"]]:
+			Fight.entry(net.fight, y[0])["dev"] = y[1]
+			net.sheets[y[1]] = cleric(5, "2024")
+			net.away[y[1]] = {"char": y[0].capitalize(), "name": "", "until": Time.get_ticks_msec() + 600000}
+		_use("kr", x[1])
+		var sent: Dictionary = DmCard._state(mv, _t("kr")).send
+		ok("19: 2024's %s, %s, holding nobody: at the one it's aimed at" % x, int(sent.dmg) > 0 and [sent.to, sent.to_dev, sent.to_id] == ["Eri", "dev1", "eri"], sent)
+		net.fight_op({"op": "cond", "id": "holt", "n": "Grappled", "on": true, "left": -1, "who": "kr"})
+		_use("kr", x[1])
+		sent = DmCard._state(mv, _t("kr")).send
+		ok("…holding Holt: at him, though it's aimed at Eri", [sent.to, sent.to_dev, sent.to_id] == ["Holt", "dev2", "holt"], sent)
 
 # 22: a save made against one mummy counts against another, and a mummy lord's against both kinds; a dragon's, its own.
 func _mummies() -> void:

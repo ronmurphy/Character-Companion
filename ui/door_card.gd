@@ -290,7 +290,7 @@ static func act(mv, a, b, c: Dictionary) -> void:
 		walls = Walls.of(mv.current())  # found again: the host's may have come in meanwhile
 		k = Checks.find_door(walls, a, b)
 		if k >= 0:
-			Checks.apply(walls[k], does, side)
+			Checks.apply(walls[k], does, side, not (net != null and net.is_dm()))
 			mv.walls_saved()
 			if net != null and net.role == "guest":
 				net.door_do(a, b, does, side)

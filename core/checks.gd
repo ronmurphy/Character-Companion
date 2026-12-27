@@ -86,8 +86,11 @@ static func door_acts(w: Dictionary, p: Vector2, st := "") -> Array:
 			out.append(of(str(id)))
 	return out
 
-# What a check or act does to a door (in place). side: the side it was done from (a lock's).
-static func apply(w: Dictionary, does: String, side := 0) -> void:
+# What a check or act does to a door (in place). side: the side it was done from (a lock's). by_player: one who shuts a
+# secret door knows where it is, so it isn't wall to them again (core/walls.gd secret_shut) till the DM picks its look anew.
+static func apply(w: Dictionary, does: String, side := 0, by_player := false) -> void:
+	if by_player and does in ["shut", "lock"]:
+		w["found"] = true
 	match does:
 		"open":
 			w["open"] = true

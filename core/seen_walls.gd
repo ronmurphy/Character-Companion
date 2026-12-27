@@ -59,7 +59,7 @@ static func plain(rec: Dictionary) -> Array:
 		var i := out.find(x)
 		if i < 0:
 			continue
-		var by := _runs_on(out, i)
+		var by := Walls.runs_on(out, i)
 		if not by.is_empty():  # it looks like the wall it's in, and is one with it
 			for k in ["room", "tex", "solo"]:
 				if by.has(k):
@@ -68,20 +68,6 @@ static func plain(rec: Dictionary) -> Array:
 					x.erase(k)
 			Walls._join(out, i)
 	return out
-
-# The wall that piece i runs on into, in a straight line ({} none).
-static func _runs_on(walls: Array, i: int) -> Dictionary:
-	var a := Walls.a_of(walls[i])
-	var b := Walls.b_of(walls[i])
-	var u := (b - a).normalized()
-	for j in walls.size():
-		if j == i or str(walls[j].k) != "wall":
-			continue
-		var xa := Walls.a_of(walls[j])
-		var xb := Walls.b_of(walls[j])
-		if absf(u.cross(xa - a)) <= 0.02 and absf(u.cross(xb - a)) <= 0.02 and minf(minf(xa.distance_to(a), xa.distance_to(b)), minf(xb.distance_to(a), xb.distance_to(b))) <= 0.02:
-			return walls[j]
-	return {}
 
 func busy() -> bool:
 	return not _job.is_empty()
@@ -186,7 +172,9 @@ func step(us := 0) -> void:
 		match int(j.stage):
 			0: _wall(list[j.i][0], list[j.i][1])
 			1: _gone(str(list[j.i]))
-			2: _room(list[j.i])
+			2:
+				if not _room(list[j.i], t0 + us if us > 0 else 0):
+					return
 			3: _all_lights()
 		j.i += 1
 		if us > 0 and Time.get_ticks_usec() - t0 >= us:
@@ -270,9 +258,11 @@ func _gone(key: String) -> void:
 		if seen.count(1) == 0:
 			_walls.erase(key)
 
-func _room(room) -> void:
+# until: the time (usec) to stop at, 0 to go on; false: not through it yet, the next step goes on (a cave of 500 corners
+# took 76 ms at once on the laptop: the review, 2026-12-27).
+func _room(room, until := 0) -> bool:
 	if not (room is Dictionary):
-		return
+		return true
 	var id := str(room.get("id", ""))
 	var h := hash([room.get("pts"), room.get("holes")])
 	var was: Dictionary = _rooms.get(id, {})
@@ -280,10 +270,20 @@ func _room(room) -> void:
 		was = {"h": h, "seen": {}, "n": 0, "full": false}
 	if was.full:
 		_rooms[id] = was
-		return
-	var n := 0
-	for ring in [Walls.pts_of(room)] + Walls.holes_of(room):
-		for e in ring.size():
+		return true
+	var go: Array = _job.get("room_at", [0, 0, 0])  # the ring, its side and the piece to go on from
+	_job.erase("room_at")
+	var n: int = go[2]
+	var some := false
+	var rings: Array = [Walls.pts_of(room)] + Walls.holes_of(room)
+	for q in range(go[0], rings.size()):
+		var ring = rings[q]
+		for e in range(go[1] if q == go[0] else 0, ring.size()):
+			if some and until > 0 and Time.get_ticks_usec() >= until:
+				_job["room_at"] = [q, e, n]
+				_rooms[id] = was
+				return false
+			some = true
 			var a: Vector2 = ring[e]
 			var b: Vector2 = ring[(e + 1) % ring.size()]
 			var k := _pieces(a, b)
@@ -305,6 +305,7 @@ func _room(room) -> void:
 	_rooms[id] = was
 	if was.full:
 		changed = true
+	return true
 
 func _all_lights() -> void:
 	var here := {}

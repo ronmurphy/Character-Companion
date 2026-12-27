@@ -43,7 +43,9 @@ static func light_at(rec: Dictionary, toks: Array, tk: Dictionary, dm := false) 
 	var at: Vector2 = Shade.mid(tk)
 	var a := at - Vector2.ONE
 	var b := at + Vector2.ONE
-	return Walls.light_at(Walls.light_image(Walls.sight_walls(rec), Walls.place(rec), Shade.light_list(rec, toks, maxf(1.0, float(MP.feet(rec))), dm), a, b), a, b, at)
+	# Only the lights that reach this far: a map with 160 of them took a quarter of a second a time (the review, 2026-12-27).
+	var lights: Array = Shade.light_list(rec, toks, maxf(1.0, float(MP.feet(rec))), dm).filter(func(l): return at.distance_to(l.at) <= maxf(float(l.bright), float(l.dim)) + 1.5)
+	return Walls.light_at(Walls.light_image(Walls.sight_walls(rec), Walls.place(rec), lights, a, b), a, b, at)
 
 # Why a looker with these eyes doesn't see a token this many feet away: "dark", "far" (blind past its blindsight), or
 # "" (it sees it, or that isn't known).

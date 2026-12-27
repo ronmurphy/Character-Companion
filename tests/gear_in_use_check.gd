@@ -11,7 +11,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 const Steed := preload("res://core/steed.gd")
 const U := preload("res://core/util.gd")
 const Walls := preload("res://core/walls.gd")
-const ALL_OF_THEM := 166
+const ALL_OF_THEM := 178
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -471,6 +471,38 @@ func _light_costs(net, y: String) -> void:
 	s[0].item_switch("ft", false)
 	await _frames()
 	ok("…with no torch: dark again", str(me.light) == "", me)
+	net.light_my_token("spell")
+	s[0].item_switch("ft", true)
+	await _frames()
+	ok("…over a Light cantrip: the blade's", str(me.light) == "flame tongue", me)
+	s[0].item_switch("ft", false)
+	await _frames()
+	ok("…put out: the cantrip shines again (the review, 2026-12-27)", str(me.light) == "spell", me)
+	net.light_my_token("")
+	s[0].item_switch("ft", true)
+	await _frames()
+	me.light = ""
+	me.id = "%s-new" % me.get("id", "")
+	net.blade_light(c)
+	ok("…another map: the new token is lit by it", str(me.light) == "flame tongue", me)
+	me.light = ""
+	net.blade_light(c)
+	ok("…the DM takes that light away: it stays away", str(me.light) == "", me)
+	me.light = "flame tongue"
+	net._lit_on = ""
+	net._glow = ""
+	s[0].item_switch("ft", false)
+	await _frames()
+	ok("…the app opened again, then the blade put out: dark", str(me.light) == "", me)
+	net.light_my_token("torch", str(Play.item(c, "to").get("name", "Torch")))
+	s[0].item_switch("ft", true)
+	await _frames()
+	var burns: Dictionary = GearUse.light_of(c).duplicate()
+	ItemPlay.end(c, str(burns.get("key", "")))
+	net._light_after(burns)
+	ok("…a torch burning down under the blade: the blade shines on", not burns.is_empty() and str(me.light) == "flame tongue", [burns, me])
+	s[0].item_switch("ft", false)
+	await _frames()
 	var mace := {"items": [{"name": "Mace of Disruption", "quantity": 1, "equipped": true, "attuned": true, "requiresAttunement": true}]}
 	ok("…a Mace of Disruption shines while it's held, not in the pack", Walls.gear_lights(mace).map(func(g): return g.k) == ["spell"] and Walls.gear_lights({"items": [mace.items[0].merged({"equipped": false}, true)]}).is_empty(), Walls.gear_lights(mace))
 	await _leave(net, s)

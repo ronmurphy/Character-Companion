@@ -447,6 +447,11 @@ func _on_the_map(rec: Dictionary, ch: Dictionary, net, mv, v3, V3) -> void:
 	net._host_message(7, {"t": "me", "frame": "", "cls": "Fighter"})
 	ok("told by their phone: the host knows", v3._figure_names(hers) == ["Eri", "Fighter"], v3._figure_names(hers))
 	var told: Array = net.players()
+	var away_was: Dictionary = net.away.duplicate()
+	net.peers = {}
+	net.away["phone-2"] = {"char": "Eri", "name": "phone", "cls": "Fighter", "until": Time.get_ticks_msec() + 60000, "said": false}
+	ok("their phone asleep: still their class's figure", v3._figure_names(hers) == ["Eri", "Fighter"], v3._figure_names(hers))
+	net.away = away_was
 	net.role = "guest"
 	net._guest_players = JSON.parse_string(JSON.stringify(told))
 	ok("…and so does every other player", v3._figure_names(hers) == ["Eri", "Fighter"], v3._figure_names(hers))

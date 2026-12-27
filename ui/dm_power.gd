@@ -22,6 +22,13 @@ const U := preload("res://core/util.gd")
 static func _card():
 	return load("res://ui/dm_card.gd")
 
+# A Swallow, a Pummel: the token it's grappling, the one it's going for if it holds more ("" none, by the app).
+static func prey_of(net, tk: Dictionary) -> String:
+	if net == null or not net.in_fight():
+		return ""
+	var grip: Array = Reminders.holds(net, Fight.entry(net.fight, str(tk.get("id", "")))).map(func(h): return str(h.id))
+	return str(tk.target) if str(tk.get("target", "")) in grip else str((grip + [""])[0])
+
 # Every player, those it reaches first: [{dev, name, id (their token), on: ticked by the words and the map, why: what
 # to say beside the name ("135 ft", "behind a wall", "an elf"), far}].
 static func who(mv, tk: Dictionary, send: Dictionary, net) -> Array:
@@ -34,10 +41,7 @@ static func who(mv, tk: Dictionary, send: Dictionary, net) -> Array:
 	for r in _card().targets_for(mv, tk):
 		there[str(r.tk.get("id", ""))] = r
 	var aim: Dictionary = there.get(str(tk.get("target", "")), {})
-	var prey := ""  # a Swallow: the one it's grappling, the one it's going for if it holds more
-	if w.get("held", false) == true and net.in_fight():
-		var grip: Array = Reminders.holds(net, Fight.entry(net.fight, str(tk.get("id", "")))).map(func(h): return str(h.id))
-		prey = str(tk.target) if str(tk.get("target", "")) in grip else str((grip + [""])[0])
+	var prey := prey_of(net, tk) if w.get("held", false) == true else ""
 	var inside := {}
 	if kind in ["cone", "line"] and not aim.is_empty() and not aim.out:
 		inside = _in_front(mv, tk, aim.tk, w, sq, walls)

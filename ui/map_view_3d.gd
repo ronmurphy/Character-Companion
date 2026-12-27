@@ -1440,6 +1440,13 @@ func _side_seen_for_face(rec: Dictionary, room: Dictionary, pt: Vector2, shade) 
 	return shade.sees(pt)
 
 func _resolve_wall_faces(rec: Dictionary, w: Dictionary, a: Vector2, b: Vector2, pos_z_2d: Vector2, vis: float, room_tex_map: Dictionary, dm: bool, shade) -> Array:
+	if str(w.get("k", "")) == "door":
+		# A door's own look ("secret", "oak") isn't a wall's: round it is the wall it's in. Taken for one it drew plain
+		# stone, which showed the players where a shut secret door was (the review, 2026-12-27).
+		var all: Array = Walls.of(rec)
+		var at := all.find(w)
+		var by := Walls.runs_on(all, at) if at >= 0 else {}
+		w = {"room": by.get("room", w.get("room", ""))}.merged({"tex": by.tex, "solo": by.get("solo", false)} if by.has("tex") else {})
 	var seg_t := Walls.seg_tex(w)
 	var solo: bool = w.get("solo", false) == true and seg_t != ""
 	var rooms: Array = Walls.rooms_of(rec)
@@ -1608,7 +1615,7 @@ func _sync_walls(rec: Dictionary) -> void:
 				if kind == "door":
 					var is_open: bool = w.get("open", false) == true
 					var door_look := _resolve_door_look(rec, w)
-					if door_look == "secret" and not is_open and not dm:
+					if not dm and Walls.secret_shut(w, Walls.door_tex(rec)):
 						# Closed secret door on a player's screen looks like an unbroken wall matching each room's face!
 						var sbuilt := _build_stone_wall_segment(seg_root, len_sq, full_h, faces)
 						_wall_entries.append({"idx": k, "a": a, "b": b, "node": seg_root, "scale_node": sbuilt.holder, "mid": mid, "nrm": nrm, "kind": "wall", "full_h": full_h, "cur_h": full_h, "slabs": sbuilt.slabs, "caps": sbuilt.caps, "faces": faces})

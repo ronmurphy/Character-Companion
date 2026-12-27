@@ -1486,6 +1486,10 @@ func set_map_door_tex(tex_id: String) -> void:
 		rec.erase("door_tex")
 	else:
 		rec["door_tex"] = tex_id
+	if tex_id == "secret":  # hidden (again): also those a player has shut
+		for w in Walls.of(rec):
+			if w is Dictionary and Walls.seg_tex(w) == "":
+				w.erase("found")
 	walls_saved()
 	mark_3d_dirty()
 
@@ -1495,6 +1499,7 @@ func set_segment_tex(idx: int, tex_id: String) -> void:
 		return
 	var w: Dictionary = walls[idx]
 	var cleaned := Walls.seg_tex({"k": str(w.get("k", "wall")), "tex": tex_id})
+	w.erase("found")
 	if cleaned == "":
 		w.erase("tex")
 		w.erase("solo")
@@ -7487,7 +7492,7 @@ func _door_steps(tk: Dictionary, plan: Array, k: int, opens: bool, info: Diction
 		var pt = TableNet.play_test(get_tree())  # its monsters on Auto: the dice say, nobody's asked
 		var ok: bool = r.ok if pt != null and pt.foes_auto else await DoorCard.dm_bash(self, tk, w, r)
 		info["bash"] = {"ok": ok, "dice": r.ok, "total": int(r.total), "dc": int(r.dc), "sum": Checks.sum_said(r)}
-		_bash_said(tk, d, r, ok, was, c)
+		_bash_said(tk, d, r, ok, was, c, Walls.secret_shut(w, Walls.door_tex(current())))
 		if not ok or not is_inside_tree():
 			return false
 		walls = Walls.of(current())  # found again: the DM's pick took a while
@@ -7500,7 +7505,7 @@ func _door_steps(tk: Dictionary, plan: Array, k: int, opens: bool, info: Diction
 
 # The bash in the history: the roll, what the DM picked ("the DM's call" when it isn't the dice's),
 # the DC on the DM's screen, an Undo there.
-func _bash_said(tk: Dictionary, d: Array, r: Dictionary, ok: bool, was: Dictionary, c: Dictionary) -> void:
+func _bash_said(tk: Dictionary, d: Array, r: Dictionary, ok: bool, was: Dictionary, c: Dictionary, hush := false) -> void:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	if net == null or net.role == "":
 		return
@@ -7510,6 +7515,8 @@ func _bash_said(tk: Dictionary, d: Array, r: Dictionary, ok: bool, was: Dictiona
 		"rolls": [load("res://ui/combat_log.gd").d20("Strength", int(r.d), int(r.total), "DC %d" % int(r.dc), false, true)]}  # a monster's dice: the DM's
 	if ok:
 		e["was"] = was
+	elif hush:
+		e["dm_only"] = true  # a secret door that held: the players don't know it's there
 	net.log_put(e)
 
 # Whether a monster opens doors on its walk: not a beast or an ooze (a wolf has no hands).

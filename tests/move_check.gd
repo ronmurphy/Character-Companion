@@ -1072,6 +1072,23 @@ func _run() -> void:
 			break
 		await create_timer(0.05).timeout
 	eq("the DM tapped 'The door holds': locked, the walk over", [Walls.locked(rec.walls[di]), mv._walking], [true, false])
+	# History: a door that held is told to all, a shut secret one to the DM alone (the review, 2026-12-27).
+	var Log := load("res://ui/combat_log.gd")
+	var bashes := func() -> Array: return net.combat_log.filter(func(e): return str(e.get("what", "")) == "Bash the door")
+	var told0: Array = bashes.call()
+	lock_up.call()
+	rec.walls[di]["tex"] = "secret"
+	DoorCard.auto = 0
+	_move_to(mv, "g1", "p1")
+	for k in 60:
+		if bashes.call().size() > told0.size() and not mv._walking:
+			break
+		await create_timer(0.05).timeout
+	var told1: Array = bashes.call()
+	eq("the door that held is in the players' History, the secret one that held only in the DM's",
+		[told0.size() > 0 and Log.shown(told0[-1], false), told1.size() - told0.size(), Log.shown(told1[-1], false), Log.shown(told1[-1], true), Walls.locked(rec.walls[di])], [true, 1, false, true, true])
+	rec.walls[di].erase("tex")
+	DoorCard.auto = -1
 	# The door's DC, on its knob's menu.
 	gob.c = 3
 	eri.c = 13
