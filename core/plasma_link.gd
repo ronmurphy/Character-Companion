@@ -436,6 +436,7 @@ func _fail(msg: String) -> void:
 	stop()
 	state = "failed"
 	error = msg
+	_queue.clear()  # said to have failed: not asked again in front of the next question
 	load("res://core/agent_journal.gd").cancel(desk)  # one it was to write: the next answer is the chat's again
 	desk.set_busy(false)
 	desk.set_status("Not connected")

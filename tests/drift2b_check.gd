@@ -8,7 +8,7 @@ const Hide := preload("res://core/hide.gd")
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
-const ALL_OF_THEM := 75
+const ALL_OF_THEM := 79
 
 var mv  # the wide map (a member: a lambda keeps a local's value from when it was made)
 
@@ -545,6 +545,7 @@ func _no_answer() -> void:
 	far.free()
 	sh.queue_free()
 	await _journal_moves()
+	_not_twice()
 	Prefs.set_values({"kind": "none"})
 	await _frames()
 
@@ -588,6 +589,28 @@ func _journal_moves() -> void:
 		d.journal = ""
 		if l != null:
 			l.free()
+
+# A question that failed isn't sent again in front of the next one; one asked while the link comes up still goes.
+func _not_twice() -> void:
+	const Prefs := preload("res://core/agent_prefs.gd")
+	var d = load("res://core/agent_desk.gd").new()
+	d.ch = hero("Fighter", 5, [], "2014", {"id": "twice"})
+	for x in ["acp", "plasma"]:
+		Prefs.set_values({"kind": "acp" if x == "acp" else "relay"})  # (no command, no computer: it can't start)
+		var l = load("res://core/%s_link.gd" % x).new()  # (never in the tree: nothing is sent)
+		l.desk = d
+		l.prompt("The first?")
+		ok("%s: a question that failed is dropped" % x, l.state == "failed" and l._queue.is_empty(), [l.state, l._queue])
+		l._queue.clear()
+		l.state = "starting" if x == "acp" else "connecting"
+		l.prompt("The second?")
+		if x == "plasma":
+			l._retry_or_fail("No answer.")  # tried again in a moment
+		var kept: Array = l._queue.duplicate()
+		l._on_session({"sessionId": "s1"}, null)
+		ok("…one asked while it signs in or connects waits, and goes once it's up", kept == ["The second?"] and l._queue.is_empty() and l.state == "busy", [kept, l._queue, l.state])
+		d.end_turn()
+		l.free()
 
 # ---------- the phone's screen, kept on for an answer ----------
 

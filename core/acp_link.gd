@@ -343,6 +343,7 @@ func _fail(msg: String) -> void:
 		load("res://core/agent_journal.gd").cancel(desk)  # one it was to write: the next answer is the chat's again
 	state = "failed"
 	error = msg
+	_queue.clear()  # said to have failed: not asked again in front of the next question
 	desk.set_busy(false)
 	desk.set_status("Not connected")
 	desk.say("note", msg)
@@ -377,7 +378,6 @@ func _process(_d: float) -> void:
 		return
 	if _sign_in_ms > 0 and state == "starting" and Time.get_ticks_msec() - _sign_in_ms > sign_in_limit:
 		_sign_in_ms = 0
-		_queue.clear()
 		_fail("The sign-in wasn't finished in 10 minutes. Ask again to try once more.")
 		return
 	if state == "ready" and _last_use > 0 and Time.get_ticks_msec() - _last_use > IDLE_MS:
