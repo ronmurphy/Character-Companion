@@ -10601,10 +10601,10 @@ func steed_info() -> void:
 	_info_sheet("Your steed: " + str(sd.name), hit_col(), "\n".join(lines), btns)
 
 # The steed attacks (its own roll: its bonus, or 2024's your spell attack): at your target, its
-# damage to the DM's card as yours is. Aimed from your token (ridden, it's beside or under you).
+# damage to the DM's card as yours is. Aimed from its own token: sent in, it may be far from yours.
 func steed_attack(a: Dictionary) -> void:
 	var nm := "Steed's %s" % str(a.name)
-	var at: String = await _aim_first(nm, 5)
+	var at: String = await _aim_first(nm, 5, -1, false, str(Steed.of(ch).get("id", "")))
 	if at == "-":
 		return
 	# Real dice: the number pad; tapped away, no attack (as yours: _d20). "Roll it for me": the app's
@@ -10842,8 +10842,8 @@ func _start_jump(what: String, ft: int) -> void:
 # On your turn in a fight: "Who are you attacking?" first (ui/target_pick.gd; the user,
 # 2026-12-07). " → Goblin" for the roll's title, "" (no question, or nobody), "-" tapped away.
 # many: ask even with a target in reach when more than one enemy is beside you (Grapple, Shove:
-# the user, 2026-12-11, "asking who if more than one enemy").
-func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> String:
+# the user, 2026-12-11, "asking who if more than one enemy"). stand: my steed's token, when it's the one attacking.
+func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false, stand := "") -> String:
 	if not is_inside_tree() or not TargetPick.wanted(get_tree()):
 		return ""
 	# Still standing from the last attack and still in reach: the same target, no question (the user,
@@ -10853,8 +10853,8 @@ func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> Str
 	# An enemy come up beside you while your target is further off (the user, 2026-12-10:
 	# "immediate threats"): the question again, saying who.
 	var tg: Dictionary = _table().my_target()  # never one in another room's fight
-	var up := TargetPick.threat_near(get_tree(), str(tg.get("id", ""))) if not tg.is_empty() else {}
-	if not tg.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0) and TargetPick.can_reach(get_tree(), str(tg.get("id", "")), max_ft if max_ft > 0 else reach_ft) and up.is_empty() \
+	var up := TargetPick.threat_near(get_tree(), str(tg.get("id", "")), stand) if not tg.is_empty() else {}
+	if not tg.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0) and TargetPick.can_reach(get_tree(), str(tg.get("id", "")), max_ft if max_ft > 0 else reach_ft, stand) and up.is_empty() \
 			and not (many and TargetPick.beside_count(get_tree()) > 1):
 		return await _charm_stop(what, " → " + str(tg.get("name", "")), str(tg.get("id", "")))
 	# Nobody targeted (or they're down) and the map showing: the map asks first, "Tap your target for
@@ -10869,10 +10869,10 @@ func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> Str
 				return "-"
 			if r0.has("cancel"):
 				return "-"
-			if str(r0.get("id", "")) != "" and TargetPick.can_reach(get_tree(), str(r0.id), max_ft if max_ft > 0 else reach_ft):
+			if str(r0.get("id", "")) != "" and TargetPick.can_reach(get_tree(), str(r0.id), max_ft if max_ft > 0 else reach_ft, stand):
 				return await _charm_stop(what, " → " + str(r0.name), str(r0.id))
 	var why := ("%s is right beside you." % str(up.get("name", "An enemy"))) if not up.is_empty() and not (tg.has("hp") and int(tg.hp) <= 0) else ""
-	var r: Dictionary = await TargetPick.ask(get_tree(), t, what, reach_ft, max_ft, why)
+	var r: Dictionary = await TargetPick.ask(get_tree(), t, what, reach_ft, max_ft, why, "", stand)
 	if not up.is_empty() and not r.has("cancel"):
 		TargetPick.told(str(tg.get("id", "")), str(up.get("id", "")))
 	if r.get("move", false):

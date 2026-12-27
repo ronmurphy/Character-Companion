@@ -6,7 +6,7 @@ const Play := preload("res://core/play.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const DmDo := preload("res://core/dm_do.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
-const ALL_OF_THEM := 50
+const ALL_OF_THEM := 53
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -316,13 +316,18 @@ func _steed(net) -> void:
 	var me := hero("Fighter", 13, [], "2024", {"features": [{"name": "Studied Attacks"}]})
 	var sh = await _sheet(net, me)
 	var hooves := {"name": "Hooves", "hit": 5, "dice": "1d8 + 3", "type": "bludgeoning"}
+	var asked := [false]
 	var attack := func(want: Callable) -> Dictionary:  # what went to the DM, or its line in History for a natural 1
 		for i in 80:
 			seed(300 + i)
 			net.combat_log = []
 			sent(net)
-			await sh.steed_attack(hooves)
-			await _frames(3)
+			sh.steed_attack(hooves)
+			await _frames(4)
+			if _label("Who are you attacking?") != null:
+				asked[0] = true
+				tap(_up(_label("Attack anyway")))
+				await _frames(6)
 			var a := attacks_in(sent(net))
 			var x: Dictionary = a[0] if a.size() else (net.combat_log[0] if net.combat_log.size() else {})
 			if want.call(x, a.size() > 0):
@@ -343,10 +348,27 @@ func _steed(net) -> void:
 	ok("its rider far off and no token of its own: beside its target", sh._target_fx({"steed": true}).crit == true)
 	toks.append({"id": "st1", "name": "Warhorse", "of": net.my_id(), "steed": true, "c": 6, "r": 4})
 	var by_it: bool = sh._target_fx({"steed": true}).crit
+	asked[0] = false
+	await attack.call(func(_x, went): return went)
+	ok("…its target beside it is in reach, wherever its rider is: no question", not asked[0])
+	# An enemy come up beside the steed while its target is further off: the question, with that one in reach.
+	toks[1].merge({"c": 11, "r": 4}, true)
+	toks[2].merge({"c": 6, "r": 5}, true)
+	sh.steed_attack(hooves)
+	await _frames(4)
+	var near := _label("Grik is right beside you.") != null and _label("in reach") != null and _label("your target · 5 squares") != null
+	tap(_up(_label("Grik")))
+	await _frames(6)
+	ok("…its target gone, another beside it: asked, measured from the steed, and that one's yours", near and str(toks[0].target) == "g2", [near, toks[0]])
+	toks[0]["target"] = "g1"
+	toks[1].merge({"c": 6, "r": 5}, true)
+	toks[2].merge({"c": 6, "r": 6}, true)
 	toks[0].merge({"c": 5, "r": 5}, true)
 	toks[-1].merge({"c": 15, "r": 15}, true)
+	asked[0] = false
 	var far: Dictionary = await attack.call(func(x, went): return went and not x.crit)
 	ok("the steed beside a paralyzed one, its rider far off: a critical hit if it hits; the other way round: none", by_it and far.get("critical") == false and not str(far.rolls).contains("2d8"), [by_it, far.get("rolls")])
+	ok("…and that one is out of its reach, though beside its rider: asked", asked[0])
 	toks.pop_back()
 	me.state.erase("steed")
 	Fight.entry(net.fight, "g1").conds = []

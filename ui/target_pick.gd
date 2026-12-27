@@ -81,13 +81,14 @@ static func wanted(tree: SceneTree) -> bool:
 
 # max_ft: how far it reaches at all (a bow's long range); your target further than that gets the
 # out-of-reach row. why: a line under the question (an enemy beside you: threat_near). {id, name},
-# {cancel}, {cancel, move} (Move first), or {skip}.
-static func ask(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_ft := -1, why := "", question := "") -> Dictionary:
+# {cancel}, {cancel, move} (Move first), or {skip}. stand: measured from that token of mine (_stands), still my target.
+static func ask(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_ft := -1, why := "", question := "", stand := "") -> Dictionary:
 	if not wanted(tree):
 		return {"skip": true}
 	var p = load("res://ui/target_pick.gd").new()
 	p._why = why
 	p._question = question
+	p._stand = stand
 	if not p.setup(tree, theme, what, reach_ft, max_ft):
 		p.free()
 		return {"skip": true}
@@ -135,6 +136,7 @@ static func ask_more(tree: SceneTree, theme: Dictionary, what: String, reach_ft:
 	return r
 
 var _from := ""  # a summoned weapon's token id: distances from it, and it's its target, not yours
+var _stand := ""  # my steed's token id: distances from it (ask's stand)
 var _why := ""  # a line under the question (ask's why)
 var _question := ""  # its own question (Help: "Which foe are you distracting?"), else who you're attacking
 var _picked := []  # ask_more: the creatures picked already, not listed again
@@ -259,15 +261,22 @@ static func foe_beside(tree: SceneTree, id: String) -> bool:
 	return tg.size() > 0 and f.net != null and f.toks.any(func(tk): return tk is Dictionary and str(tk.get("id", "")) != id and _monster(tk) and not (tk.has("hp") and int(tk.hp) <= 0) \
 		and gap(tg[0], tk) * maxi(1, int(f.net.grid_feet())) <= 5 and not _veiled(f, tk) and not (hides.is_valid() and hides.call(str(tk.get("id", "")))))
 
-# Whether my token reaches the token with this id; true when either isn't on the map, so a missing
+# Where an attack of mine is made from: my steed's token when it's the steed's (stand: its id), mine without one.
+static func _stands(f: Dictionary, stand: String) -> Dictionary:
+	for tk in f.toks:
+		if stand != "" and tk is Dictionary and str(tk.get("id", "")) == stand:
+			return tk
+	return f.toks[f.mine]
+
+# Whether my token (stand: my steed's) reaches the token with this id; true when either isn't on the map, so a missing
 # token never holds an attack back.
-static func can_reach(tree: SceneTree, target_id: String, reach_ft: int) -> bool:
+static func can_reach(tree: SceneTree, target_id: String, reach_ft: int, stand := "") -> bool:
 	var f := table_toks(tree)
 	if f.mine < 0:
 		return true
 	for tk in f.toks:
 		if tk is Dictionary and str(tk.get("id", "")) == target_id:
-			return reaches(f.toks[f.mine], tk, reach_ft, walls_of(f), feet_of(f.net))
+			return reaches(_stands(f, stand), tk, reach_ft, walls_of(f), feet_of(f.net))
 	return true
 
 # An enemy right beside my token (5 ft) while my target isn't (the user, 2026-12-10: Eri's Fire
@@ -292,13 +301,13 @@ static func _left_out(mates: Dictionary, id: String) -> bool:
 static func _veiled(f: Dictionary, tk: Dictionary) -> bool:
 	return load("res://ui/fx/map_shade.gd").veiled(tk) and not (f.net != null and f.net.is_dm())
 
-static func threat_near(tree: SceneTree, target_id: String) -> Dictionary:
+static func threat_near(tree: SceneTree, target_id: String, stand := "") -> Dictionary:
 	var f := table_toks(tree)
 	if f.mine < 0 or target_id == "":
 		return {}
-	var me: Dictionary = f.toks[f.mine]
+	var me := _stands(f, stand)
 	var walls := walls_of(f)
-	var mates := _mates(tree, me)
+	var mates := _mates(tree, f.toks[f.mine])
 	var hides := hides_of(f)
 	var best := {}
 	var best_d := 2
@@ -401,6 +410,7 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 		return false
 	var me: Dictionary = _toks[_mine]
 	var now := str(me.get("target", "")) if from_id == "" else ""
+	me = _stands({"toks": _toks, "mine": _mine}, _stand)
 	var feet := feet_of(_net)
 	var reach := maxi(1, reach_ft / feet)
 	var walls := walls_of({"map": _map, "net": _net})  # a summoned weapon flies over them (core/table_net.gd summon_path)
