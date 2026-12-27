@@ -6709,6 +6709,15 @@ func show_to_table() -> void:
 	_peek = false
 	refresh()
 
+# The DM looked at another map: back to the one the players are on (ui/opp_card.gd: an attack is rolled on that one).
+func to_table_map() -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or net.shared_file == "" or not maps().any(func(r): return MP.map_file(r) == net.shared_file):
+		return
+	_peek = false
+	_which = net.shared_file
+	refresh()
+
 # Whether this device adds, names and removes the tokens of this map: its own maps always, the
 # table's only on the DM's device (the user, 2026-12-06: only the DM gets + Token).
 func _runs_tokens(rec: Dictionary) -> bool:
