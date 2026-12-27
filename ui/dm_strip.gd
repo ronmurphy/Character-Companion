@@ -684,12 +684,7 @@ func tap(p: Vector2) -> void:
 				return
 			for pl in fog_pills():
 				if pill_rect(pl).grow(4 * K.S).has_point(p):
-					_push()
-					for ri in pl[3]:
-						Walls.reveal(mv.current(), ri, not pl[2])
-					_saved()
-					if not pl[2] and not Walls.fog_on(mv.current()):
-						_show_tip("Revealed. The fog is off on this map, so the players see it all: switch it on below.")
+					fog_flip(pl)
 					return
 			_show_tip("Draw rooms first (Box, Shape or Round): the fog reveals room by room." if _rooms().is_empty() else "Tap Reveal or Hide in a room's middle.")
 		"light":
@@ -774,7 +769,8 @@ func _process(_dt: float) -> void:
 # The Fog tool's buttons: [room index, where (on the screen), shown, the rooms it reveals], one in
 # each room's middle (a room inside a room has its own; the outer one's sits outside it). Rooms
 # that are almost one (drawn again, or walls moved a little) share one (Walls.room_groups).
-func fog_pills() -> Array:
+# px: a point in squares → on the screen, the 3D map's (its own older buttons had none of this: 2026-12-26); else this map's.
+func fog_pills(px := Callable()) -> Array:
 	if Walls.explore_on(mv.current()):
 		return []  # Explore lifts by itself: no Reveal by hand
 	var rooms := _rooms()
@@ -790,7 +786,16 @@ func fog_pills() -> Array:
 				if not (j in g):
 					holes.append(Walls.pts_of(rooms[j]))
 			_pills.append([i, Walls.middle(own, holes), rooms[i].get("shown", false) == true, g])
-	return _pills.map(func(pl): return [pl[0], mv._sq_px(pl[1]), pl[2], pl[3]])
+	return _pills.map(func(pl): return [pl[0], px.call(pl[1]) if px.is_valid() else mv._sq_px(pl[1]), pl[2], pl[3]])
+
+# A tap on one of them: its room (and the same one drawn again) revealed, or hidden.
+func fog_flip(pl: Array) -> void:
+	_push()
+	for ri in pl[3]:
+		Walls.reveal(mv.current(), ri, not pl[2])
+	_saved()
+	if not pl[2] and not Walls.fog_on(mv.current()):
+		_show_tip("Revealed. The fog is off on this map, so the players see it all: switch it on below.")
 
 const PILL_PX := 13.0
 
@@ -798,7 +803,7 @@ const PILL_PX := 13.0
 # middle; a tap takes the area away (Undo puts it back).
 const AREA_PILL := "Fog area  ✕"
 
-func area_pills() -> Array:
+func area_pills(px := Callable()) -> Array:  # px: as fog_pills
 	if not Walls.explore_on(mv.current()):
 		return []
 	var out := []
@@ -807,7 +812,7 @@ func area_pills() -> Array:
 		if areas[i] is Dictionary:
 			var pts := Walls.pts_of(areas[i])
 			if pts.size() >= 3:
-				out.append([i, mv._sq_px(area_top(pts))])
+				out.append([i, px.call(area_top(pts)) if px.is_valid() else mv._sq_px(area_top(pts))])
 	return out
 
 # Where an area's button goes: the middle of its outline's top, so it covers no token inside

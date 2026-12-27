@@ -4758,42 +4758,33 @@ func _draw_hud() -> void:
 				pill_x0 = maxf(pill_x0, sx1 + 10.0 * K.S)
 			else:
 				pill_x1 = minf(pill_x1, sx0 - 10.0 * K.S)
-		var rooms: Array = Walls.rooms_of(rec)
-		for ri in rooms.size():
-			var rm = rooms[ri]
-			if not (rm is Dictionary):
+		# The buttons are the strip's (ui/dm_strip.gd): a room's in its middle, none in Explore, a fog area's ✕.
+		var px := func(q: Vector2) -> Vector2: return world_to_screen(Vector3(q.x, 0.35, q.y))
+		var pills := []  # [text, its box, the ground, the rim, the ink, the tap]
+		var pfs := int(14 * K.S)
+		for ap in mv.walls_edit.area_pills(px):
+			pills.append([mv.walls_edit.AREA_PILL, mv.walls_edit.area_pill_rect(ap), Color(mv.t.bg.fill2, 0.94), Color(mv.AREA_INK, 0.9), mv.t.text, mv.walls_edit._area_remove.bind(ap[0]), ap[1]])
+		for pl in mv.walls_edit.fog_pills(px):
+			var txt := "Hide" if pl[2] else "Reveal"
+			var sz := Vector2(f_bold.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, pfs).x + 28 * K.S, pfs * 1.8)
+			pills.append([txt, Rect2(Vector2(pl[1].x - sz.x * 0.5, pl[1].y - pfs * 0.9), sz), Color(mv.t.bg.fill2, 0.94) if pl[2] else Color(mv.t.accent, 0.96), Color(0, 0, 0, 0.75),
+				mv.t.text if pl[2] else mv.t.bg.fill2, mv.walls_edit.fog_flip.bind(pl), pl[1]])
+		for x in pills:
+			var at: Vector2 = x[6]
+			if at.x < 10 or at.x > size.x - 10 or at.y < 40 or at.y > size.y - 20:
 				continue
-			var pts := Walls.pts_of(rm)
-			if pts.size() < 3:
-				continue
-			var c_rm := Vector2.ZERO
-			for p in pts:
-				c_rm += p
-			c_rm /= float(pts.size())
-			var shown_rm: bool = rm.get("shown", false) == true
-			var scr_rm := world_to_screen(Vector3(c_rm.x, 0.35, c_rm.y))
-			if scr_rm.x < 10 or scr_rm.x > size.x - 10 or scr_rm.y < 40 or scr_rm.y > size.y - 20:
-				continue
-			var txt := "Hide" if shown_rm else "Reveal"
-			var pfs := int(14 * K.S)
-			var tw := f_bold.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, pfs).x
-			var pw := tw + 28 * K.S
-			var px := clampf(scr_rm.x - pw * 0.5, pill_x0, maxf(pill_x0, pill_x1 - pw))
-			var pr := Rect2(Vector2(px, scr_rm.y - pfs * 0.9), Vector2(pw, pfs * 1.8))
+			var pr: Rect2 = x[1]
+			pr.position.x = clampf(pr.position.x, pill_x0, maxf(pill_x0, pill_x1 - pr.size.x))
 			if _hud_fog_sb == null:
 				_hud_fog_sb = StyleBoxFlat.new()
-			_hud_fog_sb.bg_color = Color(mv.t.bg.fill2, 0.94) if shown_rm else Color(mv.t.accent, 0.96)
+			_hud_fog_sb.bg_color = x[2]
 			_hud_fog_sb.set_corner_radius_all(int(pr.size.y * 0.5))
-			_hud_fog_sb.border_color = Color(0, 0, 0, 0.75)
+			_hud_fog_sb.border_color = x[3]
 			_hud_fog_sb.set_border_width_all(maxi(1, int(1.5 * K.S)))
 			_hud.draw_style_box(_hud_fog_sb, pr)
-			_hud.draw_string(f_bold, Vector2(pr.get_center().x - tw * 0.5, pr.get_center().y + pfs * 0.35), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, pfs, mv.t.text if shown_rm else mv.t.bg.fill2)
-			var room_idx := ri
-			var next_state: bool = not shown_rm
-			_fog_pill_rects.append([pr, func():
-				Walls.reveal(rec, room_idx, next_state)
-				mv.walls_saved()
-				mark_dirty()])
+			var tw := f_bold.get_string_size(x[0], HORIZONTAL_ALIGNMENT_LEFT, -1, pfs).x
+			_hud.draw_string(f_bold, Vector2(pr.get_center().x - tw * 0.5, pr.get_center().y + pfs * 0.35), x[0], HORIZONTAL_ALIGNMENT_LEFT, -1, pfs, x[4])
+			_fog_pill_rects.append([pr, x[5]])
 
 func _draw_pill_hud(txt: String, center_top: Vector2, border_col: Color, ink_col: Color) -> void:
 	var f: Font = mv.t.fb

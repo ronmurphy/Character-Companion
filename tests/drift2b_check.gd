@@ -8,7 +8,7 @@ const Hide := preload("res://core/hide.gd")
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
-const ALL_OF_THEM := 23
+const ALL_OF_THEM := 27
 
 var mv  # the wide map (a member: a lambda keeps a local's value from when it was made)
 
@@ -20,6 +20,7 @@ func _run() -> void:
 	net.save_cb = func(): pass
 	await _stripes(net)
 	await _drag_3d(net)
+	await _fog_3d(net)
 	net.fight = {}
 	net.role = ""
 	await _frames()
@@ -179,6 +180,50 @@ func _drag_3d(net) -> void:
 	mv._tokens()[1].merge({"c": 5, "r": 9}, true)
 	mv._view3d._drag_along(mv._tokens()[1], Vector2i(8, 9))
 	ok("…the DM's drag off its turn: 15 ft, mud or not", mv._view3d._drag_ft == 15, [mv._view3d._drag_ft, mv._view3d._drag_path])
+	mv.set_view_mode("2d")
+	mv.queue_free()
+	await _frames()
+
+# ---------- the Fog tool's buttons in 3D: the same as on the flat map ----------
+
+func _fog_3d(net) -> void:
+	_my_go(net)
+	net.fight = {}
+	net.role = "host"
+	var rec: Dictionary = net.ch.maps[0]
+	var ell := [[2, 2], [14, 2], [14, 5], [5, 5], [5, 14], [2, 14]]  # its corners' average is outside it
+	rec.grid = {"x": 0.0, "y": 0.0, "w": 1.0 / 30, "h": 1.0 / 30, "across": 30, "down": 30}
+	rec.merge({"fog": true, "walls": [], "rooms": [{"id": "a", "pts": ell, "shown": false}, {"id": "b", "pts": [[16, 2], [24, 2], [24, 8], [16, 8]], "shown": false}, {"id": "a2", "pts": ell, "shown": false}]}, true)
+	await _wide(net)
+	mv.size = Vector2(1280, 760)
+	mv.set_view_mode("iso")
+	load("res://ui/dm_strip.gd").toggle(mv)
+	mv.walls_edit.pick("fog")
+	var v3 = mv._view3d
+	v3.fit_map()
+	await _frames(6)
+	var press := func(k: int) -> void:
+		var p: Vector2 = v3._fog_pill_rects[k][0].get_center()
+		v3._pointer_down(p)
+		v3._pointer_up(p)
+		await _frames(6)
+	var shown := func() -> Array: return rec.rooms.map(func(r): return r.shown)
+	var n: int = v3._fog_pill_rects.size()
+	var on: Array = v3._fog_pill_rects.map(func(x): return Walls.room_at(rec.rooms, v3.screen_to_floor(x[0].get_center(), 0.35)))
+	ok("3D, the Fog tool: one button a room (one drawn twice has one), inside it, in an L too", n == 2 and on == [0, 1], [n, on])
+	await press.call(0)
+	ok("…Reveal: both copies of the room", shown.call() == [true, false, true], shown.call())
+	mv.walls_edit.undo()
+	ok("…and Undo hides it again", mv.current().rooms.map(func(r): return r.shown) == [false, false, false], mv.current().rooms)
+	rec = mv.current()
+	rec.merge({"explore": true, "fog_areas": [{"id": "fa1", "pts": [[16, 10], [24, 10], [24, 16], [16, 16]]}]}, true)
+	mv.walls_saved()
+	await _frames(6)
+	n = v3._fog_pill_rects.size()
+	if n == 1:
+		await press.call(0)
+	ok("…in Explore no Reveal: the fog area's ✕ alone, and it takes the area away", n == 1 and Walls.fog_areas_of(mv.current()).is_empty() and v3._fog_pill_rects.is_empty(), [n, mv.current().get("fog_areas")])
+	load("res://ui/dm_strip.gd").toggle(mv)
 	mv.set_view_mode("2d")
 	mv.queue_free()
 	await _frames()
