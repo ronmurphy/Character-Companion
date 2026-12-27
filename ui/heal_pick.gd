@@ -122,11 +122,7 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, rea
 	head.name = "Grip"
 	var v := K.VB(6, [head])
 	# No map on this screen (a phone held upright): the still picture of the table's map, as the attack's.
-	var map_on := false
-	for m in tree.get_nodes_in_group("cc_maps"):
-		if m.is_inside_tree() and m.has_method("_table_map") and m._table_map(m.current()):
-			map_on = true
-	if not map_on and net != null and str(net.role) != "":
+	if TargetPick.map_on(tree) == null and net != null and str(net.role) != "":
 		var pic: Control = load("res://ui/map_still.gd").make(net, net.ch, t, {})
 		if pic != null:
 			pic.custom_minimum_size = Vector2(0, clampf(tree.root.get_visible_rect().size.y * 0.28, 140 * K.S, 340 * K.S))

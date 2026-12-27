@@ -8,7 +8,7 @@ const Hide := preload("res://core/hide.gd")
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
-const ALL_OF_THEM := 37
+const ALL_OF_THEM := 39
 
 var mv  # the wide map (a member: a lambda keeps a local's value from when it was made)
 
@@ -23,6 +23,7 @@ func _run() -> void:
 	await _fog_3d(net)
 	await _swirl(net)
 	await _pinched(net)
+	await _healing(net)
 	net.fight = {}
 	net.role = ""
 	await _frames()
@@ -299,5 +300,33 @@ func _pinched(net) -> void:
 			pl._finish({"cancel": true})
 			await _frames()
 	mv.set_view_mode("2d")
+	mv.queue_free()
+	await _frames()
+
+# ---------- who to heal, on a tablet that shows Spells or Notes: the map's picture, as for an attack ----------
+
+func _healing(net) -> void:
+	_my_go(net)
+	net.map_in = true
+	await _wide(net)
+	var pics := func() -> Array:  # [who to attack, who to heal]: the still picture in the window?
+		var out_ := []
+		for w in ["target_pick", "heal_pick"]:
+			var had := root.get_children()
+			if w == "target_pick":
+				load("res://ui/target_pick.gd").ask(self, Themes.get_theme("obsidian"), "Longsword", 5)
+			else:
+				load("res://ui/heal_pick.gd").ask(self, Themes.get_theme("obsidian"), net.ch, "Cure Wounds", 5)
+			await _frames()
+			out_.append(root.find_child("MapStill", true, false) != null)
+			for c in root.get_children().filter(func(x): return not x in had):
+				c.queue_free()
+			await _frames()
+		return out_
+	var got: Array = await pics.call()
+	ok("the map on screen: no picture of it in the window", got == [false, false], got)
+	mv.hide()
+	got = await pics.call()
+	ok("the map there but out of sight: its picture in both windows", got == [true, true], got)
 	mv.queue_free()
 	await _frames()

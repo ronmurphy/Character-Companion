@@ -35,11 +35,7 @@ var _at_press := []  # origin and aim as they were then
 # Puts the placing on the table's map on screen; {} back when it's cancelled ({cancel: true}),
 # {skip: true} when there's no map to place it on (the spell goes to the target, as before).
 static func ask(tree: SceneTree, theme: Dictionary, spec_: Dictionary, sculpt_max: int) -> Dictionary:
-	var map = null
-	for m in tree.get_nodes_in_group("cc_maps"):
-		if m.is_inside_tree() and m.is_visible_in_tree() and m.has_method("_table_map") and m._table_map(m.current()):
-			map = m
-			break
+	var map = load("res://ui/target_pick.gd").map_on(tree)
 	if map == null or not (str(spec_.get("shape", "")) in ["sphere", "cone", "cube", "line"]):
 		return {"skip": true}
 	var p = load("res://ui/area_place.gd").new()

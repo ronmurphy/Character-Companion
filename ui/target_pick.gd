@@ -149,20 +149,19 @@ func _find(tree: SceneTree) -> void:
 	_toks = f.toks
 	_mine = f.mine
 
+# The table's map on this screen, or null. Only one in sight counts: a tablet showing Spells or Notes in its big area
+# gets the still picture of the map in the question, like an upright phone (who to heal had none there until 2026-12-26).
+static func map_on(tree: SceneTree) -> Control:
+	for m in tree.get_nodes_in_group("cc_maps"):
+		if m.is_inside_tree() and m.is_visible_in_tree() and m.has_method("_table_map") and m._table_map(m.current()):
+			return m
+	return null
+
 # {net, map (or null), toks, mine: my token's index or -1}.
 static func table_toks(tree: SceneTree) -> Dictionary:
 	var net = load("res://core/table_net.gd").at(tree)
-	var map = null
-	var toks: Array = []
-	# Only a map on screen counts: a tablet showing Spells or Notes in its big area gets the still
-	# picture of the map in the question, like an upright phone.
-	for m in tree.get_nodes_in_group("cc_maps"):
-		if m.is_inside_tree() and m.is_visible_in_tree() and m.has_method("_table_map") and m._table_map(m.current()):
-			map = m
-			toks = m._tokens()
-			break
-	if map == null and net != null:
-		toks = net.table_tokens()
+	var map = map_on(tree)
+	var toks: Array = map._tokens() if map != null else net.table_tokens() if net != null else []
 	var mine := -1
 	for i in toks.size():
 		var tk: Dictionary = toks[i]
