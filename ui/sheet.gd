@@ -3381,7 +3381,8 @@ func _by_sight(title: String, more: Dictionary) -> Dictionary:
 	var got := await _ask_type(title, ["sight", "not"], "", {"sight": "By sight: disadvantage" if dim else "By sight: it fails", "not": "Not by sight"},
 		"by sight?", "It's %s where your token stands. If what you look at is lit, pick Not by sight." % g)
 	if got == "sight" and not dim:
-		_toast(title, "By sight it fails: it's too dark to see.", "")
+		var paid: Dictionary = _act_done(str(more.act[0]), str(more.act[1])) if more.has("act") and _table() != null else {}  # the Search is made, and fails
+		_toast(title, "By sight it fails: it's too dark to see." + (" Your action is used." if paid.size() else ""), "")
 	if got == "" or (got == "sight" and not dim):
 		return {}
 	return more.merged({"dis": (more.get("dis", []) as Array) + ["dim light"]}, true) if got == "sight" else more

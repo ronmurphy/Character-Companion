@@ -23,6 +23,11 @@ var kinds := ["tree"]  # the ticked ones
 var painting := false  # a stroke that has changed something: Undo has it, the table hears of it when it ends
 var last := {}  # the last fill, while its card is up: {"pts", "ids", "undo": what Undo goes back to}
 var _there := []  # the pieces on the map, kept through a stroke
+var _list = null  # the map's own list they're from: another one came from the table when it isn't this (_again)
+var _mine := []  # what this stroke put down
+var _gone := {}  # {id: true}, what it took away
+var _next := ""  # furniture, several kinds ticked: whose turn it is
+var _missed := 0  # and how long it has found no place
 var _keep := []  # the tokens' squares
 var _rng := RandomNumberGenerator.new()
 var _card: Control
@@ -158,10 +163,40 @@ func _widest() -> float:
 
 func begin() -> void:
 	painting = false
-	_there = Things.good(st.mv.current())
+	_mine = []
+	_gone = {}
+	_next = ""
+	_list = null
+	_again()
 	_keep = taken()
 
+# A DM at someone else's table: a door opened there, or the host's answer to the last stroke, brings the map's list anew in the
+# middle of this one, which the table hasn't heard of yet: what it did so far is done to that list too.
+func _again() -> void:
+	var rec: Dictionary = st.mv.current()
+	if _list != null and is_same(rec.get("things"), _list):
+		return
+	if painting:
+		var l := Things.of(rec).filter(func(x): return not (x is Dictionary and _gone.has(str(x.get("id", "")))))
+		var have := {}
+		for x in l:
+			if x is Dictionary:
+				have[str(x.get("id", ""))] = true
+		for x in _mine:
+			if not have.has(x.id) and l.size() < Things.MOST:
+				l.append(x)
+		rec["things"] = l
+	_list = rec.get("things")
+	_there = Things.good(rec)
+
+func _add(x: Dictionary) -> void:
+	_change()
+	_list.append(x)
+	_there.append(x)
+	_mine.append(x)
+
 func paint(from: Vector2, to: Vector2) -> void:
+	_again()
 	var rec: Dictionary = st.mv.current()
 	var g: Vector2i = Furnish._grid(st.mv)
 	var n := maxi(1, ceili(from.distance_to(to) / 0.3))
@@ -172,30 +207,48 @@ func paint(from: Vector2, to: Vector2) -> void:
 		if much == "none":
 			for x in _there.filter(func(o): return Things.covers(o, p) or Things.at_of(o).distance_to(p) <= reach()):
 				_change()
-				rec.things.erase(x)
+				_list.erase(x)
 				_there.erase(x)
+				_gone[str(x.get("id", ""))] = true
 			continue
-		for turn in 3 if grown else 1:
+		if not grown:
+			_paint_next(p, g)
+			continue
+		for turn in 3:
 			# The big ones first, the small ones between them.
-			var x = Things.next(rec, _there, big if turn < 2 else kinds, p + (Vector2.from_angle(_rng.randf() * TAU) * _rng.randf() * reach() if grown else Vector2.ZERO), much, _keep, g.x, g.y, _rng, Furnish.turns)
+			var x = Things.next(rec, _there, big if turn < 2 else kinds, p + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf() * reach(), much, _keep, g.x, g.y, _rng, Furnish.turns)
 			if x != null:
-				_change()
-				rec.things.append(x)
-				_there.append(x)
+				_add(x)
 	st.mv._canvas.queue_redraw()
+
+# Furniture, by turns: one kind waits until there's room for it, or the small ones would take every place first. One that finds
+# none for a few squares gives its turn away.
+func _paint_next(p: Vector2, g: Vector2i) -> void:
+	if _next == "":
+		_next = str(kinds[_rng.randi() % kinds.size()])
+		_missed = 0
+	var x = Things.next(st.mv.current(), _there, [_next], p, much, _keep, g.x, g.y, _rng, Furnish.turns)
+	if x != null:
+		_add(x)
+	else:
+		_missed += 1
+	if x != null or _missed > 14:
+		_next = ""
 
 func _change() -> void:
 	if painting:
 		return
 	painting = true
-	st._push()
+	st._push(["things"])
 	if not (st.mv.current().get("things") is Array):
 		st.mv.current()["things"] = []
+	_list = st.mv.current().things
 
 # The finger's up, or a second one came to move the map: what's painted stays (Undo takes it back).
 func end() -> void:
 	if not painting:
 		return
+	_again()
 	painting = false
 	st._saved()
 	if _full():
@@ -210,22 +263,26 @@ func dab(sq: Vector2) -> void:
 		paint(sq, sq)
 	else:
 		var g: Vector2i = Furnish._grid(st.mv)
-		var x = Things.next(rec, _there, kinds, sq, r, _keep, g.x, g.y, _rng, Furnish.turns)
-		if x != null:
-			_change()
-			rec.things.append(x)
+		var l := kinds.duplicate()
+		l.shuffle()
+		for k in l:  # (the bush where the tree has no room)
+			var x = Things.next(rec, _there, [k], sq, r, _keep, g.x, g.y, _rng, Furnish.turns)
+			if x != null:
+				_add(x)
+				break
 	if painting:
 		end()
 	else:
 		st._show_tip("Nothing there to take away." if r == "none" else (_most() if _full() else "No room there: too near another, a token, a wall or the edge."))
 
-# The tokens' squares on the map: nothing is put on them.
+# The tokens' squares on the map: nothing is put on them. Not of one the DM hid: a clearing in a thick wood would tell the
+# players where it stands (the review, 2026-12-27).
 func taken() -> Array:
 	var out := []
 	var toks: Array = st.mv._tokens()
 	var bench: Dictionary = st.mv._bench()
 	for i in toks.size():
-		if toks[i] is Dictionary and not bench.has(i):
+		if toks[i] is Dictionary and not bench.has(i) and toks[i].get("hide", false) != true:
 			out.append(Rect2(int(toks[i].get("c", 0)), int(toks[i].get("r", 0)), st.mv._span(toks[i]), st.mv._span(toks[i])))
 	return out
 
@@ -246,7 +303,7 @@ func area(pts: PackedVector2Array) -> void:
 		if gone.is_empty():
 			st._show_tip("No furniture in there.")
 			return
-		st._push()
+		st._push(["things"])
 		for x in gone:
 			rec.things.erase(x)
 		st._saved()
@@ -256,7 +313,7 @@ func area(pts: PackedVector2Array) -> void:
 	if l.is_empty():
 		st._show_tip(_most() if _full() else "No room in there for %s." % _names())
 		return
-	st._push()
+	st._push(["things"])
 	last = {"pts": pts, "ids": [], "undo": st._undo.back()}
 	_put(l)
 
@@ -293,6 +350,12 @@ func again(step: int) -> void:
 # Whether the last fill is still the last thing done here.
 func mine() -> bool:
 	return not last.is_empty() and st.tool == "things" and st._undo.size() and is_same(st._undo.back(), last.undo)
+
+# While something new is drawn the card is in its way: faint. It goes once that's drawn (area); two fingers that only move the map
+# leave it.
+func dim(on: bool) -> void:
+	if is_instance_valid(_card):
+		_card.modulate.a = 0.25 if on else 1.0
 
 func close_card() -> void:
 	var had := not last.is_empty()
@@ -361,6 +424,7 @@ func place() -> void:
 		return
 	if not is_instance_valid(_card):
 		return
+	_card.visible = not st.mv.is_3d()  # (the area is on the flat map: the card is back with it)
 	var box := Rect2(st.mv._sq_px(last.pts[0]), Vector2.ZERO)
 	for p in last.pts:
 		box = box.expand(st.mv._sq_px(p))

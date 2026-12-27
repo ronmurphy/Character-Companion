@@ -7,7 +7,7 @@ const Checks := preload("res://core/checks.gd")
 const Sight := preload("res://core/sight.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const MapView := preload("res://ui/map_view.gd")
-const THESE := 120
+const THESE := 137
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -28,6 +28,7 @@ func _run() -> void:
 	_keen()
 	for y in ["2014", "2024"]:
 		await _search(y)
+	await _search_dark()
 	await _influence_hers()
 	await _influence_dms()
 	if ran != THESE:
@@ -187,7 +188,37 @@ func _shared() -> void:
 	at.call("rat", 20, 20)
 	ok("…a rat under Eri's feet: no", not ends.call("rat") and not ends.call("eri"), [_conds(net, "rat"), _conds(net, "eri")])
 	at.call("eri", 11, 11)
-	ok("Eri in an ogre's space: Prone, her turn over", ends.call("eri"), _conds(net, "eri"))
+	var dm_line := func(w: String) -> bool: return net.combat_log.any(func(e): return str(e.get("text", "")).contains(w) and e.get("dm_only", false) == true)
+	var says := func(fly: int): net._fight_apply_one("dev1", {"op": "sheet_conds", "names": [], "ds": {}, "shape": "", "conc": "", "exh": 0, "src": {}, "fly": fly})
+	net.combat_log = []
+	ok("Eri in an ogre's space, on an app that doesn't say whether she flies: the DM's to say", not ends.call("eri") and dm_line.call("unless they fly over it or ride it"), net.combat_log)
+	says.call(0)
+	ok("…on foot, says her phone: Prone, her turn over", ends.call("eri"), _conds(net, "eri"))
+	for up in [1, 2]:
+		says.call(up)
+		ok("…in the air (%d), and the DM taps Next: no" % up, not ends.call("eri"), _conds(net, "eri"))
+	_to("eri")
+	net._fight_apply_one("dev1", {"op": "next"})
+	ok("…her own End turn knows better than what her phone said before: Prone", "Prone" in _conds(net, "eri"), _conds(net, "eri"))
+	says.call(0)
+	by.og["art"] = "riding-horse"
+	ok("…on a horse nobody marked as a friend: she rides it, no", not ends.call("eri"), _conds(net, "eri"))
+	by.og["art"] = "ogre"
+	# Another's the DM, so this device hasn't their list of NPCs.
+	by.og["npc"] = "n1"
+	var dm_was: String = net.dm
+	_to("eri")
+	net.dm = "dev-gm"
+	net.combat_log = []
+	for x in by:
+		Fight.set_cond(net.fight, x, "Prone", false)
+	net.peers[77] = {"state": "in", "device": "dev-gm", "out": []}
+	net._fight_apply_one("dev-gm", {"op": "next"})
+	var told := "".join(net.peers[77].out.map(func(x): return x.get_string_from_utf8() if x is PackedByteArray else str(x)))
+	ok("…on an NPC, the host not the DM: the DM's to say, and only the DM reads it", not "Prone" in _conds(net, "eri") and told.contains("unless they fly over it or ride it") and net.combat_log.all(func(e): return e.get("dm_only", false) == true or not str(e.get("text", "")).contains("ride it")), [_conds(net, "eri"), told, net.combat_log])
+	net.peers.erase(77)
+	net.dm = dm_was
+	by.og.erase("npc")
 	for tie in ["Swallowed", "Engulfed"]:
 		Fight.entry(net.fight, "eri")["harm"] = [{"name": tie, "dice": "3d6", "type": "acid", "at": "start", "tie": tie}]
 		ok("…%s: she's in there for a reason, no" % tie.to_lower(), not ends.call("eri"), _conds(net, "eri"))
@@ -258,6 +289,14 @@ func _she_falls() -> void:
 	net._fight_apply_one(net.my_id(), up.merged({"names": []}, true))
 	net._fight_apply_one(net.my_id(), up.merged({"air": true}))
 	ok("…flying: the DM is asked how high", _rows("fall").size() == 1 and str(_rows("fall")[0].id) == "eri", _rows("fall"))
+	var e: Dictionary = Fight.entry(net.fight, "eri")
+	for high in [0, 1, 2]:
+		Fight.set_cond(net.fight, "eri", "Prone", false)
+		e.erase("air")
+		net._fight_apply_one(net.my_id(), up_of(high))
+		net.fight_op({"op": "cond", "id": "eri", "n": "Prone", "on": true, "left": -1})
+		net._fight_apply_one(net.my_id(), up_of(high).merged({"names": ["Prone"]}, true).merged({"air": true} if high == 2 else {}))
+		ok("…the DM puts her Prone %s" % ["on foot: nothing asked", "held up by a spell: nothing asked", "in the air: asked how high"][high], _rows("fall").size() == (1 if high == 2 else 0), _rows("fall"))
 	await _dm_done()
 	await _hero_on("2014")
 	_my_turn()
@@ -268,7 +307,31 @@ func _she_falls() -> void:
 	net.turn["mode"] = "fly"
 	me.state["itemsOn"] = [{"name": "Fly", "kind": "spell", "id": "sp-fly"}]
 	ok("…2014's Fly spell holds her up", not TurnDue.aloft(me, net.turn), ItemPlay.records(me))
+	me.state.erase("itemsOn")
+	Play.set_condition(me, "Prone", false)
+	# A new turn walks till Fly is picked: she's up there still, till she moves, lands or falls.
+	var again := func(mode: String):
+		net.turn["mode"] = mode
+		net.turn.erase("up")
+		net.turn["key"] = "%s:%d" % [str(net.fight.id), int(net.fight.round) - 1]
+		return net.my_turn()
+	ok("a new turn after one in the air: she's up there", TurnDue.up(again.call("fly")) and str(net.turn.mode) == "walk" and TurnDue.aloft(me, net.turn), net.turn)
+	net._conds_at = -10000
+	net._conds_sent = ""
+	net._fight_tick()
+	ok("…and the table's told", int(net.my_entry().get("fly", -1)) == 2, net.my_entry())
+	net.turn["moved"] = 5
+	ok("…a step on foot: down", not TurnDue.up(net.turn))
+	ok("…after a turn on foot: not up", not TurnDue.up(again.call("walk")), net.turn)
+	again.call("fly")
+	ok("…Walk tapped: down", _tile("Mode_walk") and not TurnDue.up(net.turn), net.turn)
+	Play.set_condition(me, "Prone", true)
+	ok("…Prone since: down", not TurnDue.up(again.call("fly")), net.turn)
+	Play.set_condition(me, "Prone", false)
 	await _player_done()
+
+func up_of(fly: int) -> Dictionary:
+	return {"op": "sheet_conds", "names": [], "ds": {}, "shape": "", "conc": "", "exh": 0, "src": {}, "fly": fly}
 
 # ---------- Invisible ----------
 
@@ -373,6 +436,19 @@ func _search(y: String) -> void:
 	ok("…a second one: the action's gone", _checks().size() == 1 and _label("Search · with which skill?") == null)
 	await _player_done()
 
+func _search_dark() -> void:
+	await _hero_on("2024")
+	_my_turn()
+	me.maps[0]["light"] = "dark"
+	net.map_in = true
+	await _act("Search")
+	tap(_up(_pick_chip("Perception")))
+	await _frames(10)
+	tap(_up(_label_with("By sight: it fails")))
+	await _frames(20)
+	ok("a Search by sight in the dark: it fails, and the action's used", _checks().is_empty() and net.my_turn().action and "Search" in net.my_turn().did and _label_with("too dark to see") != null, [_checks(), net.my_turn()])
+	await _player_done()
+
 func _pick_chip(n: String) -> Control:
 	var hits := _labels(root).filter(func(l): return str(l.text).begins_with(n + " ") and l.is_visible_in_tree() and str(l.text).length() <= n.length() + 4)
 	return hits[-1] if hits.size() else null
@@ -407,6 +483,10 @@ func _influence_hers() -> void:
 	# An older DM's app, or nobody looking.
 	await mv.act_roll("Influence", "deception", id)
 	ok("…Roll it now, without the DM: rolled, and it waits no more", _checks().size() == 2 and _checks()[-1].what == "Deception: influence" and _checks()[-1].has("total") and not net.influence_waits(net.log_entry(id)), _checks())
+	ui._action_list()
+	await _frames(6)
+	ok("…and it's not taken back after that", _label("Not used after all") == null and net.my_turn().action)
+	ui._close_pop()
 	# The DM's answer, on her phone.
 	net.combat_log = []
 	net.influence("cha", "persuasion")

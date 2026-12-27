@@ -160,7 +160,7 @@ static func _change(mv, pid: String, said: String, fn: Callable) -> void:
 	var rec: Dictionary = mv.current()
 	var strip = _strip(mv)
 	if strip != null:
-		strip._push()
+		strip._push(["things"])
 	if not (rec.get("things") is Array):
 		rec["things"] = []
 	var i := _index(rec, pid)
@@ -265,7 +265,7 @@ func drag(p: Vector2, sq: Vector2) -> void:
 	if _was.is_empty():
 		_was = x.duplicate(true)
 		if _strip(mv) != null:
-			_strip(mv)._push()
+			_strip(mv)._push(["things"])
 		if is_instance_valid(_card):
 			_card.visible = false
 	if _how == "move":

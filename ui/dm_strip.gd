@@ -111,6 +111,7 @@ var ground := "nogo"
 var fog_draw := ""
 var copy: Control  # Walls from a colour copy: its steps, and the check on the map
 var _nogo_painted := false  # this drag painted something (Undo saved once, the table told on release)
+var _nogo_stroke := {}  # {square: true}, what it painted or took off so far
 
 static func toggle(map_view) -> void:
 	var have = map_view.get_node_or_null("DmStrip")
@@ -511,9 +512,9 @@ func press_at(p: Vector2) -> void:
 		_light_moved = false
 	if tool == "things":
 		Furnish.close(mv)
-		many.close_card()
 		many.begin()
 	_nogo_painted = false
+	_nogo_stroke = {}
 
 # A point as it lands: on a wall's end near it, else on the grid's corner (snap on) or where it
 # is (to 1/20 of a square).
@@ -542,12 +543,12 @@ func drag(p: Vector2) -> void:
 	now = mv.squares_at(p)
 	if not _grabbed.is_empty():
 		if not _grab_moved:
-			_push()
+			_push(["walls", "rooms"])
 			_grab_moved = true
 		_set_grab(pt(now, _grab_walls()))
 	if _light_grab >= 0 and _light_grab < Walls.lights_of(mv.current()).size():
 		if not _light_moved:
-			_push()
+			_push(["lights"])
 			_light_moved = true
 		Walls.lights_of(mv.current())[_light_grab]["at"] = _light_spot(now)
 	if tool == "nogo":
@@ -560,6 +561,8 @@ func drag(p: Vector2) -> void:
 		many.paint(path[path.size() - 1] if not path.is_empty() else now, now)
 	if path.is_empty() or path[path.size() - 1].distance_to(now) > 0.08:
 		path.append(now)
+	if press.distance_to(now) > 0.3:
+		many.dim(true)
 	mv._canvas.queue_redraw()
 
 # A second finger came (the map moves, it isn't a drawing).
@@ -574,10 +577,12 @@ func cancel() -> void:
 	_light_grab = -1
 	_light_moved = false
 	if _nogo_painted:
+		_nogo_again()
 		_nogo_painted = false
 		_saved()  # a second finger mid-paint: what was painted stays (Undo takes it off)
 	if is_instance_valid(many):
 		many.end()
+		many.dim(false)
 	press = NONE
 	now = NONE
 	path = PackedVector2Array()
@@ -614,6 +619,7 @@ func release(p: Vector2) -> void:
 				_saved()
 		"nogo":
 			if _nogo_painted:
+				_nogo_again()
 				_nogo_painted = false
 				_saved()
 				_fog_bar_show()
@@ -650,7 +656,7 @@ func tap(p: Vector2) -> void:
 				return
 			var th := Things.under(mv.current(), sq)
 			if th >= 0:  # before the room it stands in
-				_push()
+				_push(["things"])
 				Things.of(mv.current()).remove_at(th)
 				_saved()
 				return
@@ -954,6 +960,7 @@ func _fog_area(pts: PackedVector2Array) -> void:
 func _area_tap(cn: Vector2) -> void:
 	if run.is_empty():
 		run = [cn]
+		many.close_card()  # a new area is begun
 	elif run.size() >= 3 and (cn.distance_to(run[0]) < 0.01 or cn.distance_to(run[run.size() - 1]) < 0.01):
 		_area_close()
 		return
@@ -1320,6 +1327,10 @@ func _nogo_paint(sq: Vector2) -> void:
 	var across := int(g.get("across", 0))
 	var down := int(g.get("down", 0))
 	var at := Vector2i(sq.floor())
+	if _nogo_painted:
+		_nogo_again()
+	else:
+		_nogo_stroke = {}  # a new stroke: the last one's squares aren't its own
 	var set := _ground_set()
 	var r := (nogo_brush - 1) / 2
 	var changed := false
@@ -1330,8 +1341,9 @@ func _nogo_paint(sq: Vector2) -> void:
 				continue
 			if nogo_erase == set.has(q):
 				if not changed and not _nogo_painted:
-					_push()
+					_push([ground])
 				changed = true
+				_nogo_stroke[q] = true
 				if nogo_erase:
 					set.erase(q)
 				else:
@@ -1339,13 +1351,29 @@ func _nogo_paint(sq: Vector2) -> void:
 	if not changed:
 		return
 	_nogo_painted = true
+	_nogo_put(set)
+
+func _nogo_put(set: Dictionary) -> void:
 	var list := []
 	for q in set:
 		list.append([q.x, q.y])
 	if list.size() > Walls.NOGO_MOST:
 		list.resize(Walls.NOGO_MOST)
-	rec[ground] = list
+	mv.current()[ground] = list
 	mv._canvas.queue_redraw()
+
+# The map came anew from the table in the middle of a stroke (ui/map_many.gd _again): the stroke so far is painted on it too.
+func _nogo_again() -> void:
+	var set := _ground_set()
+	var lost := _nogo_stroke.keys().filter(func(q): return set.has(q) == nogo_erase)
+	if lost.is_empty() or set.size() >= Walls.NOGO_MOST:
+		return
+	for q in lost:
+		if nogo_erase:
+			set.erase(q)
+		else:
+			set[q] = true
+	_nogo_put(set)
 
 func _ground_set() -> Dictionary:
 	return Walls.rough_of(mv.current()) if ground == "rough" else Walls.nogo_of(mv.current())
@@ -1573,30 +1601,31 @@ func undo() -> void:
 		return
 	var was: Dictionary = _undo.pop_back()
 	many.close_card()
-	mv.current()["walls"] = was.walls
-	mv.current()["rooms"] = was.rooms
-	mv.current()["fog"] = was.get("fog", false) == true
-	mv.current()["explore"] = was.get("explore", false) == true
-	if was.get("seen") is Dictionary:
-		mv.current()["seen"] = was.seen
-	else:
-		mv.current().erase("seen")
-	mv.current()["light"] = str(was.get("light", "day"))
-	mv.current()["lights"] = was.get("lights", [])
-	mv.current()["things"] = was.get("things", [])
-	mv.current()["dv"] = Walls.dv_mode(was)
-	mv.current()["nogo"] = (was.get("nogo", []) as Array).duplicate(true)
-	mv.current()["rough"] = (was.get("rough", []) as Array).duplicate(true)
-	mv.current()["fog_areas"] = (was.get("fog_areas", []) as Array).duplicate(true)
-	mv.current()["fog_see"] = Walls.fog_see(was)
-	var carried: Dictionary = was.get("carried", {})
-	var toks_back := false
-	for tk in mv._tokens():
-		if tk is Dictionary and Walls.token_light(tk) != str(carried.get(str(tk.get("id", "")), "")):
-			tk["light"] = str(carried.get(str(tk.get("id", "")), ""))
-			toks_back = true
-	if toks_back:
-		mv._changed()
+	var rec: Dictionary = mv.current()
+	# Only what that step changed: a door a player opened since stays open, and what Explore has lifted since stays lifted.
+	for k in was.get("did", KEPT):
+		match k:
+			"walls":
+				_as_since(was, "doors", was.walls.filter(func(w): return w is Dictionary and str(w.get("k", "")) == "door"), DOOR_KEYS)
+				rec["walls"] = was.walls
+			"rooms":
+				_as_since(was, "shown", was.rooms.filter(func(r): return r is Dictionary), ["shown"])
+				rec["rooms"] = was.rooms
+			"seen":
+				if was.get("seen") is Dictionary:
+					rec["seen"] = was.seen
+				else:
+					rec.erase("seen")
+			"carried":
+				var toks_back := false
+				for tk in mv._tokens():
+					if tk is Dictionary and Walls.token_light(tk) != str(was.carried.get(str(tk.get("id", "")), "")):
+						tk["light"] = str(was.carried.get(str(tk.get("id", "")), ""))
+						toks_back = true
+				if toks_back:
+					mv._changed()
+			_:
+				rec[k] = was[k]
 	_stop_run()
 	_saved()
 	_fog_bar_show()
@@ -1613,17 +1642,66 @@ func _rooms() -> Array:
 		rec["rooms"] = []
 	return rec.rooms
 
-func _push() -> void:
+# What an Undo can bring back.
+const KEPT := ["walls", "rooms", "fog", "explore", "seen", "light", "lights", "things", "dv", "nogo", "rough", "fog_areas", "fog_see", "carried"]
+const DOOR_KEYS := ["open", "locked", "lock_side", "found"]
+
+# Before a change: the map as it is, for its Undo. only: the KEPT ones it's about, when that's known; else did() looks what changed.
+func _push(only := []) -> void:
+	var was := _kept()
+	if only.size():
+		was["did"] = only
+	_undo.append(was)
+	if _undo.size() > 60:
+		_undo.pop_front()
+
+func _kept() -> Dictionary:
+	var rec: Dictionary = mv.current()
 	var carried := {}
 	for tk in mv._tokens():
 		if tk is Dictionary and Walls.token_light(tk) != "":
 			carried[str(tk.get("id", ""))] = Walls.token_light(tk)
-	_undo.append({"walls": _list().duplicate(true), "rooms": _rooms().duplicate(true), "fog": Walls.fog_on(mv.current()),
-		"light": Walls.place(mv.current()), "lights": Walls.lights_of(mv.current()).duplicate(true), "things": Things.of(mv.current()).duplicate(true), "carried": carried, "dv": Walls.dv_mode(mv.current()),
-		"nogo": Walls.clean_nogo(mv.current().get("nogo", [])), "rough": Walls.clean_nogo(mv.current().get("rough", [])), "explore": mv.current().get("explore", false) == true, "seen": mv.current().get("seen"),
-		"fog_areas": Walls.fog_areas_of(mv.current()).duplicate(true), "fog_see": Walls.fog_see(mv.current())})
-	if _undo.size() > 60:
-		_undo.pop_front()
+	return {"walls": _list().duplicate(true), "rooms": _rooms().duplicate(true), "fog": Walls.fog_on(rec),
+		"light": Walls.place(rec), "lights": Walls.lights_of(rec).duplicate(true), "things": Things.of(rec).duplicate(true), "carried": carried, "dv": Walls.dv_mode(rec),
+		"nogo": Walls.clean_nogo(rec.get("nogo", [])), "rough": Walls.clean_nogo(rec.get("rough", [])), "explore": rec.get("explore", false) == true, "seen": rec.get("seen"),
+		"fog_areas": Walls.fog_areas_of(rec).duplicate(true), "fog_see": Walls.fog_see(rec)}
+
+# The change is made (ui/map_view.gd walls_saved): what it was, and how the doors and the rooms' fog are now, so that Undo can tell
+# what happened to them since.
+func did() -> void:
+	if _undo.is_empty() or _undo.back().has("doors"):
+		return
+	var was: Dictionary = _undo.back()
+	if not was.has("did"):
+		var is_now := _kept()
+		was["did"] = KEPT.filter(func(k): return is_now[k] != was[k])
+	was["doors"] = _states(_list().filter(func(w): return w is Dictionary and str(w.get("k", "")) == "door"), DOOR_KEYS)
+	was["shown"] = _states(_rooms().filter(func(r): return r is Dictionary), ["shown"])
+
+# {which door or room: these of its keys}
+static func _states(list: Array, keys: Array) -> Dictionary:
+	var out := {}
+	for x in list:
+		out[_which(x)] = keys.map(func(k): return x.get(k))
+	return out
+
+static func _which(x: Dictionary) -> String:
+	return "%.2f %.2f %.2f %.2f" % [float(x.a[0]), float(x.a[1]), float(x.b[0]), float(x.b[1])] if x.has("a") else str(x.get("id", ""))
+
+# The doors (or rooms) an Undo brings back: one that changed after that step (a player opened it) is as it is now.
+func _as_since(was: Dictionary, what: String, list: Array, keys: Array) -> void:
+	if not was.has(what):
+		return
+	var is_now := _states((_list() if what == "doors" else _rooms()).filter(func(x): return x is Dictionary and (what != "doors" or str(x.get("k", "")) == "door")), keys)
+	for x in list:
+		var w := _which(x)
+		if not is_now.has(w) or not was[what].has(w) or is_now[w] == was[what][w]:
+			continue
+		for i in keys.size():
+			if is_now[w][i] == null:
+				x.erase(keys[i])
+			else:
+				x[keys[i]] = is_now[w][i]
 
 func _saved() -> void:
 	_loose_for = null

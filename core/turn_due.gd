@@ -442,10 +442,15 @@ static func flier(tk: Dictionary) -> bool:
 	var sp := str(Monsters.of(tk).get("speed", "")).to_lower()
 	return RegEx.create_from_string("\\bfly [1-9]").search(sp) != null and not sp.contains("hover")
 
-# A player's in the air as this device knows it: they picked Fly on their last turn, and nothing holds them up there
-# (2014's Fly spell "held aloft by magic", what says you can hover).
+# A player's in the air as this device knows it: they picked Fly on this turn, or were up there as it started and haven't
+# moved since ("up": core/table_net.gd my_turn; a new turn walks till Fly is picked again).
+static func up(turn: Dictionary) -> bool:
+	var m := str(turn.get("mode", "walk"))
+	return m == "fly" or (m == "walk" and turn.get("up", false) == true and int(turn.get("moved", 0)) == 0)
+
+# And nothing holds them up there (2014's Fly spell "held aloft by magic", what says you can hover).
 static func aloft(ch: Dictionary, turn: Dictionary) -> bool:
-	if str(turn.get("mode", "walk")) != "fly":
+	if not up(turn):
 		return false
 	var ItemPlay = load("res://core/item_play.gd")
 	var beast: Dictionary = load("res://core/play.gd").shape(ch)

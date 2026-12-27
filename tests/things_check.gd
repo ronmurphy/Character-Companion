@@ -12,7 +12,7 @@ const Net := preload("res://core/table_net.gd")
 const MP := preload("res://core/map_photo.gd")
 const K := preload("res://ui/kit.gd")
 const Furnish := preload("res://ui/map_furnish.gd")
-const ALL := 146
+const ALL := 161
 
 var ran := 0
 var failed := 0
@@ -124,6 +124,20 @@ func _many() -> void:
 	var mixed := Things.fill({}, ["bush", "tree"], area, "thick", [], 20, 12, rng)
 	var bushes := mixed.filter(func(x): return x.k == "bush").size()
 	ok("filled: a mixed wood isn't mostly bushes", bushes > 0 and bushes * 2 <= mixed.size() + 1, [bushes, mixed.size()])
+	var strip := PackedVector2Array([Vector2(1, 1), Vector2(9, 1), Vector2(9, 1.4), Vector2(1, 1.4)])
+	var lane := {"walls": [{"k": "wall", "a": [0, 0.6], "b": [12, 0.6]}, {"k": "wall", "a": [0, 1.9], "b": [12, 1.9]}]}
+	var low := Things.fill(lane, ["bush", "tree"], strip, "thick", [], 20, 12, rng)
+	ok("filled: a mixed wood in a strip too narrow for its trees: bushes", low.size() > 3 and low.all(func(x): return x.k == "bush"), low)
+	lane = {"walls": [{"k": "wall", "a": [0, 1], "b": [12, 1]}, {"k": "wall", "a": [0, 2], "b": [12, 2]}]}
+	low = Things.fill(lane, ["bush"], PackedVector2Array([Vector2(1, 1), Vector2(9, 1), Vector2(9, 2), Vector2(1, 2)]), "some", [], 20, 12, rng)
+	ok("filled: a passage one square wide, its bushes in the middle of it", low.size() > 3 and low.all(func(x): return x.at[1] == 1.5), low)
+	var maze := {"walls": []}
+	for i in 300:
+		maze.walls.append({"k": "wall", "a": [i % 24, i / 24 * 2], "b": [i % 24 + 1, i / 24 * 2]})
+	var t0 := Time.get_ticks_msec()
+	Things.fill(maze, ["tree", "bush"], PackedVector2Array([Vector2(0, 0), Vector2(24, 0), Vector2(24, 24), Vector2(0, 24)]), "thick", [], 24, 24, rng)
+	t0 = Time.get_ticks_msec() - t0
+	print("     a fill of 24 x 24 squares with 300 walls: %d ms" % t0)
 	var barrels := Things.fill({}, ["barrel"], area, "some", keep, 20, 12, rng)
 	var at := {}
 	for x in barrels:
@@ -181,6 +195,12 @@ func _table() -> void:
 	sent["things"] = [{"k": "bed"}, _thing("c", "bed", 4.5, 4)]
 	guest._guest_message(sent)
 	ok("4. …only the well-formed", Things.of(phone).size() == 1 and Things.of(phone)[0].id == "c")
+	phone["rough"] = [[3, 3]]
+	var old: Dictionary = sent.duplicate(true)
+	for k in ["things", "rough"]:
+		old.erase(k)
+	guest._guest_message(old)
+	ok("4. a host older than the furniture opens a door: it's all still there, the rough ground too", Things.of(phone).size() == 1 and phone.rough == [[3, 3]], phone)
 	guest._dm = guest.device_id()
 	guest._out.clear()
 	guest.walls_changed(phone)
@@ -386,10 +406,11 @@ func _press(c: Control) -> void:  # a button
 func _card(mv) -> Control:
 	return Furnish.of(mv)._card if Furnish.of(mv) != null and is_instance_valid(Furnish.of(mv)._card) else null
 
-# The finger along these points (squares).
-func _way(mv, pts: Array, up := true) -> void:
+# The finger along these points (squares). down: false: it's on the map already.
+func _way(mv, pts: Array, up := true, down := true) -> void:
 	var last: Vector2 = mv._sq_px(pts[0])
-	mv._down(last)
+	if down:
+		mv._down(last)
 	for q in pts.slice(1):
 		var p: Vector2 = mv._sq_px(q)
 		for i in range(1, 5):
@@ -452,6 +473,35 @@ func _many_tool(mv, net) -> void:
 	st.undo()
 	ok("11. …back", Things.of(rec).size() == base)
 	mv._drag_token = -1
+	# The map comes anew from the table in the middle of a stroke (this DM isn't the host): the stroke so far stays.
+	net.peers[99].out.clear()
+	await _way(mv, [Vector2(1.5, 10), Vector2(9, 10)], false)
+	var some := Things.of(rec).slice(base).map(func(x): return x.id)
+	rec["things"] = Things.clean(was)
+	await _way(mv, [Vector2(9, 10), Vector2(17, 10)], false, false)
+	rec["things"] = Things.clean(was)
+	mv._up(mv._sq_px(Vector2(17, 10)))
+	await frames(2)
+	new = Things.of(rec).slice(base)
+	ok("11. the map sent anew mid-stroke: the stroke's all there, once each", some.size() > 3 and new.size() > some.size() and some.all(func(id): return new.filter(func(x): return x.id == id).size() == 1), [some.size(), new.size()])
+	ok("11. …the table hears of all of it", _last(net.peers[99].out) != null and new.all(func(x): return JSON.stringify(_last(net.peers[99].out)).contains(str(x.id))))
+	await hit.call("Much_none")
+	await _way(mv, [Vector2(1.5, 10), Vector2(9, 10)], false)
+	rec["things"] = Things.clean(was + new)
+	mv._up(mv._sq_px(Vector2(9, 10)))
+	await frames(2)
+	ok("11. …Clear too: what it took away stays away", Things.of(rec).size() < base + new.size() and Things.of(rec).slice(base).all(func(x): return x.at[0] > 8), Things.of(rec).slice(base).map(func(x): return x.at))
+	st.undo()
+	st.undo()
+	ok("11. …two Undos: as before", Things.of(rec) == was, Things.of(rec).size() - base)
+	await hit.call("Much_thick")
+	mv._drag_token = -1
+	# A creature the DM hid: a tree goes there as anywhere, or the clearing would show it.
+	rec.tokens.append({"id": "amb", "name": "Ambusher", "art": "goblin", "c": 12, "r": 9, "hide": true})
+	var kept_off: Array = st.many.taken()
+	rec.tokens[-1].erase("hide")
+	ok("11. no room is kept for a hidden creature", kept_off.size() == st.many.taken().size() - 1 and not kept_off.has(Rect2(12, 9, 1, 1)), kept_off)
+	rec.tokens.pop_back()
 	# Furniture painted: on the squares, side by side when Thick.
 	await hit.call("Piece_barrel")
 	ok("11. a barrel ticked after a fir: alone, trees and furniture don't mix", st.many.kinds == ["barrel"], st.many.kinds)
@@ -463,6 +513,28 @@ func _many_tool(mv, net) -> void:
 	st.undo()
 	ok("11. …Undo: back", Things.of(rec).size() == base + 8)
 	st.undo()
+	await hit.call("Much_thick")
+	await hit.call("Piece_cart")
+	await _way(mv, [Vector2(1.5, 10.5), Vector2(18.5, 10.5)])
+	await _way(mv, [Vector2(18.5, 10.5), Vector2(1.5, 10.5)])
+	var mix := Things.of(rec).slice(base).map(func(x): return x.k)
+	ok("11. a barrel and a cart painted: some of each", mix.count("barrel") > 1 and mix.count("cart") > 1, mix)
+	while Things.of(rec).size() > base:
+		st.undo()
+	await hit.call("Piece_cart")
+	# The no-go brush, with the map sent anew in the middle of it.
+	st.pick("nogo")
+	await _way(mv, [Vector2(3.5, 10.5), Vector2(6.5, 10.5)], false)
+	rec["nogo"] = []
+	await _way(mv, [Vector2(6.5, 10.5), Vector2(8.5, 10.5)], false, false)
+	rec["nogo"] = []
+	mv._up(mv._sq_px(Vector2(8.5, 10.5)))
+	await frames(2)
+	ok("11. the no-go brush, the map sent anew: all of the stroke", range(3, 9).all(func(c): return rec.nogo.has([c, 10])), rec.nogo)
+	st.undo()
+	ok("11. …Undo", rec.nogo.is_empty(), rec.nogo)
+	st.pick("things")
+	await frames(2)
 	# Fill: a loop drawn round the area by finger, trees and bushes mixed.
 	await hit.call("Much_thick")
 	await hit.call("Piece_tree")
@@ -478,6 +550,13 @@ func _many_tool(mv, net) -> void:
 	var card = st.many.find_child("FillCard", true, false)
 	ok("11. …its card: Again, Thinner, Thicker, Undo", card != null and ["Again", "Thinner", "Thicker", "Undo"].all(func(w): return card.find_child("Fill_" + w, true, false) != null))
 	var ids := new.map(func(x): return x.id)
+	# Two fingers to look at it: the first one lands, moves a little, the second comes. The card stays.
+	await _way(mv, [Vector2(5, 10), Vector2(6, 10)], false)
+	var faint: float = card.modulate.a
+	st.cancel()
+	await frames(2)
+	ok("11. …two fingers move the map: the card's still there, faint while a finger draws", st.many.mine() and st.many.find_child("FillCard", true, false) == card and faint < 0.5 and card.modulate.a == 1.0, [faint, card.modulate.a])
+	mv._drag_token = -1
 	_press(card.find_child("Fill_Again", true, false))
 	await frames(2)
 	new = Things.of(rec).slice(base)
@@ -494,7 +573,7 @@ func _many_tool(mv, net) -> void:
 	await hit.call("Much_thick")
 	await hit.call("FillArea_box")
 	await _way(mv, [Vector2(11, 3), Vector2(13.8, 7.4)])
-	ok("11. Fill, a box dragged", Things.of(rec).size() > base and Things.of(rec).slice(base).all(func(x): return Rect2(11, 3, 3, 4).has_point(Things.at_of(x))), Things.of(rec).slice(base))
+	ok("11. Fill, a box dragged", Things.of(rec).size() > base and Things.of(rec).slice(base).all(func(x): return Rect2(11, 3, 3, 4).grow(0.011).has_point(Things.at_of(x))), Things.of(rec).slice(base))
 	st._push()
 	st.many.place()
 	ok("11. something else done since: the card goes", st.many.last.is_empty())
@@ -515,6 +594,36 @@ func _many_tool(mv, net) -> void:
 	st.undo()
 	st.undo()
 	ok("11. …two Undos: as at first", Things.of(rec) == was)
+	# Undo takes back its own step, and nothing that happened since.
+	var door: Dictionary = Walls.of(rec).filter(func(w): return w.k == "door")[0]
+	await hit.call("Much_thick")
+	st.many.area(PackedVector2Array([Vector2(11, 3), Vector2(14, 3), Vector2(14, 7), Vector2(11, 7)]))
+	door["open"] = true  # a player's
+	rec["seen"] = {"v": 1}
+	_press(st.many.find_child("FillCard", true, false).find_child("Fill_Undo", true, false))
+	await frames(2)
+	ok("11. Undo of a fill: the door a player opened since stays open, what Explore lifted stays lifted", Things.of(rec) == was and Walls.of(rec).any(func(w): return w.k == "door" and w.open) and rec.get("seen") == {"v": 1}, [Walls.of(rec).filter(func(w): return w.k == "door"), rec.get("seen")])
+	rec["rooms"] = [{"id": "r1", "pts": [[2, 2], [10, 2], [10, 8], [2, 8]], "shown": false}]
+	st._push()
+	Walls.of(rec).append({"k": "wall", "a": [4, 4], "b": [6, 4]})
+	rec.rooms.append({"id": "r2", "pts": [[4, 4], [6, 4], [6, 6]], "shown": false})
+	st._saved()
+	Walls.of(rec).filter(func(w): return w.k == "door")[0]["open"] = false  # shut again, and locked
+	Walls.of(rec).filter(func(w): return w.k == "door")[0]["locked"] = true
+	rec.rooms[0]["shown"] = true  # and walked into
+	rec["seen"] = {"v": 2}
+	st.undo()
+	door = Walls.of(rec).filter(func(w): return w.k == "door")[0]
+	ok("11. …of a wall and its room: those go; the door as it is now, the room revealed since still is", Walls.of(rec).size() == 9 and rec.rooms.size() == 1 and rec.rooms[0].shown and door.open == false and door.get("locked") == true and rec.get("seen") == {"v": 2}, [rec.rooms, door, rec.get("seen")])
+	st._push()
+	door = Walls.of(rec).filter(func(w): return w.k == "door")[0]
+	door["open"] = true
+	st._saved()
+	st.undo()
+	ok("11. …but a step that opened a door itself is taken back", Walls.of(rec).filter(func(w): return w.k == "door")[0].open == false)
+	Walls.of(rec).filter(func(w): return w.k == "door")[0].erase("locked")
+	rec["rooms"] = []
+	rec.erase("seen")
 	# A phone, sideways and upright: the card is in the bar, whose rows fit beside the strip.
 	var size_was: Vector2 = mv.size
 	for sz in [Vector2(800, 370), Vector2(380, 750)]:

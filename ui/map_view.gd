@@ -1274,6 +1274,8 @@ func _sq_px(v: Vector2) -> Vector2:
 
 # The walls changed (drawn, or a door opened): saved with the map, sent to every screen.
 func walls_saved() -> void:
+	if is_instance_valid(walls_edit):
+		walls_edit.did()  # what this step changed, for its Undo
 	MP.touch(current())
 	if on_save.is_valid():
 		on_save.call()

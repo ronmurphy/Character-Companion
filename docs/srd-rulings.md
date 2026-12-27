@@ -246,9 +246,12 @@ Look here before reporting or changing one of these. A choice stands until the o
   aren't seeing it. A creature with no stat block is taken to see, so no advantage is given away. A monster that walks
   up first is looked at from where it ends up. The Darkness spell and Fog Cloud aren't on the map yet: the DM says.
 - **Blind past its blindsight** (a grimlock, an ooze): from farther off it doesn't see you in daylight either.
-- **A turn that ends in another's space** (2024: Prone): not for a smaller creature on a bigger one of its own side (a
-  rider), one flying over them (the map has no heights), one swallowed or engulfed, or a body. In a hidden creature's
-  space the player is told nothing: the DM reads it and decides.
+- **A turn that ends in another's space** (2024: Prone): not for a smaller creature on a bigger one of its own side or on
+  an animal of the rules' table of mounts (a rider), one flying over them (the map has no heights), one swallowed or
+  engulfed, or a body. In a hidden creature's space the player is told nothing: the DM reads it and decides. So too when
+  the app can't tell: a player on an older app may be flying, and a player's device that hosts doesn't know the DM's NPCs.
+- **Still in the air**: who ended their turn flying is up there on the next one until they move, tap Walk, fall, or can't
+  stay up.
 - **A flier that goes Prone or can't move**: the app can't know how high it was, or that it was up at all, so the DM is
   asked once, in the turn order, and may leave it. A player is asked about only after picking Fly. What hovers doesn't
   fall, nor does one held up by the Fly spell (2014: "held aloft by magic"; 2024's says it can hover).

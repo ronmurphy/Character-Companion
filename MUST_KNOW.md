@@ -283,9 +283,13 @@ using it. Reliability matters more than new features: a bad night can lose the t
   Many at once (Paint, Fill an area, Clear, several kinds ticked): `ui/map_many.gd`, on the strip; where they land is
   `Things.fill` and `Things.next`. An area is drawn one way for the Fog tool and for Fill: `ui/dm_strip.gd` `area_way`,
   `area_chips`, `_area_done` (Box, Shape, Round, and the loop: `Walls.loop_pts`). Use those for the next tool that needs one.
+  The table can send the map's list anew in the middle of a stroke (a door opened, the host's answer to the last one), so a
+  stroke keeps what it did and does it again on the new list (`map_many.gd` `_again`, `dm_strip.gd` `_nogo_again`).
   A row's width: `dm_strip.gd` `wide(row)`, since Godot leaves out margins and gaps until the row is on the screen.
   Trees, firs and bushes come in a few shapes (`Things.art`, from the piece's id): ask for a mesh or a picture by its art,
   never by its kind. Each model has coarser ones inside (`tools/bake_things.gd`, `core/lighten.gd`).
+- **The DM's strip: Undo** takes back only what its step changed (`did`), not a door a player opened since, a room revealed or
+  what Explore lifted. `_push(["things"])` says it beforehand; without that, `walls_saved` looks what changed.
 - **Cards over every screen:** `ui/hit_card.gd`, `ui/target_pick.gd`, `ui/heal_pick.gd`,
   `ui/opp_card.gd`, `ui/save_ask.gd`, `ui/check_ask.gd`, `ui/check_card.gd`, `ui/save_call.gd`, `ui/door_card.gd`,
   `ui/familiar_note.gd`, `ui/handout_view.gd`.

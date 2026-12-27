@@ -2427,6 +2427,8 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 			l.tooltip_text = ("Your %s speed: %d ft" % [m, int(kit.get(m, 0))]) if int(kit.get(m, 0)) > 0 else "Each foot costs one more"
 		K.on_tap(l, func():
 			tu.mode = m if not on else "walk"
+			if tu.mode == "walk":
+				tu.erase("up")  # down from where the last turn left them
 			net.turn_changed.emit())
 		head.add_child(l)
 	var bar := K.bar(float(left) / maxf(1.0, allowed), Color(t.text2, 0.22), Color("#5a96e6"), 14.0)
@@ -2678,6 +2680,10 @@ func _action_list() -> void:
 			_close_pop()
 			net.say("turn", "Your Help was already used: an ally rolled with it.", 4.0)
 			return
+		if _influenced(tu):
+			_close_pop()
+			net.say("turn", "The DM has answered your Influence already.", 4.0)
+			return
 		var said := _bonus_undo("act_undo")  # a potion drunk with the Action: back in the pack, its healing gone
 		_grapple_undo(tu)
 		if "Help" in tu.did and net.in_fight() and not net.my_entry().is_empty():
@@ -2699,7 +2705,13 @@ func _action_list() -> void:
 	# Not after a real roll (the turn lock: roll, undo, roll again); the DM's +1 attack is for a mis-tap.
 	# Nor after an ally rolled with your Help (Codex's review, 2026-12-15: the action came back and
 	# the ally kept the advantage).
-	_popup("Your action", body, [undo] if (int(tu.get("attacks", 0)) > 0 or tu.get("action", false)) and int(tu.get("rolls", 0)) == 0 and not _help_gone(tu) else [])
+	_popup("Your action", body, [undo] if (int(tu.get("attacks", 0)) > 0 or tu.get("action", false)) and int(tu.get("rolls", 0)) == 0 and not _help_gone(tu) and not _influenced(tu) else [])
+
+# Whether the DM has answered this turn's Influence (core/table_net.gd influence): the check is on its way, or needs no roll.
+func _influenced(tu: Dictionary) -> bool:
+	return (tu.get("grapple_ids", []) as Array).any(func(id):
+		var e: Dictionary = net.log_entry(str(id))
+		return e.get("influence", false) == true and e.get("answered", false) == true)
 
 # Whether the Help this turn sent is gone already: an ally's roll used it.
 func _help_gone(tu: Dictionary) -> bool:

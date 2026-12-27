@@ -19,6 +19,9 @@ const Monsters := preload("res://core/monsters.gd")
 const U := preload("res://core/util.gd")
 const Walls := preload("res://core/walls.gd")
 
+# Both years' table of mounts: a smaller creature in the space of one of these rides it, whoever's side it's on.
+const MOUNTS := ["camel", "draft-horse", "elephant", "mastiff", "mule", "pony", "riding-horse", "warhorse"]
+
 # Traits that go into a hostile creature's space ("The swarm can occupy another creature's space and vice versa";
 # "can enter a hostile creature's space and stop there"; "can move through other creatures … as if they were
 # difficult terrain").

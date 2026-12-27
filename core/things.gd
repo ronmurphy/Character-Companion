@@ -173,10 +173,11 @@ static func fill(rec: Dictionary, kinds: Array, pts: PackedVector2Array, how: St
 	var box := Rect2(pts[0], Vector2.ZERO)
 	for p in pts:
 		box = box.expand(p)
-	var there := good(rec)
+	var there := good(rec)  # and the new ones, as they come
+	var near := _by_square(Walls.of(rec))
 	if kinds.all(grows):
 		# Points thrown at it until many in a row find no place: as many as fit, evenly but not in rows. The big ones first,
-		# then no more small ones than those, or a mixed wood would be nearly all bushes.
+		# then no more small ones than those, or a mixed wood would be nearly all bushes (where no big one fits: as many as fit).
 		var big := 0.0
 		for k in kinds:
 			big = maxf(big, size_of(str(k)).x)
@@ -185,17 +186,18 @@ static func fill(rec: Dictionary, kinds: Array, pts: PackedVector2Array, how: St
 			for k in kinds:
 				if (size_of(str(k)).x < big) == small:
 					some.append(str(k))
-			var most := mini(room, out.size() * 2) if small else room
+			var most := mini(room, out.size() * 2) if small and out.size() else room
 			var missed := 0
 			while some.size() and missed < 200 and out.size() < most:
 				var k := str(some[rng.randi() % some.size()])
 				var at := box.position + Vector2(rng.randf(), rng.randf()) * box.size
-				var one = _one(rec, there + out, k, at, 90.0 * (rng.randi() % 4), how, keep, across, down) if Geometry2D.is_point_in_polygon(at, pts) else null
-				if one == null:
+				var one = _grown(near, there, k, at, 90.0 * (rng.randi() % 4), how, keep, across, down) if Geometry2D.is_point_in_polygon(at, pts) else null
+				if one == null or not Geometry2D.is_point_in_polygon(at_of(one), pts):
 					missed += 1
 				else:
 					missed = 0
 					out.append(one)
+					there.append(one)
 		return out
 	var spots := []
 	for r in range(floori(box.position.y), ceili(box.end.y)):
@@ -216,9 +218,30 @@ static func fill(rec: Dictionary, kinds: Array, pts: PackedVector2Array, how: St
 		var inside_it := [over.position, over.end, Vector2(over.position.x, over.end.y), Vector2(over.end.x, over.position.y)].all(func(p): return Geometry2D.is_point_in_polygon(p, pts))
 		if not inside_it or rng.randf() > TAKEN[how]:
 			continue
-		var one = _one(rec, there + out, k, at, turn, how, keep, across, down)
+		var one = _one(_near(near, over), there, k, at, turn, how, keep, across, down)
 		if one != null:
 			out.append(one)
+			there.append(one)
+	return out
+
+# The walls by the squares they run through, and those near a piece: a fill asks hundreds of times, on a map of hundreds of walls.
+static func _by_square(walls: Array) -> Dictionary:
+	var out := {}
+	for w in walls:
+		if not (w is Dictionary):
+			continue
+		var a := Walls.a_of(w)
+		var b := Walls.b_of(w)
+		for r in range(floori(minf(a.y, b.y) - 0.01), floori(maxf(a.y, b.y) + 0.01) + 1):
+			for c in range(floori(minf(a.x, b.x) - 0.01), floori(maxf(a.x, b.x) + 0.01) + 1):
+				out.get_or_add(Vector2i(c, r), []).append(w)
+	return out
+
+static func _near(by: Dictionary, box: Rect2) -> Array:
+	var out := []
+	for r in range(floori(box.position.y), floori(box.end.y) + 1):
+		for c in range(floori(box.position.x), floori(box.end.x) + 1):
+			out.append_array(by.get(Vector2i(c, r), []))
 	return out
 
 # The next one of a stroke, where the finger is now (there: the pieces so far, good()'s); null: too near another, or no room.
@@ -227,16 +250,36 @@ static func next(rec: Dictionary, there: Array, kinds: Array, at: Vector2, how: 
 		return null
 	var k := str(kinds[rng.randi() % kinds.size()])
 	if grows(k):
-		return _one(rec, there, k, at, 90.0 * (rng.randi() % 4), how, keep, across, down)
+		return _grown(_by_square(Walls.of(rec)), there, k, at, 90.0 * (rng.randi() % 4), how, keep, across, down)
 	var turn := float(turns.get(k, 0))
 	var mid := spot(k, turn, at)
 	var near := Rect2(mid, Vector2.ZERO).grow_individual(FREE[how], FREE[how], FREE[how], FREE[how])
 	near = Rect2(near.position - sides(k, turn) / 2.0, near.size + sides(k, turn)).grow(-0.05)
 	if FREE[how] and there.any(func(o): return not grows(str(o.k)) and near.intersects(Rect2(at_of(o) - sides(str(o.k), float(o.get("turn", 0))) / 2.0, sides(str(o.k), float(o.get("turn", 0)))).grow(-0.05))):
 		return null
-	return _one(rec, there, k, mid, turn, how, keep, across, down)
+	return _one(Walls.of(rec), there, k, mid, turn, how, keep, across, down)
 
-static func _one(rec: Dictionary, there: Array, k: String, at: Vector2, turn: float, how: String, keep: Array, across: int, down: int) -> Variant:
+# A tree or a bush there; in a passage just as wide as it is, in the middle of that: its only place, never found by chance.
+static func _grown(by: Dictionary, there: Array, k: String, at: Vector2, turn: float, how: String, keep: Array, across: int, down: int) -> Variant:
+	var s := size_of(k)
+	var walls := _near(by, Rect2(at - s / 2.0, s).grow(0.5)) if by.size() else []
+	if walls.is_empty() or not _in_wall(walls, Rect2(at - s / 2.0, s).grow(-0.02)):
+		return _one([], there, k, at, turn, how, keep, across, down)
+	var one = null
+	var mid := (at - s / 2.0).round() + s / 2.0
+	for to in [[Vector2(mid.x, at.y), Vector2.RIGHT], [Vector2(at.x, mid.y), Vector2.DOWN]]:
+		var box := Rect2(to[0] - s / 2.0, s).grow(-0.02)
+		if [-0.1, 0.1].all(func(d): return _in_wall(walls, Rect2(box.position + to[1] * d, box.size))):
+			one = _one(walls, there, k, to[0], turn, how, keep, across, down)
+			if one != null:
+				return one
+	return null
+
+static func _in_wall(walls: Array, box: Rect2) -> bool:
+	return Walls.line_blocked(walls, box.position, box.end, true) or Walls.line_blocked(walls, Vector2(box.end.x, box.position.y), Vector2(box.position.x, box.end.y), true)
+
+# walls: the map's, or those near it.
+static func _one(walls: Array, there: Array, k: String, at: Vector2, turn: float, how: String, keep: Array, across: int, down: int) -> Variant:
 	if across > 0 and down > 0 and not inside(k, turn, at, across, down).is_equal_approx(at):
 		return null
 	var s := sides(k, turn)
@@ -253,8 +296,7 @@ static func _one(rec: Dictionary, there: Array, k: String, at: Vector2, turn: fl
 			var so := sides(ko, float(o.get("turn", 0)))
 			if mine.intersects(Rect2(at_of(o) - so / 2.0, so).grow(slack)):
 				return null
-	var walls := Walls.of(rec)
-	if walls.size() and (Walls.line_blocked(walls, mine.position, mine.end, true) or Walls.line_blocked(walls, Vector2(mine.end.x, mine.position.y), Vector2(mine.position.x, mine.end.y), true)):
+	if walls.size() and _in_wall(walls, mine.grow(-0.02) if grows(k) else mine):  # (one that grows may touch it)
 		return null
 	return make(k, at, turn)
 
