@@ -82,12 +82,9 @@ static func ext_of(b: PackedByteArray) -> String:
 # A picture made ready to send: at most SIDE long, a JPEG (WebP when parts of it are see-through, a
 # torn map's edge). Empty when the bytes aren't a picture the app reads. Safe on a worker thread.
 static func shrink(b: PackedByteArray) -> PackedByteArray:
-	var img: Image = Portraits.image_from_bytes(b)
+	var img: Image = Portraits.image_from_bytes(b, SIDE)
 	if img == null:
 		return PackedByteArray()
-	var k := float(SIDE) / maxi(img.get_width(), img.get_height())
-	if k < 1.0:
-		img.resize(maxi(1, int(img.get_width() * k)), maxi(1, int(img.get_height() * k)), Image.INTERPOLATE_LANCZOS)
 	if img.detect_alpha() != Image.ALPHA_NONE:
 		return img.save_webp_to_buffer(true, 0.85)
 	img.convert(Image.FORMAT_RGB8)
@@ -104,13 +101,9 @@ static func texture(h: Dictionary, side := 0) -> Texture2D:
 	var p := path_of(h)
 	if not (b is PackedByteArray) and p == "":
 		return null
-	var img: Image = Portraits.image_from_bytes(b if b is PackedByteArray else FileAccess.get_file_as_bytes(p))
+	var img: Image = Portraits.image_from_bytes(b if b is PackedByteArray else FileAccess.get_file_as_bytes(p), side)
 	if img == null:
 		return null
-	if side > 0:
-		var k := float(side) / maxi(img.get_width(), img.get_height())
-		if k < 1.0:
-			img.resize(maxi(1, int(img.get_width() * k)), maxi(1, int(img.get_height() * k)), Image.INTERPOLATE_LANCZOS)
 	var tex := ImageTexture.create_from_image(img)
 	if side > 0:
 		if _small.size() > 60:

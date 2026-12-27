@@ -88,13 +88,7 @@ static func list_photos(dir: String, limit := 0) -> Array:
 
 # A small copy of a picture for the browser's grid (longest side `side` pixels).
 static func thumbnail(path: String, side := 256) -> Image:
-	var img := Portraits.image_from_bytes(FileAccess.get_file_as_bytes(path))
-	if img == null:
-		return null
-	var k := float(side) / maxf(img.get_width(), img.get_height())
-	if k < 1.0:
-		img.resize(maxi(1, int(img.get_width() * k)), maxi(1, int(img.get_height() * k)), Image.INTERPOLATE_BILINEAR)
-	return img
+	return Portraits.image_from_bytes(FileAccess.get_file_as_bytes(path), side, Image.INTERPOLATE_BILINEAR)
 
 # ---------- edges and corners ----------
 # Corners are in the photo's pixels, clockwise from the top-left of the map: TL, TR, BR, BL.

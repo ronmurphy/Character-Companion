@@ -8,7 +8,7 @@ const Hide := preload("res://core/hide.gd")
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
-const ALL_OF_THEM := 66
+const ALL_OF_THEM := 69
 
 var mv  # the wide map (a member: a lambda keeps a local's value from when it was made)
 
@@ -579,10 +579,10 @@ func _two_hands() -> void:
 
 # ---------- a phone's photo, stored on its side ----------
 
-# 60 × 30 as stored, its left half red; held upright (EXIF 6: a quarter to the right): 30 × 60, the top half red.
-func _held() -> PackedByteArray:
-	var img := Image.create(60, 30, false, Image.FORMAT_RGB8)
-	img.fill_rect(Rect2i(0, 0, 30, 30), Color.RED)
+# 60 × 30 as stored (k times as big), its left half red; held upright (EXIF 6: a quarter to the right): 30 × 60, the top half red.
+func _held(k := 1) -> PackedByteArray:
+	var img := Image.create(60 * k, 30 * k, false, Image.FORMAT_RGB8)
+	img.fill_rect(Rect2i(0, 0, 30 * k, 30 * k), Color.RED)
 	var exif := "Exif".to_ascii_buffer() + PackedByteArray([0, 0]) + "II".to_ascii_buffer() + PackedByteArray([42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0])
 	return PackedByteArray([0xFF, 0xD8, 0xFF, 0xE1, 0, exif.size() + 2]) + exif + img.save_jpg_to_buffer(0.95).slice(2)
 
@@ -613,6 +613,33 @@ func _on_its_side() -> void:
 	ok("…opened, and as the agent is asked to find its border", up.call(w._photo) and shown.size() == 1 and up.call(shown[0]), [w._photo, shown])
 	w.queue_free()
 	await _frames()
+	# A 12 MP one. Turned before it was made small, with Godot's own turn, it took 50 times as long as one stored upright.
+	b = _held(80)
+	var flat := b.slice(0, 2) + b.slice(4 + (b[4] << 8 | b[5]))  # (the same without its EXIF)
+	var MP = load("res://core/map_photo.gd")
+	var ms := func(what: Callable) -> int:  # the best of three: other checks run beside this one
+		return range(3).map(func(_i): var t := Time.get_ticks_usec(); what.call(); return Time.get_ticks_usec() - t).min() / 1000
+	FileAccess.open(p, FileAccess.WRITE).store_buffer(b)
+	var small: Image = MP.thumbnail(p, 240)
+	var turned_ms: int = ms.call(func(): MP.thumbnail(p, 240))
+	FileAccess.open(p, FileAccess.WRITE).store_buffer(flat)
+	var flat_ms: int = ms.call(func(): MP.thumbnail(p, 240))
+	ok("a 12 MP photo held upright: its small picture upright, about as quick as one that needn't be turned", up.call(small) and small.get_height() == 240 and turned_ms < 4 * flat_ms + 20, [small, turned_ms, flat_ms])
+	var whole := Pics.image_from_bytes(b)
+	turned_ms = ms.call(func(): Pics.image_from_bytes(b))
+	var godots: int = ms.call(func(): Pics.image_from_bytes(flat).rotate_90(CLOCKWISE))
+	ok("…turned at its full size (the map's photo, opened): far quicker than Godot's own turn", up.call(whole) and whole.get_height() == 4800 and turned_ms * 2 < godots, [whole, turned_ms, godots])
+	var same := true
+	var odd := Image.create(7, 4, false, Image.FORMAT_RGB8)
+	for i in 28:
+		odd.set_pixel(i % 7, i / 7, Color8(i * 9, 255 - i * 9, i))
+	for right in [true, false]:
+		var a: Image = odd.duplicate()
+		var g: Image = odd.duplicate()
+		Pics._quarter(a, right)
+		g.rotate_90(CLOCKWISE if right else COUNTERCLOCKWISE)
+		same = same and a.get_size() == g.get_size() and a.get_data() == g.get_data()
+	ok("…to the right and the left, dot for dot as Godot's", same)
 
 # ---------- the turn strip, while a spell's area is placed and the screen turns ----------
 
