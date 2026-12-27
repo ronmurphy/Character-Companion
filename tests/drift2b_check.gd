@@ -8,7 +8,7 @@ const Hide := preload("res://core/hide.gd")
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
-const ALL_OF_THEM := 65
+const ALL_OF_THEM := 66
 
 var mv  # the wide map (a member: a lambda keeps a local's value from when it was made)
 
@@ -30,6 +30,7 @@ func _run() -> void:
 	_screen_on()
 	_two_hands()
 	await _on_its_side()
+	await _strip_back(net)
 	net.fight = {}
 	net.role = ""
 	await _frames()
@@ -611,4 +612,32 @@ func _on_its_side() -> void:
 	w._ask_agent()
 	ok("…opened, and as the agent is asked to find its border", up.call(w._photo) and shown.size() == 1 and up.call(shown[0]), [w._photo, shown])
 	w.queue_free()
+	await _frames()
+
+# ---------- the turn strip, while a spell's area is placed and the screen turns ----------
+
+class Strip extends Control:  # in the turn strip's place
+	func covered_bottom(_over: Rect2) -> float: return -INF
+	func clear_of(want: Rect2) -> Rect2: return want
+	func mark_dirty() -> void: pass
+
+func _strip_back(net) -> void:
+	_my_go(net)
+	await _wide(net)
+	var strip := Strip.new()
+	strip.add_to_group("cc_turn_ui")
+	root.add_child(strip)
+	mv.size = Vector2(900, 400)
+	await _frames()
+	preload("res://ui/area_place.gd").ask(self, Themes.get_theme("obsidian"), {"shape": "sphere", "size": 20, "range": 150, "title": "Fireball"}, 0)
+	var seen := []
+	for y in [400, 900, 400]:
+		mv.size = Vector2(900, y)
+		await _frames()
+		seen.append(strip.visible)
+	mv.area_place._finish({"cancel": true})
+	seen.append(strip.visible)
+	ok("placing an area on a phone on its side, turned upright and back: the strip away, there, away; there once placed", seen == [false, true, false, true], seen)
+	strip.free()
+	mv.queue_free()
 	await _frames()

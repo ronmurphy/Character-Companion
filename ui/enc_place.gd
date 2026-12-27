@@ -14,6 +14,7 @@ const K := preload("res://ui/kit.gd")
 const MapPrep := preload("res://core/map_prep.gd")
 const Walls := preload("res://core/walls.gd")
 const Monsters := preload("res://core/monsters.gd")
+const AreaPlace := preload("res://ui/area_place.gd")
 
 var mv  # the map (ui/map_view.gd)
 var rec: Dictionary  # its map's record: another map shown closes this (Antigravity's review, 2026-12-13)
@@ -57,7 +58,7 @@ func _start() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mv.area_place = self
 	_short = mv.size.y < 560 * K.S
-	_hide_turn()
+	AreaPlace.make_way(get_tree(), _hid, _short)
 	_build_bar()
 	mv._canvas.queue_redraw()
 
@@ -461,8 +462,7 @@ func _process(_d: float) -> void:
 	var short: bool = mv.size.y < 560 * K.S
 	if short != _short:
 		_short = short
-		_show_turn()
-		_hide_turn()
+		AreaPlace.make_way(get_tree(), _hid, _short)
 		_build_bar()
 		return
 	var now := [mv._off, mv._scale, mv.size, _bar.size.y, mv.avoid, mv.free_span()]  # a card, the rail or the column too (batch 7)
@@ -565,7 +565,7 @@ func _finish() -> void:
 	if _over:
 		return
 	_over = true
-	_show_turn()
+	AreaPlace.make_way(get_tree(), _hid, false)
 	if is_instance_valid(mv):
 		if mv.area_place == self:
 			mv.area_place = null
@@ -573,23 +573,8 @@ func _finish() -> void:
 		mv._canvas.queue_redraw()
 	queue_free()
 
-# A phone on its side: the turn strip makes way for the bar (it comes back when this closes).
-func _hide_turn() -> void:
-	if not _short:
-		return
-	for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
-		if tu.visible:
-			tu.visible = false
-			_hid.append(tu)
-
-func _show_turn() -> void:
-	for tu in _hid:
-		if is_instance_valid(tu):
-			tu.visible = true
-	_hid.clear()
-
 func _exit_tree() -> void:
-	_show_turn()
+	AreaPlace.make_way(get_tree(), _hid, false)
 	_over = true
 	if is_instance_valid(mv) and mv.area_place == self:
 		mv.area_place = null
