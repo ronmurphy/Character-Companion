@@ -10,10 +10,12 @@
 #   var s = SeenWalls.new()
 #   s.look(rec, their token, their darkvision in feet)   when something may have changed (cheap when nothing did)
 #   s.step(2000)                                          each frame while s.busy(): a phone does a big map bit by bit
-#   s.changed → s.out(): {walls, rooms, lights, light, fog, wall_tex, door_tex}
+#   Furniture (core/things.gd) counts once they saw any square of it, and is where they last saw it.
+#   s.changed → s.out(): {walls, rooms, lights, things, light, fog, wall_tex, door_tex}
 extends RefCounted
 
 const Walls := preload("res://core/walls.gd")
+const Things := preload("res://core/things.gd")
 const MP := preload("res://core/map_photo.gd")
 
 const PIECE := 0.5  # squares: a wall is seen piece by piece
@@ -24,6 +26,7 @@ var changed := false  # there's more, or something looks different, since out() 
 var _walls := {}  # "a|b" → {w: the wall as last seen, n: its pieces, seen: a byte a piece}
 var _rooms := {}  # room id → {h: its shape's hash, n, seen}
 var _lights := {}  # where one was seen → the light
+var _things := {}  # id → the piece of furniture as last seen
 var _key := []  # what the last look was at
 var _job := {}
 var _rec := {}  # the map they look at (out: its rooms and its own look)
@@ -74,7 +77,7 @@ func busy() -> bool:
 
 # Looks round from their token (me; {} or not on the map: nothing is seen). vision: their darkvision in feet.
 func look(rec: Dictionary, me: Dictionary, vision := 0) -> void:
-	if busy() or not me.has("c") or (Walls.of(rec).is_empty() and Walls.lights_of(rec).is_empty() and _walls.is_empty()):
+	if busy() or not me.has("c") or (Walls.of(rec).is_empty() and Walls.lights_of(rec).is_empty() and Things.of(rec).is_empty() and _walls.is_empty() and _things.is_empty()):
 		return
 	_rec = rec
 	var Shade = load("res://ui/fx/map_shade.gd")
@@ -88,7 +91,7 @@ func look(rec: Dictionary, me: Dictionary, vision := 0) -> void:
 	var at: Vector2 = Shade.mid(me)
 	var sn = rec.get("seen")
 	var fogged := Walls.fog_on(rec)
-	var key := [wh, Walls.door_tex(rec), Walls.wall_tex(rec), at, base, lights.hash(), Walls.lights_of(rec).hash(), Walls.rooms_of(rec).hash(), fogged, Walls.explore_on(rec),
+	var key := [wh, Walls.door_tex(rec), Walls.wall_tex(rec), at, base, lights.hash(), Walls.lights_of(rec).hash(), Things.of(rec).hash(), Walls.rooms_of(rec).hash(), fogged, Walls.explore_on(rec),
 		str(sn.get("d", "")).hash() if sn is Dictionary else 0, Walls.fog_areas_of(rec).hash(), vision if dark else 0, Walls.dv_mode(rec)]
 	if key == _key:
 		return
@@ -127,7 +130,7 @@ func look(rec: Dictionary, me: Dictionary, vision := 0) -> void:
 		_fog = null
 		_fog_key = []
 	_job = {"task": task, "asks": asks, "got": los, "los": PackedVector2Array(), "box": Rect2(), "lit": lit, "dark": dark, "explore": Walls.explore_on(rec), "cells": cells, "areas": areas, "span": span,
-		"walls": _plain, "rooms": Walls.rooms_of(rec).duplicate(true), "lights": Walls.lights_of(rec).duplicate(true), "i": 0, "left": _walls.keys(), "stage": -1, "now": {}}
+		"walls": _plain, "rooms": Walls.rooms_of(rec).duplicate(true), "lights": Walls.lights_of(rec).duplicate(true), "things": Things.good(rec).duplicate(true), "i": 0, "left": _walls.keys(), "stage": -1, "now": {}}
 
 static func _reaches(walls: Array, asks: Array, out_: Array) -> void:
 	for q in asks:
@@ -175,7 +178,9 @@ func step(us := 0) -> void:
 			2:
 				if not _room(list[j.i], t0 + us if us > 0 else 0):
 					return
-			3: _all_lights()
+			3:
+				_all_lights()
+				_all_things()
 		j.i += 1
 		if us > 0 and Time.get_ticks_usec() - t0 >= us:
 			return
@@ -326,6 +331,23 @@ func _all_lights() -> void:
 func _light_seen(at: Vector2) -> bool:
 	return [Vector2.ZERO, Vector2(0.1, 0), Vector2(-0.1, 0), Vector2(0, 0.1), Vector2(0, -0.1)].any(func(o): return _sees(at + o))
 
+# The furniture: new, moved or put out is only known once they see it there; gone, once they see its place without it.
+func _all_things() -> void:
+	var here := {}
+	for x in _job.things:
+		here[str(x.get("id", ""))] = x
+	for id in here.keys() + _things.keys().filter(func(k): return not here.has(k)):
+		var now: Dictionary = here.get(id, {})
+		var was: Dictionary = _things.get(id, {})
+		if now == was:
+			continue
+		if now.size() and Things.mids(now).any(_sees):
+			_things[id] = now
+			changed = true
+		elif was.size() and Things.mids(was).any(_sees):
+			_things.erase(id)
+			changed = true
+
 # All of it that they've seen, as the history's walls line has it.
 func out() -> Dictionary:
 	changed = false
@@ -363,5 +385,5 @@ func out() -> Dictionary:
 				walls.append(x)
 				from = -1
 	var dt := Walls.door_tex(rec)
-	return {"walls": walls, "rooms": rooms, "lights": _lights.values().duplicate(true), "light": Walls.place(rec), "fog": Walls.fog_on(rec),
+	return {"walls": walls, "rooms": rooms, "lights": _lights.values().duplicate(true), "things": _things.values().duplicate(true), "light": Walls.place(rec), "fog": Walls.fog_on(rec),
 		"wall_tex": Walls.wall_tex(rec), "door_tex": "oak" if dt == "secret" else dt}

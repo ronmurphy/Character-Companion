@@ -45,6 +45,7 @@ const Reminders := preload("res://core/reminders.gd")
 const Lasting := preload("res://core/lasting.gd")
 const Bodies := preload("res://core/bodies.gd")
 const Walls := preload("res://core/walls.gd")
+const Things := preload("res://core/things.gd")
 const Edition := preload("res://core/edition.gd")
 const Monsters := preload("res://core/monsters.gd")
 const U := preload("res://core/util.gd")
@@ -9562,12 +9563,12 @@ func walls_changed(rec: Dictionary) -> void:
 	var rooms: Array = Walls.rooms_of(rec)
 	if role == "host" and file == shared_file:
 		_lift_seen(rec)  # a door opened, a light put down, Explore switched on: what the players see now
-		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])), "rough": Walls.clean_nogo(rec.get("rough", [])),
+		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "things": Things.of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])), "rough": Walls.clean_nogo(rec.get("rough", [])),
 			"explore": rec.get("explore", false) == true, "seen": Walls.clean_seen(rec.get("seen")), "fog_areas": Walls.clean_fog_areas(Walls.fog_areas_of(rec)), "fog_see": Walls.fog_see(rec),
 			"wall_tex": Walls.wall_tex(rec), "door_tex": Walls.door_tex(rec)}
 		_to_all(msg)
 	elif role == "guest" and is_dm() and file == shared_file:
-		var msg := {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])), "rough": Walls.clean_nogo(rec.get("rough", [])),
+		var msg := {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "things": Things.of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])), "rough": Walls.clean_nogo(rec.get("rough", [])),
 			"explore": rec.get("explore", false) == true, "fog_areas": Walls.clean_fog_areas(Walls.fog_areas_of(rec)), "fog_see": Walls.fog_see(rec),
 			"wall_tex": Walls.wall_tex(rec), "door_tex": Walls.door_tex(rec)}
 		# What's lifted only when the DM changed it (Cover it all again, Undo): else the host keeps
@@ -10100,7 +10101,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 				host_rec()["lights"] = Walls.clean_lights(m.get("lights", []))
 				host_rec()["dv"] = Walls.dv_mode(m)
 				host_rec()["nogo"] = Walls.clean_nogo(m.get("nogo", []))
-				if m.has("rough"):  # (an older DM app sends none: kept)
+				if m.has("things"):  # (an older DM app sends none: kept)
+					host_rec()["things"] = Things.clean(m.get("things"))
+				if m.has("rough"):  # (the same)
 					host_rec()["rough"] = Walls.clean_nogo(m.get("rough"))
 				host_rec()["wall_tex"] = Walls.wall_tex(m)
 				host_rec()["door_tex"] = Walls.door_tex(m)
@@ -11103,6 +11106,7 @@ func _guest_message(m: Dictionary) -> void:
 					r["fog"] = m.get("fog", false) == true
 					r["light"] = Walls.place(m)
 					r["lights"] = Walls.clean_lights(m.get("lights", []))
+					r["things"] = Things.clean(m.get("things", []))
 					r["dv"] = Walls.dv_mode(m)
 					r["nogo"] = Walls.clean_nogo(m.get("nogo", []))
 					r["rough"] = Walls.clean_nogo(m.get("rough", []))

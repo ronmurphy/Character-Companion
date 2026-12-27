@@ -23,6 +23,8 @@ const DoorCard := preload("res://ui/door_card.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
 const NameTags := preload("res://ui/name_tags.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
+const MapThings := preload("res://ui/fx/map_things.gd")
+const Things := preload("res://core/things.gd")
 const Textures3D := preload("res://ui/textures_3d.gd")
 
 static var CFG_PATH := "user://app.cfg"
@@ -102,6 +104,8 @@ var _cam: Camera3D
 var _floor_root: Node3D
 var _reach_root: Node3D
 var _walls_root: Node3D
+var _things_root: Node3D  # the furniture (_sync_things)
+var _things_sig := []
 var _auras_root: Node3D
 var _tokens_root: Node3D
 var _targets_root: Node3D
@@ -290,7 +294,7 @@ func _check_external_changes() -> void:
 	var net = TableNet.running(get_tree())
 	var fsig := [net.fight.get("round"), net.fight.get("cur"), net.aims_now()] if net != null else []
 	var covered := _is_covered_by_page()
-	var sig := [MP.map_file(rec), mv._sel, tsig, Walls.of(rec).hash(), Walls.rooms_of(rec).hash(), Walls.lights_of(rec).hash(),
+	var sig := [MP.map_file(rec), mv._sel, tsig, Walls.of(rec).hash(), Walls.rooms_of(rec).hash(), Walls.lights_of(rec).hash(), Things.of(rec).hash(),
 		Walls.fog_on(rec), Walls.place(rec), mv._ruler_on, mv._ruler, mv._bursts.size(), mv._swings.size(), mv._points.size(),
 		mv.avoid, mv.area_place != null, mv._drawing(), covered, fsig, _fig_count]
 	if sig != _watch_sig:
@@ -497,12 +501,13 @@ func _build_viewport_3d() -> void:
 	_floor_root = Node3D.new()
 	_reach_root = Node3D.new()
 	_walls_root = Node3D.new()
+	_things_root = Node3D.new()
 	_auras_root = Node3D.new()
 	_tokens_root = Node3D.new()
 	_targets_root = Node3D.new()
 	_points_root = Node3D.new()
 	_fx_root = Node3D.new()
-	for g in [_floor_root, _reach_root, _walls_root, _auras_root, _tokens_root, _targets_root, _points_root, _fx_root]:
+	for g in [_floor_root, _reach_root, _walls_root, _things_root, _auras_root, _tokens_root, _targets_root, _points_root, _fx_root]:
 		_root3d.add_child(g)
 
 func _base_3d_scale() -> float:
@@ -833,6 +838,8 @@ func _sync_scene(_delta: float) -> void:
 	_sync_walls(rec)
 	_update_cutaway_walls()
 	_scene_mark("walls")
+	_sync_things(rec)
+	_scene_mark("furniture")
 	_sync_tokens(rec, toks)
 	_scene_mark("tokens")
 	_update_active_torch_lights()
@@ -1090,7 +1097,8 @@ func _sync_floor_and_fog(rec: Dictionary) -> void:
 			var l_names := ["mask", "sight", "pic", "has_sight", "squares", "soft", "see", "dim_clear", "sight_gain", "los", "has_los", "memo", "has_memo", "warm"]
 			var l_vals := []
 			for p_name in l_names:
-				l_vals.append(src_l.get_shader_parameter(p_name))
+				# (Its picture without the furniture, which stands up here.)
+				l_vals.append(shade.under("floor", rec, tex) if p_name == "pic" and not shade.dm else src_l.get_shader_parameter(p_name))
 			if l_vals != _light_uni_sig:
 				_light_uni_sig = l_vals
 				for pi in l_names.size():
@@ -1579,7 +1587,7 @@ func _sync_walls(rec: Dictionary) -> void:
 			c.queue_free()
 	_wall_entries.clear()
 	_door_boxes.clear()
-	_torch_omni_entries.clear()
+	_torch_omni_entries = _torch_omni_entries.filter(func(e): return e.owner == "thing")  # (the fires keep theirs: _sync_things)
 
 	var shade = mv._shade if is_instance_valid(mv._shade) and mv._shade.visible else null
 	if eff_style != "off":
@@ -1663,6 +1671,71 @@ func _sync_walls(rec: Dictionary) -> void:
 		var omni := holder.get_node_or_null("TorchOmni") as OmniLight3D
 		if omni != null:
 			_torch_omni_entries.append({"omni": omni, "pos": at2, "owner": "wall"})
+
+# The furniture (core/things.gd): a model each, as bright as that player sees it, with its flame while it burns.
+func _sync_things(rec: Dictionary) -> void:
+	var shade = mv._shade if is_instance_valid(mv._shade) and mv._shade.visible else null
+	var list := Things.good(rec)
+	var looks := list.map(func(x): return shade.look_at_thing(x) if shade != null else "clear")
+	var day := Walls.place(rec) == "day"
+	var sig := [list.hash(), looks, day, MP.feet(rec)]
+	if sig == _things_sig:
+		return
+	_things_sig = sig
+	for c in _things_root.get_children():
+		_things_root.remove_child(c)
+		c.queue_free()
+	_torch_omni_entries = _torch_omni_entries.filter(func(e): return e.owner != "thing")
+	for i in list.size():
+		if looks[i] == "":
+			continue
+		var x: Dictionary = list[i]
+		var n := MapThings.model(x, looks[i], not _is_mobile())
+		_things_root.add_child(n)
+		if not Things.burns(x) or looks[i] == "memo":
+			continue
+		var f: Array = Things.ALL[x.k].fire
+		var fire := _build_fire(0.7 if x.k == "fireplace" else 1.0)
+		fire.position = Vector3(f[0], f[1], f[2])
+		n.add_child(fire)
+		if not day:
+			var omni := _torch_omni(float(Walls.LIGHTS[Things.FIRE][1]) / maxf(5.0, float(MP.feet(rec))))
+			omni.position = Vector3(f[0], float(f[1]) + 0.5, float(f[2]) + 0.3)
+			n.add_child(omni)
+			_torch_omni_entries.append({"omni": omni, "pos": Things.at_of(x), "owner": "thing"})
+
+# A campfire's flame: two cones, the hot one in front.
+static func _build_fire(s: float) -> Node3D:
+	var n := Node3D.new()
+	n.name = "Fire"
+	for f in [[0.20, 0.62, Color(1.0, 0.45, 0.10), 0.0], [0.13, 0.42, Color(1.0, 0.80, 0.28), 0.06]]:
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.0
+		cone.bottom_radius = f[0] * s
+		cone.height = f[1] * s
+		cone.radial_segments = 12
+		cone.rings = 1
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = f[2]
+		var mi := MeshInstance3D.new()
+		mi.mesh = cone
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3(0, f[1] * s * 0.5 - 0.1, f[3])
+		n.add_child(mi)
+	return n
+
+static func _torch_omni(range_sq: float) -> OmniLight3D:
+	var mob := _is_mobile()
+	var omni := OmniLight3D.new()
+	omni.name = "TorchOmni"
+	omni.light_color = Color(1.0, 0.72, 0.36)
+	omni.light_energy = 0.95
+	omni.omni_range = clampf(range_sq * 0.85, 2.5, 11.0 if mob else 14.0)
+	omni.omni_attenuation = 1.35 if mob else 1.0
+	omni.shadow_enabled = false
+	return omni
 
 static func _get_shared_wall_mat(tex: Texture2D, tint: Color, h_for_uv: float, rough: float) -> StandardMaterial3D:
 	var use_tex := tex if tex != null else Textures3D.wall_tex("stone")
@@ -1964,13 +2037,7 @@ func _build_torch_node(lit: bool, range_sq: float) -> Node3D:
 		fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		n.add_child(fmi)
 
-		var omni := OmniLight3D.new()
-		omni.name = "TorchOmni"
-		omni.light_color = Color(1.0, 0.72, 0.36)
-		omni.light_energy = 0.95
-		omni.omni_range = clampf(range_sq * 0.85, 2.5, 11.0 if mob else 14.0)
-		omni.omni_attenuation = 1.35 if mob else 1.0
-		omni.shadow_enabled = false
+		var omni := _torch_omni(range_sq)
 		omni.position.y = 0.55
 		n.add_child(omni)
 	return n

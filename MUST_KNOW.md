@@ -274,6 +274,9 @@ using it. Reliability matters more than new features: a bad night can lose the t
   names the creature in the turn lines, `line_name` when the line is the DM's alone; `_sightless` in `ui/sheet.gd` for
   what a spell or an attack says). Rules still hold for it: a spell's area sends it to the DM as `"unseen"`, and
   leaving its reach asks the DM quietly (`ui/map_view.gd` `_opp_hush`).
+- **Furniture on a map** (`core/things.gd`, 2026-12-27): `rec.things`, sent beside the lights, only drawn (it blocks
+  nothing yet). A fire that burns is a light in `MapShade.light_list`, not in `Walls.lights_of`. Anything new that
+  lies on the 2D map must also be drawn in `MapShade.under`, or a player with darkvision never sees it.
 - **Cards over every screen:** `ui/hit_card.gd`, `ui/target_pick.gd`, `ui/heal_pick.gd`,
   `ui/opp_card.gd`, `ui/save_ask.gd`, `ui/check_ask.gd`, `ui/check_card.gd`, `ui/save_call.gd`, `ui/door_card.gd`,
   `ui/familiar_note.gd`, `ui/handout_view.gd`.
@@ -407,7 +410,7 @@ later damage asks for, whatever the sheet's copy says: `engine.gd` puts it on). 
   The group's weekly comic is drawn from it. The DM's device writes everything; any other writes only what
   its player may know (`for_player`, `_show_named`): every device gets all the tokens, those under the fog
   too, so a new event or field must not give them away. Of the walls it has what their own token has had in
-  sight (`core/seen_walls.gd`, 2026-12-27), never a secret door. A player's device keeps a copy only when asked
+  sight (`core/seen_walls.gd`, 2026-12-27; the furniture the same), never a secret door. A player's device keeps a copy only when asked
   (`NIGHT_KEY`). `ui/nights.gd` lists them ("Saved nights") and sends one to the player's own computer.
 - **The players' faces** (`core/faces.gd`): every device at a table keeps the others' pictures, one JPEG by
   character name, in `Documents/CharacterCompanion/Players`; the session file has them too (`face`). They stay

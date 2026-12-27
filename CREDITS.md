@@ -44,7 +44,8 @@ stays on the player's device.
 
 The monster token pictures (`art/monsters`), the familiars (`art/familiars`), the weapon, armour, gear, gem and
 magic item pictures (`art/items`) and the wizard's picture (`art/wizard.png`) were made for this app. The sheets
-they were cut from are described in `docs/token-art/` and `docs/item-art/`.
+they were cut from are described in `docs/token-art/` and `docs/item-art/`. The furniture for the maps
+(`art/things`: models and pictures) was made for this app and its sister app Panel Maker (`tools/bake_things.gd`).
 
 ## PDF font widths (Adobe)
 

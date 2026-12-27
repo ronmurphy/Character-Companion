@@ -857,6 +857,7 @@ func _draw_back() -> void:
 			y += sq.y
 	if rough_set().size():
 		RoughGround.draw(c, _rough_set, _sq_px(Vector2.ZERO), sq, Rect2(Vector2.ZERO, c.size), _painting_rough(), K.S)
+	MapThings.draw(c, MapThings.Things.good(current()), _sq_px(Vector2.ZERO), sq, Rect2(Vector2.ZERO, c.size))
 
 func _draw_map_inner() -> void:
 	_follow_column()
@@ -972,6 +973,7 @@ const MapShade := preload("res://ui/fx/map_shade.gd")
 const LightPick := preload("res://ui/light_pick.gd")
 const MapEye := preload("res://ui/map_eye.gd")
 const RoughGround := preload("res://ui/fx/rough_ground.gd")
+const MapThings := preload("res://ui/fx/map_things.gd")
 var _shade: Control  # MapShade
 
 func _fog_update(toks: Array) -> void:

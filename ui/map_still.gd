@@ -18,6 +18,7 @@ const SpellFx := preload("res://ui/fx/spell_fx.gd")
 const AttackFx := preload("res://ui/fx/attack_fx.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
 const RoughGround := preload("res://ui/fx/rough_ground.gd")
+const MapThings := preload("res://ui/fx/map_things.gd")
 const NameTags := preload("res://ui/name_tags.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
 const Fight := preload("res://core/fight.gd")
@@ -50,6 +51,7 @@ var _tap_at = null  # where a press began, while it may still be a tap
 var _tap_far := false  # it moved (a drag) or became a pinch: not a tap
 # Moving your token (the Map screen, ui/table_map.gd): the squares lit, and a line at the top.
 var lit: Dictionary = {}  # Vector2i → true
+var _things := []  # the furniture (core/things.gd)
 var _rough := {}  # rough ground (core/footing.gd): {Vector2i: true}
 var lit_fly := false  # flying: paler, as on the map sideways
 var banner := ""
@@ -112,6 +114,7 @@ func renew(net) -> bool:
 	walls = MapShade.Walls.of(rec)
 	door_look = MapShade.Walls.door_tex(rec)
 	_rough = MapShade.Walls.rough_of(rec)
+	_things = MapThings.Things.good(rec)
 	_stops = MapShade.Walls.sight_walls(rec)
 	sq_feet = MP.feet(rec)
 	_shade_renew(net, rec)
@@ -534,6 +537,7 @@ func _draw_back() -> void:
 	_back.draw_set_transform(Vector2.ZERO)
 	if _rough.size():
 		RoughGround.draw(_back, _rough, _off + g0 * _scale, sq * _scale, Rect2(Vector2.ZERO, size), false, K.S)
+	MapThings.draw(_back, _things, _off + g0 * _scale, sq * _scale, Rect2(Vector2.ZERO, size))
 	if _shade != null:
 		_shade.lay(Rect2(_off, Vector2(tex.get_size()) * _scale))
 

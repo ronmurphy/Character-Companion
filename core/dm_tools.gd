@@ -180,6 +180,10 @@ static func map_text(ch: Dictionary) -> String:
 	L.append("Fog: %s (%d of %d rooms revealed to the players). Light: %s; %d lights put down. Darkvision: %s. No-go squares: %d (monsters' paths go round them; players may still walk there). Rough ground: %d squares (each costs double to walk; everyone sees it)." % [
 		("on, Explore: it lifts wherever the players' tokens see (%d%% seen so far)" % roundi(W.seen_share(rec) * 100.0)) if W.explore_on(rec) else ("on" if W.fog_on(rec) else "off"), shown, rooms.size(), {"day": "daylight", "dim": "dim", "dark": "dark"}.get(W.place(rec), W.place(rec)),
 		W.lights_of(rec).size(), "by the rules" if W.dv_mode(rec) == "rules" else "10 ft", W.nogo_of(rec).size(), W.rough_of(rec).size()])
+	var put: Array = load("res://core/things.gd").good(rec)
+	if put.size():
+		L.append("Furniture put down (only seen: it blocks nothing and holds nothing): %s." % ", ".join(put.map(func(x): return "%s at (%d, %d)%s" % [
+			load("res://core/things.gd").name_of(x).to_lower(), floori(float(x.at[0])), floori(float(x.at[1])), ", out" if x.get("out", false) else ""])))
 	var room_name := func(i: int) -> String: return "outside" if i < 0 else "room %d" % (i + 1)
 	if rooms.size():
 		var rl := []

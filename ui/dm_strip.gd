@@ -23,6 +23,7 @@ extends Control
 
 const K := preload("res://ui/kit.gd")
 const Walls := preload("res://core/walls.gd")
+const Things := preload("res://core/things.gd")
 const MapNotes := preload("res://ui/map_notes.gd")
 const MPhoto := preload("res://core/map_photo.gd")
 const WallCopy := preload("res://ui/wall_copy.gd")
@@ -1412,6 +1413,7 @@ func undo() -> void:
 		mv.current().erase("seen")
 	mv.current()["light"] = str(was.get("light", "day"))
 	mv.current()["lights"] = was.get("lights", [])
+	mv.current()["things"] = was.get("things", [])
 	mv.current()["dv"] = Walls.dv_mode(was)
 	mv.current()["nogo"] = (was.get("nogo", []) as Array).duplicate(true)
 	mv.current()["rough"] = (was.get("rough", []) as Array).duplicate(true)
@@ -1447,7 +1449,7 @@ func _push() -> void:
 		if tk is Dictionary and Walls.token_light(tk) != "":
 			carried[str(tk.get("id", ""))] = Walls.token_light(tk)
 	_undo.append({"walls": _list().duplicate(true), "rooms": _rooms().duplicate(true), "fog": Walls.fog_on(mv.current()),
-		"light": Walls.place(mv.current()), "lights": Walls.lights_of(mv.current()).duplicate(true), "carried": carried, "dv": Walls.dv_mode(mv.current()),
+		"light": Walls.place(mv.current()), "lights": Walls.lights_of(mv.current()).duplicate(true), "things": Things.of(mv.current()).duplicate(true), "carried": carried, "dv": Walls.dv_mode(mv.current()),
 		"nogo": Walls.clean_nogo(mv.current().get("nogo", [])), "rough": Walls.clean_nogo(mv.current().get("rough", [])), "explore": mv.current().get("explore", false) == true, "seen": mv.current().get("seen"),
 		"fog_areas": Walls.fog_areas_of(mv.current()).duplicate(true), "fog_see": Walls.fog_see(mv.current())})
 	if _undo.size() > 60:

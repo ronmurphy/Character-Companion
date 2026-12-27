@@ -7,6 +7,9 @@
 extends Control
 
 const Walls := preload("res://core/walls.gd")
+const Things := preload("res://core/things.gd")
+const MapThings := preload("res://ui/fx/map_things.gd")
+const RoughGround := preload("res://ui/fx/rough_ground.gd")
 const Monsters := preload("res://core/monsters.gd")
 const MP := preload("res://core/map_photo.gd")
 const K := preload("res://ui/kit.gd")
@@ -26,7 +29,11 @@ var _fog: ColorRect
 var _light: ColorRect
 var _fog_key := []
 var _fog_tex: ImageTexture  # fog_img's texture: the fog's mask
+var _memo_img: Image  # …as a picture to ask (look_at_thing)
+var _dim_clear := false  # dim light is as clear as bright to this player (light.gdshader dim_clear)
+var _under := {}  # "all", "floor" → the map's picture with what lies on it (under)
 var _memo_tex: ImageTexture  # Explore's grey memory in the light: _fog_tex, or Walls.memo_image with fog areas
+var _memo_on := false  # Explore's grey memory shows on this screen
 var _light_key := []
 var _sight_key := []
 var _los_key := []
@@ -75,14 +82,15 @@ static func mid(tk: Dictionary) -> Vector2:
 	var n := Monsters.squares(Monsters.token_size(tk))
 	return Vector2(float(tk.get("c", 0)), float(tk.get("r", 0))) + Vector2(n, n) / 2.0
 
-# Every light on the map, for Walls.light_image: the ones put down, and the tokens carrying one.
+# Every light on the map, for Walls.light_image: the ones put down, the fires that burn (core/things.gd), and the tokens
+# carrying one.
 # dm: the DM's map; elsewhere a monster the DM hides (veiled) gives no light either: a torch in an empty square
 # would tell of it.
 static func light_list(rec: Dictionary, toks: Array, feet: float, dm := false) -> Array:
 	var out := []
 	var net = load("res://core/table_net.gd").running(Engine.get_main_loop())
 	var host: bool = net != null and net.role == "host"  # a player who isn't here: only the host has their token, and it isn't on the map
-	for l in Walls.lights_of(rec):
+	for l in Walls.lights_of(rec) + Things.lights(rec):
 		if l is Dictionary and Walls.LIGHTS.has(str(l.get("k", ""))) and l.get("at") is Array:
 			var sz: Array = Walls.LIGHTS[str(l.k)]
 			out.append({"at": Vector2(float(l.at[0]), float(l.at[1])), "bright": sz[0] / feet, "dim": sz[1] / feet})
@@ -114,7 +122,8 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 			remade.append("fog")
 			_fog_tex = ImageTexture.create_from_image(fog_img)
 			# With fog areas, the grey memory only in them (Walls.memo_image).
-			_memo_tex = ImageTexture.create_from_image(Walls.memo_image(rec, fog_img, from, to)) if Walls.areas_on(rec) else _fog_tex
+			_memo_img = Walls.memo_image(rec, fog_img, from, to) if Walls.areas_on(rec) else fog_img
+			_memo_tex = ImageTexture.create_from_image(_memo_img) if Walls.areas_on(rec) else _fog_tex
 			_mat(_fog).set_shader_parameter("mask", _fog_tex)
 			_mat(_fog).set_shader_parameter("squares", to - from)
 		_mat(_fog).set_shader_parameter("see", 1.0 if dm else 0.0)
@@ -165,7 +174,8 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 				if sight_img != null:
 					_mat(_light).set_shader_parameter("sight", ImageTexture.create_from_image(sight_img))
 			_mat(_light).set_shader_parameter("has_sight", 1.0 if sight_img != null else 0.0)
-			_mat(_light).set_shader_parameter("dim_clear", 1.0 if mode == "rules" and vision > 0 else 0.0)
+			_dim_clear = mode == "rules" and vision > 0
+			_mat(_light).set_shader_parameter("dim_clear", 1.0 if _dim_clear else 0.0)
 			_mat(_light).set_shader_parameter("sight_gain", 1.0 if vision > 0 else night_gain())
 		_mat(_light).set_shader_parameter("warm", 0.0 if day_look else 1.0)  # no lights' warmth by day
 		# What this player's token has a line of sight to (the user, 2026-12-10: "i also agree with
@@ -184,7 +194,8 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 		if memo:
 			_mat(_light).set_shader_parameter("memo", _memo_tex)
 		_mat(_light).set_shader_parameter("has_memo", 1.0 if memo else 0.0)
-		_mat(_light).set_shader_parameter("pic", pic)
+		_memo_on = memo
+		_mat(_light).set_shader_parameter("pic", under("all", rec, pic) if not dm else pic)
 		_mat(_light).set_shader_parameter("squares", to - from)
 		_mat(_light).set_shader_parameter("see", 1.0 if dm else 0.0)
 		_light.visible = true
@@ -254,6 +265,75 @@ func sees(p: Vector2) -> bool:
 	if not visible or dm:
 		return true
 	return not ((fog_img != null and not Walls.fog_seen(fog_img, from, to, p)) or (light_img != null and (Walls.light_at(light_img, from, to, p, sight_img) == Walls.DARK or not Walls.in_view(los_img, from, to, p))))
+
+# How a player sees a piece of furniture (core/things.gd), for the 3D map: "clear", "dim", "grey" (darkvision), "memo"
+# (Explore: seen before, not now) or "" (not at all): the best of its squares. The DM sees them all.
+func look_at_thing(x: Dictionary) -> String:
+	if not visible or dm:
+		return "clear"
+	var best := 4
+	for p in Things.mids(x):
+		best = mini(best, _look_at(p))
+	return ["clear", "dim", "grey", "memo", ""][best]
+
+func _look_at(p: Vector2) -> int:
+	if fog_img != null and not Walls.fog_seen(fog_img, from, to, p):
+		return 4
+	if light_img == null:
+		return 0
+	if Walls.in_view(los_img, from, to, p):
+		var l := Walls.light_at(light_img, from, to, p, sight_img)
+		if l == Walls.GREY:
+			return 2
+		if l != Walls.DARK:
+			return 0 if l >= Walls.BRIGHT or _dim_clear else 1
+	return 3 if _memo_on and Walls.fog_seen(_memo_img, from, to, p) else 4
+
+# The map's picture for the grey of darkvision and of Explore's memory, which light.gdshader draws again over all that
+# lies on the map: so with that drawn on it too, or a player in the dark never saw the rough ground and the furniture.
+# which: "all", or "floor" for the 3D map, where the furniture stands up. Drawn once each time something there changes.
+func under(which: String, rec: Dictionary, pic: Texture2D) -> Texture2D:
+	var things := Things.of(rec) if which == "all" else []
+	var rough = rec.get("rough")
+	if pic == null or (things.is_empty() and not (rough is Array and rough.size())):
+		if _under.has(which):
+			_under[which].vp.queue_free()
+			_under.erase(which)
+		return pic
+	if not _under.has(which):
+		var vp := SubViewport.new()
+		vp.name = "Under" + which.capitalize()
+		vp.disable_3d = true
+		vp.gui_disable_input = true
+		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		var c := Control.new()
+		c.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		vp.add_child(c)
+		add_child(vp)
+		_under[which] = {"vp": vp, "c": c, "key": []}
+		c.draw.connect(_draw_under.bind(which, c))
+	var u: Dictionary = _under[which]
+	var key := [pic.get_instance_id(), things.hash(), rough.hash() if rough is Array else 0, from, to]
+	if u.key != key:
+		u.key = key
+		u.merge({"pic": pic, "things": Things.good(rec) if which == "all" else [], "rough": Walls.rough_of(rec)}, true)
+		var s := pic.get_size()
+		u.vp.size = Vector2i((s * minf(1.0, 2048.0 / maxf(s.x, s.y))).ceil())
+		u.c.size = Vector2(u.vp.size)
+		u.c.queue_redraw()
+		u.vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	return u.vp.get_texture()
+
+func _draw_under(which: String, c: Control) -> void:
+	if not _under.has(which) or _under[which].c != c:
+		return  # one on its way out
+	var u: Dictionary = _under[which]
+	var all := Rect2(Vector2.ZERO, Vector2(u.vp.size))
+	u.c.draw_texture_rect(u.pic, all, false)
+	var one: Vector2 = all.size / (to - from)
+	if u.rough.size():
+		RoughGround.draw(u.c, u.rough, -from * one, one, all, false, K.S)
+	MapThings.draw(u.c, u.things, -from * one, one, all, false)
 
 # The doors on a player's map (A, the user's pick, 2026-12-10: mockups/shots/app/door-options.jpg,
 # "so the players know 'this is a door'"): a gold outline over the doorway, the map's own door

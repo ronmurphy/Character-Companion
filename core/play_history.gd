@@ -32,6 +32,7 @@ extends Node
 const VERSION := 2  # 2: walls, the clock, the History's words, a player's own copy (2026-12-24)
 const CombatLog := preload("res://ui/combat_log.gd")
 const Walls := preload("res://core/walls.gd")
+const Things := preload("res://core/things.gd")
 const Clock := preload("res://core/clock.gd")
 const Hurt := preload("res://core/hurt.gd")
 const MapPrep := preload("res://core/map_prep.gd")
@@ -371,7 +372,7 @@ func _put_npc(rec: Dictionary, id: String) -> void:
 		_npcs[id] = x
 		_put({"k": "npc"}.merged(x))
 
-# The DM's: walls and doors, rooms and what's lifted, the lights. By hash: a big map has hundreds.
+# The DM's: walls and doors, rooms and what's lifted, the lights, the furniture (core/things.gd). By hash: a big map has hundreds.
 func _check_walls() -> void:
 	var rec: Dictionary = _net().host_rec()
 	if rec.is_empty():
@@ -380,7 +381,7 @@ func _check_walls() -> void:
 		_look_round(rec)
 		_put_seen()
 		return
-	var now := {"walls": Walls.of(rec), "rooms": Walls.rooms_of(rec), "lights": Walls.lights_of(rec), "light": Walls.place(rec), "fog": Walls.fog_on(rec),
+	var now := {"walls": Walls.of(rec), "rooms": Walls.rooms_of(rec), "lights": Walls.lights_of(rec), "things": Things.of(rec), "light": Walls.place(rec), "fog": Walls.fog_on(rec),
 		"wall_tex": Walls.wall_tex(rec), "door_tex": Walls.door_tex(rec)}  # the map's own look; a room's or a wall's is on it
 	var h := hash([_map_key, now])
 	if h != _walls:
