@@ -334,7 +334,7 @@ func _on_tap(at: Vector2i, tk: Dictionary) -> void:
 	var walled: bool = go and _free and not _reach.has(at) and not _walk_ok(net, from, at, me)
 	if walled:
 		go = false
-	var taken: bool = go and not Fight.in_the_way(net.table_tokens(), me, at).is_empty()  # by one you don't see (_can_stand)
+	var taken: bool = go and not Fight.in_the_way(_here(net), me, at).is_empty()  # by one you don't see (_can_stand)
 	if taken:
 		go = false
 		net.say("walls", "Someone's there already: you can't stop on the same square.", 3)
@@ -481,6 +481,11 @@ func _walk_ok(net, from: Vector2i, to: Vector2i, me: Dictionary) -> bool:
 	var g: Dictionary = rec.get("grid", {}) if rec.get("grid") is Dictionary else {}
 	return Walls.walk_steps(walls, from, to, int(g.get("across", 0)), int(g.get("down", 0)), _pic._span(me) if is_instance_valid(_pic) else 1) >= 0
 
+# Who stands on the map: on the host's, not a player who isn't at the table (ui/map_still.gd doesn't draw them; the map
+# sideways has them on its bench).
+static func _here(net) -> Array:
+	return net.table_tokens().filter(func(tk): return not (tk is Dictionary) or net.present(tk)) if net.role == "host" else net.table_tokens()
+
 # What the ground costs your token and whose squares are closed to it (core/footing.gd), as the map sideways has it.
 func _footing(net, me: Dictionary, at := Vector2i(-1, -1)) -> Dictionary:
 	var hide := {}
@@ -488,7 +493,7 @@ func _footing(net, me: Dictionary, at := Vector2i(-1, -1)) -> Dictionary:
 		for tk in _pic._hid:
 			hide[str(tk.get("id", ""))] = true
 	var fought: bool = net.is_my_turn() or net.jump_now().get("walk", false)
-	return Footing.priced(Footing.of(net, net.host_rec(), me, net.table_tokens(), hide, net.flying(Fight.turn_kit(net.ch, Rules.compute(net.ch)))),
+	return Footing.priced(Footing.of(net, net.host_rec(), me, _here(net), hide, net.flying(Fight.turn_kit(net.ch, Rules.compute(net.ch)))),
 		net.step_cost(at) if fought else 1, net.step_cost(at, true) if fought else 2)
 
 # This turn's feet, not divided by what a square costs.
@@ -514,7 +519,7 @@ func _can_stand(net, q: Vector2i, me: Dictionary) -> bool:
 		return false
 	# One this player doesn't see leaves its square lit, or the gap would tell (_on_tap says someone's there).
 	var hid: Array = _pic._hid.map(func(tk): return str(tk.get("id", ""))) if is_instance_valid(_pic) else []
-	return Fight.in_the_way(net.table_tokens().filter(func(tk): return not (tk is Dictionary and str(tk.get("id", "")) in hid)) if hid.size() else net.table_tokens(), me, q).is_empty()
+	return Fight.in_the_way(_here(net).filter(func(tk): return not (tk is Dictionary and str(tk.get("id", "")) in hid)) if hid.size() else _here(net), me, q).is_empty()
 
 # The move, as the map sideways makes it: this device's map, the turn's feet, and the table told.
 func _move_to(net, me: Dictionary, at: Vector2i) -> void:
