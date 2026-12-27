@@ -527,7 +527,7 @@ func _action_names(net) -> void:
 		var st: Array = await _strip(net, hero("Fighter", 5, [], y))
 		st[1]._action_list()
 		await _frames()
-		var there := [_label("Influence") != null, _label("Study") != null, _label_with("Utilize") != null]
+		var there := [_label_with("Influence") != null, _label("Study") != null, _label_with("Utilize") != null]
 		ok("%s's Action list: %s Influence, Study, Utilize" % [y, "no" if y == "2014" else "has"], there == ([false, false, false] if y == "2014" else [true, true, true]), there)
 		if y == "2024":
 			tap(_up(_label("Study")))

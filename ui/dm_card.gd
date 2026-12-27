@@ -3623,23 +3623,6 @@ static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 		su.name = "StandUp"
 		su.tooltip_text = "Take it back" if up else ("Standing up takes half its speed; crawling costs double" if can else "Not enough movement left to stand up")
 		fl.add_child(su)
-	var fell: bool = mv.is_prone(tk) and int(turn.get("dropped", -1)) == int(turn.get("moved", 0))
-	if fell or (not mv.is_prone(tk) and not "Prone" in load("res://ui/hit_card.gd")._immune_to(Monsters.of(tk)) and (mv.allowed_squares(tk) > 0 or str(tk.get("ed", Monsters.table_year())) != "2024")):
-		var dp: Control = mv._chip(K.L("Dropped prone ✓" if fell else "Drop prone · free", t.fb, 12, t.bg.fill2 if fell else t.accent), func():
-			mv.drop_prone(tk, fell)
-			redraw.call(), fell)
-		dp.name = "DropProne"
-		dp.tooltip_text = "Take it back" if fell else "No action and no movement. Getting up again takes half its speed"
-		fl.add_child(dp)
-	# Climbing or swimming, both years: each foot costs one more, or its own speed for it is what counts.
-	for w in ["climb", "swim"] if not mv.is_prone(tk) else []:
-		var on: bool = mv.way_of(tk) == w
-		var wc: Control = mv._chip(K.L(w.capitalize() + (" ✓" if on else ""), t.fb, 12, t.bg.fill2 if on else t.accent), func():
-			turn["way"] = "" if on else w
-			redraw.call(), on)
-		wc.name = w.capitalize()
-		wc.tooltip_text = ("Its %s speed: %d ft" % [w, mv.way_ft(tk, w)]) if mv.way_ft(tk, w) > 0 else "Each foot costs it one more"
-		fl.add_child(wc)
 	# Whoever it holds comes along, at more feet for each: Let go first, to walk off alone.
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
 	for h in load("res://core/reminders.gd").holds(net, Fight.entry(net.fight, id)) if net != null and net.in_fight() else []:
@@ -3673,6 +3656,24 @@ static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 	fl.add_child(dg)
 	_stance(mv, tk, fl, "Dodging", redraw)
 	_stance(mv, tk, fl, "Reckless", redraw)
+	# Down by choice (map_view.gd drop_prone); a tap again, before it moves on, takes it back.
+	var fell: bool = mv.is_prone(tk) and int(turn.get("dropped", -1)) == int(turn.get("moved", 0))
+	if fell or (not mv.is_prone(tk) and not "Prone" in load("res://ui/hit_card.gd")._immune_to(Monsters.of(tk)) and (mv.allowed_squares(tk) > 0 or str(tk.get("ed", Monsters.table_year())) != "2024")):
+		var dp: Control = mv._chip(K.L("Dropped prone ✓" if fell else "Drop prone · free", t.fb, 12, t.bg.fill2 if fell else t.accent), func():
+			mv.drop_prone(tk, fell)
+			redraw.call(), fell)
+		dp.name = "DropProne"
+		dp.tooltip_text = "Take it back" if fell else "No action and no movement. Getting up again takes half its speed"
+		fl.add_child(dp)
+	# Climbing or swimming, both years: each foot costs one more, or its own speed for it is what counts.
+	for w in ["climb", "swim"] if not mv.is_prone(tk) else []:
+		var on: bool = mv.way_of(tk) == w
+		var wc: Control = mv._chip(K.L(w.capitalize() + (" ✓" if on else ""), t.fb, 12, t.bg.fill2 if on else t.accent), func():
+			turn["way"] = "" if on else w
+			redraw.call(), on)
+		wc.name = w.capitalize()
+		wc.tooltip_text = ("Its %s speed: %d ft" % [w, mv.way_ft(tk, w)]) if mv.way_ft(tk, w) > 0 else "Each foot costs it one more"
+		fl.add_child(wc)
 	return fl
 
 # A chip that lasts till its next turn starts (core/fight.gd _begins). Dodge: attacks on it have disadvantage and its
