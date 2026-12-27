@@ -26,6 +26,7 @@ const DEAD_RED := Color(0.91, 0.2, 0.2)  # as the map sideways (ui/map_view.gd)
 const BAG_GOLD := Color(0.87, 0.66, 0.28)
 
 signal done(r: Dictionary)
+signal sight_changed  # this player's darkvision, with the map open
 signal tapped(at: Vector2i, tk: Dictionary)  # a tap (not a drag): the square, and the token there ({} for none)
 
 var t: Dictionary
@@ -60,6 +61,7 @@ var sq_feet := 5
 var ch: Dictionary = {}  # this player's character (their darkvision)
 var _shade: Control  # the fog and the dark over the picture (ui/fx/map_shade.gd), as on the map sideways
 var _vision := -1  # this player's darkvision in feet, from their sheet (-1: not read yet)
+var _vision_at := 0  # msec: when it was read
 
 static func make(net, ch: Dictionary, theme: Dictionary, chosen: Dictionary = {}) -> Control:
 	if net == null:
@@ -121,6 +123,16 @@ func renew(net) -> bool:
 # named or listed here.
 var _hid: Array = []  # those: an area spell holds them all the same (area_hid), and nobody stops on their square
 
+# Again once a second at most, as the map sideways (ui/map_view.gd _computed): a Darkvision spell or goggles while the map
+# is open (read once, the phone stayed dark until its picture was made anew: 2026-12-26). True when it's another.
+func _read_vision() -> bool:
+	if _vision >= 0 and Time.get_ticks_msec() - _vision_at < 1000:
+		return false
+	_vision_at = Time.get_ticks_msec()
+	var was := _vision
+	_vision = MapShade.darkvision(ch)
+	return _vision != was
+
 func _shade_renew(net, rec: Dictionary) -> void:
 	if _shade == null:
 		_shade = MapShade.new()
@@ -132,8 +144,7 @@ func _shade_renew(net, rec: Dictionary) -> void:
 		if tk is Dictionary and tk.get("me", false):
 			me = tk
 	_hid = []
-	if _vision < 0:
-		_vision = MapShade.darkvision(ch)
+	_read_vision()
 	_shade.renew(rec, toks, tex, -g0 / sq, (Vector2(tex.get_size()) - g0) / sq, dm, me, _vision if not dm else 0)
 	_shade.visible = _shade.fog_img != null or _shade.light_img != null
 	if not dm and not _shade.unseen.is_empty():  # (one the DM hides by hand too, on a map with no fog)
@@ -185,6 +196,9 @@ func _process(d: float) -> void:
 	if _flash_check >= 0.4:
 		_flash_check = 0.0
 		var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
+		if net != null and _shade != null and _shade.visible and not dm_here and _read_vision():
+			renew(net)
+			sight_changed.emit()
 		if net != null:
 			for e in net.combat_log:
 				var id := str(e.get("id", ""))

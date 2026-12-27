@@ -8,7 +8,7 @@ const Hide := preload("res://core/hide.gd")
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
-const ALL_OF_THEM := 39
+const ALL_OF_THEM := 42
 
 var mv  # the wide map (a member: a lambda keeps a local's value from when it was made)
 
@@ -24,6 +24,7 @@ func _run() -> void:
 	await _swirl(net)
 	await _pinched(net)
 	await _healing(net)
+	await _goggles(net)
 	net.fight = {}
 	net.role = ""
 	await _frames()
@@ -329,4 +330,25 @@ func _healing(net) -> void:
 	got = await pics.call()
 	ok("the map there but out of sight: its picture in both windows", got == [true, true], got)
 	mv.queue_free()
+	await _frames()
+
+# ---------- Darkvision gained while the upright phone's map is open ----------
+
+func _goggles(net) -> void:
+	_my_go(net)
+	net.map_in = true
+	net.ch.maps[0]["light"] = "dark"
+	net.ch.maps[0].grid = {"x": 0.0, "y": 0.0, "w": 1.0 / 30, "h": 1.0 / 30, "across": 30, "down": 30}
+	var up = load("res://ui/table_map.gd").new()
+	up.t = Themes.get_theme("obsidian")
+	root.add_child(up)
+	await _frames()
+	var seen := func() -> Array: return up._pic.toks.map(func(tk): return str(tk.id))
+	var chip := func() -> bool: return up._light != null and up._light.find_children("*", "Label", true, false).any(func(l): return l.text == "Darkvision")
+	ok("in the dark with no light: only those beside her", seen.call() == ["eri", "g1", "g2"] and not chip.call(), [seen.call(), chip.call()])
+	net.ch["modifiers"] = net.ch.modifiers + [{"type": "sense", "subType": "darkvision", "value": 60, "from": "Goggles of Night"}]
+	await create_timer(1.6).timeout
+	ok("Darkvision put on with the map open: the goblins there are seen", seen.call() == ["eri", "g1", "g2", "g3"], seen.call())
+	ok("…and the button says so", chip.call())
+	up.queue_free()
 	await _frames()
