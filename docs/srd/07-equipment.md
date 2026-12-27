@@ -124,7 +124,7 @@ Add an item, loot). `equipment` is this section's own. 2024's Attunement and wea
 
 ## What's left, the ones a table meets most often first
 
-1. **Armor and shields go on and off at once**, free, in a fight too. A shield takes the action; armor 1 to 10 minutes.
+1. (Done 2026-12-25: armor and shields take their time in a fight, `core/don.gd`.)
 2. (Done 2026-12-25: Alchemist's Fire keeps burning.)
 3. **Light**: a Bullseye Lantern lights a circle, not a cone (a light on the map has no direction); lighting one takes no
    action.

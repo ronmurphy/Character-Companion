@@ -2912,6 +2912,16 @@ func _figure_names(tk: Dictionary) -> Array:
 	var out := [str(tk.get("name", ""))]
 	if art != "" and (mv._dm_here() or mv.monster_pic(art) != null):
 		out.append(art.replace("-", " "))
+	elif art == "" and not mv._is_monster(tk):
+		# A player with no figure of their own name: their class's (fighter.glb), the one with the most levels.
+		var net2 = TableNet.running(get_tree()) if is_inside_tree() else null
+		var cls := ""
+		if tk.get("me", false):
+			cls = "" if TableNet.is_dm_profile(mv.ch) else TableNet.main_class(mv.ch)
+		elif net2 != null:
+			cls = net2.class_of(str(tk.get("owner", "")))
+		if cls != "":
+			out.append(cls)
 	return out
 
 static func _ready_figure(fig: Dictionary, who: WeakRef) -> void:

@@ -5,6 +5,7 @@
 extends SceneTree
 
 const Figures := preload("res://core/figures.gd")
+const TableNet := preload("res://core/table_net.gd")
 const Lighten := preload("res://core/lighten.gd")
 
 var fails := 0
@@ -426,7 +427,40 @@ func _on_the_map(rec: Dictionary, ch: Dictionary, net, mv, v3, V3) -> void:
 
 	# Names: what the token's picture shows.
 	var me := {"id": "p", "name": "Rowan", "me": true}
-	ok("a druid: by their name", v3._figure_names(me) == ["Rowan"], v3._figure_names(me))
+	ok("a DM's own token has no class", v3._figure_names(me) == ["Rowan"], v3._figure_names(me))
+	var had = mv.ch.get("classes")
+	mv.ch.erase("kind")
+	mv.ch["classes"] = [{"name": "Rogue", "level": 2}, {"name": "Druid", "level": 5}]
+	ok("a druid 5 / rogue 2: by their name, then by the class with the most levels", v3._figure_names(me) == ["Rowan", "Druid"], v3._figure_names(me))
+	ok("equal levels: the first class", TableNet.main_class({"classes": [{"name": "Fighter", "level": 3}, {"name": "Wizard", "level": 3}]}) == "Fighter")
+	ok("no class yet: none", TableNet.main_class({}) == "" and TableNet.main_class({"classes": "x"}) == "")
+	ok("a token with a picture of its own isn't the class", not v3._figure_names({"id": "p", "name": "Rowan", "me": true, "art": "goblin"}).has("Druid"))
+	var kinds := [{"path": "fighter.glb", "words": PackedStringArray(["fighter"]), "inside": PackedStringArray(["fighter"]), "look": 2},
+		{"path": "eri.glb", "words": PackedStringArray(["eri"]), "inside": PackedStringArray(["eri"]), "look": 2}]
+	ok("a model of their own goes before their class's", str(Figures.pick(kinds, ["Eri", "Fighter"]).path) == "eri.glb" and str(Figures.pick(kinds, ["Lyra", "Fighter"]).path) == "fighter.glb")
+	# Another player's: their phone tells the table, the table tells everyone.
+	var hers := {"id": "q", "name": "Eri", "owner": "phone-2"}
+	var peers_were: Dictionary = net.peers
+	var list_was: Array = net._guest_players
+	net.peers = {7: {"state": "in", "char": "Eri", "name": "phone", "device": "phone-2", "tcp": null, "out": []}}
+	ok("an older app doesn't say its class: by name only", v3._figure_names(hers) == ["Eri"], v3._figure_names(hers))
+	net._host_message(7, {"t": "me", "frame": "", "cls": "Fighter"})
+	ok("told by their phone: the host knows", v3._figure_names(hers) == ["Eri", "Fighter"], v3._figure_names(hers))
+	var told: Array = net.players()
+	net.role = "guest"
+	net._guest_players = JSON.parse_string(JSON.stringify(told))
+	ok("…and so does every other player", v3._figure_names(hers) == ["Eri", "Fighter"], v3._figure_names(hers))
+	net._guest_players = [{"id": "phone-2", "cls": ["no", "text"]}]
+	ok("something odd in its place: by name only", v3._figure_names(hers) == ["Eri"], v3._figure_names(hers))
+	net.role = "host"
+	net.peers = peers_were
+	net._guest_players = list_was
+	ok("what this device tells the table has its class", str(net._me_now().get("cls", "?")) == "Druid", net._me_now().get("cls"))
+	mv.ch["kind"] = "dm"
+	if had == null:
+		mv.ch.erase("classes")
+	else:
+		mv.ch["classes"] = had
 	mv.ch["state"] = {"shape": {"key": "dire-wolf"}}
 	ok("in a beast's shape: the beast, and only that", v3._figure_names(me) == ["dire wolf"], v3._figure_names(me))
 	mv.ch.erase("state")

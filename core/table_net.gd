@@ -9189,13 +9189,38 @@ static func _remember(device: String, who: String) -> void:
 	cf.set_value("table", "known", k)
 	cf.save(_cfg())
 
+# The class with the most levels (the first of equals), "" for none: which 3D figure stands for a
+# character with no figure of their own name (ui/map_view_3d.gd). Told to everyone at the table.
+static func main_class(c: Dictionary) -> String:
+	var best := ""
+	var most := 0
+	for k in U.ag(c, "classes"):
+		if k is Dictionary and int(U.num(k.get("level"))) > most:
+			most = int(U.num(k.get("level")))
+			best = clean_class(k.get("name"))
+	return best
+
+static func clean_class(v) -> String:
+	return v.strip_edges().substr(0, 30) if v is String else ""
+
+# The main class of a player at this table, by their device; "" when it isn't known (an older app).
+func class_of(dev: String) -> String:
+	if dev == "":
+		return ""
+	if dev == my_id():
+		return "" if is_dm_profile(ch) else main_class(ch)
+	for pl in players():
+		if pl is Dictionary and str(pl.get("id", "")) == dev:
+			return clean_class(pl.get("cls"))
+	return ""
+
 # This device's frame and portrait as last told: the portrait file's time stands for the picture.
 # ds: down, stable or dead at 0 HP (core/play.gd death_state), for every map between fights too.
 func _me_now() -> Dictionary:
 	var pp: String = load("res://core/portraits.gd").path_for(str(ch.get("id", "")))
 	return {"frame": my_frame(ch), "pic_at": FileAccess.get_modified_time(pp) if FileAccess.file_exists(pp) else 0, "ds": my_down(), "de": _died_e() if not ch.is_empty() and not is_dm_profile(ch) else -1,
 		"aura": [] if ch.is_empty() or is_dm_profile(ch) else Eff.aura_of(ch), "worn": worn_of(ch),
-		"song": 0 if ch.is_empty() or is_dm_profile(ch) else load("res://core/class_play.gd").song(ch), "charm": my_charm(),
+		"song": 0 if ch.is_empty() or is_dm_profile(ch) else load("res://core/class_play.gd").song(ch), "charm": my_charm(), "cls": "" if is_dm_profile(ch) else main_class(ch),
 		"hurt": [] if ch.is_empty() or is_dm_profile(ch) else load("res://core/channel.gd").hurt_of(ch)}  # for a cleric's Preserve Life
 
 # What a character wears and holds, by name, for the night's record (core/play_history.gd; the user,
@@ -9338,9 +9363,10 @@ func _check_me() -> void:
 	var song_was := int(_sent_me.get("song", 0))
 	var charm_was := int(_sent_me.get("charm", 0))
 	var hurt_was = _sent_me.get("hurt")
+	var cls_was := str(_sent_me.get("cls", ""))
 	_sent_me = me
 	if role == "guest" and _tcp != null and status.begins_with("At "):
-		var m := {"t": "me", "frame": me.frame, "ds": me.ds, "de": me.de, "aura": me.aura, "worn": me.worn, "song": me.song, "hurt": me.hurt, "charm": me.charm}
+		var m := {"t": "me", "frame": me.frame, "ds": me.ds, "de": me.de, "aura": me.aura, "worn": me.worn, "song": me.song, "hurt": me.hurt, "charm": me.charm, "cls": me.cls}
 		if pic_changed:
 			m["pic"] = my_pic(ch)
 		_queue(_out, m)
@@ -9362,7 +9388,7 @@ func _check_me() -> void:
 		if me.worn != worn_was or int(me.song) != song_was:
 			_send_players()
 			changed.emit()
-		elif me.hurt != hurt_was or int(me.charm) != charm_was:
+		elif me.hurt != hurt_was or int(me.charm) != charm_was or me.cls != cls_was:
 			_send_players()
 		map_changed.emit()
 
@@ -9836,7 +9862,7 @@ func _send_players() -> void:
 func players() -> Array:
 	if role == "guest":
 		return _guest_players
-	var list := [{"name": char_name(ch), "device": device_name(), "host": true, "id": my_id(), "worn": _sent_me.get("worn", []), "song": int(_sent_me.get("song", 0)), "hurt": _sent_me.get("hurt", []), "charm": int(_sent_me.get("charm", 0))}]
+	var list := [{"name": char_name(ch), "device": device_name(), "host": true, "id": my_id(), "worn": _sent_me.get("worn", []), "song": int(_sent_me.get("song", 0)), "hurt": _sent_me.get("hurt", []), "charm": int(_sent_me.get("charm", 0)), "cls": str(_sent_me.get("cls", ""))}]
 	for id in peers:
 		if peers[id].state == "in":
 			list.append({"name": str(peers[id].char), "device": str(peers[id].name), "away": peers[id].get("away", false), "id": str(peers[id].device)})
@@ -9848,6 +9874,8 @@ func players() -> Array:
 				list[-1]["hurt"] = Channel.clean_hurt(peers[id].hurt)
 			if int(peers[id].get("charm", 0)) > 0:
 				list[-1]["charm"] = int(peers[id].charm)
+			if str(peers[id].get("cls", "")) != "":
+				list[-1]["cls"] = str(peers[id].cls)
 	for d in away:
 		list.append({"name": str(away[d].char), "device": str(away[d].name), "away": true, "id": d})
 	var who := dm_device()
@@ -10116,8 +10144,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 			var wears := clean_worn(m.get("worn"))
 			var sings: int = load("res://core/class_play.gd").song_die(m.get("song"))
 			var charms := int(U.num(m.get("charm")))
-			var charmed: bool = charms != int(p.get("charm", 0))
+			var charmed: bool = charms != int(p.get("charm", 0)) or clean_class(m.get("cls")) != str(p.get("cls", ""))
 			p["charm"] = charms
+			p["cls"] = clean_class(m.get("cls"))
 			if wears != p.get("worn", []) or sings != int(p.get("song", 0)):
 				p["worn"] = wears
 				p["song"] = sings
@@ -10959,7 +10988,10 @@ func _guest_message(m: Dictionary) -> void:
 				passed[_table_id] = Time.get_unix_time_from_system()
 			_leave_quietly()
 		"players":
+			var cls_were := _guest_players.map(func(x): return [x.get("id"), x.get("cls", "")] if x is Dictionary else [])
 			_guest_players = m.get("list", []) if m.get("list") is Array else []
+			if _guest_players.map(func(x): return [x.get("id"), x.get("cls", "")] if x is Dictionary else []) != cls_were:
+				map_changed.emit.call_deferred()  # whose 3D figure stands for whom (class_of)
 			if m.get("house") is Dictionary:
 				house = m.house.duplicate(true)  # the table's rules, the DM's (set_house)
 				_sync_edition()

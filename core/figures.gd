@@ -4,6 +4,7 @@ extends RefCounted
 # the app has no list of names. One stands in for a token when its name fits the token's:
 #   goblin.glb       "Goblin", "Goblin 3", "Goblin Archer"
 #   goblin boss.glb  "Goblin Boss" (more words fit, so it goes before goblin.glb)
+#   fighter.glb      a player whose class it is, when nothing fits the character's own name
 # Panel Maker makes each person in three looks: Joking (big head), Every day, Boss fight (tall, serious).
 # Its files say which ("style"), and call themselves goblin-joking.glb and goblin-boss.glb: the same
 # goblin, so that word isn't part of the name. The player picks the look; one that's missing falls back
