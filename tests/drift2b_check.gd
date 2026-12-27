@@ -8,7 +8,7 @@ const Hide := preload("res://core/hide.gd")
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
-const ALL_OF_THEM := 61
+const ALL_OF_THEM := 65
 
 var mv  # the wide map (a member: a lambda keeps a local's value from when it was made)
 
@@ -29,6 +29,7 @@ func _run() -> void:
 	await _no_answer()
 	_screen_on()
 	_two_hands()
+	await _on_its_side()
 	net.fight = {}
 	net.role = ""
 	await _frames()
@@ -574,3 +575,40 @@ func _two_hands() -> void:
 	it["equipped"] = true
 	var a := atk(hero("Fighter", 5, [it]), "Oathkeeper")
 	ok("a PDF's weapon the free lists don't have keeps its two-handed die", it.weapon.versatile == "1d10" and str(a.get("damage", "")).contains("1d10"), [it.weapon, a])
+
+# ---------- a phone's photo, stored on its side ----------
+
+# 60 × 30 as stored, its left half red; held upright (EXIF 6: a quarter to the right): 30 × 60, the top half red.
+func _held() -> PackedByteArray:
+	var img := Image.create(60, 30, false, Image.FORMAT_RGB8)
+	img.fill_rect(Rect2i(0, 0, 30, 30), Color.RED)
+	var exif := "Exif".to_ascii_buffer() + PackedByteArray([0, 0]) + "II".to_ascii_buffer() + PackedByteArray([42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0])
+	return PackedByteArray([0xFF, 0xD8, 0xFF, 0xE1, 0, exif.size() + 2]) + exif + img.save_jpg_to_buffer(0.95).slice(2)
+
+func _on_its_side() -> void:
+	var up := func(i) -> bool: return i is Image and i.get_height() == 2 * i.get_width() and i.get_pixel(i.get_width() / 2, i.get_height() / 5).r > 0.7 and i.get_pixel(i.get_width() / 2, i.get_height() * 4 / 5).r < 0.3
+	var b := _held()
+	var Pics := preload("res://core/portraits.gd")
+	Pics.dir = out.path_join("portraits")
+	Pics.save_bytes("held", b)
+	var raw := Image.new()  # the file itself, as the agent on the computer reads it
+	var kept := FileAccess.get_file_as_bytes(Pics.path_for("held"))
+	ok("a portrait from the phone's camera stands upright", up.call(Pics.texture("held").get_image()))
+	ok("…in its file too", raw.load_png_from_buffer(kept) == OK and up.call(raw), kept.slice(0, 4))
+	var p := out.path_join("held.jpg")
+	FileAccess.open(p, FileAccess.WRITE).store_buffer(b)
+	ok("a map's photo: its small picture in the list", up.call(load("res://core/map_photo.gd").thumbnail(p, 40)))
+	var w = load("res://ui/map_photo.gd").new().setup({"identity": {"name": "Eri"}, "maps": []}, Themes.get_theme("obsidian"))
+	root.add_child(w)
+	w.size = Vector2(412, 900)
+	var shown := []
+	w.ask_border = func(img: Image, _done: Callable): shown.append(img)
+	w._open_photo(p)
+	var t0 := Time.get_ticks_msec()
+	while w._photo == null and Time.get_ticks_msec() - t0 < 5000:
+		await process_frame
+	await _frames()
+	w._ask_agent()
+	ok("…opened, and as the agent is asked to find its border", up.call(w._photo) and shown.size() == 1 and up.call(shown[0]), [w._photo, shown])
+	w.queue_free()
+	await _frames()

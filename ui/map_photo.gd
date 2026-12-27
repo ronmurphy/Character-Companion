@@ -449,7 +449,7 @@ func _open_photo(path: String) -> void:
 	_clear("Choose a photo", _show_browser)
 	_body.add_child(_note("Opening the photo…"))
 	var th := Thread.new()
-	th.start(func(): return Image.load_from_file(path))
+	th.start(func(): return MP.Portraits.image_from_bytes(FileAccess.get_file_as_bytes(path)))
 	while th.is_alive():
 		await get_tree().process_frame
 	var img = th.wait_to_finish()

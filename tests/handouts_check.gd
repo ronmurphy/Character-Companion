@@ -98,7 +98,7 @@ func _unit(_dir: String) -> void:
 			img = Handouts.Portraits.image_from_bytes(Handouts.shrink(_exif(jpg, how[0], little)))
 			ok("a photo's EXIF turn %d (%s) is followed" % [how[0], "II" if little else "MM"], img.get_size() == how[1] and img.get_pixelv(how[2]).r > 0.7, [img.get_size(), img.get_pixelv(how[2])])
 	var cut := _exif(jpg, 6, true)
-	ok("a cut-off file's EXIF doesn't crash it", range(2, 40).all(func(n): return Handouts.turned(cut.slice(0, n)) >= 1))
+	ok("a cut-off file's EXIF doesn't crash it", range(2, 40).all(func(n): return Handouts.Portraits.turned(cut.slice(0, n)) >= 1))
 
 	var good := {"id": "a1", "sid": "s1", "kind": "letter", "title": "T", "text": "Words", "extra": 1}
 	ok("off the wire: only what a handout has", Handouts.clean(good) == {"id": "a1", "sid": "s1", "kind": "letter", "title": "T", "text": "Words"}, Handouts.clean(good))

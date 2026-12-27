@@ -8,6 +8,7 @@
 extends RefCounted
 
 const U := preload("res://core/util.gd")
+const Portraits := preload("res://core/portraits.gd")
 
 const PHOTO_EXT := ["jpg", "jpeg", "png", "webp"]
 
@@ -87,8 +88,8 @@ static func list_photos(dir: String, limit := 0) -> Array:
 
 # A small copy of a picture for the browser's grid (longest side `side` pixels).
 static func thumbnail(path: String, side := 256) -> Image:
-	var img := Image.load_from_file(path)
-	if img == null or img.is_empty():
+	var img := Portraits.image_from_bytes(FileAccess.get_file_as_bytes(path))
+	if img == null:
 		return null
 	var k := float(side) / maxf(img.get_width(), img.get_height())
 	if k < 1.0:

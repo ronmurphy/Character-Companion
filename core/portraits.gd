@@ -37,7 +37,7 @@ static func remove(id: String) -> void:
 	DirAccess.remove_absolute(path_for(id))
 	_cache.erase(id)
 
-# PNG, JPEG or WebP, by the file's first bytes (D&D Beyond's content type isn't reliable).
+# PNG, JPEG or WebP, by the file's first bytes (D&D Beyond's content type isn't reliable). Upright, as the camera held it.
 static func image_from_bytes(b: PackedByteArray) -> Image:
 	if b.size() < 12:
 		return null
@@ -49,7 +49,40 @@ static func image_from_bytes(b: PackedByteArray) -> Image:
 		err = img.load_jpg_from_buffer(b)
 	elif b.slice(0, 4).get_string_from_ascii() == "RIFF" and b.slice(8, 12).get_string_from_ascii() == "WEBP":
 		err = img.load_webp_from_buffer(b)
-	return img if err == OK and not img.is_empty() else null
+	if err != OK or img.is_empty():
+		return null
+	match turned(b):
+		3: img.rotate_180()
+		6: img.rotate_90(CLOCKWISE)
+		8: img.rotate_90(COUNTERCLOCKWISE)
+	return img
+
+# How a phone's camera held the picture (EXIF's orientation, 1 to 8; 1 when it doesn't say): Godot
+# reads the dots as stored, so a photo taken upright came out on its side.
+static func turned(b: PackedByteArray) -> int:
+	if b.size() < 4 or b[0] != 0xFF or b[1] != 0xD8:
+		return 1
+	var i := 2
+	while i + 4 <= b.size() and b[i] == 0xFF and b[i + 1] != 0xDA:
+		var n := (b[i + 2] << 8) | b[i + 3]
+		if b[i + 1] == 0xE1 and i + 18 <= b.size() and b.slice(i + 4, i + 8).get_string_from_ascii() == "Exif":
+			var at := i + 10  # the TIFF part: its byte order, then where the first list of tags is
+			var end := mini(i + 2 + n, b.size())
+			var little := b[at] == 0x49
+			var num := func(p: int, len_: int) -> int:
+				var v := 0
+				for k in len_:
+					if p + k < end:
+						v |= b[p + k] << (8 * (k if little else len_ - 1 - k))
+				return v
+			var dir_ := at + int(num.call(at + 4, 4))
+			for k in mini(int(num.call(dir_, 2)), 200):
+				var tag := dir_ + 2 + k * 12
+				if tag + 12 <= end and num.call(tag, 2) == 0x0112:
+					return clampi(num.call(tag + 8, 2), 1, 8)
+			return 1
+		i += 2 + maxi(2, n)
+	return 1
 
 # Save picture bytes as the character's portrait (after checking they are an image).
 # Large pictures are scaled down to 400 px (D&D Beyond sometimes sends the full upload).
@@ -57,8 +90,8 @@ static func save_bytes(id: String, b: PackedByteArray) -> bool:
 	var img := image_from_bytes(b)
 	if img == null:
 		return false
-	if maxi(img.get_width(), img.get_height()) > 400:
-		var k := 400.0 / maxi(img.get_width(), img.get_height())
+	if maxi(img.get_width(), img.get_height()) > 400 or turned(b) != 1:  # (a photo on its side is kept upright: the agent reads the file)
+		var k := minf(1.0, 400.0 / maxi(img.get_width(), img.get_height()))
 		img.resize(int(img.get_width() * k), int(img.get_height() * k), Image.INTERPOLATE_LANCZOS)
 		b = img.save_png_to_buffer()
 	DirAccess.make_dir_recursive_absolute(dir)
