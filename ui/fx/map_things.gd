@@ -56,25 +56,52 @@ void fragment() {
 	ROUGHNESS = 0.85;
 }"""
 
-static func material(look: String) -> ShaderMaterial:
-	if not _mats.has(look):
-		var sh: Shader = _mats.values()[0].shader if _mats.size() else Shader.new()
-		if sh.code == "":
-			sh.code = CODE
+# thin: a fine net of holes, to see a token behind it. A shader of its own: holes in the plain one would slow every piece
+# on a phone.
+const NET := """	vec2 p = floor(mod(FRAGCOORD.xy, 4.0));
+	vec2 h = floor(p / 2.0);
+	vec2 q = mod(p, 2.0);
+	if (fract(q.x * 0.5 + q.y * 0.75) + 0.25 * fract(h.x * 0.5 + h.y * 0.75) < 0.7) { discard; }
+"""
+static var _shaders := {}
+
+static func material(look: String, thin := false) -> ShaderMaterial:
+	var key := look + ("-thin" if thin else "")
+	if not _mats.has(key):
+		if not _shaders.has(thin):
+			_shaders[thin] = Shader.new()
+			_shaders[thin].code = CODE.replace("void fragment() {\n", "void fragment() {\n" + (NET if thin else ""))
 		var m := ShaderMaterial.new()
-		m.shader = sh
+		m.shader = _shaders[thin]
 		m.set_shader_parameter("grey", LOOKS[look][0])
 		m.set_shader_parameter("bright", LOOKS[look][1])
-		_mats[look] = m
-	return _mats[look]
+		_mats[key] = m
+	return _mats[key]
 
-static func model(x: Dictionary, look: String, shadow: bool) -> MeshInstance3D:
+static func model(x: Dictionary, look: String, shadow: bool, thin := false) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = "Thing"
 	mi.mesh = mesh(str(x.k))
-	mi.material_override = material(look)
+	mi.material_override = material(look, thin)
 	mi.position = Vector3(Things.at_of(x).x, 0.0, Things.at_of(x).y)
 	mi.rotation.y = -Things.turn_of(x)
+	if not shadow:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+# Many of one kind with one look, drawn in one go.
+static func models(list: Array, look: String, shadow: bool) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh(str(list[0].k))
+	mm.instance_count = list.size()
+	for i in list.size():
+		var at: Vector2 = Things.at_of(list[i])
+		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, -Things.turn_of(list[i])), Vector3(at.x, 0.0, at.y)))
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "Things"
+	mi.multimesh = mm
+	mi.material_override = material(look)
 	if not shadow:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi

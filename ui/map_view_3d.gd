@@ -25,6 +25,7 @@ const NameTags := preload("res://ui/name_tags.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
 const MapThings := preload("res://ui/fx/map_things.gd")
 const Things := preload("res://core/things.gd")
+const Furnish := preload("res://ui/map_furnish.gd")
 const Textures3D := preload("res://ui/textures_3d.gd")
 
 static var CFG_PATH := "user://app.cfg"
@@ -324,6 +325,8 @@ func mark_dirty() -> void:
 # reach BFS, wall visibility spans, token/target meshes or floor shaders (100x lighter on Android drags).
 func mark_cam_dirty() -> void:
 	_cam_dirty = true
+	if mv != null:
+		Furnish.place(mv)  # its card goes with the camera
 	_last_touch_ms = Time.get_ticks_msec()
 	if _active and is_inside_tree():
 		set_process(true)
@@ -647,6 +650,7 @@ func _process(delta: float) -> void:
 	elif _cam_dirty:
 		_apply_camera()
 		_update_cutaway_walls()
+		_thin_things()
 		_update_active_torch_lights()
 		_cam_dirty = false
 		_parts.append(["camera", Time.get_ticks_usec()])
@@ -842,6 +846,7 @@ func _sync_scene(_delta: float) -> void:
 	_scene_mark("furniture")
 	_sync_tokens(rec, toks)
 	_scene_mark("tokens")
+	_thin_things()
 	_update_active_torch_lights()
 	_sync_auras(rec, toks)
 	_sync_targets_and_overlays(rec, toks)
@@ -971,6 +976,19 @@ func screen_to_floor(screen_pos: Vector2, plane_y := 0.0) -> Vector2:
 		t_hit = 12.0
 	var hit := orig + dir * minf(t_hit, 180.0)
 	return Vector2(hit.x, hit.z)
+
+# The piece of furniture under a screen point (its index in the map's things), -1 for none: from the top down, so a tap on
+# a tree's top is that tree and not the floor behind it.
+func pick_thing_at(p: Vector2) -> int:
+	var list := Things.of(mv.current())
+	if list.is_empty():
+		return -1
+	for i in range(12, -1, -1):
+		var y := i * 0.2
+		var at := Things.under(mv.current(), screen_to_floor(p, y))
+		if at >= 0 and MapThings.mesh(str(list[at].k)).get_aabb().end.y >= y:
+			return at
+	return -1
 
 func world_to_screen(world_pos: Vector3) -> Vector2:
 	if not is_instance_valid(_cam) or size.x < 2 or size.y < 2 or _vp.size.x < 2:
@@ -1673,12 +1691,15 @@ func _sync_walls(rec: Dictionary) -> void:
 			_torch_omni_entries.append({"omni": omni, "pos": at2, "owner": "wall"})
 
 # The furniture (core/things.gd): a model each, as bright as that player sees it, with its flame while it burns.
+const THINGS_MANY := 4  # this many alike in a block are drawn as one
+const THINGS_BLOCK := 8.0  # squares: what of a wood the camera doesn't look at is still left out. (150 trees: 153 things for the card to draw, not 622.)
 func _sync_things(rec: Dictionary) -> void:
 	var shade = mv._shade if is_instance_valid(mv._shade) and mv._shade.visible else null
 	var list := Things.good(rec)
 	var looks := list.map(func(x): return shade.look_at_thing(x) if shade != null else "clear")
 	var day := Walls.place(rec) == "day"
-	var sig := [list.hash(), looks, day, MP.feet(rec)]
+	var picked := Furnish.picked(mv)  # the DM's tapped one: a ring round it
+	var sig := [list.hash(), looks, day, MP.feet(rec), picked, _thin]
 	if sig == _things_sig:
 		return
 	_things_sig = sig
@@ -1686,12 +1707,29 @@ func _sync_things(rec: Dictionary) -> void:
 		_things_root.remove_child(c)
 		c.queue_free()
 	_torch_omni_entries = _torch_omni_entries.filter(func(e): return e.owner != "thing")
+	# Many of a kind that look the same (a wood; the user's idea, 2026-12-27: "if many trees are placed, they become a
+	# combined mesh?") are drawn as one, a block of the map at a time. Each stays its own piece to tap, move and take away.
+	var many := {}
 	for i in list.size():
-		if looks[i] == "":
+		if looks[i] != "" and not Things.ALL[list[i].k].has("fire") and not _thin.has(str(list[i].id)) and (picked == "" or str(list[i].id) != picked):
+			var block := [list[i].k, looks[i], (Things.at_of(list[i]) / THINGS_BLOCK).floor()]
+			if not many.has(block):
+				many[block] = []
+			many[block].append(i)
+	var grouped := {}
+	for block in many:
+		if many[block].size() >= THINGS_MANY:
+			_things_root.add_child(MapThings.models(many[block].map(func(i): return list[i]), block[1], not _is_mobile()))
+			for i in many[block]:
+				grouped[i] = true
+	for i in list.size():
+		if looks[i] == "" or grouped.has(i):
 			continue
 		var x: Dictionary = list[i]
-		var n := MapThings.model(x, looks[i], not _is_mobile())
+		var n := MapThings.model(x, looks[i], not _is_mobile(), _thin.has(str(x.id)))
 		_things_root.add_child(n)
+		if picked != "" and str(x.id) == picked:
+			n.add_child(_thing_ring(Things.size_of(x.k).length() / 2.0))
 		if not Things.burns(x) or looks[i] == "memo":
 			continue
 		var f: Array = Things.ALL[x.k].fire
@@ -1703,6 +1741,48 @@ func _sync_things(rec: Dictionary) -> void:
 			omni.position = Vector3(f[0], float(f[1]) + 0.5, float(f[2]) + 0.3)
 			n.add_child(omni)
 			_torch_omni_entries.append({"omni": omni, "pos": Things.at_of(x), "owner": "thing"})
+
+# The tall pieces (a tree) that stand between the camera and a token on this screen: thin, so it's seen through them. One
+# this player can't see has no figure here, so nothing thins for it.
+var _thin := {}  # their ids
+const THING_TALL := 1.3
+
+func _thin_things() -> void:
+	var now := {}
+	var rec: Dictionary = mv.current()
+	var tall := Things.good(rec).filter(func(x): return MapThings.mesh(str(x.k)).get_aabb().end.y >= THING_TALL)
+	if not tall.is_empty() and view_mode != "fps" and is_instance_valid(_cam):
+		var eye := _cam.global_position
+		for k in _token_nodes:
+			var root := _token_nodes[k].get("root") as Node3D
+			if not is_instance_valid(root) or root.is_queued_for_deletion() or eye.y < 1.0:
+				continue
+			for y in [0.6, 1.2, 1.8, 2.3]:  # where the line from its middle to the eye goes through the tree's heights
+				var on: Vector3 = root.position + (eye - root.position) * ((y - 0.4) / (eye.y - 0.4))
+				for x in tall:
+					var s := Things.size_of(str(x.k)) / 2.0
+					if Things.at_of(x).distance_to(Vector2(on.x, on.z)) < minf(s.x, s.y) + 0.15 and MapThings.mesh(str(x.k)).get_aabb().end.y >= y:
+						now[str(x.id)] = true
+	if now != _thin:
+		_thin = now
+		_sync_things(rec)
+
+func _thing_ring(r: float) -> MeshInstance3D:
+	var ring := MeshInstance3D.new()
+	ring.name = "Ring"
+	var m := TorusMesh.new()
+	m.inner_radius = r
+	m.outer_radius = r + 0.09
+	m.rings = 40
+	m.ring_segments = 6
+	ring.mesh = m
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = mv.t.accent
+	ring.material_override = mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring.position.y = 0.05
+	return ring
 
 # A campfire's flame: two cones, the hot one in front.
 static func _build_fire(s: float) -> Node3D:
@@ -5356,6 +5436,10 @@ func _on_gui_input(ev: InputEvent) -> void:
 				_drag_token = -1
 				_drag_path.clear()
 				_moved = true
+				if mv._drag_thing:
+					mv._drag_thing = false
+					if Furnish.of(mv) != null:
+						Furnish.of(mv).cancel()
 				if mv.area_place != null and is_instance_valid(mv.area_place) and mv.area_place.has_method("two_fingers"):
 					mv.area_place.two_fingers()  # as the flat map's
 				_stop_hold()
@@ -5534,6 +5618,11 @@ func _pointer_down(p: Vector2) -> void:
 
 	# 6. Token pick & drag!
 	_drag_token = pick_token_at(p)
+	# …or the DM's tapped piece of furniture (ui/map_furnish.gd): a drag moves it.
+	mv._drag_thing = _drag_token < 0 and Furnish.press_piece(mv, pick_thing_at(p), screen_to_floor(p))
+	if mv._drag_thing:
+		_stop_hold()
+		return
 	var net = TableNet.running(get_tree())
 	if _drag_token >= 0 and net != null and not net.may_move(mv._tokens()[_drag_token], mv.current()):
 		_drag_token = -1
@@ -5572,6 +5661,11 @@ func _pointer_move(p: Vector2, rel: Vector2) -> void:
 		_orbit_drag(rel)
 		return
 
+	if mv._drag_thing:
+		if Furnish.of(mv) != null:
+			Furnish.of(mv).drag(p, screen_to_floor(p))
+		return
+
 	if _drag_token >= 0 and _drag_token < mv._tokens().size():
 		var tk: Dictionary = mv._tokens()[_drag_token]
 		var next_to := Vector2i(screen_to_floor(p).floor()) - _grab
@@ -5601,6 +5695,11 @@ func _pointer_move(p: Vector2, rel: Vector2) -> void:
 
 func _pointer_up(p: Vector2) -> void:
 	_stop_hold()
+	if mv._drag_thing:
+		mv._drag_thing = false
+		if Furnish.of(mv) != null:
+			Furnish.of(mv).let_go()
+		return
 	if _held:
 		_held = false
 		_drag_token = -1
@@ -5693,6 +5792,10 @@ func _pointer_up(p: Vector2) -> void:
 				_commit_token_move(my_i, fsq)
 				return
 
+	# The DM: a piece of furniture's card (with a token's open, a tap there only closes that).
+	if view_mode != "fps" and mv._sel < 0 and Furnish.tap_piece(mv, pick_thing_at(p)):
+		return
+	Furnish.close(mv)
 	mv._sel = -1
 	mv.tapped.emit({})
 	mv._show_token_bar()
@@ -5744,7 +5847,8 @@ func _open_menu_at_3d(screen_pos: Vector2) -> void:
 		var ww: Dictionary = Walls.of(mv.current())[wall_k]
 		p_2d = (mv._sq_px(Walls.a_of(ww)) + mv._sq_px(Walls.b_of(ww))) * 0.5
 	else:
-		p_2d = mv._sq_px(screen_to_floor(screen_pos))
+		var th := pick_thing_at(screen_pos) if mv._dm_here() else -1  # held on a tree's top: the tree
+		p_2d = mv._sq_px(screen_to_floor(screen_pos) if th < 0 else Things.at_of(Things.of(mv.current())[th]))
 	MapMenu.open(mv, p_2d)
 	mv._menu_wall = -1
 	_place_pop_near_3d(screen_pos)
@@ -5761,3 +5865,9 @@ func _place_pop_near_3d(screen_pos: Vector2) -> void:
 	if at.x + w > size.x or (av.size.x > 0 and Rect2(at, Vector2(w, 260.0 * K.S)).intersects(av)):
 		at.x = maxf(8.0 * K.S, screen_pos.x - 18.0 * K.S - w)
 	card.position = at
+	# All of it on the screen, once it's as tall as what's in it (the DM's "Put here" ran off the bottom, 2026-12-27).
+	var wc: WeakRef = weakref(card)
+	(func():
+		var c = wc.get_ref()
+		if c != null:
+			c.position.y = maxf(8.0 * K.S, minf(c.position.y, size.y - c.size.y - 8.0 * K.S))).call_deferred()

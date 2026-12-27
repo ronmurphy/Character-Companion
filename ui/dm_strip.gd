@@ -11,6 +11,7 @@
 #     user's idea); a tap makes one a square wide, a tap on one turns it back into wall.
 #   Erase: a wall, door or window tapped; a tap inside a room, away from its walls, takes the room.
 #   Undo.
+#   Furniture (the user's pick, 2026-12-27): its pictures along the bottom, a tap puts one down: ui/map_furnish.gd.
 #   The wand, Walls from a colour copy (Ann's idea, 2026-12-21): ui/wall_copy.gd.
 #   Fog (the user, 2026-12-10: "a simple reveal room button the dm can click on, I like how it is in
 #     your mock up, middle of the defined room"; mockups/shots/app/fog-options.jpg A): Reveal in each
@@ -27,16 +28,18 @@ const Things := preload("res://core/things.gd")
 const MapNotes := preload("res://ui/map_notes.gd")
 const MPhoto := preload("res://core/map_photo.gd")
 const WallCopy := preload("res://ui/wall_copy.gd")
+const Furnish := preload("res://ui/map_furnish.gd")
 const PREFS := "user://app.cfg"
 const NONE := Vector2(-99999, -99999)
 const BTN := 42.0  # a button, in units: about a finger
+const GAP := 7.0  # the line between two groups of tools: small, so one column still fits a laptop's window (tests/walls_check.gd)
 # Docked, this far in from the screen's side: Android takes a drag that starts at the very edge for
 # its own swipe (the user, 2026-12-10: "android reads it as, swipe right to hide").
 const EDGE := 40.0
-const TOOLS := ["box", "shape", "round", "merge", "", "door", "window", "", "handles", "erase", "undo", "", "snap", "", "light", "fog", "nogo", "note", "", "copy"]
+const TOOLS := ["box", "shape", "round", "merge", "", "door", "window", "", "handles", "erase", "undo", "", "snap", "", "light", "things", "fog", "nogo", "note", "", "copy"]
 const SOON := []
 const NAMES := {"box": "Box room", "shape": "Shape room", "round": "Round room", "merge": "Merge rooms", "door": "Door", "window": "Window",
-	"handles": "Handles", "snap": "Snap to grid", "erase": "Erase", "undo": "Undo", "light": "Light", "fog": "Fog", "nogo": "No-go and rough ground", "note": "Note", "copy": "Walls from a colour copy"}
+	"handles": "Handles", "snap": "Snap to grid", "erase": "Erase", "undo": "Undo", "light": "Light", "things": "Furniture", "fog": "Fog", "nogo": "No-go and rough ground", "note": "Note", "copy": "Walls from a colour copy"}
 const HOW := {
 	"box": "Drag from corner to corner: four walls and a room.",
 	"shape": "Tap corner after corner. Back to the first corner closes the room; End the wall (by the last corner) leaves it a wall.",
@@ -45,7 +48,8 @@ const HOW := {
 	"door": "Drag along a wall over the doorway: the wall splits there. A tap: a door a square wide; a tap on a door: wall again.",
 	"window": "Drag along a wall: the wall splits there. A window stops a walk.",
 	"handles": "Drag a wall's end (a square handle): the walls there follow. Let go near another end or on a wall: they join there.",
-	"erase": "Tap a wall, door or window. Tap inside a room, away from its walls, to take the room away.",
+	"erase": "Tap a wall, door, window or piece of furniture. Tap inside a room, away from its walls, to take the room away.",
+	"things": "Pick a piece below, then tap the map: it goes there. Drag a piece to move it, or its round handle to turn it; tap it for more.",
 	"fog": "Rooms: tap Reveal in a room's middle, the players see that room; Hide covers it again. Explore: the fog lifts by itself wherever the players' tokens see. In Explore, Fog area (Box, Shape or Round below) fogs only what you draw, a grove in the woods: inside it the players see only as far as SEE says.",
 	"light": "Tap a token: it carries the light picked below (again: out). Tap the floor: the light stays there; tap it to put it out, drag it to move it.",
 	"note": "Tap the map: a note there that only you see (never on the players' maps). Drag a note to move it; tap it to change it, delete it or hide them all.",
@@ -87,6 +91,7 @@ var _loose_for = null
 var _loose_n := -1
 var _fog_bar: Control  # the Fog tool's bar along the bottom, or the Light tool's
 var light_kind := "torch"  # the Light tool's light, for the next tap
+var thing := "bed"  # the Furniture tool's piece, for the next tap
 var _light_grab := -1  # a light put down, being dragged (its index in rec.lights)
 var _light_moved := false
 var _pills_for := []  # the rooms' hash the Reveal buttons were worked out for
@@ -196,7 +201,7 @@ func fill() -> void:
 	for k in TOOLS:
 		if k == "":
 			if not _two:
-				col.add_child(K.drawn(Vector2(BTN, 9), func(c: Control):
+				col.add_child(K.drawn(Vector2(BTN, GAP), func(c: Control):
 					c.draw_line(Vector2(9 * K.S, c.size.y / 2.0), Vector2(c.size.x - 9 * K.S, c.size.y / 2.0), Color(t.text2, 0.35), 1.0)))
 			continue
 		into.add_child(_btn(k))
@@ -303,6 +308,9 @@ static func icon(c: Control, k: String, m: Vector2, s: float, ink: Color, on := 
 				var at: Vector2 = m + q[0] * s
 				c.draw_line(at - Vector2(q[1] * s, 0), at + Vector2(q[1] * s, 0), ink, w * .8, true)
 				c.draw_line(at - Vector2(0, q[1] * s), at + Vector2(0, q[1] * s), ink, w * .8, true)
+		"things":  # a chair from the side
+			for l in [[Vector2(-.24, -.42), Vector2(-.24, .42)], [Vector2(-.24, .06), Vector2(.26, .06)], [Vector2(.26, .06), Vector2(.26, .42)], [Vector2(-.24, -.36), Vector2(-.08, -.36)], [Vector2(-.24, -.18), Vector2(-.08, -.18)], [Vector2(-.08, -.42), Vector2(-.08, .06)]]:
+				c.draw_line(m + l[0] * s, m + l[1] * s, ink, w * 1.15, true)
 		"fog":
 			c.draw_circle(m + Vector2(-.18, .04) * s, s * .17, ink)
 			c.draw_circle(m + Vector2(.05, -.07) * s, s * .22, ink)
@@ -312,7 +320,7 @@ static func icon(c: Control, k: String, m: Vector2, s: float, ink: Color, on := 
 # One column is taller than the map's height under the top bar: two.
 func _two_cols() -> bool:
 	var n := TOOLS.size() - TOOLS.count("")
-	var one := (30.0 + n * (BTN - 4) + TOOLS.count("") * 9 + 7) * K.S
+	var one := (30.0 + n * (BTN - 4) + TOOLS.count("") * GAP + 7) * K.S
 	return mv.size.y > 0 and one > mv.size.y - 64 * K.S
 
 # Where the strip sits: docked at an edge (under the top bar, beside the DM's docked column), or
@@ -385,7 +393,10 @@ func _show_tip(text := "") -> void:
 		box.add_child(K.L(HOW.get(tool, ""), t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		var moves := "Two fingers move the map." if tool in ["box", "round", "door", "window", "nogo"] else "Drag to move the map."
 		box.add_child(K.L(moves, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-		if not (tool in ["nogo", "note", "copy"]):
+		if tool == "things":
+			var n := Things.good(mv.current()).size()
+			box.add_child(K.L("%d piece%s on this map." % [n, "" if n == 1 else "s"], t.fb, 12, t.text2))
+		elif not (tool in ["nogo", "note", "copy"]):
 			box.add_child(K.L(_fog_line() if tool == "fog" else Walls.summary(_list(), _rooms()), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var st: Dictionary = (t.sheet as Dictionary).duplicate()
 	st["radius"] = 10
@@ -448,12 +459,13 @@ func pick(k: String) -> void:
 		mv._canvas.queue_redraw()
 	_stop_run()
 	cancel()
+	Furnish.close(mv)
 	fill()
 
 # Whether the map's taps and drags come here (a tool is picked), and whether a one-finger drag
 # draws (else it moves the map).
 func drawing() -> bool:
-	return tool in ["box", "shape", "round", "merge", "door", "window", "handles", "erase", "fog", "light", "nogo", "note", "copy"]
+	return tool in ["box", "shape", "round", "merge", "door", "window", "handles", "erase", "fog", "light", "things", "nogo", "note", "copy"]
 
 # Whether the colour copy's walls are up for the check (ui/map_view.gd draws those, not the map's own).
 func copy_check() -> bool:
@@ -612,6 +624,12 @@ func tap(p: Vector2) -> void:
 				Walls.drop_open_rooms(mv.current())  # a room mostly without walls now: no tint left
 				_saved()
 				return
+			var th := Things.under(mv.current(), sq)
+			if th >= 0:  # before the room it stands in
+				_push()
+				Things.of(mv.current()).remove_at(th)
+				_saved()
+				return
 			var r := Walls.room_at(_rooms(), sq)
 			var fa := Walls.fog_area_at(mv.current(), sq)
 			if fa >= 0 and (r < 0 or absf(Walls._area(Walls.pts_of(Walls.fog_areas_of(mv.current())[fa]))) <= absf(Walls._area(Walls.pts_of(_rooms()[r])))):
@@ -634,7 +652,7 @@ func tap(p: Vector2) -> void:
 					Walls.drop_open_rooms(mv.current())
 					_saved()
 					return
-			_show_tip("Tap a wall, or inside a closed room.")
+			_show_tip("Tap a wall, a piece of furniture, or inside a closed room.")
 		"merge":
 			var ids := Walls.merge_at(_rooms(), sq)
 			if ids.size() < 2:
@@ -690,6 +708,8 @@ func tap(p: Vector2) -> void:
 			_show_tip("Draw rooms first (Box, Shape or Round): the fog reveals room by room." if _rooms().is_empty() else "Tap Reveal or Hide in a room's middle.")
 		"light":
 			_light_tap(p, sq)
+		"things":
+			Furnish.put(mv, thing, sq)  # (a tap on a piece never comes here: Furnish.press)
 		"nogo":
 			_nogo_painted = false
 			_nogo_paint(sq)
@@ -941,6 +961,9 @@ func _fog_bar_show() -> void:
 	if tool == "nogo":
 		_nogo_bar_show()
 		return
+	if tool == "things":
+		_things_bar_show()
+		return
 	# No 3D look chip while drawing (the UI audit's #15, pick B, 2026-12-20: it was one of four places
 	# for a wall's look, and Tools draws in 2D, where no look shows): the map's look is View's, a
 	# room's or a wall's its hold menu's (ui/map_menu.gd).
@@ -1140,6 +1163,67 @@ func _light_bar_show() -> void:
 	_fog_bar = bar
 	add_child(bar)
 	_place_fog_bar.call_deferred()
+
+# ---------- the Furniture tool ----------
+
+# Its pictures (core/things.gd GROUPS): a row each for Indoors, Outdoors and Fires; a phone held upright, as many in a row
+# as fit; one held sideways, a single row that scrolls, so the map stays in sight.
+func _things_bar_show() -> void:
+	var t: Dictionary = mv.t
+	var room: float = mv.size.x - (_strip.size.x if is_instance_valid(_strip) else 0.0) - mv.rail_rect().size.x - 60 * K.S
+	var one := 48.0 * K.S  # a picture and its gap
+	var pic := func(k: String) -> Control: return Furnish.cell(mv, k, _thing_pick, false, k == thing)
+	var body: Control
+	if mv.size.y < 520 * K.S:
+		var row := K.HB(4)
+		for g in Things.GROUPS:
+			for k in g[1]:
+				row.add_child(pic.call(k))
+		var sc := ScrollContainer.new()
+		sc.name = "PieceScroll"
+		sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+		sc.add_child(row)
+		sc.custom_minimum_size = Vector2(minf(row.get_combined_minimum_size().x, maxf(one * 3, room - 20 * K.S)), row.get_combined_minimum_size().y)
+		var at := _thing_scroll
+		sc.ready.connect(func(): sc.set_deferred("scroll_horizontal", at))
+		sc.get_h_scroll_bar().value_changed.connect(func(v): _thing_scroll = int(v))
+		body = sc
+	elif room < one * 8 + 100 * K.S:
+		var gr := GridContainer.new()
+		gr.columns = clampi(int((room - 20 * K.S) / one), 3, 15)
+		gr.add_theme_constant_override("h_separation", int(4 * K.S))
+		gr.add_theme_constant_override("v_separation", int(4 * K.S))
+		for g in Things.GROUPS:
+			for k in g[1]:
+				gr.add_child(pic.call(k))
+		body = gr
+	else:
+		var rows := K.VB(5)
+		for g in Things.GROUPS:
+			var head := K.L(str(g[0]).to_upper(), t.fb, 11, t.text2)
+			head.custom_minimum_size.x = 76 * K.S
+			var row := K.HB(4, [K.center_v(head)])
+			for k in g[1]:
+				row.add_child(pic.call(k))
+			rows.add_child(row)
+		body = rows
+	var st: Dictionary = (t.sheet as Dictionary).duplicate()
+	st["radius"] = 12
+	var bar: Control = K.P(st, body, [10, 8, 10, 8])
+	bar.name = "ThingsBar"
+	bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	_fog_bar = bar
+	add_child(bar)
+	_place_fog_bar.call_deferred()
+
+var _thing_scroll := 0  # where the single row was
+
+func _thing_pick(k: String) -> void:
+	thing = k
+	Furnish.close(mv)
+	_fog_bar_show()
+	_show_tip("%s: tap the map to put one down." % Things.ALL[k].name)
 
 # ---------- No-go squares ----------
 

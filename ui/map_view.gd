@@ -31,6 +31,7 @@ const DmRail := preload("res://ui/dm_rail.gd")
 const LootPage := preload("res://ui/loot_page.gd")
 const NpcPage := preload("res://ui/npc_page.gd")
 const MapNotes := preload("res://ui/map_notes.gd")
+const Furnish := preload("res://ui/map_furnish.gd")
 const Fight := preload("res://core/fight.gd")
 const Footing := preload("res://core/footing.gd")
 const Opp := preload("res://core/opp.gd")
@@ -254,6 +255,7 @@ func _refresh_body() -> void:
 			strip.name = "DmStripClosing"
 			strip.queue_free()
 			walls_edit = null
+	Furnish.place(self)
 	for n in DRAWERS:
 		if get_node_or_null(n) != null:
 			move_child(get_node(n), -1)
@@ -951,6 +953,7 @@ func _draw_map_inner() -> void:
 	_draw_points(c)
 	_draw_fog_pills(c)
 	_draw_menu_mark(c)
+	Furnish.paint(self, c)  # the DM's tapped piece of furniture
 	_draw_ghosts(c, sq.x)
 	if _dm_here():
 		EncPlace.draw_markers(self, c)  # kept encounters: the DM's own
@@ -3083,6 +3086,10 @@ func _on_input_inner(ev: InputEvent) -> void:
 				if _drag_note != "":
 					MapNotes.cancel(self, _drag_note)  # nor a note
 					_drag_note = ""
+				if _drag_thing:
+					_drag_thing = false
+					if Furnish.of(self) != null:
+						Furnish.of(self).cancel()  # nor a piece of furniture
 				_moved = true
 				if _drawing():
 					walls_edit.cancel()  # and not drawing: two fingers move the map
@@ -3218,6 +3225,8 @@ func _down(p: Vector2) -> void:
 		_drag_token = -1  # a DM tool: a tap draws; for Box, Round, Door, Window a drag draws too
 		if walls_edit.tool == "note" and _note_press(p):
 			return  # the Note tool: a press on a note takes it (a drag moves it, a tap opens it)
+		if walls_edit.tool == "things" and _thing_press(p, true):
+			return  # the Furniture tool: a press on a piece takes it
 		if walls_edit.drags() or walls_edit.tool in ["handles", "light"]:
 			walls_edit.press_at(p)  # Handles: a press on a wall's end grabs it; Light: on a light (else the drag moves the map)
 		return
@@ -3231,6 +3240,9 @@ func _down(p: Vector2) -> void:
 		return
 	if _note_press(p):
 		_hold_stop()
+		return
+	if _thing_press(p, false):
+		_hold_stop()  # the tapped piece of furniture, or its knob: a drag moves or turns it
 		return
 	_drag_ghost = _ghost_at(p)
 	if not _drag_ghost.is_empty():
@@ -3264,6 +3276,10 @@ func _move(p: Vector2, rel: Vector2) -> void:
 	_hold_stop()
 	if _drag_note != "":
 		MapNotes.drag(self, _drag_note, p)
+		return
+	if _drag_thing:
+		if Furnish.of(self) != null:
+			Furnish.of(self).drag(p, squares_at(p))
 		return
 	if area_place != null and is_instance_valid(area_place) and area_place.drag(p):
 		return
@@ -3506,6 +3522,11 @@ func _up(p: Vector2) -> void:
 		_drag_note = ""
 		MapNotes.let_go(self, id, _moved)
 		return
+	if _drag_thing:
+		_drag_thing = false
+		if Furnish.of(self) != null:
+			Furnish.of(self).let_go()
+		return
 	if not _drag_ghost.is_empty():
 		var g := _drag_ghost
 		_drag_ghost = {}
@@ -3569,7 +3590,10 @@ func _up(p: Vector2) -> void:
 		pass  # the DM opened or closed a door
 	elif not _moved and _token_at(p) < 0 and not _dm_here() and DoorCard.door_near(self, p) >= 0:
 		DoorCard.open(self, DoorCard.door_near(self, p))  # a player's door card (C, the user's pick, 2026-12-10)
+	elif not _moved and _sel < 0 and _token_at(p) < 0 and Furnish.tap(self, squares_at(p)):
+		pass  # the DM: a piece of furniture's card (with a token's open, a tap there only closes that)
 	elif not _moved:
+		Furnish.close(self)
 		_sel = _token_at(p)
 		tapped.emit(_tokens()[_sel] if _sel >= 0 else {})
 	_drag_token = -1
@@ -4102,6 +4126,7 @@ func _clear_rail() -> void:
 # The DM's notes on the map (ui/map_notes.gd), where they belong each time the map is drawn.
 func _place_notes() -> void:
 	MapNotes.place(self)
+	Furnish.place(self)
 
 var _drag_note := ""  # the DM's note taken hold of (ui/map_notes.gd), or ""
 
@@ -4110,6 +4135,15 @@ func _note_press(p: Vector2) -> bool:
 	if _drag_note != "":
 		_drag_token = -1
 	return _drag_note != ""
+
+var _drag_thing := false  # the DM has hold of a piece of furniture (ui/map_furnish.gd)
+
+# any: whichever piece is there (the Furniture tool is out), else only the tapped one; a token on it goes first.
+func _thing_press(p: Vector2, any: bool) -> bool:
+	_drag_thing = _dm_here() and (any or (Furnish.of(self) != null and _token_at(p) < 0)) and Furnish.press(self, p, squares_at(p), any)
+	if _drag_thing:
+		_drag_token = -1
+	return _drag_thing
 
 # Where the left's things start: right of the rail, else the map's edge.
 func _left_x() -> float:

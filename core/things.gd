@@ -7,6 +7,8 @@
 # chest holds nothing. Pictures and models: art/things (tools/bake_things.gd), drawn by ui/fx/map_things.gd.
 extends RefCounted
 
+const Walls := preload("res://core/walls.gd")
+
 # w, h: how many squares it takes, not turned (its front to the bottom of the map, a bed's head to the top).
 # fire: where its flame is, in squares (across, up, to the front).
 const ALL := {
@@ -26,6 +28,9 @@ const ALL := {
 	"cart": {"name": "Cart", "w": 2, "h": 3},
 	"tree": {"name": "Tree", "w": 2, "h": 2},
 }
+# The order they're picked from (ui/map_furnish.gd).
+const GROUPS := [["Indoors", ["bed", "table", "chair", "bookshelf", "chest", "barrel", "crate", "altar"]],
+	["Outdoors", ["tent", "bedroll", "log", "cart", "tree"]], ["Fires", ["fireplace", "campfire"]]]
 # A fire's light, a core/walls.gd LIGHTS kind. Neither year's free rules give a campfire's, so this is ours: a torch's
 # (20 ft bright and 20 more dim), since a campfire is no dimmer than a torch.
 const FIRE := "torch"
@@ -92,14 +97,49 @@ static func lights(rec: Dictionary) -> Array:
 			out.append({"at": x.at, "k": FIRE})
 	return out
 
-# Where it goes for a point: with snap its squares on the map's squares (turned a quarter, its sides swap), else there.
+# How many squares across and down as it lies: turned a quarter, its sides swap; at a slant, what it reaches over (to half a square).
+static func sides(k: String, turn: float) -> Vector2:
+	var s := size_of(k)
+	if square_on(turn):
+		return Vector2(s.y, s.x) if posmod(roundi(turn / 90.0), 2) == 1 else s
+	var a := deg_to_rad(turn)
+	return (Vector2(absf(cos(a)) * s.x + absf(sin(a)) * s.y, absf(sin(a)) * s.x + absf(cos(a)) * s.y) * 2.0).ceil() / 2.0
+
+static func square_on(turn: float) -> bool:
+	return posmod(roundi(turn), 90) == 0
+
+# Where it goes for a point: with snap its squares on the map's squares (at a slant they can't be: its middle on a corner, an
+# edge's middle or a square's), else there.
 static func spot(k: String, turn: float, p: Vector2, snap := true) -> Vector2:
 	if not snap:
 		return p
-	var s := size_of(k)
-	if posmod(roundi(turn / 90.0), 2) == 1:
-		s = Vector2(s.y, s.x)
+	if not square_on(turn):
+		return (p * 2.0).round() / 2.0
+	var s := sides(k, turn)
 	return (p - s / 2.0).round() + s / 2.0
+
+# The same, moved in from the map's edge until all of it is on the map (one with no grid's size: as it is).
+static func inside(k: String, turn: float, p: Vector2, across: int, down: int) -> Vector2:
+	if across <= 0 or down <= 0:
+		return p
+	var h := sides(k, turn) / 2.0
+	var m := Vector2(across, down) / 2.0
+	return p.clamp(h.min(m), (m * 2.0 - h).max(m))
+
+# Where a copy of it goes: beside it, clear of the other pieces, on the map and not past a wall; null when there's no such place near.
+static func beside(rec: Dictionary, x: Dictionary, across: int, down: int) -> Variant:
+	var k := str(x.k)
+	var turn := float(x.get("turn", 0))
+	var s := sides(k, turn)
+	for n in range(1, 4):
+		for d in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP]:
+			var at: Vector2 = at_of(x) + d * s * n
+			if not inside(k, turn, at, across, down).is_equal_approx(at) or Walls.line_blocked(Walls.of(rec), at_of(x), at):
+				continue
+			var room := Rect2(at - s / 2.0, s).grow(-0.05)
+			if not good(rec).any(func(o): return room.intersects(Rect2(at_of(o) - sides(str(o.k), float(o.get("turn", 0))) / 2.0, sides(str(o.k), float(o.get("turn", 0)))).grow(-0.05))):
+				return at
+	return null
 
 # The middles of its squares, as it's turned: what's asked for whether someone sees it.
 static func mids(x: Dictionary) -> Array:
@@ -114,9 +154,11 @@ static func mids(x: Dictionary) -> Array:
 static func under(rec: Dictionary, p: Vector2) -> int:
 	var list := of(rec)
 	for i in range(list.size() - 1, -1, -1):
-		if fits(list[i]):
-			var q := (p - at_of(list[i])).rotated(-turn_of(list[i])).abs()
-			var s := size_of(str(list[i].k)) / 2.0
-			if q.x <= s.x and q.y <= s.y:
-				return i
+		if fits(list[i]) and covers(list[i], p):
+			return i
 	return -1
+
+static func covers(x: Dictionary, p: Vector2) -> bool:
+	var q := (p - at_of(x)).rotated(-turn_of(x)).abs()
+	var s := size_of(str(x.k)) / 2.0
+	return q.x <= s.x and q.y <= s.y

@@ -4,7 +4,8 @@
 #   The DM, a token: Copy at full HP ×1 ×2 ×3 ×5 (a DM's request: adding them one at a time "can be a
 #     pain"), Hide from players (Show to players; ui/map_eye.gd), Measure from here, Raise / Lower, Remove.
 #   The DM, a square: Add a token here, Measure from
-#     here, Point here; on a door's knob, Lock the door (or Unlock it).
+#     here, Point here; on a door's knob, Lock the door (or Unlock it). "Put here": the furniture's pictures, and a piece
+#     held has a row to its card (ui/map_furnish.gd).
 #     On a hidden player's: Found (core/hide.gd).
 #   A player: Hide on their own token (or Stop hiding), Measure from here and Point here (aiming is the token tap's chip); by a door they
 #     see, The door… (its card: a token standing in the doorway takes a tap on the door's outline).
@@ -23,6 +24,8 @@ const DoorCard := preload("res://ui/door_card.gd")
 const Fight := preload("res://core/fight.gd")
 const Hide := preload("res://core/hide.gd")
 const Textures3D := preload("res://ui/textures_3d.gd")
+const Things := preload("res://core/things.gd")
+const Furnish := preload("res://ui/map_furnish.gd")
 
 const COPIES := [1, 2, 3, 5]
 static var hint_file := "user://map_menu.cfg"  # tests: their own
@@ -46,6 +49,7 @@ static func open(mv, p: Vector2) -> void:
 	mv._menu_mark = {}
 	if i < 0:
 		mv._menu_mark = {"sq": sq}
+	var tall := 200.0  # the room it has at least, in units
 	var near_door: int = DoorCard.door_near(mv, p, 1.0) if not mv._dm_here() else -1
 	if i >= 0:
 		var tk: Dictionary = mv._tokens()[i]
@@ -120,19 +124,30 @@ static func open(mv, p: Vector2) -> void:
 			v.add_child(_line(t))
 		if near_door >= 0:
 			v.add_child(_door_row(mv, near_door))
+		var spot: Vector2 = mv.squares_at(p)
+		var th := Things.under(rec, spot) if mv._dm_here() and dk < 0 and wk < 0 else -1
+		if th >= 0:
+			var x: Dictionary = Things.of(rec)[th]
+			var r := row(mv, "The %s…" % Things.name_of(x).to_lower(), func(): Furnish.select(mv, str(x.id)), t.accent, "turn, copy, remove")
+			r.name = "Menu_Thing"
+			v.add_child(r)
 		if dm:
 			v.add_child(row(mv, "Add a token here", func(): mv.add_token_at(sq)))
 		v.add_child(row(mv, "Measure from here", func(): mv.measure_from(sq), null, "ruler"))
 		if at_table:
 			v.add_child(row(mv, "Point here", func(): mv.point(sq), null, "every screen"))
+		if mv._dm_here() and dk < 0 and wk < 0:
+			v.add_child(_line(t))
+			v.add_child(Furnish.put_here(mv, spot))
+			tall = 400.0
 	# No 2D / 3D row here (the UI audit's odd controls, 2026-12-20): the hold menu is about the
 	# square; a bar too narrow for View has it in •••.
 	# On its right, else its left: clear of the map's edge and of a floating sheet (the card is
 	# 300 wide).
 	var w: float = 324 * K.S
-	var at := Vector2(mid.x + half + 8 * K.S, clampf(mid.y - 30 * K.S, 8 * K.S, maxf(8 * K.S, mv.size.y - 200 * K.S)))
+	var at := Vector2(mid.x + half + 8 * K.S, clampf(mid.y - 30 * K.S, 8 * K.S, maxf(8 * K.S, mv.size.y - tall * K.S)))
 	var avoid: Rect2 = mv.avoid
-	if at.x + w > mv.size.x or (avoid.size.x > 0 and Rect2(at, Vector2(w, 260 * K.S)).intersects(avoid)):
+	if at.x + w > mv.size.x or (avoid.size.x > 0 and Rect2(at, Vector2(w, maxf(260.0, tall) * K.S)).intersects(avoid)):
 		at.x = maxf(8 * K.S, mid.x - half - 8 * K.S - w)
 	mv._pop(v, at / K.S, 520.0)
 	if i < 0:

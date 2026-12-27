@@ -11,7 +11,8 @@ const SeenWalls := preload("res://core/seen_walls.gd")
 const Net := preload("res://core/table_net.gd")
 const MP := preload("res://core/map_photo.gd")
 const K := preload("res://ui/kit.gd")
-const ALL := 47
+const Furnish := preload("res://ui/map_furnish.gd")
+const ALL := 95
 
 var ran := 0
 var failed := 0
@@ -247,6 +248,7 @@ func _on_the_map() -> void:
 	st.undo()
 	ok("8. the DM's Undo brings them back", Things.of(mv.current()).map(func(x): return x.id) == ["fire", "chest", "bed"], Things.of(mv.current()))
 	load("res://ui/dm_strip.gd").toggle(mv)
+	await _tool(mv, net)
 	mv.set_view_mode("orbit")
 	await frames(4)
 	var v3 = mv._view3d
@@ -254,6 +256,7 @@ func _on_the_map() -> void:
 	var fire: Node3D = v3._things_root.get_child(0)
 	ok("9. …where it stands", fire.position == Vector3(5.5, 0, 5.5) and is_equal_approx(v3._things_root.get_child(1).rotation.y, -PI / 2.0), fire.position)
 	ok("9. …the fire with its flame and its light, in the lights' budget", fire.has_node("Fire") and fire.has_node("TorchOmni") and v3._torch_omni_entries.size() == 1, v3._torch_omni_entries)
+	await _tool_3d(mv, v3)
 	mv.current().walls[8]["open"] = true
 	mv.current()["things"][0]["out"] = true
 	await frames(3)
@@ -278,3 +281,244 @@ func _on_the_map() -> void:
 	v3.mark_dirty()
 	await frames(4)
 	ok("9. by daylight: it burns, but lights nothing", v3._things_root.get_child_count() == 3 and v3._things_root.get_child(0).has_node("Fire") and not v3._things_root.get_child(0).has_node("TorchOmni"), v3._things_root.get_child_count())
+
+# ---------- the DM's tool (ui/map_furnish.gd), by presses on the map ----------
+
+func _at(mv, id: String) -> Array:
+	var x: Dictionary = Furnish._find(mv, id)
+	return [] if x.is_empty() else [float(x.at[0]), float(x.at[1]), int(x.turn)]
+
+func _tap(mv, sq: Vector2) -> void:
+	mv._down(mv._sq_px(sq))
+	mv._up(mv._sq_px(sq))
+	await frames(2)
+
+func _pull(mv, a: Vector2, b: Vector2) -> void:  # screen points
+	mv._down(a)
+	mv._move(a.lerp(b, 0.5), (b - a) / 2.0)
+	mv._move(b, (b - a) / 2.0)
+	mv._up(b)
+	await frames(2)
+
+func _press(c: Control) -> void:  # a button
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		c.gui_input.emit(ev)
+
+func _card(mv) -> Control:
+	return Furnish.of(mv)._card if Furnish.of(mv) != null and is_instance_valid(Furnish.of(mv)._card) else null
+
+func _tool(mv, net) -> void:
+	var Strip = load("res://ui/dm_strip.gd")
+	var rec: Dictionary = mv.current()
+	var was: Array = Things.of(rec).duplicate(true)
+	var rooms: Array = rec.rooms.duplicate(true)
+	Furnish.turns.clear()
+	Strip._pref_set("dm_snap", "1")
+	Strip.toggle(mv)
+	await frames(2)
+	var st = mv.walls_edit
+	st.pick("things")
+	await frames(2)
+	ok("10. A: the Furniture tool shows a picture of every piece", st._fog_bar.find_children("Piece_*", "", true, false).size() == Things.ALL.size())
+	_press(st._fog_bar.find_child("Piece_table", true, false))
+	await frames(2)
+	net.peers[99].out.clear()
+	await _tap(mv, Vector2(6.2, 3.4))
+	var put: Dictionary = Things.of(rec).back()
+	ok("10. …the piece picked goes where the map is tapped, on the squares", put.k == "table" and put.at == [6.0, 3.5] and Things.of(rec).size() == 4, put)
+	var sent = _last(net.peers[99].out)
+	ok("10. …the table is told", sent is Dictionary and JSON.stringify(sent).contains(str(put.id)), sent)
+	ok("10. …ringed, with no card in the way of the next one", Furnish.picked(mv) == put.id and _card(mv) == null)
+	await _tap(mv, Vector2(6.2, 3.4))
+	ok("10. …a tap on it: its card, not a second one", _card(mv) != null and Things.of(rec).size() == 4)
+	await _pull(mv, mv._sq_px(Vector2(5.4, 3.5)), mv._sq_px(Vector2(5.4, 6.5)))
+	ok("10. …dragged: it moves by as much as the finger", _at(mv, put.id) == [6.0, 6.5, 0], _at(mv, put.id))
+	st.undo()
+	ok("10. …one Undo: back", _at(mv, put.id) == [6.0, 3.5, 0], _at(mv, put.id))
+	mv._down(mv._sq_px(Vector2(5.4, 3.5)))
+	mv._move(mv._sq_px(Vector2(5.4, 6.5)), Vector2(0, 90))
+	var steps: int = st._undo.size()
+	Furnish.of(mv).cancel()
+	mv._drag_thing = false
+	ok("10. …a second finger: it goes back, and Undo has nothing of it", _at(mv, put.id) == [6.0, 3.5, 0] and st._undo.size() == steps - 1, _at(mv, put.id))
+	await _pull(mv, mv._sq_px(Vector2(14.5, 5)), mv._sq_px(Vector2(16.5, 5)))
+	ok("10. …with the tool out, one that wasn't tapped is dragged too", _at(mv, "bed") == [16.5, 5.0, 0], _at(mv, "bed"))
+	st.undo()
+	await _tap(mv, Vector2(19.9, 11.9))
+	ok("10. …near the map's edge: all of it on the map", Things.of(rec).back().at == [19.0, 11.5], Things.of(rec).back())
+	st.undo()
+	st.undo()
+	ok("10. …Undo takes the ones put down away", Things.of(rec).size() == 3 and Furnish.of(mv) != null, Things.of(rec))
+	Furnish.place(mv)
+	ok("10. …and the ring with them", Furnish.of(mv) == null)
+	rec.rooms = [{"id": "r1", "pts": [[2, 2], [10, 2], [10, 8], [2, 8]], "name": "West"}]
+	st.pick("erase")
+	await _tap(mv, Vector2(8.5, 3.5))
+	ok("10. Erase takes the piece, not the room it stands in", _at(mv, "chest").is_empty() and rec.rooms.size() == 1 and Things.of(rec).size() == 2, rec.rooms.size())
+	st.undo()
+	rec.rooms = rooms
+	Strip.toggle(mv)
+	await frames(2)
+
+	# No tool out.
+	var off: Vector2 = mv._off
+	await _pull(mv, mv._sq_px(Vector2(14.5, 5)), mv._sq_px(Vector2(14.5, 5)) + Vector2(40, 0))
+	ok("11. no tool: a drag that starts on a piece moves the map", _at(mv, "bed") == [14.5, 5.0, 0] and mv._off != off, _at(mv, "bed"))
+	await _tap(mv, Vector2(14.5, 5))
+	ok("11. …a tap: its card, with Turn, Copy and Remove", _card(mv) != null and _card(mv).find_children("Thing_*", "", true, false).map(func(c): return str(c.name)) == ["Thing_Turn", "Thing_Copy", "Thing_Remove"])
+	var knob: Vector2 = Furnish.of(mv)._knob()
+	var mid: Vector2 = mv._sq_px(Vector2(14.5, 5))
+	ok("11. …its knob is over its head", is_equal_approx(knob.x, mid.x) and knob.y < mid.y, [knob, mid])
+	await _pull(mv, knob, mid + Vector2(200, 4))
+	ok("11. …the knob dragged to the right: a quarter, on the squares", _at(mv, "bed") == [15.0, 5.5, 90], _at(mv, "bed"))
+	for i in 3:
+		_press(_card(mv).find_child("Thing_Turn", true, false))
+		await frames(1)
+	ok("11. …three more quarters: where it was", _at(mv, "bed") == [14.5, 5.0, 0], _at(mv, "bed"))
+	await _pull(mv, Furnish.of(mv)._knob(), mid + Vector2(200, -200))
+	ok("11. …at a slant: it stays there", _at(mv, "bed") == [14.5, 5.0, 45], _at(mv, "bed"))
+	Furnish.do_turn(mv, "bed")
+	Furnish.do_turn(mv, "bed")
+	Furnish.do_turn(mv, "bed")
+	ok("11. …Turn goes on to the next quarters", int(_at(mv, "bed")[2]) % 90 == 0, _at(mv, "bed"))
+	rec.things[Furnish._index(rec, "bed")] = _thing("bed", "bed", 14.5, 5)
+	await _tap(mv, Vector2(18.9, 10.5))
+	ok("11. …a tap beside it: the card shuts", Furnish.of(mv) == null)
+	await _tap(mv, Vector2(5.5, 5.5))
+	ok("11. a campfire's card says how far it lights", _card(mv) != null and JSON.stringify(_card(mv).find_children("*", "Label", true, false).map(func(l): return l.text)).contains("20/40 ft"))
+	_press(_card(mv).find_child("Thing_Putout", true, false))
+	await frames(2)
+	ok("11. …Put out: no light, and the card says Light it", Things.lights(rec).is_empty() and _card(mv).find_child("Thing_Lightit", true, false) != null, rec.things[0])
+	_press(_card(mv).find_child("Thing_Lightit", true, false))
+	await frames(2)
+	ok("11. …Light it: it burns again", Things.lights(rec).size() == 1)
+	await _tap(mv, Vector2(8.5, 3.5))
+	_press(_card(mv).find_child("Thing_Copy", true, false))
+	await frames(2)
+	var two: Dictionary = Things.of(rec).back()
+	ok("11. Copy: beside it, turned as it is", two.k == "chest" and two.at == [9.5, 3.5] and int(two.turn) == 90 and Furnish.picked(mv) == two.id, two)
+	_press(_card(mv).find_child("Thing_Copy", true, false))
+	await frames(2)
+	ok("11. …the next one not through the wall, nor on the first", Things.of(rec).back().at == [9.5, 4.5], Things.of(rec).back())
+	_press(mv._note_node.find_child("NoteUndo", true, false))
+	await frames(2)
+	ok("11. …its note's Undo takes that one away", Things.of(rec).size() == 4 and Furnish.of(mv) == null, Things.of(rec).size())
+	Furnish.do_remove(mv, two.id)
+	Furnish.do_remove(mv, "chest")
+	ok("11. Remove", _at(mv, "chest").is_empty())
+	Furnish.put(mv, "barrel", Vector2(3.5, 6.5))
+	var barrel: String = Furnish.picked(mv)
+	Furnish.do_remove(mv, barrel)
+	Furnish.do_light(mv, "fire")
+	_press(mv._note_node.find_child("NoteUndo", true, false))
+	ok("11. …Undo brings that one back, and leaves what came after it", _at(mv, barrel) == [3.5, 6.5, 0] and rec.things[0].get("out") == true, rec.things)
+	mv._sel = 0
+	await _tap(mv, Vector2(5.5, 5.5))
+	ok("11. with a token's card open, a tap on a piece only closes that", mv._sel < 0 and Furnish.of(mv) == null)
+	rec.things = []
+	for i in Things.MOST:
+		rec.things.append(_thing("m%d" % i, "crate", 3.5, 3.5))
+	Furnish.put(mv, "barrel", Vector2(6.5, 6.5))
+	ok("11. no more than %d on a map" % Things.MOST, rec.things.size() == Things.MOST)
+	rec.things = was.duplicate(true)
+
+	# C: hold a square.
+	var Menu = load("res://ui/map_menu.gd")
+	Furnish.turns.clear()
+	Menu.open(mv, mv._sq_px(Vector2(6.4, 6.3)))
+	await frames(2)
+	ok("12. C: a square held has Put here, with every piece and its name", mv._pop_node.find_child("PutHere", true, false) != null and mv._pop_node.find_children("Piece_*", "", true, false).size() == Things.ALL.size())
+	ok("12. …no row for a piece when none is there", mv._pop_node.find_child("Menu_Thing", true, false) == null)
+	_press(mv._pop_node.find_child("Piece_crate", true, false))
+	await frames(2)
+	var crate: Dictionary = Things.of(rec).back()
+	ok("12. …the one tapped goes on that square, with its card", crate.k == "crate" and crate.at == [6.5, 6.5] and _card(mv) != null, crate)
+	Menu.open(mv, mv._sq_px(Vector2(6.4, 6.3)))
+	await frames(2)
+	ok("12. …held on a piece: a row to its card", mv._pop_node.find_child("Menu_Thing", true, false) != null)
+	mv._close_pop()
+	Menu.open(mv, mv._sq_px(Vector2(10, 5)))
+	await frames(2)
+	ok("12. …not on a door's own menu", mv._pop_node.find_child("PutHere", true, false) == null)
+	mv._close_pop()
+	Furnish.close(mv)
+
+	# A player: they only see it.
+	mv.ch["kind"] = ""
+	net.role = ""
+	await _tap(mv, Vector2(8.5, 3.5))
+	ok("13. a player's tap on a piece does nothing", Furnish.of(mv) == null)
+	Menu.open(mv, mv._sq_px(Vector2(6.4, 5.3)))
+	await frames(2)
+	ok("13. …and their menu has no Put here", mv._pop_node.find_child("PutHere", true, false) == null and mv._pop_node.find_child("Menu_Thing", true, false) == null)
+	mv._close_pop()
+	mv.ch["kind"] = "dm"
+	net.role = "host"
+	mv._sel = -1
+	rec.things = was
+	mv._canvas.queue_redraw()
+	await frames(2)
+
+func _tool_3d(mv, v3) -> void:
+	var tap := func(sq: Vector2):
+		v3._pointer_down(v3.sq_to_screen(sq))
+		v3._pointer_up(v3.sq_to_screen(sq))
+	mv._sel = -1
+	tap.call(Vector2(14.5, 5))
+	await frames(4)
+	ok("14. in 3D: a tap on a piece opens its card, with a ring round it", _card(mv) != null and Furnish.picked(mv) == "bed" and v3._things_root.find_children("Ring", "", true, false).size() == 1, Furnish.picked(mv))
+	var a: Vector2 = v3.sq_to_screen(Vector2(14.5, 5))
+	var b: Vector2 = v3.sq_to_screen(Vector2(12.5, 6))
+	v3._pointer_down(a)
+	v3._pointer_move(b, b - a)
+	v3._pointer_up(b)
+	await frames(3)
+	ok("14. …dragged: it moves", _at(mv, "bed") == [12.5, 6.0, 0], _at(mv, "bed"))
+	tap.call(Vector2(17.5, 10.5))
+	await frames(4)
+	ok("14. …a tap beside it: the card and the ring go", Furnish.of(mv) == null and v3._things_root.find_children("Ring", "", true, false).is_empty())
+	mv.current()["things"].append(_thing("tree", "tree", 5, 10))
+	v3.mark_dirty()
+	await frames(2)
+	var top: Vector2 = v3.world_to_screen(Vector3(5, 1.6, 10))
+	ok("14. …a tap on a tree's top is that tree, not the floor behind it", v3.pick_thing_at(top) == 3 and Things.under(mv.current(), v3.screen_to_floor(top)) != 3, [v3.pick_thing_at(top), v3.screen_to_floor(top)])
+	mv.current()["things"].remove_at(3)
+	for i in 6:
+		mv.current()["things"].append(_thing("w%d" % i, "tree", 1 + i % 3 * 2, 9 + i / 3 * 2, i * 45))
+	v3.mark_dirty()
+	await frames(3)
+	var wood: Array = v3._things_root.get_children().filter(func(n): return n is MultiMeshInstance3D)
+	ok("15. a wood: its trees drawn as one, the rest by themselves", wood.size() == 1 and wood[0].multimesh.instance_count == 6 and v3._things_root.get_child_count() == 4, v3._things_root.get_child_count())
+	Furnish.select(mv, "w1")
+	await frames(3)
+	wood = v3._things_root.get_children().filter(func(n): return n is MultiMeshInstance3D)
+	ok("15. …the one tapped comes out of it, with its ring", wood.size() == 1 and wood[0].multimesh.instance_count == 5 and v3._things_root.get_child_count() == 5, v3._things_root.get_child_count())
+	Furnish.do_remove(mv, "w1")
+	await frames(3)
+	ok("15. …and taken away, the others stay", Things.of(mv.current()).size() == 8 and v3._things_root.get_child_count() == 4, Things.of(mv.current()).size())
+	mv.current()["things"].resize(3)
+	# A tree between the camera and Eri (3.5, 4.5), and one the other way.
+	var to_eye := Vector2(v3._cam.global_position.x - 3.5, v3._cam.global_position.z - 4.5).normalized()
+	for t in [["near", 1.2], ["far", -2.5]]:
+		var at: Vector2 = Vector2(3.5, 4.5) + to_eye * t[1]
+		mv.current()["things"].append(_thing(t[0], "tree", at.x, at.y))
+	v3.mark_dirty()
+	await frames(3)
+	var thin := func() -> Array: return v3._things_root.get_children().filter(func(n): return n is MeshInstance3D and n.material_override == MapThings.material("clear", true))
+	ok("16. a tree that hides a token is seen through, one behind it isn't", v3._thin.keys() == ["near"] and thin.call().size() == 1, v3._thin)
+	var home: Array = [mv._tokens()[0].c, mv._tokens()[0].r]
+	mv._tokens()[0].c = 16
+	v3.mark_dirty()
+	await frames(3)
+	ok("16. …whole again when the token has gone", v3._thin.is_empty() and thin.call().is_empty(), v3._thin)
+	mv._tokens()[0].c = home[0]
+	v3._clear_token_nodes()
+	v3._thin_things()
+	ok("16. …and not for one this screen doesn't show", v3._thin.is_empty(), v3._thin)
+	mv.current()["things"].resize(3)
+	mv.current()["things"][2]["at"] = [14.5, 5.0]
+	v3.mark_dirty()
+	await frames(3)
