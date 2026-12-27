@@ -2735,6 +2735,9 @@ func _target_fx(a := {}) -> Dictionary:
 		conds = conds.filter(func(c): return (str(c.get("n", "")) if c is Dictionary else str(c)) != "Invisible")
 	var f := TargetPick.table_toks(get_tree())
 	var gap := TargetPick.gap(f.toks[f.mine], tg) if f.mine >= 0 else 1
+	if steed:  # from its own token, wherever its rider is
+		var its: Array = f.toks.filter(func(x): return x is Dictionary and str(x.get("id", "")) == str(Steed.of(ch).get("id", "-")))
+		gap = TargetPick.gap(its[0], tg) if its.size() else 1
 	if a.has("flies"):
 		gap = 1  # a Dancing Sword is beside it, wherever you stand
 	if opp and a.get("ranged", false) != true:  # "right before the creature leaves your reach": its token may have moved on already (a caught missile thrown back isn't one)
@@ -3619,6 +3622,8 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 	if roll != null and not steed and _melee_now(what):
 		r["melee"] = true  # a Parry, a Heated Body (ui/hit_back.gd)
 	r.merge(extra)
+	if str(r.get("log", "")) in _line_gave:
+		r.erase("log")  # (one casting at several: each its own line)
 	if save:
 		_heavy_put(r, str(r.to_id))
 	_vital_watch(net, r)
@@ -3639,8 +3644,32 @@ func _send_attack(what: String, roll, crit: bool, dmg: int, type: String, save: 
 		_studied_miss(net, r)
 		_walk_watch(net, r)
 		_turn_watch(net, r)
+	_line_ids(r)
 	_dice_go()
 	_hand.then(net.send_attack.bind(r))
+
+# Every attack goes with the id its History line is to have (r.log), kept by what waits on it or was used with it: two
+# swings with one weapon, or two rays at one creature, are told apart whatever order the DM's device answers in.
+var _line_gave := []  # the last ids given out
+
+func _line_ids(r: Dictionary) -> void:
+	if str(r.get("log", "")) == "":
+		r["log"] = _table().new_id()
+	_line_gave.append(r.log)
+	if _line_gave.size() > 60:
+		_line_gave.pop_front()
+	for k in OWED:
+		var had := []  # one of each: the next one is the next ray's
+		for w in get(k):
+			if str(w.get("name", "")) == str(r.attack) and str(U.dg(w, "tg").get("id", "")) == str(r.to_id) and not w.has("sent") and not str(w.get("strike", "")) in had:
+				had.append(str(w.get("strike", "")))
+				w["sent"] = r.log
+	for w in [_sneak, _savage] + _rider_used.values():
+		if str(w.get("from", "")) == _line_from(str(r.attack)) and str(w.get("line", "")) == "" and not w.has("sent"):
+			w["sent"] = r.log
+
+func _line_from(attack: String) -> String:
+	return "%s (%s)" % [attack, str(U.dg(ch, "identity").get("name", ""))]
 
 # A melee attack, a weapon's (not thrown past its reach) or a spell's, as it's made now.
 func _melee_now(what: String) -> bool:
@@ -3656,6 +3685,11 @@ func _melee_now(what: String) -> bool:
 func _to_dm() -> bool:
 	var net = _table()
 	return net != null and net.role != "" and not net.is_dm() and not net.my_target().is_empty()
+
+# …and it can answer: not while a guest DM's phone is asleep. Then an attack goes as with no table: what a hit does more
+# is asked at once, "if it hits", and it's all in the line that says it wasn't delivered.
+func _dm_hears() -> bool:
+	return _to_dm() and not _table().dm_asleep()
 
 # Cover this attack or spell pays no heed to (core/cover.gd ignores, spell_ignores): 0, 2 or 5. The
 # DM's card leaves it out.
@@ -3897,7 +3931,7 @@ func _prey_ask(w: Dictionary) -> void:
 		_ask_done(w)
 		return
 	var words := {}
-	for x in _foes_near(first[0], 30, str(w.tg.id)):
+	for x in _foes_near(first[0], 30, str(w.tg.id), true):
 		words[str(x.id)] = str(x.get("name", "?"))
 	if words.is_empty():
 		_ask_done(w)
@@ -4348,10 +4382,10 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?", nat := true) -> Diction
 		if rd.get("save") is Dictionary:  # its own save: once the DM's device says it hit
 			var sv: Dictionary = rd.save
 			var does := "a %s save, DC %d, or %s %s and %s" % [str(sv.save_ab).to_upper(), int(sv.dc), now.dice, rd.type, " and ".join(sv.cond).to_lower()]
-			if _to_dm():
+			if _dm_hears():
 				_strike_wait.append({"strike": label, "name": str(a.name), "d": {"dice": now.dice, "type": rd.type, "save": sv, "item": rd.id}, "crit": false, "turn": "", "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
 				_hear(net, _verdicts)
-			out.lines.append(["%s: %s" % [label, does if not _to_dm() else "once it hits, " + does], t.accent])
+			out.lines.append(["%s: %s" % [label, does if not _dm_hears() else "once it hits, " + does], t.accent])
 			continue
 		if rd.get("once", false):
 			ItemPlay.end(ch, "sw:" + str(rd.id))
@@ -4412,7 +4446,7 @@ func _sneak_roll(a: Dictionary, crit: bool, mode: String, out: Dictionary, net, 
 	var turn := _any_turn_key(net)
 	var near = TargetPick.ally_by(get_tree(), str(aim.get("id", ""))) if not aim.is_empty() else null
 	var cunning := Cunning.on(ch)
-	var waits: bool = cunning and _to_dm() and str(net.dm_device()) != ""
+	var waits: bool = cunning and _dm_hears() and str(net.dm_device()) != ""
 	var used := _sneak_used(turn, net)
 	var now: Dictionary = Play.sneak_now(mode, near, "" if waits and used == "ask" else used)  # (asked once the hit before is settled too)
 	if now.go == "":
@@ -4551,11 +4585,11 @@ func _turn_rider(a: Dictionary, crit: bool, out: Dictionary, net, name: String, 
 	if str(d.get("dice", "")) == "" or (turn != "" and not net.is_my_turn() and not d.get("any", false)):
 		return
 	var used := _once_used(_rider_used.get(name, {}), turn, net)
-	if used == "yes" or (used == "ask" and d.has("slot") and not _to_dm()):  # (no slot spent on an "if")
+	if used == "yes" or (used == "ask" and d.has("slot") and not _dm_hears()):  # (no slot spent on an "if")
 		return
 	var typ := str(d.type)
 	if d.get("picks") is Array:
-		if _to_dm():
+		if _dm_hears():
 			_strike_wait.append({"strike": name, "name": str(a.name), "d": d, "crit": crit, "turn": turn, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
 			_hear(net, _verdicts)
 			return
@@ -4801,7 +4835,7 @@ func _owed(attack: String) -> bool:
 
 # Turning a phone or unfolding one makes the sheet anew (main.gd _on_resize): what a hit still waits for or asks,
 # and what's used this turn, goes over to the new one.
-const CARRY := ["_emp_wait", "_meta_on", "_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_coat_wait", "_after_told", "_after_spent", "_stunned", "_missed", "_drain_wait", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit", "_walk_wait", "_vital_wait", "_prey_wait", "_preyed", "_studied", "_slay_wait", "_last_due"]
+const CARRY := ["_emp_wait", "_meta_on", "_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_coat_wait", "_after_told", "_after_spent", "_stunned", "_missed", "_drain_wait", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit", "_walk_wait", "_vital_wait", "_prey_wait", "_preyed", "_studied", "_slay_wait", "_last_due", "_line_gave"]
 
 func _hear(net, verdict: Callable) -> void:
 	if not net.combat_changed.is_connected(verdict):
@@ -5052,11 +5086,10 @@ func _once_used(w: Dictionary, turn: String, net) -> String:
 	if turn == "" or str(w.get("turn", "")) != turn:
 		return ""
 	var line := str(w.get("line", ""))  # its own, when it's known (a strike's)
-	for e in net.combat_log:
-		if e is Dictionary and str(e.get("k", "")) == "hit" and str(e.get("from", "")) == str(w.from) and str(e.get("by_dev", "")) == net.my_id() \
-				and (str(e.get("id", "")) == line if line != "" else not (w.seen as Array).has(str(e.get("id", "")))):
-			return "" if e.get("miss", false) or e.get("undone", false) else "yes"
-	return "ask"
+	var e: Dictionary = net.log_entry(line) if line != "" else _own_line(net, w, str(w.from))
+	if e.is_empty() or e.get("dm_away", false):  # (nobody has said whether that one hit)
+		return "ask"
+	return "" if e.get("miss", false) or e.get("undone", false) else "yes"
 
 # 2024's Savage Attacker (core/gifts.gd): "Once per turn when you hit a target with a weapon, you can roll the
 # weapon's damage dice twice and use either roll against the target" (SRD 5.2). The better roll is kept for
@@ -5090,7 +5123,7 @@ func _smite(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
 	if yr == "" or not hit or a.get("ranged", false) == true or (yr == "2014" and _thrown_far(a)) or not (kind == "weapon" or (yr == "2024" and kind == "unarmed")):
 		return
 	var net = _table()
-	if net != null and net.role != "" and not net.is_dm() and not net.my_target().is_empty():
+	if _dm_hears():
 		_smite_wait.append({"name": str(a.name), "a": a.duplicate(), "crit": crit, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
 		_hear(net, _verdicts)
 		return
@@ -5111,7 +5144,7 @@ func _smite_seen(net) -> Array:
 func _smite_ask(w: Dictionary) -> void:
 	if not await _ask_turn("_smite_wait", w):
 		return
-	var got := await _smite_roll(w.a, w.crit, _table(), func(): return not _still_on("_smite_wait", w, "Divine Smite"))
+	var got := await _smite_roll(w.a, w.crit, _table(), func(): return not _still_on("_smite_wait", w, "Divine Smite"), U.dg(w, "tg"))
 	_ask_done(w)
 	if got.is_empty() or int(got.add) <= 0:
 		return  # (no bonus action left: not said after every hit)
@@ -5182,7 +5215,7 @@ func _brutal_dice(a: Dictionary, crit: bool, rr: Dictionary) -> void:
 		rr.lines.append(["Brutal Strike: %s%s" % [r[0], (" " + own) if own != "" else ""], t.accent])
 		_rider_add(rr, int(r[1]), own, own)
 	var net = _table()
-	if net == null or net.role == "" or net.my_target().is_empty():
+	if not _dm_hears():
 		rr.lines.append(["If it hits: " + " or ".join((b.effects as Array).map(func(x): return str(x))), t.text2])
 		return
 	_brutal_wait.append({"name": str(a.name), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
@@ -5227,11 +5260,11 @@ func _gift(a: Dictionary, crit: bool, hit: bool, rr: Dictionary) -> void:
 	if not hit or Gifts.on_hit(ch).is_empty():
 		return
 	var net = _table()
-	if net != null and net.role != "" and not net.is_dm() and not _aimed(net).is_empty():  # (a ray's own target)
+	if net != null and net.role != "" and not net.is_dm() and not net.dm_asleep() and not _aimed(net).is_empty():  # (a ray's own target)
 		_gift_wait.append({"name": str(a.name), "crit": crit, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": _aimed(net).duplicate()})
 		_hear(net, _verdicts)
 		return
-	var got := await _gift_roll(str(a.name), crit)
+	var got := await _gift_roll(str(a.name), crit, {}, Callable(), int(a.get("ray", 0)))
 	if not got.is_empty():
 		rr.lines.append_array(got.lines)
 		_rider_add(rr, int(got.add), str(got.type), _dmg_type(a) if a.has("damage") else str(a.get("type", "")).to_lower())
@@ -5257,7 +5290,7 @@ func _drain(sp: Dictionary, own: int, rr: Dictionary) -> void:
 	if SrdSpells.called(str(sp.name)) != "Vampiric Touch":
 		return
 	var net = _table()
-	if not _to_dm():
+	if not _dm_hears():
 		rr.lines.append(["If it hits, you regain %d hit points: half its damage" % (own / 2), heal_col()])
 		return
 	_drain_wait.append({"name": str(sp.name), "own": own, "all": own + int(rr.add), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
@@ -5279,14 +5312,15 @@ func _drain_ask(w: Dictionary) -> void:
 	_toast(str(w.name), [["You regain %d hit points: half the damage it dealt" % back, heal_col()]], [["+%d" % back, heal_col()]])
 
 # The question, its dice and its use: {name, lines, add, type, mast}; {} when left for another hit. off: as _smite_roll's.
-func _gift_roll(attack: String, crit: bool, tg := {}, off := Callable()) -> Dictionary:
+# ray: which of Scorching Ray's it's about, when they're asked one after another.
+func _gift_roll(attack: String, crit: bool, tg := {}, off := Callable(), ray := 0) -> Dictionary:
 	var g := Gifts.on_hit(ch)
 	if g.is_empty():
 		return {}
 	var dice := str(g.get("dice", ""))
 	if dice != "" and crit:
 		dice = crit_dice(dice)
-	var got := await _ask_type(str(g.name), ["yes", "no"], "", {"yes": "Use it · %s" % (dice if dice != "" else "Prone"), "no": "Not now"}, "on this hit?",
+	var got := await _ask_type(str(g.name), ["yes", "no"], "", {"yes": "Use it · %s" % (dice if dice != "" else "Prone"), "no": "Not now"}, "on this hit?" if ray <= 0 else "if Ray %d hits?" % ray,
 		"%s. %d left until a long rest." % [str(g.does).substr(0, 1).to_upper() + str(g.does).substr(1) + (" (doubled: a critical hit)" if dice != "" and crit else ""), int(g.left)])
 	if got != "yes" or (off.is_valid() and off.call()):
 		return {}
@@ -5335,7 +5369,7 @@ func _coat(a: Dictionary, crit: bool, rr: Dictionary, coat: Dictionary) -> void:
 	if coat.is_empty() or not (_dmg_type(a) in ["piercing", "slashing"]):
 		return
 	var net = _table()
-	if net == null or net.role == "" or net.is_dm() or net.my_target().is_empty():
+	if not _dm_hears():
 		rr.lines.append(["If it hits, %s: %s%s" % [coat.p.name, coat.p.does, ". Then take it off in Status" if coat.p.once and int(coat.shots) == 0 else ""], t.accent])
 		return
 	_coat_wait.append({"name": str(a.name), "coat": coat, "crit": crit, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
@@ -5378,15 +5412,21 @@ static func _rides(w: Dictionary) -> Dictionary:
 	var id := str(w.get("line", w.get("log", "")))
 	return {"rides": id} if id != "" else {}
 
-# The DM's device's line in the history for an attack w waits on ({name, seen, tg}), {} while there's none: the same
-# weapon's swing at someone else isn't it.
+# The DM's device's line in the history for an attack w waits on ({name, seen, tg, sent}), {} while there's none. By its id;
+# an older DM's app writes a line of its own (before 2026-12-25 for every attack, till 2026-12-26 for one with no roll to
+# hit): then the first new one of that weapon's at the same creature, none that has another attack's id.
 func _hit_line(net, w: Dictionary) -> Dictionary:
 	if w.has("log"):  # it was sent with its line's id (_after)
 		return net.log_entry(str(w.log))
-	var from := "%s (%s)" % [str(w.name), str(U.dg(ch, "identity").get("name", ""))]
+	return _own_line(net, w, _line_from(str(w.name)))
+
+func _own_line(net, w: Dictionary, from: String) -> Dictionary:
+	var own: Dictionary = net.log_entry(str(w.sent)) if w.has("sent") else {}
+	if not own.is_empty():
+		return own
 	for e in net.combat_log:
 		if e is Dictionary and str(e.get("k", "")) == "hit" and str(e.get("from", "")) == from and str(e.get("by_dev", "")) == net.my_id() \
-				and not (w.seen as Array).has(str(e.get("id", ""))) and str(e.get("to_id", "")) in ["", str(U.dg(w, "tg").get("id", ""))]:
+				and not (w.seen as Array).has(str(e.get("id", ""))) and not str(e.get("id", "")) in _line_gave and (not w.has("tg") or str(e.get("to_id", "")) in ["", str(w.tg.get("id", ""))]):
 			return e
 	return {}
 
@@ -5411,7 +5451,7 @@ func _after(a: Dictionary, hit: bool, total: int, dmg: int, rr: Dictionary, crit
 	var groups := AfterHit.groups(ch, a, at)
 	if groups.is_empty():
 		return
-	if net != null and net.role != "" and not net.is_dm() and not net.my_target().is_empty():
+	if _dm_hears():
 		_after_wait.append({"name": str(a.name), "a": a.duplicate(), "at": at, "turn": turn, "ms": Time.get_ticks_msec(), "seen": [], "tg": net.my_target().duplicate(), "log": net.new_id()})
 		_hear(net, _verdicts)
 		return
@@ -5508,7 +5548,7 @@ func _slay(a: Dictionary, rr: Dictionary) -> void:
 	var m := U.dg(a, "ammo")
 	if str(m.get("slay", "")) == "":
 		return
-	if _to_dm():
+	if _dm_hears():
 		var net = _table()
 		_slay_wait.append({"name": str(a.name), "m": m, "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
 		_hear(net, _verdicts)
@@ -5775,14 +5815,14 @@ func _turn_now(net) -> String:
 
 func _cleave_watch(a: Dictionary) -> void:
 	var net = _table()
-	if str(a.get("mastery", "")) != "Cleave" or not a.has("cleave") or not _to_dm() or (_cleaved != "" and _cleaved == _turn_now(net)):
+	if str(a.get("mastery", "")) != "Cleave" or not a.has("cleave") or not _dm_hears() or (_cleaved != "" and _cleaved == _turn_now(net)):
 		return
 	_cleave_wait.append({"name": str(a.name), "a": a.duplicate(), "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate(), "turn": _turn_now(net)})
 	_hear(net, _verdicts)
 
 # The foes within feet of from (a token; {}: my own) that a hit can go on to: alive, in my fight, seen, no wall between
-# them and me. Not not_id, the one it hit.
-func _foes_near(from: Dictionary, feet: int, not_id: String) -> Array:
+# them and me. Not not_id, the one it hit. sight: one I only have to see, so through a window too.
+func _foes_near(from: Dictionary, feet: int, not_id: String, sight := false) -> Array:
 	var f := TargetPick.table_toks(get_tree())
 	if f.mine < 0:
 		return []
@@ -5793,7 +5833,7 @@ func _foes_near(from: Dictionary, feet: int, not_id: String) -> Array:
 	var hid := _sightless()
 	return f.toks.filter(func(x): return x is Dictionary and TargetPick._monster(x) and not hid.call(x) and str(x.get("id", "")) != not_id \
 		and not (x.has("hp") and int(x.hp) <= 0) and (mates.is_empty() or mates.has(str(x.get("id", "")))) \
-		and TargetPick.gap(me if from.is_empty() else from, x) * sq <= feet and not TargetPick.walled(walls, me, x))
+		and TargetPick.gap(me if from.is_empty() else from, x) * sq <= feet and not TargetPick.walled(walls, me, x, sight))
 
 # Cleave's: beside the first one, in this weapon's reach.
 func _cleave_foes(net, first: Dictionary, a: Dictionary) -> Array:
@@ -5830,8 +5870,8 @@ func _cleave_ask(w: Dictionary) -> void:
 	_ask_done(w)  # (after its roll: another swing that hit looks at whether this one used it)
 
 # The question, its dice and what it spends: {lines, add, maybe}; {} when nothing was picked. off(): the hit doesn't stand
-# any more (_still_on).
-func _smite_roll(a: Dictionary, crit: bool, net, off := Callable()) -> Dictionary:
+# any more (_still_on). tg: who the swing hit, not who's aimed at since.
+func _smite_roll(a: Dictionary, crit: bool, net, off := Callable(), tg := {}) -> Dictionary:
 	var yr := Play.smite_rules(ch)
 	var out := {"lines": [], "add": 0, "maybe": 0}
 	if yr == "2024" and net != null and net.in_fight():
@@ -5878,7 +5918,7 @@ func _smite_roll(a: Dictionary, crit: bool, net, off := Callable()) -> Dictionar
 		return {}
 	if off.is_valid() and off.call():
 		return {}
-	var ctype := _aim_type().to_lower()
+	var ctype := _aim_type(tg).to_lower()
 	var uf := ctype.contains("undead") or ctype.contains("fiend")
 	var n := Play.smite_d8(ch, int(level_of.get(got, 1)), uf) * (2 if crit else 1)
 	var r: Array = await _roll_text_real("%dd8" % n, "Divine Smite (%s)" % a.name)
@@ -5929,10 +5969,10 @@ func _weapon_reach(ranged := true) -> int:
 			far = maxi(far, TargetPick.attack_reach_max(a))
 	return far
 
-# The aimed-at creature's type from its stat block ("" with nobody aimed at, or unknown).
-func _aim_type() -> String:
+# The aimed-at creature's type from its stat block ("" with nobody aimed at, or unknown). at: the one a hit waited on.
+func _aim_type(at := {}) -> String:
 	var net = _table()
-	var aim: Dictionary = net.my_target() if net != null and net.role != "" else {}
+	var aim: Dictionary = at if not at.is_empty() else (net.my_target() if net != null and net.role != "" else {})
 	return str(load("res://core/monsters.gd").of(aim).get("type", "")) if not aim.is_empty() else ""
 
 # A weapon's more to hit on this creature type (the Mace of Smiting on a construct: core/item_rules.gd HIT_VS).
@@ -8504,7 +8544,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			var auto: bool = d != 20 and _target_fx(_spell_aim(sp)).get("crit", false) == true  # within 5 ft of a paralyzed one
 			var r: Array = _roll_text(crit_dice(dice) if d == 20 or auto else dice)
 			var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": typ}, d == 20 or auto)
-			await _gift({"kind": "spell", "name": str(sp.name), "type": typ}, d == 20 or auto, true, rr)  # (any attack roll: each ray's)
+			await _gift({"kind": "spell", "name": str(sp.name), "type": typ, "ray": k + 1}, d == 20 or auto, true, rr)  # (any attack roll: each ray's)
 			riders.append_array(rr.lines)
 			each.append(str(r[1]) + (" (critical)" if d == 20 else (" (critical if it hits)" if auto else "")))
 			sum += int(r[1]) + int(rr.add)

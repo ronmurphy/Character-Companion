@@ -1580,8 +1580,11 @@ func send_attack(r: Dictionary) -> void:
 
 # The DM plays from a phone of their own, not the host's, and it's asleep or in another app: what goes there now is lost,
 # so the player's told to say it. (A host that's away gets it once it's back.)
+func dm_asleep() -> bool:
+	return players().any(func(pl): return str(pl.get("id", "")) == dm_device() and pl.get("away", false) == true)
+
 func _dm_asleep(what: String) -> bool:
-	if not players().any(func(pl): return str(pl.get("id", "")) == dm_device() and pl.get("away", false) == true):
+	if not dm_asleep():
 		return false
 	say("turn", "The DM is away: tell them about your %s (it's in the history)." % what, 8.0)
 	return true

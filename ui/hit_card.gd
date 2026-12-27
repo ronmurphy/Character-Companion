@@ -692,8 +692,8 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		return
 	# A miss its player turned (Stroke of Luck, 2024's Peerless Skill): the same attack again, on the same line, while
 	# the DM's call is still a miss.
-	# (Sneak Attack's dice with a Cunning Strike have an id too: their player waits to hear what came of it.)
-	var log_id := str(r.get("log", "")).left(16) if r.has("roll") or r.has("after") else ""
+	# (Every attack has an id, for what its player's device waits to hear of it: ui/sheet.gd _line_ids.)
+	var log_id := str(r.get("log", "")).left(16)
 	var line: Dictionary = net.log_entry(log_id) if log_id != "" else {}
 	var again: bool = r.get("again", false) == true
 	var old: Dictionary = _judged.get(log_id, {}) if again else {}
@@ -761,7 +761,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 			s[k] = old[k]
 	if log_id != "" and s.log_id == log_id:
 		_judged[log_id] = s
-		if _judged.size() > 20:
+		if _judged.size() > 40:
 			_judged.erase(_judged.keys()[0])
 	var full: Array = _defended(st, n, typ, n2, typ2, parts)
 	s["note"] = full[1]

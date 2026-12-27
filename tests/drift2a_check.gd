@@ -15,7 +15,9 @@ func _run() -> void:
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	net.save_cb = func(): pass
 	await _two_swings(net)
+	await _by_id(net)
 	await _rays(net)
+	await _rays_alone(net)
 	await _near(net)
 	await _steed(net)
 	await _dm_away(net)
@@ -128,6 +130,92 @@ func _two_swings(net) -> void:
 	sh2.queue_free()
 	await _frames()
 
+# ---------- each attack's own id (r.log), whatever order the answers come in ----------
+
+func _by_id(net) -> void:
+	var me := hero("Fighter", 5, [weapon("Greataxe", "1d12", "Slashing", [], {"baseType": "Club"})], "2024",
+		{"resources": [{"name": "Fire's Burn", "max": 3, "used": 0, "reset": "long"}], "features": [{"name": "Fire's Burn", "kind": "species"}]})
+	var axe := atk(me, "Greataxe")
+	# Two swings, the second a critical hit; how: the DM's app. Which of them is asked about, by its dice.
+	var ask := func(how: String, says: Array) -> Array:
+		var sh = await _sheet(net, me)
+		for i in 2:
+			await sh._gift(axe, i == 1, true, {"lines": [], "add": 0})
+			sh._send_attack("Greataxe", 15, i == 1, 6, "slashing", false)
+			await _frames()
+		var went := attacks_in(sent(net))
+		var got := [went.size() == 2 and str(went[0].get("log", "")) != "" and str(went[0].get("log", "")) != str(went[1].get("log", ""))]
+		for x in says:
+			_said(net, str(went[x[0]].get("log", "")) if how == "new" else "own%d" % int(x[0]), "Greataxe", {} if x[1] else {"miss": true, "taken": 0})
+			await _frames(8)
+			got.append("crit" if _label("Use it · 2d10") != null else ("plain" if _label("Use it · 1d10") != null else ""))
+		sh.queue_free()
+		await _frames()
+		return got
+	var got: Array = await ask.call("new", [[1, true], [0, false]])
+	ok("the second swing's hit heard first: asked with its own dice", got == [true, "crit", "crit"], got)
+	got = await ask.call("new", [[1, false], [0, true]])
+	ok("…its miss first: the first one's question comes with its own", got == [true, "", "plain"], got)
+	got = await ask.call("old", [[0, false], [1, true]])
+	ok("a DM's app that writes lines of its own: by their order, as before", got == [true, "", "crit"], got)
+	# Two of Scorching Ray's at one creature: their waits first, then both go.
+	var sh = await _sheet(net, me)
+	for i in 2:
+		await sh._gift({"kind": "spell", "name": "Scorching Ray", "type": "fire"}, i == 1, true, {"lines": [], "add": 0})
+	for i in 2:
+		sh._send_attack("Scorching Ray", 15, i == 1, 6, "fire", false)
+	await _frames()
+	var went := attacks_in(sent(net))
+	ok("two rays at one creature: each wait has its own ray's id", went.map(func(r): return r.get("log")) == sh._gift_wait.map(func(w): return w.get("sent")) and went.size() == 2 and went[0].log != went[1].log, [went.size(), sh._gift_wait])
+	# What's once a turn, on the first swing: the second one's miss doesn't give it back.
+	sh._sneak = {"turn": "t", "from": "Greataxe (Eri)", "seen": []}
+	for i in 2:
+		sh._send_attack("Greataxe", 15, false, 6, "slashing", false)
+	await _frames()
+	went = attacks_in(sent(net))
+	_said(net, str(went[1].log), "Greataxe", {"miss": true, "taken": 0})
+	var first: String = sh._sneak_used("t", net)
+	_said(net, str(went[0].log), "Greataxe")
+	ok("Sneak Attack on the first swing, the second one's miss heard first: still used", [first, sh._sneak_used("t", net)] == ["ask", "yes"], [first, sh._sneak])
+	# One casting at two creatures, its message made once: a line each.
+	for id in ["g1", "g2"]:
+		sh._send_attack("Chromatic Orb", 15, false, 6, "fire", false, {"log": "orb1", "aim": {"id": id, "name": id}})
+	await _frames()
+	went = attacks_in(sent(net))
+	ok("one casting at two: an id each", went.size() == 2 and str(went[0].log) == "orb1" and not str(went[1].log) in ["", "orb1"], went)
+	# The phone turned: the ids go over too.
+	var gave: Array = sh._line_gave
+	var sh2 = load("res://ui/sheet.gd").new().setup(me)
+	root.add_child(sh2)
+	sh.queue_free()
+	await _frames(6)
+	ok("the phone turned: the ids given out go over", gave.size() > 0 and sh2._line_gave == gave, sh2._line_gave)
+	sh2.queue_free()
+	# The DM's device: the line has that id, with no roll to hit too.
+	net.role = "host"
+	net.dm = ""
+	HitCard.player_attack(self, Themes.get_theme("obsidian"), {"who": "Eri", "dev": "dev1", "to_id": "g1", "attack": "Sacred Flame", "dmg": 3, "type": "radiant", "save": true, "save_ab": "dex", "dc": 10, "nofx": true, "log": "sf1"}, net)
+	await _frames()
+	ok("on the DM's device: a save's line has its attack's id", str(net.log_entry("sf1").get("from", "")) == "Sacred Flame (Eri)", net.combat_log)
+	# Divine Smite: an undead by the one the swing hit, not by who's aimed at once it's asked.
+	var pal := hero("Paladin", 5, [weapon("Longsword", "1d8", "Slashing")], "2014", {"features": [{"name": "Divine Smite"}], "spellSlots": {"standard": [{"level": 1, "max": 4, "used": 0}]}})
+	sh = await _sheet(net, pal)
+	pal.maps[0].tokens[1]["art"] = "skeleton"
+	await sh._smite(atk(pal, "Longsword"), false, true, {"lines": [], "add": 0, "maybe": 0})
+	sh._send_attack("Longsword", 15, false, 6, "slashing", false)
+	await _frames()
+	went = attacks_in(sent(net))
+	pal.maps[0].tokens[0]["target"] = "g2"
+	_said(net, str(went[0].log), "Longsword")
+	await _frames(8)
+	tap(_up(_label("1st · 2d8")))
+	await _frames(12)
+	went = attacks_in(sent(net))
+	ok("a smite on a skeleton, a goblin aimed at since: its 1d8 more", went.size() == 1 and str(went[0].to_id) == "g1" and str(went[0].rolls).contains("3d8") and str(went[0].rolls).contains("an undead"), went)
+	sh.queue_free()
+	net.lock_off = false
+	await _frames()
+
 # ---------- Scorching Ray and a goliath's gift: "when you hit a target with an attack roll" ----------
 
 func _rays(net) -> void:
@@ -161,6 +249,33 @@ func _rays(net) -> void:
 	sh.queue_free()
 	await _frames()
 
+# With no table each ray asks as it's rolled: which one is in the question.
+func _rays_alone(net) -> void:
+	var ray: Dictionary = SrdSpells.find("Scorching Ray", "2024").duplicate(true)
+	ray.merge({"source": "Sorcerer", "ability": "cha", "prepared": true}, true)
+	var me := hero("Sorcerer", 5, [], "2024", {"spells": [ray], "spellSlots": {"standard": [{"level": 1, "max": 4, "used": 0}, {"level": 2, "max": 9, "used": 0}]},
+		"resources": [{"name": "Fire's Burn", "max": 3, "used": 0, "reset": "long"}], "features": [{"name": "Fire's Burn", "kind": "species"}]})
+	var sh = await _sheet(net, me)
+	net.role = ""
+	net.fight = {}
+	var asked := []
+	for i in 20:  # (a ray's natural 1 asks nothing)
+		seed(60 + i)
+		asked = []
+		sh._cast(0, 2)
+		for k in 3:
+			await _frames(8)
+			var l := _label_with("Fire's Burn · ")
+			if l != null:
+				asked.append(l.text)
+				tap(_up(_label("Not now")))
+		await _frames(8)
+		if asked.size() == 3:
+			break
+	ok("no table: each ray's question says which ray", asked == ["Fire's Burn · if Ray 1 hits?", "Fire's Burn · if Ray 2 hits?", "Fire's Burn · if Ray 3 hits?"], asked)
+	sh.queue_free()
+	await _frames()
+
 # ---------- who else is near: my fight's, and not behind a wall ----------
 
 func _near(net) -> void:
@@ -172,7 +287,7 @@ func _near(net) -> void:
 	for nm in asks:
 		var q: Array = asks[nm]
 		var got := []
-		for how in ["", "fight", "wall"]:
+		for how in ["", "fight", "wall", "window"]:
 			var me: Dictionary = q[1].duplicate(true)
 			var sh = await _sheet(net, me)
 			var toks: Array = me.maps[0].tokens
@@ -181,8 +296,8 @@ func _near(net) -> void:
 			toks[2].merge({"c": 20, "r": 20}, true)
 			if how == "fight":
 				net.fight.list = net.fight.list.filter(func(e): return str(e.id) != "g3")
-			elif how == "wall":
-				me.maps[0]["walls"] = [{"a": [0, 6], "b": [30, 6], "k": "wall"}]
+			elif how != "":
+				me.maps[0]["walls"] = [{"a": [0, 6], "b": [30, 6], "k": how}]
 			var w: Dictionary = {"name": "Greataxe", "turn": "x", "ms": Time.get_ticks_msec(), "seen": [], "tg": toks[1].duplicate(), "line": "h1"}.merged(q[2].duplicate(true), true)
 			if nm == "Cleave":
 				w["a"] = atk(me, "Greataxe")
@@ -191,7 +306,8 @@ func _near(net) -> void:
 			got.append(_label(q[3]) != null)
 			sh.queue_free()
 			await _frames()
-		ok("%s: the one near by, but not another fight's, nor one behind a wall" % nm, got == [true, false, false], got)
+		var sees: bool = nm == "Superior Hunter's Prey"  # "that you can see": no reach, no steps
+		ok("%s: the one near by, but not another fight's, nor one behind a wall%s" % [nm, "; through a window, yes" if sees else " or a window"], got == [true, false, false, sees], got)
 
 # ---------- the steed's attack ----------
 
@@ -219,6 +335,19 @@ func _steed(net) -> void:
 	Fight.set_cond(net.fight, "g1", "Paralyzed", true)
 	var held: Dictionary = await attack.call(func(x, went): return went and not x.crit)
 	ok("a paralyzed target: advantage, and a critical hit if it hits", str(held.rolls).contains("Advantage: ") and str(held.rolls).contains("Goblin is paralyzed") and str(held.rolls).contains("2d8") and held.critical == true, held.get("rolls"))
+	# Sent in on its own (me.state.steed): from where it stands, not its rider.
+	var toks: Array = me.maps[0].tokens
+	me.state["steed"] = {"id": "st1", "name": "Warhorse", "mounted": false}
+	toks[0].merge({"c": 15, "r": 15}, true)
+	ok("its rider far off and no token of its own: beside its target", sh._target_fx({"steed": true}).crit == true)
+	toks.append({"id": "st1", "name": "Warhorse", "of": net.my_id(), "steed": true, "c": 6, "r": 4})
+	var by_it: bool = sh._target_fx({"steed": true}).crit
+	toks[0].merge({"c": 5, "r": 5}, true)
+	toks[-1].merge({"c": 15, "r": 15}, true)
+	var far: Dictionary = await attack.call(func(x, went): return went and not x.crit)
+	ok("the steed beside a paralyzed one, its rider far off: a critical hit if it hits; the other way round: none", by_it and far.get("critical") == false and not str(far.rolls).contains("2d8"), [by_it, far.get("rolls")])
+	toks.pop_back()
+	me.state.erase("steed")
 	Fight.entry(net.fight, "g1").conds = []
 	Fight.mast_put(net.fight, "g1", {"p": "Vex", "by": "eri", "uid": "v1"})
 	Play.set_condition(me, "Poisoned", true)
@@ -269,9 +398,23 @@ func _dm_away(net) -> void:
 	var e: Dictionary = net.combat_log[-1] if net.combat_log.size() else {}
 	ok("…its line in History has the roll and the damage, and says it wasn't delivered", str(e.get("to", "")) == "Goblin" and int(e.get("dmg", 0)) > 0 and str(e.get("rolls", "")).contains("to hit")
 		and str(CombatLog.words(e, sh.t, false)[1]).ends_with("slashing · not delivered: the DM was away, tell them"), [e, CombatLog.words(e, sh.t, false)])
-	net.combat_changed.emit()
+	# What a hit does more is asked at once then, as with no table.
+	sh.rail_attack(atk(me, "Longsword"))
 	await _frames(8)
-	ok("…and Divine Smite isn't asked on it", sh._smite_wait.is_empty() and sh._asks.is_empty() and _label("No smite") == null, sh._smite_wait)
+	for i in 40:  # (a natural 1 asks nothing)
+		if _label("1st · 2d8") != null or _label("1st · 4d8") != null:
+			break
+		sh.rail_attack(atk(me, "Longsword"))
+		await _frames(8)
+	var chip := _label("1st · 2d8") if _label("1st · 2d8") != null else _label("1st · 4d8")
+	ok("…Divine Smite is asked at once", chip != null and sh._smite_wait.is_empty() and sh._asks.is_empty(), sh._smite_wait)
+	net.combat_log = []
+	tap(_up(chip))
+	await _frames(12)
+	e = net.combat_log[-1] if net.combat_log.size() else {}
+	ok("…its dice in the same line that wasn't delivered, its slot spent", e.get("dm_away", false) == true and str(e.get("rolls", "")).contains("Divine Smite: ") and int(me.spellSlots.standard[0].used) == 1, [e, me.spellSlots])
+	sh._sneak = {"turn": "t", "from": "Longsword (Eri)", "seen": [], "sent": str(e.get("id", ""))}
+	ok("…once a turn: nobody has said that hit landed, so the next one says \"if\"", sh._once_used(sh._sneak, "t", net) == "ask", sh._sneak)
 	net.alert = {}
 	sent(net)
 	net.send_react({"name": "Shield", "who": "Eri", "hit": "x1"})
@@ -291,19 +434,15 @@ func _word_saves(net) -> void:
 	var toks: Array = net.host_rec().tokens
 	var who := func(k: int) -> Dictionary: return {"tk": toks[k], "dev": "", "name": str(toks[k].name), "player": false}
 	var c := {"net": net, "m": null, "rec": net.host_rec(), "new": []}
-	var step := {"ab": "dex", "dc": 30, "dmg": {}, "half": false, "why": "Fire Breath", "from": ""}
+	var step := {"ab": "dex", "dc": 30, "dmg": {}, "half": false, "why": "Fire Breath"}
 	var r: Dictionary = DmDo._save(c, step, [who.call(1), who.call(2)])
 	var mine: Array = net.combat_log.filter(func(e): return str(e.get("k", "")) == "check")
 	ok("each creature's save is a line in the DM's History", mine.map(func(e): return str(e.who)) == ["Goblin", "Grik"] and mine.all(func(e): return str(e.what) == "DEX save" and str(e.said).begins_with("Fire Breath · fails (") and str(e.said).ends_with("DC 30") and e.dm_only == true), mine)
 	ok("…a goblin has no Legendary Resistance to name", not str(r.said).contains("Legendary"), r)
-	# Cover: the Goblin at 6,5 stands between the one it comes from (Eri's square) and the Far one.
-	toks[2].merge({"c": 20, "r": 20}, true)
-	for how in [["dex", "eri", true], ["dex", "", false], ["wis", "eri", false]]:
-		r = DmDo._save(c, step.merged({"ab": how[0], "from": how[1]}, true), [who.call(3)])
-		ok("a %s save %s: %s" % [str(how[0]).to_upper(), "from Eri, a goblin between them" if how[1] != "" else "from nobody named", "+2 cover" if how[2] else "no cover"], str(r.said).contains(", +2 cover") == how[2], r.said)
-	for x in [["Eri", "eri"], ["a trap", ""]]:
-		var st: Dictionary = DmDo._check(c, {"do": "save", "who": "Far one", "ability": "dex", "dc": 30, "from": x[0]})
-		ok("the step's from: %s" % x[0], str(st.get("from", "?")) == x[1] and not st.has("err"), st)
+	# Cover is the DM's to add: the step doesn't ask who it's from. (The Goblin stands between Eri and the Far one.)
+	var st: Dictionary = DmDo._check(c, {"do": "save", "who": "Far one", "ability": "dex", "dc": 30, "from": "Eri"})
+	r = DmDo._save(c, st, [who.call(3)])
+	ok("no cover is worked out for it", not str(DmDo.STEPS.save).contains("cover") and not st.has("err") and not st.has("from") and not str(r.said).contains("cover"), [st, r.said])
 	toks[3].merge({"name": "Adult Red Dragon", "art": "adult-red-dragon", "hp": 200, "hp_max": 256, "lr": 1}, true)
 	r = DmDo._save(c, step, [who.call(3)])
 	ok("a dragon that fails: its Legendary Resistance is named, with what's left", str(r.said).contains("Legendary Resistance, 2 of 3 left"), r.said)
