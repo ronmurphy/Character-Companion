@@ -25,7 +25,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Incapacitated: concentration ends | p. 358 | p. 184 | `core/play.gd set_condition` | conc | right |
 | Incapacitated: can't speak; disadvantage on initiative | | p. 184 | `core/play.gd d20_effects` ("init") | srd_fixes | right |
 | Invisible: attacks by it at advantage, against it at disadvantage | p. 359 | p. 184 | `core/play.gd`, `core/attack_mode.gd` | unit | right |
-| Invisible: not against one that can see it (Blindsight, Truesight) |  | p. 177, 184, 190 | Senses are never read: the DM's switch, a player's one-roll advantage |  | **partly**: A character's See Invisibility counts both ways; a monster's own Blindsight or Truesight (its senses line and range) and a character's Truesight or Blindsight still don't take the Invisible edge off an attack. [S · sometimes · senses] |
+| Invisible: not against one that can see it (Blindsight, Truesight) |  | p. 177, 184, 190 | `core/sight.gd sees_unseen`: Blindsight, and Truesight unless Blinded, within their range, both ways round, on a sheet (`ui/sheet.gd _target_fx`), on the DM's card (`ui/dm_card.gd adv_rules`) and for the test party. An opportunity attack on an Invisible one is still not offered | fight_moves, dark_fight | **fixed** |
 | Invisible: advantage on initiative |  | p. 184 | A player's, yes. A monster has no conditions before the fight | srd_fixes | **partly**: A player's initiative has it; a monster made Invisible gets no second d20, because entry_for looks at no condition and a creature has none before the fight. [S · rare · initiative] |
 | Paralyzed: Incapacitated, can't move, STR and DEX saves fail, advantage against, a hit within 5 ft is critical | p. 358–359 | p. 186 | `core/play.gd`, `core/save_edge.gd`, `core/attack_mode.gd` | srd_kinds, hit, unit | right |
 | Petrified: Incapacitated, can't move, STR and DEX saves fail, advantage against | p. 359 | p. 186 | The same | srd_duet_1224 | right |
@@ -61,10 +61,10 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Dodge, a monster's | p. 93 | p. 181 | Dodge on its card (`ui/dm_card.gd _stance`), over at Speed 0, 2014's Exhaustion 5 too | monster_magic, moves | **fixed** |
 | Help: a check; an attack within 5 ft; until your next turn | p. 93 | p. 182–183 | `core/fight.gd help_add`, `core/help_out.gd` | help, help_out | right |
 | Hide: a Stealth check; 2024 DC 15, then Invisible; what ends it | p. 93 | p. 183 | `core/hide.gd`, `ui/sheet.gd hide_go`; an attack, a spoken spell or being found ends it | hide | **fixed** |
-| Influence, and Friendly, Indifferent, Hostile |  | p. 182–184 | Influence is in 2024's Action list. An NPC's mood (`ui/npc_page.gd`) gives no check its DC | turn_ways | **partly**: Influence only marks the action: it should offer the five checks (Deception, Intimidation, Performance, Persuasion, Animal Handling) and set the DC at 15 or the creature's Intelligence, with advantage when the NPC is Friendly and disadvantage when Hostile. [M · sometimes · action checks] |
+| Influence, and Friendly, Indifferent, Hostile |  | p. 182–184 | 2024's Action list: the player picks one of the five skills (`ui/sheet.gd act_check`), the DM how the creature feels and the DC, 15 or its Intelligence (`ui/check_card.gd influence`), and that asks for the roll. "Roll it now" in the history when the DM doesn't answer. The 24 hours before another try are the DM's | fight_moves, turn_ways | **fixed** |
 | Magic: a casting of a minute or more holds concentration | | p. 185 | `core/play.gd long_cast` | srd_second | right |
 | Ready: a trigger, then the reaction; a spell held by concentration | p. 93 | p. 186–187 | `ui/turn_ui.gd _ready_list`, `ui/sheet.gd ready_spell`, `core/table_net.gd ready_walk` ([section 9](09-combat.md)) | spellcasting, turn_ways | **fixed** |
-| Search | p. 94 | p. 187 | Marked; the check is rolled from the sheet |  | **partly**: Search only marks the action: a tap should offer the check (2024: Insight, Medicine, Perception, Survival; 2014: Perception or Investigation) and roll it, as Hide rolls Stealth. [S · sometimes · action checks] |
+| Search | p. 94 | p. 187 | The Action list asks which skill and rolls it (`ui/sheet.gd act_check`, `core/checks.gd ACTION_SKILLS`); what it finds is the DM's to say | fight_moves | **fixed** |
 | Study | | p. 189 | In 2024's Action list; the checks are on the sheet | turn_ways | **fixed** |
 | Utilize | | p. 191 | "Utilize: use an object ›" in 2024's Action list (`ui/turn_ui.gd`) | bonus_ui, turn_ways | right |
 | Opportunity attacks: a reaction, as it leaves the reach; not by teleport | p. 95 | p. 185, 190 | `ui/map_view.gd _opp_check`, `ui/opp_card.gd` | move | right |
@@ -135,5 +135,5 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 
 1. (Done 2026-12-25: a monster's concentration.)
 2. (Done 2026-12-25 and 26: burning, falling, jumps, a monster's Dodge and Exhaustion.)
-3. Flying creatures that fall: the map has no heights, so the DM says how far ("It fell ›").
+3. (Done 2026-12-27: a flying creature that falls: the DM is asked how high it was. Search, Influence, and Invisible against Blindsight and Truesight.)
 4. Suffocation; Dehydration and Malnutrition: the levels of Exhaustion by hand.

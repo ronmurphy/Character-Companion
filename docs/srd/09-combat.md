@@ -23,13 +23,13 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 |---|---|---|---|---|---|
 | Breaking up a move; switching walk and fly | p. 91 | p. 14 | `ui/turn_ui.gd move_left` | move | right |
 | Standing up costs half the speed; crawling costs double | p. 91 | p. 14 | `ui/turn_ui.gd`, `ui/map_view.gd stand_up`, `core/reminders.gd step_cost` | reminders, move | right |
-| Dropping Prone for free | p. 91 | p. 14 | No button of its own seen |  | **partly**: A player can only turn Prone on by hand in Status; the Move tile needs a "Drop prone" that costs nothing, not at Speed 0 (2024). [S · sometimes · movement] |
+| Dropping Prone for free | p. 91 | p. 14 | "Drop prone · free" on the Move tile (`ui/turn_ui.gd _drop_prone`) and on the DM's line for a creature (`ui/map_view.gd drop_prone`); not at Speed 0 in 2024; Reset, or a second tap before it moves on, takes it back | fight_moves | **fixed** |
 | Difficult terrain costs double | p. 91 | p. 14 | `core/footing.gd`: the DM's Rough ground; crawling over it, three | rough_ground | **fixed** |
 | Moving through others: an ally yes; a hostile one only if two sizes apart (2024 also Incapacitated or Tiny) | p. 92 | p. 14 | `core/footing.gd passes`, for players and monsters; Halfling Nimbleness, a swarm, a ghost, the elementals' Forms | rough_ground | **fixed** |
 | Another's space is difficult terrain (2024: not an ally's or a Tiny one's) | p. 92 | p. 14 | `core/footing.gd passes` | rough_ground | **fixed** |
 | Not ending a move in another's space | p. 92 | p. 14 | `core/fight.gd`; the DM is only told | move | right |
-| 2024: Prone if a turn ends in another's space |  | p. 14 |  |  | **missing**: 2024: a turn that ends in another creature's space puts Prone on it, unless it's Tiny or larger than the other; the app only refuses the stop. [S · rare · movement] |
-| A flyer knocked Prone or stopped falls | p. 92 | glossary |  |  | **missing**: One flying that goes Prone or to Speed 0 falls: the app knows no height, so at least ask the DM for the feet and roll the fall (hover doesn't fall). [M · sometimes · movement] |
+| 2024: Prone if a turn ends in another's space |  | p. 14 | `core/table_net.gd _shares_space`, as a turn ends, by whoever ends it; Back takes it off. Not one that flies, one that may share a space (a ghost, a swarm), or a smaller one with a bigger one of its own side (a rider). In a hidden creature's space: a line for the DM alone | fight_moves | **fixed** |
+| A flyer knocked Prone or stopped falls | p. 92 | glossary | `core/turn_due.gd _falls`: one line in the DM's turn order asks how high it was (10 to 60 ft, Other, On the ground) and rolls the fall; that turn and the next, then it goes. Not one that hovers, nor one held up by the Fly spell; a player only when they had picked Fly | fight_moves | **fixed** |
 | Sizes on the grid, corners, diagonals | p. 92 | p. 13–14 | `core/monsters.gd squares`, `core/walls.gd` | walls | right |
 | Squeezing | p. 92 |  |  |  | **missing**: 2014: through a gap one size smaller, 1 extra foot a foot, disadvantage on attacks and DEX saves, advantage against it. [M · rare · movement] |
 
@@ -87,8 +87,8 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 
 ## What's left, the ones a table meets most often first
 
-1. 2024: Prone if a turn ends in another's space.
+1. (Done 2026-12-27: Prone if a turn ends in another's space; dropping Prone for free; a flyer that falls.)
 2. **Darkness** in attacks: who can't see whom by the map's light.
 3. A player knocked out by a monster (they drop to 0, and the DM makes them stable).
 4. (Done 2026-12-25: a player's tie in initiative goes by their own Dexterity.)
-5. A flyer knocked Prone falls; mounts other than a steed; underwater; squeezing (2014).
+5. Mounts other than a steed; underwater; squeezing (2014).
