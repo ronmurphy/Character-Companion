@@ -6,7 +6,7 @@ const Play := preload("res://core/play.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const DmDo := preload("res://core/dm_do.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
-const ALL_OF_THEM := 63
+const ALL_OF_THEM := 64
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -415,6 +415,10 @@ func _steed(net) -> void:
 	var far: Dictionary = await attack.call(func(x, went): return went and not x.crit)
 	ok("the steed beside a paralyzed one, its rider far off: a critical hit if it hits; the other way round: none", by_it and far.get("critical") == false and not str(far.rolls).contains("2d8"), [by_it, far.get("rolls")])
 	ok("…and that one is out of its reach, though beside its rider: asked", asked[0])
+	at[0] = "?"
+	(func(): at[0] = await sh._aim_first("Longsword", 5)).call()
+	await _frames()
+	ok("…its rider's own swing at it after that: not asked", at[0] == " → Goblin", at)
 	toks.pop_back()
 	me.state.erase("steed")
 	Fight.entry(net.fight, "g1").conds = []
