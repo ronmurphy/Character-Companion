@@ -319,9 +319,11 @@ static func _players(net) -> Array:
 
 # What holds this player still, of what they save against again (theirs to say: core/table_net.gd state.turnSaves).
 static func kept(net, e: Dictionary) -> Array:
-	if str(e.get("dev", "")) == "":
+	var sh: Dictionary = net.sheet_for(str(e.get("dev", "")))
+	var l := U.ag(U.dg(sh, "state"), "turnSaves")
+	if l.is_empty() or load("res://core/play.gd").death_state(sh) == "dead":
 		return []
-	return U.ag(U.dg(net.sheet_for(str(e.dev)), "state"), "turnSaves").filter(func(r): return r is Dictionary and U.ag(r, "conds").any(func(c): return Fight.holds_of(e, str(c)).any(func(h): return str(h.get("uid", "")) == str(r.get("uid", "-")))))
+	return l.filter(func(r): return r is Dictionary and U.ag(r, "conds").any(func(c): return Fight.holds_of(e, str(c)).any(func(h): return str(h.get("uid", "")) == str(r.get("uid", "-")))))
 
 # 2024's Dominate spells, on a player: "Advantage on the save if you or your allies are fighting it": the damage a monster did.
 static func _its_side(net, h: Dictionary) -> bool:
@@ -347,15 +349,15 @@ static func asked_said(r: Dictionary) -> String:
 	return "%s save%s: %s" % [ab, " " + n.get_string(1) if n != null else "", "it's over" if l.get("saved", false) == true and U.dg(r.rec, "three").is_empty() else "made" if l.get("saved", false) == true else "failed, it goes on"]
 
 # A player's save as their turn ended, which their phone never asked for: it was asleep, or the DM skipped it. A moment is
-# left for its line to come. Fear's only when the map can't tell their phone whether they were out of its sight. (since: an older phone doesn't say
-# which turn a save is for, so nothing is known.)
+# left for its line to come. Fear's only when the map has them out of its sight, or can't tell. (since: an older phone
+# doesn't say which turn a save is for, so nothing is known. last: the turn it was asked for, though History was cleared.)
 static var late_ms := 4000
-static var _over := {}  # by table: {t: the turn that's over, ms: when this screen saw it end}
+static var _over := {}  # by table: {t: the turn that's over, ms: when this screen saw it end, out: what they couldn't see the caster of then}
 
 static func _missed(net, e: Dictionary, t: String, out: Array) -> void:
 	var was: Dictionary = _over.get(net.get_instance_id(), {})
 	if str(was.get("t", "")) != t:
-		was = {"t": t, "ms": Time.get_ticks_msec()}
+		was = {"t": t, "ms": Time.get_ticks_msec(), "out": kept(net, e).filter(func(r): return net._out_of_sight(str(r.get("from_id", "")), net.table_token(str(e.id)))).map(func(r): return str(r.uid))}
 		_over[net.get_instance_id()] = was
 	for r in kept(net, e):
 		var line: Dictionary = net.again_line(str(r.uid), t)
@@ -363,13 +365,16 @@ static func _missed(net, e: Dictionary, t: String, out: Array) -> void:
 		if not r.has("since") or str(r.since) == net._turn_key() or str(r.get("not", "")) == t or r.get("turns", true) == false:
 			continue
 		var blind: bool = r.get("unseen", false) == true
-		if blind and not net.table_token(str(e.id)).is_empty() and not net.table_token(str(r.get("from_id", ""))).is_empty():
-			continue  # (core/table_net.gd _out_of_sight)
-		if not net.dids().has(k) and ((line.is_empty() and Time.get_ticks_msec() - int(was.ms) < late_ms) or (not line.is_empty() and line.get("undone", false) != true)):
+		if blind and not str(r.uid) in was.out and not net.table_token(str(e.id)).is_empty() and not net.table_token(str(r.get("from_id", ""))).is_empty():
+			continue
+		var d := U.dg(net.dids(), k)
+		if not line.is_empty() and line.get("undone", false) != true and not str(line.id) in U.ag(d, "hits"):
+			continue  # their phone asked it itself (the DM's own ask crossed it: "Asked already")
+		if line.is_empty() and (str(r.get("last", "")) == t or (d.is_empty() and Time.get_ticks_msec() - int(was.ms) < late_ms)):
 			continue
 		var row := _save_row(net, e, k, r, t, "end", line)
 		row.lead = str(r.get("attack", "")) if str(r.get("attack", "")) != "" else "What holds them"
-		row.text = "a %s save, DC %d%s" % [str(r.ab).to_upper(), int(r.dc), ", if they ended it out of its sight" if blind else ""]
+		row.text = "a %s save, DC %d%s" % [str(r.ab).to_upper(), int(r.dc), ", if they ended it out of its sight" if blind and not str(r.uid) in was.out else ""]
 		out.append(row)
 
 # Who hit something hot, and hasn't rolled what that does to them yet: the DM's lines, or this device's own.

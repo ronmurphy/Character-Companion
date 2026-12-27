@@ -8,7 +8,7 @@ extends "res://tests/resave_check.gd"
 const SaveCall := preload("res://ui/save_call.gd")
 const MonSaves := preload("res://core/monster_saves.gd")
 const Mons := preload("res://core/monsters.gd")
-const ALL := 169
+const ALL := 245
 const FANATIC := {"2014": "cult-fanatic", "2024": "cultist-fanatic"}
 
 func _run() -> void:
@@ -26,7 +26,15 @@ func _run() -> void:
 		await _turned(y)
 		await _afraid(y)
 		await _missed(y)
+		await _asleep(y)
+		await _two(y)
+		await _undone(y)
+		await _guest_fear(y)
+		await _typing(y)
 	await _older()
+	await _friend_sleep()
+	await _hidden_night()
+	await _still_list()
 	if ran != ALL:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL is old)" % [ran, ALL])
 		failed += 1
@@ -173,14 +181,14 @@ func _dm_side(on := true) -> void:
 	net.dm = "" if on else "dmdev"
 	net._dm = net.dm
 
-func _cast_on(n: String, y: String, more := {}) -> String:
+func _cast_on(n: String, y: String, more := {}, by := "w1") -> String:
 	var r := MonSaves.spell(n, y)
 	_dm_side()
 	if r.conc:
-		net.conc_cast("w1", n)
-	var ids: Array = net.call_save([net.my_id()], {"from": "Vex", "from_id": "w1", "what": n, "ab": r.ab, "dc": 15, "half": r.half, "ed": y, "magic": true}.merged(MonSaves.wire(r)).merged(more, true))
+		net.conc_cast(by, n)
+	var ids: Array = net.call_save([net.my_id()], {"from": "Vex", "from_id": by, "what": n, "ab": r.ab, "dc": 15, "half": r.half, "ed": y, "magic": true}.merged(MonSaves.wire(r)).merged(more, true))
 	if r.conc:
-		net.conc_asked(ids, "w1", r.conds + r.marks)
+		net.conc_asked(ids, by, r.conds + r.marks)
 	await _answer(false)
 	return str(ids[0])
 
@@ -337,6 +345,11 @@ func _afraid(y: String) -> void:
 	ok(y + ": …its caster not on the map: the DM says whether she could see it", _saves().map(_said) == ["Eri's turn is over. Fear: a WIS save, DC 15, if they ended it out of its sight, not rolled yet. / Ask Eri to save / Not this time"], _saves().map(_said))
 	net.host_rec()["tokens"] = all
 	net.host_rec()["walls"] = [load("res://core/walls.gd").make(Vector2(6, 0), Vector2(6, 20))]
+	_asleep_turn()
+	ok(y + ": …a wall between, her phone away the whole turn: the DM's line", _saves().map(_said) == ["Eri's turn is over. Fear: a WIS save, DC 15, not rolled yet. / Ask Eri to save / Not this time"], _saves().map(_said))
+	net.host_rec().erase("walls")
+	ok(y + ": …the wall gone since: she was out of its sight as the turn ended", _saves().size() == 1, _saves().map(_said))
+	net.host_rec()["walls"] = [load("res://core/walls.gd").make(Vector2(6, 0), Vector2(6, 20))]
 	_turn_over()
 	ok(y + ": …a wall between as a turn ends: asked", _asked_now() == 1, _asked_now())
 	await _answer(true)
@@ -408,6 +421,292 @@ func _missed(y: String) -> void:
 	await _answer(false)
 	ok(y + ": …rolled, and failed: none either", _saves().is_empty() and _cons() == ["Paralyzed"], _saves().map(_said))
 	TurnDue.late_ms = 4000
+	await _cards_done()
+
+# ---------- what a review found (2026-12-26) ----------
+
+# Her phone asleep, still connected: the DM's ask waits for it, and it wakes.
+func _asleep(y: String) -> void:
+	await _hero_on(y, ["w1", "Vex", "mage"])
+	await _cast_on("Hold Person", y)
+	var hers := _asleep_turn()
+	await _late()
+	# The DM's Ask, as the DM's screen has it before the phone hears of it.
+	var uid := str(me.state.turnSaves[0].uid)
+	var s := {"id": "S", "k": "hit", "to": "Eri", "to_dev": net.my_id(), "from": "Vex", "from_id": "w1", "attack": "Hold Person", "dmg": 0, "type": "", "half": false, "save_only": true, "save_ab": "wis", "dc": 15, "ask": true, "again_of": uid, "for": hers}
+	net.log_put(s.duplicate())
+	# The phone reads the turn's end first, and asks its own; then the DM's ask comes.
+	var log_: Array = net.combat_log
+	net.combat_log = log_.filter(func(e): return str(e.id) != "S")
+	net._again_key = hers
+	net._again_turns()
+	var own: Array = net.combat_log.filter(func(e): return str(e.get("again_of", "")) == uid)
+	net.combat_log.insert(net.combat_log.find(own[0]), s.duplicate())
+	net.due_did("%s|save|eri|%s" % [hers, uid], {"t": "Eri is asked for a WIS save", "hits": ["S"]})
+	net._hit_in(s.duplicate())
+	ok(y + ": the phone asked first, and the DM's ask came after: one card, \"Asked already\"", own.size() == 1 and net.log_entry("S").get("undone", false) == true and _cards_open() == 1, [own.size(), net.log_entry("S")])
+	ok(y + ": …the DM isn't told it's not rolled yet", _saves().is_empty(), _saves().map(_said))
+	net.combat_log.append(net.combat_log.pop_at(net.combat_log.find(net.log_entry("S"))))
+	ok(y + ": …nor where the two lines came the other way round", _saves().is_empty(), _saves().map(_said))
+	await _answer(false)
+	ok(y + ": …nor once it's rolled, and failed", _saves().is_empty() and _cons() == ["Paralyzed"], _saves().map(_said))
+	net.combat_log = []
+	ok(y + ": …nor with the History cleared", _saves().is_empty(), _saves().map(_said))
+	# "Not this time", then the phone wakes.
+	hers = _asleep_turn()
+	await _tap(_saves()[0], "DueSkip")
+	net._again_key = hers
+	net._again_turns()
+	await _frames(12)
+	ok(y + ": \"Not this time\": the phone that wakes doesn't ask for it", _asked_now() == 0 and _cards_open() == 0, [_asked_now(), _saves().map(_said)])
+	# What always goes with that save, whoever asks (2024's Heightened Spell).
+	me.state.turnSaves[0]["heavy"] = true
+	_asleep_turn()
+	TurnDueUi.ask_save(ui, _saves()[0])
+	var said := await _answer(false)
+	ok(y + ": the DM's ask of a Heightened one: with disadvantage, as her own phone's", "Heightened Spell: disadvantage" in said, said)
+	# Dead under Hideous Laughter: nothing to save. At 0 and not dead: still.
+	await _cast_on("Hideous Laughter", y)
+	_bite("k1")
+	me.state["damage"] = 999
+	ok(y + ": down to 0: the line stays", _saves().filter(func(r): return r["for"] == "k1").size() == 1, _saves().map(_said))
+	me.state["deathSaves"] = {"success": 0, "fail": 3}
+	ok(y + ": …dead: gone", _saves().filter(func(r): return r["for"] == "k1").is_empty(), _saves().map(_said))
+	await _cards_done()
+
+func _cards_open() -> int:
+	return net._save_pads.values().filter(func(p): return p != null and is_instance_valid(p)).size()
+
+# Held by two at once.
+func _two(y: String) -> void:
+	await _hero_on(y, ["w1", "Vex", "mage"])
+	net.fight.list.append({"id": "w2", "name": "Mora", "dev": "", "art": "mage", "init": 4, "d": 5, "tie": 9, "conds": []})
+	net.host_rec().tokens.append({"id": "w2", "name": "Mora", "art": "mage", "c": 8, "r": 8, "hp": 40, "ed": y})
+	await _cast_on("Hold Person", y)
+	await _cast_on("Hold Person", y, {}, "w2")
+	var by: Array = Fight.holds_of(net.my_entry(), "Paralyzed").map(func(h): return str(U.dg(h, "by").get("dev", "")))
+	ok(y + ": two mages' Hold Person: each its own, held by its own caster", by.size() == 2 and "m:w1" in by and "m:w2" in by and me.state.turnSaves.size() == 2, [by, me.state])
+	TurnDue.late_ms = 0
+	_to("eri")
+	_dm_side(false)
+	net._again_turns()
+	_dm_side()
+	_to("w1")
+	_dm_side(false)
+	net._again_turns()
+	_dm_side()
+	await _frames(12)
+	ok(y + ": …her turn over: one card, and neither is said to be missed", _asked_now() == 2 and _cards_open() == 1 and _saves().is_empty(), [_asked_now(), _cards_open(), _saves().map(_said)])
+	ok(y + ": …and History has no \"Roll my save\" for the one to come", net._save_pads.size() == 2, net._save_pads)
+	await _answer(false)
+	await _answer(false)
+	ok(y + ": …the second card after the first", _asked_now() == 2 and net.combat_log.filter(func(e): return e.has("again_of") and e.has("taken")).size() == 2, _asked_now())
+	_to("eri")
+	_dm_side(false)
+	net._again_turns()
+	_dm_side()
+	_to("w1")
+	_dm_side(false)
+	net._again_turns()
+	_dm_side()
+	await _frames(12)
+	var last: Dictionary = net.combat_log.filter(func(e): return e.has("again_of"))[-1]
+	net.conc_put("w1" if str(me.state.turnSaves[1].from_id) == "w1" else "w2", "")
+	ok(y + ": …one stops concentrating: still Paralyzed", _cons() == ["Paralyzed"], _cons())
+	for p in net._save_pads.values().filter(func(p): return p != null and is_instance_valid(p)):
+		p._finish({"n": 1})
+	await _frames(8)
+	ok(y + ": …with the first card open: the other one never comes", _cards_open() == 0 and net.log_entry(str(last.id)).get("why", "") == net.AGAIN_OVER, [_cards_open(), net.log_entry(str(last.id))])
+	for w in ["w1", "w2"]:
+		net.conc_put(w, "")
+	_seen()
+	ok(y + ": …both: free", _cons().is_empty(), net.my_entry())
+	TurnDue.late_ms = 4000
+	await _cards_done()
+
+# Saves undone, in an order nobody would pick.
+func _undone(y: String) -> void:
+	await _hero_on(y, ["w1", "Vex", "mage"])
+	var ask := func(n: String, made: bool, ab: String) -> void:
+		net._hit_in({"id": n, "for": n, "to_dev": net.my_id(), "to": "Eri", "from": "Vex", "from_id": "w1", "attack": "x", "dmg": 0, "type": "", "half": false, "save_only": true, "save_ab": ab, "dc": 15, "ask": true, "again_of": str(me.state.turnSaves[0].uid)})
+		await _answer(made)
+	var first := await _cast_on("Hold Person", y)
+	await ask.call("u1", true, "wis")
+	net._fix(first, -1, "Undo")
+	net._fix("u1", -1, "Undo")
+	_seen()
+	ok(y + ": Hold Person's first save undone, then the one that freed her: free all the same", _cons().is_empty() and not me.state.has("turnSaves"), [_cons(), me.state])
+	for kind in [false, true]:
+		await _cast_on("Flesh to Stone", y)
+		var n := "t" + str(kind)
+		await ask.call(n + "0", not kind, "con")
+		for i in 3:
+			await ask.call(n + str(i + 1), kind, "con")
+		var want: Array = [] if kind else ["Petrified"]
+		ok("%s: Flesh to Stone, three %s, one not" % [y, "made" if kind else "failed"], _cons() == want, _cons())
+		net._fix(n + "0", -1, "Undo")
+		_seen()
+		ok(y + ": …the other one undone: there are three still", _cons() == want and not me.state.has("turnSaves"), [_cons(), me.state])
+		net._fix(n + "3", -1, "Undo")
+		_seen()
+		ok(y + ": …the last undone too: Restrained, two on the count", _cons() == ["Restrained"] and me.state.turnSaves[0].count.values() == [kind, kind], [_cons(), me.state])
+		net.conc_put("w1", "")
+		_seen()
+		me.state.erase("turnSaves")
+		net.fight.round = int(net.fight.round) + 1
+	await _cards_done()
+
+# The DM on a guest's device: a dragon's Fear again on a later turn, while Holt is still Frightened by the first.
+func _guest_fear(y: String) -> void:
+	await _foes([["g", "Dragon", "adult-white-dragon", {"ed": y}], ["holt", "Holt", "", {"dev": "dev2", "owner": "dev2", "c": 11, "r": 11}]])
+	net.peers = {1: {"tcp": null, "out": [], "device": "dev2", "name": "b", "char": "Holt", "state": "in"}}
+	net.sheets = {"dev2": hero("Wizard", 5, [], y)}
+	var mine: String = net.my_id()
+	var says := func(ops: Array):  # the host takes them
+		net.role = "host"
+		for op in _ops_of(ops):
+			if op.op == "conc" and op.spell == "":
+				Fight.entry(net.fight, "g")["mconc"] = "Fear"  # (the host's own copy has it still)
+			net._fight_apply(mine, op)
+		net._out.clear()
+		net.role = "guest"
+	var failed_ := func(id: String):  # Holt's phone: its save failed, and what that puts on
+		net.role = "host"
+		net._fight_apply("dev2", {"op": "cond", "id": "holt", "n": "Frightened", "on": true, "left": 10, "uid": id, "who": "g"})
+		net.role = "guest"
+		net.log_put({"id": id, "k": "hit", "saved": false})
+	var tick := func():
+		net._mconc_at = -5000
+		net._mconc_tick(Time.get_ticks_msec())
+	net.role = "guest"
+	net._dm = mine
+	net._out.clear()
+	var r := MonSaves.spell("Fear", y)
+	var cast := func() -> String:
+		net.conc_cast("g", "Fear")
+		var ids: Array = net.call_save(["dev2"], {"from": "Dragon", "from_id": "g", "what": "Fear", "ab": r.ab, "dc": 60}.merged(MonSaves.wire(r)))
+		net.conc_asked(ids, "g", r.conds)
+		return str(ids[0])
+	var one: String = cast.call()
+	says.call(net._out.duplicate())
+	failed_.call(one)
+	tick.call()
+	says.call(net._out.duplicate())
+	var of := func() -> Array: return Fight.holds_of(Fight.entry(net.fight, "holt"), "Frightened").map(func(h): return [str(h.get("uid", "")), str(U.dg(h, "by").get("dev", ""))])
+	ok(y + ": the DM on a guest's device: Holt is held by the dragon's Fear", of.call() == [[one, "m:g"]], of.call())
+	net.fight.round = int(net.fight.round) + 1
+	var two: String = cast.call()  # the copy here still has the first one
+	var sent: Array = net._out.duplicate()
+	net._out.clear()
+	net.log_put({"id": two, "k": "hit", "saved": false})  # (his save's line can come before what it puts on)
+	tick.call()
+	ok(y + ": …cast again: nothing said of the old one meanwhile", of.call() == [[one, "m:g"]] and _ops_of(net._out).filter(func(op): return op.op == "cond").is_empty(), _ops_of(net._out))
+	says.call(sent)
+	failed_.call(two)
+	tick.call()
+	says.call(net._out.duplicate())
+	ok(y + ": …the second one holds him", of.call() == [[two, "m:g"]], of.call())
+	net.conc_put("g", "")
+	says.call(net._out.duplicate())
+	ok(y + ": …and lets go as the dragon drops", of.call().is_empty(), of.call())
+	net.role = "host"
+	net._dm = ""
+	net._mconc_ask = {}
+	net.peers = {}
+	net.sheets = {}
+	await _dm_done()
+
+# What a guest's device sent the host about the fight.
+func _ops_of(out_: Array) -> Array:
+	return out_.map(func(b): return JSON.parse_string((b as PackedByteArray).get_string_from_utf8())).filter(func(m): return m is Dictionary and str(m.get("t", "")) == "fight_op").map(func(m): return m.op)
+
+func _typing(y: String) -> void:
+	var w := await _table_with(y)
+	await _on(w, "Ab_CON")
+	w._dc = 13
+	w._dmg.text = "3d6 poison"
+	await _on(w, "Cond_Poisoned")
+	w._secs = 60
+	await _on(w, "Again")
+	var as_set := func() -> Array: return [w._ab, w._dc, w._dmg.text, w._half, w._conds, w._secs, w._more, w._spell.size()]
+	var was: Array = as_set.call().duplicate(true)
+	for s in (["Sleep", "Sleeping gas"] if y == "2024" else []) + ["Slow", "Slow poison", "Fear", "Fearsome gas"]:
+		w._what.text = s
+		w._named(s)
+		if s.contains(" "):
+			ok("%s: \"%s\" typed through a spell's name: what the DM set is still there" % [y, s], as_set.call() == was, as_set.call())
+	w._what.text = ""
+	await _on(w, "Spell_Hold Person_f")
+	ok(y + ": a spell picked over \"again as each turn ends\" and Poisoned: its own only", w._conds == ["Paralyzed"] and w._more == {"again": true}, [w._conds, w._more])
+	await _on(w, "Spell_Hold Person_f")
+	w._named("Dominate Person")
+	ok(y + ": …Dominate Person: no save as each turn ends", not w._rec().has("again") and w._rec().has("hurt"), w._rec())
+	w._named("")
+	w._what.text = ""
+	await _on(w, "Spell_Hold Person_f")
+	await _on(w, "Kind_Check")
+	w._what.text = "Climb the wall"
+	w._named(w._what.text)
+	await _on(w, "Kind_Save")
+	ok(y + ": Hold Person, then a check to climb the wall, then a save: not Hold Person", w._spell.is_empty() and w._conds == ["Poisoned"] and not w._casts(), [w._spell, w._conds])
+	w.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	w.size = Vector2(360, 480)
+	await _frames()
+	w._dmg.text = "lots"
+	w._who = {"dev1": true}
+	w._scroll.scroll_vertical = 0
+	await _frames()
+	w._send()
+	await _frames()
+	ok(y + ": damage that can't be read: said where it's seen", w._err.visible and w._scroll.get_global_rect().intersects(w._err.get_global_rect()) and w._scroll.scroll_vertical > 0, [w._scroll.get_global_rect(), w._err.get_global_rect()])
+	await _shut(w)
+
+# 2024's Sleep, a friend's, her phone asleep as her turn ends: the DM's ask knows it's the friend's.
+func _friend_sleep() -> void:
+	await _hero_on("2024", ["w1", "Vex", "mage"])
+	_spell_on("sl", "Sleep", "Incapacitated", "dev2", {"cond_wake": true, "ed": "2024"})
+	_seen()
+	_dm_side()
+	_asleep_turn()
+	await _late()
+	TurnDueUi.ask_save(ui, _saves()[0])
+	await _answer(false)
+	ok("a friend's Sleep, the second save asked by the DM and failed: Unconscious, held by the friend", "Unconscious" in _cons() and U.dg(U.dg(me.state, "heldConds"), "Unconscious").get("from") == "dev2", [_cons(), me.state])
+	TurnDue.late_ms = 4000
+	await _cards_done()
+
+# A caster the DM hid, in a player's saved night.
+func _hidden_night() -> void:
+	await _hero_on("2024", ["w1", "Vex", "mage"])
+	var ph = load("res://core/play_history.gd").new()
+	net.add_child(ph)
+	ph.process_mode = Node.PROCESS_MODE_DISABLED
+	ph._full = false
+	_tok("w1")["hide"] = true
+	ph._show_named({"id": "h", "from": "Hold Person", "from_id": "w1", "to": "Eri"})
+	ok("a player's saved night: a caster the DM hid isn't in it", not ph._toks.has("w1"), ph._toks)
+	_tok("w1").erase("hide")
+	ph._show_named({"id": "h", "from": "Vex", "from_id": "w1", "to": "Eri"})
+	ok("…one in sight is", ph._toks.has("w1"), ph._toks)
+	ph.queue_free()
+	await _cards_done()
+
+# The turn list, made again for a player's save and not for any other line of History.
+func _still_list() -> void:
+	await _hero_on("2024", ["w1", "Vex", "mage"])
+	await _cast_on("Hideous Laughter", "2024")
+	ui.net = null  # (it finds the table by itself, and listens)
+	await create_timer(1.0).timeout
+	var at := func() -> int: return ui.get_child(0).get_instance_id() if ui.get_child_count() else 0
+	var was: int = at.call()
+	net.log_put({"k": "say", "said": "hello"})
+	net.combat_changed.emit()
+	await _frames(6)
+	ok("a line of History that's no save: the turn list stays as it is", was != 0 and at.call() == was, [was, at.call()])
+	net.log_put({"id": "z1", "k": "hit", "to_dev": net.my_id(), "taken": 4, "hurts": [str(me.state.turnSaves[0].uid)]})
+	net.combat_changed.emit()
+	await _frames(6)
+	ok("…a hit she must save for: made again", at.call() != was and _saves().size() == 1, [was, at.call(), _saves()])
 	await _cards_done()
 
 # A phone with an older app: no "since", no "hurts". And the fight's keeping of what was asked for a hit.
