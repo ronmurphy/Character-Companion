@@ -6,7 +6,7 @@ const Play := preload("res://core/play.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const DmDo := preload("res://core/dm_do.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
-const ALL_OF_THEM := 35
+const ALL_OF_THEM := 45
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -382,8 +382,10 @@ func _dm_away(net) -> void:
 		sent(net)
 		for i in 40:
 			seed(700 + i)
-			await sh.rail_attack(atk(me, "Longsword"))
-			await _frames()
+			sh.rail_attack(atk(me, "Longsword"))  # (not awaited: asleep, it stops at the smite's question)
+			await _frames(8)
+			tap(_up(_label("No smite")))
+			await _frames(8)
 			if not sh._smite_wait.is_empty() or net.combat_log.any(func(e): return e.get("dm_away", false)):
 				break
 			net.combat_log = []
