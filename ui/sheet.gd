@@ -2736,8 +2736,8 @@ func _target_fx(a := {}) -> Dictionary:
 	var f := TargetPick.table_toks(get_tree())
 	var gap := TargetPick.gap(f.toks[f.mine], tg) if f.mine >= 0 else 1
 	if steed:  # from its own token, wherever its rider is
-		var its: Array = f.toks.filter(func(x): return x is Dictionary and str(x.get("id", "")) == str(Steed.of(ch).get("id", "-")))
-		gap = TargetPick.gap(its[0], tg) if its.size() else 1
+		var its := _steed_tok()
+		gap = TargetPick.gap(its, tg) if its.size() else 1
 	if a.has("flies"):
 		gap = 1  # a Dancing Sword is beside it, wherever you stand
 	if opp and a.get("ranged", false) != true:  # "right before the creature leaves your reach": its token may have moved on already (a caught missile thrown back isn't one)
@@ -4492,6 +4492,7 @@ func _sneak_roll(a: Dictionary, crit: bool, mode: String, out: Dictionary, net, 
 # ---------- 2024's Cunning Strike (core/cunning.gd, ui/cunning.gd) ----------
 # At a table Sneak Attack's dice wait for the DM's device to say it hit, by the hit's own words (as Divine Strike's
 # question does, so with any version of the DM's app), then go to it as damage of their own with what was picked.
+const UNSURE := "your hit before this one missed"  # (as core/play.gd sneak_now says it)
 var _sneak_wait := []  # [{name, n (its d6), crit, typ, why, iff (the app can't tell that it counts), wm, turn, off, ms, seen, tg}]
 
 func _sneak_ask(w: Dictionary) -> void:
@@ -4499,9 +4500,12 @@ func _sneak_ask(w: Dictionary) -> void:
 	if not await _ask_turn("_sneak_wait", w):
 		return
 	var to := str(w.tg.get("name", "it"))
-	if _sneak_used(str(w.turn), net) != "":
+	var used := _sneak_used(str(w.turn), net)
+	if used == "yes":
 		_ask_done(w)
 		return  # another swing this turn had it
+	if used == "ask" and not w.get("unsure", false):  # one the DM's device never got (its phone was asleep) had it: only they know
+		w.merge({"unsure": true, "iff": true, "why": UNSURE + (", and " + str(w.why) if w.iff else "")}, true)
 	var down: bool = w.get("down", false) == true or _fell(w)
 	var picks = await _sneak_away(w, to) if down else await _sneak_pick("%s hits" % str(w.name), ("if " if w.iff else "") + str(w.why), w)
 	if not is_inside_tree():
@@ -4637,17 +4641,18 @@ func _strike_pays(d: Dictionary) -> bool:
 	return true
 
 # Its question: the type picked, kept as the next one's first; "" when closed.
-func _strike_type(name: String, d: Dictionary, crit: bool, to := "") -> String:
+# iff: "if …, " in front of the question.
+func _strike_type(name: String, d: Dictionary, crit: bool, to := "", iff := "") -> String:
 	if d.has("save"):  # an item's: nothing to ask
 		return str(d.type)
 	if d.has("words"):  # yes or no: it costs something
-		var got := await _ask_type(name, ["yes", "no"], "", {"yes": str(d.words) % (crit_dice(str(d.dice)) if crit else str(d.dice)), "no": "Not now"}, str(d.ask),
+		var got := await _ask_type(name, ["yes", "no"], "", {"yes": str(d.words) % (crit_dice(str(d.dice)) if crit else str(d.dice)), "no": "Not now"}, iff + str(d.ask),
 			str(d.hint) if d.has("hint") else "Once a turn%s. %d pact slot%s left." % [(", on " + to) if to != "" else "", int(d.left), "" if int(d.left) == 1 else "s"])
 		return str(d.type) if got == "yes" else ""
 	var st: Dictionary = Play._state(ch)
 	var kept: Dictionary = st.strikeLast if st.get("strikeLast") is Dictionary else {}
 	var last := str(kept[name]) if str(kept.get(name, "")) in d.picks else str(d.type)
-	var typ := await _ask_type(name, d.picks, last, {}, "which type?", "%s more%s, once %s turn. Close this to keep it for a later hit." % [crit_dice(str(d.dice)) if crit else str(d.dice), (" on " + to) if to != "" else "", "a" if d.get("any", false) else "on your"])
+	var typ := await _ask_type(name, d.picks, last, {}, iff + "which type?", "%s more%s, once %s turn. Close this to keep it for a later hit." % [crit_dice(str(d.dice)) if crit else str(d.dice), (" on " + to) if to != "" else "", "a" if d.get("any", false) else "on your"])
 	if typ != "":
 		kept[name] = typ
 		Play._state(ch)["strikeLast"] = kept
@@ -4662,10 +4667,11 @@ func _strike_ask(w: Dictionary) -> void:
 	var net = _table()
 	if not await _ask_turn("_strike_wait", w):
 		return
-	if _once_used(_rider_used.get(w.strike, {}), str(w.turn), net) != "":
+	var used := _once_used(_rider_used.get(w.strike, {}), str(w.turn), net)
+	if used == "yes":
 		_ask_done(w)
 		return  # another swing this turn had it
-	var typ := await _strike_type(str(w.strike), w.d, w.crit, str(w.tg.get("name", "it")))
+	var typ := await _strike_type(str(w.strike), w.d, w.crit, str(w.tg.get("name", "it")), "if %s, " % UNSURE if used == "ask" else "")  # (as _sneak_ask)
 	if typ == "" or _missed_now("_strike_wait", w):
 		_ask_done(w)
 		return
@@ -10600,6 +10606,13 @@ func steed_info() -> void:
 		_changed()])
 	_info_sheet("Your steed: " + str(sd.name), hit_col(), "\n".join(lines), btns)
 
+# Its token on the table's map, {} without one.
+func _steed_tok() -> Dictionary:
+	for x in TargetPick.table_toks(get_tree()).toks:
+		if x is Dictionary and str(x.get("id", "")) == str(Steed.of(ch).get("id", "-")):
+			return x
+	return {}
+
 # The steed attacks (its own roll: its bonus, or 2024's your spell attack): at your target, its
 # damage to the DM's card as yours is. Aimed from its own token: sent in, it may be far from yours.
 func steed_attack(a: Dictionary) -> void:
@@ -10638,7 +10651,8 @@ func steed_attack(a: Dictionary) -> void:
 		if m != null:
 			dice = "%dd%s" % [int(m.get_string(1)) * 2, m.get_string(2)] + dice.substr(m.get_end())
 	var dm: Array = await _roll_text_real(dice, nm + " damage")
-	_send_attack(nm, hit, d == 20, int(dm[1]), str(a.type), false, {"steed": true, "critical": d == 20 or auto, "rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))]})
+	_send_attack(nm, hit, d == 20, int(dm[1]), str(a.type), false, {"steed": true, "critical": d == 20 or auto, "rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))],
+		"from_id": str(_steed_tok().get("id", ""))})  # (its cover, and where it flies from, on the DM's card: its own; without a token, its rider's)
 	if auto:
 		pre.append(["A critical hit if it hits: it can't move and it's within 5 ft (its dice doubled)", t.accent])
 	_toast(nm + at, pre + [[h[0], hit_col()], ["Damage: %s %s" % [dm[0], str(a.type)], dmg_col()]],

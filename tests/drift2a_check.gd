@@ -6,7 +6,7 @@ const Play := preload("res://core/play.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const DmDo := preload("res://core/dm_do.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
-const ALL_OF_THEM := 64
+const ALL_OF_THEM := 69
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -22,6 +22,7 @@ func _run() -> void:
 	await _steed(net)
 	await _dm_away(net)
 	await _away_rest(net)
+	await _wakes(net)
 	_word_saves(net)
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
@@ -377,8 +378,11 @@ func _steed(net) -> void:
 	toks.append({"id": "st1", "name": "Warhorse", "of": net.my_id(), "steed": true, "c": 6, "r": 4})
 	var by_it: bool = sh._target_fx({"steed": true}).crit
 	asked[0] = false
-	await attack.call(func(_x, went): return went)
+	var from_it: Dictionary = await attack.call(func(_x, went): return went)
 	ok("…its target beside it is in reach, wherever its rider is: no question", not asked[0])
+	var HC = load("res://ui/hit_card.gd")
+	ok("…and on the DM's card it comes from the steed (its cover, its flight on the maps); without a token of its own, from its rider", HC._from_id(net, from_it) == "st1"
+		and plain.get("from_id", "") == "" and HC._from_id(net, plain.merged({"dev": net.device_id()}, true)) == str(toks[0].id), [from_it.get("from_id"), plain.get("from_id")])
 	# An enemy come up beside the steed while its target is further off: the question, with that one in reach.
 	toks[1].merge({"c": 11, "r": 4}, true)
 	toks[2].merge({"c": 6, "r": 5}, true)
@@ -610,6 +614,42 @@ func _away_rest(net) -> void:
 	await _frames()
 	ok("…with 3D dice, not before they land", up and str(net.alert.get("text", "")).contains("Remarkable Athlete"), [up, net.alert])
 	tray.queue_free()
+	sh.queue_free()
+	net._guest_players = []
+	net.alert = {}
+	await _frames()
+
+# The DM's phone awake again, in the same turn: whether the swing it never got had used up what's once a turn, only the
+# player knows. The next hit asks, and says "if" (it said "once it hits", and then nothing came).
+func _wakes(net) -> void:
+	net._guest_players = [{"id": "dmdev", "name": "DM", "dm": true}, {"id": net.device_id(), "name": "Eri"}]
+	var me := hero("Rogue", 5, [weapon("Shortsword", "1d6", "Piercing", ["Finesse", "Light"])], "2024", {"features": [{"name": "Sneak Attack"}, {"name": "Cunning Strike"}]})
+	var sh = await _sheet(net, me)
+	var before := func(away: bool) -> Dictionary:  # this turn's first swing, as it's kept: never delivered, or a hit
+		net.combat_log = [{"id": "old1", "k": "hit", "from": "Shortsword (Eri)", "to": "Goblin", "to_id": "g1", "by_dev": net.device_id()}.merged({"dm_away": true} if away else {"miss": false, "taken": 6})]
+		return {"turn": sh._any_turn_key(net), "from": "Shortsword (Eri)", "seen": [], "sent": "old1"}
+	var hits := func(rider: Callable) -> void:  # the second one, which the DM's device says hit
+		rider.call()
+		sent(net)
+		sh._send_attack("Shortsword", 15, false, 5, "piercing", false)
+		_said(net, str(attacks_in(sent(net))[0].log), "Shortsword")
+		await _frames(8)
+	var sneak := func(): sh._sneak_roll(atk(me, "Shortsword"), false, "adv", {"lines": [], "add": 0, "maybe": 0}, net, net.my_target())
+	sh._sneak = before.call(true)
+	await hits.call(sneak)
+	ok("the DM's phone awake again: the second hit's Sneak Attack is asked, if the one before missed", _label_with("if your hit before this one missed") != null, _labels(root).map(func(l): return l.text))
+	tap(_up(_label_with("Roll")))
+	await _frames(12)
+	ok("…and its dice go to the DM", attacks_in(sent(net)).any(func(a): return str(a.attack).begins_with("Sneak Attack")) and sh._asks.is_empty(), sh._asks)
+	sh._sneak = before.call(false)
+	await hits.call(sneak)
+	ok("…the one before did hit: not asked again", sh._asks.is_empty() and _label_with("Shortsword hits") == null, sh._asks)
+	var strike := func(): sh._turn_rider(atk(me, "Shortsword"), false, {"lines": [], "add": 0, "maybe": 0}, net, "Divine Strike", {"dice": "1d8", "type": "radiant", "picks": ["radiant", "necrotic"], "any": true}, "piercing")
+	sh._rider_used["Divine Strike"] = before.call(true)
+	await hits.call(strike)
+	ok("…a strike with a type to pick the same", _label("Divine Strike · if your hit before this one missed, which type?") != null, _labels(root).map(func(l): return l.text))
+	tap(_up(_label("Radiant")))
+	await _frames(12)
 	sh.queue_free()
 	net._guest_players = []
 	net.alert = {}
