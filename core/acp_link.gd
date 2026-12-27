@@ -339,6 +339,8 @@ func _on_prompt_done(_r: Dictionary, err) -> void:
 func _fail(msg: String) -> void:
 	if desk.busy:
 		desk.end_turn()  # it stopped in the middle of an answer: what came is closed off, and whoever waits for its end hears it
+	else:
+		load("res://core/agent_journal.gd").cancel(desk)  # one it was to write: the next answer is the chat's again
 	state = "failed"
 	error = msg
 	desk.set_busy(false)

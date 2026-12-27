@@ -8,7 +8,7 @@ const Hide := preload("res://core/hide.gd")
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
-const ALL_OF_THEM := 69
+const ALL_OF_THEM := 75
 
 var mv  # the wide map (a member: a lambda keeps a local's value from when it was made)
 
@@ -424,6 +424,7 @@ class NoAgent extends Node:
 	var asked := []
 	func stop() -> void: state = "off"
 	func start() -> void: state = "ready"
+	func fresh() -> void: pass
 	func char_dir() -> String: return "x"
 	func put_file(_n: String, _b: PackedByteArray, _done: Callable) -> void: pass
 	func prompt(text: String) -> void:
@@ -540,11 +541,53 @@ func _no_answer() -> void:
 	far.state = "off"  # the connection closed with the picture on its way
 	await _frames()
 	ok("the picture on its way to the computer, and the connection goes: said", waits and told.size() == 1 and told[0][1].begins_with("Couldn't send the picture"), [waits, told])
-	Prefs.set_values({"kind": "none"})
 	l.free()
 	far.free()
 	sh.queue_free()
+	await _journal_moves()
+	Prefs.set_values({"kind": "none"})
 	await _frames()
+
+# The journal asked for, or being written, as the agent's settings change; and a link that can't start one.
+func _journal_moves() -> void:
+	const Prefs := preload("res://core/agent_prefs.gd")
+	const Journal := preload("res://core/agent_journal.gd")
+	const Links := preload("res://core/agent_link.gd")
+	Prefs.set_values({"kind": "api"})
+	var d = load("res://core/agent_desk.gd").new()
+	d.ch = hero("Fighter", 5, [], "2014", {"id": "journal"})
+	var old := _stand_in(d)
+	old.prompt("?")
+	d.agent_chunk("Half an ans")
+	Journal.begin(d, self)
+	var wanted: bool = d.journal == "wanted"
+	Links.reset_all(self)
+	var new_one := _stand_in(d)
+	await _frames()
+	var writes: bool = d.journal == "writing" and new_one.asked == [Journal.ASK]
+	new_one.answer("We talked. Next: nothing pending")
+	await _frames()
+	ok("the settings changed with a journal wanted after the answer: the new link writes it", wanted and writes and Journal.entries(d.ch).map(func(e): return e.text) == ["We talked. Next: nothing pending"], [wanted, writes, new_one.asked, Journal.entries(d.ch)])
+	new_one.answer("Ready.")
+	await _frames()
+	new_one.prompt("?")
+	new_one.answer("Thirty feet.")
+	await _frames()
+	ok("…and the next answer is the chat's", d.journal == "" and d.messages[-1].text == "Thirty feet.", [d.journal, d.messages[-1]])
+	Journal.begin(d, self)
+	d.agent_chunk("We talk")
+	Links.reset_all(self)
+	await _frames()
+	ok("…changed in the middle of the entry: given up, no half of one kept", d.journal == "" and Journal.entries(d.ch).size() == 1 and str(d.messages[-1].text).contains("didn't come"), [d.journal, Journal.entries(d.ch), d.messages[-1]])
+	for x in ["api", "acp", "relay"]:  # no key, no command, no computer
+		Prefs.set_values({"kind": x})
+		Journal.begin(d, self)
+		var l = Links.running(d, self)
+		await _frames()
+		ok("a journal, and the link can't start (%s): given up, and the chat goes on" % x, l != null and l.state == "failed" and d.journal == "" and not d.messages.any(func(m): return str(m.text).begins_with("Writing the journal")), [l, d.journal, d.messages.slice(-2)])
+		d.journal = ""
+		if l != null:
+			l.free()
 
 # ---------- the phone's screen, kept on for an answer ----------
 
