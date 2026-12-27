@@ -8,7 +8,7 @@ const Hide := preload("res://core/hide.gd")
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
-const ALL_OF_THEM := 27
+const ALL_OF_THEM := 29
 
 var mv  # the wide map (a member: a lambda keeps a local's value from when it was made)
 
@@ -21,6 +21,7 @@ func _run() -> void:
 	await _stripes(net)
 	await _drag_3d(net)
 	await _fog_3d(net)
+	await _swirl(net)
 	net.fight = {}
 	net.role = ""
 	await _frames()
@@ -226,4 +227,26 @@ func _fog_3d(net) -> void:
 	load("res://ui/dm_strip.gd").toggle(mv)
 	mv.set_view_mode("2d")
 	mv.queue_free()
+	await _frames()
+
+# ---------- a teleport from the upright phone swirls on every screen, as one from the wide map ----------
+
+func _swirl(net) -> void:
+	_my_go(net)
+	var up = load("res://ui/table_map.gd").new()
+	up.t = Themes.get_theme("obsidian")
+	root.add_child(up)
+	var go := func(hop: bool) -> Array:
+		var me: Dictionary = _my_go(net)[0]
+		for i in [1, 2, 3]:
+			net.ch.maps[0].tokens[i].c = 25
+		if hop:
+			net.jump = {"what": "Misty Step", "ft": 30, "at": Time.get_ticks_msec(), "when": net._turn_key()}
+		up._move_to(net, me, Vector2i(8, 5))
+		return net.combat_log.filter(func(e): return str(e.get("k", "")) == "fx").map(func(e): return [e.what, e.tid, e.c, e.r, e.c2, e.r2])
+	var got: Array = go.call(true)
+	ok("Misty Step on the upright phone: its line for every screen, from 5,5 to 8,5", got == [["Misty Step", "eri", 5, 5, 8, 5]], got)
+	got = go.call(false)
+	ok("…a walk: none", got.is_empty(), got)
+	up.queue_free()
 	await _frames()

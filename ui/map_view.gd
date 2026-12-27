@@ -1681,12 +1681,7 @@ func _shape_hold(tk: Dictionary):
 
 # A teleport made on this device (Misty Step, the DM's monster's): its line for every screen.
 func _jump_said(tk: Dictionary, was: Vector2i, to: Vector2i, what: String) -> void:
-	var net = TableNet.running(get_tree()) if is_inside_tree() else null
-	var fx := SpellFx.pick(what, "teleport")
-	if net == null or SpellFx.shader(fx) == null or MapShade.veiled(tk):
-		return  # (one the DM hides: no swirl, no line)
-	net.log_put({"k": "fx", "fx": fx, "what": what, "who": str(tk.get("name", "")), "tid": str(tk.get("id", "")),
-		"c": was.x, "r": was.y, "c2": to.x, "r2": to.y, "at": Time.get_unix_time_from_system()})
+	SpellFx.jumped(TableNet.running(get_tree()) if is_inside_tree() else null, tk, was, to, what)
 
 func _fx_rect(b: Dictionary) -> ColorRect:
 	if is_instance_valid(b.get("rect")) and b.get("rect") is ColorRect:

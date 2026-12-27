@@ -561,6 +561,7 @@ func _move_to(net, me: Dictionary, at: Vector2i) -> void:
 	if jp.get("walk", false):
 		pass  # (counted above)
 	elif not jp.is_empty() and Fight.squares_between(was, at) * MP.feet(rec) <= int(jp.ft):
+		load("res://ui/fx/spell_fx.gd").jumped(net, me, was, at, str(jp.get("what", "")))
 		net.jump_done(true)  # a teleport: no feet spent
 	elif net.is_my_turn() or net.pace_counts():
 		if net.is_my_turn():

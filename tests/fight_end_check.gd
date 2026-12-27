@@ -713,14 +713,14 @@ func _run() -> void:
 		eq("the turn moved on: the teleport is gone", net.jump_now().is_empty(), true)
 
 		# 6. The spell effects (Antigravity's looks, ui/fx/spell_fx.gd) on one creature: the teleports
-		# above left a line each for every screen, not shown in the history list.
+		# above left a line each for every screen, not shown in the history list: the upright phone's (+6) first.
 		var fxs: Array = net.combat_log.filter(func(e): return str(e.get("k", "")) == "fx")
-		eq("each teleport: an fx line, Misty Step's look, where it left and landed", fxs.map(func(e): return [e.fx, int(e.c2) - int(e.c)]), [["mist_step", -6], ["mist_step", 5]])
+		eq("each teleport: an fx line, Misty Step's look, where it left and landed", fxs.map(func(e): return [e.fx, int(e.c2) - int(e.c)]), [["mist_step", 6], ["mist_step", -6], ["mist_step", 5]])
 		mv._bursts = []
 		mv._burst_seen = {}
 		mv._area_landed()
 		var tb: Array = mv._bursts.filter(func(b): return b.has("tok"))
-		eq("on the map: vanish then arrive, for both", tb.map(func(b): return [b.fx, b.arriving]), [["mist_step", false], ["mist_step", true], ["mist_step", false], ["mist_step", true]])
+		eq("on the map: vanish then arrive, for each", tb.map(func(b): return [b.fx, b.arriving]), [["mist_step", false], ["mist_step", true], ["mist_step", false], ["mist_step", true], ["mist_step", false], ["mist_step", true]])
 		eq("the arrival waits for the vanishing", int(tb[1].t0) - int(tb[0].t0) >= 600, true)
 		await create_timer(0.3).timeout
 		var rect = tb[0].get("rect")
