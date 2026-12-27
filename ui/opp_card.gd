@@ -23,6 +23,8 @@ const Reminders := preload("res://core/reminders.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const Opp := preload("res://core/opp.gd")
 const U := preload("res://core/util.gd")
+const HoldTurn := preload("res://ui/hold_turn.gd")
+const BackRule := preload("res://ui/back_rule.gd")
 
 const MAP_MS := 300  # the map up this long, before the attack's dice go on it
 
@@ -37,6 +39,10 @@ var _card: Control
 var _picked := ""  # the DM's attack that waits for the map ("" none)
 var _map_since := 0  # since when a map that can roll it is up
 var _hint: Label
+var _dim: Control
+var _lift: Control
+var _strip: Control  # the card out of the way, while the screen under it has a question of its own (_aside)
+var _asked_at := ""  # the turn it was asked on
 
 static func open(tree: SceneTree, n, qq: Dictionary) -> Control:
 	var old = tree.root.get_node_or_null("OppCard")
@@ -125,8 +131,10 @@ func _dm_roll(a: Dictionary, tree: SceneTree) -> bool:
 		return false
 	var i: int = mv._token_index(str(q.get("foe_id", "")))
 	var tk: Dictionary = mv._tokens()[i]
-	mv._opp_used[str(tk.get("id", ""))] = str(net.fight.get("round", ""))
-	net.fight_op({"op": "reacted", "id": str(tk.get("id", ""))})  # for every device, till its turn
+	# Its own turn has started since it was asked: its reaction is back already, this one was the last round's.
+	if str(net.fight.get("cur", "")) != str(tk.get("id", "")) or net._turn_key() == _asked_at:
+		mv._opp_used[str(tk.get("id", ""))] = str(net.fight.get("round", ""))
+		net.fight_op({"op": "reacted", "id": str(tk.get("id", ""))})  # for every device, till its turn
 	mv.aim(i, mv._token_index(str(q.get("mover_id", ""))))
 	var state: Dictionary = DmCard._state(mv, tk)
 	state.lines = DmCard._roll(Monsters.of(tk), a, mv, state, tk)  # (tk: the one attacking; the mover is its target)
@@ -149,6 +157,7 @@ func _wait_map(what: String) -> void:
 		_hint = K.L("", t.fb, 15, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		_hint.name = "OppTurn"
 		_sc.add_sibling(_hint)
+		_hint.minimum_size_changed.connect(func(): _fit.call_deferred())  # (as tall as a word a line, till it has its width)
 	_hint.text = "%s rolls on the map." % what
 	if turn:
 		_hint.text = ("Turn your %s on its side: " % ("tablet" if U.is_tablet() else "phone") if OS.has_feature("mobile") else "Make the window wider: ") + _hint.text
@@ -157,6 +166,10 @@ func _wait_map(what: String) -> void:
 func _process(_d: float) -> void:
 	if _picked == "" or _sent:
 		return
+	if not net.in_fight() or not net.is_dm() or not _has_map(get_tree()):
+		_answer(false)  # the fight's over, someone else is the DM now, or their screen was closed
+		return
+	_aside(HoldTurn.on(get_tree()))
 	var mv = _dm_map(get_tree())
 	if not _rolls_on(mv) or not mv.is_visible_in_tree() or mv.size.x <= 0:
 		_map_since = 0
@@ -169,6 +182,39 @@ func _process(_d: float) -> void:
 	var row: Array = _rows(get_tree()).filter(func(r): return str(r[0]) == _picked)
 	_picked = ""
 	_answer(row.size() > 0 and row[0][2].call())
+
+# The screen under the card has a question or a roll of its own open (ui/hold_turn.gd), which keeps it upright till it's
+# answered, and the card was over it: neither could go on (the review, 2026-12-26). The card steps out of the way
+# meanwhile, a line at the top says so, and it's back for the turning.
+func _aside(on: bool) -> void:
+	if on == is_instance_valid(_strip):
+		return
+	_dim.visible = not on
+	_lift.visible = not on
+	mouse_filter = Control.MOUSE_FILTER_IGNORE if on else Control.MOUSE_FILTER_STOP
+	if not on:
+		_strip.free()
+		BackRule.hold(self)
+		return
+	remove_from_group("cc_back")  # Back is for what's open under it
+	var line := K.P({"fill": Color(t.sheet.fill, 0.98), "radius": 12, "border": t.accent, "bw": 1.5},
+		K.L("%s waits. Finish this first, then it rolls on the map." % _picked, t.fb, 15, t.accent, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}), [14, 8, 14, 8])
+	line.name = "OppWaits"
+	line.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_strip = MarginContainer.new()  # (a container: the line's height follows its words as they wrap)
+	for m in ["left", "right", "top"]:
+		_strip.add_theme_constant_override("margin_" + m, int(12 * K.S + (K.safe_top(get_viewport()) if m == "top" else 0.0)))
+	_strip.add_child(line)
+	for c in [_strip] + _strip.find_children("*", "Control", true, false):
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_strip)
+	K.full(_strip)
+
+# Whether the DM's screen has a map to turn to or open: their own screen, or a sheet. The list of characters has neither,
+# and stays upright on a phone.
+func _has_map(tree: SceneTree) -> bool:
+	return _dm_map(tree) != null or tree.get_nodes_in_group("cc_dm_home").any(func(h): return not h.is_queued_for_deletion()) \
+		or load("res://ui/turn_ui.gd").pick_sheet(tree, net.ch) != null
 
 static func _dm_map(tree: SceneTree):
 	for m in tree.get_nodes_in_group("cc_maps"):
@@ -188,8 +234,9 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 	var ch: Dictionary = net.ch if net.ch is Dictionary else {}
 	t = Themes.get_theme(str(ch.get("display", {}).get("theme", "obsidian")) if ch.get("display") is Dictionary else "obsidian")
 	var rows := _rows(tree)
-	if rows.is_empty():
+	if rows.is_empty() or (net.is_dm() and not _has_map(tree)):
 		return false
+	_asked_at = net._turn_key()
 	name = "OppCard"
 	K.full(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -197,7 +244,8 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 	dim.color = Color(0.02, 0.03, 0.05, 0.5)
 	K.full(dim)
 	add_child(dim)
-	load("res://ui/back_rule.gd").hold(self)  # Back leaves it up (Attack or No), and the map under it stays
+	_dim = dim
+	BackRule.hold(self)  # Back leaves it up (Attack or No), and the map under it stays
 	var v := K.VB(10)
 	var dm: bool = net.is_dm()
 	var mover := str(q.get("mover", "?"))
@@ -221,7 +269,7 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 	for k in rows.size():
 		var r: Array = rows[k]
 		var row := K.P({"fill": Color(t.accent, 0.12), "radius": 12, "border": t.accent, "bw": 1.5},
-			K.HB(10, [K.expand(K.L(str(r[0]), t.fb, 16, t.accent)), K.center_v(K.L(str(r[1]), t.fb, 14, t.text))]), [16, 10, 16, 10])
+			K.HB(10, [K.center_v(K.L(str(r[0]), t.fb, 16, t.accent)), K.center_v(K.L(str(r[1]), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_RIGHT, {"wrap": true}))]), [16, 10, 16, 10])  # (wraps: a mummy's was wider than an upright phone)
 		row.name = "OppAttack%d" % k
 		row.mouse_filter = Control.MOUSE_FILTER_STOP
 		var go: Callable = r[2]
@@ -248,6 +296,7 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 	card.custom_minimum_size.x = 440 * K.S  # (or the screen's width: _wide)
 	lift.add_child(card)
 	add_child(lift)
+	_lift = lift
 	modulate.a = 0.0
 	create_tween().tween_property(self, "modulate:a", 1.0, 0.2)
 	return true
@@ -256,6 +305,7 @@ func _ready() -> void:
 	_wide()
 	_fit.call_deferred()
 	get_viewport().size_changed.connect(_fit)
+	_list.minimum_size_changed.connect(func(): _fit.call_deferred())  # a line that wrapped
 
 # An upright phone is narrower than the card: its sides were cut off there (until 2026-12-26).
 func _wide() -> void:

@@ -206,7 +206,7 @@ static func apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 			x["d"] = randi_range(1, 20)
 			_used(net, s, todo, x)
 		var got := SaveEdge.roll(x.edge, st, ab, int(x.dc), int(x.get("d", 0)), int(x.get("d2", 0)))
-		var fails: bool = not got.made
+		var fails: bool = not got.made if sure == 0 else sure < 0  # (sure: with what this hit did to it, which its edge doesn't know)
 		if sure == 0 and not x.get("logged", false):
 			x["logged"] = true
 			s.rolls.append(CombatLog.roll("%s save" % ab.to_upper(), got.sum, "DC %d" % int(x.dc), false, true))

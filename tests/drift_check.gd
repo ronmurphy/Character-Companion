@@ -19,7 +19,7 @@ const PlayTest := preload("res://core/play_test.gd")
 const TurnDue := preload("res://core/turn_due.gd")
 const TurnDueUi := preload("res://ui/turn_due.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 140
+const ALL_OF_THEM := 153
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -253,8 +253,8 @@ func _dm_upright(net) -> void:
 		Image.create(400, 400, false, Image.FORMAT_RGB8).save_png(out.path_join(f))
 	var toks := func() -> Array: return [{"id": "g1", "name": "Goblin", "art": "goblin", "ed": "2014", "hp": 7, "c": 6, "r": 5}, {"id": "eri", "name": "Eri", "owner": "dev1", "c": 5, "r": 5}]
 	var dm := hero("Fighter", 5, [weapon("Longsword", "1d8", "Slashing")])  # they play too, and run the game
-	dm.maps = [{"map": out.path_join("m.png"), "table": true, "grid": {"across": 30, "down": 30}, "tokens": toks.call()},
-		{"map": out.path_join("other.png"), "grid": {"across": 30, "down": 30}, "tokens": []}]
+	var rec := {"map": out.path_join("m.png"), "table": true, "grid": {"across": 30, "down": 30}, "tokens": toks.call()}
+	dm.maps = [{"map": out.path_join("other.png"), "grid": {"across": 30, "down": 30}, "tokens": []}, rec]  # the newest first: not the one at the table
 	net.role = "host"
 	net.dm = ""
 	net.ch = dm
@@ -268,12 +268,13 @@ func _dm_upright(net) -> void:
 	main.open_sheet(dm)
 	await _frames(6)
 	var n := [0]
-	var ask := func() -> Control:
+	var ask := func(foe := {}) -> Control:
 		n[0] += 1
 		net.fight = fight3()
 		net.combat_log = []
 		net.peers[99].out = []
-		net.ch.maps[0].tokens = toks.call()
+		rec.tokens = toks.call()
+		rec.tokens[0].merge(foe, true)
 		net._combat_in("dev1", {"t": "opp_ask", "q": {"id": "up%d" % n[0], "mover": "Eri", "mover_id": "eri", "foe": "Goblin", "foe_id": "g1"}})
 		return root.get_node_or_null("OppCard")
 	var lines := func() -> Array: return net.combat_log.map(func(e): return str(e.get("text", ""))).filter(func(x): return x.contains("opportunity"))
@@ -298,14 +299,30 @@ func _dm_upright(net) -> void:
 	await _frames(30)
 	ok("…picked: it waits for the map, nothing rolled or answered yet, and says so", is_instance_valid(card) and not card._sent and not reacted.call() and lines.call().is_empty() and said.call().is_empty()
 		and str(card._hint.text).ends_with("Scimitar rolls on the map.") and str(card._hint.text).contains(":"), [card, lines.call()])
+	ok("…the attack still whole above the hint", card._sc.size.y >= card._list.size.y - 1 and card._card.size.y < 400, [card._sc.size, card._list.size, card._card.size])
 	_turn(Vector2i(915, 412))
 	await wait.call(card)
 	var maps := get_nodes_in_group("cc_maps")
 	var mv = maps[0] if maps.size() else null
 	ok("…turned: the Scimitar is rolled on the map at Eri, and only then she hears yes", mv != null and lines.call() == ["Goblin makes an opportunity attack on Eri."] and said.call() == [true] and reacted.call()
-		and str(net.ch.maps[0].tokens[0].get("target", "")) == "eri" and mv._sel == 0 and str(DmCard._state(mv, net.ch.maps[0].tokens[0]).lines[0][0]) == "Scimitar → Eri", [mv, lines.call(), said.call(), reacted.call(), mv._sel if mv != null else ""])
+		and str(rec.tokens[0].get("target", "")) == "eri" and mv._sel == 0 and str(DmCard._state(mv, rec.tokens[0]).lines[0][0]) == "Scimitar → Eri", [mv, lines.call(), said.call(), reacted.call(), mv._sel if mv != null else ""])
+	ok("…on the table's map: opening it put no other one up", net.shared_file == "m.png", net.shared_file)
 	if mv == null:
 		return
+	# Turned upright and back before Send: the roll's still there to send, its card open.
+	_turn(Vector2i(412, 915))
+	await _frames(10)
+	_turn(Vector2i(915, 412))
+	await _frames(10)
+	mv = get_nodes_in_group("cc_maps")[0]
+	ok("…upright and back before Send: the same roll, its card open", mv._sel == 0 and mv.card_state.has("g1") and str((mv.card_state.g1.lines as Array).slice(0, 1)).contains("Scimitar → Eri"), [mv._sel, mv.card_state])
+	_turn(Vector2i(412, 915))
+	await _frames(10)
+	net.fight.cur = "g2"  # (not its own: that clears it anyway)
+	_turn(Vector2i(915, 412))
+	await _frames(10)
+	mv = get_nodes_in_group("cc_maps")[0]
+	ok("…not on the next one's turn", not mv.card_state.has("g1") or (mv.card_state.g1.lines as Array).is_empty(), mv.card_state)
 	# The map up, but on another one of the DM's: asked, and it goes back to the table's to roll.
 	mv._opp_used.clear()
 	mv.card_state.clear()
@@ -319,7 +336,7 @@ func _dm_upright(net) -> void:
 		_press(card.find_child("OppAttack0", true, false))
 		await wait.call(card)
 	ok("the DM looking at another map: asked too, and it rolls back on the table's", asked and said.call() == [true] and reacted.call() and mv._which == "m.png" and net.shared_file == "m.png"
-		and (DmCard._state(mv, net.ch.maps[0].tokens[0]).lines as Array).size() > 0, [asked, lines.call(), mv._which, net.shared_file])
+		and (DmCard._state(mv, rec.tokens[0]).lines as Array).size() > 0, [asked, lines.call(), mv._which, net.shared_file])
 	# Upright again: stunned while it waited, then one let go while it waited, then none to ask.
 	_turn(Vector2i(412, 915))
 	await _frames(10)
@@ -341,6 +358,59 @@ func _dm_upright(net) -> void:
 	Fight.entry(net.fight, "g1")["reacted"] = true
 	net._combat_in("dev1", {"t": "opp_ask", "q": {"id": "up9", "mover": "Eri", "mover_id": "eri", "foe": "Goblin", "foe_id": "g1"}})
 	ok("its reaction spent: not asked, upright or not", root.get_node_or_null("OppCard") == null)
+	# A question of the DM's own sheet open under the card: the card steps aside till it's answered.
+	_turn(Vector2i(412, 915))
+	await _frames(20)
+	var hp0 := int(Rules.compute(dm).hitPoints.current)
+	var pad = load("res://ui/hp_pad.gd").open(self, main.screen.t, dm, main.screen._hp_pad_done)
+	await _frames()
+	card = ask.call()
+	_press(card.find_child("OppAttack0", true, false))
+	_turn(Vector2i(915, 412))
+	await _frames(20)
+	var strip = card.find_child("OppWaits", true, false)
+	var under: bool = not card._lift.visible and not card._dim.visible and card.mouse_filter == Control.MOUSE_FILTER_IGNORE and not card.is_in_group("cc_back") \
+		and strip != null and strip.mouse_filter == Control.MOUSE_FILTER_IGNORE and strip.size.x > 300 and strip.size.y < 80 and not card._sent
+	var strip_at: Variant = strip.get_global_rect() if strip != null else null
+	pad.press("3")
+	pad._apply()
+	await wait.call(card)
+	ok("the HP pad open under it: the card lets it be answered, then the attack rolls", under and int(Rules.compute(dm).hitPoints.current) == hp0 - 3 and said.call() == [true] and reacted.call(), [under, strip_at, hp0, said.call()])
+	# What can change while it waits.
+	for w in ["the fight ended", "someone else is the DM", "the goblin's own turn came"]:
+		_turn(Vector2i(412, 915))
+		await _frames(20)
+		card = ask.call()
+		_press(card.find_child("OppAttack0", true, false))
+		await _frames()
+		match w:
+			"the fight ended":
+				net.fight = {}
+			"someone else is the DM":
+				net.dm = "dev1"
+			_:
+				net.fight.cur = "g1"
+		_turn(Vector2i(915, 412))
+		await wait.call(card)
+		var own: bool = w.begins_with("the goblin")
+		ok("%s while it waited: %s" % [w, "it rolls, and its new reaction isn't spent" if own else "no attack"], said.call() == [own] and not reacted.call(), [said.call(), reacted.call(), lines.call()])
+		net.dm = ""
+	# A mummy's line is a long one: the card still fits.
+	_turn(Vector2i(412, 915))
+	await _frames(20)
+	for e in [["mummy", "2024"], ["mummy", "2014"], ["wight", "2024"], ["imp", "2014"]]:
+		card = ask.call({"art": e[0], "ed": e[1]})
+		await _frames(4)
+		var r2: Rect2 = card._card.get_global_rect()
+		var rows: Array = card._list.get_children()
+		ok("%s, %s: the whole card on the upright screen" % e, r2.position.x > 0 and r2.end.x < 412 and rows.all(func(x): return x.get_global_rect().end.x <= r2.end.x) and card._sc.size.y >= card._list.size.y - 1, [r2, rows.map(func(x): return x.get_global_rect()), card._sc.size, card._list.size])
+		_press(card.find_child("OppNo", true, false))
+		await _frames()
+	# The list of characters: no map to turn to, so it's answered at once, as before.
+	main.show_list()
+	await _frames(4)
+	card = ask.call()
+	ok("the DM at the list of characters: no attack, and she isn't kept waiting", card == null and said.call() == [false], [card, said.call()])
 	main.queue_free()
 	await _frames(4)
 	# The DM's own screen on its first page: picking an attack opens the map there.
@@ -358,7 +428,7 @@ func _dm_upright(net) -> void:
 	if card != null:
 		_press(card.find_child("OppAttack0", true, false))
 		await wait.call(card)
-	ok("the DM's first page: the map opens and it's rolled", first and is_instance_valid(home.mv) and said.call() == [true] and reacted.call(), [first, home.mv, said.call()])
+	ok("the DM's first page: the table's map opens and it's rolled", first and is_instance_valid(home.mv) and said.call() == [true] and reacted.call() and net.shared_file == "m.png", [first, home.mv, said.call(), net.shared_file])
 	home.queue_free()
 	DmHome.PATH = path0
 	net.fight = {}
