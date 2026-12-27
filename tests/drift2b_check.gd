@@ -8,7 +8,7 @@ const Hide := preload("res://core/hide.gd")
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
-const ALL_OF_THEM := 57
+const ALL_OF_THEM := 60
 
 var mv  # the wide map (a member: a lambda keeps a local's value from when it was made)
 
@@ -27,6 +27,7 @@ func _run() -> void:
 	await _goggles(net)
 	await _small_ones(net)
 	await _no_answer()
+	_screen_on()
 	net.fight = {}
 	net.role = ""
 	await _frames()
@@ -541,3 +542,25 @@ func _no_answer() -> void:
 	far.free()
 	sh.queue_free()
 	await _frames()
+
+# ---------- the phone's screen, kept on for an answer ----------
+
+func _screen_on() -> void:
+	var l = load("res://core/plasma_link.gd").new()  # never connected: nothing is sent
+	l.desk = load("res://core/agent_desk.gd").new()
+	l.desk.ch = hero()
+	var on := []
+	for x in ["the answer came", "the connection closed", "stopped"]:
+		l.state = "ready"
+		l.prompt("?")
+		on.append(l._awake)
+		match x:
+			"the answer came":
+				l._on_prompt_done({}, null)
+			"the connection closed":
+				l._ws = WebSocketPeer.new()  # (never opened: closed)
+				l._process(0.0)
+			_:
+				l.stop()
+		ok("the screen is kept on for an answer, and let go: %s" % x, on[-1] and not l._awake, [on, l._awake])
+	l.free()
