@@ -34,7 +34,7 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Draconic, twice the proficiency on Charisma checks with dragons | p. 44 | | The words only | | at the table |
 | Draconic Resilience: hit points, AC | p. 45 | p. 69 | `core/maker.gd class_mods` | maker | right |
 | Draconic Spells | | p. 70 | `data/srd_origins.json` sub_spells | spell_add | right |
-| Elemental Affinity: CHA on one damage roll | p. 45 | p. 70 | `core/class_play.gd spell_more`, `ui/sheet.gd` | sorcerer_warlock_wizard | **fixed** |
+| Elemental Affinity: CHA on one damage roll | p. 45 | p. 70 | `core/class_play.gd spell_more`, `ui/sheet.gd`: Ice Knife's burst and one of Prismatic Spray's rays too | sorcerer_warlock_wizard, srd_1228_sheet | **fixed** |
 | Elemental Affinity: 2024 resistance; 2014 for a point, an hour | p. 45 | p. 70 | 2024's, yes; 2014's is the words only | srd_duet_1224 | **partly**: 2014: when such a spell is cast, offer 1 sorcery point for resistance to its type for an hour. [S · sometimes] |
 | Dragon Wings: 2014 as fast as you walk; 2024 60 ft, an hour, 3 points for another | p. 45 | p. 70 | `core/effects.gd`, `core/bonus.gd`, `core/engine.gd` | sorcerer_warlock_wizard | **fixed** |
 | Draconic Presence | p. 45 |  | The words only |  | **missing**: 2014, level 18: 5 points for a 60 ft aura of awe or fear, WIS saves, concentration a minute. [M · rare] |
@@ -79,7 +79,7 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Evocation Savant: 2024 two evocation spells free, one more at each new slot level | | p. 82 | `core/spell_list.gd casters` | sorcerer_warlock_wizard | **fixed** |
 | Sculpt Spells | p. 54 | p. 82 | `core/area.gd sculpt_max`, `ui/area_place.gd` | run_tests | right |
 | Potent Cantrip: half on a save made; 2024 on a miss too | p. 54 | p. 82 | `core/class_play.gd potent_cantrip` | sorcerer_warlock_wizard | **fixed** |
-| Empowered Evocation: INT on one damage roll | p. 54 | p. 82 | `core/class_play.gd spell_more` | sorcerer_warlock_wizard | **fixed** |
+| Empowered Evocation: INT on one damage roll | p. 54 | p. 82 | `core/class_play.gd spell_more`, once a casting: not again when the Arcane Sword or Hand attacks later | sorcerer_warlock_wizard, srd_1228_sheet | **fixed** |
 | Overchannel | p. 54 | p. 82 | The words only |  | **missing**: Offer the most damage on a wizard spell of level 1 to 5, and the growing necrotic damage from its second use on. [M · rare · high wizard] |
 
 ## What's left, the ones a table meets most often first

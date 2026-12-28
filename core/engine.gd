@@ -81,6 +81,11 @@ static func active_modifiers(ch: Dictionary) -> Array:
 		out.append({"type": "bonus", "subType": "saving-throws", "value": int(U.num(au.n)), "from": "Aura of Protection, %s" % str(au.get("by", "a paladin"))})
 	return out
 
+# What a beast's shape keeps of your own AC and speed (Wild Shape). 2014: "You retain the benefit of any features from your
+# class, race, or other source and can use them if the new form is physically capable of doing so"; 2024: "you retain … class
+# features". By the feature's name, as _speed_on.
+const SHAPE_KEEPS := ["Unarmored Defense", "Draconic Resilience", "Unarmored Movement", "Fast Movement", "Roving"]
+
 class Ctx:
 	var mods: Array
 	var pb: int
@@ -749,6 +754,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 			out["save"] = SrdSpells.SAVES[str(s.name)]  # not another of its saves (Earthquake's CON)
 		if str(s.get("name", "")) in SrdSpells.NO_ATTACK:
 			out["attack"] = null
+		elif str(s.get("attack", "")) == "ranged" and SrdSpells.called(str(s.get("name", ""))) in SrdSpells.MELEE_FAR:
+			out["attack"] = "melee"
 		out["computed"] = {"ability": ab, "dc": _spell_dc(x, ab), "toHit": _spell_atk(x, ab) if U.truthy(out.get("attack")) else null,
 			"damage": dmg, "range": rng, "rangeText": range_text(rng), "rangeOnly": range_text(rng, false), "areaText": area_text(rng)}
 		if innate and Effects.sorcerer_spell(ch, s):
@@ -1053,11 +1060,16 @@ static func compute(ch: Dictionary) -> Dictionary:
 			# away Barkskin's "can't be less than 16" (2014) / "17 if it's lower" (2024), Shield of Faith,
 			# Shield, Haste, Longstrider, Fly and Exhaustion): the spells, potions and steed in play
 			# (core/item_play.gd), worked out as yours above. Not the items: worn by the beast is the DM's call.
+			# And your class's own AC and speed, for one that wears no armor (SHAPE_KEEPS).
 			var bx := Ctx.new()
-			bx.mods = ItemPlay.mods(ch, false)
+			bx.mods = ItemPlay.mods(ch, false) + U.ag(ch, "modifiers").filter(func(m): return SHAPE_KEEPS.any(func(f): return str(m.get("from", "")).begins_with(f)))
 			bx.abilities = abilities
-			var bac := int(U.num(bm.get("ac")))
-			var bac_parts: Array = [{"label": bname + " (Wild Shape)", "value": bac}] + bx.bonus_parts(["armor-class"])
+			var bac := {"label": bname + " (Wild Shape)", "value": int(U.num(bm.get("ac")))}
+			for m in bx.find("set", "unarmored-armor-class"):  # Mage Armor too; one way to work it out, the best
+				var v := 10 + bx.am("dex") + int(bx.mval(m))
+				if v > int(bac.value):
+					bac = {"label": "%s (%s, unarmored)" % [bx.src(m), bname], "value": v}
+			var bac_parts: Array = [bac] + bx.bonus_parts(["armor-class"])
 			for m in bx.find("set", "minimum-armor-class"):
 				var now := int(total(bac_parts))
 				if int(bx.mval(m)) > now:
@@ -1254,15 +1266,14 @@ static func carrying(ch: Dictionary, strength: int) -> Dictionary:
 	var count_coins: bool = Edition.weigh == "on" or st.get("coinWeight", gr.get("coinWeight", false)) == true
 	var coin_w := coins / 50.0 if count_coins else 0.0
 	var mult := 1.0
-	var size := str(U.dg(ch, "identity").get("size", "Medium"))
-	if Effects.is_on(ch, "Large Form"):
-		size = "Large"
-	var step := ItemPlay.grown(ch)  # Enlarge, Reduce
-	if step != 0 and size in SIZES:
-		size = SIZES[clampi(SIZES.find(size) + step, 0, SIZES.size() - 1)]
-	if powerful_build(ch) and size in SIZES:
-		size = SIZES[mini(SIZES.find(size) + 1, SIZES.size() - 1)]
-	match size:
+	# The size now: a beast's in its shape, Large Form, Enlarge and Reduce in it. None on the sheet: Medium.
+	var now: int = load("res://core/grapple.gd").size_now(ch)
+	if now < 0:
+		now = clampi(2 + ItemPlay.grown(ch), 0, 5)
+	# (2024: a species' trait isn't among what a beast's shape keeps.)
+	if powerful_build(ch) and (U.dg(st, "shape").is_empty() or _shape_year(ch, st.shape) != "2024"):
+		now = mini(now + 1, 5)
+	match SIZES[now]:
 		"Tiny": mult = 0.5
 		"Large": mult = 2.0
 		"Huge": mult = 4.0

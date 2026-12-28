@@ -24,7 +24,7 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 | Disguise Self | p. 135 | p. 124 | The words |  | at the table |
 | Dissonant Whispers | — | p. 124 | 60 ft, WIS, 3d6 psychic, half, +1d6; the player and the DM's card say it runs with its reaction. The move is the DM's | srd_duet_1223, spells_low | **fixed** |
 | Divine Favor | p. 136: concentration | p. 125: none, a minute | `_rider_roll`: 1d4 radiant on hits; in 2024 not on an Unarmed Strike | rider, srd_fixes, spells_low | **fixed** |
-| Divine Smite | (a feature) | p. 125 | Asked after a hit (`_smite_roll`). Cast from the spell list or the bonus actions too: 1d8 more for a Fiend or Undead, doubled when the hit was a critical one. 2024's after a thrown melee weapon's hit too | smite, rider, spells_low, duet_options | **fixed** |
+| Divine Smite | (a feature) | p. 125 | Asked after a hit (`_smite_roll`). Cast from the spell list or the bonus actions too: 1d8 more for a Fiend or Undead, doubled when the hit was a critical one. 2024's after a thrown melee weapon's hit too, and not asked when no spell can be cast | smite, rider, spells_low, duet_options, srd_1228_sheet | **fixed** |
 | Ensnaring Strike | — | p. 128 | STR save, advantage if Large, Restrained; 1d6 piercing later, +1d6 | rider, srd_review2 | right |
 | Entangle | p. 140 | p. 128: not you; rangers too | 20-ft square, STR, Restrained; its difficult ground is the DM's | srd_area, srd_saves | right |
 | Expeditious Retreat | p. 141 | p. 129 | The cast is a Dash, and "Dash (Expeditious Retreat)" is in the bonus actions while you concentrate on it (`core/bonus.gd`) | spells_low | **fixed** |
@@ -38,12 +38,12 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 | Grease | p. 150 | p. 137: sorcerers too | 10-ft square, DEX, Prone; entering it later is in the note | srd_kinds, srd_review2 | right |
 | Guiding Bolt | p. 151 | p. 138 | 4d6 radiant, +1d6; "Guiding Bolt by …" on the creature: advantage on the next attack on it, a player's or the DM's, which uses it up; gone as the caster's next turn ends | spellcasting, srd_fixes, spells_low | **fixed** |
 | Healing Word | p. 153: 1d4, not undead or constructs | p. 139: 2d4 | `core/heal_to.gd`, a bonus action, 60 ft | bonus, heal_back | right |
-| Hellish Rebuke | p. 154 | p. 140 | `core/reactions.gd`: 2d10 fire, DEX for half, +1d10. At one you can see within 60 ft, by the DM's map, and not after a hit that knocked you out | hit, srd_kinds, srd_1228_table | **fixed** |
+| Hellish Rebuke | p. 154 | p. 140 | `core/reactions.gd`: 2d10 fire, DEX for half, +1d10 a level; a 2014 tiefling's own at level 2, 3d10. At one you can see within 60 ft, by the DM's map, and not after a hit that knocked you out | hit, srd_kinds, srd_1228_table, srd_1228_sheet | **fixed** |
 | Heroism | p. 154: its temporary hit points go when it ends; one more a slot level | p. 140: they stay; one more a slot level | in_app buff, `core/item_play.gd`: one more a slot level in both years; 2014's temporary hit points go when it ends, 2024's stay | item_play, spells_low | **fixed** |
-| Hex | — | p. 140 | 1d6 necrotic on every attack that hits it; the ability with disadvantage is asked at the cast and said in History | rider, srd_spells, spells_low | **fixed** |
+| Hex | — | p. 140 | 1d6 necrotic on every attack that hits it; the ability with disadvantage is asked at the cast and said in History; moved for a bonus action once the cursed one is at 0 | rider, srd_spells, spells_low, srd_1228_sheet | **fixed** |
 | Hideous Laughter | p. 154: not on Intelligence 4 or less | p. 140: no such limit; one more a slot level | WIS, Prone and Incapacitated; the Intelligence limit is in 2014's note only. The save again: as each of its turns ends a line and a button for the DM, with an Undo (`core/turn_due.gd _again`); each time it takes damage too, with advantage (`_hurts`); on a player, that one is asked for by hand. A success ends 2024's Prone too, 2014's stays | srd_spells, srd_review2, spells_low, resave, resave_three | **fixed** |
-| Hunter's Mark | p. 155: weapon attacks | p. 141: any attack roll, force | 1d6 on the marked one, moved when it's down | rider, srd_fixes | right |
-| Ice Knife | — | p. 141 | 1d10 piercing, then the burst: DEX, 2d6 cold, +1d6, hit or miss | srd_second | right |
+| Hunter's Mark | p. 155: weapon attacks | p. 141: any attack roll, force | 1d6 on the marked one, moved for a bonus action, only once it's at 0 (`ui/sheet.gd move_mark`) | rider, srd_fixes, srd_1228_sheet | **fixed** |
+| Ice Knife | — | p. 141 | 1d10 piercing, then the burst: DEX, 2d6 cold, +1d6, hit or miss; Elemental Affinity on the burst | srd_second, srd_1228_sheet | **fixed** |
 | Identify | p. 155 | p. 142 | Its pearl, as a ritual; the words | materials | at the table |
 | Illusory Script | p. 156 | p. 142 | Its ink; the words |  | at the table |
 | Inflict Wounds | p. 157: melee attack, 3d10 | p. 143: CON save, 2d10, half | Each year its own, +1d10 | spells_low | right |

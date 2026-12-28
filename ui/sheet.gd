@@ -2625,8 +2625,8 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 		fx["no_adv"] = "Brutal Strike"
 	_brutal = ""
 	# 2014, hidden: no advantage on one whose passive Perception finds you.
-	if Hide.plain(ch) and net != null and not net.my_target().is_empty() and TargetPick._monster(net.my_target()) \
-			and not Hide.from(Hide.total(ch), net.my_target(), load("res://ui/dm_card.gd")._fight_conds(net, str(net.my_target().get("id", "")))):
+	if Hide.plain(ch) and net != null and not _aimed(net).is_empty() and TargetPick._monster(_aimed(net)) \
+			and not Hide.from(Hide.total(ch), _aimed(net), load("res://ui/dm_card.gd")._fight_conds(net, str(_aimed(net).get("id", "")))):
 		fx = fx.duplicate()
 		fx["noticed"] = true
 	var r: Array = await _d20("attack", _reckless_ab(a), bonus, title, "", fx)
@@ -2639,7 +2639,7 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 	if aimed:
 		net.turn["aim"] = "used"
 	if studied:
-		_studied.erase(str(net.my_target().get("id", "")))
+		_studied.erase(str(_aimed(net).get("id", "")))
 	if brutal:
 		if _gave_up:
 			net.turn["brutal"] = "used"
@@ -2842,7 +2842,7 @@ func _target_fx(a := {}) -> Dictionary:
 		out["strike"] = true
 	return out
 
-# Who this roll is at: my target, or the creature a ray of Scorching Ray goes at (_cast).
+# Who this roll is at: my target, or the creature a ray of Scorching Ray (_cast) or a summoned weapon (summon_turn) goes at.
 var _ray_at := {}
 
 func _aimed(net) -> Dictionary:
@@ -2915,9 +2915,10 @@ func _thrown_far(a: Dictionary) -> bool:
 		return false
 	return TargetPick.gap(f.toks[f.mine], tg) * maxi(1, int(net.grid_feet())) > (10 if notes.contains("Reach") else 5)
 
-# A spell's attack as _target_fx reads it: ranged unless it's Touch (or Self).
+# A spell's attack as _target_fx reads it: ranged when the spell says so, and unless it's Touch (or Self) when it says
+# nothing. A melee spell attack made from afar (Spiritual Weapon, Thorn Whip) minds no enemy beside you.
 static func _spell_aim(sp: Dictionary) -> Dictionary:
-	var out := {"kind": "spell", "name": str(sp.get("name", "")), "ranged": TargetPick.spell_reach(sp) > 5 or str(sp.get("attack", "")) == "ranged"}  # (Produce Flame's own range is Self)
+	var out := {"kind": "spell", "name": str(sp.get("name", "")), "ranged": str(sp.get("attack", "")) == "ranged" or (TargetPick.spell_reach(sp) > 5 and str(sp.get("attack", "")) != "melee")}  # (Produce Flame's own range is Self)
 	if sp.get("computed") is Dictionary and sp.computed.has("advFrom"):
 		out["advFrom"] = sp.computed.advFrom
 	if sp.get("readied", false):
@@ -4261,12 +4262,23 @@ func move_mark() -> void:
 	for sp in s.spells:
 		if str(sp.name) == conc:
 			reach = TargetPick.spell_reach(sp)
-	var had := not SrdSpells.mark_of(ch, conc).is_empty()
+	var was := SrdSpells.mark_of(ch, conc)
+	var netb = _table()
+	# Moved (nobody marked yet: the cast's own pick, still to come): "if the target drops to 0 hit points", for the bonus
+	# action, both years. One gone from the map, or whose hit points nobody counts, may be down.
+	if not was.is_empty():
+		if _blocked("bonus"):
+			return
+		if netb != null and netb.is_my_turn() and not netb.lock_off and int(netb.table_token(str(was.id)).get("hp", 0)) > 0:
+			var why := "%s is still up: %s moves once it drops to 0 hit points." % [was.name, conc]
+			netb.say("turn", why, netb.read_secs(why))
+			return
 	var who := await _pick_mark(conc, reach)
 	if who == "":
 		return
-	var netb = _table()
-	if netb != null and had and netb.is_my_turn():
+	if not was.is_empty() and _blocked("bonus"):  # (asked again: the turn may have gone on)
+		SrdSpells.set_mark(ch, conc, str(was.id), str(was.name))
+	elif netb != null and not was.is_empty() and netb.is_my_turn():
 		netb.turn_use("bonus", "Bonus: move " + conc)
 	_changed()
 
@@ -5261,7 +5273,7 @@ func _studied_miss(net, r: Dictionary) -> void:
 func _studies(net) -> bool:
 	if net == null or not net.in_fight() or _studied.is_empty():
 		return false
-	var w: Dictionary = _studied.get(str(net.my_target().get("id", "")), {})
+	var w: Dictionary = _studied.get(str(_aimed(net).get("id", "")), {})
 	if w.is_empty() or str(w.fight) != _fight_id() or not (w.nat1 or net.log_entry(str(w.log)).get("miss", false) == true):
 		return false
 	var now := int(net.fight.get("round", 0))
@@ -5969,6 +5981,8 @@ func _cleave_ask(w: Dictionary) -> void:
 func _smite_roll(a: Dictionary, crit: bool, net, off := Callable(), tg := {}) -> Dictionary:
 	var yr := Play.smite_rules(ch)
 	var out := {"lines": [], "add": 0, "maybe": 0}
+	if yr == "2024" and (Effects.no_casting(ch, "Divine Smite") != "" or ItemRules.untrained(ch, [], true) != ""):
+		return {}  # a spell there: not while raging, in a beast's shape, or in armour without its training (as _no_casting)
 	if yr == "2024" and net != null and net.in_fight():
 		# A bonus action: on your own turn only (not an opportunity attack's hit).
 		var why: String = net.act_block("bonus") if net.is_my_turn() else "It takes a bonus action: on your turn only."
@@ -7909,6 +7923,14 @@ func _once_used_up(i: int, sp: Dictionary) -> void:
 	if i >= 0 and int(sp.computed.damage.get("once", 0)) > 0:
 		ch.spells[i]["onceUsed"] = true
 
+# Damage of a type of its own (Ice Knife's burst, the Arcane Hand's crush): its dice, with what's added to one damage
+# roll of the spell when that's still to come. Asked just before it's rolled.
+func _second_more(i: int, sp: Dictionary, typ: String, dice: String) -> String:
+	var n := int(ClassPlay.spell_more(ch, sp, typ, s.abilities).get("n", 0)) if _once_left(i) else 0
+	if n > 0 and i >= 0:
+		ch.spells[i]["onceUsed"] = true
+	return SrdSpells.with_plus(dice, n)
+
 func _once_left(i: int) -> bool:
 	return i < 0 or i >= ch.spells.size() or ch.spells[i].get("onceUsed", false) != true
 
@@ -8845,8 +8867,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				SrdSpells.start_later(ch, str(sp.name))  # on the status row, as below
 			lines.append([again_words(SrdSpells.again_cost(ch, str(sp.name)), sp.get("concentration") == true), t.text2])
 		elif sec.get("now", false) and not burst_table:  # Ice Knife away from a table: its burst with it
-			var br: Array = await _roll_text_real(str(sec.dice), "%s, the burst" % sp.name)
-			lines.append(["It bursts, hit or miss: %s %s, %s DC %d or nothing, for it and each creature within 5 ft" % [br[0], sec.type, str(sec.save).to_upper(), int(U.orv(sp.computed.get("dc"), 0))], dmg_col()])
+			var bt := str(into[1]) if into.size() and str(sec.type) == str(into[0]) else str(sec.type)  # (Transmuted Spell)
+			var br: Array = await _roll_text_real(_second_more(i, sp, bt, str(sec.dice)), "%s, the burst" % sp.name)
+			lines.append(["It bursts, hit or miss: %s %s, %s DC %d or nothing, for it and each creature within 5 ft" % [br[0], bt, str(sec.save).to_upper(), int(U.orv(sp.computed.get("dc"), 0))], dmg_col()])
 		elif not (spell_nat1 and not sec.get("now", false)):
 			if not sp.get("concentration"):
 				SrdSpells.start_later(ch, str(sp.name))  # on the status row: no concentration line to hold it
@@ -9699,6 +9722,7 @@ func _prismatic(sp: Dictionary, place: Dictionary, into := []) -> Dictionary:
 	# The free rules' dice by its name: a sheet's own copy may have the die that picks the ray (1d8), or none.
 	var dice := str(U.dg(SrdSpells.find(str(sp.name), _rules()), "damage").get("dice", sp.computed.damage.dice))
 	var rolled := {}
+	var plus := 0  # Elemental Affinity, Empowered Evocation: on one damage roll, the first ray it can go on
 	var out := {"lines": [], "each": {}}
 	for x in to:
 		var got := [await _ray_die(str(x[1]))]
@@ -9723,10 +9747,12 @@ func _prismatic(sp: Dictionary, place: Dictionary, into := []) -> Dictionary:
 			had.append(g)
 			var hue := str(into[1]) if into.size() == 2 and str(ray[1]) == str(into[0]) else str(ray[1])
 			if not rolled.has(key):
+				var more := int(ClassPlay.spell_more(ch, sp, hue, s.abilities).get("n", 0)) if plus == 0 else 0
+				plus += more
 				if x[1] == "":
-					rolled[key] = _roll_text(dice)
+					rolled[key] = _roll_text(SrdSpells.with_plus(dice, more))
 				else:
-					rolled[key] = await _weaker(await _roll_text_real(dice, "%s, %s: %s damage" % [sp.name, str(ray[0]).to_lower(), hue]))
+					rolled[key] = await _weaker(await _roll_text_real(SrdSpells.with_plus(dice, more), "%s, %s: %s damage" % [sp.name, str(ray[0]).to_lower(), hue]))
 					out.lines.append(["%s: %s %s" % [ray[0], rolled[key][0], hue], dmg_col()])
 			var hurt := int(rolled[key][1])
 			if h.type == "":
@@ -10032,7 +10058,10 @@ func summon_turn(n: String, form := "") -> void:
 	if form != "":
 		await _hand_form(form, sp, maxi(int(rec.castAt), int(sp.level)), r)
 		return
-	var h: Array = await _hit_roll(int(U.orv(sp.computed.toHit, 0)), "%s to hit" % n)
+	_ray_at = net.table_token(str(r.id)) if not r.has("skip") else {}  # its conditions, not your target's
+	var h: Array = await _hit_roll(int(U.orv(sp.computed.toHit, 0)), "%s to hit" % n, _spell_aim(sp))
+	var auto: bool = not h.is_empty() and h[2] != 20 and _target_fx(_spell_aim(sp)).get("crit", false) == true  # within 5 ft of a paralyzed one
+	_ray_at = {}
 	if h.is_empty():
 		return
 	var head := n + (" → " + to_name if to_name != "" else "")
@@ -10043,14 +10072,17 @@ func summon_turn(n: String, form := "") -> void:
 		if not tell:
 			_miss_fx(n, typ, str(rec.id), str(r.id))
 		return
-	var dm: Array = await _damage_roll({"name": n, "damage": "%s %s" % [_dice_at(sp, maxi(int(rec.castAt), int(sp.level))), typ]}, h[2] == 20)
+	i = _spell_again(i, sp)
+	var dx := _dice_at(sp, maxi(int(rec.castAt), int(sp.level)), _once_left(i))  # (Empowered Evocation: one damage roll of the spell)
+	_once_used_up(i, sp)
+	var dm: Array = await _damage_roll({"name": n, "damage": "%s %s" % [dx, typ]}, h[2] == 20 or auto)
 	var lines: Array = h[3] + [[h[0], hit_col()], ["Damage: " + dm[0], dmg_col()]]
 	if tell:
 		lines.append(["Report it to the DM", t.accent])
 	_toast(head, lines, [[str(h[1]), hit_col()], [" / ", t.text2], [str(dm[1]), dmg_col()]], 6.0 if tell else 4.0)
 	if not tell and net != null and int(dm[1]) > 0:
 		_hand.then(net.send_attack.bind({"who": str(U.dg(ch, "identity").get("name", "")), "attack": n, "to": to_name, "to_id": str(r.id),
-			"dmg": int(dm[1]), "type": typ, "crit": h[2] == 20, "save": false, "roll": int(h[1]), "from_id": str(rec.id)}))
+			"dmg": int(dm[1]), "type": typ, "crit": h[2] == 20, "critical": h[2] == 20 or auto, "save": false, "roll": int(h[1]), "from_id": str(rec.id)}))
 
 func _hand_ask(n: String) -> void:
 	var way := await _ask_type(n, ["Fist", "Push", "Grapple", "Crush"], "Fist", {"Crush": "Crush the one it's grappling"}, "what does it do?", "Then who it goes for.")
@@ -10068,7 +10100,8 @@ func _hand_form(form: String, sp: Dictionary, lv: int, r: Dictionary) -> void:
 	var head := "%s: %s%s" % [n, form.to_lower(), (" → " + str(aim.name)) if aim.name != "" else ""]
 	var told: bool = not r.has("skip")
 	if form == "Crush":
-		var d: Array = await _weaker(await _roll_text_real("%dd6%s" % [(4 if y24 else 2) + 2 * (lv - 5), U.signed(mod) if mod != 0 else ""], "%s: crush" % n, true))
+		var dice := _second_more(_spell_at(n), sp, "bludgeoning", SrdSpells.with_plus("%dd6" % ((4 if y24 else 2) + 2 * (lv - 5)), mod))
+		var d: Array = await _weaker(await _roll_text_real(dice, "%s: crush" % n, true))
 		_toast(head, [["Damage: %s bludgeoning, to one it's grappling" % d[0], dmg_col()]] + ([] if told else [["Report it to the DM", t.accent]]), [[str(d[1]), dmg_col()]])
 		if told:
 			_send_attack(n, null, false, int(d[1]), "bludgeoning", false, {"aim": aim, "rolls": [CombatLog.roll("damage", "%s bludgeoning" % d[0])]})
@@ -10210,6 +10243,8 @@ func roll_later(i: int, first := false) -> void:
 	if not await _sc_pick(sp, sc):
 		return  # nothing rolled, nothing used
 	i = _spell_again(i, sp)
+	if sec.has("dice"):
+		dice = _second_more(i, sp, typ, dice)
 	var rr: Array = await _roll_text_real(dice, "%s damage" % sp.name, true)
 	var em := await _empower(sp, typ, [rr])
 	rr = em.rolls[0]

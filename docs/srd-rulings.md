@@ -130,6 +130,11 @@ Look here before reporting or changing one of these. A choice stands until the o
   out. Every other reaction to a hit comes before the damage, so it still may.
 - **An NPC beside the target, for Sneak Attack:** it counts once the DM has aimed it at that target. A player's phone never learns its mood.
 - **2024's Abjure Foes and Intimidating Presence (both years)** may be used on any NPC the player sees, ticked by itself only when it's going for the party.
+- **Moving Hunter's Mark or Hex:** only once the marked one is at 0, for the bonus action. The app doesn't keep which turn it dropped, so
+  "on a subsequent turn" (2014's both, 2024's Hex) is the player's to mind. One gone from the map, or with no hit points counted, may be moved from.
+- **Your own AC in a beast's shape:** the gear counts as merged, so Unarmored Defense and Draconic Resilience work, the best of them or the beast's.
+- **A bonus to one damage roll, on Prismatic Spray:** on the first ray rolled that it can go on.
+- **A summoned weapon beside a Prone or Paralyzed creature:** "within 5 feet" is measured from the caster, not from the weapon.
 - **Hiding from the Skills tab:** on your own turn in a fight it costs the action (or the bonus action a feature gives); on another's it's a roll only.
 - **A readied spell** takes the lowest slot that fits, spent even when it's never let go.
 - **Frightened and moving closer:** said, never stopped. The app can't know what they can see.

@@ -94,7 +94,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Crawling costs double | p. 91 | p. 179 | `core/reminders.gd step_cost` | reminders | right |
 | Special speeds rise and fall with your Speed | | p. 188 | `core/engine.gd compute`: Haste, Large Form and Longstrider raise them too | srd_fixes, checks_combat | **fixed** |
 | Switching speeds mid-move | p. 91 | p. 188 | `ui/turn_ui.gd move_left` | | right, no check |
-| Carrying capacity by size; 5 ft over it | p. 79 | p. 178 | `core/engine.gd carrying` | srd_fixes2, srd_origins | right |
+| Carrying capacity by size; 5 ft over it | p. 79 | p. 178 | `core/engine.gd carrying`, by the size now: a beast's in its shape | srd_fixes2, srd_origins, srd_1228_sheet | **fixed** |
 | Teleportation: no movement spent, no opportunity attack | | p. 190 | `core/table_net.gd start_jump`, `ui/table_map.gd` | bonus | right |
 
 ## Damage, healing, resting

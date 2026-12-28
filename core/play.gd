@@ -1724,10 +1724,19 @@ static func free_words(fc: Dictionary) -> String:
 # 2024: once its free casts are spent, the spell is cast with a slot as any prepared spell is (SRD
 # 5.2: Favored Enemy's Hunter's Mark is always prepared; Magic Initiate, data/srd_classes.json: "You
 # can also cast the spell using any spell slots you have"; the species' spells say the same). 2014
-# keeps to its uses (SRD 5.1 says nothing of slots for them). Never an item's spell: one of the app's
+# keeps to its uses (SRD 5.1 says nothing of slots for them), but for one their class knows as well: a tiefling
+# warlock's own Hellish Rebuke, the free cast put on its row (core/maker.gd _give_spell). Never an item's spell: one of the app's
 # (item) or D&D Beyond's (its source is the item's name).
 static func slots_after_free(ch: Dictionary, sp: Dictionary) -> bool:
-	return _rules(ch) == "2024" and int(U.num(sp.get("level"))) > 0 and not (sp.get("item") is Dictionary) and not _ddb_item(ch, sp)
+	var known: bool = U.truthy(sp.get("usesSlot")) and (sp.get("readyBy") is Dictionary or sp.get("usesBy") is Dictionary)
+	return (known or _rules(ch) == "2024") and int(U.num(sp.get("level"))) > 0 and not (sp.get("item") is Dictionary) and not _ddb_item(ch, sp)
+
+# The level a free cast of its own is at: the spell's, but a 2014 tiefling's Hellish Rebuke, "as a 2nd-level spell"
+# (Infernal Legacy), whoever's row it's on and wherever the sheet came from.
+static func free_level(ch: Dictionary, sp: Dictionary, fc: Dictionary) -> int:
+	if str(fc.key) == "own" and str(sp.get("name", "")) == "Hellish Rebuke" and _rules(ch) != "2024" and not fc.get("item", false):
+		return 2
+	return int(U.num(sp.get("level")))
 
 # A spell D&D Beyond sends from an item (core/import_ddb.gd: its source is the item's name).
 static func _ddb_item(ch: Dictionary, sp: Dictionary) -> bool:
@@ -1819,7 +1828,7 @@ static func _cast_spend(ch: Dictionary, i: int, at_level: int, pact := false) ->
 	if str(fc.get("key", "")) == "own":
 		sp.uses["used"] = int(U.num(sp.uses.get("used"))) + 1
 		last_spent = {"uses": str(sp.get("name", ""))}
-		return lv
+		return free_level(ch, sp, fc)
 	if str(fc.get("key", "")) == "circle":
 		_state(ch)["slotsOnce"] = U.dg(_state(ch), "slotsOnce").merged({CIRCLE: true})
 		last_spent = {"once": CIRCLE, "name": str(fc.name)}
@@ -1930,11 +1939,12 @@ static func can_cast(ch: Dictionary, i: int, at_level := -1) -> bool:
 
 # The slot level a plain "Cast" uses: the lowest level the spell can be cast at, never a
 # higher one without asking. -1 when that level's slots are all spent (pick a higher slot
-# by hand), 0 when the spell needs no slot. A free cast left: the spell's own level (#23).
+# by hand), 0 when the spell needs no slot. A free cast left: its level (free_level; #23).
 static func quick_level(ch: Dictionary, i: int) -> int:
 	var sp: Dictionary = U.ag(ch, "spells")[i]
-	if not _free_now(ch, sp, -1).is_empty():
-		return int(U.num(sp.get("level")))
+	var fc := _free_now(ch, sp, -1)
+	if not fc.is_empty():
+		return free_level(ch, sp, fc)
 	var own: bool = sp.get("uses") is Dictionary and U.num(sp.uses.get("max")) > 0
 	if own and not _slots_now(ch, sp):
 		return -1
