@@ -12,6 +12,7 @@ const Play := preload("res://core/play.gd")
 const Fight := preload("res://core/fight.gd")
 
 func _initialize() -> void:
+	load("res://tests/roll_tap.gd").on(self)  # the roll box's Roll, pressed
 	OS.low_processor_usage_mode = false
 	K.S = 1.0  # as the app: the window's stretch scales it (project.godot: 412 x 915, canvas_items)
 	_run.call_deferred()

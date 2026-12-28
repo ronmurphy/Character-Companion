@@ -37,6 +37,7 @@ func caster(year: String, cls: String, lv: int, slots: Array = []) -> Dictionary
 		"spellSlots": {"pact": null, "standard": std}, "currency": {"cp": 0, "sp": 0, "ep": 0, "gp": 200, "pp": 0}}
 
 func _init() -> void:
+	load("res://tests/roll_tap.gd").on(self)  # the roll box's Roll, pressed
 	# The data: every spell is on some class list; the lists are the classes' own.
 	for y in ["2014", "2024"]:
 		var book: Dictionary = SrdSpells.data().get(y, {})

@@ -7,6 +7,7 @@ const RollPad := preload("res://ui/roll_pad.gd")
 const Themes := preload("res://ui/themes.gd")
 
 func _initialize() -> void:
+	load("res://tests/roll_tap.gd").on(self)  # the roll box's Roll, pressed
 	OS.low_processor_usage_mode = false
 	_run.call_deferred()
 

@@ -9,6 +9,7 @@ const Sheet := preload("res://ui/sheet.gd")
 const Fight := preload("res://core/fight.gd")
 
 func _initialize() -> void:
+	load("res://tests/roll_tap.gd").on(self)  # the roll box's Roll, pressed
 	OS.low_processor_usage_mode = false
 	K.S = 2.0
 	_run.call_deferred()

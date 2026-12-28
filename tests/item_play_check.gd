@@ -368,6 +368,7 @@ func review_fixes(y: String) -> void:
 		ok(y + " Luck Blade in the item spells", false, ItemSpells.options(ch))
 
 func _init() -> void:
+	load("res://tests/roll_tap.gd").on(self)  # the roll box's Roll, pressed
 	_ids()
 	for y in ["2014", "2024"]:
 		var ch := hero(y)

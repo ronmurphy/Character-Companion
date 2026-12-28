@@ -38,6 +38,7 @@ const Storage := preload("res://core/storage.gd")
 const Play := preload("res://core/play.gd")
 
 func _initialize() -> void:
+	load("res://tests/roll_tap.gd").on(self)  # the roll box's Roll, pressed
 	OS.low_processor_usage_mode = false  # draw every frame: renders wait for one
 	K.S = 1.5
 	_run.call_deferred()

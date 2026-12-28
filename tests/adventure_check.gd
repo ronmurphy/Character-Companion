@@ -153,7 +153,7 @@ func _run() -> void:
 	ok("the first fight: the two in the guardroom, not the one behind the locked door nor the friendly one", "m0" in in_it and "m1" in in_it and not "boss" in in_it and not "npc" in in_it, in_it)
 	ok("…the door open, and all four in it", map.walls[1].get("open", false) and PT.GIRLS.all(func(g): return str(pt.token(g.key).id) in in_it))
 	var clash := false
-	while runs.is_empty() and Time.get_ticks_msec() < 40000:
+	while runs.is_empty() and Time.get_ticks_msec() < 90000:  # (8 s alone; 40 was too short on a busy laptop, 2026-12-28)
 		await process_frame
 		if pt.net.in_fight() and int(pt.net.fight.get("round", 0)) == 0:  # (later they may walk through each other)
 			var sq := {}

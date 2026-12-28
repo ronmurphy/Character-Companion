@@ -30,6 +30,7 @@ func _texts(n: Node) -> Array:
 	return out
 
 func _initialize() -> void:
+	load("res://tests/roll_tap.gd").on(self)  # the roll box's Roll, pressed
 	_run.call_deferred()
 
 func _run() -> void:

@@ -16,6 +16,7 @@ func ok(name: String, cond: bool, got = null) -> void:
 		failed += 1
 
 func _initialize() -> void:
+	load("res://tests/roll_tap.gd").on(self)  # the roll box's Roll, pressed
 	var ch: Dictionary = JSON.parse_string(JSON.stringify(load("res://tests/test_char.gd").read(OS.get_cmdline_user_args()[0])))
 	var net = TableNet.get_net(self)  # off a table: this device is its own DM
 	net.ch = ch

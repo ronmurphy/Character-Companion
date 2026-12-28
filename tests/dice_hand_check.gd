@@ -21,6 +21,7 @@ func ok(name: String, cond: bool, got = null) -> void:
 		failed += 1
 
 func _initialize() -> void:
+	load("res://tests/roll_tap.gd").on(self)  # the roll box's Roll, pressed
 	_run.call_deferred()
 
 func _frames(n := 4) -> void:
@@ -231,13 +232,25 @@ func _run() -> void:
 	await _frames(3)
 	ok("a tap: they lie still at once, and it's said", tr.is_down() and _said("Stealth check"))
 	_clear()
-	# To hit and damage in one throw, the second attack throws the first one's dice off.
+	# To hit, then its damage once Roll is tapped again (the roll box, 2026-12-28); the second attack throws the first one's dice off.
 	var sword := {"name": "Longsword", "kind": "weapon", "toHit": 6, "damage": "1d8+3 slashing", "ab": "str"}
 	seed(2)
-	await sh.rail_attack(sword)
+	var over := [false]
+	var swing := func():
+		await sh.rail_attack(sword)
+		over[0] = true
+	swing.call()
 	await _frames(2)
 	tr = _trays()[0]
-	ok("an attack: the d20 and its d8 together", tr.dice.map(func(d): return d.kind) == ["d20", "d8"], tr.dice.map(func(d): return d.kind))
+	ok("an attack: the d20 first, alone, and its damage waits for it", tr.dice.map(func(d): return d.kind) == ["d20"] and not over[0], tr.dice.map(func(d): return d.kind))
+	await _land()
+	for i in 200:
+		if over[0]:
+			break
+		await process_frame
+	await _frames(2)
+	tr = _trays().back()
+	ok("…then its d8", over[0] and tr.dice.map(func(d): return d.kind) == ["d8"], tr.dice.map(func(d): return d.kind))
 	await sh.rail_attack(sword)
 	await _frames(2)
 	ok("attacking again before they land: the first one's message came, one throw on the table", _trays().size() == 1 and _trays()[0] != tr and _said("Longsword"))
@@ -285,18 +298,19 @@ func _run() -> void:
 	await st.rail_attack(sword)
 	await _frames(2)
 	var shown := _sent(net, "dice")
-	ok("the others see the throw as it starts: who, the dice, the words", shown.size() == 1 and str(shown[0].who) == "Eri" and str(shown[0].tid) == "me1" and (shown[0].dice as Array).size() == 2 and str(shown[0].what) == " to hit Thug", shown)
+	ok("the others see the throw as it starts: who, the dice, the words", shown.size() == 2 and str(shown[0].who) == "Eri" and str(shown[0].tid) == "me1" and (shown[0].dice as Array).size() == 1 and str(shown[0].what) == " to hit Thug", shown)
+	ok("…and its damage's own throw", shown.size() == 2 and str(shown[1].who) == "Eri" and shown[1].dice[0].kind == "d8" and str(shown[1].what) == " damage" and int(shown[1].n) == int(shown[1].dice[0].n) + 3, shown)
 	ok("…but the DM's card gets nothing before they land", _sent(net, "attack").is_empty(), _sent(net, "attack"))
 	st.free()
 	await _land()
 	var att := _sent(net, "attack")
 	ok("the sheet gone (the phone turned): the attack still goes", att.size() == 1 and str(att[0].m.r.to_id) == "b1", att)
-	ok("…with the number the dice showed", att.size() == 1 and shown.size() == 1 and int(att[0].m.r.roll) == int(shown[0].n) and int(shown[0].dice[0].n) + 6 == int(shown[0].n), [att, shown])
+	ok("…with the number the dice showed", att.size() == 1 and shown.size() == 2 and int(att[0].m.r.roll) == int(shown[0].n) and int(shown[0].dice[0].n) + 6 == int(shown[0].n) and int(att[0].m.r.dmg) == int(shown[1].n), [att, shown])
 	_clear()
 	# ---- what the others show ----
 	var m: Dictionary = TableNet.clean_dice(shown[0])
 	ok("the same throw on the other screen", m.dice.map(func(d): return [d.kind, d.n, d.throw]) == (shown[0].dice as Array).map(func(d): return [d.kind, int(d.n), int(d.throw)]), m)
-	ok("…in words, for a phone held upright", Hand.said(m) == "Eri rolled %d to hit Thug" % int(shown[0].n), Hand.said(m))
+	ok("…in words, for a phone held upright", Hand.said(m) == "Eri rolled %d to hit Thug" % int(shown[0].n) and Hand.said(TableNet.clean_dice(shown[1])) == "Eri rolled %d damage" % int(shown[1].n), Hand.said(m))
 	var bad: Dictionary = TableNet.clean_dice({"who": "x".repeat(200), "dice": [{"kind": "d20", "n": 99}, {"kind": "d6", "n": 3, "nat": 20, "throw": 5000}, "?", {"kind": "d10", "n": 10, "pct": "tens"}] + range(30).map(func(_i): return {"kind": "d6", "n": 1})})
 	ok("nonsense is left out: %d dice at most twelve, a d6 has no moment" % bad.dice.size(), bad.dice.size() <= 12 and str(bad.who).length() == 40 and bad.dice[0].kind == "d6" and bad.dice[0].nat == 0 and str(bad.dice[1].face[10]) == "00", bad.dice.slice(0, 2))
 	await Hand.came(self, {"who": "Eri", "n": 17, "what": " to hit the Thug", "look": "metal", "dice": [{"kind": "d20", "n": 11, "throw": 0, "yaw": 0.0}]})

@@ -8,6 +8,7 @@ const Check := preload("res://tests/mastery_check.gd")
 const Themes := preload("res://ui/themes.gd")
 
 func _initialize() -> void:
+	load("res://tests/roll_tap.gd").on(self)  # the roll box's Roll, pressed
 	var a := OS.get_cmdline_user_args()
 	var th: String = a[2] if a.size() > 2 else "obsidian"
 	var net = load("res://core/table_net.gd").get_net(self)

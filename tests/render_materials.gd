@@ -9,6 +9,7 @@ const M := preload("res://core/materials.gd")
 const Themes := preload("res://ui/themes.gd")
 
 func _initialize() -> void:
+	load("res://tests/roll_tap.gd").on(self)  # the roll box's Roll, pressed
 	var a := OS.get_cmdline_user_args()
 	var net = load("res://core/table_net.gd").get_net(self)
 	net.process_mode = Node.PROCESS_MODE_DISABLED

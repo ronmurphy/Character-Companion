@@ -175,6 +175,7 @@ CMD[class_leftovers]="CC_TABLE_PORTS=-19000 CC_TABLE_CFG=\$D/t.cfg $G -s res://t
 CMD[sorcerer_warlock_wizard]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/sorcerer_warlock_wizard_check.gd -- \$D"
 CMD[spells_low]="CC_TABLE_PORTS=-18990 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/spells_low_check.gd -- \$D"
 CMD[cantrips]="CC_TABLE_PORTS=-18960 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/cantrips_check.gd -- \$D"
+CMD[roll_box]="CC_TABLE_PORTS=-26200 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/roll_box_check.gd -- \$D"  # the box before a player's roll, with real taps
 CMD[spells_two]="CC_TABLE_PORTS=-18950 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/spells_two_check.gd"
 CMD[duet_spells]="CC_TABLE_PORTS=-24100 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet_spells_check.gd"
 CMD[duet_1227]="CC_TABLE_PORTS=-24700 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet_1227_check.gd"

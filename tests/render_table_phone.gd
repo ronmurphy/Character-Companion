@@ -13,6 +13,7 @@ const Sheet := preload("res://ui/sheet.gd")
 const TableMap := preload("res://ui/table_map.gd")
 
 func _initialize() -> void:
+	load("res://tests/roll_tap.gd").on(self)  # the roll box's Roll, pressed
 	OS.low_processor_usage_mode = false
 	K.S = 2.0
 	_run.call_deferred()

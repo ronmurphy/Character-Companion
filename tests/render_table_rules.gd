@@ -10,6 +10,7 @@ const Fight := preload("res://core/fight.gd")
 const Play := preload("res://core/play.gd")
 
 func _initialize() -> void:
+	load("res://tests/roll_tap.gd").on(self)  # the roll box's Roll, pressed
 	_run.call_deferred()
 
 func _frames(n := 8) -> void:

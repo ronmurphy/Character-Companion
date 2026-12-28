@@ -24,6 +24,7 @@ func ok(what: String, good: bool, got = "") -> void:
 		bad += 1
 
 func _initialize() -> void:
+	load("res://tests/roll_tap.gd").on(self)  # the roll box's Roll, pressed
 	create_timer(58, true, false, true).timeout.connect(func():
 		print("FAIL STOPPED PARTWAY: the script never got to the end")
 		quit(1))
