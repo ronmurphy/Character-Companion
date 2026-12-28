@@ -101,7 +101,7 @@ one by one are Duet's; here they are only examples.
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Their spells, slots, uses a day | p. 100 | p. 104 | Uses a day are counted, a chip each on its card (`core/monsters.gd day_uses`); 2014's slots by level too (`core/monster_slots.gd`); only a teleport is played (`core/in_app.gd`) | monster_magic, monster_slots | **partly**: spells are played only as a teleport or a called save. [M · often · monster spells] |
+| Their spells, slots, uses a day | p. 100 | p. 104 | Uses a day are counted, a chip each on its card (`core/monsters.gd day_uses`); 2014's slots by level too (`core/monster_slots.gd`); cast from its card or its turn: a level opens its spells, the slot or use is spent, then it rolls to hit or has the save ready to ask (`ui/dm_cast.gd`) | monster_magic, monster_slots, monster_cast | **fixed** |
 
 ## What's left, the ones a table meets most often first
 

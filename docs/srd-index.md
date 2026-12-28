@@ -2,19 +2,18 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1600 rules: 1190 done, 224 at the table (nothing to build), 186 left. 86% done.**
+**1600 rules: 1192 done, 224 at the table (nothing to build), 184 left. 86% done.**
 
 ## What's left, the ones a table meets most first
 
-### Often (5)
+### Often (4)
 
-- [ ] **Their spells, slots, uses a day** (partly, medium, with: monster spells): spells are played only as a teleport or a called save. [10-spellcasting](srd/10-spellcasting.md)
 - [ ] **Find Familiar** (partly, large, with: summon tokens): The cast makes no creature: no familiar token with a form's stat block (Beast of CR 0 in 2024), its own initiative, and no way to dismiss it or attack through it. [spells-1](srd/spells-1.md)
 - [ ] **Darkness** (missing, large, with: darkness): No 15-ft darkness can be placed or carried on a token, and nothing blocks sight in it, darkvision included. [spells-2](srd/spells-2.md)
 - [ ] **Silence** (missing, large, with: darkness): The 20-ft sphere can't be placed or drawn; who's wholly in it isn't Deafened or immune to thunder, and a spell with a V component isn't stopped there. [spells-2](srd/spells-2.md)
 - [ ] **Conjure Animals** (partly, large, with: summon tokens): 2014: no beasts are chosen or put on the map (1, 2, 4 or 8, more with higher slots). 2024: no Large pack token to move 30 ft with you, and no advantage on STR saves within 5 ft of it. [spells-3](srd/spells-3.md)
 
-### Sometimes (36)
+### Sometimes (35)
 
 - [ ] **Brewing a Potion of Healing: 25 gp, a day** (missing, small, with: crafting): 2024: a Herbalism Kit's proficiency, 25 gp and a day make a Potion of Healing. [07-equipment](srd/07-equipment.md)
 - [ ] **Scribing a scroll: days and gp by level** (missing, small, with: crafting): 2024: a prepared spell written as a scroll: Arcana or the supplies, days and gp by its level. [07-equipment](srd/07-equipment.md)
@@ -47,7 +46,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Phantom Steed** (missing, medium, with: summon tokens): No horse token to ride: a riding horse at 100 ft for an hour, that ends when it takes damage (2014 also by an action). [spells-3](srd/spells-3.md)
 - [ ] **Sleet Storm** (partly, medium, with: darkness): Prone, the lost concentration and whoever came in later are done at a turn's start; still lacking: the save as one enters the area mid-turn, its ground as difficult terrain, and being heavily obscured in it. [spells-3](srd/spells-3.md)
 - [ ] **Mounting costs half the speed; the DC 10 save to stay on; the mount's turn and its three actions** (partly, large, with: mounts): Ride and Get off cost no movement; no DC 10 DEX save when moved or knocked Prone; the mount's Dash, Disengage and Dodge aren't offered; no mount but Find Steed's. [09-combat](srd/09-combat.md)
-- [ ] **Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack** (partly, large, with: monster spells): Uses a day and 2014's slots are counted, and Call a save fills in its save spells with the DC; a spell attack or a spell with no save can't be cast from its card. [14-monsters](srd/14-monsters.md)
 - [ ] **Fog Cloud** (missing, large, with: darkness): The 20-ft sphere (20 ft more a slot level) can't be placed at the cast, isn't drawn, and nobody in it is heavily obscured (sight and attack rolls). [spells-1](srd/spells-1.md)
 - [ ] **Animate Dead** (missing, large, with: summon tokens): The cast makes no skeleton or zombie token (two more a slot level) under the caster's orders, and the 24 hours of control and its renewal aren't kept. [spells-3](srd/spells-3.md)
 - [ ] **Polymorph** (partly, large, with: beast shape): The save and words are right; a player (or a creature) made a beast doesn't get its stat block, attacks, hit points and token: open the Wild Shape list by CR for whoever it's cast on, no use spent, and end it at 0 HP (2014) or no temporary HP (2024). [spells-4](srd/spells-4.md)
@@ -228,7 +226,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - healing by the clock: 2
 - initiative: 2
 - item hit powers: 2
-- monster spells: 2
 - potions that end conditions: 2
 - score books: 2
 - stored spells: 2
@@ -854,11 +851,10 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [10. How spellcasting works](srd/10-spellcasting.md)
 
-49 done, 6 at the table, 3 left.
+50 done, 6 at the table, 2 left.
 
 - [ ] A minute or more: the action each turn, concentration, no slot spent if it breaks
 - [ ] Emanation: so far out from the creature, all round
-- [ ] Their spells, slots, uses a day
 - [x] Spell levels 0–9; a cantrip is 0, at will
 - [x] Only a spell known or prepared can be cast
 - [x] How many are known or prepared
@@ -908,6 +904,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] The same spell twice: once only
 - [x] … and the more potent one counts; the other goes on when it ends
 - [x] Schools: no rules of their own
+- [x] Their spells, slots, uses a day
 - Which class changes its list when, and how many (one or any) (at the table)
 - Verbal: not gagged or in magical silence (at the table)
 - Somatic and material: a free hand; a focus is held (at the table)
@@ -1448,7 +1445,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [14. Monsters: how the app plays them](srd/14-monsters.md)
 
-87 done, 6 at the table, 17 left.
+88 done, 6 at the table, 16 left.
 
 - [ ] Reactions, as printed
 - [ ] Swallow (5 · 7)
@@ -1464,7 +1461,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Redirect Attack, Protective Magic, Shield Guardian's
 - [ ] Aggressive, Rampage, 2024 Charge, Leap: a move as a bonus action
 - [ ] Incorporeal Movement: 1d10 force if it ends inside something
-- [ ] Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack
 - [ ] Shapechanger, Shape-Shift (23 · 22)
 - [ ] Sunlight's disadvantage on Perception; 2024 all checks
 - [x] Size: squares on the map
@@ -1550,6 +1546,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Flyby (3 · 7), Agile (2): no opportunity attack
 - [x] Nimble Escape (1 · 6), Cunning Action: Disengage or Hide as a bonus action
 - [x] Teleport, Misty Step
+- [x] Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack
 - [x] Its concentration
 - [x] Divine Eminence, Divine Aid
 - [x] Keen senses: advantage on Perception
