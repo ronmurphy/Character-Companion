@@ -64,6 +64,16 @@ static func L(text: String, f: Font, size: float, col: Color, align := HORIZONTA
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return l
 
+# A button's words as wide as they are, or wrapped at `most`: "Protection from Evil and Good, level 1" leaves
+# room for the row beside it.
+static func wrap_at(l: Label, most: float) -> Label:
+	var w := 0.0
+	for line in l.text.split("\n"):
+		w = maxf(w, l.label_settings.font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, l.label_settings.font_size).x)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = minf(ceilf(w) + 2.0, most * S)
+	return l
+
 # ---------- panels ----------
 
 static func mat(p: Dictionary) -> ShaderMaterial:

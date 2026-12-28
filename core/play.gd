@@ -1965,6 +1965,20 @@ static func can_cast(ch: Dictionary, i: int, at_level := -1) -> bool:
 		return true
 	return cast_options(ch, i).any(func(o): return o.left > 0 and (at_level < 0 or o.level == at_level))
 
+# What the button that casts it says: "Fireball, level 3"; a cantrip's only its name (the user, 2026-12-28: "the
+# button should show like (fireball, l5) so fireball, level … for players and monsters both").
+static func cast_words(spell: String, lv: int) -> String:
+	return spell + (", level %d" % lv if lv > 0 else "")
+
+# The level the plain Cast says and uses: its own, or the pact slots' level.
+static func plain_level(ch: Dictionary, i: int) -> int:
+	var sp: Dictionary = U.ag(ch, "spells")[i]
+	var lv := quick_level(ch, i)
+	if lv <= 0:
+		var opts := cast_options(ch, i)
+		lv = int(opts[0].level) if lv < 0 and opts.size() else int(U.num(sp.get("level")))
+	return lv
+
 # The slot level a plain "Cast" uses: the lowest level the spell can be cast at, never a
 # higher one without asking. -1 when that level's slots are all spent (pick a higher slot
 # by hand), 0 when the spell needs no slot. A free cast left: its level (free_level; #23).

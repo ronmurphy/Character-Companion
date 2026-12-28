@@ -234,8 +234,8 @@ func _quickened() -> void:
 	await _frames()
 	var chips: Array = _labels(ui._pop).map(func(l): return str(l.text)) if ui._pop != null and is_instance_valid(ui._pop) else []
 	ok("…Pick a spell: the action spells (Detect Magic, Blur, Prestidigitation), not Misty Step (a bonus action already)",
-		tapped and chips.has("Detect Magic  · 1st") and chips.has("Blur  · 2nd") and chips.has("Prestidigitation") and not chips.any(func(x): return x.begins_with("Misty Step")), chips)
-	var tapped2 := _tap(ui._pop, "Detect Magic  · 1st") if ui._pop != null and is_instance_valid(ui._pop) else false
+		tapped and chips.has("Detect Magic, level 1") and chips.has("Blur, level 2") and chips.has("Prestidigitation") and not chips.any(func(x): return x.begins_with("Misty Step")), chips)
+	var tapped2 := _tap(ui._pop, "Detect Magic, level 1") if ui._pop != null and is_instance_valid(ui._pop) else false
 	await _frames(6)
 	var tu: Dictionary = net.my_turn()
 	ok("#15: Detect Magic quickened: 2 sorcery points and a level 1 slot spent", tapped2 and int(so.resources[0].used) == 2 and int(so.spellSlots.standard[0].used) == 1, [tapped2, so.resources, so.spellSlots])
@@ -266,7 +266,7 @@ func _quickened() -> void:
 	await _frames()
 	var pts := int(so.resources[0].used)
 	if ui._pop != null and is_instance_valid(ui._pop):
-		_tap(ui._pop, "Blur  · 2nd")
+		_tap(ui._pop, "Blur, level 2")
 	await _frames(6)
 	ok("…tapped anyway: no points, no slot, the bonus action unused", int(so.resources[0].used) == pts and int(so.spellSlots.standard[1].used) == 0 and net.my_turn().get("bonus", true) == false,
 		[so.resources, so.spellSlots, net.my_turn()])
@@ -306,7 +306,7 @@ func _quickened() -> void:
 	_tap(ui._pop, "Pick a spell")
 	await _frames()
 	if ui._pop != null and is_instance_valid(ui._pop):
-		_tap(ui._pop, "Detect Magic  · 1st")
+		_tap(ui._pop, "Detect Magic, level 1")
 	await _frames(6)
 	ok("#15 (2014): quickened Detect Magic: 2 points, the bonus action", int(s14.resources[0].used) == 2 and net.my_turn().get("bonus", false) == true and net.my_turn().get("action", true) == false,
 		[s14.resources, net.my_turn()])
@@ -336,7 +336,7 @@ func _quickened() -> void:
 	_tap(ui._pop, "Pick a spell")
 	await _frames()
 	var shown: Array = _labels(ui._pop).map(func(l): return str(l.text)) if ui._pop != null and is_instance_valid(ui._pop) else []
-	ok("#15: 1 point left: Pick a spell opens no list, nothing spent, it says why", not shown.has("Detect Magic  · 1st") and int(s14.resources[0].used) == 3
+	ok("#15: 1 point left: Pick a spell opens no list, nothing spent, it says why", not shown.has("Detect Magic, level 1") and int(s14.resources[0].used) == 3
 		and int(s14.spellSlots.standard[0].used) == slots14 and net.my_turn().get("bonus", true) == false and _said(root, "Not enough sorcery points: it takes 2 (1 left)"), [shown, s14.resources])
 	# Outside a fight (no turn lock): the list's cast (sheet.rail_cast, quickened) spends the points and casts.
 	net.fight = {}

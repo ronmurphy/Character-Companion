@@ -200,7 +200,7 @@ func _ready_spell(net) -> void:
 		await _frames()
 		tap(_up(_label("A spell ›")))
 		await _frames()
-		tap(_up(_label_with("Fireball  ·")))
+		tap(_up(_label_with("Fireball, level 3")))
 		await _frames(6)
 		ok("%s: Fireball readied: its slot is spent now, the action used" % y, used.call(3) == 2 and net.turn.action == true and "Ready" in net.turn.did, [me.spellSlots, net.turn])
 		ok("…and it's what you concentrate on: Hold Person ended", Play.concentration(me) == "Fireball, readied" and Play.held_spell(me) == "Fireball" and _label_with("Hold Person ends") != null, Play.concentration(me))

@@ -7651,7 +7651,7 @@ func _spell_button(i: int) -> Control:
 			# there's no Action list (seen on the phone, 2026-12-15: the row had no button).
 			var spot := Control.new()
 			spot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			b = K.P(t.roll_btn, K.HB(4, [spot, K.expand(K.L("Cast", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER))]), [8, 6, 8, 6])
+			b = K.P(t.roll_btn, K.HB(4, [spot, K.expand(_cast_label(str(sp.name), 0, t.accent))]), [8, 6, 8, 6])
 			K.on_tap(b, _cast.bind(i, -1))
 			_lockable(b, _cast_kind(sp), spot, 0, {"spell": sp})
 		else:
@@ -7664,11 +7664,18 @@ func _spell_button(i: int) -> Control:
 		var ready: bool = sp.prepared and Play.quick_level(ch, i) >= 0 and _no_material(str(sp.name), sp) == ""
 		var spot := Control.new()  # the turn lock's lock goes here
 		spot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b = K.P(t.roll_btn if ready else t.chip, K.HB(4, [spot, K.expand(K.L("Cast", t.fb, 14, t.accent if ready else t.text2, HORIZONTAL_ALIGNMENT_CENTER))]), [8, 6, 8, 6])
+		b = K.P(t.roll_btn if ready else t.chip, K.HB(4, [spot, K.expand(_cast_label(str(sp.name), Play.plain_level(ch, i), t.accent if ready else t.text2))]), [8, 6, 8, 6])
 		K.on_tap(b, _quick_cast.bind(i))
 		_lockable(b, _cast_kind(sp), spot, 0, {"spell": sp})
 	b.custom_minimum_size.x = 64 * K.S
 	return b
+
+# "Fireball, level 3" on two lines, the level always whole on the last one (the user's pick A, 2026-12-28:
+# mockups/shots/app/cast-button-options.jpg). A long name wraps, so the row keeps room for its own.
+func _cast_label(spell: String, lv: int, col: Color) -> Label:
+	var l := K.wrap_at(K.L(spell + (",\nlevel %d" % lv if lv > 0 else ""), t.fb, 13, col, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true, "spacing": -2}), 104)
+	l.name = "CastWords"
+	return l
 
 # The row's Cast: the spell's own slot level only. When those are spent it asks, as the rail and the
 # turn strip do (the UI audit #10, the user's pick B, 2026-12-20: mockups/shots/app/ui-audit-10-cast-
@@ -7730,8 +7737,12 @@ func _spell_open(i: int) -> Control:
 	var meta_v := _meta_box(i)
 	if meta_v != null:
 		v.add_child(meta_v)
-	# The level buttons wrap onto more rows (a high-level wizard has up to nine).
+	# A level a row, as wide as the card: "Fireball, level 4", what it does there and the slots left (the user's
+	# pick A, 2026-12-28: mockups/shots/app/cast-button-options.jpg). The one the plain Cast uses is filled.
 	var hb := K.flow(8)
+	var lvs := K.VB(6)
+	lvs.name = "CastLevels"
+	var plain_lv := Play.quick_level(ch, i)
 	# Spent levels are left out (a rest brings them back), unless "show spent" was tapped.
 	var spent := 0
 	for o in Play.cast_options(ch, i):
@@ -7739,25 +7750,26 @@ func _spell_open(i: int) -> Control:
 			spent += 1
 			continue
 		var can: bool = o.left > 0 and sp.prepared and mat_ok
-		var lab := ("Pact · lv %d" if o.pact else "lv %d") % o.level
+		var main: bool = can and o.level == plain_lv
+		if main:
+			plain_lv = -1  # (pact slots at the same level: one filled row)
 		var dice := upcast_note(sp, o.level)
 		if dice == "":
 			dice = _dice_at(sp, o.level) if sp.computed.damage != null and _upcast_known(sp, o.level) else ""
-		# The slot's diamonds under each level, filled for the slots left, so a player sees
-		# they're about to spend their only level 3 slot.
-		var bv := K.VB(1, [K.L(lab, t.fb, 13, t.accent if can else t.text2, HORIZONTAL_ALIGNMENT_CENTER)])
-		if dice != "":
-			bv.add_child(K.L(dice, t.fn, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
-		var mx: int = o.left
-		for tr in Play.trackers(ch):
-			if tr.key == o.key:
-				mx = tr.max
-		bv.add_child(K.center(K.pips(mx, o.left, t.accent, Color(t.accent if can else t.text2, 0.6), 4.0, "diamond")))
-		var b := K.P(t.roll_btn if can else t.chip, bv, [10, 5, 10, 5])
+		var ink: Color = t.bg.fill2 if main else t.accent if can else t.text2
+		var info := " · ".join([dice, "%d%s left" % [o.left, " pact" if o.pact else ""]].filter(func(x): return x != ""))
+		var b := K.P({"fill": t.accent if main else Color(0, 0, 0, 0), "radius": 12, "border": Color(t.accent, 1.0 if can else 0.3), "bw": 1.2},
+			K.HB(8, [K.expand(K.L(Play.cast_words(str(sp.name), o.level), t.fb, 15, ink, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})),
+				K.center_v(K.L(info, t.fb, 13, ink if main else t.text2, HORIZONTAL_ALIGNMENT_RIGHT))]), [14, 9, 14, 9])
+		b.name = "CastLv%d%s" % [o.level, "Pact" if o.pact else ""]
 		K.on_tap(b, _cast_meta.bind(i, o.level, o.pact))
-		hb.add_child(b)
+		lvs.add_child(b)
+	if lvs.get_child_count():
+		v.add_child(lvs)
+	else:
+		lvs.free()
 	if _meta_picks(sp).size() and Play.cast_options(ch, i).is_empty():  # a cantrip, or a spell with uses of its own: no level to tap
-		var mb := K.P(t.roll_btn, K.L("Cast", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [14, 8, 14, 8])
+		var mb := K.P(t.roll_btn, K.L(Play.cast_words(str(sp.name), Play.plain_level(ch, i)), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [14, 8, 14, 8])
 		mb.name = "MetaCast"
 		K.on_tap(mb, _cast_meta.bind(i, -1))
 		hb.add_child(mb)
@@ -10738,7 +10750,7 @@ func _higher_slot_ask(i: int, from_rail: bool, quick := false, then := Callable(
 		# Found again on the tap: the list may have changed meanwhile (a spell added, an
 		# item's taken off; Antigravity's review, 2026-12-13).
 		var lv_o: int = o.level
-		btns.append([("Pact slot, level %d (%d left)" if o.pact else "Level %d slot (%d left)") % [o.level, o.left], t.accent, func():
+		btns.append(["%s (%d%s left)" % [Play.cast_words(str(sp0.name), o.level), o.left, " pact" if o.pact else ""], t.accent, func():
 			var j := _spell_again(i, sp0)
 			if j >= 0 and then.is_valid():
 				then.call(j, lv_o, o.pact)
@@ -12465,7 +12477,7 @@ func _item_build(v: VBoxContainer) -> void:
 		if hi > lo:
 			row.add_child(_step_btn("+", func(): _item_spend = mini(hi, n + step); _pop_redraw()))
 		if why == "":
-			row.add_child(_small_btn("Use" if o.sp.get("power", false) else "Cast", func():
+			row.add_child(_small_btn("Use" if o.sp.get("power", false) else "Cast" if str(o.spell) == "" else Play.cast_words(str(o.spell), ItemSpells.level_for(o, n)), func():
 				_close_pop()
 				cast_from_item(o, n)))
 		v.add_child(row)

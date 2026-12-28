@@ -15,7 +15,7 @@ const DmCard := preload("res://ui/dm_card.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
-const ALL_OF_THEM := 129
+const ALL_OF_THEM := 132
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -300,9 +300,17 @@ func _caster() -> void:
 	var open: Control = sh._spell_open(1)
 	root.add_child(open)
 	await _frames()
-	_press(_label_with("Pact · lv 2"))
+	# The button says what it casts (the user's pick A, 2026-12-28: mockups/shots/app/cast-button-options.jpg).
+	var row_b: Control = sh._spell_button(1)
+	var row_l = row_b.find_child("CastWords", true, false)
+	ok("the row's button: Misty Step, level 2", row_l != null and row_l.text == "Misty Step,\nlevel 2", row_l.text if row_l != null else "no words")
+	row_b.free()
+	ok("the open spell: its levels a row each, the pact slots' own", open.find_child("CastLv2", true, false) != null and open.find_child("CastLv2Pact", true, false) != null
+		and _label("Misty Step, level 2") != null and _label_with("1 pact left") != null and _label_with("2 left") != null)
+	ok("a cantrip's words: its name only", Play.cast_words("Spare the Dying", 0) == "Spare the Dying" and Play.cast_words("Fireball", 5) == "Fireball, level 5")
+	_press(_label_with("1 pact left"))
 	await _frames(8)
-	ok("…on the sheet, Pact · lv 2", int(c.spellSlots.pact.used) == 2 and int(c.spellSlots.standard[1].used) == 1, c.spellSlots)
+	ok("…on the sheet, the pact row", int(c.spellSlots.pact.used) == 2 and int(c.spellSlots.standard[1].used) == 1, c.spellSlots)
 	open.queue_free()
 	# A ritual.
 	var said := func(what: String) -> bool: return _label_with(what) != null

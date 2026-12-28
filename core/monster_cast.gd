@@ -109,7 +109,7 @@ static func level(x: Dictionary, year: String, lv := 0) -> int:
 # "Fireball, level 5" (the user, 2026-12-28): what its button says.
 static func said(x: Dictionary, year: String, lv := 0) -> String:
 	var n := level(x, year, lv)
-	return str(x.name) + (", level %d" % n if n > 0 else "")
+	return load("res://core/play.gd").cast_words(str(x.name), n)
 
 # Whether a higher slot gives it more: listed under those slots too.
 static func grows(x: Dictionary, year: String) -> bool:

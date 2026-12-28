@@ -217,7 +217,7 @@ func _run() -> void:
 			# "Cast it with a higher slot?" rises above the turn strip (the tablet, 2026-12-07).
 			for k in 3:
 				await process_frame
-			sh._info_sheet("Magic Missile", ui.t.accent, "No level 1 slots left. Cast it with a higher slot?", [["Level 2 slot (3 left)", ui.t.accent, func(): pass], ["Not now", ui.t.text, func(): pass]])
+			sh._info_sheet("Magic Missile", ui.t.accent, "No level 1 slots left. Cast it with a higher slot?", [["Magic Missile, level 2 (3 left)", ui.t.accent, func(): pass], ["Not now", ui.t.text, func(): pass]])
 		if spec == "pad":
 			await process_frame
 			var p = load("res://ui/roll_pad.gd").new()

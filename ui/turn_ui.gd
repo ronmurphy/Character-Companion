@@ -1877,7 +1877,8 @@ func _popup(title: String, body: Array, btns: Array, first_main := true, side :=
 	if btns.size():
 		var flow := K.flow(8)
 		for b in btns:
-			flow.add_child(_chip(b[0], b[1], first_main and b == btns[0], 14))
+			var main: bool = first_main and is_same(b, btns[0])
+			flow.add_child(_chip_of(b[0], b[1], main) if b[0] is Label else _chip(b[0], b[1], main, 14))  # (a label its card changes)
 		v.add_child(flow)
 	var card := K.P(t.sheet, v, [18, 14, 18, 16])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -3467,7 +3468,10 @@ func _bonus_row(e: Dictionary) -> Control:
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var chips := K.HB(6)
 	for b in e.btns:
-		chips.add_child(K.center_v(_paid_chip(e, str(b)) if e.has("paid") else _chip(str(b), _bonus_do.bind(e, str(b)), ok, 14)))
+		var says := str(b)
+		if str(e.kind) == "spell" and int(e.spell) < U.ag(ch, "spells").size():  # "Healing Word, level 1"
+			says = Play.cast_words(str(e.name), Play.plain_level(ch, int(e.spell)))
+		chips.add_child(K.center_v(_paid_chip(e, str(b)) if e.has("paid") else _chip_of(K.wrap_at(K.L(says, t.fb, 14, t.bg.fill2 if ok else t.text, HORIZONTAL_ALIGNMENT_CENTER), 150), _bonus_do.bind(e, str(b)), ok)))
 	var stripe := ColorRect.new()
 	stripe.color = BONUS_COL if ok else Color(BONUS_COL, 0.35)
 	stripe.custom_minimum_size = Vector2(3 * K.S, 0)
@@ -4899,7 +4903,7 @@ func _spell_list(kind: String) -> void:
 				sh.ready_spell(j)
 			elif j >= 0:
 				sh.rail_cast(j, quick)
-		var c := _chip(str(sp.name) + ("" if lv == 0 else "  · " + _nth(lv)), go.bind(int(x[0]), sp), false, 14)
+		var c := _chip(Play.cast_words(str(sp.name), Play.plain_level(ch, int(x[0]))), go.bind(int(x[0]), sp), false, 14)
 		if lv > 0 and Play.quick_level(ch, int(x[0])) < 0 and Play.cast_options(ch, int(x[0])).filter(func(o): return o.left > 0).is_empty():
 			c.modulate.a = 0.45  # no slots left
 		elif Play.Materials.why_not(ch, sp) != "":
@@ -4954,8 +4958,7 @@ func _item_spell_rows(kind: String) -> Array:
 func _item_spell_row(o: Dictionary) -> Control:
 	var why := ItemSpells.why_not(ch, o)
 	var name := str(o.spell) if str(o.spell) != "" else str(o.item)
-	var lv := int(o.sp.get("level", 0)) if not o.sp.is_empty() else 0
-	var head := K.HB(8, [K.L(name + ("" if lv == 0 or str(o.spell) == "" else "  · " + _nth(ItemSpells.level_for(o, ItemSpells.least(o)))), t.fb, 16, t.text if why == "" else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
+	var head := K.HB(8, [K.L(name, t.fb, 16, t.text if why == "" else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
 	if int(o.max) > 0 and int(o.max) <= 7:  # more would squeeze the name (its line says how many)
 		head.add_child(K.center_v(K.pips(int(o.max), int(o.left), t.accent, Color(t.accent, 0.5), 4.5, "diamond")))
 	var words := K.VB(2, [head, K.L(ItemSpells.line(o) if why == "" or str(o.spell) != "" else why, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
@@ -4966,11 +4969,16 @@ func _item_spell_row(o: Dictionary) -> Control:
 		words.add_child(K.L(why, t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var off: bool = o.get("off", false)  # a circlet in the pack: Equip in place of Cast
-	var go: Control = _chip("Equip", _item_ready.bind(str(o.id)), false, 14) if off else _chip(("Use" if o.sp.get("power", false) else "Cast") + (" ›" if ItemSpells.most(o) > ItemSpells.least(o) else ""), _item_cast.bind(o), why == "", 14)
+	var says := _item_says(o, ItemSpells.least(o)) + (" ›" if ItemSpells.most(o) > ItemSpells.least(o) else "")
+	var go: Control = _chip("Equip", _item_ready.bind(str(o.id)), false, 14) if off else _chip_of(K.wrap_at(K.L(says, t.fb, 14, t.bg.fill2 if why == "" else t.text, HORIZONTAL_ALIGNMENT_CENTER), 130), _item_cast.bind(o), why == "")
 	go.name = "ItemCast_" + name.replace(" ", "")
 	if why != "" and not off:
 		go.modulate.a = 0.45
 	return K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0}, K.HB(8, [words, K.center_v(go)]), [10, 6, 8, 6])
+
+# What its button says: "Fireball, level 5" for that many charges, or Use for a power that isn't a spell.
+func _item_says(o: Dictionary, n: int) -> String:
+	return "Use" if o.sp.get("power", false) else "Cast" if str(o.spell) == "" else Play.cast_words(str(o.spell), ItemSpells.level_for(o, n))
 
 # Cast it: more charges for a higher level asks how many first (the picture's stepper), then the
 # sheet casts it (ui/sheet.gd cast_from_item), which marks the turn as any spell does.
@@ -4991,7 +4999,9 @@ func _item_cast(o: Dictionary) -> void:
 	_ic_n = clampi(_ic_n, lo, hi) if _ic_n > 0 else lo
 	var step := maxi(1, int(o.cost)) if o.more.get("per_level", false) else 1
 	var lab := K.L("", t.fb, 15, t.text)
+	var says := K.L("", t.fb, 14, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER)
 	var show := func():
+		says.text = _item_says(o, _ic_n)
 		var lv := ItemSpells.level_for(o, _ic_n)
 		var dm = o.sp.get("damage")
 		var dice := ""
@@ -5012,7 +5022,7 @@ func _item_cast(o: Dictionary) -> void:
 		if str(o.more.get(k, "")) != "":
 			var nt := str(o.more[k])
 			body.append(K.L(nt[0].to_upper() + nt.substr(1), t.fb, 12, t.accent if k == "note" else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	_popup("%s from the %s" % [str(o.spell), str(o.item).to_lower().get_slice(" of ", 0)], body, [["Use" if o.sp.get("power", false) else "Cast", func():
+	_popup("%s from the %s" % [str(o.spell), str(o.item).to_lower().get_slice(" of ", 0)], body, [[says, func():
 		_close_pop()
 		sh.cast_from_item(o, _ic_n)], ["Back", _spell_list.bind("bonus" if str(o.sp.get("castingTime", "")).to_lower().contains("bonus") else "action")]], true, "charges", true)
 

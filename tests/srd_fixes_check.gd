@@ -565,8 +565,8 @@ func _run() -> void:
 			cb.gui_input.emit(ev10)
 	await _frames(4)
 	var said10: Array = _labels(root).map(func(l): return str(l.text))
-	ok("UI audit #10: the Spells tab's Cast, level 1 slots spent: \"No level 1 slots left. Cast it with a higher slot?\", Level 2 slot (3 left)",
-		cb != null and said10.has("No level 1 slots left. Cast it with a higher slot?") and said10.has("Level 2 slot (3 left)"), said10.filter(func(x): return x.contains("slot")))
+	ok("UI audit #10: the Spells tab's Cast, level 1 slots spent: \"No level 1 slots left. Cast it with a higher slot?\", Magic Missile, level 2 (3 left)",
+		cb != null and said10.has("No level 1 slots left. Cast it with a higher slot?") and said10.has("Magic Missile, level 2 (3 left)"), said10.filter(func(x): return x.contains("slot") or x.contains(" left)")))
 	_tap_text(root, "Not now")
 	await _frames(2)
 	sh10.queue_free()

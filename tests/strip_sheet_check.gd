@@ -136,7 +136,7 @@ func _init() -> void:
 		ch.spells.insert(0, extra)
 		sh.s = Rules.compute(ch)
 		for l in root.find_children("*", "Label", true, false):
-			if str(l.text).begins_with("Level 2 slot") and l.is_visible_in_tree():
+			if str(l.text).begins_with("Cure Wounds, level 2 (") and l.is_visible_in_tree():
 				var n: Node = l
 				while n != null and not (n is PanelContainer):
 					n = n.get_parent()
