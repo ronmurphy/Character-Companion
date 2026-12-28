@@ -169,6 +169,9 @@ static func player_bonus(ch: Dictionary, c: Dictionary) -> Dictionary:
 	var plain: Dictionary = d.get("checks", {}).get(ab, {}) if d.get("checks", {}).get(ab) is Dictionary else {}
 	var bonus: int = int(sk.get("total", ab_mod)) if not sk.is_empty() else int(plain.get("total", ab_mod))
 	var label := skill_name(sk_id) if sk_id != "" else str(NAMES.get(ab, ab))
+	var other: bool = not sk.is_empty() and ab != "" and ab != str(sk.get("ability", ab)) and (c.get("other", false) or not Rules.SKILLS.any(func(s): return s[0] == sk_id and s[1] == ab))
+	if other:
+		bonus = _other_ability(d, sk, ab, ab_mod, plain, Edition.is_2024(ch))
 	var twice := tooled and U.ag(d, "toolExpertise").any(func(x): return _letters(str(x)) == _letters(tool))
 	if twice:  # 2014's rogue, with thieves' tools: "Your proficiency bonus is doubled for any ability check"
 		var n: int = ab_mod + 2 * int(d.get("profBonus", 2)) + check_extra(plain)
@@ -183,8 +186,24 @@ static func player_bonus(ch: Dictionary, c: Dictionary) -> Dictionary:
 		label = tool
 	return {"bonus": bonus, "adv": ("%s and %s" % [skill_name(sk_id), tool]) if tooled and skilled and Edition.is_2024(ch) else "",  # (2024's rule only, page 9)
 		 "label": label, "how": "%s %s" % [label, U.signed(bonus)],
-		"ab": str(sk.get("ability", ab)),  # (Strength for 2024's Primal Knowledge while raging)
+		"ab": ab if other else str(sk.get("ability", ab)),  # (Strength for 2024's Primal Knowledge while raging)
 		"more": {"adv": sk.get("advFrom", []), "dis": sk.get("disFrom", []), "prof": skilled or tooled}}
+
+# A skill with another ability than its own ("Strength (Intimidation)", SRD 5.1 page 78): that ability's modifier and
+# what adds to its checks, with the skill's proficiency and what adds to the skill alone. Not proficient: half of it as
+# for the ability's own check (2014's Jack of All Trades, Remarkable Athlete), in 2024 as the skill has it (Jack of All
+# Trades is for a skill you lack). c.other: said to be another one, though it's the skill's own (Primal Knowledge has Strength).
+static func _other_ability(d: Dictionary, sk: Dictionary, ab: String, ab_mod: int, plain: Dictionary, y24: bool) -> int:
+	var n := ab_mod + check_extra(plain)
+	var own: Array = sk.get("parts", []) if sk.get("parts") is Array else []
+	var rest := own.filter(func(p): return p is Dictionary and not str(p.get("label", "")) in ["Proficiency", "Expertise"])
+	n += check_extra({"parts": rest}) - check_extra(U.dg(d.get("checks", {}), str(sk.get("ability", ""))))
+	if U.num(sk.get("prof", 0)) >= 1:
+		return n + int(d.get("profBonus", 2)) * int(U.num(sk.prof))
+	for p in own if y24 else U.ag(plain, "parts"):
+		if p is Dictionary and str(p.get("label", "")).begins_with("Half proficiency"):
+			n += int(U.num(p.get("value")))
+	return n
 
 # What adds to an ability's checks on the sheet besides its modifier and a half proficiency (a Stone of
 # Good Luck's +1, a bonus to Dexterity checks): plain is core/engine.gd's checks[ab].

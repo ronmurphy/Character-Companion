@@ -15,15 +15,15 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 | Advantage, disadvantage: two d20s, never more; both cancel | p. 76 | p. 7–8 | `core/play.gd roll_d20`, `d20_effects` | dice, unit | right |
 | …used once, then gone (the one-roll advantage; 2014's Inspiration goes through it) | p. 76 | | `core/play.gd d20_used`: a save the DM calls uses it up too (`core/table_net.gd take_hit`) | checks_combat | **fixed** |
 | A reroll with two dice: only one of them, your choice | p. 76 | p. 8 | Halfling's Luck (`luck_dice`); Heroic Inspiration, Indomitable, a monk's point and Seeking Spell reroll the lower of the two (`ui/again.gd one_again`) | dice, unit, checks_combat, again | **fixed** |
-| Heroic Inspiration: reroll any die just rolled, the new one stands |  | p. 8 | `ui/sheet.gd _heroic_reroll`: the sheet's last d20; Bless's d4 and a bard's die stay in the total, and it's in History. Not a save the DM calls, nor a die that isn't a d20 | paladin_ranger_rogue (Reliable Talent only), checks_combat | **partly**: Can't reroll a save the DM calls (ui/save_ask.gd never offers it) nor a die that isn't a d20, as a damage die. [M · often] |
+| Heroic Inspiration: reroll any die just rolled, the new one stands |  | p. 8 | A save or check the DM calls, a death save, a door and a miss, on the roll's own card (`core/again.gd heroic`); the sheet's last d20 or lowest damage die from Status (`ui/sheet.gd _heroic_reroll`, `_heroic_damage`) | checks_combat, skill_tools | **fixed** |
 | …one at a time; a second may go to someone without |  | p. 8 | "Got another? Give it..." hands the new one to a player, yours stays, and it's sent back when they have one already: `ui/sheet.gd` (_insp_info), `ui/sheet.gd` (_give_insp), `core/table_net.gd` (_insp_in) | table_rules | **fixed** (seen 2026-12-27) |
 | Checks and saves: d20, the modifier, proficiency, against a DC | p. 77, 83 | p. 6–7 | `ui/sheet.gd _roll_check`, `core/table_net.gd take_hit` | save_call_unit, unit | right |
 | A tie with the DC succeeds | p. 77 | p. 6 | `total >= dc`, everywhere | move, save_call_unit | right |
 | Typical DCs, 5 to 30 | p. 77 | p. 6 | The save call's words: 10, 15, 20; its steps go 1 to 30 | | right, no check |
 | Choosing to fail a save | | p. 7 | "Fail it by choice" on a 2024 character's save card (`ui/save_ask.gd`) | turn_ways | **fixed** |
 | The skills and their abilities | p. 78 | p. 9 | `core/engine.gd SKILLS` | unit | right |
-| A skill with another ability (Strength (Intimidation)) | p. 78 | (p. 9: "most often") | By hand |  | **missing**: A roll of a skill with another ability picked for that check: its modifier and the skill's proficiency. [S · sometimes · tools] |
-| A tool's proficiency on a check | p. 78 | p. 9 | At a lock, yes; elsewhere the Skills tab's words, "+3 to the check", with nothing to tap | move | **partly**: Only at a lock; the Skills tab's Tools line has nothing to tap: a tool, then an ability, rolls with the proficiency. [S · sometimes · tools] |
+| A skill with another ability (Strength (Intimidation)) | p. 78 | (p. 9: "most often") | A skill's card (a tap on its name) has a chip for each other ability; the DM's call has every skill under More | skill_tools | **fixed** |
+| A tool's proficiency on a check | p. 78 | p. 9 | Any tool on the sheet, with any ability (`ui/sheet.gd _tool_card`); the DM's call | skill_tools | **fixed** |
 | Skill and tool both: advantage | (not a rule) | p. 9 | `core/checks.gd player_bonus`, 2024 only | move (2024), checks_combat | **fixed** |
 | Loud armor, items: a skill's own disadvantage and advantage | p. 76 | p. 7 | The sheet, doors and the assistant's roll (`core/agent_tools.gd check`) | unit | **fixed** |
 | A monster's check: its conditions | p. 76 | p. 7 | `core/checks.gd monster_bad`: from its card and at a door | checks_combat | **fixed** |
@@ -111,6 +111,6 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 
 1. (Done 2026-12-27: climbing and swimming, on a turn.)
 2. (Done 2026-12-27: what an NPC's attitude does to 2024's Influence.)
-3. A skill with another ability; tools to tap.
+3. (Done 2026-12-28: a skill with another ability, tools to tap, Heroic Inspiration on a save the DM calls.)
 4. Travel pace; dim light on passive Perception. (Done 2026-12-26: dim light on a Perception roll.)
 5. Suffocating, going without food or water: the DM's, with the level of Exhaustion by hand. (Done 2026-12-26: jumps and falling.)

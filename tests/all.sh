@@ -196,6 +196,7 @@ CMD[spellcasting]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/spellcasting_check.g
 CMD[spells_three]="CC_TABLE_PORTS=-18930 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/spells_three_check.gd -- \$D"
 CMD[everyday]="CC_TABLE_PORTS=-24600 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/everyday_check.gd -- \$D"
 CMD[small_rules]="CC_TABLE_PORTS=-25000 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/small_rules_check.gd -- \$D"
+CMD[skill_tools]="CC_TABLE_PORTS=-25100 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/skill_tools_check.gd -- \$D"
 CMD[channel]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/channel_check.gd -- \$D"
 CMD[build_plan]="$G -s res://tests/build_plan_check.gd"
 CMD[build_level]="$G -s res://tests/build_level_check.gd"

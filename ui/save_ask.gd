@@ -334,7 +334,7 @@ func _finish(r: Dictionary) -> void:
 # on the roll pad. Keep, or the pad closed: the save goes on as it is, nothing spent.
 #   r.n the d20 that counts now, r.how what happened to it, r.insp the bard's die, r.plus [[n, name]…] the rest.
 func _again(r: Dictionary) -> void:
-	if _ch.is_empty() or not is_instance_valid(_v) or (Again.has(_ch, _kind()).is_empty() and Again.lore(_ch, _title()).is_empty() and (not _charm.is_valid() or _charm.call().is_empty())):
+	if _ch.is_empty() or not is_instance_valid(_v) or (Again.has(_ch, _kind()).is_empty() and Again.heroic(_ch).is_empty() and Again.lore(_ch, _title()).is_empty() and (not _charm.is_valid() or _charm.call().is_empty())):
 		return
 	var app: bool = r.get("app", false) == true
 	var q := _question(r)
@@ -371,5 +371,5 @@ func _question(r: Dictionary) -> Dictionary:
 		r["b4"] = randi_range(1, 4)
 		plus.append([int(r.b4), "Bless"])
 	return {"kind": "save", "ab": _ab.substr(0, 3).to_lower(), "title": _title(), "what": _what, "d": int(r.n), "dice": r.get("dice", []), "bonus": _bonus, "plus": plus,
-		"might": load("res://core/class_play.gd").might(_ch, "save", _ab), "dc": 0 if _hide else _dc, "hidden": _hide, "mode": ["", "adv", "dis"][_mode],
+		"might": load("res://core/class_play.gd").might(_ch, "save", _ab), "dc": 0 if _hide else _dc, "hidden": _hide, "called": true, "mode": ["", "adv", "dis"][_mode],
 		"fail": str(load("res://core/play.gd").d20_effects(_ch, "save", _ab).fail)}

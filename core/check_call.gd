@@ -3,7 +3,7 @@
 # themselves or together. Together is the SRD's group check (5.1 page 79): "If at least half the group succeeds,
 # the whole group succeeds. Otherwise, the group fails."
 # The call is in the history and nowhere else, one line for each player asked (core/table_net.gd call_check):
-#   {k "check", ask, group: the call's id, to_dev, who, what: "Stealth", ab, skill, why: "Sneak past the guards", dc,
+#   {k "check", ask, group: the call's id, to_dev, who, what: "Stealth", ab, skill, tool ("Thieves' Tools", or not there), why: "Sneak past the guards", dc,
 #    hide_dc, together, edge: "adv" or "dis" with 2024's Influence}, and once it's rolled {total, d, sum: "12 + 5", made, typed: the DM typed the number}
 # made isn't "ok" (the door's word), so that an older app doesn't colour it by a DC the DM keeps hidden.
 # A group's end is a line of its own, whose id is the call's: {k "check", group_end, said: "2 of 3 made it: …"}.
@@ -19,22 +19,25 @@ const ItemPlay := preload("res://core/item_play.gd")
 static func skills(ab: String) -> Array:
 	return Rules.SKILLS.filter(func(s): return s[1] == ab).map(func(s): return [s[0], s[2]])
 
-# "Stealth", or "Dexterity" for the ability alone.
+# "Stealth", "Thieves' Tools", "Sleight of Hand with Thieves' Tools", or "Dexterity" for the ability alone.
 static func title(q: Dictionary) -> String:
 	var sk := Checks.skill_name(str(q.get("skill", "")))
+	var tool := str(q.get("tool", ""))
+	if tool != "":
+		return sk + " with " + tool if sk != "" else tool
 	return sk if sk != "" else str(Checks.NAMES.get(str(q.get("ab", "")), str(q.get("ab", "")).to_upper()))
 
 # "Stealth (DEX)", "DEX check".
 static func said(q: Dictionary) -> String:
 	var ab := str(q.get("ab", "")).to_upper()
-	return "%s (%s)" % [title(q), ab] if Checks.skill_name(str(q.get("skill", ""))) != "" else ab + " check"
+	return "%s (%s)" % [title(q), ab] if Checks.skill_name(str(q.get("skill", ""))) != "" or str(q.get("tool", "")) != "" else ab + " check"
 
 # What this character rolls it with: {bonus, minus and minus_why (exhaustion, back from the dead), mode "adv", "dis"
 # or "" and why, ab (Strength for 2024's Primal Knowledge), prof: their proficiency is in it, might}.
 # help: whose Help gives it advantage ("Holt's Help": core/help_out.gd). worse: what more gives it disadvantage
 # ("dim light").
 static func rolls_with(ch: Dictionary, q: Dictionary, help := "", worse := "") -> Dictionary:
-	var pb := Checks.player_bonus(ch, {"ability": str(q.get("ab", "")), "skill": str(q.get("skill", ""))})
+	var pb := Checks.player_bonus(ch, {"ability": str(q.get("ab", "")), "skill": str(q.get("skill", "")), "tool": str(q.get("tool", ""))})
 	if worse != "":
 		pb.more.dis = (pb.more.dis as Array) + [worse]
 	if str(q.get("edge", "")) in ["adv", "dis"]:  # 2024's Influence: Friendly or Hostile, the DM's pick (influence_call)
@@ -54,7 +57,7 @@ static func counts(ch: Dictionary, w: Dictionary, d: int) -> Dictionary:
 
 # 2024's Guidance on this very skill: its d4 goes on by itself.
 static func guided(ch: Dictionary, q: Dictionary) -> bool:
-	return str(q.get("skill", "")) != "" and not ItemPlay.chosen(ch, "Guidance", title(q)).is_empty()
+	return str(q.get("skill", "")) != "" and not ItemPlay.chosen(ch, "Guidance", Checks.skill_name(str(q.skill))).is_empty()
 
 # The app rolls it all, asking nobody (a test player's: core/play_test.gd).
 static func app_roll(ch: Dictionary, w: Dictionary) -> Dictionary:

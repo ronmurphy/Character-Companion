@@ -21,6 +21,9 @@ extends RefCounted
 #                        the app can't tell what a Survival or an Intelligence check is about. A second d20, the higher counts.
 #   Gloves of Swimming and Climbing  5 on an Athletics check "made to climb or swim" (both years): the player says if it is.
 #   Ring of Evasion, Scarab of Protection  a charge and the reaction: a failed save succeeds instead (both years).
+#   Heroic Inspiration   2024: "reroll any die immediately after rolling it" (SRD 5.2, p. 8): offered last, on a roll known to
+#                        have failed, a save the DM calls (q.called), or beside something else that asks "Did it fail?". On any
+#                        other roll it's the Status chip's (ui/sheet.gd _heroic_reroll): not a question after every roll.
 # ui/again.gd asks and rolls; this only knows the rules.
 #
 # A roll (q): {kind "save", "check", "init" or "attack"; d, the d20 that counts; bonus and minus; plus [[n, name]…],
@@ -176,6 +179,13 @@ static func has(ch: Dictionary, kind: String, busy := {}) -> Array:
 			"btn": "+ d%d Inspiration" % hd, "note": "%s's d%d: once%s." % [str(held.get("from", "the bard")), hd, ", when it fails" if str(held.get("rules", "")) == "2024" else ", before the DM says how it went"]})
 	return out
 
+# 2024's Heroic Inspiration, when this character has it ([] else).
+static func heroic(ch: Dictionary) -> Array:
+	if ch.is_empty() or not Edition.is_2024(ch) or not Play.inspiration(ch):
+		return []
+	return [{"id": "heroic", "name": "Heroic Inspiration", "how": "again", "plus": 0, "key": "", "failed": true, "heroic": true,
+		"btn": "Heroic Inspiration: roll again", "note": "Heroic Inspiration: you have one. " + NEW}]
+
 const LORE := {"Stonecunning": "about where stonework comes from", "Artificer's Lore": "about magic items, alchemical objects or technological devices"}
 
 const GLOVES := "Gloves of Swimming and Climbing"
@@ -223,6 +233,8 @@ static func options(ch: Dictionary, q: Dictionary) -> Array:
 			"note": "Countercharm: %s. The whole save again, with advantage. The new roll counts." % ("your reaction" if whose == "Your" else "%s reaction, if they say yes" % whose)})
 	if kind == "check" and not q.get("contest", false):  # (a grapple is no climb)
 		out.append_array(lore(ch, str(q.get("title", ""))))
+	if int(q.get("dc", 0)) > 0 or q.get("missed", false) or q.get("still", false) or q.get("called", false) or out.any(func(o): return o.failed):
+		out.append_array(heroic(ch))
 	out = out.filter(func(o): return not o.id in used)
 	out = out.filter(func(o): return str(o.get("ab", "")) in ["", str(q.get("ab", ""))])  # the ring: a Dexterity save
 	if not q.get("spell", false):
@@ -262,6 +274,9 @@ static func options(ch: Dictionary, q: Dictionary) -> Array:
 static func spend(ch: Dictionary, o: Dictionary) -> void:
 	if o.get("bard", false):
 		Play.drop_inspired(ch)
+		return
+	if o.get("heroic", false):
+		Play.set_inspiration(ch, false)
 		return
 	if o.get("spell", false):
 		ItemPlay.spell_used(ch, str(o.name))

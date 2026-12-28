@@ -1241,6 +1241,29 @@ static func wild_beasts(ch: Dictionary) -> Array:
 	out.sort_custom(func(a, b): return a.hp > b.hp or (a.hp == b.hp and a.name < b.name))
 	return out
 
+# 2024: how many Beast forms a druid knows (SRD 5.2, page 42: 4, from level 4 it's 6, from 8 it's 8). 0: the rules don't
+# count them (2014: any beast you've seen).
+static func forms_known(ch: Dictionary) -> int:
+	var lv := druid_level(ch)
+	return 0 if _rules(ch) != "2024" or lv < 2 else (4 if lv < 4 else (6 if lv < 8 else 8))
+
+const FORMS_GOOD := ["rat", "riding-horse", "spider", "wolf"]  # "are recommended", the same page
+
+# The forms they picked (ui/wild_shape.gd), as wild_beasts has them. None picked yet: [], and every beast allowed shows.
+static func forms(ch: Dictionary) -> Array:
+	if forms_known(ch) == 0:
+		return []
+	var mine := U.ag(U.dg(ch, "state"), "forms")
+	return wild_beasts(ch).filter(func(b): return b.key in mine)
+
+# One more, or one less. False: they know as many as they can already.
+static func set_form(ch: Dictionary, key: String, on: bool) -> bool:
+	var mine := forms(ch).map(func(b): return b.key).filter(func(k): return k != key)
+	if on and mine.size() >= forms_known(ch):
+		return false
+	_state(ch)["forms"] = mine + ([key] if on else [])
+	return true
+
 # A stat block's speeds: "40 ft., climb 30 ft." → {walk: 40, climb: 30}.
 static func beast_speeds(m: Dictionary) -> Dictionary:
 	var out := {}
@@ -3405,17 +3428,22 @@ static func unroll(ch: Dictionary, r: Dictionary) -> void:
 	if (r.get("skip_was", []) as Array).size():
 		_state(ch)["skipOnce"] = (r.skip_was as Array).duplicate()
 
+# 2024's advantage on a check with a tool, when a skill they know fits it too (ui/sheet.gd _tool_card): this roll's own.
+const SKILL_TOO := "a skill you know too"
+
 # Says which causes last and which was used up, so a condition that keeps giving
 # disadvantage isn't mistaken for the one-roll one (the user, 2026-12-06).
 static func _why(list: Array, mode: String) -> String:
 	var parts := []
 	# An ally's Help and 2024's Vex count for one roll, as the one-roll mode does (they said "while on").
 	var once := list.filter(func(x): return str(x).ends_with("'s Help") or str(x).begins_with("Vex, from"))
-	var lasting := list.filter(func(x): return not x in ["next roll", "asked for"] and not x in once)
+	var lasting := list.filter(func(x): return not x in ["next roll", "asked for", SKILL_TOO] and not x in once)
 	if lasting.size():
 		parts.append(", ".join(lasting) + " (while on)")
 	if once.size():
 		parts.append(", ".join(once) + " (used up now)")
+	if SKILL_TOO in list:
+		parts.append(SKILL_TOO)
 	if "asked for" in list:
 		parts.append("this roll's own")
 	if "next roll" in list:

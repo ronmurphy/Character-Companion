@@ -4,7 +4,9 @@
 # each with its picture. Become one: a Wild Shape use, its temporary HP (core/play.gd take_shape:
 # 2014 the beast's own hit points, 2024 the druid's level, three times it for the Moon) and its
 # picture on your token (ui/map_view.gd _token_pic). Leave the shape puts you back.
-#   WildShape.open(tree, theme, ch, func(r): ..., may)   r = {did: "shape" | "leave" | "", name}
+# 2024: the druid's known forms (4, 6 or 8: core/play.gd forms_known) are picked here too, "Pick your forms", and from
+# then on only those show. Not picked: every beast allowed, as before.
+#   WildShape.open(tree, theme, ch, func(r): ..., may)   r = {did: "shape" | "leave" | "forms" (picked) | "", name}
 #   may (optional): may(what) for "shape" or "leave", false to stop it (the turn lock, which says why:
 #   ui/turn_ui.gd _wild_shape; leaving is a bonus action, Duet's SRD gaps #27); the card closes.
 extends Control
@@ -13,6 +15,7 @@ const K := preload("res://ui/kit.gd")
 const HoldTurn := preload("res://ui/hold_turn.gd")
 const Edition := preload("res://core/edition.gd")
 const Play := preload("res://core/play.gd")
+const U := preload("res://core/util.gd")
 const MapView := preload("res://ui/map_view.gd")
 
 var t: Dictionary
@@ -33,6 +36,9 @@ var _sc: ScrollContainer
 var _water := false  # the Water chip: beasts that swim faster than they walk (the Land chip: the rest)
 var _wheres: HBoxContainer
 var _split := false  # both kinds among the beasts: the chips show
+var _picking := false  # the known forms are being picked: a tap takes one or leaves it
+var _find: LineEdit
+var _forms: VBoxContainer  # the known forms' line, with its button
 const TOP := 6
 var _quit_back := true
 
@@ -98,10 +104,14 @@ func _ready() -> void:
 			K.HB(8, [K.expand(K.L("You're a %s now" % str(sh.name), t.fb, 15, t.text)),
 				K.center_v(_btn("Leave the shape", false, _leave, "LeaveShape"))]), [12, 8, 12, 8])
 		v.add_child(leave)
+	_forms = K.VB(6)
+	if Play.forms_known(ch) > 0:
+		v.add_child(_forms)
 	var beasts := Play.wild_beasts(ch)
 	# A search box when the list is long (a Moon druid at level 6 has some 30 beasts, three a row).
 	if beasts.size() > 9:
 		var find := LineEdit.new()
+		_find = find
 		find.name = "FindBeast"
 		find.placeholder_text = "Find a beast: wolf, bear, ape…"
 		find.clear_button_enabled = true
@@ -113,9 +123,9 @@ func _ready() -> void:
 	# Land / Water (the user, 2026-12-09: sea beasts topped the list, no use on land). The search
 	# looks through both.
 	_wheres = K.HB(6)
-	_split = beasts.any(func(b): return b.water) and beasts.any(func(b): return not b.water)
-	if _split:
+	if beasts.any(func(b): return b.water) and beasts.any(func(b): return not b.water):
 		v.add_child(_wheres)
+	_kinds()
 	_none = K.L("No beast by that name you can become.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	_none.visible = false
 	v.add_child(_none)
@@ -144,7 +154,11 @@ func _ready() -> void:
 	_go = K.P({"fill": t.accent, "radius": 24}, _go_l, [16, 12, 16, 12])
 	_go.name = "BecomeBeast"
 	_go.mouse_filter = Control.MOUSE_FILTER_STOP
-	K.on_tap(_go, _become)
+	K.on_tap(_go, func():
+		if _picking:
+			_pick_forms(false)
+		else:
+			_become())
 	v.add_child(_go)
 	v.add_child(K.HB(8, [K.expand(K.gap(0)), _btn("Close", false, _finish.bind({"did": ""}), "CloseShape")]))
 	var card := K.P({"fill": Color(t.sheet.fill, 0.98), "radius": 18, "border": t.accent, "bw": 1.5, "shadow": true}, v, [18, 14, 18, 14])
@@ -155,6 +169,7 @@ func _ready() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.add_child(card)
 	add_child(center)
+	_fit()  # (again: the tiles' height is right only once they're on the screen; the second row was cut off)
 	_show()
 
 func _btn(text: String, main: bool, fn: Callable, nm := "") -> Control:
@@ -175,28 +190,94 @@ func _tile(b: Dictionary) -> Control:
 	var v := K.VB(2, [mid,
 		K.L(str(b.name), t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_CENTER, {"clip": true}),
 		K.L("CR %s · %d HP" % [cr_text(float(b.cr)), int(b.hp)], t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_CENTER)])
-	var on := str(_pick.get("key", "")) == str(b.key)
+	var on: bool = b.key in U.ag(U.dg(ch, "state"), "forms") if _picking else str(_pick.get("key", "")) == str(b.key)
 	var p := K.P({"fill": Color(t.accent, 0.14) if on else Color(t.text, 0.04), "radius": 12, "border": Color(t.accent, 0.9) if on else Color(t.text, 0.12), "bw": 2.0 if on else 1.0},
 		v, [6, 8, 6, 8])
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	p.name = "Beast_" + str(b.key).validate_node_name()
 	K.on_tap(p, func():
-		_pick = b
+		if _picking:
+			_full = not Play.set_form(ch, str(b.key), not on)
+			_formed = _formed or not _full
+		else:
+			_pick = b
 		_redraw_tiles())
 	return p
+
+# ---------- 2024's known forms ----------
+
+var _full := false  # one more was tapped with all of them known
+var _formed := false  # the known forms changed
+
+# The beasts to choose from: the known forms once they're picked, else every one the druid may take.
+func _beasts() -> Array:
+	var mine := [] if _picking else Play.forms(ch)
+	return mine if mine.size() else Play.wild_beasts(ch)
+
+func _kinds() -> void:
+	var l := _beasts()
+	_split = (_picking or Play.forms(ch).is_empty()) and l.any(func(b): return b.water) and l.any(func(b): return not b.water)
+	_wheres.visible = _split
+	if _find != null:
+		_find.visible = l.size() > 9
+	if not _split:
+		_water = false
+
+func _pick_forms(on: bool) -> void:
+	_picking = on
+	_all = on
+	_full = false
+	_q = ""
+	if _find != null:
+		_find.text = ""
+	if not _beasts().any(func(b): return str(b.key) == str(_pick.get("key", ""))):
+		_pick = {}
+	_kinds()
+	_redraw_tiles()
+
+func _form_line() -> void:
+	for c in _forms.get_children():
+		c.name = "Gone%d" % c.get_instance_id()
+		c.queue_free()
+	var most := Play.forms_known(ch)
+	var n := Play.forms(ch).size()
+	if most == 0:
+		return
+	var said := "You know %d forms. Pick them, and only those show here." % most
+	if _picking:
+		said = "Your forms: %d of %d. Tap a beast to take it or leave it." % [n, most]
+	elif n >= most:
+		said = "Your %d forms. After a long rest you can change one." % most
+	elif n > 0:
+		said = "%d of your %d forms: %d more to pick." % [n, most, most - n]
+	var row := K.HB(8, [K.expand(K.center_v(K.L(said, t.fb, 13, t.accent if _picking else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))])
+	if not _picking:
+		row.add_child(K.center_v(_btn("Change" if n >= most else "Pick", n == 0, _pick_forms.bind(true), "PickForms")))
+	_forms.add_child(row)
+	if _picking and n == 0:
+		_forms.add_child(K.HB(0, [_btn("Rat, Riding Horse, Spider, Wolf", false, func():
+			_formed = true
+			for k in Play.FORMS_GOOD:
+				Play.set_form(ch, k, true)
+			_redraw_tiles(), "GoodForms"), K.expand(K.gap(0))]))
+	if _full:
+		_forms.add_child(K.L("You know %d already: tap one of yours to leave it first." % most, t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 
 # The beasts shown, the most hit points first: the top 6 until "All N beasts", or what the search
 # box finds among all of them.
 func _shown() -> Array:
-	var all := Play.wild_beasts(ch)
+	var all := _beasts()
 	if _q != "":
 		return all.filter(func(b): return str(b.name).to_lower().contains(_q))
 	var here := _group()
-	return here if _all else here.slice(0, TOP)
+	if _picking:  # the ones they know first
+		var mine := U.ag(U.dg(ch, "state"), "forms")
+		return here.filter(func(b): return b.key in mine) + here.filter(func(b): return not b.key in mine)
+	return here if _all or Play.forms(ch).size() else here.slice(0, TOP)
 
 # The beasts under the Land or Water chip (all of them when there's only one kind).
 func _group() -> Array:
-	var all := Play.wild_beasts(ch)
+	var all := _beasts()
 	if not _split:
 		return all
 	return all.filter(func(b): return bool(b.water) == _water)
@@ -207,7 +288,7 @@ func _chips() -> void:
 		c.queue_free()
 	for w in [[false, "Land"], [true, "Water"]]:
 		var water: bool = w[0]
-		var n := Play.wild_beasts(ch).filter(func(b): return bool(b.water) == water).size()
+		var n := _beasts().filter(func(b): return bool(b.water) == water).size()
 		_wheres.add_child(_btn("%s · %d" % [w[1], n], water == _water and _q == "", func():
 			_water = water
 			_all = false
@@ -221,7 +302,8 @@ func _fit() -> void:
 	var rows := ceili(fresh.size() / 3.0)
 	var tile_h: float = (fresh[0] as Control).get_combined_minimum_size().y if fresh.size() else 0.0
 	_sc.custom_minimum_size.y = minf(rows * tile_h + maxi(0, rows - 1) * 8 * K.S, cap)
-	_more.visible = not _all and _q == "" and _group().size() > TOP
+	_more.visible = not _all and _q == "" and _group().size() > _shown().size()
+	_form_line()
 	var ml: Label = _more.find_children("*", "Label", true, false)[0]
 	ml.text = ("All %d %s beasts" % [_group().size(), "water" if _water else "land"]) if _split else "All %d beasts" % _group().size()
 	_chips()
@@ -241,6 +323,10 @@ func _redraw_tiles() -> void:
 func _show() -> void:
 	for c in _gives.get_children():
 		c.queue_free()
+	if _picking:
+		_go_l.text = "Done"
+		_go.modulate.a = 1.0
+		return
 	if _pick.is_empty():
 		_go_l.text = "Pick a beast"
 		_go.modulate.a = 0.45
@@ -300,6 +386,8 @@ func _finish(r: Dictionary) -> void:
 	if _sent:
 		return
 	_sent = true
+	if _formed and str(r.get("did", "")) == "":
+		r = {"did": "forms"}  # the known forms changed: whoever opened it saves the character
 	name = "WildShapeGone"
 	queue_free()
 	_cb.call(r)

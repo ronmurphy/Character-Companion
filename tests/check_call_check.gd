@@ -225,7 +225,7 @@ func _host(net, dir: String) -> void:
 		and not said.has("ON A FAIL, ALSO") and not said.has("Half on a success") and not said.has("Prone") and not pop._dmg.visible, said)
 	_tap(pop.find_child("Ab_CON", true, false))
 	await process_frame
-	ok("CON has no skills to pick", not pop._skills.visible)
+	ok("CON has no skills of its own: just CON, and More for the others", _labels(pop._skills) == ["Just CON", "More ›"], _labels(pop._skills))
 	_tap(pop.find_child("Ab_DEX", true, false))
 	await process_frame
 	_tap(pop.find_child("Skill_stealth", true, false))

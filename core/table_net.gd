@@ -363,6 +363,8 @@ func call_check(devs: Array, c: Dictionary) -> String:
 			"at": Time.get_unix_time_from_system()}
 		if str(c.get("edge", "")) != "":
 			e["edge"] = str(c.edge)
+		if str(c.get("tool", "")) != "":
+			e["tool"] = str(c.tool)
 		log_put(e)
 		_route(str(dev), {"t": "check_ask", "q": e.duplicate(true)})
 	return group
@@ -403,7 +405,7 @@ func _check_in(q: Dictionary) -> void:
 	if id == "" or ch.is_empty() or is_dm_profile(ch) or not is_inside_tree() or _check_pads.has(id) or have.has("total") or have.get("undone", false) == true:
 		return
 	var CC = load("res://core/check_call.gd")
-	var help: Dictionary = load("res://core/help_out.gd").got(self, ch, load("res://core/checks.gd").skill_name(str(q.get("skill", ""))), str(q.get("ab", "")))
+	var help: Dictionary = load("res://core/help_out.gd").got(self, ch, load("res://core/checks.gd").skill_name(str(q.get("skill", ""))), str(q.get("ab", "")), str(q.get("tool", "")))
 	var w: Dictionary = CC.rolls_with(ch, q, str(help.get("name", "")))
 	var r := {}
 	if as_dev != "":

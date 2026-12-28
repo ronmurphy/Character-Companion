@@ -63,9 +63,9 @@ Add an item, loot). `equipment` is this section's own. 2024's Attunement and wea
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | The table: price and weight | p. 70 | p. 93–94 | `core/srd_items.gd GEAR`: all equal | | right, no check |
-| Proficiency on the check; 2024 advantage with the skill too | p. 70 | p. 93 | `core/checks.gd`, for thieves' tools at a door only |  | **partly**: Works for thieves' tools at a door only; other tools have no check to tap that adds the proficiency, or 2024's advantage with the skill. [M · sometimes · tools] |
-| 2024: each tool's ability, what Utilize does and its DC |  | p. 93–94 | None but the lock (DC 15) |  | **missing**: 2024: each tool's ability and its Utilize acts with their DC, as checks to tap. [M · sometimes · tools] |
-| 2024: what each tool crafts |  | p. 93–94 | None |  | **missing**: 2024: the list of what each tool makes isn't in the data or shown. [M · rare · crafting] |
+| Proficiency on the check; 2024 advantage with the skill too | p. 70 | p. 93 | `core/checks.gd player_bonus`; the tool's card (`ui/sheet.gd _tool_card`, from Training on the Skills tab) and the DM's call (`ui/save_call.gd`) | skill_tools | **fixed** |
+| 2024: each tool's ability, what Utilize does and its DC |  | p. 93–94 | `core/tool_use.gd`, on the tool's card, each with its DC; in a fight it takes the action | skill_tools | **fixed** |
+| 2024: what each tool crafts |  | p. 93–94 | `core/tool_use.gd`: "Makes: …" on the tool's card (making it: the Crafting row) | skill_tools | **fixed** |
 
 ## Adventuring gear
 
@@ -128,6 +128,6 @@ Add an item, loot). `equipment` is this section's own. 2024's Attunement and wea
 2. (Done 2026-12-25: Alchemist's Fire keeps burning.)
 3. **Light**: a Bullseye Lantern lights a circle, not a cone (a light on the map has no direction); lighting one takes no
    action.
-4. 2024's Chain, Manacles and Rope to bind someone; each tool's ability, Utilize and DC.
+4. 2024's Chain, Manacles and Rope to bind someone. (Done 2026-12-28: each tool's ability, Utilize and DC.)
 5. Outside a fight a Healer's Kit only counts a use: nobody is asked.
 6. Crafting, brewing and scribing; mounts, barding, carts and feed.

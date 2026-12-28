@@ -2,32 +2,27 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1600 rules: 1165 done, 224 at the table (nothing to build), 211 left. 84% done.**
+**1600 rules: 1173 done, 224 at the table (nothing to build), 203 left. 85% done.**
 
 ## What's left, the ones a table meets most first
 
-### Often (7)
+### Often (5)
 
-- [ ] **2024's four, six, eight known forms** (partly, medium): Every allowed beast is listed; keep the druid's 4, 6 or 8 known forms (one can be changed on a long rest) and list those only. [04-druid-fighter-monk](srd/04-druid-fighter-monk.md)
-- [ ] **Heroic Inspiration: reroll any die just rolled, the new one stands** (partly, medium): Can't reroll a save the DM calls (ui/save_ask.gd never offers it) nor a die that isn't a d20, as a damage die. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
 - [ ] **Their spells, slots, uses a day** (partly, medium, with: monster spells): 2014's casters (12 blocks) have no count of slots by level on the card; and spells are played only as a teleport or a called save. [10-spellcasting](srd/10-spellcasting.md)
 - [ ] **Find Familiar** (partly, large, with: summon tokens): The cast makes no creature: no familiar token with a form's stat block (Beast of CR 0 in 2024), its own initiative, and no way to dismiss it or attack through it. [spells-1](srd/spells-1.md)
 - [ ] **Darkness** (missing, large, with: darkness): No 15-ft darkness can be placed or carried on a token, and nothing blocks sight in it, darkvision included. [spells-2](srd/spells-2.md)
 - [ ] **Silence** (missing, large, with: darkness): The 20-ft sphere can't be placed or drawn; who's wholly in it isn't Deafened or immune to thunder, and a spell with a V component isn't stopped there. [spells-2](srd/spells-2.md)
 - [ ] **Conjure Animals** (partly, large, with: summon tokens): 2014: no beasts are chosen or put on the map (1, 2, 4 or 8, more with higher slots). 2024: no Large pack token to move 30 ft with you, and no advantage on STR saves within 5 ft of it. [spells-3](srd/spells-3.md)
 
-### Sometimes (56)
+### Sometimes (51)
 
 - [ ] **Alignment: one of nine, or unaligned** (missing, small, with: character details): The creator writes alignment null and never asks; needs a pick of the nine or unaligned, shown on the sheet (only Spirit Guardians reads it, core/srd_spells.gd:172). [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **An exotic or secret language, if the DM allows it** (missing, small, with: character details): The creator's language picks are the standard ones only; offer RARE's list too, marked "if the DM allows it" (class features already do, core/maker.gd:1354). [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Brewing a Potion of Healing: 25 gp, a day** (missing, small, with: crafting): 2024: a Herbalism Kit's proficiency, 25 gp and a day make a Potion of Healing. [07-equipment](srd/07-equipment.md)
 - [ ] **Scribing a scroll: days and gp by level** (missing, small, with: crafting): 2024: a prepared spell written as a scroll: Arcana or the supplies, days and gp by its level. [07-equipment](srd/07-equipment.md)
-- [ ] **A skill with another ability (Strength (Intimidation))** (missing, small, with: tools): A roll of a skill with another ability picked for that check: its modifier and the skill's proficiency. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
-- [ ] **A tool's proficiency on a check** (partly, small, with: tools): Only at a lock; the Skills tab's Tools line has nothing to tap: a tool, then an ability, rolls with the proficiency. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
 - [ ] **10 minutes longer, with concentration all the while** (partly, small, with: long casts): A ritual still works at one tap in the middle of a fight: say it takes 10 minutes more, or cast it over the turns. [10-spellcasting](srd/10-spellcasting.md)
 - [ ] **A free hand; one creature a hand** (missing, small): Grapple never asks for or mentions a free hand (weapon and shield, a two-handed weapon), nor counts one held creature a hand. [11-conditions-glossary](srd/11-conditions-glossary.md)
 - [ ] **Save DCs and damage by level: 10–11, 12–15, 16–20; 1d10 to 24d10** (missing, small, with: traps): Call a save and Hurt offer no trap severity (setback, dangerous, deadly) that fills in the DC and the damage dice for the party's level (2014). [12-dms-part](srd/12-dms-part.md)
-- [ ] **Disarming: thieves' tools (2014); Sleight of Hand (2024's needle)** (partly, small, with: traps): The DM can call a DEX (Sleight of Hand) check, but not one with thieves' tools: the tools' proficiency (and 2024's advantage for both) counts only at a lock, not to disarm a trap. [12-dms-part](srd/12-dms-part.md)
 - [ ] **Values by rarity (100 to 200,000 gp)** (missing, small, with: item values): No value by rarity is shown or used: sells_for gives nothing for a magic item (2024 p. 206: 100, 400, 4,000, 40,000, 200,000 gp; half for one used up). [13-magic-items](srd/13-magic-items.md)
 - [ ] **Carpet of Flying** (missing, small, with: item switches): No switch that gives a flying speed (80, 60, 40 or 30 ft) by the size the DM picks. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Potion of Animal Friendship: 2014 the spell at will for an hour, DC 13; 2024 once, at level 3** (missing, small): Drinking it gives nothing to cast: 2014 Animal Friendship, DC 13, at will for an hour; 2024 once, as level 3. [13-magic-items](srd/13-magic-items.md)
@@ -38,8 +33,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Grappler: Punch and Grab, a hit and a grapple in one** (missing, medium, with: Grappler): 2024: once a turn, when an Unarmed Strike of the Attack action hits, offer the grapple as well as the damage. [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
 - [ ] **Lore, Cutting Words: a reaction, the die off an attack, check or damage roll** (partly, medium): Not offered on a creature's ability check, nor on damage with no attack roll (line 185 needs roll > 0). [03-barbarian-bard-cleric](srd/03-barbarian-bard-cleric.md)
 - [ ] **Metamagic on Eldritch Blast's beams, and on 2024's True Strike beyond Quickened** (missing, medium): Both are refused with a message: let Distant, Empowered, Quickened and Seeking go on the beams, and the others that fit on 2024's True Strike. [06-sorcerer-warlock-wizard](srd/06-sorcerer-warlock-wizard.md)
-- [ ] **Proficiency on the check; 2024 advantage with the skill too** (partly, medium, with: tools): Works for thieves' tools at a door only; other tools have no check to tap that adds the proficiency, or 2024's advantage with the skill. [07-equipment](srd/07-equipment.md)
-- [ ] **2024: each tool's ability, what Utilize does and its DC** (missing, medium, with: tools): 2024: each tool's ability and its Utilize acts with their DC, as checks to tap. [07-equipment](srd/07-equipment.md)
 - [ ] **2024 Chain, Manacles, Rope: bind a held creature, the DCs to escape** (missing, medium): Use an object on a held, Incapacitated or Restrained creature: the check to bind it, Restrained, and the DCs to escape or burst it. [07-equipment](srd/07-equipment.md)
 - [ ] **Crafting: half the price, a day for each 10 gp** (missing, medium, with: crafting): 2024: make an item for half its price, a day for each 10 gp, by the clock, with the tool's proficiency. [07-equipment](srd/07-equipment.md)
 - [ ] **Travel pace: feet, miles, what each does** (missing, medium): A travel card for the DM: Slow, Normal or Fast, the miles an hour and a day, what each does (Stealth, Perception), and the clock moved by it. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
@@ -75,7 +68,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Polymorph** (partly, large, with: beast shape): The save and words are right; a player (or a creature) made a beast doesn't get its stat block, attacks, hit points and token: open the Wild Shape list by CR for whoever it's cast on, no use spent, and end it at 0 HP (2014) or no temporary HP (2024). [spells-4](srd/spells-4.md)
 - [ ] **Wall of Fire** (partly, large, with: wall on the map): Everyone it appears on is ticked now, not one; the players too, each with their own save (2026-12-27); still lacking: the line or ring placed and drawn on the map. [spells-4](srd/spells-4.md)
 
-### Rare (148)
+### Rare (147)
 
 - [ ] **After level 20: a feat for every 30,000 XP (the DM may)** (missing, small): Nothing counts 30,000 XP steps above 355,000 or offers the feat. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Traits, ideals, bonds, flaws, with the Acolyte's tables** (missing, small, with: character details): The Notes pages are there; no tables to roll or pick traits, ideals, bonds and flaws from (the Acolyte's are the only ones in the free rules). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
@@ -151,7 +144,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Spell Mastery** (missing, medium, with: high wizard): Pick a level 1 and a level 2 spell of the book, castable at that level without a slot. [06-sorcerer-warlock-wizard](srd/06-sorcerer-warlock-wizard.md)
 - [ ] **Signature Spells** (missing, medium, with: high wizard): Pick two level 3 spells: always prepared, each once without a slot until a short or long rest. [06-sorcerer-warlock-wizard](srd/06-sorcerer-warlock-wizard.md)
 - [ ] **Overchannel** (missing, medium, with: high wizard): Offer the most damage on a wizard spell of level 1 to 5, and the growing necrotic damage from its second use on. [06-sorcerer-warlock-wizard](srd/06-sorcerer-warlock-wizard.md)
-- [ ] **2024: what each tool crafts** (missing, medium, with: crafting): 2024: the list of what each tool makes isn't in the data or shown. [07-equipment](srd/07-equipment.md)
 - [ ] **Bullseye Lantern: a 60 ft cone, 60 more dim** (partly, medium, with: light): A bullseye lantern is lit as a circle of 30 ft and 30 dim; needs a cone of light, 60 and 60 more dim, that points somewhere. [07-equipment](srd/07-equipment.md)
 - [ ] **Squeezing** (missing, medium, with: movement): 2014: through a gap one size smaller, 1 extra foot a foot, disadvantage on attacks and DEX saves, advantage against it. [09-combat](srd/09-combat.md)
 - [ ] **Underwater: melee and ranged disadvantage, resistance to fire** (missing, medium): A DM's "underwater" switch for the map: weapon attacks at disadvantage by weapon and swim speed, ranged ones miss past normal range, resistance to fire. [09-combat](srd/09-combat.md)
@@ -232,11 +224,10 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - item powers: 9
 - save to the DM's card: 7
 - wall on the map: 7
-- crafting: 6
 - character details: 5
+- crafting: 5
 - darkness: 4
 - mounts: 4
-- tools: 4
 - absorb a spell: 3
 - aura ring: 3
 - cursed items: 3
@@ -246,7 +237,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - monster spells: 3
 - objects: 3
 - reactions: 3
-- traps: 3
 - Grappler: 2
 - a check before an item casts: 2
 - attached: 2
@@ -266,6 +256,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - survival: 2
 - swallow and engulf: 2
 - trait reminders: 2
+- traps: 2
 - travel: 2
 - weather: 2
 - who may attune: 2
@@ -448,9 +439,8 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [4. Druid, Fighter, Monk](srd/04-druid-fighter-monk.md)
 
-65 done, 6 at the table, 2 left.
+66 done, 6 at the table, 1 left.
 
-- [ ] 2024's four, six, eight known forms
 - [ ] Quivering Palm
 - [x] The class tables, levels 1–20
 - [x] Hit Die, saves, armor, weapons, skills, starting gear
@@ -461,6 +451,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Primal Order: Magician or Warden
 - [x] Wild Shape: 2014 an action, twice a rest; 2024 a bonus action, one back on a short rest
 - [x] Which beasts: CR 1/4, 1/2, 1; swimming and flying
+- [x] 2024's four, six, eight known forms
 - [x] In the shape: its numbers, your mind, the higher skill and save, its senses, no spells
 - [x] Hit points: 2014 the beast's, the rest carries over; 2024 temporary, your level
 - [x] 2014: Preserve Life heals to half of the beast's hit points while in its shape
@@ -672,11 +663,8 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [7. Equipment](srd/07-equipment.md)
 
-57 done, 8 at the table, 11 left.
+60 done, 8 at the table, 8 left.
 
-- [ ] Proficiency on the check; 2024 advantage with the skill too
-- [ ] 2024: each tool's ability, what Utilize does and its DC
-- [ ] 2024: what each tool crafts
 - [ ] Bullseye Lantern: a 60 ft cone, 60 more dim
 - [ ] 2024 Chain, Manacles, Rope: bind a held creature, the DCs to escape
 - [ ] Mounts: price, speed, what they carry
@@ -716,6 +704,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Each weapon's property (38)
 - [x] Cleave, Graze, Nick, Push, Sap, Slow, Topple, Vex
 - [x] The table: price and weight
+- [x] Proficiency on the check; 2024 advantage with the skill too
+- [x] 2024: each tool's ability, what Utilize does and its DC
+- [x] 2024: what each tool crafts
 - [x] The table: price and weight
 - [x] Packs: price, weight, contents
 - [x] What's in a pack, used
@@ -753,11 +744,8 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [8. Checks, saves, exploring, resting, between adventures](srd/08-checks-exploring-resting.md)
 
-58 done, 9 at the table, 5 left.
+61 done, 9 at the table, 2 left.
 
-- [ ] Heroic Inspiration: reroll any die just rolled, the new one stands
-- [ ] A skill with another ability (Strength (Intimidation))
-- [ ] A tool's proficiency on a check
 - [ ] Travel pace: feet, miles, what each does
 - [ ] A lowered hit point maximum or score comes back
 - [x] Ability modifiers, scores 1 to 30
@@ -766,12 +754,15 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Advantage, disadvantage: two d20s, never more; both cancel
 - [x] …used once, then gone (the one-roll advantage; 2014's Inspiration goes through it)
 - [x] A reroll with two dice: only one of them, your choice
+- [x] Heroic Inspiration: reroll any die just rolled, the new one stands
 - [x] …one at a time; a second may go to someone without
 - [x] Checks and saves: d20, the modifier, proficiency, against a DC
 - [x] A tie with the DC succeeds
 - [x] Typical DCs, 5 to 30
 - [x] Choosing to fail a save
 - [x] The skills and their abilities
+- [x] A skill with another ability (Strength (Intimidation))
+- [x] A tool's proficiency on a check
 - [x] Skill and tool both: advantage
 - [x] Loud armor, items: a skill's own disadvantage and advantage
 - [x] A monster's check: its conditions
@@ -1049,13 +1040,12 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [12. The DM's part: travel, traps, poisons, diseases, madness, objects, environment, encounters](srd/12-dms-part.md)
 
-29 done, 26 at the table, 13 left.
+30 done, 26 at the table, 12 left.
 
 - [ ] Pace itself: Fast, Normal, Slow
 - [ ] Travel Terrain: 11 terrains' fastest pace, encounter distance, foraging, navigation and search DCs
 - [ ] Save DCs and damage by level: 10–11, 12–15, 16–20; 1d10 to 24d10
 - [ ] The example traps, with their higher levels: 2014 Collapsing Roof, Falling Net, Fire-Breathing Statue, 4 pits, Poison Darts, Poison Needle, Rolling Sphere, Sphere of Annihilation; 2024 Collapsing Roof, Falling Net, Fire-Casting Statue, Hidden Pit, Poisoned Darts, Poisoned Needle, Rolling Stone, Spiked Pit
-- [ ] Disarming: thieves' tools (2014); Sleight of Hand (2024's needle)
 - [ ] …for 1 hour, 8, 24; until damage or a shake
 - [ ] Cackle Fever, Sewer Plague, Sight Rot
 - [ ] Short-term (1d10 minutes), long-term (1d10 × 10 hours), indefinite: the d100 tables
@@ -1074,6 +1064,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] …a condition for a minute or an hour
 - [x] A monster caught in it
 - [x] A trap's attack roll (darts + 8; setback + 3 to + 5, dangerous + 6 to + 8, deadly + 9 to + 12)
+- [x] Disarming: thieves' tools (2014); Sleight of Hand (2024's needle)
 - [x] A set trap of a player's: the Hunting Trap
 - [x] The 14 poisons: price, kind, DC, dice
 - [x] The 14 poisons of 2024

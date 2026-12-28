@@ -18,6 +18,7 @@ const Play := preload("res://core/play.gd")
 const Materials := preload("res://core/materials.gd")
 const Hide := preload("res://core/hide.gd")
 const Checks := preload("res://core/checks.gd")
+const ToolUse := preload("res://core/tool_use.gd")
 const Effects := preload("res://core/effects.gd")
 const Sfx := preload("res://core/sfx.gd")
 const U := preload("res://core/util.gd")
@@ -834,7 +835,8 @@ func _info_sheet(title: String, col: Color, text: String, buttons: Array) -> Con
 	var v := K.VB(10)
 	v.add_child(K.L(title, t.fh, 20, col))
 	v.add_child(K.L(text, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	# Three buttons: the first gets its own row (the long "Roll CON save +2"), the rest share one.
+	# Three buttons: the first gets its own row (the long "Roll CON save +2"), the rest share one. One with a fourth
+	# thing in it (true) has a row of its own too.
 	var first := K.HB(10)
 	var row := K.HB(10)
 	if buttons.size() > 2:
@@ -844,7 +846,12 @@ func _info_sheet(title: String, col: Color, text: String, buttons: Array) -> Con
 	for i in buttons.size():
 		var b: Array = buttons[i]
 		var fn: Callable = b[2]
-		(first if buttons.size() > 2 and i == 0 else row).add_child(_button(b[0], t.roll_btn, b[1], func():
+		var line := first if buttons.size() > 2 and i == 0 else row
+		if b.size() > 3 and b[3]:
+			line = K.HB(10)
+			v.add_child(line)
+			v.move_child(line, row.get_index())
+		line.add_child(_button(b[0], t.roll_btn, b[1], func():
 			holder.queue_free()
 			fn.call()))
 	return holder
@@ -896,7 +903,8 @@ func _insp_info() -> void:
 	if _rules() == "2024":
 		var pass_on := [["Got another? Give it…", t.text, _give_insp]] if _insp_to().size() else []
 		_info_sheet("Heroic Inspiration", t.accent, "Spend it to reroll any one die right after rolling it; you must use the new roll." + (" You can only have one: if you're given another, it can go to a player who has none." if pass_on.size() else ""),
-			[["Reroll my last d20", t.accent, _heroic_reroll]] + pass_on + [["Remove", t.text, _status_set.bind("insp", false)]])
+			[["Reroll my last d20", t.accent, _heroic_reroll]] + ([["Reroll the %d (d%d damage)" % [_low_dmg(), int(_last_dmg.die)], t.accent, _heroic_damage, true]] if _low_dmg() > 0 else [])
+				+ pass_on + [["Remove", t.text, _status_set.bind("insp", false)]])
 	else:
 		var give := [["Give it to…", t.text, _give_insp]] if _insp_to().size() else []
 		_info_sheet("Inspiration", t.accent, "Spend it for advantage on one attack roll, saving throw or ability check." + (" Or give it to another player who did something great." if give.size() else ""),
@@ -998,6 +1006,37 @@ func _heroic_reroll() -> void:
 	_last_d20 = {}
 	DiceMoment.d20(get_tree(), ch, _hand, fell, "check")
 
+# …or a damage die: "any die" (SRD 5.2, page 8). The app's own dice only, of the last damage rolled here: the lowest one.
+# The DM has the damage already, so the message and History say how much more (or less) it is.
+var _last_dmg := {}  # {what, die, dice, sum, gwf, ms}
+
+func _dmg_was(what: String, die: int, dice: Array, sum: int, gwf := "") -> void:
+	_last_dmg = {"what": what, "die": die, "dice": dice, "sum": sum, "gwf": gwf, "ms": Time.get_ticks_msec()}
+
+# The die it would take: 0 with no damage rolled in the last 2 minutes, or nothing but the highest.
+func _low_dmg() -> int:
+	if _last_dmg.is_empty() or Time.get_ticks_msec() - int(_last_dmg.ms) > 120000:
+		return 0
+	var low := int((_last_dmg.dice as Array).min())
+	return low if low < int(_last_dmg.die) else 0
+
+func _heroic_damage() -> void:
+	var low := _low_dmg()
+	if low <= 0 or not Play.inspiration(ch):
+		return
+	var was := _last_dmg
+	_last_dmg = {}
+	var g: Array = Play.gwf_die(randi_range(1, int(was.die)), int(was.die), str(was.gwf))
+	_hand.add(int(was.die), int(g[0]))
+	var more := int(g[0]) - low
+	var total := maxi(0, int(was.sum) + more)
+	_dice_rolled(total)
+	_status_set("insp", false)
+	var said := "the d%d (%d) rerolled: %s" % [int(was.die), low, str(g[1])]
+	var now := "the same damage" if more == 0 else "%d %s: %d in all" % [absi(more), "more" if more > 0 else "less", total]
+	_toast("Heroic Inspiration", [[said.substr(0, 1).to_upper() + said.substr(1), t.accent], ["%s: %s" % [str(was.what), now], t.text]], [[str(total), dmg_col()]])
+	_check_said("%s damage, rerolled (Heroic Inspiration)" % str(was.what), ["%s, %s" % [said, now], total, 0, []])
+
 # Wild Shape: the beasts, from the status menu or the shape's chip (the turn's Action or Bonus
 # action list opens them too, and marks it: ui/turn_ui.gd _wild_shape).
 func wild_shape() -> void:
@@ -1010,6 +1049,8 @@ func wild_shape() -> void:
 
 func _shape_said(r: Dictionary) -> void:
 	match str(r.get("did", "")):
+		"forms":  # 2024's known forms were picked: only saved
+			_status_saved()
 		"shape":
 			var hp: Dictionary = Rules.compute(ch).hitPoints
 			_changed()
@@ -3394,6 +3435,9 @@ func _roll_check(title: String, bonus: int, kind := "check", ab := "", more := {
 	var r: Array = await _d20(kind, ab, bonus, title, "", more.merged({"logs": kind != "init"}))
 	if r.is_empty():
 		return false
+	if int(more.get("dc", 0)) > 0:  # one the rules give (a tool's): how it went, here and in History
+		var made: bool = int(r[1]) >= int(more.dc)
+		r[3].append(["DC %d: %s" % [int(more.dc), "it works" if made else "it doesn't work"], t.success if made else t.danger])
 	var hid := _hide_done(int(r[1]), more.hide) if more.has("hide") and not practice and _table() != null and _table().role != "" else {}
 	if more.has("act") and not practice and _table() != null:
 		hid = _act_done(str(more.act[0]), str(more.act[1]))
@@ -3588,7 +3632,7 @@ func _skill_btn(sk: Dictionary, size := 15.0) -> Control:
 	b.custom_minimum_size.x = 64 * K.S
 	# Rolled with what the sheet says gives it advantage or disadvantage (an item, loud armour).
 	K.on_tap(b, _roll_check.bind(sk.name + " check", int(sk.total), "check", str(sk.get("ability", "")), {"adv": sk.get("advFrom", []), "dis": sk.get("disFrom", []), "prof": pr}.merged({"hide": "skill"} if str(sk.get("id", "")) == "stealth" else ({"sight": true} if str(sk.get("id", "")) == "perception" else {}))))
-	K.on_hold(b, _breakdown.bind(sk.name, U.signed(sk.total), sk.parts))
+	K.on_hold(b, _skill_card.bind(sk))
 	return K.center_v(b)
 
 func _roll_damage(a: Dictionary) -> void:
@@ -6202,6 +6246,7 @@ func _damage_roll(a: Dictionary, crit: bool) -> Array:
 	for x in sets[0][0]:
 		_hand.add(die, x)
 	_dice_rolled(sum)
+	_dmg_was(str(a.name), die, sets[0][0], sum, str(a.get("gwf", "")))
 	var txt := "%dd%d (%s)" % [n, die, ", ".join(sets[0][1])]
 	if bonus != 0:
 		txt += " %s %d" % ["+" if bonus > 0 else "−", absi(bonus)]
@@ -6488,7 +6533,69 @@ func _sheet(content: Control) -> Control:
 	return dim
 
 # `more`: [[words, fn]], buttons under the parts; a tap closes the breakdown first.
-func _breakdown(title: String, total: String, parts: Array, more := []) -> void:
+# A skill's number, what's in it, and the skill with another ability ("Strength (Intimidation)", SRD 5.1 page 78; 5.2 page 9).
+func _skill_card(sk: Dictionary) -> void:
+	var up := {}
+	var tail := K.VB(6, [K.L("WITH ANOTHER ABILITY, IF THE DM SAYS SO", t.fb, 11, t.text2), _ability_chips(func(a): return {"ability": a, "skill": str(sk.id), "other": true}, func(a: String, pb: Dictionary):
+		up.h.queue_free()
+		_roll_check("%s (%s) check" % [str(sk.name), Rules.SHORT[a]], int(pb.bonus), "check", a, pb.more), str(sk.ability))])
+	up["h"] = _breakdown(str(sk.name), U.signed(sk.total), sk.parts, [], tail)
+
+# A chip for each ability but one, with what this check comes to: "STR +5". c: the ability → the check (core/checks.gd
+# player_bonus). A tap: fn(the ability, player_bonus's answer).
+func _ability_chips(c: Callable, fn: Callable, but := "") -> Control:
+	var out := []
+	for a in Rules.ABILS.filter(func(x): return x != but):
+		var pb := Checks.player_bonus(ch, c.call(a))
+		var chip := _toggle("%s %s" % [Rules.SHORT[a], U.signed(int(pb.bonus))], false, t.accent, fn.bind(a, pb))
+		chip.name = "With_" + a
+		out.append(chip)
+	return _chip_flow(out)
+
+# A tool they know, from Training (the Skills tab): what 2024 says it does, each with its DC, and any other check with it.
+# both: a skill they know fits that check too, which is 2024's advantage (SRD 5.2 page 93).
+func _tool_card(name: String, both := false) -> void:
+	var y24 := _rules() == "2024"
+	var use: Dictionary = ToolUse.of(name) if y24 else {}
+	var up := {}
+	var of := func(a): return {"ability": a, "tool": name}
+	var roll := func(a: String, pb: Dictionary, what := "", dc := 0):
+		var more: Dictionary = (pb.more as Dictionary).duplicate()
+		if both:
+			more["adv"] = (more.adv as Array) + [Play.SKILL_TOO]
+		if dc > 0:
+			more["dc"] = dc
+			var net = _table()
+			if net != null and net.in_fight() and net.is_my_turn():
+				if net.act_block("action") != "":
+					_toast(name, str(net.act_block("action")), "")
+					return
+				more["act"] = ["Utilize", ""]
+		up.h.queue_free()
+		_roll_check("%s: %s" % [name, what.substr(0, 1).to_lower() + what.substr(1)] if what != "" else "%s (%s) check" % [name, Rules.SHORT[a]], int(pb.bonus), "check", a, more)
+	var v := K.VB(8)
+	v.name = "ToolCard"
+	v.add_child(K.L(name, t.fh, 20, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	v.add_child(K.line(Color(t.accent, 0.35)))
+	if use.size():
+		var pb := Checks.player_bonus(ch, of.call(use.ab))
+		v.add_child(K.L("UTILIZE: AN ACTION IN A FIGHT", t.fb, 11, t.text2))
+		for d in use.does:
+			var row := K.P(t.chip, K.HB(10, [K.expand(K.VB(0, [K.L(str(d[0]), t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L("%s · DC %d" % [Rules.SHORT[use.ab], int(d[1])], t.fb, 12, t.text2)])),
+				K.center_v(K.icon("d20", t.accent, 14)), K.center_v(K.L(U.signed(int(pb.bonus)), t.fn, 18, t.accent))]), [12, 8, 12, 8])
+			K.on_tap(row, roll.bind(str(use.ab), pb, str(d[0]), int(d[1])))
+			v.add_child(row)
+	v.add_child(K.L("ANOTHER CHECK WITH IT" if use.size() else "A CHECK WITH IT: THE DM SAYS WHICH ABILITY", t.fb, 11, t.text2))
+	v.add_child(_ability_chips(of, roll))
+	if y24:
+		v.add_child(_chip_flow([_toggle("A skill I know fits too: advantage", both, t.success, func():
+			up.h.queue_free()
+			_tool_card(name, not both))]))
+	if str(use.get("makes", "")) != "":
+		v.add_child(K.L("Makes: " + str(use.makes), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	up["h"] = _sheet(v)
+
+func _breakdown(title: String, total: String, parts: Array, more := [], tail: Control = null) -> Control:
 	var v := K.VB(8)
 	v.add_child(K.HB(8, [K.expand(K.L(title, t.fh, 20, t.text)), K.L(total, t.fn, 30, t.accent)]))
 	v.add_child(K.line(Color(t.accent, 0.35)))
@@ -6507,6 +6614,9 @@ func _breakdown(title: String, total: String, parts: Array, more := []) -> void:
 		v.add_child(_button(str(m[0]), t.chip, t.accent, func():
 			holder.queue_free()
 			fn.call()))
+	if tail != null:
+		v.add_child(tail)
+	return holder
 
 func _ability_breakdown(a: String) -> void:
 	var ab: Dictionary = s.abilities[a]
@@ -11170,7 +11280,13 @@ func _roll_text_real(expr: String, title: String, dmg := false) -> Array:
 			return await _weaker(real) if dmg and title.contains("damage") else real
 		if dmg:
 			_feat_start(0)
-	return await _weaker(_roll_text(expr)) if dmg and title.contains("damage") else _roll_text(expr)
+	var r := _roll_text(expr)
+	if not (dmg and title.contains("damage")):
+		return r
+	var fell := RegEx.create_from_string("\\(([\\d, ]+)\\)").search(str(r[0]))
+	if m != null and fell != null:
+		_dmg_was(title.get_slice(" damage", 0), int(m.get_string(2)), Array(fell.get_string(1).split(", ")).map(func(x): return int(x)), int(r[1]))
+	return await _weaker(r)
 
 # Rolls "2d6+3" → ["2d6 (4, 1) + 3 = 8", 8].
 func _roll_text(expr: String) -> Array:
@@ -11203,11 +11319,11 @@ func _page_skills(page: VBoxContainer) -> void:
 	for sk in s.skills:
 		if U.num(sk.prof) >= 1:
 			var lc := K.expand(K.VB(0, [K.L(sk.name, t.fb, 16, t.text), K.L("%s · %s" % [Rules.SHORT[sk.ability], "expertise" if U.num(sk.prof) >= 2 else "proficient"], t.fb, 12, t.text2)]))
-			K.on_tap(lc, _breakdown.bind(sk.name, U.signed(sk.total), sk.parts))
+			K.on_tap(lc, _skill_card.bind(sk))
 			pro.append(K.HB(8, [lc, _skill_btn(sk)]))
 		else:
 			var nm := K.expand(K.L(sk.name, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
-			K.on_tap(nm, _breakdown.bind(sk.name, U.signed(sk.total), sk.parts))
+			K.on_tap(nm, _skill_card.bind(sk))
 			rest.append(K.HB(4, [nm, _skill_btn(sk, 13)]))
 	if pro.size():
 		page.add_child(_card("Proficient", pro))
@@ -11216,12 +11332,18 @@ func _page_skills(page: VBoxContainer) -> void:
 	if known.size():
 		page.add_child(_card("Training", known))
 
-# What else they're trained in, and the languages: in words, nothing to tap.
+# What else they're trained in, and the languages: in words; a tool opens its card (_tool_card).
 func _training_rows() -> Array:
 	var out := []
 	for k in [["tools", "Tools · %s to the check" % U.signed(s.profBonus)], ["languages", "Languages"], ["armor", "Armor"], ["weapons", "Weapons"]]:
 		var names: Array = s.proficiencies[k[0]].map(func(n): return n + (" (expertise, %s)" % U.signed(2 * int(s.profBonus)) if k[0] == "tools" and n in s.toolExpertise else ""))
-		if names.size():
+		if names.size() and k[0] == "tools":  # each one to tap: a check with it
+			var chips := []
+			for i in names.size():
+				chips.append(_toggle(str(names[i]), false, t.accent, _tool_card.bind(str(s.proficiencies.tools[i]))))
+				chips[-1].name = "Tool%d" % i
+			out.append(K.VB(5, [K.L(k[1], t.fb, 12, t.text2), _chip_flow(chips)]))
+		elif names.size():
 			out.append(K.VB(1, [K.L(k[1], t.fb, 12, t.text2), K.L(", ".join(names), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]))
 	return out
 

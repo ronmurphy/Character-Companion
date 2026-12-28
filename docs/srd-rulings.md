@@ -86,7 +86,14 @@ Look here before reporting or changing one of these. A choice stands until the o
   the temporary hit points stay: the player lowers them.
 - **2024 Heroic Inspiration with two d20s:** "you can reroll only one die, not both", the player's choice: the app rerolls
   the lower one, which is never the worse pick. Bless's d4 and a bard's die stay in the total as they fell.
-- **Skill and tool both, for one check:** advantage in 2024 only (SRD 5.2, page 9); SRD 5.1 has no such rule.
+- **Skill and tool both, for one check:** advantage in 2024 only (SRD 5.2, page 9); SRD 5.1 has no such rule. Whether a
+  skill they know fits is the player's to say, on the tool's card (2026-12-28).
+- **2024 Heroic Inspiration, when it's asked about:** on a roll known to have failed, and on every save or check the DM calls
+  with a hidden DC; on any other roll it's the Status chip, so it doesn't ask after each one. A damage die: the lowest of the
+  last damage the app rolled. The DM has that damage already, so the new total is said in History and the DM changes it.
+- **A skill with another ability** has what adds to that ability's checks and to the skill, each once.
+- **2024's known forms:** a druid who hasn't picked theirs sees every beast allowed. "After a long rest you can change one" is
+  said, not counted: a wrong tap can be put right.
 - **Blindsight and truesight on the map:** they show the dark as darkvision does, to their own range, and don't see
   through walls (a creature behind total cover can't be seen or targeted all the same).
 - **A monster's hit of two damage types:** each type meets the player's resistances by itself, and "half on a save"

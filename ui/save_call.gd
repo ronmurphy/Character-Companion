@@ -14,6 +14,7 @@ const K := preload("res://ui/kit.gd")
 const Play := preload("res://core/play.gd")
 const DmDock := preload("res://ui/dm_dock.gd")
 const Call := preload("res://core/check_call.gd")
+const ToolUse := preload("res://core/tool_use.gd")
 const MonsterSaves := preload("res://core/monster_saves.gd")
 const Monsters := preload("res://core/monsters.gd")
 const Lasting := preload("res://core/lasting.gd")
@@ -37,6 +38,8 @@ var _who := {}  # device → ticked
 var _names := {}  # device → name
 var _check := false  # a check, not a save
 var _skill := ""  # its skill's id, "" for the ability alone
+var _tool := ""  # and a tool ("Thieves' Tools"): 2024 gives advantage to who knows both
+var _wide := false  # "More": every skill with this ability ("Strength (Intimidation)"), and the kits
 var _together := false  # a group's check: half of them is enough
 var _title: Label
 var _kinds: HBoxContainer
@@ -258,8 +261,10 @@ func _fill() -> void:
 	for a in ABS:
 		var ab: String = a
 		_abs_row.add_child(_chip(ab, ab == _ab, func():
-			if _ab != ab:
+			if _ab != ab and not (_wide and not Call.skills(ab.to_lower()).any(func(s): return s[0] == _skill)):
 				_skill = ""
+			if _ab != ab and not _wide:
+				_tool = ""
 			_ab = ab
 			_fill(), "Ab_" + ab))
 	if _check:
@@ -477,15 +482,32 @@ func _rec() -> Dictionary:
 		r["tire"] = 1
 	return r.merged({"say": MonsterSaves.say(r)})
 
-# A check's own rows: the ability's skills, and who has to make it.
+# A check's own rows: the ability's skills, a tool, and who has to make it.
 func _fill_check() -> void:
 	var list: Array = Call.skills(_ab.to_lower())
-	_skills.visible = list.size() > 0  # Constitution has none
-	for s in ([["", "Just " + _ab]] + list) if list.size() else []:
+	if _wide:
+		list = list + ToolUse.Rules.SKILLS.filter(func(s): return s[1] != _ab.to_lower()).map(func(s): return [s[0], s[2]])
+	for s in [["", "Just " + _ab]] + list:
 		var id: String = s[0]
-		_skills.add_child(_chip(str(s[1]), _skill == id, func():
+		_skills.add_child(_chip(str(s[1]), _skill == id and (id != "" or _tool == ""), func():
 			_skill = id
+			if id == "":
+				_tool = ""
 			_fill(), "Skill_" + (id if id != "" else "none")))
+	# A tool beside the skill, or alone: a trap's wires are thieves' tools (SRD 5.1 p. 195, 5.2 p. 94).
+	for x in ToolUse.Maker.OTHER_TOOLS if _wide else (["thieves-tools"] if _ab == "DEX" else []):
+		var nm: String = ToolUse.Rules.tool_name(x)
+		_skills.add_child(_chip(nm, _tool == nm, func():
+			_tool = "" if _tool == nm else nm
+			_fill(), "Tool_" + x))
+	_skills.add_child(_chip("Fewer" if _wide else "More ›", false, func():
+		_wide = not _wide
+		if not _wide:
+			if not Call.skills(_ab.to_lower()).any(func(s): return s[0] == _skill):
+				_skill = ""
+			if _ab != "DEX" or _tool != "Thieves' Tools":
+				_tool = ""
+		_fill(), "SkillsMore"))
 	for k in [false, true]:
 		_make_flow.add_child(_chip("Together: half of them" if k else "Each for themselves", _together == k, func():
 			_together = k
@@ -505,7 +527,7 @@ func _send() -> void:
 	if _check:
 		var asked := _who.keys().filter(func(dev): return _who[dev])
 		if asked.size():
-			var group: String = net.call_check(asked, {"ab": _ab.to_lower(), "skill": _skill, "why": _what.text.strip_edges(), "dc": _dc, "hide_dc": _hide, "together": _together})
+			var group: String = net.call_check(asked, {"ab": _ab.to_lower(), "skill": _skill, "tool": _tool, "why": _what.text.strip_edges(), "dc": _dc, "hide_dc": _hide, "together": _together})
 			load("res://ui/check_card.gd").open(get_tree(), t, net, group)
 			close()
 		return
