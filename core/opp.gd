@@ -109,6 +109,17 @@ static func able(net, rec: Dictionary, tk: Dictionary, how := {}) -> Array:
 		out.append(k)
 	return out
 
+# Both years, "a creature that you can see": whether o doesn't see tk as it leaves from there, for the map's light
+# (core/sight.gd). On the DM's device only: for a player's walk the DM's screen answers for the monster (ui/opp_card.gd
+# _rows), and the stripes go by able alone, so neither shows a player which monsters see in the dark.
+static func in_dark(net, rec: Dictionary, o: Dictionary, tk: Dictionary, at: Vector2i) -> bool:
+	var Sight = load("res://core/sight.gd")
+	if not Sight.on(net):
+		return false
+	var there: Dictionary = tk.merged({"c": at.x, "r": at.y}, true)
+	var toks: Array = rec.get("tokens", []).map(func(x): return there if str(x.get("id", "")) == str(tk.get("id", "")) else x)
+	return Sight.between(rec, toks, o, there, load("res://ui/dm_card.gd")._eyes(net, o), {}, load("res://ui/target_pick.gd").gap(o, there) * MP.feet(rec), net.fight, true).no_see != ""
+
 # Every enemy whose reach it leaves at the earliest step: {stop: {s, at (the last square in reach), foes: [{foe, dev}]}
 # (two goblins either side: both are asked) or {}, quiet: [{s, foe, dev}], the ones it left before that without this
 # player seeing them}. s counts the steps from was. Whether it's a move that asks at all is the caller's: my_walk, or the
@@ -157,12 +168,14 @@ static func leaving(net, rec: Dictionary, tk: Dictionary, was: Vector2i, to: Vec
 			if best.has("s") and s > int(best.s):
 				break
 			if Walls.in_reach(walls, Rect2i(path[s - 1], Vector2i(n, n)), orect, far) and not Walls.in_reach(walls, Rect2i(path[s], Vector2i(n, n)), orect, far):
+				if mon and in_dark(net, rec, o, tk, path[s - 1]):
+					continue  # that player doesn't see it leave
 				if unseen:
-					out.quiet.append({"s": s, "foe": o, "dev": dev})
+					out.quiet.append({"s": s, "foe": o, "dev": dev, "at": path[s - 1]})
 				elif best.has("s") and s == int(best.s):
-					best.foes.append({"foe": o, "dev": dev})
+					best.foes.append({"foe": o, "dev": dev, "at": path[s - 1]})
 				else:
-					best = {"s": s, "at": path[s - 1], "foes": [{"foe": o, "dev": dev}]}
+					best = {"s": s, "at": path[s - 1], "foes": [{"foe": o, "dev": dev, "at": path[s - 1]}]}
 				break
 	if best.has("s"):  # stopped before it left that one's: asked when they go on
 		out.quiet = out.quiet.filter(func(x): return int(x.s) < int(best.s))
@@ -177,7 +190,7 @@ static func ask(net, tk: Dictionary, f: Dictionary, quiet := false) -> String:
 	var o: Dictionary = f.foe
 	var id := "opp%d-%s" % [Time.get_ticks_msec(), str(o.get("id", ""))]
 	net.opp_ask(str(f.dev), {"id": id, "mover": str(tk.get("name", "?")), "mover_id": str(tk.get("id", "")), "mover_art": str(tk.get("art", "")),
-		"foe": str(o.get("name", "?")), "foe_id": str(o.get("id", "")), "foe_art": str(o.get("art", ""))}.merged({"quiet": true} if quiet else {}))
+		"foe": str(o.get("name", "?")), "foe_id": str(o.get("id", "")), "foe_art": str(o.get("art", ""))}.merged({"at": [f.at.x, f.at.y]} if f.has("at") else {}).merged({"quiet": true} if quiet else {}))
 	return id
 
 # ---------- the upright phone's own move: no map to keep the wait, so the table does (net.opp_walk) ----------

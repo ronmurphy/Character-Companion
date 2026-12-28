@@ -87,6 +87,10 @@ func _rows(tree: SceneTree) -> Array:
 			return out  # Stunned, Paralyzed, Unconscious…: no reactions
 		if str(Reminders.from_whom(net, Fight.entry(net.fight, str(tk.get("id", ""))), "Charmed").get("id", "")) == str(q.get("mover_id", "-")):
 			return out  # Charmed by the one leaving: it can't attack them
+		var who := _tok(toks, "mover_id")
+		var at: Array = U.ag(q, "at") if U.ag(q, "at").size() == 2 else [who.get("c", 0), who.get("r", 0)]  # (an older app doesn't say from where)
+		if Opp.in_dark(net, mv.current() if _rolls_on(mv) else net.host_rec(), tk, who, Vector2i(int(U.num(at[0])), int(U.num(at[1])))):
+			return out  # it doesn't see them leave
 		for a in Monsters.of(tk).get("actions", []):
 			if not str(a.get("desc", "")).begins_with("Melee") or not (a.has("hit") or a.has("dmg")):
 				continue

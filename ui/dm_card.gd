@@ -2319,7 +2319,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": to_name,
 			"attack": str(send.attack), "dmg": int(d.dmg), "type": str(d.type), "parts": d.parts, "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
 			"rolls": send.get("rolls", []), "id": str(state.get("log_id", "")), "magic": send.get("magic", false),  # a miss line becomes this hit
-			"kind": str(send.get("kind", "")), "spell_hit": send.get("spell_hit", false) == true, "unseen": unseen(mv, tk), "sees": sees_true(mv, tk), "cover": int(send.get("cover", 0)), "nat20": send.get("nat20", false) == true}  # for its reactions (core/reactions.gd for_hit)
+			"kind": str(send.get("kind", "")), "spell_hit": send.get("spell_hit", false) == true, "sees": sees_true(mv, tk), "cover": int(send.get("cover", 0)), "nat20": send.get("nat20", false) == true}.merged(seen_from(mv, tk, to_id))  # for its reactions (core/reactions.gd for_hit)
 		if send.get("dc", false) and not send.has("roll"):
 			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
 		_lowers(h, send, d.get("fail", false) == true)
@@ -2457,7 +2457,7 @@ static func send_parked(mv, tk: Dictionary, d: Dictionary) -> void:
 	var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": str(send.to),
 		"attack": str(send.attack), "dmg": int(send.dmg), "type": str(send.type), "parts": hit_dmg(send).parts, "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
 		"rolls": send.get("rolls", []), "id": str(send.get("log_id", "")), "magic": send.get("magic", false),
-		"kind": str(send.get("kind", "")), "spell_hit": send.get("spell_hit", false) == true, "unseen": unseen(mv, tk), "cover": int(send.get("cover", 0)), "nat20": send.get("nat20", false) == true}
+		"kind": str(send.get("kind", "")), "spell_hit": send.get("spell_hit", false) == true, "cover": int(send.get("cover", 0)), "nat20": send.get("nat20", false) == true}.merged(seen_from(mv, tk, str(send.get("to_id", ""))))
 	var asks := _asks(mv, send, str(send.to_dev))
 	h["then_save"] = asks
 	_lowers(h, send, false)
@@ -2565,7 +2565,7 @@ static func _send_goes(mv, tk: Dictionary, send: Dictionary, dev: String, to_id:
 	var said: Array = MonsterSaves.fail_words(r)
 	var ids: Array = net.call_save([dev], {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")),
 		"what": str(send.attack), "ab": str(r.ab), "dc": int(r.dc), "dmg": int(goes.get("dmg", 0)), "type": str(goes.get("type", "")), "half": r.get("half", false) == true,
-		"hide_dc": load("res://ui/save_call.gd").hides_dc(), "from_card": on_card, "with": hit_id, "fail": str(said[0])}.merged(MonsterSaves.wire(r)))
+		"hide_dc": load("res://ui/save_call.gd").hides_dc(), "from_card": on_card, "with": hit_id, "fail": str(said[0])}.merged(seen_from(mv, tk, to_id)).merged(MonsterSaves.wire(r)))
 	return str(ids[0]) if ids.size() else ""
 
 # What a hit puts on with no save (2024's wolf: Prone), or the DM's own "Failed", in the fight. Its Undo is
@@ -2672,7 +2672,7 @@ static func _ask(mv, tk: Dictionary, state: Dictionary, dev: String) -> void:
 	var few := MonsterSaves.few(rec, net.sheet_for(dev))
 	var ids: Array = net.call_save([dev], {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")),
 		"what": str(send.attack), "ab": ab, "dc": int(send.dc_n), "dmg": int(send.dmg) if not few else 0, "type": str(send.type), "parts": hit_dmg(send).parts if not few else [], "half": send.get("half", true), "cover": cov,
-		"hide_dc": load("res://ui/save_call.gd").hides_dc(), "from_card": true}.merged(MonsterSaves.wire(rec) if goes_too(rec) and (few or not rec.has("upto")) else {}))
+		"hide_dc": load("res://ui/save_call.gd").hides_dc(), "from_card": true}.merged(seen_from(mv, tk, _token_of(mv, dev))).merged(MonsterSaves.wire(rec) if goes_too(rec) and (few or not rec.has("upto")) else {}))
 	if not state.has("asked"):
 		state["asked"] = []
 	var who := ""
@@ -2762,11 +2762,21 @@ const ADV_WORD := {1: "advantage", -1: "disadvantage", 0: "no advantage"}
 const NO_PICK := 9
 
 # The conditions on a token in the fight (the turn list's; a player's sheet's come in there too).
-# The attacker can't be seen: Invisible in the fight (the player's Uncanny Dodge needs "an attacker
-# that you can see"; Duet's SRD gaps, 2026-12-20, #19).
-static func unseen(mv, tk: Dictionary) -> bool:
+# Whether its target can't see it, Invisible or in the dark, and how far apart they are: the player's Uncanny Dodge needs
+# "an attacker that you can see" (Duet's SRD gaps, 2026-12-20, #19), Hellish Rebuke one within 60 ft too. {unseen, ft}
+static func seen_from(mv, tk: Dictionary, to_id: String) -> Dictionary:
 	var net = TableNet.running(mv.get_tree()) if mv != null and mv.is_inside_tree() else null
-	return "Invisible" in AttackMode.names(_fight_conds(net, str(tk.get("id", ""))))
+	var out := {"unseen": "Invisible" in _fight_conds(net, str(tk.get("id", "")))}
+	var i: int = mv._token_index(to_id) if net != null and to_id != "" else -1
+	if i < 0:
+		return out
+	var tgt: Dictionary = mv._tokens()[i]
+	out["ft"] = gap(tk, tgt, mv) * MP.feet(mv.current())
+	if out.unseen:
+		out.unseen = not Sight.sees_unseen(_eyes(net, tgt), out.ft) and not load("res://core/item_play.gd").sees_invisible(net.sheet_for(str(tgt.get("owner", ""))))
+	elif Sight.on(net):
+		out.unseen = Sight.between(mv.current(), mv._tokens(), tgt, tk, _eyes(net, tgt), {}, out.ft, net.fight, true).no_see != ""
+	return out
 
 # A creature Mirror Image doesn't fool (both years): Blinded, or with blindsight or truesight.
 static func sees_true(mv, tk: Dictionary) -> bool:

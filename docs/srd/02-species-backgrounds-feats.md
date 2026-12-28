@@ -34,7 +34,7 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Draconic Flight: a fly speed for 10 minutes | | p. 84 | `core/effects.gd TOGGLES`, `core/engine.gd` | gifts | **fixed** |
 | Stone's Endurance: a reaction, 1d12 + CON off the damage | (not in the SRD) | p. 85 | `core/reactions.gd KNOWN` | hit | right |
 | Fire's Burn, Frost's Chill, Hill's Tumble: more on a hit | | p. 85 | `core/gifts.gd ON_HIT`, asked once the DM's device says it hit | gifts | **fixed** |
-| Storm's Thunder: a reaction, 1d8 thunder back, no save | | p. 85 | `core/reactions.gd KNOWN` | gifts | **fixed** |
+| Storm's Thunder: a reaction, 1d8 thunder back, no save | | p. 85 | `core/reactions.gd KNOWN`: at one within 60 ft, not after a hit that knocked you out | gifts, srd_1228_table | **fixed** |
 | Cloud's Jaunt: teleport 30 ft | | p. 85 | A row in the bonus actions that spends its use; the player moves the token | | right, no check |
 | Breath Weapon: an area, a save, dice by level | p. 5: an action, 2d6 to 5d6, once a rest | p. 84: in place of one attack, 1d10 to 4d10 | `core/breath.gd`, `ui/sheet.gd breathe`: from its counter or the turn's Action list, placed and saved against as an area spell is, but no spell. Another book's dragonborn: its words | class_leftovers | **fixed** |
 | Stonecunning / Artificer's Lore: twice the proficiency bonus on some History checks | p. 4, 6 | (another trait) | Offered on each History check's row, the sheet's and the DM's, over the proficiency that's in it already: the player says whether it's about that (`core/again.gd lore`) | everyday | **fixed** |

@@ -138,13 +138,14 @@ static func text(ch: Dictionary, r: Dictionary) -> String:
 # ---------- Abjure Foes ----------
 
 # Those this player may pick: [{id, name, ft}], nearest first (ft -1: not both on the map). Creatures they can see,
-# so none the fog, the dark or the DM hides (hides: ui/target_pick.gd hides_of); not the DM's friendly NPCs.
+# so none the fog, the dark or the DM hides (hides: ui/target_pick.gd hides_of). An NPC too, whatever its mood: both years
+# say "creature", and only the DM knows the mood. npc: one that isn't going for the party, so it isn't picked by itself.
 static func foes(toks: Array, mine: Dictionary, feet: int, hides := Callable()) -> Array:
 	var out := []
 	for tk in toks:
-		if tk is Dictionary and TargetPick._monster(tk) and str(tk.get("id", "")) != "" and str(tk.get("npc", "")) == "" and int(tk.get("hp", 1)) > 0 \
+		if tk is Dictionary and TargetPick._monster(tk) and str(tk.get("id", "")) != "" and int(tk.get("hp", 1)) > 0 \
 				and not (hides.is_valid() and hides.call(str(tk.id))):
-			out.append({"id": str(tk.id), "name": str(tk.get("name", "?")), "ft": TargetPick.gap(mine, tk) * feet if not mine.is_empty() else -1})
+			out.append({"id": str(tk.id), "name": str(tk.get("name", "?")), "ft": TargetPick.gap(mine, tk) * feet if not mine.is_empty() else -1, "npc": TargetPick.bystander(toks, tk)})
 	out.sort_custom(func(a, b): return a.ft < b.ft)
 	return out
 

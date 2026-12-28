@@ -346,8 +346,9 @@ static func beside_count(tree: SceneTree) -> int:
 
 # Someone on my side within 5 ft of a target, for Sneak Attack (core/play.gd sneak_now): another player
 # or a steed, not incapacitated, not down, in my fight when I'm in one. Their name, "" for nobody, null
-# when it can't be told (either of us isn't on the table's map). A monster the DM plays as a friend
-# isn't seen as one.
+# when it can't be told (either of us isn't on the table's map).
+# An NPC's mood stays with the DM, so one counts here once the DM has aimed it at that very target: then it's "another
+# enemy of the target" (2014), "on your side in combat" (2024's Ally). In 2014 a monster turned on it is its enemy too.
 static func ally_by(tree: SceneTree, target_id: String):
 	var f := table_toks(tree)
 	if f.mine < 0 or target_id == "":
@@ -361,9 +362,13 @@ static func ally_by(tree: SceneTree, target_id: String):
 	var mates := _mates(tree, f.toks[f.mine])
 	var fight: Dictionary = f.net.my_fight() if f.net != null and f.net.has_method("my_fight") else {}
 	var Fight = load("res://core/fight.gd")
+	var hides := hides_of(f)
+	var y14: bool = f.net != null and f.net.ch is Dictionary and load("res://core/edition.gd").of(f.net.ch) == "2014"
 	for i in f.toks.size():
 		var tk = f.toks[i]
-		if i == f.mine or not (tk is Dictionary) or _monster(tk) or gap(tk, tg) > 1 or (tk.has("hp") and int(tk.hp) <= 0) or (f.net != null and f.net.role == "host" and not f.net.present(tk)):
+		if tk is Dictionary and _monster(tk) and (str(tk.get("target", "")) != target_id or str(tk.get("id", "")) == target_id or not (y14 or str(tk.get("npc", "")) != "") or _veiled(f, tk) or (hides.is_valid() and hides.call(str(tk.get("id", ""))))):
+			continue  # (one this player doesn't see isn't named, so it isn't counted)
+		if i == f.mine or not (tk is Dictionary) or gap(tk, tg) > 1 or (tk.has("hp") and int(tk.hp) <= 0) or (f.net != null and f.net.role == "host" and not f.net.present(tk)):
 			continue
 		var steed: bool = tk.get("steed", false) == true
 		if (tk.has("of") and not steed) or (not steed and _left_out(mates, str(tk.get("id", "")))):
@@ -373,6 +378,10 @@ static func ally_by(tree: SceneTree, target_id: String):
 			continue
 		return str(tk.get("name", "an ally"))
 	return ""
+
+# An NPC that isn't going for anyone of the party: whether it's an enemy only the DM knows.
+static func bystander(toks: Array, tk: Dictionary) -> bool:
+	return str(tk.get("npc", "")) != "" and not toks.any(func(o): return o is Dictionary and str(o.get("id", "")) == str(tk.get("target", "-")) and not _monster(o))
 
 static func told(target_id: String, threat_id: String) -> void:
 	_told[target_id + "|" + threat_id] = true

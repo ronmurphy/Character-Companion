@@ -23,10 +23,11 @@ const Again := preload("res://core/again.gd")
 #   halve: half the damage (the DM gives the rest back)
 #   tell: the DM is told, with a roll when there is one
 const KNOWN := {
-	"Hellish Rebuke": {"effect": "rebuke", "dice": "2d10", "up": "1d10", "type": "fire", "save": "Dexterity"},
+	# "In response to being damaged by a creature within 60 feet of you that you can see" (both years).
+	"Hellish Rebuke": {"effect": "rebuke", "dice": "2d10", "up": "1d10", "type": "fire", "save": "Dexterity", "within": 60, "sees": true},
 	"Shield": {"effect": "shield"},
 	"Absorb Elements": {"effect": "halve", "types": ["acid", "cold", "fire", "lightning", "thunder"]},
-	"Uncanny Dodge": {"effect": "halve"},
+	"Uncanny Dodge": {"effect": "halve", "sees": true},  # "an attacker that you can see" (both years; Duet's SRD gaps, 2026-12-20, #19)
 	"Superior Hunter's Defense": {"effect": "halve", "guard": true},  # 2024's: that type halved for the rest of the turn too
 	"Wrath of the Storm": {"effect": "rebuke", "dice": "2d8", "type": "lightning or thunder", "save": "Dexterity"},
 	# The damage drops by 1d10 + DEX + monk level (Duet's SRD gaps, 2026-12-20, #16: only told, never
@@ -42,8 +43,12 @@ const KNOWN := {
 	"Stone's Endurance": {"effect": "reduce", "roll": "1d12", "plus": "con"},
 	# A goliath's (SRD 5.2): "When you take damage from a creature within 60 feet of you, you can take a
 	# Reaction to deal 1d8 Thunder damage to that creature": no save.
-	"Storm's Thunder": {"effect": "rebuke", "dice": "1d8", "type": "thunder", "save": ""},
+	"Storm's Thunder": {"effect": "rebuke", "dice": "1d8", "type": "thunder", "save": "", "within": 60},
 }
+# These answer damage already taken, so a hit that knocked you out leaves nobody to take them. All the others come before
+# the damage: they're about the hit itself (Shield, Uncanny Dodge, Deflect), or take some of it off (Absorb Elements,
+# Superior Hunter's Defense, Stone's Endurance, Slow Fall).
+const AFTER := ["Hellish Rebuke", "Storm's Thunder", "Retaliation"]
 # Reactions that aren't about being hit: never on the hit card (the DM's call for a roll and
 # Reactions button cover them, the user, 2026-12-07). Cutting Words has its own rows there (cutting).
 const NOT_HIT := ["Counterspell", "Feather Fall", "Silvery Barbs", "Opportunity Attack", "Protection", "Sentinel",
@@ -72,7 +77,7 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 	var seen := {}
 	# Down already, or Incapacitated (Stunned, Paralyzed…): no reactions (seen on the Lenovo,
 	# 2026-12-15: Shield offered to Eri at 0 HP). Unconscious only from this hit (it took them from
-	# above 0 to 0) still counts as able: the reaction comes before the damage.
+	# above 0 to 0) still counts as able: the reaction comes before the damage (but AFTER's).
 	if (h.has("hp_was") and int(h.hp_was) <= 0) or h.get("image", false) == true:  # (Mirror Image: a duplicate was hit)
 		return out
 	if Lasting.no_react(Play.conditions(ch)) != "":
@@ -80,6 +85,12 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 	var cant := Play.cant_act(ch)
 	if cant != "" and not (cant == "Unconscious" and int(h.get("hp_was", 0)) > 0 and int(h.get("hp", 1)) <= 0):
 		return out
+	# ft, unseen: how far off it is and whether it's out of sight, as the DM's map has it (ui/dm_card.gd seen_from); an older
+	# app says no distance.
+	var blind: bool = Play.has_condition(ch, "Blinded") or h.get("unseen", false) == true
+	var fell: bool = Play.death_state(ch) != ""
+	var no_use := func(n: String, k: Dictionary) -> bool:
+		return (fell and n in AFTER) or (k.get("sees", false) and blind) or int(h.get("ft", 0)) > int(k.get("within", 9999))
 	# The DM's Hurt (a trap, a fall: ui/hurt_heal.gd sends no attack and no roll) isn't an attack:
 	# no Shield, Uncanny Dodge or Parry (seen the same night).
 	var save: bool = str(h.get("save_ab", "")) != "" or h.get("is_save", false) == true \
@@ -107,7 +118,7 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 		var k: Dictionary = KNOWN.get(name, {})
 		if k.is_empty() and not _hit_words(str(sp.get("description", ""))):
 			continue
-		if k.get("effect", "") == "skip" or not _type_ok(k, dmg_type) or (save and name in ATTACK_ONLY and not (mm and name == "Shield")) or (no_creature and k.get("effect", "") == "rebuke") or (shield_late and k.get("effect", "") == "shield"):
+		if k.get("effect", "") == "skip" or no_use.call(name, k) or not _type_ok(k, dmg_type) or (save and name in ATTACK_ONLY and not (mm and name == "Shield")) or (no_creature and k.get("effect", "") == "rebuke") or (shield_late and k.get("effect", "") == "shield"):
 			continue
 		var lv := Play.quick_level(ch, i)
 		if lv < 0:
@@ -147,8 +158,7 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 		# Nor a spell's (a barbed devil's Hurl Flame).
 		if k.get("ranged", false) and (str(h.get("kind", "")) == "melee" or h.get("spell_hit", false) == true):
 			continue
-		# "An attacker that you can see" (Uncanny Dodge, both years; Duet's SRD gaps, 2026-12-20, #19).
-		if name == "Uncanny Dodge" and (Play.has_condition(ch, "Blinded") or h.get("unseen", false) == true):
+		if no_use.call(name, k):
 			continue
 		if name == "Superior Hunter's Defense" and Play._rules(ch) != "2024":
 			continue  # (2014's is a choice of others by this name)
