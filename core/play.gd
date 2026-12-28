@@ -1028,6 +1028,9 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false,
 		how["half"] = all != ""
 		return [n / 2, "resistant to all damage (%s)" % all] if all != "" else [n, ""]
 	var def: Dictionary = Rules.compute(ch).get("defenses", {})
+	if not magic and "Nonmagical Damage" in def.get("immunities", []):  # 2014's Armor of Invulnerability, its 10 minutes
+		how["none"] = true
+		return [0, "immune to nonmagical damage"]
 	if ty in def.get("immunities", []) or (ty == "Poison" and _rules(ch) != "2024" and has_condition(ch, "Petrified")):  # 2014's stone: "immune to poison"
 		how["none"] = true
 		return [0, "immune to " + ty.to_lower()]
@@ -1173,13 +1176,16 @@ static func spend_hit_dice(ch: Dictionary, die: int, n: int) -> int:
 # What one Hit Die gives back: the die plus the Constitution modifier. 2024 at least 1 (SRD 5.2:
 # "You regain Hit Points equal to the total (minimum of 1 Hit Point)"; Duet's SRD night list,
 # 2026-12-21, #2: a 1 with CON -1 gave 0); 2014 at least 0 (SRD 5.1 names no minimum: never a loss).
-static func hit_die_hp(ch: Dictionary, rolled: int) -> int:
-	return hit_dice_hp(ch, rolled, 1)
+static func hit_die_hp(ch: Dictionary, rolled: int, die := 0) -> int:
+	return hit_dice_hp(ch, rolled, 1, die)
 
 # Hit Dice rolled with real dice (ui/sheet.gd "I rolled"): their total for n dice. 2024's minimum is
 # per die, so at least n: exact for one die, or with CON 0 and up (every die gives 1 or more then).
-# The Periapt of Wound Closure doubles it too (it was left out of real dice).
-static func hit_dice_hp(ch: Dictionary, total: int, n: int) -> int:
+# The Periapt of Wound Closure doubles it too (it was left out of real dice). die: its size: 2024's Potion of
+# Vitality gives the most it can roll.
+static func hit_dice_hp(ch: Dictionary, total: int, n: int, die := 0) -> int:
+	if die > 0 and ItemPlay.full_dice(ch):
+		total = n * die
 	var con := int(Rules.compute(ch).abilities.get("con", {}).get("mod", 0))
 	var hp := maxi(n if Edition.is_2024(ch) else 0, total + n * con)
 	if not ItemRules.wearing(ch, "Periapt of Wound Closure").is_empty():
@@ -2118,9 +2124,11 @@ static func attuned_count(ch: Dictionary) -> int:
 # of its bag too. Returns the names taken off.
 static func set_equipped(ch: Dictionary, id: String, on: bool) -> Array:
 	var it = item(ch, id)
-	if not (it is Dictionary):
+	if not (it is Dictionary) or stuck(ch, id, on) != "":
 		return []
 	it["equipped"] = on
+	if on and ItemRules.family(str(it.get("name", ""))) == "Demon Armor":
+		it["cursed"] = true
 	var off := []
 	if on and it.get("armor") is Dictionary:
 		var sh: bool = str(it.armor.get("type", "")) == "shield"
@@ -2132,6 +2140,16 @@ static func set_equipped(ch: Dictionary, id: String, on: bool) -> Array:
 				off.append(str(o.get("name", "")))
 	return off
 
+# Demon Armor, both years: "Once you don this cursed armor, you can't doff it" until its curse is lifted. The name of
+# the one that would have to come off (itself, or for another suit), "" when nothing's in the way.
+static func stuck(ch: Dictionary, id: String, on: bool) -> String:
+	var it = item(ch, id)
+	for o in U.ag(ch, "items"):
+		if it is Dictionary and o is Dictionary and U.truthy(o.get("equipped")) and (U.truthy(o.get("cursed")) or U.truthy(o.get("attuned"))) and ItemRules.family(str(o.get("name", ""))) == "Demon Armor" \
+				and (not on if is_same(o, it) else on and it.get("armor") is Dictionary and str(it.armor.get("type", "")) != "shield"):
+			return str(o.get("name", ""))
+	return ""
+
 # Attuned to another copy of this item already (the same name, "+1" and the like included)? Both years: "you
 # can't attune to more than one copy of an item" (two Rings of Protection).
 static func copy_attuned(ch: Dictionary, id: String) -> bool:
@@ -2139,7 +2157,8 @@ static func copy_attuned(ch: Dictionary, id: String) -> bool:
 	return it is Dictionary and U.ag(ch, "items").any(func(o): return o is Dictionary and U.truthy(o.get("attuned")) and str(o.get("id", "")) != id \
 			and str(o.get("name", "")).strip_edges().to_lower() == str(it.get("name", "")).strip_edges().to_lower())
 
-# Attune or end attunement. False when all three slots are taken, or on a second copy (nothing changes).
+# Attune or end attunement. False when all three slots are taken, on a second copy, or for ending it with a cursed item
+# ("can't be ended voluntarily", both years): nothing changes.
 static func set_attuned(ch: Dictionary, id: String, on: bool) -> bool:
 	var it = item(ch, id)
 	if not (it is Dictionary):
@@ -2149,8 +2168,10 @@ static func set_attuned(ch: Dictionary, id: String, on: bool) -> bool:
 	if on and not U.truthy(it.get("attuned")) and attuned_count(ch) >= attune_max(ch):
 		return false
 	var was: bool = U.truthy(it.get("attuned"))
+	if was and not on and ItemRules.curses(it):
+		return false
 	it["attuned"] = on
-	if ItemRules.curses(it) and (on or was):
+	if on and ItemRules.curses(it):
 		it["cursed"] = true  # it stays when the armor's off or the attunement ends (lift_curse)
 	return true
 

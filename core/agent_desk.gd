@@ -585,11 +585,13 @@ static func _apply_op(c: Dictionary, o) -> String:
 			if id == "": return "not_found"
 			var on: bool = o.get("on", true) != false
 			if o.op == "equip":
+				if Play.stuck(c, id, on) != "":
+					return "cursed"
 				Play.set_equipped(c, id, on)
 			elif on and o.get("anyway", false) != true and load("res://core/attune.gd").why_not(c, Play.item(c, id)) != "":
 				return "attune_who"
 			elif not Play.set_attuned(c, id, on):
-				return "attuned_to_a_copy" if Play.copy_attuned(c, id) else "attunement_full"
+				return "cursed" if not on else "attuned_to_a_copy" if Play.copy_attuned(c, id) else "attunement_full"
 		"add_item":
 			var name := str(o.get("name", "")).strip_edges()
 			if name == "": return "bad_name"

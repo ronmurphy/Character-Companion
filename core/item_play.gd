@@ -47,6 +47,8 @@ const Clock := preload("res://core/clock.gd")
 #   wait_dice: once off, not again for 1d(this) hours (a record of kind "wait")
 #   again_dc: used again before a long rest, a CON save or a level of exhaustion (state.itemTime counts the uses)
 #   weapon_dice: more damage on weapon hits (Growth's 1d4; "-1d4" less) · pick: a damage type (Resistance)
+#   ends: conditions it ends when drunk ("Exhaustion": every level) · once: nothing of it lasts · hit_dice: a Hit Die
+#   spent gives its most (core/play.gd hit_dice_hp)
 #   score: Strength set by the giant in the name · text: what it does, in short
 const Lasting := preload("res://core/lasting.gd")
 const SWITCHES := {
@@ -85,6 +87,14 @@ const SWITCHES := {
 	"Gem of Seeing": {"all": {"on": "action", "off": "free", "verbs": ["Look through it", "Put it away"], "state": "seeing", "charge": 1, "carried": true, "hours": 0.17,
 		"mods": [["sense", "truesight", 120]],
 		"text": "Truesight out to 120 ft for 10 minutes, while you peer through the gem (1 charge)."}},
+	# Its beam and its cone: core/item_spells.gd POWERS. "Until you use another function of the gem" (ui/sheet.gd cast_from_item).
+	"Gem of Brightness": {"all": {"on": "action", "off": "bonus", "verbs": ["Light it", "Put it out"], "state": "shining", "carried": true,
+		"text": "Bright light 30 ft and dim light 30 ft more, for no charge. Until you put it out (a bonus action) or use the gem another way."}},
+	"Armor of Invulnerability": {"2014": {"on": "action", "off": "free", "verbs": ["Become immune", "End it"], "state": "immune", "dawn": true, "hours": 0.17, "mods": [["immunity", "nonmagical-damage", null]],
+			"text": "Immune to nonmagical damage for 10 minutes, or until the armor is off. Once a dawn."},
+		"2024": {"on": "action", "off": "free", "verbs": ["Metal Shell", "End it"], "state": "immune", "dawn": true, "hours": 0.17,
+			"mods": [["immunity", "bludgeoning", null], ["immunity", "piercing", null], ["immunity", "slashing", null]],
+			"text": "Immune to bludgeoning, piercing and slashing damage for 10 minutes, or until the armor is off. Once a dawn."}},
 	"Robe of Scintillating Colors": {"all": {"on": "action", "off": "free", "verbs": ["Dazzle", "Stop"], "state": "dazzling", "charge": 1, "rounds": 1, "turn_end": true, "against": true,
 		"text": "Until the end of your next turn: bright light 30 ft (dim 30 ft more), and creatures that can see you have disadvantage on attacks against you. Those in the bright light who see it start: DC 15 Wisdom save or stunned until it ends (the DM rolls)."}},
 	# Both years: "The poison remains for 1 minute or until an attack using this weapon hits a creature" (its RIDERS row).
@@ -155,6 +165,10 @@ const POTIONS := {
 		"2024": {"hours": 0.17, "text": "Detect Thoughts (save DC 13) for 10 minutes (no Concentration)."}},
 	"Oil of Sharpness": {"all": {"hours": 1, "weapon": true, "text": "The weapon is magical and has +3 to attack and damage rolls for 1 hour (applying it takes 1 minute)."},
 		"2024": {"hours": 0, "for_good": true, "text": "A nonmagical melee weapon that deals slashing or piercing damage becomes a +3 weapon (applying it takes 1 minute)."}},
+	"Elixir of Health": {"2024": {"once": true, "ends": ["Blinded", "Deafened", "Paralyzed", "Poisoned"],
+		"text": "Cures all magical contagions, and ends Blinded, Deafened, Paralyzed and Poisoned on you."}},
+	"Potion of Vitality": {"2024": {"hours": 24, "ends": ["Poisoned", "Exhaustion"], "hit_dice": true,
+		"text": "Ends all your Exhaustion and Poisoned. For 24 hours each Hit Die you spend gives its most."}},
 	"Oil of Slipperiness": {"all": {"hours": 8, "text": "Freedom of Movement for 8 hours (applying it takes 10 minutes)."}},
 	"Oil of Etherealness": {"all": {"hours": 1, "text": "Etherealness for 1 hour (applying it takes 10 minutes)."}},
 }
@@ -640,6 +654,10 @@ static func drink(ch: Dictionary, it: Dictionary, pick := "", fight_id := "", ro
 	if blade != "":
 		r["blade"] = blade
 	var out := {"said": _cond_on(ch, e), "temp": 0, "hours": r.hours, "rec": r}
+	if e.has("ends"):
+		out.said = _ends(ch, e, r)
+	if e.get("once", false):
+		return out
 	# The same potion again starts it over, and what's left of its temporary hit points goes with the new one. Not one
 	# that does something else: resistance to another damage type, another giant's Strength (the higher one counts), oil
 	# on another weapon.
@@ -650,6 +668,30 @@ static func drink(ch: Dictionary, it: Dictionary, pick := "", fight_id := "", ro
 	if int(e.get("temp", 0)) > 0:
 		out.temp = int(e.temp)
 	return out
+
+# The conditions it ends; what went is kept in r, for the turn's Undo (undrink).
+static func _ends(ch: Dictionary, e: Dictionary, r: Dictionary) -> String:
+	var P = load("res://core/play.gd")
+	r["ended"] = (e.ends as Array).filter(func(c): return c != "Exhaustion" and c in P.conditions(ch))
+	for c in r.ended:
+		P.set_condition(ch, c, false)
+	var said: Array = r.ended.duplicate()
+	if "Exhaustion" in e.ends and P.exhaustion(ch) > 0:
+		r["tired_was"] = P.exhaustion(ch)
+		P.set_exhaustion(ch, 0)
+		said.append("Exhaustion")
+	return "Over: %s." % ", ".join(said) if said.size() else ""
+
+static func undrink(ch: Dictionary, r: Dictionary) -> void:
+	var P = load("res://core/play.gd")
+	for c in U.ag(r, "ended"):
+		P.set_condition(ch, str(c), true)
+	if int(U.num(r.get("tired_was"))) > 0:
+		P.set_exhaustion(ch, int(r.tired_was))
+
+# A Potion of Vitality is at work: Hit Dice give their most.
+static func full_dice(ch: Dictionary) -> bool:
+	return records(ch).any(func(r): return entry_of(ch, r).get("hit_dice", false))
 
 static func _cond_on(ch: Dictionary, e: Dictionary) -> String:
 	var c := str(e.get("cond", ""))

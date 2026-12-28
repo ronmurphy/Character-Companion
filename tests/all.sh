@@ -191,6 +191,7 @@ CMD[monsters_play]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/monsters_play_check
 CMD[monster_magic]="CC_TABLE_PORTS=-19040 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/monster_magic_check.gd -- \$D"
 CMD[magic_items]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/magic_items_check.gd -- \$D"
 CMD[item_powers]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/item_powers_check.gd -- \$D"
+CMD[items_small]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/items_small_check.gd -- \$D"
 CMD[equipment]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/equipment_check.gd -- \$D"
 CMD[gear_in_use]="CC_TABLE_CFG=\$D/t.cfg CC_TABLE_PORTS=-19020 $G -s res://tests/gear_in_use_check.gd -- \$D"
 CMD[spellcasting]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/spellcasting_check.gd -- \$D"

@@ -2,7 +2,7 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1600 rules: 1192 done, 224 at the table (nothing to build), 184 left. 86% done.**
+**1600 rules: 1211 done, 224 at the table (nothing to build), 165 left. 88% done.**
 
 ## What's left, the ones a table meets most first
 
@@ -51,7 +51,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Polymorph** (partly, large, with: beast shape): The save and words are right; a player (or a creature) made a beast doesn't get its stat block, attacks, hit points and token: open the Wild Shape list by CR for whoever it's cast on, no use spent, and end it at 0 HP (2014) or no temporary HP (2024). [spells-4](srd/spells-4.md)
 - [ ] **Wall of Fire** (partly, large, with: wall on the map): Everyone it appears on is ticked now, not one; the players too, each with their own save (2026-12-27); still lacking: the line or ring placed and drawn on the map. [spells-4](srd/spells-4.md)
 
-### Rare (145)
+### Rare (126)
 
 - [ ] **After level 20: a feat for every 30,000 XP (the DM may)** (missing, small): Nothing counts 30,000 XP steps above 355,000 or offers the feat. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Traits, ideals, bonds, flaws, with the Acolyte's tables** (missing, small, with: character details): The Notes pages are there; no tables to roll or pick traits, ideals, bonds and flaws from (the Acolyte's are the only ones in the free rules). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
@@ -69,36 +69,17 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Initiative score instead of a roll (the DM's option)** (missing, small, with: initiative): No choice to use 10 + the initiative bonus (5 more with advantage, 5 less with disadvantage) in place of rolling, for monsters or players; the score is only printed on the stat block. [11-conditions-glossary](srd/11-conditions-glossary.md)
 - [ ] **…for 1 hour, 8, 24; until damage or a shake** (partly, small, with: call lengths): 1 minute and 1 hour end by themselves; still no 8 or 24 hours, and "Damage ends it" shows only for a spell, not for a poison typed in (Essence of Ether, Torpor). [12-dms-part](srd/12-dms-part.md)
 - [ ] **Prolonged: Frightened, Incapacitated or Stunned for 1d10 minutes** (partly, small, with: call lengths): All three conditions can be called and end after a minute or an hour; there's no 1d10 minutes, rolled as it's sent (the monsters' powers have it: core/monster_saves.gd:463). [12-dms-part](srd/12-dms-part.md)
-- [ ] **You can't end a cursed item's** (partly, small, with: cursed items): curses() knows only the Armor of Vulnerability: the Berserker Axe and Demon Armor need the same, so ending the attunement (or taking the armor off) is refused until "Curse lifted". [13-magic-items](srd/13-magic-items.md)
-- [ ] **2014 Deck of Many Things: the avatar's stat block** (partly, small, with: stat blocks the items name): The text says "see the accompanying stat block" for the Avatar of Death, and neither the item nor data/srd_monsters.json has it: add the block. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Rarity, 2024's Horn of Valhalla** (partly, small, with: item list rows): 2024 has one legendary row: make four, as 2014 has (silver and brass rare, bronze very rare, iron legendary), in _fixed. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Amulet of the Planes** (partly, small, with: a check before an item casts): Plane Shift is cast at once: the DC 15 Intelligence check (2024 Arcana) before it is only a note; roll it, and a failure sends them somewhere random. [13-magic-items](srd/13-magic-items.md)
-- [ ] **… its 10 minutes of immunity** (missing, small, with: item switches): Nothing for the action, once a dawn, that makes you immune for 10 minutes (2014 nonmagical damage, 2024 bludgeoning, piercing and slashing): a SWITCHES row. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Bead of Force** (missing, small, with: item powers): Used up only: no 10-ft area out to 60 ft with a DC 15 DEX save and 5d4 force sent to the DM (a POWERS row that uses one up); the sphere itself can be words. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Belt of Dwarvenkind** (partly, small): 2014's belt doesn't add Dwarvish (only 2024's row does), and 2024's advantage says "against poison", not "to avoid or end Poisoned". A dwarf shouldn't get the second half either. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Cape of the Mountebank** (partly, small, with: worn to cast): It casts from the pack: only while worn. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Cloak of Displacement** (partly, small): 2024 suspends it only at Speed 0: the app also stops it for Incapacitated and Stunned, which don't bring Speed 0 in 2024, and misses a Speed of 0 from something else. [13-magic-items](srd/13-magic-items.md)
-- [ ] **… the curse: disadvantage on demons** (missing, small, with: cursed items): No disadvantage on attacks against demons, nor on saves against their spells and abilities. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Elixir of Health: ends Blinded, Deafened, Paralyzed, Poisoned** (missing, small, with: potions that end conditions): Drinking it uses one up and nothing more: end Blinded, Deafened, Paralyzed and Poisoned. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Gem of Brightness: 50 charges; the light; a beam and a cone, CON DC 15 or Blinded** (partly, small, with: item powers): No beam (60 ft, 1 charge) or cone (30 ft, 5 charges) with the CON DC 15 or Blinded sent to the DM, and no light of 30 and 30. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Ioun Stone, Regeneration: 15 hit points an hour** (missing, small, with: healing by the clock): No 15 hit points for each hour of the DM's clock or of a rest. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Iron Bands (of Binding): a roll with DEX and proficiency, Restrained; STR DC 20** (missing, small, with: item powers): No ranged attack with DEX and proficiency out to 60 ft, Restrained on a hit, once a dawn (a POWERS row); getting free, STR DC 20, can be its words. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Luck Blade, Luck: a reroll a dawn** (missing, small, with: item on the reroll card): No Luck Blade on the reroll card: one reroll a dawn of an attack, check or save (2024 only a failed one). [13-magic-items](srd/13-magic-items.md)
 - [ ] **Manuals of Bodily Health, Gainful Exercise, Quickness of Action: + 2 and the most goes up 2 (2024 30 at most)** (missing, small, with: score books): No "read it" that adds 2 to the score and raises its most by 2 (2024: 30 at most); the player changes the score by hand. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Necklace of Prayer Beads: the spells, your own DC, each once a dawn** (partly, small): Every necklace has one of each bead: which 1d4 + 2 beads it has, some the same, isn't rolled or picked. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Nine Lives Stealer: 1d8 + 1 charges** (missing, small): Its 1d8 + 1 charges aren't on the item, nor taken when it slays; with none left the save should go away. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Potion of Vitality: no Exhaustion, no Poisoned; Hit Dice give their most for 24 hours** (missing, small, with: potions that end conditions): Drinking it uses one up and nothing more: end Poisoned and all Exhaustion, and Hit Dice give their most for 24 hours. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Quarterstaff of the Acrobat: + 2, Acrobatics, + 5 AC as a reaction, thrown 30/120** (partly, small, with: item reaction on a hit): No +5 AC as a reaction on the hit's card (core/reactions.gd), once a rest; its green light isn't a light either. [13-magic-items](srd/13-magic-items.md)
-- [ ] **… what it gives while worn: 2014 fire resists, air and the rest once an elemental is slain; 2024 resist lightning or acid, immune to fire, fly, swim 60** (missing, small, with: elemental ring, worn): Nothing worn by the ring's plane: 2014 fire resists fire (air, earth, water once an elemental is slain); 2024 air resists lightning and flies, earth resists acid, fire immune to fire, water swims 60. [13-magic-items](srd/13-magic-items.md)
-- [ ] **… advantage on elementals, they have disadvantage on you** (missing, small, with: elemental ring, worn): No advantage on attacks against elementals (2014 its own plane's), and none of theirs at disadvantage in against_you. [13-magic-items](srd/13-magic-items.md)
-- [ ] **… 2024 Elemental Compulsion, WIS DC 18** (missing, small, with: item powers): No action that sends an elemental within 60 ft a DC 18 WIS save or Charmed until your next turn (a POWERS row, 2024). [13-magic-items](srd/13-magic-items.md)
+- [ ] **… what it gives while worn: 2014 fire resists, air and the rest once an elemental is slain; 2024 resist lightning or acid, immune to fire, fly, swim 60** (partly, small, with: elemental ring, worn): 2014's others (resist lightning or acid, immune to fire, fly, swim) come once you've helped slay an elemental of the ring's plane: nothing marks that it's been done, so nothing gives them. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Ring of Regeneration: 1d6 each 10 minutes** (missing, small, with: healing by the clock): No 1d6 hit points for each 10 minutes of the DM's clock or of a rest. [13-magic-items](srd/13-magic-items.md)
-- [ ] **… WIS DC 15 or Stunned** (partly, small, with: item powers): Switching it on doesn't send the WIS DC 15 or Stunned for those in the 30 ft of bright light to the DM. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Rod of Lordly Might: a + 3 mace, battleaxe, spear; a flaming blade** (partly, small, with: item lights): The forms work; going straight from one button to another takes a bonus action more (by way of the mace), and the fiery blade's 40 and 40 ft isn't a light. [13-magic-items](srd/13-magic-items.md)
-- [ ] **… spell attacks have disadvantage against you** (partly, small): The card tells it now for 2014's "Spell Attack"; a 2024 block's "Ranged Attack Roll" isn't seen as one there, though spell_hit (ui/dm_card.gd:823) already works it out by the ruling in srd-rulings.md: use it. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Staff of Charming: an enchantment's failed save succeeds, once a dawn; turned back** (missing, small, with: item on the reroll card): The Staff of Charming isn't on a failed save's card (an enchantment that targets only you, once a dawn); turning it back for a charge can be words. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Staff of Thunder and Lightning: 2d6 lightning, DC 17 or Stunned on a hit; 9d6 line; 2d6 burst; each once a dawn** (partly, small, with: item powers): The hit's two powers work; the line (120 ft, 9d6 lightning, DEX DC 17, half) and the burst (60 ft, 2d6 thunder, CON DC 17 or Deafened), each once a dawn, aren't POWERS rows. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Thunderous Greatclub: Strength 20, 1d8 thunder** (partly, small, with: item powers): Strength 20 and the 1d8 work; the clap (30-ft cone, STR DC 15 or Prone) and the quake (50 ft, DEX DC 20 or Prone) aren't POWERS rows. [13-magic-items](srd/13-magic-items.md)
+- [ ] **Staff of Thunder and Lightning: 2d6 lightning, DC 17 or Stunned on a hit; 9d6 line; 2d6 burst; each once a dawn** (partly, small, with: item powers): 2014's fifth, Lightning Strike and Thunderclap at once with one action, neither's daily use spent, isn't one tap. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Tomes of Clear Thought, Leadership, Understanding: + 2 (2014 the most too; 2024 30 at most)** (missing, small, with: score books): No "read it" that adds 2 to the score (2014 its most goes up 2 too; 2024 30 at most); by hand. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Wand of Binding, 2014: a charge for advantage on a save or an escape** (partly, small, with: item on the reroll card): The charge and the reaction go; the advantage on the save or the check to escape is by hand: offer it on that save's card. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Steadfast, Dark Devotion, Brave (frightened)** (partly, small): Brave and Dark Devotion count in the save; Steadfast doesn't: a 2014 bearded devil can still be Frightened with an ally within 30 ft that it sees. [14-monsters](srd/14-monsters.md)
@@ -202,7 +183,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 ### Rows one change would settle
 
 - summon tokens: 15
-- item powers: 9
 - save to the DM's card: 7
 - wall on the map: 7
 - crafting: 5
@@ -211,10 +191,10 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - absorb a spell: 3
 - aura ring: 3
 - character details: 3
-- cursed items: 3
 - friends in an item's aura: 3
 - high wizard: 3
 - item on the reroll card: 3
+- item powers: 3
 - objects: 3
 - reactions: 3
 - Grappler: 2
@@ -222,11 +202,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - attached: 2
 - beast shape: 2
 - call lengths: 2
-- elemental ring, worn: 2
 - healing by the clock: 2
 - initiative: 2
 - item hit powers: 2
-- potions that end conditions: 2
 - score books: 2
 - stored spells: 2
 - sunlight: 2
@@ -1088,32 +1066,21 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [13. Magic items: the rules, the list, A to Z, sentient items, the artifact](srd/13-magic-items.md)
 
-231 done, 57 at the table, 64 left.
+250 done, 57 at the table, 45 left.
 
-- [ ] You can't end a cursed item's
 - [ ] Potions: or to give another creature
 - [ ] Crafting: tools, days, cost; helpers
 - [ ] Scribing scrolls, brewing
-- [ ] 2014 Deck of Many Things: the avatar's stat block
-- [ ] Rarity, 2024's Horn of Valhalla
 - [ ] Amulet of the Planes
-- [ ] … its 10 minutes of immunity
 - [ ] Bag of Tricks
-- [ ] Bead of Force
-- [ ] Belt of Dwarvenkind
 - [ ] … the curse: disadvantage with other weapons, DC 15 or berserk
 - [ ] Bowl, Brazier, Censer: an elemental
 - [ ] Candle of Invocation
-- [ ] Cape of the Mountebank
-- [ ] Cloak of Displacement
 - [ ] Cube of Force
 - [ ] … moving the bonus to AC
-- [ ] … the curse: disadvantage on demons
 - [ ] Elemental Gem
-- [ ] Elixir of Health: ends Blinded, Deafened, Paralyzed, Poisoned
 - [ ] … its three special arrows
 - [ ] Figurines of Wondrous Power: what they become, how long, how long until again
-- [ ] Gem of Brightness: 50 charges; the light; a beam and a cone, CON DC 15 or Blinded
 - [ ] Hammer of Thunderbolts, Giant's Bane: + 4 Strength (30 at most); on a 20 a giant, CON DC 17 or dead
 - [ ] Hammer of Thunderbolts, a charge to throw it 20/60 ft, CON DC 17 or Stunned within 30 ft
 - [ ] Hat of Many Spells
@@ -1122,27 +1089,20 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Ioun Stone, Absorption: a reaction, 20 levels (Greater: 2014 50, 2024 20)
 - [ ] Ioun Stone, Regeneration: 15 hit points an hour
 - [ ] Ioun Stone, Reserve: 3 spell levels (2024 4)
-- [ ] Iron Bands (of Binding): a roll with DEX and proficiency, Restrained; STR DC 20
 - [ ] Luck Blade, Luck: a reroll a dawn
 - [ ] Manuals of Bodily Health, Gainful Exercise, Quickness of Action: + 2 and the most goes up 2 (2024 30 at most)
 - [ ] Necklace of Prayer Beads: the spells, your own DC, each once a dawn
-- [ ] Nine Lives Stealer: 1d8 + 1 charges
 - [ ] Potion of Gaseous Form: only a flying speed of 10 ft; no attacks, no spells
-- [ ] Potion of Vitality: no Exhaustion, no Poisoned; Hit Dice give their most for 24 hours
 - [ ] Quarterstaff of the Acrobat: + 2, Acrobatics, + 5 AC as a reaction, thrown 30/120
 - [ ] … what it gives while worn: 2014 fire resists, air and the rest once an elemental is slain; 2024 resist lightning or acid, immune to fire, fly, swim 60
-- [ ] … advantage on elementals, they have disadvantage on you
-- [ ] … 2024 Elemental Compulsion, WIS DC 18
 - [ ] Ring of Regeneration: 1d6 each 10 minutes
 - [ ] … Lightning Spheres (2 charges), Shooting Stars (5d4, DC 15; 2014 fire, 2024 radiant)
 - [ ] Ring of Spell Storing: 5 levels
-- [ ] … WIS DC 15 or Stunned
 - [ ] Rod of Absorption: a reaction, 50 levels, slots from them
 - [ ] … Protective Aura: + 1 AC and saves for you and friends, 10 minutes, once a dawn
 - [ ] Rod of Lordly Might: a + 3 mace, battleaxe, spear; a flaming blade
 - [ ] … Drain Life (4d6), Paralyze (2014 STR, 2024 CON), Terrify, DC 17
 - [ ] Shield of the Cavalier: + 2, a bash of 2d6 + 2, a field
-- [ ] … spell attacks have disadvantage against you
 - [ ] Staff of Charming: an enchantment's failed save succeeds, once a dawn; turned back
 - [ ] Staff of Swarming Insects: the cloud
 - [ ] Staff of the Magi: Spell Absorption
@@ -1150,7 +1110,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Staff of Thunder and Lightning: 2d6 lightning, DC 17 or Stunned on a hit; 9d6 line; 2d6 burst; each once a dawn
 - [ ] Stone of Controlling Earth Elementals
 - [ ] Sword of Wounding, 2014: 1d4 necrotic a wound each turn, CON DC 15; no healing but rests
-- [ ] Thunderous Greatclub: Strength 20, 1d8 thunder
 - [ ] Tomes of Clear Thought, Leadership, Understanding: + 2 (2014 the most too; 2024 30 at most)
 - [ ] Wand of Binding, 2014: a charge for advantage on a save or an escape
 - [ ] … friends within 30 ft too; nobody sleeps through it
@@ -1159,6 +1118,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Never two copies of one item
 - [x] Who may: a class, a spellcaster, a dwarf
 - [x] It ends when you die
+- [x] You can't end a cursed item's
 - [x] Worn or wielded for its magic
 - [x] One of a kind: one armor (and one shield)
 - [x] Potions: a bonus action to drink
@@ -1178,7 +1138,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Charges spent on a power that isn't a spell, on an item that has spells too
 - [x] Every item is there
 - [x] Their texts
+- [x] 2014 Deck of Many Things: the avatar's stat block
 - [x] Rarity
+- [x] Rarity, 2024's Horn of Valhalla
 - [x] Which weapons
 - [x] Attunement
 - [x] Attunement, 2024's Holy Avenger: by a paladin
@@ -1188,11 +1150,14 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Animated Shield
 - [x] Armor, + N
 - [x] Armor of Invulnerability: the resistance
+- [x] … its 10 minutes of immunity
 - [x] Armor of Resistance
 - [x] Armor of Vulnerability
 - [x] Arrow, Ammunition of Slaying
 - [x] Arrow-Catching Shield: + 2 against ranged attacks
 - [x] Bag of Holding: weighs 15 lb (2024 5), whatever is in it
+- [x] Bead of Force
+- [x] Belt of Dwarvenkind
 - [x] Belts of Giant Strength
 - [x] Berserker Axe: + 1, a hit point a level
 - [x] Boots of Elvenkind
@@ -1205,10 +1170,12 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Brooch of Shielding: resists force
 - [x] … no damage from Magic Missile
 - [x] Broom of Flying
+- [x] Cape of the Mountebank
 - [x] Carpet of Flying
 - [x] Chime of Opening
 - [x] Circlet of Blasting
 - [x] Cloak of Arachnida
+- [x] Cloak of Displacement
 - [x] Cloak of Elvenkind: Stealth
 - [x] Cloak of Invisibility: a charge, an hour
 - [x] Cloak of Protection
@@ -1221,12 +1188,14 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Dancing Sword
 - [x] Defender: + 3
 - [x] Demon Armor: + 1, claws 1d8 + 1, Abyssal
+- [x] … the curse: disadvantage on demons
 - [x] Dragon Orb
 - [x] Dragon Scale Mail
 - [x] Dragon Slayer: + 3d6 on dragons
 - [x] Dust of Disappearance
 - [x] Dwarven Plate
 - [x] Dwarven Thrower
+- [x] Elixir of Health: ends Blinded, Deafened, Paralyzed, Poisoned
 - [x] Elven Chain
 - [x] Energy Bow: + 1, Force damage, no ammunition
 - [x] Eyes of Charming
@@ -1237,6 +1206,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Flame Tongue, its light (40 ft and 40 more)
 - [x] Frost Brand: + 1d6 cold, resistance to fire
 - [x] Gauntlets of Ogre Power: Strength 19
+- [x] Gem of Brightness: 50 charges; the light; a beam and a cone, CON DC 15 or Blinded
 - [x] Gem of Seeing: a charge, truesight 120 ft, 10 minutes
 - [x] Giant Slayer: + 1; a giant takes 2d6 more, STR DC 15 or Prone
 - [x] Glamoured Studded Leather: + 1 AC; it looks like what you want
@@ -1259,6 +1229,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Ioun Stone, Awareness: 2014 never surprised; 2024 advantage on initiative and Perception
 - [x] Ioun Stones, the six scores, 20 at most
 - [x] Ioun Stones, Mastery + 1 proficiency, Protection + 1 AC
+- [x] Iron Bands (of Binding): a roll with DEX and proficiency, Restrained; STR DC 20
 - [x] Javelin of Lightning, 2014: a line, DEX DC 13, 4d6 (half); the target hit takes 4d6 more; once a dawn
 - [x] Javelin of Lightning, 2024: lightning instead of piercing; or the bolt, DEX DC 13, 4d6 (half), once a dawn
 - [x] Lantern of Revealing: a light, 30 ft and 30 more
@@ -1277,6 +1248,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Necklace of Fireballs: 1d6 + 3 beads, Fireball DC 15; more beads, a level each (2024 1d6 each, 12d6 at most)
 - [x] Necklace of Prayer Beads: cast as a bonus action
 - [x] Nine Lives Stealer: + 2; under 100 hit points CON DC 15 or slain
+- [x] Nine Lives Stealer: 1d8 + 1 charges
 - [x] Oathbow: 3d6 more on the sworn enemy
 - [x] Oathbow: advantage on it, no cover, no long range; disadvantage with other weapons while it lives
 - [x] Oil of Etherealness, an hour; Oil of Slipperiness, 8 hours
@@ -1304,12 +1276,15 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Potion of Poison: 2014 3d6, CON DC 13 or Poisoned, 3d6 a turn; 2024 4d6, CON DC 13 or Poisoned an hour
 - [x] Potion of Resistance: one of ten types, an hour; the DM's pick or a d10
 - [x] Potion of Speed: Haste, a minute; 2014 its lethargy, 2024 none
+- [x] Potion of Vitality: no Exhaustion, no Poisoned; Hit Dice give their most for 24 hours
 - [x] Potion of Water Breathing: 2014 an hour, 2024 24 hours
 - [x] Potions: drinking one
 - [x] Restorative Ointment: 2d8 + 2, an action
 - [x] … a jar has 1d4 + 1 doses; ends Poisoned, cures disease
 - [x] Ring of Animal Influence: 3 charges, three spells, DC 13
 - [x] Ring of Elemental Command: its plane's spells, 5 charges, DC 17 (2024 18)
+- [x] … advantage on elementals, they have disadvantage on you
+- [x] … 2024 Elemental Compulsion, WIS DC 18
 - [x] Ring of Evasion: a reaction, a failed DEX save succeeds
 - [x] Ring of Free Action: difficult terrain; no magic slows, paralyzes or restrains you
 - [x] Ring of Invisibility: by year what ends it
@@ -1328,6 +1303,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Robe of Eyes: Perception, darkvision 120; 2024 truesight 120
 - [x] Robe of Scintillating Colors: a charge, disadvantage against you
 - [x] … "until the end of your next turn"
+- [x] … WIS DC 15 or Stunned
 - [x] Robe of Stars: + 1 to saves; six stars, Magic Missile at level 5, 1d6 back
 - [x] Robe of the Archmagi: AC 15 + DEX, + 2 DC and spell attacks, advantage
 - [x] Rod of Alertness: Perception, initiative, four spells
@@ -1345,6 +1321,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Slippers of Spider Climbing
 - [x] Spell Scroll copied to the spellbook: Arcana, DC 10 + its level; the scroll is destroyed
 - [x] Spellguard Shield: advantage on saves against magic; spell attacks against you at disadvantage
+- [x] … spell attacks have disadvantage against you
 - [x] Staffs: the spells, charges and dawns of Charming, Fire, Frost, Healing, Power, Swarming Insects, the Magi, the Woodlands
 - [x] Staffs of Charming and Withering: a magic quarterstaff (2024 every staff, p. 205)
 - [x] Staffs of Fire and Frost: resistance to their own
@@ -1365,6 +1342,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Swords that say "when you roll a 20" (Vicious 2014, Life Stealing, Sharpness, Vorpal)
 - [x] Talismans of Pure Good, Ultimate Evil: + 2 spell attacks
 - [x] … a charge, DEX DC 20 or destroyed; 2024 4d6 psychic on a success
+- [x] Thunderous Greatclub: Strength 20, 1d8 thunder
 - [x] Trident of Fish Command: Dominate Beast, DC 15, 3 charges
 - [x] Vicious Weapon: 2014 2d6 on a 20; 2024 on every hit
 - [x] Vorpal Sword: + 3; on a 20 the head, or 6d8 (2024 30)

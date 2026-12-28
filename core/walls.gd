@@ -2029,7 +2029,7 @@ const BRIGHT := 255
 # cantrip, "spell", as a torch); a brazier is ours. "hood": a Hooded Lantern with its hood down. A Flame Tongue
 # ablaze and a Sun Blade out (both years, GLOWS).
 const LIGHTS := {"torch": [20, 40], "lantern": [30, 60], "candle": [5, 10], "brazier": [10, 20], "lamp": [15, 45], "spell": [20, 40], "hood": [0, 5], "daylight": [60, 120], "invocation": [0, 30], "flame tongue": [40, 80], "sun blade": [15, 30]}
-const GLOWS := {"Flame Tongue": "flame tongue", "Sun Blade": "sun blade"}  # core/item_play.gd SWITCHES: lit while they're on
+const GLOWS := {"Flame Tongue": "flame tongue", "Sun Blade": "sun blade", "Gem of Brightness": "lantern", "Robe of Scintillating Colors": "lantern"}  # core/item_play.gd SWITCHES: lit while they're on
 const PLACES := ["day", "dim", "dark"]  # the place's own light (rec.light): daylight, dim, dark
 
 static func place(rec: Dictionary) -> String:

@@ -63,6 +63,8 @@ static func active_modifiers(ch: Dictionary) -> Array:
 				continue
 			if m.get("classes") is Array and not (m.classes as Array).any(func(k): return Effects.class_level(ch, str(k)) > 0):
 				continue  # only for these classes (2014's talismans: a cleric or paladin)
+			if m.get("not_dwarf", false) and RegEx.create_from_string("(?i)dwarf|duergar").search(str(U.dg(ch, "identity").get("species", ""))) != null:
+				continue  # a Belt of Dwarvenkind's second half: "if you aren't a dwarf"
 			var c: Dictionary = m.duplicate()
 			c["from"] = it.get("name")
 			out.append(c)

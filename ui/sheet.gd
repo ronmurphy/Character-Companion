@@ -1167,7 +1167,22 @@ func item_switch(id: String, on: bool) -> String:
 		return said
 	var e := ItemPlay.switch_entry(ItemPlay.switch_fam(str(it.name)), ItemPlay.year_of(ch))
 	_toast(str(it.name), [[str(e.get("text", "")) if on else "Off.", t.text]] + ([[said, t.text2]] if said != "" else []), "")
+	if on and str(it.name).begins_with("Robe of Scintillating Colors"):
+		_dazzles()
 	return said
+
+# Those in the robe's bright light as it starts: a DC 15 Wisdom save each on the DM's card, or Stunned until it ends.
+func _dazzles() -> void:
+	if not _area_wanted():
+		return
+	var sp: Dictionary = ItemSpells.power_of("Dazzling Hues", _rules()).merged({"computed": {"dc": 15}})
+	var area := Area.of_spell(sp, 0).merged({"title": "Robe of Scintillating Colors · WIS DC 15 or Stunned", "pick": true}, true)
+	await _bring_map()
+	var place: Dictionary = await AreaPlace.ask(get_tree(), t, area, 0)
+	if place.has("skip"):
+		place = await MapStill.ask_area(get_tree(), t, ch, area)
+	if place.has("origin") and is_inside_tree():
+		_send_area(sp, place, 0, "", _sc_how(sp, sp.sc, sp.sc.cond).merged({"save_only": true}))
 
 # Which of the four sizes a Carpet of Flying is: the DM's pick, kept on the carpet (the item's "flies"), so it's asked
 # only out of a fight once it's known.
@@ -1192,6 +1207,7 @@ func _rod_form(id: String) -> void:
 # Drink a potion that lasts (the item card, or the turn's Bonus or Action list): one is used up and
 # its effect is in play (core/item_play.gd). Resistance asks for the type first: the DM's choice.
 # Returns false when nothing was drunk.
+var drunk := {}  # the last one's record, for the turn's Undo
 func drink_item(id: String) -> bool:
 	var it = Play.item(ch, id)
 	if not (it is Dictionary) or int(U.num(it.get("quantity", 1))) <= 0:
@@ -1230,6 +1246,7 @@ func drink_item(id: String) -> bool:
 		_toast(str(it.name), "It's a %s now, for good." % str(blade.name), "", 6.0)
 		return true
 	var r: Dictionary = ItemPlay.drink(ch, it, pick, _fight_id(), maxi(0, _fight_round()), str(blade.id) if blade is Dictionary else "")
+	drunk = r.rec
 	var lines := [[ItemPlay.text_of(ch, r.rec), t.text]]
 	if int(r.temp) > 0:
 		lines.append(["You gain %d temporary HP" % int(r.temp) if Play.give_temp(ch, int(r.temp), str(r.rec.key)) else "Your temporary HP are already %d or more: they stay" % int(r.temp), t.accent])
@@ -2876,6 +2893,9 @@ func _target_fx(a := {}) -> Dictionary:
 			ex["not_seen"] = "%s can't see %s %s" % [its_name, "it" if steed else "you", "in the dark" if sees.not_seen == "dark" else "from that far"]
 	var r: Dictionary = load("res://core/attack_mode.gd").mode([], conds, gap, false, str(tg.get("name", "the target")), ex)
 	var dis: Array = own + r.dis
+	var its_block: Dictionary = load("res://core/monsters.gd").of(tg)
+	if not steed and ItemRules.demon_curse(ch, its_block) != "":
+		dis.append(ItemRules.demon_curse(ch, its_block))
 	if load("res://core/monsters.gd").blurred(tg, conds.map(func(c): return str(c.n))):
 		dis.append("%s is blurred" % str(tg.get("name", "the target")))
 	if steed:
@@ -2888,6 +2908,8 @@ func _target_fx(a := {}) -> Dictionary:
 	var vx := _vex_fx(net)
 	if not vx.is_empty():
 		adv.append(vx.why)
+	if ItemRules.elemental_ring(ch, its_block) != "":
+		adv.append(ItemRules.elemental_ring(ch, its_block))
 	# 2014's True Strike: "on your next turn, you gain advantage on your first attack roll against the target".
 	var ts := U.dg(Play._state(ch), "strikeAt")
 	var struck: bool = Play.concentration(ch) == "True Strike" and not opp and net.is_my_turn() and not ts.is_empty() and str(ts.get("id", "")) == str(tg.get("id", "")) \
@@ -5021,7 +5043,7 @@ func _drink_heals() -> void:
 	var r: Array = await _roll_text_real("1d" + got, "Lifedrinker (a Hit Die)")
 	if r.is_empty() or Play.spend_hit_dice(ch, int(got), 1) < 1:
 		return
-	var back := Play.hit_die_hp(ch, int(r[1]))
+	var back := Play.hit_die_hp(ch, int(r[1]), int(got))
 	Play.heal(ch, back)
 	_changed()
 	_toast("Lifedrinker", [["%s, and Constitution: %d HP back" % [str(r[0]), back], t.success]], [["+%d" % back, t.success]])
@@ -6927,7 +6949,7 @@ func _hd_fill(v: VBoxContainer, st: Dictionary, holder: Control) -> void:
 		_dice_go()
 		var got := 0
 		for x in str(r.text).get_slice("(", 1).get_slice(")", 0).split(","):
-			got += Play.hit_die_hp(ch, int(x.strip_edges()))
+			got += Play.hit_die_hp(ch, int(x.strip_edges()), int(st.die))
 		st.rolls.append({"die": int(st.die), "n": int(st.n), "text": str(r.text), "hp": got})
 		st.n = 0
 		_song_roll(st)
@@ -6945,7 +6967,7 @@ func _hd_fill(v: VBoxContainer, st: Dictionary, holder: Control) -> void:
 				roll_hit_dice_app(st)
 				again.call()
 			return
-		st.rolls.append({"die": int(st.die), "n": n, "text": "%dd%d (your dice: %d)" % [n, int(st.die), int(r.n)], "hp": Play.hit_dice_hp(ch, int(r.n), n)})
+		st.rolls.append({"die": int(st.die), "n": n, "text": "%dd%d (your dice: %d)" % [n, int(st.die), int(r.n)], "hp": Play.hit_dice_hp(ch, int(r.n), n, int(st.die))})
 		st.n = 0
 		await _song_roll(st, true)
 		if is_instance_valid(holder):
@@ -7010,7 +7032,7 @@ func roll_hit_dice_app(st: Dictionary) -> void:
 	var r: Dictionary = Play.roll("%dd%d" % [int(st.n), int(st.die)])
 	var got := 0
 	for x in str(r.text).get_slice("(", 1).get_slice(")", 0).split(","):
-		got += Play.hit_die_hp(ch, int(x.strip_edges()))
+		got += Play.hit_die_hp(ch, int(x.strip_edges()), int(st.die))
 	st.rolls.append({"die": int(st.die), "n": int(st.n), "text": str(r.text), "hp": got})
 	st.n = 0
 	_song_roll(st)
@@ -11287,6 +11309,12 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 	if went and e.get("spare", false) == true:  # 2014's javelin, hurled: its own hit has 4d6 more (core/item_play.gd SWITCHES)
 		ItemPlay.set_switch(ch, Play.item(ch, str(o.id)), true, _fight_id(), maxi(0, _fight_round()))
 		_changed()
+	if went and str(o.item).begins_with("Gem of Brightness"):
+		ItemPlay.end(ch, "sw:" + str(o.id))  # its light: "until you use another function of the gem"
+		var gem = Play.item(ch, str(o.id))
+		if gem is Dictionary and int(ItemSpells.charges(gem)[0]) <= 0:
+			gem.merge({"name": "Jewel (a spent Gem of Brightness)", "magic": false, "rarity": null, "charges": null, "description": "A nonmagical jewel worth 50 gp."}, true)
+		_changed()
 	if went and o.more.get("bursts") is Array:
 		await _bursts(o)
 	if went and int(U.num(e.item.get("n", 0))) > 0:  # (a Staff of the Woodlands' Pass without Trace is free: no charge was its last)
@@ -12058,6 +12086,8 @@ func _toggle_equip(id: String) -> void:
 
 func _equip(id: String, on: bool) -> Array:
 	var it: Dictionary = Play.item(ch, id)
+	if _stuck(id, on):
+		return []
 	var off: Array = Play.set_equipped(ch, id, on)
 	if str(Don.later(ch).get("id", "")) == id:
 		if not on:
@@ -12068,6 +12098,13 @@ func _equip(id: String, on: bool) -> Array:
 		_toast(str(it.get("name", "")), "Took off %s: one at a time." % " and ".join(off), "")
 	return off
 
+# Cursed armor in the way: said, and nothing changes.
+func _stuck(id: String, on: bool) -> bool:
+	var no := Play.stuck(ch, id, on)
+	if no != "":
+		_toast(no, "It's cursed: it can't come off until Remove Curse or the like (Curse lifted, on its card).", "", 6.0)
+	return no != ""
+
 # ---------- armor and shields in a fight (core/don.gd; the user's pick A, 2026-12-25) ----------
 
 # In a fight that's under way, this player's: putting armor or a shield on, or off, takes time.
@@ -12075,6 +12112,8 @@ func _don_asks() -> bool:
 	return not Don.fight(_table()).is_empty()
 
 func _don(id: String, on: bool) -> void:
+	if _stuck(id, on):
+		return
 	var it: Dictionary = Play.item(ch, id)
 	var net = _table()
 	var name := str(it.get("name", ""))
@@ -12673,13 +12712,13 @@ func _item_build(v: VBoxContainer) -> void:
 				note.label_settings.font_color = t.accent
 				return
 			if not Play.set_attuned(ch, _item_id, not att):
-				note.text = "You're attuned to another one of these: one copy at a time." if Play.copy_attuned(ch, _item_id) else "All %d attunement slots are taken. End one first." % Play.attune_max(ch)
+				note.text = "It's cursed: only once the curse is lifted." if att else "You're attuned to another one of these: one copy at a time." if Play.copy_attuned(ch, _item_id) else "All %d attunement slots are taken. End one first." % Play.attune_max(ch)
 				note.label_settings.font_color = t.danger
 				return
 			_gear_save()
 			_pop_redraw()), K.expand(K.center_v(note))]))
 	if ItemRules.curses(it) and (U.truthy(it.get("cursed")) or U.truthy(it.get("attuned"))):  # on or off, until it's lifted
-		v.add_child(K.HB(8, [K.expand(K.center_v(K.L("Cursed, worn or not, until Remove Curse or the like.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))),
+		v.add_child(K.HB(8, [K.expand(K.center_v(K.L("Cursed%s until Remove Curse or the like." % (", worn or not," if ItemRules.PICKS.has(ItemRules.family(str(it.name))) else ""), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))),
 			_small_btn("Curse lifted", func():
 				Play.lift_curse(ch, _item_id)
 				_gear_save()
@@ -12779,6 +12818,8 @@ func _move_to(where: String) -> void:
 			elif str(Don.later(ch).get("id", "")) == id:
 				Don.later(ch)["box"] = l.box
 				_gear_save()
+		return
+	if (where == "eq") != U.truthy(it.get("equipped")) and _stuck(_item_id, where == "eq"):
 		return
 	if where == "eq":
 		Play.move_item(ch, _item_id, null)  # worn or in hand: out of its bag (Duet: armour from a Bag of Holding weighed 0)

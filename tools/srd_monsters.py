@@ -258,6 +258,19 @@ ADDED = {
         "group": "creature", "ed": "2024"},
 }
 
+# 2014's Deck of Many Things names it "the accompanying stat block" (SRD 5.1 p. 218): not among 5e-bits' monsters.
+# Its hit points are half its summoner's: 20 here for the DM to change on the token.
+ADDED_14 = {
+    "avatar-of-death": {"name": "Avatar of Death", "size": "Medium", "type": "undead", "alignment": "neutral evil", "ac": 20, "hp": 20, "hp_roll": "half its summoner's maximum: set it", "speed": "60 ft., fly 60 ft. (hover)",
+        "abilities": [16, 16, 16, 16, 16, 16], "cr": 0, "xp": 0, "prof": 2, "senses": "darkvision 60 ft., truesight 60 ft., passive perception 13", "languages": "all languages known to its summoner",
+        "immune": "necrotic, poison", "cond_immune": "Charmed, Frightened, Paralyzed, Petrified, Poisoned, Unconscious",
+        "traits": [{"name": "Incorporeal Movement", "desc": "The avatar can move through other creatures and objects as if they were difficult terrain. It takes 5 (1d10) force damage if it ends its turn inside an object."},
+            {"name": "Turning Immunity", "desc": "The avatar is immune to features that turn undead."}],
+        "actions": [{"name": "Reaping Scythe", "desc": "The avatar sweeps its spectral scythe through a creature within 5 feet of it, dealing 7 (1d8 + 3) slashing damage plus 4 (1d8) necrotic damage.",
+            "dmg": [{"dice": "1d8+3", "type": "slashing"}, {"dice": "1d8", "type": "necrotic"}]}],
+        "group": "monster"},
+}
+
 
 # What SRD 5.2.1 says beside a monster's spell ("Fireball (level 5 version)"), which 5e-bits leaves out
 # (read from the PDF, 2026-12-25). Written into the text of its Spellcasting.
@@ -466,6 +479,8 @@ def fix(monsters, year):
     _no_false_hits(monsters)
     if year == "2014":
         _half_swarms(monsters)
+        for k, o in ADDED_14.items():
+            monsters.setdefault(k, o)
     if year == "2024":
         _notes(monsters)
         for k, o in ADDED.items():

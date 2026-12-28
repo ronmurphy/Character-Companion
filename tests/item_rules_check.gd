@@ -156,7 +156,7 @@ func worn_items(y: String) -> void:
 	var dc: Dictionary = Rules.compute(d)
 	ok(y + " Belt of Dwarvenkind: CON 19 +2 stops at 20", int(dc.abilities.con.score) == 20, dc.abilities.con)
 	ok(y + " Belt of Dwarvenkind: darkvision and poison resistance", sense(dc, "Darkvision") == 60 and "Poison" in dc.defenses.resistances)
-	ok(y + " Belt of Dwarvenkind: a save reminder", dc.defenses.advantages.any(func(a): return str(a).begins_with("Advantage on Saving Throws against poison")), dc.defenses.advantages)
+	ok(y + " Belt of Dwarvenkind: a save reminder", dc.defenses.advantages.any(func(a): return str(a).begins_with("Advantage on Saving Throws " + ("against poison" if y == "2014" else "to avoid or end Poisoned"))), dc.defenses.advantages)
 	# Bracers of Archery: proficient, +2 damage with a longbow; Bracers of Defense: +2 AC, not with a shield.
 	var a := hero(y)
 	wear(a, "Bracers of Archery")

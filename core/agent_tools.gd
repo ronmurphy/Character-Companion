@@ -583,6 +583,7 @@ static func _error_help(e: String) -> String:
 		"not_enough": return "Not enough coins."
 		"attunement_full": return "Already attuned to 3 items."
 		"attune_who": return "The rules keep that item for someone else (a class, a spellcaster, a dwarf, an alignment: its text says). Tell the player; if their DM allows it, propose it again with anyway: true."
+		"cursed": return "It's cursed: it can't come off, nor its attunement end, until the curse is lifted (Curse lifted on the item's card)."
 		"attuned_to_a_copy": return "Already attuned to another copy of that item: one at a time."
 		"no_change": return "That wouldn't change anything."
 		"unknown_op", "bad_op", "bad_ops": return OPS_HELP

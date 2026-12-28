@@ -8438,6 +8438,10 @@ func save_more(ab: String, h := {}) -> Dictionary:
 		out["dis"] = ["Heightened Spell"]  # a sorcerer's Metamagic (core/metamagic.gd)
 	if h.get("sight", false) == true:
 		out["dis"] = out.get("dis", []) + ["%s is in sight" % str(h.get("from", "It"))]
+	var by := table_token(str(h.get("from_id", "")))
+	var curse: String = load("res://core/item_rules.gd").demon_curse(ch, Monsters.of(by if by.size() else h))  # (h has its art)
+	if curse != "":
+		out["dis"] = out.get("dis", []) + [curse]
 	return out
 
 # ---------- a bard's Countercharm (SRD 5.1 p. 13, 5.2 p. 33) ----------

@@ -160,7 +160,7 @@ func spell_table(y: String) -> void:
 		[ItemSpells.least(cw[0]), ItemSpells.most(cw[0])] if cw.size() else cw)
 	var rid := add(ch, "Ring of Elemental Command", false)
 	var no_plane := ItemSpells.options(ch).filter(func(o): return str(o.id) == rid).map(func(o): return str(o.spell))
-	ok(y + " Elemental Command with no plane: only what every ring has", no_plane == (["Dominate Monster"] if y == "2014" else []), no_plane)
+	ok(y + " Elemental Command with no plane: only what every ring has", no_plane == (["Dominate Monster"] if y == "2014" else ["Elemental Compulsion"]), no_plane)
 	ok(y + " its plane is the DM's pick", load("res://core/item_rules.gd").choices("Ring of Elemental Command") == ["Air", "Earth", "Fire", "Water"])
 	Play.item(ch, rid)["name"] = "Ring of Elemental Command (Fire)"
 	var fire := ItemSpells.options(ch).filter(func(o): return str(o.id) == rid).map(func(o): return str(o.spell))
@@ -531,7 +531,7 @@ func _init() -> void:
 			var e := ItemPlay.switch_entry(k, y)
 			ok("%s %s: text and turns" % [y, k], str(e.get("text", "")) != "" and str(e.get("on", "")) in ["bonus", "action", "free"] and str(e.get("off", "")) in ["bonus", "action", "free"], e)
 		for k in ItemPlay.POTIONS:
-			if k in ["Potion of Invulnerability"] and y == "2014":
+			if k in ["Potion of Invulnerability", "Elixir of Health", "Potion of Vitality"] and y == "2014":
 				continue
 			ok("%s %s: text" % [y, k], str(ItemPlay.potion_entry(k, y).get("text", "")) != "")
 

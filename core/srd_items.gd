@@ -486,6 +486,11 @@ static func _fixed(list: Array, year: String, texts: Dictionary) -> Array:
 						out.append(m.merged({"name": "Dragon Slayer (%s)" % w[0], "base": w[0], "mods": [["bonus", "magic", 1]]}, true))
 				_gone[year].append(m)
 				continue
+			if n == "Horn of Valhalla":  # "Rare (Silver or Brass), Very Rare (Bronze), or Legendary (Iron)": a row for each, as 2014's
+				for h in [["Silver", "rare"], ["Brass", "rare"], ["Bronze", "very rare"], ["Iron", "legendary"]]:
+					out.append(m.merged({"name": "%s (%s)" % [n, h[0]], "rarity": h[1]}, true))
+				_gone[year].append(m)
+				continue
 			if n == "Spell Scroll":
 				m["words"] = SCROLL_2024
 			elif n == "Mysterious Deck":

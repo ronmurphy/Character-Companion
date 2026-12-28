@@ -21067,6 +21067,58 @@
 				}
 			],
 			"group": "monster"
+		},
+		"avatar-of-death": {
+			"name": "Avatar of Death",
+			"size": "Medium",
+			"type": "undead",
+			"alignment": "neutral evil",
+			"ac": 20,
+			"hp": 20,
+			"hp_roll": "half its summoner's maximum: set it",
+			"speed": "60 ft., fly 60 ft. (hover)",
+			"abilities": [
+				16,
+				16,
+				16,
+				16,
+				16,
+				16
+			],
+			"cr": 0,
+			"xp": 0,
+			"prof": 2,
+			"senses": "darkvision 60 ft., truesight 60 ft., passive perception 13",
+			"languages": "all languages known to its summoner",
+			"immune": "necrotic, poison",
+			"cond_immune": "Charmed, Frightened, Paralyzed, Petrified, Poisoned, Unconscious",
+			"traits": [
+				{
+					"name": "Incorporeal Movement",
+					"desc": "The avatar can move through other creatures and objects as if they were difficult terrain. It takes 5 (1d10) force damage if it ends its turn inside an object."
+				},
+				{
+					"name": "Turning Immunity",
+					"desc": "The avatar is immune to features that turn undead."
+				}
+			],
+			"actions": [
+				{
+					"name": "Reaping Scythe",
+					"desc": "The avatar sweeps its spectral scythe through a creature within 5 feet of it, dealing 7 (1d8 + 3) slashing damage plus 4 (1d8) necrotic damage.",
+					"dmg": [
+						{
+							"dice": "1d8+3",
+							"type": "slashing"
+						},
+						{
+							"dice": "1d8",
+							"type": "necrotic"
+						}
+					]
+				}
+			],
+			"group": "monster"
 		}
 	}
 }

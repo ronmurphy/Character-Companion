@@ -40,8 +40,10 @@ const WORN := {
 	"Periapt of Proof against Poison": {"all": [["immunity", "poison", null], ["immunity", "poisoned", null]]},
 	"Ring of Warmth": {"2014": [["resistance", "cold", null]], "2024": [["reduce", "cold", null, {"dice": "2d8"}]]},
 	"Boots of the Winterlands": {"all": [["resistance", "cold", null]]},
-	"Belt of Dwarvenkind": {"all": [["bonus", "constitution-score", 2, {"max": 20}], ["sense", "darkvision", 60], ["resistance", "poison", null],
-		["advantage", "saving-throws", null, {"restriction": "against poison"}]], "2024": [["language", "dwarvish", null]]},
+	"Belt of Dwarvenkind": {"all": [["bonus", "constitution-score", 2, {"max": 20}], ["advantage", "persuasion", null, {"restriction": "with dwarves"}],
+			["sense", "darkvision", 60, {"not_dwarf": true}], ["resistance", "poison", null, {"not_dwarf": true}]],
+		"2014": [["language", "dwarvish", null, {"not_dwarf": true}], ["advantage", "saving-throws", null, {"restriction": "against poison", "not_dwarf": true}]],
+		"2024": [["language", "dwarvish", null], ["advantage", "saving-throws", null, {"restriction": "to avoid or end Poisoned", "not_dwarf": true}]]},
 	"Mantle of Spell Resistance": {"all": [["advantage", "saving-throws", null, {"restriction": "against spells"}]]},
 	"Scarab of Protection": {"all": [["advantage", "saving-throws", null, {"restriction": "against spells"}]]},
 	"Ring of Spell Turning": {"2014": [["advantage", "saving-throws", null, {"restriction": "against a spell that targets only you (not an area)"}]],
@@ -164,7 +166,14 @@ static func _mod(row: Array, from: String, needs: bool) -> Dictionary:
 
 # Attuning to it curses you until the curse is lifted, on or off (both years; core/play.gd set_attuned, lift_curse).
 static func curses(it: Dictionary) -> bool:
-	return family(str(it.get("name", ""))) == "Armor of Vulnerability"
+	return family(str(it.get("name", ""))) in ["Armor of Vulnerability", "Berserker", "Demon Armor"]
+
+# What a Ring of Elemental Command does while worn, by its plane. 2014's others come once you've helped slay one of its
+# elementals, as its spells do (core/item_spells.gd).
+const RING := {
+	"2014": {"Air": [["language", "auran", null]], "Earth": [["language", "terran", null]], "Fire": [["language", "ignan", null], ["resistance", "fire", null]], "Water": [["language", "aquan", null]]},
+	"2024": {"Air": [["language", "auran", null], ["resistance", "lightning", null], ["set", "innate-speed-flying", "walk"]], "Earth": [["language", "terran", null], ["resistance", "acid", null]],
+		"Fire": [["language", "ignan", null], ["immunity", "fire", null]], "Water": [["language", "aquan", null], ["set", "innate-speed-swimming", 60]]}}
 
 # What item `it` does while worn, for a character playing by `year`'s rules: [modifier…].
 static func worn(it: Dictionary, year: String) -> Array:
@@ -176,6 +185,9 @@ static func worn(it: Dictionary, year: String) -> Array:
 	var e: Dictionary = WORN.get(fam, {})
 	for row in e.get("all", []) + e.get(year, []):
 		out.append(_mod(row, name, needs))
+	if fam == "Ring of Elemental Command":
+		for row in RING[year].get(load("res://core/item_spells.gd").plane_of(name), []):
+			out.append(_mod(row, name, needs))
 	if PICKS.has(fam):
 		var ty := picked(it)
 		if ty != "" and fam != "Potion of Resistance":  # the potion's lasts an hour once drunk
@@ -296,8 +308,8 @@ const RIDERS := {
 			["6d8", "slashing", {"crit": true, "nat": true, "if": "its head can't come off (none, immune to slashing, legendary actions, or too big)"}]],
 		"2024": [["", "", {"crit": true, "nat": true, "note": "Off with a head, if it has one: it dies if it can't live without it"}],
 			["30", "slashing", {"crit": true, "nat": true, "if": "its head can't come off (none, immune to slashing, or too big; Legendary Resistance can save it)"}]]},
-	"Nine Lives Stealer": {"2014": [["", "", {"crit": true, "note": "Under 100 HP: DC 15 Constitution save or it's slain (constructs and undead are immune); the sword loses a charge"}]],
-		"2024": [["", "", {"crit": true, "nat": true, "note": "Under 100 HP: DC 15 Constitution save or it's slain (constructs and undead succeed); the weapon loses a charge"}]]},
+	"Nine Lives Stealer": {"2014": [["", "", {"crit": true, "note": "Under 100 HP: DC 15 Constitution save or it's slain (constructs and undead are immune). Slain: spend a charge (Use, on the sword's card)"}]],
+		"2024": [["", "", {"crit": true, "nat": true, "note": "Under 100 HP: DC 15 Constitution save or it's slain (constructs and undead succeed). Slain: spend a charge (Use, on the weapon's card)"}]]},
 }
 
 # Which RIDERS family a weapon's name is ("Flame Tongue Longsword", "Longsword of Life Stealing",
@@ -323,6 +335,9 @@ static func riders(it: Dictionary, year: String) -> Array:
 	if U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
 		return []
 	var e: Dictionary = RIDERS.get(rider_family(str(it.get("name", ""))), {})
+	var left: Array = load("res://core/item_spells.gd").charges(it)
+	if rider_family(str(it.get("name", ""))) == "Nine Lives Stealer" and int(left[1]) > 0 and int(left[0]) <= 0:
+		return []  # "When the sword has no charges remaining, it loses this property", both years
 	var out := []
 	for row in e.get("all", []) + e.get("2024" if year == "2024" else "2014", []):
 		var r := {"name": str(it.get("name", "")), "id": str(it.get("id", "")), "dice": str(row[0]), "type": str(row[1])}
@@ -403,9 +418,27 @@ static func weapon_of(it: Dictionary) -> Dictionary:
 		w["properties"] = U.ag(w, "properties").filter(func(p): return p != "Ammunition")
 	return w
 
+# A Demon Armor's curse, both years: "disadvantage on attack rolls against demons and on saving throws against their
+# spells and special abilities", attuned or not, until the curse is lifted. st: the creature's stat block. "" for no.
+static func demon_curse(ch: Dictionary, st: Dictionary) -> String:
+	var on := U.ag(ch, "items").any(func(it): return it is Dictionary and U.truthy(it.get("equipped")) and (U.truthy(it.get("cursed")) or U.truthy(it.get("attuned"))) and family(str(it.get("name", ""))) == "Demon Armor")
+	return "Demon Armor, against a demon" if on and load("res://core/save_edge.gd")._is(st, "demon") else ""
+
+# A Ring of Elemental Command: advantage on attacks against an elemental, and disadvantage on its against you. 2014:
+# only "elementals from the linked plane", by our ruling those that speak its tongue. Its name, "" for none.
+static func elemental_ring(ch: Dictionary, st: Dictionary) -> String:
+	if not load("res://core/save_edge.gd")._is(st, "elemental"):
+		return ""
+	for it in U.ag(ch, "items"):
+		if it is Dictionary and family(str(it.get("name", ""))) == "Ring of Elemental Command" and U.truthy(it.get("equipped")) and U.truthy(it.get("attuned")):
+			var tongue: String = {"Air": "Auran", "Earth": "Terran", "Fire": "Ignan", "Water": "Aquan"}.get(load("res://core/item_spells.gd").plane_of(str(it.name)), "-")
+			if load("res://core/edition.gd").is_2024(ch) or str(st.get("languages", "")).contains(tongue):
+				return "Ring of Elemental Command"
+	return ""
+
 # What a character's worn items do to an attack against them (the DM's monster card, ui/dm_card.gd
 # adv_rules), both years: {dis: [why] (Cloak of Displacement: not while incapacitated or unable to
-# move, nor after damage until the start of their next turn: state.displacedOff), ac: more AC
+# move, 2024 at a Speed of 0, nor after damage until the start of their next turn: state.displacedOff), ac: more AC
 # (Arrow-Catching Shield, +2 against ranged attacks), spell: it's a spell attack (Spellguard Shield), no_crit: the armour that turns a critical hit
 # into a normal one (Adamantine), or ""}.
 const NO_MOVE := ["Grappled", "Incapacitated", "Paralyzed", "Petrified", "Restrained", "Stunned", "Unconscious"]
@@ -415,7 +448,9 @@ static func against_you(ch: Dictionary, ranged: bool, conds: Array, who: String,
 		out.dis.append("%s's Spellguard Shield" % who)
 	var st = ch.get("state")
 	var hurt: bool = st is Dictionary and U.truthy(st.get("displacedOff"))
-	if not wearing(ch, "Cloak of Displacement").is_empty() and not hurt and not conds.any(func(c): return str(c) in NO_MOVE):
+	var P = load("res://core/play.gd")
+	var no_go: Array = P.SPEED_ZERO if load("res://core/edition.gd").is_2024(ch) else NO_MOVE
+	if not wearing(ch, "Cloak of Displacement").is_empty() and not hurt and P.speed_zero(ch) == "" and not conds.any(func(c): return str(c) in no_go):
 		out.dis.append("%s's Cloak of Displacement" % who)
 	for n in load("res://core/item_play.gd").against(ch, by):  # a Robe of Scintillating Colors dazzling (core/item_play.gd)
 		out.dis.append("%s's %s" % [who, n])

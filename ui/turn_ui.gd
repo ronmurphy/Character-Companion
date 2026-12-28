@@ -3936,7 +3936,7 @@ func _drink_lasting(e: Dictionary) -> bool:
 		net.turn_use("action", what)
 	else:
 		_bonus_mark("bonus", what)
-	_bonus_undo_keep({"what": what, "item": str(e.item), "drank": key, "turn": "action" if act else ""})
+	_bonus_undo_keep({"what": what, "item": str(e.item), "drank": key, "cured": sh.drunk, "turn": "action" if act else ""})
 	_bonus_saved()
 	return true
 
@@ -4711,6 +4711,7 @@ func _bonus_undo_said(u: Dictionary, of: String, tu: Dictionary) -> String:
 		for dev in U.ag(U.dg(u, "drank_on"), "devs"):  # the friends it was on too (Dust of Disappearance)
 			net.take_back_buff(str(dev), str(u.drank_on.name))
 		back.append("its effect")
+	ItemPlay.undrink(ch, U.dg(u, "cured"))
 	if u.get("dash", false):
 		tu.dash = maxi(0, int(tu.get("dash", 0)) - 1)
 		var i: int = tu.did.find("Dash")

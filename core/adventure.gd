@@ -456,7 +456,7 @@ static func short_rest(ch: Dictionary, share := 0.0) -> Dictionary:
 		if dice.is_empty() or lost <= 0 or (lost < int(dice[0].die) / 2 + 1 and top - lost >= top * share):
 			break
 		Play.spend_hit_dice(ch, int(dice[0].die), 1)
-		var n := Play.hit_die_hp(ch, randi_range(1, int(dice[0].die)))
+		var n := Play.hit_die_hp(ch, randi_range(1, int(dice[0].die)), int(dice[0].die))
 		Play.heal(ch, n)
 		out.n += 1
 		out.hp += mini(n, lost)

@@ -5350,7 +5350,7 @@ static func monster_pic(key: String) -> Texture2D:
 const STAND_IN := {"werewolf-wolf": "wolf", "wererat-rat": "giant-rat", "wereboar-boar": "boar", "weretiger-tiger": "tiger",
 	"werebear-bear": "brown-bear", "vampire-bat": "bat", "giant-rat-diseased": "giant-rat", "swarm-of-bats": "bat",
 	"swarm-of-rats": "rat", "swarm-of-ravens": "raven", "swarm-of-spiders": "spider", "swarm-of-poisonous-snakes": "poisonous-snake",
-	"swarm-of-centipedes": "giant-centipede", "swarm-of-wasps": "giant-wasp", "ogre-zombie": "zombie", "minotaur-skeleton": "skeleton",
+	"swarm-of-centipedes": "giant-centipede", "swarm-of-wasps": "giant-wasp", "ogre-zombie": "zombie", "minotaur-skeleton": "skeleton", "avatar-of-death": "wraith",
 	# The 2024 rules' renamed creatures (SRD 5.2); its new ones have their own (sheet 12, docs/token-art).
 	"animated-flying-sword": "flying-sword", "animated-rug-of-smothering": "rug-of-smothering", "azer-sentinel": "azer",
 	"bugbear-warrior": "bugbear", "centaur-trooper": "centaur", "cultist-fanatic": "cult-fanatic", "giant-venomous-snake": "giant-poisonous-snake",

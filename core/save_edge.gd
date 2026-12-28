@@ -33,6 +33,7 @@ const KINDS := {
 	"Dominate Beast": {"both": {"only": "beast", "fight": true}},
 	"Dominate Monster": {"both": {"fight": true}},
 	"Dominate Person": {"both": {"only": "humanoid", "fight": true}},
+	"Elemental Compulsion": {"both": {"only": "elemental"}},
 	"Ensnaring Strike": {"2024": {"adv": ["big"]}},
 	"Flesh to Stone": {"2014": {"none": ["inorganic"]}, "2024": {"ok": ["construct"]}},
 	"Hold Monster": {"2014": {"none": ["undead"]}},
@@ -56,6 +57,9 @@ const KINDS := {
 # Flesh to Stone): the stat blocks don't say, so by their names. The DM's tap decides the others.
 const INORGANIC := ["animated armor", "flying sword", "clay golem", "stone golem", "iron golem", "shield guardian", "earth elemental", "gargoyle"]
 
+# "fiend (demon)" in the book, both years: the app's stat blocks have only "fiend", so by their names.
+const DEMONS := ["balor", "dretch", "glabrezu", "hezrou", "marilith", "nalfeshnee", "quasit", "vrock"]
+
 static func kind(spell: String, year: String) -> Dictionary:
 	var k: Dictionary = KINDS.get(SrdSpells.called(spell), {})
 	return k.get(year, k.get("both", {}))
@@ -65,6 +69,8 @@ static func _is(st: Dictionary, what: String) -> bool:
 	match what:
 		"inorganic":
 			return str(st.get("name", "")).to_lower() in INORGANIC
+		"demon":
+			return ty.contains("demon") or str(st.get("name", "")).to_lower() in DEMONS
 		"shapechanger":
 			return ty.contains("shapechanger") or _named(st, "traits", "shapechanger") or _named(st, "bonus", "shape-shift") or _named(st, "actions", "shape-shift")
 		"charm-proof":

@@ -25,7 +25,7 @@ const SrdSpells := preload("res://core/srd_spells.gd")
 #     at once) · per_level (charges per spell level) · max_level · self (only on you) · dawn (once a
 #     dawn) · times (that many a dawn) · bonus (cast as a bonus action, whatever the spell takes) · gem (the
 #     Helm of Brilliance's, one each: GEMS) · tear (again before dawn: 20% more each time that it tears) · note
-#     · drunk (only once that potion is drunk) · once (one cast, then the potion is over)
+#     · used_up (one of the item each time) · dc (its own) · drunk (only once that potion is drunk) · once (one cast, then the potion is over)
 #     · each (each extra charge, its dice again: the Ring of the Ram) · ft (it reaches only so far) · uncast (not
 #     cast: a bead thrown while raging) · bursts (20 in 100 that it explodes: dice and type, on you, the item gone).
 # A row whose name is in POWERS is a power of the item's own, not a spell.
@@ -414,6 +414,7 @@ const SPELLS := {
 				["Tsunami", 5, {"note": "Water ring"}],
 				["Wall of Ice", 3, {"note": "Water ring"}],
 				["Water Walk", 2, {"note": "Water ring"}],
+				["Elemental Compulsion", 0],
 			],
 		},
 	},
@@ -883,12 +884,17 @@ const SPELLS := {
 	# Only once it's drunk (core/item_play.gd POTIONS): the hour it lasts, or 2024's one cast.
 	"Potion of Animal Friendship": {"2014": {"dc": 13, "spells": [["Animal Friendship", 0, {"drunk": "Potion of Animal Friendship", "note": "at will while the potion lasts"}]]},
 		"2024": {"dc": 13, "spells": [["Animal Friendship", 0, {"drunk": "Potion of Animal Friendship", "once": true, "level": 3, "note": "once: you drank the potion"}]]}},
+	"Bead of Force": {"all": {"dc": 15, "spells": [["Bead of Force", 0, {"used_up": true}]]}},
+	"Iron Bands": {"all": {"atk": "dex", "spells": [["Bands of Binding", 0, {"dawn": true}]]}},
+	"Gem of Brightness": {"all": {"dc": 15, "note": "last charge spent: it's a nonmagical jewel worth 50 gp", "spells": [["Brilliant Beam", 1], ["Blinding Flare", 5]]}},
+	"Staff of Thunder and Lightning": {"all": {"dc": 17, "spells": [["Lightning Strike", 0, {"dawn": true}], ["Thunderclap", 0, {"dawn": true}]]}},
+	"Thunderous Greatclub": {"2024": {"dc": 15, "spells": [["Clap of Thunder", 0], ["Earthquake (Greatclub)", 0, {"dawn": true, "dc": 20}]]}},
+	"Nine Lives Stealer": {"all": {"dice": [8, 1], "power": [1, 1, "hit"], "spells": []}},  # Use on its card once it has slain (core/item_rules.gd RIDERS)
 	"Pearl of Power": {"all": {"spells": [["Regain a Slot", 0, {"dawn": true}]]}},
 	"Rope of Entanglement": {"all": {"dc": 15, "spells": [["Entangle with the Rope", 0]]}},
 }
 # Left out on purpose: the Wand of Wonder (its spell is random: the DM rolls on its table). What else the check of every item's text left out, and why:
 # ---- Checked and LEFT OUT (not a named spell cast by the user), for the record:
-# Staff of Thunder and Lightning (Lightning Strike/Thunderclap),
 # Staff of Swarming Insects Insect Cloud, Ring of Shooting Stars Ball Lightning/Lightning Spheres and Shooting Stars,
 # Ring of Djinni Summoning, Ring of Invisibility, Staff of Charming reflect enchantment, Chime of Opening 2014 (no spell named).
 # Named spell but not cast by the user: Elemental Gem and Bowl/Brazier/Censer/Stone of Commanding Elementals (2014: "as if you had cast conjure elemental"),
@@ -933,6 +939,24 @@ const POWERS := {
 	"Terrify": {"all": {"save": "wis", "range": {"origin": "Self", "feet": 0, "aoeType": "Sphere", "aoeValue": 30}, "sc": {"cond": ["Frightened"], "turns": 10, "not_me": true, "note": _AGAIN}}},
 	"Command Obedience": {"all": {"save": "wis", "range": {"origin": "Self", "feet": 0, "aoeType": "Sphere", "aoeValue": 120},
 		"sc": {"cond": ["Charmed"], "pick": true, "not_me": true, "note": "For 8 hours. Over if you or your friends harm it, or it's told to do something against its nature."}}},
+	"Bead of Force": {"all": {"save": "dex", "range": {"origin": "Ranged", "feet": 60, "aoeType": "Sphere", "aoeValue": 10}, "damage": {"dice": "5d4", "type": "force"},
+		"sc": {"fail": "trapped in a sphere of force for 1 minute (those who save, or are partly out of it, are pushed out)"}}},
+	"Bands of Binding": {"all": {"attack": "ranged", "range": {"origin": "Ranged", "feet": 60},
+		"sc": {"cond": ["Restrained"], "note": "Huge or smaller. Until you let it go (a bonus action), or the bands break (an action, a DC 20 Strength check: one try a day)."}}},
+	"Brilliant Beam": {"all": {"save": "con", "range": {"origin": "Ranged", "feet": 60}, "sc": {"cond": ["Blinded"], "turns": 10, "resave": true}}},
+	"Blinding Flare": {"all": {"save": "con", "range": {"origin": "Self", "feet": 0, "aoeType": "Cone", "aoeValue": 30}, "sc": {"cond": ["Blinded"], "turns": 10, "resave": true}}},
+	"Lightning Strike": {"all": {"save": "dex", "range": {"origin": "Self", "feet": 0, "aoeType": "Line", "aoeValue": 120}, "damage": {"dice": "9d6", "type": "lightning"},
+		"description": "Half as much damage on a success. A line 5 feet wide."}},
+	"Thunderclap": {"all": {"save": "con", "range": {"origin": "Self", "feet": 0, "aoeType": "Sphere", "aoeValue": 60}, "damage": {"dice": "2d6", "type": "thunder"},
+		"description": "Half as much damage on a success.", "sc": {"cond": ["Deafened"], "turns": 10, "not_me": true}}},
+	"Clap of Thunder": {"2024": {"save": "str", "range": {"origin": "Self", "feet": 0, "aoeType": "Cone", "aoeValue": 30}, "sc": {"cond": ["Prone"]}}},
+	"Earthquake (Greatclub)": {"2024": {"save": "dex", "range": {"origin": "Self", "feet": 0, "aoeType": "Sphere", "aoeValue": 50},
+		"sc": {"cond": ["Prone"], "note": "On the ground there. Concentrating: a DC 20 Constitution save too, or it's broken. Structures there take 50 bludgeoning. You may open a fissure too, 30 ft deep and 10 ft wide: the DM asks those on it."}}},
+	"Elemental Compulsion": {"2024": {"save": "wis", "range": {"origin": "Ranged", "feet": 60},
+		"sc": {"cond": ["Charmed"], "turns": 1, "till": "start", "note": "An Elemental. You say what it does with its move and action on its next turn."}}},
+	# The robe's switch (core/item_play.gd) sends it (ui/sheet.gd _dazzles).
+	"Dazzling Hues": {"all": {"save": "wis", "range": {"origin": "Self", "feet": 0, "aoeType": "Sphere", "aoeValue": 30},
+		"sc": {"cond": ["Stunned"], "turns": 1, "till": "end", "pick": true, "not_me": true, "note": "Those who can see you, until the end of your next turn."}}},
 	"Entangle with the Rope": {"all": {"save": "dex", "range": {"origin": "Ranged", "feet": 20},
 		"sc": {"cond": ["Restrained"], "note": "Until it gets free (an action, a DC 15 Strength or Dexterity check) or you let it go (a bonus action)."}}},
 }
@@ -1085,6 +1109,9 @@ static func options(ch: Dictionary) -> Array:
 		elif e.has("dice") and not (it.get("charges") is Dictionary):
 			it["charges"] = {"max": _rolled(it, "charges", 1, int(e.dice[0]), int(e.dice[1])), "used": 0, "resetText": NEVER, "reset": "other"}
 			ch2 = charges(it)
+		if str(e.get("atk", "")) == "dex":  # "your Dexterity modifier plus your proficiency bonus"
+			var c: Dictionary = load("res://core/engine.gd").compute(ch)
+			e["atk"] = int(c.abilities.dex.mod) + int(c.profBonus)
 		var plane := plane_of(name)
 		for row in e.get("spells", []):
 			var sp := power_of(str(row[0]), y)
@@ -1110,7 +1137,7 @@ static func options(ch: Dictionary) -> Array:
 			if more.get("tear", false):
 				more["torn"] = mini(100, 20 * int(U.dg(U.dg(ch, "state"), "itemDawn").get("%s:%s" % [id, str(row[0])], 0)))
 			out.append({"key": "%s:%s" % [id, str(row[0])], "id": id, "item": name, "spell": str(sp.name), "sp": sp, "cost": int(row[1]), "more": more,
-				"scroll": false, "dc": e.get("dc"), "atk": e.get("atk"), "left": ch2[0], "max": ch2[1], "off": unworn(it)})
+				"scroll": false, "dc": more.get("dc", e.get("dc")), "atk": e.get("atk"), "left": ch2[0], "max": ch2[1], "off": unworn(it)})
 	return out
 
 # The spell's level for `n` charges (n = cost: its lowest).
@@ -1182,7 +1209,7 @@ static func spell_entry(ch: Dictionary, o: Dictionary, n: int) -> Dictionary:
 	if o.more.get("each", false):  # each charge, its dice again, and 5 ft further (the Ring of the Ram)
 		e.damage["dice"] = "%dd%s" % [int(str(e.damage.dice).get_slice("d", 0)) * n, str(e.damage.dice).get_slice("d", 1)]
 		e.sc["fail"] = str(e.sc.fail) % (5 * n)
-	e["item"] = {"id": str(o.id), "key": str(o.key), "drunk": str(o.more.get("drunk", "")) if o.more.get("once", false) else "", "name": str(o.item), "n": n, "level": level_for(o, n), "scroll": o.scroll,
+	e["item"] = {"id": str(o.id), "key": str(o.key), "drunk": str(o.more.get("drunk", "")) if o.more.get("once", false) else "", "name": str(o.item), "n": n, "level": level_for(o, n), "scroll": o.scroll, "used_up": o.more.get("used_up", false),
 		"dawn": o.more.get("dawn", false) or o.more.get("tear", false) or int(o.more.get("times", 0)) > 0,
 		"times": 99 if o.more.get("tear", false) else maxi(1, int(o.more.get("times", 1))), "gem": str(o.more.get("gem", "")),
 		"dc": null if o.get("dc") == null or str(o.dc) == "yours" else int(o.dc),
@@ -1241,7 +1268,7 @@ static func unspend(ch: Dictionary, isp: Dictionary) -> String:
 			it = x
 	if not (it is Dictionary):
 		return ""
-	if isp.get("scroll", false):
+	if isp.get("scroll", false) or isp.get("used_up", false):
 		it["quantity"] = int(U.num(it.get("quantity", 0))) + 1
 		return "your %s" % str(it.get("name", "scroll"))
 	if str(isp.get("gem", "")) != "":
@@ -1271,7 +1298,7 @@ static func spend(ch: Dictionary, isp: Dictionary) -> bool:
 	if str(isp.get("drunk", "")) != "":  # 2024's Potion of Animal Friendship: its one cast
 		load("res://core/item_play.gd").drunk_done(ch, str(isp.drunk))
 		return true
-	if isp.get("scroll", false):
+	if isp.get("scroll", false) or isp.get("used_up", false):
 		if int(U.num(it.get("quantity", 1))) <= 0:
 			return false
 		it["quantity"] = int(U.num(it.get("quantity", 1))) - 1
@@ -1308,7 +1335,7 @@ static func can(ch: Dictionary, isp: Dictionary) -> bool:
 		return load("res://core/bonus.gd").left_of(ch, str(isp.res)) > 0
 	for x in U.ag(ch, "items"):
 		if str(x.get("id", "")) == str(isp.get("id", "")):
-			if isp.get("scroll", false):
+			if isp.get("scroll", false) or isp.get("used_up", false):
 				return int(U.num(x.get("quantity", 1))) > 0
 			if str(isp.get("gem", "")) != "" and int(gems(x).get(isp.gem, 0)) <= 0:
 				return false
@@ -1351,6 +1378,8 @@ static func line(o: Dictionary) -> String:
 		bits.append(("+%d to hit" % int(o.atk)) if str(o.atk) != "yours" else "your spell attack")
 	if o.scroll:
 		bits.append("used up when cast")
+	elif o.more.get("used_up", false):
+		bits.append("used up")
 	elif o.more.get("dawn", false):
 		bits.append("once a dawn")
 	elif o.more.has("gems"):

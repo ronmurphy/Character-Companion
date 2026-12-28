@@ -3111,7 +3111,10 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 			ex.foe_near = true  # a ranged attack with an enemy next to it (the target too), one who isn't down
 	# The target's worn items (core/item_rules.gd against_you): a Cloak of Displacement's
 	# disadvantage, an Arrow-Catching Shield's +2 AC against ranged attacks, Adamantine armour.
-	var worn: Dictionary = ItemRules.against_you(sh, ranged, tc, who, desc.contains("Spell Attack"), str(st.get("type", ""))) if not sh.is_empty() else {"dis": [], "ac": 0, "no_crit": ""}
+	var types := {}
+	for d in a.get("dmg", []):
+		types[str(d.get("type", ""))] = 1
+	var worn: Dictionary = ItemRules.against_you(sh, ranged, tc, who, spell_hit(a, types), str(st.get("type", ""))) if not sh.is_empty() else {"dis": [], "ac": 0, "no_crit": ""}
 	ex.dis_more.append_array(worn.dis)
 	# Reckless Attack on (core/effects.gd): attacks against them have advantage until their next turn
 	# (both years; Duet's SRD check, 2026-12-17: the toggle's "against" was never read).
@@ -3124,6 +3127,8 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 			if SaveEdge._is(st, k):
 				ex.dis_more.append("%s's Purity of Spirit" % who)
 				break
+	if ItemRules.elemental_ring(sh, st) != "":
+		ex.dis_more.append("%s's Ring of Elemental Command" % who)
 	# A Hunter's Multiattack Defense, once this creature has hit them this turn (core/class_play.gd).
 	if not sh.is_empty() and net != null and CP.multi_defense(sh, net._turn_key(), str(tk.get("id", "")), dev):
 		if load("res://core/edition.gd").is_2024(sh):
