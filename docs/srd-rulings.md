@@ -304,3 +304,10 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **A Carpet of Flying's size** is the DM's word, kept on the carpet: 60 ft until someone says.
 - **The free rules' traps** follow the table's year. 2014's damage by how bad a trap is starts at the party's average level;
   the DC filled in is 10, 13 or 18, from the table's 10-11, 12-15 and 16-20.
+- **Who may attune** is told, never refused: the DM may have ruled otherwise, so a second tap attunes all the same. With no
+  alignment on the sheet, an item for good or evil creatures says nothing.
+- **2014's Charge, Pounce and Trampling Charge**: the bonus attack at a Prone target is the DM's to take, the save's result
+  decides whether it's offered.
+- **2024's Chromatic Orb** asks where it leaps as soon as two dice match, before the DM has said whether it hit: closing the
+  question means it missed. With the player's own dice only the sum is known, so it asks whether two matched.
+- **Dust of Disappearance**: the user ticks who's within 10 ft; monsters and things in it are the DM's.

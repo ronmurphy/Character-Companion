@@ -16,6 +16,7 @@ const CombatLog := preload("res://ui/combat_log.gd")
 const Rules := preload("res://core/engine.gd")
 const Play := preload("res://core/play.gd")
 const Materials := preload("res://core/materials.gd")
+const Attune := preload("res://core/attune.gd")
 const Hide := preload("res://core/hide.gd")
 const Checks := preload("res://core/checks.gd")
 const ToolUse := preload("res://core/tool_use.gd")
@@ -5584,6 +5585,36 @@ func _coat_use(id: String) -> void:
 	_changed()
 	_toast(str(p.name), str(r.e.text), "", 5.0)
 
+# Dust of Disappearance (both years): "you and each creature and object within 10 feet of you" Invisible for 2d4 minutes,
+# each till they attack or cast a spell (2024: deal damage too: data/in_app.json). Who's near is ticked as Pass without
+# Trace's are, before anything is spent.
+const DUST := "Dust of Disappearance"
+
+func _dust_use(id: String) -> void:
+	var me := {"kind": "me", "name": "You"}
+	var sp := {"name": DUST, "level": 0}
+	var ans := {"targets": [me]}
+	var net = _table()
+	if net != null and str(net.role) != "":
+		ans = await _buff_ask(-1, sp, 0)
+	var it = Play.item(ch, id)
+	if not ans.has("targets") or not (it is Dictionary) or int(U.num(it.get("quantity", 1))) <= 0 or not is_inside_tree() or _through_turn("use", id):
+		return
+	if not ans.targets.any(func(x): return str(x.get("kind", "")) == "me"):
+		ans.targets.push_front(me)  # you're in it whoever else is
+	it["quantity"] = int(U.num(it.get("quantity", 1))) - 1
+	var r: Array = await _roll_text_real("2d4", "%s: minutes" % DUST)
+	sp["duration"] = "%d minutes" % int(r[1])
+	var lines: Array = [["%s minutes" % r[0], t.text]] + await _buff_cast(-1, sp, 0, ans)
+	for k in ["act_undo", "bonus_undo"]:  # "Not used after all" takes it off again
+		if net != null and str(U.dg(net.my_turn(), k).get("item", "")) == id:
+			for x in ItemPlay.records(ch):
+				if str(x.get("name", "")) == DUST:
+					net.my_turn()[k]["drank"] = str(x.key)
+	_status_saved()
+	_changed()
+	_toast(DUST, lines, "", 8.0)
+
 func _coat(a: Dictionary, crit: bool, rr: Dictionary, coat: Dictionary) -> void:
 	if coat.is_empty() or not (_dmg_type(a) in ["piercing", "slashing"]):
 		return
@@ -8770,6 +8801,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	var dart_to := {}  # Magic Missile at several creatures: {id: {name, dmg, each (its darts), line}}
 	var rays := []  # Scorching Ray: each ray to the DM on its own, {roll, crit, dmg, rolls}
 	var spray := {}  # Prismatic Spray: each creature's own ray (_prismatic)
+	var orb := ""  # 2024's Chromatic Orb: its damage dice, for its leaps (_orb_leaps)
 	if str(sp.name) == "Prismatic Spray" and sp.computed.damage != null:
 		spray = await _prismatic(sp, place, into)
 		if spray.is_empty():
@@ -8950,6 +8982,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		r = em.rolls[0]
 		if both:
 			r2 = em.rolls[1]
+		if nm == "Chromatic Orb" and _rules() == "2024" and sp.get("attack") != null:
+			orb = str(r[0])
+			if _orb_pair(orb) == 1:
+				lines.append(["Two of its dice match: if it hits, the orb leaps to another creature within 30 ft of it, with a new roll to hit and new damage.", t.accent])
 		r = await _burst(str(sp.name), r)
 		lines.append_array(em.lines)
 		_once_used_up(i, sp)
@@ -9290,6 +9326,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		_send_attack(str(sp.name), int(hit_total), spell_crit, 0, "", false, _sc_how(sp.merged({"save": null}, true), sc.choose[ill].merged({"three": sc.get("three")}), sc.choose[ill].get("cond", [])).merged({"rolls": spell_rolls}))
 	if not twin.is_empty():
 		await _twin_attack(sp, twin, maxi(got, int(sp.level)), sc if sc_dmg or sc_hit else {}, miss_half)
+	if orb != "":
+		await _orb_leaps(sp, maxi(got, int(sp.level)), orb)
 	if str(sp.name) == "Telekinesis" and sc.is_empty():
 		await _grip_contest(sp)
 	if sec.get("now", false) and burst_table:  # Ice Knife's burst: who's within 5 ft of it, asked now
@@ -9504,12 +9542,44 @@ func _meta_lines(sp: Dictionary, meta: Array, x: Dictionary) -> Array:
 		out.append(["%s spent, %d left" % [Metamagic.points_said(sum), int(Metamagic.points(ch).get("left", 0))], t.text2])
 	return out
 
-# 2014's Twinned Spell on an attack: the second creature's own roll to hit, and its damage.
-func _twin_attack(sp: Dictionary, to: Dictionary, lv: int, sc: Dictionary, miss_half: bool) -> void:
+# 2024's Chromatic Orb: "If you roll the same number on two or more of the d8s, the orb leaps to a different target of your
+# choice within 30 feet of the target. Make an attack roll against the new target, and make a new damage roll": as many
+# leaps as the slot's level, each creature once. The DM says what hit, so a miss is "That's all".
+func _orb_leaps(sp: Dictionary, lv: int, dice: String) -> void:
+	await _dice_wait()
+	var net = _table()
+	var first: Dictionary = net.my_target() if net != null and str(net.role) != "" else {}
+	if first.is_empty():
+		return  # nobody aimed at: its line said it
+	var picked := [{"id": str(first.get("id", "")), "name": str(first.get("name", ""))}]
+	for k in maxi(1, lv):
+		var pair := _orb_pair(dice)
+		if pair == 0 or not is_inside_tree():
+			return
+		var r: Dictionary = await TargetPick.ask_more(get_tree(), t, str(sp.name), 30, picked,
+			("Two dice match. If it hit %s, where does the orb leap?" if pair == 1 else "Did two of your dice match, and it hit %s? Where does the orb leap?") % picked[-1].name,
+			"Leap %d of %d at most." % [k + 1, maxi(1, lv)], picked[-1].id)
+		if str(r.get("id", "")) == "":
+			return
+		picked.append({"id": str(r.id), "name": str(r.get("name", ""))})
+		dice = await _twin_attack(sp, picked[-1], lv, {}, false)
+
+# Whether two of a damage roll's dice match: 1 yes, 0 no, -1 when only their sum is known (the player's own dice).
+static func _orb_pair(dice: String) -> int:
+	var d := Metamagic.dice_in(dice)
+	if d.is_empty():
+		return 0
+	if d.own:
+		return -1
+	return 1 if (d.vals as Array).any(func(v): return d.vals.count(v) > 1) else 0
+
+# 2014's Twinned Spell on an attack, and a leap of 2024's Chromatic Orb: the second creature's own roll to hit, and its
+# damage. Its damage dice, in words ("" when none were rolled).
+func _twin_attack(sp: Dictionary, to: Dictionary, lv: int, sc: Dictionary, miss_half: bool) -> String:
 	await _dice_wait()
 	var net = _table()
 	if net == null or not is_inside_tree():
-		return
+		return ""
 	_ray_at = to  # its conditions, Help and distance count, not your target's
 	for tk in net.table_tokens():
 		if tk is Dictionary and str(tk.get("id", "")) == str(to.id):
@@ -9519,8 +9589,9 @@ func _twin_attack(sp: Dictionary, to: Dictionary, lv: int, sc: Dictionary, miss_
 	if h.is_empty():
 		_ray_at = {}
 		_toast(head, "Not rolled: nothing goes to the DM.", "")
-		return
+		return ""
 	var dm = sp.computed.damage
+	var dice := ""
 	var typ := str(U.orv(dm.get("type"), "")).to_lower() if dm is Dictionary else ""
 	var crit := int(h[2]) == 20
 	var nat1 := int(h[2]) == 1
@@ -9535,7 +9606,7 @@ func _twin_attack(sp: Dictionary, to: Dictionary, lv: int, sc: Dictionary, miss_
 		_nat1_said(str(sp.name), h, to)
 		_miss_fx(str(sp.name), typ, "", str(to.id))
 		_toast(head, said + [["A natural 1: it misses", t.danger]], [[str(h[1]), hit_col()]])
-		return
+		return ""
 	if dm is Dictionary:
 		var at_i := _spell_again(_spell_at(str(sp.name)), sp)
 		var dx := _dice_at(sp, lv, _once_left(at_i))  # (Elemental Affinity goes on one damage roll: the first, unless a natural 1 made none)
@@ -9544,6 +9615,7 @@ func _twin_attack(sp: Dictionary, to: Dictionary, lv: int, sc: Dictionary, miss_
 		var em := await _empower(sp, typ, [r])
 		emp = int(em.cost)
 		r = em.rolls[0]
+		dice = str(r[0])
 		if not nat1:
 			rr = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": typ}, crit or auto)  # Hex
 		dmg = int(r[1]) + int(rr.add)
@@ -9564,6 +9636,7 @@ func _twin_attack(sp: Dictionary, to: Dictionary, lv: int, sc: Dictionary, miss_
 	how.merge(_emp_watch(emp, miss_half))
 	_toast(head, said, [[str(h[1]), hit_col()], [" / ", t.text2], [str(dmg), dmg_col()]] if dmg > 0 else [[str(h[1]), hit_col()]])
 	_send_attack(str(sp.name), int(h[1]), crit, dmg, typ, false, how)
+	return dice
 
 # Empowered Spell on damage just rolled (ui/empower.gd): rolls [[text, total]…], titles for more than one; whole: they're
 # one damage roll. Not asked with every die at its average or better. {rolls (the new ones), lines, cost}.
@@ -12258,10 +12331,12 @@ var _confirm_remove := false
 var _confirm_sell := false
 
 var _item_spend := 1  # charges to spend on the next use
+var _attune_ok := ""  # the item that isn't for them (core/attune.gd): said once, the next tap attunes all the same
 
 func _item_pop(id: String) -> void:
 	_item_id = id
 	_item_spend = 1
+	_attune_ok = ""
 	_confirm_remove = false
 	_confirm_sell = false
 	_gear_pop(_item_build)
@@ -12414,14 +12489,21 @@ func _item_build(v: VBoxContainer) -> void:
 		said_why = why if o.get("off", false) else ""
 	if U.truthy(it.get("requiresAttunement")) or U.truthy(it.get("attuned")):
 		var att := U.truthy(it.get("attuned"))
-		var note := K.L("Attuned" if att else "%d of %d slots used" % [Play.attuned_count(ch), Play.attune_max(ch)], t.fb, 12, t.text2)
+		var by := Attune.who(ch, it)
+		var not_me := "" if att else Attune.why_not(ch, it)
+		var note := K.L("Attuned" if att else "%d of %d slots used%s" % [Play.attuned_count(ch), Play.attune_max(ch), " · " + by if by != "" else ""], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		v.add_child(K.HB(8, [_choice("End attunement" if att else "Attune", att, func():
+			if not_me != "" and _attune_ok != _item_id:
+				_attune_ok = _item_id
+				note.text = not_me + " Tap Attune again if your DM says you can."
+				note.label_settings.font_color = t.accent
+				return
 			if not Play.set_attuned(ch, _item_id, not att):
 				note.text = "You're attuned to another one of these: one copy at a time." if Play.copy_attuned(ch, _item_id) else "All %d attunement slots are taken. End one first." % Play.attune_max(ch)
 				note.label_settings.font_color = t.danger
 				return
 			_gear_save()
-			_pop_redraw()), K.center_v(note)]))
+			_pop_redraw()), K.expand(K.center_v(note))]))
 	if ItemRules.curses(it) and (U.truthy(it.get("cursed")) or U.truthy(it.get("attuned"))):  # on or off, until it's lifted
 		v.add_child(K.HB(8, [K.expand(K.center_v(K.L("Cursed, worn or not, until Remove Curse or the like.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))),
 			_small_btn("Curse lifted", func():
@@ -12479,6 +12561,10 @@ func _use_btn(text: String, nm: String, heal_me: bool) -> Control:
 		if not GearUse.poison_of(ch, U.orv(Play.item(ch, id), {})).is_empty():
 			_close_pop()
 			_coat_use(id)
+			return
+		if nm.begins_with(DUST):
+			_close_pop()
+			_dust_use(id)
 			return
 		if _through_turn("use", id):
 			_close_pop()

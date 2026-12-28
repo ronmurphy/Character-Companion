@@ -773,12 +773,14 @@ func _run() -> void:
 		net._shape_at = 0
 		net._shape_tick()
 		eq("no change: no new line", shape_lines.call().size(), 1)
+		var swirls := func(): return mv._bursts.filter(func(b): return b.has("shape_from")).size()
+		var before: int = swirls.call()  # (the first one, or none: on a busy computer it's over by now)
 		Play.damage(ch, 40)
 		net._shape_at = 0
 		net._shape_tick()
 		eq("the bear's HP gone: the shape lost, a line back", shape_lines.call().map(func(e): return [e.shape, e.was]), [["brown-bear", ""], ["", "brown-bear"]])
 		mv._area_landed()
-		eq("the swirl again", mv._bursts.filter(func(b): return b.has("shape_from")).size(), 2)
+		eq("the swirl again", swirls.call() - before, 1)
 		still._token_fx(shape_lines.call()[-1], net)
 		eq("the phone: the swirl, and the bear while it rises", [still._flashes.size(), still._pic_of(me_tk, net) == load("res://ui/map_view.gd").monster_pic("brown-bear")], [1, true])
 		await create_timer(1.0).timeout

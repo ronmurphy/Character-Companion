@@ -485,6 +485,29 @@
 				}
 			}
 		],
+		"Dust of Disappearance": [
+			{
+				"do": "buff",
+				"who": 99,
+				"reach": 10,
+				"cond": "Invisible",
+				"2014": {
+					"breaks": [
+						"attack",
+						"cast"
+					],
+					"text": "Invisible until you attack or cast a spell."
+				},
+				"2024": {
+					"breaks": [
+						"attack",
+						"cast",
+						"damage"
+					],
+					"text": "Invisible until you make an attack roll, deal damage or cast a spell."
+				}
+			}
+		],
 		"Greater Invisibility": [
 			{
 				"do": "buff",

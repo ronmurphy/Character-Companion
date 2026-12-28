@@ -194,8 +194,9 @@ func _on_them() -> void:
 	var net = Net.get_net(self)
 	var t: Array = await _dm_table(net, [["g1", "Goblin", "goblin"], ["g2", "Grik", "goblin"], ["g3", "Ogre", "ogre"], ["g4", "Giant", "hill-giant", {"size": "Huge"}], ["g5", "Pudding", "black-pudding"]])
 	var toks: Array = t[1]
-	for i in 3:
-		net.fight.list.append({"id": "g%d" % (i + 3), "name": str(toks[i + 3].name), "dev": "", "init": 1, "d": 1, "tie": 1, "conds": []})
+	for i in 3:  # (the host may have put them in by itself: twice in the list, the turn never leaves the last one)
+		if Fight.index_of(net.fight, "g%d" % (i + 3)) < 0:
+			net.fight.list.append({"id": "g%d" % (i + 3), "name": str(toks[i + 3].name), "dev": "", "init": 1, "d": 1, "tie": 1, "conds": []})
 	var throw := {"attack": "Net", "dmg": 0, "type": ""}.merged(GearUse.on_hit("net", false))
 	var s := _hit(net, throw.merged({"to_id": "g1", "roll": 18}))
 	ok("2014: a Net that hits: Restrained, by itself", _conds(net, "g1") == ["Restrained"] and str(s.note).contains("DC 10"), [_conds(net, "g1"), s])

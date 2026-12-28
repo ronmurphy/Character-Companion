@@ -246,6 +246,8 @@ static func convert(obj) -> Dictionary:
 			"charges": _charges(lu),
 			"modifiers": U.ag(df, "grantedModifiers").map(func(m): return mod.call(m, df.get("name"))),
 		}
+		if str(U.orv(df.get("attunementDescription"), "")).strip_edges() != "":  # "by a wizard" (core/attune.gd)
+			it["attuneBy"] = load("res://core/attune.gd").tidy(str(df.attunementDescription))
 		if df.get("filterType") == "Weapon" or (U.truthy(df.get("damage")) and U.truthy(df.get("attackType"))):
 			var props: Array = U.ag(df, "properties").map(func(p): return p.name)
 			var vers = null

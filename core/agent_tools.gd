@@ -582,6 +582,7 @@ static func _error_help(e: String) -> String:
 		"dead": return "The character is dead: healing does nothing until a spell like Revivify brings them back."
 		"not_enough": return "Not enough coins."
 		"attunement_full": return "Already attuned to 3 items."
+		"attune_who": return "The rules keep that item for someone else (a class, a spellcaster, a dwarf, an alignment: its text says). Tell the player; if their DM allows it, propose it again with anyway: true."
 		"attuned_to_a_copy": return "Already attuned to another copy of that item: one at a time."
 		"no_change": return "That wouldn't change anything."
 		"unknown_op", "bad_op", "bad_ops": return OPS_HELP
@@ -597,7 +598,7 @@ static func _item_line(e: Dictionary) -> String:
 	if e.has("damage"): bits.append(str(e.damage))
 	if e.has("ac"): bits.append("AC " + str(e.ac))
 	if e.has("rarity"): bits.append(str(e.rarity))
-	if U.truthy(e.get("requiresAttunement")): bits.append("requires attunement")
+	if U.truthy(e.get("requiresAttunement")): bits.append(("requires attunement " + str(e.get("attuneBy", ""))).strip_edges())
 	if e.has("description"): bits.append(plain(e.description))
 	return " · ".join(bits)
 

@@ -3870,7 +3870,10 @@ func _item_ready(id: String) -> void:
 	var hand: bool = not bool(it.get("equipped", false)) and not carried
 	var what := "Attune and equip" if att and hand else ("Attune" if att else "Equip")
 	var line := "Attuning to a magic item takes a short rest with it; the DM may let it count now." if att else ("Put it on to use it." if ItemSpells.unworn(it) else "Take it in hand to use it.")
-	_popup(str(it.get("name", "")), [K.L(line, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})], [[what, func():
+	var not_me: String = load("res://core/attune.gd").why_not(ch, it) if att else ""
+	if not_me != "":
+		what += " all the same"
+	_popup(str(it.get("name", "")), ([K.L(not_me, t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})] if not_me != "" else []) + [K.L(line, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})], [[what, func():
 		_close_pop()
 		if att and not Play.set_attuned(ch, id, true):
 			_bonus_toast(str(it.get("name", "")), "You're attuned to another one of these: one copy at a time." if Play.copy_attuned(ch, id) else "Three items are attuned already: end one's attunement on the Gear tab first.")

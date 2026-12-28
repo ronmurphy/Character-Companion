@@ -45,10 +45,10 @@ Beyond. The page numbers here are the PDF's. Only these two: nothing from the PH
 | 8 | [Checks, saves, advantage, actions, exploring, moving, light, resting, downtime](srd/08-checks-exploring-resting.md) | 76–89 | 5–12 | 2026-12-25, Claude | 72 | 33 | 28 | 9 | 2 |
 | 9 | [Combat, damage, healing, dying](srd/09-combat.md) | 90–99 | 13–18 | 2026-12-25, Claude | 50 | 25 | 21 | 0 | 4 |
 | 10 | [How spellcasting works](srd/10-spellcasting.md) | 100–104 | 104–107 | 2026-12-25, Claude | 58 | 35 | 14 | 6 | 3 |
-| 11 | [Conditions and the rules glossary](srd/11-conditions-glossary.md) | 358–359 | 176–191 | 2026-12-25, Claude | 96 | 54 | 29 | 7 | 6 |
+| 11 | [Conditions and the rules glossary](srd/11-conditions-glossary.md) | 358–359 | 176–191 | 2026-12-25, Claude | 96 | 54 | 30 | 7 | 5 |
 | 12 | [The DM's part](srd/12-dms-part.md): travel, traps, poisons, diseases, madness, objects, environment, encounters | 195–205 | 192–203 | 2026-12-25, Claude | 68 | 13 | 19 | 26 | 10 |
-| 13 | [Magic items](srd/13-magic-items.md): the rules, then A–Z | 206–253 | 204–253 | 2026-12-25, Claude | 352 | 140 | 88 | 57 | 67 |
-| 14 | [Monsters](srd/14-monsters.md): the stat block's rules, then A–Z (the numbers by a tool, the traits by reading) | 254–357, 366–403 | 254–364 | 2026-12-25, Claude | 110 | 36 | 48 | 6 | 20 |
+| 13 | [Magic items](srd/13-magic-items.md): the rules, then A–Z | 206–253 | 204–253 | 2026-12-25, Claude | 352 | 140 | 91 | 57 | 64 |
+| 14 | [Monsters](srd/14-monsters.md): the stat block's rules, then A–Z (the numbers by a tool, the traits by reading) | 254–357, 366–403 | 254–364 | 2026-12-25, Claude | 110 | 36 | 50 | 6 | 18 |
 
 Not read: 2014's pantheons and planes (360–365), which have no rules.
 
@@ -61,7 +61,7 @@ The class lists (2014 pages 105–113, and each class's list in 2024) go with th
 | Level | 2014 | 2024 | Read | Page | Rows | Right | Fixed | At the table | Left |
 |---|---|---|---|---|---|---|---|---|---|
 | Cantrips | 24 | 27 | 2026-12-25, Claude | [spells-0](srd/spells-0.md) | 31 | 8 | 13 | 8 | 2 |
-| 1 | 49 | 57 | 2026-12-25, Claude | [spells-1](srd/spells-1.md) | 57 | 13 | 27 | 14 | 3 |
+| 1 | 49 | 57 | 2026-12-25, Claude | [spells-1](srd/spells-1.md) | 57 | 13 | 28 | 14 | 2 |
 | 2 | 54 | 57 | 2026-12-25, Claude | [spells-2](srd/spells-2.md) | 58 | 21 | 20 | 14 | 3 |
 | 3 | 42 | 42 | 2026-12-25, Claude | [spells-3](srd/spells-3.md) | 42 | 8 | 20 | 10 | 4 |
 | 4 | 31 | 34 | 2026-12-25, Claude | [spells-4](srd/spells-4.md) | 34 | 10 | 16 | 4 | 4 |

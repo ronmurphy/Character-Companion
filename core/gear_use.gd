@@ -88,7 +88,7 @@ static func options(ch: Dictionary) -> Array:
 # potion: the table's rule (core/table_net.gd house_rule "potion"); "srd" is the rules', as "".
 # Someone else's action in an item's text isn't the user's (Drow Poison: "another creature takes an
 # action to shake it awake"), so the words name "you" or the item's own use.
-const ACT_WORDS := "(?i)\\b(?:as an action|you can use an action|you use an action|you can use your action|you use your action|(?:applying|using) [^.]{0,40}takes an action|as a magic action|you can take a magic action|you take a magic action|as a utilize action)\\b"
+const ACT_WORDS := "(?i)\\b(?:as an action|you can use an action|you use an action|you can use your action|you use your action|(?:applying|using) [^.]{0,40}takes an action|as a magic action|you can take a magic action|you take a magic action|as a utilize action|(?:when you|you can) take a utilize action)\\b"
 const BONUS_WORDS := "(?i)\\b(?:as a bonus action|you can use a bonus action|you can take a bonus action)\\b"
 const REACT_WORDS := "(?i)\\b(?:you can use your reaction|as a reaction)\\b"
 const AMMO := ["ammunition", "arrow", "crossbow bolt", "sling bullet", "firearm bullet", "blowgun needle"]

@@ -2,7 +2,7 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1600 rules: 1182 done, 224 at the table (nothing to build), 194 left. 85% done.**
+**1600 rules: 1189 done, 224 at the table (nothing to build), 187 left. 86% done.**
 
 ## What's left, the ones a table meets most first
 
@@ -14,7 +14,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Silence** (missing, large, with: darkness): The 20-ft sphere can't be placed or drawn; who's wholly in it isn't Deafened or immune to thunder, and a spell with a V component isn't stopped there. [spells-2](srd/spells-2.md)
 - [ ] **Conjure Animals** (partly, large, with: summon tokens): 2014: no beasts are chosen or put on the map (1, 2, 4 or 8, more with higher slots). 2024: no Large pack token to move 30 ft with you, and no advantage on STR saves within 5 ft of it. [spells-3](srd/spells-3.md)
 
-### Sometimes (42)
+### Sometimes (36)
 
 - [ ] **Brewing a Potion of Healing: 25 gp, a day** (missing, small, with: crafting): 2024: a Herbalism Kit's proficiency, 25 gp and a day make a Potion of Healing. [07-equipment](srd/07-equipment.md)
 - [ ] **Scribing a scroll: days and gp by level** (missing, small, with: crafting): 2024: a prepared spell written as a scroll: Arcana or the supplies, days and gp by its level. [07-equipment](srd/07-equipment.md)
@@ -29,27 +29,21 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Crafting: half the price, a day for each 10 gp** (missing, medium, with: crafting): 2024: make an item for half its price, a day for each 10 gp, by the clock, with the tool's proficiency. [07-equipment](srd/07-equipment.md)
 - [ ] **Travel pace: feet, miles, what each does** (missing, medium): A travel card for the DM: Slow, Normal or Fast, the miles an hour and a day, what each does (Stealth, Perception), and the clock moved by it. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
 - [ ] **A lowered hit point maximum or score comes back** (partly, medium): A lowered ability score (a shadow's Strength Drain) isn't kept, so the player lowers it and a rest doesn't bring it back. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
-- [ ] **Flying: fall when Incapacitated, Prone or with Fly Speed 0, unless hovering** (missing, medium, with: flying falls): When a creature that's flying goes Prone, Incapacitated or to Speed 0 without hover, nothing says it falls; the DM must think of "It fell" himself (a word with that button would do, since the map has no heights). [11-conditions-glossary](srd/11-conditions-glossary.md)
 - [ ] **Breaking objects: AC and hit points by material and size; damage threshold** (missing, medium, with: objects): Objects have no AC, hit points, damage threshold or immunity to poison and psychic; a door has a DC only, so it can't be attacked. [11-conditions-glossary](srd/11-conditions-glossary.md)
 - [ ] **Pace itself: Fast, Normal, Slow** (missing, medium, with: travel): No Fast, Normal or Slow pace: nothing gives miles by hour and day or what each does (Perception, Survival, Stealth); the DM moves the clock by hand. [12-dms-part](srd/12-dms-part.md)
 - [ ] **AC by material: 11, 13, 15, 17, 19, 21, 23** (missing, medium, with: objects): No AC by material (cloth 11 to adamantine 23) for a door or an object. [12-dms-part](srd/12-dms-part.md)
 - [ ] **Hit points by size: fragile 2, 3, 4, 5; resilient 5, 10, 18, 27** (missing, medium, with: objects): No hit points by size, fragile or resilient, for a door or an object. [12-dms-part](srd/12-dms-part.md)
-- [ ] **Who may: a class, a spellcaster, a dwarf** (missing, medium, with: who may attune): set_attuned asks nothing about who: attuning to an item "by a paladin / a spellcaster / a dwarf" should say so when the sheet is neither (the item keeps only yes or no, so its words must be kept too). [13-magic-items](srd/13-magic-items.md)
 - [ ] **Potions: or to give another creature** (partly, medium, with: potion to a friend): A lasting potion (POTIONS) is "for you only": let it be given to a player within 5 ft, its effect put on their sheet as a friend's spell is (send_buff). [13-magic-items](srd/13-magic-items.md)
 - [ ] **Bag of Tricks** (missing, medium, with: summon tokens): No drawing of a beast (a d8 on the bag's table), no token for it on the map, no count of three a dawn. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Dust of Disappearance** (partly, medium): Used up only: you and those within 10 ft should turn Invisible for 2d4 minutes, until they attack or cast (2024 deal damage too). (Its 2024 text says "take a Utilize action", which the app's action words miss.). [13-magic-items](srd/13-magic-items.md)
 - [ ] **Elemental Gem** (missing, medium, with: summon tokens): No "Use one" (it isn't in CONSUMABLE) and no elemental put on the map. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Figurines of Wondrous Power: what they become, how long, how long until again** (partly, medium, with: summon tokens): No token put on the map, no count of how long it stays or of the days until again; the giant fly has no stat block in 2014. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Potion of Gaseous Form: only a flying speed of 10 ft; no attacks, no spells** (partly, medium, with: Gaseous Form): Said only: the sheet should show fly 10 ft and no walking speed, and attacks and casting should be stopped while it's on (the spell Gaseous Form in data/in_app.json lacks the same). [13-magic-items](srd/13-magic-items.md)
 - [ ] **Staff of the Python: a giant constrictor snake** (missing, medium, with: summon tokens): No action that puts the giant constrictor snake on the map, yours to move, and back to a staff. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Reactions, as printed** (partly, medium, with: reactions): Only Parry and Riposte are offered; the rest are words with no button and don't use up its reaction by themselves: 2014 Shield, Split, Rock Catching, Unnerving Mask, Shriek; 2024 Protection, Protective Magic, Redirect Attack, Deflect Missile, Pursuit, Ink Cloud, Split and more. [14-monsters](srd/14-monsters.md)
-- [ ] **Charge (14 · 14 as a rider)** (partly, medium, with: charge 2014): 2024's 14 count by themselves; 2014's Charge is a trait the app doesn't read, so its extra dice and its STR save or Prone (or a push) don't come (14 blocks: boar, centaur, elk, minotaur, unicorn...). [14-monsters](srd/14-monsters.md)
-- [ ] **Pounce (6), Trampling Charge (5 · 1): STR save or Prone, then a bonus attack** (partly, medium, with: charge 2014): 2024's centaur is right now ; 2014's Pounce and Trampling Charge (8 blocks: lion, panther, tigers, elephant, gorgon, mammoth, triceratops) still ask no STR save after the move and hit, and don't offer the bonus attack on a Prone target. [14-monsters](srd/14-monsters.md)
 - [ ] **Sunlight Sensitivity (7 · 5), Sunlight, Light Sensitivity** (partly, medium, with: sunlight): A word on its card on a day map only; the disadvantage is the DM's tap. A "direct sunlight" switch on the map would make it count by itself (our own reading in srd-rulings.md: "Sunlight is the DM's switch"). [14-monsters](srd/14-monsters.md)
 - [ ] **Redirect Attack, Protective Magic, Shield Guardian's** (missing, medium, with: reactions): No button on the hit card for a 2024 goblin boss's Redirect Attack (swap with an ally), Protective Magic (Shield, Counterspell), or a shield guardian's +2 AC (2014) and Protection (2024), nor is the reaction spent. [14-monsters](srd/14-monsters.md)
 - [ ] **Aggressive, Rampage, 2024 Charge, Leap: a move as a bonus action** (partly, medium, with: bonus moves): Dash gives the feet, with no limit: Aggressive isn't tied to going toward a foe, Rampage and Charge don't give half its Speed, and nothing offers Rampage and its attack when it's due (2014: it drops one to 0; 2024: it hurts a Bloodied one, once a day). [14-monsters](srd/14-monsters.md)
 - [ ] **Shapechanger, Shape-Shift (23 · 22)** (partly, medium): Its forms are blocks of their own; there's no way to change a token on the map to another form's block and keep its hit points, conditions and place in the fight. [14-monsters](srd/14-monsters.md)
-- [ ] **Chromatic Orb** (partly, medium): 2024: when two or more of the damage d8s match, offer a new target within 30 ft with a new attack and damage roll; as many leaps as the slot's level, each creature once. [spells-1](srd/spells-1.md)
 - [ ] **Phantom Steed** (missing, medium, with: summon tokens): No horse token to ride: a riding horse at 100 ft for an hour, that ends when it takes damage (2014 also by an action). [spells-3](srd/spells-3.md)
 - [ ] **Sleet Storm** (partly, medium, with: darkness): Prone, the lost concentration and whoever came in later are done at a turn's start; still lacking: the save as one enters the area mid-turn, its ground as difficult terrain, and being heavily obscured in it. [spells-3](srd/spells-3.md)
 - [ ] **Mounting costs half the speed; the DC 10 save to stay on; the mount's turn and its three actions** (partly, large, with: mounts): Ride and Get off cost no movement; no DC 10 DEX save when moved or knocked Prone; the mount's Dash, Disengage and Dodge aren't offered; no mount but Find Steed's. [09-combat](srd/09-combat.md)
@@ -59,7 +53,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Polymorph** (partly, large, with: beast shape): The save and words are right; a player (or a creature) made a beast doesn't get its stat block, attacks, hit points and token: open the Wild Shape list by CR for whoever it's cast on, no use spent, and end it at 0 HP (2014) or no temporary HP (2024). [spells-4](srd/spells-4.md)
 - [ ] **Wall of Fire** (partly, large, with: wall on the map): Everyone it appears on is ticked now, not one; the players too, each with their own save (2026-12-27); still lacking: the line or ring placed and drawn on the map. [spells-4](srd/spells-4.md)
 
-### Rare (147)
+### Rare (146)
 
 - [ ] **After level 20: a feat for every 30,000 XP (the DM may)** (missing, small): Nothing counts 30,000 XP steps above 355,000 or offers the feat. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Traits, ideals, bonds, flaws, with the Acolyte's tables** (missing, small, with: character details): The Notes pages are there; no tables to roll or pick traits, ideals, bonds and flaws from (the Acolyte's are the only ones in the free rules). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
@@ -80,7 +74,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **You can't end a cursed item's** (partly, small, with: cursed items): curses() knows only the Armor of Vulnerability: the Berserker Axe and Demon Armor need the same, so ending the attunement (or taking the armor off) is refused until "Curse lifted". [13-magic-items](srd/13-magic-items.md)
 - [ ] **2014 Deck of Many Things: the avatar's stat block** (partly, small, with: stat blocks the items name): The text says "see the accompanying stat block" for the Avatar of Death, and neither the item nor data/srd_monsters.json has it: add the block. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Rarity, 2024's Horn of Valhalla** (partly, small, with: item list rows): 2024 has one legendary row: make four, as 2014 has (silver and brass rare, bronze very rare, iron legendary), in _fixed. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Attunement, 2024's Holy Avenger: by a paladin** (partly, small, with: who may attune): 2024's rows say only that it needs attunement; the book says "by a Paladin" (2014's rows have it). [13-magic-items](srd/13-magic-items.md)
 - [ ] **Amulet of the Planes** (partly, small, with: a check before an item casts): Plane Shift is cast at once: the DC 15 Intelligence check (2024 Arcana) before it is only a note; roll it, and a failure sends them somewhere random. [13-magic-items](srd/13-magic-items.md)
 - [ ] **… its 10 minutes of immunity** (missing, small, with: item switches): Nothing for the action, once a dawn, that makes you immune for 10 minutes (2014 nonmagical damage, 2024 bludgeoning, piercing and slashing): a SWITCHES row. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Bead of Force** (missing, small, with: item powers): Used up only: no 10-ft area out to 60 ft with a DC 15 DEX save and 5d4 force sent to the DM (a POWERS row that uses one up); the sphere itself can be words. [13-magic-items](srd/13-magic-items.md)
@@ -233,7 +226,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - attached: 2
 - beast shape: 2
 - call lengths: 2
-- charge 2014: 2
 - elemental ring, worn: 2
 - healing by the clock: 2
 - initiative: 2
@@ -247,7 +239,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - trait reminders: 2
 - travel: 2
 - weather: 2
-- who may attune: 2
 
 # Every rule, by section
 
@@ -927,12 +918,11 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [11. Conditions and the rules glossary](srd/11-conditions-glossary.md)
 
-83 done, 7 at the table, 6 left.
+84 done, 7 at the table, 5 left.
 
 - [ ] Invisible: advantage on initiative
 - [ ] Dehydration, Malnutrition
 - [ ] Suffocation: 2024 a level of Exhaustion each turn, all back with air
-- [ ] Flying: fall when Incapacitated, Prone or with Fly Speed 0, unless hovering
 - [ ] Breaking objects: AC and hit points by material and size; damage threshold
 - [ ] Initiative score instead of a roll (the DM's option)
 - [x] A condition doesn't stack; each instance keeps its own duration
@@ -993,6 +983,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Letting go: no action
 - [x] Burning: 1d4 fire each turn until put out
 - [x] Falling: 1d6 for 10 ft, 20d6 at most, Prone; 2024 half into water with a check
+- [x] Flying: fall when Incapacitated, Prone or with Fly Speed 0, unless hovering
 - [x] High Jump, Long Jump
 - [x] Crawling costs double
 - [x] Special speeds rise and fall with your Speed
@@ -1101,16 +1092,14 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [13. Magic items: the rules, the list, A to Z, sentient items, the artifact](srd/13-magic-items.md)
 
-228 done, 57 at the table, 67 left.
+231 done, 57 at the table, 64 left.
 
-- [ ] Who may: a class, a spellcaster, a dwarf
 - [ ] You can't end a cursed item's
 - [ ] Potions: or to give another creature
 - [ ] Crafting: tools, days, cost; helpers
 - [ ] Scribing scrolls, brewing
 - [ ] 2014 Deck of Many Things: the avatar's stat block
 - [ ] Rarity, 2024's Horn of Valhalla
-- [ ] Attunement, 2024's Holy Avenger: by a paladin
 - [ ] Amulet of the Planes
 - [ ] … its 10 minutes of immunity
 - [ ] Bag of Tricks
@@ -1124,7 +1113,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Cube of Force
 - [ ] … moving the bonus to AC
 - [ ] … the curse: disadvantage on demons
-- [ ] Dust of Disappearance
 - [ ] Elemental Gem
 - [ ] Elixir of Health: ends Blinded, Deafened, Paralyzed, Poisoned
 - [ ] … its three special arrows
@@ -1173,6 +1161,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Attunement: without it only the item's nonmagical benefits
 - [x] Three at most
 - [x] Never two copies of one item
+- [x] Who may: a class, a spellcaster, a dwarf
 - [x] It ends when you die
 - [x] Worn or wielded for its magic
 - [x] One of a kind: one armor (and one shield)
@@ -1196,6 +1185,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Rarity
 - [x] Which weapons
 - [x] Attunement
+- [x] Attunement, 2024's Holy Avenger: by a paladin
 - [x] Adamantine Armor
 - [x] Ammunition, + 1 to + 3
 - [x] Amulet of Health
@@ -1238,6 +1228,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Dragon Orb
 - [x] Dragon Scale Mail
 - [x] Dragon Slayer: + 3d6 on dragons
+- [x] Dust of Disappearance
 - [x] Dwarven Plate
 - [x] Dwarven Thrower
 - [x] Elven Chain
@@ -1458,14 +1449,12 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [14. Monsters: how the app plays them](srd/14-monsters.md)
 
-84 done, 6 at the table, 20 left.
+86 done, 6 at the table, 18 left.
 
 - [ ] Reactions, as printed
 - [ ] Swallow (5 · 7)
 - [ ] Engulf, Whelm
 - [ ] Attached: stirge, cloaker, darkmantle
-- [ ] Charge (14 · 14 as a rider)
-- [ ] Pounce (6), Trampling Charge (5 · 1): STR save or Prone, then a bonus attack
 - [ ] Sunlight Sensitivity (7 · 5), Sunlight, Light Sensitivity
 - [ ] Steadfast, Dark Devotion, Brave (frightened)
 - [ ] Heated Body, Corrosive Form, Fire Form: hurts who touches or hits it
@@ -1523,6 +1512,8 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Life Drain, a vampire's bite, a succubus's kiss, a clay golem's Slam: hit point maximum down by the damage taken
 - [x] Pack Tactics (17 · 20): advantage
 - [x] Pack Tactics: the ally isn't Incapacitated
+- [x] Charge (14 · 14 as a rider)
+- [x] Pounce (6), Trampling Charge (5 · 1): STR save or Prone, then a bonus attack
 - [x] Martial Advantage: 2d6 once a turn
 - [x] Sneak Attack (spy, assassin)
 - [x] Blood Frenzy; 2024 "(with Advantage if the target doesn't have all its Hit Points)"
@@ -1609,9 +1600,8 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [Spells: level 1](srd/spells-1.md)
 
-40 done, 14 at the table, 3 left.
+41 done, 14 at the table, 2 left.
 
-- [ ] Chromatic Orb
 - [ ] Find Familiar
 - [ ] Fog Cloud
 - [x] Animal Friendship
@@ -1619,6 +1609,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Bless
 - [x] Burning Hands
 - [x] Charm Person
+- [x] Chromatic Orb
 - [x] Color Spray
 - [x] Command
 - [x] Create or Destroy Water

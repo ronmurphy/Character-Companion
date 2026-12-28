@@ -11,7 +11,7 @@ states mean: [srd-reading.md](../srd-reading.md). Checks are the names `tests/al
 | Attunement: without it only the item's nonmagical benefits | p. 206 | p. 102 | `core/engine.gd active_modifiers`, its + N in the attacks; `core/item_rules.gd wearing`, `riders` | item_rules | right |
 | Three at most | p. 206 | p. 102 | `core/play.gd set_attuned`, `attune_max` | item_rules | right |
 | Never two copies of one item | p. 206 | p. 102 | `core/play.gd set_attuned`, `copy_attuned`: a second one is refused, and it says why. The same item is the same full name, "+1" included | magic_items | **fixed** |
-| Who may: a class, a spellcaster, a dwarf | p. 206 | p. 205 | In the suggestion's line only; the item keeps yes or no, and anyone attunes |  | **missing**: set_attuned asks nothing about who: attuning to an item "by a paladin / a spellcaster / a dwarf" should say so when the sheet is neither (the item keeps only yes or no, so its words must be kept too). [M · sometimes · who may attune] |
+| Who may: a class, a spellcaster, a dwarf | p. 206 | p. 205 | The item keeps the words (`attuneBy`), from the free rules or D&D Beyond; the card says when it isn't for you, and a second tap attunes all the same, as the DM may allow (`core/attune.gd`). The assistant is told too | attune_leap | **fixed** |
 | A short rest to attune | p. 206 | p. 102 | One tap. In a fight the app says it takes a short rest, "the DM may let it count now" | | at the table |
 | It ends: 100 ft for a day, someone else attunes | p. 206 | p. 102–103 | By hand | | at the table |
 | It ends when you die | p. 206 | p. 102 | `core/play.gd revive` | revive | right |
@@ -59,7 +59,7 @@ a character's gear keeps the rarity, attunement and text it was added with.
 | Rarity, 2024's Horn of Valhalla |  | p. 226 | One legendary row (rare to legendary by its metal) |  | **partly**: 2024 has one legendary row: make four, as 2014 has (silver and brass rare, bronze very rare, iron legendary), in _fixed. [S · rare · item list rows] |
 | Which weapons | p. 211–248 | p. 213–250 | 2024: Dragon Slayer any simple or martial weapon, Defender and Flame Tongue only melee ones. 2014: "any sword" is the Scimitar too; Sharpness and Vorpal no Shortsword | magic_items | **fixed** |
 | Attunement | p. 207–253 | p. 209–253 | None for 2024's Ring of Resistance, 2014's Ebony Fly and silver Horn of Valhalla | magic_items, srd_fixes | **fixed** |
-| Attunement, 2024's Holy Avenger: by a paladin |  | p. 226 | It says only that it needs it |  | **partly**: 2024's rows say only that it needs attunement; the book says "by a Paladin" (2014's rows have it). [S · rare · who may attune] |
+| Attunement, 2024's Holy Avenger: by a paladin |  | p. 226 | By a paladin; the Wand of the War Mage by a spellcaster (`core/srd_items.gd _fixed`) | attune_leap | **fixed** |
 
 2024's attunement that the to-do list was unsure of: the book asks for it on the Broom of Flying (p. 214) and the Cloak of the Manta
 Ray (p. 216), not on the Eyes of the Eagle (p. 221). The app has all three right.
@@ -136,7 +136,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Dragon Orb | | p. 218 | Its five spells, 7 charges; the save to control it is a note | item_play | right |
 | Dragon Scale Mail | p. 219 | p. 218–219 | + 1, resistance by the dragon, the save as a reminder by year | item_rules | right |
 | Dragon Slayer: + 3d6 on dragons | p. 219 | p. 219 | 2024's is any simple or martial weapon now, + 1 too; 2014's has the Scimitar | item_rules, magic_items | **fixed** |
-| Dust of Disappearance | p. 219 | p. 219 | Used up, nobody turns invisible. In 2024 it takes no action in a fight | item_rules | **partly**: Used up only: you and those within 10 ft should turn Invisible for 2d4 minutes, until they attack or cast (2024 deal damage too). (Its 2024 text says "take a Utilize action", which the app's action words miss.). [M · sometimes] |
+| Dust of Disappearance | p. 219 | p. 219 | Who's within 10 ft is ticked, 2d4 minutes rolled, each of their phones gets Invisible, over at an attack or a spell (2024: damage too); an action in both years (`ui/sheet.gd _dust_use`). Monsters in it: the DM's | attune_leap | **fixed** |
 | Dust of Dryness, Sneezing and Choking | p. 219 | p. 219 | Used up; the saves are the DM's | item_rules | at the table |
 | Dwarven Plate | p. 220 | p. 219 | + 2 AC | | right, no check |
 | Dwarven Thrower | p. 220 | p. 219 | + 3, thrown 20/60. Past its reach the 1d8 (2d8 on a giant) goes with the damage; next to you it's "if thrown". Anyone attunes | item_rules, item_powers | **fixed** |

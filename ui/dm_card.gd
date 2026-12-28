@@ -37,6 +37,7 @@ const Hide := preload("res://core/hide.gd")
 const Fits := preload("res://core/fits.gd")
 const MoreFold := preload("res://ui/more_fold.gd")
 const MonsterSaves := preload("res://core/monster_saves.gd")
+const Charge := preload("res://core/charge.gd")
 const Power := preload("res://ui/dm_power.gd")
 
 static func mod(score) -> String:
@@ -1484,7 +1485,7 @@ static func charge_rider(st: Dictionary, a: Dictionary) -> Dictionary:
 	for s in InApp.monster_steps(st, a):
 		if str(s.get("if", "")) == "charge" and str(s.get("do", "")) in ["extra", "instead"]:
 			return s
-	return {}
+	return Charge.of(st, a)  # 2014's is a trait
 
 # 2014's Martial Advantage (hobgoblin) and Sneak Attack (spy, assassin), as a charge is: extra dice once a turn, of the
 # attack's own kind, when its words hold now. {} when they don't, or this turn's went with an earlier hit.
@@ -1566,15 +1567,19 @@ static func _charge_after(mv, tk: Dictionary, st: Dictionary, a: Dictionary, sta
 		auto = str(s.get("why", ""))
 	var send: Dictionary = state.get("send", {})
 	if not s.is_empty() and not send.is_empty() and not send.get("miss", false):
-		state["charge"] = {"s": s, "on": false, "auto": auto, "die": die}
+		state["charge"] = {"s": s, "on": false, "auto": auto, "die": die, "from_id": str(tk.get("id", ""))}
 		if str(state.charge.auto) != "":
 			_charge_set(state, true)
 			_once_put(mv, state)
 	if a.has("hit") or a.has("dmg"):
 		mv.trail_reset(tk)
 
-# A trait's once a turn: used while its dice are in a hit, free again when the DM takes them off or calls a miss.
+# A trait's once a turn: used while its dice are in a hit, free again when the DM takes them off or calls a miss. And the
+# bonus attack 2014's Pounce and Trampling Charge give at a Prone target, for the attacks' count (attack_count).
 static func _once_put(mv, state: Dictionary) -> void:
+	var c: Dictionary = state.get("charge", {})
+	if str(c.get("s", {}).get("then", "")) != "" and str(mv.monster_turn.get("id", "")) == str(c.get("from_id", "-")):
+		mv.monster_turn["bonus"] = 1 if state.charge.on and str(state.get("send", {}).get("dm_call", "")) != "miss" else 0
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
 	if net != null and net.in_fight() and (state.get("charge", {}) as Dictionary).get("s", {}).has("name"):
 		state["once"] = net._turn_key() if state.charge.on and str(state.get("send", {}).get("dm_call", "")) != "miss" else ""
@@ -1587,7 +1592,15 @@ static func _charge_set(state: Dictionary, on: bool) -> void:
 	if c.is_empty() or send.is_empty() or (c.on == true) == on:
 		return
 	var s: Dictionary = c.s
-	if on:
+	if s.has("rec"):  # 2014's: its STR save goes with the hit, beside the attack's own (a wereboar's tusks: the curse)
+		if on:
+			c["key"] = "also" if send.has("goes") else "goes"
+			send[c.key] = {"rec": (s.rec as Dictionary).duplicate(true), "dmg": 0, "type": "", "from_id": str(c.get("from_id", ""))}
+		else:
+			send.erase(str(c.get("key", "")))
+	if str(s.get("dice", "")) == "":
+		c["delta"] = 0
+	elif on:
 		var sp := split(str(s.get("dice", "")))
 		var nd: int = sp[0] * (2 if send.get("crit", false) else 1)
 		var n := 0
@@ -1631,9 +1644,14 @@ static func _charge_rows(mv, state: Dictionary) -> Control:
 	var who := str(state.get("target", ""))
 	var v := K.VB(4)
 	if c.on:
-		var said := "%s%s: %s" % [str(s.get("name", "Charge")), " (in place of the first damage)" if str(s.do) == "instead" else "", str(c.get("text", ""))]
-		v.add_child(K.L(said, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-		v.add_child(K.L("Total %d" % int(send.dmg), t.fb, 15, t.text))
+		if str(s.get("dice", "")) != "":
+			var said := "%s%s: %s" % [str(s.get("name", "Charge")), " (in place of the first damage)" if str(s.do) == "instead" else "", str(c.get("text", ""))]
+			v.add_child(K.L(said, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+			v.add_child(K.L("Total %d" % int(send.dmg), t.fb, 15, t.text))
+		if s.has("rec"):
+			v.add_child(K.L("Then a %s save, DC %d, or %s" % [str(s.rec.ab).to_upper(), int(s.rec.dc), MonsterSaves.short(s.rec)], t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		if str(s.get("then", "")) != "":
+			v.add_child(K.L("If %s is Prone: one %s attack at them, as a bonus action" % [who if who != "" else "the target", str(s.then)], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		if str(s.get("cond", "")) != "":
 			v.add_child(K.L("%s is %s" % [who if who != "" else "The target", str(s.cond)], t.fb, 15, t.text))
 	if state.has("sent"):
@@ -1647,7 +1665,7 @@ static func _charge_rows(mv, state: Dictionary) -> Control:
 		words = ("It charged: %s  ×" % str(c.auto)) if str(c.auto) != "" else "Charged  ×"
 		col = t.success
 	else:
-		words = "+ Charged: %s %s%s" % [str(s.get("dice", "")), str(s.get("type", "")), (", " + str(s.cond)) if str(s.get("cond", "")) != "" else ""]
+		words = "+ Charged: " + ", ".join([("%s %s" % [str(s.get("dice", "")), str(s.get("type", ""))]).strip_edges(), str(s.get("cond", "")), Charge.save_words(s)].filter(func(w): return w != ""))
 	var chip: Control = mv._chip(K.L(words, t.fb, 12, col), func():
 		_charge_set(state, not c.on)
 		_once_put(mv, state)
@@ -1909,7 +1927,8 @@ static func attack_count(mv, tk: Dictionary) -> Array:
 	var n := 0
 	if mv.is_turn_of(tk) and mv.monster_turn.get("done") is Array:
 		n = (mv.monster_turn.done as Array).size()
-	return [n, Monsters.attacks_per_turn(Monsters.of(tk))]
+	var of := Monsters.attacks_per_turn(Monsters.of(tk))
+	return [n, of + (int(mv.monster_turn.get("bonus", 0)) if n > 0 and of > 0 else 0)]
 
 # Before its attacks "Attack 1 of 2", then "Attack 2 of 2", "2 of 2 attacks made"; one more than its
 # stat block gives it, the flag (amber): "3rd attack · Multiattack is 2". n: made so far; of: 0 when
@@ -2191,6 +2210,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	state.erase("send")
 	state.erase("asked")
 	state.erase("goes_sent")
+	state.erase("also_sent")
 	if total > 0 or not goes.is_empty() or not rec.is_empty():  # (a hit of nothing still puts its Prone on: a weakened wolf's)
 		var send := {"attack": str(a.name), "dmg": total, "type": types_said(by), "by": by, "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
 			"magic": magic_hits(st), "kind": attack_kind(a), "spell_hit": spell_hit(a, by)}
@@ -2303,6 +2323,8 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 				net.fix_hit(str(state.sent), -1, "Undo")
 				if state.has("goes_sent"):  # its save too: rolled already, or not to roll any more
 					net.fix_hit(str(state.goes_sent.id), -1, "Undo")
+				if str(state.get("also_sent", "")) != "":
+					net.fix_hit(str(state.also_sent), -1, "Undo")
 				mv._show_token_bar())))
 			var gr := _goes_row(mv, state, net, to_name)
 			if gr != null:
@@ -2341,7 +2363,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		if send.get("dc", false) and not send.has("roll"):
 			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
 		_lowers(h, send, d.get("fail", false) == true)
-		var asks := _asks(mv, send, to_dev)
+		var asks := _asks(mv, send, to_dev) or _asks(mv, _also(send), to_dev)
 		if int(d.dmg) > 0 or not asks:  # (a weakened wolf's bite of 0 knocks down all the same: a line, and its Undo)
 			h["then_save"] = asks
 			state["sent"] = net.send_hit(to_dev, h)
@@ -2351,6 +2373,8 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 				state["goes_sent"] = {"id": gid, "dev": to_dev, "to": to_name}
 				if not state.has("sent"):
 					state["sent"] = gid
+			if send.has("also"):
+				state["also_sent"] = _send_goes(mv, tk, _also(send), to_dev, to_id, str(state.get("sent", "")), false)
 		elif d.get("fail", false) == true and send.get("rec") is Dictionary and (few or not send.rec.has("upto")) and _spared_by(net, send.rec, to_dev) == "":
 			_put_on(net, tk, MonsterSaves.fit(send.rec, net.sheet_for(to_dev)), to_id, str(state.sent))  # the DM's own "Failed": Wing Attack's Prone too
 		if send.has("roll"):
@@ -2398,7 +2422,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 				net.log_put({"k": "fight", "text": "%s saves against %s's %s: no damage" % [to_name, str(tk.get("name", "it")), str(send.attack)], "at": Time.get_unix_time_from_system()})
 				mv._show_token_bar()))
 	else:
-		var then_save: bool = _asks(mv, send, to_dev)
+		var then_save: bool = _asks(mv, send, to_dev) or _asks(mv, _also(send), to_dev)
 		var grabs: bool = int(send.dmg) <= 0 and send.get("goes", {}).get("put", {}).get("grab", false) == true  # a roper's tendril: no damage
 		row.add_child(mv._chip(K.L(("Send %d to %s%s ›" % [int(send.dmg), to_name, " and ask" if then_save else ""]) if int(send.dmg) > 0 or not (then_save or grabs) else ("Grapple %s ›" if grabs else "Ask %s to save ›") % to_name, t.fb, 13, t.bg.fill2), go.bind(hit_dmg(send)), true))
 	return col
@@ -2494,7 +2518,7 @@ static func send_parked(mv, tk: Dictionary, d: Dictionary) -> void:
 		"attack": str(send.attack), "dmg": int(send.dmg), "type": str(send.type), "parts": hit_dmg(send).parts, "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
 		"rolls": send.get("rolls", []), "id": str(send.get("log_id", "")), "magic": send.get("magic", false),
 		"kind": str(send.get("kind", "")), "spell_hit": send.get("spell_hit", false) == true, "cover": int(send.get("cover", 0)), "nat20": send.get("nat20", false) == true}.merged(seen_from(mv, tk, str(send.get("to_id", ""))))
-	var asks := _asks(mv, send, str(send.to_dev))
+	var asks := _asks(mv, send, str(send.to_dev)) or _asks(mv, _also(send), str(send.to_dev))
 	h["then_save"] = asks
 	_lowers(h, send, false)
 	if int(send.dmg) > 0 or not asks:
@@ -2503,6 +2527,8 @@ static func send_parked(mv, tk: Dictionary, d: Dictionary) -> void:
 		var gid := _send_goes(mv, tk, send, str(send.to_dev), str(send.get("to_id", "")), str(d.get("sent", "")), false)
 		if not d.has("sent"):
 			d["sent"] = gid  # 0 damage, and a save all the same
+		if send.has("also"):
+			_send_goes(mv, tk, _also(send), str(send.to_dev), str(send.get("to_id", "")), str(d.get("sent", "")), false)
 	if send.has("roll"):
 		CP.struck(net._turn_key(), str(tk.get("id", "")), str(send.to_dev))
 	if str(send.get("cond", "")) != "" and net.in_fight() and str(send.get("to_id", "")) != "":
@@ -2607,6 +2633,10 @@ static func _put_time(p: Dictionary) -> String:
 # Whether this player is asked: not one the words spare (an elf, by a ghoul's claws).
 static func _asks(mv, send: Dictionary, dev: String) -> bool:
 	return send.get("goes", {}).has("rec") and _spared(mv, send, dev) == ""
+
+# The hit with its second save in the first one's place (a wereboar's charge with its tusks: _charge_set).
+static func _also(send: Dictionary) -> Dictionary:
+	return send.merged({"goes": send.get("also", {})}, true)
 
 static func _spared(mv, send: Dictionary, dev: String) -> String:
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
@@ -4120,6 +4150,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		state.erase("sent")
 		state.erase("send")
 		state.erase("goes_sent")
+		state.erase("also_sent")
 		state.erase("asked")
 		if total > 0 or not goes.is_empty():
 			state["send"] = {"attack": str(a.name), "dmg": total, "type": types, "by": by, "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),

@@ -586,6 +586,8 @@ static func _apply_op(c: Dictionary, o) -> String:
 			var on: bool = o.get("on", true) != false
 			if o.op == "equip":
 				Play.set_equipped(c, id, on)
+			elif on and o.get("anyway", false) != true and load("res://core/attune.gd").why_not(c, Play.item(c, id)) != "":
+				return "attune_who"
 			elif not Play.set_attuned(c, id, on):
 				return "attuned_to_a_copy" if Play.copy_attuned(c, id) else "attunement_full"
 		"add_item":

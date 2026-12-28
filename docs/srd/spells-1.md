@@ -12,7 +12,7 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 | Bless | p. 122 | p. 113: a Holy Symbol worth 5 GP | in_app buff: 1d4 on players' attacks and saves; on an NPC the DM counts it | item_play, class_play | right |
 | Burning Hands | p. 123 | p. 114 | 15-ft cone, DEX, 3d6 fire, half, +1d6 | srd_saves, item_play | right |
 | Charm Person | p. 124: ends at anything harmful | p. 115: ends at damage | Charmed, humanoids only, advantage in a fight, one more a slot level; the DM's note says what ends it, each year's own | srd_kinds, spells_low | **fixed** |
-| Chromatic Orb | — | p. 115 | The type asked, 3d8, +1d8; no leap when two d8s match | srd_spells | **partly**: 2024: when two or more of the damage d8s match, offer a new target within 30 ft with a new attack and damage roll; as many leaps as the slot's level, each creature once. [M · sometimes] |
+| Chromatic Orb | — | p. 115 | The type asked, 3d8, +1d8. Two d8s alike: who it leaps to within 30 ft, with its own roll to hit and damage; as many leaps as the slot's level, each creature once (`ui/sheet.gd _orb_leaps`). The player says whether it hit | srd_spells, attune_leap | **fixed** |
 | Color Spray | p. 125: 6d10 hit points, a round | p. 116: CON save, until the end of your next turn | The pool and the save; Blinded until the end of the caster's next turn, by the caster's turn (`core/fight.gd` "Held") | srd_duet_1224, srd_area, spells_low | **fixed** |
 | Command | p. 125: not on undead | p. 116 | WIS on the DM's card, one more a slot level; obeying is the DM's. 2024's text has Approach again | srd_kinds, spells_low | **fixed** |
 | Comprehend Languages | p. 126 | p. 117 | The words, as a ritual too |  | at the table |
@@ -72,4 +72,4 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
    ends with their own turn, not the caster's.
 5. 2014's Sanctuary ending with a spell on an enemy: by hand (Status). Goodberries after 24 hours: by hand.
 6. (Done 2026-12-26, save_spell: Hideous Laughter on a player, and a line with a button when they take damage.)
-7. Chromatic Orb's leap when two d8s match; the familiar's token.
+7. The familiar's token. (Chromatic Orb's leap: done 2026-12-28, attune_leap.)

@@ -436,6 +436,8 @@ static func _fixed(list: Array, year: String, texts: Dictionary) -> Array:
 			m["type"] = "Ammunition"
 		if ATTUNE_FIX.get(year, []).has(n):
 			m["attune"] = true
+		if year == "2024" and (n.begins_with("Holy Avenger") or n.begins_with("Wand of the War Mage")):  # Open5e's say only that they need it
+			m["attune"] = "Requires Attunement by a %s" % ("Paladin" if n.begins_with("Holy") else "Spellcaster")
 		if n == "Rod of Alertness":
 			m.erase("mods")
 		if year == "2014" and n == "Potion of Fire Giant Strength":
@@ -602,6 +604,10 @@ static func _magic_entry(m: Dictionary, y: String, texts: Dictionary, bases: Dic
 		wt = float(base.weight)
 	var it := {"name": name, "weight": wt, "type": kind, "magic": true, "rarity": rarity, "requiresAttunement": needs,
 		"description": str(m.get("words", texts.get(str(m.get("text", "")), ""))), "rules": y}
+	var by := ""
+	if att is String and str(att) != "":  # "by a druid" (core/attune.gd)
+		by = str(att).to_lower().trim_prefix("requires ").trim_prefix("attunement ")
+		it["attuneBy"] = by
 	for k in ["weapon", "armor"]:
 		if base.has(k):
 			it[k] = base[k].duplicate(true)
@@ -626,7 +632,7 @@ static func _magic_entry(m: Dictionary, y: String, texts: Dictionary, bases: Dic
 	if not base.is_empty():  # what it's made from: "1d8 slashing", "AC 16"
 		bits.append(str(base.line).split(" · ")[1])
 	if needs:
-		bits.append("attunement" + ((" " + str(att)) if att is String and str(att) != "" else ""))
+		bits.append("attunement" + (" " + by if by != "" else ""))
 	if n > 0:
 		bits.append("%d charges" % n)
 	if wt > 0.0:

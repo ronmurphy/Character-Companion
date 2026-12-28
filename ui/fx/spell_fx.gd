@@ -79,7 +79,7 @@ const BY_NAME := {
 	# Spells on a friend (data/in_app.json "buff") with no look above: one on each target's token
 	# when it's cast (ui/sheet.gd _buff_cast).
 	"mage armor": "force_pulse", "longstrider": "primal_burst", "fly": "primal_burst", "spider climb": "primal_burst",
-	"darkvision": "arcane_veil", "see invisibility": "arcane_veil", "pass without trace": "arcane_veil",
+	"darkvision": "arcane_veil", "see invisibility": "arcane_veil", "pass without trace": "arcane_veil", "dust of disappearance": "arcane_veil",
 	"protection from energy": "divine_sigil", "death ward": "divine_sigil", "freedom of movement": "life_stream",
 }
 
