@@ -124,6 +124,12 @@ Look here before reporting or changing one of these. A choice stands until the o
   ends it before its own attack roll; a Subtle one and an item's don't, a scroll's does.
 - **The striped squares while you're hidden, 2014:** on a player's screen they stay round every monster the player sees, so they don't tell which
   ones haven't noticed. The opportunity attack itself goes by who has, and the DM's screen shows it.
+- **Walking off in the dark, both years:** a player's walk stops for every monster whose reach it leaves, and the DM's device answers for those
+  that can't see them. The stripes never show which. A monster leaving asks no player who can't see it.
+- **Before the damage or after:** Hellish Rebuke, Storm's Thunder and Retaliation answer damage already taken, so not when that hit knocked you
+  out. Every other reaction to a hit comes before the damage, so it still may.
+- **An NPC beside the target, for Sneak Attack:** it counts once the DM has aimed it at that target. A player's phone never learns its mood.
+- **2024's Abjure Foes and Intimidating Presence (both years)** may be used on any NPC the player sees, ticked by itself only when it's going for the party.
 - **Hiding from the Skills tab:** on your own turn in a fight it costs the action (or the bonus action a feature gives); on another's it's a roll only.
 - **A readied spell** takes the lowest slot that fits, spent even when it's never let go.
 - **Frightened and moving closer:** said, never stopped. The app can't know what they can see.
