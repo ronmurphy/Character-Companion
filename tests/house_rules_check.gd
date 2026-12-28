@@ -279,7 +279,7 @@ func _initialize() -> void:
 	var home = DmHome.new().setup(null)
 	root.add_child(home)
 	await frames()
-	ok("a row on the DM's screen: how many are on", named(home, "HomeHouseRules") != null and House.short(net) == "7 of 8 on, the rest by the free rules", House.short(net))
+	ok("a row on the DM's screen: how many are on", named(home, "HomeHouseRules") != null and House.short(net) == "7 of 9 on, the rest by the free rules", House.short(net))
 	tap(named(home, "HomeHouseRules"))
 	await frames()
 	w = root.get_node_or_null("HouseRules")
@@ -289,7 +289,7 @@ func _initialize() -> void:
 	ok("…it opens there and sets this DM's own", TableNet.saved_house_rule("ammo") == "on" and TableNet.saved_house_rule("max_hp") == "off", net.house)
 	w.close()
 	await frames(6)
-	ok("…closed: the row says so", named(home, "HomeHouseRules").find_children("*", "Label", true, false).any(func(l): return l.text == "5 of 8 on, the rest by the free rules"), House.short(net))
+	ok("…closed: the row says so", named(home, "HomeHouseRules").find_children("*", "Label", true, false).any(func(l): return l.text == "5 of 9 on, the rest by the free rules"), House.short(net))
 	home.queue_free()
 	await frames()
 	# Then at a table on another device, as its DM: their rules from home go along, once.

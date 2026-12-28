@@ -104,6 +104,7 @@ var _cam: Camera3D
 
 var _floor_root: Node3D
 var _reach_root: Node3D
+var _guards_root: Node3D  # which way each guard looks (ui/guard_look.gd)
 var _walls_root: Node3D
 var _things_root: Node3D  # the furniture (_sync_things)
 var _things_sig := []
@@ -503,6 +504,7 @@ func _build_viewport_3d() -> void:
 
 	_floor_root = Node3D.new()
 	_reach_root = Node3D.new()
+	_guards_root = Node3D.new()
 	_walls_root = Node3D.new()
 	_things_root = Node3D.new()
 	_auras_root = Node3D.new()
@@ -510,7 +512,7 @@ func _build_viewport_3d() -> void:
 	_targets_root = Node3D.new()
 	_points_root = Node3D.new()
 	_fx_root = Node3D.new()
-	for g in [_floor_root, _reach_root, _walls_root, _things_root, _auras_root, _tokens_root, _targets_root, _points_root, _fx_root]:
+	for g in [_floor_root, _guards_root, _reach_root, _walls_root, _things_root, _auras_root, _tokens_root, _targets_root, _points_root, _fx_root]:
 		_root3d.add_child(g)
 
 func _base_3d_scale() -> float:
@@ -804,6 +806,7 @@ func _sync_scene(_delta: float) -> void:
 		_walls_root.visible = false
 		_tokens_root.visible = false
 		_reach_root.visible = false
+		_guards_root.visible = false
 		_auras_root.visible = false
 		_targets_root.visible = false
 		_points_root.visible = false
@@ -813,6 +816,7 @@ func _sync_scene(_delta: float) -> void:
 	_walls_root.visible = true
 	_tokens_root.visible = true
 	_reach_root.visible = true
+	_guards_root.visible = true
 	_auras_root.visible = true
 	_targets_root.visible = true
 	_points_root.visible = true
@@ -821,6 +825,7 @@ func _sync_scene(_delta: float) -> void:
 	var toks: Array = mv._tokens()
 	# Keep MapView's auto-reveal and MapShade fog/light masks up-to-date while _canvas is hidden!
 	mv._auto_reveal_check(toks)
+	mv.guards.watch(toks)
 	mv._fog_update(toks)
 	_scene_mark("fog and sight")
 
@@ -838,6 +843,7 @@ func _sync_scene(_delta: float) -> void:
 	_sync_floor_and_fog(rec)
 	_scene_mark("floor")
 	_sync_reach_and_risk(rec, toks)
+	_sync_guards()
 	_scene_mark("squares")
 	_sync_walls(rec)
 	_update_cutaway_walls()
@@ -2721,6 +2727,70 @@ func _sync_reach_and_risk(rec: Dictionary, toks: Array) -> void:
 			tmi.position = Vector3(c2.x, 0.028, c2.y)
 			_reach_root.add_child(tmi)
 
+# The guards' cones on the floor, and their arrows in front of them (the DM's; ui/guard_look.gd). Made again when one changes.
+var _guards_sig := 0
+
+func _sync_guards() -> void:
+	var list: Array = mv.guards.all(_drag_token, _drag_to)
+	var tint: Array = mv.guards.tints(list)
+	var sig := hash([list, tint, mv.t.accent]) if list.size() else 0
+	if sig == _guards_sig:
+		return
+	_guards_sig = sig
+	for c in _guards_root.get_children():
+		c.queue_free()
+	if list.is_empty():
+		return
+	var fill := SurfaceTool.new()
+	fill.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var edge := SurfaceTool.new()
+	edge.begin(Mesh.PRIMITIVE_LINES)
+	var arrow := SurfaceTool.new()
+	arrow.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in list.size():
+		var g: Dictionary = list[i]
+		var poly: PackedVector2Array = g.poly
+		fill.set_color(Color(mv.guards.RED, tint[i] * 1.15))
+		edge.set_color(Color(mv.guards.RED, 0.8 if tint[i] > 0.06 else 0.4))
+		for k in poly.size():
+			var a := poly[k]
+			var b := poly[(k + 1) % poly.size()]
+			_add_thick_line_3d(edge, Vector3(a.x, 0.012, a.y), Vector3(b.x, 0.012, b.y))
+			if k > 0 and k < poly.size() - 1:
+				for p in [poly[0], a, b]:
+					fill.add_vertex(Vector3(p.x, 0.010, p.y))
+		var at := _guard_arrow(g)
+		var u: Vector2 = mv.guards.Look.dir(g.deg)
+		var s := u.orthogonal()
+		for q in [at + u * 0.32, at - u * 0.21 + s * 0.27, at - u * 0.08, at + u * 0.32, at - u * 0.08, at - u * 0.21 - s * 0.27]:
+			arrow.add_vertex(Vector3(q.x, 0.05, q.y))
+	for m in [[fill, Color.WHITE, 2], [edge, Color.WHITE, 3], [arrow, mv.t.accent, 6]]:
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.render_priority = m[2]
+		mat.albedo_color = m[1]
+		mat.vertex_color_use_as_albedo = m[0] != arrow
+		mat.vertex_color_is_srgb = true
+		mat.no_depth_test = m[0] == arrow  # seen past a token: it's what you take hold of
+		var mi := MeshInstance3D.new()
+		mi.mesh = m[0].commit()
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_guards_root.add_child(mi)
+
+# Where a guard's arrow lies, in squares: just past its base.
+func _guard_arrow(g: Dictionary) -> Vector2:
+	return g.at + mv.guards.Look.dir(g.deg) * (float(g.n) * 0.5 + 0.35)
+
+# A press on one takes hold of it (as mv.guards.press on the flat map).
+func _press_guard(p: Vector2) -> bool:
+	var on_screen := func(q: Vector2) -> Vector2: return world_to_screen(Vector3(q.x, 0.05, q.y))
+	var bench: Dictionary = mv._bench()
+	return mv.guards._grab(p, mv.guards.all().map(func(g): return [g, on_screen.call(_guard_arrow(g))]).filter(func(s): return Rect2(Vector2.ZERO, size).has_point(s[1])),
+		range(mv._tokens().size()).filter(func(i): return not bench.has(i) and not _cam.is_position_behind(_mid_up(i))).map(func(i): return world_to_screen(_mid_up(i))))
+
 static func _add_thick_line_3d(st: SurfaceTool, a: Vector3, b: Vector3) -> void:
 	st.add_vertex(a)
 	st.add_vertex(b)
@@ -3197,6 +3267,9 @@ static func _figure_mat(m: BaseMaterial3D, dead: bool, fade: float) -> BaseMater
 # A figure looks at the nearest foe this screen shows (never at one it hides: that would tell where it
 # is), up to 12 squares away, else towards where the camera starts.
 func _figure_yaw(i: int, tk: Dictionary, mid: Vector2, toks: Array, is_mon: bool) -> float:
+	if is_mon and mv.guards.faces(tk):  # the DM's rule: the way it looks, for everyone who sees it
+		var way: Vector2 = mv.guards.Look.dir(mv.guards.deg(tk, mid if i == _drag_token else null))
+		return atan2(way.x, way.y)
 	var to := Vector2.ZERO
 	var near := 12.0
 	for j in toks.size():
@@ -5464,6 +5537,7 @@ func _on_gui_input(ev: InputEvent) -> void:
 					mv._drag_thing = false
 					if Furnish.of(mv) != null:
 						Furnish.of(mv).cancel()
+				mv.guards.cancel()
 				if mv.area_place != null and is_instance_valid(mv.area_place) and mv.area_place.has_method("two_fingers"):
 					mv.area_place.two_fingers()  # as the flat map's
 				_stop_hold()
@@ -5640,6 +5714,12 @@ func _pointer_down(p: Vector2) -> void:
 		_drag_token = -1
 		return
 
+	# …a guard's arrow: a drag turns it.
+	if _press_guard(p):
+		_drag_token = -1
+		_stop_hold()
+		return
+
 	# 6. Token pick & drag!
 	_drag_token = pick_token_at(p)
 	# …or the DM's tapped piece of furniture (ui/map_furnish.gd): a drag moves it.
@@ -5689,6 +5769,9 @@ func _pointer_move(p: Vector2, rel: Vector2) -> void:
 		if Furnish.of(mv) != null:
 			Furnish.of(mv).drag(p, screen_to_floor(p))
 		return
+	if mv.guards.turning():
+		mv.guards.drag(screen_to_floor(p))
+		return
 
 	if _drag_token >= 0 and _drag_token < mv._tokens().size():
 		var tk: Dictionary = mv._tokens()[_drag_token]
@@ -5723,6 +5806,9 @@ func _pointer_up(p: Vector2) -> void:
 		mv._drag_thing = false
 		if Furnish.of(mv) != null:
 			Furnish.of(mv).let_go()
+		return
+	if mv.guards.turning():
+		mv.guards.let_go(_moved)
 		return
 	if _held:
 		_held = false

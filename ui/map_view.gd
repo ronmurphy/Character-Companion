@@ -87,6 +87,7 @@ var _press_at := Vector2.ZERO
 var _moved := false
 var _drag_token := -1
 var _drag_to := Vector2i.ZERO
+var guards = load("res://ui/guard_look.gd").new(self)  # which way each guard looks: the DM's (a house rule)
 var _pinch := 0.0
 var _status := ""
 var _peek := false  # the DM at someone else's table, looking at a map of their own (not shown to the others)
@@ -256,6 +257,7 @@ func _refresh_body() -> void:
 			strip.queue_free()
 			walls_edit = null
 	Furnish.place(self)
+	guards.place()
 	for n in DRAWERS:
 		if get_node_or_null(n) != null:
 			move_child(get_node(n), -1)
@@ -871,6 +873,7 @@ func _draw_map_inner() -> void:
 	var sq: Vector2 = g[1] * _scale
 	var toks := _tokens()
 	_auto_reveal_check(toks)
+	guards.watch(toks)
 	_mark("auto reveal")
 	_fog_update(toks)
 	_mark("fog and sight")
@@ -878,6 +881,7 @@ func _draw_map_inner() -> void:
 	_mark("movement squares")
 	_draw_risk(c, toks, _bench())
 	_mark("risk squares")
+	guards.draw_cones(c)
 	_draw_walls(c)  # over a turn's squares: their edge runs along the walls, which stay in sight
 	_mark("walls and doors")
 	# The host sees a missing player's token in a strip beside the map; the others don't get it.
@@ -940,6 +944,7 @@ func _draw_map_inner() -> void:
 	_mark("names")
 	_draw_targets(c, toks, bench, sq.x)
 	_draw_shut(c)
+	guards.draw_arrows(c)
 	_draw_knobs(c)
 	for m in _eye_mids():
 		MapEye.draw(c, t, m[1], m[2])
@@ -3107,6 +3112,7 @@ func _on_input_inner(ev: InputEvent) -> void:
 					_drag_thing = false
 					if Furnish.of(self) != null:
 						Furnish.of(self).cancel()  # nor a piece of furniture
+				guards.cancel()  # nor turning a guard
 				_moved = true
 				if _drawing():
 					walls_edit.cancel()  # and not drawing: two fingers move the map
@@ -3261,6 +3267,10 @@ func _down(p: Vector2) -> void:
 	if _thing_press(p, false):
 		_hold_stop()  # the tapped piece of furniture, or its knob: a drag moves or turns it
 		return
+	if not on_knob(p) and guards.press(p):
+		_hold_stop()  # a guard's arrow: a drag turns it
+		_drag_token = -1
+		return
 	_drag_ghost = _ghost_at(p)
 	if not _drag_ghost.is_empty():
 		_hold_stop()
@@ -3297,6 +3307,9 @@ func _move(p: Vector2, rel: Vector2) -> void:
 	if _drag_thing:
 		if Furnish.of(self) != null:
 			Furnish.of(self).drag(p, squares_at(p))
+		return
+	if guards.turning():
+		guards.drag(squares_at(p))
 		return
 	if area_place != null and is_instance_valid(area_place) and area_place.drag(p):
 		return
@@ -3522,6 +3535,7 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 		trail_add(tk)
 	if not on_it.is_empty() and opp.is_empty():
 		map_note("%s and %s are on the same square." % [str(tk.get("name", "It")), str(on_it.get("name", "someone"))], Callable(), 3.0)
+	guards.walked(tk, Vector2(was) + Vector2.ONE * _span(tk) / 2.0)
 	_changed()
 	_canvas.queue_redraw()
 	if Vector2i(int(tk.c), int(tk.r)) == to:
@@ -3543,6 +3557,9 @@ func _up(p: Vector2) -> void:
 		_drag_thing = false
 		if Furnish.of(self) != null:
 			Furnish.of(self).let_go()
+		return
+	if guards.turning():
+		guards.let_go(_moved)
 		return
 	if not _drag_ghost.is_empty():
 		var g := _drag_ghost
