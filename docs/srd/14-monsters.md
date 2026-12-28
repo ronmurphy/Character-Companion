@@ -142,9 +142,9 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack | p. 258 | p. 257 | Its spells a day are counted (above); 2014's slots, and the casting itself, are the words only | monster_magic | **partly**: Uses a day are counted, and Call a save fills in its save spells with the DC; 2014's spell slots aren't counted, and a spell attack or a spell with no save can't be cast from its card. [L · sometimes · monster spells] |
+| Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack | p. 258 | p. 257 | Its spells a day are counted (above), and 2014's slots by level (`core/monster_slots.gd`); the casting itself is the words only | monster_magic, monster_slots | **partly**: Uses a day and 2014's slots are counted, and Call a save fills in its save spells with the DC; a spell attack or a spell with no save can't be cast from its card. [L · sometimes · monster spells] |
 | Its concentration | p. 258 | p. 257 | The DM says on what ("Concentrating ›" on its card); a hit rolls its CON save, and what it held ends with it (`core/table_net.gd conc_put`, `ui/hit_card.gd _conc`) | monster_magic | **fixed** |
-| Divine Eminence, Divine Aid | p. 401 | p. 278 | The words only |  | **missing**: A 2014 priest's Divine Eminence (a slot for 3d6 radiant on its melee hits that turn) and 2024's Divine Aid (a spell as a bonus action, so many a day) have no button or effect; Divine Aid's uses aren't shown as a row. [M · rare · monster spells] |
+| Divine Eminence, Divine Aid | p. 401 | p. 278 | Eminence: a chip a slot on its turn, its dice in each melee hit till the turn ends (`ui/dm_card.gd _eminence_row`); Aid: its uses a day, a chip | monster_slots | **fixed** 2026-12-28 (casting Aid's spell: with its other spells, above) |
 | Shapechanger, Shape-Shift (23 · 22) | p. 326 | p. 285 | A form is a block of its own; no way to change to it and keep the hit points. As a kind (Moonbeam, Polymorph): right | srd_kinds | **partly**: Its forms are blocks of their own; there's no way to change a token on the map to another form's block and keep its hit points, conditions and place in the fight. [M · sometimes] |
 | Keen senses: advantage on Perception | p. 393 |  | `core/checks.gd keen`: two d20 on "Save or check ›" and when it Searches for someone hidden, with the trait's name; Keen Sight not while it's Blinded. Which sense a check goes by is the DM's to say. 2024's blocks have no such trait | fight_moves | **fixed** |
 | Sunlight's disadvantage on Perception; 2024 all checks | p. 324 | p. 302 | The words only |  | **missing**: In sunlight its Perception check (2014, sight) or every check (2024) is rolled plain, and the word on its card speaks of attacks only. [S · rare · sunlight] |
@@ -161,4 +161,4 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 5. (Done 2026-12-25: Death Burst and Relentless.)
 6. (Done 2026-12-25: a Recharge X–Y action with no damage dice has its row, its d6 and its Used.)
 7. A shape changed with its hit points kept.
-8. 2014 spell slots, not counted. Sunlight is a word: the map doesn't know where the sun shines.
+8. (Done 2026-12-28: 2014's spell slots.) Sunlight is a word: the map doesn't know where the sun shines.

@@ -367,7 +367,8 @@ static func lr_left(st: Dictionary, used: int, lair: bool) -> Array:
 	return [maxi(0, of_ - used), of_]
 
 # What it can do a number of times a day, or once till it rests: [{name, n, rest}]. Its "usage" or its name
-# says so ("3/day", "recharge after rest"), and its spells' words ("1/day each: darkness, faerie fire").
+# says so ("3/day", "recharge after rest"), and its spells' words ("1/day each: darkness, faerie fire"). Then a 2014
+# caster's spell slots, a line a level: {name: "1st level", n, rest, slot: 1, spells: "bless, cure wounds"}.
 # Used: the token's "day", {name: times}. Legendary Resistance has a count of its own (lr_per_day).
 static func day_uses(st: Dictionary) -> Array:
 	var out := []
@@ -391,6 +392,8 @@ static func day_uses(st: Dictionary) -> Array:
 				for sm in spells.search_all(str(a.get("desc", ""))):
 					for sp in RegEx.create_from_string("\\s*\\([^)]*\\)").sub(sm.get_string(2), "", true).split(","):
 						put.call(sp.strip_edges().trim_suffix("."), int(sm.get_string(1)), false)
+	for s in load("res://core/monster_slots.gd").of(st):  # 2014's spell slots, by level
+		out.append({"name": s.name, "n": s.n, "rest": false, "slot": s.level, "spells": s.spells})
 	return out
 
 # The token after a rest: a long one brings back everything it does a number of times a day, a short one what

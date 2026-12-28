@@ -101,11 +101,11 @@ one by one are Duet's; here they are only examples.
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Their spells, slots, uses a day | p. 100 | p. 104 | Uses a day are counted, a chip each on its card (`core/monsters.gd day_uses`); 2014's slots aren't, and only a teleport is played (`core/in_app.gd`) | monster_magic | **partly**: 2014's casters (12 blocks) have no count of slots by level on the card; and spells are played only as a teleport or a called save. [M · often · monster spells] |
+| Their spells, slots, uses a day | p. 100 | p. 104 | Uses a day are counted, a chip each on its card (`core/monsters.gd day_uses`); 2014's slots by level too (`core/monster_slots.gd`); only a teleport is played (`core/in_app.gd`) | monster_magic, monster_slots | **partly**: spells are played only as a teleport or a called save. [M · often · monster spells] |
 
 ## What's left, the ones a table meets most often first
 
-1. **Monsters' spells**: casting them, and 2014's slots: only the stat block's words, and a teleport.
+1. **Monsters' spells**: casting them: only the stat block's words, and a teleport.
 2. **A casting of a minute or more, and a ritual, in a fight**: they work at one tap, no action each turn, the slot at
    once. A picture first.
 3. A point picked out of sight behind a wall (2014: it lands on the near side).

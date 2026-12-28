@@ -2,13 +2,13 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1600 rules: 1189 done, 224 at the table (nothing to build), 187 left. 86% done.**
+**1600 rules: 1190 done, 224 at the table (nothing to build), 186 left. 86% done.**
 
 ## What's left, the ones a table meets most first
 
 ### Often (5)
 
-- [ ] **Their spells, slots, uses a day** (partly, medium, with: monster spells): 2014's casters (12 blocks) have no count of slots by level on the card; and spells are played only as a teleport or a called save. [10-spellcasting](srd/10-spellcasting.md)
+- [ ] **Their spells, slots, uses a day** (partly, medium, with: monster spells): spells are played only as a teleport or a called save. [10-spellcasting](srd/10-spellcasting.md)
 - [ ] **Find Familiar** (partly, large, with: summon tokens): The cast makes no creature: no familiar token with a form's stat block (Beast of CR 0 in 2024), its own initiative, and no way to dismiss it or attack through it. [spells-1](srd/spells-1.md)
 - [ ] **Darkness** (missing, large, with: darkness): No 15-ft darkness can be placed or carried on a token, and nothing blocks sight in it, darkvision included. [spells-2](srd/spells-2.md)
 - [ ] **Silence** (missing, large, with: darkness): The 20-ft sphere can't be placed or drawn; who's wholly in it isn't Deafened or immune to thunder, and a spell with a V component isn't stopped there. [spells-2](srd/spells-2.md)
@@ -47,13 +47,13 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Phantom Steed** (missing, medium, with: summon tokens): No horse token to ride: a riding horse at 100 ft for an hour, that ends when it takes damage (2014 also by an action). [spells-3](srd/spells-3.md)
 - [ ] **Sleet Storm** (partly, medium, with: darkness): Prone, the lost concentration and whoever came in later are done at a turn's start; still lacking: the save as one enters the area mid-turn, its ground as difficult terrain, and being heavily obscured in it. [spells-3](srd/spells-3.md)
 - [ ] **Mounting costs half the speed; the DC 10 save to stay on; the mount's turn and its three actions** (partly, large, with: mounts): Ride and Get off cost no movement; no DC 10 DEX save when moved or knocked Prone; the mount's Dash, Disengage and Dodge aren't offered; no mount but Find Steed's. [09-combat](srd/09-combat.md)
-- [ ] **Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack** (partly, large, with: monster spells): Uses a day are counted, and Call a save fills in its save spells with the DC; 2014's spell slots aren't counted, and a spell attack or a spell with no save can't be cast from its card. [14-monsters](srd/14-monsters.md)
+- [ ] **Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack** (partly, large, with: monster spells): Uses a day and 2014's slots are counted, and Call a save fills in its save spells with the DC; a spell attack or a spell with no save can't be cast from its card. [14-monsters](srd/14-monsters.md)
 - [ ] **Fog Cloud** (missing, large, with: darkness): The 20-ft sphere (20 ft more a slot level) can't be placed at the cast, isn't drawn, and nobody in it is heavily obscured (sight and attack rolls). [spells-1](srd/spells-1.md)
 - [ ] **Animate Dead** (missing, large, with: summon tokens): The cast makes no skeleton or zombie token (two more a slot level) under the caster's orders, and the 24 hours of control and its renewal aren't kept. [spells-3](srd/spells-3.md)
 - [ ] **Polymorph** (partly, large, with: beast shape): The save and words are right; a player (or a creature) made a beast doesn't get its stat block, attacks, hit points and token: open the Wild Shape list by CR for whoever it's cast on, no use spent, and end it at 0 HP (2014) or no temporary HP (2024). [spells-4](srd/spells-4.md)
 - [ ] **Wall of Fire** (partly, large, with: wall on the map): Everyone it appears on is ticked now, not one; the players too, each with their own save (2026-12-27); still lacking: the line or ring placed and drawn on the map. [spells-4](srd/spells-4.md)
 
-### Rare (146)
+### Rare (145)
 
 - [ ] **After level 20: a feat for every 30,000 XP (the DM may)** (missing, small): Nothing counts 30,000 XP steps above 355,000 or offers the feat. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Traits, ideals, bonds, flaws, with the Acolyte's tables** (missing, small, with: character details): The Notes pages are there; no tables to roll or pick traits, ideals, bonds and flaws from (the Acolyte's are the only ones in the free rules). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
@@ -168,7 +168,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Rust Metal, Corrode Metal** (missing, medium, with: corroded gear): A nonmagical metal weapon that hits it (or armor its touch reaches) gets no lasting -1 that destroys it at -5 (armor: at AC 10), and ammunition isn't destroyed; the 2024 oozes' Corrosive Form too. [14-monsters](srd/14-monsters.md)
 - [ ] **Damage Transfer, 2024's Attach** (missing, medium, with: attached): A hit on a cloaker or rug holding someone isn't halved with the other half sent to whom it holds. [14-monsters](srd/14-monsters.md)
 - [ ] **Split (puddings, ochre jelly)** (missing, medium, with: reactions): Lightning or slashing on a black pudding or ochre jelly doesn't offer to split it in two tokens with half its hit points each, a size smaller. [14-monsters](srd/14-monsters.md)
-- [ ] **Divine Eminence, Divine Aid** (missing, medium, with: monster spells): A 2014 priest's Divine Eminence (a slot for 3d6 radiant on its melee hits that turn) and 2024's Divine Aid (a spell as a bonus action, so many a day) have no button or effect; Divine Aid's uses aren't shown as a row. [14-monsters](srd/14-monsters.md)
 - [ ] **Spare the Dying** (partly, medium): Only players at 0 HP can be picked: a creature or NPC token at 0 HP that isn't dead can't be made Stable (the app has no dying creature, a token at 0 is just down). [spells-0](srd/spells-0.md)
 - [ ] **Alter Self** (missing, medium): The option isn't asked at the cast: Natural Weapons should change the Unarmed Strike (1d6, 2014 magic +1, 2024 your casting ability), Aquatic Adaptation should give a swim speed, and an action should swap the option. [spells-2](srd/spells-2.md)
 - [ ] **Arcane Hand** (partly, medium, with: summon tokens): The hand's token has no AC 20 or hit points and can't be targeted or destroyed (only a steed's gets them, core/table_net.gd:10693); its half cover is words. [spells-5](srd/spells-5.md)
@@ -218,7 +217,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - friends in an item's aura: 3
 - high wizard: 3
 - item on the reroll card: 3
-- monster spells: 3
 - objects: 3
 - reactions: 3
 - Grappler: 2
@@ -230,6 +228,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - healing by the clock: 2
 - initiative: 2
 - item hit powers: 2
+- monster spells: 2
 - potions that end conditions: 2
 - score books: 2
 - stored spells: 2
@@ -1449,7 +1448,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [14. Monsters: how the app plays them](srd/14-monsters.md)
 
-86 done, 6 at the table, 18 left.
+87 done, 6 at the table, 17 left.
 
 - [ ] Reactions, as printed
 - [ ] Swallow (5 · 7)
@@ -1466,7 +1465,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Aggressive, Rampage, 2024 Charge, Leap: a move as a bonus action
 - [ ] Incorporeal Movement: 1d10 force if it ends inside something
 - [ ] Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack
-- [ ] Divine Eminence, Divine Aid
 - [ ] Shapechanger, Shape-Shift (23 · 22)
 - [ ] Sunlight's disadvantage on Perception; 2024 all checks
 - [x] Size: squares on the map
@@ -1553,6 +1551,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Nimble Escape (1 · 6), Cunning Action: Disengage or Hide as a bonus action
 - [x] Teleport, Misty Step
 - [x] Its concentration
+- [x] Divine Eminence, Divine Aid
 - [x] Keen senses: advantage on Perception
 - [x] 2024's bonus actions with dice: a row of their own
 - Senses, passive Perception, languages, telepathy (at the table)

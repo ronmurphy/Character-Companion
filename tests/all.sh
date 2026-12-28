@@ -199,6 +199,7 @@ CMD[small_rules]="CC_TABLE_PORTS=-25000 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests
 CMD[eight_rules]="CC_TABLE_PORTS=-25200 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/eight_rules_check.gd -- \$D"
 CMD[charge]="CC_TABLE_PORTS=-25300 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/charge_check.gd -- \$D"
 CMD[attune_leap]="CC_TABLE_PORTS=-25400 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/attune_leap_check.gd -- \$D"
+CMD[monster_slots]="CC_TABLE_PORTS=-25500 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/monster_slots_check.gd -- \$D"
 CMD[skill_tools]="CC_TABLE_PORTS=-25100 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/skill_tools_check.gd -- \$D"
 CMD[channel]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/channel_check.gd -- \$D"
 CMD[build_plan]="$G -s res://tests/build_plan_check.gd"

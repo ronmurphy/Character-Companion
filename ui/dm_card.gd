@@ -38,6 +38,7 @@ const Fits := preload("res://core/fits.gd")
 const MoreFold := preload("res://ui/more_fold.gd")
 const MonsterSaves := preload("res://core/monster_saves.gd")
 const Charge := preload("res://core/charge.gd")
+const Slots := preload("res://core/monster_slots.gd")
 const Power := preload("res://ui/dm_power.gd")
 
 static func mod(score) -> String:
@@ -1167,16 +1168,20 @@ static func _day_uses(mv, tk: Dictionary, st: Dictionary) -> Control:
 		return null
 	var fl := K.flow(6, 4)
 	fl.name = "DayUses"
-	fl.add_child(K.center_v(K.L("Uses left today", t.fb, 12, t.text2)))
+	var head := ""
 	for x in uses:
+		var h := "Spell slots" if x.has("slot") else "Uses left today"
+		if h != head:
+			fl.add_child(K.center_v(K.L(h, t.fb, 12, t.text2)))
+			head = h
 		var used := _day_used(tk, x.name)
 		var left := maxi(0, int(x.n) - used)
-		var c: Control = mv._chip(K.L("%s %d/%d" % [x.name, left, int(x.n)], t.fb, 12, t.accent if left > 0 else t.text2),
+		var c: Control = mv._chip(K.L("%s %d/%d" % [str(x.name).trim_suffix(" level") if x.has("slot") else x.name, left, int(x.n)], t.fb, 12, t.accent if left > 0 else t.text2),
 			func():
 				_day_put(mv, tk, x.name, used + 1 if left > 0 else 0)
 				mv._show_token_bar())
 		c.set_meta("use", x.name)
-		c.tooltip_text = ("Back after a short or long rest. " if x.rest else "Back after a long rest. ") + ("Tap: it used one" if left > 0 else "Tap: not used after all")
+		c.tooltip_text = ("%s: %s.\n" % [str(x.name), str(x.spells)] if x.has("slot") else "") + ("Back after a short or long rest. " if x.rest else "Back after a long rest. ") + ("Tap: it used one" if left > 0 else "Tap: not used after all")
 		fl.add_child(c)
 	if uses.any(func(x): return _day_used(tk, x.name) > 0):
 		var nd: Control = mv._chip(K.L("New day", t.fb, 11, t.text2), func():
@@ -1186,6 +1191,32 @@ static func _day_uses(mv, tk: Dictionary, st: Dictionary) -> Control:
 		nd.name = "DayNew"
 		nd.tooltip_text = "All of them back (after a long rest, a new day)"
 		fl.add_child(nd)
+	var em := _eminence_row(mv, tk, st)
+	return fl if em == null else K.VB(4, [fl, em])
+
+# The 2014 priest's Divine Eminence, on its turn: a bonus action and a spell slot, and its melee weapon hits deal 3d6
+# radiant more till the turn ends, a die more for each slot level above 1st. A chip a slot it has left; once used,
+# what it gives (× takes it back, the slot too). The dice go with the hit by themselves (trait_rider).
+static func _eminence_row(mv, tk: Dictionary, st: Dictionary) -> Control:
+	if Slots.eminence(st).is_empty() or not mv.is_turn_of(tk):
+		return null
+	var t: Dictionary = mv.t
+	var fl := K.flow(6, 4)
+	fl.name = "Eminence"
+	var on := int(mv.monster_turn.get("eminence", 0))
+	var slots := Slots.of(st).filter(func(s): return s.level == on if on > 0 else Slots.left(s, tk.get("day")) > 0)
+	if slots.is_empty():
+		return null
+	fl.add_child(K.center_v(K.L("Divine Eminence" if on > 0 else "Divine Eminence, a bonus action", t.fb, 12, t.text2)))
+	for s in slots:
+		var e := Slots.eminence(st, s.level)
+		var c: Control = mv._chip(K.L("%s %s on its melee hits this turn  ×" % [e.dice, e.type] if on > 0 else "%s: %s" % [Slots.said(s.level), e.dice], t.fb, 12, t.success if on > 0 else t.accent), func():
+			mv.monster_turn["eminence"] = 0 if on > 0 else int(s.level)
+			_day_put(mv, tk, s.name, maxi(0, _day_used(tk, s.name) + (-1 if on > 0 else 1)))
+			mv._show_token_bar())
+		c.set_meta("eminence", s.level)
+		c.tooltip_text = "Not used after all: its %s-level slot is back" % Slots.said(s.level) if on > 0 else "Before it attacks: spends a %s-level slot, %s %s more on each melee hit till its turn ends" % [Slots.said(s.level), e.dice, e.type]
+		fl.add_child(c)
 	return fl
 
 static func _day_used(tk: Dictionary, nm: String) -> int:
@@ -1489,7 +1520,11 @@ static func charge_rider(st: Dictionary, a: Dictionary) -> Dictionary:
 
 # 2014's Martial Advantage (hobgoblin) and Sneak Attack (spy, assassin), as a charge is: extra dice once a turn, of the
 # attack's own kind, when its words hold now. {} when they don't, or this turn's went with an earlier hit.
+# And a 2014 priest's Divine Eminence, on every melee hit of the turn it was used (_eminence_row).
 static func trait_rider(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Dictionary, mode: int) -> Dictionary:
+	var em := int(mv.monster_turn.get("eminence", 0)) if mv.is_turn_of(tk) and str(a.get("desc", "")).begins_with("Melee") and str(a.get("desc", "")).contains("Weapon Attack") else 0
+	if em > 0 and not Slots.eminence(st).is_empty():
+		return {"do": "extra", "name": "Divine Eminence", "why": "a %s-level slot" % Slots.said(em), "tip": "On each melee hit till its turn ends"}.merged(Slots.eminence(st, em))
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
 	if net == null or not str(a.get("desc", "")).contains("Weapon Attack") or (a.get("dmg", []) as Array).is_empty() \
 			or (net.in_fight() and str(state.get("once", "")) == net._turn_key()):
@@ -1671,7 +1706,7 @@ static func _charge_rows(mv, state: Dictionary) -> Control:
 		_once_put(mv, state)
 		mv._show_token_bar())
 	chip.name = "Charge"
-	chip.tooltip_text = "Once a turn: %s" % s.why if s.has("name") else "Takes the charge off again" if c.on else "It moved %d+ ft straight at %s just before the hit" % [int(s.get("ft", 20)), who if who != "" else "the target"]
+	chip.tooltip_text = str(s.tip) if s.has("tip") else "Once a turn: %s" % s.why if s.has("name") else "Takes the charge off again" if c.on else "It moved %d+ ft straight at %s just before the hit" % [int(s.get("ft", 20)), who if who != "" else "the target"]
 	v.add_child(K.HB(0, [chip, K.expand(K.gap(0))]))
 	return v
 
