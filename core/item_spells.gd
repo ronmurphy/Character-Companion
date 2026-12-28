@@ -1034,8 +1034,15 @@ static func charges(it: Dictionary) -> Array:
 		return [int(U.num(c.max)) - int(U.num(c.get("used"))), int(U.num(c.max))]
 	return [0, 0]
 
+# Cast only while it's worn ("while wearing this circlet", both years): from the pack it says so (why_not), with Equip
+# beside it on your turn. A wand, staff, rod or orb is "while holding it": taken out as you cast, so it isn't asked.
+const WORN := ["Ring of ", "Amulet of ", "Boots of ", "Cape of ", "Circlet of ", "Cloak of ", "Eyes of ", "Hat of ", "Helm of ", "Medallion of ",
+	"Necklace of Prayer", "Robe of "]
+static func unworn(it: Dictionary) -> bool:
+	return not U.truthy(it.get("equipped")) and WORN.any(func(w): return family(str(it.get("name", ""))).begins_with(w))
+
 # What this character can cast from their items now: [{key, id (the item's), item (its name),
-# spell, sp (the free rules' spell), cost, more, dc, atk, left, max, scroll}], in the gear's order.
+# spell, sp (the free rules' spell), cost, more, dc, atk, left, max, scroll, off (not worn)}], in the gear's order.
 # An item that needs attunement needs it; a scroll naming no spell comes with spell "".
 static func options(ch: Dictionary) -> Array:
 	var y := year_of(ch)
@@ -1090,7 +1097,7 @@ static func options(ch: Dictionary) -> Array:
 			if more.get("tear", false):
 				more["torn"] = mini(100, 20 * int(U.dg(U.dg(ch, "state"), "itemDawn").get("%s:%s" % [id, str(row[0])], 0)))
 			out.append({"key": "%s:%s" % [id, str(row[0])], "id": id, "item": name, "spell": str(sp.name), "sp": sp, "cost": int(row[1]), "more": more,
-				"scroll": false, "dc": e.get("dc"), "atk": e.get("atk"), "left": ch2[0], "max": ch2[1]})
+				"scroll": false, "dc": e.get("dc"), "atk": e.get("atk"), "left": ch2[0], "max": ch2[1], "off": unworn(it)})
 	return out
 
 # The spell's level for `n` charges (n = cost: its lowest).
@@ -1126,6 +1133,8 @@ static func least(o: Dictionary) -> int:
 
 # Can it be cast now: charges, the scroll, once a dawn. "" if so, else why not.
 static func why_not(ch: Dictionary, o: Dictionary) -> String:
+	if o.get("off", false):
+		return "Not worn: put it on (Equip) to use it."
 	if str(o.spell) == "":
 		return "Its spell isn't named: write it in the item's name, as \"Spell Scroll (Fireball)\"."
 	if o.get("scroll", false) and scroll_class(ch, o).is_empty():

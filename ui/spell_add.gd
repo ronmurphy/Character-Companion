@@ -11,6 +11,7 @@ extends RefCounted
 const K := preload("res://ui/kit.gd")
 const U := preload("res://core/util.gd")
 const SpellList := preload("res://core/spell_list.gd")
+const ItemSpells := preload("res://core/item_spells.gd")
 const Rules := preload("res://core/engine.gd")
 
 var h  # the sheet (ui/sheet.gd)
@@ -292,11 +293,46 @@ func _ask_copy(name: String, lv: int) -> void:
 	var cost := SpellList.copy_cost(lv, half)
 	var have_gp := int(load("res://core/play.gd").coins_cp(h.ch)) / 100
 	var can := have_gp >= int(cost.gp)
+	var from := _scroll(name)
+	var by_scroll := []
+	if not from.is_empty() and can:
+		by_scroll = [["From your scroll · DC %d, %d gp" % [10 + lv, int(cost.gp)], h.t.accent, _copy_scroll.bind(name, lv, str(from.id))]]
 	h._info_sheet("Copy %s into your book?" % name, h.t.accent,
-		"Copying a level %d spell from a scroll or another wizard's book takes %d hours and %d gp of inks (the free rules%s). You have %d gp.%s\n\nA level-up pick the app didn't see, or one the DM gives you: Free." % [lv, int(cost.hours), int(cost.gp), ", halved by Evocation Savant" if half else "", have_gp, "" if can else " Not enough for this one."],
-		[["Copy it · %d gp" % int(cost.gp), h.t.accent if can else h.t.text2, func():
+		"Copying a level %d spell from a scroll or another wizard's book takes %d hours and %d gp of inks (the free rules%s). You have %d gp.%s%s\n\nA level-up pick the app didn't see, or one the DM gives you: Free." % [lv, int(cost.hours), int(cost.gp), ", halved by Evocation Savant" if half else "", have_gp, "" if can else " Not enough for this one.",
+			"" if by_scroll.is_empty() else "\n\nFrom your scroll: an Arcana check, and the scroll is used up either way. The gold only if it works."],
+		by_scroll + [["Copy it · %d gp" % int(cost.gp) if by_scroll.is_empty() else "From a book", h.t.accent if can else h.t.text2, func():
 			if can:
 				_do_add(name, "copied")], ["Free", h.t.text, _do_add.bind(name, "free")], ["Cancel", h.t.text2, func(): pass]])
+
+# A scroll of this spell in Gear, or {}.
+func _scroll(name: String) -> Dictionary:
+	for it in U.ag(h.ch, "items"):
+		if it is Dictionary and int(U.num(it.get("quantity", 1))) > 0 and ItemSpells.is_scroll(it) \
+				and ItemSpells.scroll_spell(str(it.get("name", "")), ItemSpells.year_of(h.ch)).to_lower() == name.to_lower():
+			return it
+	return {}
+
+# Copied from a scroll (both years): an Intelligence (Arcana) check of DC 10 + the spell's level, and "whether the
+# check succeeds or fails, the spell scroll is destroyed". The gold only when it's copied (docs/srd-rulings.md).
+func _copy_scroll(name: String, lv: int, id: String) -> void:
+	var Play = load("res://core/play.gd")
+	var sk: Dictionary = h._skill_of("arcana")
+	var dc := 10 + lv
+	var r: Array = await h._d20("check", str(sk.get("ability", "int")), int(sk.get("total", 0)), "Arcana, to copy %s: DC %d" % [name, dc], "",
+		{"dc": dc, "adv": sk.get("advFrom", []), "dis": sk.get("disFrom", []), "prof": U.num(sk.get("prof")) >= 1})
+	var it = Play.item(h.ch, id) if is_instance_valid(h) else null
+	if r.is_empty() or not (it is Dictionary) or int(U.num(it.get("quantity", 1))) <= 0:
+		return
+	var won := int(r[1]) >= dc
+	Play.take_one(it)
+	if won:
+		_do_add(name, "copied")
+		if added.has(_key(name)):
+			added[_key(name)]["scroll"] = id
+	else:
+		_saved()
+	h._toast("Copy " + name, r[3] + [[r[0], h.t.text], ["DC %d: %s The scroll is used up." % [dc, "it's in your book." if won else "it isn't copied, and no gold is spent."], h.t.success if won else h.t.danger]],
+		[[str(r[1]), h.t.success if won else h.t.danger]])
 
 # Found again by its name and class each time (not by a place in the list, which can change).
 func _undo(name: String) -> void:
@@ -307,6 +343,9 @@ func _undo(name: String) -> void:
 			var Play = load("res://core/play.gd")
 			for k in U.dg(a, "paid"):
 				Play.set_coin(h.ch, k, int(U.num(U.dg(h.ch, "currency").get(k))) + int(a.paid[k]))
+			var sc = Play.item(h.ch, str(a.get("scroll", "")))
+			if sc is Dictionary:
+				Play.back_one(sc)
 			SpellList.remove(h.ch, j)
 		elif str(a.get("kind", "")) == "prepare":
 			h.ch.spells[j]["prepared"] = false

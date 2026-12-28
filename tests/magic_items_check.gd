@@ -13,7 +13,7 @@ const GearUse := preload("res://core/gear_use.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const Effects := preload("res://core/effects.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 170
+const ALL_OF_THEM := 201
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -28,8 +28,10 @@ func _run() -> void:
 	_time()
 	_worn()
 	_review()
+	_small_ones()
 	await _table()
 	await _review_table()
+	await _small_ones_table()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -550,3 +552,147 @@ func _review_table() -> void:
 func _shown(text: String) -> bool:
 	var l := _label(text)
 	return l != null and l.is_visible_in_tree()
+
+# ---------- the small ones of 2026-12-28: worn to cast, the gloves, a jar's doses, a spell from a scroll ----------
+
+func _small_ones() -> void:
+	var Again = load("res://core/again.gd")
+	for y in ["2014", "2024"]:
+		# Each item's own words say whether it casts only while worn.
+		var wrong := []
+		for fam in ItemSpells.SPELLS:
+			var d: Dictionary = SRD.find(str(fam), y)
+			if d.is_empty() or ItemSpells.entry(str(fam), y).is_empty():
+				continue
+			# (A talisman is "wearing or holding"; a ring is worn on a finger by the rules for them all.)
+			var said: bool = str(fam).begins_with("Ring ") or RegEx.create_from_string("(?i)(while (you('re| are) )?|must be )wearing(?! or holding)|while you wear(?! or hold)").search(str(d.get("description", "")).replace("’", "'")) != null
+			if said != ItemSpells.unworn({"name": str(fam), "equipped": false}):
+				wrong.append("%s (%s)" % [fam, "worn" if said else "not said"])
+		ok(y + " what casts only while worn, as each item's text has it", wrong.is_empty(), wrong)
+		var c := hero("Wizard", 5, [], y)
+		var circ := add(c, "Circlet of Blasting", false)
+		ok(y + " a Circlet of Blasting in the pack: says to put it on", ItemSpells.why_not(c, opt(c, "Scorching Ray")).begins_with("Not worn"), ItemSpells.why_not(c, opt(c, "Scorching Ray")))
+		Play.set_equipped(c, circ, true)
+		ok(y + " …worn, it casts", ItemSpells.why_not(c, opt(c, "Scorching Ray")) == "", ItemSpells.why_not(c, opt(c, "Scorching Ray")))
+		var w := add(c, "Wand of Magic Missiles", false)
+		ok(y + " a wand is drawn as you cast", w != "" and ItemSpells.why_not(c, opt(c, "Magic Missile")) == "", ItemSpells.why_not(c, opt(c, "Magic Missile")))
+		# The gloves: 5 on Athletics, the player's say; not on another check, not in a grapple, not from the pack.
+		var q := {"kind": "check", "title": "Athletics", "d": 9, "ab": "str"}
+		var g := hero("Fighter", 5, [], y)
+		var gl := add(g, "Gloves of Swimming and Climbing")
+		var got: Array = Again.options(g, q).filter(func(o): return str(o.id) == Again.GLOVES)
+		ok(y + " Gloves of Swimming and Climbing: + 5 offered on Athletics, to climb or swim", got.size() == 1 and int(got[0].die) == 5 and got[0].get("flat", false) and str(got[0].note).contains("climb or swim"), got)
+		ok(y + " …not on Acrobatics, nor against a grapple", Again.options(g, q.merged({"title": "Acrobatics"}, true)).is_empty() and Again.options(g, q.merged({"contest": true})).is_empty())
+		Play.set_equipped(g, gl, false)
+		ok(y + " …nor from the pack", Again.options(g, q).is_empty())
+	# A jar of Restorative Ointment (2014): 1d4 + 1 doses, and each ends Poisoned.
+	var least := 99
+	var most := 0
+	for i in 60:
+		var it: Dictionary = SRD.find("Restorative Ointment", "2014").duplicate(true)
+		it["quantity"] = 1
+		var n := 0
+		while int(it.quantity) > 0 and n < 20:
+			Play.take_one(it)
+			n += 1
+		least = mini(least, n)
+		most = maxi(most, n)
+	ok("Restorative Ointment: 2 to 5 doses a jar", [least, most] == [2, 5], [least, most])
+	var jar: Dictionary = SRD.find("Restorative Ointment", "2014").duplicate(true)
+	jar["quantity"] = 2
+	jar["doses"] = 1
+	Play.take_one(jar)
+	ok("…its last dose: one jar less", int(jar.quantity) == 1 and not jar.has("doses"), jar.get("doses"))
+	Play.back_one(jar)
+	ok("…taken back: that jar again, with its dose", int(jar.quantity) == 2 and int(jar.doses) == 1, [jar.quantity, jar.get("doses")])
+	jar["doses"] = 3
+	Play.take_one(jar)
+	Play.back_one(jar)
+	ok("…a dose in the middle, taken back", int(jar.quantity) == 2 and int(jar.doses) == 3, [jar.quantity, jar.get("doses")])
+	var pt := {"name": "Potion of Healing", "quantity": 2}
+	Play.take_one(pt)
+	ok("a potion is still one at a time", int(pt.quantity) == 1 and not pt.has("doses"), pt)
+	var hurt := hero("Fighter", 5, [], "2014", {"state": {"damage": 30}})
+	var oi := Play.add_item(hurt, SRD.find("Restorative Ointment", "2014"))
+	Play.set_condition(hurt, "Poisoned", true)
+	var used := Play.use_item(hurt, oi, 1, true)
+	ok("Gear's Use: healed, and Poisoned ends", used.ok and not Play.has_condition(hurt, "Poisoned") and str(used.text).contains("Poisoned ends") and int(hurt.state.damage) < 30, used)
+
+func _small_ones_table() -> void:
+	var net = Net.get_net(self)
+	var me := hero("Wizard", 5, [], "2014", {"state": {"damage": 20}, "currency": {"cp": 0, "sp": 0, "ep": 0, "gp": 1000, "pp": 0},
+		"abilities": {"int": {"base": 16}}, "spellSlots": {"pact": null, "standard": [{"level": 1, "max": 4, "used": 0}, {"level": 2, "max": 3, "used": 0}, {"level": 3, "max": 2, "used": 0}]}})
+	me.classes[0]["spellcasting"] = {"ability": "int", "pact": false}
+	var circ := add(me, "Circlet of Blasting", false)
+	var oi := Play.add_item(me, SRD.find("Restorative Ointment", "2014"))
+	Play.item(me, oi)["doses"] = 3
+	Play.set_condition(me, "Poisoned", true)
+	table_of(net, me)
+	net.lock_off = true
+	var sh = load("res://ui/sheet.gd").new().setup(me)
+	root.add_child(sh)
+	await _frames()
+	var strip = load("res://ui/turn_ui.gd").new()
+	root.add_child(strip)
+	strip.set_character(me, "obsidian")
+	strip.active = true
+	strip.net = net
+	await _frames()
+	# The turn's row: Equip in place of Cast, and Cast once it's on.
+	var row: Control = strip._item_spell_row(opt(me, "Scorching Ray"))
+	root.add_child(row)
+	await _frames()
+	ok("a circlet in the pack: Equip in place of Cast", _label("Equip") != null and _label("Cast") == null and _label_with("Not worn") != null)
+	tap(_up(_label("Equip")))
+	await _frames()
+	ok("…it asks to put it on", _label("Put it on to use it.") != null)
+	row.queue_free()
+	await _frames()
+	tap(_up(_label("Equip")))
+	await _frames()
+	ok("…and it's worn", U.truthy(Play.item(me, circ).get("equipped")) and ItemSpells.why_not(me, opt(me, "Scorching Ray")) == "")
+	# The ointment on the turn: its line, what it ends, and the undo.
+	var e: Array = load("res://core/bonus.gd").options(me, Rules.compute(me)).filter(func(x): return str(x.get("item", "")) == oi)
+	ok("the ointment's line: ends Poisoned, 3 doses left", e.size() == 1 and str(e[0].line).contains("ends Poisoned") and str(e[0].line).contains("3 doses left"), e)
+	var dmg := int(me.state.damage)
+	var g: Dictionary = HealTo.give(net, me, {"kind": "me"}, 5, "Restorative Ointment", "2d8+2", e[0].cure)
+	ok("…given: 5 HP, Poisoned off, both to take back", int(me.state.damage) == dmg - 5 and not Play.has_condition(me, "Poisoned") and g.get("cured", []) == ["Poisoned"], g)
+	# A spell copied from a scroll: the check, and the scroll gone either way.
+	var names := {true: "", false: ""}
+	sh.SpellAdd.open(sh, "Wizard")
+	await _frames()
+	var a = null
+	for n in sh.overlay.get_children():
+		for m in [n] + n.get_children():
+			if m.has_meta("spell_add"):
+				a = m.get_meta("spell_add")
+	ok("the spell list is up", a != null)
+	if a != null:
+		var sid := Play.add_item(me, {"name": "Spell Scroll (Fireball)", "type": "Scroll", "quantity": 9, "magic": true})
+		a._ask_copy("Haste", 3)
+		await _frames()
+		ok("no scroll of Haste: only a book's copy", _label_with("From your scroll") == null and _label_with("Copy it · ") != null)
+		sh._close_pop()
+		await _frames()
+		a._ask_copy("Fireball", 3)
+		await _frames()
+		ok("a scroll of Fireball: offered with its DC, 13, and the gold", _label("From your scroll · DC 13, 150 gp") != null and _label_with("used up either way") != null, _labels(root).map(func(l): return str(l.text)).filter(func(x): return x.contains("scroll")))
+		sh._close_pop()
+		for i in 40:
+			var had := int(Play.item(me, sid).quantity)
+			if had <= 1 or (names[true] != "" and names[false] != ""):
+				break
+			seed(i)
+			await a._copy_scroll("Fireball", 3, sid)
+			var won: bool = load("res://core/spell_list.gd").have(me, "Wizard").has("fireball")
+			names[won] = "scrolls %d, gold %d" % [had - int(Play.item(me, sid).quantity), 1000 - int(me.currency.gp)]
+			if won:
+				a._undo("Fireball")
+				ok("…undone: the gold and the scroll are back", int(me.currency.gp) == 1000 and int(Play.item(me, sid).quantity) == had, [me.currency, Play.item(me, sid).quantity])
+		ok("copied: a scroll and 150 gp", names[true] == "scrolls 1, gold 150", names)
+		ok("failed: the scroll is gone all the same, the gold isn't", names[false] == "scrolls 1, gold 0", names)
+	strip.queue_free()
+	sh.queue_free()
+	await _frames()
+	net.role = ""
+	net.fight = {}

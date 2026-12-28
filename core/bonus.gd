@@ -236,6 +236,10 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 		e.salve = salve
 		e.item = str(it.get("id", ""))
 		e.roll = str(u.roll)
+		e.cure = U.ag(u, "cure")
+		if e.cure.size():
+			e.line = "Heal %s, ends Poisoned · you, or a player next to you%s" % [str(u.roll),
+				" · %d dose%s left" % [int(it.doses), "" if int(it.doses) == 1 else "s"] if int(U.num(it.get("doses"))) > 0 else ""]
 		e.ally = true
 		e.reach = 5
 		e.ok = q > 0
@@ -636,7 +640,7 @@ static func take_item(ch: Dictionary, id: String) -> bool:
 	var it = Play.item(ch, id)
 	if not (it is Dictionary) or int(U.num(it.get("quantity", 1))) <= 0:
 		return false
-	it["quantity"] = int(U.num(it.get("quantity", 1))) - 1
+	Play.take_one(it)
 	return true
 
 # How many dice a pool use may spend now: its most at once, and what's left.

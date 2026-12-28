@@ -17,6 +17,7 @@ extends RefCounted
 #                        the whole save again with advantage, not one d20 of it.
 #   Stonecunning, Artificer's Lore (2014)  a dwarf's and a rock gnome's: twice the proficiency bonus on a History check
 #                        about stonework, or magic items and devices: only the player knows what it's about.
+#   Gloves of Swimming and Climbing  5 on an Athletics check "made to climb or swim" (both years): the player says if it is.
 #   Ring of Evasion, Scarab of Protection  a charge and the reaction: a failed save succeeds instead (both years).
 # ui/again.gd asks and rolls; this only knows the rules.
 #
@@ -175,8 +176,13 @@ static func has(ch: Dictionary, kind: String, busy := {}) -> Array:
 
 const LORE := {"Stonecunning": "about where stonework comes from", "Artificer's Lore": "about magic items, alchemical objects or technological devices"}
 
+const GLOVES := "Gloves of Swimming and Climbing"
+
 # What those two add to this check (its title), over the proficiency bonus that's in it already: none with Expertise.
 static func lore(ch: Dictionary, title: String) -> Array:
+	if title.begins_with("Athletics") and not ItemRules.wearing(ch, GLOVES).is_empty():
+		return [{"id": GLOVES, "name": GLOVES, "how": "add", "die": 5, "flat": true, "key": "", "failed": false,
+			"btn": "Gloves: + 5", "note": "%s: only if it's to climb or swim. 5 more." % GLOVES}]
 	if ch.is_empty() or not title.begins_with("History") or Edition.is_2024(ch):
 		return []
 	var c: Dictionary = load("res://core/engine.gd").compute(ch)
@@ -200,7 +206,7 @@ static func options(ch: Dictionary, q: Dictionary) -> Array:
 		var whose := "Your" if str(bard.name) == "Your" else str(bard.name) + "'s"
 		out.append({"id": "charm", "name": "Countercharm", "how": "fresh", "key": "", "failed": true, "dev": str(bard.dev), "btn": "%s Countercharm: roll again" % whose,
 			"note": "Countercharm: %s. The whole save again, with advantage. The new roll counts." % ("your reaction" if whose == "Your" else "%s reaction, if they say yes" % whose)})
-	if kind == "check":
+	if kind == "check" and not q.get("contest", false):  # (a grapple is no climb)
 		out.append_array(lore(ch, str(q.get("title", ""))))
 	out = out.filter(func(o): return not o.id in used)
 	out = out.filter(func(o): return str(o.get("ab", "")) in ["", str(q.get("ab", ""))])  # the ring: a Dexterity save

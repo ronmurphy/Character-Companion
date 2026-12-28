@@ -782,7 +782,7 @@ const USES := {
 	"goodberry": {"kind": "heal", "roll": "1"},  # the spell's (ui/sheet.gd _cast)
 	"potion of poison": {"kind": "harm", "roll": "3d6", "roll24": "4d6", "type": "poison", "note": "to you; and a DC 13 CON save or Poisoned, and 3d6 again at the start of each of your turns, 1d6 less for each save made at a turn's end",
 		"note24": "to you; and a DC 13 CON save or Poisoned for 1 hour"},
-	"restorative ointment": {"kind": "heal", "roll": "2d8+2"},  # 2014: "one dose … regains 2d8 + 2 hit points" (not a potion: by name)
+	"restorative ointment": {"kind": "heal", "roll": "2d8+2", "cure": ["Poisoned", "a disease"]},  # 2014: "one dose … regains 2d8 + 2 hit points" (not a potion: by name)
 }
 
 # Things used up one at a time (the item pop-up shows "Use one").

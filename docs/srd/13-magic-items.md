@@ -16,7 +16,7 @@ states mean: [srd-reading.md](../srd-reading.md). Checks are the names `tests/al
 | It ends: 100 ft for a day, someone else attunes | p. 206 | p. 102–103 | By hand | | at the table |
 | It ends when you die | p. 206 | p. 102 | `core/play.gd revive` | revive | right |
 | You can't end a cursed item's | p. 206 | p. 103, 206 | The Armor of Vulnerability's curse stays until "Curse lifted" (`core/play.gd lift_curse`); the others' attunement ends with a tap | magic_items | **partly**: curses() knows only the Armor of Vulnerability: the Berserker Axe and Demon Armor need the same, so ending the attunement (or taking the armor off) is refused until "Curse lifted". [S · rare · cursed items] |
-| Worn or wielded for its magic | p. 206 | p. 103 | Modifiers want it equipped; `core/item_spells.gd options` never asks, so an unworn Circlet of Blasting or Cape of the Mountebank casts | item_rules | **partly**: options() asks for attunement but never for equipped, so a worn item (circlet, cape, helm, ring, cloak, boots) casts from the pack; ask that they are worn, wands and staffs in hand. [S · sometimes · worn to cast] |
+| Worn or wielded for its magic | p. 206 | p. 103 | Modifiers want it equipped; `core/item_spells.gd unworn`: a ring, circlet, cape, cloak, helm, boots and the like cast only while worn, with Equip beside it on your turn. A wand, staff or rod is taken out as you cast ([srd-rulings.md](../srd-rulings.md)) | item_rules, magic_items | right |
 | One of a kind: one armor (and one shield) | p. 206 | p. 103 | `core/play.gd set_equipped` | srd_fixes | right |
 | One of a kind: boots, gloves, bracers, hat, cloak | p. 206 | p. 103 | Any number counts; "you can make exceptions" | | at the table |
 | Pairs worn together; fit; odd anatomy | p. 206 | p. 103, 205 | |  | at the table |
@@ -111,7 +111,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Cape of the Mountebank | p. 213 | p. 215 | Dimension Door, once a dawn; from the pack too | item_play | **partly**: It casts from the pack: only while worn. [S · rare · worn to cast] |
 | Carpet of Flying | p. 213 | p. 215 | Text: no fly speed, no size to pick |  | **missing**: No switch that gives a flying speed (80, 60, 40 or 30 ft) by the size the DM picks. [S · sometimes · item switches] |
 | Chime of Opening | p. 213 | p. 215 | Ten uses; 2024 casts Knock | item_play | right |
-| Circlet of Blasting | p. 214 | p. 215 | Scorching Ray, + 5, once a dawn; from the pack too | item_play | **partly**: It casts from the pack: only while worn. [S · sometimes · worn to cast] |
+| Circlet of Blasting | p. 214 | p. 215 | Scorching Ray, + 5, once a dawn; only while worn | item_play, magic_items | right |
 | Cloak of Arachnida | p. 214 | p. 215 | Resistance, climb, Web DC 13 once a dawn | item_play | right |
 | Cloak of Displacement | p. 214 | p. 215 | Disadvantage, off after damage. 2024 is off only at Speed 0; the app also stops it while Incapacitated or Stunned | layer | **partly**: 2024 suspends it only at Speed 0: the app also stops it for Incapacitated and Stunned, which don't bring Speed 0 in 2024, and misses a Speed of 0 from something else. [S · rare] |
 | Cloak of Elvenkind: Stealth | p. 214 | p. 215 | Yes | item_rules | right |
@@ -166,7 +166,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Glamoured Studded Leather: + 1 AC; it looks like what you want | p. 224 | p. 223–224 | `mods`; the looks at the table | | right, no check |
 | Gloves of Missile Snaring: a reaction, 1d10 + DEX off a ranged hit | p. 224 | p. 224 | On the hit's card (`core/reactions.gd for_hit`): a ranged or thrown weapon's hit | item_powers | **fixed** |
 | Gloves of Swimming and Climbing: the speeds | p. 224 | p. 224 | 2024's speeds, yes; 2014's "no extra movement" at the table | item_rules | right |
-| Gloves of Swimming and Climbing: + 5 to Athletics to climb or swim | p. 224 | p. 224 | The words only |  | **missing**: No +5 on Athletics to climb or swim (a check's own line, as the Potion of Climbing's advantage has). [S · sometimes] |
+| Gloves of Swimming and Climbing: + 5 to Athletics to climb or swim | p. 224 | p. 224 | Offered after an Athletics roll, "only if it's to climb or swim" (`core/again.gd lore`) | magic_items | right |
 | Gloves of Thievery: + 5 to Sleight of Hand | | p. 224 | `WORN`; it was missing from the list | magic_items | **fixed** |
 | Goggles of Night: darkvision 60 ft, or 60 more | p. 224 | p. 224 | `WORN` | item_rules | right |
 | Hammer of Thunderbolts: + 1 | p. 224 | p. 224 | 2014's without attunement now (`core/engine.gd`) | magic_items | **fixed** |
@@ -258,7 +258,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Potions: drinking one | |  | `core/bonus.gd options`, `core/gear_use.gd turn_of`, or the DM's rule | item_play | right |
 | Quarterstaff of the Acrobat: + 2, Acrobatics, + 5 AC as a reaction, thrown 30/120 |  | p. 237 | + 2, Acrobatics, thrown 30/120; the + 5 AC and the light are text | magic_items | **partly**: No +5 AC as a reaction on the hit's card (core/reactions.gd), once a rest; its green light isn't a light either. [S · rare · item reaction on a hit] |
 | Restorative Ointment: 2d8 + 2, an action | p. 235 | | `core/srd_items.gd USES` | srd_fixes | right |
-| … a jar has 1d4 + 1 doses; ends Poisoned, cures disease | p. 235 |  | One jar is one dose; Poisoned stays |  | **partly**: One jar is one dose (it should have 1d4 + 1), and Poisoned stays on after it. [S · sometimes · potions that end conditions] |
+| … a jar has 1d4 + 1 doses; ends Poisoned, cures disease | p. 235 |  | `core/play.gd take_one`: the doses are rolled as the jar is opened and kept on it; Poisoned ends, a disease is said | magic_items | right |
 | Ring of Animal Influence: 3 charges, three spells, DC 13 | p. 235 | p. 237 | `core/item_spells.gd` | | right, no check |
 | Ring of Djinni Summoning | p. 235 | p. 237 | Text; the djinni is the DM's | | at the table |
 | Ring of Elemental Command: its plane's spells, 5 charges, DC 17 (2024 18) | p. 235–236 | p. 237–238 | `core/item_spells.gd plane_of` | item_play | right |
@@ -317,7 +317,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Shield of the Cavalier: + 2, a bash of 2d6 + 2, a field |  | p. 243 | + 2 and the shield's own; the bash and the field are text | magic_items | **partly**: The bash isn't an attack (STR and proficiency, 2d6 + 2 + STR force, push 10 ft or Prone); the field, a reaction, is words. [M · rare] |
 | Slippers of Spider Climbing | p. 242 | p. 244 | `WORN` | item_rules | right |
 | Sovereign Glue, Universal Solvent | p. 242, 248 | p. 244, 250 | Used up | | at the table |
-| Spell Scroll copied to the spellbook: Arcana, DC 10 + its level; the scroll is destroyed | p. 242 | p. 244 | `ui/spell_add.gd` takes the gold and hours; no check, and the scroll stays in Gear |  | **missing**: Gold and hours only: copying from a scroll asks for no Arcana check of DC 10 + its level, and the scroll stays in Gear, made or failed. [S · sometimes] |
+| Spell Scroll copied to the spellbook: Arcana, DC 10 + its level; the scroll is destroyed | p. 242 | p. 244 | `ui/spell_add.gd _copy_scroll`: "From your scroll" rolls Arcana against DC 10 + the level; the scroll is used up either way, the gold only when it works ([srd-rulings.md](../srd-rulings.md)) | magic_items | right |
 | Spellguard Shield: advantage on saves against magic; spell attacks against you at disadvantage | p. 242 | p. 244 | `WORN`, on the save card; `core/item_rules.gd against_you`, for the monsters' attacks whose words say "Spell Attack" (2014's) | magic_items, monsters_play | **fixed** |
 | … spell attacks have disadvantage against you | p. 242 | p. 244 | `core/item_rules.gd against_you` knows it, once it's told the attack is a spell; the DM's card (`ui/dm_card.gd`) doesn't tell it yet | magic_items | **partly**: The card tells it now for 2014's "Spell Attack"; a 2024 block's "Ranged Attack Roll" isn't seen as one there, though spell_hit (ui/dm_card.gd:823) already works it out by the ruling in srd-rulings.md: use it. [S · rare] |
 | Sphere of Annihilation, Talisman of the Sphere | p. 242–243, 247 | p. 244–245, 249 | Text | | at the table |

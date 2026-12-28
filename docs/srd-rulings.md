@@ -273,3 +273,7 @@ Look here before reporting or changing one of these. A choice stands until the o
   "It sees you", never which sense or how far: the one d20 would show it anyway (as with hiding).
 - **Keen senses** (Keen Smell and its kin) count on every Perception check of that creature, with the trait's name; Keen
   Sight not while Blinded. Which sense a check goes by is the DM's to say.
+- **Worn, or taken out as you cast**: a ring, circlet, cape, cloak, helm, boots and the like cast only while worn. A wand,
+  staff, rod or orb isn't asked about: taking it out is your turn's one free object.
+- **A spell copied from a scroll**: the Arcana check comes first. The scroll is used up either way (both books say so);
+  the gold and hours are paid only when it works, which the books leave open.

@@ -12119,7 +12119,8 @@ func _item_build(v: VBoxContainer) -> void:
 		if use.is_empty():
 			row.add_child(K.center_v(K.L("Used up one at a time", t.fb, 12, t.text2)))
 		else:
-			row.add_child(K.center_v(K.L("%s %s%s" % [use.roll, "hit points" if use.kind == "heal" else str(use.get("type", "")) + " damage", (" · " + use.note) if use.has("note") else ""], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))
+			var doses := int(U.num(it.get("doses")))  # an open jar's
+			row.add_child(K.center_v(K.L("%s %s%s" % [use.roll, "hit points" if use.kind == "heal" else str(use.get("type", "")) + " damage", (" · " + use.note) if use.has("note") else (" · %d dose%s left in the jar" % [doses, "" if doses == 1 else "s"]) if doses > 0 else ""], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))
 		row.add_child(K.expand(K.gap(0)))
 		if q <= 0:
 			row.add_child(K.center_v(K.L("None left", t.fb, 13, t.danger)))
@@ -12171,6 +12172,7 @@ func _item_build(v: VBoxContainer) -> void:
 				_close_pop())]))
 	# Its spells (core/item_spells.gd): cast from here outside a fight too (in one, the turn's Cast a
 	# spell and Use an object list them).
+	var said_why := ""
 	for o in ItemSpells.options(ch).filter(func(x): return str(x.id) == _item_id):
 		var why := ItemSpells.why_not(ch, o)
 		var lo := ItemSpells.least(o)
@@ -12193,8 +12195,9 @@ func _item_build(v: VBoxContainer) -> void:
 				_close_pop()
 				cast_from_item(o, n)))
 		v.add_child(row)
-		if why != "":
+		if why != "" and why != said_why:  # not worn: once, not under each of a helm's spells
 			v.add_child(K.L(why, t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		said_why = why if o.get("off", false) else ""
 	if U.truthy(it.get("requiresAttunement")) or U.truthy(it.get("attuned")):
 		var att := U.truthy(it.get("attuned"))
 		var note := K.L("Attuned" if att else "%d of %d slots used" % [Play.attuned_count(ch), Play.attune_max(ch)], t.fb, 12, t.text2)

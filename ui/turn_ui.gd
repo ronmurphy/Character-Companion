@@ -3861,7 +3861,7 @@ func _item_ready(id: String) -> void:
 	var carried: bool = fam != "" and bool(ItemPlay.switch_entry(fam, ItemPlay.year_of(ch)).get("carried", false))
 	var hand: bool = not bool(it.get("equipped", false)) and not carried
 	var what := "Attune and equip" if att and hand else ("Attune" if att else "Equip")
-	var line := "Attuning to a magic item takes a short rest with it; the DM may let it count now." if att else "Take it in hand to use it."
+	var line := "Attuning to a magic item takes a short rest with it; the DM may let it count now." if att else ("Put it on to use it." if ItemSpells.unworn(it) else "Take it in hand to use it.")
 	_popup(str(it.get("name", "")), [K.L(line, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})], [[what, func():
 		_close_pop()
 		if att and not Play.set_attuned(ch, id, true):
@@ -4315,9 +4315,10 @@ func _bonus_go(e: Dictionary) -> void:
 		undo.n = u0 - Bonus.left_of(ch, str(e.uses.key))
 	var r: Array = await _heal_roll(expr, what)
 	# You at once, a player's device, the DM's for a creature, or told out loud (core/heal_to.gd).
-	var g: Dictionary = HealTo.give(net, ch, tg, int(r[1]), what, str(r[0]))
+	var g: Dictionary = HealTo.give(net, ch, tg, int(r[1]), what, str(r[0]), e.get("cure", []))
 	undo.healed = int(g.get("healed", 0))
 	undo.saves = g.get("saves", [])
+	undo.cured = g.get("cured", [])  # (a salve's Poisoned)
 	if str(tg.kind) == "me":
 		undo.log = str(g.get("id", ""))
 	_bonus_mark(str(e.get("turn", "bonus")), what if to_name == "" else "%s to %s" % [what, to_name])
@@ -4607,7 +4608,7 @@ func _bonus_undo_said(u: Dictionary, of: String, tu: Dictionary) -> String:
 	if str(u.get("item", "")) != "":
 		var it = Play.item(ch, str(u.item))
 		if it is Dictionary:
-			it["quantity"] = int(it.get("quantity", 0)) + 1
+			Play.back_one(it)
 			back.append(str(u.get("thing", "the potion")))  # Gear's Use one keeps its item's name (_gear_used)
 	if int(u.get("healed", 0)) > 0:
 		var st: Dictionary = Play._state(ch)
@@ -4947,9 +4948,10 @@ func _item_spell_row(o: Dictionary) -> Control:
 	if why != "" and str(o.spell) != "":
 		words.add_child(K.L(why, t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var go: Control = _chip(("Use" if o.sp.get("power", false) else "Cast") + (" ›" if ItemSpells.most(o) > ItemSpells.least(o) else ""), _item_cast.bind(o), why == "", 14)
+	var off: bool = o.get("off", false)  # a circlet in the pack: Equip in place of Cast
+	var go: Control = _chip("Equip", _item_ready.bind(str(o.id)), false, 14) if off else _chip(("Use" if o.sp.get("power", false) else "Cast") + (" ›" if ItemSpells.most(o) > ItemSpells.least(o) else ""), _item_cast.bind(o), why == "", 14)
 	go.name = "ItemCast_" + name.replace(" ", "")
-	if why != "":
+	if why != "" and not off:
 		go.modulate.a = 0.45
 	return K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0}, K.HB(8, [words, K.center_v(go)]), [10, 6, 8, 6])
 

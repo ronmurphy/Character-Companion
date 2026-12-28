@@ -2423,6 +2423,28 @@ static func kit_spend(it: Dictionary, n := 1) -> int:
 static func is_kit(it: Dictionary) -> bool:
 	return str(it.get("name", "")).strip_edges().to_lower().begins_with("healer's kit")
 
+# A jar of Restorative Ointment "contains 1d4 + 1 doses" (SRD 5.1 page 235): rolled as it's opened, and kept on it (doses).
+static func is_jar(it: Dictionary) -> bool:
+	return str(it.get("name", "")).strip_edges().to_lower().begins_with("restorative ointment")
+
+# One of it used up: a dose of an open jar, else one of its number. back_one: an Undo's, the same way back.
+static func take_one(it: Dictionary) -> void:
+	if is_jar(it):
+		var left := int(U.num(it.get("doses")))
+		left = (left if left > 0 else randi_range(1, 4) + 1) - 1
+		if left > 0:
+			it["doses"] = left
+			return
+		it.erase("doses")
+	it["quantity"] = int(U.num(it.get("quantity", 1))) - 1
+
+static func back_one(it: Dictionary) -> void:
+	if is_jar(it):
+		it["doses"] = int(U.num(it.get("doses"))) + 1
+		if int(it.doses) > 1:
+			return
+	it["quantity"] = int(U.num(it.get("quantity"))) + 1
+
 static func use_item(ch: Dictionary, id: String, charges := 1, heal_me := false) -> Dictionary:
 	var it = item(ch, id)
 	if not (it is Dictionary):
@@ -2444,7 +2466,7 @@ static func use_item(ch: Dictionary, id: String, charges := 1, heal_me := false)
 	else:
 		if int(U.num(it.get("quantity"))) <= 0:
 			return {"ok": false, "title": nm, "text": "None left."}
-		it["quantity"] = int(U.num(it.get("quantity"))) - 1
+		take_one(it)
 		charges = 1
 	var u: Dictionary = SRDItems.use_of(it, _rules(ch))
 	var title := nm + (" · %d charge%s" % [charges, "s" if charges > 1 else ""] if c is Dictionary else "")
@@ -2468,6 +2490,8 @@ static func use_item(ch: Dictionary, id: String, charges := 1, heal_me := false)
 			heal(ch, total)
 			var hp: Dictionary = Rules.compute(ch).hitPoints
 			text += "\nHealed %d: now %d / %d HP" % [total, hp.current, hp.max]
+			for x in load("res://core/lay_hands.gd").end_on(ch, U.ag(u, "cure")):
+				text += "\n%s ends" % x
 		else:
 			text += " hit points"
 	else:

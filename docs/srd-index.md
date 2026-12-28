@@ -2,7 +2,7 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1600 rules: 1150 done, 224 at the table (nothing to build), 226 left. 83% done.**
+**1600 rules: 1155 done, 224 at the table (nothing to build), 221 left. 83% done.**
 
 ## What's left, the ones a table meets most first
 
@@ -16,7 +16,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Silence** (missing, large, with: darkness): The 20-ft sphere can't be placed or drawn; who's wholly in it isn't Deafened or immune to thunder, and a spell with a V component isn't stopped there. [spells-2](srd/spells-2.md)
 - [ ] **Conjure Animals** (partly, large, with: summon tokens): 2014: no beasts are chosen or put on the map (1, 2, 4 or 8, more with higher slots). 2024: no Large pack token to move 30 ft with you, and no advantage on STR saves within 5 ft of it. [spells-3](srd/spells-3.md)
 
-### Sometimes (69)
+### Sometimes (64)
 
 - [ ] **Alignment: one of nine, or unaligned** (missing, small, with: character details): The creator writes alignment null and never asks; needs a pick of the nine or unaligned, shown on the sheet (only Spirit Guardians reads it, core/srd_spells.gd:172). [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **An exotic or secret language, if the DM allows it** (missing, small, with: character details): The creator's language picks are the standard ones only; offer RARE's list too, marked "if the DM allows it" (class features already do, core/maker.gd:1354). [01-making-a-character](srd/01-making-a-character.md)
@@ -31,16 +31,11 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **A free hand; one creature a hand** (missing, small): Grapple never asks for or mentions a free hand (weapon and shield, a two-handed weapon), nor counts one held creature a hand. [11-conditions-glossary](srd/11-conditions-glossary.md)
 - [ ] **Save DCs and damage by level: 10–11, 12–15, 16–20; 1d10 to 24d10** (missing, small, with: traps): Call a save and Hurt offer no trap severity (setback, dangerous, deadly) that fills in the DC and the damage dice for the party's level (2014). [12-dms-part](srd/12-dms-part.md)
 - [ ] **Disarming: thieves' tools (2014); Sleight of Hand (2024's needle)** (partly, small, with: traps): The DM can call a DEX (Sleight of Hand) check, but not one with thieves' tools: the tools' proficiency (and 2024's advantage for both) counts only at a lock, not to disarm a trap. [12-dms-part](srd/12-dms-part.md)
-- [ ] **Worn or wielded for its magic** (partly, small, with: worn to cast): options() asks for attunement but never for equipped, so a worn item (circlet, cape, helm, ring, cloak, boots) casts from the pack; ask that they are worn, wands and staffs in hand. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Values by rarity (100 to 200,000 gp)** (missing, small, with: item values): No value by rarity is shown or used: sells_for gives nothing for a magic item (2024 p. 206: 100, 400, 4,000, 40,000, 200,000 gp; half for one used up). [13-magic-items](srd/13-magic-items.md)
 - [ ] **Boots of Speed** (partly, small, with: item time used up): The 10 minutes in all aren't counted: the switch can go on again and again before a long rest. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Carpet of Flying** (missing, small, with: item switches): No switch that gives a flying speed (80, 60, 40 or 30 ft) by the size the DM picks. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Circlet of Blasting** (partly, small, with: worn to cast): It casts from the pack: only while worn. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Gloves of Swimming and Climbing: + 5 to Athletics to climb or swim** (missing, small): No +5 on Athletics to climb or swim (a check's own line, as the Potion of Climbing's advantage has). [13-magic-items](srd/13-magic-items.md)
 - [ ] **Potion of Animal Friendship: 2014 the spell at will for an hour, DC 13; 2024 once, at level 3** (missing, small): Drinking it gives nothing to cast: 2014 Animal Friendship, DC 13, at will for an hour; 2024 once, as level 3. [13-magic-items](srd/13-magic-items.md)
-- [ ] **… a jar has 1d4 + 1 doses; ends Poisoned, cures disease** (partly, small, with: potions that end conditions): One jar is one dose (it should have 1d4 + 1), and Poisoned stays on after it. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Ring of Free Action: difficult terrain; no magic slows, paralyzes or restrains you** (partly, small, with: Freedom of Movement): Rough ground works; magic that paralyzes, restrains or slows its wearer is still put on without a word (the oil and the spell Freedom of Movement lack the same). [13-magic-items](srd/13-magic-items.md)
-- [ ] **Spell Scroll copied to the spellbook: Arcana, DC 10 + its level; the scroll is destroyed** (missing, small): Gold and hours only: copying from a scroll asks for no Arcana check of DC 10 + its level, and the scroll stays in Gear, made or failed. [13-magic-items](srd/13-magic-items.md)
 - [ ] **… its sunlight, 15 ft and 15 more** (missing, small, with: item lights): With the blade out it isn't offered as a light of the token (15 ft of sunlight, 15 dim). [13-magic-items](srd/13-magic-items.md)
 - [ ] **… 2014's 4 hours in all, 2 back for every 12** (partly, small, with: item time used up): 2014: the 4 hours of flight, and the 2 that come back for every 12 unused, aren't counted. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Shining Smite** (partly, small, with: dice marks): Advantage on attacks against the target is only words: put a mark on it as Faerie Fire's Outlined does (core/fight.gd:1066) while the caster concentrates; the 5 ft of light isn't on its token. [spells-2](srd/spells-2.md)
@@ -261,10 +256,8 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - item on the reroll card: 3
 - monster spells: 3
 - objects: 3
-- potions that end conditions: 3
 - reactions: 3
 - traps: 3
-- worn to cast: 3
 - Grappler: 2
 - a check before an item casts: 2
 - attached: 2
@@ -279,6 +272,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - item lights: 2
 - item switches: 2
 - long casts: 2
+- potions that end conditions: 2
 - score books: 2
 - stored spells: 2
 - sunlight: 2
@@ -1141,11 +1135,10 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [13. Magic items: the rules, the list, A to Z, sentient items, the artifact](srd/13-magic-items.md)
 
-214 done, 57 at the table, 81 left.
+219 done, 57 at the table, 76 left.
 
 - [ ] Who may: a class, a spellcaster, a dwarf
 - [ ] You can't end a cursed item's
-- [ ] Worn or wielded for its magic
 - [ ] Potions: or to give another creature
 - [ ] Values by rarity (100 to 200,000 gp)
 - [ ] Crafting: tools, days, cost; helpers
@@ -1164,7 +1157,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Candle of Invocation
 - [ ] Cape of the Mountebank
 - [ ] Carpet of Flying
-- [ ] Circlet of Blasting
 - [ ] Cloak of Displacement
 - [ ] Cube of Force
 - [ ] … moving the bonus to AC
@@ -1175,7 +1167,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] … its three special arrows
 - [ ] Figurines of Wondrous Power: what they become, how long, how long until again
 - [ ] Gem of Brightness: 50 charges; the light; a beam and a cone, CON DC 15 or Blinded
-- [ ] Gloves of Swimming and Climbing: + 5 to Athletics to climb or swim
 - [ ] Hammer of Thunderbolts, Giant's Bane: + 4 Strength (30 at most); on a 20 a giant, CON DC 17 or dead
 - [ ] Hammer of Thunderbolts, a charge to throw it 20/60 ft, CON DC 17 or Stunned within 30 ft
 - [ ] Hat of Many Spells
@@ -1193,7 +1184,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Potion of Gaseous Form: only a flying speed of 10 ft; no attacks, no spells
 - [ ] Potion of Vitality: no Exhaustion, no Poisoned; Hit Dice give their most for 24 hours
 - [ ] Quarterstaff of the Acrobat: + 2, Acrobatics, + 5 AC as a reaction, thrown 30/120
-- [ ] … a jar has 1d4 + 1 doses; ends Poisoned, cures disease
 - [ ] … what it gives while worn: 2014 fire resists, air and the rest once an elemental is slain; 2024 resist lightning or acid, immune to fire, fly, swim 60
 - [ ] … advantage on elementals, they have disadvantage on you
 - [ ] … 2024 Elemental Compulsion, WIS DC 18
@@ -1208,7 +1198,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Rod of Lordly Might: a + 3 mace, battleaxe, spear; a flaming blade
 - [ ] … Drain Life (4d6), Paralyze (2014 STR, 2024 CON), Terrify, DC 17
 - [ ] Shield of the Cavalier: + 2, a bash of 2d6 + 2, a field
-- [ ] Spell Scroll copied to the spellbook: Arcana, DC 10 + its level; the scroll is destroyed
 - [ ] … spell attacks have disadvantage against you
 - [ ] Staff of Charming: an enchantment's failed save succeeds, once a dawn; turned back
 - [ ] Staff of Swarming Insects: the cloud
@@ -1228,6 +1217,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Three at most
 - [x] Never two copies of one item
 - [x] It ends when you die
+- [x] Worn or wielded for its magic
 - [x] One of a kind: one armor (and one shield)
 - [x] Potions: a bonus action to drink
 - [x] Oils: applied, in the time they say
@@ -1271,6 +1261,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] … no damage from Magic Missile
 - [x] Broom of Flying
 - [x] Chime of Opening
+- [x] Circlet of Blasting
 - [x] Cloak of Arachnida
 - [x] Cloak of Elvenkind: Stealth
 - [x] Cloak of Invisibility: a charge, an hour
@@ -1304,6 +1295,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Glamoured Studded Leather: + 1 AC; it looks like what you want
 - [x] Gloves of Missile Snaring: a reaction, 1d10 + DEX off a ranged hit
 - [x] Gloves of Swimming and Climbing: the speeds
+- [x] Gloves of Swimming and Climbing: + 5 to Athletics to climb or swim
 - [x] Gloves of Thievery: + 5 to Sleight of Hand
 - [x] Goggles of Night: darkvision 60 ft, or 60 more
 - [x] Hammer of Thunderbolts: + 1
@@ -1367,6 +1359,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Potion of Water Breathing: 2014 an hour, 2024 24 hours
 - [x] Potions: drinking one
 - [x] Restorative Ointment: 2d8 + 2, an action
+- [x] … a jar has 1d4 + 1 doses; ends Poisoned, cures disease
 - [x] Ring of Animal Influence: 3 charges, three spells, DC 13
 - [x] Ring of Elemental Command: its plane's spells, 5 charges, DC 17 (2024 18)
 - [x] Ring of Evasion: a reaction, a failed DEX save succeeds
@@ -1400,6 +1393,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Shield, + 1 to + 3
 - [x] Shield of Missile Attraction: resists ranged weapon attacks
 - [x] Slippers of Spider Climbing
+- [x] Spell Scroll copied to the spellbook: Arcana, DC 10 + its level; the scroll is destroyed
 - [x] Spellguard Shield: advantage on saves against magic; spell attacks against you at disadvantage
 - [x] Staffs: the spells, charges and dawns of Charming, Fire, Frost, Healing, Power, Swarming Insects, the Magi, the Woodlands
 - [x] Staffs of Charming and Withering: a magic quarterstaff (2024 every staff, p. 205)
