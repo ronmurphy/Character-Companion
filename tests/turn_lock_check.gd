@@ -17,6 +17,55 @@ func ok(what: String, cond: bool, got = null) -> void:
 		fails += 1
 		print("FAIL ", what, "  got: ", got)
 
+# "Your turn" for a muted device (the user, 2026-12-28; ui/turn_call.gd), on the DM's screen as Goblin's turn comes
+# after Kheldar's: the words and the glow, what ends them, and the switch.
+func _on_screen_checks(net) -> void:
+	var Call = load("res://ui/turn_call.gd")
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	net.role = "host"
+	net.dm = net.my_id()
+	net.fight = {"on": true, "id": "f9", "round": 1, "cur": "p1", "list": [{"id": "p1", "name": "Kheldar", "dev": "x"}, {"id": "g1", "name": "Goblin", "dev": ""}, {"id": "g2", "name": "Orc", "dev": ""}]}
+	net._dm_turn_told()
+	ok("a player's turn: nothing on the DM's screen", Call.showing(self) == null)
+	net.fight.cur = "g1"
+	net._dm_turn_told()
+	var c = Call.showing(self)
+	ok("a muted DM sees it: big words, and whose turn", c != null and c.find_children("*", "Label", true, false).map(func(l): return l.text).has("Goblin, after Kheldar"), c)
+	if c == null:
+		return
+	ok("…and it never takes a tap", c.find_children("*", "Control", true, false).all(func(x): return x.mouse_filter == Control.MOUSE_FILTER_IGNORE))
+	c.set_process(false)  # the clock by hand
+	var mouse := InputEventMouseMotion.new()
+	c._process(0.5)
+	c._input(mouse)
+	ok("a mouse already moving in the first second doesn't end it", c._seen < 0.0)
+	c._process(4.0)
+	ok("after 3 seconds the words are gone, the glow is still there", not c._words.visible and c.bright() >= 0.44, c.bright())
+	var low := 1.0
+	for k in 48:
+		c._process(0.05)
+		low = minf(low, c.bright())
+	ok("…it breathes slowly and never goes out", low > 0.4 and Call.BREATH >= 1.0, low)
+	c._input(mouse)
+	c._process(0.2)
+	ok("the mouse moves: it fades", c.bright() < 0.6 and not c.is_queued_for_deletion(), c.bright())
+	c._process(0.3)
+	ok("…and is gone", Call.showing(self) == null)
+	net._on_screen({"id": "g1", "name": "Goblin", "dev": ""}, "Goblin")
+	c = Call.showing(self)
+	c.set_process(false)
+	c._process(0.1)
+	net.fight.cur = "g2"
+	c._process(0.1)
+	c._process(0.5)
+	ok("the turn passes: it goes by itself", Call.showing(self) == null)
+	net.fight.cur = "g1"
+	Call.set_on(false)
+	net._on_screen({"id": "g1", "name": "Goblin", "dev": ""}, "Goblin")
+	ok("switched off: nothing", Call.showing(self) == null and not Call.on())
+	Call.set_on(true)
+	ok("…and on again", Call.on())
+
 # The turn strip's Action tile: [its words ("1 attack left"), its dots still full] (K.pips' "filled"),
 # the dots beside the word "Action" (ui/turn_ui.gd _attack_dots). [words] when it has no dots.
 func _dots(tui, narrow := false) -> Array:
@@ -418,5 +467,6 @@ func _initialize() -> void:
 	tui.queue_free()
 	net.ch = fighter
 	sh.queue_free()
+	_on_screen_checks(net)
 	print("turn lock: %s" % ("ok" if fails == 0 else "%d failed" % fails))
 	quit(1 if fails else 0)

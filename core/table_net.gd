@@ -8715,6 +8715,7 @@ func _buzz_turn() -> void:
 				_tell_sheets(0)
 		_buzz("turn")
 		_sound("turn")
+		_on_screen(me, char_name(ch))
 		_turn_saves_go()
 		return
 	var after: Dictionary = fight.duplicate(true)
@@ -8974,6 +8975,7 @@ var _reminded := ""
 var _dm_told := ""
 var _last_key := ""
 var _last_dev := ""  # whose device the turn before was ("" a monster's)
+var _last_name := ""  # and whose turn it was
 
 func _input(ev: InputEvent) -> void:
 	if ev is InputEventMouseButton or ev is InputEventScreenTouch or ev is InputEventScreenDrag or ev is InputEventKey or ev is InputEventMouseMotion:
@@ -8989,6 +8991,7 @@ func _remind_tick(now: int) -> void:
 	say("turn", "Your turn! The table is waiting for %s." % char_name(ch), 10.0)
 	_buzz("turn")
 	_sound("turn")
+	_on_screen(my_entry(), "The table is waiting for %s" % char_name(ch))
 
 func _dm_turn_told() -> void:
 	if not is_dm() or not in_fight() or int(fight.get("round", 0)) <= 0:
@@ -9004,8 +9007,10 @@ func _dm_turn_told() -> void:
 		say("turn", "Your turn, DM: %s." % str(cur.get("name", "a monster")), 6.0)
 		_buzz("turn")
 		_sound("turn")
+		_on_screen(cur, str(cur.get("name", "A monster")) + (", after %s" % _last_name if _last_name != "" else ""))
 	_last_key = key
 	_last_dev = dev
+	_last_name = str(cur.get("name", ""))
 	if dev == "":
 		_zones_turn(str(cur.get("id", "")))
 
@@ -9131,6 +9136,18 @@ func _buzz(kind: String) -> void:
 func _sound(kind: String) -> void:
 	if as_dev == "":
 		load("res://core/sfx.gd").play(get_tree(), kind)
+
+# Your turn, for a muted device: the edges glow and big words cross the screen (ui/turn_call.gd), while it's still that turn.
+func _on_screen(e: Dictionary, line: String) -> void:
+	if as_dev != "" or not is_inside_tree():
+		return
+	var key := _turn_key()
+	var tex: Texture2D = null
+	if str(e.get("art", "")) != "":
+		tex = load("res://ui/map_view.gd").monster_pic(str(e.art))
+	elif str(e.get("dev", "")) != "":
+		tex = Portraits.texture(str(ch.get("id", "")))
+	load("res://ui/turn_call.gd").call_out(get_tree(), _my_theme(), str(e.get("name", "?")), line, tex, func(): return in_fight() and _turn_key() == key)
 
 # This device's id on a table (random, kept), and a name people recognise.
 static func device_id() -> String:

@@ -391,6 +391,11 @@ func _gear_menu() -> void:
 	var rem_flip := func():
 		Rem.set_on(not rem_on)
 		_gear_menu()
+	var Call = load("res://ui/turn_call.gd")
+	var call_on: bool = Call.on()
+	var call_flip := func():
+		Call.set_on(not call_on)
+		_gear_menu()
 	var Sfx = load("res://core/sfx.gd")
 	var sfx_on: bool = Sfx.on()
 	var sfx_flip := func():
@@ -414,6 +419,7 @@ func _gear_menu() -> void:
 			["buzz", "Buzz: %s" % ("on" if buzz_on else "off"), ("Two long: your turn. A tap: you're next. One: you're hit. Three quick: roll a save. While the app is open. Tap to turn it off." if buzz_on else "Tap to have the phone buzz on your turn, when you're next, when you're hit and when you're asked for a save."), buzz_flip],
 			["Grappled", "Turn reminders: %s" % ("on" if rem_on else "off"), ("Held, charmed, frightened and the like: your name glows as your turn starts, and your turn's bar says what it means. Tap to turn them off." if rem_on else "Tap to be reminded as your turn starts when you're held, charmed, frightened and the like."), rem_flip],
 			["sound", "Sounds: %s" % ("on" if sfx_on else "off"), ("Swords, arrows, spells, a natural 20 or 1, critical hits and your turn, on the device of whoever acted. Tap to turn them off." if sfx_on else "Tap to hear swords, arrows, spells, a natural 20 or 1, critical hits and your turn."), sfx_flip],
+			["eye", "Your turn on screen: %s" % ("on" if call_on else "off"), ("For a muted device: the edges glow and big words say it's your turn, until you move the mouse, tap or type. Tap to turn it off." if call_on else "For a muted device: tap to have the edges glow and big words say it's your turn."), call_flip],
 			["book", "Show me around", "A short tour of the app, for a player or the DM", func(): load("res://ui/tour.gd").welcome(get_tree(), t)],
 			["gear", "Agent and API key", AgentPrefs.summary(), show_agent_setup], ["file", "Report a problem", "Send the app's log to the host, or save it to email", func(): report_requested.emit()]] + _copies_row() + _old_book_row():
 		var ic: Control = K.glyph(x[0], t.accent, 18) if load("res://ui/icons.gd").ICONS.has(x[0]) else K.icon(x[0], t.accent, 18)
