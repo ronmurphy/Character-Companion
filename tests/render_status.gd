@@ -51,6 +51,15 @@ func _run() -> void:
 			ch.features.append({"name": "Reckless Attack", "description": ""})
 			ch.resources.append({"name": "Rage", "max": 3, "used": 0, "reset": "long"})
 			load("res://core/effects.gd").set_on(ch, "Rage", true)
+		if spec == "itemtime":  # items whose time is used up: the boots' last 4 minutes and none, the wings' wait
+			give_items(ch)
+			var IP = load("res://core/item_play.gd")
+			var at := {}
+			for it in ch.items:
+				at[str(it.name)] = str(it.get("id", ""))
+			IP._time(ch, at["Boots of Speed"], 600 if OS.get_environment("SPENT") != "" else 360)
+			IP._put(ch, IP.all_on(ch) + [{"key": "wait:" + at["Wings of Flying"], "kind": "wait", "id": at["Wings of Flying"], "name": "Wings of Flying (folded)", "fam": "Wings of Flying",
+				"at": int(Time.get_unix_time_from_system()), "fight": "", "round": 0, "rounds": 0, "hours": 9.0, "e": {"text": "Used: it can't be used again until this is over."}}])
 		if spec in ["items", "itemrow"]:  # items in play (core/item_play.gd): a lit Flame Tongue, boots off, two potions drunk
 			give_items(ch)
 		if spec == "steed":  # Find Steed (core/steed.gd): a warhorse, ridden; its card
@@ -70,7 +79,7 @@ func _run() -> void:
 			Play.set_exhaustion(ch, 2)
 			Play.concentrate(ch, "Hex")  # Incapacitated ended it
 		var vp := SubViewport.new()
-		vp.size = Vector2i(int(412 * K.S), int(915 * K.S))
+		vp.size = Vector2i(int(int(OS.get_environment("W") if OS.get_environment("W") != "" else "412") * K.S), int(915 * K.S))
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		root.add_child(vp)
 		var sh = Sheet.new()
@@ -80,7 +89,7 @@ func _run() -> void:
 		for i in 4:
 			await process_frame
 		match spec:
-			"menu", "rage", "items", "spells": sh._status_menu()
+			"menu", "rage", "items", "itemtime", "spells": sh._status_menu()
 			"steed": sh.steed_info()
 			"cond": sh._cond_info("Poisoned")
 			"roll":

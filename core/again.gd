@@ -17,6 +17,8 @@ extends RefCounted
 #                        the whole save again with advantage, not one d20 of it.
 #   Stonecunning, Artificer's Lore (2014)  a dwarf's and a rock gnome's: twice the proficiency bonus on a History check
 #                        about stonework, or magic items and devices: only the player knows what it's about.
+#   Favored Enemy (2014)  a ranger's advantage to track one, or to recall what they know of it: asked after the roll, as
+#                        the app can't tell what a Survival or an Intelligence check is about. A second d20, the higher counts.
 #   Gloves of Swimming and Climbing  5 on an Athletics check "made to climb or swim" (both years): the player says if it is.
 #   Ring of Evasion, Scarab of Protection  a charge and the reaction: a failed save succeeds instead (both years).
 # ui/again.gd asks and rolls; this only knows the rules.
@@ -183,14 +185,27 @@ static func lore(ch: Dictionary, title: String) -> Array:
 	if title.begins_with("Athletics") and not ItemRules.wearing(ch, GLOVES).is_empty():
 		return [{"id": GLOVES, "name": GLOVES, "how": "add", "die": 5, "flat": true, "key": "", "failed": false,
 			"btn": "Gloves: + 5", "note": "%s: only if it's to climb or swim. 5 more." % GLOVES}]
-	if ch.is_empty() or not title.begins_with("History") or Edition.is_2024(ch):
+	if ch.is_empty() or Edition.is_2024(ch):
 		return []
+	var out := _enemy(ch, title)
+	if not title.begins_with("History"):
+		return out
 	var c: Dictionary = load("res://core/engine.gd").compute(ch)
 	var sk: Array = c.skills.filter(func(s): return s.id == "history")
 	var n := 2 * int(c.profBonus) - floori(int(c.profBonus) * U.num(sk[0].prof))
 	var mine := U.ag(ch, "features").map(func(f): return str(f.get("name", "")).replace("’", "'") if f is Dictionary else "")
-	return LORE.keys().filter(func(w): return w in mine and n > 0).map(func(w): return {"id": w, "name": w, "how": "add", "die": n, "flat": true, "key": "", "failed": false,
+	return out + LORE.keys().filter(func(w): return w in mine and n > 0).map(func(w): return {"id": w, "name": w, "how": "add", "die": n, "flat": true, "key": "", "failed": false,
 		"btn": "%s: + %d" % [w, n], "note": "%s: only if it's %s. Twice your proficiency bonus, so %d more." % [w, LORE[w], n]})
+
+# 2014's Favored Enemy: "advantage on Wisdom (Survival) checks to track your favored enemies, as well as on Intelligence
+# checks to recall information about them".
+const RECALL := ["Arcana", "History", "Nature", "Religion", "Intelligence"]
+static func _enemy(ch: Dictionary, title: String) -> Array:
+	var track := title.begins_with("Survival")
+	if not (track or RECALL.any(func(w): return title.begins_with(w))) or not U.ag(ch, "features").any(func(f): return f is Dictionary and str(f.get("name", "")).begins_with("Favored Enemy")):
+		return []
+	return [{"id": "enemy", "name": "Favored Enemy", "how": "higher", "key": "", "failed": false,
+		"btn": "Favored Enemy: advantage", "note": "Favored Enemy: only if it's to %s one of your favored enemies." % ("track" if track else "recall something about")}]
 
 # What to offer on this roll. With its DC known: only on a fail, and only what can still turn it (dice that make it
 # together count together). Not known: everything that isn't pointless on a 20, for the player to say.
@@ -216,6 +231,8 @@ static func options(ch: Dictionary, q: Dictionary) -> Array:
 		out = out.filter(func(o): return not o.failed)
 	if d == 20:
 		out = out.filter(func(o): return o.how == "add")
+	# Advantage they have already is no more with another; with disadvantage the two cancel, so both d20s must be known.
+	out = out.filter(func(o): return o.how != "higher" or str(q.get("mode", "")) == "" or (str(q.mode) == "dis" and (q.get("dice", []) as Array).size() == 2))
 	# A 1 misses, and fails a death save, whatever is added to it; a 20 hits.
 	if (kind == "attack" or q.get("nat", false)) and d in [1, 20]:
 		out = out.filter(func(o): return o.how != "add")

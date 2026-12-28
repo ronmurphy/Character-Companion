@@ -49,7 +49,7 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Spellcasting: 2014 known, 2024 prepared; WIS; 2024's focus | p. 36 | p. 57–58 | `core/spell_list.gd`, `core/materials.gd` | spell_add, materials | right |
-| Favored Enemy: a language each time; advantage to track and recall | p. 35 |  | The languages are asked; the advantage by hand | maker | **partly**: No advantage on Survival to track or Intelligence to recall about them; ask it on those checks, as core/again.gd LORE does for Stonecunning. [S · sometimes] |
+| Favored Enemy: a language each time; advantage to track and recall | p. 35 |  | The languages are asked; the advantage after a Survival or Intelligence roll, as only the player knows what it's about (`core/again.gd _enemy`) | maker, small_rules | **fixed** |
 | Favored Enemy: Hunter's Mark prepared, free casts | | p. 58 | `core/play.gd free_cast` | maker, srd_fixes | right |
 | Natural Explorer | p. 36 | | The words only | | at the table |
 | Deft Explorer: an Expertise, two languages; Expertise at 9 | | p. 59 | `core/maker.gd expertise_at`, `asks` | maker | right |

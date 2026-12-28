@@ -82,7 +82,7 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | …throwing it back for a point, once nothing gets through | p. 27 | p. 51 | `core/after_hit.gd throw_back`, on the hit's own card. 2014: a ranged attack, 20/60 ft; 2024: a DEX save, 5 ft for a melee attack, 60 ft for a ranged one | after_hit | **fixed** |
 | Slow Fall: 5 × monk level off a fall's damage | p. 27 | p. 51 | `core/reactions.gd KNOWN`, on the card of a fall that hurt; nothing left of it: not Prone either | table_rules | **fixed** |
 | Stunning Strike: a CON save or Stunned (2024: once a turn; a save made: half its Speed, advantage on the next attack) | p. 28 | p. 51 | `core/after_hit.gd`: asked once it hits, saved on the DM's device | after_hit | **fixed** |
-| Ki-Empowered / Empowered Strikes: magical (2014), Force if you like (2024) | p. 28 | p. 51 | The DM decides about "nonmagical" by hand |  | **partly**: The 2014 half works: the strike counts as magical by itself (core/monsters.gd:521); 2024's choice of Force instead of bludgeoning isn't offered. [S · sometimes] |
+| Ki-Empowered / Empowered Strikes: magical (2014), Force if you like (2024) | p. 28 | p. 51 | Magical in both years; 2024: force, or its own type by a tap on the attack's line (`core/engine.gd` fist) | small_rules | **fixed** |
 | Evasion | p. 28 | p. 51 | `core/play.gd evasion` | srd_fixes | right |
 | Stillness of Mind; Self-Restoration | p. 28 | p. 52 | A tap on the condition takes it off | | at the table |
 | Acrobatic Movement: up walls, over water | p. 27 | p. 51 | | | at the table |

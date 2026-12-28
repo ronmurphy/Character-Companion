@@ -195,6 +195,7 @@ CMD[gear_in_use]="CC_TABLE_CFG=\$D/t.cfg CC_TABLE_PORTS=-19020 $G -s res://tests
 CMD[spellcasting]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/spellcasting_check.gd -- \$D"
 CMD[spells_three]="CC_TABLE_PORTS=-18930 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/spells_three_check.gd -- \$D"
 CMD[everyday]="CC_TABLE_PORTS=-24600 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/everyday_check.gd -- \$D"
+CMD[small_rules]="CC_TABLE_PORTS=-25000 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/small_rules_check.gd -- \$D"
 CMD[channel]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/channel_check.gd -- \$D"
 CMD[build_plan]="$G -s res://tests/build_plan_check.gd"
 CMD[build_level]="$G -s res://tests/build_level_check.gd"

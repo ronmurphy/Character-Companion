@@ -451,6 +451,12 @@ static func then_of(ch: Dictionary, name: String, dc: int) -> String:
 			return "attacks on it have advantage, and being Invisible doesn't help it" if Edition.of(ch) == "2024" else ""
 	return ""
 
+# The mark a spell with no save and no roll of its own leaves on who it hits, for the DM's card (ui/hit_card.gd
+# _conds_put), {} for most. SRD 5.2: Shining Smite, "attack rolls against it have Advantage, and it can't benefit
+# from the Invisible condition", till its concentration ends.
+static func leaves(ch: Dictionary, name: String) -> Dictionary:
+	return {"mark": "Outlined", "conc": true} if called(name) == "Shining Smite" and Edition.of(ch) == "2024" else {}
+
 # Spells a higher slot frees from concentration, and how long they last then: [[from slot, how long], …]
 # (Duet's night list, 2026-12-23; Major Image found beside it). SRD 5.1 and 5.2.
 const NO_CONC := {

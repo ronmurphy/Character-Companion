@@ -744,7 +744,7 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 			# Its time left once some is used, or its wait (a tap: how long, with End it).
 			var wait: Dictionary = ItemPlay.waiting(ch, str(w.id)) if not w.on else {}
 			var had := ItemPlay.switch_note(ch, str(w.id), w.e) if (w.e as Dictionary).has("in_all") else ""
-			var tl := "not for " + ItemPlay.time_line(ch, wait).trim_suffix(" left") if not wait.is_empty() else (Clock.left_words(ItemPlay.time_left(ch, str(w.id), w.e)) + " left" if had != "" else "")
+			var tl := "not for " + ItemPlay.time_line(ch, wait).trim_suffix(" left") if not wait.is_empty() else ("" if had == "" else ("no time left" if ItemPlay.time_left(ch, str(w.id), w.e) <= 0 else Clock.left_words(ItemPlay.time_left(ch, str(w.id), w.e)) + " left"))
 			var sw_chip := _toggle(str(w.name) + ((" · " + tl) if tl != "" else ""), w.on, FX_COL, func():
 				if not wait.is_empty():
 					_item_on_info(str(wait.key))
@@ -813,7 +813,15 @@ func _toggle(text: String, on: bool, col: Color, fn: Callable, icon := "") -> Co
 	var row := K.HB(5)
 	if icon != "":
 		row.add_child(K.center_v(K.glyph(icon, col if on else t.text2, 17, 0.85)))
-	row.add_child(K.L(text, t.fb, 14, col if on else t.text, HORIZONTAL_ALIGNMENT_CENTER))
+	var l := K.L(text, t.fb, 14, col if on else t.text, HORIZONTAL_ALIGNMENT_CENTER)
+	# Too long for the card it's on (its sides, its scrollbar, the chip's own icon and edges): on two lines. It pushed
+	# the Status card off the screen's right side ("Potion of Hill Giant Strength · 1 hour · since 13:14", 2026-12-28).
+	var room := size.x - 2.0 * K.sheet_side(size.x) - (40 + 8 + 24 + (22 if icon != "" else 0)) * K.S
+	if room > 100 * K.S and t.fb.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.label_settings.font_size).x > room:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		l.custom_minimum_size.x = room
+	row.add_child(l)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	var p := K.P({"fill": Color(col, 0.18) if on else t.chip.fill, "radius": 15, "border": col if on else Color(0, 0, 0, 0), "bw": 1.2}, row, [12, 7, 12, 7])
 	p.set_meta("label", text)
@@ -2131,10 +2139,13 @@ func _attacks_card() -> Control:
 		if not GearUse.coat_on(ch, str(a.name)).is_empty():
 			sub += " · poisoned"
 		var sub_l: Control = K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
-		if a.kind == "unarmed" and note.begins_with("Martial Arts is off"):  # a monk's: which thing does it, whole
+		var off: bool = a.kind == "unarmed" and note.begins_with("Martial Arts is off")
+		if off:  # a monk's: which thing does it, whole
 			sub_l = K.L(sub + " · " + note, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
-		if a.has("hands") or a.has("mastTag") or a.has("handsNo"):
+		if a.has("hands") or a.has("mastTag") or a.has("handsNo") or (a.has("fist") and not off):
 			sub_l = K.HB(6, [sub_l])
+			if a.has("fist"):
+				sub_l.add_child(K.center_v(_fist_tag(a)))  # a 2024 monk's: force, or its own type
 			if a.has("hands") or a.has("handsNo"):
 				sub_l.add_child(K.center_v(_hands_tag(a)))  # a Versatile weapon: one hand or two
 			if a.has("mastTag"):
@@ -2142,6 +2153,8 @@ func _attacks_card() -> Control:
 		var name_col := K.VB(0, [K.L(a.name, t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}), sub_l])
 		if a.has("sacred"):
 			name_col.add_child(K.HB(0, [_sacred_tag(a)]))
+		if a.has("fist") and off:
+			name_col.add_child(K.HB(0, [_fist_tag(a)]))  # (beside those words it squeezed them)
 		var d20 := K.icon("d20", t.accent, 15)
 		var hit := K.P(t.roll_btn, K.HB(5, [d20, K.L(U.signed(a.toHit), t.fn, 17, t.text)]), [9, 5, 10, 5])
 		hit.custom_minimum_size.x = 72 * K.S  # same width for +2 and +11, so the column lines up
@@ -2189,6 +2202,26 @@ func _hands_tag(a: Dictionary) -> Control:
 		tag.mouse_filter = Control.MOUSE_FILTER_STOP
 		K.on_tap(tag, _hands_switch.bind(a))
 	return tag
+
+# 2024's Empowered Strikes (core/engine.gd "fist"): "force ⇄" on the Unarmed Strike, a tap makes it its own type again.
+func _fist_tag(a: Dictionary) -> Control:
+	var tag := K.P({"fill": Color(t.accent, 0.14), "radius": 9, "border": Color(t.accent, 0.75), "bw": 1.0},
+		K.L(str(a.damage).get_slice(" ", 1).to_lower() + "  ⇄", t.fb, 11, t.accent), [7, 1, 7, 2])
+	tag.name = "FistTag"
+	tag.mouse_filter = Control.MOUSE_FILTER_STOP
+	K.on_tap(tag, _fist_switch)
+	return tag
+
+func _fist_switch() -> void:
+	var st := Play._state(ch)
+	if str(st.get("fist", "")) == "own":
+		st.erase("fist")
+	else:
+		st["fist"] = "own"
+	_changed()
+	for b in s.attacks:
+		if b.has("fist"):
+			_toast(str(b.name), "%s. Empowered Strikes: force or %s, as you like." % [str(b.damage), str(b.fist).to_lower()], "", 3.0)
 
 # What a Two-Handed weapon with a shield on means, in words ("" without): the shield is theirs to put away.
 static func _hands_no(a: Dictionary) -> String:
@@ -9060,6 +9093,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var then := SrdSpells.then_of(ch, str(sp.name), int(U.orv(sp.computed.get("dc"), 0)))
 		if then != "" or sc_then != "":
 			how["then"] = then if then != "" else sc_then  # on the DM's card (Heat Metal's save to keep hold of it)
+		how.merge(SrdSpells.leaves(ch, str(sp.name)))
 		if sc_dmg:
 			how.merge(_sc_how(sp, sc, sc.get("cond", [])))  # its half on a save stays as it is
 		if place.has("origin"):
@@ -9184,6 +9218,17 @@ func _meta_box(i: int) -> Control:
 		b.name = "Meta_" + n
 		K.on_tap(b, _meta_tap.bind(i, n, why))
 		flow.add_child(b)
+	# 2014's Elemental Affinity (core/effects.gd): resistance to the spell's type for an hour, with a spell that deals it.
+	var ea := Effects.AFFINITY
+	if ea in Effects.toggles(ch) and sp.computed.damage != null and str(U.orv(sp.computed.damage.get("type"), "")).to_lower() == ClassPlay.affinity(ch):
+		var ea_on := Effects.is_on(ch, ea)
+		var eb := K.P({"fill": t.accent if ea_on else Color(0, 0, 0, 0), "radius": 15, "border": t.accent if ea_on else Color(t.text2, 0.9), "bw": 1.3},
+			K.L("Resist %s%s" % [ClassPlay.affinity(ch), "" if ea_on else " · 1"], t.fb, 14, t.bg.fill2 if ea_on else t.text), [11, 6, 11, 6])
+		eb.name = "Meta_Affinity"
+		K.on_tap(eb, func():
+			var said_ea := "" if Effects.is_on(ch, ea) else _fx_switch(ea, true)
+			_toast(ea, said_ea if said_ea != "" else Effects.text(ch, ea), ""))
+		flow.add_child(eb)
 	v.add_child(flow)
 	var said := str(_meta_on.get("why", "")) if str(_meta_on.get("of", "")) == Materials.key(sp) else ""
 	if said == "" and picks.size():

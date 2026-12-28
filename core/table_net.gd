@@ -4228,6 +4228,8 @@ func take_hit(h: Dictionary) -> void:
 			if made or Play.has_condition(ch, cf):
 				continue
 			var imm: String = Play.immune_to(ch, cf)
+			if imm == "" and h.get("magic", false) == true and cf in load("res://core/item_play.gd").FREES:
+				imm = load("res://core/item_play.gd").free_of(ch)  # Freedom of Movement, a Ring of Free Action
 			if imm != "":
 				h["save_said"] = str(h.save_said) + " (immune to %s: %s)" % [cf.to_lower(), imm]
 			else:
@@ -8641,6 +8643,10 @@ func _fight_cond_in(n: String, on: bool, undo := false, why := "") -> void:
 	_saved()
 	_tell_sheets(0)
 	var rage_off := " Your Rage ends." if raged and not Eff.is_on(ch, "Rage") else ""
+	# (Put on by hand, so the app can't tell whether it was magic.)
+	var frees: String = load("res://core/item_play.gd").free_of(ch) if on and why == "" and n in load("res://core/item_play.gd").FREES else ""
+	if frees != "":
+		rage_off += " If it was magic, tell the DM: your %s stops that." % frees
 	say("cond", ((("%s: you're %s." % [why, n]) if why != "" else "The DM put %s on you." % n) if on else ("%s is off now." % n)) + rage_off, 4 if rage_off == "" else 8)
 
 # A token's id on a table, so the DM's changes find the same token on the host.

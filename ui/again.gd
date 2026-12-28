@@ -220,6 +220,34 @@ static func _take(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary,
 					hand.add(die, n)
 			q.plus.append([n, str(o.name)])
 			return true
+		"higher":  # Favored Enemy: advantage, asked after the roll: a second d20 (with disadvantage they cancel: the first counts)
+			if str(q.get("mode", "")) == "dis":
+				q.d = int(q.dice[0])
+				q["dice"] = [int(q.d)]
+				q["mode"] = ""
+				q.notes.append("%s: advantage and disadvantage cancel, so the first d20 counts" % o.name)
+				return true
+			var sum := Again.total(q.merged({"d": 0, "might": 0}, true))
+			var second := 0
+			if q.get("real", false):
+				var got: Dictionary = await RollPad.ask(tree, t, title, "d20", sum, "Roll a second d20: the higher of the two counts.")
+				got = await RollPad.lucky_again(tree, t, title, sum, got, Play.lucky(ch), "")
+				if got.has("n"):
+					second = clampi(int(got.n), 1, 20)
+				elif not got.get("app", false):
+					return false
+			if second <= 0:
+				second = randi_range(1, 20)
+				var lk := Play.luck_dice(ch, str(q.get("kind", "check")), [second], "")
+				if not lk.is_empty():
+					second = int(lk.dice[0])
+				if hand != null:
+					hand.add_d20({"d": second, "dice": [second]})
+			q.d = maxi(was, second)
+			q["dice"] = [was, second]
+			q["mode"] = "adv"
+			q.notes.append("%s: advantage, %d and %d" % [o.name, was, second])
+			return true
 		"fresh":  # Countercharm: a new roll with advantage (a disadvantage it had takes that away: one d20)
 			var both: String = "" if str(q.get("mode", "")) == "dis" else "adv"
 			var add := Again.total(q.merged({"d": 0, "might": 0}, true))

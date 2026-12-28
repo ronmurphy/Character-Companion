@@ -2,7 +2,7 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1600 rules: 1159 done, 224 at the table (nothing to build), 217 left. 84% done.**
+**1600 rules: 1165 done, 224 at the table (nothing to build), 211 left. 84% done.**
 
 ## What's left, the ones a table meets most first
 
@@ -16,13 +16,10 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Silence** (missing, large, with: darkness): The 20-ft sphere can't be placed or drawn; who's wholly in it isn't Deafened or immune to thunder, and a spell with a V component isn't stopped there. [spells-2](srd/spells-2.md)
 - [ ] **Conjure Animals** (partly, large, with: summon tokens): 2014: no beasts are chosen or put on the map (1, 2, 4 or 8, more with higher slots). 2024: no Large pack token to move 30 ft with you, and no advantage on STR saves within 5 ft of it. [spells-3](srd/spells-3.md)
 
-### Sometimes (62)
+### Sometimes (56)
 
 - [ ] **Alignment: one of nine, or unaligned** (missing, small, with: character details): The creator writes alignment null and never asks; needs a pick of the nine or unaligned, shown on the sheet (only Spirit Guardians reads it, core/srd_spells.gd:172). [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **An exotic or secret language, if the DM allows it** (missing, small, with: character details): The creator's language picks are the standard ones only; offer RARE's list too, marked "if the DM allows it" (class features already do, core/maker.gd:1354). [01-making-a-character](srd/01-making-a-character.md)
-- [ ] **Ki-Empowered / Empowered Strikes: magical (2014), Force if you like (2024)** (partly, small): The 2014 half works: the strike counts as magical by itself (core/monsters.gd:521); 2024's choice of Force instead of bludgeoning isn't offered. [04-druid-fighter-monk](srd/04-druid-fighter-monk.md)
-- [ ] **Favored Enemy: a language each time; advantage to track and recall** (partly, small): No advantage on Survival to track or Intelligence to recall about them; ask it on those checks, as core/again.gd LORE does for Stonecunning. [05-paladin-ranger-rogue](srd/05-paladin-ranger-rogue.md)
-- [ ] **Elemental Affinity: 2024 resistance; 2014 for a point, an hour** (partly, small): 2014: when such a spell is cast, offer 1 sorcery point for resistance to its type for an hour. [06-sorcerer-warlock-wizard](srd/06-sorcerer-warlock-wizard.md)
 - [ ] **Brewing a Potion of Healing: 25 gp, a day** (missing, small, with: crafting): 2024: a Herbalism Kit's proficiency, 25 gp and a day make a Potion of Healing. [07-equipment](srd/07-equipment.md)
 - [ ] **Scribing a scroll: days and gp by level** (missing, small, with: crafting): 2024: a prepared spell written as a scroll: Arcana or the supplies, days and gp by its level. [07-equipment](srd/07-equipment.md)
 - [ ] **A skill with another ability (Strength (Intimidation))** (missing, small, with: tools): A roll of a skill with another ability picked for that check: its modifier and the skill's proficiency. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
@@ -34,9 +31,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Values by rarity (100 to 200,000 gp)** (missing, small, with: item values): No value by rarity is shown or used: sells_for gives nothing for a magic item (2024 p. 206: 100, 400, 4,000, 40,000, 200,000 gp; half for one used up). [13-magic-items](srd/13-magic-items.md)
 - [ ] **Carpet of Flying** (missing, small, with: item switches): No switch that gives a flying speed (80, 60, 40 or 30 ft) by the size the DM picks. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Potion of Animal Friendship: 2014 the spell at will for an hour, DC 13; 2024 once, at level 3** (missing, small): Drinking it gives nothing to cast: 2014 Animal Friendship, DC 13, at will for an hour; 2024 once, as level 3. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Ring of Free Action: difficult terrain; no magic slows, paralyzes or restrains you** (partly, small, with: Freedom of Movement): Rough ground works; magic that paralyzes, restrains or slows its wearer is still put on without a word (the oil and the spell Freedom of Movement lack the same). [13-magic-items](srd/13-magic-items.md)
-- [ ] **… its sunlight, 15 ft and 15 more** (missing, small, with: item lights): With the blade out it isn't offered as a light of the token (15 ft of sunlight, 15 dim). [13-magic-items](srd/13-magic-items.md)
-- [ ] **Shining Smite** (partly, small, with: dice marks): Advantage on attacks against the target is only words: put a mark on it as Faerie Fire's Outlined does (core/fight.gd:1066) while the caster concentrates; the 5 ft of light isn't on its token. [spells-2](srd/spells-2.md)
 - [ ] **…with more coins and magic items from level 5 (a guide for the DM)** (missing, medium): A character made at level 5+ gets level 1's gear only; offer 2024's table (500 GP + 1d10 x 25 at 5-10, 5,000 and 20,000 higher, and how many magic items) as a DM's guide. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Large Form: Large, advantage on Strength checks, 10 ft more, 10 minutes** (partly, medium, with: token size): The token stays Medium on the map: a player's token takes its size from its art, not from core/grapple.gd size_now, so its space and reach don't grow (Enlarge and Reduce the same). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
 - [ ] **Stonecunning: tremorsense 60 ft for 10 minutes** (partly, medium): Using it spends the use and gives nothing: no 10-minute effect on the sheet and the map shows no creatures within 60 ft (map_shade knows darkvision, blindsight and truesight only). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
@@ -136,6 +130,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Incorporeal Movement: 1d10 force if it ends inside something** (partly, small, with: trait reminders): It passes through creatures and the DM may drag it through walls; the 5 (1d10) force when its turn ends inside something isn't said or rolled. [14-monsters](srd/14-monsters.md)
 - [ ] **Sunlight's disadvantage on Perception; 2024 all checks** (missing, small, with: sunlight): In sunlight its Perception check (2014, sight) or every check (2024) is rolled plain, and the word on its card speaks of attacks only. [14-monsters](srd/14-monsters.md)
 - [ ] **Light** (partly, small, with: light on cast): in 2014 a hostile holder's DEX save isn't sent, and the hour isn't counted. [spells-0](srd/spells-0.md)
+- [ ] **Freedom of Movement** (partly, small): There's no way to spend 5 ft of movement to get out of a grapple or manacles. [spells-4](srd/spells-4.md)
 - [ ] **Antilife Shell** (missing, small, with: aura ring): No 10-ft ring round the caster's token (core/srd_spells.gd:157 AURAS has two spells), and nothing says who may not come in or reach through. [spells-5](srd/spells-5.md)
 - [ ] **Reincarnate** (partly, small): The cast only takes the slot and materials: it isn't among the spells that bring a dead player back, and the new body isn't rolled (2014 d100, 2024's own table). The new species' traits are for the DM and player. [spells-5](srd/spells-5.md)
 - [ ] **Flesh to Stone** (partly, small): 2024: a first save made doesn't put Speed 0 on it until the caster's next turn, only a note; both years: stone for good after the full minute of concentration is by hand. [spells-6](srd/spells-6.md)
@@ -200,7 +195,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Divine Eminence, Divine Aid** (missing, medium, with: monster spells): A 2014 priest's Divine Eminence (a slot for 3d6 radiant on its melee hits that turn) and 2024's Divine Aid (a spell as a bonus action, so many a day) have no button or effect; Divine Aid's uses aren't shown as a row. [14-monsters](srd/14-monsters.md)
 - [ ] **Spare the Dying** (partly, medium): Only players at 0 HP can be picked: a creature or NPC token at 0 HP that isn't dead can't be made Stable (the app has no dying creature, a token at 0 is just down). [spells-0](srd/spells-0.md)
 - [ ] **Alter Self** (missing, medium): The option isn't asked at the cast: Natural Weapons should change the Unarmed Strike (1d6, 2014 magic +1, 2024 your casting ability), Aquatic Adaptation should give a swim speed, and an action should swap the option. [spells-2](srd/spells-2.md)
-- [ ] **Freedom of Movement** (partly, medium): Now more than words, but a spell can still make them Paralyzed or Restrained or slow them (core/play.gd:2708 doesn't look), and there's no 5-ft-of-movement escape from a grapple or manacles. [spells-4](srd/spells-4.md)
 - [ ] **Arcane Hand** (partly, medium, with: summon tokens): The hand's token has no AC 20 or hit points and can't be targeted or destroyed (only a steed's gets them, core/table_net.gd:10693); its half cover is words. [spells-5](srd/spells-5.md)
 - [ ] **Telekinesis** (partly, medium): 2014: after your check, the DM's card should roll the creature's Strength check and put Restrained on it until the end of your next turn; today both are words. [spells-5](srd/spells-5.md)
 - [ ] **Eyebite** (partly, medium, with: save to the DM's card): No choice of asleep, panicked or sickened and no WIS save sent to the DM's card (2014 and 2024), at the cast or with the action on later turns. [spells-6](srd/spells-6.md)
@@ -259,12 +253,10 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - beast shape: 2
 - call lengths: 2
 - charge 2014: 2
-- dice marks: 2
 - elemental ring, worn: 2
 - healing by the clock: 2
 - initiative: 2
 - item hit powers: 2
-- item lights: 2
 - item switches: 2
 - long casts: 2
 - potions that end conditions: 2
@@ -456,10 +448,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [4. Druid, Fighter, Monk](srd/04-druid-fighter-monk.md)
 
-64 done, 6 at the table, 3 left.
+65 done, 6 at the table, 2 left.
 
 - [ ] 2024's four, six, eight known forms
-- [ ] Ki-Empowered / Empowered Strikes: magical (2014), Force if you like (2024)
 - [ ] Quivering Palm
 - [x] The class tables, levels 1–20
 - [x] Hit Die, saves, armor, weapons, skills, starting gear
@@ -516,6 +507,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] …throwing it back for a point, once nothing gets through
 - [x] Slow Fall: 5 × monk level off a fall's damage
 - [x] Stunning Strike: a CON save or Stunned (2024: once a turn; a save made: half its Speed, advantage on the next attack)
+- [x] Ki-Empowered / Empowered Strikes: magical (2014), Force if you like (2024)
 - [x] Evasion
 - [x] Purity of Body
 - [x] Diamond Soul, Disciplined Survivor: every save
@@ -534,10 +526,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [5. Paladin, Ranger, Rogue](srd/05-paladin-ranger-rogue.md)
 
-62 done, 9 at the table, 8 left.
+63 done, 9 at the table, 7 left.
 
 - [ ] Devotion, Purity of Spirit: always Protection from Evil and Good
-- [ ] Favored Enemy: a language each time; advantage to track and recall
 - [ ] Foe Slayer: 2014 WIS on one attack or damage roll a turn
 - [ ] Hunter, Volley and Whirlwind Attack
 - [ ] Hunter, Superior Hunter's Defense: 2024 resistance for the turn; 2014 Stand Against the Tide
@@ -571,6 +562,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Devotion, Smite of Protection: Half Cover in the aura
 - [x] Devotion, Holy Nimbus
 - [x] Spellcasting: 2014 known, 2024 prepared; WIS; 2024's focus
+- [x] Favored Enemy: a language each time; advantage to track and recall
 - [x] Favored Enemy: Hunter's Mark prepared, free casts
 - [x] Deft Explorer: an Expertise, two languages; Expertise at 9
 - [x] Roving: 10 ft more, climb and swim
@@ -618,11 +610,10 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [6. Sorcerer, Warlock, Wizard](srd/06-sorcerer-warlock-wizard.md)
 
-46 done, 3 at the table, 8 left.
+47 done, 3 at the table, 7 left.
 
 - [ ] Metamagic on Eldritch Blast's beams, and on 2024's True Strike beyond Quickened
 - [ ] Arcane Apotheosis
-- [ ] Elemental Affinity: 2024 resistance; 2014 for a point, an hour
 - [ ] Draconic Presence
 - [ ] Dragon Companion: Summon Dragon without its material, once free
 - [ ] Spell Mastery
@@ -645,6 +636,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Draconic Resilience: hit points, AC
 - [x] Draconic Spells
 - [x] Elemental Affinity: CHA on one damage roll
+- [x] Elemental Affinity: 2024 resistance; 2014 for a point, an hour
 - [x] Dragon Wings: 2014 as fast as you walk; 2024 60 ft, an hour, 3 points for another
 - [x] Pact Magic: its slots, back on a short rest
 - [x] Eldritch Invocations: which, their prerequisites, what they do
@@ -1130,7 +1122,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [13. Magic items: the rules, the list, A to Z, sentient items, the artifact](srd/13-magic-items.md)
 
-223 done, 57 at the table, 72 left.
+225 done, 57 at the table, 70 left.
 
 - [ ] Who may: a class, a spellcaster, a dwarf
 - [ ] You can't end a cursed item's
@@ -1181,7 +1173,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] … what it gives while worn: 2014 fire resists, air and the rest once an elemental is slain; 2024 resist lightning or acid, immune to fire, fly, swim 60
 - [ ] … advantage on elementals, they have disadvantage on you
 - [ ] … 2024 Elemental Compulsion, WIS DC 18
-- [ ] Ring of Free Action: difficult terrain; no magic slows, paralyzes or restrains you
 - [ ] Ring of Regeneration: 1d6 each 10 minutes
 - [ ] … Lightning Spheres (2 charges), Shooting Stars (5d4, DC 15; 2014 fire, 2024 radiant)
 - [ ] Ring of Spell Storing: 5 levels
@@ -1198,7 +1189,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Staff of the Python: a giant constrictor snake
 - [ ] Staff of Thunder and Lightning: 2d6 lightning, DC 17 or Stunned on a hit; 9d6 line; 2d6 burst; each once a dawn
 - [ ] Stone of Controlling Earth Elementals
-- [ ] … its sunlight, 15 ft and 15 more
 - [ ] Sword of Wounding, 2014: 1d4 necrotic a wound each turn, CON DC 15; no healing but rests
 - [ ] Thunderous Greatclub: Strength 20, 1d8 thunder
 - [ ] Tomes of Clear Thought, Leadership, Understanding: + 2 (2014 the most too; 2024 30 at most)
@@ -1355,6 +1345,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Ring of Animal Influence: 3 charges, three spells, DC 13
 - [x] Ring of Elemental Command: its plane's spells, 5 charges, DC 17 (2024 18)
 - [x] Ring of Evasion: a reaction, a failed DEX save succeeds
+- [x] Ring of Free Action: difficult terrain; no magic slows, paralyzes or restrains you
 - [x] Ring of Invisibility: by year what ends it
 - [x] Ring of Jumping: Jump on you
 - [x] Ring of Protection: + 1 AC and saves
@@ -1401,6 +1392,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Staff of Withering: a charge on a hit, 2d10 necrotic, CON DC 15
 - [x] Stone of Good Luck: + 1 to checks and saves
 - [x] Sun Blade: a bonus action, + 2, radiant, Finesse, 1d8 on undead, shortsword training
+- [x] … its sunlight, 15 ft and 15 more
 - [x] Sword of Life Stealing: on a 20, 3d6 (2024 15) necrotic, as many temporary hit points
 - [x] Sword of Sharpness: on a 20, 4d6 (2024 14 and 1 Exhaustion)
 - [x] Sword of Wounding, 2024: 2d6 necrotic, CON DC 15 or no healing for an hour
@@ -1700,11 +1692,10 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [Spells: level 2](srd/spells-2.md)
 
-40 done, 14 at the table, 4 left.
+41 done, 14 at the table, 3 left.
 
 - [ ] Alter Self
 - [ ] Darkness
-- [ ] Shining Smite
 - [ ] Silence
 - [x] Acid Arrow
 - [x] Aid
@@ -1739,6 +1730,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Scorching Ray
 - [x] See Invisibility
 - [x] Shatter
+- [x] Shining Smite
 - [x] Spider Climb
 - [x] Spike Growth
 - [x] Spiritual Weapon

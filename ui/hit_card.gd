@@ -891,6 +891,8 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 			_dies(s, full, tk, st)
 			s.how = "it dies"
 		s["options"] = [{"t": "It hits", "k": full[0], "up": full[2], "on": true}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
+		if r.has("mark"):  # 2024's Shining Smite, on a hit made already
+			_conds_put(r, s, st, "")
 	# A defence that hangs on the weapon: the other call is a button too.
 	var other: Dictionary = M.weapon_call(st, typ) if n > 0 and s.kind in ["roll", "plain"] and not nat1 else {}
 	if not other.is_empty():
@@ -1141,7 +1143,7 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 	if stops != (s.get("noregen", false) == true):
 		s["noregen"] = stops
 		net.no_regen(str(s.id), stops, str(s.log_id))
-	_cond_apply(net, s, s.options[k].get("on", false) == true and s.kind in ["save", "roll", "pool"] and not s.options[k].get("undo", false))
+	_cond_apply(net, s, s.options[k].get("on", false) == true and (s.kind in ["save", "roll", "pool"] or s.has("mark")) and not s.options[k].get("undo", false))
 	HitBackUi.heat(net, s)
 	_mast_apply(tree, t, net, s, holder)
 	_dm_log(net, s)

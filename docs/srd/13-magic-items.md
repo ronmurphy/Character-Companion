@@ -267,7 +267,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | … 2024 Elemental Compulsion, WIS DC 18 |  | p. 237 | Text |  | **missing**: No action that sends an elemental within 60 ft a DC 18 WIS save or Charmed until your next turn (a POWERS row, 2024). [S · rare · item powers] |
 | Ring of Evasion: a reaction, a failed DEX save succeeds | p. 236 | p. 238 | On the failed save's own card (`core/again.gd`): a charge and the reaction | item_powers | **fixed** |
 | Ring of Feather Falling | p. 236 | p. 238 | Text | | at the table |
-| Ring of Free Action: difficult terrain; no magic slows, paralyzes or restrains you | p. 236 | p. 238 | Rough ground costs nothing more (`core/footing.gd eased`); Paralyzed and Restrained aren't questioned | rough_ground | **partly**: Rough ground works; magic that paralyzes, restrains or slows its wearer is still put on without a word (the oil and the spell Freedom of Movement lack the same). [S · sometimes · Freedom of Movement] |
+| Ring of Free Action: difficult terrain; no magic slows, paralyzes or restrains you | p. 236 | p. 238 | Rough ground costs nothing more (`core/footing.gd eased`); a spell's save can't paralyze or restrain, the Slow spell doesn't slow (`core/item_play.gd free_of`: the oil and the spell too) | rough_ground, small_rules | **fixed** |
 | Ring of Invisibility: by year what ends it | p. 236 | p. 238 | `core/item_play.gd` | item_play | right |
 | Ring of Jumping: Jump on you | p. 236 | p. 238 | 2014 a bonus action, 2024 an action | magic_items | **fixed** |
 | Ring of Mind Shielding | p. 236 | p. 238 | Text | | at the table |
@@ -342,7 +342,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Stone of Controlling Earth Elementals | p. 246 | p. 248 | Text: nothing on the map, no once a dawn |  | **missing**: No action that puts an earth elemental on the map for an hour, and no once a dawn. [M · rare · summon tokens] |
 | Stone of Good Luck: + 1 to checks and saves | p. 246 | p. 248 | `WORN`: initiative and tools too. Only when equipped, not "on your person" | item_rules, srd_fixes | right |
 | Sun Blade: a bonus action, + 2, radiant, Finesse, 1d8 on undead, shortsword training | p. 246 | p. 248 | `SWITCHES`, `RIDERS`, `weapon_of` | item_play, item_rules | right |
-| … its sunlight, 15 ft and 15 more | p. 246 | p. 248 | Not a light on the map |  | **missing**: With the blade out it isn't offered as a light of the token (15 ft of sunlight, 15 dim). [S · sometimes · item lights] |
+| … its sunlight, 15 ft and 15 more | p. 246 | p. 248 | Its token's own light while the blade is out (`core/walls.gd` GLOWS) | gear_in_use, small_rules | **fixed** |
 | Sword of Life Stealing: on a 20, 3d6 (2024 15) necrotic, as many temporary hit points | p. 246 | p. 248 | `RIDERS`, not on constructs or undead | riders, item_rules | right |
 | Sword of Sharpness: on a 20, 4d6 (2024 14 and 1 Exhaustion) | p. 246 | p. 248 | `RIDERS`; the rest is said | | right, no check |
 | Sword of Wounding, 2014: 1d4 necrotic a wound each turn, CON DC 15; no healing but rests | p. 246–247 |  | Said on the hit; nothing kept |  | **partly**: 2014: only said on the hit: no 1d4 a wound as each of its turns starts, no CON DC 15 to end it (core/turn_due.gd could ask), and no healing kept away. [M · rare] |

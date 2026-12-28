@@ -170,7 +170,8 @@ static func _speed_on(ch: Dictionary, m: Dictionary, armor, shield) -> bool:
 static func _exhausted(ch: Dictionary, v: float) -> float:
 	var exh := exhaustion_of(ch)
 	var y24 := Edition.is_2024(ch)
-	if v > 0 and ((exh >= 2 and not y24) or Lasting.slow(U.ag(U.dg(ch, "state"), "conditions")) != ""):
+	var slow := Lasting.of(U.ag(U.dg(ch, "state"), "conditions"))
+	if v > 0 and ((exh >= 2 and not y24) or Lasting.HALF in slow or (Lasting.SLOWED in slow and ItemPlay.free_of(ch) == "")):  # (Slowed: the spell, and magic can't slow this one)
 		v = floorf(v / 10.0) * 5.0  # half (once, whatever halves it: the Slow spell too), in whole 5 ft. squares
 	if v > 0 and exh > 0 and y24:
 		v = maxf(0.0, v - 5.0 * exh)
@@ -1034,9 +1035,18 @@ static func compute(ch: Dictionary) -> Dictionary:
 		u_dmg = "%s%s %s" % [str(m.get("dice", "1d8")), U.signed(ub) if ub != 0 else "", U.title(m.subType)]
 		break
 	# Ki-Empowered Strikes (6): "your unarmed strikes count as magical"; Demon Armor's claws are magic weapons.
-	var u_magic: bool = U.ag(ch, "features").any(func(f): return str(f.get("name", "")).ends_with("Empowered Strikes")) or not x.find("unarmed").is_empty()
+	var u_emp: bool = U.ag(ch, "features").any(func(f): return str(f.get("name", "")).ends_with("Empowered Strikes"))
+	var u_magic: bool = u_emp or not x.find("unarmed").is_empty()
+	# 2024's Empowered Strikes: "it can deal your choice of Force damage or its normal damage type". Force unless they
+	# tapped it off (state.fist, the tag on its line): hardly anything resists it.
+	var u_own := u_dmg.get_slice(" ", 1)
+	var u_force: bool = u_emp and Edition.is_2024(ch)
+	if u_force and str(U.dg(ch, "state").get("fist", "")) != "own":
+		u_dmg = u_dmg.get_slice(" ", 0) + " Force"
 	attacks.append({"name": "Unarmed Strike", "kind": "unarmed", "stuff": "magic" if u_magic else "plain", "toHit": int(total(u_parts)), "parts": u_parts, "proficient": true,
 		"damage": u_dmg, "notes": "Martial Arts d%d" % arts if arts > 0 else ("Martial Arts is off: %s equipped" % arts_no.name if not arts_no.is_empty() else ""), "ab": u_ab})
+	if u_force:
+		attacks[-1]["fist"] = u_own
 	for s in spells:
 		if U.num(s.get("level")) == 0 and U.truthy(s.get("attack")) and s.computed.damage != null:
 			attacks.append({"name": s.name, "kind": "spell", "toHit": s.computed.toHit,

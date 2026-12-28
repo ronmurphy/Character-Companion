@@ -1029,6 +1029,8 @@ static func staggered(e: Dictionary) -> Array:
 static func no_opp(e: Dictionary) -> bool:
 	return load("res://core/lasting.gd").no_react(e.get("conds", [])) != "" or ["Stagger", "Addle", "NoReact"].any(func(p): return mast_by(e, p).size() > 0)
 
+const SHINING := "Shining Smite"  # 2024's: Faerie Fire's outline, but the attacker needn't see it
+
 # 2024's Starry Wisp: it "can't benefit from the Invisible condition".
 static func lit(e: Dictionary) -> bool:
 	return mast_by(e, "Lit").size() > 0 or mast_by(e, "Outlined").size() > 0
@@ -1064,8 +1066,8 @@ static func next_adv(e: Dictionary, me: String, own := "Vex, from your last hit 
 		elif m is Dictionary and str(m.get("p", "")) == "Guiding":
 			out.why.append("%s's Guiding Bolt" % str(m.get("name", "?")))
 			out.uses.append({"p": "Guiding", "by": str(m.get("by", ""))})
-		elif m is Dictionary and str(m.get("p", "")) == "Outlined" and sees:
-			out.why.append("outlined by %s" % str(m.get("name", "?")))
+		elif m is Dictionary and str(m.get("p", "")) == "Outlined" and (sees or str(m.get("spell", "")) == SHINING):
+			out.why.append(("lit by %s's Shining Smite" if str(m.get("spell", "")) == SHINING else "outlined by %s") % str(m.get("name", "?")))
 	return out if out.why.size() else {}
 
 # "Sapped by Eri", for the turn order and the monster's card, and what it does. "": nothing to say (a Stun's Stunned
@@ -1095,7 +1097,7 @@ static func mast_why(m: Dictionary) -> String:
 		"Addle": return "No opportunity attacks until its own turn starts. Tap: off"
 		"NoReact": return "No reactions until %s's next turn ends. Tap: off" % who
 		"Guiding": return "The next attack roll on it has advantage, until %s's next turn ends. Tap: off" % who
-		"Outlined": return "Attacks on it have advantage if the attacker can see it, and it can't be invisible, while %s concentrates. Tap: off" % who
+		"Outlined": return "Attacks on it have advantage%s, and it can't be invisible, while %s concentrates. Tap: off" % ["" if str(m.get("spell", "")) == SHINING else " if the attacker can see it", who]
 		"Baned": return "1d4 off each of its attack rolls and saves while %s concentrates. Tap: off" % who
 		"Dazed": return "On its next turn it only moves, or takes an action, or a bonus action. Tap: off"
 	return ""

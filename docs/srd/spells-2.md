@@ -56,7 +56,7 @@ text on its card. States: [srd-reading.md](../srd-reading.md).
 | Scorching Ray | p. 176: three rays, one target or several, 2d6 each | p. 159: the same | Each ray its own roll and its own target (`ui/sheet.gd _aim_rays`), one more a level; Magic Missile's darts too | srd_fixes, sorcerer_warlock_wizard, spells_two | **fixed** |
 | See Invisibility | p. 177: an hour, invisible things as if visible | p. 160: the same | buff: no disadvantage on an invisible creature, nor advantage for its attacks on you (`core/item_play.gd sees_invisible`) | item_play, spells_two | **fixed** |
 | Shatter | p. 178: 10-ft sphere, CON, 3d8, half; stone and metal at disadvantage | p. 161: constructs; no Warlock | `core/save_edge.gd` by the year | srd_saves, srd_kinds, spellcasting | right |
-| Shining Smite | – | p. 162: after a hit, 2d6 radiant; attacks on it have advantage; can't be invisible | The 2d6, concentration, the bonus action; advantage and Invisible in words on the DM's card (`then_of`). Doubled on a critical hit (`_hit_was_crit`) | spells_two, spells_low | **partly**: Advantage on attacks against the target is only words: put a mark on it as Faerie Fire's Outlined does (core/fight.gd:1066) while the caster concentrates; the 5 ft of light isn't on its token. [S · sometimes · dice marks] |
+| Shining Smite | – | p. 162: after a hit, 2d6 radiant; attacks on it have advantage; can't be invisible | The 2d6, concentration, the bonus action; advantage and no Invisible by its mark on the creature while it's concentrated on (`core/srd_spells.gd leaves`). Doubled on a critical hit (`_hit_was_crit`) | spells_two, spells_low, small_rules | **fixed** |
 | Silence | p. 179: 20-ft sphere; deafened, immune to thunder, no verbal spells | p. 162: the same | Concentration, the ritual. Nothing on the map or on who's in it | srd_duet_1223 | **missing**: The 20-ft sphere can't be placed or drawn; who's wholly in it isn't Deafened or immune to thunder, and a spell with a V component isn't stopped there. [L · often · darkness] |
 | Spider Climb | p. 182: one willing creature | p. 164: one more a level | buff, by the year | item_play | right |
 | Spike Growth | p. 182: 20-ft radius, 2d4 for every 5 ft | p. 164: the same | Placed; 2d4 a tap on the concentration line, so a longer walk takes several | | right, no check |
@@ -72,6 +72,6 @@ text on its card. States: [srd-reading.md](../srd-reading.md).
 2. **Darkness and Silence on the map**, and what Silence does to who's in it. A pick of the owner's.
 3. (Done 2026-12-26: Enhance Ability on more creatures, in 2024 an ability for each.)
 4. **Alter Self's** Natural Weapons.
-5. **Shining Smite's** advantage given by the app, not only said; **Dragon's Breath's** cone on the map.
+5. **Dragon's Breath's** cone on the map.
 6. 2014 **Mirror Image:** an attack that misses you may still hit a duplicate. The DM's Undo of a hit under **Warding
    Bond** leaves the caster's share, a line of its own in History.

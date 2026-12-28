@@ -552,6 +552,19 @@ static func switch_note(ch: Dictionary, id: String, e: Dictionary) -> String:
 		return "Used since your last long rest: a DC %d CON save, or a level of exhaustion." % int(e.again_dc)
 	return ""
 
+# Freedom of Movement on them (the spell, the Oil of Slipperiness, a Ring of Free Action): its name, "" for none. Both
+# years: difficult terrain costs nothing more, and magic "can neither reduce [their] speed nor cause [them] to be
+# paralyzed or restrained". What isn't magic still can (a net, a ghoul's claws).
+const FREES := ["Paralyzed", "Restrained"]
+static func free_of(ch: Dictionary) -> String:
+	for r in records(ch):
+		if str(r.get("name", "")) in ["Freedom of Movement", "Oil of Slipperiness"]:
+			return str(r.name)
+	for it in U.ag(ch, "items"):
+		if it is Dictionary and str(it.get("name", "")) == "Ring of Free Action" and U.truthy(it.get("equipped")) and U.truthy(it.get("attuned")):
+			return "Ring of Free Action"
+	return ""
+
 # These went off: the time they ran is used up, a wait begins. all: the clock ended them, so all they had.
 static func _used_up(ch: Dictionary, gone: Array, all := false) -> void:
 	for r in gone:

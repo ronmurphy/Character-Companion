@@ -281,3 +281,11 @@ Look here before reporting or changing one of these. A choice stands until the o
   the real time at the table. Without either, nothing is counted.
 - **2014's Winged Boots, "2 hours for every 12 they aren't in use"**: a long rest brings 2 hours back.
 - **Wings of Flying's 1d12 hours** without the DM's clock: a short rest is 1 of them, a long rest 8.
+- **Magic can't paralyze, restrain or slow you** (Freedom of Movement, the Oil of Slipperiness, a Ring of Free Action): the app
+  stops what comes as a spell's or a magic effect's save, and the Slow spell's halved speed. A condition the DM puts on by
+  hand comes, with a word to say so if it was magic.
+- **2024's Empowered Strikes**: force unless the player taps it back, since hardly anything resists force.
+- **2014's Elemental Affinity**: the resistance is a switch that takes the point; the app doesn't check that a spell of that
+  type was just cast.
+- **2014's Favored Enemy**: asked after the roll, since only the player knows what a check is about. With disadvantage the two
+  cancel, and the first d20 counts.

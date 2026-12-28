@@ -35,7 +35,7 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Draconic Resilience: hit points, AC | p. 45 | p. 69 | `core/maker.gd class_mods` | maker | right |
 | Draconic Spells | | p. 70 | `data/srd_origins.json` sub_spells | spell_add | right |
 | Elemental Affinity: CHA on one damage roll | p. 45 | p. 70 | `core/class_play.gd spell_more`, `ui/sheet.gd`: Ice Knife's burst and one of Prismatic Spray's rays too | sorcerer_warlock_wizard, srd_1228_sheet | **fixed** |
-| Elemental Affinity: 2024 resistance; 2014 for a point, an hour | p. 45 | p. 70 | 2024's, yes; 2014's is the words only | srd_duet_1224 | **partly**: 2014: when such a spell is cast, offer 1 sorcery point for resistance to its type for an hour. [S · sometimes] |
+| Elemental Affinity: 2024 resistance; 2014 for a point, an hour | p. 45 | p. 70 | 2024's, always; 2014's is a switch for a sorcery point, an hour, in Status and beside the spell's Metamagic (`core/effects.gd` TOGGLES) | srd_duet_1224, small_rules | **fixed** |
 | Dragon Wings: 2014 as fast as you walk; 2024 60 ft, an hour, 3 points for another | p. 45 | p. 70 | `core/effects.gd`, `core/bonus.gd`, `core/engine.gd` | sorcerer_warlock_wizard | **fixed** |
 | Draconic Presence | p. 45 |  | The words only |  | **missing**: 2014, level 18: 5 points for a 60 ft aura of awe or fear, WIS saves, concentration a minute. [M · rare] |
 | Dragon Companion: Summon Dragon without its material, once free |  | p. 70 | The material, yes (`core/materials.gd`) | materials | **partly**: No free cast a long rest (core/maker.gd sub_uses hasn't it), and no choice to cast it without concentration for 1 minute. [S · rare] |
@@ -85,6 +85,5 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 ## What's left, the ones a table meets most often first
 
 1. Metamagic on Eldritch Blast's beams (Distant, Empowered, Quickened, Seeking), and on 2024's True Strike.
-2. High levels: Overchannel, Spell Mastery, Signature Spells, Draconic Presence, Dragon Companion, Arcane Apotheosis,
-   2014's Elemental Affinity resistance for a point.
+2. High levels: Overchannel, Spell Mastery, Signature Spells, Draconic Presence, Dragon Companion, Arcane Apotheosis.
 3. (Done 2026-12-26: giving an invocation, a Metamagic option or a 2024 Fighter's style up for another, `core/swap_option.gd`.)

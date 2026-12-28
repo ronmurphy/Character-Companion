@@ -41,6 +41,10 @@ const TOGGLES := {
 		"text": "Resistance to all damage but force. 3 Focus Points, at the start of your turn. Lasts 1 minute, or until you're Incapacitated: in a fight the app ends it after 10 rounds; outside one, switch it off yourself."},
 	"Empty Body": {"points": 4, "rounds": 10, "icon": "effect", "cond": "Invisible", "resist": ALL_BUT_FORCE,
 		"text": "Invisible, and resistance to all damage but force. 4 ki points. Lasts 1 minute: in a fight the app ends it after 10 rounds; outside one, switch it off yourself."},
+	# A 2014 draconic sorcerer's (6): "when you cast a spell that deals damage of the type associated with your draconic
+	# ancestry", 1 sorcery point for "resistance to that damage type for 1 hour". (2024's resists it always.)
+	"Elemental Affinity": {"sorcery": 1, "rounds": 600, "icon": "effect",
+		"text": "Resistance to %s damage for an hour. 1 sorcery point, as you cast a spell that deals it: in a fight the app ends it after 600 rounds; outside one, switch it off yourself."},
 	# A Devotion paladin's (20): its damage is core/table_net.gd's (_nimbus_turn).
 	"Holy Nimbus": {"uses": "Holy Nimbus", "rounds": 100, "rounds14": 10, "icon": "effect",
 		"text": "An enemy that starts its turn in your light takes radiant damage: the app sends it to the DM. Lasts 10 minutes (2024) or 1 minute (2014): in a fight the app ends it; outside one, switch it off yourself."},
@@ -133,8 +137,13 @@ static func aura_off(ch: Dictionary) -> bool:
 	return P.cant_act(ch) != "" if Edition.is_2024(ch) else "Unconscious" in P.conditions(ch)
 
 # The toggles this character has (their names), for the Status menu.
+const AFFINITY := "Elemental Affinity"
 static func toggles(ch: Dictionary) -> Array:
-	return TOGGLES.keys().filter(func(n): return has_feature(ch, n))
+	return TOGGLES.keys().filter(func(n): return has_feature(ch, n) and (n != AFFINITY or _affinity(ch) != ""))
+
+# What a 2014 draconic sorcerer's Elemental Affinity resists for a point, "" for anyone else, and 2024's.
+static func _affinity(ch: Dictionary) -> String:
+	return "" if Edition.is_2024(ch) else load("res://core/class_play.gd").affinity(ch)
 
 static func active(ch: Dictionary) -> Array:
 	return U.ag(_state(ch), "effects").map(func(x): return str(x))
@@ -178,6 +187,11 @@ static func set_on(ch: Dictionary, name: String, on: bool, fight_id := "", round
 			if left < int(e.points):
 				return "No: it takes %d points, and you have %d." % [int(e.points), maxi(0, left)]
 			load("res://core/play.gd").set_used(ch, str(ki.key), int(ki.used) + int(e.points))
+		if e.has("sorcery") and not is_on(ch, name):
+			var sp: Dictionary = load("res://core/bonus.gd").sorcery(ch)
+			if int(sp.get("max", 0)) - int(sp.get("used", 0)) < int(e.sorcery):
+				return "No sorcery point left for it."
+			load("res://core/play.gd").set_used(ch, str(sp.key), int(sp.used) + int(e.sorcery))
 		if e.has("uses") and not (name == "Rage" and endless_rage(ch)):
 			for r in U.ag(ch, "resources"):
 				if str(r.get("name", "")) == str(e.uses) and U.num(r.get("max")) > 0:
@@ -503,9 +517,9 @@ static func resists(ch: Dictionary) -> Array:
 		for r in TOGGLES.get(n, {}).get("resist", []):
 			if not (r in out):
 				out.append(r)
-	var one := resilience(ch)
-	if one != "" and not one.capitalize() in out:
-		out.append(one.capitalize())
+	for one in [resilience(ch), _affinity(ch) if is_on(ch, AFFINITY) else ""]:
+		if one != "" and not one.capitalize() in out:
+			out.append(one.capitalize())
 	# 2024's Superior Hunter's Defense: "Resistance to that damage and any other damage of the same type until the end of
 	# the current turn" (core/reactions.gd use; core/table_net.gd ends it with the turn).
 	for r in U.ag(_state(ch), "hunterGuard"):
@@ -539,7 +553,7 @@ static func adv_for(ch: Dictionary, kind: String, ab: String) -> Array:
 
 static func text(ch: Dictionary, name: String) -> String:
 	var t := str(TOGGLES.get(name, PASSIVES.get(name, {})).get("text", ""))
-	return t % rage_bonus(ch) if "%d" in t else t
+	return t % rage_bonus(ch) if "%d" in t else (t % _affinity(ch) if "%s" in t else t)
 
 # A passive whose "if" just happened, unused: its name, and it's marked used. "" if none.
 # Its own counter on the sheet (D&D Beyond's or a PDF's "Relentless Endurance", 1 / Long Rest)

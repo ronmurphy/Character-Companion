@@ -142,9 +142,7 @@ static func eased(net, tk: Dictionary) -> bool:
 		return false
 	if not Edition.is_2024(c) and Effects.has_feature(c, "Land's Stride"):
 		return true
-	if load("res://core/item_play.gd").records(c).any(func(r): return str(r.get("name", "")) in ["Freedom of Movement", "Oil of Slipperiness"]):
-		return true
-	return U.ag(c, "items").any(func(it): return it is Dictionary and str(it.get("name", "")) == "Ring of Free Action" and U.truthy(it.get("equipped")) and U.truthy(it.get("attuned")))
+	return load("res://core/item_play.gd").free_of(c) != ""
 
 # A monster that flies this turn: its flying speed is the better one, and it isn't down.
 static func monster_flies(tk: Dictionary, prone: bool) -> bool:
