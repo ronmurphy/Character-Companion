@@ -15,6 +15,7 @@ const MapPrep := preload("res://core/map_prep.gd")
 const Walls := preload("res://core/walls.gd")
 const Monsters := preload("res://core/monsters.gd")
 const AreaPlace := preload("res://ui/area_place.gd")
+const EncHard := preload("res://ui/enc_hard.gd")
 
 var mv  # the map (ui/map_view.gd)
 var rec: Dictionary  # its map's record: another map shown closes this (Antigravity's review, 2026-12-13)
@@ -82,6 +83,9 @@ static func edit(map, id: String) -> void:
 			list.append({"key": str(w.key), "ed": str(w.ed)})
 	var v := K.VB(8, [K.L("A new encounter" if is_new else "Encounter", t.fh, 19, t.text)])
 	v.name = "EncEdit"
+	var wide: bool = map.size.x > 480 * K.S  # room for the creatures' pictures beside their names
+	if wide:
+		v.custom_minimum_size.x = 420 * K.S
 	var name_box := K.field(LineEdit.new(), t, 15, 8)
 	name_box.name = "EncName"
 	name_box.text = str(en.name)
@@ -91,15 +95,13 @@ static func edit(map, id: String) -> void:
 	v.add_child(name_box)
 	if list.is_empty():
 		v.add_child(K.L("This map's list is empty. In + Token, tap All, then the star on each creature for this map: they show up here.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	else:
-		v.add_child(K.L("How many of each:", t.fb, 13, t.text2))
-	var total := K.L("", t.fb, 13, t.accent)
-	var sum := func() -> int:
-		var n := 0
-		for k in counts:
-			n += int(counts[k])
-		return n
-	var show_total := func(): total.text = "%d in it" % sum.call()
+	# How hard it is, for how many players of what level (ui/enc_hard.gd): the mark moves with each − and +.
+	var who_now := func() -> Array:
+		return list.map(func(x): return {"key": str(x.key), "ed": str(x.ed), "n": int(counts.get(str(x.key) + "|" + str(x.ed), 0))})
+	var hard: Dictionary = EncHard.parts(map, t, who_now, func(): map._pop_refit(v))
+	if not list.is_empty():
+		v.add_child(hard.party)
+		v.move_child(hard.party, 2)
 	for x in list:
 		var key := str(x.key) + "|" + str(x.ed)
 		var num := K.L(str(counts.get(key, 0)), t.fn, 18, t.text, HORIZONTAL_ALIGNMENT_CENTER)
@@ -107,19 +109,24 @@ static func edit(map, id: String) -> void:
 		var step := func(d: int):
 			counts[key] = clampi(int(counts.get(key, 0)) + d, 0, MapPrep.ENC_N_MOST)
 			num.text = str(counts[key])
-			show_total.call()
+			hard.show.call()
 		var label := str(map.monster_name(str(x.key))) + (" (%s)" % x.ed if str(x.ed) != "" else "")
 		var minus: Control = map._chip(K.L("−", t.fb, 18, t.accent, HORIZONTAL_ALIGNMENT_CENTER), step.bind(-1))
 		var plus: Control = map._chip(K.L("+", t.fb, 18, t.accent, HORIZONTAL_ALIGNMENT_CENTER), step.bind(1))
 		minus.name = "Less"
 		plus.name = "More"
-		var row := K.HB(8, [K.expand(K.L(label, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})), K.center_v(minus), K.center_v(num), K.center_v(plus)])
+		var name_cr := K.VB(0, [K.L(label, t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(EncHard.cr_line(str(x.key), str(x.ed)), t.fb, 12, t.text2)])
+		var row := K.HB(8, [K.center_v(K.expand(name_cr)), K.center_v(minus), K.center_v(num), K.center_v(plus)])
+		if wide and map.monster_pic(str(x.key)) != null:
+			row.add_child(K.center_v(K.framed(map.monster_pic(str(x.key)), 34, "circle", t)))
+			row.move_child(row.get_child(-1), 0)
 		row.name = "Who_%s_%s" % [str(x.key), str(x.ed)]  # each its own (sibling names must differ)
 		row.set_meta("key", str(x.key))
 		row.set_meta("ed", str(x.ed))
 		v.add_child(row)
-	show_total.call()
-	v.add_child(total)
+	if not list.is_empty():
+		hard.show.call()
+		v.add_child(hard.hard)
 	var pick := {"loot": str(en.get("loot", "")), "hide": en.get("hide", false) == true}
 	# Seen at once, or waiting hidden (the user's pick D, 2026-12-25; ui/map_eye.gd).
 	var hf := K.VB(4)
@@ -198,7 +205,7 @@ static func edit(map, id: String) -> void:
 		map._close_pop()
 		start(map, str(en.id))))
 	v.add_child(row_b)
-	map._pop(v, Vector2(12, 52), 560.0)
+	map._pop(v, Vector2(12, 52), 680.0)
 
 # ---------- the grid ----------
 

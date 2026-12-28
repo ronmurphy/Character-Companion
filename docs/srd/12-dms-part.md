@@ -124,16 +124,15 @@ encounter-building pages in this chapter, so those are 2024's only.
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| XP Budget per Character: levels 1–20, Low, Moderate, High |  | p. 202 | Nothing: `ui/enc_place.gd` counts heads ("7 in it"), no XP, CR or difficulty |  | **missing**: An encounter counts heads only ("7 in it"): no XP total and no Low, Moderate or High against the party's 2024 budget. [M · often · encounter budget] |
-| The creatures' XP that the budget spends | | p. 202–203 | `data/srd_monsters_2024.json`: one XP for each CR; the 10 creatures in the three examples match | | right, no check |
-| Warnings: over two creatures a character; a CR above the party's level; many CR 0; over three stat blocks |  | p. 203 | Nothing |  | **missing**: No warning when an encounter has over two creatures a character, one above the party's level, many of CR 0, or over three kinds of stat block. [S · sometimes · encounter budget] |
+| XP Budget per Character: levels 1–20, Low, Moderate, High |  | p. 202 | The encounter's window (`core/enc_budget.gd`, `ui/enc_hard.gd`): the players at the table or the last one's, a bar with the three zones, each creature's CR and XP, from which level it's Low. A 2014 table uses 2024's, and it says so | enc_budget | **fixed** |
+| The creatures' XP that the budget spends | | p. 202–203 | `data/srd_monsters_2024.json`: one XP for each CR; the 10 creatures in the three examples match | enc_budget | right |
+| Warnings: over two creatures a character; a CR above the party's level; many CR 0; over three stat blocks |  | p. 203 | A tip each under the bar, only when it holds (`core/enc_budget.gd tips`; "many" of CR 0: more than there are players) | enc_budget | **fixed** |
 | Elevation, defensive places, mixed groups, reasons to move | | p. 202 | | | at the table |
 
-SRD 5.1 has no encounter budget, so a 2014 table gets none from the free rules.
+SRD 5.1 has no encounter budget: a 2014 table is shown 2024's, and the window says so (the owner's pick, 2026-12-28).
 
 ## What's left, the ones a table meets most often first
 
-1. **An encounter's XP and difficulty** (2024). Pictures first.
-2. **The example traps ready to pick** in Call a save, each year's own. Pictures first.
-3. Object AC and hit points; wind and rain; travel terrain.
-4. Contagions and madness: the least met.
+1. **The example traps ready to pick** in Call a save, each year's own. Pictures first.
+2. Object AC and hit points; wind and rain; travel terrain.
+3. Contagions and madness: the least met.

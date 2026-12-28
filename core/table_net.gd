@@ -170,6 +170,7 @@ func _take_sheet(device: String, m: Dictionary) -> void:
 		return
 	if m.get("full") is Dictionary:
 		sheets[device] = m.full
+		_party_kept.call_deferred()
 		return
 	var sh: Dictionary = sheets.get(device, {})
 	if m.get("set") is Dictionary:
@@ -179,6 +180,13 @@ func _take_sheet(device: String, m: Dictionary) -> void:
 		for k in m.gone:
 			sh.erase(str(k))
 	sheets[device] = sh
+
+# Who's here and their level, for the DM's next encounter set up away from the table (core/enc_budget.gd).
+func _party_kept() -> void:
+	var Budget = load("res://core/enc_budget.gd")
+	var p: Dictionary = Budget.at_table(self)
+	if not p.is_empty():
+		Budget.keep(p, "last")
 
 func _dm_peer() -> Dictionary:
 	if role != "host" or dm == "":

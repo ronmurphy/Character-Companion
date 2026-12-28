@@ -2,16 +2,15 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1599 rules: 1144 done, 224 at the table (nothing to build), 231 left. 83% done.**
+**1599 rules: 1146 done, 224 at the table (nothing to build), 229 left. 83% done.**
 
 ## What's left, the ones a table meets most first
 
-### Often (10)
+### Often (9)
 
 - [ ] **2024's four, six, eight known forms** (partly, medium): Every allowed beast is listed; keep the druid's 4, 6 or 8 known forms (one can be changed on a long rest) and list those only. [04-druid-fighter-monk](srd/04-druid-fighter-monk.md)
 - [ ] **Heroic Inspiration: reroll any die just rolled, the new one stands** (partly, medium): Can't reroll a save the DM calls (ui/save_ask.gd never offers it) nor a die that isn't a d20, as a damage die. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
 - [ ] **Their spells, slots, uses a day** (partly, medium, with: monster spells): 2014's casters (12 blocks) have no count of slots by level on the card; and spells are played only as a teleport or a called save. [10-spellcasting](srd/10-spellcasting.md)
-- [ ] **XP Budget per Character: levels 1–20, Low, Moderate, High** (missing, medium, with: encounter budget): An encounter counts heads only ("7 in it"): no XP total and no Low, Moderate or High against the party's 2024 budget. [12-dms-part](srd/12-dms-part.md)
 - [ ] **Grapple on a hit: no check, its escape DC (else 10 + Athletics)** (partly, medium, with: grapple on a hit): A hit that grapples shows its escape DC, but Grappled (and the Restrained that comes with it) isn't put on with the hit: the DM adds it by hand, and picks who holds. [14-monsters](srd/14-monsters.md)
 - [ ] **Nimble Escape (1 · 6), Cunning Action: Disengage or Hide as a bonus action** (partly, medium, with: monster hides): Disengage is there; Hide isn't: no chip rolls its Stealth, keeps the total, and gives its next attack advantage ("Hide from players" only takes its token off their maps). [14-monsters](srd/14-monsters.md)
 - [ ] **Find Familiar** (partly, large, with: summon tokens): The cast makes no creature: no familiar token with a form's stat block (Beast of CR 0 in 2024), its own initiative, and no way to dismiss it or attack through it. [spells-1](srd/spells-1.md)
@@ -19,7 +18,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Silence** (missing, large, with: darkness): The 20-ft sphere can't be placed or drawn; who's wholly in it isn't Deafened or immune to thunder, and a spell with a V component isn't stopped there. [spells-2](srd/spells-2.md)
 - [ ] **Conjure Animals** (partly, large, with: summon tokens): 2014: no beasts are chosen or put on the map (1, 2, 4 or 8, more with higher slots). 2024: no Large pack token to move 30 ft with you, and no advantage on STR saves within 5 ft of it. [spells-3](srd/spells-3.md)
 
-### Sometimes (71)
+### Sometimes (70)
 
 - [ ] **Alignment: one of nine, or unaligned** (missing, small, with: character details): The creator writes alignment null and never asks; needs a pick of the nine or unaligned, shown on the sheet (only Spirit Guardians reads it, core/srd_spells.gd:172). [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **An exotic or secret language, if the DM allows it** (missing, small, with: character details): The creator's language picks are the standard ones only; offer RARE's list too, marked "if the DM allows it" (class features already do, core/maker.gd:1354). [01-making-a-character](srd/01-making-a-character.md)
@@ -34,7 +33,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **A free hand; one creature a hand** (missing, small): Grapple never asks for or mentions a free hand (weapon and shield, a two-handed weapon), nor counts one held creature a hand. [11-conditions-glossary](srd/11-conditions-glossary.md)
 - [ ] **Save DCs and damage by level: 10–11, 12–15, 16–20; 1d10 to 24d10** (missing, small, with: traps): Call a save and Hurt offer no trap severity (setback, dangerous, deadly) that fills in the DC and the damage dice for the party's level (2014). [12-dms-part](srd/12-dms-part.md)
 - [ ] **Disarming: thieves' tools (2014); Sleight of Hand (2024's needle)** (partly, small, with: traps): The DM can call a DEX (Sleight of Hand) check, but not one with thieves' tools: the tools' proficiency (and 2024's advantage for both) counts only at a lock, not to disarm a trap. [12-dms-part](srd/12-dms-part.md)
-- [ ] **Warnings: over two creatures a character; a CR above the party's level; many CR 0; over three stat blocks** (missing, small, with: encounter budget): No warning when an encounter has over two creatures a character, one above the party's level, many of CR 0, or over three kinds of stat block. [12-dms-part](srd/12-dms-part.md)
 - [ ] **Worn or wielded for its magic** (partly, small, with: worn to cast): options() asks for attunement but never for equipped, so a worn item (circlet, cape, helm, ring, cloak, boots) casts from the pack; ask that they are worn, wands and staffs in hand. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Values by rarity (100 to 200,000 gp)** (missing, small, with: item values): No value by rarity is shown or used: sells_for gives nothing for a magic item (2024 p. 206: 100, 400, 4,000, 40,000, 200,000 gp; half for one used up). [13-magic-items](srd/13-magic-items.md)
 - [ ] **Boots of Speed** (partly, small, with: item time used up): The 10 minutes in all aren't counted: the switch can go on again and again before a long rest. [13-magic-items](srd/13-magic-items.md)
@@ -278,7 +276,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - charge 2014: 2
 - dice marks: 2
 - elemental ring, worn: 2
-- encounter budget: 2
 - healing by the clock: 2
 - initiative: 2
 - item hit powers: 2
@@ -1073,7 +1070,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [12. The DM's part: travel, traps, poisons, diseases, madness, objects, environment, encounters](srd/12-dms-part.md)
 
-27 done, 26 at the table, 15 left.
+29 done, 26 at the table, 13 left.
 
 - [ ] Pace itself: Fast, Normal, Slow
 - [ ] Travel Terrain: 11 terrains' fastest pace, encounter distance, foraging, navigation and search DCs
@@ -1088,8 +1085,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Hit points by size: fragile 2, 3, 4, 5; resilient 5, 10, 18, 27
 - [ ] Heavy rain or snow: Lightly Obscured, disadvantage on Perception; flames out
 - [ ] Strong wind: disadvantage on ranged weapon attacks; flames out; flyers land
-- [ ] XP Budget per Character: levels 1–20, Low, Moderate, High
-- [ ] Warnings: over two creatures a character; a CR above the party's level; many CR 0; over three stat blocks
 - [x] Three abilities, an Origin feat, two skills, one tool
 - [x] Bestow Curse as the measure; ended by Remove Curse
 - [x] A save, damage on a fail, half on a success, a condition too
@@ -1116,7 +1111,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Extreme heat: DC 5 + 1 an hour; disadvantage in Medium or Heavy armor
 - [x] Frigid water: CON score in minutes, then DC 10 a minute; deep water: DC 10 an hour
 - [x] Slippery ice: DC 10 DEX or Prone; Difficult Terrain
+- [x] XP Budget per Character: levels 1–20, Low, Moderate, High
 - [x] The creatures' XP that the budget spends
+- [x] Warnings: over two creatures a character; a CR above the party's level; many CR 0; over three stat blocks
 - Good road: one pace faster; a member at half Speed: Slow (at the table)
 - Past 8 hours: a CON save at each hour's end, DC 10 + 1 an hour past 8, or 1 Exhaustion (at the table)
 - Special movement: miles an hour = Speed ÷ 10; Fast × 1⅓, Slow × ⅔ (at the table)
