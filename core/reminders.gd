@@ -86,17 +86,26 @@ static func fear_said(net, tk: Dictionary, was: Vector2i, me: bool, unseen: Call
 # Whose grapple holds it: {by_id, gap: how far apart they may be, log: the history line of a player's grapple,
 # "" for one the DM or a failed save put on}, or {}. (Not a spell's: Bigby's hand holds, not its caster.)
 static func grip(net, e: Dictionary) -> Dictionary:
+	var l := grips(net, e)
+	return l[0] if l.size() else {}
+
+# …and everyone's, when two hold it (two crabs, a claw each). One that came with a hit has uid, and with: the
+# conditions it brought ("restrained until this grapple ends").
+static func grips(net, e: Dictionary) -> Array:
 	if Fight._cond_of(e, "Grappled").is_empty():
-		return {}
+		return []
 	var out := {}
 	for l in net.combat_log:
 		if str(l.get("to_id", "")) == str(e.get("id", "-")) and Grapple.holding(l):
 			out = {"by_id": id_of_dev(net, str(l.get("dev", ""))), "gap": maxi(1, int(l.get("gap", 1))), "log": str(l.get("id", ""))}
-	var src = (e.src as Dictionary).get("Grappled") if e.get("src") is Dictionary else null
-	var held = e.by_spell.get("Grappled") if e.get("by_spell") is Dictionary else null
-	if str(out.get("by_id", "")) == "" and src is Dictionary and not held is Dictionary:
-		out = {"by_id": str(src.get("id", "")), "gap": maxi(1, int(src.get("gap", 1))), "log": ""}
-	return out if str(out.get("by_id", "")) != "" else {}
+	var all := [out] if str(out.get("by_id", "")) != "" else []
+	for h in Fight.holds_of(e, "Grappled"):
+		var src = h.get("src")
+		if not src is Dictionary or h.get("by") is Dictionary or str(src.get("id", "")) == "" or all.any(func(x): return str(x.by_id) == str(src.id)):
+			continue
+		var uid := str(h.get("uid", ""))
+		all.append({"by_id": str(src.id), "gap": maxi(1, int(src.get("gap", 1))), "log": ""}.merged({"uid": uid, "with": e.conds.map(func(c): return str(c.n)).filter(func(n): return n != "Grappled" and Fight.holds_of(e, n).any(func(x): return str(x.get("uid", "")) == uid))} if uid != "" else {}))
+	return all
 
 # "Kenny (Bandit Captain)": Kenny.
 static func short_name(n: String) -> String:
@@ -108,8 +117,8 @@ static func holds(net, e: Dictionary, hide := {}) -> Array:
 	var out := []
 	for x in net.fight.get("list", []):
 		var id := str(x.get("id", ""))
-		var g := grip(net, x)
-		if id == str(e.get("id", "")) or g.is_empty() or str(g.by_id) != str(e.get("id", "-")):
+		var gs := grips(net, x).filter(func(q): return str(q.by_id) == str(e.get("id", "-")))
+		if id == str(e.get("id", "")) or gs.is_empty():
 			continue
 		var Footing = load("res://core/footing.gd")
 		var mine: int = Footing.rank(net, net.table_token(str(e.id))) if not net.table_token(str(e.id)).is_empty() else -1
@@ -119,7 +128,7 @@ static func holds(net, e: Dictionary, hide := {}) -> Array:
 		# you if the creature is your size or smaller" (SRD 5.2).
 		var fast: bool = mine >= 0 and its >= 0 and its <= mine and str(e.get("dev", "")) != "" and year_of(net, e) == "2024" and Gifts.grappler(net._rules_sheet(str(e.dev)))
 		out.append({"id": id, "name": "something" if hide.has(id) else short_name(str(x.get("name", "?"))), "light": tiny or fast or (mine >= 0 and its >= 0 and mine - its >= 2),
-			"by": short_name(str(e.get("name", "?")))}.merged(g))
+			"by": short_name(str(e.get("name", "?")))}.merged(gs[0]))
 	return out
 
 # "Eri", "Eri and Holt".
@@ -284,14 +293,12 @@ static func dragging(net) -> Array:
 		return out
 	var TP = load("res://ui/target_pick.gd")
 	for x in net.fight.get("list", []):
-		var g := grip(net, x)
-		if g.is_empty():
-			continue
-		var a: Dictionary = net.table_token(str(g.by_id))
-		var b: Dictionary = net.table_token(str(x.get("id", "")))
-		if not a.has("c") or not b.has("c") or TP.gap(a, b) <= int(g.gap):
-			continue
-		out.append({"id": str(x.get("id", "")), "name": short_name(str(x.get("name", "?"))), "by": short_name(str(Fight.entry(net.fight, str(g.by_id)).get("name", "?")))}.merged(g))
+		for g in grips(net, x):
+			var a: Dictionary = net.table_token(str(g.by_id))
+			var b: Dictionary = net.table_token(str(x.get("id", "")))
+			if not a.has("c") or not b.has("c") or TP.gap(a, b) <= int(g.gap):
+				continue
+			out.append({"id": str(x.get("id", "")), "name": short_name(str(x.get("name", "?"))), "by": short_name(str(Fight.entry(net.fight, str(g.by_id)).get("name", "?")))}.merged(g))
 	return out
 
 # The free square beside the holder nearest to where the held one stands, or (-1, -1): on the map, no wall
@@ -345,7 +352,7 @@ static func bring(net, d: Dictionary) -> Vector2i:
 # "Let go": the grapple is over (letting go takes no action, both years). The DM's screen, or the holder's own
 # (the condition first: the table lets its holder take it off, core/table_net.gd "cond").
 static func let_go(net, d: Dictionary) -> void:
-	net.fight_op({"op": "cond", "id": str(d.id), "n": "Grappled", "on": false, "left": -1})
+	net.fight_op({"op": "cond", "id": str(d.id), "n": "Grappled", "on": false, "left": -1}.merged({"who": str(d.by_id)} if str(d.log) == "" else {}))
 	if str(d.log) != "":
 		net.log_put({"id": str(d.log), "ended": "%s let go" % str(d.by)})
 
@@ -353,4 +360,5 @@ static func let_go(net, d: Dictionary) -> void:
 static func hold_again(net, d: Dictionary) -> void:
 	if str(d.log) != "":
 		net.log_put({"id": str(d.log), "ended": ""})
-	net.fight_op({"op": "cond", "id": str(d.id), "n": "Grappled", "on": true, "left": -1, "who": str(d.by_id), "gap": int(d.gap)})
+	for n in ["Grappled"] + d.get("with", []):
+		net.fight_op({"op": "cond", "id": str(d.id), "n": n, "on": true, "left": -1, "who": str(d.by_id), "gap": int(d.gap)}.merged({"uid": d.uid} if d.has("uid") else {}))

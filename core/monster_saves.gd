@@ -644,10 +644,13 @@ static func next_words(rec: Dictionary) -> String:
 
 # What a 2024 hit puts on with no save at all: "If the target is a Medium or smaller creature, it has the Prone
 # condition", "and the target has the Poisoned condition until the start of the devil's next turn". {conds, left,
-# secs, till, size, drain…} as read's, {} for none. Not a grapple's (it has its own row), nor a charge's (its own too).
+# secs, till, size, drain…} as read's, {} for none. A grapple's, both years: grab. Not a charge's (its own row).
 static func put(a: Dictionary) -> Dictionary:
 	if not a.has("hit") or not read(a).is_empty():
 		return {}
+	var held := grab(a)
+	if held.size():
+		return held
 	var desc := " ".join(str(a.get("desc", "")).replace("’", "'").replace("\n", " ").split(" ", false))
 	desc = desc.get_slice(" Whenever the Poisoned target finishes a Long Rest", 0)  # 2024's otyugh: that save is the DM's
 	desc = desc.get_slice(" The target dies if it is reduced to 0 Hit Points", 0)  # a gibbering mouther's
@@ -666,4 +669,28 @@ static func put(a: Dictionary) -> Dictionary:
 	out.say = ""
 	out.erase("move")
 	_who(out, desc)
+	return out
+
+# A hit that grapples by itself, both years: "the target is grappled (escape DC 14)", "it has the Grappled condition".
+# {conds: Grappled and what lasts until the grapple ends (Restrained, a 2014 rug's Blinded, a 2024 roper's Poisoned), size,
+# grab: true, esc: its escape DC (0: not said), most: how many it can hold that way (0: the words don't limit it), only: with
+# those full, the hit doesn't grapple}. {} for one that chooses ("Instead of dealing damage, the vampire can grapple the
+# target", 2024's rug) or has a save (read).
+static func grab(a: Dictionary) -> Dictionary:
+	var desc := " ".join(str(a.get("desc", "")).replace("’", "'").replace("\n", " ").to_lower().split(" ", false))
+	var hit := desc.substr(maxi(0, desc.find("hit:")))
+	if not a.has("hit") or _find("\\b(?<!if )(?:target|creature|it) (?:is grappled(?! by)|has the grappled condition)", hit) == null:
+		return {}
+	var out := {"conds": ["Grappled"] + ["Restrained", "Blinded", "Poisoned"].filter(func(c): return _find("\\b%s\\b" % c.to_lower(), hit) != null), "say": "", "grab": true, "esc": 0, "most": 1}
+	_who(out, desc)
+	var esc := _find("escape dc (\\d+)", hit)
+	if esc != null:
+		out.esc = int(esc.get_string(1))
+	var n := _find("(?:has|one of|have) (two|three|four|six|ten) [a-z ]*(?:claws|pincers|tentacles|chains|hands)|doesn't have (two) other creatures grappled", hit)
+	if n != null:
+		out.most = {"two": 2, "three": 3, "four": 4, "six": 6, "ten": 10}[n.get_string(1) + n.get_string(2)]
+	elif hit.contains("the same tendril"):
+		out.most = 0
+	if hit.contains("isn't already") or hit.contains("other creatures grappled"):
+		out["only"] = true
 	return out

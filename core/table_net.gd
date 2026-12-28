@@ -2035,6 +2035,14 @@ func _harm_over(f: Dictionary, e: Dictionary, r: Dictionary) -> void:
 			if str(e.get("dev", "")) != "":
 				_route(str(e.dev), {"t": "fight_cond", "n": c, "on": false, "undo": true})
 
+# A grapple's over, whatever ended it (freed: its holds, core/fight.gd hold): what that hit brought with it goes too, "restrained
+# until this grapple ends". Only that hit's own: a Web's Restrained stays.
+func _grip_over(e: Dictionary, freed: Array) -> void:
+	for h in freed.filter(func(x): return str(x.get("uid", "")) != ""):
+		for n in e.conds.map(func(c): return str(c.n)).filter(func(c): return c != "Prone" and c != "Grappled"):
+			if Fight.holds_of(e, n).any(func(x): return str(x.get("uid", "")) == str(h.uid)):
+				_fight_apply_one(dm_device(), {"op": "cond", "id": str(e.id), "n": n, "on": false, "undo": true, "uid": str(h.uid)})
+
 # An NPC the DM made friendly: no "hostile creature", no "enemy" (Dark One's Blessing).
 func _friend(tk: Dictionary) -> bool:
 	return mood_of(tk) == "friendly"
@@ -7286,7 +7294,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var n := str(op.get("n", ""))
 			var on: bool = op.get("on", false) == true
 			# A player lets go of whoever they hold (core/reminders.gd let_go).
-			var frees: bool = not on and n == "Grappled" and from != "" and str(Fight.entry(fight, str(Reminders.grip(self, e).get("by_id", ""))).get("dev", "")) == from
+			var frees: bool = not on and n == "Grappled" and from != "" and Reminders.grips(self, e).any(func(g): return str(Fight.entry(fight, str(g.by_id)).get("dev", "")) == from)
 			if e.is_empty() or not (dm_ok or own or frees):
 				return
 			if op.get("swap", false) == true and Fight._cond_of(e, n).is_empty():
@@ -7300,8 +7308,15 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			elif not on and uid != "" and Fight.mast_by(e, "Held").size():
 				Fight.mast_off(fight, id, uid)
 			# One effect's end or undo, where another holds the same condition (core/fight.gd hold_two): it stays on.
-			if not on and (uid != "" or op.get("wake", false) == true) and not Fight._cond_of(e, n).is_empty():
-				if Fight.hold_off(e, n, (func(h): return str(h.get("uid", "")) == uid) if uid != "" else (func(h): return h.get("wake", false) == true)):
+			# who: only that one's hold is over (one of two crabs let go).
+			var whose := str(op.get("who", "")) if not on and uid == "" else ""
+			var its := func(h): return str(h.get("uid", "")) == uid if uid != "" else (str(U.dg(h, "src").get("id", "")) == whose if whose != "" else h.get("wake", false) == true)
+			var freed: Array = Fight.holds_of(e, n).filter(func(h): return (uid == "" and whose == "") or its.call(h)) if not on and n == "Grappled" else []
+			if not on and (uid != "" or whose != "" or op.get("wake", false) == true) and not Fight._cond_of(e, n).is_empty():
+				if Fight.hold_off(e, n, its):
+					if freed.size():
+						_grip_over(e, freed)
+						_fight_send()
 					return
 			# (Two fires on a troll are two too, though they're the DM's to know: one called a miss leaves the other.)
 			var held_by: Array = Fight.holds_of(e, n) if on and uid != "" and (n in [AVERSE, TurnDue.NO_REGEN] or (op.get("secret", false) != true and Fight._cond_of(e, n).get("sec", false) != true)) else []
@@ -7375,6 +7390,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				_fight_log("%s: %s %s%s." % [line_name(e, sec), n + (" and Prone" if fell else ""), "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""], sec)
 			if str(e.get("dev", "")) != "" and str(e.dev) != from:
 				_route(str(e.dev), {"t": "fight_cond", "n": n, "on": on, "undo": op.get("undo", false) == true, "why": str(op.get("why", "")).substr(0, 80)})
+			_grip_over(e, freed)
 		"harm":
 			# What goes on hurting it as turns start or end (core/turn_harm.gd), on or off: the DM's, or its own player's.
 			if e.is_empty() or not (dm_ok or own):
@@ -7397,8 +7413,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 					var hsec := TurnDue.unseen(self, id)
 					_fight_log("%s: %s." % [line_name(e, hsec), str(hr.tie)], hsec)
 				# "The attack hits, the target is swallowed, and the grapple ends."
-				if str(hr.tie) == "Swallowed" and str(Reminders.grip(self, e).get("by_id", "")) == str(hr.get("from_id", "-")):
-					_fight_apply_one(dm_device(), {"op": "cond", "id": id, "n": "Grappled", "on": false})
+				if str(hr.tie) == "Swallowed" and Reminders.grips(self, e).any(func(g): return str(g.by_id) == str(hr.get("from_id", "-"))):
+					_fight_apply_one(dm_device(), {"op": "cond", "id": id, "n": "Grappled", "on": false, "who": str(hr.from_id)})
 			else:
 				var went: Array = TurnHarm.off(e, str(op.get("tie", "")).left(20), str(op.get("uid", "")).left(40))
 				if went.is_empty():
@@ -7654,6 +7670,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 						for n in op.left:
 							lefts[str(n)] = int(U.num(op.left[n]))
 					var was_down: bool = TurnDue.drops(x, Reminders.year_of(self, x)).size() > 0
+					var freed: Array = Fight.holds_of(x, "Grappled") if not "Grappled" in names else []
 					any = Fight.sheet_conds(fight, str(x.id), names.map(func(q): return str(q)), lefts) or any
 					if op.has("fly"):  # (an older app doesn't say)
 						x["fly"] = clampi(int(U.num(op.fly)), 0, 2)
@@ -7688,6 +7705,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 						else:
 							x["ds"] = ds
 						any = true
+					_grip_over(x, freed)
 			if not any:
 				return
 		_:

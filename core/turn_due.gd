@@ -112,14 +112,14 @@ static func clings(net, id: String) -> bool:
 # What hurts this one by itself: what the fight keeps on it, and what its holder's grapple does (a chain, a rug).
 static func harms(net, e: Dictionary) -> Array:
 	var out := TurnHarm.of(e).duplicate()
-	var g := Reminders.grip(net, e)
-	var by: Dictionary = net.table_token(str(g.get("by_id", ""))) if g.size() else {}
-	if by.is_empty() or str(Fight.entry(net.fight, str(g.by_id)).get("dev", "")) != "":
-		return out
-	for a in _acts(Monsters.of(by)):
-		var h := TurnHarm.lasting(a)
-		if str(h.get("tie", "")) == "Grappled" and not out.any(func(x): return str(x.name) == str(h.name) and str(x.get("from_id", "")) == str(g.by_id)):
-			out.append(h.merged({"from_id": str(g.by_id), "from": str(by.get("name", "")), "since": str(Fight._cond_of(e, "Grappled").get("since", ""))}))
+	for g in Reminders.grips(net, e):
+		var by: Dictionary = net.table_token(str(g.by_id))
+		if by.is_empty() or str(Fight.entry(net.fight, str(g.by_id)).get("dev", "")) != "":
+			continue
+		for a in _acts(Monsters.of(by)):
+			var h := TurnHarm.lasting(a)
+			if str(h.get("tie", "")) == "Grappled" and not out.any(func(x): return str(x.name) == str(h.name) and str(x.get("from_id", "")) == str(g.by_id)):
+				out.append(h.merged({"from_id": str(g.by_id), "from": str(by.get("name", "")), "since": str(Fight._cond_of(e, "Grappled").get("since", ""))}))
 	return out
 
 static func _acts(st: Dictionary) -> Array:
@@ -555,11 +555,11 @@ static func _around(net, e: Dictionary, tk: Dictionary, st: Dictionary, t: Strin
 	var b := TurnHarm.barbs(st)
 	if b.is_empty():
 		return
-	var g := str(Reminders.grip(net, e).get("by_id", ""))
+	var g := Reminders.grips(net, e).map(func(x): return str(x.by_id))
 	var held := []
 	for x in net.fight.get("list", []):
 		var id := str(x.get("id", ""))
-		if id != str(e.id) and (id == g or (b.held == true and str(Reminders.grip(net, x).get("by_id", "")) == str(e.id))):
+		if id != str(e.id) and (id in g or (b.held == true and Reminders.grips(net, x).any(func(q): return str(q.by_id) == str(e.id)))):
 			held.append({"id": id, "dev": str(x.get("dev", "")), "name": Reminders.short_name(str(x.get("name", "?"))), "far": 0, "on": true})
 	if held.size():
 		out.append({"k": "%s|area|%s|%s" % [t, str(e.id), str(b.name)], "kind": "area", "at": "start", "id": str(e.id), "h": b, "burns": false, "list": held,
@@ -655,7 +655,7 @@ static func _gulps(net, e: Dictionary, st: Dictionary, t: String, out: Array) ->
 			continue
 		var held := []
 		for x in net.fight.get("list", []):
-			if str(Reminders.grip(net, x).get("by_id", "")) == str(e.id):
+			if Reminders.grips(net, x).any(func(q): return str(q.by_id) == str(e.id)):
 				held.append({"id": str(x.id), "name": Reminders.short_name(str(x.get("name", "?")))})
 		if held.size():
 			out.append({"k": "%s|gulp|%s" % [t, str(e.id)], "kind": "gulp", "at": "start", "id": str(e.id), "h": h, "list": held, "lead": str(a.get("name", "")).get_slice(" (", 0),

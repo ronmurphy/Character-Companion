@@ -624,6 +624,8 @@ func _marks(e: Dictionary) -> Array:
 			continue  # the DM's to tell (core/table_net.gd "cond"): a chip here would say what it is
 		if n == "Dodging" or n == "Invisible":
 			out.append({"key": n, "n": n, "left": int(c.get("left", -1)), "tone": "help"})
+		elif n.begins_with("Hidden "):  # a creature's Stealth total, the DM's alone (core/hide.gd creature)
+			out.append({"key": "Invisible", "n": n, "more": "%s: its next attack has advantage on whoever doesn't notice it, and ends it" % n, "left": -1, "tone": "help"})
 		elif n == "Beacon of Hope":  # on a creature (core/table_net.gd send_buff_token)
 			out.append({"key": "effect", "n": n, "more": "Beacon of Hope: advantage on Wisdom saves, and any healing gives the most it can", "left": int(c.get("left", -1)), "tone": "help"})
 		elif Lasting.is_one(n):

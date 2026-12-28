@@ -79,7 +79,7 @@ func _read() -> void:
 	var p := MS.put(act("2024", "wolf", "Bite"))
 	ok("2024's wolf: Prone with no save, on a Medium or smaller one", p.conds == ["Prone"] and p.size == "Medium" and MS.read(act("2024", "wolf", "Bite")).is_empty(), p)
 	ok("…a wyvern's sting: Poisoned until its next turn starts", MS.put(act("2024", "wyvern", "Sting")).get("till") == "start", MS.put(act("2024", "wyvern", "Sting")))
-	ok("…not a charge's (its own row), a grapple's, or one that only counts at 0 HP", MS.put(act("2024", "boar", "Gore")).is_empty() and MS.put(act("2024", "ankheg", "Bite")).is_empty() and MS.put(act("2024", "phase-spider", "Bite")).is_empty())
+	ok("…not a charge's (its own row), nor one that only counts at 0 HP; a grapple goes with its hit (SRD 5.2 p. 182: monster_hold)", MS.put(act("2024", "boar", "Gore")).is_empty() and MS.put(act("2024", "ankheg", "Bite")).get("conds") == ["Grappled"] and MS.put(act("2024", "phase-spider", "Bite")).is_empty())
 	ok("…nothing of the kind in 2014", MS.put(act("2014", "wolf", "Bite")).is_empty())
 
 static var _kept := {}

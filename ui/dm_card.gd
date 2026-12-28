@@ -182,7 +182,7 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 		if adv != null:
 			col.add_child(adv)
 		for i in acts.size():
-			if _rolls(acts[i]):
+			if _has_row(acts[i]):
 				col.add_child(_attack_row(mv, tk, st, acts[i], i, state))
 	var leg := _legendary(mv, tk, st, state)
 	if leg != null:
@@ -212,7 +212,7 @@ static func _acts(st: Dictionary) -> Array:
 		var many: Array = MonsterSaves.modes(a) if a is Dictionary else []
 		acts.append_array(many if many.size() else [TurnHarm.now(MonsterSaves.with_dice(a)) if a is Dictionary else a])
 	for b in st.get("bonus", []):
-		if b is Dictionary and _rolls(TurnHarm.now(b)):
+		if b is Dictionary and _has_row(TurnHarm.now(b)):
 			var c: Dictionary = TurnHarm.now(b).duplicate()
 			c["name"] = "%s (bonus action)" % str(b.get("name", ""))
 			acts.append(c)
@@ -221,6 +221,11 @@ static func _acts(st: Dictionary) -> Array:
 # Whether an action has a row: an attack, damage, or a save alone (Frightful Presence; ui/dm_power.gd).
 static func _rolls(a: Dictionary) -> bool:
 	return a.has("hit") or a.has("dmg") or not MonsterSaves.read(a).is_empty()
+
+# …or it comes back on a d6 (Recharge 5–6) with nothing to roll or save against: a blink dog's Teleport, a frost giant's
+# War Cry, a drider's spells. Use spends it and says its words.
+static func _has_row(a: Dictionary) -> bool:
+	return _rolls(a) or Monsters.recharge_of(a) > 0
 
 # Whether the DM's turn order shows this monster's attacks in its row now (ui/turn_ui.gd shows_attacks).
 static func turn_shown(mv, tk: Dictionary) -> bool:
@@ -269,7 +274,7 @@ static func turn_panel(mv, tk: Dictionary) -> Control:
 	if adv != null:
 		col.add_child(adv)
 	for i in acts.size():
-		if _rolls(acts[i]):
+		if _has_row(acts[i]):
 			col.add_child(_attack_row(mv, tk, st, acts[i], i, state, true))
 	var result := _result(mv, tk, st, acts, state)
 	if result != null:
@@ -582,7 +587,9 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 	var only: bool = not a.has("hit") and not a.has("dmg")  # a save alone: used, not rolled
 	if only:
 		var rec := MonsterSaves.read(a)
-		if not a.has("dc"):
+		if rec.is_empty() and not a.has("dc"):  # nothing to roll or save against (_has_row): what it does
+			info.append(leg_short(st, a).get_slice(", requiring", 0).trim_suffix("."))
+		elif not a.has("dc"):
 			info.append("DC %d %s" % [int(rec.dc), str(rec.ab).to_upper()])
 		if MonsterSaves.short(rec) != "":
 			info.append(MonsterSaves.short(rec))
@@ -1191,7 +1198,7 @@ static func _day_put(mv, tk: Dictionary, nm: String, n: int) -> void:
 static func leg_short(st: Dictionary, a: Dictionary) -> String:
 	var d := str(a.get("desc", "")).strip_edges()
 	var nm := str(st.get("name", "")).to_lower()
-	for pre in ["the %s " % nm, "the %s " % nm.get_slice(" ", nm.get_slice_count(" ") - 1)]:
+	for pre in ["the %s " % nm, "the %s " % nm.get_slice(" ", nm.get_slice_count(" ") - 1), "the %s " % nm.get_slice(" ", 0).trim_suffix(",")]:  # (the last: a vampire's forms)
 		if d.to_lower().begins_with(pre):
 			d = d.substr(pre.length())
 			break
@@ -2070,7 +2077,14 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	var out := []
 	var who := str(state.target)
 	var all_near: bool = not a.has("hit") and str(MonsterSaves.where(a).get("kind", "")) == "near"  # everyone round it: aimed at nobody
-	out.append(["%s%s" % [str(a.name), (" → " + who) if who != "" and not all_near else ""], 12, t.text2])
+	var plain: bool = not _rolls(a)  # (its words don't always aim at somebody: a Teleport)
+	out.append(["%s%s" % [str(a.name), (" → " + who) if who != "" and not all_near and not (plain and not str(a.get("desc", "")).contains("target")) else ""], 12, t.text2])
+	if not a.has("hit"):
+		state.erase("sly")
+	if plain:
+		if str(a.get("desc", "")).contains("takes the Dash and Disengage actions") and mv.is_turn_of(tk):  # 2024's clay golem, Hasten
+			mv.monster_turn.merge({"dash": 1, "disengage": true}, true)
+		out.append([" ".join(str(a.get("desc", "")).split("\n", false)).get_slice(" : ", 0), 13, t.text])
 	var crit := false
 	var ti := target_info(mv, state)
 	var tot := 0
@@ -2135,7 +2149,8 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		out.append_array(_power_lines(t, rec))
 	elif a.has("dc") and not a.has("hit"):
 		out.append([dc_line(a), 15, t.text])
-	elif a.has("hit") and not miss and goes.is_empty() and dc_line(a) != "":
+	var grab := _grab_lines(mv, tk, state, goes, miss)
+	if a.has("hit") and not miss and goes.is_empty() and grab.is_empty() and dc_line(a) != "":
 		out.append([dc_line(a), 13, t.text])
 	var total := 0
 	var parts := []
@@ -2165,6 +2180,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 			out.append(["Total %d" % total, 15, t.text])
 	if not miss:
 		out.append_array(save_lines(t, goes, who, rolls))
+	out.append_array(grab)
 	if parts.size():
 		if a.has("dc") and not a.has("hit"):  # an attack's DC is an escape or its rider's, not half its damage
 			out.append(["Half on a save: %d" % int(hit_dmg({"dmg": total, "by": by}, true).dmg) if saves_half(a) else "Nothing on a save", 13, t.text2])
@@ -2291,7 +2307,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 				return K.VB(6, [row, gr])
 		return row
 	if to_dev == "":
-		return null
+		return _grab_row(mv, tk, send, net, to_name, to_id)
 	# Hit or miss: the roll against the AC decides, ticked; the DM may overrule it either way (the
 	# user, 2026-12-07: "it may be plot"; mockups/shots/app/hit-or-miss-options.png, A).
 	var col := K.VB(6)
@@ -2381,8 +2397,26 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 				mv._show_token_bar()))
 	else:
 		var then_save: bool = _asks(mv, send, to_dev)
-		row.add_child(mv._chip(K.L(("Send %d to %s%s ›" % [int(send.dmg), to_name, " and ask" if then_save else ""]) if int(send.dmg) > 0 or not then_save else "Ask %s to save ›" % to_name, t.fb, 13, t.bg.fill2), go.bind(hit_dmg(send)), true))
+		var grabs: bool = int(send.dmg) <= 0 and send.get("goes", {}).get("put", {}).get("grab", false) == true  # a roper's tendril: no damage
+		row.add_child(mv._chip(K.L(("Send %d to %s%s ›" % [int(send.dmg), to_name, " and ask" if then_save else ""]) if int(send.dmg) > 0 or not (then_save or grabs) else ("Grapple %s ›" if grabs else "Ask %s to save ›") % to_name, t.fb, 13, t.bg.fill2), go.bind(hit_dmg(send)), true))
 	return col
+
+# A hit that grapples an NPC or a creature, which has no Send (its damage is the DM's to take off): one tap puts it on, one
+# takes it back.
+static func _grab_row(mv, tk: Dictionary, send: Dictionary, net, to_name: String, to_id: String) -> Control:
+	var p: Dictionary = send.get("goes", {}).get("put", {})
+	if p.get("grab", false) != true or send.get("miss", false) == true or not net.in_fight() or Fight.entry(net.fight, to_id).is_empty():
+		return null
+	var t: Dictionary = mv.t
+	if not send.has("grabbed"):
+		return K.HB(0, [mv._chip(K.L("Grapple %s ›" % to_name, t.fb, 13, t.bg.fill2), func():
+			send["grabbed"] = TableNet.new_id()
+			_put_on(net, tk, p, to_id, str(send.grabbed))
+			mv._show_token_bar(), true), K.expand(K.gap(0))])
+	return K.HB(6, [K.center_v(K.L("%s is %s" % [to_name, " and ".join(p.conds)], t.fb, 13, t.success, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})), K.center_v(mv._chip(K.L("Undo", t.fb, 13, t.text), func():
+		net._hit_conds_off(str(send.grabbed))
+		send.erase("grabbed")
+		mv._show_token_bar()))])
 
 # …and the hit point maximum it lowers by it, with no save of the player's own to say so: a vampire's bite, or the DM's
 # own Failed (a succubus's kiss: Saved too). core/table_net.gd _lowered does it.
@@ -2509,7 +2543,7 @@ static func save_lines(t: Dictionary, goes: Dictionary, _who: String, rolls: Arr
 		return [["Their " + MonsterSaves.drain_words(goes.put.drain).replace("down by", "goes down by"), 13, t.text]]
 	if goes.has("put"):
 		var on: Array = (goes.put.get("conds", []) as Array) + ([goes.put.harm.tie] if goes.put.has("harm") else [])
-		return [["Puts on: %s%s" % [" and ".join(on), _put_time(goes.put)], 13, t.text]]
+		return [["Puts on: %s%s" % [" and ".join(on), _put_time(goes.put) + (", escape DC %d" % int(goes.put.esc) if int(goes.put.get("esc", 0)) > 0 else "")], 13, t.text]]
 	if not goes.has("rec"):
 		return []
 	var r: Dictionary = goes.rec
@@ -2518,6 +2552,49 @@ static func save_lines(t: Dictionary, goes: Dictionary, _who: String, rolls: Arr
 		var said := "%s = %d %s" % [str(goes.text), int(goes.dmg), str(goes.type)]
 		out.append(["The save's damage: %s%s" % [said, " (%s)" % whose if whose != "" else ""], 13, t.text2])
 		rolls.append(CombatLog.roll("on a failed save", said, "", false, true))
+	return out
+
+# A hit that grapples (core/monster_saves.gd grab), at the one it was rolled at: what the DM should know, and out of goes
+# what doesn't come of it: too big for it, immune, or its words say no while it holds another ("if the devil isn't
+# already grappling a creature"). Any other attack that can't be used on somebody else meanwhile: said, never stopped.
+static func _grab_lines(mv, tk: Dictionary, state: Dictionary, goes: Dictionary, miss: bool) -> Array:
+	var p: Dictionary = goes.get("put", {})
+	if p.get("grab", false) != true or tk.is_empty():
+		return []
+	var t: Dictionary = mv.t
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	if int(p.esc) <= 0:
+		p["esc"] = load("res://core/grapple.gd").escape_dc(Monsters.of(tk), str(tk.get("ed", Monsters.table_year())))
+	var at := str(tk.get("target", ""))
+	var who := str(state.get("target", "")) if str(state.get("target", "")) != "" else "it"
+	var held: Array = Reminders.holds(net, Fight.entry(net.fight, str(tk.get("id", "")))) if net != null and net.in_fight() else []
+	var full: bool = int(p.most) > 0 and held.size() >= int(p.most) and not held.any(func(h): return str(h.id) == at)
+	var no := "it's holding %s already" % Reminders.names(held) if full and p.get("only", false) == true else ""
+	var out := []
+	if full and no == "":
+		out.append(["It's holding %s already: it can't use this on another till it lets go." % Reminders.names(held), 13, t.accent])
+	var i: int = mv._token_index(at) if at != "" else -1
+	if miss or i < 0:
+		return out
+	var x: Dictionary = mv._tokens()[i]
+	var sh: Dictionary = net.sheet_for(str(state.get("target_dev", ""))) if net != null and str(state.get("target_dev", "")) != "" else {}
+	var G = load("res://core/grapple.gd")
+	var known: bool = str(x.get("size", "")) != "" or not Monsters.of(x).is_empty()  # (an NPC with no stat block)
+	var size: int = G.size_now(sh) if not sh.is_empty() else (G.size_rank(Monsters.token_size(x)) if known else -1)
+	if p.has("size") and size > SIZES.find(str(p.size)):
+		no = "%s is %s" % [who, SIZES[size]]
+	elif p.has("size") and size < 0:
+		out.append(["Only on one that's %s or smaller: the app doesn't know %s's size." % [str(p.size), who], 13, t.accent])
+	if sh.is_empty() and str(x.get("owner", "")) == "":
+		var safe: Array = load("res://ui/hit_card.gd")._immune_to(Monsters.of(x))
+		if "Grappled" in safe:
+			no = "%s is immune to it" % who
+		p["conds"] = p.conds.filter(func(c): return not c in safe)
+	elif Play.immune_to(sh, "Grappled") != "":
+		no = "%s is immune to it (%s)" % [who, Play.immune_to(sh, "Grappled")]
+	if no != "":
+		goes.clear()
+		out.append(["Doesn't grapple: %s." % no, 13, t.text])
 	return out
 
 static func _put_time(p: Dictionary) -> String:
@@ -2573,8 +2650,12 @@ static func _send_goes(mv, tk: Dictionary, send: Dictionary, dev: String, to_id:
 static func _put_on(net, tk: Dictionary, p: Dictionary, to_id: String, hit_id: String) -> void:
 	if not net.in_fight() or to_id == "" or net.log_entry(hit_id).get("image", false) == true:  # (a Mirror Image's duplicate took it)
 		return
+	# (A crocodile biting the one in its jaws again: no line for what it has already.)
+	var again: bool = p.get("grab", false) == true and _holds_it(net, tk, Fight.entry(net.fight, to_id))
 	for c in p.get("conds", []):
 		var op := {"op": "cond", "id": to_id, "n": str(c), "on": true, "uid": hit_id, "who": str(tk.get("id", ""))}
+		if again:
+			op["quiet"] = true
 		if c != "Prone":
 			if int(p.get("left", 0)) > 0:
 				op["left"] = int(p.left) + (1 if int(p.left) == 1 and str(net.fight.get("cur", "")) == to_id else 0)  # hit on its own turn: not this one's end
@@ -2766,6 +2847,8 @@ const NO_PICK := 9
 # "an attacker that you can see" (Duet's SRD gaps, 2026-12-20, #19), Hellish Rebuke one within 60 ft too. {unseen, ft}
 static func seen_from(mv, tk: Dictionary, to_id: String) -> Dictionary:
 	var net = TableNet.running(mv.get_tree()) if mv != null and mv.is_inside_tree() else null
+	if net != null and str(_state(mv, tk).get("sly", "")) == to_id and to_id != "":
+		return {"unseen": true, "ft": gap(tk, mv._tokens()[mv._token_index(to_id)], mv) * MP.feet(mv.current())} if mv._token_index(to_id) >= 0 else {"unseen": true}  # it struck from hiding
 	var out := {"unseen": "Invisible" in _fight_conds(net, str(tk.get("id", "")))}
 	var i: int = mv._token_index(to_id) if net != null and to_id != "" else -1
 	if i < 0:
@@ -2813,6 +2896,13 @@ static func _roll_used(mv, tk: Dictionary, am: Dictionary) -> void:
 	# On a guest's device it's gone here at once too (Codex's review, 2026-12-15): a Multiattack's next
 	# roll before the host's copy comes back doesn't get it again (as ui/sheet.gd _help_spent).
 	var here: bool = net.role == "guest" and net.fight is Dictionary
+	# An attack gives a hidden creature away, hit or miss, both years. sly: whom this one came at unnoticed (seen_from).
+	_state(mv, tk)["sly"] = str(tk.get("target", "")) if rules.get("sly", false) == true else ""
+	var hid_n := Hide.creature(_fight_conds(net, str(tk.get("id", ""))))
+	if hid_n > 0:
+		if here:
+			Fight.set_cond(net.fight, str(tk.id), Hide.CREATURE + str(hid_n), false)
+		_hidden_op(net, str(tk.id), hid_n, false)
 	for by in hlp.get("bys", []):
 		if here:
 			Fight.help_use(net.fight, str(hlp.id), "help", str(by))
@@ -2923,6 +3013,10 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 			ex["no_see"] = "it can't see %s %s" % [who, "in the dark" if sees.no_see == "dark" else "from that far"]
 		if sees.not_seen != "":
 			ex["not_seen"] = "%s can't see it in the dark" % who
+	# Hidden (hide_it): whoever doesn't notice it can't see it.
+	var sly: bool = unnoticed(net, tk, tgt)
+	if sly and str(ex.get("not_seen", "")) == "":
+		ex["not_seen"] = "%s doesn't notice it: it's hidden" % who
 	var here: int = Sight.light_at(mv.current(), toks, tk, true) if by_light and ranged else Walls.BRIGHT
 	var unseen_by := func(c: Array) -> bool: return hid or c.any(func(n): return n == "Blinded" or n in Play.INCAPACITATING)
 	for i in toks.size():
@@ -2932,7 +3026,7 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		# A hostile one: for a friendly NPC that shoots it's the monsters, for the rest the party, its NPCs too.
 		var foe: bool = _side(mv, x) == ("foes" if _side(mv, tk) == "party" else "party")
 		if foe and ranged and not ex.foe_near and gap(tk, x, mv) <= 1 and not _down(mv, net, x) and int(x.get("hp", 1)) > 0 and not unseen_by.call(_fight_conds(net, str(x.get("id", "")))) \
-				and not TargetPick.walled(Walls.of(mv.current()), tk, x) and not (by_light and Sight.unseen(_eyes(net, x), here, MP.feet(mv.current())) != ""):
+				and not unnoticed(net, tk, x) and not TargetPick.walled(Walls.of(mv.current()), tk, x) and not (by_light and Sight.unseen(_eyes(net, x), here, MP.feet(mv.current())) != ""):
 			ex.foe_near = true  # a ranged attack with an enemy next to it (the target too), one who isn't down
 	# The target's worn items (core/item_rules.gd against_you): a Cloak of Displacement's
 	# disadvantage, an Arrow-Catching Shield's +2 AC against ranged attacks, Adamantine armour.
@@ -2997,7 +3091,10 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	if "Invisible" in its and ((not sh.is_empty() and load("res://core/item_play.gd").sees_invisible(sh)) or Sight.sees_unseen(_eyes(net, tgt), ft, "Blinded" in tc)):
 		seen.append("%s sees it, Invisible or not" % who)
 		its = its.filter(func(c): return c != "Invisible")
+	if not sly and Hide.creature(its) > 0:
+		seen.append("%s notices it, hidden or not" % who)
 	var r: Dictionary = AttackMode.mode(its, tc, at, ranged, who, ex)
+	r["sly"] = sly
 	CP.elusive(sh, r, who)
 	r["sees"] = ". ".join(seen)
 	r["help"] = hlp
@@ -3034,7 +3131,7 @@ static func _side(mv, x: Dictionary) -> String:
 
 # The one it aims at (e: its entry in the fight) is Grappled by this very monster.
 static func _holds_it(net, tk: Dictionary, e: Dictionary) -> bool:
-	return net != null and not e.is_empty() and str(load("res://core/reminders.gd").grip(net, e).get("by_id", "")) == str(tk.get("id", "-"))
+	return net != null and not e.is_empty() and Reminders.grips(net, e).any(func(g): return str(g.by_id) == str(tk.get("id", "-")))
 
 # A trait's words, "" without it.
 static func _trait(st: Dictionary, n: String) -> String:
@@ -3445,6 +3542,69 @@ static func hidden_from(mv, me: Dictionary, tk: Dictionary) -> Dictionary:
 	var conds := _fight_conds(net, str(me.get("id", "")))
 	return {"n": n, "pp": Hide.passive(me, conds), "lost": Hide.from(n, me, conds)}
 
+# What finds a hidden creature without looking for it: a player's passive Perception, or another creature's.
+static func _pp(net, x: Dictionary) -> int:
+	var dev := str(net.my_id()) if x.get("me", false) else str(x.get("owner", ""))
+	return Hide.passive_of(net.sheet_for(dev)) if dev != "" and not x.has("of") else Hide.passive(x, _fight_conds(net, str(x.get("id", ""))))
+
+# tk is hidden, and x doesn't notice it.
+static func unnoticed(net, tk: Dictionary, x: Dictionary) -> bool:
+	var n := Hide.creature(_fight_conds(net, str(tk.get("id", ""))))
+	return n > 0 and _pp(net, x) < n
+
+static func _hidden_op(net, id: String, n: int, on: bool) -> void:
+	net.fight_op({"op": "cond", "id": id, "n": Hide.CREATURE + str(n), "on": on, "left": -1, "secret": true, "quiet": true})
+
+# "Noticed by Holt", "Nobody notices it": the players on the map, by their passive Perception.
+static func noticed_said(mv, net, tk: Dictionary) -> String:
+	var all := targets_for(mv, tk).filter(func(r): return not r.out)
+	var by := all.filter(func(r): return not unnoticed(net, tk, r.tk)).map(func(r): return str(r.tk.get("name", "?")))
+	if all.is_empty():
+		return ""
+	return "Nobody notices it" if by.is_empty() else ("Noticed by all" if by.size() == all.size() and by.size() > 1 else "Noticed by " + (" and ".join(by) if by.size() < 3 else "%d of %d" % [by.size(), all.size()]))
+
+# The players who seem to see it where it stands, by the map: no wall between, not three-quarters cover, not in the dark
+# (as core/hide.gd seen_by, the other way round). Only a word: the DM knows the crates and curtains.
+static func _seen_there(mv, tk: Dictionary) -> Array:
+	if Hide.in_dark(mv.current(), mv._tokens(), tk):
+		return []
+	var walls: Array = Walls.sight_walls(mv.current())
+	return targets_for(mv, tk).filter(func(r): return not r.out and not TargetPick.walled(walls, r.tk, tk, true) \
+		and int(TargetPick.cover_of(mv.get_tree(), str(r.tk.get("id", "")), str(tk.get("id", ""))).get("n", 0)) < 5).map(func(r): return str(r.tk.get("name", "?")))
+
+# Hide: its Stealth, rolled and kept (core/hide.gd creature); hidden already, a tap ends it. 2024 asks 15 or more, 2014
+# only each one's passive Perception. The players are told nothing: their map shows its token till the DM's eye hides it.
+static func hide_it(mv, id: String, after := Callable()) -> void:
+	var i: int = mv._token_index(id)
+	var net = TableNet.running(mv.get_tree())
+	if i < 0 or net == null:
+		return
+	var me: Dictionary = mv._tokens()[i]
+	var conds := _fight_conds(net, id)
+	var now := Hide.creature(conds)
+	if now > 0:
+		_hidden_op(net, id, now, false)
+	else:
+		var c := Checks.of("hide")
+		var r := Checks.roll_monster(me, c, int(c.dc) if str(me.get("ed", Monsters.table_year())) == "2024" else 1, -1, conds)
+		var by := MonsterNames.short(str(me.get("name", "It")))
+		var n := int(r.total)
+		var dc := ", DC %d" % int(r.dc) if int(r.dc) > 1 else ""
+		net.log_put({"k": "check", "who": str(me.get("name", "It")), "art": str(me.get("art", "")), "what": "Hide", "total": n, "dc": int(r.dc), "ok": r.ok == true, "call": r.ok == true, "said": str(c.ok if r.ok else c.fail),
+			"cost": "bonus" if Hide.bonus_of(Monsters.of(me)) != "" else "action", "dm_only": true, "at": Time.get_unix_time_from_system(), "rolls": [load("res://ui/combat_log.gd").d20("Stealth", int(r.d), n, "DC %d" % int(r.dc) if dc != "" else "", false, true)]})
+		if r.ok:
+			_hidden_op(net, id, n, true)
+		var why := (" " + str(r.why)) if str(r.why) != "" else ""
+		var there := _seen_there(mv, me)
+		var seen := " By the map, %s can see it there: your call." % (" and ".join(there) if there.size() < 3 else "%d of them" % there.size()) if there.size() else ""
+		mv.map_note(("%s hides: Stealth %d%s.%s %s.%s" % [by, n, dc, why, noticed_said(mv, net, me), seen]) if r.ok else "%s isn't hidden: Stealth %d%s.%s" % [by, n, dc, why],
+			(func():
+				_hidden_op(net, id, n, false)
+				if after.is_valid():
+					after.call()) if r.ok else Callable(), 8.0)
+	if after.is_valid():
+		after.call()
+
 # Search, its action: its Perception against the player's Stealth total; the DM picks what comes of it, the dice's
 # answer ticked, as for a door it bashes. Found: their device ends the hiding.
 static func search_for(mv, id: String, at: String, after := Callable()) -> void:
@@ -3664,6 +3824,18 @@ static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 	dg.tooltip_text = "No opportunity attacks against it this turn" if not dis else "Take the Disengage back"
 	fl.add_child(dash)
 	fl.add_child(dg)
+	if net != null:
+		var hid := Hide.creature(_fight_conds(net, id))
+		var hc: Control = mv._chip(K.L("Hidden %d ✓" % hid if hid > 0 else "Hide", t.fb, 12, t.bg.fill2 if hid > 0 else t.accent), func(): hide_it(mv, id, redraw), hid > 0)
+		hc.name = "Hide"
+		var quick := Hide.bonus_of(Monsters.of(tk))
+		hc.tooltip_text = "Not hidden any more" if hid > 0 else "Rolls its Stealth: %s. Its next attack has advantage on whoever doesn't notice it" % ("a bonus action (%s)" % quick if quick != "" else "its action")
+		fl.add_child(hc)
+		var by := noticed_said(mv, net, tk) if hid > 0 else ""
+		if by != "":
+			var nl := K.L(by, t.fb, 12, t.text2)
+			nl.name = "NoticedBy"
+			fl.add_child(K.center_v(nl))
 	_stance(mv, tk, fl, "Dodging", redraw)
 	_stance(mv, tk, fl, "Reckless", redraw)
 	# Down by choice (map_view.gd drop_prone); a tap again, before it moves on, takes it back.
@@ -3863,7 +4035,8 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		var rec: Dictionary = MonsterSaves.read(a) if not a.has("hit") else {}
 		if not rec.is_empty():
 			lines.append_array(_power_lines(t, rec))
-		if a.has("hit") and tot > 0 and not miss and goes.is_empty() and dc_line(a) != "":
+		var grab := _grab_lines(mv, tk, state, goes, miss)
+		if a.has("hit") and tot > 0 and not miss and goes.is_empty() and grab.is_empty() and dc_line(a) != "":
 			lines.append([dc_line(a), 13, t.text])
 		var total := 0
 		var by := {}
@@ -3882,6 +4055,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 			rolls.append(CombatLog.roll("damage", "%d %s (the DM's dice)" % [total, types], "", false, true))
 		if not miss:
 			lines.append_array(save_lines(t, goes, str(state.target), rolls, "the app's dice"))
+		lines.append_array(grab)
 		state.lines = lines
 		state.typing = -1
 		state.erase("sent")

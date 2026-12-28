@@ -2145,10 +2145,14 @@ static func grapple_watch(net) -> void:
 	# A hold with no line of its own (a monster's, by the DM's word or a failed save) ends the same ways, and
 	# when the monster goes down.
 	var Rem = load("res://core/reminders.gd")
-	var off: Array = Rem.dragging(net).map(func(d): return str(d.id)) if over else []
-	for x in net.fight.get("list", []).duplicate():
-		var g: Dictionary = Rem.grip(net, x)
-		if g.is_empty() or str(g.log) != "":
+	var off: Array = Rem.dragging(net).map(func(d): return "%s<%s" % [str(d.id), str(d.by_id)]) if over else []
+	var on := []  # each of its holders, when two have it
+	for x in net.fight.get("list", []):
+		on.append_array(Rem.grips(net, x).map(func(g): return [x, g]))
+	for xg in on:
+		var x: Dictionary = xg[0]
+		var g: Dictionary = xg[1]
+		if str(g.log) != "":
 			continue
 		var by: Dictionary = Fight.entry(net.fight, str(g.by_id))
 		var tk: Dictionary = net.table_token(str(g.by_id))
@@ -2162,7 +2166,7 @@ static func grapple_watch(net) -> void:
 			why = "%s is down" % who
 		elif cant != "":
 			why = "%s is %s" % [who, cant.to_lower()]
-		elif over and str(x.id) in off:
+		elif over and key in off:
 			if _gr_apart.has(key):
 				why = "Out of %s's reach" % who
 			_gr_apart[key] = true
@@ -2170,8 +2174,8 @@ static func grapple_watch(net) -> void:
 			_gr_apart.erase(key)
 		if why != "":
 			_gr_apart.erase(key)
-			net.fight_op({"op": "cond", "id": str(x.id), "n": "Grappled", "on": false, "left": -1})
-			net.say("cond", "%s: %s is free." % [why, Rem.short_name(str(x.get("name", "it")))], 5)
+			net.fight_op({"op": "cond", "id": str(x.id), "n": "Grappled", "on": false, "left": -1, "who": str(g.by_id)})
+			net.say("cond", "%s: %s is free%s." % [why, Rem.short_name(str(x.get("name", "it"))), " of it" if on.any(func(o): return is_same(o[0], x) and not is_same(o, xg)) else ""], 5)
 
 # The line of a grapple the target's side can still be rolled for, else {}.
 static func _grapple_open(net, e: Dictionary) -> Dictionary:
@@ -2364,8 +2368,8 @@ static func player_escape(net, e: Dictionary) -> void:
 		return
 	var src: Dictionary = x.src if x.get("src") is Dictionary else {}
 	if src.get("Restrained") is Dictionary and str(src.Restrained.get("id", "")) == by and G.hold_words(st).to_lower().contains("restrained"):
-		net.fight_op({"op": "cond", "id": str(x.id), "n": "Restrained", "on": false, "left": -1})
-	net.fight_op({"op": "cond", "id": str(x.id), "n": "Grappled", "on": false, "left": -1})
+		net.fight_op({"op": "cond", "id": str(x.id), "n": "Restrained", "on": false, "left": -1, "who": by})
+	net.fight_op({"op": "cond", "id": str(x.id), "n": "Grappled", "on": false, "left": -1, "who": by})
 
 # Grapples ended by themselves: the player holding them went down (Incapacitated lets go).
 static func grapple_end_by(net, dev: String, why: String) -> void:

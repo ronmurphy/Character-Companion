@@ -84,6 +84,31 @@ static func passive(tk: Dictionary, conds: Array = []) -> int:
 static func from(n: int, tk: Dictionary, conds: Array = []) -> bool:
 	return n > 0 and passive(tk, conds) < n
 
+# ---------- a creature that hides (the DM's card; the read of the SRD, 2026-12-28) ----------
+# Its Stealth total is a condition in the fight, the DM's alone, with the number in its name as Exhaustion's is
+# (core/attack_mode.gd tired): "Hidden 17". It ends as the players' does: with an attack roll, hit or miss
+# (ui/dm_card.gd _roll_used), or when the DM says so. A passive Perception that reaches it notices it, both years.
+const CREATURE := "Hidden "
+
+static func creature(conds: Array) -> int:
+	return load("res://core/attack_mode.gd").names(conds).reduce(func(most, n): return maxi(most, str(n).trim_prefix(CREATURE).to_int()) if str(n).begins_with(CREATURE) else most, 0)
+
+# A player's passive Perception, from their sheet; 10 when the DM's device hasn't got it.
+static func passive_of(sh: Dictionary) -> int:
+	for p in load("res://core/engine.gd").compute(sh).get("passives", []) if not sh.is_empty() else []:
+		if str(p.get("id", "")) == "perception":
+			return int(p.total)
+	return 10
+
+# What lets it hide as a bonus action: Nimble Escape, Cunning Action, a shadow's Shadow Stealth, a weretiger's Prowl; "" for
+# none (then it's its action).
+static func bonus_of(st: Dictionary) -> String:
+	for part in ["traits", "bonus"]:
+		for x in st.get(part, []) if st.get(part) is Array else []:
+			if x is Dictionary and str(x.get("desc", "")).contains("Hide action") and (part == "bonus" or str(x.desc).contains("bonus action")):
+				return str(x.get("name", ""))
+	return ""
+
 static func voiced(sp: Dictionary) -> bool:
 	# A spell with a spoken part. From an item it has none, but a scroll is read aloud. One that doesn't say: it has.
 	if sp.get("item") is Dictionary and not str(sp.item.get("name", "")).contains("Scroll"):
