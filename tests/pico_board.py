@@ -13,8 +13,10 @@ except OSError:
 
 class Pin:
     OUT, IN, PULL_UP, down = 0, 1, 2, False
+    data = 1
     def __init__(self, n, *a, **k): self.n = n
     def __call__(self, *v):
+        if self.n == 8 and v: Pin.data = v[0]
         if self.n == 17:
             tap = os.path.join(out, "tap")
             was, Pin.down = Pin.down, False
@@ -77,11 +79,25 @@ class FrameBuffer:
                 if c != key: self.pixel(x + q, y + r, c)
 
 class SPI:
+    said = []  # the last command and its data; the part of the screen the next pixels are for
+    across = down = 0
     def __init__(self, *a, **k): pass
+    def pixels(n):
+        if n != SPI.across * SPI.down * 2: raise ValueError("%d bytes for a part of %d x %d" % (n, SPI.across, SPI.down))
     def init(self, **k): pass
     def read(self, n): return bytes(n)
     def write(self, b):
         if time.time() - began > secs: sys.exit(0)
+        if len(b) == 1:
+            SPI.said = SPI.said + [b[0]] if Pin.data else [b[0]]
+            if len(SPI.said) == 5 and SPI.said[0] in (0x2A, 0x2B):
+                _, a, z, p, q = SPI.said
+                if not 0 <= a << 8 | z <= p << 8 | q < (320 if SPI.said[0] == 0x2A else 480): raise ValueError("off the screen: %s" % SPI.said)
+                n = (p << 8 | q) - (a << 8 | z) + 1
+                if SPI.said[0] == 0x2A: SPI.across = n
+                else: SPI.down = n
+            return
+        SPI.pixels(len(b))
         if len(b) != 307200: return
         rows = bytearray()
         for y in range(480):
@@ -94,6 +110,17 @@ class SPI:
         open(out + "/screen.new", "wb").write(png)
         os.rename(out + "/screen.new", out + "/screen.png")
         with open(out + "/pages.txt", "a") as f: f.write(json.dumps(ns.get("page", {})) + "\n")
+
+class DMA:  # sends a part of the screen by itself: here at once, and counted (OUT/parts.txt)
+    def pack_ctrl(self, **k): return 0
+    def active(self): return False
+    def config(self, read, write, count, ctrl, trigger):
+        if count != len(read): raise ValueError("%d of %d bytes" % (count, len(read)))
+        SPI.pixels(count)
+        with open(out + "/parts.txt", "a") as f: f.write("%d x %d\n" % (SPI.across, SPI.down))
+
+class Memory:
+    def __getitem__(self, at): return 0
 
 class WLAN:
     def __init__(self, *a): pass
@@ -111,7 +138,8 @@ def module(name, **k):
     m = types.ModuleType(name)
     m.__dict__.update(k)
     sys.modules[name] = m
-module("machine", Pin=Pin, SPI=SPI, RTC=RTC)
+module("machine", Pin=Pin, SPI=SPI, RTC=RTC, freq=lambda *hz: None, mem32=Memory())
+module("rp2", DMA=DMA)
 module("framebuf", FrameBuffer=FrameBuffer, RGB565=1, GS4_HMSB=2, MONO_HLSB=3)
 module("network", WLAN=WLAN, STA_IF=0)
 module("secrets", WIFI={"home": "x"}, PORT=port)

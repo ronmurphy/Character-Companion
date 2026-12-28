@@ -3,8 +3,8 @@
 # Copy fonts.bin to the Pico beside it: the letters (the app's own, made by tools/pico_fonts.py).
 # The Wi-Fi names and passwords: copy secrets.example.py to the Pico as secrets.py and put yours in there.
 # To have it start by itself when the Pico gets power (a power bank will do), copy main.py there too.
-from machine import Pin, SPI, RTC
-import framebuf, time, network, socket, json, binascii, math, os
+from machine import Pin, SPI, RTC, freq, mem32
+import framebuf, time, network, socket, json, binascii, math, os, rp2
 from array import array
 import secrets
 
@@ -26,6 +26,7 @@ SEE_THROUGH = 0x1FF8         # this colour isn't drawn: a round picture's corner
 dc, cs = Pin(8, Pin.OUT), Pin(9, Pin.OUT, value=1)
 backlight, rst = Pin(13, Pin.OUT), Pin(15, Pin.OUT)
 touch_cs, touch_irq = Pin(16, Pin.OUT, value=1), Pin(17, Pin.IN, Pin.PULL_UP)
+freq(150_000_000, 150_000_000)   # the chip's own speed, for its links too: they start at 48, and then the screen gets 24 of its 40
 spi = SPI(1, 40_000_000, sck=Pin(10), mosi=Pin(11), miso=Pin(12))
 
 def rgb(r, g, b):
@@ -73,14 +74,38 @@ def start_screen():
     command(0x29)            # display on
     backlight(1)
 
-def show():
-    """Send the finished picture to the screen."""
-    command(0x2A, 0, 0, (W - 1) >> 8, (W - 1) & 0xFF)
-    command(0x2B, 0, 0, (H - 1) >> 8, (H - 1) & 0xFF)
+def window(x, y, w, h):
+    """Say which part of the screen the next pixels are for."""
+    command(0x2A, x >> 8, x & 0xFF, (x + w - 1) >> 8, (x + w - 1) & 0xFF)
+    command(0x2B, y >> 8, y & 0xFF, (y + h - 1) >> 8, (y + h - 1) & 0xFF)
     command(0x2C)            # "here come the pixels"
     dc(1)
     cs(0)
+
+def show():
+    """Send the finished picture to the screen."""
+    window(0, 0, W, H)
     spi.write(buf)
+    cs(1)
+
+# Something that moves: only its part of the screen, and the chip sends one picture by itself (DMA)
+# while the next is being drawn.
+SPI1 = 0x40088000            # where the chip keeps the screen's link: at 8 the pixels go in, at 12 is how it's doing
+sender = rp2.DMA()
+a_byte_each = sender.pack_ctrl(size=0, inc_write=False, treq_sel=26)    # 26: whenever that link has room for one
+
+def send_part(pixels, x, y, w, h):
+    """Start sending a part, and go on. Don't draw in these pixels until sent() is done."""
+    sent()
+    window(x, y, w, h)
+    sender.config(read=pixels, write=SPI1 + 8, count=len(pixels), ctrl=a_byte_each, trigger=True)
+
+def sent():
+    """Wait until the part is on the screen."""
+    while sender.active() or mem32[SPI1 + 12] & 16:     # 16: the last bytes are still on their way
+        pass
+    while mem32[SPI1 + 12] & 4:                         # 4: it heard something back, which nobody needs
+        mem32[SPI1 + 8]
     cs(1)
 
 # ---------- letters ----------
@@ -197,24 +222,26 @@ def shade():
     """What the die's sides darken to: the page's colour, or on a light page its letters' (the number is white)."""
     return look["bg"] if sum(parts(look["bg"])) < 384 else look["text"]
 
-def die(x, y, r, color, turn=0):
-    """A big twenty-sided die, its sides coloured in: the light comes from the top left."""
-    on = shade()
+def die_inks(color):
+    """The die's colours: its front, its other nine sides, its edges. The light comes from the top left."""
+    return [ink(mix(shade(), color, k)) for k in (0.62, 0.36, 0.46, 0.56, 0.22, 0.17, 0.26, 0.44, 0.40, 0.30, 0.95)]
+
+def die(x, y, r, inks, turn=0, to=fb):
+    """A big twenty-sided die, its sides coloured in."""
     def at(far, i, of):
         a = math.pi * 2 * i / of + turn
         return round(far * math.sin(a)), round(-far * math.cos(a))
     out, face = [at(r, i, 6) for i in range(6)], [at(r * 0.7, i, 3) for i in range(3)]
-    sides = [(face[0], face[1], face[2], 0.62)]
-    for i, (big, one, other) in enumerate(((0.36, 0.46, 0.56), (0.22, 0.17, 0.26), (0.44, 0.40, 0.30))):
-        sides.append((face[i], face[(i + 1) % 3], out[i * 2 + 1], big))
-        sides.append((face[i], out[i * 2], out[i * 2 + 1], one))
-        sides.append((face[i], out[i * 2], out[i * 2 - 1], other))
-    edge = ink(mix(on, color, 0.95))
-    for a, b, c, light in sides:
-        corners = array("h", a + b + c)
-        fb.poly(x, y, corners, ink(mix(on, color, light)), True)
-        fb.poly(x, y, corners, edge)
-        fb.poly(x + 1, y, corners, edge)
+    sides, edges = [face[0] + face[1] + face[2]], [(out[i - 1], out[i]) for i in range(6)]
+    for i in range(3):
+        a, b, one, two, other = face[i], face[(i + 1) % 3], out[i * 2], out[i * 2 + 1], out[i * 2 - 1]
+        sides += [a + b + two, a + one + two, a + one + other]
+        edges += [(a, b), (a, one), (a, two), (a, other)]
+    for i in range(10):
+        to.poly(x, y, array("h", sides[i]), inks[i], True)
+    for (a, b), (p, q) in edges:                # (each once: the sides share them)
+        to.line(x + a, y + b, x + p, y + q, inks[10])
+        to.line(x + a + 1, y + b, x + p + 1, y + q, inks[10])
 
 def clock_words():
     now = time.localtime()
@@ -298,7 +325,7 @@ def draw():
             fb.fill(ink(back))
             glow(160, 232, 120, color, back, 60)
         middle("You rolled" if n else "The DM asks for a roll", 26, "title", gold, back)
-        die(160, 232, 148, color)
+        die(160, 232, 148, die_inks(color))
         on = mix(shade(), color, 0.62)             # the die's front side
         if n:
             middle(str(n), 242 - FONTS["clock"]["h"] // 2, "clock", "#ffffff", on)
@@ -501,14 +528,28 @@ def any_of(sides):
         if n < 256 - 256 % sides:           # (the few left over would make low numbers likelier)
             return n % sides + 1
 
+# While it tumbles: two pictures of its part of the screen, one being sent and one being drawn.
+# They fit in the page's own memory: the page is drawn again after.
+ROLL_R, HOP = 120, 20
+ROLL_W, ROLL_H = 2 * ROLL_R + 2, 2 * ROLL_R + 2 + HOP
+two = [memoryview(buf)[i * ROLL_W * ROLL_H * 2:(i + 1) * ROLL_W * ROLL_H * 2] for i in range(2)]
+two_fb = [framebuf.FrameBuffer(p, ROLL_W, ROLL_H, framebuf.RGB565) for p in two]
+
 def roll_it():
-    """It tumbles for a moment, stops on a number, and the app hears which."""
-    n, began, turns = any_of(20), time.ticks_ms(), 0
-    while turns < 4 or time.ticks_diff(time.ticks_ms(), began) < 900:
-        turns += 1
-        fb.fill(ink(look["bg"]))
-        die(160, 232 - 14 * (turns % 2), 132, look["accent"], turns * 0.8)
-        show()
+    """It tumbles for a second, slower and slower, stops on a number, and the app hears which."""
+    n, inks, bg = any_of(20), die_inks(look["accent"]), ink(look["bg"])
+    fb.fill(bg)
+    die(160, 232, ROLL_R, inks)
+    show()                                  # the words are gone
+    began, left, i = time.ticks_ms(), 1, 0
+    while left > 0:
+        left = max(0, 1 - time.ticks_diff(time.ticks_ms(), began) / 1000)
+        hop = round(HOP * left * abs(math.sin(math.pi * 3 * left)))
+        two_fb[i].fill(bg)
+        die(ROLL_R, ROLL_R + HOP - hop, ROLL_R, inks, -2 * math.pi * left * left, two_fb[i])
+        send_part(two[i], 160 - ROLL_R, 232 - ROLL_R - HOP, ROLL_W, ROLL_H)
+        i = 1 - i
+    sent()
     rolled["id"], rolled["n"], page["n"] = page["id"], n, n
     draw()
     tell({"rolled": n, "id": page["id"]})

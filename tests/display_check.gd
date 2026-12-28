@@ -420,6 +420,8 @@ func _link(dir: String) -> void:
 	var die_id := str(d.roll.id)
 	finger.call()
 	ok("a tap rolls it, and the app has the number", await _wait(func(): return not d.last_roll.is_empty(), 6000) and int(last.call().n) == int(d.last_roll.n) and int(d.last_roll.n) >= 1 and int(d.last_roll.n) <= 20, [last.call(), d.last_roll])
+	var parts := FileAccess.get_file_as_string(board.path_join("parts.txt")).split("\n", false)
+	ok("while it tumbles only the die's part of the screen is sent, not the whole", parts.size() >= 2 and Array(parts).all(func(p): return p == "242 x 262"), parts.slice(0, 3))
 	var came_to: int = int(d.last_roll.get("n", 0))
 	await _wait(func(): return false, 500)
 	DirAccess.copy_absolute(board.path_join("screen.png"), dir.path_join("rolled.png"))
