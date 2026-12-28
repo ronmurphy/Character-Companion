@@ -11,7 +11,7 @@ const ToolUse := preload("res://core/tool_use.gd")
 const Call := preload("res://core/check_call.gd")
 const SaveCall := preload("res://ui/save_call.gd")
 const Again := preload("res://core/again.gd")
-const ALL_OF := 68
+const ALL_OF := 82
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -78,6 +78,14 @@ func _other_ability() -> void:
 		ok(y + " a tool they know: any ability with it", _n(tools, "dex", "", "Thieves' Tools") == 5 and _n(tools, "int", "", "Thieves' Tools") == 2, [_n(tools, "dex", "", "Thieves' Tools"), _n(tools, "int", "", "Thieves' Tools")])
 		var w := Call.rolls_with(tools, {"ab": "dex", "skill": "sleight-of-hand", "tool": "Thieves' Tools"})
 		ok(y + " …with a skill they know too: " + ("advantage" if y == "2024" else "no advantage"), int(w.bonus) == 5 and str(w.mode) == ("adv" if y == "2024" else ""), w)
+	# 2014's Remarkable Athlete is for Strength, Dexterity and Constitution checks: it goes by the ability rolled, not the skill's own.
+	var ath := _pc("2014", "Fighter", [], {"features": [{"name": "Remarkable Athlete"}]})
+	ok("2014 Remarkable Athlete: Strength (Persuasion) has half the proficiency, Intelligence (Stealth) hasn't", _n(ath, "str", "persuasion") == 3 + 2 and _n(ath, "int", "stealth") == -1, [_n(ath, "str", "persuasion"), _n(ath, "int", "stealth")])
+	# 2024's Primal Knowledge makes Intimidation a Strength check while raging: the card's CHA chip is still Charisma's.
+	var barb := _pc("2024", "Barbarian", [_has("proficiency", "intimidation")], {"features": [{"name": "Primal Knowledge"}, {"name": "Rage"}]})
+	load("res://core/effects.gd").set_on(barb, "Rage", true)
+	var cha := Checks.player_bonus(barb, {"ability": "cha", "skill": "intimidation", "other": true})
+	ok("2024 raging: Intimidation is Strength's, and with Charisma it's Charisma's", _n(barb, "cha", "intimidation") == 6 and int(cha.bonus) == 4 and str(cha.ab) == "cha", [_n(barb, "cha", "intimidation"), cha])
 	ok("a called check's words", Call.said({"ab": "dex", "tool": "Thieves' Tools"}) == "Thieves' Tools (DEX)" and Call.title({"ab": "dex", "skill": "sleight-of-hand", "tool": "Thieves' Tools"}) == "Sleight of Hand with Thieves' Tools"
 		and Call.said({"ab": "dex", "skill": "stealth"}) == "Stealth (DEX)" and Call.said({"ab": "dex"}) == "DEX check")
 
@@ -121,6 +129,16 @@ func _cards() -> void:
 			ok("…a trap disarmed: d20 with advantage, against DC 15, said in History", str(e.get("what", "")) == "Thieves' Tools: disarm a trap" and words.contains("DC 15: it %s" % ("works" if int(e.total) >= 15 else "doesn't work")) and words.contains("From a skill you know too |") and str(e.get("cost", "")) == "action" and RegEx.create_from_string("d20 \\(\\d+, \\d+\\) \\+ %d" % (2 + pb)).search(words) != null, e)
 		else:
 			ok("…a check with it: the proficiency in it", str(e.get("what", "")) == "Thieves' Tools (DEX) check" and words.contains("+ %d" % (2 + pb)), e)
+		if y == "2024":
+			_tap(page.find_child("Tool0", true, false))
+			await process_frame
+			card = _find("ToolCard")
+			_tap(_label_box(card, "Pick a lock"))
+			for i in 6:
+				await process_frame
+			ok("…the action spent: a second use isn't rolled, and the card stays", net.combat_log.filter(func(x): return str(x.k) == "check").size() == 1 and _find("ToolCard") == card, net.combat_log)
+			if is_instance_valid(card):
+				card.free()
 		# A skill with another ability.
 		net.combat_log = []
 		sh._skill_card(sh.s.skills.filter(func(x): return x.id == "intimidation")[0])
@@ -131,6 +149,14 @@ func _cards() -> void:
 		await _until_log(net)
 		e = _last(net)
 		ok("…rolled", str(e.get("what", "")) == "Intimidation (STR) check" and str(e.get("rolls", [])).contains("+ %d" % (3 + pb)) and _find("With_str") == null, e)
+		for nm in ["Intimidation", "Persuasion"]:  # (one they know, in a row of its own, and one they don't)
+			var l: Node = page.find_children("*", "Label", true, false).filter(func(x): return str(x.text) == nm)[0]
+			_tap(l.get_parent() if nm == "Intimidation" else l)
+			await process_frame
+			var with := _find("With_str")
+			ok("%s …%s's name on the Skills tab opens that card" % [y, nm], with != null)
+			if with != null:
+				with.get_parent().free()
 		page.free()
 
 func _until_log(net) -> void:
@@ -184,7 +210,17 @@ func _call() -> void:
 	_tap(pop.find_child("SkillsMore", true, false))
 	await process_frame
 	ok("…Fewer: one that isn't shown isn't picked", pop._skill == "")
-	pop.free()
+	_tap(pop.find_child("Ab_DEX", true, false))
+	await process_frame
+	_tap(pop.find_child("Tool_thieves-tools", true, false))
+	await process_frame
+	pop._who = {"dev1": true}
+	net.combat_log = []
+	pop._send()
+	await process_frame
+	ok("…Ask: the players' call has the tool", str(_last(net).get("tool", "")) == "Thieves' Tools" and str(_last(net).get("ab", "")) == "dex", net.combat_log)
+	for x in root.find_children("*", "Control", true, false).filter(func(n): return n.get_script() == load("res://ui/check_card.gd")):
+		x.free()
 	var g: String = net.call_check(["dev1"], {"ab": "dex", "skill": "sleight-of-hand", "tool": "Thieves' Tools", "why": "The trap", "dc": 15})
 	var e: Dictionary = Call.lines(net.combat_log, g)[0]
 	ok("the call has the tool in it", str(e.tool) == "Thieves' Tools" and str(e.what) == "Sleight of Hand with Thieves' Tools", e)
@@ -214,26 +250,28 @@ func _heroic() -> void:
 	ok("2014's Inspiration is used before the roll: not asked after it", _ids(old, save).is_empty())
 
 func _heroic_save() -> void:
-	await at_table("2024", [], {"state": {"inspiration": true}})
-	var net = Net.get_net(self)
-	net.save_cb = func(): pass
-	var h := {"id": "hs1", "who": "The DM", "from": "A lich", "attack": "Hold Person", "ask": true, "save_ab": "wis", "dc": 14, "dmg": 10, "type": "psychic", "half": true, "to": "Eri"}
-	net._hit_in(h)
-	await process_frame
-	var pad: Node = null
-	for x in root.get_children():
-		if x.get_script() == SaveAsk and not x.is_queued_for_deletion():
-			pad = x
-	ok("a save the DM calls", pad != null)
-	pad._finish({"n": 2, "app": true})
-	for i in 4:
+	for hid in [false, true]:
+		await at_table("2024", [], {"state": {"inspiration": true}})
+		var net = Net.get_net(self)
+		net.save_cb = func(): pass
+		var h := {"id": "hs%d" % int(hid), "who": "The DM", "from": "A lich", "attack": "Hold Person", "ask": true, "save_ab": "wis", "dc": 14, "dmg": 10, "type": "psychic", "half": true, "to": "Eri", "hide_dc": hid}
+		var what := "a hidden DC" if hid else "a save the DM calls"
+		net._hit_in(h)
 		await process_frame
-	var b := _find("Again_heroic")
-	ok("…failed: its card offers Heroic Inspiration", b != null and _texts(b) == ["Heroic Inspiration: roll again"], _texts(root))
-	_tap(b)
-	for i in 6:
-		await process_frame
-	ok("…rolled again, spent, and said on the save", not Play.inspiration(net.ch) and str(h.get("save_said", "")).contains("Heroic Inspiration: the 2 rolled again"), h.get("save_said"))
+		var pad: Node = null
+		for x in root.get_children():
+			if x.get_script() == SaveAsk and not x.is_queued_for_deletion():
+				pad = x
+		ok(what, pad != null)
+		pad._finish({"n": 2, "app": true})
+		for i in 4:
+			await process_frame
+		var b := _find("Again_heroic")
+		ok("…%s offers Heroic Inspiration" % ("asked whether it failed: its card" if hid else "failed: its card"), b != null and _texts(b) == ["Heroic Inspiration: roll again"] and _texts(root).any(func(x): return x == "DID IT FAIL?") == hid, _texts(pad))
+		_tap(b)
+		for i in 6:
+			await process_frame
+		ok("…rolled again, spent, and said on the save", not Play.inspiration(net.ch) and str(h.get("save_said", "")).contains("Heroic Inspiration: the 2 rolled again"), h.get("save_said"))
 
 func _heroic_die() -> void:
 	await at_table("2024", [], {"state": {"inspiration": true}})
@@ -248,6 +286,9 @@ func _heroic_die() -> void:
 	sh._dmg_was("Longsword", 8, [8, 8], 19)
 	ok("…all at their highest: nothing to roll again", sh._low_dmg() == 0)
 	sh._dmg_was("Longsword", 8, [6, 1], 10)
+	sh._last_dmg.ms -= 121000
+	ok("…nor one of more than two minutes ago", sh._low_dmg() == 0)
+	sh._dmg_was("Longsword", 8, [6, 1], 10)
 	sh._insp_info()
 	await process_frame
 	ok("Heroic Inspiration on Status: the lowest die", _texts(root).has("Reroll the 1 (d8 damage)"), _texts(root))
@@ -259,6 +300,10 @@ func _heroic_die() -> void:
 	var m := RegEx.create_from_string("the d8 \\(1\\) rerolled: (\\d)").search(words)
 	ok("…rerolled: the new die counts, in History", m != null and int(e.total) == 9 + int(m.get_string(1)) and str(e.what) == "Longsword damage, rerolled (Heroic Inspiration)", e)
 	ok("…spent, and that damage can't be rolled again", not Play.inspiration(net.ch) and sh._low_dmg() == 0)
+	var saved := [0]
+	sh.play_changed.connect(func(): saved[0] += 1)
+	sh._shape_said({"did": "forms"})
+	ok("a druid's forms picked on the Wild Shape card: the sheet saves them", saved[0] > 0)
 
 # ---------- the forms a 2024 druid knows ----------
 
@@ -274,6 +319,7 @@ func _forms() -> void:
 	var ws = load("res://ui/wild_shape.gd").open(self, Themes.get_theme("obsidian"), c, func(r): said.append(r))
 	await process_frame
 	ok("none picked: every beast allowed, and the line to pick them", shown.call(ws).size() == 6 and _texts(ws).has("You know 4 forms. Pick them, and only those show here."), _texts(ws))
+	ok("…its two rows are whole", ws._sc.size.y >= ws._tiles.size.y - 1.0 and ws._tiles.size.y > 0.0, [ws._sc.size, ws._tiles.size, ws.get_viewport_rect().size])
 	_tap(ws.find_child("PickForms", true, false))
 	await process_frame
 	ok("picking: all of the land's to tap, Done below", _texts(ws).has("Your forms: 0 of 4. Tap a beast to take it or leave it.") and _texts(ws).has("Done") and shown.call(ws).size() == ws._group().size(), _texts(ws))

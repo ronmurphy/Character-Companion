@@ -2,7 +2,7 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1600 rules: 1173 done, 224 at the table (nothing to build), 203 left. 85% done.**
+**1600 rules: 1182 done, 224 at the table (nothing to build), 194 left. 85% done.**
 
 ## What's left, the ones a table meets most first
 
@@ -14,18 +14,10 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Silence** (missing, large, with: darkness): The 20-ft sphere can't be placed or drawn; who's wholly in it isn't Deafened or immune to thunder, and a spell with a V component isn't stopped there. [spells-2](srd/spells-2.md)
 - [ ] **Conjure Animals** (partly, large, with: summon tokens): 2014: no beasts are chosen or put on the map (1, 2, 4 or 8, more with higher slots). 2024: no Large pack token to move 30 ft with you, and no advantage on STR saves within 5 ft of it. [spells-3](srd/spells-3.md)
 
-### Sometimes (51)
+### Sometimes (42)
 
-- [ ] **Alignment: one of nine, or unaligned** (missing, small, with: character details): The creator writes alignment null and never asks; needs a pick of the nine or unaligned, shown on the sheet (only Spirit Guardians reads it, core/srd_spells.gd:172). [01-making-a-character](srd/01-making-a-character.md)
-- [ ] **An exotic or secret language, if the DM allows it** (missing, small, with: character details): The creator's language picks are the standard ones only; offer RARE's list too, marked "if the DM allows it" (class features already do, core/maker.gd:1354). [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Brewing a Potion of Healing: 25 gp, a day** (missing, small, with: crafting): 2024: a Herbalism Kit's proficiency, 25 gp and a day make a Potion of Healing. [07-equipment](srd/07-equipment.md)
 - [ ] **Scribing a scroll: days and gp by level** (missing, small, with: crafting): 2024: a prepared spell written as a scroll: Arcana or the supplies, days and gp by its level. [07-equipment](srd/07-equipment.md)
-- [ ] **10 minutes longer, with concentration all the while** (partly, small, with: long casts): A ritual still works at one tap in the middle of a fight: say it takes 10 minutes more, or cast it over the turns. [10-spellcasting](srd/10-spellcasting.md)
-- [ ] **A free hand; one creature a hand** (missing, small): Grapple never asks for or mentions a free hand (weapon and shield, a two-handed weapon), nor counts one held creature a hand. [11-conditions-glossary](srd/11-conditions-glossary.md)
-- [ ] **Save DCs and damage by level: 10–11, 12–15, 16–20; 1d10 to 24d10** (missing, small, with: traps): Call a save and Hurt offer no trap severity (setback, dangerous, deadly) that fills in the DC and the damage dice for the party's level (2014). [12-dms-part](srd/12-dms-part.md)
-- [ ] **Values by rarity (100 to 200,000 gp)** (missing, small, with: item values): No value by rarity is shown or used: sells_for gives nothing for a magic item (2024 p. 206: 100, 400, 4,000, 40,000, 200,000 gp; half for one used up). [13-magic-items](srd/13-magic-items.md)
-- [ ] **Carpet of Flying** (missing, small, with: item switches): No switch that gives a flying speed (80, 60, 40 or 30 ft) by the size the DM picks. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Potion of Animal Friendship: 2014 the spell at will for an hour, DC 13; 2024 once, at level 3** (missing, small): Drinking it gives nothing to cast: 2014 Animal Friendship, DC 13, at will for an hour; 2024 once, as level 3. [13-magic-items](srd/13-magic-items.md)
 - [ ] **…with more coins and magic items from level 5 (a guide for the DM)** (missing, medium): A character made at level 5+ gets level 1's gear only; offer 2024's table (500 GP + 1d10 x 25 at 5-10, 5,000 and 20,000 higher, and how many magic items) as a DM's guide. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Large Form: Large, advantage on Strength checks, 10 ft more, 10 minutes** (partly, medium, with: token size): The token stays Medium on the map: a player's token takes its size from its art, not from core/grapple.gd size_now, so its space and reach don't grow (Enlarge and Reduce the same). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
 - [ ] **Stonecunning: tremorsense 60 ft for 10 minutes** (partly, medium): Using it spends the use and gives nothing: no 10-minute effect on the sheet and the map shows no creatures within 60 ft (map_shade knows darkvision, blindsight and truesight only). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
@@ -40,7 +32,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Flying: fall when Incapacitated, Prone or with Fly Speed 0, unless hovering** (missing, medium, with: flying falls): When a creature that's flying goes Prone, Incapacitated or to Speed 0 without hover, nothing says it falls; the DM must think of "It fell" himself (a word with that button would do, since the map has no heights). [11-conditions-glossary](srd/11-conditions-glossary.md)
 - [ ] **Breaking objects: AC and hit points by material and size; damage threshold** (missing, medium, with: objects): Objects have no AC, hit points, damage threshold or immunity to poison and psychic; a door has a DC only, so it can't be attacked. [11-conditions-glossary](srd/11-conditions-glossary.md)
 - [ ] **Pace itself: Fast, Normal, Slow** (missing, medium, with: travel): No Fast, Normal or Slow pace: nothing gives miles by hour and day or what each does (Perception, Survival, Stealth); the DM moves the clock by hand. [12-dms-part](srd/12-dms-part.md)
-- [ ] **The example traps, with their higher levels: 2014 Collapsing Roof, Falling Net, Fire-Breathing Statue, 4 pits, Poison Darts, Poison Needle, Rolling Sphere, Sphere of Annihilation; 2024 Collapsing Roof, Falling Net, Fire-Casting Statue, Hidden Pit, Poisoned Darts, Poisoned Needle, Rolling Stone, Spiked Pit** (missing, medium, with: traps): No list of each year's example traps to pick that fills in the save, DC, damage, condition or attack roll, and the 2024 higher-level numbers. [12-dms-part](srd/12-dms-part.md)
 - [ ] **AC by material: 11, 13, 15, 17, 19, 21, 23** (missing, medium, with: objects): No AC by material (cloth 11 to adamantine 23) for a door or an object. [12-dms-part](srd/12-dms-part.md)
 - [ ] **Hit points by size: fragile 2, 3, 4, 5; resilient 5, 10, 18, 27** (missing, medium, with: objects): No hit points by size, fragile or resilient, for a door or an object. [12-dms-part](srd/12-dms-part.md)
 - [ ] **Who may: a class, a spellcaster, a dwarf** (missing, medium, with: who may attune): set_attuned asks nothing about who: attuning to an item "by a paladin / a spellcaster / a dwarf" should say so when the sheet is neither (the item keeps only yes or no, so its words must be kept too). [13-magic-items](srd/13-magic-items.md)
@@ -224,12 +215,12 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - item powers: 9
 - save to the DM's card: 7
 - wall on the map: 7
-- character details: 5
 - crafting: 5
 - darkness: 4
 - mounts: 4
 - absorb a spell: 3
 - aura ring: 3
+- character details: 3
 - cursed items: 3
 - friends in an item's aura: 3
 - high wizard: 3
@@ -247,8 +238,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - healing by the clock: 2
 - initiative: 2
 - item hit powers: 2
-- item switches: 2
-- long casts: 2
 - potions that end conditions: 2
 - score books: 2
 - stored spells: 2
@@ -256,7 +245,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - survival: 2
 - swallow and engulf: 2
 - trait reminders: 2
-- traps: 2
 - travel: 2
 - weather: 2
 - who may attune: 2
@@ -265,10 +253,8 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [1. Making a character](srd/01-making-a-character.md)
 
-41 done, 2 at the table, 5 left.
+43 done, 2 at the table, 3 left.
 
-- [ ] Alignment: one of nine, or unaligned
-- [ ] An exotic or secret language, if the DM allows it
 - [ ] A trinket: a roll on a d100
 - [ ] …with more coins and magic items from level 5 (a guide for the DM)
 - [ ] After level 20: a feat for every 30,000 XP (the DM may)
@@ -278,7 +264,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] 27 points, 8 to 15, and what each costs
 - [x] The background raises its three scores: +2 and +1, or +1 each; 20 at most
 - [x] The modifier: (score − 10) / 2, rounded down; −5 to +10
+- [x] Alignment: one of nine, or unaligned
 - [x] Common and two standard languages, picked or rolled
+- [x] An exotic or secret language, if the DM allows it
 - [x] Starting gear from class and background, or (2024) coins
 - [x] Hit points at level 1: the whole die and CON
 - [x] Saves and skills: the modifier, and the proficiency bonus if trained
@@ -876,9 +864,8 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [10. How spellcasting works](srd/10-spellcasting.md)
 
-48 done, 6 at the table, 4 left.
+49 done, 6 at the table, 3 left.
 
-- [ ] 10 minutes longer, with concentration all the while
 - [ ] A minute or more: the action each turn, concentration, no slot spent if it breaks
 - [ ] Emanation: so far out from the creature, all round
 - [ ] Their spells, slots, uses a day
@@ -894,6 +881,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Armor worn without its training: no casting (2024 not for a Shield)
 - [x] No slot, not at a higher level
 - [x] Who may: 2014 with the feature, 2024 anyone with it prepared; a wizard from the book
+- [x] 10 minutes longer, with concentration all the while
 - [x] It is a casting: not while Incapacitated
 - [x] An action (2024 the Magic action), a bonus action, a reaction
 - [x] 2014: with a bonus-action spell, only a cantrip of 1 action in the turn
@@ -939,10 +927,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [11. Conditions and the rules glossary](srd/11-conditions-glossary.md)
 
-82 done, 7 at the table, 7 left.
+83 done, 7 at the table, 6 left.
 
 - [ ] Invisible: advantage on initiative
-- [ ] A free hand; one creature a hand
 - [ ] Dehydration, Malnutrition
 - [ ] Suffocation: 2024 a level of Exhaustion each turn, all back with air
 - [ ] Flying: fall when Incapacitated, Prone or with Fly Speed 0, unless hovering
@@ -1000,6 +987,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Reaction: one until your next turn
 - [x] Unarmed Strike's damage: 1 + STR, proficient
 - [x] Grapple and Shove: a contest (2014), a save against 8 + STR + PB (2024); one size larger at most
+- [x] A free hand; one creature a hand
 - [x] Escape, a monster's: its action
 - [x] Escape, a player's: their action, Athletics or Acrobatics
 - [x] Letting go: no action
@@ -1040,12 +1028,10 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [12. The DM's part: travel, traps, poisons, diseases, madness, objects, environment, encounters](srd/12-dms-part.md)
 
-30 done, 26 at the table, 12 left.
+32 done, 26 at the table, 10 left.
 
 - [ ] Pace itself: Fast, Normal, Slow
 - [ ] Travel Terrain: 11 terrains' fastest pace, encounter distance, foraging, navigation and search DCs
-- [ ] Save DCs and damage by level: 10–11, 12–15, 16–20; 1d10 to 24d10
-- [ ] The example traps, with their higher levels: 2014 Collapsing Roof, Falling Net, Fire-Breathing Statue, 4 pits, Poison Darts, Poison Needle, Rolling Sphere, Sphere of Annihilation; 2024 Collapsing Roof, Falling Net, Fire-Casting Statue, Hidden Pit, Poisoned Darts, Poisoned Needle, Rolling Stone, Spiked Pit
 - [ ] …for 1 hour, 8, 24; until damage or a shake
 - [ ] Cackle Fever, Sewer Plague, Sight Rot
 - [ ] Short-term (1d10 minutes), long-term (1d10 × 10 hours), indefinite: the d100 tables
@@ -1064,6 +1050,8 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] …a condition for a minute or an hour
 - [x] A monster caught in it
 - [x] A trap's attack roll (darts + 8; setback + 3 to + 5, dangerous + 6 to + 8, deadly + 9 to + 12)
+- [x] Save DCs and damage by level: 10–11, 12–15, 16–20; 1d10 to 24d10
+- [x] The example traps, with their higher levels: 2014 Collapsing Roof, Falling Net, Fire-Breathing Statue, 4 pits, Poison Darts, Poison Needle, Rolling Sphere, Sphere of Annihilation; 2024 Collapsing Roof, Falling Net, Fire-Casting Statue, Hidden Pit, Poisoned Darts, Poisoned Needle, Rolling Stone, Spiked Pit
 - [x] Disarming: thieves' tools (2014); Sleight of Hand (2024's needle)
 - [x] A set trap of a player's: the Hunting Trap
 - [x] The 14 poisons: price, kind, DC, dice
@@ -1113,12 +1101,11 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [13. Magic items: the rules, the list, A to Z, sentient items, the artifact](srd/13-magic-items.md)
 
-225 done, 57 at the table, 70 left.
+228 done, 57 at the table, 67 left.
 
 - [ ] Who may: a class, a spellcaster, a dwarf
 - [ ] You can't end a cursed item's
 - [ ] Potions: or to give another creature
-- [ ] Values by rarity (100 to 200,000 gp)
 - [ ] Crafting: tools, days, cost; helpers
 - [ ] Scribing scrolls, brewing
 - [ ] 2014 Deck of Many Things: the avatar's stat block
@@ -1133,7 +1120,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Bowl, Brazier, Censer: an elemental
 - [ ] Candle of Invocation
 - [ ] Cape of the Mountebank
-- [ ] Carpet of Flying
 - [ ] Cloak of Displacement
 - [ ] Cube of Force
 - [ ] … moving the bonus to AC
@@ -1157,7 +1143,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Manuals of Bodily Health, Gainful Exercise, Quickness of Action: + 2 and the most goes up 2 (2024 30 at most)
 - [ ] Necklace of Prayer Beads: the spells, your own DC, each once a dawn
 - [ ] Nine Lives Stealer: 1d8 + 1 charges
-- [ ] Potion of Animal Friendship: 2014 the spell at will for an hour, DC 13; 2024 once, at level 3
 - [ ] Potion of Gaseous Form: only a flying speed of 10 ft; no attacks, no spells
 - [ ] Potion of Vitality: no Exhaustion, no Poisoned; Hit Dice give their most for 24 hours
 - [ ] Quarterstaff of the Acrobat: + 2, Acrobatics, + 5 AC as a reaction, thrown 30/120
@@ -1204,6 +1189,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Ammunition from a magic weapon is magical
 - [x] Rods, staffs and wands as an arcane focus
 - [x] A staff is a Quarterstaff too
+- [x] Values by rarity (100 to 200,000 gp)
 - [x] Charges spent on a power that isn't a spell, on an item that has spells too
 - [x] Every item is there
 - [x] Their texts
@@ -1233,6 +1219,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Brooch of Shielding: resists force
 - [x] … no damage from Magic Missile
 - [x] Broom of Flying
+- [x] Carpet of Flying
 - [x] Chime of Opening
 - [x] Circlet of Blasting
 - [x] Cloak of Arachnida
@@ -1312,6 +1299,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Periapt of Proof against Poison: immune to poison and Poisoned
 - [x] Periapt of Wound Closure: 2014 stable at your turn; 2024 a 9 or lower is a 10; Hit Dice doubled
 - [x] Pipes of Haunting: 3 charges, 30 ft, WIS DC 15 or Frightened
+- [x] Potion of Animal Friendship: 2014 the spell at will for an hour, DC 13; 2024 once, at level 3
 - [x] Potion of Climbing: a climbing speed as you walk, an hour
 - [x] Potion of Climbing: advantage on Athletics "to climb"
 - [x] Potion of Diminution: Reduce, 1d4 hours; disadvantage on Strength

@@ -28,6 +28,8 @@ var _who := {}  # device → ticked
 var _names := {}  # device → name
 var _about: Label
 var _what: LineEdit
+var _what_row: HBoxContainer  # with "A trap ›" beside it (ui/trap_pick.gd)
+var _trap := ""  # what comes with the trap that was picked, in words
 var _amt: LineEdit
 var _modes: HBoxContainer
 var _hits: HBoxContainer
@@ -89,7 +91,8 @@ func _ready() -> void:
 	_what.name = "What"
 	_what.placeholder_text = "What is it? A trap, a potion… (optional)"
 	K.field(_what, t, 15)
-	v.add_child(_what)
+	_what_row = K.HB(8, [K.expand(_what), K.center_v(_chip("A trap ›", false, func(): load("res://ui/trap_pick.gd").open(get_tree(), t, net, _who, self), "Traps"))])
+	v.add_child(_what_row)
 	_modes = K.HB(6)
 	v.add_child(_modes)
 	_amt = LineEdit.new()
@@ -146,7 +149,8 @@ func _fill() -> void:
 			_fill(), "Mode_" + mm))
 	_amt.placeholder_text = {"damage": "Damage: 4d10 fire, or 10", "heal": "Healing: 2d4+2, or 10", "temp": "Temp HP: 1d8+3, or 9", "fall": "How far, in feet: 30"}[_mode]
 	_amt.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER if _mode == "fall" else LineEdit.KEYBOARD_TYPE_DEFAULT
-	_what.visible = _mode != "fall"
+	_what_row.visible = _mode in ["damage", "heal", "temp"]
+	_what_row.get_child(1).visible = _mode == "damage"
 	_modes.visible = _mon == ""
 	_say_about()
 	if _mode == "fall" and _picked().any(_by_2024):
@@ -178,9 +182,21 @@ func _fill() -> void:
 		_go.add_child(_chip("Save for half…", false, _to_save, "SaveHalf"))
 	_go.add_child(_chip("Cancel", false, close, "CancelHurt"))
 
+# A step of a trap (core/traps.gd), for who was ticked before.
+func fill_trap(what: String, st: Dictionary, ticked: Dictionary) -> void:
+	_what.text = what
+	_trap = str(st.get("say", ""))
+	_mode = "fall" if str(st.card) == "fall" else "damage"
+	_amt.text = str(int(st.ft)) if _mode == "fall" else str(st.dmg)
+	_rolls = st.has("hit")
+	_hit = int(st.get("hit", _hit))
+	for dev in _who:
+		_who[dev] = ticked.get(dev, false)
+	_fill()
+
 func _say_about() -> void:
 	var ft := feet(_amt.text)
-	_about.text = "A trap, a potion: not a monster's attack." if _mode != "fall" \
+	_about.text = (_trap if _trap != "" and _mode == "damage" else "A trap, a potion: not a monster's attack.") if _mode != "fall" \
 		else ("1d6 for every 10 feet, and Prone." + (" A monster's: on its card." if _mon == "" else "") if ft < 0 else ("Under 10 feet: no damage." if ft < 10 else "%dd6 bludgeoning, and Prone." % fall_dice(ft)))
 
 # "30", "30 ft" → 30; -1 when it isn't a number of feet.

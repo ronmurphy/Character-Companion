@@ -38,6 +38,26 @@ static func size_ok(ch: Dictionary, tk: Dictionary) -> int:
 		return -1
 	return 1 if theirs <= mine + 1 else 0
 
+# What fills both hands, in words, or [] with one free: a grapple takes "at least one free hand" (SRD 5.1 page 95),
+# "a hand free to grab it" (5.2, Unarmed Strike), and that hand holds the one creature. A shield (not one that hovers), one
+# weapon (more may be Equipped than are in hand; a two-handed one lets a hand go), and held: the names of those held.
+# In a beast's shape there's nothing in hand.
+static func hands_full(ch: Dictionary, held := []) -> Array:
+	if not load("res://core/play.gd").shape(ch).is_empty():
+		return []
+	var out := held.map(func(n): return str(n))
+	var arms := []
+	for it in U.ag(ch, "items"):
+		if not (it is Dictionary) or not U.truthy(it.get("equipped")):
+			continue
+		if it.get("armor") is Dictionary and str(it.armor.get("type", "")) == "shield":
+			if not load("res://core/item_play.gd").is_on(ch, str(it.get("id", ""))):
+				out.append("your " + str(it.name))
+		elif it.get("weapon") is Dictionary and not "Two-Handed" in U.ag(it.weapon, "properties"):
+			arms.append("your " + str(it.name))
+	out += arms.slice(0, 1)
+	return out if out.size() >= 2 else []
+
 # 2024: the target's save DC (and a grapple's escape DC).
 static func dc(ch: Dictionary, computed: Dictionary) -> int:
 	return 8 + strength(ch, computed) + int(computed.get("profBonus", 2))

@@ -25,6 +25,7 @@ const SrdSpells := preload("res://core/srd_spells.gd")
 #     at once) · per_level (charges per spell level) · max_level · self (only on you) · dawn (once a
 #     dawn) · times (that many a dawn) · bonus (cast as a bonus action, whatever the spell takes) · gem (the
 #     Helm of Brilliance's, one each: GEMS) · tear (again before dawn: 20% more each time that it tears) · note
+#     · drunk (only once that potion is drunk) · once (one cast, then the potion is over)
 #     · each (each extra charge, its dice again: the Ring of the Ram) · ft (it reaches only so far) · uncast (not
 #     cast: a bead thrown while raging) · bursts (20 in 100 that it explodes: dice and type, on you, the item gone).
 # A row whose name is in POWERS is a power of the item's own, not a spell.
@@ -879,11 +880,13 @@ const SPELLS := {
 		"2024": {"dc": 20, "note": "last charge spent: the talisman is destroyed", "spells": [["Ultimate End", 1]]}},
 	"Rod of Lordly Might": {"all": {"dc": 17, "spells": [["Terrify", 0, {"dawn": true}]]}},
 	"Rod of Rulership": {"all": {"dc": 15, "spells": [["Command Obedience", 0, {"dawn": true}]]}},
+	# Only once it's drunk (core/item_play.gd POTIONS): the hour it lasts, or 2024's one cast.
+	"Potion of Animal Friendship": {"2014": {"dc": 13, "spells": [["Animal Friendship", 0, {"drunk": "Potion of Animal Friendship", "note": "at will while the potion lasts"}]]},
+		"2024": {"dc": 13, "spells": [["Animal Friendship", 0, {"drunk": "Potion of Animal Friendship", "once": true, "level": 3, "note": "once: you drank the potion"}]]}},
 	"Pearl of Power": {"all": {"spells": [["Regain a Slot", 0, {"dawn": true}]]}},
 	"Rope of Entanglement": {"all": {"dc": 15, "spells": [["Entangle with the Rope", 0]]}},
 }
-# Left out on purpose: the Wand of Wonder (its spell is random: the DM rolls on its table), the
-# Potion of Animal Friendship (cast after drinking it). What else the check of every item's text left out, and why:
+# Left out on purpose: the Wand of Wonder (its spell is random: the DM rolls on its table). What else the check of every item's text left out, and why:
 # ---- Checked and LEFT OUT (not a named spell cast by the user), for the record:
 # Staff of Thunder and Lightning (Lightning Strike/Thunderclap),
 # Staff of Swarming Insects Insect Cloud, Ring of Shooting Stars Ball Lightning/Lightning Spheres and Shooting Stars,
@@ -1041,6 +1044,13 @@ const WORN := ["Ring of ", "Amulet of ", "Boots of ", "Cape of ", "Circlet of ",
 static func unworn(it: Dictionary) -> bool:
 	return not U.truthy(it.get("equipped")) and WORN.any(func(w): return family(str(it.get("name", ""))).begins_with(w))
 
+# A potion you cast from once it's drunk: 1 it is (this very one), 0 not yet; -1 for any other item.
+static func _drunk(ch: Dictionary, it: Dictionary) -> int:
+	var fam := family(str(it.get("name", "")))
+	if fam != "Potion of Animal Friendship":
+		return -1
+	return 1 if str(load("res://core/item_play.gd").drunk(ch, fam).get("id", "")) == str(it.get("id", "-")) else 0
+
 # What this character can cast from their items now: [{key, id (the item's), item (its name),
 # spell, sp (the free rules' spell), cost, more, dc, atk, left, max, scroll, off (not worn)}], in the gear's order.
 # An item that needs attunement needs it; a scroll naming no spell comes with spell "".
@@ -1049,7 +1059,10 @@ static func options(ch: Dictionary) -> Array:
 	var out := []
 	for it in U.ag(ch, "items"):
 		var name := str(it.get("name", ""))
-		if int(U.num(it.get("quantity", 1))) <= 0:
+		var drunk := _drunk(ch, it)
+		if int(U.num(it.get("quantity", 1))) <= 0 and drunk != 1:
+			continue
+		if drunk == 0:  # a potion still in its bottle
 			continue
 		if U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
 			continue
@@ -1169,7 +1182,7 @@ static func spell_entry(ch: Dictionary, o: Dictionary, n: int) -> Dictionary:
 	if o.more.get("each", false):  # each charge, its dice again, and 5 ft further (the Ring of the Ram)
 		e.damage["dice"] = "%dd%s" % [int(str(e.damage.dice).get_slice("d", 0)) * n, str(e.damage.dice).get_slice("d", 1)]
 		e.sc["fail"] = str(e.sc.fail) % (5 * n)
-	e["item"] = {"id": str(o.id), "key": str(o.key), "name": str(o.item), "n": n, "level": level_for(o, n), "scroll": o.scroll,
+	e["item"] = {"id": str(o.id), "key": str(o.key), "drunk": str(o.more.get("drunk", "")) if o.more.get("once", false) else "", "name": str(o.item), "n": n, "level": level_for(o, n), "scroll": o.scroll,
 		"dawn": o.more.get("dawn", false) or o.more.get("tear", false) or int(o.more.get("times", 0)) > 0,
 		"times": 99 if o.more.get("tear", false) else maxi(1, int(o.more.get("times", 1))), "gem": str(o.more.get("gem", "")),
 		"dc": null if o.get("dc") == null or str(o.dc) == "yours" else int(o.dc),
@@ -1255,6 +1268,9 @@ static func spend(ch: Dictionary, isp: Dictionary) -> bool:
 			it = x
 	if not (it is Dictionary):
 		return false
+	if str(isp.get("drunk", "")) != "":  # 2024's Potion of Animal Friendship: its one cast
+		load("res://core/item_play.gd").drunk_done(ch, str(isp.drunk))
+		return true
 	if isp.get("scroll", false):
 		if int(U.num(it.get("quantity", 1))) <= 0:
 			return false

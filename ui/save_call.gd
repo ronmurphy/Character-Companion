@@ -70,6 +70,8 @@ var _spell_box: Array = []
 var _spell_flow: HFlowContainer
 var _more_flow: HFlowContainer
 var _note: Label
+var _traps: Control  # "A trap ›" (ui/trap_pick.gd)
+var _trap := ""  # what comes with the trap that was picked, in words
 var _scroll: ScrollContainer
 
 static func open(tree: SceneTree, theme: Dictionary, table) -> Control:
@@ -148,7 +150,8 @@ func _ready() -> void:
 	_what.name = "What"
 	K.field(_what, t, 15)
 	_what.text_changed.connect(_named)
-	v.add_child(_what)
+	_traps = K.center_v(_chip("A trap ›", false, func(): load("res://ui/trap_pick.gd").open(get_tree(), t, net, _who, self), "Traps"))
+	v.add_child(K.HB(8, [K.expand(_what), _traps]))
 	_spell_flow = _flow()
 	_spell_box = [K.L("SPELLS IN THIS FIGHT", t.fb, 11, t.accent), _spell_flow]
 	for x in _spell_box:
@@ -179,7 +182,7 @@ func _ready() -> void:
 	_note = K.L("", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	_note.name = "SpellNote"
 	v.add_child(_note)
-	_save_only = [_dmg, also, _cond_flow, _more_flow]
+	_save_only = [_dmg, also, _cond_flow, _more_flow, _traps]
 	var must := K.L("WHO HAS TO MAKE IT", t.fb, 11, t.accent)
 	v.add_child(must)
 	_make_flow = _flow()
@@ -304,6 +307,8 @@ func _fill() -> void:
 	if _lasts() and net.in_fight() and not _check:
 		_fill_more()
 	_note.text = ("" if _spell.is_empty() else str(_spell.note) + (" Its concentration on %s ends." % net.conc_of(_by) if _casts() and not net.conc_of(_by) in ["", str(_spell.name)] else "")).strip_edges()
+	if _spell.is_empty() and _trap != "":
+		_note.text = _trap
 	_note.visible = _note.text != "" and not _check
 	# A monster's spell holds it: it goes when that one stops concentrating (core/table_net.gd conc_asked).
 	for x in net.fight.get("list", []) if net.in_fight() and _conds.size() else []:
@@ -378,6 +383,24 @@ func _pick(s: Dictionary) -> void:
 	var to: Array = net.fight.get("list", []).filter(func(e): return aim != "" and str(e.id) == aim).map(func(e): return str(e.get("dev", "")))
 	for d in _who if _who.size() > 1 else {}:
 		_who[d] = d in to
+
+# A step of a trap (core/traps.gd), for who was ticked before: no monster's concentration holds what it does.
+func fill_trap(what: String, st: Dictionary, ticked: Dictionary) -> void:
+	_what.text = what
+	_trap = str(st.get("say", ""))
+	_ab = str(st.ab)
+	_dc = int(st.dc)
+	_dmg.text = str(st.get("dmg", ""))
+	_half = st.get("half", false)
+	_cover = 0
+	_conds = (st.get("conds", []) as Array).duplicate()
+	_secs = int(st.get("secs", 0))
+	_held = ""
+	if ticked.values().any(func(x): return x):
+		_who_set = true
+		for dev in _who:
+			_who[dev] = ticked.get(dev, false)
+	_fill()
 
 func _unpick() -> void:
 	if _spell.is_empty():

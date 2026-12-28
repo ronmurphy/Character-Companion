@@ -9,6 +9,8 @@
 # Creative Commons Attribution 4.0 International License, https://creativecommons.org/licenses/by/4.0/legalcode.
 extends RefCounted
 
+const U := preload("res://core/util.gd")
+
 # [name, category ("simple"/"martial"), "melee"/"ranged", damage, type, lb, cost, properties, versatile, range, long range]
 const WEAPONS := [
 	["Club", "simple", "melee", "1d4", "Bludgeoning", 2, "1 sp", ["Light"], "", 0, 0],
@@ -665,6 +667,39 @@ static func sells_for(it: Dictionary, year := "2014") -> int:
 		return 0
 	var cp := m.get_string(1).replace(",", "").to_int() * int({"pp": 1000, "gp": 100, "ep": 50, "sp": 10, "cp": 1}[m.get_string(2)])
 	return cp if RegEx.create_from_string("\\([\\d,]+ gp\\)$").search(n) != null else cp / 2
+
+# About what a magic item is worth, in gp: 2024's table by rarity (SRD 5.2 page 206), half of it for one that's used
+# up, and a weapon's or an armor's own price on top. A scroll is worth twice what scribing it costs (page 103). 0 for
+# none: 2014 (its free rules have no such table), an artifact ("priceless"), a rarity nobody said, a thing with a price.
+const BY_RARITY := {"common": 100, "uncommon": 400, "rare": 4000, "very rare": 40000, "legendary": 200000}
+const SCRIBE := [15, 25, 100, 150, 1000, 1500, 10000, 12500, 15000, 50000]  # by the spell's level
+
+static func worth(it: Dictionary, year := "2014") -> int:
+	var n := str(it.get("name", ""))
+	if year != "2024":
+		return 0
+	if n.strip_edges().begins_with("Spell Scroll"):
+		var IS = load("res://core/item_spells.gd")
+		var sp: String = IS.scroll_spell(n, year)
+		return 2 * int(SCRIBE[clampi(int(IS.SrdSpells.find(sp, year).get("level", 0)), 0, 9)]) if sp != "" else 0
+	var row := find(n, year)
+	var gp := int(BY_RARITY.get(str(U.orv(it.get("rarity"), U.orv(row.get("rarity"), ""))).to_lower(), 0))
+	if gp == 0:
+		return 0
+	if is_consumable(it):
+		return gp / 2
+	var own := ""  # "+1 Armor (Plate Armor)": the armor in its name; a weapon says what it is
+	if it.get("weapon") is Dictionary:
+		own = str(U.orv(it.weapon.get("baseType"), ""))
+	elif it.get("armor") is Dictionary:
+		for a in ARMOR:
+			if n.to_lower().contains(str(a[0]).to_lower()) and str(a[0]).length() > own.length():
+				own = str(a[0])
+	return gp + (2 * sells_for({"name": own}, year) / 100 if own != "" else 0)
+
+# "4,000"
+static func thousands(n: int) -> String:
+	return RegEx.create_from_string("(\\d)(?=(\\d{3})+$)").sub(str(n), "$1,", true)
 
 # The app's own name for what a DM typed, or "": "long sword" is Longsword, "potions of healing" Potion
 # of Healing, "acid" Acid (vial). Spaces, case, hyphens and a plural s don't count (the user, 2026-12-14:

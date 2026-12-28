@@ -546,7 +546,7 @@ func _take(f: Dictionary, cn: String) -> void:
 # ---------- meet ----------
 
 func _title(id: String) -> String:
-	return U.title(id).replace(" Of ", " of ")
+	return Rules.tongue(id) if id == "thieves-cant" else U.title(id).replace(" Of ", " of ")
 
 func _meet_page(col: Control, v: Control, foot: Control) -> void:
 	hero = Maker.make(c)
@@ -602,6 +602,7 @@ func _meet_page(col: Control, v: Control, foot: Control) -> void:
 	row.call("BACKGROUND", "%s. %s" % [f.background, Maker.background_of(f).line], _background_win)
 	row.call("ABILITY SCORES", "Set for a %s. Roll them, buy them or move them." % cn if not c.has("scores") else "Your own.", _scores_win)
 	row.call("SPEAKS", ", ".join(f.languages.map(func(x): return _title(x))), _languages_win)
+	row.call("ALIGNMENT", str(f.alignment) if Maker.ALIGNMENTS.has(str(f.get("alignment", ""))) else "Yours to pick, or leave it.", _alignment_win, "Change" if Maker.ALIGNMENTS.has(str(f.get("alignment", ""))) else "Pick")
 	if s.proficiencies.tools.size():
 		row.call("TOOLS", ", ".join(s.proficiencies.tools), _tools_win if Maker.tool_asks(f).size() else (_skills_win if Maker.skilled(f) > 0 else null))
 	# (A pack by its name, not the dozen things in it: core/play.gd add_pack.)
@@ -929,9 +930,16 @@ func _languages_win() -> void:
 	var f: Dictionary = hero.made
 	var base: Array = Maker.species_of(f).get("languages", ["common"])
 	var n: int = f.languages.size() - base.size()
-	_pick_some("What do you speak?", [{"cap": "PICK %d MORE" % n, "n": n, "from": Maker.LANGUAGES[f.year].filter(func(x): return not x in base), "on": f.languages.filter(func(x): return not x in base)}],
+	_pick_some("What do you speak?", [{"cap": "PICK %d MORE" % n, "n": n, "from": Maker.LANGUAGES[f.year].filter(func(x): return not x in base), "on": f.languages.filter(func(x): return not x in base),
+		"parts": [["If your DM allows it:", Maker.RARE[f.year].filter(func(x): return not x in base)]], "more": "Rarer ones, if your DM allows it  ▾"}],
 		func(g: Array): _changed({"languages": g[0].on}))
 	_win_note("Everyone speaks Common." if base.size() == 1 else "You already speak %s." % " and ".join(base.map(func(x): return _title(x))))
+
+# One of the nine, or none (SRD 5.1 page 58, SRD 5.2's step 4).
+func _alignment_win() -> void:
+	var now := str(hero.made.get("alignment", ""))
+	_window("What are they like?", Maker.ALIGNMENTS.keys().map(func(n): return _option(n, Maker.ALIGNMENTS[n], now == n, _changed.bind({"alignment": n}))))
+	_win_note("An evil character? Ask your DM first.")
 
 # The scores: the usual six, rolled (4d6, the lowest left out), bought with 27 points, or typed in from
 # the player's own dice (SRD 5.2's three ways, and "Real dice are always welcome").

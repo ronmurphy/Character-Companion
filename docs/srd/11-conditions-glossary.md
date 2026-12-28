@@ -76,7 +76,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 |---|---|---|---|---|---|
 | Unarmed Strike's damage: 1 + STR, proficient | p. 95 | p. 190 | `core/engine.gd` | unit | right |
 | Grapple and Shove: a contest (2014), a save against 8 + STR + PB (2024); one size larger at most | p. 95–96 | p. 190 | `core/grapple.gd`, `ui/turn_ui.gd _grapple` | grapple | right |
-| A free hand; one creature a hand | p. 95 | p. 182 | Not asked, not said |  | **missing**: Grapple never asks for or mentions a free hand (weapon and shield, a two-handed weapon), nor counts one held creature a hand. [S · sometimes] |
+| A free hand; one creature a hand | p. 95 | p. 182 | A shield and a weapon, or whom you hold already, fill both: asked before the roll (`core/grapple.gd hands_full`) | eight_rules | **fixed** |
 | Escape, a monster's: its action | p. 95 | p. 182 | `ui/dm_card.gd _escape_row` | grapple | right |
 | Escape, a player's: their action, Athletics or Acrobatics | p. 95 | p. 182 | "Escape the grapple ›" in the Action list (`ui/turn_ui.gd _escape_list`): Athletics or Acrobatics; the DM's device settles it (`ui/hit_card.gd player_escape`, `core/grapple.gd escape_dc`): the attack's own DC, else a contest (2014) or 8 + STR + PB (2024). A holder the app doesn't know: the DM is told the number | turn_ways | **fixed** |
 | Letting go: no action | p. 95 | p. 182 | `core/reminders.gd let_go` | reminders | right |

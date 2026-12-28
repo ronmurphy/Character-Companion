@@ -296,3 +296,11 @@ Look here before reporting or changing one of these. A choice stands until the o
   type was just cast.
 - **2014's Favored Enemy**: asked after the roll, since only the player knows what a check is about. With disadvantage the two
   cancel, and the first d20 counts.
+- **A free hand to grapple**: only a shield, one weapon and whom you hold already count as full hands, since a sheet may
+  have more weapons Equipped than are in hand. It asks; it never stops you.
+- **A ritual in a fight** is asked about (100 rounds), not refused: the DM may let it go on as the fight ends.
+- **2024's magic item values** are only said on the item's card. Selling one is the DM's; the player adds the coins by hand.
+- **2024's Potion of Animal Friendship** says no time to cast it in: until it's cast or you rest.
+- **A Carpet of Flying's size** is the DM's word, kept on the carpet: 60 ft until someone says.
+- **The free rules' traps** follow the table's year. 2014's damage by how bad a trap is starts at the party's average level;
+  the DC filled in is 10, 13 or 18, from the table's 10-11, 12-15 and 16-20.

@@ -27,7 +27,7 @@ one by one are Duet's; here they are only examples.
 |---|---|---|---|---|---|
 | No slot, not at a higher level | p. 101 | p. 104 | `ui/sheet.gd _cast` (ritual) | unit | right |
 | Who may: 2014 with the feature, 2024 anyone with it prepared; a wizard from the book | p. 101 | p. 104 | `core/play.gd can_ritual`; 2014 not a Fighter's or Rogue's spells either | srd_fixes, unit | **fixed** |
-| 10 minutes longer, with concentration all the while | p. 101 | p. 104 | Said, and the spell held ends (`long_cast`); it works at the tap, any time in a fight | srd_second | **partly**: A ritual still works at one tap in the middle of a fight: say it takes 10 minutes more, or cast it over the turns. [S · sometimes · long casts] |
+| 10 minutes longer, with concentration all the while | p. 101 | p. 104 | Said, and the spell held ends (`long_cast`); in a fight it's asked first: 100 rounds (`ui/sheet.gd _ritual_now`) | srd_second, eight_rules | **fixed** |
 | It is a casting: not while Incapacitated | p. 101–102 | p. 105 | `ui/sheet.gd _cast` asks `_blocked`: not while Stunned or down, nor on someone else's turn | spellcasting | **fixed** |
 
 ## Casting time

@@ -77,6 +77,9 @@ const SWITCHES := {
 			"text": "Astride it, after its command word: a flying speed of 50 ft (30 ft carrying over 200 lb). It stops hovering when you land."},
 		"2024": {"on": "action", "off": "free", "verbs": ["Ride it", "Land"], "state": "flying", "carried": true, "mods": [["set", "innate-speed-flying", 50]],
 			"text": "Astride it (a Magic action): a Fly Speed of 50 ft (30 ft carrying over 200 lb). It stops hovering when you land or stop riding it."}},
+	# Four sizes (the item's "flies": CARPETS), 60 ft until it's said; at half speed over its load. Both years alike.
+	"Carpet of Flying": {"all": {"on": "action", "off": "free", "verbs": ["Fly it", "Land"], "state": "flying", "carried": true, "mods": [["set", "innate-speed-flying", "carpet"]],
+		"text": "The carpet hovers and flies as you tell it, within 30 ft of you. By its size: 3 × 5 ft, 80 ft (200 lb) · 4 × 6 ft, 60 ft (400 lb) · 5 × 7 ft, 40 ft (600 lb) · 6 × 9 ft, 30 ft (800 lb). Half as fast with more on it, twice that at most."}},
 	"Cloak of the Bat": {"all": {"on": "free", "off": "free", "verbs": ["Fly", "Land"], "state": "flying", "mods": [["set", "innate-speed-flying", 40]],
 		"text": "In dim light or darkness, gripping the cloak's edges: a flying speed of 40 ft. Lost if you let go or leave the dark."}},
 	"Gem of Seeing": {"all": {"on": "action", "off": "free", "verbs": ["Look through it", "Put it away"], "state": "seeing", "charge": 1, "carried": true, "hours": 0.17,
@@ -102,8 +105,14 @@ const SWITCHES := {
 		"text": "X-ray vision out to 30 ft for 1 minute. Using it again before a long rest: a DC 15 Constitution save or 1 level of exhaustion."}},
 }
 
+# A Carpet of Flying's four sizes, by the speed (both years' tables).
+const CARPETS := {"80": "3 × 5 ft: 80 ft", "60": "4 × 6 ft: 60 ft", "40": "5 × 7 ft: 40 ft", "30": "6 × 9 ft: 30 ft"}
+
 # Potions and oils whose effect lasts (healing potions heal at once: core/bonus.gd).
 const POTIONS := {
+	# Drunk, then cast (core/item_spells.gd SPELLS "drunk"): 2014 at will for an hour, 2024 once.
+	"Potion of Animal Friendship": {"2014": {"hours": 1, "text": "For 1 hour you can cast Animal Friendship at will (save DC 13): under Cast a spell, From your items."},
+		"2024": {"text": "You can cast Animal Friendship once, at level 3 (save DC 13): under Cast a spell, From your items."}},
 	# Not a potion (both years: gear), but drunk and kept the same way: the turn's Use an object drinks it (core/gear_use.gd).
 	"Antitoxin": {"2014": {"hours": 1, "mods": [["advantage", "saving-throws", null, {"restriction": "against poison"}]],
 			"text": "Advantage on saving throws against poison for 1 hour."},
@@ -413,6 +422,16 @@ static func switch_waits(ch: Dictionary) -> Array:
 
 static func is_on(ch: Dictionary, id: String) -> bool:
 	return records(ch).any(func(r): return str(r.get("kind", "")) == "switch" and str(r.get("id", "")) == id)
+
+# A potion of that kind, drunk and still on ("Potion of Animal Friendship": core/item_spells.gd options).
+static func drunk(ch: Dictionary, fam: String) -> Dictionary:
+	for r in records(ch):
+		if str(r.get("kind", "")) == "potion" and str(r.get("fam", "")) == fam:
+			return r
+	return {}
+
+static func drunk_done(ch: Dictionary, fam: String) -> void:
+	_put(ch, all_on(ch).filter(func(r): return not (str(r.get("kind", "")) == "potion" and str(r.get("fam", "")) == fam)))
 
 # The weapon a Rod of Lordly Might is now, "" for its mace.
 static func form(ch: Dictionary, id: String) -> String:
@@ -907,6 +926,9 @@ static func mods(ch: Dictionary, worn := true) -> Array:
 		if int(r.get("score", 0)) > 0:
 			rows.append(["set", "strength-score", int(r.score)])
 		for row in rows:
+			if row.size() > 2 and str(row[2]) == "carpet":
+				var rug: Array = U.ag(ch, "items").filter(func(x): return str(x.get("id", "")) == str(r.get("id", "")))
+				row = [row[0], row[1], int(str(rug[0].get("flies", "60"))) if rug.size() else 60]
 			if row.size() > 2 and str(row[1]) == "hit-points" and int(r.get("hp", 0)) > 0:
 				row = [row[0], row[1], int(r.hp)]  # Aid: 5, and 5 more a slot level above 2nd
 			out.append(ItemRules._mod(row, str(r.name), false))

@@ -40,6 +40,11 @@ const LANGUAGES := {"2014": ["elvish", "dwarvish", "goblin", "giant", "halfling"
 # The language tables' others: SRD 5.1's exotic ones, SRD 5.2's rare ones (a class's languages: `asks` "tongues").
 const RARE := {"2014": ["abyssal", "celestial", "draconic", "deep-speech", "infernal", "primordial", "sylvan", "undercommon"],
 	"2024": ["abyssal", "celestial", "deep-speech", "druidic", "infernal", "primordial", "sylvan", "thieves-cant", "undercommon"]}
+# The nine, each in the free rules' sense of it (SRD 5.1 page 58; 5.2 names the same nine, step 4), and none.
+const ALIGNMENTS := {"Lawful Good": "Does the right thing, as others expect of you.", "Neutral Good": "Helps others as best you can.", "Chaotic Good": "Follows your conscience, whatever others expect.",
+	"Lawful Neutral": "Keeps to the law, a tradition or your own code.", "Neutral": "Takes no side: what seems best at the time.", "Chaotic Neutral": "Follows your whims: your freedom comes first.",
+	"Lawful Evil": "Takes what you want, within a code or an order.", "Neutral Evil": "Does whatever you can get away with.", "Chaotic Evil": "Violent, out of greed, hatred or bloodlust.",
+	"Unaligned": "No alignment at all, as a beast."}
 const COST := {8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9}  # SRD 5.2, "Point Cost": 27 to spend
 # The tools the rules name, by kind (SRD 5.1 "Tools", SRD 5.2 "Tools": 5.1 has two of the four gaming sets).
 const ARTISAN := ["alchemists-supplies", "brewers-supplies", "calligraphers-supplies", "carpenters-tools", "cartographers-tools", "cobblers-tools", "cooks-utensils",
@@ -508,7 +513,7 @@ static func _begin(choices: Dictionary) -> Dictionary:
 		id = "made-%s-%d" % [U.slug(c.name), randi() % 1000000]
 	var ch := {"format": "dndv-character", "version": 1, "id": id,
 		"meta": {"source": "made", "sourceId": null, "importedAt": Time.get_datetime_string_from_system(true) + "Z", "rules": y, "rulesSet": true, "warnings": []},
-		"identity": {"name": str(c.name).strip_edges(), "player": null, "species": sname, "background": bg.name, "alignment": null, "size": c.size, "xp": 0,
+		"identity": {"name": str(c.name).strip_edges(), "player": null, "species": sname, "background": bg.name, "alignment": c.alignment if ALIGNMENTS.has(str(c.get("alignment", ""))) else null, "size": c.size, "xp": 0,
 			"faith": null, "age": null, "gender": null, "height": null, "weight": null, "hair": null, "eyes": null, "skin": null, "avatarUrl": null},
 		"classes": [{"name": cn, "subclass": null, "level": 1, "hitDie": int(srd.die), "hitDiceUsed": 0, "starting": true, "spellcasting": null}],
 		"abilities": {}, "modifiers": [], "hp": {"base": int(srd.die), "bonus": 0, "override": null},

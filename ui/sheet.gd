@@ -1156,6 +1156,8 @@ func item_switch(id: String, on: bool) -> String:
 		said = "%s is your sworn enemy." % str(_table().my_target().get("name", "It"))
 	if on and ItemPlay.form(ch, id) != "":
 		_rod_form(id)
+	if on and str(it.name).begins_with("Carpet of Flying") and ItemPlay.is_on(ch, id):
+		_carpet_size(it)
 	_status_saved()
 	_changed()
 	if on and not ItemPlay.is_on(ch, id):  # no charges, no time left, a wait
@@ -1164,6 +1166,17 @@ func item_switch(id: String, on: bool) -> String:
 	var e := ItemPlay.switch_entry(ItemPlay.switch_fam(str(it.name)), ItemPlay.year_of(ch))
 	_toast(str(it.name), [[str(e.get("text", "")) if on else "Off.", t.text]] + ([[said, t.text2]] if said != "" else []), "")
 	return said
+
+# Which of the four sizes a Carpet of Flying is: the DM's pick, kept on the carpet (the item's "flies"), so it's asked
+# only out of a fight once it's known.
+func _carpet_size(it: Dictionary) -> void:
+	if it.has("flies") and _table() != null and _table().in_fight():
+		return
+	var sizes: Dictionary = ItemPlay.CARPETS
+	var pick := await _ask_type("Carpet of Flying", sizes.keys(), str(it.get("flies", "")), sizes, "which size?", "Your DM says which it is, or rolls. The bigger it is, the slower.")
+	if pick != "":
+		it["flies"] = pick
+		_changed()
 
 # A Rod of Lordly Might's button: which weapon it becomes (the fiery longsword until that's said).
 func _rod_form(id: String) -> void:
@@ -1663,7 +1676,22 @@ func _who_card() -> void:
 		lv += int(U.num(c.get("level")))
 		lines.append("%s %d%s" % [c.get("name"), int(U.num(c.get("level"))), (": " + str(c.subclass)) if U.truthy(c.get("subclass")) else ""])
 	lines.append("Character level %d" % lv)
-	_info_sheet(str(id.get("name", "?")), t.accent, "\n".join(lines), [["Close", t.text, func(): pass]])
+	if str(U.orv(id.get("background"), "")) != "":
+		lines.append("Background: %s" % str(id.background))
+	var al := str(U.orv(id.get("alignment"), ""))
+	if al != "":
+		lines.append("Alignment: %s" % al)
+	_info_sheet(str(id.get("name", "?")), t.accent, "\n".join(lines), [["Alignment", t.accent, _alignment_pick], ["Close", t.text, func(): pass]])
+
+# One of the nine, or none: a character brought in, or made before the app asked (ui/make_quick.gd _alignment_win).
+func _alignment_pick() -> void:
+	var words := {}
+	for n in Maker.ALIGNMENTS:
+		words[n] = n
+	var got := await _ask_type(str(U.dg(ch, "identity").get("name", "")), Maker.ALIGNMENTS.keys(), str(U.orv(U.dg(ch, "identity").get("alignment"), "")), words, "which alignment?", "What they're like. An evil one? Ask your DM first.")
+	if got != "" and ch.get("identity") is Dictionary:
+		ch.identity["alignment"] = got
+		_changed()
 
 static func short_subclass(name: String) -> String:
 	for pre in ["The ", "School of ", "Path of the ", "Path of ", "College of ", "Circle of the ", "Circle of ", "Oath of the ", "Oath of ", "Way of the ", "Way of "]:
@@ -8125,6 +8153,15 @@ static func _spell_key(x) -> String:
 # spent with its slot (and given back with it, Play.unspend), the action left free.
 # pact: with the Pact Magic slot of that level (Play.cast).
 # meta: the Metamagic options on it (core/metamagic.gd), tapped in the opened spell (_cast_meta).
+# A ritual in the middle of a fight: 10 minutes more than the spell, with concentration all the while (SRD 5.1 pages
+# 101 and 102, 5.2 pages 104 and 105). Asked first; the DM may have a reason (the fight's as good as over).
+func _ritual_now(sp: Dictionary) -> bool:
+	var net = _table()
+	if net == null or not net.in_fight() or net.my_entry().is_empty():
+		return true
+	return await _ask_type("%s, a ritual" % str(sp.name), ["cast", "no"], "", {"cast": "Cast it anyway", "no": "Not now"}, "in a fight?",
+		"It takes 10 minutes longer than the spell: 100 rounds, and your concentration all the while.") == "cast"
+
 func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false, meta := []) -> void:
 	if i < 0 or i >= s.spells.size():
 		return
@@ -8136,7 +8173,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	if ritual:
 		# A ritual is a casting too: not while raging or in a beast's shape, and its material's needed (Find
 		# Familiar's incense), nor while Stunned or down, nor on someone else's turn.
-		if _blocked("cast", 0, {"ritual": true}) or _no_casting(str(sp.name), sp, again) or not await _worth_ok(sp):
+		if _blocked("cast", 0, {"ritual": true}) or _no_casting(str(sp.name), sp, again) or not await _ritual_now(sp) or not await _worth_ok(sp):
 			return
 		i = _spell_again(i, sp)
 		if i < 0:
@@ -12239,6 +12276,9 @@ func _item_build(v: VBoxContainer) -> void:
 		sub.append(str(it.rarity).to_lower())
 	if U.num(it.get("weight")) > 0:
 		sub.append("%s lb each" % U.ns(it.weight))
+	var worth: int = SRD.worth(it, _rules())
+	if worth > 0:
+		sub.append("worth about %s gp" % SRD.thousands(worth))
 	v.add_child(K.VB(0, [K.L(str(it.name), t.fh, 20, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), K.L(" · ".join(sub), t.fb, 12, t.text2)]))
 	v.add_child(K.line(Color(t.accent, 0.35)))
 	# Its damage type (or giant) is the DM's choice (the user, 2026-12-13): the DM picks it in the

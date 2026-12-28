@@ -37,7 +37,7 @@ states mean: [srd-reading.md](../srd-reading.md). Checks are the names `tests/al
 | Ammunition from a magic weapon is magical | | p. 205 | `core/engine.gd` ("stuff") | | right, no check |
 | Rods, staffs and wands as an arcane focus | | p. 204–205 | `core/materials.gd _is_focus` | materials | right |
 | A staff is a Quarterstaff too | | p. 205 | Not Charming, Fire, Frost, Healing, Swarming Insects, Python, Withering: no base weapon, no attack | 2014 the staffs that say so (Charming and Withering joined them), 2024 every staff: `core/srd_items.gd _fixed`. A staff already on a sheet: add it again | item_powers | **fixed** |
-| Values by rarity (100 to 200,000 gp) |  | p. 206 | None |  | **missing**: No value by rarity is shown or used: sells_for gives nothing for a magic item (2024 p. 206: 100, 400, 4,000, 40,000, 200,000 gp; half for one used up). [S · sometimes · item values] |
+| Values by rarity (100 to 200,000 gp) |  | p. 206 | Said on the item's card, "worth about 400 gp" (`core/srd_items.gd worth`), with its weapon's or armor's price; selling it is the DM's | eight_rules | **fixed** |
 | Crafting: tools, days, cost; helpers |  | p. 206–207 | None |  | **missing**: Nothing for making a magic item: which tools, days and gp by rarity, fewer days with helpers (2024 p. 206-207); a table to look up, or a downtime window that takes the gold. [M · rare · crafting] |
 | Scribing scrolls, brewing |  | p. 103 | None (section 7) |  | **missing**: Nothing for scribing a Spell Scroll (days and gp by level) or brewing a Potion of Healing (2024 p. 103); section 7 has the same missing row (07-equipment.md:123). [M · rare · crafting] |
 | Curses: Identify doesn't show them | | p. 206 | The item's whole text, curse too, is on its card at once | | at the table |
@@ -109,7 +109,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Broom of Flying | p. 213 | p. 214 | Fly 50; the 30 when loaded is text | item_play | right |
 | Candle of Invocation | p. 213 | p. 214 | Gate again and again (the candle is never used up); no advantage in its light, no free level 1 spells; "Use one" burns a whole one | item_play | **partly**: Its light and burning time work now; Gate still never uses the candle up, nobody gets advantage in its light, and a cleric's or druid's level 1 spells aren't free there. [M · rare] |
 | Cape of the Mountebank | p. 213 | p. 215 | Dimension Door, once a dawn; from the pack too | item_play | **partly**: It casts from the pack: only while worn. [S · rare · worn to cast] |
-| Carpet of Flying | p. 213 | p. 215 | Text: no fly speed, no size to pick |  | **missing**: No switch that gives a flying speed (80, 60, 40 or 30 ft) by the size the DM picks. [S · sometimes · item switches] |
+| Carpet of Flying | p. 213 | p. 215 | Fly it, Land (`core/item_play.gd`): the size asked, and its speed; half speed over its load is words | eight_rules | **fixed** |
 | Chime of Opening | p. 213 | p. 215 | Ten uses; 2024 casts Knock | item_play | right |
 | Circlet of Blasting | p. 214 | p. 215 | Scorching Ray, + 5, once a dawn; only while worn | item_play, magic_items | right |
 | Cloak of Arachnida | p. 214 | p. 215 | Resistance, climb, Web DC 13 once a dawn | item_play | right |
@@ -232,7 +232,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Pipes of Haunting: 3 charges, 30 ft, WIS DC 15 or Frightened | p. 232 | p. 234 | `POWERS`: the save goes to the DM's card | item_powers | **fixed** |
 | Pipes of the Sewers: 3 charges, swarms of rats | p. 232–233 | p. 234 | The charges; the rats are the DM's | | at the table |
 | Plate Armor of Etherealness: Etherealness, 10 minutes (2024: as the spell), once a dawn | p. 233 | p. 234 | 2024 has the half plate too. The use isn't counted | | at the table |
-| Potion of Animal Friendship: 2014 the spell at will for an hour, DC 13; 2024 once, at level 3 | p. 233 | p. 235 | Used up, the words only: nothing to cast |  | **missing**: Drinking it gives nothing to cast: 2014 Animal Friendship, DC 13, at will for an hour; 2024 once, as level 3. [S · sometimes] |
+| Potion of Animal Friendship: 2014 the spell at will for an hour, DC 13; 2024 once, at level 3 | p. 233 | p. 235 | Drunk, then cast under From your items: at will for the hour, or 2024's once at level 3 (`core/item_spells.gd`) | eight_rules | **fixed** |
 | Potion of Clairvoyance | p. 233 | p. 235 | Used up, the words only | | at the table |
 | Potion of Climbing: a climbing speed as you walk, an hour | p. 233 | p. 235 | `POTIONS` | | right, no check |
 | Potion of Climbing: advantage on Athletics "to climb" | p. 233 | p. 235 | A check to climb; `core/grapple.gd athletics` leaves it out of a grapple or a shove. The sheet's own Athletics still has it: you roll that to climb | magic_items | **fixed** |

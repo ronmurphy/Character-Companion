@@ -49,8 +49,8 @@ encounter-building pages in this chapter, so those are 2024's only.
 | …a condition for a minute or an hour | p. 196–198 | p. 199–201 | A chip in Call a save; it ends by itself (`core/item_play.gd cond_for`) | gear_in_use | **fixed** |
 | A monster caught in it | p. 195 | p. 199 | Its card's save, `core/save_edge.gd`; the assistant's `save` takes both | srd_saves, dm_do | right |
 | A trap's attack roll (darts + 8; setback + 3 to + 5, dangerous + 6 to + 8, deadly + 9 to + 12) | p. 196–198 | | Hurt's "Rolls to hit" (`ui/hurt_heal.gd _attack`): a d20 for each against their AC, the bonus the DM's; a 20 doubles the dice | gear_in_use | **fixed** |
-| Save DCs and damage by level: 10–11, 12–15, 16–20; 1d10 to 24d10 | p. 196 | (each trap's own table) | Nothing; the card says "10 easy · 15 medium · 20 hard" (section 8's checks) |  | **missing**: Call a save and Hurt offer no trap severity (setback, dangerous, deadly) that fills in the DC and the damage dice for the party's level (2014). [S · sometimes · traps] |
-| The example traps, with their higher levels: 2014 Collapsing Roof, Falling Net, Fire-Breathing Statue, 4 pits, Poison Darts, Poison Needle, Rolling Sphere, Sphere of Annihilation; 2024 Collapsing Roof, Falling Net, Fire-Casting Statue, Hidden Pit, Poisoned Darts, Poisoned Needle, Rolling Stone, Spiked Pit | p. 196–198 | p. 199–201 | None as a list; the DM types each |  | **missing**: No list of each year's example traps to pick that fills in the save, DC, damage, condition or attack roll, and the 2024 higher-level numbers. [M · sometimes · traps] |
+| Save DCs and damage by level: 10–11, 12–15, 16–20; 1d10 to 24d10 | p. 196 | (each trap's own table) | "A trap ›" on Call a save and Hurt, in 2014: setback, dangerous, deadly, by the party's level (`core/traps.gd HOW_BAD`) | eight_rules | **fixed** |
+| The example traps, with their higher levels: 2014 Collapsing Roof, Falling Net, Fire-Breathing Statue, 4 pits, Poison Darts, Poison Needle, Rolling Sphere, Sphere of Annihilation; 2024 Collapsing Roof, Falling Net, Fire-Casting Statue, Hidden Pit, Poisoned Darts, Poisoned Needle, Rolling Stone, Spiked Pit | p. 196–198 | p. 199–201 | "A trap ›": each year's own, a button a step, which fills in the save, the fall or the hurt (`core/traps.gd`, `ui/trap_pick.gd`). Not 2014's Sphere of Annihilation: it rolls nothing | eight_rules | **fixed** |
 | Finding it: Perception or Investigation, or the passive score | p. 195 | p. 199–201 | The players' passive is on the DM's card of each; a check can't be called (section 8) | | at the table |
 | Disarming: thieves' tools (2014); Sleight of Hand (2024's needle) | p. 195–198 | p. 201 | The DM's call has Thieves' Tools beside DEX's skills, alone or with one; 2024's DC 15 is on the tool's card | skill_tools | **fixed** |
 | Dispel Magic on a magic trap, Arcana | p. 195 | p. 200 | | | at the table |
@@ -133,6 +133,5 @@ SRD 5.1 has no encounter budget: a 2014 table is shown 2024's, and the window sa
 
 ## What's left, the ones a table meets most often first
 
-1. **The example traps ready to pick** in Call a save, each year's own. Pictures first.
-2. Object AC and hit points; wind and rain; travel terrain.
-3. Contagions and madness: the least met.
+1. Object AC and hit points; wind and rain; travel terrain.
+2. Contagions and madness: the least met.

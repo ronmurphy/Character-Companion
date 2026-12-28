@@ -3289,7 +3289,15 @@ func _grapple(what: String) -> void:
 		_bonus_toast(what, "%s is more than one size larger than you: you can't %s it." % [str(tg.get("name", "It")), what.to_lower()])
 		return
 	if what != "Shove":
-		_grapple_go(what, "", tg, size)
+		var full := Grapple.hands_full(ch, Reminders.holds(net, net.my_entry()).map(func(h): return str(h.name)))
+		if full.is_empty():
+			_grapple_go(what, "", tg, size)
+			return
+		_popup("Grapple%s: a free hand?" % at, [K.L("It takes a free hand, one for each creature you hold. In yours: %s. Dropping a weapon or letting go of someone is free; taking off a shield is an action." % net._and(full), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})], [
+			["A hand is free", func():
+				_close_pop()
+				_grapple_go(what, "", tg, size)],
+			["Not now", _close_pop]])
 		return
 	# A shove: push or knock Prone, the shover's pick (both editions).
 	_popup("Shove" + at, [K.L("Push it 5 ft away, or knock it Prone?", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})], [
