@@ -280,6 +280,8 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 		e.btns = [str(verbs[1] if w.on else verbs[0])]
 		e.item = str(w.id)
 		e.on = not w.on  # what the button does
+		e.note = ItemPlay.switch_note(ch, str(w.id), we)
+		e.ok = w.on or ItemPlay.switch_no(ch, str(w.id), we) == ""
 		out.append(e)
 	# Not ready yet (not attuned, or not in hand): said, with its card to attune or equip it.
 	for w in ItemPlay.switch_waits(ch):

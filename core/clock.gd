@@ -90,6 +90,8 @@ static func left_words(s: int) -> String:
 # How long an item's or a spell's record lasts (core/item_play.gd), 0 when it isn't the clock's: no end,
 # or rounds counted in its fight. Whole minutes: "hours" of 0.17 is a potion's 10 minutes.
 static func item_secs(r: Dictionary) -> int:
+	if int(U.num(r.get("secs"))) > 0:  # what a switch had left of its time in all (in_all)
+		return int(U.num(r.secs))
 	var h := float(r.get("hours", 0))
 	if h > 0.0:
 		return maxi(1, roundi(h * 60.0)) * 60
@@ -187,6 +189,21 @@ static func holds(ch: Dictionary, key: String) -> bool:
 	var k = ch.state.get("clk") if ch.get("state") is Dictionary else null
 	return k is Dictionary and k.get("on", false) == true and k.get("t") is Dictionary and k.t.has(key)
 
+# The DM uses the clock, as this sheet last saw it.
+static func used(ch: Dictionary) -> bool:
+	var k = ch.state.get("clk") if ch.get("state") is Dictionary else null
+	return k is Dictionary and k.get("on", false) == true
+
+# It was running when a clock was last seen, one the DM uses or not (a fight's rounds move it either way).
+static func seen(ch: Dictionary, key: String) -> bool:
+	var k = ch.state.get("clk") if ch.get("state") is Dictionary else null
+	return k is Dictionary and k.get("t") is Dictionary and k.t.has(key)
+
+# It begins anew at the next look.
+static func forget(ch: Dictionary, key: String) -> void:
+	if seen(ch, key):
+		ch.state.clk.t.erase(key)
+
 # Seconds left of one that lasts `s`, as the clock was last seen.
 static func left_of(ch: Dictionary, key: String, s: int) -> int:
 	var k: Dictionary = ch.state.clk
@@ -219,6 +236,9 @@ static func run_out(ch: Dictionary, c: Dictionary, fighting := false) -> Array:
 		at[r.k] = int(k.t[r.k])
 		k.t.erase(r.k)
 	var undo: Dictionary = load("res://core/play.gd").time_up(ch, due)
+	for r in due:  # wings folded by the clock: their wait began then, not now
+		if str(r.k).begins_with("item:sw:"):
+			k.t["item:wait:" + str(r.k).trim_prefix("item:sw:")] = int(at[r.k]) + int(r.s)
 	if not (ch.state.get("clkBack") is Array):
 		ch.state["clkBack"] = []
 	due = _once(due)

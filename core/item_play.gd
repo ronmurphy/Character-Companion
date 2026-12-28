@@ -42,6 +42,10 @@ const Clock := preload("res://core/clock.gd")
 #   stays: a rest doesn't end it (until its hours are over)
 #   forms: {weapon: its button's words}: which one it becomes
 #   dawn: once a dawn (state.itemDawn, as an item's spells) · next_dawn: once off, on again only after the next dawn · hidden: listed only while on: something else puts it on
+#   in_all: seconds of it in all until a long rest (state.itemTime {item id: used}; its record has what was left, secs)
+#     · least: what one use takes at least · back: only these come back with a long rest
+#   wait_dice: once off, not again for 1d(this) hours (a record of kind "wait")
+#   again_dc: used again before a long rest, a CON save or a level of exhaustion (state.itemTime counts the uses)
 #   weapon_dice: more damage on weapon hits (Growth's 1d4; "-1d4" less) · pick: a damage type (Resistance)
 #   score: Strength set by the giant in the name · text: what it does, in short
 const Lasting := preload("res://core/lasting.gd")
@@ -50,16 +54,16 @@ const SWITCHES := {
 		"text": "Ablaze: +2d6 fire on every hit, and bright light 40 ft (dim 40 ft more). Until you put it out (a bonus action), drop it or sheathe it."}},
 	"Sun Blade": {"all": {"on": "bonus", "off": "bonus", "verbs": ["Bring out the blade", "Let the blade go"], "state": "blade out",
 		"text": "The blade of radiance is out: a longsword with Finesse that deals radiant damage, +1d8 radiant on undead, and sunlight 15 ft (dim 15 ft more)."}},
-	"Boots of Speed": {"all": {"on": "bonus", "off": "bonus", "verbs": ["Click the heels", "Click them again"], "state": "on",
+	"Boots of Speed": {"all": {"on": "bonus", "off": "bonus", "verbs": ["Click the heels", "Click them again"], "state": "on", "in_all": 600,
 		"mods": [["multiply", "speed-walking", 2]], "opp_dis": true,
 		"text": "Your walking speed doubles, and opportunity attacks against you have disadvantage. 10 minutes of it in all, then not again until a long rest."}},
 	"Animated Shield": {"all": {"on": "bonus", "off": "bonus", "verbs": ["Animate", "Take it back"], "state": "hovering", "rounds": 10, "out": "Incapacitated",
 		"text": "It hovers in your space and protects you as if you held it: your hands are free. For 1 minute, until you end it (a bonus action), or until you're incapacitated."}},
-	"Winged Boots": {"2014": {"on": "free", "off": "free", "verbs": ["Fly", "Land"], "state": "flying", "mods": [["set", "innate-speed-flying", "walk"]],
+	"Winged Boots": {"2014": {"on": "free", "off": "free", "verbs": ["Fly", "Land"], "state": "flying", "in_all": 14400, "least": 60, "back": 7200, "mods": [["set", "innate-speed-flying", "walk"]],
 			"text": "A flying speed equal to your walking speed. 4 hours of flight in all (each flight uses at least 1 minute); 2 hours come back for every 12 the boots aren't used."},
 		"2024": {"on": "action", "off": "free", "verbs": ["Fly", "Land"], "state": "flying", "charge": 1, "hours": 1, "mods": [["set", "innate-speed-flying", 30]],
 			"text": "A Fly Speed of 30 ft for 1 hour (1 of the boots' 4 charges; 1d4 come back at dawn). Flying when it ends: you descend 30 ft a round until you land."}},
-	"Wings of Flying": {"all": {"on": "action", "off": "action", "verbs": ["Spread the wings", "Fold them away"], "state": "flying", "hours": 1,
+	"Wings of Flying": {"all": {"on": "action", "off": "action", "verbs": ["Spread the wings", "Fold them away"], "state": "flying", "hours": 1, "wait_dice": 12,
 		"mods": [["set", "innate-speed-flying", 60]],
 		"text": "A flying speed of 60 ft for 1 hour, or until you end it (an action). When the wings go, you can't use them again for 1d12 hours."}},
 	"Ring of Invisibility": {"2014": {"on": "action", "off": "bonus", "verbs": ["Turn invisible", "Become visible"], "state": "invisible", "cond": "Invisible",
@@ -94,7 +98,7 @@ const SWITCHES := {
 		"text": "A fiery blade (2d6 fire more, without the +3), a +3 battleaxe or a +3 spear, until you press again."}},
 	"Oathbow": {"all": {"on": "free", "off": "free", "verbs": ["Swear an enemy", "It's dead"], "state": "sworn enemy", "fire": true, "hours": 168, "stays": true, "next_dawn": true,
 		"text": "The one you aim at is your sworn enemy until it dies or for 7 days: with this bow advantage on it, no cover but total, no disadvantage at long range, 3d6 piercing more. Disadvantage with your other weapons while it lives."}},
-	"Ring of X-ray Vision": {"all": {"on": "action", "off": "free", "verbs": ["See through walls", "Stop"], "state": "x-ray", "rounds": 10,
+	"Ring of X-ray Vision": {"all": {"on": "action", "off": "free", "verbs": ["See through walls", "Stop"], "state": "x-ray", "rounds": 10, "again_dc": 15,
 		"text": "X-ray vision out to 30 ft for 1 minute. Using it again before a long rest: a DC 15 Constitution save or 1 level of exhaustion."}},
 }
 
@@ -429,8 +433,8 @@ static func sworn(ch: Dictionary) -> Dictionary:
 	return {}
 
 # Switch an item on or off. Returns what the player should hear ("" if nothing): no charges left,
-# the condition it gave or took away.
-static func set_switch(ch: Dictionary, it: Dictionary, on: bool, fight_id := "", round := 0) -> String:
+# the condition it gave or took away. undo: the turn's Undo of one (ui/turn_ui.gd): that use, or its end, never was.
+static func set_switch(ch: Dictionary, it: Dictionary, on: bool, fight_id := "", round := 0, undo := false) -> String:
 	var id := str(it.get("id", ""))
 	var fam := switch_fam(str(it.get("name", "")))
 	var e := switch_entry(fam, year_of(ch))
@@ -439,12 +443,25 @@ static func set_switch(ch: Dictionary, it: Dictionary, on: bool, fight_id := "",
 	if not on:
 		var gone := records(ch).filter(func(r): return str(r.get("kind", "")) == "switch" and str(r.get("id", "")) == id)
 		_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
+		for r in gone:
+			# Off again within a minute, out of a fight: a slip, as below.
+			r["slip"] = undo or (str(r.get("fight", "")) == "" and Time.get_unix_time_from_system() - U.num(r.get("at")) <= 60)
+			if int(e.get("again_dc", 0)) > 0 and r.slip and (undo or not r.has("saved")):
+				_time(ch, id, -1)
+				if U.truthy(r.get("tired_by")):
+					var P = load("res://core/play.gd")
+					P.set_exhaustion(ch, P.exhaustion(ch) - 1)
 		# Off within a minute: switched on by mistake, and another can be sworn at once (the review, 2026-12-26).
 		if e.get("next_dawn", false) and gone.any(func(r): return Time.get_unix_time_from_system() - U.num(r.get("at")) > 60):
 			_st(ch)["itemDawn"] = U.dg(_st(ch), "itemDawn").merged({"sw:" + id: 1}, true)
 		return _conds_after(ch, gone)
 	if is_on(ch, id):
 		return ""
+	if undo:
+		_put(ch, all_on(ch).filter(func(r): return str(r.get("key", "")) != "wait:" + id))
+	var no := switch_no(ch, id, e)
+	if no != "":
+		return no
 	if e.get("next_dawn", false) and int(U.num(U.dg(_st(ch), "itemDawn").get("sw:" + id))) > 0:
 		return "No charges left: a new one after the next dawn (a long rest brings it)."
 	if e.get("dawn", false):
@@ -463,8 +480,110 @@ static func set_switch(ch: Dictionary, it: Dictionary, on: bool, fight_id := "",
 		"at": int(Time.get_unix_time_from_system()), "fight": fight_id, "round": round, "rounds": int(e.get("rounds", 0)), "hours": float(e.get("hours", 0))}
 	if e.get("turn_end", false):
 		r["made"] = my_turn  # (it lasts through the next one)
+	if int(e.get("in_all", 0)) > 0:
+		r["secs"] = time_left(ch, id, e)
+	Clock.forget(ch, "item:" + str(r.key))  # (its last time on isn't this one)
+	var said := ""
+	if int(e.get("again_dc", 0)) > 0 and not undo:
+		# Both years: "Whenever you use the ring again before taking a long rest, you must succeed on a DC 15
+		# Constitution saving throw or gain one level of exhaustion." The app rolls it, as Relentless Rage's.
+		if _time_of(ch, id) > 0:
+			var P = load("res://core/play.gd")
+			var s: Dictionary = P.own_save(ch, "con", int(e.again_dc))
+			r["saved"] = s.ok
+			said = "Again before a long rest: %s, %s." % [s.said, "saved" if s.ok else "failed: a level of exhaustion"]
+			if not s.ok:
+				P.set_exhaustion(ch, P.exhaustion(ch) + 1)
+				r["tired_by"] = true
+		_time(ch, id, 1)
 	_put(ch, all_on(ch) + [r])
-	return _cond_on(ch, e)
+	return " ".join([said, _cond_on(ch, e)]).strip_edges()
+
+# ---------- a switch's time in all, and its wait ----------
+
+static func _time_of(ch: Dictionary, id: String) -> int:
+	return int(U.num(U.dg(_st(ch), "itemTime").get(id)))
+
+static func _time(ch: Dictionary, id: String, more: int) -> void:
+	var t := U.dg(_st(ch), "itemTime")
+	t[id] = _time_of(ch, id) + more
+	if int(t[id]) <= 0:
+		t.erase(id)
+	_st(ch)["itemTime"] = t
+	if t.is_empty():
+		_st(ch).erase("itemTime")
+
+# How long this one has been on, in seconds: the rounds of a fight at the table and the DM's steps (core/clock.gd),
+# not this world's time.
+static func _ran(ch: Dictionary, r: Dictionary) -> int:
+	var s := int(U.num(r.get("secs")))
+	return clampi(s - Clock.left_of(ch, "item:" + str(r.key), s), 0, s) if Clock.seen(ch, "item:" + str(r.get("key", ""))) else 0
+
+# Seconds left of what it has in all (in_all), now.
+static func time_left(ch: Dictionary, id: String, e: Dictionary) -> int:
+	var n := int(e.get("in_all", 0)) - _time_of(ch, id)
+	for r in records(ch):
+		if str(r.get("kind", "")) == "switch" and str(r.get("id", "")) == id:
+			n -= _ran(ch, r)
+	return maxi(0, n)
+
+# The wait it's in once off (Wings of Flying), {} for none.
+static func waiting(ch: Dictionary, id: String) -> Dictionary:
+	for r in records(ch):
+		if str(r.get("key", "")) == "wait:" + id:
+			return r
+	return {}
+
+# Why it can't be switched on now, for its time used up or its wait ("" it can).
+static func switch_no(ch: Dictionary, id: String, e: Dictionary) -> String:
+	if int(e.get("in_all", 0)) > 0 and time_left(ch, id, e) <= 0:
+		return "No time left: its %s are used up. A long rest brings %s back." % [Clock.long(int(e.in_all)), Clock.long(int(e.back)) if e.has("back") else "them"]
+	var w := waiting(ch, id)
+	return "" if w.is_empty() else "Not yet: it needs 1d%d hours after each use (%s)." % [int(e.get("wait_dice", 12)), time_line(ch, w)]
+
+# A few words for its row: the time it has left once some is used, its wait, a save at the next use. "" none.
+static func switch_note(ch: Dictionary, id: String, e: Dictionary) -> String:
+	var no := switch_no(ch, id, e)
+	if no != "" and not is_on(ch, id):
+		return no
+	if int(e.get("in_all", 0)) > 0 and (is_on(ch, id) or _time_of(ch, id) > 0):
+		return "%s left of its %s." % [Clock.left_words(time_left(ch, id, e)), Clock.long(int(e.in_all))]
+	if int(e.get("again_dc", 0)) > 0 and _time_of(ch, id) > 0 and not is_on(ch, id):
+		return "Used since your last long rest: a DC %d CON save, or a level of exhaustion." % int(e.again_dc)
+	return ""
+
+# These went off: the time they ran is used up, a wait begins. all: the clock ended them, so all they had.
+static func _used_up(ch: Dictionary, gone: Array, all := false) -> void:
+	for r in gone:
+		if str(r.get("kind", "")) != "switch" or r.has("spent"):
+			continue
+		var e := entry_of(ch, r)
+		var id := str(r.get("id", ""))
+		var slip: bool = r.get("slip", false) == true
+		if int(e.get("in_all", 0)) > 0:
+			var s := int(U.num(r.get("secs")))
+			r["spent"] = s if all else mini(s, maxi(_ran(ch, r), 0 if slip else int(e.get("least", 0))))
+			_time(ch, id, int(r.spent))
+		elif int(e.get("wait_dice", 0)) > 0 and not slip:
+			r["spent"] = 0
+			_put(ch, all_on(ch).filter(func(x): return str(x.get("key", "")) != "wait:" + id) + [{"key": "wait:" + id, "kind": "wait", "id": id, "name": str(r.name) + " (folded)",
+				"fam": str(r.fam), "at": int(Time.get_unix_time_from_system()), "fight": "", "round": 0, "rounds": 0, "hours": float(randi_range(1, int(e.wait_dice))),
+				"e": {"text": "Used: it can't be used again until this is over."}}])
+
+# A rest and those two: a long one brings the time back (2014's Winged Boots: 2 hours of it, our reading of "2 hours
+# for every 12 they aren't in use"), and a wait is shorter by the rest's hours (the DM's clock, when used, says so itself).
+static func _time_rest(ch: Dictionary, long: bool) -> void:
+	if long:
+		for id in U.dg(_st(ch), "itemTime").keys():
+			var it = load("res://core/play.gd").item(ch, str(id))
+			var e := switch_entry(switch_fam(str(it.get("name", ""))), year_of(ch)) if it is Dictionary else {}
+			_time(ch, str(id), -(int(e.back) if e.has("back") else _time_of(ch, str(id))))
+	if Clock.used(ch):
+		return
+	for r in all_on(ch):
+		if str(r.get("kind", "")) == "wait":
+			r["hours"] = float(r.get("hours", 0)) - (8.0 if long else 1.0)
+	_put(ch, all_on(ch).filter(func(r): return str(r.get("kind", "")) != "wait" or float(r.get("hours", 0)) > 0.0))
 
 # Two potions of one kind that do the same: the same damage type, Strength or weapon.
 static func _does_same(a: Dictionary, b: Dictionary) -> bool:
@@ -518,6 +637,7 @@ static func _cond_on(ch: Dictionary, e: Dictionary) -> String:
 # waited itself gave nothing.
 static func _conds_after(ch: Dictionary, gone: Array, tired := true, again := false) -> String:
 	var Play = load("res://core/play.gd")
+	_used_up(ch, gone)
 	var now_on := {}
 	for r in records(ch):
 		if str(r.get("kind", "")) == "spell" and not again:
@@ -706,6 +826,7 @@ static func end_of_fight(ch: Dictionary, fight_id: String, conc_ended := "") -> 
 # These are over (the game clock, core/clock.gd): in a fight Haste's lethargy begins.
 static func end_these(ch: Dictionary, gone: Array) -> String:
 	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
+	_used_up(ch, gone, true)
 	return _conds_after(ch, gone, my_turn != "")
 
 # An Undo of an end. What's on again by now (cast or drunk since) stays the new one; a potion that does something else
@@ -713,6 +834,10 @@ static func end_these(ch: Dictionary, gone: Array) -> String:
 # end brought goes with it.
 static func undo_end(ch: Dictionary, back: Array) -> void:
 	back = back.filter(func(r): return not all_on(ch).any(func(x): return str(x.get("key", "")) == str(r.get("key", "")) or (str(x.get("kind", "")) == str(r.get("kind", "")) and str(r.get("kind", "")) != "switch" and str(x.get("fam", x.get("name", ""))) == str(r.get("fam", r.get("name", ""))) and str(x.get("from", "")) == str(r.get("from", "")) and (str(r.get("kind", "")) != "potion" or _does_same(x, r)))))
+	for r in back.filter(func(x): return str(x.get("kind", "")) == "switch"):  # its time not used, no wait
+		_time(ch, str(r.get("id", "")), -int(U.num(r.get("spent"))))
+		r.erase("spent")
+		_put(ch, all_on(ch).filter(func(x): return str(x.get("key", "")) != "wait:" + str(r.get("id", ""))))
 	var tired := records(ch).filter(func(x): return x.get("tired", false) and back.any(func(r): return str(x.name) == "Lethargy (%s ended)" % str(r.get("name", ""))))
 	_put(ch, all_on(ch).filter(func(x): return not (x in tired)) + back)
 	_conds_after(ch, tired, false)
@@ -726,12 +851,13 @@ static func undo_end(ch: Dictionary, back: Array) -> void:
 # ends that); a short one (an hour) what lasts an hour or less, and the switches (a flame put out, boots stopped).
 static func rest(ch: Dictionary, long: bool) -> void:
 	var gone := all_on(ch).filter(func(r): return (str(r.get("kind", "")) == "switch" and not entry_of(ch, r).get("stays", false)) or float(r.get("hours", 0)) <= (8.0 if long else 1.0) or (long and r.get("slept", false)))
-	gone = gone.filter(func(r): return str(r.get("kind", "")) != "light" and not (str(r.get("kind", "")) == "coat" and int(r.get("rounds", 0)) == 0))  # an injury poison stays on its weapon till it's delivered, a torch burns by the clock (core/gear_use.gd)
+	gone = gone.filter(func(r): return not (str(r.get("kind", "")) in ["light", "wait"]) and not (str(r.get("kind", "")) == "coat" and int(r.get("rounds", 0)) == 0))  # an injury poison stays on its weapon till it's delivered, a torch burns by the clock (core/gear_use.gd)
 	if long:
 		for r in all_on(ch):
 			r["slept"] = true
 	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
 	_conds_after(ch, gone, false)  # an hour of rest: its lethargy long over
+	_time_rest(ch, long)
 
 # You attacked, cast a spell or dealt damage: Invisibility that ends on it ends. Names ended.
 static func broken_by(ch: Dictionary, what: String) -> Array:
@@ -1028,6 +1154,8 @@ static func time_line(ch: Dictionary, r: Dictionary, fight_id := "", round := -1
 		if left <= 0:
 			return "until your turn"
 		return "%d round%s left" % [left, "" if left == 1 else "s"]
+	if int(U.num(r.get("secs"))) > 0:  # what's left of its time in all, its rounds counted whether or not the DM uses the clock
+		return "%s left" % Clock.left_words(int(U.num(r.secs)) - _ran(ch, r))
 	var k := "item:" + str(r.get("key", ""))
 	var secs := Clock.item_secs(r)
 	if secs > 0 and Clock.holds(ch, k):  # the DM's game clock

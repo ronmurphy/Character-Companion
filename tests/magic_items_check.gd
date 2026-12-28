@@ -10,10 +10,12 @@ const ItemRules := preload("res://core/item_rules.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const ItemSpells := preload("res://core/item_spells.gd")
 const GearUse := preload("res://core/gear_use.gd")
+const Clock := preload("res://core/clock.gd")
+const Bonus := preload("res://core/bonus.gd")
 const HealTo := preload("res://core/heal_to.gd")
 const Effects := preload("res://core/effects.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 201
+const ALL_OF_THEM := 260
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -29,9 +31,11 @@ func _run() -> void:
 	_worn()
 	_review()
 	_small_ones()
+	_time_in_all()
 	await _table()
 	await _review_table()
 	await _small_ones_table()
+	await _time_in_all_table()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -696,3 +700,206 @@ func _small_ones_table() -> void:
 	await _frames()
 	net.role = ""
 	net.fight = {}
+
+# ---------- a switch's time in all, its wait, a second use (2026-12-28) ----------
+
+# The clock at e (on: the DM uses it), as a device's look at it does (core/table_net.gd _clock_tick).
+func _at(ch: Dictionary, e: int, on := true, fighting := false) -> Array:
+	var c := {"id": "k", "e": e, "off": 0, "on": on, "u": 0}
+	Clock.time_back(ch, c)
+	return Clock.run_out(ch, c, fighting).map(func(r): return str(r.name))
+
+func _time_in_all() -> void:
+	for y in ["2014", "2024"]:
+		# Boots of Speed: 10 minutes in all.
+		var c := hero("Fighter", 5, [], y)
+		var id := add(c, "Boots of Speed")
+		var it = Play.item(c, id)
+		var e: Dictionary = ItemPlay.switches(c)[0].e
+		var left := func() -> int: return ItemPlay.time_left(c, id, e)
+		var row := func() -> Dictionary: return Bonus.options(c, Rules.compute(c)).filter(func(x): return str(x.get("item", "")) == id)[0]
+		ok(y + " Boots of Speed: 10 minutes, nothing said before they're used", left.call() == 600 and str(row.call().note) == "" and row.call().ok)
+		_at(c, 100, false, true)
+		ItemPlay.set_switch(c, it, true, "f", 1)
+		_at(c, 100, false, true)
+		_at(c, 118, false, true)
+		ok("…3 rounds of a fight: 18 seconds, whether or not the DM uses the clock", left.call() == 582 and ItemPlay.time_line(c, ItemPlay.records(c)[0]) == "10m left", [left.call(), ItemPlay.records(c)])
+		ItemPlay.set_switch(c, it, false, "f", 4)
+		ok("…off: those are used", left.call() == 582 and ItemPlay.records(c).is_empty(), c.state)
+		_at(c, 400, false, true)
+		ok("…and no more while they're off", left.call() == 582)
+		ItemPlay.set_switch(c, it, true, "f", 5)
+		ok("…on again: from there", left.call() == 582, left.call())
+		_at(c, 400)
+		_at(c, 700)
+		ok("…5 of the DM's minutes on", left.call() == 282 and str(row.call().note) == "5m left of its 10 minutes.", [left.call(), row.call()])
+		Play.set_equipped(c, id, false)
+		ItemPlay.prune(c, "")
+		Play.set_equipped(c, id, true)
+		ok("…in the pack: off, its time used all the same", left.call() == 282 and not ItemPlay.is_on(c, id), c.state)
+		ItemPlay.set_switch(c, it, true)
+		_at(c, 1000)
+		ok("…the clock ends them when their time is up", _at(c, 1282) == ["Boots of Speed"] and left.call() == 0 and not ItemPlay.is_on(c, id), c.state)
+		var said := ItemPlay.set_switch(c, it, true)
+		ok("…then no more: it says why, and the turn's button is grey", said == "No time left: its 10 minutes are used up. A long rest brings them back." and not ItemPlay.is_on(c, id) and not row.call().ok and str(row.call().note) == said, [said, row.call()])
+		_at(c, 1200)
+		ok("…the DM takes time back: on, with what they had", ItemPlay.is_on(c, id) and left.call() == 82, [left.call(), c.state])
+		_at(c, 1300)
+		ok("…and up again", left.call() == 0 and not ItemPlay.is_on(c, id), c.state)
+		Play.short_rest(c)
+		ok("…not back with a short rest", left.call() == 0)
+		Play.long_rest(c)
+		ok("…a long rest brings all of it", left.call() == 600 and not c.state.has("itemTime"), c.state)
+
+		# Wings of Flying: once folded, not for 1d12 hours.
+		var w := hero("Fighter", 5, [], y)
+		var wid := add(w, "Wings of Flying")
+		var wings = Play.item(w, wid)
+		var hours := {}
+		for k in 200:
+			ItemPlay.set_switch(w, wings, true, "f", 1)
+			ItemPlay.set_switch(w, wings, false, "f", 2)
+			hours[int(ItemPlay.waiting(w, wid).hours)] = true
+			ItemPlay.end(w, "wait:" + wid)
+		var all := hours.keys()
+		all.sort()
+		ok(y + " Wings of Flying folded: 1d12 hours", all == range(1, 13), all)
+		ItemPlay.set_switch(w, wings, true)
+		ItemPlay.set_switch(w, wings, false)
+		ok("…a slip out of a fight, off again at once: no wait", ItemPlay.waiting(w, wid).is_empty() and ItemPlay.switch_no(w, wid, ItemPlay.switches(w)[0].e) == "")
+		ItemPlay.set_switch(w, wings, true, "f", 1)
+		ItemPlay.set_switch(w, wings, false, "f", 2)
+		ItemPlay.waiting(w, wid)["hours"] = 10.0
+		said = ItemPlay.set_switch(w, wings, true, "f", 3)
+		ok("…asked for sooner: not yet, and why", said.begins_with("Not yet: it needs 1d12 hours after each use (10 hours") and not ItemPlay.is_on(w, wid), said)
+		Play.short_rest(w)
+		ok("…a short rest is an hour of it", float(ItemPlay.waiting(w, wid).hours) == 9.0, ItemPlay.waiting(w, wid))
+		Play.long_rest(w)
+		ok("…a long one 8", float(ItemPlay.waiting(w, wid).hours) == 1.0, ItemPlay.waiting(w, wid))
+		Play.short_rest(w)
+		ok("…then they spread again", ItemPlay.waiting(w, wid).is_empty() and ItemPlay.set_switch(w, wings, true, "f", 9) == "" and ItemPlay.is_on(w, wid))
+		_at(w, 5000)
+		_at(w, 5000 + 3600 + 600)  # the DM's step goes 10 minutes past their hour
+		var wait: Dictionary = ItemPlay.waiting(w, wid)
+		wait["hours"] = 3.0
+		ok("…by the DM's clock: their hour up, the wait from then", not ItemPlay.is_on(w, wid) and _at(w, 5000 + 3600 * 4 - 60).is_empty() and _at(w, 5000 + 3600 * 4) == ["Wings of Flying (folded)"], w.state)
+		ItemPlay.set_switch(w, wings, true, "f", 9)
+		_at(w, 30000)
+		_at(w, 30000 + 3600)
+		_at(w, 30000 + 600)
+		ok("…the DM takes time back: spread, and no wait", ItemPlay.is_on(w, wid) and ItemPlay.waiting(w, wid).is_empty(), w.state)
+
+		# A Ring of X-ray Vision: again before a long rest, a DC 15 CON save or a level of exhaustion.
+		var got := {"saved": 0, "tired": 0, "wrong": []}
+		for k in 60:
+			var x := hero("Fighter", 5, [], y)
+			var rid := add(x, "Ring of X-ray Vision")
+			var ring = Play.item(x, rid)
+			var first := ItemPlay.set_switch(x, ring, true, "f", 1)
+			ItemPlay.set_switch(x, ring, false, "f", 2)
+			var note := ItemPlay.switch_note(x, rid, ItemPlay.switches(x)[0].e)
+			said = ItemPlay.set_switch(x, ring, true, "f", 3)
+			var bad: bool = said.contains("failed")
+			got["tired" if bad else "saved"] += 1
+			if first != "" or not note.contains("DC 15 CON save") or not said.contains("vs DC 15") or Play.exhaustion(x) != (1 if bad else 0) or not ItemPlay.is_on(x, rid):
+				got.wrong.append([first, note, said, Play.exhaustion(x)])
+			ItemPlay.set_switch(x, ring, false, "f", 3, true)
+			if Play.exhaustion(x) != 0 or int(x.state.itemTime[rid]) != 1:
+				got.wrong.append(["the Undo", said, x.state])
+			Play.long_rest(x)
+			if ItemPlay.set_switch(x, ring, true, "f", 1) != "":
+				got.wrong.append(["after a long rest", x.state])
+		ok(y + " Ring of X-ray Vision: free once, then a DC 15 CON save or exhaustion; the Undo takes it back, a long rest frees it", got.wrong.is_empty() and got.saved > 5 and got.tired > 5, [got.saved, got.tired, got.wrong.slice(0, 2)])
+
+	# 2014's Winged Boots: 4 hours, a minute a flight at least, 2 hours back.
+	var b := hero("Fighter", 5, [], "2014")
+	var bid := add(b, "Winged Boots")
+	var boots = Play.item(b, bid)
+	var be: Dictionary = ItemPlay.switches(b)[0].e
+	ItemPlay.set_switch(b, boots, true, "f", 1)
+	ItemPlay.set_switch(b, boots, false, "f", 1)
+	ok("2014 Winged Boots: a short flight takes a minute of the 4 hours", ItemPlay.time_left(b, bid, be) == 4 * 3600 - 60, b.state)
+	ItemPlay.set_switch(b, boots, true)
+	_at(b, 0)
+	_at(b, 3 * 3600)
+	ItemPlay.records(b)[0]["at"] = 0
+	ItemPlay.set_switch(b, boots, false)
+	ok("…3 hours by the DM's clock", ItemPlay.time_left(b, bid, be) == 3600 - 60, b.state)
+	Play.long_rest(b)
+	ok("…a long rest brings 2 hours back", ItemPlay.time_left(b, bid, be) == 3 * 3600 - 60, b.state)
+	Play.long_rest(b)
+	ok("…no more than the 4", ItemPlay.time_left(b, bid, be) == 4 * 3600, b.state)
+	b.items.clear()
+	b.state["itemTime"] = {bid: 50}
+	Play.long_rest(b)
+	ok("…boots given away: forgotten", not b.state.has("itemTime"))
+
+# The same at the table: the turn's list, its Undo, the Status card, and a fight's rounds.
+func _time_in_all_table() -> void:
+	var net = Net.get_net(self)
+	var me := hero("Fighter", 5, [], "2024")
+	var bid := add(me, "Boots of Speed")
+	var wid := add(me, "Wings of Flying")
+	table_of(net, me)
+	net.lock_off = true
+	net.clock = {"id": "k", "e": 600, "off": 0, "on": false, "u": 0, "undo": 0, "tag": "", "at": 0}
+	net._clock_anchor(net.fight)
+	while str(net.fight.cur) != "eri":
+		Fight.next(net.fight)
+	var sh = load("res://ui/sheet.gd").new().setup(me)
+	root.add_child(sh)
+	await _frames()
+	var strip = load("res://ui/turn_ui.gd").new()
+	root.add_child(strip)
+	strip.set_character(me, "obsidian")
+	strip.active = true
+	strip.net = net
+	await _frames()
+	var boots: Dictionary = ItemPlay.switches(me).filter(func(w): return str(w.id) == bid)[0].e
+	strip.through_turn("item", bid, true)
+	await _frames()
+	ok("the boots on, by the turn's bonus action", ItemPlay.is_on(me, bid) and net.my_turn().get("bonus", false) == true, net.my_turn())
+	net._clock_tick()
+	var r0 := int(net.fight.round)
+	while int(net.fight.round) < r0 + 2 or str(net.fight.cur) != "eri":
+		Fight.next(net.fight)
+	net._clock_tick()
+	ok("…2 rounds later: 12 seconds used", ItemPlay.time_left(me, bid, boots) == 588, [ItemPlay.time_left(me, bid, boots), me.state])
+	net.turn = {}
+	strip.through_turn("item", wid, true)
+	await _frames()
+	ok("the wings spread, by the action", ItemPlay.is_on(me, wid) and net.my_turn().get("action", false) == true)
+	strip._bonus_undo("act_undo")
+	await _frames()
+	ok("…\"Not used after all\": folded, and no wait", not ItemPlay.is_on(me, wid) and ItemPlay.waiting(me, wid).is_empty() and not net.my_turn().get("action", false), me.state)
+	strip.through_turn("item", wid, true)
+	net.turn = {}
+	strip.through_turn("item", wid, false)
+	await _frames()
+	ok("…folded away: the wait begins", not ItemPlay.is_on(me, wid) and not ItemPlay.waiting(me, wid).is_empty())
+	strip._bonus_undo("act_undo")
+	await _frames()
+	ok("…not after all: spread again, no wait", ItemPlay.is_on(me, wid) and ItemPlay.waiting(me, wid).is_empty(), me.state)
+	net.turn = {}
+	ItemPlay.set_switch(me, Play.item(me, wid), false, str(net.fight.get("id", "")), 1)
+	strip.through_turn("item", wid, true)
+	await _frames()
+	ok("…tapped while they wait: no action used", not ItemPlay.is_on(me, wid) and not net.my_turn().get("action", false), net.my_turn())
+	var v := VBoxContainer.new()
+	root.add_child(v)
+	sh._fill_status_menu(v)
+	await _frames()
+	ok("the Status card: the boots' time left, and how long the wings wait", _label("Boots of Speed · 10m left") != null and _label_with("Wings of Flying · not for ") != null, _labels(v).map(func(l): return str(l.text)))
+	tap(_up(_label_with("Wings of Flying · not for ")))
+	await _frames()
+	ok("…a tap on the wings says it, with End it", _label("End it") != null and _label_with("can't be used again until this is over") != null)
+	tap(_up(_label("End it")))
+	await _frames()
+	ok("…ended by hand: they can be spread", ItemPlay.waiting(me, wid).is_empty())
+	v.queue_free()
+	strip.queue_free()
+	sh.queue_free()
+	await _frames()
+	net.role = ""
+	net.fight = {}
+	net.clock = {}

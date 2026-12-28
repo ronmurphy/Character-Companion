@@ -457,7 +457,7 @@ func status_list() -> Array:
 	# Items in play (core/item_play.gd): switched on, or drunk and lasting. What has run out goes first.
 	if ItemPlay.prune(ch, _fight_id(), _fight_round()).size() or ItemPlay.conc_check(ch, Play.concentration(ch)).size():
 		_changed_quiet.call_deferred()
-	for r in ItemPlay.records(ch):
+	for r in ItemPlay.records(ch).filter(func(x): return str(x.kind) != "wait"):  # (Wings of Flying folded: on the Status card)
 		var word := str(ItemPlay.entry_of(ch, r).get("state", "")) if str(r.kind) == "switch" else ItemPlay.time_line(ch, r, _fight_id(), _fight_round())
 		out.append({"key": "effect", "name": str(r.name) + ((": " + word) if word != "" else ""), "col": FX_COL, "info": _item_on_info.bind(str(r.key))})
 	var shp := Play.shape(ch)
@@ -741,7 +741,14 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 			var free_it := func():
 				item_switch(str(w.id), not w.on)
 				_fill_status_menu(v)
-			var sw_chip := _toggle(str(w.name), w.on, FX_COL, func():
+			# Its time left once some is used, or its wait (a tap: how long, with End it).
+			var wait: Dictionary = ItemPlay.waiting(ch, str(w.id)) if not w.on else {}
+			var had := ItemPlay.switch_note(ch, str(w.id), w.e) if (w.e as Dictionary).has("in_all") else ""
+			var tl := "not for " + ItemPlay.time_line(ch, wait).trim_suffix(" left") if not wait.is_empty() else (Clock.left_words(ItemPlay.time_left(ch, str(w.id), w.e)) + " left" if had != "" else "")
+			var sw_chip := _toggle(str(w.name) + ((" · " + tl) if tl != "" else ""), w.on, FX_COL, func():
+				if not wait.is_empty():
+					_item_on_info(str(wait.key))
+					return
 				# In a fight, through the turn: what the item takes (a bonus action, an action), the turn
 				# lock (ui/turn_ui.gd through_turn, the UI audit #9). A hold: just switch it.
 				if _through_turn("item", str(w.id), not w.on):
@@ -1102,7 +1109,7 @@ func item_switch(id: String, on: bool) -> String:
 		_rod_form(id)
 	_status_saved()
 	_changed()
-	if said.begins_with("No charges"):
+	if on and not ItemPlay.is_on(ch, id):  # no charges, no time left, a wait
 		_toast(str(it.name), said, "")
 		return said
 	var e := ItemPlay.switch_entry(ItemPlay.switch_fam(str(it.name)), ItemPlay.year_of(ch))

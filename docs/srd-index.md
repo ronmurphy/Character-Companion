@@ -2,7 +2,7 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1600 rules: 1155 done, 224 at the table (nothing to build), 221 left. 83% done.**
+**1600 rules: 1159 done, 224 at the table (nothing to build), 217 left. 84% done.**
 
 ## What's left, the ones a table meets most first
 
@@ -16,7 +16,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Silence** (missing, large, with: darkness): The 20-ft sphere can't be placed or drawn; who's wholly in it isn't Deafened or immune to thunder, and a spell with a V component isn't stopped there. [spells-2](srd/spells-2.md)
 - [ ] **Conjure Animals** (partly, large, with: summon tokens): 2014: no beasts are chosen or put on the map (1, 2, 4 or 8, more with higher slots). 2024: no Large pack token to move 30 ft with you, and no advantage on STR saves within 5 ft of it. [spells-3](srd/spells-3.md)
 
-### Sometimes (64)
+### Sometimes (62)
 
 - [ ] **Alignment: one of nine, or unaligned** (missing, small, with: character details): The creator writes alignment null and never asks; needs a pick of the nine or unaligned, shown on the sheet (only Spirit Guardians reads it, core/srd_spells.gd:172). [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **An exotic or secret language, if the DM allows it** (missing, small, with: character details): The creator's language picks are the standard ones only; offer RARE's list too, marked "if the DM allows it" (class features already do, core/maker.gd:1354). [01-making-a-character](srd/01-making-a-character.md)
@@ -32,12 +32,10 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Save DCs and damage by level: 10–11, 12–15, 16–20; 1d10 to 24d10** (missing, small, with: traps): Call a save and Hurt offer no trap severity (setback, dangerous, deadly) that fills in the DC and the damage dice for the party's level (2014). [12-dms-part](srd/12-dms-part.md)
 - [ ] **Disarming: thieves' tools (2014); Sleight of Hand (2024's needle)** (partly, small, with: traps): The DM can call a DEX (Sleight of Hand) check, but not one with thieves' tools: the tools' proficiency (and 2024's advantage for both) counts only at a lock, not to disarm a trap. [12-dms-part](srd/12-dms-part.md)
 - [ ] **Values by rarity (100 to 200,000 gp)** (missing, small, with: item values): No value by rarity is shown or used: sells_for gives nothing for a magic item (2024 p. 206: 100, 400, 4,000, 40,000, 200,000 gp; half for one used up). [13-magic-items](srd/13-magic-items.md)
-- [ ] **Boots of Speed** (partly, small, with: item time used up): The 10 minutes in all aren't counted: the switch can go on again and again before a long rest. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Carpet of Flying** (missing, small, with: item switches): No switch that gives a flying speed (80, 60, 40 or 30 ft) by the size the DM picks. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Potion of Animal Friendship: 2014 the spell at will for an hour, DC 13; 2024 once, at level 3** (missing, small): Drinking it gives nothing to cast: 2014 Animal Friendship, DC 13, at will for an hour; 2024 once, as level 3. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Ring of Free Action: difficult terrain; no magic slows, paralyzes or restrains you** (partly, small, with: Freedom of Movement): Rough ground works; magic that paralyzes, restrains or slows its wearer is still put on without a word (the oil and the spell Freedom of Movement lack the same). [13-magic-items](srd/13-magic-items.md)
 - [ ] **… its sunlight, 15 ft and 15 more** (missing, small, with: item lights): With the blade out it isn't offered as a light of the token (15 ft of sunlight, 15 dim). [13-magic-items](srd/13-magic-items.md)
-- [ ] **… 2014's 4 hours in all, 2 back for every 12** (partly, small, with: item time used up): 2014: the 4 hours of flight, and the 2 that come back for every 12 unused, aren't counted. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Shining Smite** (partly, small, with: dice marks): Advantage on attacks against the target is only words: put a mark on it as Faerie Fire's Outlined does (core/fight.gd:1066) while the caster concentrates; the 5 ft of light isn't on its token. [spells-2](srd/spells-2.md)
 - [ ] **…with more coins and magic items from level 5 (a guide for the DM)** (missing, medium): A character made at level 5+ gets level 1's gear only; offer 2024's table (500 GP + 1d10 x 25 at 5-10, 5,000 and 20,000 higher, and how many magic items) as a DM's guide. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Large Form: Large, advantage on Strength checks, 10 ft more, 10 minutes** (partly, medium, with: token size): The token stays Medium on the map: a player's token takes its size from its art, not from core/grapple.gd size_now, so its space and reach don't grow (Enlarge and Reduce the same). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
@@ -83,7 +81,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Polymorph** (partly, large, with: beast shape): The save and words are right; a player (or a creature) made a beast doesn't get its stat block, attacks, hit points and token: open the Wild Shape list by CR for whoever it's cast on, no use spent, and end it at 0 HP (2014) or no temporary HP (2024). [spells-4](srd/spells-4.md)
 - [ ] **Wall of Fire** (partly, large, with: wall on the map): Everyone it appears on is ticked now, not one; the players too, each with their own save (2026-12-27); still lacking: the line or ring placed and drawn on the map. [spells-4](srd/spells-4.md)
 
-### Rare (150)
+### Rare (148)
 
 - [ ] **After level 20: a feat for every 30,000 XP (the DM may)** (missing, small): Nothing counts 30,000 XP steps above 355,000 or offers the feat. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Traits, ideals, bonds, flaws, with the Acolyte's tables** (missing, small, with: character details): The Notes pages are there; no tables to roll or pick traits, ideals, bonds and flaws from (the Acolyte's are the only ones in the free rules). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
@@ -126,7 +124,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **… advantage on elementals, they have disadvantage on you** (missing, small, with: elemental ring, worn): No advantage on attacks against elementals (2014 its own plane's), and none of theirs at disadvantage in against_you. [13-magic-items](srd/13-magic-items.md)
 - [ ] **… 2024 Elemental Compulsion, WIS DC 18** (missing, small, with: item powers): No action that sends an elemental within 60 ft a DC 18 WIS save or Charmed until your next turn (a POWERS row, 2024). [13-magic-items](srd/13-magic-items.md)
 - [ ] **Ring of Regeneration: 1d6 each 10 minutes** (missing, small, with: healing by the clock): No 1d6 hit points for each 10 minutes of the DM's clock or of a rest. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Ring of X-ray Vision: a minute** (partly, small, with: item time used up): On again before a long rest asks for nothing: a CON DC 15 or 1 Exhaustion. [13-magic-items](srd/13-magic-items.md)
 - [ ] **… WIS DC 15 or Stunned** (partly, small, with: item powers): Switching it on doesn't send the WIS DC 15 or Stunned for those in the 30 ft of bright light to the DM. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Rod of Lordly Might: a + 3 mace, battleaxe, spear; a flaming blade** (partly, small, with: item lights): The forms work; going straight from one button to another takes a bonus action more (by way of the mace), and the fiery blade's 40 and 40 ft isn't a light. [13-magic-items](srd/13-magic-items.md)
 - [ ] **… spell attacks have disadvantage against you** (partly, small): The card tells it now for 2014's "Spell Attack"; a 2024 block's "Ranged Attack Roll" isn't seen as one there, though spell_hit (ui/dm_card.gd:823) already works it out by the ruling in srd-rulings.md: use it. [13-magic-items](srd/13-magic-items.md)
@@ -135,7 +132,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Thunderous Greatclub: Strength 20, 1d8 thunder** (partly, small, with: item powers): Strength 20 and the 1d8 work; the clap (30-ft cone, STR DC 15 or Prone) and the quake (50 ft, DEX DC 20 or Prone) aren't POWERS rows. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Tomes of Clear Thought, Leadership, Understanding: + 2 (2014 the most too; 2024 30 at most)** (missing, small, with: score books): No "read it" that adds 2 to the score (2014 its most goes up 2 too; 2024 30 at most); by hand. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Wand of Binding, 2014: a charge for advantage on a save or an escape** (partly, small, with: item on the reroll card): The charge and the reaction go; the advantage on the save or the check to escape is by hand: offer it on that save's card. [13-magic-items](srd/13-magic-items.md)
-- [ ] **… then not for 1d12 hours** (partly, small, with: item time used up): Folded, the wings can come out again at once: roll 1d12 hours and refuse until then. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Steadfast, Dark Devotion, Brave (frightened)** (partly, small): Brave and Dark Devotion count in the save; Steadfast doesn't: a 2014 bearded devil can still be Frightened with an ally within 30 ft that it sees. [14-monsters](srd/14-monsters.md)
 - [ ] **Incorporeal Movement: 1d10 force if it ends inside something** (partly, small, with: trait reminders): It passes through creatures and the DM may drag it through walls; the 5 (1d10) force when its turn ends inside something isn't said or rolled. [14-monsters](srd/14-monsters.md)
 - [ ] **Sunlight's disadvantage on Perception; 2024 all checks** (missing, small, with: sunlight): In sunlight its Perception check (2014, sight) or every check (2024) is rolled plain, and the word on its card speaks of attacks only. [14-monsters](srd/14-monsters.md)
@@ -245,7 +241,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - crafting: 6
 - character details: 5
 - darkness: 4
-- item time used up: 4
 - mounts: 4
 - tools: 4
 - absorb a spell: 3
@@ -1135,7 +1130,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [13. Magic items: the rules, the list, A to Z, sentient items, the artifact](srd/13-magic-items.md)
 
-219 done, 57 at the table, 76 left.
+223 done, 57 at the table, 72 left.
 
 - [ ] Who may: a class, a spellcaster, a dwarf
 - [ ] You can't end a cursed item's
@@ -1152,7 +1147,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Bead of Force
 - [ ] Belt of Dwarvenkind
 - [ ] … the curse: disadvantage with other weapons, DC 15 or berserk
-- [ ] Boots of Speed
 - [ ] Bowl, Brazier, Censer: an elemental
 - [ ] Candle of Invocation
 - [ ] Cape of the Mountebank
@@ -1191,7 +1185,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Ring of Regeneration: 1d6 each 10 minutes
 - [ ] … Lightning Spheres (2 charges), Shooting Stars (5d4, DC 15; 2014 fire, 2024 radiant)
 - [ ] Ring of Spell Storing: 5 levels
-- [ ] Ring of X-ray Vision: a minute
 - [ ] … WIS DC 15 or Stunned
 - [ ] Rod of Absorption: a reaction, 50 levels, slots from them
 - [ ] … Protective Aura: + 1 AC and saves for you and friends, 10 minutes, once a dawn
@@ -1211,8 +1204,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Tomes of Clear Thought, Leadership, Understanding: + 2 (2014 the most too; 2024 30 at most)
 - [ ] Wand of Binding, 2014: a charge for advantage on a save or an escape
 - [ ] … friends within 30 ft too; nobody sleeps through it
-- [ ] … 2014's 4 hours in all, 2 back for every 12
-- [ ] … then not for 1d12 hours
 - [x] Attunement: without it only the item's nonmagical benefits
 - [x] Three at most
 - [x] Never two copies of one item
@@ -1253,6 +1244,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Berserker Axe: + 1, a hit point a level
 - [x] Boots of Elvenkind
 - [x] Boots of Levitation
+- [x] Boots of Speed
 - [x] Boots of Striding and Springing
 - [x] Boots of the Winterlands
 - [x] Bracers of Archery
@@ -1375,6 +1367,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Ring of Three Wishes: 3 charges, never back
 - [x] Ring of Warmth: 2014 resists cold; 2024 2d8 off cold damage
 - [x] Ring of Water Walking: 2014 you stand on liquid; 2024 the spell on you
+- [x] Ring of X-ray Vision: a minute
 - [x] Robe of Eyes: Perception, darkvision 120; 2024 truesight 120
 - [x] Robe of Scintillating Colors: a charge, disadvantage against you
 - [x] … "until the end of your next turn"
@@ -1430,7 +1423,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Wind Fan: Gust of Wind, DC 13
 - [x] … again before dawn, 20% more each time that it tears
 - [x] Winged Boots: 2014 as you walk; 2024 a charge, 30 ft, an hour
+- [x] … 2014's 4 hours in all, 2 back for every 12
 - [x] Wings of Flying: 60 ft, an hour
+- [x] … then not for 1d12 hours
 - [x] Orb of Dragonkind: 7 charges, 1d4 + 3 back, DC 18, its five spells
 - A short rest to attune (at the table)
 - It ends: 100 ft for a day, someone else attunes (at the table)

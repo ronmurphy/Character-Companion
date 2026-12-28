@@ -277,3 +277,7 @@ Look here before reporting or changing one of these. A choice stands until the o
   staff, rod or orb isn't asked about: taking it out is your turn's one free object.
 - **A spell copied from a scroll**: the Arcana check comes first. The scroll is used up either way (both books say so);
   the gold and hours are paid only when it works, which the books leave open.
+- **An item's time in all** (Boots of Speed, 2014's Winged Boots) is counted by a fight's rounds and the DM's clock, never by
+  the real time at the table. Without either, nothing is counted.
+- **2014's Winged Boots, "2 hours for every 12 they aren't in use"**: a long rest brings 2 hours back.
+- **Wings of Flying's 1d12 hours** without the DM's clock: a short rest is 1 of them, a long rest 8.

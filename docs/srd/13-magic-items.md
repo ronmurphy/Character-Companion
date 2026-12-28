@@ -98,7 +98,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | … the curse: disadvantage with other weapons, DC 15 or berserk | p. 211 | p. 213 | Text |  | **missing**: No disadvantage on attacks with other weapons, and no DC 15 Wisdom save, asked when another creature damages you, or you go berserk. [M · rare · cursed items] |
 | Boots of Elvenkind | p. 212 | p. 213 | Advantage on Stealth | item_rules | right |
 | Boots of Levitation | p. 212 | p. 213 | Levitate on you, at will | item_play | right |
-| Boots of Speed | p. 212 | p. 214 | Speed doubled, opportunity attacks; the 10 minutes in all aren't counted | item_play | **partly**: The 10 minutes in all aren't counted: the switch can go on again and again before a long rest. [S · sometimes · item time used up] |
+| Boots of Speed | p. 212 | p. 214 | Speed doubled, opportunity attacks; its 10 minutes counted by the fight's rounds and the DM's clock (`core/item_play.gd` in_all) | item_play, magic_items | **fixed** |
 | Boots of Striding and Springing | p. 212 | p. 214 | Speed 30, never slowed; the jump with the sheet's speeds (`core/play.gd jumps`) | item_rules, moves | right |
 | Boots of the Winterlands | p. 212 | p. 214 | Cold resistance; ice is the DM's | item_rules | right |
 | Bowl, Brazier, Censer: an elemental | p. 212–213 | p. 214–215 | Text: nothing on the map, no once a dawn |  | **missing**: No action that puts the elemental on the map for an hour, and no once a dawn (Bowl, Brazier, Censer). [M · rare · summon tokens] |
@@ -285,7 +285,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Ring of Three Wishes: 3 charges, never back | p. 238 | p. 239 | `core/item_spells.gd` | | right, no check |
 | Ring of Warmth: 2014 resists cold; 2024 2d8 off cold damage | p. 238 | p. 239 | `WORN` | item_rules | right |
 | Ring of Water Walking: 2014 you stand on liquid; 2024 the spell on you | p. 238 | p. 239 | 2024 cast; 2014 text | | right, no check |
-| Ring of X-ray Vision: a minute | p. 238 | p. 239–240 | `SWITCHES`; the CON DC 15 or Exhaustion for a second use is words | item_play | **partly**: On again before a long rest asks for nothing: a CON DC 15 or 1 Exhaustion. [S · rare · item time used up] |
+| Ring of X-ray Vision: a minute | p. 238 | p. 239–240 | `SWITCHES`; again before a long rest: the app rolls the CON save, DC 15, or a level of exhaustion (again_dc) | item_play, magic_items | **fixed** |
 | Robe of Eyes: Perception, darkvision 120; 2024 truesight 120 | p. 238 | p. 240 | `WORN` | | right, no check |
 | … 2014 sees the invisible, 120 ft | p. 238 | | Text | | at the table |
 | Robe of Scintillating Colors: a charge, disadvantage against you | p. 238 | p. 240 | `SWITCHES` | item_play | right |
@@ -373,9 +373,9 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Wind Fan: Gust of Wind, DC 13 | p. 250 | p. 253 | `core/item_spells.gd` | | right, no check |
 | … again before dawn, 20% more each time that it tears | p. 250–251 | p. 253 | A d100 as you cast it again (`ui/sheet.gd cast_from_item`): torn, it's gone, and the action with it | magic_items | **fixed** |
 | Winged Boots: 2014 as you walk; 2024 a charge, 30 ft, an hour | p. 251 | p. 253 | `SWITCHES` | item_play, item_rules | right |
-| … 2014's 4 hours in all, 2 back for every 12 | p. 251 |  | Words |  | **partly**: 2014: the 4 hours of flight, and the 2 that come back for every 12 unused, aren't counted. [S · sometimes · item time used up] |
+| … 2014's 4 hours in all, 2 back for every 12 | p. 251 |  | Counted as the Boots of Speed's, a minute a flight at least; a long rest brings 2 hours back (srd-rulings.md) | magic_items | **fixed** |
 | Wings of Flying: 60 ft, an hour | p. 251 | p. 253 | `SWITCHES` | item_play | right |
-| … then not for 1d12 hours | p. 251 | p. 253 | Words: on again at once |  | **partly**: Folded, the wings can come out again at once: roll 1d12 hours and refuse until then. [S · rare · item time used up] |
+| … then not for 1d12 hours | p. 251 | p. 253 | A wait begins when they fold, by the DM's clock or the rests (wait_dice) | magic_items | **fixed** |
 
 ## Sentient items and the artifact
 
@@ -394,7 +394,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 4. An item's reaction: the Staff of Charming, the Acrobat's + 5 AC.
 5. Summons on the map: the Bag of Tricks, the elementals, the Python, the berserkers. The Carpet's speed.
 6. The other curses (the Berserker Axe, Demon Armor), and who may attune.
-7. The Defender's AC; Boots of Speed's 10 minutes.
+7. The Defender's AC.
 8. The helm's other gifts by its gems, and the DM's own number of gems or Wishes (the app rolls them; nothing to type them in).
 9. The Elixir of Health's and the Potion of Vitality's conditions; the Ring of Elemental Command's resistances and speeds; Regeneration;
    Spell Storing; the Rod of Absorption; the tomes and manuals.

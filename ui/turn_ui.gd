@@ -3887,9 +3887,9 @@ func _item_switch(e: Dictionary, kind: String) -> void:
 	_close_pop()
 	if sh == null:
 		return
-	var said: String = sh.item_switch(str(e.item), bool(e.on))
-	if said.begins_with("No charges"):
-		return
+	sh.item_switch(str(e.item), bool(e.on))
+	if bool(e.on) and not ItemPlay.is_on(ch, str(e.item)):
+		return  # (no charges, no time left: said there)
 	var what := "%s: %s" % [str(e.btns[0]), str(e.name)]
 	if kind == "bonus":
 		_bonus_mark("bonus", what)
@@ -4097,10 +4097,11 @@ func _magic_rows() -> Array:
 		var c = Play.item(ch, str(w.id)).get("charges") if Play.item(ch, str(w.id)) is Dictionary else null
 		if int(we.get("charge", 0)) > 0 and c is Dictionary and int(c.get("max", 0)) > 0:
 			line += " %d of %d charges left." % [int(c.max) - int(c.get("used", 0)), int(c.max)]
+		line = (line + " " + ItemPlay.switch_note(ch, str(w.id), we)).strip_edges()
 		var words := K.VB(2, [K.L(str(w.name), t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}),
 			K.L(line, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var go: Control = _chip(str(e.btns[0]), _item_switch.bind(e, "action"), true, 14)
+		var go: Control = _chip(str(e.btns[0]), _item_switch.bind(e, "action"), w.on or ItemPlay.switch_no(ch, str(w.id), we) == "", 14)
 		out.append(K.P({"fill": Color(t.accent, 0.05), "radius": 10, "border": Color(t.accent, 0.25), "bw": 1.0}, K.HB(8, [words, K.center_v(go)]), [10, 6, 8, 6]))
 	# Not ready yet (a Ring of Invisibility not attuned): said, with Attune or Equip.
 	for w in ItemPlay.switch_waits(ch):
@@ -4681,7 +4682,7 @@ func _bonus_undo_said(u: Dictionary, of: String, tu: Dictionary) -> String:
 			var fi := str(net.fight.get("id", "")) if net.in_fight() else ""
 			if ce.get("next_dawn", false) and was:
 				U.dg(Play._state(ch), "itemDawn").erase("sw:" + str(u.switch))  # (off by mistake: no wait for dawn)
-			ItemPlay.set_switch(ch, sw, was, fi, maxi(0, int(net.fight.get("round", 0))) if fi != "" else 0)  # an Animated Shield's rounds in this fight
+			ItemPlay.set_switch(ch, sw, was, fi, maxi(0, int(net.fight.get("round", 0))) if fi != "" else 0, true)  # an Animated Shield's rounds in this fight
 			if charged and not was:
 				sw.charges["used"] = maxi(0, int(sw.charges.get("used", 0)) - int(ce.charge))
 			if (ce.get("dawn", false) or ce.get("next_dawn", false)) and not was:

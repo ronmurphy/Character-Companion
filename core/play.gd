@@ -155,13 +155,10 @@ static func zero_hp(ch: Dictionary) -> Dictionary:
 	if st.get("downRage", false) == true and Effects.has_feature(ch, "Relentless Rage"):
 		var dc := 10 + 5 * int(U.num(st.get("relentless")))
 		st["relentless"] = int(U.num(st.get("relentless"))) + 1
-		var r := roll_d20(ch, "save", "con")
-		var b := int(Rules.compute(ch).saves.con.total) - int(r.minus)
-		var b4 := randi_range(1, 4) if ItemPlay.bless(ch) != "" else 0
-		var total := int(r.d) + b + b4
+		var s := own_save(ch, "con", dc)
 		out.fired = "Relentless Rage"
-		out.said = "Relentless Rage: CON save %d (%d %s %d%s) vs DC %d" % [total, int(r.d), "+" if b >= 0 else "−", absi(b), " + %d Bless" % b4 if b4 > 0 else "", dc]
-		if total >= dc:
+		out.said = "Relentless Rage: " + s.said
+		if s.ok:
 			var hp := 2 * Effects.class_level(ch, "Barbarian") if _rules(ch) == "2024" else 1
 			never_down(ch, hp)
 			out.said += ": %d HP instead of 0" % int(Rules.compute(ch).hitPoints.current)
@@ -175,6 +172,14 @@ static func zero_hp(ch: Dictionary) -> Dictionary:
 		out.said = ("%s; " % out.said if out.said != "" else "") + saved + ": 1 HP instead of 0"
 		out.up = true
 	return out
+
+# A save of their own the app rolls by itself: {ok, said: "CON save 12 (8 + 4) vs DC 15"}.
+static func own_save(ch: Dictionary, ab: String, dc: int) -> Dictionary:
+	var r := roll_d20(ch, "save", ab)
+	var b := int(Rules.compute(ch).saves[ab].total) - int(r.minus)
+	var b4 := randi_range(1, 4) if ItemPlay.bless(ch) != "" else 0
+	var total := int(r.d) + b + b4
+	return {"ok": total >= dc, "said": "%s save %d (%d %s %d%s) vs DC %d" % [ab.to_upper(), total, int(r.d), "+" if b >= 0 else "−", absi(b), " + %d Bless" % b4 if b4 > 0 else "", dc]}
 
 # ---------- a hit, and the same one worked out again ----------
 # rec is the table's record of a hit on them (core/table_net.gd _hits): dmg (what got through), crit, lost (hit points
