@@ -15,7 +15,9 @@ const SeenWalls := preload("res://core/seen_walls.gd")
 const TokenCopy := preload("res://core/token_copy.gd")
 const Themes := preload("res://ui/themes.gd")
 
-const ALL_OF_THEM := 47
+const Hide := preload("res://core/hide.gd")
+
+const ALL_OF_THEM := 64
 var ran := 0
 var failed := 0
 
@@ -143,6 +145,62 @@ func _run() -> void:
 	net._host_message(2, {"t": "face", "file": "another.png", "deg": 90})
 	eq("…not on a map that isn't the table's", by.call("h").facing, 45)
 
+	# ---- the door they stand at and face, under their arrow ----
+	var cards := func() -> int: return mv.find_children("DoorCard", "", true, false).filter(func(x): return not x.is_queued_for_deletion()).size()
+	var shut_cards := func():
+		for x in mv.find_children("DoorCard", "", true, false):
+			x.queue_free()
+		mv._close_pop()
+		await frames(2)
+	var stand := func(c: int, way: int):  # (the host turns whoever has moved since it last sent them round)
+		by.call("e").merge({"c": c, "r": 5}, true)
+		net._send_tokens()
+		by.call("e")["facing"] = way
+	stand.call(11, 0)
+	await settle.call()
+	var over: Vector2 = mv.guards._arrow_at(mv.guards.held()[0])
+	mv._down(over)
+	var took: bool = mv.guards.turning()
+	mv._up(over)
+	await frames(2)
+	ok("a tap on it opens the door's card, and turns nobody", took and cards.call() == 1 and by.call("e").facing == 0 and not mv.guards.turning(), [took, cards.call(), by.call("e").facing])
+	await shut_cards.call()
+	over = mv.guards._arrow_at(mv.guards.held()[0])
+	mv._down(over)
+	mv._move(mv._sq_px(Vector2(11.5, 9.5)), Vector2(0, 60))
+	mv._up(mv._sq_px(Vector2(11.5, 9.5)))
+	eq("…a drag from there still turns them", [by.call("e").facing, cards.call()], [90, 0])
+	var free_: Vector2 = mv.guards._arrow_at(mv.guards.held()[0])
+	mv._down(free_)
+	mv._up(free_)
+	eq("…and a tap with no door there: an eighth of the way round", [by.call("e").facing, cards.call()], [135, 0])
+	stand.call(6, 0)
+
+	# ---- what a player called up ----
+	rec.tokens.append({"id": "st", "name": "Steed", "of": net.my_id(), "steed": true, "art": "warhorse", "size": "Large", "c": 6, "r": 5, "hp": 9, "hp_max": 9})
+	rec.tokens.append({"id": "sw", "name": "Spiritual Weapon", "of": "d2", "c": 3, "r": 5})
+	var gone := []
+	for way in range(0, 360, 45):
+		by.call("e")["facing"] = way
+		await settle.call()
+		for id in ["st", "sw"]:
+			if mv._fog_hides(mv._token_index(id)):
+				gone.append([id, way])
+	eq("the steed they ride and a friend's Spiritual Weapon show whichever way they look", gone, [])
+	by.call("sw")["hide"] = true
+	await settle.call()
+	ok("…unless the DM hides it", mv._fog_hides(mv._token_index("sw")))
+	rec.tokens.resize(5)
+	by.call("e")["facing"] = 0
+	await settle.call()
+
+	# ---- who sees them hide ----
+	by.call("front")["facing"] = 180
+	var saw: Array = Hide.seen_by(self)
+	by.call("front")["facing"] = 0
+	eq("Hide: a goblin looking at them sees them, one looking away doesn't", [saw, Hide.seen_by(self)], [["Grik (Goblin)"], []])
+	by.call("front").erase("facing")
+
 	# ---- any part of one, and a map that isn't the table's ----
 	by.call("back").merge({"c": 5, "r": 2}, true)
 	await settle.call()
@@ -180,9 +238,62 @@ func _run() -> void:
 	var yaw: float = v3._figure_yaw(mv._token_index("e"), by.call("e"), Look.mid(by.call("e")), mv._tokens(), false)
 	ok("…turns them, and their figure looks that way", by.call("e").facing == 270 and absf(angle_difference(yaw, PI)) < 0.01, [by.call("e").facing, yaw])
 	ok("…the floor has the same look", v3._light_mat.get_shader_parameter("has_look") == 1.0 and v3._light_mat.get_shader_parameter("look").is_equal_approx(Vector2(0, -1)))
+	# The door under their arrow, in 3D.
+	stand.call(11, 0)
+	mv.set_view_mode("iso")
+	await settle.call()
+	a3 = v3._guard_arrow(mv.guards.held()[0])
+	var on3 := Vector2.INF
+	for k in 24:  # (from a side where the arrow lies over the door, and no token does)
+		v3.cam_yaw = deg_to_rad(k * 15.0)
+		v3._apply_camera()
+		await frames(2)
+		on3 = v3.world_to_screen(Vector3(a3.x, 0.05, a3.y))
+		if v3.pick_door_at(on3) >= 0 and v3.pick_token_at(on3) < 0:
+			break
+	if v3.pick_door_at(on3) < 0 or v3.pick_token_at(on3) >= 0:
+		ok("(the arrow lies over the door in 3D)", false, [v3.pick_door_at(on3), v3.pick_token_at(on3)])
+	else:
+		v3._pointer_down(on3)
+		took = mv.guards.turning()
+		v3._pointer_up(on3)
+		await frames(2)
+		ok("3D: a tap on the door they face opens its card, and turns nobody", took and cards.call() == 1 and by.call("e").facing == 0, [took, cards.call(), by.call("e").facing])
+	await shut_cards.call()
+
+	# First person: they look the way the camera does.
+	var rest := func():
+		await create_timer(0.3).timeout
+		await frames(3)
+	stand.call(6, 180)
+	mv.set_view_mode("fps")
+	await rest.call()
+	ok("first person opens the way they look, and doesn't turn them", v3._fps_deg() == 180 and by.call("e").facing == 180, [v3._fps_deg(), by.call("e").facing])
+	ok("…with no arrow before the camera", v3._guards_root.get_children().filter(func(x): return not x.is_queued_for_deletion()).is_empty())
+	ok("…the goblin behind the camera doesn't show", mv._fog_hides(mv._token_index("front")))
+	for k in 8:
+		v3._orbit_drag(Vector2(-deg_to_rad(20.0) / 0.0055, 0))
+	await frames(4)
+	ok("they look round: it shows as it comes into view, before the camera rests", not mv._fog_hides(mv._token_index("front")) and by.call("e").facing == 180, [v3._fps_deg(), mv.guards.my_way(), by.call("e").facing])
+	ok("…and a tap meanwhile is no tap on an arrow", not mv.guards.turning())
+	await rest.call()
+	ok("…it rests: that's the way they look, for everyone", by.call("e").facing == v3._fps_deg() and absf(absf(angle_difference(deg_to_rad(v3._fps_deg()), 0.0)) - deg_to_rad(20.0)) < 0.05, [v3._fps_deg(), by.call("e").facing])
+	v3.fps_yaw = PI / 2.0
+	v3.rotate_by(0.0)
+	await rest.call()
+	v3._fps_step(-1)
+	await rest.call()
+	eq("a step back: they still look ahead", [by.call("e").c, by.call("e").facing], [5, 0])
+	var said := []
+	net.map_changed.connect(func(): said.append(1))
+	await rest.call()
+	eq("…at rest nothing more is sent", said, [])
+	v3.rotate_by(45.0)
 	mv.set_view_mode("2d")
-	await frames(3)
-	net.face_me(0)
+	await rest.call()
+	eq("another view before it rests: turned all the same", [by.call("e").facing, mv.guards._turn], [v3._fps_deg(), {}])
+	stand.call(6, 0)
+	await settle.call()
 
 	# ---- a phone held upright ----
 	var still = load("res://ui/map_still.gd").make(net, net.ch, Themes.get_theme("obsidian"))
@@ -215,6 +326,12 @@ func _run() -> void:
 	mv.guards.walked(by.call("e"), Vector2(6.5, 1.5))
 	eq("…a walk turns them all the same, for when it's over", by.call("e").facing, 90)
 	net.fight = {}
+	rec.erase("seen")
+	net.face_me(0)
+	var before: bool = lifted.call(Vector2(2.2, 5.2))
+	net._house_put("look", "off")
+	eq("the rule goes off: what's behind them is lifted at once", [before, lifted.call(Vector2(2.2, 5.2))], [false, true])
+	net._house_put("look", "on")
 	for k in ["fog", "explore", "rooms", "seen"]:
 		rec.erase(k)
 

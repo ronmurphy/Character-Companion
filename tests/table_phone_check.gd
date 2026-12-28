@@ -248,6 +248,25 @@ func _run() -> void:
 	var on_it: bool = pic.on_arrow()
 	ms._on_tap(Vector2i(0, 0), {})
 	ok("a tap on your arrow turns you an eighth of the way round, and picks nobody up", on_it and int(TableMap.my_token(net).get("facing", -1)) == posmod(way + 45, 360) and not ms._moving, [pic.my_arrow(), TableMap.my_token(net).get("facing"), way])
+	# …but the door they stand at and face, under that arrow, is the door's tap; and a tap nearer themself picks them up.
+	TableMap.my_token(net)["facing"] = 0
+	var mt := TableMap.my_token(net)
+	rec.walls.append({"k": "door", "a": [int(mt.c) + 1, int(mt.r)], "b": [int(mt.c) + 1, int(mt.r) + 1]})
+	pic.renew(net)
+	var ar: Dictionary = pic.my_arrow()
+	pic.last_tap = ar.at
+	on_it = pic.on_arrow()
+	ms._on_tap(pic.square_at(ar.at), pic.token_at(ar.at))
+	await process_frame
+	var opened := _find_all(ms, func(x): return x.name == "DoorCard" and not x.is_queued_for_deletion(), [])
+	ok("a tap on the door they face opens its card, though their arrow lies over it", on_it and opened.size() == 1 and int(TableMap.my_token(net).facing) == 0, [on_it, opened, TableMap.my_token(net).facing])
+	for x in opened:
+		x.queue_free()
+	(rec.walls as Array).pop_back()
+	pic.renew(net)
+	var mid: Vector2 = pic._off + pic._at(TableMap.my_token(net)) * pic._scale
+	pic.last_tap = mid.lerp(pic.my_arrow().at, 0.45)
+	ok("a tap on their token's own side of the arrow isn't the arrow's", not pic.on_arrow() and pic.last_tap.distance_to(pic.my_arrow().at) > 0, [pic.last_tap, pic.my_arrow()])
 	net.house["look"] = "off"
 	pic.renew(net)
 	ms.close()

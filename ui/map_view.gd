@@ -3560,7 +3560,13 @@ func _up(p: Vector2) -> void:
 			Furnish.of(self).let_go()
 		return
 	if guards.turning():
-		guards.let_go(_moved)
+		# A tap where a door is goes to the door, though their arrow lies over it: a drag still turns them.
+		var dk: int = DoorCard.door_near(self, p) if not _moved and not _dm_here() and _token_at(p) < 0 else -1
+		if dk < 0:
+			guards.let_go(_moved)
+		else:
+			guards.cancel()
+			DoorCard.open(self, dk)
 		return
 	if not _drag_ghost.is_empty():
 		var g := _drag_ghost

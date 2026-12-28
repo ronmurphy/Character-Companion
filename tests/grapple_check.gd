@@ -52,7 +52,15 @@ func _initialize() -> void:
 	eq("no skills: 0, no mode", [nosk.total, nosk.mode], [0, ""])
 
 	# 2024: DC 8 + STR + Proficiency Bonus; the edition from the sheet or the table's lock.
-	eq("save DC 8 + 3 + 3", Grapple.dc(comp), 14)
+	eq("save DC 8 + 3 + 3", Grapple.dc(eri, comp), 14)
+	# A 2024 monk's Dexterous Attacks: DEX for the DC when it's better, with Martial Arts on.
+	var dc_of := func(y: String, st: float, items := []) -> int:
+		var m: Dictionary = eri.duplicate(true)
+		m.merge({"meta": {"rules": y}, "classes": [{"name": "Monk", "level": 5, "hitDie": 8.0}], "items": items}, true)
+		m.abilities.merge({"str": {"base": st}, "dex": {"base": 18.0}}, true)
+		return Grapple.dc(m, Rules.compute(m))
+	eq("a 2024 monk: 8 + DEX 4 + 3; STR when that's better", [dc_of.call("2024", 10.0), dc_of.call("2024", 20.0)], [15, 16])
+	eq("…not with a shield up, nor in 2014", [dc_of.call("2024", 10.0, [{"name": "Shield", "equipped": true, "armor": {"type": "shield", "ac": 2}}]), dc_of.call("2014", 10.0)], [11, 11])
 	eq("edition: the sheet's", Edition.of(eri), "2014")
 	Edition.lock = "2024"
 	eq("edition: the table's lock wins", Edition.of(eri), "2024")

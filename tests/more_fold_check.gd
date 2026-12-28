@@ -6,7 +6,8 @@ extends "res://tests/fight_moves_check.gd"
 
 const Fits := preload("res://core/fits.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
-const FOLDS := 64
+const Kit := preload("res://ui/kit.gd")
+const FOLDS := 73
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -22,6 +23,7 @@ func _run() -> void:
 	await _my_list("2014")
 	await _my_list("2024")
 	await _no_leak()
+	await _it_moves()
 	await _my_more()
 	await _my_move()
 	_over_the_air()
@@ -235,12 +237,23 @@ func _my_list(y: String) -> void:
 	var talk: Array = ["Influence ›", "Study"] if y == "2024" else []
 	var thing := "Utilize: use an object ›" if y == "2024" else "Use an object ›"
 	_wolf(e.x + 1, e.y)
+	me.abilities["str"] = {"base": 10.0}
 	var l: Array = await _list_now()
 	ok(y + ": a wolf beside her: Attack, Cast, Dash, Disengage, More", l[0] == ["Attack ›", "Cast a spell ›", "Dash", "Disengage", "More ›"], l)
 	ok("…the rest under More, in the old order", l[1] == ["Grapple ›", "Shove ›", "Dodge", "Help ›", "Hide", "Ready ›", "Search ›"] + talk + [thing], l)
 	me.modifiers.append_array([{"type": "proficiency", "subType": "athletics"}, {"type": "proficiency", "subType": "stealth"}])
 	l = await _list_now()
 	ok("…trained in Athletics and Stealth: Grapple, Shove and Hide are in view, in their places", l[0] == ["Attack ›", "Cast a spell ›", "Grapple ›", "Shove ›", "Dash", "Disengage", "Hide", "More ›"], l)
+	# Not trained, but strong; and a 2024 monk by their DEX, whose save DC goes by it.
+	me.modifiers = me.modifiers.filter(func(m): return str(m.get("subType", "")) != "athletics")
+	var was: Dictionary = me.abilities.duplicate(true)
+	var shows := func(ab: String, n: float) -> bool:
+		me.abilities = was.duplicate(true)
+		me.abilities[ab] = {"base": n}
+		return (await _list_now())[0].has("Grapple ›")
+	ok("…no training: Strength 14 isn't enough, 16 is", [await shows.call("str", 14.0), await shows.call("str", 16.0)] == [false, true])
+	ok("…Dexterity is only a monk's", not await shows.call("dex", 20.0))
+	me.abilities = was
 	_wolf(e.x + 6, e.y)
 	l = await _list_now()
 	ok("…the wolf is far: only Hide of those", l[0] == ["Attack ›", "Cast a spell ›", "Dash", "Hide", "More ›"] and l[1].slice(0, 3) == ["Grapple ›", "Shove ›", "Disengage"], l)
@@ -272,6 +285,53 @@ func _no_leak() -> void:
 	l = await _list_now()
 	ok("nobody else on the map: the app can't know, so they show", l[0].has("Disengage") and l[0].has("Grapple ›"), l)
 	ui._close_pop()
+	await _player_done()
+
+# The list is open, and someone comes up or goes.
+func _it_moves() -> void:
+	await _with_wolf("2024")
+	ui.net = null
+	ui._hook(net)  # (it listens to the table)
+	var e := _eri_at()
+	_wolf(e.x + 6, e.y)
+	await _list_now()
+	await _more()
+	var pop: Control = ui._pop
+	net.map_changed.emit()
+	await create_timer(0.5).timeout
+	ok("the map changed, nobody nearer: the open list stays as it is", ui._pop == pop)
+	_wolf(e.x + 1, e.y)
+	net.map_changed.emit()
+	await create_timer(0.5).timeout
+	await _frames(3)
+	var dis := func() -> bool:
+		var l := _label("Disengage")
+		return l != null and not ui.find_child("MoreList", true, false).is_ancestor_of(l)
+	ok("the wolf comes up to her: Disengage comes out, More still open", dis.call() and ui.find_child("MoreList", true, false).is_visible_in_tree())
+	ui._close_pop()
+	_wolf(e.x + 6, e.y)
+	net.map_changed.emit()
+	await create_timer(0.5).timeout
+	ok("…a closed list isn't opened by it", not is_instance_valid(ui._pop))
+	# Sideways: two columns, all of it on the screen.
+	var size0 := root.size
+	var small := Kit.S
+	for x in [[Vector2i(int(893 * small), int(412 * small)), 2], [Vector2i(int(412 * small), int(893 * small)), 1]]:
+		root.size = x[0]
+		await _frames(3)
+		ui._more_for = str(net.my_turn().get("key", ""))
+		ui._action_list()
+		await _frames(4)
+		var list: Control = ui.find_child("MoreList", true, false)
+		var lefts := {}
+		for r in list.find_children("More_*", "", true, false):
+			lefts[roundi(r.global_position.x)] = true
+		var card := _panel(list)
+		var sc: ScrollContainer = list.get_parent()
+		ok("%s: %d column%s, on the screen, nothing to scroll" % ["sideways" if x[1] == 2 else "upright", x[1], "s" if x[1] == 2 else ""],
+			lefts.size() == x[1] and root.get_visible_rect().encloses(card.get_global_rect()) and list.get_combined_minimum_size().y <= sc.size.y + 1.0, [lefts, card.get_global_rect(), root.get_visible_rect(), list.get_combined_minimum_size(), sc.size])
+		ui._close_pop()
+	root.size = size0
 	await _player_done()
 
 func _my_more() -> void:

@@ -39,9 +39,18 @@ static func size_ok(ch: Dictionary, tk: Dictionary) -> int:
 	return 1 if theirs <= mine + 1 else 0
 
 # 2024: the target's save DC (and a grapple's escape DC).
-static func dc(computed: Dictionary) -> int:
-	var str_mod := int(U.dg(U.dg(computed, "abilities"), "str").get("mod", 0))
-	return 8 + str_mod + int(computed.get("profBonus", 2))
+static func dc(ch: Dictionary, computed: Dictionary) -> int:
+	return 8 + strength(ch, computed) + int(computed.get("profBonus", 2))
+
+# The ability a Grapple or Shove goes by: Strength, and for a 2024 monk Dexterity when it's better (SRD 5.2, Dexterous
+# Attacks: "you can use your Dexterity modifier instead of your Strength modifier to determine the save DC"), while
+# nothing they hold or wear turns Martial Arts off.
+static func strength(ch: Dictionary, computed: Dictionary) -> int:
+	var mod := func(ab: String) -> int: return int(U.dg(U.dg(computed, "abilities"), ab).get("mod", 0))
+	var E = load("res://core/engine.gd")
+	if Edition.is_2024(ch) and mod.call("dex") > mod.call("str") and E.martial_arts_die(ch) > 0 and E.arts_block(ch).is_empty():
+		return mod.call("dex")
+	return mod.call("str")
 
 # 2014: the sheet's Athletics (its total, and "adv"/"dis"/"" from its own flags; both cancel).
 static func athletics(computed: Dictionary) -> Dictionary:

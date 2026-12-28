@@ -2,7 +2,7 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1599 rules: 1149 done, 224 at the table (nothing to build), 226 left. 83% done.**
+**1600 rules: 1150 done, 224 at the table (nothing to build), 226 left. 83% done.**
 
 ## What's left, the ones a table meets most first
 
@@ -467,7 +467,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [4. Druid, Fighter, Monk](srd/04-druid-fighter-monk.md)
 
-63 done, 6 at the table, 3 left.
+64 done, 6 at the table, 3 left.
 
 - [ ] 2024's four, six, eight known forms
 - [ ] Ki-Empowered / Empowered Strikes: magical (2014), Force if you like (2024)
@@ -519,6 +519,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Champion, Defy Death: advantage on death saves, 18–20 is a 20
 - [x] Unarmored Defense, Unarmored Movement
 - [x] Martial Arts: the die, Dexterity, a strike as a bonus action
+- [x] Dexterous Attacks: a Grapple's or Shove's save DC by Dexterity
 - [x] Ki and Focus Points; Flurry of Blows, Patient Defense, Step of the Wind
 - [x] Heightened Focus
 - [x] Uncanny Metabolism: all points back at initiative, and hit points

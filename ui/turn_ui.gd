@@ -224,10 +224,12 @@ func _hook(n) -> void:
 	if net != null:
 		for sig in ["fight_changed", "turn_changed", "map_changed", "sheets_changed"]:
 			net.connect(sig, func(): _dirty = true)
+		net.map_changed.connect(func(): _near_due = Time.get_ticks_msec() + 300)
 		net.combat_changed.connect(func():  # a player's hit under Hideous Laughter, how their save went (core/turn_due.gd _players)
 			_saves_look = net != null and net.is_dm())
 
 var _turn_at := ["", 0]  # the turn that's on, and when it began here
+var _near_due := 0  # someone moved: once the map has drawn who's in sight, an open Action list looks at who's beside them again
 var _saves_look := false
 var _saves_said := "[]"  # the DM's lines of players' saves, as shown: made again only when they change (a tap would be lost)
 
@@ -275,6 +277,10 @@ func _process(_d: float) -> void:
 		var k := _all_down_key(net.fight)
 		if k != "" and k != _end_asked:
 			_end_wait = k
+	if _near_due > 0 and now >= _near_due:
+		_near_due = 0
+		if is_instance_valid(_pop) and _pop.has_meta("near") and net.is_my_turn() and _pop.get_meta("near") != _near_me():
+			_action_list()
 	_check_all_down()
 
 # Where it goes: under a map's top bar (the map in view), else along the bottom of the screen
@@ -1851,7 +1857,7 @@ static func _nth(n: int) -> String:
 
 # side: a small word at the title's right ("one per turn"). dock: on an upright screen (a phone
 # held upright) the card sits at the bottom edge, full width, in thumb reach.
-func _popup(title: String, body: Array, btns: Array, first_main := true, side := "", dock := false) -> void:
+func _popup(title: String, body: Array, btns: Array, first_main := true, side := "", dock := false, wide := 460) -> void:
 	_close_pop()
 	var dim := Control.new()
 	K.full(dim)
@@ -1877,7 +1883,7 @@ func _popup(title: String, body: Array, btns: Array, first_main := true, side :=
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	var vs0 := get_viewport_rect().size
 	var low := dock and vs0.y > vs0.x * 1.15
-	var w := minf(460 * K.S, vs0.x - 24 * K.S) if not low else vs0.x - 16 * K.S
+	var w := minf(wide * K.S, vs0.x - 24 * K.S) if not low else vs0.x - 16 * K.S
 	card.custom_minimum_size.x = w
 	dim.add_child(card)
 	add_child(dim)
@@ -2609,7 +2615,7 @@ func _action_list() -> void:
 			more.append(MoreFold.row("More_" + text.trim_suffix(" ›"), text, said, fn, {"locked": kind != "" and net.act_block(kind) != ""}))
 	if _sheet() != null:  # (the aim and the roll are the sheet's)
 		for what in ["Grapple", "Shove"]:
-			put.call(near.touch and Fits.trained(comp, "athletics"), what + " ›", "Hold a creature beside you: it can't move" if what == "Grapple" else "Push a creature beside you 5 ft away, or knock it prone", _grapple.bind(what), "attack")
+			put.call(near.touch and Fits.holds(ch, comp), what + " ›", "Hold a creature beside you: it can't move" if what == "Grapple" else "Push a creature beside you 5 ft away, or knock it prone", _grapple.bind(what), "attack")
 	for a in ["Dash", "Disengage", "Dodge", "Help", "Hide", "Ready", "Search"] + (["Influence", "Study"] if y24 else []):
 		var said: String = {"Disengage": "Your moves draw no opportunity attacks this turn", "Dodge": "Attacks on you have disadvantage till your next turn",
 			"Help": "Give a friend advantage on an attack or a check", "Hide": "Roll your Stealth, out of their sight", "Ready": "Act later, when something you wait for happens",
@@ -2724,7 +2730,9 @@ func _action_list() -> void:
 	flow.add_child(mc)
 	body.append(flow)
 	# Many rows on a phone held sideways: they scroll inside the card (_popup's place gives them the height that's left).
-	var list := MoreFold.list(t, more, open)
+	var vs := get_viewport_rect().size
+	var wide := open and vs.x > vs.y * 1.15 and vs.x >= 640 * K.S  # a phone held sideways, a screen: two columns
+	var list := MoreFold.list(t, more, open, 2 if wide else 1)
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -2762,7 +2770,8 @@ func _action_list() -> void:
 	# Not after a real roll (the turn lock: roll, undo, roll again); the DM's +1 attack is for a mis-tap.
 	# Nor after an ally rolled with your Help (Codex's review, 2026-12-15: the action came back and
 	# the ally kept the advantage).
-	_popup("Your action", body, [undo] if (int(tu.get("attacks", 0)) > 0 or tu.get("action", false)) and int(tu.get("rolls", 0)) == 0 and not _help_gone(tu) and not _influenced(tu) else [])
+	_popup("Your action", body, [undo] if (int(tu.get("attacks", 0)) > 0 or tu.get("action", false)) and int(tu.get("rolls", 0)) == 0 and not _help_gone(tu) and not _influenced(tu) else [], true, "", false, 680 if wide else 460)
+	_pop.set_meta("near", near)
 	if open:
 		_pop.set_meta("fit", sc)
 
@@ -3300,7 +3309,7 @@ func _grapple_go(what: String, how: String, tg: Dictionary, size: int) -> void:
 		"what": what, "how": how, "rules": Edition.of(ch), "size": size, "dev": net.device_id(), "at": Time.get_unix_time_from_system()}
 	var title := "%s%s" % [what, (" → " + e.to) if e.to != "" else ""]
 	if e.rules == "2024":
-		e["dc"] = Grapple.dc(comp)
+		e["dc"] = Grapple.dc(ch, comp)
 		_bonus_toast(title, Grapple.words(e)[1])
 	else:
 		var ath: Dictionary = Grapple.athletics(comp)

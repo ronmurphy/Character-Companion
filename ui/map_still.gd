@@ -929,10 +929,14 @@ func my_arrow() -> Dictionary:
 				"col": Color(str(tk.get("color", "#d9a84f")))}
 	return {}
 
-# The last tap was on it (ui/table_map.gd turns them an eighth of the way round, as a tap on it does sideways).
+# The last tap was on it (ui/table_map.gd turns them an eighth of the way round, as a tap on it does sideways). Nearer a
+# token's middle, it's for that token (ui/guard_look.gd _grab).
 func on_arrow() -> bool:
 	var a := my_arrow()
-	return not a.is_empty() and last_tap.distance_to(a.at) <= a.r + 8 * K.S
+	if a.is_empty():
+		return false
+	var d := last_tap.distance_to(a.at)
+	return d <= a.r + 8 * K.S and not toks.any(func(tk): return tk is Dictionary and tk.has("c") and last_tap.distance_to(_off + _at(tk) * _scale) < d)
 
 func _tap_release(p: Vector2) -> void:
 	if _tap_at != null and not _tap_far and p.distance_to(_tap_at) < 12 * K.S:

@@ -428,13 +428,16 @@ static func draw_doors(c: CanvasItem, walls: Array, px: Callable, gold: Color, s
 			c.draw_polyline(pts, gold, lw, true)
 
 # Whether a token is out of sight for a player: under the fog, in the dark (past their darkvision),
-# or, in the dim or dark, behind a wall from their token (los). A player's token always shows. front: they see only
+# or, in the dim or dark, behind a wall from their token (los). A player's token always shows, and so does what one of
+# them called up ("of": a steed, a Spiritual Weapon; the one they ride went from under them when they looked up). front: they see only
 # what's in front of them ({at, deg, walls}): any part of it will do, as for a guard who looks at them (Look.in_cone).
 static func hides(fog: Image, light: Image, sight: Image, from_: Vector2, to_: Vector2, tk, los: Image = null, front := {}) -> bool:
 	if not (tk is Dictionary) or tk.get("me", false) or str(tk.get("owner", "")) != "":
 		return false
 	if veiled(tk):
 		return true
+	if tk.has("of"):
+		return false
 	var p := mid(tk) + Walls.HAIR  # on a wall's line: in the room it stands in, not the next one
 	return (fog != null and not Walls.fog_seen(fog, from_, to_, p)) or (light != null and (Walls.light_at(light, from_, to_, p, sight) == Walls.DARK or not (Walls.in_view(los, from_, to_, p) if front.is_empty() else _in_front(los, from_, to_, tk, front))))
 

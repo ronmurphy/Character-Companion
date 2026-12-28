@@ -45,6 +45,10 @@ static func trained(computed: Dictionary, skill: String) -> bool:
 			return float(sk.get("prof", 0)) >= 1.0
 	return false
 
+# Whether a player is good at a Grapple or a Shove: trained in Athletics, or strong (+3; core/grapple.gd strength).
+static func holds(ch: Dictionary, computed: Dictionary) -> bool:
+	return trained(computed, "athletics") or load("res://core/grapple.gd").strength(ch, computed) >= 3
+
 # Whether a monster is one that hides: Stealth in its stat block, or a bonus action for it (core/hide.gd bonus_of).
 static func sneaks(st: Dictionary) -> bool:
 	return str(st.get("skills", "")).contains("Stealth") or load("res://core/hide.gd").bonus_of(st) != ""

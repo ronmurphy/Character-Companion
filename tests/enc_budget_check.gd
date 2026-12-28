@@ -103,6 +103,20 @@ func _initialize() -> void:
 	for i in 2:
 		await process_frame
 	ok("remembered once the table is gone", Budget.party(null) == {"players": 3, "level": 5, "from": "last"}, Budget.party(null))
+	# A play test's party (the review, 2026-12-28): counted while it plays alone, never the one remembered.
+	for x in [[4, TableNet.TEST_DEV + "1", "Rose", 9], [5, TableNet.TEST_DEV + "2", "Dot", 9]]:
+		net.peers[x[0]] = {"tcp": null, "state": "in", "device": x[1], "name": x[2], "char": x[2], "out": []}
+		net._take_sheet(x[1], {"full": {"identity": {"name": x[2]}, "classes": [{"name": "Fighter", "level": x[3]}]}})
+	for i in 2:
+		await process_frame
+	ok("a play test beside real players: them only", Budget.party(net) == {"players": 3, "level": 5, "from": "now"}, Budget.party(net))
+	for k in [1, 2, 3]:
+		net.peers.erase(k)
+	net._take_sheet(TableNet.TEST_DEV + "1", {"full": {"identity": {"name": "Rose"}, "classes": [{"name": "Fighter", "level": 9}]}})
+	for i in 2:
+		await process_frame
+	ok("…alone: the two of them, for now", Budget.party(net) == {"players": 2, "level": 9, "from": "now"}, Budget.party(net))
+	ok("…and the last table is still the real one", Budget.party(null) == {"players": 3, "level": 5, "from": "last"}, Budget.party(null))
 	net.peers.clear()
 	net.queue_free()
 	await process_frame

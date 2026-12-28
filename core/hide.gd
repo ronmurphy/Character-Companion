@@ -117,7 +117,8 @@ static func voiced(sp: Dictionary) -> bool:
 	return c.strip_edges() == "" or c.contains("V")
 
 # The creatures on the map this player knows of that seem to see them there: no wall between, not three-quarters
-# cover, not in the dark. Only a word on the roll: the map doesn't know every crate and curtain.
+# cover, not in the dark, and not looking the other way when that counts (core/look.gd; its figure shows it on their
+# screen too). Only a word on the roll: the map doesn't know every crate and curtain.
 static func seen_by(tree: SceneTree) -> Array:
 	var TP = load("res://ui/target_pick.gd")
 	var f: Dictionary = TP.table_toks(tree)
@@ -129,9 +130,13 @@ static func seen_by(tree: SceneTree) -> Array:
 		return []
 	var walls: Array = TP.walls_of(f)
 	var hides: Callable = TP.hides_of(f)
+	var Look = load("res://core/look.gd")
+	var looks: bool = Look.on(f.net)
 	var out := []
 	for tk in f.toks:
 		if not (tk is Dictionary) or not TP._monster(tk) or str(tk.get("npc", "")) != "" or (tk.has("hp") and int(tk.hp) <= 0) or TP._veiled(f, tk) or (hides.is_valid() and hides.call(str(tk.get("id", "")))):
+			continue
+		if looks and not Look.all_round(tk) and not Look.ahead(Look.mid(tk), Look.facing(tk), Look.mid(me)):
 			continue
 		if TP.walled(walls, tk, me, true) or int(TP.cover_of(tree, str(tk.get("id", "")), str(me.get("id", ""))).get("n", 0)) >= 5:
 			continue

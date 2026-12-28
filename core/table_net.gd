@@ -184,7 +184,7 @@ func _take_sheet(device: String, m: Dictionary) -> void:
 # Who's here and their level, for the DM's next encounter set up away from the table (core/enc_budget.gd).
 func _party_kept() -> void:
 	var Budget = load("res://core/enc_budget.gd")
-	var p: Dictionary = Budget.at_table(self)
+	var p: Dictionary = Budget.at_table(self, true)
 	if not p.is_empty():
 		Budget.keep(p, "last")
 
@@ -1008,6 +1008,8 @@ func _house_put(k: String, v: String) -> bool:
 	elif off and HOUSE_SRD.has(k):
 		return false
 	house[k] = v
+	if k in ["look", "use"] and role == "host" and _lift_seen(host_rec()):
+		_send_seen(host_rec())  # players see all round again: what was behind them is lifted at once
 	return true
 
 # The table's rules edition (house "rules", the user's idea, 2026-12-11: the DM picks one and

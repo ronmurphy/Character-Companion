@@ -265,7 +265,13 @@ using it. Reliability matters more than new features: a bad night can lose the t
   and a player's Action list (`ui/turn_ui.gd` `_action_list`, its `put`) go through it, so a new button does too. The order
   never changes, More is last, what's switched on stays in view, and when the app can't know, the button shows. Ask
   `TargetPick.hides_of` first: a button coming into view must never tell a player of a foe they don't see.
-  `rec.ways` is the DM's "Water or climbing here", sent with the walls.
+  `rec.ways` is the DM's "Water or climbing here", sent with the walls. An open Action list is made again when who's
+  beside the player changes; on a wide, low screen its rows are in two columns.
+- **Which way everyone looks** (a house rule, "look", off by default, never in a fight): `core/look.gd` has the rule,
+  `ui/guard_look.gd` the arrows and the DM's red cones, `ui/fx/map_shade.gd` `hides` what a player doesn't see behind
+  them (players' tokens and what they called up, `of`, always show). A token's `facing` turns with every walk: the host
+  works it out when it sends the tokens (so a check that moves one by hand turns it too), `face_me` turns a player. In
+  first person the camera is the arrow (`ui/map_view_3d.gd` `_fps_look`). A tap where a door is goes to the door first.
 - **Map:** `ui/map_still.gd` and `ui/table_map.gd` (the upright phone), `ui/area_place.gd`
   (area spells), `ui/dm_strip.gd` (the DM's drawing tools), `ui/wall_copy.gd` (its wand), `ui/map_menu.gd` (hold or
   right-click menus), `ui/fx/` (spell and attack effect shaders, see `ui/fx/EFFECTS.md`).

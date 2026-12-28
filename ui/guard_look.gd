@@ -212,7 +212,7 @@ func _arrow_at(g: Dictionary) -> Vector2:
 func press(p: Vector2) -> bool:
 	var toks: Array = mv._tokens()
 	var bench: Dictionary = mv._bench()
-	return _grab(p, held().map(func(g): return [g, _arrow_at(g)]), range(toks.size()).filter(func(i): return not bench.has(i)).map(func(i): return mv._token_pos(i, toks[i], bench)))
+	return _grab(p, held().map(func(g): return [g, _arrow_at(g)]), range(toks.size()).filter(func(i): return not bench.has(i) and not mv._fog_hides(i)).map(func(i): return mv._token_pos(i, toks[i], bench)))
 
 # spots: [[a guard of all(), its arrow on the screen]]; mids: every token's middle there.
 func _grab(p: Vector2, spots: Array, mids: Array) -> bool:
@@ -230,7 +230,7 @@ func _grab(p: Vector2, spots: Array, mids: Array) -> bool:
 	return true
 
 func turning() -> bool:
-	return not _turn.is_empty()
+	return not _turn.is_empty() and not _turn.has("eye")
 
 # sq: where the finger is, in squares.
 func drag(sq: Vector2) -> void:
@@ -250,6 +250,28 @@ func let_go(moved: bool) -> void:
 		else:
 			tk["facing"] = to
 			mv._changed()
+	_redraw()
+
+# First person (ui/map_view_3d.gd): a player looks the way the camera does. d: that way. What they see follows as it
+# turns, 10° at a time; the table hears of it once it rests (looked). Whether there's anything to say.
+func look_to(d: int) -> bool:
+	if my_way() < 0:
+		return false
+	var tk: Dictionary = mv._tokens()[mv._my_token()]
+	if _turn.is_empty() and Look.facing(tk) == d:
+		return false
+	if _turn.is_empty() or absf(angle_difference(deg_to_rad(d), deg_to_rad(int(_turn.deg)))) >= deg_to_rad(9.9):
+		_turn = {"id": str(tk.get("id", "")), "deg": d, "was": Look.facing(tk), "eye": true}
+		_redraw()
+	return true
+
+func looked(d: int) -> void:
+	if not _turn.has("eye"):
+		return
+	var tk: Dictionary = _token(str(_turn.id))
+	_turn = {}
+	if not tk.is_empty() and d != Look.facing(tk) and _net() != null:
+		_net().face_me(d)
 	_redraw()
 
 # A second finger came down: it zooms, and turns nobody.
@@ -282,7 +304,7 @@ func watch(toks: Array) -> void:
 		_reset()
 	if not _hinted and my_way() >= 0:
 		_hinted = true
-		mv.map_note("You see only what's in front of you here. Drag your arrow, or tap it, to turn.", Callable(), 8.0)
+		mv.map_note("You see only what's in front of you here. " + ("Look round to see the rest." if mv.view_mode() == "fps" else "Drag your arrow, or tap it, to turn."), Callable(), 8.0)
 	if not live():
 		if not mv._drawing():
 			_reset()  # a fight, the rule switched off

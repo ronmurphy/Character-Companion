@@ -90,11 +90,13 @@ static func party(net) -> Dictionary:
 		return {"players": clampi(int(v[0]), 1, MOST), "level": clampi(int(v[1]), 1, 20), "from": str(v[2])}
 	return {"players": 4, "level": 1, "from": ""}
 
-static func at_table(net) -> Dictionary:
+# real: not a play test's party. (With real players there too, it's always them.)
+static func at_table(net, real := false) -> Dictionary:
 	if net == null or not net.is_dm() or str(net.role) == "":
 		return {}
 	var lv := []
-	for dev in net.party_list():
+	var devs: Array = net.party_list().filter(func(d): return not net.is_tester(str(d)))
+	for dev in devs if real or devs.size() else net.party_list():
 		var sh: Dictionary = net.sheet_for(dev)
 		if sh.get("classes") is Array and not (sh.classes as Array).is_empty():
 			lv.append(load("res://core/rewards.gd").level_of(sh))

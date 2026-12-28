@@ -74,6 +74,7 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 |---|---|---|---|---|---|
 | Unarmored Defense, Unarmored Movement | p. 26–27 | p. 50–51 | `core/engine.gd` | maker | right |
 | Martial Arts: the die, Dexterity, a strike as a bonus action | p. 26–27 | p. 50 | `core/engine.gd arts_block`, `core/bonus.gd`. The off hand's Light weapon rolls the die too | srd_fixes, duet_options | **fixed** |
+| Dexterous Attacks: a Grapple's or Shove's save DC by Dexterity | | p. 50 | `core/grapple.gd strength`: the better of the two, while Martial Arts is on | grapple | **fixed** |
 | Ki and Focus Points; Flurry of Blows, Patient Defense, Step of the Wind | p. 27 | p. 50–51 | `core/bonus.gd _focus` | bonus, srd_fixes | right |
 | Heightened Focus | | p. 51–52 | `core/bonus.gd` | srd_fixes | right |
 | Uncanny Metabolism: all points back at initiative, and hit points | | p. 51 | `ui/sheet.gd metabolize`: offered in the fight's first round, points back, the die + level healed | class_leftovers | **fixed** |

@@ -89,6 +89,7 @@ var cam_pitch := deg_to_rad(48.0)
 var cam_dist := 14.5
 var cam_focus := Vector3(6.0, 0.0, 4.5)
 var fps_yaw := 0.0
+var _look_timer: Timer  # first person: the camera has come to rest (_fps_look)
 var fps_pitch := deg_to_rad(-4.0)
 var _cam_fitted_map := ""
 var _fps_last_sq := Vector2i(-9999, -9999)
@@ -255,6 +256,11 @@ func _ready() -> void:
 	_hold_timer.wait_time = 0.55
 	_hold_timer.timeout.connect(_on_hold_timeout)
 	add_child(_hold_timer)
+	_look_timer = Timer.new()
+	_look_timer.one_shot = true
+	_look_timer.wait_time = 0.2
+	_look_timer.timeout.connect(func(): mv.guards.looked(_fps_deg()))
+	add_child(_look_timer)
 	_watch_timer = Timer.new()
 	_watch_timer.wait_time = 2.0 if _is_mobile() else 1.2
 	_watch_timer.autostart = true
@@ -379,6 +385,7 @@ func set_walls_mode(s: String) -> void:
 func rotate_by(deg: float) -> void:
 	if view_mode == "fps":
 		fps_yaw = wrapf(fps_yaw + deg_to_rad(deg), -PI, PI)
+		_fps_look()
 	else:
 		cam_yaw = wrapf(cam_yaw + deg_to_rad(deg), -PI, PI)
 	_apply_camera()
@@ -843,6 +850,7 @@ func _sync_scene(_delta: float) -> void:
 	_sync_floor_and_fog(rec)
 	_scene_mark("floor")
 	_sync_reach_and_risk(rec, toks)
+	_fps_look()
 	_sync_guards()
 	_scene_mark("squares")
 	_sync_walls(rec)
@@ -898,7 +906,12 @@ func _snap_fps_to_my_token(aim_into_room: bool) -> void:
 		_fps_last_sq = Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0)))
 		var mid := Vector2(_fps_last_sq) + Vector2(sp, sp) * 0.5
 		cam_focus = Vector3(mid.x, 0.0, mid.y)
-		if aim_into_room:
+		if aim_into_room and mv.guards.my_way() >= 0:
+			# The look rule: the way they look already, so another view of the map doesn't turn them.
+			var way: Vector2 = mv.guards.Look.dir(mv.guards.my_way())
+			fps_yaw = atan2(way.x, way.y)
+			fps_pitch = deg_to_rad(-5.0)
+		elif aim_into_room:
 			# Face the nearest monster or the map's center so 1st-person opens looking at the action!
 			var best := _map_bounds_sq().get_center()
 			var best_d := INF
@@ -916,6 +929,16 @@ func _snap_fps_to_my_token(aim_into_room: bool) -> void:
 			if dir.length() > 0.1:
 				fps_yaw = atan2(dir.x, dir.y)
 			fps_pitch = deg_to_rad(-5.0)
+
+# With the look rule on (core/look.gd) a player in first person looks the way the camera does, so what's in front of it is
+# what they see: as they look round, after a step back, when a fight's over. Told to the table once the camera rests.
+func _fps_look() -> void:
+	if view_mode == "fps" and mv != null and mv.guards.look_to(_fps_deg()) and is_instance_valid(_look_timer) and _look_timer.is_inside_tree():
+		_look_timer.start()
+
+# The camera's way as a token's: whole degrees, 0 to the right, 90 down the map.
+func _fps_deg() -> int:
+	return posmod(roundi(rad_to_deg(Vector2(sin(fps_yaw), cos(fps_yaw)).angle())), 360)
 
 func _follow_fps_token_if_moved() -> void:
 	var idx := _fps_eye_token_index()
@@ -2735,6 +2758,8 @@ func _sync_guards() -> void:
 	var list: Array = mv.guards.all(_drag_token, _drag_to)
 	var tint: Array = mv.guards.tints(list)
 	var arrows: Array = mv.guards.arrows(list)
+	if view_mode == "fps":
+		arrows = arrows.filter(func(g): return g.i != _fps_eye_token_index())  # their own: the camera is it
 	var sig := hash([list, tint, arrows]) if list.size() or arrows.size() else 0
 	if sig == _guards_sig:
 		return
@@ -2794,7 +2819,7 @@ func _press_guard(p: Vector2) -> bool:
 	var on_screen := func(q: Vector2) -> Vector2: return world_to_screen(Vector3(q.x, 0.05, q.y))
 	var bench: Dictionary = mv._bench()
 	return mv.guards._grab(p, mv.guards.held().map(func(g): return [g, on_screen.call(_guard_arrow(g))]).filter(func(s): return Rect2(Vector2.ZERO, size).has_point(s[1])),
-		range(mv._tokens().size()).filter(func(i): return not bench.has(i) and not _cam.is_position_behind(_mid_up(i))).map(func(i): return world_to_screen(_mid_up(i))))
+		range(mv._tokens().size()).filter(func(i): return not bench.has(i) and not mv._fog_hides(i) and not _cam.is_position_behind(_mid_up(i))).map(func(i): return world_to_screen(_mid_up(i))))
 
 static func _add_thick_line_3d(st: SurfaceTool, a: Vector3, b: Vector3) -> void:
 	st.add_vertex(a)
@@ -5654,6 +5679,7 @@ func _orbit_drag(rel: Vector2) -> void:
 	if view_mode == "fps":
 		fps_yaw = wrapf(fps_yaw - rel.x * 0.0055, -PI, PI)
 		fps_pitch = clampf(fps_pitch - rel.y * 0.0045, deg_to_rad(-36.0), deg_to_rad(32.0))
+		_fps_look()
 	else:
 		cam_yaw = wrapf(cam_yaw - rel.x * 0.0065, -PI, PI)
 		cam_pitch = clampf(cam_pitch + rel.y * 0.005, deg_to_rad(22.0), deg_to_rad(78.0))
@@ -5813,7 +5839,14 @@ func _pointer_up(p: Vector2) -> void:
 			Furnish.of(mv).let_go()
 		return
 	if mv.guards.turning():
-		mv.guards.let_go(_moved)
+		# (a tap on a door their arrow lies before: the door's, as on the flat map)
+		var dk := pick_door_at(p) if not _moved and not mv._dm_here() and pick_token_at(p) < 0 else -1
+		if dk < 0:
+			mv.guards.let_go(_moved)
+		else:
+			mv.guards.cancel()
+			DoorCard.open(mv, dk)
+			_place_pop_near_3d(p)
 		return
 	if _held:
 		_held = false

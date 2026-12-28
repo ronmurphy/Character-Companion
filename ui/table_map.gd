@@ -314,20 +314,20 @@ func _on_tap(at: Vector2i, tk: Dictionary) -> void:
 	var me := my_token(net) if net != null else {}
 	if me.is_empty() or not is_instance_valid(_pic):
 		return
-	if not _moving and _pic.on_arrow():
-		net.face_me(load("res://core/look.gd").facing(me) + 45)
-		return
 	var from := Vector2i(int(me.c), int(me.r))
 	if not _moving:
-		if str(tk.get("id", "")) != "" and str(tk.get("id", "")) == str(me.get("id", "")):
-			_start(net, true)
-		elif tk.is_empty() and not net.is_dm():
+		if tk.is_empty() and not net.is_dm():
 			# A door: its card, as on the map sideways (the user's test, 2026-12-21: "can't tap to open
-			# a door on phone upright map mode?").
+			# a door on phone upright map mode?"). Before their arrow, which lies over the door they face.
 			var host = DoorHost.make(self, _pic, t, net.ch)
 			var k: int = DoorCard.door_near(host, _pic.last_tap)
 			if k >= 0:
 				DoorCard.open(host, k)
+				return
+		if _pic.on_arrow():
+			net.face_me(load("res://core/look.gd").facing(me) + 45)
+		elif str(tk.get("id", "")) != "" and str(tk.get("id", "")) == str(me.get("id", "")):
+			_start(net, true)
 		return
 	var go := at != from and (_reach.has(at) or (_free and _can_stand(net, at, me)))
 	# Out of a fight too, walls and closed doors stand in the way, as on the map sideways (ui/map_view.gd

@@ -11,8 +11,12 @@ const K := preload("res://ui/kit.gd")
 static func row(n: String, word: String, said: String, fn: Callable, extra := {}) -> Dictionary:
 	return {"n": n, "word": word, "said": said, "fn": fn}.merged(extra)
 
-static func list(t: Dictionary, rows: Array, open: bool) -> Control:
-	var v := K.VB(0)
+# cols: 2 on a wide, low screen, the first half on the left.
+static func list(t: Dictionary, rows: Array, open: bool, cols := 1) -> Control:
+	var half := ceili(rows.size() / float(cols))
+	var sides := []
+	for k in cols:
+		sides.append(K.expand(K.VB(0)))
 	for i in rows.size():
 		var r: Dictionary = rows[i]
 		var on: bool = r.get("on", false)
@@ -28,10 +32,11 @@ static func list(t: Dictionary, rows: Array, open: bool) -> Control:
 			p.modulate = Color(1, 1, 1, 0.45)
 		K.on_tap(p, r.fn)
 		p.mouse_filter = Control.MOUSE_FILTER_STOP
-		if i > 0:
+		var v: Control = sides[i / half]
+		if i % half > 0:
 			v.add_child(K.line(Color(t.text2, 0.16)))
 		v.add_child(p)
-	var box := K.P({"fill": Color(t.text, 0.04), "radius": 10, "border": Color(t.text2, 0.3), "bw": 1.0}, v, [4, 4, 4, 4])
+	var box := K.P({"fill": Color(t.text, 0.04), "radius": 10, "border": Color(t.text2, 0.3), "bw": 1.0}, sides[0] if cols == 1 else K.HB(8, sides), [4, 4, 4, 4])
 	box.name = "MoreList"
 	box.visible = open
 	return box
