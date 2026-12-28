@@ -330,8 +330,8 @@ static func add_spell(ch: Dictionary, r: Dictionary) -> String:
 
 # A caster's concentration on it ended (their device says, or this one's own): it ends here.
 # from: the caster's device ("" this one). Names ended.
-static func end_spell(ch: Dictionary, name: String, from: String) -> Array:
-	var gone := all_on(ch).filter(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("conc", "")) == name and str(r.get("from", "")) == from)
+static func end_spell(ch: Dictionary, name: String, from: String, any := false) -> Array:
+	var gone := all_on(ch).filter(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("name" if any else "conc", "")) == name and str(r.get("from", "")) == from)
 	if gone.is_empty():
 		return []
 	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))

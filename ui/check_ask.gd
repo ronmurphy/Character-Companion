@@ -92,4 +92,4 @@ func _question(r: Dictionary) -> Dictionary:
 		r["b4"] = randi_range(1, 4)
 		plus.append([int(r.b4), "Guidance"])
 	return {"kind": "check", "ab": _ab, "title": _title(), "what": _what, "d": int(r.n), "dice": [], "bonus": int(_w.bonus), "minus": int(_w.minus),
-		"minus_why": str(_w.minus_why), "plus": plus, "might": int(_w.might), "dc": 0 if _hide else _dc, "hidden": _hide, "mode": str(["", "adv", "dis"][_mode])}
+		"minus_why": str(_w.minus_why), "plus": plus, "might": int(_w.might), "dc": 0 if _hide else _dc, "hidden": _hide, "called": true, "mode": str(["", "adv", "dis"][_mode])}

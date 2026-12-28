@@ -310,7 +310,7 @@ Look here before reporting or changing one of these. A choice stands until the o
   decides whether it's offered.
 - **2024's Chromatic Orb** asks where it leaps as soon as two dice match, before the DM has said whether it hit: closing the
   question means it missed. With the player's own dice only the sum is known, so it asks whether two matched.
-- **Dust of Disappearance**: the user ticks who's within 10 ft; monsters and things in it are the DM's.
+- **Dust of Disappearance**: the user ticks who's within 10 ft; monsters and things in it are the DM's. "Not used after all" takes it off the friends too.
 - **2014 monsters' spell slots**: the DM taps the level it cast with; the app doesn't spend one by itself when a save is
   called. The spells an archmage "casts on itself before combat" aren't taken off: its slots start full.
 - **A 2014 priest's Divine Eminence** is offered on its own turn, before it attacks, in a fight only.

@@ -34,7 +34,7 @@ static func why_not(ch: Dictionary, it: Dictionary) -> String:
 	var said := "The rules keep it for %s." % w.trim_prefix("by ")
 	var al := RegEx.create_from_string("of (good|evil) alignment").search(w)
 	if al != null:
-		var mine := str(U.dg(ch, "identity").get("alignment", "")).to_lower()
+		var mine := str(U.orv(U.dg(ch, "identity").get("alignment"), "")).to_lower()
 		return "" if mine.strip_edges() == "" or mine.contains(al.get_string(1)) else said
 	# 2014's Thief 13: "You ignore all class, race, and level requirements on the use of magic items."
 	if Edition.of(ch) == "2014" and Effects.has_feature(ch, "Use Magic Device"):

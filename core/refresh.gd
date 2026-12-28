@@ -42,6 +42,11 @@ static func merge(old: Dictionary, new: Dictionary) -> Dictionary:
 		for k in ["levelling", "levelAsked"]:
 			if oid.has(k):
 				out.identity[k] = oid[k]
+		# The alignment picked in the app (ui/sheet.gd _alignment_pick) stays, unless D&D Beyond's own has changed since.
+		var said := str(U.orv(out.identity.get("alignment"), ""))
+		if oid.has("alignWas") and said == str(oid.alignWas):
+			out.identity["alignment"] = oid.get("alignment")
+			out.identity["alignWas"] = oid.alignWas
 	LevelUp.replay(old, out)
 	# The wizard's fill-ins stay, unless D&D Beyond now has that feature or spell's own text.
 	load("res://core/fill_in.gd").carry(old, out)
@@ -112,8 +117,9 @@ static func _merge_gear(old: Dictionary, out: Dictionary) -> void:
 							it.charges["used"] = mini(int(mine.used), int(U.num(it.charges.get("max"))))
 					else:
 						it[f] = mine[f]
-			# What only the app knows of it: a helm's gems left, a curse, a Luck Blade's Wishes (charges the app gave it).
-			for f in ["gems", "cursed"]:
+			# What only the app knows of it: a helm's gems left, a curse, an open jar's doses, a carpet's size, what
+			# a torch burnt, a Luck Blade's Wishes (charges the app gave it).
+			for f in ["gems", "cursed", "doses", "flies", "burnt"]:
 				if old_items[id].has(f):
 					it[f] = old_items[id][f]
 			var had = old_items[id].get("charges")

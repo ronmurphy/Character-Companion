@@ -1055,6 +1055,7 @@ static func _act(c: Dictionary, s: Dictionary) -> Dictionary:
 			var was := Vector2i(int(tk.c), int(tk.r))
 			var mt: Dictionary = m.monster_turn.duplicate(true)
 			m._drop(tk, s.to)
+			var after: Dictionary = m.monster_turn.duplicate(true)
 			var now := Vector2i(int(tk.c), int(tk.r))
 			if now == was and was != Vector2i(s.to):
 				return {"err": "it can't go that far, or something is in the way"}
@@ -1066,7 +1067,11 @@ static func _act(c: Dictionary, s: Dictionary) -> Dictionary:
 					m._tokens()[i].c = was.x
 					m._tokens()[i].r = was.y
 					if str(m.monster_turn.get("key", "")) == str(mt.get("key", "-")):
-						m.monster_turn = mt
+						for k in after.keys() + mt.keys():  # only what the move changed: a slot spent since stays spent
+							if after.get(k) != mt.get(k) and mt.has(k):
+								m.monster_turn[k] = mt[k]
+							elif after.has(k) and not mt.has(k):
+								m.monster_turn.erase(k)
 					m._changed()
 					m._canvas.queue_redraw()}
 		"remove":

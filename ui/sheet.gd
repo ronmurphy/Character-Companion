@@ -1691,6 +1691,8 @@ func _alignment_pick() -> void:
 		words[n] = n
 	var got := await _ask_type(str(U.dg(ch, "identity").get("name", "")), Maker.ALIGNMENTS.keys(), str(U.orv(U.dg(ch, "identity").get("alignment"), "")), words, "which alignment?", "What they're like. An evil one? Ask your DM first.")
 	if got != "" and ch.get("identity") is Dictionary:
+		if not ch.identity.has("alignWas"):  # what D&D Beyond said, for a Refresh (core/refresh.gd)
+			ch.identity["alignWas"] = str(U.orv(ch.identity.get("alignment"), ""))
 		ch.identity["alignment"] = got
 		_changed()
 
@@ -5611,6 +5613,7 @@ func _dust_use(id: String) -> void:
 			for x in ItemPlay.records(ch):
 				if str(x.get("name", "")) == DUST:
 					net.my_turn()[k]["drank"] = str(x.key)
+			net.my_turn()[k]["drank_on"] = {"name": DUST, "devs": ans.targets.filter(func(x): return str(x.get("kind", "")) == "player").map(func(x): return str(x.get("id", "")))}
 	_status_saved()
 	_changed()
 	_toast(DUST, lines, "", 8.0)

@@ -4140,6 +4140,9 @@ func _wild_shape(kind: String) -> void:
 		if str(r.get("did", "")) == "leave":
 			_shape_left(str(r.get("name", "")))
 			return
+		if str(r.get("did", "")) == "forms":  # 2024's known forms were picked: only saved
+			_bonus_saved()
+			return
 		if str(r.get("did", "")) == "shape":
 			net.turn_use(kind, ("Bonus: " if kind == "bonus" else "") + "Wild Shape: " + str(r.get("name", "")))
 			if kind == "bonus":
@@ -4701,6 +4704,8 @@ func _bonus_undo_said(u: Dictionary, of: String, tu: Dictionary) -> String:
 			back.append("%s is %s again" % [str(sw.get("name", "")), "on" if u.get("was", false) else "off"])
 	if str(u.get("drank", "")) != "":
 		ItemPlay.end(ch, str(u.drank))
+		for dev in U.ag(U.dg(u, "drank_on"), "devs"):  # the friends it was on too (Dust of Disappearance)
+			net.take_back_buff(str(dev), str(u.drank_on.name))
 		back.append("its effect")
 	if u.get("dash", false):
 		tu.dash = maxi(0, int(tu.get("dash", 0)) - 1)

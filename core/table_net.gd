@@ -2901,6 +2901,11 @@ func send_buff(to_dev: String, rec: Dictionary) -> void:
 		_held_keep()
 	_route(to_dev, {"t": "buff", "rec": rec})
 
+# One with no concentration, not cast after all (Dust of Disappearance, undone): off their sheet too.
+func take_back_buff(to_dev: String, name: String) -> void:
+	if to_dev != "":
+		_route(to_dev, {"t": "buff_end", "spell": name, "undo": true})
+
 # Beacon of Hope on a creature ("any number of creatures", both years): an NPC or an ally's token has no sheet, so
 # the DM's device keeps the spell's name on it in the fight, as it keeps Hold Person's Paralyzed: off after its
 # minute, or when the caster's concentration ends (spell_end). Its Wisdom saves (core/save_edge.gd) and the heals it
@@ -3503,7 +3508,7 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				if is_inside_tree():
 					_tell_sheets(0)
 				say("cond", "%s ended: you're not %s any more." % [sp_e, _and(free).to_lower()], 6.0)
-			var gone: Array = load("res://core/item_play.gd").end_spell(ch, sp_e, from) if not ch.is_empty() else []
+			var gone: Array = load("res://core/item_play.gd").end_spell(ch, sp_e, from, m.get("undo", false) == true) if not ch.is_empty() else []
 			if gone.size():
 				_saved()
 				if is_inside_tree():

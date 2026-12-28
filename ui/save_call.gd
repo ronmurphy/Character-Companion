@@ -264,9 +264,8 @@ func _fill() -> void:
 	for a in ABS:
 		var ab: String = a
 		_abs_row.add_child(_chip(ab, ab == _ab, func():
-			if _ab != ab and not (_wide and not Call.skills(ab.to_lower()).any(func(s): return s[0] == _skill)):
+			if _ab != ab and not _wide:  # (with More open every skill is there to stay picked)
 				_skill = ""
-			if _ab != ab and not _wide:
 				_tool = ""
 			_ab = ab
 			_fill(), "Ab_" + ab))
