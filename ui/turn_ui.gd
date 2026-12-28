@@ -2424,7 +2424,7 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 		l.name = "Mode_" + m
 		l.mouse_filter = Control.MOUSE_FILTER_STOP
 		if m in ["climb", "swim"]:
-			l.tooltip_text = ("Your %s speed: %d ft" % [m, int(kit.get(m, 0))]) if int(kit.get(m, 0)) > 0 else "Each foot costs one more"
+			l.tooltip_text = ("Your %s speed: %d ft" % [m, int(kit.get(m, 0))]) if int(kit.get(m, 0)) > 0 else "Each foot costs one more" if net.climbs(m) else "No extra feet for climbing"
 		K.on_tap(l, func():
 			tu.mode = m if not on else "walk"
 			if tu.mode == "walk":

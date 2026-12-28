@@ -29,9 +29,9 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Divine Health: immune to disease | p. 32 | | `core/maker.gd class_mods` | paladin_ranger_rogue | **fixed** |
 | Channel Divinity: 2014 once a rest; 2024 two, three at 11, one back on a short rest | p. 32 | p. 54 | `core/maker.gd class_uses`, `core/play.gd short_rest` | maker, hp_rest | right |
 | Faithful Steed: Find Steed prepared, once free | | p. 55 | `data/srd_origins.json` class_spells | maker | right |
-| Aura of Protection, 30 ft at 18; one at a time | p. 32 | p. 55 | `core/effects.gd aura_of`, `core/table_net.gd aura_from` | srd_fixes, srd_review2 | right |
-| Aura of Courage: you and your allies can't be frightened in it | p. 32 | p. 55 | `core/maker.gd class_mods`, `core/play.gd aura_no` | paladin_ranger_rogue | **fixed** |
-| Abjure Foes: CHA creatures, a WIS save or Frightened, and one of move, action, bonus action | | p. 55 | `core/oath.gd abjure_message`; the saves are the DM's device's | oath | **fixed** |
+| Aura of Protection, 30 ft at 18; one at a time | p. 32 | p. 55 | `core/effects.gd aura_of`, `core/table_net.gd aura_from`; a friendly NPC's saves on the DM's device (`core/save_edge.gd aura_on`) | srd_fixes, srd_review2, srd_1228_table | **fixed** |
+| Aura of Courage: you and your allies can't be frightened in it | p. 32 | p. 55 | `core/maker.gd class_mods`, `core/play.gd aura_no`; a friendly NPC: `core/monsters.gd now` | paladin_ranger_rogue, srd_1228_table | **fixed** |
+| Abjure Foes: CHA creatures, a WIS save or Frightened, and one of move, action, bonus action | | p. 55 | `core/oath.gd abjure_message`; the saves are the DM's device's. An NPC may be chosen too, picked by itself only when it's going for the party (`foes`) | oath, srd_1228_table | **fixed** |
 | Improved Divine Smite; Radiant Strikes | p. 32 | p. 55 | `core/play.gd radiant_strikes` | srd_review2 | right |
 | Cleansing Touch: CHA times, ends a spell | p. 32 | | Its counter now; the spell is ended by hand | paladin_ranger_rogue | **fixed** |
 | Restoring Touch: more conditions for 5 points each | | p. 55 | `core/lay_hands.gd` | lay_hands | right |
@@ -84,11 +84,11 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Expertise, at 1 and 6; 2014 with thieves' tools | p. 39 | p. 61 | `core/maker.gd asks` | maker | right |
-| Sneak Attack | p. 39 | p. 61–62 | `core/play.gd sneak_now`, `ui/sheet.gd _sneak_roll` | srd_fixes | right |
+| Sneak Attack | p. 39 | p. 61–62 | `core/play.gd sneak_now`, `ui/sheet.gd _sneak_roll`. Beside the target (`ui/target_pick.gd ally_by`): a player, a steed, or an NPC the DM has aimed at it (2014: a monster turned on it too); of any other friendly NPC the phones don't know | srd_fixes, srd_1228_table | **fixed** |
 | Thieves' Cant, and 2024's one more language | p. 39 | p. 62 | `core/maker.gd` | maker | right |
 | Cunning Action | p. 40 | p. 62 | `core/bonus.gd` | bonus | right |
 | Steady Aim: advantage on the next attack, no moving | | p. 62 | `core/class_play.gd aim_no`, `ui/turn_ui.gd` | paladin_ranger_rogue | **fixed** |
-| Uncanny Dodge | p. 40 | p. 63 | `core/reactions.gd`; their hit points are those before the hit less the half (`core/table_net.gd _fix_part`), and the hits after it again from there (`core/play.gd hits_again`) | hit, srd_fixes, table_rules | **fixed** |
+| Uncanny Dodge | p. 40 | p. 63 | `core/reactions.gd`; their hit points are those before the hit less the half (`core/table_net.gd _fix_part`), and the hits after it again from there (`core/play.gd hits_again`). Not against one you can't see, Invisible or in the dark (`ui/dm_card.gd seen_from`) | hit, srd_fixes, table_rules, srd_1228_table | **fixed** |
 | Cunning Strike (5), two at once (11), Devious Strikes (14) | | p. 63 | `core/cunning.gd`, the card in `ui/cunning.gd` once the DM's device says it hit, before the dice. The saves are the DM's device's (`ui/after_hit.gd`); the save again at the end of each turn is said on its turn, and the DM's to roll | cunning | **fixed** |
 | Evasion | p. 40 | p. 63 | `core/play.gd evasion` | srd_fixes | right |
 | Reliable Talent: 9 or lower is a 10; 2014 from 11, 2024 from 7 | p. 40 | p. 63 | `core/play.gd reliable`: skills, doors, grapples, stabilizing, the reroll and the agent's rolls | paladin_ranger_rogue | **fixed** |
@@ -97,7 +97,7 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Elusive: no advantage against you | p. 40 | p. 63 | `core/class_play.gd elusive` | paladin_ranger_rogue | **fixed** |
 | Stroke of Luck: a miss is a hit, a failed roll a 20 | p. 40 | p. 63 | `core/again.gd`, on the roll's card: a failed roll is a 20; a missed attack a hit (2014) or a 20, a critical hit (2024), once the DM's device says it missed | paladin_ranger_rogue, again | **fixed** |
 | Thief, Fast Hands | p. 40–41 | p. 64 | The words only | | at the table |
-| Thief, Second-Story Work: 2024 a Climb Speed; 2014 no extra cost | p. 41 | p. 64 | `core/maker.gd class_mods` (2024) | paladin_ranger_rogue | **fixed** |
+| Thief, Second-Story Work: 2024 a Climb Speed; 2014 no extra cost | p. 41 | p. 64 | `core/maker.gd class_mods` (2024), `core/table_net.gd climbs` (2014) | paladin_ranger_rogue, srd_1228_table | **fixed** |
 | Thief, Supreme Sneak: 2024's Stealth Attack, a Cunning Strike | | p. 64 | `core/cunning.gd`: its price, and the words (still hidden is the table's) | cunning | **fixed** |
 | Thief, Supreme Sneak: 2014 advantage on Stealth at half Speed | p. 41 |  | The words only |  | **missing**: 2014: advantage on Stealth when no more than half the Speed was moved this turn (tu.moved is there to ask). [S · rare] |
 | Thief, Use Magic Device: 2024 four attunements | | p. 64 | `core/play.gd attune_max` | paladin_ranger_rogue | **fixed** |

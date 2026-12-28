@@ -127,7 +127,8 @@ func _sensing() -> void:
 	ok("…and none at all", Oath.told([]) == "Divine Sense: no celestial, fiend or undead within 60 ft.")
 	ok("the question, each year's, and what isn't one", Oath.asked(Oath.question(pal(5))) and Oath.asked(Oath.question(pal(5, "2014"))) and Oath.question(pal(5, "2014")).contains(Oath.COVER) and not Oath.question(pal(5)).contains(Oath.COVER) and not Oath.asked("Is there a fiend here?"))
 	var foes := Oath.foes(toks + [tok("npc", "Guide", "guard", 10, 9, {"npc": "ally"})], me, 5, func(id): return id == "g")
-	ok("Abjure Foes: any creature they see, no friend, none hidden", foes.map(func(x): return x.id) == ["u", "i", "s", "far"], foes)
+	# ("A number of creatures … that you can see", SRD 5.2 p. 55: an NPC too. This said "no friend" until 2026-12-28.)
+	ok("Abjure Foes: any creature they see, an NPC marked as one, none hidden", foes.filter(func(x): return not x.npc).map(func(x): return x.id) == ["u", "i", "s", "far"] and foes.filter(func(x): return x.npc).map(func(x): return x.id) == ["npc"], foes)
 
 # ---------- the DM's device ----------
 

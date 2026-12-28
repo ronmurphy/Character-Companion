@@ -434,7 +434,7 @@ static func turn_attacks(st: Dictionary, kind: String) -> Array:
 	for a in st.get("actions", []):
 		if a is Dictionary and str(a.get("name", "")).to_lower() == "multiattack":
 			desc = str(a.get("desc", "")).to_lower()
-	desc = RegEx.create_from_string("(replace|in place of) (one|two)[^.]*").sub(desc, "", true)
+	desc = RegEx.create_from_string("(replace|in place of) (one|two)[^.]*").sub(desc, "", true).replace("can also make a ", "can also make one ")
 	if desc == "" or desc.contains("in any combination"):
 		return _times(top, many)
 	var best := []

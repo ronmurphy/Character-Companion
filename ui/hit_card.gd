@@ -1046,7 +1046,7 @@ static func _cover_put(s: Dictionary, n: int) -> bool:
 		var why := SaveEdge.said(edge)
 		var sum := "%s = %d" % [SaveEdge.sum_said(edge, str(c.get("dice", "d20 (%d)" % int(c.d))), b, n), tot]
 		c["head"] = "%s save: %s vs DC %d%s" % [c.ab, sum, int(c.dc), (" (%s)" % why) if why != "" else ""]
-		s["short"] = "%s save %d vs DC %d%s%s%s" % [c.ab, tot, int(c.dc), with, (", %s" % why) if why != "" else "", (", exhaustion" if int(edge.get("tired", 0)) > 0 else "") + (", Slow" if int(edge.get("slow", 0)) > 0 else "") + (", Bane" if bane > int(edge.get("tired", 0)) + int(edge.get("slow", 0)) else "")]
+		s["short"] = "%s save %d vs DC %d%s%s%s" % [c.ab, tot, int(c.dc), with, (", %s" % why) if why != "" else "", (", exhaustion" if int(edge.get("tired", 0)) > 0 else "") + (", Slow" if int(edge.get("slow", 0)) > 0 else "") + (", Bane" if bane + int(edge.get("aura", 0)) > int(edge.get("tired", 0)) + int(edge.get("slow", 0)) else "")]
 		if int(edge.get("sure", 0)) != 0:  # paralyzed: no die decides it
 			lands = int(edge.sure) < 0
 			sum = "%s by itself: %s" % ["fails" if lands else "succeeds", edge.why]

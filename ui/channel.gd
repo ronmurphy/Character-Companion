@@ -72,10 +72,10 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary) -> void:
 		_unholy = Channel.undead(f.toks, mine, feet, hides, true)
 	if Oath.ABJURE in opts:
 		_foes = Oath.foes(f.toks, mine, feet, hides)
-		_picks = _foes.filter(func(x): return int(x.ft) <= Oath.FAR).slice(0, Oath.cha(ch)).map(func(x): return x.id)
+		_picks = _foes.filter(func(x): return int(x.ft) <= Oath.FAR and not x.npc).slice(0, Oath.cha(ch)).map(func(x): return x.id)
 	if DREAD in opts:
 		_foes = _dread_foes(Oath.foes(f.toks, mine, feet, hides))
-		_picks = _foes.filter(func(x): return x.more or (int(x.ft) <= Channel.REACH and not x.safe and not x.has)).slice(0, 999 if Edition.is_2024(ch) else 1).map(func(x): return x.id)
+		_picks = _foes.filter(func(x): return x.more or (int(x.ft) <= Channel.REACH and not x.safe and not x.has and not x.npc)).slice(0, 999 if Edition.is_2024(ch) else 1).map(func(x): return x.id)
 	_weapons = Oath.weapons(ch) if Oath.SACRED in opts else []
 	var all := HealTo.targets(_net, ch, 999999)
 	var told := {}

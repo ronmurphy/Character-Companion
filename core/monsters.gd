@@ -335,7 +335,8 @@ static func attacks_per_turn(st: Dictionary) -> int:
 			for m in word.search_all(way):
 				n += int(_NUM[m.get_string(1)])
 			best = maxi(best, n)
-	return best
+	# 2014's veteran and grick: "If it has a shortsword drawn, it can also make a shortsword attack".
+	return best + RegEx.create_from_string("\\bif [^.]* can (?:also )?make (?:a|one) (?:\\w+ )?attack").search_all(desc).size()
 
 # The lowest d6 that brings an action back ("Recharge 5–6": 5), 0 for one that doesn't recharge.
 # The SRD data carries "recharge"; a DM's own block may say it in "usage" or the name.
@@ -480,6 +481,11 @@ static func conc_said(spell: String, got: Dictionary, up: bool, why := "") -> St
 # A token's stat block as it is in the fight: `of`, and `stone` (the table's year) while it's Petrified.
 static func now(net, tk: Dictionary) -> Dictionary:
 	var st := of(tk)
+	# What a paladin's aura keeps off a friendly NPC in it (Aura of Courage, Aura of Devotion).
+	var no: Array = net.aura_from(net.table_tokens(), tk, maxi(1, int(net.grid_feet()))).get("no", []) if net != null and str(tk.get("npc", "")) != "" and net.mood_of(tk) == "friendly" else []
+	if no.size():
+		var own = st.get("cond_immune", "")
+		st = st.merged({"cond_immune": ", ".join((own if own is Array else [str(own)]) + no)}, true)
 	if net == null or not net.in_fight():
 		return st
 	var e: Dictionary = load("res://core/fight.gd").entry(net.fight, str(tk.get("id", "")))

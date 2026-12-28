@@ -169,13 +169,13 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 
 # Bane, both years: "the target must subtract 1d4 from the attack roll or save". Rolled once for a roll and kept in
 # its edge (e.d4), so a card counted again (its cover) has the same one. Two casters' don't add up. 0 without it.
-# With what 2024's Exhaustion takes off (e.tired), and Slow's 2 off a DEX save (e.slow).
+# With what 2024's Exhaustion takes off (e.tired), Slow's 2 off a DEX save (e.slow), and what a paladin's aura adds (e.aura).
 static func less(e: Dictionary) -> int:
 	if e.get("bane", false) != true:
-		return int(e.get("tired", 0)) + int(e.get("slow", 0))
+		return int(e.get("tired", 0)) + int(e.get("slow", 0)) - int(e.get("aura", 0))
 	if not e.has("d4"):
 		e["d4"] = randi_range(1, 4)
-	return int(e.d4) + int(e.get("tired", 0)) + int(e.get("slow", 0))
+	return int(e.d4) + int(e.get("tired", 0)) + int(e.get("slow", 0)) - int(e.get("aura", 0))
 
 # A creature's Exhaustion (core/attack_mode.gd tired), by the table's year. 2024: "When you make a D20 Test, the roll is
 # reduced by 2 times your Exhaustion level". 2014: disadvantage on saves (and attacks) from level 3.
@@ -190,7 +190,7 @@ static func tired_at(net, id: String) -> int:
 
 # " − 3 Bane", " − 4 exhaustion", " − 2 Slow", for the sum; "" without any. off, slow: exhaustion's and Slow's part of n.
 static func less_said(n: int, off := 0, slow := 0) -> String:
-	return (" − %d exhaustion" % off if off > 0 else "") + (" − %d Slow" % slow if slow > 0 else "") + (" − %d Bane" % (n - off - slow) if n > off + slow else "")
+	return (" − %d exhaustion" % off if off > 0 else "") + (" − %d Slow" % slow if slow > 0 else "") + (" − %d Bane" % (n - off - slow) if n > off + slow else " + %d aura" % (off + slow - n) if n < off + slow else "")
 
 # "3 off for Bane", "4 off for exhaustion".
 static func off_said(n: int, off := 0, slow := 0) -> String:
@@ -201,7 +201,7 @@ static func bane_d4(net, id: String) -> int:
 	if not is_instance_valid(net) or not net.in_fight():
 		return 0
 	var F = load("res://core/fight.gd")
-	return less({"bane": F.mast_by(F.entry(net.fight, id), "Baned").size() > 0, "tired": tired_at(net, id)})
+	return less({"bane": F.mast_by(F.entry(net.fight, id), "Baned").size() > 0, "tired": tired_at(net, id), "aura": aura_on(net, net.table_token(id))})
 
 static func _int(st: Dictionary) -> int:
 	var a = st.get("abilities")
@@ -276,11 +276,11 @@ static func roll(edge: Dictionary, st: Dictionary, ab: String, dc: int, d := 0, 
 
 # "d20 (12) + 3 + 2 cover − 4 exhaustion": all of a sum but its total. rolled: the dice's words (dice).
 static func sum_said(e: Dictionary, rolled: String, b: int, plus := 0) -> String:
-	return "%s %s%s%s" % [rolled, ("+ %d" % b) if b >= 0 else ("− %d" % -b), (" + %d cover" % plus) if plus > 0 else "", less_said(less(e), int(e.get("tired", 0)), int(e.get("slow", 0)))]
+	return "%s %s%s%s" % [rolled, ("+ %d" % b) if b >= 0 else ("− %d" % -b), ((" + %d cover" % plus) if plus > 0 else "") + ((" + %d aura" % int(e.aura)) if int(e.get("aura", 0)) > 0 else ""), less_said(less(e) + int(e.get("aura", 0)), int(e.get("tired", 0)), int(e.get("slow", 0)))]
 
 # "3 off for Bane", as this edge has it; "" with nothing off.
 static func off(e: Dictionary) -> String:
-	return off_said(less(e), int(e.get("tired", 0)), int(e.get("slow", 0)))
+	return off_said(less(e) + int(e.get("aura", 0)), int(e.get("tired", 0)), int(e.get("slow", 0)))
 
 # "advantage: Magic Resistance", "disadvantage: restrained", "advantage and disadvantage cancel out (…)", "".
 static func said(e: Dictionary) -> String:
@@ -318,7 +318,14 @@ static func at(net, tk: Dictionary, ab: String, how := {}) -> Dictionary:
 	h["hp"] = int(tk.get("hp", h.hp_max))
 	if str(h.get("year", "")) == "":
 		h["year"] = M.year_of(tk)
-	return of(st, conds, ab, h)
+	var e := of(st, conds, ab, h)
+	e["aura"] = aura_on(net, tk)
+	return e
+
+# A paladin's Aura of Protection on an NPC the DM made friendly, both years: "you or a friendly creature within 10 feet"
+# (2014), "you and your allies" (2024). A player's is on their own sheet (core/table_net.gd _aura_check).
+static func aura_on(net, tk: Dictionary) -> int:
+	return int(net.aura_from(net.table_tokens(), tk, maxi(1, int(net.grid_feet()))).get("n", 0)) if net != null and str(tk.get("npc", "")) != "" and net.mood_of(tk) == "friendly" else 0
 
 # 2024's hobgoblin captain, Aura of Authority: "While in a 10-foot Emanation originating from the hobgoblin, the
 # hobgoblin and its allies have Advantage on attack rolls and saving throws, provided the hobgoblin doesn't have

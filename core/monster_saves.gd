@@ -298,7 +298,7 @@ static func read(a: Dictionary) -> Dictionary:
 		var kin := _find("(?i)immune to the [^.]* of all ([a-z ]+?)(?: \\(| for)", after)
 		if kin != null:  # 2014's mummies: "of all mummies and mummy lords"
 			out["safe_all"] = Array(kin.get_string(1).to_lower().split(" and ")).map(func(w): return w.trim_suffix("mies") + "my" if w.ends_with("mies") else w.trim_suffix("s"))
-		if after.contains("or the effect ends for it"):
+		if _find("or (?:if )?the effect (?:on it )?ends", after) != null:  # ("or the effect ends for it", a succubus's "or if the effect on it ends")
 			out["over"] = true  # and so is one who failed, once it's over (2014)
 	out["half"] = _find("(?i)half as much damage|half damage", after) != null
 	var up := _find("^If the (?:target|creature) has (\\d+) Hit Points or fewer, .*Otherwise, the target takes", fail) if out.conds.size() else null

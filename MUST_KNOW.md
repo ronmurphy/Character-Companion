@@ -851,7 +851,8 @@ art or code). They should replace the plain roll message while keeping the same 
   - **Reactions:** one a round. It's spent in the fight it was spent in (`reaction_spent`) and comes
     back on your turn. None for someone at 0 HP, and no Shield, Uncanny Dodge or Parry against a
     trap or a fall (no attack). An opportunity attack isn't offered against an invisible creature,
-    from a blinded one, or (2014) against a Friendly or Indifferent NPC leaving.
+    from a blinded one, or (2014) against a Friendly or Indifferent NPC leaving. In the dark of the map
+    the DM's device answers for a monster that doesn't see the player leave: the stripes never say which.
     One that takes some of a hit off (Cutting Words, Uncanny Dodge) goes through `table_net.gd
     _fix_part`: the hit again from its roll, and the HP from before it less what's left. Then every
     hit after it again (`core/play.gd hits_again`), as an Undo does. Never add HP back by hand:

@@ -221,6 +221,7 @@ CMD[hit_back]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/hit_back_check.gd -- \$D
 CMD[don]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/don_check.gd -- \$D"
 CMD[item_hit]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/item_hit_check.gd -- \$D"
 CMD[dark_fight]="CC_TABLE_PORTS=-18840 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dark_fight_check.gd -- \$D"
+CMD[srd_1228_table]="CC_TABLE_PORTS=-24800 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/srd_1228_table_check.gd -- \$D"
 CMD[hide]="CC_TABLE_PORTS=-18980 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/hide_check.gd -- \$D"
 CMD[fight_moves]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/fight_moves_check.gd -- \$D"
 CMD[cunning]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/cunning_check.gd -- \$D"

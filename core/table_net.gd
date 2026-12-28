@@ -327,7 +327,8 @@ func call_save(devs: Array, c: Dictionary) -> Array:
 			h["rider"] = (c.rider as Dictionary).duplicate(true)  # what a failure does, and for how long (core/monster_saves.gd wire)
 		# A spell's year, and that it's magic; why this save has advantage; made again against what holds them already
 		# (again_of: the save that began it), for which damage or whose turn's end (for: core/turn_due.gd _players).
-		for k in ["ed", "magic", "adv", "again_of", "for"]:
+		# ft, unseen: where a creature's came from, for a reaction to it (core/reactions.gd).
+		for k in ["ed", "magic", "adv", "again_of", "for", "ft", "unseen"]:
 			if c.has(k):
 				h[k] = c[k]
 		if h.save_ab == "dex" and int(c.get("cover", 0)) > 0:
@@ -3416,6 +3417,7 @@ func _combat_in(from: String, m: Dictionary) -> void:
 					q[k] = str(m.q.get(k, "")).substr(0, 80)
 				q["from_dev"] = from  # the answer goes back to who asked
 				q["quiet"] = m.q.get("quiet", false) == true  # (it was lost here: History told the players of one they don't see)
+				q["at"] = U.ag(m.q, "at")  # the square it leaves from, for the light there
 				load("res://ui/opp_card.gd").open(get_tree(), self, q)
 		"opp_said":
 			opp_answered.emit({"id": str(m.get("id", "")), "yes": m.get("yes", false) == true})
@@ -8549,8 +8551,11 @@ func step_cost(at := Vector2i(-1, -1), rough := false) -> int:
 
 # "While climbing or swimming, each foot of movement costs 1 extra foot, unless a creature has a climbing or swimming
 # speed" (both years): Climb or Swim picked this turn (ui/turn_ui.gd _move_tile; a move readied in it too), without that speed.
-func climbs() -> bool:
-	var m := str((my_turn() if is_my_turn() else turn if ready_walk_ft() > 0 else {}).get("mode", "walk"))
+# m: that one instead.
+func climbs(m := "") -> bool:
+	m = m if m != "" else str((my_turn() if is_my_turn() else turn if ready_walk_ft() > 0 else {}).get("mode", "walk"))
+	if m == "climb" and Edition.of(ch) == "2014" and Eff.has_feature(ch, "Second-Story Work"):
+		return false  # 2014's Thief: "climbing no longer costs you extra movement" (2024's is a speed: core/maker.gd)
 	return m in ["climb", "swim"] and int(Fight.turn_kit(ch, load("res://core/engine.gd").compute(ch)).get(m, 0)) <= 0
 
 # Flying now, over the ground and whoever's on it: Fly picked this turn (a move readied in it too), or outside a fight the
