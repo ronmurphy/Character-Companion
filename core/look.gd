@@ -86,11 +86,100 @@ static func cut(eye: Vector2, all: PackedVector2Array, deg: float, far: float) -
 			out.append(g[1])
 	return out
 
-# Could this one see that player's token: its middle in the cone, light enough for its eyes (the dark, its darkvision),
+# What of its cone it really sees, to draw: {pts, idx: triangles, none over another; edge: what to draw a line round}.
+# By day all of it. In the dark as far as its darkvision (in squares, as `sees` counts them), and past that what a light
+# shows (lit: apart's pieces). One blind past its blindsight sees no further in any light.
+static func seen(poly: PackedVector2Array, at: Vector2, eyes: Dictionary, feet: float, dark: bool, lit: Array) -> Dictionary:
+	var out := {"pts": PackedVector2Array(), "idx": PackedInt32Array(), "edge": []}
+	if poly.size() < 3:
+		return out
+	var only := int(eyes.get("only", 0))
+	if only <= 0 and (not dark or eyes.is_empty()):
+		out.pts = poly
+		for k in range(1, poly.size() - 1):  # a fan from its eye: a cone round a corner isn't one simple shape
+			out.idx.append_array([0, k, k + 1])
+		out.edge = [poly]
+		return out
+	var ft := only if only > 0 else int(eyes.dark)
+	if ft >= feet:
+		var c := at.floor() + Vector2.ONE * 0.5
+		var h := Vector2.ONE * (floorf(ft / feet) + 0.5)
+		out.edge = Geometry2D.intersect_polygons(poly, _box(Rect2(c - h, h * 2.0)))
+	var pieces: Array = out.edge.duplicate()
+	if only <= 0:
+		var round_ := _bounds(poly)
+		for l in lit:
+			if not round_.intersects(l[1]):
+				continue
+			var rest: Array = Geometry2D.intersect_polygons(l[0], poly)
+			for own in out.edge:
+				rest = _all_but(rest, own)
+			pieces.append_array(rest)
+	for p in pieces:
+		var n: int = out.pts.size()
+		var tri := Geometry2D.triangulate_polygon(p)
+		for k in tri.size():
+			tri[k] += n
+		out.pts.append_array(p)
+		out.idx.append_array(tri)
+	return out
+
+# These shapes (lights' reaches) with nothing twice: [[a piece, its bounds]]. on_: such a list already, to add them to.
+static func apart(shapes: Array, on_ := []) -> Array:
+	var out := on_.duplicate()
+	for s in shapes:
+		if s.size() < 3:
+			continue
+		var b := _bounds(s)
+		var rest := [s]
+		for o in out:
+			if b.intersects(o[1]):
+				rest = _all_but(rest, o[0])
+		out.append_array(rest.map(func(p): return [p, _bounds(p)]))
+	return out
+
+# What's left of these shapes without that one. One with a hole in it is cut in two through the hole.
+static func _all_but(shapes: Array, gone: PackedVector2Array) -> Array:
+	var out := []
+	for s in shapes:
+		var left: Array = Geometry2D.clip_polygons(s, gone)
+		if left.any(func(p): return Geometry2D.is_polygon_clockwise(p)):
+			var b := _bounds(s).grow(1.0)
+			var x := _bounds(gone).get_center().x
+			left = []
+			for half in [Rect2(b.position, Vector2(x - b.position.x, b.size.y)), Rect2(Vector2(x, b.position.y), Vector2(b.end.x - x, b.size.y))]:
+				for p in Geometry2D.intersect_polygons(s, _box(half)):
+					left.append_array(Geometry2D.clip_polygons(p, gone))
+		out.append_array(left.filter(func(p): return not Geometry2D.is_polygon_clockwise(p)))
+	return out
+
+static func _box(r: Rect2) -> PackedVector2Array:
+	return PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+
+static func _bounds(p: PackedVector2Array) -> Rect2:
+	var r := Rect2(p[0], Vector2.ZERO)
+	for q in p:
+		r = r.expand(q)
+	return r
+
+# Is any of that token in the cone: its middle, or a point near its edge (one who peeks round a corner; the user,
+# 2026-12-28), but not one past a wall that runs through its square.
+static func in_cone(poly: PackedVector2Array, walls: Array, p: Dictionary) -> bool:
+	var m := mid(p)
+	if Geometry2D.is_point_in_polygon(m + Walls.HAIR, poly):
+		return true
+	var r := (m.x - float(p.get("c", 0))) * 0.7
+	for k in 8:
+		var q := m + Vector2.from_angle(TAU * k / 8.0) * r
+		if Geometry2D.is_point_in_polygon(q + Walls.HAIR, poly) and not Walls.line_blocked(walls, m, q):
+			return true
+	return false
+
+# Could this one see that player's token: any of it in the cone, light enough for its eyes (the dark, its darkvision),
 # not Invisible (unless it sees that), and not hidden with a Stealth total over its passive Perception.
 # hid: that total, 0 when not hiding.
 static func sees(rec: Dictionary, toks: Array, g: Dictionary, p: Dictionary, poly: PackedVector2Array, hid := 0, invisible := false) -> bool:
-	if poly.size() < 3 or not Geometry2D.is_point_in_polygon(mid(p) + Walls.HAIR, poly):
+	if poly.size() < 3 or not in_cone(poly, Walls.of(rec), p):
 		return false
 	if hid > 0 and Hide.from(hid, g):
 		return false

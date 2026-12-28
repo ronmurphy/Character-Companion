@@ -1,5 +1,6 @@
 # Which way each guard looks, on the DM's map (core/look.gd has the rule; the user's pick, 2026-12-28:
 # mockups/shots/app/vision-cone-options.jpg, 120° wide, A "Guards only"): a red cone to the walls and a gold arrow.
+# On a dark map the cone is only what it sees there: as far as its darkvision, and what a light shows.
 # Drag the arrow to turn one (a tap: an eighth of the way round); walking turns it too. When one could see a player, a
 # card asks the DM: Ask for Stealth, Spotted or Let it go. The players see none of it, and nothing happens by itself.
 # One for each map view (ui/map_view.gd guards); the 3D map draws and presses through it too (ui/map_view_3d.gd).
@@ -19,6 +20,11 @@ const EIGHTH := 45
 var mv
 var _polys := {}  # a guard's id → [what its cone was worked out for, the cone]
 var _rounds := {}  # a guard's id → [where it stands and the walls, its eye, all it could see turning round]
+var _shown := {}  # a guard's id → [what it was worked out for, what of its cone it sees (Look.seen)]
+var _lit := []  # a dark map's lights as shapes, none over another (Look.apart), and what they were worked out for
+var _lit_key := []
+var _put_down := []  # …of them, the ones that stay put, so a torch carried by works out only its own again
+var _put_down_key := []
 var _drawn := []  # what draw_cones drew, for the arrows over the tokens
 var _walls := []  # the walls that stop a look, and their hash: once a draw
 var _walls_key := 0
@@ -29,6 +35,8 @@ var _quiet := true  # the first look (a map opened, a fight over) asks nothing: 
 var _map := ""
 var _ask := {"g": [], "p": []}  # the ids on the card
 var _card: Control
+var _put := Vector2.INF  # where place() last put the card: anywhere else, the DM dragged it there
+var _kept := false
 
 func _init(map_view) -> void:
 	mv = map_view
@@ -55,7 +63,7 @@ func deg(tk: Dictionary, to = null) -> int:
 		return Look.walked(mv.current(), Look.mid(tk), to, mv._span(tk), Look.facing(tk))
 	return Look.facing(tk)
 
-# Every guard: [{i, at: its middle, deg, n: its size, poly: its cone}], in squares. drag, drag_to: the token under the finger.
+# Every guard: [{i, at: its middle, deg, n: its size, poly: its cone, seen: what it sees of it}], in squares. drag, drag_to: the token under the finger.
 func all(drag := -1, drag_to := Vector2i.ZERO) -> Array:
 	if not live():
 		return []
@@ -70,6 +78,18 @@ func all(drag := -1, drag_to := Vector2i.ZERO) -> Array:
 	var far := Vector2(maxi(int(g.get("across", 0)), 12), maxi(int(g.get("down", 0)), 12)).length()
 	var out := []
 	var here := {}
+	var feet := maxf(1.0, float(Look.MP.feet(rec)))
+	var dark := Walls.place(rec) == "dark"
+	var lights: Array = MapShade.light_list(rec, toks, feet, true) if dark else []
+	if _lit_key != [h, lights.hash()]:
+		_lit_key = [h, lights.hash()]
+		var wk := _walls.hash()
+		var shape := func(l): return Walls._poly_kept(_walls, wk, Walls.eye(_walls, l.at) if l.get("held", false) else l.at, float(l.dim))
+		var stay := lights.filter(func(l): return not l.get("held", false))
+		if _put_down_key != [h, stay.hash()]:
+			_put_down_key = [h, stay.hash()]
+			_put_down = Look.apart(stay.map(shape))
+		_lit = Look.apart(lights.filter(func(l): return l.get("held", false)).map(shape), _put_down)
 	for i in toks.size():
 		if not _is_guard(i, toks[i], rec, bench):
 			continue
@@ -84,12 +104,16 @@ func all(drag := -1, drag_to := Vector2i.ZERO) -> Array:
 				var eye := Walls.eye(_walls, at)
 				_rounds[id] = [[h, at, far], eye, Walls.sight_poly(_walls, eye, far)]
 			_polys[id] = [key, Look.cut(_rounds[id][1], _rounds[id][2], d, far)]
+		var skey := [key, tk.hash(), dark, _lit_key]
+		if not _shown.has(id) or _shown[id][0] != skey:
+			_shown[id] = [skey, Look.seen(_polys[id][1], at, Look.Sight.of_block(Look.Monsters.of(tk)), feet, dark, _lit)]
 		here[id] = true
-		out.append({"i": i, "at": at, "deg": d, "n": n, "poly": _polys[id][1]})
+		out.append({"i": i, "at": at, "deg": d, "n": n, "poly": _polys[id][1], "seen": _shown[id][1]})
 	for id in _polys.keys():
 		if not here.has(id):
 			_polys.erase(id)
 			_rounds.erase(id)
+			_shown.erase(id)
 	return out
 
 # ---------- the flat map ----------
@@ -105,27 +129,27 @@ func tints(list: Array) -> Array:
 	var any: bool = list.any(one)
 	return list.map(func(g): return (0.28 if one.call(g) else 0.05) if any else 0.24 / sqrt(maxf(1.0, list.size())))
 
-# The cones, under the tokens. Fans of triangles: a cone round a corner isn't one simple shape.
+# The cones, under the tokens.
 func draw_cones(c: CanvasItem) -> void:
 	var list := _flat()
 	_drawn = list
 	var tint := tints(list)
 	for k in list.size():
 		var g: Dictionary = list[k]
-		var pts := PackedVector2Array()
-		for p in g.poly:
-			pts.append(mv._sq_px(p))
-		if pts.size() < 3:
-			continue
-		var idx := PackedInt32Array()
-		for j in range(1, pts.size() - 1):
-			idx.append_array([0, j, j + 1])
-		var fill := PackedColorArray()
-		fill.resize(pts.size())
-		fill.fill(Color(RED, tint[k]))
-		RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(), idx, pts, fill)
-		pts.append(pts[0])
-		c.draw_polyline(pts, Color(RED, 0.8 if tint[k] > 0.06 else 0.4), 1.5 * K.S, true)
+		var px := func(ps: PackedVector2Array) -> PackedVector2Array:
+			var on := PackedVector2Array()
+			for p in ps:
+				on.append(mv._sq_px(p))
+			return on
+		if g.seen.idx.size():
+			var fill := PackedColorArray()
+			fill.resize(g.seen.pts.size())
+			fill.fill(Color(RED, tint[k]))
+			RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(), g.seen.idx, px.call(g.seen.pts), fill)
+		for e in g.seen.edge:
+			var line: PackedVector2Array = px.call(e)
+			line.append(line[0])
+			c.draw_polyline(line, Color(RED, 0.8 if tint[k] > 0.06 else 0.4), 1.5 * K.S, true)
 
 func draw_arrows(c: CanvasItem) -> void:
 	for g in _drawn:
@@ -299,7 +323,9 @@ func _show() -> void:
 		buttons.add_child(c)
 	var said := K.VB(1, [K.L("%s could see %s" % [Look.names(gs.map(_name)), Look.names(ps.map(func(p): return str(p.get("name", "a player"))))], t.fh, 17, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
 		K.L("%sassive Perception %d. Only you see this, and nothing happens by itself." % ["P" if gs.size() == 1 else "Best p", best], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
-	_card = K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 12, "border": t.accent, "bw": 1.5, "shadow": true}, K.VB(8, [said, buttons]), [14, 10, 14, 10])
+	var head := K.VB(2, [K.grip(t), said])
+	_card = K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 12, "border": t.accent, "bw": 1.5, "shadow": true}, K.VB(8, [head, buttons]), [14, 6, 14, 10])
+	K.drag_keep(_card, head, "guards")  # it may lie over the very guard it's about (the user, 2026-12-28)
 	_card.name = "GuardCard"
 	_card.set_meta("cc_stay", true)  # through the map's refresh (a player's move, an echo from the host)
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -310,11 +336,24 @@ func _show() -> void:
 	look.autostart = true
 	look.timeout.connect(place)
 	_card.add_child(look)
+	_put = Vector2.INF
+	_kept = false  # a new card: its width first
 	place()
+	var at := K.kept_place("guards", Vector2(_card.custom_minimum_size.x, 120 * K.S), mv.get_viewport_rect().size)  # its own height isn't known yet: place() minds it
+	_kept = at != Vector2.INF
+	if _kept:
+		_card.global_position = at
 
-# Where the map's notes go, under one that's up, and over what a refresh put on the map since.
+# Where the map's notes go, under one that's up, and over what a refresh put on the map since. Dragged by its top, it stays
+# where the DM put it, the next time too.
 func place() -> void:
 	if not is_instance_valid(_card) or _card.is_queued_for_deletion():
+		return
+	if is_instance_valid(mv._token_bar) and _card.get_index() < mv._token_bar.get_index():
+		mv.move_child(_card, mv._token_bar.get_index())
+	if _kept or (_put != Vector2.INF and not _card.position.is_equal_approx(_put)):
+		_kept = true
+		_card.global_position = _card.global_position.clamp(Vector2.ZERO, (mv.get_viewport_rect().size - _card.size).max(Vector2.ZERO))  # the screen turned
 		return
 	mv._place_note(_card)
 	var n = mv._note_node
@@ -323,8 +362,7 @@ func place() -> void:
 	elif is_instance_valid(n) and not n.is_queued_for_deletion() and n.visible:
 		_card.position.y = maxf(_card.position.y, n.position.y + n.size.y + 8 * K.S)
 	_card.size.y = 0
-	if is_instance_valid(mv._token_bar) and _card.get_index() < mv._token_bar.get_index():
-		mv.move_child(_card, mv._token_bar.get_index())
+	_put = _card.position
 
 func _shut() -> void:
 	_ask = {"g": [], "p": []}

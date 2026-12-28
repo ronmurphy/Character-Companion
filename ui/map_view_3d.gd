@@ -2749,16 +2749,15 @@ func _sync_guards() -> void:
 	arrow.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in list.size():
 		var g: Dictionary = list[i]
-		var poly: PackedVector2Array = g.poly
 		fill.set_color(Color(mv.guards.RED, tint[i] * 1.15))
 		edge.set_color(Color(mv.guards.RED, 0.8 if tint[i] > 0.06 else 0.4))
-		for k in poly.size():
-			var a := poly[k]
-			var b := poly[(k + 1) % poly.size()]
-			_add_thick_line_3d(edge, Vector3(a.x, 0.012, a.y), Vector3(b.x, 0.012, b.y))
-			if k > 0 and k < poly.size() - 1:
-				for p in [poly[0], a, b]:
-					fill.add_vertex(Vector3(p.x, 0.010, p.y))
+		for k in g.seen.idx:
+			fill.add_vertex(Vector3(g.seen.pts[k].x, 0.010, g.seen.pts[k].y))
+		for e in g.seen.edge:
+			for k in e.size():
+				var a: Vector2 = e[k]
+				var b: Vector2 = e[(k + 1) % e.size()]
+				_add_thick_line_3d(edge, Vector3(a.x, 0.012, a.y), Vector3(b.x, 0.012, b.y))
 		var at := _guard_arrow(g)
 		var u: Vector2 = mv.guards.Look.dir(g.deg)
 		var s := u.orthogonal()

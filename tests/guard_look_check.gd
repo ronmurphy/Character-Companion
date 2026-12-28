@@ -11,7 +11,7 @@ const MapView := preload("res://ui/map_view.gd")
 const Themes := preload("res://ui/themes.gd")
 const DmDo := preload("res://core/dm_do.gd")
 
-const ALL_OF_THEM := 57
+const ALL_OF_THEM := 70
 var ran := 0
 var failed := 0
 
@@ -71,8 +71,75 @@ func _many_walls() -> void:
 				wrong.append([m, p])
 	ok("400 squares on each of eight maps full of walls: seen when no wall's between, never through one", wrong.is_empty() and tried > 2500, [tried, wrong.size(), wrong.slice(0, 3)])
 
+# How many of these triangles a point is in.
+func _hits(seen: Dictionary, p: Vector2) -> int:
+	var n := 0
+	for k in range(0, seen.idx.size(), 3):
+		if Geometry2D.point_is_inside_triangle(p, seen.pts[seen.idx[k]], seen.pts[seen.idx[k + 1]], seen.pts[seen.idx[k + 2]]):
+			n += 1
+	return n
+
+# What a cone shows on a dark map (the user, 2026-12-28: only what the guard really sees).
+func _in_the_dark() -> void:
+	var at := Vector2(10.5, 10.5)
+	var cone := Look.cone([], at, 0, 50.0)
+	var none := {"dark": 0, "only": 0}
+	var sixty := {"dark": 60, "only": 0}
+	var shows := func(eyes: Dictionary, dark: bool, lit: Array, xs: Array) -> Array:
+		var got := Look.seen(cone, at, eyes, 5.0, dark, lit)
+		return xs.map(func(x): return _hits(got, Vector2(x, 10.6)) > 0)
+	eq("by day: all of it", shows.call(none, false, [], [11, 22, 24, 50]), [true, true, true, true])
+	eq("in the dark, 60 ft of darkvision: 12 squares and no more", shows.call(sixty, true, [], [11, 22.8, 23.2, 50]), [true, true, false, false])
+	ok("…with none: nothing, and no line", shows.call(none, true, [], [11, 12, 30]) == [false, false, false] and Look.seen(cone, at, none, 5.0, true, []).edge.is_empty())
+	var torch := Look.apart([Walls.sight_poly([], Vector2(30.5, 10.5), 8.0)])
+	eq("…but a torch far off, and only round it", shows.call(none, true, torch, [21, 24, 37, 40]), [false, true, true, false])
+	eq("…past the darkvision too", shows.call(sixty, true, torch, [20, 24, 37, 40]), [true, true, true, false])
+	eq("blind past 30 ft: no further, a torch or not, day or night", [shows.call({"dark": 30, "only": 30}, true, torch, [16, 18, 30]), shows.call({"dark": 30, "only": 30}, false, [], [16, 18, 30])], [[true, false, false], [true, false, false]])
+	eq("no stat block: all of it, as nothing's known", shows.call({}, true, [], [50]), [true])
+
+	# Lights over each other and over its own eyes' reach, round walls: each place is drawn once, and only where it sees.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var wrong := []
+	var tried := 0
+	for m in 12:
+		var walls := []
+		for i in 25:
+			var a := Vector2(rng.randi_range(0, 30), rng.randi_range(0, 30))
+			walls.append(Walls.make(a, a + [Vector2(rng.randi_range(1, 8), 0), Vector2(0, rng.randi_range(1, 8))][i % 2]))
+		var here := Vector2(rng.randi_range(4, 26) + 0.5, rng.randi_range(4, 26) + 0.5)
+		var poly := Look.cone(walls, here, rng.randi_range(0, 359), 45.0)
+		var lamps := []
+		for i in 9:
+			lamps.append(Walls.sight_poly(walls, Vector2(rng.randi_range(2, 28) + 0.5, rng.randi_range(2, 28) + 0.5), [2.0, 6.0, 12.0][i % 3]))
+		var ft: int = [0, 10, 30, 60][m % 4]
+		var got := Look.seen(poly, here, {"dark": ft, "only": 0}, 5.0, true, Look.apart(lamps))
+		for k in 300:
+			var p := Vector2(rng.randf_range(0, 30), rng.randf_range(0, 30))
+			var d := (p - here).abs()
+			var near := func(q: Vector2) -> bool: return _inside(poly, q) and ((ft > 0 and maxf(absf(q.x - here.x), absf(q.y - here.y)) <= ft / 5.0 + 0.5) or lamps.any(func(l): return _inside(l, q)))
+			var by := [Vector2(0.03, 0), Vector2(-0.03, 0), Vector2(0, 0.03), Vector2(0, -0.03)].map(func(o): return near.call(p + o))
+			if by.has(true) and by.has(false):
+				continue  # on an edge
+			tried += 1
+			if _hits(got, p) != (1 if by[0] else 0):
+				wrong.append([m, p, _hits(got, p), by[0]])
+	ok("nine lights and its own eyes among walls: every place it sees drawn once, no other", wrong.is_empty() and tried > 3000, [tried, wrong.size(), wrong.slice(0, 3)])
+
+	# Peeking round a corner: the end of a wall, the token's middle behind it.
+	var g := {"id": "g", "name": "Goblin", "art": "goblin", "c": 2, "r": 12, "facing": 0}
+	var wall := [Walls.make(Vector2(8, 0), Vector2(8, 10.3))]
+	var day := {"grid": {"across": 30, "down": 20}, "feet": 5, "walls": wall}
+	var eri := {"id": "e", "name": "Eri", "owner": "d1", "c": 9, "r": 9}
+	var view := Look.cone(wall, Look.mid(g), 0, 40.0)
+	ok("her middle is behind the corner, an edge of her isn't: it could see her", not _inside(view, Look.mid(eri)) and Look.sees(day, [g, eri], g, eri, view))
+	ok("…a square further back it couldn't", not Look.sees(day, [g, eri], g, eri.merged({"r": 7}, true), view))
+	var thin := wall + [Walls.make(Vector2(8, 9.62), Vector2(12, 9.62))]
+	ok("…nor past a wall that runs through her square", not Look.sees(day.merged({"walls": thin}, true), [g, eri], g, eri, Look.cone(thin, Look.mid(g), 0, 40.0)))
+
 func _the_rule() -> void:
 	_many_walls()
+	_in_the_dark()
 	var at := Vector2(10.5, 10.5)
 	var open := Look.cone([], at, 0, 30.0)
 	var ray := func(deg: float, far: float) -> Vector2: return at + Look.dir(deg) * far
@@ -243,6 +310,39 @@ func _run() -> void:
 	tap(card.call().find_child("Spotted", true, false))
 	await frames(3)
 	ok("Spotted: in everyone's history, and on her phone she isn't hidden any more", net.combat_log.any(func(e): return str(e.get("text", "")) == "Bram spotted Eri.") and sent.call().contains("\"found\""), [net.combat_log.map(func(e): return e.get("text")), sent.call()])
+	# Dragged by its top: it stays there, and comes up there the next time.
+	by.call("p1").merge({"c": 6, "r": 1, "hid": 0}, true)
+	by.call("p2").merge({"c": 1, "r": 1}, true)
+	await settle.call()
+	by.call("p2").merge({"c": 5, "r": 9}, true)
+	await settle.call()
+	var c0: Control = card.call()
+	var top: Control = c0.find_children("*", "Control", true, false).filter(func(c): return c.mouse_default_cursor_shape == Control.CURSOR_MOVE)[0]
+	var was_at := c0.global_position
+	var c0_wide := c0.size.x
+	var push := func(ev: InputEventMouse, at_: Vector2):
+		ev.global_position = at_
+		top.gui_input.emit(ev)
+	var press := func(down: bool, at_: Vector2):
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		push.call(ev, at_)
+	press.call(true, was_at + Vector2(20, 10))
+	push.call(InputEventMouseMotion.new(), was_at + Vector2(-60, 210))
+	press.call(false, was_at + Vector2(-60, 210))
+	var put := was_at + Vector2(-80, 200)
+	mv.guards.place()
+	ok("the DM drags the card off a guard: it stays there", c0.global_position.distance_to(put) < 2, [was_at, c0.global_position])
+	tap(c0.find_child("LetItGo", true, false))
+	by.call("p2").merge({"c": 1, "r": 1}, true)
+	await settle.call()
+	by.call("p2").merge({"c": 5, "r": 9}, true)
+	await settle.call()
+	ok("…and the next one comes up there, as wide", card.call() != null and card.call() != c0 and card.call().global_position.distance_to(put) < 3 and is_equal_approx(card.call().size.x, c0_wide), [put, card.call().global_position if card.call() != null else null])
+	tap(card.call().find_child("LetItGo", true, false))
+	by.call("p2").merge({"c": 1, "r": 1}, true)
+	await settle.call()
 	by.call("p1").merge({"c": 6, "r": 1, "hid": 0}, true)
 	by.call("b1")["hide"] = true
 	await settle.call()
