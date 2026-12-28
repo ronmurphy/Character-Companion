@@ -406,7 +406,7 @@ func _look_round(rec: Dictionary) -> void:
 	if Walls.place(rec) == "dark" and now - _dv_at > 30.0:
 		_dv_at = now
 		_dv = load("res://ui/fx/map_shade.gd").darkvision(net.ch)
-	_seen[_map_key].look(rec, me, _dv)
+	_seen[_map_key].look(rec, me, _dv, load("res://core/look.gd").mine(rec, me))
 
 # …written when there's more of it: at most every seen_every seconds while they walk (all of it each time, so a
 # replay needs only the last), and before a fight, another map or the end (now).

@@ -2,7 +2,8 @@
 # traditional, and the pc or laptop users will most likley try to right-click right off the bat on the
 # map"): hold a token or a square, or right-click it, for a short list beside it, in words.
 #   The DM, a token: Copy at full HP ×1 ×2 ×3 ×5 (a DM's request: adding them one at a time "can be a
-#     pain"), Hide from players (Show to players; ui/map_eye.gd), Measure from here, Raise / Lower, Remove.
+#     pain"), Hide from players (Show to players; ui/map_eye.gd), Sees all round (or Looks one way, with the house rule
+#     on: core/look.gd), Measure from here, Raise / Lower, Remove.
 #   The DM, a square: Add a token here, Measure from
 #     here, Point here; on a door's knob, Lock the door (or Unlock it). "Put here": the furniture's pictures, and a piece
 #     held has a row to its card (ui/map_furnish.gd).
@@ -26,9 +27,17 @@ const Hide := preload("res://core/hide.gd")
 const Textures3D := preload("res://ui/textures_3d.gd")
 const Things := preload("res://core/things.gd")
 const Furnish := preload("res://ui/map_furnish.gd")
+const Look := preload("res://core/look.gd")
 
 const COPIES := [1, 2, 3, 5]
 static var hint_file := "user://map_menu.cfg"  # tests: their own
+
+# The DM's word on whether this one sees all round, whatever its stat block says (core/look.gd all_round).
+static func sees_round(mv, tk: Dictionary, on: bool) -> void:
+	mv._fresh(tk)["round"] = on
+	mv._changed()
+	mv._canvas.queue_redraw()
+	mv.map_note("%s %s." % [MapEye._name(tk), "sees all round" if on else "sees only what's in front of it"], sees_round.bind(mv, tk, not on))
 
 # The menu for what's under p (the map view's own position): a token, else its square.
 static func open(mv, p: Vector2) -> void:
@@ -66,6 +75,11 @@ static func open(mv, p: Vector2) -> void:
 					v.add_child(row(mv, "Show all %d" % n, func(): MapEye.show_all(mv, tk), t.accent, "every one that waits with it"))
 			else:
 				v.add_child(row(mv, "Hide from players", func(): MapEye.hide(mv, tk), t.accent, "only you see it"))
+		if mv._dm_here() and Look.ruled(TableNet.running(mv.get_tree())) and Look.guard(rec, tk):
+			var every: bool = Look.all_round(tk)
+			var rr := row(mv, "Looks one way" if every else "Sees all round", func(): sees_round(mv, tk, not every), null, "it sees all round now" if every else "many eyes or heads")
+			rr.name = "Menu_Round"
+			v.add_child(rr)
 		var mine: bool = tk.get("me", false)
 		var net_h = TableNet.running(mv.get_tree())
 		var hid: int = Hide.on_token(tk, net_h, mv.ch) if at_table and net_h != null else 0

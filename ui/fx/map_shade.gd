@@ -13,6 +13,7 @@ const RoughGround := preload("res://ui/fx/rough_ground.gd")
 const Monsters := preload("res://core/monsters.gd")
 const MP := preload("res://core/map_photo.gd")
 const K := preload("res://ui/kit.gd")
+const Look := preload("res://core/look.gd")
 const FOG_SHADER := preload("res://ui/fx/fog.gdshader")
 const LIGHT_SHADER := preload("res://ui/fx/light.gdshader")
 
@@ -23,6 +24,9 @@ var los_img: Image  # a player's line of sight from their token, in the dim or d
 var from := Vector2.ZERO
 var to := Vector2.ONE
 var dm := false
+var way := -1  # the way this player looks, in degrees, where the table's rule has them see only what's in front (core/look.gd); -1: all round
+var eye := Vector2.ZERO  # …from here, in squares
+var by_day := false  # …on a daylight map: all of it stays in grey behind them, else only what they'd see turning round
 var unseen := {}  # token index → true: a player here doesn't see it (the DM: dimmed)
 var touched := 0  # when the map was last touched (msec): the fog's drift rests a minute after
 var _fog: ColorRect
@@ -104,11 +108,15 @@ static func light_list(rec: Dictionary, toks: Array, feet: float, dm := false) -
 # dm_: the DM's screen; me: this player's token ({} none) and vision: its darkvision in feet (0 none).
 var remade := []  # the pictures the last renew made again ("fog", "light", "darkvision", "line of sight")
 
-func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Vector2, dm_: bool, me: Dictionary = {}, vision := 0) -> void:
+# way_: which way they look (core/look.gd mine).
+func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Vector2, dm_: bool, me: Dictionary = {}, vision := 0, way_ := -1) -> void:
 	remade.clear()
 	from = from_
 	to = to_
 	dm = dm_
+	way = way_ if not dm and me.has("c") else -1
+	eye = mid(me) if me.has("c") else Vector2.ZERO
+	by_day = Walls.place(rec) == "day"
 	unseen = {}
 	var explore := Walls.explore_on(rec)
 	if Walls.fog_on(rec):
@@ -136,7 +144,8 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 	# Explore by daylight, a player with a token: their line of sight as in the dark, the rest of
 	# what the party has seen remembered in grey, with no monsters (pick A: "where you've been but
 	# can't see now is grey and dark, with no monsters shown").
-	var day_look := day_explore(rec, dm, me)
+	# So too when they see only what's in front of them (way).
+	var day_look := day_explore(rec, dm, me) or (base == "day" and way >= 0)
 	if base == "day" and not day_look:
 		light_img = null
 		sight_img = null
@@ -180,14 +189,19 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 		_mat(_light).set_shader_parameter("warm", 0.0 if day_look else 1.0)  # no lights' warmth by day
 		# What this player's token has a line of sight to (the user, 2026-12-10: "i also agree with
 		# the line of sight"): past the walls, black, whatever the light there.
-		var lkey := [walls.hash(), mid(me) if me.has("c") else null, from, to, Walls.fog_areas_of(rec).hash() if Walls.areas_on(rec) else 0, Walls.fog_see(rec), base] if not dm else []
+		var lkey := [walls.hash(), mid(me) if me.has("c") else null, from, to, Walls.fog_areas_of(rec).hash() if Walls.areas_on(rec) else 0, Walls.fog_see(rec), base, way >= 0] if not dm else []
 		if lkey != _los_key:
 			_los_key = lkey
-			los_img = los_for(walls, me, from, to, 8, rec) if not dm else null
+			los_img = los_for(walls, me, from, to, 8, rec, way < 0) if not dm else null
 			remade.append("line of sight")
 			if los_img != null:
 				_mat(_light).set_shader_parameter("los", ImageTexture.create_from_image(los_img))
 		_mat(_light).set_shader_parameter("has_los", 1.0 if los_img != null else 0.0)
+		# Only what's in front of them: worked out in the shader, so turning makes no picture again.
+		_mat(_light).set_shader_parameter("has_look", 1.0 if way >= 0 else 0.0)
+		_mat(_light).set_shader_parameter("look", Look.dir(maxi(way, 0)))
+		_mat(_light).set_shader_parameter("eye", eye - from)
+		_mat(_light).set_shader_parameter("by_day", 1.0 if by_day else 0.0)
 		# Explore: where the party has been but this player can't see now, the map remembered in
 		# grey (the user's pick A, 2026-12-14), not black.
 		var memo := explore and fog_img != null and not dm
@@ -199,8 +213,9 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 		_mat(_light).set_shader_parameter("squares", to - from)
 		_mat(_light).set_shader_parameter("see", 1.0 if dm else 0.0)
 		_light.visible = true
+	var front := {"at": eye, "deg": way, "walls": Walls.sight_walls(rec)} if way >= 0 else {}
 	for i in toks.size():
-		if hides(fog_img, light_img, sight_img, from, to, toks[i], los_img):
+		if hides(fog_img, light_img, sight_img, from, to, toks[i], los_img, front):
 			unseen[i] = true
 
 # Explore by daylight on a player's screen, with their token on the map (renew): the light layer
@@ -224,12 +239,13 @@ static func _half(tk: Dictionary) -> float:
 # A player's line of sight: everything their token can see past the walls (windows and open doors
 # let it through), as a sight_image on the light picture's own grid (8 a square: finer, the light's
 # soft edge would show past a wall). No token: null (all). rec: its map, for the fog areas (in one,
-# only out to its SEE; by daylight, all the rest: Walls.fog_cut).
-static func los_for(walls: Array, me: Dictionary, from_: Vector2, to_: Vector2, k := 8, rec := {}) -> Image:
+# only out to its SEE; by daylight, all the rest: Walls.fog_cut). round_: they see all round (core/look.gd), else what's
+# in front of them is cut out of this (the shader, hides), and the walls stop it outside the fog areas too.
+static func los_for(walls: Array, me: Dictionary, from_: Vector2, to_: Vector2, k := 8, rec := {}, round_ := true) -> Image:
 	if not me.has("c"):
 		return null
 	var img := Walls.sight_image(walls, [{"at": mid(me), "range": (to_ - from_).length() + 4.0}], from_, to_, k)
-	Walls.fog_cut(img, rec, mid(me), from_, to_, k)
+	Walls.fog_cut(img, rec, mid(me), from_, to_, k, round_)
 	return img
 
 # Where this player's darkvision looks from (Walls.dv_mode): "short", their token out to 10 ft and
@@ -259,15 +275,22 @@ static func sight_for(walls: Array, mode: String, seers: Array, me: Dictionary, 
 		Walls.fade_sight(img, from_, to_, mid(me), Walls.DV_NEAR / feet, vision / feet)
 	return img
 
-# Whether this player sees a point (squares), as a token there would show (hides): a door's
-# outline on their map (ui/map_view.gd).
+# Whether this player sees a point (squares), as a token there would show (hides).
 func sees(p: Vector2) -> bool:
+	return knows(p) and (not visible or dm or way < 0 or (Look.ahead(eye, way, p) and Walls.in_view(los_img, from, to, p)))
+
+# …or would, turning round (by day: any place the fog doesn't cover): what stays on their map behind them, in grey.
+# A door's outline (ui/map_view.gd), the 3D walls.
+func knows(p: Vector2) -> bool:
 	if not visible or dm:
 		return true
-	return not ((fog_img != null and not Walls.fog_seen(fog_img, from, to, p)) or (light_img != null and (Walls.light_at(light_img, from, to, p, sight_img) == Walls.DARK or not Walls.in_view(los_img, from, to, p))))
+	return not ((fog_img != null and not Walls.fog_seen(fog_img, from, to, p)) or (light_img != null and (Walls.light_at(light_img, from, to, p, sight_img) == Walls.DARK or not (_all_known() or Walls.in_view(los_img, from, to, p)))))
+
+func _all_known() -> bool:
+	return way >= 0 and by_day
 
 # How a player sees a piece of furniture (core/things.gd), for the 3D map: "clear", "dim", "grey" (darkvision), "memo"
-# (Explore: seen before, not now) or "" (not at all): the best of its squares. The DM sees them all.
+# (Explore: seen before, not now; or behind them: way) or "" (not at all): the best of its squares. The DM sees them all.
 func look_at_thing(x: Dictionary) -> String:
 	if not visible or dm:
 		return "clear"
@@ -281,8 +304,11 @@ func _look_at(p: Vector2) -> int:
 		return 4
 	if light_img == null:
 		return 0
-	if Walls.in_view(los_img, from, to, p):
-		var l := Walls.light_at(light_img, from, to, p, sight_img)
+	var l := Walls.light_at(light_img, from, to, p, sight_img)
+	var view := Walls.in_view(los_img, from, to, p)
+	if way >= 0 and l != Walls.DARK and (_all_known() or view) and not (view and Look.ahead(eye, way, p)):
+		return 3
+	if view:
 		if l == Walls.GREY:
 			return 2
 		if l != Walls.DARK:
@@ -350,7 +376,7 @@ static func door_seen(shade, w: Dictionary) -> bool:
 		return false
 	var nrm := (b - a).normalized().orthogonal()
 	var m := (a + b) / 2.0
-	return shade.sees(m + nrm * 0.35) or shade.sees(m - nrm * 0.35)
+	return shade.knows(m + nrm * 0.35) or shade.knows(m - nrm * 0.35)
 
 static func _cut(w: Dictionary, a: Vector2, b: Vector2) -> Dictionary:
 	return w.merged({"a": [a.x, a.y], "b": [b.x, b.y]}, true)
@@ -402,14 +428,25 @@ static func draw_doors(c: CanvasItem, walls: Array, px: Callable, gold: Color, s
 			c.draw_polyline(pts, gold, lw, true)
 
 # Whether a token is out of sight for a player: under the fog, in the dark (past their darkvision),
-# or, in the dim or dark, behind a wall from their token (los). A player's token always shows.
-static func hides(fog: Image, light: Image, sight: Image, from_: Vector2, to_: Vector2, tk, los: Image = null) -> bool:
+# or, in the dim or dark, behind a wall from their token (los). A player's token always shows. front: they see only
+# what's in front of them ({at, deg, walls}): any part of it will do, as for a guard who looks at them (Look.in_cone).
+static func hides(fog: Image, light: Image, sight: Image, from_: Vector2, to_: Vector2, tk, los: Image = null, front := {}) -> bool:
 	if not (tk is Dictionary) or tk.get("me", false) or str(tk.get("owner", "")) != "":
 		return false
 	if veiled(tk):
 		return true
 	var p := mid(tk) + Walls.HAIR  # on a wall's line: in the room it stands in, not the next one
-	return (fog != null and not Walls.fog_seen(fog, from_, to_, p)) or (light != null and (Walls.light_at(light, from_, to_, p, sight) == Walls.DARK or not Walls.in_view(los, from_, to_, p)))
+	return (fog != null and not Walls.fog_seen(fog, from_, to_, p)) or (light != null and (Walls.light_at(light, from_, to_, p, sight) == Walls.DARK or not (Walls.in_view(los, from_, to_, p) if front.is_empty() else _in_front(los, from_, to_, tk, front))))
+
+static func _in_front(los: Image, from_: Vector2, to_: Vector2, tk: Dictionary, front: Dictionary) -> bool:
+	var m := mid(tk)
+	if Look.ahead(front.at, front.deg, m) and Walls.in_view(los, from_, to_, m + Walls.HAIR):
+		return true
+	for k in 8:
+		var q := m + Vector2.from_angle(TAU * k / 8.0) * _half(tk) * 0.7
+		if Look.ahead(front.at, front.deg, q) and Walls.in_view(los, from_, to_, q + Walls.HAIR) and not Walls.line_blocked(front.walls, m, q):
+			return true
+	return false
 
 # Hidden by the DM's own hand (ui/map_eye.gd), wherever it stands. Never a player's token.
 static func veiled(tk) -> bool:
@@ -447,12 +484,16 @@ static func hidden_ids(rec: Dictionary, dm: bool, vision := 0) -> Dictionary:
 	var light: Image = null
 	var sight: Image = null
 	var los: Image = null
+	var front := {}
+	for tk in toks:
+		if tk is Dictionary and tk.get("me", false) and Look.mine(rec, tk) >= 0:
+			front = {"at": mid(tk), "deg": Look.mine(rec, tk), "walls": Walls.sight_walls(rec)}
 	var base := Walls.place(rec)
-	if base == "day" and Walls.explore_on(rec):  # Explore by day: their line of sight (renew's day_look)
+	if base == "day" and (Walls.explore_on(rec) or not front.is_empty()):  # Explore by day: their line of sight (renew's day_look)
 		for tk in toks:
 			if tk is Dictionary and tk.get("me", false) and tk.has("c"):
 				light = all_bright()
-				los = los_for(Walls.sight_walls(rec), tk, Vector2.ZERO, to_, 4, rec)
+				los = los_for(Walls.sight_walls(rec), tk, Vector2.ZERO, to_, 4, rec, front.is_empty())
 	elif base != "day":
 		var feet := float(MP.feet(rec))
 		var walls := Walls.sight_walls(rec)
@@ -462,9 +503,9 @@ static func hidden_ids(rec: Dictionary, dm: bool, vision := 0) -> Dictionary:
 			if tk is Dictionary and tk.get("me", false) and tk.has("c"):
 				var mode := Walls.dv_mode(rec)
 				sight = sight_for(walls, mode, seers_for(mode, lights, tk, vision, feet), tk, vision, feet, Vector2.ZERO, to_, 4)
-				los = los_for(walls, tk, Vector2.ZERO, to_, 4, rec)
+				los = los_for(walls, tk, Vector2.ZERO, to_, 4, rec, front.is_empty())
 	for tk in toks:
-		if hides(fog, light, sight, Vector2.ZERO, to_, tk, los):
+		if hides(fog, light, sight, Vector2.ZERO, to_, tk, los, front):
 			out[str(tk.get("id", ""))] = true
 	return out
 

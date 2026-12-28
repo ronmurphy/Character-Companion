@@ -6,6 +6,8 @@
 // will be black"), but for night eyes nearly black round them. Past the walls from their token
 // (los): black, but where the party has been with Explore's fog on (memo), the map in a dim grey;
 // by daylight with Explore, the same with all of the map bright (ui/fx/map_shade.gd day_explore).
+// Where the table has everyone see only what's in front of them (has_look: core/look.gd), what's
+// behind this player is the same dim grey: what they'd see turning round, by day all of the map.
 // The DM's screen (see = 1): see-through (darker than the fog's, so lit and dark
 // tell apart), no grey.
 shader_type canvas_item;
@@ -24,8 +26,18 @@ uniform sampler2D memo : filter_linear, repeat_disable;  // Explore's fog: 0 whe
 uniform float has_memo = 0.0;
 uniform float warm = 1.0;  // the lights' warmth over bright light; 0 by daylight (Explore's line of sight)
 
+uniform float has_look = 0.0;  // this player sees only what's in front of them
+uniform vec2 look = vec2(1.0, 0.0);  // that way
+uniform vec2 eye = vec2(0.0);  // from here, in squares from the rect's corner
+uniform float by_day = 0.0;
+
 // In this player's line of sight (1 yes, 0 behind a wall from their token); everywhere for the DM.
 float in_los(vec2 uv) { return mix(1.0, smoothstep(0.7, 1.0, texture(los, uv).r), has_los * (1.0 - see)); }
+// In front of them: 60° to either side (cos 0.5), its edge as soft as a light's.
+float ahead(vec2 uv) {
+	vec2 d = uv * squares - eye;
+	return mix(1.0, smoothstep(-soft, soft, dot(d, look) - 0.5 * length(d)), has_look);
+}
 // The light there is the mask times in_los: none past the walls from the token, so the soft edge
 // below doesn't bring a lit room's light over the wall to this side.
 
@@ -42,7 +54,17 @@ void fragment() {
 	float l2 = in_los(o2);
 	float l3 = in_los(o3);
 	float l4 = in_los(o4);
-	float m = texture(mask, UV).r * l0 * 0.4 + 0.15 * (texture(mask, o1).r * l1 + texture(mask, o2).r * l2 + texture(mask, o3).r * l3 + texture(mask, o4).r * l4);
+	float turned = l0 * 0.4 + 0.15 * (l1 + l2 + l3 + l4);  // all they'd see turning round
+	if (has_look > 0.5) {
+		l0 *= ahead(UV);
+		l1 *= ahead(o1);
+		l2 *= ahead(o2);
+		l3 *= ahead(o3);
+		l4 *= ahead(o4);
+	}
+	float m0 = texture(mask, UV).r;
+	vec4 m1 = vec4(texture(mask, o1).r, texture(mask, o2).r, texture(mask, o3).r, texture(mask, o4).r);
+	float m = m0 * l0 * 0.4 + 0.15 * dot(m1, vec4(l1, l2, l3, l4));
 	float dimv = 160.0 / 255.0;
 	float up = clamp(m / dimv, 0.0, 1.0);  // 0 dark .. 1 dim
 	float br = clamp((m - dimv) / (1.0 - dimv), 0.0, 1.0);  // 0 dim .. 1 bright
@@ -70,7 +92,10 @@ void fragment() {
 	// Explore: where the party has been, but it's dark here or past the walls for this player now:
 	// the map remembered, grey and dim, instead of black.
 	float dk = 1.0 - v * (1.0 - (1.0 - up) * (1.0 - g));
-	float r = has_memo * (1.0 - see) * (1.0 - texture(memo, UV).r) * dk;
+	float r = has_memo * (1.0 - texture(memo, UV).r);
+	// Behind them: what a light or their darkvision shows there, or by day all of the map.
+	r = max(r, has_look * max(turned, by_day) * max(clamp((m0 * 0.4 + 0.15 * (m1.x + m1.y + m1.z + m1.w)) / dimv, 0.0, 1.0), s));
+	r *= (1.0 - see) * dk;
 	pre = mix(pre, grey * 0.42, r);  // darker than darkvision's grey: seen now and remembered tell apart
 	a = mix(a, 1.0, r);
 	COLOR = vec4(a > 0.001 ? pre / a : vec3(0.0), a);

@@ -45,6 +45,7 @@ const Reminders := preload("res://core/reminders.gd")
 const Lasting := preload("res://core/lasting.gd")
 const Bodies := preload("res://core/bodies.gd")
 const Walls := preload("res://core/walls.gd")
+const Look := preload("res://core/look.gd")
 const Things := preload("res://core/things.gd")
 const Edition := preload("res://core/edition.gd")
 const Monsters := preload("res://core/monsters.gd")
@@ -7033,6 +7034,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 		"start":
 			if not dm_ok:
 				return
+			if role == "host" and Look.ruled(self):
+				_lift_round.call_deferred()
 			var toks: Array = _tokens_for_guests(host_rec()) if role == "host" else tokens
 			# A fight in one room (ui/fight_pick.gd): who's in it, the room or box, and who in it the
 			# DM left out; none: everyone on the map.
@@ -9720,6 +9723,7 @@ func _lift_seen(rec: Dictionary) -> bool:
 	var feet := maxf(1.0, float(MP.feet(rec)))
 	var toks: Array = rec.get("tokens", []) if rec.get("tokens") is Array else []
 	var seers := []
+	var one_way: bool = Look.on(self)
 	for tk in toks:
 		if not (tk is Dictionary) or not tk.has("c") or not present(tk):
 			continue
@@ -9735,8 +9739,40 @@ func _lift_seen(rec: Dictionary) -> bool:
 			dv = _peer_dv(str(tk.owner))
 		else:
 			continue  # a monster
-		seers.append({"at": Shade.mid(tk), "eyes": dv / feet if dv > 0 else Shade._half(tk) + Walls.NIGHT_FT / feet})
+		seers.append({"at": Shade.mid(tk), "eyes": dv / feet if dv > 0 else Shade._half(tk) + Walls.NIGHT_FT / feet, "look": Look.facing(tk) if one_way else -1})
 	return Walls.lift(rec, seers, Shade.light_list(rec, toks, feet))
+
+# The house rule "look": a player's token looks the way it walked, whoever moved it (the DM's own turn as they're moved:
+# ui/guard_look.gd walked). In a fight too, so it's right when that's over.
+var _stood := {}  # a player's token's id → [the map, its middle], as last sent
+
+func _turn_walkers(rec: Dictionary) -> void:
+	for tk in rec.get("tokens", []):
+		if not (tk is Dictionary) or not tk.has("c") or not (tk.get("me", false) or str(tk.get("owner", "")) != ""):
+			continue
+		var at := Look.mid(tk)
+		var was: Array = _stood.get(str(tk.id), [])
+		_stood[str(tk.id)] = [shared_file, at]
+		if was.size() and was[0] == shared_file and was[1] != at and Look.ruled(self):
+			tk["facing"] = Look.walked(rec, was[1], at, load("res://core/monsters.gd").squares(load("res://core/monsters.gd").token_size(tk)), Look.facing(tk))
+
+# This device's player turns to look that way (core/look.gd): a guest asks the host, and shows it at once.
+func face_me(deg: int) -> void:
+	for tk in table_tokens():
+		if tk is Dictionary and _mine_tk(tk):
+			tk["facing"] = posmod(deg, 360)
+	if role == "guest" and _tcp != null:
+		_queue(_out, {"t": "face", "file": shared_file, "deg": posmod(deg, 360)})
+	elif role == "host":
+		MP.touch(host_rec())
+		_saved()
+		_send_tokens()
+	map_changed.emit()
+
+# A fight began: everyone looks all round in one, so Explore lifts what was behind them too.
+func _lift_round() -> void:
+	if in_fight() and _lift_seen(host_rec()):
+		_send_seen(host_rec())
 
 func _put_seen(r: Dictionary, sn) -> void:
 	var c := Walls.clean_seen(sn)
@@ -9962,6 +9998,7 @@ func _send_tokens() -> void:
 	for tk in rec.get("tokens", []):
 		if tk is Dictionary and str(tk.get("target", "")) != "" and not ids.has(str(tk.target)):
 			tk["target"] = ""  # its target was removed (a goblin down): nobody to attack
+	_turn_walkers(rec)
 	var lifted := _lift_seen(rec)
 	var msg := {"t": "tokens", "file": shared_file, "tokens": _tokens_for_guests(rec), "feet": MP.feet(rec)}
 	_to_all(msg)
@@ -10111,6 +10148,18 @@ func _host_message(id: int, m: Dictionary) -> void:
 			for tk in rec.get("tokens", []):
 				if str(tk.get("owner", "")) == str(p.device):
 					tk["light"] = Walls.token_light(m)
+			MP.touch(rec)
+			_saved()
+			_send_tokens()
+			map_changed.emit()
+		"face":
+			# A player turned to look another way (the house rule "look").
+			if p.state != "in" or str(m.get("file", "")) != shared_file:
+				return
+			var rec := host_rec()
+			for tk in rec.get("tokens", []):
+				if str(tk.get("owner", "")) == str(p.device):
+					tk["facing"] = posmod(int(U.num(m.get("deg", 0))), 360)
 			MP.touch(rec)
 			_saved()
 			_send_tokens()
@@ -10349,6 +10398,8 @@ func _dm_tokens(list: Array, gone: Array, order: Array = []) -> void:
 				tk[k] = str(x[k]).substr(0, 60)
 		if x.has("light"):
 			tk["light"] = Walls.token_light(x)  # the DM's Light tool: a token carries one
+		if x.has("round"):
+			tk["round"] = x.round == true  # the DM's word that it sees all round
 		if x.has("facing"):
 			tk["facing"] = posmod(int(x.facing), 360)  # which way a guard looks (core/look.gd)
 		for k in ["hp", "hp_max"]:

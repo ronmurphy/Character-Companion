@@ -314,6 +314,9 @@ func _on_tap(at: Vector2i, tk: Dictionary) -> void:
 	var me := my_token(net) if net != null else {}
 	if me.is_empty() or not is_instance_valid(_pic):
 		return
+	if not _moving and _pic.on_arrow():
+		net.face_me(load("res://core/look.gd").facing(me) + 45)
+		return
 	var from := Vector2i(int(me.c), int(me.r))
 	if not _moving:
 		if str(tk.get("id", "")) != "" and str(tk.get("id", "")) == str(me.get("id", "")):

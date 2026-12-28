@@ -1,6 +1,7 @@
-# Pictures of which way the guards look (ui/guard_look.gd), on the DM's map, with the card.
-# godot-offscreen.sh WxH env HOME=/tmp/x CC_TABLE_CFG=/tmp/x/t.cfg godot --path . -s res://tests/render_guard_look.gd -- OUT.png 2d|orbit WxH SCALE THEME [dark] [many]
+# Pictures of which way everyone looks (ui/guard_look.gd, ui/fx/map_shade.gd): the DM's map with the card, or a player's.
+# godot-offscreen.sh WxH env HOME=/tmp/x CC_TABLE_CFG=/tmp/x/t.cfg godot --path . -s res://tests/render_guard_look.gd -- OUT.png 2d|orbit WxH SCALE THEME [dark] [many] [eri] [explore]
 # dark: a dark map with a torch. many: six guards. WxH: in units, times SCALE for the picture.
+# eri: Eri's own map instead (she sees only what's in front of her), and explore: with Explore's fog on it.
 extends SceneTree
 
 const K := preload("res://ui/kit.gd")
@@ -47,14 +48,22 @@ func _run() -> void:
 	var rec := {"map": pic, "table": true, "grid": {"across": 20, "down": 12, "x": 0.0, "y": 0.0, "w": 0.05, "h": 1.0 / 12.0}, "walls": walls, "tokens": toks}
 	if a.has("dark"):
 		rec.merge({"light": "dark", "lights": [{"at": [6.5, 1.0], "k": "torch"}]})
+	if a.has("explore"):
+		rec.merge({"fog": true, "explore": true, "rooms": []})
+	var eri := a.has("eri")
+	if eri:
+		toks[0].erase("owner")
+		toks[0]["me"] = true
 	var net = load("res://core/table_net.gd").get_net(self)
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	net.save_cb = func(): pass
-	net.ch = {"id": "dm", "kind": "dm", "identity": {"name": "DM"}, "state": {}, "maps": [rec]}
+	net.ch = {"id": "dm", "kind": "dm", "identity": {"name": "DM"}, "state": {}, "maps": [rec]} if not eri else {"id": "eri", "identity": {"name": "Eri"}, "state": {}, "maps": [rec]}
 	net.shared_file = "guard-floor.png"
 	net.role = "host"
 	net.make_dm(net.device_id())
 	net.set_house("look", "on")
+	if eri:
+		net.dm = "d9"
 	for x in [[1, "d1", "Eri"], [2, "d2", "Holt"]]:
 		net.peers[x[0]] = {"tcp": null, "state": "in", "device": x[1], "name": x[2], "char": x[2], "out": []}
 	var bg := ColorRect.new()
@@ -72,8 +81,11 @@ func _run() -> void:
 		var tk: Dictionary = mv._tokens()[mv._token_index(x[0])]
 		tk.c = x[1]
 		tk.r = x[2]
-	mv._changed()
-	mv._canvas.queue_redraw()
+		mv._changed()
+		mv._canvas.queue_redraw()
+		await _wait(3)
+	if eri:
+		net.face_me(0)
 	await _wait(60)
 	print("could see: ", mv.guards.pairs())
 	await RenderingServer.frame_post_draw

@@ -1759,7 +1759,8 @@ static func cover_all(rec: Dictionary) -> void:
 
 # Lifts the fog where these see now. seers: [{"at": Vector2 (squares: the token's middle), "eyes":
 # how far it sees in the dark (squares: its darkvision, else night eyes)}]; lights: MapShade.
-# light_list's ({"at", "bright", "dim"} in squares). True when more was lifted.
+# light_list's ({"at", "bright", "dim"} in squares). True when more was lifted. A seer's "look": the way they look, in
+# degrees, when that's all they see (core/look.gd); where they stand is lifted too.
 static func lift(rec: Dictionary, seers: Array, lights: Array) -> bool:
 	if seers.is_empty():
 		return false
@@ -1795,6 +1796,7 @@ static func lift(rec: Dictionary, seers: Array, lights: Array) -> bool:
 	# only an older app at the table shows).
 	var areas := areas_on(rec)
 	var inside := _areas_data(rec, w, h, from, k) if areas else PackedByteArray()
+	var Look = load("res://core/look.gd")
 	var more := false
 	for sr in seers:
 		var at: Vector2 = sr.at
@@ -1813,10 +1815,15 @@ static func lift(rec: Dictionary, seers: Array, lights: Array) -> bool:
 			in_fog.fill(0)
 			in_fog = _fill(in_fog, w, h, [_poly_kept(walls, wk, at, fog_see_squares(rec))], from, k, 255)
 		var dark := light != null and lb.is_empty()  # the dark, but its picture didn't fit: only the near part
+		var deg := int(sr.get("look", -1))
 		for i in w * h:
 			if b[i] == 0 and (near[i] != 0 or (los[i] != 0 and not dark and (lb.is_empty() or lb[i] != DARK))):
 				if areas and inside[i] != 0 and in_fog[i] == 0:
 					continue  # in the fog, too far
+				if deg >= 0:
+					var p := from + Vector2(i % w + 0.5, i / w + 0.5) / SEEN_K
+					if not Look.ahead(sr.at, deg, p) and p.distance_to(sr.at) > 0.8:
+						continue  # behind them
 				b[i] = 1
 				more = true
 	if more or (moved and not old.is_empty()):
@@ -1934,8 +1941,8 @@ static func memo_image(rec: Dictionary, fog: Image, from: Vector2, to: Vector2) 
 
 # A player's line of sight (ui/fx/map_shade.gd los_for: 255 where their token sees, from..to, k
 # pixels a square) with fog areas: in an area, only out to fog_see from `at` (the walls still stop
-# it); by daylight, all of the map outside the areas (the woods show as usual).
-static func fog_cut(img: Image, rec: Dictionary, at: Vector2, from: Vector2, to: Vector2, k := 8) -> void:
+# it); by daylight, all of the map outside the areas (the woods show as usual; not open: as far as the walls).
+static func fog_cut(img: Image, rec: Dictionary, at: Vector2, from: Vector2, to: Vector2, k := 8, open := true) -> void:
 	if img == null or not areas_on(rec):
 		return
 	var p := _pic_size(from, to, k)
@@ -1953,7 +1960,7 @@ static func fog_cut(img: Image, rec: Dictionary, at: Vector2, from: Vector2, to:
 		if inside[i] != 0:
 			if near[i] == 0:
 				d[i] = 0
-		elif day:
+		elif day and open:
 			d[i] = 255
 	img.set_data(p.w, p.h, false, Image.FORMAT_L8, d)
 	# Smoothed (half the size and back): a slanted area edge as a soft line, not a staircase.

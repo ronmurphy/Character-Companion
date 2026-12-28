@@ -24,8 +24,8 @@ const RULES := [
 		"ways": [["on", "On", "Players may take the most their hit die can give, instead of a roll or the average"]]},
 	{"k": "hurt", "name": "How hurt they look", "srd": "Only the DM knows how hurt an enemy is",
 		"ways": [["on", "On", "The History tells everyone: Bloodied at half their hit points or fewer, Barely standing at a tenth or fewer, or with one left. Never an enemy's numbers"]]},
-	{"k": "look", "name": "Guards look one way", "srd": "Nobody faces a way: the DM says who notices whom",
-		"ways": [["on", "On", "For sneaking, outside a fight: each enemy watches what's in front of it. The DM sees where, turns it by its arrow, and is asked when it could see a player"]]},
+	{"k": "look", "name": "Everyone looks one way", "srd": "Nobody faces a way: the DM says who notices whom",
+		"ways": [["on", "On", "Outside a fight, players and enemies see only what's in front of them (120°). Walking turns them, or their arrow. Behind a player the map is grey, with no monsters. The DM sees where each enemy looks, and is asked when it could see a player"]]},
 ]
 
 static func way(r: Dictionary, v: String) -> Array:

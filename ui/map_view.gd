@@ -986,7 +986,8 @@ var _shade: Control  # MapShade
 
 func _fog_update(toks: Array) -> void:
 	var rec := current()
-	if _tex == null or (not Walls.fog_on(rec) and Walls.place(rec) == "day"):
+	var way: int = guards.my_way()
+	if _tex == null or (not Walls.fog_on(rec) and Walls.place(rec) == "day" and way < 0):
 		if is_instance_valid(_shade):
 			_shade.visible = false
 			_shade.unseen = {}
@@ -999,7 +1000,7 @@ func _fog_update(toks: Array) -> void:
 	var to: Vector2 = (Vector2(_tex.get_size()) - g[0]) / g[1]
 	var mi := _my_token()
 	var dm := _dm_here()
-	_shade.renew(rec, toks, _tex, from, to, dm, toks[mi] if mi >= 0 and not dm else {}, _darkvision() if mi >= 0 and not dm else 0)
+	_shade.renew(rec, toks, _tex, from, to, dm, toks[mi] if mi >= 0 and not dm else {}, _darkvision() if mi >= 0 and not dm else 0, way)
 	var a := _sq_px(from)
 	_shade.lay(Rect2(a, _sq_px(to) - a))
 	_shade.visible = true

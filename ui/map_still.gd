@@ -150,7 +150,7 @@ func _shade_renew(net, rec: Dictionary) -> void:
 			me = tk
 	_hid = []
 	_read_vision()
-	_shade.renew(rec, toks, tex, -g0 / sq, (Vector2(tex.get_size()) - g0) / sq, dm, me, _vision if not dm else 0)
+	_shade.renew(rec, toks, tex, -g0 / sq, (Vector2(tex.get_size()) - g0) / sq, dm, me, _vision if not dm else 0, MapShade.Look.mine(rec, me))
 	_shade.visible = _shade.fog_img != null or _shade.light_img != null
 	if not dm and not _shade.unseen.is_empty():  # (one the DM hides by hand too, on a map with no fog)
 		var keep := []
@@ -617,6 +617,9 @@ func _draw() -> void:
 		if hn > 0:
 			load("res://ui/map_eye.gd").draw_hid(self, t, at, r, hn)
 		names.append([at, r, MonsterNames.short(str(tk.get("name", "?"))), rc, on])  # "Kenny (Bandit)" → "Kenny"
+	var arrow := my_arrow()
+	if not arrow.is_empty():
+		load("res://ui/guard_look.gd").draw_arrow(self, arrow.col, arrow.at, _shade.way, arrow.r)
 	# The names last, over every token, each where it meets no other name (top ones first; placed by
 	# ui/name_tags.gd, which the map sideways shares).
 	names.sort_custom(func(x, y): return x[0].y < y[0].y or (x[0].y == y[0].y and x[0].x < y[0].x))
@@ -914,6 +917,22 @@ func _tap_press(p: Vector2, second_finger: bool) -> void:
 	_tap_far = false
 
 var last_tap := Vector2(-1e6, -1e6)  # where the last tap was, on the picture: a door near it (ui/door_host.gd)
+
+# This player's own arrow, when they see only what's in front of them (core/look.gd): {at, r, col}, on the screen; {}: none.
+func my_arrow() -> Dictionary:
+	if _shade == null or not _shade.visible or _shade.way < 0:
+		return {}
+	for tk in toks:
+		if tk is Dictionary and tk.get("me", false) and tk.has("c"):
+			var r := clampf(sq.x * _scale * 0.17, 7 * K.S, 14 * K.S)
+			return {"at": _off + _at(tk) * _scale + MapShade.Look.dir(_shade.way) * (sq.x * _scale * _span(tk) * 0.5 + r), "r": r,
+				"col": Color(str(tk.get("color", "#d9a84f")))}
+	return {}
+
+# The last tap was on it (ui/table_map.gd turns them an eighth of the way round, as a tap on it does sideways).
+func on_arrow() -> bool:
+	var a := my_arrow()
+	return not a.is_empty() and last_tap.distance_to(a.at) <= a.r + 8 * K.S
 
 func _tap_release(p: Vector2) -> void:
 	if _tap_at != null and not _tap_far and p.distance_to(_tap_at) < 12 * K.S:

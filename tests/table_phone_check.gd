@@ -240,6 +240,15 @@ func _run() -> void:
 			and _find_all(ms, func(x): return x.name == "DoorCard" and not x.is_queued_for_deletion(), []).is_empty(), net.host_rec().walls[k_door] if k_door >= 0 else "no door")
 	ok("the debug log names the square: \"square %d,%d\"" % [mc.x + 1, mc.y], pic.trail_where(dp) == "square %d,%d" % [mc.x + 1, mc.y], pic.trail_where(dp))
 	(rec.walls as Array).erase(door)
+	# The house rule "look" (core/look.gd): a tap on your own arrow turns you.
+	net.house["look"] = "on"
+	pic.renew(net)
+	pic.last_tap = pic.my_arrow().get("at", Vector2.INF)
+	var way: int = pic.MapShade.Look.facing(TableMap.my_token(net))
+	var on_it: bool = pic.on_arrow()
+	ms._on_tap(Vector2i(0, 0), {})
+	ok("a tap on your arrow turns you an eighth of the way round, and picks nobody up", on_it and int(TableMap.my_token(net).get("facing", -1)) == posmod(way + 45, 360) and not ms._moving, [pic.my_arrow(), TableMap.my_token(net).get("facing"), way])
+	net.house["look"] = "off"
 	pic.renew(net)
 	ms.close()
 	await process_frame

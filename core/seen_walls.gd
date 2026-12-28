@@ -17,6 +17,7 @@ extends RefCounted
 const Walls := preload("res://core/walls.gd")
 const Things := preload("res://core/things.gd")
 const MP := preload("res://core/map_photo.gd")
+const Look := preload("res://core/look.gd")
 
 const PIECE := 0.5  # squares: a wall is seen piece by piece
 const BESIDE := 0.35  # how far beside a wall they must see (as MapShade.door_seen)
@@ -75,8 +76,9 @@ static func plain(rec: Dictionary) -> Array:
 func busy() -> bool:
 	return not _job.is_empty()
 
-# Looks round from their token (me; {} or not on the map: nothing is seen). vision: their darkvision in feet.
-func look(rec: Dictionary, me: Dictionary, vision := 0) -> void:
+# Looks round from their token (me; {} or not on the map: nothing is seen). vision: their darkvision in feet;
+# way: which way they look, when that's all they see (core/look.gd mine).
+func look(rec: Dictionary, me: Dictionary, vision := 0, way := -1) -> void:
 	if busy() or not me.has("c") or (Walls.of(rec).is_empty() and Walls.lights_of(rec).is_empty() and Things.of(rec).is_empty() and _walls.is_empty() and _things.is_empty()):
 		return
 	_rec = rec
@@ -92,7 +94,7 @@ func look(rec: Dictionary, me: Dictionary, vision := 0) -> void:
 	var sn = rec.get("seen")
 	var fogged := Walls.fog_on(rec)
 	var key := [wh, Walls.door_tex(rec), Walls.wall_tex(rec), at, base, lights.hash(), Walls.lights_of(rec).hash(), Things.of(rec).hash(), Walls.rooms_of(rec).hash(), fogged, Walls.explore_on(rec),
-		str(sn.get("d", "")).hash() if sn is Dictionary else 0, Walls.fog_areas_of(rec).hash(), vision if dark else 0, Walls.dv_mode(rec)]
+		str(sn.get("d", "")).hash() if sn is Dictionary else 0, Walls.fog_areas_of(rec).hash(), vision if dark else 0, Walls.dv_mode(rec), way]
 	if key == _key:
 		return
 	_key = key
@@ -129,7 +131,7 @@ func look(rec: Dictionary, me: Dictionary, vision := 0) -> void:
 	else:
 		_fog = null
 		_fog_key = []
-	_job = {"task": task, "asks": asks, "got": los, "los": PackedVector2Array(), "box": Rect2(), "lit": lit, "dark": dark, "explore": Walls.explore_on(rec), "cells": cells, "areas": areas, "span": span,
+	_job = {"at": at, "way": way, "task": task, "asks": asks, "got": los, "los": PackedVector2Array(), "box": Rect2(), "lit": lit, "dark": dark, "explore": Walls.explore_on(rec), "cells": cells, "areas": areas, "span": span,
 		"walls": _plain, "rooms": Walls.rooms_of(rec).duplicate(true), "lights": Walls.lights_of(rec).duplicate(true), "things": Things.good(rec).duplicate(true), "i": 0, "left": _walls.keys(), "stage": -1, "now": {}}
 
 static func _reaches(walls: Array, asks: Array, out_: Array) -> void:
@@ -188,7 +190,7 @@ func step(us := 0) -> void:
 # Whether their token sees this point now.
 func _sees(p: Vector2) -> bool:
 	var j := _job
-	if not (j.box as Rect2).has_point(p) or not Geometry2D.is_point_in_polygon(p, j.los):
+	if not (j.box as Rect2).has_point(p) or not Look.ahead(j.at, j.way, p) or not Geometry2D.is_point_in_polygon(p, j.los):
 		return false
 	if j.dark and not (j.lit as Array).any(func(l): return l[0].has_point(p) and Geometry2D.is_point_in_polygon(p, l[1])):
 		return false

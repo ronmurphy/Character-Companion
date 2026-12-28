@@ -1124,7 +1124,7 @@ func _sync_floor_and_fog(rec: Dictionary) -> void:
 	if is_instance_valid(_light_mi):
 		if shade != null and is_instance_valid(shade._light) and shade._light.visible:
 			var src_l: ShaderMaterial = shade._light.material as ShaderMaterial
-			var l_names := ["mask", "sight", "pic", "has_sight", "squares", "soft", "see", "dim_clear", "sight_gain", "los", "has_los", "memo", "has_memo", "warm"]
+			var l_names := ["mask", "sight", "pic", "has_sight", "squares", "soft", "see", "dim_clear", "sight_gain", "los", "has_los", "memo", "has_memo", "warm", "has_look", "look", "eye", "by_day"]
 			var l_vals := []
 			for p_name in l_names:
 				# (Its picture without the furniture, which stands up here.)
@@ -1236,7 +1236,7 @@ func _build_grid_lines_mesh(b: Rect2, across: int, down: int) -> MeshInstance3D:
 # - Players see a wall/door/window only if they currently see at least one side of it, OR remember
 #   at least one side in Explore mode's lifted fog memory (never spoiling unrevealed rooms!).
 func _point_pair_visibility(rec: Dictionary, p1: Vector2, p2: Vector2, shade) -> float:
-	if shade.fog_img != null and shade.los_img == null and not Walls.explore_on(rec):
+	if shade.fog_img != null and (shade.los_img == null or shade._all_known()) and not Walls.explore_on(rec):
 		var f1 := Walls.fog_seen(shade.fog_img, shade.from, shade.to, p1)
 		var f2 := Walls.fog_seen(shade.fog_img, shade.from, shade.to, p2)
 		if not f1 and not f2:
@@ -1244,7 +1244,7 @@ func _point_pair_visibility(rec: Dictionary, p1: Vector2, p2: Vector2, shade) ->
 		if not f1 or not f2:
 			var clear_p := p1 if f1 else p2
 			return 1.0 if _day_fog_side_seen(rec, clear_p, shade) else 0.0
-	if shade.sees(p1) or shade.sees(p2):
+	if shade.knows(p1) or shade.knows(p2):
 		return 1.0
 	if Walls.explore_on(rec) and shade.fog_img != null:
 		if Walls.fog_seen(shade.fog_img, shade.from, shade.to, p1) or Walls.fog_seen(shade.fog_img, shade.from, shade.to, p2):
@@ -1473,9 +1473,9 @@ func _build_room_tex_map(rec: Dictionary) -> Dictionary:
 func _side_seen_for_face(rec: Dictionary, room: Dictionary, pt: Vector2, shade) -> bool:
 	if shade == null or not shade.visible:
 		return true
-	if shade.light_img == null and shade.fog_img != null and not Walls.explore_on(rec):
+	if (shade.light_img == null or shade._all_known()) and shade.fog_img != null and not Walls.explore_on(rec):
 		return room.get("shown", false) == true or Walls.fog_seen(shade.fog_img, shade.from, shade.to, pt)
-	return shade.sees(pt)
+	return shade.knows(pt)
 
 func _resolve_wall_faces(rec: Dictionary, w: Dictionary, a: Vector2, b: Vector2, pos_z_2d: Vector2, vis: float, room_tex_map: Dictionary, dm: bool, shade) -> Array:
 	if str(w.get("k", "")) == "door":
@@ -1693,7 +1693,7 @@ func _sync_walls(rec: Dictionary) -> void:
 		if not (l is Dictionary and l.get("at") is Array):
 			continue
 		var at2 := Vector2(float(l.at[0]), float(l.at[1]))
-		if not dm and shade != null and not shade.sees(at2):
+		if not dm and shade != null and not shade.knows(at2):
 			continue
 		var holder := _build_torch_node(not day, float(Walls.LIGHTS.get(str(l.get("k", "torch")), [20, 40])[1]) / maxf(5.0, float(MP.feet(rec))))
 		holder.position = Vector3(at2.x, 0.0, at2.y)
@@ -2727,19 +2727,21 @@ func _sync_reach_and_risk(rec: Dictionary, toks: Array) -> void:
 			tmi.position = Vector3(c2.x, 0.028, c2.y)
 			_reach_root.add_child(tmi)
 
-# The guards' cones on the floor, and their arrows in front of them (the DM's; ui/guard_look.gd). Made again when one changes.
+# The guards' cones on the floor, and their arrows in front of them (the DM's), or a player's own arrow (ui/guard_look.gd).
+# Made again when one changes.
 var _guards_sig := 0
 
 func _sync_guards() -> void:
 	var list: Array = mv.guards.all(_drag_token, _drag_to)
 	var tint: Array = mv.guards.tints(list)
-	var sig := hash([list, tint, mv.t.accent]) if list.size() else 0
+	var arrows: Array = mv.guards.arrows(list)
+	var sig := hash([list, tint, arrows]) if list.size() or arrows.size() else 0
 	if sig == _guards_sig:
 		return
 	_guards_sig = sig
 	for c in _guards_root.get_children():
 		c.queue_free()
-	if list.is_empty():
+	if sig == 0:
 		return
 	var fill := SurfaceTool.new()
 	fill.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -2758,19 +2760,23 @@ func _sync_guards() -> void:
 				var a: Vector2 = e[k]
 				var b: Vector2 = e[(k + 1) % e.size()]
 				_add_thick_line_3d(edge, Vector3(a.x, 0.012, a.y), Vector3(b.x, 0.012, b.y))
+	for g in arrows:
+		arrow.set_color(g.col)
 		var at := _guard_arrow(g)
 		var u: Vector2 = mv.guards.Look.dir(g.deg)
 		var s := u.orthogonal()
 		for q in [at + u * 0.32, at - u * 0.21 + s * 0.27, at - u * 0.08, at + u * 0.32, at - u * 0.08, at - u * 0.21 - s * 0.27]:
 			arrow.add_vertex(Vector3(q.x, 0.05, q.y))
-	for m in [[fill, Color.WHITE, 2], [edge, Color.WHITE, 3], [arrow, mv.t.accent, 6]]:
+	for m in [[fill, Color.WHITE, 2], [edge, Color.WHITE, 3], [arrow, Color.WHITE, 6]]:
+		if (m[0] == arrow and arrows.is_empty()) or (m[0] != arrow and list.is_empty()):
+			continue
 		var mat := StandardMaterial3D.new()
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		mat.render_priority = m[2]
 		mat.albedo_color = m[1]
-		mat.vertex_color_use_as_albedo = m[0] != arrow
+		mat.vertex_color_use_as_albedo = true
 		mat.vertex_color_is_srgb = true
 		mat.no_depth_test = m[0] == arrow  # seen past a token: it's what you take hold of
 		var mi := MeshInstance3D.new()
@@ -2787,7 +2793,7 @@ func _guard_arrow(g: Dictionary) -> Vector2:
 func _press_guard(p: Vector2) -> bool:
 	var on_screen := func(q: Vector2) -> Vector2: return world_to_screen(Vector3(q.x, 0.05, q.y))
 	var bench: Dictionary = mv._bench()
-	return mv.guards._grab(p, mv.guards.all().map(func(g): return [g, on_screen.call(_guard_arrow(g))]).filter(func(s): return Rect2(Vector2.ZERO, size).has_point(s[1])),
+	return mv.guards._grab(p, mv.guards.held().map(func(g): return [g, on_screen.call(_guard_arrow(g))]).filter(func(s): return Rect2(Vector2.ZERO, size).has_point(s[1])),
 		range(mv._tokens().size()).filter(func(i): return not bench.has(i) and not _cam.is_position_behind(_mid_up(i))).map(func(i): return world_to_screen(_mid_up(i))))
 
 static func _add_thick_line_3d(st: SurfaceTool, a: Vector3, b: Vector3) -> void:
@@ -3266,7 +3272,7 @@ static func _figure_mat(m: BaseMaterial3D, dead: bool, fade: float) -> BaseMater
 # A figure looks at the nearest foe this screen shows (never at one it hides: that would tell where it
 # is), up to 12 squares away, else towards where the camera starts.
 func _figure_yaw(i: int, tk: Dictionary, mid: Vector2, toks: Array, is_mon: bool) -> float:
-	if is_mon and mv.guards.faces(tk):  # the DM's rule: the way it looks, for everyone who sees it
+	if mv.guards.faces(tk):  # the DM's rule: the way it looks, for everyone who sees it
 		var way: Vector2 = mv.guards.Look.dir(mv.guards.deg(tk, mid if i == _drag_token else null))
 		return atan2(way.x, way.y)
 	var to := Vector2.ZERO
@@ -5890,7 +5896,7 @@ func _pointer_up(p: Vector2) -> void:
 	if view_mode == "fps":
 		var fsq := Vector2i(screen_to_floor(p).floor())
 		var shade = mv._shade if is_instance_valid(mv._shade) and mv._shade.visible else null
-		if shade == null or mv._dm_here() or shade.sees(Vector2(fsq) + Vector2(0.5, 0.5)):
+		if shade == null or mv._dm_here() or shade.knows(Vector2(fsq) + Vector2(0.5, 0.5)):
 			var my_i := _fps_eye_token_index()
 			var net = TableNet.running(get_tree())
 			if my_i >= 0 and my_i < mv._tokens().size() and (net == null or net.may_move(mv._tokens()[my_i], mv.current())):

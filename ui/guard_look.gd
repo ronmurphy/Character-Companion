@@ -1,8 +1,10 @@
-# Which way each guard looks, on the DM's map (core/look.gd has the rule; the user's pick, 2026-12-28:
-# mockups/shots/app/vision-cone-options.jpg, 120° wide, A "Guards only"): a red cone to the walls and a gold arrow.
+# Which way everyone looks (core/look.gd has the rule; the user's pick, 2026-12-28:
+# mockups/shots/app/vision-cone-options.jpg, 120° wide). On the DM's map: a red cone to the walls and a gold arrow for
+# each guard, and an arrow in their own colour for each player. On a player's: their own arrow, to drag or tap; what
+# they see is ui/fx/map_shade.gd's (my_way).
 # On a dark map the cone is only what it sees there: as far as its darkvision, and what a light shows.
 # Drag the arrow to turn one (a tap: an eighth of the way round); walking turns it too. When one could see a player, a
-# card asks the DM: Ask for Stealth, Spotted or Let it go. The players see none of it, and nothing happens by itself.
+# card asks the DM: Ask for Stealth, Spotted or Let it go. The players see none of that, and nothing happens by itself.
 # One for each map view (ui/map_view.gd guards); the 3D map draws and presses through it too (ui/map_view_3d.gd).
 extends RefCounted
 
@@ -33,6 +35,7 @@ var _told := {}  # "guard|player" → true: asked about already, until that play
 var _seen_key := []
 var _quiet := true  # the first look (a map opened, a fight over) asks nothing: they're standing there already
 var _map := ""
+static var _hinted := false  # a player was told how to turn, once each time the app is opened
 var _ask := {"g": [], "p": []}  # the ids on the card
 var _card: Control
 var _put := Vector2.INF  # where place() last put the card: anywhere else, the DM dragged it there
@@ -53,7 +56,39 @@ func _is_guard(i: int, tk, rec: Dictionary, bench: Dictionary) -> bool:
 
 # Does this one look one way (a 3D figure turns that way on every screen).
 func faces(tk: Dictionary) -> bool:
-	return Look.on(_net()) and Look.guard(mv.current(), tk)
+	return Look.on(_net()) and ((Look.guard(mv.current(), tk) and not Look.all_round(tk)) or (_players(tk) and mv._table_map(mv.current())))
+
+static func _players(tk) -> bool:
+	return tk is Dictionary and tk.has("c") and not tk.has("of") and (tk.get("me", false) or str(tk.get("owner", "")) != "")
+
+# The way this screen's player looks, as they turn (-1: all round, and always for the DM).
+func my_way() -> int:
+	var i: int = -1 if mv._dm_here() else mv._my_token()
+	if i < 0 or Look.mine(mv.current(), mv._tokens()[i]) < 0:
+		return -1
+	return deg(mv._tokens()[i])
+
+# Every arrow to draw, as all()'s with {col}: the guards' (list: all()), and the players' on the DM's map; a player has
+# only their own.
+func arrows(list: Array) -> Array:
+	var out := list.filter(func(g): return g.deg >= 0).map(func(g): return g.merged({"col": mv.t.accent}))
+	var toks: Array = mv._tokens()
+	if my_way() >= 0:
+		out.append(_arrow_of(mv._my_token()))
+	elif live() and mv._table_map(mv.current()):
+		var bench: Dictionary = mv._bench()
+		for i in toks.size():
+			if _players(toks[i]) and not bench.has(i):
+				out.append(_arrow_of(i))
+	return out
+
+func _arrow_of(i: int) -> Dictionary:
+	var tk: Dictionary = mv._tokens()[i]
+	return {"i": i, "at": Look.mid(tk), "deg": deg(tk), "n": mv._span(tk), "col": mv.aim_color(tk)}
+
+# …and those a press takes hold of: the DM turns the guards, a player only themself.
+func held() -> Array:
+	return arrows(all()).filter(func(g): return not live() or not _players(mv._tokens()[g.i]))
 
 # The way this one looks, on this screen: as it's being turned, or walking (to: the square it's dragged over).
 func deg(tk: Dictionary, to = null) -> int:
@@ -63,7 +98,7 @@ func deg(tk: Dictionary, to = null) -> int:
 		return Look.walked(mv.current(), Look.mid(tk), to, mv._span(tk), Look.facing(tk))
 	return Look.facing(tk)
 
-# Every guard: [{i, at: its middle, deg, n: its size, poly: its cone, seen: what it sees of it}], in squares. drag, drag_to: the token under the finger.
+# Every guard: [{i, at: its middle, deg (-1: it sees all round), n: its size, poly: its cone, seen: what it sees of it}], in squares. drag, drag_to: the token under the finger.
 func all(drag := -1, drag_to := Vector2i.ZERO) -> Array:
 	if not live():
 		return []
@@ -97,16 +132,16 @@ func all(drag := -1, drag_to := Vector2i.ZERO) -> Array:
 		var id := str(tk.id)
 		var n: int = mv._span(tk)
 		var at: Vector2 = Vector2(drag_to) + Vector2(n, n) / 2.0 if i == drag else Look.mid(tk)
-		var d := deg(tk, at if i == drag else null)
+		var d := -1 if Look.all_round(tk) else deg(tk, at if i == drag else null)
 		var key := [h, at, d, far]
 		if not _polys.has(id) or _polys[id][0] != key:
 			if not _rounds.has(id) or _rounds[id][0] != [h, at, far]:
 				var eye := Walls.eye(_walls, at)
 				_rounds[id] = [[h, at, far], eye, Walls.sight_poly(_walls, eye, far)]
-			_polys[id] = [key, Look.cut(_rounds[id][1], _rounds[id][2], d, far)]
+			_polys[id] = [key, _rounds[id][2] if d < 0 else Look.cut(_rounds[id][1], _rounds[id][2], d, far)]
 		var skey := [key, tk.hash(), dark, _lit_key]
 		if not _shown.has(id) or _shown[id][0] != skey:
-			_shown[id] = [skey, Look.seen(_polys[id][1], at, Look.Sight.of_block(Look.Monsters.of(tk)), feet, dark, _lit)]
+			_shown[id] = [skey, Look.seen(_polys[id][1], at, Look.Sight.of_block(Look.Monsters.of(tk)), feet, dark, _lit, _rounds[id][1] if d < 0 else null)]
 		here[id] = true
 		out.append({"i": i, "at": at, "deg": d, "n": n, "poly": _polys[id][1], "seen": _shown[id][1]})
 	for id in _polys.keys():
@@ -152,8 +187,8 @@ func draw_cones(c: CanvasItem) -> void:
 			c.draw_polyline(line, Color(RED, 0.8 if tint[k] > 0.06 else 0.4), 1.5 * K.S, true)
 
 func draw_arrows(c: CanvasItem) -> void:
-	for g in _drawn:
-		draw_arrow(c, mv.t.accent, _arrow_at(g), g.deg, _arrow_r())
+	for g in arrows(_drawn):
+		draw_arrow(c, g.col, _arrow_at(g), g.deg, _arrow_r())
 
 static func draw_arrow(c: CanvasItem, col: Color, at: Vector2, way: float, r: float) -> void:
 	var u := Look.dir(way)
@@ -171,13 +206,13 @@ func _arrow_at(g: Dictionary) -> Vector2:
 	var tk: Dictionary = mv._tokens()[g.i]
 	var r := maxf(mv._token_r(tk, mv._grid()[1].x * mv._scale), 9 * K.S)
 	var u := Look.dir(g.deg)
-	return mv._sq_px(g.at) + u * (r + _arrow_r() + 2 * K.S + 22 * K.S * smoothstep(0.45, 0.8, u.y))  # down the map: past its name
+	return mv._sq_px(g.at) + u * (r + _arrow_r() + 2 * K.S + (22 * K.S * smoothstep(0.45, 0.8, u.y) if mv._is_monster(tk) else 0.0))  # down the map: past its name
 
 # A press on an arrow takes hold of it. A tap nearer a token's middle is for that token.
 func press(p: Vector2) -> bool:
 	var toks: Array = mv._tokens()
 	var bench: Dictionary = mv._bench()
-	return _grab(p, all().map(func(g): return [g, _arrow_at(g)]), range(toks.size()).filter(func(i): return not bench.has(i)).map(func(i): return mv._token_pos(i, toks[i], bench)))
+	return _grab(p, held().map(func(g): return [g, _arrow_at(g)]), range(toks.size()).filter(func(i): return not bench.has(i)).map(func(i): return mv._token_pos(i, toks[i], bench)))
 
 # spots: [[a guard of all(), its arrow on the screen]]; mids: every token's middle there.
 func _grab(p: Vector2, spots: Array, mids: Array) -> bool:
@@ -210,8 +245,11 @@ func let_go(moved: bool) -> void:
 	var to := int(_turn.get("deg", 0)) if moved else posmod(int(_turn.get("was", 0)) + EIGHTH, 360)
 	_turn = {}
 	if not tk.is_empty() and to != Look.facing(tk):
-		tk["facing"] = to
-		mv._changed()
+		if _players(tk):
+			_net().face_me(to)
+		else:
+			tk["facing"] = to
+			mv._changed()
 	_redraw()
 
 # A second finger came down: it zooms, and turns nobody.
@@ -220,10 +258,10 @@ func cancel() -> void:
 		_turn = {}
 		_redraw()
 
-# The DM moved this one here from there (a middle, in squares): it looks the way it went. In a fight too, so it's
+# This one was moved here from there (a middle, in squares): it looks the way it went. In a fight too, so it's
 # right when that's over.
 func walked(tk: Dictionary, from: Vector2) -> void:
-	if Look.ruled(_net()) and Look.guard(mv.current(), tk):
+	if Look.ruled(_net()) and (Look.guard(mv.current(), tk) or _players(tk)):
 		tk["facing"] = Look.walked(mv.current(), from, Look.mid(tk), mv._span(tk), Look.facing(tk))
 
 func _token(id: String) -> Dictionary:
@@ -242,6 +280,9 @@ func watch(toks: Array) -> void:
 	if map != _map:
 		_map = map
 		_reset()
+	if not _hinted and my_way() >= 0:
+		_hinted = true
+		mv.map_note("You see only what's in front of you here. Drag your arrow, or tap it, to turn.", Callable(), 8.0)
 	if not live():
 		if not mv._drawing():
 			_reset()  # a fight, the rule switched off
