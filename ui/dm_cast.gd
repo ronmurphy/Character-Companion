@@ -1,0 +1,299 @@
+# A monster's spells on the DM's card and in its turn (the user's pick A, 2026-12-28: mockups/shots/app/monster-cast-
+# options.jpg, "The level opens"): a chip a level or a use a day; a tap opens its spells, and the last one stays open. A spell's
+# button says it and its level ("Fireball, level 5", the user's words): a tap spends the slot or the use, hit or miss, then
+# rolls to hit or has the save ready to ask (ui/dm_card.gd _roll). core/monster_cast.gd reads the stat block.
+extends RefCounted
+
+const K := preload("res://ui/kit.gd")
+const Cast := preload("res://core/monster_cast.gd")
+const Monsters := preload("res://core/monsters.gd")
+const MonsterSaves := preload("res://core/monster_saves.gd")
+const TableNet := preload("res://core/table_net.gd")
+const BLUE := Color("7d8cd6")
+
+static func _card():
+	return load("res://ui/dm_card.gd")
+
+# What the levels here count, so the card's own list of uses leaves them out (ui/dm_card.gd _day_uses): {name: true}.
+static func counted(st: Dictionary) -> Dictionary:
+	var out := {}
+	for g in Cast.of(st):
+		if g.kind == "slot":
+			out[g.key] = true
+		elif g.kind == "day":
+			for x in g.spells:
+				out[x.use] = true
+	return out
+
+static func box(mv, tk: Dictionary, st: Dictionary, state: Dictionary) -> Control:
+	var groups := Cast.of(st)
+	if groups.is_empty():
+		return null
+	var t: Dictionary = mv.t
+	var year := Monsters.year_of(tk)
+	var col := K.VB(5)
+	col.name = "Spells"
+	var fl := K.flow(6, 4)
+	fl.name = "SpellLevels"
+	fl.add_child(K.center_v(K.L("Spells", t.fb, 12, t.text2)))
+	var open := str(state.get("cast_open", ""))
+	for g in groups:
+		var left: int = int(g.n) - _card()._day_used(tk, g.key) if g.kind == "slot" else 1
+		var on: bool = open == g.key
+		var c: Control = mv._chip(K.L(g.label + (" %d/%d" % [maxi(0, left), g.n] if g.kind == "slot" else ""), t.fb, 12, t.bg.fill2 if on else (t.accent if left > 0 else t.text2)), func():
+			state["cast_open"] = "" if on else g.key
+			state.erase("cast_up")
+			mv._show_token_bar(), on)
+		c.set_meta("level", g.key)
+		c.tooltip_text = ", ".join(g.spells.map(func(x): return x.name))
+		fl.add_child(c)
+	col.add_child(fl)
+	for g in groups:
+		if g.key != open:
+			continue
+		var spells: Array = g.spells.duplicate()
+		if g.kind == "slot":
+			var lower := []
+			for h in groups:
+				if h.kind == "slot" and int(h.level) < int(g.level):
+					lower.append_array(h.spells.filter(func(x): return Cast.grows(x, year)))
+			var up: bool = state.get("cast_up", false) == true
+			if up:
+				spells.append_array(lower)
+			_rows(col, mv, tk, st, state, g, spells, year)
+			col.add_child(_count_row(mv, tk, state, g, lower.size() if not up else 0))
+		else:
+			_rows(col, mv, tk, st, state, g, spells, year)
+	var last := _last_row(mv, tk, state, year)
+	if last != null:
+		col.add_child(last)
+	return col
+
+# What rolls or asks a save, a row each; the ones that only do something, their buttons together under them.
+static func _rows(col: Control, mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dictionary, spells: Array, year: String) -> void:
+	var t: Dictionary = mv.t
+	if g.kind == "slot" and int(g.n) - _card()._day_used(tk, g.key) <= 0:  # (its next rays are cast already)
+		var more := str(state.cast_more.get("said", "")) if state.get("cast_more") is Dictionary else ""
+		for x in spells.filter(func(y): return Cast.said(y, year, int(g.level)) == more):
+			col.add_child(_row(mv, tk, st, state, g, x, year))
+		var none := K.L("No %s-level slot left." % g.label, t.fb, 12, t.text2)
+		none.name = "NoneLeft"
+		col.add_child(none)
+		return
+	var others := K.flow(6, 4)
+	others.name = "Others"
+	for x in spells:
+		var a := Cast.action(x, year, int(g.level))
+		if a.has("hit") or a.has("dmg") or a.has("rec") or a.has("heal") or g.kind == "day" or x.before:
+			col.add_child(_row(mv, tk, st, state, g, x, year))
+		else:
+			var said := Cast.said(x, year, int(g.level))
+			var tail: Array = _when(a) + (["concentration"] if a.conc else [])
+			others.add_child(_button(mv, tk, st, state, g, x, year, said, said + (" · " + ", ".join(tail) if tail.size() else ""), false))
+	if others.get_child_count():
+		col.add_child(others)
+	else:
+		others.free()
+
+# "reaction", "bonus action", "10 minutes": when it isn't an action.
+static func _when(a: Dictionary) -> Array:
+	var s := str(a.time).to_lower()
+	return [] if s in ["", "action", "1 action"] else [s.trim_prefix("1 ").get_slice(",", 0)]
+
+# The button that casts it.
+static func _button(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dictionary, x: Dictionary, year: String, said: String, text: String, rolls: bool) -> Control:
+	var t: Dictionary = mv.t
+	var c: Control = mv._chip(K.L(text, t.fb, 13, t.bg.fill2 if rolls else t.accent), cast.bind(mv, tk, st, state, g, x, year, false, false), rolls)
+	c.name = "Cast"
+	c.set_meta("cast", said)
+	c.tooltip_text = "Casts it" + ("" if g.kind == "free" else ", and one of its %s is spent" % ("%s-level slots" % g.label if g.kind == "slot" else "uses today")) + ".\n" + Cast.words(load("res://core/srd_spells.gd").find(x.name, year))
+	return c
+
+# A spell: its button, then what it does in a line. None left: said, no button.
+static func _row(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dictionary, x: Dictionary, year: String) -> Control:
+	var t: Dictionary = mv.t
+	var a := Cast.action(x, year, int(g.level))
+	var said := Cast.said(x, year, int(g.level))
+	var key: String = g.key if g.kind == "slot" else str(x.use)
+	var left: int = 1 if g.kind == "free" else int(g.n) - _card()._day_used(tk, key)
+	var rolls: bool = a.has("hit") or a.has("dmg") or a.has("rec") or a.has("heal")
+	var info := []
+	if a.has("hit"):
+		info.append("%s to hit" % _card().signed(int(a.hit)) + (", %d rays" % a.times if int(a.times) > 1 else ""))
+	if a.has("dc"):
+		info.append("DC %d %s" % [int(a.dc.n), str(a.dc.ab)])
+	for d in a.get("dmg", []):
+		info.append(("%s %s" % [d.dice, d.type]).strip_edges())
+	if a.has("rec"):
+		if a.rec.get("half", false):
+			info.append("half on a save")
+		if MonsterSaves.short(a.rec) != "":
+			info.append(MonsterSaves.short(a.rec))
+	if a.has("heal"):
+		info.append("heals %s" % a.heal)
+	info.append_array(_when(a))
+	if a.conc:
+		info.append("concentration")
+	if x.before:
+		info.append("cast before the fight")
+	if g.kind == "day":
+		info.append("%d of %d left today" % [maxi(0, left), g.n])
+	var btns := K.flow(6, 4)
+	var more: Dictionary = state.cast_more if state.get("cast_more") is Dictionary and str(state.cast_more.get("said", "")) == said else {}
+	if more.size():
+		var nx: Control = mv._chip(K.L("Next ray (%d left)" % int(more.left), t.fb, 13, t.bg.fill2), cast.bind(mv, tk, st, state, g, x, year, false, true), true)
+		nx.name = "NextRay"
+		btns.add_child(nx)
+	elif left <= 0:
+		var none := K.L("%s: none left" % said, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		none.name = "NoneLeft"
+		btns.add_child(none)
+	if left > 0 or more.size():
+		if more.is_empty():
+			btns.add_child(_button(mv, tk, st, state, g, x, year, said, said, rolls))
+		if a.has("hit") or a.has("dmg"):
+			var ty: Control = mv._chip(K.L("I rolled", t.fb, 13, t.accent), cast.bind(mv, tk, st, state, g, x, year, true, more.size() > 0))
+			ty.name = "CastTyped"
+			btns.add_child(ty)
+	if g.kind == "day" and left < int(g.n) and more.is_empty():  # a slip seen later than its turn
+		var bk: Control = mv._chip(K.L("Give one back", t.fb, 12, t.text2), func():
+			_card()._day_put(mv, tk, key, maxi(0, _card()._day_used(tk, key) - 1))
+			mv._show_token_bar())
+		bk.name = "UseBack"
+		btns.add_child(bk)
+	var lines: Array[Control] = [btns]
+	if info.size():
+		lines.append(K.L(" · ".join(info), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var p := K.P({"fill": Color(BLUE, 0.06), "radius": 8, "border": Color(BLUE, 0.6 if rolls else 0.25), "bw": 1.0}, K.VB(3, lines), [8, 5, 6, 5])
+	p.name = "Spell"
+	p.set_meta("spell", said)
+	return p
+
+# Under a slot level's spells: the lower ones a higher slot gives more ("Lower spells with this slot"), and its count to put
+# right by hand (a scroll, a slip).
+static func _count_row(mv, tk: Dictionary, state: Dictionary, g: Dictionary, lower: int) -> Control:
+	var t: Dictionary = mv.t
+	var used: int = _card()._day_used(tk, g.key)
+	var fl := K.flow(6, 4)
+	fl.name = "SlotCount"
+	if lower > 0:
+		var up: Control = mv._chip(K.L("Lower spells with this slot (%d) ›" % lower, t.fb, 12, t.accent), func():
+			state["cast_up"] = true
+			mv._show_token_bar())
+		up.name = "CastUp"
+		fl.add_child(up)
+	fl.add_child(K.center_v(K.L("Slots left", t.fb, 12, t.text2)))
+	for s in [["−", 1], ["+", -1]]:
+		var n: int = clampi(used + int(s[1]), 0, int(g.n))
+		var c: Control = mv._chip(K.L(str(s[0]), t.fb, 14, t.accent if n != used else t.text2), func():
+			if n != used:
+				_card()._day_put(mv, tk, g.key, n)
+				mv._show_token_bar())
+		c.name = "SlotLess" if int(s[1]) > 0 else "SlotMore"
+		if int(s[1]) < 0:
+			fl.add_child(K.center_v(K.L("%d of %d" % [maxi(0, int(g.n) - used), int(g.n)], t.fb, 12, t.text)))
+		fl.add_child(c)
+	return fl
+
+# The spell it cast this turn, with a way back: a slip, or in 2024 a Counterspell ("the slot isn't expended").
+static func _last_row(mv, tk: Dictionary, state: Dictionary, year: String) -> Control:
+	var c: Dictionary = state.casted if state.get("casted") is Dictionary else {}
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	if c.is_empty() or (net != null and str(c.turn) != str(net._turn_key())):
+		return null
+	var t: Dictionary = mv.t
+	var fl := K.flow(6, 4)
+	fl.name = "LastCast"
+	fl.add_child(K.center_v(K.L("Cast: %s" % c.said, t.fb, 12, t.success)))
+	var b: Control = mv._chip(K.L("Take it back", t.fb, 12, t.text), func():
+		if str(c.use) != "":
+			_card()._day_put(mv, tk, str(c.use), maxi(0, _card()._day_used(tk, str(c.use)) - 1))
+		if net != null and c.conc and net.conc_of(str(tk.get("id", ""))) == str(c.name):
+			net.conc_put(str(tk.get("id", "")), str(c.was))
+		if net != null and str(c.log) != "":
+			net.log_put({"id": str(c.log), "k": "fight", "text": "%s's %s was taken back" % [str(tk.get("name", "It")), c.said], "at": Time.get_unix_time_from_system()})
+		for k in ["casted", "cast_more"]:
+			state.erase(k)
+		if not state.has("sent") and not state.has("asked"):  # nothing went to a player yet: nor will it
+			state.erase("send")
+			state.lines = []
+			state.typing = -1
+		mv._show_token_bar())
+	b.name = "TakeBack"
+	b.tooltip_text = ("A slip, or a Counterspell stopped it (2024: its slot isn't spent)" if year == "2024" else "A slip: it wasn't cast. (Countered, a 2014 spell's slot is still spent.)") + "\nWhat a player already took, Undo gives back"
+	fl.add_child(b)
+	return fl
+
+# Cast: the slot or the use goes, hit or miss (both years: "the slot is expended" as it's cast), its concentration starts, and
+# it's rolled. again: the next ray of one already cast. typed: the DM's own dice.
+static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dictionary, x: Dictionary, year: String, typed: bool, again: bool) -> void:
+	var card = _card()
+	var a := Cast.action(x, year, int(g.level))
+	# (One with damage goes to somebody: asked who first, before its slot is spent.)
+	if card.no_target(mv, tk, a.merged({"hit": 0}) if a.has("dmg") else a) or card.charm_stop(mv, tk, a):
+		return
+	var near: Dictionary = {"ok": true, "lines": []}
+	if a.has("hit"):
+		near = await card._attack_near(mv, tk, a, state)
+		if not near.ok:  # it walked, and isn't there yet: nothing cast
+			state.lines = near.lines
+			state.erase("send")
+			state.typing = -1
+			mv._show_token_bar()
+			return
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	var id := str(tk.get("id", ""))
+	var said := Cast.said(x, year, int(g.level))
+	if again:
+		state.cast_more["left"] = int(state.cast_more.left) - 1
+		if int(state.cast_more.left) <= 0:
+			state.erase("cast_more")
+	else:
+		var use: String = "" if g.kind == "free" else (g.key if g.kind == "slot" else str(x.use))
+		if use != "":
+			card._day_put(mv, tk, use, card._day_used(tk, use) + 1)
+		var was: String = net.conc_of(id) if net != null else ""
+		var log_id := ""
+		if net != null and net.is_dm():
+			if a.conc and net.in_fight():
+				net.conc_cast(id, str(a.name))
+			if tk.get("hide", false) != true:  # (one the DM hid isn't named)
+				log_id = TableNet.new_id()
+				net.log_put({"id": log_id, "k": "fight", "text": "%s casts %s" % [str(tk.get("name", "It")), said], "at": Time.get_unix_time_from_system()})
+		state["casted"] = {"name": str(a.name), "said": said, "use": use, "conc": a.conc, "was": was, "log": log_id, "turn": str(net._turn_key()) if net != null else ""}
+		state.erase("cast_more")
+		if int(a.times) > 1:
+			state["cast_more"] = {"said": said, "left": int(a.times) - 1}
+	if typed:
+		state["cast_act"] = a
+		state["pre"] = near.lines
+		state.typing = card._acts(st).size()  # (after the stat block's own: ui/dm_card.gd _result)
+		state.lines = []
+	else:
+		state.lines = near.lines + (_heal(mv, state, a, said) if a.has("heal") else card._roll(st, a, mv, state, tk))
+		# What it does besides, where the roll doesn't say it all.
+		if a.has("dmg") and not a.has("hit") and not a.has("rec") or a.has("hit") and (not a.has("dmg") or not again):
+			state.lines.append([str(a.desc).get_slice("one target. ", 1) if a.has("hit") else str(a.desc), 11, mv.t.text2])
+		elif a.has("rec") and not a.has("dmg"):
+			state.lines.append([str(a.desc).substr(str(a.desc).find(". ") + 2), 11, mv.t.text2])
+		state.typing = -1
+	mv._show_token_bar()
+
+# Healing: the number, for the DM to give (a tap on a token's hit points).
+static func _heal(mv, state: Dictionary, a: Dictionary, said: String) -> Array:
+	for k in ["send", "sent", "asked", "goes_sent", "also_sent", "log_id"]:
+		state.erase(k)
+	var r := preload("res://core/play.gd").roll(str(a.heal))
+	return [[said, 12, mv.t.text2], ["Heals %d" % int(r.total), 18, mv.t.success], [str(r.text), 12, mv.t.text2], [str(a.desc), 11, mv.t.text2]]
+
+# What a spell's save has with it, asked of a player's phone (ui/dm_card.gd _ask, ui/dm_power.gd ask).
+static func also(net, send: Dictionary) -> Dictionary:
+	if not send.get("cast") is Dictionary:
+		return {}
+	return {"ed": str(send.cast.year), "magic": true}.merged({"adv": "You're fighting its caster"} if send.get("rec", {}).get("foe", false) == true and net.in_fight() else {})
+
+# …and what its concentration holds, once they're asked.
+static func held(net, send: Dictionary, ids: Array, by: String) -> void:
+	var rec: Dictionary = send.get("rec", {})
+	if send.get("cast") is Dictionary and rec.get("conc", false) == true:
+		net.conc_asked(ids, by, rec.get("conds", []) + rec.get("marks", []))

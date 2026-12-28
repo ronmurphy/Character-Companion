@@ -8054,24 +8054,8 @@ func _spell_basics(i: int) -> void:
 		holder.queue_free()
 		_changed()))
 
-# Damage dice with a slot of level lv: a slot-level step adds its dice per level above the spell's.
 static func dice_at(sp: Dictionary, base: String, lv: int) -> String:
-	var dm := U.dg(sp, "damage")
-	var steps: Array = U.ag(dm, "steps")
-	var up := lv - int(U.num(sp.get("level")))
-	# The free rules' dice at each slot, when a level up doesn't add the same dice (core/srd_spells.gd).
-	var slots = dm.get("slots")
-	if up > 0 and slots is Dictionary and slots.has(str(lv)):
-		var bm := RegEx.create_from_string("^\\d+d\\d+").search(base)
-		return str(slots[str(lv)]) + (base.substr(bm.get_end()) if bm != null else "")
-	if up <= 0 or steps.is_empty() or str(dm.get("scaling", "")) != "slot-level":
-		return base
-	var re := RegEx.create_from_string("^(\\d+)d(\\d+)")
-	var b := re.search(base)
-	var st := re.search(str(steps[0].get("dice", "")))
-	if b == null or st == null or b.get_string(2) != st.get_string(2) or int(U.num(steps[0].get("level"))) != 1:
-		return base
-	return "%dd%s" % [int(b.get_string(1)) + up * int(st.get_string(1)), b.get_string(2)] + base.substr(b.get_end())
+	return SrdSpells.dice_at(sp, base, lv)
 
 # A spell's second damage part (core/srd_spells.gd plus_of: Ice Storm's cold) with a slot of level lv:
 # its own steps, if any (2024 Flame Strike's radiant grows too; 2014's, the fire only).
@@ -8079,16 +8063,14 @@ static func plus_dice(sp: Dictionary, pl: Dictionary, lv: int) -> String:
 	return dice_at({"level": sp.get("level"), "damage": pl}, str(pl.get("dice", "")), lv)
 
 # What a higher slot adds when it isn't extra damage dice: Magic Missile's darts.
-# Spells whose higher slots add darts or rays, each with its own roll: [count at the spell's level, word].
-const MULTI := {"Magic Missile": [3, "darts"], "Scorching Ray": [3, "rays"]}
+const MULTI := SrdSpells.MULTI
 
 static func upcast_note(sp: Dictionary, lv: int) -> String:
 	var m = MULTI.get(str(sp.get("name", "")))
 	return "%d %s" % [darts(sp, lv), m[1]] if m != null else ""
 
 static func darts(sp: Dictionary, lv: int) -> int:
-	var m = MULTI.get(str(sp.get("name", "")), [1, ""])
-	return int(m[0]) + maxi(0, lv - int(U.num(sp.get("level"))))
+	return SrdSpells.darts(sp, lv)
 
 # The damage at slot lv is known: the spell's own level, or it adds dice per level.
 func _upcast_known(sp: Dictionary, lv: int) -> bool:

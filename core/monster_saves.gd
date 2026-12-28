@@ -85,6 +85,8 @@ static func with_dice(a: Dictionary) -> Dictionary:
 # (each within feet of where it lands) | "one", feet: -1 where they don't say, held: one it's grappling (a Swallow)}.
 # {}: not said.
 static func where(a: Dictionary) -> Dictionary:
+	if a.get("where") is Dictionary:
+		return a.where
 	for s in [str(a.get("desc", "")), str(a.get("intro", ""))]:
 		var got := _where(" ".join(s.replace("’", "'").replace("\n", " ").to_lower().split(" ", false)))
 		if not got.is_empty():
@@ -158,6 +160,8 @@ static func ab_for(r: Dictionary, sheet: Dictionary) -> String:
 	return str(r.alt) if int(sv.get(str(r.alt), {}).get("total", 0)) > int(sv.get(str(r.ab), {}).get("total", 0)) else str(r.ab)
 
 static func read(a: Dictionary) -> Dictionary:
+	if a.get("rec") is Dictionary:  # a spell's, made already (core/monster_cast.gd)
+		return a.rec.duplicate(true)
 	var many := modes(a)
 	if many.size():
 		return read(many[0])
@@ -347,11 +351,12 @@ static func read(a: Dictionary) -> Dictionary:
 # many: not one creature's}. lv: the level it's cast at (0: its own). {} for any other spell, and for one a player's phone
 # can't go on with: no first save (2014's Contagion and Ray of Enfeeblement are attack rolls, 2014's Sleep and Power Word
 # Stun go by hit points), or each failed save hurts again (Phantasmal Killer, Weird).
-static func spell(name_: String, year: String, lv := 0) -> Dictionary:
+# any: a spell with just one save too (Fireball, Charm Person): a monster's cast from its card (core/monster_cast.gd).
+static func spell(name_: String, year: String, lv := 0, any := false) -> Dictionary:
 	var sp := SrdSpells.find(name_, year)
 	var sc := InApp.save_cond_of(str(sp.get("name", "")), year)
-	if str(sp.get("edition", "")) != year or not (sc.get("resave", false) == true or sc.has("three") or sc.has("hurt") or sc.has("unseen")) \
-			or sp.get("save") == null or sp.get("attack") != null or sc.get("no_save", false) == true or sc.has("pool") or str(sp.get("damageWhen", "")) in ["later", "again"]:
+	if (str(sp.get("edition", "")) != year and not any) or not (any or sc.get("resave", false) == true or sc.has("three") or sc.has("hurt") or sc.has("unseen")) \
+			or sp.get("save") == null or sp.get("attack") != null or sc.get("no_save", false) == true or sc.has("pool") or (not any and str(sp.get("damageWhen", "")) in ["later", "again"]):
 		return {}
 	var desc := str(sp.get("description", ""))
 	var out := {"name": str(sp.name), "year": year, "ab": str(sp.save), "conc": sp.get("concentration") == true, "note": str(sc.get("note", "")).replace("your spell save DC", "its DC"),

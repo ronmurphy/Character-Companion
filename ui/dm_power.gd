@@ -144,6 +144,8 @@ static func head_words(send: Dictionary, aimed: String) -> String:
 			return ("Who, in its %d ft %s at %s (tap to change)" % [int(w.feet), str(w.kind), aimed]) if aimed != "" else "Tap who's in its %d ft %s" % [int(w.feet), str(w.kind)]
 		"burst":
 			return ("Who, within %d ft of %s (tap to change)" % [int(w.feet), aimed]) if aimed != "" else "Tap who's within %d ft of where it lands" % int(w.feet)
+		"pick":
+			return "Who, within %d ft: tap each one" % int(w.feet)
 		"one":
 			return "Who: one creature" + (" within %d ft" % int(w.feet) if int(w.get("feet", -1)) >= 0 else "")
 	return "Who (tap to change)"
@@ -203,7 +205,8 @@ static func ask(mv, tk: Dictionary, state: Dictionary, net, x: Dictionary) -> vo
 		net.conc_put(by, str(rec.spell))
 	var ids: Array = net.call_save([x.dev], {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")),
 		"what": str(send.attack), "ab": ab, "dc": int(rec.dc), "dmg": 0, "type": "", "half": false, "cover": cov,
-		"hide_dc": load("res://ui/save_call.gd").hides_dc(), "from_card": true, "fail": str(MonsterSaves.fail_words(rec)[0])}.merged(MonsterSaves.wire(rec)))
+		"hide_dc": load("res://ui/save_call.gd").hides_dc(), "from_card": true, "fail": str(MonsterSaves.fail_words(rec)[0])}.merged(MonsterSaves.wire(rec)).merged(load("res://ui/dm_cast.gd").also(net, send)))
+	load("res://ui/dm_cast.gd").held(net, send, ids, by)
 	if rec.has("spell"):
 		net.conc_asked(ids, by, rec.get("marks", []))
 	if not state.has("asked"):

@@ -16,6 +16,7 @@ var mv
 var gob := {}
 var eri := {}
 var pal := {}
+var keep := []  # spell rows built to look at, freed at the end
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -26,6 +27,8 @@ func _run() -> void:
 	await _extra()
 	await _uses()
 	await _heals()
+	for b in keep:
+		b.free()
 	mv.queue_free()
 	await _frames()
 	await _player_side()
@@ -474,15 +477,33 @@ func use_chip(row: Node, n: String) -> Control:
 
 func left(n: String) -> String:
 	var row: Control = DmCard._day_uses(mv, gob, Monsters.of(gob))
-	var c := use_chip(row, n)
+	var c := use_chip(row, n) if row != null else null
 	var said: String = words(c)[0] if c != null else ""
-	row.free()
+	if row != null:
+		row.free()
+	if said == "":  # a spell's row: "1 of 1 left today"
+		var m := RegEx.create_from_string("(\\d+) of (\\d+) left today").search(" ".join(words(spell_row(n))))
+		said = "%s %s/%s" % [n, m.get_string(1), m.get_string(2)] if m != null else ""
 	return said
 
 func use(n: String) -> void:
 	var row: Control = DmCard._day_uses(mv, gob, Monsters.of(gob))
-	tap(use_chip(row, n))
-	row.free()
+	var c := use_chip(row, n) if row != null else null
+	if c == null:
+		c = spell_row(n).find_child("Cast", true, false)
+	tap(c)
+	if row != null:
+		row.free()
+
+# A spell so many times a day has its row in its own list since 2026-12-28 (ui/dm_cast.gd), under "1/day".
+func spell_row(n: String) -> Control:
+	var state := DmCard._state(mv, gob)
+	for g in load("res://core/monster_cast.gd").of(Monsters.of(gob)):
+		if g.spells.any(func(x): return x.use == n):
+			state["cast_open"] = g.key
+	var b: Control = load("res://ui/dm_cast.gd").box(mv, gob, Monsters.of(gob), state)
+	keep.append(b)
+	return b.find_children("Spell*", "Control", true, false).filter(func(c): return str(c.get_meta("spell", "")).begins_with(n))[0]
 
 func _uses() -> void:
 	var of_ := func(k: String, y: String) -> Array: return Monsters.day_uses(Monsters.stats(k, y)).map(func(x): return "%s %d%s" % [x.name, x.n, " rest" if x.rest else ""])
@@ -514,7 +535,8 @@ func _uses() -> void:
 	ok("…and no New day with nothing used", row.find_child("DayNew", true, false) == null)
 	row.free()
 	be("couatl")
-	row = DmCard._day_uses(mv, gob, Monsters.of(gob))
+	DmCard._state(mv, gob)["cast_open"] = "day1"
+	row = load("res://ui/dm_cast.gd").box(mv, gob, Monsters.of(gob), DmCard._state(mv, gob))
 	ok("…a couatl's ten wrap: no wider than a phone's card", row.get_combined_minimum_size().x <= 300 * K.S, row.get_combined_minimum_size().x / K.S)
 	row.free()
 	be("goblin")

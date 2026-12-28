@@ -39,6 +39,7 @@ const MoreFold := preload("res://ui/more_fold.gd")
 const MonsterSaves := preload("res://core/monster_saves.gd")
 const Charge := preload("res://core/charge.gd")
 const Slots := preload("res://core/monster_slots.gd")
+const DmCast := preload("res://ui/dm_cast.gd")
 const Power := preload("res://ui/dm_power.gd")
 
 static func mod(score) -> String:
@@ -188,6 +189,9 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 		for i in acts.size():
 			if _has_row(acts[i]):
 				col.add_child(_attack_row(mv, tk, st, acts[i], i, state))
+		var sp := DmCast.box(mv, tk, st, state)
+		if sp != null:
+			col.add_child(sp)
 	var leg := _legendary(mv, tk, st, state)
 	if leg != null:
 		col.add_child(leg)
@@ -280,6 +284,9 @@ static func turn_panel(mv, tk: Dictionary) -> Control:
 	for i in acts.size():
 		if _has_row(acts[i]):
 			col.add_child(_attack_row(mv, tk, st, acts[i], i, state, true))
+	var sp := DmCast.box(mv, tk, st, state)
+	if sp != null:
+		col.add_child(sp)
 	var result := _result(mv, tk, st, acts, state)
 	if result != null:
 		col.add_child(result)
@@ -1163,27 +1170,26 @@ static func _legendary(mv, tk: Dictionary, st: Dictionary, state: Dictionary) ->
 # a tap uses one, a tap on a used-up one brings it back (a slip). New day: all of it, Legendary Resistance too.
 static func _day_uses(mv, tk: Dictionary, st: Dictionary) -> Control:
 	var t: Dictionary = mv.t
-	var uses := Monsters.day_uses(st)
-	if uses.is_empty():
+	var all := Monsters.day_uses(st)
+	if all.is_empty():
 		return null
+	var counted := DmCast.counted(st)  # its spells have theirs by level (ui/dm_cast.gd)
+	var uses := all.filter(func(x): return not counted.has(x.name))
 	var fl := K.flow(6, 4)
 	fl.name = "DayUses"
-	var head := ""
+	if uses.size():
+		fl.add_child(K.center_v(K.L("Uses left today", t.fb, 12, t.text2)))
 	for x in uses:
-		var h := "Spell slots" if x.has("slot") else "Uses left today"
-		if h != head:
-			fl.add_child(K.center_v(K.L(h, t.fb, 12, t.text2)))
-			head = h
 		var used := _day_used(tk, x.name)
 		var left := maxi(0, int(x.n) - used)
-		var c: Control = mv._chip(K.L("%s %d/%d" % [str(x.name).trim_suffix(" level") if x.has("slot") else x.name, left, int(x.n)], t.fb, 12, t.accent if left > 0 else t.text2),
+		var c: Control = mv._chip(K.L("%s %d/%d" % [x.name, left, int(x.n)], t.fb, 12, t.accent if left > 0 else t.text2),
 			func():
 				_day_put(mv, tk, x.name, used + 1 if left > 0 else 0)
 				mv._show_token_bar())
 		c.set_meta("use", x.name)
-		c.tooltip_text = ("%s: %s.\n" % [str(x.name), str(x.spells)] if x.has("slot") else "") + ("Back after a short or long rest. " if x.rest else "Back after a long rest. ") + ("Tap: it used one" if left > 0 else "Tap: not used after all")
+		c.tooltip_text = ("Back after a short or long rest. " if x.rest else "Back after a long rest. ") + ("Tap: it used one" if left > 0 else "Tap: not used after all")
 		fl.add_child(c)
-	if uses.any(func(x): return _day_used(tk, x.name) > 0):
+	if all.any(func(x): return _day_used(tk, x.name) > 0):
 		var nd: Control = mv._chip(K.L("New day", t.fb, 11, t.text2), func():
 			Monsters.rested(tk, true)
 			mv._changed()
@@ -1192,6 +1198,9 @@ static func _day_uses(mv, tk: Dictionary, st: Dictionary) -> Control:
 		nd.tooltip_text = "All of them back (after a long rest, a new day)"
 		fl.add_child(nd)
 	var em := _eminence_row(mv, tk, st)
+	if fl.get_child_count() == 0:
+		fl.free()
+		return K.VB(4, [em]) if em != null else null
 	return fl if em == null else K.VB(4, [fl, em])
 
 # The 2014 priest's Divine Eminence, on its turn: a bonus action and a spell slot, and its melee weapon hits deal 3d6
@@ -1459,6 +1468,8 @@ static func _result(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dict
 	var t: Dictionary = mv.t
 	var result := K.VB(4)
 	var border: Color = t.accent
+	if state.get("cast_act") is Dictionary:  # a spell's dice the DM types (ui/dm_cast.gd cast)
+		acts = acts + [state.cast_act]
 	if state.typing >= 0 and state.typing < acts.size():
 		result.add_child(_typed(mv, st, acts[state.typing], state, tk))
 	elif state.get("rolling") != null and state.rolling.rolling():
@@ -2248,7 +2259,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	state.erase("also_sent")
 	if total > 0 or not goes.is_empty() or not rec.is_empty():  # (a hit of nothing still puts its Prone on: a weakened wolf's)
 		var send := {"attack": str(a.name), "dmg": total, "type": types_said(by), "by": by, "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
-			"magic": magic_hits(st), "kind": attack_kind(a), "spell_hit": spell_hit(a, by)}
+			"magic": magic_hits(st) or a.get("spell", false) == true, "kind": attack_kind(a), "spell_hit": spell_hit(a, by)}
 		if a.has("dc"):
 			send["dc_n"] = int(a.dc.n)
 			send["dc_ab"] = str(a.dc.ab)
@@ -2287,6 +2298,8 @@ static func _power_lines(t: Dictionary, rec: Dictionary) -> Array:
 static func _power_put(send: Dictionary, a: Dictionary, rec: Dictionary) -> void:
 	if rec.is_empty():
 		return
+	if a.get("spell", false) == true:
+		send["cast"] = {"year": str(a.get("year", ""))}
 	send.merge({"rec": rec, "where": MonsterSaves.where(a), "dc": true, "dc_n": int(rec.dc), "dc_ab": str(rec.ab).to_upper(), "from_it": _from_it(a)}, true)
 	if int(send.dmg) <= 0:
 		send["only_save"] = true
@@ -2820,7 +2833,8 @@ static func _ask(mv, tk: Dictionary, state: Dictionary, dev: String) -> void:
 	var few := MonsterSaves.few(rec, net.sheet_for(dev))
 	var ids: Array = net.call_save([dev], {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")),
 		"what": str(send.attack), "ab": ab, "dc": int(send.dc_n), "dmg": int(send.dmg) if not few else 0, "type": str(send.type), "parts": hit_dmg(send).parts if not few else [], "half": send.get("half", true), "cover": cov,
-		"hide_dc": load("res://ui/save_call.gd").hides_dc(), "from_card": true}.merged(seen_from(mv, tk, _token_of(mv, dev))).merged(MonsterSaves.wire(rec) if goes_too(rec) and (few or not rec.has("upto")) else {}))
+		"hide_dc": load("res://ui/save_call.gd").hides_dc(), "from_card": true}.merged(seen_from(mv, tk, _token_of(mv, dev))).merged(MonsterSaves.wire(rec) if goes_too(rec) and (few or not rec.has("upto")) else {}).merged(DmCast.also(net, send)))
+	DmCast.held(net, send, ids, str(tk.get("id", "")))
 	if not state.has("asked"):
 		state["asked"] = []
 	var who := ""
@@ -4189,7 +4203,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		state.erase("asked")
 		if total > 0 or not goes.is_empty():
 			state["send"] = {"attack": str(a.name), "dmg": total, "type": types, "by": by, "dc": a.has("dc"), "crit": crit, "ac": int(ti.get("ac", 0)),
-				"magic": magic_hits(st), "kind": attack_kind(a), "spell_hit": spell_hit(a, by)}
+				"magic": magic_hits(st) or a.get("spell", false) == true, "kind": attack_kind(a), "spell_hit": spell_hit(a, by)}
 			if a.has("dc"):
 				state.send["half"] = saves_half(a)
 			_power_put(state.send, a, rec)

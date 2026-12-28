@@ -4,6 +4,7 @@
 extends "res://tests/monster_magic_check.gd"
 
 const Slots := preload("res://core/monster_slots.gd")
+const DmCast := preload("res://ui/dm_cast.gd")
 const SLOTS := 42
 
 func _run() -> void:
@@ -39,27 +40,40 @@ func _words() -> void:
 	ok("…its other uses a day first, then the slots", Monsters.day_uses({"traits": [{"name": "Spellcasting", "desc": "- 1st level (2 slots): shield"}], "actions": [{"name": "Roar (2/Day)"}]}).map(func(x): return x.name) == ["Roar", "1st level"])
 	ok("2024's Divine Aid: 3 a day for a priest", Monsters.day_uses(Monsters.stats("priest", "2024")).any(func(x): return x.name == "Divine Aid" and x.n == 3), Monsters.day_uses(Monsters.stats("priest", "2024")))
 
+func cast_box() -> Control:
+	return DmCast.box(mv, gob, Monsters.of(gob), DmCard._state(mv, gob))
+
+# (Its levels, each with its slots: since 2026-12-28 a tap opens the level's spells, ui/dm_cast.gd.)
 func slot_chips() -> Array:
-	var row: Control = DmCard._day_uses(mv, gob, Monsters.of(gob))
-	var got := row.find_children("*", "Control", true, false).filter(func(c): return c.has_meta("use")).map(func(c): return words(c)[0])
+	var row := cast_box()
+	var got := row.find_children("*", "Control", true, false).filter(func(c): return c.has_meta("level") and words(c)[0].contains("/") and not words(c)[0].contains("day")).map(func(c): return words(c)[0])
 	row.free()
 	return got
+
+# The level opened, and its count put right by hand: − (one less left) or + (one back).
+func count_tap(lv: String, which: String) -> void:
+	DmCard._state(mv, gob)["cast_open"] = lv
+	var row := cast_box()
+	tap(row.find_child(which, true, false))
+	row.free()
+	DmCard._state(mv, gob).erase("cast_open")
 
 # ---------- the count on the card ----------
 
 func _card() -> void:
 	be("mage")
 	ok("a mage's card: its slots by level", slot_chips() == ["1st 4/4", "2nd 3/3", "3rd 3/3", "4th 3/3", "5th 1/1"], slot_chips())
-	var row: Control = DmCard._day_uses(mv, gob, Monsters.of(gob))
-	ok("…under their own name", has_word(words(row), "Spell slots") and not has_word(words(row), "Uses left today"), words(row))
-	ok("…the spells of a level on its chip", str(use_chip(row, "3rd level").tooltip_text).begins_with("3rd level: counterspell, fireball, fly."), use_chip(row, "3rd level").tooltip_text)
+	var row := cast_box()
+	ok("…under their own name", has_word(words(row), "Spells") and DmCard._day_uses(mv, gob, Monsters.of(gob)) == null, words(row))
+	var third: Control = row.find_children("*", "Control", true, false).filter(func(c): return str(c.get_meta("level", "")) == "3rd level")[0]
+	ok("…the spells of a level on its chip", str(third.tooltip_text) == "Counterspell, Fireball, Fly", third.tooltip_text)
 	row.free()
-	use("3rd level")
-	use("3rd level")
+	count_tap("3rd level", "SlotLess")
+	count_tap("3rd level", "SlotLess")
 	ok("a Fireball and a Counterspell: 1 of 3 left", slot_chips()[2] == "3rd 1/3", slot_chips())
-	use("5th level")
+	count_tap("5th level", "SlotLess")
 	ok("its Cone of Cold: none left", slot_chips()[4] == "5th 0/1", slot_chips())
-	use("5th level")
+	count_tap("5th level", "SlotMore")
 	ok("…a tap again: not cast after all", slot_chips()[4] == "5th 1/1", slot_chips())
 	Monsters.rested(gob, false)
 	ok("a short rest brings none back", slot_chips()[2] == "3rd 1/3", slot_chips())
@@ -68,7 +82,7 @@ func _card() -> void:
 	row.free()
 	ok("New day: all of them", slot_chips() == ["1st 4/4", "2nd 3/3", "3rd 3/3", "4th 3/3", "5th 1/1"], slot_chips())
 	be("lich")
-	row = DmCard._day_uses(mv, gob, Monsters.of(gob))
+	row = cast_box()
 	ok("a lich's nine wrap: no wider than a phone's card", slot_chips().size() == 9 and row.get_combined_minimum_size().x <= 300 * K.S, row.get_combined_minimum_size().x / K.S)
 	ok("…no Divine Eminence", row.find_child("Eminence", true, false) == null)
 	row.free()

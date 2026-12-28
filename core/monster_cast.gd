@@ -1,0 +1,211 @@
+extends RefCounted
+# A monster's spells, to cast from the DM's card (the user's pick A, 2026-12-28: mockups/shots/app/monster-cast-options.jpg;
+# ui/dm_cast.gd draws them). Pure: its stat block's Spellcasting in, what a tap casts out, both years' ways of writing it:
+#   2014: "- Cantrips (at will): light", "- 3rd level (3 slots): fireball, fly", "can cast invisibility at will", and
+#         Innate Spellcasting's "At will: …", "1/day each: …", "can innately cast fog cloud"
+#   2024: "At will: Acid Arrow (level 3 version), Fear. 1/day each: Scrying."
+# of(st) = [{key, kind: "free" | "slot" | "day", label, level (a slot's), n, spells: [{name, lv: the level it's cast at (0: its
+#   own), use: what its times a day are counted under (core/monsters.gd day_uses), before: cast before the fight,
+#   dc, hit, mod, by: the caster's level (a cantrip's dice)}]}]
+# action(x, year, lv) = the spell as an action of the stat block ({name, desc, hit, dc, dmg}), which ui/dm_card.gd rolls and
+#   sends as any other, with {spell: true, lv, rec: its save (core/monster_saves.gd), where: who it reaches, conc, time, heal,
+#   times: rays that each roll}
+
+const Slots := preload("res://core/monster_slots.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
+const MonsterSaves := preload("res://core/monster_saves.gd")
+const Monsters := preload("res://core/monsters.gd")
+const U := preload("res://core/util.gd")
+const ABS := ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"]
+# Areas the spell data has no size for: [shape, feet] ("burst": a radius; a 20-foot square is within 10).
+const AREA := {"Lightning Bolt": ["line", 100], "Flame Strike": ["burst", 10], "Ice Storm": ["burst", 20], "Entangle": ["burst", 10], "Confusion": ["burst", 10], "Moonbeam": ["burst", 5], "Chain Lightning": ["pick", 150]}
+# Their save isn't the cast's: one who doesn't want the light on them, one who attacks (Sanctuary), one whose mind it probes…
+const NO_SAVE_NOW := ["Light", "Sanctuary", "Detect Thoughts", "Dispel Evil and Good", "Animal Messenger", "Control Water", "Dream"]
+# …while these ask one at the cast, though their damage comes later (damageWhen "later").
+const SAVE_FIRST := ["Geas", "Phantasmal Killer", "Phantasmal Force", "Weird"]
+const LISTS := "(?i)(cantrips \\(at will\\)|at will|(\\d+)/day(?: each)?) ?: *([^\\n]+?)(?=\\.? (?:\\d+/day|at will)\\b|\\.?\\s*(?:\\n|$))"
+
+static func _find(p: String, s: String) -> RegExMatch:
+	return RegEx.create_from_string(p).search(s)
+
+static func of(st: Dictionary) -> Array:
+	var out := []
+	for part in ["traits", "actions", "bonus"]:
+		for a in st.get(part, []) if st.get(part) is Array else []:
+			if a is Dictionary and str(a.get("name", "")).to_lower().contains("spellcasting"):
+				_read(out, st, a)
+	var rank := func(g): return {"cantrips": 0, "will": 1}.get(g.key, 10 + int(g.level) if g.kind == "slot" else 100 - int(g.n))
+	out.sort_custom(func(a, b): return rank.call(a) < rank.call(b))
+	return out
+
+static func _read(out: Array, st: Dictionary, a: Dictionary) -> void:
+	var d := str(a.get("desc", "")).replace("’", "'")
+	var ab := _find("(?i)(?:spell ?casting ability is|using) (%s)" % "|".join(ABS), d)
+	var mod := 0
+	if ab != null and st.get("abilities") is Array and (st.abilities as Array).size() == 6:
+		mod = floori((int(st.abilities[ABS.find(ab.get_string(1).capitalize())]) - 10) / 2.0)
+	var dc := _find("(?i)spell save DC (\\d+)", d)
+	var hit := _find("([+-]\\d+) to hit with spell attacks", d)
+	var lv := _find("(\\d+)(?:st|nd|rd|th)-level spellcaster", d)
+	var n := int(dc.get_string(1)) if dc != null else 0
+	# (An innate cantrip with no level given: the monster's challenge rating, SRD 5.1 "Innate Spellcasting".)
+	var by := {"dc": n, "hit": int(hit.get_string(1)) if hit != null else maxi(0, n - 8), "mod": mod, "by": int(lv.get_string(1)) if lv != null else int(float(st.get("cr", 0)))}
+	var put := func(key: String, kind: String, label: String, more: Dictionary, names: Array) -> void:
+		var i := out.find_custom(func(g): return g.key == key)
+		if i < 0:
+			out.append({"key": key, "kind": kind, "label": label, "level": 0, "n": 0, "spells": []}.merged(more, true))
+			i = out.size() - 1
+		for x in names:
+			if not out[i].spells.any(func(y): return y.name == x.name):
+				out[i].spells.append(x.merged(by))
+	for m in RegEx.create_from_string(LISTS).search_all(d):
+		var what := m.get_string(1).to_lower()
+		if what.begins_with("cantrips"):
+			put.call("cantrips", "free", "Cantrips", {}, names_in(m.get_string(3)))
+		elif what == "at will":
+			put.call("will", "free", "At will", {}, names_in(m.get_string(3)))
+		else:
+			var k := m.get_string(2)
+			put.call("day" + k, "day", k + "/day", {"n": int(k)}, names_in(m.get_string(3)))
+	for s in Slots.of({"traits": [a]}):
+		var raw := _find("(?i)%d(?:st|nd|rd|th)[ -]level \\(\\d+ slots?\\):? *([^\\n]*)" % s.level, d)  # (with its stars: cast before the fight)
+		put.call(s.name, "slot", Slots.said(s.level), {"level": s.level, "n": s.n}, names_in(raw.get_string(1) if raw != null else s.spells))
+	var will := _find("(?i) can cast ([^.\\n:]+?) at will", d)
+	if will != null:  # the archmage's "disguise self and invisibility"
+		put.call("will", "free", "At will", {}, names_in(will.get_string(1).replace(" and ", ", ")))
+	if out.is_empty() and d.contains(" casts "):  # 2024's pit fiend: "casts Fireball (level 5 version) twice", its spells named at the end
+		var last := _find(": ([A-Z][^.:]+)\\.$", d.strip_edges())
+		put.call("its", "free", "Spells", {}, names_in(last.get_string(1) if last != null else "").map(func(x):
+			var v := _find("%s \\(level (\\d+)" % x.name, d)
+			return x.merged({"lv": int(v.get_string(1)) if v != null else 0}, true)))
+	var one := _find("(?i) can innately cast ([a-z' ]+?)(?: \\([^)]*\\))?(?:,| at will|\\.)", d)
+	if one != null and not SrdSpells.find(one.get_string(1), "2014").is_empty():  # the mephits' one spell, counted under the trait's name
+		var said := (str(a.get("usage", "")) + " " + str(a.get("name", ""))).to_lower()
+		var k := _find("(\\d+)\\s*/\\s*day", said)
+		var x := names_in(one.get_string(1))
+		if k != null:
+			put.call("day" + k.get_string(1), "day", k.get_string(1) + "/day", {"n": int(k.get_string(1))},
+				x.map(func(y): return y.merged({"use": Monsters._title(str(a.name).get_slice(" (", 0).strip_edges())}, true)))
+		else:
+			put.call("will", "free", "At will", {}, x)
+
+# "acid arrow (level 3 version), mage armor*, and fear" → its names, titled, each {name, lv, use, before}.
+static func names_in(s: String) -> Array:
+	var out := []
+	for m in RegEx.create_from_string("([^,(]+)(?:\\(([^)]*)\\))?").search_all(s):
+		var raw := m.get_string(1).strip_edges().trim_prefix("and ")
+		var n := raw.replace("*", "").strip_edges().trim_suffix(".").strip_edges()
+		if n == "":
+			continue
+		var v := _find("(?i)level (\\d+)", m.get_string(2))
+		var sp := SrdSpells.find(n, "2014")  # (its name as the book writes it: Blindness/Deafness)
+		out.append({"name": str(sp.get("name", Monsters._title(n))), "lv": int(v.get_string(1)) if v != null else 0, "use": Monsters._title(n), "before": raw.contains("*") or m.get_string(2).contains("before combat") or m.get_string(2).contains("included in AC")})
+	return out
+
+# The level it's cast at: the slot's, the one its words give, else its own. 0: a cantrip.
+static func level(x: Dictionary, year: String, lv := 0) -> int:
+	return maxi(maxi(lv, int(x.lv)), int(SrdSpells.find(str(x.name), year).get("level", 0)))
+
+# "Fireball, level 5" (the user, 2026-12-28): what its button says.
+static func said(x: Dictionary, year: String, lv := 0) -> String:
+	var n := level(x, year, lv)
+	return str(x.name) + (", level %d" % n if n > 0 else "")
+
+# Whether a higher slot gives it more: listed under those slots too.
+static func grows(x: Dictionary, year: String) -> bool:
+	var sp := SrdSpells.find(str(x.name), year)
+	return int(sp.get("level", 0)) > 0 and _find("At Higher Levels|Higher-Level Spell Slot", str(sp.get("description", ""))) != null
+
+static func action(x: Dictionary, year: String, slot := 0) -> Dictionary:
+	var sp := SrdSpells.find(str(x.name), year)
+	var lv := level(x, year, slot)
+	var out := {"name": str(x.name), "desc": words(sp), "spell": true, "year": year, "lv": lv, "conc": sp.get("concentration") == true, "time": str(sp.get("castingTime", "")), "times": 1}
+	if sp.is_empty():
+		return out
+	var up := lv - int(sp.level)
+	var dmg := dice(x, sp, lv) if str(sp.get("damageWhen", "")) in ["", "again"] else []
+	var rg := U.dg(sp, "range")
+	var feet := int(U.num(rg.get("feet")))
+	if sp.get("attack") != null:
+		var far: bool = str(sp.attack) != "melee"
+		out["hit"] = int(x.hit)
+		out["desc"] = "%s Spell Attack: %+d to hit, %s, one target. " % ["Ranged" if far else "Melee", int(x.hit), "range %d ft." % feet if far else "reach 5 ft."] + out.desc
+		out["times"] = SrdSpells.darts(sp, lv) if SrdSpells.MULTI.has(str(sp.name)) else 1
+	elif sp.get("save") != null and not str(sp.name) in NO_SAVE_NOW and (str(sp.get("damageWhen", "")) != "later" or str(sp.name) in SAVE_FIRST):
+		var rec := MonsterSaves.spell(str(x.name), year, lv, true)
+		if rec.size():
+			for k in ["dmg", "name", "year"]:
+				rec.erase(k)
+			rec["dc"] = int(x.dc)
+			rec["half"] = dmg.size() > 0 and SrdSpells.half(sp)
+			out["dc"] = {"n": int(x.dc), "ab": str(rec.ab).to_upper()}
+			out["rec"] = rec
+			var many: Array = AREA.get(str(sp.name), [])
+			out["where"] = {"kind": many[0], "feet": many[1], "width": 5} if many.size() else where(rg, feet, rec.many or (up > 0 and _find("(?i)additional (?:creature|humanoid|target|beast)", str(sp.get("description", ""))) != null))
+			out["desc"] = "DC %d saving throw%s%s. " % [int(x.dc), ", from a point it picks" if out.where.kind == "burst" else "", ", half as much damage on a success" if rec.half else ""] + _rest(out.desc)
+	if dmg.size():
+		out["dmg"] = dmg
+	elif str(U.orv(sp.get("healing"), "")) != "":
+		out["heal"] = heal(x, sp, lv)
+	return out
+
+# (Whether a save still halves its damage is said once, by the line before its words: ui/dm_card.gd saves_half reads them.)
+static func _rest(s: String) -> String:
+	return RegEx.create_from_string("(?i)\\bhalf\\b").sub(s, "part", true)
+
+# Its damage at that level: [{dice, type}], the second kind too (Ice Storm's cold).
+static func dice(x: Dictionary, sp: Dictionary, lv: int) -> Array:
+	var dm := U.dg(sp, "damage")
+	if str(dm.get("dice", "")) == "":
+		return []
+	var d := str(dm.dice)
+	if str(dm.get("scaling", "")) == "character-level":
+		for s in U.ag(dm, "steps"):
+			if int(x.by) >= int(s.level):
+				d = str(s.dice)
+	else:
+		d = SrdSpells.dice_at(sp, SrdSpells.with_plus(d, int(x.mod) if SrdSpells.adds_mod(sp) else 0), lv)
+	if str(sp.name) == "Magic Missile":  # its darts strike together: all of them at one, unless the DM shares them out
+		var n := SrdSpells.darts(sp, lv)
+		d = "%dd4+%d" % [n, n]
+	var out := [{"dice": d, "type": str(U.orv(dm.get("type"), ""))}]
+	if dm.get("plus") is Dictionary:
+		out.append({"dice": SrdSpells.dice_at({"level": sp.level, "damage": dm.plus}, str(dm.plus.dice), lv), "type": str(U.orv(dm.plus.get("type"), ""))})
+	return out
+
+# What it heals at that level: "2d8+3"; a flat number (Heal's 70) as it is.
+static func heal(x: Dictionary, sp: Dictionary, lv: int) -> String:
+	var d := str(sp.healing)
+	var txt := str(sp.get("description", ""))
+	var b := _find("^(\\d+)d(\\d+)$", d)
+	var more := _find("(?i)healing increases by (\\d+)(?:d(\\d+))? for each", txt)
+	var up := lv - int(sp.level)
+	if b == null:
+		return str(int(d) + (up * int(more.get_string(1)) if more != null else 0))
+	if more != null and more.get_string(2) == b.get_string(2):
+		d = "%dd%s" % [int(b.get_string(1)) + up * int(more.get_string(1)), b.get_string(2)]
+	return SrdSpells.with_plus(d, int(x.mod) if txt.contains("your spellcasting ability modifier") else 0)
+
+# Who it reaches, as core/monster_saves.gd where has it; "pick": several, each picked (Hold Person with a higher slot).
+static func where(rg: Dictionary, feet: int, many: bool) -> Dictionary:
+	var size := int(U.num(rg.get("aoeValue")))
+	var own: bool = str(rg.get("origin", "")) == "Self"
+	match str(U.orv(rg.get("aoeType"), "")).to_lower():
+		"cone":
+			return {"kind": "cone", "feet": size}
+		"line":
+			return {"kind": "line", "feet": size, "width": 5}
+		"":
+			return {"kind": "pick" if many else "one", "feet": feet if feet > 0 else -1}
+		"cube", "square":
+			return {"kind": "near", "feet": size} if own else {"kind": "burst", "feet": ceili(size / 2.0)}
+	return {"kind": "near" if own else "burst", "feet": size}
+
+# What it does, in its first words: the DM reads the rest in the spell.
+static func words(sp: Dictionary) -> String:
+	var s := RegEx.create_from_string("<[^>]+>").sub(str(U.orv(sp.get("description"), "")).replace("</p>", " "), "", true).replace("&nbsp;", " ").replace("&amp;", "&")
+	s = " ".join(s.replace("\n", " ").split(" ", false))
+	if s.length() <= 240:
+		return s
+	var end := s.rfind(". ", 240)
+	return s.left(end + 1) if end > 60 else s.left(238).rstrip(" ,") + "…"

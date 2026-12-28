@@ -874,3 +874,29 @@ static func fill(ch: Dictionary) -> int:
 			if e.damage.get("slots") is Dictionary:
 				dm["slots"] = (e.damage.slots as Dictionary).duplicate()
 	return n
+
+# Damage dice with a slot of level lv: a slot-level step adds its dice per level above the spell's.
+static func dice_at(sp: Dictionary, base: String, lv: int) -> String:
+	var dm := U.dg(sp, "damage")
+	var steps: Array = U.ag(dm, "steps")
+	var up := lv - int(U.num(sp.get("level")))
+	# The free rules' dice at each slot, when a level up doesn't add the same dice (core/srd_spells.gd).
+	var slots = dm.get("slots")
+	if up > 0 and slots is Dictionary and slots.has(str(lv)):
+		var bm := RegEx.create_from_string("^\\d+d\\d+").search(base)
+		return str(slots[str(lv)]) + (base.substr(bm.get_end()) if bm != null else "")
+	if up <= 0 or steps.is_empty() or str(dm.get("scaling", "")) != "slot-level":
+		return base
+	var re := RegEx.create_from_string("^(\\d+)d(\\d+)")
+	var b := re.search(base)
+	var st := re.search(str(steps[0].get("dice", "")))
+	if b == null or st == null or b.get_string(2) != st.get_string(2) or int(U.num(steps[0].get("level"))) != 1:
+		return base
+	return "%dd%s" % [int(b.get_string(1)) + up * int(st.get_string(1)), b.get_string(2)] + base.substr(b.get_end())
+
+# Spells whose higher slots add darts or rays, each with its own roll: [count at the spell's level, word].
+const MULTI := {"Magic Missile": [3, "darts"], "Scorching Ray": [3, "rays"]}
+
+static func darts(sp: Dictionary, lv: int) -> int:
+	var m = MULTI.get(str(sp.get("name", "")), [1, ""])
+	return int(m[0]) + maxi(0, lv - int(U.num(sp.get("level"))))
