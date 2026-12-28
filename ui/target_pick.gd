@@ -523,9 +523,9 @@ func setup(tree: SceneTree, theme: Dictionary, what: String, reach_ft: int, max_
 # A token's face as on the map: its picture in a circle, else its colour (ui/heal_pick.gd and
 # ui/map_still.gd's area list too). ring: its ring's colour on the map or the still picture above
 # the list (the user, 2026-12-09: "the list needs the same ring colors"); the faint white rim
-# when it has none.
-static func token_face(tk: Dictionary, initial := "", ring := Color(1, 1, 1, 0.5)) -> Control:
-	var tex: Texture2D = load("res://ui/map_view.gd").monster_pic(str(tk.get("art", "")))
+# when it has none. pic: a player's own picture (ui/moment_people.gd).
+static func token_face(tk: Dictionary, initial := "", ring := Color(1, 1, 1, 0.5), pic: Texture2D = null) -> Control:
+	var tex: Texture2D = pic if pic != null else load("res://ui/map_view.gd").monster_pic(str(tk.get("art", "")))
 	return K.drawn(Vector2(40, 40), func(c: Control):
 		var at := c.size / 2.0
 		var r := c.size.x / 2.0 - 2 * K.S

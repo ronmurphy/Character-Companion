@@ -488,7 +488,7 @@ const PLAIN := {"danger": Color.WHITE, "success": Color.WHITE, "accent": Color.W
 const LINE := ["id", "k", "at", "from", "to", "who", "dev", "by_dev", "to_dev", "from_id", "to_id", "tid", "name", "what", "attack", "spell", "type", "dt",
 	"fx", "taken", "crit", "nat1", "miss", "saved", "down", "dead", "undone", "in", "shape", "feet", "c", "r", "fc", "fr", "mx", "my", "ax", "ay", "dx", "dy", "w", "bx", "by", "bn",
 	"art", "glow", "auras", "total", "d", "got", "temp", "up", "dies"]
-const MARK := ["id", "k", "at", "by", "dev", "of", "about", "text", "late", "undone"]  # a heart's (ui/moments.gd)
+const MARK := ["id", "k", "at", "by", "dev", "of", "about", "people", "way", "text", "late", "undone"]  # a heart's (ui/moments.gd)
 
 # A line as a player's copy has it, {} for one the player's History doesn't show (ui/combat_log.gd).
 static func for_player(e: Dictionary) -> Dictionary:

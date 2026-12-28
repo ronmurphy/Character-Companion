@@ -371,7 +371,7 @@ static func words(e: Dictionary, t: Dictionary, dm := false, hurt := false) -> A
 		"mark":
 			# A heart on a moment (ui/moments.gd).
 			title = "%s marked %s" % [str(e.get("by", "?")), str(e.get("about", "")) if str(e.get("about", "")) != "" else "a moment"]
-			sub = str(e.get("text", ""))
+			sub = load("res://ui/moment_people.gd").words(e)
 			col = t.text2
 		"down":
 			title = "%s is down" % str(e.get("who", "?"))
@@ -448,7 +448,8 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 	var is_mark := str(e.get("k", "")) == "mark"
 	var hearts: Array = [] if is_mark else Moments.marks(net, str(e.get("id", ""))).filter(func(m): return shown(m, dm))
 	for m in hearts:
-		var said := K.L("%s%s" % [str(m.get("by", "?")), (": " + str(m.text)) if str(m.get("text", "")) != "" else ""], t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		var hw: String = Moments.People.words(m, Moments.People.doer(title, Moments.People.of(m)))
+		var said := K.L("%s%s" % [str(m.get("by", "?")), (": " + hw) if hw != "" else ""], t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		wbox.add_child(K.HB(5, [K.center_v(K.glyph("hp", Moments.COL, 12, 0.9)), said]))
 	var row := K.HB(8)

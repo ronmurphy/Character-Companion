@@ -5,11 +5,13 @@
 # them: a joke has no roll), and a few words.
 # A mark is a line of the combat history (core/table_net.gd log_put), so everyone gets it and it's in
 # everyone's file (core/play_history.gd): {id, k: "mark", by: the player's name, dev, of: the marked
-# line's id ("" for none), about: that line in words, text, at, late: the seconds it took to type}.
+# line's id ("" for none), about: that line in words, people: who did or said it, by name, way: "did" or "said"
+# (ui/moment_people.gd), text, at, late: the seconds it took to type}.
 # One a player and line: a second tap changes it, or takes it off (undone).
 extends Control
 
 const K := preload("res://ui/kit.gd")
+const People := preload("res://ui/moment_people.gd")
 const COL := Color("#e8506e")
 const TEXT_MAX := 160
 const LATEST := 3
@@ -27,6 +29,15 @@ var _title: Control
 var _scroll: ScrollContainer
 var _pick: VBoxContainer
 var _who: Label
+var _all: Array = []  # who can be picked (ui/moment_people.gd everyone)
+var _people: Array = []  # …and who is, by name
+var _way := "did"
+var _chosen := false  # a face or Did / Said was tapped: another line doesn't change them any more
+var _mid: BoxContainer  # the lines, and who beside them (a phone held sideways) or under them
+var _side: VBoxContainer
+var _head: HBoxContainer
+var _faces: HFlowContainer
+var _faces_sc: ScrollContainer
 var _go: HBoxContainer
 var _center: CenterContainer
 var _card: Control
@@ -63,14 +74,15 @@ static func my_name(table) -> String:
 
 # Put a heart on a line ("" for none), or change the words of this device's own there (or of the one
 # given: one with no line). secs: how long ago the tap was.
-static func put(table, of: String, text: String, secs := 0.0, own := "") -> String:
+# who: {people: [names], way: "did" or "said"} (ui/moment_people.gd), {}: as it was.
+static func put(table, of: String, text: String, secs := 0.0, own := "", who := {}) -> String:
 	var said := " ".join(text.split("\n")).strip_edges().left(TEXT_MAX)
 	var have: Dictionary = mine(table, of) if own == "" else table.log_entry(own)
 	if not have.is_empty():
-		table.log_put({"id": str(have.id), "text": said})
+		table.log_put({"id": str(have.id), "text": said}.merged(who))
 		return str(have.id)
 	var now := Time.get_unix_time_from_system()
-	var m := {"id": table.new_id(), "k": "mark", "by": my_name(table), "dev": table.my_id(), "of": of, "text": said, "at": now - secs, "late": int(secs)}
+	var m := {"id": table.new_id(), "k": "mark", "by": my_name(table), "dev": table.my_id(), "of": of, "text": said, "at": now - secs, "late": int(secs)}.merged(who)
 	var e: Dictionary = table.log_entry(of) if of != "" else {}
 	if not e.is_empty():
 		# As a player's History says it: the DM's own words can have a creature's hit points.
@@ -144,11 +156,29 @@ func _ready() -> void:
 	_pick = K.VB(6)
 	_pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(_pick)
-	v.add_child(_scroll)
+	_mid = BoxContainer.new()
+	_mid.mouse_filter = Control.MOUSE_FILTER_PASS
+	_mid.vertical = true
+	_mid.add_theme_constant_override("separation", int(GAP * K.S))
+	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_mid.add_child(_scroll)
+	_head = K.HB(6)
+	_faces = K.flow(2, 4)
+	_faces.name = "Faces"
+	_faces.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_faces_sc = ScrollContainer.new()
+	_faces_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(_faces_sc, t)
+	_faces_sc.add_child(_faces)
+	_side = K.VB(6, [_head, _faces_sc])
+	_side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_side.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_mid.add_child(_side)
+	v.add_child(_mid)
 	_text = LineEdit.new()
 	_text.name = "Words"
 	_text.max_length = TEXT_MAX
-	_text.placeholder_text = "What happened? A few words, or none"
 	K.field(_text, t, 15)
 	_text.text_changed.connect(func(_s): _typed = true)
 	_text.text_submitted.connect(func(_s): _save())
@@ -159,61 +189,122 @@ func _ready() -> void:
 	v.add_child(_go)
 	var card := K.P({"fill": Color(t.sheet.fill, 0.98), "radius": 18, "border": t.accent, "bw": 1.5, "shadow": true}, v, [18, 14, 18, 16])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
-	card.custom_minimum_size.x = minf(get_viewport_rect().size.x - 24 * K.S, 440 * K.S)
 	_center = CenterContainer.new()
 	K.full(_center)
 	_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_center.add_child(card)
 	add_child(_center)
 	_card = card
+	_all = People.everyone(net)
+	var have := _have()
+	if have.is_empty():
+		_from_line()
+	else:
+		_people = People.of(have)
+		_way = "said" if People.said(have) else "did"
+		_chosen = have.has("way")
+		if not _chosen:
+			_from_line()  # a heart from an older app
+	for n in _people:
+		_known(str(n))
+	_shape()
 	_fill()
+
+# Low and wide (a phone held sideways): who's beside the lines, not under them.
+func _shape() -> void:
+	var at := get_viewport_rect().size
+	_mid.vertical = not (at.x >= 640 * K.S and at.y < 520 * K.S)
+	_card.custom_minimum_size.x = minf(at.x - 24 * K.S, (440 if _mid.vertical else 820) * K.S)
+
+# Who did what the line says, picked already; something else was said, by nobody yet.
+func _from_line() -> void:
+	_people = []
+	_way = "said" if _of == "" else "did"
+	for l in _lines:
+		if str(l.id) == _of and _of != "":
+			var n := People.doer(str(l.title), _all.map(func(p): return str(p.n)))
+			if n != "":
+				_people = [n]
+
+# A name on a heart from before whose face isn't here now (gone home, off the map): it has one, so it can be taken off.
+func _known(n: String) -> void:
+	if not _all.any(func(p): return str(p.n) == n):
+		_all.append({"n": n, "dev": "", "art": "", "color": ""})
 
 func _process(_d: float) -> void:
 	if _center != null:
 		_center.offset_bottom = -K.keyboard(self)  # over the phone's keyboard
+		_shape()
 		_fit()
 
 # In the room there is: a phone held sideways has less than half of its height left over its keyboard
-# (the review, 2026-12-24: the words were typed blind under it). The lines to choose from scroll, and
-# when that isn't enough the title and the note under the words go too, so the words and Save stay.
+# (the review, 2026-12-24: the words were typed blind under it). The words and Save always stay. The lines and the
+# faces scroll in what's left; with no room for a line and the faces the title and the note go first, then who
+# (it's back once the keyboard is), then the lines.
+const GAP := 10.0
+
 func _fit() -> void:
-	if _pick.get_children().any(func(c): return c.is_queued_for_deletion()):
+	if (_pick.get_children() + _faces.get_children() + _head.get_children()).any(func(c): return c.is_queued_for_deletion()):
 		return  # just filled again: the old rows are still in it until this frame ends
-	var room := get_viewport_rect().size.y + _center.offset_bottom - 12 * K.S
+	var gap := GAP * K.S
+	var top := 0.0  # what the title and the note take
+	for c in [_title, _who]:
+		top += c.get_combined_minimum_size().y + gap
 	var all := _pick.get_combined_minimum_size().y
-	var rest := _card.get_combined_minimum_size().y - _scroll.custom_minimum_size.y
-	var more := 0.0 if _title.visible else _extra
-	var one := (_pick.get_child(0) as Control).get_combined_minimum_size().y if _pick.get_child_count() else 0.0
-	var bare := rest + more + minf(all, one) > room
-	if bare == _title.visible:
-		if bare:
-			_extra = 0.0
-			for c in [_title, _who]:
-				_extra += c.get_combined_minimum_size().y + 10 * K.S
+	var one := minf(all, (_pick.get_child(0) as Control).get_combined_minimum_size().y) if _pick.get_child_count() else 0.0
+	var heads := _head.get_combined_minimum_size().y + 6 * K.S
+	var faces := _faces.get_combined_minimum_size().y
+	var row := (_faces.get_child(0) as Control).get_combined_minimum_size().y if _faces.get_child_count() else 0.0
+	var rest := _card.get_combined_minimum_size().y - _mid.get_combined_minimum_size().y - (top if _title.visible else 0.0)
+	var room := get_viewport_rect().size.y + _center.offset_bottom - 12 * K.S - rest  # with no title
+	var need := func(f: float) -> float: return heads + f + (one + gap if one > 0.0 else 0.0) if _mid.vertical else maxf(one, heads + f)
+	var both: float = need.call(row)
+	var every: float = need.call(faces)
+	var who := room >= both
+	var bare: bool = room - top < (both if who else one) or (room >= every and room - top < every)  # (so every face shows)
+	if bare == _title.visible or who != _side.visible or (all > 0.0) != _scroll.visible:
 		_title.visible = not bare
 		_who.visible = not bare
+		_side.visible = who
+		for c in _go.get_children():
+			if c is Label:
+				c.visible = _people.size() > 0 and not who
+		_scroll.visible = all > 0.0
 		return  # its new height on the next frame
-	var h := clampf(room - rest, 0.0, all)
-	if h < minf(all, one) * 0.8:
-		h = 0.0  # no room for one line: not a sliver of it
-	if absf(h - _scroll.custom_minimum_size.y) > 0.5:
+	var h := room if bare else room - top
+	var fh := 0.0
+	if who and _mid.vertical:
+		var lines := minf(all, one * 2.4) if one > 0.0 else 0.0  # two lines and a bit of the next, while the faces scroll
+		var left := h - heads - (gap if one > 0.0 else 0.0)
+		fh = clampf(left - (all if left - all >= faces else lines), row, faces)
+		h = clampf(left - fh, 0.0, all)
+	else:
+		fh = clampf(h - heads, 0.0, faces)
+		h = clampf(h, 0.0, all)
+		if h < one * 0.8:
+			h = 0.0  # no room for one line: not a sliver of it
+	if absf(h - _scroll.custom_minimum_size.y) > 0.5 or absf(fh - _faces_sc.custom_minimum_size.y) > 0.5:
 		_scroll.custom_minimum_size.y = h
+		_faces_sc.custom_minimum_size.y = fh
 		_show = 2
 	elif _show > 0:
-		_show -= 1  # the list has its new height from the next frame on
+		_show -= 1  # the lists have their new height from the next frame on
 		if _show == 0:
 			_show_picked()
 
-var _extra := 0.0  # what the title and the note take, while they're away
 var _show := 0
 
 func _show_picked() -> void:
 	for r in _pick.get_children():
-		if r.get_meta("on", false) and is_instance_valid(_scroll):
+		if r.get_meta("on", false):
 			_scroll.ensure_control_visible(r)
+	for c in _faces.get_children():
+		if c.get_meta("on", false):
+			_faces_sc.ensure_control_visible(c)
+			break
 
 func _fill() -> void:
-	for box in [_pick, _go]:
+	for box in [_pick, _go, _head, _faces]:
 		for c in box.get_children():
 			c.name = "Gone%d" % c.get_instance_id()  # the new ones take the names (Godot renames a clash)
 			c.queue_free()
@@ -221,6 +312,7 @@ func _fill() -> void:
 		_pick.add_child(_row("Line%d" % k, str(_lines[k].id), str(_lines[k].title), str(_lines[k].sub)))
 	if _only == "" and _edit == "" and _lines.size():
 		_pick.add_child(_row("LineNone", "", "Something else", "a joke, a plan, a door kicked in"))
+	_fill_who()
 	var have := _have()
 	_who.text = "Only you see this one." if net.log_entry(_of if _edit == "" else _edit).get("dm_only", false) == true else "Everyone at the table sees it in the History."
 	if not _typed:
@@ -232,6 +324,44 @@ func _fill() -> void:
 			take_off(net, str(have.id))
 			close(), "HeartOff"))
 	_go.add_child(_btn("Cancel", false, close, "CancelMoment"))
+	# Who, in words, while there's no room for the faces (a phone held sideways, its keyboard up).
+	var small := K.L(_who_words(), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_RIGHT, {"clip": true})
+	small.name = "WhoSmall"
+	small.visible = _people.size() > 0 and not _side.visible
+	_go.add_child(K.expand(K.center_v(small)))
+
+func _who_words() -> String:
+	return "%s %s it" % [People.joined(_people), _way]
+
+# "Eri did it", Did | Said, and the faces.
+func _fill_who() -> void:
+	var said := _way == "said"
+	_text.placeholder_text = "What did they say? A few words, or none" if said else "What happened? A few words, or none"
+	var line := K.L(_who_words() if _people.size() else ("Who said it?" if said else "Who did it?"), t.fb, 14, t.text if _people.size() else t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
+	line.name = "WhoLine"
+	_head.add_child(K.expand(K.center_v(line)))
+	for w in ["did", "said"]:
+		var on: bool = w == _way
+		var b := K.P({"fill": Color(COL, 0.2) if on else Color(t.text, 0.04), "radius": 13, "border": Color(COL, 0.8) if on else Color(t.text2, 0.35), "bw": 1.0},
+			K.L(w.capitalize(), t.fb, 13, t.text if on else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [14, 6, 14, 6])
+		b.name = "Way_" + w
+		b.set_meta("on", on)
+		K.on_tap(b, func():
+			_way = w
+			_chosen = true
+			_fill())
+		_head.add_child(b)
+	for i in _all.size():
+		var n := str(_all[i].n)
+		var c := People.cell(net, t, _all[i], n in _people, COL, func():
+			if n in _people:
+				_people.erase(n)
+			elif _people.size() < People.MOST:
+				_people.append(n)
+			_chosen = true
+			_fill())
+		c.name = "Face%d" % i
+		_faces.add_child(c)
 
 func _have() -> Dictionary:
 	return net.log_entry(_edit) if _edit != "" else mine(net, _of)
@@ -248,6 +378,8 @@ func _row(nm: String, id: String, title: String, sub: String) -> Control:
 	if _only == "":
 		K.on_tap(p, func():
 			_of = id
+			if not _chosen:
+				_from_line()
 			_fill())
 	p.mouse_filter = Control.MOUSE_FILTER_PASS  # a drag scrolls the list
 	return p
@@ -261,7 +393,7 @@ func _btn(text: String, main: bool, fn: Callable, nm: String) -> Control:
 	return p
 
 func _save() -> void:
-	put(net, _of, _text.text, Time.get_unix_time_from_system() - _at, _edit)
+	put(net, _of, _text.text, Time.get_unix_time_from_system() - _at, _edit, {"people": _people.duplicate(), "way": _way})
 	net.say("mark", "Saved with a heart.", 2.5)
 	close()
 

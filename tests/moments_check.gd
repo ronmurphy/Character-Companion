@@ -49,6 +49,142 @@ func hearts(n: Node) -> int:
 func _initialize() -> void:
 	_run.call_deferred()
 
+# ---------- 5. Who said or did it (ui/moment_people.gd; the user's pick C, 2026-12-28) ----------
+func lit() -> Array:
+	return card()._faces.get_children().filter(func(c): return c.get_meta("on", false) and not c.is_queued_for_deletion()).map(func(c): return str(c.get_meta("n")))
+
+func face(n: String) -> Control:
+	for c in card()._faces.get_children():
+		if str(c.get_meta("n", "")) == n and not c.is_queued_for_deletion():
+			return c
+	return null
+
+# Eight goblins at a party of five, as the DM throws them; one hidden by hand.
+func crowd(ch: Dictionary, me: String) -> void:
+	var names := ["Holt", "Eri", "Kas", "Wren", "Boro"]
+	net._guest_players = [{"name": "Morrow", "device": "Computer", "id": "dev-dm", "dm": true}]
+	var toks := []
+	for i in 5:
+		net._guest_players.append({"name": names[i], "device": "Phone", "id": me if i == 0 else "dev-%d" % i, "away": i == 4})
+		toks.append({"id": "p%d" % i, "name": names[i], "c": i, "r": 0, "color": "#4a7fc0"}.merged({"me": true} if i == 0 else {"owner": "dev-%d" % i}))
+	for i in 8:
+		toks.append({"id": "g%d" % i, "name": "Goblin %d" % (i + 1), "art": "goblin", "c": i, "r": 3, "hp": 7, "hp_max": 7})
+	toks.append({"id": "lurk", "name": "Lurker", "art": "goblin", "c": 9, "r": 3, "hide": true})
+	ch.maps[0].tokens = toks
+	net.fight = {}
+	net.held = []
+
+func _people(ch: Dictionary, t: Dictionary, me: String) -> void:
+	var P = load("res://ui/moment_people.gd")
+	crowd(ch, me)
+	var party := ["Holt", "Eri", "Kas", "Wren", "Boro", "DM"]
+	var gobs := range(1, 9).map(func(i): return "Goblin %d" % i)
+	var ns := func() -> Array: return P.everyone(net).map(func(p): return p.n)
+	eq("faces: every player (one away too), the DM, all eight enemies, never the one hidden by hand", ns.call(), party + gobs)
+	net._dm = me
+	ok("on the DM's screen it has none either: a heart goes to every phone", not "Lurker" in ns.call() and "Goblin 8" in ns.call(), ns.call())
+	net._dm = "dev-dm"
+	var f := Fight.start(ch.maps[0].tokens.filter(func(tk): return tk.id in ["p0", "g0", "g1", "lurk"]), me)
+	net.fight = f
+	eq("in a fight: its own creatures", ns.call(), party + ["Goblin 1", "Goblin 2"])
+	Fight.entry(f, "g1")["conds"] = [{"n": "Hidden 17"}]
+	eq("…not one that took the Hide action", ns.call(), party + ["Goblin 1"])
+	Fight.entry(f, "g1")["conds"] = []
+	ch.maps[0].tokens = ch.maps[0].tokens.filter(func(tk): return tk.id != "g1")
+	eq("…nor one gone from the map unseen", ns.call(), party + ["Goblin 1"])
+	net.combat_log = [{"id": "dn", "k": "down", "who": "Goblin 2"}]
+	eq("…but one everybody saw go down", ns.call(), party + ["Goblin 1", "Goblin 2"])
+	crowd(ch, me)
+
+	eq("who did it, from the line's words", ["Longsword (Eri) → Goblin 2", "Goblin 2 → Eri", "Kas: Persuasion", "Goblin 12 → Kas", "Round 3", "Eriksson's Hammer → Kas"].map(func(x): return P.doer(x, party + gobs)),
+		["Eri", "Goblin 2", "Kas", "", "", ""])
+	eq("in words", [P.words({"text": "Hold my ale.", "people": ["Eri"], "way": "said"}), P.words({"text": "", "people": ["Eri", "Kas", "DM"], "way": "said"}), P.words({"text": "boom", "people": ["Eri", "Kas"], "way": "did"}),
+		P.words({"text": "boom", "people": ["Eri"], "way": "did"}, "Eri"), P.words({"text": "boom"}), P.words({"text": "x", "people": [3, "", {"a": 1}], "way": 4})],
+		["Eri said “Hold my ale.”", "Eri, Kas and DM said it", "Eri and Kas did it · boom", "boom", "boom", "x"])
+
+	net.combat_log = [{"id": "a", "k": "hit", "from": "Longsword (Eri)", "to": "Goblin 2", "to_id": "g1", "monster": true, "taken": 7, "type": "slashing"},
+		{"id": "b", "k": "heal", "who": "Kas", "to": "Holt", "what": "Cure Wounds", "n": 5, "got": 5, "to_dev": me}]
+	Moments.open(self, t, net)
+	await frames(8)
+	eq("the card: who did the newest is lit, and Did", [lit(), card()._way], [["Kas"], "did"])
+	press(card().find_child("Line1", true, false))
+	await frames()
+	eq("another line: its own", lit(), ["Eri"])
+	press(card().find_child("LineNone", true, false))
+	await frames()
+	eq("something else: nobody yet, Said", [lit(), card()._way, "Who said it?" in labels(card())], [[], "said", true])
+	press(face("Wren"))
+	await frames()
+	press(face("Goblin 8"))
+	await frames()
+	eq("a tap each: two lit", [lit(), "Wren and Goblin 8 said it" in labels(card())], [["Wren", "Goblin 8"], true])
+	press(face("Goblin 8"))
+	await frames()
+	press(card().find_child("Line1", true, false))
+	await frames()
+	eq("a tap again: off; and once picked by hand another line leaves it", lit(), ["Wren"])
+	card()._text.text = "Hold my ale."
+	press(card().find_child("SaveMoment", true, false))
+	await frames()
+	var m: Dictionary = Moments.mine(net, "a")
+	eq("saved with who and said", [m.get("people"), m.get("way"), m.get("text")], [["Wren"], "said", "Hold my ale."])
+	var kept: Dictionary = PlayHistory.for_player(m)
+	eq("…in a player's file too", [kept.get("people"), kept.get("way")], [["Wren"], "said"])
+	net._guest_players = net._guest_players.filter(func(p): return p.name != "Wren")
+	Moments.open(self, t, net, "a")
+	await frames(8)
+	eq("opened again: as it was, also when they've gone home", [lit(), card()._way], [["Wren"], "said"])
+	press(card().find_child("Way_did", true, false))
+	await frames()
+	press(card().find_child("SaveMoment", true, false))
+	await frames()
+	eq("changed to Did: one heart still", [Moments.marks(net, "a").size(), Moments.mine(net, "a").get("way")], [1, "did"])
+	crowd(ch, me)
+	net.combat_log = net.combat_log.filter(func(e): return e.id == "a")
+
+	# Room for all fourteen, on every shape of screen: every face whole in its box, or a slide away, over the words and Save.
+	var was := [root.size, root.content_scale_size]
+	for at in [Vector2i(412, 915), Vector2i(360, 740), Vector2i(915, 412), Vector2i(800, 360), Vector2i(1280, 800), Vector2i(800, 1280)]:
+		root.size = at
+		root.content_scale_size = at
+		Moments.open(self, t, net)
+		card()._text.grab_focus()
+		await frames()
+		for kb in [0.0, 200.0 if at.x > at.y else 300.0]:
+			K.keyboard_fake = kb
+			await frames(10)
+			var c := card()
+			var box: Rect2 = c._faces_sc.get_global_rect().grow(1.0)
+			var cells: Array = c._faces.get_children().filter(func(x): return not x.is_queued_for_deletion())
+			var whole: int = cells.filter(func(x): return box.encloses(x.get_global_rect())).size() if c._side.is_visible_in_tree() else 0
+			var fits: bool = c._card.get_global_rect().position.y >= 0.0 and c._card.get_global_rect().end.y <= at.y - kb and c._text.get_global_rect().end.y <= at.y - kb
+			ok("%dx%d, a keyboard %d high: the card is on the screen" % [at.x, at.y, int(kb)], fits, c._card.get_global_rect())
+			if kb == 0.0:
+				eq("…all 14 faces in sight", [cells.size(), whole], [14, 14])
+				ok("…who said it only once", not card().find_child("WhoSmall", true, false).is_visible_in_tree())
+			elif not c._side.is_visible_in_tree():
+				var sm: Control = c.find_child("WhoSmall", true, false)
+				ok("…no room for faces: who, beside Save", sm.is_visible_in_tree() and sm.text == "Eri did it" and sm.size.x > 60.0, [sm.text, sm.get_global_rect()])
+			elif at.y > at.x:
+				ok("…a row of faces at least", whole >= 5, whole)
+			var over: Array = cells.filter(func(x): return x.size.x > 60.0 or x.get_global_rect().end.x > box.end.x)
+			eq("…none past the edge", over.size(), 0)
+		K.keyboard_fake = 0.0
+		card().close()
+		await frames()
+	root.size = Vector2i(412, 915)
+	root.content_scale_size = root.size
+	for i in 60:
+		ch.maps[0].tokens.append({"id": "x%d" % i, "name": "Skeleton %d" % i, "art": "skeleton", "c": i, "r": 5})
+	Moments.open(self, t, net)
+	await frames(10)
+	var c2 := card()
+	ok("74 of them: they slide in their own box, the card still on the screen", c2._faces.size.y > c2._faces_sc.size.y + 10.0 and c2._card.get_global_rect().position.y >= 0.0 and c2._card.get_global_rect().end.y <= 915.0, [c2._faces.size, c2._faces_sc.size, c2._card.get_global_rect()])
+	c2.close()
+	K.keyboard_fake = -1.0
+	root.size = was[0]
+	root.content_scale_size = was[1]
+
 func _run() -> void:
 	var dir: String = OS.get_cmdline_user_args()[0]
 	OS.low_processor_usage_mode = false
@@ -259,6 +395,7 @@ func _run() -> void:
 		net._dm = "dev-dm"
 		tu.queue_free()
 		await frames()
+	await _people(ch, t, me)
 	net.role = ""
 	print("%d failed" % fails)
 	quit(1 if fails else 0)
