@@ -73,7 +73,7 @@ static func _counted(tree: SceneTree, ch: Dictionary, hand, won: Array) -> void:
 		return
 	(func():  # the dice are thrown at the end of this frame
 		if hand != null:
-			hand.then(_won.bind(tree, ch, fresh))
+			hand.then(_won.bind(tree, ch, fresh, true))
 		else:
 			_won(tree, ch, fresh)).call_deferred()
 
@@ -106,9 +106,9 @@ static func save(tree: SceneTree, ch: Dictionary) -> void:
 # ---------- the moment, on the player's own screen ----------
 
 static var _next := []  # [[ch, id], …]: two at once come one after the other
-static var _waits := false  # the next one is waiting for the DM's spoils card to close
+static var _waits := false  # the next one is waiting: for the DM's spoils card to close, or a roll to be over
 
-static func _won(tree: SceneTree, ch: Dictionary, ids: Array) -> void:
+static func _won(tree: SceneTree, ch: Dictionary, ids: Array, thrown := false) -> void:
 	save(tree, ch)
 	var net = table(tree, ch)
 	for id in ids:
@@ -116,14 +116,29 @@ static func _won(tree: SceneTree, ch: Dictionary, ids: Array) -> void:
 		if net != null:
 			net.log_put({"k": "feat", "who": str(ch.get("identity", {}).get("name", "Someone")) if ch.get("identity") is Dictionary else "Someone", "look": id,
 				"what": Looks.name_of(id), "how": str(Feats.FEATS[id].how), "dev": net.device_id(), "at": Time.get_unix_time_from_system()})
-	_card(tree)
+	_card(tree, thrown)
 
-static func _card(tree: SceneTree) -> void:
+# A roll box or the number pad is up, or a sheet's dice are in the air: the attack goes on first.
+static func _mid_roll(tree: SceneTree) -> bool:
+	return tree.get_nodes_in_group("cc_rolling").any(func(n): return not n.is_queued_for_deletion()) \
+		or tree.get_nodes_in_group("cc_sheets").any(func(sh): return sh.get("_hand") != null and sh._hand.rolling())
+
+# The spoils are read first, and a roll is finished.
+static func _busy(tree: SceneTree) -> bool:
+	return load("res://ui/reward_card.gd").showing(tree) != null or _mid_roll(tree)
+
+# thrown: dice have just landed; the damage's box may come up a frame or two after the to-hit's.
+static func _card(tree: SceneTree, thrown := false) -> void:
 	if tree.root.has_node("DiceMoment") or _next.is_empty() or _waits:
 		return
-	while load("res://ui/reward_card.gd").showing(tree) != null:  # the spoils are read first
-		_waits = true
-		await tree.create_timer(0.3).timeout
+	_waits = true
+	while thrown or _busy(tree):
+		thrown = _busy(tree)
+		if thrown:
+			await tree.create_timer(0.3).timeout
+		else:
+			for i in 3:
+				await tree.process_frame
 	_waits = false
 	var ch: Dictionary = _next[0][0]
 	var id: String = _next[0][1]

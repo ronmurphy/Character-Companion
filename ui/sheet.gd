@@ -1332,6 +1332,7 @@ func _conc_roll(hits: Array, bonus: int) -> void:
 		Play.conc_due_set(ch, hits)
 	for k in list.size():
 		var dc := int(list[k])
+		_must = true
 		var r: Array = await _d20("save", "con", bonus, "Concentration save" + ("" if list.size() == 1 else " %d of %d" % [k + 1, list.size()]), "", {"adv": Play.concentration_adv(ch), "dc": dc})
 		if not is_inside_tree():
 			return  # still owed: the next sheet asks for it
@@ -3147,16 +3148,41 @@ func _tap_now(main := false) -> void:
 func _just_tapped() -> bool:
 	return Engine.get_process_frames() - _tap_at <= 1
 
+# The next d20's box has no Cancel: a concentration save, a second ray (the spell is cast already).
+var _must := false
+
+# A box asked before anything is spent, whose dice come later (a spell with no to-hit, a damage tapped on its own):
+# whose they are, so their own box doesn't ask again (_ahead_now). Cancel there leaves everything as it was.
+var _ahead := ""
+
+func _box_ahead(of: String, title: String, dice: String, plus: int, note := "") -> bool:
+	_ahead = ""
+	var more := {"title": title, "note": note, "cancel": true, "die": int(dice.get_slice("d", 1)),
+		"sub": dice + (" %s %d" % ["+" if plus > 0 else "−", absi(plus)] if plus != 0 else "")}
+	if not await _box(more, true):
+		return false
+	_ahead = of
+	return true
+
+func _ahead_now(title: String) -> bool:
+	if _ahead == "" or not title.begins_with(_ahead):
+		return false
+	_ahead = ""
+	_tap_now(true)
+	return true
+
 # The to-hit just rolled, on its damage's box ({was: "14 + 5 = 19", was_for}); any roll message clears it (_toast).
 var _box_was := {}
 
 # Before damage or healing. Closed (false): the app rolls all the same, own dice or not: a hit or a spent slot isn't lost.
 func _dmg_box(title: String, dice: String, plus: int, note := "") -> bool:
 	_throw_word = " healing" if title.to_lower().contains("healing") else (" damage" if title.contains(" damage") else "")
+	if _ahead_now(title):
+		return true
 	var said := dice + (" %s %d" % ["+" if plus > 0 else "−", absi(plus)] if plus != 0 else "")
 	var more := {"title": title, "sub": said, "note": note, "die": int(dice.get_slice("d", 1))}
 	if _box_was.size() and not title.ends_with(" healing"):
-		more.merge({"was": _box_was.was, "was_for": _box_was.was_for, "sub": "", "btn": "Roll the damage, " + said})
+		more.merge({"was": _box_was.was, "was_for": _box_was.was_for, "sub": "", "btn": "Roll the damage, " + said}, true)
 	_box_was = {}
 	return await _box(more, true)
 
@@ -3207,7 +3233,9 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	var called := title if title != "" else kind.capitalize()
 	var add := bonus - int(r.minus)
 	var at := str(_aimed(_table()).get("name", "")) if kind == "attack" and _table() != null and _table().role != "" else ""
-	if not await _box({"title": called, "sub": ("At %s · " % at if at != "" else "") + "d20" + (" %s %d" % ["+" if add > 0 else "−", absi(add)] if add != 0 else ""),
+	var must := _must  # a roll that is owed has no Cancel
+	_must = false
+	if not await _box({"title": called, "cancel": not must, "sub": ("At %s · " % at if at != "" else "") + "d20" + (" %s %d" % ["+" if add > 0 else "−", absi(add)] if add != 0 else ""),
 			"note": "Fails on its own (%s)" % r.fail if str(r.fail) != "" else _two_said(r)}):
 		Play.unroll(ch, r)  # closed: no roll (as the pad's below)
 		return []
@@ -3748,6 +3776,11 @@ func _roll_damage(a: Dictionary) -> void:
 	a = await _sacred_hit(a)
 	var lh := _last_hit
 	var recent := hit_goes_with(lh, str(a.name), Time.get_ticks_msec(), _my_turn_key())
+	_ahead = ""
+	if not recent:  # tapped on its own: it can be taken back
+		var one := _dice_plus(str(a.get("damage", "")))
+		if RegEx.create_from_string("^\\d+d\\d+$").search(str(one[0])) != null and not await _box_ahead(str(a.name), "%s damage" % a.name, str(one[0]), int(one[1])):
+			return
 	var dm: Array = await _damage_roll(a, recent and (lh.get("crit", false) or lh.get("auto", false)))
 	var rr: Dictionary = await _rider_roll(a, recent and (lh.get("crit", false) or lh.get("auto", false)),
 		"?" if not recent else ("miss" if lh.get("miss", false) else str(lh.get("mode", "?"))), lh.get("crit", false) == true)
@@ -8271,6 +8304,43 @@ func _ritual_now(sp: Dictionary) -> bool:
 	return await _ask_type("%s, a ritual" % str(sp.name), ["cast", "no"], "", {"cast": "Cast it anyway", "no": "Not now"}, "in a fight?",
 		"It takes 10 minutes longer than the spell: 100 rounds, and your concentration all the while.") == "cast"
 
+# The dice a spell with no to-hit rolls as it's cast (its damage, its healing, Sleep's hit points), known before its slot
+# goes: {title, dice, plus, note}, or {} when none, or its to-hit asks first. As _cast rolls them.
+func _first_roll(i: int, sp: Dictionary, at_level: int, when: String, sc: Dictionary, heal_to: Array) -> Dictionary:
+	var lv := maxi(_cast_level(i, at_level), int(U.num(sp.get("level"))))
+	var title := ""
+	var expr := ""
+	var note := ""
+	if sp.computed.damage != null:
+		if sp.get("attack") != null or not when in ["", "again"]:
+			return {}
+		if str(sp.name) == "Prismatic Spray":
+			return {"title": "%s: which ray hits" % sp.name, "dice": "1d8", "plus": 0, "note": ""}
+		if upcast_note(sp, lv) != "":
+			title = "%s: %d %s" % [sp.name, darts(sp, lv), MULTI[sp.name][1]]
+			expr = _dice_at(sp, int(sp.level), false)
+			note = "Each one rolls its own"
+		else:
+			title = "%s damage" % sp.name
+			expr = _dice_at(sp, lv)
+			if str(sp.name) == "Divine Smite" and (_aim_type().to_lower().contains("undead") or _aim_type().to_lower().contains("fiend")):
+				expr = "%dd8" % Play.smite_d8(ch, maxi(lv, 1), true)
+			if smite_spell(sp) and _hit_was_crit():
+				expr = crit_dice(expr)
+				note = "A critical hit: the dice twice"
+	elif heal_to.size() or HealTo.spell_expr(ch, sp, -1, s.abilities) != "":
+		expr = HealTo.spell_expr(ch, sp, lv, s.abilities)
+		title = "%s healing" % sp.name
+		if HealTo.life(ch, lv if int(U.num(sp.get("level"))) > 0 else 0, true).most:
+			return {}
+	elif str(sc.get("pool", "")) != "":
+		expr = HpPool.dice(str(sc.pool), str(sc.get("pool_up", "")), lv - int(sp.level))
+		title = "%s: the hit points it can affect" % sp.name
+	var one := _dice_plus(expr)
+	if not RegEx.create_from_string("^\\s*\\d+d\\d+$").search(str(one[0])):
+		return {}
+	return {"title": title, "dice": str(one[0]).strip_edges(), "plus": int(one[1]), "note": note}
+
 func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false, meta := []) -> void:
 	if i < 0 or i >= s.spells.size():
 		return
@@ -8729,6 +8799,14 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				break
 	if rd and _ready_gone(str(sp.name)):
 		return
+	var fr := _first_roll(i, sp, at_level, when, sc, heal_to)
+	_ahead = ""
+	if fr.size():
+		if not await _box_ahead(str(sp.name), str(fr.title), str(fr.dice), int(fr.plus), str(fr.note)):
+			return
+		i = _spell_again(i, sp)
+		if i < 0 or (rd and _ready_gone(str(sp.name))):
+			return
 	var cast_info: Dictionary = load("res://core/fight.gd").spell_info(ch.spells[i], {}, quick)  # before the cast spends its use (core/fight.gd)
 	var got := Play.cast(ch, i, at_level, many, pact)
 	var spent: Dictionary = Play.last_spent.duplicate()  # given back if the DM takes the heal back
@@ -8931,6 +9009,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			for tk in _table().table_tokens() if not to.is_empty() else []:
 				if tk is Dictionary and str(tk.get("id", "")) == str(to.id):
 					_ray_at = tk
+			_must = k > 0
 			var h: Array = await _hit_roll(int(sp.computed.toHit), "%s, attack %d%s" % [sp.name, k + 1, (" → " + str(to.name)) if not to.is_empty() else ""], _spell_aim(sp))
 			Play.set_next_roll(ch, keep)
 			if h.is_empty() and k == 0:
@@ -11111,7 +11190,7 @@ func steed_attack(a: Dictionary) -> void:
 	var fx := _target_fx({"steed": true})
 	var r := Play.roll_d20({}, "attack", "", "", fx)  # ({}: nobody's sheet, its own roll)
 	var goes_at := str(_aimed(_table()).get("name", "")) if _table() != null and _table().role != "" else ""
-	if not await _box({"title": nm + " to hit", "sub": ("At %s · " % goes_at if goes_at != "" else "") + "d20 %s %d" % ["+" if int(a.hit) >= 0 else "−", absi(int(a.hit))], "note": _two_said(r)}):
+	if not await _box({"title": nm + " to hit", "cancel": true, "sub": ("At %s · " % goes_at if goes_at != "" else "") + "d20 %s %d" % ["+" if int(a.hit) >= 0 else "−", absi(int(a.hit))], "note": _two_said(r)}):
 		return
 	if RollPad.real_dice():
 		var got: Dictionary = await RollPad.ask(get_tree(), t, nm + " to hit", "d20", int(a.hit), _two_dice(r))
@@ -11474,7 +11553,9 @@ func _roll_text_real(expr: String, title: String, dmg := false) -> Array:
 		var plus := int(m.get_string(3).replace(" ", "")) if m.get_string(3) != "" else 0
 		var main := dmg or title.ends_with(" healing")
 		var by_app := false
-		if not _just_tapped() or (main and not _tap_main):
+		if _ahead_now(title):
+			_throw_word = " healing" if title.ends_with(" healing") else (" damage" if title.contains(" damage") else "")
+		elif not _just_tapped() or (main and not _tap_main):
 			by_app = not await _dmg_box(title, "%sd%s" % [m.get_string(1), m.get_string(2)], plus)
 		var real: Array = [] if by_app else await _real_dice("%sd%s" % [m.get_string(1), m.get_string(2)], plus, title)
 		if real.size():

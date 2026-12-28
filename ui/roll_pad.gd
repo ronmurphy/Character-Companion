@@ -98,6 +98,7 @@ func setup(theme: Dictionary, title: String, dice: String, add: int, note := "",
 	hi = rg.y
 	K.full(self)
 	load("res://ui/hold_turn.gd").by(self)
+	add_to_group("cc_rolling")  # (ui/dice_moment.gd waits for it)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var dim := ColorRect.new()
 	dim.color = Color(0.02, 0.03, 0.05, 0.55)

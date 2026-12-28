@@ -29,7 +29,7 @@ func _frames(n := 4) -> void:
 func _land() -> void:
 	for tr in root.get_children().filter(func(c): return c is CanvasLayer and c.get("dice") is Array and not c.is_queued_for_deletion()):
 		tr._t = tr._rest
-	await _frames(4)
+	await _frames(8)  # (after a throw the card gives the damage's box three frames to come up first)
 
 func _clear() -> void:
 	for tr in root.get_children().filter(func(c): return c is CanvasLayer and c.get("dice") is Array):

@@ -4,6 +4,8 @@
 # more: btn (the button's words, "Roll" without it), was (the roll before it, on the same card: "14 + 5 = 19"),
 #   was_for (what that was: "Longsword, to hit"), note (a line in the accent: "Advantage: two d20s, the higher counts"),
 #   die (its faces, 20 without it).
+#   cancel (true: a Cancel beside Roll, for a roll that can still be taken back; the user, 2026-12-28: "no, wait, I
+#   don't want to do that").
 # True: Roll was tapped. False: closed (a tap outside, Back, Escape): the asker says what that means.
 # With their own dice the number pad (ui/roll_pad.gd) comes after Roll. The DM's rolls have no box, nor one that a card
 # asks for already (ui/save_ask.gd, check_ask.gd, death_saves.gd).
@@ -33,6 +35,7 @@ func setup(theme: Dictionary, more: Dictionary) -> Control:
 	add_to_group("cc_popup")  # the intro tour (ui/tour.gd) waits while it's open
 	K.full(self)
 	load("res://ui/hold_turn.gd").by(self)
+	add_to_group("cc_rolling")  # (ui/dice_moment.gd waits for it)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var dim := ColorRect.new()
 	dim.color = Color(0.02, 0.03, 0.05, 0.5)
@@ -62,7 +65,18 @@ func setup(theme: Dictionary, more: Dictionary) -> Control:
 	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	K.on_tap(go, _answer.bind(true))
 	go.mouse_filter = Control.MOUSE_FILTER_STOP
-	v.add_child(go)
+	if more.get("cancel", false) == true:
+		var no := K.P({"fill": Color(t.text, 0.06), "radius": 22, "border": t.text2, "bw": 1.4}, K.L("Cancel", t.fb, 17, t.text, HORIZONTAL_ALIGNMENT_CENTER), [20, 11, 20, 11])
+		no.name = "RollBoxNo"
+		no.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		no.size_flags_stretch_ratio = 0.7
+		K.on_tap(no, _answer.bind(false))
+		no.mouse_filter = Control.MOUSE_FILTER_STOP
+		var both := K.HB(12, [no, go])
+		both.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_child(both)
+	else:
+		v.add_child(go)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var die := Die.new()
 	die.faces = int(more.get("die", 20))

@@ -7,7 +7,7 @@ extends "res://tests/cantrips_check.gd"
 const RollBox := preload("res://ui/roll_box.gd")
 const Steed := preload("res://core/steed.gd")
 const SrdItems := preload("res://core/srd_items.gd")
-const ALL := 51  # all of them: a crash half way isn't "0 failed"
+const ALL := 71  # all of them: a crash half way isn't "0 failed"
 
 var boxes := 0  # how many came up
 var done := false
@@ -28,6 +28,8 @@ func _run() -> void:
 	await _spells()
 	await _many()
 	await _steed()
+	await _skin()
+	await _cancel()
 	await _fits()
 	if ran != ALL:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL is old)" % [ran, ALL])
@@ -150,6 +152,40 @@ func _attack() -> void:
 	ok("a check: its name and its dice", said(b).contains("Athletics") and said(b).contains("d20 + 3") and not said(b).contains("At "), said(b))
 	await roll(b)
 	ok("…one box", await ended() and boxes == 1)
+	await done_with(sh)
+
+# A dice skin earned in the middle of an attack: its card waits till the damage is rolled.
+func _skin() -> void:
+	var net = Net.get_net(self)
+	var me := fighter()
+	var sh := await shown(net, me)
+	plain()
+	fresh(net)
+	var card := func() -> bool: return root.has_node("DiceMoment")
+	for i in 240:  # any earned before
+		if card.call() and asked("Later") != null:
+			await press(asked("Later").get_global_rect().get_center())
+		await _frames(1)
+	go(sh.rail_attack.bind(atk(me, "Longsword")))
+	var b: Control = await up(RollBox)
+	load("res://ui/dice_moment.gd")._won(self, me, ["wood"])
+	await _frames(40)
+	ok("a skin earned with the box up: no card over it", b != null and is_instance_valid(b) and not card.call())
+	await roll(b)
+	b = await up(RollBox)
+	await _frames(40)
+	ok("…nor over the damage's box", b != null and said(b).contains("Roll the damage") and not card.call(), said(b))
+	ok("…which says its dice once", said(b).count("1d8 + 3") == 1, said(b))
+	await roll(b)
+	ok("…the attack ends", await ended())
+	for i in 400:
+		if card.call():
+			break
+		await _frames(1)
+	await _frames(4)
+	ok("…then the card comes", card.call() and asked("Later") != null)
+	if asked("Later") != null:
+		await press(asked("Later").get_global_rect().get_center())
 	await done_with(sh)
 
 func _closed() -> void:
@@ -297,7 +333,7 @@ func _many() -> void:
 	await pick("The rest at Goblin")
 	for k in 3:
 		b = await up(RollBox)
-		ok("Scorching Ray %d: its own box" % (k + 1), said(b).contains("attack %d" % (k + 1)), said(b))
+		ok("Scorching Ray %d: its own box, Cancel only on the first" % (k + 1), said(b).contains("attack %d" % (k + 1)) and (no_of(b) != null) == (k == 0), said(b))
 		if b != null:
 			await roll(b)
 	ok("…three in all, its damage with each tap", await ended() and boxes == 3, boxes)
@@ -312,6 +348,92 @@ func _many() -> void:
 		await type_in(str(k + 1))
 	ok("their own dice, Magic Missile: a box, then each dart's number", await ended() and boxes == 1, boxes)
 	RollPad.set_real_dice(false)
+	await done_with(sh)
+
+# Cancel (the user, 2026-12-28: "no, wait, I don't want to do that"): while it can all still be taken back.
+func no_of(b: Control) -> Control:
+	return null if b == null else b.find_child("RollBoxNo", true, false)
+
+func _cancel() -> void:
+	var net = Net.get_net(self)
+	var me := fighter()
+	var sh := await shown(net, me)
+	plain()
+	fresh(net)
+	boxes = 0
+	go(sh.rail_attack.bind(atk(me, "Longsword")))
+	var b: Control = await up(RollBox)
+	var no := no_of(b)
+	ok("an attack: Cancel beside Roll, as tall, inside the window", no != null and absf(no.size.y - b.find_child("RollBoxGo", true, false).size.y) < 1.0 and root.get_visible_rect().encloses(no.get_global_rect()) and no.get_global_rect().end.x < b.find_child("RollBoxGo", true, false).get_global_rect().position.x, said(b))
+	await press(no.get_global_rect().get_center())
+	ok("…tapped: no attack made, nothing sent", await ended() and boxes == 1 and attacks_in(sent(net)).is_empty() and int(net.turn.get("attacks", 0)) == 0, net.turn)
+	go(sh.rail_attack.bind(atk(me, "Longsword")))
+	await roll(await up(RollBox))
+	b = await up(RollBox)
+	ok("…and none on its damage: the d20 is seen", said(b).contains("Roll the damage") and no_of(b) == null, said(b))
+	await roll(b)
+	await ended()
+	await _frames(8)
+	fresh(net)
+	go(sh._d20.bind("check", "str", 3, "Athletics"))
+	b = await up(RollBox)
+	ok("a check has it", no_of(b) != null)
+	await press(no_of(b).get_global_rect().get_center())
+	await ended()
+	fresh(net)
+	sh._last_hit = {}
+	boxes = 0
+	go(sh._roll_damage.bind(atk(me, "Longsword")))
+	b = await up(RollBox)
+	ok("damage tapped on its own: it says so, and has it", said(b).contains("Longsword damage") and said(b).contains("1d8 + 3") and no_of(b) != null, said(b))
+	await press(no_of(b).get_global_rect().get_center())
+	ok("…tapped: nothing sent", await ended() and boxes == 1 and attacks_in(sent(net)).is_empty(), sent(net))
+	go(sh._roll_damage.bind(atk(me, "Longsword")))
+	await roll(await up(RollBox))
+	await ended()
+	await _frames(8)
+	ok("…rolled: that one box, and it goes out", boxes == 2 and attacks_in(sent(net)).size() == 1, [boxes, sent(net)])
+	await done_with(sh)
+	# Spells with no to-hit: asked before the slot goes.
+	var c := mage(["Cure Wounds", "Fireball", "Magic Missile"], "Sorcerer")
+	sh = await shown(net, c)
+	c.state["damage"] = 20
+	fresh(net)
+	boxes = 0
+	go(sh._cast.bind(0, 2))
+	await pick("You")
+	b = await up(RollBox)
+	ok("healing, at level 2: its dice, its slot not gone yet", said(b).contains("2d8 + ") and no_of(b) != null and slots(c, 2) == 0, said(b))
+	await press(no_of(b).get_global_rect().get_center())
+	ok("…Cancel: no slot, no healing, no action", await ended() and slots(c, 2) == 0 and int(c.state.damage) == 20 and int(net.turn.get("acts", 0)) == 0 and boxes == 1, [c.spellSlots, c.state, net.turn])
+	go(sh._cast.bind(2, 1))
+	await pick("Goblin")
+	await pick("The rest at Goblin")
+	b = await up(RollBox)
+	ok("Magic Missile has it", said(b).contains("3 darts") and no_of(b) != null, said(b))
+	await press(no_of(b).get_global_rect().get_center())
+	ok("…Cancel: no slot, nothing sent", await ended() and slots(c, 1) == 0 and attacks_in(sent(net)).is_empty(), c.spellSlots)
+	boxes = 0
+	go(sh._cast.bind(1, 3))
+	b = await up(RollBox)
+	ok("Fireball: its damage first, its slot not gone yet", said(b).contains("Fireball damage") and said(b).contains("8d6") and no_of(b) != null and slots(c, 3) == 0, said(b))
+	await press(no_of(b).get_global_rect().get_center())
+	await ended()
+	await _frames(8)
+	ok("…Cancel: no slot, no action, nothing sent", slots(c, 3) == 0 and int(net.turn.get("acts", 0)) == 0 and attacks_in(sent(net)).is_empty() and boxes == 1, [c.spellSlots, net.turn])
+	go(sh._cast.bind(1, 3))
+	await roll(await up(RollBox))
+	await ended()
+	await _frames(8)
+	ok("…Roll: cast, with that one box", slots(c, 3) == 1 and boxes == 2 and attacks_in(sent(net)).size() == 1, [boxes, c.spellSlots, sent(net)])
+	# A save that is owed has none.
+	c.state["concentration"] = "Bless"
+	go(sh._conc_roll.bind([10], 2))
+	b = await up(RollBox)
+	ok("a concentration save: no Cancel, it's owed", said(b).contains("Concentration save") and no_of(b) == null, said(b))
+	if b != null:
+		await roll(b)
+	await ended()
 	await done_with(sh)
 
 func _steed() -> void:
