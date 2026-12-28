@@ -199,8 +199,8 @@ func _run() -> void:
 	eq("…inside them it moves, its feet counted", [int(gob.c), mv.squares_left(gob)], [6, 2])
 	var mrow: Control = load("res://ui/dm_card.gd").move_line(mv, gob)
 	vp.add_child(mrow)
-	var mlabs: Array = mrow.find_children("*", "Label", true, false).map(func(l): return l.text)
-	eq("its move line: the feet left, Dash, Disengage, Hide, Dodge, then Drop prone, Climb, Swim", [mlabs[0] if mlabs.size() else "", mlabs.slice(-7)], ["10 of 30 ft left", ["Dash", "Disengage", "Hide", "Dodge", "Drop prone · free", "Climb", "Swim"]])
+	var mlabs: Array = mrow.find_children("*", "Label", true, false).filter(func(l): return l.is_visible_in_tree()).map(func(l): return l.text)
+	eq("its move line: the feet left, Move, Dash, More (nobody beside it, and it's no sneak: Disengage and Hide are under More)", [mlabs[0] if mlabs.size() else "", mlabs.slice(-3)], ["10 of 30 ft left", ["Move", "Dash", "More ›"]])
 	for c in mrow.find_children("*", "", true, false):
 		if c is Label and c.text == "Dash":
 			var chip: Node = c

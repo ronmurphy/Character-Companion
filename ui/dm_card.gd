@@ -34,6 +34,8 @@ const Cover := preload("res://core/cover.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const Checks := preload("res://core/checks.gd")
 const Hide := preload("res://core/hide.gd")
+const Fits := preload("res://core/fits.gd")
+const MoreFold := preload("res://ui/more_fold.gd")
 const MonsterSaves := preload("res://core/monster_saves.gd")
 const Power := preload("res://ui/dm_power.gd")
 
@@ -3319,8 +3321,23 @@ static func _adv_box(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dic
 	var chips: Container = HFlowContainer.new()  # the cover chip wraps under the three on a narrow card
 	chips.add_theme_constant_override("h_separation", int(6 * K.S))
 	chips.add_theme_constant_override("v_separation", int(4 * K.S))
+	# One button that says how it rolls and the cover, till it's tapped: then the three, the cover and Less (the user's
+	# pick A, 2026-12-28). Gold for advantage, disadvantage or cover. A pick of the three closes it; the cover's taps go round.
+	var open: bool = state.get("adv_open", false) == true
+	var fold := func(to: bool):
+		state["adv_open"] = to
+		mv._show_token_bar()
 	if not any:
 		chips.add_child(K.center_v(K.L("Roll with", t.fb, 12, t.text2)))
+	var lit: bool = picked in [1, -1] or cov > 0  # (By the rules: its attacks differ, each row says its own)
+	var one := K.P({"fill": Color(t.accent, 0.85) if lit else Color(t.text, 0.05), "radius": 12, "border": Color(t.accent, 0.5), "bw": 1.0},
+		K.L("%s · %s ›" % [{0: "Normal", 1: "Advantage", -1: "Disadvantage"}.get(picked, "By the rules"), Cover.chip_words(cov).to_lower()], t.fb, 13, t.bg.fill2 if lit else t.text2, HORIZONTAL_ALIGNMENT_CENTER), [8, 4, 8, 4] if compact else [10, 4, 10, 4])
+	one.name = "RollWith"
+	one.tooltip_text = "Set advantage, disadvantage or cover yourself"
+	one.visible = not open
+	K.on_tap(one, fold.bind(true))
+	one.mouse_filter = Control.MOUSE_FILTER_STOP
+	chips.add_child(one)
 	# The list's words are short, so the three fit on one row (the user's pick D, 2026-12-20).
 	var words: Array = ["Normal", "Adv.", "Disadv."] if compact else ["Normal", "Advantage", "Disadvantage"]
 	for m in [0, 1, -1]:
@@ -3334,13 +3351,22 @@ static func _adv_box(mv, tk: Dictionary, st: Dictionary, acts: Array, state: Dic
 		K.on_tap(c, func():
 			state["adv_dm"] = mm
 			state["adv_on"] = str(tk.get("target", ""))
-			mv._show_token_bar())
+			fold.call(false))
 		c.mouse_filter = Control.MOUSE_FILTER_STOP
+		c.visible = open
 		chips.add_child(c)
-	chips.add_child(cover_chip(t, cov, func(n: int):
+	var cc := cover_chip(t, cov, func(n: int):
 		state["cov_dm"] = n
 		state["cov_on"] = _cover_key(mv, tk)
-		mv._show_token_bar(), compact))
+		mv._show_token_bar(), compact)
+	cc.visible = open
+	chips.add_child(cc)
+	var less := K.P({"fill": Color(t.text, 0.0), "radius": 12}, K.L(MoreFold.word(true), t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [8, 4, 8, 4])
+	less.name = "RollWithLess"
+	K.on_tap(less, fold.bind(false))
+	less.mouse_filter = Control.MOUSE_FILTER_STOP
+	less.visible = open
+	chips.add_child(less)
 	v.add_child(chips)
 	# The DM's own call, when it isn't the rules': "Back to the rules".
 	if dm != NO_PICK and not (same and dm == modes[0]):
@@ -3745,12 +3771,17 @@ static func target_chips(mv, me: Dictionary, after: Callable) -> Control:
 		v.add_child(go)
 	return v
 
+# A row's line under More, where the chip's own words (its tooltip) are long: the turn order's list is narrow.
+const MORE_SAID := {"Disengage": "No opportunity attacks this turn", "Dodge": "Attacks on it have disadvantage", "DropProne": "Free. Getting up takes half its speed"}
+
 # On its turn, under who it's attacking: its feet left; Move while the one it's attacking is out of
 # its reach (it walks next to them round the walls, as far as its feet go: the user, 2026-12-10, "a
 # single click for the dm to move the bandit to eri"); Dash and Disengage (the DM's drag is held to
 # its squares: the user, 2026-12-11, "the dm can't drag past it"; a goblin's Nimble Escape, or its
 # Action; a tap again takes it back; Disengage: no opportunity attacks as it leaves a player's
 # reach this turn). after(): once one is tapped (the turn order: built again).
+# What fits now and what's switched on stays in view, always in the same order; the rest is under More ›, the last one
+# (core/fits.gd, ui/more_fold.gd; the user's pick A, 2026-12-28: "only showing what's applicable, the rest on a fold").
 static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 	if not mv.is_turn_of(tk):
 		return null
@@ -3768,14 +3799,27 @@ static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 		if after.is_valid():
 			after.call()
 	var fl := K.flow(6, 4)
-	fl.name = "MoveLine"
+	var box := K.VB(5, [fl])
+	box.name = "MoveLine"
+	var more := []  # More's rows
+	# One button: a chip in view when it fits or is on, else a row under More, which closes once one is tapped.
+	var put := func(fits: bool, on: bool, n: String, text: String, tip: String, fn: Callable) -> void:
+		if not fits and not on:
+			more.append(MoreFold.row(n, text, MORE_SAID.get(n, tip.get_slice(". ", 0)), func():
+				turn.erase("fold")
+				fn.call()))
+			return
+		var c: Control = mv._chip(K.L(text, t.fb, 12, t.bg.fill2 if on else t.accent), fn, on)
+		c.name = n
+		c.tooltip_text = tip
+		fl.add_child(c)
 	var held: String = mv.held_by(tk)
 	if held != "":
 		var no := K.L("%s: it can't move" % held, t.fb, 12, t.accent)
 		no.name = "CantMove"
 		fl.add_child(K.center_v(no))
-		_stance(mv, tk, fl, "Reckless", redraw)
-		return fl
+		_stance(mv, tk, put, "Reckless", redraw)
+		return box
 	var left: int = mv.squares_left(tk)
 	var spare: int = mv.spare_squares(tk)
 	var feet := K.L("%d of %d ft left" % [spare * ft, mv.allowed_squares(tk) * ft], t.fb, 12, t.text2)
@@ -3812,67 +3856,82 @@ static func move_line(mv, tk: Dictionary, after := Callable()) -> Control:
 		go.name = "Move"
 		go.tooltip_text = "%s next to %s, round the walls (%d ft left)" % ["Crawl" if mv.is_prone(tk) else "Walk", who, left * ft]
 		fl.add_child(go)
-	var dash: Control = mv._chip(K.L("Dashed ✓" if dashed else "Dash", t.fb, 12, t.bg.fill2 if dashed else t.accent), func():
+	var st := Monsters.of(tk)
+	put.call(true, dashed, "Dash", "Dashed ✓" if dashed else "Dash", "Take the Dash back" if dashed else "Its speed again this turn", func():
 		turn["dash"] = 0 if dashed else 1
-		redraw.call(), dashed)
-	dash.name = "Dash"
-	dash.tooltip_text = "Its speed again this turn" if not dashed else "Take the Dash back"
-	var dg: Control = mv._chip(K.L("Disengaged ✓" if dis else "Disengage", t.fb, 12, t.bg.fill2 if dis else t.accent), func():
+		redraw.call())
+	put.call(Fits.near(net, tk, _against(mv, tk), mv.current(), ft, func(x): return not _down(mv, net, x)).reach, dis, "Disengage", "Disengaged ✓" if dis else "Disengage",
+		"Take the Disengage back" if dis else "No opportunity attacks against it this turn", func():
 		turn["disengage"] = not dis
-		redraw.call(), dis)
-	dg.name = "Disengage"
-	dg.tooltip_text = "No opportunity attacks against it this turn" if not dis else "Take the Disengage back"
-	fl.add_child(dash)
-	fl.add_child(dg)
+		redraw.call())
 	if net != null:
 		var hid := Hide.creature(_fight_conds(net, id))
-		var hc: Control = mv._chip(K.L("Hidden %d ✓" % hid if hid > 0 else "Hide", t.fb, 12, t.bg.fill2 if hid > 0 else t.accent), func(): hide_it(mv, id, redraw), hid > 0)
-		hc.name = "Hide"
-		var quick := Hide.bonus_of(Monsters.of(tk))
-		hc.tooltip_text = "Not hidden any more" if hid > 0 else "Rolls its Stealth: %s. Its next attack has advantage on whoever doesn't notice it" % ("a bonus action (%s)" % quick if quick != "" else "its action")
-		fl.add_child(hc)
+		var quick := Hide.bonus_of(st)
+		put.call(Fits.sneaks(st), hid > 0, "Hide", "Hidden %d ✓" % hid if hid > 0 else "Hide",
+			"Not hidden any more" if hid > 0 else "Rolls its Stealth: %s. Its next attack has advantage on whoever doesn't notice it" % ("a bonus action (%s)" % quick if quick != "" else "its action"),
+			func(): hide_it(mv, id, redraw))
 		var by := noticed_said(mv, net, tk) if hid > 0 else ""
 		if by != "":
 			var nl := K.L(by, t.fb, 12, t.text2)
 			nl.name = "NoticedBy"
 			fl.add_child(K.center_v(nl))
-	_stance(mv, tk, fl, "Dodging", redraw)
-	_stance(mv, tk, fl, "Reckless", redraw)
+	_stance(mv, tk, put, "Dodging", redraw)
+	_stance(mv, tk, put, "Reckless", redraw)
 	# Down by choice (map_view.gd drop_prone); a tap again, before it moves on, takes it back.
 	var fell: bool = mv.is_prone(tk) and int(turn.get("dropped", -1)) == int(turn.get("moved", 0))
-	if fell or (not mv.is_prone(tk) and not "Prone" in load("res://ui/hit_card.gd")._immune_to(Monsters.of(tk)) and (mv.allowed_squares(tk) > 0 or str(tk.get("ed", Monsters.table_year())) != "2024")):
-		var dp: Control = mv._chip(K.L("Dropped prone ✓" if fell else "Drop prone · free", t.fb, 12, t.bg.fill2 if fell else t.accent), func():
+	if fell or (not mv.is_prone(tk) and not "Prone" in load("res://ui/hit_card.gd")._immune_to(st) and (mv.allowed_squares(tk) > 0 or str(tk.get("ed", Monsters.table_year())) != "2024")):
+		put.call(false, fell, "DropProne", "Dropped prone ✓" if fell else "Drop prone", "Take it back" if fell else "No action and no movement. Getting up again takes half its speed", func():
 			mv.drop_prone(tk, fell)
-			redraw.call(), fell)
-		dp.name = "DropProne"
-		dp.tooltip_text = "Take it back" if fell else "No action and no movement. Getting up again takes half its speed"
-		fl.add_child(dp)
+			redraw.call())
 	# Climbing or swimming, both years: each foot costs one more, or its own speed for it is what counts.
+	var here := Fits.ways(mv.current())
 	for w in ["climb", "swim"] if not mv.is_prone(tk) else []:
 		var on: bool = mv.way_of(tk) == w
-		var wc: Control = mv._chip(K.L(w.capitalize() + (" ✓" if on else ""), t.fb, 12, t.bg.fill2 if on else t.accent), func():
+		put.call(here, on, w.capitalize(), w.capitalize() + (" ✓" if on else ""), ("Its %s speed: %d ft" % [w, mv.way_ft(tk, w)]) if mv.way_ft(tk, w) > 0 else "Each foot costs it one more", func():
 			turn["way"] = "" if on else w
-			redraw.call(), on)
-		wc.name = w.capitalize()
-		wc.tooltip_text = ("Its %s speed: %d ft" % [w, mv.way_ft(tk, w)]) if mv.way_ft(tk, w) > 0 else "Each foot costs it one more"
-		fl.add_child(wc)
-	return fl
+			redraw.call())
+	more.append(MoreFold.row("WaysHere", "Water or climbing here", "Shows Climb and Swim to everyone", func():
+		if here:
+			mv.current().erase("ways")
+		else:
+			mv.current()["ways"] = true
+		turn.erase("fold")
+		mv.walls_saved()  # with the map, and to every screen
+		redraw.call(), {"on": here}))
+	var open: bool = turn.get("fold", false) == true
+	var mc: Control = mv._chip(K.L(MoreFold.word(open), t.fb, 12, t.text2), func():
+		turn["fold"] = not open
+		redraw.call())
+	mc.name = "MoreChip"
+	fl.add_child(mc)
+	box.add_child(MoreFold.list(t, more, open))
+	return box
+
+# Those on the other side of this one's fight, on this map: whose reach it may be leaving.
+static func _against(mv, tk: Dictionary) -> Array:
+	var bench: Dictionary = mv._bench()
+	var them := "foes" if _side(mv, tk) == "party" else "party"
+	var out := []
+	var toks: Array = mv._tokens()
+	for i in toks.size():
+		if not is_same(toks[i], tk) and not bench.has(i) and _side(mv, toks[i]) == them:
+			out.append(toks[i])
+	return out
 
 # A chip that lasts till its next turn starts (core/fight.gd _begins). Dodge: attacks on it have disadvantage and its
 # DEX saves advantage (core/attack_mode.gd, core/save_edge.gd). 2014's Reckless, for one with the trait: its melee
 # attacks this turn, and every attack on it.
-static func _stance(mv, tk: Dictionary, fl: Control, n: String, redraw: Callable) -> void:
+# put: move_line's. Dodge is rare for a monster: under More until it's on.
+static func _stance(mv, tk: Dictionary, put: Callable, n: String, redraw: Callable) -> void:
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
 	if net == null or (n == "Reckless" and not Monsters.has_trait(Monsters.of(tk), "Reckless")):
 		return
 	var on: bool = n in _fight_conds(net, str(tk.get("id", "")))
 	var word := "Dodge" if n == "Dodging" else n
-	var c: Control = mv._chip(K.L((n + " ✓") if on else word, mv.t.fb, 12, mv.t.bg.fill2 if on else mv.t.accent), func():
+	put.call(n == "Reckless", on, word, (n + " ✓") if on else word,
+		"Take it back" if on else ("Attacks on it have disadvantage and its DEX saves advantage, until its next turn" if n == "Dodging" else "Advantage on its melee attacks this turn; attacks on it have advantage until its next turn"), func():
 		net.fight_op({"op": "cond", "id": str(tk.get("id", "")), "n": n, "on": not on, "left": -1})
-		redraw.call(), on)
-	c.name = word
-	c.tooltip_text = "Take it back" if on else ("Attacks on it have disadvantage and its DEX saves advantage, until its next turn" if n == "Dodging" else "Advantage on its melee attacks this turn; attacks on it have advantage until its next turn")
-	fl.add_child(c)
+		redraw.call())
 
 # After its roll, on its turn, on its card: "Missed." and Drag it while it has movement left (the
 # user, 2026-12-07, "move or end?": the card closes so the DM can drag it; Next › ends the turn).

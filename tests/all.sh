@@ -210,6 +210,7 @@ CMD[after_hit]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/after_hit_check.gd -- \
 CMD[monster_saves]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/monster_saves_check.gd -- \$D"
 CMD[duet_monsters]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet_monsters_check.gd -- \$D"
 CMD[monster_ways]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/monster_ways_check.gd -- \$D"
+CMD[more_fold]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/more_fold_check.gd -- \$D"
 CMD[monster_hold]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/monster_hold_check.gd -- \$D"
 CMD[duet_1227m]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet_1227m_check.gd -- \$D"
 CMD[turn_start]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/turn_start_check.gd -- \$D"

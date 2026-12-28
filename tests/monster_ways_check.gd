@@ -107,7 +107,8 @@ func _found() -> void:
 	_its_turn("o")
 	var line: Control = DmCard.move_line(mv, _t("o"))
 	root.add_child(line)
-	ok("an ogre may hide too, with its action", str(line.find_child("Hide", true, false).tooltip_text).contains("its action"))
+	var hr := line.find_child("Hide", true, false)
+	ok("an ogre may hide too, with its action: under More, it's no sneak", hr != null and not hr.is_visible_in_tree() and str(hr.find_children("*", "Label", true, false).map(func(l): return l.text)).contains("its action"), hr)
 	line.queue_free()
 
 # ---------- Recharge, with nothing to roll or save against ----------

@@ -42,6 +42,8 @@ const MapShade := preload("res://ui/fx/map_shade.gd")
 const MP := preload("res://core/map_photo.gd")
 const Icons := preload("res://ui/icons.gd")
 const Grapple := preload("res://core/grapple.gd")
+const Fits := preload("res://core/fits.gd")
+const MoreFold := preload("res://ui/more_fold.gd")
 const Edition := preload("res://core/edition.gd")
 const Rewards := preload("res://core/rewards.gd")
 const Loot := preload("res://core/loot.gd")
@@ -1885,6 +1887,11 @@ func _popup(title: String, body: Array, btns: Array, first_main := true, side :=
 		if is_instance_valid(card):
 			var vs := get_viewport_rect().size
 			card.size = Vector2(w, 0)
+			if dim.has_meta("fit"):  # a part that scrolls (More's rows): as tall as it needs, or the height that's left
+				var sc: ScrollContainer = dim.get_meta("fit")
+				sc.custom_minimum_size.y = 0
+				var rest := card.get_combined_minimum_size().y
+				sc.custom_minimum_size.y = maxf(90 * K.S, minf(sc.get_child(0).get_combined_minimum_size().y, vs.y - 24 * K.S - rest))
 			var h := card.get_combined_minimum_size().y
 			card.position = Vector2((vs.x - w) / 2.0, maxf(12 * K.S, vs.y - h - 10 * K.S if low else (vs.y - h) / 2.0))
 	dim.set_meta("place", place)
@@ -2413,13 +2420,19 @@ func _tile(title: String, sub: Control, col: Color, done: bool, fn: Callable, by
 	K.on_tap(p, fn)
 	return p
 
+var _ways_for := "-"  # the turn whose Move box shows Climb and Swim, asked for with its More ›
+
 func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 	var ml := move_left(tu, kit, ch)
 	var left: int = ml[0]
 	var allowed: int = ml[1]
 	var head := K.HB(6, [K.expand(K.L("Move", t.fb, 11, t.text2))])
 	# Climb and Swim, both years: each foot costs one more, unless they have that speed: then it's what counts
-	# (core/table_net.gd climbs). A new turn walks again.
+	# (core/table_net.gd climbs). A new turn walks again. They're under More › unless one is on, you have that speed, or the
+	# DM says there's water or climbing here (core/fits.gd ways); without a map nobody can say, so they show.
+	var f := TargetPick.table_toks(get_tree()) if is_inside_tree() else {}
+	var all: bool = f.is_empty() or int(f.mine) < 0 or Fits.ways(_table_rec(f)) or _ways_for == str(tu.get("key", ""))
+	var folded := false
 	for m in ["walk"] + (["fly"] if int(kit.fly) > 0 else []) + ["climb", "swim"]:
 		var on: bool = str(tu.get("mode", "walk")) == m
 		var l := K.L(m.capitalize(), t.fb, 11, t.accent if on else t.text2)
@@ -2432,7 +2445,18 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 			if tu.mode == "walk":
 				tu.erase("up")  # down from where the last turn left them
 			net.turn_changed.emit())
+		l.visible = all or on or not (m in ["climb", "swim"]) or int(kit.get(m, 0)) > 0
+		folded = folded or not l.visible
 		head.add_child(l)
+	if folded:
+		var mo := K.L("More ›", t.fb, 11, t.text2)
+		mo.name = "Mode_more"
+		mo.tooltip_text = "Climb or swim"
+		mo.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(mo, func():
+			_ways_for = str(tu.get("key", ""))
+			net.turn_changed.emit())
+		head.add_child(mo)
 	var bar := K.bar(float(left) / maxf(1.0, allowed), Color(t.text2, 0.22), Color("#5a96e6"), 14.0)
 	bar.custom_minimum_size.x = 0.0 if _narrow else 150 * K.S
 	var txt := K.L("%d of %d ft left" % [left, allowed], t.fb, 12, t.text)
@@ -2558,6 +2582,8 @@ func _drop_prone() -> void:
 
 # B's list, from the Action chip: what an action can be. Attack takes a dot (the sheet's attack
 # rolls do too); the others use the action.
+# What fits now stays in view, always in the same order; the rest is under More ›, the last one (core/fits.gd,
+# ui/more_fold.gd; the user's pick A, 2026-12-28: "only showing what's applicable, the rest on a fold").
 func _action_list() -> void:
 	var kit := _turn_kit()
 	var tu: Dictionary = net.my_turn()
@@ -2572,25 +2598,38 @@ func _action_list() -> void:
 			get_tree().call_group("cc_sheets", "outside_hit", 0)  # its chip on the sheet's status row
 	flow.add_child(_dim("Attack ›", _attack_from_strip, "attack", true))
 	flow.add_child(_dim("Cast a spell ›", _spell_list.bind("action"), "cast", true))
-	_grapple_chips(flow)
-	for a in ["Dash", "Disengage", "Dodge", "Help", "Hide", "Ready", "Search"] + (["Influence", "Study"] if Bonus.rules(ch) == "2024" else []):
+	var y24 := Bonus.rules(ch) == "2024"
+	var comp: Dictionary = Rules.compute(ch)
+	var near := _near_me()
+	var more := []  # More's rows
+	var put := func(fits: bool, text: String, said: String, fn: Callable, kind: String) -> void:
+		if fits:
+			flow.add_child(_dim(text, fn, kind))
+		else:
+			more.append(MoreFold.row("More_" + text.trim_suffix(" ›"), text, said, fn, {"locked": kind != "" and net.act_block(kind) != ""}))
+	if _sheet() != null:  # (the aim and the roll are the sheet's)
+		for what in ["Grapple", "Shove"]:
+			put.call(near.touch and Fits.trained(comp, "athletics"), what + " ›", "Hold a creature beside you: it can't move" if what == "Grapple" else "Push a creature beside you 5 ft away, or knock it prone", _grapple.bind(what), "attack")
+	for a in ["Dash", "Disengage", "Dodge", "Help", "Hide", "Ready", "Search"] + (["Influence", "Study"] if y24 else []):
+		var said: String = {"Disengage": "Your moves draw no opportunity attacks this turn", "Dodge": "Attacks on you have disadvantage till your next turn",
+			"Help": "Give a friend advantage on an attack or a check", "Hide": "Roll your Stealth, out of their sight", "Ready": "Act later, when something you wait for happens",
+			"Search": "Look for something: a Wisdom check" if y24 else "Look for something: Perception or Investigation", "Influence": "Talk a creature into something: the DM answers",
+			"Study": "Work something out: an Intelligence check"}.get(a, "")
+		var fits: bool = a == "Dash" or (a == "Disengage" and near.reach) or (a == "Hide" and Fits.trained(comp, "stealth"))
 		if a == "Help" and net.in_fight() and not net.my_entry().is_empty():
-			flow.add_child(_dim("Help ›", _help_list, "action"))  # an ally's advantage
-			continue
-		if a == "Ready":
-			flow.add_child(_dim("Ready ›", _ready_list, "action"))
-			continue
-		if a == "Hide" and _sheet() != null:
-			flow.add_child(_dim(a, func():
+			put.call(fits, "Help ›", said, _help_list, "action")  # an ally's advantage
+		elif a == "Ready":
+			put.call(fits, "Ready ›", said, _ready_list, "action")
+		elif a == "Hide" and _sheet() != null:
+			put.call(fits, a, said, func():
 				_close_pop()
-				_sheet().hide_go(["action", ""]), "action"))  # the Stealth roll (core/hide.gd), and the action with it
-			continue
-		if a in ["Search", "Influence"] and _sheet() != null:
-			flow.add_child(_dim(a + " ›", func():
+				_sheet().hide_go(["action", ""]), "action")  # the Stealth roll (core/hide.gd), and the action with it
+		elif a in ["Search", "Influence"] and _sheet() != null:
+			put.call(fits, a + " ›", said, func():
 				_close_pop()
-				_sheet().act_check(a), "action"))  # the skill, its roll, and the action with it
-			continue
-		flow.add_child(_dim(a, mark.bind("action", a), "action"))
+				_sheet().act_check(a), "action")  # the skill, its roll, and the action with it
+		else:
+			put.call(fits, a, said, mark.bind("action", a), "action")
 	if net.in_fight() and Play.has_condition(ch, "Grappled") and _sheet() != null:
 		var ec := _dim("Escape the grapple ›", _escape_list, "action")
 		ec.name = "EscapeChip"
@@ -2634,7 +2673,7 @@ func _action_list() -> void:
 			x.go.call(), str(x.turn))
 		fa.name = "FeatureChip"
 		flow.add_child(fa)
-	flow.add_child(_chip("Utilize: use an object ›" if Bonus.rules(ch) == "2024" else "Use an object ›", _gear_list, false, 14))  # the pack's gear (core/gear_use.gd)
+	put.call(false, "Utilize: use an object ›" if y24 else "Use an object ›", "Something from your pack, or in the room", _gear_list, "")  # the pack's gear (core/gear_use.gd)
 	# Find Steed's steed (core/steed.gd): its card, to ride it or send it in.
 	if not load("res://core/steed.gd").of(ch).is_empty() and _sheet() != null:
 		flow.add_child(_chip("Your steed ›", func():
@@ -2676,7 +2715,23 @@ func _action_list() -> void:
 			pe.note = "With your Action"
 			pe["from_action"] = true
 			flow.add_child(_chip("%s ›" % str(e.name).split(" ×")[0], _bonus_do.bind(pe, "Drink"), false, 14))
+	var turn_key := str(tu.get("key", ""))
+	var open := _more_for == turn_key
+	var mc := _chip(MoreFold.word(open), func():
+		_more_for = "-" if open else turn_key
+		_action_list(), false, 14)
+	mc.name = "MoreChip"
+	flow.add_child(mc)
 	body.append(flow)
+	# Many rows on a phone held sideways: they scroll inside the card (_popup's place gives them the height that's left).
+	var list := MoreFold.list(t, more, open)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.visible = open
+	sc.add_child(list)
+	K.slim_scrollbar(sc, t)
+	body.append(sc)
 	var undo := ["Not used after all", func():
 		if _help_gone(tu):
 			_close_pop()
@@ -2708,6 +2763,23 @@ func _action_list() -> void:
 	# Nor after an ally rolled with your Help (Codex's review, 2026-12-15: the action came back and
 	# the ally kept the advantage).
 	_popup("Your action", body, [undo] if (int(tu.get("attacks", 0)) > 0 or tu.get("action", false)) and int(tu.get("rolls", 0)) == 0 and not _help_gone(tu) and not _influenced(tu) else [])
+	if open:
+		_pop.set_meta("fit", sc)
+
+var _more_for := "-"  # the turn whose Action list has More open ("-": none), so Back finds it as it was
+
+# Who's beside me on the table's map, as my own screen shows it (core/fits.gd near).
+func _near_me() -> Dictionary:
+	var f := TargetPick.table_toks(get_tree())
+	if f.net == null or int(f.mine) < 0:
+		return Fits.UNKNOWN
+	var hides := TargetPick.hides_of(f)
+	var foes: Array = f.toks.filter(func(tk): return tk is Dictionary and TargetPick._monster(tk) and not (hides.is_valid() and hides.call(str(tk.get("id", "")))))
+	return Fits.near(net, f.toks[int(f.mine)], foes, _table_rec(f), TargetPick.feet_of(net))
+
+# The table's map as this screen has it. f: ui/target_pick.gd table_toks'.
+func _table_rec(f: Dictionary) -> Dictionary:
+	return f.map.current() if f.map != null else net.host_rec() if net != null else {}
 
 # Whether the DM has answered this turn's Influence (core/table_net.gd influence): the check is on its way, or needs no roll.
 func _influenced(tu: Dictionary) -> bool:
@@ -3190,12 +3262,6 @@ func _escape_roll(sk: Dictionary) -> void:
 
 # Grapple and Shove (core/grapple.gd): each takes one attack of the Attack action, at a creature
 # within 5 ft. The DM rolls the target's side and sets the condition on its token.
-func _grapple_chips(flow: HFlowContainer) -> void:
-	if _sheet() == null:
-		return  # the aim and the roll are the sheet's
-	for what in ["Grapple", "Shove"]:
-		flow.add_child(_chip(what + " ›", _grapple.bind(what), false, 14))
-
 func _grapple(what: String) -> void:
 	if _blocked("attack"):
 		return

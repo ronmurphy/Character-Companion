@@ -792,7 +792,7 @@ func _charge(net, mv: Control) -> void:
 		# Out of reach: Move first (the user's pick B, 2026-12-19; the one Move under who it's attacking
 		# since the UI audit #2, 2026-12-20), then Roll where it stands.
 		var ml: Node = _atk_node(mv).find_child("MoveLine", true, false)
-		var go: Control = ml.get_node_or_null("Move") if ml != null else null
+		var go: Control = ml.find_child("Move", true, false) if ml != null else null
 		if go != null:
 			_tap(go)
 		await create_timer(1.4).timeout  # it walks up, a step at a time

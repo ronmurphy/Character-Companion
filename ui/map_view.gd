@@ -7016,7 +7016,7 @@ func _sync_turn() -> void:
 	if st is Dictionary:
 		st.lines = []
 		st.typing = -1
-		for k in ["send", "sent", "blocked", "pre", "adv_dm"]:  # adv_dm: the DM's own advantage pick (ui/dm_card.gd)
+		for k in ["send", "sent", "blocked", "pre", "adv_dm", "adv_open"]:  # adv_dm: the DM's own advantage pick (ui/dm_card.gd)
 			st.erase(k)
 
 # A monster's speed in squares (its stat block's walking speed, 30 ft. by default), and what's left this turn.

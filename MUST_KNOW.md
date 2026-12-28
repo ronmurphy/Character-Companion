@@ -260,6 +260,12 @@ using it. Reliability matters more than new features: a bad night can lose the t
   three-quarters cover from the map. `core/reactions.gd`, `core/bonus.gd`
   (the bonus-action list), `core/grapple.gd`, `core/checks.gd` (skill checks from
   `data/checks.json`), `core/effects.gd` (Rage and similar toggles).
+- **A turn's buttons, "More ›"** (the user's pick, 2026-12-28): only what fits now is in view, the rest is one tap away.
+  `core/fits.gd` says what fits, `ui/more_fold.gd` draws the list; a monster's row (`ui/dm_card.gd` `move_line`, its `put`)
+  and a player's Action list (`ui/turn_ui.gd` `_action_list`, its `put`) go through it, so a new button does too. The order
+  never changes, More is last, what's switched on stays in view, and when the app can't know, the button shows. Ask
+  `TargetPick.hides_of` first: a button coming into view must never tell a player of a foe they don't see.
+  `rec.ways` is the DM's "Water or climbing here", sent with the walls.
 - **Map:** `ui/map_still.gd` and `ui/table_map.gd` (the upright phone), `ui/area_place.gd`
   (area spells), `ui/dm_strip.gd` (the DM's drawing tools), `ui/wall_copy.gd` (its wand), `ui/map_menu.gd` (hold or
   right-click menus), `ui/fx/` (spell and attack effect shaders, see `ui/fx/EFFECTS.md`).

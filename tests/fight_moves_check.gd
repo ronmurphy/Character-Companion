@@ -411,10 +411,17 @@ func _keen() -> void:
 
 # ---------- the Search and Influence actions ----------
 
+# The Action list's More › (the user's pick A, 2026-12-28), when it isn't open yet.
+func _more() -> void:
+	if ui.find_child("MoreList", true, false) != null and not ui.find_child("MoreList", true, false).is_visible_in_tree():
+		tap(ui.find_child("MoreChip", true, false))
+		await _frames(6)
+
 # The Action list's button, then a skill's chip.
 func _act(n: String) -> void:
 	ui._action_list()
 	await _frames(6)
+	await _more()
 	tap(_up(_label(n + " ›")))
 	await _frames(10)
 
@@ -458,6 +465,7 @@ func _influence_hers() -> void:
 	_my_turn()
 	ui._action_list()
 	await _frames(6)
+	await _more()
 	ok("2014 has no Influence action", _label("Influence ›") == null and _label("Search ›") != null)
 	ui._close_pop()
 	await _player_done()

@@ -10,7 +10,7 @@ const MapMenu := preload("res://ui/map_menu.gd")
 const DoorCard := preload("res://ui/door_card.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
-const ALL := 95
+const ALL := 96
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -117,6 +117,9 @@ func _turn_hides() -> void:
 	await _frames()
 	_stealth(sh, 30)
 	ui._action_list()
+	await _frames()
+	ok("not trained in Stealth: Hide is under More, in the list all the same", ui.find_child("More_Hide", true, false) != null and _label("Hide") == null)
+	tap(ui.find_child("MoreChip", true, false))
 	await _frames()
 	sent(net)
 	tap(_up(_label("Hide")))

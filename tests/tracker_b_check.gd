@@ -184,7 +184,11 @@ func _run() -> void:
 	ok("pick D: a hold on Holt's face shows \"Holt · N squares away\" above it; Mira stays the target", ftip != null and ftip.visible and _labels(ftip).size() == 1
 		and str(_labels(ftip)[0]).begins_with("Holt · ") and ftip.get_global_rect().end.y <= holt_face.get_global_rect().position.y + 1 and str(rusk.get("target", "")) == "mi",
 		[_labels(ftip) if ftip != null else null, ftip.get_global_rect() if ftip != null else null, rusk.get("target")])
-	# Roll with in one row in the list: Normal · Adv. · Disadv.
+	# Roll with is one button till it's tapped (the user's pick A, 2026-12-28); then one row in the list: Normal · Adv. · Disadv.
+	var rw: Control = tu._turn_box.find_child("RollWith", true, false)
+	ok("the list's Roll with: one button", rw != null and rw.is_visible_in_tree() and not tu._turn_box.find_child("Adv_0", true, false).is_visible_in_tree(), _labels(tu._turn_box))
+	_tap(rw)
+	await _frames(6)
 	var a0: Control = tu._turn_box.find_child("Adv_0", true, false)
 	var a2: Control = tu._turn_box.find_child("Adv_-1", true, false)
 	ok("pick D: the list's Roll with on one row: Normal, Adv., Disadv.", a0 != null and a2 != null and absf(a0.global_position.y - a2.global_position.y) < 1
@@ -207,7 +211,7 @@ func _run() -> void:
 	var tchips = tu._turn_box.find_child("TargetChips", true, false)
 	var mline = tu._turn_box.find_child("MoveLine", true, false)
 	ok("UI audit #2: the list's move line under the chips: 30 of 30 ft left, Dash, Disengage, Hide (no Move: Mira's in reach)",
-		mline != null and tchips != null and _labels(mline) == ["30 of 30 ft left", "Dash", "Disengage", "Hide", "Dodge", "Drop prone · free", "Climb", "Swim"] and mline.get_parent() == tchips.get_parent().get_parent(), _labels(mline) if mline != null else null)
+		mline != null and tchips != null and _labels(mline) == ["30 of 30 ft left", "Dash", "Disengage", "Hide", "More ›"] and mline.get_parent() == tchips.get_parent().get_parent(), _labels(mline) if mline != null else null)
 	ok("UI audit #1 + #2: the card in the list's time: no move line, no name chips, no Target: chip",
 		mv._card_node.find_child("MoveLine", true, false) == null and mv._card_node.find_child("TargetChips", true, false) == null
 		and not _labels(mv._card_node).any(func(x): return x.begins_with("Target:") or x.begins_with("Move: ")), _labels(mv._card_node))
@@ -269,7 +273,7 @@ func _run() -> void:
 	var tline = tu._turn_box.find_child("TargetLine", true, false)
 	ok("under the chips: Holt and how far", tline != null and _labels(tline).any(func(x): return x.begins_with("Holt") and x.ends_with("sq away")) and _panel_of(tline, "Move") == null, _labels(tline))
 	mline = tu._turn_box.find_child("MoveLine", true, false)
-	ok("UI audit #2: one Move, on the move line: 30 of 30 ft left, Move, Dash, Disengage, Hide, Dodge", mline != null and _labels(mline) == ["30 of 30 ft left", "Move", "Dash", "Disengage", "Hide", "Dodge", "Drop prone · free", "Climb", "Swim"]
+	ok("UI audit #2: one Move, on the move line: 30 of 30 ft left, Move, Dash, Disengage, Hide, More", mline != null and _labels(mline) == ["30 of 30 ft left", "Move", "Dash", "Disengage", "Hide", "More ›"]
 		and tu._turn_box.find_children("Move", "", true, false).size() == 1, _labels(mline) if mline != null else null)
 	ok("the Shortsword says Move first (no Roll that walks, no Move of its own), and Roll anyway", _labels(_row(tu._turn_box, "Shortsword")).any(func(x): return x.begins_with("Holt is ") and x.ends_with(" sq away: Move first"))
 		and _chip_in_row(tu._turn_box, "Shortsword", "Move") == null and _chip_in_row(tu._turn_box, "Shortsword", "Roll anyway") != null and _chip_in_row(tu._turn_box, "Shortsword", "Roll") == null,
@@ -387,7 +391,7 @@ func _run() -> void:
 	# Move first: Move walks it next to Holt (its 30 ft), then it can Roll. Disengaged: Mira gets no
 	# opportunity attack as it leaves her (that stop has checks of its own, move_check).
 	mv.monster_turn["disengage"] = true
-	var go = tu._turn_box.find_child("MoveLine", true, false).get_node_or_null("Move") if tu._turn_box.find_child("MoveLine", true, false) != null else null
+	var go = tu._turn_box.find_child("MoveLine", true, false).find_child("Move", true, false) if tu._turn_box.find_child("MoveLine", true, false) != null else null
 	if go != null:
 		_tap(go)
 	await create_timer(1.4).timeout

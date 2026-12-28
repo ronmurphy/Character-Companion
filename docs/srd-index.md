@@ -2,23 +2,21 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1599 rules: 1146 done, 224 at the table (nothing to build), 229 left. 83% done.**
+**1599 rules: 1149 done, 224 at the table (nothing to build), 226 left. 83% done.**
 
 ## What's left, the ones a table meets most first
 
-### Often (9)
+### Often (7)
 
 - [ ] **2024's four, six, eight known forms** (partly, medium): Every allowed beast is listed; keep the druid's 4, 6 or 8 known forms (one can be changed on a long rest) and list those only. [04-druid-fighter-monk](srd/04-druid-fighter-monk.md)
 - [ ] **Heroic Inspiration: reroll any die just rolled, the new one stands** (partly, medium): Can't reroll a save the DM calls (ui/save_ask.gd never offers it) nor a die that isn't a d20, as a damage die. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
 - [ ] **Their spells, slots, uses a day** (partly, medium, with: monster spells): 2014's casters (12 blocks) have no count of slots by level on the card; and spells are played only as a teleport or a called save. [10-spellcasting](srd/10-spellcasting.md)
-- [ ] **Grapple on a hit: no check, its escape DC (else 10 + Athletics)** (partly, medium, with: grapple on a hit): A hit that grapples shows its escape DC, but Grappled (and the Restrained that comes with it) isn't put on with the hit: the DM adds it by hand, and picks who holds. [14-monsters](srd/14-monsters.md)
-- [ ] **Nimble Escape (1 · 6), Cunning Action: Disengage or Hide as a bonus action** (partly, medium, with: monster hides): Disengage is there; Hide isn't: no chip rolls its Stealth, keeps the total, and gives its next attack advantage ("Hide from players" only takes its token off their maps). [14-monsters](srd/14-monsters.md)
 - [ ] **Find Familiar** (partly, large, with: summon tokens): The cast makes no creature: no familiar token with a form's stat block (Beast of CR 0 in 2024), its own initiative, and no way to dismiss it or attack through it. [spells-1](srd/spells-1.md)
 - [ ] **Darkness** (missing, large, with: darkness): No 15-ft darkness can be placed or carried on a token, and nothing blocks sight in it, darkvision included. [spells-2](srd/spells-2.md)
 - [ ] **Silence** (missing, large, with: darkness): The 20-ft sphere can't be placed or drawn; who's wholly in it isn't Deafened or immune to thunder, and a spell with a V component isn't stopped there. [spells-2](srd/spells-2.md)
 - [ ] **Conjure Animals** (partly, large, with: summon tokens): 2014: no beasts are chosen or put on the map (1, 2, 4 or 8, more with higher slots). 2024: no Large pack token to move 30 ft with you, and no advantage on STR saves within 5 ft of it. [spells-3](srd/spells-3.md)
 
-### Sometimes (70)
+### Sometimes (69)
 
 - [ ] **Alignment: one of nine, or unaligned** (missing, small, with: character details): The creator writes alignment null and never asks; needs a pick of the nine or unaligned, shown on the sheet (only Spirit Guardians reads it, core/srd_spells.gd:172). [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **An exotic or secret language, if the DM allows it** (missing, small, with: character details): The creator's language picks are the standard ones only; offer RARE's list too, marked "if the DM allows it" (class features already do, core/maker.gd:1354). [01-making-a-character](srd/01-making-a-character.md)
@@ -45,7 +43,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Spell Scroll copied to the spellbook: Arcana, DC 10 + its level; the scroll is destroyed** (missing, small): Gold and hours only: copying from a scroll asks for no Arcana check of DC 10 + its level, and the scroll stays in Gear, made or failed. [13-magic-items](srd/13-magic-items.md)
 - [ ] **… its sunlight, 15 ft and 15 more** (missing, small, with: item lights): With the blade out it isn't offered as a light of the token (15 ft of sunlight, 15 dim). [13-magic-items](srd/13-magic-items.md)
 - [ ] **… 2014's 4 hours in all, 2 back for every 12** (partly, small, with: item time used up): 2014: the 4 hours of flight, and the 2 that come back for every 12 unused, aren't counted. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Recharge, for an action with no damage dice** (partly, small): the ones that ask a save now have a row, Used and a d6 (metallic breaths, Web, Petrifying Breath), but 13 with no save still have none: Teleport (blink dog, marilith), Haste/Hasten (clay golem), War Cry, Swoop, Ice Wall, a vampire's Charm (3 forms), a drider's and a pit fiend's spells. [14-monsters](srd/14-monsters.md)
 - [ ] **Shining Smite** (partly, small, with: dice marks): Advantage on attacks against the target is only words: put a mark on it as Faerie Fire's Outlined does (core/fight.gd:1066) while the caster concentrates; the 5 ft of light isn't on its token. [spells-2](srd/spells-2.md)
 - [ ] **…with more coins and magic items from level 5 (a guide for the DM)** (missing, medium): A character made at level 5+ gets level 1's gear only; offer 2024's table (500 GP + 1d10 x 25 at 5-10, 5,000 and 20,000 higher, and how many magic items) as a DM's guide. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Large Form: Large, advantage on Strength checks, 10 ft more, 10 minutes** (partly, medium, with: token size): The token stays Medium on the map: a player's token takes its size from its art, not from core/grapple.gd size_now, so its space and reach don't grow (Enlarge and Reduce the same). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
@@ -1500,11 +1497,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [14. Monsters: how the app plays them](srd/14-monsters.md)
 
-81 done, 6 at the table, 23 left.
+84 done, 6 at the table, 20 left.
 
 - [ ] Reactions, as printed
-- [ ] Recharge, for an action with no damage dice
-- [ ] Grapple on a hit: no check, its escape DC (else 10 + Athletics)
 - [ ] Swallow (5 · 7)
 - [ ] Engulf, Whelm
 - [ ] Attached: stirge, cloaker, darkmantle
@@ -1518,7 +1513,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Split (puddings, ochre jelly)
 - [ ] Freeze, Berserk, Loathsome Limbs, hydra's heads
 - [ ] Redirect Attack, Protective Magic, Shield Guardian's
-- [ ] Nimble Escape (1 · 6), Cunning Action: Disengage or Hide as a bonus action
 - [ ] Aggressive, Rampage, 2024 Charge, Leap: a move as a bonus action
 - [ ] Incorporeal Movement: 1d10 force if it ends inside something
 - [ ] Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack
@@ -1541,7 +1535,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] An opportunity attack is a single melee attack
 - [x] X/Day: spent, back on a long rest
 - [x] Recharge X–Y: a d6 at the start of its turn
+- [x] Recharge, for an action with no damage dice
 - [x] Recharge after a rest
+- [x] Grapple on a hit: no check, its escape DC (else 10 + Athletics): 26 · 27 attacks
 - [x] Escaping it, a player's action
 - [x] Legendary actions: how many; back at its turn's start; what each costs
 - [x] Legendary actions: 2024's "4 in lair", once a round ones
@@ -1602,6 +1598,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Fire Aura, Heat Aura (1 · 5)
 - [x] Its reminders at its turn (`core/reminders.gd`)
 - [x] Flyby (3 · 7), Agile (2): no opportunity attack
+- [x] Nimble Escape (1 · 6), Cunning Action: Disengage or Hide as a bonus action
 - [x] Teleport, Misty Step
 - [x] Its concentration
 - [x] Keen senses: advantage on Perception
