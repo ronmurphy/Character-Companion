@@ -12,7 +12,7 @@ const Net := preload("res://core/table_net.gd")
 const MP := preload("res://core/map_photo.gd")
 const K := preload("res://ui/kit.gd")
 const Furnish := preload("res://ui/map_furnish.gd")
-const ALL := 192
+const ALL := 206
 
 var ran := 0
 var failed := 0
@@ -166,18 +166,18 @@ func _many() -> void:
 func _sizes() -> void:
 	var got := Things.clean([_thing("a", "chest", 4.5, 4.5).merged({"scale": 1.25}), _thing("b", "bed", 4.5, 5).merged({"scale": 99}), _thing("c", "bed", 4.5, 5).merged({"scale": "big"}),
 		_thing("d", "bed", 4.5, 5).merged({"scale": NAN}), _thing("e", "bed", 4.5, 5).merged({"scale": 1}), _thing("f", "bed", 4.5, 5).merged({"scale": -2})])
-	ok("18. a piece's size comes along: within the sizes there are, and none when it's no size", got.map(func(x): return x.get("scale")) == [1.25, 3.0, null, null, null, 0.5], got)
+	ok("18. a piece's size comes along: within the sizes there are, and none when it's no size", got.map(func(x): return x.get("scale")) == [1.25, 6.0, null, null, null, 0.5], got)
 	ok("18. …through the table's own words and back: the same", Things.clean(JSON.parse_string(JSON.stringify(got))) == got)
 	var x := _thing("a", "chest", 4.5, 4.5)
 	var up := []
-	for i in 7:
+	for i in 10:
 		Things.resize(x, Things.next_size(x, 1))
 		up.append(Things.big(x))
 	var down := []
-	for i in 9:
+	for i in 12:
 		Things.resize(x, Things.next_size(x, -1))
 		down.append(Things.big(x))
-	ok("18. …step by step up to three times and down to half, no further", up == [1.25, 1.5, 2.0, 2.5, 3.0, 3.0, 3.0] and down == [2.5, 2.0, 1.5, 1.25, 1.0, 0.75, 0.5, 0.5, 0.5], [up, down])
+	ok("18. …step by step up to six times and down to half, no further", up == [1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 6.0, 6.0] and down == [5.0, 4.0, 3.0, 2.5, 2.0, 1.5, 1.25, 1.0, 0.75, 0.5, 0.5, 0.5], [up, down])
 	var bed := _thing("b", "bed", 4, 6.5, 90).merged({"scale": 1.5})
 	ok("18. a bed half as big again, on its side: 3 squares by 1½", Things.takes(bed) == Vector2(1.5, 3) and Things.lies(bed) == Vector2(3, 1.5), Things.lies(bed))
 	ok("18. …a tap finds all of it and nothing beside it", Things.covers(bed, Vector2(2.6, 7.2)) and not Things.covers(bed, Vector2(2.4, 6.5)) and not Things.covers(bed, Vector2(4, 7.3)))
@@ -477,6 +477,7 @@ func _many_tool(mv, net) -> void:
 		await frames(2)
 	st.pick("things")
 	await frames(2)
+	st.many._rng.seed = 11  # the same trees every run: one planted right on an area's edge failed it now and then
 	ok("11. One to begin with: no Thin or Thick, no area to draw", st.many.how == "one" and st._fog_bar.find_child("Much_thin", true, false) == null and st._fog_bar.find_child("FillArea_loop", true, false) == null and not st.drags())
 	await hit.call("How_paint")
 	await hit.call("Piece_fir")
@@ -526,7 +527,8 @@ func _many_tool(mv, net) -> void:
 	rec["things"] = Things.clean(was + new)
 	mv._up(mv._sq_px(Vector2(9, 10)))
 	await frames(2)
-	ok("11. …Clear too: what it took away stays away", Things.of(rec).size() < base + new.size() and Things.of(rec).slice(base).all(func(x): return x.at[0] > 8), Things.of(rec).slice(base).map(func(x): return x.at))
+	# (One painted a square off the finger's way is out of Clear's reach: by chance, now and then.)
+	ok("11. …Clear too: what it took away stays away", Things.of(rec).size() < base + new.size() and Things.of(rec).slice(base).all(func(x): return x.at[0] > 8 or absf(x.at[1] - 10.0) > st.many.reach()), Things.of(rec).slice(base).map(func(x): return x.at))
 	st.undo()
 	st.undo()
 	ok("11. …two Undos: as before", Things.of(rec) == was, Things.of(rec).size() - base)
@@ -545,6 +547,11 @@ func _many_tool(mv, net) -> void:
 	ok("11. …painted Thick: one on each square of the way", Things.of(rec).slice(base).map(func(x): return x.at) == range(1, 9).map(func(c): return [c + 0.5, 10.5]), Things.of(rec).slice(base).map(func(x): return x.at))
 	await hit.call("Much_none")
 	await _way(mv, [Vector2(1.5, 10.5), Vector2(4.5, 10.5)])
+	rec.things.append(_thing("mine", "chest", 6.5, 10.5))
+	await _way(mv, [Vector2(5.8, 10.5), Vector2(6.6, 10.5)])
+	ok("11. Clear, the barrel ticked: a chest under the finger stays", Things.of(rec).any(func(x): return x.id == "mine") and not Things.of(rec).slice(base).any(func(x): return x.k == "barrel" and x.at[0] == 6.5), Things.of(rec).slice(base).map(func(x): return [x.k, x.at]))
+	st.undo()
+	rec.things = Things.of(rec).filter(func(x): return x.id != "mine")
 	ok("11. Clear, painted: those under the finger go", Things.of(rec).slice(base).map(func(x): return x.at[0]) == [5.5, 6.5, 7.5, 8.5], Things.of(rec).size() - base)
 	st.undo()
 	ok("11. …Undo: back", Things.of(rec).size() == base + 8)
@@ -621,15 +628,46 @@ func _many_tool(mv, net) -> void:
 	_press(st.find_child("CloseArea", true, false))
 	await frames(2)
 	ok("11. Fill, a shape tapped and closed: no walls, no fog", Things.of(rec).size() > base and Walls.of(rec).size() == 9 and Walls.fog_areas_of(rec).is_empty() and st.run.is_empty(), Things.of(rec).size() - base)
+	var in_bed := func(r: Dictionary) -> bool: return Things.of(r).any(func(x): return x.id == was[2].id)
 	await hit.call("Much_none")
 	await hit.call("FillArea_round")
+	var all_there := Things.of(rec).duplicate()
+	await _way(mv, [Vector2(14, 5), Vector2(17.5, 5)])
+	ok("11. Clear, a round area, the bed not ticked: it stays, the ticked ones go", in_bed.call(rec) and not Things.of(rec).any(func(x): return st.many.kinds.has(x.k) and Things.at_of(x).distance_to(Vector2(14, 5)) < 3.45), [st.many.kinds, Things.of(rec).map(func(x): return x.k)])
+	st.undo()
+	ok("11. …Undo: back", Things.of(rec) == all_there)
+	await hit.call("ClearEvery")
+	ok("11. …Everything: every picture ticked", st.many.ticked().size() == Things.ALL.size() and st.many.every)
 	var there := Things.of(rec).duplicate()
 	var in_ring := func(x): return Things.at_of(x).distance_to(Vector2(14, 5)) < 3.45
 	await _way(mv, [Vector2(14, 5), Vector2(17.5, 5)])
-	ok("11. Clear, a round area: all the furniture in it, the bed too, and no more", Things.of(rec).map(func(x): return x.id) == there.filter(func(x): return not in_ring.call(x)).map(func(x): return x.id) and in_ring.call(was[2]) and there.filter(in_ring).size() > 3, Things.of(rec).map(func(x): return x.at))
+	ok("11. Clear, a round area, Everything: all the furniture in it, the bed too, and no more", Things.of(rec).map(func(x): return x.id) == there.filter(func(x): return not in_ring.call(x)).map(func(x): return x.id) and in_ring.call(was[2]) and there.filter(in_ring).size() > 3, Things.of(rec).map(func(x): return x.at))
 	st.undo()
 	st.undo()
 	ok("11. …two Undos: as at first", Things.of(rec) == was)
+	# Clear ticks anything, a fire too; back to putting down, what goes together stays ticked.
+	await hit.call("Much_none")
+	if st.many.every:
+		await hit.call("ClearEvery")
+	await hit.call("Piece_tree")
+	st.many.kinds = ["tree"]
+	await hit.call("Piece_campfire")
+	await hit.call("Piece_chest")
+	ok("11. Clear: a tree, a fire and a chest ticked together", st.many.kinds == ["tree", "campfire", "chest"] and st.many.how == "fill", [st.many.kinds, st.many.how])
+	await hit.call("Much_thick")
+	ok("11. …back to Thick: only the tree", st.many.kinds == ["tree"], st.many.kinds)
+	# The Light tool on a fire put down: out, and lit again; no torch beside it (the user looked for it there, 2026-12-27).
+	st.pick("light")
+	await frames(2)
+	await _tap(mv, Vector2(5.5, 5.5))
+	ok("11. the Light tool, a tap on the campfire: it's out, and no torch is put there", rec.things[0].get("out") == true and Walls.lights_of(rec).is_empty(), [rec.things[0], Walls.lights_of(rec)])
+	await _tap(mv, Vector2(5.5, 5.5))
+	ok("11. …again: it burns", Things.burns(rec.things[0]) and Walls.lights_of(rec).is_empty(), rec.things[0])
+	st.undo()
+	st.undo()
+	ok("11. …two Undos: as at first", Things.of(rec) == was)
+	st.pick("things")
+	await frames(2)
 	# Undo takes back its own step, and nothing that happened since.
 	var door: Dictionary = Walls.of(rec).filter(func(w): return w.k == "door")[0]
 	await hit.call("Much_thick")
@@ -811,7 +849,19 @@ func _tool(mv, net) -> void:
 	Menu.open(mv, mv._sq_px(Vector2(6.4, 6.3)))
 	await frames(2)
 	ok("12. …held on a piece: a row to its card", mv._pop_node.find_child("Menu_Thing", true, false) != null)
+	ok("12. …nothing to put out on a crate", mv._pop_node.find_child("Menu_Fire", true, false) == null)
 	mv._close_pop()
+	var said := []
+	for i in 2:
+		Menu.open(mv, mv._sq_px(Vector2(5.5, 5.5)))
+		await frames(2)
+		said.append_array(mv._pop_node.find_child("Menu_Fire", true, false).find_children("*", "Label", true, false).map(func(l): return l.text).slice(0, 1) if mv._pop_node.find_child("Menu_Fire", true, false) != null else ["none"])
+		if said.back() != "none":
+			_press(mv._pop_node.find_child("Menu_Fire", true, false))
+		await frames(2)
+		said.append(Things.burns(rec.things[0]))
+		mv._close_pop()
+	ok("12. a campfire held: put out from the menu, and lit again", said == ["Put out the campfire", false, "Light the campfire", true], said)
 	Menu.open(mv, mv._sq_px(Vector2(10, 5)))
 	await frames(2)
 	ok("12. …not on a door's own menu", mv._pop_node.find_child("PutHere", true, false) == null)
@@ -850,13 +900,17 @@ func _size_tool(mv, net) -> void:
 	ok("19. +: a size up, round its middle, and the card says so", Things.big(Furnish._find(mv, "bed")) == 1.25 and _at(mv, "bed") == [14.5, 5.0, 0] and size_now.call() == "125%", [_at(mv, "bed"), size_now.call()])
 	var sent = _last(net.peers[99].out)
 	ok("19. …the table is told", sent is Dictionary and Things.clean(sent.get("things")).any(func(x): return x.id == "bed" and Things.big(x) == 1.25), sent)
-	for i in 5:
+	for i in 4:
 		_press(_card(mv).find_child("Thing_Bigger", true, false))
 		await frames(2)
-	ok("19. …on to three times, and no further", Things.big(Furnish._find(mv, "bed")) == 3.0 and size_now.call() == "300%", size_now.call())
+	ok("19. …on to three times", Things.big(Furnish._find(mv, "bed")) == 3.0 and size_now.call() == "300%", size_now.call())
 	ok("19. …− and + stay where they were under the finger", _card(mv).position == at0, [_card(mv).position, at0])
 	ok("19. …all of it on the map, and its knob over its head", Rect2(0, 0, 20, 12).encloses(Rect2(Things.at_of(Furnish._find(mv, "bed")) - Vector2(1.5, 3), Vector2(3, 6))) and Furnish.of(mv)._knob().y < mv._sq_px(Things.at_of(Furnish._find(mv, "bed")) - Vector2(0, 3)).y, _at(mv, "bed"))
-	for i in 5:
+	for i in 4:
+		_press(_card(mv).find_child("Thing_Bigger", true, false))
+		await frames(2)
+	ok("19. …and to six (a world tree), no further, still on the map", Things.big(Furnish._find(mv, "bed")) == 6.0 and size_now.call() == "600%" and Rect2(0, 0, 20, 12).encloses(Rect2(Things.at_of(Furnish._find(mv, "bed")) - Vector2(3, 6), Vector2(6, 12))), [size_now.call(), _at(mv, "bed")])
+	for i in 8:
 		_press(_card(mv).find_child("Thing_Smaller", true, false))
 		await frames(2)
 	ok("19. …− back to its own size: where it was, and nothing left of it", _at(mv, "bed") == [14.5, 5.0, 0] and not Furnish._find(mv, "bed").has("scale"), Furnish._find(mv, "bed"))
@@ -1007,6 +1061,17 @@ func _tool_3d(mv, v3) -> void:
 	await frames(3)
 	var thin := func() -> Array: return v3._things_root.get_children().filter(func(n): return n is MeshInstance3D and n.material_override == MapThings.material("clear", true))
 	ok("16. a tree that hides a token is seen through, one behind it isn't", v3._thin.keys() == ["near"] and thin.call().size() == 1, v3._thin)
+	var window := func() -> Array:
+		var m: ShaderMaterial = MapThings.material("clear", true)
+		var f = m.get_shader_parameter("figures")
+		return [m.get_shader_parameter("figure_count"), f[0] if f != null and f.size() else null]
+	var eri_at: Vector3 = v3._token_nodes.values().filter(func(e): return int(e.idx) == 0)[0].root.position
+	ok("16. …only round the token: the rest of the tree stays solid", window.call()[0] == 1 and Vector2(window.call()[1].x, window.call()[1].z).is_equal_approx(Vector2(eri_at.x, eri_at.z)) and window.call()[1].w < 1.0, window.call())
+	mv.current()["things"][3]["scale"] = 6.0
+	v3.mark_dirty()
+	await frames(3)
+	ok("16. …of a world tree too: a window as small", v3._thin.has("near") and window.call()[0] == 1 and window.call()[1].w < 1.0, [v3._thin, window.call()])
+	mv.current()["things"][3].erase("scale")
 	var home: Array = [mv._tokens()[0].c, mv._tokens()[0].r]
 	mv._tokens()[0].c = 16
 	v3.mark_dirty()

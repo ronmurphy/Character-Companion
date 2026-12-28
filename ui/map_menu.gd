@@ -131,6 +131,10 @@ static func open(mv, p: Vector2) -> void:
 			var r := row(mv, "The %s…" % Things.name_of(x).to_lower(), func(): Furnish.select(mv, str(x.id)), t.accent, "size, turn, copy, remove")
 			r.name = "Menu_Thing"
 			v.add_child(r)
+			if Things.ALL[x.k].has("fire"):
+				var f := row(mv, "%s the %s" % ["Put out" if Things.burns(x) else "Light", Things.name_of(x).to_lower()], func(): Furnish.do_light(mv, str(x.id)))
+				f.name = "Menu_Fire"
+				v.add_child(f)
 		if dm:
 			v.add_child(row(mv, "Add a token here", func(): mv.add_token_at(sq)))
 		v.add_child(row(mv, "Measure from here", func(): mv.measure_from(sq), null, "ruler"))

@@ -57,13 +57,37 @@ void fragment() {
 	ROUGHNESS = 0.85;
 }"""
 
-# thin: a fine net of holes, to see a token behind it. A shader of its own: holes in the plain one would slow every piece
-# on a phone.
-const NET := """	vec2 p = floor(mod(FRAGCOORD.xy, 4.0));
+# thin: a round window in it where it hides a token (through), a fine net of holes; the rest stays solid, so a very big tree
+# still looks like one (the user, 2026-12-27: "like a world tree or a redwood"). A shader of its own: holes in the plain one
+# would slow every piece on a phone. Its shadow has no window.
+const MOST_THROUGH := 16
+const SPOTS := """uniform vec4 figures[%d];
+uniform int figure_count = 0;
+void fragment() {
+	float open = 0.0;
+	for (int i = 0; i < figure_count; i++) {
+		vec3 f = (VIEW_MATRIX * vec4(figures[i].xyz, 1.0)).xyz;
+		float along = dot(VERTEX, f) / dot(f, f);
+		if (along < 0.985) { open = max(open, 1.0 - smoothstep(0.7, 1.0, distance(VERTEX, f * along) / (figures[i].w * along))); }
+	}
+	vec2 p = floor(mod(FRAGCOORD.xy, 4.0));
 	vec2 h = floor(p / 2.0);
 	vec2 q = mod(p, 2.0);
-	if (fract(q.x * 0.5 + q.y * 0.75) + 0.25 * fract(h.x * 0.5 + h.y * 0.75) < 0.7) { discard; }
-"""
+	if (!IN_SHADOW_PASS && fract(q.x * 0.5 + q.y * 0.75) + 0.25 * fract(h.x * 0.5 + h.y * 0.75) < 0.8 * open) { discard; }
+""" % MOST_THROUGH
+static var _through := PackedVector4Array()
+
+# The tokens to be seen through the thin ones: each its middle (3D) and how far round it the window goes.
+static func through(figures: Array) -> void:
+	_through = PackedVector4Array(figures.slice(0, MOST_THROUGH))
+	for key in _mats:
+		if str(key).ends_with("-thin"):
+			_tell(_mats[key])
+
+static func _tell(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("figure_count", _through.size())
+	m.set_shader_parameter("figures", _through)
+
 static var _shaders := {}
 
 static func material(look: String, thin := false) -> ShaderMaterial:
@@ -71,11 +95,13 @@ static func material(look: String, thin := false) -> ShaderMaterial:
 	if not _mats.has(key):
 		if not _shaders.has(thin):
 			_shaders[thin] = Shader.new()
-			_shaders[thin].code = CODE.replace("void fragment() {\n", "void fragment() {\n" + (NET if thin else ""))
+			_shaders[thin].code = CODE.replace("void fragment() {\n", SPOTS) if thin else CODE
 		var m := ShaderMaterial.new()
 		m.shader = _shaders[thin]
 		m.set_shader_parameter("grey", LOOKS[look][0])
 		m.set_shader_parameter("bright", LOOKS[look][1])
+		if thin:
+			_tell(m)
 		_mats[key] = m
 	return _mats[key]
 

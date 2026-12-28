@@ -1751,33 +1751,40 @@ func _sync_things(rec: Dictionary) -> void:
 			n.add_child(omni)
 			_torch_omni_entries.append({"omni": omni, "pos": Things.at_of(x), "owner": "thing"})
 
-# The tall pieces (a tree) that stand between the camera and a token on this screen: thin, so it's seen through them. One
-# this player can't see has no figure here, so nothing thins for it.
+# The tall pieces (a tree) that stand between the camera and a token on this screen: thin, with a window in them where it is
+# (ui/fx/map_things.gd). One this player can't see has no figure here, so nothing thins for it.
 var _thin := {}  # their ids
 const THING_TALL := 1.3
 
 func _thin_things() -> void:
 	var now := {}
+	var hidden := []  # those tokens: where the window goes, and how big
 	var rec: Dictionary = mv.current()
 	var tall := Things.good(rec).filter(func(x): return MapThings.top(x) >= THING_TALL)
-	var ys := [0.6, 1.2, 1.8, 2.3]
-	var high: float = tall.reduce(func(h, x): return maxf(h, MapThings.top(x)), 0.0)
-	while ys.back() + 0.6 < high and Things.good(rec).any(func(x): return Things.big(x) > 1.0):  # one made bigger
-		ys.append(ys.back() + 0.6)
 	if not tall.is_empty() and view_mode != "fps" and is_instance_valid(_cam):
+		tall = tall.map(func(x):
+			var s := Things.takes(x) / 2.0
+			return [str(x.id), Things.at_of(x), minf(s.x, s.y) + 0.15, MapThings.top(x)])
 		var eye := _cam.global_position
+		var toks: Array = mv._tokens()
 		for k in _token_nodes:
 			var root := _token_nodes[k].get("root") as Node3D
 			if not is_instance_valid(root) or root.is_queued_for_deletion() or eye.y < 1.0:
 				continue
-			for y in ys:  # where the line from its middle to the eye goes through the tree's heights
-				if y > 2.3 and y >= eye.y:
-					break
-				var on: Vector3 = root.position + (eye - root.position) * ((y - 0.4) / (eye.y - 0.4))
-				for x in tall:
-					var s := Things.takes(x) / 2.0
-					if Things.at_of(x).distance_to(Vector2(on.x, on.z)) < minf(s.x, s.y) + 0.15 and MapThings.top(x) >= y:
-						now[str(x.id)] = true
+			# The line from its middle to the eye, where that is between knee height and the tree's top.
+			var a := Vector2(root.position.x, root.position.z)
+			var way := (Vector2(eye.x, eye.z) - a) / (eye.y - 0.4)
+			var behind := false
+			for x in tall:
+				var near := Geometry2D.get_closest_point_to_segment(x[1], a + way * 0.2, a + way * (minf(x[3], eye.y) - 0.4))
+				if near.distance_to(x[1]) < x[2]:
+					now[x[0]] = true
+					behind = true
+			if behind:
+				var i := int(_token_nodes[k].get("idx", -1))
+				var sp: int = mv._span(toks[i]) if i >= 0 and i < toks.size() else 1
+				hidden.append(Vector4(a.x, 0.55 * sp, a.y, 0.95 * sp))
+	MapThings.through(hidden)
 	if now != _thin:
 		_thin = now
 		_sync_things(rec)

@@ -39,8 +39,8 @@ const GROUPS := [["Indoors", ["bed", "table", "chair", "bookshelf", "chest", "ba
 const FIRE := "torch"
 const MOST := 200  # on one map
 # What the DM can make a piece (the user, 2026-12-27: "a object's size adjuster is a good idea"), so it covers the one drawn
-# on the map's picture. A fire lights as far at any size.
-const SIZES := [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0]
+# on the map's picture; the last ones for "a very large tree, like a world tree or a redwood". A fire lights as far at any size.
+const SIZES := [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0]
 
 # The list as it's kept, to change; {} or an old map: none.
 static func of(rec: Dictionary) -> Array:

@@ -52,7 +52,7 @@ const HOW := {
 	"erase": "Tap a wall, door, window or piece of furniture. Tap inside a room, away from its walls, to take the room away.",
 	"things": "Pick a piece below, then tap the map: it goes there. Drag a piece to move it, or its round handle to turn it; tap it for more. Paint and Fill an area put down many: a wood in one go.",
 	"fog": "Rooms: tap Reveal in a room's middle, the players see that room; Hide covers it again. Explore: the fog lifts by itself wherever the players' tokens see. In Explore, Fog area (Box, Shape, Round or a loop below) fogs only what you draw, a grove in the woods: inside it the players see only as far as SEE says.",
-	"light": "Tap a token: it carries the light picked below (again: out). Tap the floor: the light stays there; tap it to put it out, drag it to move it.",
+	"light": "Tap a token: it carries the light picked below (again: out). Tap the floor: the light stays there; tap it to put it out, drag it to move it. Tap a campfire or a fireplace: out, or lit again.",
 	"note": "Tap the map: a note there that only you see (never on the players' maps). Drag a note to move it; tap it to change it, delete it or hide them all.",
 	"copy": "The walls an AI's colour copy shows. Nothing is kept until Use these.",
 	"nogo": "Paint No-go squares (a river, a pit: monsters go round them, only you see the red) or Rough ground (rubble, thorns, shallow water: each square costs everyone double, and everyone sees it).",
@@ -1514,6 +1514,13 @@ func _light_tap(p: Vector2, sq: Vector2) -> void:
 		mv._changed()
 		_saved()
 		_show_tip(("%s puts out the %s." % [str(tk.get("name", "")), had]) if tk.light == "" else ("%s carries a %s." % [str(tk.get("name", "")), light_kind]))
+		return
+	# A campfire or a fireplace: out, or lit again (the user looked for it here, 2026-12-27).
+	var th := Things.under(rec, sq)
+	if th >= 0 and Things.ALL[rec.things[th].k].has("fire"):
+		var x: Dictionary = rec.things[th]
+		Furnish.do_light(mv, str(x.id))
+		_show_tip("The %s %s." % [Things.name_of(x).to_lower(), "burns again" if Things.burns(x) else "is out. Tap it again to light it"])
 		return
 	_push()
 	if not (rec.get("lights") is Array):

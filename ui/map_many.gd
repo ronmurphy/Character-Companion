@@ -3,7 +3,8 @@
 #   Paint: drag, and they stand along the finger's way.
 #   Fill an area: drawn as the Fog tool's areas are (ui/dm_strip.gd area_way: Box, Shape, Round, or a loop round it), it
 #     fills by chance (core/things.gd fill). A card then has Again, Thinner, Thicker and Undo.
-#   Several kinds ticked: a mixed wood. Clear: takes away what's painted over, or what's in the area.
+#   Several kinds ticked: a mixed wood. Clear: takes away the ticked kinds that are painted over, or in the area; with
+#     Everything, any furniture (the user, 2026-12-27: "i had a bush selected, dragged over a chest, and the chest was removed also").
 # One Undo takes back a whole stroke or a whole fill. One of these sits on the strip while it's out.
 extends Control
 
@@ -20,6 +21,7 @@ var how := "one"
 var way := "loop"  # how the area is drawn
 var much := "some"
 var kinds := ["tree"]  # the ticked ones
+var every := false  # Clear takes any kind, not only the ticked ones
 var painting := false  # a stroke that has changed something: Undo has it, the table hears of it when it ends
 var last := {}  # the last fill, while its card is up: {"pts", "ids", "undo": what Undo goes back to}
 var _there := []  # the pieces on the map, kept through a stroke
@@ -57,6 +59,8 @@ func rows(room: float, one_row := false) -> Array:
 		for m in MUCH:
 			g.append(_pick(m[1], much == m[0], set_much.bind(m[0]), "Much_" + m[0]))
 		groups.append(g)
+		if clears():
+			groups.append([_pick("Everything", every, set_every, "ClearEvery")])
 	if how == "fill":
 		groups.insert(1, st.area_chips(way, set_way, "FillArea_"))
 	var out := []
@@ -85,11 +89,23 @@ func _pick(text: String, on: bool, fn: Callable, nm: String) -> Control:
 	return c
 
 func ticked() -> Array:
-	return [st.thing] if how == "one" else kinds
+	return [st.thing] if how == "one" else Things.ALL.keys() if clears() and every else kinds
+
+# Clear is on; and whether it takes this piece.
+func clears() -> bool:
+	return how != "one" and much == "none"
+
+func goes(x: Dictionary) -> bool:
+	return every or kinds.has(str(x.k))
+
+func set_every() -> void:
+	every = not every
+	_fresh()
 
 func set_how(h: String) -> void:
 	if h != "one" and how == "one":
-		kinds = [st.thing if not Things.ALL[st.thing].has("fire") else "tree"]
+		kinds = [st.thing]
+		_can_mix()
 	elif h == "one" and how != "one":
 		st.thing = kinds[0]
 	how = h
@@ -97,15 +113,29 @@ func set_how(h: String) -> void:
 
 func set_much(m: String) -> void:
 	much = m
+	_can_mix()
 	_fresh()
+
+# Only Clear has a fire ticked, or a tree and a chest: to put down, what goes with the first one.
+func _can_mix() -> void:
+	if clears():
+		return
+	kinds = kinds.filter(func(k): return not Things.ALL[k].has("fire"))
+	kinds = kinds.filter(func(k): return Things.grows(k) == Things.grows(kinds[0])) if kinds.size() else ["tree"]
 
 func set_way(w: String) -> void:
 	way = w
 	_fresh()
 
 # A picture tapped. Paint and Fill: ticked beside the others, or off again. Trees and bushes mix, furniture mixes, the two don't.
+# Clear: any of them, a fire too; the first one after Everything is the only one.
 func tick(k: String) -> void:
-	if Things.ALL[k].has("fire"):
+	if clears() and every:
+		every = false
+		kinds = [k]
+		_fresh()
+		return
+	if Things.ALL[k].has("fire") and not clears():
 		how = "one"
 		st.thing = k
 		_fresh()
@@ -114,7 +144,7 @@ func tick(k: String) -> void:
 	if kinds.has(k):
 		if kinds.size() > 1:
 			kinds.erase(k)
-	elif Things.grows(k) == Things.grows(kinds[0]):
+	elif clears() or Things.grows(k) == Things.grows(kinds[0]):
 		kinds.append(k)
 	else:
 		kinds = [k]
@@ -133,7 +163,8 @@ func says() -> String:
 		return "%s: tap the map to put one down." % Things.ALL[st.thing].name
 	var draw: String = {"loop": "Draw round an area with your finger", "box": "Drag a box from corner to corner", "round": "Drag a round area from its middle out", "shape": "Tap an area's corners, then Close it"}[way]
 	if much == "none":
-		return "Clear: drag over what goes." if how == "paint" else "%s: all the furniture in it goes." % draw
+		var gone := "all the furniture" if every else "only the %s" % _names()
+		return ("Clear: drag, and %s under your finger goes." if every else "Clear: drag, and %s under your finger go. Tick more pictures, or Everything.") % gone if how == "paint" else "%s: %s in it %s." % [draw, gone, "goes" if every else "go"]
 	var what := _names()
 	if how == "paint":
 		return "Drag over the map: %s stand along the way. Tick more pictures to mix them." % what
@@ -205,7 +236,7 @@ func paint(from: Vector2, to: Vector2) -> void:
 	for i in range(1, n + 1):
 		var p := from.lerp(to, float(i) / n)
 		if much == "none":
-			for x in _there.filter(func(o): return Things.covers(o, p) or Things.at_of(o).distance_to(p) <= reach()):
+			for x in _there.filter(func(o): return goes(o) and (Things.covers(o, p) or Things.at_of(o).distance_to(p) <= reach())):
 				_change()
 				_list.erase(x)
 				_there.erase(x)
@@ -273,7 +304,7 @@ func dab(sq: Vector2) -> void:
 	if painting:
 		end()
 	else:
-		st._show_tip("Nothing there to take away." if r == "none" else (_most() if _full() else "No room there: too near another, a token, a wall or the edge."))
+		st._show_tip(_none("there") if r == "none" else (_most() if _full() else "No room there: too near another, a token, a wall or the edge."))
 
 # The tokens' squares on the map: nothing is put on them. Not of one the DM hid: a clearing in a thick wood would tell the
 # players where it stands (the review, 2026-12-27).
@@ -285,6 +316,10 @@ func taken() -> Array:
 		if toks[i] is Dictionary and not bench.has(i) and toks[i].get("hide", false) != true:
 			out.append(Rect2(int(toks[i].get("c", 0)), int(toks[i].get("r", 0)), st.mv._span(toks[i]), st.mv._span(toks[i])))
 	return out
+
+# Clear found none to take away.
+func _none(where: String) -> String:
+	return "No furniture %s." % where if every else "No %s %s. Clear takes only what's ticked; Everything takes the rest too." % [" or ".join(kinds.map(many_of)), where]
 
 func _full() -> bool:
 	return Things.of(st.mv.current()).size() >= Things.MOST
@@ -299,9 +334,9 @@ func area(pts: PackedVector2Array) -> void:
 	close_card()
 	var rec: Dictionary = st.mv.current()
 	if much == "none":
-		var gone := Things.good(rec).filter(func(x): return Geometry2D.is_point_in_polygon(Things.at_of(x), pts))
+		var gone := Things.good(rec).filter(func(x): return goes(x) and Geometry2D.is_point_in_polygon(Things.at_of(x), pts))
 		if gone.is_empty():
-			st._show_tip("No furniture in there.")
+			st._show_tip(_none("in there"))
 			return
 		st._push(["things"])
 		for x in gone:
