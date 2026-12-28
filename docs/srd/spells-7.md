@@ -4,7 +4,7 @@ SRD 5.1 (2014) and SRD 5.2.1 (2024), 20 spells in each, the same names in both. 
 
 | Spell | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Arcane Sword | p. 119: 60 ft, attack, 3d10 force; bonus action: 20 ft and again | p. 110: 90 ft, 4d12 + mod; 30 ft | `SrdSpells.SUMMONS`, `ui/sheet.gd summon_turn` | srd_review2, fight_end | right |
+| Arcane Sword | p. 119: 60 ft, attack, 3d10 force; bonus action: 20 ft and again | p. 110: 90 ft, 4d12 + mod; 30 ft | `SrdSpells.SUMMONS`, `ui/sheet.gd summon_turn`, by the conditions of the one it attacks | srd_review2, fight_end, srd_1228_sheet | **fixed** |
 | Conjure Celestial | p. 127: 1 minute, a celestial of CR 4 (5 at slot 9) | p. 118: action, 10-ft cylinder: heal 4d12 + mod, or DEX 6d12 radiant half; +1d12; moves 30 ft | 2014: the DM's. 2024: the Cylinder placed, Searing Light on those in it, Healing Light on allies left out of it (`ui/sheet.gd _healing_light`); again from the concentration line; the pillar's move isn't drawn | spells_high | 2014 at the table · 2024 **fixed** |
 | Delayed Blast Fireball | p. 133: 150 ft, 20-ft sphere, DEX, 12d6 half, +1d6 a turn, +1d6 a slot | p. 122: the same | `SrdSpells.GROWS`, `ui/sheet.gd roll_later` | srd_duet_1223, review5 | right |
 | Divine Word | p. 137: bonus action, 30 ft, CHA, by hit points; Stunned at 30 | p. 125: the same | The DM's card picks by the creature's hit points, death and the way home too (`ui/hit_card.gd _by_hp`); 2014's words put right | spells_high, srd_kinds | **fixed** |
@@ -15,7 +15,7 @@ SRD 5.1 (2014) and SRD 5.2.1 (2024), 20 spells in each, the same names in both. 
 | Magnificent Mansion | p. 162: 1 minute, 24 hours | p. 147: the same | The words |  | at the table |
 | Mirage Arcane | p. 165: 10 minutes, 10 days | p. 149: 10 minutes | The words | spells_high | at the table; 2024's time **fixed** |
 | Plane Shift | p. 168: you and 8 willing; or a melee spell attack and a CHA save to banish one | p. 153: willing only | 2014: always aims and rolls to hit, then sends nothing: no save. 2024: the words |  | **partly**: 2014: it always aims and rolls to hit, even to travel with friends, and a hit sends the DM nothing: ask travel or banish first, then send the hit with its CHA save. 2024 is the table's. [M · rare · save to the DM's card] |
-| Prismatic Spray | p. 170: 60-ft cone, DEX, a d8 each: 10d6 half, Restrained, Blinded, or two | p. 154: 12d6; bards too | `ui/sheet.gd _prismatic`, `SrdSpells.RAYS`; Indigo's and Violet's later saves in a note | srd_duet_1223, review5 | right |
+| Prismatic Spray | p. 170: 60-ft cone, DEX, a d8 each: 10d6 half, Restrained, Blinded, or two | p. 154: 12d6; bards too | `ui/sheet.gd _prismatic`, `SrdSpells.RAYS`; Indigo's and Violet's later saves in a note; Empowered Evocation or Elemental Affinity on one ray's roll | srd_duet_1223, review5, srd_1228_sheet | **fixed** |
 | Project Image | p. 172: 500 miles, conc. 24 hours | p. 156: conc. 1 day | Concentration |  | at the table |
 | Regenerate | p. 174: 1 min, 4d8 + 15; 1 HP a turn for an hour | p. 158: the same | `core/heal_to.gd`; the 1 HP a turn isn't done | srd_data | **partly**: Only the 4d8 + 15 is given: put a record on the target for the hour that heals 1 hit point as each of its turns starts. [S · rare] |
 | Resurrection | p. 175: 1 hour, all hit points, −4 for four long rests | p. 158: the same | `core/play.gd REVIVE`; the caster's tiredness after a year dead: words. 2014 asks for a target first (its words say "saving throws") | revive, magic_items | right |

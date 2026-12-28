@@ -450,7 +450,7 @@
 		"Pass without Trace": [
 			{
 				"do": "buff",
-				"who": 6,
+				"who": 99,
 				"reach": 30,
 				"mods": [
 					[

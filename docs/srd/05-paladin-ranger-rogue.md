@@ -24,7 +24,7 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Divine Sense: 2024 a use of Channel Divinity, 10 minutes. Both years: which are near is the DM's to say | | p. 55 | `core/oath.gd`: asked by a private note, answered from the DM's card (`ui/sense_card.gd`) | oath | **fixed** |
 | Lay on Hands: 5 × level; poison (and 2014's disease) for 5 | p. 31 | p. 54 | `core/lay_hands.gd` | lay_hands | right |
 | Spellcasting: prepared, CHA, focus | p. 31 | p. 54 | `core/spell_list.gd`, `core/materials.gd` | spell_add, materials | right |
-| Divine Smite: 2d8 + 1d8 a slot level, 1d8 more on undead and fiends; 2014 5d8 at most | p. 31–32 | p. 54 | `core/play.gd smite_d8`, `ui/sheet.gd _smite`. 2024's after a thrown melee weapon's hit too | smite, duet_options | **fixed** |
+| Divine Smite: 2d8 + 1d8 a slot level, 1d8 more on undead and fiends; 2014 5d8 at most | p. 31–32 | p. 54 | `core/play.gd smite_d8`, `ui/sheet.gd _smite`. 2024's after a thrown melee weapon's hit too, but not when no spell can be cast (raging, in a beast's shape, in armor worn untrained) | smite, duet_options, srd_1228_sheet | **fixed** |
 | Paladin's Smite: prepared, once free | | p. 54 | `core/play.gd smite_free` | smite, maker | right |
 | Divine Health: immune to disease | p. 32 | | `core/maker.gd class_mods` | paladin_ranger_rogue | **fixed** |
 | Channel Divinity: 2014 once a rest; 2024 two, three at 11, one back on a short rest | p. 32 | p. 54 | `core/maker.gd class_uses`, `core/play.gd short_rest` | maker, hp_rest | right |

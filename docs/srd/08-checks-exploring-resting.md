@@ -40,7 +40,7 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| 15 × Strength, by size; twice that to push, drag, lift | p. 79–80 | p. 178 | `core/engine.gd carrying` | unit | right |
+| 15 × Strength, by size; twice that to push, drag, lift | p. 79–80 | p. 178 | `core/engine.gd carrying`, by the size now: a beast's in its shape | unit, srd_1228_sheet | **fixed** |
 | Over it: 5 ft | p. 80 | p. 178 | `core/engine.gd compute` | srd_fixes2 | right |
 | Variant encumbrance: 5 ×, 10 ×, 10 and 20 ft slower, disadvantage | p. 80 | | `core/engine.gd carrying`, `core/play.gd heavy_load` | srd_fixes2 | right |
 | …and then the armor's Strength column is ignored | p. 80 | | `core/engine.gd compute` | checks_combat | **fixed** |

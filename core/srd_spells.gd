@@ -487,6 +487,10 @@ const DCS := {"Contact Other Plane": 15}
 # a later action.
 const NO_ATTACK := ["Dispel Evil and Good"]
 
+# "Make a melee spell attack" from afar, both years: a PDF's sheet has only a "+7" and the range, taken for a ranged one
+# (core/import_pdf.gd). Put right by core/engine.gd, for the characters brought in before too.
+const MELEE_FAR := ["Spiritual Weapon", "Arcane Sword", "Arcane Hand", "Conjure Fey"]
+
 # Later damage with an attack roll in place of a save, by the rules year (ui/sheet.gd roll_later): 2014's Faithful
 # Hound, "The hound's attack bonus is equal to your spellcasting ability modifier + your proficiency bonus".
 const BITES := {"Faithful Hound": "2014"}
