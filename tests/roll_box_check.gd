@@ -7,7 +7,7 @@ extends "res://tests/cantrips_check.gd"
 const RollBox := preload("res://ui/roll_box.gd")
 const Steed := preload("res://core/steed.gd")
 const SrdItems := preload("res://core/srd_items.gd")
-const ALL := 97  # all of them: a crash half way isn't "0 failed"
+const ALL := 104  # all of them: a crash half way isn't "0 failed"
 
 var boxes := 0  # how many came up
 var done := false
@@ -25,6 +25,7 @@ func _run() -> void:
 	await _closed()
 	await _bless()
 	await _own()
+	await _naturals()
 	await _spells()
 	await _many()
 	await _steed()
@@ -269,6 +270,42 @@ func _own() -> void:
 	var l := attacks_in(sent(net))
 	ok("…both numbers go out", l.size() == 1 and int(l[0].roll) == 12 + int(a.toHit) and int(l[0].dmg) == 9, l)
 	RollPad.set_real_dice(false)
+	await done_with(sh)
+
+# A natural 20 or 1 is on the line their roll makes (core/naturals.gd): the heart it gets by itself.
+func _naturals() -> void:
+	load("res://core/dice_feats.gd").share(["marble"])  # (a 1 and a 20 in one fight earn it: its card would come over a later question)
+	RollPad.set_real_dice(true)
+	var net = Net.get_net(self)
+	var me := fighter()
+	var sh := await shown(net, me)
+	fresh(net)
+	var line := func() -> Array:
+		var l: Array = net.combat_log.filter(func(e): return str(e.get("k", "")) in ["hit", "check"])
+		return [l.size(), load("res://core/naturals.gd").of(net, l[-1]).map(func(x): return x.n) if l.size() else []]
+	net.combat_log = []
+	go(sh.rail_attack.bind(atk(me, "Longsword")))
+	await roll(await up(RollBox))
+	await type_in("1")
+	ok("a 1 to hit: the attack ends", await ended())
+	await _frames(8)
+	ok("…a miss in History, with their natural 1", line.call() == [1, [1]], [line.call(), net.combat_log])
+	go(sh._roll_check.bind("Athletics", 5))
+	await roll(await up(RollBox))
+	await type_in("20")
+	await ended()
+	await _frames(8)
+	ok("a check: a natural 20", line.call() == [2, [20]], net.combat_log.slice(-1))
+	sh._log_id = str(net.combat_log[-1].id)  # (something could still help that one: its line had its id first)
+	sh._status_set("conc", "Bless")
+	go(sh._conc_roll.bind([4], 2))
+	await roll(await up(RollBox))
+	await type_in("1")
+	await ended()
+	await _frames(8)
+	ok("a concentration save is in History too: a line of its own, a natural 1, what it came to", line.call() == [3, [1]] and str(net.combat_log[-1].get("said", "")) == "Bless ends", net.combat_log.slice(-2))
+	RollPad.set_real_dice(false)
+	net.combat_log = []
 	await done_with(sh)
 
 func slots(c: Dictionary, lv: int) -> int:

@@ -157,7 +157,7 @@ func _unit() -> void:
 	_hit("c1", {"k": "roll", "who": "Eri", "dev": "dev-eri", "rolls": [{"t": "Stealth d20 (20) + 7 = 27, natural 20!", "d": 20}]})
 	ok("…a check's too", d._moments.size() == 1 and d._moments[0].who.name == "Eri", d._moments)
 	d._moments.clear()
-	ok("a name that isn't at the table now: the line's", d._name_of("dev-gone", "Fire Bolt (Mira)") == "Mira")
+	ok("a name that isn't at the table now: the line's", load("res://core/naturals.gd").name_of(net, "dev-gone", "Fire Bolt (Mira)") == "Mira")
 	_hit("h2", twenty.merged({"dev": net.my_id(), "by_dev": net.my_id(), "from": "Vampire"}, true))
 	_hit("h3", twenty.merged({"dm_only": true}, true))
 	_hit("h4", {"from": "Eri", "dev": "dev-eri", "rolls": [{"t": "to hit d20 (19) + 5 = 24", "d": 19}, {"t": "CON save d20 (20) = 20", "dm": true, "d": 20}]})

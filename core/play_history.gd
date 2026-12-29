@@ -23,8 +23,9 @@
 #   art {key, file} (a creature's picture that isn't the app's own, put beside the file)
 #   tok {tk, type} (a token new or changed; type: "undead", "beast", in the DM's)  move {id, c, r}  gone {id}
 #   fight {f} (the turn order: round, whose turn)
-#   log {e, w: [title, the line under it], hurt, hard} (an entry, new or changed: same id = changed; w: as the History
-#     says it; hurt: "Bloodied" or "Barely standing" after it; hard: light, solid, heavy or huge for the target's size)
+#   log {e, w: [title, the line under it], hurt, hard, nat} (an entry, new or changed: same id = changed; w: as the History
+#     says it; hurt: "Bloodied" or "Barely standing" after it; hard: light, solid, heavy or huge for the target's size;
+#     nat: [{by: a player, n: 20 or 1}], their natural 20 or 1: the gold or cracked heart, core/naturals.gd)
 #   log_clear (the DM ended the fight)              end
 # PlayHistory.read(path) → the events; state_at(events, t) → the table as it stood then.
 extends Node
@@ -35,6 +36,7 @@ const Walls := preload("res://core/walls.gd")
 const Things := preload("res://core/things.gd")
 const Clock := preload("res://core/clock.gd")
 const Hurt := preload("res://core/hurt.gd")
+const Naturals := preload("res://core/naturals.gd")
 const MapPrep := preload("res://core/map_prep.gd")
 const Monsters := preload("res://core/monsters.gd")
 const SeenWalls := preload("res://core/seen_walls.gd")
@@ -480,6 +482,9 @@ func _check_log() -> void:
 					for x2 in [["hurt", Hurt.of_line(e)], ["hard", Hurt.hard_of(e)]]:
 						if x2[1] != "":
 							line[x2[0]] = x2[1]
+				var nats := nat_of(_net(), e)
+				if nats.size():
+					line["nat"] = nats
 			_put(line)
 
 const PLAIN := {"danger": Color.WHITE, "success": Color.WHITE, "accent": Color.WHITE, "text": Color.WHITE, "text2": Color.WHITE}
@@ -489,6 +494,10 @@ const LINE := ["id", "k", "at", "from", "to", "who", "dev", "by_dev", "to_dev", 
 	"fx", "taken", "crit", "nat1", "miss", "saved", "down", "dead", "undone", "in", "shape", "feet", "c", "r", "fc", "fr", "mx", "my", "ax", "ay", "dx", "dy", "w", "bx", "by", "bn",
 	"art", "glow", "auras", "total", "d", "got", "temp", "up", "dies"]
 const MARK := ["id", "k", "at", "by", "dev", "of", "about", "people", "way", "text", "late", "undone"]  # a heart's (ui/moments.gd)
+
+# A player's natural 20 or 1 on a line, its heart in the History by itself (core/naturals.gd).
+static func nat_of(net, e: Dictionary) -> Array:
+	return Naturals.of(net, e).map(func(x): return {"by": x.by, "n": x.n})
 
 # A line as a player's copy has it, {} for one the player's History doesn't show (ui/combat_log.gd).
 static func for_player(e: Dictionary) -> Dictionary:

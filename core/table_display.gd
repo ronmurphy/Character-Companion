@@ -27,6 +27,7 @@ extends Node
 
 const DmDock := preload("res://ui/dm_dock.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
+const Naturals := preload("res://core/naturals.gd")
 const APP := "charcompanion-display"
 static var _shift: int = int(OS.get_environment("CC_TABLE_PORTS")) if OS.get_environment("CC_TABLE_PORTS").is_valid_int() else 0
 static var PORT: int = 47240 + _shift
@@ -397,7 +398,8 @@ func _history(first := false) -> void:
 		var id := str(e.get("id", ""))
 		var to := str(e.get("to_dev", ""))
 		var down: bool = str(e.get("k", "")) == "hit" and e.get("down", false) == true and to != "" and e.get("undone", false) != true
-		var nat := _natural(e)
+		var twenty := Naturals.of(net, e).filter(func(x): return x.n == 20)
+		var nat := twenty.size() > 0
 		var was: Dictionary = _told.get(id, {"down": false, "nat": false})
 		var fell: bool = down and not was.down and not _fell.has(to)
 		var fresh: bool = not _told.has(id)
@@ -407,29 +409,10 @@ func _history(first := false) -> void:
 		if first or not on or e.get("dm_only", false) == true or (fresh and net.line_age(e) > 60.0):
 			continue
 		if nat and not was.nat and by_itself("nat20"):
-			var dev := _roller(e)
-			_moment("nat20", _player(dev, _name_of(dev, str(e.get("from", e.get("who", "?"))))))
+			_moment("nat20", _player(str(twenty[0].dev), str(twenty[0].by)))
 		if fell and by_itself("down"):
-			_moment("down", _player(to, _name_of(to, str(e.get("to", "?")))))
+			_moment("down", _player(to, Naturals.name_of(net, to, str(e.get("to", "?")))))
 	_mark()
-
-# A player's own d20 that came up 20 (not the DM's: those dice are the DM's alone).
-func _natural(e: Dictionary) -> bool:
-	var dev := _roller(e)
-	if dev == "" or dev == str(net.dm_device()) or e.get("undone", false) == true or not (e.get("rolls") is Array):
-		return false
-	return e.rolls.any(func(r): return r is Dictionary and r.get("dm", false) != true and (int(r.get("d", 0)) == 20 or str(r.get("t", "")).contains("natural 20")))
-
-# Whose roll a line is: an attack's says by_dev (ui/hit_card.gd _dm_log), a check's or a save's dev.
-func _roller(e: Dictionary) -> String:
-	return str(e.get("by_dev", "")) if str(e.get("by_dev", "")) != "" else str(e.get("dev", ""))
-
-# A player's name: an attack's line says "Scimitar (Eri)".
-func _name_of(dev: String, said: String) -> String:
-	for p in net.players():
-		if dev != "" and str(p.get("id", "")) == dev:
-			return str(p.get("name", said))
-	return said.get_slice(" (", said.get_slice_count(" (") - 1).trim_suffix(")") if said.ends_with(")") else said
 
 # Back on their feet: the next fall is a new one.
 func _got_up() -> void:

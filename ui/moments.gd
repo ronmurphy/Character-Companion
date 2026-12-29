@@ -13,6 +13,8 @@ extends Control
 const K := preload("res://ui/kit.gd")
 const People := preload("res://ui/moment_people.gd")
 const COL := Color("#e8506e")
+const GOLD := Color("#e6b34c")  # a natural 20's; on a light theme deeper, its words the most
+const GOLD_LIGHT := [Color("#b97c12"), Color("#875a04")]
 const TEXT_MAX := 160
 const LATEST := 3
 
@@ -97,10 +99,21 @@ static func take_off(table, id: String) -> void:
 		return  # the DM cleared the History meanwhile: nothing to take off, and no empty line in it
 	table.log_put({"id": id, "undone": true})
 
-# The heart for a bar or a line: filled, or an outline (nobody's yet).
-static func heart(theme: Dictionary, fn: Callable, on := true, sz := 20.0, pad := [10, 5, 10, 5]) -> Control:
-	var p := K.P({"fill": Color(COL, 0.14) if on else Color(theme.text, 0.04), "radius": 12, "border": Color(COL, 0.7) if on else Color(theme.text2, 0.35), "bw": 1.0},
-		K.center_v(K.glyph("hp" if on else "heart_o", COL if on else theme.text2, sz, 0.86)), pad)
+# A player's natural 20 or 1 has a heart by itself (core/naturals.gd): gold, or grey and cracked. Red is for the ones people tap.
+static func nat_col(theme: Dictionary, n: int, words := false) -> Color:
+	if n != 20:
+		return theme.text2
+	return GOLD if (theme.text as Color).get_luminance() > 0.5 else GOLD_LIGHT[1 if words else 0]
+
+static func nat_key(n: int) -> String:
+	return "hp" if n == 20 else "heart_broken"
+
+# The heart for a bar or a line: filled, or an outline (nobody's yet). nat: 20 or 1, the line's own by itself.
+static func heart(theme: Dictionary, fn: Callable, on := true, sz := 20.0, pad := [10, 5, 10, 5], nat := 0) -> Control:
+	var col: Color = COL if on else (nat_col(theme, nat) if nat > 0 else theme.text2)
+	var lit := on or nat > 0
+	var p := K.P({"fill": Color(col, 0.14) if lit else Color(theme.text, 0.04), "radius": 12, "border": Color(col, 0.7) if lit else Color(theme.text2, 0.35), "bw": 1.0},
+		K.center_v(K.glyph("hp" if on else (nat_key(nat) if nat > 0 else "heart_o"), col, sz, 0.86)), pad)
 	p.name = "Heart"
 	K.on_tap(p, fn)
 	p.mouse_filter = Control.MOUSE_FILTER_STOP

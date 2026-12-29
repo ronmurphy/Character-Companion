@@ -1,7 +1,7 @@
 # Pictures of the heart on a moment (ui/moments.gd, the user's picks of 2026-12-24): a player's bar on their
 # turn, on another's, folded; the card; the History with hearts (a player's and the DM's); the table's menu.
 # godot-offscreen.sh 1600x1000 env HOME=/tmp/x … godot --path . -s res://tests/render_moments.gd -- OUT.png WHAT WxH [SCALE] [THEME]
-# WHAT: turn surge busy wait fold down card some history historydm menu listwait tablecard nights nightsdm. W x H in the app's units; SCALE 2 for a sharper picture.
+# WHAT: turn surge busy wait fold down card some history historydm naturals naturalsdm menu listwait tablecard nights nightsdm. W x H in the app's units; SCALE 2 for a sharper picture.
 extends SceneTree
 
 const K := preload("res://ui/kit.gd")
@@ -77,7 +77,18 @@ func _run() -> void:
 			{"id": "m2", "k": "mark", "by": "Holt", "dev": "dev-holt", "of": "l5", "about": "Longsword (Holt) → Bandit", "text": "right through the soup pot"},
 			{"id": "m3", "k": "mark", "by": "Mira", "dev": "dev-mira", "of": "l5", "about": "Longsword (Holt) → Bandit", "text": ""},
 			{"id": "m4", "k": "mark", "by": "Holt", "dev": "dev-holt", "of": "", "text": "the cat knocked the dice off the table"}])
-	var on_map := what in ["history", "historydm", "menu", "listwait"]
+	if what.begins_with("naturals"):  # a natural 20 or 1: a heart by itself (core/naturals.gd)
+		net.combat_log = [
+			{"id": "n1", "k": "hit", "from": "Longsword (Eri)", "by_dev": "dev-eri", "to": "Bandit", "to_id": "g1", "art": "bandit", "miss": true, "monster": true, "rolls": [CL.roll("to hit", "d20 (6) + 5 = 11").merged({"d": 6})]},
+			{"id": "n2", "k": "heal", "who": "Holt", "to": "Eri", "what": "Cure Wounds", "n": 5, "got": 5, "hp": 16, "hp_max": 31, "to_dev": "dev-eri"},
+			{"id": "n3", "k": "check", "who": "Mira", "dev": "dev-mira", "what": "Stealth", "total": 4, "nat": 1, "rolls": [CL.roll("", "d20 (1) + 3 = 4  natural 1")]},
+			{"id": "n4", "k": "hit", "from": "Longsword (Eri)", "by_dev": "dev-eri", "to": "Bandit Captain", "to_id": "g2", "art": "bandit-captain", "taken": 14, "type": "slashing", "monster": true, "hp": 16, "hp_max": 52,
+				"rolls": [CL.roll("to hit", "d20 (20) + 5 = 25  natural 20!").merged({"d": 20}), CL.roll("damage", "2d8 (6, 5) + 3 = 14 slashing")]},
+			{"id": "n5", "k": "hit", "from": "Longsword (Holt)", "by_dev": "dev-holt", "to": "Bandit Captain", "to_id": "g2", "art": "bandit-captain", "taken": 16, "type": "slashing", "monster": true, "hp": 0, "hp_max": 52, "down": true,
+				"rolls": [CL.roll("to hit", "d20 (20) + 5 = 25  natural 20!").merged({"d": 20})]},
+			{"id": "m1", "k": "mark", "by": "Holt", "dev": "dev-holt", "of": "n2", "people": ["Holt"], "way": "said", "text": "Walk it off."},
+			{"id": "m2", "k": "mark", "by": "Mira", "dev": "dev-mira", "of": "n5", "people": ["Holt"], "way": "did", "text": "right through the soup pot"}]
+	var on_map := what in ["history", "historydm", "naturals", "naturalsdm", "menu", "listwait"]
 	var bg := ColorRect.new()
 	bg.color = t.bg.fill
 	K.full(bg)
@@ -151,9 +162,11 @@ func _run() -> void:
 			await process_frame
 		ms.table_card()
 	match what:
-		"history", "historydm":
+		"history", "historydm", "naturals", "naturalsdm":
 			CL.toggle(mv)
 			mv._rebuild_bar()
+			if what.begins_with("naturals"):
+				tu.hide()  # (the app folds the turn order away as the History opens)
 		"menu": mv._table_menu()
 		"card", "some", "typing":
 			var c: Control = load("res://ui/moments.gd").open(self, t, net)

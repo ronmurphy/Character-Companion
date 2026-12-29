@@ -2937,9 +2937,9 @@ func _stable_roll(e: Dictionary) -> void:
 	net.turn["rolls"] = int(net.turn.get("rolls", 0)) + 1  # rolled: the turn lock, as an attack's roll
 	var won := int(r[1]) >= 10
 	if won:
-		net.send_stable(str(e.get("dev", "")), net.char_name(ch), "Medicine %d vs DC 10" % int(r[1]))
+		net.send_stable(str(e.get("dev", "")), net.char_name(ch), "Medicine %d vs DC 10" % int(r[1]), int(r[2]))
 	else:
-		net.log_put({"k": "fight", "text": "%s tried to stabilize %s: Medicine %d, DC 10." % [net.char_name(ch), nm, int(r[1])], "at": Time.get_unix_time_from_system()})
+		net.log_put({"k": "fight", "text": "%s tried to stabilize %s: Medicine %d, DC 10." % [net.char_name(ch), nm, int(r[1])], "nat": int(r[2]), "roller": net.my_id(), "who": net.char_name(ch), "at": Time.get_unix_time_from_system()})
 	sh._toast("Stabilize %s" % nm, r[3] + [[r[0], sh.t.text], ["%s is stable: no more death saves." % nm if won else "Not this time (DC 10).", sh.t.success if won else sh.t.danger]], [[str(r[1]), sh.t.text]])
 	net.turn_changed.emit()
 
@@ -3267,7 +3267,7 @@ func _escape_roll(sk: Dictionary) -> void:
 	sh._toast(nm + ": escape the grapple", r[3] + [[r[0], sh.t.text]], [[str(r[1]), sh.t.accent]])
 	var me: Dictionary = net.my_entry()
 	net.log_put({"k": "fight", "text": "%s tries to get free: %s %d." % [str(me.get("name", net.char_name(ch))), nm, int(r[1])], "dev": net.device_id(),
-		"free": {"id": str(me.get("id", "")), "ab": nm, "tot": int(r[1])}, "at": Time.get_unix_time_from_system()})
+		"free": {"id": str(me.get("id", "")), "ab": nm, "tot": int(r[1])}, "nat": int(r[2]), "who": net.char_name(ch), "at": Time.get_unix_time_from_system()})
 	net.turn_changed.emit()
 
 # Grapple and Shove (core/grapple.gd): each takes one attack of the Attack action, at a creature
@@ -3326,6 +3326,7 @@ func _grapple_go(what: String, how: String, tg: Dictionary, size: int) -> void:
 		if r.is_empty() or not is_instance_valid(sh):
 			return  # tapped away: no roll, nothing used
 		e["roll"] = int(r[1])
+		e["nat"] = int(r[2])
 		e["ath"] = int(ath.total)  # the monster's escape is a contest with it (ui/hit_card.gd grapple_escape)
 		sh._toast("Athletics: " + title, r[3] + [[r[0], sh.t.text], [Grapple.words(e)[1].get_slice(": ", 1), sh.t.text2]], [[str(r[1]), sh.t.accent]])
 	net.swung({"name": what})  # not a light weapon (the off-hand attack's reminder)

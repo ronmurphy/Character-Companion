@@ -75,6 +75,9 @@ func _initialize() -> void:
 	net.fight_op({"op": "init", "id": "sela", "total": 17, "d": 14})
 	var il: Dictionary = net.combat_log[-1]
 	ok("a player's initiative: its d20 and bonus", str(il.get("text", "")) == "Sela: initiative 17." and CL.roll_lines(il, false) == ["initiative d20 (14) + 3 = 17"], il)
+	net.fight_op({"op": "init", "id": "sela", "total": 23, "d": 20})
+	var nl: Array = load("res://core/naturals.gd").of(net, net.combat_log[-1])
+	ok("…a 20: her heart, by her name", nl.size() == 1 and nl[0].dev == "dev1" and nl[0].by == "Sela" and nl[0].n == 20, [nl, net.combat_log[-1]])
 	net.fight_op({"op": "init", "id": "sela", "total": 12, "d": 0})
 	ok("a total the DM typed: no dice line", CL.roll_lines(net.combat_log[-1], true).is_empty(), net.combat_log[-1])
 
@@ -97,6 +100,7 @@ func _initialize() -> void:
 	var sl: Dictionary = net.log_entry("ar1")
 	var srl: Array = CL.roll_lines(sl, false)
 	ok("…the number given is the save, in History with the DC", srl.size() == 1 and str(srl[0]).begins_with("DEX save d20 (12)") and str(srl[0]).ends_with("vs DC 15"), sl)
+	ok("…and the d20 itself, for a natural 20 or 1 (core/naturals.gd)", int(sl.get("save_roll", {}).get("d", 0)) == 12, sl)
 	var hidden := {"k": "hit", "save_roll": CL.roll("DEX save", "d20 (12) + 2 = 14", "DC 15", false)}
 	ok("a DC the DM hid: not on the players' screens", CL.roll_lines(hidden, false) == ["DEX save d20 (12) + 2 = 14"] and CL.roll_lines(hidden, true)[0].ends_with("vs DC 15"))
 

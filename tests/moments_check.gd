@@ -10,6 +10,7 @@ const CombatLog := preload("res://ui/combat_log.gd")
 const Fight := preload("res://core/fight.gd")
 const Themes := preload("res://ui/themes.gd")
 const PlayHistory := preload("res://core/play_history.gd")
+const Naturals := preload("res://core/naturals.gd")
 
 var fails := 0
 var net
@@ -184,6 +185,65 @@ func _people(ch: Dictionary, t: Dictionary, me: String) -> void:
 	K.keyboard_fake = -1.0
 	root.size = was[0]
 	root.content_scale_size = was[1]
+
+# ---------- 6. A natural 20 or 1 by itself (core/naturals.gd; the user's pick B, 2026-12-28) ----------
+func nat(e: Dictionary) -> Array:
+	return Naturals.of(net, e).map(func(x): return [x.by, x.n])
+
+func _naturals(ch: Dictionary, t: Dictionary, me: String) -> void:
+	crowd(ch, me)
+	var hit := func(d: int, end := "", more := {}) -> Dictionary:
+		return {"id": "h", "k": "hit", "from": "Longsword (Eri)", "to": "Goblin 2", "by_dev": "dev-1", "monster": true, "taken": 14, "type": "slashing",
+			"rolls": CombatLog.clean_rolls([CombatLog.roll("to hit", "d20 (%d) + 5 = %d%s" % [d, d + 5, end]).merged({"d": d}), CombatLog.roll("damage", "2d8 (6, 5) + 3 = 14 slashing")])}.merged(more, true)
+	eq("an attack's 20 and 1, not its 19; the d20 comes over the net", [nat(hit.call(20, "  natural 20!")), nat(hit.call(1, "  natural 1")), nat(hit.call(19))], [[["Eri", 20]], [["Eri", 1]], []])
+	eq("Stroke of Luck made the 1 a hit: no cracked heart", nat(hit.call(2, "  natural 1")), [])
+	var old: Dictionary = hit.call(20, "  natural 20!")
+	for r in old.rolls:
+		r.erase("d")
+	eq("from an older app: its words", nat(old), [["Eri", 20]])
+	old.rolls = [CombatLog.roll("", "Lucky: a natural 1 is rolled again"), CombatLog.roll("to hit", "d20 (10) + 5 = 15")]
+	eq("…a rule that talks of a natural 1 isn't one, nor a 10", nat(old), [])
+	eq("taken back: none", nat(hit.call(20, "", {"undone": true})), [])
+	eq("the DM's dice: none", [nat(hit.call(20, "", {"by_dev": "dev-dm"})), nat({"k": "check", "who": "Goblin 1", "what": "Hide", "total": 26, "d": 20}),
+		nat({"k": "hit", "from": "Goblin 1", "to": "Eri", "to_dev": "dev-1", "rolls": [CombatLog.roll("to hit", "d20 (20) + 4 = 24  natural 20!", "", false, true)]})], [[], [], []])
+	eq("a player's save against a monster's spell, and a spell of another's", [nat({"k": "hit", "from": "Goblin 1", "to": "Kas", "to_dev": "dev-2", "save_roll": {"t": "DEX save d20 (1) + 2 = 3", "d": 1}}),
+		nat({"k": "hit", "from": "Eri's Fireball", "to": "Kas", "to_dev": "dev-2", "by_dev": "dev-1", "save_roll": {"t": "x", "d": 20}})], [[["Kas", 1]], [["Kas", 20]]])
+	eq("a check, one the DM asked for, a death save, initiative", [nat({"k": "check", "who": "Kas", "dev": "dev-2", "total": 4, "nat": 1}), nat({"k": "check", "who": "Kas", "dev": "dev-2", "total": 23, "d": 20, "ask": true}),
+		nat({"k": "dsave", "who": "Kas", "dev": "dev-2", "d": 20}), nat({"k": "fight", "text": "Kas: initiative 22.", "nat": 20, "roller": "dev-2", "who": "Kas"})],
+		[[["Kas", 1]], [["Kas", 20]], [["Kas", 20]], [["Kas", 20]]])
+	eq("a check that came to 20 isn't one", nat({"k": "check", "who": "Kas", "dev": "dev-2", "total": 20, "nat": 0}), [])
+	eq("somebody gone home: the line's name", nat(hit.call(20, "", {"by_dev": "dev-gone", "from": "Fire Bolt (Mira)"})), [["Mira", 20]])
+
+	# In the History, as every device draws it: nothing of its own was sent.
+	net.combat_log = [hit.call(20), {"id": "s", "k": "check", "who": "Kas", "what": "Stealth", "dev": "dev-2", "total": 4, "nat": 1},
+		{"id": "p", "k": "check", "who": "Kas", "what": "Perception", "dev": "dev-2", "total": 14, "nat": 0},
+		{"id": "z", "k": "check", "who": "Kas", "what": "Arcana", "dev": "dev-2", "total": 24, "nat": 20, "dm_only": true}]
+	var mv: Control = load("res://ui/map_view.gd").new().setup(ch, t)
+	root.add_child(mv)
+	mv.size = Vector2(1200, 800)
+	await frames()
+	CombatLog.toggle(mv)
+	await frames()
+	var log_: Node = mv.get_node("CombatLog")
+	var nats := func() -> Array: return log_.find_children("Natural*", "", true, false).filter(func(c): return not c.is_queued_for_deletion()).map(func(c): return labels(c))
+	eq("under their lines, the newest first; not the DM's own line", nats.call(), ["Kas: natural 1", "Eri: natural 20"])
+	eq("…and no line of their own", net.combat_log.size(), 4)
+	Moments.put(net, "h", "right through the pot")
+	log_.queue_free()
+	await frames()
+	CombatLog.toggle(mv)
+	await frames()
+	log_ = mv.get_node("CombatLog")
+	ok("a heart tapped on it too: both", "Eri: natural 20 | Holt: right through the pot" in labels(log_), labels(log_))
+	Moments.open(self, t, net, "h")
+	await frames()
+	ok("…and only the tapped one can be taken off", str(Moments.mine(net, "h").get("text", "")) == "right through the pot" and "Take the heart off" in labels(card()), labels(card()))
+	card().close()
+	mv.queue_free()
+	await frames()
+
+	# In the night's file, for the group's comic.
+	eq("the file's line says whose, and which", PlayHistory.nat_of(net, net.combat_log[0]), [{"by": "Eri", "n": 20}])
 
 func _run() -> void:
 	var dir: String = OS.get_cmdline_user_args()[0]
@@ -396,6 +456,7 @@ func _run() -> void:
 		tu.queue_free()
 		await frames()
 	await _people(ch, t, me)
+	await _naturals(ch, t, me)
 	net.role = ""
 	print("%d failed" % fails)
 	quit(1 if fails else 0)

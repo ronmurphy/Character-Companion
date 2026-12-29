@@ -1362,6 +1362,7 @@ func _conc_roll(hits: Array, bonus: int) -> void:
 			return
 		await _dice_wait()
 		kept = int(r[1]) >= dc
+		_check_said("Concentration save", r, {"said": ("keeps %s" if kept else "%s ends") % conc})
 		last = int(r[1])
 		lines += r[3] + [[r[0], t.text], ["DC %d: %s" % [dc, ("you keep " + conc) if kept else (conc + " ends")], t.success if kept else t.danger]]
 		if not kept:
@@ -3245,6 +3246,7 @@ static func _kept(r: Dictionary, n: int) -> String:
 # advantage says to roll two and keep the higher. [] when the player tapped away (no roll).
 # extra: "adv" or "dis" the roll's own (a skill's, core/grapple.gd athletics).
 func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more := {}) -> Array:
+	_log_id = ""  # (an earlier roll's line, when something could still help that one)
 	# An ally's Help on my next check (core/fight.gd help_check_for).
 	var hc := _help_check(kind, title, ab)
 	if not hc.is_empty():
@@ -3384,7 +3386,7 @@ func _again_ask(q: Dictionary, opts: Array) -> void:
 	var net = _table()
 	if q.get("logs", false) and int(q.get("dc", 0)) <= 0 and net != null and net.role != "" and opts.any(func(o): return o.failed):
 		_log_id = net.new_id()
-		_check_said(str(q.title), [Again.said(q) + " = %d" % Again.total(q), Again.total(q), int(q.d), []])
+		_check_said(str(q.title), [Again.said(q) + " = %d" % Again.total(q), Again.total(q), 0, []])  # (0: its natural 20 or 1 is told with what it comes to)
 	var had := {"n": (q.get("used", []) as Array).size()}
 	var up := {}
 	await AgainUi.offer(get_tree(), t, ch, q, func(box: Control): up["h"] = _sheet(box), func():
@@ -3785,6 +3787,7 @@ func _check_said(title: String, r: Array, more := {}) -> void:
 	_dice_go()
 	var e := {"k": "check", "who": str(U.dg(ch, "identity").get("name", "")), "what": title, "total": int(r[1]), "dev": net.my_id(),
 		"rolls": _said_rolls(r[3] + ([[more.note]] if str(more.get("note", "")) != "" else [])) + [CombatLog.roll("", str(r[0]))], "at": Time.get_unix_time_from_system()}
+	e["nat"] = int(r[2]) if int(r[2]) in [1, 20] else 0  # its heart (core/naturals.gd)
 	for k in ["said", "cost"]:
 		if str(more.get(k, "")) != "":
 			e[k] = str(more[k])
@@ -3873,7 +3876,7 @@ func _nat1_said(what: String, h: Array, at := {}, mine := true) -> void:
 		_studied_miss(net, {"to_id": str(tg.get("id", "")), "nat1": true})
 	_dice_go()
 	_hand.then(net.log_put.bind({"k": "hit", "from": "%s (%s)" % [what, str(U.dg(ch, "identity").get("name", ""))], "to": str(tg.get("name", "")), "art": str(tg.get("art", "")),
-		"monster": true, "miss": true, "undone": false, "rolls": _hit_rolls(h), "at": Time.get_unix_time_from_system()}))
+		"monster": true, "miss": true, "undone": false, "rolls": _hit_rolls(h), "roller": net.my_id(), "at": Time.get_unix_time_from_system()}))
 
 # Lines as the sheet's message shows them ([[text, Color]...]) as roll lines.
 static func _said_rolls(lines: Array) -> Array:
@@ -10184,7 +10187,7 @@ func _stop_check(what: String, on: String, level: int, ab: String) -> bool:
 	_toast(what, r[3] + [[r[0], t.text], ["DC %d: %s." % [dc, end], t.success if won else t.danger]], [[str(r[1]), t.success if won else t.danger]])
 	var net = _table()
 	if net != null and net.role != "":
-		net.log_put({"k": "fight", "text": "%s's %s%s: %d against DC %d, %s." % [net.char_name(ch), what, (" on " + on) if on != "" else "", int(r[1]), dc, end], "at": Time.get_unix_time_from_system()})
+		net.log_put({"k": "fight", "text": "%s's %s%s: %d against DC %d, %s." % [net.char_name(ch), what, (" on " + on) if on != "" else "", int(r[1]), dc, end], "nat": int(r[2]), "roller": net.my_id(), "who": net.char_name(ch), "at": Time.get_unix_time_from_system()})
 	return won
 
 # Blink, as your turn ends (core/table_net.gd _blink_turn): a d20, gone on 11 or higher; 2024 a d6, on 4 to 6.
@@ -11401,6 +11404,7 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 		var r: Array = await _d20("check", ab, int(U.dg(s.checks, ab).get("total", 0)), "%s check: DC %d" % [str(Rules.FULL.get(ab, "ability")).capitalize(), dc], "", {"dc": dc})
 		if r.is_empty():
 			return
+		_check_said("%s: %s check" % [str(o.item), str(Rules.FULL.get(ab, "ability")).capitalize()], r, {"said": "it can be cast" if int(r[1]) >= dc else "the scroll crumbles"})
 		if int(r[1]) < dc:
 			_item_failed(o, "the scroll failed")
 			_toast(str(o.item), r[3] + [[r[0], t.text], ["Under DC %d: the spell fades from the scroll, and the scroll crumbles." % dc, t.danger]], [[str(r[1]), t.danger]])

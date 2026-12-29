@@ -3213,13 +3213,13 @@ func _buff_in(from: String, r) -> void:
 # Stabilize (a DC 10 Wisdom (Medicine) check) or Spare the Dying, from another player (ui/turn_ui.gd
 # _stable_list, spare_the_dying; both years' free rules): the downed player's own device makes them
 # Stable (three successes: no more death saves, still at 0 HP). Waits for a device that's away.
-func send_stable(dev: String, by: String, how: String) -> void:
+func send_stable(dev: String, by: String, how: String, nat := 0) -> void:
 	if dev != "":
-		_route(dev, {"t": "stable", "by": by.substr(0, 40), "how": how.substr(0, 60)})
+		_route(dev, {"t": "stable", "by": by.substr(0, 40), "how": how.substr(0, 60), "nat": nat})
 
 # from: the device that sent it, told when this one isn't down (Spare the Dying outside a fight
 # lists every player in reach: ui/turn_ui.gd _spare_out).
-func _stable_in(by: String, how: String, from := "") -> void:
+func _stable_in(by: String, how: String, from := "", nat := 0) -> void:
 	if ch.is_empty() or is_dm_profile(ch):
 		return
 	var Play = load("res://core/play.gd")
@@ -3233,7 +3233,7 @@ func _stable_in(by: String, how: String, from := "") -> void:
 	_saved()
 	# stab, to_dev, was: the DM's Undo puts the death saves back (fix_stable).
 	log_put({"k": "fight", "text": "%s stabilized %s%s." % [by if by != "" else "A friend", char_name(ch), (" (%s)" % how) if how != "" else ""], "at": Time.get_unix_time_from_system(),
-		"stab": true, "to_dev": my_id(), "was": [int(was.success), int(was.fail)]})
+		"stab": true, "to_dev": my_id(), "was": [int(was.success), int(was.fail)]}.merged({"nat": nat, "roller": from, "who": by if by != "" else "A friend"} if nat in [1, 20] else {}))
 	if is_inside_tree():
 		_tell_sheets(0)
 		load("res://ui/hit_card.gd").note(get_tree(), ch, "%s stabilized you: no more death saves. You're still unconscious at 0 HP, until someone heals you." % (by if by != "" else "A friend"), "Stable", false)
@@ -3560,7 +3560,7 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				say("rest_offer", "The DM: %s passed. Take a %s rest?" % ["the hours have" if lg else "an hour has", "long" if lg else "short"], 0.0, {"long": lg})
 		"stable":
 			# Another player stabilized this one (send_stable).
-			_stable_in(str(m.get("by", "")).substr(0, 40), str(m.get("how", "")).substr(0, 60), from)
+			_stable_in(str(m.get("by", "")).substr(0, 40), str(m.get("how", "")).substr(0, 60), from, int(m.get("nat", 0)))
 		"stable_no":
 			# The one this device tried to stabilize wasn't down (_stable_in).
 			var st := str(m.get("state", ""))
@@ -4562,7 +4562,7 @@ func take_hit(h: Dictionary) -> void:
 			var si := int(h.get("_bi", 0))  # a Bardic Inspiration die
 			e["save_roll"] = load("res://ui/combat_log.gd").roll("%s save" % sab.to_upper(), "d20 (%d%s) %s %d%s%s%s = %d" % [sd, (", " + str(h.get("save_how", ""))) if str(h.get("save_how", "")) != "" else "",
 				"+" if sb >= 0 else "−", absi(sb), (" + %d Bless" % s4) if s4 > 0 else "", ((" + %d Bardic Inspiration" % si) if si > 0 else "") + str(h.get("_more_said", "")),
-				(" + %d cover" % save_cover(h)) if save_cover(h) > 0 else "", sd + sb + s4 + si + int(h.get("_more", 0)) + save_cover(h)], "DC %d" % int(h.get("dc", 0)), not h.get("hide_dc", false))
+				(" + %d cover" % save_cover(h)) if save_cover(h) > 0 else "", sd + sb + s4 + si + int(h.get("_more", 0)) + save_cover(h)], "DC %d" % int(h.get("dc", 0)), not h.get("hide_dc", false)).merged({"d": sd})
 	if int(cut.get("n", 0)) > 0:
 		e["cut"] = int(cut.n)
 	log_put(e)
@@ -7392,6 +7392,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				if int(op.get("d", 0)) > 0:
 					var b := int(op.get("total", 0)) - int(op.d)
 					it["rolls"] = [load("res://ui/combat_log.gd").roll("initiative", "d20 (%d) %s %d = %d" % [int(op.d), "+" if b >= 0 else "−", absi(b), int(op.get("total", 0))])]
+					if str(e.get("dev", "")) != "":
+						it.merge({"nat": int(op.d), "roller": str(e.dev), "who": str(e.get("name", "?"))})
 				log_put(it)
 		"init_swap":
 			# 2024's Alert (core/fight.gd swap_with): the ally said yes at the table.

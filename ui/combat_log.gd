@@ -7,6 +7,7 @@ extends RefCounted
 const K := preload("res://ui/kit.gd")
 const TableNet := preload("res://core/table_net.gd")
 const Moments := preload("res://ui/moments.gd")
+const Naturals := preload("res://core/naturals.gd")
 const Hurt := preload("res://core/hurt.gd")
 
 static func toggle(mv) -> void:
@@ -164,6 +165,8 @@ static func clean_rolls(a) -> Array:
 	for r in a if a is Array else []:
 		if r is Dictionary and str(r.get("t", "")).strip_edges() != "" and out.size() < 10:
 			out.append(roll("", str(r.t).substr(0, 140), str(r.get("vs", "")).substr(0, 24), r.get("open", false) == true, r.get("dm", false) == true))
+			if int(r.get("d", 0)) >= 1 and int(r.d) <= 20:
+				out[-1]["d"] = int(r.d)  # the d20 itself (core/naturals.gd)
 	return out
 
 # The to-hit line's "vs AC 15" (the DM's device knows the AC).
@@ -446,6 +449,15 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 			var lb := K.L(ln, t.fb, 12, DICE_COL, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 			lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			wbox.add_child(K.HB(5, [K.center_v(K.icon("d20", Color(DICE_COL, 0.8), 11)), lb]))
+	# A player's natural 20 or 1: a heart by itself, gold or cracked (the user's pick B, 2026-12-28: "the two hearts
+	# say what was rolled visually"; mockups/shots/app/auto-heart-options.jpg).
+	var nats: Array = Naturals.of(net, e)
+	for x in nats:
+		var its := K.L("%s: natural %d" % [x.by, x.n], t.fb, 12, Moments.nat_col(t, x.n, true), HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		its.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var nh := K.HB(5, [K.center_v(K.glyph(Moments.nat_key(x.n), Moments.nat_col(t, x.n), 12, 0.9)), its])
+		nh.name = "Natural"
+		wbox.add_child(nh)
 	# Its hearts, with their words; the heart at its end adds one, or changes this player's own.
 	var is_mark := str(e.get("k", "")) == "mark"
 	var hearts: Array = [] if is_mark else Moments.marks(net, str(e.get("id", ""))).filter(func(m): return shown(m, dm))
@@ -520,7 +532,8 @@ static func _row(mv, e: Dictionary, net, dm: bool) -> Control:
 		inf.name = "Influence"
 		row.add_child(K.center_v(inf))
 	if not is_mark and str(e.get("id", "")) != "" and not (str(e.get("k", "")) == "fight" and str(e.get("text", "")).begins_with("Round ")):
-		row.add_child(K.center_v(Moments.heart(t, func(): Moments.open(mv.get_tree(), t, net, str(e.id)), hearts.size() > 0, 17.0, [9, 6, 9, 6])))
+		row.add_child(K.center_v(Moments.heart(t, func(): Moments.open(mv.get_tree(), t, net, str(e.id)), hearts.size() > 0, 17.0, [9, 6, 9, 6],
+			int(nats[0].n) if nats.size() else 0)))
 	elif is_mark and str(e.get("dev", "")) == net.my_id():
 		row.add_child(K.center_v(mv._chip(K.L("Change", t.fb, 12, t.text), func(): Moments.open(mv.get_tree(), t, net, "", str(e.id)))))
 	return row
