@@ -99,7 +99,8 @@ static func names_in(s: String) -> Array:
 			continue
 		var v := _find("(?i)level (\\d+)", m.get_string(2))
 		var sp := SrdSpells.find(n, "2014")  # (its name as the book writes it: Blindness/Deafness)
-		out.append({"name": str(sp.get("name", Monsters._title(n))), "lv": int(v.get_string(1)) if v != null else 0, "use": Monsters._title(n), "before": raw.contains("*") or m.get_string(2).contains("before combat") or m.get_string(2).contains("included in AC")})
+		out.append({"name": str(sp.get("name", Monsters._title(n))), "lv": int(v.get_string(1)) if v != null else 0, "use": Monsters._title(n), "before": raw.contains("*") or m.get_string(2).contains("before combat") or m.get_string(2).contains("included in AC"),
+			"no_conc": _find("(?i)\\bno concentration\\b", m.get_string(2)) != null})  # (2024's dragons, couatl and deva: their Shapechange)
 	return out
 
 # The level it's cast at: the slot's, the one its words give, else its own. 0: a cantrip.
@@ -119,7 +120,8 @@ static func grows(x: Dictionary, year: String) -> bool:
 static func action(x: Dictionary, year: String, slot := 0) -> Dictionary:
 	var sp := SrdSpells.find(str(x.name), year)
 	var lv := level(x, year, slot)
-	var out := {"name": str(x.name), "desc": words(sp), "spell": true, "year": year, "lv": lv, "conc": sp.get("concentration") == true, "time": str(sp.get("castingTime", "")), "times": 1}
+	var out := {"name": str(x.name), "desc": words(sp), "spell": true, "year": year, "lv": lv, "conc": sp.get("concentration") == true and x.get("no_conc", false) != true \
+		and not SrdSpells.NO_CONC.get(str(x.name), {}).get(year, []).any(func(s): return lv >= int(s[0])), "time": str(sp.get("castingTime", "")), "times": 1}
 	if sp.is_empty():
 		return out
 	var up := lv - int(sp.level)
@@ -128,8 +130,11 @@ static func action(x: Dictionary, year: String, slot := 0) -> Dictionary:
 	var feet := int(U.num(rg.get("feet")))
 	if sp.get("attack") != null:
 		var far: bool = str(sp.attack) != "melee"
+		var apart := not far and feet > 5  # Spiritual Weapon: it appears within range and strikes from there, its caster stays put
+		if apart:
+			out["apart"] = true
 		out["hit"] = int(x.hit)
-		out["desc"] = "%s Spell Attack: %+d to hit, %s, one target. " % ["Ranged" if far else "Melee", int(x.hit), "range %d ft." % feet if far else "reach 5 ft."] + out.desc
+		out["desc"] = "%s Spell Attack: %+d to hit, %s, one target. " % ["Ranged" if far else "Melee", int(x.hit), "range %d ft." % feet if far else ("reach %d ft. (from where it appears)" % (feet + 5) if apart else "reach 5 ft.")] + out.desc
 		out["times"] = SrdSpells.darts(sp, lv) if SrdSpells.MULTI.has(str(sp.name)) else 1
 	elif sp.get("save") != null and not str(sp.name) in NO_SAVE_NOW and (str(sp.get("damageWhen", "")) != "later" or str(sp.name) in SAVE_FIRST):
 		var rec := MonsterSaves.spell(str(x.name), year, lv, true)

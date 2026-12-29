@@ -223,6 +223,7 @@ CMD[monster_ways]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/monster_ways_check.g
 CMD[more_fold]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/more_fold_check.gd -- \$D"
 CMD[monster_hold]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/monster_hold_check.gd -- \$D"
 CMD[duet_1227m]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet_1227m_check.gd -- \$D"
+CMD[duet_1229]="CC_TABLE_PORTS=-26300 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet_1229_check.gd -- \$D"
 CMD[turn_start]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/turn_start_check.gd -- \$D"
 CMD[lasting]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/lasting_check.gd -- \$D"
 CMD[resave]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/resave_check.gd -- \$D"

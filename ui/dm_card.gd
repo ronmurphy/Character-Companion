@@ -2264,7 +2264,9 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 			send["dc_n"] = int(a.dc.n)
 			send["dc_ab"] = str(a.dc.ab)
 			send["half"] = saves_half(a)
-			send["from_it"] = _from_it(a)
+			send["from_it"] = _from_it(a) and not _no_cover(a)
+		elif not a.has("hit"):
+			send["no_attack"] = true  # Magic Missile, Power Word Kill: no roll to turn into a miss (core/reactions.gd for_hit)
 		_power_put(send, a, rec)
 		if a.has("hit"):
 			send["roll"] = tot
@@ -2300,7 +2302,7 @@ static func _power_put(send: Dictionary, a: Dictionary, rec: Dictionary) -> void
 		return
 	if a.get("spell", false) == true:
 		send["cast"] = {"year": str(a.get("year", ""))}
-	send.merge({"rec": rec, "where": MonsterSaves.where(a), "dc": true, "dc_n": int(rec.dc), "dc_ab": str(rec.ab).to_upper(), "from_it": _from_it(a)}, true)
+	send.merge({"rec": rec, "where": MonsterSaves.where(a), "dc": true, "dc_n": int(rec.dc), "dc_ab": str(rec.ab).to_upper(), "from_it": _from_it(a) and not _no_cover(a)}, true)
 	if int(send.dmg) <= 0:
 		send["only_save"] = true
 		send["half"] = false
@@ -2311,8 +2313,13 @@ static func _ac_said(ti: Dictionary, cov: int) -> String:
 
 # Whether a save's effect comes from the creature itself (a breath, a stomp), so cover is from it; one
 # from a point it picks (a mage's Fireball) has no place on the map: the DM's tap.
+# ("Hit points" and a "pointing finger" are no such point: Duet's list, 2026-12-29, #6. A wall stands where it's put.)
 static func _from_it(a: Dictionary) -> bool:
-	return not str(a.get("desc", "")).to_lower().contains("point")
+	return RegEx.create_from_string("(?i)(?<!hit )\\bpoints?\\b").search(str(a.get("desc", ""))) == null and not str(a.get("name", "")).begins_with("Wall of")
+
+# A spell whose save has no help from cover (Sacred Flame, both years), in its own words.
+static func _no_cover(a: Dictionary) -> bool:
+	return a.get("spell", false) == true and Cover.spell_ignores(load("res://core/srd_spells.gd").find(str(a.get("name", "")), str(a.get("year", "")))) > 0
 
 # A player's cover on the DEX save sent to them: {n, auto, dm}. The DM's tap is for the one it's
 # aimed at (cover_chip); the others asked have the map's.
@@ -2407,7 +2414,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": to_name,
 			"attack": str(send.attack), "dmg": int(d.dmg), "type": str(d.type), "parts": d.parts, "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
 			"rolls": send.get("rolls", []), "id": str(state.get("log_id", "")), "magic": send.get("magic", false),  # a miss line becomes this hit
-			"kind": str(send.get("kind", "")), "spell_hit": send.get("spell_hit", false) == true, "sees": sees_true(mv, tk), "cover": int(send.get("cover", 0)), "nat20": send.get("nat20", false) == true}.merged(seen_from(mv, tk, to_id))  # for its reactions (core/reactions.gd for_hit)
+			"kind": str(send.get("kind", "")), "spell_hit": send.get("spell_hit", false) == true, "sees": sees_true(mv, tk), "cover": int(send.get("cover", 0)), "nat20": send.get("nat20", false) == true}.merged(seen_from(mv, tk, to_id)).merged({"no_attack": true} if send.get("no_attack", false) else {})  # for its reactions (core/reactions.gd for_hit)
 		if send.get("dc", false) and not send.has("roll"):
 			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
 		_lowers(h, send, d.get("fail", false) == true)
@@ -2565,7 +2572,7 @@ static func send_parked(mv, tk: Dictionary, d: Dictionary) -> void:
 	var h := {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": str(send.to),
 		"attack": str(send.attack), "dmg": int(send.dmg), "type": str(send.type), "parts": hit_dmg(send).parts, "roll": int(send.get("roll", 0)), "ac": int(send.get("ac", 0)), "crit": send.get("crit", false),
 		"rolls": send.get("rolls", []), "id": str(send.get("log_id", "")), "magic": send.get("magic", false),
-		"kind": str(send.get("kind", "")), "spell_hit": send.get("spell_hit", false) == true, "cover": int(send.get("cover", 0)), "nat20": send.get("nat20", false) == true}.merged(seen_from(mv, tk, str(send.get("to_id", ""))))
+		"kind": str(send.get("kind", "")), "spell_hit": send.get("spell_hit", false) == true, "cover": int(send.get("cover", 0)), "nat20": send.get("nat20", false) == true}.merged(seen_from(mv, tk, str(send.get("to_id", "")))).merged({"no_attack": true} if send.get("no_attack", false) else {})
 	var asks := _asks(mv, send, str(send.to_dev)) or _asks(mv, _also(send), str(send.to_dev))
 	h["then_save"] = asks
 	_lowers(h, send, false)
@@ -3193,7 +3200,7 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		r["crit_why"] = "Assassinate: a hit on a surprised creature is a critical hit."
 	r["ac_plus"] = int(worn.ac)
 	# Its cover from here (core/cover.gd). A melee attack still out of reach walks first: looked at then.
-	r["cover"] = TargetPick.cover_of(mv.get_tree(), str(tk.get("id", "")), aim) if ranged or far <= reach else {}
+	r["cover"] = TargetPick.cover_of(mv.get_tree(), str(tk.get("id", "")), aim) if (ranged or far <= reach) and a.get("apart", false) != true else {}  # (apart: core/monster_cast.gd, a Spiritual Weapon's)
 	r["no_crit"] = str(worn.no_crit)
 	r["who"] = who
 	r["far"] = far

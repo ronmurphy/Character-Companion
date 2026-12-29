@@ -94,7 +94,8 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 	# The DM's Hurt (a trap, a fall: ui/hurt_heal.gd sends no attack and no roll) isn't an attack:
 	# no Shield, Uncanny Dodge or Parry (seen the same night).
 	var save: bool = str(h.get("save_ab", "")) != "" or h.get("is_save", false) == true \
-		or (h.has("attack") and str(h.attack) == "" and int(h.get("roll", 0)) == 0)
+		or (h.has("attack") and str(h.attack) == "" and int(h.get("roll", 0)) == 0) \
+		or h.get("no_attack", false) == true or magic_missile(h)  # (a spell that rolls no attack; Duet's list, 2026-12-29, #7)
 	var no_creature: bool = (h.get("ask", false) == true and h.get("from_card", false) != true) or h.has("fall")
 	# Shield's +5 AC can't turn this hit into a miss: a crit, or the roll beats the AC by 5 or more.
 	var roll := int(h.get("roll", 0))
@@ -376,4 +377,21 @@ static func use(ch: Dictionary, r: Dictionary, hit: Dictionary) -> Dictionary:
 				out.lines.append("%s = %d" % [roll.text, int(roll.total)])
 			if str(r.get("why", "")) != "":
 				out.lines.append(str(r.why))
+	out.lines.append_array(_ended(ch, r, int(out.get("dmg", 0))))
 	return out
+
+# What taking it ends on its own player, as a cast from the sheet does (ui/sheet.gd _cast; Duet's list, 2026-12-29, #3):
+# Invisibility with any spell (both years), 2024's with damage dealt too, and hiding with a spell that has spoken words.
+static func _ended(ch: Dictionary, r: Dictionary, dmg: int) -> Array:
+	var gone := []
+	var spell: bool = str(r.get("kind", "")) == "spell"
+	if spell:
+		var Hide = load("res://core/hide.gd")
+		var sp: Dictionary = U.ag(ch, "spells")[int(r.i)]
+		if Hide.total(ch) > 0 and Hide.voiced(sp):
+			Hide.stop(ch)
+			gone.append("Hidden")
+		gone.append_array(ItemPlay.broken_by(ch, "cast"))
+	if dmg > 0:
+		gone.append_array(ItemPlay.broken_by(ch, "damage"))
+	return [] if gone.is_empty() else ["%s ends: %s" % ["Casting it" if spell else "The damage", ", ".join(gone)]]
