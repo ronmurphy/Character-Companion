@@ -3171,8 +3171,12 @@ func _tap_now(main := false) -> void:
 func _just_tapped() -> bool:
 	return Engine.get_process_frames() - _tap_at <= 1
 
-# The next d20's box has no Cancel: a concentration save, a second ray (the spell is cast already).
+# The next d20's box has no Cancel: a concentration save (closed, its own sheet asks again: _conc_roll).
 var _must := false
+# …and it comes back when it's closed (a tap outside, Back, the number pad's Cancel): the slot is spent and this roll says
+# what the spell does. A ray after the first, a twin's second attack, a Dispel Magic's check (Duet's night list, 2026-12-29:
+# closing one lost it, or got out of Contact Other Plane's save).
+var _due_now := false
 
 # A box asked before anything is spent, whose dice come later (a spell with no to-hit, a damage tapped on its own):
 # whose they are, so their own box doesn't ask again (_ahead_now). Cancel there leaves everything as it was.
@@ -3256,19 +3260,29 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	var called := title if title != "" else kind.capitalize()
 	var add := bonus - int(r.minus)
 	var at := str(_aimed(_table()).get("name", "")) if kind == "attack" and _table() != null and _table().role != "" else ""
-	var must := _must  # a roll that is owed has no Cancel
+	var owed := _due_now
+	var must := _must or owed  # a roll that is owed has no Cancel
 	_must = false
-	if not await _box({"title": called, "cancel": not must, "sub": ("At %s · " % at if at != "" else "") + "d20" + (" %s %d" % ["+" if add > 0 else "−", absi(add)] if add != 0 else ""),
-			"note": "Fails on its own (%s)" % r.fail if str(r.fail) != "" else _two_said(r)}):
-		Play.unroll(ch, r)  # closed: no roll (as the pad's below)
-		return []
-	if RollPad.real_dice():
-		var got: Dictionary = await RollPad.ask(get_tree(), t, title if title != "" else kind.capitalize(), "d20", bonus - int(r.minus), _two_dice(r))
-		# A halfling's 1: rolled again, and the new roll counts (core/play.gd lucky).
-		got = await RollPad.lucky_again(get_tree(), t, title if title != "" else kind.capitalize(), bonus - int(r.minus), got, Play.lucky(ch), str(r.mode))
-		if got.has("cancel"):
-			Play.unroll(ch, r)  # not used after all: the one-roll mode and "not this time" come back
+	_due_now = false
+	var asks := {"title": called, "cancel": not must, "sub": ("At %s · " % at if at != "" else "") + "d20" + (" %s %d" % ["+" if add > 0 else "−", absi(add)] if add != 0 else ""),
+			"note": "Fails on its own (%s)" % r.fail if str(r.fail) != "" else _two_said(r)}
+	var got := {}
+	while true:
+		var go: bool = await _box(asks)
+		if go and RollPad.real_dice():
+			got = await RollPad.ask(get_tree(), t, title if title != "" else kind.capitalize(), "d20", bonus - int(r.minus), _two_dice(r))
+			# A halfling's 1: rolled again, and the new roll counts (core/play.gd lucky).
+			got = await RollPad.lucky_again(get_tree(), t, title if title != "" else kind.capitalize(), bonus - int(r.minus), got, Play.lucky(ch), str(r.mode))
+			go = not got.has("cancel")
+		if go:
+			break
+		if not owed or not is_inside_tree():
+			Play.unroll(ch, r)  # closed: no roll, and the one-roll mode and "not this time" come back
 			return []
+		asks["note"] = ("%s. " % str(asks.note) if str(asks.note) != "" and not asks.has("asked") else "") + "The spell is cast already, so this one has to be rolled"
+		asks["asked"] = true
+		await get_tree().process_frame
+	if RollPad.real_dice():
 		_tap_now()
 		if got.has("n"):
 			r.d = int(got.n)
@@ -3742,6 +3756,7 @@ func _hide_undo(was: int, cost: String, what: String, log_id: String) -> void:
 
 var _hid_was := {}  # what the last attack roll ended (_d20)
 var _heard := {}  # and the last spell cast (_spoke), for a cast taken back
+var _broke := []  # …and what else it ended (an Invisibility, 2024's Sanctuary: core/item_play.gd broken_by)
 
 # A spell with a spoken part ends hiding, before its own attack roll (2024: "a spell with a Verbal component"; 2014:
 # "you give away your position if you make noise"). Not a Subtle one. True when it did.
@@ -3754,9 +3769,11 @@ func _spoke(sp: Dictionary) -> bool:
 	return true
 
 func _unspoke() -> void:
-	if not _heard.is_empty():
-		ItemPlay.undo_end(ch, [_heard])
-		_heard = {}
+	var back := _broke + ([_heard] if not _heard.is_empty() else [])
+	_broke = []
+	_heard = {}
+	if back.size():
+		ItemPlay.undo_end(ch, back)
 
 # A check or save rolled on the sheet at a table goes in History with its dice (the roll log; the
 # user, 2026-12-11: "for each roll ... all honestly"): "Kheldar: Athletics check · 17".
@@ -8923,7 +8940,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			if tu.has_method("revive") and tu.revive(str(sp.name)):
 				break
 	var spoke := not pw and _spoke(sp)
+	var on_me := ItemPlay.all_on(ch)
 	var unseen := ItemPlay.broken_by(ch, "cast") if not pw else []  # casting ends a Potion of Invisibility (and 2014's ring)
+	var still_on := ItemPlay.all_on(ch).map(func(x): return str(x.get("key", "")))
+	_broke = on_me.filter(func(x): return not (str(x.get("key", "")) in still_on)) if unseen.size() else []
 	# The turn strip: a bonus-action spell uses the bonus action, a reaction one the reaction, else the action.
 	# Quickened: the bonus action, and the action stays free (#15).
 	var ct := "1 bonus action" if quick else str(sp.get("castingTime", "")).to_lower().get_slice(" or ", 0)
@@ -8945,7 +8965,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			if not netc.turn.is_empty():
 				netc.turn["rolls"] = int(netc.turn.get("rolls", 0)) + 1
 		if netc.is_my_turn() and not pw:
-			netc.spell_cast(cast_info)  # the one-spell rules (core/fight.gd spell_block)
+			spent["told"] = netc.spell_cast(cast_info)  # the one-spell rules (core/fight.gd spell_block); taken back with the slot
 			ClassPlay.smite_aura(ch, str(sp.name), _fight_id())
 	# Damage of a type you pick (Chromatic Orb, Dragon's Breath): asked first, your last pick first
 	# (the user's pick A, 2026-12-08). The pick goes with the roll and to the DM.
@@ -9091,7 +9111,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			for tk in _table().table_tokens() if not to.is_empty() else []:
 				if tk is Dictionary and str(tk.get("id", "")) == str(to.id):
 					_ray_at = tk
-			_must = k > 0
+			_due_now = k > 0
 			var h: Array = await _hit_roll(int(sp.computed.toHit), "%s, attack %d%s" % [sp.name, k + 1, (" → " + str(to.name)) if not to.is_empty() else ""], _spell_aim(sp))
 			Play.set_next_roll(ch, keep)
 			if h.is_empty() and k == 0:
@@ -9829,6 +9849,7 @@ func _twin_attack(sp: Dictionary, to: Dictionary, lv: int, sc: Dictionary, miss_
 		if tk is Dictionary and str(tk.get("id", "")) == str(to.id):
 			_ray_at = tk
 	var head := "%s → %s" % [sp.name, to.name]
+	_due_now = true
 	var h: Array = await _hit_roll(int(sp.computed.toHit), "%s to hit" % head, _spell_aim(sp))
 	if h.is_empty():
 		_ray_at = {}
@@ -9994,6 +10015,7 @@ func _grip_contest(sp: Dictionary) -> void:
 	var ab := str(sp.computed.get("ability", ""))
 	if not s.checks.has(ab):
 		return
+	_due_now = true
 	var r: Array = await _d20("check", ab, int(s.checks[ab].total), "%s: %s check" % [sp.name, ab.to_upper()], "", {"contest": true, "logs": true})
 	if r.is_empty():
 		return
@@ -10025,6 +10047,7 @@ func _grip_again() -> void:
 func _own_save(sp: Dictionary) -> void:
 	var dc := int(sp.computed.dc)
 	var ab := str(sp.save)
+	_due_now = true
 	var r: Array = await _d20("save", ab, int(s.saves[ab].total), "%s: %s save, DC %d" % [sp.name, ab.to_upper(), dc], "", {"dc": dc, "logs": true})
 	if r.is_empty():
 		return
@@ -10152,6 +10175,7 @@ func _spell_level(sp: Dictionary, on: String, lv: int) -> void:
 # The check itself, said to the table: whether the spell of that level is stopped. on: that spell, or whose it is.
 func _stop_check(what: String, on: String, level: int, ab: String) -> bool:
 	var dc := 10 + level
+	_due_now = true
 	var r: Array = await _d20("check", ab, int(U.dg(s.checks, ab).get("total", 0)), "%s%s: DC %d" % [what, (" on " + on) if on != "" else "", dc], "", {"dc": dc})
 	if r.is_empty():
 		return false
@@ -10467,6 +10491,8 @@ func _cast_undo(sp: Dictionary, spent: Dictionary, ct: String, why := "the to-hi
 	_unspoke()
 	var net = _table()
 	var tu: Dictionary = net.my_turn() if net != null and net.role != "" else {}
+	if net != null:
+		net.spell_uncast(str(spent.get("told", "")))
 	if sp.get("readied", false) and net != null:
 		net.ready_back()
 	elif not tu.is_empty() and not ct.contains("minute") and not ct.contains("hour") and not ct.contains("reaction"):
@@ -10558,8 +10584,10 @@ func summon_turn(n: String, form := "") -> void:
 	if r.has("cancel") or (not r.has("skip") and str(r.get("id", "")) == ""):
 		return
 	var to_name := str(r.get("name", ""))
-	if net != null and net.role != "" and net.is_my_turn():
+	var bonus: bool = net != null and net.role != "" and net.is_my_turn()
+	if bonus:
 		net.turn_use("bonus", "Bonus: " + n)
+	var stood: Dictionary = net.table_token(str(rec.id)).duplicate() if not r.has("skip") else {}
 	if not r.has("skip"):
 		var w: Dictionary = net.summon_path(str(rec.id), str(r.id), move)
 		var steps: int = (w.path as Array).size()
@@ -10579,6 +10607,8 @@ func summon_turn(n: String, form := "") -> void:
 	var auto: bool = not h.is_empty() and h[2] != 20 and _target_fx(_spell_aim(sp)).get("crit", false) == true  # within 5 ft of a paralyzed one
 	_ray_at = {}
 	if h.is_empty():
+		if is_inside_tree():
+			_summon_back(n, str(rec.id), stood, bonus)
 		return
 	var head := n + (" → " + to_name if to_name != "" else "")
 	var tell: bool = r.has("skip")
@@ -10599,6 +10629,26 @@ func summon_turn(n: String, form := "") -> void:
 	if not tell and net != null and int(dm[1]) > 0:
 		_hand.then(net.send_attack.bind({"who": str(U.dg(ch, "identity").get("name", "")), "attack": n, "to": to_name, "to_id": str(r.id),
 			"dmg": int(dm[1]), "type": typ, "crit": h[2] == 20, "critical": h[2] == 20 or auto, "save": false, "roll": int(h[1]), "from_id": str(rec.id)}))
+
+# Its to-hit closed (Cancel): it goes back to the square it stood on, and the bonus action is there again (Duet's night
+# list, 2026-12-29). stood: its token as it was, {} with none on the map.
+func _summon_back(n: String, id: String, stood: Dictionary, bonus: bool) -> void:
+	var net = _table()
+	var said := []
+	if net != null and stood.has("c"):
+		var now: Dictionary = net.table_token(id)
+		if int(now.get("c", stood.c)) != int(stood.c) or int(now.get("r", stood.r)) != int(stood.r):
+			said.append("it's back where it was")
+		net.summon_put(id, n, int(stood.c), int(stood.r), str(stood.get("target", "")))
+	if bonus and net != null and net.is_my_turn():
+		var tu: Dictionary = net.my_turn()
+		tu["bonus"] = false
+		var j: int = (tu.get("did", []) as Array).rfind("Bonus: " + n)
+		if j >= 0:
+			tu.did.remove_at(j)
+		net.turn_changed.emit()
+		said.append("your bonus action is too" if said.size() else "you have your bonus action back")
+	_toast(n, "No attack: the to-hit roll was closed%s." % ("; " + " and ".join(said) if said.size() else ""), "")
 
 func _hand_ask(n: String) -> void:
 	var way := await _ask_type(n, ["Fist", "Push", "Grapple", "Crush"], "Fist", {"Crush": "Crush the one it's grappling"}, "what does it do?", "Then who it goes for.")

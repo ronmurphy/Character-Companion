@@ -7,7 +7,7 @@ extends "res://tests/cantrips_check.gd"
 const RollBox := preload("res://ui/roll_box.gd")
 const Steed := preload("res://core/steed.gd")
 const SrdItems := preload("res://core/srd_items.gd")
-const ALL := 71  # all of them: a crash half way isn't "0 failed"
+const ALL := 97  # all of them: a crash half way isn't "0 failed"
 
 var boxes := 0  # how many came up
 var done := false
@@ -30,6 +30,9 @@ func _run() -> void:
 	await _steed()
 	await _skin()
 	await _cancel()
+	await _given_back()
+	await _still_owed()
+	await _weapon_back()
 	await _fits()
 	if ran != ALL:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL is old)" % [ran, ALL])
@@ -434,6 +437,126 @@ func _cancel() -> void:
 	if b != null:
 		await roll(b)
 	await ended()
+	await done_with(sh)
+
+# ---------- Duet's night list, 2026-12-29: what Cancel left behind, and rolls that can't be got out of ----------
+
+func _given_back() -> void:
+	var net = Net.get_net(self)
+	for y in ["2014", "2024"]:
+		var c := caster("Cleric", 5, y, ["Guiding Bolt"])
+		c["spellSlots"] = {"standard": [{"level": 1, "max": 4, "used": 0}, {"level": 2, "max": 3, "used": 0}, {"level": 3, "max": 2, "used": 0}]}
+		ItemPlay.drink(c, SrdItems.find("Potion of Invisibility", y))
+		ok(y + " (invisible)", "Invisible" in Play.conditions(c), Play.conditions(c))
+		var sh := await shown(net, c)
+		for round in 2:
+			fresh(net)
+			go(sh._cast.bind(0, 1))
+			var b: Control = await up(RollBox)
+			ok("%s: Guiding Bolt's box%s" % [y, "" if round == 0 else ", cast again after a Cancel"], said(b).contains("Guiding Bolt to hit") and no_of(b) != null, said(b))
+			if b != null:
+				await press(no_of(b).get_global_rect().get_center())
+			ok("…Cancel: the turn has no spell of it, its slot is back, still invisible", await ended() and (net.turn.get("spells", []) as Array).is_empty() and slots(c, 1) == 0 and "Invisible" in Play.conditions(c) and ItemPlay.records(c).size() == 1,
+				[net.turn.get("spells"), c.spellSlots, Play.conditions(c)])
+			await _frames(4)
+		# …and in the same turn, with no fresh() between.
+		plain()
+		go(sh._cast.bind(0, 1))
+		var b2: Control = await up(RollBox)
+		ok(y + ": in the same turn, not refused as a second spell", said(b2).contains("Guiding Bolt to hit"), said(b2))
+		if b2 != null:
+			await roll(b2)
+			await roll(await up(RollBox))
+		await ended()
+		await _frames(8)
+		ok("…rolled: counted once, and the invisibility is over", (net.turn.get("spells", []) as Array).size() == 1 and slots(c, 1) == 1 and not ("Invisible" in Play.conditions(c)), [net.turn.get("spells"), Play.conditions(c)])
+		await done_with(sh)
+	# The DM's Undo of a heal takes it off the turn's spells too.
+	var h := caster("Cleric", 5, "2024", ["Cure Wounds"])
+	net.ch = h
+	fresh(net)
+	var id: String = net.spell_cast({"lv": 1, "slot": true, "ct": "action"})
+	net.spell_cast({"lv": 0, "slot": false, "ct": "action"})
+	net.heal_spent_keep("h1", "Cure Wounds", {"told": id}, "action")
+	net._heal_back_in("h1")
+	ok("the DM's Undo of a heal: off the turn's spells, the cantrip stays", (net.turn.spells as Array).size() == 1 and int(net.turn.spells[0].lv) == 0, net.turn.spells)
+
+func _still_owed() -> void:
+	var net = Net.get_net(self)
+	var c := mage(["Scorching Ray"], "Sorcerer")
+	var sh := await shown(net, c)
+	plain()
+	fresh(net)
+	boxes = 0
+	go(sh._stop_check.bind("Dispel Magic", "Bless", 5, "cha"))
+	var b: Control = await up(RollBox)
+	ok("Dispel Magic's check: no Cancel", said(b).contains("Dispel Magic") and no_of(b) == null, said(b))
+	await shut(b)
+	await _frames(3)
+	b = await up(RollBox)
+	ok("…a tap beside it: it comes back, and says why", not done and boxes == 2 and said(b).contains("has to be rolled"), [done, boxes, said(b)])
+	RollPad.set_real_dice(true)
+	await roll(b)
+	var pad: Control = await up(RollPad)
+	pad._finish({"cancel": true})
+	await _frames(3)
+	b = await up(RollBox)
+	ok("…the number pad closed: it comes back", not done and boxes == 3 and b != null, [done, boxes])
+	await roll(b)
+	await type_in("15")
+	ok("…a number: done", await ended() and boxes == 3, boxes)
+	RollPad.set_real_dice(false)
+	fresh(net)
+	boxes = 0
+	seed(2)
+	go(sh._cast.bind(0, 2))
+	await pick("Goblin")
+	await pick("The rest at Goblin")
+	await roll(await up(RollBox))
+	b = await up(RollBox)
+	await shut(b)
+	await _frames(3)
+	b = await up(RollBox)
+	ok("a second ray closed: it comes back", said(b).contains("attack 2") and said(b).contains("has to be rolled"), said(b))
+	await roll(b)
+	await roll(await up(RollBox))
+	ok("…all three rolled", await ended() and boxes == 4, boxes)
+	await done_with(sh)
+
+func _weapon_back() -> void:
+	var net = Net.get_net(self)
+	var c := mage(["Spiritual Weapon"], "Cleric")
+	var sh := await shown(net, c)
+	var rec: Dictionary = net.host_rec()
+	SrdSpells.start_summon(c, "Spiritual Weapon", "sw1", 2, false, sh._fight_id(), "earlier")
+	fresh(net)
+	rec.tokens.append({"id": "sw1", "name": "Spiritual Weapon", "of": net.my_id(), "c": 9, "r": 8, "target": ""})
+	net.role = "host"  # (it walks the weapon itself)
+	var stood := func() -> Array: return [int(net.table_token("sw1").get("c", -1)), int(net.table_token("sw1").get("r", -1))]
+	for how in ["Cancel", "Roll"]:
+		plain()
+		go(sh.summon_turn.bind("Spiritual Weapon"))
+		await _frames(4)
+		await pick("Goblin")
+		var b: Control = null
+		for i in 4:
+			b = await up(RollBox)
+			if b != null:
+				break
+		ok("Spiritual Weapon's later attack: its box, Cancel on it", said(b).contains("Spiritual Weapon to hit") and no_of(b) != null, said(b))
+		if b == null:
+			break
+		var walked: bool = stood.call() != [9, 8]
+		if how == "Cancel":
+			await press(no_of(b).get_global_rect().get_center())
+			ok("…Cancel: the bonus action is there again, the weapon back on its square", await ended() and net.turn.get("bonus", false) != true and not ("Bonus: Spiritual Weapon" in net.turn.did) and walked and stood.call() == [9, 8], [net.turn, walked, stood.call()])
+		else:
+			await roll(b)
+			b = await up(RollBox)
+			if b != null:
+				await roll(b)
+			ok("…Roll: the bonus action is used", await ended() and net.turn.get("bonus", false) == true and stood.call() != [9, 8], [net.turn, stood.call()])
+	net.role = "guest"
 	await done_with(sh)
 
 func _steed() -> void:

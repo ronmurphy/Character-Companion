@@ -831,6 +831,8 @@ func _heal_back_in(id: String) -> void:
 	if str(r.get("also", "")) != "":
 		_heal_fix_in(str(r.also))
 	var back := []
+	if r.get("spent") is Dictionary:
+		spell_uncast(str(r.spent.get("told", "")))
 	var slot: String = load("res://core/play.gd").unspend(ch, r.get("spent", {}))
 	if slot != "":
 		back.append(slot)
@@ -8679,14 +8681,23 @@ static func light_weapon(a: Dictionary, ed: String) -> bool:
 		return false
 	return a.get("light", false) == true if ed == "2024" else a.has("offhand")
 
-# A spell cast on my turn, for the one-spell rules (core/fight.gd spell_info; slot: a slot was spent).
-func spell_cast(info: Dictionary) -> void:
+# A spell cast on my turn, for the one-spell rules (core/fight.gd spell_info; slot: a slot was spent). Its id, for
+# spell_uncast ("" off your turn).
+func spell_cast(info: Dictionary) -> String:
 	var tu := my_turn()
 	if tu.is_empty():
-		return
+		return ""
 	if not (tu.get("spells") is Array):
 		tu["spells"] = []
-	tu.spells.append(info)
+	var id: String = new_id()
+	tu.spells.append(info.merged({"id": id}, true))
+	return id
+
+# Not cast after all (its to-hit closed, the DM's Undo of its heal): the turn's other spells don't count it (Duet's night
+# list, 2026-12-29: "A spell slot is spent this turn already" after a Cancel).
+func spell_uncast(id: String) -> void:
+	if id != "" and turn.get("spells") is Array:
+		turn["spells"] = (turn.spells as Array).filter(func(x): return not (x is Dictionary and str(x.get("id", "")) == id))
 
 # What a square costs this player: crawling while Prone, climbing or swimming, and whoever they drag along
 # (core/reminders.gd step_cost). at: the square they go to. rough: onto rough ground.
