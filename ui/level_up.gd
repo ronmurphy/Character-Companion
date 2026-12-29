@@ -125,6 +125,10 @@ func _gold(text: String, fn: Callable, nm: String) -> Control:
 	return b
 
 func _ddb_note() -> void:
+	if str(U.dg(ch, "meta").get("source", "")) == "dndbeyond-pdf":
+		v.add_child(K.P({"fill": Color(t.accent, 0.08), "radius": 10, "border": Color(t.accent, 0.3), "bw": 1.0},
+			_small("This character was read from a PDF. The level's features come with their words, but the app doesn't add every number they change (a faster speed, a counter for a new use). For those, level up on D&D Beyond too and open its new PDF.", t.text), [12, 8, 12, 8]))
+		return
 	if str(U.dg(ch, "meta").get("source", "")) != "dndbeyond":
 		return
 	v.add_child(K.P({"fill": Color(t.accent, 0.08), "radius": 10, "border": Color(t.accent, 0.3), "bw": 1.0},

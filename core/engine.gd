@@ -46,6 +46,10 @@ static func active_modifiers(ch: Dictionary) -> Array:
 	# "(with a minimum bonus of +1)", both years: at CHA 11 or lower too, as the allies get it (core/effects.gd
 	# aura_of; the review, 2026-12-23: a CHA 8 paladin's own saves went down by 1).
 	out = out.map(func(m): return m.merged({"least": 1}) if own_aura.call(m) else m)
+	# In a beast's shape your gear counts as merged into it (docs/srd-rulings.md): "Equipment that merges with the form has
+	# no effect until you leave the form". What sets a score or your hit point maximum stays: those are your own numbers,
+	# and the beast's STR, DEX and CON are over them anyway.
+	var merged := str(U.dg(U.dg(ch, "state"), "shape").get("key", "")) != ""
 	for it in U.ag(ch, "items"):
 		var on: bool = U.truthy(it.get("equipped")) and (U.truthy(it.get("attuned")) or not U.truthy(it.get("requiresAttunement")))
 		# "While the sword is on your person": a Luck Blade's +1 to saves, carried too.
@@ -55,6 +59,10 @@ static func active_modifiers(ch: Dictionary) -> Array:
 		for m in ItemRules.mods_of(it, Edition.of(ch)):  # the app's own items: what they do (core/item_rules.gd)
 			if m.get("subType") == "magic":
 				continue  # a weapon's own +X: attacks only
+			if merged and on and not (str(m.get("subType", "")).ends_with("-score") or str(m.get("subType", "")).begins_with("hit-points")):
+				if m.get("type") == "vulnerability" and U.truthy(it.get("cursed")):
+					out.append(m.merged({"from": it.get("name")}, true))
+				continue
 			if not on:  # an Armor of Vulnerability taken off, or its attunement ended: its curse alone stays
 				if m.get("type") == "vulnerability":
 					out.append(m.merged({"from": it.get("name")}, true))
@@ -68,7 +76,7 @@ static func active_modifiers(ch: Dictionary) -> Array:
 			var c: Dictionary = m.duplicate()
 			c["from"] = it.get("name")
 			out.append(c)
-	out.append_array(ItemPlay.mods(ch))  # items switched on and potions drunk, while they last (core/item_play.gd)
+	out.append_array(ItemPlay.mods(ch, not merged))  # items switched on and potions drunk, while they last (core/item_play.gd)
 	# 2014's Land's Stride (a Land druid's, a ranger's): "advantage on saving throws against plants that are magically
 	# created or manipulated to impede movement". A reminder on the save card. (Its other half, rough ground: core/footing.gd eased.)
 	if not Edition.is_2024(ch) and Effects.has_feature(ch, "Land's Stride"):
@@ -384,7 +392,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 	var skills := []
 	var armor_now = null  # the armour worn (not a shield), for Stealth
 	for i in U.ag(ch, "items"):
-		if U.truthy(i.get("equipped")) and i.get("armor") is Dictionary and i.armor.get("type") != "shield" and armor_now == null:
+		if U.truthy(i.get("equipped")) and i.get("armor") is Dictionary and i.armor.get("type") != "shield" and armor_now == null and beast.is_empty():  # (merged into a beast's shape)
 			armor_now = i
 	var untrained_now := ItemRules.untrained(ch, x.mods, true)  # (2024: not a shield's)
 	var athlete := athlete_2014(ch, x)

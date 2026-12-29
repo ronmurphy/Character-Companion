@@ -144,6 +144,8 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **Moving Hunter's Mark or Hex:** only once the marked one is at 0, for the bonus action. The app doesn't keep which turn it dropped, so
   "on a subsequent turn" (2014's both, 2024's Hex) is the player's to mind. One gone from the map, or with no hit points counted, may be moved from.
 - **Your own AC in a beast's shape:** the gear counts as merged, so Unarmored Defense and Draconic Resilience work, the best of them or the beast's.
+- **The rest of your gear in a beast's shape** is merged as well: a Cloak of Protection's +1 to saves is off, and armor is neither loud nor
+  untrained. What sets a score or your hit point maximum (an Amulet of Health) stays: those are your own numbers. A curse stays.
 - **A bonus to one damage roll, on Prismatic Spray:** on the first ray rolled that it can go on.
 - **A summoned weapon beside a Prone or Paralyzed creature:** "within 5 feet" is measured from the caster, not from the weapon.
 - **Hiding from the Skills tab:** on your own turn in a fight it costs the action (or the bonus action a feature gives); on another's it's a roll only.

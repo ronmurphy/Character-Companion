@@ -18,6 +18,14 @@ import json, re, sys
 
 SRC, OUT = sys.argv[-2], sys.argv[-1]
 
+# Words the source lost or misspelt, by the SRD 5.2.1's own (Duet, 2026-12-29).
+FIXES = [
+    ("Fog Cloud, Hold Person\n5 / Sleet Storm", "Fog Cloud, Hold Person, Ray of Frost\n5 / Sleet Storm"),
+    ("3 / Misty Step\n5 / Lightning Bolt", "3 / Misty Step, Shocking Grasp, Sleep\n5 / Lightning Bolt"),
+    ("cantrip of your choice.\nanother Wizard cantrip", "cantrip of your choice.\nWhen you reach Wizard levels 4 and 10, you learn another Wizard cantrip"),
+    ("Shielf of Faith", "Shield of Faith"),
+]
+
 def tidy(x):
     """The texts as the app shows them: no ** marks (it has no bold there), and the words the PDF's
     lines broke in two whole again ("Blud- geoning")."""
@@ -28,6 +36,8 @@ def tidy(x):
     if not isinstance(x, str):
         return x
     x = x.replace("**", "").replace("at a time- the", "at a time—the")
+    for a, b in FIXES:
+        x = x.replace(a, b)
     x = re.sub(r"\b(\d+(?:st|nd|rd|th)|two)- (level|handed)\b", r"\1-\2", x)
     return re.sub(r"\b([A-Za-z]+)- ([a-z]+)\b", r"\1\2", x)
 

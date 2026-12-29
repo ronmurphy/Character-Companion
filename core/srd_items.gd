@@ -474,6 +474,8 @@ static func _fixed(list: Array, year: String, texts: Dictionary) -> Array:
 				var t := str(texts.get(str(m.get("text", "")), ""))
 				m["words"] = SCROLL_2014 + t.substr(maxi(0, t.find("\n\n"))).replace(" Once the spell is cast, the words on the scroll fade, and the scroll itself crumbles to dust.", "")
 		else:
+			if m.get("base") == "Dart":  # (Open5e has 1 lb: a Dart weighs a quarter)
+				m["weight"] = 0.25
 			if m.get("type") == "Armor" and ARMOR_2024.has(n.right(2)) and not n.begins_with("Shield"):
 				m["rarity"] = ARMOR_2024[n.right(2)]
 			# "Any melee weapon": no bow, sling, blowgun, firearm or Dart.
@@ -685,6 +687,21 @@ static func sells_for(it: Dictionary, year := "2014") -> int:
 const BY_RARITY := {"common": 100, "uncommon": 400, "rare": 4000, "very rare": 40000, "legendary": 200000}
 const SCRIBE := [15, 25, 100, 150, 1000, 1500, 10000, 12500, 15000, 50000]  # by the spell's level
 
+# Its rarity, in lower case; 2024's Potion of Giant Strength goes by its giant ("Rarity Varies").
+const GIANT_RARITY := {"hill": "uncommon", "frost": "rare", "stone": "rare", "fire": "rare", "cloud": "very rare", "storm": "legendary"}
+
+static func rarity_of(it: Dictionary, year := "2014") -> String:
+	var n := str(it.get("name", "")).to_lower()
+	var out := str(U.orv(it.get("rarity"), "")).to_lower()
+	if out == "" and n.begins_with("potion of giant strength"):
+		return str(GIANT_RARITY.get(n.get_slice("(", 1).trim_suffix(")").strip_edges(), "varies"))
+	return out if out != "" else str(U.orv(find(str(it.get("name", "")), year).get("rarity"), "")).to_lower()
+
+static func is_ammo(it: Dictionary) -> bool:
+	var n := str(it.get("name", "")).to_lower()
+	return str(U.orv(it.get("type"), "")).to_lower() == "ammunition" or n.begins_with("ammunition") \
+		or ["arrow", "crossbow bolt", "sling bullet", "firearm bullet", "blowgun needle"].any(func(a): return n.begins_with(a) and not n.begins_with("arrow-") or n.contains("+") and n.contains(a) and not n.contains("arrow-"))
+
 static func worth(it: Dictionary, year := "2014") -> int:
 	var n := str(it.get("name", ""))
 	if year != "2024":
@@ -694,18 +711,21 @@ static func worth(it: Dictionary, year := "2014") -> int:
 		var sp: String = IS.scroll_spell(n, year)
 		return 2 * int(SCRIBE[clampi(int(IS.SrdSpells.find(sp, year).get("level", 0)), 0, 9)]) if sp != "" else 0
 	var row := find(n, year)
-	var gp := int(BY_RARITY.get(str(U.orv(it.get("rarity"), U.orv(row.get("rarity"), ""))).to_lower(), 0))
+	var gp := int(BY_RARITY.get(rarity_of(it, year), 0))
 	if gp == 0:
 		return 0
+	if is_ammo(it):  # by the piece: "Ten pieces of this ammunition are equivalent in value to a potion of the same rarity"
+		return gp / 20
 	if is_consumable(it):
 		return gp / 2
 	var own := ""  # "+1 Armor (Plate Armor)": the armor in its name; a weapon says what it is
 	if it.get("weapon") is Dictionary:
 		own = str(U.orv(it.weapon.get("baseType"), ""))
-	elif it.get("armor") is Dictionary:
-		for a in ARMOR:
-			if n.to_lower().contains(str(a[0]).to_lower()) and str(a[0]).length() > own.length():
-				own = str(a[0])
+	elif it.get("armor") is Dictionary or str(row.get("type", "")) == "Armor":
+		for w in [n, str(row.get("base", ""))]:  # "Adamantine Armor (Plate)"; an Armor of Invulnerability's is its base
+			for a in ARMOR:
+				if (own == "" or w == n) and w.to_lower().contains(str(a[0]).to_lower().trim_suffix(" armor")) and str(a[0]).trim_suffix(" Armor").length() > own.trim_suffix(" Armor").length():
+					own = str(a[0])
 	return gp + (2 * sells_for({"name": own}, year) / 100 if own != "" else 0)
 
 # "4,000"

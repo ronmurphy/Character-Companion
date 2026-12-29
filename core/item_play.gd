@@ -922,16 +922,28 @@ static func undo_end(ch: Dictionary, back: Array) -> void:
 		_cond_on(ch, entry_of(ch, r))
 
 # A rest: a long one (8 hours) ends everything but what lasts longer (24 hours of water breathing: the second one
-# ends that); a short one (an hour) what lasts an hour or less, and the switches (a flame put out, boots stopped).
+# ends that, an Oathbow's seven days the eighth); a short one (an hour) what lasts an hour or less, and the switches
+# (a flame put out, boots stopped) but those that stay (a Rod of Lordly Might's axe, until its button is pressed).
 static func rest(ch: Dictionary, long: bool) -> void:
-	var gone := all_on(ch).filter(func(r): return (str(r.get("kind", "")) == "switch" and not entry_of(ch, r).get("stays", false)) or float(r.get("hours", 0)) <= (8.0 if long else 1.0) or (long and r.get("slept", false)))
+	var gone := all_on(ch).filter(func(r):
+		var h := float(r.get("hours", 0))
+		if str(r.get("kind", "")) == "switch":
+			if not entry_of(ch, r).get("stays", false):
+				return true
+			if h <= 0.0:
+				return false
+		return h <= (8.0 if long else 1.0) or (long and h <= 24.0 * _nights(r)))
 	gone = gone.filter(func(r): return not (str(r.get("kind", "")) in ["light", "wait"]) and not (str(r.get("kind", "")) == "coat" and int(r.get("rounds", 0)) == 0))  # an injury poison stays on its weapon till it's delivered, a torch burns by the clock (core/gear_use.gd)
 	if long:
 		for r in all_on(ch):
-			r["slept"] = true
+			r["nights"] = _nights(r) + 1
 	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
 	_conds_after(ch, gone, false)  # an hour of rest: its lethargy long over
 	_time_rest(ch, long)
+
+# The long rests it has been on for (slept: an older app's, one or more).
+static func _nights(r: Dictionary) -> int:
+	return int(U.num(r.get("nights", 1 if r.get("slept", false) else 0)))
 
 # You attacked, cast a spell or dealt damage: Invisibility that ends on it ends. Names ended.
 static func broken_by(ch: Dictionary, what: String) -> Array:

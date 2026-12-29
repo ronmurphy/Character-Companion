@@ -139,7 +139,11 @@ static func casters(ch: Dictionary, computed := {}) -> Array:
 				free_left -= 1  # Additional Magical Secrets / Magical Discoveries: not counted
 				continue
 			if int(U.num(sp.get("level"))) == 0:
-				have_c += 1
+				# 2014's Magical Secrets, a cantrip too: "included in the number in the Spells Known column of the Bard table".
+				if y == "2014" and name == "Bard" and U.dg(sp, "added").get("secret", false):
+					have_s += 1
+				else:
+					have_c += 1
 			elif kind == "book" and str(U.dg(sp, "added").get("how", "")) == "copied":
 				continue  # copied from a scroll: not one of the level-ups' picks
 			elif kind != "prepares" or sp.get("prepared", false):

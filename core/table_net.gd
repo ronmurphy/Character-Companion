@@ -11226,10 +11226,13 @@ func _summon_tick() -> void:
 	var sd: Dictionary = Steed.of(ch)
 	if not sd.is_empty() and str(sd.get("id", "")) != "":
 		var stk := table_token(str(sd.id))
-		if not stk.is_empty() and stk.has("hp") and int(stk.hp) <= 0:
+		# 2024: "The steed disappears if it drops to 0 Hit Points or if you die."
+		var Play = load("res://core/play.gd")
+		var died: bool = Steed.year_of(ch) == "2024" and (int(Play.death_saves(ch).fail) >= 3 or Play.exhaustion(ch) >= 6) and Play.death_state(ch) == "dead"
+		if died or (not stk.is_empty() and stk.has("hp") and int(stk.hp) <= 0):
 			Steed.end(ch)  # at 0 hit points it disappears (both years)
 			_saved()
-			say("steed", "Your steed drops to 0 hit points and disappears. Find Steed again brings it back.", 8.0)
+			say("steed", "You died: your steed disappears." if died else "Your steed drops to 0 hit points and disappears. Find Steed again brings it back.", 8.0)
 			if is_inside_tree():
 				_tell_sheets(0)
 		else:

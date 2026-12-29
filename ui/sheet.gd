@@ -12707,8 +12707,9 @@ func _item_build(v: VBoxContainer) -> void:
 		return
 	var sub := []
 	sub.append(str(U.orv(it.get("type"), "item")).to_lower())
-	if it.get("rarity") != null:
-		sub.append(str(it.rarity).to_lower())
+	var rare := SRD.rarity_of(it, _rules()) if it.get("rarity") != null else ""
+	if rare != "":
+		sub.append("rarity varies" if rare == "varies" else rare)
 	if U.num(it.get("weight")) > 0:
 		sub.append("%s lb each" % U.ns(it.weight))
 	var worth: int = SRD.worth(it, _rules())

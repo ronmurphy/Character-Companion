@@ -604,6 +604,8 @@ func _asi_part(i: int, r: Dictionary, step: Dictionary) -> Array:
 		if limit and known.asi.get("from") is Array:
 			from = Maker.ABILS.filter(func(a): return Rules.FULL[a] in known.asi.from)
 		out.append(q._dim(FillIn.plain_text(known.text)))
+		if limit and not step.has("up"):
+			out.append(q._dim("Tap a score for its +1. Until you do, the app raises the one a %s uses most." % r["class"]))
 	else:
 		out.append(q._dim("Tap a score: +2 to one, or +1 to two." + ("" if step.has("up") else " Until you do, the app raises what a %s uses most." % r["class"])))
 	if limit > 0:

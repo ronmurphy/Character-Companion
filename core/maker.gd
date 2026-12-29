@@ -1865,6 +1865,12 @@ static func choice_of(ch: Dictionary, p: Dictionary, step: Dictionary) -> Dictio
 				var n := mini(int(up[a]), LevelUp.feat_cap(ch, feat) - int(own[a]))
 				if n > 0:
 					out.up[Rules.FULL[a]] = n
+			var plus := U.dg(feat_of(_year(ch), feat), "asi")
+			if up.is_empty() and plus.size():  # its +1 not placed: where this class needs it most, as an improvement's
+				for a in by_use(classes(_year(ch)).get(str(p["class"]), classes(_year(ch))[str(ch.classes[0].name)])):
+					if (not (plus.get("from") is Array) or Rules.FULL[a] in plus.from) and int(own[a]) < LevelUp.feat_cap(ch, feat):
+						out.up[Rules.FULL[a]] = 1
+						break
 		if feat != "":
 			out["why"] = feat
 			out["feat"] = {"name": feat, "text": ""}

@@ -226,6 +226,7 @@ CMD[duet_1227m]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet_1227m_check.gd --
 CMD[duet_1229]="CC_TABLE_PORTS=-26300 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet_1229_check.gd -- \$D"
 CMD[duet_1229b]="CC_TABLE_PORTS=-26400 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet_1229b_check.gd -- \$D"
 CMD[duet_1229c]="CC_TABLE_PORTS=-26500 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet_1229c_check.gd -- \$D"
+CMD[duet_1229d]="CC_TABLE_PORTS=-26600 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet_1229d_check.gd -- \$D"
 CMD[turn_start]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/turn_start_check.gd -- \$D"
 CMD[lasting]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/lasting_check.gd -- \$D"
 CMD[resave]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/resave_check.gd -- \$D"

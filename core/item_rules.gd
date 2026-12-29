@@ -231,6 +231,8 @@ static func trained_anyway(it: Dictionary) -> bool:
 # untrained and missed the shield when untrained armour came before it in the gear; a helper's look
 # at Duet's SRD gaps, 2026-12-20).
 static func untrained(ch: Dictionary, mods: Array = [], penalty := false, only := "") -> String:
+	if str(U.dg(U.dg(ch, "state"), "shape").get("key", "")) != "":
+		return ""  # in a beast's shape it's merged: no effect
 	if mods.is_empty():
 		mods = U.ag(ch, "modifiers")
 	var have := {}
