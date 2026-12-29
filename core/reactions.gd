@@ -14,6 +14,7 @@ const ItemRules := preload("res://core/item_rules.gd")
 const Gifts := preload("res://core/gifts.gd")
 const Lasting := preload("res://core/lasting.gd")
 const Again := preload("res://core/again.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
 
 # What each known reaction does. effect:
 #   rebuke: damage back at the attacker, a save for half (dice: at the lowest level; up: per level above)
@@ -181,7 +182,8 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 	# Gloves of Missile Snaring (both years): "a ranged weapon attack hits you", 1d10 + your Dexterity modifier less. Unknown kind: offered.
 	if not save and str(h.get("kind", "")) != "melee" and h.get("spell_hit", false) != true and _type_ok(KNOWN["Deflect Attacks"], dmg_type) and not ItemRules.wearing(ch, "Gloves of Missile Snaring").is_empty():
 		out.append({"name": "Gloves of Missile Snaring", "kind": "feature", "effect": "reduce", "roll": "1d10", "plus": "dex", "cost": "your reaction"})
-	out.append_array(cutting(ch, h, true))
+	if not blind and int(h.get("ft", 0)) <= 60:  # "a creature that you can see within 60 feet of you" (both years)
+		out.append_array(cutting(ch, h, true))
 	return out
 
 # A Lore bard's Cutting Words on a creature's attack that hit (SRD 5.1 p. 13, 5.2 p. 36): the bard's own die off
@@ -296,7 +298,14 @@ static func use(ch: Dictionary, r: Dictionary, hit: Dictionary) -> Dictionary:
 			if r.has("up") and lv > 1:
 				var base := expr.split("d")
 				expr = "%dd%s" % [int(base[0]) + (lv - 1), base[1]]
+			# What this caster adds to the spell's damage, as its cast from the sheet does (Elemental Affinity, Radiant Soul).
+			if r.kind == "spell" and int(r.i) < U.ag(c, "spells").size():
+				var dm := U.dg(U.dg(c.spells[int(r.i)], "computed"), "damage")
+				expr = SrdSpells.with_plus(expr, int(U.num(dm.get("bonus"))) + int(U.num(dm.get("once"))))
 			var roll := Play.roll(expr)
+			for d in Lasting.dice(Play.conditions(ch)):  # 2024's Weakened: a die off each of your damage rolls
+				var off := Play.roll(d)
+				roll = {"total": maxi(0, int(roll.total) - int(off.total)), "text": "%s, less %s (Weakened)" % [roll.text, off.text]}
 			var dc := 0
 			if r.kind == "spell" and int(r.i) < U.ag(c, "spells").size():
 				# The spell's own DC, by its own ability: a tiefling's Hellish Rebuke by CHA, a warlock's by

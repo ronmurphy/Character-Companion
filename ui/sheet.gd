@@ -2928,6 +2928,9 @@ func _target_fx(a := {}) -> Dictionary:
 	var grip: Dictionary = load("res://core/reminders.gd").grip(net, Fight.entry(net.fight, str(tg.get("id", ""))))
 	if str(grip.get("by_id", "")) != "" and str(grip.by_id) == str(net.my_entry().get("id", "-")) and Gifts.grappler(ch):
 		adv.append("Grappler: you're holding %s" % str(tg.get("name", "it")))
+	var ally := _pack_ally(net, f, tg)
+	if ally != "":
+		adv.append("Pack Tactics: %s is next to %s" % [ally, str(tg.get("name", "it"))])
 	if ClassPlay.precise(ch, str(tg.get("id", ""))):
 		adv.append("Precise Hunter: %s has your mark" % str(tg.get("name", "it")))
 	var sq := maxi(1, int(net.grid_feet()))
@@ -2979,6 +2982,24 @@ func _target_fx(a := {}) -> Dictionary:
 	if struck:
 		out["strike"] = true
 	return out
+
+# In the shape of a beast with Pack Tactics (its statistics are yours, both years): who of the party is within 5 ft of the
+# target and not Incapacitated, "" for nobody. f: TargetPick.table_toks'. An NPC's side is the DM's to know.
+func _pack_ally(net, f: Dictionary, tg: Dictionary) -> String:
+	var sh: Dictionary = Play.shape(ch)
+	if sh.is_empty() or f.mine < 0:
+		return ""
+	var beast: Dictionary = load("res://core/monsters.gd").stats(str(sh.get("key", "")), "2024" if Play.shape_rules(ch) == "2024" else "2014")
+	if not U.ag(beast, "traits").any(func(x): return x is Dictionary and str(x.get("name", "")).begins_with("Pack Tactics")):
+		return ""
+	var Fight = load("res://core/fight.gd")
+	for i in f.toks.size():
+		var tk: Dictionary = f.toks[i]
+		if i == f.mine or str(tk.get("owner", "")) == "" or str(tk.owner) == net.my_id() or str(tk.get("id", "")) == str(tg.get("id", "-")) or TargetPick.gap(tk, tg) > 1:
+			continue
+		if net.down_of(str(tk.owner), tk) == "" and not Fight.entry(net.fight, str(tk.get("id", ""))).get("conds", []).any(func(c): return str(c.get("n", "") if c is Dictionary else c) in Play.INCAPACITATING):
+			return str(tk.get("name", "an ally"))
+	return ""
 
 # Who this roll is at: my target, or the creature a ray of Scorching Ray (_cast) or a summoned weapon (summon_turn) goes at.
 var _ray_at := {}
@@ -9268,7 +9289,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			lines.append(["Damage: %s %s" % [r2[0], type2], dmg_col()])
 			spell_rolls.append(CombatLog.roll("damage", "%s %s" % [r2[0], type2]))
 		if nm == "Conjure Celestial":
-			lines.append_array(await _healing_light(sp, maxi(got, int(sp.level)), (place.get("allies", []) as Array).filter(func(tk): return U.dg(place, "safe").has(str(tk.get("id", "")))) if place.has("origin") and not place.has("picked") else null))
+			lines.append_array(await _healing_light(sp, maxi(got, int(sp.level)), (place.get("allies", []) as Array).filter(func(tk): return U.dg(place, "safe").has(str(tk.get("id", "")))) if place.has("origin") and not place.has("picked") else null, true, str(spent.get("key", "")) != ""))
 		if sp.get("attack") != null and not spell_nat1:
 			# Hex on its marked creature (2024's Hunter's Mark too): its dice with the spell's.
 			var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": str(U.orv(sp.computed.damage.get("type"), "")).to_lower()}, spell_crit or spell_auto)
@@ -10221,8 +10242,9 @@ func dispel_left(dev: String, d: Dictionary) -> void:
 		_table().send_dispel(dev, {"lv": 0, "keys": won})
 
 # Conjure Celestial's Healing Light (SRD 5.2), for those in the Cylinder who don't get the Searing one. to: their
-# tokens; null: asked, and closed is nobody.
-func _healing_light(sp: Dictionary, lv: int, to = null) -> Array:
+# tokens; null: asked, and closed is nobody. cast: it's being cast now (by_slot: with a slot), so the Life domain's extra
+# hit points come too, as with any healing spell: 2024's are for "the turn you cast the spell", not its later ones.
+func _healing_light(sp: Dictionary, lv: int, to = null, cast := false, by_slot := true) -> Array:
 	var ab := str(sp.computed.get("ability", ""))
 	var mod := int(s.abilities[ab].mod) if s.abilities.has(ab) else 0
 	var dice := "%dd12%s" % [4 + maxi(0, lv - 7), U.signed(mod) if mod else ""]
@@ -10237,10 +10259,13 @@ func _healing_light(sp: Dictionary, lv: int, to = null) -> Array:
 				"id": own if own != "" else str(tk.get("id", "")), "name": str(tk.get("name", ""))})
 	if who.is_empty():
 		return []
-	var life := HealTo.life(ch, lv)
+	var life := HealTo.life(ch, lv if cast else 0, by_slot)
 	var r: Array = HealTo.highest(dice) if life.most else await _roll_text_real(dice, "Healing Light")
 	r = HealTo.with_life(r, int(life.add))
-	return [["Healing Light: " + str(r[0]), heal_col()]] + who.map(func(tg): return [str(HealTo.give(net, ch, tg, int(r[1]), str(sp.name), str(r[0])).line), heal_col()])
+	var out := [["Healing Light: " + str(r[0]), heal_col()]] + who.map(func(tg): return [str(HealTo.give(net, ch, tg, int(r[1]), str(sp.name), str(r[0])).line), heal_col()])
+	if int(life.back) > 0 and who.any(func(tg): return str(tg.get("kind", "me")) != "me"):
+		out.append(["Blessed Healer: " + str(HealTo.give(net, ch, {"kind": "me"}, int(life.back), "Blessed Healer").line), heal_col()])
+	return out
 
 # Prismatic Spray (SRD 5.1 and 5.2; Duet, 2026-12-23: one ray for everyone, 2014, or nothing sent, 2024):
 # a d8 for each creature in the cone picks its ray, an 8 two of them (8s rolled again); a colour's damage is

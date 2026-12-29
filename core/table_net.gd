@@ -8221,7 +8221,8 @@ func _src_put(e: Dictionary, n: String, who: String, gap := 0) -> bool:
 		var a := table_token(who)
 		var b := table_token(str(e.get("id", "")))
 		if a.has("c") and b.has("c"):
-			src[n]["gap"] = gap if gap > 0 else maxi(1, load("res://ui/target_pick.gd").gap(a, b))
+			# As far as its grapple reaches, not where the two happen to stand: a kraken's 30 ft hold goes on after a push.
+			src[n]["gap"] = gap if gap > 0 else maxi(maxi(1, load("res://core/monster_saves.gd").grip_feet(Monsters.of(a)) / maxi(1, grid_feet())), load("res://ui/target_pick.gd").gap(a, b))
 	e["src"] = src
 	return true
 

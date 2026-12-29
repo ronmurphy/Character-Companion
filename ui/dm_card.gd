@@ -1569,8 +1569,8 @@ static func _ally_by(mv, net, tk: Dictionary, tgt: Dictionary) -> String:
 
 # "moved 30 ft straight" when its trail since its last attack was a charge at its target: at least
 # the rider's feet, straight (no more squares walked than the line takes, every square near it),
-# ending nearer the target by about as much; the target no bigger than the rider says (a player:
-# Medium). "" otherwise.
+# ending nearer the target by about as much; the target no bigger than the rider says (a player: their
+# size now, a bear's in Wild Shape; Medium when their sheet doesn't say). "" otherwise.
 static func charge_read(mv, tk: Dictionary, s: Dictionary) -> String:
 	if not mv.is_turn_of(tk) or not (mv.monster_turn.get("trail") is Array):
 		return ""
@@ -1602,6 +1602,12 @@ static func charge_read(mv, tk: Dictionary, s: Dictionary) -> String:
 		return ""  # not towards it
 	var player: bool = tg.get("me", false) or str(tg.get("owner", "")) != ""
 	var size := "Medium" if player else Monsters.token_size(tg)
+	if player:
+		var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+		var sh: Dictionary = net.sheet_for(str(tg.get("owner", ""))) if net != null else {}
+		var now: int = load("res://core/grapple.gd").size_now(sh) if not sh.is_empty() else -1
+		if now >= 0:
+			size = SIZES[now]
 	if s.has("size") and SIZES.find(size) > SIZES.find(str(s.size)):
 		return ""
 	return "moved %d ft straight" % (line * ft)

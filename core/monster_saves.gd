@@ -676,6 +676,22 @@ static func put(a: Dictionary) -> Dictionary:
 	_who(out, desc)
 	return out
 
+# How far its grapple holds, in feet: the reach of the attack, or of the save, that grapples (a kraken's tentacle, 30; a 2024
+# salamander's Constrict, 10). 0: none of its own. No stat block of the free rules has two that differ.
+static func grip_feet(st: Dictionary) -> int:
+	var out := 0
+	for sec in ["actions", "bonus", "reactions", "legendary"]:
+		for a in (st.get(sec, []) if st.get(sec) is Array else []):
+			var d := " ".join(str(a.get("desc", "")).replace("\n", " ").to_lower().split(" ", false)) if a is Dictionary else ""
+			if _find("(?:has the grappled condition|(?:is|are|be) grappled(?! by))", d) == null:
+				continue
+			var ft := _find("reach (\\d+)", d)
+			if ft == null:
+				ft = _find("within (\\d+) feet", d)
+			if ft != null:
+				out = maxi(out, int(ft.get_string(1)))
+	return out
+
 # A hit that grapples by itself, both years: "the target is grappled (escape DC 14)", "it has the Grappled condition".
 # {conds: Grappled and what lasts until the grapple ends (Restrained, a 2014 rug's Blinded, a 2024 roper's Poisoned), size,
 # grab: true, esc: its escape DC (0: not said), most: how many it can hold that way (0: the words don't limit it), only: with

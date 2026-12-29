@@ -324,12 +324,16 @@ func _friend(tg: Dictionary) -> bool:
 func _first_spark() -> int:
 	var aim := str(_net.my_target().get("id", "")) if _net != null and str(_net.role) != "" else ""
 	for i in _targets.size():
-		if aim != "" and str(_targets[i].id) == aim and int(_targets[i].ft) <= Channel.REACH:
+		if aim != "" and str(_targets[i].id) == aim and _in_reach(_targets[i]):
 			return i
 	for i in _targets.size():
-		if int(_targets[i].ft) <= Channel.REACH and str(_targets[i].get("state", "")) != "dead":
+		if _in_reach(_targets[i]) and str(_targets[i].get("state", "")) != "dead":
 			return i
 	return 0
+
+# 30 ft, and no wall or shut door between (core/heal_to.gd targets).
+func _in_reach(tg: Dictionary) -> bool:
+	return int(tg.ft) <= Channel.REACH and tg.get("walled", false) != true
 
 func _pick_spark(i: int) -> void:
 	_to = i
@@ -350,6 +354,8 @@ func _fill_spark() -> void:
 			label += " (away)"
 		if int(tg.ft) > Channel.REACH:
 			who.add_child(_grey("%s · %d ft" % [tg.name, tg.ft], "Who_%d" % i))
+		elif not _in_reach(tg):
+			who.add_child(_grey("%s · behind a wall" % tg.name, "Who_%d" % i))
 		else:
 			who.add_child(_chip(label, i == _to, func():
 				_pick_spark(i)
@@ -367,6 +373,8 @@ func _fill_spark() -> void:
 	var why := ""
 	if int(_tg().ft) > Channel.REACH:  # (they walked off, or you did, with the window open)
 		why = "%s is %d ft away: it reaches 30 ft." % [str(_tg().name), int(_tg().ft)]
+	elif not _in_reach(_tg()):
+		why = "%s is behind a wall." % str(_tg().name)
 	elif _as == "heal" and str(_tg().get("state", "")) == "dead":
 		why = "%s is dead: healing can't bring them back." % str(_tg().name)
 	var top: bool = _as == "heal" and Channel.supreme(_ch)

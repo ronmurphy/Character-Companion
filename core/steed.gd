@@ -108,6 +108,30 @@ static func ride(ch: Dictionary, on: bool) -> void:
 		s["mounted"] = false
 	_st(ch)["itemsOn"] = list
 
+# The speeds while you ride: the steed's own, whatever yours is (your plate, load, potion or tiredness doesn't slow or
+# quicken it). [] when you don't. 2014: "you can make any spell you cast that targets only you also target your steed", so
+# your own Haste, Longstrider or Fly counts on it; 2024's Find Steed says nothing of the kind.
+static func speeds(ch: Dictionary) -> Array:
+	if not riding(ch):
+		return []
+	var s := of(ch)
+	var walk := float(s.get("speed", 40))
+	var fly := float(s.get("fly", 0))
+	if load("res://core/edition.gd").of(ch) != "2024":
+		var ItemPlay = load("res://core/item_play.gd")
+		var twice := false
+		for r in ItemPlay.records(ch):
+			if str(r.get("kind", "")) != "spell" or str(r.get("from", "")) != "":
+				continue
+			for row in U.ag(ItemPlay.spell_fx(r), "mods"):
+				match "%s %s" % [row[0], row[1]]:
+					"bonus speed", "bonus speed-walking": walk += float(U.num(row[2]))
+					"multiply speed-walking": twice = true
+					"set innate-speed-flying": fly = maxf(fly, float(U.num(row[2])))
+		if twice:
+			walk *= 2.0
+	return [{"type": "walk", "value": int(walk)}] + ([{"type": "fly", "value": int(fly)}] if fly > 0 else [])
+
 # Riding now: its record is in play (a long rest, or End in Status, takes it off).
 static func riding(ch: Dictionary) -> bool:
 	return not of(ch).is_empty() and U.ag(_st(ch), "itemsOn").any(func(r): return r is Dictionary and str(r.get("kind", "")) == "mount")

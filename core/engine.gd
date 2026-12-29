@@ -1143,7 +1143,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 
 	return {
 		"level": level, "profBonus": pb, "abilities": abilities, "saves": saves, "checks": checks, "skills": skills, "passives": passives,
-		"initiative": initiative, "hitPoints": hit_points, "armorClass": armor_class, "speeds": speeds, "senses": senses,
+		"initiative": initiative, "hitPoints": hit_points, "armorClass": armor_class, "speeds": Steed.speeds(ch) if Steed.riding(ch) else speeds, "senses": senses,
 		"defenses": defenses, "proficiencies": prof, "toolExpertise": tool_expert, "casting": casting, "spells": spells, "attacks": attacks,
 		"weight": weight,
 	}

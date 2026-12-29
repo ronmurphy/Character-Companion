@@ -194,6 +194,9 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **Dispel Magic on a spell cast higher:** the level is the slot's. The app knows it while the caster concentrates on it; else the DM says.
 - **Superior Hunter's Defense (2024)** is resistance, which counts once: on a hit of two types only the one not halved yet.
 - **An Oathbow's next enemy** waits for the dawn after the last one died, or was let go; switched off within a minute, it was a mistake, and another can be sworn at once.
+- **A monster's grapple** holds as far as the attack that made it reaches (a kraken's, 30 ft), never less than where the two stood.
+- **On Find Steed's steed** the speeds are its own, not its rider's (plate, load, tiredness, a friend's Haste). 2014: your own spells on
+  you (Haste, Longstrider, Fly) reach it too, whenever you cast them; 2024 says nothing of the kind, so none do.
 - **The size that counts** for grapples, pushes, carrying and squeezing past is the one now: Enlarge, Reduce, their potions, Wild Shape and Large Form in it.
 - **Slowed by two different things (2024):** the Slow mastery's 10 ft at most is said of weapons, so Ray of Frost and a goliath's Frost's Chill come on top, once each.
 - **2024's Weakened, "subtracts 1d8 from all its damage rolls":** each Magic Missile dart and each Scorching Ray is a roll of its own, so each loses a die. Empowered Spell's new dice keep the one that was taken off.
