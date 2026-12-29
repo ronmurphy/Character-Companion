@@ -11257,7 +11257,7 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 	if cant != "":
 		_toast(str(o.item), cant, "")
 		return
-	if o.scroll and int(o.sp.get("level", 0)) > _top_slot():
+	if _scroll_check(o):
 		if _blocked(_cast_kind(o.sp)):
 			return
 		if ItemRules.untrained(ch, [], true) != "":
@@ -11375,6 +11375,10 @@ func _item_spells_sweep() -> void:
 	ItemSpells.clean(ch)
 	if ch.spells.size() != n and storage != null:
 		storage.save(ch)
+
+# Reading this scroll asks for the check: its spell is of a higher level than your slots, or your Mystic Arcanum, reach.
+func _scroll_check(o: Dictionary) -> bool:
+	return o.scroll and int(o.sp.get("level", 0)) > maxi(_top_slot(), ItemSpells.scroll_arcanum(ch, o))
 
 # The highest spell slot level the character has (pact slots too), 0 with none.
 func _top_slot() -> int:
