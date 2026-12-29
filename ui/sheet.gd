@@ -765,7 +765,7 @@ func _fill_status_menu(v: VBoxContainer) -> void:
 			var tl := ItemPlay.time_line(ch, r, _fight_id(), _fight_round())
 			chips.append(_toggle(str(r.name) + ((" · " + tl) if tl != "" else ""), true, FX_COL, _item_on_info.bind(str(r.key)), "effect"))
 		v.add_child(_chip_flow(chips))
-		v.add_child(_small("While on, the app counts it: speed, AC, resistances, Strength, advantage, Invisible, extra damage. In a fight a tap here uses what it takes of your turn, as the strip does (hold one to just switch it); out of a fight it's free. A rest ends it."))
+		v.add_child(_small("While on, the app counts it: speed, AC, resistances, Strength, advantage, Invisible, extra damage. In a fight a tap here uses what it takes of your turn, as the strip does (hold one to just switch it); out of a fight it's free. A rest ends most of them."))
 	# Wild Shape (a druid): the beasts (ui/wild_shape.gd)
 	if Play.druid_level(ch) >= 2:
 		v.add_child(K.L("WILD SHAPE", t.fb, 11, t.text2))
