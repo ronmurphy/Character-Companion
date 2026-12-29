@@ -489,6 +489,8 @@ static func now(net, tk: Dictionary) -> Dictionary:
 	if no.size():
 		var own = st.get("cond_immune", "")
 		st = st.merged({"cond_immune": ", ".join((own if own is Array else [str(own)]) + no)}, true)
+	if net != null and net.hushed(str(tk.get("id", ""))):  # entirely inside a Silence on the map (core/veils.gd)
+		st = st.merged({"hush": true})
 	if net == null or not net.in_fight():
 		return st
 	var e: Dictionary = load("res://core/fight.gd").entry(net.fight, str(tk.get("id", "")))
@@ -507,6 +509,8 @@ static func now(net, tk: Dictionary) -> Dictionary:
 # Petrified (now, below): "Resistance to all damage", both years, on top of its own; 2014's "immune to poison" too
 # (Duet's night list, 2026-12-24: only a character's halved).
 static func after_defences(st: Dictionary, n: int, type: String) -> Array:
+	if st.get("hush", false) == true and type.strip_edges().to_lower() == "thunder":
+		return [0, "immune to thunder: inside a Silence"]
 	var stone := str(st.get("stone", ""))
 	if stone != "":
 		var bare := st.duplicate()

@@ -143,8 +143,11 @@ static func seen_by(tree: SceneTree) -> Array:
 		out.append(str(tk.get("name", "It")))
 	return out
 
-# In the dark: a dark place, and no light's reach (walls aren't looked at, so near one it may say lit).
+# In the dark: a dark place, and no light's reach (walls aren't looked at, so near one it may say lit); or in a Darkness or
+# a Fog Cloud (core/veils.gd).
 static func in_dark(rec_: Dictionary, toks: Array, me: Dictionary) -> bool:
+	if load("res://core/veils.gd").stands_in(rec_, toks, me) != "":
+		return true
 	if Walls.place(rec_) != "dark":
 		return false
 	var Shade = load("res://ui/fx/map_shade.gd")
@@ -163,6 +166,9 @@ static func gloom(tree: SceneTree, ch: Dictionary) -> String:
 	return gloom_at(f.map.current() if f.map != null else f.net.host_rec(), f.toks, f.toks[f.mine], ch)
 
 static func gloom_at(rec_: Dictionary, toks: Array, me: Dictionary, ch: Dictionary) -> String:
+	var Veils = load("res://core/veils.gd")
+	if Veils.of(rec_).size() and Veils.stands_in(rec_, toks, me, Veils.of_sheet(ch)) != "":
+		return "dark"  # heavily obscured, whatever the light
 	if Walls.place(rec_) == "day" or not me.has("c"):
 		return ""
 	var v: int = load("res://core/sight.gd").light_at(rec_, toks, me)

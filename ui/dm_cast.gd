@@ -9,6 +9,7 @@ const Cast := preload("res://core/monster_cast.gd")
 const Monsters := preload("res://core/monsters.gd")
 const MonsterSaves := preload("res://core/monster_saves.gd")
 const TableNet := preload("res://core/table_net.gd")
+const Veils := preload("res://core/veils.gd")
 const BLUE := Color("7d8cd6")
 
 static func _card():
@@ -211,7 +212,7 @@ static func _last_row(mv, tk: Dictionary, state: Dictionary, year: String) -> Co
 		if net != null and c.conc and net.conc_of(str(tk.get("id", ""))) == str(c.name):
 			net.conc_put(str(tk.get("id", "")), str(c.was))
 		if net != null and str(c.log) != "":
-			net.log_put({"id": str(c.log), "k": "fight", "text": "%s's %s was taken back" % [str(tk.get("name", "It")), c.said], "at": Time.get_unix_time_from_system()})
+			net.log_put({"id": str(c.log), "k": "fight", "text": "%s's %s was taken back" % ["Something" if tk.get("hide", false) == true else str(tk.get("name", "It")), c.said], "at": Time.get_unix_time_from_system(), "cleared": true})  # (cleared: a Darkness comes off the map)
 		for k in ["casted", "cast_more"]:
 			state.erase(k)
 		if not state.has("sent") and not state.has("asked"):  # nothing went to a player yet: nor will it
@@ -230,7 +231,7 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 	var card = _card()
 	var a := Cast.action(x, year, int(g.level))
 	# (One with damage goes to somebody: asked who first, before its slot is spent.)
-	if card.no_target(mv, tk, a.merged({"hit": 0}) if a.has("dmg") else a) or card.charm_stop(mv, tk, a):
+	if card.no_target(mv, tk, a.merged({"hit": 0}) if a.has("dmg") else a) or card.charm_stop(mv, tk, a) or _hushed(mv, tk, state, x, year):
 		return
 	var near: Dictionary = {"ok": true, "lines": []}
 	if a.has("hit"):
@@ -244,6 +245,11 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
 	var id := str(tk.get("id", ""))
 	var said := Cast.said(x, year, int(g.level))
+	var veil := {}  # Darkness, Fog Cloud, Silence: where it goes, before its slot is spent
+	if not again and Veils.kind(str(a.name)) != "" and net != null and net.is_dm():
+		veil = await place_veil(mv, str(a.name), year, int(a.lv), id)
+		if veil.has("cancel"):
+			return
 	if again:
 		state.cast_more["left"] = int(state.cast_more.left) - 1
 		if int(state.cast_more.left) <= 0:
@@ -257,7 +263,10 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 		if net != null and net.is_dm():
 			if a.conc and net.in_fight():
 				net.conc_cast(id, str(a.name))
-			if tk.get("hide", false) != true:  # (one the DM hid isn't named)
+			if veil.has("origin"):
+				log_id = TableNet.new_id()
+				net.log_put(Veils.line(net, Cast.SrdSpells.find(str(a.name), year), "Something" if tk.get("hide", false) == true else str(tk.get("name", "It")), veil, {"mon": id, "conc": net.in_fight()}).merged({"id": log_id}))
+			elif tk.get("hide", false) != true:  # (one the DM hid isn't named)
 				log_id = TableNet.new_id()
 				net.log_put({"id": log_id, "k": "fight", "text": "%s casts %s" % [str(tk.get("name", "It")), said], "at": Time.get_unix_time_from_system()})
 		state["casted"] = {"name": str(a.name), "said": said, "use": use, "conc": a.conc, "was": was, "log": log_id, "turn": str(net._turn_key()) if net != null else ""}
@@ -278,6 +287,33 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 			state.lines.append([str(a.desc).substr(str(a.desc).find(". ") + 2), 11, mv.t.text2])
 		state.typing = -1
 	mv._show_token_bar()
+
+# Where a Darkness, a Fog Cloud or a Silence goes, by the DM's hand on the map: ui/area_place.gd's answer, {cancel}, or {}
+# with no table's map here to put it on. by: the creature casting it, "-" for nobody.
+static func place_veil(mv, name: String, year: String, lv: int, by := "-") -> Dictionary:
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	if net == null or not net.map_here() or TableNet.MP.map_file(mv.current()) != net.shared_file:
+		return {}
+	var sp: Dictionary = Cast.SrdSpells.find(name, year)
+	var area: Dictionary = load("res://core/area.gd").of_spell(sp, lv)
+	area.merge({"title": "%s · %d ft round it" % [name, int(area.size)], "round": load("res://core/area.gd").goes_round(sp), "caster": by}, true)
+	if by == "-":
+		area["range"] = 0
+	var r: Dictionary = await load("res://ui/area_place.gd").ask(mv.get_tree(), mv.t, area, 0)
+	return r if r.has("origin") or r.has("cancel") else {}
+
+# Inside a Silence: "Casting a spell that includes a verbal component is impossible there" (both years). Said once; the DM's
+# second tap casts it all the same.
+static func _hushed(mv, tk: Dictionary, state: Dictionary, x: Dictionary, year: String) -> bool:
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	if net == null or not net.hushed(str(tk.get("id", ""))) or not load("res://core/hide.gd").voiced(Cast.SrdSpells.find(str(x.name), year)):
+		return false
+	var now := "%s|%s" % [x.name, net._turn_key()]
+	if str(state.get("hush_ok", "")) == now:
+		return false
+	state["hush_ok"] = now
+	net.say("turn", "%s is inside a Silence: it can't cast %s, which has words to speak. Tap again to cast it anyway." % [str(tk.get("name", "It")), str(x.name)], 5.0)
+	return true
 
 # Healing: the number, for the DM to give (a tap on a token's hit points).
 static func _heal(mv, state: Dictionary, a: Dictionary, said: String) -> Array:

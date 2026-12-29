@@ -20,7 +20,7 @@ text on its card. States: [srd-reading.md](../srd-reading.md).
 | Branding Smite | p. 123: the next weapon hit, 2d6 radiant; can't be invisible | – | Damage on the concentration line, as far as your weapons reach, once a casting (`ui/sheet.gd roll_later`, `_weapon_reach`). Doubled on a critical hit (`_hit_was_crit`) | srd_fixes, spells_two, spells_low | **fixed** |
 | Calm Emotions | p. 123: humanoids, 20-ft sphere, CHA | p. 114: the same, a pick for each | save_cond, in words; humanoids by `core/save_edge.gd` | srd_kinds | right |
 | Continual Flame | p. 130: 50 gp of ruby dust | p. 119: Druid too | The words; the dust by `core/materials.gd` | materials | at the table |
-| Darkness | p. 133: 15-ft sphere, round corners; no darkvision | p. 122: the same, or a 15-ft Emanation from an object | Concentration only: nothing on the map |  | **missing**: No 15-ft darkness can be placed or carried on a token, and nothing blocks sight in it, darkvision included. [L · often · darkness] |
+| Darkness | p. 133: 15-ft sphere, round corners; no darkvision | p. 122: the same, or a 15-ft Emanation from an object | As Fog Cloud, at a spot; 2014 also on something you hold, so it goes with your token (`core/veils.gd`). Truesight and Devil's Sight see through it. Covering its object, and the spells' light it puts out, are the DM's | veils | right |
 | Darkvision | p. 133: 60 ft, 8 hours | p. 122: 150 ft | buff, by the year; the longer sense counts | item_play | right |
 | Detect Thoughts | p. 135: WIS when you probe | p. 123: Sense or Read Thoughts; WIS to probe | The words; concentration | | at the table |
 | Dragon's Breath | – | p. 126: 15-ft cone, DEX, 3d6 of a picked type, half; the target's Magic action | Its type and dice; who's in it out to 15 ft (`harm_reach`); on your turn it asks who breathes, and yours takes your action. No cone on the map | sorcerer_warlock_wizard, spells_two | **fixed** |
@@ -57,7 +57,7 @@ text on its card. States: [srd-reading.md](../srd-reading.md).
 | See Invisibility | p. 177: an hour, invisible things as if visible | p. 160: the same | buff: no disadvantage on an invisible creature, nor advantage for its attacks on you (`core/item_play.gd sees_invisible`) | item_play, spells_two | **fixed** |
 | Shatter | p. 178: 10-ft sphere, CON, 3d8, half; stone and metal at disadvantage | p. 161: constructs; no Warlock | `core/save_edge.gd` by the year | srd_saves, srd_kinds, spellcasting | right |
 | Shining Smite | – | p. 162: after a hit, 2d6 radiant; attacks on it have advantage; can't be invisible | The 2d6, concentration, the bonus action; advantage and no Invisible by its mark on the creature while it's concentrated on (`core/srd_spells.gd leaves`). Doubled on a critical hit (`_hit_was_crit`) | spells_two, spells_low, small_rules | **fixed** |
-| Silence | p. 179: 20-ft sphere; deafened, immune to thunder, no verbal spells | p. 162: the same | Concentration, the ritual. Nothing on the map or on who's in it | srd_duet_1223 | **missing**: The 20-ft sphere can't be placed or drawn; who's wholly in it isn't Deafened or immune to thunder, and a spell with a V component isn't stopped there. [L · often · darkness] |
+| Silence | p. 179: 20-ft sphere; deafened, immune to thunder, no verbal spells | p. 162: the same | Placed as Fog Cloud, by its ritual too. Whoever is entirely inside: a player's Deafened, thunder 0, no spell with V (`ui/sheet.gd _in_silence`); a creature's thunder 0, and the DM is told before it casts one with words (`ui/dm_cast.gd _hushed`) | veils, srd_duet_1223 | right |
 | Spider Climb | p. 182: one willing creature | p. 164: one more a level | buff, by the year | item_play | right |
 | Spike Growth | p. 182: 20-ft radius, 2d4 for every 5 ft | p. 164: the same | Placed; 2d4 a tap on the concentration line, so a longer walk takes several | | right, no check |
 | Spiritual Weapon | p. 182: no concentration; + 1d8 every two levels; a bonus action to attack again | p. 165: concentration; + 1d8 a level | The dice, the token, 20 ft; "Move and attack" only on your turn with a bonus action left (`ui/sheet.gd summon_turn`), by the conditions of the one it attacks, and with no disadvantage for an enemy beside you | srd_spells, fight_end, spells_two, srd_1228_sheet | **fixed** |
@@ -69,7 +69,7 @@ text on its card. States: [srd-reading.md](../srd-reading.md).
 ## What's left, the ones a table meets most often first
 
 1. (Done 2026-12-25: a smite spell's dice twice on a critical hit.)
-2. **Darkness and Silence on the map**, and what Silence does to who's in it. A pick of the owner's.
+2. (Done 2026-12-29: Darkness and Silence on the map, and what Silence does to who's in it.)
 3. (Done 2026-12-26: Enhance Ability on more creatures, in 2024 an ability for each.)
 4. **Alter Self's** Natural Weapons.
 5. **Dragon's Breath's** cone on the map.

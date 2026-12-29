@@ -34,7 +34,7 @@ static func everyone(net) -> Array:
 			add.call({"n": str(names.get(d, "")), "dev": str(d), "art": "", "color": col})
 	add.call({"n": DM, "dev": "", "art": "", "color": "#6b4f9c"})
 	var seen := {}  # the tokens a player may see: {id: the token}
-	var hid: Dictionary = MapShade.hidden_ids(net.host_rec(), false, 0 if net.is_dm() else MapShade.darkvision(net.ch))
+	var hid: Dictionary = MapShade.hidden_ids(net.host_rec(), false, 0 if net.is_dm() else MapShade.darkvision(net.ch), {} if net.is_dm() else MapShade.Veils.of_sheet(net.ch))
 	for tk in toks:
 		if not MapShade.veiled(tk) and not hid.has(str(tk.get("id", ""))):
 			seen[str(tk.get("id", ""))] = tk

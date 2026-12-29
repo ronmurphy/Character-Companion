@@ -547,12 +547,12 @@ func _hidden_now() -> Dictionary:
 	if net == null or net.role == "" or net.is_dm():
 		return {}
 	var rec: Dictionary = net.host_rec()
-	var key := [rec.get("fog"), rec.get("rooms"), rec.get("light"), rec.get("lights"), rec.get("things"), rec.get("tokens"), rec.get("walls"), rec.get("explore"), rec.get("seen"), rec.get("fog_areas"), rec.get("fog_see")].hash()
+	var key := [rec.get("fog"), rec.get("rooms"), rec.get("light"), rec.get("lights"), rec.get("things"), rec.get("tokens"), rec.get("walls"), rec.get("explore"), rec.get("seen"), rec.get("fog_areas"), rec.get("fog_see"), rec.get("veils")].hash()
 	if key != _hid_key:
 		_hid_key = key
 		if _vision < 0:
 			_vision = MapShade.darkvision(ch)
-		_hid = MapShade.hidden_ids(rec, false, _vision)
+		_hid = MapShade.hidden_ids(rec, false, _vision, MapShade.Veils.of_sheet(ch) if MapShade.Veils.of(rec).size() else {})
 	return _hid
 
 func _tex_of(e: Dictionary) -> Texture2D:

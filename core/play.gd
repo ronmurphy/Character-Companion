@@ -1031,6 +1031,9 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false,
 	if ty in def.get("immunities", []) or (ty == "Poison" and _rules(ch) != "2024" and has_condition(ch, "Petrified")):  # 2014's stone: "immune to poison"
 		how["none"] = true
 		return [0, "immune to " + ty.to_lower()]
+	if ty == "Thunder" and _state(ch).get("hushed", false):  # "Any creature … entirely inside the sphere is immune to thunder damage"
+		how["none"] = true
+		return [0, "immune to thunder: inside a Silence"]
 	# Damage cut by a roll first (2024's Ring of Warmth: cold 2d8 less), then resistance (the rules' order).
 	var cut := ""
 	for r in def.get("reduce", []):
@@ -2652,7 +2655,10 @@ const CONDITION_RULES := {
 }
 
 static func conditions(ch: Dictionary) -> Array:
-	return U.ag(_state(ch), "conditions").filter(func(c): return str(c.get("name")) != "Exhaustion").map(func(c): return str(c.get("name")))
+	var out := U.ag(_state(ch), "conditions").filter(func(c): return str(c.get("name")) != "Exhaustion").map(func(c): return str(c.get("name")))
+	if _state(ch).get("hushed", false) and not "Deafened" in out:
+		out.append("Deafened")  # inside a Silence on the map (core/table_net.gd _hush_tick)
+	return out
 
 static func has_condition(ch: Dictionary, name: String) -> bool:
 	return name in conditions(ch)

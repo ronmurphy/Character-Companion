@@ -33,7 +33,7 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 | Feather Fall | p. 142 | p. 130 | Its reaction; the words |  | at the table |
 | Find Familiar | p. 142 | p. 130: any CR 0 Beast | Its material (`core/materials.gd`), as a ritual; no token on the map | materials | **partly**: The cast makes no creature: no familiar token with a form's stat block (Beast of CR 0 in 2024), its own initiative, and no way to dismiss it or attack through it. [L · often · summon tokens] |
 | Floating Disk | p. 146 | p. 133 | The words |  | at the table |
-| Fog Cloud | p. 146 | p. 133 | Concentration; not placed or drawn on the map, nor 20 ft wider a slot level |  | **missing**: The 20-ft sphere (20 ft more a slot level) can't be placed at the cast, isn't drawn, and nobody in it is heavily obscured (sight and attack rolls). [L · sometimes · darkness] |
+| Fog Cloud | p. 146: 20-ft sphere, 20 ft more a slot level; round corners | p. 133: the same, straight | Placed on the map before the slot is spent, drawn for everyone, off with the concentration (`core/veils.gd`). Nobody sees into, through or out of it: monsters off the players' maps, attack rolls, hiding (`core/sight.gd`). A wind that blows it away is the DM's: the Light tool takes it off | veils | right |
 | Goodberry | p. 150: an action to eat one | p. 137: a Bonus Action | Ten in your Gear, each heals 1 hit point, for you or one next to you: the action in 2014, the bonus action in 2024. They aren't taken away after 24 hours | spells_low | **fixed** |
 | Grease | p. 150 | p. 137: sorcerers too | 10-ft square, DEX, Prone; entering it later is in the note | srd_kinds, srd_review2 | right |
 | Guiding Bolt | p. 151 | p. 138 | 4d6 radiant, +1d6; "Guiding Bolt by …" on the creature: advantage on the next attack on it, a player's or the DM's, which uses it up; gone as the caster's next turn ends | spellcasting, srd_fixes, spells_low | **fixed** |
@@ -67,7 +67,7 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 
 1. (Done 2026-12-25: Magic Missile's darts at more than one creature; 2026-12-26: 2024 Sleep's second save.)
 2. Thunderwave's push and Dissonant Whispers' run: said, the token is moved by hand.
-3. Fog Cloud on the map, and 20 ft wider a slot level.
+3. (Done 2026-12-29: Fog Cloud on the map, 20 ft wider a slot level.)
 4. Players caught in a friend's Faerie Fire or 2014's and 2024's Color Spray: Faerie Fire is only words on them, and Blinded
    ends with their own turn, not the caster's.
 5. 2014's Sanctuary ending with a spell on an enemy: by hand (Status). Goodberries after 24 hours: by hand.

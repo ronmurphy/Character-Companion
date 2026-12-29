@@ -793,10 +793,17 @@ func _step_ambient_fx(delta: float) -> bool:
 					if smat != null:
 						smat.set_shader_parameter("t", _aura_clock)
 			stepped = true
-	if mv._fog_drifts() and is_instance_valid(_fog_mi) and _fog_mi.visible and _fog_mat != null:
+	var fogged: bool = is_instance_valid(_fog_mi) and _fog_mi.visible and _fog_mat != null
+	if (fogged or _veil_mis.size()) and mv._fog_drifts():
 		var shade = mv._shade
-		if is_instance_valid(shade) and is_instance_valid(shade._fog):
-			shade.step(delta)
+		var was: float = shade._set
+		shade.step(delta)
+		if shade._set != was:
+			for m in _veil_mis:
+				if is_instance_valid(m):
+					m.material_override.set_shader_parameter("t", shade._set)
+					stepped = true
+		if fogged and is_instance_valid(shade._fog):
 			var src_f := shade._fog.material as ShaderMaterial
 			if src_f != null:
 				var ft := float(src_f.get_shader_parameter("t"))
@@ -1174,6 +1181,36 @@ func _sync_floor_and_fog(rec: Dictionary) -> void:
 			_fog_mi.visible = true
 		else:
 			_fog_mi.visible = false
+	_sync_veils(shade)
+
+# Darkness, Fog Cloud and Silence (ui/fx/veil_layer.gd): the flat map's own, laid on the floor between the light and the fog.
+var _veil_mis := []  # a plane each
+var _veil_mats := []  # …and the layer's materials they were made from
+
+func _sync_veils(shade) -> void:
+	var mats: Array = shade.veil.shown.map(func(x): return x.mat) if shade != null else []
+	if mats != _veil_mats or _veil_mis.any(func(m): return not is_instance_valid(m)):
+		_veil_mats = mats
+		for m in _veil_mis:
+			if is_instance_valid(m):
+				m.queue_free()
+		_veil_mis = []
+		for x in shade.veil.shown if shade != null else []:
+			var mat := ShaderMaterial.new()
+			mat.shader = _spatial_shader("veil")
+			mat.render_priority = 2
+			for n in ["mask", "noise_tex", "squares", "origin", "mid", "reach", "kind", "see", "t"]:
+				mat.set_shader_parameter(n, x.mat.get_shader_parameter(n))
+			var pm := PlaneMesh.new()
+			pm.size = Vector2(x.box.size)
+			var mi := MeshInstance3D.new()
+			mi.mesh = pm
+			mi.material_override = mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var at := Vector2(x.box.position) + Vector2(x.box.size) * 0.5
+			mi.position = Vector3(at.x, 0.0075, at.y)
+			_floor_root.add_child(mi)
+			_veil_mis.append(mi)
 
 # The map's picture as the floor, in tiles of about 6 squares (at most 8 x 8 of them), one material.
 # Each tile gets only the torch lights that reach it: one plane had every pixel of the map work out

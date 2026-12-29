@@ -5,17 +5,21 @@
 # or Devil's Sight. Dim light takes nothing off an attack.
 # What counts is the light where the one looked at stands, by its middle, as the map draws it (ui/fx/map_shade.gd hides).
 # Night eyes (the grey 5 ft round a token without darkvision) show where a creature is; they don't see it.
-# Magical darkness and fog aren't on the map: the DM's to say, on the card. The table's switch: the rule "dark"
+# The spells Darkness and Fog Cloud on the map count too, by day as well (core/veils.gd; "veil_dark", "veil_fog"): nobody
+# sees into, through or out of them but with the senses that do. The table's switch: the rule "dark"
 # (core/table_net.gd HOUSE_DEFAULT; "Light from the map" in ui/house_rules.gd).
 extends RefCounted
 
 const Walls := preload("res://core/walls.gd")
 const MP := preload("res://core/map_photo.gd")
+const Veils := preload("res://core/veils.gd")
+const Monsters := preload("res://core/monsters.gd")
 
 const DEVIL_FT := 120
 
 # How a creature sees: {dark: how far into the dark, in feet; only: past this it sees nothing at all, in any light
-# (0: no such thing), blindsight, truesight: how far, when it has it}. {}: not known (no stat block), so nothing's said of it.
+# (0: no such thing), blindsight, truesight: how far, when it has it; devil: how far into magical darkness (a devil's
+# darkvision, a warlock's Devil's Sight)}. {}: not known (no stat block), so nothing's said of it.
 static func of_block(st: Dictionary) -> Dictionary:
 	if st.is_empty():
 		return {}
@@ -27,6 +31,8 @@ static func of_block(st: Dictionary) -> Dictionary:
 			out[m.get_string(1)] = m.get_string(2).to_int()
 	if s.contains("blind beyond"):
 		out.only = out.dark
+	if s.contains("magical darkness") or Monsters.has_trait(st, "Devil's Sight"):  # 2024's senses, 2014's trait
+		out["devil"] = out.dark
 	return out
 
 # A player's: their sheet as it's worked out (core/engine.gd compute: its senses, a Wild Shape's too).
@@ -38,6 +44,8 @@ static func of_sheet(ch: Dictionary, computed: Dictionary) -> Dictionary:
 	for s in computed.get("senses", []) if computed.get("senses") is Array else []:
 		if s is Dictionary and str(s.get("name", "")).to_lower() in ["blindsight", "truesight"] and int(s.get("value", 0)) > 0:
 			out[str(s.name).to_lower()] = int(s.value)
+	if out.dark >= DEVIL_FT and load("res://core/effects.gd").has_feature(ch, "Devil's Sight"):
+		out["devil"] = DEVIL_FT
 	return out
 
 # Whether these eyes see something Invisible this many feet away: blindsight, and truesight unless blinded (2024's
@@ -69,9 +77,22 @@ static func unseen(eyes: Dictionary, light: int, ft: int) -> String:
 	return "dark" if light == Walls.DARK and ft > int(eyes.dark) else ""
 
 # For one attack: {no_see: why the attacker doesn't see the target, not_seen: why the target doesn't see the attacker},
-# each "dark", "far" or "". ae, te: the attacker's and the target's eyes; ft: between them; fight: the one they're in.
+# each "dark", "far", "veil_dark", "veil_fog" or "" (in words: Veils.said). ae, te: the attacker's and the target's eyes;
+# ft: between them; fight: the one they're in.
 static func between(rec: Dictionary, toks: Array, att: Dictionary, tgt: Dictionary, ae: Dictionary, te: Dictionary, ft: int, fight = null, dm := false) -> Dictionary:
-	return {"no_see": unseen(ae, _on(rec, toks, tgt, fight, dm), ft), "not_seen": unseen(te, _on(rec, toks, att, fight, dm), ft)}
+	var out := {"no_see": veiled(rec, toks, att, tgt, ae, ft), "not_seen": veiled(rec, toks, tgt, att, te, ft)}
+	if out.no_see == "":
+		out.no_see = unseen(ae, _on(rec, toks, tgt, fight, dm), ft)
+	if out.not_seen == "":
+		out.not_seen = unseen(te, _on(rec, toks, att, fight, dm), ft)
+	return out
+
+# A Darkness or a Fog Cloud between a looker with these eyes and a token: "veil_dark", "veil_fog" or "".
+static func veiled(rec: Dictionary, toks: Array, looker: Dictionary, tk: Dictionary, eyes: Dictionary, ft: int) -> String:
+	if Veils.of(rec).is_empty() or not looker.has("c") or not tk.has("c"):
+		return ""
+	var got: String = Veils.between(rec, toks, Veils.mid(looker), Veils.mid(tk), {"dark": maxi(int(eyes.get("devil", 0)), maxi(int(eyes.get("truesight", 0)), int(eyes.get("blindsight", 0)))), "fog": int(eyes.get("blindsight", 0))}, ft)
+	return "veil_" + got if got != "" else ""
 
 # The light on a token, its own glow too: Faerie Fire and Starry Wisp have it "shed dim light" (core/fight.gd lit).
 static func _on(rec: Dictionary, toks: Array, tk: Dictionary, fight, dm: bool) -> int:

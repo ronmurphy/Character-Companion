@@ -47,6 +47,7 @@ const Bodies := preload("res://core/bodies.gd")
 const Walls := preload("res://core/walls.gd")
 const Look := preload("res://core/look.gd")
 const Things := preload("res://core/things.gd")
+const Veils := preload("res://core/veils.gd")
 const Edition := preload("res://core/edition.gd")
 const Monsters := preload("res://core/monsters.gd")
 const U := preload("res://core/util.gd")
@@ -1706,8 +1707,105 @@ func _zones_back() -> Array:
 # Its caster's device: it's over (or back, by an Undo), so a later casting that isn't placed doesn't bring it back.
 func _zone_over(spell: String, over: bool) -> void:
 	var e := _zone_line(my_id(), spell) if spell != "" else {}
-	if e.has("zone") and (e.get("over", false) == true) != over:
+	if (e.has("zone") or e.has("veil")) and (e.get("over", false) == true) != over:
 		log_put({"id": str(e.id), "over": over})
+	elif over and e.is_empty() and Veils.kind(spell) != "" and host_rec().get("veils") is Array:  # its line has left the history
+		veil_off("", Veils.kind(spell))
+
+# ---------- Darkness, Fog Cloud and Silence on the map (core/veils.gd) ----------
+
+# The host: a cast's line in History (ui/sheet.gd _send_area) puts one on the map, and takes it off when it's over.
+func _veil_line(e: Dictionary) -> void:
+	if role != "host" or as_dev != "" or not (e.get("veil") is Dictionary):
+		return
+	if Veils.over(e):
+		_veil_drop(func(v): return str(v.id) == str(e.id))
+	elif str(e.veil.get("map", "")) == shared_file and not host_rec().is_empty() and Veils.put(host_rec(), Veils.from_line(e)):
+		_veils_sent(host_rec())
+
+# A creature's goes with it, and with its concentration in the fight it was cast in; and comes back when that does, by an
+# Undo on the same turn (conc_put). The host's to watch, whoever is the DM.
+var _veil_at := 0
+
+func _veil_tick(now: int) -> void:
+	if role != "host" or as_dev != "" or now - _veil_at < 500:
+		return
+	_veil_at = now
+	for v in Veils.of(host_rec()).duplicate():
+		if str(v.get("mon", "")) != "" and not _veil_held(v):
+			if log_entry(str(v.id)).is_empty():
+				_veil_drop(func(x): return str(x.id) == str(v.id))
+			else:
+				log_put({"id": str(v.id), "over": true})
+	if in_fight():
+		for e in combat_log.slice(-40):
+			if e.get("veil") is Dictionary and e.veil.get("conc", false) == true and e.get("over", false) == true and str(e.veil.get("map", "")) == shared_file and _veil_held(e.veil):
+				log_put({"id": str(e.id), "over": false})
+
+func _veil_held(v: Dictionary) -> bool:
+	var tk := table_token(str(v.get("mon", "")))
+	return not tk.is_empty() and not (tk.has("hp") and int(tk.hp) <= 0) and (v.get("conc", false) != true or Veils.kind(conc_of(str(v.mon))) == str(v.k))
+
+# On whichever map it lies: the table may be on another by now.
+func _veil_drop(gone: Callable) -> void:
+	for r in ch.get("maps", []):
+		if r is Dictionary and Veils.drop(r, gone):
+			_veils_sent(r)
+
+func _veils_sent(rec: Dictionary) -> void:
+	MP.touch(rec)
+	_saved()
+	walls_changed(rec)
+	map_changed.emit()
+
+# Off the map: the DM's (id), or my own last one of a kind, whose line has left the history. The line is marked, so an
+# Undo on the caster's sheet doesn't bring back what the DM took away.
+func veil_off(id: String, k := "") -> void:
+	if role == "guest":
+		_queue(_out, {"t": "veil_off", "id": id, "k": k})
+	elif role == "host":
+		_veil_gone(my_id(), is_dm(), id, k)
+
+func _veil_gone(dev: String, dm: bool, id: String, k: String) -> void:
+	if id != "" and dm:
+		if not log_entry(id).is_empty():
+			log_put({"id": id, "cleared": true})
+		_veil_drop(func(v): return str(v.id) == id)
+	elif id == "" and k != "":
+		_veil_drop(func(v): return str(v.by) == dev and str(v.k) == k)
+
+# A token entirely inside a Silence.
+func hushed(id: String) -> bool:
+	if id == "" or Veils.of(host_rec()).is_empty():
+		return false
+	var tk := table_token(id)
+	return not tk.is_empty() and Veils.hushed(host_rec(), table_tokens(), tk)
+
+# This player's own: kept on their sheet (state.hushed), where Deafened, thunder and casting read it (core/play.gd
+# conditions, after_defenses; ui/sheet.gd _in_silence).
+func _hush_tick() -> void:
+	if ch.is_empty() or is_dm_profile(ch):
+		return
+	var on: bool = U.dg(ch, "state").get("hushed", false) == true
+	if not on and Veils.of(host_rec()).is_empty():
+		return
+	var me := {}
+	for tk in table_tokens() if role != "" and map_here() else []:
+		if tk is Dictionary and not tk.has("of") and (tk.get("me", false) or str(tk.get("owner", "")) == my_id()):
+			me = tk
+	var now := Veils.hushed(host_rec(), table_tokens(), me)
+	if now == on:
+		return
+	var st: Dictionary = load("res://core/play.gd")._state(ch)
+	if now:
+		st["hushed"] = true
+	else:
+		st.erase("hushed")
+	_saved()
+	if is_inside_tree():
+		_tell_sheets(0)
+	if role != "":
+		say("cond", "You're inside a Silence: Deafened, immune to thunder, and no spell with words." if now else "You're out of the Silence.", 6)
 
 # What it asks, as its caster's own message has it.
 func _zone_ask(e: Dictionary) -> Dictionary:
@@ -2733,6 +2831,7 @@ func _log_merge(e: Dictionary) -> void:
 	_blessed_by(str(e.id))
 	_cut_in(str(e.id))
 	drained(str(e.id))
+	_veil_line(log_entry(str(e.id)))
 	if str(e.get("k", "")) == "check" and is_inside_tree():
 		_check_line(log_entry(str(e.id)))
 	combat_changed.emit()
@@ -9735,7 +9834,7 @@ func walls_changed(rec: Dictionary) -> void:
 		_lift_seen(rec)  # a door opened, a light put down, Explore switched on: what the players see now
 		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "things": Things.of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])), "rough": Walls.clean_nogo(rec.get("rough", [])),
 			"explore": rec.get("explore", false) == true, "ways": rec.get("ways", false) == true, "seen": Walls.clean_seen(rec.get("seen")), "fog_areas": Walls.clean_fog_areas(Walls.fog_areas_of(rec)), "fog_see": Walls.fog_see(rec),
-			"wall_tex": Walls.wall_tex(rec), "door_tex": Walls.door_tex(rec)}
+			"wall_tex": Walls.wall_tex(rec), "door_tex": Walls.door_tex(rec), "veils": Veils.clean(Veils.of(rec))}  # (a DM's dm_walls never has them: the host's own)
 		_to_all(msg)
 	elif role == "guest" and is_dm() and file == shared_file:
 		var msg := {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "things": Things.of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])), "rough": Walls.clean_nogo(rec.get("rough", [])),
@@ -9814,6 +9913,13 @@ func face_me(deg: int) -> void:
 func _lift_round() -> void:
 	if in_fight() and _lift_seen(host_rec()):
 		_send_seen(host_rec())
+
+func _put_veils(r: Dictionary, vs) -> void:
+	var c := Veils.clean(vs)
+	if c.is_empty():
+		r.erase("veils")
+	else:
+		r["veils"] = c
 
 func _put_seen(r: Dictionary, sn) -> void:
 	var c := Walls.clean_seen(sn)
@@ -10308,6 +10414,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 		"door_do":
 			if p.state == "in":
 				_door_in(m)
+		"veil_off":
+			if p.state == "in":
+				_veil_gone(str(p.device), str(p.device) == dm_device(), str(m.get("id", "")), str(m.get("k", "")))
 		"dm_walls":
 			if p.state == "in" and str(p.device) == dm_device() and str(m.get("file", "")) == shared_file and not host_rec().is_empty():
 				host_rec()["walls"] = Walls.clean(m.get("walls", []))
@@ -10520,6 +10629,7 @@ func _dm_map(m: Dictionary) -> void:
 	mine.erase("table")
 	mine["map"] = path
 	mine["photo"] = ""
+	mine.erase("veils")  # the host's own (below)
 	var toks := []
 	for tk in rec.get("tokens", []):
 		if tk is Dictionary and str(tk.get("owner", "")) == "" and not tk.get("me", false):
@@ -10539,6 +10649,7 @@ func _dm_map(m: Dictionary) -> void:
 			for tk in maps[i].get("tokens", []):
 				if tk is Dictionary and (str(tk.get("owner", "")) != "" or tk.get("me", false)) and str(tk.get("id", "")) != "":
 					toks.append(tk)
+			_put_veils(mine, maps[i].get("veils"))
 			maps.remove_at(i)
 			break
 	maps.push_front(mine)
@@ -11340,6 +11451,7 @@ func _guest_message(m: Dictionary) -> void:
 					r["ways"] = m.get("ways", false) == true
 					r["fog_areas"] = Walls.clean_fog_areas(m.get("fog_areas", []))
 					r["fog_see"] = Walls.fog_see(m)
+					_put_veils(r, m.get("veils"))
 					_put_seen(r, m.get("seen"))
 					if MP.map_file(r) == shared_file:
 						_seen_in = Walls.clean_seen(m.get("seen"))
@@ -11461,6 +11573,7 @@ func _got_map(m: Dictionary) -> void:
 	mine.erase("file")
 	mine["map"] = path
 	mine["table"] = table_name
+	_put_veils(mine, rec.get("veils"))
 	mine["tokens"] = _mark_mine(rec.get("tokens", []))
 	if not (ch.get("maps") is Array):
 		ch["maps"] = []
@@ -11792,6 +11905,7 @@ func _process(_d: float) -> void:
 		_frozen_here()  # another message took its place and has gone: the Freeze's strip comes back
 	if alert.is_empty() and not _fight_offers.is_empty():
 		_fight_ask()  # the same for the saved fight's question
+	_hush_tick()
 	if role != "":
 		_check_me()
 		_check_sheet()
@@ -11800,6 +11914,7 @@ func _process(_d: float) -> void:
 		_remind_tick(now0)
 		_body_tick(now0)
 		_conc_watch()
+		_veil_tick(now0)
 		_shape_tick()
 		_aura_tick()
 		_summon_tick()

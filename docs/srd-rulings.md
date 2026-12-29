@@ -265,7 +265,14 @@ Look here before reporting or changing one of these. A choice stands until the o
   looked at. Dim light takes nothing off an attack. Darkvision counts to the sheet's or the stat block's full range,
   also when the DM's map shows only 10 ft of it. Night eyes (the grey 5 ft round a human) show where a creature is, but
   aren't seeing it. A creature with no stat block is taken to see, so no advantage is given away. A monster that walks
-  up first is looked at from where it ends up. The Darkness spell and Fog Cloud aren't on the map yet: the DM says.
+  up first is looked at from where it ends up.
+- **Darkness and Fog Cloud on the map** (`core/veils.gd`), by day too: nobody sees into one, and nobody sees out of it or
+  past it either ("can't see through this darkness"; "blocks vision entirely"). A line that only clips a corner of it
+  doesn't count. Truesight and Devil's Sight see through Darkness, only blindsight through fog, as far as they reach. A
+  monster in one is off the players' maps, but within 5 ft of your token it still shows, as in the dark, so you can fight
+  it. Players' tokens always show. Attack rolls count it while the table's "Light from the map" is on.
+- **Darkness on something you hold** is 2014's alone: 2024's object "isn't being worn or carried".
+- **Inside a Silence** means every square a token stands on.
 - **Blind past its blindsight** (a grimlock, an ooze): from farther off it doesn't see you in daylight either.
 - **A turn that ends in another's space** (2024: Prone): not for a smaller creature on a bigger one of its own side or on
   an animal of the rules' table of mounts (a rider), one flying over them (the map has no heights), one swallowed or

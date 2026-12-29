@@ -42,7 +42,7 @@ static func came(tree: SceneTree, n: Dictionary, net) -> bool:
 static func unseen(net, mine: Dictionary, dev: String) -> Dictionary:
 	var rec: Dictionary = (net.host_rec() as Dictionary).duplicate()
 	rec["tokens"] = net.table_tokens().map(func(tk): return (tk as Dictionary).merged({"me": str(tk.get("id", "")) == str(mine.id)}, true) if tk is Dictionary else tk)
-	return MapShade.hidden_ids(rec, false, MapShade.darkvision(net._rules_sheet(dev)))
+	return MapShade.hidden_ids(rec, false, MapShade.darkvision(net._rules_sheet(dev)), MapShade.Veils.of_sheet(net._rules_sheet(dev)) if MapShade.Veils.of(rec).size() else {})
 
 static func _fill(holder: Control, t: Dictionary, net, who: String, dev: String, found: Array, out: Dictionary, hid: Dictionary) -> void:
 	var at := 0  # how far a long list was scrolled

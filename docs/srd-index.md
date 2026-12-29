@@ -2,18 +2,16 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1600 rules: 1192 done, 224 at the table (nothing to build), 184 left. 86% done.**
+**1600 rules: 1195 done, 224 at the table (nothing to build), 181 left. 86% done.**
 
 ## What's left, the ones a table meets most first
 
-### Often (4)
+### Often (2)
 
 - [ ] **Find Familiar** (partly, large, with: summon tokens): The cast makes no creature: no familiar token with a form's stat block (Beast of CR 0 in 2024), its own initiative, and no way to dismiss it or attack through it. [spells-1](srd/spells-1.md)
-- [ ] **Darkness** (missing, large, with: darkness): No 15-ft darkness can be placed or carried on a token, and nothing blocks sight in it, darkvision included. [spells-2](srd/spells-2.md)
-- [ ] **Silence** (missing, large, with: darkness): The 20-ft sphere can't be placed or drawn; who's wholly in it isn't Deafened or immune to thunder, and a spell with a V component isn't stopped there. [spells-2](srd/spells-2.md)
 - [ ] **Conjure Animals** (partly, large, with: summon tokens): 2014: no beasts are chosen or put on the map (1, 2, 4 or 8, more with higher slots). 2024: no Large pack token to move 30 ft with you, and no advantage on STR saves within 5 ft of it. [spells-3](srd/spells-3.md)
 
-### Sometimes (35)
+### Sometimes (34)
 
 - [ ] **Brewing a Potion of Healing: 25 gp, a day** (missing, small, with: crafting): 2024: a Herbalism Kit's proficiency, 25 gp and a day make a Potion of Healing. [07-equipment](srd/07-equipment.md)
 - [ ] **Scribing a scroll: days and gp by level** (missing, small, with: crafting): 2024: a prepared spell written as a scroll: Arcana or the supplies, days and gp by its level. [07-equipment](srd/07-equipment.md)
@@ -46,7 +44,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Phantom Steed** (missing, medium, with: summon tokens): No horse token to ride: a riding horse at 100 ft for an hour, that ends when it takes damage (2014 also by an action). [spells-3](srd/spells-3.md)
 - [ ] **Sleet Storm** (partly, medium, with: darkness): Prone, the lost concentration and whoever came in later are done at a turn's start; still lacking: the save as one enters the area mid-turn, its ground as difficult terrain, and being heavily obscured in it. [spells-3](srd/spells-3.md)
 - [ ] **Mounting costs half the speed; the DC 10 save to stay on; the mount's turn and its three actions** (partly, large, with: mounts): Ride and Get off cost no movement; no DC 10 DEX save when moved or knocked Prone; the mount's Dash, Disengage and Dodge aren't offered; no mount but Find Steed's. [09-combat](srd/09-combat.md)
-- [ ] **Fog Cloud** (missing, large, with: darkness): The 20-ft sphere (20 ft more a slot level) can't be placed at the cast, isn't drawn, and nobody in it is heavily obscured (sight and attack rolls). [spells-1](srd/spells-1.md)
 - [ ] **Animate Dead** (missing, large, with: summon tokens): The cast makes no skeleton or zombie token (two more a slot level) under the caster's orders, and the 24 hours of control and its renewal aren't kept. [spells-3](srd/spells-3.md)
 - [ ] **Polymorph** (partly, large, with: beast shape): The save and words are right; a player (or a creature) made a beast doesn't get its stat block, attacks, hit points and token: open the Wild Shape list by CR for whoever it's cast on, no use spent, and end it at 0 HP (2014) or no temporary HP (2024). [spells-4](srd/spells-4.md)
 - [ ] **Wall of Fire** (partly, large, with: wall on the map): Everyone it appears on is ticked now, not one; the players too, each with their own save (2026-12-27); still lacking: the line or ring placed and drawn on the map. [spells-4](srd/spells-4.md)
@@ -206,7 +203,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - save to the DM's card: 7
 - wall on the map: 7
 - crafting: 5
-- darkness: 4
 - mounts: 4
 - absorb a spell: 3
 - aura ring: 3
@@ -1596,10 +1592,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [Spells: level 1](srd/spells-1.md)
 
-41 done, 14 at the table, 2 left.
+42 done, 14 at the table, 1 left.
 
 - [ ] Find Familiar
-- [ ] Fog Cloud
 - [x] Animal Friendship
 - [x] Bane
 - [x] Bless
@@ -1618,6 +1613,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Expeditious Retreat
 - [x] Faerie Fire
 - [x] False Life
+- [x] Fog Cloud
 - [x] Goodberry
 - [x] Grease
 - [x] Guiding Bolt
@@ -1658,11 +1654,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [Spells: level 2](srd/spells-2.md)
 
-41 done, 14 at the table, 3 left.
+43 done, 14 at the table, 1 left.
 
 - [ ] Alter Self
-- [ ] Darkness
-- [ ] Silence
 - [x] Acid Arrow
 - [x] Aid
 - [x] Barkskin
@@ -1670,6 +1664,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Blur
 - [x] Branding Smite
 - [x] Calm Emotions
+- [x] Darkness
 - [x] Darkvision
 - [x] Dragon's Breath
 - [x] Enhance Ability
@@ -1697,6 +1692,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] See Invisibility
 - [x] Shatter
 - [x] Shining Smite
+- [x] Silence
 - [x] Spider Climb
 - [x] Spike Growth
 - [x] Spiritual Weapon

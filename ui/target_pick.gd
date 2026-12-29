@@ -179,7 +179,7 @@ static func hides_of(f: Dictionary) -> Callable:
 	if f.net == null or not (str(f.net.role) in ["guest", "host"]) or f.net.is_dm():
 		return Callable()
 	var MapShade = load("res://ui/fx/map_shade.gd")
-	var hid: Dictionary = MapShade.hidden_ids(f.net.host_rec(), false, MapShade.darkvision(f.net.ch))
+	var hid: Dictionary = MapShade.hidden_ids(f.net.host_rec(), false, MapShade.darkvision(f.net.ch), MapShade.Veils.of_sheet(f.net.ch))
 	return func(id: String) -> bool: return hid.has(id)
 
 # Whether a token is within reach_ft of mine (as the list outlines it), with no wall, window or shut
