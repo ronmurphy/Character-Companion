@@ -731,10 +731,10 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 			walk_lit.call(near)
 			if near.ok:
 				spend.call()
-			state.lines = near.lines + (_roll(st, a, mv, state, tk) if near.ok else [])
 			if not near.ok:
-				state.erase("send")
-			else:
+				_anew(mv, tk, state)
+			state.lines = near.lines + (_roll(st, a, mv, state, tk) if near.ok else [])
+			if near.ok:
 				_charge_after(mv, tk, st, a, state)
 			state.typing = -1
 			mv._show_token_bar(), plain_roll)))
@@ -744,9 +744,9 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 			anyway.call()
 			var near: Dictionary = await _attack_near(mv, tk, a, state, int(lit.get("move", -1)))
 			walk_lit.call(near)
+			_anew(mv, tk, state)
 			if not near.ok:
 				state.lines = near.lines
-				state.erase("send")
 				state.typing = -1
 			else:
 				spend.call()
@@ -1284,15 +1284,16 @@ static func leg_use(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 		var mm := RegEx.create_from_string("(?i)moves up to (half )?its speed").search(str(a.get("desc", ""))) if att != a else null
 		var move: int = (mv.speed_squares(tk, false, true) / (2 if mm.get_string(1) != "" else 1)) if mm != null else -1
 		var near: Dictionary = await _attack_near(mv, tk, att, state, move)
-		state.lines = lines + near.lines + (_roll(st, att, mv, state, tk) if near.ok else [])
 		if not near.ok:
-			state.erase("send")
+			_anew(mv, tk, state)
+		state.lines = lines + near.lines + (_roll(st, att, mv, state, tk) if near.ok else [])
 		if not near.ok and int(near.get("left", -1)) >= 0:
 			# Stopped for an opportunity attack: its Rend row lit with the feet it has left, so a roll
 			# there walks the rest as the legendary action's own move (asked again on the way).
 			mv._sync_turn()
 			state["lit"] = {"names": [str(att.name)], "from": str(a.name), "move": int(near.left)}
 	else:
+		_anew(mv, tk, state)
 		state.lines = lines + [[leg_short(st, a), 15, t.text]]
 		if atts.size() > 1:
 			# "one Claw or Tail attack": those rows above light up; either roll is it (_attack_row).
@@ -1302,7 +1303,6 @@ static func leg_use(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 			state["lit"] = {"names": atts.map(func(x): return str(x.name)), "from": str(a.name), "move": move2}
 			var how_far := (" It walks up to %d ft first." % (move2 * MP.feet(mv.current()))) if move2 > 0 else ""
 			state.lines.append(["Roll its %s, lit above.%s" % [" or ".join(atts.map(func(x): return str(x.name))), how_far], 13, t.accent])
-		state.erase("send")
 	state.typing = -1
 	mv._show_token_bar()
 
@@ -1325,6 +1325,8 @@ static func _escape_row(mv, tk: Dictionary) -> Control:
 			return  # tapped again while its die rolls: one try
 		var cant := Play.cant_act_of(_fight_conds(net, str(tk.get("id", ""))))
 		if cant != "":  # escaping is its action
+			_anew(mv, tk, st)
+			st.typing = -1
 			st.lines = [["%s can't try: it's %s." % [str(tk.get("name", "It")), cant.to_lower()], 13, t.text2]]
 			mv._show_token_bar()
 			return
@@ -1341,9 +1343,9 @@ static func _escape_row(mv, tk: Dictionary) -> Control:
 			var x: Dictionary = HitCard.grapple_escape(net, str(tk.get("id", "")), d, d2)
 			if x.is_empty():
 				return
+			_anew(mv, tk, st)
 			st.lines = [["%s tries to escape" % str(tk.get("name", "It")), 13, t.text2],
 				["%s: d20 (%d%s) %s%s = %d vs %d: %s" % [x.ab, int(x.d), (", not %d: %s" % [int(x.d2), str(x.why)]) if x.has("d2") else "", ("+ %d" % int(x.b)) if int(x.b) >= 0 else ("− %d" % -int(x.b)), SaveEdge.less_said(int(x.get("less", 0)), int(x.get("tired", 0))), int(x.tot), int(x.vs), "free" if x.free else "still grappled"], 16, t.success if x.free else t.text]]
-			st.erase("send")
 			st.typing = -1
 			mv._show_token_bar()), true)
 	return K.HB(8, [line, K.center_v(go)])
@@ -1436,10 +1438,10 @@ static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 		var good: Array = Checks.keen(Monsters.of(tk), _fight_conds(net, str(tk.get("id", "")))) if what == "Perception" else []
 		edge = {"adv": good, "dis": bad, "mode": signi(good.size()) - signi(bad.size()), "tired": SaveEdge.tired(_fight_conds(net, str(tk.get("id", ""))))}
 	var name := str(tk.get("name", "It"))
+	_anew(mv, tk, state)
 	if int(edge.get("sure", 0)) < 0:
 		state.lines = [["%s · %s" % [name, what], 13, t.text2], ["Fails: it's %s" % edge.why, 20, t.text]]
 		state["lr_ask"] = state.lines  # (Legendary Resistance still can)
-		state.erase("send")
 		state.typing = -1
 		if net != null:
 			net.log_put({"k": "check", "who": name, "what": what, "total": 0, "said": "fails: it's %s" % edge.why, "art": str(tk.get("art", "")), "dm_only": true,
@@ -1463,7 +1465,6 @@ static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 		said += ", " + why
 	if what.ends_with(" save"):
 		state["lr_ask"] = state.lines  # a failed one may succeed instead (_lr_row), while these lines show
-	state.erase("send")
 	state.typing = -1
 	if net != null:
 		net.log_put({"k": "check", "who": name, "what": what, "total": d + b - bane, "said": said, "art": str(tk.get("art", "")), "dm_only": true,
@@ -2606,6 +2607,8 @@ static func _send_to_now(tk: Dictionary, state: Dictionary, send: Dictionary, mv
 # Multiattack rolled twice lost the first hit).
 static func _park_unsent(mv, tk: Dictionary, state: Dictionary) -> void:
 	var send: Dictionary = state.get("send", {})
+	if not mv.is_turn_of(tk):  # (a legendary action in another's turn: that list isn't its own)
+		return
 	if send.is_empty() or state.has("sent") or state.has("asked") or not send.has("done_at") or (int(send.get("dmg", 0)) <= 0 and not send.has("goes") and str(send.get("cond", "")) == "") or str(send.get("to_dev", "")) == "":
 		return
 	if str(send.get("dm_call", "miss" if send.get("miss", false) else "hit")) == "miss":
@@ -2614,6 +2617,13 @@ static func _park_unsent(mv, tk: Dictionary, state: Dictionary) -> void:
 		return
 	mv.monster_turn.done[int(send.done_at)]["send"] = send
 	send["log_id"] = str(state.get("log_id", ""))
+
+# Another answer takes the last roll's place, and it isn't an attack's (its own save, an escape, a walk that stopped, a spell
+# that heals; _roll does its own): a hit not sent yet waits in the turn's list, which has its line again (done_n).
+static func _anew(mv, tk: Dictionary, state: Dictionary) -> void:
+	_park_unsent(mv, tk, state)
+	state["done_was"] = done_n(mv)
+	state.erase("send")
 
 # Its Send, from its line in the turn order (_park_unsent).
 static func send_parked(mv, tk: Dictionary, d: Dictionary) -> void:
@@ -4262,6 +4272,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 			lines.append_array(save_lines(t, goes, str(state.target), rolls, "the app's dice"))
 		lines.append_array(grab)
 		state.lines = lines
+		DmCast.its_answer(state, a)
 		state.typing = -1
 		state.erase("sent")
 		state.erase("send")

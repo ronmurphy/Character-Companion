@@ -346,9 +346,10 @@ static func _last_row(mv, tk: Dictionary, state: Dictionary, year: String) -> Co
 				d["gone"] = true
 		if net != null and str(c.log) != "":
 			net.log_put({"id": str(c.log), "k": "fight", "text": "%s's %s was taken back" % ["Something" if tk.get("hide", false) == true else str(tk.get("name", "It")), c.said], "at": Time.get_unix_time_from_system(), "cleared": true})  # (cleared: a Darkness comes off the map)
+		var shows: bool = is_same(c.get("lines"), state.lines)  # (else another attack was rolled since: its answer and its Send stay)
 		for k in ["casted", "cast_more"]:
 			state.erase(k)
-		if not state.has("sent") and not state.has("asked"):  # nothing went to a player yet: nor will it
+		if shows and not state.has("sent") and not state.has("asked"):  # nothing went to a player yet: nor will it
 			state.erase("send")
 			state.lines = []
 			state.typing = -1
@@ -357,6 +358,11 @@ static func _last_row(mv, tk: Dictionary, state: Dictionary, year: String) -> Co
 	b.tooltip_text = ("A slip, or a Counterspell stopped it (2024: its slot isn't spent)" if year == "2024" else "A slip: it wasn't cast. (Countered, a 2014 spell's slot is still spent.)") + "\nWhat a player already took, Undo gives back"
 	fl.add_child(b)
 	return fl
+
+# The answer showing now is this turn's cast's own (a.cast): Take it back takes it away too.
+static func its_answer(state: Dictionary, a: Dictionary) -> void:
+	if a.has("cast") and state.get("casted") is Dictionary and str(state.casted.id) == str(a.cast):
+		state.casted["lines"] = state.lines
 
 # Cast: the slot or the use goes, hit or miss (both years: "the slot is expended" as it's cast), its concentration starts, and
 # it's rolled. again: the next ray of one already cast. typed: the DM's own dice.
@@ -370,8 +376,8 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 	if a.has("hit"):
 		near = await card._attack_near(mv, tk, a, state)
 		if not near.ok:  # it walked, and isn't there yet: nothing cast
+			card._anew(mv, tk, state)
 			state.lines = near.lines
-			state.erase("send")
 			state.typing = -1
 			mv._show_token_bar()
 			return
@@ -383,8 +389,10 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 		veil = await place_veil(mv, str(a.name), year, int(a.lv), id)
 		if veil.has("cancel"):
 			return
+	var at: int = mv._token_index(id)  # (while it walked or the DM picked a place, a guest DM's tokens may have come anew)
+	if at >= 0:
+		tk = mv._tokens()[at]
 	var heard := []
-	state["done_was"] = card.done_n(mv)
 	# In its turn's list, but none of its stat block's attacks (ui/dm_card.gd count_attack).
 	if _when(a).any(func(w): return str(w).contains("bonus")):
 		a["free"] = "Bonus"
@@ -428,8 +436,10 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 		state.erase("cast_more")
 		if int(a.times) > 1:
 			state["cast_more"] = {"said": said, "left": int(a.times) - 1}
-	if state.get("casted") is Dictionary and str(state.casted.said) == said and net != null and str(state.casted.turn) == str(net._turn_key()):
+	if state.get("casted") is Dictionary and str(state.casted.said) == said and str(state.casted.turn) == (str(net._turn_key()) if net != null else ""):
 		a["cast"] = str(state.casted.id)
+	if typed or a.has("heal"):
+		card._anew(mv, tk, state)
 	if typed:
 		state["cast_act"] = a
 		state["pre"] = near.lines + heard
@@ -443,6 +453,7 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 		elif a.has("rec") and not a.has("dmg"):
 			state.lines.append([str(a.desc).substr(str(a.desc).find(". ") + 2), 11, mv.t.text2])
 		state.typing = -1
+	its_answer(state, a)
 	mv._show_token_bar()
 
 # Where a Darkness, a Fog Cloud or a Silence goes, by the DM's hand on the map: ui/area_place.gd's answer, {cancel}, or {}

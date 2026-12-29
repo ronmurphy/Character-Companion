@@ -83,7 +83,9 @@ func _no_damage() -> void:
 	ok("…once: the button is gone, its Undo there", not _on_row(s, "Send 0 to Holt ›") and _on_row(s, "Undo"), s)
 	ok("…and undone: on his feet", _conds(net, "holt").is_empty(), Fight.entry(net.fight, "holt"))
 	# The next attack rolled first: this one waits on its line, with its own Send.
-	mv.monster_turn = {"done": [{"a": "Bite", "w": "HIT"}]}
+	net.fight["cur"] = "w"  # (its own turn: only that one's list is its own)
+	mv._sync_turn()
+	mv.monster_turn["done"] = [{"a": "Bite", "w": "HIT"}]
 	parked.send["done_at"] = 0
 	DmCard._park_unsent(mv, _tok("w"), parked)
 	var d: Dictionary = mv.monster_turn.done[0]

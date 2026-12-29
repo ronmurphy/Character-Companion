@@ -1,7 +1,8 @@
 # What a round on the tablet found (2026-12-29), the small ones: a Spiritual Weapon isn't one of its attacks, and what's taken
 # back leaves its turn's list; it's still out after the DM's app was closed; "No damage" before the save is rolled; the 3D
 # map's buttons in a fight; the box that asked for a fight already picked up; the themes under the turn order; "(while on)"
-# behind Pack Tactics; History under the turn strip. With tests/monster_cast_check.gd's table and helpers. Through
+# behind Pack Tactics; History under the turn strip. And from their review: a hit not sent yet isn't lost to Take it back, a
+# save, a heal or another's turn. With tests/monster_cast_check.gd's table and helpers. Through
 # tests/all.sh (xmas): its own settings. -- OUT_DIR
 extends "res://tests/monster_cast_check.gd"
 
@@ -9,7 +10,7 @@ const FightPick := preload("res://ui/fight_pick.gd")
 const TurnUi := preload("res://ui/turn_ui.gd")
 const DmHome := preload("res://ui/dm_home.gd")
 const Storage := preload("res://core/storage.gd")
-const OF_THESE := 32
+const OF_THESE := 40
 
 # The real turn panel (ui/turn_ui.gd) with a strip put where a check wants it, in the window.
 func strip() -> Control:
@@ -33,6 +34,7 @@ func _run() -> void:
 	await _table()
 	await _bonus()
 	await _rays()
+	await _unsent()
 	await _after_close()
 	await _due()
 	await _drawer()
@@ -114,6 +116,86 @@ func _rays() -> void:
 					ok("%s's %s, two rays: one attack made" % [key, x.name], DmCard.done_n(mv) == 2 and DmCard.attack_count(mv, gob)[0] == 1, mv.monster_turn)
 					return
 	ok("a monster with rays", false)
+
+# The priest's mace, rolled again (a new turn) till it hits. first: what it does before, that turn.
+func mace_hits(first := Callable()) -> void:
+	for n in 200:
+		fresh("priest")
+		its_turn()
+		if first.is_valid():
+			await first.call()
+		var mace: Dictionary = DmCard._acts(Monsters.of(gob)).filter(func(a): return str(a.name) == "Mace")[0]
+		state().lines = DmCard._roll(Monsters.of(gob), mace, mv, state(), gob)
+		mv._show_token_bar()
+		if not state().send.get("miss", false):
+			return
+
+# Is the Mace's hit in its turn's list, with its Send?
+func parked() -> bool:
+	var p := DmCard.turn_panel(mv, gob)
+	var got := p.find_children("Done*", "Control", true, false).filter(func(c): return has_word(words(c), "Mace") and c.find_child("SendParked", true, false) != null)
+	p.free()
+	return got.size() == 1
+
+func _unsent() -> void:
+	var weapon := func():
+		level_tap("2nd level")
+		await press("Spiritual Weapon, level 2")
+	await mace_hits(weapon)
+	var dmg: int = int(state().send.dmg)
+	await child_tap("TakeBack")
+	ok("a weapon cast, then its mace hits, the cast taken back: the mace's answer and Send stay", used("2nd level") == 0 and str(state().get("send", {}).get("attack", "")) == "Mace" and int(state().send.dmg) == dmg and state().lines.size() > 0 and lines().is_empty() and DmCard.attack_count(mv, gob) == [1, 1], [state(), lines()])
+	await mace_hits()
+	await weapon.call()
+	await child_tap("TakeBack")
+	ok("…the mace first: the weapon's answer goes, the mace waits in the list", state().lines.is_empty() and not state().has("send") and parked(), [state(), lines()])
+	# The weapon with the DM's own dice, half typed and done.
+	fresh("priest")
+	its_turn()
+	level_tap("2nd level")
+	await child_tap("CastTyped")
+	await child_tap("TakeBack")
+	ok("…taken back before its dice are typed: no boxes left", int(state().typing) == -1 and used("2nd level") == 0, state())
+	await child_tap("CastTyped")
+	var r: Control = DmCard._result(mv, gob, Monsters.of(gob), DmCard._acts(Monsters.of(gob)), state())
+	root.add_child(r)
+	for le in r.find_children("*", "LineEdit", true, false):
+		le.text = "19"
+	tap(_up(r.find_children("*", "Label", true, false).filter(func(c): return c.text == "Done ›")[0]))
+	await _frames()
+	r.queue_free()
+	var typed: bool = state().lines.size() > 0 and state().has("send")
+	await child_tap("TakeBack")
+	ok("…and after: its answer goes too", typed and state().lines.is_empty() and not state().has("send") and lines().is_empty(), [typed, state(), lines()])
+	await mace_hits()
+	DmCard._check_roll(mv, gob, state(), "WIS save", 3)
+	ok("the mace hits, then its own save: the hit waits in the list", not state().has("send") and parked(), [state(), lines()])
+	await mace_hits()
+	level_tap("1st level")
+	await press("Cure Wounds, level 1")
+	ok("…a heal: too", has_word(state().lines.map(func(l): return l[0]), "Heals") and parked(), [state(), lines()])
+	await mace_hits()
+	var cur = net.fight.cur
+	net.fight["cur"] = "eri"
+	mv._sync_turn()
+	mv.monster_turn["done"] = [{"a": "Bite", "to": "Eri", "w": "HIT", "after": ""}]
+	DmCard._anew(mv, gob, state())
+	ok("…a roll in another's turn: not in that one's list", not mv.is_turn_of(gob) and mv.monster_turn.done.size() == 1 and not mv.monster_turn.done[0].has("send"), [mv.monster_turn])
+	net.fight["cur"] = cur
+	# A guest DM's tokens come anew from the host while the DM picks a place or it walks.
+	fresh("priest")
+	its_turn()
+	var x := {}
+	var g := {}
+	for gr in Cast.of(Monsters.of(gob)):
+		for sp in gr.spells:
+			if str(sp.name) == "Spiritual Weapon" and int(gr.level) == 2:
+				x = sp
+				g = gr
+	gob.erase("keeps")
+	var old: Dictionary = gob.duplicate(true)
+	await DmCast.cast(mv, old, Monsters.of(gob), state(), g, x, "2014", false, false)
+	ok("cast on a token that came anew since: the slot's gone from the one on the map", used("2nd level") == 1 and gob.get("keeps", {}).has("Spiritual Weapon") and not old.get("keeps", {}).has("Spiritual Weapon"), [gob.get("day"), old.get("day"), gob.get("keeps"), old.get("keeps")])
 
 func _after_close() -> void:
 	fresh("priest")
