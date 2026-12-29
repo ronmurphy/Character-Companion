@@ -2733,6 +2733,16 @@ func _draw_ruler(c: Control) -> void:
 	c.draw_style_box(sb, Rect2(lp - Vector2(8 * K.S, fs), Vector2(w + 16 * K.S, fs * 1.5)))
 	c.draw_string(f, lp + Vector2(0, -fs * 0.05), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 0.85, 0.3))
 
+# The turn strip came, went or changed its height (ui/turn_ui.gd): the drawers end above it.
+signal strip_moved
+
+# How far down a drawer goes, across from..to (here): to the turn strip where that's over it, else to the bottom.
+func drawer_foot(from: float, to: float) -> float:
+	var foot := size.y
+	for tu in get_tree().get_nodes_in_group("cc_turn_ui") if is_inside_tree() else []:
+		foot = minf(foot, tu.covered_top(Rect2(global_position + Vector2(from, 0), Vector2(to - from, size.y))) - global_position.y - 6 * K.S)
+	return foot
+
 # Where ui/turn_ui.gd puts the tracker and the turn strip: the map's part of the screen, under
 # its top bar, beside a floating sheet. Global coordinates.
 func turn_area() -> Rect2:

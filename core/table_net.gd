@@ -10615,6 +10615,16 @@ func _dm_tokens(list: Array, gone: Array, order: Array = []) -> void:
 			tk["day"] = day
 			if day.is_empty():
 				tk.erase("day")
+		# Its Spiritual Weapon or Heat Metal still going (ui/dm_cast.gd _keep_put); {} clears it.
+		if x.has("keeps"):
+			var keeps := {}
+			for nm in (x.keeps as Dictionary).keys().slice(0, 4) if x.keeps is Dictionary else []:
+				var kp = x.keeps[nm]
+				if kp is Dictionary:
+					keeps[str(nm).left(60)] = {"g": str(kp.get("g", "")).left(60), "round": clampi(int(U.num(kp.get("round"))), 0, 100000), "turn": str(kp.get("turn", "")).left(80), "fight": str(kp.get("fight", "")).left(40)}
+			tk["keeps"] = keeps
+			if keeps.is_empty():
+				tk.erase("keeps")
 		if x.has("hide"):  # the DM hides it from the players by hand (ui/map_eye.gd)
 			if x.hide == true:
 				tk["hide"] = true

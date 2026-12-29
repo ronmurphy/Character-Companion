@@ -165,6 +165,10 @@ func _theme_menu() -> void:
 	K.on_tap(dim, dim.queue_free)
 	load("res://ui/back_rule.gd").claim(dim, dim.queue_free)  # the phone's Back too
 	add_child(dim)
+	for tu in get_tree().get_nodes_in_group("cc_turn_ui"):  # above a fight's turn order, which lay over two of them
+		var over: float = get_global_rect().end.y - tu.covered_top(get_global_rect())
+		if over > 0:
+			holder.add_theme_constant_override("margin_bottom", int(over + 8 * K.S))
 
 func _clear() -> void:
 	for c in get_children():

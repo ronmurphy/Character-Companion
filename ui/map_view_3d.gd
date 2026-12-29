@@ -5246,24 +5246,30 @@ func _pad_btn(txt: String, tip: String, fn: Callable, primary := false) -> Contr
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	return b
 
-func _place_overlays() -> void:
-	if mv == null or size.x < 10:
-		return
-	var span: Vector2 = mv.free_span()
-	var bottom_y := size.y - 12 * K.S
+# How low something may reach across from..to (this map's x): above the fight's strip where it's over it, not where the strip,
+# or the DM's turn order down the side, is beside it (2026-12-29: the buttons jumped to the middle of the map in every fight).
+func _foot(from: float, to: float) -> float:
+	var foot := size.y - 12 * K.S
 	if is_inside_tree():
 		for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
 			if tu is Control and tu.is_visible_in_tree():
 				for strip in tu.find_children("*", "PanelContainer", true, false):
 					var sr: Rect2 = (strip as Control).get_global_rect()
-					var local_top := sr.position.y - global_position.y
-					if local_top > size.y * 0.55:
-						bottom_y = minf(bottom_y, local_top - 8 * K.S)
+					sr.position -= global_position
+					if sr.position.y > size.y * 0.55 and sr.position.x < to and sr.end.x > from:
+						foot = minf(foot, sr.position.y - 8 * K.S)
+	return foot
+
+func _place_overlays() -> void:
+	if mv == null or size.x < 10:
+		return
+	var span: Vector2 = mv.free_span()
 	if is_instance_valid(_cam_pad):
 		_cam_pad.reset_size()
 		var ps := _cam_pad.get_combined_minimum_size()
 		_cam_pad.size = ps
-		_cam_pad.position = Vector2(maxf(span.x + 8 * K.S, span.y - ps.x - 12 * K.S), maxf(54 * K.S, bottom_y - ps.y))
+		var pad_x := maxf(span.x + 8 * K.S, span.y - ps.x - 12 * K.S)
+		_cam_pad.position = Vector2(pad_x, maxf(54 * K.S, _foot(pad_x, pad_x + ps.x) - ps.y))
 		if is_instance_valid(mv.walls_edit):
 			mv.walls_edit._place_fog_bar()  # the DM tool's bar makes room for it
 	if is_instance_valid(_compass_card):
@@ -5271,7 +5277,7 @@ func _place_overlays() -> void:
 		var cs := _compass_card.get_combined_minimum_size()
 		_compass_card.size = cs
 		var left_x := maxf(span.x + 12 * K.S, (86 * K.S) if mv.phone else (12 * K.S))
-		_compass_card.position = Vector2(left_x, maxf(54 * K.S, bottom_y - cs.y))
+		_compass_card.position = Vector2(left_x, maxf(54 * K.S, _foot(left_x, left_x + cs.x) - cs.y))
 
 func _draw_room_compass(c: Control) -> void:
 	if mv == null:

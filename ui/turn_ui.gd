@@ -301,6 +301,7 @@ func _clear() -> void:
 	_pill = null
 	_ask = null
 	_pop = null
+	_foot_said()
 	if is_inside_tree():
 		get_tree().call_group("cc_ask_pill", "_pill_place")  # nothing over the bottom now
 
@@ -458,6 +459,7 @@ func _layout() -> void:
 		_strip.size = Vector2(sw, 0)
 		var sh := _strip.get_combined_minimum_size().y
 		_strip.position = Vector2(_area.position.x + (_area.size.x - sw) / 2.0, _area.end.y - sh - 6 * K.S)
+	_foot_said()
 	# The circles: top centre, under the bar across the top (beside a list down the side).
 	if is_instance_valid(_pill):
 		var pm := _pill.get_combined_minimum_size()
@@ -503,6 +505,16 @@ func float_rect() -> Rect2:
 	return _tracker.get_global_rect()
 
 var _bar_bottom_was := -2.0
+
+# Where the map's drawers end (ui/map_view.gd drawer_foot): said when it moved.
+var _foot_was := INF
+
+func _foot_said() -> void:
+	var now := covered_top(Rect2(Vector2.ZERO, get_viewport_rect().size)) if is_inside_tree() else INF
+	if now != _foot_was:
+		_foot_was = now
+		if _map != null and is_instance_valid(_map) and _map.has_signal("strip_moved"):
+			_map.strip_moved.emit()
 
 # The DM's map: how much of its column the list takes (the card goes under it).
 func _report_used(h: float) -> void:

@@ -3485,8 +3485,13 @@ static func _why(list: Array, mode: String) -> String:
 	# An ally's Help and 2024's Vex count for one roll, as the one-roll mode does (they said "while on").
 	var once := list.filter(func(x): return str(x).ends_with("'s Help") or str(x).begins_with("Vex, from"))
 	var lasting := list.filter(func(x): return not x in ["next roll", "asked for", SKILL_TOO] and not x in once)
+	# One that says itself what it hangs on ("Pack Tactics: Pal is next to the goblin") isn't something that's "on".
+	var says := lasting.filter(func(x): return [": ", " is ", " lives, "].any(func(w): return str(x).contains(w)))
+	lasting = lasting.filter(func(x): return not x in says)
 	if lasting.size():
 		parts.append(", ".join(lasting) + " (while on)")
+	if says.size():
+		parts.append(", ".join(says))
 	if once.size():
 		parts.append(", ".join(once) + " (used up now)")
 	if SKILL_TOO in list:

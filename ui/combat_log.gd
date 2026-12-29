@@ -45,8 +45,10 @@ static func toggle(mv) -> void:
 	var at_x := func() -> float:
 		var av: Rect2 = mv.avoid
 		return 0.0 if av.size.x > 0 and av.get_center().x > mv.size.x / 2 else mv.size.x - w
-	card.position = Vector2(at_x.call(), top)
-	card.size = Vector2(w, mv.size.y - top)
+	var place := func():
+		card.position = Vector2(at_x.call(), top)
+		card.size = Vector2(w, mv.drawer_foot(card.position.x, card.position.x + w) - top)
+	place.call()
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	dim.add_child(card)
 	mv.add_child(dim)
@@ -57,15 +59,16 @@ static func toggle(mv) -> void:
 			fill.call()
 	var on_size := func():
 		if is_instance_valid(card):
-			card.position = Vector2(at_x.call(), top)
-			card.size = Vector2(w, mv.size.y - top)
+			place.call()
 	net.combat_changed.connect(on_log)
 	mv.resized.connect(on_size)
+	mv.strip_moved.connect(on_size)
 	dim.tree_exiting.connect(func():
 		if is_instance_valid(net) and net.combat_changed.is_connected(on_log):
 			net.combat_changed.disconnect(on_log)
-		if mv.resized.is_connected(on_size):
-			mv.resized.disconnect(on_size))
+		for sig in [mv.resized, mv.strip_moved]:
+			if sig.is_connected(on_size):
+				sig.disconnect(on_size))
 
 static func _fill(mv, v: VBoxContainer, net) -> void:
 	var t: Dictionary = mv.t

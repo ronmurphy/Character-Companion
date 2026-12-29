@@ -52,6 +52,18 @@ func _start() -> void:
 			picked[str(tk.id)] = true
 	_area_was = _area_key()
 	super._start()
+	# The fight came another way (the banner's Pick it up): nothing left to ask here.
+	var net = _net()
+	if net != null and not net.in_fight():
+		net.fight_changed.connect(_begun, CONNECT_DEFERRED)
+
+func _begun() -> void:
+	var net = _net()
+	if _over or net == null or not net.in_fight():
+		return
+	var map = mv
+	_finish()
+	map._rebuild_bar()
 
 # The tokens that can be in a fight: on the map (not a player away from the table, on the strip
 # beside it), with an id, not a summoned weapon, and not in a fight already (the party split: a

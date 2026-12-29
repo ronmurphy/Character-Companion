@@ -47,7 +47,7 @@ static func toggle(mv) -> void:
 		var col: Rect2 = mv.column_rect() if mv.has_method("column_rect") else Rect2()
 		var right: float = col.position.x - 8 * K.S if col.size.x > 0 and col.position.x > mv.size.x / 2.0 else mv.size.x
 		card.position = Vector2(right - w, top)
-		card.size = Vector2(w, mv.size.y - top)
+		card.size = Vector2(w, mv.drawer_foot(right - w, right) - top)
 	place.call()
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	dim.add_child(card)
@@ -66,13 +66,15 @@ static func toggle(mv) -> void:
 			fill.call()
 	net.changed.connect(role)
 	mv.resized.connect(place)
+	mv.strip_moved.connect(place)
 	dim.tree_exiting.connect(func():
 		if is_instance_valid(net) and net.notes_changed.is_connected(fill):
 			net.notes_changed.disconnect(fill)
 			net.handouts_changed.disconnect(fill)
 			net.changed.disconnect(role)
-		if mv.resized.is_connected(place):
-			mv.resized.disconnect(place))
+		for sig in [mv.resized, mv.strip_moved]:
+			if sig.is_connected(place):
+				sig.disconnect(place))
 
 static func _fill(mv, v: VBoxContainer, net) -> void:
 	var t: Dictionary = mv.t

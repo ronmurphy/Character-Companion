@@ -9,6 +9,7 @@ const Cast := preload("res://core/monster_cast.gd")
 const Monsters := preload("res://core/monsters.gd")
 const MonsterSaves := preload("res://core/monster_saves.gd")
 const TableNet := preload("res://core/table_net.gd")
+const U := preload("res://core/util.gd")
 const Veils := preload("res://core/veils.gd")
 const BLUE := Color("7d8cd6")
 
@@ -138,11 +139,32 @@ static func _recharge_row(mv, tk: Dictionary, state: Dictionary, g: Dictionary) 
 
 # ---------- a spell that comes again on its later turns ----------
 # Both years' Spiritual Weapon and Heat Metal: a minute, a bonus action each turn, no slot. state.keeps = {its name: {g, x: as
-# it was cast, round, turn, fight}}; Heat Metal only while it concentrates on it.
+# it was cast, round, turn, fight}}; Heat Metal only while it concentrates on it. On its token too (tk.keeps, {its name: {g: the
+# group's key, round, turn, fight}}): the card's state goes when the DM leaves the map or closes the app.
+static func _keep_put(mv, tk: Dictionary, state: Dictionary) -> void:
+	var out := {}
+	for n in state.keeps:
+		var k: Dictionary = state.keeps[n]
+		out[n] = {"g": str(k.g.key), "round": int(k.round), "turn": str(k.turn), "fight": str(k.fight)}
+	tk["keeps"] = out  # ({} kept as such, as the day's counts are: a guest DM's change is sent)
+	mv._changed()
+
+static func _kept(tk: Dictionary, st: Dictionary) -> Dictionary:
+	var out := {}
+	for n in tk.keeps if tk.get("keeps") is Dictionary else {}:
+		var k = tk.keeps[n]
+		for g in Cast.of(st) if k is Dictionary else []:
+			for x in g.spells if str(g.key) == str(k.get("g", "")) else []:
+				if str(x.name) == str(n):
+					out[str(n)] = {"g": g, "x": x, "round": int(U.num(k.get("round"))), "turn": str(k.get("turn", "")), "fight": str(k.get("fight", ""))}
+	return out
+
 static func _keeps_rows(mv, tk: Dictionary, st: Dictionary, state: Dictionary, year: String) -> Array:
 	var out := []
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
-	if not state.get("keeps") is Dictionary or net == null or not net.in_fight():
+	if not state.get("keeps") is Dictionary:
+		state["keeps"] = _kept(tk, st)
+	if net == null or not net.in_fight():
 		return out
 	var t: Dictionary = mv.t
 	for n in state.keeps:
@@ -162,6 +184,7 @@ static func _keeps_rows(mv, tk: Dictionary, st: Dictionary, state: Dictionary, y
 		fl.add_child(K.center_v(K.L("bonus action, no slot", t.fb, 11, t.text2)))
 		var off: Control = mv._chip(K.L("It's over", t.fb, 12, t.text2), func():
 			state.keeps.erase(n)
+			_keep_put(mv, tk, state)
 			mv._show_token_bar())
 		off.name = "KeepsOver"
 		fl.add_child(off)
@@ -317,6 +340,10 @@ static func _last_row(mv, tk: Dictionary, state: Dictionary, year: String) -> Co
 			_card()._hidden_op(net, str(tk.get("id", "")), int(c.hid), true)
 		if state.get("keeps") is Dictionary and str(state.keeps.get(str(c.name), {}).get("turn", "-")) == str(c.turn):
 			state.keeps.erase(str(c.name))
+			_keep_put(mv, tk, state)
+		for d in mv.monster_turn.get("done", []):  # its rolls this turn weren't made either
+			if str(d.get("cast", "")) == str(c.id):
+				d["gone"] = true
 		if net != null and str(c.log) != "":
 			net.log_put({"id": str(c.log), "k": "fight", "text": "%s's %s was taken back" % ["Something" if tk.get("hide", false) == true else str(tk.get("name", "It")), c.said], "at": Time.get_unix_time_from_system(), "cleared": true})  # (cleared: a Darkness comes off the map)
 		for k in ["casted", "cast_more"]:
@@ -357,6 +384,12 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 		if veil.has("cancel"):
 			return
 	var heard := []
+	state["done_was"] = card.done_n(mv)
+	# In its turn's list, but none of its stat block's attacks (ui/dm_card.gd count_attack).
+	if _when(a).any(func(w): return str(w).contains("bonus")):
+		a["free"] = "Bonus"
+	elif again:
+		a["free"] = "Also"
 	if again:
 		if state.get("cast_more") is Dictionary and str(state.cast_more.said) == said:  # (else a later turn's, _keeps_rows)
 			state.cast_more["left"] = int(state.cast_more.left) - 1
@@ -380,7 +413,7 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 			elif tk.get("hide", false) != true:  # (one the DM hid isn't named)
 				log_id = TableNet.new_id()
 				net.log_put({"id": log_id, "k": "fight", "text": "%s casts %s" % [str(tk.get("name", "It")), said], "at": Time.get_unix_time_from_system()})
-		state["casted"] = {"name": str(a.name), "said": said, "use": use, "conc": a.conc, "was": was, "log": log_id, "turn": str(net._turn_key()) if net != null else "", "hid": hid}
+		state["casted"] = {"id": TableNet.new_id(), "name": str(a.name), "said": said, "use": use, "conc": a.conc, "was": was, "log": log_id, "turn": str(net._turn_key()) if net != null else "", "hid": hid}
 		if g.kind == "recharge" and net != null and card._fight_e(mv, tk).size():
 			var its := _its(mv, state)
 			state.casted.merge({"its": its.duplicate(), "of": g.of})
@@ -391,9 +424,12 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 			if not state.get("keeps") is Dictionary:
 				state["keeps"] = {}
 			state.keeps[str(a.name)] = {"g": g, "x": x, "round": int(net.fight.get("round", 0)), "turn": str(net._turn_key()), "fight": str(net.fight.get("id", ""))}
+			_keep_put(mv, tk, state)
 		state.erase("cast_more")
 		if int(a.times) > 1:
 			state["cast_more"] = {"said": said, "left": int(a.times) - 1}
+	if state.get("casted") is Dictionary and str(state.casted.said) == said and net != null and str(state.casted.turn) == str(net._turn_key()):
+		a["cast"] = str(state.casted.id)
 	if typed:
 		state["cast_act"] = a
 		state["pre"] = near.lines + heard

@@ -260,14 +260,18 @@ static func turn_panel(mv, tk: Dictionary) -> Control:
 		col.add_child(sl)
 	var done: Array = mv.monster_turn.get("done", []) if mv.is_turn_of(tk) and mv.monster_turn.get("done") is Array else []
 	# The last one is the answer under the attacks while it's showing; the ones before, a line each.
-	var shown := done.size() - (1 if state.lines.size() and done.size() else 0)
+	var shown := done.size() - (1 if state.lines.size() and done.size() > maxi(0, int(state.get("done_was", 0))) else 0)
+	var nth := 0
 	for k in shown:
 		var d: Dictionary = done[k]
+		if d.has("gone"):  # its cast was taken back
+			continue
+		nth += 0 if d.has("free") else 1
 		var wc: Color = t.danger if str(d.w) == "MISS" else (t.success if str(d.w) == "HIT" else (t.accent if str(d.w) != "" else t.text2))
 		# The words wrap whole (a flow), its Send under them: beside them they squeezed to a letter a line.
 		var fl := HFlowContainer.new()
 		fl.add_theme_constant_override("h_separation", int(5 * K.S))
-		fl.add_child(K.L("%s · %s%s:" % [_nth_word(k + 1), str(d.a), (" → " + str(d.to)) if str(d.to) != "" else ""], t.fb, 11, t.text2))
+		fl.add_child(K.L("%s · %s%s:" % [str(d.get("free", _nth_word(nth))), str(d.a), (" → " + str(d.to)) if str(d.to) != "" else ""], t.fb, 11, t.text2))
 		fl.add_child(K.L(("%s, %s" % [str(d.w), str(d.after)]) if str(d.w) != "" else "rolled", t.fb, 11, wc))
 		var hb := K.VB(2, [fl])
 		hb.name = "Done%d" % (k + 1)
@@ -1969,19 +1973,29 @@ static func hit_word(t: Dictionary, d: int, tot: int, ac, crit: bool, miss: bool
 # An attack roll on its own turn, counted against its Multiattack (Gabe, game night 2026-12-18: "a
 # 'flag' that says 'more than normal attacks'"; allowed, the DM's call). Kept in the map's
 # monster_turn, which starts again each turn; an opportunity attack or a legendary action isn't on
-# its turn, so it isn't counted. word: hit_word's line ([] unknown).
+# its turn, so it isn't counted. word: hit_word's line ([] unknown). a.free (ui/dm_cast.gd cast): in the list, but none of the
+# attacks its stat block gives it: a bonus action's (a Spiritual Weapon) or a spell's next ray. a.cast: the cast it came from.
 static func count_attack(mv, tk: Dictionary, a: Dictionary, who: String, word: Array) -> void:
 	if tk.is_empty() or not a.has("hit") or not mv.is_inside_tree() or not mv.is_turn_of(tk):
 		return
 	if not (mv.monster_turn.get("done") is Array):
 		mv.monster_turn["done"] = []
-	mv.monster_turn.done.append({"a": str(a.get("name", "")), "to": who, "w": str(word[0]) if word.size() else "", "after": str(word[3].get("after", "")) if word.size() > 3 else ""})
+	var line := {"a": str(a.get("name", "")), "to": who, "w": str(word[0]) if word.size() else "", "after": str(word[3].get("after", "")) if word.size() > 3 else ""}
+	for k in ["free", "cast"]:
+		if a.has(k):
+			line[k] = str(a[k])
+	mv.monster_turn.done.append(line)
+
+# How many rolls its turn's list has (count_attack). Before a roll, state.done_was: the answer that follows is the list's
+# last one only if the list grew (a save's, a heal's or an opportunity attack's isn't in it).
+static func done_n(mv) -> int:
+	return (mv.monster_turn.done as Array).size() if mv.monster_turn.get("done") is Array else 0
 
 # Its attacks this turn: [made, allowed by its stat block (0: it doesn't say)].
 static func attack_count(mv, tk: Dictionary) -> Array:
 	var n := 0
 	if mv.is_turn_of(tk) and mv.monster_turn.get("done") is Array:
-		n = (mv.monster_turn.done as Array).size()
+		n = (mv.monster_turn.done as Array).filter(func(d): return not d.has("free") and not d.has("gone")).size()
 	var of := Monsters.attacks_per_turn(Monsters.of(tk))
 	return [n, of + (int(mv.monster_turn.get("bonus", 0)) if n > 0 and of > 0 else 0)]
 
@@ -2152,6 +2166,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	var t: Dictionary = mv.t
 	var out := []
 	var who := str(state.target)
+	state["done_was"] = done_n(mv)
 	var all_near: bool = not a.has("hit") and str(MonsterSaves.where(a).get("kind", "")) == "near"  # everyone round it: aimed at nobody
 	var plain: bool = not _rolls(a)  # (its words don't always aim at somebody: a Teleport)
 	out.append(["%s%s" % [str(a.name), (" → " + who) if who != "" and not all_near and not (plain and not str(a.get("desc", "")).contains("target")) else ""], 12, t.text2])
@@ -4178,6 +4193,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 	# Done: the typed roll becomes the result, with Send for a player (the same as Roll).
 	v.add_child(K.HB(0, [mv._chip(K.L("Done ›", t.fb, 13, t.bg.fill2), func():
 		_park_unsent(mv, tk, state)
+		state["done_was"] = done_n(mv)
 		var lines: Array = state.get("pre", []) + [["%s%s (your dice)" % [str(a.name), (" → " + str(state.target)) if str(state.target) != "" else ""], 12, t.text2]]
 		state.erase("pre")
 		var tot := 0

@@ -1913,7 +1913,9 @@ static func _dm_group(tree: SceneTree, t: Dictionary, net, hits: Array, holder: 
 		if int(x.applied) > 0:
 			types[str(x.type)] = true
 	var title := ("%s · %s%s" % [first.who, first.what, (" ×%d" % hits.size()) if hits.size() > 1 else ""]) if same and str(first.what) != "" else "%s · %d attacks" % [first.who, hits.size()]
-	var total := "No damage" if all <= 0 else (("%d %s in all" % [all, types.keys()[0]]).replace("  ", " ") if types.size() == 1 else "%d damage in all" % all)
+	var due := hits.filter(func(x): return str(x.get("kind", "")) == "wait" and not x.done)  # a save still to come: no damage yet, not none
+	var none := "No damage" if due.is_empty() else "%s save, DC %d" % [str(due[0].get("ab", "")).substr(0, 3).to_upper(), int(due[0].get("dc", 0))]
+	var total := none if all <= 0 else (("%d %s in all" % [all, types.keys()[0]]).replace("  ", " ") if types.size() == 1 else "%d damage in all" % all)
 	if same and str(first.what) == Channel.Oath.ABJURE:
 		var scared := hits.filter(func(x): return x.get("cond_on", false) == true).size()
 		total = ("%d frightened · each turn, only one of: move, action, bonus action" % scared) if scared else "None frightened"  # (once, not on each row)
