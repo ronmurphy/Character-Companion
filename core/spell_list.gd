@@ -42,6 +42,10 @@ static func _srd_class(ch: Dictionary, name: String) -> Dictionary:
 			return cl[k]
 	return {}
 
+# A warlock's highest Mystic Arcanum at that warlock level, 0 with none (both years): 6 at 11, 7 at 13, 8 at 15, 9 at 17.
+static func arcanum(lv: int) -> int:
+	return mini(9, 6 + (lv - 11) / 2) if lv >= 11 else 0
+
 static func _cname(name: String) -> String:
 	return name.strip_edges().capitalize()
 
@@ -67,8 +71,8 @@ static func casters(ch: Dictionary, computed := {}) -> Array:
 			if int(slots[j]) > 0:
 				top = j + 1
 		var arc := 0  # a warlock's Mystic Arcanum: one spell of level 6 at 11, 7 at 13, 8 at 15, 9 at 17
-		if name == "Warlock" and lv >= 11:
-			arc = mini(9, 6 + (lv - 11) / 2)
+		if name == "Warlock":
+			arc = arcanum(lv)
 		var cmax := int(row.get("cantrips", 0)) + (1 if y == "2024" and _extra_cantrip(ch, name) else 0)
 		# 2014's Circle of the Land: "you learn one additional druid cantrip of your choice".
 		if y == "2014" and name == "Druid" and lv >= 2 and RegEx.create_from_string("(?i)\\bland\\b").search(str(c.get("subclass", ""))) != null:

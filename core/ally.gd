@@ -95,9 +95,9 @@ static func fx(seat, x: Dictionary, me: Dictionary, foe: Dictionary, foes: Array
 	if by_light:
 		var sees: Dictionary = Sight.between(lit, seat.table_tokens(), me, foe, Sight.of_sheet(seat.ch, Rules.compute(seat.ch)), Sight.of_block(Monsters.of(foe)), gap * sq, seat.fight)
 		if sees.no_see != "":
-			ex["no_see"] = "she can't see %s in the dark" % str(foe.get("name", "it"))
+			ex["no_see"] = "she can't see %s %s" % [str(foe.get("name", "it")), Sight.Veils.said(sees.no_see)]
 		if sees.not_seen != "":
-			ex["not_seen"] = "%s can't see her %s" % [str(foe.get("name", "it")), "in the dark" if sees.not_seen == "dark" else "from that far"]
+			ex["not_seen"] = "%s can't see her %s" % [str(foe.get("name", "it")), Sight.Veils.said(sees.not_seen)]
 	var conds: Array = fe.get("conds", [])
 	if Sight.sees_unseen(Sight.of_sheet(seat.ch, Rules.compute(seat.ch)), gap * sq):
 		conds = conds.filter(func(c): return str(c.get("n", "")) != "Invisible")
@@ -121,7 +121,7 @@ static func fx(seat, x: Dictionary, me: Dictionary, foe: Dictionary, foes: Array
 		if str(a.get("kind", "")) == "weapon" and gap * sq > int(x.range):
 			dis.append("%s is past the normal range (%d ft)" % [str(foe.get("name", "it")), int(x.range)])
 		for tk in foes:
-			if TP.gap(me, tk) > 1 or TP.walled(walls, me, tk) or _stopped(seat, tk) or (by_light and Sight.unseen(Sight.of_block(Monsters.of(tk)), Sight.light_at(lit, seat.table_tokens(), me), sq) != ""):
+			if TP.gap(me, tk) > 1 or TP.walled(walls, me, tk) or _stopped(seat, tk) or (by_light and Sight.between(lit, seat.table_tokens(), me, tk, {}, Sight.of_block(Monsters.of(tk)), sq).not_seen != ""):
 				continue
 			dis.append("%s is within 5 ft (a ranged attack)" % str(tk.get("name", "an enemy")))
 			break

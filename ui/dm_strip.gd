@@ -28,6 +28,7 @@ const Things := preload("res://core/things.gd")
 const Many := preload("res://ui/map_many.gd")
 const MapNotes := preload("res://ui/map_notes.gd")
 const MPhoto := preload("res://core/map_photo.gd")
+const Veils := preload("res://core/veils.gd")
 const WallCopy := preload("res://ui/wall_copy.gd")
 const Furnish := preload("res://ui/map_furnish.gd")
 const PREFS := "user://app.cfg"
@@ -1246,6 +1247,7 @@ func _light_bar_show() -> void:
 		rows[1].queue_free()
 		rows[1] = two
 	rows.append(K.HB(6, dvs))
+	rows.append_array(_veil_rows(chip, room))
 	var col := K.VB(6, rows)
 	var st: Dictionary = (t.sheet as Dictionary).duplicate()
 	st["radius"] = 12
@@ -1255,6 +1257,60 @@ func _light_bar_show() -> void:
 	_fog_bar = bar
 	add_child(bar)
 	_place_fog_bar.call_deferred()
+
+# A SPELL: Darkness · Fog Cloud · Silence, put on the table's map by the DM's hand (an item's, a trap's, a creature with no
+# stat block); ON THE MAP: whoever cast them, a tap takes one off (its caster left, a wind blew the fog away).
+func _veil_rows(chip: Callable, room: float) -> Array:
+	var t: Dictionary = mv.t
+	var net = load("res://core/table_net.gd").running(mv.get_tree()) if mv.is_inside_tree() else null
+	if net == null or net.role == "" or not net.map_here() or not net.is_dm() or MPhoto.map_file(mv.current()) != net.shared_file:
+		return []
+	var row := K.flow(6, 6)
+	row.custom_minimum_size.x = minf(room, 420 * K.S)
+	row.add_child(K.center_v(K.L("A SPELL", t.fb, 10, t.text2)))
+	for n in Veils.SPELLS:
+		row.add_child(chip.call(n, false, _veil_put.bind(n), "Veil" + str(n).replace(" ", "")))
+	var out := [row]
+	var on: Array = Veils.of(mv.current())
+	if on.size():
+		var up := K.flow(6, 6)
+		up.custom_minimum_size.x = row.custom_minimum_size.x
+		up.add_child(K.center_v(K.L("ON THE MAP", t.fb, 10, t.text2)))
+		for v in on:
+			up.add_child(chip.call(Veils.title(v, mv._tokens()) + "  ✕", false, _veil_off.bind(str(v.id), Veils.title(v, mv._tokens())), "VeilOff"))
+		out.append(up)
+	return out
+
+func _veil_put(n: String) -> void:
+	var net = load("res://core/table_net.gd").running(mv.get_tree())
+	var y: String = Veils.Monsters.table_year()
+	var place: Dictionary = await load("res://ui/dm_cast.gd").place_veil(mv, n, y, 0)
+	if place.has("origin"):
+		net.log_put(Veils.line(net, load("res://core/srd_spells.gd").find(n, y), "The DM", place))
+		_show_tip("%s is on everyone's map. Tap its name below to take it off." % n)
+	_veils_again()
+
+func _veil_off(id: String, said: String) -> void:
+	load("res://core/table_net.gd").running(mv.get_tree()).veil_off(id)
+	_show_tip("%s: off the map." % said)
+	_veils_again()
+
+# The Light bar's list again: now, and once the host has answered (a DM who joined as a guest), then only if it changed,
+# so a finger on the bar keeps its button.
+func _veils_again() -> void:
+	if not is_inside_tree():
+		return
+	if tool == "light":
+		_fog_bar_show()
+	var was := [str(Veils.of(mv.current()))]
+	for wait in [0.3, 1.0]:
+		get_tree().create_timer(wait).timeout.connect(func():
+			if not is_instance_valid(self) or tool != "light":
+				return
+			var now := str(Veils.of(mv.current()))
+			if now != was[0]:
+				was[0] = now
+				_fog_bar_show())
 
 # ---------- the Furniture tool ----------
 

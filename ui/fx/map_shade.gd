@@ -14,6 +14,8 @@ const Monsters := preload("res://core/monsters.gd")
 const MP := preload("res://core/map_photo.gd")
 const K := preload("res://ui/kit.gd")
 const Look := preload("res://core/look.gd")
+const Veils := preload("res://core/veils.gd")
+const VeilLayer := preload("res://ui/fx/veil_layer.gd")
 const FOG_SHADER := preload("res://ui/fx/fog.gdshader")
 const LIGHT_SHADER := preload("res://ui/fx/light.gdshader")
 
@@ -27,6 +29,8 @@ var dm := false
 var way := -1  # the way this player looks, in degrees, where the table's rule has them see only what's in front (core/look.gd); -1: all round
 var eye := Vector2.ZERO  # …from here, in squares
 var by_day := false  # …on a daylight map: all of it stays in grey behind them, else only what they'd see turning round
+var eyes := {}  # how far this player gets through a Darkness and a Fog Cloud ({dark, fog}: core/veils.gd), set before renew
+var veil: Control  # those on the map (ui/fx/veil_layer.gd), over the light and under the fog
 var unseen := {}  # token index → true: a player here doesn't see it (the DM: dimmed)
 var touched := 0  # when the map was last touched (msec): the fog's drift rests a minute after
 var _fog: ColorRect
@@ -48,6 +52,9 @@ func _init() -> void:
 	name = "Shade"
 	mouse_filter = MOUSE_FILTER_IGNORE
 	_light = _rect("Light", LIGHT_SHADER)
+	veil = VeilLayer.new()
+	veil.name = "Veils"
+	add_child(veil)
 	_fog = _rect("Fog", FOG_SHADER)  # over the light: a hidden room is dark whatever the light
 	_mat(_fog).set_shader_parameter("noise_tex", noise_tex())
 
@@ -215,8 +222,9 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 		_light.visible = true
 	var front := {"at": eye, "deg": way, "walls": Walls.sight_walls(rec)} if way >= 0 else {}
 	for i in toks.size():
-		if hides(fog_img, light_img, sight_img, from, to, toks[i], los_img, front):
+		if hides(fog_img, light_img, sight_img, from, to, toks[i], los_img, front) or veil_hides(rec, toks, toks[i], me, eyes):
 			unseen[i] = true
+	veil.renew(self, rec, toks)
 
 # Explore by daylight on a player's screen, with their token on the map (renew): the light layer
 # shows their line of sight and the grey memory, all of it bright.
@@ -441,6 +449,17 @@ static func hides(fog: Image, light: Image, sight: Image, from_: Vector2, to_: V
 	var p := mid(tk) + Walls.HAIR  # on a wall's line: in the room it stands in, not the next one
 	return (fog != null and not Walls.fog_seen(fog, from_, to_, p)) or (light != null and (Walls.light_at(light, from_, to_, p, sight) == Walls.DARK or not (Walls.in_view(los, from_, to_, p) if front.is_empty() else _in_front(los, from_, to_, tk, front))))
 
+# …or in a Darkness or a Fog Cloud, or past one (core/veils.gd). Within 5 ft of their own token it shows, as night eyes
+# have it in the dark: where a creature is, so it can be fought; an attack on it still has disadvantage (core/sight.gd).
+# me: this player's token ({}: none, so only what stands in one).
+static func veil_hides(rec: Dictionary, toks: Array, tk, me: Dictionary, eyes_: Dictionary) -> bool:
+	if Veils.of(rec).is_empty() or not (tk is Dictionary) or not tk.has("c") or tk.get("me", false) or str(tk.get("owner", "")) != "" or tk.has("of"):
+		return false
+	if not me.has("c"):
+		return Veils.stands_in(rec, toks, tk) != ""
+	var gap := maxf(absf(mid(tk).x - mid(me).x), absf(mid(tk).y - mid(me).y)) - _half(tk) - _half(me)  # squares between them
+	return gap > 0.01 and Veils.between(rec, toks, mid(me), mid(tk), eyes_, int(roundf(gap + 1.0) * MP.feet(rec))) != ""
+
 static func _in_front(los: Image, from_: Vector2, to_: Vector2, tk: Dictionary, front: Dictionary) -> bool:
 	var m := mid(tk)
 	if Look.ahead(front.at, front.deg, m) and Walls.in_view(los, from_, to_, m + Walls.HAIR):
@@ -475,8 +494,8 @@ static func dark_of(senses: Array) -> Dictionary:
 
 # The ids of the tokens a player doesn't see on a map, worked out without its picture (coarser):
 # for the turn order when no map is on the screen (the phone held upright, on the sheet; the review,
-# 2026-12-10). The DM: none.
-static func hidden_ids(rec: Dictionary, dm: bool, vision := 0) -> Dictionary:
+# 2026-12-10). The DM: none. eyes_: how they get through a Darkness or a fog (Veils.of_sheet).
+static func hidden_ids(rec: Dictionary, dm: bool, vision := 0, eyes_ := {}) -> Dictionary:
 	var out := {}
 	if dm or rec.is_empty():
 		return out
@@ -507,8 +526,12 @@ static func hidden_ids(rec: Dictionary, dm: bool, vision := 0) -> Dictionary:
 				var mode := Walls.dv_mode(rec)
 				sight = sight_for(walls, mode, seers_for(mode, lights, tk, vision, feet), tk, vision, feet, Vector2.ZERO, to_, 4)
 				los = los_for(walls, tk, Vector2.ZERO, to_, 4, rec, front.is_empty())
+	var mine := {}
 	for tk in toks:
-		if hides(fog, light, sight, Vector2.ZERO, to_, tk, los, front):
+		if tk is Dictionary and tk.get("me", false):
+			mine = tk
+	for tk in toks:
+		if hides(fog, light, sight, Vector2.ZERO, to_, tk, los, front) or veil_hides(rec, toks, tk, mine, eyes_):
 			out[str(tk.get("id", ""))] = true
 	return out
 
@@ -528,7 +551,7 @@ func lay(r: Rect2) -> void:
 
 # Whether the players' fog drifts now (not on the DM's, and resting a minute after the last touch).
 func drifts() -> bool:
-	return _fog.visible and not dm and is_visible_in_tree() and Time.get_ticks_msec() - touched < 60000
+	return (_fog.visible or veil.smokes) and not dm and is_visible_in_tree() and Time.get_ticks_msec() - touched < 60000
 
 # The fog's drift: 5 steps a second on a phone or tablet, 10 on a computer (slow enough that the
 # steps don't show), only while it drifts (the battery, through a long session).
@@ -540,3 +563,4 @@ func step(d: float) -> void:
 		return
 	_set = _t
 	_mat(_fog).set_shader_parameter("t", _t)
+	veil.step(_t)

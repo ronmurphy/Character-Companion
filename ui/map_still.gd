@@ -150,8 +150,9 @@ func _shade_renew(net, rec: Dictionary) -> void:
 			me = tk
 	_hid = []
 	_read_vision()
+	_shade.eyes = MapShade.Veils.of_sheet(ch) if not dm and MapShade.Veils.of(rec).size() else {}
 	_shade.renew(rec, toks, tex, -g0 / sq, (Vector2(tex.get_size()) - g0) / sq, dm, me, _vision if not dm else 0, MapShade.Look.mine(rec, me))
-	_shade.visible = _shade.fog_img != null or _shade.light_img != null
+	_shade.visible = _shade.fog_img != null or _shade.light_img != null or MapShade.Veils.of(rec).size() > 0
 	if not dm and not _shade.unseen.is_empty():  # (one the DM hides by hand too, on a map with no fog)
 		var keep := []
 		for i in toks.size():

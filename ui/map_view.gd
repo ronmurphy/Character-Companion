@@ -946,6 +946,7 @@ func _draw_map_inner() -> void:
 	_draw_shut(c)
 	guards.draw_arrows(c)
 	_draw_knobs(c)
+	_draw_veils(c, toks)
 	for m in _eye_mids():
 		MapEye.draw(c, t, m[1], m[2])
 	for d in _tok_drawn:
@@ -987,7 +988,7 @@ var _shade: Control  # MapShade
 func _fog_update(toks: Array) -> void:
 	var rec := current()
 	var way: int = guards.my_way()
-	if _tex == null or (not Walls.fog_on(rec) and Walls.place(rec) == "day" and way < 0):
+	if _tex == null or (not Walls.fog_on(rec) and Walls.place(rec) == "day" and way < 0 and MapShade.Veils.of(rec).is_empty()):
 		if is_instance_valid(_shade):
 			_shade.visible = false
 			_shade.unseen = {}
@@ -1000,6 +1001,7 @@ func _fog_update(toks: Array) -> void:
 	var to: Vector2 = (Vector2(_tex.get_size()) - g[0]) / g[1]
 	var mi := _my_token()
 	var dm := _dm_here()
+	_shade.eyes = MapShade.Veils.of_sheet(ch, _computed()) if mi >= 0 and not dm and MapShade.Veils.of(rec).size() else {}
 	_shade.renew(rec, toks, _tex, from, to, dm, toks[mi] if mi >= 0 and not dm else {}, _darkvision() if mi >= 0 and not dm else 0, way)
 	var a := _sq_px(from)
 	_shade.lay(Rect2(a, _sq_px(to) - a))
@@ -1317,6 +1319,24 @@ func _draw_knobs(c: Control) -> void:
 		c.draw_arc(m, 7 * K.S, 0, TAU, 20, kc, 1.5 * K.S, true)
 		if w.get("open", false) != true:
 			c.draw_circle(m, 3.2 * K.S, kc)
+
+# The DM's: a spell's name and whose on the top of its circle ("Darkness · Eri"; core/veils.gd).
+func _draw_veils(c: Control, toks: Array) -> void:
+	if not _dm_here():
+		return
+	for v in MapShade.Veils.of(current()):
+		var at: Vector2 = _sq_px(MapShade.Veils.at_of(v, toks) - Vector2(0, float(v.ft) / maxf(1.0, float(MP.feet(current())))))
+		var said: String = MapShade.Veils.title(v, toks)
+		var fs := int(12 * K.S)
+		var w: float = t.fb.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var box := Rect2(at - Vector2(w * 0.5 + 9 * K.S, 0), Vector2(w + 18 * K.S, 21 * K.S))
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.07, 0.09, 0.12, 0.94)
+		st.set_corner_radius_all(int(10.5 * K.S))
+		st.set_border_width_all(maxi(1, int(1.2 * K.S)))
+		st.border_color = {"dark": Color(0.62, 0.47, 0.93), "fog": Color(0.92, 0.95, 0.98), "hush": Color(0.5, 0.78, 0.98)}[v.k]
+		c.draw_style_box(st, box)
+		c.draw_string(t.fb, box.position + Vector2(9 * K.S, 15 * K.S), said, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.95, 0.96, 0.98))
 
 func _draw_walls(c: Control) -> void:
 	var walls: Array = Walls.of(current())

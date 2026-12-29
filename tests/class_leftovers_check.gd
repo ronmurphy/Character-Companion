@@ -11,7 +11,7 @@ const Bonus := preload("res://core/bonus.gd")
 const Effects := preload("res://core/effects.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 170
+const ALL_OF_THEM := 173
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -506,7 +506,19 @@ func _cleric() -> void:
 	_tap("Level 2")
 	await _frames(4)
 	ok("…a level, then the spell", _tap("Silence"))
+	await create_timer(0.6).timeout
+	ok("…a Silence is placed on the table's map first; Cancel there: nothing is used", _tap("Cancel") and _left(c, "Divine Intervention") == 1 and Play.concentration(c) == "", _left(c, "Divine Intervention"))
+	await _frames(4)
+	sh.intervene("res:%d" % c.resources.find_custom(func(r): return r.name == "Divine Intervention"))
+	await _frames(3)
+	_tap("Level 2")
+	await _frames(4)
+	_tap("Silence")
+	await create_timer(0.6).timeout
+	var still: Array = root.get_children().filter(func(x): return x.get("_cast_l") is Label)
+	ok("…placed", still.size() == 1 and _tap(str(still[0]._cast_l.text)), still.size())
 	await create_timer(1.0).timeout
+	ok("…on everyone's map, from its line in History", net.combat_log.any(func(l): return l.get("veil") is Dictionary and str(l.veil.get("k", "")) == "hush"), net.combat_log.slice(-3))
 	ok("…cast with no slot, once a long rest", _left(c, "Divine Intervention") == 0 and c.spellSlots.standard.map(func(x): return int(x.used)) == before and Play.concentration(c) == "Silence", [_left(c, "Divine Intervention"), c.state])
 	Play.long_rest(c)
 	ok("…back after it", _left(c, "Divine Intervention") == 1)

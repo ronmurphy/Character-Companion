@@ -149,6 +149,8 @@ func _run() -> void:
 	# An attack: the weapon's own dice, typed ones too; the sheet isn't sent again for a count.
 	ok("the counts aren't sent with the sheet", not TableNet.sheet_of(p).has("dice"))
 	var sword := {"name": "Longsword", "kind": "weapon", "toHit": 6, "damage": "1d8+3 slashing", "ab": "str"}
+	# (The two that lucky real dice could win on the way are theirs already: their cards came between, one run in fifty.)
+	p.dice["earned"] = Feats.earned(p) + ["goldleaf", "marble"].filter(func(id): return not (id in Feats.earned(p)))
 	for i in 200:
 		if "steel" in Feats.earned(p):
 			break

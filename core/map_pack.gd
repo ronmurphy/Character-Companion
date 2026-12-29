@@ -62,7 +62,7 @@ static func export_map(rec: Dictionary, path: String) -> String:
 	var out := MP.shared_record(rec)
 	# A table's map (one a host sent) becomes the DM's own on the other device; where it was copied from
 	# (ui/dm_home.gd) means nothing there.
-	for k in ["table", "from", "copied", "label"]:
+	for k in ["table", "from", "copied", "label", "veils"]:
 		out.erase(k)
 	var used := used_monsters(rec)
 	var mons := {}
@@ -162,7 +162,7 @@ static func import_map(maps: Array, pack: Dictionary, how: String) -> Dictionary
 	f.store_buffer(z.read_file("picture/" + str(pack.file)))
 	f.close()
 	var rec := MP.local_record(pack.record, dest)
-	for k in ["table", "from", "copied", "label"]:
+	for k in ["table", "from", "copied", "label", "veils"]:
 		rec.erase(k)
 	if how == "both":
 		rec["label"] = LABEL

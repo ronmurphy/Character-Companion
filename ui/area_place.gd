@@ -169,7 +169,13 @@ func _inside() -> Array:
 func _inside_seen() -> Array:
 	return _inside().filter(func(x): return not mv._fog_hides(x[0]))
 
+# spec.caster: the creature the DM casts it for (its token's id), or "-": nobody (the DM's own hand).
 func _caster() -> Dictionary:
+	if spec.has("caster"):
+		for tk in mv._tokens():
+			if tk is Dictionary and str(tk.get("id", "")) == str(spec.caster):
+				return tk
+		return {}
 	var net = load("res://core/table_net.gd").at(get_tree())
 	for tk in mv._tokens():
 		if tk is Dictionary and (tk.get("me", false) or (net != null and str(tk.get("owner", "")) == net.my_id() and net.my_id() != "")):

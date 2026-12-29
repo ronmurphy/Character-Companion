@@ -137,6 +137,17 @@ func item_spells(y: String) -> void:
 	ok(y + " once a dawn: used", ItemSpells.why_not(ch, once).begins_with("Used"))
 	Play.long_rest(ch)
 	ok(y + " a long rest: back", ItemSpells.why_not(ch, once) == "")
+	# A warlock's scroll of a level only their Mystic Arcanum reaches: no check (the user's ruling, 2026-12-29).
+	ch["spellSlots"] = {"pact": {"max": 4, "used": 0, "level": 5}}
+	var asks := func(cls: Array, spell: String) -> bool:
+		ch["classes"] = cls
+		var sp: Dictionary = load("res://core/srd_spells.gd").find(spell, y)
+		return sh._scroll_check({"scroll": true, "spell": spell, "sp": sp})
+	var lock := func(lv: int) -> Array: return [{"name": "Warlock", "level": lv}]
+	ok(y + " warlock 17, a 9th-level warlock scroll: no check", not asks.call(lock.call(17), "Foresight"))
+	ok(y + " …warlock 16: 8th without, 9th with", not asks.call(lock.call(16), "Glibness") and asks.call(lock.call(16), "Foresight"))
+	ok(y + " …warlock 10: 5th without, 6th with", not asks.call(lock.call(10), "Hold Monster") and asks.call(lock.call(10), "Circle of Death"))
+	ok(y + " …and a wizard's level beside it: a scroll no warlock can read still asks", asks.call([{"name": "Wizard", "level": 1}] + lock.call(17), "Wish") and not asks.call([{"name": "Wizard", "level": 1}] + lock.call(17), "Foresight"))
 	sh.queue_free()
 	await process_frame
 

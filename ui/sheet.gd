@@ -40,6 +40,7 @@ const MapView := preload("res://ui/map_view.gd")
 const Area := preload("res://core/area.gd")
 const Breath := preload("res://core/breath.gd")
 const AreaPlace := preload("res://ui/area_place.gd")
+const Veils := preload("res://core/veils.gd")
 const MapStill := preload("res://ui/map_still.gd")
 const TableButton := preload("res://ui/table_button.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
@@ -2888,9 +2889,9 @@ func _target_fx(a := {}) -> Dictionary:
 		var sees: Dictionary = Sight.between(lit, f.toks, from_tk, tg, eyes, Sight.of_block(load("res://core/monsters.gd").of(tg)), gap * int(net.grid_feet()), net.fight)
 		var its_name := str(tg.get("name", "the target"))
 		if sees.no_see != "" and not feral and (steed or not "Blinded" in Play.conditions(ch)):
-			ex["no_see"] = "%s can't see %s in the dark" % ["it" if steed else "you", its_name]
+			ex["no_see"] = "%s can't see %s %s" % ["it" if steed else "you", its_name, Sight.Veils.said(sees.no_see)]
 		if sees.not_seen != "" and not ex.unseen:
-			ex["not_seen"] = "%s can't see %s %s" % [its_name, "it" if steed else "you", "in the dark" if sees.not_seen == "dark" else "from that far"]
+			ex["not_seen"] = "%s can't see %s %s" % [its_name, "it" if steed else "you", Sight.Veils.said(sees.not_seen)]
 	var r: Dictionary = load("res://core/attack_mode.gd").mode([], conds, gap, false, str(tg.get("name", "the target")), ex)
 	var dis: Array = own + r.dis
 	var its_block: Dictionary = load("res://core/monsters.gd").of(tg)
@@ -2959,7 +2960,7 @@ func _target_fx(a := {}) -> Dictionary:
 			var tc: Array = Fight.entry(net.fight, str(tk.get("id", ""))).get("conds", []).map(func(c): return str(c.get("n", "")) if c is Dictionary else str(c))
 			if tc.any(func(c): return c in Play.INCAPACITATING or c == "Blinded"):
 				continue
-			if by_light and Sight.unseen(Sight.of_block(load("res://core/monsters.gd").of(tk)), Sight.light_at(lit, f.toks, me), int(net.grid_feet())) != "":
+			if by_light and Sight.between(lit, f.toks, me, tk, {}, Sight.of_block(load("res://core/monsters.gd").of(tk)), int(net.grid_feet())).not_seen != "":
 				continue  # it can't see you in the dark
 			dis.append("%s is within 5 ft of you (a ranged attack)" % (str(tk.get("name", "an enemy")) if not _sightless().call(tk) else "A creature you can't see"))
 			break
@@ -3085,7 +3086,7 @@ func ready_spell(i: int, at_level := 0, pact := false) -> void:
 		var j := _spell_again(i, sp)
 		if j >= 0:
 			await ready_spell(j, maxi(at_level, 0), pact)
-	if _blocked("cast", 0, {"spell": sp}) or _no_casting(str(sp.name), sp, again):
+	if _blocked("cast", 0, {"spell": sp}) or _in_silence(sp) or _no_casting(str(sp.name), sp, again):
 		return
 	var many := await _how_many(i, sp, at_level)
 	if many <= 0 or not await _worth_ok(sp, many):
@@ -4190,6 +4191,52 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	_hand.then(net.log_put.bind(e))
 	if not later or only:
 		_hand.then(net.area_after.bind(SpellFx.delay(fx, place.get("from") is Vector2), attacks, hits))
+
+# ---------- Darkness, Fog Cloud and Silence (core/veils.gd) ----------
+
+# Inside a Silence: "Casting a spell that includes a verbal component is impossible there" (both years). Said, and true.
+func _in_silence(sp: Dictionary, subtle := false) -> bool:
+	if not U.dg(ch, "state").get("hushed", false) or subtle or not Hide.voiced(sp) or Materials.subtle == Materials.key(sp):
+		return false
+	_toast(str(sp.name), "You're inside a Silence, and this spell has words to speak. Step out of it first.", "")
+	return true
+
+# Where it goes, placed on the table's map before the slot is spent: {area, at…} as ui/area_place.gd has it, "on" too when
+# it goes with my token; {} with no map to put it on; {cancel}.
+func _veil_ask(sp: Dictionary, lv: int) -> Dictionary:
+	var net = _table()
+	if not _area_wanted() or not net.map_here():
+		return {}
+	var area := Area.of_spell(sp, lv)
+	if area.is_empty():
+		return {}
+	# 2014's Darkness: "on an object you are holding or one that isn't being worn or carried, the darkness emanates from
+	# the object and moves with it". 2024 has only the second.
+	if str(sp.name) == "Darkness" and _rules() == "2014" and _my_token_id(net) != "":
+		var on := await _ask_type(str(sp.name), ["spot", "me"], "", {"me": "On something I hold: it goes with me", "spot": "At a spot on the map"}, "where does it go?", "15 ft of darkness all round it.")
+		if on == "":
+			return {"cancel": true}
+		if on == "me":
+			var tk: Dictionary = net.table_token(_my_token_id(net))
+			return {"on": str(tk.get("id", "")), "area": {"shape": "sphere", "size": int(area.size), "at": Veils.mid(tk)}}
+	area["title"] = _area_title(sp)
+	area["round"] = Area.goes_round(sp)
+	await _bring_map()
+	var place: Dictionary = await AreaPlace.ask(get_tree(), t, area, 0)
+	if place.has("skip"):  # a phone held upright: only where it goes
+		place = await MapStill.ask_area(get_tree(), t, ch, area.merged({"later": true, "none": true}))
+	return place if place.has("cancel") or place.has("origin") else {}
+
+# On everyone's map, from its line in History (core/table_net.gd _veil_line). What the caster reads of it.
+func _veil_send(sp: Dictionary, place: Dictionary) -> Array:
+	var net = _table()
+	if net == null or net.role == "" or not (place.has("origin") or place.has("on")):
+		return []
+	var k := Veils.kind(str(sp.name))
+	net.log_put(Veils.line(net, sp, _who(), place))
+	return [[{"dark": "On the map: nobody sees into it, through it or out of it, darkvision or not",
+		"fog": "On the map: nobody sees into it, through it or out of it",
+		"hush": "On the map: whoever is entirely inside is Deafened and immune to thunder, and casts no spell with words"}[k] + (". It goes with you" if place.has("on") else ""), t.text2]]
 
 # Class features that do something here, for the turn's Action list and their own counters: [{name, left, on (the counter
 # with a button for it, "" none), turn (what it takes: "action", or "" for nothing), go}].
@@ -8374,10 +8421,14 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	if ritual:
 		# A ritual is a casting too: not while raging or in a beast's shape, and its material's needed (Find
 		# Familiar's incense), nor while Stunned or down, nor on someone else's turn.
-		if _blocked("cast", 0, {"ritual": true}) or _no_casting(str(sp.name), sp, again) or not await _ritual_now(sp) or not await _worth_ok(sp):
+		if _blocked("cast", 0, {"ritual": true}) or _in_silence(sp) or _no_casting(str(sp.name), sp, again) or not await _ritual_now(sp) or not await _worth_ok(sp):
 			return
 		i = _spell_again(i, sp)
 		if i < 0:
+			return
+		var veil_r := await _veil_ask(sp, int(sp.level)) if Veils.kind(str(sp.name)) != "" else {}
+		i = _spell_again(i, sp)
+		if veil_r.has("cancel") or i < 0:
 			return
 		var used_up: Array = Materials.take(ch, sp)
 		Metamagic.extend(ch, str(sp.name), false)  # (cast with Extended Spell before: this one lasts as written)
@@ -8388,6 +8439,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var held := _concentrate_on(sp, int(sp.level), true)
 		if held != "":
 			rl.append(held + ".")
+		for x in _veil_send(sp, veil_r):
+			rl.append(str(x[0]) + ".")
 		# Its damage comes later (Forbiddance): on the status row, as from a slot.
 		var rlater: bool = sp.computed.damage != null and SrdSpells.damage_when(ch, str(sp.name)) == "later"
 		if rlater:
@@ -8450,7 +8503,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# (Subtle Spell isn't offered for a missing pouch on top of all it may have, or without a point left for it.)
 	var full: bool = quick or (meta.size() > 0 and (meta.size() >= Metamagic.most(ch)
 		or int(Metamagic.points(ch).get("left", 0)) <= Metamagic.cost_all(ch, meta, _cast_level(i, at_level))))
-	if not pw and not out and _no_casting(str(sp.name), sp, again, full):
+	if not pw and not out and (_in_silence(sp, "Subtle" in meta) or _no_casting(str(sp.name), sp, again, full)):
 		return
 	# Readied (the Ready action): cast off your turn, with your reaction.
 	var rd: bool = out or not quick and _cast_kind(sp) == "cast" and _table() != null and not _table().lock_off and _table().readied()
@@ -8709,6 +8762,13 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	if str(sp.name) in ["Daylight", "Light"] and Play.can_cast(ch, i, at_level) and _table() != null and _table().role != "" and _my_token_id(_table()) != "" and load("res://core/walls.gd").place(_table().host_rec()) != "day":
 		lit = await _ask_type(str(sp.name), ["me", "spot"], "", {"me": "On something I hold", "spot": "At a spot: the DM's to light" if str(sp.name) == "Daylight" else "On something else: the DM's to light"}, "where does it shine from?", "%d ft of bright light, %d ft more of dim." % ([60, 60] if str(sp.name) == "Daylight" else [20, 20]))
 		if lit == "":
+			return
+	# Darkness, Fog Cloud, Silence: where it goes, before the slot is spent.
+	var veil := {}
+	if Veils.kind(str(sp.name)) != "" and Play.can_cast(ch, i, at_level):
+		veil = await _veil_ask(sp, _cast_level(i, at_level))
+		i = _spell_again(i, sp)
+		if veil.has("cancel") or i < 0:
 			return
 	# Magic Missile's darts and Scorching Ray's rays: "at one target or several" (both years; the SRD read,
 	# 2026-12-25: all went at the first).
@@ -9394,6 +9454,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	if lit == "me" and _table() != null:
 		_table().light_my_token("daylight" if str(sp.name) == "Daylight" else "spell")
 		lines.append(["Its light is on your token on the map; your Light button puts it out.", t.success])
+	lines.append_array(_veil_send(sp, veil))
 	if str(sp.name) in ["Counterspell", "Dispel Magic"]:
 		lines.append_array(_stops_words(sp, foe, maxi(got, int(sp.level))))
 	if sp.computed.damage != null and SrdSpells.then_of(ch, str(sp.name), int(U.orv(sp.computed.get("dc"), 0))) != "":
@@ -11279,7 +11340,7 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 	if cant != "":
 		_toast(str(o.item), cant, "")
 		return
-	if o.scroll and int(o.sp.get("level", 0)) > _top_slot():
+	if _scroll_check(o):
 		if _blocked(_cast_kind(o.sp)):
 			return
 		if ItemRules.untrained(ch, [], true) != "":
@@ -11403,6 +11464,10 @@ func _item_spells_sweep() -> void:
 	ItemSpells.clean(ch)
 	if ch.spells.size() != n and storage != null:
 		storage.save(ch)
+
+# Reading this scroll asks for the check: its spell is of a higher level than your slots, or your Mystic Arcanum, reach.
+func _scroll_check(o: Dictionary) -> bool:
+	return o.scroll and int(o.sp.get("level", 0)) > maxi(_top_slot(), ItemSpells.scroll_arcanum(ch, o))
 
 # The highest spell slot level the character has (pact slots too), 0 with none.
 func _top_slot() -> int:

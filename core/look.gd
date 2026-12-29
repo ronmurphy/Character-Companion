@@ -225,7 +225,7 @@ static func sees(rec: Dictionary, toks: Array, g: Dictionary, p: Dictionary, pol
 	var eyes := Sight.of_block(Monsters.of(g))
 	if invisible and hid <= 0 and not Sight.sees_unseen(eyes, ft):
 		return false
-	return Sight.unseen(eyes, Sight.light_at(rec, toks, p, true), ft) == ""
+	return Sight.veiled(rec, toks, g, p, eyes, ft) == "" and Sight.unseen(eyes, Sight.light_at(rec, toks, p, true), ft) == ""
 
 # What a Stealth check must reach for none of these to notice: over the best passive Perception (as Hide.from).
 static func dc(guards: Array) -> int:

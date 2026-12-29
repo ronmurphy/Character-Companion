@@ -351,6 +351,8 @@ static func words(e: Dictionary, t: Dictionary, dm := false, hurt := false) -> A
 				# Web, Moonbeam: drawn now, rolled when it happens (the user, 2026-12-09: "roll the
 				# damage dice and report it to the dm").
 				sub = "placed · " + (("in it: %s · " % ", ".join(inn)) if inn.size() else "") + later_sub(e)
+			if e.get("veil") is Dictionary:  # Darkness, Fog Cloud, Silence (core/veils.gd)
+				sub = "off the map again" if load("res://core/veils.gd").over(e) else "%d ft round it, on the map" % int(e.get("feet", 0))
 			var kept: Array = e.get("safe", []) if e.get("safe") is Array else []
 			if kept.size():
 				sub += " · kept safe: " + ", ".join(kept)

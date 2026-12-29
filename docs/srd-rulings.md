@@ -265,7 +265,14 @@ Look here before reporting or changing one of these. A choice stands until the o
   looked at. Dim light takes nothing off an attack. Darkvision counts to the sheet's or the stat block's full range,
   also when the DM's map shows only 10 ft of it. Night eyes (the grey 5 ft round a human) show where a creature is, but
   aren't seeing it. A creature with no stat block is taken to see, so no advantage is given away. A monster that walks
-  up first is looked at from where it ends up. The Darkness spell and Fog Cloud aren't on the map yet: the DM says.
+  up first is looked at from where it ends up.
+- **Darkness and Fog Cloud on the map** (`core/veils.gd`), by day too: nobody sees into one, and nobody sees out of it or
+  past it either ("can't see through this darkness"; "blocks vision entirely"). A line that only clips a corner of it
+  doesn't count. Truesight and Devil's Sight see through Darkness, only blindsight through fog, as far as they reach. A
+  monster in one is off the players' maps, but within 5 ft of your token it still shows, as in the dark, so you can fight
+  it. Players' tokens always show. Attack rolls count it while the table's "Light from the map" is on.
+- **Darkness on something you hold** is 2014's alone: 2024's object "isn't being worn or carried".
+- **Inside a Silence** means every square a token stands on.
 - **Blind past its blindsight** (a grimlock, an ooze): from farther off it doesn't see you in daylight either.
 - **A turn that ends in another's space** (2024: Prone): not for a smaller creature on a bigger one of its own side or on
   an animal of the rules' table of mounts (a rider), one flying over them (the map has no heights), one swallowed or
@@ -284,6 +291,8 @@ Look here before reporting or changing one of these. A choice stands until the o
   staff, rod or orb isn't asked about: taking it out is your turn's one free object.
 - **A spell copied from a scroll**: the Arcana check comes first. The scroll is used up either way (both books say so);
   the gold and hours are paid only when it works, which the books leave open.
+- **A warlock's Mystic Arcanum and scrolls**, both years: its levels count as ones they can normally cast, so a scroll of a
+  warlock spell up to that level needs no check (the user, 2026-12-29: "No check needed").
 - **An item's time in all** (Boots of Speed, 2014's Winged Boots) is counted by a fight's rounds and the DM's clock, never by
   the real time at the table. Without either, nothing is counted.
 - **2014's Winged Boots, "2 hours for every 12 they aren't in use"**: a long rest brings 2 hours back.
@@ -314,3 +323,12 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **2014 monsters' spell slots**: the DM taps the level it cast with; the app doesn't spend one by itself when a save is
   called. The spells an archmage "casts on itself before combat" aren't taken off: its slots start full.
 - **A 2014 priest's Divine Eminence** is offered on its own turn, before it attacks, in a fight only.
+- **2014's Ring of Elemental Command**, "elementals from the linked plane": those that speak its tongue (Auran, Terran, Ignan,
+  Aquan). 2024's counts against every Elemental, as it says (`core/item_rules.gd elemental_ring`).
+- **Demons** are known by eight names (balor to vrock, `core/save_edge.gd DEMONS`): the free rules' stat blocks here say only
+  "fiend". A demon the DM made counts when its type says "demon".
+- **Demon Armor's curse** counts while the armor is worn, attuned or not, until it's lifted.
+- **2014's Avatar of Death** has "half the hit point maximum of its summoner": 20 until the DM sets it.
+- **2024's Thunderous Greatclub**: its Earthquake can catch its wielder too, since they stand in the middle of it.
+- **2014's Armor of Invulnerability**, its 10 minutes: damage nobody called magical or not (a number typed by hand) is halved,
+  not 0, and the sheet says it would be none at all if it isn't magical.

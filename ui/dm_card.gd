@@ -3091,9 +3091,9 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	if by_light and (ranged or far <= reach):
 		var sees: Dictionary = Sight.between(mv.current(), toks, tk, tgt, Sight.of_block(st), _eyes(net, tgt), far * MP.feet(mv.current()), net.fight, true)
 		if sees.no_see != "":
-			ex["no_see"] = "it can't see %s %s" % [who, "in the dark" if sees.no_see == "dark" else "from that far"]
+			ex["no_see"] = "it can't see %s %s" % [who, Sight.Veils.said(sees.no_see)]
 		if sees.not_seen != "":
-			ex["not_seen"] = "%s can't see it in the dark" % who
+			ex["not_seen"] = "%s can't see it %s" % [who, Sight.Veils.said(sees.not_seen)]
 	# Hidden (hide_it): whoever doesn't notice it can't see it.
 	var sly: bool = unnoticed(net, tk, tgt)
 	if sly and str(ex.get("not_seen", "")) == "":
@@ -3107,7 +3107,7 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		# A hostile one: for a friendly NPC that shoots it's the monsters, for the rest the party, its NPCs too.
 		var foe: bool = _side(mv, x) == ("foes" if _side(mv, tk) == "party" else "party")
 		if foe and ranged and not ex.foe_near and gap(tk, x, mv) <= 1 and not _down(mv, net, x) and int(x.get("hp", 1)) > 0 and not unseen_by.call(_fight_conds(net, str(x.get("id", "")))) \
-				and not unnoticed(net, tk, x) and not TargetPick.walled(Walls.of(mv.current()), tk, x) and not (by_light and Sight.unseen(_eyes(net, x), here, MP.feet(mv.current())) != ""):
+				and not unnoticed(net, tk, x) and not TargetPick.walled(Walls.of(mv.current()), tk, x) and not (by_light and (Sight.unseen(_eyes(net, x), here, MP.feet(mv.current())) != "" or Sight.veiled(mv.current(), toks, x, tk, _eyes(net, x), MP.feet(mv.current())) != "")):
 			ex.foe_near = true  # a ranged attack with an enemy next to it (the target too), one who isn't down
 	# The target's worn items (core/item_rules.gd against_you): a Cloak of Displacement's
 	# disadvantage, an Arrow-Catching Shield's +2 AC against ranged attacks, Adamantine armour.

@@ -1245,6 +1245,17 @@ static func scroll_class(ch: Dictionary, o: Dictionary) -> Dictionary:
 			return {"any": true}
 	return {}
 
+# The level of a warlock spell's scroll that your Mystic Arcanum reaches, 0 with none: up to there you "can normally
+# cast", so reading it asks for no check (the user's ruling, 2026-12-29: docs/srd-rulings.md).
+static func scroll_arcanum(ch: Dictionary, o: Dictionary) -> int:
+	if not "Warlock" in U.ag(U.dg(o, "sp"), "classes"):
+		return 0
+	var top := 0
+	for c in U.ag(ch, "classes"):
+		if c is Dictionary and str(c.get("name", "")).strip_edges().to_lower() == "warlock":
+			top = maxi(top, load("res://core/spell_list.gd").arcanum(int(U.num(c.get("level")))))
+	return top
+
 static func _caster(ch: Dictionary) -> String:
 	for c in U.ag(ch, "classes"):
 		if c.get("spellcasting") is Dictionary and str(c.spellcasting.get("ability", "")) != "":
