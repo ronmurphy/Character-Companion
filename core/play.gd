@@ -1020,7 +1020,8 @@ static func give_temp(ch: Dictionary, amount: int, from := "") -> bool:
 # magic: the hit is magical (a spell, a monster's Magic Weapons); 2014's Armor of Invulnerability
 # halves only damage that isn't ("Nonmagical Damage" among the resistances).
 # shot: resistant to this attack's damage, whatever its type. how: filled in with what was done to it (none, less, half,
-# twice), to do it again to another number (core/table_net.gd _fix_part).
+# twice), to do it again to another number (core/table_net.gd _fix_part). how.unsure going in: nobody said whether it's
+# magical (a number typed by hand), so an immunity to nonmagical damage only halves it, and says so.
 static func after_defenses(ch: Dictionary, n: int, type: String, magic := false, shot := false, how := {}) -> Array:
 	var ty := type.strip_edges().capitalize()
 	var all: String = "Petrified" if has_condition(ch, "Petrified") else ItemPlay.resist_all(ch)
@@ -1028,7 +1029,8 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false,
 		how["half"] = all != ""
 		return [n / 2, "resistant to all damage (%s)" % all] if all != "" else [n, ""]
 	var def: Dictionary = Rules.compute(ch).get("defenses", {})
-	if not magic and "Nonmagical Damage" in def.get("immunities", []):  # 2014's Armor of Invulnerability, its 10 minutes
+	var proof: bool = not magic and "Nonmagical Damage" in def.get("immunities", [])  # 2014's Armor of Invulnerability, its 10 minutes
+	if proof and how.get("unsure", false) != true:
 		how["none"] = true
 		return [0, "immune to nonmagical damage"]
 	if ty in def.get("immunities", []) or (ty == "Poison" and _rules(ch) != "2024" and has_condition(ch, "Petrified")):  # 2014's stone: "immune to poison"
@@ -1051,7 +1053,7 @@ static func after_defenses(ch: Dictionary, n: int, type: String, magic := false,
 		said.append("resistant to " + ty.to_lower())
 	elif not magic and "Nonmagical Damage" in def.get("resistances", []):
 		n = n / 2
-		said.append("resistant to nonmagical damage")
+		said.append("resistant to nonmagical damage" + (": none at all if it isn't magical" if proof else ""))
 	elif not magic and ("Nonmagical " + ty) in def.get("resistances", []):  # 2014's Stoneskin: nonmagical bludgeoning…
 		n = n / 2
 		said.append("resistant to nonmagical " + ty.to_lower())

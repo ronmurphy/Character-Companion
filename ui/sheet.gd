@@ -1866,7 +1866,7 @@ func _hp_pad_done(r: Dictionary) -> void:
 		"damage":
 			var ty := str(r.get("type", ""))
 			var less := Play.resisted(ch, n, ty, _table())
-			var a: Array = Play.after_defenses(ch, n - less, ty)
+			var a: Array = Play.after_defenses(ch, n - less, ty, false, false, {"unsure": true})
 			if less > 0:
 				a[1] = "Resistance: %d less" % less + ("; " + str(a[1]) if str(a[1]) != "" else "")
 			var taken := int(a[0])

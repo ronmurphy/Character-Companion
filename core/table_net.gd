@@ -4336,7 +4336,7 @@ func take_hit(h: Dictionary) -> void:
 	var shot: bool = str(h.get("kind", "")) == "ranged" and ty in ["Bludgeoning", "Piercing", "Slashing"] and not load("res://core/item_rules.gd").wearing(ch, "Shield of Missile Attraction").is_empty()
 	var lost: bool = h.get("lost", false) == true  # hit points lost, not damage (core/turn_harm.gd): nothing resists it
 	var less: int = Play.resisted(ch, dmg, ty, self) if not only and not lost else 0
-	var done := {"n": dmg, "type": ty}  # each type's part as it came, and what became of it (_fix_part)
+	var done := {"n": dmg, "type": ty, "unsure": not h.has("magic")}  # each type's part as it came, and what became of it (_fix_part)
 	var raw := [done]
 	var ad: Array = Play.after_defenses(ch, dmg - less, ty, h.get("magic", false) == true, shot, done) if not lost else [dmg, ""]
 	done["less"] = int(done.get("less", 0)) + less
@@ -4348,7 +4348,7 @@ func take_hit(h: Dictionary) -> void:
 	for pt in ([[dmg2, ty2]] if dmg2 > 0 else []) + parts.filter(func(p): return int(p.n) > 0).map(func(p): return [int(p.n), str(p.type).capitalize()]):
 		var less2: int = Play.resisted(ch, int(pt[0]), str(pt[1]), self) if not only else 0
 		less += less2
-		var done2 := {"n": int(pt[0]), "type": str(pt[1])}
+		var done2 := {"n": int(pt[0]), "type": str(pt[1]), "unsure": not h.has("magic")}
 		raw.append(done2)
 		var ad2: Array = Play.after_defenses(ch, int(pt[0]) - less2, str(pt[1]), h.get("magic", false) == true, shot, done2)
 		done2["less"] = int(done2.get("less", 0)) + less2

@@ -175,7 +175,7 @@ func _button_text() -> String:
 	var n := int(_typed)
 	match mode:
 		"damage":
-			var a: Array = Play.after_defenses(ch, n, type)
+			var a: Array = Play.after_defenses(ch, n, type, false, false, {"unsure": true})
 			if int(a[0]) != n:
 				return "Take %d  (%d%s, %s)" % [int(a[0]), n, ty, str(a[1]).split(" to ")[0]]
 			return "Take %d%s" % [n, ty]

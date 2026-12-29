@@ -11,7 +11,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 const Steed := preload("res://core/steed.gd")
 const U := preload("res://core/util.gd")
 const Walls := preload("res://core/walls.gd")
-const ALL_OF_THEM := 178
+const ALL_OF_THEM := 180
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -495,6 +495,13 @@ func _light_costs(net, y: String) -> void:
 	s[0].item_switch("ft", false)
 	await _frames()
 	ok("…the app opened again, then the blade put out: dark", str(me.light) == "", me)
+	me.light = "lantern"  # the DM's, on the map: no item of the character's
+	net._lit_on = ""
+	net._glow = ""
+	net.blade_light(c)
+	net.blade_light(c)
+	ok("…the app opened again with the DM's plain lantern: it stays lit (the review, 2026-12-29)", str(me.light) == "lantern", me)
+	net.light_my_token("")
 	net.light_my_token("torch", str(Play.item(c, "to").get("name", "Torch")))
 	s[0].item_switch("ft", true)
 	await _frames()

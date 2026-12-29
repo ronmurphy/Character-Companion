@@ -3,7 +3,7 @@
 # With tests/item_powers_check.gd's helpers. Through tests/all.sh (items_small): its own settings. -- OUT_DIR
 extends "res://tests/item_powers_check.gd"
 
-const ALL_SMALL := 121
+const ALL_SMALL := 123
 
 const Walls := preload("res://core/walls.gd")
 const MapView := preload("res://ui/map_view.gd")
@@ -220,7 +220,7 @@ func _items(y: String) -> void:
 	var gem := add(me, "Gem of Brightness")
 	net.turn = {}
 	sh.item_switch(gem, true)
-	ok(y + " Gem of Brightness: its light, no charge, 30 and 30 ft", left(me, gem) == 0 and Walls.gear_lights(me).any(func(g): return g.k == "lantern" and str(g.name) == "Gem of Brightness") and Walls.LIGHTS.lantern == [30, 60], Walls.gear_lights(me))
+	ok(y + " Gem of Brightness: its light, no charge, 30 and 30 ft", left(me, gem) == 0 and Walls.gear_lights(me).any(func(g): return g.k == "bright gem" and str(g.name) == "Gem of Brightness") and Walls.LIGHTS["bright gem"] == [30, 60] and Walls.LIGHTS["bright robe"] == [30, 60], Walls.gear_lights(me))
 	r = await use(sh, me, "Brilliant Beam")
 	ok("…the beam: CON DC 15 or Blinded for a minute, saved again each turn; 1 charge, and the light's out", r.size() == 1 and r[0].save_ab == "con" and int(r[0].dc) == 15 and r[0].cond == ["Blinded"] and int(r[0].cond_left) == 10
 		and str(r[0].get("cond_again", "")) == "CON save, DC 15" and left(me, gem) == 1 and not ItemPlay.is_on(me, gem), [r, Play.item(me, gem).charges])
@@ -248,6 +248,7 @@ func _items(y: String) -> void:
 	ok(y + " Armor of Invulnerability: half", hurt.call("Slashing", false) == 10)
 	ItemPlay.set_switch(me, Play.item(me, arm), true)
 	ok("…its action: none, for 10 minutes", hurt.call("Slashing", false) == 0 and hurt.call("Fire", false) == (0 if old else 20) and hurt.call("Slashing", true) == (20 if old else 0), [hurt.call("Slashing", false), hurt.call("Fire", false), hurt.call("Slashing", true)])
+	ok("…damage nobody called magical or not (typed by hand): half, never lost", int(Play.after_defenses(me, 20, "Fire", false, false, {"unsure": true})[0]) == (10 if old else 20), Play.after_defenses(me, 20, "Fire", false, false, {"unsure": true}))
 	ItemPlay.set_switch(me, Play.item(me, arm), false)
 	ok("…once a dawn", ItemPlay.set_switch(me, Play.item(me, arm), true).contains("dawn") and hurt.call("Slashing", false) == 10)
 
@@ -258,7 +259,7 @@ func _items(y: String) -> void:
 	sh.item_switch(robe, true)
 	r = await _cast_card()
 	ok(y + " Robe of Scintillating Colors: those in its light, WIS DC 15 or Stunned until your next turn ends", r.size() == 3 and r[0].save_only and r[0].save_ab == "wis" and int(r[0].dc) == 15 and r[0].cond == ["Stunned"] and str(r[0].get("till", "")) == "end", r)
-	ok("…its light on the map", Walls.gear_lights(me).any(func(g): return g.k == "lantern"), Walls.gear_lights(me))
+	ok("…its light on the map", Walls.gear_lights(me).any(func(g): return g.k == "bright robe"), Walls.gear_lights(me))
 	sh.queue_free()
 
 	me = hero("Fighter", 5, [], y)

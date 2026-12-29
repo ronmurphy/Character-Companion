@@ -2027,9 +2027,10 @@ const BRIGHT := 255
 # The lights a token can carry or the DM can put down, [bright, dim (the whole reach)] in feet:
 # the free rules' (a torch: 20 ft bright and 20 ft more dim; a lamp 15 and 30 more; the Light
 # cantrip, "spell", as a torch); a brazier is ours. "hood": a Hooded Lantern with its hood down. A Flame Tongue
-# ablaze and a Sun Blade out (both years, GLOWS).
-const LIGHTS := {"torch": [20, 40], "lantern": [30, 60], "candle": [5, 10], "brazier": [10, 20], "lamp": [15, 45], "spell": [20, 40], "hood": [0, 5], "daylight": [60, 120], "invocation": [0, 30], "flame tongue": [40, 80], "sun blade": [15, 30]}
-const GLOWS := {"Flame Tongue": "flame tongue", "Sun Blade": "sun blade", "Gem of Brightness": "lantern", "Robe of Scintillating Colors": "lantern"}  # core/item_play.gd SWITCHES: lit while they're on
+# ablaze and a Sun Blade out (both years, GLOWS). What glows has a kind of its own: core/table_net.gd blade_light puts a
+# kind in GLOWS out with its item, so as "lantern" it put out the lanterns of whoever had one (a review, 2026-12-29).
+const LIGHTS := {"torch": [20, 40], "lantern": [30, 60], "candle": [5, 10], "brazier": [10, 20], "lamp": [15, 45], "spell": [20, 40], "hood": [0, 5], "daylight": [60, 120], "invocation": [0, 30], "flame tongue": [40, 80], "sun blade": [15, 30], "bright gem": [30, 60], "bright robe": [30, 60]}
+const GLOWS := {"Flame Tongue": "flame tongue", "Sun Blade": "sun blade", "Gem of Brightness": "bright gem", "Robe of Scintillating Colors": "bright robe"}  # core/item_play.gd SWITCHES: lit while they're on
 const PLACES := ["day", "dim", "dark"]  # the place's own light (rec.light): daylight, dim, dark
 
 static func place(rec: Dictionary) -> String:

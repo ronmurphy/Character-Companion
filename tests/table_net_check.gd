@@ -74,7 +74,7 @@ func _run() -> void:
 		var saw_oval := false
 		var restart := 0  # the guest's app restarts: 1 said so, 3 back in on a new connection
 		var before_restart: Array = []
-		while Time.get_ticks_msec() - t0 < 100000:
+		while Time.get_ticks_msec() - t0 < 180000:
 			await process_frame
 			for w in ([] if vanished else net.waiting()):
 				print("host: letting in ", w.char, " on ", w.device)

@@ -25,7 +25,7 @@ const MapShade := preload("res://ui/fx/map_shade.gd")
 const Edition := preload("res://core/edition.gd")
 const Fight := preload("res://core/fight.gd")
 
-const NAMES := {"torch": "Torch", "lantern": "Lantern", "candle": "Candle", "lamp": "Lamp", "brazier": "Brazier", "spell": "Light spell", "hood": "Hood down", "daylight": "Daylight", "invocation": "Candle of Invocation", "flame tongue": "Flame Tongue", "sun blade": "Sun Blade"}
+const NAMES := {"torch": "Torch", "lantern": "Lantern", "candle": "Candle", "lamp": "Lamp", "brazier": "Brazier", "spell": "Light spell", "hood": "Hood down", "daylight": "Daylight", "invocation": "Candle of Invocation", "flame tongue": "Flame Tongue", "sun blade": "Sun Blade", "bright gem": "Gem of Brightness", "bright robe": "Robe of Scintillating Colors"}
 
 var t: Dictionary
 var _quit_back := true
