@@ -5,7 +5,7 @@ extends "res://tests/duet_monsters_check.gd"
 
 const Hide := preload("res://core/hide.gd")
 const Sheet := preload("res://core/engine.gd")
-const WAYS := 40
+const WAYS := 42
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -113,14 +113,15 @@ func _found() -> void:
 
 # ---------- Recharge, with nothing to roll or save against ----------
 
-# Every one of them in both books (2026-12-28).
+# Every one of them in both books (2026-12-28). 2024's pit fiend has its spells' box instead, with their d6 (ui/dm_cast.gd).
 const PLAIN := {"2014": ["blink-dog Teleport", "clay-golem Haste"],
-	"2024": ["blink-dog Teleport", "clay-golem Hasten", "drider Magic of the Spider Queen", "frost-giant War Cry", "ice-devil Ice Wall", "marilith Teleport", "pit-fiend Hellfire Spellcasting", "roc Swoop", "vampire-bat Charm", "vampire-mist Charm", "vampire-vampire Charm"]}
+	"2024": ["blink-dog Teleport", "clay-golem Hasten", "drider Magic of the Spider Queen", "frost-giant War Cry", "ice-devil Ice Wall", "marilith Teleport", "roc Swoop", "vampire-bat Charm", "vampire-mist Charm", "vampire-vampire Charm"]}
 
 func _rows() -> void:
 	for y in ["2014", "2024"]:
 		var got := []
 		var none := []
+		var boxed := []
 		for k in _all_of(y):
 			var m: Dictionary = _all_of(y)[k]
 			var rows: Array = DmCard._acts(m).filter(func(a): return DmCard._has_row(a))
@@ -129,11 +130,14 @@ func _rows() -> void:
 					got.append("%s %s" % [k, str(a.name).get_slice(" (", 0)])
 			for sec in ["actions", "bonus"]:
 				for a in (m.get(sec, []) if m.get(sec) is Array else []):
-					if Monsters.recharge_of(a) > 0 and not rows.any(func(x): return str(x.get("of", x.name)).get_slice(" (", 0) == str(a.name).get_slice(" (", 0)):
+					if str(a.name) == load("res://ui/dm_cast.gd").recharged(m):
+						boxed.append("%s %s" % [k, str(a.name).get_slice(" (", 0)])
+					elif Monsters.recharge_of(a) > 0 and not rows.any(func(x): return str(x.get("of", x.name)).get_slice(" (", 0) == str(a.name).get_slice(" (", 0)):
 						none.append("%s %s" % [k, a.name])
 		got.sort()
 		ok(y + ": those with nothing to roll have a row", got == PLAIN[y], got)
 		ok(y + ": …and nothing that recharges is without one", none.is_empty(), none)
+		ok(y + ": …but the pit fiend's spells, in their box", boxed == ([] if y == "2014" else ["pit-fiend Hellfire Spellcasting"]), boxed)
 
 func _said_in(c: Control) -> Array:
 	return c.find_children("*", "Label", true, false).map(func(l): return l.text)

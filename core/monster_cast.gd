@@ -4,12 +4,14 @@ extends RefCounted
 #   2014: "- Cantrips (at will): light", "- 3rd level (3 slots): fireball, fly", "can cast invisibility at will", and
 #         Innate Spellcasting's "At will: …", "1/day each: …", "can innately cast fog cloud"
 #   2024: "At will: Acid Arrow (level 3 version), Fear. 1/day each: Scrying."
-# of(st) = [{key, kind: "free" | "slot" | "day", label, level (a slot's), n, spells: [{name, lv: the level it's cast at (0: its
-#   own), use: what its times a day are counted under (core/monsters.gd day_uses), before: cast before the fight,
-#   dc, hit, mod, by: the caster's level (a cantrip's dice)}]}]
+# of(st) = [{key, kind: "free" | "slot" | "day" | "recharge", label, level (a slot's), n, spells: [{name, lv: the level it's cast
+#   at (0: its own), use: what its times a day are counted under (core/monsters.gd day_uses), before: cast before the fight,
+#   dc, hit, mod, by: the caster's level (a cantrip's dice), mute: it casts with no spoken words}]}]
+#   "recharge" (2024's pit fiend): n spells a use, main: the one it casts, once in place of which it may cast another;
+#   rc: the d6 that brings it back, of: the action it's counted under in the fight (core/table_net.gd "leg", "spend").
 # action(x, year, lv) = the spell as an action of the stat block ({name, desc, hit, dc, dmg}), which ui/dm_card.gd rolls and
 #   sends as any other, with {spell: true, lv, rec: its save (core/monster_saves.gd), where: who it reaches, conc, time, heal,
-#   times: rays that each roll}
+#   times: rays that each roll, splash: half its damage on a miss, goes: a save its damage asks for (Heat Metal)}
 
 const Slots := preload("res://core/monster_slots.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
@@ -23,6 +25,8 @@ const AREA := {"Lightning Bolt": ["line", 100], "Flame Strike": ["burst", 10], "
 const NO_SAVE_NOW := ["Light", "Sanctuary", "Detect Thoughts", "Dispel Evil and Good", "Animal Messenger", "Control Water", "Dream"]
 # …while these ask one at the cast, though their damage comes later (damageWhen "later").
 const SAVE_FIRST := ["Geas", "Phantasmal Killer", "Phantasmal Force", "Weird"]
+# Again on its later turns while it lasts, a minute, with no slot (both years: "As a bonus action on your turn…").
+const REPEATS := ["Spiritual Weapon", "Heat Metal"]
 const LISTS := "(?i)(cantrips \\(at will\\)|at will|(\\d+)/day(?: each)?) ?: *([^\\n]+?)(?=\\.? (?:\\d+/day|at will)\\b|\\.?\\s*(?:\\n|$))"
 
 static func _find(p: String, s: String) -> RegExMatch:
@@ -49,7 +53,8 @@ static func _read(out: Array, st: Dictionary, a: Dictionary) -> void:
 	var lv := _find("(\\d+)(?:st|nd|rd|th)-level spellcaster", d)
 	var n := int(dc.get_string(1)) if dc != null else 0
 	# (An innate cantrip with no level given: the monster's challenge rating, SRD 5.1 "Innate Spellcasting".)
-	var by := {"dc": n, "hit": int(hit.get_string(1)) if hit != null else maxi(0, n - 8), "mod": mod, "by": int(lv.get_string(1)) if lv != null else int(float(st.get("cr", 0)))}
+	var by := {"dc": n, "hit": int(hit.get_string(1)) if hit != null else maxi(0, n - 8), "mod": mod, "by": int(lv.get_string(1)) if lv != null else int(float(st.get("cr", 0))),
+		"mute": _find("(?i)requiring no (?:spell )?components", d) != null}  # (a unicorn's; "no material components" still has its words)
 	var put := func(key: String, kind: String, label: String, more: Dictionary, names: Array) -> void:
 		var i := out.find_custom(func(g): return g.key == key)
 		if i < 0:
@@ -75,7 +80,10 @@ static func _read(out: Array, st: Dictionary, a: Dictionary) -> void:
 		put.call("will", "free", "At will", {}, names_in(will.get_string(1).replace(" and ", ", ")))
 	if out.is_empty() and d.contains(" casts "):  # 2024's pit fiend: "casts Fireball (level 5 version) twice", its spells named at the end
 		var last := _find(": ([A-Z][^.:]+)\\.$", d.strip_edges())
-		put.call("its", "free", "Spells", {}, names_in(last.get_string(1) if last != null else "").map(func(x):
+		var rc := Monsters.recharge_of(a)
+		var twice := _find(" casts ([A-Z][A-Za-z' ]+?)(?: \\([^)]*\\))? twice", d)
+		var its := {} if rc <= 0 else {"rc": rc, "of": str(a.name), "n": 2 if twice != null else 1, "main": twice.get_string(1) if twice != null else ""}
+		put.call("its", "free" if rc <= 0 else "recharge", "Spells" if rc <= 0 else "Recharge %s" % ("6" if rc >= 6 else "%d–6" % rc), its, names_in(last.get_string(1) if last != null else "").map(func(x):
 			var v := _find("%s \\(level (\\d+)" % x.name, d)
 			return x.merged({"lv": int(v.get_string(1)) if v != null else 0}, true)))
 	var one := _find("(?i) can innately cast ([a-z' ]+?)(?: \\([^)]*\\))?(?:,| at will|\\.)", d)
@@ -136,6 +144,10 @@ static func action(x: Dictionary, year: String, slot := 0) -> Dictionary:
 		out["hit"] = int(x.hit)
 		out["desc"] = "%s Spell Attack: %+d to hit, %s, one target. " % ["Ranged" if far else "Melee", int(x.hit), "range %d ft." % feet if far else ("reach %d ft. (from where it appears)" % (feet + 5) if apart else "reach 5 ft.")] + out.desc
 		out["times"] = SrdSpells.darts(sp, lv) if SrdSpells.MULTI.has(str(sp.name)) else 1
+		if SrdSpells.splashes(str(sp.name)):
+			out["splash"] = true
+	elif str(sp.name) == "Heat Metal":  # its damage has no save; one holding the metal then saves or drops it (both years)
+		out["goes"] = {"ab": "con", "dc": int(x.dc), "conds": [], "say": "the hot metal is dropped; still held or worn, it's disadvantage on attack rolls and ability checks until its caster's next turn"}
 	elif sp.get("save") != null and not str(sp.name) in NO_SAVE_NOW and (str(sp.get("damageWhen", "")) != "later" or str(sp.name) in SAVE_FIRST):
 		var rec := MonsterSaves.spell(str(x.name), year, lv, true)
 		if rec.size():

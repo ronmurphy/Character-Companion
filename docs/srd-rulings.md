@@ -130,7 +130,8 @@ Look here before reporting or changing one of these. A choice stands until the o
   2024 a monster that notices you attacks without disadvantage, and you keep your advantage until it finds you. A spell with spoken words
   ends it before its own attack roll; a Subtle one and an item's don't, a scroll's does.
 - **A creature that hides, both years** (`core/hide.gd creature`): its total is the DM's alone. A player whose passive Perception reaches it
-  notices it, so it has no advantage on them. Its attack ends it for everyone. The players' own attacks on it are as usual while its token
+  notices it, so it has no advantage on them. Its attack ends it for everyone, and so does a spell with spoken words, before the
+  spell's own attack roll (not one it casts "requiring no components"). The players' own attacks on it are as usual while its token
   shows; the DM's eye takes it off their maps.
 - **The striped squares while you're hidden, 2014:** on a player's screen they stay round every monster the player sees, so they don't tell which
   ones haven't noticed. The opportunity attack itself goes by who has, and the DM's screen shows it.

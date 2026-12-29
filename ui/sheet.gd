@@ -3312,6 +3312,9 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	var q := {"kind": kind, "ab": ab, "title": title if title != "" else kind.capitalize(), "d": d, "dice": r.dice, "mode": str(r.mode), "bonus": bonus,
 		"minus": int(r.minus), "minus_why": str(r.get("minus_why", "exhaustion")), "plus": [], "real": r.get("real", false) == true, "fail": str(r.fail),
 		"might": ClassPlay.might(ch, kind, ab), "dc": int(more.get("dc", 0)), "contest": more.get("contest", false) == true, "logs": more.get("logs", false) == true, "missed": kind == "attack" and d == 1, "spell": more.get("spell", false) == true and more.get("power", false) != true}  # (a 1 misses whatever its total)
+	if kind == "attack":  # at a creature on the table's map: the DM's device says whether it hit (_send_attack, _turn_watch)
+		var dmn = _table()
+		q["told"] = dmn != null and dmn.role != "" and not dmn.is_dm() and not dmn.my_target().is_empty()
 	# Bless from a Potion of Heroism (core/item_play.gd): a d4 on attack rolls and saving throws.
 	var blessed := ItemPlay.bless(ch) if kind in ["attack", "save"] else ""
 	if blessed != "":

@@ -580,7 +580,10 @@ static func second_of(ch: Dictionary, name: String, lv: int, turn := 0) -> Dicti
 # An attack that misses and still deals half its damage (both years: "On a miss, the arrow splashes the target
 # with acid for half as much of the initial damage"): the DM's card has it on "It misses".
 static func miss_half(ch: Dictionary, name: String) -> bool:
-	return str(find(name, Edition.of(ch)).get("name", "")) == "Acid Arrow"
+	return splashes(str(find(name, Edition.of(ch)).get("name", "")))
+
+static func splashes(name: String) -> bool:
+	return name == "Acid Arrow"
 
 # The most a roll like "8d8" or "4d8+3" can come to.
 static func most(dice: String) -> int:

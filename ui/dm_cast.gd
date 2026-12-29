@@ -26,6 +26,34 @@ static func counted(st: Dictionary) -> Dictionary:
 				out[x.use] = true
 	return out
 
+# The action that is its spells and comes back on a d6 (2024's pit fiend), so the card has no row of its own for it: "" for none.
+static func recharged(st: Dictionary) -> String:
+	for g in Cast.of(st):
+		if g.kind == "recharge":
+			return str(g.of)
+	return ""
+
+# Spells it can cast now: a slot's or a use's left; "recharge": the use not spent (all of its spells), or what is left of the
+# one it began this turn. Out of a fight nothing counts that d6.
+static func _left(mv, tk: Dictionary, state: Dictionary, g: Dictionary) -> int:
+	if g.kind == "slot":
+		return int(g.n) - _card()._day_used(tk, g.key)
+	if g.kind != "recharge":
+		return 1
+	var its := _its(mv, state)
+	if its.size():
+		return int(its.left)
+	return 0 if _card()._fight_e(mv, tk).get("spent", {}).has(g.of) else int(g.n)
+
+# The use it began this turn, while spells of it are left: {turn, left, other: one of them wasn't its main spell}.
+static func _its(mv, state: Dictionary) -> Dictionary:
+	var i: Dictionary = state.its if state.get("its") is Dictionary else {}
+	return i if i.size() and int(i.left) > 0 and str(i.turn) == _now(mv) else {}
+
+static func _now(mv) -> String:
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	return str(net._turn_key()) if net != null else ""
+
 static func box(mv, tk: Dictionary, st: Dictionary, state: Dictionary) -> Control:
 	var groups := Cast.of(st)
 	if groups.is_empty():
@@ -39,7 +67,7 @@ static func box(mv, tk: Dictionary, st: Dictionary, state: Dictionary) -> Contro
 	fl.add_child(K.center_v(K.L("Spells", t.fb, 12, t.text2)))
 	var open := str(state.get("cast_open", ""))
 	for g in groups:
-		var left: int = int(g.n) - _card()._day_used(tk, g.key) if g.kind == "slot" else 1
+		var left := _left(mv, tk, state, g)
 		var on: bool = open == g.key
 		var c: Control = mv._chip(K.L(g.label + (" %d/%d" % [maxi(0, left), g.n] if g.kind == "slot" else ""), t.fb, 12, t.bg.fill2 if on else (t.accent if left > 0 else t.text2)), func():
 			state["cast_open"] = "" if on else g.key
@@ -49,6 +77,8 @@ static func box(mv, tk: Dictionary, st: Dictionary, state: Dictionary) -> Contro
 		c.tooltip_text = ", ".join(g.spells.map(func(x): return x.name))
 		fl.add_child(c)
 	col.add_child(fl)
+	for r in _keeps_rows(mv, tk, st, state, year):
+		col.add_child(r)
 	for g in groups:
 		if g.key != open:
 			continue
@@ -63,12 +93,80 @@ static func box(mv, tk: Dictionary, st: Dictionary, state: Dictionary) -> Contro
 				spells.append_array(lower)
 			_rows(col, mv, tk, st, state, g, spells, year)
 			col.add_child(_count_row(mv, tk, state, g, lower.size() if not up else 0))
+		elif g.kind == "recharge":
+			var its := _its(mv, state)
+			if its.size() and its.other and str(g.main) != "":  # "It can replace one Fireball with…": one, not both
+				spells = spells.filter(func(x): return str(x.name) == str(g.main))
+			if _left(mv, tk, state, g) > 0:
+				_rows(col, mv, tk, st, state, g, spells, year)
+			col.add_child(_recharge_row(mv, tk, state, g))
 		else:
 			_rows(col, mv, tk, st, state, g, spells, year)
 	var last := _last_row(mv, tk, state, year)
 	if last != null:
 		col.add_child(last)
 	return col
+
+# A use that comes back on a d6: what one use is, then "Used · 4–6" till it's back (a tap: now), as a breath's row has it.
+static func _recharge_row(mv, tk: Dictionary, state: Dictionary, g: Dictionary) -> Control:
+	var t: Dictionary = mv.t
+	var fl := K.flow(6, 4)
+	fl.name = "RechargeRow"
+	var e: Dictionary = _card()._fight_e(mv, tk)
+	var its := _its(mv, state)
+	var spent: bool = e.get("spent", {}).has(g.of)
+	var said := ""
+	if its.size():
+		said = "%d more this use" % int(its.left) + (": %s" % g.main if its.other and str(g.main) != "" else "")
+	elif not spent and int(g.n) > 1:
+		said = "One use: %s twice, or once with one of the others" % g.main
+	if said != "":
+		fl.add_child(K.L(said, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var d6 := int(e.get("rolled", {}).get(g.of, 0)) if e.get("rolled") is Dictionary and mv.is_turn_of(tk) else 0
+	if d6 > 0 and its.is_empty():
+		fl.add_child(K.center_v(K.L(("d6: %d, not yet" if spent else "Back · d6: %d") % d6, t.fb, 12, t.text2 if spent else t.success)))
+	if spent and its.is_empty():
+		var used: Control = mv._chip(K.L("Used · %s" % str(g.label).trim_prefix("Recharge "), t.fb, 12, t.danger), func():
+			var net = TableNet.running(mv.get_tree())
+			if net != null:
+				net.fight_op({"op": "leg", "id": str(tk.get("id", "")), "k": "back", "name": g.of})
+			mv._show_token_bar())
+		used.name = "Used"
+		used.tooltip_text = "Its d6 comes at the start of its turn. Tap: it's back now"
+		fl.add_child(used)
+	return fl
+
+# ---------- a spell that comes again on its later turns ----------
+# Both years' Spiritual Weapon and Heat Metal: a minute, a bonus action each turn, no slot. state.keeps = {its name: {g, x: as
+# it was cast, round, turn, fight}}; Heat Metal only while it concentrates on it.
+static func _keeps_rows(mv, tk: Dictionary, st: Dictionary, state: Dictionary, year: String) -> Array:
+	var out := []
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	if not state.get("keeps") is Dictionary or net == null or not net.in_fight():
+		return out
+	var t: Dictionary = mv.t
+	for n in state.keeps:
+		var k: Dictionary = state.keeps[n]
+		if str(k.fight) != str(net.fight.get("id", "")) or str(k.turn) == str(net._turn_key()) or int(net.fight.get("round", 0)) - int(k.round) >= 10 \
+				or (Cast.action(k.x, year, int(k.g.level)).conc and net.conc_of(str(tk.get("id", ""))) != n):
+			continue
+		var fl := K.flow(6, 4)
+		fl.name = "Keeps"
+		var c: Control = mv._chip(K.L("%s again" % n, t.fb, 13, t.bg.fill2), cast.bind(mv, tk, st, state, k.g, k.x, year, false, true), true)
+		c.name = "CastAgain"
+		c.tooltip_text = "Its bonus action on each later turn, for a minute: no slot"
+		fl.add_child(c)
+		var ty: Control = mv._chip(K.L("I rolled", t.fb, 13, t.accent), cast.bind(mv, tk, st, state, k.g, k.x, year, true, true))
+		ty.name = "AgainTyped"
+		fl.add_child(ty)
+		fl.add_child(K.center_v(K.L("bonus action, no slot", t.fb, 11, t.text2)))
+		var off: Control = mv._chip(K.L("It's over", t.fb, 12, t.text2), func():
+			state.keeps.erase(n)
+			mv._show_token_bar())
+		off.name = "KeepsOver"
+		fl.add_child(off)
+		out.append(fl)
+	return out
 
 # What rolls or asks a save, a row each; the ones that only do something, their buttons together under them.
 static func _rows(col: Control, mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dictionary, spells: Array, year: String) -> void:
@@ -107,7 +205,7 @@ static func _button(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Di
 	var c: Control = mv._chip(K.L(text, t.fb, 13, t.bg.fill2 if rolls else t.accent), cast.bind(mv, tk, st, state, g, x, year, false, false), rolls)
 	c.name = "Cast"
 	c.set_meta("cast", said)
-	c.tooltip_text = "Casts it" + ("" if g.kind == "free" else ", and one of its %s is spent" % ("%s-level slots" % g.label if g.kind == "slot" else "uses today")) + ".\n" + Cast.words(load("res://core/srd_spells.gd").find(x.name, year))
+	c.tooltip_text = "Casts it" + ("" if g.kind == "free" else ", and its use is spent till a d6 brings it back" if g.kind == "recharge" else ", and one of its %s is spent" % ("%s-level slots" % g.label if g.kind == "slot" else "uses today")) + ".\n" + Cast.words(load("res://core/srd_spells.gd").find(x.name, year))
 	return c
 
 # A spell: its button, then what it does in a line. None left: said, no button.
@@ -116,7 +214,7 @@ static func _row(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 	var a := Cast.action(x, year, int(g.level))
 	var said := Cast.said(x, year, int(g.level))
 	var key: String = g.key if g.kind == "slot" else str(x.use)
-	var left: int = 1 if g.kind == "free" else int(g.n) - _card()._day_used(tk, key)
+	var left: int = _left(mv, tk, state, g) if g.kind != "day" else int(g.n) - _card()._day_used(tk, key)
 	var rolls: bool = a.has("hit") or a.has("dmg") or a.has("rec") or a.has("heal")
 	var info := []
 	if a.has("hit"):
@@ -211,6 +309,14 @@ static func _last_row(mv, tk: Dictionary, state: Dictionary, year: String) -> Co
 			_card()._day_put(mv, tk, str(c.use), maxi(0, _card()._day_used(tk, str(c.use)) - 1))
 		if net != null and c.conc and net.conc_of(str(tk.get("id", ""))) == str(c.name):
 			net.conc_put(str(tk.get("id", "")), str(c.was))
+		if c.has("its"):  # one of a use that comes back on a d6
+			state["its"] = c.its
+			if net != null and c.its.is_empty():
+				net.fight_op({"op": "leg", "id": str(tk.get("id", "")), "k": "back", "name": str(c.of)})
+		if net != null and int(c.get("hid", 0)) > 0:
+			_card()._hidden_op(net, str(tk.get("id", "")), int(c.hid), true)
+		if state.get("keeps") is Dictionary and str(state.keeps.get(str(c.name), {}).get("turn", "-")) == str(c.turn):
+			state.keeps.erase(str(c.name))
 		if net != null and str(c.log) != "":
 			net.log_put({"id": str(c.log), "k": "fight", "text": "%s's %s was taken back" % ["Something" if tk.get("hide", false) == true else str(tk.get("name", "It")), c.said], "at": Time.get_unix_time_from_system(), "cleared": true})  # (cleared: a Darkness comes off the map)
 		for k in ["casted", "cast_more"]:
@@ -250,12 +356,17 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 		veil = await place_veil(mv, str(a.name), year, int(a.lv), id)
 		if veil.has("cancel"):
 			return
+	var heard := []
 	if again:
-		state.cast_more["left"] = int(state.cast_more.left) - 1
-		if int(state.cast_more.left) <= 0:
-			state.erase("cast_more")
+		if state.get("cast_more") is Dictionary and str(state.cast_more.said) == said:  # (else a later turn's, _keeps_rows)
+			state.cast_more["left"] = int(state.cast_more.left) - 1
+			if int(state.cast_more.left) <= 0:
+				state.erase("cast_more")
 	else:
-		var use: String = "" if g.kind == "free" else (g.key if g.kind == "slot" else str(x.use))
+		var hid := _heard(mv, tk, x, year)
+		if hid > 0:
+			heard = [["Its spoken words give it away: it isn't hidden any more", 12, mv.t.text2]]
+		var use: String = "" if g.kind in ["free", "recharge"] else (g.key if g.kind == "slot" else str(x.use))
 		if use != "":
 			card._day_put(mv, tk, use, card._day_used(tk, use) + 1)
 		var was: String = net.conc_of(id) if net != null else ""
@@ -269,17 +380,27 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 			elif tk.get("hide", false) != true:  # (one the DM hid isn't named)
 				log_id = TableNet.new_id()
 				net.log_put({"id": log_id, "k": "fight", "text": "%s casts %s" % [str(tk.get("name", "It")), said], "at": Time.get_unix_time_from_system()})
-		state["casted"] = {"name": str(a.name), "said": said, "use": use, "conc": a.conc, "was": was, "log": log_id, "turn": str(net._turn_key()) if net != null else ""}
+		state["casted"] = {"name": str(a.name), "said": said, "use": use, "conc": a.conc, "was": was, "log": log_id, "turn": str(net._turn_key()) if net != null else "", "hid": hid}
+		if g.kind == "recharge" and net != null and card._fight_e(mv, tk).size():
+			var its := _its(mv, state)
+			state.casted.merge({"its": its.duplicate(), "of": g.of})
+			if its.is_empty():
+				net.fight_op({"op": "leg", "id": id, "k": "spend", "name": g.of, "n": int(g.rc)})
+			state["its"] = {"turn": _now(mv), "left": int(its.get("left", g.n)) - 1, "other": its.get("other", false) or str(x.name) != str(g.main)}
+		if str(a.name) in Cast.REPEATS and net != null and net.in_fight():
+			if not state.get("keeps") is Dictionary:
+				state["keeps"] = {}
+			state.keeps[str(a.name)] = {"g": g, "x": x, "round": int(net.fight.get("round", 0)), "turn": str(net._turn_key()), "fight": str(net.fight.get("id", ""))}
 		state.erase("cast_more")
 		if int(a.times) > 1:
 			state["cast_more"] = {"said": said, "left": int(a.times) - 1}
 	if typed:
 		state["cast_act"] = a
-		state["pre"] = near.lines
+		state["pre"] = near.lines + heard
 		state.typing = card._acts(st).size()  # (after the stat block's own: ui/dm_card.gd _result)
 		state.lines = []
 	else:
-		state.lines = near.lines + (_heal(mv, state, a, said) if a.has("heal") else card._roll(st, a, mv, state, tk))
+		state.lines = near.lines + heard + (_heal(mv, state, a, said) if a.has("heal") else card._roll(st, a, mv, state, tk))
 		# What it does besides, where the roll doesn't say it all.
 		if a.has("dmg") and not a.has("hit") and not a.has("rec") or a.has("hit") and (not a.has("dmg") or not again):
 			state.lines.append([str(a.desc).get_slice("one target. ", 1) if a.has("hit") else str(a.desc), 11, mv.t.text2])
@@ -302,11 +423,25 @@ static func place_veil(mv, name: String, year: String, lv: int, by := "-") -> Di
 	var r: Dictionary = await load("res://ui/area_place.gd").ask(mv.get_tree(), mv.t, area, 0)
 	return r if r.has("origin") or r.has("cancel") else {}
 
+# A spell with a spoken part ends its hiding before its own attack roll, as a player's does (both years; core/hide.gd
+# voiced): the Stealth total it had, 0 when it wasn't hidden or nothing was heard.
+static func _heard(mv, tk: Dictionary, x: Dictionary, year: String) -> int:
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	var Hide = load("res://core/hide.gd")
+	var id := str(tk.get("id", ""))
+	var n: int = Hide.creature(_card()._fight_conds(net, id))
+	if n <= 0 or x.get("mute", false) or not Hide.voiced(Cast.SrdSpells.find(str(x.name), year)):
+		return 0
+	if net.role == "guest":  # (the host's copy comes a moment later: ui/dm_card.gd _roll_used)
+		_card().Fight.set_cond(net.fight, id, Hide.CREATURE + str(n), false)
+	_card()._hidden_op(net, id, n, false)
+	return n
+
 # Inside a Silence: "Casting a spell that includes a verbal component is impossible there" (both years). Said once; the DM's
 # second tap casts it all the same.
 static func _hushed(mv, tk: Dictionary, state: Dictionary, x: Dictionary, year: String) -> bool:
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
-	if net == null or not net.hushed(str(tk.get("id", ""))) or not load("res://core/hide.gd").voiced(Cast.SrdSpells.find(str(x.name), year)):
+	if net == null or x.get("mute", false) or not net.hushed(str(tk.get("id", ""))) or not load("res://core/hide.gd").voiced(Cast.SrdSpells.find(str(x.name), year)):
 		return false
 	var now := "%s|%s" % [x.name, net._turn_key()]
 	if str(state.get("hush_ok", "")) == now:

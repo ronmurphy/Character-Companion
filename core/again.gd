@@ -11,7 +11,8 @@ extends RefCounted
 #   Peerless Skill       a Lore bard's (14): a Bardic Inspiration die on their own check, 2014 before the DM
 #                        says how it went; 2024 on a failed check or attack, kept if it still fails.
 #   Guidance, Resistance (2014)  1d4 on a check, or on a save, once: "before or after" the roll (data/in_app.json "d4").
-#   Bardic Inspiration   the die a bard gave this character (core/play.gd inspired).
+#   Bardic Inspiration   the die a bard gave this character (core/play.gd inspired): 2014's before the DM says how it went,
+#                        2024's "when the creature fails a D20 Test", so on an attack the DM's device calls a miss.
 #   Seeking Spell        a 2024 sorcerer's Metamagic: 1 point, a spell attack that missed again.
 #   Countercharm         a 2024 bard's within 30 ft (q.charm, a Callable: core/table_net.gd charmer): their reaction,
 #                        the whole save again with advantage, not one d20 of it.
@@ -28,7 +29,7 @@ extends RefCounted
 #
 # A roll (q): {kind "save", "check", "init" or "attack"; d, the d20 that counts; bonus and minus; plus [[n, name]…],
 # what else is in it; might, the least its total can be (Indomitable Might); dc, 0 when the app doesn't know it or
-# mustn't tell; missed: an attack the DM's device called a miss; nat: a 1 fails whatever is added (a death save);
+# mustn't tell; missed: an attack the DM's device called a miss; told: it will say if this one hit; nat: a 1 fails whatever is added (a death save);
 # spell: a spell's attack; contest: against another's roll; held: a Callable, {counter's key: uses another roll may still spend}; used [ids], what went on it already; sure: a miss made a hit; was: the roll's words
 # as they were said (a missed attack's, from its message)}.
 #
@@ -175,7 +176,7 @@ static func has(ch: Dictionary, kind: String, busy := {}) -> Array:
 	var held := Play.inspired(ch)
 	if not held.is_empty():
 		var hd := int(held.die)
-		out.append({"id": "bard", "name": "Bardic Inspiration", "how": "add", "die": hd, "key": "", "failed": false, "bard": true,
+		out.append({"id": "bard", "name": "Bardic Inspiration", "how": "add", "die": hd, "key": "", "failed": false, "bard": true, "late": str(held.get("rules", "")) == "2024",
 			"btn": "+ d%d Inspiration" % hd, "note": "%s's d%d: once%s." % [str(held.get("from", "the bard")), hd, ", when it fails" if str(held.get("rules", "")) == "2024" else ", before the DM says how it went"]})
 	return out
 
@@ -248,9 +249,10 @@ static func options(ch: Dictionary, q: Dictionary) -> Array:
 	# A 1 misses, and fails a death save, whatever is added to it; a 20 hits.
 	if (kind == "attack" or q.get("nat", false)) and d in [1, 20]:
 		out = out.filter(func(o): return o.how != "add")
-	# Whether an attack hit is the DM's device's to say: before that only the bard's die (it goes into the roll).
+	# Whether an attack hit is the DM's device's to say: before that only a 2014 bard's die (it goes into the roll). 2024's
+	# is for a miss; with no such device to call it, the player says.
 	if kind == "attack":
-		out = out.filter(func(o): return o.id != "bard") if q.get("missed", false) else out.filter(func(o): return o.id == "bard")
+		out = out.filter(func(o): return o.id != "bard" or o.late) if q.get("missed", false) else out.filter(func(o): return o.id == "bard" and not (o.late and q.get("told", false)))
 	# The best one new d20 can give: with disadvantage, no more than the one that stays.
 	var best := stays(q) if str(q.get("mode", "")) == "dis" and stays(q) > 0 else 20
 	out = out.filter(func(o): return o.how != "again" or best > d or int(o.plus) > 0)

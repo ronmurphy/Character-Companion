@@ -81,7 +81,7 @@ func _words() -> void:
 	var a24 := groups("archmage", "2024")
 	ok("2024's: at will, 2/day, 1/day", a24.keys() == ["At will", "2/day", "1/day"], a24.keys())
 	ok("…Lightning Bolt, \"level 7 version\"", Cast.said(a24["2/day"].spells[1], "2024") == "Lightning Bolt, level 7", a24["2/day"].spells)
-	ok("2024's pit fiend: its three, at their levels", groups("pit-fiend", "2024")["Spells"].spells.map(func(x): return Cast.said(x, "2024")) == ["Fireball, level 5", "Hold Monster, level 7", "Wall of Fire, level 4"], groups("pit-fiend", "2024"))
+	ok("2024's pit fiend: its three, at their levels", groups("pit-fiend", "2024")["Recharge 4–6"].spells.map(func(x): return Cast.said(x, "2024")) == ["Fireball, level 5", "Hold Monster, level 7", "Wall of Fire, level 4"], groups("pit-fiend", "2024"))
 	ok("a goblin has none", Cast.of(Monsters.stats("goblin", "2014")).is_empty() and DmCast.counted(Monsters.stats("goblin", "2014")).is_empty())
 
 # ---------- what a spell rolls ----------

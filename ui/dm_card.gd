@@ -216,7 +216,10 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 # dragons), each on its own; damage that's only in its words as dice (core/monster_saves.gd).
 static func _acts(st: Dictionary) -> Array:
 	var acts := []
+	var its := DmCast.recharged(st)
 	for a in st.get("actions", []):
+		if a is Dictionary and its != "" and str(a.get("name", "")) == its:
+			continue  # 2024's pit fiend: its Hellfire Spellcasting is among its spells (ui/dm_cast.gd)
 		var many: Array = MonsterSaves.modes(a) if a is Dictionary else []
 		acts.append_array(many if many.size() else [TurnHarm.now(MonsterSaves.with_dice(a)) if a is Dictionary else a])
 	for b in st.get("bonus", []):
@@ -2210,7 +2213,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 		var why := adv_said(am)
 		if why != "":
 			out.append([why, 12, t.text2])
-	var goes := save_with(mv, state, a) if a.has("hit") else {}  # the save this hit asks for, its own dice rolled with it
+	var goes := save_with(mv, state, a) if a.has("hit") else _goes_of(a)  # the save this hit asks for, its own dice rolled with it
 	var rec: Dictionary = MonsterSaves.read(a) if not a.has("hit") else {}  # a power's own save: what a failure does
 	if not rec.is_empty():
 		out.append_array(_power_lines(t, rec))
@@ -2251,6 +2254,8 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	if parts.size():
 		if a.has("dc") and not a.has("hit"):  # an attack's DC is an escape or its rider's, not half its damage
 			out.append(["Half on a save: %d" % int(hit_dmg({"dmg": total, "by": by}, true).dmg) if saves_half(a) else "Nothing on a save", 13, t.text2])
+		if miss and a.get("splash", false):
+			out.append(["A miss splashes for half of it: %d" % int(hit_dmg({"dmg": total, "by": by}, true).dmg), 13, t.text])
 	# What Send takes to the player (a known miss sends nothing).
 	state.erase("sent")
 	state.erase("send")
@@ -2265,8 +2270,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 			send["dc_ab"] = str(a.dc.ab)
 			send["half"] = saves_half(a)
 			send["from_it"] = _from_it(a) and not _no_cover(a)
-		elif not a.has("hit"):
-			send["no_attack"] = true  # Magic Missile, Power Word Kill: no roll to turn into a miss (core/reactions.gd for_hit)
+		_spell_put(send, a, goes, tk)
 		_power_put(send, a, rec)
 		if a.has("hit"):
 			send["roll"] = tot
@@ -2287,6 +2291,19 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	if a.has("hit") and miss:
 		miss_line(mv, tk, state, str(a.name), rolls)
 	return out
+
+# A spell's own ways: Magic Missile and Power Word Kill make no attack roll, so there's none to turn into a miss
+# (core/reactions.gd for_hit); Acid Arrow's miss splashes; Heat Metal's damage asks for a save.
+static func _spell_put(send: Dictionary, a: Dictionary, goes: Dictionary, tk: Dictionary) -> void:
+	if not a.has("hit") and not a.has("dc"):
+		send["no_attack"] = true
+	if a.get("splash", false) == true:
+		send["splash"] = true
+	if not a.has("hit") and not goes.is_empty():
+		send["goes"] = goes.merged({"from_id": str(tk.get("id", ""))})
+
+static func _goes_of(a: Dictionary) -> Dictionary:
+	return {"rec": (a.goes as Dictionary).duplicate(true), "dmg": 0, "type": ""} if a.get("goes") is Dictionary else {}
 
 # A power's save on the DM's card: the DC, and what a failure does besides its damage.
 static func _power_lines(t: Dictionary, rec: Dictionary) -> Array:
@@ -2405,6 +2422,14 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		if miss != rolled_miss:
 			col.add_child(K.L("Your call: the roll says it %s." % ("missed" if rolled_miss else "hit"), t.fb, 12, t.accent))
 		if miss:
+			var drops := int(hit_dmg(send, true).dmg) if send.get("splash", false) == true else 0
+			if drops > 0:  # Acid Arrow, both years: "On a miss, the arrow splashes the target with acid for half"
+				var sp: Control = mv._chip(K.L("Send %d to %s, the splash ›" % [drops, to_name], t.fb, 13, t.bg.fill2), func():
+					state["sent"] = net.send_hit(to_dev, _splash_hit(mv, tk, state, send, to_name, to_id))
+					state.erase("log_id")
+					mv._show_token_bar(), true)
+				sp.name = "Splash"
+				col.add_child(K.HB(0, [sp, K.expand(K.gap(0))]))
 			return col
 	col.add_child(row)
 	var go := func(d: Dictionary):
@@ -2481,6 +2506,12 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 		var grabs: bool = int(send.dmg) <= 0 and send.get("goes", {}).get("put", {}).get("grab", false) == true  # a roper's tendril: no damage
 		row.add_child(mv._chip(K.L(("Send %d to %s%s ›" % [int(send.dmg), to_name, " and ask" if then_save else ""]) if int(send.dmg) > 0 or not (then_save or grabs) else ("Grapple %s ›" if grabs else "Ask %s to save ›") % to_name, t.fb, 13, t.bg.fill2), go.bind(hit_dmg(send)), true))
 	return col
+
+# Acid Arrow's miss as it goes to the player: half the damage, and no attack that hit (no Shield, no Uncanny Dodge).
+static func _splash_hit(mv, tk: Dictionary, state: Dictionary, send: Dictionary, to_name: String, to_id: String) -> Dictionary:
+	return {"from": str(tk.get("name", "")), "from_id": str(tk.get("id", "")), "art": str(tk.get("art", "")), "to": to_name, "attack": "%s (a miss, its splash)" % str(send.attack),
+		"dmg": int(hit_dmg(send, true).dmg), "type": str(send.type), "parts": [], "rolls": send.get("rolls", []), "id": str(state.get("log_id", "")),
+		"magic": true, "spell_hit": true, "no_attack": true, "sees": sees_true(mv, tk)}.merged(seen_from(mv, tk, to_id))
 
 # A hit that grapples an NPC or a creature, which has no Send (its damage is the DM's to take off): one tap puts it on, one
 # takes it back.
@@ -4181,7 +4212,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 				monster_fx(mv, tk, a, "miss" if miss else "hit", crit, n == 1)
 			if adv_said(am) != "":
 				lines.append([adv_said(am), 12, t.text2])
-		var goes := save_with(mv, state, a) if a.has("hit") and tot > 0 else {}
+		var goes := save_with(mv, state, a) if a.has("hit") and tot > 0 else _goes_of(a)
 		var rec: Dictionary = MonsterSaves.read(a) if not a.has("hit") else {}
 		if not rec.is_empty():
 			lines.append_array(_power_lines(t, rec))
@@ -4202,6 +4233,8 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		var types := types_said(by)
 		if total > 0:
 			lines.append(["Damage: %d %s" % [total, types], 15, t.text])
+			if miss and a.get("splash", false):
+				lines.append(["A miss splashes for half of it: %d" % int(hit_dmg({"dmg": total, "by": by}, true).dmg), 13, t.text])
 			rolls.append(CombatLog.roll("damage", "%d %s (the DM's dice)" % [total, types], "", false, true))
 		if not miss:
 			lines.append_array(save_lines(t, goes, str(state.target), rolls, "the app's dice"))
@@ -4218,6 +4251,7 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 				"magic": magic_hits(st) or a.get("spell", false) == true, "kind": attack_kind(a), "spell_hit": spell_hit(a, by)}
 			if a.has("dc"):
 				state.send["half"] = saves_half(a)
+			_spell_put(state.send, a, goes, tk)
 			_power_put(state.send, a, rec)
 			if tot > 0:
 				state.send["roll"] = tot

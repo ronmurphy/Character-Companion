@@ -134,8 +134,13 @@ func _rules() -> void:
 		and Again.options(r24, miss).map(func(x): return x.btn) == ["Stroke of Luck: a 20"] and _ids(b24, miss) == ["peerless"] and _ids(b14, miss).is_empty())
 	ok("…a 1 on the d20: no die turns it; not known to have missed, or a hit made of it: nothing asked", _ids(b24, miss.merged({"d": 1}, true)).is_empty() and _ids(r14, miss.merged({"d": 1}, true)) == ["stroke"]
 		and _ids(r24, {"kind": "attack", "d": 6}).is_empty() and _ids(r14, miss.merged({"sure": true})).is_empty())
+	# A bard's die on an attack (Duet's list, 2026-12-29, #18): 2024's when it missed, 2014's before the DM says.
+	var going := {"kind": "attack", "d": 6, "told": true}
+	ok("a 2024 bard's die: on an attack that missed, not asked before the DM's device says; with none to say, the player does", _ids(f24, miss) == ["bard"] and _ids(f24, going).is_empty() and _ids(f24, going.merged({"told": false}, true)) == ["bard"], [_ids(f24, miss), _ids(f24, going)])
+	ok("…a natural 1 misses with it too", _ids(f24, miss.merged({"d": 1}, true)).is_empty())
 	var might := {"kind": "save", "d": 2, "bonus": 1, "might": 16}
 	Play.set_inspired(r14, 8, "Lyra", "2014")
+	ok("…a 2014 bard's: before it, not on the miss", _ids(r14, going) == ["bard"] and _ids(r14, miss) == ["stroke"], [_ids(r14, going), _ids(r14, miss)])
 	ok("Indomitable Might's 16: a DC 16 is made, nothing asked; a DC 17 the d8 can't reach from 3, neither; from 9 it can", _ids(r14, might.merged({"dc": 16})).is_empty()
 		and _ids(r14, might.merged({"dc": 17})).is_empty() and _ids(r14, might.merged({"dc": 17, "d": 8}, true)) == ["bard"], [_ids(r14, might.merged({"dc": 17})), _ids(r14, might.merged({"dc": 17, "d": 8}, true))])
 	Play.drop_inspired(r14)
@@ -606,6 +611,23 @@ func _attacks() -> void:
 	await _frames()
 	e = await _dm(_sent(net, "attack")[-1])
 	ok("…still a miss against AC 30: none spent, and it says so", e.miss and int(foe.hp) == 200 and _used(bard, "Bardic Inspiration") == 1 and _labels(root).any(func(l): return l.contains("it still misses")) and _label(root, "YOU CAN STILL") == null, [e, _labels(root)])
+	# A 2024 bard's die held by someone else: the roll goes, and it's asked once the DM's device says it missed.
+	var fan := _pc("2024", "Fighter", 5, [], {})
+	Play.set_inspired(fan, 8, "Lyra", "2024")
+	foe = await _at_table(fan, 18)
+	got.clear()
+	roll.call()
+	await _frames(4)
+	ok("a 2024 bard's die: not asked as the attack is rolled", got.size() == 1 and _card() == null and not Play.inspired(fan).is_empty(), got)
+	a = await _swing(9, 7, dice.slice(0, 1))
+	await _dm(a)
+	net._out.clear()
+	var asks := tap_text("+ d8 Inspiration")
+	await _frames()
+	b = _sent(net, "attack")[-1] if _sent(net, "attack").size() else {}
+	ok("…it missed: asked, the d8 on the 17, sent again, and the die is used", asks and int(b.get("roll", 0)) > 17 and int(b.get("roll", 0)) <= 25 and b.get("again", false) and Play.inspired(fan).is_empty(), [asks, b])
+	e = await _dm(b)
+	ok("…and it hits AC 18", not e.get("miss", false) and int(foe.hp) == 193, [e, foe.hp])
 	# Two misses with one Bardic Inspiration left: the second waits for the first one's answer.
 	for ac in [18, 30]:
 		var lore := _pc("2024", "Bard", 14, ["Peerless Skill"], {"Bardic Inspiration": [3, 2, "short"]})
