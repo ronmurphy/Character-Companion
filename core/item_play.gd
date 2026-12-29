@@ -672,7 +672,7 @@ static func drink(ch: Dictionary, it: Dictionary, pick := "", fight_id := "", ro
 # The conditions it ends; what went is kept in r, for the turn's Undo (undrink).
 static func _ends(ch: Dictionary, e: Dictionary, r: Dictionary) -> String:
 	var P = load("res://core/play.gd")
-	r["ended"] = (e.ends as Array).filter(func(c): return c != "Exhaustion" and c in P.conditions(ch))
+	r["ended"] = (e.ends as Array).filter(func(c): return c != "Exhaustion" and P.on_sheet(ch, c))
 	for c in r.ended:
 		P.set_condition(ch, c, false)
 	var said: Array = r.ended.duplicate()

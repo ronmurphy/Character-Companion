@@ -119,7 +119,7 @@ static func end_on(ch: Dictionary, cure: Array) -> Array:
 		elif c == LOWERED:
 			if Play.hp_uncut_all(ch):
 				out.append(c)
-		elif not c in SAID and Play.has_condition(ch, c):
+		elif not c in SAID and Play.on_sheet(ch, c):
 			Play.set_condition(ch, c, false)
 			out.append(c)
 	return out

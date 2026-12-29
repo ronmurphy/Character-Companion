@@ -2683,6 +2683,10 @@ static func conditions(ch: Dictionary) -> Array:
 		out.append("Deafened")  # inside a Silence on the map (core/table_net.gd _hush_tick)
 	return out
 
+# On the sheet itself, not only while they're inside a Silence: what a cure can end, and its Undo put back.
+static func on_sheet(ch: Dictionary, name: String) -> bool:
+	return U.ag(_state(ch), "conditions").any(func(c): return c is Dictionary and str(c.get("name", "")) == name)
+
 static func has_condition(ch: Dictionary, name: String) -> bool:
 	return name in conditions(ch)
 

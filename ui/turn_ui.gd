@@ -3937,6 +3937,9 @@ func _drink_lasting(e: Dictionary) -> bool:
 		net.turn_use("action", what)
 	else:
 		_bonus_mark("bonus", what)
+	if sh.drunk.is_empty():  # an oil that's on its weapon for good: nothing to take back
+		_bonus_saved()
+		return true
 	_bonus_undo_keep({"what": what, "item": str(e.item), "drank": key, "cured": sh.drunk, "turn": "action" if act else ""})
 	_bonus_saved()
 	return true

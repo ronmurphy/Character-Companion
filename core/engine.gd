@@ -49,7 +49,7 @@ static func active_modifiers(ch: Dictionary) -> Array:
 	# In a beast's shape your gear counts as merged into it (docs/srd-rulings.md): "Equipment that merges with the form has
 	# no effect until you leave the form". What sets a score or your hit point maximum stays: those are your own numbers,
 	# and the beast's STR, DEX and CON are over them anyway.
-	var merged := str(U.dg(U.dg(ch, "state"), "shape").get("key", "")) != ""
+	var merged := ItemRules.merged(ch)
 	for it in U.ag(ch, "items"):
 		var on: bool = U.truthy(it.get("equipped")) and (U.truthy(it.get("attuned")) or not U.truthy(it.get("requiresAttunement")))
 		# "While the sword is on your person": a Luck Blade's +1 to saves, carried too.

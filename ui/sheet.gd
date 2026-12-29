@@ -1243,6 +1243,7 @@ func drink_item(id: String) -> bool:
 		blade["name"] = str(blade.name) + ", +3"
 		blade["magic"] = true
 		blade["modifiers"] = U.ag(blade, "modifiers") + [{"type": "bonus", "subType": "magic", "value": 3}]
+		drunk = {}  # (not an earlier potion's: the turn's Undo reads it)
 		_changed()
 		_toast(str(it.name), "It's a %s now, for good." % str(blade.name), "", 6.0)
 		return true

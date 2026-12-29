@@ -12,7 +12,7 @@ const Build := preload("res://core/build_plan.gd")
 const SpellList := preload("res://core/spell_list.gd")
 const SRD := preload("res://core/srd_items.gd")
 const LevelUp := preload("res://core/level_up.gd")
-const OF_THESE := 39
+const OF_THESE := 41
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -95,6 +95,8 @@ func _merged() -> void:
 		ok("34: %s: in plate, on two feet: loud, and not trained" % y, sneak.call().disFrom.size() == 2 and ItemRules.untrained(c, [], true) != "", sneak.call().disFrom)
 		Play.take_shape(c, "wolf", "Wolf", 11)
 		ok("…%s: as a wolf: neither" % y, sneak.call().disFrom.is_empty() and ItemRules.untrained(c, [], true) == "", sneak.call().disFrom)
+		c.items.append({"id": "cd", "name": "Cloak of Displacement", "equipped": true, "attuned": true, "requiresAttunement": true, "quantity": 1})
+		ok("…%s: nor is a Cloak of Displacement worn" % y, ItemRules.wearing(c, "Cloak of Displacement").is_empty())
 		ok("…%s: the cloak's +1 is off its saves, as off its AC" % y, will.call() == was - 1, [was, will.call()])
 		Play.leave_shape(c)
 		ok("…%s: back again, all of it" % y, will.call() == was and sneak.call().disFrom.size() == 2)

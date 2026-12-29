@@ -231,8 +231,8 @@ static func trained_anyway(it: Dictionary) -> bool:
 # untrained and missed the shield when untrained armour came before it in the gear; a helper's look
 # at Duet's SRD gaps, 2026-12-20).
 static func untrained(ch: Dictionary, mods: Array = [], penalty := false, only := "") -> String:
-	if str(U.dg(U.dg(ch, "state"), "shape").get("key", "")) != "":
-		return ""  # in a beast's shape it's merged: no effect
+	if merged(ch):
+		return ""  # no effect
 	if mods.is_empty():
 		mods = U.ag(ch, "modifiers")
 	var have := {}
@@ -256,8 +256,14 @@ static func untrained(ch: Dictionary, mods: Array = [], penalty := false, only :
 			return str(it.get("name", "armor"))
 	return ""
 
+# In a beast's shape your gear is merged into it, without effect (docs/srd-rulings.md).
+static func merged(ch: Dictionary) -> bool:
+	return str(U.dg(U.dg(ch, "state"), "shape").get("key", "")) != ""
+
 # The item of this family the character wears now (equipped, attuned if it needs it), or {}.
 static func wearing(ch: Dictionary, fam: String) -> Dictionary:
+	if merged(ch):
+		return {}
 	for it in U.ag(ch, "items"):
 		if U.truthy(it.get("equipped")) and (U.truthy(it.get("attuned")) or not U.truthy(it.get("requiresAttunement"))) \
 				and family(str(it.get("name", ""))) == fam:

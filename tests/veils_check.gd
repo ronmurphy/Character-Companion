@@ -8,7 +8,7 @@ const Sight := preload("res://core/sight.gd")
 const Hide := preload("res://core/hide.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
 const Spells := preload("res://core/srd_spells.gd")
-const ALL := 64
+const ALL := 72
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -173,6 +173,60 @@ func _host() -> void:
 	net.table_token("d1")["hp"] = 0
 	net._veil_tick(40000)
 	ok("…down at 0: off", Veils.of(rec).is_empty())
+	# The review of 2026-12-29: cast again elsewhere, the first one goes, and doesn't come back beside it.
+	net.table_token("d1")["hp"] = 13
+	net._veil_tick(50000)
+	var d2 := _line(net, net.my_id(), "Darkness", 25, 25)
+	d2.veil.merge({"mon": "d1", "conc": true})
+	net._log_merge(d2)
+	net._veil_tick(60000)
+	net._veil_tick(70000)
+	var ids := func() -> Array: return Veils.of(rec).map(func(v): return str(v.id))
+	ok("the drow casts it again elsewhere: only the new one", ids.call() == [str(d2.id)], ids.call())
+	net._log_merge({"id": d2.id, "k": "fight", "cleared": true})
+	net._veil_tick(80000)
+	ok("…that one taken back by the DM: the first again", ids.call() == [str(d.id)], ids.call())
+	var d3 := _line(net, net.my_id(), "Darkness", 20, 20)
+	d3.veil.merge({"mon": "d1", "conc": true})
+	net._log_merge(d3)
+	net._veil_tick(90000)
+	net.veil_off(str(d3.id))
+	net._veil_tick(100000)
+	ok("…the new one off by the Light tool: the old one stays gone", ids.call().is_empty(), ids.call())
+	# The party split: its fight waits while another runs.
+	var d4 := _line(net, net.my_id(), "Darkness", 21, 21)
+	d4.veil.merge({"mon": "d1", "conc": true})
+	net._log_merge(d4)
+	var first: Dictionary = net.fight
+	net.held = [first]
+	net.fight = {"on": true, "id": "f2", "list": [{"id": "g1", "name": "Goblin", "init": 9}], "cur": "g1", "round": 1}
+	net._veil_tick(110000)
+	ok("its fight waits while another runs: it stays", ids.call() == [str(d4.id)], ids.call())
+	net.held = []
+	net.fight = first
+	# The app closed in the fight and opened again: nothing runs, the fight's saved, the History is empty.
+	var log: Array = net.combat_log
+	net.combat_log = []
+	net.fight = {}
+	net._fought = false
+	net._fight_offers = {"m.png": {"fight": first, "held": []}}
+	net._veil_tick(120000)
+	ok("a saved fight not picked up yet: it stays", ids.call() == [str(d4.id)], ids.call())
+	first.list.filter(func(x): return x.id == "d1")[0]["mconc"] = ""
+	net._veil_tick(130000)
+	ok("…one it wasn't concentrating in: off", ids.call().is_empty(), ids.call())
+	net._fight_offers = {}
+	net.fight = first
+	net.combat_log = log
+	rec.erase("veils")
+	# Deafened by a Silence alone: nothing a cure ends, so its Undo leaves nothing.
+	var LayHands = load("res://core/lay_hands.gd")
+	for own in [false, true]:
+		var deaf := {"meta": {"rules": "2024"}, "state": {"hushed": true, "conditions": [{"name": "Deafened"}] if own else []}}
+		var cured: Array = LayHands.end_on(deaf, ["Deafened"])
+		LayHands.back_on(deaf, cured)
+		deaf.state.erase("hushed")
+		ok("a cure in a Silence and its Undo: %s" % ("their own Deafened is back" if own else "no Deafened stays on them"), load("res://core/play.gd").has_condition(deaf, "Deafened") == own and cured.size() == int(own), [cured, deaf.state])
 	# A creature inside a Silence.
 	rec["veils"] = [veil("hush", 10, 10, 20)]
 	ok("a goblin inside a Silence: thunder does nothing, fire does", Monsters.after_defences(Monsters.now(net, net.table_token("g1")), 9, "Thunder")[0] == 0 and Monsters.after_defences(Monsters.now(net, net.table_token("g1")), 9, "fire")[0] == 9)

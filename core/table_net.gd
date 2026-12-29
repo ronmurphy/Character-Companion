@@ -1733,20 +1733,44 @@ func _veil_tick(now: int) -> void:
 	if role != "host" or as_dev != "" or now - _veil_at < 500:
 		return
 	_veil_at = now
+	_fought = _fought or in_fight()
 	for v in Veils.of(host_rec()).duplicate():
-		if str(v.get("mon", "")) != "" and not _veil_held(v):
+		if str(v.get("mon", "")) != "" and not _veil_held(v, str(v.id)):
 			if log_entry(str(v.id)).is_empty():
 				_veil_drop(func(x): return str(x.id) == str(v.id))
 			else:
 				log_put({"id": str(v.id), "over": true})
 	if in_fight():
 		for e in combat_log.slice(-40):
-			if e.get("veil") is Dictionary and e.veil.get("conc", false) == true and e.get("over", false) == true and str(e.veil.get("map", "")) == shared_file and _veil_held(e.veil):
+			if e.get("veil") is Dictionary and e.veil.get("conc", false) == true and e.get("over", false) == true and str(e.veil.get("map", "")) == shared_file and _veil_held(e.veil, str(e.id)):
 				log_put({"id": str(e.id), "over": false})
 
-func _veil_held(v: Dictionary) -> bool:
-	var tk := table_token(str(v.get("mon", "")))
-	return not tk.is_empty() and not (tk.has("hp") and int(tk.hp) <= 0) and (v.get("conc", false) != true or Veils.kind(conc_of(str(v.mon))) == str(v.k))
+var _fought := false  # a fight ran here since this table was hosted
+
+# v: one on the map, or a line's; id: the line's. Its creature is up, this is its newest casting of the spell (cast again,
+# "the spell ends": the review, 2026-12-29), and it still concentrates on it: in the fight that runs, in one that waits
+# (the party split: it stands still), or in one saved here that nobody has picked up yet (the app was closed in it).
+func _veil_held(v: Dictionary, id: String) -> bool:
+	var mon := str(v.get("mon", ""))
+	var tk := table_token(mon)
+	if tk.is_empty() or (tk.has("hp") and int(tk.hp) <= 0):
+		return false
+	for i in range(combat_log.size() - 1, -1, -1):
+		var e = combat_log[i]
+		# (One the DM took back isn't an "area" line any more: ui/dm_cast.gd.)
+		if e is Dictionary and e.get("veil") is Dictionary and str(e.get("k", "")) == "area" and str(e.veil.get("mon", "")) == mon and str(e.veil.get("k", "")) == str(v.k) and e.get("undone", false) != true:
+			if str(e.get("id", "")) != id:
+				return false
+			break
+	if v.get("conc", false) != true:
+		return true
+	var fights: Array = ([fight] if in_fight() else []) + held
+	var s = _fight_offers.get(shared_file)
+	if s is Dictionary:
+		fights += [s.get("fight")] + U.ag(s, "held")
+	elif not _fought and not is_dm_profile(ch):
+		return true  # the DM is a guest here: a saved fight is on their device, and they may be about to pick it up
+	return fights.any(func(f): return f is Dictionary and Veils.kind(str(Fight.entry(f, mon).get("mconc", ""))) == str(v.k))
 
 # On whichever map it lies: the table may be on another by now.
 func _veil_drop(gone: Callable) -> void:
@@ -9763,6 +9787,7 @@ func host(c: Dictionary, save: Callable) -> String:
 	table_name = table_name_of(char_name(ch))
 	status = ""
 	_fight_offers = fights_saved() if is_dm_profile(ch) else {}  # a fight saved on a map: asked when that map is shared (the DM's device only)
+	_fought = false
 	_fight_not_now = {}
 	changed.emit()
 	return ""
