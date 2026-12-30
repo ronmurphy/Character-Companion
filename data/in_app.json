@@ -308,6 +308,14 @@
 				}
 			}
 		],
+		"Regenerate": [
+			{
+				"do": "buff",
+				"who": 1,
+				"hp_turn": 1,
+				"text": "Regenerating: 1 hit point back at the start of each of your turns (10 a minute). Lost fingers, legs and the like grow back after 2 minutes."
+			}
+		],
 		"Fly": [
 			{
 				"do": "buff",

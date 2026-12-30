@@ -2,7 +2,7 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1603 rules: 1221 done, 223 at the table (nothing to build), 159 left. 88% done.**
+**1603 rules: 1228 done, 222 at the table (nothing to build), 153 left. 88% done.**
 
 ## What's left, the ones a table meets most first
 
@@ -48,7 +48,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Polymorph** (partly, large, with: beast shape): The save and words are right; a player (or a creature) made a beast doesn't get its stat block, attacks, hit points and token: open the Wild Shape list by CR for whoever it's cast on, no use spent, and end it at 0 HP (2014) or no temporary HP (2024). [spells-4](srd/spells-4.md)
 - [ ] **Wall of Fire** (partly, large, with: wall on the map): Everyone it appears on is ticked now, not one; the players too, each with their own save (2026-12-27); still lacking: the line or ring placed and drawn on the map. [spells-4](srd/spells-4.md)
 
-### Rare (123)
+### Rare (117)
 
 - [ ] **After level 20: a feat for every 30,000 XP (the DM may)** (missing, small): Nothing counts 30,000 XP steps above 355,000 or offers the feat. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Traits, ideals, bonds, flaws, with the Acolyte's tables** (missing, small, with: character details): The Notes pages are there; no tables to roll or pick traits, ideals, bonds and flaws from (the Acolyte's are the only ones in the free rules). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
@@ -61,14 +61,13 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Barding: four times the price, twice the weight** (missing, small, with: mounts): No barding to add: an armor at four times its price and twice its weight. [07-equipment](srd/07-equipment.md)
 - [ ] **Tack and drawn vehicles** (partly, small, with: mounts): Three saddles only: add the pack saddle, saddlebags, bit and bridle, feed, stabling, carts, wagon and the rest. [07-equipment](srd/07-equipment.md)
 - [ ] **Emanation: so far out from the creature, all round** (partly, small): Still measured from the caster's middle: 5 ft leaves out the diagonal squares; measure from the edge of their space. No free-rules spell is placed so. [10-spellcasting](srd/10-spellcasting.md)
-- [ ] **Invisible: advantage on initiative** (partly, small, with: initiative): A player's initiative has it; a monster made Invisible gets no second d20, because entry_for looks at no condition and a creature has none before the fight. [11-conditions-glossary](srd/11-conditions-glossary.md)
+- [ ] **Invisible: advantage on initiative** (partly, small, with: initiative): a monster made Invisible before the fight gets no second d20: a creature has no conditions until then. [11-conditions-glossary](srd/11-conditions-glossary.md)
 - [ ] **Initiative score instead of a roll (the DM's option)** (missing, small, with: initiative): No choice to use 10 + the initiative bonus (5 more with advantage, 5 less with disadvantage) in place of rolling, for monsters or players; the score is only printed on the stat block. [11-conditions-glossary](srd/11-conditions-glossary.md)
 - [ ] **…for 1 hour, 8, 24; until damage or a shake** (partly, small, with: call lengths): 1 minute and 1 hour end by themselves; still no 8 or 24 hours, and "Damage ends it" shows only for a spell, not for a poison typed in (Essence of Ether, Torpor). [12-dms-part](srd/12-dms-part.md)
 - [ ] **Prolonged: Frightened, Incapacitated or Stunned for 1d10 minutes** (partly, small, with: call lengths): All three conditions can be called and end after a minute or an hour; there's no 1d10 minutes, rolled as it's sent (the monsters' powers have it: core/monster_saves.gd:463). [12-dms-part](srd/12-dms-part.md)
 - [ ] **Amulet of the Planes** (partly, small, with: a check before an item casts): Plane Shift is cast at once: the DC 15 Intelligence check (2024 Arcana) before it is only a note; roll it, and a failure sends them somewhere random. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Ioun Stone, Regeneration: 15 hit points an hour** (missing, small, with: healing by the clock): No 15 hit points for each hour of the DM's clock or of a rest. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Luck Blade, Luck: a reroll a dawn** (missing, small, with: item on the reroll card): No Luck Blade on the reroll card: one reroll a dawn of an attack, check or save (2024 only a failed one). [13-magic-items](srd/13-magic-items.md)
-- [ ] **Manuals of Bodily Health, Gainful Exercise, Quickness of Action: + 2 and the most goes up 2 (2024 30 at most)** (missing, small, with: score books): No "read it" that adds 2 to the score and raises its most by 2 (2024: 30 at most); the player changes the score by hand. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Necklace of Prayer Beads: the spells, your own DC, each once a dawn** (partly, small): Every necklace has one of each bead: which 1d4 + 2 beads it has, some the same, isn't rolled or picked. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Quarterstaff of the Acrobat: + 2, Acrobatics, + 5 AC as a reaction, thrown 30/120** (partly, small, with: item reaction on a hit): No +5 AC as a reaction on the hit's card (core/reactions.gd), once a rest; its green light isn't a light either. [13-magic-items](srd/13-magic-items.md)
 - [ ] **… what it gives while worn: 2014 fire resists, air and the rest once an elemental is slain; 2024 resist lightning or acid, immune to fire, fly, swim 60** (partly, small, with: elemental ring, worn): 2014's others (resist lightning or acid, immune to fire, fly, swim) come once you've helped slay an elemental of the ring's plane: nothing marks that it's been done, so nothing gives them. [13-magic-items](srd/13-magic-items.md)
@@ -76,17 +75,12 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Rod of Lordly Might: a + 3 mace, battleaxe, spear; a flaming blade** (partly, small, with: item lights): The forms work; going straight from one button to another takes a bonus action more (by way of the mace), and the fiery blade's 40 and 40 ft isn't a light. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Staff of Charming: an enchantment's failed save succeeds, once a dawn; turned back** (missing, small, with: item on the reroll card): The Staff of Charming isn't on a failed save's card (an enchantment that targets only you, once a dawn); turning it back for a charge can be words. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Staff of Thunder and Lightning: 2d6 lightning, DC 17 or Stunned on a hit; 9d6 line; 2d6 burst; each once a dawn** (partly, small, with: item powers): 2014's fifth, Lightning Strike and Thunderclap at once with one action, neither's daily use spent, isn't one tap. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Tomes of Clear Thought, Leadership, Understanding: + 2 (2014 the most too; 2024 30 at most)** (missing, small, with: score books): No "read it" that adds 2 to the score (2014 its most goes up 2 too; 2024 30 at most); by hand. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Wand of Binding, 2014: a charge for advantage on a save or an escape** (partly, small, with: item on the reroll card): The charge and the reaction go; the advantage on the save or the check to escape is by hand: offer it on that save's card. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Incorporeal Movement: 1d10 force if it ends inside something** (partly, small, with: trait reminders): It passes through creatures and the DM may drag it through walls; the 5 (1d10) force when its turn ends inside something isn't said or rolled. [14-monsters](srd/14-monsters.md)
-- [ ] **Light** (partly, small, with: light on cast): in 2014 a hostile holder's DEX save isn't sent, and the hour isn't counted. [spells-0](srd/spells-0.md)
-- [ ] **Freedom of Movement** (partly, small): There's no way to spend 5 ft of movement to get out of a grapple or manacles. [spells-4](srd/spells-4.md)
+- [ ] **Light** (partly, small, with: light on cast): in 2014 a hostile holder's DEX save is said, not sent. [spells-0](srd/spells-0.md)
 - [ ] **Antilife Shell** (missing, small, with: aura ring): No 10-ft ring round the caster's token (core/srd_spells.gd:157 AURAS has two spells), and nothing says who may not come in or reach through. [spells-5](srd/spells-5.md)
 - [ ] **Reincarnate** (partly, small): The cast only takes the slot and materials: it isn't among the spells that bring a dead player back, and the new body isn't rolled (2014 d100, 2024's own table). The new species' traits are for the DM and player. [spells-5](srd/spells-5.md)
 - [ ] **Flesh to Stone** (partly, small): 2024: a first save made doesn't put Speed 0 on it until the caster's next turn, only a note; both years: stone for good after the full minute of concentration is by hand. [spells-6](srd/spells-6.md)
-- [ ] **Harm** (partly, small): On a player: a failed save lowers their maximum (`core/monster_cast.gd LEAVES`); 2014's stop at 1 hit point is in its words only. [spells-6](srd/spells-6.md)
 - [ ] **Wind Walk** (missing, small): Nothing is put on the caster and up to ten others: a fly speed of 300 and resistance (2014 nonmagical weapons, 2024 B/P/S) for 8 hours, and the minute to change back. [spells-6](srd/spells-6.md)
-- [ ] **Regenerate** (partly, small): Only the 4d8 + 15 is given: put a record on the target for the hour that heals 1 hit point as each of its turns starts. [spells-7](srd/spells-7.md)
 - [ ] **Imprisonment** (missing, small, with: save to the DM's card): No WIS save to the DM's card, nor which prison was chosen as what a failure does. [spells-8](srd/spells-8.md)
 - [ ] **A trinket: a roll on a d100** (missing, medium, with: character details): No trinket: a table of 100 to roll or pick from in the creator, added to Gear. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Grappler: pin, both Restrained** (missing, medium, with: Grappler): 2014: an action on a creature you hold, another grapple check, that puts Restrained on both. [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
@@ -198,11 +192,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - healing by the clock: 2
 - initiative: 2
 - item hit powers: 2
-- score books: 2
 - stored spells: 2
 - survival: 2
 - swallow and engulf: 2
-- trait reminders: 2
 - travel: 2
 - weather: 2
 
@@ -1061,7 +1053,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [13. Magic items: the rules, the list, A to Z, sentient items, the artifact](srd/13-magic-items.md)
 
-250 done, 57 at the table, 45 left.
+252 done, 57 at the table, 43 left.
 
 - [ ] Potions: or to give another creature
 - [ ] Crafting: tools, days, cost; helpers
@@ -1085,7 +1077,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Ioun Stone, Regeneration: 15 hit points an hour
 - [ ] Ioun Stone, Reserve: 3 spell levels (2024 4)
 - [ ] Luck Blade, Luck: a reroll a dawn
-- [ ] Manuals of Bodily Health, Gainful Exercise, Quickness of Action: + 2 and the most goes up 2 (2024 30 at most)
 - [ ] Necklace of Prayer Beads: the spells, your own DC, each once a dawn
 - [ ] Potion of Gaseous Form: only a flying speed of 10 ft; no attacks, no spells
 - [ ] Quarterstaff of the Acrobat: + 2, Acrobatics, + 5 AC as a reaction, thrown 30/120
@@ -1105,7 +1096,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Staff of Thunder and Lightning: 2d6 lightning, DC 17 or Stunned on a hit; 9d6 line; 2d6 burst; each once a dawn
 - [ ] Stone of Controlling Earth Elementals
 - [ ] Sword of Wounding, 2014: 1d4 necrotic a wound each turn, CON DC 15; no healing but rests
-- [ ] Tomes of Clear Thought, Leadership, Understanding: + 2 (2014 the most too; 2024 30 at most)
 - [ ] Wand of Binding, 2014: a charge for advantage on a save or an escape
 - [ ] … friends within 30 ft too; nobody sleeps through it
 - [x] Attunement: without it only the item's nonmagical benefits
@@ -1237,6 +1227,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Mace of Smiting: "when you roll a 20", 2d6 (2024 7), a construct 4d6 (14)
 - [x] Mace of Terror: a charge, 30 ft, WIS DC 15 or Frightened, a minute
 - [x] Mantle of Spell Resistance: advantage on saves against spells
+- [x] Manuals of Bodily Health, Gainful Exercise, Quickness of Action: + 2 and the most goes up 2 (2024 30 at most)
 - [x] Medallion of Thoughts: 3 charges, 1d3 back (2024 5 and 1d4)
 - [x] Mithral Armor: no Stealth disadvantage, no Strength needed
 - [x] Necklace of Adaptation: advantage against gases (2024 against Poisoned)
@@ -1338,6 +1329,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Talismans of Pure Good, Ultimate Evil: + 2 spell attacks
 - [x] … a charge, DEX DC 20 or destroyed; 2024 4d6 psychic on a success
 - [x] Thunderous Greatclub: Strength 20, 1d8 thunder
+- [x] Tomes of Clear Thought, Leadership, Understanding: + 2 (2014 the most too; 2024 30 at most)
 - [x] Trident of Fish Command: Dominate Beast, DC 15, 3 charges
 - [x] Vicious Weapon: 2014 2d6 on a 20; 2024 on every hit
 - [x] Vorpal Sword: + 3; on a 20 the head, or 6d8 (2024 30)
@@ -1418,7 +1410,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [14. Monsters: how the app plays them](srd/14-monsters.md)
 
-90 done, 6 at the table, 14 left.
+91 done, 6 at the table, 13 left.
 
 - [ ] Reactions, as printed
 - [ ] Swallow (5 · 7)
@@ -1432,7 +1424,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Freeze, Berserk, Loathsome Limbs, hydra's heads
 - [ ] Redirect Attack, Protective Magic, Shield Guardian's
 - [ ] Aggressive, Rampage, 2024 Charge, Leap: a move as a bonus action
-- [ ] Incorporeal Movement: 1d10 force if it ends inside something
 - [ ] Shapechanger, Shape-Shift (23 · 22)
 - [x] Size: squares on the map
 - [x] Type and tags: what spells and features look at
@@ -1517,6 +1508,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Its reminders at its turn (`core/reminders.gd`)
 - [x] Flyby (3 · 7), Agile (2): no opportunity attack
 - [x] Nimble Escape (1 · 6), Cunning Action: Disengage or Hide as a bonus action
+- [x] Incorporeal Movement: 1d10 force if it ends inside something
 - [x] Teleport, Misty Step
 - [x] Spellcasting, Innate Spellcasting: slots, uses a day, DC, attack
 - [x] Its concentration
@@ -1631,7 +1623,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [Spells: level 2](srd/spells-2.md)
 
-43 done, 14 at the table, 1 left.
+44 done, 13 at the table, 1 left.
 
 - [ ] Alter Self
 - [x] Acid Arrow
@@ -1641,6 +1633,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Blur
 - [x] Branding Smite
 - [x] Calm Emotions
+- [x] Continual Flame
 - [x] Darkness
 - [x] Darkvision
 - [x] Dragon's Breath
@@ -1681,7 +1674,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - Arcane Lock (at the table)
 - Arcanist's Magic Aura (at the table)
 - Augury (at the table)
-- Continual Flame (at the table)
 - Detect Thoughts (at the table)
 - Enthrall (at the table)
 - Find Traps (at the table)
@@ -1741,9 +1733,8 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [Spells: level 4](srd/spells-4.md)
 
-26 done, 4 at the table, 4 left.
+27 done, 4 at the table, 3 left.
 
-- [ ] Freedom of Movement
 - [ ] Giant Insect
 - [ ] Polymorph
 - [ ] Wall of Fire
@@ -1764,6 +1755,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Fabricate
 - [x] Faithful Hound
 - [x] Fire Shield
+- [x] Freedom of Movement
 - [x] Greater Invisibility
 - [x] Guardian of Faith
 - [x] Hallucinatory Terrain
@@ -1823,13 +1815,12 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [Spells: level 6](srd/spells-6.md)
 
-12 done, 9 at the table, 9 left.
+13 done, 9 at the table, 8 left.
 
 - [ ] Blade Barrier
 - [ ] Eyebite
 - [ ] Flesh to Stone
 - [ ] Globe of Invulnerability
-- [ ] Harm
 - [ ] Irresistible Dance
 - [ ] Wall of Ice
 - [ ] Wall of Thorns
@@ -1840,6 +1831,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Disintegrate
 - [x] Forbiddance
 - [x] Freezing Sphere
+- [x] Harm
 - [x] Heal
 - [x] Heroes' Feast
 - [x] Mass Suggestion
@@ -1858,10 +1850,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [Spells: level 7](srd/spells-7.md)
 
-10 done, 5 at the table, 4 left.
+11 done, 5 at the table, 3 left.
 
 - [ ] Plane Shift
-- [ ] Regenerate
 - [ ] Reverse Gravity
 - [ ] Symbol
 - [x] Arcane Sword
@@ -1871,6 +1862,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Fire Storm
 - [x] Mirage Arcane
 - [x] Prismatic Spray
+- [x] Regenerate
 - [x] Resurrection
 - [x] Simulacrum
 - [x] Teleport

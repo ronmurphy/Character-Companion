@@ -383,6 +383,21 @@ static func turn_temp(ch: Dictionary) -> int:
 			n = maxi(n, int(r.get("mod", 0)))
 	return n
 
+# Regenerate on them, both years: "the target regains 1 hit point at the start of each of its turns", at 0 too, not when
+# dead. Once a turn (key), whatever starts the app again. What they got back.
+static func turn_heal(ch: Dictionary, key: String) -> int:
+	var n := 0
+	for r in records(ch):
+		if str(r.get("kind", "")) == "spell":
+			n = maxi(n, int(spell_fx(r).get("hp_turn", 0)))
+	var P = load("res://core/play.gd")
+	if n <= 0 or key == "" or P.heal_blocked(ch) != "" or str(P._state(ch).get("regrew", "")) == key:
+		return 0
+	P._state(ch)["regrew"] = key
+	var was: int = P.heal_pool(ch)
+	P.heal(ch, n)
+	return P.heal_pool(ch) - was
+
 # The casting those come from when they go with it (2014's Heroism: "the target loses any remaining temporary hit
 # points from this spell"; core/play.gd give_temp), else "".
 static func turn_temp_from(ch: Dictionary) -> String:

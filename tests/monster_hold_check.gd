@@ -6,7 +6,7 @@ extends "res://tests/duet_monsters_check.gd"
 
 const Reminders := preload("res://core/reminders.gd")
 const Grapple := preload("res://core/grapple.gd")
-const HOLDS := 52
+const HOLDS := 53
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -218,6 +218,11 @@ func _two_hold() -> void:
 	ok("free of one: the other holds her still", by.call().size() == 1 and "Grappled" in _conds_now(), eri.call())
 	HitCard.player_escape(net, {"id": "f1", "dev": "dev1", "free": {"id": "eri", "ab": "Athletics", "tot": 30}})
 	ok("…and of the other", _conds_now().is_empty(), eri.call())
+	await _foes_on(crabs)
+	_tap("c2", _hits_with("c2", "2014", "Bite"), "Send ")
+	var held_so := _conds_now()
+	HitCard.player_escape(net, {"id": "f2", "dev": "dev1", "free": {"id": "eri", "slip": "Freedom of Movement"}})
+	ok("Freedom of Movement: out of a crocodile's bite with no check, no longer Restrained either", held_so == ["Grappled", "Restrained"] and _conds_now().is_empty(), [held_so, eri.call()])
 	await _foes_on(crabs)
 	_tap("c1", _hits_with("c1", "2014", "Claw"), "Send ")
 	_tap("c2", _hits_with("c2", "2014", "Bite"), "Send ")

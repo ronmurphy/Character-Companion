@@ -8,7 +8,7 @@ const SrdSpells := preload("res://core/srd_spells.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const InApp := preload("res://core/in_app.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 179
+const ALL_OF_THEM := 185
 
 var sh: Node = null
 
@@ -205,6 +205,15 @@ func _buffs() -> void:
 			ItemPlay.add_spell(me, {"name": "Magic Weapon", "level": lv, "from": "", "conc": ""})
 			more.append(int(atk(me, "Longsword").toHit) - 7)
 		ok("…a higher slot's: %s with slots 3, 4 and 6; with no weapon said, the first it can go on" % ("+1, +2, +3" if y == "2014" else "+2, +2, +3"), more == ([1, 2, 3] if y == "2014" else [2, 2, 3]), more)
+		# Regenerate: who it heals is asked once, and it stays on them for its hour (2026-12-30).
+		await at_table(y, ["Regenerate"])
+		me = net.ch
+		me["spellSlots"] = {"standard": range(1, 8).map(func(k): return {"level": k, "max": 2, "used": 0})}
+		Play.damage(me, 12)
+		var hurt_was := int(Play.hit_state(me).hp)
+		await cast_on("Regenerate", 7, ME)
+		ok("%s Regenerate: heals at once, and nobody is asked for twice" % y, int(Play.hit_state(me).hp) > hurt_was and pick_list() == null, [hurt_was, Play.hit_state(me)])
+		ok("…and it's on them for an hour, no concentration", ItemPlay.records(me).any(func(r): return str(r.name) == "Regenerate" and is_equal_approx(float(r.get("hours", 0)), 1.0)) and Play.concentration(me) == "", ItemPlay.records(me))
 		# Enhance Ability.
 		await at_table(y, ["Enhance Ability", "Protection from Poison", "Warding Bond"])
 		me = net.ch

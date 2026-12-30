@@ -67,6 +67,8 @@ static func _line(tu, r: Dictionary) -> Control:
 					fl.add_child(b)
 					if r.at == "now":
 						fl.add_child(_btn(tu, "Not this time", "DueSkip", cancel.bind(tu, r)))
+					elif str(r.h.tie) == "Inside":  # no-go for another reason: a pit, deep water
+						fl.add_child(_btn(tu, "It isn't solid", "DueSkip", skip.bind(tu, r)))
 			"regen":
 				var dead: bool = int(r.hp) <= 0
 				if r.dies:

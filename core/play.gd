@@ -227,6 +227,8 @@ static func hit_lands(ch: Dictionary, rec: Dictionary, freed := false) -> String
 	var at := U.dg(st, "fxAt").duplicate(true)
 	var sh := shape(ch).duplicate()
 	var n := 0 if rec.get("lost", false) == true and int(was.hp) <= 0 else int(rec.dmg)
+	if int(rec.get("least", 0)) > 0 and int(was.hp) > 0:  # 2014's Harm: never under 1 hit point
+		n = mini(n, maxi(0, int(was.hp) + int(was.temp) - int(rec.least)))
 	rec.merge({"was": was, "rage": "Rage" in on, "rests": int(U.num(st.get("rests"))), "shape": {}, "drop": {}}, true)
 	damage(ch, n, rec.get("crit", false) == true)
 	var fell: bool = int(was.hp) > 0 and int(hit_state(ch).hp) <= 0

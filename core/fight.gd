@@ -101,9 +101,17 @@ static func entry_for(tk: Dictionary, host_dev: String, surp := "", kinds = null
 		e.init = int(e.d) + bonus
 		e["mod"] = bonus
 		e["two"] = two
-		if surp == "2024":
-			_init_lower(e, true)
+		if unseen_24(tk):
+			e["keen"] = true
+		if surp == "2024" or e.has("keen"):
+			_init_lower(e, surp == "2024")
 	return e
+
+# SRD 5.2, Invisible: "If you're Invisible when you roll Initiative, you have Advantage on the roll." Of the monsters, one
+# that always is: the invisible stalker, "The stalker has the Invisible condition". (2014's rule gives nothing.)
+static func unseen_24(tk: Dictionary) -> bool:
+	var st := Monsters.of(tk)
+	return str(st.get("ed", "")) == "2024" and (st.get("traits", []) as Array).any(func(x): return x is Dictionary and str(x.get("name", "")) == "Invisibility" and str(x.get("desc", "")).contains("has the Invisible condition"))
 
 # One d20 for every enemy (the house rule mon_init "all"; the user, 2026-12-22: "some DMs do all enemies
 # use the same init (i do this)", then "the bonuses uses their own monster types, say you have 4 goblins,
@@ -134,7 +142,8 @@ static func _init_lower(e: Dictionary, on: bool) -> void:
 	if not (e.get("two") is Array) or e.get("init") == null or int(e.get("d", 0)) <= 0:
 		return  # typed by the DM: theirs stands
 	var bonus := int(e.init) - int(e.d)
-	e.d = mini(int(e.two[0]), int(e.two[1])) if on else int(e.two[0])
+	var keen: bool = e.get("keen", false) == true  # Invisible in 2024: advantage, and both cancel out
+	e.d = int(e.two[0]) if on == keen else (mini(int(e.two[0]), int(e.two[1])) if on else maxi(int(e.two[0]), int(e.two[1])))
 	e.init = int(e.d) + bonus
 
 # ---------- Surprise (the user's go, 2026-12-22) ----------
@@ -281,6 +290,8 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside
 								ne.d = int(o.d)
 								ne.init = int(o.d) + int(ne.mod)
 								ne["two"] = o.get("two")
+								if ne.has("keen"):
+									_init_lower(ne, false)
 								break
 					if here:
 						ne["inside"] = true
@@ -396,7 +407,7 @@ static func _join(f: Dictionary, e: Dictionary, as_id: String) -> void:
 	e.init = o.init
 	e.d = o.d
 	e.tie = o.tie
-	for k in ["surp", "surp_over", "two", "pack", "mod"]:
+	for k in ["surp", "surp_over", "two", "pack", "mod", "keen"]:
 		if o.has(k):
 			e[k] = o[k]  # surprised as its original is, and sharing its roll
 	e["with"] = as_id

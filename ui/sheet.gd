@@ -9024,6 +9024,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	var buff_ans := {}
 	if ends_one != "" and not InApp.buff_of(str(sp.name), _rules()).is_empty():  # Protection from Poison: on the same one
 		buff_ans = {"targets": [ends_to if not ends_to.is_empty() else {"kind": "me", "name": "You"}] + ends_more.map(func(x): return x[0])}
+	elif heal_to.size() and not InApp.buff_of(str(sp.name), _rules()).is_empty():  # Regenerate: on whoever it heals
+		buff_ans = {"targets": heal_to.map(func(x): return (x as Dictionary).duplicate())}
 	elif Play.can_cast(ch, i, at_level) and is_inside_tree():
 		buff_ans = await _buff_ask(i, sp, at_level, 1 if twin14 else (int(InApp.buff_of(str(sp.name), _rules()).get("up", 0)) if twin24 else 0))
 		if buff_ans.has("cancel"):

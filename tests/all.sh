@@ -245,6 +245,7 @@ CMD[duet_1229d]="CC_TABLE_PORTS=-26600 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/
 CMD[duet30_char]="CC_TABLE_PORTS=-26650 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet30_char_check.gd -- \$D"
 CMD[xmas]="CC_TABLE_PORTS=-26700 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/xmas_check.gd -- \$D"
 CMD[turn_start]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/turn_start_check.gd -- \$D"
+CMD[dec30_rules]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dec30_rules_check.gd -- \$D"
 CMD[lasting]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/lasting_check.gd -- \$D"
 CMD[resave]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/resave_check.gd -- \$D"
 CMD[duet30_fight]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet30_fight_check.gd -- \$D"

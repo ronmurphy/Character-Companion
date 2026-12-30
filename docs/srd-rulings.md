@@ -462,3 +462,8 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **A monster's own Invisibility** ends as it attacks or casts, before that roll, as a player's does. One somebody else cast on it is the DM's.
 - **2014's Phantasmal Killer and both years' Weird**: one save as the turn ends, for the fear and the damage both.
 - **Charms that end when "you or your companions" harm the target** end on any damage: the app can't tell whose side did it (the user, 2026-12-30: "any damage need to end charm").
+- **Harm's lowered maximum**, on a player as on a creature: 2014's goes down by what it really took, so a hit stopped at 1 hit point counts
+  only as far as it went; 2024's by all of the damage, also what went past 0. Never under 1, both years.
+- **A ghost's 1d10 force** is asked only on no-go ground or in a Wall of Stone, and the DM says whether that's solid.
+- **A 2014 manual read before Primal Champion** (Gainful Exercise, Bodily Health): the score still stops at 24 when level 20 adds its 4, "your maximum
+  for those scores is now 24". Read after it, the manual raises the maximum to 26 (the user, 2026-12-30: "let's keep them").

@@ -604,7 +604,7 @@ static func fail_words(r: Dictionary) -> Array:
 			more.append("Fail by 5 or more: %s too." % fw)
 	return [" and ".join(l), " ".join(more)]
 
-const WIRE := ["conds", "left", "secs", "till", "wake", "again", "sight", "next", "five", "then", "say", "move", "tire", "harm", "drain", "marks", "turn", "three", "hurt", "unseen", "with", "zero", "lose"]
+const WIRE := ["conds", "left", "secs", "till", "wake", "again", "sight", "next", "five", "then", "say", "move", "tire", "harm", "drain", "marks", "turn", "three", "hurt", "unseen", "with", "zero", "lose", "least"]
 
 # The save as it goes to the player's phone, with the hit (core/table_net.gd call_save): what a failure does. An
 # older phone knows only cond and cond_secs beside the damage: a minute, where the rounds would tell it.

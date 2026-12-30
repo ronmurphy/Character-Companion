@@ -2504,6 +2504,18 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 	var extras: Container = HFlowContainer.new() if _narrow else K.VB(3)
 	extras.add_theme_constant_override("h_separation", int(6 * K.S))
 	extras.add_theme_constant_override("v_separation", int(4 * K.S))
+	# Held, with Freedom of Movement on you: out of it for 5 feet, no check (both years).
+	if not ch.is_empty() and Play.has_condition(ch, "Grappled") and ItemPlay.free_of(ch) in ["Freedom of Movement", "Oil of Slipperiness"]:
+		var can_slip := _slip_left(tu, kit) >= 5
+		var sl := K.P({"fill": Color(t.accent, 0.9) if can_slip else Color(t.text2, 0.3), "radius": 12},
+			K.L("Get free · 5 ft", t.fb, 12, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [10, 3, 10, 3])
+		sl.name = "SlipFree"
+		sl.mouse_filter = Control.MOUSE_FILTER_STOP
+		sl.tooltip_text = "Freedom of Movement: 5 ft of your movement, no check" if can_slip else "Not enough movement left"
+		K.on_tap(sl, func():
+			if can_slip:
+				_slip_free())
+		extras.add_child(sl)
 	# Prone: "Stand up · 15 ft" on the tile; it takes half your speed (the user's pick A, 2026-12-09).
 	if not ch.is_empty() and Play.has_condition(ch, "Prone"):
 		var half := int(kit.get("walk", 30)) / 2
@@ -2640,7 +2652,7 @@ func _reset_move() -> void:
 			_map.turn_reset_token(int(tu.from[0]), int(tu.from[1]))
 		else:
 			load("res://ui/table_map.gd").put_back(net, Vector2i(int(tu.from[0]), int(tu.from[1])))  # the phone's upright map
-	tu.moved = 0
+	tu.moved = int(tu.get("slipped", 0))  # (out of a grapple for 5 ft: they stay free, _slip_free)
 	var sq: Array = Steed.turn_reset(ch, tu)
 	if sq.size() == 2:  # got on it this turn: it's back where it stood
 		net.summon_put(str(Steed.of(ch).id), str(Steed.of(ch).get("name", "Steed")), int(sq[0]), int(sq[1]))
@@ -2666,6 +2678,24 @@ func _stand_up(half: int) -> void:
 	tu["stood"] = half
 	tu.did.append("Stood up")
 	_bonus_saved()
+	net.turn_changed.emit()
+
+# The feet they'd have but for what holds them (move_left says 0 while they're Grappled).
+func _slip_left(tu: Dictionary, kit: Dictionary) -> int:
+	return move_left(tu, kit)[0] if Play.cant_act(ch) == "" else 0
+
+# Freedom of Movement, both years: "The target can also spend 5 feet of movement to automatically escape from nonmagical
+# restraints, such as manacles or a creature that has it grappled." The DM's device takes it off (ui/hit_card.gd player_escape).
+func _slip_free() -> void:
+	var tu: Dictionary = net.my_turn()
+	var me: Dictionary = net.my_entry()
+	if tu.is_empty() or me.is_empty() or not Play.has_condition(ch, "Grappled") or _slip_left(tu, _turn_kit()) < 5:
+		return
+	tu.moved = int(tu.get("moved", 0)) + 5
+	tu["slipped"] = int(tu.get("slipped", 0)) + 5
+	tu.did.append("Got free")
+	net.log_put({"k": "fight", "text": "%s slips free: 5 ft of movement (%s)." % [str(me.get("name", net.char_name(ch))), ItemPlay.free_of(ch)], "dev": net.device_id(),
+		"free": {"id": str(me.get("id", "")), "slip": ItemPlay.free_of(ch)}, "who": net.char_name(ch), "at": Time.get_unix_time_from_system()})
 	net.turn_changed.emit()
 
 # "You can drop prone without using any of your speed" (2014), "without using an action or any of your Speed" (2024).

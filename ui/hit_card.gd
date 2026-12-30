@@ -2421,6 +2421,14 @@ static func player_escape(net, e: Dictionary) -> void:
 	var by := str(Rem.grip(net, x).get("by_id", ""))
 	var tk: Dictionary = net.table_token(by) if by != "" else {}
 	var st: Dictionary = Monsters.of(tk) if not tk.is_empty() else {}
+	if str(f.get("slip", "")) != "":  # Freedom of Movement: no check, out of whatever isn't magic
+		if by == "":
+			net.say("cond", "%s slips free (%s). If no magic holds them, take Grappled off." % [who, str(f.slip)], 12)
+			return
+		net.log_put({"id": str(e.id), "won": true})
+		net.say("cond", "%s slips free (%s)." % [who, str(f.slip)], 6)
+		_let_go(net, x, by, st)
+		return
 	if st.is_empty():
 		net.say("cond", said + ". The app doesn't know the escape DC: if it's enough, take Grappled off.", 12)
 		return
@@ -2435,8 +2443,12 @@ static func player_escape(net, e: Dictionary) -> void:
 		how = "its Athletics %d" % vs
 	net.log_put({"id": str(e.id), "won": won, "text": "%s: %s." % [said, "free" if won else "still held"]})
 	net.say("cond", "%s against %s: %s." % [said, how, "free" if won else "still held"], 6)
-	if not won:
-		return
+	if won:
+		_let_go(net, x, by, st)
+
+# Out of by's grip (st its stat block): Grappled off x, and the Restrained that came with it.
+static func _let_go(net, x: Dictionary, by: String, st: Dictionary) -> void:
+	var G = load("res://core/grapple.gd")
 	var src: Dictionary = x.src if x.get("src") is Dictionary else {}
 	if src.get("Restrained") is Dictionary and str(src.Restrained.get("id", "")) == by and G.hold_words(st).to_lower().contains("restrained"):
 		net.fight_op({"op": "cond", "id": str(x.id), "n": "Restrained", "on": false, "left": -1, "who": by})

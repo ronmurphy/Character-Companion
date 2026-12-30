@@ -4628,8 +4628,17 @@ func take_hit(h: Dictionary) -> void:
 	if only or image.get("gone", false):
 		dmg = 0
 		note = "" if only else note
+	# 2014's Harm, saved or not: "The damage can't reduce the target's hit points below 1."
+	var least := int(U.dg(h, "rider").get("least", 0))
+	if least > 0 and hp0 > 0 and dmg > 0:
+		var most := maxi(0, hp0 + int(U.num(st.get("tempHp"))) - least)
+		if dmg > most:
+			dmg = most
+			note = (note + "; " if note != "" else "") + "it can't bring you under %d hit point" % least
 	# The damage, and if … then … (core/effects.gd): Relentless Endurance at 0 HP.
 	var rec := {"id": str(h.get("id", "")), "dmg": dmg, "crit": h.get("crit", false) == true, "lost": lost, "raw": raw, "halved": halved}
+	if least > 0:
+		rec["least"] = least
 	var zero := U.dg(h, "zero") if h.has("zero") else U.dg(U.dg(h, "rider"), "zero")
 	if zero.size():
 		rec["zero"] = zero.merged({"from": str(h.get("from", "the DM")).left(40)})
@@ -4757,6 +4766,8 @@ func _lowered(h: Dictionary, each: Dictionary, dmg: int) -> Dictionary:
 	if h.get("save_only", false) == true:
 		var wid := str(h.get("with", ""))
 		n = int(_hits[wid].get("conc", 0)) if _hits.has(wid) else maxi(0, int(log_entry(wid).get("taken", 0)) - int(log_entry(wid).get("back", 0)))  # (the app closed in between: History's)
+	if int(d.get("least", 0)) > 0:  # Harm: 2024's "can't reduce a target's Hit Point maximum below 1"; 2014's can't kill either
+		n = mini(n, int(load("res://core/engine.gd").compute(ch).hitPoints.max) - int(d.least))
 	if n <= 0:
 		return {}
 	# 2024's Aura of Life: "your Hit Point maximums can't be reduced" (SRD 5.2).
@@ -9189,6 +9200,10 @@ func _buzz_turn() -> void:
 		# Heroism on you: temporary hit points at the start of your turn (core/item_play.gd).
 		var tt: int = load("res://core/item_play.gd").turn_temp(ch)
 		var tt_from: String = load("res://core/item_play.gd").turn_temp_from(ch)
+		# Regenerate on you: 1 hit point back (core/item_play.gd turn_heal).
+		var grew: int = load("res://core/item_play.gd").turn_heal(ch, _turn_key())
+		if grew > 0:
+			say("turn_heal", "Regenerate: %d hit point back." % grew, 5.0)
 		# Shield's +5 AC ends as your turn starts (core/item_play.gd turn_start).
 		var ended: Array = load("res://core/item_play.gd").turn_start(ch)
 		# Innate Sorcery's minute is up (core/effects.gd prune).
@@ -9200,7 +9215,7 @@ func _buzz_turn() -> void:
 		if got.size():
 			say("turn_start", ". ".join(got) + ".", 6.0)
 		var up := _lifted()
-		if (tt > 0 and load("res://core/play.gd").give_temp(ch, tt, tt_from)) or ended.size() or over.size() or got.size() or up:
+		if (tt > 0 and load("res://core/play.gd").give_temp(ch, tt, tt_from)) or ended.size() or over.size() or got.size() or grew > 0 or up:
 			_saved()
 			if is_inside_tree():
 				_tell_sheets(0)

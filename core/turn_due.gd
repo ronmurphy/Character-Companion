@@ -125,7 +125,24 @@ static func harms(net, e: Dictionary) -> Array:
 			var h := TurnHarm.lasting(a)
 			if str(h.get("tie", "")) == "Grappled" and not out.any(func(x): return str(x.name) == str(h.name) and str(x.get("from_id", "")) == str(g.by_id)):
 				out.append(h.merged({"from_id": str(g.by_id), "from": str(by.get("name", "")), "since": str(Fight._cond_of(e, "Grappled").get("since", ""))}))
+	if inside(net, e):
+		out.append(INSIDE.duplicate())
 	return out
+
+# A ghost, both years: "It takes 5 (1d10) force damage if it ends its turn inside an object."
+const INSIDE := {"name": "Incorporeal Movement", "dice": "1d10", "type": "force", "at": "end", "whose": "own", "tie": "Inside"}
+
+# It stands in what the map knows to be solid: ground the DM painted no-go, a Wall of Stone. (No-go may be a pit: the DM says.)
+static func inside(net, e: Dictionary) -> bool:
+	if str(e.get("dev", "")) != "" or not net.is_dm():
+		return false
+	var tk: Dictionary = net.table_token(str(e.get("id", "")))
+	if not tk.has("c") or (tk.has("hp") and int(tk.hp) <= 0) or not Monsters.has_trait(Monsters.of(tk), "Incorporeal Movement"):
+		return false
+	var rec: Dictionary = net.host_rec()
+	var shut := Walls.nogo_of(rec)
+	shut.merge(SpellWalls.ground(net, rec).shut)
+	return Walls.nogo_hits(shut, Vector2i(int(tk.c), int(tk.r)), Monsters.squares(Monsters.token_size(tk)))
 
 static func _acts(st: Dictionary) -> Array:
 	return ((st.get("actions", []) if st.get("actions") is Array else []) + (st.get("bonus", []) if st.get("bonus") is Array else [])).filter(func(a): return a is Dictionary)
@@ -505,6 +522,8 @@ static func _harm(net, e: Dictionary, h: Dictionary, t: String, me: bool, hide: 
 			lead = "%s inside %s" % ["You're" if me else who + " is", from if from != "" else "it"]
 		"Infernal Wound":
 			lead = "Your infernal wound" if me else "%s's infernal wound" % who
+		"Inside":
+			lead = "%s is inside something" % who
 		_:
 			lead = str(h.name) + ("" if me else ", on %s" % who)
 	var dice := TurnHarm.dice_words(h)
@@ -513,6 +532,8 @@ static func _harm(net, e: Dictionary, h: Dictionary, t: String, me: bool, hide: 
 	var text := "%s%s %s." % [dice, "" if lost else " damage", when]
 	if lost:
 		text = "%s %s %s." % ["you lose" if me else "loses", dice, when]
+	if tie == "Inside":
+		text = "%s damage as its turn ends there, if it's solid." % dice
 	if h.get("save") is Dictionary:
 		text = "a %s save, DC %d, or %s %s." % [str(h.save.ab).to_upper(), int(h.save.dc), dice, when]
 	if int(h.get("drunk", 0)) > 0:

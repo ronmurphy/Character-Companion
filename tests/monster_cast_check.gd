@@ -333,7 +333,7 @@ func _leaves() -> void:
 	ok("a green hag's Vicious Mockery: Mocked, till the end of their next turn", one("green-hag", "2014", "Vicious Mockery").rec.marks == ["Mocked"] and int(MS_.wire(one("green-hag", "2014", "Vicious Mockery").rec).rider.left) == 1, one("green-hag", "2014", "Vicious Mockery").get("rec"))
 	ok("a drow's Faerie Fire: Outlined", one("drow", "2014", "Faerie Fire").rec.marks == ["Outlined"])
 	var h: Dictionary = MS_.wire(one("mummy-lord", "2014", "Harm").rec)
-	ok("Harm: the hit point maximum goes down", h.rider.drain == {"type": "Necrotic"} and str(h.rider.say).contains("under 1 hit point") and MS_.wire(one("mummy-lord", "2024", "Harm").rec).rider.has("drain"), h)
+	ok("Harm: the hit point maximum goes down", str(h.rider.drain.type) == "Necrotic" and int(h.rider.get("least", 0)) == 1 and str(h.rider.say).contains("under 1 hit point") and MS_.wire(one("mummy-lord", "2024", "Harm").rec).rider.has("drain"), h)
 	net.fight.cur = "g1"
 	g = _hits("lich", "2014", "Acid Arrow")
 	ok("Acid Arrow: 2d4 more as their next turn ends, 3d4 a level up", one("lich", "2014", "Acid Arrow").puts.harm.dice == "2d4" and one("lich", "2014", "Acid Arrow", 3).puts.harm.dice == "3d4" and str(DmCard.save_lines(mv.t, g, "Eri", [])[0][0]) == "Then 2d4 acid as their next turn ends", DmCard.save_lines(mv.t, g, "Eri", []))

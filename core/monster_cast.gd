@@ -51,14 +51,14 @@ const LEAVES := {
 		"Thunderwave": {"rec": {"move": "pushed 10 feet away"}},
 		"Faerie Fire": {"rec": {"marks": [Lasting.OUTLINED], "left": 10}},
 		"Acid Arrow": {"later": {"dice": "2d4", "up": 1}},
-		"Harm": {"rec": {"drain": {"type": "Necrotic"}, "say": "it can't bring them under 1 hit point"}},
+		"Harm": {"rec": {"drain": {"type": "Necrotic", "least": 1}, "least": 1, "say": "it can't bring them under 1 hit point"}},
 	},
 	"2024": {
 		"Guiding Bolt": {"puts": {"mark": "Guiding", "till": "end", "say": "the next attack roll on them has advantage"}},
 		"Ray of Sickness": {"puts": {"conds": ["Poisoned"], "till": "end"}},
 		"Thunderwave": {"rec": {"move": "pushed 10 feet away"}},
 		"Mind Spike": {"rec": {"say": "their place is known to it while it lasts: no hiding from it, and being invisible doesn't help"}},
-		"Harm": {"rec": {"drain": {"type": "Necrotic"}}},
+		"Harm": {"rec": {"drain": {"type": "Necrotic", "least": 1}}},
 		"Acid Arrow": {"later": {"dice": "2d4", "up": 1}},
 		"Vitriolic Sphere": {"later": {"dice": "5d4", "up": 0}},  # ("The initial damage increases…")
 	}}
