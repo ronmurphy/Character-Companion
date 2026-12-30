@@ -22,6 +22,7 @@ const Fight := preload("res://core/fight.gd")
 const Reminders := preload("res://core/reminders.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const Opp := preload("res://core/opp.gd")
+const Steed := preload("res://core/steed.gd")
 const U := preload("res://core/util.gd")
 const HoldTurn := preload("res://ui/hold_turn.gd")
 
@@ -103,6 +104,18 @@ func _rows(tree: SceneTree) -> Array:
 			var dmg: Array = (a.get("dmg", []) as Array).map(func(d): return "%s %s" % [str(d.get("dice", "")), str(d.get("type", ""))]) if a.get("dmg") is Array else []
 			out.append([str(a.name), " · ".join(["%+d to hit" % int(a.get("hit", 0))] + dmg), _dm_roll.bind(a, tree)])
 		return out
+	if _its_steed():  # its own reaction, not mine: whatever I'm able to do myself
+		var its = load("res://ui/turn_ui.gd").pick_sheet(tree, net.ch)
+		if its == null or Steed.reacted(net) or Steed.riding(net.ch) or net.surprised():
+			return out
+		for a in Steed.attacks(net.ch, its.s.get("casting", [])):
+			if str(a.get("at", "")) == "" or "Prone" in DmCard._fight_conds(net, str(q.get("mover_id", ""))):  # (an elk's Hooves)
+				out.append([str(a.name), Steed.attack_line(a).get_slice(": ", 1).get_slice(". ", 0), func():
+					_aim_at_mover()
+					Steed.react(net, true)
+					its.steed_attack(a, true)
+					return true])
+		return out
 	if net.reaction_spent() or net.surprised() or load("res://core/play.gd").cant_act(net.ch) != "" or load("res://core/lasting.gd").no_react(load("res://core/play.gd").conditions(net.ch)) != "":
 		return out  # spent, or Stunned, Paralyzed, Unconscious…: no reactions
 	var sh = load("res://ui/turn_ui.gd").pick_sheet(tree, net.ch)
@@ -120,6 +133,10 @@ func _rows(tree: SceneTree) -> Array:
 			sh.rail_attack(a, "", true)
 			return true])
 	return out
+
+# Asked about my steed's reach, not mine (Find Steed, nobody on it: core/opp.gd loose).
+func _its_steed() -> bool:
+	return not net.is_dm() and str(q.get("foe_id", "")) == str(Steed.of(net.ch).get("id", "-"))
 
 # The token the question names (key: "foe_id" or "mover_id") among these, {} when it's gone.
 func _tok(toks: Array, key: String) -> Dictionary:
@@ -269,13 +286,13 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 	var face: Control = TargetPick.token_face({"art": str(q.get("foe_art", "")), "name": foe} if dm else {"art": str(q.get("mover_art", "")), "name": mover},
 		(foe if dm else mover).left(1).to_upper(), Color(0.85, 0.35, 0.3))
 	v.add_child(K.HB(12, [K.center_v(face), K.expand(K.VB(2, [K.L("Opportunity attack?", t.fh, 22, t.accent),
-		K.L(("%s is leaving %s's reach" % [mover, foe]) if dm else ("%s is leaving your reach" % mover), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]))]))
+		K.L(("%s is leaving %s's reach" % [mover, foe]) if dm else ("%s is leaving your %sreach" % [mover, "steed's " if _its_steed() else ""]), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]))]))
 	if dm and q.get("quiet", false) == true:
 		v.add_child(K.L("They can't see it, so they weren't told, and their move went on.", t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if pick:
 		_two = _whom(mover)
 		v.add_child(_two)
-	v.add_child(K.L("Its reaction. Attack with:" if pick else ("Its reaction. Attack %s with:" % mover) if dm else "Uses your reaction. Attack with:", t.fb, 14, t.text2))
+	v.add_child(K.L("Its reaction. Attack with:" if pick else ("Its reaction. Attack %s with:" % mover) if dm else "%s reaction. Attack with:" % ("Its" if _its_steed() else "Uses your"), t.fb, 14, t.text2))
 	# The attacks scroll when there are more than the screen has room for (a phone on its side
 	# fits two or three): Let it go stays in sight (_fit).
 	_list = K.VB(10)

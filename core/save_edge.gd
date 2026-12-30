@@ -330,10 +330,14 @@ static func at(net, tk: Dictionary, ab: String, how := {}) -> Dictionary:
 	e["aura"] = aura_on(net, tk)
 	return e
 
-# A paladin's Aura of Protection on an NPC the DM made friendly, both years: "you or a friendly creature within 10 feet"
-# (2014), "you and your allies" (2024). A player's is on their own sheet (core/table_net.gd _aura_check).
+# A paladin's Aura of Protection on an NPC the DM made friendly and on a Find Steed's steed ("an ally to you and your
+# allies"), both years: "you or a friendly creature within 10 feet" (2014), "you and your allies" (2024). A player's is on
+# their own sheet (core/table_net.gd _aura_check).
 static func aura_on(net, tk: Dictionary) -> int:
-	return int(net.aura_from(net.table_tokens(), tk, maxi(1, int(net.grid_feet()))).get("n", 0)) if net != null and str(tk.get("npc", "")) != "" and net.mood_of(tk) == "friendly" else 0
+	return int(net.aura_from(net.table_tokens(), tk, maxi(1, int(net.grid_feet()))).get("n", 0)) if aura_for(net, tk) else 0
+
+static func aura_for(net, tk: Dictionary) -> bool:
+	return net != null and (tk.get("steed", false) == true or (str(tk.get("npc", "")) != "" and net.mood_of(tk) == "friendly"))
 
 # 2024's hobgoblin captain, Aura of Authority: "While in a 10-foot Emanation originating from the hobgoblin, the
 # hobgoblin and its allies have Advantage on attack rolls and saving throws, provided the hobgoblin doesn't have

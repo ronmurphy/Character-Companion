@@ -11,7 +11,7 @@
 #     Slam (your spell attack, 1d8 + the level, radiant / psychic / necrotic by its type), one bonus
 #     action by type. Until 0 hit points or you die; cast again: a new one replaces it.
 # Kept in state.steed: {id (its token), name, art, form, type, level, year, ac, hp_max, hp, speed,
-# fly, attacks: [{name, hit, dice, type}], notes: [lines], mounted}.
+# fly, attacks: [{name, hit, dice, type, dc, at}] (read by attacks()), notes: [lines], mounted, reacted}.
 extends RefCounted
 
 const U := preload("res://core/util.gd")
@@ -66,18 +66,93 @@ static func make(ch: Dictionary, form: String, type: String, level: int, spell_a
 		var sp := RegEx.create_from_string("(\\d+) ft").search(str(m.get("speed", "40 ft.")))
 		s["speed"] = int(sp.get_string(1)) if sp != null else 40
 		s["fly"] = 0
-		var atk := []
-		for a in m.get("actions", []):
-			if a is Dictionary and a.has("hit"):
-				var d: Array = a.get("dmg", [])
-				atk.append({"name": str(a.name), "hit": int(a.hit), "dice": str(d[0].dice) if d.size() else "1", "type": str(d[0].type) if d.size() else ""})
-		s["attacks"] = atk
+		s["attacks"] = _form_attacks(m)
 		for tr in m.get("traits", []):
 			if tr is Dictionary:
 				s.notes.append("%s: %s" % [str(tr.get("name", "")), str(tr.get("desc", ""))])
 		s.notes.append("A %s instead of a beast, Intelligence 6, and it understands one language you speak. While you ride it, a spell you cast that targets only you can target it too." % type.to_lower())
 	s["hp"] = int(s.hp_max)
 	return s
+
+# A form's own attacks (2014), with what else its words say: a mastiff's Bite, "must succeed on a DC 11 Strength saving
+# throw or be knocked prone" (dc), an elk's Hooves, "one prone creature" (at).
+static func _form_attacks(m: Dictionary) -> Array:
+	var out := []
+	for a in m.get("actions", []):
+		if a is Dictionary and a.has("hit"):
+			var d: Array = a.get("dmg", [])
+			var x := {"name": str(a.name), "hit": int(a.hit), "dice": str(d[0].dice) if d.size() else "1", "type": str(d[0].type) if d.size() else ""}
+			var fall := RegEx.create_from_string("DC (\\d+) Strength saving throw or be knocked prone").search(str(a.get("desc", "")))
+			if fall != null:
+				x["dc"] = fall.get_string(1).to_int()
+			if str(a.get("desc", "")).contains("one prone creature"):
+				x["at"] = "a Prone creature only"
+			out.append(x)
+	return out
+
+# Its attacks as they are now, not as they were at the cast. 2024: "Bonus equals your spell attack modifier", which grows
+# with you. casting: the sheet's (core/engine.gd compute). 2014: read again, for a steed an older build made.
+static func attacks(ch: Dictionary, casting: Array) -> Array:
+	var s := of(ch)
+	if str(s.get("year", "")) != "2024":
+		var own := _form_attacks(Monsters.stats(str(s.get("form", "")), "2014"))
+		return own if own.size() else U.ag(s, "attacks")
+	return U.ag(s, "attacks").map(func(a): return a.merged({"hit": spell_hit(casting, int(a.get("hit", 0)))}, true))
+
+static func attack_line(a: Dictionary) -> String:
+	return "%s: %s to hit, %s %s%s" % [str(a.name), ("+%d" % int(a.hit)) if int(a.hit) >= 0 else str(a.hit), str(a.dice), str(a.type), ". " + also(a) if also(a) != "" else ""]
+
+# What else its words say, "" for nothing.
+static func also(a: Dictionary) -> String:
+	return "On a hit: a STR save, DC %d, or it falls Prone." % int(a.dc) if a.has("dc") else ("At %s." % str(a.at) if a.has("at") else "")
+
+# The spell attack bonus it goes by: the paladin's, whose spell it is, else your best; was: with no spellcasting at all.
+static func spell_hit(casting: Array, was := 0) -> int:
+	var own := casting.filter(func(c): return str(c.get("className", "")) == "Paladin")
+	var all := (own if own.size() else casting).map(func(c): return int(c.get("attack", 0)))
+	return all.max() if all.size() else was
+
+# The stat block of a steed's token, which has only its picture, name, hit points and AC (core/monsters.gd of). 2024: the
+# spell's own, the same for every look. 2014: its form's, but "if your steed has an Intelligence of 5 or less, its
+# Intelligence becomes 6". Its name says which of the two (make); one the DM renamed goes by st, the table's year.
+static func block(tk: Dictionary, st: Dictionary) -> Dictionary:
+	var n := str(tk.get("name", ""))
+	var old := n.ends_with(" steed)")
+	if n.begins_with("Otherworldly Steed") or (not old and str(st.get("ed", "")) == "2024"):
+		return InApp.steed_of("Find Steed", "2024").get("block", {}).get("stats", st)
+	var m := Monsters.stats(str(tk.get("art", "")), "2014") if old else st
+	var ab: Array = U.ag(m, "abilities").duplicate()
+	if ab.size() < 6:
+		return m
+	ab[3] = maxi(6, int(ab[3]))
+	return m.merged({"abilities": ab}, true)
+
+# 2014, "a willing creature that is at least one size larger than you": the form too small for its rider by the book, in a
+# word of warning, never a refusal (the user, 2026-12-30). "" when it's big enough, or a size isn't known.
+static func small(ch: Dictionary, form: String) -> String:
+	var Grapple = load("res://core/grapple.gd")
+	var its: int = Grapple.size_rank(str(Monsters.stats(form, "2014").get("size", "")))
+	var mine: int = Grapple.size_now(ch)
+	if year_of(ch) == "2024" or its < 0 or mine < 0 or its > mine:
+		return ""
+	return form.replace("-", " ")
+
+# Its own reaction, one a round as anyone's: back as its rider's turn starts (it shares their place in the order).
+static func reacted(net) -> bool:
+	return str(of(net.ch).get("reacted", "-")) == _react_key(net)
+
+static func react(net, on: bool) -> void:
+	of(net.ch)["reacted"] = _react_key(net) if on else ""
+
+static func _react_key(net) -> String:
+	net.my_turn()  # (a turn of mine just started: the key is that one's)
+	return "%s|%s" % [str(net.fight.get("id", "")), str(_st(net.ch).get("turnAt", ""))]
+
+# What stops the two of you as you ride: held or webbed, you hold it back with you; your own tiredness (2014's Exhaustion 5)
+# doesn't, its speed is its own.
+static func stuck(ch: Dictionary) -> String:
+	var why: String = load("res://core/play.gd").speed_zero(ch)
+	return load("res://core/item_play.gd").lethargy(ch) if riding(ch) and why.begins_with("Exhaustion") else why
 
 static func start(ch: Dictionary, s: Dictionary, token_id: String) -> void:
 	s["id"] = token_id
@@ -168,9 +243,9 @@ static func moved(tu: Dictionary) -> int:
 	return int(U.dg(tu, "steed").get("moved", 0))
 
 # How far it may still go this turn, [left, of]: its own speed (kit: core/fight.gd turn_kit's, the steed's while you ride),
-# twice with its Dash. Held or webbed, you hold it back with you.
+# twice with its Dash.
 static func left(tu: Dictionary, kit: Dictionary, ch: Dictionary) -> Array:
-	if load("res://core/play.gd").speed_zero(ch) != "":
+	if stuck(ch) != "":
 		return [0, 0]
 	var speed := int(kit.get(str(tu.get("mode", "walk")), 0))
 	if speed <= 0:

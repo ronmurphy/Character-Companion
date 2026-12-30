@@ -29,8 +29,8 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 | Divine Health: immune to disease | p. 32 | | `core/maker.gd class_mods` | paladin_ranger_rogue | **fixed** |
 | Channel Divinity: 2014 once a rest; 2024 two, three at 11, one back on a short rest | p. 32 | p. 54 | `core/maker.gd class_uses`, `core/play.gd short_rest` | maker, hp_rest | right |
 | Faithful Steed: Find Steed prepared, once free | | p. 55 | `data/srd_origins.json` class_spells | maker | right |
-| Aura of Protection, 30 ft at 18; one at a time | p. 32 | p. 55 | `core/effects.gd aura_of`, `core/table_net.gd aura_from`; a friendly NPC's saves on the DM's device (`core/save_edge.gd aura_on`) | srd_fixes, srd_review2, srd_1228_table | **fixed** |
-| Aura of Courage: you and your allies can't be frightened in it | p. 32 | p. 55 | `core/maker.gd class_mods`, `core/play.gd aura_no`; a friendly NPC: `core/monsters.gd now` | paladin_ranger_rogue, srd_1228_table | **fixed** |
+| Aura of Protection, 30 ft at 18; one at a time | p. 32 | p. 55 | `core/effects.gd aura_of`, `core/table_net.gd aura_from`; the saves of a friendly NPC and of a Find Steed's steed on the DM's device (`core/save_edge.gd aura_on`) | srd_fixes, srd_review2, srd_1228_table, duet30_char | **fixed** |
+| Aura of Courage: you and your allies can't be frightened in it | p. 32 | p. 55 | `core/maker.gd class_mods`, `core/play.gd aura_no`; a friendly NPC or a steed: `core/monsters.gd now` | paladin_ranger_rogue, srd_1228_table, duet30_char | **fixed** |
 | Abjure Foes: CHA creatures, a WIS save or Frightened, and one of move, action, bonus action | | p. 55 | `core/oath.gd abjure_message`; the saves are the DM's device's. An NPC may be chosen too, picked by itself only when it's going for the party (`foes`) | oath, srd_1228_table | **fixed** |
 | Improved Divine Smite; Radiant Strikes | p. 32 | p. 55 | `core/play.gd radiant_strikes` | srd_review2 | right |
 | Cleansing Touch: CHA times, ends a spell | p. 32 | | Its counter now; the spell is ended by hand | paladin_ranger_rogue | **fixed** |

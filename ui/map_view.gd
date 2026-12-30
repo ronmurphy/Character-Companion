@@ -2449,8 +2449,8 @@ var _reach_at := -100000
 # read again now (a move about to be capped), else at most a second old.
 func my_feet_left(fresh := false, at := Vector2i(-1, -1)) -> int:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
-	if net != null and net.role != "" and not net.is_dm() and not net.is_dm_profile(ch) and load("res://core/play.gd").speed_zero(ch) != "":
-		return 0  # Grappled, Restrained, Unconscious… (core/play.gd speed_zero), in a fight or not
+	if net != null and net.role != "" and not net.is_dm() and not net.is_dm_profile(ch) and load("res://core/steed.gd").stuck(ch) != "":
+		return 0  # Grappled, Restrained, Unconscious… (core/play.gd speed_zero; riding: core/steed.gd stuck), in a fight or not
 	if net == null or not (net.is_my_turn() or net.pace_counts()):
 		return -1
 	if net.turn_lost():
@@ -3457,11 +3457,11 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 	elif not jp.is_empty() and not jp.get("walk", false) and Fight.squares_between(was, to) * MP.feet(current()) <= int(jp.ft):
 		_jump_said(tk, was, to, str(jp.get("what", "")))
 		netm.jump_done(true)  # a teleport (Misty Step): no feet spent
-	elif tk.get("me", false) and netm != null and my_feet_left() == 0 and load("res://core/play.gd").speed_zero(ch) != "":
+	elif tk.get("me", false) and netm != null and my_feet_left() == 0 and load("res://core/steed.gd").stuck(ch) != "":
 		# Grappled, Restrained, Unconscious… (core/play.gd speed_zero): back where it was.
 		tk.c = was.x
 		tk.r = was.y
-		map_note("%s: you can't move." % load("res://core/play.gd").speed_zero(ch), Callable(), 3.0)
+		map_note("%s: you can't move." % load("res://core/steed.gd").stuck(ch), Callable(), 3.0)
 		_canvas.queue_redraw()
 		return
 	elif tk.get("me", false) and Walls.of(current()).size() and not _dm_here() and _walk(tk, was, to) < 0:

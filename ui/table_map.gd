@@ -435,9 +435,9 @@ func _start(net, zoom: bool) -> void:
 		_set_dash(false)
 	elif net.in_fight() and not net.my_entry().is_empty():
 		text = "Not your turn"
-	# Grappled, Restrained, Unconscious… (core/play.gd speed_zero): no squares, and why. A teleport
+	# Grappled, Restrained, Unconscious… (core/play.gd speed_zero; riding: core/steed.gd stuck): no squares, and why. A teleport
 	# (Misty Step) still goes: speed 0 doesn't stop it.
-	var stuck: String = "" if net.is_dm() else load("res://core/play.gd").speed_zero(net.ch)  # the DM is never stopped
+	var stuck: String = "" if net.is_dm() else load("res://core/steed.gd").stuck(net.ch)  # the DM is never stopped
 	if stuck != "" and jp.is_empty():
 		_reach = {}
 		_free = false
