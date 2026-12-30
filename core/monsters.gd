@@ -315,6 +315,35 @@ static func leg_attacks(st: Dictionary, a: Dictionary) -> Array:
 # breakdown after "seven attacks:" or between "--" repeats the number.
 const _NUM := {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 
+# What its Multiattack lets it do in place of an attack: "It can replace one attack with a use of (A) Paralyzing Breath or (B)
+# Spellcasting to cast Ice Knife" = {most: how many it may swap (0: "any attack"), costs: attacks one swap takes ("two attacks
+# with a use of Sleep Breath"), uses: ["paralyzing breath"], spells: ["ice knife"], cast: any spell of its own (an oni's)}; {}: none.
+static func trades(st: Dictionary) -> Dictionary:
+	for a in st.get("actions", []) if st.get("actions") is Array else []:
+		if not a is Dictionary or str(a.get("name", "")).to_lower() != "multiattack":
+			continue
+		var m := RegEx.create_from_string("replace (one|two|any|the [a-z' ]+?) attacks? with (?:a |an )?([^.]+)").search(str(a.get("desc", "")).to_lower().replace("’", "'"))
+		if m == null:
+			return {}
+		var out := {"most": 0 if m.get_string(1) == "any" else 1, "costs": 2 if m.get_string(1) == "two" else 1, "uses": [], "spells": [], "cast": false}
+		for p in RegEx.create_from_string("\\([a-z]\\) ").sub(m.get_string(2), "", true).split(" or "):
+			var w := p.strip_edges().trim_prefix("use of ").trim_suffix(" if available").trim_suffix(" attack")
+			if w.begins_with("spellcasting to cast "):
+				out.spells.append(w.trim_prefix("spellcasting to cast ").get_slice(" (", 0))
+			elif w == "spellcasting":
+				out.cast = true
+			else:
+				out.uses.append(w)
+		return out
+	return {}
+
+# Whether this action, or this spell of its own (a.spell), is one it may do in place of an attack.
+static func swaps(tr: Dictionary, a: Dictionary) -> bool:
+	if tr.is_empty():
+		return false
+	var n := str(a.get("name", "")).to_lower().replace("’", "'").get_slice(" (", 0)
+	return (tr.cast or n in tr.spells) if a.get("spell", false) == true else n in tr.uses
+
 static func attacks_per_turn(st: Dictionary) -> int:
 	var desc := ""
 	for a in st.get("actions", []):

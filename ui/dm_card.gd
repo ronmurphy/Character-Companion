@@ -724,7 +724,7 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 			state.lit["move"] = int(near.left)
 	var plain_roll: bool = away.is_empty() and ammo_n != 0  # out of reach or out of arrows: "Roll anyway"
 	btns.add_child(K.center_v(mv._chip(K.L("Use" if only else "Roll" if plain_roll else "Roll anyway", t.fb, 13, t.bg.fill2 if plain_roll else t.accent), func():
-			if no_target(mv, tk, a) or charm_stop(mv, tk, a):
+			if no_target(mv, tk, a) or charm_stop(mv, tk, a) or over_stop(mv, tk, st, a):
 				return
 			anyway.call()
 			var near: Dictionary = await _attack_near(mv, tk, a, state, int(lit.get("move", -1)))
@@ -739,7 +739,7 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 			state.typing = -1
 			mv._show_token_bar(), plain_roll)))
 	var typed: Control = mv._chip(K.L("I rolled", t.fb, 13, t.accent), func():
-			if no_target(mv, tk, a) or charm_stop(mv, tk, a):
+			if no_target(mv, tk, a) or charm_stop(mv, tk, a) or over_stop(mv, tk, st, a):
 				return
 			anyway.call()
 			var near: Dictionary = await _attack_near(mv, tk, a, state, int(lit.get("move", -1)))
@@ -2009,7 +2009,49 @@ static func count_attack(mv, tk: Dictionary, a: Dictionary, who: String, word: A
 	for k in ["free", "cast"]:
 		if a.has(k):
 			line[k] = str(a[k])
+	if not a.has("free") and Monsters.swaps(Monsters.trades(Monsters.of(tk)), a):
+		line["swap"] = str(a.get("name", ""))
 	mv.monster_turn.done.append(line)
+
+# "It can replace one attack with a use of (A) Repulsion Breath or (B) Spellcasting to cast Shatter" (2024's dragons and their
+# like): that breath or spell is one of its attacks this turn. (One with a roll to hit is in the list already: count_attack.)
+static func count_trade(mv, tk: Dictionary, st: Dictionary, a: Dictionary, said := "") -> void:
+	var tr := Monsters.trades(st)
+	if a.has("hit") or a.has("free") or not mv.is_inside_tree() or not mv.is_turn_of(tk) or not Monsters.swaps(tr, a):
+		return
+	if not (mv.monster_turn.get("done") is Array):
+		mv.monster_turn["done"] = []
+	mv.monster_turn.done.append({"a": said if said != "" else str(a.name).get_slice(" (", 0), "to": "", "w": "", "after": "", "did": "cast" if a.get("spell", false) else "used", "swap": str(a.name).get_slice(" (", 0), "n": int(tr.costs)}.merged({"cast": a.cast} if a.has("cast") else {}))
+
+# One attack more than its Multiattack has, or a second swap where it may swap one (the user, 2026-12-30: "the dragon actions
+# and shatter needs to be updated"): said, not rolled; the same tap again does it (the DM's call). Only for those that may
+# swap one; the others keep the amber count alone (Gabe's flag, attack_counter).
+static func over_stop(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> bool:
+	var tr := Monsters.trades(st)
+	if tr.is_empty() or a.has("free") or not mv.is_inside_tree() or not mv.is_turn_of(tk) or not (a.has("hit") or Monsters.swaps(tr, a)):
+		return false
+	var c := attack_count(mv, tk)
+	var net = TableNet.running(mv.get_tree())
+	if int(c[1]) <= 0 or net == null:
+		return false
+	var done: Array = (mv.monster_turn.done as Array).filter(func(d): return not d.has("gone")) if mv.monster_turn.get("done") is Array else []
+	var its := done.filter(func(d): return d.has("swap")).map(func(d): return str(d.swap))
+	var swap := Monsters.swaps(tr, a)
+	var why := ""
+	if int(c[0]) >= int(c[1]):
+		why = "has made its %d attacks this turn%s" % [int(c[1]), (", %s among them" % its[0]) if its.size() else ""]
+	elif swap and int(tr.most) > 0 and its.size() >= int(tr.most):
+		why = "has used %s in place of an attack already: only one a turn" % its[0]
+	elif swap and int(c[0]) + int(tr.costs) > int(c[1]):
+		why = "has %d of its %d attacks left, and %s takes the place of %d" % [int(c[1]) - int(c[0]), int(c[1]), str(a.name).get_slice(" (", 0), int(tr.costs)]
+	var i: int = mv._token_index(str(tk.get("id", "")))
+	var state := _state(mv, mv._tokens()[i] if i >= 0 else tk)
+	var now := "%s|%d|%s" % [str(mv.monster_turn.get("key", "")), done.size(), str(a.name) if swap else ""]
+	if why == "" or str(state.get("over_ok", "")) == now:
+		return false
+	state["over_ok"] = now
+	net.say("turn", "%s %s. Tap again to do it anyway." % [str(tk.get("name", "It")), why], 5.0)
+	return true
 
 # How many rolls its turn's list has (count_attack). Before a roll, state.done_was: the answer that follows is the list's
 # last one only if the list grew (a save's, a heal's or an opportunity attack's isn't in it).
@@ -2020,7 +2062,8 @@ static func done_n(mv) -> int:
 static func attack_count(mv, tk: Dictionary) -> Array:
 	var n := 0
 	if mv.is_turn_of(tk) and mv.monster_turn.get("done") is Array:
-		n = (mv.monster_turn.done as Array).filter(func(d): return not d.has("free") and not d.has("gone")).size()
+		for d in mv.monster_turn.done:
+			n += int(d.get("n", 1)) if not d.has("free") and not d.has("gone") else 0
 	var of := Monsters.attacks_per_turn(Monsters.of(tk))
 	return [n, of + (int(mv.monster_turn.get("bonus", 0)) if n > 0 and of > 0 else 0)]
 
@@ -2202,6 +2245,8 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	if not a.has("hit"):
 		state.erase("sly")
 		shown(mv, tk, "act", a)
+		if a.get("spell", false) != true:  # (a spell's: ui/dm_cast.gd cast)
+			count_trade(mv, tk, st, a)
 	if plain:
 		if str(a.get("desc", "")).contains("takes the Dash and Disengage actions") and mv.is_turn_of(tk):  # 2024's clay golem, Hasten
 			mv.monster_turn.merge({"dash": 1, "disengage": true}, true)
@@ -4300,6 +4345,8 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 		state["done_was"] = done_n(mv)
 		if not a.has("hit"):
 			shown(mv, tk, "act", a)
+			if a.get("spell", false) != true:
+				count_trade(mv, tk, st, a)
 		var lines: Array = state.get("pre", []) + [["%s%s (your dice)" % [str(a.name), (" → " + str(state.target)) if str(state.target) != "" else ""], 12, t.text2]]
 		state.erase("pre")
 		var tot := 0

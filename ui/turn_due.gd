@@ -464,7 +464,10 @@ static func burst(tu, r: Dictionary) -> void:
 			if conds.size() or (rec.get("marks", []) as Array).size() or str(rec.get("say", "")) != "" or str(rec.get("move", "")) != "":  # (a mouther's Gibbering: words, no condition)
 				c.merge({"fail": str(MonsterSaves.fail_words(rec)[0])})
 				c.merge(MonsterSaves.wire(rec))
-			did.hits.append_array(net.call_save([str(x.dev)], c))
+			var asked: Array = net.call_save([str(x.dev)], c)
+			did.hits.append_array(asked)
+			if h.has("held"):  # a drider's Web: free as its concentration ends
+				net.conc_asked(asked, str(h.held.by), conds)
 		else:
 			said.append(_burst_on(net, x, h, got, rec, did, cov, str(str(r.k).hash())))
 	did.t = "; ".join(said)
@@ -509,7 +512,8 @@ static func _burst_on(net, x: Dictionary, h: Dictionary, got: Dictionary, rec: D
 		for c in rec.get("conds", []):
 			if not c in load("res://ui/hit_card.gd")._immune_to(st):
 				on.append(str(c).to_lower())
-				net.fight_op({"op": "cond", "id": id, "n": c, "on": true, "left": int(rec.get("left", -1)), "uid": uid, "secret": TurnDue.unseen(net, id)}.merged(back).merged({"till": "its", "till_by": id} if str(rec.get("till", "")) == "its" else {}))
+				net.fight_op({"op": "cond", "id": id, "n": c, "on": true, "left": int(rec.get("left", -1)), "uid": uid, "secret": TurnDue.unseen(net, id)}.merged(back).merged({"till": "its", "till_by": id} if str(rec.get("till", "")) == "its" else {}) \
+					.merged({"by": "m:" + str(h.held.by), "spell": str(h.held.spell), "who": str(h.held.by)} if h.has("held") else {}))
 	return "%s %s%s" % [str(x.name), "saves" if made else "fails", (", " + " and ".join((["takes %d" % took] if took > 0 else ["gets %d HP back (Absorption)" % -took] if took < 0 else []) + on)) if took != 0 or on.size() else ""]
 
 # A line done from a monster's card (ui/dm_cast.gd _zone_row), with no turn order at hand.

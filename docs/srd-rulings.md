@@ -293,19 +293,33 @@ Look here before reporting or changing one of these. A choice stands until the o
   - 2024's moved over somebody on its way and stopping past them: only where it stops makes a line; "Came into it" on the
     caster's card has the rest.
   - An enemy's spirits halve the speed of the players' side, on the players' own sheets too; a friendly NPC's, the monsters'.
+- **Web, Zone of Truth, Control Water and Ice Knife's burst**, cast by a monster (the user, 2026-12-30: "we should track the spells (web,
+  etc)"; `core/monster_zones.gd`): the same lines, with what a failure leaves in place of damage.
+  - Web: a 20-foot square where the DM puts it. A failure is Restrained, over with its caster's concentration. One Restrained already
+    isn't asked, nor is a creature with Web Walker (a drider). Getting free is an action and a check, said on the phone. Its rough
+    ground, its dim light and a web that burns are the DM's.
+  - Zone of Truth asks the players' side only: whether the DM's own creatures lie is the DM's to know. No concentration.
+  - Control Water asks nothing till the DM taps "Make a whirlpool": the flood, the trench and the turned flow are told, not counted.
+    The whirlpool is 25 ft round, its widest ("up to 50 feet wide at the top"). Who isn't in the water: "Not this time".
+  - Ice Knife (2024): hit or miss, a line for the target and each one within 5 ft of it, on that turn alone.
+  - They ask in a fight. Out of one, the card asks whoever the DM ticks for a Web or a Zone of Truth.
+- **In place of an attack** ("It can replace one attack with a use of (A) Repulsion Breath or (B) Spellcasting to cast Shatter";
+  the user, 2026-12-30: "the dragon actions and shatter needs to be updated"; `core/monsters.gd trades`): the breath or the spell counts
+  as one of its attacks that turn, a young brass dragon's breath as two. One attack too many, or a second swap where one is allowed,
+  is held and said; the same tap again does it. Only for monsters that may swap one: the rest keep the amber count alone.
 - **A spell written as an entry of its own** (2024: a drider's Magic of the Spider Queen, a priest's Divine Aid, a dragon's Fiery
   Rays; `core/monster_cast.gd entry`): it's cast like the rest, from the spells' box, or from the legendary actions when it's one.
   - Its uses are the entry's, one count for all the spells it names; a d6 that brings it back brings them all.
   - It counts as the action the entry is under, not the spell's own casting time: Divine Aid is a bonus action.
-  - "It can replace one attack with a use of Spellcasting to cast Shatter": that spell is one of its attacks this turn. The DM
-    isn't stopped from more.
+  - "It can replace one attack with a use of Spellcasting to cast Shatter": that spell is one of its attacks this turn
+    ("In place of an attack", below).
   - 2014's imp that "magically turns invisible" casts no spell: History says so, no words give it away, and it ends as its
     entry says. It still concentrates, "as if concentrating on a spell".
-  - A save that comes after the cast (a Web's, a Dream's) is said on its row and asked by hand.
+  - A save that comes after the cast (a Dream's) is said on its row and asked by hand.
 - **What a monster's spell leaves on a player** (`core/monster_cast.gd LEAVES`): Ray of Frost, Shocking Grasp and Vicious Mockery
   are marks of their own on the sheet (Chilled, Shocked, Mocked), over as the spell says; Mocked goes with the next attack
   roll, whoever it's at. Faerie Fire's Outlined and Guiding Bolt count for the monsters' own attack rolls.
-  Still the DM's, in the spell's words: Ice Knife's burst, a zombie by Finger of Death, a frozen statue, being pushed.
+  Still the DM's, in the spell's words: a zombie by Finger of Death, a frozen statue, being pushed.
 - **A druid's beast** (`core/beast_hit.gd`): its bite does what the same beast's does for the DM, by its printed DC, both years. A
   charge asks "after a 20 ft run?", since the app counts the feet and not whether they went straight. 2014's giant spider,
   centipede, wasp and wolf spider leave a creature their poison brings to 0 alive (the user, 2026-12-29): stable, Poisoned and
@@ -398,4 +412,4 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **What lasts until the next turn of someone dead or gone** ends when that turn would have come round in the order.
 - **A monster's own Invisibility** ends as it attacks or casts, before that roll, as a player's does. One somebody else cast on it is the DM's.
 - **2014's Phantasmal Killer and both years' Weird**: one save as the turn ends, for the fear and the damage both.
-- **Charms that end when "you or your companions" harm the target** end on any damage: the app can't tell whose side did it.
+- **Charms that end when "you or your companions" harm the target** end on any damage: the app can't tell whose side did it (the user, 2026-12-30: "any damage need to end charm").

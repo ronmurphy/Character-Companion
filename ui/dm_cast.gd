@@ -229,8 +229,9 @@ static func _zone_row(mv, tk: Dictionary, state: Dictionary, net, n: String) -> 
 	var t: Dictionary = mv.t
 	var fl := K.flow(6, 4)
 	fl.name = "Zone"
-	fl.add_child(K.center_v(K.L("%s. Came into it:" % n, t.fb, 12, t.text2)))
-	for x in net.fight.get("list", []):
+	var none: bool = z.w.has("put") and not z.get("at") is Array  # (Control Water with no whirlpool)
+	fl.add_child(K.center_v(K.L("%s." % n if none else "%s's burst. Within 5 ft of it too:" % n if z.w.has("on") else ("%s. Came into %s:" % [n, "its whirlpool" if z.w.has("put") else "it"]), t.fb, 12, t.text2)))
+	for x in net.fight.get("list", []) if not none else []:
 		var its: Dictionary = net.table_token(str(x.id))
 		if str(x.id) == id or not Zones.hurts(net, z, x, its) or net.dids().has(TurnDue.zone_key(net._turn_key(), str(x.id), z)):
 			continue
@@ -243,20 +244,35 @@ static func _zone_row(mv, tk: Dictionary, state: Dictionary, net, n: String) -> 
 		c.tooltip_text = "Once a turn: the save, or its damage, now"
 		fl.add_child(c)
 	if z.w.has("ft") and (str(z.w.get("moves", "")) == "action" or not z.get("at") is Array):
-		var mov: Control = mv._chip(K.L("Move it · action" if z.at is Array else "Put it on the map", t.fb, 12, t.accent), func():
+		var mov: Control = mv._chip(K.L("Move it · action" if z.at is Array else "Make a whirlpool" if none else "Put it on the map", t.fb, 12, t.accent), func():
 			var r: Dictionary = await place_zone(mv, n, str(z.h.y), id)
 			if r.has("origin") and state.get("keeps") is Dictionary and state.keeps.has(n):
 				state.keeps[n].zone["at"] = [r.origin.x, r.origin.y]
 				_keep_put(mv, tk, state)
 				mv._show_token_bar())
 		mov.name = "ZoneMove"
+		if none:
+			mov.tooltip_text = "25 ft round where you put it, in water at least 50 ft square and 25 ft deep. As it's cast, or its action on a later turn"
 		fl.add_child(mov)
+	if z.w.has("put") and not none:
+		var off: Control = mv._chip(K.L("No whirlpool now", t.fb, 12, t.text2), func():
+			if state.get("keeps") is Dictionary and state.keeps.has(n):
+				state.keeps[n].zone.erase("at")
+				_keep_put(mv, tk, state)
+				mv._show_token_bar())
+		off.name = "ZoneOff"
+		off.tooltip_text = "Another of its effects: a flood, a trench, the flow turned. Those are yours to tell"
+		fl.add_child(off)
 	fl.add_child(_over(mv, tk, state, n))
 	return fl
 
 # Where it is, by the DM's hand (its radius from the rules where the spell's data has none: Moonbeam, Guardian of Faith).
 static func place_zone(mv, n: String, year: String, by: String) -> Dictionary:
-	return await place_veil(mv, n, year, 0, by, {"shape": "sphere", "size": int(Zones.rule(n, year).ft)})
+	var w := Zones.rule(n, year)
+	var r: Dictionary = await place_veil(mv, n, year, 0, by, {"shape": "cube", "size": 2 * int(w.ft)} if w.has("sq") else {"shape": "sphere", "size": int(w.ft)})
+	if w.has("sq") and r.get("area") is Dictionary and r.area.get("box") is Rect2:  # (a square's place is its middle)
+		r["origin"] = (r.area.box as Rect2).get_center()
+	return r
 
 # What rolls or asks a save, a row each; the ones that only do something, their buttons together under them.
 static func _rows(col: Control, mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dictionary, spells: Array, year: String) -> void:
@@ -303,11 +319,12 @@ static func said_of(a: Dictionary, x: Dictionary, year: String) -> Array:
 	var info := []
 	if a.has("hit"):
 		info.append("%s to hit" % _card().signed(int(a.hit)) + (", %d rays" % a.times if int(a.times) > 1 else ""))
-	if a.has("dc"):
+	var in_it: bool = str(a.name) in Cast.IN_IT and a.has("lasts")  # (all of it said by what it does to one in it)
+	if a.has("dc") and not in_it:
 		info.append("DC %d %s" % [int(a.dc.n), str(a.dc.ab)])
 	for d in a.get("dmg", []):
 		info.append(("%s %s" % [d.dice, d.type]).strip_edges())
-	if a.has("rec"):
+	if a.has("rec") and not in_it:
 		if a.rec.get("half", false):
 			info.append("half on a save")
 		if MonsterSaves.short(a.rec) != "":
@@ -321,7 +338,7 @@ static func said_of(a: Dictionary, x: Dictionary, year: String) -> Array:
 		info.append("concentration")
 	if x.before:
 		info.append("cast before the fight")
-	if a.has("late"):
+	if a.has("late") and not a.has("lasts"):  # (Control Water's is its whirlpool's, said already)
 		info.append("save later: " + str(a.late))
 	return info
 
@@ -383,6 +400,13 @@ static func next_ray(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: D
 # "3d8 radiant as a turn starts in it, half on a DC 13 WIS save".
 static func lasts_said(a: Dictionary, year: String) -> String:
 	var z: Dictionary = a.lasts
+	var w := Zones.rule(str(a.name), year)
+	var rec := Zones.leaves(str(a.name), year, int(z.dc))
+	if w.has("on"):
+		return "then it bursts, hit or miss: %s %s to the target and all within 5 ft, nothing on a DC %d %s save" % [z.dice, z.type, int(z.dc), str(z.ab).to_upper()]
+	if rec.size():
+		return "%sas a turn %ss in it or one comes in: DC %d %s, or %s" % ["its whirlpool: " if w.has("put") else "", w.at, int(z.dc), str(z.ab).to_upper(),
+			" and ".join(([("%s %s" % [z.dice, z.type])] if str(z.dice) != "" else []) + ((rec.conds as Array) if (rec.conds as Array).size() else [str(rec.say).get_slice(";", 0)]))]
 	var at: String = {"start": "as a turn starts in it", "end": "as a turn ends in it", "": "to a foe that moves within 10 ft of it"}[str(Zones.rule(str(a.name), year).at)]
 	return "%s %s %s" % [z.dice, z.type, at] + (", no save" if z.ab == "" else ", %s on a DC %d %s save" % ["half" if z.half else "nothing", int(z.dc), str(z.ab).to_upper()])
 
@@ -474,10 +498,12 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
 	# (One put on the map asks whoever it lands on, a line each in the turn order: core/turn_due.gd _zoned.)
 	var puts: bool = not again and a.has("lasts") and Zones.placed(str(a.name), year) and net != null and net.is_dm() and net.in_fight() and net.map_here() and TableNet.MP.map_file(mv.current()) == net.shared_file
-	for k in ["dmg", "dc", "rec"] if puts else []:
+	var in_it: bool = a.has("lasts") and str(a.name) in Cast.IN_IT and net != null and net.in_fight()  # (no map: the same lines, with "if")
+	for k in ["dmg", "dc", "rec"] if puts or in_it else []:
 		a.erase(k)
 	# (One with damage goes to somebody: asked who first, before its slot is spent.)
-	if card.no_target(mv, tk, a.merged({"hit": 0}) if a.has("dmg") else a) or card.charm_stop(mv, tk, a) or _hushed(mv, tk, state, x, year):
+	if card.no_target(mv, tk, a.merged({"hit": 0}) if a.has("dmg") else a) or card.charm_stop(mv, tk, a) or _hushed(mv, tk, state, x, year) \
+			or (not again and g.kind != "legendary" and not _when(a).any(func(w): return str(w).contains("bonus")) and card.over_stop(mv, tk, st, a)):
 		return
 	var near: Dictionary = {"ok": true, "lines": []}
 	if a.has("hit") and not (again and a.get("apart", false)):  # (a Spiritual Weapon's later turns: it's the weapon that moves, not its caster)
@@ -533,6 +559,11 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 			if veil.has("origin"):
 				log_id = TableNet.new_id()
 				net.log_put(Veils.line(net, Cast.SrdSpells.find(str(a.name), year), "Something" if tk.get("hide", false) == true else str(tk.get("name", "It")), veil, {"mon": id, "conc": net.in_fight()}).merged({"id": log_id}))
+			elif spot.has("origin"):  # its effect plays where it lands, on every screen, as a player's does
+				log_id = TableNet.new_id()
+				var lands := Veils.line(net, Cast.SrdSpells.find(str(a.name), year), "Something" if tk.get("hide", false) == true else str(tk.get("name", "It")), {"feet": int(Zones.rule(str(a.name), year).ft)}.merged(spot, true))
+				lands.erase("veil")
+				net.log_put(lands.merged({"id": log_id, "put": true}))
 			elif tk.get("hide", false) != true:  # (one the DM hid isn't named)
 				log_id = TableNet.new_id()
 				net.log_put({"id": log_id, "k": "fight", "text": ("%s turns invisible" if x.get("plain", false) else "%s casts %s") % ([str(tk.get("name", "It"))] + ([] if x.get("plain", false) else [said])), "at": Time.get_unix_time_from_system()})
@@ -551,7 +582,7 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 				state["keeps"] = {}
 			state.keeps[str(a.name)] = {"g": g, "x": x, "round": int(net.fight.get("round", 0)), "turn": str(net._turn_key()), "fight": str(net.fight.get("id", ""))}
 			if a.has("lasts"):
-				state.keeps[str(a.name)]["zone"] = a.lasts.merged({"at": [spot.origin.x, spot.origin.y]} if spot.has("origin") else {})
+				state.keeps[str(a.name)]["zone"] = a.lasts.merged({"at": [spot.origin.x, spot.origin.y]} if spot.has("origin") else {}).merged({"on": str(tk.get("target", ""))} if Zones.rule(str(a.name), year).has("on") else {})
 			_keep_put(mv, tk, state)
 			if a.has("lasts"):
 				TurnDue.rows(net)  # who's in it as it's cast, before anybody moves
@@ -578,6 +609,8 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 			state.lines.append([str(a.desc).get_slice("one target. ", 1) if a.has("hit") else str(a.desc), 11, mv.t.text2])
 		elif a.has("rec") and not a.has("dmg"):
 			state.lines.append([str(a.desc).substr(str(a.desc).find(". ") + 2), 11, mv.t.text2])
+		if in_it:
+			state.lines.append(["The turn order asks: %s." % lasts_said(a, year), 13, mv.t.text])
 		if a.has("late") and not again:
 			state.lines.append(["The save it asks later: %s." % a.late, 13, mv.t.text])
 		if jump > 0:
@@ -586,19 +619,9 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 			state.lines.append([str(x.words), 13, mv.t.text])
 		state.typing = -1
 	if not again and g.kind != "legendary":
-		_instead(mv, tk, st, a, said)
+		card.count_trade(mv, tk, st, a, said)
 	its_answer(state, a)
 	mv._show_token_bar()
-
-# "It can replace one attack with a use of Spellcasting to cast Shatter" (2024's dragons): that spell is one of its attacks this
-# turn. (One with a roll to hit is in the list already: ui/dm_card.gd count_attack.)
-static func _instead(mv, tk: Dictionary, st: Dictionary, a: Dictionary, said: String) -> void:
-	if a.has("hit") or a.has("free") or not mv.is_turn_of(tk) or not (st.get("actions", []) as Array).any(func(m): return m is Dictionary and str(m.get("name", "")) == "Multiattack" \
-			and str(m.get("desc", "")).get_slice("replace one attack", 1).contains("Spellcasting to cast " + str(a.name))):
-		return
-	if not (mv.monster_turn.get("done") is Array):
-		mv.monster_turn["done"] = []
-	mv.monster_turn.done.append({"a": said, "to": "", "w": "", "after": "", "did": "cast"}.merged({"cast": a.cast} if a.has("cast") else {}))
 
 # Where a Darkness, a Fog Cloud or a Silence goes, by the DM's hand on the map: ui/area_place.gd's answer, {cancel}, or {}
 # with no table's map here to put it on. by: the creature casting it, "-" for nobody.
@@ -608,7 +631,7 @@ static func place_veil(mv, name: String, year: String, lv: int, by := "-", its :
 		return {}
 	var sp: Dictionary = Cast.SrdSpells.find(name, year)
 	var area: Dictionary = load("res://core/area.gd").of_spell(sp, lv) if its.is_empty() else its.merged({"range": int(U.num(U.dg(sp, "range").get("feet"))), "from_self": false})
-	area.merge({"title": "%s · %d ft round it" % [name, int(area.size)], "round": load("res://core/area.gd").goes_round(sp), "caster": by}, true)
+	area.merge({"title": ("%s · %d ft square" if str(area.shape) == "cube" else "%s · %d ft round it") % [name, int(area.size)], "round": load("res://core/area.gd").goes_round(sp), "caster": by}, true)
 	if by == "-":
 		area["range"] = 0
 	var r: Dictionary = await load("res://ui/area_place.gd").ask(mv.get_tree(), mv.t, area, 0)

@@ -34,6 +34,9 @@ const SAVE_FIRST := ["Geas", "Phantasmal Killer", "Phantasmal Force", "Weird"]
 # turn…"; Telekinesis: "as your action each round for the duration").
 const REPEATS := {"Spiritual Weapon": "bonus action", "Heat Metal": "bonus action", "Telekinesis": "action"}
 const Zones := preload("res://core/monster_zones.gd")
+# These ask nothing as they're cast, but whoever is in them on their turns: in a fight core/turn_due.gd has a line for each; out of
+# one the DM asks whoever stands in it, by the card (ui/dm_cast.gd cast).
+const IN_IT := ["Web", "Zone of Truth"]
 const Lasting := preload("res://core/lasting.gd")
 # What it does beside its damage, by the year's words. puts: on a hit, with no save, as core/monster_saves.gd put has it
 # (mark: core/fight.gd's, for the next attack roll on them); saves: a hit asks for this one too; rec: more of what its own
@@ -268,7 +271,7 @@ static func action(x: Dictionary, year: String, slot := 0) -> Dictionary:
 			out["splash"] = true
 	elif str(sp.name) == "Heat Metal":  # its damage has no save; one holding the metal then saves or drops it (both years)
 		out["goes"] = {"ab": "con", "dc": int(x.dc), "conds": [], "say": "the hot metal is dropped; still held or worn, it's disadvantage on attack rolls and ability checks until its caster's next turn"}
-	elif sp.get("save") != null and not str(sp.name) in NO_SAVE_NOW and (str(sp.get("damageWhen", "")) != "later" or str(sp.name) in SAVE_FIRST):
+	elif sp.get("save") != null and not str(sp.name) in NO_SAVE_NOW and (str(sp.get("damageWhen", "")) != "later" or str(sp.name) in SAVE_FIRST or str(sp.name) in IN_IT):
 		var rec := MonsterSaves.spell(str(x.name), year, lv, true)
 		if rec.size():
 			for k in ["dmg", "name", "year"]:
@@ -283,6 +286,8 @@ static func action(x: Dictionary, year: String, slot := 0) -> Dictionary:
 			var many: Array = AREA.get(str(sp.name), [])
 			out["where"] = {"kind": many[0], "feet": many[1], "width": 5} if many.size() else where(rg, feet, rec.many or (up > 0 and _find("(?i)additional (?:creature|humanoid|target|beast)", str(sp.get("description", ""))) != null))
 			out["desc"] = "DC %d saving throw%s%s. " % [int(x.dc), ", from a point it picks" if out.where.kind == "burst" else "", ", half as much damage on a success" if rec.half else ""] + _rest(out.desc)
+			if str(sp.name) in IN_IT:
+				rec.merge(Zones.leaves(str(sp.name), year, int(x.dc)), true)
 	var more: Dictionary = LEAVES[year].get(str(sp.name), {}) if LEAVES.has(year) else {}
 	if more.has("puts"):
 		out["puts"] = {"conds": [], "say": ""}.merged(more.puts, true)
@@ -299,7 +304,7 @@ static func action(x: Dictionary, year: String, slot := 0) -> Dictionary:
 	if Zones.rule(str(sp.name), year).size():
 		out["lasts"] = lasts(x, sp, year, lv)
 	# A save that comes later (a Web's, as somebody walks into it; a Sanctuary's, as they attack): said, asked by hand.
-	if sp.get("save") != null and str(sp.name) != "Light" and int(x.dc) > 0 and not ["rec", "hit", "goes", "lasts"].any(func(k): return out.has(k)):
+	if sp.get("save") != null and str(sp.name) != "Light" and int(x.dc) > 0 and not ["rec", "hit", "goes"].any(func(k): return out.has(k)) and (not out.has("lasts") or Zones.rule(str(sp.name), year).has("put")):
 		out["late"] = "DC %d %s" % [int(x.dc), str(sp.save).to_upper()]
 	if dmg.size():
 		out["dmg"] = dmg
@@ -309,11 +314,15 @@ static func action(x: Dictionary, year: String, slot := 0) -> Dictionary:
 
 # What it does to whoever is in it on later turns (core/monster_zones.gd): its save ("" for none), its dice, how long.
 static func lasts(x: Dictionary, sp: Dictionary, year: String, lv: int) -> Dictionary:
-	var d := dice(x, sp, lv)[0] as Dictionary
+	var its := dice(x, sp, lv) if not str(sp.name) in ["Web", "Zone of Truth"] else []  # (a Web's dice are for one that burns)
+	var d: Dictionary = its[0] if its.size() else {"dice": "", "type": ""}
+	if str(sp.name) == "Ice Knife":  # the shard's burst
+		var b: Dictionary = SrdSpells.SECOND["Ice Knife"]["2024"]
+		d = {"dice": "%dd6" % (int(str(b.dice).get_slice("d", 0)) + lv - int(sp.level)), "type": str(b.type)}
 	# "radiant damage (if you are good or neutral) or … necrotic damage (if you are evil)" (both years).
 	var type: String = "necrotic" if str(sp.name) == "Spirit Guardians" and x.get("evil", false) == true else str(d.type)
-	return {"y": year, "ab": "" if Zones.rule(str(sp.name), year).get("plain", false) else str(sp.save), "dc": int(x.dc), "dice": str(d.dice), "type": type, "half": SrdSpells.half(sp),
-		"conc": sp.get("concentration") == true, "rounds": SrdSpells.rounds_of(str(sp.get("duration", "")))}
+	return {"y": year, "ab": "" if Zones.rule(str(sp.name), year).get("plain", false) else str(sp.save), "dc": int(x.dc), "dice": str(d.dice), "type": type, "half": SrdSpells.half(sp) and d.dice != "" and str(sp.name) != "Ice Knife",
+		"conc": sp.get("concentration") == true, "rounds": maxi(1, SrdSpells.rounds_of(str(sp.get("duration", ""))))}
 
 # (Whether a save still halves its damage is said once, by the line before its words: ui/dm_card.gd saves_half reads them.)
 static func _rest(s: String) -> String:

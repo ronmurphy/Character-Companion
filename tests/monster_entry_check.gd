@@ -4,7 +4,7 @@
 # With tests/monster_cast_check.gd's table and helpers. Through tests/all.sh (monster_entry): its own settings. -- OUT_DIR
 extends "res://tests/monster_cast_check.gd"
 
-const ENTRIES := 52
+const ENTRIES := 66
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -93,8 +93,10 @@ func _shared() -> void:
 func _its_d6() -> void:
 	fresh("drider", "2024")  # (all it has: open)
 	await press("Web, level 2")
+	mv.area_place._finish({"origin": Vector2(10, 10)})  # (where the DM puts it)
+	await _frames()
 	ok("a drider's Web: spent, and it concentrates", Fight.entry(net.fight, "g1").get("spent", {}).size() == 1 and net.conc_of("g1") == "Web" and buttons().is_empty(), [Fight.entry(net.fight, "g1"), buttons()])
-	ok("…the save its Web asks later is said", state().lines.any(func(l): return str(l[0]) == "The save it asks later: DC 14 DEX."), state().lines)
+	ok("…the save its Web asks is said (its lines: tests/monster_zones_check.gd)", state().lines.any(func(l): return str(l[0]).begins_with("The turn order asks: as a turn starts in it or one comes in: DC 14 DEX")), state().lines)
 	ok("…its Darkness and Faerie Fire with it", DmCast._left(mv, gob, state(), owns("drider", "2024")[0]) == 0)
 	var b := box()
 	ok("…back on a 5 or 6", has_word(words(b), "Used · 5–6"), words(b))
@@ -165,6 +167,56 @@ func _instead() -> void:
 	ok("…its turn's list says so", words(p.find_child("Done1", true, false)) == ["1st · Shatter, level 2:", "cast"], words(p.find_child("Done1", true, false)))
 	p.free()
 	mv.monster_turn = {}
+	await _swaps()
+	mv.monster_turn = {}
+
+func _act(n: String) -> Dictionary:
+	return Monsters.of(gob).actions.filter(func(a): return str(a.name).begins_with(n))[0]
+
+func _over(a: Dictionary) -> bool:
+	return DmCard.over_stop(mv, gob, Monsters.of(gob), a)
+
+func _do(n: String) -> void:
+	DmCard._roll(Monsters.of(gob), _act(n), mv, state(), gob)
+
+# One swap a turn, a breath counted too, and one attack too many held once (the user, 2026-12-30: "the dragon actions and
+# shatter needs to be updated").
+func _swaps() -> void:
+	var tr := func(k: String): return Monsters.trades(Monsters.stats(k, "2024"))
+	ok("what a silver dragon may do in place of an attack", tr.call("adult-silver-dragon") == {"most": 1, "costs": 1, "uses": ["paralyzing breath"], "spells": ["ice knife"], "cast": false}, tr.call("adult-silver-dragon"))
+	ok("…a young brass's breath takes two, a naga may swap any, an oni casts any", tr.call("young-brass-dragon").costs == 2 and tr.call("guardian-naga").most == 0 and tr.call("oni").cast and tr.call("chimera").uses == ["fire breath"], [tr.call("young-brass-dragon"), tr.call("guardian-naga"), tr.call("oni"), tr.call("chimera")])
+	ok("…a goblin or a 2014 dragon none", Monsters.trades(Monsters.stats("goblin-warrior", "2024")).is_empty() and Monsters.trades(Monsters.stats("adult-blue-dragon", "2014")).is_empty())
+	fresh("adult-blue-dragon", "2024")
+	await _frames()
+	mv.monster_turn = {"key": "k1", "id": str(gob.id), "moved": 0}
+	level_tap("will")
+	await press("Shatter, level 2")
+	var n := func() -> Array: return DmCard.attack_count(mv, gob)
+	ok("Shatter: one of its three", n.call() == [1, 3], n.call())
+	await press("Shatter, level 2")
+	ok("…a second one is held", n.call() == [1, 3], mv.monster_turn.get("done"))
+	await press("Shatter, level 2")
+	ok("…the same tap again casts it", n.call() == [2, 3], mv.monster_turn.get("done"))
+	await child_tap("TakeBack")
+	ok("…taken back: one again", n.call() == [1, 3], mv.monster_turn.get("done"))
+	ok("two Rends beside it", not _over(_act("Rend")))
+	_do("Rend")
+	ok("…the second", not _over(_act("Rend")))
+	_do("Rend")
+	ok("…a third is held, once", n.call() == [3, 3] and _over(_act("Rend")) and not _over(_act("Rend")), n.call())
+	fresh("adult-silver-dragon", "2024")
+	await _frames()
+	mv.monster_turn = {"key": "k2", "id": str(gob.id), "moved": 0}
+	_do("Paralyzing Breath")
+	ok("a silver dragon's breath: one of its three", n.call() == [1, 3] and mv.monster_turn.done[0].did == "used", mv.monster_turn.get("done"))
+	ok("…no Ice Knife besides", _over({"name": "Ice Knife", "spell": true, "hit": 11}))
+	ok("…but a Hold Monster is no swap", not _over({"name": "Hold Monster", "spell": true}))
+	fresh("young-brass-dragon", "2024")
+	await _frames()
+	mv.monster_turn = {"key": "k3", "id": str(gob.id), "moved": 0}
+	_do("Rend")
+	_do("Rend")
+	ok("a young brass, two Rends: its breath takes two, so it's held", _over(_act("Sleep Breath")))
 
 # ---------- its legendary actions ----------
 

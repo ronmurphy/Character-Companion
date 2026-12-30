@@ -664,6 +664,7 @@ static func _zoned(net, e: Dictionary, t: String, hide: Dictionary, out: Array) 
 	if str(was.get("t", "")) != now:
 		was = {"t": now, "z": {}}
 		_zone_was[net.get_instance_id()] = was
+	zs = zs.filter(func(z): return not z.w.has("put") or z.at is Array)  # (Control Water with no whirlpool: nothing to ask)
 	if zs.is_empty():
 		return
 	var walls := Walls.sight_walls(net.host_rec())
@@ -701,7 +702,7 @@ static func _zoned(net, e: Dictionary, t: String, hide: Dictionary, out: Array) 
 				why = "starts"
 			elif known and z.w.get("now", false) and z.since == now and b.in.has(id):
 				why = "cast"
-			elif known and Zones.inside(net, z, tk, walls) and (z.w.get("step", false) or not b.in.has(id)):
+			elif known and not z.w.has("once") and Zones.inside(net, z, tk, walls) and (z.w.get("step", false) or not b.in.has(id)):
 				if _spot(tk) != b.pos.get(id, [-1, -1]):
 					why = "came"
 				elif z.w.get("sweep", false) and not b.in.has(id):
@@ -710,15 +711,20 @@ static func _zoned(net, e: Dictionary, t: String, hide: Dictionary, out: Array) 
 				continue
 			var who := Reminders.short_name(str(x.get("name", "?")))
 			var their: String = "their" if str(x.get("dev", "")) != "" else "its"
-			var said: String = {"done": "", "ended": "%s ended %s turn in it" % [who, their], "starts": "%s starts %s turn in it" % [who, their], "came": "%s came into it" % who, "swept": "it moved onto %s" % who, "cast": "%s is in it" % who}[why]
+			var said: String = {"done": "", "ended": "%s ended %s turn in it" % [who, their], "starts": "%s starts %s turn in it" % [who, their], "came": "%s came into it" % who, "swept": "it moved onto %s" % who, "cast": "%s is in it" % who if not z.w.has("on") else "%s is by the shard as it bursts" % who}[why]
 			if why == "came" and z.w.get("step", false):
 				said = "%s moved within 10 ft of it" % who
 			if not known and why in ["ended", "starts"]:
 				said = "if " + said
 				if z.n == "Wall of Fire":
 					said += ", or within 10 ft of its hot side"
-			var h := {"name": z.n, "desc": "", "ab": str(z.h.ab), "dc": int(z.h.dc), "dice": str(z.h.dice), "type": str(z.h.type), "plus": [], "half": z.h.half == true, "react": false, "rec": {}, "magic": true, "ed": str(z.h.y)}
-			var what := "%s %s" % [h.dice, h.type]
+			var h := {"name": z.n, "desc": "", "ab": str(z.h.ab), "dc": int(z.h.dc), "dice": str(z.h.dice), "type": str(z.h.type), "plus": [], "half": z.h.half == true, "react": false, "rec": Zones.leaves(z.n, str(z.h.y), int(z.h.dc)), "magic": true, "ed": str(z.h.y)}
+			if z.h.get("conc", false) == true and (h.rec.get("conds", []) as Array).size():
+				h["held"] = {"by": z.by, "spell": z.n}  # over with its concentration
+			var what := ("%s %s" % [h.dice, h.type]).strip_edges()
+			if h.rec.size():
+				var left := " and ".join((h.rec.conds as Array) + ([str(h.rec.say)] if (h.rec.conds as Array).is_empty() else []))
+				what += (", and " if what != "" else "") + left
 			var row := {"k": k, "kind": "ask" if h.ab != "" else "area", "zone": true, "at": "end" if t != now else "start", "id": z.by, "h": h, "burns": false,
 				"list": [{"id": id, "dev": str(x.get("dev", "")), "name": who, "far": 0, "on": true}], "lead": "%s: %s" % [_name(net, z.by, hide), z.n], "short": "%s: %s" % [z.n, said]}
 			row["text"] = "%s: %s" % [said, "%s, no save." % what if h.ab == "" else "a %s save, DC %d, or %s%s." % [h.ab.to_upper(), h.dc, what, " (half on a success)" if h.half else ""]]

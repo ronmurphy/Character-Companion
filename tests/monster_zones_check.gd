@@ -9,7 +9,7 @@ const DmCast := preload("res://ui/dm_cast.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const Zones := preload("res://core/monster_zones.gd")
 const Engine_ := preload("res://core/engine.gd")
-const ALL := 68
+const ALL := 107
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -25,6 +25,10 @@ func _run() -> void:
 	await _wall()
 	await _guardian()
 	await _hands()
+	await _web()
+	await _truth()
+	await _water()
+	await _shard()
 	_player()
 	if ran != ALL:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL is old)" % [ran, ALL])
@@ -107,7 +111,7 @@ func _read() -> void:
 					if a.has("lasts"):
 						n += 1
 						var z: Dictionary = a.lasts
-						if z.dice == "" or z.type == "" or (z.ab == "") != (x.name == "Wall of Fire") or z.dc < 10 or Zones.clean(JSON.parse_string(JSON.stringify(z))) != z:
+						if (z.dice == "" or z.type == "") != (x.name in Cast.IN_IT) or (z.ab == "") != (x.name == "Wall of Fire") or z.dc < 10 or Zones.clean(JSON.parse_string(JSON.stringify(z))) != z:
 							bad.append([y, key, z])
 	ok("every caster's: its save, its dice, its type, and the host keeps it whole", bad.is_empty() and n >= 14, [n, bad])
 	var p := one("priest", "2014", "Spirit Guardians")
@@ -343,6 +347,134 @@ func _hands() -> void:
 
 func U_(tk: Dictionary) -> Dictionary:
 	return tk.keeps if tk.get("keeps") is Dictionary else {}
+
+# ---------- those that hold, not hurt (the user, 2026-12-30: "we should track the spells (web, etc)") ----------
+
+# The save a line done sent to Eri's phone.
+func _asked_of(_who: String) -> Dictionary:
+	for r in _zone(true):
+		if str(r.list[0].dev) != "" and r.did.hits.size():
+			return net.log_entry(str(r.did.hits[0]))
+	return {}
+
+func _has_cond(id: String, n: String) -> bool:
+	return Fight.entry(net.fight, id).get("conds", []).any(func(c): return str(c.n) == n)
+
+func _web() -> void:
+	await _foes([["d", "Drider", "drider", {"c": 20, "r": 20}], ["g1", "Goblin", "goblin", {"c": 31, "r": 31}], ["d2", "Drider", "drider", {"c": 30, "r": 30}], ["g2", "Goblin", "goblin", {"c": 32, "r": 30}]])
+	_go("eri", 29, 29)
+	_to("d")
+	ok("a drider's Web, put on the map", await _cast("d", "Web, level 2", [30, 30]), _said_in(_box("d")))
+	ok("…a save and no damage, by the turn order", DmCard._state(mv, _tok("d")).lines.any(func(l): return str(l[0]) == "The turn order asks: as a turn starts in it or one comes in: DC 14 DEX, or Restrained."), DmCard._state(mv, _tok("d")).lines)
+	ok("…nothing to send, nobody asked at the cast", not DmCard._state(mv, _tok("d")).has("send") and _zone().is_empty(), _lines())
+	var lands: Array = net.combat_log.filter(func(e): return str(e.get("k", "")) == "area" and str(e.get("name", "")) == "Web")
+	ok("…its effect plays where it lands, for everyone", lands.size() == 1 and lands[0].c == 30.0 and lands[0].r == 30.0 and lands[0].who == "Drider" and not lands[0].has("veil") and lands[0].get("put") == true and str(lands[0].fx) != "", lands)
+	var z: Dictionary = Zones.on(net)[0]
+	var walls: Array = []
+	var at := func(c: int, r: int) -> bool: return Zones.inside(net, z, {"id": "x", "c": c, "r": r}, walls)
+	ok("…20 feet square: four by four, corners too", at.call(28, 28) and at.call(31, 31) and at.call(28, 31) and not at.call(27, 28) and not at.call(32, 30) and not at.call(30, 27))
+	_to("g1")
+	var l := _lines()
+	ok("a goblin's turn starts in it: a DEX save or Restrained", l.size() == 1 and l[0].contains("Goblin starts its turn in it: a DEX save, DC 14, or Restrained."), l)
+	var tries := 0
+	while not _has_cond("g1", "Restrained") and tries < 60:
+		await _tap(_zone()[0], "DueRoll")
+		tries += 1
+		if not _has_cond("g1", "Restrained"):
+			await _tap(_zone(true)[0], "DueUndo")
+	var c: Array = Fight.entry(net.fight, "g1").get("conds", []).filter(func(x): return str(x.n) == "Restrained")
+	ok("…failed: Restrained, held by the drider's Web", c.size() == 1 and Fight.entry(net.fight, "g1").get("by_spell", {}).get("Restrained") == {"dev": "m:d", "spell": "Web"}, Fight.entry(net.fight, "g1"))
+	await _tap(_zone(true)[0], "DueUndo")
+	ok("…Undo: free, and to ask again", not _has_cond("g1", "Restrained") and _zone().size() == 1, _lines())
+	net.fight_op({"op": "cond", "id": "g1", "n": "Restrained", "on": true, "left": -1, "by": "m:d", "spell": "Web", "who": "d"})
+	ok("…one caught in it isn't asked", _zone().is_empty(), _lines())
+	_to("d2")
+	ok("another drider walks in webs: nothing", _zone().is_empty(), _lines())
+	_to("g2")
+	ok("a goblin beside it: nothing", _zone().is_empty(), _lines())
+	_go("g2", 31, 30)
+	l = _lines()
+	ok("…it walks in: asked", l.size() == 1 and l[0].contains("Goblin came into it: a DEX save"), l)
+	_to("eri")
+	l = _lines()
+	ok("Eri's turn starts in it", l.size() == 1 and l[0].contains("Eri starts their turn in it: a DEX save, DC 14, or Restrained."), l)
+	await _tap(_zone()[0], "DueRoll")
+	var e := _asked_of("eri")
+	ok("…her phone asks it: DEX, 14, Restrained, no damage", str(e.get("save_ab", e.get("ab", ""))) == "dex" and int(e.get("dc", 0)) == 14 and int(e.get("dmg", 0)) == 0 and "Restrained" in e.get("rider", {}).get("conds", []), e)
+	ok("…and how to get free", str(e.get("rider", {}).get("say", "")).contains("STR (Athletics) check, DC 14"), e.get("rider"))
+	ok("…held by the drider's concentration", net._mconc_ask.values().any(func(q): return str(q.id) == "d" and str(q.spell) == "Web" and q.conds == ["Restrained"]), net._mconc_ask)
+	net.conc_put("d", "")
+	ok("its concentration ends: the goblin's free, and the web's gone", not _has_cond("g1", "Restrained") and Zones.on(net).is_empty(), [Fight.entry(net.fight, "g1").get("conds"), Zones.on(net).size()])
+	await _dm_done()
+
+func _truth() -> void:
+	await _foes([["v", "Sphinx of Valor", "sphinx-of-valor", {"c": 20, "r": 20}], ["g1", "Goblin", "goblin", {"c": 21, "r": 21}]])
+	_go("eri", 22, 20)
+	_to("v")
+	ok("a sphinx's Zone of Truth", await _cast("v", "Zone of Truth, level 2", [21, 21]), _said_in(_box("v")))
+	ok("…it doesn't concentrate on it", net.conc_of("v") == "" and Zones.on(net).size() == 1, net.conc_of("v"))
+	_to("g1")
+	ok("the DM's own creature: nothing asked", _zone().is_empty(), _lines())
+	_to("eri")
+	var l := _lines()
+	ok("Eri's turn starts in it: a CHA save", l.size() == 1 and l[0].contains("Eri starts their turn in it: a CHA save, DC ") and l[0].contains("or can't tell a deliberate lie while in it."), l)
+	await _tap(_zone()[0], "DueRoll")
+	var e := _asked_of("eri")
+	ok("…on her phone, with what a failure means", str(e.get("rider", {}).get("say", "")).contains("deliberate lie") and int(e.get("dmg", 0)) == 0, e)
+	ok("…once a turn", _zone().is_empty() and _zone(true).size() == 1, _lines())
+	await _dm_done()
+
+func _water() -> void:
+	await _foes([["b", "Bronze", "ancient-bronze-dragon", {"c": 20, "r": 20}], ["g1", "Goblin", "goblin", {"c": 41, "r": 41}]])
+	_go("eri", 40, 40)
+	_to("b")
+	ok("an ancient bronze dragon's Control Water: no place asked", await _cast("b", "Control Water, level 4") and mv.area_place == null, _said_in(_box("b")))
+	ok("…a flood or a trench: nobody asked", _rows("ask").is_empty() and _zone().is_empty(), _lines())
+	var s := _said_in(_box("b"))
+	ok("…Make a whirlpool, on its card", s.contains("Make a whirlpool") and not s.contains("Came into"), s)
+	_to("eri")
+	_next()
+	ok("…nor as a turn of the players' side ends", _zone().is_empty(), _lines())
+	_to("b")
+	var b := _box("b")
+	tap(_up(b.find_child("ZoneMove", true, false)))
+	await _frames()
+	mv.area_place._finish({"origin": Vector2(40, 40)})
+	await _frames()
+	b.free()
+	s = _said_in(_box("b"))
+	ok("…made: moved, or gone again", s.contains("Move it · action") and s.contains("No whirlpool now") and s.contains("Came into its whirlpool"), s)
+	_to("g1")
+	ok("2024: a turn that starts in it asks nothing", _zone().is_empty(), _lines())
+	_next()
+	var l := _zone().map(_said)
+	ok("…one that ends in it: STR, 2d8, half", l.size() == 1 and l[0].contains("Goblin ended its turn in it: a STR save, DC 22, or 2d8 bludgeoning") and l[0].contains("half on a success"), l)
+	var hp := int(_tok("g1").hp)
+	await _tap(_zone()[0], "DueRoll")
+	ok("…off its hit points", int(_tok("g1").hp) < hp, [_tok("g1").hp, hp])
+	await _press("b", "ZoneOff")
+	ok("No whirlpool now: the spell goes on without it", Zones.on(net).size() == 1 and not Zones.on(net)[0].at is Array and net.conc_of("b") == "Control Water", Zones.on(net))
+	await _dm_done()
+	ok("2014's: as a turn starts, and caught", Zones.rule("Control Water", "2014").at == "start" and str(Zones.leaves("Control Water", "2014", 15).say).begins_with("caught in the whirlpool"))
+
+func _shard() -> void:
+	await _foes([["s", "Silver", "adult-silver-dragon", {"c": 20, "r": 20, "target": "eri"}], ["g1", "Goblin", "goblin", {"c": 31, "r": 31}], ["g2", "Goblin", "goblin", {"c": 33, "r": 30}]])
+	_go("eri", 30, 30)
+	_to("s")
+	ok("a silver dragon's Ice Knife", await _cast("s", "Ice Knife, level 1"), _said_in(_box("s")))
+	var l := _lines()
+	ok("…it bursts, hit or miss: Eri and the goblin beside her, not the far one", l.size() == 2 and l.any(func(x): return x.contains("Eri is by the shard as it bursts: a DEX save, DC 19, or 2d6 cold.")) and l.any(func(x): return x.contains("Goblin is by the shard")), l)
+	for r in _zone():
+		await _tap(r, "DueRoll")
+	var e := _asked_of("eri")
+	ok("…her phone asks: cold, nothing on a save", str(e.get("type", "")) == "cold" and e.get("half", true) == false and int(e.get("dmg", 0)) >= 2, e)
+	_go("g2", 31, 30)
+	ok("…only as it bursts: one who steps there later isn't in it", _zone().is_empty(), _lines())
+	_next()
+	ok("…and it's over with the turn", Zones.on(net).is_empty() and _zone().is_empty(), _lines())
+	await _dm_done()
+	var x := one("ancient-silver-dragon", "2024", "Ice Knife")
+	ok("a level 2 one: 3d6", x.lasts.dice == "3d6" and x.lasts.type == "cold" and x.dmg[0].dice == "1d10", x)
 
 # ---------- the player's own speed ----------
 

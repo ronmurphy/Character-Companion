@@ -123,12 +123,14 @@ static func squares(rec: Dictionary, toks: Array, v: Dictionary) -> Dictionary:
 	var at := at_of(v, toks)
 	var feet := maxi(1, int(MP.feet(rec)))
 	var walls := Walls.sight_walls(rec)
-	var key := [v.k, v.ft, at, v.get("round"), v.get("from"), feet, walls.hash()]
+	var key := [v.k, v.ft, at, v.get("round"), v.get("from"), feet, walls.hash(), v.get("sq", false)]
 	var had: Array = _kept.get(str(v.id), [])
 	if had.size() and had[0] == key:
 		return had[1]
 	var from = Vector2(float(v.from[0]), float(v.from[1])) if v.get("from") is Array and str(v.get("on", "")) == "" else null
-	var a := Area.walled({"shape": "sphere", "size": int(v.ft), "at": at}, walls, feet, from, false, v.get("round", false) == true or int(v.ft) > LINES_FT)
+	var side := maxi(1, roundi(2.0 * float(v.ft) / feet))  # (sq: a square, ft half its side: a Web on core/monster_zones.gd)
+	var its := {"shape": "cube", "size": 2 * int(v.ft), "box": Rect2((at - Vector2(side, side) / 2.0).round(), Vector2(side, side))} if v.get("sq", false) == true else {"shape": "sphere", "size": int(v.ft), "at": at}
+	var a := Area.walled(its, walls, feet, from, false, v.get("round", false) == true or int(v.ft) > LINES_FT)
 	var far := int(v.ft) > LINES_FT and a.has("walls")
 	var n := ceili(float(v.ft) / feet) + 1
 	var out := {}
