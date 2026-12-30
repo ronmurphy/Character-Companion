@@ -463,7 +463,8 @@ func status_list() -> Array:
 		_changed_quiet.call_deferred()
 	for r in ItemPlay.records(ch).filter(func(x): return str(x.kind) != "wait"):  # (Wings of Flying folded: on the Status card)
 		var word := str(ItemPlay.entry_of(ch, r).get("state", "")) if str(r.kind) == "switch" else ItemPlay.time_line(ch, r, _fight_id(), _fight_round())
-		out.append({"key": "effect", "name": str(r.name) + ((": " + word) if word != "" else ""), "col": FX_COL, "info": _item_on_info.bind(str(r.key))})
+		out.append({"key": "effect", "name": str(r.name) + ((": " + word) if word != "" else ""), "col": FX_COL,
+			"info": steed_info if str(r.kind) == "mount" else _item_on_info.bind(str(r.key))})  # (two bolts while you ride: both have Get off)
 	var shp := Play.shape(ch)
 	if not shp.is_empty():
 		out.append({"key": "effect", "name": "Wild Shape: " + str(shp.get("name", "")), "col": FX_COL, "info": _shape_info})
@@ -5269,7 +5270,7 @@ func _owed(attack: String) -> bool:
 
 # Turning a phone or unfolding one makes the sheet anew (main.gd _on_resize): what a hit still waits for or asks,
 # and what's used this turn, goes over to the new one.
-const CARRY := ["_emp_wait", "_meta_on", "_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_coat_wait", "_after_told", "_after_spent", "_stunned", "_missed", "_drain_wait", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit", "_walk_wait", "_vital_wait", "_prey_wait", "_preyed", "_studied", "_slay_wait", "_last_due", "_line_gave"]
+const CARRY := ["_steed_new", "_emp_wait", "_meta_on", "_smite_wait", "_brutal_wait", "_gift_wait", "_cleave_wait", "_strike_wait", "_turn_wait", "_after_wait", "_coat_wait", "_after_told", "_after_spent", "_stunned", "_missed", "_drain_wait", "_sneak_wait", "_sneak", "_savage", "_rider_used", "_cleaved", "_last_hit", "_walk_wait", "_vital_wait", "_prey_wait", "_preyed", "_studied", "_slay_wait", "_last_due", "_line_gave"]
 
 func _hear(net, verdict: Callable) -> void:
 	if not net.combat_changed.is_connected(verdict):
@@ -6682,7 +6683,23 @@ func _toast(title: String, detail, total, seconds := 4.0) -> void:
 	_dice_go()
 	_hand.then(_toast_now.bind(title, detail, total, seconds))
 
-func _toast_now(title: String, detail, total, seconds := 4.0, undo := Callable()) -> void:
+func _toast_layer() -> Control:
+	return toast_host if is_instance_valid(toast_host) and toast_host.is_visible_in_tree() else pop_layer()
+
+# How far above its layer's bottom a message goes: over the turn strip in a fight (ui/turn_ui.gd), not under it (the
+# user, 2026-12-07).
+func _toast_lift(host: Control) -> int:
+	var lift := (24 if host != overlay else 72) * K.S
+	for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
+		var top: float = tu.covered_top(host.get_global_rect())
+		var bottom: float = host.get_global_rect().end.y
+		if top < bottom:
+			lift = maxf(lift, bottom - top + 8 * K.S)
+	return int(lift)
+
+# btns: [[words, colour, what it does], ...] and foot, a small line under them: one that asks, up till it's tapped (the
+# message itself: as the last button) or another message comes.
+func _toast_now(title: String, detail, total, seconds := 4.0, undo := Callable(), btns := [], foot := "") -> void:
 	if is_instance_valid(_toast_node):
 		_toast_node.queue_free()
 	var words := K.VB(2, [K.L(title, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
@@ -6700,6 +6717,20 @@ func _toast_now(title: String, detail, total, seconds := 4.0, undo := Callable()
 		ub.name = "ToastUndo"
 		ub.mouse_filter = Control.MOUSE_FILTER_STOP
 		words.add_child(K.HB(8, [ub, K.expand(K.center_v(K.L("not hiding", t.fb, 12, t.text2)))]))
+	if btns.size():
+		var row := K.HB(10)
+		for b in btns:
+			var bt := _button(str(b[0]), t.roll_btn, b[1], func():
+				if is_instance_valid(_toast_node):
+					_toast_node.queue_free()
+				b[2].call())
+			bt.name = "Toast" + str(b[0]).to_pascal_case()
+			bt.mouse_filter = Control.MOUSE_FILTER_STOP
+			row.add_child(bt)
+		words.add_child(K.gap(4))
+		words.add_child(row)
+		if foot != "":
+			words.add_child(K.L(foot, t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var big := K.HB(0)
 	if total is Array:
 		for part in total:
@@ -6708,25 +6739,25 @@ func _toast_now(title: String, detail, total, seconds := 4.0, undo := Callable()
 		big.add_child(K.L(str(total), t.fn, 34, t.accent))
 	var v := K.HB(14, [words, K.center_v(big)])
 	var card := K.P(t.sheet, v, [16, 10, 16, 10])
-	var host: Control = toast_host if is_instance_valid(toast_host) and toast_host.is_visible_in_tree() else pop_layer()
+	var host := _toast_layer()
 	var w: float = host.size.x if host != overlay else size.x
 	var holder := MarginContainer.new()
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	holder.add_theme_constant_override("margin_left", maxi(int(14 * K.S), K.sheet_side(w, 520)))
 	holder.add_theme_constant_override("margin_right", maxi(int(14 * K.S), K.sheet_side(w, 520)))
-	var lift := (24 if host != overlay else 72) * K.S
-	# Above the turn strip in a fight (ui/turn_ui.gd), not under it (the user, 2026-12-07).
-	for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
-		var top: float = tu.covered_top(host.get_global_rect())
-		var bottom: float = host.get_global_rect().end.y
-		if top < bottom:
-			lift = maxf(lift, bottom - top + 8 * K.S)
-	holder.add_theme_constant_override("margin_bottom", int(lift))
+	holder.add_theme_constant_override("margin_bottom", _toast_lift(host))
 	holder.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	holder.add_child(card)
 	host.add_child(holder)
 	_toast_node = holder
+	if btns.size():
+		holder.set_meta("asks", true)
+		tree_exiting.connect(holder.queue_free)  # (never left on a map screen without its sheet)
+		K.on_tap(card, func():
+			holder.queue_free()
+			btns[-1][2].call())
+		return
 	K.on_tap(card, holder.queue_free)
 	var tw := holder.create_tween()
 	tw.tween_interval(seconds)
@@ -6743,6 +6774,8 @@ var _lift: MarginContainer  # the open pop-up's holder, lifted above the on-scre
 var _kb_was := -1.0
 var _kb_fake := -1.0  # tests: a pretend keyboard height
 func _process(_d: float) -> void:
+	if not _steed_new.is_empty():
+		_steed_ask()
 	if not is_instance_valid(_lift):
 		return
 	var kb := _kb_h()
@@ -9416,8 +9449,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		netc.my_turn()["bonus_undo"] = {"dash": true}  # "Not used after all" takes it back
 		netc.turn_changed.emit()
 		lines.append(["You Dash: your movement this turn doubles", t.accent])
+	var steed_was := str(Steed.of(ch).get("id", ""))
 	if not InApp.steed_of(str(sp.name), _rules()).is_empty():
 		lines.append_array(await _steed_cast(maxi(got, int(sp.level))))  # Find Steed (core/steed.gd)
+	var steed_new := not Steed.of(ch).is_empty() and str(Steed.of(ch).get("id", "")) != steed_was
 	# inApp tags (the user's idea, 2026-12-08): a mark asks who it's on (its dice only on that one);
 	# a lasting one (Divine Favor in 5.2) stays on until it's ended or this fight is over.
 	var tg := SrdSpells.tags(ch, str(sp.name))
@@ -9525,7 +9560,12 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		if total.size():
 			total.append([" / ", t.text2])
 		total.append([str(int(dmg_total) + dmg2) if dmg2 > 0 else str(dmg_total), dcol])
-	_toast(head, lines, total, 9.0 if later_dice != "" else 4.0)  # longer: it's a thing to remember
+	if steed_new:  # (where to find it was said for 4 seconds, and missed: the user, 2026-12-29)
+		_box_was = {}
+		_dice_go()
+		_hand.then(_steed_asks.bind({"id": str(Steed.of(ch).id), "title": head, "lines": lines}))
+	else:
+		_toast(head, lines, total, 9.0 if later_dice != "" else 4.0)  # longer: it's a thing to remember
 	if jump_go:
 		_start_jump(str(sp.name), jump_ft)
 	if prays:
@@ -11303,7 +11343,55 @@ func _steed_cast(level: int) -> Array:
 		var sq = net.summon_square({})
 		if sq is Vector2i:
 			net.summon_put(id, str(sd.name), sq.x, sq.y, "", {"steed": true, "art": str(sd.art), "hp": int(sd.hp), "hp_max": int(sd.hp_max), "ac": int(sd.ac)})
-	return [["Your steed: %s · AC %d · %d HP · %d ft. Its card in Status: ride it, or send it in." % [sd.name, int(sd.ac), int(sd.hp_max), int(sd.speed)], hit_col()]]
+	return [["Your steed: %s · AC %d · %d HP · %d ft." % [sd.name, int(sd.ac), int(sd.hp_max), int(sd.speed)], hit_col()]]
+
+# "Ride it" on the cast's own message (the user's pick B, 2026-12-29: mockups/shots/app/steed-after-cast-options.jpg), up till
+# it's answered. Looked after each frame (_process) while it waits: it's back after another message, after the sheet is made
+# again (a tab, a hit) or anew (the phone turned: CARRY) and on the layer in use now (the sheet folded, the Map screen); it
+# keeps above the turn strip, waits out of sight while a window is open, and goes once the steed is ridden, or gone.
+var _steed_new := {}  # {id, title, lines}
+
+func _steed_asks(what: Dictionary) -> void:
+	_steed_new = what
+	_steed_ask(true)
+
+# now: in place of the message that's up.
+func _steed_ask(now := false) -> void:
+	if _steed_new.is_empty() or not is_inside_tree():
+		return
+	var up := is_instance_valid(_toast_node) and not _toast_node.is_queued_for_deletion()
+	var asks := up and _toast_node.has_meta("asks")
+	var sd := Steed.of(ch)
+	if str(sd.get("id", "")) != str(_steed_new.id) or Steed.riding(ch):
+		_steed_new = {}
+		if asks:
+			_toast_node.queue_free()
+		return
+	var layer := _toast_layer()
+	var here := up and _toast_node.get_parent() == layer
+	var busy := get_tree().get_nodes_in_group("cc_popup").any(func(p): return p.is_visible_in_tree() and not p.is_queued_for_deletion())
+	if asks and here:
+		_toast_node.visible = not busy
+		if _toast_node.get_theme_constant("margin_bottom") != _toast_lift(layer):
+			_toast_node.add_theme_constant_override("margin_bottom", _toast_lift(layer))
+		return
+	if busy or (here and not now):
+		return  # after that one
+	_toast_now(str(_steed_new.title), _steed_new.lines, "", 0.0, Callable(), [["Ride it", t.accent, func():
+		_steed_new = {}
+		_steed_ride(true, true)], ["Not now", t.text2, func(): _steed_new = {}]], "Later: tap the lightning bolt on the Sheet tab.")
+
+# On it, or off it. asked: from the cast's own message, whose player may not know its card yet.
+func _steed_ride(on: bool, asked := false) -> void:
+	var sd := Steed.of(ch)
+	if sd.is_empty():  # (it dropped to 0 hit points while the message was up)
+		_toast("Find Steed", "Your steed is gone. Cast it again to bring it back.", "")
+		return
+	Steed.ride(ch, on)
+	_status_saved()
+	_changed()
+	_toast(str(sd.name), ("You're riding it: its speed is yours, and it moves with you." + (" To get off, tap the lightning bolt on the Sheet tab." if asked else "")) if on
+		else "You're off it: it stays where it is.", "", 6.0 if asked else 4.0)
 
 # Its card (Status, or the turn's Action list): its numbers, Ride it / Get off, its attacks, Dismiss.
 func steed_info() -> void:
@@ -11320,11 +11408,7 @@ func steed_info() -> void:
 		lines.append(str(n))
 	var btns := []
 	var riding := Steed.riding(ch)
-	btns.append(["Get off" if riding else "Ride it", t.accent, func():
-		Steed.ride(ch, not riding)
-		_status_saved()
-		_changed()
-		_toast(str(sd.name), "You're riding it: its speed is yours, and it moves with you." if not riding else "You're off it: it stays where it is.", "")])
+	btns.append(["Get off" if riding else "Ride it", t.accent, _steed_ride.bind(not riding)])
 	for a in sd.get("attacks", []):
 		btns.append([str(a.name) + " ›", hit_col(), steed_attack.bind(a)])
 	btns.append(["Dismiss", t.danger, func():
