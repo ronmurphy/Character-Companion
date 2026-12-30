@@ -12,6 +12,7 @@
 # dark in grey on its own either way (Walls.sight_image); picking it puts your light out.
 #   LightPick.wanted(net, rec, me_tk)   # show the button?
 #   LightPick.content(t, lit, dv)       # the button's flame (or eye) and words, for the host's own chip
+#   LightPick.left(ch, lit)             # its time left, short, by the DM's clock ("" none), for content too
 #   LightPick.vision(ch)                # the character's darkvision in feet (0 none)
 #   LightPick.tap(host, t, ch, net, rect, lit, after)  # host: the button's screen; rect: its place there
 extends Control
@@ -24,8 +25,9 @@ const U := preload("res://core/util.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
 const Edition := preload("res://core/edition.gd")
 const Fight := preload("res://core/fight.gd")
+const Shine := preload("res://core/shine.gd")
 
-const NAMES := {"torch": "Torch", "lantern": "Lantern", "candle": "Candle", "lamp": "Lamp", "brazier": "Brazier", "spell": "Light spell", "hood": "Hood down", "daylight": "Daylight", "invocation": "Candle of Invocation", "flame tongue": "Flame Tongue", "sun blade": "Sun Blade", "bright gem": "Gem of Brightness", "bright robe": "Robe of Scintillating Colors"}
+const NAMES := {"torch": "Torch", "lantern": "Lantern", "candle": "Candle", "lamp": "Lamp", "brazier": "Brazier", "spell": "Light spell", "light": "Light spell", "flame": "Continual Flame", "flame+": "Continual Flame", "hood": "Hood down", "daylight": "Daylight", "invocation": "Candle of Invocation", "flame tongue": "Flame Tongue", "sun blade": "Sun Blade", "bright gem": "Gem of Brightness", "bright robe": "Robe of Scintillating Colors"}
 
 var t: Dictionary
 var _quit_back := true
@@ -43,15 +45,21 @@ static func vision(ch: Dictionary) -> int:
 
 # A small flame, then "Light" (out) or "Light · Torch" (lit, in the bar's dark words on gold). Out,
 # with darkvision (dv, feet): an eye and "Darkvision", what you see by.
-static func content(t: Dictionary, lit: String, dv := 0, sense := "Darkvision") -> Control:
+static func content(t: Dictionary, lit: String, dv := 0, sense := "Darkvision", time := "") -> Control:
 	if lit == "" and dv > 0:
 		return K.HB(5, [K.center_v(K.glyph("eye", t.text, 16)), K.center_v(K.L(sense, t.fb, 13, t.text))])
 	var col: Color = t.bg.fill2 if lit != "" else t.text
 	# Lit: the flame in a dark ring, to show on the gold.
 	var fl := K.drawn(Vector2(16, 16), func(c: Control): MapShade.flame(c, c.size / 2 + (Vector2.ZERO if lit != "" else Vector2(0, 1) * K.S), (8 if lit != "" else 9) * K.S, lit != ""))
 	fl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var words := "Light" if lit == "" else "Light · " + str(NAMES.get(lit, "on"))
+	var words := "Light" if lit == "" else "Light spell" if lit == "light" else "Light · " + str(NAMES.get(lit, "on"))
+	if lit != "" and time != "":
+		words += " · " + time
 	return K.HB(5, [K.center_v(fl), K.center_v(K.L(words, t.fb, 13, col))])
+
+static func left(ch: Dictionary, lit: String) -> String:
+	var r: Dictionary = GearUse.light_of(ch)
+	return Shine.badge(ch, r) if not r.is_empty() and str(r.get("k", "")) == lit else ""
 
 # What lighting this one takes on your turn: SRD 5.1's Tinderbox "to light a torch ... takes an action", SRD 5.2's "to
 # light a Candle, Lamp, Lantern, or Torch ... takes a Bonus Action" (nobody's asked for the Tinderbox itself). "cast": the
@@ -61,7 +69,7 @@ static func takes(ch: Dictionary, k: String, name: String) -> String:
 		return "bonus" if Edition.of(ch) == "2024" else "action"
 	if k == "invocation":
 		return "action"
-	return "cast" if k == "spell" and name == "Light (cantrip)" else ""
+	return "cast" if k == "light" else ""
 
 static func _cantrip(ch: Dictionary) -> Dictionary:
 	for sp in U.ag(ch, "spells"):

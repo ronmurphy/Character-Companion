@@ -935,7 +935,7 @@ func _draw_map_inner() -> void:
 			c.draw_circle(bc, br, Color(0.1, 0.1, 0.16, 0.95))
 			c.draw_arc(bc, br, 0, TAU, 24, Color(1, 1, 1, 0.8), 1.2 * K.S, true)
 			_text_mid(c, t.fb, bc + Vector2(0, br * 1.3 * 0.34), "z", br * 1.3, Color(0.8, 0.85, 1.0))
-		if not bench.has(i) and Walls.token_light(tk) != "":
+		if not bench.has(i) and (Walls.token_light(tk) != "" or Walls.light_on_it(current(), tk) != ""):
 			MapShade.flame(c, at + Vector2(r2 * 0.74, r2 * 0.74), maxf(r2 * 0.36, 7 * K.S))  # it carries a light
 	_mark("tokens")
 	_draw_floor_lights(c)
@@ -1150,7 +1150,7 @@ func _draw_floor_lights(c: Control) -> void:
 	var tool_on: bool = _drawing() and walls_edit.tool == "light"
 	var day := Walls.place(current()) == "day"
 	for l in ls:
-		if l is Dictionary and l.get("at") is Array:
+		if l is Dictionary and l.get("at") is Array and str(l.get("on", "")) == "":  # (one on what somebody has: at their token)
 			var at := _sq_px(Vector2(float(l.at[0]), float(l.at[1])))
 			c.draw_set_transform(Vector2.ZERO)
 			MapShade.flame(c, at, (11.0 if tool_on else 8.0) * K.S)
@@ -4410,6 +4410,11 @@ func _clock_moved() -> void:
 	elif l != null and l.text != _clock_text(net):
 		l.text = _clock_text(net)
 
+# The minutes left on the Light button.
+func _light_aged() -> void:
+	if is_instance_valid(_bar) and _bar.find_child("LightChip", true, false) != null:
+		_rebuild_bar()
+
 func _clock_shows(net, rec: Dictionary) -> bool:
 	if net.role == "" or not _table_map(rec):
 		return false
@@ -4571,7 +4576,7 @@ func _top_bar(rec: Dictionary) -> Control:
 					LightPick.tap(self, t, ch, netm, r, lit, _rebuild_bar)
 				var dv := _darkvision()
 				var dark: String = str(MapShade.dark_of(_computed().get("senses", [])).name)
-				var lc := _chip(LightPick.content(t, lit, dv, dark), light_fn, lit != "")
+				var lc := _chip(LightPick.content(t, lit, dv, dark, LightPick.left(ch, lit)), light_fn, lit != "")
 				lc.name = "LightChip"
 				K.tour(lc, "map_light")  # the intro tour's map part (ui/tour.gd)
 				lc.tooltip_text = "Put your light out" if lit != "" else ("%s, or a light from your gear" % dark if dv > 0 else "Light a torch, a lantern or a candle from your gear")
@@ -7054,6 +7059,7 @@ func _net_hook(net) -> void:
 		net.turn_changed.connect(_net_fight_changed)
 		net.walk_changed.connect(_rebuild_bar)
 		net.clock_changed.connect(_clock_moved)
+		net.light_aged.connect(_light_aged)
 		net.combat_changed.connect(_area_landed)
 		net.combat_changed.connect(_asked_back)
 		net.notes_changed.connect(_net_notes_changed)

@@ -100,6 +100,7 @@ func _ready() -> void:
 	if net != null:
 		net.changed.connect(_on_changed)
 		net.map_changed.connect(_on_map)
+		net.light_aged.connect(_on_light_aged)
 		net.turn_changed.connect(_on_turn)  # Dash while moving: more squares lit
 		net.fight_changed.connect(_on_turn)
 		net.sheets_changed.connect(_on_turn)  # a player's sheet: Invisible outside a fight fades its token
@@ -261,6 +262,9 @@ func _hp_changed() -> void:
 var _light: Control  # the Light button, at the map's bottom left (Dash is at its right)
 
 # Put again on every change: shown where it's dim or dark or while you carry a light, gold while lit.
+func _on_light_aged() -> void:
+	_light_put(TableNet.running(get_tree()))
+
 func _light_put(net) -> void:
 	_light_chip(net)
 	_beam_put(net)
@@ -276,7 +280,7 @@ func _light_chip(net) -> void:
 		return
 	var lit := Walls.token_light(me)
 	var holder := {}
-	var c := TablePanel.chip_of(t, LightPick.content(t, lit, _pic._vision), func():
+	var c := TablePanel.chip_of(t, LightPick.content(t, lit, _pic._vision, "Darkvision", LightPick.left(net.ch, lit)), func():
 		var n = TableNet.running(get_tree())
 		var b: Control = holder.get("c")
 		if n != null and is_instance_valid(b):

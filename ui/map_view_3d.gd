@@ -1802,7 +1802,7 @@ func _sync_walls(rec: Dictionary) -> void:
 	# Placed floor lights (braziers / torches / candles from Walls.lights_of).
 	var day := Walls.place(rec) == "day"
 	for l in lights:
-		if not (l is Dictionary and l.get("at") is Array):
+		if not (l is Dictionary and l.get("at") is Array) or str(l.get("on", "")) != "":  # (one on what somebody has: at their token)
 			continue
 		var at2 := Vector2(float(l.at[0]), float(l.at[1]))
 		if not dm and shade != null and not shade.knows(at2):
@@ -2998,6 +2998,8 @@ func _sync_tokens(rec: Dictionary, toks: Array) -> void:
 		var rim_col: Color = mv.t.accent if (is_sel or is_turn) else mv.DEAD_RED if is_dead else (col if pic != null else Color(0.95, 0.95, 0.98))
 		var hp_ratio := _token_hp_ratio(tk, net)
 		var torch_k := Walls.token_light(tk)
+		if torch_k == "":
+			torch_k = Walls.light_on_it(rec, tk)
 
 		var fig := _figure_for(tk, fig_look) if token_style == "figures" else {}
 		var moment := "" if fig.is_empty() else "hurt" if is_down else "attack" if _attackers_drawn.has(str(tk.get("id", ""))) else "stand"

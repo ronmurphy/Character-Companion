@@ -74,6 +74,7 @@ const Mastery := preload("res://core/mastery.gd")
 const BeastHit := preload("res://core/beast_hit.gd")
 const Gifts := preload("res://core/gifts.gd")
 const GearUse := preload("res://core/gear_use.gd")
+const Shine := preload("res://core/shine.gd")
 const ClassPlay := preload("res://core/class_play.gd")
 const Again := preload("res://core/again.gd")
 const SlotsBack := preload("res://core/slots_back.gd")
@@ -470,7 +471,8 @@ func status_list() -> Array:
 	# Items in play (core/item_play.gd): switched on, or drunk and lasting. What has run out goes first.
 	if ItemPlay.prune(ch, _fight_id(), _fight_round()).size() or ItemPlay.conc_check(ch, Play.concentration(ch)).size():
 		_changed_quiet.call_deferred()
-	for r in ItemPlay.records(ch).filter(func(x): return str(x.kind) != "wait"):  # (Wings of Flying folded: on the Status card)
+	out.append_array(_shine_rows())
+	for r in ItemPlay.records(ch).filter(func(x): return not (str(x.kind) in ["wait", "light", "glow"])):  # (Wings of Flying folded: on the Status card)
 		var word := str(ItemPlay.entry_of(ch, r).get("state", "")) if str(r.kind) == "switch" else ItemPlay.time_line(ch, r, _fight_id(), _fight_round())
 		out.append({"key": "effect", "name": str(r.name) + ((": " + word) if word != "" else ""), "col": FX_COL,
 			"info": steed_info if str(r.kind) == "mount" else _item_on_info.bind(str(r.key))})  # (two bolts while you ride: both have Get off)
@@ -539,6 +541,12 @@ func _status_chip(st: Dictionary, sz: float, tap := true) -> Control:
 		m.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		m.add_child(b)
 		b.position = Vector2(sz - 12, sz - 14) * K.S
+		if str(st.badge).length() > 2:  # "58m": held by its right edge, off the next chip
+			b.anchor_left = 1.0
+			b.anchor_right = 1.0
+			b.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+			b.offset_left = 2 * K.S
+			b.offset_right = 2 * K.S
 		p.add_child(m)
 	p.tooltip_text = str(st.name)
 	if tap:
@@ -612,6 +620,11 @@ func _status_saved() -> void:
 func help_seen() -> void:
 	if is_inside_tree():
 		_status_saved()
+
+# A minute less on a Light or a torch (core/table_net.gd _light_ages): the row's badge.
+func lights_aged() -> void:
+	if is_inside_tree() and is_instance_valid(_status_flow):
+		_fill_status(_status_flow)
 
 # A one-roll advantage or disadvantage was used up by a roll.
 func _roll_spent() -> void:
@@ -4353,6 +4366,8 @@ func _veil_ask(sp: Dictionary, lv: int) -> Dictionary:
 	if not _area_wanted() or not net.map_here():
 		return {}
 	var area := Area.of_spell(sp, lv)
+	if str(sp.name) in ["Light", "Continual Flame"]:  # by touch, on one square
+		area = {"shape": "cube", "size": 5, "flat": true, "range": 5, "from_self": false}
 	if area.is_empty():
 		return {}
 	# 2014's Darkness: "on an object you are holding or one that isn't being worn or carried, the darkness emanates from
@@ -4371,6 +4386,83 @@ func _veil_ask(sp: Dictionary, lv: int) -> Dictionary:
 	if place.has("skip"):  # a phone held upright: only where it goes
 		place = await MapStill.ask_area(get_tree(), t, ch, area.merged({"later": true, "none": true, "calm": true}))
 	return place if place.has("cancel") or place.has("origin") else {}
+
+# A Light or a Continual Flame, on what somebody else has (to: ui/heal_pick.gd's row) or at a spot (place: _veil_ask's).
+# What the caster reads of it.
+func _shine_put(sp: Dictionary, lv: int, to: Dictionary, place: Dictionary) -> Array:
+	var net = _table()
+	var tk: Dictionary = to.get("tk", {}) if to.get("tk") is Dictionary else {}
+	if net == null or net.role == "" or not (str(tk.get("id", "")) != "" or place.has("origin")):
+		return [["Where it shines is the DM's to light", t.text2]]
+	var n := str(sp.name)
+	var on := str(tk.get("id", ""))
+	var at: Vector2 = Veils.mid(tk) if on != "" else Vector2(place.origin)
+	Shine.put(net, Shine.kind(n, lv), on, str(to.get("id", "")) if str(to.get("kind", "")) == "player" else "", at, "from something %s has" % str(to.get("name", "?")) if on != "" else "at a spot on the map")
+	var out := [["It shines on the map. The sun under your hit points ends it.", t.success]]
+	if on != "" and str(to.get("kind", "")) != "player" and _rules() == "2014" and n == "Light":
+		out.append(["A hostile creature holding it makes a DC %d DEX save first: if it saves, end the light" % int(U.orv(U.dg(sp, "computed").get("dc"), 0)), t.text2])
+	return out
+
+# The lights I cast that shine: the row under my hit points. [{key: "sun", name, col, info, badge}].
+func _shine_rows() -> Array:
+	var out := []
+	for r in ItemPlay.records(ch):
+		if str(r.kind) in ["light", "glow"]:
+			var tl := ItemPlay.time_line(ch, r, _fight_id(), _fight_round())
+			out.append({"key": "sun", "name": str(r.name) + (" (%s)" % str(r.where) if r.has("where") else "") + (": " + tl if tl != "" else ""), "col": t.accent, "info": _shine_info.bind(str(r.key)), "badge": Shine.badge(ch, r)})
+	var fl: Dictionary = U.dg(U.dg(ch, "state"), "flame")
+	if str(fl.get("k", "")) != "":
+		var lit_f: bool = fl.get("on", false) == true
+		out.append({"key": "sun", "name": "Continual Flame on something you hold" + ("" if lit_f else ": covered"), "col": t.accent if lit_f else t.text2, "info": _shine_info.bind("flame")})
+	return out
+
+# One of them: where it shines, how long, and End it. key: its record's, or "flame" for the Flame I hold.
+func _shine_info(key: String) -> void:
+	var net = _table()
+	var done := func(words: String):
+		_status_saved()
+		_changed()
+		_toast("Light" if key != "flame" else "Continual Flame", words, "")
+	if key == "flame":
+		var fl: Dictionary = U.dg(U.dg(ch, "state"), "flame")
+		if str(fl.get("k", "")) == "":
+			return
+		var on: bool = fl.get("on", false) == true
+		_info_sheet("Continual Flame", t.accent, "It's on something you hold: 20 ft of bright light and 20 ft more of dim. %s\n\nIt lasts until it's dispelled. End it takes it off your sheet for good." % ("It shines now. Covered, it stays lit but nobody sees it." if on else "It's covered now: no light comes from it."),
+			[["Cover it" if on else "Uncover it", t.text, func():
+				if on:
+					GearUse.cover(ch)
+					Shine.show_own(net, ch)
+				elif net != null and net.role != "":
+					net.light_my_token(str(fl.k), "Continual Flame")
+				else:
+					fl["on"] = true
+				done.call("Covered." if on else "It shines again.")], ["End it", t.danger, func():
+				ch.state.erase("flame")
+				Shine.show_own(net, ch)
+				done.call("It's gone.")], ["Keep it", t.text, func(): pass]])
+		return
+	var rs := ItemPlay.records(ch).filter(func(x): return str(x.key) == key)
+	if rs.is_empty():
+		return
+	var r: Dictionary = rs[0]
+	var held := str(r.kind) == "light"
+	var k := str(r.get("k", ""))
+	var sz: Array = load("res://core/walls.gd").LIGHTS.get(k, [0, 0])
+	var tl := ItemPlay.time_line(ch, r, _fight_id(), _fight_round())
+	var words := "It shines %s: %d ft of bright light and %d ft more of dim." % [str(r.get("where", "from something you hold")), int(sz[0]), int(sz[1]) - int(sz[0])] + ("\n\nTime: %s." % tl if tl != "" else "")
+	if k in GearUse.FLAMES:
+		words += "\n\nIt lasts until it's dispelled."
+	elif k == "light":
+		words += "\n\nIt ends when you cast Light again" + (", or as an action." if _rules() == "2014" else ".")
+	_info_sheet(str(r.name), t.accent, words, [["End it" if held or k == "light" else "End it (the DM's word)", t.danger, func():
+		if held:
+			Shine.hold_out(net, ch)
+		else:
+			ItemPlay.end(ch, key)
+			if net != null:
+				Shine.tick(net)
+		done.call("It's out.")], ["Keep it", t.text, func(): pass]])
 
 # On everyone's map, from its line in History (core/table_net.gd _veil_line). What the caster reads of it.
 func _veil_send(sp: Dictionary, place: Dictionary, lv := 0) -> Array:
@@ -8999,15 +9091,32 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		if storm == "" or i < 0:
 			return
 		ch.spells[i]["storm"] = storm == "yes"
-	# Daylight or Light on a dim or dark map: on something you hold, its light is your token's.
+	# Daylight, Light or Continual Flame: on something you hold its light is your token's; Light and the Flame can go on
+	# something somebody else has, or at a spot (core/shine.gd). In daylight Light asks nothing: it's on what you hold.
 	var lit := ""
-	if str(sp.name) in ["Daylight", "Light"] and Play.can_cast(ch, i, at_level) and _table() != null and _table().role != "" and _my_token_id(_table()) != "" \
-			and (load("res://core/walls.gd").place(_table().host_rec()) != "day" or (str(sp.name) == "Daylight" and Veils.of(_table().host_rec()).any(func(v): return str(v.k) == "dark"))):
-		lit = await _ask_type(str(sp.name), ["me", "spot"], "", {"me": "On something I hold", "spot": "At a spot on the map" if str(sp.name) == "Daylight" else "On something else: the DM's to light"}, "where does it shine from?", "%d ft of bright light, %d ft more of dim." % ([60, 60] if str(sp.name) == "Daylight" else [20, 20]))
-		if lit == "":
+	var shines_on := {}  # who has what Light is on: a row of ui/heal_pick.gd's
+	var sun := {}  # where a Daylight, a Light or a Flame goes, before the slot is spent (core/spell_light.gd)
+	var sun_n := str(sp.name) if str(sp.name) in ["Daylight", "Light", "Continual Flame"] else ""
+	if sun_n != "" and Play.can_cast(ch, i, at_level) and _table() != null and _table().role != "" and not _table().is_dm() and _my_token_id(_table()) != "":
+		var by_day: bool = load("res://core/walls.gd").place(_table().host_rec()) == "day"
+		if sun_n == "Light" and by_day:
+			lit = "me"
+		elif sun_n != "Daylight" or not by_day or Veils.of(_table().host_rec()).any(func(v): return str(v.k) == "dark"):
+			var theirs := "On something a friend then carries" if sun_n == "Light" and _rules() == "2024" else "On something somebody else has"
+			lit = await _ask_type(sun_n, ["me", "spot"] if sun_n == "Daylight" else ["me", "them", "spot"], "", {"me": "On something I hold", "them": theirs, "spot": "At a spot on the map"}, "where does it shine from?",
+				"%d ft of bright light, %d ft more of dim.%s" % (([60, 60] if sun_n == "Daylight" else [20, 20]) + [{"Light": " It lasts an hour.", "Continual Flame": " It lasts until it's dispelled."}.get(sun_n, "")]))
+			i = _spell_again(i, sp)
+			if lit == "" or i < 0:
+				return
+	if lit == "them":
+		var who_l: Dictionary = await HealPick.ask(get_tree(), t, ch, sun_n, 5, 1, false, 0, false, false)
+		i = _spell_again(i, sp)
+		if who_l.has("cancel") or i < 0:
 			return
-	var sun := {}  # where a Daylight goes, before the slot is spent (core/spell_light.gd)
-	if lit == "spot" and str(sp.name) == "Daylight":
+		shines_on = (who_l.get("to", [{}]) as Array)[0]
+		if str(shines_on.get("kind", "")) == "me":
+			lit = "me"
+	if lit == "spot":
 		sun = await _veil_ask(sp, _cast_level(i, at_level))
 		i = _spell_again(i, sp)
 		if sun.has("cancel") or i < 0:
@@ -9708,9 +9817,12 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		lines.append([("If it hits, also: %s" % sc_w) if sp.get("attack") != null else ("On a failed %s save, also: %s" % [str(sp.save).to_upper(), sc_w]), t.text2])
 	var sc_send: bool = sc_conds.size() > 0 or (sc_on and str(sc.get("fail", "")) != "")
 	if lit == "me" and _table() != null:
-		_table().light_my_token("daylight" if str(sp.name) == "Daylight" else "spell")
-		lines.append(["Its light is on your token on the map; your Light button puts it out.", t.success])
-	if lit == "spot" and str(sp.name) == "Daylight":
+		if sun_n == "Daylight":
+			_table().light_my_token("daylight")
+		else:
+			_table().light_my_token(Shine.kind(sun_n, maxi(got, int(sp.level))), sun_n)
+		lines.append(["Its light is on your token on the map; your Light button %s it%s." % (["covers", ""] if sun_n == "Continual Flame" else ["puts", " out"]), t.success])
+	if lit == "spot" and sun_n == "Daylight":
 		if sun.has("origin") and _table() != null and _table().role != "":
 			var shines := Veils.line(_table(), sp, _who(), sun)
 			shines.erase("veil")
@@ -9718,6 +9830,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			lines.append(["It lights the map there for an hour", t.success])
 		else:
 			lines.append(["Where it shines is the DM's to light", t.text2])
+	elif lit in ["them", "spot"]:
+		lines.append_array(_shine_put(sp, maxi(got, int(sp.level)), shines_on, sun))
 	lines.append_array(_veil_send(sp, veil, maxi(got, int(sp.level))))
 	if wall.has("wall") and _table() != null and _table().role != "":
 		_table().log_put(SpellWalls.line(_table(), str(sp.name), _who(), wall.wall, sp.get("concentration", false) == true, _rules(), {}, {"h": SpellWalls.hurt(str(sp.name), _rules(), int(U.num(U.orv(sp.computed.get("dc"), 0))), maxi(at_level, int(sp.level))), "hot": wall.get("hot", [])}))
@@ -9732,7 +9846,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		lines.append(["Its words give you away: you're not hidden any more", t.text2])
 	if unseen.size():
 		lines.append(["Casting ends your %s" % " and ".join(unseen) + (": you're visible" if unseen != ["Sanctuary"] else ""), t.text2])
-	if int(sp.level) > 0 or sp.get("concentration") or later_dice != "" or when == "again" or unseen.size() or spoke or held != "" or not InApp.buff_of(str(sp.name), _rules()).is_empty() or unlit:  # (Mending: a cantrip of a minute; Shillelagh: the staff's line)
+	if int(sp.level) > 0 or sp.get("concentration") or later_dice != "" or when == "again" or unseen.size() or spoke or held != "" or not InApp.buff_of(str(sp.name), _rules()).is_empty() or unlit or lit != "":  # (Mending: a cantrip of a minute; Shillelagh: the staff's line)
 		_changed()
 	else:
 		_changed_quiet()

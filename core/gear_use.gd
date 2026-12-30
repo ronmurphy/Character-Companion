@@ -222,6 +222,17 @@ static func fuel(ch: Dictionary, k: String, name: String) -> Dictionary:
 			out = it
 	return out
 
+const FLAMES := ["flame", "flame+"]  # a Continual Flame (core/shine.gd): no fuel, no end; covered, not put out
+
+# The Continual Flame on what you hold, uncovered now (its kind), "" for none.
+static func flame_of(ch: Dictionary) -> String:
+	var fl: Dictionary = U.dg(U.dg(ch, "state"), "flame")
+	return str(fl.get("k", "")) if fl.get("on", false) == true and str(fl.get("k", "")) in FLAMES else ""
+
+static func cover(ch: Dictionary) -> void:
+	if flame_of(ch) != "":
+		ch.state.flame["on"] = false
+
 # The light burning now (its record), {} for none.
 static func light_of(ch: Dictionary) -> Dictionary:
 	for r in ItemPlay.records(ch):
@@ -231,6 +242,14 @@ static func light_of(ch: Dictionary) -> Dictionary:
 
 static func light_on(ch: Dictionary, k: String, name: String) -> void:
 	light_off(ch)
+	if k in FLAMES:
+		ItemPlay._st(ch)["flame"] = {"k": k, "on": true}
+		return
+	if k == "light":  # the cantrip: an hour, by the clock as a torch; cast again, the one elsewhere ends
+		load("res://core/shine.gd").end_light(ch)
+		ItemPlay._put(ch, ItemPlay.all_on(ch) + [{"key": "light:%x" % randi(), "kind": "light", "id": "", "name": "Light", "fam": "light", "k": k,
+			"at": int(Time.get_unix_time_from_system()), "fight": "", "round": 0, "rounds": 0, "hours": 1, "e": {"text": "It shines from something you hold."}}])
+		return
 	var it := fuel(ch, k, name)
 	if it.is_empty():
 		return

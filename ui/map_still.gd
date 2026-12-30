@@ -33,6 +33,7 @@ signal tapped(at: Vector2i, tk: Dictionary)  # a tap (not a drag): the square, a
 
 var t: Dictionary
 var tex: Texture2D
+var _lit := {}  # the map's lights, for the flame on whoever has one a player cast (core/shine.gd)
 var walls: Array = []  # the map's walls: its doors drawn for a player (MapShade.draw_doors)
 var door_look := ""  # the map's own door look
 var _stops: Array = []  # the same, its grates known, for an area spell (core/area.gd walled)
@@ -115,6 +116,7 @@ func renew(net) -> bool:
 	# host's a player who isn't at the table (the map sideways has them at its edge, ui/map_view.gd _bench).
 	toks = (rec.get("tokens", []) as Array).filter(func(tk): return not (tk is Dictionary) or (Bodies.look(tk, dm_here) != "gone" and (net.role != "host" or net.present(tk)))).duplicate(true)
 	walls = MapShade.Walls.of(rec)
+	_lit = {"lights": MapShade.Walls.lights_of(rec)}
 	door_look = MapShade.Walls.door_tex(rec)
 	_rough = MapShade.Walls.rough_of(rec)
 	_things = MapThings.Things.good(rec)
@@ -626,7 +628,7 @@ func _draw() -> void:
 			draw_polyline(ring, rc, 3.0 * K.S, true)
 		else:
 			draw_polyline(ring, t.accent, 3.0 * K.S, true)
-		if MapShade.Walls.token_light(tk) != "":
+		if MapShade.Walls.token_light(tk) != "" or MapShade.Walls.light_on_it(_lit, tk) != "":
 			MapShade.flame(self, at + Vector2(r * 0.74, r * 0.74), maxf(r * 0.36, 6 * K.S))  # it carries a light
 		if hid:
 			load("res://ui/map_eye.gd").draw(self, t, at, r, true, true)  # (a mark: no tap shows it here)

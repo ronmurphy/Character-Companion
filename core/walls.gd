@@ -2041,7 +2041,7 @@ const BRIGHT := 255
 # cantrip, "spell", as a torch); a brazier is ours. "hood": a Hooded Lantern with its hood down. A Flame Tongue
 # ablaze and a Sun Blade out (both years, GLOWS). What glows has a kind of its own: core/table_net.gd blade_light puts a
 # kind in GLOWS out with its item, so as "lantern" it put out the lanterns of whoever had one (a review, 2026-12-29).
-const LIGHTS := {"torch": [20, 40], "lantern": [30, 60], "candle": [5, 10], "brazier": [10, 20], "lamp": [15, 45], "spell": [20, 40], "hood": [0, 5], "daylight": [60, 120], "invocation": [0, 30], "flame tongue": [40, 80], "sun blade": [15, 30], "bright gem": [30, 60], "bright robe": [30, 60]}
+const LIGHTS := {"torch": [20, 40], "lantern": [30, 60], "candle": [5, 10], "brazier": [10, 20], "lamp": [15, 45], "spell": [20, 40], "light": [20, 40], "flame": [20, 40], "flame+": [20, 40], "hood": [0, 5], "daylight": [60, 120], "invocation": [0, 30], "flame tongue": [40, 80], "sun blade": [15, 30], "bright gem": [30, 60], "bright robe": [30, 60]}
 const GLOWS := {"Flame Tongue": "flame tongue", "Sun Blade": "sun blade", "Gem of Brightness": "bright gem", "Robe of Scintillating Colors": "bright robe"}  # core/item_play.gd SWITCHES: lit while they're on
 const PLACES := ["day", "dim", "dark"]  # the place's own light (rec.light): daylight, dim, dark
 
@@ -2049,7 +2049,8 @@ static func place(rec: Dictionary) -> String:
 	var p := str(rec.get("light", "day"))
 	return p if p in PLACES else "day"
 
-# The lights put down on the map: [{"at": [c, r] (squares, a square's middle), "k": a LIGHTS kind}].
+# The lights put down on the map: [{"at": [c, r] (squares, a square's middle), "k": a LIGHTS kind}]. A Light or a Continual
+# Flame a player cast there has more: {id, by, who, on: the token it goes with, "" none} (core/shine.gd).
 static func lights_of(rec: Dictionary) -> Array:
 	return rec.get("lights", []) if rec.get("lights") is Array else []
 
@@ -2066,7 +2067,19 @@ static func clean_lights(list) -> Array:
 		var p := Vector2(float(l.at[0]), float(l.at[1]))
 		if p.is_finite() and absf(p.x) + absf(p.y) < 100000.0:
 			out.append({"at": [_n(p.x), _n(p.y)], "k": str(l.k)})
+			if str(l.get("id", "")) != "":
+				out[-1].merge({"id": str(l.id).left(24), "by": str(l.get("by", "")).left(120), "who": str(l.get("who", "")).left(40), "on": str(l.get("on", "")).left(40)})
+				if (l.get("till") is int or l.get("till") is float) and l.till > 0:
+					out[-1]["till"] = int(l.till)
 	return out
+
+# The Light or Continual Flame somebody put on what this token has (a LIGHTS kind), "" for none.
+static func light_on_it(rec: Dictionary, tk: Dictionary) -> String:
+	var id := str(tk.get("id", ""))
+	for l in lights_of(rec):
+		if id != "" and l is Dictionary and str(l.get("on", "")) == id and LIGHTS.has(str(l.get("k", ""))):
+			return str(l.k)
+	return ""
 
 # The lights in a character's gear, for the player's Light button (the user, 2026-12-10: "the
 # player's light source should be based on their carried gear"): [{"k": a LIGHTS kind, "name": as
@@ -2097,12 +2110,15 @@ static func gear_lights(ch: Dictionary) -> Array:
 				out.append({"k": "hood", "name": name + ", hood down", "n": 0})
 	for sp in ch.get("spells", []) if ch.get("spells") is Array else []:
 		if sp is Dictionary and str(sp.get("name", "")).strip_edges().to_lower() == "light":
-			out.append({"k": "spell", "name": "Light (cantrip)", "n": 0})
+			out.append({"k": "light", "name": "Light (cantrip)", "n": 0})
 			break
 	for sp in ch.get("spells", []) if ch.get("spells") is Array else []:
 		if sp is Dictionary and str(sp.get("name", "")).strip_edges().to_lower() == "daylight":
 			out.append({"k": "daylight", "name": "Daylight (cast)", "n": 0})
 			break
+	var fl = ch.state.get("flame") if ch.get("state") is Dictionary else null  # a Continual Flame on what they hold, covered now
+	if fl is Dictionary and LIGHTS.has(str(fl.get("k", ""))):
+		out.append({"k": str(fl.k), "name": "Continual Flame", "n": 0})
 	# A Flame Tongue ablaze, a Sun Blade out; a Mace of Disruption shines while it's held (both years, as the cantrip).
 	out.append_array(_glowing(ch))
 	for it in ch.get("items", []) if ch.get("items") is Array else []:

@@ -408,6 +408,7 @@ func _light(y: String) -> void:
 	ok("…burnt down: out, one torch fewer", str(me.light) == "" and qty.call("to") == 1 and GearUse.light_of(c).is_empty(), [me, Play.item(c, "to")])
 	clock.call(-60)
 	ok("…the DM takes the time back: lit, and there again", str(me.light) == "torch" and qty.call("to") == 2, [me, Play.item(c, "to")])
+	net._lit_on = "%s|%s" % [net.shared_file, me.get("id", "")]  # (blade_light, on a player's own device: the token last looked at)
 	me.light = ""
 	clock.call(3600)
 	ok("…put out by the DM: it doesn't burn on", qty.call("to") == 2 and GearUse.light_of(c).is_empty(), Play.item(c, "to"))
@@ -451,8 +452,8 @@ func _light_costs(net, y: String) -> void:
 	await lit.call("torch")
 	ok("…a second one the same turn: not lit", str(me.light) == "", net.my_turn())
 	net.turn = {}
-	await lit.call("spell")
-	ok("…the Light cantrip takes the action, and counts as a spell cast", str(me.light) == "spell" and net.my_turn().get("action", false) == true and (net.my_turn().get("spells", []) as Array).size() == 1, net.my_turn())
+	await lit.call("light")
+	ok("…the Light cantrip takes the action, and counts as a spell cast", str(me.light) == "light" and net.my_turn().get("action", false) == true and (net.my_turn().get("spells", []) as Array).size() == 1, net.my_turn())
 	net.fight.cur = "gob"
 	await lit.call("torch")
 	ok("…not your turn: not lit", str(me.light) == "", me)

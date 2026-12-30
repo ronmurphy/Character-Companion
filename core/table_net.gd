@@ -1271,6 +1271,7 @@ func _clock_go(c: Dictionary) -> void:
 	_clock_keep(_clock_dev)
 	_to_all({"t": "clock", "c": clock})
 	_clock_moved(was)
+	load("res://core/shine.gd").burn_down(self)
 
 # A guest's copy; on the DM's own device it's kept too, for the next table (_clock_to_table).
 func _clock_in(raw) -> void:
@@ -1395,13 +1396,15 @@ func _clock_tick() -> void:
 	var fighting := _clock_fighting()
 	# Your token's light went out some other way (the DM's Light tool, another map): what burnt it stops burning.
 	var burns: Dictionary = GearUse.light_of(ch)
-	if not burns.is_empty() and table_tokens().any(func(tk): return tk is Dictionary and _mine_tk(tk) and Walls.token_light(tk) == ""):
+	# On the token last looked at: a new map's has none yet (blade_light lights it). A spell's: core/shine.gd tick.
+	if not burns.is_empty() and str(burns.get("k", "")) != "light" and table_tokens().any(func(tk): return tk is Dictionary and _mine_tk(tk) and Walls.token_light(tk) == "" and _lit_on == "%s|%s" % [shared_file, tk.get("id", "")]):
 		GearUse.light_off(ch)
 		burns = {}
 	var news := Clock.stamp(ch, c, fighting)
 	var back := Clock.time_back(ch, c)
 	var over := Clock.run_out(ch, c, fighting)
 	_light_after(burns)
+	_light_ages()
 	if back.is_empty() and over.is_empty():
 		if news:
 			_saved()  # when it began, and the time by now: kept if the app is closed
@@ -1417,6 +1420,20 @@ func _clock_tick() -> void:
 		var one: bool = over.size() == 1
 		say("time_up", "Time's up: %s ended%s." % [" and ".join(over.map(func(r): return str(r.name))), (" after " + Clock.long(int(over[0].s))) if one else ""], 12.0)
 	_clock_told()
+
+# The minutes left of my lights, shown on the sheet's row and on the map's Light button: drawn again as they change.
+var _light_times := []
+
+func _light_ages() -> void:
+	var now: Array = load("res://core/shine.gd").times(ch)
+	if now == _light_times:
+		return
+	_light_times = now
+	light_aged.emit()
+	if is_inside_tree():
+		for sh in get_tree().get_nodes_in_group("cc_sheets"):
+			if sh.has_method("lights_aged") and is_same(sh.ch, ch):
+				sh.lights_aged()
 
 # Your torch burnt down, or the time came back: your token's light with it.
 func _light_after(was: Dictionary) -> void:
@@ -2597,12 +2614,27 @@ func clash_end(c: Dictionary) -> void:
 	if str(c.id) != "":
 		veil_off(str(c.id))
 	if mon == "" and str(c.dev) != "" and str(c.dev) != my_id():
-		_route(str(c.dev), {"t": "put_out", "spell": str(c.n), "by": "Darkness" if c.end == "light" else "Daylight"})
+		_route(str(c.dev), {"t": "put_out", "spell": str(c.n), "by": "Darkness" if c.end == "light" else "Daylight", "glow": str(c.get("glow", ""))})
+	if str(c.get("glow", "held")) != "held":  # one of the map's lights: off now, its caster away or not
+		var rec := host_rec()
+		rec["lights"] = Walls.lights_of(rec).filter(func(l): return not (l is Dictionary) or str(l.get("id", "")) != str(c.glow))
+		MP.touch(rec)
+		_saved()
+		walls_changed(rec)
+		map_changed.emit()
 	log_put({"k": "fight", "text": "%s %s" % ["%s's %s" % [who, c.n] if who != "" else "The " + str(c.n), "goes out in the Darkness." if c.end == "light" else "is gone: Daylight ended it."], "at": Time.get_unix_time_from_system()})
 
 # Mine was, by another spell on the map: I stop concentrating on it.
-func _put_out_in(spell: String, by: String) -> void:
+func _put_out_in(spell: String, by: String, glow := "") -> void:
 	var Play = load("res://core/play.gd")
+	if glow != "" and not ch.is_empty() and not is_dm_profile(ch):  # a Light or a Flame of mine
+		var gone: String = load("res://core/shine.gd").dispelled(self, ch, glow)
+		if gone != "":
+			_saved()
+			if is_inside_tree():
+				_tell_sheets(0)
+			say("light", "%s ended your %s." % [by, gone], 8.0)
+		return
 	if ch.is_empty() or is_dm_profile(ch) or load("res://core/srd_spells.gd").called(Play.concentration(ch)) != spell:
 		return
 	Play.end_concentration(ch)
@@ -3776,7 +3808,7 @@ func _combat_in(from: String, m: Dictionary) -> void:
 			if m.get("d") is Dictionary:
 				_dispel_in(m.d, from)
 		"put_out":
-			_put_out_in(str(m.get("spell", "")).left(60), "Daylight" if str(m.get("by", "")) == "Daylight" else "A Darkness")
+			_put_out_in(str(m.get("spell", "")).left(60), "Daylight" if str(m.get("by", "")) == "Daylight" else "A Darkness", str(m.get("glow", "")).left(24))
 		"dispel_left":
 			if m.get("d") is Dictionary and is_inside_tree():
 				for sh in get_tree().get_nodes_in_group("cc_sheets"):
@@ -4969,6 +5001,7 @@ func _fix_part(id: String, rec: Dictionary, back: int, why: String, how: Diction
 # XP, coins and items, through the host like notes; on their device they go onto the sheet and a
 # card shows them (ui/reward_card.gd). Kept on the DM's profile (state.rewards) until given out.
 signal clock_changed  # the game clock moved, or the DM set it
+signal light_aged  # a light of mine has another time left to show (core/shine.gd badge)
 signal rewards_changed
 signal rewards_ready(id: String)  # a fight ended: the DM's map opens the drawer
 const Rewards := preload("res://core/rewards.gd")
@@ -9940,6 +9973,7 @@ func _check_me() -> void:
 	_died_watch(my_down())
 	_turning_watch()
 	blade_light(ch)
+	load("res://core/shine.gd").tick(self)
 	var me := _me_now()
 	_aura_check()
 	if me == _sent_me or (role == "guest" and not status.begins_with("At ")):
@@ -10874,6 +10908,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 		"door_do":
 			if p.state == "in":
 				_door_in(m)
+		"glow":
+			if p.state == "in":
+				load("res://core/shine.gd").take(self, str(p.device), m)
 		"veil_off":
 			if p.state == "in":
 				_veil_gone(str(p.device), str(p.device) == dm_device(), str(m.get("id", "")), str(m.get("k", "")))
@@ -11405,6 +11442,7 @@ func light_my_token(kind: String, from := "") -> void:
 	var burns: Dictionary = GearUse.light_of(ch)
 	if k == "":
 		GearUse.light_off(ch)
+		GearUse.cover(ch)
 	elif from != "":
 		GearUse.light_on(ch, k, from)
 	if burns != GearUse.light_of(ch):
@@ -11421,6 +11459,8 @@ func light_my_token(kind: String, from := "") -> void:
 		_saved()
 		_send_tokens()
 		map_changed.emit()
+	if k == "light" and from != "":
+		load("res://core/shine.gd").tick(self)  # the one before it, elsewhere: off the map now
 
 # Your Flame Tongue ablaze or your Sun Blade out: its light is your token's by itself, unless you carry one that
 # reaches further; put out, what shone before it shines again. The sheet asks after each change (ui/sheet.gd _changed),
@@ -11428,6 +11468,7 @@ func light_my_token(kind: String, from := "") -> void:
 var _glow := ""  # the blade's, as last looked
 var _under := ""  # what your token carried when the blade was lit, if it doesn't burn down (a Light spell, the DM's lantern)
 var _lit_on := ""  # the map and the token last looked at
+var _light_miss := 0  # looks in a row that found your spell's light gone from your token (core/shine.gd)
 
 func blade_light(of: Dictionary) -> void:
 	if role == "" or is_dm() or not is_same(of, ch):
@@ -11456,7 +11497,7 @@ func blade_light(of: Dictionary) -> void:
 		return
 	var was := _glow
 	_glow = now
-	var burns := str(GearUse.light_of(of).get("k", ""))
+	var burns := _burns(of)
 	if now != "" and (mine == "" or mine == was or int(Walls.LIGHTS[mine][1]) < int(Walls.LIGHTS[now][1])):
 		if mine != was:
 			_under = "" if mine == burns else mine
@@ -11467,9 +11508,21 @@ func blade_light(of: Dictionary) -> void:
 
 # The light your own things give now: what burns, or a glowing blade when that reaches as far ("" none).
 func _own_light(of: Dictionary) -> String:
-	var burns := str(GearUse.light_of(of).get("k", ""))
+	var burns := _burns(of)
 	var glow: String = Walls.glow_of(of)
 	return glow if glow != "" and (burns == "" or int(Walls.LIGHTS[glow][1]) >= int(Walls.LIGHTS[burns][1])) else burns
+
+func _burns(of: Dictionary) -> String:
+	var k := str(GearUse.light_of(of).get("k", ""))
+	return k if k != "" else GearUse.flame_of(of)
+
+# A Light or a Flame I cast on the map: put there or taken off (core/shine.gd).
+func shine_do(m: Dictionary) -> void:
+	var msg := m.merged({"t": "glow", "file": shared_file, "char": str(ch.get("id", ""))})
+	if role == "guest" and _tcp != null:
+		_queue(_out, msg)
+	elif role == "host":
+		load("res://core/shine.gd").take(self, my_id(), msg)
 
 func _mine_tk(tk: Dictionary) -> bool:
 	return tk.get("me", false) or (role == "guest" and str(tk.get("owner", "")) == my_id())

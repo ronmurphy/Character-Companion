@@ -294,7 +294,19 @@ Look here before reporting or changing one of these. A choice stands until the o
     stops it. A map in daylight doesn't change.
   - A Darkness stays black, whatever shines on it. Where it meets the light, dim too, of a spell cast at level 2 or lower
     (Moonbeam, Flaming Sphere), that spell ends; where a Daylight's 60 feet meet a Darkness cast at level 3 or lower, the
-    Darkness does. The DM is asked, and nothing ends by itself. A Light cantrip and Continual Flame there are the DM's word.
+    Darkness does. The DM is asked, and nothing ends by itself.
+- **Light and Continual Flame light up as they're cast** (`core/shine.gd`), the user, 2026-12-30: they "should take effect when the
+  caster starts it, within rules (again, magical darkness, etc) and the caster should be able to cancel it by choice or by the time
+  system we have". Where the caster sees and ends it: "your picks" (a sun under the hit points, and the map's Light button).
+  - The caster says where: on something they hold, on something somebody else has (by touch, 5 ft; it goes with that token), or at a
+    spot. In daylight Light asks nothing and is on what they hold.
+  - Light lasts an hour by the DM's clock and ends when it's cast again, both years; 2014's may be ended as an action (End it, not
+    counted in the turn). Without the clock a rest ends it, as other spells of an hour. 2024's can't go on what somebody else wears or
+    carries, so there it's "something a friend then carries". 2014's DEX save of a hostile holder is said, and rolled by the DM.
+  - Continual Flame lasts till it's dispelled, through rests and new maps; the Light button covers it. End it is its caster's word.
+  - A Darkness meets them as it does other spells' light: Light, and a Flame cast at level 2, end when the DM says so; a Flame cast
+    with a slot of level 3 or higher stays.
+  - The DM's Light tool puts either out, and the caster's sheet hears of it. The DM's Undo leaves the players' own lights alone.
 - **A wall spell on the map** (Fire, Thorns, Ice, Stone, Force, Wind, Blade Barrier, Prismatic; `core/spell_walls.gd`), the user,
   2026-12-30: "we just kind of use the no go type blocks (but they can go in to unless the wall actually stops movement)", and
   whoever moves in is warned; "we have to stop seeing and shooting through walls". My readings:

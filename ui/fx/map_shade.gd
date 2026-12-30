@@ -105,6 +105,11 @@ static func light_list(rec: Dictionary, toks: Array, feet: float, dm := false) -
 	for l in Walls.lights_of(rec) + Things.lights(rec):
 		if l is Dictionary and Walls.LIGHTS.has(str(l.get("k", ""))) and l.get("at") is Array:
 			var sz: Array = Walls.LIGHTS[str(l.k)]
+			if str(l.get("on", "")) != "":  # a Light spell on what somebody has: it goes with them (core/shine.gd)
+				for tk in toks:
+					if tk is Dictionary and tk.has("c") and str(tk.get("id", "")) == str(l.on) and (dm or not veiled(tk)) and not (host and not net.present(tk)):
+						out.append({"at": mid(tk), "bright": sz[0] / feet, "dim": sz[1] / feet, "held": true})
+				continue
 			out.append({"at": Vector2(float(l.at[0]), float(l.at[1])), "bright": sz[0] / feet, "dim": sz[1] / feet})
 	for tk in toks:
 		if tk is Dictionary and tk.has("c") and Walls.token_light(tk) != "" and (dm or not veiled(tk)) and not (host and not net.present(tk)):

@@ -3082,6 +3082,8 @@ static func time_up(ch: Dictionary, due: Array) -> Dictionary:
 static func time_up_back(ch: Dictionary, undo: Dictionary) -> void:
 	for x in U.ag(undo, "items").filter(func(i): return str(i.get("kind", "")) == "light"):
 		load("res://core/gear_use.gd").burnt_out(ch, x, true)
+	for x in U.ag(undo, "items").filter(func(i): return str(i.get("kind", "")) == "glow"):
+		x["up"] = false  # on the map again (core/shine.gd tick)
 	undo_end_of_fight(ch, undo)
 	var st := _state(ch)
 	if undo.get("bard") is Dictionary and inspired_raw(ch).is_empty():

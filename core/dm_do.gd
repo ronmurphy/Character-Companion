@@ -1213,7 +1213,7 @@ static func _act(c: Dictionary, s: Dictionary) -> Dictionary:
 			rec["lights"] = was.duplicate(true) + [s.light.duplicate(true)]
 			m.walls_saved()
 			return {"undo": func():
-				rec["lights"] = was
+				rec["lights"] = load("res://core/shine.gd").undone(Walls.lights_of(rec), was)
 				m.walls_saved()}
 		"map_note":
 			var Notes = load("res://ui/map_notes.gd")

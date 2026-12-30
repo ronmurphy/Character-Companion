@@ -31,6 +31,7 @@ const MapNotes := preload("res://ui/map_notes.gd")
 const MPhoto := preload("res://core/map_photo.gd")
 const Veils := preload("res://core/veils.gd")
 const Lying := preload("res://core/lying.gd")
+const Shine := preload("res://core/shine.gd")
 const SpellWalls := preload("res://core/spell_walls.gd")
 const WallCopy := preload("res://ui/wall_copy.gd")
 const Furnish := preload("res://ui/map_furnish.gd")
@@ -569,6 +570,8 @@ func press_at(p: Vector2) -> void:
 		_grab_end(press)
 	if tool == "light":
 		_light_grab = _light_near(press)
+		if _light_grab >= 0 and Shine.cast_one(Walls.lights_of(mv.current())[_light_grab]):
+			_light_grab = -1  # a player's spell stays where they cast it
 		_light_moved = false
 	if tool == "things":
 		Furnish.close(mv)
@@ -1665,7 +1668,7 @@ func _light_near(at: Vector2) -> int:
 	var ls := Walls.lights_of(mv.current())
 	for i in ls.size():
 		var l = ls[i]
-		if l is Dictionary and l.get("at") is Array:
+		if l is Dictionary and l.get("at") is Array and str(l.get("on", "")) == "":
 			var d := at.distance_to(Vector2(float(l.at[0]), float(l.at[1])))
 			if d < bd:
 				bd = d
@@ -1681,6 +1684,8 @@ func _light_spot(at: Vector2) -> Array:
 func _light_tap(p: Vector2, sq: Vector2) -> void:
 	var rec: Dictionary = mv.current()
 	var near := _light_near(sq)
+	if near >= 0 and _cast_out(near):
+		return
 	if near >= 0:
 		_push()
 		var k := str(Walls.lights_of(rec)[near].get("k", ""))
@@ -1691,9 +1696,14 @@ func _light_tap(p: Vector2, sq: Vector2) -> void:
 	var ti: int = mv._token_at(p)
 	if ti >= 0:
 		var tk: Dictionary = mv._tokens()[ti]
+		if Walls.light_on_it(rec, tk) != "":
+			var ls := Walls.lights_of(rec)
+			_cast_out(ls.find(ls.filter(func(l): return str(l.get("on", "")) == str(tk.get("id", "")))[0]))
+			return
 		_push()
 		var had := Walls.token_light(tk)
-		tk["light"] = "" if had == light_kind else light_kind
+		tk["light"] = "" if had == light_kind or Shine.NAMES.has(had) else light_kind  # (a player's Light spell: out, whichever kind is picked)
+		had = str(Shine.NAMES.get(had, had))
 		mv._changed()
 		_saved()
 		_show_tip(("%s puts out the %s." % [str(tk.get("name", "")), had]) if tk.light == "" else ("%s carries a %s." % [str(tk.get("name", "")), light_kind]))
@@ -1714,6 +1724,18 @@ func _light_tap(p: Vector2, sq: Vector2) -> void:
 		_show_tip("A %s here. It's Daylight: pick Dim or Dark below to see it light the map." % light_kind)
 	else:
 		_show_tip("A %s here. Tap it to put it out; drag it to move it." % light_kind)
+
+# A Light or a Continual Flame a player cast there: out, and their sheet hears of it (core/shine.gd). Not one of the DM's
+# own, so no Undo: false for those.
+func _cast_out(i: int) -> bool:
+	var rec: Dictionary = mv.current()
+	var l: Dictionary = Walls.lights_of(rec)[i]
+	if not Shine.cast_one(l):
+		return false
+	Walls.lights_of(rec).remove_at(i)
+	mv.walls_saved()
+	_show_tip("%s's %s is out." % [str(l.get("who", "")) if str(l.get("who", "")) != "" else "A player", Shine.NAMES[str(l.k)]])
+	return true
 
 # ---------- Handles: a wall's end dragged ----------
 
@@ -1825,6 +1847,8 @@ func undo() -> void:
 						toks_back = true
 				if toks_back:
 					mv._changed()
+			"lights":
+				rec["lights"] = Shine.undone(Walls.lights_of(rec), was.lights)
 			_:
 				rec[k] = was[k]
 	_stop_run()
