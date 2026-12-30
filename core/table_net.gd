@@ -45,6 +45,7 @@ const Reminders := preload("res://core/reminders.gd")
 const Lasting := preload("res://core/lasting.gd")
 const Bodies := preload("res://core/bodies.gd")
 const Walls := preload("res://core/walls.gd")
+const StartArea := preload("res://core/start_area.gd")
 const Look := preload("res://core/look.gd")
 const Things := preload("res://core/things.gd")
 const Veils := preload("res://core/veils.gd")
@@ -6974,6 +6975,9 @@ func _turn_back() -> bool:
 	var step := {}
 	while not _fight_undo.is_empty():
 		step = _fight_undo.pop_back()
+		var up := str(step.f.get("cur", ""))
+		if role == "host" and _tokens_for_guests(host_rec()).any(func(tk): return str(tk.get("id", "")) == up):
+			Fight.again(fight, up)  # out of its room as that turn ended: in it again
 		if step.get("g") is Dictionary:
 			Fight.unstep(fight, step.f, step.g)
 		if str(step.get("fell", "")) != "":
@@ -7059,7 +7063,11 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if JSON.stringify(held) != was_held or o in SPELL_OPS:
 				_fight_send()
 			return
+	var up: Dictionary = Fight.entry(fight, str(fight.get("cur", ""))) if in_fight() else {}
 	_fight_apply_one(from, op, tokens)
+	# A player out of the fight's room when their turn ended: out of the fight now (Fight.follow_tokens, on_turn).
+	if up.get("off", false) and in_fight() and str(fight.get("cur", "")) != str(up.id):
+		_fight_follow()
 
 # The waiting fight an op is for: the entry it names, else the player's own; -1: the running one's.
 func _held_index(op: Dictionary, from: String) -> int:
@@ -7965,7 +7973,7 @@ func _fight_send() -> void:
 	if role != "guest":
 		_harm_tidy()
 	if role == "host":
-		_to_all({"t": "fight", "f": fight, "held": held})
+		_to_all({"t": "fight", "f": fight, "held": held}.merged({"over": _walked_over} if _walked_over.size() else {}))
 		if _pace_check():
 			_send_players()
 			_walk_here()
@@ -8032,6 +8040,7 @@ func _fight_follow() -> void:
 	var rd_was := int(fight.get("round", 0))
 	var fights: Array = [fight] + held
 	var any := false
+	var off_was: bool = my_entry().get("off", false)
 	var lefts := []  # [the fight, the entry]
 	var joined := []
 	# Twice: one who walked from one fight's room into another's leaves the first, then joins the
@@ -8047,7 +8056,8 @@ func _fight_follow() -> void:
 			var left := []
 			# Its room gone: those in it stay, and nobody walks in or out (the room can't say).
 			var inside := (func(tk): return before.has(str(tk.get("id", "")))) if Fight.area_gone(area, rooms) else (func(tk): return Fight.in_area(area, rooms, tk))
-			if Fight.follow_tokens(f, toks, my_id(), inside, left, busy, _down_ids(), house_rule("mon_init")):
+			if Fight.follow_tokens(f, toks, my_id(), inside, left, busy, _down_ids(), house_rule("mon_init"),
+					str(f.get("cur", "")) if is_same(f, fight) and int(f.get("round", 0)) > 0 else ""):
 				any = true
 				for x in left:
 					lefts.append([f, x])
@@ -8061,8 +8071,6 @@ func _fight_follow() -> void:
 	var split := _clear_split_aims()
 	for lx in lefts:
 		_fight_log("%s walked out of the fight." % str(lx[1].get("name", "?")))
-		if str(lx[1].get("dev", "")) == my_id():
-			_walked_out_note()
 	# A monster joining a fight rolled at once: its initiative in History too (the DM's line).
 	_monster_inits(joined.filter(func(x): return str(x.get("dev", "")) == ""))
 	var lost := func(f): return lefts.any(func(lx): return is_same(lx[0], f))
@@ -8071,6 +8079,7 @@ func _fight_follow() -> void:
 		if lost.call(f) and not Fight.has_players(f):
 			held.erase(f)
 			_close_fight(f, "Nobody's left in %s: it's over." % Fight.label(f))
+	var over: Array = lefts.filter(func(lx): return not Fight.has_players(lx[0])).map(func(lx): return str(lx[1].get("dev", "")))
 	if lost.call(fight) and not Fight.has_players(fight):
 		_end_fight("Nobody's left in the fight: it's over.")
 	else:
@@ -8085,14 +8094,35 @@ func _fight_follow() -> void:
 		_saved()
 		_send_tokens()  # its own follow finds nothing new
 		map_changed.emit()
+	_walked_over = over
 	_fight_send()
+	_walked_over = []
+	if lefts.any(func(lx): return str(lx[1].get("dev", "")) == my_id()):
+		_walked_out_note(my_id() in over)
+	elif my_entry().get("off", false) and not off_was:
+		_edge_note()
 
 func _mine_in(list) -> bool:
 	return list is Array and list.any(func(x): return x is Dictionary and str(x.get("dev", "")) == my_id())
 
-# This device's player walked out of the fight's room.
-func _walked_out_note() -> void:
-	say("fight_left", "You walked out of the fight's room, so you're out of the fight. Walk back in to join it again.", 8.0)
+var _walked_over := []  # the devices whose walking out ended their fight, for the message that says so (_fight_send)
+
+# This device's player walked out of the fight's room. over: nobody else was in it, so the fight is over (their phone
+# said nothing then: the user's ride, 2026-12-29).
+func _walked_out_note(over := false) -> void:
+	if not over:
+		say("fight_left", "You walked out of the fight's room, so you're out of the fight. Walk back in to join it again.", 8.0)
+		return
+	var text := "You left the fight's area, and no other player is in it: the fight is over."
+	if str(alert.get("kind", "")) == "fight_over" and str(alert.get("text", "")).begins_with("The fight is over."):
+		alert["text"] = text + str(alert.text).trim_prefix("The fight is over.")  # what ended with it, and its Undo, stay
+		changed.emit()
+	else:
+		say("fight_left", text, 8.0)
+
+# …and on their own turn: still in it until that ends.
+func _edge_note() -> void:
+	say("fight_edge", "You're outside the fight's area. You can finish your turn, but you're out of the fight when it ends, unless you come back in first.", 10.0)
 
 # ---------- hiding (core/hide.gd) ----------
 # Hidden with this Stealth total, 0: not any more. The sheets and the maps follow.
@@ -8841,6 +8871,7 @@ func make_dm(device: String) -> void:
 	_send_players()
 	_all_sheets_to_dm()  # after the list that tells them they are the DM
 	say("back", "%s is the DM now%s." % [who, ", with their own house rules" if own_rules else ""], 4)
+	_start_send()
 	changed.emit()
 	map_changed.emit()
 
@@ -9840,6 +9871,7 @@ func let_in(id: int, yes: bool, as_dm := false) -> void:
 		make_dm(str(p.device))
 	elif str(p.device) == dm_device() and str(p.device) != my_id():
 		_all_sheets_to_dm()  # the DM (made so on their character's sheet) back after a restart: every sheet again (Antigravity's review)
+		_start_send()
 	for nm in _note_wait.get(str(p.device), []):
 		_send_to(p, nm)  # notes that came while they were away
 	_note_wait.erase(str(p.device))
@@ -9861,6 +9893,7 @@ func share(rec: Dictionary) -> void:
 	if str(alert.get("kind", "")) == "fight_saved":
 		dismiss()  # another map's saved fight: asked again when it's back
 	_fight_ask()
+	var old := _start_old(rec)
 	_add_host_token(rec)
 	for id in peers:
 		if peers[id].state == "in":
@@ -9868,6 +9901,8 @@ func share(rec: Dictionary) -> void:
 	for id in peers:
 		if peers[id].state == "in":
 			_send_map_to(peers[id])
+	_start_open = f if old.size() and not in_fight() and not testing() else ""
+	_start_send()
 	map_changed.emit()
 
 func host_rec() -> Dictionary:
@@ -9885,12 +9920,12 @@ func walls_changed(rec: Dictionary) -> void:
 	var rooms: Array = Walls.rooms_of(rec)
 	if role == "host" and file == shared_file:
 		_lift_seen(rec)  # a door opened, a light put down, Explore switched on: what the players see now
-		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "things": Things.of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])), "rough": Walls.clean_nogo(rec.get("rough", [])),
+		var msg := {"t": "walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "things": Things.of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])), "rough": Walls.clean_nogo(rec.get("rough", [])), "start": Walls.clean_nogo(rec.get("start", [])),
 			"explore": rec.get("explore", false) == true, "ways": rec.get("ways", false) == true, "seen": Walls.clean_seen(rec.get("seen")), "fog_areas": Walls.clean_fog_areas(Walls.fog_areas_of(rec)), "fog_see": Walls.fog_see(rec),
 			"wall_tex": Walls.wall_tex(rec), "door_tex": Walls.door_tex(rec), "veils": Veils.clean(Veils.of(rec))}  # (a DM's dm_walls never has them: the host's own)
 		_to_all(msg)
 	elif role == "guest" and is_dm() and file == shared_file:
-		var msg := {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "things": Things.of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])), "rough": Walls.clean_nogo(rec.get("rough", [])),
+		var msg := {"t": "dm_walls", "file": file, "walls": walls, "rooms": rooms, "fog": Walls.fog_on(rec), "light": Walls.place(rec), "lights": Walls.lights_of(rec), "things": Things.of(rec), "dv": Walls.dv_mode(rec), "nogo": Walls.clean_nogo(rec.get("nogo", [])), "rough": Walls.clean_nogo(rec.get("rough", [])), "start": Walls.clean_nogo(rec.get("start", [])),
 			"explore": rec.get("explore", false) == true, "ways": rec.get("ways", false) == true, "fog_areas": Walls.clean_fog_areas(Walls.fog_areas_of(rec)), "fog_see": Walls.fog_see(rec),
 			"wall_tex": Walls.wall_tex(rec), "door_tex": Walls.door_tex(rec)}
 		# What's lifted only when the DM changed it (Cover it all again, Undo): else the host keeps
@@ -10028,7 +10063,7 @@ func _add_host_token(rec: Dictionary) -> void:
 		rec["tokens"] = []
 	if rec.tokens.any(func(x): return x is Dictionary and x.get("me", false)):
 		return
-	var sq := _free_square(rec)
+	var sq := _new_square(rec)
 	rec.tokens.append({"name": char_name(ch), "color": load("res://ui/map_view.gd").COLORS[0], "c": sq.x, "r": sq.y, "me": true, "frame": my_frame(ch), "id": new_id()})
 	MP.touch(rec)
 	_saved()
@@ -10061,6 +10096,121 @@ static func _free_square(rec: Dictionary) -> Vector2i:
 					return sq
 	return Vector2i.ZERO
 
+# …in the start area, when the DM painted one on this map (one to a square, else beside it). me: a token already on it.
+func _new_square(rec: Dictionary, me := {}) -> Vector2i:
+	var q = StartArea.spot(rec, StartArea.taken(rec.get("tokens", []).filter(func(x): return x is Dictionary and not is_same(x, me) and present(x))))
+	return q if q != null else (_free_square(rec) if me.is_empty() else StartArea.at(me))
+
+# ---------- the start area: tokens from another night (core/start_area.gd) ----------
+# A map with one is put up and players' tokens are still on it from before: the DM is asked, Start area or Leave them
+# (the user's pick, 2026-12-29). Those not back yet go there as they join. Not in a fight, nor in a play test.
+var start_due := {}  # the DM's device: the question waiting ({file}); ui/table_banner.gd shows it
+var _start_open := ""  # the host: the map it's about, till it's answered
+var _start_late := {}  # the host: map file → {device: true}, to go there as they join
+var _start_was := {}  # the host: {file, was: {token id: [c, r]}}, for the Undo
+
+func _start_party(rec: Dictionary) -> Array:
+	var dmd := dm_device()
+	return (rec.get("tokens", []) if rec.get("tokens") is Array else []).filter(func(tk): return StartArea.is_player(tk) and str(tk.get("owner", "")) != dmd \
+		and not is_tester(str(tk.get("owner", ""))) and not (tk.get("me", false) and is_dm_profile(ch)))
+
+func _start_old(rec: Dictionary) -> Array:
+	return [] if StartArea.of(rec).is_empty() else StartArea.outside(rec, _start_party(rec))
+
+func _start_comes(rec: Dictionary, tk: Dictionary) -> bool:
+	var late: Dictionary = _start_late.get(shared_file, {})
+	return late.erase(str(tk.get("owner", ""))) and not in_fight() and StartArea.outside(rec, [tk]).size() > 0
+
+# The host: the question to whoever is the DM now.
+func _start_send() -> void:
+	if role == "host" and _start_open != "" and _start_open == shared_file:
+		_start_tell({"k": "ask", "file": shared_file})
+
+func _start_tell(m: Dictionary) -> void:
+	if dm_device() == my_id():
+		_start_in(m)
+		return
+	for id in peers:
+		if peers[id].state == "in" and str(peers[id].device) == dm_device():
+			_send_to(peers[id], m.merged({"t": "start_area"}))
+
+# The DM's device: the question, or what came of it.
+func _start_in(m: Dictionary) -> void:
+	if str(m.get("k", "")) == "ask":
+		start_due = {"file": str(m.get("file", ""))}
+		return
+	var n := int(m.get("n", 0))
+	var b := int(m.get("b", 0))
+	var late := int(m.get("late", 0))
+	var text := "%d player%s moved to the start area." % [n, "" if n == 1 else "s"] if n > 0 else ("" if late > 0 else "They're all in the start area already.")
+	if b > 0:
+		text += " It has no room for %d of them: %s beside it." % [b, "that one is" if b == 1 else "they're"]
+	if late > 0:
+		text = (text + " Those not here yet go there as they join.") if text != "" else "They go to the start area as they join."
+	say("start_done", text, 12.0, {"undo_start": n > 0 or late > 0})
+
+# Its words, once nothing else is up (and a fight saved on this map has been asked about first).
+func _start_tick() -> void:
+	if in_fight() or not is_dm() or role == "" or str(start_due.get("file", "")) != shared_file:
+		_start_drop()
+		return
+	if not alert.is_empty() or (not saved_here().is_empty() and not _fight_not_now.has(shared_file)):
+		return
+	var rec := {}
+	for r in ch.get("maps", []):
+		if r is Dictionary and MP.map_file(r) == shared_file:
+			rec = r
+	var here := _start_old(rec).filter(func(tk): return role == "guest" or present(tk))
+	var who := "%s is" % str(here[0].get("name", "?")) if here.size() == 1 else ("%d players are" % here.size() if here.size() else "Your players' tokens are")
+	say("start_ask", "%s still where they stood last time. Move them to the start area?" % who)
+
+func _start_drop() -> void:
+	start_due = {}
+	if str(alert.get("kind", "")) == "start_ask":
+		dismiss()
+
+# The DM's answer: "yes" (the brush's Move players here too), "no", or "undo".
+func start_answer(what: String) -> void:
+	_start_drop()
+	if role == "guest":
+		_queue(_out, {"t": "start_go", "what": what, "file": shared_file})
+	elif role == "host":
+		_start_go(what, shared_file)
+
+func _start_go(what: String, file: String) -> void:
+	var rec := host_rec()
+	if rec.is_empty() or file != shared_file:
+		return
+	_start_open = ""
+	if what == "no" or in_fight() or testing():
+		return
+	if what == "undo":
+		_start_late.erase(file)
+		if str(_start_was.get("file", "")) != file:
+			return
+		for tk in rec.get("tokens", []):
+			var at = _start_was.was.get(str(tk.get("id", ""))) if tk is Dictionary else null
+			if at is Array:
+				tk["c"] = at[0]
+				tk["r"] = at[1]
+		_start_was = {}
+	else:
+		for tk in rec.get("tokens", []):
+			if tk is Dictionary and str(tk.get("id", "")) == "":
+				tk["id"] = new_id()
+		var party := _start_party(rec)
+		var got := StartArea.gather(rec, party.filter(present), rec.get("tokens", []).filter(func(tk): return tk is Dictionary and present(tk)), my_id())
+		var late := {}
+		for tk in StartArea.outside(rec, party.filter(func(x): return not present(x))):
+			late[str(tk.owner)] = true
+		_start_late[file] = late
+		_start_was = {"file": file, "was": got.was}
+		_start_tell({"k": "done", "n": got.moved.size(), "b": got.beside, "late": late.size()})
+	MP.touch(rec)
+	_saved()
+	_send_tokens()
+	map_changed.emit()
+
 # Where a token may stop: at, or the free square nearest to it when someone stands there
 # (core/fight.gd in_the_way), or where it is with none near.
 func _clear_square(rec: Dictionary, tk: Dictionary, at: Vector2i) -> Vector2i:
@@ -10087,8 +10237,11 @@ func _add_guest_token(id: int, p: Dictionary) -> void:
 				tk["frame"] = str(p.get("frame", ""))
 				_set_down(tk, str(p.get("ds", "")), int(p.get("de", -1)))
 				_saved()
-			# Someone stopped on its square while it was off the map ("Not here"): beside them.
+			# Someone stopped on its square while it was off the map ("Not here"): beside them, or in the start area
+			# still when it stood there. (The DM's Start area, said while they were off the map: there too.)
 			var back := _clear_square(rec, tk, Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0))))
+			if _start_comes(rec, tk) or (back != StartArea.at(tk) and StartArea.of(rec).has(StartArea.at(tk))):
+				back = _new_square(rec, tk)
 			if back != Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0))):
 				tk.c = back.x
 				tk.r = back.y
@@ -10096,7 +10249,7 @@ func _add_guest_token(id: int, p: Dictionary) -> void:
 				_saved()
 			return
 	var cols: Array = load("res://ui/map_view.gd").COLORS
-	var sq := _free_square(rec)
+	var sq := _new_square(rec)
 	rec.tokens.append({"name": str(p.char), "color": cols[(rec.tokens.size() + 1) % cols.size()], "c": sq.x, "r": sq.y, "owner": str(p.device), "frame": str(p.get("frame", "")), "id": new_id()})
 	_set_down(rec.tokens[-1], str(p.get("ds", "")), int(p.get("de", -1)))
 	_saved()
@@ -10464,6 +10617,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 		"dm_map":
 			if p.state == "in" and str(p.device) == dm_device():
 				_dm_map(m)
+		"start_go":
+			if p.state == "in" and str(p.device) == dm_device():
+				_start_go(str(m.get("what", "")), str(m.get("file", "")))
 		"door_do":
 			if p.state == "in":
 				_door_in(m)
@@ -10483,6 +10639,8 @@ func _host_message(id: int, m: Dictionary) -> void:
 					host_rec()["things"] = Things.clean(m.get("things"))
 				if m.has("rough"):  # (the same)
 					host_rec()["rough"] = Walls.clean_nogo(m.get("rough"))
+				if m.has("start"):
+					host_rec()["start"] = Walls.clean_nogo(m.get("start"))
 				host_rec()["wall_tex"] = Walls.wall_tex(m)
 				host_rec()["door_tex"] = Walls.door_tex(m)
 				if m.has("ways"):  # the DM's "Water or climbing here" (core/fits.gd ways)
@@ -11527,6 +11685,9 @@ func _guest_message(m: Dictionary) -> void:
 			if is_dm():
 				_take_sheet(str(m.get("device", "")), m)
 				sheets_changed.emit()
+		"start_area":
+			if is_dm():
+				_start_in(m)
 		"tokens":
 			_got_tokens(str(m.get("file", "")), m.get("tokens", []), int(m.get("feet", 0)))
 		"walls":
@@ -11543,6 +11704,8 @@ func _guest_message(m: Dictionary) -> void:
 					r["nogo"] = Walls.clean_nogo(m.get("nogo", []))
 					if m.has("rough"):  # (the same)
 						r["rough"] = Walls.clean_nogo(m.get("rough"))
+					if m.has("start"):
+						r["start"] = Walls.clean_nogo(m.get("start"))
 					r["wall_tex"] = Walls.wall_tex(m)
 					r["door_tex"] = Walls.door_tex(m)
 					r["explore"] = m.get("explore", false) == true
@@ -11613,6 +11776,7 @@ func _guest_message(m: Dictionary) -> void:
 		"fight":
 			var was := fight
 			var was_held := held
+			var off_was: bool = my_entry().get("off", false)
 			fight = m.get("f", {}) if m.get("f") is Dictionary else {}
 			held = (m.get("held", []) as Array).filter(func(x): return x is Dictionary).slice(0, 500) if m.get("held") is Array and in_fight() else []
 			_free_fight_check()
@@ -11631,6 +11795,10 @@ func _guest_message(m: Dictionary) -> void:
 			if in_fight() and str(was.get("id", "")) == str(fight.get("id", "")) and my_entry().is_empty() and _mine_in(was.get("list")) \
 					and _mine_in(fight.get("went")):
 				_walked_out_note()  # out of the room: out of the fight
+			elif m.get("over") is Array and my_id() in m.over:
+				_walked_out_note(true)
+			elif my_entry().get("off", false) and not off_was:
+				_edge_note()
 		"pics":
 			pics = m.get("pics", {}) if m.get("pics") is Dictionary else {}
 			map_changed.emit()
@@ -11881,7 +12049,9 @@ func stop() -> void:
 	_retry = {}
 	away = {}
 	_host_away = false
-	if alert.get("kind", "") in ["lost", "back", "left", "hostaway", "fight_saved"]:
+	_start_open = ""
+	start_due = {}
+	if alert.get("kind", "") in ["lost", "back", "left", "hostaway", "fight_saved", "start_ask", "start_done"]:
 		alert = {}  # the saved fight's question too: it can't be answered off the table (it stayed up)
 	pics = {}
 	shared_file = ""
@@ -12003,6 +12173,8 @@ func _process(_d: float) -> void:
 		_frozen_here()  # another message took its place and has gone: the Freeze's strip comes back
 	if alert.is_empty() and not _fight_offers.is_empty():
 		_fight_ask()  # the same for the saved fight's question
+	if not start_due.is_empty():
+		_start_tick()
 	_hush_tick()
 	if role != "":
 		_check_me()

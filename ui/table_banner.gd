@@ -5,6 +5,7 @@
 #   left   (host) a player left or dropped off, for a few seconds
 #   back   back at the table / a player is back, for a few seconds
 #   hostaway  the host's screen went off or it's in another app: waiting, with Leave the table
+#   start_ask  (the DM) players' tokens from another night, and a start area on the map: Start area or Leave them
 #   fight_saved  (the DM) a fight saved on this map, everyone in it back: Pick it up or Not now (core/table_net.gd fight_resume)
 #   time_up      the game clock ended something on this character: Keep it (core/table_net.gd _clock_tick)
 #   rest_ask     (the DM) a player rested: +8 hours (or +1 hour) on the clock, or Not now
@@ -135,6 +136,24 @@ func _build(a: Dictionary) -> void:
 				net.fight_not_now(), true)
 		no.name = "FightBackNo"
 		row.add_child(K.center_v(K.VB(6, [yes, no])))
+	elif kind == "start_ask":
+		# Players' tokens from another night on a map with a start area (core/table_net.gd start_answer).
+		var yes := _button("Start area", t, func():
+			if net != null:
+				net.start_answer("yes"))
+		yes.name = "StartYes"
+		var no := _button("Leave them", t, func():
+			if net != null:
+				net.start_answer("no"), true)
+		no.name = "StartNo"
+		row.add_child(K.center_v(K.VB(6, [yes, no])))
+	elif kind == "start_done" and a.get("undo_start", false):
+		var u := _button("Undo", t, func():
+			if net != null:
+				net.start_answer("undo")
+				net.dismiss())
+		u.name = "StartUndo"
+		row.add_child(K.center_v(u))
 	_card = K.P({"fill": Color(t.bg.fill2, 0.97), "radius": 14, "border": Color(col, 0.7), "bw": 1.5, "shadow": true},
 		row, [14, 10, 12, 10])
 	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE if ice else Control.MOUSE_FILTER_STOP
@@ -143,7 +162,7 @@ func _build(a: Dictionary) -> void:
 		for n in _card.find_children("*", "Control", true, false):
 			n.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# A tap on a passing message closes it (not a question: its buttons answer it).
-	if not bad and not ice and not kind in ["fight_saved", "rest_ask", "rest_offer"]:
+	if not bad and not ice and not kind in ["fight_saved", "start_ask", "rest_ask", "rest_offer"]:
 		K.on_tap(_card, func():
 			if net != null:
 				net.dismiss())

@@ -25,6 +25,7 @@ extends Control
 const K := preload("res://ui/kit.gd")
 const Walls := preload("res://core/walls.gd")
 const Things := preload("res://core/things.gd")
+const StartArea := preload("res://core/start_area.gd")
 const Many := preload("res://ui/map_many.gd")
 const MapNotes := preload("res://ui/map_notes.gd")
 const MPhoto := preload("res://core/map_photo.gd")
@@ -41,7 +42,7 @@ const EDGE := 40.0
 const TOOLS := ["box", "shape", "round", "merge", "", "door", "window", "", "handles", "erase", "undo", "", "snap", "", "light", "things", "fog", "nogo", "note", "", "copy"]
 const SOON := []
 const NAMES := {"box": "Box room", "shape": "Shape room", "round": "Round room", "merge": "Merge rooms", "door": "Door", "window": "Window",
-	"handles": "Handles", "snap": "Snap to grid", "erase": "Erase", "undo": "Undo", "light": "Light", "things": "Furniture", "fog": "Fog", "nogo": "No-go and rough ground", "note": "Note", "copy": "Walls from a colour copy"}
+	"handles": "Handles", "snap": "Snap to grid", "erase": "Erase", "undo": "Undo", "light": "Light", "things": "Furniture", "fog": "Fog", "nogo": "No-go, rough ground and start area", "note": "Note", "copy": "Walls from a colour copy"}
 const HOW := {
 	"box": "Drag from corner to corner: four walls and a room.",
 	"shape": "Tap corner after corner. Back to the first corner closes the room; End the wall (by the last corner) leaves it a wall.",
@@ -56,7 +57,7 @@ const HOW := {
 	"light": "Tap a token: it carries the light picked below (again: out). Tap the floor: the light stays there; tap it to put it out, drag it to move it. Tap a campfire or a fireplace: out, or lit again.",
 	"note": "Tap the map: a note there that only you see (never on the players' maps). Drag a note to move it; tap it to change it, delete it or hide them all.",
 	"copy": "The walls an AI's colour copy shows. Nothing is kept until Use these.",
-	"nogo": "Paint No-go squares (a river, a pit: monsters go round them, only you see the red) or Rough ground (rubble, thorns, shallow water: each square costs everyone double, and everyone sees it).",
+	"nogo": "Pick what to paint below. No-go (a river, a pit): monsters go round it, and only you see the red. Rough ground (rubble, thorns): each square costs everyone double. Start area: the players' tokens start on it, and only you see the green.",
 }
 # The Light tool (the user, 2026-12-10: "walls, doors, light sources"; mockups/shots/app/light-options.jpg).
 const LIGHT_KINDS := ["torch", "lantern", "candle", "brazier"]
@@ -105,7 +106,8 @@ var _pills := []  # [room index, where (squares), shown]
 var nogo_erase := false
 var nogo_brush := 1
 # What the brush paints: "nogo", or "rough" (the user's pick A, 2026-12-25: mockups/shots/app/srd-batch2-options-ground.jpg;
-# core/footing.gd: every square of it costs double).
+# core/footing.gd: every square of it costs double), or "start" (the user's pick A, 2026-12-29: mockups/shots/app/start-area-options.jpg;
+# core/start_area.gd: where the players' tokens start). Each is its key on the map's record.
 var ground := "nogo"
 # Fog areas (Gabe's grove; the user's pick A, 2026-12-15, mockups/shots/app/fog-area-options.jpg):
 # in Explore, the Fog tool draws one with Box, Shape or Round (no walls), picked on its bar.
@@ -1443,7 +1445,30 @@ func _nogo_again() -> void:
 	_nogo_put(set)
 
 func _ground_set() -> Dictionary:
-	return Walls.rough_of(mv.current()) if ground == "rough" else Walls.nogo_of(mv.current())
+	return Walls.nogo_of({"nogo": mv.current().get(ground)})
+
+# How many players the start area is for: those at the table, else the party the DM last had (core/enc_budget.gd); 0: nobody knows.
+func _party_n() -> int:
+	var net = mv.TableNet.running(mv.get_tree())
+	if net != null and str(net.role) != "" and net.is_dm():
+		var n: int = net.party_list(true).filter(func(d): return not net.is_tester(str(d))).size()
+		if n > 0:
+			return n
+	var p: Dictionary = load("res://core/enc_budget.gd").party(null)
+	return int(p.players) if str(p.from) != "" else 0
+
+# The players' tokens on this map that aren't in its start area, while it's the table's and no fight is on.
+func _strays() -> int:
+	var net = mv.TableNet.running(mv.get_tree())
+	if net == null or str(net.role) == "" or not net.is_dm() or net.in_fight() or not mv._table_map(mv.current()):
+		return 0
+	return net._start_old(mv.current()).filter(func(tk): return net.role == "guest" or net.present(tk)).size()
+
+func _bring_here() -> void:
+	var net = mv.TableNet.running(mv.get_tree())
+	if net != null:
+		net.start_answer("yes")
+		_fog_bar_show.call_deferred()
 
 func _nogo_bar_show() -> void:
 	var t: Dictionary = mv.t
@@ -1466,10 +1491,29 @@ func _nogo_bar_show() -> void:
 		bar = K.VB(6, [K.HB(8, chips.slice(0, 2)), K.HB(8, chips.slice(2))])
 	else:
 		bar = row
-	var cnt := K.L("%d square%s" % [n, "" if n == 1 else "s"], t.fb, 13, t.text2)
+	var says := "%d square%s" % [n, "" if n == 1 else "s"]
+	var ink: Color = t.text2
+	if ground == "start":
+		# One square a player (the user, 2026-12-29: "large enough for all player tokens to fit 1 per square"): in red till it is.
+		var has := StartArea.room(mv.current(), _party_n())
+		says = has.text
+		if has.short > 0:
+			ink = t.danger
+	var cnt := K.L(says, t.fb, 13, ink)
 	cnt.name = "NogoCount"
-	var all := K.VB(6, [K.HB(8, [chip.call("No-go", ground == "nogo", _ground_pick.bind("nogo"), "GroundNogo"),
-		chip.call("Rough ground", ground == "rough", _ground_pick.bind("rough"), "GroundRough"), K.center_v(cnt)]), bar])
+	var says_on := K.P({"fill": Color(t.bg.fill2, 0.9), "radius": 10}, cnt, [8, 3, 8, 3])  # readable on any map
+	says_on.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var kinds := [chip.call("No-go", ground == "nogo", _ground_pick.bind("nogo"), "GroundNogo"),
+		chip.call("Rough ground", ground == "rough", _ground_pick.bind("rough"), "GroundRough"),
+		chip.call("Start area", ground == "start", _ground_pick.bind("start"), "GroundStart")]
+	var top: Control = K.HB(8, kinds + [K.center_v(says_on)])
+	var rows := [top, bar]
+	if top.get_combined_minimum_size().x > room:
+		top.remove_child(says_on)  # a phone, or a long count: over the brushes
+		rows = [says_on, top, bar]
+	if ground == "start" and n > 0 and _strays() > 0:
+		rows.append(K.HB(8, [chip.call("Move the players here", false, _bring_here, "StartBring")]))
+	var all := K.VB(6, rows)
 	all.name = "FogBar"
 	_fog_bar = all
 	add_child(all)
@@ -1479,13 +1523,16 @@ func _ground_pick(k: String) -> void:
 	ground = k
 	_fog_bar_show()
 	mv._canvas.queue_redraw()
-	_show_tip("Rough ground: every square costs double, for the players and the monsters. Everyone sees it." if k == "rough" else "No-go: monsters go round these. Players can still walk there, and never see the red.")
+	_show_tip({"rough": "Rough ground: every square costs double, for the players and the monsters. Everyone sees it.",
+		"start": "Start area: the players' tokens start on the green squares, one on each. Only you see them."}.get(k, "No-go: monsters go round these. Players can still walk there, and never see the red."))
 
 func _nogo_mode(erase: bool) -> void:
 	nogo_erase = erase
 	_fog_bar_show()
 	if ground == "rough":
 		_show_tip("Erase: drag over rough ground to clear it." if erase else "Paint: drag over the rough ground.")
+	elif ground == "start":
+		_show_tip("Erase: drag over green squares to take them off." if erase else "Paint: drag over the squares the players start on.")
 	else:
 		_show_tip("Erase: drag over red squares to take them off." if erase else "Paint: drag over squares monsters must go round.")
 
@@ -1495,13 +1542,13 @@ func _nogo_size(n: int) -> void:
 
 func _nogo_clear() -> void:
 	if _ground_set().is_empty():
-		_show_tip("No rough ground on this map." if ground == "rough" else "No no-go squares on this map.")
+		_show_tip({"rough": "No rough ground on this map.", "start": "No start area on this map."}.get(ground, "No no-go squares on this map."))
 		return
 	_push()
 	mv.current()[ground] = []
 	_saved()
 	_fog_bar_show()
-	_show_tip("All the %s gone (Undo brings it back)." % ("rough ground is" if ground == "rough" else "no-go paint is"))
+	_show_tip("%s gone (Undo brings it back)." % {"rough": "All the rough ground is", "start": "The start area is"}.get(ground, "All the no-go paint is"))
 
 func _set_place(k: String) -> void:
 	var rec: Dictionary = mv.current()
@@ -1717,7 +1764,7 @@ func _rooms() -> Array:
 	return rec.rooms
 
 # What an Undo can bring back.
-const KEPT := ["walls", "rooms", "fog", "explore", "seen", "light", "lights", "things", "dv", "nogo", "rough", "fog_areas", "fog_see", "carried"]
+const KEPT := ["walls", "rooms", "fog", "explore", "seen", "light", "lights", "things", "dv", "nogo", "rough", "start", "fog_areas", "fog_see", "carried"]
 const DOOR_KEYS := ["open", "locked", "lock_side", "found"]
 
 # Before a change: the map as it is, for its Undo. only: the KEPT ones it's about, when that's known; else did() looks what changed.
@@ -1737,7 +1784,7 @@ func _kept() -> Dictionary:
 			carried[str(tk.get("id", ""))] = Walls.token_light(tk)
 	return {"walls": _list().duplicate(true), "rooms": _rooms().duplicate(true), "fog": Walls.fog_on(rec),
 		"light": Walls.place(rec), "lights": Walls.lights_of(rec).duplicate(true), "things": Things.of(rec).duplicate(true), "carried": carried, "dv": Walls.dv_mode(rec),
-		"nogo": Walls.clean_nogo(rec.get("nogo", [])), "rough": Walls.clean_nogo(rec.get("rough", [])), "explore": rec.get("explore", false) == true, "seen": rec.get("seen"),
+		"nogo": Walls.clean_nogo(rec.get("nogo", [])), "rough": Walls.clean_nogo(rec.get("rough", [])), "start": Walls.clean_nogo(rec.get("start", [])), "explore": rec.get("explore", false) == true, "seen": rec.get("seen"),
 		"fog_areas": Walls.fog_areas_of(rec).duplicate(true), "fog_see": Walls.fog_see(rec)}
 
 # The change is made (ui/map_view.gd walls_saved): what it was, and how the doors and the rooms' fog are now, so that Undo can tell

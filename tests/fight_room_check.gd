@@ -94,6 +94,22 @@ func _initialize() -> void:
 	var left := []
 	ok("Jenna walks out of the room: out of the fight", Fight.follow_tokens(fo, tw, "host", inside, left) and Fight.entry(fo, "jen").is_empty() and left.size() == 1 and str(left[0].id) == "jen", _ids(fo))
 	ok("her turn passes on", str(fo.cur) != "jen" and str(fo.cur) != "", fo.cur)
+	# On her own turn she stays until it ends (the user's pick A, 2026-12-29: a horse's Dash took a rider out mid-turn).
+	var fr := Fight.start(_toks(), "host", ["eri", "jen", "b1"], area, [], inside)
+	for k in [["jen", 15], ["eri", 9]]:
+		Fight.set_init(fr, k[0], k[1])
+	fr.round = 1
+	fr.cur = "jen"
+	left = []
+	var follow := func() -> bool: return Fight.follow_tokens(fr, tw, "host", inside, left, {}, [], "each", str(fr.cur))
+	ok("on her turn: still in it, marked as outside", follow.call() and Fight.entry(fr, "jen").get("off", false) and left.is_empty() and str(fr.cur) == "jen", Fight.entry(fr, "jen"))
+	ok("…said once", not follow.call())
+	tw[1].c = 4
+	ok("…back in before it ends: the mark is gone", follow.call() and not Fight.entry(fr, "jen").has("off"))
+	tw[1].c = 12
+	follow.call()
+	fr.cur = "eri"
+	ok("…outside when it's over: out", follow.call() and Fight.entry(fr, "jen").is_empty() and left.size() == 1 and not left[0].has("off"), left)
 	ok("Bram, next door all along, stays in it; players still in", not Fight.entry(fo, "bram").is_empty() and Fight.has_players(fo))
 	ok("the rewards still count her", Rewards.from_fight(fo, [], tw, 0.0).who.any(func(w): return str(w.dev) == "devJ"))
 	tw[1].c = 4  # back in
@@ -251,11 +267,40 @@ func _initialize() -> void:
 	net.fight.cur = "jen"
 	people[0].c = 12
 	net._fight_follow()
-	ok("the host: Jenna walks out on her turn: out, and the next one's turn", net.in_fight() and Fight.entry(net.fight, "jen").is_empty() and str(net.fight.cur) not in ["jen", ""], [_ids(net.fight), net.fight.cur])
+	ok("the host: Jenna rides out on her turn: still hers", net.in_fight() and str(net.fight.cur) == "jen" and Fight.entry(net.fight, "jen").get("off", false) and not _logged(net, "Jenna walked out of the fight."), [_ids(net.fight), net.fight.cur])
+	net._fight_apply("devJ", {"op": "next"})
+	ok("…her End turn: out, and the next one's turn", net.in_fight() and Fight.entry(net.fight, "jen").is_empty() and str(net.fight.cur) not in ["jen", ""], [_ids(net.fight), net.fight.cur])
 	ok("History: Jenna walked out, and whose turn", _logged(net, "Jenna walked out of the fight.") and _logged(net, "'s turn."))
+	net._fight_apply(net.device_id(), {"op": "undo_next"})
+	ok("the DM's Back: her turn again, though she's outside", str(net.fight.cur) == "jen" and Fight.entry(net.fight, "jen").get("off", false), [_ids(net.fight), net.fight.cur])
+	net._fight_follow()
+	ok("…and she keeps it", str(net.fight.cur) == "jen")
+	net._fight_apply("devJ", {"op": "next"})
+	ok("…until she ends it", Fight.entry(net.fight, "jen").is_empty() and str(net.fight.cur) not in ["jen", ""], [_ids(net.fight), net.fight.cur])
+	net._fight_apply(net.device_id(), {"op": "set_turn", "id": "b1"})
 	people[1].c = 12
+	net.peers[2].out.clear()
 	net._fight_follow()
 	ok("the last player walks out: the fight is over for the bandit", not net.in_fight() and _logged(net, "Nobody's left in the fight: it's over."))
+	var last := ""
+	for b in net.peers[2].out:
+		last += b.get_string_from_utf8() if b is PackedByteArray else JSON.stringify(b)
+	ok("…and their phone hears it was their walking out", "\"over\":[\"devE\"]" in last.replace(" ", ""), last.left(400))
+	# Alone, on a horse (the user's ride, 2026-12-29): out of the area on their turn, the fight goes on till End turn.
+	people[1].c = 4
+	net._fight_apply(net.device_id(), {"op": "start", "ids": ["eri", "b1"], "area": {"room": str(ra.id)}})
+	Fight.set_init(net.fight, "eri", 9)
+	net.fight.round = 1
+	net.fight.cur = "eri"
+	people[1].c = 16
+	net._fight_follow()
+	ok("alone, riding out on her turn: the fight goes on, still her turn", net.in_fight() and str(net.fight.cur) == "eri", net.fight.get("cur"))
+	net.peers[2].out.clear()
+	net._fight_apply("devE", {"op": "next"})
+	last = ""
+	for b in net.peers[2].out:
+		last += b.get_string_from_utf8() if b is PackedByteArray else JSON.stringify(b)
+	ok("…her End turn: over, and her phone hears why", not net.in_fight() and "\"over\":[\"devE\"]" in last.replace(" ", ""), last.left(400))
 	# A phone: its player walked out, and is told.
 	net.peers = {}
 	net.role = "guest"
@@ -264,6 +309,20 @@ func _initialize() -> void:
 	net.fight = {"on": true, "id": "g", "round": 1, "cur": "b1", "list": [mine, band]}
 	net._guest_message({"t": "fight", "f": {"on": true, "id": "g", "round": 1, "cur": "b1", "list": [band], "went": [mine]}})
 	ok("a phone: walked out, and told so", str(net.alert.get("kind", "")) == "fight_left", net.alert)
+	# The last one out (the user's ride, 2026-12-29: the fight ended and the phone said nothing).
+	net.alert = {}
+	net.fight = {"on": true, "id": "g2", "round": 1, "cur": "me", "list": [mine, band]}
+	net._guest_message({"t": "fight", "f": {"on": true, "id": "g2", "round": 1, "cur": "me", "list": [mine.merged({"off": true}), band]}})
+	ok("a phone on its turn, outside: told it's still in the fight till the turn ends", str(net.alert.get("kind", "")) == "fight_edge", net.alert)
+	net.alert = {}
+	net._guest_message({"t": "fight", "f": {"on": true, "id": "g2", "round": 1, "cur": "me", "list": [mine.merged({"off": true}), band]}})
+	ok("…once", net.alert.is_empty(), net.alert)
+	net._guest_message({"t": "fight", "f": {}, "held": [], "over": [net.device_id()]})
+	ok("…the last player out: the fight is over, and why", str(net.alert.get("kind", "")) == "fight_left" and "the fight is over" in str(net.alert.get("text", "")), net.alert)
+	net.fight = {"on": true, "id": "g3", "round": 1, "cur": "b1", "list": [mine, band]}
+	net.alert = {}
+	net._guest_message({"t": "fight", "f": {}, "held": []})
+	ok("ended by the DM: nothing about walking out", not "left the fight's area" in str(net.alert.get("text", "")), net.alert)
 	net.role = ""
 	net.fight = {}
 	mv.free()

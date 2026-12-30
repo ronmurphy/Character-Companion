@@ -243,10 +243,12 @@ static func in_area(area: Dictionary, rooms: Array, tk: Dictionary) -> bool:
 # their entry is kept in f.went, so walking back in brings their initiative back, and the rewards
 # still count them. Only one who stood in the room leaves: one the DM put in from next door (an
 # archer in the doorway) stays until they've been in. Monsters stay (the DM moves them: a chase).
+# on_turn: the one whose turn it is stays in it until the turn ends, however far they go (the user's pick A,
+# 2026-12-29: a horse's Dash took a rider out of the fight halfway through their turn), marked "off" while they're out.
 # left: those who walked out are added to it. busy: ids in another fight (the party split, more
 # than one fight at once): they don't join this one. how: as start's; those of a kind that join together
 # share a roll, and with "all" they have the d20 of the enemies already fighting. True when something changed.
-static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside := Callable(), left: Array = [], busy := {}, skip: Array = [], how := "each") -> bool:
+static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside := Callable(), left: Array = [], busy := {}, skip: Array = [], how := "each", on_turn := "") -> bool:
 	if not f.get("on", false):
 		return false
 	var ids := {}
@@ -297,7 +299,14 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside
 			if rooms and str(e.get("dev", "")) != "":
 				if here:
 					e["inside"] = true
+					if e.erase("off"):
+						changed = true
+				elif e.get("inside", false) and str(e.id) == on_turn:
+					if not e.get("off", false):
+						e["off"] = true
+						changed = true
 				elif e.get("inside", false):
+					e.erase("off")
 					if not (f.get("went") is Array):
 						f["went"] = []
 					f.went.append(e)
@@ -343,6 +352,14 @@ static func label(f: Dictionary) -> String:
 	if names.size() > 2:
 		names = [", ".join(names.slice(0, -1)), names[-1]]
 	return "%s's fight" % " and ".join(names)
+
+# A turn back to a player who left as that turn ended: in it again, for the rest of it.
+static func again(f: Dictionary, id: String) -> void:
+	if entry(f, id).is_empty():
+		var e := _came_back(f, id)
+		if not e.is_empty():
+			e["off"] = true
+			_insert(f, e)
 
 # Every id in a fight's turns.
 static func ids_in(f: Dictionary) -> Dictionary:

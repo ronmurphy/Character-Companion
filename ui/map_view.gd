@@ -1024,34 +1024,38 @@ func rough_set() -> Dictionary:
 func _painting_rough() -> bool:
 	return _drawing() and walls_edit.tool == "nogo" and walls_edit.ground == "rough"
 
-# The no-go squares in red while the DM's No-go tool is picked (ui/dm_strip.gd; the players never
-# see them), and the brush under the finger.
+# The no-go squares in red and the start area in green while the DM's No-go tool is picked (ui/dm_strip.gd; the
+# players never see them), and the brush under the finger.
 func _draw_nogo(c: Control, we) -> void:
-	# (Rough ground picked: its own squares are on the floor already, _draw_rough; the no-go ones stay in sight, fainter.)
-	var set := Walls.nogo_of(current())
-	var red := Color(0.9, 0.27, 0.22)
-	var hatch := Color(1.0, 0.85, 0.8, 0.3)
+	# (Rough ground picked: its own squares are on the floor already, _draw_rough; the no-go ones stay in sight.)
+	_draw_painted(c, Walls.nogo_of(current()), Color(0.9, 0.27, 0.22))
+	_draw_painted(c, Walls.nogo_of({"nogo": current().get("start")}), Color(0.3, 0.82, 0.45))
+	if we.press.x > -9999 and we.now.x > -9999:
+		var one: Vector2 = _sq_px(Vector2.ONE) - _sq_px(Vector2.ZERO)
+		var lw := maxf(1.5, 2.0 * K.S)
+		var r: int = (int(we.nogo_brush) - 1) / 2
+		var at := Vector2i(Vector2(we.now).floor())
+		c.draw_rect(Rect2(_sq_px(Vector2(at - Vector2i(r, r))), one * (2 * r + 1)), Color(1, 1, 1, 0.9), false, lw)
+
+func _draw_painted(c: Control, set: Dictionary, ink: Color) -> void:
+	var hatch := Color(ink.lerp(Color.WHITE, 0.8), 0.3)
 	var one: Vector2 = _sq_px(Vector2.ONE) - _sq_px(Vector2.ZERO)
 	var lw := maxf(1.5, 2.0 * K.S)
 	for q in set:
 		var o := _sq_px(Vector2(q))
-		c.draw_rect(Rect2(o, one), Color(red, 0.3))
+		c.draw_rect(Rect2(o, one), Color(ink, 0.3))
 		c.draw_line(o + Vector2(0, one.y), o + Vector2(one.x, 0), hatch, 1.0, true)
 		c.draw_line(o + Vector2(0, one.y * 0.5), o + Vector2(one.x * 0.5, 0), hatch, 1.0, true)
 		c.draw_line(o + Vector2(one.x * 0.5, one.y), o + Vector2(one.x, one.y * 0.5), hatch, 1.0, true)
 		# The edge of the painted area.
 		if not set.has(q + Vector2i(0, -1)):
-			c.draw_line(o, o + Vector2(one.x, 0), red, lw)
+			c.draw_line(o, o + Vector2(one.x, 0), ink, lw)
 		if not set.has(q + Vector2i(0, 1)):
-			c.draw_line(o + Vector2(0, one.y), o + one, red, lw)
+			c.draw_line(o + Vector2(0, one.y), o + one, ink, lw)
 		if not set.has(q + Vector2i(-1, 0)):
-			c.draw_line(o, o + Vector2(0, one.y), red, lw)
+			c.draw_line(o, o + Vector2(0, one.y), ink, lw)
 		if not set.has(q + Vector2i(1, 0)):
-			c.draw_line(o + Vector2(one.x, 0), o + one, red, lw)
-	if we.press.x > -9999 and we.now.x > -9999:
-		var r: int = (int(we.nogo_brush) - 1) / 2
-		var at := Vector2i(Vector2(we.now).floor())
-		c.draw_rect(Rect2(_sq_px(Vector2(at - Vector2i(r, r))), one * (2 * r + 1)), Color(1, 1, 1, 0.9), false, lw)
+			c.draw_line(o + Vector2(one.x, 0), o + one, ink, lw)
 
 # Auto-reveal (the user, 2026-12-10: "when they walk in to the new room, as a DM option ... basically
 # the same as the DM clicking the reveal button ... this should be a dm option to have enabled"): on
