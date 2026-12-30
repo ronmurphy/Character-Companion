@@ -285,7 +285,14 @@ func _initialize() -> void:
 	tap(pk.find_child("Tab_tokens", true, false))
 	for i in 3:
 		await process_frame
-	ok("13. opened on Encounters, then Tokens: the list as tall as it may be again", psc.custom_minimum_size.y > short_h + 40, [short_h, psc.custom_minimum_size.y])
+	# As tall as what's in it, or as the screen lets it: the whole list in sight, not the other tab's height.
+	var whole_h := minf(float(psc.get_meta("full_h")), pk.get_combined_minimum_size().y + 4 * load("res://ui/kit.gd").S)
+	ok("13. opened on Encounters, then Tokens: the list as tall as it may be again", is_equal_approx(psc.custom_minimum_size.y, whole_h), [short_h, psc.custom_minimum_size.y, whole_h, psc.get_meta("full_h")])
+	# All: longer than the screen, so as tall as the screen lets it.
+	tap(pk.find_child("KindChips", true, false).get_child(1))
+	for i in 3:
+		await process_frame
+	ok("  and All: as tall as the screen lets it", is_equal_approx(psc.custom_minimum_size.y, float(psc.get_meta("full_h"))) and psc.custom_minimum_size.y > short_h + 40, [short_h, psc.custom_minimum_size.y, psc.get_meta("full_h")])
 	mv._close_pop()
 	mv.free()
 	# A player's own map: no encounters' row.

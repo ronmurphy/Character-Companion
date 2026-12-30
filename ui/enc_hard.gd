@@ -23,8 +23,6 @@ static func num(n: int) -> String:
 # gives [{key, ed, n}]; fit: called when a line came or went.
 static func parts(map, t: Dictionary, who: Callable, fit: Callable) -> Dictionary:
 	var p := Budget.party(load("res://core/table_net.gd").get_net(map.get_tree()))
-	var party := K.flow(8, 6)
-	party.name = "EncParty"
 	var hard := K.VB(5)
 	hard.name = "EncHard"
 	var title := K.L("", t.fb, 16, t.text)
@@ -63,6 +61,13 @@ static func parts(map, t: Dictionary, who: Callable, fit: Callable) -> Dictionar
 		bar.queue_redraw()
 		if was != said.size():
 			fit.call()
+	return {"party": party_row(map, t, p, show), "hard": hard, "show": show}
+
+# "For − 5 players + − level 3 +, from your last table". p: {players, level, from}, changed by a tap and kept; changed:
+# called after each.
+static func party_row(map, t: Dictionary, p: Dictionary, changed: Callable) -> Control:
+	var party := K.flow(8, 6)
+	party.name = "EncParty"
 	party.add_child(K.center_v(K.L("For", t.fb, 13, t.text2)))
 	var note := K.L(str(FROM.get(p.from, "")), t.fb, 12, t.text2)
 	note.name = "EncPartyFrom"
@@ -76,7 +81,7 @@ static func parts(map, t: Dictionary, who: Callable, fit: Callable) -> Dictionar
 			l.text = said.call()
 			note.text = ""
 			Budget.keep(p, "you")
-			show.call()
+			changed.call()
 		var less: Control = map._chip(K.L("−", t.fb, 16, t.accent, HORIZONTAL_ALIGNMENT_CENTER), step.bind(-1))
 		var more: Control = map._chip(K.L("+", t.fb, 16, t.accent, HORIZONTAL_ALIGNMENT_CENTER), step.bind(1))
 		less.name = "Less"
@@ -85,7 +90,7 @@ static func parts(map, t: Dictionary, who: Callable, fit: Callable) -> Dictionar
 		one.name = "Party_" + str(x[0])
 		party.add_child(one)
 	party.add_child(K.center_v(note))
-	return {"party": party, "hard": hard, "show": show}
+	return party
 
 static func _words(sum: Dictionary, b: Array, z: int, p: Dictionary) -> String:
 	var out := []
@@ -100,12 +105,16 @@ static func _words(sum: Dictionary, b: Array, z: int, p: Dictionary) -> String:
 		out.append("(2024's table: 2014's free rules have none.)")
 	return " ".join(out)
 
+# Low, Moderate, High and over it.
+static func zone_colours(t: Dictionary) -> Array:
+	return [t.success, t.accent, (t.accent as Color).lerp(t.danger, 0.6), t.danger]
+
 # The bar: three zones as wide as each other (Moderate is a sliver by its numbers), what's over High at the end.
 static func _bar(c: Control, t: Dictionary, xp: int, b: Array) -> void:
 	var s: float = K.S
 	var top := 13.0 * s
 	var h := 20.0 * s
-	var cols := [t.success, t.accent, (t.accent as Color).lerp(t.danger, 0.6), t.danger]
+	var cols := zone_colours(t)
 	var on: int = Budget.zone(xp, b) if xp > 0 else -1
 	for i in 4:
 		var x0: float = c.size.x * 0.3 * i

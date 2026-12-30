@@ -5676,6 +5676,11 @@ func _build_picker() -> Control:
 	map_grid.add_theme_constant_override("h_separation", int(6 * K.S))
 	map_grid.add_theme_constant_override("v_separation", int(6 * K.S))
 	map_grid.visible = false
+	# The whole map added up (ui/enc_whole.gd), on top of the encounters.
+	var whole_box := K.VB()
+	whole_box.name = "MapWhole"
+	whole_box.visible = false
+	v.add_child(whole_box)
 	# The map's encounters above its creatures (ui/enc_place.gd): a tap opens one on the map (where
 	# they wait, Bring them in); + Encounter makes one from the creatures below.
 	var enc_row := K.flow()
@@ -5687,10 +5692,17 @@ func _build_picker() -> Control:
 	enc_hint.visible = false
 	v.add_child(enc_hint)
 	var fill_enc := func():
-		for c in enc_row.get_children():
-			enc_row.remove_child(c)
+		for c in enc_row.get_children() + whole_box.get_children():
+			c.get_parent().remove_child(c)
 			c.queue_free()
+		var EncWhole = load("res://ui/enc_whole.gd")
+		var whole: Dictionary = load("res://core/enc_budget.gd").whole(current(), _tokens())
+		var party: Dictionary = EncWhole.party(self)
+		whole_box.visible = int(whole.all.n) > 0
+		if whole_box.visible:
+			whole_box.add_child(EncWhole.card(self, t, whole, party))
 		for en in MapPrep.encounters(current()):
+			var its: Dictionary = whole.rows.filter(func(r): return r.id == str(en.id))[0]
 			var where := "no place yet"
 			if en.in:
 				where = "brought in"
@@ -5698,7 +5710,10 @@ func _build_picker() -> Control:
 				where = "in a room"
 			elif (en.box as Array).size() == 4:
 				where = "in a box"
-			var words := K.VB(0, [K.L("%s · %d" % [str(en.name), MapPrep.count(en)], t.fb, 14, t.text), K.L(where, t.fb, 11, t.text2)])
+			# Brought in: those still up, however many were planned.
+			var words := K.VB(0, [K.L(str(en.name) if en.in and int(its.sum.n) == 0 else "%s · %d" % [str(en.name), int(its.sum.n)], t.fb, 14, t.text), K.L(EncWhole.where(its, where), t.fb, 11, t.text2)])
+			if int(its.sum.n) > 0:
+				words.add_child(EncWhole.pill(t, its.sum, party))
 			var chip := K.P({"fill": Color(t.accent, 0.08), "radius": 12, "border": Color(t.accent, 0.4 if en.in else 0.85), "bw": 1.5}, words, [12, 5, 12, 5])
 			chip.name = "Enc"
 			chip.set_meta("id", str(en.id))
@@ -5767,6 +5782,7 @@ func _build_picker() -> Control:
 	var apply_now := func():
 		var encs: bool = f.tab == "encounters" and dm and not f.give
 		enc_row.visible = encs
+		whole_box.visible = false  # fill_enc shows it when there's something to add up
 		enc_hint.visible = encs
 		search_row.visible = not encs
 		chips.visible = not encs
@@ -5837,7 +5853,7 @@ func _build_picker() -> Control:
 			_pop_refit(v)
 	var redo_chips := func(self_ref: Callable):
 		for c in tabs.get_children():
-			tabs.remove_child(c)  # now, so the new ones keep their names (Tab_tokens)
+			tabs.remove_child(c)  # now, so the new ones keep their names (Tab_tokens), and none is there twice for a frame (it widened the card for good)
 			c.queue_free()
 		var n_enc := MapPrep.encounters(current()).size()
 		for tb in [["tokens", "Tokens"], ["encounters", "Encounters %d" % n_enc if n_enc else "Encounters"]]:
@@ -5851,9 +5867,12 @@ func _build_picker() -> Control:
 				f.tab = tb[0]
 				self_ref.call(self_ref)
 				apply.call()
+				# Measured once the new chips are in their rows (as CR's row below): sooner, it was a line too tall.
+				await get_tree().process_frame
 				_pop_refit(_picker))
 			tabs.add_child(c)
 		for c in chips.get_children():
+			chips.remove_child(c)
 			c.queue_free()
 		var kinds := [["All", ""], ["Monsters", "monster"], ["NPCs", "npc"], ["Beasts", "creature"]]
 		if dm:
@@ -5875,6 +5894,7 @@ func _build_picker() -> Control:
 			_pop_refit(v)
 		chips.add_child(_pick_chip("CR", int(f.cr) != 0, flip, true))
 		for c in cr_row.get_children():
+			cr_row.remove_child(c)
 			c.queue_free()
 		for i in PICK_CR.size():
 			cr_row.add_child(_pick_chip(PICK_CR[i][0], i == int(f.cr), func():
@@ -5883,6 +5903,7 @@ func _build_picker() -> Control:
 				self_ref.call(self_ref)
 				apply.call()))
 		for c in years.get_children():
+			years.remove_child(c)
 			c.queue_free()
 		for y in ["2014", "2024", "all"]:
 			years.add_child(_pick_chip("All" if y == "all" else y, f.year == y, func():
@@ -5908,6 +5929,8 @@ func _build_picker() -> Control:
 		tabs_box.visible = dm and not give
 		more.visible = not give
 		extras.visible = false
+		# As wide as an upright phone lets it (2026-12-29: it ran off the right edge there).
+		v.custom_minimum_size.x = minf(392.0, size.x / K.S - 48.0) * K.S
 		f.give = give
 		if give:
 			f.tab = "tokens"

@@ -7,6 +7,8 @@ extends RefCounted
 
 const U := preload("res://core/util.gd")
 const Monsters := preload("res://core/monsters.gd")
+const MapPrep := preload("res://core/map_prep.gd")
+const Bodies := preload("res://core/bodies.gd")
 
 # XP Budget per Character: [Low, Moderate, High], levels 1 to 20.
 const PER := [[50, 75, 100], [100, 150, 200], [150, 225, 400], [250, 375, 500], [500, 750, 1100],
@@ -75,6 +77,68 @@ static func tips(sum: Dictionary, players: int, level: int, top_name: String, to
 	if int(sum.kinds) > 3:
 		out.append("%d kinds of creature: a lot of stat blocks at once." % int(sum.kinds))
 	return out
+
+# ---------- the whole map (the user, 2026-12-29: "a thing that examines ALL creatures on the map and it's total
+# encounter threat level / total exp payout"; the pick A of mockups/shots/app/whole-map-xp-options.jpg) ----------
+
+# What's left to beat on a map: {rows: [{id, name, in, sum, fell}], one an encounter, then those in none (id ""), if any;
+# all: add_up of them all, fell: how many are down, npcs: how many NPCs aren't counted}.
+# An encounter that was brought in counts its tokens still up, however many were planned; one that waits, its plan.
+static func whole(rec: Dictionary, tokens: Array) -> Dictionary:
+	var up := {}  # an encounter's id, or "" → [{key, ed, n}]
+	var fell := {}
+	var npcs := 0
+	var encs := MapPrep.encounters(rec)
+	var ids := encs.map(func(e): return str(e.id))
+	for tk in tokens:
+		if not (tk is Dictionary) or not Bodies.is_foe(tk):
+			continue
+		var id := str(tk.get("enc", ""))
+		id = id if id in ids else ""
+		if load("res://core/footing.gd").side(rec, tk) != "foe":
+			npcs += 1
+		elif Bodies.fallen(tk):
+			fell[id] = int(fell.get(id, 0)) + 1
+		else:
+			_put(up.get_or_add(id, []), str(tk.art), str(tk.get("ed", "")), 1)
+	var rows := []
+	var every := []
+	for e in encs + [{"id": "", "name": "Not in an encounter", "in": true, "who": []}]:
+		var who: Array = up.get(e.id, [])
+		if not e.in:
+			for w in e.who:
+				_put(who, str(w.key), str(w.ed), int(w.n))
+		if e.id == "" and who.is_empty():
+			continue
+		for w in who:
+			_put(every, w.key, w.ed, w.n)
+		rows.append({"id": str(e.id), "name": str(e.name), "in": e.in, "sum": add_up(who), "fell": int(fell.get(e.id, 0))})
+	return {"rows": rows, "all": add_up(every), "fell": fell.values().reduce(func(a, b): return a + b, 0), "npcs": npcs}
+
+static func _put(who: Array, key: String, ed: String, n: int) -> void:
+	for w in who:
+		if w.key == key and w.ed == ed:
+			w.n += n
+			return
+	who.append({"key": key, "ed": ed, "n": n})
+
+# What each player gets of it, and how far that takes them: "925 XP each for 6 players: 12% of the way from level 5 to 6."
+static func each_line(xp: int, players: int, level: int) -> String:
+	var Rewards = load("res://core/rewards.gd")
+	var each := floori(xp / float(maxi(1, players)))
+	var said := "%s XP each for %d players" % [_n(each), players] if players != 1 else "%s XP for 1 player" % _n(each)
+	var nxt: int = Rewards.next_xp(level)
+	if nxt <= 0:
+		return said + "."
+	var from: int = Rewards.XP_AT[level - 1]
+	var to: int = Rewards.level_for(from + each)
+	if to > level:
+		return "%s: enough to go from level %d to %d." % [said, level, to]
+	var part := floori(100.0 * each / (nxt - from))
+	return "%s: %s of the way from level %d to %d." % [said, "%d%%" % part if part > 0 else "under 1%", level, level + 1]
+
+static func _n(n: int) -> String:
+	return load("res://core/materials.gd")._gp(n)
 
 # ---------- the party: who's at the table now, else who was there the last time ----------
 
