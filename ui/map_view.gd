@@ -6874,6 +6874,10 @@ func elsewhere_note(before := "") -> bool:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	if net == null or not (net.role == "host" or (net.role == "guest" and net.is_dm())) or current().is_empty() or _table_map(current()):
 		return false
+	if _own_copy(net):
+		map_note("%sThis is your own copy of this map. The players are on the table's copy, with all that's happened there." % before, to_table_map, 10.0, "Go to theirs", true)
+		_note_node.set_meta("elsewhere", true)
+		return true
 	var who := "The others are"
 	if net.is_dm():
 		who = "Your players are" if net.role == "guest" or net.peers.values().any(func(p): return p.state == "in") else "The table is"
@@ -6891,10 +6895,18 @@ func elsewhere_note(before := "") -> bool:
 	_note_node.set_meta("elsewhere", true)
 	return true
 
-# The DM puts the map open here up for everyone (Show to the table).
-func show_to_table() -> void:
+# The DM at someone else's table looks at their own copy of the very map the players are on.
+func _own_copy(net) -> bool:
+	return net.role == "guest" and net.shared_file != "" and not _table_map(current()) and MP.map_file(current()).trim_prefix("table-") == net.shared_file.trim_prefix("table-")
+
+# The DM puts the map open here up for everyone (Show to the table). Their own copy of the one that's up takes the place
+# of the table's, monsters and all, and nothing brings that back: asked first (the review, 2026-12-29). sure: they said so.
+func show_to_table(sure := false) -> void:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	if net == null or net.role == "":
+		return
+	if _own_copy(net) and not sure:
+		map_note("The players are on this map already. Yours would put its monsters, doors and fog back as they are in your copy.", show_to_table.bind(true), 12.0, "Replace theirs")
 		return
 	if net.role == "guest":
 		if net.dm_share(current()):

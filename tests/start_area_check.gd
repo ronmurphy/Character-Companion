@@ -240,6 +240,36 @@ func _table(dir: String, out: String) -> void:
 	rec.tokens.filter(func(tk): return tk.name == "Bee")[0].c = 9
 	net._add_guest_token(1, all[1])
 	eq("…also when she has walked on", _spots(rec, ["Bee"])[0].x, 9)
+	# One who doesn't come any more (the review, 2026-12-29): named, and asked about once at a table, however often the map comes up.
+	for id in all:
+		net._add_guest_token(id, all[id])
+	net._start_go("yes", net.shared_file)
+	rec.tokens.append({"name": "Ivo", "owner": "gone", "c": 14, "r": 1, "id": "ivo"})
+	var up := func() -> Dictionary:
+		net.share(other)
+		net.alert = {}
+		net.start_due = {}
+		net.share(rec)
+		_tick()
+		return net.alert
+	eq("only one who isn't back stands elsewhere: named", up.call().get("text"), "Ivo isn't back yet, and stood somewhere else last time. Send Ivo to the start area when they join?")
+	net.start_answer("yes")
+	eq("…answered: not asked about again tonight", up.call().is_empty(), true)
+	rec.tokens.filter(func(tk): return tk.name == "Bee")[0].c = 9
+	eq("…someone here who walked off is", up.call().get("text"), "Bee is still where they stood last time. Move them to the start area?")
+	# Start area, then Leave them: the last word counts for who comes later.
+	net.start_answer("no")
+	net._add_guest_token(9, _peer("gone", "Ivo"))
+	eq("Leave them after Start area: Ivo joins where he stood", _spots(rec, ["Ivo"]), [Vector2i(14, 1)])
+	net._start_late = {net.shared_file: {"gone": true}}
+	# A fight begun with the question still open: not asked again after it.
+	up.call()
+	eq("(the question is open)", net._start_open, net.shared_file)
+	net.fight = {"on": true, "id": "f0", "round": 1, "cur": "g1", "list": [{"id": "g1", "name": "Kenny", "init": 3, "conds": []}]}
+	net._fight_send()
+	net.fight = {}
+	eq("a fight since: the question is dropped", net._start_open, "")
+	rec.tokens = rec.tokens.filter(func(tk): return tk.name != "Ivo")
 	# In a fight nobody is asked, and nobody moves.
 	walk.call()
 	net.alert = {}

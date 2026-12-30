@@ -108,7 +108,7 @@ func _initialize() -> void:
 	ok("…back in before it ends: the mark is gone", follow.call() and not Fight.entry(fr, "jen").has("off"))
 	tw[1].c = 12
 	follow.call()
-	fr.cur = "eri"
+	Fight.next(fr)
 	ok("…outside when it's over: out", follow.call() and Fight.entry(fr, "jen").is_empty() and left.size() == 1 and not left[0].has("off"), left)
 	ok("Bram, next door all along, stays in it; players still in", not Fight.entry(fo, "bram").is_empty() and Fight.has_players(fo))
 	ok("the rewards still count her", Rewards.from_fight(fo, [], tw, 0.0).who.any(func(w): return str(w.dev) == "devJ"))
@@ -301,6 +301,77 @@ func _initialize() -> void:
 	for b in net.peers[2].out:
 		last += b.get_string_from_utf8() if b is PackedByteArray else JSON.stringify(b)
 	ok("…her End turn: over, and her phone hears why", not net.in_fight() and "\"over\":[\"devE\"]" in last.replace(" ", ""), last.left(400))
+	# The last one fighting: her End turn gives the turn back to herself, and takes her out all the same (the review,
+	# 2026-12-29: rounds 2, 3 and 4, still her turn, out in the corridor).
+	people[1].c = 4
+	people[2]["hp"] = 0
+	people[2]["hp_max"] = 11
+	net._fight_apply(net.device_id(), {"op": "start", "ids": ["eri", "b1"], "area": {"room": str(ra.id)}})
+	Fight.set_init(net.fight, "eri", 9)
+	net.fight.round = 1
+	net.fight.cur = "eri"
+	people[1].c = 16
+	net._fight_follow()
+	ok("the bandit down, she walks out on her turn: still in it", net.in_fight() and net._down_ids() == ["b1"], [net._down_ids(), net.fight])
+	net._fight_apply("devE", {"op": "next"})
+	ok("…her End turn, with nobody else to go: out, and it's over", not net.in_fight(), net.fight)
+	people[2].erase("hp")
+	people[2].erase("hp_max")
+	# Outside on her turn: another fight looked at, or the DM's Back, isn't her turn's end.
+	people[1].c = 4
+	people[0].c = 3
+	var wolf := {"id": "w9", "name": "Wolf", "art": "wolf", "c": 8, "r": 3}
+	people.append(wolf)
+	net._fight_apply(net.device_id(), {"op": "start", "ids": ["w9"], "area": {"room": str(rb.id)}})
+	var first := str(net.fight.id)
+	net._fight_apply(net.device_id(), {"op": "start", "ids": ["eri", "jen", "b1"], "area": {"room": str(ra.id)}})
+	var hers := str(net.fight.id)
+	for k in [["jen", 15], ["eri", 9], ["b1", 3]]:
+		Fight.set_init(net.fight, k[0], k[1])
+	net.fight.round = 1
+	net.fight.cur = "jen"
+	net._fight_apply("devJ", {"op": "next"})
+	people[1].c = 16
+	net._fight_follow()
+	net._fight_apply(net.device_id(), {"op": "swap", "id": first})
+	net._fight_follow()
+	ok("the DM looks at another fight: hers waits, she's in it", net.held.size() == 1 and not Fight.entry(net.held[0], "eri").is_empty(), net.held)
+	net._fight_apply(net.device_id(), {"op": "swap", "id": hers})
+	ok("…and back: still her turn", str(net.fight.cur) == "eri" and Fight.entry(net.fight, "eri").get("off", false), net.fight.get("cur"))
+	net._fight_undo = []
+	net.fight.cur = "jen"
+	net._fight_apply("devJ", {"op": "next"})
+	net._fight_apply(net.device_id(), {"op": "undo_next"})
+	ok("the DM's Back to Jenna: Eri, outside, stays in it", str(net.fight.cur) == "jen" and not Fight.entry(net.fight, "eri").is_empty(), _ids(net.fight))
+	net._fight_apply("devJ", {"op": "next"})
+	ok("…Next: her turn, not past her", str(net.fight.cur) == "eri", net.fight.cur)
+	net._fight_apply("devE", {"op": "next"})
+	ok("…her End turn: out", Fight.entry(net.fight, "eri").is_empty() and str(net.fight.cur) == "b1", _ids(net.fight))
+	net._fight_apply(net.device_id(), {"op": "undo_round"})
+	ok("the DM's Back to the round's start: in it again, as she left when her turn ended", str(net.fight.cur) == "jen" and not Fight.entry(net.fight, "eri").is_empty(), [_ids(net.fight), net.fight.cur])
+	# One who walks out on another's turn isn't put back by it.
+	people[1].c = 4
+	net._fight_follow()
+	net._fight_apply("devJ", {"op": "next"})
+	net._fight_apply("devE", {"op": "next"})
+	people[1].c = 16
+	net._fight_follow()
+	ok("out on the bandit's turn: at once", Fight.entry(net.fight, "eri").is_empty() and str(net.fight.cur) == "b1", _ids(net.fight))
+	net._fight_apply(net.device_id(), {"op": "undo_round"})
+	ok("…Back to the round's start: she stays out", Fight.entry(net.fight, "eri").is_empty() and str(net.fight.cur) == "jen", [_ids(net.fight), net.fight.cur])
+	# …nor is one who has joined another fight since her turn ended.
+	people[1].c = 4
+	net._fight_follow()
+	net._fight_apply("devJ", {"op": "next"})
+	people[1].c = 7  # through the door, into the wolf's room
+	net._fight_follow()
+	net._fight_apply("devE", {"op": "next"})
+	ok("out of hers, into the other", Fight.entry(net.fight, "eri").is_empty() and not Fight.entry(net.held[0], "eri").is_empty(), [_ids(net.fight), _ids(net.held[0])])
+	net._fight_apply(net.device_id(), {"op": "undo_next"})
+	ok("…the DM's Back: in one fight, not two", Fight.entry(net.fight, "eri").is_empty(), _ids(net.fight))
+	net._fight_apply(net.device_id(), {"op": "end"})
+	net._fight_apply(net.device_id(), {"op": "end"})
+	people.erase(wolf)
 	# A phone: its player walked out, and is told.
 	net.peers = {}
 	net.role = "guest"

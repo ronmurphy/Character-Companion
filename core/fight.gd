@@ -244,7 +244,8 @@ static func in_area(area: Dictionary, rooms: Array, tk: Dictionary) -> bool:
 # still count them. Only one who stood in the room leaves: one the DM put in from next door (an
 # archer in the doorway) stays until they've been in. Monsters stay (the DM moves them: a chase).
 # on_turn: the one whose turn it is stays in it until the turn ends, however far they go (the user's pick A,
-# 2026-12-29: a horse's Dash took a rider out of the fight halfway through their turn), marked "off" while they're out.
+# 2026-12-29: a horse's Dash took a rider out of the fight halfway through their turn), marked "off" while they're out,
+# and "over" once that turn has ended (turn_over). Only that takes them out: not the DM's Back, nor another fight looked at.
 # left: those who walked out are added to it. busy: ids in another fight (the party split, more
 # than one fight at once): they don't join this one. how: as start's; those of a kind that join together
 # share a roll, and with "all" they have the d20 of the enemies already fighting. True when something changed.
@@ -299,9 +300,10 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside
 			if rooms and str(e.get("dev", "")) != "":
 				if here:
 					e["inside"] = true
+					e.erase("over")
 					if e.erase("off"):
 						changed = true
-				elif e.get("inside", false) and str(e.id) == on_turn:
+				elif e.get("inside", false) and not e.has("over") and (str(e.id) == on_turn or e.get("off", false)):
 					if not e.get("off", false):
 						e["off"] = true
 						changed = true
@@ -335,6 +337,7 @@ static func _came_back(f: Dictionary, id: String) -> Dictionary:
 		if went[i] is Dictionary and str(went[i].get("id", "")) == id:
 			var e: Dictionary = went[i]
 			went.remove_at(i)
+			e.erase("over")
 			return e
 	return {}
 
@@ -352,6 +355,15 @@ static func label(f: Dictionary) -> String:
 	if names.size() > 2:
 		names = [", ".join(names.slice(0, -1)), names[-1]]
 	return "%s's fight" % " and ".join(names)
+
+# Whether the one whose turn it was then (was: the fight, kept as it ended) walked out as that turn ended, and not since.
+static func left_then(f: Dictionary, was: Dictionary) -> bool:
+	var id := str(was.get("cur", ""))
+	var went: Array = f.get("went", []) if f.get("went") is Array else []
+	return entry(f, id).is_empty() and went.any(func(e): return e is Dictionary and str(e.get("id", "")) == id and str(e.get("over", "")) == turn_key(was))
+
+static func turn_key(f: Dictionary) -> String:
+	return "%s/%d/%s" % [str(f.get("id", "")), int(f.get("round", 0)), str(f.get("cur", ""))]
 
 # A turn back to a player who left as that turn ended: in it again, for the rest of it.
 static func again(f: Dictionary, id: String) -> void:
@@ -535,9 +547,9 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 		out.new_round = true
 		return out
 	var e := entry(f, str(f.cur))
-	f["last"] = {"id": str(f.cur), "t": "%s/%d/%s" % [str(f.get("id", "")), int(f.round), str(f.cur)]}  # whose turn just ended (core/turn_due.gd)
+	f["last"] = {"id": str(f.cur), "t": turn_key(f)}  # whose turn just ended (core/turn_due.gd)
 	if not e.is_empty():
-		turn_over(e)
+		turn_over(e, turn_key(f))
 		for h in (e.get("harm", []) as Array).duplicate() if e.get("harm") is Array else []:
 			if int(h.get("left", 0)) > 0:  # 2024's infernal wound: a minute
 				for x in h.get("more", []):
@@ -731,8 +743,10 @@ static func _begins(f: Dictionary, id: String, over := []) -> void:
 	_mast_drop(f, func(e, m): return (str(m.get("by", "")) == id and (str(m.get("p", "")) in ["Sap", "Slow", "Hamstring", "Stagger", "Sunder"] and str(m.get("till", "")) == "" or str(m.get("till", "")) == "start")) \
 		or (str(e.get("id", "")) == id and str(m.get("till", "")) == "its"), over)
 
-# A turn ends: 2014's surprise with it, reactions are back.
-static func turn_over(e: Dictionary) -> void:
+# A turn ends: 2014's surprise with it, reactions are back. key: turn_key's, kept on one who's outside the fight's room.
+static func turn_over(e: Dictionary, key := "") -> void:
+	if e.get("off", false):
+		e["over"] = key
 	if str(e.get("surp", "")) != "":
 		e["surp_over"] = true
 

@@ -158,6 +158,33 @@ func _run() -> void:
 	net._dm = net.my_id()
 	mv._peek = true
 	eq("the DM at another's table: said, with the map's own name", [mv.elsewhere_note(), said()], [true, "Only you see this map. Your players are still on Cellar."])
+	# Their own copy of the very map the players are on (the review, 2026-12-29: the note's lit Show to the table put the
+	# table's monsters back as they were in the DM's copy, for good).
+	maps.append({"map": dir.path_join("Tavern.png"), "name": "Cellar", "table": "Bee", "grid": maps[1].grid, "tokens": []})
+	DirAccess.copy_absolute(dir.path_join("Cellar.png"), dir.path_join("table-Cellar.png"))
+	maps[-1]["map"] = dir.path_join("table-Cellar.png")
+	mv._which = "Cellar.png"
+	var tcp := StreamPeerTCP.new()
+	net._tcp = tcp
+	net._out.clear()
+	mv.elsewhere_note()
+	eq("the DM's own copy of the players' map: said as it is", said(), "This is your own copy of this map. The players are on the table's copy, with all that's happened there.")
+	mv.show_to_table()
+	await frames()
+	eq("Show to the table there: asked first, nothing sent", [said(), net._out.size()], ["The players are on this map already. Yours would put its monsters, doors and fog back as they are in your copy.", 0])
+	tap(mv._note_node.find_child("NoteUndo", true, false))
+	await frames()
+	eq("…Replace theirs: sent", net._out.size() > 0, true)
+	mv._which = "Cellar.png"
+	mv._peek = true
+	mv.elsewhere_note()
+	tap(mv._note_node.find_child("NoteUndo", true, false))
+	await frames()
+	eq("Go to theirs: the table's copy opens", load("res://core/map_photo.gd").map_file(mv.current()), "table-Cellar.png")
+	net._tcp = null
+	net._out.clear()
+	mv._which = "Tavern.png"
+	mv._peek = true
 	net._dm = "d1"
 	eq("a player: never", mv.elsewhere_note(), false)
 	net.role = "host"

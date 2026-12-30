@@ -6975,9 +6975,8 @@ func _turn_back() -> bool:
 	var step := {}
 	while not _fight_undo.is_empty():
 		step = _fight_undo.pop_back()
-		var up := str(step.f.get("cur", ""))
-		if role == "host" and _tokens_for_guests(host_rec()).any(func(tk): return str(tk.get("id", "")) == up):
-			Fight.again(fight, up)  # out of its room as that turn ended: in it again
+		if _comes_back(step.f):
+			Fight.again(fight, str(step.f.get("cur", "")))  # out of its room as that turn ended: in it again
 		if step.get("g") is Dictionary:
 			Fight.unstep(fight, step.f, step.g)
 		if str(step.get("fell", "")) != "":
@@ -6995,11 +6994,18 @@ func _turn_back() -> bool:
 		_clock_unround((rd - int(fight.get("round", 0))) * Fight.ROUND_SECS)
 	return true
 
+# Whether the one whose turn it was then is in the fight again when that turn comes back: they walked out as it ended,
+# their token is still on the map, and they aren't in another fight now.
+func _comes_back(was: Dictionary) -> bool:
+	var up := str(was.get("cur", ""))
+	return role == "host" and Fight.left_then(fight, was) and _tokens_for_guests(host_rec()).any(func(tk): return str(tk.get("id", "")) == up) \
+		and not held.any(func(f): return Fight.ids_in(f).has(up))
+
 # Whether the turn before this one is in the same round (one more step back, for the round's start).
 func _back_in_round() -> bool:
 	for i in range(_fight_undo.size() - 1, -1, -1):
 		var f: Dictionary = _fight_undo[i].f
-		if int(f.get("round", 0)) > 0 and Fight.entry(fight, str(f.get("cur", ""))).is_empty():
+		if int(f.get("round", 0)) > 0 and Fight.entry(fight, str(f.get("cur", ""))).is_empty() and not _comes_back(f):
 			continue  # they've left the fight: Back goes past them
 		return int(f.get("round", 0)) == int(fight.get("round", 0)) and int(f.get("round", 0)) > 0
 	var i := Fight.index_of(fight, str(fight.get("cur", "")))
@@ -7063,10 +7069,9 @@ func _fight_apply(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if JSON.stringify(held) != was_held or o in SPELL_OPS:
 				_fight_send()
 			return
-	var up: Dictionary = Fight.entry(fight, str(fight.get("cur", ""))) if in_fight() else {}
 	_fight_apply_one(from, op, tokens)
 	# A player out of the fight's room when their turn ended: out of the fight now (Fight.follow_tokens, on_turn).
-	if up.get("off", false) and in_fight() and str(fight.get("cur", "")) != str(up.id):
+	if in_fight() and fight.get("list", []).any(func(x): return x is Dictionary and x.has("over")):
 		_fight_follow()
 
 # The waiting fight an op is for: the entry it names, else the player's own; -1: the running one's.
@@ -7313,6 +7318,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				_fight_undo[-1]["sec"] = _clock_round()
 			_kept_after()  # (again below, once the turn has begun)
 			_wore_off(r.expired)
+			if Fight.entry(fight, str(fight.get("cur", ""))).has("over"):
+				return  # nobody else takes turns, and they're outside: _fight_apply takes them out, and the fight ends
 			# A new round: the players outside the fight move first (Turns), or (Speed without Turns)
 			# have their whole speed again.
 			if r.new_round and _between_start():
@@ -7362,7 +7369,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			_keep_undo()
 			fight["last"] = {"id": str(fight.get("cur", "")), "t": _turn_key()}
 			_between_drop()  # the moves outside, cut short: from them on
-			Fight.turn_over(Fight.entry(fight, str(fight.get("cur", ""))))
+			Fight.turn_over(Fight.entry(fight, str(fight.get("cur", ""))), _turn_key())
 			var over := []
 			Fight.mast_end(fight, str(fight.get("cur", "")), over)
 			fight.cur = id
@@ -7968,6 +7975,8 @@ func _fight_send() -> void:
 	if not in_fight():
 		held = []  # no fight runs: none waits
 		_spell_off = {}
+	else:
+		_start_open = ""  # the start area's question, not answered before the fight: not asked again after it
 	_free_fight_check()
 	_help_fight()
 	if role != "guest":
@@ -10107,6 +10116,7 @@ func _new_square(rec: Dictionary, me := {}) -> Vector2i:
 var start_due := {}  # the DM's device: the question waiting ({file}); ui/table_banner.gd shows it
 var _start_open := ""  # the host: the map it's about, till it's answered
 var _start_late := {}  # the host: map file → {device: true}, to go there as they join
+var _start_said := {}  # the host: map file → {device: true}, not back yet when the DM answered: not asked about again at this table
 var _start_was := {}  # the host: {file, was: {token id: [c, r]}}, for the Undo
 
 func _start_party(rec: Dictionary) -> Array:
@@ -10115,7 +10125,14 @@ func _start_party(rec: Dictionary) -> Array:
 		and not is_tester(str(tk.get("owner", ""))) and not (tk.get("me", false) and is_dm_profile(ch)))
 
 func _start_old(rec: Dictionary) -> Array:
-	return [] if StartArea.of(rec).is_empty() else StartArea.outside(rec, _start_party(rec))
+	if StartArea.of(rec).is_empty():
+		return []
+	var said: Dictionary = _start_said.get(MP.map_file(rec), {})
+	return StartArea.outside(rec, _start_party(rec)).filter(func(tk): return not said.has(str(tk.get("owner", ""))) or present(tk))
+
+# The names of those it's about who aren't back yet (a DM at another's table has no tokens of theirs).
+func _start_away(rec: Dictionary) -> Array:
+	return _start_old(rec).filter(func(tk): return not present(tk)).map(func(tk): return str(tk.get("name", "?")))
 
 func _start_comes(rec: Dictionary, tk: Dictionary) -> bool:
 	var late: Dictionary = _start_late.get(shared_file, {})
@@ -10124,7 +10141,7 @@ func _start_comes(rec: Dictionary, tk: Dictionary) -> bool:
 # The host: the question to whoever is the DM now.
 func _start_send() -> void:
 	if role == "host" and _start_open != "" and _start_open == shared_file:
-		_start_tell({"k": "ask", "file": shared_file})
+		_start_tell({"k": "ask", "file": shared_file, "away": _start_away(host_rec()).slice(0, 20)})
 
 func _start_tell(m: Dictionary) -> void:
 	if dm_device() == my_id():
@@ -10137,7 +10154,7 @@ func _start_tell(m: Dictionary) -> void:
 # The DM's device: the question, or what came of it.
 func _start_in(m: Dictionary) -> void:
 	if str(m.get("k", "")) == "ask":
-		start_due = {"file": str(m.get("file", ""))}
+		start_due = {"file": str(m.get("file", "")), "away": m.away.slice(0, 20).map(func(x): return str(x).left(60)) if m.get("away") is Array else []}
 		return
 	var n := int(m.get("n", 0))
 	var b := int(m.get("b", 0))
@@ -10161,6 +10178,10 @@ func _start_tick() -> void:
 		if r is Dictionary and MP.map_file(r) == shared_file:
 			rec = r
 	var here := _start_old(rec).filter(func(tk): return role == "guest" or present(tk))
+	var away: Array = _start_away(rec) if role == "host" else start_due.get("away", [])
+	if here.is_empty() and away.size() in [1, 2]:  # everyone here stands in it: only who isn't back yet
+		say("start_ask", "%s %s back yet, and stood somewhere else last time. Send %s to the start area when they join?" % [" and ".join(away), "isn't" if away.size() == 1 else "aren't", away[0] if away.size() == 1 else "them"])
+		return
 	var who := "%s is" % str(here[0].get("name", "?")) if here.size() == 1 else ("%d players are" % here.size() if here.size() else "Your players' tokens are")
 	say("start_ask", "%s still where they stood last time. Move them to the start area?" % who)
 
@@ -10182,6 +10203,13 @@ func _start_go(what: String, file: String) -> void:
 	if rec.is_empty() or file != shared_file:
 		return
 	_start_open = ""
+	if what in ["yes", "no"]:
+		var said: Dictionary = _start_said.get(file, {})
+		for tk in _start_party(rec).filter(func(x): return not present(x)):
+			said[str(tk.get("owner", ""))] = true
+		_start_said[file] = said
+	if what == "no":
+		_start_late.erase(file)
 	if what == "no" or in_fight() or testing():
 		return
 	if what == "undo":
@@ -12050,6 +12078,9 @@ func stop() -> void:
 	away = {}
 	_host_away = false
 	_start_open = ""
+	_start_late = {}  # this table's answers: not next week's
+	_start_said = {}
+	_start_was = {}
 	start_due = {}
 	if alert.get("kind", "") in ["lost", "back", "left", "hostaway", "fight_saved", "start_ask", "start_done"]:
 		alert = {}  # the saved fight's question too: it can't be answered off the table (it stayed up)
