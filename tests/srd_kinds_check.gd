@@ -97,7 +97,7 @@ func _traits() -> void:
 	ok("Hobgoblin Captain: its aura hangs on more than the app knows", _of("Hobgoblin Captain", "2024", "con", SPELL).mode == 0 and not _m("Hobgoblin Captain", "2024").is_empty())
 	for y in ["2014", "2024"]:
 		ok("%s Assassin: Evasion on a DEX save for half, not a CON one" % y, _of("Assassin", y, "dex", SPELL).evade and not _of("Assassin", y, "con", SPELL).evade)
-		ok("%s …not while it's stunned" % y, not _of("Assassin", y, "dex", SPELL, [{"n": "Stunned"}]).evade)
+		ok("%s …%s while it's stunned" % [y, "still" if y == "2014" else "not"], _of("Assassin", y, "dex", SPELL, [{"n": "Stunned"}]).evade == (y == "2014"))  # (only SRD 5.2 has "It can't use this trait if it has the Incapacitated condition")
 	var r := _of("Rakshasa", "2014", "dex", SPELL)
 	ok("Rakshasa (2014): no spell of level 6 or lower", r.none and str(r.why).contains("level 6"), r)
 	r = _of("Rakshasa", "2014", "dex", SPELL.merged({"spell": "Delayed Blast Fireball"}, true))

@@ -655,6 +655,18 @@ static func _nap_end(net, r: Dictionary, made: bool, said: String, more := {}) -
 	net.due_did(str(r.k), {"t": "%s: %s" % [said, "it's over" if made else ("it can't be Unconscious: over" if dull else "Unconscious")],
 		"nap": {"up": made or dull, "uid": str(c.get("uid", "")), "by": U.dg(c, "by"), "src": U.dg(c, "src"), "again": str(c.get("again", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true}.merged(more)})
 
+# That save made on the damage's own card (ui/hit_card.gd, 2014's Phantasmal Killer): the same one, so the DM's call there
+# is this line's too.
+static func nap_card(net, r: Dictionary, made: bool) -> void:
+	var did := U.dg(net.dids(), str(r.k))
+	var n := U.dg(did, "nap")
+	if did.size() and (n.get("up", false) == true) == made:
+		return
+	if did.size():
+		_nap_back(net, r.merged({"did": did}, true))
+		r = r.merged({"l": U.ag(n, "l")}, true)
+	_nap_end(net, r, made, "%s save, with its damage" % str(r.ab).to_upper())
+
 # A condition on it as one of its records (core/fight.gd hold, with n, sec, seen) has it.
 static func _held_op(r: Dictionary, h: Dictionary) -> Dictionary:
 	var by := U.dg(h, "by")

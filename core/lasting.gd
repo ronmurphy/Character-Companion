@@ -17,20 +17,21 @@ const SHOCKED := "Shocked"  # 2014's Shocking Grasp: "it can't take reactions un
 const MOCKED := "Mocked"  # Vicious Mockery: "disadvantage on the next attack roll it makes before the end of its next turn"
 const OUTLINED := "Outlined"  # Faerie Fire: attacks on it have advantage "if the attacker can see it" (core/fight.gd next_adv)
 const LEFT := [CHILLED, SHOCKED, MOCKED, OUTLINED]
+const TOUCHED := "Intoxicated"  # 2014's lamia, a curse of an hour
 # 2014's Contagion: each disease, and the ability whose checks and saves have disadvantage (Flesh Rot's: checks only).
 const ILL := {"Blinding Sickness": "wis", "Filth Fever": "str", "Flesh Rot": "cha", MINDFIRE: "int", "Seizure": "dex", "Slimy Doom": "con"}
 const ILL_MORE := {"Blinding Sickness": "It's Blinded too.", "Filth Fever": "So have attacks that use Strength.", "Flesh Rot": "Vulnerable to all damage: double it by hand.",
 	MINDFIRE: "In a fight it acts as if confused.", "Seizure": "So have attacks that use Dexterity.", "Slimy Doom": "Any damage stuns it until the end of its next turn."}
 
 static func is_one(n: String) -> bool:
-	return n in [SLOWED, HALF, WEAK, FEEBLE, CONFUSED] or n in LEFT or ILL.has(n) or n.begins_with(WEAK + " −")
+	return n in [SLOWED, HALF, WEAK, FEEBLE, CONFUSED, TOUCHED] or n in LEFT or ILL.has(n) or n.begins_with(WEAK + " −")
 
 # Those among a list of conditions (names, or {n} as the fight keeps them, {name} as a sheet does).
 static func of(conds) -> Array:
 	return (conds as Array).map(func(c): return str(c.get("n", c.get("name", ""))) if c is Dictionary else str(c)).filter(is_one) if conds is Array else []
 
 static func icon(n: String) -> String:
-	if ILL.has(n):
+	if ILL.has(n) or n == TOUCHED:
 		return "Poisoned"
 	return "Slowed" if n in [SLOWED, HALF, CHILLED] else ("Stunned" if n == CONFUSED else ("Vexed" if n == OUTLINED else "Sapped"))
 
@@ -52,10 +53,10 @@ static func wild(conds) -> String:
 static func no_react(conds) -> String:
 	return slow(conds) if slow(conds) != "" else (wild(conds) if wild(conds) != "" else (SHOCKED if SHOCKED in of(conds) else ""))
 
-# The disease that gives disadvantage on its saves (or checks) with that ability, "" for none.
+# The disease (or the lamia's curse) that gives disadvantage on its saves (or checks) with that ability, "" for none.
 static func ill(conds, ab: String, check := false) -> String:
 	for n in of(conds):
-		if str(ILL.get(n, "")) == ab and (check or n != "Flesh Rot"):
+		if (str(ILL.get(n, "")) == ab and (check or n != "Flesh Rot")) or (n == TOUCHED and (check or ab == "wis")):
 			return n
 	return ""
 
@@ -76,7 +77,7 @@ static func weak(conds) -> String:
 
 # What of these gives disadvantage on its rolls with that ability, as a line says it: "weakened", "filth fever", "".
 static func bad(conds, ab: String, check := false) -> String:
-	return (weak(conds) if ab == "str" else ill(conds, ab, check)).get_slice(" −", 0).to_lower()
+	return (weak(conds) if ab == "str" and weak(conds) != "" else ill(conds, ab, check)).get_slice(" −", 0).to_lower()
 
 # The dice off each of its damage rolls: ["1d8"].
 static func dice(conds) -> Array:
@@ -86,6 +87,8 @@ static func dice(conds) -> Array:
 static func read(s: String) -> Array:
 	if s.contains("speed is halved") and s.contains("reactions"):
 		return [HALF]
+	if s.contains("disadvantage on wisdom saving throws and all ability checks"):
+		return [TOUCHED]
 	if s.contains("disadvantage on strength-based"):
 		var d := RegEx.create_from_string("subtracts \\d+ \\((\\d+d\\d+)\\) from").search(s)
 		return [WEAK + (" −" + d.get_string(1) if d != null else "")]
@@ -104,6 +107,8 @@ static func rule(n: String, y24: bool, me := true) -> String:
 		return "No reactions%s. As %s turn starts, a d10 says what %s." % [" or bonus actions" if y24 else "", its, "you do" if me else "it does"]
 	if ILL.has(n):
 		return "Disadvantage on %s checks%s. %s" % [str(ILL[n]).to_upper(), " and saves" if n != "Flesh Rot" else "", ILL_MORE[n]]
+	if n == TOUCHED:
+		return "A curse: disadvantage on WIS saves and on all ability checks."
 	if n == FEEBLE:
 		return "Half damage with weapon attacks that use Strength."
 	if n in LEFT:
@@ -121,6 +126,8 @@ static func short(n: String, y24: bool) -> String:
 		return "%s rolls at disadvantage" % str(ILL[n]).to_upper()
 	if n in LEFT:
 		return {CHILLED: "10 ft less speed", SHOCKED: "no reactions", MOCKED: "the next attack at disadvantage", OUTLINED: "attacks on it have advantage"}[n]
+	if n == TOUCHED:
+		return "WIS saves and all checks at disadvantage"
 	return "half damage with Strength" if n == FEEBLE else "Strength rolls at disadvantage"
 
 # A monster's attack that uses Strength; the stat blocks don't say which do. Its damage bonus is its Strength's, or in

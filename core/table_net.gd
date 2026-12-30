@@ -3733,7 +3733,7 @@ func _combat_in(from: String, m: Dictionary) -> void:
 		"fight_cond":
 			# From the DM, or from the host that keeps the fight (it passes them on in its own name).
 			if from == dm_device() or from == my_id() or (host_device != "" and from == host_device):
-				_fight_cond_in(str(m.get("n", "")), m.get("on", false) == true, m.get("undo", false) == true, str(m.get("why", "")).substr(0, 80))
+				_fight_cond_in(str(m.get("n", "")), m.get("on", false) == true, m.get("undo", false) == true, str(m.get("why", "")).substr(0, 80), clampi(int(m.get("secs", 0)), 0, 86400))
 		"hit_fix":
 			if from == dm_device():
 				var fid := str(m.get("id", ""))
@@ -4104,6 +4104,8 @@ func _rider_op(h: Dictionary, cf: String) -> Dictionary:
 		op.merge({"till": "its", "till_by": str(op.id)})  # (asked before their turn, it lasts through that one)
 	elif cf != "Prone" and not its and str(h.get("cond_till", "")) != "":
 		op.merge({"till": str(h.cond_till), "till_by": str(h.get("from_id", ""))})
+	elif cf != "Prone" and str(h.get("till", "")) in ["start", "end"]:  # a friend's spell (Color Spray, Sunbeam)
+		op.merge({"till": str(h.till), "till_by": Reminders.id_of_dev(self, str(h.get("from_dev", "")))})
 	if cf != "Prone" and str(h.get("cond_again", "")) != "":
 		op["again"] = str(h.cond_again) if h.get("hide_dc", false) != true else RegEx.create_from_string(", DC \\d+").sub(str(h.cond_again), "")  # (every screen reads it)
 		if U.dg(h, "rider").get("next", false) == true and U.dg(h.rider, "then").size():
@@ -4503,9 +4505,17 @@ func take_hit(h: Dictionary) -> void:
 		note = "" if only else note
 	# The damage, and if … then … (core/effects.gd): Relentless Endurance at 0 HP.
 	var rec := {"id": str(h.get("id", "")), "dmg": dmg, "crit": h.get("crit", false) == true, "lost": lost, "raw": raw, "halved": halved}
+	var zero := U.dg(h, "zero") if h.has("zero") else U.dg(U.dg(h, "rider"), "zero")
+	if zero.size():
+		rec["zero"] = zero.merged({"from": str(h.get("from", "the DM")).left(40)})
 	var caught: String = Play.hit_lands(ch, rec)
 	if caught != "":
 		note = (note + "; " if note != "" else "") + caught
+	var zeroed := _zero_on(rec)
+	if zeroed != "":
+		h["cond_put"] = str(rec.cond)
+		h["cond_also"] = str(rec.cond_also)
+		note = (note + "; " if note != "" else "") + zeroed
 	if dmg > 0:
 		st["displacedOff"] = true  # a Cloak of Displacement stops until the start of your next turn (my_turn)
 		if not lost:
@@ -4750,6 +4760,37 @@ func _conds_back(id: String, rec: Dictionary) -> Array:
 	rec.cond_also = ""
 	return l
 
+# A spider's poison (core/monster_saves.gd zero) that brought them to 0 hit points: they're stable (core/play.gd hit_lands),
+# but Poisoned for its time "even after regaining hit points", and Paralyzed while they are. In words, "" when it didn't.
+func _zeroes(rec: Dictionary) -> bool:
+	return rec.has("zero") and int(rec.was.hp) > 0 and int(rec.now.hp) <= 0 and int(rec.now.fail) < 3
+
+func _zero_on(rec: Dictionary) -> String:
+	var Play = load("res://core/play.gd")
+	if not _zeroes(rec):
+		return ""
+	var put := []
+	var also := []
+	for c in ["Poisoned", "Paralyzed"]:
+		if Play.immune_to(ch, c) != "" or (c == "Paralyzed" and not Play.has_condition(ch, "Poisoned")):
+			continue
+		var had: bool = Play.has_condition(ch, c)
+		_cond_more(c, str(rec.id), "", "", had)
+		if had:
+			Play.hold_also(ch, c, "", "")
+			also.append(c)
+			if in_fight() and not Fight._cond_of(my_entry(), c).is_empty():  # (a shorter one's end leaves this one)
+				fight_op({"op": "cond", "id": str(my_entry().id), "n": c, "on": true, "uid": str(rec.id)})
+		else:
+			Play.set_condition(ch, c, true)
+			put.append(c)
+		load("res://core/item_play.gd").cond_for(ch, c, clampi(int(rec.zero.get("secs", 3600)), 6, 86400), str(rec.zero.get("from", "the DM")), str(my_fight().get("id", "")), int(my_fight().get("round", 0)))
+		if c == "Paralyzed" and not had:
+			load("res://core/item_play.gd").cond_time(ch, c)["while"] = "Poisoned"
+	rec["cond"] = ", ".join(put)
+	rec["cond_also"] = ", ".join(also)
+	return "stable: no death saves" + (", but %s for %s, healed or not" % [" and ".join(put + also).to_lower(), load("res://core/clock.gd").long(int(rec.zero.get("secs", 3600)))] if put.size() + also.size() else "")
+
 # That hit for what's left of it (rec.dmg), and every hit after it again (core/play.gd hits_again), with its
 # concentration save, if it isn't made yet, and the later ones' lines in History. In words, what's different.
 func _again_from(id: String) -> Array:
@@ -4772,6 +4813,14 @@ func _again_from(id: String) -> Array:
 		Play.conc_due_change(ch, int(rec.get("conc", 0)), int(rec.dmg))
 		rec["conc"] = int(rec.dmg)
 	_drains_kept()
+	# A spider's poison: whether it's this one that brings them to 0 hit points, now.
+	for r in recs.filter(func(x): return x.has("zero")):
+		if str(r.get("cond", "")) + str(r.get("cond_also", "")) == "":
+			said.append(_zero_on(r))
+		elif not _zeroes(r):
+			var off := _conds_back(str(r.id), r)
+			said.append("you're not %s any more" % " and ".join(off).to_lower() if off.size() else "")
+	said = said.filter(func(x): return x != "")
 	for k in range(1, recs.size()):
 		if not recs[k].has("heal") and olds[k] != [recs[k].was, recs[k].now, int(recs[k].dmg)]:
 			log_put({"id": str(recs[k].id), "k": "hit", "hp": int(recs[k].now.hp), "back": int(recs[k].get("taken", 0)) - int(recs[k].dmg)}.merged(_hit_line(recs[k])))
@@ -7093,9 +7142,9 @@ func _held_index(op: Dictionary, from: String) -> int:
 	return -1
 
 # What a turn's change ended (core/fight.gd next's expired): said, and off a player's own sheet.
-func _wore_off(list: Array) -> void:
+func _wore_off(list: Array, f := fight) -> void:
 	for x in list:
-		var ex: Dictionary = Fight.entry(fight, str(x.id))
+		var ex: Dictionary = Fight.entry(f, str(x.id))
 		_fight_log("%s: %s wore off." % [line_name(ex, x.get("sec", false) == true), str(x.n)], x.get("sec", false) == true)
 		if str(x.get("dev", "")) != "":
 			_route(str(x.dev), {"t": "fight_cond", "n": str(x.n), "on": false})
@@ -7547,7 +7596,7 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if op.get("quiet", false) != true:  # (only its count of saves changed: ui/turn_due.gd _nap_end)
 				_fight_log("%s: %s %s%s." % [line_name(e, sec), n + (" and Prone" if fell else ""), "on" if on else "off", (" for %d rounds" % int(op.left)) if on and int(op.get("left", -1)) > 0 else ""], sec)
 			if str(e.get("dev", "")) != "" and str(e.dev) != from:
-				_route(str(e.dev), {"t": "fight_cond", "n": n, "on": on, "undo": op.get("undo", false) == true, "why": str(op.get("why", "")).substr(0, 80)})
+				_route(str(e.dev), {"t": "fight_cond", "n": n, "on": on, "undo": op.get("undo", false) == true, "why": str(op.get("why", "")).substr(0, 80)}.merged({"secs": int(op.secs)} if int(op.get("secs", 0)) > 0 else {}))
 			_grip_over(e, freed)
 		"harm":
 			# What goes on hurting it as turns start or end (core/turn_harm.gd), on or off: the DM's, or its own player's.
@@ -7790,7 +7839,9 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			if not dm_ok:
 				return
 			var rd_was := int(fight.get("round", 0))
-			Fight.remove(fight, id, true, _down_ids())
+			var over_r := []
+			Fight.remove(fight, id, true, _down_ids(), over_r)
+			_wore_off(over_r)
 			if not _held_quiet:
 				_clock_alone(str(fight.get("id", "")), rd_was)
 		"join":
@@ -8022,6 +8073,8 @@ func _end_fight(said: String) -> void:
 
 func _close_fight(was: Dictionary, said: String) -> void:
 	_fight_log(said)
+	# (What the fight's end takes off by itself is told with it: _my_fight_over.)
+	_wore_off(Fight.moments_over(was).filter(func(x): return not str(x.n) in load("res://core/play.gd").FIGHT_CONDITIONS), was)
 	_fight_over(was)
 	_my_fight_over(was)
 
@@ -8066,11 +8119,13 @@ func _fight_follow() -> void:
 					busy.merge(Fight.ids_in(g))
 			var before := Fight.ids_in(f)
 			var left := []
+			var over_f := []
 			# Its room gone: those in it stay, and nobody walks in or out (the room can't say).
 			var inside := (func(tk): return before.has(str(tk.get("id", "")))) if Fight.area_gone(area, rooms) else (func(tk): return Fight.in_area(area, rooms, tk))
 			if Fight.follow_tokens(f, toks, my_id(), inside, left, busy, _down_ids(), house_rule("mon_init"),
-					str(f.get("cur", "")) if is_same(f, fight) and int(f.get("round", 0)) > 0 else ""):
+					str(f.get("cur", "")) if is_same(f, fight) and int(f.get("round", 0)) > 0 else "", over_f):
 				any = true
+				_wore_off(over_f, f)
 				for x in left:
 					lefts.append([f, x])
 				for x in f.list:
@@ -8884,7 +8939,8 @@ func end_my_turn(summary: String) -> void:
 		fight_op({"op": "next", "said": summary}.merged({"fly": true} if TurnDue.up(my_turn()) else {}))
 
 # The DM (or a condition wearing off) changed this player's condition: on their sheet too.
-func _fight_cond_in(n: String, on: bool, undo := false, why := "") -> void:
+# secs: how long, for one with a clock of its own (2014's lamia).
+func _fight_cond_in(n: String, on: bool, undo := false, why := "", secs := 0) -> void:
 	if ch.is_empty() or is_dm_profile(ch) or n == "":
 		return
 	var Play = load("res://core/play.gd")
@@ -8897,6 +8953,8 @@ func _fight_cond_in(n: String, on: bool, undo := false, why := "") -> void:
 		return
 	var raged: bool = Eff.is_on(ch, "Rage")
 	Play.set_condition(ch, n, on, undo)
+	if on and secs > 0:
+		load("res://core/item_play.gd").cond_for(ch, n, secs, why if why != "" else "the DM", str(my_fight().get("id", "")), int(my_fight().get("round", 0)))
 	_conds_at = 0  # the next tick says it in its own format (not an echo a second later)
 	_saved()
 	_tell_sheets(0)

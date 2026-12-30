@@ -245,6 +245,8 @@ static func hit_lands(ch: Dictionary, rec: Dictionary, freed := false) -> String
 			rec.fired = str(z.fired)
 			rec.up = int(hit_state(ch).hp) if z.up else 0
 			said = str(z.said)
+	if fell and rec.has("zero") and death_state(ch) == "down":
+		set_death_saves(ch, 3, 0)  # a spider's poison: stable (core/monster_saves.gd zero)
 	if fell:
 		rec.drop = {"on": on.filter(func(x): return not Effects.is_on(ch, x)), "at": at, "fx": U.ag(st, "downFx").duplicate(true)}
 	if sh.size() and shape(ch).is_empty():
@@ -2737,6 +2739,8 @@ static func set_condition(ch: Dictionary, name: String, on: bool, undo := false)
 			st.erase("downConds")
 		else:
 			st["downConds"] = left
+	if name == "Poisoned" and not on and ItemPlay.cond_time(ch, "Paralyzed").get("while", "") == name and not U.dg(st, "heldConds").has("Paralyzed"):
+		set_condition(ch, "Paralyzed", false, undo)  # "paralyzed while poisoned in this way" (core/table_net.gd _zero_on)
 	if name == "Invisible" and not on:
 		load("res://core/hide.gd").stop(ch)  # (2024's Hide gave it: no longer hidden either)
 	if on and name == "Unconscious" and st.get("heldConds") is Dictionary and st.heldConds.get("Incapacitated") is Dictionary and str(st.heldConds.Incapacitated.get("spell", "")) == "Sleep":
@@ -3150,7 +3154,8 @@ static func end_of_fight(ch: Dictionary, fight_id: String, mark_gone := false) -
 	# takes only the drop's Unconscious, would leave it behind (Codex, 2026-12-15).
 	var hp: Dictionary = Rules.compute(ch).hitPoints
 	var out := int(hp.max) > 0 and int(hp.current) <= 0
-	var conds: Array = conditions(ch).filter(func(n): return (n in FIGHT_CONDITIONS or Lasting.is_one(n) or (n == "Invisible" and Effects.is_on(ch, "Empty Body"))) and not (out and n == "Prone"))
+	var conds: Array = conditions(ch).filter(func(n): return (n in FIGHT_CONDITIONS or Lasting.is_one(n) or (n == "Invisible" and Effects.is_on(ch, "Empty Body"))) and not (out and n == "Prone") \
+		and float(ItemPlay.cond_time(ch, n).get("hours", 0)) <= 0)  # (an hour's paralysis, a spider's: the clock ends it)
 	for n in conds:
 		set_condition(ch, n, false)
 		ended.append(n)
@@ -3307,6 +3312,8 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", mor
 		dis.append("Vicious Mockery")  # (that one roll: ui/sheet.gd _mocked_spent)
 	if ab == "str" and kind in ["attack", "check", "save"] and Lasting.weak(conds) != "":
 		dis.append("Weakened")
+	if Lasting.TOUCHED in conds and (kind == "check" or (kind == "save" and ab == "wis")):
+		dis.append(Lasting.TOUCHED)
 	var fail := ""
 	if kind == "save" and ab in ["str", "dex"]:
 		for c in ["Paralyzed", "Petrified", "Stunned", "Unconscious"]:

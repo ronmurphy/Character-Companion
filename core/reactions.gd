@@ -197,6 +197,8 @@ static func cutting(ch: Dictionary, h: Dictionary, own := false) -> Array:
 	var roll := int(h.get("roll", 0))
 	if roll <= 0 or str(h.get("from_id", "")) == "" or not Gifts.has_feat(ch, "Cutting Words") or Play.has_condition(ch, "Blinded") or (not own and Play.cant_act(ch) != "") or Lasting.no_react(Play.conditions(ch)) != "":
 		return []
+	if U.dg(ch, "state").get("hushed", false) == true and not load("res://core/edition.gd").is_2024(ch):
+		return []  # inside a Silence nobody hears it: 2014's "immune if it can't hear you"
 	var tr := Again._counter(ch, "Bardic Inspiration")
 	if tr.is_empty():
 		return []

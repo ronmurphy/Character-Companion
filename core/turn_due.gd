@@ -610,6 +610,7 @@ static func _asks(net, e: Dictionary, t: String, hide: Dictionary, out: Array) -
 				var conds: Array = rec.get("conds", [])
 				if int(was.at[by]) > int(h.feet) or "Unconscious" in its or "Petrified" in its or (h.awake and out_) \
 						or (h.sees and ("Blinded" in its or "Invisible" in on)) or (h.seen and ("Blinded" in on or "Invisible" in its)) \
+						or ((h.sees or h.seen) and _dark_between(net, was, from, tk, h)) \
 						or (h.react and (x.get("reacted", false) == true or Fight.no_opp(x) or Fight.cant_yet(x))) \
 						or ((rec.get("again", false) or rec.get("next", false)) and conds.all(func(c): return c in its)):
 					continue
@@ -623,6 +624,20 @@ static func _asks(net, e: Dictionary, t: String, hide: Dictionary, out: Array) -
 			var what := "%s save, DC %d" % [str(h.ab).to_upper(), int(h.dc)]
 			out.append({"k": k, "kind": "ask", "at": "start", "id": by, "h": h, "list": [{"id": id, "dev": dev, "name": Reminders.short_name(str(e.get("name", "?"))), "far": int(was.at[by]), "on": true}],
 				"lead": lead, "text": "a %s, for starting its turn within %d ft%s%s." % [what, int(h.feet), ", unless it averts its eyes" if h.away else "", " (its reaction)" if h.react else ""], "short": "%s: a %s" % [str(h.name), what]})
+
+# A gaze is lost in a Darkness, a fog or the dark between them (core/sight.gd, as for an attack), as they stood when the
+# turn started: was keeps it with who was near.
+static func _dark_between(net, was: Dictionary, from: Dictionary, tk: Dictionary, h: Dictionary) -> bool:
+	var Sight = load("res://core/sight.gd")
+	if not Sight.on(net):
+		return false
+	var by := str(from.id)
+	if not was.has("sight"):
+		was["sight"] = {}
+	if not was.sight.has(by):
+		var C = load("res://ui/dm_card.gd")
+		was.sight[by] = Sight.between(net.host_rec(), net.table_tokens(), from, tk, C._eyes(net, from), C._eyes(net, tk), int(was.at[by]), net.fight, true)
+	return (h.sees and was.sight[by].not_seen != "") or (h.seen and was.sight[by].no_see != "")
 
 # A monster's spell that goes on hurting whoever is in it (Spirit Guardians, Cloudkill, Moonbeam, Wall of Fire…): a line for the
 # DM as one starts its turn there (2014), or has ended it there (2024 and what else says "ends"), and when somebody came into
@@ -817,6 +832,19 @@ static func _again(net, e: Dictionary, t: String, out: Array) -> void:
 		if str(k).begins_with(pre) and not rows.has(k):
 			var n := U.dg(did[k], "nap")
 			out.append({"k": k, "kind": "nap", "at": "end", "id": str(e.id), "l": U.ag(n, "l"), "of": {"n": "", "dev": ""}, "then": {}, "ab": "", "dc": 0, "heavy": false, "lead": str(n.get("lead", "Its save")), "text": "", "short": ""})
+
+# The save a creature makes again as its last turn ended, or its turn now will, against that caster's spell: _again's row, with
+# what came of it (did), {} for none. For the damage of a failed one (2014's Phantasmal Killer, Weird: ui/hit_card.gd).
+static func again_of(net, id: String, spell: String, dev: String) -> Dictionary:
+	var e := Fight.entry(net.fight, id)
+	var out := []
+	if spell != "" and not e.is_empty():
+		_again(net, e, "%s/%d/%s" % [str(net.fight.get("id", "")), int(net.fight.get("round", 0)) - (0 if Fight.turn_come(net.fight, id) else 1), id], out)
+	for r in out:
+		var did := U.dg(net.dids(), str(r.k))
+		if (r.of.n == spell and r.of.dev == dev) or U.ag(U.dg(did, "nap"), "l").any(func(h): return str(U.dg(h, "by").get("spell", "")) == spell and str(U.dg(h, "by").get("dev", "")) == dev):
+			return r.merged({"did": did})
+	return {}
 
 # "Paralyzed", "Blinded and Deafened": each once, a Prone that came with them left out.
 static func names_of(l: Array) -> String:

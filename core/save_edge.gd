@@ -21,7 +21,7 @@ const ABS := {"str": "strength", "dex": "dexterity", "con": "constitution", "int
 # (no effect at all): those kinds. only: a spell for one kind. max: its most damage, on a failed save.
 # fight: it has advantage while you're fighting it. dull: nothing at that Intelligence or lower. int: nothing
 # at that or higher. "inorganic", "shapechanger", "charm-proof", "poison-proof",
-# "tireless", "elf" and "big" are read by _is.
+# "tireless", "elf", "big" and "huge" are read by _is.
 const KINDS := {
 	"Animal Friendship": {"both": {"only": "beast"}, "2014": {"only": "beast", "int": 4}},
 	"Blight": {"2014": {"none": ["undead", "construct"], "dis": ["plant"], "max": ["plant"]}, "2024": {"fail": ["plant"]}},
@@ -40,9 +40,11 @@ const KINDS := {
 	"Hold Person": {"both": {"only": "humanoid"}},
 	"Modify Memory": {"both": {"fight": true}},
 	"Mass Suggestion": {"2014": {"none": ["charm-proof"]}},
+	"Irresistible Dance": {"2014": {"none": ["charm-proof"]}},
 	"Hideous Laughter": {"2014": {"dull": 4}},
 	"Moonbeam": {"2014": {"dis": ["shapechanger"]}},
 	"Polymorph": {"2014": {"none": ["shapechanger"]}},
+	"Resilient Sphere": {"both": {"none": ["huge"]}},
 	"Pure Rebuke": {"2024": {"dis": ["fiend", "undead"]}},
 	"Ultimate End": {"2024": {"dis": ["celestial"]}},
 	"Shatter": {"2014": {"dis": ["inorganic"]}, "2024": {"dis": ["construct"]}},
@@ -81,6 +83,8 @@ static func _is(st: Dictionary, what: String) -> bool:
 			return RegEx.create_from_string("\\b(elf|drow)\\b").search(ty + " " + str(st.get("name", "")).to_lower()) != null or _named(st, "traits", "fey ancestry")
 		"big":  # "a Large or larger creature"
 			return str(st.get("size", "")).to_lower().get_slice(" ", 0) in ["large", "huge", "gargantuan"]
+		"huge":  # "a Large or smaller creature"
+			return str(st.get("size", "")).to_lower().get_slice(" ", 0) in ["huge", "gargantuan"]
 		"poison-proof":
 			return str(st.get("immune", "")).to_lower().contains("poison") or str(st.get("cond_immune", "")).to_lower().contains("poisoned")
 	return RegEx.create_from_string("\\b%ss?\\b" % what).search(ty) != null  # ("swarm of Tiny beasts")
@@ -133,7 +137,7 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 	if ab in ["str", "dex"] and out_of_it.size() and out.sure == 0:
 		out.sure = -1
 		out.why = str(out_of_it[0]).to_lower()
-	if out_of_it.size() or "Incapacitated" in on:
+	if out.get("awake", false) and (out_of_it.size() or "Incapacitated" in on):
 		out.evade = false
 	# Its kind, for this spell.
 	if magic and spell != "" and not st.is_empty():
@@ -148,7 +152,7 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 		for x in k.get("none", []):
 			if _is(st, x):
 				out.none = true
-				out.why = "%s has no effect on %s" % [spell, {"undead": "undead", "construct": "constructs", "inorganic": "what isn't flesh", "charm-proof": "one that can't be charmed", "shapechanger": "a shapechanger"}.get(x, x)]
+				out.why = "%s has no effect on %s" % [spell, {"undead": "undead", "construct": "constructs", "inorganic": "what isn't flesh", "charm-proof": "one that can't be charmed", "shapechanger": "a shapechanger", "huge": "one bigger than Large"}.get(x, x)]
 		for x in k.get("fail", []):
 			if _is(st, x):
 				out.sure = -1
@@ -225,6 +229,7 @@ static func _by_traits(out: Dictionary, st: Dictionary, ab: String, how: Diction
 		var text := str(tr.get("desc", "")).to_lower().replace("’", "'")
 		if name == "Evasion" and ab == "dex" and how.get("half", false) == true:
 			out.evade = true
+			out["awake"] = text.contains("incapacitated")  # (2024's only: "It can't use this trait if it has the Incapacitated condition")
 		if magic and text.contains("automatically succeeds on saving throws against spells"):  # 2024's Rakshasa
 			out.sure = 1
 			out.miss = true  # "and the attack rolls of spells automatically miss it"

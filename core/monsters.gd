@@ -464,8 +464,25 @@ static func conc_spells(st: Dictionary, year: String) -> Array:
 				out.append(str(x.get("name", "")))
 			elif d.contains("casts the slow spell"):  # 2024's stone golem
 				out.append("Slow")
+			elif d.contains("casts invisibility on itself"):  # 2024's imp, oni, quasit and sprite
+				out.append("Invisibility")
 	out.sort()
 	return out
+
+# Does what it does now end the invisibility it concentrates on? The spell's: an attack or a casting (both years), 2024's
+# damage dealt too. A stat block's own: what its words name besides ("until it attacks or uses Scare"). Never Greater
+# Invisibility. what: "attack", "cast", or "act" for any other action a.
+static func shows_itself(st: Dictionary, spell: String, what: String, a: Dictionary, year: String) -> bool:
+	if not spell in ["Invisibility", "Invisible Passage", "Vanish"]:
+		return false
+	if what != "act":
+		return str(a.get("name", "")) != spell  # (cast anew: it starts again)
+	if year == "2024" and spell == "Invisibility" and a.has("dmg"):
+		return true
+	var own := []
+	for sec in ["actions", "bonus"]:
+		own.append_array((st.get(sec, []) if st.get(sec) is Array else []).filter(func(x): return str(x.get("name", "")) == spell))
+	return own.any(func(x): return RegEx.create_from_string("\\buses (its )?" + str(a.get("name", "-"))).search(str(x.get("desc", ""))) != null)
 
 # "hold person" as the sheets write it: "Hold Person", "Protection from Evil and Good".
 static func _title(n: String) -> String:

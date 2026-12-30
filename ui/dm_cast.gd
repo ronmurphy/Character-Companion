@@ -155,10 +155,17 @@ static func _keep_put(mv, tk: Dictionary, state: Dictionary) -> void:
 
 static func _kept(tk: Dictionary, st: Dictionary) -> Dictionary:
 	var out := {}
+	var groups := Cast.of(st)
 	for n in tk.keeps if tk.get("keeps") is Dictionary else {}:
 		var k = tk.keeps[n]
-		for g in Cast.of(st) if k is Dictionary else []:
-			for x in g.spells if str(g.key) == str(k.get("g", "")) else []:
+		for g in groups if k is Dictionary else []:
+			if str(g.key) != str(k.get("g", "")):
+				continue
+			var spells: Array = g.spells.duplicate()
+			for h in groups:  # cast with a higher slot, it's in its own level's list
+				if g.kind == "slot" and h.kind == "slot" and int(h.level) < int(g.level):
+					spells.append_array(h.spells)
+			for x in spells:
 				if str(x.name) == str(n):
 					out[str(n)] = {"g": g, "x": x, "round": int(U.num(k.get("round"))), "turn": str(k.get("turn", "")), "fight": str(k.get("fight", ""))}
 					if k.get("zone") is Dictionary:
@@ -192,7 +199,7 @@ static func _keeps_rows(mv, tk: Dictionary, st: Dictionary, state: Dictionary, y
 		var ty: Control = mv._chip(K.L("I rolled", t.fb, 13, t.accent), cast.bind(mv, tk, st, state, k.g, k.x, year, true, true))
 		ty.name = "AgainTyped"
 		fl.add_child(ty)
-		fl.add_child(K.center_v(K.L("%s, no slot" % Cast.REPEATS.get(str(n), "bonus action"), t.fb, 11, t.text2)))
+		fl.add_child(K.center_v(K.L("%s, no slot" % Cast.REPEATS.get(str(n), "bonus action") + (" · it moves up to 20 ft first" if Cast.action(k.x, year, int(k.g.level)).get("apart", false) else ""), t.fb, 11, t.text2)))
 		fl.add_child(_over(mv, tk, state, str(n)))
 		out.append(fl)
 	return out
@@ -392,7 +399,10 @@ static func _last_row(mv, tk: Dictionary, state: Dictionary, year: String) -> Co
 	var b: Control = mv._chip(K.L("Take it back", t.fb, 12, t.text), func():
 		if str(c.use) != "":
 			_card()._day_put(mv, tk, str(c.use), maxi(0, _card()._day_used(tk, str(c.use)) - 1))
-		if net != null and c.conc and net.conc_of(str(tk.get("id", ""))) == str(c.name):
+		var saw: bool = net != null and str(c.get("seen", "")) != "" and net.conc_of(str(tk.get("id", ""))) in ["", str(c.name)]  # (it ended its Invisibility)
+		if saw:
+			net.fight_op({"op": "cond", "id": str(tk.get("id", "")), "n": "Invisible", "on": true})
+		if net != null and (saw or (c.conc and net.conc_of(str(tk.get("id", ""))) == str(c.name))):
 			net.conc_put(str(tk.get("id", "")), str(c.was))
 		if c.has("its"):  # one of a use that comes back on a d6
 			state["its"] = c.its
@@ -440,7 +450,7 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 	if card.no_target(mv, tk, a.merged({"hit": 0}) if a.has("dmg") else a) or card.charm_stop(mv, tk, a) or _hushed(mv, tk, state, x, year):
 		return
 	var near: Dictionary = {"ok": true, "lines": []}
-	if a.has("hit"):
+	if a.has("hit") and not (again and a.get("apart", false)):  # (a Spiritual Weapon's later turns: it's the weapon that moves, not its caster)
 		near = await card._attack_near(mv, tk, a, state)
 		if not near.ok:  # it walked, and isn't there yet: nothing cast
 			card._anew(mv, tk, state)
@@ -482,6 +492,7 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 		if use != "":
 			card._day_put(mv, tk, use, card._day_used(tk, use) + 1)
 		var was: String = net.conc_of(id) if net != null else ""
+		var seen: String = card.shown(mv, tk, "cast", a)
 		var log_id := ""
 		if net != null and net.is_dm():
 			if a.conc and net.in_fight():
@@ -492,7 +503,7 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 			elif tk.get("hide", false) != true:  # (one the DM hid isn't named)
 				log_id = TableNet.new_id()
 				net.log_put({"id": log_id, "k": "fight", "text": "%s casts %s" % [str(tk.get("name", "It")), said], "at": Time.get_unix_time_from_system()})
-		state["casted"] = {"id": TableNet.new_id(), "name": str(a.name), "said": said, "use": use, "conc": a.conc, "was": was, "log": log_id, "turn": str(net._turn_key()) if net != null else "", "hid": hid}
+		state["casted"] = {"id": TableNet.new_id(), "name": str(a.name), "said": said, "use": use, "conc": a.conc, "was": was, "log": log_id, "turn": str(net._turn_key()) if net != null else "", "hid": hid, "seen": seen}
 		if g.kind == "recharge" and net != null and card._fight_e(mv, tk).size():
 			var its := _its(mv, state)
 			state.casted.merge({"its": its.duplicate(), "of": g.of})

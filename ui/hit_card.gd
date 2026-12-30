@@ -201,6 +201,8 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 		var sv: Dictionary = h.get("saves", {}) if h.get("saves") is Dictionary else {}
 		if str(h.get("death", "")) == "dead":
 			down = "That kills you: three failed death saves." if int(h.get("hp_was", 0)) <= 0 else "That kills you outright: the damage left over was your hit point maximum or more."
+		elif str(h.get("death", "")) == "stable":
+			down = "You're at 0 HP, but stable: no death saves."
 		elif int(h.get("fails", 0)) > 0:
 			down = "Hit while down: %s. %s." % ["two failed death saves (a critical hit)" if int(h.fails) >= 2 else "a failed death save", Play.death_count(int(sv.get("success", 0)), int(sv.get("fail", 0)))]
 		red.add_child(K.L(down, t.fb, 14, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
@@ -470,7 +472,7 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 	# 2014's Cutting Words: "The creature is immune if it can't hear you or if it's immune to being charmed" (SRD 5.1
 	# p. 13; 5.2 hasn't the words). Only the DM's device knows, so the bard's die is spent.
 	if str(r.get("name", "")) == "Cutting Words" and str(r.get("rules", "")) == "2014" and net != null:
-		var deaf := _conds_of(net, str(r.get("from_id", ""))).any(func(c): return str(c.get("n", "")) == "Deafened")
+		var deaf: bool = net.hushed(str(r.get("from_id", ""))) or _conds_of(net, str(r.get("from_id", ""))).any(func(c): return str(c.get("n", "")) == "Deafened")
 		if deaf or "Charmed" in _immune_to(Monsters.now(net, net.table_token(str(r.get("from_id", ""))))):
 			v.add_child(K.L("It can't hear it: no effect." if deaf else "It can't be charmed: no effect.", t.fb, 14, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 			v.move_child(row, -1)
@@ -707,8 +709,11 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	r = _by_hp(r, net.table_token(str(r.get("to_id", ""))))
 	# What changes its save, or a spell on it (core/save_edge.gd): its traits, conditions and kind.
 	var edge := SaveEdge.at(net, net.table_token(str(r.get("to_id", ""))), str(r.get("save_ab", "")), SaveEdge.how_of(r))
+	# 2014's Phantasmal Killer and Weird: this damage is that of the save it makes as its turn ends, one save for both.
+	var nap: Dictionary = TurnDue.again_of(net, str(r.get("to_id", "")), SrdSpells.called(str(r.get("attack", ""))), str(r.get("dev", ""))) if r.get("save", false) and int(r.get("dmg", 0)) > 0 and not r.has("cond") and net.in_fight() else {}
+	var napped := U.dg(U.dg(nap, "did"), "nap")
 	# A spell with a save, the DM's 3D dice on: the monster's d20 first, then all of this.
-	if d20 <= 0 and r.get("save", false) and not r.has("roll") and str(r.get("save_ab", "")) != "" and int(r.get("dc", 0)) > 0 and DiceHand.monsters() and int(edge.sure) == 0 and not edge.none:
+	if d20 <= 0 and r.get("save", false) and not r.has("roll") and str(r.get("save_ab", "")) != "" and int(r.get("dc", 0)) > 0 and DiceHand.monsters() and int(edge.sure) == 0 and not edge.none and napped.is_empty():
 		var of_it: Dictionary = net.table_token(str(r.get("to_id", "")))
 		var what_d := "%s save" % str(r.save_ab).substr(0, 3).to_upper()
 		if int(edge.mode) != 0:
@@ -848,7 +853,13 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		s.kind = "save"
 		var ab := str(r.get("save_ab", ""))
 		var dc := int(r.get("dc", 0))
-		if ab != "" and dc > 0:
+		if nap.size():
+			s["nap"] = nap
+		if napped.size():
+			lands = napped.get("up", false) != true
+			s.how = "%s its save as its turn ended" % ("it failed" if lands else "it made")
+			s["short"] = s.how
+		elif ab != "" and dc > 0:
 			var d := d20 if d20 > 0 else randi_range(1, 20)
 			var d2 := (d20b if d20b > 0 else randi_range(1, 20)) if int(edge.mode) != 0 else 0
 			SaveEdge.stagger_used(net, id, edge)
@@ -928,6 +939,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	if edge.none:  # Hold Monster on a zombie: nothing happens to it; the DM's tap may still say it does
 		s.options = s.options.filter(func(o): return not o.get("undo", false))
 		first = s.options.size()
+		s.erase("nap")
 		s.options.append({"t": "No effect", "k": 0, "on": false, "none": true, "seen": edge.get("seen", false) or s.options.any(func(o): return not o.on and int(o.k) > 0)})
 		s.how = edge.why
 		s["short"] = edge.why
@@ -1150,6 +1162,8 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 	if stops != (s.get("noregen", false) == true):
 		s["noregen"] = stops
 		net.no_regen(str(s.id), stops, str(s.log_id))
+	if s.has("nap") and net.in_fight():
+		load("res://ui/turn_due.gd").nap_card(net, s.nap, s.options[k].get("on", false) != true)
 	_cond_apply(net, s, s.options[k].get("on", false) == true and (s.kind in ["save", "roll", "pool"] or s.has("mark")) and not s.options[k].get("undo", false))
 	HitBackUi.heat(net, s)
 	_mast_apply(tree, t, net, s, holder)

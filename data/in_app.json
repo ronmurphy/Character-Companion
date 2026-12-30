@@ -940,7 +940,8 @@
 				],
 				"turns": 1,
 				"again": true,
-				"note": "Until the caster's next turn: the app takes it off when its own next turn ends."
+				"note": "Until the caster's next turn starts.",
+				"till": "start"
 			}
 		],
 		"Storm of Vengeance": [
@@ -1148,6 +1149,7 @@
 			{
 				"do": "save_cond",
 				"up": 1,
+				"wake": true,
 				"cond": [
 					"Charmed"
 				],
@@ -1421,6 +1423,7 @@
 					"Charmed"
 				],
 				"up": 1,
+				"wake": true,
 				"note": "A beast only. It ends if the caster or an ally harms it.",
 				"2014": {
 					"note": "A beast with an Intelligence under 4, that sees and hears the caster. It ends if the caster or a companion harms it."
@@ -1582,6 +1585,7 @@
 						"Charmed"
 					],
 					"fail": "",
+					"wake": true,
 					"note": "It does what was suggested until that's done or the spell ends; damage from the caster or an ally ends it."
 				}
 			}
@@ -1597,6 +1601,7 @@
 						"Charmed"
 					],
 					"fail": "",
+					"wake": true,
 					"note": "It does what was suggested until that's done or the spell ends; damage from the caster or an ally ends it."
 				}
 			}
@@ -1642,6 +1647,7 @@
 					"Incapacitated"
 				],
 				"cond_all": true,
+				"wake": true,
 				"note": "Unaware of its surroundings, though it hears the caster. Damage or another spell on it ends this, with no memory changed."
 			}
 		],
@@ -1844,7 +1850,8 @@
 					],
 					"one": true,
 					"turns": 1,
-					"note": "Huge or smaller. Moved up to 30 ft, and restrained until the end of the caster's next turn: Again on their concentration line keeps it."
+					"note": "Huge or smaller. Moved up to 30 ft, and restrained until the end of the caster's next turn: Again on their concentration line keeps it.",
+					"till": "end"
 				}
 			}
 		],
@@ -2051,7 +2058,8 @@
 					],
 					"turns": 1,
 					"again": true,
-					"note": "Of the caster and the spirit, until the caster's next turn: the app takes it off when its own next turn ends."
+					"note": "Of the caster and the spirit, until the caster's next turn starts.",
+					"till": "start"
 				}
 			}
 		],

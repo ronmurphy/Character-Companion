@@ -6851,6 +6851,18 @@
 							"dice": "2d12+5",
 							"type": "piercing"
 						}
+					],
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "",
+							"type": "",
+							"if": "charge",
+							"ft": 20,
+							"size": "Large",
+							"said": "if it moved 20+ feet straight at a Large or smaller target",
+							"cond": "Prone"
+						}
 					]
 				},
 				{
@@ -13406,6 +13418,18 @@
 							"dice": "1d6+4",
 							"type": "bludgeoning"
 						}
+					],
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "",
+							"type": "",
+							"if": "charge",
+							"ft": 20,
+							"size": "Large",
+							"said": "if it moved 20+ feet straight at a Large or smaller target",
+							"cond": "Prone"
+						}
 					]
 				}
 			],
@@ -17750,6 +17774,19 @@
 							"dice": "1d8+4",
 							"type": "slashing"
 						}
+					],
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "",
+							"type": "",
+							"if": "charge",
+							"ft": 30,
+							"size": "Large",
+							"said": "if it moved 30+ feet straight at a Large or smaller target",
+							"cond": "Prone",
+							"then": "Bite"
+						}
 					]
 				}
 			],
@@ -18688,6 +18725,18 @@
 						{
 							"dice": "2d8+6",
 							"type": "piercing"
+						}
+					],
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "",
+							"type": "",
+							"if": "charge",
+							"ft": 20,
+							"size": "Huge",
+							"said": "if it moved 20+ feet straight at a Huge or smaller target",
+							"cond": "Prone"
 						}
 					]
 				}
@@ -20795,6 +20844,18 @@
 						{
 							"dice": "2d10+7",
 							"type": "piercing"
+						}
+					],
+					"in_app": [
+						{
+							"do": "extra",
+							"dice": "",
+							"type": "",
+							"if": "charge",
+							"ft": 20,
+							"size": "Huge",
+							"said": "if it moved 20+ feet straight at a Huge or smaller target",
+							"cond": "Prone"
 						}
 					]
 				}

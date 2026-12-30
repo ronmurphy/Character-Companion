@@ -2893,10 +2893,12 @@ func _target_fx(a := {}) -> Dictionary:
 	var eyes: Dictionary = Sight.of_block(load("res://core/monsters.gd").of(from_tk)) if steed else Sight.of_sheet(ch, s)
 	if Sight.sees_unseen(eyes, gap * int(net.grid_feet()), not steed and "Blinded" in Play.conditions(ch)):
 		conds = conds.filter(func(c): return str(c.get("n", "") if c is Dictionary else c) != "Invisible")
-	var seen: bool = not steed and "Invisible" in Play.conditions(ch) and Sight.sees_unseen(Sight.of_block(load("res://core/monsters.gd").of(tg)), gap * int(net.grid_feet()), conds.any(func(c): return str(c.get("n", "") if c is Dictionary else c) == "Blinded"))
+	var seen: bool = not steed and "Invisible" in Play.conditions(ch) and Sight.sees_unseen(Sight.of_tok(net, tg), gap * int(net.grid_feet()), conds.any(func(c): return str(c.get("n", "") if c is Dictionary else c) == "Blinded"))
 	var ex := {"unseen": not steed and "Invisible" in Play.conditions(ch) and not seen}
+	var dark := ""  # why it isn't seen from here, whether that costs the attack anything or not
 	if by_light and from_tk.size():
-		var sees: Dictionary = Sight.between(lit, f.toks, from_tk, tg, eyes, Sight.of_block(load("res://core/monsters.gd").of(tg)), gap * int(net.grid_feet()), net.fight)
+		var sees: Dictionary = Sight.between(lit, f.toks, from_tk, tg, eyes, Sight.of_tok(net, tg), gap * int(net.grid_feet()), net.fight)
+		dark = sees.no_see
 		var its_name := str(tg.get("name", "the target"))
 		if sees.no_see != "" and not feral and (steed or not "Blinded" in Play.conditions(ch)):
 			ex["no_see"] = "%s can't see %s %s" % ["it" if steed else "you", its_name, Sight.Veils.said(sees.no_see)]
@@ -2916,7 +2918,7 @@ func _target_fx(a := {}) -> Dictionary:
 	var hf := _help_fx(net)
 	if not hf.is_empty():
 		adv.append(hf.why)
-	var vx := _vex_fx(net)
+	var vx := _vex_fx(net, dark == "")
 	if not vx.is_empty():
 		adv.append(vx.why)
 	if ItemRules.elemental_ring(ch, its_block) != "":
@@ -2961,7 +2963,7 @@ func _target_fx(a := {}) -> Dictionary:
 		var me: Dictionary = f.toks[f.mine]
 		var walls := TargetPick.walls_of(f)
 		for tk in f.toks:
-			if "Invisible" in Play.conditions(ch) and tk is Dictionary and not Sight.sees_unseen(Sight.of_block(load("res://core/monsters.gd").of(tk)), int(net.grid_feet())):
+			if "Invisible" in Play.conditions(ch) and tk is Dictionary and not Sight.sees_unseen(Sight.of_tok(net, tk), int(net.grid_feet())):
 				continue  # "who can see you"
 			if Hide.from(Hide.total(ch), tk):
 				continue  # hidden from this one (2014)
@@ -2973,7 +2975,7 @@ func _target_fx(a := {}) -> Dictionary:
 			var tc: Array = Fight.entry(net.fight, str(tk.get("id", ""))).get("conds", []).map(func(c): return str(c.get("n", "")) if c is Dictionary else str(c))
 			if tc.any(func(c): return c in Play.INCAPACITATING or c == "Blinded"):
 				continue
-			if by_light and Sight.between(lit, f.toks, me, tk, {}, Sight.of_block(load("res://core/monsters.gd").of(tk)), int(net.grid_feet())).not_seen != "":
+			if by_light and Sight.between(lit, f.toks, me, tk, {}, Sight.of_tok(net, tk), int(net.grid_feet())).not_seen != "":
 				continue  # it can't see you in the dark
 			dis.append("%s is within 5 ft of you (a ranged attack)" % (str(tk.get("name", "an enemy")) if not _sightless().call(tk) else "A creature you can't see"))
 			break
@@ -3017,8 +3019,9 @@ func _aimed(net) -> Dictionary:
 	return net.my_target() if _ray_at.is_empty() else _ray_at
 
 # 2024's Vex: a hit of mine on my target gives my next attack roll on it advantage; anyone's does on one that saved
-# against Stunning Strike (core/fight.gd next_adv): {why, id (its entry), uses: [{p, by}]}, {} without.
-func _vex_fx(net) -> Dictionary:
+# against Stunning Strike (core/fight.gd next_adv): {why, id (its entry), uses: [{p, by}]}, {} without. sees: it's in
+# sight, for a Faerie Fire's outline.
+func _vex_fx(net, sees := true) -> Dictionary:
 	if net == null or not (net.fight is Dictionary) or net.fight.is_empty() or net.is_dm():
 		return {}
 	var tg := str(_aimed(net).get("id", ""))
@@ -3026,7 +3029,7 @@ func _vex_fx(net) -> Dictionary:
 	if tg == "" or me == "":
 		return {}
 	var Fight = load("res://core/fight.gd")
-	var x: Dictionary = Fight.next_adv(Fight.entry(net.fight, tg), me, "Vex, from your last hit on it", not "Blinded" in Play.conditions(ch))
+	var x: Dictionary = Fight.next_adv(Fight.entry(net.fight, tg), me, "Vex, from your last hit on it", sees and not "Blinded" in Play.conditions(ch))
 	return {} if x.is_empty() else {"why": " and ".join(x.why), "id": tg, "uses": x.uses}
 
 # That roll is made: gone for everyone, and here at once (as _help_spent).

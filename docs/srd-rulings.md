@@ -386,3 +386,7 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **A subclass not picked at its level** is offered at each later level-up and brings what was missed. Nobody is forced to pick.
 - **A PDF's spell from a species or a feat**, with nothing said about how often: at will, with a warning at the import.
 - **A spell written in the wizard's book with "Free"** is a gift: it isn't one of the level-up's two picks.
+- **What lasts until the next turn of someone dead or gone** ends when that turn would have come round in the order.
+- **A monster's own Invisibility** ends as it attacks or casts, before that roll, as a player's does. One somebody else cast on it is the DM's.
+- **2014's Phantasmal Killer and both years' Weird**: one save as the turn ends, for the fear and the damage both.
+- **Charms that end when "you or your companions" harm the target** end on any damage: the app can't tell whose side did it.

@@ -7,11 +7,11 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 | Spell | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Alarm | p. 114 | p. 107: any creature, not only Tiny or larger | The words, as a ritual too |  | at the table |
-| Animal Friendship | p. 115: Intelligence under 4 | p. 107: any Beast | `data/in_app.json` save_cond, `core/save_edge.gd`: Charmed, one more a slot level | srd_kinds | right |
+| Animal Friendship | p. 115: Intelligence under 4 | p. 107: any Beast | `data/in_app.json` save_cond, `core/save_edge.gd`: Charmed, one more a slot level. Damage ends it | srd_kinds, duet30_fight | **fixed** |
 | Bane | p. 120 | p. 112: warlocks too | Up to three, one more a slot level, CHA saves on the DM's card; it's kept on the creature ("Baned by …") while the caster concentrates, and said on its turn. The app takes the 1d4 off each of its attack rolls and saves, never a check (`core/save_edge.gd` less); with the DM's own dice there's a box for it | srd_kinds, spells_low | **fixed** |
 | Bless | p. 122 | p. 113: a Holy Symbol worth 5 GP | in_app buff: 1d4 on players' attacks and saves; on an NPC the DM counts it | item_play, class_play | right |
 | Burning Hands | p. 123 | p. 114 | 15-ft cone, DEX, 3d6 fire, half, +1d6 | srd_saves, item_play | right |
-| Charm Person | p. 124: ends at anything harmful | p. 115: ends at damage | Charmed, humanoids only, advantage in a fight, one more a slot level; the DM's note says what ends it, each year's own | srd_kinds, spells_low | **fixed** |
+| Charm Person | p. 124: ends at anything harmful | p. 115: ends at damage | Charmed, humanoids only, advantage in a fight, one more a slot level; the DM's note says what ends it, each year's own. Damage ends it by itself | srd_kinds, spells_low, duet30_fight | **fixed** |
 | Chromatic Orb | — | p. 115 | The type asked, 3d8, +1d8. Two d8s alike: who it leaps to within 30 ft, with its own roll to hit and damage; as many leaps as the slot's level, each creature once (`ui/sheet.gd _orb_leaps`). The player says whether it hit | srd_spells, attune_leap | **fixed** |
 | Color Spray | p. 125: 6d10 hit points, a round | p. 116: CON save, until the end of your next turn | The pool and the save; Blinded until the end of the caster's next turn, by the caster's turn (`core/fight.gd` "Held") | srd_duet_1224, srd_area, spells_low | **fixed** |
 | Command | p. 125: not on undead | p. 116 | WIS on the DM's card, one more a slot level; obeying is the DM's. 2024's text has Approach again | srd_kinds, spells_low | **fixed** |
@@ -28,7 +28,7 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 | Ensnaring Strike | — | p. 128 | STR save, advantage if Large, Restrained; 1d6 piercing later, +1d6 | rider, srd_review2 | right |
 | Entangle | p. 140 | p. 128: not you; rangers too | 20-ft square, STR, Restrained; its difficult ground is the DM's | srd_area, srd_saves | right |
 | Expeditious Retreat | p. 141 | p. 129 | The cast is a Dash, and "Dash (Expeditious Retreat)" is in the bonus actions while you concentrate on it (`core/bonus.gd`) | spells_low | **fixed** |
-| Faerie Fire | p. 141 | p. 129 | 20-ft cube, DEX on the DM's card; a creature that fails is "Outlined by …" while the caster concentrates: advantage on each attack on it by one who isn't blinded, and Invisible does nothing for it. A player caught in it: words only | srd_kinds, spells_low | **fixed** |
+| Faerie Fire | p. 141 | p. 129 | 20-ft cube, DEX on the DM's card; a creature that fails is "Outlined by …" while the caster concentrates: advantage on each attack on it by one who isn't blinded, and Invisible does nothing for it. A player caught in it: words only. Not for one who can't see it through a Darkness or a fog (`core/fight.gd next_adv`) | srd_kinds, spells_low, duet30_fight | **fixed** |
 | False Life | p. 141: 1d4 + 4 | p. 129: 2d4 + 4 | in_app buff "temp": rolled at the cast, +5 a slot level; 2014's go after the hour | spells_low | **fixed** |
 | Feather Fall | p. 142 | p. 130 | Its reaction; the words |  | at the table |
 | Find Familiar | p. 142 | p. 130: any CR 0 Beast | Its material (`core/materials.gd`), as a ritual; no token on the map | materials | **partly**: The cast makes no creature: no familiar token with a form's stat block (Beast of CR 0 in 2024), its own initiative, and no way to dismiss it or attack through it. [L · often · summon tokens] |
