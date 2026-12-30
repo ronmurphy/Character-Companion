@@ -92,24 +92,50 @@ func _put(shade, box: Rect2i, mat: ShaderMaterial) -> void:
 # Its name over its outline, for everyone, and whose for the DM; none where a player can't see it (its top squares).
 # to_px: a square's corner → the screen; s: the screen's scale (ui/kit.gd S).
 func names(c: CanvasItem, shade, font: Font, to_px: Callable, s: float) -> void:
-	for z in lies:
-		var top: Array = (z.sqs as Dictionary).keys().filter(func(q): return q.y == z.box.position.y and (shade.dm or shade._look_at(Vector2(q) + Vector2.ONE * 0.5) < 3))
-		if top.is_empty():
-			continue
-		var x0: int = top.map(func(q): return q.x).min()
-		var x1: int = top.map(func(q): return q.x).max() + 1
-		var said: String = z.n + (" · " + z.who if shade.dm and z.who != "" else "")
-		var fs := int(12 * s)
-		var w := font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var at: Vector2 = to_px.call(Vector2((x0 + x1) * 0.5, z.box.position.y))
-		var box := Rect2(at - Vector2(w * 0.5 + 9 * s, 20 * s), Vector2(w + 18 * s, 21 * s))
+	for x in name_spots(shade, font, to_px, s):
+		var box: Rect2 = x[2]
 		var st := StyleBoxFlat.new()
 		st.bg_color = Color(0.07, 0.09, 0.12, 0.94)
 		st.set_corner_radius_all(int(10.5 * s))
 		st.set_border_width_all(maxi(1, int(1.2 * s)))
-		st.border_color = z.ink
+		st.border_color = x[0].ink
 		c.draw_style_box(st, box)
-		c.draw_string(font, box.position + Vector2(9 * s, 15 * s), said, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.95, 0.96, 0.98))
+		c.draw_string(font, box.position + Vector2(9 * s, 15 * s), x[1], HORIZONTAL_ALIGNMENT_LEFT, -1, int(12 * s), Color(0.95, 0.96, 0.98))
+
+# Where they go: [[what lies there, its words, Rect2], …], none over another. The narrowest spell first: a wide one
+# has more of its top edge to move along. (The maps keep the tokens' names off them too.)
+func name_spots(shade, font: Font, to_px: Callable, s: float) -> Array:
+	var tops := []  # [its top edge's width, where it starts, its row, what lies there]
+	for z in lies:
+		var top: Array = (z.sqs as Dictionary).keys().filter(func(q): return q.y == z.box.position.y and (shade.dm or shade._look_at(Vector2(q) + Vector2.ONE * 0.5) < 3))
+		if top.size():
+			var x0: int = top.map(func(q): return q.x).min()
+			tops.append([top.map(func(q): return q.x).max() + 1 - x0, x0, z.box.position.y, z])
+	tops.sort_custom(func(a, b): return a.slice(0, 3) < b.slice(0, 3))
+	var out := []
+	for e in tops:
+		var z: Dictionary = e[3]
+		var said: String = z.n + (" · " + z.who if shade.dm and z.who != "" else "")
+		var w := font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, int(12 * s)).x + 18 * s
+		var l: Vector2 = to_px.call(Vector2(e[1], e[2]))
+		var r: Vector2 = to_px.call(Vector2(e[1] + e[0], e[2]))
+		out.append([z, said, clear_of(Rect2(Vector2((l.x + r.x - w) * 0.5, l.y - 20 * s), Vector2(w, 21 * s)), l.x, r.x, out.map(func(x): return x[2]), 3 * s)])
+	return out
+
+# box, or moved off the taken ones: along its spell's top edge (its middle stays between x0 and x1), else higher up.
+static func clear_of(box: Rect2, x0: float, x1: float, taken: Array, gap: float) -> Rect2:
+	var tries := []
+	for o in taken:
+		for x in [o.end.x + gap, o.position.x - gap - box.size.x]:
+			if x + box.size.x * 0.5 >= x0 and x + box.size.x * 0.5 <= x1:
+				tries.append(Rect2(Vector2(x, box.position.y), box.size))
+	tries.sort_custom(func(a, b): return absf(a.position.x - box.position.x) < absf(b.position.x - box.position.x))
+	for k in range(1, 5):
+		tries.append(Rect2(box.position - Vector2(0, (box.size.y + gap) * k), box.size))
+	for b in [box] + tries:
+		if not taken.any(func(o): return o.intersects(b)):
+			return b
+	return box
 
 func step(t: float) -> void:
 	for x in shown.filter(func(y): return y.fx == "veil"):

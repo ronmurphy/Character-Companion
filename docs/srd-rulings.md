@@ -280,6 +280,9 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **A monster's spell cast again** on a later turn is a new casting: whoever the last one held is free. On the same turn
   it's the same casting, asked of somebody more. (The DM's app started again in between doesn't know which turn it was
   cast on, and takes it for the same one.) Two casters' same spell are two: each one's own hold, over with its own.
+- **A player's spell that lies on the map** (Web, Cloudkill, Moonbeam …; `core/lying.gd`, 2026-12-30), my reading:
+  - Cloudkill moves its 10 feet by itself as its caster's turn starts, straight away from them: the spell moves it, nobody chooses.
+  - Moonbeam moves only by its caster's hand ("Move Moonbeam here"). The action is theirs to mark, and the 60 feet aren't checked.
 - **A monster's spell that lasts** (Spirit Guardians, Cloudkill, Insect Plague, Moonbeam, Blade Barrier, Wall of Fire, Guardian
   of Faith; `core/monster_zones.gd`), the user's answers of 2026-12-29:
   - The DM gets a line with one button as a creature starts (2014) or ends (2024) its turn in it, or comes into it. Whether

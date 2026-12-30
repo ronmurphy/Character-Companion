@@ -174,7 +174,6 @@ static func open(mv, p: Vector2) -> void:
 		mv._menu_mark["pop"] = mv._pop_node
 		mv._canvas.queue_redraw()
 
-# A player's way to a door's card from the menu (the door's outline under a token can't be tapped).
 # The caster's own Moonbeam (core/lying.gd mine_to_move): "you can use an action to move the beam up to 60 feet in any
 # direction". Its middle goes to the crossing nearest the finger, as it's cast. The action is the player's to mark.
 static func _move_spell(mv, v: Control, p: Vector2) -> void:
@@ -188,6 +187,7 @@ static func _move_spell(mv, v: Control, p: Vector2) -> void:
 	r.name = "Menu_MoveSpell"
 	v.add_child(r)
 
+# A player's way to a door's card from the menu (the door's outline under a token can't be tapped).
 static func _door_row(mv, k: int) -> Control:
 	var walls: Array = Walls.of(mv.current())
 	return row(mv, "The door…", func(): DoorCard.open(mv, k), null, DoorCard.state_word(mv, walls[k]))

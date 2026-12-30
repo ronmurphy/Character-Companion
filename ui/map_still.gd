@@ -560,8 +560,11 @@ func _draw() -> void:
 	_draw_area()
 	_draw_flashes()
 	_draw_auras()
+	var spells := []  # the names of what lies there: a token's goes beside them
 	if _shade != null and _shade.visible:
-		_shade.veil.names(self, _shade, t.fb, func(p: Vector2) -> Vector2: return _off + (g0 + p * sq) * _scale, K.S)
+		var px := func(p: Vector2) -> Vector2: return _off + (g0 + p * sq) * _scale
+		_shade.veil.names(self, _shade, t.fb, px, K.S)
+		spells = _shade.veil.name_spots(_shade, t.fb, px, K.S).map(func(x): return x[2])
 	var f: Font = t.fb
 	var fs := int(12 * K.S)
 	var names := []  # [token's middle, its radius, name, its colour, picked]
@@ -628,7 +631,7 @@ func _draw() -> void:
 	# ui/name_tags.gd, which the map sideways shares).
 	names.sort_custom(func(x, y): return x[0].y < y[0].y or (x[0].y == y[0].y and x[0].x < y[0].x))
 	var th := fs * 1.45
-	var spots := NameTags.place(names.map(func(n): return [n[0], n[1], f.get_string_size(str(n[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 12 * K.S]), th)
+	var spots := NameTags.place(names.map(func(n): return [n[0], n[1], f.get_string_size(str(n[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 12 * K.S]), th, false, spells)
 	for k in names.size():
 		var n: Array = names[k]
 		var at: Vector2 = n[0]

@@ -99,13 +99,24 @@ func _run() -> void:
 	ok("the layer has its picture", sh.veil.shown.size() == 1 and sh.veil.shown[0].fx == "lying" and sh.veil.shown[0].box == (sh.lies[0].box as Rect2i).grow(1), sh.veil.shown)
 	ok("…a still one: the map may rest", sh.veil.smokes == false)
 	ok("the 3D map has every setting it's given", sh.veil.shown[0].has.all(func(n): return sh.veil.shown[0].mat.get_shader_parameter(n) != null))
+	# Two spells side by side: no name over another (the pictures of 2026-12-30: "Moonbeam" lay over "Cloudkill").
+	var both := [{"n": "Cloudkill", "who": "Orc", "ink": Color.GREEN, "box": Rect2i(4, 4, 8, 8), "sqs": {Vector2i(6, 4): true, Vector2i(7, 4): true, Vector2i(8, 4): true, Vector2i(9, 4): true}},
+		{"n": "Moonbeam", "who": "Eri", "ink": Color.BLUE, "box": Rect2i(6, 4, 2, 2), "sqs": {Vector2i(6, 4): true, Vector2i(7, 4): true}}]
+	sh.veil.lies = both
+	sh.dm = true
+	var f: Font = load("res://ui/themes.gd").get_theme("obsidian").fb
+	for px in [60.0, 14.0]:
+		var at: Array = sh.veil.name_spots(sh, f, func(v: Vector2) -> Vector2: return v * px, 2.0)
+		ok("two spells' names, a square %d wide: both there, clear of each other" % px, at.size() == 2 and not at[0][2].intersects(at[1][2]), at.map(func(x): return [x[1], x[2]]))
+	var cl: Rect2 = sh.veil.clear_of(Rect2(100, 50, 80, 20), 60, 260, [Rect2(90, 50, 60, 20)], 4.0)
+	ok("…the wide one moves along its own edge", cl == Rect2(154, 50, 80, 20), cl)
 	sh.lies = []
 	sh.renew(net.host_rec(), net.table_tokens(), tex, Vector2.ZERO, Vector2(20, 20), true)
 	ok("over: the layer is empty", sh.veil.shown.is_empty())
 	sh.queue_free()
 	net.role = ""
-	if ran != 30:
-		print("FAIL %d checks ran, not 30: one crashed on the way" % ran)
+	if ran != 33:
+		print("FAIL %d checks ran, not 33: one crashed on the way" % ran)
 		failed += 1
 	print("lying: %d failed" % failed)
 	quit(1 if failed else 0)

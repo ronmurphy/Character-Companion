@@ -2658,7 +2658,9 @@ func _draw_names(c: Control, toks: Array, bench: Dictionary, sqx: float) -> void
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	var fight: bool = net != null and net.in_fight()
 	var list := []  # [down, middle, radius, name]
-	var others := []  # every other token: not to be covered either
+	var others := []  # every other token, and the names of the spells that lie there: not to be covered either
+	if is_instance_valid(_shade) and _shade.visible:
+		others = _shade.veil.name_spots(_shade, t.fb, _sq_px, K.S).map(func(x): return x[2])
 	for i in toks.size():
 		if bench.has(i) or _fog_hides(i) or _body(i) == "bag":
 			continue
