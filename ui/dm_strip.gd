@@ -1308,7 +1308,7 @@ func _wall_put(n: String) -> void:
 	var net = load("res://core/table_net.gd").running(mv.get_tree())
 	var r: Dictionary = await load("res://ui/wall_place.gd").ask(mv.get_tree(), mv.t, net.ch, n, 0, {})
 	if r.has("wall"):
-		net.log_put(SpellWalls.line(net, n, "The DM", r.wall, false, Veils.Monsters.table_year(), {"hand": true}))
+		net.log_put(SpellWalls.line(net, n, "The DM", r.wall, false, Veils.Monsters.table_year(), {"hand": true}, {"h": SpellWalls.hurt(n, Veils.Monsters.table_year()), "hot": r.get("hot", [])}))
 		_show_tip("%s stands on everyone's map. Tap its name below to take it off." % n)
 	_walls_out = false
 	_veils_again()

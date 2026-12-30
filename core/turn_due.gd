@@ -38,6 +38,7 @@ const Don := preload("res://core/don.gd")
 const Lasting := preload("res://core/lasting.gd")
 const Zones := preload("res://core/monster_zones.gd")
 const U := preload("res://core/util.gd")
+const SpellWalls := preload("res://core/spell_walls.gd")
 # On a creature whose Regeneration was stopped by damage (its fight entry, the DM's alone): through its next turn.
 const NO_REGEN := "No Regeneration"
 
@@ -181,6 +182,8 @@ static func _turn(net, e: Dictionary, t: String, hide: Dictionary) -> Array:
 		_asks(net, e, t, hide, out)
 	if dm and id != "":
 		_zoned(net, e, t, hide, out)
+	elif me and t == now:
+		_walled_me(net, e, t, out)
 	if dm and str(e.get("dev", "")) != "" and t != now:
 		_missed(net, e, t, out)
 	if dm and id != "" and str(e.get("dev", "")) == "":
@@ -657,31 +660,73 @@ static func came_in(net, id: String, z: Dictionary) -> void:
 		_came[net.get_instance_id()] = was
 	was.k[zone_key(now, id, z)] = true
 
-static func _zoned(net, e: Dictionary, t: String, hide: Dictionary, out: Array) -> void:
-	var zs := Zones.on(net)
+# Every one that's on, for the lines: a monster's spells, and the walls drawn on the map, whoever's (core/spell_walls.gd zones).
+static func _zones(net) -> Array:
+	var drawn := SpellWalls.zones(net, net.host_rec())
+	return drawn + (Zones.on(net).filter(func(z): return not drawn.any(func(w): return w.by == z.by and w.n == z.n)) if net.is_dm() else [])
+
+# Who stood in one as this turn began: {in: {id: "in" or "hot" (beside a Wall of Fire)}, pos}.
+static func _zone_base(net, z: Dictionary, walls: Array) -> Dictionary:
 	var now: String = net._turn_key()
 	var was: Dictionary = _zone_was.get(net.get_instance_id(), {})
 	if str(was.get("t", "")) != now:
 		was = {"t": now, "z": {}}
 		_zone_was[net.get_instance_id()] = was
+	var its := "%s|%s|%s" % [z.by, z.n, z.since]
+	if not was.z.has(its):
+		was.z[its] = {"in": {}, "pos": {}}
+		for x in net.fight.get("list", []):
+			var tk: Dictionary = net.table_token(str(x.id))
+			was.z[its].pos[str(x.id)] = _spot(tk)
+			var at: String = SpellWalls.stands(z, tk) if z.has("sqs") else ("in" if Zones.inside(net, z, tk, walls) else "")
+			if at != "":
+				was.z[its].in[str(x.id)] = at
+	return was.z[its]
+
+# A player's own lines for a wall that hurts (the user, 2026-12-30: "the button to either roll the dice … or the dice pad"): on
+# their turn, once they came into it, or while they stand where it hurts as the turn ends. The DM's line has the same key.
+static func _walled_me(net, e: Dictionary, t: String, out: Array) -> void:
+	var id := str(e.id)
+	var tk: Dictionary = net.table_token(id)
+	var walls := []
+	for z in SpellWalls.zones(net, net.host_rec()):
+		var b := _zone_base(net, z, walls)
+		var k := zone_key(t, id, z)
+		var at := SpellWalls.stands(z, tk)
+		var hand: Dictionary = _came.get(net.get_instance_id(), {})
+		var why := ""
+		if net.dids().has(k):
+			why = "done"
+		elif str(hand.get("t", "")) == t and hand.k.has(k) or (at == "in" and str(b.in.get(id, "")) != "in" and _spot(tk) != b.pos.get(id, [-1, -1])):
+			why = "you went into it"
+		elif z.w.at == "start" and z.since != t and str(b.in.get(id, "")) == "in":
+			why = "you start your turn in it"
+		elif z.w.at == "end" and at != "":
+			why = "if you end your turn %s" % ("in it" if at == "in" else "here, within 10 ft of its hot side")
+		if why == "":
+			continue
+		var h := {"name": z.n, "dice": z.h.dice, "type": z.h.type, "plus": [], "whose": "wall", "tie": "", "from": z.who, "from_id": "" if str(z.by).begins_with("wall:") else z.by, "ab": z.h.ab, "dc": z.h.dc, "half": z.h.half, "ed": z.h.y, "hide_dc": z.get("hide_dc", false)}
+		out.append({"k": k, "kind": "harm", "zone": true, "at": "end" if why.begins_with("if") else "start", "id": id, "dev": net.my_id(), "who": Reminders.short_name(str(e.get("name", "?"))), "me": true, "h": h,
+			"lead": z.n, "text": "%s: %s." % [why, wall_said(z.h, h.hide_dc)], "short": "%s: %s" % [z.n, "%s %s" % [z.h.dice, z.h.type]]})
+
+# "5d8 fire", "7d8 slashing, a DEX save (DC 15) for half".
+static func wall_said(h: Dictionary, hide_dc := false) -> String:
+	return "%s %s" % [h.dice, h.type] + ("" if str(h.ab) == "" else ", a %s save%s%s" % [str(h.ab).to_upper(), "" if hide_dc else " (DC %d)" % int(h.dc), " for half" if h.half else ""])
+
+static func _zoned(net, e: Dictionary, t: String, hide: Dictionary, out: Array) -> void:
+	var zs := _zones(net)
+	var now: String = net._turn_key()
 	zs = zs.filter(func(z): return not z.w.has("put") or z.at is Array)  # (Control Water with no whirlpool: nothing to ask)
 	if zs.is_empty():
 		return
-	var walls := Walls.sight_walls(net.host_rec())
+	var walls := Walls.sight_walls(net.host_rec(), "burst")
 	var hand: Dictionary = _came.get(net.get_instance_id(), {})
 	var by_hand: Dictionary = hand.k if str(hand.get("t", "")) == now else {}
 	for z in zs:
-		var its := "%s|%s|%s" % [z.by, z.n, z.since]
 		var toks := {}
 		for x in net.fight.get("list", []):
 			toks[str(x.id)] = net.table_token(str(x.id))
-		if not was.z.has(its):
-			was.z[its] = {"in": {}, "pos": {}}
-			for id in toks:
-				was.z[its].pos[id] = _spot(toks[id])
-				if Zones.inside(net, z, toks[id], walls):
-					was.z[its].in[id] = true
-		var b: Dictionary = was.z[its]
+		var b := _zone_base(net, z, walls)
 		if t == now and str(z.w.get("moves", "")) == "drift" and str(e.id) == z.by and z.since != now and z.at is Array:
 			out.append({"k": "%s|drift|%s" % [t, z.by], "kind": "drift", "at": "start", "id": z.by, "z": z, "lead": z.n, "text": "it moves 10 ft away from %s now." % _name(net, z.by, hide), "short": "%s moves 10 ft" % z.n})
 		for x in net.fight.get("list", []):
@@ -689,7 +734,8 @@ static func _zoned(net, e: Dictionary, t: String, hide: Dictionary, out: Array) 
 			var tk: Dictionary = toks[id]
 			var k := zone_key(t, id, z)
 			var own: bool = id == str(e.id)
-			var known: bool = Zones.known(z) and tk.has("c")
+			var drawn: bool = z.has("sqs")
+			var known: bool = (Zones.known(z) or drawn) and tk.has("c")
 			var why := ""
 			if net.dids().has(k):
 				why = "done"
@@ -702,6 +748,9 @@ static func _zoned(net, e: Dictionary, t: String, hide: Dictionary, out: Array) 
 				why = "starts"
 			elif known and z.w.get("now", false) and z.since == now and b.in.has(id):
 				why = "cast"
+			elif drawn:
+				if SpellWalls.stands(z, tk) == "in" and str(b.in.get(id, "")) != "in" and _spot(tk) != b.pos.get(id, [-1, -1]):
+					why = "came"
 			elif known and not z.w.has("once") and Zones.inside(net, z, tk, walls) and (z.w.get("step", false) or not b.in.has(id)):
 				if _spot(tk) != b.pos.get(id, [-1, -1]):
 					why = "came"
@@ -714,6 +763,8 @@ static func _zoned(net, e: Dictionary, t: String, hide: Dictionary, out: Array) 
 			var said: String = {"done": "", "ended": "%s ended %s turn in it" % [who, their], "starts": "%s starts %s turn in it" % [who, their], "came": "%s came into it" % who, "swept": "it moved onto %s" % who, "cast": "%s is in it" % who if not z.w.has("on") else "%s is by the shard as it bursts" % who}[why]
 			if why == "came" and z.w.get("step", false):
 				said = "%s moved within 10 ft of it" % who
+			if why == "ended" and str(b.in.get(id, "")) == "hot":
+				said = "%s ended %s turn within 10 ft of its hot side" % [who, their]
 			if not known and why in ["ended", "starts"]:
 				said = "if " + said
 				if z.n == "Wall of Fire":
@@ -726,7 +777,7 @@ static func _zoned(net, e: Dictionary, t: String, hide: Dictionary, out: Array) 
 				var left := " and ".join((h.rec.conds as Array) + ([str(h.rec.say)] if (h.rec.conds as Array).is_empty() else []))
 				what += (", and " if what != "" else "") + left
 			var row := {"k": k, "kind": "ask" if h.ab != "" else "area", "zone": true, "at": "end" if t != now else "start", "id": z.by, "h": h, "burns": false,
-				"list": [{"id": id, "dev": str(x.get("dev", "")), "name": who, "far": 0, "on": true}], "lead": "%s: %s" % [_name(net, z.by, hide), z.n], "short": "%s: %s" % [z.n, said]}
+				"list": [{"id": id, "dev": str(x.get("dev", "")), "name": who, "far": 0, "on": true}], "lead": "%s: %s" % [_name(net, z.by, hide), z.n] if _name(net, z.by, hide) != "" else z.n, "short": "%s: %s" % [z.n, said], "by_name": str(z.get("who", ""))}
 			row["text"] = "%s: %s" % [said, "%s, no save." % what if h.ab == "" else "a %s save, DC %d, or %s%s." % [h.ab.to_upper(), h.dc, what, " (half on a success)" if h.half else ""]]
 			out.append(row)
 
@@ -745,7 +796,7 @@ static func near(net, tk: Dictionary, feet: int, h: Dictionary, choice: bool) ->
 	var TP = load("res://ui/target_pick.gd")
 	var rec: Dictionary = net.host_rec()
 	var sq: int = net.grid_feet()
-	var walls: Array = Walls.sight_walls(rec) if not rec.is_empty() else []
+	var walls: Array = Walls.sight_walls(rec, "burst") if not rec.is_empty() else []
 	var out := []
 	for e in net.fight.get("list", []):
 		var id := str(e.get("id", ""))

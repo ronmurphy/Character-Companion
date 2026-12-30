@@ -122,7 +122,7 @@ static var _kept := {}  # a veil's id → [what it was worked out from, its squa
 static func squares(rec: Dictionary, toks: Array, v: Dictionary) -> Dictionary:
 	var at := at_of(v, toks)
 	var feet := maxi(1, int(MP.feet(rec)))
-	var walls := Walls.sight_walls(rec)
+	var walls := Walls.sight_walls(rec, "burst")
 	var key := [v.k, v.ft, at, v.get("round"), v.get("from"), feet, walls.hash(), v.get("sq", false)]
 	var had: Array = _kept.get(str(v.id), [])
 	if had.size() and had[0] == key:

@@ -415,6 +415,8 @@ func _on_tap(at: Vector2i, tk: Dictionary) -> void:
 		net.say("turn", net.act_block("move"), 3.0)
 		return
 	_move_to(net, me, at)
+	if sw.has("id") and Vector2i(int(me.get("c", -1)), int(me.get("r", -1))) == at:
+		load("res://ui/wall_burn.gd").go(get_tree(), t, net, str(sw.id), str(me.get("id", "")))
 
 # Picks your token up: on your turn in a fight, the squares you can still reach light up (the
 # turn's walking, Dash and flying, as the map sideways counts them) and the view takes them in.

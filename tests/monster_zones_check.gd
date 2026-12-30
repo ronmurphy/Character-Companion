@@ -10,7 +10,7 @@ const DmCard := preload("res://ui/dm_card.gd")
 const Zones := preload("res://core/monster_zones.gd")
 const Engine_ := preload("res://core/engine.gd")
 const LyingNow := preload("res://core/lying.gd")
-const ALL := 110
+const ALL := 113
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -300,12 +300,27 @@ func _wall() -> void:
 	ok("an efreeti's Wall of Fire, its drawing cancelled: not cast", drew == 1 and U_(_tok("e")).is_empty() and _stands().is_empty(), [drew, _tok("e").get("keeps"), _stands()])
 	ok("…drawn, it's cast", await _cast("e", "Wall of Fire, level 7") or await _cast("e", "Wall of Fire, level 4"), _said_in(_box("e")))
 	ok("…and stands on the map", _stands() == [["Wall of Fire", 7]], _stands())
+	_go("eri", 10, 10)
+	_to("eri")
+	_next()
+	ok("Eri's turn ended far from it: nothing to ask", _zone().is_empty(), _lines())
+	_go("eri", 20, 25)  # (its hot side is away from the efreeti)
 	_to("eri")
 	_next()
 	var l := _lines()
-	ok("Eri's turn ended: \"if …\", no save", l.size() == 1 and l[0].contains("if Eri ended their turn in it, or within 10 ft of its hot side") and l[0].contains("no save"), l)
+	ok("…within 10 ft of its hot side: 5d8, no save", l.size() == 1 and l[0].contains("Eri ended their turn within 10 ft of its hot side") and l[0].contains("no save"), l)
 	_next()
 	ok("…not after the monsters' own turns", _zone().is_empty(), _lines())
+	_go("eri", 20, 23)
+	_to("eri")
+	_next()
+	ok("…on its other side: nothing", _zone().is_empty(), _lines())
+	for e in LyingNow.lines(net):
+		net.log_put({"id": e.id, "cleared": true})
+	_to("eri")
+	_next()
+	l = _lines()
+	ok("no wall drawn: \"if …\", no save", l.size() == 1 and l[0].contains("if Eri ended their turn in it, or within 10 ft of its hot side") and l[0].contains("no save"), l)
 	await _dm_done()
 
 func _guardian() -> void:

@@ -249,7 +249,7 @@ static func _spread(walls: Array, from: Vector2i, most: int, cols: int, rows: in
 						continue
 					if (cols > 0 and nx.x + n > cols) or (rows > 0 and nx.y + n > rows):
 						continue
-					var cost := c + (slow if nogo_hits(rough, nx, n) else plain)
+					var cost := c + plain + (slow - plain) * slow_at(rough, nx, n)
 					if cost > most or nogo_hits(nogo, nx, n) or nogo_hits(shut_sq, nx, n) or blocks(walls, at, nx, n):
 						continue
 					got[nx] = cost
@@ -275,7 +275,7 @@ static func walk(walls: Array, from: Vector2i, to: Vector2i, cols := 0, rows := 
 	var rough: Dictionary = foot.get("rough", {})
 	if straight == 0 or (walls.is_empty() and nogo.is_empty() and rough.is_empty() and (foot.get("shut", {}) as Dictionary).is_empty()):
 		return {"steps": straight, "rough": 0, "cost": straight * plain}
-	var most := (straight * 3 + 4) * (plain if rough.is_empty() else maxi(plain, int(foot.get("b", 2))))
+	var most := (straight * 3 + 4) * (plain if rough.is_empty() else maxi(plain, int(foot.get("b", 2))) * 2)
 	var s := _spread(walls, from, most, cols, rows, n, nogo, foot, to)
 	if not s.got.has(to):
 		return {}
@@ -284,7 +284,7 @@ static func walk(walls: Array, from: Vector2i, to: Vector2i, cols := 0, rows := 
 	while at != from:
 		way.push_front(at)
 		out.steps += 1
-		out.rough += 1 if nogo_hits(rough, at, n) else 0
+		out.rough += slow_at(rough, at, n)
 		at = s.prev[at]
 	return out
 
@@ -581,6 +581,18 @@ static func nogo_hits(nogo: Dictionary, at: Vector2i, n := 1) -> bool:
 			if nogo.has(at + Vector2i(dx, dy)):
 				return true
 	return false
+
+# How many squares of movement more a token n squares wide pays there: 0, 1 on rough ground, 3 in a Wall of Thorns (its
+# value in rough, where it has one).
+static func slow_at(rough: Dictionary, at: Vector2i, n := 1) -> int:
+	var out := 0
+	if not rough.is_empty():
+		for dx in n:
+			for dy in n:
+				if rough.has(at + Vector2i(dx, dy)):
+					var v = rough[at + Vector2i(dx, dy)]
+					out = maxi(out, v if v is int else 1)
+	return out
 
 # The nearest grid corner to a point in squares.
 static func corner(p: Vector2) -> Vector2i:
@@ -2131,10 +2143,17 @@ static func token_light(tk: Dictionary) -> String:
 
 # Walls for light, line of sight and Explore: when the map's default door look is an iron
 # portcullis ("grate"), doors without their own override let sight and light through too.
-static func sight_walls(rec: Dictionary) -> Array:
+# On the table's map the wall spells that stand there count too (the user, 2026-12-30: "we have to stop seeing and shooting
+# through walls"; core/spell_walls.gd): how, "look" what blocks a look, "aim" what stops a shot or a spell at somebody (an
+# invisible Wall of Force too), "burst" what an area doesn't spread through (solid ones only: a Wall of Fire is no cover).
+static func sight_walls(rec: Dictionary, how := "look") -> Array:
 	var ws := of(rec)
+	var more := []
+	for id in spell_lines:
+		if is_same(spell_lines[id].rec, rec):
+			more = spell_lines[id][how]
 	if door_tex(rec) != "grate":
-		return ws
+		return ws + more if more.size() else ws
 	var out := []
 	for w in ws:
 		if w is Dictionary and str(w.get("k", "")) == "door" and seg_tex(w) == "":
@@ -2143,7 +2162,9 @@ static func sight_walls(rec: Dictionary) -> Array:
 			out.append(x)
 		else:
 			out.append(w)
-	return out
+	return out + more
+
+static var spell_lines := {}  # by table (its instance id): {rec: the map they stand on, look, aim, burst: their lines} (core/spell_walls.gd lay)
 
 static func stops_light(w: Dictionary, def_door_tex := "") -> bool:
 	return str(w.get("k", "wall")) != "window" and not is_grate_door(w, def_door_tex) and shut(w)

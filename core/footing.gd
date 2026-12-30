@@ -38,8 +38,9 @@ static func of(net, rec: Dictionary, tk: Dictionary, toks: Array, hide := {}, fl
 	var shut := {}
 	var spells: Dictionary = load("res://core/spell_walls.gd").ground(net, rec)  # a Wall of Stone, a Blade Barrier
 	shut.merge(spells.shut)
-	if not easy:
-		rough.merge(spells.rough)
+	for q in spells.rough:
+		if not easy or int(spells.rough[q]) > 1:  # (a Wall of Thorns' 4 feet for each aren't difficult terrain)
+			rough[q] = spells.rough[q]
 	var y := year(net, tk)
 	for o in toks:
 		if not (o is Dictionary) or is_same(o, tk) or not o.has("c") or o.has("of") or _body(o):

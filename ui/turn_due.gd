@@ -93,12 +93,16 @@ static func _line(tu, r: Dictionary) -> Control:
 				fl.name = "Go"
 				if r.kind == "burst":
 					if on.size():
-						fl.add_child(_btn(tu, _ask_words(on), "DueRoll", burst.bind(tu, r), true))
+						fl.add_child(_btn(tu, _ask_words(on), "DueRoll", func(): burst(tu, r), true))
 				elif on.size():
-					fl.add_child(_btn(tu, "Roll and send to %s" % (str(on[0].name) if on.size() == 1 else str(on.size())), "DueRoll", area.bind(tu, r), true))
+					fl.add_child(_btn(tu, "Roll and send to %s" % (str(on[0].name) if on.size() == 1 else str(on.size())), "DueRoll", func(): area(tu, r), true))
+					if r.has("zone"):
+						fl.add_child(_btn(tu, "I rolled", "DueTyped", func(): area(tu, r, true)))
 				fl.add_child(_btn(tu, "Not this turn" if r.kind == "area" else "No burst", "DueSkip", skip.bind(tu, r)))
 			"ask":
-				fl.add_child(_btn(tu, "Ask %s to save" % str(r.list[0].name) if str(r.list[0].dev) != "" else "Roll its save", "DueRoll", burst.bind(tu, r), true))
+				fl.add_child(_btn(tu, "Ask %s to save" % str(r.list[0].name) if str(r.list[0].dev) != "" else "Roll its save", "DueRoll", func(): burst(tu, r), true))
+				if r.has("zone") and str(r.h.dice) != "":  # its damage from the DM's own dice (the user, 2026-12-30)
+					fl.add_child(_btn(tu, "I rolled", "DueTyped", func(): burst(tu, r, true)))
 				if r.has("zone"):
 					fl.add_child(_btn(tu, "Not this time", "DueSkip", skip.bind(tu, r)))
 			"drift":
@@ -169,9 +173,16 @@ static func _rolling(net, k: String, on: bool) -> void:
 		_busy.erase("%d|%s" % [net.get_instance_id(), k])
 
 # Whether that line is still to do: a second tap, or the player's phone and the DM at the same moment.
+# (bare: one with no fight and so no line: ui/wall_burn.gd's card, gone at its first tap.)
 static func _open(net, r: Dictionary) -> bool:
+	if r.get("bare", false) == true:
+		return net != null and is_instance_valid(net)
 	return net != null and is_instance_valid(net) and net.in_fight() and TurnDue.rows(net).any(func(x): return str(x.k) == str(r.k) and not x.has("did")) \
 		and Time.get_ticks_msec() - int(_busy.get("%d|%s" % [net.get_instance_id(), str(r.k)], -120000)) >= 120000
+
+static func _did(net, r: Dictionary, did: Dictionary) -> void:
+	if r.get("bare", false) != true:
+		net.due_did(str(r.k), did)
 
 static func _redraw(tu) -> void:
 	if is_instance_valid(tu):
@@ -199,6 +210,22 @@ static func _roll(tu, h: Dictionary, by := "", tag := "") -> Dictionary:
 	await hand.wait()
 	return out
 
+# The same from real dice, on the pad: {} when it was tapped away.
+static func _typed(tu, lead: String, h: Dictionary) -> Dictionary:
+	var tree: SceneTree = tu.get_tree()
+	var t: Dictionary = tu.t
+	var got := {"parts": [], "total": 0, "text": "rolled"}
+	for p in [{"dice": h.dice, "type": h.type}] + h.get("plus", []):
+		var d: Array = load("res://ui/dm_card.gd").split(str(p.dice))
+		var a: Dictionary = await RollPad.ask(tree, t, lead, "%dd%d" % [int(d[0]), int(d[1])], int(d[2]))
+		if not a.has("n"):
+			return {}
+		var n := int(a.n) + int(d[2])
+		got.total += n
+		if p.type != h.type:
+			got.parts.append({"n": n, "type": str(p.type)})
+	return got
+
 # ---------- the buttons ----------
 
 # The player's own: rolled here, or typed from their real dice. False: tapped away, nothing rolled.
@@ -209,20 +236,11 @@ static func mine(tu, r: Dictionary, typed: bool) -> bool:
 	_rolling(net, str(r.k), true)
 	var got := {}
 	if typed:
-		var tree: SceneTree = tu.get_tree()
-		var t: Dictionary = tu.t
-		got = {"parts": [], "total": 0}
-		for p in [{"dice": r.h.dice, "type": r.h.type}] + r.h.get("plus", []):
-			var d: Array = load("res://ui/dm_card.gd").split(str(p.dice))
-			var a: Dictionary = await RollPad.ask(tree, t, str(r.lead), "%dd%d" % [int(d[0]), int(d[1])], int(d[2]))
-			if not a.has("n"):
-				if is_instance_valid(net):
-					_rolling(net, str(r.k), false)
-				return false
-			var n := int(a.n) + int(d[2])
-			got.total += n
-			if p.type != r.h.type:
-				got.parts.append({"n": n, "type": str(p.type)})
+		got = await _typed(tu, str(r.lead), r.h)
+		if got.is_empty():
+			if is_instance_valid(net):
+				_rolling(net, str(r.k), false)
+			return false
 	else:
 		got = await _roll(tu, r.h)
 	if not is_instance_valid(net):
@@ -230,7 +248,8 @@ static func mine(tu, r: Dictionary, typed: bool) -> bool:
 	_rolling(net, str(r.k), false)
 	if not _open(net, r):
 		return true  # the DM did it meanwhile
-	net.due_did(str(r.k), {"t": _said(int(got.total), r.h), "hits": [net.turn_harm(r.h, int(got.total), got.parts)]})
+	var did := {"t": _said(int(got.total), r.h) + (", a save for half" if str(r.h.get("ab", "")) != "" else ""), "hits": [net.turn_harm(r.h, int(got.total), got.parts)]}
+	_did(net, r, did)
 	if r.at == "now":
 		net.harm_off(str(r.id), "", str(r.h.get("uid", "")))
 	_redraw(tu)
@@ -329,19 +348,19 @@ static func _token(net, id: String, what: String, h: Dictionary, got: Dictionary
 			did["tough"] = did.get("tough", []) + [id]
 
 # An aura's, a barbed hide's: one roll for all of them.
-static func area(tu, r: Dictionary) -> void:
+static func area(tu, r: Dictionary, typed := false) -> void:
 	var on := _ticked(tu, r)
 	if on.is_empty() or not _open(tu.net, r):
 		return
 	var net = tu.net
 	_rolling(net, str(r.k), true)
 	var tk: Dictionary = net.table_token(str(r.id))
-	var h: Dictionary = r.h.merged({"from_id": str(r.id), "from": str(tk.get("name", ""))})
-	var got: Dictionary = await _roll(tu, h, str(r.id), str(h.name))
+	var h: Dictionary = r.h.merged({"from_id": str(r.id), "from": str(tk.get("name", r.get("by_name", "")))})
+	var got: Dictionary = await _typed(tu, str(r.lead), h) if typed else await _roll(tu, h, str(r.id), str(h.name))
 	if not is_instance_valid(net):
 		return
 	_rolling(net, str(r.k), false)
-	if not _open(net, r):
+	if got.is_empty() or not _open(net, r):
 		return
 	var did := {"t": "%s to %s" % [_said(int(got.total), h), net._and(on.map(func(x): return str(x.name)))], "hits": [], "toks": []}
 	for x in on:
@@ -353,7 +372,7 @@ static func area(tu, r: Dictionary) -> void:
 			_token(net, str(x.id), str(h.name), h, got, did, str(x.name))
 		if r.burns:  # 2024's fire elemental: "Creatures and flammable objects in the Emanation start burning"
 			net.harm_put(str(x.id), TurnHarm.burning("2024"), uid, tk)
-	net.due_did(str(r.k), did)
+	_did(net, r, did)
 	_redraw(tu)
 
 static func skip(tu, r: Dictionary) -> void:
@@ -432,20 +451,20 @@ static func _ask_words(on: Array) -> String:
 	return s.left(1).to_upper() + s.substr(1)
 
 # What's dead bursts: one roll of its dice, a save asked of each player, the creatures' rolled here.
-static func burst(tu, r: Dictionary) -> void:
+static func burst(tu, r: Dictionary, typed := false) -> void:
 	var on := _ticked(tu, r)
 	if on.is_empty() or not _open(tu.net, r):
 		return
 	var net = tu.net
 	_rolling(net, str(r.k), true)
 	var tk: Dictionary = net.table_token(str(r.id))
-	var h: Dictionary = r.h.merged({"from_id": str(r.id), "from": str(tk.get("name", ""))})
+	var h: Dictionary = r.h.merged({"from_id": str(r.id), "from": str(tk.get("name", r.get("by_name", "")))})
 	var tree: SceneTree = tu.get_tree()
-	var got: Dictionary = await _roll(tu, h, str(r.id), str(h.name)) if str(h.dice) != "" else {"total": 0, "parts": [], "text": ""}
+	var got: Dictionary = await _typed(tu, str(r.lead), h) if typed else await _roll(tu, h, str(r.id), str(h.name)) if str(h.dice) != "" else {"total": 0, "parts": [], "text": ""}
 	if not is_instance_valid(net):
 		return
 	_rolling(net, str(r.k), false)
-	if not _open(net, r):
+	if got.is_empty() or not _open(net, r):
 		return
 	var rec: Dictionary = h.rec if h.has("rec") else MonsterSaves.read({"name": h.name, "desc": h.desc})
 	var conds: Array = rec.get("conds", [])
@@ -471,7 +490,7 @@ static func burst(tu, r: Dictionary) -> void:
 		else:
 			said.append(_burst_on(net, x, h, got, rec, did, cov, str(str(r.k).hash())))
 	did.t = "; ".join(said)
-	net.due_did(str(r.k), did)
+	_did(net, r, did)
 	if h.get("react", false) == true:
 		net.fight_op({"op": "reacted", "id": str(r.id)})
 	_redraw(tu)

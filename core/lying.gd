@@ -28,7 +28,7 @@ const SPELLS := {
 	"Spike Growth": {"look": 2, "ink": Color(0.75, 0.78, 0.4), "body": Color(0.42, 0.42, 0.16)},
 	"Black Tentacles": {"look": 2, "ink": Color(0.68, 0.5, 0.9), "body": Color(0.1, 0.06, 0.16)},
 	"Grease": {"look": 5, "ink": Color(0.8, 0.72, 0.5), "body": Color(0.3, 0.26, 0.16), "rounds": 10},
-	# The walls (core/spell_walls.gd): 7 a hatch, 8 blocks nobody walks through.
+	# The walls (core/spell_walls.gd): 7 a hatch, 8 blocks nobody walks through (9: the heat beside a Wall of Fire, out[].hot).
 	"Wall of Fire": {"look": 7, "wall": true, "ink": Color(1.0, 0.6, 0.2), "body": Color(1.0, 0.4, 0.08)},
 	"Wall of Thorns": {"look": 7, "wall": true, "ink": Color(0.55, 0.8, 0.35), "body": Color(0.25, 0.48, 0.14)},
 	"Blade Barrier": {"look": 7, "wall": true, "ink": Color(0.86, 0.9, 0.98), "body": Color(0.62, 0.68, 0.82)},
@@ -65,6 +65,9 @@ static func on(net, rec: Dictionary, toks: Array) -> Array:
 	for e in lines(net):
 		if e.has("wall"):
 			_add(out, str(e.id), str(e.name), str(e.get("who", "")), str(e.get("dev", "")) == net.my_id(), SpellWalls.squares_of(e), Vector2.ZERO)
+			var hot := SpellWalls.hot_squares(net, e)
+			if hot.size() and out.size() and out[-1].id == str(e.id):
+				out[-1]["hot"] = hot
 			continue
 		var a := shape(net, e)
 		var at: Vector2 = a.box.get_center() if a.get("box") is Rect2 else a.get("at", Vector2.ZERO)
@@ -130,7 +133,7 @@ static var _kept := {}  # a line's id → [what it was worked out from, its squa
 
 static func squares(net, e: Dictionary, a: Dictionary) -> Dictionary:
 	var feet: int = net.grid_feet()
-	var key := [e.get("c"), e.get("r"), e.get("bx"), e.get("by"), e.get("ax"), e.get("ay"), e.get("dx"), e.get("dy"), feet, Walls.sight_walls(net.host_rec()).hash()]
+	var key := [e.get("c"), e.get("r"), e.get("bx"), e.get("by"), e.get("ax"), e.get("ay"), e.get("dx"), e.get("dy"), feet, Walls.sight_walls(net.host_rec(), "burst").hash()]
 	var had: Array = _kept.get(str(e.id), [])
 	if had.size() and had[0] == key:
 		return had[1]

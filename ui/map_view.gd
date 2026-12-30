@@ -3457,7 +3457,10 @@ func _wall_stops(tk: Dictionary, was: Vector2i, to: Vector2i) -> bool:
 		if i >= 0:
 			_wall_ok = true
 			_drop(_tokens()[i], to)
-			_wall_ok = false), 4.0 if stop else 12.0, "Move it" if w.solid else "Go in")
+			_wall_ok = false
+			i = _token_index(id)
+			if w.has("id") and i >= 0 and Vector2i(int(_tokens()[i].c), int(_tokens()[i].r)) == to:
+				load("res://ui/wall_burn.gd").go(get_tree(), t, net, str(w.id), id)), 4.0 if stop else 12.0, "Move it" if w.solid else "Go in")
 	_canvas.queue_redraw()
 	return true
 

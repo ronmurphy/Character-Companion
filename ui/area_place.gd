@@ -138,11 +138,11 @@ func _area(known := Callable()) -> Dictionary:
 # Not past a wall (core/area.gd placed).
 func _placed(a: Dictionary, known: Callable) -> Dictionary:
 	var me := _caster()
-	return a if me.is_empty() else Area.placed(a, Walls.sight_walls(mv.current()), Rect2i(int(me.c), int(me.r), mv._span(me), mv._span(me)), known)
+	return a if me.is_empty() else Area.placed(a, Walls.sight_walls(mv.current(), "burst"), Rect2i(int(me.c), int(me.r), mv._span(me), mv._span(me)), known)
 
 # The same, stopped by the map's walls (core/area.gd walled): who's in it, and what's coloured.
 func _walled(known := Callable()) -> Dictionary:
-	return Area.walled(_area(known), Walls.sight_walls(mv.current()), _feet(), null if _caster().is_empty() else _caster_mid(), _from_self(), spec.get("round", false) == true, known)
+	return Area.walled(_area(known), Walls.sight_walls(mv.current(), "burst"), _feet(), null if _caster().is_empty() else _caster_mid(), _from_self(), spec.get("round", false) == true, known)
 
 # As it's drawn: only the walls this player sees cut it, so it doesn't give away a hidden room (_inside has them all).
 func _shown() -> Dictionary:

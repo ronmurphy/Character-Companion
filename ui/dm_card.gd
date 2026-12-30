@@ -3084,7 +3084,7 @@ static func _asked_rows(mv, tk: Dictionary, state: Dictionary, net) -> Control:
 			var on_map := _token_of(mv, dev)
 			var ocov := int(save_cover(mv, tk, state, send, on_map).n)
 			# A breath stops at a wall (core/area.gd walled): greyed, still the DM's to ask.
-			var shut_off: bool = send.get("from_it", false) and mv._tokens().any(func(x): return x is Dictionary and on_map != "" and str(x.get("id", "")) == on_map and TargetPick.walled(Walls.sight_walls(mv.current()), tk, x, true))
+			var shut_off: bool = send.get("from_it", false) and mv._tokens().any(func(x): return x is Dictionary and on_map != "" and str(x.get("id", "")) == on_map and TargetPick.walled(Walls.sight_walls(mv.current(), "aim"), tk, x, true))
 			var chip: Control = mv._chip(K.L(str(pl.get("name", "")) + (" · behind a wall" if shut_off else (" · " + str(Cover.SHORT[ocov])) if ocov > 0 else ""), t.fb, 13, t.accent), func(): _ask(mv, tk, state, dev))
 			chip.name = "AlsoAsk_" + dev.validate_node_name()
 			if shut_off:
@@ -3714,7 +3714,7 @@ static func _close_in(mv, tk: Dictionary, a: Dictionary, state: Dictionary, move
 	# a window lets it through). The user, 2026-12-10.
 	if desc.begins_with("Ranged") or (desc.begins_with("Melee or Ranged") and far0 > reach):
 		var span := func(x: Dictionary) -> Rect2i: return Rect2i(int(x.get("c", 0)), int(x.get("r", 0)), mv._span(x), mv._span(x))
-		if not Walls.sees(Walls.sight_walls(mv.current()), span.call(tk), span.call(toks[j]), true):
+		if not Walls.sees(Walls.sight_walls(mv.current(), "aim"), span.call(tk), span.call(toks[j]), true):
 			out.ok = false
 			state["blocked"] = str(a.name)
 			out.lines.append(["%s is behind a wall (total cover): it can't be targeted. Roll again to roll anyway." % who0, 13, t.accent])
@@ -3886,7 +3886,7 @@ static func noticed_said(mv, net, tk: Dictionary) -> String:
 static func _seen_there(mv, tk: Dictionary) -> Array:
 	if Hide.in_dark(mv.current(), mv._tokens(), tk):
 		return []
-	var walls: Array = Walls.sight_walls(mv.current())
+	var walls: Array = Walls.sight_walls(mv.current(), "aim")
 	return targets_for(mv, tk).filter(func(r): return not r.out and not TargetPick.walled(walls, r.tk, tk, true) \
 		and int(TargetPick.cover_of(mv.get_tree(), str(r.tk.get("id", "")), str(tk.get("id", ""))).get("n", 0)) < 5).map(func(r): return str(r.tk.get("name", "?")))
 

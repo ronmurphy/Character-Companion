@@ -27,6 +27,7 @@ const WHEN := {
 	"Insect Plague": {"2014": {"at": "end", "ft": 20, "now": true}, "2024": {"at": "end", "ft": 20, "now": true}},
 	"Moonbeam": {"2014": {"at": "start", "ft": 5, "moves": "action"}, "2024": {"at": "end", "ft": 5, "now": true, "sweep": true, "moves": "action"}},
 	"Blade Barrier": {"2014": {"at": "start", "wall": true}, "2024": {"at": "end", "wall": true}},
+	"Wall of Thorns": {"2014": {"at": "end", "wall": true}, "2024": {"at": "end", "wall": true}},
 	# "… when it enters the wall for the first time on a turn or ends its turn there", or within 10 ft of its hot side: no save.
 	"Wall of Fire": {"2014": {"at": "end", "wall": true, "plain": true}, "2024": {"at": "end", "wall": true, "plain": true}},
 	# "Any creature hostile to you that moves to a space within 10 feet of the guardian": a Large one, so 15 from its middle.

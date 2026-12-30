@@ -150,7 +150,7 @@ static func targets(net, ch: Dictionary, reach := 9999, players_only := false) -
 			if ft > reach:
 				continue  # out of reach: a creature isn't listed (a player is, greyed: they may come closer)
 			crs.append({"kind": "token", "id": str(tk.id), "name": str(tk.get("name", "?")), "ft": ft, "away": false, "tk": tk})
-	var walls: Array = load("res://core/walls.gd").sight_walls(net.host_rec())
+	var walls: Array = load("res://core/walls.gd").sight_walls(net.host_rec(), "aim")
 	for x in pls + crs:
 		x["walled"] = not mine.is_empty() and not (x.tk as Dictionary).is_empty() and TargetPick.walled(walls, mine, x.tk, reach > 10)
 	var near := func(a, b): return (a.ft if a.ft >= 0 else 99999) < (b.ft if b.ft >= 0 else 99999)

@@ -1,6 +1,7 @@
 # Drawing a wall spell's wall (core/spell_walls.gd) on a still picture of the table's map, the same on every screen: tap
 # where it starts, then where it ends; one of panels or of wind goes on from there. Or a ring, where the spell makes one.
-#   var r := await WallPlace.ask(tree, theme, ch, "Wall of Fire", 120, my token)  # {wall: [Vector2i, …]}, {cancel}, {skip}: no map here
+# A Wall of Fire's hot side is away from its caster, till they say the other.
+#   var r := await WallPlace.ask(tree, theme, ch, "Wall of Fire", 120, my token)  # {wall: [Vector2i, …], hot: the same}, {cancel}, {skip}: no map here
 extends Control
 
 signal done(r: Dictionary)
@@ -20,6 +21,7 @@ var from := {}  # its caster's token, {}: nobody's
 var ring := false
 var corners := []  # Vector2i: the squares tapped
 var mid = null  # a ring's middle, a crossing
+var turned := false  # the hot side is the other one
 var _pic: Control
 var _said: Label
 var _go: Control
@@ -112,6 +114,23 @@ func squares() -> Array:
 		return SpellWalls.ring(mid, int(its.ring), _feet()) if mid != null else []
 	return SpellWalls.path(corners, int(its.ft) / _feet()).sqs
 
+# The squares its hot side burns (a Wall of Fire), [] for the others.
+func hot(sqs: Array) -> Array:
+	if not its.has("hot") or sqs.is_empty():
+		return []
+	var a: Vector2i = sqs[0]
+	var b: Vector2i = sqs[-1]
+	var far := true  # the outside of a ring, one side of a line
+	if from.has("c"):
+		var me := Vector2i(int(from.c), int(from.r))
+		if ring:
+			far = (Vector2(me) + Vector2.ONE * 0.5).distance_to(mid) * _feet() < int(its.ring) * 0.5  # (in it: it burns outward)
+		else:
+			far = (Vector2(b - a) if a != b else Vector2.DOWN).cross(Vector2(me - a)) >= 0.0
+	elif ring:
+		far = false
+	return SpellWalls.hot_of(sqs, a, b, mid if ring else null, far != turned, spell, _feet())
+
 # How far its nearest square is from who casts it, in feet.
 func _far(sqs: Array) -> int:
 	if from.is_empty() or not from.has("c") or sqs.is_empty():
@@ -124,6 +143,8 @@ func _show() -> void:
 	for q in sqs:
 		lit[q] = true
 	_pic.lit = lit
+	var heat := hot(sqs)
+	_pic.lit2 = heat
 	_pic.queue_redraw()
 	var far := reach > 0 and _far(sqs) > reach
 	var used := int(SpellWalls.path(corners, int(its.ft) / _feet()).used) * _feet()
@@ -145,6 +166,11 @@ func _show() -> void:
 			_ways.add_child(_btn(w[0], ring == w[1], func():
 				ring = w[1]
 				_show(), "Wall" + ("Ring" if w[1] else "Line")))
+	if heat.size():
+		_said.text += " It burns the shaded side: 10 ft."
+		_ways.add_child(_btn("Burn the other side", false, func():
+			turned = not turned
+			_show(), "WallSide"))
 	if corners.size() and not ring:
 		_ways.add_child(_btn("Start again", false, func():
 			corners = []
@@ -153,7 +179,7 @@ func _show() -> void:
 	var ok := sqs.size() > 0 and not far
 	var b := _btn("Put it here", ok, func():
 		if ok:
-			_finish({"wall": sqs}), "WallPut")
+			_finish({"wall": sqs, "hot": hot(sqs)}), "WallPut")
 	b.modulate.a = 1.0 if ok else 0.45
 	_go.add_child(b)
 

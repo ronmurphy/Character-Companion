@@ -3,6 +3,7 @@
 extends "res://tests/monster_zones_check.gd"
 
 const Lying := preload("res://core/lying.gd")
+const ALL_HERE := 54
 const SW := preload("res://core/spell_walls.gd")
 const Footing := preload("res://core/footing.gd")
 
@@ -46,7 +47,7 @@ func _run() -> void:
 	ok("through it: a warning", w.get("solid", true) == false and "goes through" in str(w.say), w)
 	ok("beside it, or round its end: none", SW.meets(net, rec, Vector2i(2, 5), Vector2i(4, 5)).is_empty() and SW.meets(net, rec, Vector2i(4, 12), Vector2i(7, 12)).is_empty())
 	ok("out of it again: none", SW.meets(net, rec, Vector2i(5, 5), Vector2i(7, 5)).is_empty())
-	ok("a teleport over it: none; into it: one", SW.meets(net, rec, Vector2i(2, 5), Vector2i(8, 5), 1, true).is_empty() and SW.meets(net, rec, Vector2i(2, 5), Vector2i(5, 5), 1, true).size() == 2)
+	ok("a teleport over it: none; into it: one", SW.meets(net, rec, Vector2i(2, 5), Vector2i(8, 5), 1, true).is_empty() and SW.meets(net, rec, Vector2i(2, 5), Vector2i(5, 5), 1, true).get("solid", true) == false)
 	ok("fire is no rough ground and shuts nothing", SW.ground(net, rec) == {"shut": {}, "rough": {}})
 	ok("a monster's own walk goes round it", SW.shuns(net, rec).size() == 12)
 	# Its caster's next concentration, or its end, takes it away.
@@ -100,16 +101,155 @@ func _run() -> void:
 		await process_frame
 		ok("…and that's the answer", got.size() == 1 and got[0].wall.size() == rg.size())
 	ok("who stands in one", SW.who(net, SW.row(Vector2i(2, 4), Vector2i(2, 9))) == ["p1", "p2"], SW.who(net, SW.row(Vector2i(2, 4), Vector2i(2, 9))))
+	self.net = net
+	await _sees(rec)
+	await _burns(rec)
 	# The 3D wall.
 	var V3 = load("res://ui/map_view_3d.gd")
 	var me: ArrayMesh = V3._wall_mesh({"sqs": [Vector2i(3, 3), Vector2i(4, 3)], "ink": Color.ORANGE, "body": Color.RED, "solid": false})
 	ok("stood up: six outer sides for two squares, none between them", me.surface_get_array_len(0) == 6 * 6, me.surface_get_array_len(0))
 	net.role = ""
-	if ran != 30:
-		print("FAIL %d checks ran, not 30: one crashed on the way" % ran)
+	if ran != ALL_HERE:
+		print("FAIL %d checks ran, not %d: one crashed on the way" % [ran, ALL_HERE])
 		failed += 1
 	print("spell_walls: %d failed" % failed)
 	quit(1 if failed else 0)
+
+# ---------- a look, a shot, a blast ----------
+
+func _put_wall(n: String, sqs: Array, more := {}, does := {}) -> Dictionary:
+	var e: Dictionary = SW.line(net, n, "The DM", sqs, false, "2024", {"hand": true}.merged(more, true), does)
+	net.log_put(e)
+	SW.lay(net)
+	return e
+
+func _gone(e: Dictionary) -> void:
+	net.log_put({"id": e.id, "cleared": true})
+	SW.lay(net)
+
+func _sees(rec: Dictionary) -> void:
+	var TP = load("res://ui/target_pick.gd")
+	var a := {"id": "a", "c": 2, "r": 5}
+	var b := {"id": "b", "c": 9, "r": 5}
+	var way := func(how: String) -> bool: return not TP.walled(Walls.sight_walls(rec, how), a, b, true)
+	SW.lay(net)
+	ok("no wall: seen, shot at, in the blast", way.call("look") and way.call("aim") and way.call("burst"))
+	var got := {}
+	for n in SW.KINDS:
+		var e := _put_wall(n, SW.row(Vector2i(5, 0), Vector2i(5, 19)))
+		got[n] = [way.call("look"), way.call("aim"), way.call("burst")]
+		_gone(e)
+	ok("opaque ones hide, and stop a shot, but not a Fireball", ["Wall of Fire", "Wall of Thorns", "Prismatic Wall"].all(func(n): return got[n] == [false, false, true]), got)
+	ok("stone stops all three", got["Wall of Stone"] == [false, false, false], got)
+	ok("Force and Ice: seen through, not shot through", got["Wall of Force"] == [true, false, false] and got["Wall of Ice"] == [true, false, false], got)
+	ok("blades and wind stop none", got["Blade Barrier"] == [true, true, true] and got["Wind Wall"] == [true, true, true], got)
+	ok("gone: seen again", way.call("look") and way.call("aim") and Walls.spell_lines.is_empty())
+	# In a corridor two squares wide: no gap at its ends; a diagonal one, and a ring, neither.
+	var short := SW.lines_of(_as_set([Vector2i(5, 5), Vector2i(5, 6)]))
+	ok("to its ends' outer edges", short.size() == 1 and short[0].a == [5.5, 5.0] and short[0].b == [5.5, 7.0], short)
+	var slant := _put_wall("Wall of Fire", SW.row(Vector2i(2, 9), Vector2i(9, 2)))
+	ok("a slanting one leaks nowhere", not Walls.sees(Walls.sight_walls(rec), Rect2i(4, 4, 1, 1), Rect2i(8, 8, 1, 1), true))
+	_gone(slant)
+	var rg := _put_wall("Wall of Fire", SW.ring(Vector2(10, 10), 20, 5))
+	ok("nor a ring", not Walls.sees(Walls.sight_walls(rec), Rect2i(9, 9, 1, 1), Rect2i(16, 9, 1, 1), true) and Walls.sees(Walls.sight_walls(rec), Rect2i(9, 9, 1, 1), Rect2i(10, 10, 1, 1), true))
+	_gone(rg)
+
+	# Its own squares: the look stops in their middle, and they show all the same, from the side one stands on.
+	var VL = load("res://ui/fx/veil_layer.gd")
+	var q := {Vector2i(5, 5): true}
+	ok("hidden behind it, but the wall itself shows", VL._mask(HalfSeen.new(), q, Rect2i(5, 5, 1, 1), true)[1] == 255 and VL._mask(HalfSeen.new(), q, Rect2i(5, 5, 1, 1))[1] == 0 and VL._mask(HalfSeen.new(), {Vector2i(6, 5): true}, Rect2i(6, 5, 1, 1), true)[1] == 0)
+
+class HalfSeen extends RefCounted:
+	var dm := false
+	func _look_at(p: Vector2) -> int:
+		return 0 if p.x < 5.45 else 4
+
+# ---------- what it does ----------
+
+func _burns(rec: Dictionary) -> void:
+	var row := SW.row(Vector2i(5, 4), Vector2i(5, 9))
+	var hot := SW.hot_of(row, row[0], row[-1], null, true, "Wall of Fire", 5)
+	var other := SW.hot_of(row, row[0], row[-1], null, false, "Wall of Fire", 5)
+	ok("its hot side: 10 ft of one side, not past its ends", hot.size() == 12 and other.size() == 12 and not hot.any(func(q): return q in other) and hot.all(func(q): return q.y >= 4 and q.y <= 9), [hot, other])
+	var ring := SW.ring(Vector2(10, 10), 20, 5)
+	var inner := SW.hot_of(ring, ring[0], ring[-1], Vector2(10, 10), false, "Wall of Fire", 5)
+	var outer := SW.hot_of(ring, ring[0], ring[-1], Vector2(10, 10), true, "Wall of Fire", 5)
+	ok("a ring's inside, or its outside", inner.has(Vector2i(9, 9)) and not outer.has(Vector2i(9, 9)) and outer.size() > ring.size(), [inner.size(), outer.size()])
+	ok("only fire has one", SW.hot_of(row, row[0], row[-1], null, true, "Wall of Thorns", 5).is_empty())
+	ok("its numbers, with a higher slot", SW.hurt("Wall of Fire", "2014", 15, 6).dice == "7d8" and SW.hurt("Wall of Thorns", "2024", 17, 6) == {"ab": "dex", "dc": 17, "half": true, "dice": "7d8", "type": "slashing"} and SW.hurt("Blade Barrier", "2024").type == "force" and SW.hurt("Wall of Stone", "2024").is_empty())
+	# Thorns: 4 feet for each foot; rough ground still two.
+	var th := _put_wall("Wall of Thorns", SW.row(Vector2i(5, 0), Vector2i(5, 19)), {}, {"h": SW.hurt("Wall of Thorns", "2024")})
+	var foot := Footing.priced(Footing.of(net, rec, net.table_token("p2"), []), 1, 2)
+	var w := Walls.walk([], Vector2i(4, 5), Vector2i(6, 5), 20, 20, 1, {}, foot)
+	ok("into thorns and out: 4 squares of movement and 1", int(w.get("cost", 0)) == 5 and int(w.get("steps", 0)) == 2, w)
+	ok("a square of rough ground is still 2", int(Walls.walk([], Vector2i(4, 5), Vector2i(5, 5), 20, 20, 1, {}, {"rough": {Vector2i(5, 5): true}, "a": 1, "b": 2}).cost) == 2)
+	_gone(th)
+	# No fight: a card with the two buttons, for whoever walked in.
+	var WB = load("res://ui/wall_burn.gd")
+	var fire := _put_wall("Wall of Fire", row, {}, {"h": SW.hurt("Wall of Fire", "2024"), "hot": hot})
+	var mine: Dictionary = net.table_token("p2")
+	var at := [mine.c, mine.r]
+	mine.c = 5
+	mine.r = 6
+	mine["me"] = true
+	var x: Dictionary = WB.row(net, str(fire.id), "p2")
+	ok("a player's own, with no fight: 5d8 fire, no save", x.get("kind") == "harm" and x.get("bare") == true and x.h.dice == "5d8" and x.h.ab == "", x)
+	WB.go(self, load("res://ui/themes.gd").get_theme("obsidian"), net, str(fire.id), "p2")
+	await process_frame
+	var card = root.find_child("WallBurn", true, false)
+	ok("the card: Roll 5d8, I rolled, Not this time", card != null and ["BurnRoll", "BurnTyped", "BurnSkip"].all(func(n): return card.find_child(n, true, false) != null))
+	if card != null:
+		var n0: int = net.combat_log.size()
+		await card._do(false)
+		var e: Dictionary = net.combat_log[-1]
+		ok("…rolled: a hit of 5 to 40 fire on their own sheet", net.combat_log.size() == n0 + 1 and e.k == "hit" and int(e.dmg) >= 5 and int(e.dmg) <= 40 and e.type == "fire", e)
+	# In a fight, on their own turn: the same as a line on their bar.
+	net.fight = {"on": true, "id": "f2", "round": 1, "cur": "p2", "map": net.shared_file, "list": [{"id": "p2", "dev": net.my_id(), "name": "Holt", "init": 9, "conds": []}, {"id": "o1", "dev": "", "name": "Orc", "init": 5, "conds": []}]}
+	var TD = load("res://core/turn_due.gd")
+	mine.c = 1
+	mine.r = 1
+	ok("far from it: no line", TD.rows(net).filter(func(r): return r.has("zone")).is_empty(), TD.rows(net))
+	var h0: Vector2i = hot[0]
+	mine.c = h0.x
+	mine.r = h0.y
+	var l: Array = TD.rows(net).filter(func(r): return r.has("zone"))
+	ok("beside its hot side: a line, if their turn ends there", l.size() == 1 and l[0].text.begins_with("if you end your turn here, within 10 ft of its hot side") and l[0].me and l[0].at == "end", l)
+	var c0: Vector2i = other[0]
+	mine.c = c0.x
+	mine.r = c0.y
+	ok("beside the cold one: none", TD.rows(net).filter(func(r): return r.has("zone")).is_empty())
+	mine.c = 5
+	mine.r = 6
+	l = TD.rows(net).filter(func(r): return r.has("zone"))
+	ok("into it: a line now", l.size() == 1 and l[0].text.begins_with("you went into it: 5d8 fire"), l)
+	var shows: Control = load("res://ui/turn_due.gd").lines(_tu(), l)
+	ok("…with Roll and I rolled", shows != null and shows.find_child("DueRoll", true, false) != null and shows.find_child("DueTyped", true, false) != null)
+	if shows != null:
+		shows.free()
+	net.fight = {}
+	mine.c = at[0]
+	mine.r = at[1]
+	mine.erase("me")
+	_gone(fire)
+
+class Tu extends RefCounted:
+	var net
+	var t: Dictionary
+	var _due_ticks := {}
+	func _chip(text: String, fn: Callable, _main := false, _sz := 13) -> Control:
+		var l := Label.new()
+		l.text = text
+		return l
+	func tone_col(th: Dictionary, _k: String) -> Color:
+		return th.accent
+	func mark_dirty() -> void:
+		pass
+
+func _tu() -> Tu:
+	var x := Tu.new()
+	x.net = net
+	x.t = load("res://ui/themes.gd").get_theme("obsidian")
+	return x
 
 static func _as_set(list: Array) -> Dictionary:
 	var out := {}

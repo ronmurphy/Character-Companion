@@ -54,6 +54,7 @@ var _tap_far := false  # it moved (a drag) or became a pinch: not a tap
 var lit: Dictionary = {}  # Vector2i → true
 var _things := []  # the furniture (core/things.gd)
 var _rough := {}  # rough ground (core/footing.gd): {Vector2i: true}
+var lit2 := []  # more of them, paler: a Wall of Fire's hot side as it's drawn
 var lit_col = null  # those squares' own colour (ui/wall_place.gd), else blue
 var lit_fly := false  # flying: paler, as on the map sideways
 var banner := ""
@@ -117,7 +118,7 @@ func renew(net) -> bool:
 	door_look = MapShade.Walls.door_tex(rec)
 	_rough = MapShade.Walls.rough_of(rec)
 	_things = MapThings.Things.good(rec)
-	_stops = MapShade.Walls.sight_walls(rec)
+	_stops = MapShade.Walls.sight_walls(rec, "burst")
 	sq_feet = MP.feet(rec)
 	_shade_renew(net, rec)
 	if _fit_for == Vector2.ZERO and size.x > 0:
@@ -556,6 +557,8 @@ func _draw() -> void:
 	# The squares you can reach: the map sideways' blue (paler flying), so both look alike.
 	var cell := sq * _scale
 	var lc: Color = lit_col if lit_col != null else (Color(0.62, 0.8, 1.0) if lit_fly else Color(0.35, 0.6, 0.95))
+	for q in lit2:
+		draw_rect(Rect2(_off + (g0 + Vector2(q) * sq) * _scale + Vector2.ONE, cell - Vector2.ONE * 2.0), Color(lc, 0.26))
 	for q in lit:
 		var o: Vector2 = _off + (g0 + Vector2(q) * sq) * _scale
 		var r := Rect2(o + Vector2.ONE * 2.0, cell - Vector2.ONE * 4.0)

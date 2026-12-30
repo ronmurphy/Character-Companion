@@ -286,13 +286,21 @@ Look here before reporting or changing one of these. A choice stands until the o
     counted as such"): on their turn, not the one it's cast on, 60 feet at most. Out of a fight nobody counts.
 - **A wall spell on the map** (Fire, Thorns, Ice, Stone, Force, Wind, Blade Barrier, Prismatic; `core/spell_walls.gd`), the user,
   2026-12-30: "we just kind of use the no go type blocks (but they can go in to unless the wall actually stops movement)", and
-  whoever moves in is warned. My readings:
+  whoever moves in is warned; "we have to stop seeing and shooting through walls". My readings:
   - Its caster draws it: a row of whole squares, not the line between two of them, up to the spell's length, or its ring.
   - Stone, Ice and Force stop a walk, but not whoever flies; the DM can move a token through all the same.
-  - Thorns and Blade Barrier cost double. (The book's Thorns: 4 feet for each foot.)
-  - Going into Fire, Thorns, Blade Barrier or Prismatic asks first. It rolls nothing: the caster or the DM does, as for any area.
-  - No wall stops a line of sight, not Stone either, and the 10 feet beside Fire's hot side aren't drawn.
-  - A monster's goes with its concentration, or with "It's over" on its card; one the DM puts up by hand stays till they take it off.
+  - Fire, Thorns, Prismatic ("opaque", "blocks line of sight") and Stone stop a look and a shot, as the DM's own walls do. Force
+    (invisible) and Ice (no book says it hides you) stop a shot only. An area is stopped by the solid ones: fire is no cover
+    from a Fireball. Blade Barrier's three-quarters cover is the DM's.
+  - Thorns cost 4 feet for each foot, Blade Barrier double.
+  - Fire burns within 10 feet of one side: away from its caster, till they say the other. Beside the wall, not past its ends; a
+    real wall keeps the heat out.
+  - Whoever goes in, or starts or ends a turn where it hurts, rolls its damage (the user: "the player or dm rolling the dice is
+    the right call"): a player their own, the DM the creatures', by the app or on the dice pad. Once a turn. Fire asks no save then.
+  - One the DM puts up by hand asks for DC 15, and stays till they take it off. A monster's goes with its concentration, or with
+    "It's over" on its card.
+  - Prismatic's seven layers and the arrows Wind Wall turns aside are the DM's, settled (the user, 2026-12-30: "prismatic wall and
+    wind wall are DM. choices").
 - **A monster's spell that lasts** (Spirit Guardians, Cloudkill, Insect Plague, Moonbeam, Blade Barrier, Wall of Fire, Guardian
   of Faith; `core/monster_zones.gd`), the user's answers of 2026-12-29:
   - The DM gets a line with one button as a creature starts (2014) or ends (2024) its turn in it, or comes into it. Whether
@@ -301,8 +309,8 @@ Look here before reporting or changing one of these. A choice stands until the o
   - Once a turn for each creature, both years: into a Wall of Fire and ending the turn there hurts once. 2014's Insect Plague too.
   - 2024's Spirit Guardians asks nothing of who already stands there as it's cast (my reading: "whenever the Emanation enters a
     creature's space" isn't the cast): their first line comes as their turn ends.
-  - One put on the map asks whoever it lands on, a line each with its own dice. A wall's line says "if", at each turn of the
-    players' side, also with its wall drawn on the map (since 2026-12-30): its hot side isn't known.
+  - One put on the map asks whoever it lands on, a line each with its own dice. A wall drawn on the map asks
+    exactly who stood in it (since 2026-12-30); with no map, the line says "if", at each turn of the players' side.
   - 2024's moved over somebody on its way and stopping past them: only where it stops makes a line; "Came into it" on the
     caster's card has the rest.
   - An enemy's spirits halve the speed of the players' side, on the players' own sheets too; a friendly NPC's, the monsters'.

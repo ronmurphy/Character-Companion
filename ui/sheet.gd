@@ -9705,7 +9705,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		lines.append(["Its light is on your token on the map; your Light button puts it out.", t.success])
 	lines.append_array(_veil_send(sp, veil))
 	if wall.has("wall") and _table() != null and _table().role != "":
-		_table().log_put(SpellWalls.line(_table(), str(sp.name), _who(), wall.wall, sp.get("concentration", false) == true, _rules()))
+		_table().log_put(SpellWalls.line(_table(), str(sp.name), _who(), wall.wall, sp.get("concentration", false) == true, _rules(), {}, {"h": SpellWalls.hurt(str(sp.name), _rules(), int(U.num(U.orv(sp.computed.get("dc"), 0))), maxi(at_level, int(sp.level))), "hot": wall.get("hot", [])}))
 		lines.append(["It stands on the map till it ends", t.text2])
 	if str(sp.name) in ["Counterspell", "Dispel Magic"]:
 		lines.append_array(_stops_words(sp, foe, maxi(got, int(sp.level))))

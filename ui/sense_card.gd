@@ -18,7 +18,7 @@ static func came(tree: SceneTree, n: Dictionary, net) -> bool:
 	if mine.is_empty():
 		return false
 	var rec: Dictionary = net.host_rec()
-	var found := Oath.sensed(net.table_tokens(), mine, maxi(1, int(net.grid_feet())), Walls.sight_walls(rec))
+	var found := Oath.sensed(net.table_tokens(), mine, maxi(1, int(net.grid_feet())), Walls.sight_walls(rec, "aim"))
 	var out := {}  # the ids left out
 	if str(n.get("text", "")).contains(Oath.COVER):
 		for x in found:

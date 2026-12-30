@@ -1687,7 +1687,7 @@ func _zone_shape(e: Dictionary, ed: String) -> Dictionary:
 	if e.is_empty():
 		return {}
 	var Area = load("res://core/area.gd")
-	return Area.walled(Area.from_entry(e), Walls.sight_walls(host_rec()), grid_feet(), Vector2(float(e.fc), float(e.fr)) if e.has("fc") and e.has("fr") else null, false, Area.goes_round(load("res://core/srd_spells.gd").find(str(e.get("name", "")), ed)))
+	return Area.walled(Area.from_entry(e), Walls.sight_walls(host_rec(), "burst"), grid_feet(), Vector2(float(e.fc), float(e.fr)) if e.has("fc") and e.has("fr") else null, false, Area.goes_round(load("res://core/srd_spells.gd").find(str(e.get("name", "")), ed)))
 
 func _in_zone(tk: Dictionary, a: Dictionary) -> bool:
 	return not load("res://core/area.gd").in_area([tk], a, grid_feet(), func(x): return Monsters.squares(Monsters.token_size(x))).is_empty()
@@ -2119,6 +2119,9 @@ func turn_harm(h: Dictionary, n: int, parts := []) -> String:
 	var from := str(h.get("from", ""))
 	var x := {"id": new_id(), "to_dev": my_id(), "to": char_name(ch), "from": from if from != "" else str(h.name), "from_id": str(h.get("from_id", "")), "art": str(table_token(str(h.get("from_id", ""))).get("art", "")),
 		"attack": str(h.name) if from != "" else "", "dmg": n, "type": str(h.get("type", "")), "parts": parts, "is_save": true, "lost": str(h.get("type", "")) == ""}
+	if str(h.get("ab", "")) != "":  # a Wall of Thorns: the save first, on the card
+		x.erase("is_save")
+		x.merge({"save_ab": str(h.ab), "dc": int(h.dc), "half": h.get("half", false) == true, "ask": true, "save_only": false, "hide_dc": h.get("hide_dc", false) == true, "ed": str(h.get("ed", "")), "magic": true})
 	log_put(x.merged({"k": "hit", "at": Time.get_unix_time_from_system()}))
 	_hit_in(x)
 	return str(x.id)
@@ -2524,6 +2527,18 @@ func conc_cast(id: String, spell: String) -> void:
 func id_of_dev(dev: String) -> String:
 	return Reminders.id_of_dev(self, dev)
 
+# The wall spells on the map stop a look and a shot (core/spell_walls.gd lay): seen here as one is cast, is over or the map changes.
+var _spell_walls_at := 0
+func _spell_walls_tick(now: int) -> void:
+	if now - _spell_walls_at <= 250 or (role == "" and not Walls.spell_lines.has(get_instance_id())):
+		return
+	_spell_walls_at = now
+	if load("res://core/spell_walls.gd").lay(self) and is_inside_tree():
+		var rec := host_rec()
+		if role == "host" and not rec.is_empty():
+			_lift_seen(rec)  # one is gone: what the players see now
+		map_changed.emit()
+
 # It ends when the monster drops, is Incapacitated or leaves; and goes on when that was undone on the same turn.
 func _mconc_tick(now: int) -> void:
 	if now - _mconc_at <= 500 or not is_dm() or not in_fight():
@@ -2896,7 +2911,7 @@ func _cut_in(id: String) -> void:
 	var it := table_token(str(e.get("from_id", "")))
 	if not me.is_empty() and not it.is_empty():  # (no map, or one of them not on it: the table's eye)
 		var hid: Callable = TP.hides_of({"map": null, "net": self})
-		if not TP.reaches(me, it, 60, Walls.sight_walls(host_rec()), grid_feet()) or (hid.is_valid() and hid.call(str(it.id))) or load("res://core/fight.gd").invisible(it, self, ch):
+		if not TP.reaches(me, it, 60, Walls.sight_walls(host_rec(), "aim"), grid_feet()) or (hid.is_valid() and hid.call(str(it.id))) or load("res://core/fight.gd").invisible(it, self, ch):
 			return
 	_cuts[id] = true
 	_buzz("hit")
@@ -3990,7 +4005,7 @@ func _again_fill(h: Dictionary, r: Dictionary) -> void:
 # "With disadvantage if the tarrasque is within line of sight": it's up, and no wall between (core/walls.gd).
 func _in_sight(id: String, me: Dictionary = load("res://ui/table_map.gd").my_token(self)) -> bool:
 	var it := table_token(id)
-	return not it.is_empty() and int(it.get("hp", 1)) > 0 and not me.is_empty() and not load("res://ui/target_pick.gd").walled(Walls.sight_walls(host_rec()), me, it, true)
+	return not it.is_empty() and int(it.get("hp", 1)) > 0 and not me.is_empty() and not load("res://ui/target_pick.gd").walled(Walls.sight_walls(host_rec(), "aim"), me, it, true)
 
 # "If the creature ends its turn in a space where it doesn't have line of sight to you" (Fear, both years): a wall between.
 # With no map, or one of them not on it, nobody knows: not asked by itself.
@@ -9292,7 +9307,7 @@ func spirits_on(tk: Dictionary) -> Array:
 		if str(x.get("owner", "")) == "" and not x.get("me", false):
 			for a in mon_auras(x) if x.has("c") and tk.has("c") else []:
 				if a is Dictionary and str(a.get("name", "")) == "Spirit Guardians" and (str(a.get("side", "")) == "party") != Zones.party(self, tk) \
-						and Pick.gap(x, tk) * grid_feet() <= int(a.get("feet", 15)) and not Pick.walled(Walls.sight_walls(host_rec()), x, tk, true):
+						and Pick.gap(x, tk) * grid_feet() <= int(a.get("feet", 15)) and not Pick.walled(Walls.sight_walls(host_rec(), "aim"), x, tk, true):
 					out.append("m:" + str(x.id))
 			continue
 		var dev := my_id() if x.get("me", false) else str(x.owner)
@@ -12349,6 +12364,7 @@ func _process(_d: float) -> void:
 	_hush_tick()
 	_spirited_tick()
 	_mon_aura_tick()
+	_spell_walls_tick(now0)
 	if role != "":
 		_check_me()
 		_check_sheet()

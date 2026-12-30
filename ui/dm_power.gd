@@ -36,7 +36,7 @@ static func who(mv, tk: Dictionary, send: Dictionary, net) -> Array:
 	var kind := str(w.get("kind", ""))
 	var feet := int(w.get("feet", -1))
 	var sq: int = maxi(1, MP.feet(mv.current()))
-	var walls: Array = Walls.sight_walls(mv.current())
+	var walls: Array = Walls.sight_walls(mv.current(), "aim")
 	var there := {}
 	for r in _card().targets_for(mv, tk):
 		there[str(r.tk.get("id", ""))] = r

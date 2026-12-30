@@ -205,7 +205,7 @@ static func _rect(x: Dictionary) -> Rect2i:
 # through, and no reach (walled's ranged).
 static func walls_of(f: Dictionary) -> Array:
 	var rec: Dictionary = f.map.current() if f.map != null else (f.net.host_rec() if f.net != null else {})
-	return Walls.sight_walls(rec)
+	return Walls.sight_walls(rec, "aim")
 
 # The cover the token to_id has from from_id's (core/cover.gd: {n: 0, 2 or 5, why, by}), or from a point
 # in squares (at: where an area spell lands). {} when the table's rule leaves cover to the DM, or either

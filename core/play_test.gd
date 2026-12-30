@@ -761,7 +761,7 @@ func _marked(foes: Array) -> int:
 	if foes.size() < 2:
 		return 0 if foes.size() else -1
 	var us := _party().filter(func(p): return _up(p)).map(func(p): return _rect(p))
-	var walls := Walls.sight_walls(mv.current())
+	var walls := Walls.sight_walls(mv.current(), "aim")
 	var list := foes.map(func(m): return {"at": _rect(m), "hp": _hp_of(m), "cr": U.num(Monsters.of(m).get("xp", 0)),
 		"seen": us.any(func(r): return Walls.sees(walls, r, _rect(m), true))})
 	var i := Brain.pick_mark(list, us, str(style().mark))
@@ -945,7 +945,7 @@ func _wizard(who: String, key: String) -> void:
 	var bu := Ally.burst(seat.ch, sh)
 	if not bu.is_empty() and seat.act_block("cast", 0, {"spell": seat.ch.spells[bu.i]}) == "":
 		var friends := _party().filter(func(tk): return str(tk.get("owner", "")) != "test:" + who).map(func(tk): return _rect(tk))
-		var at := Brain.burst(me, foes.map(func(m): return {"at": _rect(m)}), friends, int(bu.area.size), int(bu.area.range), _feet(), int(style().ball), Walls.sight_walls(mv.current()), Area.goes_round(bu.sp))
+		var at := Brain.burst(me, foes.map(func(m): return {"at": _rect(m)}), friends, int(bu.area.size), int(bu.area.range), _feet(), int(style().ball), Walls.sight_walls(mv.current(), "burst"), Area.goes_round(bu.sp))
 		if at.is_empty():
 			_why(who, "no place for %s with %d of them and no friend in it" % [str(bu.sp.name), int(style().ball)])
 		else:
@@ -1060,7 +1060,7 @@ func _mend(who: String, key: String) -> void:
 			go = Brain.spot(me, [{"at": at, "hp": 0}], Brain.squares(me, feet_left(who) / _feet(), w), w, {"reach": 1, "threats": _threats(foes)})
 		# A walk that lets somebody strike at her: a word from where she is, when she has one.
 		var struck: bool = not go.is_empty() and Brain.provokes(me, go.path, _threats(foes)) > 0 and can.call(hw, "bonus") \
-			and Brain.gap(me, at) <= 60 / _feet() and Walls.sees(Walls.sight_walls(mv.current()), me, at, true)
+			and Brain.gap(me, at) <= 60 / _feet() and Walls.sees(Walls.sight_walls(mv.current(), "aim"), me, at, true)
 		if struck:
 			_why(who, "the walk there would be struck at: Healing Word from here")
 		if not go.is_empty() and not struck:
@@ -1072,7 +1072,7 @@ func _mend(who: String, key: String) -> void:
 	if not can.call(hw, "bonus"):
 		return
 	var far := 60 / _feet()
-	if not self_ and (Brain.gap(me, at) > far or not Walls.sees(Walls.sight_walls(mv.current()), me, at, true)):
+	if not self_ and (Brain.gap(me, at) > far or not Walls.sees(Walls.sight_walls(mv.current(), "aim"), me, at, true)):
 		var w := _world(token(who), foes)
 		var go := Brain.spot(me, [{"at": at, "hp": 0}], Brain.squares(me, feet_left(who) / _feet(), w), w, {"reach": far, "ranged": true, "want": 5, "threats": _threats(foes)})
 		if go.is_empty() or not await _walk(who, go.path, key):
@@ -1502,7 +1502,7 @@ func _foe_acts(id: String, key: String) -> void:
 		await _foe_walks(id, str(at.tg.id), int(at.reach), key)
 
 func _can(tk: Dictionary, tg: Dictionary, far: int, ranged: bool) -> bool:
-	var walls := Walls.sight_walls(mv.current())
+	var walls := Walls.sight_walls(mv.current(), "aim")
 	var a := _rect(tk)
 	var b := _rect(tg)
 	return Brain.gap(a, b) <= far and Walls.sees(walls, a, b, true) if ranged else Walls.in_reach(walls, a, b, far)
@@ -1609,7 +1609,7 @@ func _breathe(id: String, st: Dictionary, key: String) -> bool:
 	var DmCard = load("res://ui/dm_card.gd")
 	var tk: Dictionary = net.table_token(id)
 	var tgs := _targets()
-	var got := Brain.breath_at(_rect(tk), tgs.map(func(p): return {"at": _rect(p)}), b.area, _feet(), mini(2, tgs.size()), Walls.sight_walls(mv.current()))
+	var got := Brain.breath_at(_rect(tk), tgs.map(func(p): return {"at": _rect(p)}), b.area, _feet(), mini(2, tgs.size()), Walls.sight_walls(mv.current(), "burst"))
 	if got.is_empty() or tgs.is_empty():
 		return false
 	var i: int = mv._token_index(id)
@@ -1622,7 +1622,7 @@ func _breathe(id: String, st: Dictionary, key: String) -> bool:
 	var A = load("res://core/area.gd")
 	var toks: Array = mv._tokens()
 	var hit: Array = A.in_area(toks, got.area, _feet(), func(x): return Monsters.squares(Monsters.token_size(x)), i).map(func(k): return toks[k])
-	hit = hit.filter(func(x): return not Fight.entry(net.fight, str(x.get("id", ""))).is_empty() and not mv._is_monster(x) and not x.has("of") and Walls.sees(Walls.sight_walls(mv.current()), _rect(tk), _rect(x), true))
+	hit = hit.filter(func(x): return not Fight.entry(net.fight, str(x.get("id", ""))).is_empty() and not mv._is_monster(x) and not x.has("of") and Walls.sees(Walls.sight_walls(mv.current(), "burst"), _rect(tk), _rect(x), true))
 	for x in hit:
 		DmCard._ask(mv, tk, state, str(x.owner) if str(x.get("owner", "")) != "" else net.my_id())
 	doing = "%s: %s on %s" % [str(tk.name), str(b.a.name), ", ".join(hit.map(func(x): return str(x.name)))]
@@ -1777,7 +1777,7 @@ func _act(who: String, id: String, key: String) -> void:
 			var bu := Ally.burst(seat.ch, sheet(who))
 			var friends := _party().filter(func(tk): return str(tk.get("owner", "")) != "test:" + who).map(func(tk): return _rect(tk))
 			var foes := _foes()
-			var at := Brain.burst(_rect(token(who)), foes.map(func(f): return {"at": _rect(f)}), friends, int(bu.area.size), int(bu.area.range), _feet(), 1, Walls.sight_walls(mv.current()), Area.goes_round(bu.sp))
+			var at := Brain.burst(_rect(token(who)), foes.map(func(f): return {"at": _rect(f)}), friends, int(bu.area.size), int(bu.area.range), _feet(), 1, Walls.sight_walls(mv.current(), "burst"), Area.goes_round(bu.sp))
 			if at.is_empty():
 				_say(who, "%s: nowhere to put it without a friend in it" % str(bu.sp.name))
 				return
@@ -1816,7 +1816,7 @@ func _heal_me(who: String, key: String, nm: String) -> void:
 	var far := 1 if nm == "Cure Wounds" else 60 / _feet()
 	var me := _rect(token(who))
 	var at := _rect(tg.tk)
-	if str(tg.dev) != "test:" + who and (Brain.gap(me, at) > far or not Walls.sees(Walls.sight_walls(mv.current()), me, at, true)):
+	if str(tg.dev) != "test:" + who and (Brain.gap(me, at) > far or not Walls.sees(Walls.sight_walls(mv.current(), "aim"), me, at, true)):
 		var w := _world(token(who), _foes())
 		var go := Brain.spot(me, [{"at": at, "hp": 0}], Brain.squares(me, feet_left(who) / _feet(), w), w, {"reach": far, "ranged": far > 1, "want": far, "threats": _threats(_foes())})
 		if go.is_empty():
@@ -1829,7 +1829,7 @@ func _heal_me(who: String, key: String, nm: String) -> void:
 # On Me: into reach of the one she's aimed at, when she isn't. false: too far this turn (said).
 func _into_place(who: String, key: String, foe: Dictionary, x: Dictionary) -> bool:
 	var me := _rect(token(who))
-	var walls := Walls.sight_walls(mv.current())
+	var walls := Walls.sight_walls(mv.current(), "aim")
 	var near := maxi(1, int(x.reach) / _feet())
 	if x.melee and Walls.in_reach(walls, me, _rect(foe), near):
 		return true

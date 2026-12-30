@@ -570,7 +570,7 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 				log_id = TableNet.new_id()
 				net.log_put(Veils.line(net, Cast.SrdSpells.find(str(a.name), year), "Something" if tk.get("hide", false) == true else str(tk.get("name", "It")), veil, {"mon": id, "conc": net.in_fight()}).merged({"id": log_id}))
 			elif wall.has("wall"):
-				var stood := SpellWalls.line(net, str(a.name), "Something" if tk.get("hide", false) == true else str(tk.get("name", "It")), wall.wall, bool(a.conc) and net.in_fight(), year, {"mon": id})
+				var stood := SpellWalls.line(net, str(a.name), "Something" if tk.get("hide", false) == true else str(tk.get("name", "It")), wall.wall, bool(a.conc) and net.in_fight(), year, {"mon": id}, {"h": SpellWalls.hurt(str(a.name), year, int(x.dc), int(a.lv)), "hot": wall.get("hot", [])})
 				log_id = str(stood.id)
 				net.log_put(stood)
 			elif spot.has("origin"):  # its effect plays where it lands, on every screen, as a player's does

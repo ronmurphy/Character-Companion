@@ -7,7 +7,8 @@ uniform vec2 squares = vec2(8.0);  // the rect's size in squares
 uniform vec2 origin = vec2(0.0);  // its corner, in the map's squares
 uniform vec2 mid = vec2(4.0);  // the spell's middle, from that corner
 uniform float reach = 3.0;  // its radius in squares
-uniform int look = 0;  // 0 cloud, 1 web, 2 growth, 3 light, 4 swarm, 5 slick, 6 whirlpool, 7 a wall's hatch, 8 a solid wall
+uniform sampler2D heat : filter_linear, repeat_disable;  // look 9: how hot, 1 in the wall itself
+uniform int look = 0;  // 0 cloud, 1 web, 2 growth, 3 light, 4 swarm, 5 slick, 6 whirlpool, 7 a wall's hatch, 8 a solid wall, 9 the heat beside a Wall of Fire
 uniform vec3 ink = vec3(1.0);
 uniform vec3 body = vec3(0.5);
 
@@ -89,6 +90,27 @@ void fragment() {
 			float gap = max(1.0 - smoothstep(0.03, 0.05 + px * 1.5, min(b.x, 1.0 - b.x)), 1.0 - smoothstep(0.06, 0.1 + px * 3.0, min(b.y, 1.0 - b.y)));
 			col = mix(body * (0.8 + 0.4 * n(floor(vec2(p.x * 1.5 + 0.5 * mod(course, 2.0), course)) * 3.0 + 0.5)), body * 0.35, gap);
 			a = 0.86;
+		} else if (look == 9) {  // a fade away from the wall, and small flames that thin out with it (still, like the rest)
+			float h = texture(heat, sq / squares).r;
+			col = mix(vec3(0.95, 0.25, 0.03), vec3(1.0, 0.62, 0.12), h);
+			a = 0.14 + 0.5 * h;
+			for (int k = 0; k < 2; k++) {
+				vec2 g = p * (k == 0 ? 2.0 : 3.0) + float(k) * vec2(0.37, 0.61);
+				vec2 c = floor(g);
+				float r1 = n(c * 7.0 + 0.5 + float(k) * 31.0);
+				float r2 = n(c * 11.0 + 5.5);
+				float up = fract(g.y);
+				float tall = (0.45 + 0.5 * h) * (0.7 + 0.5 * r2);  // from 0.95 down the cell, up towards the top of the map
+				float y = (0.95 - up) / tall;
+				float x = fract(g.x) - 0.5 - (r1 - 0.5) * 0.3 - 0.1 * sin(y * 5.0 + r2 * 9.0) * y;
+				float wide = 0.2 * sqrt(clamp(y * 6.0, 0.0, 1.0)) * (1.0 - y) * (0.8 + 0.6 * h);
+				float on = step(0.62 - 0.55 * h, r1) * step(0.0, y) * step(y, 1.0);
+				float f1 = on * (1.0 - smoothstep(wide, wide + 0.03 + px * 2.0, abs(x)));
+				float f2 = on * step(y, 0.6) * (1.0 - smoothstep(wide * 0.45, wide * 0.45 + 0.03 + px * 2.0, abs(x)));
+				col = mix(col, vec3(1.0, 0.5, 0.06), f1 * 0.9);
+				col = mix(col, vec3(1.0, 0.9, 0.45), f2);
+				a = max(a, f1 * (0.5 + 0.45 * h));
+			}
 		} else {
 			float band = sin(ang * 3.0 + log(max(d, 0.05)) * 5.0);
 			col = mix(body, vec3(0.85, 0.95, 1.0), smoothstep(0.55, 1.0, band) * 0.8);
@@ -105,7 +127,7 @@ void fragment() {
 		if (is_in(sq + vec2(1.0, -1.0)) < 0.5) { e = min(e, max(1.0 - f.x, f.y)); }
 		if (is_in(sq + vec2(-1.0, 1.0)) < 0.5) { e = min(e, max(f.x, 1.0 - f.y)); }
 		if (is_in(sq + vec2(1.0, 1.0)) < 0.5) { e = min(e, max(1.0 - f.x, 1.0 - f.y)); }
-		float w = max(0.055, px * 2.0);
+		float w = max(look == 9 ? 0.03 : 0.055, px * (look == 9 ? 1.2 : 2.0));
 		float dark = 1.0 - smoothstep(w * 1.6, w * 1.6 + px, e);
 		float line = 1.0 - smoothstep(w, w + px, e);
 		col = mix(mix(col, vec3(0.03), dark * 0.6), ink, line);

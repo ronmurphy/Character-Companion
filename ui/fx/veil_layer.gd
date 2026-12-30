@@ -34,8 +34,12 @@ func renew(shade, rec: Dictionary, toks: Array) -> void:
 		key.append([u[0].id, u[0].k, Veils.at_of(u[0], toks), u[2], data])
 	var flat := []  # (what lies on the ground first, under a fog or a Darkness)
 	for z in lies:
+		if z.has("hot"):  # the heat beside a Wall of Fire, under the wall itself
+			var hb := _box(z.hot).merge((z.box as Rect2i).grow(1))
+			flat.append([z.merged({"look": 9, "wall": false}, true), hb, _mask(shade, z.hot, hb), _heat(z, hb)])
+			key.append([z.id, "heat", hb, flat[-1][2], flat[-1][3]])
 		var bx: Rect2i = (z.box as Rect2i).grow(1)
-		flat.append([z, bx, _mask(shade, z.sqs, bx)])
+		flat.append([z, bx, _mask(shade, z.sqs, bx, z.get("wall", false))])
 		key.append([z.id, z.n, z.mid, bx, flat[-1][2]])
 	if key == _key:
 		return
@@ -50,6 +54,8 @@ func renew(shade, rec: Dictionary, toks: Array) -> void:
 		m.shader = LYING_SHADER
 		m.set_shader_parameter("mask", ImageTexture.create_from_image(Image.create_from_data(f[1].size.x, f[1].size.y, false, Image.FORMAT_RG8, f[2])))
 		m.set_shader_parameter("noise_tex", shade.noise_tex())
+		if f.size() > 3:
+			m.set_shader_parameter("heat", ImageTexture.create_from_image(Image.create_from_data(f[1].size.x, f[1].size.y, false, Image.FORMAT_R8, f[3])))
 		m.set_shader_parameter("squares", Vector2(f[1].size))
 		m.set_shader_parameter("origin", Vector2(posmod(f[1].position.x, 256), posmod(f[1].position.y, 256)))
 		m.set_shader_parameter("mid", z.mid - Vector2(f[1].position))
@@ -58,9 +64,9 @@ func renew(shade, rec: Dictionary, toks: Array) -> void:
 		for x in ["ink", "body"]:
 			m.set_shader_parameter(x, Vector3(z[x].r, z[x].g, z[x].b))
 		_put(shade, f[1], m)
-		shown.append({"id": str(z.id), "box": f[1], "mat": m, "fx": "lying", "has": ["mask", "noise_tex", "squares", "origin", "mid", "reach", "look", "ink", "body"]})
+		shown.append({"id": str(z.id), "box": f[1], "mat": m, "fx": "lying", "has": ["mask", "noise_tex", "squares", "origin", "mid", "reach", "look", "ink", "body"] + (["heat"] if f.size() > 3 else [])})
 		if z.get("wall", false):  # what of it this player sees, to stand up on the 3D map
-			shown[-1]["wall"] = {"sqs": z.sqs.keys().filter(func(q): return shade.dm or shade._look_at(Vector2(q) + Vector2.ONE * 0.5) < 3), "ink": z.ink, "body": z.body, "solid": z.look == 8}
+			shown[-1]["wall"] = {"sqs": z.sqs.keys().filter(func(q): return _wall_seen(shade, q)), "ink": z.ink, "body": z.body, "solid": z.look == 8}
 	for i in up.size():
 		var v: Dictionary = up[i][0]
 		var box: Rect2i = up[i][2]
@@ -109,7 +115,7 @@ func names(c: CanvasItem, shade, font: Font, to_px: Callable, s: float) -> void:
 func name_spots(shade, font: Font, to_px: Callable, s: float) -> Array:
 	var tops := []  # [its top edge's width, where it starts, its row, what lies there]
 	for z in lies:
-		var top: Array = (z.sqs as Dictionary).keys().filter(func(q): return q.y == z.box.position.y and (shade.dm or shade._look_at(Vector2(q) + Vector2.ONE * 0.5) < 3))
+		var top: Array = (z.sqs as Dictionary).keys().filter(func(q): return q.y == z.box.position.y and (_wall_seen(shade, q) if z.get("wall", false) else (shade.dm or shade._look_at(Vector2(q) + Vector2.ONE * 0.5) < 3)))
 		if top.size():
 			var x0: int = top.map(func(q): return q.x).min()
 			tops.append([top.map(func(q): return q.x).max() + 1 - x0, x0, z.box.position.y, z])
@@ -151,11 +157,30 @@ static func _box(sqs: Dictionary) -> Rect2i:
 	return r.grow(1)
 
 # Two bytes a square: it's in it, and how light it is there for this player (dark or out of their sight: none of it shows).
-static func _mask(shade, sqs: Dictionary, box: Rect2i) -> PackedByteArray:
+# wall: a look stops at its middle, so it's seen by its sides, and as plain as day.
+static func _mask(shade, sqs: Dictionary, box: Rect2i, wall := false) -> PackedByteArray:
 	var out := PackedByteArray()
 	out.resize(box.size.x * box.size.y * 2)
 	for q in sqs:
 		var i: int = ((q.y - box.position.y) * box.size.x + q.x - box.position.x) * 2
 		out[i] = 255
-		out[i + 1] = 255 if shade.dm else [255, 190, 130, 0, 0][shade._look_at(Vector2(q) + Vector2.ONE * 0.5)]
+		out[i + 1] = (255 if _wall_seen(shade, q) else 0) if wall else 255 if shade.dm else [255, 190, 130, 0, 0][shade._look_at(Vector2(q) + Vector2.ONE * 0.5)]
+	return out
+
+static func _wall_seen(shade, q: Vector2i) -> bool:
+	return shade.dm or [Vector2(0.5, 0.1), Vector2(0.5, 0.9), Vector2(0.1, 0.5), Vector2(0.9, 0.5)].any(func(p): return shade._look_at(Vector2(q) + p) < 3)
+
+# How hot each square is, a byte: the wall's own most, then less the further from it; read between them, an even fade.
+static func _heat(z: Dictionary, box: Rect2i) -> PackedByteArray:
+	var out := PackedByteArray()
+	out.resize(box.size.x * box.size.y)
+	for r in box.size.y:
+		for c in box.size.x:
+			var q := box.position + Vector2i(c, r)
+			var near := 9
+			for y in range(-2, 3):
+				for x in range(-2, 3):
+					if z.sqs.has(q + Vector2i(x, y)):
+						near = mini(near, maxi(absi(x), absi(y)))
+			out[r * box.size.x + c] = [255, 175, 85, 0, 0, 0, 0, 0, 0, 0][near]
 	return out
