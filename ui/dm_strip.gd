@@ -1305,21 +1305,16 @@ func _fill_bar_again() -> void:
 	_veils_again()
 
 func _wall_put(n: String) -> void:
-	var net = load("res://core/table_net.gd").running(mv.get_tree())
-	var r: Dictionary = await load("res://ui/wall_place.gd").ask(mv.get_tree(), mv.t, net.ch, n, 0, {})
-	if r.has("wall"):
-		net.log_put(SpellWalls.line(net, n, "The DM", r.wall, false, Veils.Monsters.table_year(), {"hand": true}, {"h": SpellWalls.hurt(n, Veils.Monsters.table_year()), "hot": r.get("hot", [])}))
-		_show_tip("%s stands on everyone's map. Tap its name below to take it off." % n)
-	_walls_out = false
-	_veils_again()
+	load("res://ui/dm_cast.gd").by_hand(mv, n)
 
 func _veil_put(n: String) -> void:
-	var net = load("res://core/table_net.gd").running(mv.get_tree())
-	var y: String = Veils.Monsters.table_year()
-	var place: Dictionary = await load("res://ui/dm_cast.gd").place_veil(mv, n, y, 0)
-	if place.has("origin"):
-		net.log_put(Veils.line(net, load("res://core/srd_spells.gd").find(n, y), "The DM", place))
-		_show_tip("%s is on everyone's map. Tap its name below to take it off." % n)
+	load("res://ui/dm_cast.gd").by_hand(mv, n)
+
+# One of the DM's own is up (ui/dm_cast.gd by_hand): how to take it off, and the bar's list again.
+func put_up(said: String) -> void:
+	_walls_out = false
+	if said != "":
+		_show_tip(said + " Tap its name below to take it off.")
 	_veils_again()
 
 func _veil_off(id: String, said: String) -> void:

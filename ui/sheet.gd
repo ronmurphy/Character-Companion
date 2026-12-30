@@ -4369,7 +4369,7 @@ func _veil_ask(sp: Dictionary, lv: int) -> Dictionary:
 	await _bring_map()
 	var place: Dictionary = await AreaPlace.ask(get_tree(), t, area, 0)
 	if place.has("skip"):  # a phone held upright: only where it goes
-		place = await MapStill.ask_area(get_tree(), t, ch, area.merged({"later": true, "none": true}))
+		place = await MapStill.ask_area(get_tree(), t, ch, area.merged({"later": true, "none": true, "calm": true}))
 	return place if place.has("cancel") or place.has("origin") else {}
 
 # On everyone's map, from its line in History (core/table_net.gd _veil_line). What the caster reads of it.

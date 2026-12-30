@@ -8,7 +8,7 @@ const Sight := preload("res://core/sight.gd")
 const Hide := preload("res://core/hide.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
 const Spells := preload("res://core/srd_spells.gd")
-const ALL := 72
+const ALL := 80
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -263,11 +263,83 @@ func _host() -> void:
 	st._veil_off("v-fog", "Fog Cloud")
 	await create_timer(0.5).timeout
 	ok("…a tap on its name takes it off, and off the list", Veils.of(rec).is_empty() and chips.call() == 0, [Veils.of(rec), chips.call()])
+	await _by_hand(net, mv, rec)
 	mv.queue_free()
 	await _frames()
 	rec.erase("veils")
 	net.role = ""
 	await _frames()
+
+# The Light tool's own spell or wall, with Tools closed while the DM looks for the place (the laptop, 2026-12-30: "Cast
+# here" did nothing).
+func _by_hand(net, mv, rec: Dictionary) -> void:
+	var strip = load("res://ui/dm_strip.gd")
+	var note := func() -> String: return " ".join(mv._note_node.find_children("", "Label", true, false).map(func(l): return str(l.text))) if is_instance_valid(mv._note_node) and not mv._note_node.is_queued_for_deletion() else ""
+	mv.walls_edit._veil_put("Darkness")
+	await _frames()
+	_press(_button("Cast here"))
+	await _frames()
+	ok("the DM's own Darkness, Tools open: on the map, its name to tap", Veils.of(rec).size() == 1 and is_instance_valid(mv.walls_edit._tip) and not note.call().contains("everyone's map"), [Veils.of(rec), note.call()])
+	mv.walls_edit._veil_off(str(rec.veils[0].id), "Darkness")
+	mv.walls_edit._veil_put("Fog Cloud")
+	await _frames()
+	strip.toggle(mv)
+	await _frames()
+	ok("…Tools closed meanwhile: still being placed", mv.walls_edit == null and is_instance_valid(mv.area_place))
+	_press(_button("Cast here"))
+	await _frames()
+	ok("…\"Cast here\" puts it on the map, and the map says so", Veils.of(rec).map(func(v): return str(v.k)) == ["fog"] and note.call().begins_with("Fog Cloud is on everyone's map."), [Veils.of(rec), note.call()])
+	_press(_button("Undo"))
+	await _frames()
+	ok("…its Undo takes it off", Veils.of(rec).is_empty(), Veils.of(rec))
+	# A wall, the same way.
+	var SW = load("res://core/spell_walls.gd")
+	for how in ["put", "cancel", "swap"]:
+		strip.toggle(mv)
+		await _frames()
+		mv.walls_edit.pick("light")
+		mv.walls_edit._wall_put("Wall of Force")
+		await _frames()
+		strip.toggle(mv)
+		await _frames()
+		var p = root.find_child("WallPlace", true, false)
+		var asked := p != null  # (freed once it's answered)
+		if how == "swap":
+			net.shared_file = "other.png"
+		if p != null:
+			p._finish({"cancel": true} if how == "cancel" else {"wall": [Vector2i(3, 3), Vector2i(4, 3)]})
+		await _frames()
+		net.shared_file = "m.png"
+		var up: int = SW.on(net, rec).size()
+		if how == "put":
+			ok("a wall, Tools closed meanwhile: it stands, and the map says so", asked and up == 1 and note.call().begins_with("Wall of Force stands on everyone's map."), [up, note.call()])
+			_press(_button("Undo"))
+			await _frames()
+			ok("…its Undo takes it off", SW.on(net, rec).is_empty() and note.call() == "", note.call())
+		elif how == "cancel":
+			ok("…cancelled: nothing stands, nothing's said", asked and up == 0 and note.call() == "", [up, note.call()])
+		else:
+			ok("…another map on the table by then: not put there, and it says so", asked and up == 0 and note.call().begins_with("The table's map changed"), [up, note.call()])
+
+func _press(c: Control) -> void:
+	if c == null:
+		return
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		c.gui_input.emit(ev)
+
+# The button under a label with these words.
+func _button(words: String) -> Control:
+	for l in root.find_children("", "Label", true, false):
+		if str(l.text) == words and l.is_visible_in_tree() and not l.is_queued_for_deletion():
+			var c: Node = l
+			while c != null and not (c is Control and c.gui_input.get_connections().size()):
+				c = c.get_parent()
+			if c != null and not c.is_queued_for_deletion():
+				return c
+	return null
 
 # ---------- a player's device ----------
 

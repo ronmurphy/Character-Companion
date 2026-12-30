@@ -340,8 +340,18 @@ func _run() -> void:
 	var qs: Array = root.get_children().filter(func(n): return n.get_script() == load("res://ui/map_still.gd") and n.get("_later") == true)
 	eq("a phone: where does it go, Place it, no list", [qs.size(), str(qs[0]._cast_l.text) if qs.size() else "", _texts(qs[0]).any(func(w): return w.ends_with("where does it go?")) if qs.size() else false],
 		[1, "Place it", true])
+	# …and that its damage comes later; a Daylight, which never hurts, says nothing of damage (the phone, 2026-12-30).
+	var hurts := func(n) -> bool: return _texts(n).any(func(w): return w.contains("Nobody takes damage now"))
+	eq("a Moonbeam's damage comes later, it says", hurts.call(qs[0]) if qs.size() else false, true)
 	if qs.size():
 		_tap(qs[0]._cast)
+	await frames(4)
+	(func(): await sh._veil_ask(SrdSpells.find("Daylight", "2014").merged({"computed": {"damage": null, "dc": 15}}), 3)).call()
+	await frames(4)
+	qs = root.get_children().filter(func(n): return n.get_script() == load("res://ui/map_still.gd") and n.get("_later") == true and not n.is_queued_for_deletion())
+	eq("a Daylight on a phone: where does it go, no word of damage", [qs.size(), _texts(qs[0]).any(func(w): return w.begins_with("Tap the map to place the circle. Pinch")) if qs.size() else false, hurts.call(qs[0]) if qs.size() else true], [1, true, false])
+	if qs.size():
+		qs[0]._finish({"cancel": true})
 	await frames(4)
 	lines = net.combat_log.slice(n_log0)
 	eq("Moonbeam: the area, later, its dice, nobody in it", lines.map(func(e): return [str(e.k), e.get("later", false), str(e.get("dice", "")), e.get("in", [])]), [["area", true, "2d10 radiant", []]])

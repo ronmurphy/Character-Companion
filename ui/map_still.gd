@@ -1076,8 +1076,10 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 	var hint := ("Tap the map to aim the %s; who's in it gets ticked. Pinch to zoom, drag to look around." % shape_word) \
 		if not (spec.get("from_self", false) and str(spec.get("shape", "")) == "sphere") else "Pinch to zoom, drag to look around."
 	if _later:
-		hint = ("Tap the map to place the %s. Nobody takes damage now: it's rolled when it happens. Pinch to zoom, drag to look around." % shape_word) \
-			if not spec.get("from_self", false) else "It's around you. Nobody takes damage now: it's rolled when it happens."
+		# (spec.calm: it never hurts anyone, a Daylight, a Darkness, a Fog Cloud, a Silence: ui/sheet.gd _veil_ask.)
+		var when_ := "" if spec.get("calm", false) == true else " Nobody takes damage now: it's rolled when it happens."
+		hint = "Tap the map to place the %s.%s Pinch to zoom, drag to look around." % [shape_word, when_] \
+			if not spec.get("from_self", false) else "It's around you." + when_
 	v.add_child(K.L(hint, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	_pic = pic
 	_far_l = K.L("", t.fb, 13, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})

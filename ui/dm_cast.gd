@@ -651,6 +651,30 @@ static func place_veil(mv, name: String, year: String, lv: int, by := "-", its :
 	var r: Dictionary = await load("res://ui/area_place.gd").ask(mv.get_tree(), mv.t, area, 0)
 	return r if r.has("origin") or r.has("cancel") else {}
 
+# The Light tool's spell or wall by the DM's own hand (an item's, a trap's, a creature with no stat block): asked where,
+# then on everyone's map. Not the strip's own wait: Tools can close while the DM looks for the place, and "Cast here" did
+# nothing then (seen on the laptop, 2026-12-30). With Tools closed the map's own note says it, with an Undo.
+static func by_hand(mv, name: String) -> void:
+	var net = TableNet.running(mv.get_tree())
+	var y := Monsters.table_year()
+	var file: String = net.shared_file
+	var wall: bool = not SpellWalls.kind(name).is_empty()
+	var r: Dictionary = await load("res://ui/wall_place.gd").ask(mv.get_tree(), mv.t, net.ch, name, 0, {}) if wall else await place_veil(mv, name, y, 0)
+	var e := {}
+	if (r.has("wall") or r.has("origin")) and is_instance_valid(net) and net.role != "" and net.shared_file == file:
+		e = SpellWalls.line(net, name, "The DM", r.wall, false, y, {"hand": true}, {"h": SpellWalls.hurt(name, y), "hot": r.get("hot", [])}) if wall \
+			else Veils.line(net, Cast.SrdSpells.find(name, y), "The DM", r)
+		net.log_put(e)
+	if not is_instance_valid(mv):
+		return
+	var said := "" if e.is_empty() else ("%s stands on everyone's map." if wall else "%s is on everyone's map.") % name
+	if is_instance_valid(mv.walls_edit):
+		mv.walls_edit.put_up(said)
+	elif said != "":
+		mv.map_note(said, func(): net.veil_off(str(e.id)), 6.0)
+	elif r.has("wall") or r.has("origin"):
+		mv.map_note("The table's map changed: %s wasn't put down." % name, Callable(), 5.0)
+
 # A spell with a spoken part ends its hiding before its own attack roll, as a player's does (both years; core/hide.gd
 # voiced): the Stealth total it had, 0 when it wasn't hidden or nothing was heard.
 static func _heard(mv, tk: Dictionary, x: Dictionary, year: String) -> int:
