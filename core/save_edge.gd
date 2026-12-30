@@ -171,6 +171,9 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 	out.mode = 1 if out.adv.size() and out.dis.is_empty() else (-1 if out.dis.size() and out.adv.is_empty() else 0)
 	if how.get("baned") is Array and (how.baned as Array).size():
 		out["bane"] = true
+	if str(how.get("save_by", "")) != "":  # "A chosen creature automatically succeeds" (Careful Spell), whatever it's under
+		out.sure = 1
+		out.why = str(how.save_by)
 	return out
 
 # Bane, both years: "the target must subtract 1d4 from the attack roll or save". Rolled once for a roll and kept in
@@ -383,4 +386,4 @@ static func staggered_d20(net, id: String, d: int) -> Array:
 static func how_of(r: Dictionary) -> Dictionary:
 	var magic: bool = r.get("magic", false) == true or r.get("spell", false) == true
 	return {"magic": magic, "spell": str(r.get("attack", "")) if magic else "", "year": str(r.get("ed", "")), "cond": r.get("cond", []), "lv": int(r.get("lv", 0)) if r.get("lv") is int or r.get("lv") is float else 0,
-		"half": r.get("half", true) == true, "type": str(r.get("type", "")), "turns": r.get("turns", false) == true, "heavy": r.get("heavy", false) == true}.merged({"defied": r.defied} if r.get("turns", false) == true and r.get("defied") is String else {})
+		"half": r.get("half", true) == true, "type": str(r.get("type", "")), "turns": r.get("turns", false) == true, "heavy": r.get("heavy", false) == true, "save_by": str(r.get("save_by", "")).left(40)}.merged({"defied": r.defied} if r.get("turns", false) == true and r.get("defied") is String else {})

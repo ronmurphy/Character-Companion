@@ -1462,6 +1462,7 @@
 			{
 				"do": "save_cond",
 				"pick": true,
+				"most": 6,
 				"cond": [
 					"Slowed"
 				],

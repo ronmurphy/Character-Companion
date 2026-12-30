@@ -4127,6 +4127,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	var who := str(U.dg(ch, "identity").get("name", ""))
 	var names := []
 	var ids := []  # and which tokens: two creatures can have one name (core/play_history.gd _show_named)
+	var kept := []
 	var attacks := []
 	# Cover comes from where it lands (a Fireball's middle), or from the caster when it starts there (a
 	# cone, a line, Thunderwave): core/cover.gd, on DEX saves.
@@ -4148,6 +4149,12 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 			r["origin"] = [at.x, at.y]
 		if nc > 0:
 			r["no_cover"] = nc
+		if U.dg(place, "safe").has(str(tk.get("id", ""))):  # an NPC of the party's, a friend's steed, one left out
+			if not (place.get("careful", false) == true and how.get("half", false) == true and how.has("save_ab")):
+				if not hid.call(tk):
+					kept.append(str(tk.get("name", "")))
+				continue
+			r["save_by"] = "Careful Spell"
 		_heavy_put(r, str(tk.get("id", "")))
 		attacks.append(r)
 		if hid.call(tk):
@@ -4155,7 +4162,6 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 			continue
 		names.append(str(tk.get("name", "")))
 		ids.append(str(tk.get("id", "")))
-	var kept := []
 	var hits := []
 	for tk in (place.allies if not later or only else []):
 		if not_me and tk.get("me", false):
@@ -8679,6 +8685,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			await _bring_map()
 			if (sc_on or sc_dmg) and sc.get("pick", false) == true:
 				area["pick"] = true  # "each creature of your choice" (2024 Sleep)
+				if int(sc.get("most", 0)) > 0:  # "up to six creatures of your choice" (Slow)
+					area["most"] = int(sc.most)
+					area["title"] += " · up to %d creatures" % int(sc.most)
 			if nm == "Conjure Celestial":  # a light for each: Searing, or Healing for those left out of it
 				area.merge({"pick": true, "kept": "Healing Light"})
 			if nm == "Meteor Swarm":
@@ -9320,7 +9329,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			lines.append(["Damage: %s %s" % [r2[0], type2], dmg_col()])
 			spell_rolls.append(CombatLog.roll("damage", "%s %s" % [r2[0], type2]))
 		if nm == "Conjure Celestial":
-			lines.append_array(await _healing_light(sp, maxi(got, int(sp.level)), (place.get("allies", []) as Array).filter(func(tk): return U.dg(place, "safe").has(str(tk.get("id", "")))) if place.has("origin") and not place.has("picked") else null, true, str(spent.get("key", "")) != ""))
+			lines.append_array(await _healing_light(sp, maxi(got, int(sp.level)), ((place.get("allies", []) as Array) + (place.get("monsters", []) as Array)).filter(func(tk): return U.dg(place, "safe").has(str(tk.get("id", "")))) if place.has("origin") and not place.has("picked") else null, true, str(spent.get("key", "")) != ""))
 		if sp.get("attack") != null and not spell_nat1:
 			# Hex on its marked creature (2024's Hunter's Mark too): its dice with the spell's.
 			var rr: Dictionary = await _rider_roll({"kind": "spell", "name": str(sp.name), "type": str(U.orv(sp.computed.damage.get("type"), "")).to_lower()}, spell_crit or spell_auto)
@@ -9768,7 +9777,8 @@ func _meta_tap(i: int, n: String, why: String) -> void:
 
 # Careful Spell with no map on this screen: whose saves it makes, one tap each. False: closed, not cast.
 func _careful_ask(what: String, place: Dictionary, n: int) -> bool:
-	var left: Array = (place.get("allies", []) as Array).filter(func(tk): return not tk.get("me", false))
+	var hid := _sightless()
+	var left: Array = ((place.get("allies", []) as Array) + (place.get("monsters", []) as Array)).filter(func(tk): return not tk.get("me", false) and not hid.call(tk))
 	var safe := {}
 	while left.size() and safe.size() < n:
 		var words := {"done": "That's all" if safe.size() else "Nobody"}
@@ -9855,7 +9865,7 @@ func _meta_lines(sp: Dictionary, meta: Array, x: Dictionary) -> Array:
 			"Careful":
 				var safe := U.dg(x.place, "safe")
 				if safe.size():
-					var names: Array = (x.place.get("allies", []) as Array).filter(func(tk): return safe.has(str(tk.get("id", "")))).map(func(tk): return str(tk.get("name", "")))
+					var names: Array = ((x.place.get("allies", []) as Array) + (x.place.get("monsters", []) as Array)).filter(func(tk): return safe.has(str(tk.get("id", "")))).map(func(tk): return str(tk.get("name", "")))
 					said = "%s: the save succeeds%s" % [", ".join(names), ", for half" if x.place.get("careful", false) and SrdSpells.half(sp) else ""]
 				else:
 					said += ". Tell the DM who"
@@ -10472,7 +10482,7 @@ func _save_cond_to(place: Dictionary) -> Array:
 	if net == null or net.role == "":
 		return []
 	if place.has("origin"):
-		return (place.get("monsters", []) as Array).filter(func(tk): return tk is Dictionary and str(tk.get("id", "")) != "")
+		return (place.get("monsters", []) as Array).filter(func(tk): return tk is Dictionary and str(tk.get("id", "")) != "" and not U.dg(place, "safe").has(str(tk.id)))
 	return [net.my_target()] if not net.my_target().is_empty() else []
 
 # The slot level a cast will use, before it's spent (Play.cast): the one picked, else the lowest with
