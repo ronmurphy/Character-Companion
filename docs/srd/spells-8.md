@@ -44,7 +44,7 @@ The class lists (2014 pages 105–113, 2024 in each class) match `data/srd_spell
 | Time Stop | p. 187: 1d4 + 1 turns | p. 169: the same | The words; no roll for the turns |  | **missing**: The 1d4 + 1 isn't rolled, and the caster doesn't get those turns in a row in the turn order. [M · rare] |
 | True Polymorph | p. 188: WIS; not a shapechanger | p. 170: WIS | The words; `save_edge.gd` knows its kind, but the cast sends no save |  | **missing**: No WIS save goes to the DM's card (2014 not a shapechanger), and nobody takes the new form: the save is small, the form is Polymorph's work. [L · rare · beast shape] |
 | True Resurrection | p. 189 | p. 170 | `play.gd REVIVE` | revive | right |
-| Weird | p. 192: WIS, Frightened; 4d10 at its turn's start | p. 174: 10d10, half; then 5d10 at its turn's end; Warlock too | `in_app.json`, `srd_spells.gd SECOND`; 2014 saves at its turn's end: the text said its start. The save again: as each of its turns ends a line and a button for the DM, with an Undo (`core/turn_due.gd _again`) | srd_area, srd_second, resave | right; 2014's text **fixed** |
+| Weird | p. 192: WIS, Frightened; 4d10 at its turn's start | p. 174: 10d10, half; then 5d10 at its turn's end; Warlock too | `in_app.json`, `srd_spells.gd SECOND`; 2014 saves at its turn's end: the text said its start. The save again: as each of its turns ends a line and a button for the DM, with an Undo (`core/turn_due.gd _again`). That save and its damage's are one, whichever is rolled first (`core/turn_due.gd again_of`) | srd_area, srd_second, resave, duet30_fight | right; 2014's text **fixed** |
 | Wish | p. 193 | p. 175 | The words; its 1d10 a level kept for later | srd_duet_1223 | at the table |
 
 ## Higher levels, every spell (a sweep)

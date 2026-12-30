@@ -29,7 +29,7 @@ Class lists: right in both years. 2024 by a script against the spell headers; 20
 | Legend Lore | p. 158: 10 minutes | p. 144: 10 minutes | The data has the book's time in both years | spells_high | **fixed** |
 | Mass Cure Wounds | p. 162: 3d8 + modifier, six in 30 ft, +1d8, no undead or constructs | p. 147: 5d8 + modifier | `ui/heal_pick.gd most_of`, `core/heal_to.gd` | spellcasting, srd_review2 | right |
 | Mislead | p. 165: invisible till you attack or cast; a double | p. 150: the same, or deal damage | Invisible until you attack or cast (2024: or deal damage); the double stays while you concentrate, with no token | spells_mid | **fixed** |
-| Modify Memory | p. 166: WIS, Charmed and Incapacitated | p. 150: the same | `data/in_app.json`, `core/save_edge.gd` | srd_kinds | right |
+| Modify Memory | p. 166: WIS, Charmed and Incapacitated | p. 150: the same | `data/in_app.json`, `core/save_edge.gd`. Damage ends it | srd_kinds, duet30_fight | **fixed** |
 | Passwall | p. 167: 5 by 8 by 20 ft | p. 151: the same | The words |  | at the table |
 | Planar Binding | p. 168: CHA; 24 hours, longer by slot | p. 153: the same | The words; no save goes to the DM |  | at the table |
 | Raise Dead | p. 173: 10 days, 1 HP, -4 less 1 a long rest | p. 157: the same | `core/play.gd REVIVE`, `ui/turn_ui.gd revive` | revive, srd_duet_1224 | right |
@@ -37,7 +37,7 @@ Class lists: right in both years. 2024 by a script against the spell headers; 20
 | Scrying | p. 176: 10 minutes; WIS with a modifier | p. 160: 10 minutes | The data has the book's time in both years | spells_high | **fixed** |
 | Seeming | p. 177: CHA if unwilling | p. 160: the same | The words |  | at the table |
 | Summon Dragon | - | p. 166: a Draconic Spirit, AC 14 + level, 50 HP + 10 | Concentration only; no token, no stat block on the card |  | **missing**: 2024 only: no Draconic Spirit token with its stat block (AC 14 + level, 50 HP + 10, as the page has it) that acts right after the caster. [L · rare · summon tokens] |
-| Telekinesis | p. 185: a contest; Restrained till the end of your next turn; again each turn | p. 167: STR save, the same | 2024: a STR save on the DM's card, Restrained for a turn. 2014: your check rolled, the creature's is the DM's. Again on the concentration line: your action, no slot (`ui/sheet.gd _grip_again`) | spells_mid | **partly**: 2014: after your check, the DM's card should roll the creature's Strength check and put Restrained on it until the end of your next turn; today both are words. [M · rare] |
+| Telekinesis | p. 185: a contest; Restrained till the end of your next turn; again each turn | p. 167: STR save, the same | 2024: a STR save on the DM's card, Restrained for a turn. 2014: your check rolled, the creature's is the DM's. Again on the concentration line: your action, no slot (`ui/sheet.gd _grip_again`). 2024: till the caster's next turn ends, not its own (`till` in `data/in_app.json`) | spells_mid, duet30_fight | **partly**: 2014: after your check, the DM's card should roll the creature's Strength check and put Restrained on it until the end of your next turn; today both are words. [M · rare] |
 | Telepathic Bond | p. 185: eight creatures, an hour, ritual | p. 168: the same | The words |  | at the table |
 | Teleportation Circle | p. 186: 10 ft across | p. 168: 5-ft radius | The words |  | at the table |
 | Tree Stride | p. 188: 500 ft, once a round | p. 170: once a turn | Concentration and the words |  | at the table |
