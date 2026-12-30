@@ -13372,7 +13372,15 @@ func _item_build(v: VBoxContainer) -> void:
 					_close_pop()
 					rebuild()
 					var shown := "%s (your own) %d → %d" % [full_ab, int(r.own_was), int(r.own)] if int(r.was) == int(r.now) and int(r.own) != int(r.now) else "%s %d → %d" % [full_ab, int(r.was), int(r.now)]
-					_toast(str(r.name), "%s%s. Its magic is gone for a century." % [shown, " (maximum %d)" % int(r.cap) if not r.y24 else ""], str(r.now), 6.0))]))
+					# It's for good, and one tap away: the message stays till it's answered.
+					_toast_now(str(r.name), "%s%s. Its magic is gone for a century." % [shown, " (maximum %d)" % int(r.cap) if not r.y24 else ""], str(r.now), 0.0, Callable(), [
+						["Undo", t.text, func():
+							if Play.unread_book(ch, r):
+								_gear_save()
+								_gear_dirty = false
+								_close_pop()
+								rebuild()],
+						["Keep it", t.accent, func(): pass]]))]))
 	# Its spells (core/item_spells.gd): cast from here outside a fight too (in one, the turn's Cast a
 	# spell and Use an object list them).
 	var said_why := ""

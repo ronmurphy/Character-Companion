@@ -2313,16 +2313,42 @@ static func read_book(ch: Dictionary, id: String) -> Dictionary:
 	if not y24:
 		m["capUp"] = 2
 	ch.modifiers.append(m)
+	var before: Dictionary = it.duplicate(true)
+	var copy := ""
 	var spent := func(b: Dictionary) -> void:
 		b.merge({"name": "%s (read)" % nm, "magic": false, "rarity": null, "read": true,
 			"description": "Once a %s. Its magic is gone for a century." % nm}, true)
 	if int(U.num(it.get("quantity", 1))) > 1:
 		it["quantity"] = int(U.num(it.quantity)) - 1
-		spent.call(item(ch, add_item(ch, it.duplicate(true).merged({"quantity": 1}, true))))
+		copy = add_item(ch, it.duplicate(true).merged({"quantity": 1}, true))
+		spent.call(item(ch, copy))
 	else:
 		spent.call(it)
 	var now := int(Rules.compute(ch).abilities[ab].score)
-	return {"ok": true, "name": nm, "ab": ab, "was": was, "now": now, "own_was": own_was, "own": int(Rules.own_scores(ch)[ab]), "cap": Rules.score_cap(ch, ab), "y24": y24}
+	return {"ok": true, "name": nm, "ab": ab, "was": was, "now": now, "own_was": own_was, "own": int(Rules.own_scores(ch)[ab]), "cap": Rules.score_cap(ch, ab), "y24": y24,
+		"id": id, "before": before, "copy": copy, "mod": m}
+
+# A tap by mistake: r is what read_book gave. The score goes back, and the book has its magic again.
+static func unread_book(ch: Dictionary, r: Dictionary) -> bool:
+	var it = item(ch, str(r.get("id", "")))
+	var at := U.ag(ch, "modifiers").rfind(r.get("mod"))
+	if at < 0 or (str(r.copy) == "" and not it is Dictionary):
+		return false
+	ch.modifiers.remove_at(at)
+	if str(r.copy) != "":
+		remove_item(ch, str(r.copy))
+		if it is Dictionary:
+			it["quantity"] = int(U.num(it.get("quantity"))) + 1
+		else:  # the other one is gone since
+			ch.items.append((r.before as Dictionary).duplicate(true).merged({"quantity": 1}, true))
+		return true
+	for k in ["name", "magic", "rarity", "description"]:
+		if r.before.has(k):
+			it[k] = r.before[k]
+		else:
+			it.erase(k)
+	it.erase("read")
+	return true
 
 # q of a pack that came as its things, taken back by the DM: what was gone already, or null when there's none.
 static func take_pack(ch: Dictionary, name: String, q: int):

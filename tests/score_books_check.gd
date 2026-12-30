@@ -3,7 +3,7 @@
 # Through tests/all.sh (score_books): its own settings. -- OUT_DIR
 extends "res://tests/item_powers_check.gd"
 
-const ALL_BOOKS := 30
+const ALL_BOOKS := 38
 
 const LevelUp := preload("res://core/level_up.gd")
 const Refresh := preload("res://core/refresh.gd")
@@ -70,6 +70,19 @@ func _caps_and_items(y: String) -> void:
 	Play.read_book(stack, st_id)
 	ok(y + ": reading one of two leaves the other magical", int(Play.item(stack, st_id).quantity) == 1 and U.truthy(Play.item(stack, st_id).get("magic"))
 		and stack.items.size() == 2 and U.truthy(stack.items[1].get("read")) and int(Rules.compute(stack).abilities.dex.score) == 18, stack.items)
+
+	# Undo: the score, the book and the stack as they were.
+	var un := hero("Fighter", 5, [], y)
+	un.abilities["dex"] = {"base": 16, "bonus": 0, "override": null}
+	var un_id := add(un, "Manual of Quickness of Action", false)
+	var was_un := un.duplicate(true)
+	var got_un := Play.read_book(un, un_id)
+	ok(y + ": Undo gives the score and the book's magic back, once", Play.unread_book(un, got_un) and un.items == was_un.items
+		and int(Rules.compute(un).abilities.dex.score) == 16 and not Play.unread_book(un, got_un), [un.items, was_un.items])
+	Play.set_quantity(un, un_id, 2)
+	got_un = Play.read_book(un, un_id)
+	ok(y + ": Undo puts the read one back on its stack", Play.unread_book(un, got_un) and un.items.size() == 1
+		and int(Play.item(un, un_id).quantity) == 2 and int(Rules.compute(un).abilities.dex.score) == 16, un.items)
 
 	# Reading at 18 raises the score to 20; at the next ASI, 2014's raised maximum lets it reach 22, while 2024 stops at 20.
 	var f: Dictionary = Maker.make({"year": y, "class": "Fighter", "level": 3})
@@ -159,8 +172,20 @@ func _card_ui(y: String) -> void:
 	sh._item_pop(tome)
 	await _frames()
 	var after_words := root.find_children("*", "Label", true, false).map(func(l): return str(l.text))
+	var told := " ".join(after_words)
 	ok(y + ": tapping Read it raises INT to 20, says century, and offers it no more", int(Rules.compute(me).abilities["int"].score) == 20
-		and sh.said.contains("Intelligence 18 → 20") and sh.said.contains("century") and not after_words.has("Read it"), [sh.said, after_words])
+		and told.contains("Intelligence 18 → 20") and told.contains("century") and not after_words.has("Read it"), after_words)
+	sh._close_pop()
+	await _frames()
+	var undo := root.find_child("ToastUndo", true, false)
+	ok(y + ": its message has Undo, and it takes the +2 back", undo != null)
+	if undo != null:
+		tap(undo)
+		await _frames(4)
+	sh._item_pop(tome)
+	await _frames()
+	ok(y + ": after Undo the book can be read again", int(Rules.compute(me).abilities["int"].score) == 18
+		and root.find_children("*", "Label", true, false).any(func(l): return str(l.text) == "Read it"), Rules.compute(me).abilities["int"])
 	sh._close_pop()
 	sh.queue_free()
 	await _frames()
