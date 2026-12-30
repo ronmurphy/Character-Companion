@@ -18,6 +18,7 @@ const MP := preload("res://core/map_photo.gd")
 const Clock := preload("res://core/clock.gd")
 
 const NAMES := {"light": "Light", "flame": "Continual Flame", "flame+": "Continual Flame"}
+const HELD := "held"  # the one on what they hold, where a map's light has its id
 const AGAIN := 3000  # ms: not on the map yet, asked for again
 
 static func kind(spell: String, lv: int) -> String:
@@ -44,6 +45,7 @@ static func end_light(ch: Dictionary) -> void:
 static func put(net, k: String, on: String, dev: String, at: Vector2, where: String) -> void:
 	var ch: Dictionary = net.ch
 	if k == "light":
+		forget(ch, k)
 		end_light(ch)
 		if str(GearUse.light_of(ch).get("k", "")) == "light":
 			hold_out(net, ch)
@@ -114,6 +116,88 @@ static func burn_down(net) -> void:
 	net.walls_changed(rec)
 	net.map_changed.emit()
 
+# What the DM's Light tool put out, kept by the caster's device (the user, 2026-12-30: "let's do. put it back"): the DM's
+# "Put it back" or Undo (ui/dm_strip.gd) only puts the light on the map again, and tick() finds it there. A spell has the time
+# it had (its hour went on), a torch what was left of it. {"character|the map's light's id, or HELD": {k, r, t, clk, name}}
+static var _lost := {}
+
+static func _lost_key(ch: Dictionary, id: String) -> String:
+	return "%s|%s" % [str(ch.get("id", "")), id]
+
+static func _keep(ch: Dictionary, id: String, r: Dictionary) -> void:
+	var it := "item:" + str(r.get("key", ""))
+	_lost[_lost_key(ch, id)] = {"k": str(r.get("k", "")), "name": str(r.get("name", "")), "r": r.duplicate(true)}
+	if Clock.holds(ch, it):
+		_lost[_lost_key(ch, id)].merge({"t": int(ch.state.clk.t[it]), "clk": str(ch.state.clk.get("id", ""))})
+
+# What shines from what I hold, as the DM puts it out: a torch, a Light, or the Flame.
+static func keep_held(ch: Dictionary) -> void:
+	var r := GearUse.light_of(ch)
+	if not r.is_empty():
+		_keep(ch, HELD, r)
+	elif GearUse.flame_of(ch) != "":
+		_keep(ch, HELD, {"k": GearUse.flame_of(ch)})
+
+# Something else shines from what they hold now, or Light was cast again (or slept off): that one stays out.
+static func forget(ch: Dictionary, k: String) -> void:
+	_lost.erase(_lost_key(ch, HELD))
+	if k == "light":
+		for x in _lost.keys():
+			if str(x).begins_with(_lost_key(ch, "")) and str(_lost[x].k) == "light":
+				_lost.erase(x)
+
+# Its record on the sheet again ({} for one the DM never put out).
+static func _again(ch: Dictionary, id: String, more := {}) -> Dictionary:
+	var was: Dictionary = _lost.get(_lost_key(ch, id), {})
+	_lost.erase(_lost_key(ch, id))
+	if was.is_empty():
+		return {}
+	var r: Dictionary = was.r.merged(more, true)
+	ItemPlay._put(ch, ItemPlay.all_on(ch) + [r])
+	var clk: Dictionary = U.dg(U.dg(ch, "state"), "clk")
+	if was.has("t") and str(clk.get("id", "")) == str(was.clk) and clk.get("t") is Dictionary:
+		clk.t["item:" + str(r.key)] = was.t
+	return r
+
+# My token has the light again that the DM put out: it burns on the sheet too. False when it isn't that one.
+static func _held_again(net, ch: Dictionary, has: String) -> bool:
+	var was: Dictionary = _lost.get(_lost_key(ch, HELD), {})
+	if was.is_empty() or str(was.k) != has:
+		return false
+	if has in GearUse.FLAMES:
+		_lost.erase(_lost_key(ch, HELD))
+		if not (ch.state.get("flame") is Dictionary):
+			return false  # ended for good since
+		ch.state.flame["on"] = true
+	elif has == "light":
+		_again(ch, HELD)
+	else:
+		GearUse.light_on(ch, has, str(was.name))
+	net._clock_told()
+	_said(net, "The DM lit your %s again." % str(was.name).to_lower() if not NAMES.has(has) else "The DM put your %s back: it shines again." % NAMES[has])
+	return true
+
+# What the DM's "Put it back" would undo of the players' own doing: {l: the map's light} or {tk: a token's id, k: its light}.
+# Why it can't be, "" when it can.
+static func cant_back(rec: Dictionary, toks: Array, out: Dictionary) -> String:
+	var tk := {}
+	for x in toks:
+		if x is Dictionary and str(x.get("id", "")) == str(out.get("tk", "-")):
+			tk = x
+	var l: Dictionary = out.get("l", {})
+	if l.is_empty() and tk.is_empty():
+		return "Its token isn't on this map any more."
+	var has := Walls.token_light(tk)
+	if has != "" and has != str(out.k):
+		return "%s has another light now." % str(tk.get("name", "They"))
+	if str(l.get("k", out.get("k", ""))) != "light":
+		return ""
+	var dev := str(l.get("by", "")).get_slice("|", 0) if not l.is_empty() else str(tk.get("owner", ""))
+	var who := str(l.get("who", "")) if not l.is_empty() else str(tk.get("name", ""))
+	var other: bool = Walls.lights_of(rec).any(func(x): return cast_one(x) and str(x.k) == "light" and str(x.id) != str(l.get("id", "")) and dev != "" and str(x.get("by", "")).get_slice("|", 0) == dev) \
+			or (not l.is_empty() and dev != "" and toks.any(func(x): return x is Dictionary and str(x.get("owner", "")) == dev and Walls.token_light(x) == "light"))
+	return "%s has cast Light again since, and only one can shine." % (who if who != "" else "That player") if other else ""
+
 static var _asked := {}  # what was last asked of the host: "table's id, light's id, put or off" → when (ms)
 
 static func _ask(net, id: String, m: Dictionary) -> void:
@@ -154,9 +238,17 @@ static func tick(net) -> void:
 				gone.append(r)
 		else:
 			_ask(net, id, {"put": {"at": r.sq, "k": str(r.k), "who": net.char_name(ch), "on": str(r.to)}})
-	for id in there:  # ended on the sheet
-		_ask(net, id, {})
+	var back := []
+	for id in there:  # the DM put it back, or it's ended on the sheet
+		var r := _again(ch, id, {"map": net.shared_file, "up": true, "miss": 0})
+		if r.is_empty():
+			_ask(net, id, {})
+		else:
+			back.append(r)
+	if back.size():
+		_said(net, "The DM put back your %s." % " and your ".join(back.map(func(r): return "%s %s" % [r.name, r.where])))
 	for r in gone:
+		_keep(ch, str(r.gid), r)
 		ItemPlay.end(ch, str(r.key))
 	if gone.size():
 		_said(net, "The DM put out your %s." % " and your ".join(gone.map(func(r): return "%s %s" % [r.name, r.where])))
@@ -172,11 +264,14 @@ static func _held(net, ch: Dictionary) -> void:
 			return
 		var has := Walls.token_light(tk)
 		var own: String = net._own_light(ch)
-		if NAMES.has(has) and own != has:
+		if has != "" and own != has and _held_again(net, ch, has):  # (own: "", or a blade that glows)
+			pass
+		elif NAMES.has(has) and own != has:
 			net.light_my_token(own)
 		elif has == "" and NAMES.has(own):
 			net._light_miss += 1
 			if net._light_miss >= 2:
+				keep_held(ch)
 				net.light_my_token("")
 				_said(net, "The DM put out your light." if own == "light" else "The DM covered your Continual Flame.")
 			return

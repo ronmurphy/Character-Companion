@@ -1700,9 +1700,16 @@ func _light_tap(p: Vector2, sq: Vector2) -> void:
 			var ls := Walls.lights_of(rec)
 			_cast_out(ls.find(ls.filter(func(l): return str(l.get("on", "")) == str(tk.get("id", "")))[0]))
 			return
-		_push()
 		var had := Walls.token_light(tk)
-		tk["light"] = "" if had == light_kind or Shine.NAMES.has(had) else light_kind  # (a player's Light spell: out, whichever kind is picked)
+		if had != "" and str(tk.get("owner", "")) != "" and (had == light_kind or Shine.NAMES.has(had)):  # a player's (their Light spell: whichever kind is picked)
+			_push(["out"])
+			_undo.back()["out"] = {"tk": str(tk.get("id", "")), "k": had}
+			tk["light"] = ""
+			mv._changed()
+			_out_said("%s's %s is out." % [str(tk.get("name", "")), Shine.NAMES.get(had, had)])
+			return
+		_push()
+		tk["light"] = "" if had == light_kind or Shine.NAMES.has(had) else light_kind
 		had = str(Shine.NAMES.get(had, had))
 		mv._changed()
 		_saved()
@@ -1725,17 +1732,50 @@ func _light_tap(p: Vector2, sq: Vector2) -> void:
 	else:
 		_show_tip("A %s here. Tap it to put it out; drag it to move it." % light_kind)
 
-# A Light or a Continual Flame a player cast there: out, and their sheet hears of it (core/shine.gd). Not one of the DM's
-# own, so no Undo: false for those.
+# A Light or a Continual Flame a player cast there: out, and their sheet hears of it (core/shine.gd). False for the DM's own.
 func _cast_out(i: int) -> bool:
 	var rec: Dictionary = mv.current()
 	var l: Dictionary = Walls.lights_of(rec)[i]
 	if not Shine.cast_one(l):
 		return false
+	_push(["out"])
+	_undo.back()["out"] = {"l": l.duplicate(true)}
 	Walls.lights_of(rec).remove_at(i)
-	mv.walls_saved()
-	_show_tip("%s's %s is out." % [str(l.get("who", "")) if str(l.get("who", "")) != "" else "A player", Shine.NAMES[str(l.k)]])
+	_out_said("%s's %s is out." % [str(l.get("who", "")) if str(l.get("who", "")) != "" else "A player", Shine.NAMES[str(l.k)]])
 	return true
+
+# A player's light is out: said with "Put it back" (the user, 2026-12-30), which Undo does too, and which still works with
+# Tools closed.
+func _out_said(words: String) -> void:
+	_saved()
+	_hide_tip()
+	mv.map_note(words, put_back.bind(mv, _undo.back()), 10.0, "Put it back")
+
+# From the note: only that light, whatever the DM did since. It's off the Undo list with it.
+static func put_back(map_view, step: Dictionary) -> void:
+	var st = map_view.walls_edit
+	if is_instance_valid(st):
+		st._undo = st._undo.filter(func(x): return not is_same(x, step))
+	var why := _relight(map_view, step.out)
+	map_view.walls_saved()
+	if why != "":
+		map_view.map_note(why, Callable(), 6.0)
+
+# "" when it shines again, else why not.
+static func _relight(map_view, out: Dictionary) -> String:
+	var rec: Dictionary = map_view.current()
+	var why := Shine.cant_back(rec, map_view._tokens(), out)
+	if why != "":
+		return why
+	if out.has("l"):
+		if not Walls.lights_of(rec).any(func(l): return l is Dictionary and str(l.get("id", "")) == str(out.l.id)):
+			rec["lights"] = Walls.lights_of(rec) + [out.l.duplicate(true)]
+		return ""
+	for tk in map_view._tokens():
+		if tk is Dictionary and str(tk.get("id", "")) == str(out.tk):
+			tk["light"] = str(out.k)
+	map_view._changed()
+	return ""
 
 # ---------- Handles: a wall's end dragged ----------
 
@@ -1825,6 +1865,7 @@ func undo() -> void:
 	var was: Dictionary = _undo.pop_back()
 	many.close_card()
 	var rec: Dictionary = mv.current()
+	var why := ""
 	# Only what that step changed: a door a player opened since stays open, and what Explore has lifted since stays lifted.
 	for k in was.get("did", KEPT):
 		match k:
@@ -1842,18 +1883,27 @@ func undo() -> void:
 			"carried":
 				var toks_back := false
 				for tk in mv._tokens():
-					if tk is Dictionary and Walls.token_light(tk) != str(was.carried.get(str(tk.get("id", "")), "")):
-						tk["light"] = str(was.carried.get(str(tk.get("id", "")), ""))
+					if not (tk is Dictionary):
+						continue
+					var id := str(tk.get("id", ""))
+					var left := str(was.get("lit", {}).get(id, ""))
+					# Only the light that step changed, and not changed since: a player lit one meanwhile (a check, 2026-12-30).
+					if Walls.token_light(tk) == left and left != str(was.carried.get(id, "")):
+						tk["light"] = str(was.carried.get(id, ""))
 						toks_back = true
 				if toks_back:
 					mv._changed()
 			"lights":
 				rec["lights"] = Shine.undone(Walls.lights_of(rec), was.lights)
+			"out":
+				why = _relight(mv, was.out)
 			_:
 				rec[k] = was[k]
 	_stop_run()
 	_saved()
 	_fog_bar_show()
+	if why != "":
+		_show_tip(why)
 
 func _list() -> Array:
 	var rec: Dictionary = mv.current()
@@ -1900,6 +1950,7 @@ func did() -> void:
 	if not was.has("did"):
 		var is_now := _kept()
 		was["did"] = KEPT.filter(func(k): return is_now[k] != was[k])
+		was["lit"] = is_now.carried
 	was["doors"] = _states(_list().filter(func(w): return w is Dictionary and str(w.get("k", "")) == "door"), DOOR_KEYS)
 	was["shown"] = _states(_rooms().filter(func(r): return r is Dictionary), ["shown"])
 

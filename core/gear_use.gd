@@ -241,6 +241,7 @@ static func light_of(ch: Dictionary) -> Dictionary:
 	return {}
 
 static func light_on(ch: Dictionary, k: String, name: String) -> void:
+	load("res://core/shine.gd").forget(ch, k)
 	light_off(ch)
 	if k in FLAMES:
 		ItemPlay._st(ch)["flame"] = {"k": k, "on": true}

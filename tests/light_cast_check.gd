@@ -12,7 +12,7 @@ const SpellLight := preload("res://core/spell_light.gd")
 const LightPick := preload("res://ui/light_pick.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
 const DmDo := preload("res://core/dm_do.gd")
-const N := 96
+const N := 138
 
 var net
 var c := {}
@@ -33,8 +33,11 @@ func _run() -> void:
 		await _held(y)
 		await _elsewhere(y)
 		await _flame(y)
+		await _back(y)
+	await _back_other()
 	await _dark()
 	_dm_side()
+	await _strip()
 	await _rows()
 	if ran != N:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or N is old)" % [ran, N])
@@ -328,6 +331,218 @@ func _dm_side() -> void:
 	ok("a guest's device asks its host", sent != "[]", sent)
 	net._tcp = null
 	net.role = "host"
+
+# ---------- "Put it back": the DM put one out by mistake ----------
+
+func _looks(n := 2) -> void:
+	for i in n:
+		Shine._asked.clear()
+		Shine.tick(net)
+
+func _spot() -> void:
+	sh.answers = ["spot"]
+	sh.spot = {"origin": Vector2(30.5, 10.5)}
+	sh._cast(0, 0)
+	await _frames(6)
+	Shine.tick(net)
+
+# The caster's side: what the DM took off the map is there again.
+func _back(y: String) -> void:
+	await _table(y)
+	await _spot()
+	_clock(0)
+	_clock(20 * 60)
+	var l: Dictionary = rec.lights[0].duplicate(true)
+	rec["lights"] = []
+	_looks()
+	ok("%s: put out at a spot: over on the sheet" % y, _row().is_empty(), _row())
+	_clock(5 * 60)
+	rec["lights"] = [l.duplicate(true)]
+	_looks(1)
+	ok("…put back: on the sheet again, and it says so", _row().get("key", "") == "sun" and "The DM put back your Light at a spot" in str(net.alert.get("text", "")), [_row(), net.alert])
+	_looks(3)
+	ok("…and it stays on the map", rec.lights.size() == 1, rec.lights)
+	_clock(0)
+	ok("…with the time it had, its hour gone on meanwhile", _row().get("badge", "") == "35m", _row())
+	_clock(35 * 60)
+	ok("…out at its hour", rec.lights.is_empty() and _row().is_empty(), [rec.lights, _row()])
+	await _spot()
+	l = rec.lights[0].duplicate(true)
+	rec["lights"] = []
+	_looks(1)
+	rec["lights"] = [l.duplicate(true)]
+	net.alert = {}
+	_looks(3)
+	ok("…back before the caster's app noticed: nothing said, nothing lost", rec.lights.size() == 1 and not _row().is_empty() and net.alert.is_empty(), [rec.lights, net.alert])
+	rec["lights"] = []
+	_looks()
+	sh.answers = ["me"]
+	sh._cast(0, 0)
+	await _frames(6)
+	rec["lights"] = [l.duplicate(true)]
+	_looks()
+	ok("…cast again since: only the new one shines", rec.lights.is_empty() and _me().get("light", "") == "light" and sh._shine_rows().size() == 1, [rec.lights, _me(), sh._shine_rows()])
+	# What I hold.
+	_clock(0)
+	_clock(10 * 60)
+	net.blade_light(c)
+	_me()["light"] = ""
+	_looks()
+	ok("%s: the one I hold put out" % y, _row().is_empty(), _row())
+	_me()["light"] = "light"
+	_looks()
+	_clock(0)
+	ok("…put back: my token shines, and the sheet has it with its time", _me().get("light", "") == "light" and _row().get("badge", "") == "50m" and "put your Light back" in str(net.alert.get("text", "")), [_me(), _row(), net.alert])
+	_row().info.call()
+	_tap("End it")
+	await _frames()
+	_looks(3)
+	ok("…End it still ends it", _me().get("light", "") == "" and _row().is_empty(), [_me(), _row()])
+
+func _back_other() -> void:
+	# A Flame, held: covered by the DM, uncovered again. Ended for good since: it stays out.
+	await _table("2014")
+	net.light_my_token("flame", "Continual Flame")
+	net.blade_light(c)
+	_me()["light"] = ""
+	_looks()
+	ok("a held Flame the DM put out: covered", c.state.flame.on == false, c.state.flame)
+	_me()["light"] = "flame"
+	_looks()
+	ok("…put back: it shines, on the sheet too", c.state.flame.on == true and _me().get("light", "") == "flame", [c.state.flame, _me()])
+	_me()["light"] = ""
+	_looks()
+	c.state.erase("flame")
+	_me()["light"] = "flame"
+	_looks()
+	ok("…ended since: out again", _me().get("light", "") == "" and not c.state.has("flame"), [_me(), c.state])
+	# A torch burns on from what was left of it.
+	c["items"] = c.get("items", []) + [{"id": "t1", "name": "Torch", "quantity": 3}]
+	net.light_my_token("torch", "Torch")
+	net.blade_light(c)
+	_clock(0)
+	_clock(20 * 60)
+	_me()["light"] = ""
+	_clock(0)
+	ok("a torch the DM put out: 20 minutes of it burnt", GearUse.light_of(c).is_empty() and int(c.items[-1].get("burnt", 0)) == 1200, c.items[-1])
+	_clock(30 * 60)
+	_me()["light"] = "torch"
+	_looks(1)
+	_clock(0)
+	ok("…put back: it burns on, 40 minutes left, none lost while it was out", LightPick.left(c, "torch") in ["40m", ""] and Shine.badge(c, GearUse.light_of(c)) == "40m" and _me().get("light", "") == "torch" and int(c.items[-1].quantity) == 3, [GearUse.light_of(c), _me()])
+	net.light_my_token("")
+	_me()["light"] = "torch"
+	_looks(3)
+	ok("the DM's own torch on my token: mine doesn't burn for it", GearUse.light_of(c).is_empty() and _me().get("light", "") == "torch", GearUse.light_of(c))
+	# Without the clock, a rest ends a Light: one put out before it doesn't come back after.
+	await _table("2024")
+	net.the_clock()["on"] = false
+	c.state.erase("clk")
+	await _spot()
+	var l: Dictionary = rec.lights[0].duplicate(true)
+	rec["lights"] = []
+	_looks()
+	load("res://core/item_play.gd").rest(c, false)
+	rec["lights"] = [l]
+	_looks()
+	ok("slept on it: not back", rec.lights.is_empty() and _row().is_empty(), [rec.lights, _row()])
+
+# The DM's side: the Light tool's taps on a real map, its note and its Undo.
+func _strip() -> void:
+	await _bye(sh)
+	Image.create(400, 400, false, Image.FORMAT_RGB8).save_jpg("user://t.jpg")
+	rec["map"] = OS.get_user_data_dir().path_join("t.jpg")
+	rec["light"] = "dark"
+	rec["lights"] = [{"at": [3.5, 3.5], "k": "light", "id": "a1", "by": "kell|kid", "who": "Kell", "on": ""}, {"at": [6.5, 6.5], "k": "flame", "id": "a2", "by": "kell|kid", "who": "Kell", "on": "o1"}]
+	rec["tokens"] = [{"id": "k1", "name": "Kell", "owner": "kell", "c": 10, "r": 10, "light": "torch"}, {"id": "b1", "name": "Bo", "owner": "bo", "c": 14, "r": 10, "light": "light"}, {"id": "o1", "name": "Orc", "c": 20, "r": 20, "hp": 15, "hp_max": 15}, {"id": "o2", "name": "Orc 2", "c": 24, "r": 20, "hp": 15, "hp_max": 15}]
+	net.ch = c
+	net.role = "host"
+	net.make_dm(net.my_id())
+	net.shared_file = "t.jpg"
+	for d in ["kell", "bo"]:
+		net.away[d] = {"char": d.capitalize(), "name": "Phone", "at": Time.get_ticks_msec()}  # at the table: not on the bench
+	var DmStrip = load("res://ui/dm_strip.gd")
+	var mv = load("res://ui/map_view.gd").new().setup(c, load("res://ui/themes.gd").get_theme("obsidian"))
+	root.add_child(mv)
+	mv.size = Vector2(1200, 720)
+	mv._which = "t.jpg"
+	mv.refresh()
+	await _frames(4)
+	if mv.get_node_or_null("DmStrip") == null:
+		DmStrip.toggle(mv)
+		await _frames(3)
+	var st = mv.get_node_or_null("DmStrip")
+	st.pick("light")
+	st.light_kind = "torch"
+	rec = mv.current()
+	var tap := func(at: Vector2): st._light_tap(mv._sq_px(at) if mv.has_method("_sq_px") else at, at)
+	var ids := func() -> Array: return Walls.lights_of(rec).map(func(l): return str(l.get("id", "")))
+	var note := func() -> String:
+		var got: Array = mv._note_node.find_children("", "Label", true, false).map(func(x): return x.text) if is_instance_valid(mv._note_node) and not mv._note_node.is_queued_for_deletion() else []
+		return " / ".join(got)
+	var press := func():
+		mv._note_node.find_child("NoteUndo", true, false).gui_input.emit(_click(true))
+		mv._note_node.find_child("NoteUndo", true, false).gui_input.emit(_click(false))
+	tap.call(Vector2(3.5, 3.5))
+	ok("the DM taps Kell's Light: out, with Put it back", ids.call() == ["a2"] and note.call() == "Kell's Light is out. / Put it back", [ids.call(), note.call()])
+	press.call()
+	ok("…Put it back: there again, as it was", ids.call() == ["a2", "a1"] and rec.lights[1].by == "kell|kid" and st._undo.is_empty(), rec.lights)
+	tap.call(Vector2(3.5, 3.5))
+	st.undo()
+	ok("…Undo does it too, and only that", ids.call() == ["a2", "a1"] and st._undo.is_empty(), [ids.call(), st._undo.size()])
+	tap.call(Vector2(20.5, 20.5))
+	ok("the Flame on the Orc: out the same way", ids.call() == ["a1"] and "Kell's Continual Flame is out." in note.call(), [ids.call(), note.call()])
+	st.undo()
+	ok("…and back on the Orc", rec.lights.size() == 2 and rec.lights[1].on == "o1", rec.lights)
+	var tk := func(id: String) -> Dictionary: return mv._tokens().filter(func(x): return x.id == id)[0]
+	tap.call(Vector2(14.5, 10.5))
+	ok("Bo's held Light: out, whichever kind is picked", tk.call("b1").light == "" and note.call() == "Bo's Light is out. / Put it back", [tk.call("b1"), note.call()])
+	# Something else done since, then the note's button: only the light.
+	tap.call(Vector2(20.5, 20.5))
+	st.undo()
+	mv.map_note("x")
+	DmStrip.put_back(mv, {"out": {"tk": "b1", "k": "light"}})
+	ok("…put back on Bo's token", tk.call("b1").light == "light", tk.call("b1"))
+	tap.call(Vector2(10.5, 10.5))
+	ok("Kell's torch: the same", tk.call("k1").light == "" and note.call() == "Kell's torch is out. / Put it back", [tk.call("k1"), note.call()])
+	st._undo.append({"did": ["fog"], "fog": Walls.fog_on(rec)})
+	press.call()
+	ok("…its own step only: what the DM did since keeps its Undo", tk.call("k1").light == "torch" and st._undo.any(func(x): return x.get("did") == ["fog"]) and not st._undo.any(func(x): return x.has("out") and str(x.out.get("tk", "")) == "k1"), st._undo.map(func(x): return x.get("did")))
+	st._undo.clear()
+	# Cast again meanwhile: the old one stays out, and the DM is told why.
+	tap.call(Vector2(3.5, 3.5))
+	rec.lights.append({"at": [8.5, 8.5], "k": "light", "id": "a9", "by": "kell|kid", "who": "Kell", "on": ""})
+	press.call()
+	ok("cast again since: not back, and it says why", not ids.call().has("a1") and "Kell has cast Light again since" in note.call(), [ids.call(), note.call()])
+	tap.call(Vector2(14.5, 10.5))
+	tk.call("b1")["light"] = "lantern"
+	press.call()
+	ok("another light in hand since: that one stays", tk.call("b1").light == "lantern" and "Bo has another light now" in note.call(), [tk.call("b1"), note.call()])
+	st._undo.clear()
+	# The DM's own: as before. An Undo of theirs leaves a light a player lit since alone.
+	tk.call("b1")["light"] = ""
+	mv.map_note("x")
+	tap.call(Vector2(24.5, 20.5))
+	ok("an orc's torch: no note, the tool's own words", tk.call("o2").light == "torch" and note.call() == "x", note.call())
+	tk.call("b1")["light"] = "light"
+	st.undo()
+	ok("…its Undo: the orc is dark, Bo's Light cast since shines on", tk.call("o2").get("light", "") == "" and tk.call("b1").light == "light", [tk.call("o2"), tk.call("b1")])
+	# Tools closed with the note up: the button still works.
+	tap.call(Vector2(14.5, 10.5))
+	DmStrip.toggle(mv)
+	await _frames(3)
+	ok("Tools closed: the note is still up", mv.get_node_or_null("DmStrip") == null and "Put it back" in note.call() and tk.call("b1").light == "", note.call())
+	press.call()
+	ok("…and its button works", tk.call("b1").light == "light", tk.call("b1"))
+	mv.queue_free()
+	await _frames(2)
+	net.make_dm("dmdev")
+
+func _click(down: bool) -> InputEventMouseButton:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = down
+	return e
 
 # ---------- the row and its card ----------
 

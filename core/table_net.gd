@@ -1398,6 +1398,7 @@ func _clock_tick() -> void:
 	var burns: Dictionary = GearUse.light_of(ch)
 	# On the token last looked at: a new map's has none yet (blade_light lights it). A spell's: core/shine.gd tick.
 	if not burns.is_empty() and str(burns.get("k", "")) != "light" and table_tokens().any(func(tk): return tk is Dictionary and _mine_tk(tk) and Walls.token_light(tk) == "" and _lit_on == "%s|%s" % [shared_file, tk.get("id", "")]):
+		load("res://core/shine.gd").keep_held(ch)  # (till the DM puts it back)
 		GearUse.light_off(ch)
 		burns = {}
 	var news := Clock.stamp(ch, c, fighting)

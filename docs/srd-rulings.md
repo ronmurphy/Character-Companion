@@ -306,7 +306,9 @@ Look here before reporting or changing one of these. A choice stands until the o
   - Continual Flame lasts till it's dispelled, through rests and new maps; the Light button covers it. End it is its caster's word.
   - A Darkness meets them as it does other spells' light: Light, and a Flame cast at level 2, end when the DM says so; a Flame cast
     with a slot of level 3 or higher stays.
-  - The DM's Light tool puts either out, and the caster's sheet hears of it. The DM's Undo leaves the players' own lights alone.
+  - The DM's Light tool puts either out, and the caster's sheet hears of it. A slip of the DM's: "Put it back" on the note, or
+    Undo, and it shines again with the time it had (its hour goes on meanwhile; a torch has what was left of it), unless its
+    caster has cast Light again since. Any other Undo of the DM's leaves the players' own lights alone.
 - **A wall spell on the map** (Fire, Thorns, Ice, Stone, Force, Wind, Blade Barrier, Prismatic; `core/spell_walls.gd`), the user,
   2026-12-30: "we just kind of use the no go type blocks (but they can go in to unless the wall actually stops movement)", and
   whoever moves in is warned; "we have to stop seeing and shooting through walls". My readings:

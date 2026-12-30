@@ -941,6 +941,8 @@ static func rest(ch: Dictionary, long: bool) -> void:
 		return h <= (8.0 if long else 1.0) or (long and h <= 24.0 * _nights(r)))
 	# A Light spell is over, as others of an hour, unless the DM's clock ends it; a Continual Flame never (core/shine.gd).
 	var timed: bool = Clock.used(ch)
+	if not timed:
+		load("res://core/shine.gd").forget(ch, "light")  # (one the DM put out before it)
 	gone = gone.filter(func(r): return not (str(r.get("kind", "")) in ["light", "glow", "wait"] and (str(r.get("k", "")) != "light" or timed)) and not (str(r.get("kind", "")) == "coat" and int(r.get("rounds", 0)) == 0))  # an injury poison stays on its weapon till it's delivered, a torch burns by the clock (core/gear_use.gd)
 	if long:
 		for r in all_on(ch):
