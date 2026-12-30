@@ -7822,11 +7822,11 @@ static func opens_doors(tk: Dictionary) -> bool:
 	return not (ty.begins_with("beast") or ty.begins_with("ooze"))
 
 # Whether token a reaches token b (reach: squares) with no wall, window or shut door between them
-# (core/walls.gd reach_line): a monster in reach across a wall isn't (the user, 2026-12-10).
+# (core/walls.gd reach_line): a monster in reach across a wall isn't (the user, 2026-12-10), nor across a wall spell, as for a player's.
 func reaches(a: Dictionary, b: Dictionary, reach: int) -> bool:
 	var ra := Rect2i(int(a.get("c", 0)), int(a.get("r", 0)), _span(a), _span(a))
 	var rb := Rect2i(int(b.get("c", 0)), int(b.get("r", 0)), _span(b), _span(b))
-	return Walls.in_reach(Walls.of(current()), ra, rb, reach)
+	return Walls.in_reach(Walls.sight_walls(current(), "aim"), ra, rb, reach)
 
 func _monster_turn(net) -> void:
 	if net == null or not net.in_fight() or not net.is_dm() or not is_visible_in_tree() or not _table_map(current()):

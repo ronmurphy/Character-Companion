@@ -167,7 +167,7 @@ static func leaving(net, rec: Dictionary, tk: Dictionary, was: Vector2i, to: Vec
 		while free + 1 < path.size() and ft > 0:
 			free += 1
 			ft -= maxi(1, int(net.grid_feet())) * int(net.step_cost(path[free], Walls.nogo_hits(ground.get("rough", {}), path[free], n)))
-	var walls: Array = Walls.of(rec)
+	var walls: Array = Walls.sight_walls(rec, "aim")  # (a wall spell stops it too)
 	var feet: int = MP.feet(rec)
 	var best := {}
 	var done: Array = how.get("done", [])

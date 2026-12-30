@@ -105,7 +105,7 @@ func all(drag := -1, drag_to := Vector2i.ZERO) -> Array:
 	var rec: Dictionary = mv.current()
 	var toks: Array = mv._tokens()
 	var bench: Dictionary = mv._bench()
-	var h := Walls.of(rec).hash() ^ hash(Walls.door_tex(rec))
+	var h := hash([Walls.of(rec).hash(), Walls.door_tex(rec), Walls.spell_on(rec).get("look", [])])
 	if h != _walls_key:
 		_walls_key = h
 		_walls = Walls.sight_walls(rec)

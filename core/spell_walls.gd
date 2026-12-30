@@ -122,7 +122,7 @@ static func ground(net, rec: Dictionary) -> Dictionary:
 # outer edge at its two ends, so there's no gap beside it in a corridor.
 static func lines_of(sqs: Dictionary) -> Array:
 	var out := []
-	var put := func(a: Vector2, b: Vector2): out.append({"k": "wall", "a": [a.x, a.y], "b": [b.x, b.y]})
+	var put := func(a: Vector2, b: Vector2): out.append({"k": "wall", "sp": true, "a": [a.x, a.y], "b": [b.x, b.y]})
 	var half := Vector2(0.5, 0.5)
 	for d in [Vector2i.RIGHT, Vector2i.DOWN]:
 		var side := Vector2i(d.y, d.x)
@@ -148,20 +148,21 @@ static func lines_of(sqs: Dictionary) -> Array:
 static func lay(net) -> bool:
 	var id: int = net.get_instance_id()
 	var rec: Dictionary = net.host_rec() if net.role != "" else {}
-	var now := {"rec": rec, "look": [], "aim": [], "burst": []}
+	var now := {"rec": rec, "look": [], "aim": [], "burst": [], "sqs": {}}
 	for w in on(net, rec):
 		var ls := lines_of(w.sqs)
 		if w.its.has("dark"):
 			now.look.append_array(ls)
 		if w.its.has("dark") or w.its.has("solid"):
 			now.aim.append_array(ls)
+			now.sqs.merge(w.sqs)
 		if w.its.has("solid"):
 			now.burst.append_array(ls)
 	var was: Dictionary = Walls.spell_lines.get(id, {})
 	if now.aim.is_empty():
 		return Walls.spell_lines.erase(id)
 	Walls.spell_lines[id] = now
-	return was.is_empty() or was.aim != now.aim or was.look != now.look
+	return was.is_empty() or not is_same(was.rec, rec) or was.aim != now.aim or was.look != now.look  # (another copy of the map, sent again: it was drawn without them)
 
 # The DM's no-go squares, and those a monster won't walk into by itself.
 static func shuns(net, rec: Dictionary) -> Dictionary:

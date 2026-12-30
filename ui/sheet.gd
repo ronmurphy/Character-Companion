@@ -7443,6 +7443,7 @@ func _rest_done(long: bool) -> void:
 		return
 	if long:
 		Clock.rested(ch, net.the_clock())
+	Lying.rested(net)
 	net.rest_told(long)
 
 func _finish_short_rest(st: Dictionary) -> void:
@@ -9834,7 +9835,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		lines.append_array(_shine_put(sp, maxi(got, int(sp.level)), shines_on, sun))
 	lines.append_array(_veil_send(sp, veil, maxi(got, int(sp.level))))
 	if wall.has("wall") and _table() != null and _table().role != "":
-		_table().log_put(SpellWalls.line(_table(), str(sp.name), _who(), wall.wall, sp.get("concentration", false) == true, _rules(), {}, {"h": SpellWalls.hurt(str(sp.name), _rules(), int(U.num(U.orv(sp.computed.get("dc"), 0))), maxi(at_level, int(sp.level))), "hot": wall.get("hot", [])}))
+		_table().log_put(SpellWalls.line(_table(), str(sp.name), _who(), wall.wall, sp.get("concentration", false) == true, _rules(), {}, {"h": SpellWalls.hurt(str(sp.name), _rules(), int(U.num(U.orv(sp.computed.get("dc"), 0))), maxi(got, int(sp.level))), "hot": wall.get("hot", [])}))
 		lines.append(["It stands on the map till it ends", t.text2])
 	if str(sp.name) in ["Counterspell", "Dispel Magic"]:
 		lines.append_array(_stops_words(sp, foe, maxi(got, int(sp.level))))

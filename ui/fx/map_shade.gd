@@ -231,7 +231,7 @@ func renew(rec: Dictionary, toks: Array, pic: Texture2D, from_: Vector2, to_: Ve
 		_light.visible = true
 	var front := {"at": eye, "deg": way, "walls": Walls.sight_walls(rec)} if way >= 0 else {}
 	for i in toks.size():
-		if hides(fog_img, light_img, sight_img, from, to, toks[i], los_img, front) or veil_hides(rec, toks, toks[i], me, eyes):
+		if hides(fog_img, light_img, sight_img, from, to, toks[i], los_img, front, rec) or veil_hides(rec, toks, toks[i], me, eyes):
 			unseen[i] = true
 	veil.renew(self, rec, toks)
 
@@ -448,14 +448,29 @@ static func draw_doors(c: CanvasItem, walls: Array, px: Callable, gold: Color, s
 # or, in the dim or dark, behind a wall from their token (los). A player's token always shows, and so does what one of
 # them called up ("of": a steed, a Spiritual Weapon; the one they ride went from under them when they looked up). front: they see only
 # what's in front of them ({at, deg, walls}): any part of it will do, as for a guard who looks at them (Look.in_cone).
-static func hides(fog: Image, light: Image, sight: Image, from_: Vector2, to_: Vector2, tk, los: Image = null, front := {}) -> bool:
+# rec: its map: one that stands in a wall spell is seen from both sides of it (core/walls.gd clear_of).
+static func hides(fog: Image, light: Image, sight: Image, from_: Vector2, to_: Vector2, tk, los: Image = null, front := {}, rec := {}) -> bool:
 	if not (tk is Dictionary) or tk.get("me", false) or str(tk.get("owner", "")) != "":
 		return false
 	if veiled(tk):
 		return true
 	if tk.has("of"):
 		return false
-	var p := mid(tk) + Walls.HAIR  # on a wall's line: in the room it stands in, not the next one
+	return _spots(tk, rec).all(func(p): return _dark_at(fog, light, sight, from_, to_, tk, los, front, p))
+
+# Its middle (on a wall's line: in the room it stands in, not the next one); in a wall spell's squares, round it too.
+static func _spots(tk: Dictionary, rec: Dictionary) -> Array:
+	var m := mid(tk)
+	var out := [m + Walls.HAIR]
+	var sqs: Dictionary = Walls.spell_on(rec).get("sqs", {})
+	if tk.has("c") and sqs.size() and Walls.nogo_hits(sqs, Vector2i(int(tk.c), int(tk.r)), Monsters.squares(Monsters.token_size(tk))):
+		for k in 4:
+			var q := m + Vector2.from_angle(TAU * (k + 0.5) / 4.0) * _half(tk) * 0.8
+			if not Walls.line_blocked(Walls.of(rec), m, q):
+				out.append(q)
+	return out
+
+static func _dark_at(fog: Image, light: Image, sight: Image, from_: Vector2, to_: Vector2, tk: Dictionary, los: Image, front: Dictionary, p: Vector2) -> bool:
 	return (fog != null and not Walls.fog_seen(fog, from_, to_, p)) or (light != null and (Walls.light_at(light, from_, to_, p, sight) == Walls.DARK or not (Walls.in_view(los, from_, to_, p) if front.is_empty() else _in_front(los, from_, to_, tk, front))))
 
 # …or in a Darkness or a Fog Cloud, or past one (core/veils.gd). Within 5 ft of their own token it shows, as night eyes
@@ -471,11 +486,12 @@ static func veil_hides(rec: Dictionary, toks: Array, tk, me: Dictionary, eyes_: 
 
 static func _in_front(los: Image, from_: Vector2, to_: Vector2, tk: Dictionary, front: Dictionary) -> bool:
 	var m := mid(tk)
+	var walls := Walls.clear_of(front.walls, [Rect2i(int(tk.c), int(tk.r), roundi(_half(tk) * 2.0), roundi(_half(tk) * 2.0))]) if tk.has("c") else []
 	if Look.ahead(front.at, front.deg, m) and Walls.in_view(los, from_, to_, m + Walls.HAIR):
 		return true
 	for k in 8:
 		var q := m + Vector2.from_angle(TAU * k / 8.0) * _half(tk) * 0.7
-		if Look.ahead(front.at, front.deg, q) and Walls.in_view(los, from_, to_, q + Walls.HAIR) and not Walls.line_blocked(front.walls, m, q):
+		if Look.ahead(front.at, front.deg, q) and Walls.in_view(los, from_, to_, q + Walls.HAIR) and not Walls.line_blocked(walls, m, q):
 			return true
 	return false
 
@@ -540,7 +556,7 @@ static func hidden_ids(rec: Dictionary, dm: bool, vision := 0, eyes_ := {}) -> D
 		if tk is Dictionary and tk.get("me", false):
 			mine = tk
 	for tk in toks:
-		if hides(fog, light, sight, Vector2.ZERO, to_, tk, los, front) or veil_hides(rec, toks, tk, mine, eyes_):
+		if hides(fog, light, sight, Vector2.ZERO, to_, tk, los, front, rec) or veil_hides(rec, toks, tk, mine, eyes_):
 			out[str(tk.get("id", ""))] = true
 	return out
 

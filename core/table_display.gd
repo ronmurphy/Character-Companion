@@ -340,7 +340,7 @@ func _hidden() -> Dictionary:
 	if rec.is_empty():
 		return {}
 	var them: Array = net.fight.get("list", []).filter(func(e): return e is Dictionary and str(e.get("dev", "")) != "" and net.table_token(str(e.get("id", ""))).has("c"))
-	var key := [rec.get("fog"), rec.get("rooms"), rec.get("light"), rec.get("lights"), rec.get("things"), rec.get("tokens"), rec.get("walls"), rec.get("explore"), rec.get("seen"), rec.get("fog_areas"), rec.get("fog_see"), rec.get("veils"), rec.get("grid"),
+	var key := [rec.get("fog"), rec.get("rooms"), rec.get("light"), rec.get("lights"), rec.get("things"), rec.get("tokens"), rec.get("walls"), rec.get("explore"), rec.get("seen"), rec.get("fog_areas"), rec.get("fog_see"), rec.get("veils"), rec.get("grid"), MapShade.Walls.spell_key(rec),
 		them.map(func(e): return [e.id, MapShade.darkvision(net._rules_sheet(str(e.dev)))])].hash()
 	if key == _hid_key:
 		return _hid

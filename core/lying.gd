@@ -55,7 +55,8 @@ static func has(spell: String) -> bool:
 static func stays(net, spell: String, conc: bool, ed: String, wall := false) -> Dictionary:
 	if not has(spell) or SPELLS[SrdSpells.called(spell)].has("wall") != wall or SrdSpells.called(spell) == "Control Water":  # (one of four things it does: only the DM's has a whirlpool of its own)
 		return {}
-	var out := {"map": net.shared_file, "ed": ed, "conc": conc}
+	var c: Dictionary = net.the_clock()
+	var out := {"map": net.shared_file, "ed": ed, "conc": conc, "clk": [str(c.get("id", "")), int(c.get("e", 0))]}
 	if net.in_fight():
 		out.merge({"fight": str(net.fight.get("id", "")), "round": int(net.fight.get("round", 0)), "turn": net._turn_key()})
 	return out
@@ -129,7 +130,21 @@ static func over(net, e: Dictionary) -> bool:
 					return str(x.get("conc", "")) != str(e.name).left(40)
 		return net.line_age(e) > HOUR
 	var rounds := int(its.get("rounds", 10))
-	return int(net.fight.get("round", 0)) - int(U.num(s.get("round"))) >= rounds if here else net.line_age(e) > rounds * 6.0
+	if here:
+		return int(net.fight.get("round", 0)) - int(U.num(s.get("round"))) >= rounds
+	var c: Dictionary = net.the_clock()  # while the DM uses it only its time counts (core/clock.gd), so a Daylight and a Light end together
+	if c.get("on", false) == true and s.get("clk") is Array and s.clk.size() == 2 and str(s.clk[0]) == str(c.get("id", "")):
+		return int(c.e) - int(U.num(s.clk[1])) >= rounds * 6
+	return net.line_age(e) > rounds * 6.0
+
+# I rested, and the DM doesn't use the clock: an hour or eight have gone by for what I cast that needs no concentration.
+static func rested(net) -> void:
+	if net.the_clock().get("on", false) == true:
+		return
+	for e in lines(net):
+		var s: Dictionary = e.stays
+		if str(e.get("dev", "")) == net.my_id() and not (s.get("conc", false) == true or s.get("hand", false) == true or str(s.get("mon", "")) != ""):
+			net.log_put({"id": str(e.id), "over": true})
 
 static func shape(net, e: Dictionary) -> Dictionary:
 	return net._zone_shape(e, str(e.stays.get("ed", "2014")))

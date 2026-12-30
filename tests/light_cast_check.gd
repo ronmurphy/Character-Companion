@@ -12,7 +12,7 @@ const SpellLight := preload("res://core/spell_light.gd")
 const LightPick := preload("res://ui/light_pick.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
 const DmDo := preload("res://core/dm_do.gd")
-const N := 138
+const N := 152
 
 var net
 var c := {}
@@ -203,6 +203,39 @@ func _elsewhere(y: String) -> void:
 	Shine._asked.clear()
 	Shine.tick(net)
 	ok("…another map: it goes along with Kell", Walls.lights_of(new).size() == 1 and str(Walls.lights_of(new)[0].on) == "k2" and not _row().is_empty(), Walls.lights_of(new))
+	# Put out there, and back to the first map, that still has it: it stays out (the review, 2026-12-30).
+	Shine.tick(net)
+	new["lights"] = []
+	Shine.tick(net)
+	Shine.tick(net)
+	ok("…the DM puts it out there: over", _row().is_empty(), _row())
+	net.shared_file = "wizard.png" if str(rec.map).ends_with("wizard.png") else str(rec.map).get_file()
+	ok("…the first map still has it", Walls.lights_of(rec).any(func(l): return str(l.on) == "k1"), Walls.lights_of(rec))
+	Shine._asked.clear()
+	Shine.tick(net)
+	Shine.tick(net)
+	ok("…back there it stays out, and goes off that map", _row().is_empty() and Walls.lights_of(rec).is_empty(), [_row(), Walls.lights_of(rec)])
+	# One I hold, the same.
+	_me()["light"] = ""
+	net.blade_light(c)
+	sh.answers = ["me"]
+	sh._cast(0, 0)
+	await _frames(6)
+	ok("…Light on what I hold, on the first map", _me().get("light", "") == "light" and not _row().is_empty(), _me())
+	net.shared_file = "rogue.png"
+	net.blade_light(c)
+	var mine: Dictionary = new.tokens[0]
+	ok("…the next map: lit there too", str(mine.get("light", "")) == "light", mine)
+	mine["light"] = ""
+	Shine.tick(net)
+	Shine.tick(net)
+	ok("…the DM puts it out there: over on the sheet", _row().is_empty(), _row())
+	net.shared_file = str(rec.map).get_file()
+	_me()["light"] = "light"
+	net.blade_light(c)
+	Shine.tick(net)
+	Shine.tick(net)
+	ok("…back on the first map it stays out, on the token too", _row().is_empty() and _me().get("light", "") == "", [_row(), _me()])
 
 # ---------- Continual Flame ----------
 

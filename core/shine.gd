@@ -118,25 +118,26 @@ static func burn_down(net) -> void:
 
 # What the DM's Light tool put out, kept by the caster's device (the user, 2026-12-30: "let's do. put it back"): the DM's
 # "Put it back" or Undo (ui/dm_strip.gd) only puts the light on the map again, and tick() finds it there. A spell has the time
-# it had (its hour went on), a torch what was left of it. {"character|the map's light's id, or HELD": {k, r, t, clk, name}}
+# it had (its hour went on), a torch what was left of it. Only on the map it was put out on: another one's token may still
+# have it, from before. {"character|the map's light's id, or HELD": {k, r, t, clk, name, map}}
 static var _lost := {}
 
 static func _lost_key(ch: Dictionary, id: String) -> String:
 	return "%s|%s" % [str(ch.get("id", "")), id]
 
-static func _keep(ch: Dictionary, id: String, r: Dictionary) -> void:
+static func _keep(net, ch: Dictionary, id: String, r: Dictionary) -> void:
 	var it := "item:" + str(r.get("key", ""))
-	_lost[_lost_key(ch, id)] = {"k": str(r.get("k", "")), "name": str(r.get("name", "")), "r": r.duplicate(true)}
+	_lost[_lost_key(ch, id)] = {"k": str(r.get("k", "")), "name": str(r.get("name", "")), "r": r.duplicate(true), "map": net.shared_file}
 	if Clock.holds(ch, it):
 		_lost[_lost_key(ch, id)].merge({"t": int(ch.state.clk.t[it]), "clk": str(ch.state.clk.get("id", ""))})
 
 # What shines from what I hold, as the DM puts it out: a torch, a Light, or the Flame.
-static func keep_held(ch: Dictionary) -> void:
+static func keep_held(net, ch: Dictionary) -> void:
 	var r := GearUse.light_of(ch)
 	if not r.is_empty():
-		_keep(ch, HELD, r)
+		_keep(net, ch, HELD, r)
 	elif GearUse.flame_of(ch) != "":
-		_keep(ch, HELD, {"k": GearUse.flame_of(ch)})
+		_keep(net, ch, HELD, {"k": GearUse.flame_of(ch)})
 
 # Something else shines from what they hold now, or Light was cast again (or slept off): that one stays out.
 static func forget(ch: Dictionary, k: String) -> void:
@@ -162,7 +163,7 @@ static func _again(ch: Dictionary, id: String, more := {}) -> Dictionary:
 # My token has the light again that the DM put out: it burns on the sheet too. False when it isn't that one.
 static func _held_again(net, ch: Dictionary, has: String) -> bool:
 	var was: Dictionary = _lost.get(_lost_key(ch, HELD), {})
-	if was.is_empty() or str(was.k) != has:
+	if was.is_empty() or str(was.k) != has or str(was.map) != net.shared_file:
 		return false
 	if has in GearUse.FLAMES:
 		_lost.erase(_lost_key(ch, HELD))
@@ -240,7 +241,7 @@ static func tick(net) -> void:
 			_ask(net, id, {"put": {"at": r.sq, "k": str(r.k), "who": net.char_name(ch), "on": str(r.to)}})
 	var back := []
 	for id in there:  # the DM put it back, or it's ended on the sheet
-		var r := _again(ch, id, {"map": net.shared_file, "up": true, "miss": 0})
+		var r := _again(ch, id, {"map": net.shared_file, "up": true, "miss": 0}) if str(_lost.get(_lost_key(ch, id), {}).get("map", "")) == net.shared_file else {}
 		if r.is_empty():
 			_ask(net, id, {})
 		else:
@@ -248,7 +249,7 @@ static func tick(net) -> void:
 	if back.size():
 		_said(net, "The DM put back your %s." % " and your ".join(back.map(func(r): return "%s %s" % [r.name, r.where])))
 	for r in gone:
-		_keep(ch, str(r.gid), r)
+		_keep(net, ch, str(r.gid), r)
 		ItemPlay.end(ch, str(r.key))
 	if gone.size():
 		_said(net, "The DM put out your %s." % " and your ".join(gone.map(func(r): return "%s %s" % [r.name, r.where])))
@@ -271,7 +272,7 @@ static func _held(net, ch: Dictionary) -> void:
 		elif has == "" and NAMES.has(own):
 			net._light_miss += 1
 			if net._light_miss >= 2:
-				keep_held(ch)
+				keep_held(net, ch)
 				net.light_my_token("")
 				_said(net, "The DM put out your light." if own == "light" else "The DM covered your Continual Flame.")
 			return

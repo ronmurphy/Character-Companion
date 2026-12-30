@@ -3,7 +3,7 @@
 extends "res://tests/monster_zones_check.gd"
 
 const Lying := preload("res://core/lying.gd")
-const ALL_HERE := 54
+const ALL_HERE := 69
 const SW := preload("res://core/spell_walls.gd")
 const Footing := preload("res://core/footing.gd")
 
@@ -103,6 +103,7 @@ func _run() -> void:
 	ok("who stands in one", SW.who(net, SW.row(Vector2i(2, 4), Vector2i(2, 9))) == ["p1", "p2"], SW.who(net, SW.row(Vector2i(2, 4), Vector2i(2, 9))))
 	self.net = net
 	await _sees(rec)
+	_in_it(rec)
 	await _burns(rec)
 	# The 3D wall.
 	var V3 = load("res://ui/map_view_3d.gd")
@@ -158,6 +159,57 @@ func _sees(rec: Dictionary) -> void:
 	var VL = load("res://ui/fx/veil_layer.gd")
 	var q := {Vector2i(5, 5): true}
 	ok("hidden behind it, but the wall itself shows", VL._mask(HalfSeen.new(), q, Rect2i(5, 5, 1, 1), true)[1] == 255 and VL._mask(HalfSeen.new(), q, Rect2i(5, 5, 1, 1))[1] == 0 and VL._mask(HalfSeen.new(), {Vector2i(6, 5): true}, Rect2i(6, 5, 1, 1), true)[1] == 0)
+
+# Whoever stands in one is in it, not on one side of it (the review, 2026-12-30).
+func _in_it(rec: Dictionary) -> void:
+	var TP = load("res://ui/target_pick.gd")
+	var Cover = load("res://core/cover.gd")
+	var Shade = load("res://ui/fx/map_shade.gd")
+	var had: Array = rec.tokens.duplicate(true)
+	var orc := {"id": "o9", "name": "Orc", "art": "orc", "c": 5, "r": 5, "hp": 15, "hp_max": 15}
+	var round_ := [[4, 5], [6, 5], [5, 4], [5, 6], [4, 4], [6, 4], [4, 6], [6, 6]]
+	for n in ["Wall of Fire", "Wall of Thorns"]:
+		for way in ["up", "along"]:
+			var e := _put_wall(n, SW.row(Vector2i(5, 0), Vector2i(5, 11)) if way == "up" else SW.row(Vector2i(0, 5), Vector2i(11, 5)))
+			var aim := Walls.sight_walls(rec, "aim")
+			var bad := round_.filter(func(q):
+				var me := {"id": "a", "c": q[0], "r": q[1]}
+				return not TP.reaches(me, orc, 5, aim) or not TP.reaches(orc, me, 5, aim) or not Walls.in_reach(aim, Rect2i(q[0], q[1], 1, 1), Rect2i(5, 5, 1, 1), 1))
+			ok("in a %s, %s: reached from all round, and reaching out" % [n, way], bad.is_empty(), bad)
+			var sides := [[3, 5], [7, 5]] if way == "up" else [[5, 3], [5, 7]]
+			ok("…shot at from both sides with no cover", sides.all(func(q): return Cover.between(rec, [], {"id": "a", "c": q[0], "r": q[1]}, orc).n == 0), sides.map(func(q): return Cover.between(rec, [], {"id": "a", "c": q[0], "r": q[1]}, orc)))
+			_gone(e)
+	var fire := _put_wall("Wall of Fire", SW.row(Vector2i(5, 0), Vector2i(5, 19)))
+	ok("past them the wall stops a look as before", TP.walled(Walls.sight_walls(rec, "aim"), {"id": "a", "c": 3, "r": 5}, {"id": "b", "c": 7, "r": 5}, true))
+	rec["light"] = "dim"
+	var hid := func(me: Array, it: Array) -> bool:
+		rec["tokens"] = [{"id": "p2", "name": "Holt", "me": true, "c": me[0], "r": me[1]}, orc.merged({"c": it[0], "r": it[1]}, true)]
+		return Shade.hidden_ids(rec, false).has("o9")
+	ok("a player sees one who stands in it, from both sides", [hid.call([2, 5], [5, 5]), hid.call([8, 5], [5, 5]), hid.call([8, 8], [5, 5])] == [false, false, false], [hid.call([2, 5], [5, 5]), hid.call([8, 5], [5, 5]), hid.call([8, 8], [5, 5])])
+	ok("…and, standing in it, out of both; not through it", [hid.call([5, 5], [2, 5]), hid.call([5, 5], [8, 5]), hid.call([3, 5], [8, 5])] == [false, false, true], [hid.call([5, 5], [2, 5]), hid.call([5, 5], [8, 5]), hid.call([3, 5], [8, 5])])
+	rec.erase("light")
+	rec["tokens"] = had
+	# A long reach stops at a solid one, as a player's does: a giant's, as somebody walks off on the other side.
+	_gone(fire)
+	var Opp = load("res://core/opp.gd")
+	rec["tokens"] = [{"id": "p1", "name": "Eri", "owner": "d1", "c": 4, "r": 6}, {"id": "g1", "name": "Hill Giant", "art": "hill-giant", "c": 6, "r": 5, "hp": 105, "hp_max": 105}]
+	var asks := func() -> bool: return not (Opp.leaving(net, rec, rec.tokens[0], Vector2i(4, 6), Vector2i(3, 6), {}).stop as Dictionary).is_empty()
+	var free: bool = asks.call()
+	var stone := _put_wall("Wall of Stone", SW.row(Vector2i(5, 0), Vector2i(5, 19)))
+	ok("a giant's 10 ft reach: an opportunity attack, but not through a Wall of Stone", free and not asks.call(), [free, asks.call(), Opp.reach(net, rec.tokens[1], 5)])
+	_gone(stone)
+	rec["tokens"] = had
+	fire = _put_wall("Wall of Fire", SW.row(Vector2i(5, 0), Vector2i(5, 19)))
+	# The map sent again (a phone that woke): another record, that was drawn without them.
+	var key := Walls.spell_key(rec).hash()
+	ok("nothing new: no redraw", not SW.lay(net))
+	var again: Dictionary = rec.duplicate(true)
+	net.ch.maps = [again]
+	ok("the map sent again: a redraw, with its lines", is_same(net.host_rec(), again) and SW.lay(net) and Walls.sight_walls(again).size() == Walls.of(again).size() + 1 and not SW.lay(net))
+	net.ch.maps = [rec]
+	SW.lay(net)
+	_gone(fire)
+	ok("the turn order's key goes by them", key != Walls.spell_key(rec).hash())
 
 class HalfSeen extends RefCounted:
 	var dm := false

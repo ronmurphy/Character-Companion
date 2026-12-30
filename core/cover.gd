@@ -49,7 +49,7 @@ static func from(rec: Dictionary, toks: Array, views: Array, ra: Rect2i, b: Dict
 	var out := {"n": 0, "why": "", "by": ""}
 	if ra.has_area() and ra.intersects(rb):
 		return out  # in the same space (a rider and their mount)
-	var w := _walls(Walls.sight_walls(rec, "aim"), views, rb)
+	var w := _walls(Walls.clear_of(Walls.sight_walls(rec, "aim"), [ra, rb] if ra.has_area() else [rb]), views, rb)
 	if w > 0:
 		out = {"n": w, "why": "a wall is partly between them", "by": "wall"}
 	if int(out.n) >= 2:

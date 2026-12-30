@@ -288,6 +288,7 @@ Look here before reporting or changing one of these. A choice stands until the o
     ramming somebody with it are one bonus action. What it can roll over or jump is the DM's.
 - **The light of a spell on the map** (`core/spell_light.gd`), the user, 2026-12-30: "should it light up its surroundings area, even
   a bit for fog of war, but not for the magical darkness?", and "yes to building the light levels of the spells please":
+  - A Daylight at a spot lasts its hour by the DM's clock while they use it, else an hour of real time, or till its caster rests.
   - By the books, both years: Moonbeam dim, in the beam only; Flaming Sphere 20 ft bright and 20 more dim; Daylight 60 and 60;
     Prismatic Wall 100 and 100. The books give Wall of Fire none: 20 and 20, on both its sides, as our campfire.
   - It counts as any light does: what's seen, Explore's fog (only where a token has a clear line), an attack in the dark. A real wall
@@ -317,6 +318,8 @@ Look here before reporting or changing one of these. A choice stands until the o
   - Fire, Thorns, Prismatic ("opaque", "blocks line of sight") and Stone stop a look and a shot, as the DM's own walls do. Force
     (invisible) and Ice (no book says it hides you) stop a shot only. An area is stopped by the solid ones: fire is no cover
     from a Fireball. Blade Barrier's three-quarters cover is the DM's.
+  - Whoever stands in its squares is in the wall, not on one side of it: seen, hit and healed from both sides, and they see out
+    of both. Past them it stops a look and a shot as before (`core/walls.gd` clear_of; the review, 2026-12-30).
   - Thorns cost 4 feet for each foot, Blade Barrier double.
   - Fire burns within 10 feet of one side: away from its caster, till they say the other. Beside the wall, not past its ends; a
     real wall keeps the heat out.

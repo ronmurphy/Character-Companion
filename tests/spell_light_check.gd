@@ -9,6 +9,60 @@ const Sight := preload("res://core/sight.gd")
 const Area := preload("res://core/area.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 
+class Told extends "res://core/table_net.gd":
+	var sent := 0
+	func _send_seen(_rec: Dictionary) -> void:
+		sent += 1
+	func present(_tk: Dictionary) -> bool:
+		return true
+
+# 6. What the review found (2026-12-30): the fog a light lifts is sent on, a map sent again, the DM's clock and a rest.
+func _later() -> void:
+	var net := Told.new()
+	net.save_cb = func(): pass
+	root.add_child(net)
+	net.process_mode = Node.PROCESS_MODE_DISABLED
+	var rec := {"map": "res://art/wizard.png", "table": true, "light": "dark", "explore": true, "fog": true, "grid": {"across": 40, "down": 40, "x": 0.0, "y": 0.0, "w": 0.025, "h": 0.025, "feet": 5}, "walls": [],
+		"tokens": [{"id": "p1", "name": "Eri", "owner": "d1", "c": 2, "r": 20}]}
+	net.ch = {"id": "dm", "kind": "dm", "identity": {"name": "DM"}, "state": {}, "maps": [rec]}
+	net.shared_file = "wizard.png"
+	net.role = "host"
+	net.make_dm(net.device_id())
+	rec = net.host_rec()
+	Walls.cover_all(rec)
+	net._lift_seen(rec)
+	var tick := func(): net._spell_walls_tick(net._spell_walls_at + 1000)
+	tick.call()
+	net.sent = 0
+	var spot := {"shape": "sphere", "feet": 60, "c": 20.0, "r": 20.0}
+	var id := _line(net, "Daylight", "2014", false, spot)
+	tick.call()
+	ok("6. the fog a Daylight lifts goes to the players", net.sent == 1, net.sent)
+	tick.call()
+	ok("6. …once", net.sent == 1, net.sent)
+	net.ch.maps = [rec.duplicate(true)]
+	ok("6. the map sent again: a redraw, with its light", Light.lay(net) and is_same(Walls.spell_lights[net.get_instance_id()].rec, net.host_rec()) and not Light.lay(net))
+	rec = net.host_rec()
+	var shines := func() -> bool: return Lying.on(net, rec, []).any(func(z): return z.n == "Daylight")
+	net.clock = net.the_clock().merged({"on": true, "e": 3599}, true)
+	ok("6. a minute short of an hour by the DM's clock: it shines", shines.call())
+	net.clock["e"] = 3600
+	ok("6. …an hour: over", not shines.call())
+	net.clock["e"] = 60
+	ok("6. …the time taken back: it shines again", shines.call())
+	Lying.rested(net)
+	ok("6. a rest while the clock runs: the clock's to end", shines.call())
+	net.clock["on"] = false
+	net.log_put({"id": id, "dev": "d1"})
+	Lying.rested(net)
+	ok("6. my rest leaves somebody else's", shines.call())
+	net.log_put({"id": id, "dev": net.my_id()})
+	Lying.rested(net)
+	ok("6. …and ends mine", not shines.call())
+	net.role = ""
+	Light.lay(net)
+	net.queue_free()
+
 func _run() -> void:
 	var net = load("res://core/table_net.gd").get_net(self)
 	net.process_mode = Node.PROCESS_MODE_DISABLED
@@ -166,8 +220,9 @@ func _run() -> void:
 	net.role = ""
 	Light.lay(net)
 	ok("5. off the table: no lights left behind", Walls.spell_lights.is_empty())
-	if ran != 42:
-		print("FAIL %d checks ran, not 42: one crashed on the way" % ran)
+	_later()
+	if ran != 51:
+		print("FAIL %d checks ran, not 51: one crashed on the way" % ran)
 		failed += 1
 	print("spell_light: %d failed" % failed)
 	quit(1 if failed else 0)

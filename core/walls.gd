@@ -343,6 +343,7 @@ static func doors_on(walls: Array, from: Vector2i, to: Vector2i, n := 1) -> Arra
 # wall, window or shut door (the user, 2026-12-10: bandits attacked Eri from "the other side of the
 # wall"). [a's square, b's square], or [] when every way is walled off or too far.
 static func reach_line(walls: Array, a: Rect2i, b: Rect2i, reach: int) -> Array:
+	walls = clear_of(walls, [a, b])
 	var best := []
 	var best_d := 1 << 30
 	for ay in range(a.position.y, a.end.y):
@@ -366,7 +367,7 @@ static func reach_line(walls: Array, a: Rect2i, b: Rect2i, reach: int) -> Array:
 static func sees(walls: Array, a: Rect2i, b: Rect2i, windows := false) -> bool:
 	if walls.is_empty():
 		return true
-	return sees_past(look_ends(walls, windows), a, b)
+	return sees_past(look_ends(clear_of(walls, [a, b]), windows), a, b)
 
 # The walls that stop a look, as pairs of ends: worked out once, then sees_past for square after square.
 static func look_ends(walls: Array, windows := false) -> PackedVector2Array:
@@ -2164,10 +2165,7 @@ static func token_light(tk: Dictionary) -> String:
 # invisible Wall of Force too), "burst" what an area doesn't spread through (solid ones only: a Wall of Fire is no cover).
 static func sight_walls(rec: Dictionary, how := "look") -> Array:
 	var ws := of(rec)
-	var more := []
-	for id in spell_lines:
-		if is_same(spell_lines[id].rec, rec):
-			more = spell_lines[id][how]
+	var more: Array = spell_on(rec).get(how, [])
 	if door_tex(rec) != "grate":
 		return ws + more if more.size() else ws
 	var out := []
@@ -2180,7 +2178,59 @@ static func sight_walls(rec: Dictionary, how := "look") -> Array:
 			out.append(w)
 	return out + more
 
-static var spell_lines := {}  # by table (its instance id): {rec: the map they stand on, look, aim, burst: their lines} (core/spell_walls.gd lay)
+static var spell_lines := {}  # by table (its instance id): {rec: the map they stand on, look, aim, burst: their lines, sqs: their squares} (core/spell_walls.gd lay)
+
+static func spell_on(rec: Dictionary) -> Dictionary:
+	for id in spell_lines:
+		if is_same(spell_lines[id].rec, rec):
+			return spell_lines[id]
+	return {}
+
+# What the spells change of who sees what on this map, for a key kept beside its own walls and lights.
+static func spell_key(rec: Dictionary) -> Array:
+	var out := [spell_on(rec).get("look", [])]
+	for id in spell_lights:
+		if is_same(spell_lights[id].rec, rec):
+			out.append(spell_lights[id].lights)
+	return out
+
+# Whoever stands in a wall spell's squares is in the wall, not on one side of it: seen, hit and healed from both, and they
+# see out of both (the review, 2026-12-30: a fighter west of an orc in a Wall of Fire reached it, one east of it didn't).
+# The walls without the pieces of such a line (sp; always the last in the list) in these spaces; past them it stops a look as before.
+static func clear_of(walls: Array, spaces: Array) -> Array:
+	if walls.is_empty() or not (walls[-1] is Dictionary and walls[-1].has("sp")):
+		return walls
+	var out := []
+	for w in walls:
+		if not (w is Dictionary and w.has("sp")):
+			out.append(w)
+			continue
+		var left := [[a_of(w), b_of(w)]]
+		for r in spaces:
+			var next := []
+			for s in left:
+				next.append_array(_cut_by(s[0], s[1], Rect2(r)))
+			left = next
+		for s in left:
+			out.append({"k": "wall", "sp": true, "a": [s[0].x, s[0].y], "b": [s[1].x, s[1].y]})
+	return out
+
+# A level or upright line from a on to b, less what lies in r.
+static func _cut_by(a: Vector2, b: Vector2, r: Rect2) -> Array:
+	var x := 0 if a.y == b.y else 1
+	var y := 1 - x
+	if a[y] <= r.position[y] or a[y] >= r.end[y] or b[x] <= r.position[x] or a[x] >= r.end[x]:
+		return [[a, b]]
+	var out := []
+	if a[x] < r.position[x]:
+		var to := b
+		to[x] = r.position[x]
+		out.append([a, to])
+	if b[x] > r.end[x]:
+		var from := a
+		from[x] = r.end[x]
+		out.append([from, b])
+	return out
 
 static var spell_lights := {}  # as spell_lines: {rec, lights: those of the spells that lie there} (core/spell_light.gd lay)
 
@@ -2191,6 +2241,7 @@ static func stops_light(w: Dictionary, def_door_tex := "") -> bool:
 # (HAIR). In a doorway whose frame ends there, a little into the opening: a hair from its end, the frame hid a wide
 # piece of the room. A torch they carry shines from there too; one put down on a wall lights both sides of it.
 static func eye(walls: Array, at: Vector2) -> Vector2:
+	walls = clear_of(walls, [Rect2i(Vector2i(at.floor()), Vector2i.ONE)])
 	var here := at + HAIR
 	var go := Vector2.ZERO
 	for w in walls:
@@ -2220,6 +2271,7 @@ static func sight_poly(walls: Array, at: Vector2, radius: float, n := 128) -> Pa
 	var out := PackedVector2Array()
 	if radius <= 0.0 or not at.is_finite():
 		return out
+	walls = clear_of(walls, [Rect2i(Vector2i(at.floor()), Vector2i.ONE)])
 	var segs := []
 	var angles := PackedFloat32Array()
 	for k in n:

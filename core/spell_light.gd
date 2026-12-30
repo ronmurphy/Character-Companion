@@ -49,7 +49,7 @@ static func lay(net) -> bool:
 	if lights.is_empty():
 		return Walls.spell_lights.erase(id)
 	Walls.spell_lights[id] = {"rec": rec, "lights": lights}
-	return was.is_empty() or was.lights != lights
+	return was.is_empty() or not is_same(was.rec, rec) or was.lights != lights  # (as core/spell_walls.gd lay)
 
 # Where a Darkness and a spell's light meet, and what the rules end there: [{key, end: "light" | "dark", n: the spell that
 # ends, whose, id: its line's, mon: the creature's token that cast it, dev: its caster's device, by: the other one's name,

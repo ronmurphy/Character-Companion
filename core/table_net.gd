@@ -1398,7 +1398,7 @@ func _clock_tick() -> void:
 	var burns: Dictionary = GearUse.light_of(ch)
 	# On the token last looked at: a new map's has none yet (blade_light lights it). A spell's: core/shine.gd tick.
 	if not burns.is_empty() and str(burns.get("k", "")) != "light" and table_tokens().any(func(tk): return tk is Dictionary and _mine_tk(tk) and Walls.token_light(tk) == "" and _lit_on == "%s|%s" % [shared_file, tk.get("id", "")]):
-		load("res://core/shine.gd").keep_held(ch)  # (till the DM puts it back)
+		load("res://core/shine.gd").keep_held(self, ch)  # (till the DM puts it back)
 		GearUse.light_off(ch)
 		burns = {}
 	var news := Clock.stamp(ch, c, fighting)
@@ -2554,8 +2554,8 @@ func _spell_walls_tick(now: int) -> void:
 	var walls: bool = load("res://core/spell_walls.gd").lay(self)
 	if (load("res://core/spell_light.gd").lay(self) or walls) and is_inside_tree():
 		var rec := host_rec()
-		if role == "host" and not rec.is_empty():
-			_lift_seen(rec)  # one is gone, or shines: what the players see now
+		if role == "host" and not rec.is_empty() and _lift_seen(rec):
+			_send_seen(rec)  # one is gone, or shines: what the players see now
 		map_changed.emit()
 	_clash_tick(now)
 
