@@ -822,7 +822,7 @@ func _dm_card_side() -> void:
 	var rolls := []
 	var sg := DmCard.save_with(mv, state, act("2014", "giant-spider", "Bite"))
 	lines = DmCard.save_lines(th, sg, "Eri", rolls)
-	ok("…a spider's poison rolled with the hit", int(sg.dmg) >= 2 and int(sg.dmg) <= 16 and lines.size() == 2 and rolls.size() == 1 and str(lines[1][0]).ends_with("= %d poison" % int(sg.dmg)), lines)
+	ok("…a spider's poison rolled with the hit", int(sg.dmg) >= 2 and int(sg.dmg) <= 16 and lines.size() == 3 and str(lines[1][0]).begins_with("If it brings them to 0 HP: stable") and rolls.size() == 1 and str(lines[2][0]).ends_with("= %d poison" % int(sg.dmg)), lines)
 	var send := {"attack": "Bite", "dmg": 7, "type": "piercing", "by": {"piercing": 7}, "dc": false, "crit": false, "ac": 16, "roll": 25, "miss": false, "to": "Eri", "to_dev": "dev1", "to_id": "eri", "goes": goes}
 	state["send"] = send
 	var row: Control = DmCard._send_row(mv, tk, state)

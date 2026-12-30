@@ -248,8 +248,8 @@ static func in_area(area: Dictionary, rooms: Array, tk: Dictionary) -> bool:
 # and "over" once that turn has ended (turn_over). Only that takes them out: not the DM's Back, nor another fight looked at.
 # left: those who walked out are added to it. busy: ids in another fight (the party split, more
 # than one fight at once): they don't join this one. how: as start's; those of a kind that join together
-# share a roll, and with "all" they have the d20 of the enemies already fighting. True when something changed.
-static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside := Callable(), left: Array = [], busy := {}, skip: Array = [], how := "each", on_turn := "") -> bool:
+# share a roll, and with "all" they have the d20 of the enemies already fighting. over: as remove's. True when something changed.
+static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside := Callable(), left: Array = [], busy := {}, skip: Array = [], how := "each", on_turn := "", over := []) -> bool:
 	if not f.get("on", false):
 		return false
 	var ids := {}
@@ -313,7 +313,7 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside
 						f["went"] = []
 					f.went.append(e)
 					left.append(e)
-					remove(f, str(e.id), false, skip)
+					remove(f, str(e.id), false, skip, over)
 					changed = true
 	for e in f.list.duplicate():
 		if not ids.has(str(e.id)):
@@ -326,7 +326,7 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside
 				if not (f.get("went") is Array):
 					f["went"] = []
 				f.went.append(e)
-			remove(f, str(e.id), false, skip)
+			remove(f, str(e.id), false, skip, over)
 			changed = true
 	return changed
 
@@ -500,8 +500,8 @@ static func move_to(f: Dictionary, id: String, to: int) -> void:
 
 # Out of the fight. keep_out (the DM's Take out of the fight): it stays out while its token is on
 # the map, rather than joining again with the next move (a player who left the table and comes
-# back joins again).
-static func remove(f: Dictionary, id: String, keep_out := false, skip: Array = []) -> void:
+# back joins again). over: what wore off with it, as next's expired.
+static func remove(f: Dictionary, id: String, keep_out := false, skip: Array = [], over := []) -> void:
 	if keep_out:
 		if not (f.get("out") is Array):
 			f["out"] = []
@@ -524,11 +524,36 @@ static func remove(f: Dictionary, id: String, keep_out := false, skip: Array = [
 			nxt = str(takers[0].id)
 			if int(f.get("round", 0)) > 0:
 				f.round = int(f.round) + 1
+		mast_end(f, id, over)
 		f.cur = nxt
-		_begins(f, nxt)
+		_begins(f, nxt, over)
+	_hand_on(f, id, i)
 	f.list.remove_at(i)
 	help_end(f, id)  # out of the fight: their Help with it
-	_mast_drop(f, func(_e, m): return str(m.get("by", "")) == id)
+	_mast_drop(f, func(_e, m): return str(m.get("by", "")) == id and _until(m) in ["", id], over)
+
+# A condition that lasts until somebody's next turn: whose that is. at: the one after them in the order, since they left
+# the fight (a body taken off the map); its turn starts as theirs would have ended.
+static func _until(m: Dictionary) -> String:
+	return str(m.get("at", m.get("by", ""))) if str(m.get("p", "")) in ["Stun", "Held"] and str(m.get("till", "")) in ["start", "end"] else ""
+
+static func _hand_on(f: Dictionary, id: String, i: int) -> void:
+	var l: Array = f.list
+	for k in range(1, l.size()):
+		var nxt: Dictionary = l[(i + k) % l.size()]
+		if nxt.init == null:
+			continue
+		for e in l:
+			for m in e.get("mast", []) if e.get("mast") is Array else []:
+				if _until(m) == id:
+					m.merge({"at": str(nxt.id), "till": "start"}, true)
+		return
+
+# The fight is over: so is what lasted until somebody's next turn, a matter of seconds. Returns it, as next's expired.
+static func moments_over(f: Dictionary) -> Array:
+	var over := []
+	_mast_drop(f, func(_e, m): return _until(m) != "", over)
+	return over
 
 # Who takes turns: rolled, and not a monster that's down (skip: ids of tokens at 0 HP).
 static func _turn_takers(f: Dictionary, skip: Array) -> Array:
@@ -582,6 +607,17 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 		nxt = str(takers[0].id)
 		f.round = int(f.round) + 1
 		out.new_round = true
+	# A monster that's down takes no turn, but what lasts until its next one ends when that would have come round
+	# (Duet, 2026-12-30: a dead centipede's bite poisoned for the rest of the fight).
+	for k in range(1, f.list.size()) if i >= 0 else []:
+		var x: Dictionary = f.list[(i + k) % f.list.size()]
+		if str(x.id) == nxt:
+			break
+		if x.init != null:
+			_begins(f, str(x.id), out.expired)
+			mast_end(f, str(x.id), out.expired)
+	if out.new_round:  # (whose it was is gone, and nothing says when: Back brought it on again)
+		_mast_drop(f, func(_e, m): return _until(m) != "" and entry(f, _until(m)).is_empty(), out.expired)
 	f.cur = nxt
 	if int(f.round) >= 2:
 		for x in f.list:
@@ -740,7 +776,7 @@ static func _begins(f: Dictionary, id: String, over := []) -> void:
 	var me := entry(f, id)
 	if not me.is_empty() and str(me.get("dev", "")) == "":
 		me.conds = (me.conds as Array).filter(func(c): return not str(c.n) in ["Dodging", "Reckless"])
-	_mast_drop(f, func(e, m): return (str(m.get("by", "")) == id and (str(m.get("p", "")) in ["Sap", "Slow", "Hamstring", "Stagger", "Sunder"] and str(m.get("till", "")) == "" or str(m.get("till", "")) == "start")) \
+	_mast_drop(f, func(e, m): return (str(m.get("by", "")) == id and (str(m.get("p", "")) in ["Sap", "Slow", "Hamstring", "Stagger", "Sunder"] and str(m.get("till", "")) == "" or str(m.get("till", "")) == "start" and _until(m) == "")) or (_until(m) == id and str(m.get("till", "")) == "start") \
 		or (str(e.get("id", "")) == id and str(m.get("till", "")) == "its"), over)
 
 # A turn ends: 2014's surprise with it, reactions are back. key: turn_key's, kept on one who's outside the fight's room.

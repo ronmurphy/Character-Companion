@@ -200,6 +200,8 @@ static func hit(tree: SceneTree, ch: Dictionary, h: Dictionary) -> void:
 		var sv: Dictionary = h.get("saves", {}) if h.get("saves") is Dictionary else {}
 		if str(h.get("death", "")) == "dead":
 			down = "That kills you: three failed death saves." if int(h.get("hp_was", 0)) <= 0 else "That kills you outright: the damage left over was your hit point maximum or more."
+		elif str(h.get("death", "")) == "stable":
+			down = "You're at 0 HP, but stable: no death saves."
 		elif int(h.get("fails", 0)) > 0:
 			down = "Hit while down: %s. %s." % ["two failed death saves (a critical hit)" if int(h.fails) >= 2 else "a failed death save", Play.death_count(int(sv.get("success", 0)), int(sv.get("fail", 0)))]
 		red.add_child(K.L(down, t.fb, 14, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))

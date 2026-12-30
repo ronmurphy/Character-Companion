@@ -337,6 +337,8 @@ static func read(a: Dictionary) -> Dictionary:
 			x.say = str(x.say).left(108).rstrip(" ,") + "…"
 	# What it goes on doing as turns start or end (a pit fiend's poison, being swallowed). A grapple's own comes from
 	# the grapple (core/turn_due.gd harms), unless this save restrains too (a whelm).
+	if hits and zero(a).size():
+		out["zero"] = zero(a)
 	var later := TurnHarm.lasting(a)
 	if later.size():
 		if later.tie == "Grappled" and "Restrained" in out.conds:
@@ -594,7 +596,7 @@ static func fail_words(r: Dictionary) -> Array:
 			more.append("Fail by 5 or more: %s too." % fw)
 	return [" and ".join(l), " ".join(more)]
 
-const WIRE := ["conds", "left", "secs", "till", "wake", "again", "sight", "next", "five", "then", "say", "move", "tire", "harm", "drain", "marks", "turn", "three", "hurt", "unseen", "with"]
+const WIRE := ["conds", "left", "secs", "till", "wake", "again", "sight", "next", "five", "then", "say", "move", "tire", "harm", "drain", "marks", "turn", "three", "hurt", "unseen", "with", "zero", "lose"]
 
 # The save as it goes to the player's phone, with the hit (core/table_net.gd call_save): what a failure does. An
 # older phone knows only cond and cond_secs beside the damage: a minute, where the rounds would tell it.
@@ -647,7 +649,17 @@ static func next_words(rec: Dictionary) -> String:
 		l.append("when you next take damage")
 	return " and ".join(l)
 
-# What a 2024 hit puts on with no save at all: "If the target is a Medium or smaller creature, it has the Prone
+# A spider's, a centipede's or a wasp's poison that brings them to 0 hit points: "the target is stable but poisoned for 1 hour,
+# even after regaining hit points, and is paralyzed while poisoned in this way" (2014; 2024's phase spider "becomes
+# Stable"). {secs}, {} for any other attack. In 2014 it's the poison's own damage that does it (the save's), except a swarm's.
+static func zero(a: Dictionary) -> Dictionary:
+	var desc := " ".join(str(a.get("desc", "")).replace("\n", " ").to_lower().split(" ", false))
+	var m := _find("\\bto 0 hit points\\b.*\\bstable\\b.*\\bpoisoned\\b.* for (\\d+) hour.*\\bparalyzed\\b", desc)
+	return {"secs": int(m.get_string(1)) * 3600} if m != null else {}
+
+const ZERO_SAID := "If it brings them to 0 HP: stable, but poisoned and paralyzed for %s"
+
+# What a hit (2024's, and 2014's web) puts on with no save at all: "If the target is a Medium or smaller creature, it has the Prone
 # condition", "and the target has the Poisoned condition until the start of the devil's next turn". {conds, left,
 # secs, till, size, drain…} as read's, {} for none. A grapple's, both years: grab. Not a charge's (its own row).
 static func put(a: Dictionary) -> Dictionary:
@@ -663,6 +675,14 @@ static func put(a: Dictionary) -> Dictionary:
 	var low := drain_of(desc)
 	if low.size():
 		return {"conds": [], "say": "", "drain": low}  # both years' vampires, 2024's specter, wraith and clay golem
+	# 2014's two: a web's Restrained, till they get free (free: the STR check's DC), and the lamia's Intoxicating Touch.
+	var web := _find("Hit: The (?:target|creature) is restrained by webbing\\. As an action, [^.]*?DC (\\d+) Strength check", desc)
+	if web != null:
+		var held_by := {"conds": ["Restrained"], "say": "", "free": int(web.get_string(1)), "web": str(a.get("name", "Web"))}
+		_who(held_by, desc)
+		return held_by
+	if at >= 0 and Lasting.TOUCHED in Lasting.read(desc.to_lower()):
+		return {"conds": [Lasting.TOUCHED], "say": "", "secs": 3600}
 	if at < 0 or not desc.contains("Attack Roll:") or desc.contains("Saving Throw") or desc.contains("Grappled condition") or desc.contains("to 0 Hit Points") or _find("(?i)\\bmoved \\d+|\\bchooses?\\b|\\bone of the following", desc) != null:
 		return {}
 	desc = desc.substr(at + 4)

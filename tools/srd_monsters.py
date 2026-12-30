@@ -141,6 +141,13 @@ def riders(desc):
         if x.group(6):
             r["cond"] = "Prone"
         out.append(r)
+    # Only Prone (an elephant's and a gorgon's Gore), and an allosaurus's Bite with it: no dice of its own.
+    for x in re.finditer(r"If the target is a (\w+) or smaller creature and the [\w ]+? moved (\d+)\+ feet straight toward it immediately before the hit, the target has the Prone condition(?:, and the [\w ]+? can make one (\w+) attack against it)?", desc):
+        r = {"do": "extra", "dice": "", "type": "", "if": "charge", "ft": int(x.group(2)), "size": x.group(1).capitalize(),
+            "said": "if it moved %s+ feet straight at a %s or smaller target" % (x.group(2), x.group(1).capitalize()), "cond": "Prone"}
+        if x.group(3):
+            r["then"] = x.group(3)
+        out.append(r)
     return out
 
 def spells_text(sc):
@@ -482,6 +489,11 @@ def fix(monsters, year):
         for k, o in ADDED_14.items():
             monsters.setdefault(k, o)
     if year == "2024":
+        for o in monsters.values():  # (a file made before riders knew a charge that only knocks Prone)
+            for a in o.get("actions", []):
+                r = riders(a["desc"])
+                if r and "in_app" not in a:
+                    a["in_app"] = r
         _notes(monsters)
         for k, o in ADDED.items():
             monsters.setdefault(k, o)

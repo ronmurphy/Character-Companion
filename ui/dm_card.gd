@@ -1680,17 +1680,18 @@ static func _charge_set(state: Dictionary, on: bool) -> void:
 			send.by[bt] = maxi(0, int(send.by.get(bt, 0)) + int(c.delta))
 		if str(s.do) == "extra" and not (str(s.get("type", "")) in str(send.type).split(" and ")):
 			send.type = str(send.type) + " and " + str(s.type)
-		if str(s.get("cond", "")) != "":
-			send["cond"] = str(s.cond)
 		if send.get("rolls") is Array:
 			send.rolls.append(CombatLog.roll(str(s.get("name", "charge")), c.text, "", false, true))
 	else:
 		send.dmg = maxi(0, int(send.dmg) - int(c.get("delta", 0)))
 		send.type = str(c.get("type_was", send.get("type", "")))
 		send["by"] = c.get("by_was", {})
-		send.erase("cond")
 		if send.get("rolls") is Array:
 			send.rolls = (send.rolls as Array).filter(func(x): return not (x is Dictionary and str(x.get("t", "")).begins_with(str(s.get("name", "charge")) + " ")))
+	if on and str(s.get("cond", "")) != "":  # (an elephant's Gore: that and no dice)
+		send["cond"] = str(s.cond)
+	elif str(s.get("cond", "")) != "":
+		send.erase("cond")
 	c.on = on
 
 # Under the roll: the charge's dice and the condition, and its chip (× takes it off; + puts it on).
@@ -1711,7 +1712,7 @@ static func _charge_rows(mv, state: Dictionary) -> Control:
 		if s.has("rec"):
 			v.add_child(K.L("Then a %s save, DC %d, or %s" % [str(s.rec.ab).to_upper(), int(s.rec.dc), MonsterSaves.short(s.rec)], t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		if str(s.get("then", "")) != "":
-			v.add_child(K.L("If %s is Prone: one %s attack at them, as a bonus action" % [who if who != "" else "the target", str(s.then)], t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+			v.add_child(K.L(("If %s is Prone: one %s attack at them, as a bonus action" if s.has("rec") else "One %s attack at %s now, with this one") % ([who if who != "" else "the target", str(s.then)] if s.has("rec") else [str(s.then), who if who != "" else "the target"]), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		if str(s.get("cond", "")) != "":
 			v.add_child(K.L("%s is %s" % [who if who != "" else "The target", str(s.cond)], t.fb, 15, t.text))
 	if state.has("sent"):
@@ -2067,6 +2068,10 @@ static func dmg_now(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 			out[0] = d
 		elif str(s.do) == "extra":
 			out.append(d)
+	# 2014's bugbear: "9 (2d6 + 2) piercing damage in melee or 5 (1d6 + 2) piercing damage at range".
+	var thrown := RegEx.create_from_string("in melee or \\d+ \\((\\d+d\\d+) \\+ (\\d+)\\) \\w+ damage at range").search(str(a.get("desc", "")))
+	if thrown != null and out.size() and str(tk.get("target", "")) != "" and _thrown_now(mv, tk, a):
+		out[0].dice = "%s+%s" % [thrown.get_string(1), thrown.get_string(2)]
 	# 2014's Surprise Attack (bugbear, doppelganger): "hits it with an attack during the first round of
 	# combat, the target takes an extra 7 (2d6) damage from the attack", of the attack's own kind.
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
@@ -2556,6 +2561,8 @@ static func _grab_row(mv, tk: Dictionary, send: Dictionary, net, to_name: String
 # own Failed (a succubus's kiss: Saved too). core/table_net.gd _lowered does it.
 static func _lowers(h: Dictionary, send: Dictionary, failed: bool) -> void:
 	var goes: Dictionary = send.get("goes", {})
+	if goes.get("put", {}).has("zero"):
+		h["zero"] = goes.put.zero  # (a bite with a save: with the save, its damage does it)
 	var low: Dictionary = goes.get("put", {}).get("drain", {})
 	if low.is_empty() and not goes.has("rec") and not send.has("roll"):
 		low = send.get("rec", {}).get("drain", {})
@@ -2668,6 +2675,8 @@ static func save_with(_mv, _state: Dictionary, a: Dictionary) -> Dictionary:
 		var later := TurnHarm.lasting(a)
 		if str(later.get("tie", "")) in ["Burning", "Attached"]:
 			p["harm"] = later  # a fire elemental's touch, a stirge
+		if MonsterSaves.zero(a).size():
+			p["zero"] = MonsterSaves.zero(a)  # 2024's phase spider
 		return {} if p.is_empty() else {"put": p}
 	var out := {"rec": rec, "dmg": 0, "type": str(rec.get("type", ""))}
 	if str(rec.get("dice", "")) != "":
@@ -2686,6 +2695,8 @@ static func save_with(_mv, _state: Dictionary, a: Dictionary) -> Dictionary:
 static func save_lines(t: Dictionary, goes: Dictionary, _who: String, rolls: Array, whose := "") -> Array:
 	if goes.has("put") and goes.put.has("drain"):
 		return [["Their " + MonsterSaves.drain_words(goes.put.drain).replace("down by", "goes down by"), 13, t.text]]
+	if goes.get("put", {}).has("zero"):
+		return [[_zero_said(goes.put), 13, t.text]]
 	if goes.has("put"):
 		var on: Array = (goes.put.get("conds", []) as Array) + ([goes.put.harm.tie] if goes.put.has("harm") else [])
 		return [["Puts on: %s%s" % [" and ".join(on), _put_time(goes.put) + (", escape DC %d" % int(goes.put.esc) if int(goes.put.get("esc", 0)) > 0 else "")], 13, t.text]]
@@ -2693,11 +2704,16 @@ static func save_lines(t: Dictionary, goes: Dictionary, _who: String, rolls: Arr
 		return []
 	var r: Dictionary = goes.rec
 	var out := [["Then a %s save, DC %d, or %s" % [str(r.ab).to_upper(), int(r.dc), MonsterSaves.short(r)], 14, t.text]]
+	if r.has("zero"):
+		out.append([_zero_said(r), 13, t.text])
 	if int(goes.get("dmg", 0)) > 0:
 		var said := "%s = %d %s" % [str(goes.text), int(goes.dmg), str(goes.type)]
 		out.append(["The save's damage: %s%s" % [said, " (%s)" % whose if whose != "" else ""], 13, t.text2])
 		rolls.append(CombatLog.roll("on a failed save", said, "", false, true))
 	return out
+
+static func _zero_said(r: Dictionary) -> String:
+	return MonsterSaves.ZERO_SAID % load("res://core/clock.gd").long(int(r.zero.secs))
 
 # A hit that grapples (core/monster_saves.gd grab), at the one it was rolled at: what the DM should know, and out of goes
 # what doesn't come of it: too big for it, immune, or its words say no while it holds another ("if the devil isn't
@@ -2743,6 +2759,10 @@ static func _grab_lines(mv, tk: Dictionary, state: Dictionary, goes: Dictionary,
 	return out
 
 static func _put_time(p: Dictionary) -> String:
+	if p.has("free"):
+		return ". To get free: an action, a DC %d STR check" % int(p.free)
+	if int(p.get("secs", 0)) > 0:
+		return " for %s" % load("res://core/clock.gd").long(int(p.secs))
 	if str(p.get("till", "")) != "":
 		return " until the %s of its next turn" % str(p.till)
 	return " until the end of the target's next turn" if int(p.get("left", 0)) == 1 else ""
@@ -2805,6 +2825,12 @@ static func _put_on(net, tk: Dictionary, p: Dictionary, to_id: String, hit_id: S
 		var op := {"op": "cond", "id": to_id, "n": str(c), "on": true, "uid": hit_id, "who": str(tk.get("id", ""))}
 		if again:
 			op["quiet"] = true
+		if p.has("free"):  # on their phone, in words
+			op["why"] = "%s (to get free: an action, a %sSTR check)" % [str(p.web), "" if load("res://ui/save_call.gd").hides_dc() else "DC %d " % int(p.free)]
+		if int(p.get("secs", 0)) > 0:
+			op["secs"] = int(p.secs)
+			if not p.has("ab"):  # (no save of theirs that told them)
+				op["why"] = str(tk.get("name", "")).left(40)
 		if c != "Prone":
 			if int(p.get("left", 0)) > 0:
 				op["left"] = int(p.left) + (1 if int(p.left) == 1 and str(net.fight.get("cur", "")) == to_id else 0)  # hit on its own turn: not this one's end
