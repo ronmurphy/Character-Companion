@@ -836,7 +836,7 @@ func _toggle(text: String, on: bool, col: Color, fn: Callable, icon := "") -> Co
 
 func _info_sheet(title: String, col: Color, text: String, buttons: Array) -> Control:
 	var v := K.VB(10)
-	v.add_child(K.L(title, t.fh, 20, col))
+	v.add_child(K.L(title, t.fh, 20, col, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))  # (a 2024 steed's name is longer than a phone is wide)
 	v.add_child(K.L(text, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	# Three buttons: the first gets its own row (the long "Roll CON save +2"), the rest share one. One with a fourth
 	# thing in it (true) has a row of its own too.
