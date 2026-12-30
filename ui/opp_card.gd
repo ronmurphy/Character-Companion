@@ -259,7 +259,9 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 		K.L(("%s is leaving %s's reach" % [mover, foe]) if dm else ("%s is leaving your reach" % mover), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]))]))
 	if dm and q.get("quiet", false) == true:
 		v.add_child(K.L("They can't see it, so they weren't told, and their move went on.", t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	v.add_child(K.L(("Its reaction. Attack %s with:" % mover) if dm else "Uses your reaction. Attack with:", t.fb, 14, t.text2))
+	if dm and str(q.get("steed_id", "")) != "":
+		v.add_child(_whom(mover))
+	v.add_child(K.L("Its reaction. Attack with:" if dm and str(q.get("steed_id", "")) != "" else ("Its reaction. Attack %s with:" % mover) if dm else "Uses your reaction. Attack with:", t.fb, 14, t.text2))
 	# The attacks scroll when there are more than the screen has room for (a phone on its side
 	# fits two or three): Let it go stays in sight (_fit).
 	_list = K.VB(10)
@@ -303,6 +305,37 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 	modulate.a = 0.0
 	create_tween().tween_property(self, "modulate:a", 1.0, 0.2)
 	return true
+
+# 2014, on a steed: "the attacker can target you or the mount" (core/steed.gd opp_who). A tap picks who the attack goes at.
+func _whom(rider: String) -> Control:
+	var row := K.HB(8)
+	var chips := []
+	var two := [[rider, str(q.get("mover_id", ""))], [str(q.get("steed", "The steed")), str(q.steed_id)]]
+	for k in 2:
+		var l := K.L(two[k][0], t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true})
+		var p := K.P({"fill": Color(t.text, 0.06), "radius": 12, "border": t.accent, "bw": 1.5}, l, [12, 9, 12, 9])
+		p.name = "OppWhom%d" % k
+		p.mouse_filter = Control.MOUSE_FILTER_STOP
+		chips.append([p, l])
+		row.add_child(K.expand(p))
+	var show_it := func():
+		for k in 2:
+			var on: bool = str(q.mover_id) == two[k][1]
+			var m: ShaderMaterial = chips[k][0].get_child(0).material
+			m.set_shader_parameter("fill", Color(t.accent, 0.16) if on else Color(t.text, 0.04))
+			m.set_shader_parameter("fill2", Color(t.accent, 0.16) if on else Color(t.text, 0.04))
+			m.set_shader_parameter("border", t.accent if on else Color(t.text2, 0.4))
+			chips[k][1].label_settings.font_color = t.accent if on else t.text2
+			chips[k][1].text = ("✓ " if on else "") + two[k][0]
+	for k in 2:
+		K.on_tap(chips[k][0], func():
+			if not _sent and _picked == "":
+				q["mover"] = two[k][0]
+				q["mover_id"] = two[k][1]
+				show_it.call())
+		chips[k][0].mouse_filter = Control.MOUSE_FILTER_STOP
+	show_it.call()
+	return K.VB(6, [K.L("On a steed: who does it go at?", t.fb, 14, t.text2), row])
 
 func _ready() -> void:
 	_wide()

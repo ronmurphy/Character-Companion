@@ -82,7 +82,8 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Mounting costs half the speed; the DC 10 save to stay on; the mount's turn and its three actions | p. 99 | p. 15–16 | Only Find Steed, and only its speed (`core/steed.gd ride`) |  | **partly**: Ride and Get off cost no movement; no DC 10 DEX save when moved or knocked Prone; the mount's Dash, Disengage and Dodge aren't offered; no mount but Find Steed's. [L · sometimes · mounts] |
+| Mounting costs half the speed; the DC 10 save to stay on; the mount's turn and its three actions | p. 99 | p. 15–16 | `core/steed.gd` (turn_ride, why_not, left, opp_who), `ui/turn_ui.gd` _steed_chips, `ui/sheet.gd` _hold_on | `ride_check` | **right** for Find Steed's (2026-12-29). The steed pushed or knocked Prone is said on its card by its rider. |
+| Any other mount: a bought horse, a friend's beast; a mount knocked Prone pays to get up | p. 99 | p. 15 |  |  | **missing**: Only Find Steed's steed can be ridden; one knocked Prone gets up free. [M · sometimes · mounts] |
 | Underwater: melee and ranged disadvantage, resistance to fire | p. 99 | p. 16 |  |  | **missing**: A DM's "underwater" switch for the map: weapon attacks at disadvantage by weapon and swim speed, ranged ones miss past normal range, resistance to fire. [M · rare] |
 
 ## What's left, the ones a table meets most often first

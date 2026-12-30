@@ -311,6 +311,8 @@ static func at(net, tk: Dictionary, ab: String, how := {}) -> Dictionary:
 	if net != null and net.in_fight():
 		var e: Dictionary = load("res://core/fight.gd").entry(net.fight, str(tk.get("id", "")))
 		conds = e.get("conds", [])
+		if e.is_empty() and tk.get("steed", false) == true:
+			conds = load("res://ui/dm_card.gd")._fight_conds(net, str(tk.get("id", "")))  # a steed's own Dodge
 		h["fight"] = not e.is_empty()
 		h["staggered"] = load("res://core/fight.gd").staggered(e)
 		h["withered"] = load("res://core/fight.gd").mast_by(e, "Wither")

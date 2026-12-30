@@ -45,6 +45,7 @@ const Grapple := preload("res://core/grapple.gd")
 const Fits := preload("res://core/fits.gd")
 const MoreFold := preload("res://ui/more_fold.gd")
 const Edition := preload("res://core/edition.gd")
+const Steed := preload("res://core/steed.gd")
 const Rewards := preload("res://core/rewards.gd")
 const Loot := preload("res://core/loot.gd")
 const Bodies := preload("res://core/bodies.gd")
@@ -2088,7 +2089,10 @@ func _brutal_chip(tu: Dictionary, short := false) -> Control:
 	return c
 
 # How far the player may still move this turn, in feet, in the mode chosen (walk or fly).
+# On your steed: how far it may still go (core/steed.gd left), its feet apart from yours.
 static func move_left(tu: Dictionary, kit: Dictionary, ch := {}) -> Array:
+	if Steed.riding(ch):
+		return Steed.left(tu, kit, ch)
 	if str(tu.get("aim", "")) != "":
 		return [0, 0]  # Steady Aim: "your Speed is 0 until the end of the current turn"
 	if not ch.is_empty() and Play.speed_zero(ch) != "":
@@ -2445,7 +2449,19 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 	var ml := move_left(tu, kit, ch)
 	var left: int = ml[0]
 	var allowed: int = ml[1]
-	var head := K.HB(6, [K.expand(K.L("Move", t.fb, 11, t.text2))])
+	var riding: bool = Steed.riding(ch)
+	var head := K.HB(6, [K.expand(K.L("Move" if not riding else "On your steed", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true} if _narrow and riding else {}))])
+	if riding:
+		var face := TextureRect.new()
+		var art := "res://art/monsters/%s.png" % str(Steed.of(ch).get("art", ""))
+		face.texture = load(art) if ResourceLoader.exists(art) else null
+		face.visible = face.texture != null
+		face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		face.custom_minimum_size = Vector2(16, 16) * K.S
+		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		head.add_child(face)
+		head.move_child(face, 0)
 	# Climb and Swim, both years: each foot costs one more, unless they have that speed: then it's what counts
 	# (core/table_net.gd climbs). A new turn walks again. They're under More › unless one is on, you have that speed, or the
 	# DM says there's water or climbing here (core/fits.gd ways); without a map nobody can say, so they show.
@@ -2479,7 +2495,7 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 	var bar := K.bar(float(left) / maxf(1.0, allowed), Color(t.text2, 0.22), Color("#5a96e6"), 14.0)
 	bar.custom_minimum_size.x = 0.0 if _narrow else 150 * K.S
 	var txt := K.L("%d of %d ft left" % [left, allowed], t.fb, 12, t.text)
-	var reset := K.L("↺ Reset", t.fb, 12, t.accent if int(tu.get("moved", 0)) > 0 else Color(t.text2, 0.5))
+	var reset := K.L("↺ Reset", t.fb, 12, t.accent if int(tu.get("moved", 0)) > 0 or Steed.moved(tu) > 0 else Color(t.text2, 0.5))
 	reset.mouse_filter = Control.MOUSE_FILTER_STOP
 	reset.tooltip_text = "Back to where your turn started, with all your movement"
 	K.on_tap(reset, _reset_move)
@@ -2500,11 +2516,14 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 			if left >= half:
 				_stand_up(half))
 		extras.add_child(su)
-	elif not ch.is_empty() and Play.immune_to(ch, "Prone") == "" and (allowed > 0 or Bonus.rules(ch) != "2024"):  # 2024: "you can't do so if your Speed is 0"
+	elif not ch.is_empty() and not riding and Play.immune_to(ch, "Prone") == "" and (allowed > 0 or Bonus.rules(ch) != "2024"):  # 2024: "you can't do so if your Speed is 0"
 		var dp := _chip("Drop prone · free", _drop_prone, false, 12)
 		dp.name = "DropProne"
 		dp.tooltip_text = "No action and no movement. Getting up again takes half your speed"
 		extras.add_child(dp)
+	if not Steed.of(ch).is_empty():
+		for c in _steed_chips(tu, riding):
+			extras.add_child(c)
 	for lg in _let_go_chips():
 		extras.add_child(lg)
 	if extras.get_child_count():
@@ -2521,9 +2540,60 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 		K.on_tap(p, func():
 			if str(net.shared_file) != "" and _walk_on_map():
 				return
-			tu.moved = 0 if int(tu.get("moved", 0)) > 0 else allowed
+			if Steed.riding(ch):
+				Steed.part(tu).moved = 0 if Steed.moved(tu) > 0 else allowed
+			else:
+				tu.moved = 0 if int(tu.get("moved", 0)) > 0 else allowed
 			net.turn_changed.emit())
 	return p
+
+# The steed on the turn bar (core/steed.gd; the user's pick, mockups/shots/app/steed-actions-options.jpg). On it: its own
+# three actions, one a turn, beside yours, and Get off; beside it: Ride it. Getting on or off takes half your own speed.
+func _steed_chips(tu: Dictionary, riding: bool) -> Array:
+	var sh = _sheet()
+	var out := []
+	if riding:
+		var done := Steed.act(tu)
+		var row := K.HB(6)
+		for a in Steed.ACTS:
+			var c := _chip(a + (" ✓" if a == done else ""), _steed_act.bind(a), a == done, 12)
+			c.name = "Steed" + a
+			c.tooltip_text = {"Dash": "It can go its speed once more this turn", "Disengage": "Its moves draw no opportunity attacks this turn",
+				"Dodge": "Attacks on your steed have disadvantage till your next turn"}[a] + ". Its own action, beside yours"
+			if done != "" and a != done:
+				c.modulate = Color(1, 1, 1, 0.45)
+			row.add_child(c)
+		out.append(row)
+	if sh == null:
+		return out
+	var gap: int = sh._steed_gap()
+	if not riding and gap > 1:
+		return out  # too far to get on
+	var why := Steed.why_not(ch, tu, not riding, gap)
+	var on := _chip(("Get off · %d ft" if riding else "Ride your steed · %d ft") % Steed.cost(ch), sh._steed_ride.bind(not riding), false, 12)
+	on.name = "SteedRide"
+	on.tooltip_text = why if why != "" else "Half your own speed. Your steed's steps are its own"
+	if why != "":
+		on.modulate = Color(1, 1, 1, 0.45)
+	out.append(on)
+	return out
+
+# Its action: one a turn. A tap on the one it took takes it back (a Dash once its extra feet are used stays).
+func _steed_act(what: String) -> void:
+	var tu: Dictionary = net.my_turn()
+	if tu.is_empty() or not Steed.riding(ch):
+		return
+	var was := Steed.act(tu)
+	if was != "" and was != what:
+		net.say("turn", "Your steed has one action a turn: it took %s. Tap that to take it back." % was, 4.0)
+		return
+	if was == "Dash" and Steed.moved(tu) > int(Steed.left(tu, _turn_kit(), ch)[1]) / 2:
+		net.say("turn", "It has used its Dash's feet already. Reset the move first.", 4.0)
+		return
+	Steed.part(tu).act = "" if was == what else what
+	if what == "Dodge":
+		net.steed_dodge(was != what)
+	net.turn_changed.emit()
 
 # "Let go of Kenny": whoever this player holds, before walking off without them (dragging costs double;
 # core/reminders.gd step_cost). Letting go takes no action.
@@ -2565,6 +2635,11 @@ func _reset_move() -> void:
 		else:
 			load("res://ui/table_map.gd").put_back(net, Vector2i(int(tu.from[0]), int(tu.from[1])))  # the phone's upright map
 	tu.moved = 0
+	var sq: Array = Steed.turn_reset(ch, tu)
+	if sq.size() == 2:  # got on it this turn: it's back where it stood
+		net.summon_put(str(Steed.of(ch).id), str(Steed.of(ch).get("name", "Steed")), int(sq[0]), int(sq[1]))
+	if not Steed.of(ch).is_empty():
+		_bonus_saved()
 	# Stood up from prone this turn: prone again, with the feet back (_stand_up). Dropped by choice: up again.
 	if int(tu.get("stood", 0)) > 0 or tu.get("dropped", false):
 		Play.set_condition(ch, "Prone", not tu.get("dropped", false))
@@ -2629,12 +2704,15 @@ func _action_list() -> void:
 	if _sheet() != null:  # (the aim and the roll are the sheet's)
 		for what in ["Grapple", "Shove"]:
 			put.call(near.touch and Fits.holds(ch, comp), what + " ›", "Hold a creature beside you: it can't move" if what == "Grapple" else "Push a creature beside you 5 ft away, or knock it prone", _grapple.bind(what), "attack")
+	var on_steed := Steed.riding(ch)
 	for a in ["Dash", "Disengage", "Dodge", "Help", "Hide", "Ready", "Search"] + (["Influence", "Study"] if y24 else []):
 		var said: String = {"Disengage": "Your moves draw no opportunity attacks this turn", "Dodge": "Attacks on you have disadvantage till your next turn",
 			"Help": "Give a friend advantage on an attack or a check", "Hide": "Roll your Stealth, out of their sight", "Ready": "Act later, when something you wait for happens",
 			"Search": "Look for something: a Wisdom check" if y24 else "Look for something: Perception or Investigation", "Influence": "Talk a creature into something: the DM answers",
 			"Study": "Work something out: an Intelligence check"}.get(a, "")
-		var fits: bool = a == "Dash" or (a == "Disengage" and near.reach) or (a == "Hide" and Fits.trained(comp, "stealth"))
+		if on_steed and a in ["Dash", "Disengage"]:
+			said = "Your own feet, for after you get off. Your steed has its own Dash" if a == "Dash" else "Your own steps only. Your steed has its own Disengage"
+		var fits: bool = (a == "Dash" and not on_steed) or (a == "Disengage" and near.reach and not on_steed) or (a == "Hide" and Fits.trained(comp, "stealth"))
 		if a == "Help" and net.in_fight() and not net.my_entry().is_empty():
 			put.call(fits, "Help ›", said, _help_list, "action")  # an ally's advantage
 		elif a == "Ready":
@@ -5053,6 +5131,7 @@ func _end_turn() -> void:
 		parts.append(str(d).trim_prefix("Bonus: "))
 	if int(tu.get("moved", 0)) > 0:
 		parts.append("moved %d ft" % int(tu.moved))
+	parts.append_array(Steed.turn_said(tu, ch))
 	if tu.get("dsave") is Dictionary:
 		parts.append("death save %d, %s" % [int(tu.dsave.get("d", 0)), str(tu.dsave.get("said", ""))])
 	var who := str(net.my_entry().get("name", "?"))

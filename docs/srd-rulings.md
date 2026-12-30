@@ -199,6 +199,14 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **A monster's grapple** holds as far as the attack that made it reaches (a kraken's, 30 ft), never less than where the two stood.
 - **On Find Steed's steed** the speeds are its own, not its rider's (plate, load, tiredness, a friend's Haste). 2014: your own spells on
   you (Haste, Longstrider, Fly) reach it too, whenever you cast them; 2024 says nothing of the kind, so none do.
+- **Riding** (Mounted Combat, 2026-12-29; `core/steed.gd`): getting on or off takes half the rider's own walking speed, on their
+  turn in a fight; the steed's feet and its one action (Dash, Disengage, Dodge) are counted apart from theirs. 2014: "once during
+  your move", so on or off once a turn; 2024 doesn't say once. "On, no feet: the DM's word" is for a ride everyone forgot.
+- **Knocked Prone while riding**, the DC 10 DEX save made: they keep their seat, so they aren't Prone. The books say what a
+  failure does, not this. Stunned, Paralyzed or Unconscious the save fails by itself.
+- **An opportunity attack on a ridden steed's move:** 2014 says the attacker "can target you or the mount". 2024 has no such line,
+  and nobody draws one when "moved without using your movement", so it's the steed only. Its Disengage stops it, the rider's doesn't.
+  An invisible rider's steed is still seen.
 - **The size that counts** for grapples, pushes, carrying and squeezing past is the one now: Enlarge, Reduce, their potions, Wild Shape and Large Form in it.
 - **Slowed by two different things (2024):** the Slow mastery's 10 ft at most is said of weapons, so Ray of Frost and a goliath's Frost's Chill come on top, once each.
 - **2024's Weakened, "subtracts 1d8 from all its damage rolls":** each Magic Missile dart and each Scorching Ray is a roll of its own, so each loses a die. Empowered Spell's new dice keep the one that was taken off.

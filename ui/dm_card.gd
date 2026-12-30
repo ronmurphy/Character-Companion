@@ -3023,7 +3023,8 @@ static func _fight_conds(net, id: String) -> Array:
 	for x in net.fight.get("list", []):
 		if str(x.get("id", "")) == id:
 			return (x.get("conds", []) as Array).map(func(c): return str(c.get("n", ""))).filter(func(n): return n != "Invisible" or not Fight.lit(x))  # (Faerie Fire, Starry Wisp)
-	return []
+	var tk: Dictionary = net.table_token(id)  # a player's steed isn't in the turn order: its Dodge is on its token
+	return ["Dodging"] if tk.get("steed", false) == true and str(tk.get("dodge", "")) == str(net.fight.get("id", "-")) else []
 
 # The players' Help that a DM token's attack on aim uses (core/fight.gd help_got's), {} when none.
 static func help_on(mv, net, tk: Dictionary, aim: String) -> Dictionary:

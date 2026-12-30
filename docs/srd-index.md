@@ -2,7 +2,7 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1600 rules: 1214 done, 224 at the table (nothing to build), 162 left. 88% done.**
+**1601 rules: 1215 done, 224 at the table (nothing to build), 162 left. 88% done.**
 
 ## What's left, the ones a table meets most first
 
@@ -26,6 +26,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Crafting: half the price, a day for each 10 gp** (missing, medium, with: crafting): 2024: make an item for half its price, a day for each 10 gp, by the clock, with the tool's proficiency. [07-equipment](srd/07-equipment.md)
 - [ ] **Travel pace: feet, miles, what each does** (missing, medium): A travel card for the DM: Slow, Normal or Fast, the miles an hour and a day, what each does (Stealth, Perception), and the clock moved by it. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
 - [ ] **A lowered hit point maximum or score comes back** (partly, medium): A lowered ability score (a shadow's Strength Drain) isn't kept, so the player lowers it and a rest doesn't bring it back. [08-checks-exploring-resting](srd/08-checks-exploring-resting.md)
+- [ ] **Any other mount: a bought horse, a friend's beast; a mount knocked Prone pays to get up** (missing, medium, with: mounts): Only Find Steed's steed can be ridden; one knocked Prone gets up free. [09-combat](srd/09-combat.md)
 - [ ] **Breaking objects: AC and hit points by material and size; damage threshold** (missing, medium, with: objects): Objects have no AC, hit points, damage threshold or immunity to poison and psychic; a door has a DC only, so it can't be attacked. [11-conditions-glossary](srd/11-conditions-glossary.md)
 - [ ] **Pace itself: Fast, Normal, Slow** (missing, medium, with: travel): No Fast, Normal or Slow pace: nothing gives miles by hour and day or what each does (Perception, Survival, Stealth); the DM moves the clock by hand. [12-dms-part](srd/12-dms-part.md)
 - [ ] **AC by material: 11, 13, 15, 17, 19, 21, 23** (missing, medium, with: objects): No AC by material (cloth 11 to adamantine 23) for a door or an object. [12-dms-part](srd/12-dms-part.md)
@@ -43,7 +44,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Shapechanger, Shape-Shift (23 · 22)** (partly, medium): Its forms are blocks of their own; there's no way to change a token on the map to another form's block and keep its hit points, conditions and place in the fight. [14-monsters](srd/14-monsters.md)
 - [ ] **Phantom Steed** (missing, medium, with: summon tokens): No horse token to ride: a riding horse at 100 ft for an hour, that ends when it takes damage (2014 also by an action). [spells-3](srd/spells-3.md)
 - [ ] **Sleet Storm** (partly, medium, with: darkness): Prone, the lost concentration and whoever came in later are done at a turn's start; still lacking: the save as one enters the area mid-turn, its ground as difficult terrain, and being heavily obscured in it. [spells-3](srd/spells-3.md)
-- [ ] **Mounting costs half the speed; the DC 10 save to stay on; the mount's turn and its three actions** (partly, large, with: mounts): Ride and Get off cost no movement; no DC 10 DEX save when moved or knocked Prone; the mount's Dash, Disengage and Dodge aren't offered; no mount but Find Steed's. [09-combat](srd/09-combat.md)
 - [ ] **Animate Dead** (missing, large, with: summon tokens): The cast makes no skeleton or zombie token (two more a slot level) under the caster's orders, and the 24 hours of control and its renewal aren't kept. [spells-3](srd/spells-3.md)
 - [ ] **Polymorph** (partly, large, with: beast shape): The save and words are right; a player (or a creature) made a beast doesn't get its stat block, attacks, hit points and token: open the Wild Shape list by CR for whoever it's cast on, no use spent, and end it at 0 HP (2014) or no temporary HP (2024). [spells-4](srd/spells-4.md)
 - [ ] **Wall of Fire** (partly, large, with: wall on the map): Everyone it appears on is ticked now, not one; the players too, each with their own save (2026-12-27); still lacking: the line or ring placed and drawn on the map. [spells-4](srd/spells-4.md)
@@ -770,11 +770,11 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [9. Combat](srd/09-combat.md)
 
-46 done, 0 at the table, 4 left.
+47 done, 0 at the table, 4 left.
 
 - [ ] Squeezing
 - [ ] A monster both resistant and vulnerable
-- [ ] Mounting costs half the speed; the DC 10 save to stay on; the mount's turn and its three actions
+- [ ] Any other mount: a bought horse, a friend's beast; a mount knocked Prone pays to get up
 - [ ] Underwater: melee and ranged disadvantage, resistance to fire
 - [x] Rounds and turns
 - [x] Initiative: a DEX check, one roll for identical creatures; 2024 stat blocks have their own bonus
@@ -822,6 +822,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Monsters die at 0 HP, the DM may choose otherwise
 - [x] Knocking out: 2014 Unconscious and stable; 2024 1 HP, Unconscious, a Short Rest
 - [x] Temporary HP: lost first, never added together, gone after a Long Rest
+- [x] Mounting costs half the speed; the DC 10 save to stay on; the mount's turn and its three actions
 
 ## [10. How spellcasting works](srd/10-spellcasting.md)
 

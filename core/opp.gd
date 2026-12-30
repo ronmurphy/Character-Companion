@@ -9,6 +9,7 @@ const Monsters := preload("res://core/monsters.gd")
 const MP := preload("res://core/map_photo.gd")
 const Reminders := preload("res://core/reminders.gd")
 const Walls := preload("res://core/walls.gd")
+const Steed := preload("res://core/steed.gd")
 
 const WAIT_MS := 90000  # an answer this late isn't waited for
 
@@ -21,14 +22,23 @@ static func _span(tk: Dictionary) -> int:
 static func is_monster(tk: Dictionary) -> bool:
 	return str(tk.get("art", "")) != "" and not tk.get("me", false) and str(tk.get("owner", "")) == "" and not tk.has("of")  # of: a player's (a steed)
 
-# My token goes by a walk of its own on this turn (or one I readied): not a teleport, not after a Disengage.
+# My token goes by a walk of its own on this turn (or one I readied): not a teleport, not after a Disengage: my steed's while
+# I ride it, as it's the steed that moves (core/steed.gd).
 static func my_walk(net) -> bool:
 	return (net.jump_now().is_empty() if net.is_my_turn() else net.jump_now().get("walk", false)) \
-		and not load("res://core/bonus.gd").did(net.my_turn().get("did", []), "Disengage")
+		and not (Steed.act(net.my_turn()) == "Disengage" if Steed.riding(net.ch) else load("res://core/bonus.gd").did(net.my_turn().get("did", []), "Disengage"))
+
+# The steed under me as this is asked of my own token, {} afoot (or with no token of its own).
+static func mount(net, tk: Dictionary) -> Dictionary:
+	if net == null or tk.has("of") or not (tk.get("me", false) or str(tk.get("owner", "")) == str(net.my_id())) or not Steed.riding(net.ch):
+		return {}
+	return net.table_token(str(Steed.of(net.ch).get("id", "")))
 
 # Flyby ("when it flies out of an enemy's reach": not while it's Prone) and 2024's Agile: no opportunity attack.
 # me: this device's own token.
 static func slips_by(net, tk: Dictionary, me: bool) -> bool:
+	if me and not mount(net, tk).is_empty():
+		return false  # the steed's own steps: none of its kinds has either
 	var st := Monsters.of(tk)
 	var down: bool = net != null and net.in_fight() and "Prone" in _conds(net, str(tk.get("id", "")))
 	if me:  # a druid as an owl: the shape's own (a shape keeps the beast's traits, both years)
@@ -80,7 +90,8 @@ static func able(net, rec: Dictionary, tk: Dictionary, how := {}) -> Array:
 	# 2024's hidden is Invisible too, but one whose passive Perception finds them sees them: judged one by one below.
 	var id := str(tk.get("id", ""))
 	var hidden: bool = how.get("mine", false) and load("res://core/hide.gd").only(net.ch)
-	if ("Invisible" in _conds(net, id) and not hidden) or load("res://ui/fx/map_shade.gd").veiled(tk):
+	var ridden: bool = how.get("mine", false) and not mount(net, tk).is_empty()  # the steed is what they see
+	if ("Invisible" in _conds(net, id) and not hidden and not ridden) or load("res://ui/fx/map_shade.gd").veiled(tk):
 		return []
 	if slips_by(net, tk, how.get("mine", false) or tk.get("me", false)):
 		return []
@@ -98,7 +109,7 @@ static func able(net, rec: Dictionary, tk: Dictionary, how := {}) -> Array:
 			continue
 		if oid in held or oid == id or (net.role == "host" and not net.present(o)):
 			continue
-		if hid > 0 and is_monster(o) and load("res://core/hide.gd").from(hid, o, _conds(net, oid)):
+		if hid > 0 and not ridden and is_monster(o) and load("res://core/hide.gd").from(hid, o, _conds(net, oid)):
 			continue  # hidden from this one (both years)
 		if o.has("of") or (o.has("hp") and int(o.hp) <= 0) or reacted(net, o, used) or away.has(oid) or (how.has("down") and how.down.call(o) != ""):
 			continue
@@ -140,7 +151,7 @@ static func leaving(net, rec: Dictionary, tk: Dictionary, was: Vector2i, to: Vec
 	while steps.is_empty() and at != to:
 		at += Vector2i(signi(to.x - at.x), signi(to.y - at.y))
 		path.append(at)
-	var n := _span(tk)
+	var n := _span(mount(net, tk)) if mine and not mount(net, tk).is_empty() else _span(tk)
 	# Forceful Blow's free feet: what it leaves within them isn't asked; the rest of the same drag is.
 	var free := 0
 	if mine and net.free_walk():
@@ -189,8 +200,13 @@ static func ask(net, tk: Dictionary, f: Dictionary, quiet := false) -> String:
 		return ""
 	var o: Dictionary = f.foe
 	var id := "opp%d-%s" % [Time.get_ticks_msec(), str(o.get("id", ""))]
-	net.opp_ask(str(f.dev), {"id": id, "mover": str(tk.get("name", "?")), "mover_id": str(tk.get("id", "")), "mover_art": str(tk.get("art", "")),
-		"foe": str(o.get("name", "?")), "foe_id": str(o.get("id", "")), "foe_art": str(o.get("art", ""))}.merged({"at": [f.at.x, f.at.y]} if f.has("at") else {}).merged({"quiet": true} if quiet else {}))
+	var who := {"mover": str(tk.get("name", "?")), "mover_id": str(tk.get("id", "")), "mover_art": str(tk.get("art", ""))}
+	var under := mount(net, tk)
+	if not under.is_empty():  # on a steed: 2014's attacker picks one of the two, 2024's has the steed only (Steed.opp_who)
+		var its := {"steed": "%s's steed" % who.mover, "steed_id": str(under.get("id", "")), "steed_art": str(under.get("art", ""))}
+		who = who.merged(its) if Steed.opp_who(net.ch) == "either" else {"mover": its.steed, "mover_id": its.steed_id, "mover_art": its.steed_art}
+	net.opp_ask(str(f.dev), who.merged({"id": id,
+		"foe": str(o.get("name", "?")), "foe_id": str(o.get("id", "")), "foe_art": str(o.get("art", ""))}).merged({"at": [f.at.x, f.at.y]} if f.has("at") else {}).merged({"quiet": true} if quiet else {}))
 	return id
 
 # ---------- the upright phone's own move: no map to keep the wait, so the table does (net.opp_walk) ----------

@@ -135,3 +135,115 @@ static func speeds(ch: Dictionary) -> Array:
 # Riding now: its record is in play (a long rest, or End in Status, takes it off).
 static func riding(ch: Dictionary) -> bool:
 	return not of(ch).is_empty() and U.ag(_st(ch), "itemsOn").any(func(r): return r is Dictionary and str(r.get("kind", "")) == "mount")
+
+# ---------- riding in a fight ("Mounted Combat": SRD 5.1 p. 99, SRD 5.2.1 p. 15; docs/srd-rulings.md, "Riding") ----------
+# The turn's record (core/table_net.gd my_turn) keeps the steed's part by itself, so its feet and its action don't use up its
+# rider's: tu.steed {moved, act: "" or one of ACTS}; tu.rode: got on or off this turn; tu.ride0 {on, sq}: as the turn began,
+# for Reset. The rider's own stay where they were (tu.moved, tu.dash): getting on or off is paid from those.
+const ACTS := ["Dash", "Disengage", "Dodge"]  # "it has only three action options", both years
+
+static func part(tu: Dictionary) -> Dictionary:
+	if not (tu.get("steed") is Dictionary):
+		tu["steed"] = {"moved": 0, "act": ""}
+	return tu.steed
+
+static func act(tu: Dictionary) -> String:
+	return str(U.dg(tu, "steed").get("act", ""))
+
+static func moved(tu: Dictionary) -> int:
+	return int(U.dg(tu, "steed").get("moved", 0))
+
+# How far it may still go this turn, [left, of]: its own speed (kit: core/fight.gd turn_kit's, the steed's while you ride),
+# twice with its Dash. Held or webbed, you hold it back with you.
+static func left(tu: Dictionary, kit: Dictionary, ch: Dictionary) -> Array:
+	if load("res://core/play.gd").speed_zero(ch) != "":
+		return [0, 0]
+	var speed := int(kit.get(str(tu.get("mode", "walk")), 0))
+	if speed <= 0:
+		speed = int(kit.get("walk", 40))
+	var allowed := speed * (2 if act(tu) == "Dash" else 1)
+	return [maxi(0, allowed - moved(tu)), allowed]
+
+# The rider's own feet, on it or beside it: as the sheet has them without the ride.
+static var _own := {}  # {key: the sheet's (core/fight.gd kit_key), kit}
+static func own_kit(ch: Dictionary) -> Dictionary:
+	var Fight = load("res://core/fight.gd")
+	var afoot := ch
+	if riding(ch):
+		afoot = ch.duplicate()
+		afoot["state"] = (ch.state as Dictionary).duplicate()
+		afoot.state["itemsOn"] = U.ag(ch.state, "itemsOn").filter(func(r): return not (r is Dictionary and str(r.get("kind", "")) == "mount"))
+	var key: String = Fight.kit_key(afoot)
+	if str(_own.get("key", "-")) != key:
+		_own = {"key": key, "kit": Fight.turn_kit(afoot, load("res://core/engine.gd").compute(afoot))}
+	return _own.kit
+
+# "Costs an amount of movement equal to half your speed" (2024: rounded down).
+static func cost(ch: Dictionary) -> int:
+	return int(own_kit(ch).get("walk", 30)) / 2
+
+# What's left of the rider's own movement this turn.
+static func own_left(tu: Dictionary, ch: Dictionary) -> int:
+	if str(tu.get("aim", "")) != "" or load("res://core/play.gd").speed_zero(ch) != "":
+		return 0
+	return maxi(0, int(own_kit(ch).get("walk", 30)) * (1 + int(tu.get("dash", 0))) + int(tu.get("free_ft", 0)) + int(tu.get("free_more", 0)) - int(tu.get("moved", 0)))
+
+# Why you can't get on (or off) it now, "" when you can. tu: your turn in the fight, {} on another's. gap: how many squares
+# off it is (0 or 1 is beside it), -1 with no map.
+static func why_not(ch: Dictionary, tu: Dictionary, on: bool, gap := -1) -> String:
+	var Play = load("res://core/play.gd")
+	if on and Play.has_condition(ch, "Prone"):
+		return "You're Prone: stand up first."
+	if tu.is_empty():
+		return "In a fight, getting %s it is part of your move: do it on your turn." % ("on" if on else "off")
+	if year_of(ch) != "2024" and tu.get("rode", false) == true:
+		return "Once a turn, you can get on or off (2014). You did already."
+	if on and gap > 1:
+		return "Your steed is too far: get within 5 ft of it first."
+	var zero: String = Play.speed_zero(ch)
+	if zero != "":
+		return "%s: your speed is 0, so you can't get %s." % [zero, "on" if on else "off"]
+	var half := cost(ch)
+	if own_left(tu, ch) < half:
+		return "Getting %s takes %d ft of your own movement, and you have %d ft left." % ["on" if on else "off", half, own_left(tu, ch)]
+	return ""
+
+# On it or off it as part of your move. sq: where the steed stands now, [c, r] or [].
+static func turn_ride(ch: Dictionary, tu: Dictionary, on: bool, sq := []) -> void:
+	if not (tu.get("ride0") is Dictionary):
+		tu["ride0"] = {"on": riding(ch), "sq": sq}
+	tu["moved"] = int(tu.get("moved", 0)) + cost(ch)
+	tu["rode"] = true
+	tu["mode"] = "walk"
+	tu.erase("up")
+	ride(ch, on)
+
+# Reset: every foot back, and on or off it as the turn began. The square the steed goes back to, [] when it stays (its
+# action stays used, as your own Dash does).
+static func turn_reset(ch: Dictionary, tu: Dictionary) -> Array:
+	if tu.get("steed") is Dictionary:
+		tu.steed["moved"] = 0
+	var was: Dictionary = U.dg(tu, "ride0")
+	tu.erase("ride0")
+	tu.erase("rode")
+	if was.is_empty() or of(ch).is_empty():
+		return []
+	ride(ch, was.on == true)
+	return U.ag(was, "sq") if was.on != true else []
+
+# The turn's line in History.
+static func turn_said(tu: Dictionary, ch: Dictionary) -> Array:
+	var out := []
+	if tu.get("rode", false) == true:
+		out.append("got on the steed" if riding(ch) else "got off the steed")
+	if act(tu) != "":
+		out.append("the steed's " + act(tu))
+	if moved(tu) > 0:
+		out.append("rode %d ft" % moved(tu))
+	return out
+
+# Whether an attack of opportunity on this move is at the steed too, or only at it: "if the mount provokes an opportunity
+# attack while you're on it, the attacker can target you or the mount" (2014). 2024 has no such line: whoever's "moved without
+# using your movement" draws none, so it's the steed alone.
+static func opp_who(ch: Dictionary) -> String:
+	return "" if not riding(ch) else ("steed" if year_of(ch) == "2024" else "either")

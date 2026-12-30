@@ -6776,6 +6776,7 @@ var _kb_fake := -1.0  # tests: a pretend keyboard height
 func _process(_d: float) -> void:
 	if not _steed_new.is_empty():
 		_steed_ask()
+	_steed_seat()
 	if not is_instance_valid(_lift):
 		return
 	var kb := _kb_h()
@@ -11381,17 +11382,125 @@ func _steed_ask(now := false) -> void:
 		_steed_new = {}
 		_steed_ride(true, true)], ["Not now", t.text2, func(): _steed_new = {}]], "Later: tap the lightning bolt on the Sheet tab.")
 
-# On it, or off it. asked: from the cast's own message, whose player may not know its card yet.
-func _steed_ride(on: bool, asked := false) -> void:
+# On it, or off it. asked: from the cast's own message, whose player may not know its card yet. In a fight it costs half your
+# own speed, on your turn (core/steed.gd why_not, turn_ride). free: as the DM says so ("I was on it already").
+func _steed_ride(on: bool, asked := false, free := false) -> void:
 	var sd := Steed.of(ch)
 	if sd.is_empty():  # (it dropped to 0 hit points while the message was up)
 		_toast("Find Steed", "Your steed is gone. Cast it again to bring it back.", "")
 		return
-	Steed.ride(ch, on)
+	var net = _table()
+	var paid := 0
+	if _steed_costs() and not free:
+		var tu: Dictionary = net.my_turn()
+		var why := Steed.why_not(ch, tu, on, _steed_gap())
+		if why != "":
+			_toast(str(sd.name), why, "", 5.0)
+			return
+		var at := _steed_tok()
+		paid = Steed.cost(ch)
+		Steed.turn_ride(ch, tu, on, [int(at.c), int(at.r)] if at.has("c") else [])
+		net.turn_changed.emit()
+	elif on and Play.has_condition(ch, "Prone"):
+		_toast(str(sd.name), "You're Prone: stand up first.", "")
+		return
+	else:
+		Steed.ride(ch, on)
 	_status_saved()
 	_changed()
-	_toast(str(sd.name), ("You're riding it: its speed is yours, and it moves with you." + (" To get off, tap the lightning bolt on the Sheet tab." if asked else "")) if on
-		else "You're off it: it stays where it is.", "", 6.0 if asked else 4.0)
+	var feet := " It took %d ft of your own movement." % paid if paid > 0 else ""
+	_toast(str(sd.name), ("You're riding it: its speed is yours, and it moves with you." + feet + (" To get off, tap the lightning bolt on the Sheet tab." if asked else "")) if on
+		else "You're off it: it stays where it is." + feet, "", 6.0 if asked else 4.0)
+
+# In a fight at the table, with a place in it: getting on or off is part of a turn's move.
+func _steed_costs() -> bool:
+	var net = _table()
+	return net != null and net.role != "" and net.in_fight() and not net.my_entry().is_empty()
+
+# How many squares off it stands, -1 with no map or no token to go by.
+func _steed_gap() -> int:
+	var f := TargetPick.table_toks(get_tree())
+	var at := _steed_tok()
+	return -1 if at.is_empty() or int(f.mine) < 0 else TargetPick.gap(f.toks[f.mine], at)
+
+# "If you're knocked prone while mounted" (both years): a DC 10 DEX save, or you fall off, Prone, within 5 ft of it. Whatever
+# made you Prone (a failed save, the DM's card, your own Status, 0 hit points), it's asked here, once nothing else is open.
+# Made: you keep your seat, so you're not Prone after all (docs/srd-rulings.md, "Riding").
+var _holding := false
+
+func _steed_seat() -> void:
+	if _holding or not Steed.riding(ch) or not Play.has_condition(ch, "Prone") or not is_inside_tree() or load("res://ui/turn_ui.gd").pick_sheet(get_tree(), ch) != self:
+		return
+	if get_tree().get_nodes_in_group("cc_popup").any(func(p): return p.is_visible_in_tree() and not p.is_queued_for_deletion()):
+		return  # after that one
+	_hold_on("You're knocked Prone")
+
+# The save to stay on it. what: why, for its title.
+func _hold_on(what: String) -> void:
+	if _holding or not Steed.riding(ch):
+		return
+	_holding = true
+	var no: String = str(Play.d20_effects(ch, "save", "dex").get("fail", ""))
+	if no != "":  # Stunned, Unconscious…: it fails by itself
+		_holding = false
+		_steed_fall("%s: you fall off your steed (%s)." % [what, no])
+		return
+	_must = true  # (no Cancel: it's owed)
+	var roll: Array = await _d20("save", "dex", int(s.saves.dex.total), "Stay on your steed (DC 10)", "", {"dc": 10})
+	_holding = false
+	if roll.is_empty() or not Steed.riding(ch):
+		return  # the number pad was closed: a rider who's Prone is asked again
+	var made: bool = int(roll[1]) >= 10
+	if made:
+		if Play.has_condition(ch, "Prone"):
+			Play.set_condition(ch, "Prone", false)
+			_status_saved()
+			_changed()
+		_toast("Stay on your steed (DC 10)", roll[3] + [[roll[0], t.text], ["You stay on it.", t.success]], [[str(roll[1]), t.success]])
+		_steed_told("stays on the steed (DEX save %d, DC 10)" % int(roll[1]))
+	else:
+		_steed_fall("You fall off, Prone beside it.", roll)
+
+func _steed_fall(words: String, roll := []) -> void:
+	Steed.ride(ch, false)
+	Play.set_condition(ch, "Prone", true)
+	_status_saved()
+	_changed()
+	if roll.size():
+		_toast("Stay on your steed (DC 10)", roll[3] + [[roll[0], t.text], [words, t.danger]], [[str(roll[1]), t.danger]])
+		_steed_told("falls off the steed (DEX save %d, DC 10)" % int(roll[1]))
+	else:
+		_toast(str(Steed.of(ch).get("name", "Your steed")), words, "", 5.0)
+		_steed_told("falls off the steed")
+
+func _steed_told(did: String) -> void:
+	var net = _table()
+	if net != null and net.role != "":
+		net.log_put({"k": "fight", "text": "%s %s." % [net.char_name(ch), did], "at": Time.get_unix_time_from_system()})
+
+# What the DM says happened to the steed under you: pushed or dragged, both years the save. Knocked Prone: 2024 the same save;
+# 2014: "you can use your reaction to dismount it as it falls and land on your feet. Otherwise, you are dismounted and fall prone".
+func _steed_shaken() -> void:
+	var y24 := Steed.year_of(ch) == "2024"
+	var btns := [["It's pushed or dragged", t.accent, _hold_on.bind("Your steed is moved")], ["It's knocked Prone", t.accent, _hold_on.bind("Your steed falls") if y24 else _steed_down]]
+	_info_sheet("What happened to your steed?", hit_col(), "Pushed or dragged against its will: a DC 10 DEX save, or you fall off, Prone beside it.\n" + ("Knocked Prone: the same save." if y24
+		else "Knocked Prone: your reaction lets you land on your feet. Without it you fall off, Prone beside it."), btns)
+
+func _steed_down() -> void:
+	var net = _table()
+	var can: bool = Play.cant_act(ch) == "" and not (_steed_costs() and net.reaction_used)
+	if not can:
+		_steed_fall("It falls, and you with it: you're Prone beside it.")
+		return
+	_info_sheet("Your steed falls", hit_col(), "Your reaction: get off it as it falls, and land on your feet.", [["Use your reaction", t.accent, func():
+		if _steed_costs():
+			net.use_reaction(true)
+		Steed.ride(ch, false)
+		_status_saved()
+		_changed()
+		_toast("Your steed falls", "You land on your feet beside it.", "")
+		_steed_told("jumps off the falling steed and lands on their feet")],
+		["Fall", t.danger, _steed_fall.bind("It falls, and you with it: you're Prone beside it.")]])
 
 # Its card (Status, or the turn's Action list): its numbers, Ride it / Get off, its attacks, Dismiss.
 func steed_info() -> void:
@@ -11408,7 +11517,12 @@ func steed_info() -> void:
 		lines.append(str(n))
 	var btns := []
 	var riding := Steed.riding(ch)
-	btns.append(["Get off" if riding else "Ride it", t.accent, _steed_ride.bind(not riding)])
+	var costs := _steed_costs()
+	btns.append([("Get off" if riding else "Ride it") + (" · %d ft" % Steed.cost(ch) if costs else ""), t.accent, _steed_ride.bind(not riding)])
+	if costs:  # "I was on it already"
+		btns.append(["%s, no feet: the DM's word" % ("Off" if riding else "On"), t.text2, _steed_ride.bind(not riding, false, true)])
+	if riding:
+		btns.append(["It's pushed, or falls ›", t.text2, _steed_shaken])
 	for a in sd.get("attacks", []):
 		btns.append([str(a.name) + " ›", hit_col(), steed_attack.bind(a)])
 	btns.append(["Dismiss", t.danger, func():

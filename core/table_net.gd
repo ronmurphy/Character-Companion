@@ -3565,7 +3565,7 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				opp_asked.emit(m.q, from)  # a test player's: core/play_test.gd answers
 			elif m.get("q") is Dictionary and in_fight():
 				var q := {}
-				for k in ["id", "mover", "mover_id", "mover_art", "foe", "foe_id", "foe_art"]:
+				for k in ["id", "mover", "mover_id", "mover_art", "foe", "foe_id", "foe_art", "steed", "steed_id", "steed_art"]:
 					q[k] = str(m.q.get(k, "")).substr(0, 80)
 				q["from_dev"] = from  # the answer goes back to who asked
 				q["quiet"] = m.q.get("quiet", false) == true  # (it was lost here: History told the players of one they don't see)
@@ -8374,6 +8374,7 @@ func my_turn() -> Dictionary:
 			_saved()
 		turn = {"key": key, "attacks": 0, "action": false, "bonus": false, "moved": 0, "dash": 0, "surge": false, "from": _my_square(), "mode": "walk", "did": [], "up": _still_up()}
 		reaction_used = false
+		steed_dodge(false)  # "until the start of your next turn"
 		# A readied spell that wasn't used: held "up to the start of your next turn".
 		var P = load("res://core/play.gd")
 		var unused: String = P.held_spell(ch)
@@ -8756,7 +8757,12 @@ func turn_moved(squares: int, feet: int, at := Vector2i(-1, -1), rough := 0) -> 
 	var tu := my_turn()
 	if tu.is_empty():
 		return
-	tu.moved = int(tu.moved) + ((squares - rough) * step_cost(at) + (rough * step_cost(at, true) if rough > 0 else 0)) * feet
+	var went: int = ((squares - rough) * step_cost(at) + (rough * step_cost(at, true) if rough > 0 else 0)) * feet
+	var Steed = load("res://core/steed.gd")
+	if Steed.riding(ch):  # its feet, not yours
+		Steed.part(tu).moved = Steed.moved(tu) + went
+	else:
+		tu.moved = int(tu.moved) + went
 	turn_changed.emit()
 
 # My token's square on the shared map now, [c, r], or [] (no map: a sheet-only player).
@@ -11145,6 +11151,11 @@ func _summon_in(from: String, m: Dictionary) -> void:
 				rec.tokens.append(tk)
 			tk["c"] = clampi(int(m.get("c", 0)), -2, 500)
 			tk["r"] = clampi(int(m.get("r", 0)), -2, 500)
+			if m.has("dodge") and tk.get("steed", false) == true:
+				if m.dodge == true and in_fight():
+					tk["dodge"] = str(fight.get("id", ""))  # till its rider's next turn (steed_dodge)
+				else:
+					tk.erase("dodge")
 			_summon_aim(rec, tk, m)
 		"walk":
 			if tk.is_empty() or not (m.get("path") is Array):
@@ -11296,6 +11307,14 @@ func _steed_tick(sd: Dictionary) -> void:
 		return
 	if int(stk.get("c", 0)) != int(me.get("c", 0)) or int(stk.get("r", 0)) != int(me.get("r", 0)):
 		summon_put(str(sd.id), str(sd.get("name", "Steed")), int(me.get("c", 0)), int(me.get("r", 0)))
+
+# My steed's own Dodge (core/steed.gd ACTS), kept on its token for the DM's card (ui/dm_card.gd _fight_conds): attacks on it
+# have disadvantage and its DEX saves advantage, until my next turn starts (my_turn takes it off).
+func steed_dodge(on: bool) -> void:
+	var sd: Dictionary = load("res://core/steed.gd").of(ch)
+	var stk := table_token(str(sd.get("id", "")))
+	if not stk.is_empty() and stk.has("dodge") != on:
+		summon_put(str(sd.id), str(sd.get("name", "Steed")), int(stk.get("c", 0)), int(stk.get("r", 0)), "", {"dodge": on})
 
 func move_mine(file: String, c: int, r: int) -> void:
 	if role == "guest" and _tcp != null:

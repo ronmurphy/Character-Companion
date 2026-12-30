@@ -2543,7 +2543,7 @@ func risk_zones(toks: Array, bench: Dictionary) -> Array:
 	if net.is_my_turn():
 		var tu: Dictionary = net.my_turn()
 		me_i = _my_token()
-		if me_i < 0 or not net.jump_now().is_empty() or load("res://core/bonus.gd").did(tu.get("did", []), "Disengage") or slips_by(toks[me_i]):
+		if me_i < 0 or not Opp.my_walk(net) or slips_by(toks[me_i]):
 			return []
 	elif net.is_dm():
 		me_i = _turn_monster_index(net)
