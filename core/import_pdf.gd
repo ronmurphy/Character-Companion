@@ -707,6 +707,10 @@ static func convert(pages: Array, opts := {}) -> Dictionary:
 	}
 	if U.num(gear.get("encumbered", -1)) > 0 and absf(U.num(gear.encumbered) - 5 * scores.str.base) < 1:
 		ch.gearRules.encumbrance = "variant"
+	var untold := []
+	spell_uses(ch, untold)
+	if untold.size():
+		warnings.append("%s: the PDF doesn't say how often you can cast %s, so the app doesn't count it." % [", ".join(untold), "it" if untold.size() == 1 else "them"])
 	_fit(ch, s, gear, spell_pages, warnings)
 	var base_items := {}
 	for it in items:
@@ -715,6 +719,67 @@ static func convert(pages: Array, opts := {}) -> Dictionary:
 	# The spells' text, school, damage and healing from the free rules (the PDF has none).
 	load("res://core/srd_spells.gd").fill(ch)
 	return {"error": "", "character": ch, "sheet": s}
+
+# A levelled spell from a species or a feat: how often it's cast, which the PDF's spell row doesn't say (it had no end; the
+# second reader, 2026-12-29). By the free rules' species, else by the feature's own words in the PDF ("Once per short rest,
+# you can cast the misty step spell"). One a class's feature brings stays at will (an invocation), and so does one nothing
+# is said of (its name goes in untold). At the import, and as a sheet from before opens (ui/sheet.gd setup). How many changed.
+static func spell_uses(ch: Dictionary, untold := []) -> int:
+	var n := 0
+	if str(U.dg(ch, "meta").get("source", "")) != "dndbeyond-pdf":
+		return n
+	for sp in U.ag(ch, "spells"):
+		if not (sp is Dictionary) or int(U.num(sp.get("level"))) < 1 or sp.get("usesSlot") != false or sp.get("uses") != null \
+				or ["item", "added", "apart", "levelUp"].any(func(k): return sp.has(k)):
+			continue
+		var words := _own_words(ch, str(sp.get("source", "")))
+		if words == "-":
+			continue
+		var u := _often(ch, str(sp.name), words)
+		if u.is_empty() or str(u.reset) == "":
+			if u.is_empty():
+				untold.append(str(sp.name))
+			continue
+		sp["uses"] = {"max": 1, "used": 0, "reset": str(u.reset)}
+		if u.get("prof", false):
+			sp.uses.merge({"max": U.prof_bonus(load("res://core/rewards.gd").level_of(ch)), "maxFrom": "prof"}, true)  # (grows with them: FillIn.regrow)
+		if u.has("cast_at"):
+			sp["castAt"] = int(u.cast_at)
+		n += 1
+	return n
+
+# The words of the species' trait or the feat a spell comes from, its options' too; "-" when it isn't one.
+static func _own_words(ch: Dictionary, source: String) -> String:
+	const OURS := ["species", "feat", "background"]
+	var all := U.ag(ch, "features").filter(func(f): return f is Dictionary)
+	var out := []
+	for f in all:
+		if source == "" or not str(f.get("name", "")).to_lower().begins_with(source.to_lower()):
+			continue
+		var up := all.filter(func(p): return f.get("kind") == "option" and p.name == f.get("source") and p.get("kind") in OURS)
+		if f.get("kind") in OURS or up.size():
+			for x in [f] + up + all.filter(func(o): return o.get("kind") == "option" and o.get("source") == f.name):
+				out.append(load("res://core/fill_in.gd").plain_text(str(x.get("description", ""))))
+	return " ".join(out) if out.size() else "-"
+
+# {reset ("": at will), prof, cast_at}, or {} when nothing says.
+static func _often(ch: Dictionary, spell: String, words: String) -> Dictionary:
+	for s in load("res://core/maker.gd").species(str(ch.meta.get("rules", "2014"))):
+		if not str(s.name).to_lower() in str(U.dg(ch, "identity").get("species", "")).to_lower():
+			continue
+		for x in U.ag(s, "spells") + U.ag(U.dg(s, "pick"), "lineage").reduce(func(a, l): return a + U.ag(l, "spells"), []):
+			if str(x.name).to_lower() == spell.to_lower() and (x.get("once", false) or x.get("prof", false)):
+				return {"reset": "long", "prof": x.get("prof", false)}.merged({"cast_at": x.cast_at} if x.has("cast_at") else {})
+	var text := words.to_lower().replace("’", "'")
+	var named := Array(text.split(".")).filter(func(l): return spell.to_lower() in l)
+	if named.any(func(l): return "at will" in l):
+		return {"reset": ""}
+	var rest := RegEx.create_from_string("(?:once (?:per|a|each|every)|(?:regain|again)[^.]*?finish an?) (short or long|short|long|day)")
+	for l in named + [text]:
+		var m := rest.search(l)
+		if m != null:
+			return {"reset": "short" if m.get_string(1).begins_with("short") else "long", "prof": "equal to your proficiency bonus" in l}
+	return {}
 
 # Makes the engine's numbers the PDF's: picks the armour worn, then keeps what's left over as
 # bonuses from the PDF, each one a warning.

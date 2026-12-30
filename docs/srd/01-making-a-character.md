@@ -43,8 +43,9 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | One more hit die; roll it or take the average rounded up; add CON | p. 56 | p. 23 | `core/level_up.gd max_after`, `average` | level_up, srd_making | right |
 | …at least 1 hit point a level | no such least | p. 23 | `core/level_up.gd counted` | srd_making | **fixed** (a 1 with CON −2 took one away) |
 | CON's modifier goes up: 1 more hit point for every level you have | p. 56 | p. 23 | `core/engine.gd compute`, `core/level_up.gd apply` | srd_making | right |
-| Two scores by 1 or one by 2, never over 20 | p. 56 | class pages | `ui/level_up.gd`, `core/maker.gd improve`, `choice_of` | level_up, srd_making | **fixed** (went by the score shown: with Gauntlets of Ogre Power's 19, a STR 16 fighter could add only 1) |
+| Two scores by 1 or one by 2, never over 20 | p. 56 | class pages | `ui/level_up.gd`, `ui/make_build.gd _asi_part`, `core/maker.gd improve`, `choice_of` | level_up, srd_making, duet30_char | **fixed** (went by the score shown, the build's page too: with Gauntlets of Ogre Power's 19, a STR 16 fighter could add only 1) |
 | New features, and the choices in them | p. 56 | p. 23 | `core/level_up.gd plan`, `core/maker.gd asks` | level_up, build_level | right |
+| The subclass, at its class's own level | class pages | class pages | `core/level_up.gd plan`: not picked then, every later level-up offers it, with what it brought at the levels missed. Nobody has to | level_up, duet30_char | **fixed** (was asked at that one level only) |
 | Made at a higher level: that level's least XP | | p. 24 | `core/maker.gd make` | srd_making | right |
 | …with more coins and magic items from level 5 (a guide for the DM) |  | p. 24 | Made at any level with level 1's gear |  | **missing**: A character made at level 5+ gets level 1's gear only; offer 2024's table (500 GP + 1d10 x 25 at 5-10, 5,000 and 20,000 higher, and how many magic items) as a DM's guide. [M · sometimes] |
 | After level 20: a feat for every 30,000 XP (the DM may) |  | p. 24 |  |  | **missing**: Nothing counts 30,000 XP steps above 355,000 or offers the feat. [S · rare] |
@@ -64,8 +65,8 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Spells known and prepared: each class as if it were alone | p. 58 | p. 25 | `core/spell_list.gd` | multiclass, srd_making | right |
 | Each spell uses its own class's ability and focus | p. 58 | p. 25 (ability) | `core/engine.gd compute`, `core/materials.gd FOCUS` | materials | right |
 | Cantrips grow by total level | in each spell | p. 25 | `core/engine.gd compute` | srd_making | right |
-| Slots: full casters' levels and half a paladin's and ranger's | half rounded down: p. 58 | rounded up: p. 25 | `core/level_up.gd slots_for` | multiclass, srd_making | right |
-| One casting class only: its own table | p. 57–58 | p. 25 | `core/level_up.gd slots_for` | multiclass | right |
+| Slots: full casters' levels and half a paladin's and ranger's | half rounded down: p. 58 | rounded up: p. 25 | `core/level_up.gd slots_for`. From a PDF, a paladin's and a ranger's levels count half; a subclass's spells beside another class: the app says to check the book | multiclass, srd_making, duet30_char | **fixed** (a PDF's paladin counted whole) |
+| One casting class only: its own table | p. 57–58 | p. 25 | `core/level_up.gd slots_for`, `core/import_ddb.gd` (a 2014 paladin or ranger at 1 casts nothing yet) | multiclass, duet30_char | **fixed** (from a D&D Beyond link) |
 | Pact Magic's slots are apart, and either kind casts either's spells | p. 58 | p. 26 | `core/level_up.gd slots_for`, `ui/sheet.gd` (the slot picker) | multiclass | right |
 
 ## Inspiration and advantage

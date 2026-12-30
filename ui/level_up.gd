@@ -735,7 +735,7 @@ func _hp_mods(p: Dictionary) -> Array:
 	if not (ch.get("made") is Dictionary or p.joins):
 		return []
 	var sub := str(st.sub) if str(st.sub) != "" else str(p.sub)
-	return load("res://core/maker.gd").class_mods(LevelUp.year(ch), str(p["class"]), sub, int(p.to)).filter(func(m): return m.subType in ["hit-points-per-level", "constitution-score"])
+	return (Maker.class_mods(LevelUp.year(ch), str(p["class"]), sub, int(p.to)) + Maker.sub_mods(LevelUp.year(ch), str(p["class"]), sub, int(p.sub_since), int(p.to))).filter(func(m): return m.subType in ["hit-points-per-level", "constitution-score"])
 
 # The app's die, once: it counts as it's rolled, and shows when it lands.
 func _roll_hp(die: int) -> void:
@@ -928,9 +928,9 @@ func _sub_part(p: Dictionary) -> void:
 		for o in p.choose_sub:
 			if str(o.name) == st.sub:
 				for f in o.features:
-					v.add_child(_feature_card(f, "%s %d" % [str(o.name), int(p.to)]))
+					v.add_child(_feature_card(f, "%s %d" % [str(o.name), int(f.get("lv", p.to))]))
 	else:
-		v.add_child(_small("The free rules have one; yours may be from a rulebook." + ("" if ch.get("made") is Dictionary else " Or choose later on D&D Beyond, then Refresh.")))
+		v.add_child(_small("The free rules have one; yours may be from a rulebook." + (" Not sure yet? The next level asks again." if ch.get("made") is Dictionary else " Or choose later on D&D Beyond, then Refresh.")))
 
 # What the free rules don't have, put in the player's own book on the creator's page (ui/my_book.gd).
 func _from_book(kind: String, more: Dictionary, then: Callable) -> Control:

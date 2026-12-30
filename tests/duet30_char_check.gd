@@ -6,7 +6,10 @@ extends "res://tests/ride_check.gd"
 const SaveEdge := preload("res://core/save_edge.gd")
 const AfterHit := preload("res://core/after_hit.gd")
 const OppCard := preload("res://ui/opp_card.gd")
-const DUET := 46
+const LevelUp := preload("res://core/level_up.gd")
+const LevelWin := preload("res://ui/level_up.gd")
+const Build := preload("res://core/build_plan.gd")
+const DUET := 113
 
 func _run() -> void:
 	out = OS.get_cmdline_user_args()[0] if OS.get_cmdline_user_args().size() else "/tmp"
@@ -22,6 +25,11 @@ func _run() -> void:
 	_bite()
 	await _bitten()
 	_small()
+	for y in ["2014", "2024"]:
+		_late_sub(y)
+	await _late_window()
+	_slots_half()
+	_pdf_often()
 	if ran != DUET:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or DUET is old)" % [ran, DUET])
 		failed += 1
@@ -185,3 +193,168 @@ func _small() -> void:
 	ch.identity["size"] = "Small"
 	ok("…a Small rider's fits", Steed.small(ch, "mastiff") == "", Steed.small(ch, "mastiff"))
 	ok("…2024's is Large, whatever it looks like", Steed.small(hero("Paladin", 5, [], "2024"), "mastiff") == "")
+
+# ---------- a subclass not picked at its level ----------
+
+# To level `last`, the subclass taken at the first level it's offered from `at` on.
+func _levelled(y: String, cn: String, at: int, last: int) -> Dictionary:
+	var ch := Maker.make({"year": y, "class": cn, "species": "Human", "level": 1})
+	while int(ch.classes[0].level) < last:
+		var p := LevelUp.plan(ch, 0)
+		var c := {"die": LevelUp.average(int(p.die)), "how": "avg", "text": ""}
+		if p.choose_sub.size() and int(p.to) >= at:
+			c["sub"] = str(p.choose_sub[0].name)
+		LevelUp.apply(ch, 0, c)
+	return ch
+
+# What it has, to lay beside another's.
+func _whole(ch: Dictionary) -> Dictionary:
+	var m: Array = ch.modifiers.map(func(x): return "%s %s %s" % [x.type, x.subType, x.get("value")])
+	var f: Array = ch.features.filter(func(x): return not Maker.HUNTER["2014"].values().any(func(v): return v.has(x.name)) and not str(x.name).ends_with(" feature")).map(func(x): return "%s (%s)" % [x.name, x.source])
+	var sp: Array = ch.spells.filter(func(x): return x.get("alwaysPrepared", false)).map(func(x): return str(x.name))
+	var r: Array = ch.resources.map(func(x): return "%s %s" % [x.name, x.get("max")])
+	for l in [m, f, sp, r]:
+		l.sort()
+	return {"mods": m, "features": f, "spells": sp, "uses": r, "sub": ch.classes[0].subclass, "hp": int(Rules.compute(ch).hitPoints.max)}
+
+func _late_sub(y: String) -> void:
+	for cn in Maker.classes(y):
+		var on_time := _levelled(y, cn, 1, 11)
+		var late := _levelled(y, cn, 11, 11)
+		var a := _whole(on_time)
+		var b := _whole(late)
+		var off := []
+		for k in a:
+			if a[k] != b[k]:
+				off.append([k, a[k].filter(func(x): return not x in b[k]), b[k].filter(func(x): return not x in a[k])] if a[k] is Array else [k, a[k], b[k]])
+		ok("%s %s: the subclass picked at 11 brings all it would have at its own level" % [y, cn], off.is_empty(), off)
+		var rec: Dictionary = late.levelUps[-1]
+		LevelUp.undo(late, 0)
+		if rec.has("sub_set"):  # (2014's clerics, sorcerers and warlocks have theirs from the start)
+			ok("%s %s: …and that level taken back, it's asked again" % [y, cn], late.classes[0].subclass == null and LevelUp.plan(late, 0).choose_sub.size() > 0 and not late.features.any(func(f): return str(f.source).begins_with(str(rec.sub_set))), late.classes)
+
+func _said_in(n: Node) -> String:
+	return " | ".join(_labels(n).map(func(l): return str(l.text)))
+
+func _late_window() -> void:
+	var ch := _levelled("2024", "Fighter", 99, 4)
+	ok("2024 Fighter 4 made with no subclass", ch.classes[0].subclass == null and LevelUp.total(ch) == 4)
+	var sh := _sheet_for(ch)
+	await _frames(6)
+	LevelWin.open_level(sh, 0)
+	await _frames()
+	var win := root.find_child("LevelWin", true, false) if root.find_child("LevelWin", true, false) != null else root
+	ok("…the level-up window at 5 offers it", win.find_child("Sub_Champion", true, false) != null, _said_in(win).left(600))
+	tap(win.find_child("Sub_Champion", true, false))
+	await _frames()
+	ok("…tapped: Champion 3's features", "Improved Critical" in _said_in(win), _said_in(win).left(900))
+	tap(win.find_child("Sub_Champion", true, false))
+	await _frames()
+	tap(win.find_child("HpAvg", true, false))
+	await _frames()
+	tap(win.find_child("LevelUpDo", true, false))
+	await _frames()
+	ok("…not picked: the level goes on all the same", int(ch.classes[0].level) == 5 and ch.classes[0].subclass == null, ch.classes)
+	sh.queue_free()
+	await _frames()
+	# The plan's page: the same, and the scores are their own (Gauntlets of Ogre Power show 19).
+	ch.items.append({"id": "g", "name": "Gauntlets of Ogre Power", "quantity": 1, "equipped": true, "attuned": true, "requiresAttunement": true,
+		"modifiers": [{"type": "set", "subType": "strength-score", "value": 19}]})
+	ch["build"] = Build.blank("2024")
+	ch.build.levels = [1, 2, 3, 4, 5, 6].map(func(_i): return {"class": "Fighter"})
+	var own := int(Rules.own_scores(ch).str)
+	var q: Control = load("res://ui/make_quick.gd").new().setup_plan(Themes.get_theme("obsidian"), ch)
+	root.add_child(q)
+	await _frames()
+	var plan = q.plan
+	var row: Dictionary = Build.walk(plan.b, plan.cache, 6, ch)[5]
+	var kids: Array = plan._sub_part(5, row)
+	ok("…the build's page at 6 asks too", kids.any(func(k): return "Champion" in _said_in(k)), row)
+	var step: Dictionary = plan.b.levels[5]
+	var asi: Array = plan._asi_part(5, row, step)
+	ok("the build's page raises their own STR %d, not the gauntlets' 19" % own, asi.any(func(k): return "STR %d" % own in _said_in(k)) and own < 18, asi.map(_said_in))
+	for i in 2:
+		asi = plan._asi_part(5, row, step)
+		var chip: Control = null
+		for k in asi:
+			for l in _labels(k):
+				if str(l.text).begins_with("STR "):
+					chip = l
+			if chip == null:
+				k.free()
+		var top := chip
+		while top.get_parent() != null:
+			top = top.get_parent()
+		root.add_child(top)
+		_press_up(chip)
+		top.queue_free()
+	ok("…+2 can be planned", U.dg(step, "up") == {"str": 2}, step)
+	q.queue_free()
+	await _frames()
+
+# ---------- slots of two casting classes ----------
+
+func _std(x) -> Array:
+	return U.ag(x, "standard").map(func(r): return int(r.max)) if x is Dictionary else ["?"]
+
+func _slots_half() -> void:
+	var sc := func(d: int) -> Dictionary: return {"ability": "cha", "pact": false, "slotRow": [4, 2, 0, 0, 0, 0, 0, 0, 0], "multiclassDivisor": d, "multiclassRoundUp": false}
+	for y in ["2014", "2024"]:
+		var ch := hero("Paladin", 5, [], y)
+		ch.meta["source"] = "dndbeyond-pdf"
+		ch.classes = [{"name": "Paladin", "level": 5, "hitDie": 10, "spellcasting": sc.call(1)}, {"name": "Sorcerer", "level": 1, "hitDie": 6, "spellcasting": sc.call(1)}]
+		var got := _std(LevelUp.slots_for(ch))
+		ok(y + ": a PDF's paladin 5 with a sorcerer 1: half the paladin's levels", got == ([4, 2] if y == "2014" else [4, 3]), got)
+		ch.classes[0].name = "Fighter"
+		ch.classes[0]["subclass"] = "One from a book"
+		ok(y + ": …a subclass's spells from a PDF: the app doesn't know, and says so", LevelUp.slots_for(ch) == null, LevelUp.slots_for(ch))
+		ch.meta.source = "dndbeyond"
+		ch.classes[0].spellcasting = sc.call(3)
+		got = _std(LevelUp.slots_for(ch))
+		ok(y + ": …from D&D Beyond itself: as it says", got == [3], got)
+	# D&D Beyond's link: a 2014 ranger 1 has no slots yet.
+	var rules := {"multiClassSpellSlotDivisor": 2, "multiClassSpellSlotRounding": 1, "levelSpellSlots": [[0, 0], [0, 0], [2, 0], [3, 0], [3, 0], [4, 2]]}
+	var one := func(n: String, lv: int) -> Dictionary: return {"level": lv, "definition": {"name": n, "canCastSpells": true, "hitDice": 10, "spellRules": rules, "spellCastingAbilityId": 6}}
+	for pair in [[5, 1, [4, 2]], [5, 2, [4, 2]], [1, 1, []]]:
+		var d := {"id": 1, "name": "X", "race": {}, "stats": [], "classes": [one.call("Paladin", pair[0]), one.call("Ranger", pair[1])]}
+		var got: Dictionary = load("res://core/import_ddb.gd").convert(d)
+		var ch: Dictionary = got.get("character", got)
+		ok("2014 paladin %d / ranger %d from the link: %s" % pair, _std(ch.get("spellSlots")) == pair[2], ch.get("spellSlots"))
+
+# ---------- a PDF's spells from a species or a feat ----------
+
+const Pdf := preload("res://core/import_pdf.gd")
+
+func _pdf_often() -> void:
+	var row := func(n: String, src: String, lv := 1) -> Dictionary: return {"name": n, "level": lv, "source": src, "usesSlot": false, "uses": null, "alwaysPrepared": true, "prepared": true}
+	var say := func(n: String, kind: String, text: String, of := "") -> Dictionary: return {"name": n, "kind": kind, "source": of, "description": "<p>%s</p>" % text}
+	# As a sheet saved before has it: opened, it's put right.
+	var ch := hero("Warlock", 5, [], "2024")
+	ch.meta["source"] = "dndbeyond-pdf"
+	ch.identity["species"] = "Elf"
+	ch.features = [say.call("Elven Lineage", "species", "You are part of a lineage."), say.call("High Elf", "option", "", "Elven Lineage"), say.call("Eldritch Invocations", "class", "Once per long rest, a thing."),
+		say.call("Magic Initiate", "feat", "You can cast it once without a spell slot, and you regain the ability to cast it in that way when you finish a Long Rest.")]
+	ch.spells = [row.call("Misty Step", "Elven Lineage", 2), row.call("Prestidigitation", "Elven Lineage", 0), row.call("Mage Armor", "Eldritch Invocations"), row.call("Bless", "Magic Initiate"), row.call("Shield", "Magic Initiate").merged({"uses": {"max": 1, "used": 1, "reset": "long"}}, true)]
+	var sh := _sheet_for(ch)
+	var u: Array = ch.spells.map(func(x): return [int(x.uses.max), int(x.uses.used), x.uses.reset] if x.uses is Dictionary else null)
+	ok("2024 PDF: a High Elf's Misty Step and a feat's Bless once a long rest; a cantrip and an invocation at will; a spent one as it was", u == [[1, 0, "long"], null, null, [1, 0, "long"], [1, 1, "long"]], u)
+	ch.spellSlots = {"pact": null, "standard": [{"level": 2, "max": 1, "used": 0}]}
+	var got := [Play.cast(ch, 0), Play.cast(ch, 0), Play.cast(ch, 0)]
+	ok("…cast: free, then a slot, then no more", got == [2, 2, -1] and int(ch.spellSlots.standard[0].used) == 1, got)
+	Play.long_rest(ch)
+	ok("…back after a long rest", int(ch.spells[0].uses.used) == 0)
+	sh.free()
+	var old := hero("Fighter", 5, [], "2014")
+	old.meta["source"] = "dndbeyond-pdf"
+	old.identity["species"] = "Tiefling"
+	old.features = [say.call("Infernal Legacy", "species", "Words."), say.call("Fey Step", "species", "Once per short rest, you can cast the misty step spell."), say.call("Odd Gift", "feat", "You can cast jump at will."), say.call("Dumb Gift", "feat", "You know a spell.")]
+	old.spells = [row.call("Hellish Rebuke", "Infernal Legacy"), row.call("Misty Step", "Fey Step", 2), row.call("Jump", "Odd Gift"), row.call("Bane", "Dumb Gift")]
+	var untold := []
+	var n := Pdf.spell_uses(old, untold)
+	ok("2014 PDF: Infernal Legacy once a long rest, one by its own words once a short one; what nobody says stays at will, and is said", n == 2 and old.spells.map(func(x): return x.uses.reset if x.uses is Dictionary else null) == ["long", "short", null, null] and untold == ["Bane"], [n, old.spells, untold])
+	ok("…Hellish Rebuke at level 2", Play.cast(old, 0) == 2 and Play.cast(old, 0) == -1)
+	var link := hero("Fighter", 5, [], "2014")
+	link.meta["source"] = "dndbeyond"
+	link.features = old.features
+	link.spells = [row.call("Misty Step", "Fey Step", 2)]
+	ok("…one from the link is as D&D Beyond sends it", Pdf.spell_uses(link) == 0)

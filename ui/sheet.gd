@@ -129,6 +129,8 @@ func setup(character: Dictionary, store = null) -> Control:
 	# Made before the app knew its class's languages and immunities: they come now (core/maker.gd).
 	if (ch.get("made") is Dictionary or U.ag(ch, "classes").any(func(c): return c is Dictionary and c.get("joined", false))) and load("res://core/maker.gd").catch_up(ch) > 0:
 		moved = true
+	if load("res://core/import_pdf.gd").spell_uses(ch) > 0:  # a species' or a feat's spell, from a PDF read before the app counted them
+		moved = true
 	ItemSpells.clean(ch)  # a spell from an item left by a cast that didn't finish
 	if (SrdSpells.fill(ch) > 0 or moved) and storage != null:
 		storage.save(ch)

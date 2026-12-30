@@ -1005,6 +1005,14 @@ static func class_mods(year: String, cn: String, sub: String, lv: int) -> Array:
 		add.call("Remarkable Athlete", "advantage", "athletics")
 	return out
 
+# What the subclass alone brings at the levels from `since` up to lv: one taken late (core/level_up.gd plan sub_since).
+static func sub_mods(year: String, cn: String, sub: String, since: int, lv: int) -> Array:
+	var out := []
+	for l in range(since, lv):
+		var plain := class_mods(year, cn, "", l)
+		out += class_mods(year, cn, sub, l).filter(func(m): return not m in plain)
+	return out
+
 # A character made in the app before `class_mods` knew a class's languages, immunities and resistances
 # (2026-12-24) gets them the next time it's opened: how many came. Undoing the level they belong to takes
 # them along. (One from D&D Beyond has them from there.)
@@ -1176,7 +1184,7 @@ static func _class_grown(ch: Dictionary, rec: Dictionary, ci: int) -> void:
 	if str(rec.get("sub_set", "")) != "":
 		sub = str(rec.sub_set)
 	var twice := y == "2014" and Multi.has_unarmored(ch)  # Unarmored Defense: once only (SRD 5.1)
-	for m in class_mods(y, cn, sub, lv):
+	for m in class_mods(y, cn, sub, lv) + sub_mods(y, cn, sub, int(rec.get("sub_since", lv)), lv):
 		if m.type == "resistance" and m.from == "Nature's Ward":
 			m.subType = LAND_WARD[land(ch, rec)]
 		if not (twice and m.from == "Unarmored Defense"):
@@ -1220,7 +1228,8 @@ static func _class_grown(ch: Dictionary, rec: Dictionary, ci: int) -> void:
 				_sub_spell(ch, rec, str(n2), cn, {"alwaysPrepared": false, "usesSlot": false, "uses": {"max": 1, "used": 0, "reset": "long"},
 					"added": {"how": "free", "on": Time.get_date_string_from_system()}})
 				break
-	_sub_spells(ch, rec, y, cn, sub, lv)
+	for l in range(int(rec.get("sub_since", lv)), lv + 1):
+		_sub_spells(ch, rec, y, cn, sub, l)
 	casting(ch, ci)
 
 # ---------- the choices inside a class's level ----------
@@ -1360,6 +1369,10 @@ static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Arra
 		if y == "2014":
 			l.append({"id": "none", "name": "None", "text": "Your favored enemies speak no language."})
 		ask.call("tongues", "A language your favored enemies speak" if y == "2014" else ("One more language" if tn == 1 else "Two more languages"), tn, l, l.map(func(e): return e.id))
+	# A subclass taken late: its own choices at the levels missed, once each (a Hunter's and a dragon's: hunter_due).
+	for l in range(int(rec.get("sub_since", to)), to):
+		var plain := asks(ch, ci, l, "-").map(func(a): return a.key) + ["hunter", "dragon"] + out.map(func(a): return a.key)
+		out += asks(ch, ci, l, sub if sub != "" else "-").filter(func(a): return not a.key in plain)
 	_inside(ch, y, cn, rec, out, ask)
 	return out.filter(func(a): return int(a.n) > 0)
 

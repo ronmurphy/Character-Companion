@@ -160,13 +160,19 @@ static func plan(ch: Dictionary, ci: int) -> Dictionary:
 		p.sub_features = srd.subclasses[sk].get(str(to), [])
 	elif str(p.sub) != "":
 		p.sub_note = "%s isn't in the free rules: see your rulebook or D&D Beyond for what it brings at level %d." % [p.sub, to]
-	# No subclass yet, and this is the level it's chosen at (the free rules' one starts here): offer it.
+	# No subclass yet, and this is the level it's chosen at (the free rules' one starts here), or a later one: offer it,
+	# with what it brings at the levels missed too (lv: the feature's own). sub_since: the first of those.
 	p["choose_sub"] = []
+	p["sub_since"] = to
 	if str(p.sub) == "":
 		for k in srd.get("subclasses", {}):
 			var lows: Array = (srd.subclasses[k] as Dictionary).keys().map(func(x): return int(x))
-			if lows.size() and lows.min() == to:
-				p.choose_sub.append({"name": str(k), "features": srd.subclasses[k].get(str(to), [])})
+			if lows.size() and lows.min() <= to:
+				p.sub_since = mini(int(p.sub_since), int(lows.min()))
+				var own := []
+				for l in range(int(lows.min()), to + 1):
+					own += U.ag(srd.subclasses[k], str(l)).map(func(f): return f if l == to else f.merged({"lv": l}))
+				p.choose_sub.append({"name": str(k), "features": own})
 	# The free rules' stand-in for the subclass ("Otherworldly Patron feature", whose text is level
 	# 1's) only when nothing else speaks for the subclass at this level.
 	if str(p.sub) == "" and (p.choose_sub as Array).is_empty():
@@ -300,7 +306,11 @@ static func slots_for(ch: Dictionary, up := -1):
 				if int(row[j]) > 0:
 					pact = {"level": j + 1, "max": int(row[j])}
 			continue
-		if sc is Dictionary:
+		# (A PDF doesn't say how a class counts: half for a paladin or a ranger, and unknown for a subclass's spells.)
+		var pdf := str(U.dg(ch, "meta").get("source", "")) == "dndbeyond-pdf"
+		if sc is Dictionary and kind == "" and pdf:
+			return null
+		if sc is Dictionary and not (kind == "half" and pdf):
 			std.append([lv, U.num(sc.get("multiclassDivisor", 1)), bool(sc.get("multiclassRoundUp", false)), srd if kind != "" else {}])
 		elif kind != "":
 			std.append([lv, 1.0 if kind == "full" else 2.0, y == "2024", srd])
@@ -457,9 +467,11 @@ static func apply(ch: Dictionary, ci: int, choice: Dictionary) -> Dictionary:
 	var sub := str(choice.get("sub", "")).strip_edges()
 	if sub != "":
 		rec["sub_set"] = sub
+		rec["sub_since"] = int(p.sub_since)
 		for o in p.choose_sub:
 			if str(o.name) == sub:
-				_sub_into(rec, o.features, "%s %d" % [sub, to])
+				for f in o.features:
+					_sub_into(rec, [f], "%s %d" % [sub, int(f.get("lv", to))])
 		var own := Book.find("subclasses", year(ch), sub, _srd_name(ch, str(p["class"])))
 		if not own.is_empty():
 			rec["sub_book"] = own
@@ -505,7 +517,7 @@ static func _feat_into(ch: Dictionary, rec: Dictionary, feat: Dictionary) -> voi
 # A level's record before it's taken, for its choices (core/maker.gd asks): what a new class trains you in
 # (mods), the picks so far, and what the level's feat brings, so nothing is offered twice. Only to look.
 static func so_far(ch: Dictionary, p: Dictionary, mods: Array, picks: Dictionary, feat: Dictionary) -> Dictionary:
-	var rec := {"id": "look", "from": int(p.from), "to": int(p.to), "total": int(p.total_to), "mods": mods.duplicate(), "picks": picks, "features": [], "spells": [], "new_res": []}
+	var rec := {"id": "look", "from": int(p.from), "to": int(p.to), "total": int(p.total_to), "sub_since": int(p.get("sub_since", p.to)), "mods": mods.duplicate(), "picks": picks, "features": [], "spells": [], "new_res": []}
 	if str(p.asi) != "" and feat.size():
 		var who := ch.duplicate()  # a feat's spell makes one of theirs ready: not yet
 		who["spells"] = U.ag(ch, "spells").duplicate(true)
