@@ -23,11 +23,12 @@ const NameTags := preload("res://ui/name_tags.gd")
 const MonsterNames := preload("res://core/monster_names.gd")
 const Fight := preload("res://core/fight.gd")
 const Bodies := preload("res://core/bodies.gd")
+const Lying := preload("res://core/lying.gd")
 const DEAD_RED := Color(0.91, 0.2, 0.2)  # as the map sideways (ui/map_view.gd)
 const BAG_GOLD := Color(0.87, 0.66, 0.28)
 
 signal done(r: Dictionary)
-signal sight_changed  # this player's darkvision, with the map open
+signal sight_changed  # this player's darkvision, with the map open, or a spell that lies there came, moved or went
 signal tapped(at: Vector2i, tk: Dictionary)  # a tap (not a drag): the square, and the token there ({} for none)
 
 var t: Dictionary
@@ -151,7 +152,8 @@ func _shade_renew(net, rec: Dictionary) -> void:
 	_hid = []
 	_read_vision()
 	_shade.eyes = MapShade.Veils.of_sheet(ch) if not dm and MapShade.Veils.of(rec).size() else {}
-	_shade.lies = load("res://core/lying.gd").on(net, rec, toks)
+	_shade.lies = Lying.on(net, rec, toks)
+	_lies_sig = Lying.sig(net)
 	_shade.renew(rec, toks, tex, -g0 / sq, (Vector2(tex.get_size()) - g0) / sq, dm, me, _vision if not dm else 0, MapShade.Look.mine(rec, me))
 	_shade.visible = _shade.fog_img != null or _shade.light_img != null or MapShade.Veils.of(rec).size() > 0 or _shade.lies.size() > 0
 	if not dm and not _shade.unseen.is_empty():  # (one the DM hides by hand too, on a map with no fog)
@@ -194,6 +196,7 @@ var _flashes: Array = []  # [{area, t0, fx, dt, feet, mid, rect, from}]
 var _swings: Array = []  # attacks playing (ui/fx/attack_fx.gd start)
 var _flash_seen := {}
 var _flash_check := 0.0
+var _lies_sig := 0
 
 func _process(d: float) -> void:
 	_aura_step(d)
@@ -204,6 +207,9 @@ func _process(d: float) -> void:
 		_flash_check = 0.0
 		var net = get_tree().root.get_node_or_null("TableNet") if is_inside_tree() else null
 		if net != null and _shade != null and _shade.visible and not dm_here and _read_vision():
+			renew(net)
+			sight_changed.emit()
+		elif net != null and tex != null and _lies_sig != Lying.sig(net):  # a Web cast, a Moonbeam moved, one over
 			renew(net)
 			sight_changed.emit()
 		if net != null:
@@ -922,6 +928,10 @@ func _tap_press(p: Vector2, second_finger: bool) -> void:
 		return
 	_tap_at = p
 	_tap_far = false
+
+# A point of the picture, in squares.
+func squares_at(p: Vector2) -> Vector2:
+	return ((p - _off) / _scale - g0) / sq
 
 var last_tap := Vector2(-1e6, -1e6)  # where the last tap was, on the picture: a door near it (ui/door_host.gd)
 

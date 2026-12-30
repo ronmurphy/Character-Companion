@@ -66,7 +66,24 @@ func _run() -> void:
 	net.as_dev = "d1"
 	var mine: Dictionary = Lying.mine_to_move(net)
 	ok("a Moonbeam is its caster's to move", str(mine.get("id", "")) == mb, mine)
-	net.log_put({"id": mb}.merged(Lying.moved(mine, Vector2(6, 6), net._turn_key())))
+	# In a fight it takes the caster's action (the user, 2026-12-30: "if it does, then it's counted as such").
+	var dm: String = net.dm
+	net.dm = "d9"
+	ok("not on the turn it's cast", "next turn" in Lying.stuck(net, mine, Vector2(6, 6)), Lying.stuck(net, mine, Vector2(6, 6)))
+	net.fight.round = 3
+	net.fight.cur = "o1"
+	ok("not on another's turn", Lying.go(net, mine, Vector2(6, 6)).begins_with("Not your turn") and float(net.log_entry(mb).c) == 10.0, Lying.stuck(net, mine, Vector2(6, 6)))
+	net.fight.cur = "p1"
+	ok("not 65 ft away", "65 ft" in Lying.go(net, mine, Vector2(10, 16)) and not net.my_turn().get("action", false), Lying.stuck(net, mine, Vector2(10, 16)))
+	ok("60 ft: it goes, and the action is used", Lying.go(net, mine, Vector2(6, 6)) == "" and net.my_turn().get("action", false) == true and float(net.log_entry(mb).c) == 6.0, net.my_turn())
+	ok("…so not a second time", Lying.go(net, net.log_entry(mb), Vector2(7, 7)) == "Your action is used.", Lying.stuck(net, mine, Vector2(7, 7)))
+	ok("…and what \"Not used after all\" puts back is kept", net.my_turn().get("act_undo", {}).get("lies") == {"id": mb, "c": 10.0, "r": 3.0, "mx": 10.0, "my": 3.0}, net.my_turn().get("act_undo"))
+	var sig: int = Lying.sig(net)
+	net.log_put({"id": mb, "c": 7.0})
+	ok("the upright phone hears that it moved", Lying.sig(net) != sig)
+	net.log_put({"id": mb, "c": 6.0})
+	net.dm = dm
+	net.fight.round = 2
 	net.as_dev = "d2"
 	ok("…and nobody else's", Lying.mine_to_move(net).is_empty())
 	net.as_dev = ""
@@ -115,8 +132,8 @@ func _run() -> void:
 	ok("over: the layer is empty", sh.veil.shown.is_empty())
 	sh.queue_free()
 	net.role = ""
-	if ran != 33:
-		print("FAIL %d checks ran, not 33: one crashed on the way" % ran)
+	if ran != 40:
+		print("FAIL %d checks ran, not 40: one crashed on the way" % ran)
 		failed += 1
 	print("lying: %d failed" % failed)
 	quit(1 if failed else 0)

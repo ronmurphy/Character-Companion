@@ -175,7 +175,7 @@ static func open(mv, p: Vector2) -> void:
 		mv._canvas.queue_redraw()
 
 # The caster's own Moonbeam (core/lying.gd mine_to_move): "you can use an action to move the beam up to 60 feet in any
-# direction". Its middle goes to the crossing nearest the finger, as it's cast. The action is the player's to mark.
+# direction". Its middle goes to the crossing nearest the finger, as it's cast. Dim when it can't: a tap says why.
 static func _move_spell(mv, v: Control, p: Vector2) -> void:
 	var Lying = load("res://core/lying.gd")
 	var net = load("res://core/table_net.gd").running(mv.get_tree())
@@ -183,7 +183,11 @@ static func _move_spell(mv, v: Control, p: Vector2) -> void:
 	if e.is_empty():
 		return
 	var to: Vector2 = mv.squares_at(p).round()
-	var r := row(mv, "Move %s here" % str(e.name), func(): net.log_put({"id": str(e.id)}.merged(Lying.moved(e, to, net._turn_key()))), null, "your action, 60 ft")
+	var act: bool = net.in_fight() and not net.my_entry().is_empty()
+	var r := row(mv, "Move %s here" % str(e.name), func():
+		var why: String = Lying.go(net, e, to)
+		if why != "":
+			net.say("turn", why, net.read_secs(why)), mv.t.text2 if Lying.stuck(net, e, to) != "" else null, "your action, 60 ft" if act else "")
 	r.name = "Menu_MoveSpell"
 	v.add_child(r)
 

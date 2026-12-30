@@ -4764,6 +4764,9 @@ func _bonus_undo_said(u: Dictionary, of: String, tu: Dictionary) -> String:
 			if u.don.get("swap", false):
 				Don.clear(ch)  # the other shield, for next turn: not that either
 			back.append("the %s is %s again" % [str(don.get("name", "")), "off" if u.don.on else "on"])
+	if u.get("lies") is Dictionary:  # a Moonbeam moved (core/lying.gd go)
+		net.log_put(u.lies)
+		back.append("%s is back where it was" % str(u.get("thing", "")))
 	if u.get("charm", false):
 		net.charm_on(false)
 		back.append("the performance is over")

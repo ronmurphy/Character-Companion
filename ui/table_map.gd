@@ -262,6 +262,10 @@ var _light: Control  # the Light button, at the map's bottom left (Dash is at it
 
 # Put again on every change: shown where it's dim or dark or while you carry a light, gold while lit.
 func _light_put(net) -> void:
+	_light_chip(net)
+	_beam_put(net)
+
+func _light_chip(net) -> void:
 	if is_instance_valid(_light):
 		_light.queue_free()
 	_light = null
@@ -285,6 +289,51 @@ func _light_put(net) -> void:
 	c.position += Vector2(10, -10) * K.S
 	_pic.add_child(c)
 	_light = c
+
+# ---------- your Moonbeam: the button over the Light one, then a tap where it goes (core/lying.gd go) ----------
+
+const Lying := preload("res://core/lying.gd")
+var _beam: Control
+var _beaming := false
+
+func _beam_put(net) -> void:
+	if is_instance_valid(_beam):
+		_beam.queue_free()
+	_beam = null
+	var e: Dictionary = Lying.mine_to_move(net) if net != null and is_instance_valid(_pic) else {}
+	if e.is_empty():
+		if _beaming:
+			_stop()
+		return
+	var c := TablePanel.chip(t, "Move " + str(e.name), _beam_start)
+	c.name = "BeamChip"
+	c.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	c.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	c.position += Vector2(10, -58 if is_instance_valid(_light) else -10) * K.S
+	_pic.add_child(c)
+	_beam = c
+
+func _beam_start() -> void:
+	var net = TableNet.running(get_tree())
+	var e: Dictionary = Lying.mine_to_move(net)
+	if e.is_empty() or _beaming:
+		_stop()
+		return
+	var why: String = Lying.stuck(net, e, Vector2(float(e.c), float(e.r)))
+	_stop()
+	if why != "":
+		net.say("turn", why, net.read_secs(why))
+		return
+	_beaming = true
+	_pic.banner = "Tap where %s goes%s" % [str(e.name), " · your action, 60 ft" if net.in_fight() and not net.my_entry().is_empty() else ""]
+	_pic.queue_redraw()
+
+func _beam_go(net) -> void:
+	var e: Dictionary = Lying.mine_to_move(net)
+	_stop()
+	var why: String = Lying.go(net, e, _pic.squares_at(_pic.last_tap).round()) if not e.is_empty() else ""
+	if why != "":
+		net.say("turn", why, net.read_secs(why))
 
 # ---------- moving your token: tap it, then a lit square ----------
 
@@ -311,6 +360,9 @@ static func my_token(net) -> Dictionary:
 
 func _on_tap(at: Vector2i, tk: Dictionary) -> void:
 	var net = TableNet.running(get_tree())
+	if _beaming and net != null and is_instance_valid(_pic):
+		_beam_go(net)
+		return
 	var me := my_token(net) if net != null else {}
 	if me.is_empty() or not is_instance_valid(_pic):
 		return
@@ -458,6 +510,7 @@ func _set_dash(on: bool, text := "Dash") -> void:
 
 func _stop() -> void:
 	_moving = false
+	_beaming = false
 	_reach = {}
 	_set_dash(false)
 	if is_instance_valid(_pic):

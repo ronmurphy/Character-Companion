@@ -31,6 +31,7 @@ const SPELLS := {
 }
 const HOUR := 3600.0
 const DRIFT_FT := 10
+const MOVE_FT := 60
 
 static func has(spell: String) -> bool:
 	return SPELLS.has(SrdSpells.called(spell))
@@ -82,6 +83,10 @@ static func lines(net) -> Array:
 		if str(s.get("map", "")) == net.shared_file and not over(net, e):
 			out.append(e)
 	return out
+
+# Changes as one is cast, moved or over (the upright phone's map looks, ui/map_still.gd _process).
+static func sig(net) -> int:
+	return lines(net).map(func(e): return [e.id, e.get("c"), e.get("r"), e.get("bx"), e.get("by")]).hash()
 
 static func over(net, e: Dictionary) -> bool:
 	if Veils.over(e):
@@ -147,3 +152,29 @@ static func mine_to_move(net) -> Dictionary:
 		if str(e.get("dev", "")) == net.my_id() and str(Zones.rule(str(e.name), str(e.stays.get("ed", ""))).get("moves", "")) == "action" and e.has("c"):
 			return e
 	return {}
+
+# Why it can't go to that crossing now, "" when it can: in a fight it's an action of its caster's later turns, 60 feet
+# (SRD 5.1 "on each of your turns after you cast this spell, you can use an action to move the beam up to 60 feet";
+# SRD 5.2 "on your later turns, you can take a Magic action"). Out of a fight nobody counts either.
+static func stuck(net, e: Dictionary, to: Vector2) -> String:
+	if not net.in_fight() or net.my_entry().is_empty():
+		return ""
+	var why: String = net.act_block("action")
+	if why != "":
+		return why
+	if str(e.stays.get("turn", "")) == net._turn_key():
+		return "%s moves from your next turn on." % str(e.name)
+	var ft := int(maxf(absf(to.x - float(e.c)), absf(to.y - float(e.r))) * net.grid_feet())
+	return "That's %d ft from where it is: an action moves it up to %d ft." % [ft, MOVE_FT] if ft > MOVE_FT else ""
+
+# Moves it, for the action; "Not used after all" (ui/turn_ui.gd) puts it back. Why it can't, or "".
+static func go(net, e: Dictionary, to: Vector2) -> String:
+	var why := stuck(net, e, to)
+	if why != "":
+		return why
+	var back := {"id": str(e.id), "c": e.c, "r": e.r, "mx": e.get("mx", e.c), "my": e.get("my", e.r)}
+	net.log_put({"id": str(e.id)}.merged(moved(e, to, str(e.stays.get("turn", "")))))
+	if net.in_fight() and net.is_my_turn():
+		net.turn_use("action", "Move " + str(e.name))
+		net.undo_keep({"turn": "action", "what": "Move " + str(e.name), "lies": back, "thing": str(e.name)})
+	return ""
