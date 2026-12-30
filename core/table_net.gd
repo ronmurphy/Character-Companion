@@ -1711,7 +1711,7 @@ func _zones_back() -> Array:
 # Its caster's device: it's over (or back, by an Undo), so a later casting that isn't placed doesn't bring it back.
 func _zone_over(spell: String, over: bool) -> void:
 	var e := _zone_line(my_id(), spell) if spell != "" else {}
-	if (e.has("zone") or e.has("veil")) and (e.get("over", false) == true) != over:
+	if (e.has("zone") or e.has("veil") or e.has("stays")) and (e.get("over", false) == true) != over:
 		log_put({"id": str(e.id), "over": over})
 	elif over and e.is_empty() and Veils.kind(spell) != "" and host_rec().get("veils") is Array:  # its line has left the history
 		veil_off("", Veils.kind(spell))
@@ -4127,6 +4127,9 @@ func _turn_saves_go() -> void:
 	var due := _turn_saves
 	_turn_saves = []
 	var me := table_token(str(my_entry().get("id", "")))
+	for m in load("res://core/lying.gd").drifts(self, me):
+		log_put({"id": m[0]}.merged(m[1]))
+		say("cond", "Your %s moves 10 ft away from you." % str(log_entry(m[0]).get("name", "cloud")), 5.0)
 	for e in _zones_back():
 		if not due.any(func(h): return str(h.get("from_dev", "")) == str(e.dev) and str(h.get("attack", "")) == str(e.name)):
 			var r := _zone_ask(e)

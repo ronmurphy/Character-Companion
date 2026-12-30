@@ -101,6 +101,7 @@ static func open(mv, p: Vector2) -> void:
 			v.add_child(_door_row(mv, near_door))
 		# A player's aim at someone else's token: its tap's chip (Attack it ›, Target it, Stop
 		# targeting: ui/map_view.gd _attack_chip), not rows here too (the UI audit #5, 2026-12-20).
+		_move_spell(mv, v, p)
 		v.add_child(row(mv, "Measure from here", func(): mv.measure_from(Vector2i(int(tk.c), int(tk.r)), str(tk.get("id", ""))), null, "ruler"))
 		if not dm and mine and at_table:
 			v.add_child(row(mv, "Point here", func(): mv.point(Vector2i(int(tk.c), int(tk.r))), null, "every screen"))
@@ -151,6 +152,7 @@ static func open(mv, p: Vector2) -> void:
 				v.add_child(f)
 		if dm:
 			v.add_child(row(mv, "Add a token here", func(): mv.add_token_at(sq)))
+		_move_spell(mv, v, p)
 		v.add_child(row(mv, "Measure from here", func(): mv.measure_from(sq), null, "ruler"))
 		if at_table:
 			v.add_child(row(mv, "Point here", func(): mv.point(sq), null, "every screen"))
@@ -173,6 +175,19 @@ static func open(mv, p: Vector2) -> void:
 		mv._canvas.queue_redraw()
 
 # A player's way to a door's card from the menu (the door's outline under a token can't be tapped).
+# The caster's own Moonbeam (core/lying.gd mine_to_move): "you can use an action to move the beam up to 60 feet in any
+# direction". Its middle goes to the crossing nearest the finger, as it's cast. The action is the player's to mark.
+static func _move_spell(mv, v: Control, p: Vector2) -> void:
+	var Lying = load("res://core/lying.gd")
+	var net = load("res://core/table_net.gd").running(mv.get_tree())
+	var e: Dictionary = Lying.mine_to_move(net) if net != null and is_same(mv.current(), net.host_rec()) else {}
+	if e.is_empty():
+		return
+	var to: Vector2 = mv.squares_at(p).round()
+	var r := row(mv, "Move %s here" % str(e.name), func(): net.log_put({"id": str(e.id)}.merged(Lying.moved(e, to, net._turn_key()))), null, "your action, 60 ft")
+	r.name = "Menu_MoveSpell"
+	v.add_child(r)
+
 static func _door_row(mv, k: int) -> Control:
 	var walls: Array = Walls.of(mv.current())
 	return row(mv, "The door…", func(): DoorCard.open(mv, k), null, DoorCard.state_word(mv, walls[k]))

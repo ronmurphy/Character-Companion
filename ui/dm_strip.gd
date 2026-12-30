@@ -30,6 +30,7 @@ const Many := preload("res://ui/map_many.gd")
 const MapNotes := preload("res://ui/map_notes.gd")
 const MPhoto := preload("res://core/map_photo.gd")
 const Veils := preload("res://core/veils.gd")
+const Lying := preload("res://core/lying.gd")
 const WallCopy := preload("res://ui/wall_copy.gd")
 const Furnish := preload("res://ui/map_furnish.gd")
 const PREFS := "user://app.cfg"
@@ -1274,12 +1275,16 @@ func _veil_rows(chip: Callable, room: float) -> Array:
 		row.add_child(chip.call(n, false, _veil_put.bind(n), "Veil" + str(n).replace(" ", "")))
 	var out := [row]
 	var on: Array = Veils.of(mv.current())
-	if on.size():
+	var lie: Array = Lying.lines(load("res://core/table_net.gd").running(mv.get_tree())) if mv.is_inside_tree() and load("res://core/table_net.gd").running(mv.get_tree()) != null else []
+	if on.size() + lie.size():
 		var up := K.flow(6, 6)
 		up.custom_minimum_size.x = row.custom_minimum_size.x
 		up.add_child(K.center_v(K.L("ON THE MAP", t.fb, 10, t.text2)))
 		for v in on:
 			up.add_child(chip.call(Veils.title(v, mv._tokens()) + "  ✕", false, _veil_off.bind(str(v.id), Veils.title(v, mv._tokens())), "VeilOff"))
+		for e in lie:  # a player's Web, Cloudkill… (core/lying.gd): a monster's ends on its card
+			var said := "%s · %s" % [str(e.name), str(e.get("who", ""))]
+			up.add_child(chip.call(said + "  ✕", false, _veil_off.bind(str(e.id), said), "LyingOff"))
 		out.append(up)
 	return out
 

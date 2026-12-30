@@ -1197,9 +1197,9 @@ func _sync_veils(shade) -> void:
 		_veil_mis = []
 		for x in shade.veil.shown if shade != null else []:
 			var mat := ShaderMaterial.new()
-			mat.shader = _spatial_shader("veil")
+			mat.shader = _spatial_shader(x.fx)
 			mat.render_priority = 2
-			for n in ["mask", "noise_tex", "squares", "origin", "mid", "reach", "kind", "see", "t"]:
+			for n in x.has:
 				mat.set_shader_parameter(n, x.mat.get_shader_parameter(n))
 			var pm := PlaneMesh.new()
 			pm.size = Vector2(x.box.size)

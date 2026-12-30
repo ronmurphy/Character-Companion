@@ -41,6 +41,7 @@ const Area := preload("res://core/area.gd")
 const Breath := preload("res://core/breath.gd")
 const AreaPlace := preload("res://ui/area_place.gd")
 const Veils := preload("res://core/veils.gd")
+const Lying := preload("res://core/lying.gd")
 const MapStill := preload("res://ui/map_still.gd")
 const TableButton := preload("res://ui/table_button.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
@@ -4327,6 +4328,9 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 	if later:
 		e["later"] = true
 		e["dice"] = dice  # ui/combat_log.gd: "its damage (2d10 radiant) comes later: Sela rolls it…"
+	var lies := Lying.stays(net, str(sp.name), sp.get("concentration", false) == true, _rules())
+	if not lies.is_empty():
+		e["stays"] = lies  # its picture and outline stay on the map till it's over (core/lying.gd)
 	if how.get("at_turn", false) == true and how.get("conc", false) == true:
 		# What it asks of whoever starts a turn in it later, or once an app was closed (core/table_net.gd _zones_back).
 		e["zone"] = how.merged({"ed": _rules(), "map": net.shared_file})

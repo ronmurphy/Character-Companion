@@ -30,6 +30,7 @@ var way := -1  # the way this player looks, in degrees, where the table's rule h
 var eye := Vector2.ZERO  # …from here, in squares
 var by_day := false  # …on a daylight map: all of it stays in grey behind them, else only what they'd see turning round
 var eyes := {}  # how far this player gets through a Darkness and a Fog Cloud ({dark, fog}: core/veils.gd), set before renew
+var lies := []  # a Web, a Cloudkill… where it lies (core/lying.gd on), set before renew
 var veil: Control  # those on the map (ui/fx/veil_layer.gd), over the light and under the fog
 var unseen := {}  # token index → true: a player here doesn't see it (the DM: dimmed)
 var touched := 0  # when the map was last touched (msec): the fog's drift rests a minute after

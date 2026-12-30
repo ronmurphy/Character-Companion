@@ -979,6 +979,7 @@ func _draw_map_inner() -> void:
 # dimmed, with the monsters there dimmed too. Over the map's picture (a child of _back), under the
 # walls and the tokens.
 const MapShade := preload("res://ui/fx/map_shade.gd")
+const Lying := preload("res://core/lying.gd")
 const LightPick := preload("res://ui/light_pick.gd")
 const MapEye := preload("res://ui/map_eye.gd")
 const RoughGround := preload("res://ui/fx/rough_ground.gd")
@@ -988,10 +989,13 @@ var _shade: Control  # MapShade
 func _fog_update(toks: Array) -> void:
 	var rec := current()
 	var way: int = guards.my_way()
-	if _tex == null or (not Walls.fog_on(rec) and Walls.place(rec) == "day" and way < 0 and MapShade.Veils.of(rec).is_empty()):
+	var lies := Lying.on(TableNet.running(get_tree()), rec, toks) if is_inside_tree() else []
+	if _tex == null or (not Walls.fog_on(rec) and Walls.place(rec) == "day" and way < 0 and MapShade.Veils.of(rec).is_empty() and lies.is_empty()):
 		if is_instance_valid(_shade):
 			_shade.visible = false
 			_shade.unseen = {}
+			_shade.lies = []
+			_shade.veil.lies = []
 		return
 	if not is_instance_valid(_shade):
 		_shade = MapShade.new()
@@ -1002,6 +1006,7 @@ func _fog_update(toks: Array) -> void:
 	var mi := _my_token()
 	var dm := _dm_here()
 	_shade.eyes = MapShade.Veils.of_sheet(ch, _computed()) if mi >= 0 and not dm and MapShade.Veils.of(rec).size() else {}
+	_shade.lies = lies
 	_shade.renew(rec, toks, _tex, from, to, dm, toks[mi] if mi >= 0 and not dm else {}, _darkvision() if mi >= 0 and not dm else 0, way)
 	var a := _sq_px(from)
 	_shade.lay(Rect2(a, _sq_px(to) - a))
@@ -1326,6 +1331,8 @@ func _draw_knobs(c: Control) -> void:
 
 # The DM's: a spell's name and whose on the top of its circle ("Darkness · Eri"; core/veils.gd).
 func _draw_veils(c: Control, toks: Array) -> void:
+	if is_instance_valid(_shade) and _shade.visible:
+		_shade.veil.names(c, _shade, t.fb, _sq_px, K.S)
 	if not _dm_here():
 		return
 	for v in MapShade.Veils.of(current()):
@@ -1662,6 +1669,8 @@ func _area_landed() -> void:
 					"fx": str(e.get("fx", "")), "dt": str(e.get("dt", "")), "has": SpellFx.shader(str(e.get("fx", ""))) != null})
 	if _bursts.size():
 		set_process(true)
+	if is_instance_valid(_shade) and _shade.veil.lies.size() + Lying.lines(net).size() > 0:
+		_canvas.queue_redraw()  # one lies there now, moved or is over
 	mark_3d_dirty()
 
 # ---------- effects on one creature (ui/fx: a heal, a teleport, a Wild Shape), on every screen ----------

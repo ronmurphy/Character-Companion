@@ -90,13 +90,17 @@ static func inside(net, z: Dictionary, tk: Dictionary, walls: Array) -> bool:
 		return from.has("c") and TP.gap(from, tk) * net.grid_feet() <= int(z.w.round) and not TP.walled(walls, from, tk, true)
 	if not z.get("at") is Array:
 		return false
-	var got := Veils.squares(net.host_rec(), [], {"id": "zone:%s:%s" % [z.by, z.n], "k": "zone", "ft": int(z.w.ft), "at": z.at, "sq": z.w.has("sq"), "round": Area.goes_round(SrdSpells.find(str(z.n), str(z.h.y)))})
+	var got := squares(net, z)
 	var n := Monsters.squares(Monsters.token_size(tk))
 	for dx in n:
 		for dy in n:
 			if got.has(Vector2i(int(tk.c) + dx, int(tk.r) + dy)):
 				return true
 	return false
+
+# The squares one fills that the DM put somewhere (z.at): {square: true}.
+static func squares(net, z: Dictionary) -> Dictionary:
+	return Veils.squares(net.host_rec(), [], {"id": "zone:%s:%s" % [z.by, z.n], "k": "zone", "ft": int(z.w.ft), "at": z.at, "sq": z.w.has("sq"), "round": Area.goes_round(SrdSpells.find(str(z.n), str(z.h.y)))})
 
 # The party's side: a player, what they called up, an NPC the DM made friendly.
 static func party(net, tk: Dictionary) -> bool:

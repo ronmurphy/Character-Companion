@@ -1,0 +1,149 @@
+# Where a lasting spell lies on the map, till it ends: a Web, a Cloudkill, a Moonbeam (the user's pick, 2026-12-30, A and C
+# of mockups/shots/app/spell-area-stays-options.jpg: its own picture under the exact outline and its name).
+# Worked out on each device from what it has already, nothing of its own sent: a monster's from what its token keeps
+# (core/monster_zones.gd), a player's from the cast's line in History (its "stays", ui/sheet.gd _send_area). Darkness,
+# Fog Cloud and Silence are core/veils.gd's. Drawn by ui/fx/veil_layer.gd.
+#   on(net, rec, toks) = [{id: the line's ("" for a monster's), n: the spell, who, mine, sqs: {square: true}, box, mid, reach, look, ink, body}]
+extends RefCounted
+
+const Area := preload("res://core/area.gd")
+const Veils := preload("res://core/veils.gd")
+const Walls := preload("res://core/walls.gd")
+const Zones := preload("res://core/monster_zones.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
+const U := preload("res://core/util.gd")
+
+# look: ui/fx/lying.gdshader's; ink: the outline; body: its picture; rounds: how long one with no concentration lasts.
+const SPELLS := {
+	"Web": {"look": 1, "ink": Color(0.93, 0.94, 0.97), "body": Color(0.95, 0.96, 1.0)},
+	"Cloudkill": {"look": 0, "ink": Color(0.68, 0.9, 0.24), "body": Color(0.55, 0.78, 0.12)},
+	"Stinking Cloud": {"look": 0, "ink": Color(0.86, 0.82, 0.32), "body": Color(0.72, 0.68, 0.2)},
+	"Incendiary Cloud": {"look": 0, "ink": Color(1.0, 0.58, 0.2), "body": Color(0.92, 0.4, 0.1)},
+	"Sleet Storm": {"look": 0, "ink": Color(0.7, 0.9, 1.0), "body": Color(0.75, 0.86, 0.95)},
+	"Insect Plague": {"look": 4, "ink": Color(0.86, 0.66, 0.36), "body": Color(0.16, 0.11, 0.05)},
+	"Moonbeam": {"look": 3, "ink": Color(0.7, 0.84, 1.0), "body": Color(0.78, 0.88, 1.0)},
+	"Zone of Truth": {"look": 3, "ink": Color(1.0, 0.82, 0.38), "body": Color(1.0, 0.86, 0.5), "rounds": 100},
+	"Entangle": {"look": 2, "ink": Color(0.5, 0.85, 0.4), "body": Color(0.22, 0.5, 0.16)},
+	"Spike Growth": {"look": 2, "ink": Color(0.75, 0.78, 0.4), "body": Color(0.42, 0.42, 0.16)},
+	"Black Tentacles": {"look": 2, "ink": Color(0.68, 0.5, 0.9), "body": Color(0.1, 0.06, 0.16)},
+	"Grease": {"look": 5, "ink": Color(0.8, 0.72, 0.5), "body": Color(0.3, 0.26, 0.16), "rounds": 10},
+	"Control Water": {"look": 6, "ink": Color(0.4, 0.74, 1.0), "body": Color(0.2, 0.5, 0.8)},
+}
+const HOUR := 3600.0
+const DRIFT_FT := 10
+
+static func has(spell: String) -> bool:
+	return SPELLS.has(SrdSpells.called(spell))
+
+# What a player's cast says in its line, {} for a spell that leaves nothing lying.
+static func stays(net, spell: String, conc: bool, ed: String) -> Dictionary:
+	if not has(spell) or SrdSpells.called(spell) == "Control Water":  # (one of four things it does: only the DM's has a whirlpool of its own)
+		return {}
+	var out := {"map": net.shared_file, "ed": ed, "conc": conc}
+	if net.in_fight():
+		out.merge({"fight": str(net.fight.get("id", "")), "round": int(net.fight.get("round", 0)), "turn": net._turn_key()})
+	return out
+
+static func on(net, rec: Dictionary, toks: Array) -> Array:
+	if net == null or net.role == "" or rec.is_empty() or not is_same(rec, net.host_rec()):
+		return []
+	var out := []
+	for z in Zones.on(net):
+		if has(str(z.n)) and z.at is Array:
+			_add(out, "", str(z.n), str(z.who), false, Zones.squares(net, z), Vector2(float(z.at[0]), float(z.at[1])))
+	for e in lines(net):
+		var a := shape(net, e)
+		var at: Vector2 = a.box.get_center() if a.get("box") is Rect2 else a.get("at", Vector2.ZERO)
+		_add(out, str(e.id), str(e.name), str(e.get("who", "")), str(e.get("dev", "")) == net.my_id(), squares(net, e, a), at)
+	return out
+
+static func _add(out: Array, id: String, n: String, who: String, mine: bool, sqs: Dictionary, at: Vector2) -> void:
+	if sqs.is_empty():
+		return
+	var box := Rect2i(sqs.keys()[0], Vector2i.ONE)
+	for q in sqs:
+		box = box.merge(Rect2i(q, Vector2i.ONE))
+	var its: Dictionary = SPELLS[SrdSpells.called(n)]
+	out.append({"id": id, "n": n, "who": who, "mine": mine, "sqs": sqs, "box": box, "mid": at, "reach": maxf(box.size.x, box.size.y) * 0.5, "look": its.look, "ink": its.ink, "body": its.body})
+
+# The players' casts that lie on this map now: the newest of each player's concentration, and every one with none.
+static func lines(net) -> Array:
+	var out := []
+	var had := {}
+	for i in range(net.combat_log.size() - 1, -1, -1):
+		var e = net.combat_log[i]
+		if not (e is Dictionary) or str(e.get("k", "")) != "area" or not (e.get("stays") is Dictionary) or not has(str(e.get("name", ""))):
+			continue
+		var s: Dictionary = e.stays
+		if s.get("conc", false) == true:
+			if had.has(str(e.get("dev", ""))):
+				continue
+			had[str(e.get("dev", ""))] = true
+		if str(s.get("map", "")) == net.shared_file and not over(net, e):
+			out.append(e)
+	return out
+
+static func over(net, e: Dictionary) -> bool:
+	if Veils.over(e):
+		return true
+	var s: Dictionary = e.stays
+	var its: Dictionary = SPELLS[SrdSpells.called(str(e.name))]
+	var here: bool = net.in_fight() and str(s.get("fight", "")) == str(net.fight.get("id", ""))
+	if s.get("conc", false) == true:
+		if net.in_fight():  # (its caster's device may be gone, with nobody to say it's over)
+			for x in net.fight.get("list", []):
+				if str(x.get("dev", "")) == str(e.get("dev", "-")):
+					return str(x.get("conc", "")) != str(e.name).left(40)
+		return net.line_age(e) > HOUR
+	var rounds := int(its.get("rounds", 10))
+	return int(net.fight.get("round", 0)) - int(U.num(s.get("round"))) >= rounds if here else net.line_age(e) > rounds * 6.0
+
+static func shape(net, e: Dictionary) -> Dictionary:
+	return net._zone_shape(e, str(e.stays.get("ed", "2014")))
+
+static var _kept := {}  # a line's id → [what it was worked out from, its squares]
+
+static func squares(net, e: Dictionary, a: Dictionary) -> Dictionary:
+	var feet: int = net.grid_feet()
+	var key := [e.get("c"), e.get("r"), e.get("bx"), e.get("by"), e.get("ax"), e.get("ay"), e.get("dx"), e.get("dy"), feet, Walls.sight_walls(net.host_rec()).hash()]
+	var had: Array = _kept.get(str(e.id), [])
+	if had.size() and had[0] == key:
+		return had[1]
+	var out := {}
+	var n := ceili(float(a.size) / feet) + 1
+	var at: Vector2 = a.box.get_center() if a.get("box") is Rect2 else a.at
+	for r in range(floori(at.y) - n, floori(at.y) + n + 1):
+		for c in range(floori(at.x) - n, floori(at.x) + n + 1):
+			if Area.covers(a, c, r, feet) and Area.open_to(a, c, r):
+				out[Vector2i(c, r)] = true
+	if _kept.size() > 40:
+		_kept.clear()
+	_kept[str(e.id)] = [key, out]
+	return out
+
+# "The fog moves 10 feet away from you at the start of each of your turns" (Cloudkill, both years): what my own lines
+# become as my turn starts, [[line's id, what changes]]. A monster's is the DM's line in the turn order.
+static func drifts(net, me: Dictionary) -> Array:
+	var out := []
+	if not net.in_fight() or not me.has("c"):
+		return out
+	for e in lines(net):
+		var w := Zones.rule(str(e.name), str(e.stays.get("ed", "")))
+		if str(e.get("dev", "")) != net.my_id() or str(w.get("moves", "")) != "drift" or not e.has("c") or str(e.stays.get("turn", "")) == net._turn_key():
+			continue
+		var from := Veils.mid(me)
+		var at := Vector2(float(e.c), float(e.r))
+		var to: Vector2 = at + (at - from).normalized() * (float(DRIFT_FT) / net.grid_feet())
+		out.append([str(e.id), moved(e, to.round(), net._turn_key())])
+	return out
+
+# What a line says once it lies somewhere else (its picture's middle goes along).
+static func moved(e: Dictionary, to: Vector2, turn: String) -> Dictionary:
+	return {"c": to.x, "r": to.y, "mx": to.x, "my": to.y, "stays": (e.stays as Dictionary).merged({"turn": turn}, true)}
+
+# My own that I may move with an action (Moonbeam), or {}.
+static func mine_to_move(net) -> Dictionary:
+	for e in lines(net) if net != null and net.role != "" else []:
+		if str(e.get("dev", "")) == net.my_id() and str(Zones.rule(str(e.name), str(e.stays.get("ed", ""))).get("moves", "")) == "action" and e.has("c"):
+			return e
+	return {}

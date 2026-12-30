@@ -151,8 +151,9 @@ func _shade_renew(net, rec: Dictionary) -> void:
 	_hid = []
 	_read_vision()
 	_shade.eyes = MapShade.Veils.of_sheet(ch) if not dm and MapShade.Veils.of(rec).size() else {}
+	_shade.lies = load("res://core/lying.gd").on(net, rec, toks)
 	_shade.renew(rec, toks, tex, -g0 / sq, (Vector2(tex.get_size()) - g0) / sq, dm, me, _vision if not dm else 0, MapShade.Look.mine(rec, me))
-	_shade.visible = _shade.fog_img != null or _shade.light_img != null or MapShade.Veils.of(rec).size() > 0
+	_shade.visible = _shade.fog_img != null or _shade.light_img != null or MapShade.Veils.of(rec).size() > 0 or _shade.lies.size() > 0
 	if not dm and not _shade.unseen.is_empty():  # (one the DM hides by hand too, on a map with no fog)
 		var keep := []
 		for i in toks.size():
@@ -559,6 +560,8 @@ func _draw() -> void:
 	_draw_area()
 	_draw_flashes()
 	_draw_auras()
+	if _shade != null and _shade.visible:
+		_shade.veil.names(self, _shade, t.fb, func(p: Vector2) -> Vector2: return _off + (g0 + p * sq) * _scale, K.S)
 	var f: Font = t.fb
 	var fs := int(12 * K.S)
 	var names := []  # [token's middle, its radius, name, its colour, picked]
