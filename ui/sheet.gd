@@ -2450,8 +2450,9 @@ func _refresh_locks() -> void:
 # and a cantrip's attack from the rail or the Attacks card alike (a helper's look at Duet's SRD gaps,
 # 2026-12-20: the cantrip asked only about Rage, so Fire Bolt went off in untrained chain mail).
 # again: does it once more, after the question about a missing pouch (_material_ask).
-func _no_casting(what: String, spd := {}, again := Callable(), quick := false) -> bool:
-	var why := Effects.no_casting(ch, what)  # a beast's shape too; Beast Spells asks which spell
+# wordless: core/effects.gd no_casting's.
+func _no_casting(what: String, spd := {}, again := Callable(), quick := false, wordless := false) -> bool:
+	var why := Effects.no_casting(ch, what, spd, wordless)  # a beast's shape too; Beast Spells asks which spell; a Silence
 	var untrained := ItemRules.untrained(ch, [], true) if why == "" else ""
 	if untrained != "":
 		why = "You can't cast spells while wearing %s: you're not trained with it. Take it off first (Gear)." % untrained
@@ -3110,7 +3111,7 @@ func ready_spell(i: int, at_level := 0, pact := false) -> void:
 		var j := _spell_again(i, sp)
 		if j >= 0:
 			await ready_spell(j, maxi(at_level, 0), pact)
-	if _blocked("cast", 0, {"spell": sp}) or _in_silence(sp) or _no_casting(str(sp.name), sp, again):
+	if _blocked("cast", 0, {"spell": sp}) or _no_casting(str(sp.name), sp, again):
 		return
 	var many := await _how_many(i, sp, at_level)
 	if many <= 0 or not await _worth_ok(sp, many):
@@ -3440,7 +3441,9 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 		return
 	if free in ["", "Nick"]:
 		a = _bow_now(a)
-	if str(a.get("kind", "")) == "spell" and _no_casting(str(a.name), {}, rail_attack.bind(a, bonus, opp)):  # a cantrip on the rail
+	# A cantrip on the rail. Cast already, so no words now: Produce Flame's fire hurled from the hand, a readied one let go.
+	var cast_before: bool = Play.held_spell(ch) == str(a.name) or (str(a.name) == "Produce Flame" and ItemPlay.has_spell(ch, "Produce Flame"))
+	if str(a.get("kind", "")) == "spell" and _no_casting(str(a.name), {}, rail_attack.bind(a, bonus, opp), false, cast_before):
 		return
 	if opp:
 		a = a.merged({"opp": true})  # off my turn, at the one leaving my reach: its conditions count (_target_fx)
@@ -4239,13 +4242,6 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 		_hand.then(net.area_after.bind(SpellFx.delay(fx, place.get("from") is Vector2), attacks, hits))
 
 # ---------- Darkness, Fog Cloud and Silence (core/veils.gd) ----------
-
-# Inside a Silence: "Casting a spell that includes a verbal component is impossible there" (both years). Said, and true.
-func _in_silence(sp: Dictionary, subtle := false) -> bool:
-	if not U.dg(ch, "state").get("hushed", false) or subtle or not Hide.voiced(sp) or Materials.subtle == Materials.key(sp):
-		return false
-	_toast(str(sp.name), "You're inside a Silence, and this spell has words to speak. Step out of it first.", "")
-	return true
 
 # Where it goes, placed on the table's map before the slot is spent: {area, at…} as ui/area_place.gd has it, "on" too when
 # it goes with my token; {} with no map to put it on; {cancel}.
@@ -6346,7 +6342,7 @@ func _smite_roll(a: Dictionary, crit: bool, net, off := Callable(), tg := {}) ->
 	var yr := Play.smite_rules(ch)
 	var out := {"lines": [], "add": 0, "maybe": 0}
 	if yr == "2024" and (Effects.no_casting(ch, "Divine Smite") != "" or ItemRules.untrained(ch, [], true) != ""):
-		return {}  # a spell there: not while raging, in a beast's shape, or in armour without its training (as _no_casting)
+		return {}  # a spell there: not while raging, in a beast's shape, in a Silence, or in armour without its training (as _no_casting)
 	if yr == "2024" and net != null and net.in_fight():
 		# A bonus action: on your own turn only (not an opportunity attack's hit).
 		var why: String = net.act_block("bonus") if net.is_my_turn() else "It takes a bonus action: on your turn only."
@@ -8500,7 +8496,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	if ritual:
 		# A ritual is a casting too: not while raging or in a beast's shape, and its material's needed (Find
 		# Familiar's incense), nor while Stunned or down, nor on someone else's turn.
-		if _blocked("cast", 0, {"ritual": true}) or _in_silence(sp) or _no_casting(str(sp.name), sp, again) or not await _ritual_now(sp) or not await _worth_ok(sp):
+		if _blocked("cast", 0, {"ritual": true}) or _no_casting(str(sp.name), sp, again) or not await _ritual_now(sp) or not await _worth_ok(sp):
 			return
 		i = _spell_again(i, sp)
 		if i < 0:
@@ -8582,7 +8578,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# (Subtle Spell isn't offered for a missing pouch on top of all it may have, or without a point left for it.)
 	var full: bool = quick or (meta.size() > 0 and (meta.size() >= Metamagic.most(ch)
 		or int(Metamagic.points(ch).get("left", 0)) <= Metamagic.cost_all(ch, meta, _cast_level(i, at_level))))
-	if not pw and not out and (_in_silence(sp, "Subtle" in meta) or _no_casting(str(sp.name), sp, again, full)):
+	if not pw and not out and _no_casting(str(sp.name), sp, again, full, "Subtle" in meta):
 		return
 	# Readied (the Ready action): cast off your turn, with your reaction.
 	var rd: bool = out or not quick and _cast_kind(sp) == "cast" and _table() != null and not _table().lock_off and _table().readied()
@@ -11631,8 +11627,8 @@ func cast_from_item(o: Dictionary, n: int) -> void:
 	var e := ItemSpells.spell_entry(ch, o, n)
 	if e.is_empty():
 		return
-	# Raging or in a beast's shape: said before the scroll's check, which could lose it (Duet, 2026-12-23).
-	var cant := Effects.no_casting(ch, str(e.name)) if e.get("power", false) != true else ""
+	# Raging, in a beast's shape or (2024) in a Silence: said before the scroll's check, which could lose it (Duet, 2026-12-23).
+	var cant := Effects.no_casting(ch, str(e.name), e) if e.get("power", false) != true else ""
 	if cant != "":
 		_toast(str(o.item), cant, "")
 		return

@@ -558,6 +558,8 @@ static func _apply_op(c: Dictionary, o) -> String:
 		"cast":
 			var i := _find_spell(c, o.get("spell", ""))
 			if i < 0: return "not_found"
+			var cant: String = Play.Effects.no_casting(c, str(U.ag(c, "spells")[i].name), U.ag(c, "spells")[i])
+			if cant != "": return "cant_cast: " + cant
 			var mats: String = Play.Materials.why_not(c, U.ag(c, "spells")[i])
 			if mats != "": return "no_material: " + mats
 			var many := maxi(1, int(U.num(o.get("many", 1))))  # Create Undead's corpses, Astral Projection's creatures

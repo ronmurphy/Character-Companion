@@ -319,11 +319,11 @@ func _caster() -> void:
 	root.add_child(sh)
 	await _frames()
 	var word := Spells.find("Healing Word", "2024")
-	ok("inside a Silence: no spell with words", sh._in_silence(word))
-	ok("…a Subtle one, or one with none, is cast", not sh._in_silence(word, true) and not sh._in_silence({"name": "Quiet", "components": "S, M (sand)"}))
+	ok("inside a Silence: no spell with words", sh._no_casting("Healing Word", word))
+	ok("…a Subtle one, or one with none, is cast", not sh._no_casting("Healing Word", word, Callable(), false, true) and not sh._no_casting("Quiet", {"name": "Quiet", "components": "S"}))
 	me.maps[0].erase("veils")
 	net._hush_tick()
-	ok("outside: cast", not sh._in_silence(word))
+	ok("outside: cast", not sh._no_casting("Healing Word", word))
 	net.combat_log = []
 	var said: Array = sh._veil_send(Spells.find("Fog Cloud", "2024"), {"origin": Vector2(9, 9), "feet": 40, "area": {"shape": "sphere", "size": 40, "at": Vector2(9, 9)}, "from": Vector2(5.5, 5.5)})
 	var e: Dictionary = net.combat_log.back() if net.combat_log.size() else {}

@@ -113,8 +113,8 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 			continue
 		if not sp.get("prepared", false):
 			continue  # prepared, always prepared, known (D&D Beyond's import works it out)
-		if Effects.no_casting(ch, name) != "":
-			continue  # in a beast's shape with Beast Spells: this one can't be cast there
+		if Effects.no_casting(ch, name, sp) != "":
+			continue  # in a beast's shape with Beast Spells: this one can't be cast there; nor one with words in a Silence
 		if Play.Materials.why_not(ch, sp) != "":
 			continue  # this table asks for its material, and there's none
 		var k: Dictionary = KNOWN.get(name, {})
