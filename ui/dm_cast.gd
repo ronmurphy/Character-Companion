@@ -355,7 +355,7 @@ static func _last_row(mv, tk: Dictionary, state: Dictionary, year: String) -> Co
 			state.typing = -1
 		mv._show_token_bar())
 	b.name = "TakeBack"
-	b.tooltip_text = ("A slip, or a Counterspell stopped it (2024: its slot isn't spent)" if year == "2024" else "A slip: it wasn't cast. (Countered, a 2014 spell's slot is still spent.)") + "\nWhat a player already took, Undo gives back"
+	b.tooltip_text = ("A slip, or a Counterspell stopped it: its slot isn't spent. (Countered, one it casts so many times a day still is.)" if year == "2024" else "A slip: it wasn't cast. (Countered, a 2014 spell's slot is still spent.)") + "\nWhat a player already took, Undo gives back"
 	fl.add_child(b)
 	return fl
 

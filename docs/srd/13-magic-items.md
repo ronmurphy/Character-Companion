@@ -90,7 +90,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Bag of Beans, of Devouring | p. 209–210 | p. 211–212 | Text | | at the table |
 | Bag of Holding: weighs 15 lb (2024 5), whatever is in it | p. 210 | p. 212 | Yes; its 500 lb isn't checked | item_rules | right |
 | Bag of Tricks | p. 210 | p. 212 | Text: no roll, no beast on the map, no count of three |  | **missing**: No drawing of a beast (a d8 on the bag's table), no token for it on the map, no count of three a dawn. [M · sometimes · summon tokens] |
-| Bead of Force | p. 211 | p. 212 | `POWERS`: placed up to 60 ft away, 5d4 force and the DEX DC 15 to the DM's card, one bead fewer; the sphere is words | items_small | **fixed** |
+| Bead of Force | p. 211 | p. 212 | `POWERS`: placed up to 60 ft away, 5d4 force and the DEX DC 15 to the DM's card, one bead fewer; the sphere is words. It weighs an ounce | items_small, duet30_char | **fixed** |
 | Bead of Nourishment | | p. 213 | In the list now, its text | | at the table |
 | Belt of Dwarvenkind | p. 211 | p. 213 | CON to 20, Persuasion with dwarves, darkvision, poison, Dwarvish, each year's own words; a dwarf or duergar without the second half (`core/engine.gd active_modifiers`) | item_rules, items_small | **fixed** |
 | Belts of Giant Strength | p. 211 | p. 213 | 21, 23, 25, 27, 29 | item_rules | right |
@@ -261,7 +261,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | … a jar has 1d4 + 1 doses; ends Poisoned, cures disease | p. 235 |  | `core/play.gd take_one`: the doses are rolled as the jar is opened and kept on it; Poisoned ends, a disease is said | magic_items | right |
 | Ring of Animal Influence: 3 charges, three spells, DC 13 | p. 235 | p. 237 | `core/item_spells.gd` | | right, no check |
 | Ring of Djinni Summoning | p. 235 | p. 237 | Text; the djinni is the DM's | | at the table |
-| Ring of Elemental Command: its plane's spells, 5 charges, DC 17 (2024 18) | p. 235–236 | p. 237–238 | `core/item_spells.gd plane_of` | item_play | right |
+| Ring of Elemental Command: its plane's spells, 5 charges, DC 17 (2024 18) | p. 235–236 | p. 237–238 | `core/item_spells.gd plane_of`. 2024's Air one hovers: no fall is asked about (`core/turn_due.gd aloft`) | item_play, duet30_char | **fixed** |
 | … what it gives while worn: 2014 fire resists, air and the rest once an elemental is slain; 2024 resist lightning or acid, immune to fire, fly, swim 60 | p. 235–236 | p. 237 | By the plane in its name (`core/item_rules.gd RING`): its tongue; 2014 fire's resistance; 2024 all of it, but for the earth and water walked through or breathed, which are words | items_small | **partly**: 2014's others (resist lightning or acid, immune to fire, fly, swim) come once you've helped slay an elemental of the ring's plane: nothing marks that it's been done, so nothing gives them. [S · rare · elemental ring, worn] |
 | … advantage on elementals, they have disadvantage on you | p. 235 | p. 237 | Both ways (`core/item_rules.gd elemental_ring`); 2014 its own plane's: those that speak its tongue | items_small | **fixed** |
 | … 2024 Elemental Compulsion, WIS DC 18 |  | p. 237 | `POWERS`: Charmed until your next turn starts, elementals only | items_small | **fixed** |

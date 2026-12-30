@@ -9,7 +9,7 @@ const OppCard := preload("res://ui/opp_card.gd")
 const LevelUp := preload("res://core/level_up.gd")
 const LevelWin := preload("res://ui/level_up.gd")
 const Build := preload("res://core/build_plan.gd")
-const DUET := 113
+const DUET := 135
 
 func _run() -> void:
 	out = OS.get_cmdline_user_args()[0] if OS.get_cmdline_user_args().size() else "/tmp"
@@ -30,6 +30,12 @@ func _run() -> void:
 	await _late_window()
 	_slots_half()
 	_pdf_often()
+	_gift()
+	_dryad()
+	_hover()
+	_kits()
+	await _endless()
+	_texts()
 	if ran != DUET:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or DUET is old)" % [ran, DUET])
 		failed += 1
@@ -358,3 +364,100 @@ func _pdf_often() -> void:
 	link.features = old.features
 	link.spells = [row.call("Misty Step", "Fey Step", 2)]
 	ok("…one from the link is as D&D Beyond sends it", Pdf.spell_uses(link) == 0)
+
+# ---------- the smaller ones ----------
+
+const SpellList := preload("res://core/spell_list.gd")
+const Cast := preload("res://core/monster_cast.gd")
+const SrdItems := preload("res://core/srd_items.gd")
+const SrdSpells := preload("res://core/srd_spells.gd")
+
+# A sheet that keeps the buttons it's asked with.
+class Asked:
+	var ch := {}
+	var s := {}
+	var t: Dictionary = Themes.get_theme("obsidian")
+	var got := []
+	func _info_sheet(_name: String, _col: Color, _text: String, btns: Array) -> void:
+		got = btns
+
+# A spell the DM gives a wizard, past the picks: the next level's two are both there.
+func _gift() -> void:
+	for y in ["2014", "2024"]:
+		var ch := Maker.make({"year": y, "class": "Wizard", "species": "Human", "level": 5})
+		var left := func() -> int:
+			var c := SpellList.caster(ch, "Wizard")
+			return int(c.spells[1]) - int(c.spells[0])
+		var free: String = ["Haste", "Fly", "Slow"].filter(func(n): return not SpellList.have(ch, "Wizard").has(n.to_lower()))[0]
+		var was: int = left.call()
+		var r := SpellList.add(ch, "Wizard", free, "gift")
+		ok(y + ": a gift in the book takes no pick", r.ok and was == 0 and left.call() == 0, [r, was, left.call()])
+		LevelUp.apply(ch, 0, {"die": 4, "how": "avg", "text": ""})
+		ok(y + ": …at the next level: two", left.call() == 2, left.call())
+	var who := Asked.new()
+	who.ch = Maker.make({"year": "2024", "class": "Wizard", "species": "Human", "level": 5})
+	var win = load("res://ui/spell_add.gd").new()
+	win.h = who
+	win.cls = "Wizard"
+	win._add("Haste", 3)
+	ok("…the window's Free button gives it so", who.got.filter(func(b): return b[0] == "Free").map(func(b): return b[2].get_bound_arguments()) == [["Haste", "gift"]], who.got)
+
+func _dryad() -> void:
+	var hit := {}
+	for g in Cast.of(Monsters.stats("dryad", "2024")):
+		for x in g.spells:
+			if x.name == "Charm Monster":
+				hit = Cast.action(x, "2024")
+	ok("2024 dryad: its Charm Monster lasts 24 hours, and is said to", int(U.dg(hit, "rec").get("secs", 0)) == 86400 and "24 hours" in str(U.dg(hit, "rec").get("note", "")), hit.get("rec"))
+	ok("…anyone else's an hour", int(MS.spell("Charm Monster", "2024", 4, true).secs) == 3600)
+
+func _hover() -> void:
+	for x in [["2024", "Air", false], ["2024", "Fire", true], ["2014", "Air", true]]:
+		var ch := hero("Fighter", 5, [], x[0])
+		ch["items"] = [{"id": "r", "name": "Ring of Elemental Command (%s)" % x[1], "quantity": 1, "equipped": true, "attuned": true, "requiresAttunement": true, "own": true}]
+		ok("%s Ring of Elemental Command (%s): %s" % [x[0], x[1], "may fall" if x[2] else "hovers, no fall to ask about"], TurnDue.aloft(ch, {"mode": "fly"}) == x[2])
+
+func _kits() -> void:
+	var worn := func(c: Dictionary) -> Array:
+		var ch := Maker.make({"year": "2014", "species": "Human"}.merged(c))
+		return ch["items"].filter(func(i): return i.get("armor") is Dictionary and i.armor.type != "shield").map(func(i): return str(i.name))
+	ok("2014 cleric: scale mail, chain mail (a Life cleric's trained) or leather", [0, 1, 2].map(func(k): return worn.call({"class": "Cleric", "kit": k})) == [["Scale Mail"], ["Chain Mail"], ["Leather Armor"]], [0, 1, 2].map(func(k): return worn.call({"class": "Cleric", "kit": k})))
+	ok("…of a domain from a book: no chain mail", worn.call({"class": "Cleric", "kit": 1, "sub": "A book's Domain"}) == ["Scale Mail"], worn.call({"class": "Cleric", "kit": 1, "sub": "A book's Domain"}))
+	ok("2014 ranger: leather, or scale mail", [0, 1].map(func(k): return worn.call({"class": "Ranger", "kit": k})) == [["Leather Armor"], ["Scale Mail"]])
+	var q: Control = load("res://ui/make_quick.gd").new().setup(Themes.get_theme("obsidian"), "2014")
+	root.add_child(q)
+	for sub in ["", "A book's Domain"]:
+		q.hero = Maker.make({"year": "2014", "species": "Human", "class": "Cleric", "sub": sub})
+		q._kit_win()
+		var said := _said_in(q)
+		ok("the window offers %s" % ("all three" if sub == "" else "the two they may wear"), ("Chain mail, a mace" in said) == (sub == "") and "Leather armor, a mace" in said, said.left(500))
+		q._close_win()
+	q.free()
+
+func _endless() -> void:
+	var ch := Maker.make({"year": "2014", "species": "Human", "class": "Barbarian", "level": 19})
+	var p := LevelUp.plan(ch, 0)
+	ok("2014 barbarian 20: Rages unlimited, in the level-up's words", p.extra.any(func(x): return "Rages 6 → unlimited" in x), p.extra)
+	LevelUp.apply(ch, 0, {"die": 7, "how": "avg", "text": ""})
+	var q: Control = load("res://ui/make_quick.gd").new().setup(Themes.get_theme("obsidian"), "2014")
+	root.add_child(q)
+	q.hero = ch
+	ok("…on the maker's page", "Rage, unlimited" in q._special(), q._special())
+	q.free()
+	var sh := _sheet_for(ch)
+	await _frames(4)
+	var card: Control = sh._trackers_card()
+	ok("…on the sheet", "Unlimited" in _said_in(card) and not "9999" in _said_in(card), _said_in(card))
+	card.free()
+	var uses: Control = sh._feat_uses({"name": "Rage"})
+	ok("…on its feature, not 9,999 circles", uses.get_combined_minimum_size().x < 300 and _said_in(uses) == "Unlimited", uses.get_combined_minimum_size())
+	uses.free()
+	sh.queue_free()
+	await _frames()
+
+func _texts() -> void:
+	var d := func(n: String) -> String: return str(SrdSpells.find(n, "2014").description)
+	ok("2014 spell texts as the book has them", d.call("Mirror Image").count("roll a d20 to determine") == 1 and "no larger than 1 foot" in d.call("Mending") and "pouring wine" in d.call("Unseen Servant") and "your appearance" in d.call("Disguise Self"))
+	ok("a Bead of Force weighs an ounce, both years", ["2014", "2024"].all(func(y): return is_equal_approx(float(SrdItems.find("Bead of Force", y).weight), 0.06)), SrdItems.find("Bead of Force", "2024").get("weight"))
+	var tip := FileAccess.get_file_as_string("res://ui/dm_cast.gd")
+	ok("Take it back, 2024: a slot comes back when it's countered, a use of so many a day doesn't", "so many times a day still is" in tip)

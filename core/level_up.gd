@@ -182,7 +182,7 @@ static func plan(ch: Dictionary, ci: int) -> Dictionary:
 	var ew: Dictionary = was.get("extra", {})
 	for k in at.get("extra", {}):
 		var a := str(ew.get(k, ""))
-		var b := str(at.extra[k])
+		var b := str(at.extra[k]).replace("9999", "unlimited")  # (a 2014 barbarian 20's Rages)
 		if a != b:
 			extra.append(("%s: new" % k) if b == "yes" else ("%s %s" % [k, b]) if a == "" else ("%s %s → %s" % [k, a, b]))
 	p["extra"] = extra

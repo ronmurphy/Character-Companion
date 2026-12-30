@@ -106,8 +106,10 @@ static func names_in(s: String) -> Array:
 		if n == "":
 			continue
 		var v := _find("(?i)level (\\d+)", m.get_string(2))
+		var long := _find("(?i)\\blasts (\\d+) hours", m.get_string(2))
 		var sp := SrdSpells.find(n, "2014")  # (its name as the book writes it: Blindness/Deafness)
 		out.append({"name": str(sp.get("name", Monsters._title(n))), "lv": int(v.get_string(1)) if v != null else 0, "use": Monsters._title(n), "before": raw.contains("*") or m.get_string(2).contains("before combat") or m.get_string(2).contains("included in AC"),
+			"hours": int(long.get_string(1)) if long != null else 0,  # (2024's dryad: its Charm Monster)
 			"no_conc": _find("(?i)\\bno concentration\\b", m.get_string(2)) != null})  # (2024's dragons, couatl and deva: their Shapechange)
 	return out
 
@@ -153,6 +155,9 @@ static func action(x: Dictionary, year: String, slot := 0) -> Dictionary:
 		if rec.size():
 			for k in ["dmg", "name", "year"]:
 				rec.erase(k)
+			if int(x.get("hours", 0)) > 0 and rec.has("secs"):  # "lasts 24 hours; ends early if the dryad casts the spell again"
+				rec["secs"] = int(x.hours) * 3600
+				rec["note"] = str(rec.get("note", "")).replace("for an hour", "for %d hours" % int(x.hours)) + " Cast again, it ends."
 			rec["dc"] = int(x.dc)
 			rec["half"] = dmg.size() > 0 and SrdSpells.half(sp)
 			out["dc"] = {"n": int(x.dc), "ab": str(rec.ab).to_upper()}

@@ -69,7 +69,7 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Rituals from the book, not prepared | p. 53 | p. 78 | `core/play.gd can_ritual` | run_tests | right |
-| The spellbook: six spells and two a level; copying one, 50 gp and 2 hours a level | p. 53–54 | p. 77–78 | `core/spell_list.gd` | spell_add | right |
+| The spellbook: six spells and two a level; copying one, 50 gp and 2 hours a level | p. 53–54 | p. 77–78 | `core/spell_list.gd`. One the DM gives ("Free") takes none of the two | spell_add, duet30_char | **fixed** |
 | Arcane Recovery: slots back, half the level in all | p. 53 | p. 78 | `core/slots_back.gd recovery`: asked as a short rest ends, or from its counter | slots_back | **fixed** |
 | Scholar: an Expertise | | p. 78 | `core/maker.gd expertise_at` | maker | right |
 | Memorize Spell: one prepared spell changed on a short rest | | p. 79 | The Book's diamonds, by hand | | at the table |

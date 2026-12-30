@@ -987,6 +987,31 @@
        "Amulet (holy symbol)",
        "Priest's Pack"
       ]
+     },
+     {
+      "name": "Chain mail, a mace and a shield",
+      "items": [
+       "Chain Mail",
+       "Shield",
+       "Mace",
+       "Light Crossbow",
+       "Crossbow Bolts (20)",
+       "Amulet (holy symbol)",
+       "Priest's Pack"
+      ],
+      "sub": "Life"
+     },
+     {
+      "name": "Leather armor, a mace and a shield",
+      "items": [
+       "Leather Armor",
+       "Shield",
+       "Mace",
+       "Light Crossbow",
+       "Crossbow Bolts (20)",
+       "Amulet (holy symbol)",
+       "Priest's Pack"
+      ]
      }
     ],
     "species": [
@@ -1538,6 +1563,21 @@
       "name": "A bow and two short swords",
       "items": [
        "Leather Armor",
+       "Longbow",
+       "Arrows (20)",
+       "Quiver",
+       [
+        "Shortsword",
+        2
+       ],
+       "Explorer's Pack"
+      ],
+      "style": "Archery"
+     },
+     {
+      "name": "Scale mail, a bow and two short swords",
+      "items": [
+       "Scale Mail",
        "Longbow",
        "Arrows (20)",
        "Quiver",

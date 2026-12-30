@@ -453,6 +453,9 @@ static func aloft(ch: Dictionary, turn: Dictionary) -> bool:
 	if not up(turn):
 		return false
 	var ItemPlay = load("res://core/item_play.gd")
+	# (2024's Ring of Elemental Command (Air): "a Fly Speed equal to your Speed and can hover". 2014's comes with a slain elemental.)
+	if load("res://core/edition.gd").is_2024(ch) and load("res://core/item_spells.gd").plane_of(str(load("res://core/item_rules.gd").wearing(ch, "Ring of Elemental Command").get("name", ""))) == "Air":
+		return false
 	var beast: Dictionary = load("res://core/play.gd").shape(ch)
 	return not ItemPlay.records(ch).any(func(r): return str(r.get("name", "")) == "Fly" or RegEx.create_from_string("(?i)you (can )?hover").search(str(ItemPlay.entry_of(ch, r).get("text", ""))) != null) \
 		and not str(Monsters.stats(str(beast.get("key", "")), str(beast.get("rules", ""))).get("speed", "") if beast.size() else "").contains("hover")

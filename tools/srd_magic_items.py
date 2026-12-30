@@ -243,6 +243,8 @@ def build(folder, dest):
             if m.get("requires_attunement"):
                 e["attune"] = (m.get("attunement_detail") or "").strip() or True
             w = float(m.get("weight") or 0)
+            if w <= 0 and "weighs an ounce" in d:  # a Bead of Force
+                w = 0.06
             if w <= 0:
                 wm = re.search(r"weighs (\d+(?:\.\d+)?) pounds", d)
                 w = float(wm.group(1)) if wm else 0

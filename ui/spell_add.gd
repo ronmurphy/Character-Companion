@@ -302,7 +302,7 @@ func _ask_copy(name: String, lv: int) -> void:
 			"" if by_scroll.is_empty() else "\n\nFrom your scroll: an Arcana check, and the scroll is used up either way. The gold only if it works."],
 		by_scroll + [["Copy it · %d gp" % int(cost.gp) if by_scroll.is_empty() else "From a book", h.t.accent if can else h.t.text2, func():
 			if can:
-				_do_add(name, "copied")], ["Free", h.t.text, _do_add.bind(name, "free")], ["Cancel", h.t.text2, func(): pass]])
+				_do_add(name, "copied")], ["Free", h.t.text, _do_add.bind(name, "gift")], ["Cancel", h.t.text2, func(): pass]])
 
 # A scroll of this spell in Gear, or {}.
 func _scroll(name: String) -> Dictionary:

@@ -100,6 +100,10 @@ static func kit_of(c: Dictionary) -> Dictionary:
 	var kits: Array = classes(str(c.year)).get(str(c["class"]), {}).get("kits", [])
 	return kits[clampi(int(c.get("kit", 0)), 0, kits.size() - 1)] if kits.size() else {}
 
+# 2014's "(c) chain mail (if proficient)": a Life cleric's, the subclass one gets with none picked.
+static func kit_ok(c: Dictionary, kit: Dictionary) -> bool:
+	return not kit.has("sub") or str(c.get("sub", "")) in ["", str(kit.sub)] or LevelUp.srd_sub(LevelUp.data(str(c.year)).classes[c["class"]], str(c.sub)) == str(kit.sub)
+
 # ---------- the choices ----------
 
 # Every choice made: the player's kept where the rules allow it, the rest picked for them.
@@ -159,6 +163,8 @@ static func fill(choices: Dictionary) -> Dictionary:
 		c.free_skills += _pick_skills(GOOD_SKILLS + tools(), 3 * skilled(c), U.ag(choices, "free_skills"), cl.skills.best, had + c.free_skills + tools_of(c))
 	c["languages"] = _languages(c, sp, bg)
 	c["kit"] = clampi(int(U.num(c.get("kit", 0))), 0, cl.kits.size() - 1)
+	if not kit_ok(c, cl.kits[c.kit]):
+		c["kit"] = 0
 	var coins := U.ag(c, "coins").filter(func(k): return y == "2024" and k in ["class", "background"])  # whose gear is coins instead (COINS)
 	c.erase("coins")
 	if coins.size():

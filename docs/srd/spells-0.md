@@ -27,7 +27,7 @@ both PDFs by script. *Ran*: seen in a headless run of the sheet at a table; the 
 | Guidance | p. 151: a d4 on one check, then it ends | p. 138: a skill picked; 1d4 on each of its checks | Who it's for is asked. 2014: offered on a check or initiative (`core/again.gd has`), and used it ends. 2024: the skill is asked, its checks have the d4 (`ui/sheet.gd _d20`, `ui/door_card.gd _again`) | cantrips | **fixed** |
 | Light | p. 159: touch, an hour, 20 ft bright and 20 more; DEX when a foe holds it | p. 144: no save, not one somebody else carries | `ui/sheet.gd _cast` asks where it shines from: on what you hold, your token's light; by the Light button too, for the action. 2014's cast no longer asks for an enemy (`ui/target_pick.gd spell_reach`) | gear_in_use, cantrips | **partly**: in 2014 a hostile holder's DEX save isn't sent, and the hour isn't counted. [S · rare · light on cast] |
 | Mage Hand | p. 160 | p. 145 | The words | | at the table |
-| Mending | p. 164: a minute | p. 148 | Takes no action in a turn | | at the table |
+| Mending | p. 164: a minute | p. 148 | Takes no action in a turn. 2014's text said "no longer than 1 foot" | duet30_char | **fixed** (a word) |
 | Message | p. 164: V, S, M | p. 148–149: S, M; druids too | The words | | at the table |
 | Minor Illusion | p. 164–165 | p. 149 | The words | | at the table |
 | Poison Spray | p. 169: 10 ft, CON or 1d12 poison | p. 153: 30 ft, a ranged attack | Each year its own | | right, no check |

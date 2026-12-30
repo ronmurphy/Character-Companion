@@ -2085,8 +2085,8 @@ func _trackers_card() -> Control:
 			p.gui_input.connect(_pip_input.bind(p, tr, r))
 			col.add_child(p)
 		else:
-			col.add_child(K.L("%d / %d" % [left, tr.max], t.fn, 18, t.text))
-		col.add_child(K.L("%d of %d%s" % [left, tr.max, (" · " + reset) if reset != "" else ""], t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
+			col.add_child(K.L("%d / %d" % [left, tr.max] if tr.max < 1000 else "Unlimited", t.fn, 18, t.text))  # (a 2014 barbarian 20's Rage)
+		col.add_child(K.L("%d of %d%s" % [left, tr.max, (" · " + reset) if reset != "" else ""] if tr.max < 1000 else "", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
 		if tr.kind == "resource" and LayHands.is_name(str(tr.name)):
 			col.add_child(K.HB(0, [_hands_chip()]))
 		elif tr.kind == "resource" and Channel.opens(ch, str(tr.key)) != "":
@@ -12122,6 +12122,8 @@ func _feat_uses(f: Dictionary) -> Control:
 		if tr.kind == "resource" and LayHands.is_name(str(tr.name)) and LayHands.is_name(str(f.name)):
 			return K.HB(8, [K.center_v(K.L("%d of %d · %s" % [tr.max - tr.used, tr.max, tr.reset], t.fn, 13, t.text2)), K.center_v(_hands_chip())])
 		if tr.kind == "resource" and tr.name == str(f.name):
+			if tr.max >= 1000:  # a 2014 barbarian 20's Rage: 9,999 circles went far off the side
+				return K.HB(6, [K.center_v(K.L("Unlimited", t.fn, 12, t.text2))])
 			var p := K.pips(tr.max, tr.max - tr.used, t.success, t.success, 6.0, "circle")
 			p.gui_input.connect(_pip_input.bind(p, tr, 6.0))
 			var uses := K.HB(6, [K.center_v(p), K.center_v(K.L("%d/%d %s" % [tr.max - tr.used, tr.max, tr.reset], t.fn, 12, t.text2))])
