@@ -381,3 +381,8 @@ Look here before reporting or changing one of these. A choice stands until the o
   is spent. An Oathbow's oath waits for the shape's end. 2024's Gnomish Cunning is off too: the shape keeps "class features; languages; and feats".
 - **A spell cast before** (a readied one let go, Produce Flame's fire hurled) needs no words in a Silence.
 - **A Book of Shadows cantrip** that another invocation is for (Agonizing Blast) can't be changed as a rest ends.
+- **A steed nobody rides** (Find Steed, both years) has a reaction of its own, so its player is asked about its opportunity attack. A
+  ridden one isn't asked. A paladin's auras reach the steed, ridden or not.
+- **A subclass not picked at its level** is offered at each later level-up and brings what was missed. Nobody is forced to pick.
+- **A PDF's spell from a species or a feat**, with nothing said about how often: at will, with a warning at the import.
+- **A spell written in the wizard's book with "Free"** is a gift: it isn't one of the level-up's two picks.
