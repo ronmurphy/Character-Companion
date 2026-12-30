@@ -3288,6 +3288,8 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", mor
 				if kind == "attack" or (kind == "save" and ab == "dex"): dis.append(c)
 			"Invisible":
 				if kind == "attack" and not more.get("seen", false): adv.append(c)  # (seen: ui/sheet.gd _target_fx)
+	if kind == "attack" and Lasting.MOCKED in conds:
+		dis.append("Vicious Mockery")  # (that one roll: ui/sheet.gd _mocked_spent)
 	if ab == "str" and kind in ["attack", "check", "save"] and Lasting.weak(conds) != "":
 		dis.append("Weakened")
 	var fail := ""

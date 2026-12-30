@@ -11,7 +11,8 @@ extends RefCounted
 #   rc: the d6 that brings it back, of: the action it's counted under in the fight (core/table_net.gd "leg", "spend").
 # action(x, year, lv) = the spell as an action of the stat block ({name, desc, hit, dc, dmg}), which ui/dm_card.gd rolls and
 #   sends as any other, with {spell: true, lv, rec: its save (core/monster_saves.gd), where: who it reaches, conc, time, heal,
-#   times: rays that each roll, splash: half its damage on a miss, goes: a save its damage asks for (Heat Metal),
+#   times: rays that each roll, splash: half its damage on a miss, goes: a save its damage or its hit asks for (Heat Metal),
+#   puts: what its hit leaves with no save (LEAVES),
 #   lasts: what it does to whoever is in it on later turns (core/monster_zones.gd)}
 
 const Slots := preload("res://core/monster_slots.gd")
@@ -30,6 +31,31 @@ const SAVE_FIRST := ["Geas", "Phantasmal Killer", "Phantasmal Force", "Weird"]
 # turn…"; Telekinesis: "as your action each round for the duration").
 const REPEATS := {"Spiritual Weapon": "bonus action", "Heat Metal": "bonus action", "Telekinesis": "action"}
 const Zones := preload("res://core/monster_zones.gd")
+const Lasting := preload("res://core/lasting.gd")
+# What it does beside its damage, by the year's words. puts: on a hit, with no save, as core/monster_saves.gd put has it
+# (mark: core/fight.gd's, for the next attack roll on them); saves: a hit asks for this one too; rec: more of what its own
+# failed save does; later: more damage once, as its next turn ends (up: a die more for each slot level). (Those that only the DM can judge, a statue, a zombie, stay in the spell's words.)
+const LEAVES := {
+	"2014": {
+		"Guiding Bolt": {"puts": {"mark": "Guiding", "till": "end", "say": "the next attack roll on them has advantage"}},
+		"Ray of Frost": {"puts": {"conds": [Lasting.CHILLED], "till": "start"}},
+		"Shocking Grasp": {"puts": {"conds": [Lasting.SHOCKED], "till": "its", "left": 1}},
+		"Plane Shift": {"saves": {"ab": "cha", "conds": [], "say": "sent to another plane"}},
+		"Vicious Mockery": {"rec": {"marks": [Lasting.MOCKED], "left": 1}},
+		"Thunderwave": {"rec": {"move": "pushed 10 feet away"}},
+		"Faerie Fire": {"rec": {"marks": [Lasting.OUTLINED], "left": 10}},
+		"Acid Arrow": {"later": {"dice": "2d4", "up": 1}},
+		"Harm": {"rec": {"drain": {"type": "Necrotic"}, "say": "it can't bring them under 1 hit point"}},
+	},
+	"2024": {
+		"Guiding Bolt": {"puts": {"mark": "Guiding", "till": "end", "say": "the next attack roll on them has advantage"}},
+		"Ray of Sickness": {"puts": {"conds": ["Poisoned"], "till": "end"}},
+		"Thunderwave": {"rec": {"move": "pushed 10 feet away"}},
+		"Mind Spike": {"rec": {"say": "their place is known to it while it lasts: no hiding from it, and being invisible doesn't help"}},
+		"Harm": {"rec": {"drain": {"type": "Necrotic"}}},
+		"Acid Arrow": {"later": {"dice": "2d4", "up": 1}},
+		"Vitriolic Sphere": {"later": {"dice": "5d4", "up": 0}},  # ("The initial damage increases…")
+	}}
 const LISTS := "(?i)(cantrips \\(at will\\)|at will|(\\d+)/day(?: each)?) ?: *([^\\n]+?)(?=\\.? (?:\\d+/day|at will)\\b|\\.?\\s*(?:\\n|$))"
 
 static func _find(p: String, s: String) -> RegExMatch:
@@ -164,6 +190,19 @@ static func action(x: Dictionary, year: String, slot := 0) -> Dictionary:
 			var many: Array = AREA.get(str(sp.name), [])
 			out["where"] = {"kind": many[0], "feet": many[1], "width": 5} if many.size() else where(rg, feet, rec.many or (up > 0 and _find("(?i)additional (?:creature|humanoid|target|beast)", str(sp.get("description", ""))) != null))
 			out["desc"] = "DC %d saving throw%s%s. " % [int(x.dc), ", from a point it picks" if out.where.kind == "burst" else "", ", half as much damage on a success" if rec.half else ""] + _rest(out.desc)
+	var more: Dictionary = LEAVES[year].get(str(sp.name), {}) if LEAVES.has(year) else {}
+	if more.has("puts"):
+		out["puts"] = {"conds": [], "say": ""}.merged(more.puts, true)
+	if more.has("later"):
+		var acid: Dictionary = load("res://core/turn_harm.gd").ACID.merged({"dice": "%dd4" % (int(str(more.later.dice).get_slice("d", 0)) + up * int(more.later.up))})
+		if out.has("rec"):
+			out.rec["harm"] = acid
+		else:
+			out["puts"] = {"conds": [], "say": "", "harm": acid}
+	if more.has("saves"):
+		out["goes"] = (more.saves as Dictionary).merged({"dc": int(x.dc)})
+	if more.has("rec") and out.has("rec"):
+		out.rec.merge((more.rec as Dictionary).duplicate(true), true)
 	if Zones.rule(str(sp.name), year).size():
 		out["lasts"] = lasts(x, sp, year, lv)
 	if dmg.size():

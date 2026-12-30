@@ -17,7 +17,9 @@ const BURNING := {"name": "Burning", "dice": "1d4", "type": "fire", "at": "start
 # 2014's Alchemist's Fire: the same dice, till "using its action to make a DC 10 Dexterity check to extinguish the flames".
 const FLASK := {"name": "Burning", "dice": "1d4", "type": "fire", "at": "start", "whose": "own", "tie": "Burning", "out": "dex10"}
 # What isn't one of the rules' conditions but holds on until something ends it: a word of its own on the creature.
-const OWN := ["Burning", "Swallowed", "Engulfed", "Infernal Wound", "Attached"]
+const OWN := ["Burning", "Swallowed", "Engulfed", "Infernal Wound", "Attached", "Acid"]
+# Acid Arrow (both years) and 2024's Vitriolic Sphere: more of it, once, "at the end of its next turn".
+const ACID := {"name": "Acid", "type": "acid", "at": "end", "whose": "own", "tie": "Acid", "once": true}
 static var _re := {}
 
 static func _find(p: String, s: String) -> RegExMatch:

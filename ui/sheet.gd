@@ -2785,6 +2785,7 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 			(r[3] as Array).append(["Not a Brutal Strike: this roll has disadvantage. It waits for your next attack", t.text2])
 	_help_spent(fx.get("help", {}))
 	_vex_spent(fx.get("vex", {}))
+	_mocked_spent()
 	if a.has("handsNo"):
 		(r[3] as Array).append([_hands_no(a), t.danger])
 	if fx.get("strike", false):  # 2014's True Strike: that was the one, nothing's left to concentrate on
@@ -3031,6 +3032,15 @@ func _vex_spent(v: Dictionary) -> void:
 		if net.role == "guest" and net.fight is Dictionary:
 			load("res://core/fight.gd").mast_use(net.fight, str(v.id), str(u.p), str(u.by))
 		net.fight_op({"op": "mastery_used", "id": str(v.id), "p": str(u.p), "by": str(u.by)})
+
+# A monster's Vicious Mockery spoils one attack roll: that was it (core/lasting.gd MOCKED).
+func _mocked_spent() -> void:
+	if not Play.has_condition(ch, Lasting.MOCKED):
+		return
+	var net = _table()
+	if net != null and net.in_fight() and str(net.my_entry().get("id", "")) != "":
+		net.fight_op({"op": "cond", "id": str(net.my_entry().id), "n": Lasting.MOCKED, "on": false})
+	Play.set_condition(ch, Lasting.MOCKED, false)
 
 # Allies' Help on my target (core/fight.gd help_all): {why: "Holt's Help", help: core/fight.gd help_got's}, {}
 # when none.

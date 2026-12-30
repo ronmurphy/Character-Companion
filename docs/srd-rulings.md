@@ -286,6 +286,10 @@ Look here before reporting or changing one of these. A choice stands until the o
   - 2024's moved over somebody on its way and stopping past them: only where it stops makes a line; "Came into it" on the
     caster's card has the rest.
   - An enemy's spirits halve the speed of the players' side, on the players' own sheets too; a friendly NPC's, the monsters'.
+- **What a monster's spell leaves on a player** (`core/monster_cast.gd LEAVES`): Ray of Frost, Shocking Grasp and Vicious Mockery
+  are marks of their own on the sheet (Chilled, Shocked, Mocked), over as the spell says; Mocked goes with the next attack
+  roll, whoever it's at. Faerie Fire's Outlined and Guiding Bolt count for the monsters' own attack rolls.
+  Still the DM's, in the spell's words: Ice Knife's burst, a zombie by Finger of Death, a frozen statue, being pushed.
 - **Not on Call a save's list**, since the app can't go on with them there: 2014's Contagion and Ray of Enfeeblement
   (attack rolls), 2014's Sleep and Power Word Stun (by hit points), Phantasmal Killer and Weird (each failed save hurts
   again).

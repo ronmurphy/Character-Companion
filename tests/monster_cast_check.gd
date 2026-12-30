@@ -5,7 +5,8 @@ extends "res://tests/monster_magic_check.gd"
 
 const Cast := preload("res://core/monster_cast.gd")
 const DmCast := preload("res://ui/dm_cast.gd")
-const CASTS := 75
+const CASTS := 97
+const Lasting := preload("res://core/lasting.gd")
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -19,11 +20,13 @@ func _run() -> void:
 	await _back()
 	await _by_day()
 	await _turn()
+	await _leaves()
 	mv.queue_free()
 	await _frames()
 	net.fight = {}
 	net.role = ""
 	await _frames()
+	await _mocked()
 	if ran != CASTS:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or CASTS is old)" % [ran, CASTS])
 		failed += 1
@@ -287,3 +290,77 @@ func _turn() -> void:
 	p.free()
 	fresh("goblin")
 	ok("a goblin: no spells there", DmCast.box(mv, gob, Monsters.of(gob), state()) == null)
+
+# ---------- what it does besides its damage ----------
+
+# That spell's hit on Eri, put on as Send does it.
+func _hits(key: String, y: String, n: String) -> Dictionary:
+	var goes := DmCard.save_with(mv, {}, one(key, y, n))
+	for c in Fight.entry(net.fight, "eri").conds.duplicate():
+		net.fight_op({"op": "cond", "id": "eri", "n": str(c.n), "on": false})
+	Fight.entry(net.fight, "eri").erase("mast")
+	DmCard._put_on(net, gob, goes.get("put", {}), "eri", "hit-" + n)
+	return goes
+
+func _leaves() -> void:
+	fresh("lich")
+	net.fight.cur = "g1"
+	var eri_: Callable = func() -> Dictionary: return Fight.entry(net.fight, "eri")
+	var g := _hits("lich", "2014", "Ray of Frost")
+	ok("a lich's Ray of Frost: Chilled till its next turn starts", has_cond("eri", "Chilled") and Fight.mast_by(eri_.call(), "Held").size() == 1 and DmCard.save_lines(mv.t, g, "Eri", [])[0][0] == "Puts on: Chilled until the start of its next turn", [eri_.call(), DmCard.save_lines(mv.t, g, "Eri", [])])
+	net.fight_op({"op": "next"})
+	ok("…still there on the next one's turn", has_cond("eri", "Chilled"), net.fight.cur)
+	for i in 4:
+		if str(net.fight.cur) != "g1":
+			net.fight_op({"op": "next"})
+	ok("…off as the lich's turn comes", str(net.fight.cur) == "g1" and not has_cond("eri", "Chilled"), [net.fight.cur, eri_.call().conds])
+	g = _hits("archmage", "2014", "Shocking Grasp")
+	ok("an archmage's Shocking Grasp: Shocked", has_cond("eri", "Shocked") and DmCard.save_lines(mv.t, g, "Eri", [])[0][0] == "Puts on: Shocked until the target's next turn starts", DmCard.save_lines(mv.t, g, "Eri", []))
+	for i in 4:
+		if str(net.fight.cur) != "eri":
+			net.fight_op({"op": "next"})
+	ok("…off as Eri's own turn starts", str(net.fight.cur) == "eri" and not has_cond("eri", "Shocked"), [net.fight.cur, eri_.call().conds])
+	net.fight.cur = "g1"
+	g = _hits("priest", "2014", "Guiding Bolt")
+	ok("a priest's Guiding Bolt: the next attack on Eri has advantage", Fight.next_adv(eri_.call(), "").get("why", []) == ["Vex's Guiding Bolt"] and str(DmCard.save_lines(mv.t, g, "Eri", [])[0][0]).contains("the next attack roll on them has advantage"), [eri_.call(), DmCard.save_lines(mv.t, g, "Eri", [])])
+	net._hit_conds_off("hit-Guiding Bolt")
+	g = _hits("green-hag", "2024", "Ray of Sickness")
+	ok("2024's Ray of Sickness: Poisoned till the end of its next turn", has_cond("eri", "Poisoned") and g.put.till == "end", g)
+	ok("Plane Shift: a CHA save after the hit", DmCard.save_with(mv, {}, one("lich", "2014", "Plane Shift")).get("rec", {}).get("ab") == "cha" and str(MS_.fail_words(one("lich", "2014", "Plane Shift").goes)[0]) == "sent to another plane", one("lich", "2014", "Plane Shift"))
+	ok("…2024's takes only the willing", not one("lich", "2024", "Plane Shift").has("goes"))
+	var said := func(key: String, y: String, n: String) -> String: return str(MS_.fail_words(one(key, y, n).get("rec", {}))[0])
+	ok("Thunderwave: pushed 10 ft", ["2014", "2024"].all(func(y): return said.call("druid", y, "Thunderwave") == "pushed 10 feet away"), [said.call("druid", "2014", "Thunderwave"), said.call("druid", "2024", "Thunderwave")])
+	ok("a green hag's Vicious Mockery: Mocked, till the end of their next turn", one("green-hag", "2014", "Vicious Mockery").rec.marks == ["Mocked"] and int(MS_.wire(one("green-hag", "2014", "Vicious Mockery").rec).rider.left) == 1, one("green-hag", "2014", "Vicious Mockery").get("rec"))
+	ok("a drow's Faerie Fire: Outlined", one("drow", "2014", "Faerie Fire").rec.marks == ["Outlined"])
+	var h: Dictionary = MS_.wire(one("mummy-lord", "2014", "Harm").rec)
+	ok("Harm: the hit point maximum goes down", h.rider.drain == {"type": "Necrotic"} and str(h.rider.say).contains("under 1 hit point") and MS_.wire(one("mummy-lord", "2024", "Harm").rec).rider.has("drain"), h)
+	net.fight.cur = "g1"
+	g = _hits("lich", "2014", "Acid Arrow")
+	ok("Acid Arrow: 2d4 more as their next turn ends, 3d4 a level up", one("lich", "2014", "Acid Arrow").puts.harm.dice == "2d4" and one("lich", "2014", "Acid Arrow", 3).puts.harm.dice == "3d4" and str(DmCard.save_lines(mv.t, g, "Eri", [])[0][0]) == "Then 2d4 acid as their next turn ends", DmCard.save_lines(mv.t, g, "Eri", []))
+	ok("…it's on Eri, for one turn's end", Fight.entry(net.fight, "eri").get("harm", []).size() == 1 and Fight.entry(net.fight, "eri").harm[0].once == true, Fight.entry(net.fight, "eri"))
+	var vs: Dictionary = one("adult-black-dragon", "2024", "Vitriolic Sphere")
+	ok("…a dragon's Vitriolic Sphere: 5d4 for who failed", vs.rec.harm.dice == "5d4" and str(MS_.fail_words(vs.rec)[1]).contains("Then you take 5d4 acid damage at the end of your next turn."), vs.get("rec"))
+	net.fight_op({"op": "cond", "id": "eri", "n": "Outlined", "on": true})
+	ok("whoever attacks one who's Outlined has advantage", "Faerie Fire" in Fight.next_adv(eri_.call(), "").get("why", []) and Fight.next_adv(eri_.call(), "", "", false).is_empty(), eri_.call())
+	fresh("mage")
+
+const MS_ := preload("res://core/monster_saves.gd")
+
+# On the player's own sheet.
+func _mocked() -> void:
+	var me := hero("Fighter", 5, [weapon("Longsword", "1d8", "Slashing", ["Versatile"])], "2014")
+	me["state"] = {"conditions": [{"name": "Mocked"}, {"name": "Chilled"}]}
+	ok("Chilled: 10 ft less", load("res://core/engine.gd")._exhausted(me, 30.0) == 20.0)
+	ok("Shocked: no reactions", Lasting.no_react(["Shocked"]) == "Shocked" and Lasting.no_react(["Chilled"]) == "")
+	ok("Mocked: disadvantage on an attack, not a check", "Vicious Mockery" in str(Play.d20_effects(me, "attack", "str")) and not "Vicious Mockery" in str(Play.d20_effects(me, "check", "str")), Play.d20_effects(me, "attack", "str"))
+	ok("each says what it does", Lasting.LEFT.all(func(n): return Play.condition_rule(me, n) != "" and Lasting.short(n, false) != ""))
+	table_of(net, me)
+	net.lock_off = true
+	var sh = load("res://ui/sheet.gd").new().setup(me)
+	root.add_child(sh)
+	await _frames()
+	await sh._hit_roll(5, "Longsword", atk(me, "Longsword"))
+	ok("…that one roll only: it's gone after it", not Play.has_condition(me, "Mocked") and Play.has_condition(me, "Chilled"), me.state.conditions)
+	sh.queue_free()
+	await _frames()
+	net.role = ""

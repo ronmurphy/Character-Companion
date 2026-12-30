@@ -11,13 +11,19 @@ const WEAK := "Weakened"  # 2014's gold dragon; 2024's and the ray have their di
 const FEEBLE := "Enfeebled"  # 2014's ray
 const CONFUSED := "Confused"  # the spell, both years: a d10 as each of its turns starts (core/turn_due.gd _wild)
 const MINDFIRE := "Mindfire"
+# What a monster's spell leaves on a player beside its damage (core/monster_cast.gd LEAVES), both years' words:
+const CHILLED := "Chilled"  # Ray of Frost: "its speed is reduced by 10 feet until the start of your next turn"
+const SHOCKED := "Shocked"  # 2014's Shocking Grasp: "it can't take reactions until the start of its next turn"
+const MOCKED := "Mocked"  # Vicious Mockery: "disadvantage on the next attack roll it makes before the end of its next turn"
+const OUTLINED := "Outlined"  # Faerie Fire: attacks on it have advantage "if the attacker can see it" (core/fight.gd next_adv)
+const LEFT := [CHILLED, SHOCKED, MOCKED, OUTLINED]
 # 2014's Contagion: each disease, and the ability whose checks and saves have disadvantage (Flesh Rot's: checks only).
 const ILL := {"Blinding Sickness": "wis", "Filth Fever": "str", "Flesh Rot": "cha", MINDFIRE: "int", "Seizure": "dex", "Slimy Doom": "con"}
 const ILL_MORE := {"Blinding Sickness": "It's Blinded too.", "Filth Fever": "So have attacks that use Strength.", "Flesh Rot": "Vulnerable to all damage: double it by hand.",
 	MINDFIRE: "In a fight it acts as if confused.", "Seizure": "So have attacks that use Dexterity.", "Slimy Doom": "Any damage stuns it until the end of its next turn."}
 
 static func is_one(n: String) -> bool:
-	return n in [SLOWED, HALF, WEAK, FEEBLE, CONFUSED] or ILL.has(n) or n.begins_with(WEAK + " −")
+	return n in [SLOWED, HALF, WEAK, FEEBLE, CONFUSED] or n in LEFT or ILL.has(n) or n.begins_with(WEAK + " −")
 
 # Those among a list of conditions (names, or {n} as the fight keeps them, {name} as a sheet does).
 static func of(conds) -> Array:
@@ -26,7 +32,7 @@ static func of(conds) -> Array:
 static func icon(n: String) -> String:
 	if ILL.has(n):
 		return "Poisoned"
-	return "Slowed" if n in [SLOWED, HALF] else ("Stunned" if n == CONFUSED else "Sapped")
+	return "Slowed" if n in [SLOWED, HALF, CHILLED] else ("Stunned" if n == CONFUSED else ("Vexed" if n == OUTLINED else "Sapped"))
 
 # The one that halves its speed, takes its reactions and one of action or bonus action; "" for none.
 static func slow(conds) -> String:
@@ -44,7 +50,7 @@ static func wild(conds) -> String:
 
 # The one that takes its reactions, "" for none.
 static func no_react(conds) -> String:
-	return slow(conds) if slow(conds) != "" else wild(conds)
+	return slow(conds) if slow(conds) != "" else (wild(conds) if wild(conds) != "" else (SHOCKED if SHOCKED in of(conds) else ""))
 
 # The disease that gives disadvantage on its saves (or checks) with that ability, "" for none.
 static func ill(conds, ab: String, check := false) -> String:
@@ -100,6 +106,9 @@ static func rule(n: String, y24: bool, me := true) -> String:
 		return "Disadvantage on %s checks%s. %s" % [str(ILL[n]).to_upper(), " and saves" if n != "Flesh Rot" else "", ILL_MORE[n]]
 	if n == FEEBLE:
 		return "Half damage with weapon attacks that use Strength."
+	if n in LEFT:
+		return {CHILLED: "10 ft less speed.", SHOCKED: "No reactions.", MOCKED: "Disadvantage on %s next attack roll." % its,
+			OUTLINED: "Whoever can see %s has advantage on attack rolls against %s, and being invisible doesn't help." % (["you", "you"] if me else ["it", "it"])}[n]
 	return "Disadvantage on Strength attacks, checks and saves." + ("" if dice([n]).is_empty() else " %s off each of %s damage rolls." % [dice([n])[0], its])
 
 # The same in a few words, for the token's flash as its turn starts.
@@ -110,6 +119,8 @@ static func short(n: String, y24: bool) -> String:
 		return "a d10 for this turn"
 	if ILL.has(n):
 		return "%s rolls at disadvantage" % str(ILL[n]).to_upper()
+	if n in LEFT:
+		return {CHILLED: "10 ft less speed", SHOCKED: "no reactions", MOCKED: "the next attack at disadvantage", OUTLINED: "attacks on it have advantage"}[n]
 	return "half damage with Strength" if n == FEEBLE else "Strength rolls at disadvantage"
 
 # A monster's attack that uses Strength; the stat blocks don't say which do. Its damage bonus is its Strength's, or in

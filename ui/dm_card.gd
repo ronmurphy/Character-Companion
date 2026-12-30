@@ -2660,6 +2660,10 @@ static func send_parked(mv, tk: Dictionary, d: Dictionary) -> void:
 # What goes with this hit: {rec: the save (MonsterSaves.read), dmg, type, text: its dice} or {put: what it puts on
 # with no save}, {} for neither. The save's own dice are rolled now, once (a critical hit doubles the attack's only).
 static func save_with(_mv, _state: Dictionary, a: Dictionary) -> Dictionary:
+	if a.get("puts") is Dictionary:  # a spell's (core/monster_cast.gd LEAVES)
+		return {"put": (a.puts as Dictionary).duplicate(true)}
+	if a.get("goes") is Dictionary:
+		return _goes_of(a)
 	var rec := MonsterSaves.read(a)
 	if rec.is_empty():
 		var p := MonsterSaves.put(a)
@@ -2686,6 +2690,10 @@ static func save_with(_mv, _state: Dictionary, a: Dictionary) -> Dictionary:
 static func save_lines(t: Dictionary, goes: Dictionary, _who: String, rolls: Array, whose := "") -> Array:
 	if goes.has("put") and goes.put.has("drain"):
 		return [["Their " + MonsterSaves.drain_words(goes.put.drain).replace("down by", "goes down by"), 13, t.text]]
+	if goes.has("put") and goes.put.get("harm", {}).get("once", false) == true:
+		return [["Then %s as their next turn ends" % TurnHarm.dice_words(goes.put.harm), 13, t.text]]
+	if goes.has("put") and str(goes.put.get("mark", "")) != "":
+		return [["Till its next turn ends, %s" % str(goes.put.say), 13, t.text]]
 	if goes.has("put"):
 		var on: Array = (goes.put.get("conds", []) as Array) + ([goes.put.harm.tie] if goes.put.has("harm") else [])
 		return [["Puts on: %s%s" % [" and ".join(on), _put_time(goes.put) + (", escape DC %d" % int(goes.put.esc) if int(goes.put.get("esc", 0)) > 0 else "")], 13, t.text]]
@@ -2743,6 +2751,8 @@ static func _grab_lines(mv, tk: Dictionary, state: Dictionary, goes: Dictionary,
 	return out
 
 static func _put_time(p: Dictionary) -> String:
+	if str(p.get("till", "")) == "its":
+		return " until the target's next turn starts"
 	if str(p.get("till", "")) != "":
 		return " until the %s of its next turn" % str(p.till)
 	return " until the end of the target's next turn" if int(p.get("left", 0)) == 1 else ""
@@ -2801,6 +2811,8 @@ static func _put_on(net, tk: Dictionary, p: Dictionary, to_id: String, hit_id: S
 		return
 	# (A crocodile biting the one in its jaws again: no line for what it has already.)
 	var again: bool = p.get("grab", false) == true and _holds_it(net, tk, Fight.entry(net.fight, to_id))
+	if str(p.get("mark", "")) != "":  # Guiding Bolt's: the next attack roll on them, anyone's
+		net.fight_op({"op": "mastery", "id": to_id, "p": str(p.mark), "by": str(tk.get("id", "")), "name": str(tk.get("name", "?")), "uid": hit_id, "on": true, "till": str(p.get("till", "")), "spell": "", "dev": ""})
 	for c in p.get("conds", []):
 		var op := {"op": "cond", "id": to_id, "n": str(c), "on": true, "uid": hit_id, "who": str(tk.get("id", ""))}
 		if again:

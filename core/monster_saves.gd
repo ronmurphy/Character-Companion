@@ -585,7 +585,7 @@ static func fail_words(r: Dictionary) -> Array:
 		more.append("Damage ends it.")
 	var h: Dictionary = r.get("harm", {}) if r.get("harm") is Dictionary else {}
 	if h.size() and not str(r.get("say", "")).contains("of its turns"):
-		more.append("Then %s %s at the %s of each of %s turns." % ["you lose" if str(h.type) == "" else "you take", TurnHarm.dice_words(h) + ("" if str(h.type) == "" else " damage"), str(h.at), "your" if str(h.whose) == "own" else "its"])
+		more.append(("Then %s %s at the %s of " + ("%s next turn." if h.get("once", false) == true else "each of %s turns.")) % ["you lose" if str(h.type) == "" else "you take", TurnHarm.dice_words(h) + ("" if str(h.type) == "" else " damage"), str(h.at), "your" if str(h.whose) == "own" else "its"])
 	var five: Dictionary = r.get("five", {}) if r.get("five") is Dictionary else {}
 	if not five.is_empty():
 		var fc: Array = (five.get("conds", []) as Array).filter(func(c): return not c in conds)

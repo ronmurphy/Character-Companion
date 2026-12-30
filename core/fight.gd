@@ -1099,6 +1099,8 @@ static func next_adv(e: Dictionary, me: String, own := "Vex, from your last hit 
 			out.uses.append({"p": "Guiding", "by": str(m.get("by", ""))})
 		elif m is Dictionary and str(m.get("p", "")) == "Outlined" and (sees or str(m.get("spell", "")) == SHINING):
 			out.why.append(("lit by %s's Shining Smite" if str(m.get("spell", "")) == SHINING else "outlined by %s") % str(m.get("name", "?")))
+	if sees and (e.get("conds", []) as Array).any(func(c): return c is Dictionary and str(c.get("n", "")) == "Outlined"):  # a monster's Faerie Fire (core/lasting.gd)
+		out.why.append("Faerie Fire")
 	return out if out.why.size() else {}
 
 # "Sapped by Eri", for the turn order and the monster's card, and what it does. "": nothing to say (a Stun's Stunned
