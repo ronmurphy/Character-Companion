@@ -7443,7 +7443,9 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			match str(op.get("k", "")):
 				"use":
 					e["leg"] = maxi(0, int(e.get("leg", 0)) + clampi(int(op.get("n", 1)), -4, 4))
-					if op.get("once", false) == true and nm != "":
+					if op.get("once", false) == true and int(op.get("n", 1)) < 0 and e.get("leg_once") is Array:  # not taken after all
+						e.leg_once.erase(nm)
+					elif op.get("once", false) == true and nm != "":
 						if not (e.get("leg_once") is Array):
 							e["leg_once"] = []
 						if not (nm in e.leg_once):

@@ -293,6 +293,15 @@ Look here before reporting or changing one of these. A choice stands until the o
   - 2024's moved over somebody on its way and stopping past them: only where it stops makes a line; "Came into it" on the
     caster's card has the rest.
   - An enemy's spirits halve the speed of the players' side, on the players' own sheets too; a friendly NPC's, the monsters'.
+- **A spell written as an entry of its own** (2024: a drider's Magic of the Spider Queen, a priest's Divine Aid, a dragon's Fiery
+  Rays; `core/monster_cast.gd entry`): it's cast like the rest, from the spells' box, or from the legendary actions when it's one.
+  - Its uses are the entry's, one count for all the spells it names; a d6 that brings it back brings them all.
+  - It counts as the action the entry is under, not the spell's own casting time: Divine Aid is a bonus action.
+  - "It can replace one attack with a use of Spellcasting to cast Shatter": that spell is one of its attacks this turn. The DM
+    isn't stopped from more.
+  - 2014's imp that "magically turns invisible" casts no spell: History says so, no words give it away, and it ends as its
+    entry says. It still concentrates, "as if concentrating on a spell".
+  - A save that comes after the cast (a Web's, a Dream's) is said on its row and asked by hand.
 - **What a monster's spell leaves on a player** (`core/monster_cast.gd LEAVES`): Ray of Frost, Shocking Grasp and Vicious Mockery
   are marks of their own on the sheet (Chilled, Shocked, Mocked), over as the spell says; Mocked goes with the next attack
   roll, whoever it's at. Faerie Fire's Outlined and Guiding Bolt count for the monsters' own attack rolls.

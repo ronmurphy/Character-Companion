@@ -5,7 +5,7 @@ extends "res://tests/duet_monsters_check.gd"
 
 const Hide := preload("res://core/hide.gd")
 const Sheet := preload("res://core/engine.gd")
-const WAYS := 42
+const WAYS := 41
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -115,7 +115,7 @@ func _found() -> void:
 
 # Every one of them in both books (2026-12-28). 2024's pit fiend has its spells' box instead, with their d6 (ui/dm_cast.gd).
 const PLAIN := {"2014": ["blink-dog Teleport", "clay-golem Haste"],
-	"2024": ["blink-dog Teleport", "clay-golem Hasten", "drider Magic of the Spider Queen", "frost-giant War Cry", "ice-devil Ice Wall", "marilith Teleport", "roc Swoop", "vampire-bat Charm", "vampire-mist Charm", "vampire-vampire Charm"]}
+	"2024": ["blink-dog Teleport", "clay-golem Hasten", "frost-giant War Cry", "marilith Teleport", "roc Swoop"]}
 
 func _rows() -> void:
 	for y in ["2014", "2024"]:
@@ -130,14 +130,14 @@ func _rows() -> void:
 					got.append("%s %s" % [k, str(a.name).get_slice(" (", 0)])
 			for sec in ["actions", "bonus"]:
 				for a in (m.get(sec, []) if m.get(sec) is Array else []):
-					if str(a.name) == load("res://ui/dm_cast.gd").recharged(m):
+					if str(a.name) in load("res://ui/dm_cast.gd").rows_here(m) and Monsters.recharge_of(a) > 0:
 						boxed.append("%s %s" % [k, str(a.name).get_slice(" (", 0)])
 					elif Monsters.recharge_of(a) > 0 and not rows.any(func(x): return str(x.get("of", x.name)).get_slice(" (", 0) == str(a.name).get_slice(" (", 0)):
 						none.append("%s %s" % [k, a.name])
 		got.sort()
 		ok(y + ": those with nothing to roll have a row", got == PLAIN[y], got)
 		ok(y + ": …and nothing that recharges is without one", none.is_empty(), none)
-		ok(y + ": …but the pit fiend's spells, in their box", boxed == ([] if y == "2014" else ["pit-fiend Hellfire Spellcasting"]), boxed)
+		ok(y + ": …but the spells, in their box", boxed == ([] if y == "2014" else ["drider Magic of the Spider Queen", "ice-devil Ice Wall", "pit-fiend Hellfire Spellcasting", "stone-golem Slow", "vampire-vampire Charm", "vampire-bat Charm", "vampire-mist Charm"]), boxed)
 
 func _said_in(c: Control) -> Array:
 	return c.find_children("*", "Label", true, false).map(func(l): return l.text)
@@ -167,17 +167,10 @@ func _used() -> void:
 	c.queue_free()
 	var back := Fight.turn_start(Fight.entry(net.fight, "d"), func(): return 4)
 	ok("…a 4 at its turn's start: back", back == [{"name": "Teleport (bonus action)", "d": 4, "back": true}] and not Fight.entry(net.fight, "d").has("spent"), back)
-	await _foes_on([tok("c", "Clay", "clay-golem", 11, 10, {"ed": "2024", "target": "eri"}), tok("v", "Vlad", "vampire-vampire", 12, 10, {"ed": "2024", "target": "eri"})], "2024")
+	await _foes_on([tok("c", "Clay", "clay-golem", 11, 10, {"ed": "2024", "target": "eri"})], "2024")
 	_its_turn("c")
 	c = row.call("c", "Hasten")
 	_press(c, "Use")
 	await _frames()
 	c.queue_free()
 	ok("a clay golem's Hasten: its Dash and Disengage taken", int(mv.monster_turn.get("dash", 0)) == 1 and mv.monster_turn.get("disengage", false) == true, mv.monster_turn)
-	_its_turn("v")
-	c = row.call("v", "Charm")
-	said = " | ".join(_said_in(c))
-	c.queue_free()
-	st = DmCard._state(mv, _t("v"))
-	st.lines = DmCard._roll(Monsters.of(_t("v")), act("2024", "vampire-vampire", "Charm"), mv, st, _t("v"))
-	ok("a vampire's Charm: short in its row, whole when used, at whom", said.contains("Casts Charm Person") and not said.contains("requiring") and str(st.lines[0][0]) == "Charm → Eri" and str(st.lines[1][0]).contains("spell save DC 17"), [said, st.lines])

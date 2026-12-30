@@ -287,7 +287,7 @@ func _shows_itself(y: String) -> void:
 	var bolt: Array = pick.call("Lightning Bolt")
 	await DmCast.cast(mv, tk, Monsters.of(tk), state, bolt[0], bolt[1], y, false, false)
 	ok(y + ": a spell ends it too", seen.call() == [false, ""], seen.call())
-	var row: Control = DmCast._last_row(mv, tk, state, y)
+	var row: Control = DmCast.last_row(mv, tk, state, y, false)
 	root.add_child(row)
 	tap(_up(row.find_child("TakeBack", true, false)))
 	await _frames()

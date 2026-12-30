@@ -2,7 +2,7 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1601 rules: 1215 done, 224 at the table (nothing to build), 162 left. 88% done.**
+**1603 rules: 1218 done, 223 at the table (nothing to build), 162 left. 88% done.**
 
 ## What's left, the ones a table meets most first
 
@@ -214,7 +214,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [1. Making a character](srd/01-making-a-character.md)
 
-43 done, 2 at the table, 3 left.
+44 done, 2 at the table, 3 left.
 
 - [ ] A trinket: a roll on a d100
 - [ ] …with more coins and magic items from level 5 (a guide for the DM)
@@ -244,6 +244,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] CON's modifier goes up: 1 more hit point for every level you have
 - [x] Two scores by 1 or one by 2, never over 20
 - [x] New features, and the choices in them
+- [x] The subclass, at its class's own level
 - [x] Made at a higher level: that level's least XP
 - [x] 13 in the main scores of the new class and every class you have
 - [x] XP and the proficiency bonus go by total level
@@ -267,7 +268,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [2. Species, backgrounds and feats](srd/02-species-backgrounds-feats.md)
 
-39 done, 4 at the table, 7 left.
+40 done, 4 at the table, 7 left.
 
 - [ ] Large Form: Large, advantage on Strength checks, 10 ft more, 10 minutes
 - [ ] Stonecunning: tremorsense 60 ft for 10 minutes
@@ -280,6 +281,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] 2024's species raise no score and give no language
 - [x] The same skill or tool from two sources: pick another of the same kind
 - [x] Traits, spells and uses that come at a later character level
+- [x] A species' or a feat's own spell, once a long rest without a slot
 - [x] Resistances (dragonborn, dwarf, tiefling)
 - [x] Advantage on some saves: poison, charmed, frightened, magic (Gnome Cunning)
 - [x] An elf can't be put to sleep by magic
@@ -1535,7 +1537,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [Spells: cantrips](srd/spells-0.md)
 
-21 done, 8 at the table, 2 left.
+22 done, 7 at the table, 2 left.
 
 - [ ] Light
 - [ ] Spare the Dying
@@ -1548,6 +1550,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Eldritch Blast
 - [x] Fire Bolt
 - [x] Guidance
+- [x] Mending
 - [x] Poison Spray
 - [x] Produce Flame
 - [x] Ray of Frost
@@ -1564,7 +1567,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - Druidcraft (at the table)
 - Elementalism (at the table)
 - Mage Hand (at the table)
-- Mending (at the table)
 - Message (at the table)
 - Minor Illusion (at the table)
 - Prestidigitation (at the table)

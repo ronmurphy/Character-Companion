@@ -9,9 +9,12 @@ extends RefCounted
 #   dc, hit, mod, by: the caster's level (a cantrip's dice), mute: it casts with no spoken words}]}]
 #   "recharge" (2024's pit fiend): n spells a use, main: the one it casts, once in place of which it may cast another;
 #   rc: the d6 that brings it back, of: the action it's counted under in the fight (core/table_net.gd "leg", "spend").
+#   own: a spell written as an entry of its own, and what it takes ("action", "bonus action", "reaction", "legendary action"): a
+#   group named after the entry (entry(), legend()), of: that name in full. Each of its spells has when: the same, words: what the entry adds to
+#   the spell, itself: cast on itself alone, plain: 2014's "magically turns invisible", which is no spell cast.
 # action(x, year, lv) = the spell as an action of the stat block ({name, desc, hit, dc, dmg}), which ui/dm_card.gd rolls and
 #   sends as any other, with {spell: true, lv, rec: its save (core/monster_saves.gd), where: who it reaches, conc, time, heal,
-#   times: rays that each roll, splash: half its damage on a miss, goes: a save its damage or its hit asks for (Heat Metal),
+#   late: a save that comes after the cast ("DC 14 DEX"), times: rays that each roll, splash: half its damage on a miss, goes: a save its damage or its hit asks for (Heat Metal),
 #   puts: what its hit leaves with no save (LEAVES),
 #   lasts: what it does to whoever is in it on later turns (core/monster_zones.gd)}
 
@@ -69,9 +72,90 @@ static func of(st: Dictionary) -> Array:
 				_read(out, st, a)
 	var rank := func(g): return {"cantrips": 0, "will": 1}.get(g.key, 10 + int(g.level) if g.kind == "slot" else 100 - int(g.n))
 	out.sort_custom(func(a, b): return rank.call(a) < rank.call(b))
+	for part in PARTS:  # after them, in the stat block's order
+		for a in st.get(part, []) if st.get(part) is Array else []:
+			var g := entry(st, a, part) if a is Dictionary else {}
+			if g.size():
+				out.append(g)
 	return out
 
-static func _read(out: Array, st: Dictionary, a: Dictionary) -> void:
+const PARTS := {"actions": "action", "bonus": "bonus action", "reactions": "reaction"}
+
+# An entry that is a spell cast, as a group of its own; {} for any other. 2024: "The drider casts Darkness, Faerie Fire, or
+# Web, requiring no Material components and using Wisdom as the spellcasting ability (spell save DC 14)", "The dragon uses
+# Spellcasting to cast Fear", both with a level of their own at times ("(level 2 version)"). 2014: an imp's Invisibility.
+static func entry(st: Dictionary, a: Dictionary, part: String) -> Dictionary:
+	var nm := str(a.get("name", "")).get_slice(" (", 0).strip_edges()
+	if a.has("hit") or a.has("dmg") or nm == "Multiattack" or nm.to_lower().contains("spellcasting"):
+		return {}
+	var d := " ".join(str(a.get("desc", "")).replace("’", "'").replace("\n", " ").split(" ", false))
+	var when := str(PARTS.get(part, "legendary action"))
+	var x := {"when": when, "words": "", "itself": false, "plain": false}
+	var gone := _find("magically (?:turns|become) invisible until [^.]*concentration", d) != null
+	var m: RegExMatch = null if gone else _find("^(?:While ([^,.]+), )?[Tt]he [\\w' ]+? (?:casts|uses Spellcasting to cast) (?:the )?((?:[^.,(]|\\([^)]*\\)|, (?:or )?(?=[A-Z]))+)", d)
+	var its := []
+	if m != null:
+		var said := _find("^(.+?)(?: spell| in response to .*| on itself)*$", m.get_string(2).strip_edges()).get_string(1)
+		its = names_in(said.replace(", or ", ", ").replace(" or ", ", "))
+		x.itself = d.contains(" on itself")
+		x.words = _besides(d, m.get_string(1))
+	elif gone:
+		its = names_in("Invisibility")
+		x.merge({"itself": true, "plain": true, "words": str(a.desc)}, true)
+	if its.is_empty() or its.any(func(y): return SrdSpells.find(str(y.name), "2024").is_empty()):
+		return {}
+	var by := _by_own(st, a, d)
+	var long := _find("duration is (\\d+) hours", d)  # (a vampire's Charm, a sea hag's Illusory Appearance)
+	if long != null:
+		x["hours"] = int(long.get_string(1))
+	if x.plain:
+		by["mute"] = true
+	var use := Monsters._title(nm).left(60)
+	var out := {"key": "own:" + nm, "own": when, "of": str(a.name), "kind": "free", "label": nm, "level": 0, "n": 0, "spells": its.map(func(y): return y.merged(by).merged({"use": use}.merged(x), true))}
+	var rc := Monsters.recharge_of(a)
+	var day: Array = Monsters.day_uses({part: [a]})
+	if rc > 0:
+		out.merge({"kind": "recharge", "rc": rc, "n": 1, "main": "", "back": "6" if rc >= 6 else "%d–6" % rc}, true)
+	elif day.size():
+		out.merge({"kind": "day", "n": int(day[0].n), "rest": day[0].rest}, true)
+	return out
+
+# A legendary action that is a spell cast: what it costs and whether it's once a round are its row's (ui/dm_card.gd _legendary).
+static func legend(st: Dictionary, a: Dictionary) -> Dictionary:
+	var g := entry(st, a, "legendary")
+	return g.merged({"kind": "legendary", "cost": Monsters.leg_cost(a), "once": Monsters.leg_once(a)}, true) if g.size() else {}
+
+# What the entry says besides the spell and its numbers: "It can fly up to half its Fly Speed."
+static func _besides(d: String, first: String) -> String:
+	var out := []
+	if first != "":
+		out.append("While %s." % first)
+	var also := _find(", and (it can [^.]+)\\.", d)
+	if also != null:
+		out.append(also.get_string(1).left(1).to_upper() + also.get_string(1).substr(1) + ".")
+	var rest := RegEx.create_from_string(" : [^.:]+\\.$").sub(d, "")  # (the data's list of its spells, at the end)
+	for x in rest.split(". ").slice(1):
+		if not x.contains("take this action again"):
+			out.append(x.trim_suffix(".") + ".")
+	return " ".join(out)
+
+# Its numbers: its own ("using Charisma as the spellcasting ability (spell save DC 17)"), else its Spellcasting's.
+static func _by_own(st: Dictionary, a: Dictionary, d: String) -> Dictionary:
+	var its := {}
+	for part in ["traits", "actions", "bonus"]:
+		for x in st.get(part, []) if st.get(part) is Array else []:
+			if its.is_empty() and x is Dictionary and str(x.get("name", "")).to_lower().contains("spellcasting"):
+				its = x
+	var own: bool = _find("using (?:%s) as the" % "|".join(ABS), d) != null
+	var by := _by(st, a if own or its.is_empty() else its)
+	if int(by.dc) <= 0 and (own or its.size()):  # (one that asks no save doesn't say)
+		by.dc = 8 + int(U.num(st.get("prof"))) + int(by.mod)
+		by.hit = int(by.dc) - 8
+	if not d.contains("uses Spellcasting"):
+		by.mute = _find("(?i)requiring no (?:spell )?components", d) != null
+	return by
+
+static func _by(st: Dictionary, a: Dictionary) -> Dictionary:
 	var d := str(a.get("desc", "")).replace("’", "'")
 	var ab := _find("(?i)(?:spell ?casting ability is|using) (%s)" % "|".join(ABS), d)
 	var mod := 0
@@ -82,9 +166,13 @@ static func _read(out: Array, st: Dictionary, a: Dictionary) -> void:
 	var lv := _find("(\\d+)(?:st|nd|rd|th)-level spellcaster", d)
 	var n := int(dc.get_string(1)) if dc != null else 0
 	# (An innate cantrip with no level given: the monster's challenge rating, SRD 5.1 "Innate Spellcasting".)
-	var by := {"dc": n, "hit": int(hit.get_string(1)) if hit != null else maxi(0, n - 8), "mod": mod, "by": int(lv.get_string(1)) if lv != null else int(float(st.get("cr", 0))),
+	return {"dc": n, "hit": int(hit.get_string(1)) if hit != null else maxi(0, n - 8), "mod": mod, "by": int(lv.get_string(1)) if lv != null else int(float(st.get("cr", 0))),
 		"evil": str(st.get("alignment", "")).to_lower().contains("evil"),
 		"mute": _find("(?i)requiring no (?:spell )?components", d) != null}  # (a unicorn's; "no material components" still has its words)
+
+static func _read(out: Array, st: Dictionary, a: Dictionary) -> void:
+	var d := str(a.get("desc", "")).replace("’", "'")
+	var by := _by(st, a)
 	var put := func(key: String, kind: String, label: String, more: Dictionary, names: Array) -> void:
 		var i := out.find_custom(func(g): return g.key == key)
 		if i < 0:
@@ -139,7 +227,7 @@ static func names_in(s: String) -> Array:
 		var long := _find("(?i)\\blasts (\\d+) hours", m.get_string(2))
 		var sp := SrdSpells.find(n, "2014")  # (its name as the book writes it: Blindness/Deafness)
 		out.append({"name": str(sp.get("name", Monsters._title(n))), "lv": int(v.get_string(1)) if v != null else 0, "use": Monsters._title(n), "before": raw.contains("*") or m.get_string(2).contains("before combat") or m.get_string(2).contains("included in AC"),
-			"hours": int(long.get_string(1)) if long != null else 0,  # (2024's dryad: its Charm Monster)
+			"hours": int(long.get_string(1)) if long != null else 0, "anew": m.get_string(2).contains("casts the spell again"),  # (2024's dryad: its Charm Monster)
 			"no_conc": _find("(?i)\\bno concentration\\b", m.get_string(2)) != null})  # (2024's dragons, couatl and deva: their Shapechange)
 	return out
 
@@ -161,7 +249,7 @@ static func action(x: Dictionary, year: String, slot := 0) -> Dictionary:
 	var sp := SrdSpells.find(str(x.name), year)
 	var lv := level(x, year, slot)
 	var out := {"name": str(x.name), "desc": words(sp), "spell": true, "year": year, "lv": lv, "conc": sp.get("concentration") == true and x.get("no_conc", false) != true \
-		and not SrdSpells.NO_CONC.get(str(x.name), {}).get(year, []).any(func(s): return lv >= int(s[0])), "time": str(sp.get("castingTime", "")), "times": 1}
+		and not SrdSpells.NO_CONC.get(str(x.name), {}).get(year, []).any(func(s): return lv >= int(s[0])), "time": str(x.get("when", sp.get("castingTime", ""))), "times": 1}
 	if sp.is_empty():
 		return out
 	var up := lv - int(sp.level)
@@ -187,7 +275,7 @@ static func action(x: Dictionary, year: String, slot := 0) -> Dictionary:
 				rec.erase(k)
 			if int(x.get("hours", 0)) > 0 and rec.has("secs"):  # "lasts 24 hours; ends early if the dryad casts the spell again"
 				rec["secs"] = int(x.hours) * 3600
-				rec["note"] = str(rec.get("note", "")).replace("for an hour", "for %d hours" % int(x.hours)) + " Cast again, it ends."
+				rec["note"] = str(rec.get("note", "")).replace("for an hour", "for %d hours" % int(x.hours)) + (" Cast again, it ends." if x.get("anew", false) else "")
 			rec["dc"] = int(x.dc)
 			rec["half"] = dmg.size() > 0 and SrdSpells.half(sp)
 			out["dc"] = {"n": int(x.dc), "ab": str(rec.ab).to_upper()}
@@ -210,6 +298,9 @@ static func action(x: Dictionary, year: String, slot := 0) -> Dictionary:
 		out.rec.merge((more.rec as Dictionary).duplicate(true), true)
 	if Zones.rule(str(sp.name), year).size():
 		out["lasts"] = lasts(x, sp, year, lv)
+	# A save that comes later (a Web's, as somebody walks into it; a Sanctuary's, as they attack): said, asked by hand.
+	if sp.get("save") != null and str(sp.name) != "Light" and int(x.dc) > 0 and not ["rec", "hit", "goes", "lasts"].any(func(k): return out.has(k)):
+		out["late"] = "DC %d %s" % [int(x.dc), str(sp.save).to_upper()]
 	if dmg.size():
 		out["dmg"] = dmg
 	elif str(U.orv(sp.get("healing"), "")) != "":
@@ -280,6 +371,8 @@ static func where(rg: Dictionary, feet: int, many: bool) -> Dictionary:
 static func words(sp: Dictionary) -> String:
 	var s := RegEx.create_from_string("<[^>]+>").sub(str(U.orv(sp.get("description"), "")).replace("</p>", " "), "", true).replace("&nbsp;", " ").replace("&amp;", "&")
 	s = " ".join(s.replace("\n", " ").split(" ", false))
+	for x in [" Using a Higher-Level Spell Slot.", " At Higher Levels."]:  # (a monster has its level already)
+		s = s.get_slice(x, 0)
 	if s.length() <= 240:
 		return s
 	var end := s.rfind(". ", 240)

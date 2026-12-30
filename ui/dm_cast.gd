@@ -29,18 +29,18 @@ static func counted(st: Dictionary) -> Dictionary:
 				out[x.use] = true
 	return out
 
-# The action that is its spells and comes back on a d6 (2024's pit fiend), so the card has no row of its own for it: "" for none.
-static func recharged(st: Dictionary) -> String:
-	for g in Cast.of(st):
-		if g.kind == "recharge":
-			return str(g.of)
-	return ""
+# Its actions that are among its spells here, so the card has no row of their own for them: 2024's pit fiend's, which comes
+# back on a d6, and a spell with an entry of its own (a stone golem's Slow).
+static func rows_here(st: Dictionary) -> Array:
+	return Cast.of(st).filter(func(g): return g.has("of")).map(func(g): return str(g.of))
 
 # Spells it can cast now: a slot's or a use's left; "recharge": the use not spent (all of its spells), or what is left of the
 # one it began this turn. Out of a fight nothing counts that d6.
 static func _left(mv, tk: Dictionary, state: Dictionary, g: Dictionary) -> int:
 	if g.kind == "slot":
 		return int(g.n) - _card()._day_used(tk, g.key)
+	if g.kind == "day" and g.has("own"):  # one count for all it may cast (a priest's Divine Aid)
+		return int(g.n) - _card()._day_used(tk, str(g.spells[0].use))
 	if g.kind != "recharge":
 		return 1
 	var its := _its(mv, state)
@@ -68,16 +68,16 @@ static func box(mv, tk: Dictionary, st: Dictionary, state: Dictionary) -> Contro
 	var fl := K.flow(6, 4)
 	fl.name = "SpellLevels"
 	fl.add_child(K.center_v(K.L("Spells", t.fb, 12, t.text2)))
-	var open := str(state.get("cast_open", ""))
+	var open := str(state.get("cast_open", groups[0].key if groups.size() == 1 and groups[0].has("own") else ""))  # (all it has: open)
 	for g in groups:
 		var left := _left(mv, tk, state, g)
 		var on: bool = open == g.key
-		var c: Control = mv._chip(K.L(g.label + (" %d/%d" % [maxi(0, left), g.n] if g.kind == "slot" else ""), t.fb, 12, t.bg.fill2 if on else (t.accent if left > 0 else t.text2)), func():
+		var c: Control = mv._chip(K.L(g.label + (" %d/%d" % [maxi(0, left), g.n] if g.kind == "slot" or (g.kind == "day" and g.has("own")) else ""), t.fb, 12, t.bg.fill2 if on else (t.accent if left > 0 else t.text2)), func():
 			state["cast_open"] = "" if on else g.key
 			state.erase("cast_up")
 			mv._show_token_bar(), on)
 		c.set_meta("level", g.key)
-		c.tooltip_text = ", ".join(g.spells.map(func(x): return x.name))
+		c.tooltip_text = ("Its %s: " % g.own if g.has("own") else "") + ", ".join(g.spells.map(func(x): return x.name))
 		fl.add_child(c)
 	col.add_child(fl)
 	for r in _keeps_rows(mv, tk, st, state, year):
@@ -105,7 +105,7 @@ static func box(mv, tk: Dictionary, st: Dictionary, state: Dictionary) -> Contro
 			col.add_child(_recharge_row(mv, tk, state, g))
 		else:
 			_rows(col, mv, tk, st, state, g, spells, year)
-	var last := _last_row(mv, tk, state, year)
+	var last := last_row(mv, tk, state, year, false)
 	if last != null:
 		col.add_child(last)
 	return col
@@ -129,7 +129,7 @@ static func _recharge_row(mv, tk: Dictionary, state: Dictionary, g: Dictionary) 
 	if d6 > 0 and its.is_empty():
 		fl.add_child(K.center_v(K.L(("d6: %d, not yet" if spent else "Back · d6: %d") % d6, t.fb, 12, t.text2 if spent else t.success)))
 	if spent and its.is_empty():
-		var used: Control = mv._chip(K.L("Used · %s" % str(g.label).trim_prefix("Recharge "), t.fb, 12, t.danger), func():
+		var used: Control = mv._chip(K.L("Used · %s" % str(g.get("back", str(g.label).trim_prefix("Recharge "))), t.fb, 12, t.danger), func():
 			var net = TableNet.running(mv.get_tree())
 			if net != null:
 				net.fight_op({"op": "leg", "id": str(tk.get("id", "")), "k": "back", "name": g.of})
@@ -267,7 +267,7 @@ static func _rows(col: Control, mv, tk: Dictionary, st: Dictionary, state: Dicti
 	others.name = "Others"
 	for x in spells:
 		var a := Cast.action(x, year, int(g.level))
-		if a.has("hit") or a.has("dmg") or a.has("rec") or a.has("heal") or a.has("lasts") or g.kind == "day" or x.before:
+		if a.has("hit") or a.has("dmg") or a.has("rec") or a.has("heal") or a.has("lasts") or g.kind == "day" or x.before or g.has("own"):
 			col.add_child(_row(mv, tk, st, state, g, x, year))
 		else:
 			var said := Cast.said(x, year, int(g.level))
@@ -289,17 +289,11 @@ static func _button(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Di
 	var c: Control = mv._chip(K.L(text, t.fb, 13, t.bg.fill2 if rolls else t.accent), cast.bind(mv, tk, st, state, g, x, year, false, false), rolls)
 	c.name = "Cast"
 	c.set_meta("cast", said)
-	c.tooltip_text = "Casts it" + ("" if g.kind == "free" else ", and its use is spent till a d6 brings it back" if g.kind == "recharge" else ", and one of its %s is spent" % ("%s-level slots" % g.label if g.kind == "slot" else "uses today")) + ".\n" + Cast.words(load("res://core/srd_spells.gd").find(x.name, year))
+	c.tooltip_text = "Casts it" + ("" if g.kind == "free" else ", and its use is spent till a d6 brings it back" if g.kind == "recharge" else ", and its legendary action is spent" if g.kind == "legendary" else ", and one of its %s is spent" % ("%s-level slots" % g.label if g.kind == "slot" else "uses today")) + ".\n" + Cast.words(load("res://core/srd_spells.gd").find(x.name, year))
 	return c
 
-# A spell: its button, then what it does in a line. None left: said, no button.
-static func _row(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dictionary, x: Dictionary, year: String) -> Control:
-	var t: Dictionary = mv.t
-	var a := Cast.action(x, year, int(g.level))
-	var said := Cast.said(x, year, int(g.level))
-	var key: String = g.key if g.kind == "slot" else str(x.use)
-	var left: int = _left(mv, tk, state, g) if g.kind != "day" else int(g.n) - _card()._day_used(tk, key)
-	var rolls: bool = a.has("hit") or a.has("dmg") or a.has("rec") or a.has("heal")
+# What it does, in a few words: "+9 to hit", "DC 17 WIS", "3d8 thunder", "half on a save", "bonus action", "concentration".
+static func said_of(a: Dictionary, x: Dictionary, year: String) -> Array:
 	var info := []
 	if a.has("hit"):
 		info.append("%s to hit" % _card().signed(int(a.hit)) + (", %d rays" % a.times if int(a.times) > 1 else ""))
@@ -321,8 +315,21 @@ static func _row(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 		info.append("concentration")
 	if x.before:
 		info.append("cast before the fight")
+	if a.has("late"):
+		info.append("save later: " + str(a.late))
+	return info
+
+# A spell: its button, then what it does in a line. None left: said, no button.
+static func _row(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dictionary, x: Dictionary, year: String) -> Control:
+	var t: Dictionary = mv.t
+	var a := Cast.action(x, year, int(g.level))
+	var said := Cast.said(x, year, int(g.level))
+	var key: String = g.key if g.kind == "slot" else str(x.use)
+	var left: int = _left(mv, tk, state, g) if g.kind != "day" else int(g.n) - _card()._day_used(tk, key)
+	var rolls: bool = a.has("hit") or a.has("dmg") or a.has("rec") or a.has("heal")
+	var info := said_of(a, x, year)
 	if g.kind == "day":
-		info.append("%d of %d left today" % [maxi(0, left), g.n])
+		info.append("%d of %d left %s" % [maxi(0, left), g.n, "till it rests" if g.get("rest", false) else "today"])
 	var btns := K.flow(6, 4)
 	var more: Dictionary = state.cast_more if state.get("cast_more") is Dictionary and str(state.cast_more.get("said", "")) == said else {}
 	if more.size():
@@ -349,10 +356,21 @@ static func _row(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 	var lines: Array[Control] = [btns]
 	if info.size():
 		lines.append(K.L(" · ".join(info), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	if str(x.get("words", "")) != "":  # what its entry adds to the spell
+		lines.append(K.L(str(x.words), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var p := K.P({"fill": Color(BLUE, 0.06), "radius": 8, "border": Color(BLUE, 0.6 if rolls else 0.25), "bw": 1.0}, K.VB(3, lines), [8, 5, 6, 5])
 	p.name = "Spell"
 	p.set_meta("spell", said)
 	return p
+
+# A legendary Scorching Ray's next one, this same turn (ui/dm_card.gd _legendary); null when there is none.
+static func next_ray(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dictionary) -> Control:
+	var more: Dictionary = state.cast_more if state.get("cast_more") is Dictionary else {}
+	if more.is_empty() or str(more.get("of", "")) != str(g.of) or str(more.get("turn", "")) != _now(mv):
+		return null
+	var c: Control = mv._chip(K.L("Next ray (%d left)" % int(more.left), mv.t.fb, 13, mv.t.bg.fill2), cast.bind(mv, tk, st, state, g, g.spells[0], Monsters.year_of(tk), false, true), true)
+	c.name = "NextRay"
+	return c
 
 # "3d8 radiant as a turn starts in it, half on a DC 13 WIS save".
 static func lasts_said(a: Dictionary, year: String) -> String:
@@ -386,11 +404,12 @@ static func _count_row(mv, tk: Dictionary, state: Dictionary, g: Dictionary, low
 		fl.add_child(c)
 	return fl
 
-# The spell it cast this turn, with a way back: a slip, or in 2024 a Counterspell ("the slot isn't expended").
-static func _last_row(mv, tk: Dictionary, state: Dictionary, year: String) -> Control:
+# The spell it cast this turn, with a way back: a slip, or in 2024 a Counterspell ("the slot isn't expended"). leg: the one a
+# legendary action cast, under those (ui/dm_card.gd _legendary).
+static func last_row(mv, tk: Dictionary, state: Dictionary, year: String, leg: bool) -> Control:
 	var c: Dictionary = state.casted if state.get("casted") is Dictionary else {}
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
-	if c.is_empty() or (net != null and str(c.turn) != str(net._turn_key())):
+	if c.is_empty() or c.has("leg") != leg or (net != null and str(c.turn) != str(net._turn_key())):
 		return null
 	var t: Dictionary = mv.t
 	var fl := K.flow(6, 4)
@@ -401,9 +420,11 @@ static func _last_row(mv, tk: Dictionary, state: Dictionary, year: String) -> Co
 			_card()._day_put(mv, tk, str(c.use), maxi(0, _card()._day_used(tk, str(c.use)) - 1))
 		var saw: bool = net != null and str(c.get("seen", "")) != "" and net.conc_of(str(tk.get("id", ""))) in ["", str(c.name)]  # (it ended its Invisibility)
 		if saw:
-			net.fight_op({"op": "cond", "id": str(tk.get("id", "")), "n": "Invisible", "on": true})
+			net.fight_op({"op": "cond", "id": str(tk.get("id", "")), "n": "Invisible", "on": true, "left": -1, "by": "m:" + str(tk.get("id", "")), "spell": str(c.was), "who": str(tk.get("id", ""))})
 		if net != null and (saw or (c.conc and net.conc_of(str(tk.get("id", ""))) == str(c.name))):
 			net.conc_put(str(tk.get("id", "")), str(c.was))
+		if c.has("leg") and net != null and c.leg.size():
+			net.fight_op({"op": "leg", "id": str(tk.get("id", "")), "k": "use", "n": -int(c.leg.cost), "name": str(c.leg.of), "once": c.leg.once})
 		if c.has("its"):  # one of a use that comes back on a d6
 			state["its"] = c.its
 			if net != null and c.its.is_empty():
@@ -474,6 +495,7 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 	if at >= 0:
 		tk = mv._tokens()[at]
 	var heard := []
+	var holds := str(x.use) if x.get("plain", false) else str(a.name)  # what it concentrates on (a 2014 hag's Invisible Passage)
 	# In its turn's list, but none of its stat block's attacks (ui/dm_card.gd count_attack).
 	if _when(a).any(func(w): return str(w).contains("bonus")):
 		a["free"] = "Bonus"
@@ -488,22 +510,27 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 		var hid := _heard(mv, tk, x, year)
 		if hid > 0:
 			heard = [["Its spoken words give it away: it isn't hidden any more", 12, mv.t.text2]]
-		var use: String = "" if g.kind in ["free", "recharge"] else (g.key if g.kind == "slot" else str(x.use))
+		var use: String = "" if g.kind in ["free", "recharge", "legendary"] else (g.key if g.kind == "slot" else str(x.use))
 		if use != "":
 			card._day_put(mv, tk, use, card._day_used(tk, use) + 1)
 		var was: String = net.conc_of(id) if net != null else ""
-		var seen: String = card.shown(mv, tk, "cast", a)
+		var seen: String = card.shown(mv, tk, "cast", {"name": holds})
 		var log_id := ""
 		if net != null and net.is_dm():
 			if a.conc and net.in_fight():
-				net.conc_cast(id, str(a.name))
+				net.conc_cast(id, holds)
+				if x.get("itself", false) and str(a.name) == "Invisibility":  # held by its concentration, as a player's own is
+					net.fight_op({"op": "cond", "id": id, "n": "Invisible", "on": true, "left": -1, "by": "m:" + id, "spell": holds, "who": id})
 			if veil.has("origin"):
 				log_id = TableNet.new_id()
 				net.log_put(Veils.line(net, Cast.SrdSpells.find(str(a.name), year), "Something" if tk.get("hide", false) == true else str(tk.get("name", "It")), veil, {"mon": id, "conc": net.in_fight()}).merged({"id": log_id}))
 			elif tk.get("hide", false) != true:  # (one the DM hid isn't named)
 				log_id = TableNet.new_id()
-				net.log_put({"id": log_id, "k": "fight", "text": "%s casts %s" % [str(tk.get("name", "It")), said], "at": Time.get_unix_time_from_system()})
-		state["casted"] = {"id": TableNet.new_id(), "name": str(a.name), "said": said, "use": use, "conc": a.conc, "was": was, "log": log_id, "turn": str(net._turn_key()) if net != null else "", "hid": hid, "seen": seen}
+				net.log_put({"id": log_id, "k": "fight", "text": ("%s turns invisible" if x.get("plain", false) else "%s casts %s") % ([str(tk.get("name", "It"))] + ([] if x.get("plain", false) else [said])), "at": Time.get_unix_time_from_system()})
+		state["casted"] = {"id": TableNet.new_id(), "name": holds, "said": said, "use": use, "conc": a.conc, "was": was, "log": log_id, "turn": str(net._turn_key()) if net != null else "", "hid": hid, "seen": seen}
+		if g.kind == "legendary":
+			heard.push_front([card.leg_spent(mv, tk, st, str(g.of), int(g.cost), g.once), 13, mv.t.text2])
+			state.casted["leg"] = {"of": g.of, "cost": g.cost, "once": g.once} if card._fight_e(mv, tk).size() else {}
 		if g.kind == "recharge" and net != null and card._fight_e(mv, tk).size():
 			var its := _its(mv, state)
 			state.casted.merge({"its": its.duplicate(), "of": g.of})
@@ -521,7 +548,11 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 				TurnDue.rows(net)  # who's in it as it's cast, before anybody moves
 		state.erase("cast_more")
 		if int(a.times) > 1:
-			state["cast_more"] = {"said": said, "left": int(a.times) - 1}
+			state["cast_more"] = {"said": said, "left": int(a.times) - 1, "of": str(g.get("of", "")), "turn": _now(mv)}
+	# A teleport (Misty Step): its squares light, as from its token's own menu (ui/map_menu.gd).
+	var jump: int = load("res://core/in_app.gd").teleport_ft(str(a.name)) if not again and at >= 0 else 0
+	if jump > 0:
+		mv.start_token_jump(tk, str(a.name), jump)
 	if state.get("casted") is Dictionary and str(state.casted.said) == said and str(state.casted.turn) == (str(net._turn_key()) if net != null else ""):
 		a["cast"] = str(state.casted.id)
 	if typed or a.has("heal"):
@@ -538,9 +569,27 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 			state.lines.append([str(a.desc).get_slice("one target. ", 1) if a.has("hit") else str(a.desc), 11, mv.t.text2])
 		elif a.has("rec") and not a.has("dmg"):
 			state.lines.append([str(a.desc).substr(str(a.desc).find(". ") + 2), 11, mv.t.text2])
+		if a.has("late") and not again:
+			state.lines.append(["The save it asks later: %s." % a.late, 13, mv.t.text])
+		if jump > 0:
+			state.lines.append(["Drag it to a lit square, up to %d ft away." % jump, 13, mv.t.text])
+		if str(x.get("words", "")) != "" and not again and not x.get("plain", false):
+			state.lines.append([str(x.words), 13, mv.t.text])
 		state.typing = -1
+	if not again and g.kind != "legendary":
+		_instead(mv, tk, st, a, said)
 	its_answer(state, a)
 	mv._show_token_bar()
+
+# "It can replace one attack with a use of Spellcasting to cast Shatter" (2024's dragons): that spell is one of its attacks this
+# turn. (One with a roll to hit is in the list already: ui/dm_card.gd count_attack.)
+static func _instead(mv, tk: Dictionary, st: Dictionary, a: Dictionary, said: String) -> void:
+	if a.has("hit") or a.has("free") or not mv.is_turn_of(tk) or not (st.get("actions", []) as Array).any(func(m): return m is Dictionary and str(m.get("name", "")) == "Multiattack" \
+			and str(m.get("desc", "")).get_slice("replace one attack", 1).contains("Spellcasting to cast " + str(a.name))):
+		return
+	if not (mv.monster_turn.get("done") is Array):
+		mv.monster_turn["done"] = []
+	mv.monster_turn.done.append({"a": said, "to": "", "w": "", "after": "", "did": "cast"}.merged({"cast": a.cast} if a.has("cast") else {}))
 
 # Where a Darkness, a Fog Cloud or a Silence goes, by the DM's hand on the map: ui/area_place.gd's answer, {cancel}, or {}
 # with no table's map here to put it on. by: the creature casting it, "-" for nobody.

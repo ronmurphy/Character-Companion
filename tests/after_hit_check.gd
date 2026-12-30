@@ -113,7 +113,12 @@ func _until() -> void:
 	f = fight3()
 	_stun_on(f, "start")
 	Fight.remove(f, "eri")
-	ok("the monk leaves the fight: nothing is left stunned for good", not stunned.call(f))
+	var before: bool = stunned.call(f)
+	var turns := 0
+	while stunned.call(f) and turns < 6:
+		Fight.next(f)
+		turns += 1
+	ok("the monk leaves the fight: stunned till their turn would have come, not for good", before and turns == f.list.size(), [before, turns])  # (the other three have had theirs)
 	f = fight3()
 	_stun_on(f, "start")
 	for i in 3:

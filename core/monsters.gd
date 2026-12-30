@@ -462,10 +462,15 @@ static func conc_spells(st: Dictionary, year: String) -> Array:
 						out.append(_title(n))
 			elif RegEx.create_from_string("concentrating on a spell|maintains concentration|until [^.]{0,60}concentration (on it )?ends").search(d) != null:
 				out.append(str(x.get("name", "")))
-			elif d.contains("casts the slow spell"):  # 2024's stone golem
-				out.append("Slow")
-			elif d.contains("casts invisibility on itself"):  # 2024's imp, oni, quasit and sprite
-				out.append("Invisibility")
+			else:  # 2024's spells with an entry of their own: a stone golem's Slow, an imp's Invisibility, a drider's Web
+				for y in load("res://core/monster_cast.gd").entry(st, x, sec).get("spells", []):
+					if spells.get(str(y.name).to_lower(), {}).get("concentration", false) == true:
+						out.append(str(y.name))
+	for x in st.get("legendary", []) if st.get("legendary") is Array else []:
+		for y in load("res://core/monster_cast.gd").entry(st, x, "legendary").get("spells", []) if x is Dictionary else []:
+			if spells.get(str(y.name).to_lower(), {}).get("concentration", false) == true:
+				out.append(str(y.name))
+	out = out.reduce(func(l, n): return l if n in l else l + [n], [])
 	out.sort()
 	return out
 

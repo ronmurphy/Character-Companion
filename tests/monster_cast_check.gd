@@ -82,7 +82,7 @@ func _words() -> void:
 	ok("an innate caster: at will, 3/day, 1/day", dj.keys() == ["At will", "3/day", "1/day"] and "Create Food and Water" in names(dj["3/day"]), dj.keys())
 	ok("an ice mephit's one Fog Cloud a day", names(groups("ice-mephit", "2014")["1/day"]) == ["Fog Cloud"])
 	var a24 := groups("archmage", "2024")
-	ok("2024's: at will, 2/day, 1/day", a24.keys() == ["At will", "2/day", "1/day"], a24.keys())
+	ok("2024's: at will, 2/day, 1/day, then the spells with an entry of their own", a24.keys() == ["At will", "2/day", "1/day", "Misty Step", "Protective Magic"], a24.keys())
 	ok("…Lightning Bolt, \"level 7 version\"", Cast.said(a24["2/day"].spells[1], "2024") == "Lightning Bolt, level 7", a24["2/day"].spells)
 	ok("2024's pit fiend: its three, at their levels", groups("pit-fiend", "2024")["Recharge 4–6"].spells.map(func(x): return Cast.said(x, "2024")) == ["Fireball, level 5", "Hold Monster, level 7", "Wall of Fire, level 4"], groups("pit-fiend", "2024"))
 	ok("a goblin has none", Cast.of(Monsters.stats("goblin", "2014")).is_empty() and DmCast.counted(Monsters.stats("goblin", "2014")).is_empty())

@@ -216,14 +216,14 @@ static func build(mv, tk: Dictionary, field: LineEdit, look: Control, close: Con
 # dragons), each on its own; damage that's only in its words as dice (core/monster_saves.gd).
 static func _acts(st: Dictionary) -> Array:
 	var acts := []
-	var its := DmCast.recharged(st)
+	var its := DmCast.rows_here(st)
 	for a in st.get("actions", []):
-		if a is Dictionary and its != "" and str(a.get("name", "")) == its:
+		if a is Dictionary and str(a.get("name", "")) in its:
 			continue  # 2024's pit fiend: its Hellfire Spellcasting is among its spells (ui/dm_cast.gd)
 		var many: Array = MonsterSaves.modes(a) if a is Dictionary else []
 		acts.append_array(many if many.size() else [TurnHarm.now(MonsterSaves.with_dice(a)) if a is Dictionary else a])
 	for b in st.get("bonus", []):
-		if b is Dictionary and _has_row(TurnHarm.now(b)):
+		if b is Dictionary and not str(b.get("name", "")) in its and _has_row(TurnHarm.now(b)):
 			var c: Dictionary = TurnHarm.now(b).duplicate()
 			c["name"] = "%s (bonus action)" % str(b.get("name", ""))
 			acts.append(c)
@@ -272,7 +272,7 @@ static func turn_panel(mv, tk: Dictionary) -> Control:
 		var fl := HFlowContainer.new()
 		fl.add_theme_constant_override("h_separation", int(5 * K.S))
 		fl.add_child(K.L("%s · %s%s:" % [str(d.get("free", _nth_word(nth))), str(d.a), (" → " + str(d.to)) if str(d.to) != "" else ""], t.fb, 11, t.text2))
-		fl.add_child(K.L(("%s, %s" % [str(d.w), str(d.after)]) if str(d.w) != "" else "rolled", t.fb, 11, wc))
+		fl.add_child(K.L(("%s, %s" % [str(d.w), str(d.after)]) if str(d.w) != "" else str(d.get("did", "rolled")), t.fb, 11, wc))
 		var hb := K.VB(2, [fl])
 		hb.name = "Done%d" % (k + 1)
 		var pk: Dictionary = d.get("send", {})
@@ -1136,6 +1136,11 @@ static func _legendary(mv, tk: Dictionary, st: Dictionary, state: Dictionary) ->
 				info = [leg_short(st, a)]
 			else:
 				info = ["DC %d %s" % [int(rec.dc), str(rec.ab).to_upper()], MonsterSaves.short(rec)]
+		var sp := DmCast.Cast.legend(st, a)  # a spell it casts (2024's dragons, lich, mummy lord and vampire)
+		if sp.size():
+			var x: Dictionary = sp.spells[0]
+			var cast := DmCast.Cast.action(x, Monsters.year_of(tk))
+			info = [DmCast.Cast.said(x, Monsters.year_of(tk))] + DmCast.said_of(cast, x, Monsters.year_of(tk)).filter(func(w): return w != "legendary action") + ([str(x.words)] if str(x.words) != "" else [])
 		var names := K.VB(0, [K.L(str(a.name), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
 			K.L(" · ".join(info), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 		var row := K.HB(6, [K.expand(names)])
@@ -1151,13 +1156,19 @@ static func _legendary(mv, tk: Dictionary, st: Dictionary, state: Dictionary) ->
 				why = "After another's turn"  # "only at the end of another creature's turn"
 			elif int(left[0]) < cost:
 				why = "None left" if int(left[0]) == 0 else "%d left" % int(left[0])
-		if why != "":
+		var ray := DmCast.next_ray(mv, tk, st, state, sp) if sp.size() else null
+		if ray != null:  # (why it can't be used again goes under it)
+			row.add_child(K.center_v(ray if why == "" else K.VB(2, [ray, K.L(why, t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_RIGHT)])))
+		elif why != "":
 			row.add_child(K.center_v(K.L(why, t.fb, 12, t.text2)))
 		else:
 			var use: Control = mv._chip(K.L("Use (%d)" % cost, t.fb, 13, t.accent), func(): leg_use(mv, tk, st, a, state))
 			use.name = "LegUse"
 			row.add_child(K.center_v(use))
 		v.add_child(K.P({"fill": Color(t.accent, 0.04), "radius": 8, "border": Color(t.accent, 0.3), "bw": 1.0}, row, [10, 4, 6, 4]))
+	var back := DmCast.last_row(mv, tk, state, Monsters.year_of(tk), true)
+	if back != null:
+		v.add_child(back)
 	if lr_day.size():
 		var lr := Monsters.lr_left(st, int(tk.get("lr", 0)), lair)
 		var ll := K.L("Legendary Resistance: %d of %d left today" % [lr[0], lr[1]], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
@@ -1257,26 +1268,32 @@ static func leg_short(st: Dictionary, a: Dictionary) -> String:
 		d = d.substr(0, dot + 1)
 	return d.left(1).to_upper() + d.substr(1) if d != "" else ""
 
+# One is spent, counted in the fight; what the answer says of it.
+static func leg_spent(mv, tk: Dictionary, st: Dictionary, nm: String, cost: int, once: bool) -> String:
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	var e := _fight_e(mv, tk)
+	var said := "%s: %s, a legendary action" % [str(tk.get("name", "It")), nm]
+	if net == null or e.is_empty():
+		return said
+	var left := Monsters.leg_left(st, int(e.get("leg", 0)), tk.get("lair", false) == true)
+	net.fight_op({"op": "leg", "id": str(tk.get("id", "")), "k": "use", "n": cost, "name": nm, "once": once})
+	return said + " · %d of %d left till its turn" % [maxi(0, int(left[0]) - cost), int(left[1])]
+
 # A legendary action used (its row's Use on the card):
 # counted in the fight; one with dice rolls as an attack row's Roll does.
 static func leg_use(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Dictionary) -> void:
 	var t: Dictionary = mv.t
-	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
-	var e := _fight_e(mv, tk)
-	var cost := Monsters.leg_cost(a)
-	var nm := str(tk.get("name", "It"))
+	var sp := DmCast.Cast.legend(st, a)
+	if sp.size():
+		await DmCast.cast(mv, tk, st, state, sp, sp.spells[0], Monsters.year_of(tk), false, false)
+		return
 	var lines := []
 	# Pounce's "makes one Rend attack": its Rend, rolled; "one Claw or Tail attack": the DM picks above.
 	var atts := Monsters.leg_attacks(st, a)
 	var att: Dictionary = a if _rolls(a) else (atts[0] if atts.size() == 1 else {})
 	if not att.is_empty() and (no_target(mv, tk, att) or charm_stop(mv, tk, att)):
 		return  # nobody picked: the reminder, and the legendary action isn't spent
-	if net != null and not e.is_empty():
-		var left := Monsters.leg_left(st, int(e.get("leg", 0)), tk.get("lair", false) == true)
-		net.fight_op({"op": "leg", "id": str(tk.get("id", "")), "k": "use", "n": cost, "name": str(a.name), "once": Monsters.leg_once(a)})
-		lines.append(["%s: %s, a legendary action · %d of %d left till its turn" % [nm, str(a.name), maxi(0, int(left[0]) - cost), int(left[1])], 13, t.text2])
-	else:
-		lines.append(["%s: %s, a legendary action" % [nm, str(a.name)], 13, t.text2])
+	lines.append([leg_spent(mv, tk, st, str(a.name), Monsters.leg_cost(a), Monsters.leg_once(a)), 13, t.text2])
 	if not att.is_empty():
 		if att != a:
 			lines.append([leg_short(st, a), 13, t.text2])
@@ -2153,7 +2170,7 @@ static func no_target(mv, tk: Dictionary, a: Dictionary) -> bool:
 # Charmed by its target (both years): no attack on them, nothing harmful aimed there. Said, not rolled; the
 # same tap again rolls it anyway (the DM's call). An area isn't aimed at anyone.
 static func charm_stop(mv, tk: Dictionary, a: Dictionary) -> bool:
-	if not mv.is_inside_tree() or not (a.has("hit") or str(a.get("desc", "")).contains("target")):
+	if not mv.is_inside_tree() or not (a.has("hit") or str(a.get("desc", "")).contains("target")) or (a.get("spell", false) == true and not _rolls(a)):
 		return false
 	var net = TableNet.running(mv.get_tree())
 	var i: int = mv._token_index(str(tk.get("id", "")))
@@ -2174,8 +2191,8 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	var who := str(state.target)
 	state["done_was"] = done_n(mv)
 	var all_near: bool = not a.has("hit") and str(MonsterSaves.where(a).get("kind", "")) == "near"  # everyone round it: aimed at nobody
-	var plain: bool = not _rolls(a)  # (its words don't always aim at somebody: a Teleport)
-	out.append(["%s%s" % [str(a.name), (" → " + who) if who != "" and not all_near and not (plain and not str(a.get("desc", "")).contains("target")) else ""], 12, t.text2])
+	var plain: bool = not _rolls(a)  # (its words don't always aim at somebody: a Teleport, a Fly, an Invisibility on itself)
+	out.append(["%s%s" % [str(a.name), (" → " + who) if who != "" and not all_near and not (plain and (a.get("spell", false) == true or not str(a.get("desc", "")).contains("target"))) else ""], 12, t.text2])
 	if not a.has("hit"):
 		state.erase("sly")
 		shown(mv, tk, "act", a)

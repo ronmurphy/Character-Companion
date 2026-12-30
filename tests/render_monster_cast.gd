@@ -1,6 +1,7 @@
 # Pictures of a monster's spells on the DM's card (ui/dm_cast.gd): a Spiritual Weapon on a later turn, a pit fiend's Recharge
 # (ready, half cast, used), a magma mephit's Heat Metal and an Acid Arrow that missed, in a dark theme and a light one.
-# Through godot-offscreen.sh, with HOME and XDG_* in /tmp. -- OUT_DIR
+# With "entry" after the folder: the spells with an entry of their own (tests/monster_entry_check.gd) and a dragon's legendary ones.
+# Through godot-offscreen.sh, with HOME and XDG_* in /tmp. -- OUT_DIR [entry]
 extends "res://tests/monster_cast_check.gd"
 
 var cols: HBoxContainer
@@ -23,7 +24,10 @@ func _run() -> void:
 		cols.add_theme_constant_override("separation", 24)
 		cols.position = Vector2(20, 20)
 		root.add_child(cols)
-		await _shots(t)
+		if "entry" in OS.get_cmdline_user_args():
+			await _entries(t)
+		else:
+			await _shots(t)
 		for i in 6:
 			await process_frame
 		await RenderingServer.frame_post_draw
@@ -39,6 +43,33 @@ func _col(title: String, t: Dictionary) -> void:
 		v.add_child(r)
 	v.custom_minimum_size.x = 300 * K.S
 	cols.add_child(v)
+
+func _entries(t: Dictionary) -> void:
+	net.fight.cur = "g1"
+	for k in ["spent", "leg", "leg_once"]:
+		Fight.entry(net.fight, "g1").erase(k)
+	fresh("drider", "2024")
+	_col("Drider, all it casts", t)
+	await press("Web, level 2")
+	_col("…its Web cast", t)
+	fresh("priest", "2024")
+	level_tap("own:Divine Aid")
+	await press("Bless, level 1")
+	_col("Priest, one of three used", t)
+	fresh("adult-red-dragon", "2024")
+	net.fight.cur = "eri"
+	mv._sync_turn()
+	var legs: Callable = func() -> Control: return DmCard._legendary(mv, gob, Monsters.of(gob), state())
+	for used_ in [false, true]:
+		if used_:
+			for a in Monsters.of(gob).legendary:
+				if str(a.name).begins_with("Fiery Rays"):
+					await DmCard.leg_use(mv, gob, Monsters.of(gob), a, state())
+		var v := K.VB(8, [K.L("Red dragon, " + ("Fiery Rays used" if used_ else "its legendary actions"), t.fb, 12, t.text2), legs.call()])
+		if used_:
+			v.add_child(DmCard._result(mv, gob, Monsters.of(gob), DmCard._acts(Monsters.of(gob)), state()))
+		v.custom_minimum_size.x = 300 * K.S
+		cols.add_child(v)
 
 func _shots(t: Dictionary) -> void:
 	fresh("cult-fanatic")

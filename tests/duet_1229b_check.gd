@@ -50,7 +50,7 @@ func _read() -> void:
 	var others := []
 	for y in ["2014", "2024"]:
 		for k in Monsters.all(y):
-			if Cast.of(Monsters.stats(str(k), y)).any(func(x): return x.kind == "recharge") and str(k) != "pit-fiend":
+			if Cast.of(Monsters.stats(str(k), y)).any(func(x): return x.kind == "recharge" and not x.has("own")) and str(k) != "pit-fiend":
 				others.append(k)
 	ok("…the only one that casts so", others.is_empty(), others)
 	ok("…no row of its own among its attacks", not DmCard._acts(Monsters.stats("pit-fiend", "2024")).any(func(a): return str(a.name).contains("Spellcasting")))
