@@ -625,7 +625,7 @@ func _special() -> String:
 	var bits := []
 	for r in hero.resources:
 		var n := int(U.num(r.max))
-		bits.append("%s, %s" % [r.name, ("%d points" % n) if str(r.name).contains("Points") or str(r.name).to_lower().begins_with("lay on") else ("once" if n == 1 else "%d times" % n)] + (" a rest" if r.reset == "short" else " a day"))
+		bits.append("%s, %s" % [r.name, ("%d points" % n) if str(r.name).contains("Points") or str(r.name).to_lower().begins_with("lay on") else ("once" if n == 1 else "%d times" % n)] + (" a rest" if r.reset == "short" else " a day") if n < 100 else "%s, unlimited" % r.name)
 	for x in hero.features:
 		if bits.size() < 5 and x.kind in ["class", "species"] and not hero.resources.any(func(r): return str(x.name).begins_with(str(r.name))) \
 				and not str(x.name).begins_with("Spellcasting") and not str(x.name) in ["Pact Magic", "Darkvision", "Fighting Style", "Weapon Mastery", "Domain Spells", "Divine Domain", "Otherworldly Patron", "Sorcerous Origin"]:
@@ -751,6 +751,8 @@ func _kit_win() -> void:
 		return ", ".join(k.get("items", []).map(func(x): return "%s × %d" % x if x is Array else str(x)) + (["%d gp" % int(k.gold)] if y24 else []))
 	var rows := []
 	for i in kits.size():
+		if not Maker.kit_ok(f, kits[i]):
+			continue
 		var set_ := {"kit": i, "coins": coins.filter(func(k): return k != "class")}
 		if kits[i].has("style"):
 			set_["style"] = kits[i].style

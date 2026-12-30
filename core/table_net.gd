@@ -11354,6 +11354,8 @@ func aim_my_token(target: String) -> void:
 func summon_put(id: String, name: String, c: int, r: int, target := "", more := {}) -> void:
 	var m := {"op": "put", "id": id, "name": name, "c": c, "r": r, "target": target}
 	m.merge(more)  # a steed's picture, hit points and AC (core/steed.gd)
+	if id == str(load("res://core/steed.gd").of(ch).get("id", "-")):
+		m["reacts"] = true  # this app can answer for its opportunity attack (core/opp.gd loose); an older one can't
 	_summon_send(m)
 
 # Along these squares (Vector2i, each a step), a square at a time so everyone sees it go; target:
@@ -11411,6 +11413,8 @@ func _summon_in(from: String, m: Dictionary) -> void:
 				rec.tokens.append(tk)
 			tk["c"] = clampi(int(m.get("c", 0)), -2, 500)
 			tk["r"] = clampi(int(m.get("r", 0)), -2, 500)
+			if m.get("reacts", false) == true and tk.get("steed", false) == true:
+				tk["reacts"] = true
 			if m.has("dodge") and tk.get("steed", false) == true:
 				if m.dodge == true and in_fight():
 					tk["dodge"] = str(fight.get("id", ""))  # till its rider's next turn (steed_dodge)

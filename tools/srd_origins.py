@@ -361,7 +361,9 @@ C = {
              "2024": {"armor": ["light-armor"], "weapons": ["simple-weapons"], "tools": ["lute", "flute", "drum"], "gold": 19, "kits": [("Daggers and a lute", ["Leather Armor", ["Dagger", 2], "Lute", "Entertainer's Pack"])]}},
     "Cleric": {"line": "A god's helper: heals friends, wears armor, and calls down light.", "scores": [14, 8, 13, 10, 15, 12], "saves": ["wis", "cha"], "best": ["medicine", "insight", "persuasion"],
                "species": {"2014": ["Dwarf", "Human"], "2024": ["Dwarf", "Human"]}, "past": {"2014": "Acolyte", "2024": "Acolyte"}, "names": ["Maud", "Osric", "Tamsin", "Bertil"],
-               "2014": {"armor": MED, "weapons": ["simple-weapons"], "kits": [("A mace and a shield", ["Scale Mail", "Shield", "Mace", "Light Crossbow", BOLTS, "Amulet (holy symbol)", "Priest's Pack"])]},
+               "2014": {"armor": MED, "weapons": ["simple-weapons"], "kits": [("A mace and a shield", ["Scale Mail", "Shield", "Mace", "Light Crossbow", BOLTS, "Amulet (holy symbol)", "Priest's Pack"]),
+                        ("Chain mail, a mace and a shield", ["Chain Mail", "Shield", "Mace", "Light Crossbow", BOLTS, "Amulet (holy symbol)", "Priest's Pack"], None, None, "Life"),
+                        ("Leather armor, a mace and a shield", ["Leather Armor", "Shield", "Mace", "Light Crossbow", BOLTS, "Amulet (holy symbol)", "Priest's Pack"])]},
                "2024": {"armor": MED, "weapons": ["simple-weapons"], "gold": 7, "kits": [("A mace and a shield", ["Chain Shirt", "Shield", "Mace", "Amulet (holy symbol)", "Priest's Pack"])]}},
     "Druid": {"line": "A friend to the wild: turns into animals and calls on plants and storms.", "scores": [8, 12, 14, 13, 15, 10], "saves": ["int", "wis"], "best": ["animal-handling", "nature", "perception"],
               "species": {"2014": ["Dwarf", "Human"], "2024": ["Elf", "Gnome"]}, "past": {"2014": "Wanderer", "2024": "Sage"}, "names": ["Bracken", "Willa", "Oak", "Sorrel"],
@@ -387,7 +389,8 @@ C = {
                 "2024": {"armor": ALL_ARMOR, "weapons": MARTIAL, "gold": 9, "kits": [("A sword and a shield", ["Chain Mail", "Shield", "Longsword", ["Javelin", 6], "Amulet (holy symbol)", "Priest's Pack"], "Defense")]}},
     "Ranger": {"line": "A hunter with a bow who knows the wild and its animals.", "scores": [12, 15, 13, 8, 14, 10], "saves": ["str", "dex"], "best": ["animal-handling", "perception", "stealth", "survival"],
                "species": {"2014": ["Elf", "Human"], "2024": ["Elf", "Human"]}, "past": {"2014": "Hunter", "2024": "Criminal"}, "names": ["Thorn", "Faye", "Rowan", "Hollis"],
-               "2014": {"armor": MED, "weapons": MARTIAL, "kits": [("A bow and two short swords", ["Leather Armor", "Longbow", ARROWS, "Quiver", ["Shortsword", 2], "Explorer's Pack"], "Archery")]},
+               "2014": {"armor": MED, "weapons": MARTIAL, "kits": [("A bow and two short swords", ["Leather Armor", "Longbow", ARROWS, "Quiver", ["Shortsword", 2], "Explorer's Pack"], "Archery"),
+                        ("Scale mail, a bow and two short swords", ["Scale Mail", "Longbow", ARROWS, "Quiver", ["Shortsword", 2], "Explorer's Pack"], "Archery")]},
                "2024": {"armor": MED, "weapons": MARTIAL, "gold": 7, "kits": [("A bow and two blades", ["Studded Leather Armor", "Longbow", ARROWS, "Quiver", "Scimitar", "Shortsword", "Sprig of Mistletoe", "Explorer's Pack"], "Archery")]}},
     "Rogue": {"line": "Sneaks, picks locks, and strikes where it hurts.", "scores": [12, 15, 13, 14, 10, 8], "saves": ["dex", "int"], "best": ["stealth", "perception", "acrobatics", "investigation", "sleight-of-hand"],
               "expertise": ["stealth", "perception"], "species": {"2014": ["Halfling", "Elf"], "2024": ["Halfling", "Elf"]}, "past": {"2014": "Street kid", "2024": "Criminal"}, "names": ["Wren", "Silas", "Nettle", "Fenn"],
@@ -662,8 +665,10 @@ def classes(year):
                 if not any(w.lower() in body.lower() for w in item_words(it, year)) and not (year == "2014" and nm in FREE_14):
                     bad.append("%s %s: %s isn't in its starting gear" % (year, name, it))
             kit = {"name": k[0], "items": k[1]}
-            if len(k) > 2:
+            if len(k) > 2 and k[2]:
                 kit["style"] = k[2]
+            if len(k) > 4:  # "(if proficient)": the subclass that trains them in it
+                kit["sub"] = k[4]
             if year == "2024":
                 kit["gold"] = k[3] if len(k) > 3 else y["gold"]
                 if not re.search(r"\b%d GP" % kit["gold"], body):

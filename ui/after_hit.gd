@@ -247,7 +247,7 @@ static func apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Co
 				_turn(net, s, x, "Wither" if fails else "", tk)
 				x.res = "Withered" if fails else "Not withered"
 				said.append("withered: disadvantage on its STR and CON checks and saves for an hour" if fails else "it isn't withered")
-			"Topple", "Trip":
+			"Topple", "Trip", "Bite":
 				_turn(net, s, x, str(x.p) if fails else "", tk)
 				x.res = "Prone" if fails else "Stays up"
 				said.append("it falls prone" if fails else "it stays up")

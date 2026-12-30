@@ -21,7 +21,7 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 | Detect Evil and Good | p. 134 | p. 123 | Concentration; the words |  | at the table |
 | Detect Magic | p. 134 | p. 123: warlocks too | Concentration, as a ritual too; the words | srd_casts | at the table |
 | Detect Poison and Disease | p. 134 | p. 123 | Concentration; the words |  | at the table |
-| Disguise Self | p. 135 | p. 124 | The words |  | at the table |
+| Disguise Self | p. 135 | p. 124 | The words; a slip in 2014's put right | duet30_char | at the table |
 | Dissonant Whispers | — | p. 124 | 60 ft, WIS, 3d6 psychic, half, +1d6; the player and the DM's card say it runs with its reaction. The move is the DM's | srd_duet_1223, spells_low | **fixed** |
 | Divine Favor | p. 136: concentration | p. 125: none, a minute | `_rider_roll`: 1d4 radiant on hits; in 2024 not on an Unarmed Strike | rider, srd_fixes, spells_low | **fixed** |
 | Divine Smite | (a feature) | p. 125 | Asked after a hit (`_smite_roll`). Cast from the spell list or the bonus actions too: 1d8 more for a Fiend or Undead, doubled when the hit was a critical one. 2024's after a thrown melee weapon's hit too, and not asked when no spell can be cast | smite, rider, spells_low, duet_options, srd_1228_sheet | **fixed** |
@@ -62,7 +62,7 @@ SRD 5.1 (2014) pages 105–194; SRD 5.2.1 (2024) pages 107–175. Read 2026-12-2
 | Sleep | p. 180: 5d8 hit points, +2d8 | p. 163: WIS save, twice | The pool, and 2024's first save; damage wakes. 2024's second save is a line on the DM's screen as its next turn ends, with Roll and Undo (`core/turn_due.gd _nap`); a player's own phone asks them. Failed, it's Unconscious while the caster concentrates | srd_duet_1224, srd_saves, spells_low, everyday | **fixed** |
 | Speak with Animals | p. 181 | p. 164: warlocks too | The words, as a ritual too |  | at the table |
 | Thunderwave | p. 187 | p. 169 | 15-ft cube, CON, 2d8 thunder, half, +1d8; the player and the DM's card say it's pushed 10 ft. The token is moved by hand | spellcasting, spells_low | **fixed** |
-| Unseen Servant | p. 189 | p. 171 | The words, as a ritual too |  | at the table |
+| Unseen Servant | p. 189 | p. 171 | The words, as a ritual too; it pours wine, not "wind" (2014) | duet30_char | at the table |
 ## What's left, the ones a table meets most often first
 
 1. (Done 2026-12-25: Magic Missile's darts at more than one creature; 2026-12-26: 2024 Sleep's second save.)

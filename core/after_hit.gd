@@ -23,16 +23,17 @@ const Effects := preload("res://core/effects.gd")
 const ItemHit := preload("res://core/item_hit.gd")
 
 # What the DM's device can be asked for, and the save against it ("": none).
-# Knock to Obscure: 2024's Cunning Strike (core/cunning.gd). Wither: the Staff of Withering's (core/item_hit.gd).
+# Knock to Obscure: 2024's Cunning Strike (core/cunning.gd). Wither: the Staff of Withering's (core/item_hit.gd). Bite: a mastiff
+# steed's, 2014 (core/steed.gd attacks).
 const SAVE := {"Stun": "con", "Topple": "dex", "Push": "str", "Addle": "", "NoReact": "",
-	"Knock": "con", "Poison": "con", "Dazed": "con", "Trip": "dex", "Obscure": "dex", "Wither": "con"}
+	"Knock": "con", "Poison": "con", "Dazed": "con", "Trip": "dex", "Obscure": "dex", "Wither": "con", "Bite": "str"}
 const PUSH_FT := 15
 const WORDS := {"Stun": "Stunning Strike", "Topple": "Topple", "Push": "Push", "Addle": "Addle", "NoReact": "No reactions",
-	"Knock": "Knock Out", "Poison": "Poison", "Dazed": "Daze", "Trip": "Trip", "Obscure": "Obscure", "Wither": "Withering"}
+	"Knock": "Knock Out", "Poison": "Poison", "Dazed": "Daze", "Trip": "Trip", "Obscure": "Obscure", "Wither": "Withering", "Bite": "Bite"}
 # What each one's record in the fight has after its hit's id (ui/after_hit.gd _turn), so each is an effect of its own.
-const MARK := {"Stun": "s", "Daze": "d", "Topple": "f", "Addle": "a", "NoReact": "n", "Knock": "k", "Poison": "o", "Dazed": "z", "Trip": "t", "Obscure": "b", "Wither": "w"}
+const MARK := {"Stun": "s", "Daze": "d", "Topple": "f", "Addle": "a", "NoReact": "n", "Knock": "k", "Poison": "o", "Dazed": "z", "Trip": "t", "Obscure": "b", "Wither": "w", "Bite": "m"}
 # The condition a failed save puts on.
-const COND := {"Stun": "Stunned", "Topple": "Prone", "Trip": "Prone", "Knock": "Unconscious", "Poison": "Poisoned", "Obscure": "Blinded"}
+const COND := {"Stun": "Stunned", "Topple": "Prone", "Trip": "Prone", "Bite": "Prone", "Knock": "Unconscious", "Poison": "Poisoned", "Obscure": "Blinded"}
 const AGAIN := ["Knock", "Poison"]  # for a minute, and the save again at the end of each of its turns
 
 static func dc(ch: Dictionary) -> int:

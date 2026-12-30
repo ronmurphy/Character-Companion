@@ -12,6 +12,7 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | 2024's species raise no score and give no language | | p. 83 | the same | maker | right |
 | The same skill or tool from two sources: pick another of the same kind | p. 60 | (no such rule) | `core/maker.gd twice`, `tools_twice`; `ui/make_quick.gd` asks | srd_origins, tool_picks | **fixed** |
 | Traits, spells and uses that come at a later character level | p. 5, 7 | p. 84–86 | `core/maker.gd _species_grown` | maker | right |
+| A species' or a feat's own spell, once a long rest without a slot | p. 7 | p. 85–88 | `core/maker.gd _own_spell`; from a PDF, whose rows don't say how often: `core/import_pdf.gd spell_uses`, on a sheet read before too | maker, duet30_char | **fixed** (a PDF's had no end) |
 | Age, height, weight | p. 3–7 | (life spans p. 83) | The sheet keeps what an import has | | at the table |
 
 ## Their traits

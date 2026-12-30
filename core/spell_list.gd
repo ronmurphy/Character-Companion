@@ -144,8 +144,8 @@ static func casters(ch: Dictionary, computed := {}) -> Array:
 					have_s += 1
 				else:
 					have_c += 1
-			elif kind == "book" and str(U.dg(sp, "added").get("how", "")) == "copied":
-				continue  # copied from a scroll: not one of the level-ups' picks
+			elif kind == "book" and str(U.dg(sp, "added").get("how", "")) in ["copied", "gift"]:
+				continue  # copied from a scroll, or the DM's gift: not one of the level-ups' picks
 			elif kind != "prepares" or sp.get("prepared", false):
 				have_s += 1
 		# "From any class": one of the bard's own list, or one an import brought unmarked, takes such a place too.
@@ -253,7 +253,7 @@ static func copy_half(ch: Dictionary, spell: String) -> bool:
 		and U.ag(ch, "features").any(func(f): return f is Dictionary and str(f.get("name", "")).begins_with("Evocation Savant"))
 
 # Add spell `spell` to class `name`'s spells. how: "free" (a level-up pick, or a new spell known or
-# prepared) or "copied" (a wizard's, paid: the gold comes off the coins). Prepared at once when
+# prepared), "copied" (a wizard's, paid: the gold comes off the coins) or "gift" (the DM's, past the picks). Prepared at once when
 # the class has room. Returns {ok, index, error ("unknown", "have", "gold")}.
 static func add(ch: Dictionary, name: String, spell: String, how := "free", computed := {}) -> Dictionary:
 	var c := caster(ch, name, computed)

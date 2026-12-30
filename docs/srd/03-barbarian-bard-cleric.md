@@ -12,7 +12,7 @@ made from the books by `tools/srd_classes.py`.
 |---|---|---|---|---|---|
 | The class tables, levels 1–20 | p. 8, 11, 15 | p. 28, 30, 36 | `data/srd_classes.json` | maker, level_up | right |
 | Hit Die, saves, armor, weapons, skills | p. 8, 11, 15 | p. 28, 30, 36 | `data/srd_origins.json`, `core/maker.gd` | maker | right |
-| Starting gear | p. 8, 11, 15 | p. 28, 30, 36 | `data/srd_origins.json` kits | maker | right |
+| Starting gear | p. 8, 11, 15 | p. 28, 30, 36 | `data/srd_origins.json` kits. 2014's cleric picks scale mail, leather, or chain mail (a Life cleric's trained: `core/maker.gd kit_ok`) | maker, duet30_char | **fixed** (scale mail only) |
 | Coins instead of the gear | (no such choice) | p. 28, 30, 36 | `core/maker.gd COINS`, `ui/make_quick.gd _kit_win` | table_rules | **fixed** |
 | What a second class trains you in | (p. 57) | p. 28, 30, 36 | `core/multiclass.gd` | multiclass, srd_duet_1223 | right |
 
@@ -24,7 +24,7 @@ made from the books by `tools/srd_classes.py`.
 | Rage damage: 2014 melee only, 2024 a thrown weapon and an Unarmed Strike too | p. 8 | p. 29 | `core/engine.gd` attacks, `thrownDamage` | srd_fixes | right |
 | How long a Rage lasts and what keeps it going | p. 8 | p. 29 | `core/effects.gd` `rage_turn_end`, `rage_kept` | srd_fixes2, class_play | right |
 | One Rage back on a short rest | | p. 29 | `core/play.gd short_rest` | class_play | right |
-| Unlimited Rages at 20 | p. 8 | (6, p. 28) | `core/effects.gd endless_rage` | class_play | **fixed** |
+| Unlimited Rages at 20 | p. 8 | (6, p. 28) | `core/effects.gd endless_rage`; the maker, the level-up and the sheet say "unlimited" | class_play, duet30_char | **fixed** |
 | Unarmored Defense: 10 + DEX + CON, shield allowed | p. 8 | p. 29 | `core/engine.gd` AC | maker | right |
 | Weapon Mastery: 2 kinds, 3 at 4, 4 at 10 | | p. 28–29 | `core/mastery.gd COUNT` | mastery | right |
 | Reckless Attack: advantage both ways; 2014 melee, 2024 any Strength attack | p. 8 | p. 29 | `core/effects.gd TOGGLES`, `ui/sheet.gd _reckless_ab`: 2014's only on your own turn, 2024's until your next one | srd_fixes, duet30_cast | **fixed** |

@@ -136,7 +136,8 @@ static func convert(obj) -> Dictionary:
 					used = _i(p.get("used"))
 					break
 			spell_slots.pact = {"level": lvl, "max": mx, "used": used}
-	var std := classes.filter(func(c): return c.spellcasting != null and not c.spellcasting.pact)
+	# (A 2014 paladin or ranger at 1 has no Spellcasting yet, a row of zeros: "from more than one class" doesn't count it.)
+	var std := classes.filter(func(c): return c.spellcasting != null and not c.spellcasting.pact and (c.spellcasting.slotRow.is_empty() or c.spellcasting.slotRow.any(func(n): return U.num(n) > 0)))
 	var std_row: Array = []
 	if std.size() == 1:
 		std_row = std[0].spellcasting.slotRow

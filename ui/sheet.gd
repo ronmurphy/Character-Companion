@@ -130,6 +130,8 @@ func setup(character: Dictionary, store = null) -> Control:
 	# Made before the app knew its class's languages and immunities: they come now (core/maker.gd).
 	if (ch.get("made") is Dictionary or U.ag(ch, "classes").any(func(c): return c is Dictionary and c.get("joined", false))) and load("res://core/maker.gd").catch_up(ch) > 0:
 		moved = true
+	if load("res://core/import_pdf.gd").spell_uses(ch) > 0:  # a species' or a feat's spell, from a PDF read before the app counted them
+		moved = true
 	ItemSpells.clean(ch)  # a spell from an item left by a cast that didn't finish
 	if (SrdSpells.fill(ch) > 0 or moved) and storage != null:
 		storage.save(ch)
@@ -2084,8 +2086,8 @@ func _trackers_card() -> Control:
 			p.gui_input.connect(_pip_input.bind(p, tr, r))
 			col.add_child(p)
 		else:
-			col.add_child(K.L("%d / %d" % [left, tr.max], t.fn, 18, t.text))
-		col.add_child(K.L("%d of %d%s" % [left, tr.max, (" · " + reset) if reset != "" else ""], t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
+			col.add_child(K.L("%d / %d" % [left, tr.max] if tr.max < 1000 else "Unlimited", t.fn, 18, t.text))  # (a 2014 barbarian 20's Rage)
+		col.add_child(K.L("%d of %d%s" % [left, tr.max, (" · " + reset) if reset != "" else ""] if tr.max < 1000 else "", t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))
 		if tr.kind == "resource" and LayHands.is_name(str(tr.name)):
 			col.add_child(K.HB(0, [_hands_chip()]))
 		elif tr.kind == "resource" and Channel.opens(ch, str(tr.key)) != "":
@@ -11471,16 +11473,16 @@ func _steed_cast(level: int) -> Array:
 	var words := {}
 	for f in forms:
 		words[f] = str(f).replace("-", " ").capitalize()
+	var wee := forms.map(func(f): return Steed.small(ch, str(f))).filter(func(n): return n != "")
 	var form := await _ask_type("Find Steed", forms, str(Steed.of(ch).get("form", "")), words, "which form?" if _rules() != "2024" else "what does it look like?",
-		"Its stat block: the %s." % ("form's own" if _rules() != "2024" else "Otherworldly Steed (the same for every look)"))
+		"Its stat block: the %s." % ("form's own" if _rules() != "2024" else "Otherworldly Steed (the same for every look)")
+			+ (" By the book, too small for you to ride: %s." % ", ".join(wee) if wee.size() else ""))
 	if form == "":
 		return [["Find Steed: no steed (the picker was closed)", t.text2]]
 	var type := await _ask_type("Find Steed", c.types, str(Steed.of(ch).get("type", "")), {}, "which type?", "Celestial, fey or fiend%s." % (": its slam's damage and its bonus action" if _rules() == "2024" else " instead of a beast"))
 	if type == "":
 		type = "Celestial"
-	var atk := 0
-	for cs in s.get("casting", []):
-		atk = maxi(atk, int(cs.get("attack", 0)))
+	var atk := Steed.spell_hit(s.get("casting", []))
 	var old := Steed.end(ch)
 	var net = _table()
 	if old != "" and net != null:
@@ -11562,8 +11564,11 @@ func _steed_ride(on: bool, asked := false, free := false) -> void:
 	_status_saved()
 	_changed()
 	var feet := " It took %d ft of your own movement." % paid if paid > 0 else ""
+	var wee := Steed.small(ch, str(sd.get("form", ""))) if on else ""
+	if wee != "":
+		feet += " By the book a mount is at least one size larger than its rider, so this one (%s) is too small. Ask your DM." % wee
 	_toast(str(sd.name), ("You're riding it: its speed is yours, and it moves with you." + feet + (" To get off, tap the lightning bolt on the Sheet tab." if asked else "")) if on
-		else "You're off it: it stays where it is." + feet, "", 6.0 if asked else 4.0)
+		else "You're off it: it stays where it is." + feet, "", 8.0 if wee != "" else 6.0 if asked else 4.0)
 
 # In a fight at the table, with a place in it: getting on or off is part of a turn's move.
 func _steed_costs() -> bool:
@@ -11668,8 +11673,9 @@ func steed_info() -> void:
 	var tk: Dictionary = net.table_token(str(sd.get("id", ""))) if net != null and net.role != "" else {}
 	var hp := int(tk.get("hp", sd.get("hp", 0))) if not tk.is_empty() else int(sd.get("hp", 0))
 	var lines := ["AC %d · HP %d / %d · Speed %d ft%s" % [int(sd.ac), hp, int(sd.hp_max), int(sd.speed), (" · Fly %d ft" % int(sd.fly)) if int(sd.get("fly", 0)) > 0 else ""]]
-	for a in sd.get("attacks", []):
-		lines.append("%s: %s to hit, %s %s" % [str(a.name), ("+%d" % int(a.hit)) if int(a.hit) >= 0 else str(a.hit), str(a.dice), str(a.type)])
+	var atks := Steed.attacks(ch, s.get("casting", []))
+	for a in atks:
+		lines.append(Steed.attack_line(a))
 	for n in sd.get("notes", []):
 		lines.append(str(n))
 	var btns := []
@@ -11680,7 +11686,7 @@ func steed_info() -> void:
 		btns.append(["%s, no feet: the DM's word" % ("Off" if riding else "On"), t.text2, _steed_ride.bind(not riding, false, true)])
 	if riding:
 		btns.append(["It's pushed, or falls ›", t.text2, _steed_shaken])
-	for a in sd.get("attacks", []):
+	for a in atks:
 		btns.append([str(a.name) + " ›", t.text2 if _steed_held() else hit_col(), steed_attack.bind(a)])
 	btns.append(["Dismiss", t.danger, func():
 		var id := Steed.end(ch)
@@ -11704,25 +11710,32 @@ func _steed_tok() -> Dictionary:
 
 # The steed attacks (its own roll: its bonus, or 2024's your spell attack): at your target, its
 # damage to the DM's card as yours is. Aimed from its own token: sent in, it may be far from yours.
-func steed_attack(a: Dictionary) -> void:
+# opp: its opportunity attack, at the one leaving its reach (ui/opp_card.gd aimed at it, and marked its reaction).
+func steed_attack(a: Dictionary, opp := false) -> void:
 	var nm := "Steed's %s" % str(a.name)
 	if _steed_held():
 		_toast(nm, "While you ride it, your steed takes only the Dash, Disengage or Dodge action. Get off it first.", "", 5.0)
 		return
-	_aim_stand = str(Steed.of(ch).get("id", ""))
-	var at: String = await _aim_first(nm, 5)
+	_aim_stand = str(Steed.of(ch).get("id", "")) if not opp else ""
+	var at: String = await _aim_first(nm, 5) if not opp else await _charm_stop(nm, " → " + str(_table().my_target().get("name", "")), str(_table().my_target().get("id", "")))
 	if at == "-":
+		if opp:
+			Steed.react(_table(), false)
 		return
 	# Real dice: the number pad; tapped away, no attack (as yours: _d20). "Roll it for me": the app's
 	# d20 (the sweep, 2026-12-17: a closed pad rolled the app's d20 and sent the attack all the same).
-	var fx := _target_fx({"steed": true})
+	var fx := _target_fx({"steed": true, "opp": opp})
 	var r := Play.roll_d20({}, "attack", "", "", fx)  # ({}: nobody's sheet, its own roll)
 	var goes_at := str(_aimed(_table()).get("name", "")) if _table() != null and _table().role != "" else ""
 	if not await _box({"title": nm + " to hit", "cancel": true, "sub": ("At %s · " % goes_at if goes_at != "" else "") + "d20 %s %d" % ["+" if int(a.hit) >= 0 else "−", absi(int(a.hit))], "note": _two_said(r)}):
+		if opp:
+			Steed.react(_table(), false)
 		return
 	if RollPad.real_dice():
 		var got: Dictionary = await RollPad.ask(get_tree(), t, nm + " to hit", "d20", int(a.hit), _two_dice(r))
 		if got.has("cancel"):
+			if opp:
+				Steed.react(_table(), false)
 			return
 		var n := clampi(int(got.get("n", 0)), 0, 20)
 		if n > 0:
@@ -11750,10 +11763,11 @@ func steed_attack(a: Dictionary) -> void:
 	var by_app: bool = not await _dmg_box(nm + " damage", one[0], one[1], "A critical hit: the dice twice" if d == 20 or auto else "")
 	var dm: Array = _roll_text(dice) if by_app else await _roll_text_real(dice, nm + " damage")
 	_send_attack(nm, hit, d == 20, int(dm[1]), str(a.type), false, {"steed": true, "critical": d == 20 or auto, "rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))],
-		"from_id": str(_steed_tok().get("id", ""))})  # (its cover, and where it flies from, on the DM's card: its own; without a token, its rider's)
+		"from_id": str(_steed_tok().get("id", ""))}.merged({"after": {"on": "", "do": [{"p": "Bite", "dc": int(a.dc), "y24": false}]}} if a.has("dc") else {}))  # (its cover, and where it flies from, on the DM's card: its own; without a token, its rider's)
 	if auto:
 		pre.append(["A critical hit if it hits: it can't move and it's within 5 ft (its dice doubled)", t.accent])
-	_toast(nm + at, pre + [[h[0], hit_col()], ["Damage: %s %s" % [dm[0], str(a.type)], dmg_col()]],
+	var also := [[Steed.also(a), t.accent]] if Steed.also(a) != "" else []
+	_toast(nm + at, pre + [[h[0], hit_col()], ["Damage: %s %s" % [dm[0], str(a.type)], dmg_col()]] + also,
 		[[str(hit), hit_col()], [" / ", t.text2], [str(dm[1]), dmg_col()]])
 
 # Cast a spell from an item (core/item_spells.gd; the user's picks A and C, 2026-12-13): the free
@@ -12257,6 +12271,8 @@ func _feat_uses(f: Dictionary) -> Control:
 		if tr.kind == "resource" and LayHands.is_name(str(tr.name)) and LayHands.is_name(str(f.name)):
 			return K.HB(8, [K.center_v(K.L("%d of %d · %s" % [tr.max - tr.used, tr.max, tr.reset], t.fn, 13, t.text2)), K.center_v(_hands_chip())])
 		if tr.kind == "resource" and tr.name == str(f.name):
+			if tr.max >= 1000:  # a 2014 barbarian 20's Rage: 9,999 circles went far off the side
+				return K.HB(6, [K.center_v(K.L("Unlimited", t.fn, 12, t.text2))])
 			var p := K.pips(tr.max, tr.max - tr.used, t.success, t.success, 6.0, "circle")
 			p.gui_input.connect(_pip_input.bind(p, tr, 6.0))
 			var uses := K.HB(6, [K.center_v(p), K.center_v(K.L("%d/%d %s" % [tr.max - tr.used, tr.max, tr.reset], t.fn, 12, t.text2))])

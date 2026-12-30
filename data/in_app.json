@@ -1745,6 +1745,15 @@
 						"dire-wolf"
 					],
 					"block": {
+						"stats": {
+							"name": "Otherworldly Steed",
+							"size": "Large",
+							"speed": "60 ft.",
+							"abilities": [18, 12, 14, 6, 12, 8],
+							"senses": "passive perception 11",
+							"languages": "telepathy 1 mile (works only with you)",
+							"ed": "2024"
+						},
 						"note": "SRD 5.2, Find Steed's Otherworldly Steed: Large, AC 10 + the spell's level, HP 5 + 10 x its level, Speed 60 ft (Fly 60 ft with a level 4+ slot), STR 18 DEX 12 CON 14 INT 6 WIS 12 CHA 8.",
 						"slam": {
 							"name": "Otherworldly Slam",

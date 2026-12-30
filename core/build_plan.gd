@@ -354,6 +354,7 @@ static func walk(b: Dictionary, cache := [], upto := 20, who := {}) -> Array:
 				rows.append(row)
 				continue
 			row.asi = p.asi
+			row["sub_late"] = p.choose_sub.size() > 0 and int(p.sub_since) < int(p.to)  # its class has none yet, past the level for it
 			var gained := {"mods": [], "picks": U.dg(step, "picks")}
 			if p.joins:
 				row.why = Multi.why_not(Multi.scores_of(ch), Multi.names(ch), cn)

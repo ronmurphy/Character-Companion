@@ -166,7 +166,8 @@ static func stats(key: String, year := "") -> Dictionary:
 # A token's stat block: the year it was placed in ("ed": the user, 2026-12-12, a table changed to
 # 2024 mid-game keeps the ogres already there as they were), else the table's.
 static func of(tk: Dictionary) -> Dictionary:
-	return stats(str(tk.get("art", "")), str(tk.get("ed", "")))
+	var st := stats(str(tk.get("art", "")), str(tk.get("ed", "")))
+	return st if tk.get("steed", false) != true else load("res://core/steed.gd").block(tk, st)
 
 # Which year a token's stat block is: "2014", "2024", or "" (none, or the DM's own that counts
 # for both years).
@@ -484,8 +485,8 @@ static func conc_said(spell: String, got: Dictionary, up: bool, why := "") -> St
 # A token's stat block as it is in the fight: `of`, and `stone` (the table's year) while it's Petrified.
 static func now(net, tk: Dictionary) -> Dictionary:
 	var st := of(tk)
-	# What a paladin's aura keeps off a friendly NPC in it (Aura of Courage, Aura of Devotion).
-	var no: Array = net.aura_from(net.table_tokens(), tk, maxi(1, int(net.grid_feet()))).get("no", []) if net != null and str(tk.get("npc", "")) != "" and net.mood_of(tk) == "friendly" else []
+	# What a paladin's aura keeps off a friendly NPC or a steed in it (Aura of Courage, Aura of Devotion).
+	var no: Array = net.aura_from(net.table_tokens(), tk, maxi(1, int(net.grid_feet()))).get("no", []) if load("res://core/save_edge.gd").aura_for(net, tk) else []
 	if no.size():
 		var own = st.get("cond_immune", "")
 		st = st.merged({"cond_immune": ", ".join((own if own is Array else [str(own)]) + no)}, true)

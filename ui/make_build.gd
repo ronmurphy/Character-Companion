@@ -520,7 +520,7 @@ func _sub_part(i: int, r: Dictionary) -> Array:
 	var cn: String = r["class"]
 	var subs: Dictionary = LevelUp.data(b.year).classes[cn].get("subclasses", {})
 	var mine := str(b.subs.get(cn, ""))
-	if subs.is_empty() or not subs.keys().any(func(k): return int(subs[k].keys().map(func(x): return int(x)).min()) == int(r.to)):
+	if subs.is_empty() or not r.get("sub_late", false) and not subs.keys().any(func(k): return int(subs[k].keys().map(func(x): return int(x)).min()) == int(r.to)):
 		return []
 	var known: bool = mine == "" or subs.has(mine)
 	var chips := []
@@ -609,13 +609,13 @@ func _asi_part(i: int, r: Dictionary, step: Dictionary) -> Array:
 	else:
 		out.append(q._dim("Tap a score: +2 to one, or +1 to two." + ("" if step.has("up") else " Until you do, the app raises what a %s uses most." % r["class"])))
 	if limit > 0:
-		var ab: Dictionary = Rules.compute(before).abilities
+		var own := Rules.own_scores(before)  # not a worn item's: the level raises their own
 		var up := U.dg(step, "up")
 		var row := []
 		for a in from:
 			var add := int(U.num(up.get(a, 0)))
-			row.append(q._chip("%s %d%s" % [a.to_upper(), int(ab[a].score), " → %d" % (int(ab[a].score) + add) if add else ""], add > 0, func():
-				_bump(step, a, int(ab[a].score), limit, LevelUp.feat_cap(before, str(step.get("feat", ""))))
+			row.append(q._chip("%s %d%s" % [a.to_upper(), int(own[a]), " → %d" % (int(own[a]) + add) if add else ""], add > 0, func():
+				_bump(step, a, int(own[a]), limit, LevelUp.feat_cap(before, str(step.get("feat", ""))))
 				_level_win(i), 13.5))
 		out.append(q._flow(row, 7))
 	return out

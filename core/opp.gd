@@ -76,6 +76,12 @@ static func reach(net, o: Dictionary, feet: int) -> int:
 					ft = maxi(ft, TP.attack_reach(a))  # a bow's 80 ft. isn't a reach
 	return maxi(1, ft / maxi(1, feet))
 
+# Another's steed (Find Steed) that nobody rides: a creature with a reaction of its own. A ridden one stands on its rider's
+# square, and has "only three action options". reacts: its player's app can answer for it (core/table_net.gd summon_put).
+static func loose(toks: Array, o: Dictionary) -> bool:
+	return o.get("steed", false) == true and o.get("reacts", false) == true \
+		and not toks.any(func(x): return x is Dictionary and str(x.get("owner", "")) == str(o.get("of", "")) and x.get("c") == o.get("c") and x.get("r") == o.get("r"))
+
 # Who may make one on this token now, wherever it goes: their places in rec.tokens. The question (leaving) and the wide
 # maps' stripes (ui/map_view.gd risk_zones, which had an older list: a stunned ogre's reach was striped; 2026-12-26)
 # both go by it. how: as leaving's; the one asking hides those the player doesn't see.
@@ -111,7 +117,7 @@ static func able(net, rec: Dictionary, tk: Dictionary, how := {}) -> Array:
 			continue
 		if hid > 0 and not ridden and is_monster(o) and load("res://core/hide.gd").from(hid, o, _conds(net, oid)):
 			continue  # hidden from this one (both years)
-		if o.has("of") or (o.has("hp") and int(o.hp) <= 0) or reacted(net, o, used) or away.has(oid) or (how.has("down") and how.down.call(o) != ""):
+		if (o.has("of") and not (how.get("mon", false) and loose(toks, o))) or (o.has("hp") and int(o.hp) <= 0) or reacted(net, o, used) or away.has(oid) or (how.has("down") and how.down.call(o) != ""):
 			continue
 		var oc := _conds(net, oid)
 		# (Turned, 2014: "it also can't take reactions"; Incapacitated: none either; 2024's Staggering Blow and Open Hand.)
@@ -171,7 +177,7 @@ static func leaving(net, rec: Dictionary, tk: Dictionary, was: Vector2i, to: Vec
 			continue  # let go (or attacked) as it left from this very square: on it goes
 		# A player's token with no phone (the game, 2026-12-11: the DM dragged, nothing was asked):
 		# still in reach; asked out loud (the caller).
-		var dev: String = net.dm_device() if mine else str(o.get("owner", ""))
+		var dev: String = net.dm_device() if mine else str(o.get("owner", o.get("of", "")))
 		var orect := Rect2i(int(o.c), int(o.r), _span(o), _span(o))
 		var far := reach(net, o, feet)
 		var unseen: bool = mine and how.has("hides") and how.hides.call(k)
