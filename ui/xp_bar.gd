@@ -34,19 +34,28 @@ static func n(x: int) -> String:
 		s = s.substr(0, s.length() - 3)
 	return ("-" if x < 0 else "") + s + out
 
-# {frac, level, text, more, ready}: what the bar says.
+# "130k" for 130,233, "4.2k" for 4,245 (the user, 2026-12-30: "for the higher levels we do abbreviated, so 130,233 exp
+# become 130k exp, the player can still tap on the exp bar for exact figures"). Never rounded up: 139,999 isn't level 14.
+static func short(x: int) -> String:
+	if absi(x) < 1000:
+		return str(x)
+	return "%dk" % (x / 1000) if absi(x) >= 10000 or x % 1000 / 100 == 0 else "%d.%dk" % [x / 1000, absi(x % 1000 / 100)]
+
+const LONG := 100000  # from here always in short: "130k / 140k XP"
+
+# {frac, level, more, brief (more in short, "" none), ready}: what the bar says.
 func state() -> Dictionary:
 	var lv := Rewards.level_of(ch)
 	var xp: int = xp_shown if xp_shown >= 0 else Rewards.xp_of(ch)
 	if _mode() == "milestone":
 		return {"frac": 0.0, "level": "Level %d" % lv, "more": "milestone", "ready": false}
 	if lv >= 20:
-		return {"frac": 1.0, "level": "Level 20", "more": "%s XP" % n(xp), "ready": false}
+		return {"frac": 1.0, "level": "Level 20", "more": "%s XP" % n(xp), "brief": "%s XP" % short(xp), "ready": false}
 	var lo: int = Rewards.XP_AT[lv - 1]
 	var hi: int = Rewards.XP_AT[lv]
 	if Rewards.level_for(xp) > lv:
 		return {"frac": 1.0, "level": "Level %d is ready" % (lv + 1), "more": "tap to level up", "ready": true}
-	return {"frac": clampf(float(xp - lo) / float(maxi(1, hi - lo)), 0.0, 1.0), "level": "Level %d" % lv, "more": "%s / %s XP" % [n(xp), n(hi)], "ready": false}
+	return {"frac": clampf(float(xp - lo) / float(maxi(1, hi - lo)), 0.0, 1.0), "level": "Level %d" % lv, "more": "%s / %s XP" % [n(xp), n(hi)], "brief": "%s / %s XP" % [short(xp), short(hi)], "ready": false}
 
 func _mode() -> String:
 	return mode_shown if mode_shown != "" else LevelUp.mode(ch)
@@ -119,13 +128,24 @@ func _draw() -> void:
 	var x := 10.0 * K.S
 	var gap := "  ·  "
 	var w1 := bold.get_string_size(str(st.level), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var w2 := plain.get_string_size(gap + str(st.more), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var room := maxf(0.0, size.x - x - w1 - 6 * K.S)
+	var says := fits(str(st.more), func(s): return plain.get_string_size(gap + s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= room, str(st.get("brief", "")))
+	var w2 := plain.get_string_size(gap + says, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	if st.ready or _mode() == "milestone" or st.level == "Level 20":
 		x = maxf(x, (size.x - w1 - w2) / 2.0)  # the whole line centred
 	draw_string(bold, Vector2(x, y), str(st.level), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
-	var room := maxf(0.0, size.x - x - w1 - 6 * K.S)
-	draw_string(plain, Vector2(x + w1, y), gap + fits(str(st.more), func(s): return plain.get_string_size(gap + s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= room), HORIZONTAL_ALIGNMENT_LEFT, room, fs, Color(col, 0.92))
+	draw_string(plain, Vector2(x + w1, y), gap + says, HORIZONTAL_ALIGNMENT_LEFT, room, fs, Color(col, 0.92))
 
-# "6,500 / 14,000 XP" without its " XP" where that doesn't fit (a phone beside Play together cut it to "X").
-static func fits(words: String, ok: Callable) -> String:
-	return words if ok.call(words) else words.trim_suffix(" XP")
+# The longest that fits: "6,500 / 14,000 XP", without its " XP" (a phone beside Play together cut it to "X"), then in short,
+# then only what you have: "130k XP".
+static func fits(words: String, ok: Callable, brief := "") -> String:
+	var ways := [words, words.trim_suffix(" XP")]
+	if brief != "":
+		var big := maxi(int(words.get_slice(" / ", 0).replace(",", "")), int(words.get_slice(" / ", 1).replace(",", "")) if " / " in words else 0) >= LONG
+		ways = ([] if big else ways) + [brief, brief.trim_suffix(" XP")]
+		if " / " in brief:
+			ways += [brief.get_slice(" / ", 0) + " XP", brief.get_slice(" / ", 0)]
+	for w in ways:
+		if ok.call(w):
+			return w
+	return ways[-1]

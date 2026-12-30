@@ -13,6 +13,9 @@ const LevelUpUI := preload("res://ui/level_up.gd")
 
 var fails := 0
 
+func eq(what: String, a, b) -> void:
+	ok(what, a == b, a)
+
 func ok(what: String, cond: bool, got = null) -> void:
 	if cond:
 		print("PASS ", what)
@@ -199,6 +202,11 @@ func _ui() -> void:
 	var bar: Control = sh.find_child("XpBar", true, false)
 	ok("the bar under the class line: Level 4, 4,245 / 6,500 XP", bar != null and bar.state().level == "Level 4" and bar.state().more == "4,245 / 6,500 XP", bar.state() if bar else null)
 	ok("no room for it: the XP bar leaves \" XP\" off whole", bar.fits("6,500 / 14,000 XP", func(x): return x.length() < 16) == "6,500 / 14,000" and bar.fits("6,500 / 14,000 XP", func(_x): return true) == "6,500 / 14,000 XP")
+	var fit := func(most: int, more: String, brief: String): return bar.fits(more, func(x): return x.length() <= most, brief)
+	eq("high up, the XP in short, whatever the room; low down, only where it doesn't fit", [fit.call(99, "130,233 / 140,000 XP", "130k / 140k XP"), fit.call(12, "130,233 / 140,000 XP", "130k / 140k XP"), fit.call(8, "130,233 / 140,000 XP", "130k / 140k XP"), fit.call(2, "130,233 / 140,000 XP", "130k / 140k XP"), fit.call(99, "85,000 / 100,000 XP", "85k / 100k XP"),
+		fit.call(99, "355,000 XP", "355k XP"), fit.call(99, "64,500 / 85,000 XP", "64k / 85k XP"), fit.call(15, "64,500 / 85,000 XP", "64k / 85k XP"), fit.call(13, "64,500 / 85,000 XP", "64k / 85k XP")],
+		["130k / 140k XP", "130k / 140k", "130k XP", "130k", "85k / 100k XP", "355k XP", "64,500 / 85,000 XP", "64,500 / 85,000", "64k / 85k XP"])
+	eq("in short: never rounded up", [130233, 139999, 14000, 4245, 6500, 6000, 950, 0].map(func(x): return bar.short(x)), ["130k", "139k", "14k", "4.2k", "6.5k", "6k", "950", "0"])
 	ok("the class line no longer carries the XP", not _labels(sh).any(func(x): return x.contains("4,245 XP")))
 	_tap(bar)
 	await _frames()
