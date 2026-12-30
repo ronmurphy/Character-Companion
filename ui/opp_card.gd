@@ -116,7 +116,7 @@ func _rows(tree: SceneTree) -> Array:
 					its.steed_attack(a, true)
 					return true])
 		return out
-	if net.reaction_spent() or net.surprised() or load("res://core/play.gd").cant_act(net.ch) != "" or load("res://core/lasting.gd").no_react(load("res://core/play.gd").conditions(net.ch)) != "":
+	if net.reaction_spent() or net.surprised() or load("res://core/play.gd").cant_act(net.ch) != "" or load("res://core/item_play.gd").cloud(net.ch) or load("res://core/lasting.gd").no_react(load("res://core/play.gd").conditions(net.ch)) != "":
 		return out  # spent, or Stunned, Paralyzed, Unconscious…: no reactions
 	var sh = load("res://ui/turn_ui.gd").pick_sheet(tree, net.ch)
 	if sh == null:

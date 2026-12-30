@@ -82,7 +82,7 @@ static func _go_down(ch: Dictionary) -> void:
 		st.erase("downRage")
 	Effects.set_on(ch, "Draconic Flight", false)  # a 2024 dragonborn's wings, with Incapacitated
 	Effects.set_on(ch, "Superior Defense", false)  # a 2024 monk's, the same
-	st["downFx"] = ItemPlay.cond_ends(ch, "Unconscious", true)  # a paladin's Sacred Weapon (2014), Divine Sense (2024)
+	st["downFx"] = ItemPlay.cloud_falls(ch) + ItemPlay.cond_ends(ch, "Unconscious", true)  # Gaseous Form, a paladin's Sacred Weapon (2014), Divine Sense (2024)
 	if st.downFx.is_empty():
 		st.erase("downFx")
 	# Wild Shape ends too (2014 "drop to 0 hit points", 2024 Unconscious: _shape_ends), kept as this

@@ -1393,7 +1393,7 @@ static func turn_kit(ch: Dictionary, computed: Dictionary) -> Dictionary:
 				walk_set = true
 	if not walk_set:
 		# None listed: 0 now (2024's Exhaustion, a heavy load), not a speed nobody wrote down.
-		sp.walk = 0 if ch.get("speeds") is Dictionary and float(ch.speeds.get("walk", 0) if ch.speeds.get("walk") != null else 0) > 0 else 30
+		sp.walk = 0 if load("res://core/item_play.gd").cloud(ch) or ch.get("speeds") is Dictionary and float(ch.speeds.get("walk", 0) if ch.speeds.get("walk") != null else 0) > 0 else 30
 	return {"attacks": attacks, "walk": sp.walk, "fly": sp.fly, "swim": sp.swim, "climb": sp.climb, "surge": surge, "cunning": cunning, "horde": horde}
 
 # The free square beside goal (a token's rect) nearest to near: where a summoned weapon appears

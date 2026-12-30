@@ -1178,6 +1178,13 @@ static func compute(ch: Dictionary) -> Dictionary:
 				if ps.size():
 					attacks[-1]["riders"] = attacks[-1].get("riders", []) + [ps]
 
+	# Gaseous Form, over everything above, a beast's shape too: it flies 10 ft and nothing else, and no attack is made.
+	if ItemPlay.cloud(ch):
+		var drift := int(_exhausted(ch, float(ItemPlay.CLOUD_FT)))
+		speeds = [{"type": "fly", "value": drift}] if drift > 0 else []
+		for a in attacks:
+			a["off"] = ItemPlay.CLOUD_WHY
+
 	return {
 		"level": level, "profBonus": pb, "abilities": abilities, "saves": saves, "checks": checks, "skills": skills, "passives": passives,
 		"initiative": initiative, "hitPoints": hit_points, "armorClass": armor_class, "speeds": Steed.speeds(ch) if Steed.riding(ch) else speeds, "senses": senses,

@@ -2,7 +2,7 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1603 rules: 1228 done, 222 at the table (nothing to build), 153 left. 88% done.**
+**1603 rules: 1229 done, 222 at the table (nothing to build), 152 left. 88% done.**
 
 ## What's left, the ones a table meets most first
 
@@ -11,7 +11,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Find Familiar** (partly, large, with: summon tokens): The cast makes no creature: no familiar token with a form's stat block (Beast of CR 0 in 2024), its own initiative, and no way to dismiss it or attack through it. [spells-1](srd/spells-1.md)
 - [ ] **Conjure Animals** (partly, large, with: summon tokens): 2014: no beasts are chosen or put on the map (1, 2, 4 or 8, more with higher slots). 2024: no Large pack token to move 30 ft with you, and no advantage on STR saves within 5 ft of it. [spells-3](srd/spells-3.md)
 
-### Sometimes (34)
+### Sometimes (33)
 
 - [ ] **Brewing a Potion of Healing: 25 gp, a day** (missing, small, with: crafting): 2024: a Herbalism Kit's proficiency, 25 gp and a day make a Potion of Healing. [07-equipment](srd/07-equipment.md)
 - [ ] **Scribing a scroll: days and gp by level** (missing, small, with: crafting): 2024: a prepared spell written as a scroll: Arcana or the supplies, days and gp by its level. [07-equipment](srd/07-equipment.md)
@@ -35,7 +35,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Bag of Tricks** (missing, medium, with: summon tokens): No drawing of a beast (a d8 on the bag's table), no token for it on the map, no count of three a dawn. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Elemental Gem** (missing, medium, with: summon tokens): No "Use one" (it isn't in CONSUMABLE) and no elemental put on the map. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Figurines of Wondrous Power: what they become, how long, how long until again** (partly, medium, with: summon tokens): No token put on the map, no count of how long it stays or of the days until again; the giant fly has no stat block in 2014. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Potion of Gaseous Form: only a flying speed of 10 ft; no attacks, no spells** (partly, medium, with: Gaseous Form): Said only: the sheet should show fly 10 ft and no walking speed, and attacks and casting should be stopped while it's on (the spell Gaseous Form in data/in_app.json lacks the same). [13-magic-items](srd/13-magic-items.md)
 - [ ] **Staff of the Python: a giant constrictor snake** (missing, medium, with: summon tokens): No action that puts the giant constrictor snake on the map, yours to move, and back to a staff. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Reactions, as printed** (partly, medium, with: reactions): Only Parry and Riposte are offered; the rest are words with no button and don't use up its reaction by themselves: 2014 Shield, Split, Rock Catching, Unnerving Mask, Shriek; 2024 Protection, Protective Magic, Redirect Attack, Deflect Missile, Pursuit, Ink Cloud, Split and more. [14-monsters](srd/14-monsters.md)
 - [ ] **Sunlight Sensitivity (7 · 5), Sunlight, Light Sensitivity** (partly, medium, with: sunlight): A word on its card on a day map only; the disadvantage is the DM's tap. A "direct sunlight" switch on the map would make it count by itself (our own reading in srd-rulings.md: "Sunlight is the DM's switch"). [14-monsters](srd/14-monsters.md)
@@ -1053,7 +1052,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [13. Magic items: the rules, the list, A to Z, sentient items, the artifact](srd/13-magic-items.md)
 
-252 done, 57 at the table, 43 left.
+253 done, 57 at the table, 42 left.
 
 - [ ] Potions: or to give another creature
 - [ ] Crafting: tools, days, cost; helpers
@@ -1078,7 +1077,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Ioun Stone, Reserve: 3 spell levels (2024 4)
 - [ ] Luck Blade, Luck: a reroll a dawn
 - [ ] Necklace of Prayer Beads: the spells, your own DC, each once a dawn
-- [ ] Potion of Gaseous Form: only a flying speed of 10 ft; no attacks, no spells
 - [ ] Quarterstaff of the Acrobat: + 2, Acrobatics, + 5 AC as a reaction, thrown 30/120
 - [ ] … what it gives while worn: 2014 fire resists, air and the rest once an elemental is slain; 2024 resist lightning or acid, immune to fire, fly, swim 60
 - [ ] Ring of Regeneration: 1d6 each 10 minutes
@@ -1251,6 +1249,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Potion of Diminution: 1d4 less weapon damage
 - [x] Potion of Flying: a flying speed as you walk, an hour
 - [x] Potion of Gaseous Form: an hour; resistance, advantage on STR, DEX, CON saves
+- [x] Potion of Gaseous Form: only a flying speed of 10 ft; no attacks, no spells
 - [x] Potion of Giant Strength: 21, 23, 23, 25, 27, 29; an hour; nothing if yours is as high
 - [x] Potion of Growth: Enlarge; 2014 1d4 hours, 2024 10 minutes; + 1d4 damage
 - [x] Potion of Healing: 2d4 + 2, 4d4 + 4, 8d4 + 8, 10d4 + 20

@@ -467,3 +467,5 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **A ghost's 1d10 force** is asked only on no-go ground or in a Wall of Stone, and the DM says whether that's solid.
 - **A 2014 manual read before Primal Champion** (Gainful Exercise, Bodily Health): the score still stops at 24 when level 20 adds its 4, "your maximum
   for those scores is now 24". Read after it, the manual raises the maximum to 26 (the user, 2026-12-30: "let's keep them").
+- **A misty cloud (Gaseous Form)**, both years: its 10 ft doesn't grow with Haste or Longstrider ("only method of movement is"), but a Dash doubles
+  it and what halves a speed halves it. It can still Dash, Dodge, Help and Hide. Using an object isn't stopped: that's the player's word.

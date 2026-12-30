@@ -6326,6 +6326,9 @@ func act_block(kind: String, n := 0, a := {}) -> String:
 			return "%s: no actions, bonus actions or reactions." % stop
 		if kind == "reaction" and no_reacts() != "":
 			return "%s: no reactions." % no_reacts()
+		var Items = load("res://core/item_play.gd")
+		if (kind in ["attack", "cast"] or a.get("spell") is Dictionary) and Items.cloud(ch):
+			return Items.CLOUD_WHY
 	var e := my_entry()
 	if kind == "reaction":
 		return "Surprised: no reaction until your first turn is over." if surprised() else spell_why(a)
@@ -8698,6 +8701,13 @@ func my_turn() -> Dictionary:
 			Fx.set_on(ch, "Reckless Attack", false)
 			turn["reckless_ask"] = true
 			_saved()
+	# Gaseous Form: flying is all it does, from the moment it's on, and it walks again once it's over.
+	if load("res://core/item_play.gd").cloud(ch):
+		if str(turn.get("mode", "walk")) != "fly":
+			turn.merge({"mode": "fly", "cloud": true}, true)
+	elif turn.get("cloud", false) == true:
+		turn["mode"] = "walk"
+		turn.erase("cloud")
 	return turn
 
 # Forceful Blow's walk (2024's Brutal Strike): "move up to half your Speed straight toward the target without

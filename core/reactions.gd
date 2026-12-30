@@ -91,7 +91,7 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 	var blind: bool = Play.has_condition(ch, "Blinded") or h.get("unseen", false) == true
 	var fell: bool = Play.death_state(ch) != ""
 	var no_use := func(n: String, k: Dictionary) -> bool:
-		return (fell and n in AFTER) or (k.get("sees", false) and blind) or int(h.get("ft", 0)) > int(k.get("within", 9999))
+		return (fell and n in AFTER) or (n == "Retaliation" and ItemPlay.cloud(ch)) or (k.get("sees", false) and blind) or int(h.get("ft", 0)) > int(k.get("within", 9999))
 	# The DM's Hurt (a trap, a fall: ui/hurt_heal.gd sends no attack and no roll) isn't an attack:
 	# no Shield, Uncanny Dodge or Parry (seen the same night).
 	var save: bool = str(h.get("save_ab", "")) != "" or h.get("is_save", false) == true \

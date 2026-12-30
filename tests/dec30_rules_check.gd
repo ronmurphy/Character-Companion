@@ -1,11 +1,11 @@
 # Small rules of 2026-12-30: 2014's Harm never brings a player under 1 hit point, Regenerate's hit point a turn, out of a
 # grapple with Freedom of Movement, a ghost that ends its turn inside something, 2024's invisible stalker and its
-# initiative. With tests/turn_start_check.gd's table and helpers. Through tests/all.sh (dec30_rules). -- OUT_DIR
+# initiative; and Gaseous Form: flying 10 ft and nothing else, no attacks, no spells. With tests/turn_start_check.gd's table and helpers. Through tests/all.sh (dec30_rules). -- OUT_DIR
 extends "res://tests/turn_start_check.gd"
 
 const MonsterCast := preload("res://core/monster_cast.gd")
 const MonsterSaves := preload("res://core/monster_saves.gd")
-const THESE := 30
+const THESE := 56
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -19,6 +19,7 @@ func _run() -> void:
 		await _regrow(y)
 		await _slip(y)
 		await _ghost(y)
+		await _cloud(y)
 	if ran != THESE:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or THESE is old)" % [ran, THESE])
 		failed += 1
@@ -114,3 +115,44 @@ func _ghost(y: String) -> void:
 	ok(y + ": an ogre there takes none", _rows("harm").all(func(x): return str(x.id) == "g1"), _rows())
 	net.host_rec().erase("nogo")
 	await _dm_done()
+
+# ---------- a misty cloud ----------
+
+func _ways() -> Array:
+	return Rules.compute(me).speeds.map(func(x): return "%s %d" % [x.type, int(x.value)])
+
+func _cloud(y: String) -> void:
+	await _hero_on(y)
+	me["speeds"] = {"walk": 30, "swim": 20}
+	_my_turn()
+	var was := _ways()
+	var puff := func(): ItemPlay.add_spell(me, {"name": "Gaseous Form", "mod": 3, "hours": 1.0, "from": "dev2", "by": "Ana", "conc": "Gaseous Form"})
+	ok(y + ": on foot first: she walks, and may attack", str(net.my_turn().mode) == "walk" and net.act_block("attack") == "" and "walk 30" in was, was)
+	puff.call()
+	var c := Rules.compute(me)
+	ok(y + ": in Gaseous Form she flies 10 ft and nothing else", _ways() == ["fly 10"], _ways())
+	ok(y + ": every attack on her sheet is off, and says why", c.attacks.size() > 0 and c.attacks.all(func(a): return str(a.get("off", "")) == ItemPlay.CLOUD_WHY), c.attacks.size())
+	var kit := Fight.turn_kit(me, c)
+	ok(y + ": her turn flies by itself: 10 ft, 20 with a Dash", str(net.my_turn().mode) == "fly" and ui.move_left(net.my_turn(), kit, me) == [10, 10] and ui.move_left(net.my_turn().merged({"dash": 1}, true), kit, me) == [20, 20], [net.my_turn(), kit])
+	ok(y + ": no attack and no spell, a reaction's neither", [net.act_block("attack"), net.act_block("cast"), net.act_block("reaction", 0, {"spell": {"name": "Shield"}}), Play.Effects.no_casting(me, "Shield")].all(func(w): return w == ItemPlay.CLOUD_WHY))
+	ok(y + ": but she can Dash, and has a reaction", net.act_block("action") == "" and net.act_block("reaction") == "", [net.act_block("action"), net.act_block("reaction")])
+	ui.mark_dirty()
+	await _frames(3)
+	ok(y + ": the Move tile has Fly alone, and no Drop prone", ui.find_child("Mode_fly", true, false) != null and ["Mode_walk", "Mode_climb", "Mode_swim", "DropProne"].all(func(n): return ui.find_child(n, true, false) == null))
+	Play.set_condition(me, "Stunned", true)
+	ok(y + ": stunned in the air: it holds her up", not TurnDue.aloft(me, net.my_turn()))
+	Play.set_condition(me, "Stunned", false)
+	Play.set_condition(me, "Unconscious", true)
+	ok(y + ": asleep: still a cloud", ItemPlay.cloud(me))
+	Play.set_condition(me, "Unconscious", false)
+	Play.damage(me, _php())
+	ok(y + ": at 0 hit points it's over", not ItemPlay.cloud(me) and Play.death_state(me) == "down", ItemPlay.records(me))
+	Play.never_down(me)
+	ok(y + ": what caught her at 0 brings it back", ItemPlay.cloud(me) and Play.death_state(me) == "", ItemPlay.records(me))
+	ItemPlay.end(me, str(ItemPlay.records(me)[0].key))
+	Play.set_condition(me, "Prone", false)
+	ok(y + ": over: she walks again", str(net.my_turn().mode) == "walk" and _ways() == was and net.act_block("attack") == "", [net.my_turn().mode, _ways()])
+	me["items"] = U.ag(me, "items") + [{"id": "pg", "name": "Potion of Gaseous Form", "quantity": 1}]
+	ItemPlay.drink(me, me["items"][-1])
+	ok(y + ": its potion is the same", _ways() == ["fly 10"] and net.act_block("attack") == ItemPlay.CLOUD_WHY, [_ways(), ItemPlay.records(me)])
+	await _player_done()

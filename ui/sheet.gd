@@ -2000,9 +2000,10 @@ func _step_said(d: int, hp0: int, temp0: int) -> void:
 
 func _chips() -> Control:
 	var walk = s.speeds.filter(func(x): return x.type == "walk")
+	var fly = s.speeds.filter(func(x): return x.type == "fly") if walk.is_empty() else []  # only that: Gaseous Form
 	var chips := [["AC", str(s.armorClass.total), "Armor class", s.armorClass.parts],
 		["INIT", U.signed(s.initiative.total), "Initiative", s.initiative.parts],
-		["SPEED", str(walk[0].value if walk.size() else 0), "Speed", _speed_parts()],
+		["FLY" if fly.size() else "SPEED", str((walk + fly)[0].value if (walk + fly).size() else 0), "Speed", _speed_parts()],
 		["PROF", U.signed(s.profBonus), "Proficiency bonus", [{"label": "Character level %d" % s.level, "value": s.profBonus}]]]
 	if s.casting.size() > 0:
 		var cst: Dictionary = s.casting[0]
@@ -3477,11 +3478,11 @@ var _last_d20 := {}  # the last d20 roll, for 2024's Heroic Inspiration reroll
 # creature beside the one just hit, aimed at already: _cleave_ask). And "Throw", a flask of 2014's: the whole
 # action (ui/turn_ui.gd _gear_do asked for it already).
 func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
+	if a.has("off"):  # a Sun Blade with no blade out, a cloud's (core/engine.gd)
+		_toast(str(a.name), str(a.off), "")
+		return
 	if a.has("power"):
 		await _beast_power(a)
-		return
-	if a.has("off"):  # a Sun Blade with no blade out (core/engine.gd)
-		_toast(str(a.name), str(a.off), "")
 		return
 	if free in ["", "Nick"]:
 		a = _bow_now(a)

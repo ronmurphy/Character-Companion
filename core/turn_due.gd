@@ -483,7 +483,7 @@ static func aloft(ch: Dictionary, turn: Dictionary) -> bool:
 	if load("res://core/edition.gd").is_2024(ch) and load("res://core/item_spells.gd").plane_of(str(load("res://core/item_rules.gd").wearing(ch, "Ring of Elemental Command").get("name", ""))) == "Air":
 		return false
 	var beast: Dictionary = load("res://core/play.gd").shape(ch)
-	return not ItemPlay.records(ch).any(func(r): return str(r.get("name", "")) == "Fly" or RegEx.create_from_string("(?i)you (can )?hover").search(str(ItemPlay.entry_of(ch, r).get("text", ""))) != null) \
+	return not ItemPlay.cloud(ch) and not ItemPlay.records(ch).any(func(r): return str(r.get("name", "")) == "Fly" or RegEx.create_from_string("(?i)you (can )?hover").search(str(ItemPlay.entry_of(ch, r).get("text", ""))) != null) \
 		and not str(Monsters.stats(str(beast.get("key", "")), str(beast.get("rules", ""))).get("speed", "") if beast.size() else "").contains("hover")
 
 # The map knows no heights, and not whether a harpy was in the air: a line to answer or leave, this turn and the next

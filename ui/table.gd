@@ -502,7 +502,7 @@ func _build_rail() -> void:
 	v.add_child(K.L("/ %d HP" % hp.max, t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
 	v.add_child(K.bar(float(hp.current) / maxf(1.0, hp.max), Color(t.text2, 0.2), t.danger, 4))
 	v.add_child(K.HB(0, [K.expand(K.VB(0, [K.L(str(int(s.armorClass.total)), t.fn, 18, t.text, HORIZONTAL_ALIGNMENT_CENTER), K.L("AC", t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_CENTER)])),
-		K.expand(K.VB(0, [K.L(str(_speed(s)), t.fn, 18, t.text, HORIZONTAL_ALIGNMENT_CENTER), K.L("Speed", t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_CENTER)]))]))
+		K.expand(K.VB(0, [K.L(str(_speed(s)), t.fn, 18, t.text, HORIZONTAL_ALIGNMENT_CENTER), K.L("Fly" if _flies(s) else "Speed", t.fb, 10, t.text2, HORIZONTAL_ALIGNMENT_CENTER)]))]))
 	v.add_child(K.line(Color(t.accent, 0.3)))
 	# The quick actions: a tap attacks or casts, with one message (to-hit and damage).
 	var acts := K.VB(6)
@@ -622,8 +622,13 @@ func _rail_action(pk: Dictionary, s: Dictionary) -> Control:
 	return row
 
 static func _speed(s: Dictionary) -> int:
-	var walk: Array = (s.get("speeds", []) as Array).filter(func(x): return x.get("type") == "walk")
+	var walk: Array = (s.get("speeds", []) as Array).filter(func(x): return x.get("type") == ("fly" if _flies(s) else "walk"))
 	return int(walk[0].value) if walk.size() else 0
+
+# Flying is all it can do (Gaseous Form).
+static func _flies(s: Dictionary) -> bool:
+	var ways := (s.get("speeds", []) as Array).map(func(x): return str(x.get("type", "")))
+	return "fly" in ways and not "walk" in ways
 
 # A tab on the rail slides that part of the sheet out beside it; the same tab again (or
 # another tap on it) slides it back.

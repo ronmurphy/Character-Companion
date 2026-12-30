@@ -617,6 +617,24 @@ static func free_of(ch: Dictionary) -> String:
 			return "Ring of Free Action"
 	return ""
 
+# In the misty cloud of Gaseous Form (the spell or its potion). Both years: "the target's only method of movement is" a
+# flying speed of 10 feet, and "the target can't attack or cast spells". Speeds and attacks: core/engine.gd; spells:
+# core/effects.gd no_casting; the turn: core/table_net.gd act_block and my_turn.
+const CLOUDS := ["Gaseous Form", "Potion of Gaseous Form"]
+const CLOUD_FT := 10
+const CLOUD_WHY := "You're a misty cloud (Gaseous Form): no attacks and no spells."
+
+static func cloud(ch: Dictionary) -> bool:
+	return records(ch).any(func(r): return str(r.get("name", "")) in CLOUDS)
+
+# "The spell ends if the creature drops to 0 hit points": not with any other Unconscious. The records ended, for an undo.
+# One held by their own concentration ends with that.
+static func cloud_falls(ch: Dictionary) -> Array:
+	var gone := records(ch).filter(func(r): return str(r.get("name", "")) in CLOUDS and (str(r.get("conc", "")) == "" or str(r.get("from", "")) != ""))
+	if gone.size():
+		_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
+	return gone
+
 # These went off: the time they ran is used up, a wait begins. all: the clock ended them, so all they had.
 static func _used_up(ch: Dictionary, gone: Array, all := false) -> void:
 	for r in gone:

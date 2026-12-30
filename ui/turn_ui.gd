@@ -2468,7 +2468,8 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 	var f := TargetPick.table_toks(get_tree()) if is_inside_tree() else {}
 	var all: bool = f.is_empty() or int(f.mine) < 0 or Fits.ways(_table_rec(f)) or _ways_for == str(tu.get("key", ""))
 	var folded := false
-	for m in ["walk"] + (["fly"] if int(kit.fly) > 0 else []) + ["climb", "swim"]:
+	var cloud: bool = not riding and not ch.is_empty() and ItemPlay.cloud(ch)  # Gaseous Form: it flies, and nothing else
+	for m in ["fly"] if cloud else ["walk"] + (["fly"] if int(kit.fly) > 0 else []) + ["climb", "swim"]:
 		var on: bool = str(tu.get("mode", "walk")) == m
 		var l := K.L(m.capitalize(), t.fb, 11, t.accent if on else t.text2)
 		l.name = "Mode_" + m
@@ -2518,7 +2519,7 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 		extras.add_child(sl)
 	# Prone: "Stand up · 15 ft" on the tile; it takes half your speed (the user's pick A, 2026-12-09).
 	if not ch.is_empty() and Play.has_condition(ch, "Prone"):
-		var half := int(kit.get("walk", 30)) / 2
+		var half := int(kit.get("fly" if cloud else "walk", 30)) / 2
 		var su := K.P({"fill": Color(t.accent, 0.9) if left >= half else Color(t.text2, 0.3), "radius": 12},
 			K.L("Stand up · %d ft" % half, t.fb, 12, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [10, 3, 10, 3])
 		su.name = "StandUp"
@@ -2528,7 +2529,7 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 			if left >= half:
 				_stand_up(half))
 		extras.add_child(su)
-	elif not ch.is_empty() and not riding and Play.immune_to(ch, "Prone") == "" and (allowed > 0 or Bonus.rules(ch) != "2024"):  # 2024: "you can't do so if your Speed is 0"
+	elif not ch.is_empty() and not riding and not cloud and Play.immune_to(ch, "Prone") == "" and (allowed > 0 or Bonus.rules(ch) != "2024"):  # 2024: "you can't do so if your Speed is 0"
 		var dp := _chip("Drop prone · free", _drop_prone, false, 12)
 		dp.name = "DropProne"
 		dp.tooltip_text = "No action and no movement. Getting up again takes half your speed"
@@ -4950,6 +4951,8 @@ func _attack_list(weapons := false) -> void:
 			var why: String = net.act_block("attack", sh._beams(a), a) if not a.has("off") else ""
 			if a.has("power"):  # a beast's Constrict or Web: an action of its own, not an attack
 				why = net.act_block(str(a.power.turn), 0, a) if not weapons else "Haste's attack is one weapon attack."
+			if ItemPlay.cloud(sh.ch):
+				why = ItemPlay.CLOUD_WHY
 			if weapons and str(a.get("kind", "")) == "spell":
 				why = HASTE_WEAPON
 			if why != "":

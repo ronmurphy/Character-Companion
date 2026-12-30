@@ -332,6 +332,9 @@ static func sorcerer_spell(ch: Dictionary, sp: Dictionary) -> bool:
 static func no_casting(ch: Dictionary, spell := "", sp := {}, wordless := false) -> String:
 	if is_on(ch, "Rage"):
 		return "You can't cast spells while raging."
+	var Items = load("res://core/item_play.gd")
+	if Items.cloud(ch):
+		return Items.CLOUD_WHY
 	if spell != "" and not wordless and _in_silence(ch, spell, sp):
 		return "You're inside a Silence, and this spell has words to speak. Step out of it first."
 	var st = ch.get("state")
