@@ -25,7 +25,7 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Metamagic: one given up for another at a Sorcerer level | not in it | p. 66 | `core/swap_option.gd`, the level-up window's "Swap one you know" (`ui/level_up.gd _swap_part`) | swap_option | **fixed** |
 | Metamagic, Quickened Spell | p. 44 | p. 67 | `core/bonus.gd`, `ui/sheet.gd _cast` | srd_fixes | right |
 | Metamagic, Subtle Spell | p. 44 | p. 67 | `core/materials.gd`: past what stops a casting | materials | right |
-| Metamagic, the other options, asked as the spell is cast | p. 44 | p. 66–67 | `core/metamagic.gd` (which spell takes which, the points, what each does), the buttons in the opened spell (`ui/sheet.gd _meta_box`), `ui/empower.gd` after the damage, Seeking after a miss (`core/again.gd`) | metamagic | **fixed** |
+| Metamagic, the other options, asked as the spell is cast | p. 44 | p. 66–67 | `core/metamagic.gd` (which spell takes which, the points, what each does), the buttons in the opened spell (`ui/sheet.gd _meta_box`), `ui/empower.gd` after the damage, Seeking after a miss (`core/again.gd`) | metamagic, duet30_cast | **fixed** |
 | Metamagic on Eldritch Blast's beams, and on 2024's True Strike beyond Quickened | p. 44 | p. 66–67 | The words only |  | **missing**: Both are refused with a message: let Distant, Empowered, Quickened and Seeking go on the beams, and the others that fit on 2024's True Strike. [M · sometimes] |
 | Heightened on damage that comes later (Moonbeam); any on a ritual or a readied spell; Empowered on Prismatic Spray's rays | p. 44 | p. 66–67 | The first says "Tell the DM who"; the others aren't asked | | at the table |
 | Sorcerous Restoration: 2014 4 points a short rest (20); 2024 half the level, once a long rest (5) | p. 44 | p. 66 | `core/class_play.gd restoration` | sorcerer_warlock_wizard | **fixed** |
@@ -34,7 +34,7 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Draconic, twice the proficiency on Charisma checks with dragons | p. 44 | | The words only | | at the table |
 | Draconic Resilience: hit points, AC | p. 45 | p. 69 | `core/maker.gd class_mods` | maker | right |
 | Draconic Spells | | p. 70 | `data/srd_origins.json` sub_spells | spell_add | right |
-| Elemental Affinity: CHA on one damage roll | p. 45 | p. 70 | `core/class_play.gd spell_more`, `ui/sheet.gd`: Ice Knife's burst and one of Prismatic Spray's rays too | sorcerer_warlock_wizard, srd_1228_sheet | **fixed** |
+| Elemental Affinity: CHA on one damage roll | p. 45 | p. 70 | `core/class_play.gd spell_more`, `ui/sheet.gd`: Ice Knife's burst and one of Prismatic Spray's rays too; a scroll's or a wand's spell as well | sorcerer_warlock_wizard, srd_1228_sheet, duet30_cast | **fixed** |
 | Elemental Affinity: 2024 resistance; 2014 for a point, an hour | p. 45 | p. 70 | 2024's, always; 2014's is a switch for a sorcery point, an hour, in Status and beside the spell's Metamagic (`core/effects.gd` TOGGLES) | srd_duet_1224, small_rules | **fixed** |
 | Dragon Wings: 2014 as fast as you walk; 2024 60 ft, an hour, 3 points for another | p. 45 | p. 70 | `core/effects.gd`, `core/bonus.gd`, `core/engine.gd` | sorcerer_warlock_wizard | **fixed** |
 | Draconic Presence | p. 45 |  | The words only |  | **missing**: 2014, level 18: 5 points for a 60 ft aura of awe or fear, WIS saves, concentration a minute. [M · rare] |
@@ -45,16 +45,16 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Pact Magic: its slots, back on a short rest | p. 46 | p. 71–72 | `core/play.gd short_rest` | hp_rest | right |
-| Eldritch Invocations: which, their prerequisites, what they do | p. 48–50 | p. 71–74 | `core/invocations.gd` | invocations | right |
+| Eldritch Invocations: which, their prerequisites, what they do | p. 48–50 | p. 71–74 | `core/invocations.gd`; 2024's Fiendish Vigor gives the most its dice can (`ui/sheet.gd _buff_cast`) | invocations, duet30_cast | **fixed** |
 | Eldritch Invocations: one given up for another at a Warlock level (2024: not one that another needs) | p. 48 | p. 71 | `core/swap_option.gd`, the same button | swap_option | **fixed** |
-| Repelling Blast: 10 ft away | p. 49 | p. 74 | `core/class_play.gd repels`: the DM's device moves it, as the Push mastery; 2014 any size | class_leftovers | **fixed** |
-| Lifedrinker: 2014 CHA necrotic on each hit; 2024 1d6 once a turn, a type picked | p. 49 | p. 73 | `core/class_play.gd lifedrinker`; 2024 also asks for a Hit Die to heal (`ui/sheet.gd _drink_heals`) | sorcerer_warlock_wizard | **fixed** |
+| Repelling Blast: 10 ft away | p. 49 | p. 74 | `core/class_play.gd repels`: the DM's device moves it, as the Push mastery, beside what the cantrip itself leaves (Chill Touch); 2014 any size | class_leftovers, duet30_cast | **fixed** |
+| Lifedrinker: 2014 CHA necrotic on each hit; 2024 1d6 once a turn, a type picked | p. 49 | p. 73 | `core/class_play.gd lifedrinker`; 2024 also asks for a Hit Die to heal (`ui/sheet.gd _drink_heals`), when that hit drops it too | sorcerer_warlock_wizard, duet30_cast | **fixed** |
 | Eldritch Smite: a pact slot, 1d8 and 1d8 a slot level, Prone | | p. 72 | `core/class_play.gd eldritch_smite`; Prone is said on the DM's card and set by the DM | sorcerer_warlock_wizard | **fixed** |
 | Pact of the Blade: proficient with the pact weapon; 2024 CHA to attack with it | p. 47 | p. 73 | `core/class_play.gd pact_item` | sorcerer_warlock_wizard | **fixed** |
 | Pact of the Blade: 2014 a magic weapon; 2024 a damage type of your choice | p. 47 | p. 73 | 2014's counts as magic (`core/engine.gd`); 2024's asks as Sacred Weapon does (`ui/sheet.gd _pact_hit`) | class_leftovers | **fixed** |
-| Pact of the Chain, Pact of the Tome | p. 47–48 | p. 73–74 | `core/invocations.gd`, `core/maker.gd` | invocations | right |
+| Pact of the Chain, Pact of the Tome | p. 47–48 | p. 73–74 | `core/invocations.gd`, `core/maker.gd`; 2024's book has other spells after a rest if you like (`core/swap_option.gd book_swaps`), 2014's Book of Ancient Secrets lets you cast your own rituals (`core/play.gd can_ritual`) | invocations, duet30_cast | **fixed** |
 | Magical Cunning: half the pact slots back, a minute | | p. 72 | `core/class_play.gd cunning`, under its circle on the sheet | sorcerer_warlock_wizard | **fixed** |
-| Contact Patron | | p. 72 | `data/srd_origins.json` class_spells | maker | right |
+| Contact Patron | | p. 72 | `data/srd_origins.json` class_spells; its free casting makes the save by itself (`ui/sheet.gd _cast`) | maker, duet30_cast | **fixed** |
 | Mystic Arcanum | p. 48 | p. 72 | `core/maker.gd`, `core/spell_list.gd` | maker, spell_add | right |
 | Eldritch Master: all the pact slots | p. 48 | p. 72 | `core/class_play.gd cunning` | sorcerer_warlock_wizard | **fixed** |
 | Fiend, Expanded Spell List | p. 50 | | `core/spell_list.gd FIEND_2014` | sorcerer_warlock_wizard | **fixed** |
@@ -77,9 +77,9 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Signature Spells | p. 54 | p. 79 | The words only |  | **missing**: Pick two level 3 spells: always prepared, each once without a slot until a short or long rest. [M · rare · high wizard] |
 | Evocation Savant: 2014 copying for half | p. 54 | | `core/spell_list.gd copy_half` | sorcerer_warlock_wizard | **fixed** |
 | Evocation Savant: 2024 two evocation spells free, one more at each new slot level | | p. 82 | `core/spell_list.gd casters` | sorcerer_warlock_wizard | **fixed** |
-| Sculpt Spells | p. 54 | p. 82 | `core/area.gd sculpt_max`, `ui/area_place.gd` | run_tests | right |
+| Sculpt Spells | p. 54 | p. 82 | `core/area.gd sculpt_max`, `ui/area_place.gd`: any creature you see in it, a friend the DM runs too | run_tests, duet30_cast | **fixed** |
 | Potent Cantrip: half on a save made; 2024 on a miss too | p. 54 | p. 82 | `core/class_play.gd potent_cantrip` | sorcerer_warlock_wizard | **fixed** |
-| Empowered Evocation: INT on one damage roll | p. 54 | p. 82 | `core/class_play.gd spell_more`, once a casting: not again when the Arcane Sword or Hand attacks later | sorcerer_warlock_wizard, srd_1228_sheet | **fixed** |
+| Empowered Evocation: INT on one damage roll | p. 54 | p. 82 | `core/class_play.gd spell_more`, once a casting: not again when the Arcane Sword or Hand attacks later; from a scroll or a wand too | sorcerer_warlock_wizard, srd_1228_sheet, duet30_cast | **fixed** |
 | Overchannel | p. 54 | p. 82 | The words only |  | **missing**: Offer the most damage on a wizard spell of level 1 to 5, and the growing necrotic damage from its second use on. [M · rare · high wizard] |
 
 ## What's left, the ones a table meets most often first

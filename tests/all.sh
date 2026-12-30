@@ -175,6 +175,7 @@ CMD[class_play]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/class_play_check.gd --
 CMD[druid_fighter_monk]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/druid_fighter_monk_check.gd -- \$D"
 CMD[paladin_ranger_rogue]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/paladin_ranger_rogue_check.gd -- \$D"
 CMD[class_leftovers]="CC_TABLE_PORTS=-19000 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/class_leftovers_check.gd -- \$D"
+CMD[duet30_cast]="CC_TABLE_PORTS=-18970 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet30_cast_check.gd -- \$D"
 CMD[sorcerer_warlock_wizard]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/sorcerer_warlock_wizard_check.gd -- \$D"
 CMD[spells_low]="CC_TABLE_PORTS=-18990 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/spells_low_check.gd -- \$D"
 CMD[cantrips]="CC_TABLE_PORTS=-18960 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/cantrips_check.gd -- \$D"
