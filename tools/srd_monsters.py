@@ -168,7 +168,9 @@ def action(a):
     d = dmg_list(a.get("damage"))
     if Y2024:
         t = text_dmg(a.get("desc", ""))
-        if t and (len(t) < len(d) or not d):  # none found in the clause (Swallow: it comes later): 5e-bits' own
+        # None found in the clause (Swallow: it comes later): 5e-bits' own. A first damage with no dice ("1 Piercing
+        # damage plus 2 (1d4) Poison damage", a goat's "1 …, or 2 (1d4) … if the goat moved") isn't in theirs.
+        if t and (len(t) < len(d) or not d or t[0]["dice"].isdigit()):
             d = t
         r = riders(a.get("desc", ""))
         if r:

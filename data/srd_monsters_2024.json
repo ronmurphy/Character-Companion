@@ -18799,6 +18799,10 @@
 					"hit": 4,
 					"dmg": [
 						{
+							"dice": "1",
+							"type": "piercing"
+						},
+						{
 							"dice": "2d4",
 							"type": "poison"
 						}
@@ -20369,7 +20373,7 @@
 					],
 					"dmg": [
 						{
-							"dice": "1d4",
+							"dice": "1",
 							"type": "bludgeoning"
 						}
 					]
@@ -21534,6 +21538,10 @@
 					"hit": 2,
 					"dmg": [
 						{
+							"dice": "1",
+							"type": "piercing"
+						},
+						{
 							"dice": "1d6",
 							"type": "poison"
 						}
@@ -21622,6 +21630,10 @@
 					"desc": "Melee Attack Roll: +4, reach 5 ft. Hit: 1 Piercing damage plus 2 (1d4) Poison damage.",
 					"hit": 4,
 					"dmg": [
+						{
+							"dice": "1",
+							"type": "piercing"
+						},
 						{
 							"dice": "1d4",
 							"type": "poison"

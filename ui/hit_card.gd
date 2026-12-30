@@ -19,6 +19,7 @@ const DeathSaves := preload("res://ui/death_saves.gd")
 const RollPad := preload("res://ui/roll_pad.gd")
 const DiceHand := preload("res://ui/dice_hand.gd")
 const Mastery := preload("res://core/mastery.gd")
+const MonsterSaves := preload("res://core/monster_saves.gd")
 const Monsters := preload("res://core/monsters.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const Fight := preload("res://core/fight.gd")
@@ -761,6 +762,9 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 			_judged.erase(_judged.keys()[0])
 	var full: Array = _defended(st, n, typ, n2, typ2, parts)
 	s["note"] = full[1]
+	if r.get("stable", false) == true and str(tk.get("owner", "")) == "" and not tk.get("me", false):
+		s["stable"] = true  # a 2014 giant spider's poison (core/beast_hit.gd rider): at 0 it lives, till the DM says it dies
+		s["ko"] = true
 	if r.get("unseen", false) == true:
 		s["unseen"] = true  # the players don't know it's there, or what it is: its lines are the DM's alone
 		s["seen"] = r.get("seen", false) == true  # but its chip may show (core/table_net.gd "cond")
@@ -1105,7 +1109,7 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 		if _fort(tree, t, net, s, holder, k, h0, want, tk):
 			to = 1
 		var out: bool = s.get("ko", false) == true and h0 > 0 and to <= 0
-		if out and ko_year(net, s) == "2024":
+		if out and not s.has("stable") and ko_year(net, s) == "2024":
 			to = 1
 		if not s.has("naps"):
 			s["naps"] = net.naps(str(s.id))  # asleep before this hit: only then its damage wakes it, now or counted again
@@ -1114,6 +1118,9 @@ static func _dm_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder
 		if out != (s.get("ko_on", false) == true):
 			s["ko_on"] = out
 			knocked_put(net, str(s.id), to if out else -1)
+			if s.has("stable") and net.in_fight():  # "poisoned for 1 hour, even after regaining hit points, and is paralyzed while poisoned"
+				for n in ["Poisoned", "Paralyzed"].filter(func(c): return not c in _immune_to(Monsters.of(tk))):
+					net.fight_op({"op": "cond", "id": str(s.id), "n": n, "on": out, "left": -1, "undo": not out, "uid": str(s.log_id)})
 		s["lost"] = h0 - to
 		if s.has("harm") and s.options[k].get("on", false) == true:  # its maximum lower by as much, never under 1 (both years)
 			s["cut"] = mini(want, mx - 1)
@@ -1229,12 +1236,14 @@ static func knocked_watch(net) -> void:
 
 # The card's button for it: a melee attack that brought a monster to 0 (within 10 ft, as far as the map knows).
 static func _ko_word(net, s: Dictionary) -> String:
-	if s.kind != "roll" or s.missing or s.has("sheet_hp") or s.get("fort", {}).get("wait", false):
+	if (s.kind != "roll" and not s.has("stable")) or s.missing or s.has("sheet_hp") or s.get("fort", {}).get("wait", false):
 		return ""
 	if s.get("ko_on", false) == true:
 		return "It dies"
 	if int(s.get("hp", 1)) > 0 or int(s.applied) <= 0 or str(net.table_token(str(s.id)).get("owner", "")) != "":
 		return ""
+	if s.has("stable"):
+		return "It lives"
 	var by: Dictionary = net.table_token(_from_id(net, {"dev": s.get("dev", "")}))
 	return "" if by.has("c") and load("res://ui/target_pick.gd").gap(by, net.table_token(str(s.id))) > 2 else "Knock it out"
 
@@ -1476,7 +1485,7 @@ static func _mast_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, hold
 			if up:
 				s.mast_line = "Burning: 1d4 fire at the start of each of its turns, until it's put out"
 				s.mast_said = "it's burning"
-		"Topple":
+		"Topple", "Beast":
 			_topple(tree, t, net, s, holder, m, up)
 		"Push", "Forceful":
 			_mast_push(net, s, m, up)
@@ -1484,48 +1493,72 @@ static func _mast_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, hold
 			_tumble(net, s, m, up)
 
 # Topple: the creature's CON save, rolled once for this hit on the DM's device, and Prone on a failed one
-# (it's left alone if it was Prone already).
+# (it's left alone if it was Prone already). What a druid's beast's hit puts on goes the same way (core/beast_hit.gd
+# clean: m has conds, and ab and dc when there's a save, size: the biggest it works on).
 static func _topple(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control, m: Dictionary, up: bool) -> void:
 	var tk: Dictionary = net.table_token(str(s.id))
 	var st: Dictionary = Monsters.of(tk)
-	var immune: bool = "Prone" in _immune_to(st)
-	if up and not immune and not m.has("d"):
+	var beast: bool = str(m.p) == "Beast"
+	var ab := str(m.get("ab", "con"))
+	var all: Array = m.get("conds", ["Prone"])
+	var conds := all.filter(func(c): return not c in _immune_to(st))
+	var name := str(m.get("name", "Topple"))
+	var immune: bool = not all[0] in conds
+	var big: bool = m.has("size") and load("res://core/footing.gd").rank(net, tk) > MonsterSaves.SIZES.find(str(m.size))
+	immune = immune or big
+	if up and not immune and not m.has("d") and m.has("dc"):
 		# A save as any other (core/save_edge.gd): 2024's Staggering Blow counts for it, and is used up by it.
 		if not m.has("edge"):
-			m["edge"] = SaveEdge.at(net, tk, "con", {"cond": ["Prone"], "year": "2024"})
+			m["edge"] = SaveEdge.at(net, tk, ab, {"cond": conds, "year": str(m.get("ed", "2024"))})
 		var two: bool = int(m.edge.mode) != 0
 		if DiceHand.monsters() and int(m.edge.sure) == 0:
 			if not m.get("asked", false):
 				m["asked"] = true
-				_monster_d20(tree, tk, "CON save", func(d: int, d2 := 0):
+				_monster_d20(tree, tk, "%s save" % ab.to_upper(), func(d: int, d2 := 0):
 					m["d2"] = d2
 					m["d"] = d
 					_mast_again(tree, t, net, s, holder), two)
-			s.mast_line = "Topple: its CON save…"
+			s.mast_line = "%s: its %s save…" % [name, ab.to_upper()]
 			return
 		m["d"] = randi_range(1, 20)
 		m["d2"] = randi_range(1, 20) if two else 0
 	var edge: Dictionary = m.get("edge", {})
-	var got := SaveEdge.roll(edge, st, "con", int(m.dc), int(m.get("d", 0)), int(m.get("d2", 0)))
-	var fails: bool = not got.made
+	var got := SaveEdge.roll(edge, st, ab, int(m.get("dc", 99)), int(m.get("d", 0)), int(m.get("d2", 0)))
+	var fails: bool = not got.made or not m.has("dc")
 	if m.has("d") and not m.get("logged", false):
 		m["logged"] = true
 		SaveEdge.stagger_used(net, str(s.id), edge)
-		s.rolls.append(CombatLog.roll("CON save", got.sum, "DC %d" % int(m.dc), false, true))
+		s.rolls.append(CombatLog.roll("%s save" % ab.to_upper(), got.sum, "DC %d" % int(m.dc), false, true))
 	var fell: bool = up and not immune and (m.dm if m.has("dm") else fails)
 	if fell != (m.get("fell", false) == true):
 		m["fell"] = fell
-		if net.in_fight():
-			net.fight_op({"op": "cond", "id": str(s.id), "n": "Prone", "on": fell, "left": -1, "uid": str(s.log_id) + "p"})
+		if net.in_fight() and beast and fell:
+			var by: Dictionary = net.table_token(str(s.get("by_id", "")))
+			load("res://ui/dm_card.gd")._put_on(net, by if not by.is_empty() else {"id": str(s.get("by_id", ""))}, m.merged({"conds": conds}, true), str(s.id), str(s.log_id) + "p")
+		elif net.in_fight():
+			for i in range(conds.size() - 1, -1, -1):  # (Restrained first: the end of a grapple takes what came with it)
+				net.fight_op({"op": "cond", "id": str(s.id), "n": conds[i], "on": fell, "left": -1, "uid": str(s.log_id) + "p"})
 	if not up:
 		return
 	if immune:
-		s.mast_line = "Topple: it can't be knocked prone"
+		s.mast_line = "%s: it's too big (%s or smaller)" % [name, m.size] if big else "%s: it can't be %s" % [name, AfterUi.CANT.get(all[0], str(all[0]).to_lower())]
 		s.mast_said = s.mast_line
 		return
-	var said := "falls prone" if fell else "stays up"
-	s.mast_line = "Topple: CON save %d vs DC %d: %s%s%s%s" % [got.tot, int(m.dc), said, " (%s)" % SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "", " (%s)" % SaveEdge.off(edge) if SaveEdge.off(edge) != "" else "", " (your call)" if m.has("dm") else ""]
-	s.mast_said = "Topple: " + said
+	var said := ("falls prone" if fell else "stays up") if all[0] == "Prone" else (" and ".join(conds) if fell else "not %s" % str(all[0]).to_lower())
+	if not m.has("dc"):
+		s.mast_said = "%s: %s" % [name, said]
+		s.mast_line = s.mast_said + (" (your call)" if m.has("dm") else "") + (_hands_gone(net, s, m) if fell else "")
+		return
+	s.mast_line = "%s: %s save %d vs DC %d: %s%s%s%s" % [name, ab.to_upper(), got.tot, int(m.dc), said, " (%s)" % SaveEdge.said(edge) if SaveEdge.said(edge) != "" else "", " (%s)" % SaveEdge.off(edge) if SaveEdge.off(edge) != "" else "", " (your call)" if m.has("dm") else ""]
+	s.mast_said = "%s: %s" % [name, said]
+
+# A beast's grapple while it holds another already ("can't bite another target"): said to the DM, never stopped, as for a
+# monster's own (ui/dm_card.gd _grab_lines).
+static func _hands_gone(net, s: Dictionary, m: Dictionary) -> String:
+	if int(m.get("most", 0)) <= 0 or not net.in_fight():
+		return ""
+	var held: Array = load("res://core/reminders.gd").holds(net, Fight.entry(net.fight, str(s.get("by_id", "")))).filter(func(h): return str(h.id) != str(s.id))
+	return ". It's holding %s already: it can't hold another till it lets go" % " and ".join(held.map(func(h): return str(h.name))) if held.size() >= int(m.most) else ""
 
 # A goliath's Hill's Tumble (core/gifts.gd): "you can give that target the Prone condition", "a Large or smaller
 # creature", no save (SRD 5.2). Off again when the DM undoes it, unless it was Prone already.
@@ -1577,7 +1610,7 @@ static func _mast_push(net, s: Dictionary, m: Dictionary, up: bool) -> void:
 # The DM's own call on the card: it stays up after all, it isn't pushed.
 static func _dm_mast(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> void:
 	var m: Dictionary = s.mast
-	m["dm"] = not (m.get("fell", false) == true) if str(m.p) == "Topple" else not (m.get("dm", true) == true)
+	m["dm"] = not (m.get("fell", false) == true) if str(m.p) in ["Topple", "Beast"] else not (m.get("dm", true) == true)
 	_mast_again(tree, t, net, s, holder)
 
 static func _mast_again(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> void:
@@ -1592,7 +1625,9 @@ static func _mast_word(s: Dictionary) -> String:
 	var o: Dictionary = s.options[s.pick]
 	if m.is_empty() or not o.get("on", false) or int(s.get("hp", 1)) <= 0 or str(s.get("mast_line", "")) == "":
 		return ""
-	if str(m.p) == "Topple" and m.has("d"):
+	if str(m.p) == "Beast" and str(m.conds[0]) != "Prone" and (m.has("dm") or m.get("fell", false)):
+		return ("Not %s" if m.get("fell", false) else "It's %s") % str(m.conds[0]).to_lower()
+	if str(m.p) in ["Topple", "Beast"] and (m.has("d") or m.has("dm") or m.get("fell", false)):
 		return "It stays up" if m.get("fell", false) else "It falls prone"
 	if str(m.p) in ["Push", "Forceful"] and (m.has("n") or m.get("dm", true) == false):
 		return ("Don't push it" if int(m.get("n", 0)) > 0 else "") if m.get("dm", true) == true else "Push it"
@@ -1737,7 +1772,7 @@ static func _dm_log(net, s: Dictionary) -> void:
 			e["after"] = str(s.get("after_said", ""))  # its player hears it (ui/sheet.gd _after_heard)
 		e["parry"] = HitBackUi.parry_said(s)  # its player's phone says so (core/table_net.gd _log_merge)
 		if s.has("fort") or s.has("ko"):
-			e["fort"] = " · ".join([str(s.get("fort_said", "")), "knocked out, not dead" if s.get("ko_on", false) == true else ""].filter(func(x): return x != ""))
+			e["fort"] = " · ".join([str(s.get("fort_said", "")), ("stable, not dead: poisoned and paralyzed for 1 hour" if s.has("stable") else "knocked out, not dead") if s.get("ko_on", false) == true else ""].filter(func(x): return x != ""))
 		if s.get("rolls", []).size():
 			e["rolls"] = s.rolls
 		if not s.missing and not (s.has("sheet_hp") and int(s.hp_max) <= 0):  # (a player whose sheet isn't here: not "down")
@@ -1899,7 +1934,8 @@ static func _dm_card(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder:
 static func _back_lines(net, s: Dictionary) -> Array:
 	if net == null or s.missing:
 		return []
-	return [["ParryLine", HitBackUi.parry_line(s)], ["HeatLine", HitBackUi.heat_line(net, s)], ["BurstLine", HitBackUi.burst_line(net, s) if int(s.applied) > 0 and int(s.hp) <= 0 else ""]].filter(func(x): return x[1] != "")
+	return [["StableLine", "The poison leaves it stable at 0, not dead: Poisoned and Paralyzed for 1 hour, healed or not" if s.has("stable") and s.get("ko_on", false) == true else ""],
+		["ParryLine", HitBackUi.parry_line(s)], ["HeatLine", HitBackUi.heat_line(net, s)], ["BurstLine", HitBackUi.burst_line(net, s) if int(s.applied) > 0 and int(s.hp) <= 0 else ""]].filter(func(x): return x[1] != "")
 
 # Several hits from one player: one card, a row for each (the monster, what the roll said, the
 # damage, and its own button to change the call).
@@ -2303,6 +2339,13 @@ static func grapple_on(net, id: String) -> Dictionary:
 	for e in net.combat_log:
 		if str(e.get("to_id", "")) == id and load("res://core/grapple.gd").holding(e):
 			out = e
+	if out.is_empty():  # a druid's beast's bite or claw (_topple): no line of its own, and an escape DC in both years
+		for g in load("res://core/reminders.gd").grips(net, Fight.entry(net.fight, id)):
+			var by: Dictionary = Fight.entry(net.fight, str(g.by_id))
+			var key: String = net.shape_of(str(by.get("dev", "")))
+			var st: Dictionary = Monsters.stats(key, net._surprise_year(str(by.dev))) if key != "" else {}
+			if load("res://core/grapple.gd").hold_words(st) != "":
+				out = {"who": str(by.get("name", "?")), "dev": str(by.dev), "by_id": str(g.by_id), "rules": "2024", "dc": load("res://core/grapple.gd").escape_dc(st, "2024")}
 	return out
 
 # The grappled monster tries to get free (its action; the user, 2026-12-11: "yes to the grapple
@@ -2333,7 +2376,9 @@ static func grapple_escape(net, id: String, d20 := 0, d20b := 0) -> Dictionary:
 		free = tot > vs
 	var x := them.duplicate()
 	x.merge({"vs": vs, "free": free})
-	if free:
+	if free and e.has("by_id"):
+		net.fight_op({"op": "cond", "id": id, "n": "Grappled", "on": false, "left": -1, "who": str(e.by_id)})
+	elif free:
 		net.log_put({"id": str(e.id), "escaped": x})
 		grapple_cond(net, e, false)
 	return x

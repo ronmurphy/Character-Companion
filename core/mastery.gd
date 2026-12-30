@@ -20,6 +20,7 @@ extends RefCounted
 const U := preload("res://core/util.gd")
 const Edition := preload("res://core/edition.gd")
 const Effects := preload("res://core/effects.gd")
+const BeastHit := preload("res://core/beast_hit.gd")
 
 const ALL := ["Cleave", "Graze", "Nick", "Push", "Sap", "Slow", "Topple", "Vex"]
 # How many kinds of weapon, by class and its level (SRD 5.2's class tables). Two classes: each its own.
@@ -171,6 +172,8 @@ static func of_weapon(ch: Dictionary, it: Dictionary, prof: bool, mine: Array) -
 # What goes to the DM's device with an attack: {p, mod, dc}, {} for none (Cleave and Nick are attacks of
 # their own; Push or Topple left off).
 static func sent(ch: Dictionary, a: Dictionary) -> Dictionary:
+	if a.has("beast"):  # Wild Shape: what its bite does (a wolf's: Prone)
+		return BeastHit.sent(ch, a)
 	if str(a.get("kind", "")) == "spell":
 		return of_spell(str(a.get("name", "")), "2024" if Edition.is_2024(ch) else "2014")
 	var p := str(a.get("mastery", ""))
@@ -185,6 +188,8 @@ static func of_spell(name: String, year: String) -> Dictionary:
 
 # The same from a message: only what it may be.
 static func clean(m) -> Dictionary:
+	if m is Dictionary and str(m.get("p", "")) == "Beast":
+		return BeastHit.clean(m)
 	if m is Dictionary and m.has("spell"):
 		return of_spell(str(m.spell), str(m.get("ed", "")))
 	if not (m is Dictionary) or not (str(m.get("p", "")) in ["Graze", "Push", "Sap", "Slow", "Topple", "Vex"] + NO_DAMAGE):
@@ -197,6 +202,8 @@ static func graze(m: Dictionary) -> int:
 
 # Under the roll, before anyone knows whether it hit.
 static func if_line(ch: Dictionary, a: Dictionary) -> String:
+	if a.has("beast"):
+		return BeastHit.words(ch, a)
 	var p := str(a.get("mastery", ""))
 	if p == "" or is_off(ch, p):
 		return ""

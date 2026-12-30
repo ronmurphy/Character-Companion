@@ -274,7 +274,7 @@ static func check(desk, what: String, mode: String, with_damage: bool) -> Dictio
 				ab = a
 	if bonus == null:
 		for at in s.attacks:
-			if str(at.name).to_lower() == w or str(at.name).to_lower().begins_with(w):
+			if at.toHit != null and (str(at.name).to_lower() == w or str(at.name).to_lower().begins_with(w)):
 				title = str(at.name) + " to hit"
 				bonus = int(at.toHit)
 				attack = at
