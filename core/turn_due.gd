@@ -601,6 +601,7 @@ static func _asks(net, e: Dictionary, t: String, hide: Dictionary, out: Array) -
 				var conds: Array = rec.get("conds", [])
 				if int(was.at[by]) > int(h.feet) or "Unconscious" in its or "Petrified" in its or (h.awake and out_) \
 						or (h.sees and ("Blinded" in its or "Invisible" in on)) or (h.seen and ("Blinded" in on or "Invisible" in its)) \
+						or ((h.sees or h.seen) and _dark_between(net, was, from, tk, h)) \
 						or (h.react and (x.get("reacted", false) == true or Fight.no_opp(x) or Fight.cant_yet(x))) \
 						or ((rec.get("again", false) or rec.get("next", false)) and conds.all(func(c): return c in its)):
 					continue
@@ -614,6 +615,20 @@ static func _asks(net, e: Dictionary, t: String, hide: Dictionary, out: Array) -
 			var what := "%s save, DC %d" % [str(h.ab).to_upper(), int(h.dc)]
 			out.append({"k": k, "kind": "ask", "at": "start", "id": by, "h": h, "list": [{"id": id, "dev": dev, "name": Reminders.short_name(str(e.get("name", "?"))), "far": int(was.at[by]), "on": true}],
 				"lead": lead, "text": "a %s, for starting its turn within %d ft%s%s." % [what, int(h.feet), ", unless it averts its eyes" if h.away else "", " (its reaction)" if h.react else ""], "short": "%s: a %s" % [str(h.name), what]})
+
+# A gaze is lost in a Darkness, a fog or the dark between them (core/sight.gd, as for an attack), as they stood when the
+# turn started: was keeps it with who was near.
+static func _dark_between(net, was: Dictionary, from: Dictionary, tk: Dictionary, h: Dictionary) -> bool:
+	var Sight = load("res://core/sight.gd")
+	if not Sight.on(net):
+		return false
+	var by := str(from.id)
+	if not was.has("sight"):
+		was["sight"] = {}
+	if not was.sight.has(by):
+		var C = load("res://ui/dm_card.gd")
+		was.sight[by] = Sight.between(net.host_rec(), net.table_tokens(), from, tk, C._eyes(net, from), C._eyes(net, tk), int(was.at[by]), net.fight, true)
+	return (h.sees and was.sight[by].not_seen != "") or (h.seen and was.sight[by].no_see != "")
 
 # A creature that saved is safe from it for 24 hours: its token's "day" says so, till a long rest.
 static func safe_key(by: String, what: String) -> String:

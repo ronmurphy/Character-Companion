@@ -20,10 +20,16 @@ const DEVIL_FT := 120
 # How a creature sees: {dark: how far into the dark, in feet; only: past this it sees nothing at all, in any light
 # (0: no such thing), blindsight, truesight: how far, when it has it; devil: how far into magical darkness (a devil's
 # darkvision, a warlock's Devil's Sight)}. {}: not known (no stat block), so nothing's said of it.
-static func of_block(st: Dictionary) -> Dictionary:
+# deaf: 2014's bats, darkmantle and killer whale "can't use its blindsight while deafened", a grimlock's is "10 ft. while
+# deafened" (of_tok knows whether it is).
+static func of_block(st: Dictionary, deaf := false) -> Dictionary:
 	if st.is_empty():
 		return {}
 	var s := str(st.get("senses", "")).to_lower()
+	if deaf:
+		s = RegEx.create_from_string("blindsight \\d+ ft\\. or (\\d+ ft\\. while deafened)").sub(s, "blindsight $1")
+		if (st.get("traits", []) if st.get("traits") is Array else []).any(func(x): return x is Dictionary and str(x.get("desc", "")).contains("can't use its blindsight while deafened.")):
+			s = s.replace("blindsight", "")
 	var out := {"dark": 0, "only": 0}
 	for m in RegEx.create_from_string("(darkvision|blindsight|truesight) (\\d+)").search_all(s):
 		out.dark = maxi(out.dark, m.get_string(2).to_int())
@@ -34,6 +40,12 @@ static func of_block(st: Dictionary) -> Dictionary:
 	if s.contains("magical darkness") or Monsters.has_trait(st, "Devil's Sight"):  # 2024's senses, 2014's trait
 		out["devil"] = out.dark
 	return out
+
+# A creature's on the table's map, as it is now: Deafened, or in a Silence, some see less.
+static func of_tok(net, tk: Dictionary) -> Dictionary:
+	var id := str(tk.get("id", ""))
+	var deaf: bool = net != null and (net.hushed(id) or (net.fight is Dictionary and (load("res://core/fight.gd").entry(net.fight, id).get("conds", []) as Array).any(func(c): return str(c.get("n", "")) == "Deafened")))
+	return of_block(Monsters.of(tk), deaf)
 
 # A player's: their sheet as it's worked out (core/engine.gd compute: its senses, a Wild Shape's too).
 static func of_sheet(ch: Dictionary, computed: Dictionary) -> Dictionary:

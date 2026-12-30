@@ -2178,6 +2178,7 @@ static func _roll(st: Dictionary, a: Dictionary, mv, state: Dictionary, tk := {}
 	out.append(["%s%s" % [str(a.name), (" → " + who) if who != "" and not all_near and not (plain and not str(a.get("desc", "")).contains("target")) else ""], 12, t.text2])
 	if not a.has("hit"):
 		state.erase("sly")
+		shown(mv, tk, "act", a)
 	if plain:
 		if str(a.get("desc", "")).contains("takes the Dash and Disengage actions") and mv.is_turn_of(tk):  # 2024's clay golem, Hasten
 			mv.monster_turn.merge({"dash": 1, "disengage": true}, true)
@@ -3075,6 +3076,7 @@ static func _roll_used(mv, tk: Dictionary, am: Dictionary) -> void:
 	var here: bool = net.role == "guest" and net.fight is Dictionary
 	# An attack gives a hidden creature away, hit or miss, both years. sly: whom this one came at unnoticed (seen_from).
 	_state(mv, tk)["sly"] = str(tk.get("target", "")) if rules.get("sly", false) == true else ""
+	shown(mv, tk, "attack")
 	var hid_n := Hide.creature(_fight_conds(net, str(tk.get("id", ""))))
 	if hid_n > 0:
 		if here:
@@ -3093,11 +3095,28 @@ static func _roll_used(mv, tk: Dictionary, am: Dictionary) -> void:
 			Fight.mast_use(net.fight, str(tk.get("id", "")), "Sap")
 		net.fight_op({"op": "mastery_used", "id": str(tk.get("id", "")), "p": "Sap"})
 
+# The Invisibility it concentrates on is over with this attack, casting or damage (core/monsters.gd shows_itself): the
+# condition the DM put on goes too. One it cast on somebody else stays: it isn't Invisible itself. The spell that ended, "".
+static func shown(mv, tk: Dictionary, what: String, a := {}) -> String:
+	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+	var id := str(tk.get("id", ""))
+	if net == null or not net.is_dm() or not net.in_fight() or not (Fight.entry(net.fight, id).get("conds", []) as Array).any(func(c): return str(c.get("n", "")) == "Invisible"):
+		return ""
+	var spell: String = net.conc_of(id)
+	if not Monsters.shows_itself(Monsters.of(tk), spell, what, a, str(tk.get("ed", Monsters.table_year()))):
+		return ""
+	if net.role == "guest":  # (here at once too, as in _roll_used)
+		Fight.set_cond(net.fight, id, "Invisible", false)
+	net.fight_op({"op": "cond", "id": id, "n": "Invisible", "on": false})
+	net.conc_put(id, "")
+	net.say("turn", "%s: %s ends. It isn't Invisible any more" % [str(tk.get("name", "It")), spell], 5.0)
+	return spell
+
 # How a token on the DM's map sees (core/sight.gd): a player's from their sheet, a creature's from its stat block.
 static func _eyes(net, x: Dictionary) -> Dictionary:
 	var dev := TableNet.device_id() if x.get("me", false) else str(x.get("owner", ""))
 	if dev == "" or x.has("of"):
-		return Sight.of_block(Monsters.of(x))
+		return Sight.of_tok(net, x)
 	var sh: Dictionary = net.sheet_for(dev)
 	return Sight.of_sheet(sh, Rules.compute(sh)) if not sh.is_empty() else {}
 
@@ -3185,7 +3204,7 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	# In the map's light (core/sight.gd). A melee attack still out of reach walks first: looked at then, as cover is.
 	var by_light: bool = Sight.on(net)
 	if by_light and (ranged or far <= reach):
-		var sees: Dictionary = Sight.between(mv.current(), toks, tk, tgt, Sight.of_block(st), _eyes(net, tgt), far * MP.feet(mv.current()), net.fight, true)
+		var sees: Dictionary = Sight.between(mv.current(), toks, tk, tgt, Sight.of_tok(net, tk), _eyes(net, tgt), far * MP.feet(mv.current()), net.fight, true)
 		if sees.no_see != "":
 			ex["no_see"] = "it can't see %s %s" % [who, Sight.Veils.said(sees.no_see)]
 		if sees.not_seen != "":
@@ -3245,7 +3264,7 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	if not hlp.is_empty():
 		ex.adv_more.append(str(hlp.name))
 	# A Guiding Bolt or a Faerie Fire on its target, a Stunning Strike it saved against: anyone's attack has it.
-	var nx: Dictionary = Fight.next_adv(Fight.entry(net.fight, aim), "", "", not "Blinded" in _fight_conds(net, str(tk.get("id", "")))) if net != null and net.in_fight() else {}
+	var nx: Dictionary = Fight.next_adv(Fight.entry(net.fight, aim), "", "", not ex.has("no_see") and not "Blinded" in _fight_conds(net, str(tk.get("id", "")))) if net != null and net.in_fight() else {}
 	ex.adv_more.append_array(nx.get("why", []))
 	# 2024's Sap from a player's hit: disadvantage on this one roll.
 	var sap: Array = Fight.mast_by(Fight.entry(net.fight, str(tk.get("id", ""))), "Sap") if net != null and net.in_fight() else []
@@ -3267,7 +3286,7 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	# See Invisibility, blindsight and truesight within their range: no advantage from being invisible, and none on it.
 	var ft := at * MP.feet(mv.current())
 	var seen := []
-	if "Invisible" in tc and Sight.sees_unseen(Sight.of_block(st), ft, "Blinded" in its):
+	if "Invisible" in tc and Sight.sees_unseen(Sight.of_tok(net, tk), ft, "Blinded" in its):
 		tc.erase("Invisible")
 		seen.append("It sees %s, Invisible or not" % who)
 	if "Invisible" in its and ((not sh.is_empty() and load("res://core/item_play.gd").sees_invisible(sh)) or Sight.sees_unseen(_eyes(net, tgt), ft, "Blinded" in tc)):
@@ -4231,6 +4250,8 @@ static func _typed(mv, st: Dictionary, a: Dictionary, state: Dictionary, tk := {
 	v.add_child(K.HB(0, [mv._chip(K.L("Done ›", t.fb, 13, t.bg.fill2), func():
 		_park_unsent(mv, tk, state)
 		state["done_was"] = done_n(mv)
+		if not a.has("hit"):
+			shown(mv, tk, "act", a)
 		var lines: Array = state.get("pre", []) + [["%s%s (your dice)" % [str(a.name), (" → " + str(state.target)) if str(state.target) != "" else ""], 12, t.text2]]
 		state.erase("pre")
 		var tot := 0

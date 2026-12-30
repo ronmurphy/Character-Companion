@@ -471,7 +471,7 @@ static func react(tree: SceneTree, t: Dictionary, r: Dictionary, net, d20 := 0, 
 	# 2014's Cutting Words: "The creature is immune if it can't hear you or if it's immune to being charmed" (SRD 5.1
 	# p. 13; 5.2 hasn't the words). Only the DM's device knows, so the bard's die is spent.
 	if str(r.get("name", "")) == "Cutting Words" and str(r.get("rules", "")) == "2014" and net != null:
-		var deaf := _conds_of(net, str(r.get("from_id", ""))).any(func(c): return str(c.get("n", "")) == "Deafened")
+		var deaf: bool = net.hushed(str(r.get("from_id", ""))) or _conds_of(net, str(r.get("from_id", ""))).any(func(c): return str(c.get("n", "")) == "Deafened")
 		if deaf or "Charmed" in _immune_to(Monsters.now(net, net.table_token(str(r.get("from_id", ""))))):
 			v.add_child(K.L("It can't hear it: no effect." if deaf else "It can't be charmed: no effect.", t.fb, 14, t.danger, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 			v.move_child(row, -1)

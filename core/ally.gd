@@ -93,7 +93,7 @@ static func fx(seat, x: Dictionary, me: Dictionary, foe: Dictionary, foes: Array
 	var lit: Dictionary = seat.host_rec() if by_light else {}
 	var ex := {}
 	if by_light:
-		var sees: Dictionary = Sight.between(lit, seat.table_tokens(), me, foe, Sight.of_sheet(seat.ch, Rules.compute(seat.ch)), Sight.of_block(Monsters.of(foe)), gap * sq, seat.fight)
+		var sees: Dictionary = Sight.between(lit, seat.table_tokens(), me, foe, Sight.of_sheet(seat.ch, Rules.compute(seat.ch)), Sight.of_tok(seat, foe), gap * sq, seat.fight)
 		if sees.no_see != "":
 			ex["no_see"] = "she can't see %s %s" % [str(foe.get("name", "it")), Sight.Veils.said(sees.no_see)]
 		if sees.not_seen != "":
@@ -112,7 +112,7 @@ static func fx(seat, x: Dictionary, me: Dictionary, foe: Dictionary, foes: Array
 	if not h.is_empty():
 		adv.append(str(h.name))
 		out["help"] = h
-	var once: Dictionary = Fight.next_adv(fe, mine, "Vex, from her last hit on it")
+	var once: Dictionary = Fight.next_adv(fe, mine, "Vex, from her last hit on it", not ex.has("no_see") and not "Blinded" in Play.conditions(seat.ch))
 	if not once.is_empty():
 		adv.append_array(once.why)
 		out["vex"] = {"id": id, "uses": once.uses}
@@ -121,14 +121,14 @@ static func fx(seat, x: Dictionary, me: Dictionary, foe: Dictionary, foes: Array
 		if str(a.get("kind", "")) == "weapon" and gap * sq > int(x.range):
 			dis.append("%s is past the normal range (%d ft)" % [str(foe.get("name", "it")), int(x.range)])
 		for tk in foes:
-			if TP.gap(me, tk) > 1 or TP.walled(walls, me, tk) or _stopped(seat, tk) or (by_light and Sight.between(lit, seat.table_tokens(), me, tk, {}, Sight.of_block(Monsters.of(tk)), sq).not_seen != ""):
+			if TP.gap(me, tk) > 1 or TP.walled(walls, me, tk) or _stopped(seat, tk) or (by_light and Sight.between(lit, seat.table_tokens(), me, tk, {}, Sight.of_tok(seat, tk), sq).not_seen != ""):
 				continue
 			dis.append("%s is within 5 ft (a ranged attack)" % str(tk.get("name", "an enemy")))
 			break
 	var load_dis: String = Play.heavy_load(seat.ch) if str(a.get("ab", "")) in ["str", "dex"] else ""
 	if load_dis != "":
 		dis.append(load_dis)
-	out.merge({"seen": Sight.sees_unseen(Sight.of_block(Monsters.of(foe)), gap * sq), "adv": adv, "dis": dis, "crit": r.crit and gap * sq <= 5, "far": far})
+	out.merge({"seen": Sight.sees_unseen(Sight.of_tok(seat, foe), gap * sq), "adv": adv, "dis": dis, "crit": r.crit and gap * sq <= 5, "far": far})
 	return out
 
 # Incapacitated in the fight: no threat, and no friend to flank with.
