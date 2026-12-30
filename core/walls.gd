@@ -2166,6 +2166,8 @@ static func sight_walls(rec: Dictionary, how := "look") -> Array:
 
 static var spell_lines := {}  # by table (its instance id): {rec: the map they stand on, look, aim, burst: their lines} (core/spell_walls.gd lay)
 
+static var spell_lights := {}  # as spell_lines: {rec, lights: those of the spells that lie there} (core/spell_light.gd lay)
+
 static func stops_light(w: Dictionary, def_door_tex := "") -> bool:
 	return str(w.get("k", "wall")) != "window" and not is_grate_door(w, def_door_tex) and shut(w)
 

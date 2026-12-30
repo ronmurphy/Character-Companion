@@ -2530,14 +2530,70 @@ func id_of_dev(dev: String) -> String:
 # The wall spells on the map stop a look and a shot (core/spell_walls.gd lay): seen here as one is cast, is over or the map changes.
 var _spell_walls_at := 0
 func _spell_walls_tick(now: int) -> void:
-	if now - _spell_walls_at <= 250 or (role == "" and not Walls.spell_lines.has(get_instance_id())):
+	if now - _spell_walls_at <= 250 or (role == "" and not Walls.spell_lines.has(get_instance_id()) and not Walls.spell_lights.has(get_instance_id())):
 		return
 	_spell_walls_at = now
-	if load("res://core/spell_walls.gd").lay(self) and is_inside_tree():
+	var walls: bool = load("res://core/spell_walls.gd").lay(self)
+	if (load("res://core/spell_light.gd").lay(self) or walls) and is_inside_tree():
 		var rec := host_rec()
 		if role == "host" and not rec.is_empty():
-			_lift_seen(rec)  # one is gone: what the players see now
+			_lift_seen(rec)  # one is gone, or shines: what the players see now
 		map_changed.emit()
+	_clash_tick(now)
+
+# Where a Darkness and a spell's light meet, the rules end one of them (core/spell_light.gd clashes): the DM is asked, once
+# while they meet, one at a time (ui/map_view.gd _clash_note).
+signal clash_came(c: Dictionary)
+const CLASH_SECS := 30.0
+var _clash_said := {}  # a clash's key → true, while they meet
+var _clash_last := ["", 0]  # the last one asked about, and when
+
+func _clash_tick(now: int) -> void:
+	if role == "" or not is_dm() or (Veils.of(host_rec()).is_empty() and _clash_said.is_empty()):
+		return
+	var on := {}
+	for c in load("res://core/spell_light.gd").clashes(self):
+		on[c.key] = c
+	for k in _clash_said.keys():
+		if not on.has(k):
+			_clash_said.erase(k)
+	if on.has(_clash_last[0]) and now - int(_clash_last[1]) < CLASH_SECS * 1000.0:
+		return  # (its note is still up)
+	for k in on:
+		if not _clash_said.has(k):
+			_clash_said[k] = true
+			_clash_last = [k, now]
+			clash_came.emit(on[k])
+			return
+
+# The DM's yes: it's off the map, and its caster stops concentrating on it.
+func clash_end(c: Dictionary) -> void:
+	if not is_dm():
+		return
+	var mon := str(c.get("mon", ""))
+	var who := str(c.get("whose", ""))
+	if mon != "":
+		if load("res://core/srd_spells.gd").called(conc_of(mon)) == str(c.n):
+			conc_put(mon, "")
+			mconc_over(mon, true)
+		if table_token(mon).get("hide", false) == true:
+			who = "Something"
+	if str(c.id) != "":
+		veil_off(str(c.id))
+	if mon == "" and str(c.dev) != "" and str(c.dev) != my_id():
+		_route(str(c.dev), {"t": "put_out", "spell": str(c.n), "by": "Darkness" if c.end == "light" else "Daylight"})
+	log_put({"k": "fight", "text": "%s %s" % ["%s's %s" % [who, c.n] if who != "" else "The " + str(c.n), "goes out in the Darkness." if c.end == "light" else "is gone: Daylight ended it."], "at": Time.get_unix_time_from_system()})
+
+# Mine was, by another spell on the map: I stop concentrating on it.
+func _put_out_in(spell: String, by: String) -> void:
+	var Play = load("res://core/play.gd")
+	if ch.is_empty() or is_dm_profile(ch) or load("res://core/srd_spells.gd").called(Play.concentration(ch)) != spell:
+		return
+	Play.end_concentration(ch)
+	_saved()
+	if is_inside_tree():
+		_tell_sheets(0)
+	say("buff", "%s ended your %s: you stopped concentrating on it." % [by, spell], 8.0)
 
 # It ends when the monster drops, is Incapacitated or leaves; and goes on when that was undone on the same turn.
 func _mconc_tick(now: int) -> void:
@@ -3563,7 +3619,7 @@ func _relay_or_wait(to: String, from: String, m: Dictionary) -> void:
 	var out := {"t": "relayed", "from": from, "m": m}
 	# Hits, heals, the DM's Undo of a hit, a fight's conditions and Help wait too (the review,
 	# 2026-12-17: a phone asleep past 15 s never got the goblin's 7, though the DM's card said Sent).
-	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "help_end", "help_done", "help_got", "buff", "buff_end", "buff_used", "buff_gone", "dispel", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer", "found", "check_ask", "check_off", "charm"]
+	var waits: bool = str(m.get("t", "")) in ["hit", "heal", "hit_fix", "fight_cond", "helped", "help_end", "help_done", "help_got", "buff", "buff_end", "buff_used", "buff_gone", "dispel", "put_out", "heal_fix", "heal_back", "stable", "stable_fix", "revive", "revive_fix", "rest_offer", "found", "check_ask", "check_off", "charm"]
 	for id in peers:
 		if peers[id].state == "in" and str(peers[id].device) == to:
 			if waits and peers[id].get("away", false):
@@ -3703,6 +3759,8 @@ func _combat_in(from: String, m: Dictionary) -> void:
 		"dispel":
 			if m.get("d") is Dictionary:
 				_dispel_in(m.d, from)
+		"put_out":
+			_put_out_in(str(m.get("spell", "")).left(60), "Daylight" if str(m.get("by", "")) == "Daylight" else "A Darkness")
 		"dispel_left":
 			if m.get("d") is Dictionary and is_inside_tree():
 				for sh in get_tree().get_nodes_in_group("cc_sheets"):

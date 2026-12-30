@@ -33,7 +33,7 @@ func renew(shade, rec: Dictionary, toks: Array) -> void:
 		masks.append(data)
 		key.append([u[0].id, u[0].k, Veils.at_of(u[0], toks), u[2], data])
 	var flat := []  # (what lies on the ground first, under a fog or a Darkness)
-	for z in lies:
+	for z in lies.filter(func(x): return x.look >= 0):
 		if z.has("hot"):  # the heat beside a Wall of Fire, under the wall itself
 			var hb := _box(z.hot).merge((z.box as Rect2i).grow(1))
 			flat.append([z.merged({"look": 9, "wall": false}, true), hb, _mask(shade, z.hot, hb), _heat(z, hb)])

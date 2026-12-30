@@ -9,7 +9,7 @@
 #     deafened while entirely inside it. Casting a spell that includes a verbal component is impossible there."
 # One: {id: the line's, k, ft: its radius, at: [c, r] in squares, from: [c, r] where it was cast from, by: the caster's
 # device, who, round: it spreads round corners, on: the token it's carried by, so it's where that token is, mon: the creature
-# that cast it, conc: in a fight, so it goes with that one's concentration there}.
+# that cast it, conc: in a fight, so it goes with that one's concentration there, lv: the slot's level (none: its own)}.
 extends RefCounted
 
 const Area := preload("res://core/area.gd")
@@ -55,6 +55,8 @@ static func clean(list) -> Array:
 				one[x] = str(v[x]).left(80)
 		if v.get("conc", false) == true:
 			one["conc"] = true
+		if _num(v.get("lv")) and int(v.lv) > 0:
+			one["lv"] = clampi(int(v.lv), 1, 9)
 		out.append(one)
 	return out
 
@@ -62,14 +64,14 @@ static func clean(list) -> Array:
 static func from_line(e: Dictionary) -> Dictionary:
 	if not (e.get("veil") is Dictionary) or not e.has("c") or not e.has("r"):
 		return {}
-	var v := {"id": str(e.get("id", "")), "k": str(e.veil.get("k", "")), "ft": e.get("feet", 0), "at": [e.c, e.r], "by": str(e.get("dev", "")), "who": str(e.get("who", "")), "round": e.veil.get("round", false) == true, "on": str(e.veil.get("on", "")), "mon": str(e.veil.get("mon", "")), "conc": e.veil.get("conc", false) == true}
+	var v := {"id": str(e.get("id", "")), "k": str(e.veil.get("k", "")), "ft": e.get("feet", 0), "at": [e.c, e.r], "by": str(e.get("dev", "")), "who": str(e.get("who", "")), "round": e.veil.get("round", false) == true, "on": str(e.veil.get("on", "")), "mon": str(e.veil.get("mon", "")), "conc": e.veil.get("conc", false) == true, "lv": e.veil.get("lv")}
 	if e.has("fc") and e.has("fr"):
 		v["from"] = [e.fc, e.fr]
 	var l := clean([v])
 	return l[0] if l.size() else {}
 
 # The cast's line in History, from what ui/area_place.gd (or the phone held upright's picture) answered, or {on, area}.
-# more: what else its `veil` says (mon, conc).
+# more: what else its `veil` says (mon, conc, lv).
 static func line(net, sp: Dictionary, who: String, place: Dictionary, more := {}) -> Dictionary:
 	var SpellFx = load("res://ui/fx/spell_fx.gd")
 	var a: Dictionary = place.get("area", {}) if place.get("area") is Dictionary else {}

@@ -94,8 +94,8 @@ static func mid(tk: Dictionary) -> Vector2:
 	var n := Monsters.squares(Monsters.token_size(tk))
 	return Vector2(float(tk.get("c", 0)), float(tk.get("r", 0))) + Vector2(n, n) / 2.0
 
-# Every light on the map, for Walls.light_image: the ones put down, the fires that burn (core/things.gd), and the tokens
-# carrying one.
+# Every light on the map, for Walls.light_image: the ones put down, the fires that burn (core/things.gd), the tokens
+# carrying one, and the spells that shine.
 # dm: the DM's map; elsewhere a monster the DM hides (veiled) gives no light either: a torch in an empty square
 # would tell of it.
 static func light_list(rec: Dictionary, toks: Array, feet: float, dm := false) -> Array:
@@ -110,6 +110,9 @@ static func light_list(rec: Dictionary, toks: Array, feet: float, dm := false) -
 		if tk is Dictionary and tk.has("c") and Walls.token_light(tk) != "" and (dm or not veiled(tk)) and not (host and not net.present(tk)):
 			var sz: Array = Walls.LIGHTS[Walls.token_light(tk)]
 			out.append({"at": mid(tk), "bright": sz[0] / feet, "dim": sz[1] / feet, "held": true})
+	for id in Walls.spell_lights:  # a Moonbeam's, a Wall of Fire's (core/spell_light.gd)
+		if is_same(Walls.spell_lights[id].rec, rec):
+			out.append_array(Walls.spell_lights[id].lights)
 	return out
 
 # rec: the map; toks: its tokens; pic: its picture; from, to: the picture's corners in squares;

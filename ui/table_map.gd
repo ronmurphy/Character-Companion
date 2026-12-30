@@ -290,7 +290,7 @@ func _light_chip(net) -> void:
 	_pic.add_child(c)
 	_light = c
 
-# ---------- your Moonbeam: the button over the Light one, then a tap where it goes (core/lying.gd go) ----------
+# ---------- your Moonbeam, your Flaming Sphere: the button over the Light one, then a tap where it goes (core/lying.gd go) ----------
 
 const Lying := preload("res://core/lying.gd")
 const SpellWalls := preload("res://core/spell_walls.gd")
@@ -321,19 +321,19 @@ func _beam_start() -> void:
 	if e.is_empty() or _beaming:
 		_stop()
 		return
-	var why: String = Lying.stuck(net, e, Vector2(float(e.c), float(e.r)))
+	var why: String = Lying.stuck(net, e, Lying.spot(e))
 	_stop()
 	if why != "":
 		net.say("turn", why, net.read_secs(why))
 		return
 	_beaming = true
-	_pic.banner = "Tap where %s goes%s" % [str(e.name), " · your action, 60 ft" if net.in_fight() and not net.my_entry().is_empty() else ""]
+	_pic.banner = "Tap where %s goes%s" % [str(e.name), " · " + Lying.price(e) if net.in_fight() and not net.my_entry().is_empty() else ""]
 	_pic.queue_redraw()
 
 func _beam_go(net) -> void:
 	var e: Dictionary = Lying.mine_to_move(net)
 	_stop()
-	var why: String = Lying.go(net, e, _pic.squares_at(_pic.last_tap).round()) if not e.is_empty() else ""
+	var why: String = Lying.go(net, e, Lying.to_at(e, _pic.squares_at(_pic.last_tap))) if not e.is_empty() else ""
 	if why != "":
 		net.say("turn", why, net.read_secs(why))
 

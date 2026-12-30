@@ -42,6 +42,8 @@ static func of_spell(sp: Dictionary, lv := 0) -> Dictionary:
 			out["from_self"] = out.shape in ["cone", "line"] and out.range <= 0
 	if out.is_empty():
 		return {}
+	if out.shape == "sphere" and int(out.size) <= 5 and "5-foot-diameter sphere" in desc.to_lower():
+		out.merge({"shape": "cube", "size": 5, "flat": true}, true)  # a Flaming Sphere: one square, not the four round a crossing
 	if out.shape == "sphere" and lv > 0:
 		var up := RegEx.create_from_string("(?i)radius[^.]*increases by (\\d+) feet for each (?:spell )?slot level above (\\d+)").search(desc)
 		if up != null:

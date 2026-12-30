@@ -3,7 +3,7 @@
 # Worked out on each device from what it has already, nothing of its own sent: a monster's from what its token keeps
 # (core/monster_zones.gd), a player's from the cast's line in History (its "stays", ui/sheet.gd _send_area). Darkness,
 # Fog Cloud and Silence are core/veils.gd's. Drawn by ui/fx/veil_layer.gd.
-#   on(net, rec, toks) = [{id: the line's ("" for a monster's), n: the spell, who, mine, sqs: {square: true}, box, mid, reach, look, ink, body}]
+#   on(net, rec, toks) = [{id: the line's ("" for a monster's), by: the monster's token, n: the spell, who, mine, sqs: {square: true}, box, mid, reach, look, ink, body}]
 extends RefCounted
 
 const Area := preload("res://core/area.gd")
@@ -14,7 +14,7 @@ const SrdSpells := preload("res://core/srd_spells.gd")
 const SpellWalls := preload("res://core/spell_walls.gd")
 const U := preload("res://core/util.gd")
 
-# look: ui/fx/lying.gdshader's; ink: the outline; body: its picture; rounds: how long one with no concentration lasts.
+# look: ui/fx/lying.gdshader's (-1: no picture and no outline, its light shows it: core/spell_light.gd); ink: the outline; body: its picture; rounds: how long one with no concentration lasts.
 const SPELLS := {
 	"Web": {"look": 1, "ink": Color(0.93, 0.94, 0.97), "body": Color(0.95, 0.96, 1.0)},
 	"Cloudkill": {"look": 0, "ink": Color(0.68, 0.9, 0.24), "body": Color(0.55, 0.78, 0.12)},
@@ -23,6 +23,8 @@ const SPELLS := {
 	"Sleet Storm": {"look": 0, "ink": Color(0.7, 0.9, 1.0), "body": Color(0.75, 0.86, 0.95)},
 	"Insect Plague": {"look": 4, "ink": Color(0.86, 0.66, 0.36), "body": Color(0.16, 0.11, 0.05)},
 	"Moonbeam": {"look": 3, "ink": Color(0.7, 0.84, 1.0), "body": Color(0.78, 0.88, 1.0)},
+	"Flaming Sphere": {"look": 3, "ink": Color(1.0, 0.62, 0.2), "body": Color(1.0, 0.5, 0.1)},
+	"Daylight": {"look": -1, "ink": Color(1.0, 0.92, 0.6), "body": Color(1.0, 0.95, 0.75), "rounds": 600},
 	"Zone of Truth": {"look": 3, "ink": Color(1.0, 0.82, 0.38), "body": Color(1.0, 0.86, 0.5), "rounds": 100},
 	"Entangle": {"look": 2, "ink": Color(0.5, 0.85, 0.4), "body": Color(0.22, 0.5, 0.16)},
 	"Spike Growth": {"look": 2, "ink": Color(0.75, 0.78, 0.4), "body": Color(0.42, 0.42, 0.16)},
@@ -41,7 +43,10 @@ const SPELLS := {
 }
 const HOUR := 3600.0
 const DRIFT_FT := 10
-const MOVE_FT := 60
+# Those their caster moves by hand. later: not on the turn they're cast. Moonbeam, SRD 5.1: "on each of your turns after
+# you cast this spell, you can use an action to move the beam up to 60 feet"; SRD 5.2: "you can take a Magic action on
+# later turns". Flaming Sphere, both: "As a bonus action, you can move the sphere up to 30 feet".
+const MOVES := {"Moonbeam": {"cost": "action", "ft": 60, "later": true}, "Flaming Sphere": {"cost": "bonus", "ft": 30, "later": false}}
 
 static func has(spell: String) -> bool:
 	return SPELLS.has(SrdSpells.called(spell))
@@ -61,27 +66,27 @@ static func on(net, rec: Dictionary, toks: Array) -> Array:
 	var out := []
 	for z in Zones.on(net):
 		if has(str(z.n)) and z.at is Array:
-			_add(out, "", str(z.n), str(z.who), false, Zones.squares(net, z), Vector2(float(z.at[0]), float(z.at[1])))
+			_add(out, "", str(z.n), str(z.who), false, Zones.squares(net, z), Vector2(float(z.at[0]), float(z.at[1])), str(z.by))
 	for e in lines(net):
 		if e.has("wall"):
-			_add(out, str(e.id), str(e.name), str(e.get("who", "")), str(e.get("dev", "")) == net.my_id(), SpellWalls.squares_of(e), Vector2.ZERO)
+			_add(out, str(e.id), str(e.name), str(e.get("who", "")), str(e.get("dev", "")) == net.my_id(), SpellWalls.squares_of(e), Vector2.ZERO, str(e.stays.get("mon", "")))
 			var hot := SpellWalls.hot_squares(net, e)
 			if hot.size() and out.size() and out[-1].id == str(e.id):
 				out[-1]["hot"] = hot
 			continue
 		var a := shape(net, e)
 		var at: Vector2 = a.box.get_center() if a.get("box") is Rect2 else a.get("at", Vector2.ZERO)
-		_add(out, str(e.id), str(e.name), str(e.get("who", "")), str(e.get("dev", "")) == net.my_id(), squares(net, e, a), at)
+		_add(out, str(e.id), str(e.name), str(e.get("who", "")), str(e.get("dev", "")) == net.my_id(), squares(net, e, a) if SPELLS[SrdSpells.called(str(e.name))].look >= 0 else {Vector2i(at.floor()): true}, at)
 	return out
 
-static func _add(out: Array, id: String, n: String, who: String, mine: bool, sqs: Dictionary, at: Vector2) -> void:
+static func _add(out: Array, id: String, n: String, who: String, mine: bool, sqs: Dictionary, at: Vector2, by := "") -> void:
 	if sqs.is_empty():
 		return
 	var box := Rect2i(sqs.keys()[0], Vector2i.ONE)
 	for q in sqs:
 		box = box.merge(Rect2i(q, Vector2i.ONE))
 	var its: Dictionary = SPELLS[SrdSpells.called(n)]
-	out.append({"id": id, "n": n, "who": who, "mine": mine, "sqs": sqs, "box": box, "mid": at, "reach": maxf(box.size.x, box.size.y) * 0.5, "look": its.look, "ink": its.ink, "body": its.body, "wall": its.has("wall")})
+	out.append({"id": id, "by": by, "n": n, "who": who, "mine": mine, "sqs": sqs, "box": box, "mid": at, "reach": maxf(box.size.x, box.size.y) * 0.5, "look": its.look, "ink": its.ink, "body": its.body, "wall": its.has("wall")})
 
 # The players' casts that lie on this map now: the newest of each player's concentration, and every one with none.
 static func lines(net) -> Array:
@@ -165,39 +170,72 @@ static func drifts(net, me: Dictionary) -> Array:
 		out.append([str(e.id), moved(e, to.round(), net._turn_key())])
 	return out
 
-# What a line says once it lies somewhere else (its picture's middle goes along).
+# What a line says once it lies somewhere else (its picture's middle goes along). to: its new crossing, or its square's corner.
 static func moved(e: Dictionary, to: Vector2, turn: String) -> Dictionary:
-	return {"c": to.x, "r": to.y, "mx": to.x, "my": to.y, "stays": (e.stays as Dictionary).merged({"turn": turn}, true)}
+	var out := {"stays": (e.stays as Dictionary).merged({"turn": turn}, true)}
+	if e.has("bx"):
+		var half := float(e.get("bn", 1.0)) * 0.5
+		return out.merged({"bx": to.x, "by": to.y, "mx": to.x + half, "my": to.y + half})
+	return out.merged({"c": to.x, "r": to.y, "mx": to.x, "my": to.y})
 
-# My own that I may move with an action (Moonbeam), or {}.
+# My own that I may move by hand (MOVES), or {}.
 static func mine_to_move(net) -> Dictionary:
 	for e in lines(net) if net != null and net.role != "" else []:
-		if str(e.get("dev", "")) == net.my_id() and str(Zones.rule(str(e.name), str(e.stays.get("ed", ""))).get("moves", "")) == "action" and e.has("c"):
+		if str(e.get("dev", "")) == net.my_id() and MOVES.has(SrdSpells.called(str(e.name))) and (e.has("c") or e.has("bx")):
 			return e
 	return {}
 
-# Why it can't go to that crossing now, "" when it can: in a fight it's an action of its caster's later turns, 60 feet
-# (SRD 5.1 "on each of your turns after you cast this spell, you can use an action to move the beam up to 60 feet";
-# SRD 5.2 "on your later turns, you can take a Magic action"). Out of a fight nobody counts either.
+static func spot(e: Dictionary) -> Vector2:
+	return Vector2(float(e.bx), float(e.by)) if e.has("bx") else Vector2(float(e.c), float(e.r))
+
+# Where it goes for a tap there (in squares): the nearest crossing, or for one that fills a square, the square.
+static func to_at(e: Dictionary, p: Vector2) -> Vector2:
+	return p.floor() if e.has("bx") else p.round()
+
+# "your action, 60 ft"
+static func price(e: Dictionary) -> String:
+	var m: Dictionary = MOVES[SrdSpells.called(str(e.name))]
+	return "your %s, %d ft" % ["bonus action" if m.cost == "bonus" else "action", m.ft]
+
+# A Flaming Sphere rolled and rammed into somebody is one bonus action: the turn has one of the two already ("Move …" here,
+# "Bonus: … again" from ui/sheet.gd roll_later), so the other is free, once.
+static func paid(net, spell: String, moving: bool) -> bool:
+	var did: Array = net.my_turn().get("did", []) if net.my_turn().get("did") is Array else []
+	var m := "Move " + spell in did
+	var hit := "Bonus: %s again" % spell in did
+	return str(MOVES.get(SrdSpells.called(spell), {}).get("cost", "")) == "bonus" and (hit and not m if moving else m and not hit)
+
+# Why it can't go there now, "" when it can: in a fight it's its caster's to pay for, and only so far (MOVES). Out of a fight
+# nobody counts either.
 static func stuck(net, e: Dictionary, to: Vector2) -> String:
 	if not net.in_fight() or net.my_entry().is_empty():
 		return ""
-	var why: String = net.act_block("action")
+	var m: Dictionary = MOVES[SrdSpells.called(str(e.name))]
+	var why: String = net.act_block(m.cost) if not paid(net, str(e.name), true) else ""
 	if why != "":
 		return why
-	if str(e.stays.get("turn", "")) == net._turn_key():
+	if m.later and str(e.stays.get("turn", "")) == net._turn_key():
 		return "%s moves from your next turn on." % str(e.name)
-	var ft := int(maxf(absf(to.x - float(e.c)), absf(to.y - float(e.r))) * net.grid_feet())
-	return "That's %d ft from where it is: an action moves it up to %d ft." % [ft, MOVE_FT] if ft > MOVE_FT else ""
+	var d := (to - spot(e)).abs()
+	var ft := int(maxf(d.x, d.y) * net.grid_feet())
+	return "That's %d ft from where it is: %s moves it up to %d ft." % [ft, "a bonus action" if m.cost == "bonus" else "an action", m.ft] if ft > m.ft else ""
 
-# Moves it, for the action; "Not used after all" (ui/turn_ui.gd) puts it back. Why it can't, or "".
+# Moves it, for what it costs; "Not used after all" (ui/turn_ui.gd) puts it back. Why it can't, or "".
 static func go(net, e: Dictionary, to: Vector2) -> String:
 	var why := stuck(net, e, to)
 	if why != "":
 		return why
-	var back := {"id": str(e.id), "c": e.c, "r": e.r, "mx": e.get("mx", e.c), "my": e.get("my", e.r)}
+	var back := {"id": str(e.id), "mx": e.get("mx", spot(e).x), "my": e.get("my", spot(e).y)}
+	for k in ["c", "r", "bx", "by"]:
+		if e.has(k):
+			back[k] = e[k]
+	var free := paid(net, str(e.name), true)
 	net.log_put({"id": str(e.id)}.merged(moved(e, to, str(e.stays.get("turn", "")))))
 	if net.in_fight() and net.is_my_turn():
-		net.turn_use("action", "Move " + str(e.name))
-		net.undo_keep({"turn": "action", "what": "Move " + str(e.name), "lies": back, "thing": str(e.name)})
+		var cost: String = MOVES[SrdSpells.called(str(e.name))].cost
+		if free:
+			net.my_turn().did.append("Move " + str(e.name))
+			return ""
+		net.turn_use(cost, "Move " + str(e.name))
+		net.undo_keep({"turn": cost, "what": "Move " + str(e.name), "lies": back, "thing": str(e.name)})
 	return ""

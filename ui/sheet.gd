@@ -4332,7 +4332,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 		e["dice"] = dice  # ui/combat_log.gd: "its damage (2d10 radiant) comes later: Sela rolls it…"
 	var lies := Lying.stays(net, str(sp.name), sp.get("concentration", false) == true, _rules())
 	if not lies.is_empty():
-		e["stays"] = lies  # its picture and outline stay on the map till it's over (core/lying.gd)
+		e["stays"] = lies.merged({"lv": int(_lv_of.get(str(sp.name), 0))})  # its picture and outline stay on the map till it's over (core/lying.gd)
 	if how.get("at_turn", false) == true and how.get("conc", false) == true:
 		# What it asks of whoever starts a turn in it later, or once an app was closed (core/table_net.gd _zones_back).
 		e["zone"] = how.merged({"ed": _rules(), "map": net.shared_file})
@@ -4373,12 +4373,12 @@ func _veil_ask(sp: Dictionary, lv: int) -> Dictionary:
 	return place if place.has("cancel") or place.has("origin") else {}
 
 # On everyone's map, from its line in History (core/table_net.gd _veil_line). What the caster reads of it.
-func _veil_send(sp: Dictionary, place: Dictionary) -> Array:
+func _veil_send(sp: Dictionary, place: Dictionary, lv := 0) -> Array:
 	var net = _table()
 	if net == null or net.role == "" or not (place.has("origin") or place.has("on")):
 		return []
 	var k := Veils.kind(str(sp.name))
-	net.log_put(Veils.line(net, sp, _who(), place))
+	net.log_put(Veils.line(net, sp, _who(), place, {"lv": lv} if lv > 0 else {}))
 	return [[{"dark": "On the map: nobody sees into it, through it or out of it, darkvision or not",
 		"fog": "On the map: nobody sees into it, through it or out of it",
 		"hush": "On the map: whoever is entirely inside is Deafened and immune to thunder, and casts no spell with words"}[k] + (". It goes with you" if place.has("on") else ""), t.text2]]
@@ -9001,9 +9001,16 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		ch.spells[i]["storm"] = storm == "yes"
 	# Daylight or Light on a dim or dark map: on something you hold, its light is your token's.
 	var lit := ""
-	if str(sp.name) in ["Daylight", "Light"] and Play.can_cast(ch, i, at_level) and _table() != null and _table().role != "" and _my_token_id(_table()) != "" and load("res://core/walls.gd").place(_table().host_rec()) != "day":
-		lit = await _ask_type(str(sp.name), ["me", "spot"], "", {"me": "On something I hold", "spot": "At a spot: the DM's to light" if str(sp.name) == "Daylight" else "On something else: the DM's to light"}, "where does it shine from?", "%d ft of bright light, %d ft more of dim." % ([60, 60] if str(sp.name) == "Daylight" else [20, 20]))
+	if str(sp.name) in ["Daylight", "Light"] and Play.can_cast(ch, i, at_level) and _table() != null and _table().role != "" and _my_token_id(_table()) != "" \
+			and (load("res://core/walls.gd").place(_table().host_rec()) != "day" or (str(sp.name) == "Daylight" and Veils.of(_table().host_rec()).any(func(v): return str(v.k) == "dark"))):
+		lit = await _ask_type(str(sp.name), ["me", "spot"], "", {"me": "On something I hold", "spot": "At a spot on the map" if str(sp.name) == "Daylight" else "On something else: the DM's to light"}, "where does it shine from?", "%d ft of bright light, %d ft more of dim." % ([60, 60] if str(sp.name) == "Daylight" else [20, 20]))
 		if lit == "":
+			return
+	var sun := {}  # where a Daylight goes, before the slot is spent (core/spell_light.gd)
+	if lit == "spot" and str(sp.name) == "Daylight":
+		sun = await _veil_ask(sp, _cast_level(i, at_level))
+		i = _spell_again(i, sp)
+		if sun.has("cancel") or i < 0:
 			return
 	# Darkness, Fog Cloud, Silence: where it goes, before the slot is spent.
 	var veil := {}
@@ -9703,7 +9710,15 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	if lit == "me" and _table() != null:
 		_table().light_my_token("daylight" if str(sp.name) == "Daylight" else "spell")
 		lines.append(["Its light is on your token on the map; your Light button puts it out.", t.success])
-	lines.append_array(_veil_send(sp, veil))
+	if lit == "spot" and str(sp.name) == "Daylight":
+		if sun.has("origin") and _table() != null and _table().role != "":
+			var shines := Veils.line(_table(), sp, _who(), sun)
+			shines.erase("veil")
+			_table().log_put(shines.merged({"stays": Lying.stays(_table(), str(sp.name), false, _rules()).merged({"lv": maxi(got, int(sp.level))})}))
+			lines.append(["It lights the map there for an hour", t.success])
+		else:
+			lines.append(["Where it shines is the DM's to light", t.text2])
+	lines.append_array(_veil_send(sp, veil, maxi(got, int(sp.level))))
 	if wall.has("wall") and _table() != null and _table().role != "":
 		_table().log_put(SpellWalls.line(_table(), str(sp.name), _who(), wall.wall, sp.get("concentration", false) == true, _rules(), {}, {"h": SpellWalls.hurt(str(sp.name), _rules(), int(U.num(U.orv(sp.computed.get("dc"), 0))), maxi(at_level, int(sp.level))), "hot": wall.get("hot", [])}))
 		lines.append(["It stands on the map till it ends", t.text2])
@@ -10963,7 +10978,7 @@ func roll_later(i: int, first := false) -> void:
 		var whose := await _ask_type(str(sp.name), ["you", "other"], "", asks, str(asks.ask), str(asks.hint))
 		if whose == "":
 			return
-		cost = str(asks.cost) if whose == "you" else ""
+		cost = str(asks.cost) if whose == "you" and not Lying.paid(_table(), str(sp.name), false) else ""  # (a Flaming Sphere rolled there on the map: paid)
 		i = _spell_again(i, sp)
 		if i < 0:
 			return

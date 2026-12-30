@@ -284,6 +284,17 @@ Look here before reporting or changing one of these. A choice stands until the o
   - Cloudkill moves its 10 feet by itself as its caster's turn starts, straight away from them: the spell moves it, nobody chooses.
   - Moonbeam moves by its caster's hand ("Move Moonbeam here"), and in a fight that is their action (the user, 2026-12-30: "then it's
     counted as such"): on their turn, not the one it's cast on, 60 feet at most. Out of a fight nobody counts.
+  - A Flaming Sphere fills one square ("5-foot-diameter") and moves the same way, for a bonus action, 30 feet. Rolling it there and
+    ramming somebody with it are one bonus action. What it can roll over or jump is the DM's.
+- **The light of a spell on the map** (`core/spell_light.gd`), the user, 2026-12-30: "should it light up its surroundings area, even
+  a bit for fog of war, but not for the magical darkness?", and "yes to building the light levels of the spells please":
+  - By the books, both years: Moonbeam dim, in the beam only; Flaming Sphere 20 ft bright and 20 more dim; Daylight 60 and 60;
+    Prismatic Wall 100 and 100. The books give Wall of Fire none: 20 and 20, on both its sides, as our campfire.
+  - It counts as any light does: what's seen, Explore's fog (only where a token has a clear line), an attack in the dark. A real wall
+    stops it. A map in daylight doesn't change.
+  - A Darkness stays black, whatever shines on it. Where it meets the light, dim too, of a spell cast at level 2 or lower
+    (Moonbeam, Flaming Sphere), that spell ends; where a Daylight's 60 feet meet a Darkness cast at level 3 or lower, the
+    Darkness does. The DM is asked, and nothing ends by itself. A Light cantrip and Continual Flame there are the DM's word.
 - **A wall spell on the map** (Fire, Thorns, Ice, Stone, Force, Wind, Blade Barrier, Prismatic; `core/spell_walls.gd`), the user,
   2026-12-30: "we just kind of use the no go type blocks (but they can go in to unless the wall actually stops movement)", and
   whoever moves in is warned; "we have to stop seeing and shooting through walls". My readings:

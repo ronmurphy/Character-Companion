@@ -10,7 +10,7 @@ const ItemPlay := preload("res://core/item_play.gd")
 const Walls := preload("res://core/walls.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const SLOTS := [{"level": 1, "max": 9, "used": 0}, {"level": 2, "max": 9, "used": 0}, {"level": 3, "max": 9, "used": 0}, {"level": 4, "max": 9, "used": 0}, {"level": 5, "max": 9, "used": 0}]
-const ALL_OF_THEM := 119
+const ALL_OF_THEM := 123
 
 var net
 var Sub := GDScript.new()
@@ -28,6 +28,7 @@ func _run() -> void:
 		+ "func _aim_first(what: String, reach_ft: int, max_ft := -1, many := false) -> String:\n\taims.append([what, reach_ft])\n\treturn \" → Goblin\"\n" \
 		+ "func _toast(a, b, c = null, d = 4.0, e = null) -> void:\n\tsaid += str(a) + str(b)\n" \
 		+ "func _ask_type(what: String, list: Array, last: String, words := {}, q := \"which type?\", note := \"\") -> String:\n\tasked.append([what, list, q])\n\treturn str(answers.get(what, \"\"))\n" \
+		+ "var goes := {}\nfunc _veil_ask(_sp: Dictionary, _lv: int) -> Dictionary:\n\treturn goes\n" \
 		+ "var blinks := 0\nfunc _roll_text_real(dice: String, title := \"\", a = false) -> Array:\n\treturn await super(dice, title, a) if blinks == 0 else [\"d\", blinks]\n" \
 		+ "var dcs := []\nvar total := 1\n" \
 		+ "func _d20(kind: String, ab: String, bonus: int, title := \"\", extra := \"\", more := {}) -> Array:\n\tif not more.has(\"dc\"):\n\t\treturn await super(kind, ab, bonus, title, extra, more)\n\tdcs.append([kind, ab, bonus, more.dc])\n\treturn [\"d20\", total, false, []]\n"
@@ -403,7 +404,19 @@ func _small() -> void:
 		c.maps[0]["light"] = "dark"
 		sh.answers = {"Daylight": "spot"}
 		await cast(sh, "Daylight")
-		ok("…a dark one: at a spot, the DM's", sh.asked.size() == 1 and not c.maps[0].tokens[0].has("light"))
+		ok("…a dark one, at a spot with nothing to put it on: the DM's", sh.asked.size() == 1 and not c.maps[0].tokens[0].has("light") and sh.said.contains("s to light"), sh.said)
+		var had := int(c.spellSlots.standard[2].used)
+		sh.goes = {"cancel": true}
+		await cast(sh, "Daylight")
+		ok("…closed while it's placed: not cast", int(c.spellSlots.standard[2].used) == had)
+		sh.goes = {"origin": Vector2(5, 5), "feet": 60, "area": {"shape": "sphere", "size": 60, "at": Vector2(5, 5)}, "mid": Vector2(5, 5)}
+		await cast(sh, "Daylight")
+		var shines: Array = net.combat_log.filter(func(e): return str(e.get("name", "")) == "Daylight" and e.get("stays") is Dictionary)
+		ok("…placed: it lies there an hour, its level with it, and lights the map (core/spell_light.gd)", shines.size() == 1 and int(shines[0].stays.lv) == 3 and shines[0].stays.conc == false and not shines[0].has("veil") and int(c.spellSlots.standard[2].used) == had + 1 \
+			and load("res://core/spell_light.gd").lay(net) and Walls.spell_lights.values()[0].lights[0].bright == 12.0, shines)
+		net.log_put({"id": shines[0].id, "cleared": true} if shines.size() else {"k": "x"})
+		load("res://core/spell_light.gd").lay(net)
+		sh.goes = {}
 		sh.answers = {"Daylight": "me"}
 		await cast(sh, "Daylight")
 		ok("…on something you hold: your token's light, 60 ft and 60 more, and in the Light button's list", Walls.token_light(c.maps[0].tokens[0]) == "daylight" and Walls.LIGHTS.daylight == [60, 120] and Walls.gear_lights(c).any(func(g): return g.k == "daylight"), c.maps[0].tokens[0])

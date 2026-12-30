@@ -7021,6 +7021,7 @@ func _net_hook(net) -> void:
 	if not net.changed.is_connected(_net_changed):
 		net.changed.connect(_net_changed)
 		net.map_changed.connect(_net_map_changed)
+		net.clash_came.connect(_clash_note)
 		net.sheets_changed.connect(_net_sheets_changed)
 		net.aims_shown.connect(_net_aims_shown)
 		net.pointed.connect(_net_pointed)
@@ -7936,6 +7937,14 @@ func _net_sheets_changed() -> void:
 		tl.text = str((tl.get_meta("redo") as Callable).call())
 	elif int(st.get("typing", -1)) < 0:
 		_show_token_bar()
+
+# The DM: a Darkness and a spell's light meet, and the rules end one of them (core/spell_light.gd clashes).
+func _clash_note(c: Dictionary) -> void:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or not net.is_dm() or not is_same(current(), net.host_rec()):
+		return
+	var said: Array = load("res://core/spell_light.gd").said(c)
+	map_note(said[0], func(): net.clash_end(c), net.CLASH_SECS, said[1], true)
 
 func _net_map_changed() -> void:
 	if not is_inside_tree():
