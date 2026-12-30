@@ -1175,6 +1175,8 @@ static func least(o: Dictionary) -> int:
 static func why_not(ch: Dictionary, o: Dictionary) -> String:
 	if o.get("off", false):
 		return "Not worn: put it on (Equip) to use it."
+	if load("res://core/item_rules.gd").merged(ch) and not o.more.has("drunk"):  # (a potion drunk isn't gear)
+		return "Merged into your beast's shape: it works again once you're out of it."
 	if str(o.spell) == "":
 		return "Its spell isn't named: write it in the item's name, as \"Spell Scroll (Fireball)\"."
 	if o.get("scroll", false) and scroll_class(ch, o).is_empty():

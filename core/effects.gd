@@ -80,7 +80,7 @@ static func no_surprise(ch: Dictionary) -> String:
 	for f in U.ag(ch, "features"):
 		if says.call(f):
 			return str(f.get("name", ""))
-	for it in U.ag(ch, "items"):
+	for it in [] if load("res://core/item_rules.gd").merged(ch) else U.ag(ch, "items"):
 		var nm := str(it.get("name", "")) if it is Dictionary else ""
 		if nm == "" or not U.truthy(it.get("equipped")) or (U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned"))):
 			continue
@@ -152,7 +152,7 @@ static func active(ch: Dictionary) -> Array:
 # (2014: "if you aren't wearing heavy armor"; 2024: you can't start one in it, and putting it on ends
 # it). Duet's night list, 2026-12-18: the resistance, damage and advantage counted in plate.
 static func heavy_armor(ch: Dictionary) -> String:
-	for it in U.ag(ch, "items"):
+	for it in [] if load("res://core/item_rules.gd").merged(ch) else U.ag(ch, "items"):
 		if U.truthy(it.get("equipped")) and it.get("armor") is Dictionary and str(it.armor.get("type", "")) == "heavy":
 			return str(it.get("name", "heavy armour"))
 	return ""

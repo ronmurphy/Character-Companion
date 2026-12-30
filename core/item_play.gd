@@ -392,8 +392,10 @@ static func turn_temp_from(ch: Dictionary) -> String:
 	return ""
 
 # The switches this character has, usable now (equipped, or carried for the broom and the gem;
-# attuned when it needs it): [{id, name, fam, e, on}], in the gear's order.
+# attuned when it needs it): [{id, name, fam, e, on}], in the gear's order. None in a beast's shape: what was on goes off.
 static func switches(ch: Dictionary) -> Array:
+	if ItemRules.merged(ch):
+		return []
 	var y := year_of(ch)
 	var out := []
 	for it in U.ag(ch, "items"):
@@ -416,6 +418,8 @@ static func switches(ch: Dictionary) -> Array:
 # added in a fight (the user's test, 2026-12-13: "did not see a way to turn on flame tongue"). The
 # Bonus list says so, with the item's card to attune or equip it.
 static func switch_waits(ch: Dictionary) -> Array:
+	if ItemRules.merged(ch):
+		return []
 	var y := year_of(ch)
 	var out := []
 	for it in U.ag(ch, "items"):
@@ -593,7 +597,7 @@ static func free_of(ch: Dictionary) -> String:
 	for r in records(ch):
 		if str(r.get("name", "")) in ["Freedom of Movement", "Oil of Slipperiness"]:
 			return str(r.name)
-	for it in U.ag(ch, "items"):
+	for it in [] if ItemRules.merged(ch) else U.ag(ch, "items"):
 		if it is Dictionary and str(it.get("name", "")) == "Ring of Free Action" and U.truthy(it.get("equipped")) and U.truthy(it.get("attuned")):
 			return "Ring of Free Action"
 	return ""
@@ -867,11 +871,13 @@ static func prune(ch: Dictionary, fight_id: String, round := -1) -> Array:
 			# table for a moment), after an hour.
 			return fight_id != "" or now - int(r.get("at", now)) >= 3600
 		return not Clock.holds(ch, "item:" + str(r.get("key", ""))) and now - int(r.get("at", now)) >= n * 6)
-	# A switch on an item put away, unattuned or gone: off (its flame doesn't burn in the pack).
+	# A switch on an item put away, unattuned, gone or merged into a beast's shape: off (its flame doesn't burn in the
+	# pack). An Oathbow's oath waits for the shape's end: it's sworn until the next dawn.
 	var usable := {}
 	for w in switches(ch):
 		usable[str(w.id)] = true
-	gone.append_array(records(ch).filter(func(r): return str(r.get("kind", "")) == "switch" and not usable.has(str(r.get("id", ""))) and not (r in gone)))
+	gone.append_array(records(ch).filter(func(r): return str(r.get("kind", "")) == "switch" and not usable.has(str(r.get("id", ""))) and not (r in gone) \
+		and not (ItemRules.merged(ch) and entry_of(ch, r).get("next_dawn", false))))
 	# A Sacred Weapon you don't carry any more.
 	gone.append_array(records(ch).filter(func(r): return str(r.get("kind", "")) == "feature" and str(r.get("id", "")) != "" and not (r in gone) \
 		and not U.ag(ch, "items").any(func(it): return it is Dictionary and str(it.get("id", "")) == str(r.id))))
