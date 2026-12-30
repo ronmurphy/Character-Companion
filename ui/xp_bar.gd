@@ -127,25 +127,32 @@ func _draw() -> void:
 	var y := size.y / 2.0 + (bold.get_ascent(fs) - bold.get_descent(fs)) / 2.0
 	var x := 10.0 * K.S
 	var gap := "  ·  "
-	var w1 := bold.get_string_size(str(st.level), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var room := maxf(0.0, size.x - x - w1 - 6 * K.S)
-	var says := fits(str(st.more), func(s): return plain.get_string_size(gap + s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= room, str(st.get("brief", "")))
-	var w2 := plain.get_string_size(gap + says, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var wide := func(f: Font, w: String) -> float: return f.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var says := line(st, func(lv, w): return x + wide.call(bold, lv) + wide.call(plain, gap + w) + 6 * K.S <= size.x)
+	var w1: float = wide.call(bold, says[0])
+	var w2: float = wide.call(plain, gap + says[1])
 	if st.ready or _mode() == "milestone" or st.level == "Level 20":
 		x = maxf(x, (size.x - w1 - w2) / 2.0)  # the whole line centred
-	draw_string(bold, Vector2(x, y), str(st.level), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
-	draw_string(plain, Vector2(x + w1, y), gap + says, HORIZONTAL_ALIGNMENT_LEFT, room, fs, Color(col, 0.92))
+	draw_string(bold, Vector2(x, y), says[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	draw_string(plain, Vector2(x + w1, y), gap + says[1], HORIZONTAL_ALIGNMENT_LEFT, maxf(0.0, size.x - x - w1 - 6 * K.S), fs, Color(col, 0.92))
 
-# The longest that fits: "6,500 / 14,000 XP", without its " XP" (a phone beside Play together cut it to "X"), then in short,
-# then only what you have: "130k XP".
-static func fits(words: String, ok: Callable, brief := "") -> String:
-	var ways := [words, words.trim_suffix(" XP")]
+# What stands on the bar, [level, the rest], the longest that fits (ok: whether a level and a rest do): "6,500 / 14,000 XP",
+# without its " XP" (a phone beside Play together cut it to "X"), then in short; then the same after "Lv 13" (the user,
+# 2026-12-30: "for the very short displays, if you want to shorten "Level" (Level 13) to "Lv" (Lv 13) you can"); last,
+# only what you have: "Lv 13 · 130k".
+static func line(st: Dictionary, ok: Callable) -> Array:
+	var more := str(st.more)
+	var brief := str(st.get("brief", ""))
+	var ways := [more, more.trim_suffix(" XP")]
 	if brief != "":
-		var big := maxi(int(words.get_slice(" / ", 0).replace(",", "")), int(words.get_slice(" / ", 1).replace(",", "")) if " / " in words else 0) >= LONG
+		var big := Array(more.trim_suffix(" XP").split(" / ")).any(func(n): return int(n.replace(",", "")) >= LONG)
 		ways = ([] if big else ways) + [brief, brief.trim_suffix(" XP")]
-		if " / " in brief:
-			ways += [brief.get_slice(" / ", 0) + " XP", brief.get_slice(" / ", 0)]
-	for w in ways:
-		if ok.call(w):
+	var lv := str(st.level).replace("Level ", "Lv ")
+	var all := ways.map(func(w): return [str(st.level), w]) + ways.map(func(w): return [lv, w])
+	if " / " in brief:
+		var have := brief.get_slice(" / ", 0)
+		all += [[lv, have + " XP"], [lv, have]]
+	for w in all:
+		if ok.call(w[0], w[1]):
 			return w
-	return ways[-1]
+	return all[-1]
