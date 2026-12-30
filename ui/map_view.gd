@@ -7473,7 +7473,7 @@ func _opp_answered(a: Dictionary) -> void:
 		_opp_done.foes.append(str(ask.foe_id))
 	var said: String
 	if _opp_wait.me:
-		said = ("%s makes an opportunity attack on you." if yes else "%s lets you go.") % str(ask.foe)
+		said = Opp.said_me(net, str(ask.foe), yes, U.truthy(a.get("steed")))
 	else:
 		said = ("%s makes an opportunity attack on %s." if yes else "%s lets %s go.") % [str(ask.foe), str(_opp_wait.mover)]
 	if _opp_wait.asks.is_empty():

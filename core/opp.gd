@@ -252,12 +252,18 @@ static func over(net) -> void:
 	if net.alert.get("opp", false):
 		net.dismiss()
 
+# The DM's answer in words, to the one who moved. steed: the DM picked the steed under them (2014); 2024's is always at it.
+static func said_me(net, foe: String, yes: bool, steed: bool) -> String:
+	if not yes:
+		return "%s lets you go." % foe
+	return "%s makes an opportunity attack on %s." % [foe, "your steed" if steed or Steed.opp_who(net.ch) == "steed" else "you"]
+
 # The DM's answer to one of them (core/table_net.gd "opp_said"); an answer to the wide map's question isn't in here.
-static func heard(net, id: String, yes: bool) -> void:
+static func heard(net, id: String, yes: bool, steed := false) -> void:
 	var w: Dictionary = net.opp_walk
 	if not w.get("asks", {}).has(id):
 		return
 	var x: Dictionary = w.asks[id]
 	w.asks.erase(id)
 	w.foes.append(str(x.foe_id))
-	net.say("turn", (("%s makes an opportunity attack on you." if yes else "%s lets you go.") % str(x.foe)) + (" Carry on." if w.asks.is_empty() else " Still waiting for the DM."), 4.0 if w.asks.is_empty() else WAIT_MS / 1000.0, {} if w.asks.is_empty() else {"opp": true})
+	net.say("turn", said_me(net, str(x.foe), yes, steed) + (" Carry on." if w.asks.is_empty() else " Still waiting for the DM."), 4.0 if w.asks.is_empty() else WAIT_MS / 1000.0, {} if w.asks.is_empty() else {"opp": true})

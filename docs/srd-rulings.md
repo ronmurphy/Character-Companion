@@ -202,6 +202,9 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **Riding** (Mounted Combat, 2026-12-29; `core/steed.gd`): getting on or off takes half the rider's own walking speed, on their
   turn in a fight; the steed's feet and its one action (Dash, Disengage, Dodge) are counted apart from theirs. 2014: "once during
   your move", so on or off once a turn; 2024 doesn't say once. "On, no feet: the DM's word" is for a ride everyone forgot.
+- **A ridden steed's own attack** (2024's Otherworldly Slam): not while you ride it in a fight, since "it functions as a
+  controlled mount while you ride it", which has only the Dash, Disengage and Dodge. 2014 lets a rider control a mount or
+  leave it to act by itself, so there its attack stays, and it's the rider's word which of the two it is.
 - **Knocked Prone while riding**, the DC 10 DEX save made: they keep their seat, so they aren't Prone. The books say what a
   failure does, not this. Stunned, Paralyzed or Unconscious the save fails by itself.
 - **An opportunity attack on a ridden steed's move:** 2014 says the attacker "can target you or the mount". 2024 has no such line,

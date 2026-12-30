@@ -25,7 +25,7 @@ static func offer(tree: SceneTree, t: Dictionary, ch: Dictionary, q: Dictionary,
 	var owed := []  # used and not spent yet: "if it still fails, it isn't expended"
 	while true:
 		var net = load("res://core/table_net.gd").at(tree)
-		var spent: bool = net != null and net.in_fight() and net.reaction_used
+		var spent: bool = net != null and net.reaction_spent()
 		var opts: Array = Again.options(ch, q).filter(func(o): return not (o.has("item") and spent))  # (an item's takes the reaction)
 		if opts.is_empty():
 			break

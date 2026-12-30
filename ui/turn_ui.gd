@@ -2569,7 +2569,9 @@ func _steed_chips(tu: Dictionary, riding: bool) -> Array:
 	var gap: int = sh._steed_gap()
 	if not riding and gap > 1:
 		return out  # too far to get on
-	var why := Steed.why_not(ch, tu, not riding, gap)
+	var why: String = net.act_block("move")
+	if why == "":
+		why = Steed.why_not(ch, tu, not riding, gap)
 	var on := _chip(("Get off · %d ft" if riding else "Ride your steed · %d ft") % Steed.cost(ch), sh._steed_ride.bind(not riding), false, 12)
 	on.name = "SteedRide"
 	on.tooltip_text = why if why != "" else "Half your own speed. Your steed's steps are its own"
@@ -2582,6 +2584,10 @@ func _steed_chips(tu: Dictionary, riding: bool) -> Array:
 func _steed_act(what: String) -> void:
 	var tu: Dictionary = net.my_turn()
 	if tu.is_empty() or not Steed.riding(ch):
+		return
+	var stop: String = net.act_block("move")  # surprised (2014), or the DM paused it
+	if stop != "":
+		net.say("turn", stop, 4.0)
 		return
 	var was := Steed.act(tu)
 	if was != "" and was != what:

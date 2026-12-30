@@ -3514,7 +3514,10 @@ func opp_ask(to_dev: String, q: Dictionary) -> void:
 	_route(to_dev, {"t": "opp_ask", "q": q})
 
 func opp_answer(q: Dictionary, yes: bool) -> void:
-	_route(str(q.get("from_dev", "")), {"t": "opp_said", "id": str(q.get("id", "")), "yes": yes})
+	var m := {"t": "opp_said", "id": str(q.get("id", "")), "yes": yes}
+	if str(q.get("steed_id", "")) != "" and str(q.get("mover_id", "")) == str(q.steed_id):
+		m["steed"] = true  # (2014: the DM picked the steed, not its rider)
+	_route(str(q.get("from_dev", "")), m)
 
 # Whether a device is at the table now (connected, not asleep or away): a question for one that
 # isn't would go nowhere, and whoever asked would wait for nothing.
@@ -3572,8 +3575,9 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				q["at"] = U.ag(m.q, "at")  # the square it leaves from, for the light there
 				load("res://ui/opp_card.gd").open(get_tree(), self, q)
 		"opp_said":
-			opp_answered.emit({"id": str(m.get("id", "")), "yes": m.get("yes", false) == true})
-			load("res://core/opp.gd").heard(self, str(m.get("id", "")), m.get("yes", false) == true)
+			var at_it: bool = U.truthy(m.get("steed"))
+			opp_answered.emit({"id": str(m.get("id", "")), "yes": m.get("yes", false) == true, "steed": at_it})
+			load("res://core/opp.gd").heard(self, str(m.get("id", "")), m.get("yes", false) == true, at_it)
 		"buff":
 			_buff_in(from, m.get("rec"))
 		"rested":
@@ -8374,7 +8378,7 @@ func my_turn() -> Dictionary:
 			_saved()
 		turn = {"key": key, "attacks": 0, "action": false, "bonus": false, "moved": 0, "dash": 0, "surge": false, "from": _my_square(), "mode": "walk", "did": [], "up": _still_up()}
 		reaction_used = false
-		steed_dodge(false)  # "until the start of your next turn"
+		_steed_dodge_tick()  # its Dodge: "until the start of your next turn"
 		# A readied spell that wasn't used: held "up to the start of your next turn".
 		var P = load("res://core/play.gd")
 		var unused: String = P.held_spell(ch)
@@ -11296,6 +11300,7 @@ var _summon_going := {}  # token id → when its removal was asked
 
 # Ridden, the steed's token follows yours (core/steed.gd): put on your square when you've moved.
 func _steed_tick(sd: Dictionary) -> void:
+	_steed_dodge_tick()
 	if not load("res://core/steed.gd").riding(ch):
 		return
 	var stk := table_token(str(sd.get("id", "")))
@@ -11313,8 +11318,26 @@ func _steed_tick(sd: Dictionary) -> void:
 func steed_dodge(on: bool) -> void:
 	var sd: Dictionary = load("res://core/steed.gd").of(ch)
 	var stk := table_token(str(sd.get("id", "")))
-	if not stk.is_empty() and stk.has("dodge") != on:
-		summon_put(str(sd.id), str(sd.get("name", "Steed")), int(stk.get("c", 0)), int(stk.get("r", 0)), "", {"dodge": on})
+	if stk.is_empty():
+		return
+	var k := "%s %s" % [str(turn.get("key", "")), on]
+	_dodge_said = {"for": k, "ms": Time.get_ticks_msec(), "n": (int(_dodge_said.n) if _dodge_said.get("for") == k else 0) + 1}
+	summon_put(str(sd.id), str(sd.get("name", "Steed")), int(stk.get("c", 0)), int(stk.get("r", 0)), "", {"dodge": on})
+
+# Its token put right by what my turn says: a tap while the connection was down, or two before the host's first answer was
+# back (the review, 2026-12-29). Said again every 3 s, and not for ever: an older host doesn't know the Dodge.
+var _dodge_said := {}  # {for: the turn, and what was said; ms; n: how often}
+func _steed_dodge_tick() -> void:
+	var fid := str(fight.get("id", "")) if fight is Dictionary else ""
+	if not in_fight() or (role == "guest" and _tcp == null) or not str(turn.get("key", "")).begins_with(fid + ":"):
+		return  # (no turn of this fight here: the app was started again, and the token has it right)
+	var stk := table_token(str(load("res://core/steed.gd").of(ch).get("id", "")))
+	var on: bool = load("res://core/steed.gd").act(turn) == "Dodge"
+	if stk.is_empty() or on == (stk.has("dodge") and str(stk.dodge) == fid):
+		return
+	if _dodge_said.get("for") == "%s %s" % [str(turn.key), on] and (Time.get_ticks_msec() - int(_dodge_said.ms) < 3000 or int(_dodge_said.n) >= 20):
+		return
+	steed_dodge(on)
 
 func move_mine(file: String, c: int, r: int) -> void:
 	if role == "guest" and _tcp != null:

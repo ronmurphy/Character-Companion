@@ -488,6 +488,8 @@ static func undo_down(ch: Dictionary, all := true) -> void:
 		st.erase("downConds")
 	else:
 		st["downConds"] = left
+	if "Prone" in gone and st.has("unseated"):
+		load("res://core/steed.gd").reseat(ch)  # in the saddle again: that fall never happened
 
 # ---------- a lowered hit point maximum (a wight's Life Drain, a vampire's bite: core/monster_saves.gd drain_of) ----------
 # state.hpCuts: [{id: the hit that did it, n, by: "Wight", stay: true for 2014's clay golem, whose cut only Greater
@@ -1577,6 +1579,7 @@ static func long_rest(ch: Dictionary) -> Array:
 	_cuts_put(ch, hp_cuts(ch).filter(func(x): return U.truthy(x.get("stay"))))  # a lowered maximum: back, but for 2014's clay golem's
 	st.erase("hpCutsOff")
 	st["damage"] = 0
+	st.erase("unseated")
 	undo_down(ch)  # a long rest: up, and on their feet
 	st["tempHp"] = 0
 	st.erase("shape")  # Wild Shape: back in your own shape
@@ -2705,10 +2708,16 @@ static func set_condition(ch: Dictionary, name: String, on: bool, undo := false)
 				st["fell"] = true
 		elif not on and st.get("fell", false) == true:
 			st.erase("fell")
+			var seat = st.get("unseated")
+			st.erase("unseated")
 			if undo:
 				set_condition(ch, "Prone", false)
+				if seat != null:
+					st["unseated"] = seat
+					load("res://core/steed.gd").reseat(ch)
 	elif name == "Prone":
 		st.erase("fell")  # stood up, or put on by hand: not the faint's any more
+		st.erase("unseated")
 	if not on and not ItemPlay.cond_time(ch, name).is_empty():
 		ItemPlay._put(ch, ItemPlay.all_on(ch).filter(func(r): return not (str(r.get("kind", "")) == "cond" and str(r.get("fam", "")) == name)))
 	var list: Array = U.ag(st, "conditions").filter(func(c): return str(c.get("name")) != name)

@@ -11393,7 +11393,9 @@ func _steed_ride(on: bool, asked := false, free := false) -> void:
 	var paid := 0
 	if _steed_costs() and not free:
 		var tu: Dictionary = net.my_turn()
-		var why := Steed.why_not(ch, tu, on, _steed_gap())
+		var why: String = net.act_block("move") if not tu.is_empty() else ""  # surprised (2014), or the DM paused it
+		if why == "":
+			why = Steed.why_not(ch, tu, on, _steed_gap())
 		if why != "":
 			_toast(str(sd.name), why, "", 5.0)
 			return
@@ -11405,6 +11407,8 @@ func _steed_ride(on: bool, asked := false, free := false) -> void:
 		_toast(str(sd.name), "You're Prone: stand up first.", "")
 		return
 	else:
+		if not on and _steed_costs():
+			Steed.off_free(net.my_turn())
 		Steed.ride(ch, on)
 	_status_saved()
 	_changed()
@@ -11462,8 +11466,11 @@ func _hold_on(what: String) -> void:
 		_steed_fall("You fall off, Prone beside it.", roll)
 
 func _steed_fall(words: String, roll := []) -> void:
-	Steed.ride(ch, false)
-	Play.set_condition(ch, "Prone", true)
+	if _steed_costs():
+		Steed.off_free(_table().my_turn())
+	if not Play.has_condition(ch, "Prone"):  # (what made them Prone keeps its mark: the DM's Undo takes it back)
+		Play.set_condition(ch, "Prone", true)
+	Steed.unseat(ch)
 	_status_saved()
 	_changed()
 	if roll.size():
@@ -11488,13 +11495,14 @@ func _steed_shaken() -> void:
 
 func _steed_down() -> void:
 	var net = _table()
-	var can: bool = Play.cant_act(ch) == "" and not (_steed_costs() and net.reaction_used)
+	var can: bool = Play.cant_act(ch) == "" and Lasting.no_react(Play.conditions(ch)) == "" and not (_steed_costs() and (net.reaction_spent() or net.surprised()))
 	if not can:
 		_steed_fall("It falls, and you with it: you're Prone beside it.")
 		return
 	_info_sheet("Your steed falls", hit_col(), "Your reaction: get off it as it falls, and land on your feet.", [["Use your reaction", t.accent, func():
 		if _steed_costs():
 			net.use_reaction(true)
+			Steed.off_free(net.my_turn())
 		Steed.ride(ch, false)
 		_status_saved()
 		_changed()
@@ -11524,7 +11532,7 @@ func steed_info() -> void:
 	if riding:
 		btns.append(["It's pushed, or falls ›", t.text2, _steed_shaken])
 	for a in sd.get("attacks", []):
-		btns.append([str(a.name) + " ›", hit_col(), steed_attack.bind(a)])
+		btns.append([str(a.name) + " ›", t.text2 if _steed_held() else hit_col(), steed_attack.bind(a)])
 	btns.append(["Dismiss", t.danger, func():
 		var id := Steed.end(ch)
 		if id != "" and net != null:
@@ -11532,6 +11540,11 @@ func steed_info() -> void:
 		_status_saved()
 		_changed()])
 	_info_sheet("Your steed: " + str(sd.name), hit_col(), "\n".join(lines), btns)
+
+# 2024: "it functions as a controlled mount while you ride it", with those three actions only. 2014 lets a rider leave it
+# to act by itself, so its attack stays (docs/srd-rulings.md, "Riding").
+func _steed_held() -> bool:
+	return Steed.riding(ch) and _steed_costs() and Steed.year_of(ch) == "2024"
 
 # Its token on the table's map, {} without one.
 func _steed_tok() -> Dictionary:
@@ -11544,6 +11557,9 @@ func _steed_tok() -> Dictionary:
 # damage to the DM's card as yours is. Aimed from its own token: sent in, it may be far from yours.
 func steed_attack(a: Dictionary) -> void:
 	var nm := "Steed's %s" % str(a.name)
+	if _steed_held():
+		_toast(nm, "While you ride it, your steed takes only the Dash, Disengage or Dodge action. Get off it first.", "", 5.0)
+		return
 	_aim_stand = str(Steed.of(ch).get("id", ""))
 	var at: String = await _aim_first(nm, 5)
 	if at == "-":

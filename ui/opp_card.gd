@@ -42,11 +42,17 @@ var _dim: Control
 var _lift: Control
 var _strip: Control  # the card out of the way, while the screen under it has a question of its own (_aside)
 var _asked_at := ""  # the turn it was asked on
+var _asks := ""  # who leaves whose reach, as it was asked (_about): a tap on the steed changes q's mover
+var _two: Control  # 2014, on a steed: the rider or it (_whom), null when there's nothing to pick
+var _pick := Callable()  # …0 the rider, 1 the steed
+
+static func _about(qq: Dictionary) -> String:
+	return "%s|%s" % [str(qq.get("mover_id", "")), str(qq.get("foe_id", ""))]
 
 static func open(tree: SceneTree, n, qq: Dictionary) -> Control:
 	var old = tree.root.get_node_or_null("OppCard")
 	if old != null and not old._sent:
-		if str(old.q.get("mover_id", "")) != str(qq.get("mover_id", "")) or str(old.q.get("foe_id", "")) != str(qq.get("foe_id", "")):
+		if old._asks != _about(qq):
 			old.later.append(qq)  # one at a time: this one comes next (two goblins' reach left at once)
 			return old
 	var keep := []
@@ -85,7 +91,7 @@ func _rows(tree: SceneTree) -> Array:
 			return out  # its reaction went on someone already
 		if load("res://core/play.gd").cant_act_of(DmCard._fight_conds(net, str(tk.get("id", "")))) != "":
 			return out  # Stunned, Paralyzed, Unconscious…: no reactions
-		if str(Reminders.from_whom(net, Fight.entry(net.fight, str(tk.get("id", ""))), "Charmed").get("id", "")) == str(q.get("mover_id", "-")):
+		if _charmed_by() == str(q.get("mover_id", "-")):
 			return out  # Charmed by the one leaving: it can't attack them
 		var who := _tok(toks, "mover_id")
 		var at: Array = U.ag(q, "at") if U.ag(q, "at").size() == 2 else [who.get("c", 0), who.get("r", 0)]  # (an older app doesn't say from where)
@@ -97,7 +103,7 @@ func _rows(tree: SceneTree) -> Array:
 			var dmg: Array = (a.get("dmg", []) as Array).map(func(d): return "%s %s" % [str(d.get("dice", "")), str(d.get("type", ""))]) if a.get("dmg") is Array else []
 			out.append([str(a.name), " · ".join(["%+d to hit" % int(a.get("hit", 0))] + dmg), _dm_roll.bind(a, tree)])
 		return out
-	if net.reaction_used or net.surprised() or load("res://core/play.gd").cant_act(net.ch) != "" or load("res://core/lasting.gd").no_react(load("res://core/play.gd").conditions(net.ch)) != "":
+	if net.reaction_spent() or net.surprised() or load("res://core/play.gd").cant_act(net.ch) != "" or load("res://core/lasting.gd").no_react(load("res://core/play.gd").conditions(net.ch)) != "":
 		return out  # spent, or Stunned, Paralyzed, Unconscious…: no reactions
 	var sh = load("res://ui/turn_ui.gd").pick_sheet(tree, net.ch)
 	if sh == null:
@@ -167,6 +173,7 @@ func _wait_map(what: String) -> void:
 	_fit.call_deferred()
 
 func _process(_d: float) -> void:
+	_steed_went()
 	if _picked == "" or _sent:
 		return
 	if not net.in_fight() or not net.is_dm() or not _has_map(get_tree()):
@@ -236,6 +243,12 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 	q = qq
 	var ch: Dictionary = net.ch if net.ch is Dictionary else {}
 	t = Themes.get_theme(str(ch.get("display", {}).get("theme", "obsidian")) if ch.get("display") is Dictionary else "obsidian")
+	_asks = _about(q)
+	var pick := _two_there()
+	if pick and _charmed_by() == str(q.mover_id):  # it can't attack its charmer; the steed under them, it can
+		q["mover"] = str(q.get("steed", "The steed"))
+		q["mover_id"] = str(q.steed_id)
+		pick = false
 	var rows := _rows(tree)
 	if rows.is_empty() or (net.is_dm() and not _has_map(tree)):
 		return false
@@ -259,9 +272,10 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 		K.L(("%s is leaving %s's reach" % [mover, foe]) if dm else ("%s is leaving your reach" % mover), t.fb, 15, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]))]))
 	if dm and q.get("quiet", false) == true:
 		v.add_child(K.L("They can't see it, so they weren't told, and their move went on.", t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	if dm and str(q.get("steed_id", "")) != "":
-		v.add_child(_whom(mover))
-	v.add_child(K.L("Its reaction. Attack with:" if dm and str(q.get("steed_id", "")) != "" else ("Its reaction. Attack %s with:" % mover) if dm else "Uses your reaction. Attack with:", t.fb, 14, t.text2))
+	if pick:
+		_two = _whom(mover)
+		v.add_child(_two)
+	v.add_child(K.L("Its reaction. Attack with:" if pick else ("Its reaction. Attack %s with:" % mover) if dm else "Uses your reaction. Attack with:", t.fb, 14, t.text2))
 	# The attacks scroll when there are more than the screen has room for (a phone on its side
 	# fits two or three): Let it go stays in sight (_fit).
 	_list = K.VB(10)
@@ -306,6 +320,28 @@ func setup(tree: SceneTree, n, qq: Dictionary) -> bool:
 	create_tween().tween_property(self, "modulate:a", 1.0, 0.2)
 	return true
 
+# Who has the one asked about Charmed, "" for nobody.
+func _charmed_by() -> String:
+	return str(Reminders.from_whom(net, Fight.entry(net.fight, str(q.get("foe_id", ""))), "Charmed").get("id", ""))
+
+# Whether the DM has two to pick from: the steed is still there (another's attack may have ended it while this one waited).
+func _two_there() -> bool:
+	return net.is_dm() and str(q.get("steed_id", "")) != "" and not net.table_token(str(q.steed_id)).is_empty()
+
+# The steed went with the card still up: the rider is who's left. An attack picked for it, waiting for the map, is let go
+# of, not turned on them.
+func _steed_went() -> void:
+	if _two == null or not _two.visible or _two_there():
+		return
+	var at_it: bool = str(q.mover_id) == str(q.steed_id)
+	var waited := _picked != ""
+	_picked = "" if at_it else _picked
+	_pick.call(0)
+	_two.hide()
+	if at_it and waited and _hint != null:
+		_hint.text = "The steed is gone, so this is at %s now: pick again, or let it go." % str(q.get("mover", "?"))
+	_fit.call_deferred()
+
 # 2014, on a steed: "the attacker can target you or the mount" (core/steed.gd opp_who). A tap picks who the attack goes at.
 func _whom(rider: String) -> Control:
 	var row := K.HB(8)
@@ -327,12 +363,13 @@ func _whom(rider: String) -> Control:
 			m.set_shader_parameter("border", t.accent if on else Color(t.text2, 0.4))
 			chips[k][1].label_settings.font_color = t.accent if on else t.text2
 			chips[k][1].text = ("✓ " if on else "") + two[k][0]
+	_pick = func(k: int):
+		if not _sent and _picked == "":
+			q["mover"] = two[k][0]
+			q["mover_id"] = two[k][1]
+			show_it.call()
 	for k in 2:
-		K.on_tap(chips[k][0], func():
-			if not _sent and _picked == "":
-				q["mover"] = two[k][0]
-				q["mover_id"] = two[k][1]
-				show_it.call())
+		K.on_tap(chips[k][0], func(): _pick.call(k))
 		chips[k][0].mouse_filter = Control.MOUSE_FILTER_STOP
 	show_it.call()
 	return K.VB(6, [K.L("On a steed: who does it go at?", t.fb, 14, t.text2), row])

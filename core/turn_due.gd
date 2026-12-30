@@ -446,7 +446,7 @@ static func flier(tk: Dictionary) -> bool:
 # moved since ("up": core/table_net.gd my_turn; a new turn walks till Fly is picked again).
 static func up(turn: Dictionary) -> bool:
 	var m := str(turn.get("mode", "walk"))
-	return m == "fly" or (m == "walk" and turn.get("up", false) == true and int(turn.get("moved", 0)) == 0)
+	return m == "fly" or (m == "walk" and turn.get("up", false) == true and int(turn.get("moved", 0)) == 0 and load("res://core/steed.gd").moved(turn) == 0)
 
 # And nothing holds them up there (2014's Fly spell "held aloft by magic", what says you can hover).
 static func aloft(ch: Dictionary, turn: Dictionary) -> bool:

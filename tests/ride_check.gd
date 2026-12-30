@@ -7,7 +7,7 @@ extends "res://tests/turn_start_check.gd"
 const Opp := preload("res://core/opp.gd")
 const TurnUi := preload("res://ui/turn_ui.gd")
 const DmCard2 := preload("res://ui/dm_card.gd")
-const RIDES := 69
+const RIDES := 106
 
 func _run() -> void:
 	out = OS.get_cmdline_user_args()[0] if OS.get_cmdline_user_args().size() else "/tmp"
@@ -19,7 +19,10 @@ func _run() -> void:
 		await _acts(y)
 		await _seat_kept(y)
 		await _whose(y)
+		await _taken_back(y)
+		await _said_right(y)
 	await _picks()
+	await _card_up()
 	if ran != RIDES:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or RIDES is old)" % [ran, RIDES])
 		failed += 1
@@ -236,4 +239,161 @@ func _picks() -> void:
 	ok("…and back to the rider", c.q.mover_id == "eri" and c.q.mover == "Eri", c.q)
 	row.free()
 	c.free()
+	await _player_done()
+
+# ---------- what the review of 2026-12-29 found ----------
+
+func _taken_back(y: String) -> void:
+	# A drop to 0 hit points, and the DM's Undo of it.
+	await _paladin(y, true)
+	net.take_hit({"id": "h1", "from": "Wolf", "dmg": _php(), "type": "piercing"})
+	await _frames(4)
+	ok(y + ": dropped to 0: off it, Prone", not Steed.riding(me) and Play.has_condition(me, "Prone") and Play.has_condition(me, "Unconscious"), Play.conditions(me))
+	net._fix("h1", -1, "Undo")
+	await _frames(4)
+	ok(y + ": …the DM's Undo: in the saddle again, nothing on them", Steed.riding(me) and Play.conditions(me).is_empty(), [Steed.riding(me), Play.conditions(me), _php()])
+	net.take_hit({"id": "h2", "from": "Wolf", "dmg": _php(), "type": "piercing"})
+	await _frames(4)
+	Play.heal(me, 5)
+	Play.long_rest(me)
+	ok(y + ": dropped, healed, a long rest: on their feet, and not on it", not Steed.riding(me) and Play.conditions(me).is_empty() and not me.state.has("unseated"), Play.conditions(me))
+	await _player_done()
+	await _paladin(y, true)
+	net.take_hit({"id": "h3", "from": "Wolf", "dmg": _php(), "type": "piercing"})
+	await _frames(4)
+	Play.heal(me, 5)
+	Play.set_condition(me, "Prone", false)
+	net._fix("h3", -1, "Undo")
+	ok(y + ": up and about since: an Undo then doesn't seat them", not Steed.riding(me), me.state.get("unseated"))
+	await _player_done()
+	# Reset after a fall: the steed comes back too; an undone fall leaves no trace.
+	for undone in [false, true]:
+		await _paladin(y, true)
+		var tu: Dictionary = net.my_turn()
+		var from: Array = tu.from.duplicate()
+		var mine := _my_tok()
+		mine.c = int(mine.c) + 4
+		_its_tok().merge({"c": mine.c, "r": mine.r}, true)
+		net.turn_moved(4, 5)
+		if undone:
+			net.take_hit({"id": "h4", "from": "Wolf", "dmg": _php(), "type": "piercing"})
+			await _frames(4)
+			net._fix("h4", -1, "Undo")
+			await _frames(4)
+		else:
+			mv._steed_fall("You fall off.")
+		ui._reset_move()
+		net._steed_tick(Steed.of(me))
+		ok(y + (": a fall undone, then Reset: riding, both at the start" if undone else ": a fall, then Reset: both at the start, off it still"), Steed.riding(me) == undone and [int(_its_tok().c), int(_its_tok().r)] == from
+			and [int(_my_tok().c), int(_my_tok().r)] == from, [Steed.riding(me), from, _its_tok(), _my_tok()])
+		await _player_done()
+
+func _said_right(y: String) -> void:
+	# In the air as the turn began, then walked on it: down.
+	await _paladin(y, true)
+	var tu: Dictionary = net.my_turn()
+	tu["up"] = true
+	ok(y + ": up there till it moves", TurnDue.up(tu))
+	net.turn_moved(4, 5)
+	ok(y + ": …its steps on the ground bring them down", not TurnDue.up(tu), tu)
+	# Its Dodge, lost on the way, or taken back before the first answer.
+	net._summon_send({"op": "gone", "id": "nobody"})
+	Steed.part(tu).act = "Dodge"
+	net._steed_dodge_tick()
+	ok(y + ": a Dodge the table never got: said again", _its_tok().has("dodge"), _its_tok())
+	Steed.part(tu).act = ""
+	net._steed_dodge_tick()
+	ok(y + ": …and one that isn't so: taken off", not _its_tok().has("dodge"), _its_tok())
+	net.role = "guest"
+	net._tcp = StreamPeerTCP.new()
+	net._out.clear()
+	ui._steed_act("Dodge")
+	ui._steed_act("Dodge")
+	net._steed_dodge_tick()
+	var said: Array = sent(net).filter(func(m): return m.get("t") == "summon").map(func(m): return m.get("dodge"))
+	ok(y + ": a guest's two quick taps: on, then off", said == [true, false], said)
+	Steed.part(tu).act = "Dodge"
+	for i in 30:
+		net._steed_dodge_tick()
+		net._dodge_said.ms = int(net._dodge_said.ms) - 4000
+	said = sent(net).filter(func(m): return m.get("t") == "summon")
+	ok(y + ": a host that doesn't know it: not told for ever", said.size() == 20, said.size())
+	net._tcp = null
+	net.role = "host"
+	# Paused, or surprised (2014): no ride, none of its actions.
+	Steed.part(tu).act = ""
+	net.frozen = true
+	ui._steed_act("Dash")
+	mv._steed_ride(false)
+	ok(y + ": paused by the DM: no action of its, and no getting off", Steed.act(tu) == "" and Steed.riding(me) and "Paused" in _told(), [tu, _told()])
+	net.frozen = false
+	# Its own attack while they ride it.
+	mv.steed_attack({"name": "Kick", "hit": 5, "dice": "1d6", "type": "bludgeoning"})
+	await _frames(2)
+	ok(y + (": ridden, it has no attack" if y == "2024" else ": ridden, its attack is the rider's call"), ("only the Dash" in _told()) == (y == "2024"), _told())
+	for p in root.get_children():
+		if p.is_in_group("cc_popup"):
+			p.queue_free()
+	# Who the opportunity attack was at, as they hear it.
+	ok(y + ": \"on your steed\" when it's at it", [Opp.said_me(net, "Wolf", true, false), Opp.said_me(net, "Wolf", true, true), Opp.said_me(net, "Wolf", false, true)]
+		== ["Wolf makes an opportunity attack on your steed." if y == "2024" else "Wolf makes an opportunity attack on you.", "Wolf makes an opportunity attack on your steed.", "Wolf lets you go."], Opp.said_me(net, "Wolf", true, false))
+	await _player_done()
+	if y == "2024":
+		return
+	# 2014's reaction as it falls: the last fight's doesn't count, and one they can't take isn't offered.
+	await _paladin(y, true)
+	net.reaction_used = true
+	net._react_fight = "another"
+	mv._steed_down()
+	await _frames(2)
+	ok("2014: a reaction spent in the last fight: still offered", Steed.riding(me) and root.find_children("*", "Label", true, false).any(func(l): return str(l.text) == "Use your reaction"), _told())
+	await _player_done()
+	await _paladin(y, true)
+	net.reaction_used = false
+	net.my_entry()["surp"] = "2014"
+	net.fight.round = 1
+	var early: bool = net.surprised()
+	mv._steed_down()
+	ok("2014: surprised: they fall with it", early and not Steed.riding(me) and Play.has_condition(me, "Prone"), [early, net.my_entry()])
+	await _player_done()
+
+# The DM's card on their screen, 2014.
+func _card_up() -> void:
+	var q := {"id": "o1", "mover": "Eri", "mover_id": "eri", "steed": "Eri's steed", "steed_id": "sd1", "foe": "Wolf", "foe_id": "w1", "from_dev": "d1"}
+	var Card = load("res://ui/opp_card.gd")
+	await _paladin("2014", true)
+	net.dm = ""  # the DM's device
+	var mine := _my_tok()
+	q["at"] = [int(mine.c), int(mine.r)]
+	var c = Card.open(self, net, q.duplicate(true))
+	await _frames(2)
+	ok("the card is up, with the two to pick from", c != null and c._two != null, net.is_dm())
+	_press_up(c.find_child("OppWhom1", true, false))
+	var again = Card.open(self, net, q.duplicate(true).merged({"id": "o2"}, true))
+	await _frames(2)
+	ok("the steed picked, and the same one asked again: the new question alone", again != c and again.q.id == "o2" and again.later.is_empty() and (not is_instance_valid(c) or c._sent), again.q)
+	_press_up(again.find_child("OppWhom1", true, false))
+	again._picked = "Bite"
+	again._hint = Label.new()
+	again.add_child(again._hint)
+	net.host_rec().tokens = net.host_rec().tokens.filter(func(tk): return str(tk.id) != "sd1")
+	await _frames(2)
+	ok("the steed gone with the attack waiting: it isn't turned on the rider", again._picked == "" and again.q.mover_id == "eri" and not again._two.visible and "steed is gone" in again._hint.text, [again._picked, again.q])
+	again._answer(false)
+	await _frames(2)
+	c = Card.open(self, net, q.duplicate(true))
+	ok("…asked once it's gone: at the rider, nothing to pick", c != null and c._two == null and c.q.mover_id == "eri", c)
+	if c != null:
+		c._answer(false)
+	await _player_done()
+	await _paladin("2014", true)
+	net.dm = ""
+	for e in net.fight.list:
+		if str(e.id) == "w1":
+			e.conds = [{"n": "Charmed"}]
+			e["src"] = {"Charmed": {"id": "eri"}}
+	c = Card.open(self, net, q.duplicate(true))
+	ok("Charmed by the rider: at the steed, nothing to pick", c != null and c._two == null and c.q.mover_id == "sd1", c)
+	if c != null:
+		c._answer(false)
 	await _player_done()

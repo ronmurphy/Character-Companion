@@ -136,6 +136,20 @@ static func speeds(ch: Dictionary) -> Array:
 static func riding(ch: Dictionary) -> bool:
 	return not of(ch).is_empty() and U.ag(_st(ch), "itemsOn").any(func(r): return r is Dictionary and str(r.get("kind", "")) == "mount")
 
+# Off it by a fall. A drop to 0 hit points (or a sleep) did it: marked, so taking that back (the DM's Undo, Relentless
+# Endurance) puts you in the saddle again (core/play.gd undo_down, set_condition).
+static func unseat(ch: Dictionary) -> void:
+	var st := _st(ch)
+	if "Prone" in U.ag(st, "downConds") or U.truthy(st.get("fell")):
+		st["unseated"] = str(of(ch).get("id", ""))
+	ride(ch, false)
+
+static func reseat(ch: Dictionary) -> void:
+	var id := str(_st(ch).get("unseated", ""))
+	_st(ch).erase("unseated")
+	if id != "" and str(of(ch).get("id", "")) == id:
+		ride(ch, true)
+
 # ---------- riding in a fight ("Mounted Combat": SRD 5.1 p. 99, SRD 5.2.1 p. 15; docs/srd-rulings.md, "Riding") ----------
 # The turn's record (core/table_net.gd my_turn) keeps the steed's part by itself, so its feet and its action don't use up its
 # rider's: tu.steed {moved, act: "" or one of ACTS}; tu.rode: got on or off this turn; tu.ride0 {on, sq}: as the turn began,
@@ -212,11 +226,20 @@ static func why_not(ch: Dictionary, tu: Dictionary, on: bool, gap := -1) -> Stri
 static func turn_ride(ch: Dictionary, tu: Dictionary, on: bool, sq := []) -> void:
 	if not (tu.get("ride0") is Dictionary):
 		tu["ride0"] = {"on": riding(ch), "sq": sq}
+	tu.ride0.erase("was")
 	tu["moved"] = int(tu.get("moved", 0)) + cost(ch)
 	tu["rode"] = true
 	tu["mode"] = "walk"
 	tu.erase("up")
 	ride(ch, on)
+
+# Off it on your turn without paying for it (a fall, the DM's word): Reset leaves you off it, and the steed goes back to
+# where the turn began too, if you were on it then. was: Reset's own, should that fall be taken back.
+static func off_free(tu: Dictionary) -> void:
+	if tu.is_empty():
+		return
+	var was: Dictionary = U.dg(tu, "ride0")
+	tu["ride0"] = {"on": false, "sq": U.ag(tu, "from") if was.is_empty() or was.get("on") == true else U.ag(was, "sq"), "was": was}
 
 # Reset: every foot back, and on or off it as the turn began. The square the steed goes back to, [] when it stays (its
 # action stays used, as your own Dash does).
@@ -224,6 +247,8 @@ static func turn_reset(ch: Dictionary, tu: Dictionary) -> Array:
 	if tu.get("steed") is Dictionary:
 		tu.steed["moved"] = 0
 	var was: Dictionary = U.dg(tu, "ride0")
+	if was.has("was") and riding(ch):
+		was = was.was  # (that fall was taken back)
 	tu.erase("ride0")
 	tu.erase("rode")
 	if was.is_empty() or of(ch).is_empty():
