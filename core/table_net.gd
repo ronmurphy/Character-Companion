@@ -4103,6 +4103,8 @@ func _rider_op(h: Dictionary, cf: String) -> Dictionary:
 		op.merge({"till": "its", "till_by": str(op.id)})  # (asked before their turn, it lasts through that one)
 	elif cf != "Prone" and not its and str(h.get("cond_till", "")) != "":
 		op.merge({"till": str(h.cond_till), "till_by": str(h.get("from_id", ""))})
+	elif cf != "Prone" and str(h.get("till", "")) in ["start", "end"]:  # a friend's spell (Color Spray, Sunbeam)
+		op.merge({"till": str(h.till), "till_by": Reminders.id_of_dev(self, str(h.get("from_dev", "")))})
 	if cf != "Prone" and str(h.get("cond_again", "")) != "":
 		op["again"] = str(h.cond_again) if h.get("hide_dc", false) != true else RegEx.create_from_string(", DC \\d+").sub(str(h.cond_again), "")  # (every screen reads it)
 		if U.dg(h, "rider").get("next", false) == true and U.dg(h.rider, "then").size():

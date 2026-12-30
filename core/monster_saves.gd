@@ -323,6 +323,10 @@ static func read(a: Dictionary) -> Dictionary:
 					out.five[k] = to[k]
 	if out.has("marks") and not (out.has("left") or out.has("secs") or out.has("till")):
 		out["left"] = 10  # "These effects last for 1 minute", in a sentence of its own
+	if _find("until it ends its turn with the [a-z -]+ out of line of sight", fail) != null:
+		out["lose"] = true  # 2024's nalfeshnee: said, for the DM to take off
+	if desc.contains("If the target is thrown at another creature, that creature must"):
+		out.say = "the damage of the one thrown at it, 1d6 for every 10 ft"  # 2014's kraken: the one it throws has no save, it's just Prone
 	if desc.contains("isn't currently affected by"):
 		out["fresh"] = true
 	if _find("rolls (?:a d8|1d8) to determine what it does", after) != null:  # a gibbering mouther
@@ -379,6 +383,8 @@ static func spell(name_: String, year: String, lv := 0, any := false) -> Diction
 	var t := _find("(\\d+) (minute|hour)", long)
 	if int(sc.get("turns", 0)) > 0:
 		out["left"] = int(sc.turns)
+		if str(sc.get("till", "")) != "":
+			out["till"] = str(sc.till)  # of the caster's next turn (2024's Telekinesis, Sunbeam)
 	elif t != null and t.get_string() == "1 minute":
 		out["left"] = 10
 	elif t != null:
@@ -585,6 +591,8 @@ static func fail_words(r: Dictionary) -> Array:
 		more.append("You save %seach time you take damage%s." % ["again " if more.is_empty() else "", {"adv": ", with advantage", "ours": ", with advantage when its side did it"}.get(r.hurt, "")])
 	if r.get("wake", false) == true:
 		more.append("Damage ends it.")
+	if r.get("lose", false) == true:
+		more.append("It ends too if a turn of yours ends out of its sight.")
 	var h: Dictionary = r.get("harm", {}) if r.get("harm") is Dictionary else {}
 	if h.size() and not str(r.get("say", "")).contains("of its turns"):
 		more.append("Then %s %s at the %s of each of %s turns." % ["you lose" if str(h.type) == "" else "you take", TurnHarm.dice_words(h) + ("" if str(h.type) == "" else " damage"), str(h.at), "your" if str(h.whose) == "own" else "its"])

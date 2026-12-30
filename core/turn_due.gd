@@ -721,6 +721,19 @@ static func _again(net, e: Dictionary, t: String, out: Array) -> void:
 			var n := U.dg(did[k], "nap")
 			out.append({"k": k, "kind": "nap", "at": "end", "id": str(e.id), "l": U.ag(n, "l"), "of": {"n": "", "dev": ""}, "then": {}, "ab": "", "dc": 0, "heavy": false, "lead": str(n.get("lead", "Its save")), "text": "", "short": ""})
 
+# The save a creature makes again as its last turn ended, or its turn now will, against that caster's spell: _again's row, with
+# what came of it (did), {} for none. For the damage of a failed one (2014's Phantasmal Killer, Weird: ui/hit_card.gd).
+static func again_of(net, id: String, spell: String, dev: String) -> Dictionary:
+	var e := Fight.entry(net.fight, id)
+	var out := []
+	if spell != "" and not e.is_empty():
+		_again(net, e, "%s/%d/%s" % [str(net.fight.get("id", "")), int(net.fight.get("round", 0)) - (0 if Fight.turn_come(net.fight, id) else 1), id], out)
+	for r in out:
+		var did := U.dg(net.dids(), str(r.k))
+		if (r.of.n == spell and r.of.dev == dev) or U.ag(U.dg(did, "nap"), "l").any(func(h): return str(U.dg(h, "by").get("spell", "")) == spell and str(U.dg(h, "by").get("dev", "")) == dev):
+			return r.merged({"did": did})
+	return {}
+
 # "Paralyzed", "Blinded and Deafened": each once, a Prone that came with them left out.
 static func names_of(l: Array) -> String:
 	var out := []
