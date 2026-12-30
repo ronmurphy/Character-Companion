@@ -139,6 +139,8 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 	var defs: Dictionary = c.get("defenses", {}) if c.get("defenses") is Dictionary else {}
 	for a in defs.get("advantages", []):
 		var s := str(a).to_lower()
+		if fx0.get("adv", []).any(func(w): return s.contains(str(w).to_lower())):
+			continue  # it always counts (2024's Danger Sense): on already, and said below
 		if s.contains(str(FULL.get(ab, ab)) + " saving") or s.begins_with("advantage on saving throws"):
 			v.add_child(K.L(str(a), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 	# What the conditions give this save (Restrained: a DEX save at disadvantage), picked to start.

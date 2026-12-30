@@ -2016,13 +2016,15 @@ static func quick_level(ch: Dictionary, i: int) -> int:
 # spellbook even when it isn't prepared; other classes need it prepared. 2014: only the classes
 # with Ritual Casting (Bard, Cleric, Druid, Wizard; SRD 5.1), so not a sorcerer's, paladin's, ranger's
 # or warlock's, nor what a fighter's or rogue's subclass knows; 2024: any spell with the Ritual tag you have prepared
-# (SRD 5.2). (Duet's SRD check, 2026-12-17.)
+# (SRD 5.2). (Duet's SRD check, 2026-12-17.) A 2014 warlock with the Book of Ancient Secrets: "You can also cast a warlock
+# spell you know as a ritual if it has the ritual tag".
 const NO_RITUALS_2014 := ["Sorcerer", "Paladin", "Ranger", "Warlock", "Fighter", "Rogue"]
 static func can_ritual(ch: Dictionary, i: int) -> bool:
 	var sp: Dictionary = U.ag(ch, "spells")[i]
 	if not sp.get("ritual") or int(U.num(sp.get("level"))) == 0:
 		return false
-	if _rules(ch) != "2024" and str(sp.get("source", "")) in NO_RITUALS_2014:
+	var src := str(sp.get("source", ""))
+	if _rules(ch) != "2024" and src in NO_RITUALS_2014 and not (src == "Warlock" and Effects.has_feature(ch, "Book of Ancient Secrets")):
 		return false
 	return sp.get("prepared", false) or str(sp.get("source", "")) == "Wizard"
 
@@ -3248,6 +3250,17 @@ static func set_next_roll(ch: Dictionary, mode: String) -> void:
 static func _rules(ch: Dictionary) -> String:
 	return Edition.of(ch)
 
+# 2024's saves with advantage whatever they're against (Duet's list, 2026-12-30, M5: only a reminder, as 2014's rightly are).
+# By the feature, so a character made or brought in before counts too. Gnomish Cunning not in a beast's shape: Wild Shape
+# keeps "class features; languages; and feats", not a species' traits.
+static func _always_adv(ch: Dictionary, ab: String, conds: Array) -> Array:
+	var out := []
+	if ab == "dex" and _rules(ch) == "2024" and Effects.has_feature(ch, "Danger Sense") and cant_act_of(conds) == "":  # "unless you have the Incapacitated condition"
+		out.append("Danger Sense")
+	if ab in ["int", "wis", "cha"] and Effects.has_feature(ch, "Gnomish Cunning") and shape(ch).is_empty():
+		out.append("Gnomish Cunning")
+	return out
+
 # What changes a d20 roll: kind "attack", "check" or "save"; ab the ability ("dex"…, or "").
 # {adv: [why…], dis: [why…], minus: n (2024 exhaustion), fail: why (a save that fails on its own)}.
 # kind "init" (initiative) counts as a DEX check, and 2024's Invisible gives it advantage.
@@ -3273,6 +3286,8 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", mor
 					break
 	adv.append_array(Effects.adv_for(ch, kind, ab))  # Rage: STR checks and saves
 	adv.append_array(ItemPlay.adv_for(ch, kind, ab))  # items in play: Haste's DEX saves, Growth's Strength
+	if kind == "save":
+		adv.append_array(_always_adv(ch, ab, conds))
 	if kind == "save" and ab == "" and defies_death(ch):  # a death save: the one with no ability
 		adv.append("Defy Death")
 	dis.append_array(ItemPlay.adv_for(ch, kind, ab, "dis"))  # Diminution's Strength

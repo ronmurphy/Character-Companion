@@ -70,7 +70,7 @@ func _once() -> void:
 		ok(y + "'s Empowered Evocation: INT on a wizard's evocation spell", int(_dmg(w).get("once", 0)) == 4 and str(_dmg(w).onceWhy) == "Empowered Evocation", _dmg(w))
 		ok("…not a sorcerer's, nor another school's", not _dmg(w, 1).has("once") and not _dmg(w, 2).has("once"))
 		w.spells[0]["item"] = {"key": "x"}
-		ok("…nor a wand's", not _dmg(w).has("once"))
+		ok("…a wand's too, of a spell on the wizard's list (the user's ruling, 2026-12-30)", int(_dmg(w).get("once", 0)) == 4, _dmg(w))
 
 func _potent() -> void:
 	var c14 := caster("Wizard", 6, "2014", ["Potent Cantrip"], [])

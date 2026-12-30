@@ -91,16 +91,18 @@ static func changes(ch: Dictionary, sp: Dictionary) -> Array:
 		return SrdSpells.RAYS.values().map(func(r): return str(r[1])).filter(func(x): return x in TYPES)
 	if SrdSpells.LAYERS.has(by):
 		return (SrdSpells.LAYERS[by] as Array).filter(func(x): return x in TYPES)
-	for ty in [str(U.dg(U.dg(sp, "computed"), "damage").get("type", U.dg(sp, "damage").get("type", ""))), str(SrdSpells.plus_of(ch, sp).get("type", ""))]:
+	for ty in [str(U.dg(U.dg(sp, "computed"), "damage").get("type", U.dg(sp, "damage").get("type", ""))), str(SrdSpells.plus_of(ch, sp).get("type", "")),
+			str(SrdSpells.second_of(ch, str(sp.get("name", "")), 0).get("type", ""))]:  # (Ice Knife's burst)
 		if ty.to_lower() in TYPES and not (ty.to_lower() in out):
 			out.append(ty.to_lower())
 	return out
 
-# A higher slot takes one creature more (2024's Twinned): "one additional creature for each spell slot level above 1".
+# A higher slot takes one creature more (2024's Twinned): "one additional creature for each spell slot level above 1",
+# or "up to three willing creatures (including yourself) for each spell slot level above 7" (Etherealness).
 static func _one_more(sp: Dictionary, y: String) -> bool:
 	var n := str(sp.get("name", ""))
 	return int(InApp.buff_of(n, y).get("up", 0)) > 0 or int(InApp.save_cond_in(sp, y).get("up", 0)) > 0 \
-		or RegEx.create_from_string("(?i)(?:additional|another|more) (?:\\w+ )?(?:creature|target|humanoid|beast)s?[^.]{0,30} for (?:each|every) (?:spell )?slot level above").search(str(sp.get("description", ""))) != null
+		or RegEx.create_from_string("(?i)(?:(?:additional|another|more) (?:\\w+ )?|up to \\w+ (?:willing )?)(?:creature|target|humanoid|beast)s?[^.]{0,30} for (?:each|every) (?:spell )?slot level above").search(str(sp.get("description", ""))) != null
 
 # 2014's Twinned, by name, where nothing in the data tells (the review, 2026-12-26: Tongues and Power Word Kill were
 # refused, Light and Wall of Stone taken): cast on one creature, with no attack, save, healing or "buff" of its own…

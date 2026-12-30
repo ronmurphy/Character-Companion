@@ -1482,6 +1482,13 @@ static func _mast_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, hold
 			_mast_push(net, s, m, up)
 		"Tumble":
 			_tumble(net, s, m, up)
+	if m.has("push"):  # Repelling Blast with Chill Touch and its kin (Mastery.clean): both, each said
+		var own := [str(s.mast_line), str(s.mast_said)]
+		s["mast_line"] = ""
+		s["mast_said"] = ""
+		_mast_push(net, s, m.push, up)
+		s["mast_line"] = " · ".join([own[0], str(s.mast_line)].filter(func(x): return x != ""))
+		s["mast_said"] = " · ".join([own[1], str(s.mast_said)].filter(func(x): return x != ""))
 
 # Topple: the creature's CON save, rolled once for this hit on the DM's device, and Prone on a failed one
 # (it's left alone if it was Prone already).
@@ -1576,7 +1583,7 @@ static func _mast_push(net, s: Dictionary, m: Dictionary, up: bool) -> void:
 
 # The DM's own call on the card: it stays up after all, it isn't pushed.
 static func _dm_mast(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control) -> void:
-	var m: Dictionary = s.mast
+	var m: Dictionary = s.mast.get("push", s.mast)
 	m["dm"] = not (m.get("fell", false) == true) if str(m.p) == "Topple" else not (m.get("dm", true) == true)
 	_mast_again(tree, t, net, s, holder)
 
@@ -1589,6 +1596,7 @@ static func _mast_again(tree: SceneTree, t: Dictionary, net, s: Dictionary, hold
 # That call's button, "" for none.
 static func _mast_word(s: Dictionary) -> String:
 	var m: Dictionary = s.get("mast", {}) if s.get("mast") is Dictionary else {}
+	m = m.get("push", m)
 	var o: Dictionary = s.options[s.pick]
 	if m.is_empty() or not o.get("on", false) or int(s.get("hp", 1)) <= 0 or str(s.get("mast_line", "")) == "":
 		return ""

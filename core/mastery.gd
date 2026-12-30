@@ -183,10 +183,11 @@ static func of_spell(name: String, year: String) -> Dictionary:
 	var x: Array = OF_SPELL.get(year, {}).get(name, [])
 	return {"p": x[0], "till": x[1], "spell": name, "ed": year} if x.size() else {}
 
-# The same from a message: only what it may be.
+# The same from a message: only what it may be. push: Repelling Blast's, beside what the cantrip leaves (Chill Touch).
 static func clean(m) -> Dictionary:
 	if m is Dictionary and m.has("spell"):
-		return of_spell(str(m.spell), str(m.get("ed", "")))
+		var own_ := of_spell(str(m.spell), str(m.get("ed", "")))
+		return own_.merged({"push": {"p": "Push", "mod": 0, "dc": 10}}) if own_.size() and m.get("push", false) == true else own_
 	if not (m is Dictionary) or not (str(m.get("p", "")) in ["Graze", "Push", "Sap", "Slow", "Topple", "Vex"] + NO_DAMAGE):
 		return {}
 	return {"p": str(m.p), "mod": clampi(int(U.num(m.get("mod"))), -5, 10), "dc": clampi(int(U.num(m.get("dc"))), 1, 30)}.merged({"any": true} if m.get("any", false) == true else {}).merged({"ed": "2024" if str(m.get("ed", "")) == "2024" else "2014"} if str(m.p) == "Burn" else {})
