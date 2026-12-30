@@ -8,6 +8,7 @@ const Edition := preload("res://core/edition.gd")
 const Effects := preload("res://core/effects.gd")
 const ItemRules := preload("res://core/item_rules.gd")
 const Mastery := preload("res://core/mastery.gd")
+const BeastHit := preload("res://core/beast_hit.gd")
 const ItemPlay := preload("res://core/item_play.gd")
 const Ammo := preload("res://core/ammo.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
@@ -1131,6 +1132,11 @@ static func compute(ch: Dictionary) -> Dictionary:
 					senses.append({"name": U.title(k), "value": v})
 			attacks = []
 			for a in bm.get("actions", []):
+				var pw := BeastHit.power(bm, a) if a is Dictionary else {}
+				if pw.size():  # a save in place of an attack roll (2024's Constrict, Web, Roar)
+					attacks.append({"name": str(a.name), "kind": "power", "toHit": null, "parts": [], "proficient": true, "damage": ("%s %s" % [pw.dice, str(pw.type).capitalize()]).strip_edges(),
+						"notes": "Range (%d)" % int(pw.feet) if int(pw.feet) > 10 else ("Reach" if int(pw.feet) > 5 else ""), "beast": bname, "power": pw})
+					continue
 				if not (a is Dictionary and a.has("hit") and a.get("dmg") is Array and (a.dmg as Array).size() and a.dmg[0] is Dictionary):
 					continue
 				var desc := str(a.get("desc", ""))
@@ -1148,6 +1154,9 @@ static func compute(ch: Dictionary) -> Dictionary:
 				# "… plus 7 (2d6) poison damage" (a Giant Spider's Bite): rolled with the hit, as a Flame Tongue's fire (ui/sheet.gd _rider_roll).
 				if a.dmg.size() > 1:
 					attacks[-1]["riders"] = a.dmg.slice(1).map(func(d): return {"name": str(a.name), "dice": str(d.get("dice", "")), "type": str(d.get("type", ""))})
+				var ps := BeastHit.rider(a)
+				if ps.size():
+					attacks[-1]["riders"] = attacks[-1].get("riders", []) + [ps]
 
 	return {
 		"level": level, "profBonus": pb, "abilities": abilities, "saves": saves, "checks": checks, "skills": skills, "passives": passives,

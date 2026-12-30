@@ -68,6 +68,7 @@ const Empower := preload("res://ui/empower.gd")
 const Maker := preload("res://core/maker.gd")
 const SaveEdge := preload("res://core/save_edge.gd")
 const Mastery := preload("res://core/mastery.gd")
+const BeastHit := preload("res://core/beast_hit.gd")
 const Gifts := preload("res://core/gifts.gd")
 const GearUse := preload("res://core/gear_use.gd")
 const ClassPlay := preload("res://core/class_play.gd")
@@ -2222,7 +2223,7 @@ func _attacks_card() -> Control:
 		if not first:
 			v.add_child(K.line(Color(t.text2, 0.18)))
 		first = false
-		var kind: String = {"weapon": "Weapon", "unarmed": "Melee", "spell": "Cantrip"}.get(a.kind, "")
+		var kind: String = {"weapon": "Weapon", "unarmed": "Melee", "spell": "Cantrip", "power": "%s save" % str(U.dg(a, "power").get("save", "")).to_upper()}.get(a.kind, "")
 		var note := str(a.get("notes", ""))
 		if a.has("ammo"):
 			kind = Ammo.with_words(a.ammo, Ammo.player_kind(a))  # (first: the line is cut short beside a Mastery)
@@ -2251,18 +2252,19 @@ func _attacks_card() -> Control:
 		if a.has("fist") and off:
 			name_col.add_child(K.HB(0, [_fist_tag(a)]))  # (beside those words it squeezed them)
 		var d20 := K.icon("d20", t.accent, 15)
-		var hit := K.P(t.roll_btn, K.HB(5, [d20, K.L(U.signed(a.toHit), t.fn, 17, t.text)]), [9, 5, 10, 5])
+		var hit := K.P(t.roll_btn, K.HB(5, [d20, K.L(U.signed(a.toHit) if not a.has("power") else "DC %d" % int(a.power.dc), t.fn, 17, t.text)]), [9, 5, 10, 5])
+		d20.visible = not a.has("power")  # (the DM's device rolls that save)
 		hit.custom_minimum_size.x = 72 * K.S  # same width for +2 and +11, so the column lines up
 		# The whole attack in one tap, as the rail and the turn strip's Attack › (the UI audit #3, the
 		# user's pick B, 2026-12-20: mockups/shots/app/ui-audit-03-attack-tap.jpg): the to-hit alone
 		# reached the DM only with a second tap, on the damage, and a forgotten one lost the attack.
 		K.on_tap(hit, rail_attack.bind(a))
-		_lockable(hit, "attack", d20, _beams(a), a)
+		_lockable(hit, "attack" if not a.has("power") else str(a.power.turn), d20 if not a.has("power") else null, _beams(a), a)
 		var dmg_parts := str(a.damage).strip_edges().split(" ", false, 1)
-		var dmg := K.VB(0, [K.L(dmg_parts[0], t.fn, 16, t.text, HORIZONTAL_ALIGNMENT_RIGHT),
+		var dmg := K.VB(0, [K.L(dmg_parts[0] if dmg_parts.size() else "", t.fn, 16, t.text, HORIZONTAL_ALIGNMENT_RIGHT),
 			K.L(dmg_parts[1].to_lower() if dmg_parts.size() > 1 else "", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_RIGHT)])
 		dmg.custom_minimum_size = Vector2(74, 0) * K.S
-		K.on_tap(dmg, _roll_damage.bind(a))
+		K.on_tap(dmg, _roll_damage.bind(a) if not a.has("power") else rail_attack.bind(a))
 		_lockable(dmg, "turn")
 		if a.kind != "spell":
 			K.on_hold(name_col, _pin_menu.bind("a:" + str(a.name), str(a.name)))
@@ -3435,6 +3437,9 @@ var _last_d20 := {}  # the last d20 roll, for 2024's Heroic Inspiration reroll
 # creature beside the one just hit, aimed at already: _cleave_ask). And "Throw", a flask of 2014's: the whole
 # action (ui/turn_ui.gd _gear_do asked for it already).
 func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
+	if a.has("power"):
+		await _beast_power(a)
+		return
 	if a.has("off"):  # a Sun Blade with no blade out (core/engine.gd)
 		_toast(str(a.name), str(a.off), "")
 		return
@@ -3474,6 +3479,8 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 			_table().use_reaction(false)  # (the card had spent it)
 		return
 	a = await _typed(a)
+	if a.has("beast") and not opp:
+		a = await _ran(a)
 	if a.is_empty():
 		if opp and _table() != null:
 			_table().use_reaction(false)
@@ -3580,6 +3587,62 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 		h[3].append(["A critical hit if it hits: it can't move and you're within 5 ft (its dice doubled)", t.accent])
 	_toast(a.name + at, h[3] + [[h[0], hit_col()], ["Damage: " + dm[0], dmg_col()]] + _rider_lines(rr, int(dm[1])) + am,
 		[[str(h[1]), hit_col()], [" / ", t.text2], [str(dm[1]) if dm.size() < 3 else "—", dmg_col()]] + _rider_right(rr))
+
+# A beast's charge or pounce (core/beast_hit.gd run): asked before the roll, since the app counts the feet walked and not
+# whether they went straight. Not when it can't have been: it's too big, or on this turn the token hasn't gone that far.
+# {} when the question is closed: no attack.
+func _ran(a: Dictionary) -> Dictionary:
+	var r := BeastHit.run(ch, a)
+	if r.is_empty():
+		return a
+	var net = _table()
+	if net != null and net.role != "":
+		var tu: Dictionary = net.my_turn()
+		var was := U.ag(tu, "from")
+		var now: Array = net._my_square()
+		if was.size() == 2 and now.size() == 2 and maxi(int(tu.get("moved", 0)), maxi(absi(int(now[0]) - int(was[0])), absi(int(now[1]) - int(was[1]))) * int(net.grid_feet())) < int(r.ft):
+			return a
+		if _too_big(str(r.get("size", "")), net.my_target()):
+			return a
+	var more := " and ".join(([("%s %s more" if str(r.do) == "extra" else "%s %s in all") % [str(r.dice), str(r.type)]] if str(r.dice) != "" else [])
+		+ (["a %s save, DC %d, or %s" % [str(r.rec.ab).to_upper(), int(r.rec.dc), " and ".join(r.rec.conds)]] if r.has("rec") else ([str(r.cond)] if r.has("cond") else [])))
+	var got := await _ask_type(str(a.name), ["yes", "no"], "", {"yes": "Yes", "no": "No"}, "after a %d ft run?" % int(r.ft),
+		"%d ft or more straight at it, just before this. A hit is then %s%s." % [int(r.ft), more, " (%s or smaller)" % r.size if r.has("size") else ""])
+	if got == "":
+		return {}
+	return BeastHit.charged(a, r) if got == "yes" else a
+
+# Whether the one aimed at is known to be bigger than size ("Medium"): as it is now, Enlarge and the like in it.
+func _too_big(size: String, tg: Dictionary) -> bool:
+	return size != "" and not tg.is_empty() and load("res://core/footing.gd").rank(_table(), tg) > load("res://core/grapple.gd").size_rank(size)
+
+# What a beast does with a save in place of an attack roll (core/beast_hit.gd power: 2024's Constrict, Web, Roar): who, its
+# dice, and the save on the DM's device, as a spell's. Closed on the way: nothing spent.
+func _beast_power(a: Dictionary) -> void:
+	var p: Dictionary = a.power
+	if _blocked(str(p.turn), 0, a):
+		return
+	var at := await _aim_first(str(a.name), int(p.feet))
+	if at == "-" or not is_inside_tree() or _blocked(str(p.turn), 0, a):
+		return
+	var tg: Dictionary = _table().my_target().duplicate() if _to_dm() else {}
+	if _too_big(str(p.size), tg):
+		_toast(str(a.name), "%s is too big: %s or smaller." % [_cap(str(tg.get("name", "it"))), str(p.size)], "")
+		return
+	var r: Array = await _roll_text_real(str(p.dice), "%s damage" % a.name, true) if str(p.dice) != "" else ["", 0]
+	if r.is_empty() or not is_inside_tree():
+		return
+	if str(p.turn) != "turn":
+		_turn_used("whole" if str(p.turn) == "action" else "attack", a)
+	var dmg := "%s %s" % [r[0], p.type]
+	var on := " and ".join((["the damage"] if str(p.dice) != "" else []) + p.cond) + (" (%s)" % p.note if str(p.note) != "" else "")
+	var lines := [["Damage: " + dmg, dmg_col()]] if str(p.dice) != "" else []
+	lines.append(["A %s save, DC %d%s, or %s" % [str(p.save).to_upper(), int(p.dc), ", if it's %s or smaller" % p.size if str(p.size) != "" else "", on], t.text2])
+	if str(p.again).begins_with("Recharge"):
+		lines.append(["%s: a d6 as each of your turns starts brings it back" % p.again, t.text2])
+	_toast(str(a.name) + at, lines, [[str(r[1]), dmg_col()]] if str(p.dice) != "" else "")
+	_send_attack("%s's %s" % [a.beast, a.name], null, false, int(r[1]), str(p.type), true, {"save_ab": str(p.save), "dc": int(p.dc), "half": p.half, "cond": p.cond, "cond_note": str(p.note),
+		"till": str(p.till), "aim": tg, "rolls": [CombatLog.roll("damage", dmg)] if str(p.dice) != "" else []})
 
 # A cantrip on the rail with a type to pick each time (2024's Sorcerous Burst), asked as its cast asks it: its damage
 # is that type's, with Elemental Affinity when it's theirs (the review, 2026-12-25: it went to the DM with no type,
@@ -4810,7 +4873,7 @@ func _rider_roll(a: Dictionary, crit: bool, mode := "?", nat := true) -> Diction
 		label = str(rd.name) if label == "" else label  # True Strike's
 		if rd.get("save") is Dictionary:  # its own save: once the DM's device says it hit
 			var sv: Dictionary = rd.save
-			var does := "a %s save, DC %d, or %s %s and %s" % [str(sv.save_ab).to_upper(), int(sv.dc), now.dice, rd.type, " and ".join(sv.cond).to_lower()]
+			var does := "a %s save, DC %d, or %s%s" % [str(sv.save_ab).to_upper(), int(sv.dc), " and ".join(["%s %s" % [now.dice, rd.type]] + U.ag(sv, "cond")).to_lower(), " (half on a success)" if sv.get("half", false) else ""]
 			if _dm_hears():
 				_strike_wait.append({"strike": label, "name": str(a.name), "d": {"dice": now.dice, "type": rd.type, "save": sv, "item": rd.id}, "crit": false, "turn": "", "ms": Time.get_ticks_msec(), "seen": _smite_seen(net), "tg": net.my_target().duplicate()})
 				_hear(net, _verdicts)

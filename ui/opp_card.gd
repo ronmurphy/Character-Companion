@@ -109,7 +109,7 @@ func _rows(tree: SceneTree) -> Array:
 	if sh == null:
 		return out
 	for a in sh.s.get("attacks", []):
-		if str(a.get("kind", "")) == "spell" or TargetPick.attack_reach(a) > 10:
+		if str(a.get("kind", "")) in ["spell", "power"] or TargetPick.attack_reach(a) > 10:
 			continue  # a bow or a spell: not an opportunity attack
 		var line := ("+%d to hit" % int(a.toHit)) if int(a.toHit) >= 0 else ("%d to hit" % int(a.toHit))
 		if str(a.get("damage", "")).strip_edges() != "":

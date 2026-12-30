@@ -2805,6 +2805,8 @@ static func _put_on(net, tk: Dictionary, p: Dictionary, to_id: String, hit_id: S
 		var op := {"op": "cond", "id": to_id, "n": str(c), "on": true, "uid": hit_id, "who": str(tk.get("id", ""))}
 		if again:
 			op["quiet"] = true
+		if int(p.get("feet", 0)) > 0:  # a druid's beast's: its token has no stat block to say how far it holds
+			op["gap"] = maxi(1, int(p.feet) / maxi(1, int(net.grid_feet())))
 		if c != "Prone":
 			if int(p.get("left", 0)) > 0:
 				op["left"] = int(p.left) + (1 if int(p.left) == 1 and str(net.fight.get("cur", "")) == to_id else 0)  # hit on its own turn: not this one's end

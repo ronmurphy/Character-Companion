@@ -572,7 +572,7 @@ func _rail_action(pk: Dictionary, s: Dictionary) -> Control:
 		name = str(pk.a.name)
 		if pk.a.has("ammo"):
 			left = "+%d" % int(pk.a.ammo.plus) if int(pk.a.ammo.plus) > 0 else "Slaying"  # the arrow picked (ui/sheet.gd ammo_row)
-		bits.append([U.signed(pk.a.toHit), hit_c])
+		bits.append([U.signed(pk.a.toHit) if not pk.a.has("power") else "DC %d" % int(pk.a.power.dc), hit_c])
 		bits.append([str(pk.a.damage).get_slice(" ", 0), dmg_c])
 	else:
 		var sp: Dictionary = s.spells[pk.i]

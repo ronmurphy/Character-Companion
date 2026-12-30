@@ -4915,6 +4915,8 @@ func _attack_list(weapons := false) -> void:
 	if sh != null:
 		for a in sh.s.get("attacks", []):
 			var why: String = net.act_block("attack", sh._beams(a), a) if not a.has("off") else ""
+			if a.has("power"):  # a beast's Constrict or Web: an action of its own, not an attack
+				why = net.act_block(str(a.power.turn), 0, a) if not weapons else "Haste's attack is one weapon attack."
 			if weapons and str(a.get("kind", "")) == "spell":
 				why = HASTE_WEAPON
 			if why != "":
@@ -4930,7 +4932,7 @@ func _attack_list(weapons := false) -> void:
 				_close_pop()
 				sh.rail_attack(x)
 			var amw: String = Ammo.mine_words(sh.ch, a) if not a.has("ammo") else Ammo.with_words(a.ammo, Ammo.player_kind(a))  # "19 arrows", when the DM counts them
-			flow.add_child(_chip("%s · %s%s" % [str(a.name), ("+%d" if int(a.toHit) >= 0 else "%d") % int(a.toHit), (" · " + amw) if amw != "" else ""], go.bind(a), true, 14))
+			flow.add_child(_chip("%s · %s%s" % [str(a.name), "DC %d" % int(a.power.dc) if a.has("power") else ("+%d" if int(a.toHit) >= 0 else "%d") % int(a.toHit), (" · " + amw) if amw != "" else ""], go.bind(a), true, 14))
 			var shoots: String = Ammo.player_kind(a)  # its magic arrows (ui/sheet.gd ammo_row): once for two bows
 			if shoots != "" and not arrows.has(shoots):
 				var row: Control = sh.ammo_row(a, func():
