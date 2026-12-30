@@ -2,7 +2,7 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1603 rules: 1229 done, 222 at the table (nothing to build), 152 left. 88% done.**
+**1603 rules: 1231 done, 222 at the table (nothing to build), 150 left. 89% done.**
 
 ## What's left, the ones a table meets most first
 
@@ -47,7 +47,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Polymorph** (partly, large, with: beast shape): The save and words are right; a player (or a creature) made a beast doesn't get its stat block, attacks, hit points and token: open the Wild Shape list by CR for whoever it's cast on, no use spent, and end it at 0 HP (2014) or no temporary HP (2024). [spells-4](srd/spells-4.md)
 - [ ] **Wall of Fire** (partly, large, with: wall on the map): Everyone it appears on is ticked now, not one; the players too, each with their own save (2026-12-27); still lacking: the line or ring placed and drawn on the map. [spells-4](srd/spells-4.md)
 
-### Rare (117)
+### Rare (115)
 
 - [ ] **After level 20: a feat for every 30,000 XP (the DM may)** (missing, small): Nothing counts 30,000 XP steps above 355,000 or offers the feat. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Traits, ideals, bonds, flaws, with the Acolyte's tables** (missing, small, with: character details): The Notes pages are there; no tables to roll or pick traits, ideals, bonds and flaws from (the Acolyte's are the only ones in the free rules). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
@@ -65,12 +65,10 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **…for 1 hour, 8, 24; until damage or a shake** (partly, small, with: call lengths): 1 minute and 1 hour end by themselves; still no 8 or 24 hours, and "Damage ends it" shows only for a spell, not for a poison typed in (Essence of Ether, Torpor). [12-dms-part](srd/12-dms-part.md)
 - [ ] **Prolonged: Frightened, Incapacitated or Stunned for 1d10 minutes** (partly, small, with: call lengths): All three conditions can be called and end after a minute or an hour; there's no 1d10 minutes, rolled as it's sent (the monsters' powers have it: core/monster_saves.gd:463). [12-dms-part](srd/12-dms-part.md)
 - [ ] **Amulet of the Planes** (partly, small, with: a check before an item casts): Plane Shift is cast at once: the DC 15 Intelligence check (2024 Arcana) before it is only a note; roll it, and a failure sends them somewhere random. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Ioun Stone, Regeneration: 15 hit points an hour** (missing, small, with: healing by the clock): No 15 hit points for each hour of the DM's clock or of a rest. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Luck Blade, Luck: a reroll a dawn** (missing, small, with: item on the reroll card): No Luck Blade on the reroll card: one reroll a dawn of an attack, check or save (2024 only a failed one). [13-magic-items](srd/13-magic-items.md)
 - [ ] **Necklace of Prayer Beads: the spells, your own DC, each once a dawn** (partly, small): Every necklace has one of each bead: which 1d4 + 2 beads it has, some the same, isn't rolled or picked. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Quarterstaff of the Acrobat: + 2, Acrobatics, + 5 AC as a reaction, thrown 30/120** (partly, small, with: item reaction on a hit): No +5 AC as a reaction on the hit's card (core/reactions.gd), once a rest; its green light isn't a light either. [13-magic-items](srd/13-magic-items.md)
 - [ ] **… what it gives while worn: 2014 fire resists, air and the rest once an elemental is slain; 2024 resist lightning or acid, immune to fire, fly, swim 60** (partly, small, with: elemental ring, worn): 2014's others (resist lightning or acid, immune to fire, fly, swim) come once you've helped slay an elemental of the ring's plane: nothing marks that it's been done, so nothing gives them. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Ring of Regeneration: 1d6 each 10 minutes** (missing, small, with: healing by the clock): No 1d6 hit points for each 10 minutes of the DM's clock or of a rest. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Rod of Lordly Might: a + 3 mace, battleaxe, spear; a flaming blade** (partly, small, with: item lights): The forms work; going straight from one button to another takes a bonus action more (by way of the mace), and the fiery blade's 40 and 40 ft isn't a light. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Staff of Charming: an enchantment's failed save succeeds, once a dawn; turned back** (missing, small, with: item on the reroll card): The Staff of Charming isn't on a failed save's card (an enchantment that targets only you, once a dawn); turning it back for a charge can be words. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Staff of Thunder and Lightning: 2d6 lightning, DC 17 or Stunned on a hit; 9d6 line; 2d6 burst; each once a dawn** (partly, small, with: item powers): 2014's fifth, Lightning Strike and Thunderclap at once with one action, neither's daily use spent, isn't one tap. [13-magic-items](srd/13-magic-items.md)
@@ -188,7 +186,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - attached: 2
 - beast shape: 2
 - call lengths: 2
-- healing by the clock: 2
 - initiative: 2
 - item hit powers: 2
 - stored spells: 2
@@ -1052,7 +1049,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [13. Magic items: the rules, the list, A to Z, sentient items, the artifact](srd/13-magic-items.md)
 
-253 done, 57 at the table, 42 left.
+255 done, 57 at the table, 40 left.
 
 - [ ] Potions: or to give another creature
 - [ ] Crafting: tools, days, cost; helpers
@@ -1073,13 +1070,11 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Helm of Brilliance: a ruby's fire resistance, an opal's flaming weapon (1d6 fire), a diamond's light
 - [ ] Holy Avenger: advantage on saves against magic, friends within 10 ft (30 at paladin 17) too
 - [ ] Ioun Stone, Absorption: a reaction, 20 levels (Greater: 2014 50, 2024 20)
-- [ ] Ioun Stone, Regeneration: 15 hit points an hour
 - [ ] Ioun Stone, Reserve: 3 spell levels (2024 4)
 - [ ] Luck Blade, Luck: a reroll a dawn
 - [ ] Necklace of Prayer Beads: the spells, your own DC, each once a dawn
 - [ ] Quarterstaff of the Acrobat: + 2, Acrobatics, + 5 AC as a reaction, thrown 30/120
 - [ ] … what it gives while worn: 2014 fire resists, air and the rest once an elemental is slain; 2024 resist lightning or acid, immune to fire, fly, swim 60
-- [ ] Ring of Regeneration: 1d6 each 10 minutes
 - [ ] … Lightning Spheres (2 charges), Shooting Stars (5d4, DC 15; 2014 fire, 2024 radiant)
 - [ ] Ring of Spell Storing: 5 levels
 - [ ] Rod of Absorption: a reaction, 50 levels, slots from them
@@ -1210,6 +1205,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Holy Avenger: + 3; 2d10 radiant on a fiend or undead
 - [x] Horn of Blasting: 30 ft cone, CON DC 15, 5d6 (2024 5d8) thunder and Deafened, half; 20% it explodes, 10d6
 - [x] Ioun Stone, Awareness: 2014 never surprised; 2024 advantage on initiative and Perception
+- [x] Ioun Stone, Regeneration: 15 hit points an hour
 - [x] Ioun Stones, the six scores, 20 at most
 - [x] Ioun Stones, Mastery + 1 proficiency, Protection + 1 AC
 - [x] Iron Bands (of Binding): a roll with DEX and proficiency, Restrained; STR DC 20
@@ -1275,6 +1271,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Ring of Invisibility: by year what ends it
 - [x] Ring of Jumping: Jump on you
 - [x] Ring of Protection: + 1 AC and saves
+- [x] Ring of Regeneration: 1d6 each 10 minutes
 - [x] Ring of Resistance: one of ten types
 - [x] Ring of Shooting Stars: three spells
 - [x] Ring of Spell Turning: advantage

@@ -7476,9 +7476,9 @@ func _finish_short_rest(st: Dictionary) -> void:
 	_toast("Short rest", lines, "")
 	_rest_asks(false)
 
-# What a rest brought by a class feature (core/play.gd short_rest), not an item's charges.
+# What a rest brought by a class feature or regeneration (core/play.gd short_rest), not an item's charges.
 static func _class_got(x) -> bool:
-	return str(x).begins_with("Sorcerous Restoration")
+	return str(x).begins_with("Sorcerous Restoration") or (str(x).contains("Regeneration") and str(x).contains(": +") and str(x).contains(" HP"))
 
 func _do_rest(long: bool, holder: Control, anyway := false) -> void:
 	if _rest_stopped(long):

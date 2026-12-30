@@ -1533,7 +1533,69 @@ static func short_rest(ch: Dictionary) -> Array:
 	Effects.rest(ch, false)
 	ItemPlay.rest(ch, false)  # what lasts an hour or less, and the switches
 	_rest_conc(ch, false)
-	return short_benefits(ch)
+	var reg := [] if Clock.used(ch) else regen_for(ch, 3600).map(func(h):
+		return "%s: +%d HP%s" % [h.name, int(h.got), " (%s)" % str(h.dice).get_slice(" =", 0) if str(h.get("dice", "")) != "" else ""])
+	return reg + short_benefits(ch)
+
+# Worn and attuned items that regenerate hit points over time while you have at least 1 hit point
+# (SRD 5.1 pages 227, 237; SRD 5.2.1 pages 228, 238): Ring of Regeneration (1d6 every 10 minutes) and
+# Ioun Stone of Regeneration (15 at the end of each hour). Off while merged into a Wild Shape beast.
+static func regen_items(ch: Dictionary) -> Array:
+	if ItemRules.merged(ch):
+		return []
+	var seen := {}
+	var out := []
+	for it in U.ag(ch, "items"):
+		if not (it is Dictionary) or int(U.num(it.get("quantity", 1))) <= 0 or not U.truthy(it.get("equipped")):
+			continue
+		if U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
+			continue
+		var n := str(it.get("name", "")).strip_edges().to_lower()
+		if n == "ring of regeneration" and not seen.has("ring"):
+			seen["ring"] = true
+			out.append({"key": "ring", "name": str(it.name), "secs": 600, "dice": 6, "flat": 0})
+		elif n.begins_with("ioun stone") and n.contains("regeneration") and not seen.has("ioun"):
+			seen["ioun"] = true
+			out.append({"key": "ioun", "name": str(it.name), "secs": 3600, "dice": 0, "flat": 15})
+	return out
+
+# Heal `ticks` elapsed intervals of one regeneration item `r`, if alive with at least 1 HP and hurt.
+static func regen_step(ch: Dictionary, r: Dictionary, ticks: int) -> Dictionary:
+	if ticks <= 0 or heal_blocked(ch) != "":
+		return {}
+	var hp0: Dictionary = Rules.compute(ch).hitPoints
+	var dmg0 := int(U.num(_state(ch).get("damage")))
+	if int(hp0.current) < 1 or dmg0 <= 0:
+		return {}
+	var rolled := 0
+	var dice := ""
+	if int(r.flat) > 0:
+		var used := mini(ticks, ceili(float(dmg0) / float(r.flat)))
+		rolled = used * int(r.flat)
+	elif int(r.dice) > 0:
+		var maxed := ItemPlay.max_heal(ch) != ""
+		var rolls := []
+		for i in ticks:
+			if rolled >= dmg0:
+				break
+			var d := int(r.dice) if maxed else randi_range(1, int(r.dice))
+			rolls.append(d)
+			rolled += d
+		dice = "%dd%d (%s) = %d%s" % [rolls.size(), int(r.dice), ", ".join(rolls.map(func(v): return str(v))), rolled, "; Beacon of Hope: the most" if maxed else ""]
+	if rolled <= 0:
+		return {}
+	heal(ch, rolled)
+	var hp: Dictionary = Rules.compute(ch).hitPoints
+	var got := dmg0 - int(U.num(_state(ch).get("damage")))
+	return {"name": str(r.name), "got": got, "rolled": rolled, "dice": dice, "hp": int(hp.current), "hp_max": int(hp.max)} if got > 0 else {}
+
+static func regen_for(ch: Dictionary, secs: int) -> Array:
+	var out := []
+	for r in regen_items(ch):
+		var h := regen_step(ch, r, secs / int(r.secs))
+		if not h.is_empty():
+			out.append(h)
+	return out
 
 # 2024's Prayer of Healing on this character: "the benefits of a Short Rest", once until a Long Rest (its Hit Dice
 # are asked on the sheet: ui/sheet.gd hit_dice_now). False: had already, so it does nothing.
@@ -1567,6 +1629,7 @@ static func short_benefits(ch: Dictionary) -> Array:
 static func long_rest(ch: Dictionary) -> Array:
 	_state(ch).erase("healSpent")
 	_state(ch).erase("drained")
+	_state(ch).erase("clkRegen")  # (core/clock.gd regen_back)
 	drop_inspired(ch)  # a bard's die (inspired)
 	_help_rest(ch)
 	Effects.rest(ch, true)

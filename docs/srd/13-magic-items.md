@@ -189,7 +189,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Instant Fortress: 2014 DEX DC 15, 10d10, half | p. 226–227 | p. 227 | |  | at the table |
 | Ioun Stone, Awareness: 2014 never surprised; 2024 advantage on initiative and Perception | p. 227 | p. 227 | 2014 `core/effects.gd no_surprise`; 2024 `WORN` | magic_items | **fixed** |
 | Ioun Stone, Absorption: a reaction, 20 levels (Greater: 2014 50, 2024 20) | p. 227 | p. 227 | The words only |  | **missing**: No reaction on a spell aimed only at you that cancels it, and no count of the levels it has left. [M · rare · absorb a spell] |
-| Ioun Stone, Regeneration: 15 hit points an hour | p. 227 | p. 228 | The words only |  | **missing**: No 15 hit points for each hour of the DM's clock or of a rest. [S · rare · healing by the clock] |
+| Ioun Stone, Regeneration: 15 hit points an hour | p. 227 | p. 228 | 15 hit points for each hour of the DM's game clock (`core/clock.gd regen_tick`, `core/table_net.gd _clock_tick`), or on a short rest without it (`core/play.gd short_rest`, `regen_items`), while worn, attuned and at 1 hit point or more | regen_clock | **fixed** |
 | Ioun Stone, Reserve: 3 spell levels (2024 4) | p. 227 | p. 228 | The words only |  | **missing**: No spells put in the stone (3 levels, 2024 4) and cast from it. [L · rare · stored spells] |
 | Ioun Stone, Sustenance | p. 227 | p. 228 | |  | at the table |
 | Ioun Stones, the six scores, 20 at most | p. 227 | p. 227–228 | Both years | magic_items | **fixed** |
@@ -272,7 +272,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Ring of Jumping: Jump on you | p. 236 | p. 238 | 2014 a bonus action, 2024 an action | magic_items | **fixed** |
 | Ring of Mind Shielding | p. 236 | p. 238 | Text | | at the table |
 | Ring of Protection: + 1 AC and saves | p. 237 | p. 238 | `mods` | | right, no check |
-| Ring of Regeneration: 1d6 each 10 minutes | p. 237 | p. 238 | Text: nothing on a rest or by the clock |  | **missing**: No 1d6 hit points for each 10 minutes of the DM's clock or of a rest. [S · rare · healing by the clock] |
+| Ring of Regeneration: 1d6 each 10 minutes | p. 237 | p. 238 | 1d6 hit points for each 10 minutes of the DM's game clock (`core/clock.gd regen_tick`, `core/table_net.gd _clock_tick`), or 6d6 on a short rest without it (`core/play.gd short_rest`, `regen_items`), while worn, attuned and at 1 hit point or more | regen_clock | **fixed** |
 | Ring of Resistance: one of ten types | p. 237 | p. 238 | `core/item_rules.gd PICKS`, all ten | item_rules | right |
 | Ring of Shooting Stars: three spells | p. 237 | p. 238 | `core/item_spells.gd` | | right, no check |
 | … Lightning Spheres (2 charges), Shooting Stars (5d4, DC 15; 2014 fire, 2024 radiant) | p. 237 | p. 238–239 | The charges are its card's Use; the damage and the save are text | magic_items | **partly**: The charges go, no more: Shooting Stars needs its 15-ft cubes with 5d4 and a DEX DC 15 sent to the DM, Lightning Spheres their damage by how many. [M · rare · item powers] |

@@ -151,13 +151,16 @@ static func _clk(ch: Dictionary, c: Dictionary) -> Dictionary:
 	was = was.filter(func(x): return str(x.get("id", "")) != str(c.id))
 	if k is Dictionary and k.get("t") is Dictionary:
 		k["back"] = ch.state.clkBack if ch.state.get("clkBack") is Array else []
+		k["rback"] = ch.state.clkRegen if ch.state.get("clkRegen") is Array else []
 		was.append(k)
 	if was.is_empty():
 		ch.state.erase("clkWas")
 	else:
 		ch.state["clkWas"] = was.slice(-CLOCKS_KEPT)
 	ch.state["clkBack"] = mine.get("back", [])
+	ch.state["clkRegen"] = mine.get("rback", [])
 	mine.erase("back")
+	mine.erase("rback")
 	ch.state["clk"] = mine
 	return mine
 
@@ -167,19 +170,31 @@ const CLOCKS_KEPT := 3
 # to keep on the device: what began or ended, or the clock moved on while something runs.
 static func stamp(ch: Dictionary, c: Dictionary, fighting := false) -> bool:
 	var run := running(ch, fighting)
-	if run.is_empty() and not (ch.get("state") is Dictionary and ch.state.has("clk")):
+	var reg: Array = load("res://core/play.gd").regen_items(ch)
+	if run.is_empty() and reg.is_empty() and not (ch.get("state") is Dictionary and ch.state.has("clk")):
 		return false
 	var k := _clk(ch, c)
 	var e := int(c.e)
 	var t := {}
 	for r in run:
 		t[r.k] = mini(e, int(U.num(k.t.get(r.k, e))))  # (the DM took time back: it began now at the latest)
-	var same: bool = k.get("on") == c.on and t.size() == k.t.size() and t.keys().all(func(x): return k.t.has(x)) and (t.is_empty() or int(U.num(k.get("e", -1))) == e)
+	var rg_was: Dictionary = k.get("regen", {}) if k.get("regen") is Dictionary else {}
+	var rg := {}
+	for r in reg:
+		rg[r.key] = mini(e, int(U.num(rg_was.get(r.key, e))))
+	var same: bool = k.get("on") == c.on and t.size() == k.t.size() and t.keys().all(func(x): return k.t.has(x)) \
+		and rg.size() == rg_was.size() and rg.keys().all(func(x): return rg_was.has(x)) \
+		and ((t.is_empty() and rg.is_empty()) or int(U.num(k.get("e", -1))) == e)
 	for x in ch.state.get("clkWas", []):
 		for y in x.t.keys():
 			if not t.has(y):
 				x.t.erase(y)  # over since: another Rage isn't that one
+		if x.get("regen") is Dictionary:
+			for y in x.regen.keys():
+				if not rg.has(y):
+					x.regen.erase(y)
 	k["t"] = t
+	k["regen"] = rg
 	k["on"] = c.on
 	k["e"] = e
 	return not same
@@ -239,6 +254,8 @@ static func run_out(ch: Dictionary, c: Dictionary, fighting := false) -> Array:
 	for r in due:  # wings folded by the clock: their wait began then, not now
 		if str(r.k).begins_with("item:sw:"):
 			k.t["item:wait:" + str(r.k).trim_prefix("item:sw:")] = int(at[r.k]) + int(r.s)
+		elif str(r.what) == "stable":
+			r["woke"] = int(at[r.k]) + int(r.s)
 	if not (ch.state.get("clkBack") is Array):
 		ch.state["clkBack"] = []
 	due = _once(due)
@@ -263,6 +280,68 @@ static func time_back(ch: Dictionary, c: Dictionary) -> Array:
 	while st.get("clkBack") is Array and not st.clkBack.is_empty() and _later(st.clkBack[-1], c):
 		out.append_array(_restore(ch, st.clkBack.pop_back(), {}))
 	return out
+
+# Regeneration items (Ring of Regeneration: 1d6 each 10 min; Ioun Stone of Regeneration: 15 each hour)
+# as the clock advances to c.e. woke_at: the second a stable character came to with 1 HP during this step.
+static func regen_tick(ch: Dictionary, c: Dictionary, woke_at := -1) -> Array:
+	stamp(ch, c)
+	if not (ch.get("state") is Dictionary) or not (ch.state.get("clk") is Dictionary):
+		return []
+	var k: Dictionary = ch.state.clk
+	var rg: Dictionary = k.get("regen", {}) if k.get("regen") is Dictionary else {}
+	if rg.is_empty():
+		return []
+	var Play = load("res://core/play.gd")
+	var e := int(c.e)
+	var before := {}
+	var healed := []
+	var total_got := 0
+	for r in Play.regen_items(ch):
+		var t0 := int(U.num(rg.get(r.key, e)))
+		var step := int(r.secs)
+		if e - t0 < step:
+			continue
+		before[r.key] = t0
+		var ticks := 0
+		if woke_at > t0:
+			ticks = maxi(0, e - woke_at) / step
+			rg[r.key] = mini(e, woke_at + ticks * step)
+		else:
+			ticks = (e - t0) / step
+			rg[r.key] = t0 + ticks * step
+		if ticks > 0:
+			var h: Dictionary = Play.regen_step(ch, r, ticks)
+			if not h.is_empty():
+				healed.append(h)
+				total_got += int(h.got)
+	if total_got > 0:
+		if not (ch.state.get("clkRegen") is Array):
+			ch.state["clkRegen"] = []
+		ch.state.clkRegen.append({"e": e, "g": int(c.get("g", c.e)), "f": str(c.get("f", "")), "regen": before, "healed": total_got})
+		while ch.state.clkRegen.size() > 6:
+			ch.state.clkRegen.pop_front()
+	return healed
+
+# The DM took time back: undo hit points regenerated after c.e and restore the items' anchors. Hit since: 1 is
+# left (it knocks nobody out). A long rest since: nothing to give back (core/play.gd long_rest).
+static func regen_back(ch: Dictionary, c: Dictionary) -> int:
+	var st = ch.get("state")
+	if not (st is Dictionary) or not (st.get("clk") is Dictionary) or str(st.clk.get("id", "")) != str(c.id):
+		return 0
+	var undone := 0
+	var hp_max := -1
+	while st.get("clkRegen") is Array and not st.clkRegen.is_empty() and _later(st.clkRegen[-1], c):
+		var was: Dictionary = st.clkRegen.pop_back()
+		var n := int(U.num(was.get("healed")))
+		if n > 0:
+			if hp_max < 0:
+				hp_max = int(load("res://core/engine.gd").compute(ch).hitPoints.max)
+			var d := int(U.num(st.get("damage")))
+			st["damage"] = clampi(d + n, d, maxi(d, hp_max - 1))
+			undone += int(st.damage) - d
+		if st.clk.get("regen") is Dictionary and was.get("regen") is Dictionary:
+			st.clk.regen.merge(was.regen, true)
+	return undone
 
 # "Keep it" on the message: the last ones to run out are on again, their time from now (round: their
 # fight's, for what counts its rounds).

@@ -1403,10 +1403,16 @@ func _clock_tick() -> void:
 		burns = {}
 	var news := Clock.stamp(ch, c, fighting)
 	var back := Clock.time_back(ch, c)
+	var rback := Clock.regen_back(ch, c)
 	var over := Clock.run_out(ch, c, fighting)
+	var woke := -1
+	for r in over:
+		if str(r.what) == "stable":
+			woke = int(r.get("woke", int(c.e)))
+	var healed := Clock.regen_tick(ch, c, woke)
 	_light_after(burns)
 	_light_ages()
-	if back.is_empty() and over.is_empty():
+	if back.is_empty() and rback <= 0 and over.is_empty() and healed.is_empty():
 		if news:
 			_saved()  # when it began, and the time by now: kept if the app is closed
 		return
@@ -1420,6 +1426,12 @@ func _clock_tick() -> void:
 	if over.size():
 		var one: bool = over.size() == 1
 		say("time_up", "Time's up: %s ended%s." % [" and ".join(over.map(func(r): return str(r.name))), (" after " + Clock.long(int(over[0].s))) if one else ""], 12.0)
+	if healed.size():
+		for h in healed:
+			var rl: Array = [load("res://ui/combat_log.gd").roll("healing", str(h.dice))] if str(h.get("dice", "")) != "" else []
+			heal_said(str(h.name), int(h.rolled), int(h.hp), int(h.hp_max), int(h.got), [], false, rl)
+		if back.is_empty() and over.is_empty() and woke < 0:
+			say("time_heal", "%s (now %d / %d HP)." % [", ".join(healed.map(func(h): return "%s: +%d HP" % [h.name, int(h.got)])), int(healed[-1].hp), int(healed[-1].hp_max)], 7.0)
 	_clock_told()
 
 # The minutes left of my lights, shown on the sheet's row and on the map's Light button: drawn again as they change.
