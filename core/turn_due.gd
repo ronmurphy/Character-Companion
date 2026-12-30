@@ -8,6 +8,9 @@
 #     "regen": id, n, hp, max, stopped
 #     "area":  h {name, dice, type}, burns, list: [{id, dev, name, far, on}] (an aura, a barbed hide)
 #     "ask":   id (whose), h (core/monster_saves.gd near_start), list: the one whose turn it is: a ghast's Stench
+#       zone: true for a monster's spell that lasts (_zoned: core/monster_zones.gd), at "start", or "end" of the turn that's over;
+#       one with no save (Wall of Fire's later turns) is an "area" of that one
+#     "drift": id (whose), z: 2014's Cloudkill moves on as its caster's turn starts
 #     "gulp":  id, h, list: [{id, name}] whom it holds (a toad's Swallow, which asks for no save)
 #     "don":   id, on: a shield to put on or take off with this turn's action (core/don.gd), as its player asked last turn
 #     "nap":   id, c (2024's Sleep on it, the condition), ab, dc, heavy: the save again as its next turn ends
@@ -33,6 +36,7 @@ const Monsters := preload("res://core/monsters.gd")
 const Walls := preload("res://core/walls.gd")
 const Don := preload("res://core/don.gd")
 const Lasting := preload("res://core/lasting.gd")
+const Zones := preload("res://core/monster_zones.gd")
 const U := preload("res://core/util.gd")
 # On a creature whose Regeneration was stopped by damage (its fight entry, the DM's alone): through its next turn.
 const NO_REGEN := "No Regeneration"
@@ -139,9 +143,9 @@ static func rows(net, hide := {}) -> Array:
 	var last: Dictionary = net.fight.last if net.fight.get("last") is Dictionary else {}
 	if net.is_dm() and str(last.get("t", now)) != now:
 		for r in _turn(net, Fight.entry(net.fight, str(last.id)), str(last.t), hide):
-			if r.at == "end" and r.kind in ["harm", "area", "nap", "save"] and (not r.has("did") or str(r.did.get("on", "")) == now):
+			if r.at == "end" and (r.kind in ["harm", "area", "nap", "save"] or r.has("zone")) and (not r.has("did") or str(r.did.get("on", "")) == now):
 				r["late"] = true
-				if not r.has("did"):
+				if not r.has("did") and not r.has("zone"):
 					r.text = "%s, not rolled yet." % str(r.text).get_slice(" as ", 0).trim_suffix(".")
 				r.lead = "%s's turn is over. %s" % [Reminders.short_name(str(Fight.entry(net.fight, str(last.id)).get("name", "?"))), r.lead]
 				out.append(r)
@@ -175,6 +179,8 @@ static func _turn(net, e: Dictionary, t: String, hide: Dictionary) -> Array:
 		_wild(net, e, t, me, out)
 	if dm and id != "" and t == now:
 		_asks(net, e, t, hide, out)
+	if dm and id != "":
+		_zoned(net, e, t, hide, out)
 	if dm and str(e.get("dev", "")) != "" and t != now:
 		_missed(net, e, t, out)
 	if dm and id != "" and str(e.get("dev", "")) == "":
@@ -614,6 +620,94 @@ static func _asks(net, e: Dictionary, t: String, hide: Dictionary, out: Array) -
 			var what := "%s save, DC %d" % [str(h.ab).to_upper(), int(h.dc)]
 			out.append({"k": k, "kind": "ask", "at": "start", "id": by, "h": h, "list": [{"id": id, "dev": dev, "name": Reminders.short_name(str(e.get("name", "?"))), "far": int(was.at[by]), "on": true}],
 				"lead": lead, "text": "a %s, for starting its turn within %d ft%s%s." % [what, int(h.feet), ", unless it averts its eyes" if h.away else "", " (its reaction)" if h.react else ""], "short": "%s: a %s" % [str(h.name), what]})
+
+# A monster's spell that goes on hurting whoever is in it (Spirit Guardians, Cloudkill, Moonbeam, Wall of Fire…): a line for the
+# DM as one starts its turn there (2014), or has ended it there (2024 and what else says "ends"), and when somebody came into
+# it, or 2024's moved onto them, since the turn began. Once a turn for each, whatever brings it (the user, 2026-12-29). With no
+# place on the map (a wall): a line at each of the other side's turns, and the DM knows.
+static var _zone_was := {}  # by table: {t: the turn, z: {its key: {in: who stood in it as the turn began, pos: where each stood}}}
+static var _came := {}  # by table: {t, k: {line: true}}: who came into it by the DM's word
+
+static func zone_key(t: String, id: String, z: Dictionary) -> String:
+	return "%s|zone|%s|%s|%s" % [t, id, str(z.by), str(z.n)]
+
+static func came_in(net, id: String, z: Dictionary) -> void:
+	var now: String = net._turn_key()
+	var was: Dictionary = _came.get(net.get_instance_id(), {})
+	if str(was.get("t", "")) != now:
+		was = {"t": now, "k": {}}
+		_came[net.get_instance_id()] = was
+	was.k[zone_key(now, id, z)] = true
+
+static func _zoned(net, e: Dictionary, t: String, hide: Dictionary, out: Array) -> void:
+	var zs := Zones.on(net)
+	var now: String = net._turn_key()
+	var was: Dictionary = _zone_was.get(net.get_instance_id(), {})
+	if str(was.get("t", "")) != now:
+		was = {"t": now, "z": {}}
+		_zone_was[net.get_instance_id()] = was
+	if zs.is_empty():
+		return
+	var walls := Walls.sight_walls(net.host_rec())
+	var hand: Dictionary = _came.get(net.get_instance_id(), {})
+	var by_hand: Dictionary = hand.k if str(hand.get("t", "")) == now else {}
+	for z in zs:
+		var its := "%s|%s|%s" % [z.by, z.n, z.since]
+		var toks := {}
+		for x in net.fight.get("list", []):
+			toks[str(x.id)] = net.table_token(str(x.id))
+		if not was.z.has(its):
+			was.z[its] = {"in": {}, "pos": {}}
+			for id in toks:
+				was.z[its].pos[id] = _spot(toks[id])
+				if Zones.inside(net, z, toks[id], walls):
+					was.z[its].in[id] = true
+		var b: Dictionary = was.z[its]
+		if t == now and str(z.w.get("moves", "")) == "drift" and str(e.id) == z.by and z.since != now and z.at is Array:
+			out.append({"k": "%s|drift|%s" % [t, z.by], "kind": "drift", "at": "start", "id": z.by, "z": z, "lead": z.n, "text": "it moves 10 ft away from %s now." % _name(net, z.by, hide), "short": "%s moves 10 ft" % z.n})
+		for x in net.fight.get("list", []):
+			var id := str(x.id)
+			var tk: Dictionary = toks[id]
+			var k := zone_key(t, id, z)
+			var own: bool = id == str(e.id)
+			var known: bool = Zones.known(z) and tk.has("c")
+			var why := ""
+			if net.dids().has(k):
+				why = "done"
+			elif t != now:
+				if own and z.w.at == "end" and z.since != now and (b.in.has(id) if known else Zones.party(net, tk) and id != z.by):
+					why = "ended"
+			elif by_hand.has(k):
+				why = "came"
+			elif own and z.w.at == "start" and z.since != now and (b.in.has(id) if known else Zones.party(net, tk) and id != z.by):
+				why = "starts"
+			elif known and z.w.get("now", false) and z.since == now and b.in.has(id):
+				why = "cast"
+			elif known and Zones.inside(net, z, tk, walls) and (z.w.get("step", false) or not b.in.has(id)):
+				if _spot(tk) != b.pos.get(id, [-1, -1]):
+					why = "came"
+				elif z.w.get("sweep", false) and not b.in.has(id):
+					why = "swept"
+			if why == "" or (why != "done" and not Zones.hurts(net, z, x, tk)):
+				continue
+			var who := Reminders.short_name(str(x.get("name", "?")))
+			var their: String = "their" if str(x.get("dev", "")) != "" else "its"
+			var said: String = {"done": "", "ended": "%s ended %s turn in it" % [who, their], "starts": "%s starts %s turn in it" % [who, their], "came": "%s came into it" % who, "swept": "it moved onto %s" % who, "cast": "%s is in it" % who}[why]
+			if why == "came" and z.w.get("step", false):
+				said = "%s moved within 10 ft of it" % who
+			if not known and why in ["ended", "starts"]:
+				said = "if " + said
+				if z.n == "Wall of Fire":
+					said += ", or within 10 ft of its hot side"
+			var h := {"name": z.n, "desc": "", "ab": str(z.h.ab), "dc": int(z.h.dc), "dice": str(z.h.dice), "type": str(z.h.type), "plus": [], "half": z.h.half == true, "react": false, "rec": {}, "magic": true, "ed": str(z.h.y)}
+			var what := "%s %s" % [h.dice, h.type]
+			var row := {"k": k, "kind": "ask" if h.ab != "" else "area", "zone": true, "at": "end" if t != now else "start", "id": z.by, "h": h, "burns": false,
+				"list": [{"id": id, "dev": str(x.get("dev", "")), "name": who, "far": 0, "on": true}], "lead": "%s: %s" % [_name(net, z.by, hide), z.n], "short": "%s: %s" % [z.n, said]}
+			row["text"] = "%s: %s" % [said, "%s, no save." % what if h.ab == "" else "a %s save, DC %d, or %s%s." % [h.ab.to_upper(), h.dc, what, " (half on a success)" if h.half else ""]]
+			out.append(row)
+
+static func _spot(tk: Dictionary) -> Array:
+	return [int(tk.c), int(tk.r)] if tk.has("c") else [-1, -1]
 
 # A creature that saved is safe from it for 24 hours: its token's "day" says so, till a long rest.
 static func safe_key(by: String, what: String) -> String:

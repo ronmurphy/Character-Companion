@@ -11,7 +11,8 @@ extends RefCounted
 #   rc: the d6 that brings it back, of: the action it's counted under in the fight (core/table_net.gd "leg", "spend").
 # action(x, year, lv) = the spell as an action of the stat block ({name, desc, hit, dc, dmg}), which ui/dm_card.gd rolls and
 #   sends as any other, with {spell: true, lv, rec: its save (core/monster_saves.gd), where: who it reaches, conc, time, heal,
-#   times: rays that each roll, splash: half its damage on a miss, goes: a save its damage asks for (Heat Metal)}
+#   times: rays that each roll, splash: half its damage on a miss, goes: a save its damage asks for (Heat Metal),
+#   lasts: what it does to whoever is in it on later turns (core/monster_zones.gd)}
 
 const Slots := preload("res://core/monster_slots.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
@@ -25,8 +26,10 @@ const AREA := {"Lightning Bolt": ["line", 100], "Flame Strike": ["burst", 10], "
 const NO_SAVE_NOW := ["Light", "Sanctuary", "Detect Thoughts", "Dispel Evil and Good", "Animal Messenger", "Control Water", "Dream"]
 # …while these ask one at the cast, though their damage comes later (damageWhen "later").
 const SAVE_FIRST := ["Geas", "Phantasmal Killer", "Phantasmal Force", "Weird"]
-# Again on its later turns while it lasts, a minute, with no slot (both years: "As a bonus action on your turn…").
-const REPEATS := ["Spiritual Weapon", "Heat Metal"]
+# Again on its later turns while it lasts, with no slot, and what it takes then (both years: "As a bonus action on your
+# turn…"; Telekinesis: "as your action each round for the duration").
+const REPEATS := {"Spiritual Weapon": "bonus action", "Heat Metal": "bonus action", "Telekinesis": "action"}
+const Zones := preload("res://core/monster_zones.gd")
 const LISTS := "(?i)(cantrips \\(at will\\)|at will|(\\d+)/day(?: each)?) ?: *([^\\n]+?)(?=\\.? (?:\\d+/day|at will)\\b|\\.?\\s*(?:\\n|$))"
 
 static func _find(p: String, s: String) -> RegExMatch:
@@ -54,6 +57,7 @@ static func _read(out: Array, st: Dictionary, a: Dictionary) -> void:
 	var n := int(dc.get_string(1)) if dc != null else 0
 	# (An innate cantrip with no level given: the monster's challenge rating, SRD 5.1 "Innate Spellcasting".)
 	var by := {"dc": n, "hit": int(hit.get_string(1)) if hit != null else maxi(0, n - 8), "mod": mod, "by": int(lv.get_string(1)) if lv != null else int(float(st.get("cr", 0))),
+		"evil": str(st.get("alignment", "")).to_lower().contains("evil"),
 		"mute": _find("(?i)requiring no (?:spell )?components", d) != null}  # (a unicorn's; "no material components" still has its words)
 	var put := func(key: String, kind: String, label: String, more: Dictionary, names: Array) -> void:
 		var i := out.find_custom(func(g): return g.key == key)
@@ -160,11 +164,21 @@ static func action(x: Dictionary, year: String, slot := 0) -> Dictionary:
 			var many: Array = AREA.get(str(sp.name), [])
 			out["where"] = {"kind": many[0], "feet": many[1], "width": 5} if many.size() else where(rg, feet, rec.many or (up > 0 and _find("(?i)additional (?:creature|humanoid|target|beast)", str(sp.get("description", ""))) != null))
 			out["desc"] = "DC %d saving throw%s%s. " % [int(x.dc), ", from a point it picks" if out.where.kind == "burst" else "", ", half as much damage on a success" if rec.half else ""] + _rest(out.desc)
+	if Zones.rule(str(sp.name), year).size():
+		out["lasts"] = lasts(x, sp, year, lv)
 	if dmg.size():
 		out["dmg"] = dmg
 	elif str(U.orv(sp.get("healing"), "")) != "":
 		out["heal"] = heal(x, sp, lv)
 	return out
+
+# What it does to whoever is in it on later turns (core/monster_zones.gd): its save ("" for none), its dice, how long.
+static func lasts(x: Dictionary, sp: Dictionary, year: String, lv: int) -> Dictionary:
+	var d := dice(x, sp, lv)[0] as Dictionary
+	# "radiant damage (if you are good or neutral) or … necrotic damage (if you are evil)" (both years).
+	var type: String = "necrotic" if str(sp.name) == "Spirit Guardians" and x.get("evil", false) == true else str(d.type)
+	return {"y": year, "ab": "" if Zones.rule(str(sp.name), year).get("plain", false) else str(sp.save), "dc": int(x.dc), "dice": str(d.dice), "type": type, "half": SrdSpells.half(sp),
+		"conc": sp.get("concentration") == true, "rounds": SrdSpells.rounds_of(str(sp.get("duration", "")))}
 
 # (Whether a save still halves its damage is said once, by the line before its words: ui/dm_card.gd saves_half reads them.)
 static func _rest(s: String) -> String:

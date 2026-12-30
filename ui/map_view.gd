@@ -1800,8 +1800,8 @@ func _auras_for(tk: Dictionary) -> Array:
 	if tk.get("me", false):
 		return [] if TableNet.is_dm_profile(ch) else SpellFx.auras_of_sheet(ch)
 	var o := str(tk.get("owner", ""))
-	var net = TableNet.running(get_tree()) if o != "" and is_inside_tree() else null
-	return net.auras_of(o) if net != null else []
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	return (net.auras_of(o) if o != "" else net.mon_auras(tk)) if net != null else []
 
 func _draw_auras() -> void:
 	var seen := {}
@@ -7284,10 +7284,11 @@ func let_go(d: Dictionary) -> void:
 			_canvas.queue_redraw(), 6.0)
 	_canvas.queue_redraw()
 
-# In a player's Spirit Guardians: its speed is halved there. Not an NPC's: the caster may well spare them.
+# In a player's Spirit Guardians: its speed is halved there. Not an NPC's: the caster may well spare them. And in a monster's
+# of the other side ("m:…").
 func in_spirits(tk: Dictionary) -> bool:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
-	return net != null and not tk.has("npc") and not net.spirits_on(tk).is_empty()
+	return net != null and net.spirits_on(tk).any(func(d): return not tk.has("npc") or str(d).begins_with("m:"))
 
 # Feet a player's Slow takes off it now (2024's Weapon Mastery, core/fight.gd mast_put): 10, however
 # many hits, or 0, and 10 for each other thing that slows (Ray of Frost: Fight.slows); Brutal Strike's 15; and half of ft (its best speed without one) for 2024's Stunning Strike

@@ -51,6 +51,7 @@ const Things := preload("res://core/things.gd")
 const Veils := preload("res://core/veils.gd")
 const Edition := preload("res://core/edition.gd")
 const Monsters := preload("res://core/monsters.gd")
+const Zones := preload("res://core/monster_zones.gd")
 const U := preload("res://core/util.gd")
 const Eff := preload("res://core/effects.gd")
 const MonsterSaves := preload("res://core/monster_saves.gd")
@@ -2201,7 +2202,7 @@ func token_put(id: String, fields: Dictionary) -> void:
 	for tk in toks:
 		if tk is Dictionary and str(tk.get("id", "")) == id:
 			for k in fields:
-				if k in ["lr", "lair", "body", "hp_max", "day"]:
+				if k in ["lr", "lair", "body", "hp_max", "day", "keeps"]:
 					tk[k] = fields[k]
 			_tokens_put(toks)
 			return
@@ -7590,6 +7591,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			else:
 				dl[dk] = {"t": str(dr.get("t", "")).left(120), "on": _turn_key(), "hits": (dr.get("hits", []) as Array).slice(0, 20).map(func(x): return str(x).left(40)) if dr.get("hits") is Array else [],
 					"toks": (dr.get("toks", []) as Array).slice(0, 20).filter(func(x): return x is Array and x.size() == 2).map(func(x): return [str(x[0]).left(40), int(U.num(x[1]))]) if dr.get("toks") is Array else []}
+				if dr.get("was") is Array and dr.was.size() == 2:  # where a Cloudkill was before it moved on, for Undo
+					dl[dk]["was"] = [U.num(dr.was[0]), U.num(dr.was[1])]
 				if int(U.num(dr.get("drunk"))) > 0:
 					dl[dk]["drunk"] = clampi(int(U.num(dr.drunk)), 1, 999)
 				if dr.get("fx") is Array:  # what each creature's damage set off, for the Undo: [its id, that damage's]
@@ -8386,6 +8389,64 @@ func auras_of(dev: String) -> Array:
 			return e.auras
 	return []
 
+# The ring round a monster that keeps Spirit Guardians up (core/monster_zones.gd rings): the DM's device says it, the same
+# line with "m:" and its token's id for dev, and side: whose it is ("foe" or "party"), so whom it slows.
+var _mon_aura_at := 0
+var _zone_turn := ""
+
+func _mon_aura_tick() -> void:
+	var now := Time.get_ticks_msec()
+	if not is_dm() or as_dev != "" or role == "" or now - _mon_aura_at < 500:
+		return
+	_mon_aura_at = now
+	if _zone_turn != _turn_key():  # who stands in one as the turn begins, whether the turn order shows here or not
+		_zone_turn = _turn_key()
+		if in_fight():
+			TurnDue.rows(self)
+	var ids := {}
+	for tk in table_tokens():
+		if tk is Dictionary and not U.dg(tk, "keeps").is_empty():
+			ids[str(tk.get("id", ""))] = true
+	for e in combat_log:
+		if str(e.get("k", "")) == "fx" and e.get("auras") is Array and str(e.get("dev", "")).begins_with("m:"):
+			ids[str(e.dev).substr(2)] = true
+	for id in ids:
+		var list := Zones.rings(self, str(id))
+		if Zones.ring_sig(list) != Zones.ring_sig(auras_of("m:" + str(id))):
+			log_put({"k": "fx", "fx": "aura", "dev": "m:" + str(id), "who": "", "auras": list, "at": Time.get_unix_time_from_system()})
+
+func mon_auras(tk: Dictionary) -> Array:
+	return auras_of("m:" + str(tk.get("id", ""))) if in_fight() and str(tk.get("owner", "")) == "" and not tk.get("me", false) else []
+
+# This player in a foe's Spirit Guardians: half their speed there (both years), kept on their sheet as a Silence is
+# (state.spirited, read by core/engine.gd _exhausted).
+var _spirited_at := 0
+
+func _spirited_tick() -> void:
+	var now := Time.get_ticks_msec()
+	if now - _spirited_at < 300 or ch.is_empty() or is_dm_profile(ch):
+		return
+	_spirited_at = now
+	var on: bool = U.dg(ch, "state").get("spirited", false) == true
+	if not on and (role == "" or not in_fight()):
+		return
+	var by := []
+	for tk in table_tokens() if role != "" and map_here() else []:
+		if tk is Dictionary and not tk.has("of") and (tk.get("me", false) or str(tk.get("owner", "")) == my_id()):
+			by = spirits_on(tk).filter(func(d): return str(d).begins_with("m:"))
+	if on == (by.size() > 0):
+		return
+	var st: Dictionary = load("res://core/play.gd")._state(ch)
+	if on:
+		st.erase("spirited")
+	else:
+		st["spirited"] = true
+	_saved()
+	if is_inside_tree():
+		_tell_sheets(0)
+	if role != "":
+		say("cond", "You're out of the Spirit Guardians: your full speed again." if on else "You're in Spirit Guardians: your speed is halved there.", 6)
+
 # ---------- this device's turn (the turn strip, ui/turn_ui.gd) ----------
 # What the player has used this turn (the user's pick A, 2026-12-07: mockups/shots/app/
 # turn-actions-options.png): attacks, the action, the bonus action, feet moved, from which square
@@ -9154,12 +9215,19 @@ func _spirit_turns() -> void:
 		return
 	say("buff", "%s %s its turn in your Spirit Guardians: roll its damage." % [str(tk.get("name", "It")), "ends" if y24 else "starts"], 8.0)
 
-# The players whose Spirit Guardians a creature stands in (their devices): its speed is halved there.
+# The players whose Spirit Guardians a creature stands in (their devices): its speed is halved there. And a monster's on the
+# other side ("m:" and its token's id).
 func spirits_on(tk: Dictionary) -> Array:
 	var Pick = load("res://ui/target_pick.gd")
 	var out := []
 	for x in table_tokens():
-		if not (x is Dictionary) or (str(x.get("owner", "")) == "" and not x.get("me", false)):
+		if not (x is Dictionary):
+			continue
+		if str(x.get("owner", "")) == "" and not x.get("me", false):
+			for a in mon_auras(x) if x.has("c") and tk.has("c") else []:
+				if a is Dictionary and str(a.get("name", "")) == "Spirit Guardians" and (str(a.get("side", "")) == "party") != Zones.party(self, tk) \
+						and Pick.gap(x, tk) * grid_feet() <= int(a.get("feet", 15)) and not Pick.walled(Walls.sight_walls(host_rec()), x, tk, true):
+					out.append("m:" + str(x.id))
 			continue
 		var dev := my_id() if x.get("me", false) else str(x.owner)
 		for a in auras_of(dev):
@@ -10818,6 +10886,8 @@ func _dm_tokens(list: Array, gone: Array, order: Array = []) -> void:
 				var kp = x.keeps[nm]
 				if kp is Dictionary:
 					keeps[str(nm).left(60)] = {"g": str(kp.get("g", "")).left(60), "round": clampi(int(U.num(kp.get("round"))), 0, 100000), "turn": str(kp.get("turn", "")).left(80), "fight": str(kp.get("fight", "")).left(40)}
+					if kp.get("zone") is Dictionary:
+						keeps[str(nm).left(60)]["zone"] = Zones.clean(kp.zone)
 			tk["keeps"] = keeps
 			if keeps.is_empty():
 				tk.erase("keeps")
@@ -12207,6 +12277,8 @@ func _process(_d: float) -> void:
 	if not start_due.is_empty():
 		_start_tick()
 	_hush_tick()
+	_spirited_tick()
+	_mon_aura_tick()
 	if role != "":
 		_check_me()
 		_check_sheet()

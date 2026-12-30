@@ -414,7 +414,7 @@ func _draw_auras() -> void:
 			if not (tk is Dictionary and tk.has("c")):
 				continue
 			var dev := str(net.device_id()) if tk.get("me", false) else str(tk.get("owner", ""))
-			for a in net.auras_of(dev):
+			for a in net.auras_of(dev) if dev != "" else net.mon_auras(tk):
 				var key := "%s|%s" % [str(tk.get("id", "")), str(a.get("name", ""))]
 				seen[key] = true
 				var sig := JSON.stringify(a)

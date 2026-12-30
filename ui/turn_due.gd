@@ -41,7 +41,7 @@ static func _line(tu, r: Dictionary) -> Control:
 	var done: bool = r.has("did")
 	var col: Color = t.success if done else (tu.tone_col(t, "danger") if r.kind == "regen" and r.dies else tu.tone_col(t, "warn"))
 	var said := "%s: %s" % [str(r.lead), str(r.text)] if not done else "%s: %s." % [str(r.lead), str(r.did.t) if r.kind != "save" else TurnDue.asked_said(r)]
-	var icon: String = "check" if done else {"harm": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "info": "effect", "regen": "hp", "area": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "gulp": "effect", "nap": "effect", "save": "effect", "wild": "effect", "ask": "effect", "fall": "effect", "don": "", "burst": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect"}[str(r.kind)]
+	var icon: String = "check" if done else {"harm": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "info": "effect", "regen": "hp", "area": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect", "gulp": "effect", "nap": "effect", "save": "effect", "wild": "effect", "ask": "effect", "drift": "effect", "fall": "effect", "don": "", "burst": "rage" if str(r.get("h", {}).get("type", "")) == "fire" else "effect"}[str(r.kind)]
 	var v := K.VB(5, [K.P({"fill": Color(col, 0.1 if done else 0.16), "radius": 9, "border": Color(col, 0.5 if done else 0.85), "bw": 1.5},
 		K.HB(7, [K.center_v(K.glyph(icon, col, 17, 0.85) if icon != "" else K.icon("shield", col, 15)), K.expand(K.L(said, t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))]), [8, 4, 8, 5])])
 	v.name = "Due_" + str(r.kind)
@@ -99,6 +99,11 @@ static func _line(tu, r: Dictionary) -> Control:
 				fl.add_child(_btn(tu, "Not this turn" if r.kind == "area" else "No burst", "DueSkip", skip.bind(tu, r)))
 			"ask":
 				fl.add_child(_btn(tu, "Ask %s to save" % str(r.list[0].name) if str(r.list[0].dev) != "" else "Roll its save", "DueRoll", burst.bind(tu, r), true))
+				if r.has("zone"):
+					fl.add_child(_btn(tu, "Not this time", "DueSkip", skip.bind(tu, r)))
+			"drift":
+				fl.add_child(_btn(tu, "Move it 10 ft", "DueDrift", drift.bind(tu, r), true))
+				fl.add_child(_btn(tu, "It stays", "DueSkip", skip.bind(tu, r)))
 			"don":
 				fl.add_child(_btn(tu, ("Put it on" if r.on else "Take it off") + " · action", "DueDon", don.bind(tu, r), true))
 				fl.add_child(_btn(tu, "Not now", "DueSkip", don_off.bind(tu)))
@@ -442,7 +447,7 @@ static func burst(tu, r: Dictionary) -> void:
 	_rolling(net, str(r.k), false)
 	if not _open(net, r):
 		return
-	var rec := MonsterSaves.read({"name": h.name, "desc": h.desc})
+	var rec: Dictionary = h.rec if h.has("rec") else MonsterSaves.read({"name": h.name, "desc": h.desc})
 	var conds: Array = rec.get("conds", [])
 	var did := {"t": "", "hits": [], "toks": []}
 	var said := []
@@ -454,6 +459,8 @@ static func burst(tu, r: Dictionary) -> void:
 		if str(x.dev) != "":
 			var c := {"from": str(h.from), "from_id": str(r.id), "art": str(tk.get("art", "")), "what": str(h.name), "ab": str(h.ab), "dc": int(h.dc), "dmg": int(got.total), "type": str(h.type) if int(got.total) > 0 else "",
 				"parts": got.parts, "half": h.half == true, "cover": cov, "hide_dc": load("res://ui/save_call.gd").hides_dc()}
+			if h.get("magic", false) == true:
+				c.merge({"ed": str(h.ed), "magic": true})
 			if conds.size() or (rec.get("marks", []) as Array).size() or str(rec.get("say", "")) != "" or str(rec.get("move", "")) != "":  # (a mouther's Gibbering: words, no condition)
 				c.merge({"fail": str(MonsterSaves.fail_words(rec)[0])})
 				c.merge(MonsterSaves.wire(rec))
@@ -472,7 +479,7 @@ static func _burst_on(net, x: Dictionary, h: Dictionary, got: Dictionary, rec: D
 	var tk: Dictionary = net.table_token(id)
 	var st: Dictionary = Monsters.now(net, tk)
 	var edge := SaveEdge.at(net, tk, str(h.ab), {"half": h.half == true, "type": str(h.type), "cond": rec.get("conds", []),  # (Brave, Fey Ancestry, Magic Resistance)
-		"magic": RegEx.create_from_string("(?i)\\bmagic(al|ally)?\\b").search(str(h.get("desc", ""))) != null})
+		"magic": h.get("magic", false) == true or RegEx.create_from_string("(?i)\\bmagic(al|ally)?\\b").search(str(h.get("desc", ""))) != null})
 	var saved := SaveEdge.roll(edge, st, str(h.ab), int(h.dc), 0, 0, cov)
 	SaveEdge.stagger_used(net, id, edge)
 	var tot: int = saved.tot
@@ -504,6 +511,46 @@ static func _burst_on(net, x: Dictionary, h: Dictionary, got: Dictionary, rec: D
 				on.append(str(c).to_lower())
 				net.fight_op({"op": "cond", "id": id, "n": c, "on": true, "left": int(rec.get("left", -1)), "uid": uid, "secret": TurnDue.unseen(net, id)}.merged(back).merged({"till": "its", "till_by": id} if str(rec.get("till", "")) == "its" else {}))
 	return "%s %s%s" % [str(x.name), "saves" if made else "fails", (", " + " and ".join((["takes %d" % took] if took > 0 else ["gets %d HP back (Absorption)" % -took] if took < 0 else []) + on)) if took != 0 or on.size() else ""]
+
+# A line done from a monster's card (ui/dm_cast.gd _zone_row), with no turn order at hand.
+class FromCard extends RefCounted:
+	var mv
+	var net
+	var t: Dictionary
+	var _due_ticks := {}
+	func get_tree() -> SceneTree:
+		return mv.get_tree()
+	func mark_dirty() -> void:
+		if is_instance_valid(mv):
+			mv._show_token_bar()
+
+static func from_card(mv, net, r: Dictionary) -> void:
+	var tu := FromCard.new()
+	tu.mv = mv
+	tu.net = net
+	tu.t = mv.t
+	if r.kind == "area":
+		await area(tu, r)
+	else:
+		await burst(tu, r)
+
+# 2014's Cloudkill, moved on: its place is on its caster's token (core/monster_zones.gd).
+static func drift(tu, r: Dictionary) -> void:
+	if not _open(tu.net, r):
+		return
+	var keeps: Dictionary = (tu.net.table_token(str(r.id)).keeps as Dictionary).duplicate(true)
+	var was: Array = keeps[r.z.n].zone.at
+	keeps[r.z.n].zone["at"] = load("res://core/monster_zones.gd").drifted(tu.net, r.z)
+	_zone_at(tu, str(r.id), keeps)
+	tu.net.due_did(str(r.k), {"t": "moved 10 ft", "was": was})
+	tu.mark_dirty()
+
+# (Its card has the same casting in its own state: read from the token anew.)
+static func _zone_at(tu, id: String, keeps: Dictionary) -> void:
+	tu.net.token_put(id, {"keeps": keeps})
+	for m in tu.get_tree().get_nodes_in_group("cc_maps"):
+		if m.get("card_state") is Dictionary and m.card_state.has(id):
+			m.card_state[id].erase("keeps")
 
 static func heal(tu, r: Dictionary) -> void:
 	if not _open(tu.net, r):
@@ -729,6 +776,10 @@ static func undo(tu, r: Dictionary) -> void:
 		return  # a second tap
 	if r.kind == "regen":
 		net.fight_op({"op": "slain", "id": str(r.id), "on": false})
+	if r.kind == "drift" and r.did.get("was") is Array and U.dg(net.table_token(str(r.id)), "keeps").has(str(r.z.n)):
+		var keeps: Dictionary = (net.table_token(str(r.id)).keeps as Dictionary).duplicate(true)
+		keeps[r.z.n].zone["at"] = r.did.was
+		_zone_at(tu, str(r.id), keeps)
 	if r.kind == "nap":
 		_nap_back(net, r)
 	for id in r.did.get("hits", []):
@@ -743,7 +794,7 @@ static func undo(tu, r: Dictionary) -> void:
 				net.harm_off(str(e.id), "", str(str(r.k).hash()))
 	if r.kind in ["burst", "ask"]:
 		_unburst(net, str(r.k))
-	if r.kind == "ask":
+	if r.kind == "ask" and not r.has("zone"):
 		var id := str(r.list[0].id)
 		if str(r.list[0].dev) == "":
 			net.token_put(id, {"day": HitBack.day_with(net.table_token(id), false, TurnDue.safe_key(str(r.id), str(r.h.name)))})

@@ -273,6 +273,19 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **A monster's spell cast again** on a later turn is a new casting: whoever the last one held is free. On the same turn
   it's the same casting, asked of somebody more. (The DM's app started again in between doesn't know which turn it was
   cast on, and takes it for the same one.) Two casters' same spell are two: each one's own hold, over with its own.
+- **A monster's spell that lasts** (Spirit Guardians, Cloudkill, Insect Plague, Moonbeam, Blade Barrier, Wall of Fire, Guardian
+  of Faith; `core/monster_zones.gd`), the user's answers of 2026-12-29:
+  - The DM gets a line with one button as a creature starts (2014) or ends (2024) its turn in it, or comes into it. Whether
+    walking in counted is theirs: "Not this time".
+  - 2014: a priest that walks its Spirit Guardians onto you hurts you only when your own turn starts there. 2024: at once.
+  - Once a turn for each creature, both years: into a Wall of Fire and ending the turn there hurts once. 2014's Insect Plague too.
+  - 2024's Spirit Guardians asks nothing of who already stands there as it's cast (my reading: "whenever the Emanation enters a
+    creature's space" isn't the cast): their first line comes as their turn ends.
+  - One put on the map asks whoever it lands on, a line each with its own dice. A wall has no place on the map: the line says
+    "if", at each turn of the players' side.
+  - 2024's moved over somebody on its way and stopping past them: only where it stops makes a line; "Came into it" on the
+    caster's card has the rest.
+  - An enemy's spirits halve the speed of the players' side, on the players' own sheets too; a friendly NPC's, the monsters'.
 - **Not on Call a save's list**, since the app can't go on with them there: 2014's Contagion and Ray of Enfeeblement
   (attack rolls), 2014's Sleep and Power Word Stun (by hit points), Phantasmal Killer and Weird (each failed save hurts
   again).

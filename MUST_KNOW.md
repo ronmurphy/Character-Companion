@@ -965,9 +965,10 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 229 checks now (the `CMD[...]` lines of `tests/all.sh`;
+  status (section 12). There are 259 checks now (the `CMD[...]` lines of `tests/all.sh`;
   `maker` is eight of them, parts of one long check: a new part goes in its `for` line), and a run takes
-  two and a half minutes on the owner's laptop. The longest start first: a slow new one goes in that list.
+  two and a half minutes on the owner's laptop (with helpers at work, `CC_JOBS=6`: their runs and yours share
+  one memory limit, and a check the kernel killed says "exit 137": run that one again). The longest start first: a slow new one goes in that list.
   A script error in a check's log fails it too: it ends the function it's in, so the rest never runs
   and "0 failed" says nothing (2026-12-22).
 - **Table checks shift every port by `CC_TABLE_PORTS`**, a negative number in `all.sh` (about

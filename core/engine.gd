@@ -181,7 +181,8 @@ static func _exhausted(ch: Dictionary, v: float) -> float:
 	var exh := exhaustion_of(ch)
 	var y24 := Edition.is_2024(ch)
 	var slow := Lasting.of(U.ag(U.dg(ch, "state"), "conditions"))
-	if v > 0 and ((exh >= 2 and not y24) or Lasting.HALF in slow or (Lasting.SLOWED in slow and ItemPlay.free_of(ch) == "")):  # (Slowed: the spell, and magic can't slow this one)
+	var spirited: bool = U.dg(ch, "state").get("spirited", false) == true  # in a foe's Spirit Guardians (core/table_net.gd _spirited_tick)
+	if v > 0 and ((exh >= 2 and not y24) or spirited or Lasting.HALF in slow or (Lasting.SLOWED in slow and ItemPlay.free_of(ch) == "")):  # (Slowed: the spell, and magic can't slow this one)
 		v = floorf(v / 10.0) * 5.0  # half (once, whatever halves it: the Slow spell too), in whole 5 ft. squares
 	if v > 0 and exh > 0 and y24:
 		v = maxf(0.0, v - 5.0 * exh)

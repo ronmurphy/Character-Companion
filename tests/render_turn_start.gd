@@ -1,7 +1,7 @@
 # Pictures of what happens by itself as a turn starts or ends (ui/turn_due.gd; the user's pick A, 2026-12-25), on the
 # real screens, with tests/turn_start_check.gd's table.
 # godot-offscreen.sh 1000x700 env HOME=/tmp/x … godot --path . -s res://tests/render_turn_start.gd -- OUT.png WHAT WxH [SCALE] [THEME]
-# WHAT: burn, burndone, toad, slowed (a player's phone); troll, trollfire, aura, gulp, late, stench, stenchfoe (the DM's, with the map).
+# WHAT: burn, burndone, toad, slowed (a player's phone); troll, trollfire, aura, gulp, late, stench, stenchfoe, guard (a priest's Spirit Guardians: the DM's, with the map).
 extends SceneTree
 
 const K := preload("res://ui/kit.gd")
@@ -64,9 +64,12 @@ func _run() -> void:
 		var foes := {"troll": [["m", "Troll", "troll", {"hp": 0, "hp_max": 94}]], "trollfire": [["m", "Troll", "troll", {"hp": 0, "hp_max": 94}]],
 			"aura": [["m", "Azer", "azer-sentinel", {"c": 10, "r": 12}], ["holt", "Holt", "", {"owner": "dev2", "dev": "dev2", "c": 11, "r": 12}], ["mira", "Mira", "", {"owner": "dev3", "dev": "dev3", "c": 13, "r": 12}]],
 			"gulp": [["m", "Giant Toad", "giant-toad", {}], ["holt", "Holt", "", {"owner": "dev2", "dev": "dev2"}]], "stench": [["m", "Ghast", "ghast", {}], ["holt", "Holt", "", {"owner": "dev2", "dev": "dev2", "c": 12, "r": 13}]], "stenchfoe": [["m", "Ghast", "ghast", {}], ["ogre", "Ogre", "ogre", {"c": 12, "r": 13}]],
+			"guard": [["m", "Priest", "priest", {"ed": "2014", "c": 12, "r": 13, "target": ""}], ["g", "Guard", "guard", {"ed": "2014", "c": 14, "r": 12}]],
 			"late": [["m", "Giant Toad", "giant-toad", {}], ["holt", "Holt", "", {"owner": "dev2", "dev": "dev2"}], ["g", "Goblin", "goblin", {}]]}
 		# (As turn_start_check's _foes, without its waits: that tree isn't the one running.)
-		Image.create(400, 400, false, Image.FORMAT_RGB8).save_png(ck.out.path_join("gu.png"))
+		var floor_ := Image.create(400, 400, false, Image.FORMAT_RGB8)
+		floor_.fill(Color("4a4238") if what == "guard" else Color.BLACK)
+		floor_.save_png(ck.out.path_join("gu.png"))
 		var toks := [{"id": "eri", "name": "Eri", "owner": net.my_id(), "me": true, "c": 10, "r": 13}]
 		net.role = "host"
 		net.fight = ck.fight3()
@@ -83,7 +86,18 @@ func _run() -> void:
 			net.fight_op({"op": "cond", "id": "holt", "n": "Grappled", "on": true, "left": -1, "who": "m"})
 		if what == "late":
 			net.harm_put("holt", TurnHarm.lasting(Check.act("giant-toad", "2024", "Swallow")), "h", net.table_token("m"))
-		ck._to(foes[what][1][0] if what.begins_with("stench") else "m")
+		if what == "guard":
+			var act: Dictionary = {}
+			for g in load("res://core/monster_cast.gd").of(load("res://core/monsters.gd").stats("priest", "2014")):
+				for x in g.spells:
+					if x.name == "Spirit Guardians":
+						act = load("res://core/monster_cast.gd").action(x, "2014", 3)
+			ck._to("m")
+			net.token_put("m", {"keeps": {"Spirit Guardians": {"g": "3rd level", "round": 1, "turn": net._turn_key(), "fight": str(net.fight.id), "zone": act.lasts}}})
+			net.conc_put("m", "Spirit Guardians")
+			net._mon_aura_at = -9999
+			net._mon_aura_tick()
+		ck._to("eri" if what == "guard" else foes[what][1][0] if what.begins_with("stench") else "m")
 		if what == "late":
 			ck._next()
 		net.ch["display"] = {"theme": th}
@@ -97,7 +111,13 @@ func _run() -> void:
 	ui.force_mode = "list" if page.has_method("dock_turn") else ""
 	ui.active = true
 	ui.mark_dirty()
-	for i in 60:
+	for i in 30:
+		await process_frame
+	if what == "guard":  # the priest in the middle, its ring whole
+		page._scale *= 0.45
+		page._off = page._canvas.size * Vector2(0.62, 0.45) - (page._grid()[0] + page._grid()[1] * Vector2(12.5, 13.5)) * page._scale
+		page._canvas.queue_redraw()
+	for i in 30:
 		await process_frame
 	await RenderingServer.frame_post_draw
 	vp.get_texture().get_image().save_png(a[0])
