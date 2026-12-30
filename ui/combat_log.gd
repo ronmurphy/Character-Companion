@@ -359,6 +359,8 @@ static func words(e: Dictionary, t: Dictionary, dm := false, hurt := false) -> A
 				sub = "placed · " + (("in it: %s · " % ", ".join(inn)) if inn.size() else "") + later_sub(e)
 			if e.get("put", false) == true:  # a monster's (ui/dm_cast.gd): the turn order asks whoever is in it
 				sub = "put on the map"
+			if e.get("wall") is Array:  # core/spell_walls.gd
+				sub = "off the map again" if load("res://core/veils.gd").over(e) else "%d ft of it, on the map" % int(e.get("feet", 0))
 			if e.get("veil") is Dictionary:  # Darkness, Fog Cloud, Silence (core/veils.gd)
 				sub = "off the map again" if load("res://core/veils.gd").over(e) else "%d ft round it, on the map" % int(e.get("feet", 0))
 			var kept: Array = e.get("safe", []) if e.get("safe") is Array else []

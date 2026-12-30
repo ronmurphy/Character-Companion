@@ -282,7 +282,17 @@ Look here before reporting or changing one of these. A choice stands until the o
   cast on, and takes it for the same one.) Two casters' same spell are two: each one's own hold, over with its own.
 - **A player's spell that lies on the map** (Web, Cloudkill, Moonbeam …; `core/lying.gd`, 2026-12-30), my reading:
   - Cloudkill moves its 10 feet by itself as its caster's turn starts, straight away from them: the spell moves it, nobody chooses.
-  - Moonbeam moves only by its caster's hand ("Move Moonbeam here"). The action is theirs to mark, and the 60 feet aren't checked.
+  - Moonbeam moves by its caster's hand ("Move Moonbeam here"), and in a fight that is their action (the user, 2026-12-30: "then it's
+    counted as such"): on their turn, not the one it's cast on, 60 feet at most. Out of a fight nobody counts.
+- **A wall spell on the map** (Fire, Thorns, Ice, Stone, Force, Wind, Blade Barrier, Prismatic; `core/spell_walls.gd`), the user,
+  2026-12-30: "we just kind of use the no go type blocks (but they can go in to unless the wall actually stops movement)", and
+  whoever moves in is warned. My readings:
+  - Its caster draws it: a row of whole squares, not the line between two of them, up to the spell's length, or its ring.
+  - Stone, Ice and Force stop a walk, but not whoever flies; the DM can move a token through all the same.
+  - Thorns and Blade Barrier cost double. (The book's Thorns: 4 feet for each foot.)
+  - Going into Fire, Thorns, Blade Barrier or Prismatic asks first. It rolls nothing: the caster or the DM does, as for any area.
+  - No wall stops a line of sight, not Stone either, and the 10 feet beside Fire's hot side aren't drawn.
+  - A monster's goes with its concentration, or with "It's over" on its card; one the DM puts up by hand stays till they take it off.
 - **A monster's spell that lasts** (Spirit Guardians, Cloudkill, Insect Plague, Moonbeam, Blade Barrier, Wall of Fire, Guardian
   of Faith; `core/monster_zones.gd`), the user's answers of 2026-12-29:
   - The DM gets a line with one button as a creature starts (2014) or ends (2024) its turn in it, or comes into it. Whether
@@ -291,8 +301,8 @@ Look here before reporting or changing one of these. A choice stands until the o
   - Once a turn for each creature, both years: into a Wall of Fire and ending the turn there hurts once. 2014's Insect Plague too.
   - 2024's Spirit Guardians asks nothing of who already stands there as it's cast (my reading: "whenever the Emanation enters a
     creature's space" isn't the cast): their first line comes as their turn ends.
-  - One put on the map asks whoever it lands on, a line each with its own dice. A wall has no place on the map: the line says
-    "if", at each turn of the players' side.
+  - One put on the map asks whoever it lands on, a line each with its own dice. A wall's line says "if", at each turn of the
+    players' side, also with its wall drawn on the map (since 2026-12-30): its hot side isn't known.
   - 2024's moved over somebody on its way and stopping past them: only where it stops makes a line; "Came into it" on the
     caster's card has the rest.
   - An enemy's spirits halve the speed of the players' side, on the players' own sheets too; a friendly NPC's, the monsters'.

@@ -74,6 +74,7 @@ func cast(sh, n: String, lv := 3, to := []) -> Array:
 	sh._cast(sh.ch.spells.find_custom(func(x): return str(x.name) == n), lv)
 	for k in 30:
 		await process_frame
+		load("res://tests/srd_area_check.gd")._drawn(root)
 		for p in root.get_children():
 			if p.get_script() == HealPick and not p.is_queued_for_deletion():
 				var l: Array = p._targets.filter(func(x): return str(x.name) in to or (str(x.kind) == "me" and "me" in to))

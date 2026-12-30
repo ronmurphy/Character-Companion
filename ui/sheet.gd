@@ -42,6 +42,8 @@ const Breath := preload("res://core/breath.gd")
 const AreaPlace := preload("res://ui/area_place.gd")
 const Veils := preload("res://core/veils.gd")
 const Lying := preload("res://core/lying.gd")
+const SpellWalls := preload("res://core/spell_walls.gd")
+const WallPlace := preload("res://ui/wall_place.gd")
 const MapStill := preload("res://ui/map_still.gd")
 const TableButton := preload("res://ui/table_button.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
@@ -8816,8 +8818,16 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# Ten cubes or a wall: no shape to place, so who's in it is ticked (SrdSpells.TICKED), one roll for all.
 	var tick_on: bool = nm in SrdSpells.TICKED and sp.computed.damage != null and when in ["", "again"] and _area_wanted() and Play.can_cast(ch, i, at_level)
 	var ticked := []
+	# A wall: where it stands, drawn before the slot is spent (the user, 2026-12-30; core/spell_walls.gd).
+	var wall := {}
+	if not SpellWalls.kind(nm).is_empty() and _area_wanted() and Play.can_cast(ch, i, at_level):
+		wall = await WallPlace.ask(get_tree(), t, ch, str(sp.name), int(U.num(U.dg(sp, "range").get("feet"))), _table().table_token(_my_token_id(_table())))
+		i = _spell_again(i, sp)
+		if wall.has("cancel") or i < 0:
+			return
+	var in_wall: Array = SpellWalls.who(_table(), wall.wall) if wall.has("wall") else []
 	if tick_on:
-		var kr: Dictionary = await HealPick.ask(get_tree(), t, ch, str(sp.name), HealPick.reach_of(sp), 99, true, 0, false, true, true)
+		var kr: Dictionary = await HealPick.ask(get_tree(), t, ch, str(sp.name), HealPick.reach_of(sp), 99, true, 0, false, true, true, in_wall)
 		if kr.has("cancel"):
 			return
 		ticked = (kr.get("to", []) as Array).filter(func(x): return str(x.get("kind", "")) in ["token", "player", "me"]).map(_ticked_one)
@@ -9694,6 +9704,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		_table().light_my_token("daylight" if str(sp.name) == "Daylight" else "spell")
 		lines.append(["Its light is on your token on the map; your Light button puts it out.", t.success])
 	lines.append_array(_veil_send(sp, veil))
+	if wall.has("wall") and _table() != null and _table().role != "":
+		_table().log_put(SpellWalls.line(_table(), str(sp.name), _who(), wall.wall, sp.get("concentration", false) == true, _rules()))
+		lines.append(["It stands on the map till it ends", t.text2])
 	if str(sp.name) in ["Counterspell", "Dispel Magic"]:
 		lines.append_array(_stops_words(sp, foe, maxi(got, int(sp.level))))
 	if sp.computed.damage != null and SrdSpells.then_of(ch, str(sp.name), int(U.orv(sp.computed.get("dc"), 0))) != "":

@@ -21,6 +21,7 @@ var t: Dictionary
 var _sent := false
 var _most := 1
 var _reach := 5
+var _ticks := []  # tokens ticked from the start (who stands in the wall just drawn)
 var _picked := []  # the rows ticked (several at once)
 var _targets := []
 var _list: VBoxContainer = null
@@ -79,12 +80,13 @@ static func most_of(sp: Dictionary) -> int:
 	var w := m.get_string(1).to_lower()
 	return {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}.get(w, maxi(1, int(w)))
 
-static func ask(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, reach_ft: int, most := 1, harm := false, pool := 0, living := false, rolls := true, aside := false) -> Dictionary:
+static func ask(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, reach_ft: int, most := 1, harm := false, pool := 0, living := false, rolls := true, aside := false, ticks := []) -> Dictionary:
 	var p = load("res://ui/heal_pick.gd").new()
 	p._harm = harm
 	p._living = living
 	p._rolls = rolls
 	p._aside = aside
+	p._ticks = ticks
 	p._pool = pool
 	p.setup(tree, theme, ch, what, reach_ft, most)
 	tree.root.add_child(p)
@@ -131,6 +133,7 @@ func setup(tree: SceneTree, theme: Dictionary, ch: Dictionary, what: String, rea
 	var list := K.VB(6)
 	_list = list
 	_targets = list_t
+	_picked = list_t.filter(func(x): return _ticks.size() > 0 and str(x.get("tk", {}).get("id", "")) in _ticks)
 	_fill()
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

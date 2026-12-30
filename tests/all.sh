@@ -209,6 +209,7 @@ CMD[attune_leap]="CC_TABLE_PORTS=-25400 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests
 CMD[monster_slots]="CC_TABLE_PORTS=-25500 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/monster_slots_check.gd -- \$D"
 CMD[monster_cast]="CC_TABLE_PORTS=-25900 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/monster_cast_check.gd -- \$D"
 CMD[lying]="CC_TABLE_PORTS=-27100 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/lying_check.gd -- \$D"
+CMD[spell_walls]="CC_TABLE_PORTS=-27120 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/spell_walls_check.gd -- \$D"
 CMD[monster_zones]="CC_TABLE_PORTS=-26900 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/monster_zones_check.gd -- \$D"
 CMD[monster_entry]="CC_TABLE_PORTS=-26880 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/monster_entry_check.gd -- \$D"
 CMD[after_review]="CC_TABLE_PORTS=-25600 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/after_review_check.gd -- \$D"

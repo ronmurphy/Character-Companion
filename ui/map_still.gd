@@ -54,6 +54,7 @@ var _tap_far := false  # it moved (a drag) or became a pinch: not a tap
 var lit: Dictionary = {}  # Vector2i → true
 var _things := []  # the furniture (core/things.gd)
 var _rough := {}  # rough ground (core/footing.gd): {Vector2i: true}
+var lit_col = null  # those squares' own colour (ui/wall_place.gd), else blue
 var lit_fly := false  # flying: paler, as on the map sideways
 var banner := ""
 # An area spell (ask_area): its shape drawn on the picture (the user, 2026-12-09: Burning Hands'
@@ -224,7 +225,7 @@ func _process(d: float) -> void:
 					continue
 				if str(e.get("k", "")) == "area" and not _flash_seen.has(id):
 					_flash_seen[id] = true
-					if net.line_age(e) < 8.0:
+					if net.line_age(e) < 8.0 and not e.has("wall"):
 						var f := {"area": Area.from_entry(e), "t0": Time.get_ticks_msec(), "fx": str(e.get("fx", "")),
 							"dt": str(e.get("dt", "")), "feet": int(e.get("feet", 20))}
 						if e.has("mx"):
@@ -554,11 +555,11 @@ func _draw() -> void:
 		return
 	# The squares you can reach: the map sideways' blue (paler flying), so both look alike.
 	var cell := sq * _scale
-	var lc := Color(0.62, 0.8, 1.0) if lit_fly else Color(0.35, 0.6, 0.95)
+	var lc: Color = lit_col if lit_col != null else (Color(0.62, 0.8, 1.0) if lit_fly else Color(0.35, 0.6, 0.95))
 	for q in lit:
 		var o: Vector2 = _off + (g0 + Vector2(q) * sq) * _scale
 		var r := Rect2(o + Vector2.ONE * 2.0, cell - Vector2.ONE * 4.0)
-		draw_rect(r, Color(lc, 0.16 if lit_fly else 0.24))
+		draw_rect(r, Color(lc, 0.55 if lit_col != null else (0.16 if lit_fly else 0.24)))
 		draw_rect(r, Color(lc, 0.6), false, 1.5 * K.S)
 	if not dm_here and not walls.is_empty():
 		MapShade.draw_doors(self, walls, func(p: Vector2) -> Vector2: return _off + (g0 + p * sq) * _scale,

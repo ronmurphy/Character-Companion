@@ -11,6 +11,7 @@ const Veils := preload("res://core/veils.gd")
 const Walls := preload("res://core/walls.gd")
 const Zones := preload("res://core/monster_zones.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
+const SpellWalls := preload("res://core/spell_walls.gd")
 const U := preload("res://core/util.gd")
 
 # look: ui/fx/lying.gdshader's; ink: the outline; body: its picture; rounds: how long one with no concentration lasts.
@@ -27,6 +28,15 @@ const SPELLS := {
 	"Spike Growth": {"look": 2, "ink": Color(0.75, 0.78, 0.4), "body": Color(0.42, 0.42, 0.16)},
 	"Black Tentacles": {"look": 2, "ink": Color(0.68, 0.5, 0.9), "body": Color(0.1, 0.06, 0.16)},
 	"Grease": {"look": 5, "ink": Color(0.8, 0.72, 0.5), "body": Color(0.3, 0.26, 0.16), "rounds": 10},
+	# The walls (core/spell_walls.gd): 7 a hatch, 8 blocks nobody walks through.
+	"Wall of Fire": {"look": 7, "wall": true, "ink": Color(1.0, 0.6, 0.2), "body": Color(1.0, 0.4, 0.08)},
+	"Wall of Thorns": {"look": 7, "wall": true, "ink": Color(0.55, 0.8, 0.35), "body": Color(0.25, 0.48, 0.14)},
+	"Blade Barrier": {"look": 7, "wall": true, "ink": Color(0.86, 0.9, 0.98), "body": Color(0.62, 0.68, 0.82)},
+	"Wind Wall": {"look": 7, "wall": true, "ink": Color(0.8, 0.97, 0.95), "body": Color(0.62, 0.86, 0.86)},
+	"Prismatic Wall": {"look": 7, "wall": true, "ink": Color(1.0, 0.75, 0.95), "body": Color(0.78, 0.45, 0.95), "rounds": 100},
+	"Wall of Ice": {"look": 8, "wall": true, "ink": Color(0.72, 0.93, 1.0), "body": Color(0.5, 0.78, 0.95)},
+	"Wall of Stone": {"look": 8, "wall": true, "ink": Color(0.8, 0.76, 0.68), "body": Color(0.5, 0.47, 0.42)},
+	"Wall of Force": {"look": 8, "wall": true, "ink": Color(0.72, 0.66, 1.0), "body": Color(0.48, 0.42, 0.9)},
 	"Control Water": {"look": 6, "ink": Color(0.4, 0.74, 1.0), "body": Color(0.2, 0.5, 0.8)},
 }
 const HOUR := 3600.0
@@ -37,8 +47,8 @@ static func has(spell: String) -> bool:
 	return SPELLS.has(SrdSpells.called(spell))
 
 # What a player's cast says in its line, {} for a spell that leaves nothing lying.
-static func stays(net, spell: String, conc: bool, ed: String) -> Dictionary:
-	if not has(spell) or SrdSpells.called(spell) == "Control Water":  # (one of four things it does: only the DM's has a whirlpool of its own)
+static func stays(net, spell: String, conc: bool, ed: String, wall := false) -> Dictionary:
+	if not has(spell) or SPELLS[SrdSpells.called(spell)].has("wall") != wall or SrdSpells.called(spell) == "Control Water":  # (one of four things it does: only the DM's has a whirlpool of its own)
 		return {}
 	var out := {"map": net.shared_file, "ed": ed, "conc": conc}
 	if net.in_fight():
@@ -53,6 +63,9 @@ static func on(net, rec: Dictionary, toks: Array) -> Array:
 		if has(str(z.n)) and z.at is Array:
 			_add(out, "", str(z.n), str(z.who), false, Zones.squares(net, z), Vector2(float(z.at[0]), float(z.at[1])))
 	for e in lines(net):
+		if e.has("wall"):
+			_add(out, str(e.id), str(e.name), str(e.get("who", "")), str(e.get("dev", "")) == net.my_id(), SpellWalls.squares_of(e), Vector2.ZERO)
+			continue
 		var a := shape(net, e)
 		var at: Vector2 = a.box.get_center() if a.get("box") is Rect2 else a.get("at", Vector2.ZERO)
 		_add(out, str(e.id), str(e.name), str(e.get("who", "")), str(e.get("dev", "")) == net.my_id(), squares(net, e, a), at)
@@ -65,7 +78,7 @@ static func _add(out: Array, id: String, n: String, who: String, mine: bool, sqs
 	for q in sqs:
 		box = box.merge(Rect2i(q, Vector2i.ONE))
 	var its: Dictionary = SPELLS[SrdSpells.called(n)]
-	out.append({"id": id, "n": n, "who": who, "mine": mine, "sqs": sqs, "box": box, "mid": at, "reach": maxf(box.size.x, box.size.y) * 0.5, "look": its.look, "ink": its.ink, "body": its.body})
+	out.append({"id": id, "n": n, "who": who, "mine": mine, "sqs": sqs, "box": box, "mid": at, "reach": maxf(box.size.x, box.size.y) * 0.5, "look": its.look, "ink": its.ink, "body": its.body, "wall": its.has("wall")})
 
 # The players' casts that lie on this map now: the newest of each player's concentration, and every one with none.
 static func lines(net) -> Array:
@@ -76,17 +89,20 @@ static func lines(net) -> Array:
 		if not (e is Dictionary) or str(e.get("k", "")) != "area" or not (e.get("stays") is Dictionary) or not has(str(e.get("name", ""))):
 			continue
 		var s: Dictionary = e.stays
+		if SPELLS[SrdSpells.called(str(e.name))].has("wall") != (e.get("wall") is Array):
+			continue
 		if s.get("conc", false) == true:
-			if had.has(str(e.get("dev", ""))):
+			var by := str(e.get("dev", "")) + str(s.get("mon", ""))
+			if had.has(by):
 				continue
-			had[str(e.get("dev", ""))] = true
+			had[by] = true
 		if str(s.get("map", "")) == net.shared_file and not over(net, e):
 			out.append(e)
 	return out
 
 # Changes as one is cast, moved or over (the upright phone's map looks, ui/map_still.gd _process).
 static func sig(net) -> int:
-	return lines(net).map(func(e): return [e.id, e.get("c"), e.get("r"), e.get("bx"), e.get("by")]).hash()
+	return lines(net).map(func(e): return [e.id, e.get("c"), e.get("r"), e.get("bx"), e.get("by"), e.get("wall")]).hash()
 
 static func over(net, e: Dictionary) -> bool:
 	if Veils.over(e):
@@ -94,7 +110,11 @@ static func over(net, e: Dictionary) -> bool:
 	var s: Dictionary = e.stays
 	var its: Dictionary = SPELLS[SrdSpells.called(str(e.name))]
 	var here: bool = net.in_fight() and str(s.get("fight", "")) == str(net.fight.get("id", ""))
+	if s.get("hand", false) == true:
+		return false  # the DM's own: till they take it off
 	if s.get("conc", false) == true:
+		if str(s.get("mon", "")) != "":
+			return not here or str(net.conc_of(str(s.mon))) != str(e.name)
 		if net.in_fight():  # (its caster's device may be gone, with nobody to say it's over)
 			for x in net.fight.get("list", []):
 				if str(x.get("dev", "")) == str(e.get("dev", "-")):

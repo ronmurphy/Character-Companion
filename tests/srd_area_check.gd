@@ -114,6 +114,8 @@ func _cast(ss: Node, n: String, lv := 0, nobody := false) -> Dictionary:
 	ss._cast(i, lv if lv > 0 else maxi(1, int(ss.s.spells[i].level)))
 	for k in 60:
 		await process_frame
+		if _drawn(root):
+			continue
 		var p := _still()
 		if p != null and p._cast != null:
 			await _frames(3)
@@ -129,6 +131,16 @@ func _cast(ss: Node, n: String, lv := 0, nobody := false) -> Dictionary:
 	await _frames(20)
 	return {"card": card.text, "sent": _sent(net, "attack"), "hits": _sent(net, "hit"), "said": ss.said,
 		"log": net.combat_log.filter(func(e): return e is Dictionary and str(e.get("k", "")) == "area")}
+
+# The drawing of a wall (ui/wall_place.gd): a row of five by the wizard's side, and Put it here.
+static func _drawn(at: Node) -> bool:
+	var w := at.find_child("WallPlace", true, false)
+	if w == null or w.is_queued_for_deletion():
+		return false
+	w.tap(Vector2i(3, 2), Vector2(3.5, 2.5))
+	w.tap(Vector2i(3, 6), Vector2(3.5, 6.5))
+	w._finish({"wall": w.squares()})
+	return true
 
 func _names(l: Array) -> Array:
 	var out := l.map(func(r): return str(r.get("to", "")))

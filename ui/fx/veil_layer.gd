@@ -59,6 +59,8 @@ func renew(shade, rec: Dictionary, toks: Array) -> void:
 			m.set_shader_parameter(x, Vector3(z[x].r, z[x].g, z[x].b))
 		_put(shade, f[1], m)
 		shown.append({"id": str(z.id), "box": f[1], "mat": m, "fx": "lying", "has": ["mask", "noise_tex", "squares", "origin", "mid", "reach", "look", "ink", "body"]})
+		if z.get("wall", false):  # what of it this player sees, to stand up on the 3D map
+			shown[-1]["wall"] = {"sqs": z.sqs.keys().filter(func(q): return shade.dm or shade._look_at(Vector2(q) + Vector2.ONE * 0.5) < 3), "ink": z.ink, "body": z.body, "solid": z.look == 8}
 	for i in up.size():
 		var v: Dictionary = up[i][0]
 		var box: Rect2i = up[i][2]

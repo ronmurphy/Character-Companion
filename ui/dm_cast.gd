@@ -12,6 +12,7 @@ const TableNet := preload("res://core/table_net.gd")
 const U := preload("res://core/util.gd")
 const Veils := preload("res://core/veils.gd")
 const Zones := preload("res://core/monster_zones.gd")
+const SpellWalls := preload("res://core/spell_walls.gd")
 const TurnDue := preload("res://core/turn_due.gd")
 const BLUE := Color("7d8cd6")
 
@@ -214,6 +215,10 @@ static func _over(mv, tk: Dictionary, state: Dictionary, n: String) -> Control:
 	var off: Control = mv._chip(K.L("It's over", mv.t.fb, 12, mv.t.text2), func():
 		state.keeps.erase(n)
 		_keep_put(mv, tk, state)
+		var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
+		for e in load("res://core/lying.gd").lines(net) if net != null else []:  # its wall goes with it (core/spell_walls.gd)
+			if e.has("wall") and str(e.name) == n and str(e.stays.get("mon", "")) == str(tk.get("id", "-")):
+				net.veil_off(str(e.id))
 		mv._show_token_bar())
 	off.name = "KeepsOver"
 	return off
@@ -526,6 +531,11 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 		veil = await place_veil(mv, str(a.name), year, int(a.lv), id)
 		if veil.has("cancel"):
 			return
+	var wall := {}  # a wall: drawn, so too (core/spell_walls.gd)
+	if not again and SpellWalls.has(str(a.name)) and net != null and net.is_dm() and TableNet.MP.map_file(mv.current()) == net.shared_file:
+		wall = await load("res://ui/wall_place.gd").ask(mv.get_tree(), mv.t, net.ch, str(a.name), int(U.num(U.dg(Cast.SrdSpells.find(str(a.name), year), "range").get("feet"))), tk)
+		if wall.has("cancel"):
+			return
 	var at: int = mv._token_index(id)  # (while it walked or the DM picked a place, a guest DM's tokens may have come anew)
 	if at >= 0:
 		tk = mv._tokens()[at]
@@ -559,6 +569,10 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 			if veil.has("origin"):
 				log_id = TableNet.new_id()
 				net.log_put(Veils.line(net, Cast.SrdSpells.find(str(a.name), year), "Something" if tk.get("hide", false) == true else str(tk.get("name", "It")), veil, {"mon": id, "conc": net.in_fight()}).merged({"id": log_id}))
+			elif wall.has("wall"):
+				var stood := SpellWalls.line(net, str(a.name), "Something" if tk.get("hide", false) == true else str(tk.get("name", "It")), wall.wall, bool(a.conc) and net.in_fight(), year, {"mon": id})
+				log_id = str(stood.id)
+				net.log_put(stood)
 			elif spot.has("origin"):  # its effect plays where it lands, on every screen, as a player's does
 				log_id = TableNet.new_id()
 				var lands := Veils.line(net, Cast.SrdSpells.find(str(a.name), year), "Something" if tk.get("hide", false) == true else str(tk.get("name", "It")), {"feet": int(Zones.rule(str(a.name), year).ft)}.merged(spot, true))

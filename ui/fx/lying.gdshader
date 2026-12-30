@@ -7,7 +7,7 @@ uniform vec2 squares = vec2(8.0);  // the rect's size in squares
 uniform vec2 origin = vec2(0.0);  // its corner, in the map's squares
 uniform vec2 mid = vec2(4.0);  // the spell's middle, from that corner
 uniform float reach = 3.0;  // its radius in squares
-uniform int look = 0;  // 0 cloud, 1 web, 2 growth, 3 light, 4 swarm, 5 slick, 6 whirlpool
+uniform int look = 0;  // 0 cloud, 1 web, 2 growth, 3 light, 4 swarm, 5 slick, 6 whirlpool, 7 a wall's hatch, 8 a solid wall
 uniform vec3 ink = vec3(1.0);
 uniform vec3 body = vec3(0.5);
 
@@ -78,6 +78,17 @@ void fragment() {
 			float shine = smoothstep(0.5, 0.56, c) * (1.0 - smoothstep(0.58, 0.66, c));
 			col = mix(body, vec3(0.95, 0.9, 0.75), shine * 0.7);
 			a = 0.42 + 0.2 * shine;
+		} else if (look == 7) {  // a wall one can walk into: the no-go squares' hatch, in its colour
+			float s = abs(fract((p.x + p.y) * 2.0) - 0.5);
+			float bar = smoothstep(0.2, 0.2 + px * 2.0 + 0.02, s);
+			col = mix(body, mix(ink, vec3(1.0), 0.35), bar * 0.75);
+			a = 0.5 + 0.28 * bar;
+		} else if (look == 8) {  // one nobody walks through: blocks
+			float course = floor(p.y * 3.0);
+			vec2 b = vec2(fract(p.x * 1.5 + 0.5 * mod(course, 2.0)), fract(p.y * 3.0));
+			float gap = max(1.0 - smoothstep(0.03, 0.05 + px * 1.5, min(b.x, 1.0 - b.x)), 1.0 - smoothstep(0.06, 0.1 + px * 3.0, min(b.y, 1.0 - b.y)));
+			col = mix(body * (0.8 + 0.4 * n(floor(vec2(p.x * 1.5 + 0.5 * mod(course, 2.0), course)) * 3.0 + 0.5)), body * 0.35, gap);
+			a = 0.86;
 		} else {
 			float band = sin(ang * 3.0 + log(max(d, 0.05)) * 5.0);
 			col = mix(body, vec3(0.85, 0.95, 1.0), smoothstep(0.55, 1.0, band) * 0.8);

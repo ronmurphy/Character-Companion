@@ -4,6 +4,7 @@
 # With tests/srd_second_check.gd's sheet and helpers. Through tests/all.sh (spells_high), in its own HOME.
 extends "res://tests/srd_second_check.gd"
 
+const Lands := preload("res://tests/srd_area_check.gd")
 const Area := preload("res://core/area.gd")
 const InApp := preload("res://core/in_app.gd")
 const ItemPlay := preload("res://core/item_play.gd")
@@ -218,6 +219,8 @@ func _wall() -> void:
 		net._out.clear()
 		ss._cast(0, x[2])
 		await _frames()
+		if Lands._drawn(root):
+			await _frames()
 		var got := await _answer([{"kind": "token", "id": "b1", "name": "Sorrel"}, {"kind": "token", "id": "b2", "name": "Moss"}])
 		await _frames()
 		var a := _sent(net, "attack")
@@ -226,6 +229,8 @@ func _wall() -> void:
 		net._out.clear()
 		ss._cast(0, x[2])
 		await _frames()
+		if Lands._drawn(root):
+			await _frames()
 		got = await _answer([{"kind": "token", "id": "b1", "name": "Sorrel"}, {"kind": "player", "id": "dev-ash", "name": "Ash", "tk": {"id": "ash1", "name": "Ash"}}])
 		await _frames()
 		a = _sent(net, "attack")

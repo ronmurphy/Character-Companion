@@ -9,7 +9,8 @@ const DmCast := preload("res://ui/dm_cast.gd")
 const DmCard := preload("res://ui/dm_card.gd")
 const Zones := preload("res://core/monster_zones.gd")
 const Engine_ := preload("res://core/engine.gd")
-const ALL := 107
+const LyingNow := preload("res://core/lying.gd")
+const ALL := 110
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -58,6 +59,7 @@ func _cast(id: String, said: String, at := []) -> bool:
 		if has.call(b).size():
 			tap(has.call(b)[0])
 			await _frames()
+			await _draw()
 			if at.size():
 				if mv.area_place == null or not is_instance_valid(mv.area_place):
 					b.free()
@@ -68,6 +70,25 @@ func _cast(id: String, said: String, at := []) -> bool:
 			return true
 	b.free()
 	return false
+
+# A wall is drawn first (ui/wall_place.gd), as the DM does it: two taps, then Put it here; or Cancel.
+var no_wall := false
+var drew := 0
+func _draw() -> void:
+	var w := root.find_child("WallPlace", true, false)
+	if w == null or w.is_queued_for_deletion():
+		return
+	w.tap(Vector2i(18, 24), Vector2(18.5, 24.5))
+	w.tap(Vector2i(24, 24), Vector2(24.5, 24.5))
+	await _frames()
+	var says := "Cancel" if no_wall else "Put it here"
+	tap(_up(w.find_children("*", "Label", true, false).filter(func(l): return l.text == says)[0]))
+	await _frames()
+	drew += int(root.find_child("WallPlace", true, false) == null)  # (it answered, and is gone)
+
+# How many squares each wall on the map has.
+func _stands() -> Array:
+	return LyingNow.on(net, net.host_rec(), mv._tokens()).filter(func(z): return z.wall).map(func(z): return [z.n, z.sqs.size()])
 
 func _press(id: String, n: String) -> bool:
 	var b := _box(id)
@@ -273,7 +294,12 @@ func _said_in(n: Node) -> String:
 func _wall() -> void:
 	await _foes([["e", "Efreeti", "efreeti", {"c": 20, "r": 20, "target": "eri"}], ["g1", "Goblin", "goblin", {"c": 21, "r": 20}]])
 	_to("e")
-	ok("an efreeti's Wall of Fire: no place asked", await _cast("e", "Wall of Fire, level 7") or await _cast("e", "Wall of Fire, level 4"), _said_in(_box("e")))
+	no_wall = true
+	await _cast("e", "Wall of Fire, level 7") or await _cast("e", "Wall of Fire, level 4")
+	no_wall = false
+	ok("an efreeti's Wall of Fire, its drawing cancelled: not cast", drew == 1 and U_(_tok("e")).is_empty() and _stands().is_empty(), [drew, _tok("e").get("keeps"), _stands()])
+	ok("…drawn, it's cast", await _cast("e", "Wall of Fire, level 7") or await _cast("e", "Wall of Fire, level 4"), _said_in(_box("e")))
+	ok("…and stands on the map", _stands() == [["Wall of Fire", 7]], _stands())
 	_to("eri")
 	_next()
 	var l := _lines()
@@ -311,6 +337,7 @@ func _hands() -> void:
 	ok("…rolled at once: 5d8 fire, no save", int(_tok("g1").hp) <= hp - 5, [hp, _tok("g1").hp])
 	ok("…and not twice in a turn", not await _press("e", "Came_g1"))
 	ok("It's over", await _press("e", "KeepsOver") and U_(_tok("e")).is_empty(), _tok("e").get("keeps"))
+	ok("…and its wall is off the map", _stands().is_empty(), _stands())
 	await _dm_done()
 	await _foes([["p", "Priest", "priest", {"ed": "2014", "c": 20, "r": 20}]])
 	_to("p")

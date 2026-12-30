@@ -293,6 +293,8 @@ func _light_chip(net) -> void:
 # ---------- your Moonbeam: the button over the Light one, then a tap where it goes (core/lying.gd go) ----------
 
 const Lying := preload("res://core/lying.gd")
+const SpellWalls := preload("res://core/spell_walls.gd")
+var _into := Vector2i(-1, -1)  # the square in a Wall of Fire they were warned about
 var _beam: Control
 var _beaming := false
 
@@ -391,6 +393,17 @@ func _on_tap(at: Vector2i, tk: Dictionary) -> void:
 	if taken:
 		go = false
 		net.say("walls", "Someone's there already: you can't stop on the same square.", 3)
+	# A wall spell in the way (core/spell_walls.gd): a solid one stops you, into any other a second tap goes.
+	var jp: Dictionary = net.jump_now()
+	var sw: Dictionary = SpellWalls.meets(net, net.host_rec(), from, at, _pic._span(me), not jp.is_empty() and not jp.get("walk", false), net.flying(Fight.turn_kit(net.ch, Rules.compute(net.ch)))) if go else {}
+	if sw.size() and (_into != at or sw.solid):
+		var words := str(sw.say).left(1).to_upper() + str(sw.say).substr(1) + ("" if sw.solid else " Tap there again to go in.")
+		net.say("walls", words, net.read_secs(words))
+		if not sw.solid:
+			_into = at
+			return
+		go = false
+	_into = Vector2i(-1, -1)
 	_stop()  # a tap anywhere else (yourself too) stops
 	if walled:
 		net.say("walls", "A wall or a closed door is in the way.", 3)

@@ -97,6 +97,8 @@ func _later() -> void:
 		await _pick_first()  # who the wall's on is ticked
 		r = {"sent": _sent(net, "attack"), "said": ss.said}
 		ok("%s Wall of Fire: a DEX save as it appears" % y, r.sent.size() == 1 and str(r.sent[0].get("save_ab", "")) == "dex" and r.sent[0].half == true, r.sent)
+		var on_map: Array = load("res://core/spell_walls.gd").on(net, net.host_rec())
+		ok("…and it stands on the map where it was drawn", on_map.size() == 1 and on_map[0].n == "Wall of Fire" and on_map[0].sqs.size() == 5 and on_map[0].sqs.has(Vector2i(3, 4)), on_map)
 		ok("…and it says when it burns again", str(r.said).contains("ends its turn in the wall or within 10 ft"), r.said)
 		var a := await _roll(ss, "Wall of Fire")
 		ok("…after that, no save: 5d8", a.size() == 1 and a[0].save == false and not a[0].has("save_ab") and int(a[0].dmg) >= 5, a)

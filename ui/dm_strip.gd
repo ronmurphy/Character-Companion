@@ -31,6 +31,7 @@ const MapNotes := preload("res://ui/map_notes.gd")
 const MPhoto := preload("res://core/map_photo.gd")
 const Veils := preload("res://core/veils.gd")
 const Lying := preload("res://core/lying.gd")
+const SpellWalls := preload("res://core/spell_walls.gd")
 const WallCopy := preload("res://ui/wall_copy.gd")
 const Furnish := preload("res://ui/map_furnish.gd")
 const PREFS := "user://app.cfg"
@@ -1273,7 +1274,17 @@ func _veil_rows(chip: Callable, room: float) -> Array:
 	row.add_child(K.center_v(K.L("A SPELL", t.fb, 10, t.text2)))
 	for n in Veils.SPELLS:
 		row.add_child(chip.call(n, false, _veil_put.bind(n), "Veil" + str(n).replace(" ", "")))
+	row.add_child(chip.call("A wall…", _walls_out, func():
+		_walls_out = not _walls_out
+		_fill_bar_again(), "VeilWalls"))
 	var out := [row]
+	if _walls_out:
+		var wr := K.flow(6, 6)
+		wr.custom_minimum_size.x = row.custom_minimum_size.x
+		wr.add_child(K.center_v(K.L("A WALL", t.fb, 10, t.text2)))
+		for n in SpellWalls.KINDS:
+			wr.add_child(chip.call(n, false, _wall_put.bind(n), "Wall" + str(n).replace(" ", "")))
+		out.append(wr)
 	var on: Array = Veils.of(mv.current())
 	var lie: Array = Lying.lines(load("res://core/table_net.gd").running(mv.get_tree())) if mv.is_inside_tree() and load("res://core/table_net.gd").running(mv.get_tree()) != null else []
 	if on.size() + lie.size():
@@ -1287,6 +1298,20 @@ func _veil_rows(chip: Callable, room: float) -> Array:
 			up.add_child(chip.call(said + "  ✕", false, _veil_off.bind(str(e.id), said), "LyingOff"))
 		out.append(up)
 	return out
+
+var _walls_out := false  # the walls' own row in the Light tool
+
+func _fill_bar_again() -> void:
+	_veils_again()
+
+func _wall_put(n: String) -> void:
+	var net = load("res://core/table_net.gd").running(mv.get_tree())
+	var r: Dictionary = await load("res://ui/wall_place.gd").ask(mv.get_tree(), mv.t, net.ch, n, 0, {})
+	if r.has("wall"):
+		net.log_put(SpellWalls.line(net, n, "The DM", r.wall, false, Veils.Monsters.table_year(), {"hand": true}))
+		_show_tip("%s stands on everyone's map. Tap its name below to take it off." % n)
+	_walls_out = false
+	_veils_again()
 
 func _veil_put(n: String) -> void:
 	var net = load("res://core/table_net.gd").running(mv.get_tree())

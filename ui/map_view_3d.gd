@@ -1211,6 +1211,54 @@ func _sync_veils(shade) -> void:
 			mi.position = Vector3(at.x, 0.0075, at.y)
 			_floor_root.add_child(mi)
 			_veil_mis.append(mi)
+			if x.has("wall") and (x.wall.sqs as Array).size():
+				var up := MeshInstance3D.new()
+				up.name = "SpellWall"
+				up.mesh = _wall_mesh(x.wall)
+				up.material_override = _wall_mat()
+				up.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				_floor_root.add_child(up)
+				_veil_mis.append(up)
+
+# A wall spell stood up (the user, 2026-12-30: "a small 3d wall … in the appropriate color"): its outer sides, see-through
+# towards the top but for a solid one's, which has a top too.
+const WALL_UP := 0.9
+
+static func _wall_mesh(w: Dictionary) -> ArrayMesh:
+	var set := {}
+	for q in w.sqs:
+		set[q] = true
+	var solid: bool = w.solid
+	var low := Color(w.body, 0.88 if solid else 0.78)
+	var high := Color(w.ink, 0.7 if solid else 0.12)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var quad := func(a: Vector3, b: Vector3, c: Vector3, d: Vector3, ca: Color, cb: Color) -> void:  # a, b below; c over b, d over a
+		for v in [[a, ca], [b, ca], [c, cb], [a, ca], [c, cb], [d, cb]]:
+			st.set_color(v[1])
+			st.add_vertex(v[0])
+	for q in set:
+		var x0 := float(q.x)
+		var z0 := float(q.y)
+		for e in [[Vector2i(0, -1), Vector2(0, 0), Vector2(1, 0)], [Vector2i(0, 1), Vector2(0, 1), Vector2(1, 1)], [Vector2i(-1, 0), Vector2(0, 0), Vector2(0, 1)], [Vector2i(1, 0), Vector2(1, 0), Vector2(1, 1)]]:
+			if not set.has(q + e[0]):
+				var a := Vector3(x0 + e[1].x, 0.01, z0 + e[1].y)
+				var b := Vector3(x0 + e[2].x, 0.01, z0 + e[2].y)
+				quad.call(a, b, b + Vector3.UP * WALL_UP, a + Vector3.UP * WALL_UP, low, high)
+		if solid:
+			var y := WALL_UP + 0.01
+			quad.call(Vector3(x0, y, z0), Vector3(x0 + 1, y, z0), Vector3(x0 + 1, y, z0 + 1), Vector3(x0, y, z0 + 1), high, high)
+	return st.commit()
+
+static func _wall_mat() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.render_priority = 3
+	return m
 
 # The map's picture as the floor, in tiles of about 6 squares (at most 8 x 8 of them), one material.
 # Each tile gets only the torch lights that reach it: one plane had every pixel of the map work out

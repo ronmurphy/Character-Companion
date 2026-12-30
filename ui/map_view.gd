@@ -980,6 +980,7 @@ func _draw_map_inner() -> void:
 # walls and the tokens.
 const MapShade := preload("res://ui/fx/map_shade.gd")
 const Lying := preload("res://core/lying.gd")
+const SpellWalls := preload("res://core/spell_walls.gd")
 const LightPick := preload("res://ui/light_pick.gd")
 const MapEye := preload("res://ui/map_eye.gd")
 const RoughGround := preload("res://ui/fx/rough_ground.gd")
@@ -3425,11 +3426,40 @@ func footing(tk: Dictionary, at := Vector2i(-1, -1)) -> Dictionary:
 
 # Why a walk is shut off: whoever stands in the way, else the walls.
 func _shut_why(tk: Dictionary, was: Vector2i, to: Vector2i) -> String:
+	var sw := SpellWalls.meets(TableNet.running(get_tree()), current(), was, to, int(_span(tk)))
+	if sw.get("solid", false):
+		return str(sw.say).left(1).to_upper() + str(sw.say).substr(1)
 	return "A wall or a closed door is in the way." if _walk(tk, was, to) < 0 else "You can't go through an enemy's square, and there's no way round."
 
 # "", or what made a walk longer than it looks.
 static func _rough_said(way: Dictionary) -> String:
 	return " (rough ground costs double)" if int(way.get("rough", 0)) > 0 else ""
+
+# A wall spell in its way (core/spell_walls.gd; the user, 2026-12-30: "if a player or dm moves in … or tries to, warn them"):
+# true when the token stays. A solid one stops a player; else the note's button does it.
+var _wall_ok := false
+
+func _wall_stops(tk: Dictionary, was: Vector2i, to: Vector2i) -> bool:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if _wall_ok or net == null or net.role == "":
+		return false
+	var mine: bool = tk.get("me", false) == true
+	var jp: Dictionary = net.jump_now() if mine else token_jump_now()
+	var over: bool = not jp.is_empty() and not jp.get("walk", false) and (mine or str(tk.get("id", "-")) == str(jp.get("id", "")))
+	var flies: bool = net.flying(_reach_kit) if mine else (way_of(tk) == "" and Footing.monster_flies(tk, is_prone(tk)))
+	var w := SpellWalls.meets(net, current(), was, to, int(_span(tk)), over, flies)
+	if w.is_empty():
+		return false
+	var id := str(tk.get("id", ""))
+	var stop: bool = w.solid and mine and not _dm_here()
+	map_note(str(w.say).left(1).to_upper() + str(w.say).substr(1), Callable() if stop else (func():
+		var i := _token_index(id)
+		if i >= 0:
+			_wall_ok = true
+			_drop(_tokens()[i], to)
+			_wall_ok = false), 4.0 if stop else 12.0, "Move it" if w.solid else "Go in")
+	_canvas.queue_redraw()
+	return true
 
 func _drop(tk: Dictionary, to: Vector2i) -> void:
 	var was := Vector2i(int(tk.c), int(tk.r))
@@ -3457,6 +3487,8 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 	if not on_it.is_empty() and tk.get("me", false) and not _dm_here():
 		map_note("%s there already: you can't stop on the same square." % (("%s is" % str(on_it.get("name", "Someone"))) if not fog_hides_id(str(on_it.get("id", ""))) else "Someone's"), Callable(), 3.0)
 		_canvas.queue_redraw()
+		return
+	if _wall_stops(tk, was, to):
 		return
 	# Leaving an enemy's reach: it stops on the last square in it, and they're asked (ui/opp_card.gd).
 	var opp := _opp_check(tk, was, to)
@@ -7615,12 +7647,12 @@ func walk_into_reach(i: int, j: int, reach: int, budget := -1) -> Dictionary:
 	var rows := int(g.get("down", 0))
 	var opens := opens_doors(tk)
 	var sq := spare_squares(tk) if budget < 0 else budget
-	var res := Fight.approach(from, _span(tk), goal, reach, [], others, cols, rows, sq, walls, Walls.nogo_of(current()), opens, false, foot)
+	var res := Fight.approach(from, _span(tk), goal, reach, [], others, cols, rows, sq, walls, SpellWalls.shuns(TableNet.running(get_tree()) if is_inside_tree() else null, current()), opens, false, foot)
 	# A locked door in the way (for a bear, any shut one): it bashes it, its action (the user,
 	# 2026-12-10: "some enemies could Bash open the door (a Str DC check), same for some larger
 	# animals, bears"; core/checks.gd), when that gets it there, or closer than the way round.
 	if not res.reached and Checks.can_bash(tk):
-		var res2 := Fight.approach(from, _span(tk), goal, reach, [], others, cols, rows, sq, walls, Walls.nogo_of(current()), true, true, foot)
+		var res2 := Fight.approach(from, _span(tk), goal, reach, [], others, cols, rows, sq, walls, SpellWalls.shuns(TableNet.running(get_tree()) if is_inside_tree() else null, current()), true, true, foot)
 		var n := _span(tk)
 		var after := func(x: Dictionary) -> int:  # squares between them where its walk ends
 			var e: Vector2i = x.path[x.path.size() - 1] if x.path.size() else from
