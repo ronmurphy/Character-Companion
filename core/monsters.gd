@@ -487,7 +487,8 @@ static func shows_itself(st: Dictionary, spell: String, what: String, a: Diction
 	var own := []
 	for sec in ["actions", "bonus"]:
 		own.append_array((st.get(sec, []) if st.get(sec) is Array else []).filter(func(x): return str(x.get("name", "")) == spell))
-	return own.any(func(x): return RegEx.create_from_string("\\buses (its )?" + str(a.get("name", "-"))).search(str(x.get("desc", ""))) != null)
+	var n := str(a.get("name", "-")).get_slice(" (", 0)  # (its row says "Consume Life (bonus action)")
+	return own.any(func(x): return RegEx.create_from_string("\\buses (its )?" + n).search(str(x.get("desc", ""))) != null)
 
 # "hold person" as the sheets write it: "Hold Person", "Protection from Evil and Good".
 static func _title(n: String) -> String:

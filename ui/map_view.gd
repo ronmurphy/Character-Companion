@@ -2426,6 +2426,13 @@ func start_token_jump(tk: Dictionary, what: String, ft: int) -> void:
 	_canvas.queue_redraw()
 	mark_3d_dirty()
 
+# Its casting was taken back (ui/dm_cast.gd last_row): walking counts its feet again.
+func end_token_jump(id: String, what: String) -> void:
+	if str(token_jump.get("id", "")) == id and str(token_jump.get("what", "")) == what:
+		token_jump = {}
+		_canvas.queue_redraw()
+		mark_3d_dirty()
+
 func token_jump_now() -> Dictionary:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	if not token_jump.is_empty() and (Time.get_ticks_msec() - int(token_jump.at) > 300000 or str(token_jump.when) != (net._turn_key() if net != null else "")):

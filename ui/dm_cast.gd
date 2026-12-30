@@ -53,6 +53,12 @@ static func _its(mv, state: Dictionary) -> Dictionary:
 	var i: Dictionary = state.its if state.get("its") is Dictionary else {}
 	return i if i.size() and int(i.left) > 0 and str(i.turn) == _now(mv) else {}
 
+# The rays left of what it cast this turn (Scorching Ray), as the same row's (of: a legendary action's name). A turn
+# later they're gone: else they stood in the way of casting it anew (the review, 2026-12-30: a dragon's Fiery Rays).
+static func _more(mv, state: Dictionary, g: Dictionary) -> Dictionary:
+	var m: Dictionary = state.cast_more if state.get("cast_more") is Dictionary else {}
+	return m if m.size() and str(m.get("turn", "")) == _now(mv) and str(m.get("of", "")) == str(g.get("of", "")) else {}
+
 static func _now(mv) -> String:
 	var net = TableNet.running(mv.get_tree()) if mv.is_inside_tree() else null
 	return str(net._turn_key()) if net != null else ""
@@ -256,7 +262,7 @@ static func place_zone(mv, n: String, year: String, by: String) -> Dictionary:
 static func _rows(col: Control, mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dictionary, spells: Array, year: String) -> void:
 	var t: Dictionary = mv.t
 	if g.kind == "slot" and int(g.n) - _card()._day_used(tk, g.key) <= 0:  # (its next rays are cast already)
-		var more := str(state.cast_more.get("said", "")) if state.get("cast_more") is Dictionary else ""
+		var more := str(_more(mv, state, g).get("said", ""))
 		for x in spells.filter(func(y): return Cast.said(y, year, int(g.level)) == more):
 			col.add_child(_row(mv, tk, st, state, g, x, year))
 		var none := K.L("No %s-level slot left." % g.label, t.fb, 12, t.text2)
@@ -331,7 +337,9 @@ static func _row(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 	if g.kind == "day":
 		info.append("%d of %d left %s" % [maxi(0, left), g.n, "till it rests" if g.get("rest", false) else "today"])
 	var btns := K.flow(6, 4)
-	var more: Dictionary = state.cast_more if state.get("cast_more") is Dictionary and str(state.cast_more.get("said", "")) == said else {}
+	var more := _more(mv, state, g)
+	if str(more.get("said", "")) != said:
+		more = {}
 	if more.size():
 		var nx: Control = mv._chip(K.L("Next ray (%d left)" % int(more.left), t.fb, 13, t.bg.fill2), cast.bind(mv, tk, st, state, g, x, year, false, true), true)
 		nx.name = "NextRay"
@@ -365,8 +373,8 @@ static func _row(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 
 # A legendary Scorching Ray's next one, this same turn (ui/dm_card.gd _legendary); null when there is none.
 static func next_ray(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dictionary) -> Control:
-	var more: Dictionary = state.cast_more if state.get("cast_more") is Dictionary else {}
-	if more.is_empty() or str(more.get("of", "")) != str(g.of) or str(more.get("turn", "")) != _now(mv):
+	var more := _more(mv, state, g)
+	if more.is_empty():
 		return null
 	var c: Control = mv._chip(K.L("Next ray (%d left)" % int(more.left), mv.t.fb, 13, mv.t.bg.fill2), cast.bind(mv, tk, st, state, g, g.spells[0], Monsters.year_of(tk), false, true), true)
 	c.name = "NextRay"
@@ -439,6 +447,7 @@ static func last_row(mv, tk: Dictionary, state: Dictionary, year: String, leg: b
 				d["gone"] = true
 		if net != null and str(c.log) != "":
 			net.log_put({"id": str(c.log), "k": "fight", "text": "%s's %s was taken back" % ["Something" if tk.get("hide", false) == true else str(tk.get("name", "It")), c.said], "at": Time.get_unix_time_from_system(), "cleared": true})  # (cleared: a Darkness comes off the map)
+		mv.end_token_jump(str(tk.get("id", "")), str(c.name))  # a Misty Step's squares, still lit
 		var shows: bool = is_same(c.get("lines"), state.lines)  # (else another attack was rolled since: its answer and its Send stay)
 		for k in ["casted", "cast_more"]:
 			state.erase(k)
@@ -502,7 +511,7 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 	elif again:
 		a["free"] = "Also"
 	if again:
-		if state.get("cast_more") is Dictionary and str(state.cast_more.said) == said:  # (else a later turn's, _keeps_rows)
+		if str(_more(mv, state, g).get("said", "")) == said:  # (else a later turn's, _keeps_rows)
 			state.cast_more["left"] = int(state.cast_more.left) - 1
 			if int(state.cast_more.left) <= 0:
 				state.erase("cast_more")

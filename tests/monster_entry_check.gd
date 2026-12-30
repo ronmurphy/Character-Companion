@@ -4,7 +4,7 @@
 # With tests/monster_cast_check.gd's table and helpers. Through tests/all.sh (monster_entry): its own settings. -- OUT_DIR
 extends "res://tests/monster_cast_check.gd"
 
-const ENTRIES := 48
+const ENTRIES := 52
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -136,6 +136,8 @@ func _jumps() -> void:
 	level_tap("own:Misty Step")
 	await press("Misty Step, level 2")
 	ok("a cloud giant's Misty Step: its squares light, 30 ft", mv.token_jump_now().get("id") == "g1" and int(mv.token_jump_now().ft) == 30 and has_word(state().lines.map(func(l): return l[0]), "up to 30 ft away"), [mv.token_jump, state().lines])
+	await child_tap("TakeBack")
+	ok("…taken back: they're out, so a walk counts its feet", mv.token_jump_now().is_empty(), mv.token_jump)
 	mv.token_jump = {}
 	fresh("night-hag", "2024")
 	level_tap("own:Nightmare Haunting")
@@ -206,6 +208,19 @@ func _legends() -> void:
 	ok("…its way back is there, not in the spells' box", not shown("LastCast"))
 	await leg_tap("", "TakeBack")
 	ok("taken back: the action too, and it may be used again", int(e.call().leg) == 0 and e.call().leg_once.is_empty() and not "Used this round" in leg_words("Fiery Rays"), e.call())
+	await leg_tap("Fiery Rays")
+	level_tap("will")
+	ok("a ray used, two left: its own Scorching Ray isn't those", state().cast_more.left == 2 and "Scorching Ray, level 2" in buttons() and not shown("NextRay"), [state().get("cast_more"), buttons()])
+	net.fight.cur = "g1"
+	mv._sync_turn()
+	await press("Scorching Ray, level 2")
+	ok("…on its own turn it casts it anew: three rays, one rolled", state().cast_more.left == 2 and state().cast_more.of == "" and net.combat_log.filter(func(l): return str(l.get("text", "")).contains("casts Scorching Ray")).size() == 2 and shown("NextRay"), [state().get("cast_more"), net.combat_log.map(func(l): return l.get("text", ""))])
+	net.fight.round += 1
+	mv._sync_turn()
+	ok("…a round later the ones left are gone", not shown("NextRay") and "Scorching Ray, level 2" in buttons(), buttons())
+	net.fight.round -= 1
+	net.fight.cur = "eri"
+	mv._sync_turn()
 	fresh("adult-blue-dragon", "2024")
 	await leg_tap("Cloaked Flight")
 	ok("Cloaked Flight: Invisible, and it may fly", inv().get("spell") == "Invisibility" and has_word(state().lines.map(func(l): return l[0]), "It can fly up to half its Fly Speed."), [inv(), state().lines])

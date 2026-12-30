@@ -7,7 +7,7 @@ extends "res://tests/resave_check.gd"
 const DmCast := preload("res://ui/dm_cast.gd")
 const MonsterCast := preload("res://core/monster_cast.gd")
 const Sight := preload("res://core/sight.gd")
-const DUETS := 155
+const DUETS := 160
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -94,7 +94,26 @@ func _its_next_turn() -> void:
 	ok("…both over as its place in the order goes by", str(net.fight.cur) == "g" and not has("holt", "Poisoned") and not has("holt", "Stunned"), Fight.entry(net.fight, "holt"))
 	await _bitten()
 	net._end_fight("The fight is over")
-	ok("the fight over first: nothing left to wait for", net.combat_log.any(func(l): return str(l.get("text", "")).contains("Poisoned wore off")), net.combat_log.map(func(l): return l.get("text", "")))
+	var off: Callable = func(n: String) -> bool: return net.combat_log.any(func(l): return str(l.get("text", "")) == "Holt: %s wore off." % n)
+	ok("the fight over first: nothing left to wait for", off.call("Poisoned"), net.combat_log.map(func(l): return l.get("text", "")))
+	# The review, 2026-12-30.
+	await _bitten()
+	_next_to("eri")
+	_down("c")
+	net.fight_op({"op": "remove", "id": "eri"})
+	ok("the one before it leaves on their turn: over as its place goes by, all the same", str(net.fight.cur) == "g" and not has("holt", "Poisoned") and off.call("Poisoned"), [net.fight.cur, Fight.entry(net.fight, "holt")])
+	await _bitten()
+	_held_by("holt", "holt", "Blinded", "its")
+	net._end_fight("The fight is over")
+	ok("till its own next turn: over with the fight too", off.call("Blinded"), net.combat_log.map(func(l): return l.get("text", "")))
+	await _bitten()
+	net.fight["went"] = [Fight.entry(net.fight, "holt")]
+	net.fight.list.erase(net.fight.went[0])
+	net._end_fight("The fight is over")
+	ok("one who walked out of it before: theirs as well, by name", off.call("Poisoned"), net.combat_log.map(func(l): return l.get("text", "")))
+	await _bitten()
+	net.fight_op({"op": "remove", "id": "holt"})
+	ok("a player the DM takes out of it: nobody counts it any more, so it's over", off.call("Poisoned"), net.combat_log.map(func(l): return l.get("text", "")))
 
 # ---------- M3: a spider's poison brings them to 0 ----------
 
@@ -305,6 +324,8 @@ func _shows_itself(y: String) -> void:
 	ok(y + ": an imp concentrates on its Invisibility", "Invisibility" in Monsters.conc_spells(Monsters.stats("imp", y), y))
 	if y == "2024":
 		ok("2024: a will-o'-wisp's Vanish: Consume Life ends it", Monsters.shows_itself(Monsters.stats("will-o-wisp", y), "Vanish", "act", {"name": "Consume Life"}, y))
+		var row_: Array = DmCard._acts(Monsters.stats("will-o-wisp", y)).filter(func(a): return str(a.name).begins_with("Consume Life"))
+		ok("…by its row on the card, a bonus action", row_.size() == 1 and str(row_[0].name) != "Consume Life" and Monsters.shows_itself(Monsters.stats("will-o-wisp", y), "Vanish", "act", row_[0], y), row_)
 
 # ---------- 12: a gaze ----------
 

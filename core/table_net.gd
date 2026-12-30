@@ -7844,6 +7844,8 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 			var over_r := []
 			Fight.remove(fight, id, true, _down_ids(), over_r)
 			_wore_off(over_r)
+			if str(e.get("dev", "")) != "":  # a player: what lasts till somebody's next turn, now nobody counts it
+				_wore_off(Fight.moments_over({"list": [e]}), {"list": [e]})
 			if not _held_quiet:
 				_clock_alone(str(fight.get("id", "")), rd_was)
 		"join":
@@ -8076,7 +8078,8 @@ func _end_fight(said: String) -> void:
 func _close_fight(was: Dictionary, said: String) -> void:
 	_fight_log(said)
 	# (What the fight's end takes off by itself is told with it: _my_fight_over.)
-	_wore_off(Fight.moments_over(was).filter(func(x): return not str(x.n) in load("res://core/play.gd").FIGHT_CONDITIONS), was)
+	var all := Fight.with_gone(was)
+	_wore_off(Fight.moments_over(all).filter(func(x): return not str(x.n) in load("res://core/play.gd").FIGHT_CONDITIONS), all)
 	_fight_over(was)
 	_my_fight_over(was)
 

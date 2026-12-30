@@ -525,6 +525,8 @@ static func remove(f: Dictionary, id: String, keep_out := false, skip: Array = [
 			if int(f.get("round", 0)) > 0:
 				f.round = int(f.round) + 1
 		mast_end(f, id, over)
+		if nxt != "":
+			_pass_by(f, i, nxt, over)
 		f.cur = nxt
 		_begins(f, nxt, over)
 	_hand_on(f, id, i)
@@ -549,15 +551,31 @@ static func _hand_on(f: Dictionary, id: String, i: int) -> void:
 					m.merge({"at": str(nxt.id), "till": "start"}, true)
 		return
 
+# Those in it, and the players who walked out of it since: what still lasts on them ends with it too (moments_over).
+static func with_gone(f: Dictionary) -> Dictionary:
+	var went: Array = f.get("went", []) if f.get("went") is Array else []
+	return {"list": f.get("list", []) + went.filter(func(e): return e is Dictionary and str(e.get("dev", "")) != "")}
+
 # The fight is over: so is what lasted until somebody's next turn, a matter of seconds. Returns it, as next's expired.
 static func moments_over(f: Dictionary) -> Array:
 	var over := []
-	_mast_drop(f, func(_e, m): return _until(m) != "", over)
+	_mast_drop(f, func(_e, m): return str(m.get("p", "")) in ["Stun", "Held"] and str(m.get("till", "")) != "", over)  # (its own next turn's too)
 	return over
 
 # Who takes turns: rolled, and not a monster that's down (skip: ids of tokens at 0 HP).
 static func _turn_takers(f: Dictionary, skip: Array) -> Array:
 	return f.list.filter(func(e): return e.init != null and not (str(e.dev) == "" and str(e.id) in skip))
+
+# From place i to nxt's turn: a monster that's down takes none, but what lasts until its next one ends when that would
+# have come round (Duet, 2026-12-30: a dead centipede's bite poisoned for the rest of the fight).
+static func _pass_by(f: Dictionary, i: int, nxt: String, over: Array) -> void:
+	for k in range(1, f.list.size()):
+		var x: Dictionary = f.list[(i + k) % f.list.size()]
+		if str(x.id) == nxt:
+			return
+		if x.init != null:
+			_begins(f, str(x.id), over)
+			mast_end(f, str(x.id), over)
 
 # Next turn. The one whose turn ends counts its conditions down (those at 0 drop off). The first
 # Next starts round 1. Returns {expired: [{id, n}], new_round: bool}.
@@ -607,15 +625,8 @@ static func next(f: Dictionary, skip: Array = []) -> Dictionary:
 		nxt = str(takers[0].id)
 		f.round = int(f.round) + 1
 		out.new_round = true
-	# A monster that's down takes no turn, but what lasts until its next one ends when that would have come round
-	# (Duet, 2026-12-30: a dead centipede's bite poisoned for the rest of the fight).
-	for k in range(1, f.list.size()) if i >= 0 else []:
-		var x: Dictionary = f.list[(i + k) % f.list.size()]
-		if str(x.id) == nxt:
-			break
-		if x.init != null:
-			_begins(f, str(x.id), out.expired)
-			mast_end(f, str(x.id), out.expired)
+	if i >= 0:
+		_pass_by(f, i, nxt, out.expired)
 	if out.new_round:  # (whose it was is gone, and nothing says when: Back brought it on again)
 		_mast_drop(f, func(_e, m): return _until(m) != "" and entry(f, _until(m)).is_empty(), out.expired)
 	f.cur = nxt
