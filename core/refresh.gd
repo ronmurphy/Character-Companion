@@ -48,6 +48,21 @@ static func merge(old: Dictionary, new: Dictionary) -> Dictionary:
 			out.identity["alignment"] = oid.get("alignment")
 			out.identity["alignWas"] = oid.alignWas
 	LevelUp.replay(old, out)
+	# Manuals and tomes read in the app stay, unless D&D Beyond's own score was raised since.
+	var ddb_up := {}
+	for a in Rules.ABILS:
+		var ob := U.dg(U.dg(old, "abilities"), a)
+		var nb := U.dg(U.dg(out, "abilities"), a)
+		ddb_up[Rules.FULL[a] + "-score"] = maxi(0, (int(U.num(nb.get("base", 10))) + int(U.num(nb.get("bonus")))) - (int(U.num(ob.get("base", 10))) + int(U.num(ob.get("bonus")))))
+	for m in U.ag(old, "modifiers"):
+		if m is Dictionary and m.get("book", false) == true:
+			var sub := str(m.get("subType", ""))
+			var left := int(U.num(m.get("value"))) - int(ddb_up.get(sub, 0))
+			ddb_up[sub] = maxi(0, int(ddb_up.get(sub, 0)) - int(U.num(m.get("value"))))
+			if left > 0:
+				if not (out.get("modifiers") is Array):
+					out["modifiers"] = []
+				out.modifiers.append(m.duplicate(true).merged({"value": left}, true))
 	# The wizard's fill-ins stay, unless D&D Beyond now has that feature or spell's own text.
 	load("res://core/fill_in.gd").carry(old, out)
 	# Spells added in the app (core/spell_list.gd) stay, unless D&D Beyond now has them too.
@@ -119,9 +134,12 @@ static func _merge_gear(old: Dictionary, out: Dictionary) -> void:
 						it[f] = mine[f]
 			# What only the app knows of it: a helm's gems left, a curse, an open jar's doses, a carpet's size, what
 			# a torch burnt, a Luck Blade's Wishes (charges the app gave it).
-			for f in ["gems", "cursed", "doses", "flies", "burnt"]:
+			for f in ["gems", "cursed", "doses", "flies", "burnt", "read"]:
 				if old_items[id].has(f):
 					it[f] = old_items[id][f]
+			if U.truthy(old_items[id].get("read")):
+				for f in ["name", "magic", "rarity", "description"]:
+					it[f] = old_items[id].get(f)
 			var had = old_items[id].get("charges")
 			if had is Dictionary and str(had.get("resetText", "")) == ItemSpells.NEVER and not (it.get("charges") is Dictionary):
 				it["charges"] = had.duplicate(true)

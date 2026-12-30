@@ -424,12 +424,17 @@ static func _has_class_feature(ch: Dictionary, what: String) -> bool:
 	return false
 
 # The most a score may come to by a feat: 30 by an Epic Boon, 20 by any other and by the Ability Score
-# Improvement, at level 19 too (both years; Duet, 2026-12-23).
-static func feat_cap(ch: Dictionary, name: String) -> int:
+# Improvement, at level 19 too (both years; Duet, 2026-12-23). In 2014 a manual or tome also raises that
+# score's own maximum by 2 ("as does your maximum for that score", SRD 5.1).
+static func feat_cap(ch: Dictionary, name: String, ab := "") -> int:
+	var cap := 30 if year(ch) == "2024" and name.strip_edges().to_lower().begins_with("boon of") else 20
 	for f in data(year(ch)).get("feats", []):
 		if str(f.name).to_lower() == name.strip_edges().to_lower():
-			return int(U.dg(f, "asi").get("max", 30 if str(f.get("type", "")) == "epic-boon" else 20))
-	return 30 if year(ch) == "2024" and name.strip_edges().to_lower().begins_with("boon of") else 20
+			cap = int(U.dg(f, "asi").get("max", 30 if str(f.get("type", "")) == "epic-boon" else 20))
+			break
+	if ab != "" and year(ch) != "2024":
+		cap = maxi(cap, Rules.score_cap(ch, ab))
+	return cap
 
 # ---------- doing it ----------
 

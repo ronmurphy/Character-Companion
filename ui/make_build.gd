@@ -615,7 +615,7 @@ func _asi_part(i: int, r: Dictionary, step: Dictionary) -> Array:
 		for a in from:
 			var add := int(U.num(up.get(a, 0)))
 			row.append(q._chip("%s %d%s" % [a.to_upper(), int(own[a]), " → %d" % (int(own[a]) + add) if add else ""], add > 0, func():
-				_bump(step, a, int(own[a]), limit, LevelUp.feat_cap(before, str(step.get("feat", ""))))
+				_bump(step, a, int(own[a]), limit, LevelUp.feat_cap(before, str(step.get("feat", "")), str(a)))
 				_level_win(i), 13.5))
 		out.append(q._flow(row, 7))
 	return out

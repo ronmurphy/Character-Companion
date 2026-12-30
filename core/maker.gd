@@ -1886,14 +1886,14 @@ static func choice_of(ch: Dictionary, p: Dictionary, step: Dictionary) -> Dictio
 		else:
 			var own := Rules.own_scores(ch)
 			out["up"] = {}
-			for a in up:  # 20 at most, by an Epic Boon 30
-				var n := mini(int(up[a]), LevelUp.feat_cap(ch, feat) - int(own[a]))
+			for a in up:  # 20 at most, by an Epic Boon 30 (2014: a manual's or tome's raised maximum too)
+				var n := mini(int(up[a]), LevelUp.feat_cap(ch, feat, str(a)) - int(own[a]))
 				if n > 0:
 					out.up[Rules.FULL[a]] = n
 			var plus := U.dg(feat_of(_year(ch), feat), "asi")
 			if up.is_empty() and plus.size():  # its +1 not placed: where this class needs it most, as an improvement's
 				for a in by_use(classes(_year(ch)).get(str(p["class"]), classes(_year(ch))[str(ch.classes[0].name)])):
-					if (not (plus.get("from") is Array) or Rules.FULL[a] in plus.from) and int(own[a]) < LevelUp.feat_cap(ch, feat):
+					if (not (plus.get("from") is Array) or Rules.FULL[a] in plus.from) and int(own[a]) < LevelUp.feat_cap(ch, feat, str(a)):
 						out.up[Rules.FULL[a]] = 1
 						break
 		if feat != "":
@@ -1904,17 +1904,17 @@ static func choice_of(ch: Dictionary, p: Dictionary, step: Dictionary) -> Dictio
 				out.feat = {"name": feat if str(f.name) == "Magic Initiate" else str(f.name), "text": str(f.text)}
 	return out
 
-# +2 where this class needs it most: its best ability up to 20, then the next (odd scores: +1 and +1).
+# +2 where this class needs it most: its best ability up to 20 (or its 2014 book cap), then the next (odd scores: +1 and +1).
 static func improve(ch: Dictionary, cl: Dictionary) -> Dictionary:
 	var ab := Rules.own_scores(ch)
 	var up := {}
 	var left := 2
 	for a in by_use(cl):
-		var room := 20 - int(ab[a])
+		var room := LevelUp.feat_cap(ch, "", str(a)) - int(ab[a])
 		if left > 0 and room > 0:
 			if left == 2 and int(ab[a]) % 2 == 1:
 				for b in by_use(cl).slice(0, 3):
-					if b != a and int(ab[b]) % 2 == 1 and int(ab[b]) < 20:
+					if b != a and int(ab[b]) % 2 == 1 and int(ab[b]) < LevelUp.feat_cap(ch, "", str(b)):
 						return {Rules.FULL[a]: 1, Rules.FULL[b]: 1}
 			var n := mini(left, room)
 			up[Rules.FULL[a]] = n

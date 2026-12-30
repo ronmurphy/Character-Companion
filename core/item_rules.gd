@@ -94,6 +94,22 @@ const WORN := {
 	"Ioun Stone (Mastery)": {"all": [["bonus", "proficiency-bonus", 1]]},
 }
 
+# The six books whose 48 hours of study raise an ability score by 2 (SRD 5.1 pages 229-230, 247:
+# "as does your maximum for that score"; SRD 5.2.1 pages 229-230, 249-250: "to a maximum of 30").
+const SCORE_BOOKS := {
+	"Manual of Bodily Health": "con",
+	"Manual of Gainful Exercise": "str",
+	"Manual of Quickness of Action": "dex",
+	"Tome of Clear Thought": "int",
+	"Tome of Leadership and Influence": "cha",
+	"Tome of Understanding": "wis",
+}
+
+static func score_book(it: Dictionary) -> String:
+	if U.truthy(it.get("read")) or not U.truthy(it.get("magic", true)):
+		return ""
+	return str(SCORE_BOOKS.get(str(it.get("name", "")).strip_edges(), ""))
+
 # Items whose effect is one damage type the DM picks or rolls (the rules' d10 table), or a dragon's.
 const PICK_TYPES := ["Acid", "Cold", "Fire", "Force", "Lightning", "Necrotic", "Poison", "Psychic", "Radiant", "Thunder"]
 # Dragon Scale Mail: the dragon's own type (both years' table), so DRAGONS' types only (a review, 2026-12-22).

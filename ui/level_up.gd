@@ -416,7 +416,7 @@ func _by_plan() -> void:
 		st.other = feat if st.pick == "other" else ""
 		var own := Rules.own_scores(ch)
 		for a in U.dg(step, "up"):
-			var n := mini(int(U.num(step.up[a])), LevelUp.feat_cap(ch, feat) - int(own[a]))
+			var n := mini(int(U.num(step.up[a])), LevelUp.feat_cap(ch, feat, str(a)) - int(own[a]))
 			if n > 0:
 				st.up[Rules.FULL[a]] = n
 
@@ -783,11 +783,13 @@ func _asi_part(p: Dictionary) -> void:
 	var missed := LevelUp.feats_missed(ch, kind, int(p.total_to))
 	if missed.size():
 		v.add_child(_small("Not yet: %s." % ", ".join(missed)))
-	var cap := 20 if st.pick == "asi" else LevelUp.feat_cap(ch, str(st.other) if st.pick == "other" else str(st.pick))
+	var feat_name := "" if st.pick == "asi" else (str(st.other) if st.pick == "other" else str(st.pick))
+	var cap := LevelUp.feat_cap(ch, feat_name)
 	var limit := 2
 	var from = "any"
 	if st.pick == "asi":
-		v.add_child(_small("Tap a score: +2 to one, or +1 to two (%d at most)." % cap))
+		var hi_cap := Rules.ABILS.any(func(a): return LevelUp.feat_cap(ch, "", a) > cap)
+		v.add_child(_small("Tap a score: +2 to one, or +1 to two (%s)." % ("up to each score's maximum" if hi_cap else "%d at most" % cap)))
 	elif st.pick == "other":
 		var le := LineEdit.new()
 		le.name = "FeatName"
@@ -797,7 +799,7 @@ func _asi_part(p: Dictionary) -> void:
 		le.text_changed.connect(func(x: String):
 			st.other = x
 			for k in st.up.keys():  # a boon's 21 isn't another feat's
-				if int(Rules.own_scores(ch)[str(k).substr(0, 3)]) + int(st.up[k]) > LevelUp.feat_cap(ch, x):
+				if int(Rules.own_scores(ch)[str(k).substr(0, 3)]) + int(st.up[k]) > LevelUp.feat_cap(ch, x, str(k)):
 					st.up.erase(k)
 			_dim_go(p))
 		v.add_child(le)
@@ -834,7 +836,7 @@ func _asi_part(p: Dictionary) -> void:
 			var score := int(own[a])
 			var inc := int(st.up.get(full, 0))
 			var label := "%s %d" % [Rules.SHORT[a], score] + ((" → %d" % (score + inc)) if inc > 0 else "")
-			var up: Control = s._toggle(label, inc > 0, t.accent, _bump.bind(full, score, cap, limit, p))
+			var up: Control = s._toggle(label, inc > 0, t.accent, _bump.bind(full, score, LevelUp.feat_cap(ch, feat_name, a), limit, p))
 			up.name = "Up_" + a
 			chips2.append(up)
 		v.add_child(s._chip_flow(chips2))
@@ -855,7 +857,7 @@ func _pick(what: String) -> void:
 # A tap on a score: one more (up to the limit and the cap), or back to none.
 func _bump(full: String, score: int, cap: int, limit: int, _p: Dictionary) -> void:
 	if st.pick == "other":
-		cap = LevelUp.feat_cap(ch, str(st.other))  # typed since the scores were shown
+		cap = LevelUp.feat_cap(ch, str(st.other), full)  # typed since the scores were shown
 	var inc := int(st.up.get(full, 0))
 	var used := 0
 	for k in st.up:
@@ -970,18 +972,18 @@ func _ready(p: Dictionary) -> bool:
 	for k in st.up:
 		used += int(st.up[k])
 	if st.pick == "asi":
-		return used == 2 or (used == 1 and _room(20) <= 1)
+		return used == 2 or (used == 1 and _room() <= 1)
 	if st.pick == "other":
 		return str(st.other).strip_edges() != ""
 	var f := _feat(p, str(st.pick))
 	return not (f.get("asi") is Dictionary) or used == 1
 
-# How many more points the scores can take (each up to cap).
-func _room(cap: int) -> int:
+# How many more points the scores can take (each up to its cap).
+func _room() -> int:
 	var own := Rules.own_scores(ch)
 	var n := 0
 	for a in Rules.ABILS:
-		n += maxi(0, cap - int(own[a]) - int(st.up.get(Rules.FULL[a], 0)))
+		n += maxi(0, LevelUp.feat_cap(ch, "", a) - int(own[a]) - int(st.up.get(Rules.FULL[a], 0)))
 	return n
 
 func _dim_go(p: Dictionary) -> void:

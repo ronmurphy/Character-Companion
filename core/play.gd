@@ -2293,6 +2293,37 @@ static func unpack(ch: Dictionary, id: String) -> bool:
 	remove_item(ch, id)
 	return true
 
+# Finish studying one of the six manuals or tomes (48 hours in 6 days or fewer): +2 to that ability
+# score (up to 30; in 2014 its own maximum rises by 2 as well, SRD 5.1 pages 229-230, 247; SRD 5.2.1
+# pages 229-230, 249-250), and the book loses its magic for a century.
+static func read_book(ch: Dictionary, id: String) -> Dictionary:
+	var it = item(ch, id)
+	var ab := ItemRules.score_book(it) if it is Dictionary and int(U.num(it.get("quantity", 1))) > 0 else ""
+	if ab == "":
+		return {"ok": false}
+	var own_was := int(Rules.own_scores(ch).get(ab, 10))
+	if own_was >= 30:
+		return {"ok": false, "why": "already 30"}
+	var nm := str(it.get("name", "")).strip_edges()
+	var y24 := Edition.is_2024(ch)
+	var was := int(Rules.compute(ch).abilities[ab].score)
+	if not (ch.get("modifiers") is Array):
+		ch["modifiers"] = []
+	var m := {"type": "bonus", "subType": Rules.FULL[ab] + "-score", "value": 2, "max": 30, "source": nm, "from": nm, "book": true}
+	if not y24:
+		m["capUp"] = 2
+	ch.modifiers.append(m)
+	var spent := func(b: Dictionary) -> void:
+		b.merge({"name": "%s (read)" % nm, "magic": false, "rarity": null, "read": true,
+			"description": "Once a %s. Its magic is gone for a century." % nm}, true)
+	if int(U.num(it.get("quantity", 1))) > 1:
+		it["quantity"] = int(U.num(it.quantity)) - 1
+		spent.call(item(ch, add_item(ch, it.duplicate(true).merged({"quantity": 1}, true))))
+	else:
+		spent.call(it)
+	var now := int(Rules.compute(ch).abilities[ab].score)
+	return {"ok": true, "name": nm, "ab": ab, "was": was, "now": now, "own_was": own_was, "own": int(Rules.own_scores(ch)[ab]), "cap": Rules.score_cap(ch, ab), "y24": y24}
+
 # q of a pack that came as its things, taken back by the DM: what was gone already, or null when there's none.
 static func take_pack(ch: Dictionary, name: String, q: int):
 	var boxes := U.ag(ch, "items").filter(func(x): return str(x.get("pack", "")).to_lower() == name.to_lower() and name != "")

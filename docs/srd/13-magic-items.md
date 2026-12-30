@@ -210,7 +210,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Mace of Smiting: "when you roll a 20", 2d6 (2024 7), a construct 4d6 (14) | p. 229 | p. 229 | `nat` in `RIDERS`: only a 20 on the d20 | riders, magic_items | **fixed** |
 | Mace of Terror: a charge, 30 ft, WIS DC 15 or Frightened, a minute | p. 229 | p. 229 | `POWERS`: the save goes to the DM's card, the creatures of your choice | item_powers | **fixed** |
 | Mantle of Spell Resistance: advantage on saves against spells | p. 229 | p. 229 | Said on the save card, not rolled by itself | item_rules | right |
-| Manuals of Bodily Health, Gainful Exercise, Quickness of Action: + 2 and the most goes up 2 (2024 30 at most) | p. 229–230 | p. 229–230 | The words only |  | **missing**: No "read it" that adds 2 to the score and raises its most by 2 (2024: 30 at most); the player changes the score by hand. [S · rare · score books] |
+| Manuals of Bodily Health, Gainful Exercise, Quickness of Action: + 2 and the most goes up 2 (2024 30 at most) | p. 229–230 | p. 229–230 | "Read it" on the book's card (`core/play.gd read_book`, `ui/sheet.gd _item_build`): + 2 to the score (30 at most), 2014 raises its maximum by 2 too (`core/engine.gd score_cap`, `core/level_up.gd feat_cap`), and the book loses its magic for a century | score_books | **fixed** |
 | Medallion of Thoughts: 3 charges, 1d3 back (2024 5 and 1d4) | p. 230 | p. 230 | `core/item_spells.gd` | item_play | right |
 | Mithral Armor: no Stealth disadvantage, no Strength needed | p. 231 | p. 231 | `ItemRules.is_mithral` | item_rules | right |
 | Mysterious Deck | | p. 231–232 | The words, without the Donjon card | | at the table |
@@ -351,7 +351,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Talismans of Pure Good, Ultimate Evil: + 2 spell attacks | p. 247 | p. 248–249 | `WORN` (2014 a cleric or paladin) | srd_fixes | right |
 | … a charge, DEX DC 20 or destroyed; 2024 4d6 psychic on a success | p. 247 | p. 249 | `POWERS`: the save goes to the DM's card; destroyed, and the 4d6 on a success, are words for the DM (2014 the charge only against the other alignment) | item_powers | **fixed** |
 | Thunderous Greatclub: Strength 20, 1d8 thunder |  | p. 249 | Strength 20, 1d8 thunder; Clap of Thunder and Earthquake (once a dawn): `POWERS`. The quake's concentration save and fissure are on the DM's card in words | magic_items, items_small | **fixed** |
-| Tomes of Clear Thought, Leadership, Understanding: + 2 (2014 the most too; 2024 30 at most) | p. 247 | p. 249–250 | Text; the score by hand |  | **missing**: No "read it" that adds 2 to the score (2014 its most goes up 2 too; 2024 30 at most); by hand. [S · rare · score books] |
+| Tomes of Clear Thought, Leadership, Understanding: + 2 (2014 the most too; 2024 30 at most) | p. 247 | p. 249–250 | "Read it" on the book's card (`core/play.gd read_book`, `ui/sheet.gd _item_build`): + 2 to the score (30 at most), 2014 raises its maximum by 2 too (`core/engine.gd score_cap`, `core/level_up.gd feat_cap`), and the book loses its magic for a century | score_books | **fixed** |
 | Trident of Fish Command: Dominate Beast, DC 15, 3 charges | p. 247–248 | p. 250 | `core/item_spells.gd` | | right, no check |
 | Vicious Weapon: 2014 2d6 on a 20; 2024 on every hit | p. 248 | p. 250 | `RIDERS` | riders | right |
 | Vorpal Sword: + 3; on a 20 the head, or 6d8 (2024 30) | p. 248 | p. 250 | `RIDERS`; the DM says which. It goes past a resistance to slashing (`core/monsters.gd after_defences`) | riders, item_powers | **fixed** |

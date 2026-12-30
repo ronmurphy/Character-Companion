@@ -13353,6 +13353,26 @@ func _item_build(v: VBoxContainer) -> void:
 				Play.unpack(ch, _item_id)
 				_gear_save()
 				_close_pop())]))
+	var book_ab := ItemRules.score_book(it)
+	if book_ab != "" and int(U.num(it.get("quantity"))) > 0:
+		var full_ab := str(Rules.FULL[book_ab]).capitalize()
+		if _fight_id() != "":
+			v.add_child(K.L("48 hours of study over 6 days or fewer: not during a fight.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		elif int(Rules.own_scores(ch).get(book_ab, 10)) >= 30:
+			v.add_child(K.L("%s is already 30, the highest a score goes." % full_ab, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+		else:
+			var how_up := "+2 %s and its maximum (48 hours in 6 days)." % full_ab if _rules() != "2024" else "+2 %s, up to 30 (48 hours in 6 days)." % full_ab
+			v.add_child(K.HB(8, [K.expand(K.center_v(K.L(how_up, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))),
+				_small_btn("Read it", func():
+					var r: Dictionary = Play.read_book(ch, _item_id)
+					if not r.get("ok", false):
+						return
+					_gear_save()
+					_gear_dirty = false
+					_close_pop()
+					rebuild()
+					var shown := "%s (your own) %d → %d" % [full_ab, int(r.own_was), int(r.own)] if int(r.was) == int(r.now) and int(r.own) != int(r.now) else "%s %d → %d" % [full_ab, int(r.was), int(r.now)]
+					_toast(str(r.name), "%s%s. Its magic is gone for a century." % [shown, " (maximum %d)" % int(r.cap) if not r.y24 else ""], str(r.now), 6.0))]))
 	# Its spells (core/item_spells.gd): cast from here outside a fight too (in one, the turn's Cast a
 	# spell and Use an object list them).
 	var said_why := ""

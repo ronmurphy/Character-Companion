@@ -287,7 +287,8 @@ static func _scores(ch: Dictionary, x: Ctx) -> Dictionary:
 			if add == 0.0:
 				continue
 			score += add
-			parts.append({"label": x.src(m), "value": U.signed(add)})
+			var up_cap := int(U.num(m.get("capUp")))
+			parts.append({"label": x.src(m) + (" (maximum +%d)" % up_cap if up_cap > 0 else ""), "value": U.signed(add)})
 		for m in x.find("set", FULL[a] + "-score"):
 			if U.num(m.get("value")) > score:
 				score = U.num(m.get("value"))
@@ -295,8 +296,24 @@ static func _scores(ch: Dictionary, x: Ctx) -> Dictionary:
 		if b.get("override") != null:
 			score = U.num(b.override)
 			parts.append({"label": "Override", "value": "= " + U.ns(b.override)})
-		abilities[a] = {"score": int(score), "mod": U.mod_of(score), "parts": parts}
+		abilities[a] = {"score": int(score), "mod": U.mod_of(score), "max": score_cap(ch, a), "parts": parts}
 	return abilities
+
+# The most a character's own ability score goes to: 20 (or 2014's 24 with Primal Champion on STR and CON),
+# plus 2 for each 2014 manual or tome read for that score ("as does your maximum for that score", SRD 5.1),
+# up to 30 (SRD 5.1 page 76). 2024's books raise the score "to a maximum of 30" without raising the 20 limit
+# of Ability Score Improvement.
+static func score_cap(ch: Dictionary, a: String) -> int:
+	var k := a.substr(0, 3).to_lower()
+	if not FULL.has(k) or Edition.is_2024(ch):
+		return 20
+	var sub: String = FULL[k] + "-score"
+	var mods := U.ag(ch, "modifiers")
+	var cap := 24 if k in ["str", "con"] and (Effects.has_feature(ch, "Primal Champion") or mods.any(func(m): return m is Dictionary and str(m.get("from", "")) == "Primal Champion" and str(m.get("subType", "")) == sub)) else 20
+	for m in mods:
+		if m is Dictionary and str(m.get("subType", "")) == sub:
+			cap += int(U.num(m.get("capUp")))
+	return mini(30, cap)
 
 # The character's own scores, {str: 14, …}: base, species or background, feats and level-ups, without what's
 # worn, drunk or cast on them, nor a Wild Shape beast's. For multiclassing's 13s (core/multiclass.gd).
