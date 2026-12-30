@@ -1480,6 +1480,12 @@ static func _check_roll(mv, tk: Dictionary, state: Dictionary, what: String, b: 
 	if why != "":
 		state.lines.append([why.substr(0, 1).to_upper() + why.substr(1), 12, t.text2])
 		said += ", " + why
+	# In sunlight or not is the DM's to say (sun_word): the number it would be there, ready. Disadvantage and advantage cancel out.
+	var sun := sun_check(mv, Monsters.of(tk), what)
+	if sun != "" and int(edge.mode) >= 0:
+		var in_sun: int = d1 if int(edge.mode) > 0 else mini(d1, randi_range(1, 20))
+		var its := edge.merged({"mode": 0}, true)
+		state.lines.append(["In sunlight (%s): %s %d" % [sun, "no advantage," if int(edge.mode) > 0 else "disadvantage,", SaveEdge.best(its, in_sun, 0) + b - bane], 13, t.text])
 	if what.ends_with(" save"):
 		state["lr_ask"] = state.lines  # a failed one may succeed instead (_lr_row), while these lines show
 	state.typing = -1
@@ -3380,9 +3386,20 @@ static func sun_word(mv, st: Dictionary) -> String:
 	for x in st.get("traits", []):
 		var d := str(x.get("desc", "")).to_lower() if x is Dictionary else ""
 		if d.contains("in sunlight") and d.contains("disadvantage on") and d.contains("attack rolls") or d.contains("in sunlight") and d.contains("d20 tests"):
-			return "In sunlight, its attacks have disadvantage (%s): your tap." % str(x.name)
+			return "In sunlight, its attacks have disadvantage (%s): your tap%s." % [str(x.name), "; its checks below say it" if d.contains("checks") or d.contains("d20 tests") else ""]
 		if d.contains("while in bright light") and d.contains("disadvantage on attack rolls"):
 			return "In bright light, its attacks have disadvantage (%s): your tap." % str(x.name)
+	return ""
+
+# The trait that gives this check or save disadvantage in sunlight, "" for none: 2014's "Wisdom (Perception) checks that rely
+# on sight", a shadow's "ability checks, and saving throws", 2024's "ability checks", "D20 Tests". The map must be bright.
+static func sun_check(mv, st: Dictionary, what: String) -> String:
+	if Walls.place(mv.current()) != "day":
+		return ""
+	for x in st.get("traits", []):
+		var d := str(x.get("desc", "")).to_lower() if x is Dictionary else ""
+		if d.contains("in sunlight") and (d.contains("d20 tests") or d.contains("saving throws" if what.ends_with(" save") else "ability checks") or (what == "Perception" and d.contains("(perception) checks"))):
+			return str(x.name)
 	return ""
 
 # At half its hit points or fewer.

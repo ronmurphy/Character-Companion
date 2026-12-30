@@ -2,7 +2,7 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1603 rules: 1218 done, 223 at the table (nothing to build), 162 left. 88% done.**
+**1603 rules: 1221 done, 223 at the table (nothing to build), 159 left. 88% done.**
 
 ## What's left, the ones a table meets most first
 
@@ -48,7 +48,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Polymorph** (partly, large, with: beast shape): The save and words are right; a player (or a creature) made a beast doesn't get its stat block, attacks, hit points and token: open the Wild Shape list by CR for whoever it's cast on, no use spent, and end it at 0 HP (2014) or no temporary HP (2024). [spells-4](srd/spells-4.md)
 - [ ] **Wall of Fire** (partly, large, with: wall on the map): Everyone it appears on is ticked now, not one; the players too, each with their own save (2026-12-27); still lacking: the line or ring placed and drawn on the map. [spells-4](srd/spells-4.md)
 
-### Rare (126)
+### Rare (123)
 
 - [ ] **After level 20: a feat for every 30,000 XP (the DM may)** (missing, small): Nothing counts 30,000 XP steps above 355,000 or offers the feat. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Traits, ideals, bonds, flaws, with the Acolyte's tables** (missing, small, with: character details): The Notes pages are there; no tables to roll or pick traits, ideals, bonds and flaws from (the Acolyte's are the only ones in the free rules). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
@@ -60,7 +60,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Mounts: price, speed, what they carry** (missing, small, with: mounts): No mounts in the item list: price, speed and what each carries. [07-equipment](srd/07-equipment.md)
 - [ ] **Barding: four times the price, twice the weight** (missing, small, with: mounts): No barding to add: an armor at four times its price and twice its weight. [07-equipment](srd/07-equipment.md)
 - [ ] **Tack and drawn vehicles** (partly, small, with: mounts): Three saddles only: add the pack saddle, saddlebags, bit and bridle, feed, stabling, carts, wagon and the rest. [07-equipment](srd/07-equipment.md)
-- [ ] **A monster both resistant and vulnerable** (wrong, small): With both, resistance alone counts (21 fire gives 10): halve, then double, as core/play.gd:1040 does for a character. No free-rules monster has both. [09-combat](srd/09-combat.md)
 - [ ] **Emanation: so far out from the creature, all round** (partly, small): Still measured from the caster's middle: 5 ft leaves out the diagonal squares; measure from the edge of their space. No free-rules spell is placed so. [10-spellcasting](srd/10-spellcasting.md)
 - [ ] **Invisible: advantage on initiative** (partly, small, with: initiative): A player's initiative has it; a monster made Invisible gets no second d20, because entry_for looks at no condition and a creature has none before the fight. [11-conditions-glossary](srd/11-conditions-glossary.md)
 - [ ] **Initiative score instead of a roll (the DM's option)** (missing, small, with: initiative): No choice to use 10 + the initiative bonus (5 more with advantage, 5 less with disadvantage) in place of rolling, for monsters or players; the score is only printed on the stat block. [11-conditions-glossary](srd/11-conditions-glossary.md)
@@ -79,15 +78,13 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Staff of Thunder and Lightning: 2d6 lightning, DC 17 or Stunned on a hit; 9d6 line; 2d6 burst; each once a dawn** (partly, small, with: item powers): 2014's fifth, Lightning Strike and Thunderclap at once with one action, neither's daily use spent, isn't one tap. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Tomes of Clear Thought, Leadership, Understanding: + 2 (2014 the most too; 2024 30 at most)** (missing, small, with: score books): No "read it" that adds 2 to the score (2014 its most goes up 2 too; 2024 30 at most); by hand. [13-magic-items](srd/13-magic-items.md)
 - [ ] **Wand of Binding, 2014: a charge for advantage on a save or an escape** (partly, small, with: item on the reroll card): The charge and the reaction go; the advantage on the save or the check to escape is by hand: offer it on that save's card. [13-magic-items](srd/13-magic-items.md)
-- [ ] **Steadfast, Dark Devotion, Brave (frightened)** (partly, small): Brave and Dark Devotion count in the save; Steadfast doesn't: a 2014 bearded devil can still be Frightened with an ally within 30 ft that it sees. [14-monsters](srd/14-monsters.md)
 - [ ] **Incorporeal Movement: 1d10 force if it ends inside something** (partly, small, with: trait reminders): It passes through creatures and the DM may drag it through walls; the 5 (1d10) force when its turn ends inside something isn't said or rolled. [14-monsters](srd/14-monsters.md)
-- [ ] **Sunlight's disadvantage on Perception; 2024 all checks** (missing, small, with: sunlight): In sunlight its Perception check (2014, sight) or every check (2024) is rolled plain, and the word on its card speaks of attacks only. [14-monsters](srd/14-monsters.md)
 - [ ] **Light** (partly, small, with: light on cast): in 2014 a hostile holder's DEX save isn't sent, and the hour isn't counted. [spells-0](srd/spells-0.md)
 - [ ] **Freedom of Movement** (partly, small): There's no way to spend 5 ft of movement to get out of a grapple or manacles. [spells-4](srd/spells-4.md)
 - [ ] **Antilife Shell** (missing, small, with: aura ring): No 10-ft ring round the caster's token (core/srd_spells.gd:157 AURAS has two spells), and nothing says who may not come in or reach through. [spells-5](srd/spells-5.md)
 - [ ] **Reincarnate** (partly, small): The cast only takes the slot and materials: it isn't among the spells that bring a dead player back, and the new body isn't rolled (2014 d100, 2024's own table). The new species' traits are for the DM and player. [spells-5](srd/spells-5.md)
 - [ ] **Flesh to Stone** (partly, small): 2024: a first save made doesn't put Speed 0 on it until the caster's next turn, only a note; both years: stone for good after the full minute of concentration is by hand. [spells-6](srd/spells-6.md)
-- [ ] **Harm** (partly, small): On a player: 2014 doesn't stop at 1 hit point, and in both years a failed save doesn't lower their maximum by the damage taken, never under 1. [spells-6](srd/spells-6.md)
+- [ ] **Harm** (partly, small): On a player: a failed save lowers their maximum (`core/monster_cast.gd LEAVES`); 2014's stop at 1 hit point is in its words only. [spells-6](srd/spells-6.md)
 - [ ] **Wind Walk** (missing, small): Nothing is put on the caster and up to ten others: a fly speed of 300 and resistance (2014 nonmagical weapons, 2024 B/P/S) for 8 hours, and the minute to change back. [spells-6](srd/spells-6.md)
 - [ ] **Regenerate** (partly, small): Only the 4d8 + 15 is given: put a record on the target for the hour that heals 1 hit point as each of its turns starts. [spells-7](srd/spells-7.md)
 - [ ] **Imprisonment** (missing, small, with: save to the DM's card): No WIS save to the DM's card, nor which prison was chosen as what a failure does. [spells-8](srd/spells-8.md)
@@ -203,7 +200,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - item hit powers: 2
 - score books: 2
 - stored spells: 2
-- sunlight: 2
 - survival: 2
 - swallow and engulf: 2
 - trait reminders: 2
@@ -772,10 +768,9 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [9. Combat](srd/09-combat.md)
 
-47 done, 0 at the table, 4 left.
+48 done, 0 at the table, 3 left.
 
 - [ ] Squeezing
-- [ ] A monster both resistant and vulnerable
 - [ ] Any other mount: a bought horse, a friend's beast; a mount knocked Prone pays to get up
 - [ ] Underwater: melee and ranged disadvantage, resistance to fire
 - [x] Rounds and turns
@@ -816,6 +811,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Resistance, vulnerability, immunity of a player: one type of damage
 - [x] The same, for a monster's attack with two damage types
 - [x] A monster's resistance to nonmagical weapons (2014)
+- [x] A monster both resistant and vulnerable
 - [x] Healing stops at the maximum; the dead can't be healed
 - [x] 0 HP: Unconscious; massive damage kills
 - [x] Death saves; damage at 0 HP, a critical is two failures
@@ -1422,14 +1418,13 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [14. Monsters: how the app plays them](srd/14-monsters.md)
 
-88 done, 6 at the table, 16 left.
+90 done, 6 at the table, 14 left.
 
 - [ ] Reactions, as printed
 - [ ] Swallow (5 · 7)
 - [ ] Engulf, Whelm
 - [ ] Attached: stirge, cloaker, darkmantle
 - [ ] Sunlight Sensitivity (7 · 5), Sunlight, Light Sensitivity
-- [ ] Steadfast, Dark Devotion, Brave (frightened)
 - [ ] Heated Body, Corrosive Form, Fire Form: hurts who touches or hits it
 - [ ] Rust Metal, Corrode Metal
 - [ ] Damage Transfer, 2024's Attach
@@ -1439,7 +1434,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Aggressive, Rampage, 2024 Charge, Leap: a move as a bonus action
 - [ ] Incorporeal Movement: 1d10 force if it ends inside something
 - [ ] Shapechanger, Shape-Shift (23 · 22)
-- [ ] Sunlight's disadvantage on Perception; 2024 all checks
 - [x] Size: squares on the map
 - [x] Type and tags: what spells and features look at
 - [x] Hit points: the average, or rolled; not both
@@ -1499,6 +1493,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Brute, Heated Weapons, Angelic's 4d8: "included in the attack"
 - [x] Aversion to Fire: disadvantage after fire
 - [x] Blurred Form: attacks on it at disadvantage
+- [x] Steadfast, Dark Devotion, Brave (frightened)
 - [x] Magic Resistance (31 · 34)
 - [x] Gnome Cunning, Duergar Resilience, Brave, Two Heads, Fey Ancestry, Dark Devotion
 - [x] Turn Resistance, Turn Defiance
@@ -1527,6 +1522,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Its concentration
 - [x] Divine Eminence, Divine Aid
 - [x] Keen senses: advantage on Perception
+- [x] Sunlight's disadvantage on Perception; 2024 all checks
 - [x] 2024's bonus actions with dice: a row of their own
 - Senses, passive Perception, languages, telepathy (at the table)
 - Ammunition: 2d4 thrown, 2d10 shots; 2024 what it needs (at the table)

@@ -9,7 +9,7 @@ const DmCard := preload("res://ui/dm_card.gd")
 const K := preload("res://ui/kit.gd")
 const DmDo := preload("res://core/dm_do.gd")
 const MapView := preload("res://ui/map_view.gd")
-const ALL_OF_THEM := 160
+const ALL_OF_THEM := 168
 
 var net
 var mv
@@ -335,8 +335,36 @@ func _edges() -> void:
 	for x in [["kobold", "2014", "In sunlight"], ["shadow", "2024", "In sunlight"], ["cloaker", "2024", "In bright light"]]:
 		be(x[0], x[1])
 		ok("%s %s: a word by the switch" % [x[1], x[0]], has_word(box.call(), x[2]), box.call())
+	# …and the number its checks would be in it: 2014's Perception, a shadow's checks and saves, every 2024 check.
+	var sun := func(key: String, y: String, what: String) -> String: return DmCard.sun_check(mv, Monsters.stats(key, y), what)
+	ok("in sunlight: 2014's kobold sees worse, its Stealth is as it was", sun.call("kobold", "2014", "Perception") == "Sunlight Sensitivity" and sun.call("kobold", "2014", "Stealth") == "" and sun.call("kobold", "2014", "WIS save") == "")
+	ok("…a shadow's checks and saves, both years", ["2014", "2024"].all(func(y): return sun.call("shadow", y, "Stealth") != "" and sun.call("shadow", y, "WIS save") != ""))
+	ok("…2024's kobold: every check, no save", sun.call("kobold-warrior", "2024", "Stealth") != "" and sun.call("kobold-warrior", "2024", "WIS save") == "" and sun.call("wolf", "2024", "Perception") == "")
+	be("kobold")
+	var low := 0
+	for i in 60:
+		DmCard._check_roll(mv, gob, DmCard._state(mv, gob), "Perception", -2)
+		var l: Array = DmCard._state(mv, gob).lines.map(func(x): return str(x[0]))
+		var got := int(l[1].get_slice("= ", 1))
+		var worse := int(l.filter(func(x): return x.begins_with("In sunlight"))[0].get_slice("disadvantage, ", 1))
+		low += int(worse < got) if worse <= got else 1000
+	ok("…said under the roll, never higher than it, and often lower", low > 5 and low < 60, low)
+	DmCard._state(mv, gob).lines = []
 	net.ch.maps[0]["light"] = "dark"
-	ok("…none on a dark map", not has_word(box.call(), "light"), box.call())
+	ok("…none on a dark map", not has_word(box.call(), "light") and sun.call("kobold", "2014", "Perception") == "", box.call())
+	# 2014's bearded devil: "can't be frightened while it can see an allied creature within 30 feet of it".
+	be("bearded-devil")
+	var steady := func() -> bool: return "Frightened" in HitCard._immune_to(Monsters.now(net, gob))
+	ok("Steadfast: with an ally 20 ft away it can't be frightened", steady.call(), Monsters.now(net, gob).get("cond_immune"))
+	pal["hp"] = 0
+	ok("…one that's down is no help", not steady.call())
+	pal["hp"] = 7
+	pal["c"] = 18
+	ok("…nor one 35 ft away; Eri beside it isn't its ally", not steady.call())
+	pal["c"] = 15
+	net.fight_op({"op": "cond", "id": "g1", "n": "Blinded", "on": true})
+	ok("…nor while it's Blinded", not steady.call())
+	net.fight_op({"op": "cond", "id": "g1", "n": "Blinded", "on": false})
 	net.ch.maps[0].erase("light")
 	be("wolf")
 	ok("…nor a wolf", not has_word(box.call(), "light"), box.call())

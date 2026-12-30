@@ -68,7 +68,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 | Resistance, vulnerability, immunity of a player: one type of damage | p. 97 | p. 17 | `core/play.gd after_defenses` | unit, hit | right |
 | The same, for a monster's attack with two damage types | p. 97 | p. 17 | `ui/dm_card.gd` sends each type as its own part (docs/srd-rulings.md) | checks_combat | **fixed** |
 | A monster's resistance to nonmagical weapons (2014) | p. 97 | | `core/monsters.gd after_defences`, by what the attack is made of (`core/play.gd weapon_stuff`: plain, silvered, adamantine, magic, a spell). The DM's card has the other call as a button (`weapon_call`) | checks_combat | **fixed** |
-| A monster both resistant and vulnerable | p. 97 | p. 17 | Only the resistance; no SRD monster has both. Tried |  | **wrong**: With both, resistance alone counts (21 fire gives 10): halve, then double, as core/play.gd:1040 does for a character. No free-rules monster has both. [S · rare] |
+| A monster both resistant and vulnerable | p. 97 | p. 17 | `core/monsters.gd after_defences`: halved, then doubled, as a character's | unit | **fixed** |
 | Healing stops at the maximum; the dead can't be healed | p. 97 | p. 17 | `core/play.gd` | unit, hp_rest | right |
 | 0 HP: Unconscious; massive damage kills | p. 98 | p. 17 | `core/play.gd` | unit, hp_rest | right |
 | Death saves; damage at 0 HP, a critical is two failures | p. 98 | p. 17–18 | `core/play.gd`, `ui/death_saves.gd` | unit, hp_rest | right |

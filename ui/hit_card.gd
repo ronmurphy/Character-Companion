@@ -1518,7 +1518,7 @@ static func _mast_apply(tree: SceneTree, t: Dictionary, net, s: Dictionary, hold
 # clean: m has conds, and ab and dc when there's a save, size: the biggest it works on).
 static func _topple(tree: SceneTree, t: Dictionary, net, s: Dictionary, holder: Control, m: Dictionary, up: bool) -> void:
 	var tk: Dictionary = net.table_token(str(s.id))
-	var st: Dictionary = Monsters.of(tk)
+	var st: Dictionary = Monsters.now(net, tk)
 	var beast: bool = str(m.p) == "Beast"
 	var ab := str(m.get("ab", "con"))
 	var all: Array = m.get("conds", ["Prone"])

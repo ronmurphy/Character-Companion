@@ -504,6 +504,16 @@ static func conc_said(spell: String, got: Dictionary, up: bool, why := "") -> St
 		why = (why + ", " if why != "" else "") + load("res://core/save_edge.gd").off_said(int(got.less), int(got.get("tired", 0)))
 	return "Concentration on %s: CON save %d%s vs DC %d: %s" % [spell, int(got.tot), (", " + why) if why != "" else "", int(got.dc), "it holds" if up else "it ends"]
 
+# A 2014 bearded devil's Steadfast: "can't be frightened while it can see an allied creature within 30 feet of it". One that's
+# down isn't seen as an ally, and a wall between them is left to the DM.
+static func _steady(net, tk: Dictionary) -> bool:
+	var Footing = load("res://core/footing.gd")
+	var rec: Dictionary = net.host_rec()
+	if "Blinded" in load("res://core/attack_mode.gd").names(load("res://core/fight.gd").entry(net.fight, str(tk.get("id", ""))).get("conds", [])):
+		return false
+	return net.table_tokens().any(func(x): return x is Dictionary and str(x.get("id", "")) != str(tk.get("id", "")) and x.get("hide", false) != true and int(x.get("hp", 1)) > 0 \
+		and Footing.side(rec, x) == Footing.side(rec, tk) and load("res://ui/target_pick.gd").gap(tk, x) * maxi(1, int(net.grid_feet())) <= 30)
+
 # A token's stat block as it is in the fight: `of`, and `stone` (the table's year) while it's Petrified.
 static func now(net, tk: Dictionary) -> Dictionary:
 	var st := of(tk)
@@ -512,6 +522,8 @@ static func now(net, tk: Dictionary) -> Dictionary:
 	if no.size():
 		var own = st.get("cond_immune", "")
 		st = st.merged({"cond_immune": ", ".join((own if own is Array else [str(own)]) + no)}, true)
+	if net != null and has_trait(st, "Steadfast") and _steady(net, tk):
+		st = st.merged({"cond_immune": ", ".join([str(st.get("cond_immune", "")), "Frightened"].filter(func(x): return x != ""))}, true)
 	if net != null and net.hushed(str(tk.get("id", ""))):  # entirely inside a Silence on the map (core/veils.gd)
 		st = st.merged({"hush": true})
 	if net == null or not net.in_fight():
@@ -553,19 +565,23 @@ static func after_defences(st: Dictionary, n: int, type: String) -> Array:
 		return [n, ""]
 	var weapon := ty in ["bludgeoning", "piercing", "slashing"]
 	var made := str(st.get("wm", ""))
+	var out := [n, ""]  # both resistant and vulnerable: "Resistance and then vulnerability are applied after all other modifiers"
 	for pair in [["immune", "immune to %s", 0], ["resist", "resists %s", 1], ["vulnerable", "vulnerable to %s", 2]]:
 		var said := str(st.get(pair[0], "")).to_lower()
 		if pair[0] == "resist" and ty == str(st.get("past", "-")):
 			continue  # a Vorpal Sword "ignores resistance to slashing damage" (both years)
 		if made == "spell" and said.contains("damage from spells"):  # 2014's Archmage
-			return [n / 2, "resists damage from spells"]
+			out = [n / 2, "resists damage from spells"]
+			continue
 		var by_it: bool = weapon and _by_weapon(said)
 		if by_it and (made != "weak" if pair[0] == "vulnerable" else made in ["", "magic", "spell", "weak"] or said.contains(made)):
 			continue
 		if RegEx.create_from_string("\\b%s\\b" % ty).search(said) != null:
-			var k: int = [0, n / 2, n * 2][pair[2]]
-			return [k, pair[1] % (("nonmagical " if by_it and pair[0] != "vulnerable" else "") + ty)]
-	return [n, ""]
+			var why: String = pair[1] % (("nonmagical " if by_it and pair[0] != "vulnerable" else "") + ty)
+			if pair[2] == 0:
+				return [0, why]
+			out = [int(out[0]) / 2 if pair[2] == 1 else int(out[0]) * 2, why if out[1] == "" else "%s, then %s" % [out[1], why]]
+	return out
 
 # A golem's Fire, Acid or Lightning Absorption: it "regains a number of hit points equal to the damage dealt".
 # How many of n damage of a type it gets back so, 0 without it. The DM's to see, never the players'.

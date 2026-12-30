@@ -1289,6 +1289,7 @@ func _initialize() -> void:
 	var MonS = load("res://core/monsters.gd")
 	eq("monster save: its stat block's, else the ability's modifier", [MonS.save_bonus({"saves": "CON +6, INT +8, WIS +6", "abilities": [21, 9, 15, 18, 15, 18]}, "wis"), MonS.save_bonus({"abilities": [11, 12, 12, 10, 10, 10]}, "dex"), MonS.save_bonus({"abilities": [7, 15, 9, 8, 7, 8]}, "wis")], [6, 1, -2])
 	eq("monster defences: immune, resists, vulnerable, none", [MonS.after_defences({"immune": "fire"}, 9, "fire"), MonS.after_defences({"resist": "lightning, thunder, bludgeoning, piercing, and slashing from nonmagical weapons"}, 9, "thunder"), MonS.after_defences({"vulnerable": "fire"}, 9, "Fire"), MonS.after_defences({"resist": "cold"}, 9, "fire")], [[0, "immune to fire"], [4, "resists thunder"], [18, "vulnerable to fire"], [9, ""]])
+	eq("monster defences: resistant and vulnerable: halved, then doubled", MonS.after_defences({"resist": "fire", "vulnerable": "fire"}, 21, "fire"), [20, "resists fire, then vulnerable to fire"])
 	eq("monster defences: a weapon's slashing against 'from nonmagical weapons' is the DM's call", MonS.after_defences({"resist": "lightning, thunder, bludgeoning, piercing, and slashing from nonmagical weapons"}, 9, "slashing"), [9, ""])
 	ap = Fight.approach(Vector2i(0, 0), 1, Rect2i(4, 0, 1, 1), 1, [], [Rect2i(1, 0, 1, 1)], 10, 1, 10)
 	eq("approach: passes through a friend in a corridor", [ap.reached, ap.path], [true, [Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0)]])

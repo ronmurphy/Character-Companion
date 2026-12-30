@@ -88,7 +88,7 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Brute, Heated Weapons, Angelic's 4d8: "included in the attack" | p. 266, 265 | | In the dice | monster_book | right |
 | Aversion to Fire: disadvantage after fire | p. 316 | p. 285 | `core/table_net.gd averse`: disadvantage till the end of its next turn, after fire damage | monster_magic | **fixed** |
 | Blurred Form: attacks on it at disadvantage | | p. 308 | `ui/sheet.gd _target_fx`: disadvantage, unless it's Incapacitated | monster_magic | **fixed** |
-| Steadfast, Dark Devotion, Brave (frightened) | p. 274 |  | The saves, yes; Steadfast the words only | srd_kinds | **partly**: Brave and Dark Devotion count in the save; Steadfast doesn't: a 2014 bearded devil can still be Frightened with an ally within 30 ft that it sees. [S · rare] |
+| Steadfast, Dark Devotion, Brave (frightened) | p. 274 |  | `core/monsters.gd now`, `_steady`: no Frightened while an ally that's up is within 30 ft and it isn't Blinded (a wall between them is the DM's) | srd_kinds, monster_magic | **fixed** |
 
 ## Traits when it's hit, or makes a save
 
@@ -147,7 +147,7 @@ DM's table, by family. (n) is how many blocks have it, 2014 · 2024; a page is t
 | Divine Eminence, Divine Aid | p. 401 | p. 278 | Eminence: a chip a slot on its turn, its dice in each melee hit till the turn ends (`ui/dm_card.gd _eminence_row`); Aid: its uses a day, a chip | monster_slots | **fixed** 2026-12-28 (casting Aid's spell: with its other spells, above) |
 | Shapechanger, Shape-Shift (23 · 22) | p. 326 | p. 285 | A form is a block of its own; no way to change to it and keep the hit points. As a kind (Moonbeam, Polymorph): right | srd_kinds | **partly**: Its forms are blocks of their own; there's no way to change a token on the map to another form's block and keep its hit points, conditions and place in the fight. [M · sometimes] |
 | Keen senses: advantage on Perception | p. 393 |  | `core/checks.gd keen`: two d20 on "Save or check ›" and when it Searches for someone hidden, with the trait's name; Keen Sight not while it's Blinded. Which sense a check goes by is the DM's to say. 2024's blocks have no such trait | fight_moves | **fixed** |
-| Sunlight's disadvantage on Perception; 2024 all checks | p. 324 | p. 302 | The words only |  | **missing**: In sunlight its Perception check (2014, sight) or every check (2024) is rolled plain, and the word on its card speaks of attacks only. [S · rare · sunlight] |
+| Sunlight's disadvantage on Perception; 2024 all checks | p. 324 | p. 302 | `ui/dm_card.gd sun_check`: on a bright map the number it would be in sunlight is under the roll | monster_magic | **fixed** |
 | Illumination | p. 265 | p. 261 | The DM gives the token a light by hand | | at the table |
 | False Appearance, Mimicry, Rejuvenation, the 2024 Restorations, Immutable Form, Telepathic Bond, Siege Monster, Antimagic Susceptibility, vampire weaknesses | p. 264, 278 | p. 262 | The words only | | at the table |
 | 2024's bonus actions with dice: a row of their own | | p. 257 | `ui/dm_card.gd _acts` | layer | right |
