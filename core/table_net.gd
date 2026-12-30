@@ -2542,9 +2542,12 @@ func _spell_walls_tick(now: int) -> void:
 	_clash_tick(now)
 
 # Where a Darkness and a spell's light meet, the rules end one of them (core/spell_light.gd clashes): the DM is asked, once
-# while they meet, one at a time (ui/map_view.gd _clash_note).
+# while they meet, one at a time (ui/map_view.gd _clash_note); then the two names glow on the DM's map (ui/clash_tags.gd).
 signal clash_came(c: Dictionary)
-const CLASH_SECS := 30.0
+signal clashes_changed  # other ones meet now, or the DM leaves one be
+const CLASH_SECS := 6.0
+var _clash_on := {}  # those that meet now, by their keys
+var _clash_left := {}  # those the DM leaves be ("Leave it"), till they part
 var _clash_said := {}  # a clash's key → true, while they meet
 var _clash_last := ["", 0]  # the last one asked about, and when
 
@@ -2557,6 +2560,11 @@ func _clash_tick(now: int) -> void:
 	for k in _clash_said.keys():
 		if not on.has(k):
 			_clash_said.erase(k)
+			_clash_left.erase(k)
+	var other: bool = on.keys() != _clash_on.keys()
+	_clash_on = on
+	if other:
+		clashes_changed.emit()
 	if on.has(_clash_last[0]) and now - int(_clash_last[1]) < CLASH_SECS * 1000.0:
 		return  # (its note is still up)
 	for k in on:
@@ -2565,6 +2573,14 @@ func _clash_tick(now: int) -> void:
 			_clash_last = [k, now]
 			clash_came.emit(on[k])
 			return
+
+# Those still to settle, for the glow.
+func clashing() -> Array:
+	return _clash_on.values().filter(func(c): return not _clash_left.has(c.key)) if role != "" and is_dm() else []
+
+func clash_leave(c: Dictionary) -> void:
+	_clash_left[c.key] = true
+	clashes_changed.emit()
 
 # The DM's yes: it's off the map, and its caster stops concentrating on it.
 func clash_end(c: Dictionary) -> void:

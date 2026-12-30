@@ -12,13 +12,14 @@ const DmDock := preload("res://ui/dm_dock.gd")
 # The bar's buttons each part of the night puts on the rail, by their names (ui/map_view.gd _item;
 # "Moves" is the Free | Speed switch, "All targets" everyone's arrows). + Token and Tools in each:
 # monsters come in mid-fight, and the fog (in Tools) lifts room by room while the party explores.
+# "Pin": the tools the DM pinned, "Pin:light" (ui/dm_strip.gd pins), in the order they were pinned.
 # "Moves" holds Turns and Free | Speed; Notes has the envelope (its drawer writes one; the DM has no
 # Send a note of its own since the UI audit #18). Call a save and Hurt / heal in Play and the fight (the UI audit #6,
 # the user's pick B, 2026-12-20: before, in the table menu under other names).
 const ON := {
-	"prep": ["+ Token", "Tools", "Loot", "NPCs", "Notes", "Display", "Ask"],  # Fit: round, under + and − (the UI audit #14)
-	"play": ["+ Token", "Tools", "Moves", "Fight!", "Call a save", "Hurt / heal", "All targets", "History", "Notes", "Display", "Rewards", "Ask"],
-	"fight": ["+ Token", "Tools", "All targets", "Fight!", "Call a save", "Hurt / heal", "History", "Rewards", "Notes", "Display", "Ask"],
+	"prep": ["+ Token", "Tools", "Pin", "Loot", "NPCs", "Notes", "Display", "Ask"],  # Fit: round, under + and − (the UI audit #14)
+	"play": ["+ Token", "Tools", "Moves", "Fight!", "Pin", "Call a save", "Hurt / heal", "All targets", "History", "Notes", "Display", "Rewards", "Ask"],
+	"fight": ["+ Token", "Tools", "All targets", "Fight!", "Pin", "Call a save", "Hurt / heal", "History", "Rewards", "Notes", "Display", "Ask"],
 }
 # What stays on the bar whatever the part (unnamed ones, the way back, the map and the table's
 # button, always do): Freeze one tap away, stopping the ruler, and a DM's own token's buttons.
@@ -49,6 +50,28 @@ static func place(name: String, m: String) -> String:
 # Where a rail button stands in its part's list (the rail goes in this order).
 static func order(name: String, m: String) -> int:
 	return (ON.get(m, []) as Array).find(name.split(":")[0])
+
+# The bar's items for the rail in the list's order; the pinned tools there's no room for, the last ones first, in out: a
+# short screen has fewer. tall: the room down the left, in pixels.
+static func fit(items: Array, m: String, tall: float) -> Dictionary:
+	var had := {}
+	for i in items.size():
+		had[items[i]] = i
+	var on := items.duplicate()
+	on.sort_custom(func(a, b): return [order(str(a.name), m), had[a]] < [order(str(b.name), m), had[b]])
+	var out := []
+	# (A chip's padding isn't in its least size till a frame after it's on the screen: ui/map_view.gd _min_w.)
+	var chip := func(n: Control) -> float:
+		var pad: Control = n.get_meta("inner")
+		return pad.get_child(0).get_combined_minimum_size().y + pad.get_theme_constant("margin_top") + pad.get_theme_constant("margin_bottom")
+	var high := func() -> float: return on.reduce(func(h, it): return h + chip.call(it.node) + 8 * K.S, 8 * K.S)
+	while high.call() > tall:
+		var pins := on.filter(func(it): return str(it.name).begins_with("Pin:"))
+		if pins.is_empty():
+			break
+		on.erase(pins[-1])
+		out.push_front(pins[-1])
+	return {"on": on, "out": out}
 
 # The rail: the same chips, one under the other, as wide as the widest, their words centred.
 static func build(t: Dictionary, chips: Array) -> Control:

@@ -47,6 +47,7 @@ const FightPick := preload("res://ui/fight_pick.gd")
 const FightChips := preload("res://ui/fight_chips.gd")
 const WalkBar := preload("res://ui/walk_bar.gd")
 const NameTags := preload("res://ui/name_tags.gd")
+const ClashTags := preload("res://ui/clash_tags.gd")
 const MapView3D := preload("res://ui/map_view_3d.gd")
 const DiceHand := preload("res://ui/dice_hand.gd")
 const Nights := preload("res://ui/nights.gd")
@@ -1337,11 +1338,9 @@ func _draw_veils(c: Control, toks: Array) -> void:
 	if not _dm_here():
 		return
 	for v in MapShade.Veils.of(current()):
-		var at: Vector2 = _sq_px(MapShade.Veils.at_of(v, toks) - Vector2(0, float(v.ft) / maxf(1.0, float(MP.feet(current())))))
 		var said: String = MapShade.Veils.title(v, toks)
 		var fs := int(12 * K.S)
-		var w: float = t.fb.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var box := Rect2(at - Vector2(w * 0.5 + 9 * K.S, 0), Vector2(w + 18 * K.S, 21 * K.S))
+		var box := ClashTags.veil_box(self, v, toks, _sq_px)
 		var st := StyleBoxFlat.new()
 		st.bg_color = Color(0.07, 0.09, 0.12, 0.94)
 		st.set_corner_radius_all(int(10.5 * K.S))
@@ -1349,6 +1348,7 @@ func _draw_veils(c: Control, toks: Array) -> void:
 		st.border_color = {"dark": Color(0.62, 0.47, 0.93), "fog": Color(0.92, 0.95, 0.98), "hush": Color(0.5, 0.78, 0.98)}[v.k]
 		c.draw_style_box(st, box)
 		c.draw_string(t.fb, box.position + Vector2(9 * K.S, 15 * K.S), said, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.95, 0.96, 0.98))
+	ClashTags.paint(c, self, _sq_px)
 
 func _draw_walls(c: Control) -> void:
 	var walls: Array = Walls.of(current())
@@ -3705,6 +3705,9 @@ func _up(p: Vector2) -> void:
 				_drop(tk, to)
 		# A drag only moves: the card opens on a deliberate tap (the user, 2026-12-07).
 		_sel = _drag_token if _sel == _drag_token else -1
+	elif not _moved and not ClashTags.at(self, p, _sq_px, _token_at(p) < 0).is_empty():
+		_sel = -1
+		ClashTags.open(self, ClashTags.at(self, p, _sq_px, true), p)  # two spells that clash: End it, Leave it
 	elif not _moved and not _drawing() and _eye_at(p) >= 0:
 		_sel = -1
 		MapEye.show(self, _tokens()[_eye_at(p)])  # one tap: the ambush
@@ -4358,6 +4361,22 @@ func open_clock() -> void:
 	if net != null and net.role != "" and not net.the_clock().is_empty():
 		ClockCard.open(get_tree(), t, net)
 
+# A tool the DM pinned (ui/dm_strip.gd pins): in the column, or in ••• where there is none or no room.
+func _pin_item(items: Array, k: String) -> void:
+	var on: bool = walls_edit != null and is_instance_valid(walls_edit) and walls_edit.tool == k
+	var ink: Color = t.bg.fill2 if on else t.accent
+	var pic := K.drawn(Vector2(15, 15), func(c: Control): DmStrip.icon(c, k, c.size / 2.0, 15 * K.S, ink, on))
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var go := func(): DmStrip.pin_tap(self, k)
+	var c := _chip(K.HB(5, [K.center_v(pic), K.center_v(K.L(DmStrip.PIN_NAMES[k], t.fb, 13, ink))]), go, on)
+	c.name = "Pin" + k.capitalize()
+	c.tooltip_text = "%s, one of your pinned tools. Hold it to take it off" % DmStrip.PIN_NAMES[k]
+	K.on_hold(c, func(): DmStrip.pin_off(self, k))
+	c.mouse_filter = Control.MOUSE_FILTER_STOP
+	_item(items, c, "Pin:" + k, "one of your pinned tools", go, on)
+	items[-1]["label"] = DmStrip.PIN_NAMES[k]
+	items[-1]["more"] = not _rail_was
+
 func _clock_text(net) -> String:
 	var c: Dictionary = net.the_clock()
 	var wide := size.x >= 700 * K.S
@@ -4477,6 +4496,8 @@ func _top_bar(rec: Dictionary) -> Control:
 				K.tour(wc, "tools")
 				wc.tooltip_text = "The DM's tools: rooms, walls, doors, windows"
 				_item(items, wc, "Tools", "rooms, walls and doors: only you see them", walls_t, wl_on)
+				for k in DmStrip.pins():
+					_pin_item(items, k)
 				# The map's loot tables (ui/loot_page.gd): on Prep's rail, else in •••.
 				var lp_on := get_node_or_null("LootPage") != null
 				var loot_t := func():
@@ -4686,8 +4707,10 @@ func _top_bar(rec: Dictionary) -> Control:
 				if where == "more":
 					pre_gone.append(it)
 		# In the list's order, so + Token and Tools keep their place at the top whatever the part.
-		_rail_items.sort_custom(func(a, b): return DmRail.order(str(a.name), m) < DmRail.order(str(b.name), m))
-		_rail_items = _rail_items.map(func(it): return it.node)
+		var fits := DmRail.fit(_rail_items, m, size.y - _dock_top() - 8 * K.S)
+		_rail_items = fits.on.map(func(it): return it.node)
+		keep.append_array(fits.out)
+		pre_gone = fits.out + pre_gone
 		var sw: Control
 		if m == "fight":
 			sw = _chip(K.L("In a fight", t.fb, 13, t.text), func(): map_note("A fight is on: the rail has its buttons. Prep and Play come back when it ends.", Callable(), 4.0))
@@ -4773,7 +4796,7 @@ func _top_bar(rec: Dictionary) -> Control:
 			kids.append(it.node)  # at the bar's right end
 	if gone.size() or ask_switch.is_valid():
 		var more := _chip(K.L("•••", t.fb, 13, t.accent), _more_menu.bind(gone))
-		more.tooltip_text = "More: " + ", ".join(gone.map(func(x): return x.name) + (["Wizard asks before doing"] if ask_switch.is_valid() else []))
+		more.tooltip_text = "More: " + ", ".join(gone.map(func(x): return x.get("label", x.name)) + (["Wizard asks before doing"] if ask_switch.is_valid() else []))
 		if gone_marks.size():
 			K.tour(more, "more").set_meta("tour_in", gone_marks)
 		kids.append(more)
@@ -4838,7 +4861,7 @@ static func _min_w(n: Control) -> float:
 func _more_menu(gone: Array) -> void:
 	var v := K.VB(4)
 	for it in gone:
-		var row := K.HB(10, [K.expand(K.VB(0, [K.L(it.name, t.fb, 15, t.accent if it.lit else t.text), K.L(it.sub, t.fb, 11, t.text2)])),
+		var row := K.HB(10, [K.expand(K.VB(0, [K.L(it.get("label", it.name), t.fb, 15, t.accent if it.lit else t.text), K.L(it.sub, t.fb, 11, t.text2)])),
 			K.center_v(K.icon("check" if it.lit else "none", t.accent, 14))])
 		var p := K.P({"fill": Color(t.accent, 0.1 if it.lit else 0.03), "radius": 10}, row, [10, 6, 10, 6])
 		var fn: Callable = it.fn
@@ -7022,6 +7045,7 @@ func _net_hook(net) -> void:
 		net.changed.connect(_net_changed)
 		net.map_changed.connect(_net_map_changed)
 		net.clash_came.connect(_clash_note)
+		net.clashes_changed.connect(_clashes_changed)
 		net.sheets_changed.connect(_net_sheets_changed)
 		net.aims_shown.connect(_net_aims_shown)
 		net.pointed.connect(_net_pointed)
@@ -7945,6 +7969,10 @@ func _clash_note(c: Dictionary) -> void:
 		return
 	var said: Array = load("res://core/spell_light.gd").said(c)
 	map_note(said[0], func(): net.clash_end(c), net.CLASH_SECS, said[1], true)
+
+func _clashes_changed() -> void:
+	_canvas.queue_redraw()
+	mark_3d_dirty()
 
 func _net_map_changed() -> void:
 	if not is_inside_tree():

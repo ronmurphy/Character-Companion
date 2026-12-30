@@ -51,7 +51,8 @@ static func lay(net) -> bool:
 	return was.is_empty() or was.lights != lights
 
 # Where a Darkness and a spell's light meet, and what the rules end there: [{key, end: "light" | "dark", n: the spell that
-# ends, whose, id: its line's, mon: the creature's token that cast it, dev: its caster's device, by: the other one's name}].
+# ends, whose, id: its line's, mon: the creature's token that cast it, dev: its caster's device, by: the other one's name,
+# light and dark: which two (core/lying.gd on: id and by together; the Darkness's id), whose names glow: ui/clash_tags.gd}].
 # Darkness: "If any of this spell's area overlaps with an area of light created by a spell of 2nd level or lower, the spell
 # that created the light is dispelled"; Daylight, the same for "darkness created by a spell of 3rd level or lower".
 static func clashes(net) -> Array:
@@ -69,7 +70,7 @@ static func clashes(net) -> Array:
 		if not GIVES.has(n):
 			continue
 		if n == "Daylight":
-			suns.append([z.mid, str(z.who), str(z.id)])
+			suns.append([z.mid, str(z.who), str(z.id) + str(z.by)])
 			continue
 		var e: Dictionary = net.log_entry(str(z.id)) if str(z.id) != "" else {}
 		var s: Dictionary = e.stays if e.get("stays") is Dictionary else {}
@@ -77,7 +78,7 @@ static func clashes(net) -> Array:
 			continue
 		for v in darks:
 			if of(z, feet).any(func(l): return _meets(rec, toks, v, l.at, float(l.dim), walls)):
-				out.append({"key": "%s%s>%s" % [z.id, z.by, v.id], "end": "light", "n": n, "whose": str(z.who), "id": str(z.id), "mon": str(z.by), "dev": str(e.get("dev", "")), "by": _its("Darkness", _who(v, toks))})
+				out.append({"key": "%s%s>%s" % [z.id, z.by, v.id], "end": "light", "n": n, "whose": str(z.who), "id": str(z.id), "mon": str(z.by), "dev": str(e.get("dev", "")), "by": _its("Darkness", _who(v, toks)), "light": str(z.id) + str(z.by), "dark": str(v.id)})
 				break
 	for tk in toks:  # on something somebody holds
 		if tk is Dictionary and tk.has("c") and Walls.token_light(tk) == "daylight":
@@ -87,7 +88,7 @@ static func clashes(net) -> Array:
 			continue
 		for x in suns:
 			if _meets(rec, toks, v, x[0], GIVES.Daylight.bright / feet, walls):
-				out.append({"key": "%s>%s" % [v.id, x[2]], "end": "dark", "n": "Darkness", "whose": _who(v, toks), "id": str(v.id), "mon": str(v.get("mon", "")), "dev": str(v.get("by", "")), "by": _its("Daylight", x[1])})
+				out.append({"key": "%s>%s" % [v.id, x[2]], "end": "dark", "n": "Darkness", "whose": _who(v, toks), "id": str(v.id), "mon": str(v.get("mon", "")), "dev": str(v.get("by", "")), "by": _its("Daylight", x[1]), "light": x[2], "dark": str(v.id)})
 				break
 	return out
 

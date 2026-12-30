@@ -149,7 +149,7 @@ func _table(dir: String, out: String) -> void:
 	st._ground_pick("start")
 	await frames(2)
 	var bar := func(n: String): return st._fog_bar.find_child(n, true, false)
-	eq("the tool's name: Map marks", st._strip.find_child("ToolNogo", true, false).tooltip_text, "Map marks: no-go, rough ground, start area")
+	eq("the tool's name: Map marks", st._strip.find_child("ToolNogo", true, false).tooltip_text.get_slice("\n", 0), "Map marks: no-go, rough ground, start area")
 	eq("Start area picked beside No-go", [st.ground, bar.call("GroundStart") != null, bar.call("NogoCount").text], ["start", true, "0 squares"])
 	st._nogo_paint(Vector2(3.5, 8.5))
 	st._nogo_painted = false

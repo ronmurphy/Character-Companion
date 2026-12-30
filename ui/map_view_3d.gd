@@ -27,6 +27,7 @@ const MapThings := preload("res://ui/fx/map_things.gd")
 const Things := preload("res://core/things.gd")
 const Furnish := preload("res://ui/map_furnish.gd")
 const Textures3D := preload("res://ui/textures_3d.gd")
+const ClashTags := preload("res://ui/clash_tags.gd")
 
 static var CFG_PATH := "user://app.cfg"
 static var force_mobile_for_test := false
@@ -1031,6 +1032,9 @@ func pick_thing_at(p: Vector2) -> int:
 		if at >= 0 and MapThings.top(list[at]) >= y:
 			return at
 	return -1
+
+func _on_floor(q: Vector2) -> Vector2:
+	return world_to_screen(Vector3(q.x, 0.1, q.y))
 
 func world_to_screen(world_pos: Vector3) -> Vector2:
 	if not is_instance_valid(_cam) or size.x < 2 or size.y < 2 or _vp.size.x < 2:
@@ -5080,6 +5084,8 @@ func _draw_hud() -> void:
 		if sp3.x > 0 and sp3.y > 0:
 			mv.shut_sign(_hud, sp3 + Vector2(sq_px, -sq_px) * 0.36, clampf(sq_px * 0.13, 4 * K.S, 9 * K.S))
 
+	ClashTags.paint(_hud, mv, _on_floor, true)  # two spells that clash, the DM's to settle
+
 	# 3. Reach / Teleport / Monster speed counter pill.
 	var rlabel := str(_last_reach_info.get("label", ""))
 	if rlabel != "" and _last_reach_info.has("at"):
@@ -5992,6 +5998,13 @@ func _pointer_up(p: Vector2) -> void:
 		mark_dirty()
 		return
 
+	var two: Dictionary = ClashTags.at(mv, p, _on_floor, pick_token_at(p) < 0)
+	if not two.is_empty():
+		mv._sel = -1
+		ClashTags.open(mv, two, p)
+		mv._show_token_bar()
+		mark_dirty()
+		return
 	var eye := _eye_at(p)
 	if eye >= 0:
 		mv._sel = -1

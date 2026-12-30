@@ -65,6 +65,14 @@ const HOW := {
 const LIGHT_KINDS := ["torch", "lantern", "candle", "brazier"]
 const PLACE_NAMES := {"day": "Daylight", "dim": "Dim", "dark": "Dark"}
 
+# Pinned to the DM's column (the user's pick A, 2026-12-30: mockups/shots/app/dm-quick-tools-options.jpg): hold a tool here,
+# and it stands in the column (ui/dm_rail.gd "Pin"), one tap in Play and in a fight, Tools opening with it; the same tap
+# puts both away. Held there, it's off again. Not Undo and Snap: they do nothing with Tools closed.
+const PIN_NAMES := {"box": "Box room", "shape": "Shape room", "round": "Round room", "merge": "Merge rooms", "door": "Doors", "window": "Windows",
+	"handles": "Handles", "erase": "Erase", "light": "Light", "things": "Furniture", "fog": "Fog", "nogo": "Map marks", "note": "Map note", "copy": "Copy walls"}
+const MOST_PINS := 4
+
+var by_pin := false  # a pinned tool opened Tools: its next tap closes them
 var mv
 var for_map := ""  # the map it came out on
 var tool := ""
@@ -134,6 +142,43 @@ static func toggle(map_view) -> void:
 	map_view.add_child(s)
 	s._build()
 	_pref_set("dm_strip_open", "1")
+
+static func pins() -> Array:
+	return Array(_pref("dm_pins", "").split(",", false)).filter(func(k): return PIN_NAMES.has(k)).slice(0, MOST_PINS)
+
+static func pin_set(map_view, k: String, on: bool) -> void:
+	var l := pins().filter(func(x): return x != k)
+	_pref_set("dm_pins", ",".join(l + ([k] if on else [])))
+	if is_instance_valid(map_view.walls_edit):
+		map_view.walls_edit.fill()
+	map_view._rebuild_bar()
+
+# A pinned tool's tap, in the column.
+static func pin_tap(map_view, k: String) -> void:
+	var s = map_view.walls_edit
+	if is_instance_valid(s) and s.tool == k and s.by_pin:
+		toggle(map_view)
+	else:
+		if not is_instance_valid(s):
+			toggle(map_view)
+			s = map_view.walls_edit
+			s.by_pin = true
+		s.pick(k)
+	map_view._rebuild_bar()
+
+# ...and its hold there.
+static func pin_off(map_view, k: String) -> void:
+	pin_set(map_view, k, false)
+	map_view.map_note("%s is off the column. To pin it again, hold it in Tools." % PIN_NAMES[k], pin_set.bind(map_view, k, true), 6.0)
+
+# Held in Tools.
+func _pin_held(k: String) -> void:
+	var on := not pins().has(k)
+	if on and pins().size() >= MOST_PINS:
+		_show_tip("%d tools are pinned, the most there's room for. Hold one of those with a gold dot to take it off." % MOST_PINS)
+		return
+	pin_set(mv, k, on)
+	_show_tip(("%s is pinned: one tap %s, with Tools closed too. Hold it again to take it off." % [PIN_NAMES[k], "in the column on the left" if mv.rail_rect().size.x > 0 else "in •••"]) if on else "%s isn't pinned any more." % PIN_NAMES[k])
 
 static func kept_open() -> bool:
 	return _pref("dm_strip_open", "") == "1"
@@ -230,6 +275,7 @@ func _btn(k: String) -> Control:
 	var t: Dictionary = mv.t
 	var on := tool == k
 	var soon := k in SOON
+	var pinned := pins().has(k)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = t.accent
 	sb.set_corner_radius_all(int(10 * K.S))
@@ -248,10 +294,15 @@ func _btn(k: String) -> Control:
 				c.draw_style_box(ring, Rect2(Vector2(3, 1) * K.S, c.size - Vector2(6, 2) * K.S))
 		icon(c, k, c.size / 2.0, 22 * K.S, ink, on)
 		if k == "snap" and not snap:
-			c.draw_line(c.size / 2.0 + Vector2(-11, 11) * K.S, c.size / 2.0 + Vector2(11, -11) * K.S, ink, 2 * K.S, true))
+			c.draw_line(c.size / 2.0 + Vector2(-11, 11) * K.S, c.size / 2.0 + Vector2(11, -11) * K.S, ink, 2 * K.S, true)
+		if pinned:
+			c.draw_circle(Vector2(c.size.x - 8 * K.S, 7 * K.S), 3 * K.S, t.bg.fill2 if on else t.accent))
 	b.name = "Tool" + k.capitalize()
 	b.tooltip_text = NAMES[k] + (" (coming soon)" if soon else "") + ((": on" if snap else ": off") if k == "snap" else "")
 	K.on_tap(b, pick.bind(k))
+	if PIN_NAMES.has(k):
+		b.tooltip_text += "\nHold it to %s" % ("take it off the column" if pinned else "pin it to the column")
+		K.on_hold(b, _pin_held.bind(k))
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	return b
 
@@ -412,6 +463,8 @@ func _show_tip(text := "") -> void:
 		box.add_child(K.L(NAMES[tool], t.fb, 14, t.accent))
 		box.add_child(K.L(many.says() if tool == "things" and many.how != "one" else HOW.get(tool, ""), t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		var moves := "Two fingers move the map." if drags() else "Drag to move the map."
+		if pins().is_empty() and PIN_NAMES.has(tool):  # till they've done it once
+			moves += " Hold this tool's button to pin it, one tap away in Play."
 		box.add_child(K.L(moves, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		if tool == "things":
 			var n := Things.good(mv.current()).size()
@@ -482,6 +535,8 @@ func pick(k: String) -> void:
 	many.close_card()
 	Furnish.close(mv)
 	fill()
+	if pins().size() and mv != null and mv.has_method("_rebuild_bar"):
+		mv._rebuild_bar.call_deferred()  # which pinned one is on
 
 # Whether the map's taps and drags come here (a tool is picked), and whether a one-finger drag
 # draws (else it moves the map).

@@ -491,9 +491,97 @@ func _initialize() -> void:
 	mv.size = Vector2(1100, 760)
 	await _frames()
 
+	await _pins(mv, net)
 	net.peers = {}
 	net.role = ""
 	mv.free()
 	net.free()
 	print("dm_rail_check: %d failed" % failed)
 	quit(1 if failed else 0)
+
+# ---- 8. Tools pinned to the column (the user's pick A, 2026-12-30: mockups/shots/app/dm-quick-tools-options.jpg) ----
+func _pins(mv, net) -> void:
+	var DmStrip = load("res://ui/dm_strip.gd")
+	var held := func(c: Control) -> void:  # a right-click: the mouse's hold (ui/kit.gd on_hold)
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_RIGHT
+		ev.pressed = true
+		if c != null:
+			c.gui_input.emit(ev)
+		await _frames()
+	var pin := func(k: String) -> Control: return _rail(mv).find_child("Pin" + k, true, false) if _rail(mv) != null else null
+	var strip := func(): return mv.walls_edit if is_instance_valid(mv.walls_edit) else null
+	if net.in_fight():
+		net._fight_apply(mv.ch, {"op": "end"})
+	DmRail.set_mode("play")
+	mv.size = Vector2(1100, 900)
+	if strip.call() != null:
+		DmStrip.toggle(mv)
+	mv._rebuild_bar()
+	await _frames()
+	ok("8. nothing pinned: no pins in the column", _rail(mv).find_children("Pin*", "", true, false).is_empty())
+	DmStrip.toggle(mv)
+	await _frames()
+	await held.call(strip.call().find_child("ToolLight", true, false))
+	ok("8. Light held in Tools: in the column, right after Fight!", pin.call("Light") != null and pin.call("Light").get_index() == _rail(mv).find_child("FightChip", true, false).get_index() + 1 if _rail(mv).find_child("FightChip", true, false) != null else pin.call("Light") != null, _labels(_rail(mv)))
+	ok("8. …and Tools says where", _said(strip.call(), "Light is pinned: one tap in the column on the left, with Tools closed too. Hold it again to take it off."), _labels(strip.call()._tip) if is_instance_valid(strip.call()._tip) else null)
+	await held.call(strip.call().find_child("ToolUndo", true, false))
+	ok("8. Undo can't be pinned", DmStrip.pins() == ["light"], DmStrip.pins())
+	await held.call(strip.call().find_child("ToolFog", true, false))
+	DmStrip.toggle(mv)
+	mv._rebuild_bar()
+	await _frames()
+	ok("8. two of them, in the order they were pinned", pin.call("Fog") != null and pin.call("Fog").get_index() == pin.call("Light").get_index() + 1)
+	tap(pin.call("Light"))
+	await _frames()
+	ok("8. Tools closed, a tap: the Light tool", strip.call() != null and strip.call().tool == "light")
+	tap(pin.call("Fog"))
+	await _frames()
+	ok("8. …the other: the Fog tool", strip.call() != null and strip.call().tool == "fog")
+	tap(pin.call("Fog"))
+	await _frames()
+	ok("8. …again: Tools are closed as before", strip.call() == null)
+	DmStrip.toggle(mv)
+	await _frames()
+	tap(pin.call("Fog"))
+	await _frames()
+	tap(pin.call("Fog"))
+	await _frames()
+	ok("8. Tools opened by hand stay open, with nothing picked", strip.call() != null and strip.call().tool == "")
+	for k in ["Door", "Note", "Erase"]:
+		await held.call(strip.call().find_child("Tool" + k, true, false))
+	ok("8. four at most, and it says so", DmStrip.pins() == ["light", "fog", "door", "note"] and _labels(strip.call()).any(func(x): return x.begins_with("4 tools are pinned")), DmStrip.pins())
+	DmStrip.toggle(mv)
+	# A short screen: as many as there's room for, the rest in •••.
+	var shown := func() -> int: return _rail(mv).find_children("Pin*", "", true, false).size() if _rail(mv) != null else -1
+	var was := 9
+	for h in [900, 760, 680, 600]:
+		mv.size = Vector2(1100, h)
+		mv._rebuild_bar()
+		await _frames()
+		mv._rebuild_bar()
+		await _frames()
+		var n: int = shown.call()
+		var more: Array = _more(mv).trim_prefix("More: ").split(", ")
+		var out: int = ["Light", "Fog", "Doors", "Map note"].filter(func(x): return x in more).size()
+		ok("8. %d high: %d in the column, on the screen, the others in •••" % [h, n], n + out == 4 and n <= was and (n == 0 or _rail(mv).position.y + _rail(mv).size.y <= h), [n, out, _rail(mv).position.y + _rail(mv).size.y, more])
+		was = n
+	ok("8. …fewer on the shortest than on the tallest", was < 4, was)
+	mv.size = Vector2(520, 900)
+	mv._rebuild_bar()
+	await _frames()
+	ok("8. a phone has no column: all four in •••, by their own names", _rail(mv) == null and ["Light", "Fog", "Doors", "Map note"].all(func(x): return x in Array(_more(mv).trim_prefix("More: ").split(", "))), _more(mv))
+	mv.size = Vector2(1100, 900)
+	mv._rebuild_bar()
+	await _frames()
+	await held.call(pin.call("Fog"))
+	ok("8. held in the column: off it, and a note with an Undo", pin.call("Fog") == null and DmStrip.pins() == ["light", "door", "note"] and is_instance_valid(mv._note_node))
+	var undo = mv._note_node.find_child("NoteUndo", true, false)
+	if undo != null:
+		tap(undo)
+	await _frames()
+	ok("8. …Undo: back", pin.call("Fog") != null and DmStrip.pins().size() == 4, DmStrip.pins())
+	for k in DmStrip.pins():
+		DmStrip.pin_set(mv, k, false)
+	await _frames()
+	ok("8. all off: the column as it was", _rail(mv).find_children("Pin*", "", true, false).is_empty())
