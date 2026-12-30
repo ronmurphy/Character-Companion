@@ -292,7 +292,7 @@ func _on_the_map() -> void:
 			pl.origin = Vector2(4, 5)  # Holt, Sorrel and Kenny in five feet of it
 			pl._build_bar()
 			await _frames(3)
-			ok("…2024 Sleep: the ally there starts left out", _text(pl).contains("Allies there") and _text(pl).contains("Holt: left out"), _text(pl))
+			ok("…2024 Sleep: the ally there starts left out", _text(pl).contains("In it (tap to change)") and _text(pl).contains("Holt: left out"), _text(pl))
 			await shot("sleep")
 			_press(_with_text(pl, "Holt: left out"))
 			await _frames(3)

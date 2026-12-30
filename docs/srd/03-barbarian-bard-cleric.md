@@ -27,8 +27,8 @@ made from the books by `tools/srd_classes.py`.
 | Unlimited Rages at 20 | p. 8 | (6, p. 28) | `core/effects.gd endless_rage` | class_play | **fixed** |
 | Unarmored Defense: 10 + DEX + CON, shield allowed | p. 8 | p. 29 | `core/engine.gd` AC | maker | right |
 | Weapon Mastery: 2 kinds, 3 at 4, 4 at 10 | | p. 28–29 | `core/mastery.gd COUNT` | mastery | right |
-| Reckless Attack: advantage both ways; 2014 melee, 2024 any Strength attack | p. 8 | p. 29 | `core/effects.gd TOGGLES`, `ui/sheet.gd _reckless_ab` | srd_fixes | right |
-| Danger Sense: advantage on DEX saves (2014: against what you can see) | p. 8–9 | p. 29 | `core/maker.gd class_mods` | class_play | right |
+| Reckless Attack: advantage both ways; 2014 melee, 2024 any Strength attack | p. 8 | p. 29 | `core/effects.gd TOGGLES`, `ui/sheet.gd _reckless_ab`: 2014's only on your own turn, 2024's until your next one | srd_fixes, duet30_cast | **fixed** |
+| Danger Sense: advantage on DEX saves (2014: against what you can see) | p. 8–9 | p. 29 | 2024's counted (`core/play.gd _always_adv`), 2014's a reminder on the save card (`core/maker.gd class_mods`) | class_play, duet30_cast | **fixed** |
 | Primal Knowledge: a skill, and five skills by Strength while raging | | p. 29 | `core/maker.gd asks`, `core/engine.gd` | srd_duet_1224 | right |
 | Extra Attack, Fast Movement | p. 9 | p. 29 | `core/table_net.gd per_action`, `core/engine.gd` | turn_lock, maker | right |
 | Feral Instinct: advantage on initiative; 2014 acts when surprised by raging | p. 9 | p. 29 | `core/maker.gd class_mods`, `core/table_net.gd feral_instinct` | surprise | right |

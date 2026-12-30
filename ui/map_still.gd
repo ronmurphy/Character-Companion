@@ -972,6 +972,7 @@ var _far_l: Label  # "Out of range: …", under the picture
 var _sent := false
 var _later := false  # only where it goes (a spell whose damage comes later)
 var _none_ok := false  # nobody need be in it (spec.none: Web across a doorway, Entangle: they lie there)
+var _most := 0  # this many ticks at most (spec.most: Slow's six); 0: no limit
 var _modal := false  # the question (not the picture in it): Back and Escape cancel it
 var _quit_back := true
 
@@ -1029,9 +1030,11 @@ func _ask_area(tree: SceneTree, net, pic: Control, chosen: Dictionary, spec: Dic
 	elif not me.is_empty():
 		pic.aim = pic._mid_of(me) + Vector2(3, 0)
 	# "Each creature of your choice" (2024 Sleep): the allies there aren't ticked unless you do.
+	# "Up to six creatures of your choice" (Slow): the first six.
+	_most = int(spec.get("most", 0)) if spec.get("pick", false) == true else 0
 	var tick := func() -> void:
 		for id in pic.area_ids():
-			if not (spec.get("pick", false) == true and _rows.any(func(x): return x.ally and str(x.tk.get("id", "")) == id)):
+			if not (spec.get("pick", false) == true and _rows.any(func(x): return x.ally and str(x.tk.get("id", "")) == id)) and (_most <= 0 or chosen.size() < _most):
 				chosen[id] = true
 	tick.call()
 	if aim != "" and pic.aim == null:
@@ -1192,7 +1195,7 @@ func _area_row(row: Dictionary, chosen: Dictionary, pic: Control) -> Control:
 	K.on_tap(r, func():
 		if chosen.has(id):
 			chosen.erase(id)
-		else:
+		elif _most <= 0 or chosen.size() < _most:
 			chosen[id] = true
 		box.queue_redraw()
 		pic.queue_redraw()
@@ -1208,7 +1211,7 @@ func _result(chosen: Dictionary, me: Dictionary, spec: Dictionary, a := {}) -> D
 			(allies if row.ally and not row.tk.has("of") else mons).append(row.tk)  # (a steed's hit points are the DM's, as in ui/area_place.gd)
 			mid += Vector2(float(row.tk.get("c", 0)) + 0.5, float(row.tk.get("r", 0)) + 0.5)
 	mid /= maxf(1.0, float(mons.size() + allies.size()))
-	if not _later and is_instance_valid(_pic):
+	if not _later and _most <= 0 and is_instance_valid(_pic):  # (one of so many "of your choice" is one you know of)
 		mons.append_array(_pic.area_hid())
 	var from = null
 	if not me.is_empty() and not spec.get("from_self", false) and not (str(spec.get("shape", "")) in ["cone", "line"]):

@@ -110,8 +110,9 @@ static func bonus_of(st: Dictionary) -> String:
 	return ""
 
 static func voiced(sp: Dictionary) -> bool:
-	# A spell with a spoken part. From an item it has none, but a scroll is read aloud. One that doesn't say: it has.
-	if sp.get("item") is Dictionary and not str(sp.item.get("name", "")).contains("Scroll"):
+	# A spell with a spoken part. From an item it has none, but a scroll is read aloud, and one a class feature casts (no
+	# item's id: ui/sheet.gd cast_by) is cast as any. One that doesn't say: it has.
+	if sp.get("item") is Dictionary and str(sp.item.get("id", "?")) != "" and not str(sp.item.get("name", "")).contains("Scroll"):
 		return false
 	var c := str(sp.get("components", "")).get_slice("(", 0)
 	return c.strip_edges() == "" or c.contains("V")

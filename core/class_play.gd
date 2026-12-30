@@ -306,16 +306,18 @@ static func affinity(ch: Dictionary) -> String:
 # What a class adds to ONE damage roll of a spell, its damage being of type `typ`: {n, why}, {} for nothing.
 # Elemental Affinity (both years): "when you cast a spell that deals damage of the type associated with your
 # draconic ancestry, you can add your Charisma modifier to one damage roll of that spell". Empowered Evocation (both
-# years): "you can add your Intelligence modifier to one damage roll of any wizard evocation spell you cast".
+# years): "you can add your Intelligence modifier to one damage roll of any wizard evocation spell you cast". From a scroll
+# or a wand as well (the user's ruling, 2026-12-30): there a wizard's is one on the wizard's list. Not an item's own power.
 static func spell_more(ch: Dictionary, sp: Dictionary, typ: String, abilities: Dictionary) -> Dictionary:
-	if sp.get("item") is Dictionary:
+	if sp.get("power", false):
 		return {}
+	var wizard: bool = "Wizard" in U.ag(sp, "classes") if sp.get("item") is Dictionary else str(sp.get("source", "")) == "Wizard"
 	var n := 0
 	var why := []
 	if typ != "" and typ.to_lower() == affinity(ch):
 		n += maxi(0, int(abilities.cha.mod))
 		why.append("Elemental Affinity")
-	if str(sp.get("source", "")) == "Wizard" and str(sp.get("school", "")).to_lower() == "evocation" and Effects.has_feature(ch, "Empowered Evocation"):
+	if wizard and str(sp.get("school", "")).to_lower() == "evocation" and Effects.has_feature(ch, "Empowered Evocation"):
 		n += maxi(0, int(abilities.int.mod))
 		why.append("Empowered Evocation")
 	return {"n": n, "why": " and ".join(why)} if n > 0 else {}

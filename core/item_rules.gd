@@ -435,7 +435,7 @@ static func demon_curse(ch: Dictionary, st: Dictionary) -> String:
 # A Ring of Elemental Command: advantage on attacks against an elemental, and disadvantage on its against you. 2014:
 # only "elementals from the linked plane", by our ruling those that speak its tongue. Its name, "" for none.
 static func elemental_ring(ch: Dictionary, st: Dictionary) -> String:
-	if not load("res://core/save_edge.gd")._is(st, "elemental"):
+	if merged(ch) or not load("res://core/save_edge.gd")._is(st, "elemental"):
 		return ""
 	for it in U.ag(ch, "items"):
 		if it is Dictionary and family(str(it.get("name", ""))) == "Ring of Elemental Command" and U.truthy(it.get("equipped")) and U.truthy(it.get("attuned")):

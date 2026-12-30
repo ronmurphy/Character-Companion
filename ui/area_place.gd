@@ -1,7 +1,7 @@
 # Placing an area spell on the map (the user's pick, 2026-12-07: A in
 # mockups/shots/app/area-spell-options.png): tap where it lands, drag it to move it; who's inside
 # lights up (monsters red, allies blue); the bar says the damage, the save and who's in it, with
-# Sculpt Spells for an Evocation wizard (tap an ally to keep them safe); Cancel or Cast here.
+# Sculpt Spells for an Evocation wizard (tap anyone you see in it to keep them safe); Cancel or Cast here.
 # Spheres land where you tap; cones and lines point from the caster toward the finger; a cube
 # from the caster (Thunderwave) sits beside them on that side, one from afar where you tap.
 # The map (ui/map_view.gd) hands its taps and drags here while this is up (area_place).
@@ -21,8 +21,9 @@ var spec: Dictionary  # core/area.gd of_spell, and title (the bar's first line)
 const WALL_WORDS := "A wall is in the way: it starts on your side of it."
 var origin := Vector2(-1, -1)  # a sphere's middle, in squares, on a grid corner
 var aim := Vector2(-1, -1)  # where the finger points, in squares (a cone, a line, a cube)
-var safe := {}  # token id → true: kept safe (Sculpt Spells)
+var safe := {}  # token id → true: kept safe (Sculpt Spells), or left out (pick); who counts now is _spared
 var pick := false  # "each creature of your choice" (2024 Sleep: spec.pick): allies start left out, a tap lets one in
+var most := 0  # of them at most (Slow: spec.most, "up to six creatures of your choice"); 0: no limit
 var _met := {}  # pick: the allies left out once already
 var sculpt := 0  # how many may be kept safe (0: not an evoker, or not an evocation)
 var _bar: Control
@@ -44,6 +45,7 @@ static func ask(tree: SceneTree, theme: Dictionary, spec_: Dictionary, sculpt_ma
 	p.t = theme
 	p.spec = spec_
 	p.pick = spec_.get("pick", false) == true
+	p.most = int(spec_.get("most", 0)) if p.pick else 0
 	p.sculpt = 99 if p.pick else sculpt_max
 	map.add_child(p)
 	p._start()
@@ -169,6 +171,41 @@ func _inside() -> Array:
 func _inside_seen() -> Array:
 	return _inside().filter(func(x): return not mv._fog_hides(x[0]))
 
+# Of those in it (_inside), who's kept safe or left out: {token id: true}. One no longer in it doesn't count (its place
+# came back; Duet's list, 2026-12-30, #7), and of more than the spell takes the first are in it. One this player
+# doesn't see can't be a creature "of your choice" there.
+func _spared(inside: Array) -> Dictionary:
+	var out := {}
+	var n := 0
+	for x in inside:
+		var id := str(x[1].get("id", ""))
+		var unseen: bool = x[2] and mv._fog_hides(x[0])
+		if safe.has(id):
+			out[id] = true
+		elif most > 0:
+			n += int(not unseen)
+			if unseen or n > most:
+				out[id] = true
+	return out
+
+# A tap on one's name in the bar: kept safe or not, in it or left out.
+func _spare_tap(id: String) -> void:
+	var inside := _inside()
+	var now := _spared(inside)
+	if pick:
+		safe.merge(now)  # as it's shown: only this one changes
+	else:
+		safe = now.duplicate()
+	if not safe.has(id):
+		if pick or safe.size() < sculpt:
+			safe[id] = true
+	elif most <= 0 or inside.size() - now.size() < most:
+		safe.erase(id)
+	_build_bar()
+	mv._canvas.queue_redraw()
+	if mv.has_method("mark_3d_dirty"):
+		mv.mark_3d_dirty()
+
 # spec.caster: the creature the DM casts it for (its token's id), or "-": nobody (the DM's own hand).
 func _caster() -> Dictionary:
 	if spec.has("caster"):
@@ -220,9 +257,10 @@ func draw_on(c: Control) -> void:
 		pts.append(pts[0])
 		c.draw_polyline(pts, edge, 3.0 * K.S, true)
 	var bench: Dictionary = mv._bench()
+	var spared := _spared(_inside())
 	for x in _inside_seen():
 		var tk: Dictionary = x[1]
-		var col := Color("eb5046") if x[2] else (Color(0.55, 0.75, 1.0, 0.6) if safe.has(str(tk.get("id", ""))) else Color(0.45, 0.75, 1.0))
+		var col := Color(0.55, 0.75, 1.0, 0.6) if spared.has(str(tk.get("id", ""))) else (Color("eb5046") if x[2] else Color(0.45, 0.75, 1.0))
 		var p: Vector2 = mv._token_pos(x[0], tk, bench)
 		var r: float = mv._token_r(tk, _sq_px()) + 4 * K.S
 		c.draw_arc(p, r, 0, TAU, 48, col, 4.0 * K.S, true)
@@ -306,32 +344,31 @@ func _build_bar() -> void:
 	var v := K.VB(2, [K.L(title if cut < 0 else title.substr(0, cut), t.fh, 17, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	if cut >= 0:
 		v.add_child(K.L(title.substr(cut + 3), t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
-	var names := mons.filter(func(x): return not mv._fog_hides(x[0])).map(func(x): return str(x[1].get("name", "?")))
-	v.add_child(K.L(("In it: " + ", ".join(names)) if names.size() else "Tap where it lands; drag it to move it.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var seen := mons.filter(func(x): return not mv._fog_hides(x[0]))
+	if seen.is_empty() or sculpt <= 0:
+		v.add_child(K.L(("In it: " + ", ".join(seen.map(func(x): return str(x[1].get("name", "?"))))) if seen.size() else "Tap where it lands; drag it to move it.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	if pick:
 		for x in allies:
 			if not _met.has(str(x[1].get("id", ""))):
 				_met[str(x[1].get("id", ""))] = true
 				safe[str(x[1].get("id", ""))] = true
-	if allies.size():
+	var spared := _spared(inside)
+	# The other creatures too, all alike: one may be a friend the DM runs, and a player's phone never learns who is.
+	var chips := allies + (seen if sculpt > 0 else [])
+	if chips.size():
 		var row := K.flow()
-		row.add_child(K.center_v(K.L("Allies there (tap to change):" if pick else "Allies in it:" if sculpt <= 0 else "%s (%d of %d):" % [str(spec.get("spare_by", "Sculpt Spells")), safe.size(), sculpt], t.fb, 13, t.accent)))
-		for x in allies:
+		row.add_child(K.center_v(K.L(("In it, %d of %d (tap to change):" % [inside.size() - spared.size(), most] if most > 0 else "In it (tap to change):") if pick else "Allies in it:" if sculpt <= 0 else "%s (%d of %d):" % [str(spec.get("spare_by", "Sculpt Spells")), spared.size(), sculpt], t.fb, 13, t.accent)))
+		for x in chips:
 			var tk: Dictionary = x[1]
 			var id := str(tk.get("id", ""))
-			var kept := safe.has(id)
+			var kept := spared.has(id)
+			var col: Color = t.text2 if x[2] else Color(0.45, 0.75, 1.0)
 			var label := "%s: %s" % [str(tk.get("name", "?")), (str(spec.get("kept", "left out")) if pick else "kept safe") if kept else ("in it" if pick else "takes it")]
-			var ch := K.P({"fill": Color(0.45, 0.75, 1.0, 0.18 if kept else 0.06), "radius": 10, "border": Color(0.45, 0.75, 1.0), "bw": 1.5},
+			var ch := K.P({"fill": Color(col, 0.18 if kept else 0.06), "radius": 10, "border": col, "bw": 1.5},
 				K.L(label, t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_CENTER), [10, 3, 10, 3])
 			if sculpt > 0 and (pick or not tk.get("me", false)):
 				ch.mouse_filter = Control.MOUSE_FILTER_STOP
-				K.on_tap(ch, func():
-					if safe.has(id):
-						safe.erase(id)
-					elif safe.size() < sculpt:
-						safe[id] = true
-					_build_bar()
-					mv._canvas.queue_redraw())
+				K.on_tap(ch, _spare_tap.bind(id))
 				ch.mouse_filter = Control.MOUSE_FILTER_STOP
 			row.add_child(ch)
 		v.add_child(row)
@@ -345,7 +382,7 @@ func _build_bar() -> void:
 		if far:
 			return
 		_finish({"origin": _area().get("at", origin), "monsters": mons.map(func(x): return x[1]), "allies": allies.map(func(x): return x[1]),
-			"safe": safe.duplicate(), "feet": int(spec.size), "shape": str(spec.shape), "area": _area(),
+			"safe": spared, "feet": int(spec.size), "shape": str(spec.shape), "area": _area(),
 			"mid": Area.middle(_area(), _feet()), "from": null if _from_self() else _from()}))
 	var btns := K.HB(8, [cancel, cast])
 	var inner := K.HB(12, [K.expand(v), K.center_v(btns)])

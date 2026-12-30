@@ -4024,7 +4024,7 @@ func _sync_targets_and_overlays(rec: Dictionary, toks: Array) -> void:
 	if pick != null:
 		ap_sig = pick
 	elif mv.area_place != null and is_instance_valid(mv.area_place):
-		ap_sig = [mv.area_place._area(), mv.area_place._far()]
+		ap_sig = [mv.area_place._area(), mv.area_place._far(), mv.area_place.safe.keys()]
 
 	var tsig := [arcs_data, ruler_pair, ap_sig]
 	if tsig == _targets_sig:
@@ -4282,14 +4282,15 @@ func _build_area_place_3d(rec: Dictionary, ap, bench: Dictionary) -> void:
 		_targets_root.add_child(lmi)
 
 	# Highlight tokens caught inside the spell area (monsters red, allies blue, sculpted soft blue).
+	var spared: Dictionary = ap._spared(ap._inside())
 	for x in ap._inside_seen():
 		var ti_in: int = x[0]
 		if bench.has(ti_in):
 			continue
 		var tk_in: Dictionary = x[1]
 		var is_m: bool = x[2]
-		var kept: bool = ap.safe.has(str(tk_in.get("id", "")))
-		var tcol := Color("eb5046") if is_m else (Color(0.55, 0.78, 1.0, 0.55) if kept else Color(0.42, 0.78, 1.0))
+		var kept: bool = spared.has(str(tk_in.get("id", "")))
+		var tcol := Color(0.55, 0.78, 1.0, 0.55) if kept else (Color("eb5046") if is_m else Color(0.42, 0.78, 1.0))
 		var sp_in: int = mv._span(tk_in)
 		var r_in := (0.46 if sp_in == 1 else float(sp_in) * 0.5)
 		var mid_in := Vector2(float(tk_in.get("c", 0)), float(tk_in.get("r", 0))) + Vector2(sp_in, sp_in) * 0.5

@@ -177,6 +177,45 @@ static func _book(ch: Dictionary) -> Array:
 	var y: String = _mk()._year(ch)
 	return own.filter(func(s): return s.get("alwaysPrepared", false) and (s.name in picks or (int(U.num(s.get("level"))) == 0 and not "Warlock" in _mk().SrdSpells.find(str(s.name), y).get("classes", [])) or (int(U.num(s.get("level"))) == 1 and s.get("ritual", false))))
 
+# 2024: "When the book appears, choose three cantrips, and choose two level 1 spells that have the Ritual tag", and a Short
+# or Long Rest's end makes it appear again: {a spell in it: [what may take its place]}. Not one with a free casting on
+# it too, nor a cantrip another invocation is for (as _needed). {}: no such book, or D&D Beyond's own.
+static func book_swaps(ch: Dictionary) -> Dictionary:
+	var y: String = _mk()._year(ch)
+	var had := U.ag(ch, "features").filter(func(f): return f is Dictionary and str(f.get("source", "")) == OF.Warlock.source)
+	if y != "2024" or not had.any(func(f): return str(f.name) == TOME) or not range(U.ag(ch, "classes").size()).any(func(ci): return kind(ch, ci).get("key", "") == "invocations"):
+		return {}
+	var here := U.ag(ch, "spells").map(func(s): return str(s.name))
+	var out := {}
+	for s in _book(ch):
+		if s.has("usesBy") or had.any(func(f): return str(f.get("of", "")) == str(s.name)):
+			continue
+		var lv := int(U.num(s.get("level")))
+		var can: Array = _mk().SrdSpells.data().get(y, {}).values().filter(func(e): return int(e.get("level", 0)) == lv and (lv == 0 or e.get("ritual", false)) and not str(e.name) in here).map(func(e): return str(e.name))
+		can.sort()
+		out[str(s.name)] = can
+	return out
+
+# In the level's own record too, so taking the level back takes the new one along.
+static func book_swap(ch: Dictionary, gone: String, to: String) -> void:
+	if not to in book_swaps(ch).get(gone, []):
+		return
+	for s in _book(ch):  # (one from before they were marked)
+		s["of"] = TOME
+	var was: Dictionary = _book(ch).filter(func(s): return str(s.name) == gone)[0].duplicate()
+	var x: Dictionary = _mk()._class_spell(_mk().SrdSpells.find(to, "2024"), "Warlock").merged({"of": TOME})
+	if was.has("levelUp"):
+		x["levelUp"] = was.levelUp
+	for l in [U.ag(ch, "spells")] + U.ag(ch, "levelUps").map(func(r): return U.ag(r, "spells")):
+		for i in l.size():
+			if str(l[i].get("name", "")) == gone and str(l[i].get("source", "")) == "Warlock" and l[i].get("levelUp") == was.get("levelUp"):
+				l[i] = x.duplicate(true)
+	for r in [U.dg(ch, "made")] + U.ag(ch, "levelUps"):
+		for k in ["tome", "tome_rituals"]:
+			var at := U.ag(U.dg(r, "picks"), k).find(gone)
+			if at >= 0:
+				r.picks[k][at] = to
+
 # Takes it off ch. What came off: {list: [[its place, the entry]]}.
 static func off(ch: Dictionary, key: String, gone: String) -> Dictionary:
 	var at := _places(ch, key, gone)

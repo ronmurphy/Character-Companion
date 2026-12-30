@@ -1810,7 +1810,7 @@ func hushed(id: String) -> bool:
 	return not tk.is_empty() and Veils.hushed(host_rec(), table_tokens(), tk)
 
 # This player's own: kept on their sheet (state.hushed), where Deafened, thunder and casting read it (core/play.gd
-# conditions, after_defenses; ui/sheet.gd _in_silence).
+# conditions, after_defenses; core/effects.gd no_casting).
 func _hush_tick() -> void:
 	if ch.is_empty() or is_dm_profile(ch):
 		return

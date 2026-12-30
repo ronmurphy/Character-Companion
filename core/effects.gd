@@ -80,7 +80,7 @@ static func no_surprise(ch: Dictionary) -> String:
 	for f in U.ag(ch, "features"):
 		if says.call(f):
 			return str(f.get("name", ""))
-	for it in U.ag(ch, "items"):
+	for it in [] if load("res://core/item_rules.gd").merged(ch) else U.ag(ch, "items"):
 		var nm := str(it.get("name", "")) if it is Dictionary else ""
 		if nm == "" or not U.truthy(it.get("equipped")) or (U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned"))):
 			continue
@@ -152,7 +152,7 @@ static func active(ch: Dictionary) -> Array:
 # (2014: "if you aren't wearing heavy armor"; 2024: you can't start one in it, and putting it on ends
 # it). Duet's night list, 2026-12-18: the resistance, damage and advantage counted in plate.
 static func heavy_armor(ch: Dictionary) -> String:
-	for it in U.ag(ch, "items"):
+	for it in [] if load("res://core/item_rules.gd").merged(ch) else U.ag(ch, "items"):
 		if U.truthy(it.get("equipped")) and it.get("armor") is Dictionary and str(it.armor.get("type", "")) == "heavy":
 			return str(it.get("name", "heavy armour"))
 	return ""
@@ -326,9 +326,14 @@ static func sorcerer_spell(ch: Dictionary, sp: Dictionary) -> bool:
 # (Wild Shape, both years: "You can't cast spells"; one cast before goes on), but for Druid 18's Beast
 # Spells (_beast_spell). A review, 2026-12-22: a druid in a shape could cast anything.
 # spell: the spell's name on the sheet; "" asks about spells at all.
-static func no_casting(ch: Dictionary, spell := "") -> String:
+# Or inside a Silence, for a spell with words to speak. It's asked here since every way a spell starts comes by: the Spells
+# tab, the Attacks list, a reaction, a smite, an item (Duet's list, 2026-12-30, #1: three of them hadn't asked). sp: the
+# spell itself, when it isn't simply the sheet's by that name (an item's). wordless: no words now (Subtle Spell, a readied one let go).
+static func no_casting(ch: Dictionary, spell := "", sp := {}, wordless := false) -> String:
 	if is_on(ch, "Rage"):
 		return "You can't cast spells while raging."
+	if spell != "" and not wordless and _in_silence(ch, spell, sp):
+		return "You're inside a Silence, and this spell has words to speak. Step out of it first."
 	var st = ch.get("state")
 	if not (st is Dictionary and st.get("shape") is Dictionary and not (st.shape as Dictionary).is_empty()):
 		return ""
@@ -336,17 +341,32 @@ static func no_casting(ch: Dictionary, spell := "") -> String:
 		return "You can't cast spells in a beast's shape (Wild Shape)."
 	return _beast_spell(ch, spell)
 
+static func _on_sheet(ch: Dictionary, spell: String) -> Dictionary:
+	for s in U.ag(ch, "spells"):
+		if s is Dictionary and str(s.get("name", "")) == spell:
+			return s
+	return {}
+
+# "Casting a spell that includes a verbal component is impossible there" (both years). A 2014 scroll casts its spell "without
+# having to provide any of the spell's components"; 2024's needs the words (the owner's ruling, 2026-12-30).
+static func _in_silence(ch: Dictionary, spell: String, sp: Dictionary) -> bool:
+	if not U.dg(ch, "state").get("hushed", false):
+		return false
+	var one := sp if not sp.is_empty() else _on_sheet(ch, spell)
+	var Materials = load("res://core/materials.gd")
+	if Materials.subtle != "" and Materials.subtle == Materials.key(one):
+		return false
+	if U.dg(one, "item").get("scroll", false) == true and not Edition.is_2024(ch):
+		return false
+	return load("res://core/hide.gd").voiced(one)
+
 # Beast Spells in a beast's shape, by the spell's components on the sheet. 2014: "many of your druid
 # spells", but "you aren't able to provide material components" (Archdruid at 20 ignores those "that
 # lack a cost and aren't consumed"). 2024: any spell "except for any spell that has a Material
 # component with a cost specified or that consumes its Material component". A spell not on the
 # sheet (or none named): allowed, the app can't tell.
 static func _beast_spell(ch: Dictionary, spell: String) -> String:
-	var sp := {}
-	for s in U.ag(ch, "spells"):
-		if s is Dictionary and str(s.get("name", "")) == spell:
-			sp = s
-			break
+	var sp := _on_sheet(ch, spell)
 	if sp.is_empty():
 		return ""
 	var y24 := Edition.is_2024(ch)

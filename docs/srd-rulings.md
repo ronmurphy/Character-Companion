@@ -22,6 +22,13 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **Martial Arts goes by what's equipped:** it's off with an equipped one-handed melee weapon that isn't a
   monk weapon (a Kensei's own weapons are). When an import doesn't say what's equipped, it stays on.
   Two-Handed and ranged weapons count as carried.
+- **2024 True Strike and Innate Sorcery** (2026-12-30): the advantage counts on True Strike's attack, which is the spell's. An evoker's
+  Potent Cantrip gives no half damage on its miss.
+- **2014 Find Steed, a Medium paladin on a pony or a mastiff** (2026-12-30): a word of warning, never a refusal.
+- **Elemental Affinity and Empowered Evocation on a spell from a scroll or a wand** (2026-12-30), both years: they count. Empowered
+  Evocation there needs a spell on the wizard's list. An item's own power (no spell) gets nothing.
+- **A 2014 spell scroll inside a Silence** (2026-12-30) works: it needs none of the spell's components. 2024's needs its words, and is refused
+  before its check, so it isn't lost.
 
 ## Our own reading, not the owner's choice yet
 
@@ -370,3 +377,7 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **2024's Thunderous Greatclub**: its Earthquake can catch its wielder too, since they stand in the middle of it.
 - **2014's Armor of Invulnerability**, its 10 minutes: damage nobody called magical or not (a number typed by hand) is halved,
   not 0, and the sheet says it would be none at all if it isn't magical.
+- **What you wear in a beast's shape** is merged: a switch that was on goes off (a flame tongue's fire, a cloak's hood), and a use of it
+  is spent. An Oathbow's oath waits for the shape's end. 2024's Gnomish Cunning is off too: the shape keeps "class features; languages; and feats".
+- **A spell cast before** (a readied one let go, Produce Flame's fire hurled) needs no words in a Silence.
+- **A Book of Shadows cantrip** that another invocation is for (Agonizing Blast) can't be changed as a rest ends.

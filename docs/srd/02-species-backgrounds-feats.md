@@ -19,7 +19,7 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Resistances (dragonborn, dwarf, tiefling) | p. 3, 5, 7 | p. 84, 86 | `data/srd_origins.json` mods, `core/engine.gd` defenses | maker | right |
-| Advantage on some saves: poison, charmed, frightened, magic (Gnome Cunning) | p. 3–6 | p. 84–86 | `core/save_edge.gd`, by the trait's words | srd_kinds | right |
+| Advantage on some saves: poison, charmed, frightened, magic (Gnome Cunning) | p. 3–6 | p. 84–86 | `core/save_edge.gd`, by the trait's words; a player's 2024 Gnomish Cunning `core/play.gd _always_adv`, 2014's a reminder | srd_kinds, duet30_cast | **fixed** |
 | An elf can't be put to sleep by magic | p. 4 | p. 84 | `core/hp_pool.gd _sleepless` | srd_duet_1224 | right |
 | Dwarven Toughness: 1 more hit point a level | p. 4 | p. 84 | `data/srd_origins.json` mods | maker | right |
 | A dwarf isn't slowed by heavy armor | p. 3 | (gone) | `core/engine.gd` speeds, `sturdy` | srd_fixes | right |
