@@ -242,7 +242,7 @@ func _refresh_body() -> void:
 	if area_place != null and is_instance_valid(area_place) and area_place.get_parent() == self:
 		move_child(area_place, -1)
 	if is_instance_valid(_note_node):
-		if _which != keep_map:
+		if _which != keep_map or (_note_node.has_meta("elsewhere") and _table_map(rec)):  # shown, or back on the players' map
 			_note_node.queue_free()
 		else:
 			move_child(_note_node, -1)
@@ -2123,15 +2123,15 @@ static var _hinted := false  # the menu's hint, once a run until it's been opene
 # A note over the top of the map for a few seconds, with Undo when there's something to undo.
 var _note_node: Control
 
-func map_note(text: String, undo := Callable(), secs := 10.0, label := "Undo") -> void:
+func map_note(text: String, undo := Callable(), secs := 10.0, label := "Undo", lit := false) -> void:
 	if is_instance_valid(_note_node):
 		_note_node.queue_free()
 	var parts: Array = [K.expand(K.L(text, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))]
 	if undo.is_valid():
-		var u := _chip(K.L(label, t.fb, 13, t.accent), func():
+		var u := _chip(K.L(label, t.fb, 13, t.bg.fill2 if lit else t.accent), func():
 			if is_instance_valid(_note_node):
 				_note_node.queue_free()
-			undo.call())
+			undo.call(), lit)
 		u.name = "NoteUndo"
 		parts.append(K.center_v(u))
 	var card := K.P({"fill": Color(t.sheet.fill, 0.97), "radius": 12, "border": t.accent, "bw": 1.5, "shadow": true}, K.HB(10, parts), [14, 8, 10, 8])
@@ -4644,6 +4644,8 @@ func _top_bar(rec: Dictionary) -> Control:
 				var nn = TableNet.running(get_tree()) if is_inside_tree() else null
 				DmRail.set_mode("play" if DmRail.mode(nn) == "prep" else "prep")
 				_rebuild_bar()
+				if DmRail.mode(nn) == "play":
+					elsewhere_note()
 			sw = _slide_chip("Prep", "Play", m == "play", flip)
 			sw.tooltip_text = "Prep: the buttons for setting up. Play: for exploring. A fight brings its own."
 			K.tour(sw, "rail_switch")  # the intro tour (ui/tour.gd); not "In a fight"
@@ -4920,7 +4922,8 @@ func _maps_menu() -> void:
 				# The host too (the user, 2026-12-07): looking at a map doesn't put it up.
 				_peek = net != null and ((net.role == "guest" and net.is_dm() and not r.has("table")) or (net.role == "host" and MP.map_file(r) != net.shared_file))
 				_which = MP.map_file(r)
-				refresh())
+				refresh()
+				elsewhere_note())
 		v.add_child(p)
 		# The shown map's square size, changeable here (not on a table someone else hosts).
 		if on and not _guest_map(r):
@@ -5142,7 +5145,8 @@ func _import_go(pack: Dictionary, how: String) -> void:
 		words += " Kept this device's own %s." % ", ".join(got.kept)
 	if str(got.get("monsters_note", "")) != "":
 		words += " " + str(got.monsters_note)
-	map_note(words, Callable(), 10.0)
+	if not elsewhere_note(words + " "):
+		map_note(words, Callable(), 10.0)
 
 # "1 square = 5 ft, or [10] ft" (the user, 2026-12-06: 5, or a number they type, 10 to start).
 # Used when a map is made (ui/map_photo.gd) and in the Maps list to change it later.
@@ -6838,6 +6842,31 @@ func _table_map(rec: Dictionary) -> bool:
 func fight_elsewhere() -> bool:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	return net != null and net.role != "" and not _table_map(current())
+
+# The DM opened another map than the players have, or tapped Play on one: a note says so for 10 seconds,
+# with Show to the table (the user's pick A, 2026-12-29: mockups/shots/app/map-swap-message-options.jpg;
+# they took the phone staying on the old map for a bug). `before`: words that come first (an import's).
+# Whether it was said: not off a table, nor on the players' own map.
+func elsewhere_note(before := "") -> bool:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	if net == null or not (net.role == "host" or (net.role == "guest" and net.is_dm())) or current().is_empty() or _table_map(current()):
+		return false
+	var who := "The others are"
+	if net.is_dm():
+		who = "Your players are" if net.role == "guest" or net.peers.values().any(func(p): return p.state == "in") else "The table is"
+	var there := "still on another map"
+	if net.shared_file == "":
+		there = "not on any map yet"
+	else:
+		# A map of the DM's own that went to someone else's table is "table-…" there, without its name.
+		for f in [net.shared_file, net.shared_file.trim_prefix("table-")]:
+			var named := maps().filter(func(r): return MP.map_file(r) == f and str(r.get("name", "")).strip_edges() != "")
+			if named.size():
+				there = "still on " + str(named[0].name).strip_edges()
+				break
+	map_note("%sOnly you see this map. %s %s." % [before, who, there], show_to_table, 10.0, "Show to the table", true)
+	_note_node.set_meta("elsewhere", true)
+	return true
 
 # The DM puts the map open here up for everyone (Show to the table).
 func show_to_table() -> void:

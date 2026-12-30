@@ -42,7 +42,7 @@ const EDGE := 40.0
 const TOOLS := ["box", "shape", "round", "merge", "", "door", "window", "", "handles", "erase", "undo", "", "snap", "", "light", "things", "fog", "nogo", "note", "", "copy"]
 const SOON := []
 const NAMES := {"box": "Box room", "shape": "Shape room", "round": "Round room", "merge": "Merge rooms", "door": "Door", "window": "Window",
-	"handles": "Handles", "snap": "Snap to grid", "erase": "Erase", "undo": "Undo", "light": "Light", "things": "Furniture", "fog": "Fog", "nogo": "No-go, rough ground and start area", "note": "Note", "copy": "Walls from a colour copy"}
+	"handles": "Handles", "snap": "Snap to grid", "erase": "Erase", "undo": "Undo", "light": "Light", "things": "Furniture", "fog": "Fog", "nogo": "Map marks: no-go, rough ground, start area", "note": "Note", "copy": "Walls from a colour copy"}
 const HOW := {
 	"box": "Drag from corner to corner: four walls and a room.",
 	"shape": "Tap corner after corner. Back to the first corner closes the room; End the wall (by the last corner) leaves it a wall.",
@@ -310,9 +310,9 @@ static func icon(c: Control, k: String, m: Vector2, s: float, ink: Color, on := 
 			for i in 8:
 				var a := i * PI / 4.0
 				c.draw_line(m + Vector2(cos(a), sin(a)) * s * .26, m + Vector2(cos(a), sin(a)) * s * .42, ink, w * .8, true)
-		"nogo":  # no entry: a ring with a slash
-			c.draw_arc(m, s * .36, 0, TAU, 28, ink, w * 1.3, true)
-			c.draw_line(m + Vector2(-.25, .25) * s, m + Vector2(.25, -.25) * s, ink, w * 1.3, true)
+		"nogo":  # a flag: Map marks (the user's pick A, 2026-12-29: mockups/shots/app/ground-tool-flag-options.jpg; a no-entry sign while it only had No-go)
+			c.draw_line(m + Vector2(-.26, -.44) * s, m + Vector2(-.26, .46) * s, ink, w * 1.15, true)
+			c.draw_colored_polygon(PackedVector2Array([m + Vector2(-.26, -.44) * s, m + Vector2(.42, -.17) * s, m + Vector2(-.26, .1) * s]), ink)
 		"note":  # a card with lines of writing
 			c.draw_rect(Rect2(m - Vector2(.32, .26) * s, Vector2(.64, .52) * s), ink, false, w)
 			for i in 3:

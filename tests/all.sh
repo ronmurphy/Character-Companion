@@ -119,6 +119,7 @@ CMD[walls]="CC_TABLE_PORTS=-19140 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/walls
 CMD[move]="CC_TABLE_PORTS=-19130 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/move_check.gd -- \$D"
 CMD[rough_ground]="CC_TABLE_PORTS=-19460 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/rough_ground_check.gd -- \$D"
 CMD[start_area]="CC_TABLE_PORTS=-18820 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/start_area_check.gd -- \$D"
+CMD[map_swap]="CC_TABLE_PORTS=-18830 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/map_swap_check.gd -- \$D"
 CMD[reminders]="CC_TABLE_PORTS=-19420 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/reminders_check.gd -- \$D"
 CMD[moments]="CC_TABLE_PORTS=-19430 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/moments_check.gd -- \$D"
 CMD[nights]="CC_HISTORY_DIR=\$D/h CC_AGENT_CFG=\$D/agent.cfg CC_TABLE_PORTS=-19450 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/nights_check.gd -- \$D"
